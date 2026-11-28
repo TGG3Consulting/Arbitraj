@@ -5,23 +5,34 @@
 //! стоимость перевода — withdraw_cost (шаг 1d). Комиссии вывода «как у биржи» у кошелька нет.
 //! До subscribe_market реестр пуст, и справочник пуст: ядро сначала подписывается, потом берёт справочник —
 //! так подтвердил техлид (Issue #7).
+//! Сеть монеты: площадка не в сети по умолчанию — dex.chain (аудит settle-node п. 4), иначе без сети, как раньше.
 //! Кто вызывает: mod.rs (coin_networks).
-//! От чего зависит: ctx.rs, pools/registry.rs.
-//! Настройки: venue.bsc_network [bsc_dex] — как называть сеть BSC в справочнике.
+//! От чего зависит: ctx.rs, ctx_place.rs (default_chain), pools/registry.rs.
+//! Настройки: venue.bsc_network [bsc_dex] — как называть сеть BSC в справочнике; dex.chain, dex.default_chain
+//! (через default_chain).
 
 use std::collections::BTreeMap;
 
 use chrono::Utc;
 
-use crate::core::types::{Asset, CoinNetworkInfo};
+use crate::core::types::{Asset, ChainId, CoinNetworkInfo};
 use crate::gateway::errors::GatewayResult;
 
 use super::ctx::Ctx;
 use super::pools::registry::Registry;
 
-/// Монеты с достоверными пулами. Ошибки: NotConfigured (venue.bsc_network).
+/// Монеты с достоверными пулами. Сеть монеты (Asset.chain) — аудит settle-node п. 4: площадка в сети по умолчанию
+/// (одна площадка DEX или dex.chain = dex.default_chain) — None, как раньше (справочник BSC прежний); площадка другой
+/// сети (Base, Ethereum) — Some(dex.chain), тот же канонический вид, что у ядра (core/chain.rs chain_at, tag): запись
+/// сверяется ядром по сети и адресу (core/precheck.rs), а адрес в другой сети — другая монета (core/net_chain.rs).
+/// Ошибки: NotConfigured (venue.bsc_network; при нескольких площадках — dex.chain, dex.default_chain).
 pub fn networks(ctx: &Ctx, reg: &Registry) -> GatewayResult<Vec<CoinNetworkInfo>> {
     let network = ctx.text("venue.bsc_network")?;
+    let chain = if ctx.default_chain()? {
+        None
+    } else {
+        Some(ChainId(ctx.text("dex.chain")?))
+    };
     let mut coins = BTreeMap::new();
     for r in reg.refs() {
         if let Some(e) = reg.get(&r)
@@ -36,7 +47,7 @@ pub fn networks(ctx: &Ctx, reg: &Registry) -> GatewayResult<Vec<CoinNetworkInfo>
         .map(|(addr, ticker)| CoinNetworkInfo {
             venue: ctx.venue(),
             asset: Asset {
-                chain: None,
+                chain: chain.clone(),
                 ticker,
                 contract: Some(addr),
             },

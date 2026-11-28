@@ -73,6 +73,8 @@ HTTP с двумя сроками (решение 63) — tests/http_body_read.r
 size.max_evals; пыль; точность вывода. Полный costs::evaluate на записях не собирается: нет записей ставки taker, цены газа,
 стакана BNB и σ. Записей WFI и DEOD нет — кейс повторён на CAKE.
 
+Сеть монет справочника DEX (аудит settle-node п. 4) — tests/bsc_dex_coin_chain.rs: одна площадка и площадка сети по умолчанию — chain None; base_dex — Some("base").
+
 Ключ узла площадки (аудит settle-node п. 3) — tests/bsc_dex_node_key_venue.rs: секрет «<имя>.<площадка>» сильнее общего; нет — общий; BSC и не-ключи узла — общий.
 
 Пулы фабрик без настроек индексатора (аудит settle-node п. 2) — tests/bsc_dex_factory_store.rs factory_pools_restore_without_indexer_settings: index.network не задана — refresh::restore_factory всё равно восстанавливает пулы.

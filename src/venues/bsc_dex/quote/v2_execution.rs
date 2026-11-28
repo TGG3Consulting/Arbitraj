@@ -1,9 +1,22 @@
-//! Сравнение исполнений одного объёма с фактическим газом и разрешениями.
+//! Файл: venues/bsc_dex/quote/v2_execution.rs
+//! Что делает: сравнение исполнений одного объёма с фактическим газом и разрешениями (choose) и котировка одной формы
+//! исполнения пула с измерением кошелька (option).
+//! Кто вызывает: quote/market_selection.rs (choose); quote/*_pricing.rs, v2_fallback.rs и др. (option, OptionQuote).
+//! От чего зависит: quote/{pick, direct, costs, v2_wallet_sim}.rs, exec/executor, gateway/quote_stage.
 use super::{Quoting, pick};
 use crate::core::types::{Quote, Side};
 use crate::gateway::quote_stage;
 use rust_decimal::Decimal;
 pub(super) type OptionQuote = (Quote, Option<(u64, usize)>);
+/// Что делает: из двух котировок одного объёма выбирает лучшую с учётом полного газа.
+/// Принимает: Quoting, текущую лучшую, другую форму исполнения, decimals расчётной монеты.
+/// Возвращает: выбранную котировку. Ошибок нет (нет цены газа в расчётной монете — остаётся текущая).
+/// Газ — полный: обе котировки приходят сюда после Quoting::finish (quote/market_selection.rs), который кладёт в
+/// затраты газ свопов (costs::quote), газ approve — gas × units + GasPrice::extra(units, count) по OptionQuote.1
+/// (quote/mod.rs finish, ApproveGas) — и надбавку OP Stack GasPrice::extra(gas_units, 1) (CostKind::Gas). Tariff::extra
+/// (node/op_fees.rs) линейна по газу плюс фикс на транзакцию, поэтому сумма строк = extra(свопы + approve,
+/// 1 + approvals). pick::gas_usdt суммирует все строки в монете газа вне цены. На BSC (dex.gas_mode = legacy) extra = 0
+/// (quote/gas.rs extra: не OpStack — ноль).
 pub(super) async fn choose(q: &Quoting, baseline: Quote, alternate: Quote, dec: u8) -> Quote {
     let ok = |x: &Quote| {
         x.route.as_ref().is_some_and(|r| r.executable)

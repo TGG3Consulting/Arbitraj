@@ -851,6 +851,18 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Связанные ключи:** dex.kind, dex.bin_depth_usd, dex.event_refresh_urgency, dex.min_pool_liquidity_usd.
 - **Статус:** в релизе 141619bc.
 
+### `dex.bin_depth_usd`
+
+- **Задача / решение:** решения 290 (Liquidity Book V2.1), 445 (v2.0); запись — аудит settle-pools-fix4, п. 1 и п. 8.
+- **Появилась:** 2026-10-26, коммит ac5a85f7d.
+- **Кейс:** пул из бинов (PancakeSwap Infinity Bin, Liquidity Book) держится в памяти не целиком, а полосой вокруг активного бина: каждая сторона читается, пока стоимость прочитанных бинов не достигнет порога (pools/load_bin.rs, load_lb_bins.rs, load_lb20_bins.rs). Стоимость — в **расчётной монете площадки**, точнее во встречном токене записи (Entry.usdt): расчётная монета площадки (USDT на BSC, USDC на Base) или промежуточная монета (решение 52, например WBNB — тогда порог в WBNB). Встречного токена в паре нет (граф DEX ↔ DEX) — оценки нет, стороны читаются до конца пула (аудит settle-pools-fix4 п. 1: раньше Infinity Bin делил стоимость в единицах token0 на decimals чужой монеты — на Base USDC 6 знаков против 18 у токена, ×10¹²).
+- **Где задаётся:** «Настройки», группа «DEX»; область — площадка DEX (bsc_dex, arb_dex …); каталог src/settings/catalog/dex.rs:465.
+- **Что ставить:** FIRST_RUN (docs/FIRST_RUN.md:364): у arb_dex — как у bsc_dex (решение 290), решение Тиграна; число — в расчётной монете площадки.
+- **Если не задана:** обязательная (без `.optional()`): загрузчик пула из бинов со встречным токеном в паре отказывает NotConfigured (src/venues/bsc_dex/pools/load_bin.rs:59, load_lb_bins.rs:41, load_lb20_bins.rs:49) — пул не загружается; у пары без встречного токена настройка не читается. Перечитывание решения 332 без неё не действует (pools/off_map_bins.rs:155 — Keep).
+- **Влияет на торговлю:** да — сколько бинов знает расчёт обмена и глубины (math/bin_swap.rs, math/lb_swap.rs, quote/depth_band.rs).
+- **Связанные ключи:** dex.bin_reread_left_pct, dex.multicall3.
+- **Статус:** в релизе (ключ с 2026-10-26); описание — ещё не в релизе (ветка claude/settle-pools-fix4).
+
 ### `dex.block_read_parallel_max`
 
 - **Задача / решение:** t153, решение 330.

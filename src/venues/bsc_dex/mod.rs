@@ -33,6 +33,7 @@ mod fermi;
 pub(crate) use fermi::bopamm_profile::configured as bopamm_configured;
 mod clipper;
 mod fynd;
+mod rfq_skip;
 pub mod connection_events;
 pub mod connection_extra;
 pub mod connection_gas;

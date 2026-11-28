@@ -414,6 +414,7 @@ pub mod load_wombat_calls;
 pub mod load_wombat_memo;
 pub mod load_woo;
 pub mod load_woo_ladder;
+pub mod load_spent;
 pub mod loading;
 pub mod lost_events;
 pub mod market;

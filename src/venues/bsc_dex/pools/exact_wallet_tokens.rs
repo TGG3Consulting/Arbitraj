@@ -31,7 +31,8 @@ fn bindings(rows: &[String]) -> Option<HashMap<Address, B256>> {
 struct Profiles {
     store: crate::settings::store::Store,
     generation: u64,
-    tokens: HashMap<&'static str, Option<HashMap<Address, B256>>>,
+    /// Ключ — (площадка ctx.place.id, DEX): список dex.* у каждой площадки свой.
+    tokens: HashMap<(&'static str, &'static str), Option<HashMap<Address, B256>>>,
 }
 thread_local! {
     static PROFILES:std::cell::RefCell<Option<Profiles>>=const {std::cell::RefCell::new(None)};
@@ -53,7 +54,7 @@ pub(in crate::venues::bsc_dex) fn pair(ctx: &Ctx, id: &'static str, input: Addre
         });
         let tokens = p
             .tokens
-            .entry(id)
+            .entry((ctx.place.id, id))
             .or_insert_with(|| bindings(&ctx.dex_list(KEY, id).ok()?))
             .as_ref()?;
         Some((*tokens.get(&input)?, *tokens.get(&output)?))

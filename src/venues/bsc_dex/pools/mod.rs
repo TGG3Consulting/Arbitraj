@@ -320,6 +320,7 @@ pub mod integral_fee;
 pub mod invalidated;
 pub mod key;
 pub mod ladder_counter;
+pub mod ladder_wake;
 pub mod lanes;
 pub mod lb20_head;
 pub mod lb_head;

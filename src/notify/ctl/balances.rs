@@ -2,7 +2,7 @@
 //! Что делает: экраны «Балансы» чата «Управление» (решение 176) — список бирж и кошельков DEX; по бирже — все счета
 //! (спот, фонд, фьючерсы… — как панель «Балансы», решение 144) с USDT и монетами, у монеты — кнопка «Продать»
 //! (решение 174: та же доступность и причина, что в панели; недоступная — с причиной в тексте и по нажатию); по
-//! кошельку — BNB и USDT. Только рендер из памяти панели (core/balances_cache.rs) — запросов к биржам здесь нет.
+//! кошельку — на каждой площадке DEX (сети) газ сети и расчётная монета площадки (аудит rest_02, п. 3). Только рендер из памяти панели (core/balances_cache.rs) — запросов к биржам здесь нет.
 //! Кто вызывает: notify/ctl/press.rs, notify/ctl/live.rs.
 //! От чего зависит: core/balances_view.rs (VenueView, WalletView), ctl/kb.rs, ctl/sessions.rs (Ref), notify/human.rs.
 //! Настройки: нет.
@@ -91,23 +91,40 @@ pub fn venue(b: &VenueView, sid: u64) -> (Screen, Vec<Ref>) {
 }
 
 /// Кошелёк DEX: BNB и USDT. Принимает: ответ кошелька, имя кошелька. Ошибок нет.
-pub fn wallet(w: &WalletView, title: &str) -> Screen {
+pub fn wallet(list: &[(VenueId, Result<WalletView, String>)], id: &str, title: &str) -> Screen {
     let v = |x: Option<rust_decimal::Decimal>| x.map(qty).unwrap_or_else(|| "—".into());
-    let mut s = Screen::new(format!(
-        "Кошелёк DEX «{title}» — на {}",
-        w.at.format("%H:%M:%S UTC")
-    ))
-    .line(format!("BNB: {}", v(w.bnb)))
-    .line(format!(
-        "{}: {}",
-        w.quote
-            .as_deref()
-            .unwrap_or("USDT (venue.quote_asset DEX не задана)"),
-        v(w.usdt)
-    ));
-    if let Some(e) = &w.error {
-        s = s.line(format!("Не получено: {e}"));
+    let mut s = Screen::new(format!("Кошелёк DEX «{title}»"));
+    // Аудит rest_02, п. 3: кошелёк — на каждой площадке DEX (сети), с газом сети и расчётной монетой площадки.
+    for (dex, r) in list {
+        match r {
+            Ok(w) => {
+                s = s
+                    .line(format!(
+                        "{} — на {}",
+                        name(&dex.0),
+                        w.at.format("%H:%M:%S UTC")
+                    ))
+                    .line(format!(
+                        "{}: {}",
+                        w.gas
+                            .as_deref()
+                            .unwrap_or("газ (dex.gas_ticker площадки не задан)"),
+                        v(w.bnb)
+                    ))
+                    .line(format!(
+                        "{}: {}",
+                        w.quote
+                            .as_deref()
+                            .unwrap_or("расчётная монета (venue.quote_asset площадки не задана)"),
+                        v(w.usdt)
+                    ));
+                if let Some(e) = &w.error {
+                    s = s.line(format!("Не получено: {e}"));
+                }
+            }
+            Err(e) => s = s.line(format!("{}: {e}", name(&dex.0))),
+        }
     }
-    s.one(btn("Обновить", &format!("k:bw.{}", w.wallet)))
+    s.one(btn("Обновить", &format!("k:bw.{id}")))
         .nav(Some("k:bal"))
 }

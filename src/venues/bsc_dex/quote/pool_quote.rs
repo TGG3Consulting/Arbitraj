@@ -809,8 +809,9 @@ pub fn swap(
         // Ekubo (решение 447): порт swap ядра по прочитанному состоянию (math/ekubo_swap.rs), у пула с MEVCapture —
         // доплата с выхода (math/ekubo_mev.rs, худший tickLast). Только точный вход (шаг EKUBO меняет точный вход).
         // Решение 454: направление — в порядке ключа (нативный ETH — token0 ключа, pools/ekubo_native.rs); у пула с
-        // TWAMM — состояние после виртуальных ордеров к двум возможным временам блока сделки, расчёт по худшему
-        // (quote/ekubo_trade_state.rs).
+        // TWAMM — состояние после виртуальных ордеров к каждому возможному времени блока сделки (интервал блока сети —
+        // Ctx::next_block, dex.block_interval_ms), расчёт по худшему (quote/ekubo_trade_state.rs); у MEVCapture вариант
+        // «та же секунда» — только если сеть даёт блоки чаще раза в секунду.
         (PoolState::Ekubo(d), PoolKind::Ekubo) => {
             if !exact_in {
                 return Err(why("Ekubo: точный выход не поддерживается"));
@@ -818,12 +819,23 @@ pub fn swap(
             let amount: u128 = amount.try_into().map_err(|_| none())?;
             let is_token1 = ekubo_native::is_token1(d, e.pool.token0, token_in);
             let mut best: Option<Swapped> = None;
-            let states = super::ekubo_trade_state::at_trade(d);
+            // Время блока нужно только пулу с TWAMM или MEVCapture: не задан интервал — NotConfigured с его именем.
+            let nb = if d.twamm.is_some() || d.mev.is_some() {
+                Some(ctx.next_block()?)
+            } else {
+                None
+            };
+            let states = super::ekubo_trade_state::at_trade(d, || {
+                nb.ok_or_else(|| "интервал блока сети не прочитан".to_string())
+            });
+            let same_second = nb.is_some_and(|n| n.same_second());
             for s in states.map_err(|w| why(&w))? {
                 let r = ekubo_swap::exact_in(&s, is_token1, amount);
                 let r = r.ok_or_else(none)?;
                 let out = match &s.mev {
-                    Some(m) => ekubo_mev::out_after(&s, m, s.tick, r.tick_after, r.amount_out),
+                    Some(m) => {
+                        ekubo_mev::out_after(&s, m, (s.tick, r.tick_after), r.amount_out, same_second)
+                    }
                     None => r.amount_out,
                 };
                 let one = Swapped {

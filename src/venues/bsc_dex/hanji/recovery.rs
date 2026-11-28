@@ -1,9 +1,9 @@
 //! Исход Hanji по хешу исходной подписи, транзакции, канонической квитанции и чистым ERC-20 Transfer.
-use crate::settings::evm_profiles::BASE_MAINNET;
 use super::{
     execute::{self, Marker},
     wire::{Filled, Proof},
 };
+use crate::settings::evm_profiles::BASE_MAINNET;
 use crate::{
     core::types::{Fee, SendMethod, Side, TradeRequest, TradeResult, TradeStatus, TxOutcome},
     gateway::{
@@ -153,7 +153,9 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
     {
         return Err(unknown());
     }
-    let depth = ctx.int("send.replaced_confirm_blocks")?;
+    // Глубина квитанции — send.deposit_confirmations, как у send/canonical_receipt.rs и остальных RFQ (аудит 28.11.2026,
+    // п. D; раньше — send.replaced_confirm_blocks, настройка поиска вытесненной транзакции). Не набрана — ждём (None).
+    let depth = ctx.int("send.deposit_confirmations")?;
     if tip.to::<u64>() < r.block_number.to::<u64>().saturating_add(depth) {
         return Ok(None);
     }
@@ -208,7 +210,8 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
         status: TradeStatus::Filled,
         filled_qty: qty,
         avg_price: gross.checked_div(qty).ok_or_else(unknown)?,
-        fees: Fee::single(fee, "ETH"),
+        // Тикер газа площадки (dex.gas_ticker; прочитанный перед отправкой, иначе из настроек) — не зашитое «ETH».
+        fees: Fee::single(fee, crate::venues::bsc_dex::gas_ticker::sent(ctx)?),
         venue_ref: hash.to_string(),
         chain: Some(chain),
         finished_at: Utc::now(),

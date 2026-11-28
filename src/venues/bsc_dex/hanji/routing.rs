@@ -6,9 +6,7 @@ use super::{
 };
 use crate::core::types::{Asset, Cost, CostKind, DexRoute, Quote, RouteMode, Side};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
-use crate::venues::bsc_dex::{
-    exec, gas_ticker, hashflow, node::op_fees::Oracle, num, parts::Parts, send,
-};
+use crate::venues::bsc_dex::{exec, gas_ticker, hashflow, num, parts::Parts};
 use alloy_primitives::{Address, B256, U256, keccak256};
 use chrono::Utc;
 use rust_decimal::Decimal;
@@ -54,6 +52,9 @@ pub(super) fn eligible_baseline(q: &Quote, qty: Decimal, firm: bool, mixed: bool
         && (!firm || q.route.as_ref().is_none_or(|r| r.executable))
         && (!mixed || crate::gateway::quote_stage::settlement_quote_supported(q, firm))
 }
+/// Что делает: индикативная котировка и билет по одной книге. Ошибки: Err(причина) — объём не в единицах токена, у
+/// книги нет стороны или она не покрывает объём, средства кошелька не прочитаны, нет средств, разрешения или газа;
+/// иначе «расчёт не сошёлся» (переполнение).
 fn candidate(
     p: &Parts,
     book: &Arc<Books>,
@@ -61,9 +62,26 @@ fn candidate(
     asset: &Asset,
     side: Side,
     qty: Decimal,
+) -> Result<(Quote, Ticket), String> {
+    let mut why = String::new();
+    candidate_in(p, book, m, asset, side, qty, &mut why).ok_or_else(|| {
+        let why = if why.is_empty() { "расчёт уровней не сошёлся" } else { why.as_str() };
+        format!("книга {:#x}: {why}", m.market)
+    })
+}
+
+fn candidate_in(
+    p: &Parts,
+    book: &Arc<Books>,
+    m: &MarketBook,
+    asset: &Asset,
+    side: Side,
+    qty: Decimal,
+    why: &mut String,
 ) -> Option<(Quote, Ticket)> {
     let raw = num::to_units(qty, m.decimals.0)?;
     if raw.is_zero() || num::to_decimal(raw, m.decimals.0)? != qty {
+        *why = "объём не в единицах токена".into();
         return None;
     }
     let buy = side == Side::Buy;
@@ -73,8 +91,14 @@ fn candidate(
     } else {
         (coin, book.config.cash)
     };
-    let (direction, levels) = m.direction(input)?;
-    let f = m.units.exact_quantity(levels, direction, raw, buy)?;
+    let Some((direction, levels)) = m.direction(input) else {
+        *why = "у книги нет этой стороны".into();
+        return None;
+    };
+    let Some(f) = m.units.exact_quantity(levels, direction, raw, buy) else {
+        *why = "уровни книги не покрывают объём".into();
+        return None;
+    };
     let price = super::quantity::limit_price(
         f.last_price,
         book.config.slip,
@@ -112,10 +136,14 @@ fn candidate(
             .try_into()
             .ok()?;
     }
-    let who = p
+    let Some(who) = p
         .hanji
         .funds
-        .get(p, BASE_MAINNET, input, book.config.executor, book.config.age)?;
+        .get(p, BASE_MAINNET, input, book.config.executor, book.config.age)
+    else {
+        *why = "средства и разрешение кошелька не прочитаны".into();
+        return None;
+    };
     let planned_credit =
         crate::gateway::quote_stage::settlement() && !crate::gateway::quote_stage::is_final();
     let spend = if planned_credit {
@@ -123,7 +151,12 @@ fn candidate(
     } else {
         who.spend
     };
-    if spend < budget || who.native < num::to_units(book.config.gas, 18)? {
+    if spend < budget {
+        *why = "у кошелька не хватает средств или разрешения на бюджет книги".into();
+        return None;
+    }
+    if who.native < num::to_units(book.config.gas, 18)? {
+        *why = "у кошелька не хватает монеты газа на hanji.gas_budget_native".into();
         return None;
     }
     let mut seed = Vec::from(book.head.hash.as_slice());
@@ -189,47 +222,27 @@ fn candidate(
         },
     ))
 }
-async fn firm(p: &Parts, mut q: Quote, mut t: Ticket) -> Option<(Quote, Ticket)> {
-    let h = &t.book.head;
-    let ctx = &p.ctx;
-    let (spent, received, _, used) = wire::simulate(ctx, h, &t.order).await.ok()?;
-    let env = p.env();
-    let channels = send::select(ctx, &p.stats).ok()?;
-    if send::tip(&channels).is_some()
-        || channels
-            .iter()
-            .any(|r| r.method != crate::core::types::SendMethod::Single)
-    {
-        return None;
+/// Что делает: причина, по которой Hanji не выбран, — в заметку котировки (аудит 28.11.2026, п. 6: без тихого отката к
+/// исходной котировке). Ok — дописывается к Quote.pick; Err — к тексту ошибки. Принимает: исходный результат, причину.
+/// Возвращает: тот же результат с причиной. Ошибок нет.
+fn noted(baseline: GatewayResult<Quote>, why: &str) -> GatewayResult<Quote> {
+    match baseline {
+        Ok(mut q) => {
+            q.pick = Some(match q.pick.take() {
+                Some(old) => format!("{old}; Hanji не выбран: {why}"),
+                None => format!("Hanji не выбран: {why}"),
+            });
+            Ok(q)
+        }
+        Err(mut e) => {
+            e.message.push_str(&format!("; Hanji: {why}"));
+            Err(e)
+        }
     }
-    let fees = exec::tx_fee::price(&env, &channels, None).await.ok()?;
-    let gas = send::tx::with_margin(
-        ctx,
-        alloy_primitives::U64::from(used),
-        ctx.dec("send.gas_limit_margin_pct").ok()?,
-    )
-    .ok()?;
-    let l1 = Oracle::read(ctx)
-        .ok()?
-        .planned(ctx, h.number.to(), gas)
-        .await
-        .ok()?;
-    let wei = fees.cap().checked_mul(U256::from(gas))?.checked_add(l1)?;
-    t.gas = num::to_decimal(wei, 18)?;
-    if t.gas > t.book.config.gas || super::book::header(ctx).await.ok()?.hash != h.hash {
-        return None;
-    }
-    let buy = q.side == Side::Buy;
-    let gross = num::to_decimal(if buy { spent } else { received }, t.decs.1)?;
-    q.avg_price = gross.checked_div(q.qty)?;
-    q.costs[0].amount = t.gas;
-    if let Some(r) = q.route.as_mut() {
-        r.executable = true;
-        r.gas_units = used;
-        r.exec_note = None;
-    }
-    Some((q, t))
 }
+/// Что делает: сравнивает исходную котировку с книгами Hanji и выбирает лучшую с газом. Источник выключен (не Base,
+/// hanji.trading не «да»), монеты нет в книгах, исходная ошибка не NoRoute, нативная монета — исходная как есть;
+/// иначе любой отказ Hanji — с причиной в заметке (noted). Ошибок своих нет.
 pub(in crate::venues::bsc_dex) async fn consider(
     p: &Parts,
     asset: &Asset,
@@ -237,23 +250,28 @@ pub(in crate::venues::bsc_dex) async fn consider(
     qty: Decimal,
     baseline: GatewayResult<Quote>,
 ) -> GatewayResult<Quote> {
-    if !active(p)
+    if p.ctx.chain_id() != Some(BASE_MAINNET)
+        || !p.ctx.flag("hanji.trading").unwrap_or(false)
         || baseline
             .as_ref()
             .is_err_and(|e| e.code != ErrorCode::NoRoute)
         || qty <= Decimal::ZERO
         || exec::native::is_native(&p.ctx, asset)
-        || p.lag.check(&p.ctx).is_err()
-        || crate::venues::bsc_dex::quote::direct::taxes(&p.quoting(), asset).is_err()
     {
         return baseline;
     }
     let Some(b) = p.hanji.current(p) else {
-        return baseline;
+        return noted(baseline, "нет свежей книги (уведомление dex.hanji_book_failed — причина)");
     };
     let Some(markets) = asset.contract.and_then(|a| b.by_coin.get(&a)) else {
         return baseline;
     };
+    if let Err(e) = p.lag.check(&p.ctx) {
+        return noted(baseline, &format!("узел отстаёт: {}", e.message));
+    }
+    if let Err(e) = crate::venues::bsc_dex::quote::direct::taxes(&p.quoting(), asset) {
+        return noted(baseline, &format!("налоги монеты: {}", e.message));
+    }
     let final_stage = crate::gateway::quote_stage::is_final();
     let mixed = crate::gateway::quote_stage::settlement();
     let mut score = None;
@@ -263,26 +281,40 @@ pub(in crate::venues::bsc_dex) async fn consider(
     {
         score = hashflow::routing::total(p, q).await;
         if score.is_none() && !mixed {
-            return baseline;
+            return noted(baseline, "полная стоимость исходной котировки не посчитана — сравнения нет");
         }
     }
-    let options = markets
-        .iter()
-        .filter_map(|m| candidate(p, &b, m, asset, side, qty));
-    let tasks = options.map(|(q, t)| async move {
+    let mut why = Vec::new();
+    let mut options = Vec::new();
+    for m in markets {
+        match candidate(p, &b, m, asset, side, qty) {
+            Ok(o) => options.push(o),
+            Err(e) => why.push(e),
+        }
+    }
+    let tasks = options.into_iter().map(|(q, t)| async move {
         if final_stage {
-            firm(p, q, t).await
+            super::routing_firm::firm(p, q, t).await
         } else {
-            Some((q, t))
+            Ok((q, t))
         }
     });
     let Ok(all) =
         tokio::time::timeout(b.config.timeout, futures_util::future::join_all(tasks)).await
     else {
-        return baseline;
+        let ms = b.config.timeout.as_millis();
+        return noted(baseline, &format!("проверка не уложилась в hanji.quote_budget_ms ({ms} мс)"));
     };
-    for (q, t) in all.into_iter().flatten() {
+    for r in all {
+        let (q, t) = match r {
+            Ok(v) => v,
+            Err(e) => {
+                why.push(e);
+                continue;
+            }
+        };
         let Some(net) = hashflow::routing::total(p, &q).await else {
+            why.push("полная стоимость котировки Hanji не посчитана".into());
             continue;
         };
         if score.is_none_or(|old| {
@@ -294,17 +326,20 @@ pub(in crate::venues::bsc_dex) async fn consider(
         }) {
             score = Some(net);
             best = Some((q, t));
+        } else {
+            why.push(format!("с газом хуже исходной ({})", net.normalize()));
         }
     }
     let Some((mut q, t)) = best else {
-        return baseline;
+        let text = if why.is_empty() { "ни одна книга не дала котировку".to_string() } else { why.join("; ") };
+        return noted(baseline, &text);
     };
     if !p.hanji.current(p).is_some_and(|x| Arc::ptr_eq(&x, &b)) {
-        return baseline;
+        return noted(baseline, "книга сменилась во время проверки");
     }
     if final_stage {
         let Some(id) = p.hanji.tickets.save(t) else {
-            return baseline;
+            return noted(baseline, "билет не сохранён (calldata не собрана)");
         };
         if let Some(r) = q.route.as_mut() {
             r.mode = RouteMode::Orderbook(id);

@@ -1,10 +1,11 @@
-//! Снимок разрешённых книг Hanji. Книга, конфигурация и decimals относятся к одному хешу Base.
-use crate::settings::evm_profiles::BASE_MAINNET;
+//! Снимок разрешённых книг Hanji. Книга, конфигурация и decimals относятся к одному хешу Base — блоку головы опроса
+//! p.heads. Срок свежести — hanji.book_max_age_ms от времени блока книги.
 use super::{
     Level, Side, Units,
     live::{self, IHanji, Market},
 };
 use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::settings::evm_profiles::BASE_MAINNET;
 use crate::venues::bsc_dex::{ctx::Ctx, node::rpc, parts::Parts};
 use alloy::{
     primitives::{Address, B256, U64},
@@ -24,14 +25,20 @@ pub(super) struct Head {
     pub timestamp: U64,
 }
 pub(super) async fn header(ctx: &Ctx) -> GatewayResult<Head> {
-    let (id, head): (U64, Head) = tokio::try_join!(
+    header_at(ctx, json!("latest")).await
+}
+/// Что делает: заголовок блока по метке (номер головы опроса p.heads — книга читается на той же голове, по которой
+/// её проверяет Cache::current; "latest" — исполнение). Ошибки: NotApplicable — узел или площадка не Base; узел;
+/// BadResponse — блока нет.
+pub(super) async fn header_at(ctx: &Ctx, tag: serde_json::Value) -> GatewayResult<Head> {
+    let (id, head): (U64, Option<Head>) = tokio::try_join!(
         rpc::call(ctx, "eth_chainId", json!([])),
-        rpc::call(ctx, "eth_getBlockByNumber", json!(["latest", false]))
+        rpc::call(ctx, "eth_getBlockByNumber", json!([tag, false]))
     )?;
     if id != U64::from(BASE_MAINNET) || ctx.chain_id() != Some(BASE_MAINNET) {
         return Err(ctx.err(ErrorCode::NotApplicable, "Hanji: требуется узел Base"));
     }
-    Ok(head)
+    head.ok_or_else(|| ctx.err(ErrorCode::BadResponse, "Hanji: узел не вернул блок головы"))
 }
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Config {
@@ -69,7 +76,9 @@ impl Config {
                 .ok()
                 .filter(|v| *v > Decimal::ZERO)?,
             timeout: Duration::from_millis(c.int("hanji.quote_budget_ms").ok().filter(|v| *v > 0)?),
-            age: Duration::from_millis(c.int("feed.stale_after_ms").ok().filter(|v| *v > 0)?),
+            // Срок свежести книги Hanji: от времени блока книги и общий предел её чтения (своя настройка — время блока
+            // Base отстаёт от часов сервера, feed.stale_after_ms подобрана под BSC; аудит 28.11.2026, п. A).
+            age: Duration::from_millis(c.int("hanji.book_max_age_ms").ok().filter(|v| *v > 0)?),
             deadline: c.int("dex.deadline_s").ok().filter(|v| *v > 0)?,
             slip: crate::venues::bsc_dex::num::to_units(
                 c.dec("exec.dex_slippage_pct")
@@ -214,7 +223,10 @@ async fn read(
 pub(super) async fn load(p: &Parts, config: Config, markets: &[Market]) -> GatewayResult<Books> {
     let ctx = &p.ctx;
     let revision = ctx.settings.generation();
-    let head = header(ctx).await?;
+    // Книга — на голове опроса блоков (p.heads), той же, по которой её принимает Cache::current (аудит 28.11.2026, п. B).
+    let number = p.heads.fresh(ctx)?.number;
+    let tag = json!(format!("0x{number:x}"));
+    let head = header_at(ctx, tag.clone()).await?;
     super::wire::verify(ctx, &head, config.executor).await?;
     let matching = markets.iter().filter(|m| {
         let (x, y) = (
@@ -239,10 +251,10 @@ pub(super) async fn load(p: &Parts, config: Config, markets: &[Market]) -> Gatew
     let expires =
         i64::try_from(u128::from(head.timestamp.to::<u64>()) * 1000 + config.age.as_millis())
             .unwrap_or(i64::MAX);
-    if head.hash != header(ctx).await?.hash || revision != ctx.settings.generation() {
+    if head.hash != header_at(ctx, tag).await?.hash || revision != ctx.settings.generation() {
         return Err(ctx.err(
             ErrorCode::StaleData,
-            "Hanji: сменился блок или настройки во время чтения",
+            "Hanji: блок книги заменён (реорганизация) или сменились настройки во время чтения",
         ));
     }
     Ok(Books {

@@ -1,10 +1,10 @@
 //! Отправка Hanji проходит через штатную очередь Base. До любого внешнего POST сохраняется один хеш.
-use crate::settings::evm_profiles::BASE_MAINNET;
 use super::{
     book::{Config, header},
     recovery,
     wire::{self, Proof},
 };
+use crate::settings::evm_profiles::BASE_MAINNET;
 use crate::{
     core::types::{SendMethod, Side, TradeRequest, TradeResult},
     gateway::{

@@ -4894,6 +4894,14 @@ rationale = "Интервал обновления списка рынков п�
 prefill = { kind = "Venue", id = "base_dex" }
 
 [[section.rec]]
+name = "hanji.book_max_age_ms"
+area = "Venue base_dex"
+unit = "мс"
+method = "Задаёт владелец: больше интервала блока Base (2 с) плюс время чтения реестра и книг своим узлом; ориентир — 4000 мс, уточнить по уведомлению dex.hanji_book_failed."
+source = "docs/SETTINGS_CASES.md, hanji.book_max_age_ms; src/venues/bsc_dex/hanji/book.rs"
+rationale = "Время блока Base отстаёт от часов сервера на 0–2 с; при сроке короче интервала блока и чтения книга устаревает до публикации и котировок Hanji нет."
+
+[[section.rec]]
 name = "hanji.quote_budget_ms"
 area = "Venue base_dex"
 unit = "мс"

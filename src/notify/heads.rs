@@ -85,6 +85,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "venue.rate_limited" => (WARN, "Слишком частые запросы к площадке"),
         "dex.receipts_stuck" => (WARN, "Данные блоков BSC отстают — пулы перечитаны"),
         "dex.node_stalled" => (STOP, "Узел BSC: блок не растёт"),
+        "dex.hanji_book_failed" => (WARN, "Книга Hanji не опубликована"),
         "dex.node_resumed" => (OK, "Узел BSC: блоки снова идут"),
         "dex.pool_unread" => (WARN, "Пул DEX не читается"),
         "dex.graph_stale" => (WARN, "Граф маршрутов DEX отстал — котировки по классике"),

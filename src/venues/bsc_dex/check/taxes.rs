@@ -132,10 +132,14 @@ async fn run(
 ) -> GatewayResult<Outcome> {
     let wallet = signer::address(ctx)?;
     let usdt_dec = tokens.decimals(ctx, usdt).await?;
+    // Аудит settle-node п. 10: в тексте — расчётная монета площадки (venue.quote_asset), а не «USDT».
     let probe = num::to_units(ctx.dec("check.probe_usdt")?, usdt_dec).ok_or_else(|| {
+        let quote = ctx
+            .text("venue.quote_asset")
+            .unwrap_or_else(|_| "расчётной монеты".into());
         ctx.not_set(
             "check.probe_usdt",
-            "check.probe_usdt не переводится в единицы USDT",
+            format!("check.probe_usdt не переводится в единицы {quote}"),
         )
     })?;
     let (pools, mut env, shallow) =

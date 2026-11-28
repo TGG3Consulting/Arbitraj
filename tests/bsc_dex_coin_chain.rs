@@ -56,3 +56,24 @@ async fn coin_chain_follows_dex_network() {
         Some(ChainId("base".into()))
     );
 }
+
+/// Аудит settle-node п. 10: у площадки с профилем сети (base_dex) без своего venue.bsc_network справочник DEX —
+/// понятная причина NotConfigured (venue.bsc_network — evm_profiles::local_only: значение другой площадки не действует).
+#[tokio::test]
+async fn profile_venue_needs_own_network_name() {
+    let mut ctx = native_common::ctx("coin-chain-net").await;
+    ctx.place = Place {
+        id: "base_dex",
+        all: &["bsc_dex", "base_dex"],
+    };
+    let reg = Registry::default();
+    reg.put(native_common::entry("pancakeswap_v2", None));
+    assert!(arb::settings::evm_profiles::local_only("venue.bsc_network"));
+    let e = coins::networks(&ctx, &reg).unwrap_err();
+    assert_eq!(e.code, arb::gateway::errors::ErrorCode::NotConfigured);
+    assert!(
+        e.message.contains("base_dex") && e.message.contains("venue.bsc_network"),
+        "{}",
+        e.message
+    );
+}

@@ -89,6 +89,8 @@ pub fn local_only(name: &str) -> bool {
             | "bsc.receipts_node_urls"
             | "index.network"
             | "venue.enabled"
+            // Аудит settle-node п. 10: имя сети площадки DEX в справочнике монет (coins.rs) — только своё значение.
+            | "venue.bsc_network"
     )
 }
 

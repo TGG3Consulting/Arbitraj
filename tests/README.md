@@ -81,7 +81,7 @@ size.max_evals; пыль; точность вывода. Полный costs::eva
 
 Шаг симулированного блока и сети профиля (аудит settle-node п. 5) — tests/bsc_dex_sim_step.rs: dex.sim_block_step_s не задана — NotConfigured; у base_dex и bsc_dex свои значения; profile_chain BASE = 8453, ETHEREUM = 1. Общие окружения тестов (route_common, native_common и другие с dex.gas_ticker) задают dex.sim_block_step_s = 1 для bsc_dex.
 
-Сеть монет справочника DEX (аудит settle-node п. 4) — tests/bsc_dex_coin_chain.rs: одна площадка и площадка сети по умолчанию — chain None; base_dex — Some("base").
+Сеть монет справочника DEX (аудит settle-node п. 4, 10) — tests/bsc_dex_coin_chain.rs: одна площадка и площадка сети по умолчанию — chain None; base_dex — Some("base"); base_dex без своего venue.bsc_network — понятная причина.
 
 Ключ узла площадки (аудит settle-node п. 3) — tests/bsc_dex_node_key_venue.rs: секрет «<имя>.<площадка>» сильнее общего; нет — общий; BSC и не-ключи узла — общий.
 

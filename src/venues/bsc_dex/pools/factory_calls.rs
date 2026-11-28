@@ -8,7 +8,7 @@
 //! DEX не подключена (families::classify) — не ищется, причина в заметках прохода. Только сборка вызовов и разбор
 //! ответа — без сети.
 //! Кто вызывает: pools/factory_scan.rs.
-//! От чего зависит: families.rs (all, classify, Proto), abi_v2v3.rs (IV2Factory, IV3Factory), ctx.rs, multi_pair.rs
+//! От чего зависит: families.rs (all_or_why, classify, Proto), abi_v2v3.rs (IV2Factory, IV3Factory), ctx.rs, multi_pair.rs
 //! (woo_pairs), woo_quote.rs (quote_of).
 //! Решение 450 (T448-05): iZiSwap — pool(монета, встречный, fee) по уровням dex.v3_fee_tiers (iZiSwap нет у
 //! индексатора в сети arbitrum — пулы только поиском по фабрике).
@@ -77,7 +77,12 @@ pub fn plan(
     woo: &WooQuotes,
 ) -> GatewayResult<Plan> {
     let mut out = Plan::default();
-    for f in families::all(ctx) {
+    // Сеть площадки не определить — у неё нет ни одной DEX: причина в заметках прохода (экран справочника), не молча.
+    let all = families::all_or_why(ctx).unwrap_or_else(|why| {
+        out.notes.push(why);
+        Vec::new()
+    });
+    for f in all {
         if f.variant == super::family_variant::Variant::LaunchUmia {
             out.umia.push(f);
             continue;

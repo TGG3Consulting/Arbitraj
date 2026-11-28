@@ -728,11 +728,22 @@ fn with_variant(id: &str, kind: &str, variant: Variant) -> Option<&'static Famil
 
 /// Все DEX с поддержанным видом в настройках (включённые и нет), по id. Решение 435 (433-з): только ключи области
 /// «DEX» этой площадки (ctx_place.rs own_dex: сеть по умолчанию — без «@», другая — «@сеть»); сеть площадки не
-/// определить (несколько площадок DEX без dex.chain / dex.default_chain) — пусто. Ошибок нет.
+/// определить (несколько площадок DEX без dex.chain / dex.default_chain) — пусто, причину отдаёт all_or_why.
+/// Ошибок нет.
 pub fn all(ctx: &Ctx) -> Vec<&'static Family> {
-    let Ok(suffix) = ctx.dex_suffix() else {
-        return Vec::new();
-    };
+    all_or_why(ctx).unwrap_or_default()
+}
+
+/// То же, что all, но с причиной пустого списка. Принимает: окружение. Возвращает: DEX площадки по id.
+/// Ошибки: текст для заметок справочника — сеть площадки не определить (ctx_place.rs dex_suffix: при нескольких
+/// площадках DEX не задана dex.chain или dex.default_chain); тогда у площадки нет ни одной DEX.
+pub fn all_or_why(ctx: &Ctx) -> Result<Vec<&'static Family>, String> {
+    let suffix = ctx.dex_suffix().map_err(|e| {
+        format!(
+            "{}: DEX площадки не определить — {}; пулов нет",
+            ctx.place.id, e.message
+        )
+    })?;
     let mut out: Vec<&'static Family> = ctx
         .settings
         .all()
@@ -744,7 +755,7 @@ pub fn all(ctx: &Ctx) -> Vec<&'static Family> {
         })
         .collect();
     out.sort_by_key(|f| f.id);
-    out
+    Ok(out)
 }
 
 /// Подключена ли DEX индексатора. Принимает: id DEX. Возвращает: её вид или причину «DEX X не подключена: …».

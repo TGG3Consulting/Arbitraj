@@ -3580,6 +3580,15 @@ rationale = "Официальный путь для pool и quote-sign. Успе
 prefill = { kind = "Venue", id = "base_dex" }
 
 [[section.rec]]
+name = "clipper.quote_validity_s"
+area = "площадка base_dex"
+unit = "секунды"
+value = "30"
+source = "src/venues/bsc_dex/clipper/mod.rs; https://docs.sushi.com/api/blade/swagger"
+rationale = "Равно прежнему зашитому значению time_in_seconds = 30 — поведение не меняется. Число не из замера срока оферт Blade."
+prefill = { kind = "Venue", id = "base_dex" }
+
+[[section.rec]]
 name = "clipper.pools"
 area = "площадка base_dex"
 unit = "пул и хеш байткода"
@@ -3595,6 +3604,15 @@ unit = "HTTPS"
 value = "https://blade-api.sushi.com/rfq/v2/"
 source = "https://docs.sushi.com/api/blade/swagger"
 rationale = "Официальный путь для pool и quote-sign. Успешный личный доступ проверяется ответом поставщика."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "clipper.quote_validity_s"
+area = "площадка eth_dex"
+unit = "секунды"
+value = "30"
+source = "src/venues/bsc_dex/clipper/mod.rs; https://docs.sushi.com/api/blade/swagger"
+rationale = "Равно прежнему зашитому значению time_in_seconds = 30 — поведение не меняется. Число не из замера срока оферт Blade."
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]

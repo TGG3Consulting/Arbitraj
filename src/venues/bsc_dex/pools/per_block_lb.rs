@@ -80,7 +80,7 @@ pub async fn on_head(p: &Pools, pools: &[&(Found, String)], block: u64) -> Resul
     let size = match load_batch::batch(&p.ctx) {
         Ok(n) => n.max(1),
         Err(e) => {
-            for f in items.iter().copied() {
+            for f in items.clone() {
                 super::pool_fail::block_failed(p, f, &e).await;
             }
             return Ok(());

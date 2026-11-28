@@ -78,7 +78,9 @@ pub async fn on_head(p: &Pools, pools: &[&(Found, String)], block: u64) -> Resul
     let size = match load_batch::batch(&p.ctx) {
         Ok(n) => n.max(1),
         Err(e) => {
-            for f in items.iter().flat_map(|(list, ..)| list.iter().copied()) {
+            // Список — до ожиданий: итератор с замыканием через .await не даёт future быть Send (spawn).
+            let all: Vec<&Found> = items.iter().flat_map(|it| it.0.iter().copied()).collect();
+            for f in all {
                 super::pool_fail::block_failed(p, f, &e).await;
             }
             return Ok(());

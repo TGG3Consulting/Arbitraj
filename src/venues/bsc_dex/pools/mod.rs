@@ -532,6 +532,7 @@ pub mod verify_stable_u;
 pub mod verify_v4;
 pub mod verify_wombat;
 pub mod verify_woo;
+pub mod v4_native;
 pub mod woo_quote;
 pub mod wrapped;
 

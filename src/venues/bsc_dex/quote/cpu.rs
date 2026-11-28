@@ -15,7 +15,8 @@
 //! Класс срочности (urgency), счётчик запросов расчёта (calc_meter) и признак финальной
 //! котировки (quote_stage) — признаки задачи tokio — переносятся в поток счёта; решение 348 — и назначение котировки
 //! (gateway/quote_purpose.rs scope_opt).
-//! Предел одновременных счётов — dex.quote_cpu_max (необязательная; 0 или не задана — без предела): сверх него счёт
+//! Предел одновременных счётов — dex.quote_cpu_max площадки (необязательная; 0 или не задана — без предела; свой
+//! семафор у каждой площадки — ctx.place.id): сверх него счёт
 //! ждёт места (ожидание — внутри срока расчёта и видно в замере этапов как время котировки без запросов к узлу).
 //! Решение 338 (задача t157): задана cpu.threads_max — вместо места dex.quote_cpu_max берётся место общего предела
 //! потоков счёта (gateway/cpu_budget.rs) ярусом задачи: финальная котировка, котировка исполнения или задача сделки —
@@ -31,10 +32,11 @@
 //! Настройки: dex.quote_cpu_max [bsc_dex] (только без cpu.threads_max); cpu.threads_max, cpu.reserve_deal, cpu.reserve_calc
 //! (вся система).
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -49,20 +51,24 @@ use crate::gateway::{
 use super::super::ctx::Ctx;
 use super::{abandon, cpu_local};
 
-/// Предел одновременных счётов: (значение настройки, семафор). Один на процесс (адаптер DEX один).
-static LIMIT: Mutex<Option<(u64, Arc<Semaphore>)>> = Mutex::new(None);
+/// Пределы одновременных счётов по площадке (ctx.place.id): (значение настройки, семафор). dex.quote_cpu_max задаётся
+/// на площадке (BSC, Base, Ethereum — каждая со своим значением), поэтому у каждой площадки свой семафор — как итоги
+/// прохода в quote/cycle_tally.rs. Замок держится только на выдачу семафора, не на счёт.
+static LIMIT: LazyLock<Mutex<HashMap<&'static str, (u64, Arc<Semaphore>)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Место под счёт по dex.quote_cpu_max. None — предела нет (не задана или 0). Смена значения на лету — новый
-/// семафор: идущие счёты доживают на старом (кратко возможно старый предел + новый). Ошибок нет.
+/// Место под счёт по dex.quote_cpu_max площадки окружения. None — предела нет (не задана или 0). Смена значения на
+/// лету — новый семафор этой площадки: идущие счёты доживают на старом (кратко возможно старый предел + новый).
+/// Ошибок нет.
 async fn permit(ctx: &Ctx) -> Option<OwnedSemaphorePermit> {
     let n = ctx.int("dex.quote_cpu_max").ok().filter(|n| *n > 0)?;
     let sem = {
         let mut g = LIMIT.lock().unwrap_or_else(|p| p.into_inner());
-        match g.as_ref() {
+        match g.get(ctx.place.id) {
             Some((k, s)) if *k == n => s.clone(),
             _ => {
                 let s = Arc::new(Semaphore::new(usize::try_from(n).unwrap_or(usize::MAX)));
-                *g = Some((n, s.clone()));
+                g.insert(ctx.place.id, (n, s.clone()));
                 s
             }
         }

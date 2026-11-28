@@ -129,6 +129,7 @@ pub const DEX_KINDS: &[&str] = &[
     "solidly_v2",
     "solidly_v2_clone",
     "solidly_v1",
+    "solidly_v1_classic",
     "solidly_v1_generator",
     "solidly_v1_pair_override",
     "solidly_v2_proxy",

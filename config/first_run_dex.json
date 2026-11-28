@@ -3245,7 +3245,7 @@
     "id": "archly-base",
     "source": "https://sourcify.dev/server/v2/contract/8453/0x12508dd9108abab2c5fd8fc6e4984e46a3cf7824 · https://docs.archly.fi/security · tests/data/first_run_dex_2026-11-26/base_classic_registry_archly-base.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_archly-base.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1",
+      "dex.kind": "solidly_v1_classic",
       "dex.factory": "0x12508dd9108abab2c5fd8fc6e4984e46a3cf7824",
       "dex.factory_runtime_hash": "0x0d8e8082d82564942b6bb7401b866d595907bfdec895abcbc69b064bc709d70f",
       "dex.pool_code_hashes": [
@@ -3266,7 +3266,7 @@
     "id": "archly-v1-base",
     "source": "https://sourcify.dev/server/v2/contract/8453/0xba06043a777652baf540ccc785edafd94ee05b37 · https://docs.archly.fi/security · tests/data/first_run_dex_2026-11-26/base_classic_registry_archly-v1-base.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_archly-v1-base.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1",
+      "dex.kind": "solidly_v1_classic",
       "dex.factory": "0xba06043a777652baf540ccc785edafd94ee05b37",
       "dex.factory_runtime_hash": "0xee9db0db76fb55de0473a197305615ea3823cfa91c73c78e2d5995e1061e73b7",
       "dex.pool_code_hashes": [
@@ -3284,7 +3284,7 @@
     "id": "baso-finance",
     "source": "https://sourcify.dev/server/v2/contract/8453/0xcefbebf0b85b1638c19b01ce2a02c262f421b07d · tests/data/first_run_dex_2026-11-26/base_classic_registry_baso-finance.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_baso-finance.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1",
+      "dex.kind": "solidly_v1_classic",
       "dex.factory": "0xcefbebf0b85b1638c19b01ce2a02c262f421b07d",
       "dex.factory_runtime_hash": "0xb332d3616f62329a6a42642f9b10c285b89b98da43d8d73c6289ff516a00f22a",
       "dex.pool_code_hashes": [
@@ -3302,7 +3302,7 @@
     "id": "equalizer-base",
     "source": "https://sourcify.dev/server/v2/contract/8453/0xed8db60acc29e14bc867a497d94ca6e3ceb5ec04 · https://sourcify.dev/server/v2/contract/8453/0x8104beae44f19f0cbda1985ac983a107115a417f · tests/data/first_run_dex_2026-11-26/base_classic_registry_equalizer-base.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_equalizer-base.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1",
+      "dex.kind": "solidly_v1_classic",
       "dex.factory": "0xed8db60acc29e14bc867a497d94ca6e3ceb5ec04",
       "dex.factory_runtime_hash": "0x52b0ab45a1e836e6f8e01d08324b6fa68f86e7d7a782c59a4939fb8218635af2",
       "dex.pool_code_hashes": [
@@ -3329,7 +3329,7 @@
     "id": "hydrex-classic",
     "source": "https://sourcify.dev/server/v2/contract/8453/0xc47f17c4fd96f50efd2a2448cede5c185c084bf0 · https://sourcify.dev/server/v2/contract/8453/0x421656a4fc9943a2a7997d6f4f6c04eb2e336d18 · tests/data/first_run_dex_2026-11-26/base_classic_registry_hydrex-classic.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_hydrex-classic.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1",
+      "dex.kind": "solidly_v1_classic",
       "dex.factory": "0xc47f17c4fd96f50efd2a2448cede5c185c084bf0",
       "dex.factory_runtime_hash": "0xe9254068c76f9b19f4ab63f7a83b9f82f412362d41609faa232daa65f987bbac",
       "dex.pool_code_hashes": [
@@ -3353,7 +3353,7 @@
     "id": "infusion",
     "source": "https://sourcify.dev/server/v2/contract/8453/0x2d9a3a2bd6400ee28d770c7254ca840c82faf23f · tests/data/first_run_dex_2026-11-26/base_classic_registry_infusion.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_infusion.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1",
+      "dex.kind": "solidly_v1_classic",
       "dex.factory": "0x2d9a3a2bd6400ee28d770c7254ca840c82faf23f",
       "dex.factory_runtime_hash": "0xc71b447648e6a76e34392e9cd0883342c354497a91e12fa48babbda5e9f4b055",
       "dex.pool_code_hashes": [
@@ -3371,7 +3371,7 @@
     "id": "velocimeter-base",
     "source": "https://sourcify.dev/server/v2/contract/8453/0xe21aac7f113bd5dc2389e4d8a8db854a87fd6951 · tests/data/first_run_dex_2026-11-26/base_classic_registry_velocimeter-base.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_velocimeter-base.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1",
+      "dex.kind": "solidly_v1_classic",
       "dex.factory": "0xe21aac7f113bd5dc2389e4d8a8db854a87fd6951",
       "dex.factory_runtime_hash": "0x6a756c04333074df0733634299e75ef2c52470187ab70cac1587242f9db77853",
       "dex.pool_code_hashes": [

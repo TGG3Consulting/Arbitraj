@@ -79,7 +79,7 @@ fn factory_ownership_fee_and_both_wallet_directions_match_the_v1_curve() {
             if generator.is_some() {
                 "solidly_v1_generator"
             } else {
-                "solidly_v1"
+                "solidly_v1_classic"
             }
         );
         assert_eq!(profile["dex.factory"], dir["factory"]["address"]);

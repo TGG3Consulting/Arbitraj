@@ -1,4 +1,5 @@
 //! Исход Hanji по хешу исходной подписи, транзакции, канонической квитанции и чистым ERC-20 Transfer.
+use crate::settings::evm_profiles::BASE_MAINNET;
 use super::{
     execute::{self, Marker},
     wire::{Filled, Proof},
@@ -100,7 +101,7 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
     let (hash, nonce) = resolve::keys(p, &entry.lookup)?;
     let nonce = nonce.ok_or_else(unknown)?;
     let o = &m.order;
-    if ctx.chain_id() != Some(8453)
+    if ctx.chain_id() != Some(BASE_MAINNET)
         || ctx.account.as_deref() != Some(m.account.as_str())
         || wallet::signer::address(ctx)? != o.payer
         || m.key != k
@@ -122,7 +123,7 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
         return Err(unknown());
     }
     let network: U64 = rpc::call(ctx, "eth_chainId", json!([])).await?;
-    if network.to::<u64>() != 8453 {
+    if network.to::<u64>() != BASE_MAINNET {
         return Err(unknown());
     }
     let Some(r) = send::receipt::read(ctx, hash).await? else {

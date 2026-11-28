@@ -1,4 +1,5 @@
 //! Проверенный снимок открытых ордеров и изменения одной книги в порядке EVM.
+use crate::settings::evm_profiles::BASE_MAINNET;
 use super::{source::Raw, wire, *};
 use alloy::{
     rpc::types::Log,
@@ -31,7 +32,7 @@ struct Snapshot {
 }
 
 pub(super) fn seed(p: Profile, deployment: u64) -> Option<(Cursor, Arc<Raw>)> {
-    if p.version != 5 || p.chain != 8453 {
+    if p.version != 5 || p.chain != BASE_MAINNET {
         return None;
     }
     static SEED: OnceLock<Option<Snapshot>> = OnceLock::new();

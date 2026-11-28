@@ -18,12 +18,15 @@ pub struct ChainMeta {
 }
 
 pub const ETHEREUM_MAINNET: u64 = 1;
+/// Base mainnet (https://docs.base.org/get-started/connect-to-base). Протоколы, развёрнутые только в Base (Hanji,
+/// записанные снимки Raindex), сверяют сеть площадки (dex.evm_chain_id) с этим номером.
+pub const BASE_MAINNET: u64 = 8453;
 
 pub const PROFILES: &[ChainMeta] = &[
     ChainMeta {
         venue: "base_dex",
         chain: "base",
-        evm_chain_id: 8453,
+        evm_chain_id: BASE_MAINNET,
         gas_mode: "op_stack_eip1559",
         public_channel: "base_public",
     },

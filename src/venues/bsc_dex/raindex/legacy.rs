@@ -1,5 +1,6 @@
 //! У V3 и ранней книги V4 Base отсутствует внешний quote. Измеряем настоящие разрешённые размеры своего кошелька.
 //! Оценка между точками проверяется полной симуляцией конкретной выплаты перед созданием билета.
+use crate::settings::evm_profiles::BASE_MAINNET;
 use super::*;
 use crate::{
     settings::scope::Scope,
@@ -15,7 +16,7 @@ pub(super) fn output_samples(p: Profile) -> bool {
 }
 
 fn early_base_v4(p: Profile) -> bool {
-    p.chain == 8453 && p.version == 4 &&
+    p.chain == BASE_MAINNET && p.version == 4 &&
         p.book == alloy_primitives::address!("a2f56f8f74b7d04d61f281be6576b6155581dcba") &&
         p.book_hash == alloy_primitives::b256!("457d9d27a8653616f06cf389b80b4dbce756cd37cb06f50391e119d0fbe21557")
 }

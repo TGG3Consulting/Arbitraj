@@ -1,4 +1,5 @@
 //! Снимок разрешённых книг Hanji. Книга, конфигурация и decimals относятся к одному хешу Base.
+use crate::settings::evm_profiles::BASE_MAINNET;
 use super::{
     Level, Side, Units,
     live::{self, IHanji, Market},
@@ -27,7 +28,7 @@ pub(super) async fn header(ctx: &Ctx) -> GatewayResult<Head> {
         rpc::call(ctx, "eth_chainId", json!([])),
         rpc::call(ctx, "eth_getBlockByNumber", json!(["latest", false]))
     )?;
-    if id != U64::from(8453) || ctx.chain_id() != Some(8453) {
+    if id != U64::from(BASE_MAINNET) || ctx.chain_id() != Some(BASE_MAINNET) {
         return Err(ctx.err(ErrorCode::NotApplicable, "Hanji: требуется узел Base"));
     }
     Ok(head)
@@ -46,7 +47,7 @@ pub(super) struct Config {
 impl Config {
     pub fn read(p: &Parts) -> Option<Self> {
         let c = &p.ctx;
-        if c.chain_id() != Some(8453) || !c.flag("hanji.trading").unwrap_or(false) {
+        if c.chain_id() != Some(BASE_MAINNET) || !c.flag("hanji.trading").unwrap_or(false) {
             return None;
         }
         let allowed = c

@@ -1,4 +1,5 @@
 //! Сравнивает доступные книги и AMM в общей валюте. Торговый билет принадлежит одному кошельку.
+use crate::settings::evm_profiles::BASE_MAINNET;
 use super::{
     book::{Books, MarketBook},
     wire::{self, Proof},
@@ -43,7 +44,7 @@ impl Tickets {
     }
 }
 pub(in crate::venues::bsc_dex) fn active(p: &Parts) -> bool {
-    p.ctx.chain_id() == Some(8453)
+    p.ctx.chain_id() == Some(BASE_MAINNET)
         && p.ctx.flag("hanji.trading").unwrap_or(false)
         && p.hanji.current(p).is_some()
 }
@@ -114,7 +115,7 @@ fn candidate(
     let who = p
         .hanji
         .funds
-        .get(p, 8453, input, book.config.executor, book.config.age)?;
+        .get(p, BASE_MAINNET, input, book.config.executor, book.config.age)?;
     let planned_credit =
         crate::gateway::quote_stage::settlement() && !crate::gateway::quote_stage::is_final();
     let spend = if planned_credit {

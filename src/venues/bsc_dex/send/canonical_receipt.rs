@@ -65,6 +65,8 @@ impl Inclusion {
             index: usize::try_from(r.transaction_index?.to::<u64>()).ok()?,
         })
     }
+    /// Та же позиция и глубина набрана (для тестов позиции). Ошибок нет.
+    #[cfg(test)]
     fn matches(self, head: U64, depth: u64, block: &Block) -> bool {
         self.depth(head, depth, block) == Some(Depth::Ready)
     }

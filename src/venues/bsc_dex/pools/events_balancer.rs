@@ -6,7 +6,8 @@
 //! ликвидности — PoolBalanceChanged хранилища).
 //! Решение 473: у ключа с dex.balancer_pool (вид запомнен при чтении пула — balancer_pool_type.rs seen) — ещё события
 //! своего вида (кеш курсов, поставщики, веса по времени, swapEnabled, комиссия по времени, пределы цены BPT, токены
-//! managed, цели linear — abi_balancer_more.rs topics) → перечитать пул. Ключ без вида (BSC) — прежние четыре.
+//! managed, цели linear — abi_balancer_more.rs topics) → перечитать пул. Ключ без вида (вид не запомнен; сеть не важна) —
+//! прежние четыре.
 //! Кто вызывает: pools/events.rs.
 //! От чего зависит: abi_balancer.rs (topic0 и ссылки на исходник), events.rs, registry.rs.
 //! Настройки: нет.

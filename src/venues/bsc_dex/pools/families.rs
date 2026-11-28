@@ -14,7 +14,8 @@
 //! Вид шага исполнителя (решение 122, часть F) — поле executor_kind (pools/exec_kind.rs): с ним вид исполним через
 //! ArbExecutor, когда задан exec.executor_address (exec_kind::via_executor); без адреса — сигнал, как раньше. Решение
 //! 395: у Uniswap V4 и PancakeSwap Infinity (tradable — свой UR) тоже есть вид шага (UNI_V4 / INF_*, исполнитель v3).
-//! Настройки: dex.kind, dex.pool_enabled и адреса dex.* [DEX индексатора]; smart.universal_router, smart.permit2 [bsc_dex].
+//! Настройки: dex.kind, dex.pool_enabled и адреса dex.* [DEX индексатора]; smart.universal_router, smart.permit2
+//! [площадка DEX].
 
 use crate::core::types::PoolKind;
 use crate::settings::scope::Scope;

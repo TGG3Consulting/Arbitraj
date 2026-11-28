@@ -3,19 +3,19 @@
 //! шагов — docs/notes/smart-router-design-2026-11-03.md, часть X). Это пометка на стороне данных/котировки: каким
 //! кодировщиком шага (exec/executor/*, часть X) исполнитель вызовет пул этого вида. Сами кодировщики и контракт —
 //! часть X; здесь только соответствие «dex.kind → вид шага» и правило «исполнимо через исполнитель»: вид шага есть И
-//! задан адрес исполнителя exec.executor_address [bsc_dex]. Пока адрес не задан — семейство остаётся сигналом (как
+//! задан адрес исполнителя exec.executor_address [площадка DEX]. Пока адрес не задан — семейство остаётся сигналом (как
 //! раньше, по family.tradable). Списка DEX в коде нет: соответствие — по перечню модулей адаптера (dex.kind).
 //! Кто вызывает: pools/families.rs (make — поле Family.executor_kind), quote/* и exec/* (via_executor — части R и X).
 //! От чего зависит: ctx.rs, pools/families.rs (Family), exec/executor/live_proof.rs (describe — решение 400).
-//! Настройки: exec.executor_address [bsc_dex] (заводит часть X; не задана — исполнителя нет); через exec_callback.rs —
+//! Настройки: exec.executor_address [площадка DEX] (заводит часть X; не задана — исполнителя нет); через exec_callback.rs —
 //! dex.v3_swap_callback [DEX] (ревью 281: обратного вызова пула нет в коде исполнителя — пулы DEX без пути исполнения).
 //!
 //! PancakeSwap Infinity (CL, Bin и Infinity Stable — пул в крючке CL, решение «122 (Infinity Stable)») и Uniswap V4
 //! (общий PoolManager) исполняются своим Universal Router (часть R2); решение 395 (t181): у них есть и шаг исполнителя
 //! v3 — UNI_V4 / INF_CL / INF_BIN (пул внутри менеджера: unlock / lock + обратный вызов, contracts/ArbExecutor.sol), чтобы
 //! маршрут, где они смешаны с пулами других DEX (сплит, хопы), шёл одной транзакцией; одиночный путь своего Universal
-//! Router не меняется (graph_executor.rs ur_form). Шаг на хопе стороны BNB, когда BNB — монета сделки, не
-//! берётся (singleton; хоп, не касающийся BNB, — берётся: executeNative с шагом менеджера). KyberSwap Elastic вида шага пока не получает: его `swap(recipient, swapQty, isToken0,
+//! Router не меняется (graph_executor.rs ur_form). Шаг на хопе стороны нативной монеты сети, когда она — монета
+//! сделки, не берётся (singleton; хоп, не касающийся её, — берётся: executeNative с шагом менеджера). KyberSwap Elastic вида шага пока не получает: его `swap(recipient, swapQty, isToken0,
 //! limitSqrtP, data)` (ks-elastic-sc IPoolActions.sol) не совпадает с V3 `swap(recipient, zeroForOne,
 //! amountSpecified, sqrtPriceLimitX96, data)` — вопрос Тиграну (отчёт части F).
 

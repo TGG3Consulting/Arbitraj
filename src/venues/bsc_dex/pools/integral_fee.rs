@@ -128,7 +128,13 @@ pub async fn apply(
         _ => {
             // Решение 463 (повторное ревью t236): комиссия следующего блока записана — «в обновлении» снято.
             if family.proto == Proto::Algebra {
+                let was = p.reg.entry(r).map(|e| e.valid);
                 p.holds.fee_written(&p.reg, r);
+                // Аудит f9c83908 (п. 6): снятие отметки вернуло достоверность — «пул готов» (progress.rs restored).
+                if was == Some(false) {
+                    p.signals
+                        .restored(was, p.reg.entry(r).is_some_and(|e| e.valid));
+                }
             }
             Ok(())
         }

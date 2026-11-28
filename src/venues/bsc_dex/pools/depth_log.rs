@@ -82,8 +82,12 @@ fn write(ctx: &Ctx, s: &mut Slot) {
             "мелкий"
         }
     };
+    // Глубина — в расчётной монете площадки (venue.quote_asset), не зашитое «USDT».
+    let unit = ctx
+        .text("venue.quote_asset")
+        .unwrap_or_else(|_| "в расчётной монете".into());
     let msg = format!(
-        "{}: покупка — {} ({} USDT), продажа — {} ({} USDT) в полосе ±{}% (порог dex.min_pool_liquidity_usd {}, \
+        "{}: покупка — {} ({} {unit}), продажа — {} ({} {unit}) в полосе ±{}% (порог dex.min_pool_liquidity_usd {}, \
          вниз — ниже порога на dex.depth_hysteresis_pct {}%){}",
         s.label,
         word(d.deep_buy),

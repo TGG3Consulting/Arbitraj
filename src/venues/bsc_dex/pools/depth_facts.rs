@@ -120,8 +120,12 @@ fn unread_row(
             u.why
         ),
     };
+    // Пара с расчётной монетой — её тикер (токены, иначе venue.quote_asset, иначе адрес), не зашитое «USDT».
     let pair = if u.other == usdt {
-        "USDT".to_string()
+        tokens
+            .ticker_of(usdt)
+            .or_else(|| ctx.text("venue.quote_asset").ok())
+            .unwrap_or_else(|| usdt.to_string())
     } else {
         tokens
             .ticker_of(u.other)

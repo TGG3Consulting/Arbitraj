@@ -74,6 +74,7 @@ pub fn describe(ctx: &Ctx) -> Result<String, String> {
 ///   dex.verify_retry_s (та же пауза «узел не ответил — повтор», что у проверки пулов), пока узел не ответит; в журнал
 ///   venue.chain_check — предупреждение одной записью на причину. dex.verify_retry_s не задана — прежний отказ с
 ///   причиной (повтор — при пересборке или изменении настроек). Прочие ошибки (настройка, ключ, ответ) — отказ.
+///
 /// Принимает: окружение. Ошибки: NotConfigured — настройка не задана; BadResponse — узел другой сети.
 pub async fn check_start(ctx: &Ctx) -> GatewayResult<()> {
     if ctx.text("dex.chain")?.trim().is_empty() {

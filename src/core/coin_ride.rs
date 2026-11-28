@@ -16,7 +16,8 @@
 //! (coin_group.rs — по ID группы). Деньги монеты общие (money.max_per_coin_usd — по монете, всех направлений), котировки
 //! — после идущих сделок всех групп монеты на той же площадке (ride_quote.rs: продажа — sell_on, покупка — buy_on).
 //! Встречная сделка на общем счёте (площадка покупки одной = площадка продажи другой, тот же кошелёк DEX или та же
-//! биржа; ответ Тиграна на Н1) — не входит, пока идёт (coin_counter.rs).
+//! биржа; ответ Тиграна на Н1) — не входит, пока идёт (coin_counter.rs); встречная той же монеты биржи из другой сети
+//! (один счёт биржи на все сети, решение 416) — тоже, при любом exec.top_up (coin_counter_net.rs, аудит rest_02 п. 0б).
 //! Сделка, ушедшая с пути (шаг не Transfer / Selling), новых сделок монеты не пускает — ни в одном направлении. Общий
 //! возврат группы уже ушёл (ревью 3, Н3) — новая сделка того же направления начинает новую группу.
 //! Начата ли идущая сделка с докупкой, видно по её записи (Ride.group: None — без докупки, ставится при board из
@@ -28,7 +29,8 @@
 //! balance_sell.rs, cycle_deal.rs (take), balance_sell_check.rs, busy_note.rs, uncapped_watch.rs,
 //! deposit_warm_busy.rs (held, keys), ride_quote.rs (Ride, top_up_on), costs_source.rs (group_running), coin_group.rs
 //! (inner.rides — по ID группы).
-//! От чего зависит: engine.rs, coin_key.rs, deal.rs, start_reason.rs, coin_counter.rs (встречные, решение 405), settings.
+//! От чего зависит: engine.rs, coin_key.rs, deal.rs, start_reason.rs, coin_counter.rs (встречные, решение 405),
+//! coin_counter_net.rs (встречные другой сети на одном счёте биржи), settings.
 //! Настройки: exec.top_up.
 
 use std::sync::atomic::Ordering;
@@ -199,6 +201,10 @@ pub fn admit(core: &Core, d: &Direction) -> Result<Seat, String> {
     }
     // Решение 405 (ответ Тиграна на ревью Н3): ручное действие ждёт окончания сделок монеты — новых сделок нет.
     if let Some(why) = super::manual_wait::paused_why(core, &key) {
+        return Err(why);
+    }
+    // Аудит rest_02, п. 0б: встречная сделка той же монеты биржи из другой сети (один счёт биржи) — отказ своей причиной.
+    if let Some(why) = super::coin_counter_net::check(core, d) {
         return Err(why);
     }
     let rides = of_coin(core, &key);

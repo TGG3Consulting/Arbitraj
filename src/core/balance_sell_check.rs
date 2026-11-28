@@ -1,7 +1,7 @@
 //! Файл: core/balance_sell_check.rs
 //! Что делает: решение 174 — доступна ли кнопка «Продать» у строки панели «Балансы» (монета на счёте биржи) и почему
 //! нет. Проверки по порядку: котируемая монета биржи (venue.quote_asset) — кнопки нет; свободных нет; монета уже
-//! продаётся кнопкой; монета в незавершённой сделке на этой бирже (идёт, застрявшая, остановленная, ждёт решения) —
+//! продаётся кнопкой; (занятость — по каждой сети тикера биржи, assets_of: остаток биржи один на все сети, аудит rest_02 п. 1); монета в незавершённой сделке на этой бирже (идёт, застрявшая, остановленная, ждёт решения) —
 //! «используйте „Ручное управление“»; монету держит сделка бота в другом месте (метка Я-2, идущие — решение 118) —
 //! кнопка доступна, нажатие ждёт окончания сделок (решение 405, manual_wait.rs); счёт не торговый и перевода с него
 //! в адаптере нет (контракт account_role); нет пары / стакана / глубины;
@@ -53,15 +53,34 @@ pub fn asset_of(core: &Core, v: &VenueId, ticker: &str) -> Asset {
     })
 }
 
-/// Почему монету сейчас нельзя продать кнопкой. Принимает: ядро, биржу, монету.
+/// Аудит rest_02, п. 1: все монеты ядра под этим тикером биржи — по сетям (карта тикеров book_assets: та же, что
+/// доставляет стакан пары всем сетям монеты). Остаток на бирже один на тикер, кнопка продаёт его целиком — метка и
+/// занятость ставятся по каждой сети. Монеты нет в справочнике — тикер без адреса (asset_of).
+/// Принимает: ядро, биржу, тикер. Возвращает: монеты (первая — та же, что asset_of; не пусто). Ошибок нет.
+pub fn assets_of(core: &Core, v: &VenueId, ticker: &str) -> Vec<Asset> {
+    let all: Vec<Asset> = rd(&core.inner.tickers).book_assets(v, ticker).collect();
+    if all.is_empty() {
+        vec![asset_of(core, v, ticker)]
+    } else {
+        all
+    }
+}
+
+/// Почему монету сейчас нельзя продать кнопкой. Принимает: ядро, биржу, монеты тикера по сетям (assets_of).
 /// Возвращает: None — свободна; Some(SELLING | IN_DEAL). Ошибок нет.
-pub fn busy(core: &Core, v: &VenueId, a: &Asset) -> Option<&'static str> {
-    let key = CoinKey::of(a);
+pub fn busy(core: &Core, v: &VenueId, assets: &[Asset]) -> Option<&'static str> {
     // Решение 416 (ревью М-5): монета на счёте биржи — тот же ключ, что у сделок ниже (coin_account::key); метка
     // продажи кнопкой и замок сделок монеты (balance_sells, coin_ride) — по CoinKey::of, как у сделок (Я-2).
-    let on = super::coin_account::key(v, a);
-    if lk(&core.inner.balance_sells).contains(&key) {
-        return Some(SELLING);
+    // Аудит rest_02, п. 1: по каждой сети тикера — остаток биржи один на все сети.
+    let on: Vec<CoinKey> = assets
+        .iter()
+        .map(|a| super::coin_account::key(v, a))
+        .collect();
+    {
+        let sells = lk(&core.inner.balance_sells);
+        if assets.iter().any(|a| sells.contains(&CoinKey::of(a))) {
+            return Some(SELLING);
+        }
     }
     // Решение 405 (ответ Тиграна на ревью Н3, вариант «в»): монету держит сделка бота (замок Я-2, идущие) — кнопка
     // доступна: нажатие ждёт окончания сделок (balance_sell.rs → manual_wait.rs). Монеты сделки на ЭТОЙ бирже — ниже.
@@ -75,7 +94,7 @@ pub fn busy(core: &Core, v: &VenueId, a: &Asset) -> Option<&'static str> {
         };
         // Решение 211: монета сделки — по ключу монеты (адрес; без адреса — тикер), не по тикеру площадки.
         // Решение 416: на счёте площадки — монета счёта (биржа — одна на все сети), coin_account.rs.
-        live && d.at == *v && super::coin_account::key(v, &d.direction.asset) == on
+        live && d.at == *v && on.contains(&super::coin_account::key(v, &d.direction.asset))
     });
     open.then_some(IN_DEAL)
 }
@@ -169,8 +188,9 @@ async fn check(
     if free <= Decimal::ZERO {
         return Err("свободных нет".into());
     }
+    let all = assets_of(core, &v, ticker);
     let a = asset_of(core, &v, ticker);
-    if let Some(w) = busy(core, &v, &a) {
+    if let Some(w) = busy(core, &v, &all) {
         return Err(w.into());
     }
     needs_move(gw, account)?;

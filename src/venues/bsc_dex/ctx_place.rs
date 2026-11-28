@@ -57,6 +57,19 @@ impl Ctx {
         Ok(self.dex_suffix()?.is_none())
     }
 
+    /// Что делает: имя сети площадки в подписях («узел …», «сети …»; аудит settle-node п. 7): bsc_dex — «BSC», как
+    /// раньше; другая площадка — dex.chain (не задана или пуста — id площадки). Чтение без tag (tag сам зовёт эту
+    /// функцию). Ошибок нет.
+    pub fn net_label(&self) -> String {
+        if self.place.id == BSC_ID {
+            return "BSC".into();
+        }
+        match self.settings.text("dex.chain", self.at()) {
+            Ok(c) if !c.trim().is_empty() => c.trim().to_string(),
+            _ => self.place.id.to_string(),
+        }
+    }
+
     /// Суффикс ключа области «DEX» этой площадки (433-з): None — сеть по умолчанию (ключ = id индексатора, как раньше);
     /// Some(«@сеть») — другая сеть (dex.chain). Решение 490: правило — settings/dex_key.rs suffix (то же отдаёт
     /// интерфейсу GET /api/venues/{id}/dex-key-suffix). Принимает: окружение.

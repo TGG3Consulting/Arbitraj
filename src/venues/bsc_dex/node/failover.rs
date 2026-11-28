@@ -146,7 +146,8 @@ impl Failover {
         };
         if fresh {
             let msg = format!(
-                "Основной узел BSC ({}) не ответил: {why} — запросы идут на резервный (bsc.node_backup_hold_s)",
+                "Основной узел {} ({}) не ответил: {why} — запросы идут на резервный (bsc.node_backup_hold_s)",
+                ctx.net_label(),
                 link.title()
             );
             ctx.log(Level::Warn, "venue.node", msg, None).await;
@@ -161,7 +162,11 @@ impl Failover {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         if was.is_some() {
-            let msg = format!("Основной узел BSC ({}) снова отвечает", link.title());
+            let msg = format!(
+                "Основной узел {} ({}) снова отвечает",
+                ctx.net_label(),
+                link.title()
+            );
             ctx.log(Level::Info, "venue.node", msg, None).await;
         }
     }

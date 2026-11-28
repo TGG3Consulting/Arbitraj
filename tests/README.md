@@ -73,6 +73,8 @@ HTTP с двумя сроками (решение 63) — tests/http_body_read.r
 size.max_evals; пыль; точность вывода. Полный costs::evaluate на записях не собирается: нет записей ставки taker, цены газа,
 стакана BNB и σ. Записей WFI и DEOD нет — кейс повторён на CAKE.
 
+Ошибки узла площадки (аудит settle-node п. 6, 7) — tests/bsc_dex_error_venue.rs: base_dex, узел-петля; ошибка разбора eth_call — площадка base_dex и «узел base (HTTP)»; у bsc_dex текст прежний.
+
 Шаг симулированного блока и сети профиля (аудит settle-node п. 5) — tests/bsc_dex_sim_step.rs: dex.sim_block_step_s не задана — NotConfigured; у base_dex и bsc_dex свои значения; profile_chain BASE = 8453, ETHEREUM = 1. Общие окружения тестов (route_common, native_common и другие с dex.gas_ticker) задают dex.sim_block_step_s = 1 для bsc_dex.
 
 Сеть монет справочника DEX (аудит settle-node п. 4) — tests/bsc_dex_coin_chain.rs: одна площадка и площадка сети по умолчанию — chain None; base_dex — Some("base").

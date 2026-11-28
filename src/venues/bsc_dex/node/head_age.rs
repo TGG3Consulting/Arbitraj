@@ -93,7 +93,8 @@ pub fn check(ctx: &Ctx, known: Option<(u64, u64)>) -> GatewayResult<()> {
     let Some(max) = max_age_ms(ctx)? else {
         if own_node(ctx) {
             let why = format!(
-                "Узел BSC на этом сервере (адрес — петля): задайте {SETTING} — без порога возраста головы торговли нет"
+                "Узел {} на этом сервере (адрес — петля): задайте {SETTING} — без порога возраста головы торговли нет",
+                ctx.net_label()
             );
             return Err(ctx.err(ErrorCode::StaleData, why));
         }
@@ -138,7 +139,7 @@ pub async fn fetch(ctx: &Ctx, number: u64, paced: bool) -> GatewayResult<BlockTi
     .ok_or_else(|| {
         ctx.err(
             ErrorCode::BadResponse,
-            format!("узел BSC (HTTP) не знает блок {number}"),
+            format!("узел {} (HTTP) не знает блок {number}", ctx.net_label()),
         )
     })
 }

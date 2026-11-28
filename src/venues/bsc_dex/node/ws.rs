@@ -27,7 +27,8 @@ use super::failover::{self, Link, Node};
 use super::jsonrpc;
 use super::ws_task::{self, Cmd};
 
-/// Источник ошибок для текста причины.
+/// Источник ошибок для текста причины. Аудит settle-node п. 7: у площадки другой сети «узел BSC» в тексте ошибки
+/// заменяет её сетью Ctx::tag (ctx.rs; ctx_place.rs net_label) — у bsc_dex текст прежний.
 pub const SOURCE: &str = "узел BSC (WebSocket)";
 /// Имя секрета ключа провайдера для адреса WebSocket.
 pub const SECRET_WS_KEY: &str = "bsc.node_ws_key";

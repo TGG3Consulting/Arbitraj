@@ -3,10 +3,11 @@ on:
   push:
     branches: ["claude/probe-treble-shapes"]
 permissions:
-  contents: read
+  contents: write
 jobs:
   probe:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -17,9 +18,13 @@ jobs:
         env:
           BASE_ARCHIVE_RPC: ${{ secrets.BASE_ARCHIVE_RPC }}
           TREBLE_GRAPH_API_KEY: ${{ secrets.TREBLE_GRAPH_API_KEY }}
-        run: python scripts/record_base_treble_shapes_2026-11-29.py treble_shapes.json
-      - uses: actions/upload-artifact@v4
+        run: mkdir -p out && python scripts/record_base_treble_shapes_2026-11-29.py out/treble_shapes.json > out/stdout.txt
+      - name: Publish output to branch
         if: always()
-        with:
-          name: treble-shapes
-          path: treble_shapes.json
+        run: |
+          cd out
+          rm -f stdout.txt.b64
+          git init -q -b out
+          git config user.name probe; git config user.email probe@localhost
+          git add -A; git commit -qm "probe output ${GITHUB_RUN_ID}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" out:refs/heads/claude/probe-treble-shapes-out

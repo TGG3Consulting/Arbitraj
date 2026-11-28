@@ -11,11 +11,13 @@
 //! Infinity) (кодирование ключа — pools/key.rs, то же, что даёт PoolId), FLUID — (bool swap0to1, uint8 native, address
 //! liquidity), остальные — пусто.
 //! Решение 441: BALANCER_V3 = 23 — только v4, data — abi.encode(address пула).
-//! Решение 474: BALANCER_V3_BUF = 27 — только сборка v5 (не собрана), data — abi.encode(address пула, address wIn,
+//! Решение 474: BALANCER_V3_BUF = 27 — только сборка v5, data — abi.encode(address пула, address wIn,
 //! address wOut) — обёртки ERC4626 входа и выхода (0 — сторона без буфера).
 //! Решение 472: CURVE_ETH = 28 — только v5, data — abi.encode(int128 i, int128 j, bool ethIn).
 //! Решение 485: BASIN = 29 — только v5, data пусто (направление — токены шага: swapFrom(tokenIn, tokenOut, …)).
 //! Решение 486: SHELL = 31 — только v5, data — abi.encode(address primitive, uint8 native, uint8 decIn).
+//! Сборка v5 (шаги 26–31) — contracts/out/ (решение 488, T488-01); записи приёмки v5 на живых пулах нет (T488-02):
+//! шаги кодируются, исполняются только классы, принятые записью (решение 400).
 //! Кто вызывает: exec/executor/{call, entry}.rs; часть F (новые семейства).
 //! От чего зависит: exec/executor/abi.rs, alloy sol-types.
 //! Настройки: нет.
@@ -30,8 +32,9 @@ pub use super::kind_key::{InfKey, V4Key};
 
 /// Нативная монета в пулах StableSwap — BNB_ADDRESS PancakeSwap Stable (pancake-smart-contracts@cb079908
 /// PancakeStableSwapTwoPool.sol L39) и Lista (moolah@eb7d73a StableSwapPool.sol L54); константа протокола, не настройка
-/// (pools/stable_native.rs). Токеном шага быть не может (не ERC-20; контракт: require «native»): шаг через пул с BNB —
-/// вид STABLE_U256_BNB с токеном шага WBNB.
+/// (pools/stable_native.rs). Токеном шага быть не может (не ERC-20; контракт: require «native»): шаг через пул с
+/// нативной монетой сети — вид STABLE_U256_BNB (PancakeSwap Stable / Lista) или CURVE_ETH (Curve с нативной монетой,
+/// решение 472) с токеном шага — обёрткой нативной монеты (настройка dex.native_wrapped).
 pub const STABLE_NATIVE: Address = stable_native::NATIVE;
 
 /// Вся доля: 10000 bps = весь текущий баланс исполнителя по токену входа (константа BPS контракта).
@@ -62,9 +65,10 @@ pub enum Params {
     StableU256 { i: u8, j: u8 },
     /// Saddle (Nerve): swap(uint8 i, uint8 j, dx, 0, block.timestamp); индексы монет пула.
     Saddle { i: u8, j: u8 },
-    /// PancakeSwap StableSwap / Lista, монета пары — нативный BNB (решение «122 X (нативный BNB в стейблсвапах)»):
-    /// bnb_in — монета i нативная (вход: WBNB.withdraw → exchange{value}); иначе монета j (выход: BNB → WBNB.deposit).
-    /// Токены шага — WBNB и встречная монета.
+    /// PancakeSwap StableSwap / Lista, монета пары — нативная монета сети (решение «122 X (нативный BNB в
+    /// стейблсвапах)»): bnb_in — монета i нативная (вход: обёртка.withdraw → exchange{value}); иначе монета j (выход:
+    /// нативная монета → обёртка.deposit). Токены шага — обёртка нативной монеты (dex.native_wrapped) и встречная
+    /// монета. Пул Curve с нативной монетой — CurveEth (решение 472).
     StableU256Bnb { i: u8, j: u8, bnb_in: bool },
     /// Пара Nomiswap Stable (решение 284; только исполнитель v2): вход переводом, выход — getAmountOut(tokenIn, вход)
     /// самой пары, swap как у V2. Данных нет.
@@ -222,16 +226,17 @@ impl Params {
             Params::Lb20 => 24,
             // Решение 456: EKUBO = 25 (в ветке t230 было 22 — перенумеровано при слиянии).
             Params::Ekubo { .. } => 25,
-            // Решение 470 (T470-06): AERO_BASIC = 26 — только v5 (сборки v5 пока нет).
+            // Решение 470 (T470-06): AERO_BASIC = 26 — только v5 (решение 488: сборка v5 — contracts/out/; приёмки нет,
+            // T488-02).
             Params::AeroBasic => 26,
-            // Решение 472 (T472-08): CURVE_ETH = 28 — только v5 (сборки v5 пока нет).
+            // Решение 472 (T472-08): CURVE_ETH = 28 — только v5 (решение 488; приёмки нет, T488-02).
             Params::CurveEth { .. } => 28,
-            // Решение 484: WOMBAT = 30 — только v5 (сборки v5 пока нет; номер выдан координатором: 29 — Basin,
-            // 31 — Shell).
+            // Решение 484: WOMBAT = 30 — только v5 (решение 488; приёмки нет, T488-02; номер выдан координатором:
+            // 29 — Basin, 31 — Shell).
             Params::Wombat => 30,
-            // Решение 485: BASIN = 29 — только v5 (сборки v5 пока нет).
+            // Решение 485: BASIN = 29 — только v5 (решение 488; приёмки нет, T488-02).
             Params::Basin => 29,
-            // Решение 486: SHELL = 31 — только v5 (сборки v5 пока нет).
+            // Решение 486: SHELL = 31 — только v5 (решение 488; приёмки нет, T488-02).
             Params::Shell(_) => 31,
         }
     }
@@ -285,8 +290,8 @@ pub struct StepSpec {
 }
 
 /// Кодирует шаг в тип ABI контракта. Принимает: шаг. Возвращает: Step. Ошибки (текст): доля вне 1…10000, токены входа и
-/// выхода совпадают, токен шага StableSwap — метка нативной монеты 0xEeee… (не ERC-20: шаг с BNB пула — STABLE_U256_BNB с
-/// токеном WBNB), нулевой адрес, у шага пула внутри менеджера (решение 395) токены не валюты ключа или нативная валюта в
+/// выхода совпадают, токен шага StableSwap — метка нативной монеты 0xEeee… (не ERC-20: шаг через пул с нативной монетой —
+/// STABLE_U256_BNB или CURVE_ETH с токеном-обёрткой dex.native_wrapped), нулевой адрес, у шага пула внутри менеджера (решение 395) токены не валюты ключа или нативная валюта в
 /// ключе — контракт отверг бы такой шаг откатом, здесь — до отправки.
 pub fn encode(s: &StepSpec) -> Result<ArbExecutor::Step, String> {
     if s.share_bps == 0 || s.share_bps > ALL_BPS {
@@ -320,7 +325,8 @@ pub fn encode(s: &StepSpec) -> Result<ArbExecutor::Step, String> {
     );
     if stable && (s.token_in == STABLE_NATIVE || s.token_out == STABLE_NATIVE) {
         return Err(
-            "токен шага StableSwap — метка нативной монеты 0xEeee… (не ERC-20): шаг через пул с BNB — STABLE_U256_BNB с токеном WBNB"
+            "токен шага StableSwap — метка нативной монеты 0xEeee… (не ERC-20): шаг через пул с нативной монетой — \
+             STABLE_U256_BNB или CURVE_ETH с токеном шага — обёрткой dex.native_wrapped"
                 .into(),
         );
     }

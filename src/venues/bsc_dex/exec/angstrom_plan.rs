@@ -21,6 +21,14 @@ use crate::{
 use alloy_primitives::{Address, U256};
 use std::sync::Arc;
 
+/// Нет аттестации дочернего блока — NoRoute с причиной из angstrom_feed::for_child. Ошибок нет.
+fn refused(ctx: &Ctx, why: &str) -> GatewayError {
+    ctx.err(
+        ErrorCode::NoRoute,
+        format!("Angstrom: нет подтверждения блока — {why}"),
+    )
+}
+
 pub(crate) fn bad(ctx: &Ctx) -> GatewayError {
     ctx.err(
         ErrorCode::NoRoute,
@@ -60,7 +68,8 @@ pub(in crate::venues::bsc_dex) async fn checked(
         return Err(bad(ctx));
     }
     let number = h.number.to::<u64>();
-    let attestation = angstrom_feed::for_child(ctx, e.family.id, number).ok_or_else(|| bad(ctx))?;
+    let attestation =
+        angstrom_feed::for_child(ctx, e.family.id, number).map_err(|why| refused(ctx, &why))?;
     Ok(Terms {
         chain: ctx.chain_id().ok_or_else(|| bad(ctx))?,
         module: target,
@@ -151,7 +160,7 @@ pub(super) fn probe(
         spacing: k.tick_spacing,
         height,
         attestation: angstrom_feed::for_child(ctx, e.family.id, e.synced_block)
-            .ok_or_else(|| bad(ctx))?,
+            .map_err(|why| refused(ctx, &why))?,
     };
     let p = super::angstrom_wallet::Proof {
         terms: t,

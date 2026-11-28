@@ -290,6 +290,7 @@ mod aqua_history;
 pub(super) mod aqua_ladder;
 pub(super) mod angstrom;
 pub(super) mod angstrom_feed;
+pub(super) mod angstrom_check;
 mod angstrom_ladder;
 mod launch_terms;
 pub(super) mod basestonk;

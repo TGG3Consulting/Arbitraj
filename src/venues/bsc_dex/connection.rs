@@ -85,6 +85,11 @@ pub async fn check(ctx: &Ctx) -> ConnectionCheck {
         details.push_str("; Hashflow RFQ: ");
         details.push_str(&result.unwrap_or_else(|e| e));
     }
+    // Angstrom: тишина и свой Ping потока аттестаций против времени блока сети (pools/angstrom_check.rs).
+    for status in super::pools::angstrom_check::connection(ctx).await {
+        details.push_str("; ");
+        details.push_str(&status);
+    }
     for status in super::pools::ethervista_reserve::connection(ctx).await {
         details.push_str("; ");
         details.push_str(&status);

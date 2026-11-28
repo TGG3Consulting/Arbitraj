@@ -23,7 +23,32 @@ pub(super) async fn witness(
     if h.selector() != *at {
         return Err(super::launch_keys::invalid(ctx));
     }
-    Ok(super::angstrom_feed::for_child(ctx, id, h.number.to::<u64>()).map(|data| (h, data)))
+    match super::angstrom_feed::for_child(ctx, id, h.number.to::<u64>()) {
+        Ok(data) => Ok(Some((h, data))),
+        Err(why) => {
+            // Котировка без аттестации — как раньше (None); причина — в журнал при смене (не для «не того блока»).
+            if !why.starts_with(super::angstrom_feed::STALE) && changed(ctx.place.id, id, &why) {
+                let msg = format!("Angstrom {id}: котировки без аттестации — {why}");
+                ctx.log(crate::storage::journal::Level::Warn, "dex.pool", msg, None)
+                    .await;
+            }
+            Ok(None)
+        }
+    }
+}
+
+/// Последняя записанная причина по (площадка, DEX). Принимает: ключ и причину. Возвращает: причина новая. Ошибок нет.
+fn changed(place: &'static str, id: &'static str, why: &str) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static SAID: LazyLock<Mutex<HashMap<(&'static str, &'static str), String>>> =
+        LazyLock::new(Mutex::default);
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if said.get(&(place, id)).is_some_and(|w| w == why) {
+        return false;
+    }
+    said.insert((place, id), why.to_owned());
+    true
 }
 pub(super) async fn quotes(
     ctx: &Ctx,

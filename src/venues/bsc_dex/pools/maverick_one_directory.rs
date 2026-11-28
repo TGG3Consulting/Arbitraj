@@ -32,9 +32,11 @@ struct Seen {
     pools: Vec<(u64, Address, Address)>,
 }
 
+/// Ключ памяти: площадка, DEX, фабрика.
+type SeenKey = (&'static str, String, Address);
+
 /// Память перечисления фабрик Maverick V1 (за время работы процесса).
-static SEEN: LazyLock<Mutex<HashMap<(&'static str, String, Address), Seen>>> =
-    LazyLock::new(Default::default);
+static SEEN: LazyLock<Mutex<HashMap<SeenKey, Seen>>> = LazyLock::new(Default::default);
 
 async fn registry(
     ctx: &Ctx,

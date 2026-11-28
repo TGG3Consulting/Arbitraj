@@ -6,6 +6,7 @@
 //! подписке (attach.rs) — created_log.rs. Пулы чужих монет не трогаются.
 //! Кто вызывает: pools/market.rs.
 //! От чего зависит: ctx.rs, node/ws.rs, created_log.rs, discover.rs (Scanned), listen.rs.
+//! Форма подписки по событию — created_wide.rs (токены не индексированы — подписка на все события источника).
 //! Настройки: dex.factory, dex.pool_manager [DEX], venue.ws_reconnect_pause_ms [bsc_dex].
 //!
 //! События создания и фильтр по USDT — research/flow/bsc_dex.md (схема п. 2), research/flow/bsc_v4.md (схема п. 2).
@@ -124,19 +125,24 @@ async fn session(p: &Pools, w: &Watch, list: Vec<Value>) -> String {
         .unwrap_or_else(|| "подписки закрыты".into())
 }
 
-/// Касается ли событие создания монет подписки: адрес монеты — в одном из индексированных полей (topics[1..]).
+/// Касается ли событие создания монет подписки: адрес монеты — в одном из индексированных полей (topics[1..]), или
+/// событие без токенов в topics (created_wide.rs, Aqua, Bancor, Balancer V1) — монету отбирает created_log.rs.
 /// Принимает: сырой лог, адреса монет (32 байта). Возвращает: да/нет; лог не разобран — да (поиск безопасен,
 /// пропуск — нет). Ошибок нет.
 pub fn relevant(raw: &str, mine: &HashSet<B256>) -> bool {
     relevant_for_quote(raw,mine,B256::ZERO)
 }
 
+/// То же, что relevant, плюс NewExchange Uniswap V1 со встречным токеном quote в topics[1]. Принимает: сырой лог,
+/// адреса монет, встречный токен (32 байта; ноль — без Uniswap V1). Возвращает: да/нет. Ошибок нет.
 fn relevant_for_quote(raw:&str,mine:&HashSet<B256>,quote:B256)->bool {
     use alloy::sol_types::SolEvent;
     match serde_json::from_str::<alloy::rpc::types::Log>(raw) {
         Ok(log) => log.topics().iter().skip(1).any(|t| mine.contains(t))
             || log.topics().first().is_some_and(|t|super::balancer_v1::membership_topics().contains(t) || *t==super::balancer_v1::IBPool::LOG_NEW_POOL::SIGNATURE_HASH)
             || log.topic0().is_some_and(|h|super::aqua::topics().contains(h))
+            // Токенов в topics нет (created_wide.rs): монету отбирает created_log.rs.
+            || log.topic0().is_some_and(|h|super::created_wide::topics().contains(h))
             || log.topics().first()==Some(&super::bancor_legacy::ILegacy::LiquidityPoolAdded::SIGNATURE_HASH)
             || log.topics().first()==Some(&super::bancor_v3::IBancor::PoolAdded::SIGNATURE_HASH)
             || (log.topics().first()==Some(&super::uniswap_v1::IFactory::NewExchange::SIGNATURE_HASH)
@@ -169,6 +175,13 @@ async fn filters(p: &Pools, usdt: Address) -> Vec<Value> {
             out.push(json!({"address":addr,"topics":[t0]}));
             continue;
         }
+        // Форма события (created_wide.rs): без токенов в topics — подписка на все события источника; токены в
+        // topics[2..3] у не-V4 (Carbon, Metric) — ещё вариант со встречным токеном в topics[3].
+        let shape = super::created_wide::shape(family);
+        if shape == super::created_wide::Shape::Wide {
+            out.push(json!({"address":addr,"topics":[t0]}));
+            continue;
+        }
         let (a, b) = if v4 {
             (
                 json!([t0, Value::Null, u]),
@@ -179,6 +192,9 @@ async fn filters(p: &Pools, usdt: Address) -> Vec<Value> {
         };
         out.push(json!({ "address": addr, "topics": a }));
         out.push(json!({ "address": addr, "topics": b }));
+        if shape == super::created_wide::Shape::Shifted && !v4 {
+            out.push(json!({ "address": addr, "topics": [t0, Value::Null, Value::Null, u] }));
+        }
     }
     out
 }

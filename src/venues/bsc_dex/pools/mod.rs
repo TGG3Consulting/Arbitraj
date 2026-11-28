@@ -67,6 +67,9 @@ pub mod bins;
 pub mod created;
 pub mod created_crypto;
 pub mod created_log;
+pub mod created_wide;
+#[cfg(test)]
+mod created_wide_tests;
 pub(crate) mod concave;
 pub mod crypto_variant;
 pub mod deltaswap;

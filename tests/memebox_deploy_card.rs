@@ -66,3 +66,44 @@ fn memebox_base_card_matches_profile_and_accepted_record() {
         }
     }
 }
+
+/// Свежая запись на пулах живого бота (scripts/record_memebox_base_live_2026-11-29.py, блок 63 564 396):
+/// ZRO/ETH — прямой вызов модуля и шаг 29 V5 платят одинаково, минимум +1 откатывает обмен; BRETT/ETH — резерв
+/// WETH 5 wei, обмена нет (пул пустой, записан с причиной).
+#[test]
+fn memebox_base_live_record_on_bot_pools() {
+    let card = read(include_str!("../ui/src/assets/memebox-base.json"));
+    let live = read(include_str!("data/memebox_base_live_2026-11-29.json"));
+    assert_eq!(live["chain"], 8453);
+    assert_eq!(live["module"]["module_hash"], card["runtimeKeccak"]);
+    assert_eq!(live["module"]["factory"], card["factory"]);
+    let cases = live["module"]["cases"].as_array().unwrap();
+    let zro = "0xa2b19417861c75ffc0ac68eb3e6a783f519130fe";
+    let paid = |mode: &str| -> Vec<(String, String)> {
+        cases
+            .iter()
+            .filter(|c| c["mode"] == mode && c["pool"] == zro)
+            .map(|c| {
+                assert!(!c["buy"]["above"].is_null() && !c["sell"]["above"].is_null());
+                (
+                    c["buy"]["paid"].as_str().unwrap().to_owned(),
+                    c["sell"]["paid"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let module = paid("module");
+    assert_eq!(module.len(), 2);
+    assert_eq!(module, paid("v5"));
+    let brett = "0xd63b9fe3bd001431bc61c043a71a9b75669adfdd";
+    assert!(cases.iter().all(|c| c["pool"] != brett));
+    let skipped = live["skipped"].as_array().unwrap();
+    assert!(!skipped.is_empty() && skipped.iter().all(|s| s["pool"] == brett));
+    let market = live["markets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["pool"] == brett)
+        .unwrap();
+    assert_eq!(market["reserves"][0], "5");
+}

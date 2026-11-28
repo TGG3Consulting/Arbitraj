@@ -681,7 +681,21 @@ pub fn swap(
                 (d.i1, d.i0)
             };
             let r = if exact_in {
-                balancer_math::amount_out(d, i.into(), j.into(), amount).map(|o| (amount, o))
+                let out = balancer_math::amount_out(d, i.into(), j.into(), amount);
+                // Решение 474: отказ в буфере ERC4626 (Balancer V3) — с причиной.
+                if out.is_none()
+                    && let Some(v3) = &d.v3
+                    && let Some(w) = super::super::math::balancer_v3::buffer_refusal(
+                        d,
+                        v3,
+                        i.into(),
+                        j.into(),
+                        amount,
+                    )
+                {
+                    return Err(why(w));
+                }
+                out.map(|o| (amount, o))
             } else {
                 balancer_math::for_output(d, i.into(), j.into(), amount)
             };

@@ -12,6 +12,8 @@
 //! От чего зависит: engine.rs, persist.rs, settings.
 //! Решение 118 (Я-4): «вручную» = отправка с источника (profit.transit_manual_s[A]) + зачисление на получателе
 //! (profit.transit_credit_s[B], не задано — 0); история пары — не длиннее profit.transit_auto_after.
+//! Аудит 28.11.2026: у монеты не сети по умолчанию три настройки ниже — из области площадки DEX её сети, если заданы там
+//! (transit_scope.rs).
 //! Настройки: profit.transit_mode, profit.transit_manual_s, profit.transit_auto_after (по площадке-источнику),
 //! profit.transit_credit_s (по площадке-получателю, необязательная).
 
@@ -89,11 +91,11 @@ pub async fn record(core: &Core, asset: &Asset, from: &VenueId, to: &VenueId, se
         v.push(secs);
         // Решение 118 (Я-4): ряд — не длиннее profit.transit_auto_after пары (больше «авто» не берёт); не задана —
         // ряд не обрезается.
-        let keep = core
-            .inner
-            .deps
-            .settings
-            .integer_in("profit.transit_auto_after", &Scope::Venue(from.0.clone()));
+        let keep = core.inner.deps.settings.integer_in(
+            "profit.transit_auto_after",
+            // Аудит 28.11.2026: тот же порог, что читает seconds_from (transit_scope.rs).
+            &super::transit_scope::scope(core, asset, from, "profit.transit_auto_after"),
+        );
         if let Ok(n) = keep.map(|n| n as usize)
             && n > 0
             && v.len() > n
@@ -134,13 +136,18 @@ pub fn seconds(core: &Core, d: &Direction) -> Result<Decimal, String> {
 /// Принимает: ядро, направление. Возвращает: (секунды, источник). Ошибки: как у seconds.
 pub fn seconds_from(core: &Core, d: &Direction) -> Result<(Decimal, Source), String> {
     let s = &core.inner.deps.settings;
-    let from = Scope::Venue(d.buy_on.0.clone());
+    // Аудит 28.11.2026 (Base/Ethereum): у монеты не сети по умолчанию — значение площадки DEX этой сети, если задано
+    // там; иначе — площадка-источник, как раньше (transit_scope.rs).
+    let from = super::transit_scope::scope(core, &d.asset, &d.buy_on, "profit.transit_mode");
     let mode = s
         .text_in("profit.transit_mode", &from)
         .map_err(|e| e.message)?;
     // Решение 118 (Я-4): «вручную» = отправка у источника + зачисление у получателя (не задано — 0, как раньше).
     let send = s
-        .integer_in("profit.transit_manual_s", &from)
+        .integer_in(
+            "profit.transit_manual_s",
+            &super::transit_scope::scope(core, &d.asset, &d.buy_on, "profit.transit_manual_s"),
+        )
         .map(Decimal::from)
         .map_err(|e| e.message)?;
     let credit = s
@@ -156,7 +163,15 @@ pub fn seconds_from(core: &Core, d: &Direction) -> Result<(Decimal, Source), Str
         "manual" => Ok((manual.0, Source::ManualMode)),
         "manual_auto" => {
             let n = s
-                .integer_in("profit.transit_auto_after", &from)
+                .integer_in(
+                    "profit.transit_auto_after",
+                    &super::transit_scope::scope(
+                        core,
+                        &d.asset,
+                        &d.buy_on,
+                        "profit.transit_auto_after",
+                    ),
+                )
                 .map_err(|e| e.message)? as usize;
             let coin = {
                 let t = lk(&core.inner.transits);

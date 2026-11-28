@@ -97,8 +97,10 @@ pub async fn send(
     let price = match super::tx_fee::price(env, &ready, None).await? {
         TxPrice::Legacy(p) => p,
         TxPrice::Eip1559(..) => {
-            let why = "бандл не отправляется: у сети площадки модель газа eip1559_l1 (тип 2) — бандлов нет, \
-                       исполнение только одной транзакцией через исполнитель";
+            // Аудит 28.11.2026: в тексте — фактическая dex.gas_mode (та же причина — quote/graph_exec.rs bundle_gas_ok).
+            let why = super::super::quote::graph_exec::bundle_gas_ok(ctx)
+                .err()
+                .unwrap_or_else(|| "бандл не отправляется: цена газа не legacy".to_string());
             return Err(ctx.err(ErrorCode::NotApplicable, why));
         }
     };

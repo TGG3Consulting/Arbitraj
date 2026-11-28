@@ -128,7 +128,7 @@ pub async fn trade(
     let (_,r,floor)=cycle_steps::funded_net(q,base,(out,req.input),&bill,r,true).await?;
     if crate::settings::cycle_cash::read(&ctx.settings,ctx.place.id).map_err(|why|ctx.err(ErrorCode::NotConfigured,why))?
         .is_some_and(|p|p.token==base && Some(base)!=q.tokens.usdt(ctx).ok()) {
-        let minimum=super::super::quote::direct::ceil_units(floor,dec).ok_or_else(||ctx.err(ErrorCode::BadResponse,"Минимальная выплата USDT вне пределов"))?;
+        let minimum=super::super::quote::direct::ceil_units(floor,dec).ok_or_else(||ctx.err(ErrorCode::BadResponse,format!("Минимальная выплата {} вне пределов",super::super::labels::quote(ctx))))?;
         c.min_out=c.min_out.max(minimum);
         if got<c.min_out{return Err(ctx.err(ErrorCode::QuoteMismatch,"Результат симуляции ниже окончательного minOut с газом"));}
     }

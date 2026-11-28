@@ -242,8 +242,8 @@ async fn pools(
             old,
         );
     };
-    if let Err(e) = p.lag.check(ctx) {
-        return skip(p, &format!("узел отстаёт: {}", e.message), old);
+    if p.lag.check(ctx).is_err() {
+        return skip(p, "узел отстаёт от сети (проверка отставания головы)", old);
     }
     if direct::taxes(&p.quoting(), a).is_err() {
         return skip(p, &format!("налог токена {} не измерен", a.ticker), old);

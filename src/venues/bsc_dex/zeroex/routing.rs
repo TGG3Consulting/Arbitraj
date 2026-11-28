@@ -192,8 +192,8 @@ pub(in crate::venues::bsc_dex) async fn consider(
         }
         let head = match white_state::head(&p.ctx, "latest").await {
             Ok(h) => h,
-            Err(e) => {
-                rfq_skip::note(p, LABEL, &format!("нет последнего блока: {}", e.message));
+            Err(_) => {
+                rfq_skip::note(p, LABEL, "узел не дал последний блок");
                 continue;
             }
         };
@@ -204,11 +204,11 @@ pub(in crate::venues::bsc_dex) async fn consider(
                     rfq_skip::note(p, LABEL, "повторный замер заявки дал выход ниже минимума");
                     continue;
                 }
-                Err(e) => {
+                Err(_) => {
                     rfq_skip::note(
                         p,
                         LABEL,
-                        &format!("повторный замер заявки не прошёл: {}", e.message),
+                        "повторный замер заявки на последнем блоке не прошёл",
                     );
                     continue;
                 }

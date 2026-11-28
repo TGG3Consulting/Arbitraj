@@ -298,7 +298,7 @@ pub(super) async fn consider(
         }
         p.lag
             .check(ctx)
-            .map_err(|e| format!("узел отстаёт: {}", e.message))?;
+            .map_err(|_| "узел отстаёт от сети (проверка отставания головы)".to_string())?;
         direct::taxes(&p.quoting(), a)
             .map_err(|_| format!("налог токена {} не измерен", a.ticker))?;
         let allowance = ctx
@@ -326,7 +326,7 @@ pub(super) async fn consider(
             white_state::head(ctx, "latest"),
             rpc::call::<U256>(ctx, "eth_gasPrice", json!([]))
         )
-        .map_err(|e| format!("узел: {}", e.message))?;
+        .map_err(|_| "узел не дал последний блок или цену газа".to_string())?;
         let client = Client::new(ctx, price).ok_or("не задан или неверен epsilon.openocean_url")?;
         let seed = if s == Side::Buy {
             let Some(quote) = client.request(coin, stable, raw, None).await else {

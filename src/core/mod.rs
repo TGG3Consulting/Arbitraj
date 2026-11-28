@@ -356,6 +356,7 @@ mod settlement_to_trading;
 #[cfg(test)]
 mod settlement_to_trading_tests;
 pub mod settlement_transfer;
+mod settlement_untouched;
 pub mod settlement_unit;
 mod settlement_values;
 mod settlement_withdrawal;

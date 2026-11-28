@@ -68,7 +68,9 @@ export function artifact(dir) {
 export async function chain(opts = {}) {
   const common = new Common({ chain: Chain.Mainnet, hardfork: Hardfork.Cancun });
   const sm = new DefaultStateManager();
-  const evm = await EVM.create({ common, stateManager: sm, customOpcodes: opts.clz ? [CLZ] : [] });
+  // T488-03: opts.strict — предел EIP-170 как в сети (код out/ v5); иначе без предела — для сборки с текстами откатов
+  // (world.mjs v2, логика та же). Опция allowUnlimitedContractSize — @ethereumjs/evm 3.1.1 (dist/esm/types.d.ts EVMOpts).
+  const evm = await EVM.create({ common, stateManager: sm, customOpcodes: opts.clz ? [CLZ] : [], allowUnlimitedContractSize: !opts.strict });
   return { evm, sm, ts: undefined };
 }
 

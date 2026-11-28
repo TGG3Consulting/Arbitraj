@@ -20,11 +20,19 @@ export const OTHER = '0x' + 'c3'.repeat(20);
 export const FAR = 2n ** 40n;
 
 export const opt = { optimizer: { enabled: true, runs: 200 }, evmVersion: 'cancun' };
-// Решение 457: исполнитель v4 (contracts/out/) собирается конвейером via-IR (settings.viaIR —
+// Решение 457: исполнитель (contracts/out/) собирается конвейером via-IR (settings.viaIR —
 // https://docs.soliditylang.org/en/v0.8.37/using-the-compiler.html) — как в contracts/build.mjs; фикстуры — `opt`.
-export const execOpt = { ...opt, viaIR: true };
+// Решение 488 (v5): настройки сборки — ровно contracts/build.mjs: runs 1 и debug.revertStrings = strip (EIP-170).
+export const execOpt = { optimizer: { enabled: true, runs: 1 }, evmVersion: 'cancun', viaIR: true, debug: { revertStrings: 'strip' } };
 const big = { optimizer: { enabled: true, runs: 999999 } };
-export const v2 = L.artifact('out');
+// T488-03: `out` — ровно contracts/out/ (код в сети v5, тексты require вырезаны: откат исполнителя — без данных).
+export const out = L.artifact('out');
+// `v2` в сценариях — тот же ArbExecutor.sol с теми же настройками, но с текстами require (revertStrings по умолчанию):
+// логика та же, отличаются только данные отката — по ним сценарии проверяют причину («minOut», «kind», «pool» …).
+// Код больше EIP-170, поэтому цепь сценариев — с allowUnlimitedContractSize (lib.mjs chain); предел EIP-170 у
+// настоящего кода out/ проверяет run.mjs (п. 1) и сценарии v5 (v5steps.mjs — на коде out/ без поблажки).
+const { debug: _strip, ...reasonsOpt } = execOpt;
+export const v2 = L.compile(L.solc08, join(L.here, '..'), 'ArbExecutor.sol', 'ArbExecutor', reasonsOpt);
 export const v1 = L.artifact('out/v1');
 // Решение 395 (t181): `v2` выше — текущая сборка contracts/out/ (с решения 395 это исполнитель v3); `v2f` — замороженные
 // артефакты v2 (contracts/out/v2/, до шагов UNI_V4 / INF_CL / INF_BIN) — с ними бот сверяет уже развёрнутые v2.

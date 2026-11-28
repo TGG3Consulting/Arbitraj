@@ -52,8 +52,8 @@ const record = { note: 'EVM ethereumjs Cancun, contracts/out/ArbExecutor.bin-run
 
 // 1) Сборка и сверка с out/.
 const built = L.compile(L.solc08, join(L.here, '..'), 'ArbExecutor.sol', 'ArbExecutor', W.execOpt);
-check(built.runtime === v2.runtime && built.bin === v2.bin, 'contracts/out/ArbExecutor.* = компиляция ArbExecutor.sol');
-console.log(`размер кода в сети текущей сборки (v4, via-IR): ${v2.runtime.length / 2} байт (EIP-170: 24576, запас ${24576 - v2.runtime.length / 2})`);
+check(built.runtime === W.out.runtime && built.bin === W.out.bin, 'contracts/out/ArbExecutor.* = компиляция ArbExecutor.sol (настройки build.mjs)');
+check(W.out.runtime.length / 2 <= 24576, `размер кода в сети текущей сборки (v5, via-IR, runs 1, strip): ${W.out.runtime.length / 2} байт (EIP-170: 24576, запас ${24576 - W.out.runtime.length / 2})`);
 
 // 2) Продажа BNB.
 {

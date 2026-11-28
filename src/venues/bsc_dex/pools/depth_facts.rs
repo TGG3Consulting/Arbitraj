@@ -120,8 +120,10 @@ fn unread_row(
             u.why
         ),
     };
+    // Аудит Base/Ethereum: монета кассы сети — её имя из venue.quote_asset площадки (на Base — USDC), а не «USDT».
     let pair = if u.other == usdt {
-        "USDT".to_string()
+        ctx.text("venue.quote_asset")
+            .unwrap_or_else(|_| u.other.to_string())
     } else {
         tokens
             .ticker_of(u.other)

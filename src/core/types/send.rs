@@ -87,7 +87,7 @@ pub struct SendChannelStats {
     pub included: u64,
     /// Сколько попало в блок с откатом.
     pub reverted: u64,
-    /// Газ, сгоревший на откатах, в BNB.
+    /// Газ, сгоревший на откатах, в нативной монете сети (dex.gas_ticker; BNB на BSC).
     pub gas_wasted_bnb: Decimal,
     pub updated_at: DateTime<Utc>,
 }
@@ -121,18 +121,18 @@ pub struct ChainTx {
     pub block: Option<u64>,
     /// `gasUsed` из квитанции.
     pub gas_used: Option<u64>,
-    /// `gasUsed × effectiveGasPrice` в BNB; None — квитанции нет.
+    /// `gasUsed × effectiveGasPrice` в нативной монете сети (dex.gas_ticker; BNB на BSC); None — квитанции нет.
     pub gas_bnb: Option<Decimal>,
-    /// Чаевые билдеру в BNB (если были).
+    /// Чаевые билдеру в нативной монете сети (dex.gas_ticker; BNB на BSC) (если были).
     pub tip_bnb: Option<Decimal>,
     /// Отмена (0 BNB себе с тем же nonce), занявшая nonce вместо этой транзакции; None — отмены не было.
     #[serde(default)]
     pub cancel_hash: Option<B256>,
-    /// Газ отмены в BNB — потрачен; отдельно от газа самой транзакции (gas_bnb). None — отмены не было.
+    /// Газ отмены в нативной монете сети (dex.gas_ticker; BNB на BSC) — потрачен; отдельно от газа самой транзакции (gas_bnb). None — отмены не было.
     #[serde(default)]
     pub cancel_gas_bnb: Option<Decimal>,
     /// Решение 236, дополнение (техлид 09.11): газ разрешений (approve), отправленных в блок перед этой транзакцией
-    /// обмена, BNB (сумма их квитанций). Ставит адаптер DEX у успешного обмена (у ошибки — GatewayError::approve_gas_bnb);
+    /// обмена, нативная монета сети (BNB на BSC) (сумма их квитанций). Ставит адаптер DEX у успешного обмена (у ошибки — GatewayError::approve_gas_bnb);
     /// ядро берёт его в затраты сделки (core/deal_gas.rs). None — разрешений не было. Старые записи — None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approve_gas_bnb: Option<Decimal>,
@@ -141,7 +141,7 @@ pub struct ChainTx {
     /// квитанцию. None — чаевых не было. Старые записи — None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tip_hash: Option<B256>,
-    /// Газ транзакции перевода чаевых, BNB (`gasUsed × effectiveGasPrice` её квитанции) — ставит адаптер DEX, когда
+    /// Газ транзакции перевода чаевых, нативная монета сети (BNB на BSC) (`gasUsed × effectiveGasPrice` её квитанции) — ставит адаптер DEX, когда
     /// чаевые в блоке (tip_bnb есть); ядро берёт его в затраты сделки (core/deal_gas.rs). None — чаевых не было или
     /// квитанция не прочитана (журнал адаптера). Старые записи — None.
     #[serde(default, skip_serializing_if = "Option::is_none")]

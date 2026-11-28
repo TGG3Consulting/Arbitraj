@@ -103,21 +103,22 @@ pub async fn alarm(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: 
         None,
     )
     .await;
-    // Решение 164: в Telegram — по-человечески, id сделки внизу.
+    // Решение 164: в Telegram — по-человечески, id сделки внизу. Аудит Base/Ethereum: монета площадки, где лежат.
+    let unit = super::quote_unit::of(core, at);
     let tg = crate::notify::human::Msg::new(
         crate::notify::human::WARN,
-        "USDT не вернулись на площадку покупки",
+        format!("{unit} не вернулись на площадку покупки"),
     )
     .kv(
         "Сумма",
         format!(
             "{} — лежат на {}",
-            crate::notify::human::usd(amount),
+            crate::notify::human::amount(amount, &unit),
             crate::notify::human::venue(&at.0)
         ),
     )
     .reason(why)
-    .todo("перегнать USDT на площадку покупки вручную")
+    .todo(format!("перегнать {unit} на площадку покупки вручную"))
     .id(deal)
     .render();
     deps.notify("usdt.not_returned", Some(&at.0), &tg).await;

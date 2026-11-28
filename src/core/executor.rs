@@ -359,9 +359,11 @@ async fn run(
     }
     // Решение 123: выбор исполнителя DEX по финальной котировке («лучший из двух») — в хронологию.
     deal.note(format!(
-        "План: объём {}, прибыль {} USDT{}",
+        "План: объём {}, прибыль {} {}{}",
         plan.qty,
         plan.profit_usd.round_dp(4),
+        // Аудит Base/Ethereum: прибыль плана — в единице учёта.
+        crate::settings::evm_profiles::LEDGER_QUOTE,
         plan.pick_note()
     ));
     // Решение 464: время в пути плана (T плана) и его источник (настройки, статистика монеты или пары площадок).
@@ -403,8 +405,9 @@ async fn run(
     };
     let refit_note = |cap: Decimal, qty: Decimal, was: Decimal, profit: Decimal, old: Decimal| {
         format!(
-            "Объём под свободный остаток {cap}: {qty} вместо {was}, прибыль {} USDT (было {})",
+            "Объём под свободный остаток {cap}: {qty} вместо {was}, прибыль {} {} (было {})",
             profit.round_dp(4),
+            crate::settings::evm_profiles::LEDGER_QUOTE,
             old.round_dp(4)
         )
     };
@@ -647,14 +650,16 @@ async fn run(
         match super::partial::choose(core, &mut deal).await {
             super::partial::Choice::Deliver(x) => {
                 deal.note(format!(
-                    "Частичная покупка: довезти и продать (итог {} USDT)",
-                    x.round_dp(4)
+                    "Частичная покупка: довезти и продать (итог {} {})",
+                    x.round_dp(4),
+                    crate::settings::evm_profiles::LEDGER_QUOTE
                 ));
             }
             super::partial::Choice::SellBack(x) => {
                 let why = format!(
-                    "частичная покупка: продать на A выгоднее (итог {} USDT)",
-                    x.round_dp(4)
+                    "частичная покупка: продать на A выгоднее (итог {} {})",
+                    x.round_dp(4),
+                    crate::settings::evm_profiles::LEDGER_QUOTE
                 );
                 deal.note(why.clone());
                 // Решение 247, дополнение 10.11 (t78, Тигран: согласовано): пере-замер продажи DEX при откате «мало на

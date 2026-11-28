@@ -27,6 +27,10 @@ struct Row {
     pool: Address,
     tokens: Vec<Address>,
     finalized: bool,
+    /// Строка не разобрана (не BPool фабрики, монет больше 8, ответ не по ABI): причина. Такая строка держит место
+    /// своего nonce (курсор каталога идёт дальше), монет не даёт и не перечитывается. None — строка разобрана.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    skipped: Option<String>,
 }
 #[derive(Default, Serialize, Deserialize)]
 struct Directory {
@@ -38,12 +42,35 @@ async fn nonce(ctx: &Ctx, factory: Address, at: &Value) -> GatewayResult<u64> {
     let n: U64 = rpc::call(ctx, "eth_getTransactionCount", json!([factory, at])).await?;
     Ok(n.to::<u64>())
 }
+/// Разбор строки одного пула: isBPool, getCurrentTokens, isFinalized. Ошибки: Internal (bad) — не BPool фабрики или
+/// монет больше 8; BadResponse — ответ не по ABI.
+fn row(ctx: &Ctx, pool: Address, v: &[Result<alloy_primitives::Bytes, String>]) -> GatewayResult<Row> {
+    // Откат вызова у одного пула — его строка, не вся пачка.
+    let ok = |i: usize| v[i].as_ref().map_err(|e| ctx.err(ErrorCode::BadResponse, e.clone()));
+    if !call::decode::<IBPool::isBPoolCall>(ok(0)?)? {
+        return Err(b::bad(ctx));
+    }
+    let tokens = call::decode::<IBPool::getCurrentTokensCall>(ok(1)?)?;
+    let finalized = call::decode::<IBPool::isFinalizedCall>(ok(2)?)?;
+    if tokens.len() > 8 {
+        return Err(b::bad(ctx));
+    }
+    Ok(Row {
+        pool,
+        tokens,
+        finalized,
+        skipped: None,
+    })
+}
+/// Строки каталога по пулам на блоке `at`. Принимает: окружение, фабрику, пулы, блок. Возвращает: по строке на пул —
+/// плохая строка (откат вызова, не BPool, ответ не по ABI) не останавливает каталог: Err с адресом и причиной.
+/// Ошибки: узел (пачка Multicall3 без ответа), не задана dex.multicall3 / dex.load_batch.
 async fn rows(
     ctx: &Ctx,
     factory: Address,
     pools: &[Address],
     at: &Value,
-) -> GatewayResult<Vec<Row>> {
+) -> GatewayResult<Vec<Result<Row, String>>> {
     let mut requests = Vec::with_capacity(pools.len() * 3);
     for &pool in pools {
         requests.extend([
@@ -52,26 +79,14 @@ async fn rows(
             b::data(pool, IBPool::isFinalizedCall {}),
         ]);
     }
-    let raw = b::views(ctx, &requests, at).await?;
-    pools
+    let raw = b::individual(ctx, &requests, at).await?;
+    Ok(pools
         .iter()
         .zip(raw.chunks_exact(3))
         .map(|(&pool, v)| {
-            if !call::decode::<IBPool::isBPoolCall>(&v[0])? {
-                return Err(b::bad(ctx));
-            }
-            let tokens = call::decode::<IBPool::getCurrentTokensCall>(&v[1])?;
-            let finalized = call::decode::<IBPool::isFinalizedCall>(&v[2])?;
-            if tokens.len() > 8 {
-                return Err(b::bad(ctx));
-            }
-            Ok(Row {
-                pool,
-                tokens,
-                finalized,
-            })
+            row(ctx, pool, v).map_err(|e| format!("BPool {pool:#x}: {}", e.message))
         })
-        .collect()
+        .collect())
 }
 async fn family(
     ctx: &Ctx,
@@ -131,9 +146,24 @@ async fn family(
     changes.extend(revisit.iter().map(|&i| directory.pools[i].pool));
     if !changes.is_empty() {
         let mut updated = rows(ctx, factory, &changes, &at).await?.into_iter();
-        directory.pools.extend(updated.by_ref().take(fresh.len()));
-        for (&i, pool) in revisit.iter().zip(updated) {
-            directory.pools[i] = pool;
+        // Новая плохая строка: место nonce занято строкой-пропуском, адрес — в заметке; курсор идёт дальше.
+        for (row, &pool) in updated.by_ref().take(fresh.len()).zip(&fresh) {
+            directory.pools.push(row.unwrap_or_else(|why| {
+                extra.notes.push(format!("{}: {why} — пропущен", f.id));
+                Row {
+                    pool,
+                    tokens: Vec::new(),
+                    finalized: true,
+                    skipped: Some(why),
+                }
+            }));
+        }
+        // Перечитанная изменяемая строка не разобралась — остаётся прежняя, причина в заметке.
+        for (&i, row) in revisit.iter().zip(updated) {
+            match row {
+                Ok(row) => directory.pools[i] = row,
+                Err(why) => extra.notes.push(format!("{}: {why} — оставлена прежняя строка", f.id)),
+            }
         }
         if !mutable.is_empty() {
             directory.mutable_cursor = (directory.mutable_cursor + revisit.len()) % mutable.len();
@@ -152,8 +182,24 @@ async fn family(
     let recent: Vec<_> = (final_nonce..live_nonce)
         .map(|i| factory.create(i))
         .collect();
-    let current = rows(ctx, factory, &recent, &head).await?;
+    let mut current = Vec::with_capacity(recent.len());
+    for row in rows(ctx, factory, &recent, &head).await? {
+        match row {
+            Ok(row) => current.push(row),
+            Err(why) => extra.notes.push(format!("{}: {why} — пропущен", f.id)),
+        }
+    }
     extra.calls += (recent.len() + changes.len()) * 3 + 2;
+    // Ход каталога: пулов у фабрики — по nonce до финализированного блока (nonce 1 — первый BPool).
+    let total = final_nonce - 1;
+    let read = directory.pools.len() as u64;
+    if read < total {
+        let skipped = directory.pools.iter().filter(|r| r.skipped.is_some()).count();
+        extra.notes.push(format!(
+            "{}: каталог фабрики — прочитано {read} из {total} пулов (пропущено {skipped}), дочитывается по dex.load_batch за проход",
+            f.id
+        ));
+    }
     for r in directory.pools.iter().chain(&current) {
         for row in stable_list::candidates(f.id, r.pool, &r.tokens, coins, quotes) {
             extra.found.entry(row.base).or_default().push(row);

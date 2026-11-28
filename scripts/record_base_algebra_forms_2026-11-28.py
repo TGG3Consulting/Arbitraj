@@ -279,7 +279,77 @@ def quick(block, folder, cache):
     return rows
 
 
+TREBLE = dict(factory="0xac900f12fb25d514e3ccfe8572b153a9991ca4e7", registry="0xb9e9447885e1a432c1b99c0e8f81e4dd86370e77",
+              deployer="0x19652b0d7ccddd35e9cc4acf418556c3dd0fd31f")
+# Пулы treble-spot@base из справочника живого бота 29.11.2026 (поиск по фабрикам).
+TREBLE_BOT = ["1f4bd1bb171c790c4b7e5067c4be2d0639af183c", "b57a7636bf419930b6986a571389aad275ef4ca8",
+              "fd62d866c34eecf7987bfc0b143db47a499a4e30", "3cd04b429894e566d39f6f33958b31753f22d064",
+              "3ade60ab36ca1714cbac969dc791dbfd0081a00c", "3a173aecfb20d77b3ce07ac8c5e23da2e2732b64",
+              "d29f1ad4421bccd2280bd284b088ac3769bebb48", "ecfd351cd75456b87e38cb12b826ffe08152fe4e",
+              "8565e0633397b8506e66a0f90bd891d565bd7bfc", "5d615c23985cca3d61b978ac789905647e1f89e8",
+              "2eea5fd9e6f6e6472a19e8dc1076ace7538354f6", "88e41a4ecf941e04b912c703d4edb69903e5a400",
+              "15cf1862406d54f5754e954bc6761aef8c108db7", "622d48ef6b8b3f8139f3f1b93a06466ebb18ee85",
+              "521985a1191a904f2d4f26dc195162743d4275ee", "3029905430b511aef531537225ee002513129b7b",
+              "aa4b56da46ea31abe7b87622323b35feb8de4dea", "1081c81c9f057a11964a3e47aa367fbafb880062",
+              "7bb753156dc43f810847ef8a2191c78ec34b1e21", "a3c32bacb039822379389a10db8cbeb3a1127cfb",
+              "82e4c6da2d953f074329481ca3c770ba74a8961a", "5f29b2dfcd0c1893588a354dc3cd58807301f21f",
+              "2a26e657a69a0895fece1627ad5a02a5a65c79b1"]
+
+
+def treble(block, folder, cache):
+    """Treble Spot: плагин пула, его регистрация в реестре и код (форма AlgebraBasePluginV1 без реестра)."""
+    rows = []
+    for pool in ["0x" + p for p in TREBLE_BOT]:
+        r = dict(pool=pool)
+        r["factory"] = call(pool, "factory()", block=block)
+        r["token0"], r["token1"] = call(pool, "token0()", block=block), call(pool, "token1()", block=block)
+        r["symbols"] = [call(t, "symbol()", out=("string",), block=block) for t in (r["token0"], r["token1"])]
+        r["factory.poolByPair"] = call(TREBLE["factory"], "poolByPair(address,address)", ["address", "address"],
+                                       [r["token0"], r["token1"]], block=block)
+        r["plugin"] = plug = call(pool, "plugin()", block=block)
+        gs = call(pool, "globalState()", out=("uint160", "int24", "uint16", "uint8", "uint16", "bool"), block=block)
+        r["globalState"] = [str(gs[0])] + gs[1:] if isinstance(gs, list) else gs
+        r["liquidity"] = str(call(pool, "liquidity()", out=("uint128",), block=block))
+        r["pool.fee"] = call(pool, "fee()", out=("uint16",), block=block)
+        r["registry.pluginByPool"] = call(TREBLE["registry"], "pluginByPool(address)", ["address"], [pool], block=block)
+        if not isinstance(plug, str) or plug == ZERO:
+            rows.append(r)
+            continue
+        c = code(plug, block)
+        word = bytes(12) + bytes.fromhex(pool[2:])
+        pos = [i + 1 for i in range(len(c) - 32) if c[i] == 0x7F and c[i + 1:i + 33] == word]
+        n = bytearray(c)
+        for p in pos:
+            n[p:p + 32] = bytes(32)
+        r["plugin.code_len"], r["plugin.code_hash"] = len(c), h(c)
+        r["plugin.pool_push32"], r["plugin.template"] = pos, h(bytes(n))
+        r["plugin.code"] = "0x" + c.hex()
+        s = sourcify(plug, folder, cache)
+        r["source"] = [s.get("name"), s.get("runtimeMatch"), (s.get("transformationValues") or {}).get("immutables")]
+        r["plugin.pool"] = call(plug, "pool()", block=block)
+        r["plugin.getCurrentFee"] = call(plug, "getCurrentFee()", out=("uint16",), block=block)
+        r["plugin.incentive"] = call(plug, "incentive()", block=block)
+        r["plugin.defaultPluginConfig"] = call(plug, "defaultPluginConfig()", out=("uint8",), block=block)
+        r["plugin.limitOrderManager"] = call(plug, "limitOrderManager()", block=block)
+        r["plugin.getSecurityRegistry"] = call(plug, "getSecurityRegistry()", block=block)
+        r["plugin.pluginFactory"] = call(plug, "pluginFactory()", block=block)
+        rows.append(r)
+    return rows
+
+
 def main():
+    if len(sys.argv) > 3 and sys.argv[3] == "treble":
+        out, folder = sys.argv[1], sys.argv[2]
+        os.makedirs(folder, exist_ok=True)
+        head = rpc("eth_getBlockByNumber", ["latest", False])["result"]
+        cache = {}
+        res = dict(chain_id=int(rpc("eth_chainId", [])["result"], 16), block=int(head["number"], 16),
+                   block_hash=head["hash"], profile=TREBLE, treble=treble(head["number"], folder, cache))
+        res["sources"] = cache
+        res["block_hash_after"] = rpc("eth_getBlockByNumber", [head["number"], False])["result"]["hash"]
+        with gzip.open(out, "wt", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False, indent=0, default=str)
+        return
     out, folder = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else None)
     if folder:
         os.makedirs(folder, exist_ok=True)

@@ -55,6 +55,7 @@ pub async fn check(
     tag: &str,
 ) -> GatewayResult<Option<(serde_json::Value, u16, u8)>> {
     let generation = ctx.settings.generation();
+    network(ctx)?;
     let binding_error = || {
         ctx.err(
             ErrorCode::NotApplicable,
@@ -91,13 +92,12 @@ pub async fn check(
         at(ctx, beacon, IQuickPlugin::implementationCall {}, &canonical)
     )?;
     // Плагин без beacon (AlgebraBasePluginV1 прежней фабрики): реестр его не знает — своя проверенная форма.
-    if ctx.chain_id() == Some(8453) && listed.is_zero() && !plugin.is_zero() {
+    if listed.is_zero() && !plugin.is_zero() {
         let (fee, flags) =
             super::base_plugin_direct::check(ctx, id, pool, plugin, &canonical).await?;
         return fresh(ctx, generation).map(|()| Some((canonical, fee, flags)));
     }
-    if ctx.chain_id() != Some(8453) || active != registry || plugin != listed || actual != expected
-    {
+    if active != registry || plugin != listed || actual != expected {
         return Err(ctx.err(
             ErrorCode::InvalidAddress,
             "QuickSwap: изменился реестр, плагин пула или реализация beacon",
@@ -118,6 +118,30 @@ pub async fn check(
         ));
     }
     fresh(ctx, generation).map(|()| None)
+}
+
+/// Что делает: сеть площадки до любых запросов к узлу — dex.evm_chain_id задана и совпадает с chainId профиля
+/// площадки (settings/evm_profiles.rs configured). Принимает: окружение. Возвращает: Ok.
+/// Ошибки: NotConfigured — dex.evm_chain_id не задана; NotApplicable — сеть не та (или у площадки нет профиля сети).
+fn network(ctx: &Ctx) -> GatewayResult<()> {
+    let Some(actual) = ctx.chain_id() else {
+        return Err(ctx.not_set(
+            "dex.evm_chain_id",
+            "QuickSwap: не задана dex.evm_chain_id площадки — сеть плагина не проверить",
+        ));
+    };
+    let venue = ctx.venue().0;
+    let expected =
+        crate::settings::evm_profiles::configured(&ctx.settings, &venue).map(|p| p.evm_chain_id);
+    if expected != Some(actual) {
+        return Err(ctx.err(
+            ErrorCode::NotApplicable,
+            format!(
+                "QuickSwap: не та сеть — dex.evm_chain_id = {actual}, профиль площадки {venue}: {expected:?}"
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// Что делает: настройки не менялись за время сверки. Принимает: окружение, поколение настроек на старте.

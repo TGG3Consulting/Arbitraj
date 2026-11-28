@@ -11,8 +11,12 @@ pub(crate) fn graph_target(ctx: &Ctx, e: &super::registry::Entry) -> Option<Addr
         || !matches!(e.pool.state, crate::core::types::PoolState::Ammalgam(_))
         || !matches!(&e.pool.reference,PoolRef::Contract(p) if !p.is_zero())
         || e.family.executor_kind != Some(super::exec_kind::ExecKind::Basin)
-        || ctx.chain_id() != Some(crate::settings::evm_profiles::ETHEREUM_MAINNET)
     {
+        return None;
+    }
+    // Ammalgam есть только в Ethereum: в другой сети шага нет. Причину («Ammalgam есть только в сети ethereum …») пул
+    // получает раньше — при чтении (ammalgam.rs, protocol_chain::refusal), до графа он не доходит.
+    if super::protocol_chain::refusal(ctx, "Ammalgam", super::protocol_chain::ETHEREUM).is_some() {
         return None;
     }
     let module = ctx.dex_addr("dex.router", e.family.id).ok()?;

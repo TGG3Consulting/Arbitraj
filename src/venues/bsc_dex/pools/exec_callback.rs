@@ -54,6 +54,12 @@ pub fn need_v4() -> &'static str {
     need_v4_for(deploy_gate::closed_everywhere())
 }
 
+/// То же по сети кошелька (fix3): запрет развёртывания текущей сборки именно в сети `chain` (deploy_gate::refusal_at),
+/// а не «закрыто во всех сетях записей». Принимает: chainId площадки кошелька (ctx.chain_id()). Ошибок нет.
+pub fn need_v4_at(chain: Option<u64>) -> &'static str {
+    need_v4_for(deploy_gate::refusal_at(chain).is_some())
+}
+
 /// То же при известном запрете развёртывания (проверяемо тестом). Принимает: запрещено ли. Ошибок нет.
 pub fn need_v4_for(refused: bool) -> &'static str {
     if refused {
@@ -72,6 +78,11 @@ pub fn need_v4_for(refused: bool) -> &'static str {
 /// (слияние t247: в ветке t242 было `NEED_V5`). Возвращает: текст «что делать». Ошибок нет.
 pub fn need_v5() -> &'static str {
     need_v5_for(deploy_gate::closed_everywhere())
+}
+
+/// То же по сети кошелька (fix3; как need_v4_at). Принимает: chainId площадки кошелька. Ошибок нет.
+pub fn need_v5_at(chain: Option<u64>) -> &'static str {
+    need_v5_for(deploy_gate::refusal_at(chain).is_some())
 }
 
 /// То же при известном запрете развёртывания (проверяемо тестом). Принимает: запрещено ли. Ошибок нет.
@@ -322,7 +333,7 @@ fn ekubo_absent(ctx: &Ctx) -> Option<String> {
     seen_with(v, EKUBO_MARK, |r| r.clone()).map(|why| {
         format!(
             "шаг EKUBO: {why}; шаг EKUBO есть с исполнителя v4 — {}",
-            need_v4()
+            need_v4_at(ctx.chain_id())
         )
     })
 }
@@ -334,16 +345,28 @@ pub fn v2_only(k: ExecKind) -> bool {
 
 /// Причина «у исполнителя версии v нет вида шага k» (решения 284, 395): None — есть. Решение 399 (Н2): вид с v3 —
 /// «что делать» по deploy_gate::need_v3 (пока v3 не принят на живых пулах — без призыва переразвернуть). Принимает:
-/// вид, версию. Ошибок нет.
+/// вид, версию. Подсказка «что делать» — по всем сетям записей (deploy_gate::closed_everywhere); в рабочем коде —
+/// step_absent_at по сети кошелька. Ошибок нет.
 pub fn step_absent(k: ExecKind, v: Version) -> Option<String> {
+    step_absent_with(k, v, deploy_gate::closed_everywhere)
+}
+
+/// То же, подсказка — по сети кошелька `chain` (deploy_gate::refusal_at). Принимает: вид, версию, chainId площадки
+/// кошелька. Ошибок нет.
+pub fn step_absent_at(k: ExecKind, v: Version, chain: Option<u64>) -> Option<String> {
+    step_absent_with(k, v, || deploy_gate::refusal_at(chain).is_some())
+}
+
+/// Тело step_absent: `refused` — закрыто ли развёртывание (считается только при отказе). Ошибок нет.
+fn step_absent_with(k: ExecKind, v: Version, refused: impl Fn() -> bool) -> Option<String> {
     let need = since(k);
     (v < need).then(|| {
         let todo = if need >= Version::V5 {
-            need_v5()
+            need_v5_for(refused())
         } else if need >= Version::V4 {
-            need_v4()
+            need_v4_for(refused())
         } else if need >= Version::V3 {
-            deploy_gate::need_v3()
+            deploy_gate::need_v3_for(refused())
         } else {
             "переразверните исполнитель кошелька (экран «Маппинг кошельков»)"
         };
@@ -363,7 +386,7 @@ pub fn step_missing(ctx: &Ctx, f: &Family) -> Option<String> {
     let k = f.executor_kind.filter(|k| since(*k) > Version::V1)?;
     let what = format!("шаг исполнителя {}", k.name());
     match wallet_version(ctx, &what) {
-        Ok(Some(v)) => step_absent(k, v),
+        Ok(Some(v)) => step_absent_at(k, v, ctx.chain_id()),
         Ok(None) => None,
         Err(why) => Some(why),
     }

@@ -44,7 +44,7 @@ pub(crate) fn resolve(
     id: B256,
     pair: (Address, Address),
 ) -> GatewayResult<Market> {
-    let chain = ctx.chain_id().ok_or_else(|| bad(ctx))?;
+    let chain = super::protocol_chain::required(ctx, "Ambient")?;
     let w = ctx.addr("dex.native_wrapped")?;
     let allowed = pairs(pair.0, pair.1, w);
     if let Some(m) = ctx
@@ -90,7 +90,7 @@ async fn scan_family(
 ) -> GatewayResult<()> {
     let block = super::nami::block(ctx, "latest").await?;
     let r = ambient::bind(ctx, f, &block).await?;
-    let chain = ctx.chain_id().ok_or_else(|| bad(ctx))?;
+    let chain = super::protocol_chain::required(ctx, "Ambient")?;
     let wrapped = ctx.addr("dex.native_wrapped")?;
     let mut candidates = HashSet::new();
     if let Ok(v) = hints(ctx, f, chain).await {

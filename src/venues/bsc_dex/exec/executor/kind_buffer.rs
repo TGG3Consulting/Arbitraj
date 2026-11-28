@@ -46,7 +46,7 @@ pub fn refusal(ctx: &Ctx, state: &PoolState) -> Option<String> {
         Some((_, Some(v))) => Some(format!(
             "исполнитель {} не знает шаг BALANCER_V3_BUF = 27 (обмен через буфер ERC4626, решение 474) — {}",
             v.label(),
-            exec_callback::need_v5()
+            exec_callback::need_v5_at(ctx.chain_id())
         )),
     }
 }

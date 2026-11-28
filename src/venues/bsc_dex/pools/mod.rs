@@ -534,6 +534,7 @@ pub mod verify_wombat;
 pub mod verify_woo;
 pub mod woo_quote;
 mod why_once;
+pub(super) mod protocol_chain;
 pub mod wrapped;
 
 pub(crate) mod ammalgam;

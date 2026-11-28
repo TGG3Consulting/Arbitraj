@@ -33,7 +33,7 @@ type Seen = HashMap<(Version, String), Option<String>>;
 pub fn missing_at(ctx: &Ctx, f: &Family, v: Version) -> Option<String> {
     if let Some(why) = f
         .executor_kind
-        .and_then(|k| exec_callback::step_absent(k, v))
+        .and_then(|k| exec_callback::step_absent_at(k, v, ctx.chain_id()))
     {
         return Some(why);
     }

@@ -12,9 +12,9 @@
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
+use super::ctx::Ctx;
 use super::parts::Parts;
 use super::send::stats::Stats;
-use super::ctx::Ctx;
 use crate::gateway::events::MarketEvent;
 
 /// Код события уведомлений «источник RFQ не участвует» (notify/catalog.rs).
@@ -26,7 +26,10 @@ static SEEN: OnceLock<Mutex<(u64, HashSet<String>)>> = OnceLock::new();
 /// Что делает: отмечает причину и решает, слать ли её. Принимает: поколение настроек, ключ. Возвращает: true —
 /// причина в этом поколении ещё не отправлялась. Ошибок нет (отравленный замок — причина шлётся).
 fn first(generation: u64, key: String) -> bool {
-    let Ok(mut seen) = SEEN.get_or_init(|| Mutex::new((generation, HashSet::new()))).lock() else {
+    let Ok(mut seen) = SEEN
+        .get_or_init(|| Mutex::new((generation, HashSet::new())))
+        .lock()
+    else {
         return true;
     };
     if seen.0 != generation {

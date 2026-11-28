@@ -39,7 +39,9 @@ impl Profile {
                 return Err(format!("gladius.roles: неполная строка «{line}»"));
             };
             if key == "network" {
-                let n = val.parse::<u64>().map_err(|_| format!("gladius.roles: сеть «{val}» не число"))?;
+                let n = val
+                    .parse::<u64>()
+                    .map_err(|_| format!("gladius.roles: сеть «{val}» не число"))?;
                 if accepted.replace(n).is_some() {
                     return Err("gladius.roles: строка network повторяется".into());
                 }
@@ -61,7 +63,9 @@ impl Profile {
             }
         }
         if accepted != Some(chain) {
-            return Err(format!("gladius.roles: network не равна сети площадки {chain}"));
+            return Err(format!(
+                "gladius.roles: network не равна сети площадки {chain}"
+            ));
         }
         let mut take = |k: &str| {
             entries.remove(k).ok_or_else(|| {

@@ -50,7 +50,11 @@ async fn publish(
             .send(MarketEvent::RfqMarkets {
                 source: SourceId::new(label),
                 venue: p.ctx.venue(),
-                quote: if markets.is_empty() { Address::ZERO } else { cash },
+                quote: if markets.is_empty() {
+                    Address::ZERO
+                } else {
+                    cash
+                },
                 expires_ms: if markets.is_empty() {
                     0
                 } else {

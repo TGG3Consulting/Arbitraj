@@ -110,7 +110,10 @@ pub(in crate::venues::bsc_dex::keyed_price) async fn admit(
         .filter(|v| *v >= t.minimum)
         .ok_or_else(|| bad(ctx, "0x: не подтверждён минимум"))?;
     if !zeroex::current_ms(expiry_ms) || !zeroex::current(expiry) {
-        return Err(ctx.err(ErrorCode::NoRoute, "0x: данные котировки устарели (zeroex.quote_age_ms)"));
+        return Err(ctx.err(
+            ErrorCode::NoRoute,
+            "0x: данные котировки устарели (zeroex.quote_age_ms)",
+        ));
     }
     zeroex::verify(ctx, &latest.selector(), module, settler).await?;
     let action: Bytes = zeroex::receipt::IWallet::settleCall {

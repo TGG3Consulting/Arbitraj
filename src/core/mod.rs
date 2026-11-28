@@ -201,6 +201,7 @@ pub mod inner;
 pub mod intermediate;
 pub mod ledger;
 pub mod ledger_load;
+pub mod ledger_rate;
 pub mod limits;
 pub mod limits_parts;
 pub mod low_usdt;

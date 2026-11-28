@@ -291,6 +291,16 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             }
         }
     }
+    // Аудит Base/Ethereum (28.11.2026): средняя здесь — в монете площадки сделки, средняя цели (relay_value::Parts.avg)
+    // — в единице учёта: здесь тоже пересчитывается (ledger_rate.rs; BSC — курс 1, без запросов). Курса нет — средней
+    // здесь нет (как без котировки здесь).
+    let here_avg = match here_avg {
+        Some(avg) => super::ledger_rate::rate(core, &deal.at, deal.qty * avg)
+            .await
+            .ok()
+            .map(|r| avg * r),
+        None => None,
+    };
     let mut best: Option<(VenueId, super::relay_reserve::Est)> = None;
     // Решение 222: лучшая оценка без запаса — для признака пыли, как до решения 417.
     let mut raw_best: Option<Decimal> = None;

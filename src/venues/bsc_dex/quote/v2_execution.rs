@@ -126,6 +126,11 @@ pub(super) async fn option(
         let receive=num::to_decimal(c.swapped.amount_out,decimals);
         let slip=Decimal::ONE-ctx.dec("exec.dex_slippage_pct")?/Decimal::ONE_HUNDRED;
         let minimum=receive.and_then(|v|v.checked_mul(slip)).and_then(|v|num::to_units(v,decimals));
+        // 90 — константа контракта SURGE, не параметр: нижняя граница sellMul в changeFees (`newSellMul >= 90 &&
+        // newSellMul <= 100`), налог продажи не больше 10%; _sell сверяет минимум с валовой выплатой до налога
+        // (`require(amountBNB >= minBNBOut)`). Исходник: https://sourcify.dev/server/v2/contract/1/0xcd682ef09d07668d49a8103ddd65ff54aebfbfde
+        // (SURGE.sol; та же граница — pools/surge.rs проверка sellMul 90..=100). Худший допустимый sellMul даёт
+        // валовой минимум, при котором чистая выплата не ниже подписанного минимума при любой ставке владельца.
         let required=minimum.and_then(|v|super::super::math::surge::gross_for_net(v.max(U256::ONE),90));
         if !required.zip(state.gross(state.token,c.swapped.amount_in)).is_some_and(|(floor,gross)|floor<=gross) {
             return Err(ctx.err(ErrorCode::NoRoute,"Surge: нативная продажа не обеспечивает требуемый минимум после налога"));

@@ -101,3 +101,81 @@ async fn link_failure_without_retry_setting_is_refused() {
     assert_eq!(e.code, ErrorCode::Unreachable, "{}", e.message);
     assert!(e.message.contains("dex.verify_retry_s"), "{}", e.message);
 }
+
+/// Аудит settle-node п. 11, 12: подтверждение сети точки держится при сохранении посторонней настройки (раньше каждое
+/// изменение любой настройки снимало его); параллельные запросы к неподтверждённой точке ждут одну сверку
+/// (single-flight); сбой связи (HTTP 503) подтверждение не снимает. Узел-петля считает eth_chainId.
+#[tokio::test]
+async fn confirmation_is_single_flight_and_survives_unrelated_settings() {
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", socket.local_addr().unwrap());
+    let chain_ids = Arc::new(AtomicUsize::new(0));
+    let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (seen, down) = (chain_ids.clone(), fail.clone());
+    let respond = move |Json(body): Json<Value>| {
+        let (seen, down) = (seen.clone(), down.clone());
+        async move {
+            if body["method"] == "eth_chainId" {
+                seen.fetch_add(1, Ordering::SeqCst);
+                return Json(json!({"jsonrpc":"2.0","id":body["id"],"result":"0x2105"}))
+                    .into_response();
+            }
+            if down.load(Ordering::SeqCst) {
+                return (StatusCode::SERVICE_UNAVAILABLE, "").into_response();
+            }
+            Json(json!({"jsonrpc":"2.0","id":body["id"],"result":"0x10"})).into_response()
+        }
+    };
+    let app = Router::new().route("/", post(respond));
+    tokio::spawn(async move {
+        axum::serve(socket, app).await.unwrap();
+    });
+    let ctx = base_ctx(&url, Some(1)).await;
+    let calls = (0..5).map(|_| {
+        arb::venues::bsc_dex::node::rpc::call::<alloy_primitives::U64>(
+            &ctx,
+            "eth_blockNumber",
+            json!([]),
+        )
+    });
+    for r in futures_util::future::join_all(calls).await {
+        assert!(r.is_ok(), "{r:?}");
+    }
+    assert_eq!(
+        chain_ids.load(Ordering::SeqCst),
+        1,
+        "одна сверка на параллельные запросы"
+    );
+    // Посторонняя настройка — подтверждение держится.
+    ctx.settings
+        .set(
+            "dex.verify_retry_s",
+            Scope::Venue("base_dex".into()),
+            Some(json!(2)),
+            "тест",
+        )
+        .await
+        .unwrap();
+    fail.store(true, Ordering::SeqCst);
+    let e = arb::venues::bsc_dex::node::rpc::call::<alloy_primitives::U64>(
+        &ctx,
+        "eth_blockNumber",
+        json!([]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Unreachable, "{}", e.message);
+    fail.store(false, Ordering::SeqCst);
+    arb::venues::bsc_dex::node::rpc::call::<alloy_primitives::U64>(
+        &ctx,
+        "eth_blockNumber",
+        json!([]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        chain_ids.load(Ordering::SeqCst),
+        1,
+        "сбой связи и смена настройки не снимают подтверждение"
+    );
+}

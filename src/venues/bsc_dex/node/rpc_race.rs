@@ -156,8 +156,8 @@ pub(super) async fn exchange(
     source: &str,
 ) -> GatewayResult<Capped<String>> {
     super::chain_seen::verify_http(ctx, url).await?;
-    let stamp = super::chain_seen::watch(ctx, url);
-    let result = match http::exchange(
+    // Аудит settle-node п. 12: сбой обмена подтверждение сети не снимает (только ответ другой сети).
+    match http::exchange(
         ctx.http
             .post(url)
             .header(reqwest::header::ACCEPT_ENCODING, "identity")
@@ -169,9 +169,5 @@ pub(super) async fn exchange(
         Ok((status, text)) => status_ok(status, text, source).map(Capped::Got),
         Err(f @ (Fail::TooBig { .. } | Fail::Total { .. })) => Ok(Capped::Over(f)),
         Err(f) => Err(errors::from_fail(&f, &lim, source)),
-    };
-    if matches!(&result, Err(_) | Ok(Capped::Over(Fail::Total { .. }))) {
-        super::chain_seen::failed(ctx, stamp);
     }
-    result
 }

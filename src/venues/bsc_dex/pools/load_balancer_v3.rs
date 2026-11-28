@@ -12,8 +12,9 @@
 //! Кто вызывает: pools/load.rs и pools/load_site.rs (ветка Proto::BalancerV3).
 //! От чего зависит: ctx.rs, node/call.rs, abi_balancer_v3.rs, load_balancer_v3_fixed.rs, load_balancer_v3_kinds.rs,
 //! load_balancer_v3_state.rs (сборка и проверка состояния — Parts, state).
-//! Настройки: dex.vault, dex.bv3_* [DEX вида balancer_v3]; dex.arb_sys, dex.arb_owner_public [площадка DEX; пулы с
-//! MEV Capture]; dex.multicall3 [площадка DEX].
+//! Настройки: dex.vault, dex.bv3_* [DEX вида balancer_v3]; пулы с MEV Capture — bv3_mev_tips.rs (dex.gas_mode;
+//! Arbitrum — dex.arb_sys, dex.arb_owner_public; Ethereum и Base — send.tip_mode и чаевые) [площадка DEX];
+//! dex.multicall3 [площадка DEX].
 //!
 //! Источник — шапка abi_balancer_v3.rs; Vault.sol (20241204-v3-vault) L197-L222 (swap: _ensureUnpaused,
 //! withInitializedPool, _loadPoolDataUpdatingBalancesAndYieldFees(ROUND_DOWN) = getCurrentLiveBalances —
@@ -30,7 +31,6 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use super::super::ctx::Ctx;
 use super::super::node::call;
 use super::abi_balancer_v3::IBalancerV3Vault as V;
-use super::balancer_v3_hooks::HookKind;
 use super::families::Family;
 use super::load_balancer_v3_buffer as buffer;
 use super::load_balancer_v3_fixed::{Fixed, fixed};
@@ -53,8 +53,8 @@ pub async fn load(
 }
 
 /// Сетевое чтение пула без пары (одно чтение на все пары пула, решение 295). Принимает: окружение, вид, пул, блок-тег.
-/// Возвращает: неизменяемое и ответы calls. Ошибки: как load; у пула с крючком MEV Capture не заданы dex.arb_sys /
-/// dex.arb_owner_public — NotConfigured.
+/// Возвращает: неизменяемое и ответы calls. Ошибки: как load; у пула с крючком MEV Capture — как
+/// bv3_mev_tips::prepare (Arbitrum: dex.arb_sys / dex.arb_owner_public; Ethereum и Base: режим чаевых).
 pub async fn read(
     ctx: &Ctx,
     f: &Family,
@@ -64,10 +64,8 @@ pub async fn read(
     let vault = ctx.dex_addr("dex.vault", f.id)?;
     let mut fx = fixed(ctx, f, vault, pool, tag).await?;
     fx.buffer = buffer::preview_ref(ctx, f.id)?;
-    let pre = match fx.hook {
-        HookKind::Mev(_) => Some((ctx.addr("dex.arb_sys")?, ctx.addr("dex.arb_owner_public")?)),
-        _ => None,
-    };
+    // Крючок MEV Capture: чаевые по модели газа сети (Arbitrum — ArbOS в пачке; Ethereum и Base — режим чаевых).
+    let pre = super::bv3_mev_tips::prepare(ctx, &mut fx)?;
     let got = call::try_many(ctx, &calls(vault, pool, &fx, pre), tag).await?;
     Ok((fx, got))
 }

@@ -1,7 +1,8 @@
 //! Файл: venues/bsc_dex/pools/load_balancer_v3_hook_read.rs
 //! Что делает: решение 452 — разбор ответов пачки чтения пула Balancer V3 по порядку (Cursor) и параметров крючка
 //! комиссии на блоке: StableSurge (наибольшая комиссия, порог), MEV Capture (включён ли налог, наибольшая комиссия,
-//! множитель и порог пула) и чаевые, которые увидит крючок MEV Capture: ArbOS не собирает чаевые — 0. Вынесено из
+//! множитель и порог пула) и чаевые, которые увидит крючок MEV Capture: на Arbitrum — ArbOS не собирает чаевые — 0;
+//! на Ethereum и Base — наибольшие чаевые режима площадки (Fixed.tips, bv3_mev_tips.rs). Вынесено из
 //! load_balancer_v3_kinds.rs (предел размера файла).
 //! Кто вызывает: pools/load_balancer_v3_kinds.rs.
 //! От чего зависит: abi_balancer_v3_kinds.rs, balancer_v3_hooks.rs, core/types (V3Hook).
@@ -46,9 +47,10 @@ impl<'a> Cursor<'a> {
     }
 }
 
-/// Параметры крючка комиссии на блоке. Ошибки (текст): не по ABI, ArbOS собирает чаевые (комиссия зависит от чаевых
-/// сделки — расчёт не задан), версия ArbOS не прочитана.
-pub fn hook(k: HookKind, cur: &mut Cursor) -> Result<V3Hook, String> {
+/// Параметры крючка комиссии на блоке. Принимает: вид крючка, ответы, чаевые сети не Arbitrum (Fixed.tips: Some —
+/// MEV Capture считает с ними, ответов ArbOS в пачке нет; None — Arbitrum, чаевые по ArbOS). Ошибки (текст): не по ABI,
+/// ArbOS собирает чаевые (комиссия зависит от чаевых сделки — расчёт не задан), версия ArbOS не прочитана.
+pub fn hook(k: HookKind, cur: &mut Cursor, tips: Option<U256>) -> Result<V3Hook, String> {
     let dec = |e: alloy::sol_types::Error| format!("крючок не по ABI: {e}");
     Ok(match k {
         HookKind::None => V3Hook::None,
@@ -65,6 +67,16 @@ pub fn hook(k: HookKind, cur: &mut Cursor) -> Result<V3Hook, String> {
             let mult = mult(cur.take()?).map_err(dec)?;
             let thr =
                 M::getPoolMevTaxThresholdCall::abi_decode_returns(cur.take()?).map_err(dec)?;
+            // Ethereum и Base (bv3_mev_tips.rs): чаевые — наибольшие по режиму чаевых площадки, ArbOS не читается.
+            if let Some(priority) = tips {
+                return Ok(V3Hook::Mev {
+                    enabled,
+                    max,
+                    multiplier: mult,
+                    threshold: thr,
+                    priority,
+                });
+            }
             let ver = IArbSys::arbOSVersionCall::abi_decode_returns(cur.take()?).map_err(dec)?;
             let tips = cur.take();
             let ver = ver.saturating_sub(U256::from(ARBOS_OFFSET));

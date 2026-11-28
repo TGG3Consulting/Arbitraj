@@ -41,6 +41,10 @@ pub struct Fixed {
     /// Решение 474: опорная сумма превью буферов ERC4626 (dex.bv3_buffer_preview_raw) — не неизменяемое пула: ставит
     /// load_balancer_v3::read у копии на каждое чтение; в памяти — None. None — буферы не читаются.
     pub buffer: Option<U256>,
+    /// Чаевые транзакции исполнителя сети не Arbitrum (wei за газ) для крючка MEV Capture — наибольшие по режиму
+    /// чаевых площадки (send.tip_mode; ставит load_balancer_v3::read у копии на каждое чтение, в памяти — None).
+    /// None — сеть Arbitrum (eip1559_l1): чаевые по ArbOS (ArbSys / ArbOwnerPublic в пачке чтения).
+    pub tips: Option<U256>,
 }
 
 /// Память неизменяемого по (площадка DEX, адрес пула) — пул с тем же адресом в другой сети — другой (решение 435).
@@ -72,6 +76,7 @@ pub async fn fixed(
         hook,
         extra: extra::decode(release, &more).map_err(bad)?,
         buffer: None,
+        tips: None,
     };
     FIXED
         .lock()

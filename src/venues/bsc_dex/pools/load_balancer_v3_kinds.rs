@@ -236,6 +236,6 @@ pub fn decode(
         }
         (x, r) => return Err(format!("неизменяемое {x:?} не того выпуска {r:?}")),
     };
-    let hook = hook(fx.hook, &mut cur)?;
+    let hook = hook(fx.hook, &mut cur, fx.tips)?;
     Ok((curve, rule, hook))
 }

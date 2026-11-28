@@ -12,6 +12,8 @@
 Кто вызывает: временный workflow probe (ветка claude/probe-*), вручную.
 От чего зависит: scripts/record_treble_spot_registry.py (registry), config/first_run_dex.json (профили).
 """
+import base64
+import gzip
 import json
 import os
 import sys
@@ -30,6 +32,23 @@ import record_treble_spot_registry as reg  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 RPC = os.environ["BASE_ARCHIVE_RPC"]
+# Чтения состояния реестра — тем же узлом (публичный запасной отвечал 429 на втором реестре).
+reg.STATE = RPC
+_batch = reg.batch
+
+
+def patient_batch(session, method, args):
+    """reg.batch с повтором после отказа узла (429 и сетевые сбои). Ошибки: последняя после шести попыток."""
+    for attempt in range(6):
+        try:
+            return _batch(session, method, args)
+        except Exception:  # noqa: BLE001
+            if attempt == 5:
+                raise
+            time.sleep(5 + attempt * 5)
+
+
+reg.batch = patient_batch
 ZERO = "0x" + "00" * 20
 
 
@@ -89,6 +108,21 @@ def addr(v):
     return v if isinstance(v, str) else None
 
 
+def extras(r, pool, plug, f, blk):
+    """Происхождение плагина (для отличающейся формы): фабрика плагина, её код и привязки, ликвидность пула."""
+    r["plugin.pluginFactory"] = call(plug, "pluginFactory()", block=blk)
+    r["factory.defaultPluginFactory"] = call(f, "defaultPluginFactory()", block=blk)
+    r["pool.liquidity"] = call(pool, "liquidity()", out=("uint128",), block=blk)
+    r["plugin.feeConfig"] = call(plug, "feeConfig()", out=("uint16", "uint16", "uint32", "uint32", "uint16", "uint16", "uint16"), block=blk)
+    r["plugin.isPluginInitialized"] = call(plug, "isPluginInitialized()", out=("bool",), block=blk)
+    pf = addr(r["plugin.pluginFactory"])
+    if pf and pf != ZERO:
+        r["pluginFactory.code"] = code_info(pf, blk)
+        r["pluginFactory.algebraFactory"] = call(pf, "algebraFactory()", block=blk)
+        r["pluginFactory.pluginByPool"] = call(pf, "pluginByPool(address)", ["address"], [pool], block=blk)
+        r["pluginFactory.farmingAddress"] = call(pf, "farmingAddress()", block=blk)
+
+
 def spot(pool, row, p, blk):
     """Шаги pools/treble_spot.rs fee(); пишет значения и список расхождений в порядке кода."""
     f, regy, dep = p["dex.factory"], p["dex.plugin_factory"], p["dex.algebra_pool_deployer"]
@@ -125,6 +159,7 @@ def spot(pool, row, p, blk):
             miss.append("factory.poolByPair != pool")
     if plug and plug != ZERO:
         r["plugin.code"] = code_info(plug, blk)
+        extras(r, pool, plug, f, blk)
         r["plugin.pool"] = call(plug, "pool()", block=blk)
         r["pool.fee"] = call(pool, "fee()", out=("uint16",), block=blk)
         r["plugin.getCurrentFee"] = call(plug, "getCurrentFee()", out=("uint16",), block=blk)
@@ -234,6 +269,26 @@ def v4(pool, row, p, blk):
     return r
 
 
+def sourcify(out):
+    """Статус верификации Sourcify (официальный реестр исходников) по одному адресу на каждый хеш кода плагина и
+    каждой фабрике плагина. Возвращает {адрес: {status, name, hash}}."""
+    seen, res = {}, {}
+    for d in (out.get("treble-spot", {}), out.get("treble-v4", {})):
+        for r in d.get("pools", []):
+            for a, h in [(r.get("plugin"), (r.get("plugin.code") or {}).get("hash")),
+                         (r.get("plugin.pluginFactory"), (r.get("pluginFactory.code") or {}).get("hash"))]:
+                if isinstance(a, str) and h and h not in seen:
+                    seen[h] = a
+    for h, a in seen.items():
+        try:
+            j = requests.get(f"https://sourcify.dev/server/v2/contract/8453/{a}?fields=compilation", timeout=30).json()
+            res[a] = {"hash": h, "match": j.get("match"), "runtimeMatch": j.get("runtimeMatch"),
+                      "name": (j.get("compilation") or {}).get("name"), "path": (j.get("compilation") or {}).get("fullyQualifiedName")}
+        except Exception as e:  # noqa: BLE001
+            res[a] = {"hash": h, "error": type(e).__name__}
+    return res
+
+
 def main():
     profiles = {(x["id"], x.get("chain_id")): x["settings"] for x in json.loads((ROOT / "config/first_run_dex.json").read_text())}
     head = rpc("eth_getBlockByNumber", ["latest", False])["result"]
@@ -241,21 +296,24 @@ def main():
     blk_h = rpc("eth_getBlockByNumber", [hex(number), False])["result"]["hash"]
     tag = {"blockHash": blk_h, "requireCanonical": True}
     out = {"chain_id": int(rpc("eth_chainId", [])["result"], 16), "block": number, "block_hash": blk_h}
-    session = requests.Session()
-    for key, dex, check in [("5659", "treble-spot", spot), ("7587", "treble-v4", v4)]:
+    def one(item):
+        key, dex, check = item
         p = profiles[(dex, 8453)]
         try:
-            directory = reg.registry(session, tag, number, reg.DEPLOYMENTS[key])
+            directory = reg.registry(requests.Session(), tag, number, reg.DEPLOYMENTS[key])
         except Exception as e:  # noqa: BLE001 — реестр не собран: причина в итоге, дальше нечего проверять
-            out[dex] = {"registry_error": reg.hide(repr(e))[:600]}
-            continue
+            return dex, {"registry_error": reg.hide(repr(e))[:600]}
         rows = directory["rows"]
         with ThreadPoolExecutor(6) as pool_:
-            checked = list(pool_.map(lambda row: check(row["pool"], row, p, blk_h and {"blockHash": blk_h}), rows))
-        out[dex] = {"profile": p, "creations": directory["creations"], "pool_deployer": directory["pool_deployer"],
-                    "pools": checked, "failing": [r["pool"] for r in checked if r["mismatch"]]}
+            checked = list(pool_.map(lambda row: check(row["pool"], row, p, {"blockHash": blk_h}), rows))
+        return dex, {"profile": p, "creations": directory["creations"], "pool_deployer": directory["pool_deployer"],
+                     "pools": checked, "failing": [r["pool"] for r in checked if r["mismatch"]]}
+    with ThreadPoolExecutor(2) as both:
+        out.update(dict(both.map(one, [("5659", "treble-spot", spot), ("7587", "treble-v4", v4)])))
+    out["sourcify"] = sourcify(out)
     text = json.dumps(out, ensure_ascii=False, indent=1, default=str)
     Path(sys.argv[1]).write_text(text, encoding="utf-8")
+    print("B64GZ:" + base64.b64encode(gzip.compress(text.encode(), mtime=0)).decode())
     for dex in ("treble-spot", "treble-v4"):
         d = out.get(dex, {})
         print(dex, "pools", len(d.get("pools", [])), "failing", len(d.get("failing", [])), d.get("registry_error", ""))

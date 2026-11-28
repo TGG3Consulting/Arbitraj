@@ -70,11 +70,11 @@ impl Via<'_> {
         let native_t = if off.is_empty() {
             String::new()
         } else {
-            self.q.ctx.text("dex.native_ticker").unwrap_or_default()
+            super::super::labels::native(&self.q.ctx)
         };
         why.extend(off.iter().map(|e| {
             format!(
-                "{}: нативная монета {native_t} через пул V4 не поддержана (решение 62)",
+                "{}: {native_t} через пул V4 не поддержан (решение 62)",
                 e.family.title
             )
         }));

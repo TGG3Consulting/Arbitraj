@@ -9,7 +9,8 @@
 //!   verify.read_parallel_max, одновременно с пределом и со ступенями (pools/load_batch_par.rs), тот же блок и итог;
 //!   состояние кладётся на КЛОНЫ записей (реестр не трогаем). «Не торгуем вслепую»: не перечитался пул — сделки нет.
 //!
-//! Нативный BNB (адрес 0 у пулов V4/Infinity с нативной валютой) внутри цикла в v1 не исполняется — отказ.
+//! Нативная монета сети (адрес 0 у пулов V4/Infinity с нативной валютой; BNB на BSC, ETH на Base и Ethereum) внутри
+//! цикла в v1 не исполняется — отказ.
 //! Решение 438: fresh_at — перечтение на заданном блоке (exec/pool_cond_read.rs читает на нём же условие пулов).
 //! Кто вызывает: quote/cycle_cost.rs, exec/cycle_trade.rs, exec/cycle_dry.rs, exec/pool_cond_read.rs.
 //! От чего зависит: quote/{route_calc, select, graph_legs, verify}.rs, pools/{registry, load, load_batch,
@@ -137,9 +138,10 @@ pub fn entries(q: &Quoting, c: &DexCycle) -> GatewayResult<Vec<Entry>> {
             )));
         }
         if h.token_in == Address::ZERO || h.token_out == Address::ZERO {
-            return Err(no(
-                "нативный BNB внутри цикла в v1 не исполняется (базовая — WBNB, ERC-20)".into(),
-            ));
+            let native = super::super::labels::native(ctx);
+            return Err(no(format!(
+                "нативная монета {native} внутри цикла в v1 не исполняется (базовая — обёртка dex.native_wrapped, ERC-20)"
+            )));
         }
         prev = h.token_out;
         out.push(

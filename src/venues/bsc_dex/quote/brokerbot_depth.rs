@@ -42,8 +42,12 @@ pub(super) fn band(
     // При покупке CHF выдаёт мост. На краю диапазона встречная продажа
     // может вернуть лишь пыль даже при полностью обеспеченной покупке.
     let (needed, covered) = buy_depth(ctx, rates, bridge, cash, units.0)?;
-    let buy = num::to_decimal(needed, dec)
-        .ok_or_else(|| "Глубина покупки не помещается в USDT".to_owned())?;
+    let buy = num::to_decimal(needed, dec).ok_or_else(|| {
+        format!(
+            "Глубина покупки не помещается в {}",
+            super::super::labels::quote(ctx)
+        )
+    })?;
     let value = |a| {
         if a == U256::ZERO {
             return Ok((rust_decimal::Decimal::ZERO, true));
@@ -55,13 +59,18 @@ pub(super) fn band(
             let (out, last) = convertible(ctx, &bridge.to_usdt, bridge.wrapped, mid)?;
             Some((out, all && last))
         });
-        let (raw, full) = direct
-            .into_iter()
-            .chain(via)
-            .max()
-            .ok_or_else(|| "Aktionariat: нет измеримого пути CHF → USDT".to_owned())?;
-        let usd = num::to_decimal(raw, dec)
-            .ok_or_else(|| "Глубина Aktionariat не помещается в USDT".to_owned())?;
+        let (raw, full) = direct.into_iter().chain(via).max().ok_or_else(|| {
+            format!(
+                "Aktionariat: нет измеримого пути CHF → {}",
+                super::super::labels::quote(ctx)
+            )
+        })?;
+        let usd = num::to_decimal(raw, dec).ok_or_else(|| {
+            format!(
+                "Глубина Aktionariat не помещается в {}",
+                super::super::labels::quote(ctx)
+            )
+        })?;
         Ok::<_, String>((usd, full))
     };
     let (sell, s) = value(units.1)?;

@@ -596,9 +596,10 @@ pub fn swap(
                 &d.ladder_quote_in
             };
             if points.is_empty() {
-                return Err(why(
-                    "лесенки цен пула нет (dex.pmm_ladder_usd не задана; пара не с USDT — решение 297, а при dex.pmm_ladder_counter = да — нет курса встречного токена к USDT, решение 306; пауза, цена оракула / провайдера непригодна, реализация не та или пул откатил квотер)",
-                ));
+                let cash = super::super::labels::quote(ctx);
+                return Err(why(&format!(
+                    "лесенки цен пула нет (dex.pmm_ladder_usd не задана; пара не с {cash} — решение 297, а при dex.pmm_ladder_counter = да — нет курса встречного токена к {cash}, решение 306; пауза, цена оракула / провайдера непригодна, реализация не та или пул откатил квотер)",
+                )));
             }
             let out = super::pmm_ladder::out(points, amount).ok_or_else(|| {
                 why("объём больше последней точки лесенки цен пула — неисполнимо")

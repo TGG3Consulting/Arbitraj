@@ -124,11 +124,11 @@ pub fn adapt(ctx: &Ctx, side: Side, legs: &mut [Vec<Step>]) -> GatewayResult<Wra
         }
         .ok_or_else(|| ctx.err(ErrorCode::Internal, "доля без шагов"))?;
         if !pool_ok(s.entry.pool.kind) {
-            let native_t = ctx.text("dex.native_ticker").unwrap_or_default();
+            let native_t = super::super::labels::native(ctx);
             return Err(ctx.err(
                 ErrorCode::NoRoute,
                 format!(
-                    "{}: нативная монета {native_t} через пул V4 не поддержана — нет живой проверки WRAP/UNWRAP (решение 62)",
+                    "{}: {native_t} через пул V4 не поддержан — нет живой проверки WRAP/UNWRAP (решение 62)",
                     s.entry.family.title
                 ),
             ));

@@ -110,13 +110,14 @@ pub fn executable(ctx: &Ctx, legs: &[Path], native: bool) -> Result<(), String> 
             return Ok(());
         }
     }
-    // R3: BNB обёртывается/развёртывается командой Universal Router; у роутера форка такой команды в бандле нет.
+    // R3: нативная монета сети обёртывается/развёртывается командой Universal Router; у роутера форка такой команды в
+    // бандле нет.
     if native && has_fork {
-        return Err(
-            "нативная монета BNB через ногу форка (свой classic V2 Router): обёртка WBNB в бандле делается только \
-             командой Universal Router — маршрут неисполним (сигнал)"
-                .to_string(),
-        );
+        return Err(format!(
+            "нативная монета {} через ногу форка (свой classic V2 Router): обёртка dex.native_wrapped в бандле делается \
+             только командой Universal Router — маршрут неисполним (сигнал)",
+            super::super::labels::native(ctx)
+        ));
     }
     // Мульти-роутер или форк: исполним, если собирается в атомарный бандл свопов (решение 84, exec/bundle.rs).
     collectable(ctx, legs)

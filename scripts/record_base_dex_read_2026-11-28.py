@@ -391,7 +391,24 @@ def pancake_gas(block):
             "split_parts": parts}
 
 
+def extra(block):
+    """Хеши runtime новых реализаций Nami (beacon обновлён после блока 62262756) и пулы Treble Spot из GeckoTerminal."""
+    out = {}
+    for a in ["0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e", "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+              "0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642", "0x1ba180dba695cf489a111f1d4cb71d262ce44d8b"]:
+        c = code(a, block)
+        out[a] = {"code_hash": "0x" + keccak(c).hex(), "size": len(c)}
+    for dex in ["treble-spot", "treble", "treble-v4", "treble-swap"]:
+        out["gecko:" + dex] = gecko_pools(dex)
+    return out
+
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[2] == "extra":
+        number, bhash = head()
+        OUT.update({"block": number, "block_hash": bhash, "extra": extra(hex(number))})
+        open(sys.argv[1], "w", encoding="utf-8").write(json.dumps(OUT, ensure_ascii=False, indent=1))
+        return
     number, bhash = head()
     tag = hex(number)
     OUT["block"] = number

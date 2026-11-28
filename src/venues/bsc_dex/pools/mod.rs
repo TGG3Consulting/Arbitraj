@@ -318,6 +318,7 @@ pub mod indexer_gap;
 pub mod integral_fee;
 pub mod invalidated;
 pub mod key;
+pub mod kind_chain;
 pub mod ladder_counter;
 pub mod lanes;
 pub mod lb20_head;

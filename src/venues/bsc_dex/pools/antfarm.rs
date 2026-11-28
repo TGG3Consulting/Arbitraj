@@ -50,7 +50,7 @@ pub(super) async fn bound_market(
         ctx.err(ErrorCode::NotApplicable,"Antfarm: сеть, пара, код контракта или источник комиссии расходятся с реестром Ethereum")
     };
     let generation = ctx.settings.generation();
-    if ctx.chain_id() != Some(1)
+    if !super::kind_chain::listed(ctx, &["antfarm"])
         || at["requireCanonical"] != true
         || at["blockHash"]
             .as_str()

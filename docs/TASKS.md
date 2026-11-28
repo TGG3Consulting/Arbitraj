@@ -6553,3 +6553,5 @@
 | T-POOLS-AERO-REFRESH | Сделано: перечитывание Aero Basic меняет только комиссию и паузу. |
 | T-POOLS-READY-RESTORE | Сделано: сигнал «пул готов» при переходе достоверности false → true на всех путях возврата. |
 | T-POOLS-PERBLOCK-BATCH | Сделано: per_block Balancer / LB без dex.load_batch — пулы недостоверны с причиной. |
+| T-POOLS-CHAIN-IDS | Сделано: номера сетей в pools — по справочнику (kind_chain.rs); dex.bunny_token_runtime_hash. После выкладки: задать dex.bunny_token_runtime_hash у DEX BunnySwap (Base) значением из «Первого запуска». |
+| T-POOLS-METRIC-CHAIN | Открыто: METRIC_CREATED_CHAIN (Arbitrum One) — перенести в машиночитаемый справочник развёртываний Arbitrum; до этого константа — факт исходника (Sourcify 42161). |

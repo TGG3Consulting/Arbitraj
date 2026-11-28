@@ -47,7 +47,7 @@ pub(crate) async fn market(
     pair: (Address, Address),
     at: &Value,
 ) -> GatewayResult<[Address; 2]> {
-    if ctx.chain_id() != Some(crate::settings::evm_profiles::ETHEREUM_MAINNET) {
+    if !super::kind_chain::listed(ctx, &["ammalgam_dlex"]) {
         return Err(bad(ctx));
     }
     let gen_at_start = ctx.settings.generation();

@@ -7149,6 +7149,12 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Что ставить:** Адрес FRIEND из профиля Base. Бот сверяет token0 пары и роутера, а token1 сверяет с dex.native_wrapped сети.
 - **Если не задана:** Поиск и проверка пула BunnySwap требуют адреса токена.
 
+### `dex.bunny_token_runtime_hash`
+
+- **Кейс:** Аудит f9c83908, п. 8: код FRIEND (dex.bunny_token) раньше сверялся с хешем, зашитым в pools/bunnyswap.rs native_state. Хеш перенесён в настройку DEX, значение — в справочнике первого запуска.
+- **Что ставить:** keccak256 развёрнутого кода токена FRIEND из config/first_run_dex.json (запись bunnyswap, Base): `0x358aa3e7ee950f58863c601550d37477d36b1dd76c1ce15342ac6649acf9caa8` — запись узла tests/data/first_run_dex_2026-11-26/base.json.
+- **Если не задана:** DEX BunnySwap не подключается (обязательная настройка вида, pools/families.rs), состояние рынка RabbitRouter не читается — котировки и сделки по нему нет.
+
 ### `dex.mint_nominal_reserve_hashes`
 
 - **Кейс:** При прямом выпуске и погашении Mint Club кошелёк полагается на номинальное движение проверенного WETH. Одинаковый тикер у другого контракта этого свойства не подтверждает.

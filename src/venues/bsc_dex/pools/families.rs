@@ -692,7 +692,8 @@ fn configured(ctx: &Ctx, id: &str, kind: &str) -> Option<&'static Family> {
     if kind == "shibaswap_v2_module" && !ctx.dex_addr("dex.router",id).is_ok_and(|a| !a.is_zero()) {
         return make(id,"shibaswap_v2");
     }
-    if ctx.chain_id() == Some(8453) && kind == "solidly_v1" {
+    // Пары solidly_v1 сети, где в справочнике есть классические реестры Solidly (kind_chain.rs; аудит f9c83908, п. 8).
+    if kind == "solidly_v1" && super::kind_chain::listed(ctx, &["solidly_v1"]) {
         return with_variant(id, kind, Variant::SolidlyClassic);
     }
     make(id,kind)
@@ -918,7 +919,7 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
             list.extend(["dex.factory","dex.factory_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes"]);
         }
         Proto::V2 if f.variant == Variant::BunnySwap => {
-            list.extend(["dex.bunny_pair","dex.bunny_token","dex.quoter","dex.quoter_runtime_hash","dex.pair_runtime_hash"]);
+            list.extend(["dex.bunny_pair","dex.bunny_token","dex.bunny_token_runtime_hash","dex.quoter","dex.quoter_runtime_hash","dex.pair_runtime_hash"]);
             if f.tradable { list.extend(["dex.router","dex.module_runtime_hashes"]); }
         }
         Proto::V2 if f.variant == Variant::Memebox => {

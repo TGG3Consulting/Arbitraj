@@ -360,6 +360,7 @@ Ekubo (решение 447, вид `ekubo`; EkuboProtocol/evm-contracts@61d09daa 
 | `ekubo_shallow.rs` | Фильтр подписки пачки Ekubo (по адресу ядра без topics / с PositionUpdated) и правило пробуждения мелкого пула |
 | `ekubo_native.rs` | Решение 454: нативный ETH ключа (token0 = 0) ↔ обёртка dex.native_wrapped в паре графа; токены и направление в порядке ключа |
 | `v4_native.rs` | Нативная currency0 (адрес 0) обычного Uniswap V4 ↔ обёртка dex.native_wrapped в паре (порядок ключа); исполнение не поддержано — refusal (сигнал с причиной) |
+| `kind_chain.rs` | Сеть, где факты вида DEX сверены, — chain_id записей справочника config/first_run_dex.json по dex.kind (вместо зашитых номеров сетей) |
 | `ekubo_ext.rs` | Решение 454: расширение пула — нет / MEVCapture / TWAMM / Oracle / BoostedFees по настройкам; разбор, как каждое меняет обмен |
 | `ekubo_accept.rs` | Решение 454: правила ключа пула (PoolId, расширение, нативный ETH) — общие для справочника и истории |
 | `history_ekubo.rs` | Решение 454: история PoolInitialized ядра (ключ без PoolKeyIndex) и развилки истории V4 / Ekubo |

@@ -184,7 +184,7 @@ pub(crate) async fn book(
     edge: (Address, Address),
     at: &Value,
 ) -> GatewayResult<Book> {
-    if ctx.chain_id() != Some(1) {
+    if !super::kind_chain::listed(ctx, &["bundles_swap_v5"]) {
         return Err(ctx.err(
             ErrorCode::NotApplicable,
             "Bundles Swap: ожидается Ethereum mainnet",

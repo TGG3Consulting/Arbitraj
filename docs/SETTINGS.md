@@ -727,6 +727,7 @@ Universal Router, его формат и Permit2). Вид или адреса м
 | dex.solidly_fee_denominator | При `numerator`: делитель комиссии (veplus, magicfox: 10000 — сверено с getAmountOut пар) | делитель | Solidly |
 | dex.solidly_pause_method | View-метод фабрики без аргументов → bool «на паузе» (usdfi: `isPaused()`): на паузе пул пуст, шаг не строится, перед отправкой проверяется заново. **Необязательная:** не задана — проверки нет | сигнатура | Solidly |
 | dex.solidly_max_gas_method | View-метод фабрики без аргументов → предел цены газа транзакции обмена, wei (usdfi: `maxGasPrice()`): цена газа плана выше — маршрут/цикл неисполним с причиной; цена газа самой транзакции выше — она не отправляется. **Необязательная:** не задана — проверки нет | сигнатура | Solidly |
+| dex.bunny_token_runtime_hash | keccak256 кода токена dex.bunny_token (FRIEND) BunnySwap; состояние рынка RabbitRouter читается только при совпадении (аудит f9c83908, п. 8; значение — config/first_run_dex.json) | keccak256 | DEX |
 
 ## Справочник пулов (решение 58)
 

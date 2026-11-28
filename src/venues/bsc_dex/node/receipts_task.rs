@@ -14,7 +14,7 @@
 //! источник). Ошибка в настройке узлов списка (receipts_nodes.rs) — один обрыв с причиной, лента ждёт её исправления.
 //! Полный сброс держит запрет котировок («сброс», events_lag.rs), пока пачки старой ленты не сделали пулы
 //! недостоверными. Бюджет узла: когда окно заполнилось и при смене bsc.node_http_rps — в журнал, сколько вызовов в секунду
-//! берёт лента (2 × блоков в секунду по факту, receipts_budget.rs).
+//! берёт лента (3 × блоков в секунду по факту, receipts_budget.rs).
 //! Кто вызывает: node/receipts.rs (Feed::open запускает).
 //! От чего зависит: receipts.rs (Feed), receipts_chain.rs, receipts_io.rs, receipts_budget.rs, heads.rs, ctx.rs.
 //! Настройки: bsc.pool_events_source, bsc.receipts_max_lag_blocks, bsc.receipts_reorg_depth, bsc.receipts_retry_ms,

@@ -5,7 +5,8 @@
 //! менеджера по eth_getCode — pools/deploy_block.rs; без архивного узла пулы V4 не найти), кошелёк (ключ → адрес,
 //! баланс BNB), резервный узел HTTP и WebSocket и Multicall3 (connection_extra.rs), синхронизация узла и возраст
 //! головы (connection_sync.rs, решение 121), модель газа сети (connection_gas.rs, решение 433), подписка logs по
-//! WebSocket (connection_events.rs, решение 435). Ответ — «Подключено»
+//! WebSocket (connection_events.rs, решение 435), значения из общей области (connection_inherit.rs, аудит settle-node
+//! п. 8 — сведение). Ответ — «Подключено»
 //! или точная причина по каждой части.
 //! Кто вызывает: mod.rs (контракт: check_connection) ← api (кнопка на экране «Площадки»).
 //! От чего зависит: ctx.rs, node/rpc.rs, node/ws.rs, wallet/signer.rs, wallet/balances.rs, pools/deploy_block.rs, pools/families.rs,
@@ -71,6 +72,11 @@ pub async fn check(ctx: &Ctx) -> ConnectionCheck {
         ("Симуляция", simulate(ctx).await),
         ("История состояния", history(ctx).await),
         ("Кошелёк", wallet(ctx).await),
+        // Аудит settle-node п. 8: какие значения площадка берёт из общей области (сведение, на итог не влияет).
+        (
+            "Значения из общей области",
+            super::connection_inherit::check(ctx),
+        ),
     ];
     let ok = parts.iter().all(|(_, r)| r.is_ok());
     let mut details = parts

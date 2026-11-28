@@ -36,6 +36,7 @@ mod fynd;
 pub mod connection_events;
 pub mod connection_extra;
 pub mod connection_gas;
+pub mod connection_inherit;
 pub mod connection_sync;
 pub mod ctx;
 pub mod ctx_chain;

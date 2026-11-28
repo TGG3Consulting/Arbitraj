@@ -39,8 +39,14 @@ fn extend_with(
                 continue;
             }
         };
-        let (Ok(keys), Ok(roles)) = (keys_for(f.id), launch_keys::roles(ctx, f)) else {
-            continue;
+        let read = keys_for(f.id).and_then(|k| Ok((k, launch_keys::roles(ctx, f)?)));
+        let (keys, roles) = match read {
+            Ok(x) => x,
+            Err(e) => {
+                out.no_answer += 1;
+                out.notes.push(format!("{}: {}", f.id, e.message));
+                continue;
+            }
         };
         for text in keys {
             let Some(key) = text.parse::<Bytes>().ok().and_then(|raw| launch_keys::decode(f, &raw)) else {

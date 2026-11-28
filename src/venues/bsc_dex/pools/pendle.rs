@@ -296,9 +296,16 @@ pub(super) fn scan(
     let mut out = stable_list::Extra::default();
     for f in families::all(ctx)
         .into_iter()
-        .filter(|f| f.variant == Variant::Pendle)
+        .filter(|f| f.variant == Variant::Pendle && families::classify(ctx, f.id).is_ok())
     {
-        let Ok(rows) = index(ctx, f.id) else { continue };
+        let rows = match index(ctx, f.id) {
+            Ok(rows) => rows,
+            Err(e) => {
+                out.no_answer += 1;
+                out.notes.push(format!("{}: {}", f.id, e.message));
+                continue;
+            }
+        };
         for (s, terminal) in rows.values() {
             let mut terms = terminal.clone();
             terms.push(s.sy);

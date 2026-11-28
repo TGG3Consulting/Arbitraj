@@ -293,11 +293,18 @@ pub(super) fn directory(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[A
     let mut out = Extra::default();
     for f in families::all(ctx)
         .into_iter()
-        .filter(|f| f.variant.prop_venue())
+        .filter(|f| f.variant.prop_venue() && families::classify(ctx, f.id).is_ok())
     {
-        if let (Ok(r), Ok(accepted)) = (Roles::read(ctx, f.id), pairs(ctx, f.id))
-            && !r.direct_pull()
-        {
+        let read = Roles::read(ctx, f.id).and_then(|r| Ok((r, pairs(ctx, f.id)?)));
+        let (r, accepted) = match read {
+            Ok(x) => x,
+            Err(e) => {
+                out.no_answer += 1;
+                out.notes.push(format!("{}: {}", f.id, e.message));
+                continue;
+            }
+        };
+        if !r.direct_pull() {
             for (a, b) in accepted {
                 for row in
                     super::stable_list::candidates(f.id, r.venue.address, &[a, b], coins, quotes)

@@ -170,13 +170,16 @@ async fn pass(
     notes.extend(ranges.notes); no_answer+=ranges.no_answer;
     let prop=super::prop_venue::directory(ctx,coins,&quote_list);
     for (coin,rows) in prop.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(prop.notes);no_answer+=prop.no_answer;
     let integral=Box::pin(super::integral_directory::scan(ctx,coins,&quote_list)).await;
     for (coin,rows) in integral.found{found.entry(coin).or_default().extend(rows);}
     notes.extend(integral.notes);no_answer+=integral.no_answer;
     let pendle=super::pendle::scan(ctx,coins,&quote_list);
     for (coin,rows) in pendle.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(pendle.notes);no_answer+=pendle.no_answer;
     let surge=super::surge::scan(ctx,coins,&quote_list);
     for (coin,rows) in surge.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(surge.notes);no_answer+=surge.no_answer;
     let plaza=Box::pin(super::defiplaza::scan(ctx,coins,&quote_list)).await;
     for (coin,rows) in plaza.found{found.entry(coin).or_default().extend(rows);}
     notes.extend(plaza.notes);no_answer+=plaza.no_answer;

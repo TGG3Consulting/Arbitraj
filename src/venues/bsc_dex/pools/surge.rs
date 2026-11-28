@@ -202,13 +202,18 @@ pub(super) fn scan(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[Addres
     let mut out = Extra::default();
     for f in families::all(ctx)
         .into_iter()
-        .filter(|f| f.variant == Variant::Surge)
+        .filter(|f| f.variant == Variant::Surge && families::classify(ctx, f.id).is_ok())
     {
-        let (Ok(token), Ok(wrapped)) = (
-            ctx.dex_addr("dex.factory", f.id),
-            ctx.addr("dex.native_wrapped"),
-        ) else {
-            continue;
+        let read = ctx
+            .dex_addr("dex.factory", f.id)
+            .and_then(|t| Ok((t, ctx.addr("dex.native_wrapped")?)));
+        let (token, wrapped) = match read {
+            Ok(x) => x,
+            Err(e) => {
+                out.no_answer += 1;
+                out.notes.push(format!("{}: {}", f.id, e.message));
+                continue;
+            }
         };
         for (a, b) in [(token, wrapped), (wrapped, token)] {
             if let Some(symbol) = coins.get(&a)

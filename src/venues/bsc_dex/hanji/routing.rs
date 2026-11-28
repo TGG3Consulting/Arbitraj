@@ -2,7 +2,7 @@
 use crate::settings::evm_profiles::BASE_MAINNET;
 use super::{
     book::{Books, MarketBook},
-    wire::{self, Proof},
+    wire::Proof,
 };
 use crate::core::types::{Asset, Cost, CostKind, DexRoute, Quote, RouteMode, Side};
 use crate::gateway::errors::{ErrorCode, GatewayResult};

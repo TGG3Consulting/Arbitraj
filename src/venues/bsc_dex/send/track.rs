@@ -61,7 +61,7 @@ pub async fn resolve(w: Watch) -> Tracked {
         };
         // Недобранная глубина денежного круга — «ждём», не сбой (send/track_look.rs).
         match super::track_look::look(ctx, &ours, &mut quiet).await {
-            Look::Landed(i, r) => return landed(&w, &ours, i, r),
+            Look::Landed(i, r) => return landed(&w, &ours, i, *r),
             Look::Absent => {}
             Look::Again => continue,
         }

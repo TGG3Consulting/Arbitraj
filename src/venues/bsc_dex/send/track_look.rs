@@ -17,7 +17,7 @@ use super::track_util::Quiet;
 /// Что увидел трекер.
 pub enum Look {
     /// Квитанция своего хеша (индекс в списке) с набранной глубиной — итог.
-    Landed(usize, Receipt),
+    Landed(usize, Box<Receipt>),
     /// Квитанции нет.
     Absent,
     /// Ждём глубину или узел не ответил — следующий блок.
@@ -28,7 +28,7 @@ pub enum Look {
 /// Принимает: контекст, свои хеши, журнал трекера. Возвращает: Look. Ошибок нет (сбой узла — Again с причиной).
 pub async fn look(ctx: &Ctx, ours: &[B256], quiet: &mut Quiet) -> Look {
     match receipt::find_depth(ctx, ours).await {
-        Ok(Some((i, r, Depth::Ready))) => Look::Landed(i, r),
+        Ok(Some((i, r, Depth::Ready))) => Look::Landed(i, Box::new(r)),
         Ok(Some((_, r, Depth::Shallow { have, need }))) => {
             let msg = format!(
                 "в блоке {}, ждём глубину send.deposit_confirmations: {have} из {need}",

@@ -1650,8 +1650,6 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `ryze.validity_sec` | Venue base_dex | `1800` | https://documentation.ryze.pro/guide/submit-transactions |
 | `send.gas_limit_margin_pct` | Venue base_dex | `20` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.gas_limit_margin_pct |
 | `send.gas_limit_margin_pct` | Venue eth_dex | `20` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.gas_limit_margin_pct |
-| `send.replaced_confirm_blocks` | Venue base_dex | `10` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.replaced_confirm_blocks; src/venues/bsc_dex/resolve_single.rs |
-| `send.replaced_confirm_blocks` | Venue eth_dex | `10` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.replaced_confirm_blocks; src/venues/bsc_dex/resolve_single.rs |
 | `textile.api_key` | Секреты | Задаёт владелец. Для партнёрского режима запросите доступ rfq:aggregator у Textile и сохраните выданный ключ. | https://docs.textilecredit.com/api/v2/aggregators.html |
 | `textile.base_url` | Venue base_dex | `https://api.textilecredit.com/v2` | https://docs.textilecredit.com/api/v2/authentication.html |
 | `textile.base_url` | Venue eth_dex | `https://api.textilecredit.com/v2` | https://docs.textilecredit.com/api/v2/authentication.html |
@@ -1688,7 +1686,18 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `zeroex.firm_target` | Venue eth_dex | `0x0000000000001ff3684f28c67538d4d072c22734 0x99f5e8edaceacfdd183eb5f1da8a7757b322495b80cf7928db289a1b1a09f799` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
 | `zeroex.settler_registry` | Venue base_dex | `0x00000000000004533fe15556b1e086bb1a72ceae 0x66139d772b392067ed16463c9a9f0c57c9332f9efaa80c6732917a66143942da 0x0e992c001e375785846eeb9cd69411b53f30f24b 0xe7879b4fe90d1a1061858d8e8a5f6a3b02c177a53747f4496ba368dceea6d26d` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
 | `zeroex.settler_registry` | Venue eth_dex | `0x00000000000004533fe15556b1e086bb1a72ceae 0x66139d772b392067ed16463c9a9f0c57c9332f9efaa80c6732917a66143942da 0xc07920cde8d4914302605deee32d744e6328ff9e 0xb7aab223f329013414eceae549574307326dfed15bc3570faf7ba3774d00c783` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
+| `send.deposit_confirmations` | Venue base_dex | Задаёт владелец: глубина в блоках для своих транзакций денежного круга и восстановления Hanji (квитанция принимается, когда после её блока прошло столько блоков). Глубина × интервал блока Base должна быть меньше send.queue_max_wait_s — иначе очередь кошелька остановится, не дождавшись глубины. | docs/BASE_ETHEREUM_SETTINGS.md, send.deposit_confirmations; src/venues/bsc_dex/send/canonical_receipt.rs, hanji/recovery.rs |
+| `send.deposit_confirmations` | Venue eth_dex | Задаёт владелец: глубина в блоках для своих транзакций денежного круга (квитанция принимается, когда после её блока прошло столько блоков). Глубина × интервал блока Ethereum (слот 12 с) должна быть меньше send.queue_max_wait_s — иначе очередь кошелька остановится, не дождавшись глубины. | docs/BASE_ETHEREUM_SETTINGS.md, send.deposit_confirmations; src/venues/bsc_dex/send/canonical_receipt.rs |
 <!-- o68:end -->
+
+## Поиск вытесненной транзакции в Base и Ethereum
+
+Значения из снимка настроек 25.11.2026 (те же, что в config/first_run.toml). Строки вынесены из таблицы О-68: с ветки claude/settle-exec-fix1 восстановление Hanji ждёт глубину `send.deposit_confirmations`, а не эту настройку.
+
+| Настройка | Область | Значение при первом запуске | Источник |
+|---|---|---|---|
+| `send.replaced_confirm_blocks` | Venue base_dex | `10` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.replaced_confirm_blocks; src/venues/bsc_dex/resolve_single.rs |
+| `send.replaced_confirm_blocks` | Venue eth_dex | `10` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.replaced_confirm_blocks; src/venues/bsc_dex/resolve_single.rs |
 
 ## Сброс разрешения USDT в Ethereum
 

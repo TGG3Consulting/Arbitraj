@@ -249,7 +249,8 @@ async fn events(
                 }
                 // Брошенные из-за настройки — revive.rs (рассылка закрыта — open = false); порог или полоса глубины —
                 // пересчёт вердикта пулов пачки сразу (depth_sync.rs, решение 73).
-                let depth_changed = super::depth_sync::touches(&changed);
+                let tickers = m.pools.iter().map(|(_, t)| t.as_str());
+                let depth_changed = super::depth_sync::touches(&changed, p.ctx.place.id, tickers);
                 match revive::on_recv(p, &m.pools, &mut m.missing, &mut m.abandoned, changed).await {
                     Ok(still) => open = still,
                     Err(end) => return (end, true),

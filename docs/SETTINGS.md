@@ -1054,3 +1054,4 @@ https://www.geckoterminal.com — гайд https://brand.coingecko.com/resources
 | --- | --- | --- | --- |
 | zeroex.quote_age_ms | Свежесть индивидуальной заявки 0x Ethereum: срок = время исходного блока + столько мс (в модуль — целая секунда вниз). Отдельно от feed.stale_after_ms. Не задана — заявка 0x не допускается | мс | по площадке DEX |
 | clipper.quote_validity_s | Срок оферты Blade (time_in_seconds запроса quote-sign). Не задана — оферта Clipper не запрашивается | секунды | по площадке DEX |
+| raindex.history_poll_ms | Шаг проверки новых событий истории Raindex; только площадка, общее значение BSC не наследуется. Не задана — raindex.max_age_ms | мс | по площадке DEX |

@@ -78,7 +78,7 @@ pub fn targets(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
         } else {
             match super::dex_account::for_relay(core, deal, to) {
                 Err(e) => Some(e),
-                Ok(acc) => super::wallet_pause::paused(core, acc.as_ref())
+                Ok(acc) => super::wallet_pause::paused(core, to, acc.as_ref())
                     .map(|w| format!("{} на паузе ({})", w.who(), w.why)),
             }
         };

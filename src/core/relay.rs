@@ -94,7 +94,7 @@ pub fn targets_why(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
         // кошелёк не на паузе от сверки.
         .filter(
             |p| match super::dex_account::for_relay(core, deal, &p.venue) {
-                Ok(acc) => super::wallet_pause::paused(core, acc.as_ref()).is_none(),
+                Ok(acc) => super::wallet_pause::paused(core, &p.venue, acc.as_ref()).is_none(),
                 Err(_) => false,
             },
         )

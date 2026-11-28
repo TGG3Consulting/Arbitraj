@@ -150,6 +150,14 @@ pub fn can_open(core: &Core, d: &Direction) -> Result<(), String> {
     super::cex_link::direction_ok(core, d)?;
     // Решение 230: кошелёк направления по текущему маппингу — до блокировки риска (свои замки видов и маппинга).
     let wallet = super::dex_account::of_direction_now(core, d);
+    // Аудит Base/Ethereum: пауза кошелька — по паре (площадка DEX направления, кошелёк), wallet_pause::key; у DEX ↔ DEX —
+    // площадка цикла. Ключ — до блокировки риска (замок видов площадок).
+    let wallet_key = wallet.as_ref().and_then(|w| {
+        [&d.buy_on, &d.sell_on]
+            .into_iter()
+            .find(|v| super::daily_venue::is_dex(core, &v.0))
+            .map(|v| super::wallet_pause::key(core, v, &w.0))
+    });
     // Решение 258: пара сделки (площадка × тип направления) — до блокировки риска (замок видов площадок).
     let pair = super::day_pair::of_direction(core, d);
     // Решение 231 (дополнение, п. 4): очередь кошелька остановлена — «биржа → DEX» не начинается (до замка риска).
@@ -180,7 +188,7 @@ pub fn can_open(core: &Core, d: &Direction) -> Result<(), String> {
         }
     }
     // Решение 230: пауза кошелька DEX от сверки — только направлениям, которые пойдут этим кошельком.
-    if let Some(p) = wallet.and_then(|w| r.wallet_paused.get(&w.0)) {
+    if let Some(p) = wallet_key.and_then(|k| r.wallet_paused.get(&k)) {
         return Err(p.refusal());
     }
     if let Some(why) = queue_halt {

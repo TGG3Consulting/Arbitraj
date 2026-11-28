@@ -1,7 +1,9 @@
 //! Файл: venues/bsc_dex/exec/settlement_swap.rs.
 //! Что делает: до отправки денежного свопа связывает подпись с исходными токенами, сетью и кошельком.
+//! Решение Тиграна 28.11.2026: недостающее разрешение круг выдаёт сам отдельной обычной транзакцией перед обменом
+//! (exec/settlement_approve.rs); marker пропускает транзакцию разрешения шага (отметка — nonce и хеш).
 //! Кто вызывает: адаптер DEX, прямой/умный путь и отправитель транзакций.
-//! От чего зависит: SwapCtx, очередь nonce, исходная квитанция и ERC-20 Transfer.
+//! От чего зависит: SwapCtx, очередь nonce, исходная квитанция и ERC-20 Transfer, exec/settlement_approve.rs.
 //! Настройки: сеть, подписант и каналы площадки.
 use super::super::{ctx::Ctx, parts::Parts, send, wallet};
 use super::{chain_tx, fill, swap_ctx::SwapCtx};
@@ -17,7 +19,8 @@ use std::future::Future;
 tokio::task_local! { static TARGET: (Address, Address); }
 tokio::task_local! { static PARSE: SwapCtx; }
 
-/// Допускает подготовленный путь со штатной пробой, одним AMM-свопом и действующими разрешениями.
+/// Допускает подготовленный путь со штатной пробой и одним AMM-свопом; недостающие разрешения прямой и умный путь
+/// отправляют перед обменом отдельными транзакциями (exec/settlement_approve.rs, решение Тиграна 28.11.2026).
 pub async fn trade(p: &Parts, req: TradeRequest, quote: &Asset) -> GatewayResult<TradeResult> {
     use crate::core::types::RouteMode;
     let ctx = &p.ctx;
@@ -103,10 +106,20 @@ pub(super) fn marker(
     let Ok(tokens) = TARGET.try_with(|v| *v) else {
         return Ok(None);
     };
+    // Решение Тиграна 28.11.2026: транзакция разрешения шага — одиночная, без чаевых; отметка — nonce и хеш.
+    if super::settlement_approve::active() {
+        if ready.iter().any(|r| r.method != SendMethod::Single) || send::tip(ready).is_some() {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "Разрешение денежного шага требует одиночной транзакции без чаевых",
+            ));
+        }
+        return Ok(None);
+    }
     let mut parse = PARSE.try_with(Clone::clone).map_err(|_| {
         ctx.err(
             ErrorCode::NoRoute,
-            "Своп требует отдельную транзакцию разрешения до денежного маршрута",
+            "Транзакция денежного шага без контекста обмена и вне разрешения",
         )
     })?;
     if parse.tokens != Some(tokens)

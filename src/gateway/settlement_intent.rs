@@ -1,6 +1,7 @@
 //! Стойкий идентификатор денежного шага Base. Адаптер вызывает before_send с реальным client ID
 //! или хешем подписанной транзакции непосредственно перед POST. Повтор того же логического шага
 //! возвращает исходный идентификатор для сверки. За пределами связанного шага поведение прежнее.
+//! Решение Тиграна 28.11.2026: разрешение перед обменом шага — своя часть шага (part, ключ «шаг/часть»).
 use crate::{
     core::types::{TradeRequest, TradeResult, Transfer, WithdrawRequest},
     gateway::{
@@ -92,7 +93,12 @@ pub struct Entry {
 
 impl Entry {
     pub fn prepared(operation: Request, lookup: PendingRef) -> Self {
-        Self { operation, lookup, result: None, raw: None }
+        Self {
+            operation,
+            lookup,
+            result: None,
+            raw: None,
+        }
     }
 
     fn from_raw(body: String) -> Result<Self, serde_json::Error> {
@@ -104,7 +110,9 @@ impl Entry {
     /// CAS сравнивает исходные байты. Изменённый после чтения объект не даёт права на запись.
     fn expected_body(&self) -> Result<std::sync::Arc<String>, String> {
         let rendered = serde_json::to_string(self).map_err(|e| e.to_string())?;
-        let Some(raw) = &self.raw else { return Ok(std::sync::Arc::new(rendered)); };
+        let Some(raw) = &self.raw else {
+            return Ok(std::sync::Arc::new(rendered));
+        };
         if raw.as_str() != rendered {
             let original: Self = serde_json::from_str(raw).map_err(|e| e.to_string())?;
             if serde_json::to_string(&original).map_err(|e| e.to_string())? != rendered {
@@ -158,6 +166,28 @@ pub async fn scope<T>(db: &Db, key: &str, operation: Request, f: impl Future<Out
         .await
 }
 
+/// Решение Тиграна 28.11.2026: отдельная транзакция внутри того же шага (разрешение перед обменом) — под своим
+/// ключом «ключ шага/часть». Её nonce и хеш сохраняет before_send до отправки, как у самого шага; ключ шага при этом
+/// свободен для транзакции обмена. Принимает: имя части, работу. Возвращает: её результат. Вне шага — работа как есть.
+pub async fn part<T>(part: &str, f: impl Future<Output = T>) -> T {
+    match ACTION.try_with(Clone::clone) {
+        Ok(a) => {
+            let key = format!("{}/{part}", a.key);
+            ACTION.scope(Action { key, ..a }, f).await
+        }
+        Err(_) => f.await,
+    }
+}
+
+/// Сохранённая часть текущего шага (part). Возвращает: запись или None — часть не отправлялась или вне шага.
+/// Ошибки: SQLite, разбор записи.
+pub async fn part_prior(part: &str) -> Result<Option<Entry>, String> {
+    let Ok(a) = ACTION.try_with(Clone::clone) else {
+        return Ok(None);
+    };
+    load(&a.db, &format!("{}/{part}", a.key)).await
+}
+
 fn error(text: impl Into<String>) -> GatewayError {
     GatewayError::new(ErrorCode::Internal, None, text)
 }
@@ -203,7 +233,7 @@ pub async fn before_send(lookup: &PendingRef) -> GatewayResult<()> {
     }
     let Some(action) = action else { return Ok(()) };
     let body = serde_json::to_string(&Entry::prepared(action.operation, lookup.clone()))
-    .map_err(|e| error(e.to_string()))?;
+        .map_err(|e| error(e.to_string()))?;
     let id = action.key;
     let db = action.db;
     let original = body.clone();

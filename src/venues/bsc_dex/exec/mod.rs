@@ -202,7 +202,10 @@ mod market_call;
 pub(super) mod market_approval;
 pub(super) mod market_receipt;
 pub mod result;
+pub(super) mod settlement_approve;
 pub mod settlement_swap;
+#[cfg(test)]
+mod settlement_approve_tests;
 pub mod single_rebuild;
 pub mod smart_legs;
 pub mod solidly_direct;

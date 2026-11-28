@@ -27,7 +27,10 @@ tokio::task_local! {
 }
 
 /// Общий срок расчёта кандидата, включая обе ноги.
-pub async fn with_calc_deadline<F: Future>(deadline: Option<tokio::time::Instant>, work: F) -> F::Output {
+pub async fn with_calc_deadline<F: Future>(
+    deadline: Option<tokio::time::Instant>,
+    work: F,
+) -> F::Output {
     match deadline {
         Some(end) => CALC_DEADLINE.scope(end, work).await,
         None => work.await,
@@ -106,17 +109,30 @@ pub fn kyber_final(settings: &Store, venue: &VenueId) -> bool {
 }
 
 /// Проверяет, что исполнитель может восстановить ровно одно действие денежного маршрута.
+/// Решение Тиграна 28.11.2026: газ разрешения (CostKind::ApproveGas) — обычный расход, а не отказ, у прямого и умного
+/// маршрута: их исполнитель круга сам отправляет недостающее разрешение отдельной транзакцией перед обменом
+/// (venues/bsc_dex/exec/settlement_approve.rs). У остальных режимов разрешение по-прежнему — отказ.
 pub fn settlement_quote_supported(q: &crate::core::types::Quote, firm: bool) -> bool {
     use crate::core::types::{CostKind, RouteMode};
+    let self_approve = q
+        .route
+        .as_ref()
+        .is_some_and(|r| matches!(r.mode, RouteMode::Direct | RouteMode::Smart));
     q.route.as_ref().is_some_and(|r| match r.mode {
         RouteMode::Direct | RouteMode::Smart | RouteMode::Orderbook(_) | RouteMode::Relay(_) => {
             r.executable
         }
         RouteMode::OrderbookIndicative | RouteMode::RelayIndicative => !firm,
-        RouteMode::NativeRfqSettlement(Some(_)) | RouteMode::RaindexSettlement(Some(_)) | RouteMode::PancakeX(Some(_)) | RouteMode::PropSettlementSlot(Some(_)) => r.executable,
-        RouteMode::NativeRfqSettlement(None) | RouteMode::RaindexSettlement(None) | RouteMode::PancakeX(None) | RouteMode::PropSettlementSlot(None) => !firm,
+        RouteMode::NativeRfqSettlement(Some(_))
+        | RouteMode::RaindexSettlement(Some(_))
+        | RouteMode::PancakeX(Some(_))
+        | RouteMode::PropSettlementSlot(Some(_)) => r.executable,
+        RouteMode::NativeRfqSettlement(None)
+        | RouteMode::RaindexSettlement(None)
+        | RouteMode::PancakeX(None)
+        | RouteMode::PropSettlementSlot(None) => !firm,
         _ => false,
-    }) && !q.costs.iter().any(|c| c.kind == CostKind::ApproveGas)
+    }) && (self_approve || !q.costs.iter().any(|c| c.kind == CostKind::ApproveGas))
 }
 
 #[cfg(test)]

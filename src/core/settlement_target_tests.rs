@@ -214,11 +214,26 @@ fn check_route_gate(
         (RouteMode::PancakeX(None), false, true, false),
         (RouteMode::PancakeX(Some(handle)), true, true, true),
         (RouteMode::NativeRfqSettlement(None), false, true, false),
-        (RouteMode::NativeRfqSettlement(Some(handle)), true, true, true),
-        (RouteMode::NativeRfqSettlement(Some(handle)), false, false, false),
+        (
+            RouteMode::NativeRfqSettlement(Some(handle)),
+            true,
+            true,
+            true,
+        ),
+        (
+            RouteMode::NativeRfqSettlement(Some(handle)),
+            false,
+            false,
+            false,
+        ),
         (RouteMode::RaindexSettlement(None), false, true, false),
         (RouteMode::RaindexSettlement(Some(handle)), true, true, true),
-        (RouteMode::RaindexSettlement(Some(handle)), false, false, false),
+        (
+            RouteMode::RaindexSettlement(Some(handle)),
+            false,
+            false,
+            false,
+        ),
         (RouteMode::Raindex(None), false, false, false),
         (RouteMode::Raindex(Some(handle)), true, false, false),
         (RouteMode::Slot(handle), true, false, false),
@@ -241,7 +256,11 @@ fn check_route_gate(
             "ETH",
             false,
         ));
-        assert!(!supports(&q, false) && !supports(&q, true));
+        // Решение Тиграна 28.11.2026: газ разрешения — расход прямого и умного маршрута (круг сам отправляет
+        // разрешение перед обменом); у остальных режимов — по-прежнему отказ.
+        let self_approve = matches!(mode, RouteMode::Direct | RouteMode::Smart);
+        assert_eq!(supports(&q, false), size && self_approve);
+        assert_eq!(supports(&q, true), firm && self_approve);
         q.costs.clear();
     }
 }

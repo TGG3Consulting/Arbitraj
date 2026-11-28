@@ -6,6 +6,8 @@
 //! Решение 303 (t134): после разрешений — ожидание, пока голова опроса блоков дойдёт до блока последнего approve
 //! (exec/approve_seen.rs): проба и отправка обмена идут по состоянию, где approve уже есть. Дополнение 303 (журнал):
 //! строки dex.approve_seen (хеш и блок каждого approve, голова опроса) и блок пробы в dex.rebuilt_after_approve.
+//! Решение Тиграна 28.11.2026: в денежном шаге круга каждое разрешение — своя часть шага settlement_intent (nonce и
+//! хеш до отправки, повтора нет — exec/settlement_approve.rs); дальше то же: квитанция, голова, пересборка.
 //! Кто вызывает: exec/trade_direct.rs, exec/trade_smart.rs (через реэкспорт exec/trade.rs).
 //! От чего зависит: exec/txs.rs, exec/approve_seen.rs, exec/swap_ctx.rs (отметка approve в «чем найти», решение 231), exec/plan.rs, exec/native.rs, wallet/approve.rs, wallet/balances.rs,
 //! wallet/inflows.rs, wallet/nonce.rs.
@@ -49,10 +51,16 @@ pub async fn send_approvals(
         let strict_fee = super::super::send::gas_mode::read(&env.ctx)
             .map_err(|e| e.with_approve_gas(gas))?
             .strict_type2();
-        let d = txs::send(env, slot, *to, data.clone(), U256::ZERO, false, None)
-            .await
-            .map_err(super::swap_ctx::approve)
-            .map_err(|e| e.with_approve_gas(gas))?;
+        // Решение Тиграна 28.11.2026: в денежном шаге (Base, Ethereum) разрешение — своя часть шага в журнале до
+        // отправки (settlement_approve.rs); вне шага — как раньше.
+        let d = super::settlement_approve::approval(
+            &env.ctx,
+            (*to, &data[..]),
+            txs::send(env, slot, *to, data.clone(), U256::ZERO, false, None),
+        )
+        .await
+        .map_err(super::swap_ctx::approve)
+        .map_err(|e| e.with_approve_gas(gas))?;
         if d.chain.outcome == TxOutcome::Replaced {
             // «Чем найти» с хешами отмен — позднее выяснение (resolve_single.rs).
             let seed =

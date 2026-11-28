@@ -11,6 +11,7 @@
 //!    0xf170…e293 (pluginByPool), её algebraFactory() — фабрика Treble Spot, код 22 124 байт с хешем, который задаётся
 //!    в dex.legacy_plugin_factory; у плагинов есть код, pool() = пул, getCurrentFee() = fee() пула, incentive() = 0 —
 //!    форма, которую принимает pools/treble_spot_legacy.rs.
+//!
 //! Кто вызывает: cargo test. От чего зависит: записи tests/data выше, flate2.
 
 use flate2::read::GzDecoder;

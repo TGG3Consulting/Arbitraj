@@ -35,6 +35,18 @@ struct Ctx<'a> {
     settle: HashMap<VenueId, (Address, String)>,
     s: &'a Store,
     nets: &'a Networks,
+    /// Аудит Base/Ethereum: сеть каждой площадки DEX (канонический вид, chain::tag_of_dex) — тикер промежуточной монеты
+    /// ищется в справочнике её сети (intermediate::label).
+    chains: HashMap<VenueId, Option<ChainId>>,
+}
+
+/// Сеть каждой площадки DEX в каноническом виде — до блокировок строк. Площадка, чью сеть не прочитать, — без записи
+/// (подпись промежуточной монеты — один адрес). Ошибок нет.
+fn chain_map(core: &Core) -> HashMap<VenueId, Option<ChainId>> {
+    super::chain::dexes(core)
+        .into_iter()
+        .filter_map(|v| super::chain::tag_of_dex(core, &v).ok().map(|t| (v, t)))
+        .collect()
 }
 
 /// К1: расчётная монета и подпись пары каждой площадки DEX — до блокировок строк (settlement_pool::current читает свои
@@ -63,6 +75,7 @@ impl Core {
     /// Налоги — с первой DEX, где у монеты есть проверка (все проверки — в поле checks).
     pub fn coins_json(&self) -> Value {
         let settle = settle_map(self);
+        let chains = chain_map(self);
         let coins = rd(&self.inner.coins);
         let market = rd(&self.inner.market);
         let nets = rd(&self.inner.networks);
@@ -71,6 +84,7 @@ impl Core {
             settle,
             s: &self.inner.deps.settings,
             nets: &nets,
+            chains,
         };
         // Экран — все монеты: рабочие и неподвижные (решение 131, coin_book.rs).
         Value::Array(coins.all().map(|c| row(c, &x)).collect())
@@ -86,6 +100,7 @@ impl Core {
     /// Строка по контракту и каноническому тегу сети (None для сети по умолчанию).
     pub fn coin_json_in(&self, address: Address, chain: Option<&ChainId>) -> Option<Value> {
         let settle = settle_map(self);
+        let chains = chain_map(self);
         let coins = rd(&self.inner.coins);
         let c = coins
             .all()
@@ -97,6 +112,7 @@ impl Core {
             settle,
             s: &self.inner.deps.settings,
             nets: &nets,
+            chains,
         };
         Some(row(c, &x))
     }
@@ -126,7 +142,11 @@ fn row(c: &CoinEntry, x: &Ctx) -> Value {
             };
             let mut others = vec![(*u, label.clone())];
             if let Intermediate::On(list) = intermediate::read(s, &p.venue) {
-                others.extend(list.iter().map(|m| (*m, intermediate::label(nets, *m))));
+                let chain = x.chains.get(&p.venue).cloned().flatten();
+                others.extend(
+                    list.iter()
+                        .map(|m| (*m, intermediate::label(nets, chain.as_ref(), *m))),
+                );
             }
             for (other, pair) in others {
                 for pl in market.usdt_pools(&p.venue, t, other) {
@@ -154,8 +174,10 @@ fn row(c: &CoinEntry, x: &Ctx) -> Value {
     let via: Vec<Value> = dex
         .iter()
         .filter_map(|p| {
-            p.via
-                .map(|m| json!({ "venue": p.venue, "via": intermediate::label(nets, m) }))
+            let chain = x.chains.get(&p.venue).cloned().flatten();
+            p.via.map(|m| {
+                json!({ "venue": p.venue, "via": intermediate::label(nets, chain.as_ref(), m) })
+            })
         })
         .collect();
     json!({

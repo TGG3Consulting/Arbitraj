@@ -106,6 +106,9 @@ pub(super) async fn plan(
             .ok_or_else(|| bad(ctx))?,
     );
     let proof = t.proof(&order, o.min_out, deadline);
+    proof
+        .wire()
+        .map_err(|w| ctx.err(ErrorCode::NoRoute, format!("Angstrom: {w}")))?;
     sim::measure(ctx, h, order, true).await?;
     let n = dagrow::allowance(ctx, o.token_in, payer, target, &h.selector()).await?;
     let approvals = approve::fork_exact(ctx, o.token_in, target, Some(n), o.amount_in)?;
@@ -168,6 +171,7 @@ pub(super) fn probe(
     Ok((
         approve::fork_exact(ctx, o.token_in, target, None, o.amount_in)?,
         target,
-        p.data(),
+        p.wire()
+            .map_err(|w| ctx.err(ErrorCode::NoRoute, format!("Angstrom: {w}")))?,
     ))
 }

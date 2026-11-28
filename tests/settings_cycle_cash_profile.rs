@@ -31,7 +31,10 @@ fn bridged_and_own_token_profiles() {
     let p = parse(Some(&raw), "base_dex", Some(chain)).unwrap().unwrap();
     assert!(p.bridged());
     assert_eq!(p.decimals, None);
-    assert_eq!(p.remote, words[2].parse().unwrap());
+    assert_eq!(
+        p.remote,
+        words[2].parse::<alloy_primitives::Address>().unwrap()
+    );
     let with = format!("{raw} 6");
     let p6 = parse(Some(&with), "base_dex", Some(chain))
         .unwrap()

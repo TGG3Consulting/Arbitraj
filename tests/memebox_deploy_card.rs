@@ -52,12 +52,13 @@ fn memebox_base_card_matches_profile_and_accepted_record() {
         card["creationSha256"].as_str().unwrap()
     );
 
-    // Принятая запись: и прямой вызов модуля, и шаг 29 V5 исполнились на обоих рынках Memebox Base.
+    // Принятая запись (блок 62 262 756): прямой вызов модуля и шаг 29 V5 исполнились на двух рынках Memebox Base —
+    // ZRO/ETH и пара WETH с наибольшим резервом WETH (0x30c4…ab21).
     let cases = record["cases"].as_array().unwrap();
     for mode in ["module", "v5"] {
         for pool in [
             "0xa2b19417861c75ffc0ac68eb3e6a783f519130fe",
-            "0xd63b9fe3bd001431bc61c043a71a9b75669adfdd",
+            "0x30c40615e9ece9c574bbb0286fc86a6758c5ab21",
         ] {
             assert!(
                 cases.iter().any(|c| c["mode"] == mode && c["pool"] == pool),

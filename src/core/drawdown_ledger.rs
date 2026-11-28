@@ -67,15 +67,28 @@ pub fn own_of(d: &Deal, pl: &Place, quote: &str) -> Decimal {
     }
 }
 
-/// Пара сделки по видам площадок (снимок видов — без замка видов под замком сделок). Ошибок нет.
+/// Пара сделки по видам площадок (снимок видов и пар циклов по сетям — без замка видов под замком сделок; аудит
+/// Base/Ethereum: у циклов — пара сети их DEX, как day_pair::of_direction). Ошибок нет.
 pub(super) fn pair_fn(core: &Core) -> impl Fn(&Deal) -> String {
     let kinds = rd(&core.inner.kinds).clone();
+    let cycles: Vec<(String, String)> = kinds
+        .iter()
+        .filter(|(_, k)| *k == VenueKind::Dex)
+        .map(|(v, _)| (v.0.clone(), super::day_pair_cycle::id_of(core, v)))
+        .collect();
     move |d: &Deal| {
-        super::day_pair::of_kinds(&d.direction, |v| {
+        let p = super::day_pair::of_kinds(&d.direction, |v| {
             kinds
                 .iter()
                 .any(|(id, k)| id.0 == v && *k == VenueKind::Dex)
-        })
+        });
+        if p != crate::settings::venue_dir::DirKind::DexDex.key() {
+            return p;
+        }
+        cycles
+            .iter()
+            .find(|(v, _)| *v == d.direction.buy_on.0)
+            .map_or(p, |(_, id)| id.clone())
     }
 }
 

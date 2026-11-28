@@ -107,6 +107,7 @@ pub mod daily_value;
 pub mod daily_venue;
 pub mod daily_venue_limit;
 pub mod day_pair;
+pub mod day_pair_cycle;
 pub mod day_roll;
 pub mod day_view;
 pub mod deal;

@@ -189,7 +189,7 @@ pub fn can_open(core: &Core, d: &Direction) -> Result<(), String> {
     // Решение 258: пауза по убытку дня — только у пары этой сделки (у «DEX ↔ DEX» — пауза циклов, как раньше).
     if let Some(why) = r.pair_paused.get(&pair) {
         return Err(if super::day_pair::venue_of(&pair).is_none() {
-            format!("циклы DEX ↔ DEX на паузе: {why}")
+            format!("циклы {} на паузе: {why}", super::day_pair::label(&pair))
         } else {
             format!(
                 "направление {} на паузе: {why}",

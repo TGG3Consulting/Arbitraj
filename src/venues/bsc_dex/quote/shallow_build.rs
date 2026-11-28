@@ -18,6 +18,8 @@
 //! Кто вызывает: parts.rs (pools — ensure при подписке DEX на рынок); тесты (pass).
 //! От чего зависит: quote/shallow_memo.rs, quote/shallow_stamps.rs, quote/shallow_pick.rs (limit, calc),
 //! pools/registry.rs (snapshot, pair_arcs, pair_stamp, touch), tokens.rs, ctx.rs, tokio.
+//! Предел задан, а расчётная монета или её знаки ещё не известны — мелкие не допускаются, причина — запись журнала
+//! dex.shallow_pools (Warn, один раз на вход в это состояние; аудит 28.11.2026).
 //! Настройки: dex.shallow_pools_per_pair, venue.quote_asset [bsc_dex] (через shallow_pick.rs и tokens.rs).
 
 use std::collections::{HashMap, HashSet};
@@ -40,6 +42,9 @@ use super::shallow_pick;
 pub struct State {
     key: Option<(u64, Address, u8, usize)>,
     slots: HashMap<Pair, Arc<Slot>>,
+    /// Аудит 28.11.2026: предел задан, а расчётная монета или её знаки (decimals) ещё не известны — мелкие пулы не
+    /// допускаются; true — причина в этом проходе (run пишет её в журнал один раз при входе в это состояние).
+    no_cash: bool,
 }
 
 /// Запуск построителя у живого реестра (один раз; повторно — внеочередной проход). Вне среды tokio — не запускается
@@ -67,6 +72,7 @@ async fn run(ctx: Ctx, reg: Registry, tokens: Tokens) {
         tokio::pin!(wake);
         wake.as_mut().enable();
         let (c, r, t) = (ctx.clone(), reg.clone(), tokens.clone());
+        let was_no_cash = st.no_cash;
         let mut s = std::mem::take(&mut st);
         match tokio::task::spawn_blocking(move || {
             pass(&c, &r, &t, &mut s);
@@ -76,6 +82,20 @@ async fn run(ctx: Ctx, reg: Registry, tokens: Tokens) {
         {
             Ok(s) => st = s,
             Err(e) => tracing::error!("отбор мелких пулов (решение 403): проход прерван — {e}"),
+        }
+        // Аудит 28.11.2026: тихий отказ — причина в журнал (один раз на вход в состояние, не на каждый проход).
+        if st.no_cash && !was_no_cash {
+            let cash = super::super::labels::quote(&ctx);
+            ctx.log(
+                crate::storage::journal::Level::Warn,
+                "dex.shallow_pools",
+                format!(
+                    "отбор мелких пулов (решение 403): адрес или знаки (decimals) расчётной монеты {cash} ещё не известны \
+                     — мелкие пулы пар не допускаются, пока они не прочитаны (dex.shallow_pools_per_pair задана)"
+                ),
+                None,
+            )
+            .await;
         }
         tokio::select! {
             _ = &mut wake => {}
@@ -94,8 +114,11 @@ pub fn pass(ctx: &Ctx, reg: &Registry, tokens: &Tokens, st: &mut State) {
     let n = shallow_pick::limit(ctx);
     memo.set_on(n > 0);
     let (dirty, full_mark) = memo.take_dirty();
-    let (Some((usdt, dec)), true) = (usdt_dec(ctx, tokens), n > 0) else {
-        // Предел не задан или USDT / его знаки не известны — мелкие не допускаются (как calc без USDT: кандидатов нет).
+    let cash = usdt_dec(ctx, tokens);
+    st.no_cash = n > 0 && cash.is_none();
+    let (Some((usdt, dec)), true) = (cash, n > 0) else {
+        // Предел не задан или расчётная монета / её знаки не известны — мелкие не допускаются (как calc без расчётной
+        // монеты: кандидатов нет); второй случай — причина в журнал (run, no_cash).
         st.key = None;
         st.slots.clear();
         memo.stamps().clear();

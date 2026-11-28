@@ -6,7 +6,7 @@ use crate::{
         errors::{ErrorCode, GatewayResult},
         quote_stage,
     },
-    venues::bsc_dex::{exec, gas_ticker, num, quote::direct, send},
+    venues::bsc_dex::{exec, gas_ticker, num, quote::direct, rfq_skip, send},
 };
 use alloy_primitives::U256;
 use rust_decimal::Decimal;
@@ -194,6 +194,12 @@ pub(in crate::venues::bsc_dex) async fn consider(
     let baseline = pools(p, a, s, qty, old).await;
     super::ocean_route::consider(p, a, s, qty, baseline).await
 }
+/// Что делает: отказ Epsilon с причиной — событие rfq_skip (аудит RFQ п.3: раньше ~15 молчаливых «return old»),
+/// котировка пулов остаётся. Принимает: окружение, причину, котировку пулов. Возвращает: её же. Ошибок нет.
+fn skip(p: &Parts, why: &str, old: GatewayResult<Quote>) -> GatewayResult<Quote> {
+    rfq_skip::note(p, LABEL, why);
+    old
+}
 async fn pools(
     p: &Parts,
     a: &Asset,
@@ -202,55 +208,78 @@ async fn pools(
     old: GatewayResult<Quote>,
 ) -> GatewayResult<Quote> {
     let ctx = &p.ctx;
+    // Источник выключен, нет рынка монеты, пустой объём или котировка пулов уже ошибка (не «нет маршрута») —
+    // это не отказ Epsilon, причины нет.
     if !available(p, a)
         || qty <= Decimal::ZERO
         || old.as_ref().is_err_and(|e| e.code != ErrorCode::NoRoute)
     {
         return old;
     }
-    let Some((coin, stable)) = a.contract.zip(p.tokens.usdt(ctx).ok()) else {
+    let stable = match p.tokens.usdt(ctx) {
+        Ok(v) => v,
+        Err(e) => {
+            return skip(
+                p,
+                &format!("нет расчётной монеты площадки: {}", e.message),
+                old,
+            );
+        }
+    };
+    let Some(coin) = a.contract else {
         return old;
     };
-    let (Some(cd), Some(sd)) = (
-        p.tokens.decimals_known(coin),
-        p.tokens.decimals_known(stable),
-    ) else {
-        return old;
-    };
+    let (cd, sd) =
+        match tokio::try_join!(p.tokens.decimals(ctx, coin), p.tokens.decimals(ctx, stable)) {
+            Ok(v) => v,
+            Err(e) => return skip(p, &format!("нет decimals токена: {}", e.message), old),
+        };
     let Some(raw) = direct::ceil_units(qty, cd).filter(|r| num::to_decimal(*r, cd) == Some(qty))
     else {
-        return old;
+        return skip(
+            p,
+            &format!("объём {} не выражается в единицах токена", a.ticker),
+            old,
+        );
     };
-    if p.lag.check(ctx).is_err() || direct::taxes(&p.quoting(), a).is_err() {
-        return old;
+    if let Err(e) = p.lag.check(ctx) {
+        return skip(p, &format!("узел отстаёт: {}", e.message), old);
+    }
+    if direct::taxes(&p.quoting(), a).is_err() {
+        return skip(p, &format!("налог токена {} не измерен", a.ticker), old);
     }
     let Ok(ms) = ctx.int("epsilon.quote_timeout_ms") else {
-        return old;
+        return skip(p, "не задана epsilon.quote_timeout_ms", old);
     };
     let Ok(age) = ctx.int("epsilon.max_age_ms") else {
-        return old;
+        return skip(p, "не задана epsilon.max_age_ms", old);
     };
     let age = Duration::from_millis(age);
-    let Ok(gas) = ctx.dec("epsilon.gas_budget_native") else {
-        return old;
+    let gas = match ctx.dec("epsilon.gas_budget_native") {
+        Ok(g) if g > Decimal::ZERO => g,
+        _ => return skip(p, "не задана epsilon.gas_budget_native (> 0)", old),
     };
-    if gas <= Decimal::ZERO {
-        return old;
-    }
     let gen0 = ctx.settings.generation();
-    let Some(mut state) = p.epsilon.current(p, age) else {
-        return old;
+    let mut state = match p.epsilon.current(p, age) {
+        Ok(s) => s,
+        Err(why) => return skip(p, &why, old),
     };
     let mixed = quote_stage::settlement();
     let firm = quote_stage::is_final();
-    let Ok(ready) = send::select(ctx, &p.stats) else {
-        return old;
+    let ready = match send::select(ctx, &p.stats) {
+        Ok(r) if !r.is_empty() => r,
+        Ok(_) => return skip(p, "нет готового канала отправки", old),
+        Err(e) => return skip(p, &format!("каналы отправки: {}", e.message), old),
     };
-    if ready.is_empty()
-        || send::tip(&ready).is_some()
-        || (mixed && ready.iter().any(|r| r.method != SendMethod::Single))
-    {
-        return old;
+    if send::tip(&ready).is_some() {
+        return skip(
+            p,
+            "канал-бандл с чаевыми (send::tip): оплата заявки Epsilon в бандле не поддерживается",
+            old,
+        );
+    }
+    if mixed && ready.iter().any(|r| r.method != SendMethod::Single) {
+        return skip(p, "денежный шаг требует одиночного канала отправки", old);
     }
     let mut threshold = None;
     if let Ok(q) = &old
@@ -261,7 +290,7 @@ async fn pools(
     {
         threshold = hashflow::routing::total(p, q).await;
         if threshold.is_none() && !mixed {
-            return old;
+            return skip(p, "не посчитан итог котировки пулов для сравнения", old);
         }
     }
     let end = tokio::time::Instant::now() + Duration::from_millis(ms);
@@ -271,7 +300,11 @@ async fn pools(
             Some((h, state.config.live(ctx, h).await?))
         };
         let Ok(Some((h, fresh))) = tokio::time::timeout_at(end, check).await else {
-            return old;
+            return skip(
+                p,
+                "роли не подтверждены на последнем блоке за epsilon.quote_timeout_ms",
+                old,
+            );
         };
         state = Arc::new(fresh);
         Some(h)
@@ -316,7 +349,7 @@ async fn pools(
         }
     }
     if ctx.settings.generation() != gen0 {
-        return old;
+        return skip(p, "настройки изменились во время расчёта", old);
     }
     if let Some((q, t)) = best {
         if let Some(t) = t {

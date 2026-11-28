@@ -13,7 +13,7 @@ use crate::{
         errors::{ErrorCode, GatewayResult},
         quote_stage,
     },
-    venues::bsc_dex::{exec, gas_ticker, node::rpc, num, quote::direct, send},
+    venues::bsc_dex::{exec, gas_ticker, node::rpc, num, quote::direct, rfq_skip, send},
 };
 use alloy_primitives::{Address, U256, aliases::U24};
 use rust_decimal::Decimal;
@@ -258,39 +258,54 @@ pub(super) async fn consider(
         return old;
     }
     let Ok(ms) = ctx.int("epsilon.quote_timeout_ms") else {
+        rfq_skip::note(p, DIRECT, "не задана epsilon.quote_timeout_ms");
         return old;
     };
     let end = tokio::time::Instant::now() + Duration::from_millis(ms);
     let mut best = None;
+    // Аудит RFQ п.3, п.4: каждый отказ — причина (событие rfq_skip), а не молчаливый None.
     let work = async {
-        let role = Roles::read(ctx)?;
-        let coin = a.contract?;
-        let stable = p.tokens.usdt(ctx).ok()?;
+        let role = Roles::read(ctx).ok_or("epsilon.openocean_contracts не принята")?;
+        let Some(coin) = a.contract else {
+            return Ok(());
+        };
+        let stable = p
+            .tokens
+            .usdt(ctx)
+            .map_err(|e| format!("нет расчётной монеты площадки: {}", e.message))?;
         if coin == stable {
-            return None;
+            return Ok(());
         }
-        let decs = (
-            p.tokens.decimals_known(coin)?,
-            p.tokens.decimals_known(stable)?,
-        );
-        let raw =
-            direct::ceil_units(qty, decs.0).filter(|x| num::to_decimal(*x, decs.0) == Some(qty))?;
+        // decimals — из памяти или с узла (tokens.decimals), а не только уже известные.
+        let decs = tokio::try_join!(p.tokens.decimals(ctx, coin), p.tokens.decimals(ctx, stable))
+            .map_err(|e| format!("нет decimals токена: {}", e.message))?;
+        let raw = direct::ceil_units(qty, decs.0)
+            .filter(|x| num::to_decimal(*x, decs.0) == Some(qty))
+            .ok_or_else(|| format!("объём {} не выражается в единицах токена", a.ticker))?;
         let generation = ctx.settings.generation();
         let firm = quote_stage::is_final();
         let mixed = quote_stage::settlement();
-        let channels = send::select(ctx, &p.stats).ok()?;
-        if channels.is_empty()
-            || send::tip(&channels).is_some()
-            || (mixed && channels.iter().any(|r| r.method != SendMethod::Single))
-        {
-            return None;
+        let channels =
+            send::select(ctx, &p.stats).map_err(|e| format!("каналы отправки: {}", e.message))?;
+        if channels.is_empty() {
+            return Err("нет готового канала отправки".to_string());
         }
-        p.lag.check(ctx).ok()?;
-        direct::taxes(&p.quoting(), a).ok()?;
-        let allowance = ctx.dec("epsilon.gas_budget_native").ok()?;
-        if allowance <= Decimal::ZERO {
-            return None;
+        if send::tip(&channels).is_some() {
+            return Err("канал-бандл с чаевыми (send::tip): оплата заявки OpenOcean в бандле не поддерживается".to_string());
         }
+        if mixed && channels.iter().any(|r| r.method != SendMethod::Single) {
+            return Err("денежный шаг требует одиночного канала отправки".to_string());
+        }
+        p.lag
+            .check(ctx)
+            .map_err(|e| format!("узел отстаёт: {}", e.message))?;
+        direct::taxes(&p.quoting(), a)
+            .map_err(|_| format!("налог токена {} не измерен", a.ticker))?;
+        let allowance = ctx
+            .dec("epsilon.gas_budget_native")
+            .ok()
+            .filter(|g| *g > Decimal::ZERO)
+            .ok_or("не задана epsilon.gas_budget_native (> 0)")?;
         let mut threshold = None;
         if let Ok(q) = &old
             && q.qty == qty
@@ -300,19 +315,27 @@ pub(super) async fn consider(
         {
             threshold = hashflow::routing::total(p, q).await;
             if threshold.is_none() && !mixed {
-                return None;
+                return Err("не посчитан итог котировки пулов для сравнения".to_string());
             }
         }
-        let age = Duration::from_millis(ctx.int("epsilon.max_age_ms").ok()?);
+        let age = Duration::from_millis(
+            ctx.int("epsilon.max_age_ms")
+                .map_err(|_| "не задана epsilon.max_age_ms".to_string())?,
+        );
         let (h, price) = tokio::try_join!(
             white_state::head(ctx, "latest"),
             rpc::call::<U256>(ctx, "eth_gasPrice", json!([]))
         )
-        .ok()?;
-        let client = Client::new(ctx, price)?;
+        .map_err(|e| format!("узел: {}", e.message))?;
+        let client = Client::new(ctx, price).ok_or("не задан или неверен epsilon.openocean_url")?;
         let seed = if s == Side::Buy {
-            let quote = client.request(coin, stable, raw, None).await?;
-            quote.out_amount.parse::<U256>().ok()?
+            let Some(quote) = client.request(coin, stable, raw, None).await else {
+                return Ok(());
+            };
+            let Ok(seed) = quote.out_amount.parse::<U256>() else {
+                return Err("ответ OpenOcean без outAmount".to_string());
+            };
+            seed
         } else {
             raw
         };
@@ -352,9 +375,11 @@ pub(super) async fn consider(
                 best = Some((q, t, generation));
             }
         }
-        Some(())
+        Ok::<(), String>(())
     };
-    let _ = tokio::time::timeout_at(end, work).await;
+    if let Ok(Err(why)) = tokio::time::timeout_at(end, work).await {
+        rfq_skip::note(p, DIRECT, &why);
+    }
     if let Some((q, t, g)) = best
         && g == ctx.settings.generation()
     {

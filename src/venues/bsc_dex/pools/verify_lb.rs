@@ -66,6 +66,8 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
     let second = call::try_chunks(ctx, &calls, "latest", size).await;
     let mut second = second.into_iter();
     let mut out = Vec::new();
+    // Коды клонов — одним пакетом после цикла (verify_codes.rs), не по запросу на пул.
+    let mut clones = super::verify_codes::Clones::default();
     for ((c, p), f) in cands.iter().zip(plans).zip(fields) {
         out.push(match (p, f) {
             (Err(w), _) => Verdict::Rejected(w),
@@ -78,7 +80,7 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
                         if c.family.variant.e3_lb()
                             || c.family.variant == super::family_variant::Variant::LbV21Clone =>
                     {
-                        verify_clone(ctx, found, p.0).await
+                        clones.wait(out.len(), found, p.0)
                     }
                     Ok(found) => Verdict::Taken(Box::new(found)),
                     Err(w) => Verdict::Rejected(w),
@@ -86,6 +88,7 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
             },
         });
     }
+    clones.settle(ctx, &mut out, size).await;
     out
 }
 
@@ -99,16 +102,21 @@ pub fn clone_implementation(code: &[u8]) -> Option<Address> {
     Some(Address::from_slice(&code[20..40]))
 }
 
-pub(super) async fn verify_clone(ctx: &Ctx, found: Found, pool: Address) -> Verdict {
+/// Итог клона LB по его коду (код читает пакетом verify_codes.rs). Принимает: окружение, найденный пул, адрес, код
+/// или текст сбоя узла. Возвращает: Taken — шаблон клона из dex.lb_implementations; Rejected — не тот шаблон или не
+/// задана настройка; Failed — узел. Ошибок нет.
+pub(super) fn clone_verdict(
+    ctx: &Ctx,
+    found: Found,
+    pool: Address,
+    reply: Result<Bytes, String>,
+) -> Verdict {
     let implementations = match super::verify_lb22::settings(ctx, found.family) {
         Ok(items) => items,
         Err(w) => return Verdict::Rejected(w),
     };
-    let reply: Result<Bytes, _> =
-        super::super::node::rpc::call(ctx, "eth_getCode", serde_json::json!([pool, "latest"]))
-            .await;
     match reply {
-        Err(e) => Verdict::Failed(e.message),
+        Err(e) => Verdict::Failed(e),
         Ok(code)
             if (if found.family.proto == super::families::Proto::LbV20 {
                 super::verify_crypto_v1::proxy_target(&code)

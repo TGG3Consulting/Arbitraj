@@ -129,6 +129,7 @@ DEX — строки таблицы сопоставления (решение 5
 | `woo_quote.rs` | Решение 305: quoteToken() общего контракта WooFi (dex.pmm_pool) с цепи у DEX woofi_v2 с dex.multi_pair = да — поиск по оракулу (factory_calls.rs) спрашивает state(монета) только для пары (монета, quoteToken) |
 | `why_once.rs` | fix3 (28.11.2026): причина отказа чтения на горячем пути — в журнал один раз на смену причины (площадка, DEX, место); Antfarm (antfarm_capacity.rs) |
 | `protocol_chain.rs` | fix3 (28.11.2026): сеть протокола, развёрнутого в одной сети (Ammalgam, Antfarm, Brokerbot, Bundles, DegenSwap, Empire — Ethereum; BunnySwap — Base; EtherVista — Ethereum и Base): сверка chainId площадки с константами settings/evm_profiles.rs и понятная причина отказа; required — «не задана dex.evm_chain_id» (Ambient) |
+| `verify_codes.rs` | fix3 (28.11.2026): eth_getCode пулов пачки проверки одним пакетом JSON-RPC (rpc::batch) частями по dex.verify_batch — клоны LB (verify_lb.rs, verify_lb20.rs) и Curve crypto v1 (verify_crypto_v1.rs) |
 | `verify_maverick.rs` | Проверка пула Maverick V2 (решение 122 F): isFactoryPool фабрики, tokenA/tokenB = пара, permissionedSwap = false |
 | `verify_solidly.rs` | Проверка пула Solidly (Topaz v2, THENA V1; решения 80, 85): реестр фабрики getPool(coin,quote,stable) для обоих stable содержит пул |
 | `created_log.rs` | Событие создания → проверенный пул → подписка (V2/V3 PairCreated/PoolCreated, V4 Initialize, Elastic PoolCreated, DODO NewDVM/NewDPP/NewDSP, Solidly PoolCreated, Slipstream PoolCreated по int24 tickSpacing) |

@@ -8,7 +8,7 @@
 //! не нулевые, монета и встречный токен среди них и шаблон из списка; иначе — отказ с причиной. get_coins — частями
 //! по dex.verify_batch, код — по одному eth_getCode на кандидата, прошедшего реестр.
 //! Кто вызывает: pools/verify.rs.
-//! От чего зависит: ctx.rs, node/call.rs (try_chunks), node/rpc.rs (eth_getCode), abi_crypto_v1.rs, discover.rs,
+//! От чего зависит: ctx.rs, node/call.rs (try_chunks), verify_codes.rs (eth_getCode пакетом), abi_crypto_v1.rs, discover.rs,
 //! verify.rs.
 //! Настройки: dex.factory, dex.curve_crypto_v1_templates [DEX].
 //!
@@ -20,12 +20,11 @@ use std::str::FromStr;
 
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, Bytes};
-use serde_json::json;
 
 use crate::core::types::PoolRef;
 
 use super::super::ctx::Ctx;
-use super::super::node::{call, rpc};
+use super::super::node::call;
 use super::abi_crypto_v1::ICryptoFactoryV1 as F;
 use super::discover::{Found, sorted};
 use super::verify::{Candidate, Verdict};
@@ -62,6 +61,8 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
         .await
         .into_iter();
     let mut out = Vec::new();
+    // Кандидаты, прошедшие реестр: место итога, кандидат, план, монеты — код пулов читается одним пакетом после цикла.
+    let mut pending = Vec::new();
     for (c, plan) in cands.iter().zip(plans) {
         let p = match plan {
             Ok(p) => p,
@@ -88,14 +89,19 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
                 continue;
             }
         };
-        let code: Result<Bytes, _> = rpc::call(ctx, "eth_getCode", json!([p.pool, "latest"])).await;
-        out.push(match code {
-            Err(e) => Verdict::Failed(e.message),
+        out.push(Verdict::Failed(format!("код пула {:#x} не прочитан", p.pool)));
+        pending.push((out.len() - 1, c, p, coins));
+    }
+    let pools: Vec<Address> = pending.iter().map(|x| x.2.pool).collect();
+    let codes = super::verify_codes::codes(ctx, &pools, size).await;
+    for ((at, c, p, coins), code) in pending.into_iter().zip(codes) {
+        out[at] = match code {
+            Err(e) => Verdict::Failed(e),
             Ok(code) => match decide(c, &p, &coins, &code) {
                 Ok(f) => Verdict::Taken(Box::new(f)),
                 Err(w) => Verdict::Rejected(w),
             },
-        });
+        };
     }
     out
 }

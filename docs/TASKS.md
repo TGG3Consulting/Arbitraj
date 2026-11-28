@@ -6547,3 +6547,4 @@
 |---|---|
 | T-POOLS-V4-NATIVE | Сделано: пулы Uniswap V4 с нативной currency0 в графе и котировке (pools/v4_native.rs). |
 | T-POOLS-V4-NATIVE-EXEC | Открыто: исполнение нативных пулов Uniswap V4 через Universal Router — UNWRAP_WETH / SETTLE нативной валюты (payerIsUser = false) / TAKE нативной / WRAP_ETH по v4-periphery V4Router.sol и DeltaResolver.sol; до этого маршрут через такой пул — сигнал с причиной. |
+| T-POOLS-BV1-BEHIND | Сделано: недочитанный реестр Balancer V1 — признак и повтор через dex.verify_retry_s. |

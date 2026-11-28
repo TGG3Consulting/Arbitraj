@@ -8,6 +8,7 @@
 //!   send.priority_fee_gwei, profit_share — send.tip_cap_gwei), берётся верхняя оценка — комиссия крючка не занижается
 //!   (тот же приём, что у MEV-налога Aero, aero_mev.rs tax);
 //! - legacy (BSC) — приоритетной комиссии в модели нет: пул с MEV Capture не котируется, с причиной.
+//!
 //! Кто вызывает: pools/load_balancer_v3.rs (read).
 //! От чего зависит: ctx.rs, send/gas_mode.rs, send/tip_mode.rs, aero_mev.rs (max_tip), load_balancer_v3_fixed.rs.
 //! Настройки: dex.gas_mode, dex.arb_sys, dex.arb_owner_public, send.tip_mode, send.priority_fee_gwei,

@@ -32,6 +32,7 @@ use arb::venues::bsc_dex::math::{balancer_math, balancer_v3_buffer};
 use arb::venues::bsc_dex::pools::balancer_v3_factories::{LISTS, Release};
 use arb::venues::bsc_dex::pools::balancer_v3_hooks::{HookKind, Lists};
 use arb::venues::bsc_dex::pools::load_balancer_v3_fixed::{Fixed, first, first_calls};
+use arb::venues::bsc_dex::pools::load_balancer_v3_hook_read::MevTip;
 use arb::venues::bsc_dex::pools::{load_balancer_v3, load_balancer_v3_extra as extra};
 
 /// Папки записи (tests/data/arbitrum_bv3_buffer_*). Нет ни одной — паника с подсказкой.
@@ -131,6 +132,7 @@ fn fixed_of(meta: &Value, pool: Address, calls: &Calls) -> Option<Fixed> {
         hook,
         extra: ex,
         buffer: Some(r),
+        mev: MevTip::Unset,
     })
 }
 
@@ -176,12 +178,15 @@ fn buffer_quote_matches_batch_router() {
                 let got = answer(v).ok().and_then(|b| word(&b, 0));
                 previews.insert((w, v["kind"].as_str().unwrap().to_string(), x), got);
             }
-            let Some(fx) = fixed_of(&meta, pool, &calls) else {
+            let Some(mut fx) = fixed_of(&meta, pool, &calls) else {
                 skipped.push(format!("{pool:#x}: пул бот не берёт"));
                 continue;
             };
-            let pre = matches!(fx.hook, HookKind::Mev(_)).then_some((sys, owner));
-            let want = load_balancer_v3::calls(vault, pool, &fx, pre);
+            // Запись — Arbitrum: у крючка MEV Capture в пачке прекомпайлы ArbSys / ArbOwnerPublic (MevTip::Arb).
+            if matches!(fx.hook, HookKind::Mev(_)) {
+                fx.mev = MevTip::Arb { sys, owner };
+            }
+            let want = load_balancer_v3::calls(vault, pool, &fx);
             let answers = lookup(&calls, &want);
             for q in p["quotes"].as_array().unwrap() {
                 let (i, j) = (

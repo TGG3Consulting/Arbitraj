@@ -7,13 +7,18 @@
 //! PoolState::VaultPool с частью V3. Балансы и курсы меняются без событий пула — вид перечитывается каждым блоком.
 //! Решение 452: своё у выпуска и крючка (веса LBP / QuantAMM на блоке, окно LBP, виртуальные балансы ReClamm,
 //! параметры StableSurge / MEV Capture, чаевые ArbOS) — load_balancer_v3_kinds.rs, в той же пачке после общих шести.
+//! Чаевые для крючка MEV Capture (mev_tip) — по модели газа площадки: прекомпайлы ArbSys / ArbOwnerPublic — только у
+//! Arbitrum (dex.gas_mode = eip1559_l1); на Ethereum и Base OP Stack — верхняя оценка наших чаевых по send.tip_mode
+//! (MevCaptureHook._getPriorityGasPrice = tx.gasprice − block.basefee; так же aero_mev::tax).
 //! Решение 474: буферы ERC4626 токенов пула (load_balancer_v3_buffer.rs) — в конце той же пачки, если задана
 //! dex.bv3_buffer_preview_raw; монета пары может быть базовым токеном обёртки пула (сторона через буфер).
 //! Кто вызывает: pools/load.rs и pools/load_site.rs (ветка Proto::BalancerV3).
 //! От чего зависит: ctx.rs, node/call.rs, abi_balancer_v3.rs, load_balancer_v3_fixed.rs, load_balancer_v3_kinds.rs,
-//! load_balancer_v3_state.rs (сборка и проверка состояния — Parts, state).
-//! Настройки: dex.vault, dex.bv3_* [DEX вида balancer_v3]; dex.arb_sys, dex.arb_owner_public [площадка DEX; пулы с
-//! MEV Capture]; dex.multicall3 [площадка DEX].
+//! load_balancer_v3_state.rs (сборка и проверка состояния — Parts, state), send/gas_mode.rs, send/tip_mode.rs,
+//! aero_mev.rs (max_tip).
+//! Настройки: dex.vault, dex.bv3_* [DEX вида balancer_v3]; dex.gas_mode, send.tip_mode (+ чаевые режима) [площадка
+//! DEX; пулы с MEV Capture]; dex.arb_sys, dex.arb_owner_public [площадка DEX; пулы с MEV Capture только на Arbitrum];
+//! dex.multicall3 [площадка DEX].
 //!
 //! Источник — шапка abi_balancer_v3.rs; Vault.sol (20241204-v3-vault) L197-L222 (swap: _ensureUnpaused,
 //! withInitializedPool, _loadPoolDataUpdatingBalancesAndYieldFees(ROUND_DOWN) = getCurrentLiveBalances —
@@ -21,7 +26,7 @@
 //! = 1e3 (StableMath.sol L38, отдаёт getAmplificationParameter).
 
 use alloy::sol_types::SolCall;
-use alloy_primitives::{Address, Bytes};
+use alloy_primitives::{Address, Bytes, U256};
 
 use crate::core::types::pool::PoolState;
 use crate::core::types::pool_vault::VaultV3;
@@ -29,11 +34,14 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::node::call;
+use super::super::send::gas_mode::{self, GasMode};
+use super::super::send::tip_mode;
 use super::abi_balancer_v3::IBalancerV3Vault as V;
 use super::balancer_v3_hooks::HookKind;
 use super::families::Family;
 use super::load_balancer_v3_buffer as buffer;
 use super::load_balancer_v3_fixed::{Fixed, fixed};
+use super::load_balancer_v3_hook_read::MevTip;
 use super::load_balancer_v3_kinds as kinds;
 
 pub use super::load_balancer_v3_state::{Parts, state};
@@ -53,8 +61,7 @@ pub async fn load(
 }
 
 /// Сетевое чтение пула без пары (одно чтение на все пары пула, решение 295). Принимает: окружение, вид, пул, блок-тег.
-/// Возвращает: неизменяемое и ответы calls. Ошибки: как load; у пула с крючком MEV Capture не заданы dex.arb_sys /
-/// dex.arb_owner_public — NotConfigured.
+/// Возвращает: неизменяемое и ответы calls. Ошибки: как load; у пула с крючком MEV Capture — как mev_tip.
 pub async fn read(
     ctx: &Ctx,
     f: &Family,
@@ -64,23 +71,36 @@ pub async fn read(
     let vault = ctx.dex_addr("dex.vault", f.id)?;
     let mut fx = fixed(ctx, f, vault, pool, tag).await?;
     fx.buffer = buffer::preview_ref(ctx, f.id)?;
-    let pre = match fx.hook {
-        HookKind::Mev(_) => Some((ctx.addr("dex.arb_sys")?, ctx.addr("dex.arb_owner_public")?)),
-        _ => None,
-    };
-    let got = call::try_many(ctx, &calls(vault, pool, &fx, pre), tag).await?;
+    if let HookKind::Mev(_) = fx.hook {
+        fx.mev = mev_tip(ctx)?;
+    }
+    let got = call::try_many(ctx, &calls(vault, pool, &fx), tag).await?;
     Ok((fx, got))
 }
 
+/// Чаевые для крючка MEV Capture по модели газа площадки. Принимает: окружение. Возвращает: Arbitrum — адреса ArbSys /
+/// ArbOwnerPublic; Ethereum / OP Stack — верхнюю оценку чаевых (aero_mev::max_tip). Ошибки: NotConfigured — dex.gas_mode; на Arbitrum
+/// dex.arb_sys / dex.arb_owner_public; на Ethereum / OP Stack send.tip_mode; NotApplicable — legacy (BSC: чаевых
+/// type-2 нет, модель tx.gasprice − basefee не подтверждена).
+pub fn mev_tip(ctx: &Ctx) -> GatewayResult<MevTip> {
+    let tip = |ctx: &Ctx| tip_mode::read(ctx).map(|m| U256::from(super::aero_mev::max_tip(&m)));
+    match gas_mode::read(ctx)? {
+        GasMode::Eip1559L1 => Ok(MevTip::Arb {
+            sys: ctx.addr("dex.arb_sys")?,
+            owner: ctx.addr("dex.arb_owner_public")?,
+        }),
+        GasMode::Ethereum | GasMode::OpStack => Ok(MevTip::Paid(tip(ctx)?)),
+        GasMode::Legacy => Err(ctx.err(
+            ErrorCode::NotApplicable,
+            "крючок MEV Capture Balancer V3: модель газа legacy — чаевые крючка не подтверждены, пул не котируется",
+        )),
+    }
+}
+
 /// Вызовы пачки чтения: шесть общих (порядок — как разбирает decode), затем свои у выпуска и крючка
-/// (load_balancer_v3_kinds.rs). Принимает: хранилище, пул, неизменяемое, адреса ArbSys / ArbOwnerPublic (крючок MEV
-/// Capture). Ошибок нет.
-pub fn calls(
-    vault: Address,
-    pool: Address,
-    fx: &Fixed,
-    pre: Option<(Address, Address)>,
-) -> Vec<(Address, Bytes)> {
+/// (load_balancer_v3_kinds.rs; у MEV Capture на Arbitrum — прекомпайлы из fx.mev). Принимает: хранилище, пул,
+/// неизменяемое. Ошибок нет.
+pub fn calls(vault: Address, pool: Address, fx: &Fixed) -> Vec<(Address, Bytes)> {
     let mut l: Vec<(Address, Bytes)> = vec![
         (vault, V::getPoolTokenInfoCall { pool }.abi_encode().into()),
         (
@@ -92,7 +112,7 @@ pub fn calls(
         (vault, V::isPoolPausedCall { pool }.abi_encode().into()),
         (vault, V::isVaultPausedCall {}.abi_encode().into()),
     ];
-    l.extend(kinds::calls(pool, fx, pre));
+    l.extend(kinds::calls(pool, fx));
     l.extend(buffer::calls(vault, fx));
     l
 }
@@ -131,10 +151,15 @@ pub fn decode(
     let buffers = buffer::decode(fx, &got[tail..])?;
     let last = &info.lastBalancesLiveScaled18;
     let (curve, mut rule, hook) = kinds::decode(fx, rest, &live, last, cfg.isPoolInitialized)?;
-    if let crate::core::types::pool_vault::VaultV3Rule::PuzzleRanges {sequence_fee,..} = &mut rule
-        && info.tokenInfo.len()==info.tokens.len() && info.tokenInfo.iter().all(|t|t.tokenType==0 && !t.paysYieldFees)
+    if let crate::core::types::pool_vault::VaultV3Rule::PuzzleRanges { sequence_fee, .. } =
+        &mut rule
+        && info.tokenInfo.len() == info.tokens.len()
+        && info
+            .tokenInfo
+            .iter()
+            .all(|t| t.tokenType == 0 && !t.paysYieldFees)
     {
-        *sequence_fee=Some(cfg.aggregateSwapFeePercentage);
+        *sequence_fee = Some(cfg.aggregateSwapFeePercentage);
     }
     let v3 = VaultV3 {
         live,

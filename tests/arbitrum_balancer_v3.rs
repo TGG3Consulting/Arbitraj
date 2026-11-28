@@ -29,6 +29,7 @@ use arb::venues::bsc_dex::pools::abi_balancer_v3::IBalancerV3Router as R;
 use arb::venues::bsc_dex::pools::balancer_v3_factories::{LISTS, Release};
 use arb::venues::bsc_dex::pools::balancer_v3_hooks::{HookKind, Lists};
 use arb::venues::bsc_dex::pools::load_balancer_v3_fixed::{Fixed, first, first_calls};
+use arb::venues::bsc_dex::pools::load_balancer_v3_hook_read::MevTip;
 use arb::venues::bsc_dex::pools::{load_balancer_v3, load_balancer_v3_extra as extra};
 
 /// Папки записи (tests/data/arbitrum_balancer_v3_*). Нет ни одной — паника с подсказкой.
@@ -148,6 +149,11 @@ fn quote_matches_router_v3() {
                 }
             };
             let more = lookup(&calls, &extra::calls(pool, release));
+            // Запись — Arbitrum: у крючка MEV Capture в пачке прекомпайлы ArbSys / ArbOwnerPublic (MevTip::Arb).
+            let mev = match hook {
+                HookKind::Mev(_) => MevTip::Arb { sys, owner },
+                _ => MevTip::Unset,
+            };
             let fx = Fixed {
                 release,
                 tokens,
@@ -155,9 +161,9 @@ fn quote_matches_router_v3() {
                 hook,
                 extra: extra::decode(release, &more).unwrap(),
                 buffer: None,
+                mev,
             };
-            let pre = matches!(hook, HookKind::Mev(_)).then_some((sys, owner));
-            let answers = lookup(&calls, &load_balancer_v3::calls(vault, pool, &fx, pre));
+            let answers = lookup(&calls, &load_balancer_v3::calls(vault, pool, &fx));
             for (key, exact_in) in [("quotes", true), ("quotes_out", false)] {
                 for q in p[key].as_array().into_iter().flatten() {
                     let i = q["i"].as_u64().unwrap() as usize;

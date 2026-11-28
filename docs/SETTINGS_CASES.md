@@ -6277,7 +6277,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 
 ### `dex.plugin_direct_hashes`
 
-- **Кейс:** У пула Algebra Integral плагин — отдельный контракт AlgebraBasePluginV1, которого действующий реестр плагинов DEX не знает (`pluginByPool = 0`): QuickSwap V4 Base (21 пул на блоке 63564516, плагины прежней фабрики BasePluginV1Factory), Treble Spot (USDC/TIBBIR на блоке 63568527). Код плагина сверяется целиком, комиссия — `fee()` пула (`pools/base_plugin_direct.rs`).
+- **Кейс:** У пула Algebra Integral плагин — отдельный контракт AlgebraBasePluginV1, которого действующий реестр плагинов DEX не знает (`pluginByPool = 0`): QuickSwap V4 Base (21 пул на блоке 63576597, плагины прежней фабрики BasePluginV1Factory), Treble Spot (USDC/TIBBIR на блоке 63577222). Код плагина сверяется целиком, комиссия — ответ beforeSwap через eth_call от имени пула; Integral 1.2 с адаптивной кривой (USDC/TIBBIR) отклоняется (`pools/base_plugin_direct.rs`).
 - **Что ставить:** keccak256 runtime плагина, у которого операнды PUSH32 с адресом своего пула обнулены, — по одному на проверенную сборку. Base: `quickswap-v4-base` — `0x2ef109c1c783f9d31868120cd5a5d625a9b9825e92348c494c0a91b99de23499`; `treble-spot` — `0x136ed299047a447f7f46ebb8c88d74369302faff20b1b6664442809aeb21fa06`.
 - **Если не задана:** Пулы с плагином вне реестра не читаются и не торгуются (причина — «Не задана настройка dex.plugin_direct_hashes»); пулы с плагином из реестра работают как раньше.
 - **Источник:** Sourcify AlgebraBasePluginV1 0x27535ce4…2848 и 0xed1f36fa…a28c, записи `tests/data/base_algebra_forms_2026-11-28.json.gz`, `tests/data/base_algebra_treble_forms_2026-11-28.json.gz`.

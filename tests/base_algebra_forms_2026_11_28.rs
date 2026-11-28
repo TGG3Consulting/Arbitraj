@@ -1,5 +1,5 @@
 //! Файл: tests/base_algebra_forms_2026_11_28.rs
-//! Что делает: проверяет на записи узла Base (блок 63564516, scripts/record_base_algebra_forms_2026-11-28.py) формы
+//! Что делает: проверяет на записи узла Base (блок 63576597, scripts/record_base_algebra_forms_2026-11-28.py) формы
 //! плагинов Nami и QuickSwap V4, которые раньше отклонялись:
 //! - QuickSwap V4: плагин без beacon (AlgebraBasePluginV1) — нормализованный код всех таких плагинов равен
 //!   dex.plugin_direct_hashes профиля, флаги BEFORE_SWAP | DYNAMIC_FEE, fee() = getCurrentFee(); математика Integral с
@@ -130,8 +130,18 @@ fn quickswap_plugins_without_beacon_share_verified_code_and_match_quoter() {
         assert_eq!(r["factory.poolByPair"], r["pool"]);
         let flags = u(&r["globalState"][3]);
         assert_eq!(flags & 0x81, 0x81, "{pool}: BEFORE_SWAP | DYNAMIC_FEE");
-        let cases = quotes_match(r, fee as u32);
         if r["plugin.code_len"] == 16215 {
+            // Комиссия формы без реестра — ответ beforeSwap от имени пула (base_plugin_direct.rs), не view fee().
+            let before = &r["plugin.beforeSwap"];
+            let cfg = &r["plugin.feeConfig"];
+            let fee = direct_fee(
+                u(&before[1]) as u32,
+                u(&before[2]) as u32,
+                (u(&cfg[0]) as u16, u(&cfg[1]) as u16, u(&cfg[6]) as u16),
+            )
+            .unwrap();
+            assert_eq!(before[0], "0x029c1cb7", "{pool}: селектор beforeSwap");
+            let cases = quotes_match(r, u32::from(fee));
             let code: Bytes = r["plugin.code"].as_str().unwrap().parse().unwrap();
             assert_eq!(template(&code, pool), Some(expected), "{pool}");
             assert_eq!(r["registry.pluginByPool"], format!("{:#x}", Address::ZERO));
@@ -140,6 +150,7 @@ fn quickswap_plugins_without_beacon_share_verified_code_and_match_quoter() {
             assert_eq!(r["plugin.pool_push32"].as_array().unwrap().len(), 8);
             (direct, direct_cases) = (direct + 1, direct_cases + cases);
         } else {
+            let cases = quotes_match(r, fee as u32);
             assert_eq!(r["plugin.template"], p["dex.plugin_runtime_hashes"][0]);
             assert_eq!(r["registry.pluginByPool"], r["plugin"]);
             (beacon, beacon_cases) = (beacon + 1, beacon_cases + cases);
@@ -335,10 +346,10 @@ fn nami_swap_fee_port_follows_source_branches() {
     assert_eq!(swap_fee(&p, Some((5, 5, 0)), 0, true), Some(700));
 }
 
-/// Treble Spot (блок 63568527, режим treble того же скрипта): 22 пула из справочника бота — плагин
+/// Treble Spot (блок 63577222, режим treble того же скрипта): 22 пула из справочника бота — плагин
 /// AlgebraLimitOrderPlugin, записанный в реестре (прежняя проверка treble_spot.rs); USDC/TIBBIR — AlgebraBasePluginV1
-/// Integral 1.2 вне реестра: нормализованный код равен dex.plugin_direct_hashes профиля, флаги 195, fee() =
-/// getCurrentFee(), immutable фабрики — AlgebraFactory Treble.
+/// Integral 1.2 вне реестра: нормализованный код равен dex.plugin_direct_hashes профиля, флаги 195, immutable
+/// фабрики — AlgebraFactory Treble; адаптивная кривая 1.2 — комиссия по ответу beforeSwap не определяется (отказ).
 #[test]
 fn treble_spot_plugin_outside_registry_takes_the_shared_direct_form() {
     let raw = include_bytes!("data/base_algebra_treble_forms_2026-11-28.json.gz");
@@ -381,7 +392,32 @@ fn treble_spot_plugin_outside_registry_takes_the_shared_direct_form() {
         assert_eq!(p["dex.factory"], format!("0x{}", &immutable[26..]));
         assert_eq!(r["plugin.pool"], r["pool"]);
         assert_eq!(u(&r["globalState"][3]) & 0x81, 0x81);
+        // Integral 1.2: beforeSwap возвращает overrideFee = 0 и ставит комиссию через setFee — форма принимается
+        // только с плоской кривой. У USDC/TIBBIR кривая адаптивная (alpha 5000 / 10000) — комиссию eth_call не даёт,
+        // пул отклоняется с причиной (точная комиссия — eth_simulateV1, docs/TASKS.md).
+        let (before, cfg) = (&r["plugin.beforeSwap"], &r["plugin.feeConfig"]);
+        assert_eq!(
+            (before[0].as_str(), before[1].as_u64()),
+            (Some("0x029c1cb7"), Some(0))
+        );
+        let fee = direct_fee(
+            0,
+            u(&before[2]) as u32,
+            (u(&cfg[0]) as u16, u(&cfg[1]) as u16, u(&cfg[6]) as u16),
+        );
+        assert_eq!((fee, u(&cfg[0]), u(&cfg[1])), (None, 5000, 10000), "{pool}");
         direct += 1;
     }
     assert_eq!((registered, direct), (22, 1));
+}
+
+/// Комиссия формы без реестра по ответу beforeSwap: overrideFee (1.2.2), baseFee плоской кривой при overrideFee = 0
+/// (1.2), отказ при адаптивной кривой 1.2 и при pluginFee ≠ 0.
+#[test]
+fn direct_plugin_fee_follows_before_swap_answer() {
+    assert_eq!(direct_fee(3182, 0, (3000, 12000, 250)), Some(3182));
+    assert_eq!(direct_fee(0, 0, (0, 0, 3000)), Some(3000));
+    assert_eq!(direct_fee(0, 0, (2900, 0, 100)), None);
+    assert_eq!(direct_fee(3182, 1, (0, 0, 3000)), None);
+    assert_eq!(direct_fee(70_000, 0, (0, 0, 3000)), None);
 }

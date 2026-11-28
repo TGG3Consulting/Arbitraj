@@ -3029,9 +3029,9 @@ MUon и TSLAon используют обновляемую реализацию 
 
 ### Формы плагинов Nami, QuickSwap V4 и Treble Spot (28.11.2026)
 
-Запись `tests/data/base_algebra_forms_2026-11-28.json.gz` (блок 63564516) и `tests/data/base_algebra_treble_forms_2026-11-28.json.gz` (блок 63568527), скрипт `scripts/record_base_algebra_forms_2026-11-28.py`. Исходники — Sourcify, `runtimeMatch = match`.
+Запись `tests/data/base_algebra_forms_2026-11-28.json.gz` (блок 63576597) и `tests/data/base_algebra_treble_forms_2026-11-28.json.gz` (блок 63577222), скрипт `scripts/record_base_algebra_forms_2026-11-28.py`. Исходники — Sourcify, `runtimeMatch = match`.
 
-- QuickSwap V4: 21 пул с AlgebraBasePluginV1 вне реестра (Integral 1.2.2, 0x27535ce4…2848), один хеш формы `dex.plugin_direct_hashes`; расчёт с `fee()` пула равен QuoterV2 0x23e0583a…7fb5 на 84 суммах, у 14 пулов с beacon — на 56.
+- QuickSwap V4: 21 пул с AlgebraBasePluginV1 вне реестра (Integral 1.2.2, 0x27535ce4…2848), один хеш формы `dex.plugin_direct_hashes`; расчёт с комиссией ответа beforeSwap (от имени пула) равен QuoterV2 0x23e0583a…7fb5 на 84 суммах, у 14 пулов с beacon (комиссия fee()) — на 56. У bAP3X/cbBTC fee() = 2029, ответ beforeSwap = 2883.
 - Nami: основная форма — NamiPluginV1Diamond 0x1dec…cf2e / NamiPluginV1Extension 0x3c39…33b1 (19 пулов), форма AntiSniper — 2 пула (NAMI/WETH, ogNAMI/WETH, сбор выключен навсегда), 6 пулов xStocks с NyseFeeSource. Порт комиссии равен `swapFee()`; расчёт равен квотеру Nami 0x5ed0…bcb на 52 суммах.
-- Treble Spot: из 23 пулов справочника бота 22 — AlgebraLimitOrderPlugin из реестра, USDC/TIBBIR 0x1081…0062 — AlgebraBasePluginV1 Integral 1.2 вне реестра (0xed1f…a28c).
+- Treble Spot: из 23 пулов справочника бота 22 — AlgebraLimitOrderPlugin из реестра, USDC/TIBBIR 0x1081…0062 — AlgebraBasePluginV1 Integral 1.2 вне реестра (0xed1f…a28c), кривая адаптивная — пул отклоняется (комиссию 1.2 beforeSwap ставит через setFee, eth_call её не возвращает).
 

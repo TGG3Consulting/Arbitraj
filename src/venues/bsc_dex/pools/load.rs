@@ -1144,10 +1144,16 @@ async fn read(
                 let (fee,flags)=Box::pin(super::base_plugin_v1::check(ctx,f,*a,&hash)).await?;
                 Box::pin(load_algebra_integral::canonical(ctx,*a,&hash,fee,flags)).await?
             } else if f.proto == Proto::AlgebraIntegral {
-                if f.variant == Variant::QuickswapIntegral {
-                    super::quickswap_plugin::check(ctx, f.id, *a, &tag).await?;
+                // QuickSwap V4: плагин без реестра — комиссия ответа beforeSwap на каноническом блоке проверки.
+                let direct = if f.variant == Variant::QuickswapIntegral {
+                    super::quickswap_plugin::check(ctx, f.id, *a, &tag).await?
+                } else {
+                    None
+                };
+                match direct {
+                    Some((hash, fee, flags)) => Box::pin(load_algebra_integral::canonical(ctx, *a, &hash, fee, flags)).await?,
+                    None => load_algebra_integral::load(ctx, *a, &tag).await?,
                 }
-                load_algebra_integral::load(ctx, *a, &tag).await?
             } else if f.proto == Proto::AlgebraDirFee {
                 load_algebra_dir::load(ctx, *a, &tag).await?
             } else {

@@ -44,7 +44,16 @@ async fn at<C: SolCall>(
     call::decode::<C>(&out)
 }
 
-pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &str) -> GatewayResult<()> {
+/// Что делает: проверяет плагин пула QuickSwap V4 Base на каноническом блоке тега `tag`.
+/// Принимает: окружение, id DEX, пул, тег блока. Возвращает: None — прокси с beacon (комиссия — fee() пула при чтении);
+/// Some((канонический селектор блока, комиссия, флаги)) — плагин без реестра, комиссия — ответ beforeSwap на этом
+/// блоке (base_plugin_direct.rs). Ошибки: NotApplicable / InvalidAddress (форма), StaleData, узел.
+pub async fn check(
+    ctx: &Ctx,
+    id: &str,
+    pool: Address,
+    tag: &str,
+) -> GatewayResult<Option<(serde_json::Value, u16, u8)>> {
     let generation = ctx.settings.generation();
     let binding_error = || {
         ctx.err(
@@ -83,8 +92,9 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &str) -> GatewayResu
     )?;
     // Плагин без beacon (AlgebraBasePluginV1 прежней фабрики): реестр его не знает — своя проверенная форма.
     if ctx.chain_id() == Some(8453) && listed.is_zero() && !plugin.is_zero() {
-        super::base_plugin_direct::check(ctx, id, pool, plugin, &canonical).await?;
-        return fresh(ctx, generation);
+        let (fee, flags) =
+            super::base_plugin_direct::check(ctx, id, pool, plugin, &canonical).await?;
+        return fresh(ctx, generation).map(|()| Some((canonical, fee, flags)));
     }
     if ctx.chain_id() != Some(8453) || active != registry || plugin != listed || actual != expected
     {
@@ -107,7 +117,7 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &str) -> GatewayResu
             "QuickSwap: прокси плагина, его immutable pool или beacon расходятся с проверенными",
         ));
     }
-    fresh(ctx, generation)
+    fresh(ctx, generation).map(|()| None)
 }
 
 /// Что делает: настройки не менялись за время сверки. Принимает: окружение, поколение настроек на старте.

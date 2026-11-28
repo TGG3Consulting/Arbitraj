@@ -9,7 +9,9 @@
   (globalState, liquidity, окно связного списка тиков) и ответы квотера Nami на двух суммах в обе стороны;
 - QuickSwap V4 (фабрика 0xc539…9c7b): для пулов GeckoTerminal (quickswap-v4-base) и пулов живого бота — плагин,
   его runtime (у плагина без beacon — код целиком для нормализации), globalState, fee(), getCurrentFee(), feeConfig,
-  incentive и ответы QuoterV2 с окном тиков.
+  incentive, ответ beforeSwap через eth_call от имени пула и ответы QuoterV2 с окном тиков;
+- режим `treble` (третий аргумент): пулы treble-spot@base из справочника бота — плагин, регистрация, код, feeConfig и
+  ответ beforeSwap.
 Исходники — Sourcify (сводка: совпадение, имя, sha256 файлов); полные JSON Sourcify пишутся рядом (второй аргумент).
 Узел — секрет BASE_ARCHIVE_RPC (значение не печатается). Итог — первый аргумент (.json.gz).
 """
@@ -130,6 +132,18 @@ def sourcify(a, folder, cache):
                     "sources_sha256": {k: hashlib.sha256(v["content"].encode()).hexdigest() for k, v in d["sources"].items()}}
     time.sleep(0.5)
     return cache[a]
+
+
+def before_swap(pool, plug, block):
+    """beforeSwap плагина через eth_call от имени пула (запись точки оракула остаётся внутри eth_call)."""
+    sig = "beforeSwap(address,address,bool,int256,uint160,bool,bytes)"
+    data = "0x" + (keccak(text=sig)[:4] + encode(["address", "address", "bool", "int256", "uint160", "bool", "bytes"],
+                                                 [pool, pool, True, 0, 0, False, b""])).hex()
+    r = rpc("eth_call", [{"from": pool, "to": plug, "data": data}, block])
+    if "result" not in r:
+        return {"error": r.get("error", r)}
+    sel, fee, plugin_fee = decode(["bytes4", "uint24", "uint24"], bytes.fromhex(r["result"][2:]))
+    return ["0x" + sel.hex(), fee, plugin_fee]
 
 
 def ticks(pool, tick, block, words=2, cap=400):
@@ -267,6 +281,7 @@ def quick(block, folder, cache):
         r["plugin.incentive"] = call(plug, "incentive()", block=block)
         r["plugin.isInitialized"] = call(plug, "isInitialized()", out=("bool",), block=block)
         r["plugin.defaultPluginConfig"] = call(plug, "defaultPluginConfig()", out=("uint8",), block=block)
+        r["plugin.beforeSwap"] = before_swap(pool, plug, block)
         r["window"] = ticks(pool, gs[1], block)
         r["cases"] = []
         for a, b in ((r["token0"], r["token1"]), (r["token1"], r["token0"])):
@@ -333,6 +348,8 @@ def treble(block, folder, cache):
         r["plugin.limitOrderManager"] = call(plug, "limitOrderManager()", block=block)
         r["plugin.getSecurityRegistry"] = call(plug, "getSecurityRegistry()", block=block)
         r["plugin.pluginFactory"] = call(plug, "pluginFactory()", block=block)
+        r["plugin.feeConfig"] = call(plug, "feeConfig()", out=("uint16", "uint16", "uint32", "uint32", "uint16", "uint16", "uint16"), block=block)
+        r["plugin.beforeSwap"] = before_swap(pool, plug, block)
         rows.append(r)
     return rows
 

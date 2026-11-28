@@ -77,9 +77,12 @@ pub fn is_native(ctx: &Ctx, a: &Asset) -> bool {
     wrapped(ctx).is_some_and(|(t, w)| a.ticker == t && a.contract == Some(w))
 }
 
-/// Виды пулов, через которые путь BNB проверен живой записью узла (решение 62): V2 и V3 (UR PancakeSwap и Uniswap,
-/// tests/data/native_2026-10-25). V4 (Infinity CL/Bin, Uniswap V4) закрыты: пулов WBNB/USDT Infinity в справочнике
-/// индексатора нет (пулы Infinity с BNB — с нативной валютой 0x0, их Тигран пока не берёт), проверить не на чем.
+/// Виды пулов, через которые путь нативной монеты сети (dex.native_ticker) проверен живой записью узла (решение 62,
+/// принято по BSC): V2 и V3 (UR PancakeSwap и Uniswap, tests/data/native_2026-10-25). V4 (Infinity CL/Bin, Uniswap V4)
+/// закрыты на всех сетях: на BSC пулов WBNB/USDT Infinity в справочнике индексатора нет (пулы Infinity с BNB — с нативной
+/// валютой 0x0, их Тигран пока не берёт), проверить не на чем; на Base и Ethereum исполнения нативной монеты через пул V4
+/// тоже нет — adapt ниже (Universal Router) отказывает не-V2/V3, исполнитель v2 шаг менеджера (singleton) на стороне
+/// нативной монеты не берёт (exec/native_exec.rs::exec_ok).
 pub fn pool_ok(kind: PoolKind) -> bool {
     matches!(kind, PoolKind::V2 | PoolKind::V3)
 }
@@ -111,7 +114,7 @@ pub fn trade_path(f: &Family) -> Result<(), String> {
 
 /// Переделывает шаги долей под нативную монету. Продажа — первый шаг каждой доли платит роутер своей точной суммой
 /// (после WRAP_ETH на сумму всех долей); покупка — последний шаг отдаёт роутеру (дальше UNWRAP_WETH).
-/// Принимает: сторону, доли. Возвращает: режим плана. Ошибки: NoRoute — пул на стороне BNB не V2/V3 (pool_ok).
+/// Принимает: сторону, доли. Возвращает: режим плана. Ошибки: NoRoute — пул на стороне нативной монеты не V2/V3 (pool_ok).
 pub fn adapt(ctx: &Ctx, side: Side, legs: &mut [Vec<Step>]) -> GatewayResult<Wrap> {
     let mut total = U256::ZERO;
     for leg in legs.iter_mut() {
@@ -121,10 +124,11 @@ pub fn adapt(ctx: &Ctx, side: Side, legs: &mut [Vec<Step>]) -> GatewayResult<Wra
         }
         .ok_or_else(|| ctx.err(ErrorCode::Internal, "доля без шагов"))?;
         if !pool_ok(s.entry.pool.kind) {
+            let native_t = ctx.text("dex.native_ticker").unwrap_or_default();
             return Err(ctx.err(
                 ErrorCode::NoRoute,
                 format!(
-                    "{}: BNB через пул V4 / Infinity не поддержан — нет живой проверки WRAP/UNWRAP (решение 62)",
+                    "{}: нативная монета {native_t} через пул V4 не поддержана — нет живой проверки WRAP/UNWRAP (решение 62)",
                     s.entry.family.title
                 ),
             ));

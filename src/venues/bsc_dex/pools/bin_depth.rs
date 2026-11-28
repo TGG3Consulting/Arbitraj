@@ -112,14 +112,10 @@ pub fn known(
             .decimals_known(t)
             .ok_or_else(|| format!("decimals токена {t:#x} ещё не известны"))
     };
-    Some((|| {
-        let (sd, cd) = (dec(settle)?, dec(counter)?);
-        convert(
-            ctx,
-            usd,
-            (settle, sd),
-            (counter, cd),
-            &pools(reg, counter, settle),
-        )
-    })())
+    let (sd, cd) = match (dec(settle), dec(counter)) {
+        (Ok(sd), Ok(cd)) => (sd, cd),
+        (Err(w), _) | (_, Err(w)) => return Some(Err(w)),
+    };
+    let pools = pools(reg, counter, settle);
+    Some(convert(ctx, usd, (settle, sd), (counter, cd), &pools))
 }

@@ -310,6 +310,7 @@ mod pmm_profile;
 mod pmm_view;
 pub mod quickswap_plugin;
 pub mod ramses;
+pub mod v2_fixed_fee;
 pub mod whiteswap;
 // Ревью t251 (решение 482): есть ли у DEX справочник индексатора.
 pub mod index_pass;

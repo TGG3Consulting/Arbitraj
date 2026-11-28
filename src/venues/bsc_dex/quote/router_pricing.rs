@@ -213,7 +213,10 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
             continue;
         };
         let pips = if e.family.variant == Variant::KewlV2 {
-            super::super::pools::kewl::PIPS
+            let Ok(pips) = super::super::pools::kewl::rate(&q.ctx, e.family.id) else {
+                continue;
+            };
+            pips
         } else if e.family.variant==Variant::SafeSwapV2 {
             let Ok((pips,_))=super::v2_pair_quote::fee(&q.ctx,e,e.coin) else {continue};
             pips

@@ -6550,3 +6550,4 @@
 | 5. indexer_gap: без списка DEX индексатора свои источники отключены | Сделано: outside() при None и index.factory_scan = да — Some(true); проверены все 4 потребителя (factory_calls, created_log ×2, metric_list) — правка только в indexer_gap.rs. |
 | 6. Лесенки PMM зависят от порядка загрузки | Сделано: pools/ladder_wake.rs (note в ladder_counter::amounts, перечитывание по «пул готов» при новом достоверном пуле курса). Открыто: сам проход перечитывания (load::refresh на узле) тестом на записи не покрыт — покрыт выбор «пора» (due). |
 | 7. link.rs «узел BSC» | Сделано: имя сети площадки из dex.chain. |
+| 8. Хардкоды load.rs (Temple 5000, WhiteSwap 3000), kewl.rs | Сделано: WhiteSwap и KEWL — dex.v2_fee_pct (v2_fixed_fee.rs), Temple — math::temple::ROUTER_FEE_PIPS (рядом с 995/1000 расчёта), шаг KEWL — dex.verify_batch. Не менялось: whiteswap.rs L323 сверяет dex.v2_fee_pct с 0,3 % (вне списка аудита). |

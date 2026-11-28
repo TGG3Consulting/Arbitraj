@@ -510,7 +510,8 @@ pub fn state<'a>(
                 state: PoolState::Temple(Box::new(state)),
                 ticks: None,
                 bins: None,
-                fee_pips: Some(5000),
+                // Аудит pools g–o, п. 8: комиссия роутера — константа расчёта Temple (math/temple.rs, 995/1000).
+                fee_pips: Some(super::super::math::temple::ROUTER_FEE_PIPS),
             })
         });
     }
@@ -636,7 +637,8 @@ pub fn state<'a>(
                 state: PoolState::V2 { reserve0, reserve1 },
                 ticks: None,
                 bins: None,
-                fee_pips: Some(3_000),
+                // Аудит pools g–o, п. 8: комиссия — dex.v2_fee_pct DEX (whiteswap::check требует fixed), не зашитые 3000.
+                fee_pips: Some(super::v2_fixed_fee::pips(ctx, f.id)?),
             })
         });
     }

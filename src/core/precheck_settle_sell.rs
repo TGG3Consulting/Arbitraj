@@ -24,7 +24,7 @@ use super::engine::Core;
 #[derive(Debug, PartialEq)]
 pub(super) enum Next {
     /// Симуляция прошла — сверка с планом и книгой конверсии.
-    Sim(DexPresell),
+    Sim(Box<DexPresell>),
     /// Пополнить кошелёк на весь объём нечем — пересчёт на проверяемый объём (решение 380).
     Short(PresellShort),
     /// Адаптер симуляцию не умеет (NotApplicable) — журнал и сделка по котировке (причина).

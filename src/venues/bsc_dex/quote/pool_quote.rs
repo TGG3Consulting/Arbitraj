@@ -781,8 +781,15 @@ pub fn swap(
             if !d.has(token_in) {
                 return Err(why("Fluid: токен входа не из пула"));
             }
-            let q = fluid_check::quote_in(d, token_in == d.token0, amount);
-            let out = q.ok_or_else(none)?;
+            // Ветка «та же секунда» оракула — только если сеть даёт блоки чаще раза в секунду (Ctx::next_block); пулу
+            // без VERSION() время блока не нужно.
+            let same_second = if d.versioned {
+                ctx.next_block()?.same_second()
+            } else {
+                false
+            };
+            let q = fluid_check::quote_in(d, token_in == d.token0, amount, same_second);
+            let out = q.map_err(why)?;
             Ok(Swapped {
                 amount_in: amount,
                 amount_out: out,

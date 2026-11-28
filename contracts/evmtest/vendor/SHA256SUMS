@@ -309,3 +309,14 @@ ac34069e0cd0f755cc0e187484e97cbf70c8050892566f2b5be246e1e43f32cd  ./shell/src/pr
 1da30b022f03c359f79657dac20f4eea121ecef9bb261deebc907efe11bc1482  ./shell/src/proteus/LiquidityPoolProxy.sol
 3a53edb6aa9efd9cdf92aba6e7ac8d092a201461efced94886142c1c38a235c8  ./shell/src/proteus/Proteus.sol
 8293a6f0f1ae9348cba1cbba9155ba0a63e0d4edb1f0831e2c3d4607b5afcc1e  ./shell/src/proteus/Slices.sol
+2489b7a0c7577ade27c1f837833b8cd74471f053fa20a94ebc577ee4e1771076  ./openzeppelin-contracts-5.0.2/contracts/interfaces/IERC4626.sol
+4aea87243e6de38804bf8737bf86f750443d3b5e63dd0fd0b7ad92f77cdbd3e3  ./openzeppelin-contracts-5.0.2/contracts/interfaces/draft-IERC6093.sol
+2d874da1c1478ed22a2d30dcf1a6ec0d09a13f897ca680d55fb49fbcc0e0c5b1  ./openzeppelin-contracts-5.0.2/contracts/token/ERC20/ERC20.sol
+6f2faae462e286e24e091d7718575179644dc60e79936ef0c92e2d1ab3ca3cee  ./openzeppelin-contracts-5.0.2/contracts/token/ERC20/IERC20.sol
+bc3eb01a42e08f33e8591a726e28c7107b6c4fedd6be0d9d2d1c049853698be8  ./openzeppelin-contracts-5.0.2/contracts/token/ERC20/extensions/ERC4626.sol
+1d079c20a192a135308e99fa5515c27acfbb071e6cdb0913b13634e630865939  ./openzeppelin-contracts-5.0.2/contracts/token/ERC20/extensions/IERC20Metadata.sol
+912509e0e9bf74e0f8a8c92d031b5b26d2d35c6d4abf3f56251be1ea9ca946bf  ./openzeppelin-contracts-5.0.2/contracts/token/ERC20/extensions/IERC20Permit.sol
+471157c89111d7b9eab456b53ebe9042bc69504a64cb5cc980d38da9103379ae  ./openzeppelin-contracts-5.0.2/contracts/token/ERC20/utils/SafeERC20.sol
+b3710b1712637eb8c0df81912da3450da6ff67b0b3ed18146b033ed15b1aa3b9  ./openzeppelin-contracts-5.0.2/contracts/utils/Address.sol
+847fda5460fee70f56f4200f59b82ae622bb03c79c77e67af010e31b7e2cc5b6  ./openzeppelin-contracts-5.0.2/contracts/utils/Context.sol
+a6ee779fc42e6bf01b5e6a963065706e882b016affbedfd8be19a71ea48e6e15  ./openzeppelin-contracts-5.0.2/contracts/utils/math/Math.sol

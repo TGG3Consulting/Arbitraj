@@ -6300,6 +6300,12 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Если не задана:** Подключение этого типа рынка требует подтверждения кода генератора.
 
 
+### `dex.legacy_plugin_factory`
+
+- **Кейс:** живой бот 28.11.2026 — 5 пулов treble-spot@base «недостоверен». Запись узла Base 29.11.2026 (tests/data/base_treble_shapes_2026-11-29.json.gz): из 176 пулов фабрики Treble Spot 106 имеют плагин AlgebraBasePluginV1 (флаги 0xc1 / 0xc3), созданный фабрикой плагинов по умолчанию 0xf170…e293 — BasePluginV1Factory из официального списка контрактов TrebleSwap (docs.algebra.finance, Integral 1.2), а не реестром лимитных плагинов dex.plugin_factory. Код: src/venues/bsc_dex/pools/treble_spot_legacy.rs (configured, fee).
+- **Что ставить:** для `treble-spot` на Base одна строка `0xf170b16f27cf5bafe4bb95985c2bd029a718e293 0x7fc6c3a0828cb9fbde26425a03456a6ef30185c2c4c6dd2df04bb779e480effe` (адрес и keccak256 runtime фабрики, записи tests/data/base_treble_legacy_plugins_2026-11-29.json.gz и first_run_dex_2026-11-26/base_algebra_treble-spot.json.gz).
+- **Если не задана:** пулы Treble Spot с AlgebraBasePluginV1 не принимаются; причина в проверке пула — «задайте dex.legacy_plugin_factory». Пулы основной формы (0xd7) работают как раньше.
+
 ### `dex.plugin_runtime_hashes`
 
 - **Кейс:** Beacon и реализация Nami могут меняться. При загрузке и проверке перед отправкой сверяются три разновидности runtime.

@@ -400,3 +400,5 @@ Ekubo (решение 447, вид `ekubo`; EkuboProtocol/evm-contracts@61d09daa 
 Motoswap Ethereum проверяет роли и комиссии на хеше блока в `motoswap_frame.rs`. Очереди кадров и версий модуля описаны в `motoswap_cache.rs`. Размер задаётся в настройках конкретной DEX. [Параметр и поведение ранее сохранённого профиля](../../../../docs/SETTINGS_CASES.md#dexmotoswap_cache_entries).
 
 При включённом поиске фабрик на Base модуль `umia_seeds.rs` передаёт проверке известные рынки Umia из настроек, включая старый пул после смены vault. Чтение списка локальное. Проверку связей Umia на каноническом блоке выполняет `umia.rs`.
+
+Treble Spot на Base принимает две формы плагина (29.11.2026): AlgebraLimitOrderPlugin из реестра `dex.plugin_factory` (`treble_spot.rs`, флаги 0xd7) и AlgebraBasePluginV1 фабрики плагинов по умолчанию из `dex.legacy_plugin_factory` (`treble_spot_legacy.rs`, флаги 0xc1 / 0xc3). Флаги подтверждённой формы передаёт загрузке `base_plugin_v1.rs` checked.

@@ -20,6 +20,7 @@ jobs:
       - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/memebox-module" MemeboxAdapter
       - run: python scripts/memebox_deployment_manifest.py "$RUNNER_TEMP/memebox-module/MemeboxAdapter.json" "$RUNNER_TEMP/memebox-base.json" && diff "$RUNNER_TEMP/memebox-base.json" ui/src/assets/memebox-base.json || echo "card-diff"
       - run: cd scripts && python record_memebox_base_live_2026-11-29.py "$RUNNER_TEMP/memebox_live.json" "$RUNNER_TEMP/memebox-module/MemeboxAdapter.json"
+      - run: python -c "import gzip,base64,sys;print('B64GZ:'+base64.b64encode(gzip.compress(open(sys.argv[1],'rb').read(),mtime=0)).decode())" "$RUNNER_TEMP/memebox_live.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

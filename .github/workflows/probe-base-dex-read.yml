@@ -1,0 +1,22 @@
+name: Base DEX read probe
+on:
+  push:
+    branches: ["claude/probe-base-dex-read"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install eth-abi eth-utils pycryptodome
+      - name: Record Base node facts
+        env:
+          BASE_ARCHIVE_RPC: ${{ secrets.BASE_ARCHIVE_RPC }}
+        run: |
+          python3 scripts/record_base_dex_read_2026-11-28.py base_dex_read.json > /dev/null
+          python3 -c "import json;d=json.load(open('base_dex_read.json'));print(json.dumps(d,ensure_ascii=False))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: base-dex-read
+          path: base_dex_read.json

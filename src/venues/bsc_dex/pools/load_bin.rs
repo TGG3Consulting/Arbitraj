@@ -6,7 +6,7 @@
 //! с активным бином, решение 357).
 //! Кто вызывает: pools/load.rs, pools/events_bin.rs.
 //! От чего зависит: ctx.rs, node/call.rs, pools/abi_v4.rs, bins.rs, math/bin_price.rs, tokens.rs, num.rs.
-//! Настройки: dex.bin_depth_usd [bsc_dex].
+//! Настройки: dex.bin_depth_usd [площадка DEX].
 //!
 //! getSlot0, getBin, getNextNonEmptyBin — IBinPoolManager.sol#L137-L167 (infinity-core 3c5ef1be).
 //! Направление поиска — по коду, не по комментарию интерфейса: getNextNonEmptyBin(swapForY = true) вызывает

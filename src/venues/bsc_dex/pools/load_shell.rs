@@ -8,7 +8,7 @@
 //! (per_block.rs) — комиссию вывода и чужие изменения не пропустить.
 //! Кто вызывает: pools/load.rs (ветка Proto::ShellProteus).
 //! От чего зависит: ctx.rs, node/call.rs, abi_shell.rs, shell_sides.rs, stable_native.rs (wrapped).
-//! Настройки: dex.vault, dex.proteus_utility_v1 / _v2 [DEX], dex.native_wrapped [bsc_dex].
+//! Настройки: dex.vault, dex.proteus_utility_v1 / _v2 [DEX], dex.native_wrapped [площадка DEX].
 //!
 //! Источник: Sourcify 42161 LiquidityPool.sol (v3 L29-L36 ocean / xToken / yToken, L271-L281 _getBalances —
 //! balanceOfBatch учёта), LiquidityPoolProxy.sol L16-L17 (implementation, poolFrozen), Slices.sol (getSlopes / getAs /

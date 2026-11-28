@@ -8,7 +8,7 @@
 //! Решение 473: при заданной dex.balancer_pool — пулы только фабрики dex.factory (вид — из настройки), неизменяемое
 //! вида читает load_balancer_more_fixed.rs (поле more).
 //! Настройки: dex.factory, dex.balancer_stable_factory, dex.balancer_math (решение 450), dex.balancer_pool (решение
-//! 473) [DEX]; dex.multicall3 [bsc_dex] (решение 473: время блока для кеша курсов).
+//! 473) [DEX]; dex.multicall3 [площадка DEX] (решение 473: время блока для кеша курсов).
 //!
 //! Источник: BasePool.sol (весовой) L474-L481 / (стейбл) L510-L517 — множитель от decimals, decimals > 18 пул не
 //! принимает (Math.sub(18, decimals)); BasePoolFactory.sol L48-L60 (isPoolFromFactory); BasePool.sol L159-L161 (getPoolId).

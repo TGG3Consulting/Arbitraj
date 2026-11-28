@@ -6,6 +6,7 @@
 //!   ссылками в шапке того файла) у части из ≥ 2 вызовов; вызовы котировок — view (quoteAmounts / quote / quoteRoute)
 //!   и друг от друга не зависят, поэтому итог частей на том же блоке и кадре тот же, что у одной пачки.
 //! - Один вызов, который сам не влезает, и любая другая ошибка — ошибка целиком, как раньше.
+//!
 //! Кто вызывает: fermi/levels.rs, fermi/prop_levels.rs, fermi/bop_cash.rs.
 //! От чего зависит: fermi/slot_simulation.rs (run), node/multicall_split.rs (out_of_gas, halves).
 //! Настройки: нет.
@@ -22,7 +23,7 @@ pub(super) async fn run(
     frame: &Frame,
     calls: &[Value],
 ) -> GatewayResult<Vec<SimCall>> {
-    let mut todo = vec![0..calls.len()];
+    let mut todo: Vec<std::ops::Range<usize>> = std::iter::once(0..calls.len()).collect();
     let mut out: Vec<Option<SimCall>> = (0..calls.len()).map(|_| None).collect();
     while let Some(r) = todo.pop() {
         match slot::run(ctx, head, frame, json!(calls[r.clone()])).await {

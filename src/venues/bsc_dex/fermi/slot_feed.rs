@@ -12,6 +12,8 @@ use futures_util::{FutureExt, StreamExt, stream::FuturesUnordered};
 use serde_json::json;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
+/// Рынки одного источника книги (монета → есть покупка, есть продажа) и ближайший срок кадра.
+type Group = (BTreeMap<Address, (bool, bool)>, Option<u64>);
 /// Что делает: публикует ядру рынки книг — отдельным снимком на каждый источник (Fermi, bopAMM, семейство PropAMM:
 /// Config::label), а не всё под именем «Fermi»; источник, который был опубликован раньше и пропал, снимается пустым
 /// снимком. Принимает: окружение, канал, расчётный актив, текущие книги. Возвращает: false — канал ядра закрыт.
@@ -21,8 +23,7 @@ async fn publish(
     cash: Address,
     books: &[Arc<Books>],
 ) -> bool {
-    let mut groups: BTreeMap<&'static str, (BTreeMap<Address, (bool, bool)>, Option<u64>)> =
-        BTreeMap::new();
+    let mut groups: BTreeMap<&'static str, Group> = BTreeMap::new();
     for book in books {
         let (markets, expiry) = groups.entry(book.config.label()).or_default();
         for &(coin, buy) in book.sides.keys() {

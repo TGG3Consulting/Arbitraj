@@ -156,7 +156,8 @@ async fn head_fail_then_pause_only_full_read_restores() {
     // Полное чтение (per_block_lb.rs при needs_full → reload::load_one_block → load::refresh → registry put).
     let p = &time.pools[&a_addr];
     let (x, y) = (addr(&p["tokenX"]), addr(&p["tokenY"]));
-    let (state, bins) = load_lb::load(&c, &t, a_addr, (x.min(y), x.max(y)), y, time.block)
+    lb_node::settle_as(&c, &t, y).await;
+    let (state, bins) = load_lb::load(&c, &t, &reg, a_addr, (x.min(y), x.max(y)), y, time.block)
         .await
         .unwrap();
     let full = load::renewed(

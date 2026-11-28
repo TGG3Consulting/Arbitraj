@@ -168,7 +168,7 @@ fn archive_fill_requires_one_executor_event_and_each_actual_wallet_movement() {
     }
 }
 #[test]
-fn mixed_baseline_with_an_extra_approval_cannot_hide_funded_hanji() {
+fn mixed_baseline_with_an_approval_stays_a_priced_candidate() {
     let archive: Value = serde_json::from_str(include_str!(
         "../../../../tests/data/first_run_dex_2026-11-26/hanji_base.json"
     ))
@@ -205,7 +205,9 @@ fn mixed_baseline_with_an_extra_approval_cannot_hide_funded_hanji() {
     assert!(eligible_baseline(&q, qty, true, true));
     q.costs
         .push(Cost::new(CostKind::ApproveGas, Decimal::ZERO, "ETH", false));
-    assert!(!eligible_baseline(&q, qty, true, true));
+    // Решение Тиграна 28.11.2026: газ разрешения прямого маршрута в круге — расход (круг сам отправляет разрешение
+    // перед обменом), базовая котировка остаётся кандидатом и сравнивается с Hanji по цене.
+    assert!(eligible_baseline(&q, qty, true, true));
     assert!(eligible_baseline(&q, qty, true, false));
     q.costs.clear();
     q.route = None;

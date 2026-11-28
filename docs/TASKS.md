@@ -6552,3 +6552,4 @@
 | T-POOLS-FACTORY-ONE-DEX | Сделано: ошибка одной DEX в плане поиска по фабрикам — заметка и continue. |
 | T-POOLS-AERO-REFRESH | Сделано: перечитывание Aero Basic меняет только комиссию и паузу. |
 | T-POOLS-READY-RESTORE | Сделано: сигнал «пул готов» при переходе достоверности false → true на всех путях возврата. |
+| T-POOLS-PERBLOCK-BATCH | Сделано: per_block Balancer / LB без dex.load_batch — пулы недостоверны с причиной. |

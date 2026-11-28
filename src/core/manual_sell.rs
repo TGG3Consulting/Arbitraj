@@ -62,10 +62,12 @@ pub async fn remainder(core: &Core, mut deal: Deal) {
     again(core, deal).await
 }
 
-/// BNB на DEX: газ продажи кнопкой не помещается сверх резерва — алерт с точной причиной. Принимает: ядро, сделку,
-/// ошибку. Ошибок нет.
+/// Газовая монета на DEX: газ продажи кнопкой не помещается сверх резерва — алерт с точной причиной. Принимает: ядро,
+/// сделку, ошибку. Ошибок нет.
 pub async fn gas(core: &Core, deal: Deal, e: &OpError) {
-    let why = format!("продажа не прошла: {e} — газ продажи не помещается сверх резерва BNB");
+    // Аудит Base/Ethereum: тикер газа площадки (dex.gas_ticker), а не всегда BNB.
+    let gas = super::quote_unit::gas(core, &deal.at).unwrap_or_else(|| "газовой монеты".into());
+    let why = format!("продажа не прошла: {e} — газ продажи не помещается сверх резерва {gas}");
     alert(core, deal, &why, &e.message).await
 }
 

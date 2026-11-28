@@ -247,7 +247,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         }
         Err(e) => {
             let stage = if return_unknown_here {
-                "возврат USDT после продажи"
+                "возврат выручки после продажи"
             } else {
                 "котировка полной продажи"
             };

@@ -289,9 +289,10 @@ pub(super) async fn sell(
                     crate::notify::human::venue(&v.0),
                     crate::notify::human::qty(r.avg_price)
                 ))
+                // Аудит Base/Ethereum: выручка ордера — в монете площадки продажи (quote_unit.rs).
                 .kv(
                     "Выручка",
-                    crate::notify::human::usd(r.filled_qty * r.avg_price),
+                    super::quote_unit::amount(core, v, r.filled_qty * r.avg_price),
                 )
                 .id(&deal.id)
                 .render();

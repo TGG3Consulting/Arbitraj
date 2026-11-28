@@ -34,18 +34,22 @@ use super::usdt_return_state::{self as st, UsdtReturn};
 
 /// Записи «USDT не вернулись» сделки — по одной на каждую часть возврата в этом состоянии (решение 227). Принимает:
 /// сделку. Возвращает: записи (пусто — ни одной такой части). Ошибок нет.
-pub fn usdt_records(d: &Deal) -> Vec<ManualRecord> {
+pub fn usdt_records(core: &Core, d: &Deal) -> Vec<ManualRecord> {
     super::usdt_return_parts::all(d)
         .into_iter()
-        .filter_map(|p| usdt_record(d, p))
+        .filter_map(|p| usdt_record(core, d, p))
         .collect()
 }
 
 /// Запись «USDT не вернулись» части с кнопками «Перегнать» и «Перегнано вручную». Решение 227: ключ записи и поле
 /// deal_id команд — ключ части (usdt_return_parts::key: первая часть — id сделки, остальные — «<id>@<площадка>»).
-/// Принимает: сделку, часть. Возвращает: запись или None — часть не в состоянии «не вернулись». Ошибок нет.
-fn usdt_record(d: &Deal, part: &UsdtReturn) -> Option<ManualRecord> {
-    let UsdtReturn::NotReturned { amount, at, why, .. } = part else {
+/// Принимает: ядро (монета площадки части — аудит Base/Ethereum, quote_unit.rs), сделку, часть. Возвращает: запись или
+/// None — часть не в состоянии «не вернулись». Ошибок нет.
+fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord> {
+    let UsdtReturn::NotReturned {
+        amount, at, why, ..
+    } = part
+    else {
         return None;
     };
     let key = super::usdt_return_parts::key(d, at);
@@ -53,11 +57,12 @@ fn usdt_record(d: &Deal, part: &UsdtReturn) -> Option<ManualRecord> {
     // «Продано вручную» (решение 100): выручку человека перегоняет только человек; решение 224 — выручку продаж бота
     // «Перегнать» перегоняет (retry_block).
     let block = retry_block(d, at, &d.direction.buy_on);
+    let unit = super::quote_unit::of(core, at);
     // Решение 224: «Перегнать» недоступна — текст её не предлагает, только доступное.
     let todo = if block.is_some() {
-        "перевести USDT на площадку покупки самим, затем нажать «Перегнано вручную»"
+        format!("перевести {unit} на площадку покупки самим, затем нажать «Перегнано вручную»")
     } else {
-        "«Перегнать» или, если перевели сами, «Перегнано вручную»"
+        "«Перегнать» или, если перевели сами, «Перегнано вручную»".to_string()
     };
     Some(ManualRecord {
         key: ManualRecord::key_of(RecordKind::UsdtReturn, &key),
@@ -66,8 +71,12 @@ fn usdt_record(d: &Deal, part: &UsdtReturn) -> Option<ManualRecord> {
         deal_id: id.clone(),
         venue: v.clone(),
         // Решение 164: человеческий текст записи (тот же уходит в Telegram зеркалом экрана).
-        text: hu::Msg::new(hu::STOP, "USDT не вернулись на биржу")
-            .line(format!("{} {}", hu::usd(*amount), hu::route(v, to)))
+        text: hu::Msg::new(hu::STOP, format!("{unit} не вернулись на биржу"))
+            .line(format!(
+                "{} {}",
+                hu::amount(*amount, &unit),
+                hu::route(v, to)
+            ))
             .kv("Лежат на", hu::venue(v))
             .reason(why)
             .todo(todo)
@@ -84,12 +93,12 @@ fn usdt_record(d: &Deal, part: &UsdtReturn) -> Option<ManualRecord> {
                     deal_id: key.clone(),
                 },
                 format!(
-                    "Перегнать USDT сделки {id} с {v} на {to}? Сумма — {sum} (выручка этой части; свободно меньше — перегон не отправится). Если причина — «исход неизвестен» или «вывод мог уйти», сначала проверьте обе площадки: перевод мог уже уйти."
+                    "Перегнать {unit} сделки {id} с {v} на {to}? Сумма — {sum} (выручка этой части; свободно меньше — перегон не отправится). Если причина — «исход неизвестен» или «вывод мог уйти», сначала проверьте обе площадки: перевод мог уже уйти."
                 ),
                 block,
                 false,
             ),
-            super::manual_usdt_credit::button(&key, id, (v, to), sum),
+            super::manual_usdt_credit::button(&key, id, (v, to), sum, &unit),
         ],
     })
 }

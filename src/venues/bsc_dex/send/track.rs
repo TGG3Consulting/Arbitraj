@@ -31,6 +31,7 @@ use super::super::node::rpc;
 use super::cancel;
 use super::receipt;
 pub use super::receipt::Receipt;
+use super::track_look::Look;
 use super::track_util::{Quiet, heads_rx, landed, next_head};
 pub use super::track_util::{Tracked, Watch};
 
@@ -58,15 +59,11 @@ pub async fn resolve(w: Watch) -> Tracked {
         let Some(head) = next_head(&mut rx, &w.cfg, &mut quiet).await else {
             continue;
         };
-        match receipt::find(ctx, &ours).await {
-            Ok(Some((i, r))) => return landed(&w, &ours, i, r),
-            Ok(None) => quiet.ok("receipt").await,
-            Err(e) => {
-                quiet
-                    .warn("receipt", format!("квитанция не прочитана: {}", e.message))
-                    .await;
-                continue;
-            }
+        // Недобранная глубина денежного круга — «ждём», не сбой (send/track_look.rs).
+        match super::track_look::look(ctx, &ours, &mut quiet).await {
+            Look::Landed(i, r) => return landed(&w, &ours, i, r),
+            Look::Absent => {}
+            Look::Again => continue,
         }
         if let Some(at) = taken_at {
             // Nonce занят, своей квитанции нет: узел знает нашу транзакцию в блоке — ждём квитанцию дальше.

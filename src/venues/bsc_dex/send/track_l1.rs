@@ -53,6 +53,7 @@ use super::super::node::heads::Head;
 use super::super::node::rpc;
 use super::drop_wait::DropWait;
 use super::receipt;
+use super::track_look::Look;
 use super::track_util::{Quiet, Tracked, Watch, heads_rx, landed};
 
 /// Ждёт итога без отмен (см. шапку). Принимает: что отслеживается, окно send.drop_wait_ms и порог возраста блока
@@ -83,14 +84,11 @@ pub async fn resolve(w: Watch, wait: DropWait) -> Tracked {
         if start.head.is_none() && head > 0 {
             start.head = Some((head, now_ms()));
         }
-        match receipt::find(ctx, &ours).await {
-            Ok(Some((i, r))) => return landed(&w, &ours, i, r),
-            Ok(None) => quiet.ok("receipt").await,
-            Err(e) => {
-                let why = format!("квитанция не прочитана: {}", e.message);
-                quiet.warn("receipt", why).await;
-                continue;
-            }
+        // Недобранная глубина денежного круга — «ждём», не сбой (send/track_look.rs).
+        match super::track_look::look(ctx, &ours, &mut quiet).await {
+            Look::Landed(i, r) => return landed(&w, &ours, i, r),
+            Look::Absent => {}
+            Look::Again => continue,
         }
         if started.elapsed() < window {
             continue;
@@ -119,14 +117,11 @@ pub async fn resolve(w: Watch, wait: DropWait) -> Tracked {
                 continue;
             }
         };
-        match receipt::find(ctx, &ours).await {
-            Ok(Some((i, r))) => return landed(&w, &ours, i, r),
-            Ok(None) => {}
-            Err(e) => {
-                let why = format!("квитанция не прочитана: {}", e.message);
-                quiet.warn("receipt", why).await;
-                continue;
-            }
+        // Недобранная глубина денежного круга — «ждём», не сбой (send/track_look.rs).
+        match super::track_look::look(ctx, &ours, &mut quiet).await {
+            Look::Landed(i, r) => return landed(&w, &ours, i, r),
+            Look::Absent => {}
+            Look::Again => continue,
         }
         let params = json!([w.from, block_tag(at)]);
         let count: U64 = match rpc::call(ctx, "eth_getTransactionCount", params).await {

@@ -19,6 +19,7 @@
 | `head_stall_text.rs` | Решение 282: текст уведомлений dex.node_stalled / dex.node_resumed (блок, время блока UTC, когда бот его увидел, секунды простоя) |
 | `call.rs` | eth_call к контракту с ABI-кодированием (alloy sol!); пачки — через Multicall3 или пачкой JSON-RPC |
 | `multicall.rs` | Multicall3.aggregate3 (dex.multicall3): пачка чтений одним eth_call, ответ каждого вызова отдельно |
+| `multicall_split.rs` | Пачка aggregate3 не влезла в предел газа eth_call узла («out of gas», reth/geth `--rpc.gascap`) — делится пополам до частей, которые влезают, на том же блоке; без настройки |
 | `failover.rs` | Резервный провайдер узла: сбой основного (связь, таймаут, 5xx, 429) — запрос на резервный, удержание bsc.node_backup_hold_s |
 | `abi.rs` | Описания ERC-20 для ABI |
 | `pace.rs` | Темп запросов к узлу HTTP (bsc.node_http_rps; пачка из N — N мест) через очередь queue.rs и правило шлюза на «превышен лимит» (429) |

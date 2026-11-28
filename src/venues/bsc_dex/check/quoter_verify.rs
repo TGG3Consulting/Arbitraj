@@ -115,6 +115,7 @@ pub async fn verify(
         Some(t) => quoter_amount::Amount {
             usd: t.usd,
             physical_input:None,
+            shallow: false,
             source: format!("верхняя точка лесенки влияния крючка ({} USDT)", t.usd),
         },
         None => match quoter_amount::side_usd(p, e, usdt_dec, side) {
@@ -145,6 +146,12 @@ pub async fn verify(
     if emptiness::empty(fresh) {
         return Verdict::Fail(plain(emptiness::EMPTY));
     }
+    // Аудит 28.11.2026, п. 3: мелкая сторона — доля суммы, которую сторона пропускает целиком, заново по состоянию на H
+    // (check/quoter_shallow.rs): сумма по памяти у края карты тиков после сдвига цены к H выходила за карту.
+    let (amount, a) = match super::quoter_shallow::at_head(&p.ctx, fresh, side, amount, a) {
+        Ok(v) => v,
+        Err(why) => return Verdict::Fail(plain(why)),
+    };
     let (token_in, amount) = match side {
         Side::Buy => (fresh.usdt, amount),
         // Верхняя точка лесенки продажи — уже монеты (вход пула продажи).

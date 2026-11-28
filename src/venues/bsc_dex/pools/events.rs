@@ -300,5 +300,17 @@ pub fn apply(e: &mut Entry, log: &Log) -> Applied {
         e.synced_log = log.log_index;
         e.pool.received_at = chrono::Utc::now();
     }
+    // Аудит 28.11.2026, п. 7: лог, разобранный и не меняющий нужное состояние (Ignored — например SwapFee с нулевыми
+    // добавками у Algebra Integral / Hydrex), тоже учтён памятью: состояние верно и сразу после него. Раньше позиция
+    // памяти оставалась на прошлом событии, и доказательство «память неверна» (check/memory_proof.rs,
+    // Entry::has_applied) считало такой лог пропущенным — «событие пула … есть у узла, память его не применила» и лишнее
+    // полное перечитывание. Блок пула и отправка ядру — как раньше (только у Updated / Bins).
+    // Только вперёд: лог, уже покрытый памятью (в том числе полным чтением блока — synced_log = None), позицию не трогает.
+    if let (Some(b), Some(i), Applied::Ignored) = (log.block_number, log.log_index, &r)
+        && !e.has_applied(b, i)
+    {
+        e.synced_block = b;
+        e.synced_log = Some(i);
+    }
     r
 }

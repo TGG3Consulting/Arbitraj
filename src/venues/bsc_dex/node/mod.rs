@@ -23,6 +23,7 @@ pub mod heads;
 pub mod jsonrpc;
 pub mod log_filter;
 pub mod multicall;
+pub mod multicall_split;
 pub mod op_fees;
 pub mod pace;
 pub mod prefetch;

@@ -4180,6 +4180,15 @@ rationale = "После размещения модуля, открытия кл
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]
+name = "zeroex.quote_age_ms"
+area = "Venue eth_dex"
+unit = "мс"
+value = "30000"
+source = "src/venues/bsc_dex/keyed_price/firm/ethereum.rs; https://ethereum.org/en/developers/docs/blocks/#block-time"
+rationale = "Равно прежнему сроку через feed.stale_after_ms = 30000 на eth_dex (два слота по 12 с плюс 6 с) — поведение не меняется. Число не из замера срока жизни заявок 0x."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
 name = "zeroex.gas_budget_native"
 area = "Venue eth_dex"
 unit = "ETH"

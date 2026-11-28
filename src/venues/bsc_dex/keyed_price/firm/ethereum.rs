@@ -93,19 +93,24 @@ pub(in crate::venues::bsc_dex::keyed_price) async fn admit(
     if src.number.to::<u64>() != height || height > latest.number.to::<u64>() {
         return Err(bad(ctx, "0x: не подтверждён исходный блок"));
     }
-    let age = ctx.int("feed.stale_after_ms")?;
-    let expiry = src
+    // Срок заявки — в миллисекундах от времени исходного блока (zeroex.quote_age_ms — отдельная свежесть RFQ-заявки,
+    // а не порог головы узла feed.stale_after_ms). Модуль сравнивает срок с block.timestamp в секундах, поэтому в
+    // контракт уходит целая секунда вниз — не позже срока в миллисекундах.
+    let age = ctx.int("zeroex.quote_age_ms")?;
+    let expiry_ms = src
         .timestamp
         .to::<u64>()
-        .checked_add(age / 1000)
+        .checked_mul(1000)
+        .and_then(|t| t.checked_add(age))
         .ok_or_else(|| bad(ctx, "Некорректный срок котировки 0x"))?;
+    let expiry = expiry_ms / 1000;
     let minimum = data["minBuyAmount"]
         .as_str()
         .and_then(|x| x.parse::<U256>().ok())
         .filter(|v| *v >= t.minimum)
         .ok_or_else(|| bad(ctx, "0x: не подтверждён минимум"))?;
-    if !zeroex::current(expiry) {
-        return Err(ctx.err(ErrorCode::NoRoute, "0x: данные котировки устарели"));
+    if !zeroex::current_ms(expiry_ms) || !zeroex::current(expiry) {
+        return Err(ctx.err(ErrorCode::NoRoute, "0x: данные котировки устарели (zeroex.quote_age_ms)"));
     }
     zeroex::verify(ctx, &latest.selector(), module, settler).await?;
     let action: Bytes = zeroex::receipt::IWallet::settleCall {

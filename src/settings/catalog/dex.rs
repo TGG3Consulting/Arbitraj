@@ -278,6 +278,7 @@ pub static DEX: &[SettingDef] = &[
     d("Tokenlon PMM", "tokenlon.trading", K::Bool, L::None, "да/нет", V, "Допуск заявок Tokenlon к выбору по чистой прибыли на Ethereum.").optional().dex_venue(),
     d("0x", "zeroex.wallet", K::Address, L::None, "адрес", V, "Общий проверенный модуль оплаты 0x Ethereum. Адрес сохраняется после подтверждённого размещения.").optional().dex_venue(),
     d("0x", "zeroex.gas_budget_native", K::Decimal, L::Positive, "ETH", V, "Максимальная стоимость исполнения одной подтверждённой заявки 0x Ethereum с учётом измеренного газа.").optional().dex_venue(),
+    d("0x", "zeroex.quote_age_ms", K::Integer, L::Positive, "мс", V, "Свежесть индивидуальной заявки 0x Ethereum: срок = время исходного блока заявки + столько мс (считается в мс; в модуль уходит целая секунда вниз). Отдельно от feed.stale_after_ms (порог головы узла). Не задана — индивидуальная заявка 0x не допускается.").optional().dex_venue(),
     d("0x", "zeroex.trading", K::Bool, L::None, "да/нет", V, "Допустить 0x Ethereum к сравнению после явного разрешения заявки выбранным кошельком.").optional().dex_venue(),
     d("0x", "zeroex.settler_registry", K::Text, L::None, "контракты и хеши", V, "Прокси и хеш кода реестра 0x, адрес и хеш реализации EIP-1967. Проверяются текущий и предыдущий Settler функции 2.").optional().dex_venue(),
     d("0x", "zeroex.firm_target", K::Text, L::None, "адрес и хеш", V, "Адрес и keccak256 кода конечного контракта индивидуальной заявки. Обе величины проверяются перед симуляцией.").optional().dex_venue(),

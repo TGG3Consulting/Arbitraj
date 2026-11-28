@@ -139,6 +139,34 @@ pub async fn plan_tip(ctx: &Ctx, wei: U256, with_tip: bool) -> GatewayResult<(De
     Ok((tip, tip_gas))
 }
 
+/// Аудит 28.11.2026 (rest_18, F): то же, что plan_tip, плюс надбавка OP Stack (Base: L1 data fee и operator fee)
+/// отдельной транзакции перевода чаевых — GasPrice::extra(газ перевода, 1), как quote/vista_cash.rs. На BSC (legacy)
+/// и при модели без надбавки extra = 0 — итог как plan_tip. Принимает: окружение, снимок цены газа (тот же, что у
+/// счёта обмена), цену газа, шлёт ли форма чаевые. Возвращает: (чаевые, газ перевода с надбавкой). Ошибки: как
+/// plan_tip; StaleData — нет тарифа Base; BadResponse — число.
+pub async fn plan_tip_extra(
+    ctx: &Ctx,
+    fees: &super::super::quote::gas::GasPrice,
+    wei: U256,
+    with_tip: bool,
+) -> GatewayResult<(Decimal, Decimal)> {
+    let (tip, tip_gas) = plan_tip(ctx, wei, with_tip).await?;
+    if tip.is_zero() || tip_gas.is_zero() {
+        return Ok((tip, tip_gas));
+    }
+    let Some(units) = send::tip_gas::planned_units(ctx).await? else {
+        return Ok((tip, tip_gas));
+    };
+    let extra = fees.extra(ctx, units, 1)?;
+    let add = num::to_decimal(extra, num::BNB_DECIMALS).ok_or_else(|| {
+        ctx.err(
+            ErrorCode::BadResponse,
+            "надбавка Base перевода чаевых не помещается в Decimal",
+        )
+    })?;
+    Ok((tip, tip_gas + add))
+}
+
 /// Чистая прибыль по симуляции. Принимает: выход и вход (базовая), газ транзакции с ценой (решение 437 (2):
 /// exec/cycle_gas.rs Bill — legacy: газ симуляции × цена; eip1559_l1: газ_L2 × (база + чаевые) + газ_L1 × база), курсы,
 /// шлёт ли форма исполнения чаевые канала (исполнитель — да, бандл — нет; plan_tip).
@@ -194,7 +222,7 @@ pub(super) async fn funded_net(
     with_tip: bool,
 ) -> GatewayResult<(Decimal, Rates, Decimal)> {
     let ctx = &q.ctx;
-    let (tip, tip_gas) = plan_tip(ctx, bill.price(), with_tip).await?;
+    let (tip, tip_gas) = plan_tip_extra(ctx, &q.gas, bill.price(), with_tip).await?;
     let gas = num::to_decimal(bill.wei(), num::BNB_DECIMALS)
         .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "газ симуляции не в Decimal"))?;
     let r = super::super::quote::cycle_cost::paid_rates(q, base, gas + tip + tip_gas, r)?;

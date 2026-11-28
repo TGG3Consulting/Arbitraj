@@ -125,7 +125,8 @@ pub async fn trade(
     let known = conds.as_ref().map(|k| &k.known).filter(|k| !k.is_empty());
     let (bill, tips) = tip_cycle::choose(q, bill, (out, req.input), &r, &legs, known).await?;
     // Исполнитель — одна транзакция с чаевыми (txs::send ниже): чаевые и газ их перевода — в проверке.
-    let (_,r,floor)=cycle_steps::funded_net(q,base,(out,req.input),&bill,r,true).await?;
+    // Аудит 28.11.2026 (F): тот же снимок цены газа (fee_quote), что у счёта обмена, — и для надбавки перевода чаевых.
+    let (_,r,floor)=cycle_steps::funded_net(&fee_quote,base,(out,req.input),&bill,r,true).await?;
     if crate::settings::cycle_cash::read(&ctx.settings,ctx.place.id).map_err(|why|ctx.err(ErrorCode::NotConfigured,why))?
         .is_some_and(|p|p.token==base && Some(base)!=q.tokens.usdt(ctx).ok()) {
         let minimum=super::super::quote::direct::ceil_units(floor,dec).ok_or_else(||ctx.err(ErrorCode::BadResponse,format!("Минимальная выплата {} вне пределов",super::super::labels::quote(ctx))))?;

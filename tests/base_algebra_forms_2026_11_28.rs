@@ -16,7 +16,7 @@ use alloy_primitives::{Address, B256, Bytes, U256};
 use arb::venues::bsc_dex::{
     math::swap_algebra::{self, AlgebraState, NextTick},
     pools::{
-        base_plugin_direct::template,
+        base_plugin_direct::{swap_fee as direct_fee, template},
         load_algebra_integral::window,
         nami_fee::{Params, swap_fee},
         nami_forms::{anti_sniper_off, parse},

@@ -158,8 +158,8 @@ pub(in crate::venues::bsc_dex) fn with_native_fact(
             .err(
                 ErrorCode::OutcomeUnknown,
                 format!(
-                    "Обмен в блоке, tx {}, но суммы не переводятся в числа: монет {coins_u} (decimals {coin_dec}), USDT {usdt_u} (decimals {usdt_dec}), газ {:?}",
-                    d.chain.hash, d.chain.gas_bnb
+                    "Обмен в блоке, tx {}, но суммы не переводятся в числа: монет {coins_u} (decimals {coin_dec}), расчётной монеты {:#x} {usdt_u} (decimals {usdt_dec}), газ {:?}",
+                    d.chain.hash, if req.side == Side::Buy { tin } else { tout }, d.chain.gas_bnb
                 ),
             )
             .with_tx(d.chain));

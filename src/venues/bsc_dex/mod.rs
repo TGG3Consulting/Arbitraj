@@ -54,6 +54,7 @@ pub mod math;
 pub mod node;
 pub mod num;
 pub mod parts;
+pub mod place_label;
 pub mod parts_wallet;
 pub mod pools;
 pub mod quote;

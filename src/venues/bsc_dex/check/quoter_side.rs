@@ -1,7 +1,8 @@
 //! Файл: venues/bsc_dex/check/quoter_side.rs
 //! Что делает: сверка с квотером по сторонам (решение 73) — части цикла check/quoter_cycle.rs: когда сторону без итога
 //! пора сверить по сигналу «пул готов» (side_ready: она стала глубокой или её пропускает сумма пробы — решение 393 — не ждать полного прохода dex.quoter_check_s),
-//! сменился ли итог стороны так, что стоит записать (changed), запись о смене (log_change).
+//! сменился ли итог стороны так, что стоит записать (changed), запись о смене (log_change); почему мелкая сторона не
+//! сверяется (shallow_skip — заметка стороны, аудит 28.11.2026, п. 8).
 //! Кто вызывает: check/quoter_cycle.rs.
 //! От чего зависит: quote/select.rs (deep_side), check/state.rs, pools/listen.rs (Pools), pools/progress.rs (reason_key).
 //! Настройки: через quote/select.rs — dex.min_pool_liquidity_usd, dex.depth_band_pct, dex.depth_hysteresis_pct.
@@ -38,14 +39,37 @@ pub fn side_ready(p: &Pools, r: &PoolRef) -> bool {
         q.side(s).is_none()
             && match select::deep_side(&p.ctx, &p.reg, &p.tokens, &e, dec, select::Need::Side(s)) {
                 Ok(None) => true,
-                Ok(Some(_)) => {
-                    !e.asleep
-                        && shallow_pick::admitted(&p.ctx, &p.reg, &p.tokens, dec, &e)
-                        && side_fit::side_usd(&p.ctx, &p.reg, &p.tokens, dec, &e, s).is_some()
-                }
+                Ok(Some(why)) => shallow_skip(p, &e, dec, s, &why).is_none(),
                 Err(_) => false,
             }
     })
+}
+
+/// Мелкая сторона (решение 393): сверяется ли она с квотером, а если нет — почему (аудит 28.11.2026, п. 8: раньше
+/// сторона оставалась без итога молча, и котировка писала только «сторона пула ещё не сверена с квотером» — тысячи
+/// повторов dex.router_graph без причины). Сверяется, если пул не спит, он в отборе своей пары (dex.shallow_pools_per_pair,
+/// quote/shallow_pick.rs admitted) и сторону целиком пропускает сумма пробы check.probe_usdt или её доля
+/// (quote/side_fit.rs side_usd). Принимает: пулы, запись, знаки USDT, сторону, причину мелкости (select::deep_side).
+/// Возвращает: None — сверять; Some(причина без итога сверки — заметка стороны, видна на экране и в котировке).
+/// Ошибок нет.
+pub fn shallow_skip(p: &Pools, e: &Entry, dec: u8, side: Side, why: &str) -> Option<String> {
+    if e.asleep {
+        return Some(select::ASLEEP.to_string());
+    }
+    if !shallow_pick::admitted(&p.ctx, &p.reg, &p.tokens, dec, e) {
+        return Some(format!(
+            "мелкая сторона без сверки ({why}): пул не в отборе мелких пулов своей пары — {} = {} (решение 393)",
+            shallow_pick::NAME,
+            shallow_pick::limit(&p.ctx)
+        ));
+    }
+    if side_fit::side_usd(&p.ctx, &p.reg, &p.tokens, dec, e, side).is_none() {
+        return Some(format!(
+            "мелкая сторона без сверки ({why}): ни check.probe_usdt, ни её доля 1/2, 1/4, … не проходит сторону целиком \
+             по локальной математике пула (решение 393)"
+        ));
+    }
+    None
 }
 
 /// Запись о смене итога стороны пула. Ошибок нет.

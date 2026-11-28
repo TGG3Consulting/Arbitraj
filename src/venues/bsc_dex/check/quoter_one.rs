@@ -18,7 +18,7 @@ use crate::storage::journal::Level;
 use super::super::pools::listen::Pools;
 use super::super::pools::progress::reason_key;
 use super::super::pools::registry::Entry;
-use super::super::quote::{select, shallow_pick, side_fit};
+use super::super::quote::select;
 use super::quoter_block::{self, Head};
 use super::quoter_pause;
 use super::quoter_sides::QuoterSides;
@@ -66,22 +66,20 @@ pub async fn one(p: &Pools, r: &PoolRef, first: &mut Option<Tally>) -> bool {
         // перепроверяется при задании именно этой настройки. Глубина — её настройки (pools/depth_book.rs).
         // Решение 393 (t178): мелкая сторона сверяется, если её пропускает сумма пробы (quote/side_fit.rs) и пул не
         // спит — она идёт в котировку (quote/select.rs), сверка с квотером ей обязательна.
-        let fits = |dec: u8| {
-            !e.asleep
-                && shallow_pick::admitted(&p.ctx, &p.reg, &p.tokens, dec, &e)
-                && side_fit::side_usd(&p.ctx, &p.reg, &p.tokens, dec, &e, side).is_some()
+        // Аудит 28.11.2026, п. 8: мелкая сторона без сверки — с причиной в заметке стороны (экран «Монеты», котировка
+        // quote/select.rs), а не молча.
+        let skip = match &deep {
+            Ok((Some(why), dec)) => super::quoter_side::shallow_skip(p, &e, *dec, side, why),
+            _ => None,
         };
         let v = match deep {
-            Ok((None, dec)) => verify(p, &e, (&mut head, &mut reprobed), dec, side).await,
-            Ok((Some(_), dec)) if fits(dec) => {
-                verify(p, &e, (&mut head, &mut reprobed), dec, side).await
-            }
-            Ok((Some(_), _)) => {
+            Ok((_, _)) if skip.is_some() => {
                 now.set(side, None);
                 now.set_wait(side, None);
-                now.set_note(side, None);
+                now.set_note(side, skip);
                 continue;
             }
+            Ok((_, dec)) => verify(p, &e, (&mut head, &mut reprobed), dec, side).await,
             Err(why) => Verdict::Fail((
                 why,
                 super::super::pools::depth_book::missing_setting(&p.ctx),

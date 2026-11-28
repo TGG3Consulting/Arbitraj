@@ -46,6 +46,10 @@ pub struct Amount {
     pub usd: Decimal,
     pub source: String,
     pub physical_input: Option<alloy_primitives::U256>,
+    /// Решение 393, аудит 28.11.2026 (п. 3): сумма мелкой стороны — «наибольшая доля суммы пробы, которую сторона
+    /// пропускает целиком» по ПАМЯТИ пула; сверка выбирает её заново по состоянию на блоке сверки H
+    /// (check/quoter_verify.rs), иначе сдвиг цены между памятью и H выводил сумму у края карты за неё.
+    pub shallow: bool,
 }
 
 /// Наибольший money.max_per_trade_usd среди направлений с DEX (см. шапку). Принимает: хранилище, id DEX, биржи
@@ -147,12 +151,14 @@ pub fn pick(max: Decimal, depth: Decimal) -> Amount {
         Amount {
             usd: depth,
             physical_input: None,
+            shallow: false,
             source: format!("ликвидность стороны в полосе {depth} USDT < максимума {max} ({MAX})"),
         }
     } else {
         Amount {
             usd: max,
             physical_input: None,
+            shallow: false,
             source: format!("наш максимум {max} USDT ({MAX}), ликвидность стороны {depth} USDT"),
         }
     }
@@ -177,6 +183,7 @@ pub fn side_usd(p: &Pools, e: &Entry, usdt_dec: u8, side: Side) -> Result<Amount
         return Ok(Amount {
             usd: v,
             physical_input: None,
+            shallow: false,
             source: format!("check.probe_usdt {v} USDT (пул с крючком B/C)"),
         });
     }
@@ -209,12 +216,13 @@ pub fn side_usd(p: &Pools, e: &Entry, usdt_dec: u8, side: Side) -> Result<Amount
             let cap=super::super::quote::rate::from_usdt(&p.ctx,&p.reg,usdt,s.cash,units).map_err(|e|(e.message,e.setting))?;
             if super::super::quote::brokerbot_size::one(e,side,cap)==Some(raw) {
                 let input=if side==Side::Buy {raw} else {alloy_primitives::U256::ONE};
-                return Ok(Amount {usd:ceiling,physical_input:Some(input),source:format!("предел для сверки одной целой акции, вход {input} атомов")});
+                return Ok(Amount {usd:ceiling,physical_input:Some(input),shallow:false,source:format!("предел для сверки одной целой акции, вход {input} атомов")});
             }
         }
         return Ok(Amount {
             usd: usd.min(max),
             physical_input: None,
+            shallow: true,
             source: format!(
                 "мелкая сторона (в полосе {depth} USDT): сумма пробы, которую сторона пропускает целиком, {usd} USDT (решение 393)"
             ),

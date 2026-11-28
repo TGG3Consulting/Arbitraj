@@ -10,7 +10,7 @@
 //! Перенесено из quote/quoter.rs (compare) решением 261.
 //! Кто вызывает: check/quoter_verify.rs.
 //! От чего зависит: quote/quoter.rs, quote/quoter_extra.rs, quote/pool_quote.rs, quote/emptiness.rs,
-//! quote/quoter_revert.rs, node/call.rs (block_tag).
+//! quote/quoter_revert.rs, node/call.rs (block_tag), quote/v2_pair_quote.rs (on), quote/v2_pair_sim.rs (over_reserve).
 //! Настройки: dex.quoter_max_diff_pct [bsc_dex]; через вызываемые — dex.quoter / dex.router [вид пула].
 
 use alloy_primitives::{Address, U256};
@@ -22,7 +22,9 @@ use super::super::ctx::Ctx;
 use super::super::node::call;
 use super::super::pools::registry::Entry;
 use super::super::quote::quoter::Judged;
-use super::super::quote::{emptiness, pool_quote, quoter, quoter_extra, quoter_revert};
+use super::super::quote::{
+    emptiness, pool_quote, quoter, quoter_extra, quoter_revert, v2_pair_quote, v2_pair_sim,
+};
 use super::quoter_block::NOT_CHECKED;
 
 /// Начало причины паузы стороны: расхождение с квотером на одном блоке (по ней — алерты, check/quoter_pause.rs).
@@ -103,6 +105,15 @@ pub async fn compare(
     let local = pool_quote::swap(ctx, e, token_in, true, amount)?;
     if !local.complete {
         return Ok(Cmp::Fail(emptiness::short(emptiness::SHORT_LOCAL)));
+    }
+    // Аудит 28.11.2026, п. 6: пара V2-форка без роутера сверяется переводом входа ИЗ самой пары
+    // (quote/v2_pair_quote.rs) — сумма не меньше её резерва входа сверке недоступна: честная причина класса «не хватает
+    // ликвидности на сумму сверки», а не «сверка не собрана».
+    if v2_pair_quote::on(e)
+        && let Some(why) =
+            v2_pair_sim::over_reserve(&e.pool.state, token_in == e.pool.token0, amount)
+    {
+        return Ok(Cmp::Fail(emptiness::short(&why)));
     }
     let tag = call::block_tag(block);
     // Решение «122 (Infinity Stable, ответы)»: у Infinity Stable ещё get_dy крючка — параллельно, на том же блоке.

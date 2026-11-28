@@ -7,6 +7,7 @@
 //! пары V2 пишет резервы = балансы); «отдала» сравнивается с формулой V2 по резервам после sync на «дошло» с нашей
 //! комиссией в пределах dex.quoter_max_diff_pct. Налог монеты сюда не входит по построению: «дошло» уже после налога
 //! перевода входа, «отдала» — до налога перевода выхода (его меряет проба налогов, check/probe.rs).
+//! Аудит 28.11.2026, п. 6: over_reserve — сумма сверки не меньше резерва входа пары (check/quoter_compare.rs, до симуляции).
 //! Чистые функции — проверяются тестом на записанных симуляциях (tests/data/v2_executor_balance_2026-11-15).
 //! Кто вызывает: quote/v2_pair_quote.rs (out_at), quote/v2_pair_probe.rs (coin_transfer), тесты.
 //! От чего зависит: check/simulate.rs (CallResult), math/v2.rs, pools/abi_v2v3.rs, quote/v2_pair_calls.rs (CALLS).
@@ -14,6 +15,8 @@
 
 use alloy::sol_types::{Revert, SolCall, SolError};
 use alloy_primitives::U256;
+
+use crate::core::types::PoolState;
 use rust_decimal::Decimal;
 
 use super::super::check::simulate::CallResult;
@@ -132,4 +135,24 @@ pub fn judge(
         expected,
         received,
     }
+}
+
+/// Аудит 28.11.2026, п. 6: сумма сверки не меньше резерва входа пары. Источник входа сверки через исполнитель — сама пара
+/// (вызов 1 quote/v2_pair_calls.rs: пара переводит вход исполнителю), больше своего баланса она не отдаст — перевод
+/// откатывается («ERC20: transfer amount exceeds balance», живой Base 28.11.2026: baseswap, squadswap, x7-finance,
+/// omni-exchange-v2), и причина выглядела как «сверка не собрана». Сравнение с резервом getReserves (не больше баланса у
+/// пары V2 после sync) — строже баланса: при сумме, равной резерву, после sync резерв входа 0 и обмен невозможен.
+/// Принимает: состояние пула на блоке сверки, вход — token0 ли, сумму. Возвращает: причину или None (сумма меньше
+/// резерва; пул не пара V2 — проверки нет). Ошибок нет.
+pub fn over_reserve(state: &PoolState, zero_in: bool, amount: U256) -> Option<String> {
+    let PoolState::V2 { reserve0, reserve1 } = state else {
+        return None;
+    };
+    let r = if zero_in { *reserve0 } else { *reserve1 };
+    (amount >= r).then(|| {
+        format!(
+            "сумма сверки {amount} не меньше резерва входа пары {r} — источник входа сверки через исполнитель сама пара, \
+             больше резерва она не отдаст (решение 280)"
+        )
+    })
 }

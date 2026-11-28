@@ -49,6 +49,7 @@ pub mod quoter_memory_fix;
 pub mod quoter_one;
 pub mod quoter_pause;
 pub mod quoter_reprobe;
+pub mod quoter_shallow;
 pub mod quoter_side;
 pub mod quoter_sides;
 pub mod quoter_tally;

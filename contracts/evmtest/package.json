@@ -15,6 +15,7 @@
     "solc-0.6.6": "npm:solc@0.6.6",
     "solc-0.8.10": "npm:solc@0.8.10",
     "solc-0.8.26": "npm:solc@0.8.26",
+    "solc-0.8.36": "npm:solc@^0.8.36",
     "solc-0.8.5": "npm:solc@^0.8.5"
   }
 }

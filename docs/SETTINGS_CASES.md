@@ -7155,6 +7155,12 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Что ставить:** keccak256 развёрнутого кода токена FRIEND из config/first_run_dex.json (запись bunnyswap, Base): `0x358aa3e7ee950f58863c601550d37477d36b1dd76c1ce15342ac6649acf9caa8` — запись узла tests/data/first_run_dex_2026-11-26/base.json.
 - **Если не задана:** DEX BunnySwap не подключается (обязательная настройка вида, pools/families.rs), состояние рынка RabbitRouter не читается — котировки и сделки по нему нет.
 
+### `dex.ring_final_probe_ms`
+
+- **Кейс:** Аудит f9c83908, п. 9: пауза фоновой проверки финальности пар Ring (pools/ring_acceptance.rs final_known) была зашита — 12 с, «раз за слот Ethereum».
+- **Что ставить:** 12000 — слот Ethereum 12 с (https://ethereum.org/en/developers/docs/blocks/ — «every 12 seconds»); значение — в справочнике первого запуска (запись ring-exchange-ethereum).
+- **Если не задана:** финальный блок не читается в фоне: свежая пара Ring каждый раз сверяет свой канонический blockHash на узле (как до первого ответа о финальности) — допуск верный, но на одно чтение дольше.
+
 ### `dex.mint_nominal_reserve_hashes`
 
 - **Кейс:** При прямом выпуске и погашении Mint Club кошелёк полагается на номинальное движение проверенного WETH. Одинаковый тикер у другого контракта этого свойства не подтверждает.

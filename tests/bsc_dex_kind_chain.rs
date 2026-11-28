@@ -67,3 +67,54 @@ fn find_hash(v: &Value, addr: &str) -> Option<Value> {
         _ => None,
     }
 }
+
+/// Аудит f9c83908, п. 9: уровни комиссии getPair(a, b, fee) Bundles / Antfarm в справочнике (dex.v3_fee_tiers) —
+/// уровни записанной фабрики Bundles и все уровни зарегистрированных пар Antfarm (архивы узла Ethereum); комиссия
+/// пары Ring — dex.v2_fee_pct 0,3 % (= прежние 3000 пипсов).
+#[test]
+fn bundles_and_antfarm_tiers_match_recorded_factories() {
+    let dir: Value = serde_json::from_str(include_str!("../config/first_run_dex.json")).unwrap();
+    let row = |kind: &str| -> &Value {
+        dir.as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["settings"]["dex.kind"] == kind)
+            .unwrap()
+    };
+    let tiers = |kind: &str| -> Vec<u64> {
+        row(kind)["settings"]["dex.v3_fee_tiers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().parse().unwrap())
+            .collect()
+    };
+    let gz =
+        |b: &[u8]| -> Value { serde_json::from_reader(flate2::read::GzDecoder::new(b)).unwrap() };
+    let bundles = gz(include_bytes!(
+        "data/first_run_dex_2026-11-26/bundles_ethereum_directory.json.gz"
+    ));
+    let recorded: Vec<u64> = bundles["fees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap())
+        .collect();
+    assert_eq!(tiers("bundles_swap_v5"), recorded);
+    let antfarm = gz(include_bytes!(
+        "data/first_run_dex_2026-11-26/antfarm_ethereum_registry.json.gz"
+    ));
+    let listed = tiers("antfarm");
+    for p in antfarm["pairs"].as_array().unwrap() {
+        assert!(
+            listed.contains(&p["fee"].as_u64().unwrap()),
+            "{}",
+            p["pair"]
+        );
+    }
+    assert_eq!(row("ring_few_v2")["settings"]["dex.v2_fee_pct"], "0.3");
+    assert_eq!(
+        row("ring_few_v2")["settings"]["dex.ring_final_probe_ms"],
+        12000
+    );
+}

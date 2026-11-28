@@ -73,6 +73,8 @@ HTTP с двумя сроками (решение 63) — tests/http_body_read.r
 size.max_evals; пыль; точность вывода. Полный costs::evaluate на записях не собирается: нет записей ставки taker, цены газа,
 стакана BNB и σ. Записей WFI и DEOD нет — кейс повторён на CAKE.
 
+Снятие запрета пула (аудит settle-node п. 9) — tests/bsc_dex_unban.rs: ban → unban очищает снимок и Snap.banned; повторный запрет — снова впервые.
+
 Значения из общей области (аудит settle-node п. 8) — tests/bsc_dex_connection_inherit.rs: у base_dex без своего значения — в списке со значением всей системы; своё и local_only — нет.
 
 Ошибки узла площадки (аудит settle-node п. 6, 7) — tests/bsc_dex_error_venue.rs: base_dex, узел-петля; ошибка разбора eth_call — площадка base_dex и «узел base (HTTP)»; у bsc_dex текст прежний.

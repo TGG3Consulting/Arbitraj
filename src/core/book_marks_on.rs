@@ -37,9 +37,19 @@ const GAP: &str = "venue.book_stale_ms";
 /// 238). Принимает: ядро. Ошибок нет (не задана — «нет»).
 pub fn refresh(core: &Core) {
     let s = &core.inner.deps.settings;
-    let on = NAMES
-        .iter()
-        .any(|n| s.flag(n, At::default()).unwrap_or(false));
+    // Аудит Base/Ethereum: signal.dex_event_skip_hold читается по площадке DEX (signal.rs read_at) — признак включён,
+    // если «да» у всей системы или у любой площадки DEX.
+    let dexes = super::chain::dexes(core);
+    let on = NAMES.iter().any(|n| {
+        s.flag(n, At::default()).unwrap_or(false)
+            || dexes.iter().any(|v| {
+                let at = At {
+                    venue: Some(&v.0),
+                    coin: None,
+                };
+                s.flag(n, at).unwrap_or(false)
+            })
+    });
     let gaps: HashMap<VenueId, u64> = if on {
         rd(&core.inner.kinds)
             .iter()

@@ -3,7 +3,7 @@ on:
   push:
     branches: ["claude/probe-base-algebra"]
 permissions:
-  contents: read
+  contents: write
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -17,8 +17,11 @@ jobs:
         run: |
           mkdir -p out
           python3 scripts/probe_base_algebra.py out > /dev/null
-      - uses: actions/upload-artifact@v4
+      - name: Publish output to branch
         if: always()
-        with:
-          name: probe
-          path: out
+        run: |
+          cd out
+          git init -q -b out
+          git config user.name probe; git config user.email probe@localhost
+          git add -A; git commit -qm "probe output ${GITHUB_RUN_ID}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" out:refs/heads/claude/probe-base-algebra-out

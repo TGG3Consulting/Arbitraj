@@ -1,5 +1,5 @@
 //! Bancor PoolCollection v12, pinned source 97d7905b, _processTrade and _processNetworkFee.
-use crate::venues::bsc_dex::math::full_math::mul_div;
+use crate::gateway::full_math::mul_div;
 use alloy_primitives::{Address, U256};
 use serde::{Deserialize, Serialize};
 
@@ -132,7 +132,7 @@ impl BancorState {
     }
     /// Minimal input for a by-source wire. Bancor by-target applies a different rounding rule.
     pub fn input_for_forward(&self, input: Address, desired: U256, exempt: bool) -> Option<Fill> {
-        use crate::venues::bsc_dex::math::full_math::mul_div_up;
+        use crate::gateway::full_math::mul_div_up;
         let i = self.side(input)?;
         let ppm = U256::from(PPM);
         let mut n = desired;

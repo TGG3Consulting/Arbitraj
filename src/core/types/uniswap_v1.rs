@@ -107,7 +107,7 @@ impl UniswapV1State {
 
     /// Two successive fee-free constant-product curves compose to one curve. Used only for band depth.
     pub fn band_reserves(&self, source: Address) -> Option<(U256, U256)> {
-        use crate::venues::bsc_dex::math::full_math::mul_div;
+        use crate::gateway::full_math::mul_div;
         let i = self.side(source)?;
         match (&self.markets[i], &self.markets[1 - i]) {
             (Some(a), None) => Some((a.erc20, a.eth)),
@@ -125,7 +125,7 @@ impl UniswapV1State {
 
     /// Mid-price conversion for the depth selector, before pool fees and price impact.
     pub fn spot(&self, source: Address, amount: U256) -> Option<U256> {
-        use crate::venues::bsc_dex::math::full_math::mul_div;
+        use crate::gateway::full_math::mul_div;
         let i = self.side(source)?;
         match (&self.markets[i], &self.markets[1 - i]) {
             (Some(a), Some(b)) => {

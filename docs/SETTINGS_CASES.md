@@ -3970,6 +3970,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** да — расчёт: время зачисления (core/transit.rs).
 - **Связанные ключи:** profit.transit_manual_s.
 - **Статус:** в релизе 141619bc.
+- **Изменение (аудит ядра Base/Ethereum, 28.11.2026, ветка claude/settle-core-fix2):** у монеты не сети по умолчанию (Base, Ethereum) значение берётся из области площадки DEX этой сети (base_dex, eth_dex), если задано ровно там; не задано — из прежней области (площадка-получатель). Кейс: base_dex / eth_dex → bingx брали то же значение bingx, что подобрано по BSC. Что ставить: для base_dex / eth_dex — время зачисления переводов этой сети; не задавать — как раньше (src/core/transit_scope.rs).
 
 ### `profit.transit_manual_s`
 

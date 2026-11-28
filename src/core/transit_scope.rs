@@ -7,7 +7,9 @@
 //! умолчанию (BSC) — как раньше. История переводов уже ведётся по сети (transit_source.rs pair_mean).
 //! Кто вызывает: core/transit.rs (seconds_from; record — обрезка ряда тем же порогом), core/transit_source.rs (note — область в тексте хронологии).
 //! От чего зависит: core/chain.rs (dex_of_asset), settings (get_exact).
-//! Настройки: profit.transit_mode, profit.transit_manual_s, profit.transit_auto_after (только читает область).
+//! profit.transit_credit_s — то же правило, прежняя область — площадка-получатель (вызывающий передаёт её как `from`).
+//! Настройки: profit.transit_mode, profit.transit_manual_s, profit.transit_auto_after, profit.transit_credit_s (только
+//! читает область).
 
 use crate::core::types::{Asset, VenueId};
 use crate::settings::scope::Scope;

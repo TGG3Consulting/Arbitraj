@@ -32,7 +32,8 @@ pub enum StuckReason {
     Cancelled(String),
     /// Продано не всё — остаток.
     Partial(Decimal),
-    /// BNB на DEX: газ продажи не помещается сверх резерва (решение 62) — текст ошибки.
+    /// Монета газа на DEX (BNB в BSC; dex.gas_ticker): газ продажи не помещается сверх резерва (решение 62) — текст
+    /// ошибки. Заголовок с тикером газа — title_gas.
     GasReserve(String),
     /// Решение 413 (повторное ревью, Б-3): баланс биржи не прочитан — доля сделки по факту неизвестна, вслепую не
     /// продаём и не выводим — текст причины.
@@ -80,6 +81,26 @@ impl StuckReason {
             | StuckReason::Cancelled(e)
             | StuckReason::GasReserve(e)
             | StuckReason::NoFact(e) => format!("{}: {e}", self.title()),
+        }
+    }
+
+    /// Что делает: как title, но у GasReserve — тикер газа площадки (аудит 28.11.2026: dex.gas_ticker сети монеты,
+    /// core/gas_ticker.rs of_asset; None — «монеты газа»), а не всегда BNB. Принимает: тикер газа. Ошибок нет.
+    pub fn title_gas(&self, gas: Option<&str>) -> String {
+        match self {
+            StuckReason::GasReserve(_) => format!(
+                "газ продажи не помещается сверх резерва {}",
+                gas.unwrap_or("монеты газа")
+            ),
+            other => other.title().to_string(),
+        }
+    }
+
+    /// Что делает: как text, с заголовком title_gas. Принимает: тикер газа. Ошибок нет.
+    pub fn text_gas(&self, gas: Option<&str>) -> String {
+        match self {
+            StuckReason::GasReserve(e) => format!("{}: {e}", self.title_gas(gas)),
+            other => other.text(),
         }
     }
 }

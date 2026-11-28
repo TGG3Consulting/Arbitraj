@@ -13,7 +13,7 @@
 //! Решение 118 (Я-4): «вручную» = отправка с источника (profit.transit_manual_s[A]) + зачисление на получателе
 //! (profit.transit_credit_s[B], не задано — 0); история пары — не длиннее profit.transit_auto_after.
 //! Аудит 28.11.2026: у монеты не сети по умолчанию три настройки ниже — из области площадки DEX её сети, если заданы там
-//! (transit_scope.rs).
+//! (transit_scope.rs); profit.transit_credit_s — так же, прежняя область — площадка-получатель.
 //! Настройки: profit.transit_mode, profit.transit_manual_s, profit.transit_auto_after (по площадке-источнику),
 //! profit.transit_credit_s (по площадке-получателю, необязательная).
 
@@ -21,7 +21,6 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::core::types::{Asset, Direction, VenueId};
-use crate::settings::scope::Scope;
 use crate::storage::journal::Level;
 
 use super::engine::{Core, lk};
@@ -153,7 +152,8 @@ pub fn seconds_from(core: &Core, d: &Direction) -> Result<(Decimal, Source), Str
     let credit = s
         .integer_in(
             "profit.transit_credit_s",
-            &Scope::Venue(d.sell_on.0.clone()),
+            // Аудит 28.11.2026: то же правило сети, область по умолчанию — площадка-получатель (transit_scope.rs).
+            &super::transit_scope::scope(core, &d.asset, &d.sell_on, "profit.transit_credit_s"),
         )
         .map(Decimal::from)
         .unwrap_or_default();

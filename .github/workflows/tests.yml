@@ -446,6 +446,32 @@ jobs:
         run: node contracts/evmtest/prop_slot_version.mjs
       - name: РџСЂРѕРІРµСЂРєР° ABI РјР°СЂС€СЂСѓС‚Р° С‚СЂС‘С… СЃР±РѕСЂРѕРє Motoswap РїРѕ Р°СЂС…РёРІРЅРѕРјСѓ РєРѕРґСѓ
         run: node contracts/evmtest/motoswap_path_version.mjs
+  # T488-03: EVM-тест исполнителя (contracts/evmtest/run.mjs) — сверка contracts/out/ со сборкой и сценарии всех шагов,
+  # включая шаги v5 26–31 с официальным кодом протоколов; сборка Curve (Vyper 0.2.15) сверяется с vendor/curve-factory/build.
+  executor-evm:
+    if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: contracts/evmtest/package-lock.json
+      - run: npm ci --prefix contracts/evmtest --no-audit --no-fund
+      - name: EVM-тест исполнителя (run.mjs)
+        working-directory: contracts/evmtest
+        run: node run.mjs | tail -n 40
+      - name: Записи EVM-теста не разошлись с репозиторием
+        run: git diff --exit-code -- tests/data/executor_v5_evm_2026-11-28 tests/data/executor_v2_evm_2026-11-14
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Сборка Curve Vyper 0.2.15 = vendor/curve-factory/build
+        run: |
+          python -m venv "$RUNNER_TEMP/vy"
+          "$RUNNER_TEMP/vy/bin/pip" install --quiet vyper==0.2.15 "setuptools<70"
+          "$RUNNER_TEMP/vy/bin/python" -W ignore contracts/evmtest/curve_eth_build.py --check
   hanji-executor:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
     runs-on: ubuntu-latest

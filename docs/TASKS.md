@@ -6556,3 +6556,4 @@
 | T-POOLS-CHAIN-IDS | Сделано: номера сетей в pools — по справочнику (kind_chain.rs); dex.bunny_token_runtime_hash. После выкладки: задать dex.bunny_token_runtime_hash у DEX BunnySwap (Base) значением из «Первого запуска». |
 | T-POOLS-METRIC-CHAIN | Открыто: METRIC_CREATED_CHAIN (Arbitrum One) — перенести в машиночитаемый справочник развёртываний Arbitrum; до этого константа — факт исходника (Sourcify 42161). |
 | T-POOLS-FEE-TIERS | Сделано: уровни Bundles / Antfarm — dex.v3_fee_tiers; Ring — dex.v2_fee_pct и dex.ring_final_probe_ms. После выкладки (Ethereum): задать dex.v3_fee_tiers у Bundles и Antfarm, dex.ring_final_probe_ms у Ring из «Первого запуска». |
+| T-POOLS-CYCLE-CASH | Сделано: символ / знаки расчётного USDT — из профиля, связка моста — только в режиме моста. |

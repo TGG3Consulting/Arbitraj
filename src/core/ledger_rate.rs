@@ -45,7 +45,7 @@ pub async fn rate(core: &Core, venue: &VenueId, amount: Decimal) -> Result<Decim
         .filter(|(_, k)| *k == VenueKind::Cex)
         .map(|(v, _)| v.clone())
         .collect();
-    cex.sort();
+    cex.sort_by(|a, b| a.0.cmp(&b.0));
     let mut why = vec![];
     for c in &cex {
         match via(core, venue, c, amount).await {

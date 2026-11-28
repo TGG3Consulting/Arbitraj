@@ -52,7 +52,7 @@ async fn usdt_venue_is_identity_and_usdc_without_conversion_is_refused() {
         sum(&core, &[(bsc.clone(), amount), (bingx.clone(), amount)])
             .await
             .unwrap(),
-        amount * Decimal::TWO
+        amount * Decimal::from(2)
     );
     // Base в USDC: денежный круг не собран (нет dex.settlement_contract) — курса нет, не 1:1.
     let e = to_ledger(&core, &base, amount).await.unwrap_err();

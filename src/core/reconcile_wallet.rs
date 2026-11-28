@@ -136,7 +136,8 @@ pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &HashSet<String>,
         .iter()
         .map(|(k, p)| (k.clone(), p.wallet.clone(), p.venue.clone()))
         .collect();
-    lift.retain(&marked.iter().map(|(k, _, _)| k.clone()).collect());
+    let keys: HashSet<String> = marked.iter().map(|(k, _, _)| k.clone()).collect();
+    lift.retain(&keys);
     let n = need(core);
     for (id, wallet, venue) in marked {
         if !lift.round(&id, true, is_clean(&wallet, &venue, checked, all), n) {

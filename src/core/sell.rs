@@ -292,7 +292,7 @@ pub(super) async fn sell(
                 // Аудит Base/Ethereum: выручка ордера — в монете площадки продажи (quote_unit.rs).
                 .kv(
                     "Выручка",
-                    super::quote_unit::amount(core, v, r.filled_qty * r.avg_price),
+                    super::quote_unit::amount(core, &v, r.filled_qty * r.avg_price),
                 )
                 .id(&deal.id)
                 .render();
@@ -343,7 +343,7 @@ pub(super) async fn sell(
             if e.code == Some(ErrorCode::InsufficientBalance)
                 // Аудит Base/Ethereum: газовая монета — нативная монета сети монеты (тикер И адрес обёртки,
                 // native::is_native), а не любой токен с тикером газа.
-                && super::native::is_native(core, a) =>
+                && super::native::is_native(core, &a) =>
         {
             // Решение 235: у кнопки — алерт с точной причиной, не режим застрявшей монеты (там пороги убытка).
             if why == BUTTON {

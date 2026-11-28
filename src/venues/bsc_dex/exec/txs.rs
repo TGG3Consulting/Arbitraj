@@ -199,9 +199,10 @@ async fn send_with_gas(
     let sign = |nonce: u64, gas: u64, call: (TxKind, U256, Bytes)| {
         price.sign(ctx, &key, "Подпись транзакции", chain, nonce, gas, call)
     };
-    let oracle = (matches!(gas_source, GasSource::Node(_))
-        && super::super::send::gas_mode::read(ctx)?
-            == super::super::send::gas_mode::GasMode::OpStack)
+    // Плата L1 OP Stack — отдельное списание сети при любом источнике лимита газа (узел или замер Tokenlon): без неё
+    // gas_fund::ensure и резерв считались бы без L1 (аудит 28.11.2026).
+    let oracle = (super::super::send::gas_mode::read(ctx)?
+        == super::super::send::gas_mode::GasMode::OpStack)
         .then(|| super::super::node::op_fees::Oracle::read(ctx))
         .transpose()?;
     let extra = if let Some(oracle) = oracle {

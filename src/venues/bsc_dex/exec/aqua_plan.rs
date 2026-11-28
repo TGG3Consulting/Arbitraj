@@ -38,7 +38,7 @@ pub(in crate::venues::bsc_dex) fn terms(
         return Err(aqua::bad(ctx));
     }
     Ok(Terms {
-        chain: ctx.chain_id().ok_or_else(|| aqua::bad(ctx))?,
+        chain: crate::venues::bsc_dex::node::chain_id::chain_id(ctx)?,
         target,
         engine,
         maker: t.program.maker,

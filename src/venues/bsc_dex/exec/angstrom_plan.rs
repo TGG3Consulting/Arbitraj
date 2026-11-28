@@ -62,7 +62,7 @@ pub(in crate::venues::bsc_dex) async fn checked(
     let number = h.number.to::<u64>();
     let attestation = angstrom_feed::for_child(ctx, e.family.id, number).ok_or_else(|| bad(ctx))?;
     Ok(Terms {
-        chain: ctx.chain_id().ok_or_else(|| bad(ctx))?,
+        chain: crate::venues::bsc_dex::node::chain_id::chain_id(ctx)?,
         module: target,
         adapter,
         manager,
@@ -141,7 +141,7 @@ pub(super) fn probe(
     };
     let height = e.synced_block.checked_add(1).ok_or_else(|| bad(ctx))?;
     let t = Terms {
-        chain: ctx.chain_id().ok_or_else(|| bad(ctx))?,
+        chain: crate::venues::bsc_dex::node::chain_id::chain_id(ctx)?,
         module: target,
         adapter,
         manager,

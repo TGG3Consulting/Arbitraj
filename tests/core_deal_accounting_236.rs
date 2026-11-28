@@ -131,7 +131,7 @@ async fn pit_sold_manually_asks_only_human_part_and_does_not_double() {
     );
     arb::core::ledger::save(&core, &x).await;
     // Вопрос и подтверждение называют выручку бота (44.86 USDT) и просят только выручку человека.
-    let rec = halted_record(&x);
+    let rec = halted_record(&x, "USDT");
     let b = rec.button("sold_man").unwrap();
     let input = b.input.clone().unwrap();
     assert!(

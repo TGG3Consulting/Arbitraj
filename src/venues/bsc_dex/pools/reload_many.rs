@@ -185,6 +185,7 @@ async fn group(
                 reference: &f.reference,
                 spacing: f.tick_spacing,
                 step: f.bin_step,
+                // Встречный токен пула: порог бинов — в нём, по курсу к расчётной монете (bin_depth.rs, аудит g–o, п. 3).
                 usdt: listen_log::found_usdt(f),
                 token0: f.token0,
                 token1: f.token1,

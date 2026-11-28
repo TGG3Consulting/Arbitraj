@@ -21,7 +21,9 @@
 //! этого блока уже учтены (registry.rs has_applied) — не чаще раза на блок на пул.
 //! Не применяется (Keep — как до решения 332): настройка не задана у этой DEX; dex.bin_depth_usd не задана; у пары LB
 //! нет встречного токена записи (загрузчик тогда читает все бины — полоса до конца пула). Не считается (Unknown — не
-//! перечитывается, Warn): decimals встречного токена ещё не известны; стоимость бина не считается (usdt_value).
+//! перечитывается, Warn): decimals встречного токена ещё не известны; стоимость бина не считается (usdt_value);
+//! аудит pools g–o, п. 3: порог dex.bin_depth_usd переводится во встречный токен записи по курсу «встречный — расчётная
+//! монета» (bin_depth.rs known, как у загрузчика); нет курса / расчётной монеты / decimals — Unknown с причиной.
 //! Ревью 332: (Н2) проверка не считается (decimals встречного токена неизвестны, стоимость бина не считается) — не молча:
 //! Warn dex.pool; (Н7) Info о перечитывании — обе не чаще раза в log.bin_reread_interval_s на пул
 //! (off_map_bins_log.rs; не задана — этих записей нет). (Н6) края «прочитано до конца» — bins.rs (down_to_end / up_to_end).
@@ -29,7 +31,7 @@
 //! меняют только события, после которых и идёт эта проверка.
 //! Кто вызывает: pools/listen_log.rs (после перечитывания бинов события — after).
 //! От чего зависит: ctx.rs, bins.rs, load_bin.rs (Depth, usdt_value — та же оценка стоимости, что у загрузчика),
-//! refresh_event.rs (refresh, Event), registry.rs, listen.rs (Pools), group.rs (Msg), tokens.rs (decimals_known),
+//! bin_depth.rs (порог во встречном токене), refresh_event.rs (refresh, Event), registry.rs, listen.rs (Pools), group.rs (Msg), tokens.rs (decimals_known),
 //! off_map_bins_log.rs (частота записей).
 //! Настройки: dex.bin_reread_left_pct [DEX] (необязательная, % больше 0 и меньше 100; не задана — 1 в 1 как раньше),
 //! dex.bin_depth_usd [bsc_dex], log.bin_reread_interval_s (вся система, необязательная — только записи журнала).
@@ -114,14 +116,25 @@ pub fn short(s: &Sides, limit: Decimal, pct: Decimal) -> bool {
 }
 
 /// Нужно ли перечитать пул (см. шапку). Принимает: окружение, запись, decimals встречного токена записи (Entry.usdt;
-/// None — ещё не известны). Возвращает: true — перечитывать; вид не из бинов, нет бинов, настройка не задана, у пары LB
-/// нет USDT, стоимость не считается — false. Ошибок нет.
-pub fn check(ctx: &Ctx, e: &Entry, usdt_decimals: Option<u8>) -> bool {
-    verdict(ctx, e, usdt_decimals) == Verdict::Reread
+/// None — ещё не известны), порог dex.bin_depth_usd во встречном токене (bin_depth::known: None — не задана,
+/// Some(Err) — не считается). Возвращает: true — перечитывать; вид не из бинов, нет бинов, настройка не задана, у пары
+/// LB нет встречного токена, стоимость или порог не считаются — false. Ошибок нет.
+pub fn check(
+    ctx: &Ctx,
+    e: &Entry,
+    usdt_decimals: Option<u8>,
+    limit: Option<Result<Decimal, String>>,
+) -> bool {
+    verdict(ctx, e, usdt_decimals, limit) == Verdict::Reread
 }
 
 /// Итог проверки с причиной «не считается» (см. Verdict). Принимает: как check. Ошибок нет.
-pub fn verdict(ctx: &Ctx, e: &Entry, usdt_decimals: Option<u8>) -> Verdict {
+pub fn verdict(
+    ctx: &Ctx,
+    e: &Entry,
+    usdt_decimals: Option<u8>,
+    limit: Option<Result<Decimal, String>>,
+) -> Verdict {
     let Some(bins) = e.bins.as_ref() else {
         return Verdict::Keep;
     };
@@ -146,7 +159,7 @@ pub fn verdict(ctx: &Ctx, e: &Entry, usdt_decimals: Option<u8>) -> Verdict {
         return Verdict::Keep;
     };
     // dex.bin_depth_usd не задана — загрузчик пулов из бинов тоже не работает (load_bin.rs, load_lb_bins.rs): не считаем.
-    let Ok(limit) = ctx.dec("dex.bin_depth_usd") else {
+    let Some(limit) = limit else {
         return Verdict::Keep;
     };
     let Some(usdt_decimals) = usdt_decimals else {
@@ -155,9 +168,14 @@ pub fn verdict(ctx: &Ctx, e: &Entry, usdt_decimals: Option<u8>) -> Verdict {
             e.usdt
         ));
     };
+    let limit = match limit {
+        Ok(l) => l,
+        Err(why) => return Verdict::Unknown(why),
+    };
     let d = Depth {
         usdt_is_y,
         usdt_decimals,
+        limit,
     };
     match sides(ctx, bins, active, &d) {
         Ok(s) if short(&s, limit, pct) => Verdict::Reread,
@@ -178,7 +196,8 @@ pub async fn after(
     let Some(e) = p.reg.get(r) else {
         return Ok(());
     };
-    match verdict(&p.ctx, &e, p.tokens.decimals_known(e.usdt)) {
+    let limit = super::bin_depth::known(&p.ctx, &p.tokens, &p.reg, e.usdt);
+    match verdict(&p.ctx, &e, p.tokens.decimals_known(e.usdt), limit) {
         Verdict::Keep => return Ok(()),
         Verdict::Unknown(why) => {
             // Ревью 332 (Н2): не молча — пул может остаться «мелким»; не чаще log.bin_reread_interval_s на пул.

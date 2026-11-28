@@ -63,6 +63,7 @@ pub mod balancer_v3_factories;
 pub mod balancer_v3_hooks;
 pub mod basin_conf;
 pub mod batches;
+pub mod bin_depth;
 pub mod bins;
 pub mod created;
 pub mod created_crypto;

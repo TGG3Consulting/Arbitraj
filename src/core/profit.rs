@@ -353,7 +353,9 @@ pub(super) async fn final_standard(
 ) -> Result<Calc, String> {
     // Standard trade budgets are in physical USDT. Mixed settlement accounts
     // for its conversion principal separately.
-    let cash=(cx.usdt.ticker=="USDT" && cx.quote.first()==Some(&cx.usdt.ticker)).then_some(cx.usdt.contract).flatten();
+    // Аудит 28.11.2026: бюджет (limits::budget, money.*_usd) — в валюте учёта, поэтому сравнение — с LEDGER_QUOTE, а не
+    // с литералом; расчётная монета площадки (USDC на Base) в валюте бюджета не выражена — предела нет.
+    let cash=(cx.usdt.ticker==crate::settings::evm_profiles::LEDGER_QUOTE && cx.quote.first()==Some(&cx.usdt.ticker)).then_some(cx.usdt.contract).flatten();
     crate::gateway::quote_stage::with_buy_budget(&cx.dir.buy_on,cash,budget,
         final_budgeted(core,cx,qty,budget,step,depth)).await
 }

@@ -140,7 +140,7 @@ pub(super) async fn verify(
         field.max
     };
     let credit = field.credit(marker).ok_or("метка вне диапазона")?;
-    let base = simulate::Base::for_chain(ctx.chain_id(), h.number.to(), h.timestamp.to());
+    let base = simulate::Base::for_ctx(ctx, h.number.to(), h.timestamp.to()).map_err(|e| e.message)?;
     let res = simulate::run_anchored(ctx, &[call], &[], &[credit], base, Some(h.hash))
         .await
         .map_err(|e| e.message)?;

@@ -1,7 +1,8 @@
 //! Спотовый AMM Ryze. EIP‑712 и выплаты собственному кошельку сверяются с исполненной заявкой в batch.
 // Домен EIP-712 размещённого Ryze MultiHopRouter на Base Mainnet.
 // https://documentation.ryze.pro/abi/amm/MultiHopRouter.json
-const CHAIN_ID: u64 = 8453;
+// Аудит settle-node п. 5: chainId — из профиля сети Base (profile_chain.rs, settings/evm_profiles.rs), не числом.
+const CHAIN_ID: u64 = super::profile_chain::BASE;
 
 pub(crate) mod book;
 mod budget;

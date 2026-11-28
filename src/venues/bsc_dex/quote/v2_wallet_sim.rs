@@ -458,7 +458,7 @@ async fn frame(
         calls,
         values,
         &[],
-        Base::for_chain(ctx.chain_id(), h.number.to(), h.timestamp.to()),
+        Base::for_ctx(ctx, h.number.to(), h.timestamp.to())?,
     );
     req[1] = h.selector();
     #[derive(serde::Deserialize)]

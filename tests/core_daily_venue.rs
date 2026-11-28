@@ -101,6 +101,16 @@ async fn start(d: &std::path::Path) -> (Core, Store) {
         )
         .await
         .unwrap();
+    // Аудит settle-node п. 5: шаг времени симулированного блока BSC — настройка (dex.sim_block_step_s).
+    settings
+        .set(
+            "dex.sim_block_step_s",
+            Scope::Venue("bsc_dex".into()),
+            Some(json!(1)),
+            "тест",
+        )
+        .await
+        .unwrap();
     for id in ["bingx", "bsc_dex", "mexc"] {
         let scope = Scope::Venue(id.into());
         settings

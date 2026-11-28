@@ -108,6 +108,16 @@ async fn start(tag: &str) -> (Core, Store, arb::secrets::Vault) {
             )
             .await
             .unwrap();
+        // Аудит settle-node п. 5: шаг времени симулированного блока BSC — настройка (dex.sim_block_step_s).
+        c.settings
+            .set(
+                "dex.sim_block_step_s",
+                arb::settings::scope::Scope::Venue("bsc_dex".into()),
+                Some(serde_json::json!(1)),
+                "тест",
+            )
+            .await
+            .unwrap();
         c
     };
     gw.register(std::sync::Arc::new(arb::venues::bingx::Bingx::new(bx)))

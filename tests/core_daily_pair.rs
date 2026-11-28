@@ -81,6 +81,15 @@ async fn core_at(name: &str, limit: Option<&str>) -> (Core, Store) {
     )
     .await
     .unwrap();
+    // Аудит settle-node п. 5: шаг времени симулированного блока BSC — настройка (dex.sim_block_step_s).
+    st.set(
+        "dex.sim_block_step_s",
+        Scope::Venue("bsc_dex".into()),
+        Some(json!(1)),
+        "тест",
+    )
+    .await
+    .unwrap();
     for id in ["bingx", "bsc_dex", "kucoin", "mexc"] {
         st.set(
             "risk.max_errors_in_row",

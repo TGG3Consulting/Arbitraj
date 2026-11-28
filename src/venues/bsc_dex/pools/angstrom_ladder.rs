@@ -39,7 +39,7 @@ pub(super) async fn quotes(
             input: c.abi_encode().into(),
         })
         .collect();
-    let base = Base::for_chain(ctx.chain_id(), h.number.to(), h.timestamp.to());
+    let base = Base::for_ctx(ctx, h.number.to(), h.timestamp.to())?;
     let results = simulate::run_anchored(ctx, &calls, &[], &[], base, Some(h.hash)).await?;
     let mut points = Vec::new();
     for ((size, c), r) in qs.iter().zip(results) {

@@ -143,6 +143,7 @@ log.signal_hold (core/book_marks_on.rs).
 | --- | --- | --- | --- | --- |
 | dex.chain | по площадке DEX | `bsc` | Id сети в боте: монета на DEX — (сеть, адрес); старые записи без сети читаются как сеть этой площадки | Решение 416 |
 | dex.evm_chain_id | по площадке DEX | `56` | Номер цепи BSC mainnet: подпись транзакций (EIP-155) и сверка eth_chainId узла | docs.bnbchain.org, JSON-RPC endpoint «ChainID 56» |
+| dex.sim_block_step_s | по площадке DEX | `1` | Аудит settle-node п. 5: шаг времени симулированного блока к голове; узел BSC требует время строго больше базового, 1 — наименьшее (прежнее зашитое значение) | bsc 947ba1cb internal/ethapi/simulate.go#L584-L588 |
 | dex.gas_ticker | по площадке DEX | `BNB` | Тикер монеты газа сети BSC: газ и чаевые в затратах, баланс газа кошелька, стакан газа бирж | Газ сети BSC платится в BNB |
 | dex.default_chain | вся система | не задавать, пока площадка DEX одна; при второй сети (Arbitrum) — `bsc` | Сеть по умолчанию: монеты без сети (весь учёт BSC до двух сетей) | Ключи и записи BSC остаются прежними |
 | dex.venues | вся система | не задавать, пока площадка Arbitrum не нужна; для двух сетей — `["arb_dex"]` (после dex.default_chain = `bsc`) и перезапуск | Площадки DEX сверх bsc_dex тем же кодом адаптера (решение 435) | Решение 433 (один код на все EVM-сети) |
@@ -1438,6 +1439,8 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `dex.deadline_s` | Venue eth_dex | `24` | https://ethereum.org/en/developers/docs/blocks/#block-time; docs/BASE_ETHEREUM_SETTINGS.md, dex.deadline_s |
 | `dex.evm_chain_id` | Venue base_dex | `8453` | src/settings/evm_profiles.rs, PROFILES; docs/BASE_ETHEREUM_SETTINGS.md, сетевые области |
 | `dex.evm_chain_id` | Venue eth_dex | `1` | src/settings/evm_profiles.rs, PROFILES; docs/BASE_ETHEREUM_SETTINGS.md, сетевые области |
+| `dex.sim_block_step_s` | Venue base_dex | `2` | Время блока Base 2 с (постановка аудита settle-node п. 5); https://docs.base.org/specifications/transactions/transaction-finality |
+| `dex.sim_block_step_s` | Venue eth_dex | `12` | Слот Ethereum 12 с — https://ethereum.org/developers/docs/blocks/#block-time (прежнее зашитое значение для chainId 1) |
 | `dex.factory` | DEX ambient-ethereum@ethereum | `0xaaaaaaaaa24eeeb8d57d431224f73832bc34f688` | https://docs.ambient.finance/developers/deployed-contracts · https://docs.ambient.finance/developers/dex-contract-interface/swaps/hot-path-swap-migration/directly-calling-crocswapdex · tests/data/first_run_dex_2026-11-26/ambient_ethereum_wallet.json.gz |
 | `dex.factory` | DEX kipseli-lambda-ethereum@ethereum | `0x71e790dd841c8a9061487cb3e78c288e75ce0b3d` | https://github.com/lambdaclass/propamm-router-contracts/tree/d6e41d3d6f3bf9f8ec78dfea5957f81b7bed467b · https://eth.blockscout.com/address/0x71e790dd841c8a9061487cb3e78c288e75ce0b3d · tests/data/first_run_dex_2026-11-26/kipseli_ethereum.json.gz |
 | `dex.factory` | DEX spectra-v2-base-legacy-1@base | `0x7ea3097e2af59ea705398544e0f58eddb7bd1852` | tests/data/first_run_dex_2026-11-26/spectra_base_directory.json.gz |

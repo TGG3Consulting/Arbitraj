@@ -333,6 +333,15 @@ rationale = "Номер цепи BSC mainnet: им подписываются т
 prefill = { kind = "Venue", id = "bsc_dex" }
 
 [[section.rec]]
+name = "dex.sim_block_step_s"
+area = "по площадке DEX"
+unit = "секунды"
+value = "1"
+source = "bsc 947ba1cb internal/ethapi/simulate.go#L584-L588 (время симулированного блока строго больше базового); прежнее зашитое значение check/sim_base.rs"
+rationale = "Аудит settle-node п. 5: шаг времени симулированного блока к голове. 1 — наименьшее, что принимает узел BSC, ближе всего к блоку включения. Без настройки сделки и пробы с симуляцией не идут."
+prefill = { kind = "Venue", id = "bsc_dex" }
+
+[[section.rec]]
 name = "dex.gas_ticker"
 area = "по площадке DEX"
 unit = "тикер"
@@ -4656,6 +4665,15 @@ rationale = "Используется для проверки eth_chainId у с�
 prefill = { kind = "Venue", id = "base_dex" }
 
 [[section.rec]]
+name = "dex.sim_block_step_s"
+area = "Venue base_dex"
+unit = "секунды"
+value = "2"
+source = "https://docs.base.org/specifications/transactions/transaction-finality; постановка аудита settle-node п. 5 (блок Base — 2 с)"
+rationale = "Шаг времени симулированного блока к голове = время блока Base. Без настройки сделки и пробы с симуляцией не идут."
+prefill = { kind = "Venue", id = "base_dex" }
+
+[[section.rec]]
 name = "dex.native_wrapped"
 area = "Venue base_dex"
 unit = "адрес"
@@ -5385,6 +5403,15 @@ unit = "chainId"
 value = "1"
 source = "src/settings/evm_profiles.rs, PROFILES; docs/BASE_ETHEREUM_SETTINGS.md, сетевые области"
 rationale = "Используется для проверки eth_chainId у собственного узла и для подписи."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "dex.sim_block_step_s"
+area = "Venue eth_dex"
+unit = "секунды"
+value = "12"
+source = "https://ethereum.org/developers/docs/blocks/#block-time (слот 12 с); прежнее зашитое значение check/sim_base.rs для chainId 1"
+rationale = "Шаг времени симулированного блока к голове = слот Ethereum. Без настройки сделки и пробы с симуляцией не идут."
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]

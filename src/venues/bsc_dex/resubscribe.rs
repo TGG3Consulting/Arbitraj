@@ -13,6 +13,8 @@
 //! (pools/mid_dex.rs busy); их смена пересобирает подписку ТОЛЬКО при dex.intermediate_dex_priced = да (rebuild_on),
 //! флаг нет/не задан — ни пересборки, ни записи журнала, как до решения 276. Решение 295: dex.multi_pair [DEX] — смена
 //! вида ссылки многомонетных пулов (Contract ↔ Multi) пересобирает подписку (справочник, реестр, пачки).
+//! Книги и ленты одной сети (Ryze и Hanji — Base; Fermi и Tokenlon — Ethereum) — по сверке dex.evm_chain_id с профилем
+//! сети (profile_chain.rs; аудит settle-node п. 5: номера сетей не зашиты).
 
 use std::sync::{Arc, Mutex};
 
@@ -78,11 +80,11 @@ impl Subs {
             super::tokenlon::book::clear(p, &out).await;
             super::gladius::book::clear(p, &out).await;
             super::raindex::book::clear(p, &out).await;
-            if p.ctx.chain_id() == Some(8453) {
+            if super::profile_chain::on(&p.ctx, super::profile_chain::BASE) {
                 super::ryze::book::clear(p, &out).await;
                 super::hanji::feed::clear(p, &out).await;
             }
-            if p.ctx.chain_id() == Some(1) {
+            if super::profile_chain::on(&p.ctx, super::profile_chain::ETHEREUM) {
                 super::fermi::markets::clear(p, &out).await;
             }
         }
@@ -117,31 +119,47 @@ impl Subs {
             super::tokenlon::book::clear(p, &previous).await;
             super::gladius::book::clear(p, &previous).await;
             super::raindex::book::clear(p, &previous).await;
-            if p.ctx.chain_id() == Some(8453) {
+            if super::profile_chain::on(&p.ctx, super::profile_chain::BASE) {
                 super::ryze::book::clear(p, &previous).await;
                 super::hanji::feed::clear(p, &previous).await;
             }
-            if p.ctx.chain_id() == Some(1) {
+            if super::profile_chain::on(&p.ctx, super::profile_chain::ETHEREUM) {
                 super::fermi::markets::clear(p, &previous).await;
             }
         }
-        if p.ctx.chain_id() == Some(1) {
-            new.push(tokio::spawn(super::tokenlon::book::run(p.clone(),out.clone())));
+        if super::profile_chain::on(&p.ctx, super::profile_chain::ETHEREUM) {
+            new.push(tokio::spawn(super::tokenlon::book::run(
+                p.clone(),
+                out.clone(),
+            )));
             new.push(tokio::spawn(super::fermi::markets::run(
                 p.clone(),
                 out.clone(),
             )));
         }
-        if p.ctx.chain_id() == Some(8453) {
-            new.push(tokio::spawn(super::ryze::book::run(p.clone(),assets.clone(),out.clone())));
+        if super::profile_chain::on(&p.ctx, super::profile_chain::BASE) {
+            new.push(tokio::spawn(super::ryze::book::run(
+                p.clone(),
+                assets.clone(),
+                out.clone(),
+            )));
             new.push(tokio::spawn(super::hanji::feed::run(
                 p.clone(),
                 out.clone(),
             )));
         }
-        new.push(tokio::spawn(super::native_rfq::book::run(p.clone(),out.clone())));
-        new.push(tokio::spawn(super::gladius::book::run(p.clone(),out.clone())));
-        new.push(tokio::spawn(super::raindex::book::run(p.clone(),out.clone())));
+        new.push(tokio::spawn(super::native_rfq::book::run(
+            p.clone(),
+            out.clone(),
+        )));
+        new.push(tokio::spawn(super::gladius::book::run(
+            p.clone(),
+            out.clone(),
+        )));
+        new.push(tokio::spawn(super::raindex::book::run(
+            p.clone(),
+            out.clone(),
+        )));
         new.push(tokio::spawn(super::hashflow::feed::run(
             p.clone(),
             out.clone(),

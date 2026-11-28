@@ -126,8 +126,8 @@ pub(super) async fn run(
     };
     let t = h.timestamp.to::<u64>();
     let n = h.number.to::<u64>();
-    let first = Base::next_time(ctx.chain_id(), t);
-    let second = Base::next_time(ctx.chain_id(), first);
+    let first = Base::next_of(ctx, t)?;
+    let second = Base::next_of(ctx, first)?;
     let cash = e.usdt;
     let coin = e.coin;
     let expected = state

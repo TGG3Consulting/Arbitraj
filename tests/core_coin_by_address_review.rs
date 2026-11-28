@@ -288,6 +288,16 @@ async fn start_with(d: &Path, list: &[CoinEntry], pre: &[(&str, &str, Value)]) -
         )
         .await
         .unwrap();
+    // Аудит settle-node п. 5: шаг времени симулированного блока BSC — настройка (dex.sim_block_step_s).
+    settings
+        .set(
+            "dex.sim_block_step_s",
+            arb::settings::scope::Scope::Venue("bsc_dex".into()),
+            Some(serde_json::json!(1)),
+            "тест",
+        )
+        .await
+        .unwrap();
     for (venue, name, value) in pre {
         let at = arb::settings::scope::Scope::Venue(venue.to_string());
         settings

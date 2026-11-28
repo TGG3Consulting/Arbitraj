@@ -37,6 +37,9 @@ pub(super) async fn step(
     let depth = usize::try_from(depth).unwrap_or(usize::MAX);
     let Some(top) = chain.top().cloned() else {
         // Начало: подписки, сделанные после этого, получат всё, что позже `target`.
+        // Аудит settle-node п. 15: после restart / skip_to_head (Lag обнулён) число «отстают на N» прошлой ленты не
+        // держится — 0; запрет котировок на время сброса держит отдельная отметка hold (receipts_hold.rs).
+        feed.inner.lag.set(0);
         pipe.clear();
         let h = header(ctx, target).await?;
         chain.push(

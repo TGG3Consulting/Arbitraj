@@ -133,7 +133,7 @@ pub async fn fetch(ctx: &Ctx, number: u64, paced: bool) -> GatewayResult<BlockTi
         let secs = b.timestamp.to::<u64>();
         BlockTime {
             secs,
-            millis: super::block_ms::millis(secs, b.mix_hash),
+            millis: super::block_ms::millis_for(ctx, secs, b.mix_hash),
         }
     })
     .ok_or_else(|| {

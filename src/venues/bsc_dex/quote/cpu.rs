@@ -54,8 +54,10 @@ use super::{abandon, cpu_local};
 /// Пределы одновременных счётов по площадке (ctx.place.id): (значение настройки, семафор). dex.quote_cpu_max задаётся
 /// на площадке (BSC, Base, Ethereum — каждая со своим значением), поэтому у каждой площадки свой семафор — как итоги
 /// прохода в quote/cycle_tally.rs. Замок держится только на выдачу семафора, не на счёт.
-static LIMIT: LazyLock<Mutex<HashMap<&'static str, (u64, Arc<Semaphore>)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static LIMIT: LazyLock<Mutex<Limits>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Семафоры площадок: id площадки → (значение dex.quote_cpu_max, семафор).
+type Limits = HashMap<&'static str, (u64, Arc<Semaphore>)>;
 
 /// Место под счёт по dex.quote_cpu_max площадки окружения. None — предела нет (не задана или 0). Смена значения на
 /// лету — новый семафор этой площадки: идущие счёты доживают на старом (кратко возможно старый предел + новый).

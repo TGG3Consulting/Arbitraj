@@ -75,7 +75,9 @@ impl Proof {
         let moved = |t, f, to| fill::moved_logs(logs, t, f, to);
         let debit = moved(input, Some(payer), None).checked_sub(moved(input, None, Some(payer)))?;
         let net = moved(output, None, Some(payer)).checked_sub(moved(output, Some(payer), None))?;
-        let native = Address::repeat_byte(0xee);
+        // Метка нативной монеты 0xEeee… — общая константа протокола (stable_native.rs; то же значение — NATIVE_TOKEN
+        // Fluid, abi_fluid.rs).
+        let native = crate::venues::bsc_dex::pools::stable_native::NATIVE;
         let (pin, pout) = if forward {
             (market.token0, market.token1)
         } else {

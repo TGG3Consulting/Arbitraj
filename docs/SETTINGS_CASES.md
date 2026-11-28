@@ -6275,6 +6275,33 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Если не задана:** Пулы с таким маяком требуют настройки. Для обычного плагина проверяются хеш шаблона и адрес его пула.
 - **Источник:** Канонические записи фабрики, плагинов и реализаций на блоке 26494988 в [архиве Theorem](../tests/data/first_run_dex_2026-11-26/theorem_ethereum.json.gz).
 
+### `dex.plugin_direct_hashes`
+
+- **Кейс:** У пула Algebra Integral плагин — отдельный контракт AlgebraBasePluginV1, которого действующий реестр плагинов DEX не знает (`pluginByPool = 0`): QuickSwap V4 Base (21 пул на блоке 63564516, плагины прежней фабрики BasePluginV1Factory), Treble Spot (USDC/TIBBIR на блоке 63568527). Код плагина сверяется целиком, комиссия — `fee()` пула (`pools/base_plugin_direct.rs`).
+- **Что ставить:** keccak256 runtime плагина, у которого операнды PUSH32 с адресом своего пула обнулены, — по одному на проверенную сборку. Base: `quickswap-v4-base` — `0x2ef109c1c783f9d31868120cd5a5d625a9b9825e92348c494c0a91b99de23499`; `treble-spot` — `0x136ed299047a447f7f46ebb8c88d74369302faff20b1b6664442809aeb21fa06`.
+- **Если не задана:** Пулы с плагином вне реестра не читаются и не торгуются (причина — «Не задана настройка dex.plugin_direct_hashes»); пулы с плагином из реестра работают как раньше.
+- **Источник:** Sourcify AlgebraBasePluginV1 0x27535ce4…2848 и 0xed1f36fa…a28c, записи `tests/data/base_algebra_forms_2026-11-28.json.gz`, `tests/data/base_algebra_treble_forms_2026-11-28.json.gz`.
+
+### `dex.nami_plugin_forms`
+
+- **Кейс:** У Nami есть второй реестр плагинов со своим beacon и реализацией (NAMI/WETH, ogNAMI/WETH на Base — NamiPluginV1WithAntiSniper). Форма плагина выбирается по `pluginFactory()` плагина пула (`pools/nami_forms.rs`).
+- **Что ставить:** По строке на реестр: `реестр beacon реализация хеш_реализации extension хеш_extension вид`, вид — `plain` или `anti_sniper`. Base: `0xa9d6b74684c699081b893c5744d8a8f9a51f1650 0xabb28b3e327c64956ba71511813ce2bcba5c359e 0x5438f824dafcd2436020c880a9e0222617e29f80 0x870d3259973b6ac21a02117cc1e746e4c1abf81484918cab7b9e652706dbecf5 0x3a4ed61b122ee7a33bb754fa71095ad92a857f71 0xd5fa0183416e8a9319e17be7f843569b6255d18f0c62feadac256b83f724f0fe anti_sniper`.
+- **Если не задана:** Принимается только основная форма (dex.plugin_factory, dex.plugin_beacon, dex.plugin_implementation, dex.plugin_extension); пулы другого реестра — «реестр плагина не принят ни одной формой».
+- **Источник:** Sourcify NamiPluginV1WithAntiSniperDiamond / Extension, запись `tests/data/base_algebra_forms_2026-11-28.json.gz`.
+
+### `dex.fee_source_runtime_hashes`
+
+- **Кейс:** У пулов Nami xStocks включён источник комиссии по времени (`feeSource().enabled`, NyseFeeSource): комиссия зависит от сегмента торговой недели NYSE (`pools/nami_fee.rs`).
+- **Что ставить:** keccak256 полного runtime принятых источников. Base: NyseFeeSource 0x146669e5670c08730599ed8182ac979c5d04e5d2 — `0xc5acf717d256fdd2d629a86a8c265b041585fa04e3d438d97c62614c30654995`.
+- **Если не задана:** Пулы с включённым источником не читаются; пулы без источника работают как раньше.
+- **Источник:** Sourcify NyseFeeSource (Base), запись `tests/data/base_algebra_forms_2026-11-28.json.gz`.
+
+### `dex.fee_source_horizon_s`
+
+- **Кейс:** Комиссия Nami, зависящая от времени блока (источник сегментов или подмена с истечением), берётся на время блока включения, а не чтения. Пул принимается, только если комиссия одна и та же на каждой целой секунде от времени блока чтения до +значение (`pools/nami_fee.rs`); источник спрашивается на каждую секунду одной пачкой.
+- **Что ставить:** Число секунд не меньше обычного времени от чтения блока до включения сделки в блок. NyseFeeSource меняет комиссию ступенью раз в минуту во время перехода (первый час сессии, последние 30 минут) и на границах сегментов — чем больше горизонт, тем больше блоков около этих моментов пул пропускает.
+- **Если не задана:** Пулы с комиссией по времени не читаются (причина — «Не задана настройка dex.fee_source_horizon_s»); пулы с постоянной комиссией работают как раньше.
+
 ### `dex.plugin_beacon`
 
 - **Кейс:** Плагин пула QuickSwap V4 может сменить реализацию через beacon.

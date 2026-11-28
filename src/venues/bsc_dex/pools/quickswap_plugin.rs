@@ -1,4 +1,5 @@
 //! Реестр, байткод прокси плагина и реализация Beacon QuickSwap V4 Base.
+//! Плагин, которого действующий реестр не знает (pluginByPool = 0), проверяется формой без beacon — base_plugin_direct.rs.
 use super::super::{
     ctx::Ctx,
     node::{call, rpc},
@@ -80,6 +81,11 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &str) -> GatewayResu
         at(ctx, registry, selected, &canonical),
         at(ctx, beacon, IQuickPlugin::implementationCall {}, &canonical)
     )?;
+    // Плагин без beacon (AlgebraBasePluginV1 прежней фабрики): реестр его не знает — своя проверенная форма.
+    if ctx.chain_id() == Some(8453) && listed.is_zero() && !plugin.is_zero() {
+        super::base_plugin_direct::check(ctx, id, pool, plugin, &canonical).await?;
+        return fresh(ctx, generation);
+    }
     if ctx.chain_id() != Some(8453) || active != registry || plugin != listed || actual != expected
     {
         return Err(ctx.err(
@@ -101,6 +107,12 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &str) -> GatewayResu
             "QuickSwap: прокси плагина, его immutable pool или beacon расходятся с проверенными",
         ));
     }
+    fresh(ctx, generation)
+}
+
+/// Что делает: настройки не менялись за время сверки. Принимает: окружение, поколение настроек на старте.
+/// Возвращает: Ok. Ошибки: StaleData — поколение сменилось.
+fn fresh(ctx: &Ctx, generation: u64) -> GatewayResult<()> {
     if generation != ctx.settings.generation() {
         return Err(ctx.err(
             ErrorCode::StaleData,

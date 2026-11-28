@@ -1031,6 +1031,8 @@ https://www.geckoterminal.com — гайд https://brand.coingecko.com/resources
 
 Поля `dex.plugin_factory`, `dex.plugin_beacon` и `dex.plugin_implementation` задают адреса реестра плагинов, beacon и принятой реализации QuickSwap V4 для данной сети. Все три проверяются на одном состоянии сети. Значения даны в общем справочнике Base и Ethereum.
 
+`dex.plugin_direct_hashes` (область DEX) — хеши кода плагинов AlgebraBasePluginV1 вне реестра (QuickSwap V4, Treble Spot, BasePluginV1) с обнулёнными PUSH32 адреса пула. `dex.nami_plugin_forms` — дополнительные формы плагина Nami (реестр, beacon, реализация, extension, вид plain или anti_sniper). `dex.fee_source_runtime_hashes` — хеши кода принятых источников комиссии по времени Nami; `dex.fee_source_horizon_s` — сколько секунд вперёд комиссия по времени обязана не меняться. Все четыре необязательны: не заданы — пулы с соответствующей формой не читаются. Значения — в docs/BASE_ETHEREUM_SETTINGS.md и docs/SETTINGS_CASES.md.
+
 ### Hanji на Base
 
 Поля задаются для DEX-площадки в сети Base. `hanji.trading` включает источник. В `hanji.executor` указывается адрес размещённого исполнителя, а `hanji.markets` содержит разрешённые адреса рынков. `hanji.registry_refresh_s` задаёт интервал обновления справочника, `hanji.quote_budget_ms` ограничивает время получения котировки, `hanji.gas_budget_native` задаёт бюджет газа в нативной валюте. Проверка перед исполнением сверяет код контракта и котировку для конкретного плательщика. Значения и условия сверки приведены в общем [справочнике сетей](BASE_ETHEREUM_SETTINGS.md).

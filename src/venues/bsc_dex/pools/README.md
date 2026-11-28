@@ -379,6 +379,9 @@ Ekubo (решение 447, вид `ekubo`; EkuboProtocol/evm-contracts@61d09daa 
 | `aero_fee_seen.rs` | Ревью t240: комиссия Aero Slipstream V3 из чтения старого блока не перетирает комиссию более нового (память блок → комиссия по пулу) |
 | `abi_wombat.rs` | Решение 484: ABI пула Wombat Exchange и активов (геттеры, quotePotentialSwap, swap, события), слоты хранилища — реализация EIP-1967 и _pausedAssets (слот 201, storageLayout Sourcify) |
 | `load_wombat.rs` | Решение 484: чтение пула Wombat на блоке — реализация прокси из dex.wombat_implementations / dex.wombat_dynamic_implementations (kind_of), три ступени Multicall3 и слоты пауз активов пачкой JSON-RPC; Raw — одно чтение на все пары |
+| `base_plugin_direct.rs` | Общая форма Algebra Integral AlgebraBasePluginV1 без реестра (pluginByPool = 0): код плагина с обнулёнными PUSH32 адреса пула по dex.plugin_direct_hashes, флаги BEFORE_SWAP и DYNAMIC_FEE, fee() = getCurrentFee(); вызывают quickswap_plugin.rs, treble_spot.rs, base_plugin_v1.rs. |
+| `nami_forms.rs` | Nami: принятые формы плагина — основная и dex.nami_plugin_forms (свой реестр, beacon, реализация, extension; вид anti_sniper — только при выключенном сборе AntiSniper). |
+| `nami_fee.rs` | Nami: порт комиссии обычного отправителя _swapFee (источник сегментов по времени, подмена с истечением, пределы) и проверка её неизменности на горизонте dex.fee_source_horizon_s. |
 | `load_wombat_calls.rs` | Решение 484: вызовы ступеней чтения Wombat и разбор ответов без сети (head / assets / detail) |
 | `load_wombat_build.rs` | Решение 484: сборка PoolState::StableSwap со StableData.wombat из разобранных ответов |
 | `verify_wombat.rs` | Решение 484: проверка пула Wombat — dex.stable_pools, монеты пары среди getTokens(), реализация прокси сверена |

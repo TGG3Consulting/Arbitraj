@@ -1,4 +1,5 @@
 //! Сверяет исходную фабрику Treble Spot, текущий плагин пары и связанный с ним виртуальный пул фермы.
+//! Плагин вне реестра (pluginByPool = 0) — общая форма AlgebraBasePluginV1 без реестра, base_plugin_direct.rs.
 use super::{
     abi_algebra_integral::IAlgebraIntegralPool as Pool, families::Family, nami_batch as batch,
     registry::Entry, solidly_classic_factory::plain,
@@ -56,7 +57,7 @@ pub(super) async fn fee(
     at: &Value,
     roles: (Address, Address),
     hashes: &[B256],
-) -> GatewayResult<u16> {
+) -> GatewayResult<(u16, u8)> {
     let (factory, registry) = roles;
     let [
         registry_hash,
@@ -73,15 +74,17 @@ pub(super) async fn fee(
         plugin:pool=>Role::pluginCall{}, origin:registry=>Role::algebraFactoryCall{},
         registered:registry=>Role::pluginByPoolCall{market:pool},physical:factory=>Role::poolDeployerCall{},
         state:pool=>Pool::globalStateCall{});
+    // Плагин, которого реестр не знает, — общая форма AlgebraBasePluginV1 без реестра (base_plugin_direct.rs).
+    let direct = registered.is_zero() && !plugin.is_zero();
     if owner != factory
         || x.is_zero()
         || x >= y
         || origin != factory
-        || registered != plugin
+        || (!direct && registered != plugin)
         || plugin.is_zero()
         || physical != ctx.dex_addr("dex.algebra_pool_deployer", f.id)?
-        || !state.unlocked
-        || state.pluginConfig != super::base_plugin_v1::flags(f.variant)
+        || (!direct && !state.unlocked)
+        || (!direct && state.pluginConfig != super::base_plugin_v1::flags(f.variant))
     {
         return Err(bad(ctx));
     }
@@ -93,6 +96,12 @@ pub(super) async fn fee(
         views!(ctx,at; listed:factory=>Role::customPoolByPairCall{deployer,x,y});
         listed
     };
+    if direct {
+        if pair != pool {
+            return Err(bad(ctx));
+        }
+        return super::base_plugin_direct::check(ctx, f.id, pool, plugin, at).await;
+    }
     views!(ctx,at; market:plugin=>Role::poolCall{},live:pool=>Pool::feeCall{},projected:plugin=>Role::getCurrentFeeCall{},
         limit:plugin=>Role::limitOrderManagerCall{},security:plugin=>Role::getSecurityRegistryCall{},virtual_pool:plugin=>Role::incentiveCall{});
     if pair != pool || market != pool || live != projected {
@@ -126,11 +135,11 @@ pub(super) async fn fee(
             return Err(bad(ctx));
         }
     }
-    Ok(live)
+    Ok((live, state.pluginConfig))
 }
 
 pub(super) async fn router(ctx: &Ctx, e: &Entry, target: Address, at: &Value) -> GatewayResult<()> {
-    let fee = super::base_plugin_v1::check(ctx, e.family, e.pool.reference.address(), at).await?;
+    let (fee, _) = super::base_plugin_v1::check(ctx, e.family, e.pool.reference.address(), at).await?;
     views!(ctx,at; owner:target=>Role::factoryCall{},deployer:target=>Role::poolDeployerCall{});
     if owner != ctx.dex_addr("dex.factory", e.family.id)?
         || deployer != ctx.dex_addr("dex.algebra_pool_deployer", e.family.id)?

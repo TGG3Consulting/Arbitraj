@@ -268,6 +268,7 @@ pub mod quote_count_log;
 pub mod rebuild;
 pub mod rebuild_blacklist;
 pub mod rebuild_build;
+pub mod rebuild_pin;
 pub mod rebuild_report;
 pub mod reconcile;
 pub mod reconcile_confirm;

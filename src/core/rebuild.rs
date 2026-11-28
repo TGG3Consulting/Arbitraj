@@ -206,7 +206,10 @@ pub async fn rebuild(core: &Core) {
 
 /// Есть ли у монеты на DEX пул с USDT (допущенный или нет — проверка налогов нужна в обоих случаях).
 pub fn has_pool(excluded: &[Exclusion]) -> bool {
-    !excluded
-        .iter()
-        .any(|e| matches!(e, Exclusion::NoUsdtPool | Exclusion::NoUsdtAddress))
+    !excluded.iter().any(|e| {
+        matches!(
+            e,
+            Exclusion::NoUsdtPool | Exclusion::NoUsdtAddress | Exclusion::NoSettlementToken(_)
+        )
+    })
 }

@@ -116,6 +116,9 @@ fn exclusion_text(e: &Exclusion) -> String {
         Exclusion::OrderTypeNotAccepted(why) => format!("биржа не примет наш ордер на паре: {why}"),
         Exclusion::NoUsdtAddress => "не известен адрес USDT в BSC".into(),
         Exclusion::NoUsdtPool => "нет пула с USDT".into(),
+        Exclusion::NoSettlementToken(why) => {
+            format!("расчётный токен сети площадки DEX не подтверждён: {why}")
+        }
         Exclusion::PoolsLoading => "состояние пулов ещё не прочитано".into(),
         Exclusion::PoolsExcluded(r) => format!("все пулы исключены: {}", r.join("; ")),
         Exclusion::IntermediateNotConfigured(why) => {

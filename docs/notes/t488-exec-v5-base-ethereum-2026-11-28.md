@@ -34,8 +34,9 @@ Base (профили `config/first_run_dex.json`, `docs/BASE_ETHEREUM_SETTINGS.m
   `aerodrome-slipstream-early` ещё свой Universal Router (dex.universal_router). v5 не нужен.
 - **Aerodrome classic** (`aerodrome-base`, solidly_v2): шаг SOLIDLY (с v1). v5 не нужен.
 - **Balancer V3** (`balancer-v3-base`): шаг BALANCER_V3 (23, с v4); сторона пары через буфер ERC4626 — BALANCER_V3_BUF (27,
-  только v5). Оба — класс 23 правила решения 400; запись Base его не судила (см. п. 3) — шаг идёт только по факту пробы
-  пула через исполнитель кошелька (`exec/executor/pool_gate.rs`, решение 401).
+  только v5). Оба — класс 23 правила решения 400; в записи Base вида 23 нет (см. п. 3). Проба пула через исполнитель
+  (`pool_pass`, решение 401) Balancer V3 не проверяет (`check/pass_cycle.rs` — только шаги менеджеров singleton), своего
+  роутера у balancer_v3 нет (tradable = false) — **Balancer V3 в Base и Ethereum сейчас не исполняется совсем**.
 - **Curve** (`curve-base`, curve_stableswap_ng): шаг CURVE (с v1); пул с нативным ETH — CURVE_ETH (только v5).
 - **Wombat** (`wombat-exchange`), **HorizonDEX** (`horizondex-base`, kyber_elastic_v5), модули BunnySwap / CandySwap
   (шаг BASIN): tradable = false и шаг только v5 — без исполнителя v5 не исполняются совсем.
@@ -47,6 +48,8 @@ Base (профили `config/first_run_dex.json`, `docs/BASE_ETHEREUM_SETTINGS.m
   base-rpc.publicnode.com / eth.drpc.org, `scripts/record_v4_chain_executor.py`, только Uniswap V4 без крючка, 2 пула).
 - Правило (`live_rule.rs`) судит только классы шагов менеджеров: 19 / 20 / 21 / 23 (`live_class.rs CLASSES`). Шаги 26–31
   классами не являются (`live_proof.rs number` → None): записи для них не требуется, допуск — по версии исполнителя.
+- В summary.json записей 8453 и 1 — только вид 19 (по 4 строки), строки «нет пулов» вида 23 нет. Шапка live_record.rs
+  записи Base / Ethereum не называла — дописана.
 - Итог записей 8453 и 1 (тест `tests/bsc_dex_executor_v5_live.rs base_and_ethereum_only_accept_measured_v4_class`): принят
   ровно класс 19 без крючка (2 из 2 пулов). `deploy_gate::refusal_for` открывает развёртывание, если принят хотя бы один
   класс, — **кнопка «Развернуть исполнитель» для v5 в сетях Base и Ethereum открыта** (текущая сборка — v5,

@@ -123,8 +123,13 @@ fn native_result(
         num::to_decimal(units, decs.0),
         num::to_decimal(usdt_u, decs.1),
     ) else {
+        // Аудит rest_10: подписи — тикер газа сети и расчётная монета площадки (venue.quote_asset), как trade.rs.
+        let qa = ctx
+            .text("venue.quote_asset")
+            .unwrap_or_else(|_| "расчётная монета".into());
         return Err(unknown(&format!(
-            "суммы не переводятся в числа: BNB {units} wei, USDT {usdt_u}"
+            "суммы не переводятся в числа: {} {units} wei, {qa} {usdt_u}",
+            super::super::super::gas_ticker::label(ctx)
         )));
     };
     t.filled_qty = coins;

@@ -4216,7 +4216,7 @@ area = "площадка eth_dex"
 unit = "сеть и контракты"
 value = "network 1,reactor 0x3c53c04d633bec3fb0de3492607c239bf92d07f9 0x45b00f6a2bd8cccb534191ff9116a185b0f2a6319998f32a71685f49030fa6e0,implementation 0x9981bc54aa03e12310cde5221cbe5c2790016d48 0xbc7bf59cc7c2c3ebc1180f4f65ee1b794efd69750e145aa7e059cacd0b07ee0d,quoter 0x56e43695d183dcfa9d8fe95e796227a491627fd9 0x348631f02f30bebd88e86f602afd0eae39a8c4cd76d078c16dce611e7fe66bd9"
 source = "https://docs.rubicon.finance/developers/deployments"
-rationale = "Добавьте адрес и хеш собственного модуля после согласованного размещения."
+rationale = "Без строки module книга Gladius не собирается (событие dex.rfq_skipped «нет роли module»). Модуль — свой размещённый контракт contracts/GladiusInventory.sol (конструктор: адрес и runtime-хеш Reactor); его адреса нет ни в документации Rubicon, ни в записанных данных — только хеш runtime из двух архивов: 0x7e2057ef9dc6c5f8cd1f47940a89dc30a2fe8ccaa162913badc9cb8fc39f64a0 (docs/BASE_ETHEREUM_SETTINGS.md). После размещения добавьте строку «module <адрес> <хеш>»."
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]
@@ -4234,7 +4234,7 @@ area = "площадка base_dex"
 unit = "сеть и контракты"
 value = "network 8453,reactor 0x3c53c04d633bec3fb0de3492607c239bf92d07f9 0x45b00f6a2bd8cccb534191ff9116a185b0f2a6319998f32a71685f49030fa6e0,implementation 0x9981bc54aa03e12310cde5221cbe5c2790016d48 0xbc7bf59cc7c2c3ebc1180f4f65ee1b794efd69750e145aa7e059cacd0b07ee0d,quoter 0x56e43695d183dcfa9d8fe95e796227a491627fd9 0x348631f02f30bebd88e86f602afd0eae39a8c4cd76d078c16dce611e7fe66bd9"
 source = "https://docs.rubicon.finance/developers/deployments"
-rationale = "Добавьте адрес и хеш собственного модуля после согласованного размещения."
+rationale = "Без строки module книга Gladius не собирается (событие dex.rfq_skipped «нет роли module»). Модуль — свой размещённый контракт contracts/GladiusInventory.sol (конструктор: адрес и runtime-хеш Reactor); его адреса нет ни в документации Rubicon, ни в записанных данных — только хеш runtime из двух архивов: 0x7e2057ef9dc6c5f8cd1f47940a89dc30a2fe8ccaa162913badc9cb8fc39f64a0 (docs/BASE_ETHEREUM_SETTINGS.md). После размещения добавьте строку «module <адрес> <хеш>»."
 prefill = { kind = "Venue", id = "base_dex" }
 
 # О-68. Рекомендации включённых каналов

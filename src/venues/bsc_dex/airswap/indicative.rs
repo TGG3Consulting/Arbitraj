@@ -85,31 +85,38 @@ pub(super) async fn observe(
     let c = &p.ctx;
     let buy = s == Side::Buy;
     let key = ((identity(c)?, pair.0, pair.1), buy, qty);
+    let max = crate::venues::bsc_dex::quote::rfq_feed::inflight_max(c)?;
     let parts = p.clone();
     p.airswap
         .prices
-        .progress(key, c.timeout().ok()?, wait, move |updates| async move {
-            let c = &parts.ctx;
-            let (di, dout) = tokio::try_join!(
-                parts.tokens.decimals(c, pair.0),
-                parts.tokens.decimals(c, pair.1)
-            )
-            .ok()?;
-            let amount = direct::ceil_units(qty, if buy { dout } else { di })?;
-            let query = Query {
-                input: pair.0,
-                output: pair.1,
-                amount,
-                exact_out: buy,
-            };
-            Some(Level {
-                query,
-                offers: offers(&parts, query, Some((updates, (di, dout))))
-                    .await
-                    .ok()?,
-                decimals: (di, dout),
-            })
-        })
+        .progress(
+            key,
+            c.timeout().ok()?,
+            wait,
+            max,
+            move |updates| async move {
+                let c = &parts.ctx;
+                let (di, dout) = tokio::try_join!(
+                    parts.tokens.decimals(c, pair.0),
+                    parts.tokens.decimals(c, pair.1)
+                )
+                .ok()?;
+                let amount = direct::ceil_units(qty, if buy { dout } else { di })?;
+                let query = Query {
+                    input: pair.0,
+                    output: pair.1,
+                    amount,
+                    exact_out: buy,
+                };
+                Some(Level {
+                    query,
+                    offers: offers(&parts, query, Some((updates, (di, dout))))
+                        .await
+                        .ok()?,
+                    decimals: (di, dout),
+                })
+            },
+        )
         .await
 }
 pub(super) async fn priced(

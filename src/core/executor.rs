@@ -319,15 +319,30 @@ async fn run(
             }
             _ => Err("Состав расчётного маршрута изменился либо монета занята группой".into()),
         };
-        if let Err(e) = outcome {
-            deps.log(
-                Level::Warn,
-                "core.settlement_pending",
-                Some(&d.buy_on.0),
-                e,
-                None,
-            )
-            .await;
+        // П.4 аудита круга Base: отказ круга повторяется на каждого кандидата — одна строка журнала на вид причины
+        // со счётчиком (как отказ предпроверки выше); прошёл — строка закрывается.
+        let key = format!("settlement|{}", super::candidates::reject_key(&d));
+        match outcome {
+            Ok(()) => core.inner.last_reject.close(&deps.journal, &key).await,
+            Err(e) => {
+                let note = super::reject_log::Note {
+                    level: Level::Warn,
+                    kind: "core.settlement_pending",
+                    venue: Some(&d.buy_on.0),
+                    shape: super::reject_shape::shape(&e),
+                    exact: e.clone(),
+                    message: format!(
+                        "{} {} → {}: отказ денежного круга — {e}",
+                        d.asset.ticker, d.buy_on.0, d.sell_on.0
+                    ),
+                    data: None,
+                };
+                let every = super::candidates::flush_every(core);
+                core.inner
+                    .last_reject
+                    .note(&deps.journal, &key, note, every)
+                    .await;
+            }
         }
         return;
     }

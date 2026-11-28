@@ -79,10 +79,13 @@ pub fn configured(s: &Store, venue: &str) -> Option<&'static ChainMeta> {
 }
 
 /// Настройки конкретной сети с исторически допустимой общей областью BSC.
+/// risk.min_bnb_balance — резерв монеты газа в единицах этой сети (BNB у BSC, ETH у Base и Ethereum): общее значение
+/// задано под BSC и площадке другой сети не применяется (аудит исполнения Base/Ethereum 28.11.2026, п. 4).
 pub fn local_only(name: &str) -> bool {
     matches!(
         name,
-        "bsc.node_http_url"
+        "risk.min_bnb_balance"
+            | "bsc.node_http_url"
             | "bsc.node_http_url_backup"
             | "bsc.node_ws_url"
             | "bsc.node_ws_url_backup"

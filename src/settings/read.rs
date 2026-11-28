@@ -39,11 +39,33 @@ fn bad(name: &str) -> GatewayError {
 }
 
 impl Store {
-    /// Десятичное число. Ошибки: NotConfigured, Internal (неверный вид).
+    /// «Не задано» с пояснением для настройки своей сети (evm_profiles::local_only) у площадки с профилем сети не BSC:
+    /// общее значение (область BSC) ей не применяется — нужно значение самой площадки. Иначе — обычный текст.
+    fn not_set_at(&self, name: &str, at: At) -> GatewayError {
+        match at.venue {
+            Some(v)
+                if super::evm_profiles::local_only(name)
+                    && super::evm_profiles::isolated_transport(self, v) =>
+            {
+                GatewayError::not_set(
+                    None,
+                    name,
+                    format!(
+                        "Не задана настройка {name} у площадки {v}: общее значение (сеть BSC) площадке другой сети \
+                         не применяется — задайте значение площадки в интерфейсе"
+                    ),
+                )
+            }
+            _ => not_set(name),
+        }
+    }
+
+    /// Десятичное число. Ошибки: NotConfigured (у площадки сети не BSC для настройки своей сети — с пояснением),
+    /// Internal (неверный вид).
     pub fn decimal(&self, name: &str, at: At) -> Result<Decimal, GatewayError> {
         let v = self
             .resolve(name, at.venue, at.coin)
-            .ok_or_else(|| not_set(name))?;
+            .ok_or_else(|| self.not_set_at(name, at))?;
         v.as_str()
             .and_then(|s| Decimal::from_str(s).ok())
             .ok_or_else(|| bad(name))

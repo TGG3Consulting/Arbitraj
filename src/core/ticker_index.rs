@@ -213,19 +213,3 @@ pub fn find<'a>(core: &Core, coins: &'a [CoinEntry], asset: &Asset) -> Option<&'
         .filter(|c| &c.asset == asset)
         .or_else(|| coins.iter().find(|c| &c.asset == asset))
 }
-
-/// Первая монета справочника с этим адресом контракта (порядок справочника) — по карте адрес → монеты. Ошибок нет.
-pub fn find_by_token<'a>(
-    core: &Core,
-    coins: &'a [CoinEntry],
-    token: Address,
-) -> Option<&'a CoinEntry> {
-    let first = super::engine::rd(&core.inner.tickers)
-        .by_token
-        .get(&token)
-        .and_then(|v| v.first().cloned());
-    match first {
-        Some(a) => find(core, coins, &a),
-        None => coins.iter().find(|c| c.asset.contract == Some(token)),
-    }
-}

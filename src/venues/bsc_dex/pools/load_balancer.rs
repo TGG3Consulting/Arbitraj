@@ -143,7 +143,7 @@ pub fn decode(
         .collect();
     let Some(scaling) = scaling else {
         // Решение 473: токены изменились — неизменяемое сбросить, следующее чтение возьмёт его с узла.
-        super::load_balancer_fixed::forget(super::load_balancer_fixed::pool_of(fx.id));
+        super::load_balancer_fixed::forget(fx.venue, super::load_balancer_fixed::pool_of(fx.id));
         return Err(super::load_balancer_fixed::TOKENS_CHANGED.into());
     };
     state(

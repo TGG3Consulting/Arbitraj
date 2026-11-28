@@ -40,6 +40,9 @@ pub struct Fixed {
     pub v2: bool,
     /// Решение 473: вид dex.balancer_pool и его неизменяемое; None — весовой / стейблсвап (как раньше).
     pub more: Option<Box<More>>,
+    /// Площадка DEX, на которой пул прочитан (ctx.place.id) — ключ памяти вместе с адресом; по нему forget сбрасывает
+    /// только эту площадку (пул с тем же адресом в другой сети — другой, решение 435).
+    pub venue: &'static str,
 }
 
 /// Решение 450: версия библиотек пулов ключа DEX — dex.balancer_math: v1 (не задана — v1, как раньше) или v2
@@ -145,6 +148,7 @@ pub async fn fixed(
         scaling,
         v2: false,
         more,
+        venue: ctx.place.id,
     };
     live(ctx, f, &mut x).map_err(|w| ctx.not_set("dex.balancer_math", w))?;
     FIXED
@@ -177,12 +181,14 @@ pub fn live(ctx: &Ctx, f: &Family, x: &mut Fixed) -> Result<(), String> {
 /// TokenRemoved).
 pub const TOKENS_CHANGED: &str = "токены пула в хранилище изменились — неизменяемое сброшено";
 
-/// Решение 473: сбросить неизменяемое пула в памяти (во всех площадках DEX) — следующее чтение возьмёт его с узла
-/// (токены, decimals, BPT). Зовут: разбор пачки, у которого токены не совпали (pool — из id пула: старшие 20 байт,
-/// PoolRegistry.sol L115-L138), и событие TokenAdded / TokenRemoved пула managed (events_balancer.rs). Ошибок нет.
-pub fn forget(pool: Address) {
+/// Решение 473: сбросить неизменяемое пула в памяти одной площадки DEX — следующее чтение возьмёт его с узла
+/// (токены, decimals, BPT). Ключ — (площадка, пул), как у памяти: пул с тем же адресом в другой сети не трогается.
+/// Зовут: разбор пачки, у которого токены не совпали (venue — Fixed.venue, pool — из id пула: старшие 20 байт,
+/// PoolRegistry.sol L115-L138), и событие TokenAdded / TokenRemoved пула managed (events_balancer.rs: площадка записи
+/// реестра). Принимает: id площадки DEX, адрес пула. Ошибок нет.
+pub fn forget(venue: &str, pool: Address) {
     if let Some(m) = FIXED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        m.retain(|(_, a), _| *a != pool);
+        m.retain(|(v, a), _| !(*v == venue && *a == pool));
     }
 }
 

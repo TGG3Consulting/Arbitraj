@@ -3,6 +3,7 @@
 //! Кто вызывает: API и выбор исполнимого маршрута.
 //! От чего зависит: снимки обеих сторон, комиссии и оценка расходов.
 //! signal — ранний сигнал (prices.rs) без σ и запаса (найдено в живом боте 28.11.2026); evaluate/point — вход.
+//! Минимум депозита расчётной монеты на бирже неизвестен — Stop и запрос deposit_min_ask (как check_deposit BSC).
 //! Настройки: пара целевой сделки и расчётная пара исходной биржи.
 pub use super::settlement_values::{Model, signal_amounts};
 use super::settlement_values::{add, mul};
@@ -185,8 +186,23 @@ async fn model(
             .checked_sub(usdc)
             .filter(|x| *x > Decimal::ZERO)
             .ok_or("Расходы превышают выручку расчётного актива")?;
-        if net.deposit_min.is_none_or(|min| received < min) {
-            return Err(Fail::TooSmall("Выручка расчётного актива не покрывает подтверждённый минимум депозита исходной биржи".into()));
+        // Аудит 28.11.2026: как check_deposit у BSC (dirctx_venue.rs) — минимум неизвестен: сделки нет с явной причиной
+        // (Stop, не TooSmall) и сразу запрос сведений монеты у биржи (решение 387, deposit_min_ask.rs).
+        match net.deposit_min {
+            None => {
+                super::deposit_min_ask::ask(core, cex, &net.asset.ticker);
+                return Err(Fail::Stop(format!(
+                    "{}: минимум депозита {} неизвестен — сделки нет",
+                    cex.0, net.asset.ticker
+                )));
+            }
+            Some(min) if received < min => {
+                return Err(Fail::TooSmall(format!(
+                    "Выручка расчётного актива {received} меньше минимума депозита {min} {} на {}",
+                    net.asset.ticker, cex.0
+                )));
+            }
+            Some(_) => {}
         }
         let q = super::settlement_quotes::sell_point(core, &market, received).await?;
         let final_quote = q.net_quote;

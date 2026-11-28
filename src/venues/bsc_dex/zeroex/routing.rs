@@ -7,10 +7,10 @@ use crate::{
         quote_stage,
     },
     venues::bsc_dex::{
-        hashflow, num,
+        exec, hashflow, num,
         parts::Parts,
         quote::{wallet_rfq, white_state},
-        send, wallet,
+        rfq_skip, send, wallet,
     },
 };
 use alloy_primitives::{Address, B256, Bytes, U256};
@@ -87,6 +87,12 @@ impl Book {
         if !self.has(a) || !enabled(&p.ctx) {
             return None;
         }
+        // Модуль 0x (contracts/ZeroExWallet.sol) переводит только ERC20 (input/output с кодом, value = 0):
+        // нативная монета сети (exec::native::is_native — ETH под адресом WETH) им не оплачивается — ядро ждёт ETH,
+        // а пришёл бы WETH. Аудит RFQ п.7.
+        if exec::native::is_native(&p.ctx, a) {
+            return None;
+        }
         let who = wallet::signer::address(&p.ctx).ok()?;
         let coin = a.contract?;
         let cash = p.tokens.usdt(&p.ctx).ok()?;
@@ -157,24 +163,55 @@ pub(in crate::venues::bsc_dex) async fn consider(
         }
         _ => None,
     };
+    // Аудит RFQ п.4, п.9: отказы — с причиной (событие rfq_skip), а не молчаливый continue. Канал и голова — одни
+    // на все заявки, проверяются один раз.
+    if orders
+        .iter()
+        .any(|t| num::to_decimal(t.units(buy).0, t.units(buy).2) == Some(qty))
+    {
+        match send::select(&p.ctx, &p.stats) {
+            Ok(s) if send::tip(&s).is_none() => {}
+            Ok(_) => {
+                rfq_skip::note(
+                    p,
+                    LABEL,
+                    "канал-бандл с чаевыми (send::tip): оплата заявки 0x в бандле не поддерживается",
+                );
+                return best;
+            }
+            Err(e) => {
+                rfq_skip::note(p, LABEL, &format!("каналы отправки: {}", e.message));
+                return best;
+            }
+        }
+    }
     for t in orders {
         let (coin, cash, cd, sd) = t.units(buy);
         if num::to_decimal(coin, cd) != Some(qty) {
             continue;
         }
-        if send::select(&p.ctx, &p.stats)
-            .ok()
-            .is_none_or(|s| send::tip(&s).is_some())
-        {
-            continue;
-        }
-        let Ok(head) = white_state::head(&p.ctx, "latest").await else {
-            continue;
+        let head = match white_state::head(&p.ctx, "latest").await {
+            Ok(h) => h,
+            Err(e) => {
+                rfq_skip::note(p, LABEL, &format!("нет последнего блока: {}", e.message));
+                continue;
+            }
         };
         let gas = if quote_stage::is_final() {
             match t.proof.measure(&p.ctx, head, &t.data).await {
                 Ok((out, g)) if out >= t.proof.minimum => g,
-                _ => continue,
+                Ok(_) => {
+                    rfq_skip::note(p, LABEL, "повторный замер заявки дал выход ниже минимума");
+                    continue;
+                }
+                Err(e) => {
+                    rfq_skip::note(
+                        p,
+                        LABEL,
+                        &format!("повторный замер заявки не прошёл: {}", e.message),
+                    );
+                    continue;
+                }
             }
         } else {
             t.gas
@@ -190,9 +227,15 @@ pub(in crate::venues::bsc_dex) async fn consider(
             label: LABEL,
         };
         let Some(mut q) = wallet_rfq::quote(p, a, side, qty, terms).await else {
+            rfq_skip::note(
+                p,
+                LABEL,
+                "котировка заявки не собрана (газ выше zeroex.gas_budget_native, нет цены газа или расчётной монеты)",
+            );
             continue;
         };
         let Some(net) = hashflow::routing::total(p, &q).await else {
+            rfq_skip::note(p, LABEL, "не посчитан итог котировки заявки");
             continue;
         };
         if current(t.proof.expiry) && best_total.is_none_or(|v| if buy { net < v } else { net > v })

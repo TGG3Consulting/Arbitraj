@@ -43,7 +43,7 @@ impl Config {
         match &self.source {
             Source::Fermi { .. } => "Fermi",
             Source::Bop(path) => path.name(),
-            Source::Prop { id, .. } => id,
+            Source::Prop { id, .. } => *id,
         }
     }
     /// Что делает: читает книги ленты Ethereum. Возвращает: список (может быть пуст — ни один рынок не разрешён);

@@ -10,7 +10,7 @@
 //! развёртка недостающих пар взятых многомонетных пулов; режим не включён — ключ и проход прежние.
 //! Проход проверки (режим, ключи, развёртка) — index_pass.rs.
 //! Кто вызывает: pools/market.rs (begin), index_watch.rs, created_log.rs (record).
-//! От чего зависит: ctx.rs, directory (состояние, refresh::prepare/restore), families.rs, verify.rs, discover.rs, mids.rs.
+//! От чего зависит: ctx.rs, directory (состояние, refresh::prepare/restore/restore_factory), families.rs, verify.rs, discover.rs, mids.rs.
 //! Настройки: index.network [bsc_dex]; через вызываемые — dex.verify_batch, dex.* [DEX].
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -57,14 +57,17 @@ pub async fn begin(
         .chain(mids.iter().map(|m| m.address))
         .collect();
     refresh::prepare(ctx, all, quotes.clone());
+    // Аудит settle-node п. 2: пулы фабрик — до проверки настроек индексатора (index.* может быть не задана).
+    let factory = refresh::restore_factory(ctx, all).await;
     let res = match ctx.text("index.network") {
         Ok(net) => refresh::restore(ctx, &net, all).await,
         Err(e) => Err(e),
     };
-    if let Err(e) = res {
+    if let Err(e) = &res {
         let msg = format!("Справочник пулов при старте подписки: {}", e.message);
         ctx.log(Level::Warn, "dex.index", msg, None).await;
-    } else {
+    }
+    if res.is_ok() || factory > 0 {
         match take(ctx, None).await {
             Ok(took) => retry_coins = took.retry_coins,
             Err(e) => {

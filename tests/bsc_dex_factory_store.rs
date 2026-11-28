@@ -65,3 +65,42 @@ async fn factory_pools_survive_restart() {
         .unwrap();
     assert_eq!(store_factory::restore(&ctx, &coins).await.unwrap(), 0);
 }
+
+/// Аудит settle-node п. 2: index.* у площадки не задана (ни index.network, ни прочие) — пулы фабрик всё равно
+/// восстанавливаются при старте подписки (directory/refresh.rs restore_factory вызывается до проверки настроек
+/// индексатора, pools/index.rs begin).
+#[tokio::test]
+async fn factory_pools_restore_without_indexer_settings() {
+    use arb::venues::bsc_dex::directory::refresh;
+    let ctx = native_common::ctx("factory-store-no-index").await;
+    let text =
+        std::fs::read_to_string("tests/data/indexers_2026-10-24/arb_indexers_2026-10-24.json")
+            .unwrap();
+    let rec: Value = serde_json::from_str(&text).unwrap();
+    let rows = gt_parse::pools(rec["gt_pools_CAKE_p1"]["body"].as_str().unwrap()).unwrap();
+    let cake = address!("0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82");
+    let coins = HashMap::from([(cake, "CAKE".to_string())]);
+    let v = Scope::Venue(ctx.place.id.into());
+    for (k, val) in [
+        ("dex.evm_chain_id", json!(56)),
+        ("index.factory_scan", json!(true)),
+    ] {
+        ctx.settings
+            .set(k, v.clone(), Some(val), "тест")
+            .await
+            .unwrap();
+    }
+    store_factory::save(&ctx, vec![(cake, rows.clone())])
+        .await
+        .unwrap();
+    ctx.index.with(|s| s.factory.clear());
+    assert!(
+        ctx.text("index.network").is_err(),
+        "index.network не задана"
+    );
+    assert_eq!(refresh::restore_factory(&ctx, &coins).await, rows.len());
+    assert_eq!(
+        ctx.index.with(|s| s.factory.get(&cake).cloned()),
+        Some(rows)
+    );
+}

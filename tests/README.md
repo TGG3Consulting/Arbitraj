@@ -73,6 +73,8 @@ HTTP с двумя сроками (решение 63) — tests/http_body_read.r
 size.max_evals; пыль; точность вывода. Полный costs::evaluate на записях не собирается: нет записей ставки taker, цены газа,
 стакана BNB и σ. Записей WFI и DEOD нет — кейс повторён на CAKE.
 
+Пулы фабрик без настроек индексатора (аудит settle-node п. 2) — tests/bsc_dex_factory_store.rs factory_pools_restore_without_indexer_settings: index.network не задана — refresh::restore_factory всё равно восстанавливает пулы.
+
 Сверка сети перед подпиской (аудит settle-node п. 1) — tests/bsc_dex_chain_check_retry.rs: base_dex, узел-петля; HTTP 503 — повтор через dex.verify_retry_s до ответа своей сетью; чужой chainId — отказ без повтора; dex.verify_retry_s не задана — отказ с причиной.
 
 Проверки пулов на старте (решение 65) — tests/bsc_dex_check_start.rs: пул CAKE/ETH из записи GeckoTerminal проверяется, как только прочитан (а не через dex.quoter_check_s); недостоверный и проверенный — не берутся; сводка первого прохода — когда ни один пул не читается (застрявшие не держат) и все прочитанные проверены; пул, недостоверный во время прохода, не отмечается проверенным и проверяется сразу после чтения (invalid_during_pass_is_checked_as_soon_as_read).

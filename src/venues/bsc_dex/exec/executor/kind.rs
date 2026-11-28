@@ -320,7 +320,7 @@ pub fn encode(s: &StepSpec) -> Result<ArbExecutor::Step, String> {
     );
     if stable && (s.token_in == STABLE_NATIVE || s.token_out == STABLE_NATIVE) {
         return Err(
-            "токен шага StableSwap — метка нативной монеты 0xEeee… (не ERC-20): шаг через пул с BNB — STABLE_U256_BNB с токеном WBNB"
+            "токен шага StableSwap — метка нативной монеты 0xEeee… (не ERC-20): шаг через пул с нативной монетой — STABLE_U256_BNB с токеном обёртки dex.native_wrapped"
                 .into(),
         );
     }

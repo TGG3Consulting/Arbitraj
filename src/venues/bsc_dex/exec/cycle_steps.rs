@@ -34,8 +34,10 @@ use super::chain::Step;
 use super::cycle_gas::Bill;
 use super::plan::Order;
 
-/// Своп цикла в формате ядра: «продать базовую за базовую» на входе req.input не хуже req.min_out. Ошибок нет.
-pub fn trade_request(req: &CycleTradeRequest) -> TradeRequest {
+/// Своп цикла в формате ядра: «продать базовую за базовую» на входе req.input не хуже req.min_out. Сеть монеты —
+/// dex.chain площадки (аудит 28.11.2026: было None); не задана — None, как раньше (сеть площадки DEX).
+/// Принимает: окружение площадки, запрос цикла. Ошибок нет.
+pub fn trade_request(ctx: &Ctx, req: &CycleTradeRequest) -> TradeRequest {
     let worst = if req.input.is_zero() {
         Decimal::ZERO
     } else {
@@ -44,7 +46,11 @@ pub fn trade_request(req: &CycleTradeRequest) -> TradeRequest {
     TradeRequest {
         venue: req.venue.clone(),
         asset: Asset {
-            chain: None,
+            chain: ctx
+                .text("dex.chain")
+                .ok()
+                .filter(|c| !c.trim().is_empty())
+                .map(crate::core::types::chain::ChainId),
             ticker: req.cycle.base_ticker.clone(),
             contract: Some(req.cycle.base),
         },
@@ -115,7 +121,7 @@ pub async fn wei(q: &Quoting) -> GatewayResult<U256> {
         .max(send::planned_floor(&q.ctx)?))
 }
 
-/// Чаевые канала и газ их перевода (BNB) в плане цикла. Тигран 09.11 (согласовано, план = факт): только у формы,
+/// Чаевые канала и газ их перевода (монета газа площадки, dex.gas_ticker) в плане цикла. Тигран 09.11 (согласовано, план = факт): только у формы,
 /// которая их отправляет, — исполнитель одной транзакцией (exec/cycle_exec.rs → exec/txs.rs send с чаевыми); бандл
 /// свопов (exec/cycle_bundle_trade.rs → send::dispatch_slice) их не шлёт — ноль, узел не спрашивается.
 /// Принимает: окружение, цену газа, шлёт ли форма чаевые. Возвращает: (чаевые, газ перевода чаевых); чаевых в плане
@@ -164,9 +170,13 @@ fn net_amount(
     let gas_units = bill.units();
     let net = output - input - (gas + tip + tip_gas) * r.bnb_in_base;
     if net < min_profit {
+        let (cash, gas_t) = (
+            super::super::labels::quote(ctx),
+            super::super::gas_ticker::label(ctx),
+        );
         let why = format!(
-            "по симуляции чистая прибыль цикла {net} (≈ {} USDT) < порога dex_dex.min_profit_usd {min_usd} (выход {output}, \
-             вход {input}, газ {gas_units} ед., чаевые {tip} BNB, газ перевода чаевых {tip_gas} BNB) — сделки нет",
+            "по симуляции чистая прибыль цикла {net} (≈ {} {cash}) < порога dex_dex.min_profit_usd {min_usd} (выход {output}, \
+             вход {input}, газ {gas_units} ед., чаевые {tip} {gas_t}, газ перевода чаевых {tip_gas} {gas_t}) — сделки нет",
             (net * r.base_usdt).round_dp(6)
         );
         return Err(ctx.err(ErrorCode::QuoteMismatch, why));

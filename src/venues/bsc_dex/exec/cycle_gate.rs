@@ -128,7 +128,10 @@ pub fn form(ctx: &Ctx, legs: &[Leg]) -> GatewayResult<Form> {
     if atomic {
         return Err(ctx.err(
             ErrorCode::NoRoute,
-            format!("Для расчётного USDT нужен атомарный исполнитель: {exec_why}"),
+            format!(
+                "Для расчётной монеты {} нужен атомарный исполнитель: {exec_why}",
+                super::super::labels::quote(ctx)
+            ),
         ));
     }
     let bundle_why = match bundle() {

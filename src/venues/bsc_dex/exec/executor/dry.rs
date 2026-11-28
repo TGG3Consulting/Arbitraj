@@ -69,8 +69,9 @@ pub async fn build(
             let version = onchain::ensure(ctx, x, wallet).await?;
             if nat.is_some() && !version.native() {
                 let why = format!(
-                    "исполнитель {x:#x}: код в сети — версия {}, executeNative нет — нативный BNB не исполняется",
-                    version.label()
+                    "исполнитель {x:#x}: код в сети — версия {}, executeNative нет — нативная монета {} не исполняется",
+                    version.label(),
+                    super::super::super::labels::native(ctx)
                 );
                 return Err(ctx.err(ErrorCode::NoRoute, why));
             }

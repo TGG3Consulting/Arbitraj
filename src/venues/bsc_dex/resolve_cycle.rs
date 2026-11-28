@@ -36,7 +36,7 @@ pub async fn cycle(
     pend: &PendingRef,
 ) -> GatewayResult<Option<CycleTradeResult>> {
     let c = SwapCtx::of(pend);
-    let tr = cycle_steps::trade_request(&req);
+    let tr = cycle_steps::trade_request(&p.ctx, &req);
     match super::resolve::trade(p, tr, pend).await? {
         None => Ok(None),
         Some(t) => cycle_ref::finish(&p.ctx, t, c.as_ref()).map(Some),

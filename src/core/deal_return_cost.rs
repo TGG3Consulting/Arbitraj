@@ -55,12 +55,13 @@ impl Relayed {
         }
     }
 
-    /// Что делает: хвост строки хронологии — затраты возврата и пересчёт газа. Возвращает: строку («» — нечего
+    /// Что делает: хвост строки хронологии — затраты возврата и пересчёт газа. Принимает: монету возврата (аудит
+    /// Base/Ethereum: venue.quote_asset площадки, откуда возврат — quote_unit::of). Возвращает: строку («» — нечего
     /// добавить). Ошибок нет.
-    pub fn tail(&self) -> String {
+    pub fn tail(&self, unit: &str) -> String {
         let cost = self.sent - self.credited + self.fee_usd.unwrap_or_default();
         let mut t = format!(
-            "; затраты возврата {} USDT — в итоге сделки",
+            "; затраты возврата {} {unit} — в итоге сделки",
             cost.round_dp(6)
         );
         if let Some(n) = &self.fee_note {
@@ -155,9 +156,11 @@ pub async fn after(core: &Core, d: &Deal, delta: Decimal) {
     let trip = super::deal_book::settle_closed(core, &mut x, -delta).await;
     super::gas_stats::record_result(core, &d.direction.asset, -delta).await;
     let text = format!(
-        "Сделка {}: затраты возврата USDT {} — вычтены из итога сделки, итог {} USDT",
+        "Сделка {}: затраты возврата {} {} — вычтены из итога сделки, итог {} USDT",
         d.id,
         delta.round_dp(6),
+        // Аудит Base/Ethereum: монета площадки выручки (quote_unit.rs).
+        super::quote_unit::of(core, &d.at),
         d.result_usd.unwrap_or_default().round_dp(4)
     );
     core.inner

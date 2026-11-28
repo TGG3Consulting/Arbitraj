@@ -211,7 +211,7 @@ async fn run(core: &Core, deal: &str, at: &VenueId) {
                     from.0,
                     to.0,
                     r.credited,
-                    r.tail()
+                    r.tail(&super::quote_unit::of(core, &from))
                 );
                 log(core, Level::Info, &from, format!("Сделка {deal}: {t}")).await;
                 // Решение 236: затраты возврата — в итог сделки (usdt_return_state::set).

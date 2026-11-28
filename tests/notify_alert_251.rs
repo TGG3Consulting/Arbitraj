@@ -202,7 +202,7 @@ fn closed_with_relay() {
         "{text}"
     );
     assert!(
-        text.contains("Где сейчас: монет нет; USDT в пути: DEX (кошелёк w7) → BingX"),
+        text.contains("Где сейчас: монет нет; выручка в пути: DEX (кошелёк w7) → BingX"),
         "{text}"
     );
     assert!(

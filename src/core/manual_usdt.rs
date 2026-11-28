@@ -282,7 +282,7 @@ fn start(core: &Core, deal: &str, cap: Decimal, at: VenueId, to: VenueId, who: &
                         at.0,
                         to.0,
                         r.credited,
-                        r.tail()
+                        r.tail(&super::quote_unit::of(&c, &at))
                     );
                     // Решение 236: затраты возврата — в итог сделки (usdt_return_state::set).
                     let state = r.done(sent, at, to);

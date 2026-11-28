@@ -169,6 +169,7 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
     let mut curve = CycleCurve {
         venue,
         cycle: c.clone(),
+        chain: d.asset.chain.clone(),
     };
     // Решение 338 (ревью t157 Н1): план цикла — ярус счёта «кандидат» (котировки цикла в потоке счёта при параллельных
     // точках — venue.rs; без яруса они шли бы «фоном»).
@@ -188,9 +189,11 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
     let q = found.best.data;
     // Порог в USDT (решение 124): одна настройка для базовых USDT и WBNB; в базовую — по курсу пулов адаптера.
     let profit_usd = q.net_base * q.base_usdt;
+    // Аудит Base/Ethereum: курс base_usdt — к монете кассы сети (venue.quote_asset площадки цикла; на Base — USDC).
+    let cash = super::quote_unit::of(core, v);
     if profit_usd < min_usd {
         return Err(format!(
-            "лучший вход {} {}: чистая прибыль {} (≈ {} USDT) ниже порога dex_dex.min_profit_usd {min_usd}",
+            "лучший вход {} {}: чистая прибыль {} (≈ {} {cash}) ниже порога dex_dex.min_profit_usd {min_usd}",
             q.input,
             c.base_ticker,
             q.net_base,
@@ -201,7 +204,7 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
     let by_slip = q.output * (Decimal::ONE - slip / Decimal::ONE_HUNDRED);
     let mut size = found.choice;
     size.why = format!(
-        "наибольшая чистая прибыль цикла {} {} на входе {} (бюджет {cap} USDT)",
+        "наибольшая чистая прибыль цикла {} {} на входе {} (бюджет {cap} {cash})",
         q.net_base, c.base_ticker, q.input
     );
     Ok(CyclePlan {

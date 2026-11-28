@@ -177,9 +177,9 @@ fn hello_cost_is_fee_not_rounding_rest() {
     let part = r.done(amount, v("mexc"), v("bsc_dex"));
     assert_eq!(rc::part_cost(&part), Some(d("0.01")));
     assert!(
-        r.tail().contains("затраты возврата 0.01 USDT"),
+        r.tail("USDT").contains("затраты возврата 0.01 USDT"),
         "{}",
-        r.tail()
+        r.tail("USDT")
     );
     // Запись до решения 236 (ушло неизвестно): затраты — amount − credited, другого факта в записи нет.
     let old = UsdtReturn::Done {

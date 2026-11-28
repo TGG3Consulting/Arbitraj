@@ -113,12 +113,14 @@ async fn deal(core: &Core, plan: CyclePlan, d: crate::core::types::Direction) ->
         Some(plan.account.clone()),
     );
     deal.note(format!(
-        "План цикла DEX ↔ DEX: вход {} {t}, ожидаемо {} {t}, граница {} {t}, чистая {} {t} (≈ {} USDT), {}",
+        "План цикла DEX ↔ DEX: вход {} {t}, ожидаемо {} {t}, граница {} {t}, чистая {} {t} (≈ {} {}), {}",
         plan.input,
         plan.quote.output,
         plan.min_out,
         plan.quote.net_base,
         plan.profit_usd.round_dp(4),
+        // Аудит Base/Ethereum: монета кассы сети площадки цикла (курс base_usdt адаптера).
+        super::quote_unit::of(core, &plan.cycle.venue),
         plan.quote.form,
         t = d.asset.ticker,
     ));

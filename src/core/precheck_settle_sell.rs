@@ -7,6 +7,7 @@
 //!   не больше проверяемого (precheck_dex_cut::replan — для круга его контекст, settlement_limits.rs) и симулируется
 //!   снова на точном новом объёме; второй раз мало — отказ. Раньше — сразу отказ причиной адаптера;
 //! - адаптер симуляцию не умеет (NotApplicable) — строка core.precheck и сделка по котировке, как у BSC. Раньше — отказ.
+//!
 //! Кто вызывает: core/precheck_sell.rs (план с денежным кругом: Calc.size.settlement).
 //! От чего зависит: precheck_sell.rs (запрос продажи), precheck_dex_sell.rs (журнал core.precheck), precheck_dex_cut.rs
 //! (пересчёт, note, mark), settlement.rs (sell_within), settlement_market.rs (ensure), dex_account.rs.

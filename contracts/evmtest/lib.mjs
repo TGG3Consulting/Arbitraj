@@ -55,6 +55,8 @@ export const solc06 = require('solc-0.6.6');
 export const solc0826 = require('solc-0.8.26');
 // Решение 458 (T458-01): официальный LFJ V2.0 (lfj-gg/joe-v2@v2.0.0) — pragma `solidity 0.8.10`.
 export const solc0810 = require('solc-0.8.10');
+// T488-03: официальный Wombat v1-core@2ac067b8 — hardhat.config.ts: solc 0.8.5.
+export const solc085 = require('solc-0.8.5');
 
 /// Артефакт из contracts/out/ (или out/v1/): код создания, код в сети, ABI.
 export function artifact(dir) {

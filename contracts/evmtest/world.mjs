@@ -39,6 +39,8 @@ export const v1 = L.artifact('out/v1');
 export const v2f = L.artifact('out/v2');
 // Решение 457: замороженные артефакты v3 (contracts/out/v3/) — текущая сборка out/ с этого решения v4 (via-IR).
 export const v3f = L.artifact('out/v3');
+// Решение 488: замороженные артефакты v4 (contracts/out/v4/) — у них нет шагов 26–31 (сценарии v5: «kind»).
+export const v4f = L.artifact('out/v4');
 const pc = join(L.here, 'vendor', 'pancake-swap-core');
 const fx = join(L.here, 'fixtures');
 export const ERC20 = L.compile(L.solc05, pc, 'test/ERC20.sol', 'ERC20', big);

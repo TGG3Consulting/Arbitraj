@@ -206,13 +206,13 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
         deal.transfers.extend([x.sent, x.credit]);
     }
     save(core, deal).await?;
-    if deal.qty > Decimal::ZERO
-        || source_remainder > Decimal::ZERO
-        || remaining_cash > Decimal::ZERO
-        || cash_sender_remainder > Decimal::ZERO
-        || deal.proceeds <= Decimal::ZERO
-    {
-        return Err("Остатки сохранены в исходных валютах и местах; требуются новое решение по остаткам и сверка".into());
-    }
-    Ok(())
+    // Как у BSC: остатки нормального исполнения — балансы счетов, сделка закрывается итогом (settlement_close.rs);
+    // ошибка — только продаваемый остаток монеты сделки или неподтверждённая выручка.
+    let residuals = super::settlement_close::Residuals {
+        target_sender: source_remainder,
+        cash_sender: cash_sender_remainder,
+        cash_receiver: remaining_cash,
+    };
+    super::settlement_close::settle(core, deal, &residuals, sell.trade.avg_price).await?;
+    save(core, deal).await
 }

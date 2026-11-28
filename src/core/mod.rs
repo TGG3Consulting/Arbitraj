@@ -330,6 +330,7 @@ pub mod settlement;
 mod settlement_accounts;
 pub mod settlement_cash;
 pub mod settlement_cycle;
+mod settlement_close;
 mod settlement_credit_wait;
 mod settlement_cycle_fund;
 mod settlement_cycle_money;

@@ -347,7 +347,14 @@ pub(in crate::venues::bsc_dex) fn probe(
         output: o.token_out,
         amount: o.amount_in,
         minimum: o.min_out,
-        deadline: U256::from(now.saturating_add(ctx.int("dex.deadline_s")?)),
+        deadline: U256::from(
+            now.checked_add(ctx.int("dex.deadline_s")?).ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "DAGrow: срок — переполнение время блока + dex.deadline_s",
+                )
+            })?,
+        ),
     };
     Ok((
         approve::fork_exact(ctx, o.token_in, target, None, o.amount_in)?,

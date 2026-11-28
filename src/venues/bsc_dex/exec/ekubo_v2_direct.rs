@@ -42,7 +42,12 @@ pub(in crate::venues::bsc_dex) fn probe(
         router,
         key.calldata(
             o.min_out,
-            U256::from(now.saturating_add(ctx.int("dex.deadline_s")?)),
+            U256::from(now.checked_add(ctx.int("dex.deadline_s")?).ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Ekubo V2: срок — переполнение время блока + dex.deadline_s",
+                )
+            })?),
         ),
     ))
 }
@@ -112,7 +117,12 @@ pub(super) async fn plan(
         o.token_out,
         vec![],
         o.min_out,
-        U256::from(now.saturating_add(ctx.int("dex.deadline_s")?)),
+        U256::from(now.checked_add(ctx.int("dex.deadline_s")?).ok_or_else(|| {
+            ctx.err(
+                ErrorCode::NoRoute,
+                "Ekubo V2: срок — переполнение время блока + dex.deadline_s",
+            )
+        })?),
     )?;
     plan.set_direct_market(DirectCall::EkuboV2 {
         key,

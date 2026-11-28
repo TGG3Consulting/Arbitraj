@@ -176,7 +176,7 @@ async fn history(ctx: &Ctx) -> Result<String, String> {
             .map_err(|e| format!("{}: {}", f.title, e.message))?;
         let block = match deploy_block::stored(ctx, f, manager).await {
             Some(b) => {
-                let has = deploy_block::has_code(ctx, manager, b).await;
+                let has = deploy_block::has_code(ctx, manager, b, deploy_block::V4).await;
                 match has.map_err(|e| format!("{}: {}", f.title, e.message))? {
                     true => b,
                     false => {
@@ -184,12 +184,12 @@ async fn history(ctx: &Ctx) -> Result<String, String> {
                         return Err(format!(
                             "{}: {}",
                             f.title,
-                            deploy_block::no_history(b, node)
+                            deploy_block::no_history(b, node, deploy_block::V4)
                         ));
                     }
                 }
             }
-            None => deploy_block::get(ctx, f, manager)
+            None => deploy_block::get(ctx, f, manager, deploy_block::V4)
                 .await
                 .map_err(|e| format!("{}: {}", f.title, e.message))?,
         };

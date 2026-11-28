@@ -115,7 +115,7 @@ async fn sync(
     state.told_no_scan = false;
     let mut start = match next {
         Some(n) => n,
-        None => super::deploy_block::get(ctx, f, roles.registry).await?,
+        None => super::deploy_block::get(ctx, f, roles.registry, super::deploy_block::AQUA).await?,
     };
     let batch = super::scan::batch_size(ctx)?;
     let end_at = tip.number.to::<u64>();

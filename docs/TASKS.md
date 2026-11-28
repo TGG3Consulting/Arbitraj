@@ -6553,3 +6553,4 @@
 | 8. Хардкоды load.rs (Temple 5000, WhiteSwap 3000), kewl.rs | Сделано: WhiteSwap и KEWL — dex.v2_fee_pct (v2_fixed_fee.rs), Temple — math::temple::ROUTER_FEE_PIPS (рядом с 995/1000 расчёта), шаг KEWL — dex.verify_batch. Не менялось: whiteswap.rs L323 сверяет dex.v2_fee_pct с 0,3 % (вне списка аудита). |
 | 9. history_v4: new_pools только после join_all | Сделано: new_pools после каждого подключения каждого вида (connect). |
 | 10. graph.rs: Book::prep → пустой граф | Сделано: ошибка NotConfigured с причиной. |
+| 11. maverick_one_directory: перебор nonce с 1 | Сделано: память SEEN (next, пулы с токенами), только новые nonce. |

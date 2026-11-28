@@ -48,6 +48,22 @@
 
 ## Ждут решения Тиграна
 
+- **Аудит settle-pools-fix4 (28.11.2026, ветка claude/settle-pools-fix4) — три вопроса, код не менялся.**
+  1. Правило списка `dex.module_runtime_hashes` для подписанного поручения: сейчас fluid_lite_plan.rs и motoswap_plan.rs
+     берут `first()` (в плане с блоком хеш затем заменяется проверенным verified_hash), llamma_plan.rs и
+     mooniswap_plan.rs требуют ровно один хеш (он и идёт в поручение), executor/entry.rs и pools/ammalgam_step.rs — тоже
+     ровно один. В DECISIONS правила нет. Варианты: (а) везде ровно один хеш — просто, список из двух сборок закрывает
+     Fluid Lite и Motoswap; (б) в поручение — только хеш, проверенный по коду на блоке (verified_hash), проба без блока —
+     только при одном хеше; LLAMMA и Mooniswap начнут принимать список.
+  2. Блок плана у прямых роутеров (frax_direct.rs, delta_direct.rs, ekubo_v2_direct.rs, а также white_direct.rs,
+     vault_direct.rs, oasis_direct.rs, vista_direct.rs, sectorone.rs, carbon_direct.rs при продаже через модуль) читают
+     состояние на `"latest"`, а не на блоке котировки: exec/plan.rs build получает только время блока (`now`), номера блока
+     нет. Перевод на `head(height)` — правка сигнатуры plan::build (6 вызовов) и всех этих семейств; срок уже через
+     checked_add.
+  3. Проверка хеша кода в included() Bundles, DAGrow, Ekubo V2: в сохранённом поручении этих семейств хеша кода нет
+     (сверка канонического блока добавлена). Добавить хеш в поручение — смена формата сохранённых поручений
+     (восстановление старых сделок).
+
 - **Решение 489 (21.11.2026, ветка t259/net-chain-enabled от feat/arbitrum a3f8f568) — площадка DEX в сетях ядра только
   «в игре» (venue.enabled = да или её сеть держат сделки); cargo не запускался (формат — вручную, проверка — CI).**
   Сделано: core/chain.rs — dexes («DEX реестра»: сеть площадки, сеть по умолчанию, учёт); core/chain_play.rs — in_play /

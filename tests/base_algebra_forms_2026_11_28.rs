@@ -91,8 +91,15 @@ fn quotes_match(r: &Value, fee: u32) -> usize {
     for c in r["cases"].as_array().unwrap() {
         let zfo = c["source"] == r["token0"];
         let got = swap_algebra::swap(&state, zfo, true, n(&c["dx"])).unwrap();
-        assert!(got.complete, "{} {}", r["pool"], c["dx"]);
-        assert_eq!(got.amount_in, n(&c["dx"]), "{}", r["pool"]);
+        // QuoterV2 QuickSwap отдаёт и израсходованный вход: меньше суммы — ликвидность пула кончилась до суммы.
+        let quote = c["quote"].as_array().unwrap();
+        if quote.len() == 6 && n(&quote[1]) != n(&c["dx"]) {
+            assert!(!got.complete, "{} {}", r["pool"], c["dx"]);
+            assert_eq!(got.amount_in, n(&quote[1]), "{}", r["pool"]);
+        } else {
+            assert!(got.complete, "{} {}", r["pool"], c["dx"]);
+            assert_eq!(got.amount_in, n(&c["dx"]), "{}", r["pool"]);
+        }
         assert_eq!(
             got.amount_out,
             n(&c["quote"][0]),

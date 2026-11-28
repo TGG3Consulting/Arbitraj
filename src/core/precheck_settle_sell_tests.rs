@@ -25,9 +25,9 @@ fn short(fundable: i64) -> PresellShort {
 
 #[test]
 fn short_with_fundable_volume_is_cut_not_rejected() {
-    let r = next(Ok(PresellOutcome::Short(short(40))), "base_dex");
-    let Next::Short(s) = r else {
-        panic!("ожидался пересчёт, получено {r:?}")
+    let s = match next(Ok(PresellOutcome::Short(short(40))), "base_dex") {
+        Next::Short(s) => s,
+        other => panic!("ожидался пересчёт, получено {other:?}"),
     };
     assert!(cuttable(&s));
     assert_eq!(s.fundable, Decimal::from(40));

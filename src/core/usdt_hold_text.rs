@@ -14,42 +14,42 @@ use crate::notify::human as hu;
 use super::usdt_hold::Held;
 
 /// Что делает: хвост причины: что в резерве, за кем и сколько — та же сумма, что вычтена (М7: из того же Held).
-/// Принимает: резерв, тикер котируемой монеты (не используется в суммах — они в USDT как у возврата). Возвращает: пусто —
-/// резерва нет. Ошибок нет.
-pub fn suffix(h: &Held, _quote: &str) -> String {
+/// Принимает: резерв, котируемую монету площадки резерва (аудит Base/Ethereum: суммы резерва — в ней, на base_dex —
+/// USDC). Возвращает: пусто — резерва нет. Ошибок нет.
+pub fn suffix(h: &Held, quote: &str) -> String {
     if h.amount <= Decimal::ZERO {
         return String::new();
     }
     let who: Vec<String> = h
         .lines
         .iter()
-        .map(|(d, w, a)| format!("сделка {d} ({w}) — {}", hu::usd(*a)))
+        .map(|(d, w, a)| format!("сделка {d} ({w}) — {}", hu::amount(*a, quote)))
         .collect();
     format!(
-        " — ещё {} в резерве возвратов USDT: {}; эти USDT ждут возврата, бот их не трогает (решение 405)",
-        hu::usd(h.amount),
+        " — ещё {} в резерве возвратов {quote}: {}; эти {quote} ждут возврата, бот их не трогает (решение 405)",
+        hu::amount(h.amount, quote),
         who.join("; ")
     )
 }
 
 /// Что делает: отказ покупки — свободного после резерва нет. Начало — none_free (окно ставит метку «баланс»).
 /// Принимает: начало («на X свободно 0 USDT»), резерв (с прочитанным свободным и площадкой), бюджет покупки (None —
-/// предпроверка, бюджета ещё нет). Ошибок нет.
-pub fn zero(head: &str, h: &Held, budget: Option<Decimal>) -> String {
+/// предпроверка, бюджета ещё нет), котируемую монету площадки (суммы — в ней). Ошибок нет.
+pub fn zero(head: &str, h: &Held, budget: Option<Decimal>, quote: &str) -> String {
     if h.amount <= Decimal::ZERO {
         return head.to_string();
     }
     let want = budget
-        .map(|b| format!(", хотели купить на {}", hu::usd(b)))
+        .map(|b| format!(", хотели купить на {}", hu::amount(b, quote)))
         .unwrap_or_default();
     let seen = match (h.free, &h.place) {
-        (Some(f), Some(p)) => format!("; на {p} сейчас {}", hu::usd(f)),
-        (Some(f), None) => format!("; на счёте сейчас {}", hu::usd(f)),
+        (Some(f), Some(p)) => format!("; на {p} сейчас {}", hu::amount(f, quote)),
+        (Some(f), None) => format!("; на счёте сейчас {}", hu::amount(f, quote)),
         _ => String::new(),
     };
     format!(
         "{head} для покупки{want}{seen}{}. Покупку не делаем. Что сделать: дождитесь этих возвратов или разберите \
          «не вернулись» на экране «Ручное управление» → «Резерв USDT возвратов»",
-        suffix(h, "USDT")
+        suffix(h, quote)
     )
 }

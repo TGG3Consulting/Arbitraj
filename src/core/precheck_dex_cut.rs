@@ -54,7 +54,9 @@ pub async fn replan(
     plan: &Calc,
     short: &PresellShort,
 ) -> Result<Calc, String> {
-    let mut cx = DirCtx::build(core, d)?;
+    // Дополнение к аудиту 28.11.2026: денежный круг — его контекст (settlement_limits::ctx), предел продажи доходит до
+    // модели круга (settlement_entry::decide → settlement_model), как у обычной сделки.
+    let mut cx = super::settlement_limits::ctx(core, d)?;
     cx.sell_max = Some(short.fundable);
     // Решение 348: назначение «предпроверка»; решение 345 — без мягкого срока; быстрого пути нет (объём другой).
     let work = profit::decide_capped(

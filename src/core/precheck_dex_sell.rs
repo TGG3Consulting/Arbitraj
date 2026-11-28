@@ -266,7 +266,7 @@ fn summary(plan: &Calc, s: &DexPresell, tax: Decimal) -> String {
 }
 
 /// Запись в журнал (core.precheck). Ошибок нет.
-async fn log(core: &Core, d: &Direction, text: String) {
+pub(super) async fn log(core: &Core, d: &Direction, text: String) {
     let msg = format!(
         "{} {} → {}: {text}",
         d.asset.ticker, d.buy_on.0, d.sell_on.0

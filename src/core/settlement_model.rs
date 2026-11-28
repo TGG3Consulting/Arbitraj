@@ -2,7 +2,8 @@
 //! Что делает: считает прибыль полного маршрута в валюте учёта.
 //! Кто вызывает: API и выбор исполнимого маршрута.
 //! От чего зависит: снимки обеих сторон, комиссии и оценка расходов.
-//! signal — ранний сигнал (prices.rs) без σ и запаса (найдено в живом боте 28.11.2026); evaluate/point — вход.
+//! signal — ранний сигнал (prices.rs) без σ и запаса (найдено в живом боте 28.11.2026); evaluate/point_in — вход;
+//! evaluate_in / point_in — с пределами предпроверки (коридор цены, предел продажи — settlement_limits.rs).
 //! Минимум депозита расчётной монеты на бирже неизвестен — Stop и запрос deposit_min_ask (как check_deposit BSC).
 //! Настройки: пара целевой сделки и расчётная пара исходной биржи.
 pub use super::settlement_values::{Model, signal_amounts};
@@ -19,7 +20,18 @@ use crate::core::{
 use rust_decimal::Decimal;
 /// Строит обе стороны на текущих данных. Учитывает встречные заявки других сделок через Live,
 pub async fn evaluate(core: &Core, d: &Direction, qty: Decimal) -> Result<Model, String> {
-    point(core, d, qty).await.map_err(|e| e.to_string())
+    evaluate_in(core, d, qty, None).await
+}
+
+/// Как evaluate, с пределами предпроверки (коридор цены, предел продажи — settlement_limits.rs). Принимает: ядро,
+/// направление, объём, пределы (None — как evaluate). Ошибки: как у evaluate.
+pub async fn evaluate_in(
+    core: &Core,
+    d: &Direction,
+    qty: Decimal,
+    lim: Option<&super::settlement_limits::Limits>,
+) -> Result<Model, String> {
+    point_in(core, d, qty, lim).await.map_err(|e| e.to_string())
 }
 
 /// Ранний сигнал денежного круга (prices.rs; найдено в живом боте 28.11.2026): та же модель на текущих данных, но без
@@ -27,17 +39,19 @@ pub async fn evaluate(core: &Core, d: &Direction, qty: Decimal) -> Result<Model,
 /// σ и запас обязательны для входа и исполнения (evaluate, point). Принимает: ядро, направление, объём.
 /// Возвращает: модель с reserve_quote = 0. Ошибки: как у evaluate, кроме «σ ещё не измерена».
 pub async fn signal(core: &Core, d: &Direction, qty: Decimal) -> Result<Model, String> {
-    crate::gateway::quote_stage::settlement_if(true, model(core, d, qty, true))
+    crate::gateway::quote_stage::settlement_if(true, model(core, d, qty, true, None))
         .await
         .map_err(|e| e.to_string())
 }
 
-pub(super) async fn point(
+/// Объём для подбора (settlement_entry.rs CashCurve) с пределами предпроверки (None — без них).
+pub(super) async fn point_in(
     core: &Core,
     d: &Direction,
     qty: Decimal,
+    lim: Option<&super::settlement_limits::Limits>,
 ) -> Result<Model, super::size::Fail> {
-    crate::gateway::quote_stage::settlement_if(true, model(core, d, qty, false)).await
+    crate::gateway::quote_stage::settlement_if(true, model(core, d, qty, false, lim)).await
 }
 /// signal = true — ранний сигнал: контекст без σ (dirctx.rs for_settlement_signal), запас 0.
 async fn model(
@@ -45,6 +59,7 @@ async fn model(
     d: &Direction,
     qty: Decimal,
     signal: bool,
+    lim: Option<&super::settlement_limits::Limits>,
 ) -> Result<Model, super::size::Fail> {
     use super::size::Fail;
     let market = super::settlement_market::Market::direction(core, d)?;
@@ -73,11 +88,16 @@ async fn model(
     {
         return Err("Для биржи отсутствует восстанавливаемая конверсия/вывод".into());
     }
-    let cx = if signal {
+    let mut cx = if signal {
         super::dirctx::DirCtx::for_settlement_signal(core, d)?
     } else {
         super::dirctx::DirCtx::for_settlement(core, d)?
     };
+    // Дополнение к аудиту 28.11.2026: коридор цены биржи и предел продажи предпроверки — в контекст этого объёма
+    // (price_band::check ниже, costs_exit.rs — band_b и sell_max), как у обычной сделки.
+    if let Some(l) = lim {
+        l.apply(&mut cx);
+    }
     if !cx.units_b_per_a.is_identity() {
         return Err(
             "Единицы целевого токена на двух площадках требуют подтверждённой отдельной сверки"

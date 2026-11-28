@@ -13,7 +13,6 @@ use serde_json::Value;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
-use super::super::errors;
 use super::heads::Heads;
 use super::receipts::{Feed, Handle};
 use super::ws::{Conn, Sub};
@@ -58,8 +57,9 @@ impl Link {
             Link::Ws(c) => c.request(method, params).await,
             Link::Receipts(h) => {
                 let v = h.request(method, &params).await?;
+                // Аудит settle-node п. 6: ошибка — с площадкой окружения «соединения».
                 serde_json::from_value(v)
-                    .map_err(|e| errors::err(ErrorCode::BadResponse, format!("{method}: {e}")))
+                    .map_err(|e| h.err(ErrorCode::BadResponse, format!("{method}: {e}")))
             }
         }
     }

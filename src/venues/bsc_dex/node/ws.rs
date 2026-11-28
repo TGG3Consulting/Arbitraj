@@ -23,7 +23,6 @@ use tokio::sync::{mpsc, oneshot};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::super::ctx::Ctx;
-use super::super::errors;
 use super::failover::{self, Link, Node};
 use super::jsonrpc;
 use super::ws_task::{self, Cmd};
@@ -46,6 +45,8 @@ pub struct Conn {
     end: Arc<Mutex<Option<String>>>,
     task: tokio::task::JoinHandle<()>,
     timeout: Duration,
+    /// Окружение площадки — ошибки соединения с её площадкой (ctx.tag; аудит settle-node п. 6: раньше bsc_dex).
+    ctx: Ctx,
 }
 
 impl Conn {
@@ -116,6 +117,7 @@ impl Conn {
             end,
             task,
             timeout,
+            ctx: ctx.clone(),
         };
         if super::super::send::gas_mode::endpoint_chain(ctx).is_some() {
             let got: alloy_primitives::U64 =
@@ -141,7 +143,7 @@ impl Conn {
             reply,
         })?;
         let raw = self.wait(rx).await?;
-        jsonrpc::decode(&raw, SOURCE)
+        jsonrpc::decode(&raw, SOURCE).map_err(|e| self.ctx.tag(e))
     }
 
     /// Подписка eth_subscribe.
@@ -156,7 +158,7 @@ impl Conn {
             reply,
         })?;
         let raw = self.wait(ack).await?;
-        let id: String = jsonrpc::decode(&raw, SOURCE)?;
+        let id: String = jsonrpc::decode(&raw, SOURCE).map_err(|e| self.ctx.tag(e))?;
         Ok(Sub { id, rx })
     }
 
@@ -176,12 +178,13 @@ impl Conn {
         rx: oneshot::Receiver<GatewayResult<Box<RawValue>>>,
     ) -> GatewayResult<Box<RawValue>> {
         match tokio::time::timeout(self.timeout, rx).await {
-            Err(_) => Err(errors::err(
+            Err(_) => Err(self.ctx.err(
                 ErrorCode::Timeout,
                 format!("{SOURCE}: нет ответа за {} мс", self.timeout.as_millis()),
             )),
             Ok(Err(_)) => Err(self.closed()),
-            Ok(Ok(r)) => r,
+            // Ответ-ошибка узла (ws_task.rs) — тоже с площадкой окружения.
+            Ok(Ok(r)) => r.map_err(|e| self.ctx.tag(e)),
         }
     }
 
@@ -190,7 +193,8 @@ impl Conn {
         let why = self
             .end_reason()
             .unwrap_or_else(|| "соединение закрыто".into());
-        errors::err(ErrorCode::Unreachable, format!("{SOURCE}: {why}"))
+        self.ctx
+            .err(ErrorCode::Unreachable, format!("{SOURCE}: {why}"))
     }
 }
 

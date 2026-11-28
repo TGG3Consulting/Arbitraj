@@ -25,8 +25,10 @@ pub(super) async fn codes(ctx: &Ctx, pools: &[Address], size: usize) -> Vec<Resu
             .collect();
         match rpc::batch(ctx, &calls).await {
             Ok(list) => out.extend(list.into_iter().map(|r| {
-                r.and_then(|raw| jsonrpc::decode::<Bytes>(&raw, rpc::SOURCE).map_err(|e| ctx.tag(e)))
-                    .map_err(|e| e.message)
+                r.and_then(|raw| {
+                    jsonrpc::decode::<Bytes>(&raw, rpc::SOURCE).map_err(|e| ctx.tag(e))
+                })
+                .map_err(|e| e.message)
             })),
             Err(e) => out.extend(part.iter().map(|_| Err(e.message.clone()))),
         }

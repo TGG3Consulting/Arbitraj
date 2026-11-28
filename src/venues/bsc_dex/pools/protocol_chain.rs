@@ -49,7 +49,10 @@ pub fn required(ctx: &Ctx, who: &str) -> crate::gateway::errors::GatewayResult<u
         ctx.tag(crate::gateway::errors::GatewayError::not_set(
             None,
             NAME,
-            format!("{who}: не задана настройка {NAME} — chainId площадки {}", ctx.place.id),
+            format!(
+                "{who}: не задана настройка {NAME} — chainId площадки {}",
+                ctx.place.id
+            ),
         ))
     })
 }

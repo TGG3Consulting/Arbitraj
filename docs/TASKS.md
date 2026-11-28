@@ -6550,3 +6550,4 @@
 | T-POOLS-BV1-BEHIND | Сделано: недочитанный реестр Balancer V1 — признак и повтор через dex.verify_retry_s. |
 | T-POOLS-CREATED-WAIT | Сделано: наблюдатель новых пулов ждёт venue.ws_reconnect_pause_ms, а не завершается. |
 | T-POOLS-FACTORY-ONE-DEX | Сделано: ошибка одной DEX в плане поиска по фабрикам — заметка и continue. |
+| T-POOLS-AERO-REFRESH | Сделано: перечитывание Aero Basic меняет только комиссию и паузу. |

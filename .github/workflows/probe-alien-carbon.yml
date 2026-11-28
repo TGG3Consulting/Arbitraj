@@ -1,0 +1,28 @@
+name: Alien Carbon probe
+on:
+  push:
+    branches: ["claude/probe-alien-carbon"]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet requests==2.32.5 eth-abi==5.2.0 eth-utils==5.3.1 pycryptodome==3.23.0
+      - name: Probe
+        env:
+          BASE_ARCHIVE_RPC: ${{ secrets.BASE_ARCHIVE_RPC }}
+        run: mkdir -p out && python scripts/record_base_alien_carbon_2026-11-29.py out/alien_carbon.json
+      - name: Publish output to branch
+        if: always()
+        run: |
+          cd out
+          git init -q -b out
+          git config user.name probe; git config user.email probe@localhost
+          git add -A; git commit -qm "probe output ${GITHUB_RUN_ID}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" out:refs/heads/claude/probe-alien-carbon-out

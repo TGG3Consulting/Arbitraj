@@ -16,7 +16,7 @@ jobs:
           BASE_ARCHIVE_RPC: ${{ secrets.BASE_ARCHIVE_RPC }}
         run: |
           mkdir -p out
-          python3 scripts/probe_base_algebra.py out > /dev/null
+          python3 scripts/record_base_algebra_forms_2026-11-28.py out/base_algebra_forms.json.gz out/sources
       - name: Publish output to branch
         if: always()
         run: |

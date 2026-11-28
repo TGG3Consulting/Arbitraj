@@ -142,7 +142,7 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
     } else if (!owned
         && !m.was_reserved(db).await.map_err(|_| unknown())?
         && alloy::primitives::U256::from(
-            white_state::head(ctx, "finalized")
+            super::settled::head(ctx)
                 .await
                 .map_err(|_| unknown())?
                 .timestamp,

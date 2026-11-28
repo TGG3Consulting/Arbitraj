@@ -20,6 +20,7 @@ pub(crate) mod recovery;
 pub(crate) mod routing;
 mod result;
 mod other;
+mod settled;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

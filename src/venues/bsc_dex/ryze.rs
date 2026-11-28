@@ -36,3 +36,24 @@ mod result_tests;
 mod router_budget_tests;
 pub(crate) mod tokens;
 pub mod wire;
+
+/// Что делает: часть «Проверить подключение» площадки DEX для Ryze (аудит RFQ п.18): при включённом Ryze — сверка
+/// ryze.books_interval_ms с ryze.quote_age_ms. Книга индикативных цен (book.rs) опрашивается раз в
+/// books_interval_ms, а уровни живут quote_age_ms: при интервале больше срока книга между опросами пустеет и сигнала
+/// Ryze нет; без books_interval_ms книги и сигнала нет совсем. Принимает: окружение. Возвращает: None — Ryze не
+/// включён на этой площадке; Some(текст) — состояние (предупреждение — текстом, на «Подключено» не влияет).
+pub(crate) fn connection(ctx: &super::ctx::Ctx) -> Option<String> {
+    if ctx.chain_id() != Some(CHAIN_ID) || !ctx.flag("ryze.trading").unwrap_or(false) {
+        return None;
+    }
+    let interval = ctx.int("ryze.books_interval_ms").ok().filter(|v| *v > 0);
+    let age = ctx.int("ryze.quote_age_ms").ok().filter(|v| *v > 0);
+    Some(match (interval, age) {
+        (None, _) => "ПРЕДУПРЕЖДЕНИЕ — не задана ryze.books_interval_ms: индикативной книги и сигнала Ryze нет".into(),
+        (Some(i), Some(a)) if i > a => format!(
+            "ПРЕДУПРЕЖДЕНИЕ — ryze.books_interval_ms = {i} мс больше ryze.quote_age_ms = {a} мс: уровни книги устаревают до следующего опроса, сигнал Ryze пропадает между опросами"
+        ),
+        (Some(i), Some(a)) => format!("книга раз в {i} мс, уровни живут {a} мс"),
+        (Some(i), None) => format!("книга раз в {i} мс; ryze.quote_age_ms не задана — котировки Ryze нет"),
+    })
+}

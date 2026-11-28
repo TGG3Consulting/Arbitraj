@@ -90,7 +90,7 @@ pub fn native_block(ctx: &Ctx) -> Option<String> {
     let Ok(want) = ctx.addr("dex.native_wrapped") else {
         return Some(format!(
             "не задана dex.native_wrapped — нативная монета {} через исполнитель не идёт",
-            super::super::super::labels::native(ctx)
+            crate::venues::bsc_dex::labels::native(ctx)
         ));
     };
     match w.executor_wrapped.as_deref().map(str::parse::<Address>) {
@@ -99,7 +99,7 @@ pub fn native_block(ctx: &Ctx) -> Option<String> {
             "обёртка в исполнителе {x} кошелька «{}» — {have:#x}, а dex.native_wrapped — {want:#x}: нативная монета {} через \
              этот исполнитель не идёт (переразверните исполнитель при верной dex.native_wrapped)",
             w.name,
-            super::super::super::labels::native(ctx)
+            crate::venues::bsc_dex::labels::native(ctx)
         )),
         _ => Some(format!(
             "обёртка исполнителя {x} кошелька «{}» не прочитана — нажмите «Проверить подключение» исполнителя",

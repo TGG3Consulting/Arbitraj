@@ -18,7 +18,7 @@ jobs:
         env:
           BASE_ARCHIVE_RPC: ${{ secrets.BASE_ARCHIVE_RPC }}
           TREBLE_GRAPH_API_KEY: ${{ secrets.TREBLE_GRAPH_API_KEY }}
-        run: mkdir -p out && python scripts/record_base_treble_shapes_2026-11-29.py out/treble_shapes.json > out/stdout.txt
+        run: mkdir -p out && python scripts/record_base_treble_legacy_plugins_2026-11-29.py out/treble_legacy.json > out/stdout.txt
       - name: Publish output to branch
         if: always()
         run: |

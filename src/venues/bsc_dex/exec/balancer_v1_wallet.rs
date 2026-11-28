@@ -104,6 +104,9 @@ mod tests {
         let proof:Value=serde_json::from_reader(flate2::read::GzDecoder::new(bytes.as_slice())).unwrap();
         let addr=|v:&Value|v.as_str().unwrap().parse::<Address>().unwrap();
         let units=|v:&Value|v.as_str().unwrap().parse::<U256>().unwrap();
+        // Метка «Arbitraj Base 8453 isolated … 2026-11-26» — затравка, из которой при записи получены адреса изолированных
+        // ролей (owner, executor); логи записи содержат именно эти адреса, поэтому строку менять нельзя. «Base 8453» в
+        // метке — только имя затравки: обёртка в записи — 0xc02a…6cc2 (WETH9 сети Ethereum), запись — с Ethereum.
         let who=|role:&str|Address::from_slice(&alloy_primitives::keccak256(
             format!("Arbitraj Base 8453 isolated {role} 2026-11-26"))[12..]);
         let owner=who("owner");let executor=who("executor");

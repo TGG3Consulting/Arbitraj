@@ -1,6 +1,6 @@
 //! Файл: core/venue_ticker.rs
 //! Что делает: решение 211 (Тигран, 07.11.2026: «метчить монеты только по адресам … сквозную»): ЕДИНСТВЕННЫЙ
-//! переводчик между монетой ядра (адрес контракта BSC + показное имя) и монетой площадки (тот же адрес + тикер этой
+//! переводчик между монетой ядра (адрес контракта в её сети + показное имя) и монетой площадки (тот же адрес + тикер этой
 //! площадки). Биржи знают монету только по своему тикеру (WS-стакан по символу пары, ордер, вывод, адрес депозита,
 //! статусы, балансы, события аккаунта — исследование A 07.11); адрес приходит лишь из их справочника сетей. Связь
 //! «тикер площадки ↔ адрес» строит справочник (registry_build.rs → Presence::ticker), карты держит ticker_index.rs.
@@ -66,7 +66,8 @@ pub fn balance_key(core: &Core, asset: &Asset, venue: &VenueId) -> String {
 
 /// Монета из события площадки (баланс, перевод) — в монету ядра: тикер площадки известен справочнику и адрес не
 /// противоречит — монета ядра (адрес, показное имя); котируемая монета площадки (venue.quote_asset, USDT) без адреса —
-/// с адресом USDT ядра (тот же, что в ожиданиях перегона USDT, usdt_return.rs; второе ревью 211, п.1); иначе как есть
+/// с адресом USDT ядра (тот же, что в ожиданиях перегона USDT, usdt_return.rs; второе ревью 211, п.1), если сеть события
+/// однозначна (quote_multi_chain); иначе как есть
 /// (BNB, монета вне справочника). Ошибок нет.
 pub fn asset_back(core: &Core, venue: &VenueId, asset: Asset) -> Asset {
     let idx = rd(&core.inner.tickers);
@@ -88,6 +89,7 @@ pub fn asset_back(core: &Core, venue: &VenueId, asset: Asset) -> Asset {
     drop(idx);
     if asset.contract.is_none()
         && is_quote(core, venue, &asset.ticker)
+        && !quote_multi_chain(core, venue, &asset)
         && let Ok(a) = super::registry_chains::usdt_of(core, asset.chain.as_ref())
     {
         // Решение 416 (ревью С-2): сеть — исходной монеты (не теряется).
@@ -98,6 +100,27 @@ pub fn asset_back(core: &Core, venue: &VenueId, asset: Asset) -> Asset {
         };
     }
     asset
+}
+
+/// Аудит Base/Ethereum: событие без сети, а у биржи котируемая монета в справочнике сетей есть в нескольких сетях (USDT
+/// на BSC и Base) — сеть события неизвестна, адрес USDT сети по умолчанию не подставляется (как неоднозначность
+/// тикера выше): событие остаётся как есть, сверка — по хешу (credit_event.rs). Событие с сетью — не неоднозначно.
+/// Принимает: ядро, биржу, монету события. Ошибок нет.
+fn quote_multi_chain(core: &Core, venue: &VenueId, asset: &Asset) -> bool {
+    if asset.chain.is_some() {
+        return false;
+    }
+    let nets = rd(&core.inner.networks);
+    let chains = nets
+        .get(venue)
+        .map(|rows| {
+            rows.iter()
+                .filter(|i| i.asset.ticker == asset.ticker && i.asset.contract.is_some())
+                .map(|i| i.asset.chain.clone())
+                .collect::<std::collections::HashSet<_>>()
+        })
+        .unwrap_or_default();
+    chains.len() > 1
 }
 
 /// Тикер — котируемая монета площадки (venue.quote_asset). Не задана — нет. Ошибок нет.

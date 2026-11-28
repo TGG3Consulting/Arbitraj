@@ -14,6 +14,7 @@ import math
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 
 from eth_abi import decode, encode
@@ -31,6 +32,10 @@ def rpc(method, params):
             req = urllib.request.Request(RPC, body, {"content-type": "application/json"})
             with urllib.request.urlopen(req, timeout=60) as r:
                 return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            last = f"HTTP {e.code}: {e.read()[:300].decode(errors='replace')}"
+            if e.code == 400:
+                break
         except Exception as e:  # noqa: BLE001 — сеть: повтор
             last = str(e)
             time.sleep(2 + attempt * 2)
@@ -225,8 +230,8 @@ def factory_pools(factory, start, block_number, topic):
         hi = min(block_number, lo + step - 1)
         r = rpc("eth_getLogs", [{"address": factory, "topics": [topic], "fromBlock": hex(lo), "toBlock": hex(hi)}])
         if "error" in r:
-            if step <= 1000:
-                return found, r["error"]
+            if step <= 500:
+                return found, {"error": r["error"], "from": lo, "step": step}
             step //= 2
             continue
         for log in r["result"]:
@@ -245,6 +250,9 @@ def treble(block, number):
                      "0x1127d09e4edd5c03cb784f157986e30db2420c6c796a8c14aeea0491cf51b5d5"], flags=0xd7)
     topic = "0x" + keccak(text="Pool(address,address,address)").hex()
     pools, err = factory_pools(p["factory"], 25118579, number, topic)
+    # Пул WETH/USDC из записи первого запуска (tests/data/first_run_dex_2026-11-26/base_algebra_treble-spot.json.gz).
+    if "0x82e4c6da2d953f074329481ca3c770ba74a8961a" not in pools:
+        pools.append("0x82e4c6da2d953f074329481ca3c770ba74a8961a")
     rows = []
 
     def h(a):
@@ -367,8 +375,20 @@ def pancake_gas(block):
 
     full = agg(calls)
     half = len(calls) // 2
+    # Деление пополам до частей, которые влезают в 50 000 000 (как node/multicall_split.rs): [начало, конец, влезла].
+    parts, todo = [], [(0, len(calls))]
+    while todo:
+        a, b = todo.pop(0)
+        r = agg(calls[a:b])
+        if r["call_50m_ok"] or b - a < 2:
+            parts.append({"from": a, "to": b, "ok": r["call_50m_ok"], "estimateGas": r["estimateGas"],
+                          "error": r["call_50m_error"]})
+        else:
+            m = a + (b - a) // 2
+            todo += [(a, m), (m, b)]
     return {"pool": pool, "fee": fee, "tickSpacing": spacing, "tick": tick, "band_pct": 70, "words_each_side": n,
-            "words": len(words), "full": full, "first_half": agg(calls[:half]), "second_half": agg(calls[half:])}
+            "words": len(words), "full": full, "first_half": agg(calls[:half]), "second_half": agg(calls[half:]),
+            "split_parts": parts}
 
 
 def main():

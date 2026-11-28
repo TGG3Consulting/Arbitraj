@@ -40,8 +40,10 @@ pub(crate) async fn market(
     let p = markets(ctx, f)?
         .remove(&broker)
         .ok_or_else(|| invalid(ctx))?;
-    if ctx.chain_id() != Some(1)
-        || at["requireCanonical"] != true
+    if let Some(why) = super::protocol_chain::refusal(ctx, "Brokerbot (Aktionariat)", super::protocol_chain::ETHEREUM) {
+        return Err(ctx.err(crate::gateway::errors::ErrorCode::NotApplicable, why));
+    }
+    if at["requireCanonical"] != true
         || at["blockHash"].as_str().is_none()
         || !(edge == (p.cash, p.share) || edge == (p.share, p.cash))
     {

@@ -96,8 +96,11 @@ pub(in crate::venues::bsc_dex) async fn available(
     book: &AntfarmBook,
     h: Head,
 ) -> Option<AntfarmLimits> {
-    if ctx.chain_id() != Some(1)
-        || book.market.tokens.contains(&book.market.atf)
+    if let Some(why) = super::protocol_chain::refusal(ctx, "Antfarm", super::protocol_chain::ETHEREUM) {
+        why_once::warn(ctx, f.id, "лимиты Antfarm", why).await;
+        return None;
+    }
+    if book.market.tokens.contains(&book.market.atf)
         || book.funding.is_empty()
     {
         return None;

@@ -184,11 +184,8 @@ pub(crate) async fn book(
     edge: (Address, Address),
     at: &Value,
 ) -> GatewayResult<Book> {
-    if ctx.chain_id() != Some(1) {
-        return Err(ctx.err(
-            ErrorCode::NotApplicable,
-            "Bundles Swap: ожидается Ethereum mainnet",
-        ));
+    if let Some(why) = super::protocol_chain::refusal(ctx, "Bundles Swap", super::protocol_chain::ETHEREUM) {
+        return Err(ctx.err(ErrorCode::NotApplicable, why));
     }
     let revision = ctx.settings.generation();
     let p = Profile::read(ctx, f)?;

@@ -46,8 +46,10 @@ pub(in crate::venues::bsc_dex) async fn router(
         return Err(bad());
     };
     let init = init.parse::<B256>().map_err(|_| bad())?;
-    if ctx.chain_id() != Some(1)
-        || a.is_zero()
+    if let Some(why) = super::protocol_chain::refusal(ctx, "DEGENSwap", super::protocol_chain::ETHEREUM) {
+        return Err(ctx.err(ErrorCode::NotApplicable, why));
+    }
+    if a.is_zero()
         || a >= b
         || init.is_zero()
         || super::verify::v2_create2(factory, a, b, init) != pool

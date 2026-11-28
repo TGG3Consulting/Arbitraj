@@ -175,8 +175,10 @@ pub(in crate::venues::bsc_dex) async fn module(
         "dex.router"
     };
     let target = ctx.dex_addr(key, id)?;
-    if ctx.chain_id() != Some(1)
-        || tag["requireCanonical"] != true
+    if let Some(why) = super::protocol_chain::refusal(ctx, "Antfarm", super::protocol_chain::ETHEREUM) {
+        return Err(ctx.err(ErrorCode::NotConfigured, why));
+    }
+    if tag["requireCanonical"] != true
         || [Address::ZERO, p.factory, p.router, p.atf].contains(&target)
     {
         return Err(invalid(ctx));

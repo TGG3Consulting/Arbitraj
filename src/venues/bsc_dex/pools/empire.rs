@@ -66,8 +66,10 @@ pub(super) async fn read(
         super::solidly_classic_factory::plain(ctx, factory, f_hash, at),
         batch::read(ctx, ops)
     )?;
-    if ctx.chain_id() != Some(1)
-        || tokens.0 >= tokens.1
+    if let Some(why) = super::protocol_chain::refusal(ctx, "Empire", super::protocol_chain::ETHEREUM) {
+        return Err(ctx.err(ErrorCode::QuoteMismatch, why));
+    }
+    if tokens.0 >= tokens.1
         || batch::decode(&listed, lookup)? != pool
         || batch::decode(&creator, owner)? != factory
         || ctx.dex_text("dex.v2_fee_source", id)? != "fixed"

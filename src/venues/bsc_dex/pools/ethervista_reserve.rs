@@ -55,7 +55,8 @@ pub(super) async fn read(
 }
 
 pub(in crate::venues::bsc_dex) async fn connection(ctx: &Ctx) -> Vec<String> {
-    if !matches!(ctx.chain_id(), Some(1 | 8453)) {
+    // EtherVista развёрнут в Ethereum и Base; в другой сети строк подключения нет.
+    if !super::protocol_chain::any_of(ctx, &[super::protocol_chain::ETHEREUM, super::protocol_chain::BASE]) {
         return Vec::new();
     }
     let families = families::all(ctx);
@@ -82,7 +83,7 @@ pub(in crate::venues::bsc_dex) async fn connection(ctx: &Ctx) -> Vec<String> {
             if ctx.settings.generation()!=generation {
                 return Err(ctx.err(ErrorCode::StaleData,"EtherVista: параметры изменились во время проверки"));
             }
-            let eth=num::to_decimal(available,num::BNB_DECIMALS)
+            let eth=num::to_decimal(available,num::NATIVE_DECIMALS)
                 .ok_or_else(||ctx.err(ErrorCode::BadResponse,"EtherVista: ETH-резерв не помещается в число"))?;
             Ok(format!("{}: адаптер {addr:#x}, владелец резерва {owner:#x}, резерв {} ETH. Продажа через V5 требует покрытия платы выбранного пула; покупка использует ETH из суммы входа.",f.id,eth.normalize()))
         }.await;

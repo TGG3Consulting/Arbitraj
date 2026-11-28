@@ -213,8 +213,10 @@ pub(crate) async fn native_state(ctx: &Ctx, e: &Entry, at: &Value) -> GatewayRes
             "RabbitRouter: код FRIEND или разрешение передачи не подтверждено",
         )
     };
-    if ctx.chain_id() != Some(8453)
-        || token != alloy_primitives::address!("0bd4887f7d41b35cd75dff9ffee2856106f86670")
+    if let Some(why) = super::protocol_chain::refusal(ctx, "BunnySwap (RabbitRouter)", super::protocol_chain::BASE) {
+        return Err(ctx.err(ErrorCode::QuoteMismatch, why));
+    }
+    if token != alloy_primitives::address!("0bd4887f7d41b35cd75dff9ffee2856106f86670")
     {
         return Err(fail());
     }

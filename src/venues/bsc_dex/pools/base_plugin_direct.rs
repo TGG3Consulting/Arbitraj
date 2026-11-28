@@ -12,6 +12,7 @@
 //!   Файлы исходника: contracts/AlgebraBasePluginV1.sol (beforeSwap, getCurrentFee),
 //!   contracts/plugins/DynamicFeePlugin.sol (_getCurrentFee, _updateFee), contracts/plugins/VolatilityOraclePlugin.sol,
 //!   contracts/plugins/FarmingProxyPlugin.sol (afterSwap — только crossTo виртуального пула, на выплату не влияет).
+//!
 //! Флаги — @cryptoalgebra/integral-core/contracts/libraries/Plugins.sol (BEFORE_SWAP_FLAG = 1, DYNAMIC_FEE = 1 << 7).
 //! Кто вызывает: pools/quickswap_plugin.rs, pools/treble_spot.rs, pools/base_plugin_v1.rs — когда реестр не знает
 //! плагин пула.

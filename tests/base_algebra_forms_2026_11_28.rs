@@ -7,7 +7,10 @@
 //! - Nami: новая реализация beacon и extension основной формы, форма AntiSniper (dex.nami_plugin_forms) с выключенным
 //!   сбором, порт комиссии _swapFee (nami_fee.rs) равен swapFee() плагина и не меняется на записанных 60 секундах
 //!   сегментов источника, математика с этой комиссией совпадает с квотером Nami.
-//! Кто вызывает: cargo test. От чего зависит: config/first_run_dex.json, tests/data/base_algebra_forms_2026-11-28.json.gz.
+//! - Treble Spot: плагин вне реестра — та же общая форма (base_plugin_direct.rs).
+//!
+//! Кто вызывает: cargo test. От чего зависит: config/first_run_dex.json, tests/data/base_algebra_forms_2026-11-28.json.gz,
+//! tests/data/base_algebra_treble_forms_2026-11-28.json.gz.
 
 use alloy_primitives::{Address, B256, Bytes, U256};
 use arb::venues::bsc_dex::{
@@ -318,7 +321,7 @@ fn nami_swap_fee_port_follows_source_branches() {
     assert_eq!(swap_fee(&p, Some((2, 5, 5000)), 9_999, true), Some(2000));
     assert_eq!(
         swap_fee(&p, Some((2, 5, 5000)), 10_500, true),
-        Some(700 + 1300 * 500 / 1000)
+        Some(1350) // 700 + (2000 − 700) · 500 / 1000
     );
     assert_eq!(swap_fee(&p, Some((2, 5, 5000)), 11_000, true), Some(700));
     // Сегмент без своей комиссии и id вне 16 — базовая; пределы floor.

@@ -151,7 +151,11 @@ fn quote_matches_router_v3() {
             let more = lookup(&calls, &extra::calls(pool, release));
             // Запись — Arbitrum: у крючка MEV Capture в пачке прекомпайлы ArbSys / ArbOwnerPublic (MevTip::Arb).
             let mev = match hook {
-                HookKind::Mev(_) => MevTip::Arb { sys, owner },
+                HookKind::Mev(_) => MevTip::Arb {
+                    sys,
+                    owner,
+                    tip: None,
+                },
                 _ => MevTip::Unset,
             };
             let fx = Fixed {

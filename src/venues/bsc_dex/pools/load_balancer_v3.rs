@@ -79,7 +79,8 @@ pub async fn read(
 }
 
 /// Чаевые для крючка MEV Capture по модели газа площадки. Принимает: окружение. Возвращает: Arbitrum — адреса ArbSys /
-/// ArbOwnerPublic; Ethereum / OP Stack — верхнюю оценку чаевых (aero_mev::max_tip). Ошибки: NotConfigured — dex.gas_mode; на Arbitrum
+/// ArbOwnerPublic и верхнюю оценку чаевых (None — send.tip_mode не задана; нужна только при сборе чаевых ArbOS);
+/// Ethereum / OP Stack — верхнюю оценку чаевых (aero_mev::max_tip). Ошибки: NotConfigured — dex.gas_mode; на Arbitrum
 /// dex.arb_sys / dex.arb_owner_public; на Ethereum / OP Stack send.tip_mode; NotApplicable — legacy (BSC: чаевых
 /// type-2 нет, модель tx.gasprice − basefee не подтверждена).
 pub fn mev_tip(ctx: &Ctx) -> GatewayResult<MevTip> {
@@ -88,6 +89,7 @@ pub fn mev_tip(ctx: &Ctx) -> GatewayResult<MevTip> {
         GasMode::Eip1559L1 => Ok(MevTip::Arb {
             sys: ctx.addr("dex.arb_sys")?,
             owner: ctx.addr("dex.arb_owner_public")?,
+            tip: tip(ctx).ok(),
         }),
         GasMode::Ethereum | GasMode::OpStack => Ok(MevTip::Paid(tip(ctx)?)),
         GasMode::Legacy => Err(ctx.err(

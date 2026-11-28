@@ -184,7 +184,11 @@ fn buffer_quote_matches_batch_router() {
             };
             // Запись — Arbitrum: у крючка MEV Capture в пачке прекомпайлы ArbSys / ArbOwnerPublic (MevTip::Arb).
             if matches!(fx.hook, HookKind::Mev(_)) {
-                fx.mev = MevTip::Arb { sys, owner };
+                fx.mev = MevTip::Arb {
+                    sys,
+                    owner,
+                    tip: None,
+                };
             }
             let want = load_balancer_v3::calls(vault, pool, &fx);
             let answers = lookup(&calls, &want);

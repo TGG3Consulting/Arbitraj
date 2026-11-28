@@ -1307,7 +1307,7 @@
      L1206-L1344) — функция самой обёртки, у каждой обёртки своя (Aave StataToken, Morpho, …), общего исходника нет;
      исполнение — новый шаг исполнителя (Vault.erc4626BufferWrapOrUnwrap внутри unlock) и пересборка. Нужен ли он? Пока
      пулы с обёртками торгуются как пара обёрток (курс токена — getPoolTokenRates).
-  3) ВОПРОС Тиграну: MEV Capture при сборе чаевых сетью (ArbOS ≥ 60 и ArbOwnerPublic.getCollectTips = true) — комиссия
+  3) ЗАКРЫТО (аудит pools g–o, п. 2, 28.11.2026: верхняя оценка по send.tip_mode, как aero_mev::tax). Было — ВОПРОС Тиграну: MEV Capture при сборе чаевых сетью (ArbOS ≥ 60 и ArbOwnerPublic.getCollectTips = true) — комиссия
      крючка = статическая + (чаевые − порог)·множитель, чаевые известны только при отправке (send.tip_mode profit_share —
      от прибыли). Сейчас такие пулы без котировки (причина в журнале). Считать по send.priority_fee_gwei / потолку?
   4) Время блока исполнения: LBP (веса и окно), QuantAMM (веса), ReClamm (виртуальные балансы), рампа A — на блоке чтения;
@@ -6544,3 +6544,4 @@
 | Пункт | Состояние |
 | --- | --- |
 | 1. Balancer V3 MEV Capture на Base / Ethereum | Сделано: прекомпайлы ArbSys — только при dex.gas_mode = eip1559_l1; Ethereum / OP Stack — чаевые по send.tip_mode (DECISIONS, «Аудит пулов … g–o»). Открыто: записи пула Balancer V3 с MEV Capture на Base нет (узел Base из среды агента недоступен) — тест на записи Base после записи с сервера. |
+| 2. Balancer V3 MEV Capture: чаевые `priority: 0` | Сделано: при сборе чаевых ArbOS — верхняя оценка наших чаевых по send.tip_mode (fixed — send.priority_fee_gwei, profit_share — send.tip_cap_gwei), как aero_mev::tax; без send.tip_mode — котировки нет с причиной. Сбор выключен — 0 (факт ArbOS). |

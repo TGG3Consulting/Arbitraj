@@ -56,6 +56,7 @@ pub mod quoter_tally;
 pub mod quoter_verify;
 pub mod recheck;
 pub mod reprobe_rule;
+pub mod revert_data;
 pub mod service_tax;
 pub mod service_tax_calls;
 pub mod sim_base;

@@ -53,14 +53,15 @@ pub(in crate::venues::bsc_dex) async fn check(
         hooks: k.hooks,
     });
     // У официального PositionManager нет записи, пока через него не создана позиция.
-    // Прообраз из Initialize принимаем только при полностью нулевом ключе; live slot0 и роли проверены выше.
+    // Прообраз (dex.deli_pool_keys или Initialize) принимаем только при полностью нулевом ключе; live slot0 и роли
+    // проверены выше. Список настроек нужен после перезапуска: память Initialize пуста, пока история не перечитана.
     let key = if k.currency0.is_zero()
         && k.currency1.is_zero()
         && k.fee.is_zero()
         && k.tickSpacing.is_zero()
         && k.hooks.is_zero()
     {
-        deli_keys::preimage(id).ok_or_else(|| invalid(ctx))?
+        deli_keys::configured(ctx, f, id)?
     } else {
         position_key
     };

@@ -35,7 +35,13 @@ pub(super) fn key(bytes: &[u8], concentrated: bool) -> Option<PoolKey> {
     }))
 }
 
+/// Прообраз PoolId из dex.deli_pool_keys, иначе из Initialize этого процесса (OBSERVED). Deli CL — тот же список:
+/// после перезапуска ключ CL не теряется, когда Initialize не перечитан (нет сохранённой истории V4), — форма ключа
+/// CL (динамическая комиссия 0x800000) проверяется так же, как у события. Принимает: окружение, вид, PoolId.
+/// Возвращает: ключ. Ошибки: Internal (invalid) — строка списка не hex, два ключа одного PoolId, ключ не той формы,
+/// ключа нет ни в списке, ни в памяти; ошибка чтения списка, кроме NotConfigured.
 pub(super) fn configured(ctx: &Ctx, f: &Family, id: B256) -> GatewayResult<PoolKey> {
+    let concentrated = f.variant == super::family_variant::Variant::DeliCl;
     let keys = match ctx.dex_list("dex.deli_pool_keys", f.id) {
         Ok(keys) => keys,
         Err(e) if e.code == crate::gateway::errors::ErrorCode::NotConfigured => Vec::new(),
@@ -48,7 +54,7 @@ pub(super) fn configured(ctx: &Ctx, f: &Family, id: B256) -> GatewayResult<PoolK
             if selected.is_some() {
                 return Err(invalid(ctx));
             }
-            selected = key(&raw, false);
+            selected = key(&raw, concentrated);
             if selected.is_none() {
                 return Err(invalid(ctx));
             }

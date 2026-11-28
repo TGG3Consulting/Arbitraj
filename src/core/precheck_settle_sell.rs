@@ -74,8 +74,9 @@ pub(super) async fn check(
     let cut_qty = cut.sell_qty;
     match Box::pin(once(core, d, cut, receipt)).await? {
         Once::Done(mut c) => {
-            let text = super::precheck_dex_cut::note(&plan, &short, cut_qty);
-            super::precheck_dex_cut::mark(&mut c, &plan, &short);
+            let unit = super::precheck_dex_cut::unit(core, &plan);
+            let text = super::precheck_dex_cut::note(&plan, &short, cut_qty, &unit);
+            super::precheck_dex_cut::mark(&mut c, &plan, &short, &unit);
             super::precheck_dex_sell::log(core, d, text).await;
             Ok(c)
         }

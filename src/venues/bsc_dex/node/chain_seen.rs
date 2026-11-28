@@ -6,6 +6,8 @@
 //! сверка заново (один eth_chainId на узел). Узел другой сети — отказ с точной причиной (до отправки, а не «все каналы
 //! отказали»). Основной узел не ответил — отказ (без подтверждённой сети не подписываем); резервный не ответил — не
 //! мешает (подтверждение придёт позже), его неверная сеть — отказ.
+//! Сверочные вызовы eth_chainId (verify_http, ask) занимают место в очереди темпа узла (node/pace.rs; аудит settle-node
+//! п. 9), остальные вызовы уже идут через неё (rpc.rs pace::run).
 //! Кто вызывает: exec/txs.rs (send_capped), exec/bundle_send.rs (send) — до отправки рядом с SendCfg::read (решение 398);
 //! connection_extra.rs (резервный узел — запоминает ответ «Проверить подключение»).
 //! От чего зависит: ctx.rs (node_url), node/rpc.rs (post), node/jsonrpc.rs, node/failover.rs (имена настроек узлов),
@@ -102,8 +104,14 @@ impl Seen {
 }
 
 /// Проверяет eth_chainId у того URL, которому непосредственно уйдёт запрос. Проверки разных URL независимы.
+/// Аудит settle-node п. 9: сверочный eth_chainId — отдельный вызов узла, поэтому занимает своё место в очереди темпа
+/// (node/pace.rs wait, вес 1), а не уходит мимо неё. Ошибки: NotConfigured (bsc.node_http_rps), как у observed.
 pub async fn verify_http(ctx: &Ctx, url: &str) -> GatewayResult<()> {
     if let Some(check) = begin(ctx, url, false) {
+        if let Err(e) = super::pace::wait(ctx, 1).await {
+            failed(ctx, Some(check));
+            return Err(e);
+        }
         let body = jsonrpc::request(1, "eth_chainId", &json!([]));
         observed(ctx, url, &body, rpc::SOURCE, Some(check)).await?;
     }
@@ -219,6 +227,8 @@ async fn ask(ctx: &Ctx, node: Node) -> GatewayResult<Option<(String, u64)>> {
     };
     let full = ctx.node_url(url, key)?;
     let body = jsonrpc::request(1, "eth_chainId", &json!([]));
+    // Аудит settle-node п. 9: прямой вызов узла (мимо rpc::call) — через очередь темпа.
+    super::pace::wait(ctx, 1).await?;
     let text = node_post(ctx, &full, &body, rpc::SOURCE).await?;
     let raw = jsonrpc::parse_text(&text, rpc::SOURCE, Op::Read)?;
     let got: U64 = jsonrpc::decode(&raw, rpc::SOURCE)?;

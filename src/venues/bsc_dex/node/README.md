@@ -6,7 +6,7 @@
 | `chain_id.rs` | Решение 416: номер цепи EVM площадки из настройки dex.evm_chain_id (подпись EIP-155), сверка eth_chainId узла (`same_chain` — «Проверить подключение»; `check_start` — перед подпиской на рынок: dex.chain и dex.evm_chain_id заданы, узел той же сети; у сети с профилем сбой связи не обрывает подписку — повтор через dex.verify_retry_s, отказ только при чужом chainId — аудит settle-node п. 1) |
 | `arb_gas.rs` | Решение 433: газ Arbitrum с частью L1 — NodeInterface gasEstimateComponents (адрес dex.node_interface) через eth_call: весь газ (= eth_estimateGas), часть L1, baseFee L2, оценка цены L1; тесты — на записи своего узла (tests/data/arbitrum_node_2026-11-19/04, 05) |
 | `arb_min_gas.rs` | Решение 436 (Б): нижний предел цены газа сети Arbitrum с узла — ArbGasInfo.getMinimumGasPrice (адрес dex.arb_gas_info) через eth_call, читается вместе с baseFee головы (quote/gas.rs), хранится по площадке; минимум канала «Секвенсор Arbitrum» (send/ready.rs) вместо channel.min_gas_price_gwei |
-| `chain_seen.rs` | Решение 416 (ревью М-1): подтверждённая сеть узлов HTTP (основной, резервный) в Ctx.chains и сверка перед подписью (ensure — рядом с SendCfg до nonce): узел другой сети — отказ с причиной; сменили адрес узла или dex.evm_chain_id — сверка заново; тикер газа, прочитанный перед отправкой |
+| `chain_seen.rs` | Решение 416 (ревью М-1): подтверждённая сеть узлов HTTP (основной, резервный) в Ctx.chains и сверка перед подписью (ensure — рядом с SendCfg до nonce): узел другой сети — отказ с причиной; сменили адрес узла или dex.evm_chain_id — сверка заново; тикер газа, прочитанный перед отправкой; сверочные eth_chainId (verify_http, ask) — через очередь темпа (аудит settle-node п. 9) |
 | `jsonrpc.rs` | Запрос JSON-RPC 2.0 и разбор ответа/ошибки в единые коды |
 | `rpc.rs` | HTTP: одиночный запрос, пачка (batch), общий POST JSON (для каналов отправки) |
 | `ws.rs` | Соединение WebSocket: открыть, запрос с ответом, eth_subscribe (источник событий пулов при bsc.pool_events_source=ws, решения 68, 79) |
@@ -29,7 +29,7 @@
 | `source.rs` | Источник событий пулов по bsc.pool_events_source (решение 68): WebSocket или квитанции блоков — одно лицо для слушателей |
 | `receipts.rs` | Лента квитанций блоков: раздача логов вместе с номером блока, обрыв, запуск задачи |
 | `receipts_handle.rs` | «Соединение» пачки с лентой: подписка logs, eth_blockNumber, eth_unsubscribe |
-| `receipts_budget.rs` | Бюджет узла ленты: блоков/с по факту, 2 вызова на блок против bsc.node_http_rps — в журнал |
+| `receipts_budget.rs` | Бюджет узла ленты: при старте — очередь при догоне (3 × bsc.receipts_ahead_blocks), по факту — блоков/с, 3 вызова на блок против bsc.node_http_rps — в журнал |
 | `rpc_capped.rs` | Запрос и пачка (batch) JSON-RPC со своими пределами ответа (квитанции: bsc.receipts_max_body_bytes, bsc.receipts_total_ms) |
 | `receipts_task.rs` | Задача ленты: блоки по порядку, отставание, реорг; пропуск застрявшего участка на голову с пересинхроном пулов (skip_to_head, решение 77) |
 | `receipts_io.rs` | Запросы ленты: заголовок и квитанции блока одним batch со своими пределами и проверкой полноты; откат при реорге |

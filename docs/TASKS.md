@@ -6549,3 +6549,4 @@
 | T-POOLS-V4-NATIVE-EXEC | Открыто: исполнение нативных пулов Uniswap V4 через Universal Router — UNWRAP_WETH / SETTLE нативной валюты (payerIsUser = false) / TAKE нативной / WRAP_ETH по v4-periphery V4Router.sol и DeltaResolver.sol; до этого маршрут через такой пул — сигнал с причиной. |
 | T-POOLS-BV1-BEHIND | Сделано: недочитанный реестр Balancer V1 — признак и повтор через dex.verify_retry_s. |
 | T-POOLS-CREATED-WAIT | Сделано: наблюдатель новых пулов ждёт venue.ws_reconnect_pause_ms, а не завершается. |
+| T-POOLS-FACTORY-ONE-DEX | Сделано: ошибка одной DEX в плане поиска по фабрикам — заметка и continue. |

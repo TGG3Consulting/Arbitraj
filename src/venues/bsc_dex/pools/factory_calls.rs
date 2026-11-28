@@ -69,7 +69,8 @@ pub struct Plan {
 
 /// Собирает вопросы по всем подключённым DEX вида V2 / V3 / Solidly / Algebra / DODO. Принимает: монеты подписки, встречные токены (USDT и
 /// промежуточные), котируемые монеты контрактов WooFi с цепи (woo_quote.rs read; решение 305). Возвращает: план.
-/// Ошибки: Internal (dex.factory не читается у подключённой DEX — не бывает после classify, но не молчим).
+/// Ошибки: нет (Ok всегда) — настройка одной DEX не читается (dex.factory / реестр, dex.quoter, роли BunnySwap, Ring)
+/// — заметка «DEX: не ищется — причина» (skip) и следующая DEX: одна DEX не роняет весь проход.
 pub fn plan(
     ctx: &Ctx,
     coins: &[Address],
@@ -161,8 +162,9 @@ pub fn plan(
             continue;
         }
         if f.variant == super::family_variant::Variant::BunnySwap {
-            let (token,wrapped)=super::bunnyswap::tokens(ctx,f)?;
-            let router=ctx.dex_addr("dex.quoter",f.id)?;
+            // Ошибка одной DEX — заметка прохода, остальные DEX ищутся дальше (не `?` из всего плана).
+            let (token,wrapped)=match super::bunnyswap::tokens(ctx,f){Ok(x)=>x,Err(e)=>{out.notes.push(skip(f,&e.message));continue;}};
+            let router=match ctx.dex_addr("dex.quoter",f.id){Ok(a)=>a,Err(e)=>{out.notes.push(skip(f,&e.message));continue;}};
             for (coin,quote) in [(token,wrapped),(wrapped,token)] {
                 if coins.contains(&coin) && quotes.contains(&quote) {
                     out.asks.push(Ask{family:f,coin,quote,q:Q::V2});
@@ -181,10 +183,23 @@ pub fn plan(
         } else {
             "dex.factory"
         };
-        let factory = ctx.dex_addr(registry, f.id)?;
+        let factory = match ctx.dex_addr(registry, f.id) {
+            Ok(a) => a,
+            Err(e) => {
+                out.notes.push(skip(f, &e.message));
+                continue;
+            }
+        };
         let ring = (f.variant == super::family_variant::Variant::RingFew)
             .then(|| super::ring::active(ctx, f.id))
-            .transpose()?;
+            .transpose();
+        let ring = match ring {
+            Ok(r) => r,
+            Err(e) => {
+                out.notes.push(skip(f, &e.message));
+                continue;
+            }
+        };
         if f.proto == Proto::Slipstream {
             match spacings(ctx, f.id) {
                 Ok(list) => qs = list.into_iter().map(Q::Slipstream).collect(),
@@ -327,6 +342,11 @@ pub fn plan(
         out.notes.push(format!("{}: {kind} — {n} вызовов", f.id));
     }
     Ok(out)
+}
+
+/// Заметка прохода «DEX не ищется» с причиной. Принимает: вид, текст ошибки. Ошибок нет.
+fn skip(f: &Family, why: &str) -> String {
+    format!("{}: не ищется — {why}", f.id)
 }
 
 /// Уровни комиссии V3 этой DEX из dex.v3_fee_tiers (список целых uint24, как fee в getPool).

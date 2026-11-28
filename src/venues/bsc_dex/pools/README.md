@@ -127,6 +127,7 @@ DEX — строки таблицы сопоставления (решение 5
 | `verify_inf_stable.rs` | Проверка пула PancakeSwap Infinity Stable (решение «122 (Infinity Stable)»): PoolId → poolIdToPoolKey менеджера, крючок в dex.stable_hooks, флаги beforeSwap + ReturnsDelta, валюты; сборка Found из ключа (ссылка — адрес крючка, ключ — для обмена) |
 | `verify_woo.rs` | Решение по паре WooFi (quoteToken, wooracle = dex.oracle, реализация прокси = dex.pool_implementation, цена оракула) и сборка найденного пула |
 | `woo_quote.rs` | Решение 305: quoteToken() общего контракта WooFi (dex.pmm_pool) с цепи у DEX woofi_v2 с dex.multi_pair = да — поиск по оракулу (factory_calls.rs) спрашивает state(монета) только для пары (монета, quoteToken) |
+| `why_once.rs` | fix3 (28.11.2026): причина отказа чтения на горячем пути — в журнал один раз на смену причины (площадка, DEX, место); Antfarm (antfarm_capacity.rs) |
 | `verify_maverick.rs` | Проверка пула Maverick V2 (решение 122 F): isFactoryPool фабрики, tokenA/tokenB = пара, permissionedSwap = false |
 | `verify_solidly.rs` | Проверка пула Solidly (Topaz v2, THENA V1; решения 80, 85): реестр фабрики getPool(coin,quote,stable) для обоих stable содержит пул |
 | `created_log.rs` | Событие создания → проверенный пул → подписка (V2/V3 PairCreated/PoolCreated, V4 Initialize, Elastic PoolCreated, DODO NewDVM/NewDPP/NewDSP, Solidly PoolCreated, Slipstream PoolCreated по int24 tickSpacing) |

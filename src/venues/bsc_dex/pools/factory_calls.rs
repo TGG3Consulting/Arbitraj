@@ -124,7 +124,13 @@ pub fn plan(
             Proto::LbV20 | Proto::LbV22 if f.variant == super::family_variant::Variant::SectorLb => vec![Q::Lb],
             Proto::LbV21 => match indexer_gap::outside(ctx, f.id) {
                 Some(true) => vec![Q::Lb],
-                Some(false) => continue,
+                Some(false) => {
+                    out.notes.push(format!(
+                        "{}: Liquidity Book V2.1 есть у индексатора — по фабрике не ищется",
+                        f.id
+                    ));
+                    continue;
+                }
                 None => {
                     out.notes.push(indexer_gap::why_not(f.id, None));
                     continue;
@@ -159,7 +165,15 @@ pub fn plan(
                 Ok(pool) => vec![Q::Woo(pool)],
                 Err(_) => Vec::new(),
             },
-            _ => continue,
+            // Остальные виды по фабрике не ищутся — у них свой источник; строка в заметках, чтобы пустой поиск
+            // по DEX не выглядел сбоем.
+            p => {
+                out.notes.push(format!(
+                    "{}: вид {p:?} по фабрике не ищется — пулы из индексатора, событий создания или своего перечисления",
+                    f.id
+                ));
+                continue;
+            }
         };
         if let Err(why) = families::classify(ctx, f.id) {
             out.notes.push(format!("{}: не ищется — {why}", f.id));

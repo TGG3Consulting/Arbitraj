@@ -1,6 +1,7 @@
 //! Размещённые V2 пулы могут отсутствовать в необязательном публичном реестре.
 //! Начальные адреса проходят такую же проверку deployedPools и getAssets, как событие фабрики.
 use super::{families, family_variant::Variant, stable_list};
+use crate::gateway::errors::ErrorCode;
 use crate::venues::bsc_dex::ctx::Ctx;
 use alloy_primitives::Address;
 use std::collections::HashMap;
@@ -15,8 +16,14 @@ pub(super) fn extend(
         .into_iter()
         .filter(|f| f.variant == Variant::EulerV2)
     {
-        let Ok(seeds) = ctx.dex_list("dex.euler_markets", f.id) else {
-            continue;
+        let seeds = match ctx.dex_list("dex.euler_markets", f.id) {
+            Ok(seeds) => seeds,
+            // Список необязателен: не задан — стартовых пулов нет, это не сбой.
+            Err(e) if e.code == ErrorCode::NotConfigured => continue,
+            Err(e) => {
+                out.notes.push(format!("{}: {}", f.id, e.message));
+                continue;
+            }
         };
         if seeds.is_empty() {
             continue;

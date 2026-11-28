@@ -21,6 +21,7 @@ async fn registry(
     f: &Family,
     coins: &HashMap<Address, String>,
     quotes: &[Address],
+    notes: &mut Vec<String>,
 ) -> GatewayResult<Vec<IndexedPool>> {
     let at = super::nami::block(ctx, "latest").await?;
     let controller = carbon::controller(ctx, f, &at).await?;
@@ -36,8 +37,11 @@ async fn registry(
     let pairs = super::nami_batch::decode(&raw, carbon::ICarbon::pairsCall {})?;
     let wrapped = ctx.addr("dex.native_wrapped").ok();
     let mut found = Vec::new();
+    // Пары с нативной монетой без dex.native_wrapped не сопоставить с обёрткой — счёт для заметки, не молча.
+    let mut native_skipped = 0usize;
     for (i, pair) in pairs.into_iter().enumerate() {
         let Some((s, _)) = carbon::normalized(pair, wrapped) else {
+            native_skipped += usize::from(wrapped.is_none() && pair.contains(&carbon::NATIVE));
             continue;
         };
         let id = carbon::pair_id(i as u128 + 1);
@@ -57,6 +61,12 @@ async fn registry(
             }
         }
     }
+    if native_skipped > 0 {
+        notes.push(format!(
+            "{}: пар с нативной монетой пропущено {native_skipped} — не задана dex.native_wrapped",
+            f.id
+        ));
+    }
     Ok(found)
 }
 pub(super) async fn scan(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[Address]) -> Extra {
@@ -66,7 +76,7 @@ pub(super) async fn scan(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[
             continue;
         }
         out.calls += 1;
-        match registry(ctx, f, coins, quotes).await {
+        match registry(ctx, f, coins, quotes, &mut out.notes).await {
             Ok(rows) => {
                 for row in rows {
                     out.found.entry(row.base).or_default().push(row);
@@ -119,9 +129,16 @@ pub(super) fn created(
 ) -> Result<Option<Candidate>, String> {
     let p = carbon::ICarbon::PairCreated::decode_log_data(&log.inner.data)
         .map_err(|e| e.to_string())?;
-    let Some((t, _)) =
-        carbon::normalized([p.token0, p.token1], ctx.addr("dex.native_wrapped").ok())
-    else {
+    let raw = [p.token0, p.token1];
+    let wrapped = match ctx.addr("dex.native_wrapped") {
+        Ok(w) => Some(w),
+        // Пара с нативной монетой без обёртки — причина в журнал (created.rs), а не тихий пропуск.
+        Err(e) if raw.contains(&carbon::NATIVE) => {
+            return Err(format!("{}: пара {} с нативной монетой — {}", f.id, p.pairId, e.message));
+        }
+        Err(_) => None,
+    };
+    let Some((t, _)) = carbon::normalized(raw, wrapped) else {
         return Ok(None);
     };
     let coin = if t[0] == quote {

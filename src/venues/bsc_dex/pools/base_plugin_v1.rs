@@ -42,6 +42,11 @@ pub(super) fn flags(variant: Variant) -> u8 {
     }
 }
 
+/// Отказ BasePluginV1 с названным условием (тот же код NotApplicable, что у bad в check). Ошибок нет.
+fn refused(ctx: &Ctx, why: &str) -> crate::gateway::errors::GatewayError {
+    ctx.err(ErrorCode::NotApplicable, format!("Algebra BasePluginV1: {why}"))
+}
+
 macro_rules! views {
     ($ctx:expr, $tag:expr; $( $var:ident: $addr:expr => $call:expr ),+) => {
         let [$($var),+] = batch::read($ctx,[$(batch::view($tag,$addr,$call)),+]).await?;
@@ -86,25 +91,44 @@ pub(in crate::venues::bsc_dex) async fn check(
         token0:pool=>Binding::token0Call{}, token1:pool=>Binding::token1Call{},
         plugin:pool=>Binding::pluginCall{}, listed:registry=>Binding::pluginByPoolCall{market:pool},
         state:pool=>Pool::globalStateCall{});
-    if owner != factory
-        || back != factory
-        || current != registry
-        || plugin.is_zero()
-        || listed != plugin
-        || !state.unlocked
-        || state.pluginConfig != flags(f.variant)
-        || token0.is_zero()
-        || token0 >= token1
-        || !templates.iter().any(|hash| {
-            super::verify_algebra_dir::pool_address(deployer, token0, token1, *hash) == pool
-        })
-    {
-        return Err(bad());
+    // Те же условия, что раньше, по порядку; в отказе — какое именно не прошло.
+    let why = if owner != factory || back != factory || current != registry {
+        Some("фабрика пула, фабрика плагина или реестр не совпадают".to_string())
+    } else if plugin.is_zero() || listed != plugin {
+        Some(format!("плагин пула {plugin:#x} не зарегистрирован фабрикой плагина"))
+    } else if !state.unlocked {
+        Some("пул заблокирован (globalState.unlocked = false)".to_string())
+    } else if state.pluginConfig != flags(f.variant) {
+        Some(format!(
+            "pluginConfig пула {:#04x}, ожидается {:#04x}",
+            state.pluginConfig,
+            flags(f.variant)
+        ))
+    } else if token0.is_zero() || token0 >= token1 {
+        Some("пара токенов пула не упорядочена".to_string())
+    } else if !templates.iter().any(|hash| {
+        super::verify_algebra_dir::pool_address(deployer, token0, token1, *hash) == pool
+    }) {
+        Some("адрес пула не выводится из деплоера и шаблонов dex.pool_code_hashes".to_string())
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        return Err(refused(ctx, &why));
     }
     views!(ctx,tag; paired:factory=>Binding::poolByPairCall{a:token0,b:token1}, market:plugin=>Binding::poolCall{},
         incentive:plugin=>Binding::incentiveCall{}, projected:plugin=>Binding::getCurrentFeeCall{}, actual:pool=>Pool::feeCall{});
-    if paired != pool || market != pool || !incentive.is_zero() || projected != actual {
-        return Err(bad());
+    let why = if paired != pool || market != pool {
+        Some("poolByPair фабрики или pool() плагина указывают на другой пул".to_string())
+    } else if !incentive.is_zero() {
+        Some(format!("у плагина задан incentive {incentive:#x}"))
+    } else if projected != actual {
+        Some(format!("fee: getCurrentFee() плагина {projected} ≠ fee() пула {actual}"))
+    } else {
+        None
+    };
+    if let Some(why) = why {
+        return Err(refused(ctx, &why));
     }
     if let Some((limit_hash, security_hash)) = treble {
         views!(ctx,tag; rebalance:plugin=>Binding::rebalanceManagerCall{}, limit:plugin=>Binding::limitOrderManagerCall{},

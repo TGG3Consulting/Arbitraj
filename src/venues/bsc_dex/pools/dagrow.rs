@@ -173,12 +173,27 @@ pub async fn official(
     }
     Ok(if by_target { *used } else { *paid })
 }
+/// Состояние SSP на блоке `at`. Принимает: окружение, вид, пул, ожидаемая пара, блок. Возвращает: состояние; комиссия
+/// стороны None — не прочитана (причина — у state_why). Ошибки: как у state_why.
 pub(crate) async fn state(
     ctx: &Ctx,
     f: &Family,
     pool: Address,
     expected: Option<(Address, Address)>,
     at: &Value,
+) -> GatewayResult<DagrowState> {
+    state_why(ctx, f, pool, expected, at, &mut Vec::new()).await
+}
+
+/// То же, что state, и причины, по которым комиссия стороны не прочитана (нет адреса кошелька, verifySwap без ответа),
+/// — в `why` (заметки прохода справочника, scan). Ошибки: Internal (bad) — пул не по ожиданиям, узел.
+async fn state_why(
+    ctx: &Ctx,
+    f: &Family,
+    pool: Address,
+    expected: Option<(Address, Address)>,
+    at: &Value,
+    why: &mut Vec<String>,
 ) -> GatewayResult<DagrowState> {
     if at["requireCanonical"] != true
         || at["blockHash"]
@@ -252,7 +267,10 @@ pub(crate) async fn state(
     let payer = if f.executor_kind.is_some() {
         module(ctx, f, pool, stable, dagr, at).await?
     } else {
-        signer::address(ctx).unwrap_or_default()
+        signer::address(ctx).unwrap_or_else(|e| {
+            why.push(format!("{}: комиссия SSP не прочитана — нет адреса кошелька: {}", f.id, e.message));
+            Address::ZERO
+        })
     };
     let rates = [
         batch::decode(&eco, ISsp::ecoBpsCall {})?,
@@ -273,10 +291,18 @@ pub(crate) async fn state(
                 user: payer,
                 isSell: side == 1,
             };
-            if let Ok([v]) = batch::read(ctx, [batch::view(at, guard, q.clone())]).await {
-                let tier = batch::decode(&v, q)?;
-                let rate = rates.get(usize::from(tier)).ok_or_else(|| bad(ctx))?;
-                *slot = Some(rate.to());
+            match batch::read(ctx, [batch::view(at, guard, q.clone())]).await {
+                Ok([v]) => {
+                    let tier = batch::decode(&v, q)?;
+                    let rate = rates.get(usize::from(tier)).ok_or_else(|| bad(ctx))?;
+                    *slot = Some(rate.to());
+                }
+                Err(e) => why.push(format!(
+                    "{}: verifySwap ({}) без ответа — комиссия стороны не известна: {}",
+                    f.id,
+                    if side == 1 { "продажа" } else { "покупка" },
+                    e.message
+                )),
             }
         }
     }
@@ -329,12 +355,14 @@ pub(super) async fn scan(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[
         if families::classify(ctx, f.id).is_err() {
             continue;
         }
+        let mut why = Vec::new();
         let result = async {
             let pool = ctx.dex_addr("dex.factory", f.id)?;
             let at = super::nami::block(ctx, "latest").await?;
-            state(ctx, f, pool, None, &at).await
+            state_why(ctx, f, pool, None, &at, &mut why).await
         }
         .await;
+        out.notes.append(&mut why);
         match result {
             Ok(s) => {
                 out.calls += 1;

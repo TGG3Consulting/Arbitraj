@@ -32,10 +32,13 @@ pub fn is_stale(e: &GatewayError) -> bool {
 /// подписки (одна на постановку в очередь). Принимает: окружение, запись пула, блок чтения, ошибку узла. Ошибок нет.
 pub async fn note(p: &Pools, e: &Entry, block: u64, why: &GatewayError) {
     let msg = format!(
-        "{} {}: перечитать пул на блоке события {block} не удалось — у узла BSC уже нет состояния этого блока \
+        "{} {}: перечитать пул на блоке события {block} не удалось — у {} уже нет состояния этого блока \
          (узел не архивный). Пул недостоверен (в котировки и сделки не идёт) и перечитывается на новых блоках; \
          подписка пачки не прерывается. Ответ узла: {}",
-        e.family.title, e.ticker, why.message
+        e.family.title,
+        e.ticker,
+        format!("узла {}", super::net_label::chain(&p.ctx)),
+        why.message
     );
     p.ctx.log(Level::Warn, "dex.pool", msg, None).await;
 }

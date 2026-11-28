@@ -82,8 +82,9 @@ fn write(ctx: &Ctx, s: &mut Slot) {
             "мелкий"
         }
     };
+    let q = super::net_label::quote(ctx);
     let msg = format!(
-        "{}: покупка — {} ({} USDT), продажа — {} ({} USDT) в полосе ±{}% (порог dex.min_pool_liquidity_usd {}, \
+        "{}: покупка — {} ({} {q}), продажа — {} ({} {q}) в полосе ±{}% (порог dex.min_pool_liquidity_usd {}, \
          вниз — ниже порога на dex.depth_hysteresis_pct {}%){}",
         s.label,
         word(d.deep_buy),

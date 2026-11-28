@@ -1,0 +1,29 @@
+name: Memebox Base live probe
+on:
+  push:
+    branches: ["claude/probe-memebox-live"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet requests==2.32.5 eth-abi==5.2.0 eth-utils==5.3.1 pycryptodome==3.23.0 beautifulsoup4==4.13.5 PyYAML==6.0.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix contracts --no-audit --no-fund
+      - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/memebox-module" MemeboxAdapter
+      - run: python scripts/memebox_deployment_manifest.py "$RUNNER_TEMP/memebox-module/MemeboxAdapter.json" "$RUNNER_TEMP/memebox-base.json" && diff "$RUNNER_TEMP/memebox-base.json" ui/src/assets/memebox-base.json || echo "card-diff"
+      - run: cd scripts && python record_memebox_base_live_2026-11-29.py "$RUNNER_TEMP/memebox_live.json" "$RUNNER_TEMP/memebox-module/MemeboxAdapter.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: memebox-live
+          path: |
+            ${{ runner.temp }}/memebox_live.json
+            ${{ runner.temp }}/memebox-base.json

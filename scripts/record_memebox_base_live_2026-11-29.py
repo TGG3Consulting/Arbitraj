@@ -13,6 +13,7 @@ import argparse
 import json
 from pathlib import Path
 
+import requests
 from eth_abi import decode
 
 import record_memebox_base as base
@@ -23,6 +24,12 @@ from record_base_slipstream_executor import rpc
 URL = "https://mainnet.base.org"
 # Пулы из справочника живого бота /api/venues/base_dex/pool-directory, 29.11.2026 (поиск по фабрикам).
 POOLS = ["0xa2b19417861c75ffc0ac68eb3e6a783f519130fe", "0xd63b9fe3bd001431bc61c043a71a9b75669adfdd"]
+
+
+def head(number):
+    """Заголовок блока по номеру или "latest" (перечень методов rpc() его не включает). Возвращает dict блока."""
+    body = dict(jsonrpc="2.0", id=1, method="eth_getBlockByNumber", params=[number, False])
+    return requests.post(URL, json=body, timeout=25).json()["result"]
 
 
 def market_rows(c):
@@ -47,8 +54,10 @@ def main():
     ap.add_argument("output", type=Path)
     ap.add_argument("module", type=Path)
     a = ap.parse_args()
-    number = int(rpc(URL, "eth_blockNumber", []), 16) - 2
-    tag = {"blockHash": rpc(URL, "eth_getBlockByNumber", [hex(number), False])["hash"], "requireCanonical": True}
+    number = int(head("latest")["number"], 16) - 2
+    tag = {"blockHash": head(hex(number))["hash"], "requireCanonical": True}
+    if int(rpc(URL, "eth_chainId", []), 16) != 8453 or rpc(URL, "eth_getBlockByHash", [tag["blockHash"], False])["hash"] != tag["blockHash"]:
+        raise ValueError("ожидается канонический блок Base")
     c = Capture(dict(selector=tag, endpoint=URL))
     rows = market_rows(c)
     cases, skipped = [], []

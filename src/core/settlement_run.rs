@@ -144,6 +144,8 @@ pub(super) async fn follow(core: &Core, mut deal: Deal, p: &Mandate) -> Result<(
                     "На исходной бирже подтверждена выручка в валюте учёта",
                 )
                 .await;
+                // Решение арбитра 28.11.2026: выделенный остаток монеты — продажа застрявшей монеты BSC (вне круга).
+                super::settlement_rest::run(core, &deal).await;
                 return Ok(());
             }
             Err(reason) => {

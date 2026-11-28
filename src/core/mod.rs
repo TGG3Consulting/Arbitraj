@@ -349,6 +349,7 @@ mod settlement_pool;
 mod settlement_quotes;
 mod settlement_recovery;
 mod settlement_request;
+mod settlement_rest;
 mod settlement_resume;
 mod settlement_run;
 mod settlement_signals;

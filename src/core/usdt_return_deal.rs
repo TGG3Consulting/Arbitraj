@@ -49,7 +49,9 @@ pub fn wanted(core: &Core, deal: &Deal) -> bool {
 /// Принимает: ядро, сделку. Возвращает: перегоны — запустить после сохранения; пусто — возврат не нужен или уже решён.
 /// Ошибок нет: сбой — страховка.
 pub async fn prepare(core: &Core, deal: &mut Deal) -> Vec<Job> {
+    // Позиция остатка круга Base (settlement_rest.rs) — деньги круга остаются на своих счетах, возврата нет.
     if deal.plan.get(super::settlement_cycle::FIELD).is_some()
+        || deal.plan.get(super::settlement_rest::OF).is_some()
         || deal.usdt_return.is_some()
         || !wanted(core, deal)
     {

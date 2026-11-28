@@ -207,12 +207,12 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
     }
     save(core, deal).await?;
     // Как у BSC: остатки нормального исполнения — балансы счетов, сделка закрывается итогом (settlement_close.rs);
-    // ошибка — только продаваемый остаток монеты сделки или неподтверждённая выручка.
+    // продаваемый остаток монеты — позиция застрявшей монеты (settlement_rest.rs); ошибка — неподтверждённая выручка.
     let residuals = super::settlement_close::Residuals {
         target_sender: source_remainder,
         cash_sender: cash_sender_remainder,
         cash_receiver: remaining_cash,
     };
-    super::settlement_close::settle(core, deal, &residuals, sell.trade.avg_price).await?;
+    super::settlement_close::settle(core, deal, &residuals, sell.trade.avg_price, bought).await?;
     save(core, deal).await
 }

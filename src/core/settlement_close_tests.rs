@@ -1,11 +1,11 @@
 //! Файл: core/settlement_close_tests.rs
 //! Что делает: проверки закрытия сделки денежного круга Base (аудит 28.11.2026, п. 1–2):
 //! остатки нормального исполнения (покупка на DEX и обратное направление) не держат сделку — итог проходит;
-//! остаток монеты меньше шага пары — пыль (как BSC); продаваемый остаток — ошибка; отказ до первого денежного шага
+//! остаток монеты меньше шага пары — пыль (как BSC); частичный IOC — круг закрыт, остаток — позиция застрявшей монеты; отказ до первого денежного шага
 //! закрывает сделку без денег и снимает бронь quote_cap; есть запись шага — сделка остаётся в «Сверке».
 //! Кто вызывает: cargo test.
 //! От чего зависит: test_core.rs (ядро на временной базе, пустой реестр площадок), settlement_close.rs,
-//! settlement_untouched.rs, settlement_run.rs (follow).
+//! settlement_untouched.rs, settlement_rest.rs, settlement_run.rs (follow).
 use super::deal::{Deal, Step};
 use super::engine::{lk, wr};
 use super::settlement_close::{Residuals, settle};
@@ -77,7 +77,9 @@ async fn buy_on_dex_remainders_close() {
         cash_sender: dec("0.37"),
         cash_receiver: dec("1.25"),
     };
-    settle(&core, &mut d, &r, dec("2")).await.unwrap();
+    settle(&core, &mut d, &r, dec("2"), dec("10"))
+        .await
+        .unwrap();
     assert!(
         d.timeline
             .iter()
@@ -95,7 +97,9 @@ async fn reverse_direction_remainders_close() {
         cash_sender: dec("0.02"),
         cash_receiver: dec("0.6"),
     };
-    settle(&core, &mut d, &r, dec("2")).await.unwrap();
+    settle(&core, &mut d, &r, dec("2"), dec("10"))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -108,13 +112,15 @@ async fn coin_below_step_is_dust() {
         cash_sender: Decimal::ZERO,
         cash_receiver: dec("0.5"),
     };
-    settle(&core, &mut d, &r, dec("2")).await.unwrap();
+    settle(&core, &mut d, &r, dec("2"), dec("10"))
+        .await
+        .unwrap();
     assert_eq!(d.qty, Decimal::ZERO);
     assert_eq!(d.dust, dec("0.3"));
 }
 
 #[tokio::test]
-async fn sellable_coin_and_missing_proceeds_stay() {
+async fn partial_ioc_closes_cycle_and_leaves_stuck_position() {
     let core = core().await;
     pair(&core, "bingx");
     let zero = Residuals {
@@ -122,12 +128,69 @@ async fn sellable_coin_and_missing_proceeds_stay() {
         cash_sender: Decimal::ZERO,
         cash_receiver: Decimal::ZERO,
     };
+    // Куплено 10, продажа круга (IOC) исполнилась на 7: на бирже остаток 3 при шаге 1 — продаваемый.
     let mut d = sold("base_dex", "bingx", "3");
-    assert!(settle(&core, &mut d, &zero, dec("2")).await.is_err());
-    assert_eq!(d.qty, dec("3"));
+    d.spent = dec("2");
+    d.plan =
+        serde_json::json!({FIELD: {"quote_cap": "25"}, "settlement_residuals": {}, "qty": "10"});
+    settle(&core, &mut d, &zero, dec("2"), dec("10"))
+        .await
+        .unwrap();
+    assert_eq!(d.qty, Decimal::ZERO);
+    assert_eq!(d.invested, dec("70"));
+    assert_eq!(d.spent, dec("1.4"));
+    assert!(
+        d.timeline
+            .iter()
+            .any(|(_, t)| t.starts_with("остаток 3 передан в продажу застрявшей монеты"))
+    );
+    let child_id = format!("{}s", d.id);
+    let c = lk(&core.inner.deals).get(&child_id).cloned().unwrap();
+    assert_eq!(c.step, Step::Selling);
+    assert_eq!(
+        (c.qty, c.invested, c.spent),
+        (dec("3"), dec("30"), dec("0.6"))
+    );
+    assert_eq!(c.at, VenueId("bingx".into()));
+    assert!(c.plan.get(FIELD).is_none() && c.plan.get("settlement_residuals").is_none());
+    assert_eq!(c.plan[super::settlement_rest::OF], serde_json::json!(d.id));
+    // Повтор прохода (после перезапуска) позицию не дублирует и долю статей затрат не снимает второй раз.
+    let mut again = sold("base_dex", "bingx", "3");
+    again.spent = dec("2");
+    again.plan = d.plan.clone();
+    settle(&core, &mut again, &zero, dec("2"), dec("10"))
+        .await
+        .unwrap();
+    assert_eq!(
+        lk(&core.inner.deals)
+            .values()
+            .filter(|x| x.id.starts_with(&d.id))
+            .count(),
+        1
+    );
+    assert_eq!(again.invested, dec("70"));
+    // Сделка круга закрывается итогом; бронь quote_cap держит только открытая сделка.
+    super::ledger::finish(&core, &mut d, Step::Closed, "проверка").await;
+    assert_eq!(d.result_usd, Some(dec("101") - dec("70") - dec("1.4")));
+    let stuck = lk(&core.inner.deals).get(&child_id).cloned().unwrap();
+    assert!(stuck.is_open());
+}
+
+#[tokio::test]
+async fn missing_proceeds_stay() {
+    let core = core().await;
+    let zero = Residuals {
+        target_sender: Decimal::ZERO,
+        cash_sender: Decimal::ZERO,
+        cash_receiver: Decimal::ZERO,
+    };
     let mut d = sold("base_dex", "bingx", "0");
     d.proceeds = Decimal::ZERO;
-    assert!(settle(&core, &mut d, &zero, dec("2")).await.is_err());
+    assert!(
+        settle(&core, &mut d, &zero, dec("2"), dec("10"))
+            .await
+            .is_err()
+    );
 }
 
 fn mandate() -> Mandate {

@@ -37,8 +37,7 @@ fn live_out_of_gas_is_split_and_other_errors_are_not() {
 fn halves_cover_every_call_once() {
     assert_eq!(halves(&(0..1)), None);
     for n in 2..200usize {
-        let mut todo = Vec::new();
-        todo.push(0..n);
+        let mut todo: Vec<std::ops::Range<usize>> = std::iter::once(0..n).collect();
         let mut seen = vec![0u8; n];
         while let Some(r) = todo.pop() {
             match halves(&r) {
@@ -86,8 +85,7 @@ fn recorded_base_tick_words_exceed_gas_cap_but_halves_fit() {
     assert_eq!(parts.last().unwrap().1, words);
     assert!(parts.windows(2).all(|w| w[0].1 == w[1].0));
     // Те же границы даёт halves: каждая записанная часть — узел дерева деления пополам от 0..words.
-    let mut tree = Vec::new();
-    tree.push(0..words as usize);
+    let mut tree: Vec<std::ops::Range<usize>> = std::iter::once(0..words as usize).collect();
     let mut nodes = Vec::new();
     while let Some(r) = tree.pop() {
         nodes.push((r.start as u64, r.end as u64));

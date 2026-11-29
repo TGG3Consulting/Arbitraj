@@ -1,7 +1,8 @@
 //! Файл: venues/bsc_dex/pools/base_plugin_direct.rs
 //! Что делает: общая проверенная форма плагина Algebra Integral AlgebraBasePluginV1 без реестра — отдельный контракт
 //! на пул, который действующий реестр плагинов DEX не знает (pluginByPool = 0): QuickSwap V4 Base (прежняя фабрика
-//! BasePluginV1Factory), Treble Spot (пул USDC/TIBBIR) и любой вид семьи BasePluginV1 с таким пулом. Код плагина
+//! BasePluginV1Factory) и виды BasePluginV1 / Treble V4 с таким пулом. У Treble Spot такой плагин — форма фабрики
+//! по умолчанию с её собственной проверкой (treble_spot_legacy.rs, dex.legacy_plugin_factory), сюда он не идёт. Код плагина
 //! сверяется целиком: операнды PUSH32 с адресом своего пула обнуляются, keccak256 остатка должен быть в
 //! dex.plugin_direct_hashes своей DEX. Остальные immutable (AlgebraFactory и фабрика плагинов) входят в хеш как есть.
 //! Комиссия — та, что даст сам beforeSwap на блоке чтения: он вызывается через eth_call от имени пула (запись точки
@@ -10,7 +11,7 @@
 //! на записи блока 63576597 у пула bAP3X/cbBTC fee() = 2029, ответ beforeSwap и квотер — 2883).
 //! - Integral 1.2.2 (Sourcify 0x27535ce4c080e7ee8c23dd413f5b911fc43c2848, QuickSwap): beforeSwap пишет точку оракула и
 //!   возвращает overrideFee = _getCurrentFee(средняя волатильность) — это и есть комиссия обмена;
-//! - Integral 1.2 (Sourcify 0xed1f36fad8d03caae41fe083b17b3ff1c21ca28c, Treble Spot): beforeSwap ставит пулу
+//! - Integral 1.2 (Sourcify 0xed1f36fad8d03caae41fe083b17b3ff1c21ca28c, пример — Treble Spot): beforeSwap ставит пулу
 //!   setFee(_getCurrentFee(…)) и возвращает overrideFee = 0 — новое значение eth_call не возвращает, поэтому такая
 //!   форма принимается только с плоской кривой (alpha1 = alpha2 = 0): комиссия = baseFee из feeConfig().
 //!   Файлы исходника: contracts/AlgebraBasePluginV1.sol (beforeSwap, getCurrentFee),
@@ -18,8 +19,7 @@
 //!   contracts/plugins/FarmingProxyPlugin.sol (afterSwap — только crossTo виртуального пула, на выплату не влияет).
 //!
 //! Флаги — @cryptoalgebra/integral-core/contracts/libraries/Plugins.sol (BEFORE_SWAP_FLAG = 1, DYNAMIC_FEE = 1 << 7).
-//! Кто вызывает: pools/quickswap_plugin.rs, pools/treble_spot.rs, pools/base_plugin_v1.rs — когда реестр не знает
-//! плагин пула.
+//! Кто вызывает: pools/quickswap_plugin.rs, pools/base_plugin_v1.rs — когда реестр не знает плагин пула.
 //! От чего зависит: ctx.rs, nami_batch.rs, pools/supernova.rs (template), pools/abi_algebra_integral.rs.
 //! Настройки: dex.plugin_direct_hashes [DEX].
 

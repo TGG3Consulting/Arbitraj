@@ -12,7 +12,7 @@
 //! finish) — pools/load_site.rs (решение 295: одно чтение пула PancakeSwap StableSwap на все его пары).
 //! От чего зависит: ctx.rs, node/call.rs, node/multicall.rs, tokens.rs, abi_curve.rs, abi_stable_u.rs,
 //! stable_native.rs, math/stableswap_v1.rs.
-//! Настройки: dex.multicall3 [bsc_dex] (у Lista обязателен — время блока); dex.native_wrapped [bsc_dex] (пул с BNB).
+//! Настройки: dex.multicall3 [площадка DEX] (у Lista обязателен — время блока); dex.native_wrapped [площадка DEX] (пул с нативной монетой).
 //!
 //! Источники: PancakeStableSwapTwoPool.sol (cb079908) `initialize` L113-L151 (RATES), `get_A` L152-L170, `A()` L171;
 //! Lista StableSwapPool.sol (moolah eb7d73a) `initialize` L125-L143 (RATES, A·A_PRECISION), `get_A` L161-L178.

@@ -20,6 +20,7 @@
 //! под меткой; решение «122 X (нативный BNB в стейблсвапах)», stable_native.rs) — найденный пул записан с обёрткой.
 //! WooFi (решение 305, при dex.multi_pair = да): state(монета) оракула — только со встречным = quoteToken() контракта
 //! dex.pmm_pool (woo_quote.rs); не задана / нет — со всеми встречными, как раньше.
+//! Bundles / Antfarm: уровни getPair(a, b, fee) — dex.v3_fee_tiers [DEX] (аудит f9c83908, п. 9).
 //! Настройки: dex.factory, dex.v3_fee_tiers, dex.cl_tick_spacings, dex.pair_lookup_max, dex.pmm_pool, dex.multi_pair [DEX]; через classify — dex.kind, dex.pool_enabled и адреса dex.*.
 //!
 //! Сигнатуры — официальные интерфейсы фабрик (abi_v2v3.rs):
@@ -69,7 +70,8 @@ pub struct Plan {
 
 /// Собирает вопросы по всем подключённым DEX вида V2 / V3 / Solidly / Algebra / DODO. Принимает: монеты подписки, встречные токены (USDT и
 /// промежуточные), котируемые монеты контрактов WooFi с цепи (woo_quote.rs read; решение 305). Возвращает: план.
-/// Ошибки: Internal (dex.factory не читается у подключённой DEX — не бывает после classify, но не молчим).
+/// Ошибки: нет (Ok всегда) — настройка одной DEX не читается (dex.factory / реестр, dex.quoter, роли BunnySwap, Ring)
+/// — заметка «DEX: не ищется — причина» (skip) и следующая DEX: одна DEX не роняет весь проход.
 pub fn plan(
     ctx: &Ctx,
     coins: &[Address],
@@ -103,10 +105,19 @@ pub fn plan(
             Proto::V2 if f.variant==super::family_variant::Variant::RubiconClassic => ctx.dex_addr("dex.factory",f.id)
                 .map(|market|vec![Q::Rubicon(market,false),Q::Rubicon(market,true)]).unwrap_or_default(),
             Proto::V2 if f.variant==super::family_variant::Variant::UmbraeDlmm => vec![Q::UmbraeBins],
-            Proto::V2 if f.variant==super::family_variant::Variant::Bundles => [10,105,222,500,1000,2000].into_iter().map(Q::Antfarm).collect(),
+            // Аудит f9c83908 (п. 9): уровни комиссии getPair(a, b, fee) Bundles / Antfarm — dex.v3_fee_tiers этой DEX
+            // (значения — справочник config/first_run_dex.json), а не зашитый список. Не задана — заметка, DEX не ищется.
+            Proto::V2 if matches!(f.variant, super::family_variant::Variant::Bundles | super::family_variant::Variant::Antfarm) => {
+                match fee_tiers_u16(ctx, f.id) {
+                    Ok(list) => list.into_iter().map(Q::Antfarm).collect(),
+                    Err(why) => {
+                        out.notes.push(format!("{}: {why}", f.id));
+                        continue;
+                    }
+                }
+            }
             Proto::V2 if f.variant.euler()=>vec![Q::EulerSwap],
             Proto::V2 if f.variant==super::family_variant::Variant::Stabull => vec![Q::Stabull(false),Q::Stabull(true)],
-            Proto::V2 if f.variant==super::family_variant::Variant::Antfarm => [10,50,100,150,250,500,750,1000].into_iter().map(Q::Antfarm).collect(),
             Proto::V2 | Proto::NomiStable | Proto::Smardex | Proto::CamelotV2 => vec![Q::V2],
             // Решение 470: Aero Basic — getPool(a, b) фабрики своей кривой.
             Proto::AeroBasic => vec![Q::AeroBasic],
@@ -161,8 +172,9 @@ pub fn plan(
             continue;
         }
         if f.variant == super::family_variant::Variant::BunnySwap {
-            let (token,wrapped)=super::bunnyswap::tokens(ctx,f)?;
-            let router=ctx.dex_addr("dex.quoter",f.id)?;
+            // Ошибка одной DEX — заметка прохода, остальные DEX ищутся дальше (не `?` из всего плана).
+            let (token,wrapped)=match super::bunnyswap::tokens(ctx,f){Ok(x)=>x,Err(e)=>{out.notes.push(skip(f,&e.message));continue;}};
+            let router=match ctx.dex_addr("dex.quoter",f.id){Ok(a)=>a,Err(e)=>{out.notes.push(skip(f,&e.message));continue;}};
             for (coin,quote) in [(token,wrapped),(wrapped,token)] {
                 if coins.contains(&coin) && quotes.contains(&quote) {
                     out.asks.push(Ask{family:f,coin,quote,q:Q::V2});
@@ -181,10 +193,23 @@ pub fn plan(
         } else {
             "dex.factory"
         };
-        let factory = ctx.dex_addr(registry, f.id)?;
+        let factory = match ctx.dex_addr(registry, f.id) {
+            Ok(a) => a,
+            Err(e) => {
+                out.notes.push(skip(f, &e.message));
+                continue;
+            }
+        };
         let ring = (f.variant == super::family_variant::Variant::RingFew)
             .then(|| super::ring::active(ctx, f.id))
-            .transpose()?;
+            .transpose();
+        let ring = match ring {
+            Ok(r) => r,
+            Err(e) => {
+                out.notes.push(skip(f, &e.message));
+                continue;
+            }
+        };
         if f.proto == Proto::Slipstream {
             match spacings(ctx, f.id) {
                 Ok(list) => qs = list.into_iter().map(Q::Slipstream).collect(),
@@ -327,6 +352,20 @@ pub fn plan(
         out.notes.push(format!("{}: {kind} — {n} вызовов", f.id));
     }
     Ok(out)
+}
+
+/// Заметка прохода «DEX не ищется» с причиной. Принимает: вид, текст ошибки. Ошибок нет.
+fn skip(f: &Family, why: &str) -> String {
+    format!("{}: не ищется — {why}", f.id)
+}
+
+/// Уровни комиссии getPair(a, b, fee) Bundles / Antfarm (uint16 в ABI фабрики, antfarm.rs IFarm) из dex.v3_fee_tiers.
+/// Возвращает: список или причину (не задана, не число, больше uint16). Ошибок нет.
+fn fee_tiers_u16(ctx: &Ctx, id: &str) -> Result<Vec<u16>, String> {
+    tiers(ctx, id)?
+        .into_iter()
+        .map(|v| u16::try_from(v).map_err(|_| format!("dex.v3_fee_tiers: {v} больше uint16 (fee в getPair)")))
+        .collect()
 }
 
 /// Уровни комиссии V3 этой DEX из dex.v3_fee_tiers (список целых uint24, как fee в getPool).

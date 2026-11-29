@@ -7,7 +7,7 @@
 //! - Nami: новая реализация beacon и extension основной формы, форма AntiSniper (dex.nami_plugin_forms) с выключенным
 //!   сбором, порт комиссии _swapFee (nami_fee.rs) равен swapFee() плагина и не меняется на записанных 60 секундах
 //!   сегментов источника, математика с этой комиссией совпадает с квотером Nami.
-//! - Treble Spot: плагин вне реестра — та же общая форма (base_plugin_direct.rs).
+//! - Treble Spot: плагин вне основного реестра — AlgebraBasePluginV1 фабрики по умолчанию (treble_spot_legacy.rs).
 //!
 //! Кто вызывает: cargo test. От чего зависит: config/first_run_dex.json, tests/data/base_algebra_forms_2026-11-28.json.gz,
 //! tests/data/base_algebra_treble_forms_2026-11-28.json.gz.
@@ -354,11 +354,11 @@ fn nami_swap_fee_port_follows_source_branches() {
 }
 
 /// Treble Spot (блок 63577222, режим treble того же скрипта): 22 пула из справочника бота — плагин
-/// AlgebraLimitOrderPlugin, записанный в реестре (прежняя проверка treble_spot.rs); USDC/TIBBIR — AlgebraBasePluginV1
-/// Integral 1.2 вне реестра: нормализованный код равен dex.plugin_direct_hashes профиля, флаги 195, immutable
-/// фабрики — AlgebraFactory Treble; адаптивная кривая 1.2 — комиссия по ответу beforeSwap не определяется (отказ).
+/// AlgebraLimitOrderPlugin, записанный в реестре; USDC/TIBBIR — AlgebraBasePluginV1 Integral 1.2 фабрики плагинов по
+/// умолчанию (форма treble_spot_legacy.rs), флаги 195, immutable фабрики — AlgebraFactory Treble; у 1.2 ответ
+/// beforeSwap не несёт комиссию (overrideFee = 0).
 #[test]
-fn treble_spot_plugin_outside_registry_takes_the_shared_direct_form() {
+fn treble_spot_plugin_outside_main_registry_is_the_legacy_base_plugin() {
     let raw = include_bytes!("data/base_algebra_treble_forms_2026-11-28.json.gz");
     let d: Value = serde_json::from_reader(flate2::read::GzDecoder::new(&raw[..])).unwrap();
     let p = profile("treble-spot");
@@ -369,11 +369,6 @@ fn treble_spot_plugin_outside_registry_takes_the_shared_direct_form() {
         ),
         (Some(8453), true)
     );
-    let expected: B256 = p["dex.plugin_direct_hashes"][0]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap();
     let (mut registered, mut direct) = (0, 0);
     for r in d["treble"].as_array().unwrap() {
         let pool: Address = r["pool"].as_str().unwrap().parse().unwrap();
@@ -388,9 +383,12 @@ fn treble_spot_plugin_outside_registry_takes_the_shared_direct_form() {
             registered += 1;
             continue;
         }
-        let code: Bytes = r["plugin.code"].as_str().unwrap().parse().unwrap();
-        assert_eq!(template(&code, pool), Some(expected), "{pool}");
+        // Форма treble_spot_legacy.rs (ветка claude/settle-base-treble-memebox): плагин фабрики по умолчанию
+        // 0xf170…e293 (immutable pluginFactory), в основном реестре его нет.
         assert_eq!(r["registry.pluginByPool"], format!("{:#x}", Address::ZERO));
+        let factory = r["source"][2]["2441"].as_str().unwrap();
+        assert_eq!(&factory[26..], "f170b16f27cf5bafe4bb95985c2bd029a718e293");
+        assert_eq!(r["plugin.code_len"], 16990);
         assert_eq!(
             (r["source"][0].as_str(), r["source"][1].as_str()),
             (Some("AlgebraBasePluginV1"), Some("match"))
@@ -399,9 +397,8 @@ fn treble_spot_plugin_outside_registry_takes_the_shared_direct_form() {
         assert_eq!(p["dex.factory"], format!("0x{}", &immutable[26..]));
         assert_eq!(r["plugin.pool"], r["pool"]);
         assert_eq!(u(&r["globalState"][3]) & 0x81, 0x81);
-        // Integral 1.2: beforeSwap возвращает overrideFee = 0 и ставит комиссию через setFee — форма принимается
-        // только с плоской кривой. У USDC/TIBBIR кривая адаптивная (alpha 5000 / 10000) — комиссию eth_call не даёт,
-        // пул отклоняется с причиной (точная комиссия — eth_simulateV1, docs/TASKS.md).
+        // Integral 1.2: beforeSwap возвращает overrideFee = 0 и ставит комиссию через setFee — ответ eth_call точной
+        // комиссии не даёт (base_plugin_direct::swap_fee — None при адаптивной кривой); форма legacy берёт fee() пула.
         let (before, cfg) = (&r["plugin.beforeSwap"], &r["plugin.feeConfig"]);
         assert_eq!(
             (before[0].as_str(), before[1].as_u64()),

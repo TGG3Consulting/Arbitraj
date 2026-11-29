@@ -13,9 +13,11 @@
 //! Решение 405 (t191): предел покупки (buy_free → buy_cap, предпроверка) — свободно минус резерв возвратов USDT на
 //! площадке A (usdt_hold.rs: отложенные части общего возврата, «идёт», «ждёт повтора»); free_now — без резерва (им
 //! читают перегоны, тратящие свой резерв; ручной перевод вычитает резерв сам — usdt_transfer_plan.rs).
+//! Аудит 28.11.2026 (Base/Ethereum, funds_of): у денежного круга с покупкой на DEX buy_free читает свободный USDT
+//! биржи-источника за вычетом резерва возвратов этой биржи, а не расчётную монету кошелька DEX.
 //! Кто вызывает: core/profit.rs (budget), core/executor.rs (buy_cap), core/precheck_balance.rs (buy_free),
 //! core/precheck_withdraw.rs (free_now); executor.rs ведёт учёт Exposure.
-//! От чего зависит: engine.rs, deps.rs (шлюз), dry.rs, usdt_hold.rs, settings.
+//! От чего зависит: engine.rs, deps.rs (шлюз), dry.rs, usdt_hold.rs, settlement_market.rs (mixed, Market), settings.
 //! Настройки: money.max_per_trade_usd, money.max_per_coin_usd, money.max_in_transit_usd, dry.enabled, dry.budget_usdt.
 
 use std::collections::HashMap;
@@ -106,22 +108,45 @@ pub async fn buy_free(
     d: &crate::core::types::Direction,
     acc: Option<&crate::core::types::DexAccountId>,
 ) -> Result<(Decimal, String, super::usdt_hold::Held), String> {
-    let at = At {
-        venue: Some(&d.buy_on.0),
-        coin: None,
+    // Аудит 28.11.2026 (Base/Ethereum): денежный круг с покупкой на DEX — деньги сделки — USDT биржи-источника
+    // (settlement_cycle_fund.rs: конверсия USDT → расчётная монета на бирже), а не расчётная монета кошелька DEX.
+    let (venue, acc, quote) = match funds_of(core, d)? {
+        Some((cex, quote)) => (cex, None, quote),
+        None => {
+            let at = At {
+                venue: Some(&d.buy_on.0),
+                coin: None,
+            };
+            let quote = core
+                .inner
+                .deps
+                .settings
+                .text("venue.quote_asset", at)
+                .map_err(|e| e.message)?;
+            (d.buy_on.clone(), acc, quote)
+        }
     };
-    let quote = core
-        .inner
-        .deps
-        .settings
-        .text("venue.quote_asset", at)
-        .map_err(|e| e.message)?;
-    let free = free_now(core, &d.buy_on, acc, &quote).await?;
-    let mut h = super::usdt_hold::held(core, &d.buy_on, acc);
+    let free = free_now(core, &venue, acc, &quote).await?;
+    let mut h = super::usdt_hold::held(core, &venue, acc);
     // Для текста отказа (требование Тиграна 18.11): сколько на счёте до резерва и где.
     h.free = Some(free);
-    h.place = Some(super::deal_words::place(core, &d.buy_on, acc));
+    h.place = Some(super::deal_words::place(core, &venue, acc));
     Ok((super::usdt_hold::spendable(free, &h), quote, h))
+}
+
+/// Что делает: откуда деньги покупки денежного круга (settlement_market::mixed) с покупкой на DEX — биржа-источник и
+/// её котируемая монета (Market::quote = LEDGER_QUOTE, валюта бюджета settlement_entry.rs). Принимает: ядро,
+/// направление. Возвращает: Some((биржа, тикер)) — круг с покупкой на DEX; None — обычная сделка или покупка на
+/// бирже (деньги — котируемая монета площадки A). Ошибки: рынок круга не собран (Market::direction).
+pub fn funds_of(
+    core: &Core,
+    d: &crate::core::types::Direction,
+) -> Result<Option<(VenueId, String)>, String> {
+    if !super::daily_venue::is_dex(core, &d.buy_on.0) || !super::settlement_market::mixed(core, d) {
+        return Ok(None);
+    }
+    let m = super::settlement_market::Market::direction(core, d)?;
+    Ok(Some((m.cex, m.quote)))
 }
 
 /// Текст «свободно 0» (buy_cap; решение 266 — и предпроверка). Принимает: площадку A, котируемую монету. Ошибок нет.

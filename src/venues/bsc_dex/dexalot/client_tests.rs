@@ -21,8 +21,8 @@ fn public_book() -> Value {
 fn manual_check_builds_the_recorded_base_prices_request_and_requires_a_key() {
     let observation = observation();
     let mut url = Url::parse(public_book()["url"].as_str().unwrap()).unwrap();
-    assert_eq!(key_allowed(&url, true, true), Ok(true));
-    assert!(key_allowed(&url, true, false).is_err());
+    assert_eq!(key_allowed("base_dex", &url, true, true), Ok(true));
+    assert!(key_allowed("base_dex", &url, true, false).is_err());
     let chain = crate::settings::evm_profiles::profile("base_dex")
         .unwrap()
         .evm_chain_id;
@@ -37,8 +37,8 @@ fn manual_check_builds_the_recorded_base_prices_request_and_requires_a_key() {
     )
     .unwrap();
     for other in [url, docs] {
-        assert!(key_allowed(&other, true, true).is_err());
-        assert_eq!(key_allowed(&other, false, true), Ok(false));
+        assert!(key_allowed("base_dex", &other, true, true).is_err());
+        assert_eq!(key_allowed("base_dex", &other, false, true), Ok(false));
     }
 }
 

@@ -30,7 +30,14 @@ async fn price(p: &Parts, asset: &Asset, side: Side, qty: Decimal) -> Option<(Ti
     let coin = asset.contract?;
     let buy = side == Side::Buy;
     let (input, output) = if buy { (cash, coin) } else { (coin, cash) };
-    let cfg = Config::read(ctx, input, output)?;
+    let Some(cfg) = Config::read(ctx, input, output) else {
+        crate::venues::bsc_dex::rfq_skip::note(
+            p,
+            LABEL,
+            "настройки PancakeSwap X не приняты (профиль pancakex.*, расчётная монета или пара)",
+        );
+        return None;
+    };
     let who = signer::address(ctx).ok()?;
     let h = white_state::head(ctx, "latest").await.ok()?;
     let at = h.selector();
@@ -121,21 +128,33 @@ pub(in crate::venues::bsc_dex) async fn consider(
     base: GatewayResult<Quote>,
 ) -> GatewayResult<Quote> {
     use crate::gateway::{errors::ErrorCode, quote_stage};
+    use crate::venues::bsc_dex::rfq_skip;
     if !p.ctx.flag("pancakex.trading").unwrap_or(false)
         || qty <= Decimal::ZERO
-        || !super::execute::channels(p)
         || base
             .as_ref()
             .is_err_and(|e| !matches!(e.code, ErrorCode::NoRoute | ErrorCode::StaleData))
     {
         return base;
     }
-    if crate::venues::bsc_dex::quote::direct::taxes(&p.quoting(), a).is_err()
-        || crate::venues::bsc_dex::exec::native::is_native(&p.ctx, a)
-    {
+    // Аудит RFQ п.13: отказы при включённом источнике — причина событием rfq_skip, а не молчаливый возврат.
+    if !super::execute::channels(p) {
+        rfq_skip::note(
+            p,
+            LABEL,
+            "нужен готовый одиночный канал отправки (бандл и пустой список не подходят)",
+        );
+        return base;
+    }
+    if crate::venues::bsc_dex::exec::native::is_native(&p.ctx, a) {
+        return base;
+    }
+    if crate::venues::bsc_dex::quote::direct::taxes(&p.quoting(), a).is_err() {
+        rfq_skip::note(p, LABEL, &format!("налог токена {} не измерен", a.ticker));
         return base;
     }
     let Ok(ms) = p.ctx.int("pancakex.quote_budget_ms") else {
+        rfq_skip::note(p, LABEL, "не задана pancakex.quote_budget_ms");
         return base;
     };
     let Ok(Some((t, mut q))) =
@@ -148,6 +167,11 @@ pub(in crate::venues::bsc_dex) async fn consider(
             hashflow::routing::total(p, old).await,
             hashflow::routing::total(p, &q).await,
         ) else {
+            rfq_skip::note(
+                p,
+                LABEL,
+                "не посчитан итог котировки для сравнения с пулами",
+            );
             return base;
         };
         if (side == Side::Buy && after >= before) || (side == Side::Sell && after <= before) {

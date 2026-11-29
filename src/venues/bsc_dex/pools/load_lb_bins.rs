@@ -5,7 +5,7 @@
 //! пары без USDT стоимость в USDT не считается — сторона читается до конца (точно; ограничение — DECISIONS 290).
 //! Кто вызывает: pools/load_lb.rs (band), pools/listen_log.rs (many — бины события, ревью 290).
 //! От чего зависит: ctx.rs, node/call.rs, abi_lb.rs, bins.rs, load_bin.rs (usdt_value), tokens.rs.
-//! Настройки: dex.bin_depth_usd [bsc_dex].
+//! Настройки: dex.bin_depth_usd [площадка DEX].
 //!
 //! Источник: lfj-gg/joe-v2@v2.1.0 — src/LBPair.sol L181-L183 (getBin: резервы X, Y), L193-L195 и L842-L844
 //! (getNextNonEmptyBin: swapForY = true → TreeMath.findFirstRight — строго ниже id, нет — type(uint24).max;

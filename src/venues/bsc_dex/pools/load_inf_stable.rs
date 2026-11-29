@@ -8,7 +8,7 @@
 //! удачного чтения, балансы и A всё равно показываются.
 //! Кто вызывает: pools/load.rs (ветка Proto::InfinityStable).
 //! От чего зависит: ctx.rs, node/call.rs, abi_inf_stable.rs, math/stableswap_ng.rs (A_PRECISION, MAX_ROUNDS).
-//! Настройки: dex.pool_manager [DEX]; dex.multicall3 [bsc_dex] (не задан — пачкой JSON-RPC, call::try_many).
+//! Настройки: dex.pool_manager [DEX]; dex.multicall3 [площадка DEX] (не задан — пачкой JSON-RPC, call::try_many).
 //!
 //! Источник — verified-код крючка (abi_inf_stable.rs): `_balances` L299-L320, `_stored_rates` L259-L296, `_A`
 //! L922-L941, `A_precise` L1267-L1270, `balances` L1273-L1282, `stored_rates` L1291-L1294, конструктор L1489-L1581

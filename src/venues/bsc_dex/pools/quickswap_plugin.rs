@@ -120,24 +120,23 @@ pub async fn check(
     fresh(ctx, generation).map(|()| None)
 }
 
-/// Что делает: сеть площадки до любых запросов к узлу — dex.evm_chain_id задана и совпадает с chainId профиля
-/// площадки (settings/evm_profiles.rs configured). Принимает: окружение. Возвращает: Ok.
-/// Ошибки: NotConfigured — dex.evm_chain_id не задана; NotApplicable — сеть не та (или у площадки нет профиля сети).
+/// Что делает: сеть площадки до любых запросов к узлу — dex.evm_chain_id задана и входит в сети справочника
+/// развёртываний вида algebra_integral_quickswap (kind_chain.rs; литерала сети нет). Принимает: окружение.
+/// Возвращает: Ok. Ошибки: NotConfigured — dex.evm_chain_id не задана; NotApplicable — не та сеть.
 fn network(ctx: &Ctx) -> GatewayResult<()> {
+    const KIND: &[&str] = &["algebra_integral_quickswap"];
     let Some(actual) = ctx.chain_id() else {
         return Err(ctx.not_set(
             "dex.evm_chain_id",
             "QuickSwap: не задана dex.evm_chain_id площадки — сеть плагина не проверить",
         ));
     };
-    let venue = ctx.venue().0;
-    let expected =
-        crate::settings::evm_profiles::configured(&ctx.settings, &venue).map(|p| p.evm_chain_id);
-    if expected != Some(actual) {
+    if !super::kind_chain::listed(ctx, KIND) {
         return Err(ctx.err(
             ErrorCode::NotApplicable,
             format!(
-                "QuickSwap: не та сеть — dex.evm_chain_id = {actual}, профиль площадки {venue}: {expected:?}"
+                "QuickSwap: не та сеть — dex.evm_chain_id = {actual}, вид сверен в сетях {:?}",
+                super::kind_chain::chains(KIND)
             ),
         ));
     }

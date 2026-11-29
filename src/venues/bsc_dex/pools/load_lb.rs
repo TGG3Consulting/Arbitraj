@@ -9,7 +9,7 @@
 //! pools/lb_head.rs (calls, decode — голова per_block_lb.rs).
 //! От чего зависит: ctx.rs, node/call.rs, node/multicall.rs, abi_lb.rs, abi_smardex.rs (IMulticall3Time),
 //! load_smardex.rs (block_secs), load_lb_bins.rs, load_bin.rs (Depth), tokens.rs.
-//! Настройки: dex.multicall3, dex.bin_depth_usd [bsc_dex].
+//! Настройки: dex.multicall3, dex.bin_depth_usd [площадка DEX].
 //!
 //! Источник: lfj-gg/joe-v2@v2.1.0 — src/LBPair.sol L132-L134 getTokenX, L150-L152 getBinStep, L171-L173 getActiveId,
 //! L216-L239 getStaticFeeParameters, L248-L260 getVariableFeeParameters.

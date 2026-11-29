@@ -4,19 +4,66 @@
 //! старта; по монете уже идёт другое действие (Busy) — какое, если его видно по учёту сделок. Раньше эти отказы были
 //! молчаливыми (живой случай: ETH bingx → bsc_dex 04.11.2026 15:08:41 UTC — расчёт «прошёл», сделки нет, причины нигде).
 //! Причина уходит в строку «Кандидатов» (поле start) и журнал core.start_refused (candidates.rs).
+//! Аудит 28.11.2026 (Base/Ethereum): тексты исключений — со словами сети направления и тикера её расчётной монеты
+//! (Words; not_tradable_in), прежний not_tradable — со словами BSC / USDT.
 //! Кто вызывает: core/executor.rs (accepted), тесты.
-//! От чего зависит: registry.rs (CoinEntry, Presence, Exclusion), deal.rs, coin_key.rs, core/types.
+//! От чего зависит: registry.rs (CoinEntry, Presence, Exclusion), deal.rs, coin_key.rs, core/types, chain.rs,
+//! settlement_market.rs (ticker).
 //! Настройки: нет.
 
 use crate::core::types::{BlockReason, Direction, VenueId};
 
 use super::coin_key::CoinKey;
 use super::deal::Deal;
+use super::engine::Core;
 use super::registry::{CoinEntry, Exclusion, Presence};
+
+/// Слова текстов исключений: сеть площадки и тикер её расчётной монеты (аудит 28.11.2026: раньше всегда «BSC» и «USDT»).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Words {
+    pub net: String,
+    pub quote: String,
+}
+
+impl Words {
+    /// Прежние слова (сеть по умолчанию BSC, USDT) — тексты как до аудита. Ошибок нет.
+    pub fn legacy() -> Self {
+        Words {
+            net: "BSC".into(),
+            quote: "USDT".into(),
+        }
+    }
+
+    /// Что делает: слова для направления: монета сети по умолчанию — прежние; другой сети — id сети (dex.chain) и
+    /// venue.quote_asset площадки DEX этой сети (USDC на Base). Не прочитать — прежнее слово. Принимает: ядро,
+    /// направление. Ошибок нет.
+    pub fn of(core: &Core, d: &Direction) -> Self {
+        let mut w = Self::legacy();
+        let Some(c) = &d.asset.chain else { return w };
+        w.net = c.0.clone();
+        if let Ok(q) = super::chain::dex_of_asset(core, &d.asset)
+            .and_then(|dex| super::settlement_market::ticker(core, &dex))
+        {
+            w.quote = q;
+        }
+        w
+    }
+}
+
+/// Почему направление не торгуемо в момент старта — со словами сети и расчётной монеты направления (Words::of).
+/// Принимает: ядро, запись монеты, направление. Возвращает: текст причины. Ошибок нет.
+pub fn not_tradable_in(core: &Core, entry: Option<&CoinEntry>, d: &Direction) -> String {
+    not_tradable_with(entry, d, &Words::of(core, d))
+}
 
 /// Почему направление не торгуемо в момент старта. Принимает: запись монеты в рабочем справочнике (None — монеты в
 /// нём нет), направление. Возвращает: текст причины (первая найденная; порядок — как в CoinEntry::directions). Ошибок нет.
+/// Слова — прежние (Words::legacy); со словами сети направления — not_tradable_in.
 pub fn not_tradable(entry: Option<&CoinEntry>, d: &Direction) -> String {
+    not_tradable_with(entry, d, &Words::legacy())
+}
+
+fn not_tradable_with(entry: Option<&CoinEntry>, d: &Direction, w: &Words) -> String {
     let Some(c) = entry else {
         return "монеты нет в рабочем справочнике (ушла из справочника за время расчёта)".into();
     };
@@ -33,7 +80,7 @@ pub fn not_tradable(entry: Option<&CoinEntry>, d: &Direction) -> String {
     if let Some(p) = &c.problem {
         return format!("монету нельзя оценить: {p}");
     }
-    let a = side(c, &d.buy_on, "покупки", |p| {
+    let a = side(c, &d.buy_on, "покупки", w, |p| {
         [
             (p.can_buy, "нельзя купить через API"),
             (p.can_send, "закрыт вывод"),
@@ -42,7 +89,7 @@ pub fn not_tradable(entry: Option<&CoinEntry>, d: &Direction) -> String {
     if let Some(why) = a {
         return why;
     }
-    let b = side(c, &d.sell_on, "продажи", |p| {
+    let b = side(c, &d.sell_on, "продажи", w, |p| {
         [
             (p.can_receive, "закрыт ввод (депозит)"),
             (p.can_sell, "нельзя продать через API"),
@@ -66,13 +113,14 @@ fn side(
     c: &CoinEntry,
     venue: &VenueId,
     role: &str,
+    w: &Words,
     flags: impl Fn(&Presence) -> [(bool, &'static str); 2],
 ) -> Option<String> {
     let Some(p) = c.presence.iter().find(|p| &p.venue == venue) else {
         return Some(format!("на площадке {role} {} монеты нет", venue.0));
     };
     if !p.excluded.is_empty() {
-        let ex: Vec<String> = p.excluded.iter().map(exclusion_text).collect();
+        let ex: Vec<String> = p.excluded.iter().map(|e| exclusion_text(e, w)).collect();
         return Some(format!(
             "на площадке {role} {} монета исключена: {}",
             venue.0,
@@ -102,10 +150,10 @@ fn block_text(r: &BlockReason) -> String {
     }
 }
 
-/// Текст исключения присутствия монеты на площадке. Ошибок нет.
-fn exclusion_text(e: &Exclusion) -> String {
+/// Текст исключения присутствия монеты на площадке. Принимает: исключение, слова сети и расчётной монеты. Ошибок нет.
+fn exclusion_text(e: &Exclusion, w: &Words) -> String {
     match e {
-        Exclusion::NoBscNetwork => "нет сети BSC".into(),
+        Exclusion::NoBscNetwork => format!("нет сети {}", w.net),
         Exclusion::NoContract => "биржа не сообщила адрес контракта".into(),
         Exclusion::NoSpotBook => {
             "стакан не пришёл (пары нет в справочнике пар или подписка не ответила)".into()
@@ -114,8 +162,11 @@ fn exclusion_text(e: &Exclusion) -> String {
         Exclusion::PairsStale(why) => format!("справочнику пар верить нельзя: {why}"),
         Exclusion::NoApiTrading => "через API нельзя ни купить, ни продать".into(),
         Exclusion::OrderTypeNotAccepted(why) => format!("биржа не примет наш ордер на паре: {why}"),
-        Exclusion::NoUsdtAddress => "не известен адрес USDT в BSC".into(),
-        Exclusion::NoUsdtPool => "нет пула с USDT".into(),
+        Exclusion::NoUsdtAddress => format!("не известен адрес {} в {}", w.quote, w.net),
+        Exclusion::NoUsdtPool => format!("нет пула с {}", w.quote),
+        Exclusion::NoSettlementToken(why) => {
+            format!("расчётный токен сети площадки DEX не подтверждён: {why}")
+        }
         Exclusion::PoolsLoading => "состояние пулов ещё не прочитано".into(),
         Exclusion::PoolsExcluded(r) => format!("все пулы исключены: {}", r.join("; ")),
         Exclusion::IntermediateNotConfigured(why) => {

@@ -9,7 +9,9 @@
 //! как до решения 277 (cex_cex.untaxed_ok), т. к. события биржи приходят без хеша и сопоставляются только по сумме.
 //! Кто вызывает: core/dirctx.rs (налог вывода с A в расчёте), credit_expect.rs (ожидаемый приход),
 //! rebuild_blacklist.rs (направления биржа ↔ биржа), tick.rs (is_quote).
-//! От чего зависит: market_state.rs (проверки налогов), native.rs, engine.rs, settings.
+//! Аудит 28.11.2026 (Base/Ethereum): котируемая монета — и расчётный токен площадки DEX (USDC на Base,
+//! settlement_market::configured): правило решения 277 и быстрый путь tick.rs — как у USDT.
+//! От чего зависит: market_state.rs (проверки налогов), native.rs, engine.rs, chain.rs, settlement_market.rs, settings.
 //! Настройки: cex_cex.untaxed_ok (вся система, необязательная).
 
 use alloy_primitives::Address;
@@ -53,11 +55,20 @@ pub fn is_quote(core: &Core, c: &CoinCheck) -> bool {
     c.asset.contract.is_some_and(|t| quote_token(core, t))
 }
 
-/// Адрес — USDT ядра (core/inner.rs usdt). Адрес USDT ещё не известен — нет. Ошибок нет.
+/// Адрес — USDT ядра (core/inner.rs usdt) или расчётный токен площадки DEX (аудит 28.11.2026: USDC на Base —
+/// venue.quote_asset + dex.settlement_contract, settlement_market::configured; его налоги меряет та же проверка
+/// служебной монеты). Адрес ещё не известен — нет. Ошибок нет.
 fn quote_token(core: &Core, token: Address) -> bool {
-    // Решение 430: USDT любой сети (сеть по умолчанию — Inner.usdt, другие — Inner.usdt_other).
-    rd(&core.inner.usdt).as_ref().is_ok_and(|u| *u == token)
-        || rd(&core.inner.usdt_other).values().any(|u| *u == token)
+    // Решение 430: USDT любой сети (сеть по умолчанию — Inner.usdt, другие — Inner.usdt_other). Замки — по одному,
+    // отпускаются до чтения настроек ниже.
+    let usdt = rd(&core.inner.usdt).as_ref().is_ok_and(|u| *u == token);
+    if usdt || rd(&core.inner.usdt_other).values().any(|u| *u == token) {
+        return true;
+    }
+    super::chain::dexes(core).iter().any(|dex| {
+        super::settlement_market::configured(core, dex)
+            .is_ok_and(|a| a.is_some_and(|a| a.contract == Some(token)))
+    })
 }
 
 /// Можно ли биржа ↔ биржа без измеренного налога (cex_cex.untaxed_ok = да). Не задана — нет. Ошибок нет.

@@ -6,7 +6,7 @@
 //! Комиссия (setSwapFee без события) и рампа A меняются без события — вид перечитывается каждым блоком (per_block.rs).
 //! Кто вызывает: pools/load.rs (ветка Proto::NomiStable).
 //! От чего зависит: ctx.rs, node/call.rs, abi_nomi.rs, abi_check.rs (token0).
-//! Настройки: dex.multicall3 [bsc_dex] (не задан — пачкой JSON-RPC, call::try_many).
+//! Настройки: dex.multicall3 [площадка DEX] (не задан — пачкой JSON-RPC, call::try_many).
 //!
 //! Источник — verified-исходник Sourcify full match, chain 56, 0x1e40450f8e21bb68490d7d91ab422888fb3d60f1,
 //! contracts/NomiswapStablePair.sol: swapFee L47, MAX_FEE L20, A_PRECISION L21, MAX_LOOP_LIMIT L28, множители L40-L41

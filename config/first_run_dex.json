@@ -2387,6 +2387,7 @@
     },
     "settings": {
       "dex.kind": "ring_few_v2",
+      "dex.ring_final_probe_ms": 12000,
       "dex.universal_router": "0xeff87a51f5abd015f1afcd5737bbab450ea15a24",
       "dex.universal_router_version": "ring_few",
       "dex.permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3",
@@ -3032,6 +3033,7 @@
       "dex.kind": "bunnyswap",
       "dex.bunny_pair": "0x7cfc830448484cdf830625373820241e61ef4acf",
       "dex.bunny_token": "0x0bd4887f7d41b35cd75dff9ffee2856106f86670",
+      "dex.bunny_token_runtime_hash": "0x358aa3e7ee950f58863c601550d37477d36b1dd76c1ce15342ac6649acf9caa8",
       "dex.quoter": "0xbf250ae227de43dedaf01ccbfd8cc83027efc1e2",
       "dex.quoter_runtime_hash": "0x28f604c8fed620b19f66357568f068d92096c3e61b8da23b686be689826595dd",
       "dex.pair_runtime_hash": "0xa1c0708a77f8ed010599122c1cbe8cecfc02d0d87c380a9872a827e22bff2c82",
@@ -3629,9 +3631,6 @@
         "0x2af8a21d7e1c13861b2b0b9f6572aef9006ec196b44abbfba4e3b75f7faf442d",
         "0x1127d09e4edd5c03cb784f157986e30db2420c6c796a8c14aeea0491cf51b5d5"
       ],
-      "dex.plugin_direct_hashes": [
-        "0x136ed299047a447f7f46ebb8c88d74369302faff20b1b6664442809aeb21fa06"
-      ],
       "dex.quoter_virtual": true,
       "dex.router": "0x347539d82a14c0a3a89769f1024774a545a151ac",
       "dex.router_runtime_hash": "0x59de6336a81ef93f020efa9883abdca39bf60a9897612c7f0115ac30bee6229f",
@@ -4183,6 +4182,7 @@
     "source": "https://docs.antfarm.finance/contracts/antfarm-contracts/ethereum · tests/data/first_run_dex_2026-11-26/antfarm_ethereum_registry.json.gz",
     "settings": {
       "dex.kind": "antfarm",
+      "dex.v3_fee_tiers": ["10", "50", "100", "150", "250", "500", "750", "1000"],
       "dex.factory": "0xe48aee124f9933661d4dd3eb265fa9e153e32cbe",
       "dex.quoter": "0x6d9f0eb21d77c6d24be49a579508471e937d5418",
       "dex.module_runtime_hashes": [
@@ -4955,6 +4955,7 @@
     "source": "https://sourcify.dev/server/v2/contract/1/0x7088d2a3855bf69320869ea28e5d95a142935441 · tests/data/first_run_dex_2026-11-26/bundles_ethereum_protected.json.gz",
     "settings": {
       "dex.kind": "bundles_swap_v5",
+      "dex.v3_fee_tiers": ["10", "105", "222", "500", "1000", "2000"],
       "dex.router_exact_tokens": [
         "0x695f775551fb0d28b64101c9507c06f334b4ba86 0x836bdd8a2d138c79f5e719f8d04693292447b88f59065430b2144c839910a211",
         "0x9e2969cb2db5ed83e9b5983ff9236ea39c4578f6 0x42192a0b2edd23a4729dd96aef826522b29864074f3895e58b3dd5377a3838c5",

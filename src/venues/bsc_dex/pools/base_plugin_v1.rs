@@ -56,6 +56,18 @@ pub(in crate::venues::bsc_dex) async fn check(
     f: &Family,
     pool: Address,
     tag: &Value,
+) -> GatewayResult<u16> {
+    checked(ctx, f, pool, tag).await.map(|(fee, _)| fee)
+}
+
+/// Что делает: проверка пула и его плагина (как check), плюс флаги globalState подтверждённой формы — у Treble Spot
+/// их две (0xd7 и 0xc1 / 0xc3, pools/treble_spot_legacy.rs), у остальных вариантов — flags(variant).
+/// Возвращает: (комиссия, флаги). Ошибки: как check.
+pub(in crate::venues::bsc_dex) async fn checked(
+    ctx: &Ctx,
+    f: &Family,
+    pool: Address,
+    tag: &Value,
 ) -> GatewayResult<(u16, u8)> {
     let generation = ctx.settings.generation();
     let bad = || {

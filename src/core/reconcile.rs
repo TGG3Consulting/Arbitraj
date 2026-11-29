@@ -178,7 +178,11 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, HashSet<String>) {
         if let Ok(q) = deps.settings.text("venue.quote_asset", at)
             && let Some(f) = super::low_usdt::free_of(kind, &b, &q)
         {
-            free_usdt.insert((v.clone(), acc.clone()), f);
+            // Аудит 28.11.2026 (Base/Ethereum): в перегон USDT «отдельно» — только площадки с расчётной валютой USDT
+            // (как accepts в usdt_sources.rs); USDC кошелька base_dex — не USDT, тревога «мало» — ниже, по своей монете.
+            if q == crate::settings::evm_profiles::LEDGER_QUOTE {
+                free_usdt.insert((v.clone(), acc.clone()), f);
+            }
             // Решение 54: свой порог алерта по площадке, один раз на пересечение (low_usdt.rs); у DEX — по кошельку.
             super::low_usdt::check(core, &v, acc.as_ref(), &label, f, &q).await;
         }

@@ -103,6 +103,16 @@ jobs:
             fi
             test -s "$LEDGER_RESULT"
           done
+      - name: Seal aggregate for the owner's analyst
+        working-directory: harness
+        run: |
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/result.tgz" $(cd "$RUNNER_TEMP" && ls cashflow-*.json *-sha.txt)
+          /usr/bin/python3 tools/profit_ledger_replay/envelope.py seal tools/profit_ledger_replay/result-public.pem "$RUNNER_TEMP/result.enc" "$RUNNER_TEMP/result.tgz"
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git checkout -q --orphan result
+          git rm -rq --cached . ; cp "$RUNNER_TEMP/result.enc" result.enc
+          git add result.enc; git commit -qm "result ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git push -q origin HEAD:refs/heads/claude/ledger-result-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}
       - name: Remove private test inputs
         if: always()
         run: rm -f "$RUNNER_TEMP/private.json" "$RUNNER_TEMP/key.pem" "$RUNNER_TEMP/envelope"

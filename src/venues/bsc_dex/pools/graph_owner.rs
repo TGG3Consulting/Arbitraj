@@ -13,7 +13,8 @@
 //! Паника круга — выход с причиной; сторож (graph_guard.rs) перезапускает. Публикует только текущее поколение (generation).
 //! Кто вызывает: parts.rs (ensure — при подписке DEX на рынок), graph_guard.rs (run).
 //! От чего зависит: graph_step.rs (пробуждение, круг), graph_finish.rs (окончание полной сборки), graph_guard.rs,
-//! graph_snap.rs, graph_work.rs, registry.rs, tokens.rs, ctx.rs, settings/live.rs (Watch).
+//! graph_snap.rs, graph_work.rs, registry.rs, tokens.rs, ctx.rs, ctx_place.rs (watch — отбор по области: настройки
+//! другой сети, в том числе dex.v2_fee_pct, граф этой площадки не сбрасывают).
 //! Настройки: dex.graph_background, dex.graph_verify_s, dex.route_max_pools_per_edge [bsc_dex]; следит за dex.graph_*,
 //! dex.route_max_pools_per_edge, dex.depth_band_pct, dex.min_pool_liquidity_usd, dex.depth_hysteresis_pct,
 //! venue.quote_asset.
@@ -28,7 +29,6 @@ use tokio::task::{JoinError, JoinHandle};
 
 use crate::core::types::PoolRef;
 use crate::gateway::events::MarketEvent;
-use crate::settings::live::Watch;
 
 use super::super::ctx::Ctx;
 use super::super::tokens::Tokens;
@@ -135,10 +135,8 @@ pub fn ensure(ctx: &Ctx, reg: &Registry, tokens: &Tokens, out: mpsc::Sender<Mark
 /// иначе — сбой, сторож перезапустит). Ошибок нет.
 pub async fn run(o: Owner) -> String {
     let bg = o.reg.graph_cache().bg().clone();
-    let mut watch = Watch::new(
-        o.ctx.settings.subscribe(),
-        WATCH.iter().map(|p| p.to_string()).collect(),
-    );
+    // Аудит нескольких сетей: dex.v2_fee_pct и прочие настройки другой сети граф этой площадки не сбрасывают.
+    let mut watch = o.ctx.watch(WATCH.iter().map(|p| p.to_string()).collect());
     let mut st = St {
         work: None,
         full: None,

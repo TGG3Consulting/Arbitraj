@@ -31,7 +31,6 @@ use chrono::Utc;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
-use crate::settings::live::Watch;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
@@ -48,7 +47,7 @@ pub async fn run(
     tx: Option<UnboundedSender<Address>>,
 ) {
     prepare(&ctx, &coins, quotes);
-    let mut watch = Watch::new(ctx.settings.subscribe(), vec!["index.".into()]);
+    let mut watch = ctx.watch(vec!["index.".into()]);
     let mut secrets = crate::secrets::vault::changes();
     let mut loaded: Option<String> = None;
     loop {

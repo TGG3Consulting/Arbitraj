@@ -1,5 +1,7 @@
 //! Файл: core/settlement_cycle_money.rs.
 //! Что делает: сохраняет остатки и переводит подтверждённые сторонние затраты в валюту учёта.
+//! Газ неудачных попыток вывода из кошелька (откат, отмена) — в затраты сделки (deal_gas::charge, как у обычной
+//! сделки) и накопленной суммой в план (`settlement_wasted_usd`): итог затрат прохода = комиссии + эта сумма.
 //! Кто вызывает: исполнитель полного денежного пути.
 //! От чего зависит: суммы ордера, факты вывода и котировка на исходной бирже.
 //! Настройки: шаги спотовой пары.
@@ -104,4 +106,33 @@ pub(super) async fn fees(
         total = total.checked_add(value).ok_or("Комиссии вне диапазона")?;
     }
     Ok(total)
+}
+
+/// Ключ плана: газ неудачных попыток вывода круга в валюте учёта (накопленно по всем проходам).
+const WASTED: &str = "settlement_wasted_usd";
+
+/// Что делает: вносит газ неудачных попыток вывода в затраты сделки (deal_gas::charge: статьи, строка хронологии) и
+/// прибавляет внесённое к сумме плана — следующий проход, пересчитывая затраты из записей (fees), его не теряет.
+/// Принимает: ядро, сделку, площадку-отправителя, статьи (забираются). Ошибок нет.
+pub(super) async fn waste(
+    core: &Core,
+    deal: &mut super::deal::Deal,
+    from: &super::types::VenueId,
+    gas: &mut Vec<super::deal_gas::Wasted>,
+) {
+    let before = deal.spent;
+    super::deal_gas::charge(core, deal, from, gas).await;
+    let added = deal.spent - before;
+    if !added.is_zero() {
+        deal.plan[WASTED] = serde_json::json!(wasted(deal) + added);
+    }
+}
+
+/// Что делает: газ неудачных попыток вывода круга, уже внесённый в сделку. Принимает: сделку. Возвращает: сумму
+/// (нет записи — 0). Ошибок нет.
+pub(super) fn wasted(deal: &super::deal::Deal) -> Decimal {
+    deal.plan
+        .get(WASTED)
+        .and_then(|v| serde_json::from_value::<Decimal>(v.clone()).ok())
+        .unwrap_or_default()
 }

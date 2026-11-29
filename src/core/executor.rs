@@ -74,7 +74,7 @@ pub enum Start {
     /// Сухой режим (решение 74): ничего не делается — причина.
     Dry(String),
     /// Направление больше не торгуемо (чёрный список, налоги не проверены, монеты нет в справочнике, площадка
-    /// исключена) — точная причина (решение 147, start_reason::not_tradable).
+    /// исключена) — точная причина (решение 147, start_reason::not_tradable_in — слова сети направления).
     NotTradable(String),
     /// По монете уже идёт сделка или действие (решение 118; решение 394 — к идущим нельзя присоединиться) — какое
     /// (решение 147).
@@ -109,7 +109,7 @@ pub(super) async fn accepted_with_depth(
         let c = super::ticker_index::find(core, &coins, &d.asset);
         let ok = c.is_some_and(|c| c.directions().contains(&d));
         // Решение 147: причина — по той же записи справочника, по которой решено.
-        (!ok).then(|| super::start_reason::not_tradable(c, &d))
+        (!ok).then(|| super::start_reason::not_tradable_in(core, c, &d))
     };
     if let Some(why) = refused {
         return Start::NotTradable(why);
@@ -319,15 +319,30 @@ async fn run(
             }
             _ => Err("Состав расчётного маршрута изменился либо монета занята группой".into()),
         };
-        if let Err(e) = outcome {
-            deps.log(
-                Level::Warn,
-                "core.settlement_pending",
-                Some(&d.buy_on.0),
-                e,
-                None,
-            )
-            .await;
+        // П.4 аудита круга Base: отказ круга повторяется на каждого кандидата — одна строка журнала на вид причины
+        // со счётчиком (как отказ предпроверки выше); прошёл — строка закрывается.
+        let key = format!("settlement|{}", super::candidates::reject_key(&d));
+        match outcome {
+            Ok(()) => core.inner.last_reject.close(&deps.journal, &key).await,
+            Err(e) => {
+                let note = super::reject_log::Note {
+                    level: Level::Warn,
+                    kind: "core.settlement_pending",
+                    venue: Some(&d.buy_on.0),
+                    shape: super::reject_shape::shape(&e),
+                    exact: e.clone(),
+                    message: format!(
+                        "{} {} → {}: отказ денежного круга — {e}",
+                        d.asset.ticker, d.buy_on.0, d.sell_on.0
+                    ),
+                    data: None,
+                };
+                let every = super::candidates::flush_every(core);
+                core.inner
+                    .last_reject
+                    .note(&deps.journal, &key, note, every)
+                    .await;
+            }
         }
         return;
     }

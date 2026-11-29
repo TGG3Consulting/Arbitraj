@@ -337,6 +337,9 @@ pub mod settlement;
 mod settlement_accounts;
 pub mod settlement_cash;
 pub mod settlement_cycle;
+mod settlement_close;
+#[cfg(test)]
+mod settlement_close_tests;
 mod settlement_credit_wait;
 mod settlement_cycle_fund;
 mod settlement_cycle_money;
@@ -354,6 +357,7 @@ mod settlement_pool;
 mod settlement_quotes;
 mod settlement_recovery;
 mod settlement_request;
+mod settlement_rest;
 mod settlement_resume;
 mod settlement_run;
 mod settlement_signals;
@@ -363,6 +367,7 @@ mod settlement_to_trading;
 #[cfg(test)]
 mod settlement_to_trading_tests;
 pub mod settlement_transfer;
+mod settlement_untouched;
 pub mod settlement_unit;
 mod settlement_values;
 mod settlement_withdrawal;

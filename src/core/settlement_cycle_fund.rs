@@ -45,8 +45,12 @@ pub(super) async fn prepare(
                 return Err("Цена или спрос изменились до финансирования".into());
             }
         }
+        let mut gas = Vec::new();
         let result =
-            super::settlement_accounts::entry(super::settlement_path::run(core, &plan)).await;
+            super::settlement_accounts::entry(super::settlement_path::run(core, &plan, &mut gas))
+                .await;
+        // Газ неудачных попыток вывода — в затраты сделки и при успехе, и при отказе (вывод здесь — с биржи).
+        super::settlement_cycle_money::waste(core, deal, &m.cex, &mut gas).await;
         let recorded = super::settlement_path::get(&core.inner.deps.db, &plan).await?;
         if let Some(path) = recorded.as_ref().filter(|v| v.permits(&plan, m))
             && let Some(fill) = &path.conversion

@@ -98,7 +98,7 @@ pub async fn check_coin(
     let check = CoinCheck {
         venue: ctx.venue(),
         asset: Asset {
-            chain: None,
+            chain: super::asset_chain::of(ctx),
             ticker: ticker.to_string(),
             contract: Some(coin),
         },
@@ -184,9 +184,13 @@ async fn run(
                 Ok(None)
             )
         };
-        let source = match if super::market_probe::Market::wallet_funded(ctx,e){Ok(Some(wallet))}else{quote_source(ctx, reg, sources, e.usdt, exclude, amount, deep).await} {
+        let source = match if super::market_probe::Market::wallet_funded(ctx, e) {
+            Ok(Some(wallet))
+        } else {
+            quote_source(ctx, reg, sources, e.usdt, exclude, amount, deep).await
+        } {
             Ok(Some(s)) => s,
-            Ok(None) if super::registered_v3::configured(ctx,e) => wallet,
+            Ok(None) if super::registered_v3::configured(ctx, e) => wallet,
             Ok(None) => {
                 env.push(format!(
                     "{}: нет другого пула с {amount} единиц {} для пробы",
@@ -210,16 +214,26 @@ async fn run(
             },
             None => None,
         };
-        let single_share = super::super::quote::brokerbot_size::trip(e,amount).is_some_and(|p|p.amount==amount);
-        let funding=super::brokerbot_funding::Funding{source,reg,usdt,budget:probe};
+        let single_share = super::super::quote::brokerbot_size::trip(e, amount)
+            .is_some_and(|p| p.amount == amount);
+        let funding = super::brokerbot_funding::Funding {
+            source,
+            reg,
+            usdt,
+            budget: probe,
+        };
         match probe::run(ctx, e, funding, wallet, amount, heads, min).await {
             Ok(Ok(m)) => {
                 let dec = (tokens.decimals(ctx, e.coin), tokens.decimals(ctx, e.usdt));
-                let coin_dec=dec.0.await?;
+                let coin_dec = dec.0.await?;
                 let mut pt = pool_taxes::percent(&m, coin_dec, dec.1.await?);
                 if single_share {
-                    if coin_dec!=0 || !super::brokerbot_probe::one_paid(&m) {pt=None;}
-                    if let Some(t)=pt.as_mut(){t.one_share_only=true;}
+                    if coin_dec != 0 || !super::brokerbot_probe::one_paid(&m) {
+                        pt = None;
+                    }
+                    if let Some(t) = pt.as_mut() {
+                        t.one_share_only = true;
+                    }
                 }
                 checks.update_pool(&e.pool.reference, |f| {
                     f.gas_buy = Some(m.gas_buy);
@@ -236,7 +250,11 @@ async fn run(
                         if t.sell_pct.is_none() {
                             misses.push(pool_taxes::miss(&m, e.family.title));
                         }
-                        if single_share { single.push(t); } else { measured.push(t); }
+                        if single_share {
+                            single.push(t);
+                        } else {
+                            measured.push(t);
+                        }
                     }
                     None => zero = true,
                 }
@@ -258,7 +276,9 @@ async fn run(
             Err(err) => env.push(format!("{}: {}", e.family.title, err.message)),
         }
     }
-    if pool_taxes::coin(&measured).is_none() && let Some(t)=pool_taxes::coin(&single) {
+    if pool_taxes::coin(&measured).is_none()
+        && let Some(t) = pool_taxes::coin(&single)
+    {
         return Ok(Outcome::OneShare(t));
     }
     Ok(pool_taxes::outcome(

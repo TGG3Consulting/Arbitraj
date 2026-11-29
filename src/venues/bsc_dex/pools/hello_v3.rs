@@ -1,5 +1,9 @@
-//! Привязка официальных HelloV3Factory, HelloV3PoolDeployer и квотера к одному рынку.
-//! При подключении нового lmPool обратные вызовы требуют отдельной приёмки.
+//! Файл: venues/bsc_dex/pools/hello_v3.rs
+//! Что делает: привязка официальных HelloV3Factory, HelloV3PoolDeployer и квотера к одному рынку (creator) и отдельная
+//! комиссия пула HelloV3 (separate_fee). При подключении нового lmPool обратные вызовы требуют отдельной приёмки.
+//! Кто вызывает: pools/registered_v3.rs, exec/solidly_gate.rs.
+//! От чего зависит: ctx.rs, families.rs (Family), nami_batch.rs (пачка view на узле), gateway/errors.rs.
+//! Настройки: dex.factory, dex.v3_swap_callback [DEX].
 use super::{families::Family, nami_batch as batch};
 use crate::{
     gateway::errors::{ErrorCode, GatewayResult},

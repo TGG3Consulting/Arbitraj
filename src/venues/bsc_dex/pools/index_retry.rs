@@ -1,5 +1,11 @@
-//! Повтор проверки монет справочника после сбоя узла. Вызывают index::begin и index_watch.
-//! Хранит только монеты с неоконченными проверками и ближайший срок dex.verify_retry_s.
+//! Файл: venues/bsc_dex/pools/index_retry.rs
+//! Что делает: повтор проверки монет справочника после сбоя узла (Verdict::Failed, в том числе сдвиг поколения
+//! настроек во время проверки — settings_epoch.rs). Хранит только монеты с неоконченными проверками и ближайший срок
+//! dex.verify_retry_s; ждёт срок, монеты от источников и изменения dex.* (подписку с отбором по области своей площадки
+//! даёт index_watch.rs — ctx_place.rs watch).
+//! Кто вызывает: pools/index_watch.rs (watch), pools/market.rs (создание).
+//! От чего зависит: ctx.rs, settings/live.rs (Watch).
+//! Настройки: dex.verify_retry_s [площадка DEX]; изменения dex.*.
 
 use std::collections::HashSet;
 use std::time::Duration;

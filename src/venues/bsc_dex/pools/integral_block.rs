@@ -1,4 +1,9 @@
-//! Для старых семейств сохраняет prefetch по высоте; для фиксированного снимка передаёт EIP-1898 во все чтения тиков.
+//! Файл: venues/bsc_dex/pools/integral_block.rs
+//! Что делает: блок чтения тиков Algebra Integral (At): для старых семейств сохраняет prefetch по высоте; для
+//! фиксированного снимка передаёт EIP-1898 во все чтения тиков.
+//! Кто вызывает: pools/load_algebra_integral.rs, pools/nami.rs, pools/supernova.rs.
+//! От чего зависит: ctx.rs, node/call.rs, node/rpc.rs.
+//! Настройки: нет.
 use super::super::{
     ctx::Ctx,
     node::{call, rpc},

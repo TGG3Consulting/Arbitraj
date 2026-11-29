@@ -10,7 +10,7 @@
 //! От чего зависит: graph_owner.rs (Owner), graph_snap.rs (Basis), graph_cache.rs (graph_settings), depth_book.rs,
 //! tokens.rs, ctx.rs.
 //! Настройки: dex.route_max_pools_per_edge [bsc_dex]; через книгу глубины — dex.depth_band_pct, dex.min_pool_liquidity_usd,
-//! dex.depth_hysteresis_pct; venue.quote_asset (USDT).
+//! dex.depth_hysteresis_pct; venue.quote_asset (расчётная монета).
 
 use super::super::ctx::Ctx;
 use super::super::tokens::Tokens;

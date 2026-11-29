@@ -1,5 +1,9 @@
-//! Начальные рынки Infinity при включённом поиске фабрик. Ключ даёт только кандидата.
-//! verify_v4 независимо получает его с менеджера и проверяет валюты и полный идентификатор.
+//! Файл: venues/bsc_dex/pools/infinity_seeds.rs
+//! Что делает: начальные рынки Infinity при включённом поиске фабрик (extend). Ключ из настройки даёт только
+//! кандидата: verify_v4.rs независимо получает его с менеджера и проверяет валюты и полный идентификатор.
+//! Кто вызывает: pools/factory_scan.rs.
+//! От чего зависит: ctx.rs, abi_check.rs (IInfinityKeys), families.rs, stable_list.rs.
+//! Настройки: dex.infinity_pool_keys, dex.pool_manager [DEX]; dex.native_wrapped [площадка DEX].
 use super::{
     abi_check::IInfinityKeys,
     families::{self, Proto},

@@ -131,7 +131,6 @@ fn fixed_of(meta: &Value, pool: Address, calls: &Calls) -> Option<Fixed> {
         hook,
         extra: ex,
         buffer: Some(r),
-        tips: None,
     })
 }
 

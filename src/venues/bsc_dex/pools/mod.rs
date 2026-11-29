@@ -56,7 +56,6 @@ pub mod aero_cl_head;
 pub mod aero_fee_seen;
 pub mod aero_first_fee;
 pub mod aero_mev;
-pub mod bv3_mev_tips;
 pub mod attach;
 pub mod baibai;
 pub mod balancer_pool_type;

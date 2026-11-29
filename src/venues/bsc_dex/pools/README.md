@@ -371,7 +371,6 @@ Ekubo (решение 447, вид `ekubo`; EkuboProtocol/evm-contracts@61d09daa 
 | --- | --- |
 | `abi_aero_basic.rs` | ABI пула Aero Basic (metadata 6 полей, POOL_TYPE, getAmountOut), фабрики кривой (getPool(a, b), PoolCreated без stable, isPaused, getBaseFee, mevTaxModule) и модуля MEV-налога (priorityFeeMultiplier, minThreshold) — metadex-public 1.1.0 |
 | `load_aero_basic.rs` | Состояние пула Aero Basic в PoolState::Solidly: резервы, кривая по POOL_TYPE, комиссия getBaseFee, пауза фабрики, правило MEV-налога |
-| `bv3_mev_tips.rs` | Чаевые для крючка MEV Capture Balancer V3 по модели газа сети: Arbitrum — ArbOS (ArbSys / ArbOwnerPublic в пачке, как раньше), Ethereum и Base — наибольшие чаевые режима send.tip_mode (Fixed.tips), legacy — пул не котируется с причиной |
 | `aero_mev.rs` | Правило «MEV-налог 0»: множитель модуля 0 или наибольшие чаевые режима ≤ minThreshold (тип 2, eip1559_l1); fresh — пауза и правило перед отправкой |
 | `aero_cl.rs` | Aero Slipstream V3 (вариант SlipstreamAero вида slipstream): крючок пула = dex.cl_swap_hook, правило MEV-налога крючка, комиссия — fee() пула на блоке |
 | `aero_first_fee.rs` | Решение 470 (T470-01): порт первой комиссии нового блока крючка DynamicSwapFeeHook (_getFirstSwapFee, _getDynamicFee — TWAP-тик на время блока + δ), худшая за δ = 0…N — без узла |

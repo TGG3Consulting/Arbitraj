@@ -15,6 +15,7 @@
 //! - Uniswap V3 / PancakeSwap V3 вида Base без fee() при каждом чтении (pools/fee_fresh.rs) и без swapFee фабрики
 //!   (pools/fee_override.rs);
 //! - Uniswap V4 / PancakeSwap Infinity CL вида Base без крючка и без динамической комиссии (0x800000).
+//!
 //! Остальные виды (Algebra, Solidly, Curve, DODO, Balancer, LB, Fusion …) — прежним путём.
 //! Узел не отдал логи (предел диапазона, сбой) — пачка без доказанных пулов (прежний путь), а отказанный размах
 //! запоминается (`Span`): дальше в запрос идут только пулы с меньшим размахом H − synced_block (размах — факт ответа

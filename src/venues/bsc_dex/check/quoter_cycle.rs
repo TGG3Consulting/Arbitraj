@@ -78,6 +78,11 @@ pub async fn run(p: Pools, queue: Queue) {
             let ready = p.signals.ready.notified();
             tokio::pin!(ready);
             ready.as_mut().enable();
+            // То же для «пул снова не пуст» (pools/progress.rs refilled — notify_waiters: сигнал без ждущей подписки
+            // теряется, пул ждал бы полного прохода dex.quoter_check_s).
+            let refill = p.signals.refill.notified();
+            tokio::pin!(refill);
+            refill.as_mut().enable();
             // Повтор по сигналу: ждали крючка — он измерен; сторона без итога стала глубокой (решение 73: иначе она ждала
             // бы полного прохода dex.quoter_check_s).
             for r in fresh.due(&p, |r| {
@@ -101,7 +106,7 @@ pub async fn run(p: Pools, queue: Queue) {
                         }
                     }
                 }
-                _ = p.signals.refill.notified() => {
+                _ = &mut refill => {
                     for r in p.signals.take_refilled() {
                         one(&p, &r, &mut first).await;
                     }

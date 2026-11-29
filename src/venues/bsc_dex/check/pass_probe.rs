@@ -62,7 +62,10 @@ pub async fn run(
     let probe = num::to_units(ctx.dec("check.probe_usdt")?, usdt_dec).ok_or_else(|| {
         ctx.not_set(
             "check.probe_usdt",
-            "check.probe_usdt не переводится в единицы USDT",
+            format!(
+                "check.probe_usdt не переводится в единицы {}",
+                super::quote_label::of(ctx)
+            ),
         )
     })?;
     let amount = rate::from_usdt(ctx, &p.reg, usdt, e.usdt, probe)?;

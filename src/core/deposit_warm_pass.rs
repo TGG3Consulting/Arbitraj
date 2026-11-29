@@ -83,7 +83,7 @@ pub async fn venue_pass(
     };
     let mut t = Tally::default();
     for d in list {
-        // Сети BSC у монеты нет — предпроверка откажет сама, запроса к бирже нет.
+        // Сети монеты у биржи нет — предпроверка откажет сама, запроса к бирже нет.
         let Ok(tg) = super::precheck_deposit::target(core, &d) else {
             continue;
         };

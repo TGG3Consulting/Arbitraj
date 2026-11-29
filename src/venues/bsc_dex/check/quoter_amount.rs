@@ -145,21 +145,26 @@ pub fn probe_low(p: &Pools) -> Result<Option<Decimal>, Fail> {
         .map_err(|e| (e.message, e.setting))
 }
 
-/// Сумма стороны = min(наш максимум, глубина стороны в полосе), USDT (чистая, тестируется). Ошибок нет.
-pub fn pick(max: Decimal, depth: Decimal) -> Amount {
+/// Сумма стороны = min(наш максимум, глубина стороны в полосе), в расчётной монете (чистая, тестируется). Принимает:
+/// максимум, глубину, тикер расчётной монеты для текста (check/quote_label.rs). Ошибок нет.
+pub fn pick(max: Decimal, depth: Decimal, quote: &str) -> Amount {
     if depth < max {
         Amount {
             usd: depth,
             physical_input: None,
             shallow: false,
-            source: format!("ликвидность стороны в полосе {depth} USDT < максимума {max} ({MAX})"),
+            source: format!(
+                "ликвидность стороны в полосе {depth} {quote} < максимума {max} ({MAX})"
+            ),
         }
     } else {
         Amount {
             usd: max,
             physical_input: None,
             shallow: false,
-            source: format!("наш максимум {max} USDT ({MAX}), ликвидность стороны {depth} USDT"),
+            source: format!(
+                "наш максимум {max} {quote} ({MAX}), ликвидность стороны {depth} {quote}"
+            ),
         }
     }
 }
@@ -184,7 +189,10 @@ pub fn side_usd(p: &Pools, e: &Entry, usdt_dec: u8, side: Side) -> Result<Amount
             usd: v,
             physical_input: None,
             shallow: false,
-            source: format!("check.probe_usdt {v} USDT (пул с крючком B/C)"),
+            source: format!(
+                "check.probe_usdt {v} {} (пул с крючком B/C)",
+                super::quote_label::of(&p.ctx)
+            ),
         });
     }
     let max = max_trade_usd(p)?;
@@ -210,13 +218,28 @@ pub fn side_usd(p: &Pools, e: &Entry, usdt_dec: u8, side: Side) -> Result<Amount
             super::super::quote::side_fit::side_usd(&p.ctx, &p.reg, &p.tokens, usdt_dec, e, side)
     {
         if let crate::core::types::PoolState::Brokerbot(s) = &e.pool.state {
-            let usdt = p.tokens.usdt(&p.ctx).map_err(|e|(e.message,e.setting))?;
-            let ceiling = max.min(p.ctx.dec("check.probe_usdt").map_err(|e|(e.message,e.setting))?);
-            let units = super::super::num::to_units(ceiling,usdt_dec).ok_or_else(||("неверная сумма сверки Aktionariat".into(),None))?;
-            let cap=super::super::quote::rate::from_usdt(&p.ctx,&p.reg,usdt,s.cash,units).map_err(|e|(e.message,e.setting))?;
-            if super::super::quote::brokerbot_size::one(e,side,cap)==Some(raw) {
-                let input=if side==Side::Buy {raw} else {alloy_primitives::U256::ONE};
-                return Ok(Amount {usd:ceiling,physical_input:Some(input),shallow:false,source:format!("предел для сверки одной целой акции, вход {input} атомов")});
+            let usdt = p.tokens.usdt(&p.ctx).map_err(|e| (e.message, e.setting))?;
+            let ceiling = max.min(
+                p.ctx
+                    .dec("check.probe_usdt")
+                    .map_err(|e| (e.message, e.setting))?,
+            );
+            let units = super::super::num::to_units(ceiling, usdt_dec)
+                .ok_or_else(|| ("неверная сумма сверки Aktionariat".into(), None))?;
+            let cap = super::super::quote::rate::from_usdt(&p.ctx, &p.reg, usdt, s.cash, units)
+                .map_err(|e| (e.message, e.setting))?;
+            if super::super::quote::brokerbot_size::one(e, side, cap) == Some(raw) {
+                let input = if side == Side::Buy {
+                    raw
+                } else {
+                    alloy_primitives::U256::ONE
+                };
+                return Ok(Amount {
+                    usd: ceiling,
+                    physical_input: Some(input),
+                    shallow: false,
+                    source: format!("предел для сверки одной целой акции, вход {input} атомов"),
+                });
             }
         }
         return Ok(Amount {
@@ -224,9 +247,10 @@ pub fn side_usd(p: &Pools, e: &Entry, usdt_dec: u8, side: Side) -> Result<Amount
             physical_input: None,
             shallow: true,
             source: format!(
-                "мелкая сторона (в полосе {depth} USDT): сумма пробы, которую сторона пропускает целиком, {usd} USDT (решение 393)"
+                "мелкая сторона (в полосе {depth} {q}): сумма пробы, которую сторона пропускает целиком, {usd} {q} (решение 393)",
+                q = super::quote_label::of(&p.ctx)
             ),
         });
     }
-    Ok(pick(max, depth))
+    Ok(pick(max, depth, &super::quote_label::of(&p.ctx)))
 }

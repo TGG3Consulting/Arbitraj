@@ -134,8 +134,8 @@ pub async fn return_b(deps: &Deps, cx: &DirCtx, amount: Decimal) -> Result<Vec<C
         .await
         .map_err(|e| {
             Fail::Stop(format!(
-                "{}: стоимость возврата USDT: {}",
-                d.sell_on.0, e.message
+                "{}: стоимость возврата {}: {}",
+                d.sell_on.0, cx.usdt.ticker, e.message
             ))
         })
 }

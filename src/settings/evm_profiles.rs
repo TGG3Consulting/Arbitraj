@@ -15,6 +15,10 @@ pub struct ChainMeta {
     pub evm_chain_id: u64,
     pub gas_mode: &'static str,
     pub public_channel: &'static str,
+    /// Аудит settle-node п. 15: predeploy GasPriceOracle сети OP Stack (L1-плата, node/op_fees.rs) — у Base
+    /// 0x420000000000000000000000000000000000000F (https://docs.optimism.io/op-stack/protocol/smart-contracts —
+    /// L2 predeploys, GasPriceOracle); у сети без L1-платы — None.
+    pub op_gas_price_oracle: Option<alloy_primitives::Address>,
 }
 
 pub const ETHEREUM_MAINNET: u64 = 1;
@@ -29,6 +33,9 @@ pub const PROFILES: &[ChainMeta] = &[
         evm_chain_id: BASE_MAINNET,
         gas_mode: "op_stack_eip1559",
         public_channel: "base_public",
+        op_gas_price_oracle: Some(alloy_primitives::address!(
+            "420000000000000000000000000000000000000f"
+        )),
     },
     ChainMeta {
         venue: "eth_dex",
@@ -36,6 +43,7 @@ pub const PROFILES: &[ChainMeta] = &[
         evm_chain_id: ETHEREUM_MAINNET,
         gas_mode: "ethereum_eip1559",
         public_channel: "ethereum_public",
+        op_gas_price_oracle: None,
     },
 ];
 
@@ -95,6 +103,8 @@ pub fn local_only(name: &str) -> bool {
             | "bsc.receipts_node_urls"
             | "index.network"
             | "venue.enabled"
+            // Аудит settle-node п. 10: имя сети площадки DEX в справочнике монет (coins.rs) — только своё значение.
+            | "venue.bsc_network"
     )
 }
 

@@ -4,6 +4,9 @@
 //! нет; причины копятся. Когда адаптер DEX сообщил о конце первого прохода (MarketEvent::CheckPass), уходит одно
 //! сводное coin.check_done: сколько проверено, сколько в чёрном списке, сколько ждут пула или настройки, топ причин.
 //! Дальше — посмонетные coin.blacklisted / coin.unblacklisted только на изменения.
+//! Аудит Base/Ethereum (28.11.2026): первый проход — свой у каждой площадки DEX (Inner.first_pass: площадка →
+//! FirstPass): конец прохода BSC не закрывает проход Base — сводка Base уходит своей, а монеты Base в первом проходе
+//! не идут в Telegram поштучно. Площадка монеты — площадка DEX её сети (chain::dex_of_asset, rebuild_report.rs).
 //! Кто вызывает: core/rebuild_report.rs (copy причин), core/tick.rs (CheckPass).
 //! От чего зависит: engine.rs, deps.rs (notify).
 //! Настройки: notify.event.* (coin.check_done), notify.summary_reasons (сколько причин в сводке).
@@ -14,6 +17,7 @@ use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::engine::{Core, lk};
+use crate::core::types::VenueId;
 
 /// Состояние первого прохода.
 #[derive(Debug, Default)]
@@ -26,10 +30,15 @@ pub struct FirstPass {
     pub blocked: usize,
 }
 
-/// Идёт ли первый проход: тогда причина копится, уведомление по монете не нужно. Принимает: причину входа (None —
-/// выход из списка). Возвращает: true — первый проход, не уведомлять. Ошибок нет.
-pub fn absorb(core: &Core, reason: Option<String>) -> bool {
-    let mut f = lk(&core.inner.first_pass);
+/// Идёт ли первый проход площадки DEX монеты: тогда причина копится, уведомление по монете не нужно. Принимает: ядро,
+/// площадку DEX сети монеты (None — не определена: уведомлять по монете), причину входа (None — выход из списка).
+/// Возвращает: true — первый проход этой площадки, не уведомлять. Ошибок нет.
+pub fn absorb(core: &Core, venue: Option<&VenueId>, reason: Option<String>) -> bool {
+    let Some(venue) = venue else {
+        return false;
+    };
+    let mut all = lk(&core.inner.first_pass);
+    let f = all.entry(venue.clone()).or_default();
     if f.done {
         return false;
     }
@@ -63,7 +72,8 @@ pub async fn done(core: &Core, venue: &str, n: Counts) {
         loading,
     } = n;
     let (top, blocked) = {
-        let mut f = lk(&core.inner.first_pass);
+        let mut all = lk(&core.inner.first_pass);
+        let f = all.entry(VenueId(venue.to_string())).or_default();
         if f.done {
             return;
         }

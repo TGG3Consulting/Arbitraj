@@ -197,7 +197,10 @@ impl DirCtx {
             .or_else(|| own(&dir.sell_on))
             .or(a.network.clone());
         let (Some(net_a), Some(net_b)) = (net_a, net_b) else {
-            return Err("ни у одной стороны нет сети BSC биржи".into());
+            // Аудит rest_02, п. 9: сеть направления (монета без сети — сеть по умолчанию), не «BSC».
+            let net = super::chain::of_core(core, &dir.asset)
+                .map_or_else(|e| format!("монеты ({e})"), |c| c.to_string());
+            return Err(format!("ни у одной стороны нет сети {net} биржи"));
         };
 
         let qa = s

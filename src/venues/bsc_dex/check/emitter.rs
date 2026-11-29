@@ -180,10 +180,20 @@ pub fn missing(entries: &[&Entry], logs: &[SimLog]) -> Vec<(usize, String)> {
         .collect()
 }
 
-/// Проверка событий вызова обмена: пулы без своего события исключаются (справочник, журнал — один раз).
+/// Проверка событий вызова обмена: пулы без своего события исключаются (справочник, журнал — один раз); пул, ранее
+/// исключённый, а теперь со своим событием, — запрет снимается (аудит settle-node п. 9: то же условие, пересверка).
 /// Возвращает: Ok или причины через «; ». Ошибок нет (причина — текст).
 pub async fn check(ctx: &Ctx, entries: &[&Entry], logs: &[SimLog]) -> Result<(), String> {
     let miss = missing(entries, logs);
+    for (i, e) in entries.iter().enumerate() {
+        if !miss.iter().any(|(m, _)| *m == i) && ctx.index.unban(&e.pool.reference) {
+            let msg = format!(
+                "Пул снова допущен: пересверка «кто меняет» прошла — событие обмена от пула {:?}",
+                e.pool.reference
+            );
+            ctx.log(Level::Info, "dex.check", msg, None).await;
+        }
+    }
     if miss.is_empty() {
         return Ok(());
     }

@@ -360,7 +360,8 @@ pub async fn deal_quote(
         .map(|(_, quote)| quote)
 }
 
-/// Сколько получим чистыми (USDT), если продать qty сейчас: котировка × количество минус затраты
+/// Сколько получим чистыми в единице учёта (USDT, LEDGER_QUOTE — ledger_rate.rs; у площадки в другой монете — по живому
+/// курсу конверсии, курса нет — ошибка), если продать qty сейчас: котировка × количество минус затраты
 /// продажи вне цены. Решение 220: котировка DEX — контекстом кошелька `acc`, которым пойдёт продажа (его исполнитель
 /// решает, исполним ли межроутерный маршрут; без счёта котировал кошелёк строки «Пробы» — живые HOLO, PORTO, ATA:
 /// маршрут выбран под исполнитель «Проб», а продажа кошельком сделки без исполнителя ушла в бандл и отказала).
@@ -507,9 +508,20 @@ pub(super) async fn sell_quote_source(
         &priced,
     )
     .await?;
-    let mut net = qty * q.avg_price;
+    // Аудит Base/Ethereum (28.11.2026): выручка в монете площадки (у base_dex — USDC) идёт в решения рядом с
+    // деньгами в USDT — пересчёт в единицу учёта по живому курсу конверсии (ledger_rate.rs). В монете площадки —
+    // выручка и затраты в её монете и в монете сделки (по цене котировки); прочие валюты convert уже дал в USDT.
+    // Монета площадки = единица учёта (BSC) — курс 1, итог тот же, что раньше.
+    let mut here = qty * q.avg_price;
+    let mut other = Decimal::ZERO;
     for c in q.costs.iter().filter(|c| !c.in_price) {
-        net -= convert::to_usdt(c, &rates)?;
+        let amount = convert::to_usdt(c, &rates)?;
+        if rates.prices.contains_key(&c.asset) {
+            other += amount;
+        } else {
+            here -= amount;
+        }
     }
+    let net = super::ledger_rate::to_ledger(core, v, here).await? - other;
     Ok((x, (net, q, book)))
 }

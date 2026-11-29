@@ -2,6 +2,7 @@
 //! Что делает: сохраняет допуск полного денежного маршрута и ведёт единственного исполнителя сделки.
 //! Кто вызывает: обычный исполнитель после предпроверки и загрузка журнала при старте.
 //! От чего зависит: маппинг, исходные реквизиты, лимит капитала и подтверждение каждой операции.
+//! Отказ прохода до первого движения денег — закрытие без денег (settlement_untouched.rs), как BSC до покупки.
 //! Настройки: пороги прибыли, лимиты сделки и интервал повторной сверки.
 use super::{
     coin_key::CoinKey,
@@ -100,7 +101,11 @@ pub(super) async fn begin(
     if let Some(s) = slot {
         super::withdraw_limit::bind(core, &deal.id, s);
     }
-    settlement_cycle::save(core, &deal).await?;
+    if let Err(e) = settlement_cycle::save(core, &deal).await {
+        // Сделка уже в учёте памяти: денег не двигали — закрыть без денег, иначе она держала бы бронь и замок счёта.
+        super::settlement_untouched::close_if_untouched(core, &mut deal, &e).await;
+        return Err(e);
+    }
     follow(core, deal, &mandate).await
 }
 
@@ -139,9 +144,15 @@ pub(super) async fn follow(core: &Core, mut deal: Deal, p: &Mandate) -> Result<(
                     "На исходной бирже подтверждена выручка в валюте учёта",
                 )
                 .await;
+                // Решение арбитра 28.11.2026: выделенный остаток монеты — продажа застрявшей монеты BSC (вне круга).
+                super::settlement_rest::run(core, &deal).await;
                 return Ok(());
             }
             Err(reason) => {
+                // Как BSC до покупки: денег не двигали — сделка закрывается без денег (settlement_untouched.rs).
+                if super::settlement_untouched::close_if_untouched(core, &mut deal, &reason).await {
+                    return Ok(());
+                }
                 let text = format!("Сверка денежного маршрута {}: {reason}", deal.id);
                 if deal.plan.get("settlement_pending").and_then(|v| v.as_str())
                     != Some(reason.as_str())

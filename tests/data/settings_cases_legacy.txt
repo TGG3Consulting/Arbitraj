@@ -132,8 +132,6 @@ send.gas_price_markup_pct
 send.max_wait_blocks
 send.queue_max_wait_s
 send.replaced_confirm_blocks
-signal.min_hold_ms
-signal.min_hold_updates
 signal.route_cooldown_s
 smart.max_splits
 smart.mixed_quoter

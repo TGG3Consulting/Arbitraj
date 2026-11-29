@@ -16,7 +16,6 @@
 use rust_decimal::Decimal;
 
 use crate::settings::read::At;
-use crate::settings::venue_dir::{VenueDir, parse_id};
 
 use super::drawdown::Limit;
 use super::engine::Core;
@@ -32,10 +31,8 @@ pub const PREFIX: &str = "risk.drawdown_";
 /// Возвращает: None — не задана нигде (или не число). Ошибок нет.
 fn read(core: &Core, p: &str, name: &str) -> Option<Decimal> {
     let v = super::day_pair::venue_or_dex(core, p);
-    let vd = parse_id(p).map(|(venue, kind)| VenueDir {
-        venue: venue.unwrap_or(""),
-        kind,
-    });
+    // Аудит Base/Ethereum: у пары циклов сети — та же общая область «dex_dex» (day_pair::venue_dir).
+    let vd = super::day_pair::venue_dir(p);
     let at = At {
         venue: v.as_deref(),
         coin: None,

@@ -74,7 +74,7 @@ pub(super) fn render(core: &Core, deal: &Deal, qty: Decimal, rates: &Comparison)
             venue(core, &deal.at)
         ));
     } else {
-        lines.push("Доступной продажи с возвратом USDT не найдено.".into());
+        lines.push("Доступной продажи с возвратом выручки не найдено.".into());
     }
     if best.is_none() && !rates.targets.iter().any(|(_, r)| r.is_ok()) {
         if let Some((to, Err(reason))) = rates.targets.first() {

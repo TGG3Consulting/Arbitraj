@@ -196,7 +196,7 @@ pub fn loading_check(
     crate::core::types::CoinCheck {
         venue: p.ctx.venue(),
         asset: crate::core::types::Asset {
-            chain: None,
+            chain: super::asset_chain::of(&p.ctx),
             ticker: ticker.to_string(),
             contract: Some(addr),
         },
@@ -242,7 +242,12 @@ pub async fn note_wait_doubt(
         return;
     }
     // Был итог «прошла», снимается — причина могла совпасть с прошлой «не проверено» (её не было: был итог).
-    let replacing = matches!(prev, Some(crate::core::types::CheckState::Known(_) | crate::core::types::CheckState::OneShare(_)));
+    let replacing = matches!(
+        prev,
+        Some(
+            crate::core::types::CheckState::Known(_) | crate::core::types::CheckState::OneShare(_)
+        )
+    );
     let old = p.checks.coin_of(&c.asset).and_then(|x| x.wait);
     if old == c.wait && !replacing {
         return;

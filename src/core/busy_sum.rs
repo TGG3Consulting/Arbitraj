@@ -21,6 +21,9 @@ use crate::core::types::Direction;
 
 use super::limits_parts::Parts;
 
+/// Аудит rest_02, п. 10: суммы сводки — в валюте учёта (вложено, план, бюджет, прибыль — evm_profiles::LEDGER_QUOTE).
+const LQ: &str = crate::settings::evm_profiles::LEDGER_QUOTE;
+
 /// Теневой расчёт, прошедший пороги (profit::decide → Accept), — числа для сводки.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BusyBest {
@@ -150,10 +153,10 @@ impl BusySum {
                 };
                 let plan = x
                     .plan_invested
-                    .map(|p| format!(", вложение плана {} USDT", r(p)))
+                    .map(|p| format!(", вложение плана {} {LQ}", r(p)))
                     .unwrap_or_default();
                 format!(
-                    "сделкой {}{other} (вложено {} USDT{plan}, план {})",
+                    "сделкой {}{other} (вложено {} {LQ}{plan}, план {})",
                     x.id,
                     r(x.invested),
                     r(x.plan_profit_usd)
@@ -168,16 +171,16 @@ impl BusySum {
         let tail = match (&self.best, self.max_invested) {
             (Some(b), Some(w)) => {
                 let freed = match b.freed {
-                    Some(l) => format!("наша сделка из лимитов не вычтена: {} USDT", r(l)),
+                    Some(l) => format!("наша сделка из лимитов не вычтена: {} {LQ}", r(l)),
                     None => "открытой сделки в учёте не было — вычитать нечего".to_string(),
                 };
                 let budget = match (b.budget, &b.limits) {
                     (Some(v), Some(p)) => format!(
-                        ", бюджет расчёта {} USDT ({freed}; ограничил лимит {})",
+                        ", бюджет расчёта {} {LQ} ({freed}; ограничил лимит {})",
                         r(v),
                         binding(p)
                     ),
-                    (Some(v), None) => format!(", бюджет расчёта {} USDT ({freed})", r(v)),
+                    (Some(v), None) => format!(", бюджет расчёта {} {LQ} ({freed})", r(v)),
                     _ => String::new(),
                 };
                 // Рынок после нашей покупки уже сдвинут ею: расчёт показывает, что ещё можно было взять СВЕРХ сделки.
@@ -186,8 +189,8 @@ impl BusySum {
                     None => "",
                 };
                 format!(
-                    "максимум прибыли{over} {} USDT при вложении {} USDT{} в {} UTC{budget}; наибольшее прибыльное \
-                     вложение{} {} USDT{}",
+                    "максимум прибыли{over} {} {LQ} при вложении {} {LQ}{} в {} UTC{budget}; наибольшее прибыльное \
+                     вложение{} {} {LQ}{}",
                     r(b.profit_usd),
                     r(b.invested),
                     self.ratio(b.invested),
@@ -223,7 +226,7 @@ impl BusySum {
     fn total(&self, v: Decimal) -> String {
         match self.base() {
             Some((b, plan)) => format!(
-                "; итого сделка + сверх = {} USDT{}",
+                "; итого сделка + сверх = {} {LQ}{}",
                 (b + v).round_dp(4).normalize(),
                 if plan {
                     " (сделка — по плану, покупки ещё не было)"

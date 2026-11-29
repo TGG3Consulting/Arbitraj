@@ -123,10 +123,11 @@ fn native_result(
         num::to_decimal(units, decs.0),
         num::to_decimal(usdt_u, decs.1),
     ) else {
+        // Аудит rest_10: подписи без «BNB» / «USDT» — тикер газа, прочитанный перед отправкой (gas_ticker::label), и
+        // «расчётная монета»: после отправки настройки не читаются (решение 398, tests/settings_before_send_guard.rs).
         return Err(unknown(&format!(
-            "суммы не переводятся в числа: {} {units} wei, {} {usdt_u}",
-            super::super::super::place_label::native(ctx),
-            super::super::super::place_label::quote(ctx)
+            "суммы не переводятся в числа: {} {units} wei, расчётная монета {usdt_u}",
+            super::super::super::gas_ticker::label(ctx)
         )));
     };
     t.filled_qty = coins;

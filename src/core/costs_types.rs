@@ -18,7 +18,8 @@ use crate::core::types::{CostKind, Direction, Quote, RouteStep};
 use super::size::SizeChoice;
 
 /// Этап строк «возврат USDT» расчёта (costs.rs; читают plan_costs.rs, precheck.rs, uncapped_replay_plan.rs, отчёт
-/// «Итоги сделок» report/rows_text.rs — решение 257: одна строка на всех).
+/// «Итоги сделок» report/rows_text.rs — решение 257: одна строка на всех). Значение — ключ этапа в сохранённых планах
+/// сделок: не меняется (возврат выручки идёт только в валюте учёта USDT — settlement::direct_return).
 pub const RETURN_STAGE: &str = "возврат USDT";
 
 /// Одна строка затрат расчёта.

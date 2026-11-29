@@ -69,7 +69,7 @@ impl Job {
                         self.from.0,
                         self.to.0,
                         r.credited,
-                        r.tail()
+                        r.tail(&super::quote_unit::of(&c, &self.from))
                     );
                     let state = r.done(self.amount, self.from, self.to);
                     st::set(&c, &self.deal, state, &note).await;

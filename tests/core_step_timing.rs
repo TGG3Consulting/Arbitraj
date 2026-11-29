@@ -52,7 +52,7 @@ async fn size_search_steps_are_named() {
         "расчёт объёма",
         "вне этапов",
         "HTTP-запросов к биржам нет",
-        "запросов к узлу BSC и агрегатору нет",
+        "запросов к узлу сети DEX и агрегатору нет",
     ] {
         assert!(text.contains(name), "нет «{name}»: {text}");
     }

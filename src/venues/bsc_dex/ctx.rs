@@ -17,6 +17,10 @@ use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
 use crate::core::types::VenueId;
+
+/// Подпись источника узла BSC в текстах ошибок (node/rpc.rs, node/ws.rs SOURCE) — у площадки другой сети её заменяет
+/// tag (аудит settle-node п. 7).
+const NODE_BSC: &str = "узел BSC";
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::secrets::Vault;
 use crate::settings::read::At;
@@ -186,15 +190,22 @@ impl Ctx {
         self.tag(GatewayError::not_set(None, name, message))
     }
 
-    /// Проставляет в ошибке площадку окружения. Ошибок нет.
+    /// Проставляет в ошибке площадку окружения. Аудит settle-node п. 7: у площадки другой сети подпись источника
+    /// «узел BSC» (node/rpc.rs, node/ws.rs SOURCE) в тексте заменяется сетью площадки (ctx_place.rs net_label); у
+    /// bsc_dex текст прежний. Ошибок нет.
     pub fn tag(&self, mut e: GatewayError) -> GatewayError {
         e.venue = Some(self.venue());
+        if self.place.id != super::ctx_place::BSC_ID && e.message.contains(NODE_BSC) {
+            e.message = e
+                .message
+                .replace(NODE_BSC, &format!("узел {}", self.net_label()));
+        }
         e
     }
 
-    /// Ошибка с площадкой окружения. Принимает: код, текст. Возвращает: GatewayError.
+    /// Ошибка с площадкой окружения (и подписью сети — tag). Принимает: код, текст. Возвращает: GatewayError.
     pub fn err(&self, code: ErrorCode, message: impl Into<String>) -> GatewayError {
-        GatewayError::new(code, Some(self.venue()), message)
+        self.tag(GatewayError::new(code, None, message))
     }
 
     /// Запись в журнал с площадкой окружения (ошибка базы уже выведена журналом в лог процесса).

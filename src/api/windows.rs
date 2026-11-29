@@ -71,8 +71,13 @@ pub async fn list(
         .coin
         .map(|c| c.trim().to_string())
         .filter(|c| !c.is_empty());
+    // Аудит Base/Ethereum: монета другой сети — «адрес@сеть» (столбец address окна, core/window_close.rs).
     let (ticker, address) = match coin {
-        Some(c) if crate::settings::scope::is_address_id(&c) => (None, Some(c.to_lowercase())),
+        Some(c)
+            if crate::settings::scope::is_address_id(crate::core::coin_key::parse_rid(&c).0) =>
+        {
+            (None, Some(c.to_lowercase()))
+        }
         Some(c) => (Some(c.to_uppercase()), None),
         None => (None, None),
     };

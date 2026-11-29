@@ -64,6 +64,17 @@ pub struct SimLog {
 pub struct CallError {
     pub code: i64,
     pub message: String,
+    /// Данные отката (execute.yaml CallResult.error.data): op-geth (Base) и geth (Ethereum) кладут откат сюда, returnData
+    /// пуст (запись tests/data/first_run_dex_2026-11-26/elfomo_executor_base.json); у узла BSC поля нет — None.
+    /// Не hex — None (поле не данные отката, разбор ответа не падает). Читать через check/revert_data.rs.
+    #[serde(default, deserialize_with = "hex_or_none")]
+    pub data: Option<Bytes>,
+}
+
+/// Поле error.data: hex-строка → байты; нет поля, null или не hex — None. Ошибок нет.
+fn hex_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Bytes>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|v| v.as_str().and_then(|s| s.parse().ok())))
 }
 
 #[derive(Deserialize)]

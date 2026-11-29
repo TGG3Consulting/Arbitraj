@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fee {
     /// В чём взята: тикер монеты сделки, котируемая монета (USDT), монета скидки биржи (BGB, GT, MX, BNB, KCS),
-    /// BNB за газ у DEX.
+    /// нативная монета сети за газ у DEX (dex.gas_ticker; BNB на BSC).
     pub asset: String,
     /// Сумма в единицах `asset`, неотрицательная.
     pub amount: Decimal,

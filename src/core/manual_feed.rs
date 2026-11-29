@@ -32,7 +32,8 @@ pub(crate) fn last_note(d: &Deal) -> String {
 /// Запись остановленной сделки: «Продать сейчас», «Продать и перегнать», «Продано вручную»; недоступность —
 /// как на экране: монет нет — обе продажи недоступны. Решение 235: монеты на площадке покупки — «Продать и перегнать»
 /// доступна (лучшая площадка может быть другой; продано здесь — перегон USDT не нужен).
-pub fn halted_record(d: &Deal) -> ManualRecord {
+/// unit — монета площадки, где монеты сделки (quote_unit::of), для вопроса «Продано вручную».
+pub fn halted_record(d: &Deal, unit: &str) -> ManualRecord {
     let (t, v, buy) = (&d.direction.asset.ticker, &d.at.0, &d.direction.buy_on.0);
     // Решение 413 (шестое ревью, Б-1, С-2): остаток «не присвоено» — отдельной строкой; с ним «Продать сейчас» доступна
     // (решит его по факту), «Продано вручную» — за количество с остатком (остаток к человеку).
@@ -94,13 +95,13 @@ pub fn halted_record(d: &Deal) -> ManualRecord {
                     deal_id: d.id.clone(),
                 },
                 format!(
-                    "Найти площадку, где {t} сделки {} даст больше всего USDT после всех затрат перевода (или продать здесь, на {v}), перегнать туда, продать по рынку и вернуть USDT на {buy}? Порог убытка не проверяется.",
+                    "Найти площадку, где {t} сделки {} даст больше всего USDT после всех затрат перевода (или продать здесь, на {v}), перегнать туда, продать по рынку и вернуть выручку на {buy}? Порог убытка не проверяется.",
                     d.id
                 ),
                 empty,
                 false,
             ),
-            sold(&d.id, t, d.qty + rest, d.proceeds),
+            sold(&d.id, t, d.qty + rest, d.proceeds, unit),
         ],
     }
 }
@@ -126,18 +127,24 @@ impl Core {
                 .get(id)
                 .map_or(Decimal::ZERO, |d| d.proceeds)
         };
+        // Аудит Base/Ethereum: выручка человека — в монете площадки, где монеты (quote_unit.rs).
+        let unit = |v: &crate::core::types::VenueId| super::quote_unit::of(self, v);
         let mut v: Vec<ManualRecord> = alerts
             .iter()
-            .map(|a| alert_record(a, bot(&a.deal_id)))
+            .map(|a| alert_record(a, bot(&a.deal_id), &unit(&a.venue)))
             .collect();
-        v.extend(holdings.iter().map(|h| holding_record(h, bot(&h.deal_id))));
-        v.extend(self.halted().iter().map(halted_record));
+        v.extend(
+            holdings
+                .iter()
+                .map(|h| holding_record(h, bot(&h.deal_id), &unit(&h.venue))),
+        );
+        v.extend(self.halted().iter().map(|d| halted_record(d, &unit(&d.at))));
         // Решение 163: «USDT не вернулись» — после остановленных (порядок таблиц экрана).
         // Решение 227: запись на каждую часть возврата «не вернулись».
         v.extend(
             self.usdt_not_returned()
                 .iter()
-                .flat_map(super::manual_usdt::usdt_records),
+                .flat_map(|d| super::manual_usdt::usdt_records(self, d)),
         );
         v
     }

@@ -2,13 +2,15 @@
 //! Что делает: ожидаемый приход перевода для сверки события зачисления (решение 76) — так же, как приход в расчёте
 //! сделки (costs.rs: «вывод минус затраты вывода в монете»): у биржи — комиссия вывода из справочника сетей ядра
 //! (как costs_withdraw.rs), у DEX — затраты вывода из шлюза (налог перевода токена; газ — не в монете, convert::in_coin).
-//! Для перегона USDT (usdt_return.rs) то же самое: сумма минус комиссия вывода. Вывод биржи — ещё и минус налог перевода
+//! Для перегона USDT (usdt_return.rs) и перевода расчётной монеты DEX денежного круга (единицы 1:1, аудит rest_02 п. 0в)
+//! то же самое: сумма минус комиссия вывода. Вывод биржи — ещё и минус налог перевода
 //! токена (решение 118, Я-3: transfer_tax.rs — проверка налогов любой DEX по адресу; биржа ↔ биржа без измерения — по
 //! cex_cex.untaxed_ok), как в расчёте (costs_withdraw.rs); у нативной монеты налога нет. Налог не известен — только опрос.
 //! Ожидание регистрируется, только если у получателя включены события баланса (venue.balance_events) — иначе ни
 //! расчёта, ни запроса стоимости вывода.
 //! Кто вызывает: core/transfers.rs (ticket).
-//! От чего зависит: dirctx_venue.rs (справочник сетей), transfer_tax.rs (налог перевода), convert.rs,
+//! От чего зависит: dirctx_venue.rs (справочник сетей), transfer_tax.rs (налог перевода), convert.rs, chain.rs,
+//! settlement_market.rs (configured — расчётная монета DEX, только чтение), registry_chains.rs (usdt_of),
 //! credit_watch.rs, deps.rs (шлюз, журнал).
 //! Настройки: venue.balance_events (по площадке получателя).
 
@@ -36,6 +38,12 @@ pub(super) fn units(
     {
         return Ok(UnitRatio::IDENTITY);
     }
+    // Аудит rest_02, п. 0в: перевод денежного круга (transfers::send_settlement → go) везёт расчётную монету DEX сети
+    // (dex.settlement_contract, например USDC на Base) — та же служебная денежная монета, что USDT выше; без этого
+    // сверка единиц искала её как торгуемую монету и ожидание зачисления не регистрировалось (только опрос).
+    if asset.contract.is_some() && settlement_token(core, asset) {
+        return Ok(UnitRatio::IDENTITY);
+    }
     super::settlement_unit::confirmed_cached(
         core,
         &Direction {
@@ -43,6 +51,19 @@ pub(super) fn units(
             buy_on: from.clone(),
             sell_on: to.clone(),
         },
+    )
+}
+
+/// Что делает: монета — расчётная монета площадки DEX своей сети (settlement_market::configured: dex.settlement_contract
+/// с venue.quote_asset). Принимает: ядро, монету. Возвращает: да — тот же адрес; нет — другой, не задан или не прочитан.
+/// Ошибок нет.
+fn settlement_token(core: &Core, asset: &Asset) -> bool {
+    let Ok(dex) = super::chain::dex_of_asset(core, asset) else {
+        return false;
+    };
+    matches!(
+        super::settlement_market::configured(core, &dex),
+        Ok(Some(t)) if t.contract == asset.contract
     )
 }
 
@@ -246,3 +267,7 @@ mod wire_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "credit_expect_tests.rs"]
+mod tests;

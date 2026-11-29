@@ -1,11 +1,11 @@
 //! Файл: core/balance_sell.rs
 //! Что делает: решение 174 (Тигран, 05.11.2026) — кнопка «Продать» у монеты на счёте биржи в панели «Балансы»: всё
-//! свободное количество монеты — по рынку в котируемую монету (venue.quote_asset, USDT); выручка остаётся на торговом
+//! свободное количество монеты — по рынку в котируемую монету (venue.quote_asset); выручка остаётся на торговом
 //! (спот) счёте. Не вторая логика продажи: тот же ордер, что у «Продать сейчас» — trade_ops::trade (худшая цена —
 //! самый глубокий нужный уровень стакана, worst.rs; ордер адаптера — order_rules::ready и venue.order_time_in_force,
 //! IOC), перед ним — та же проверка check_order (решение 134). Монета не на торговом счёте — сначала перевод на него
 //! общим шагом to_trading.rs (контракт move_to_trading; роль счёта — account_role; у биржи перевода нет — отказ).
-//! Безопасность: монета в сделке бота (метка Я-2, незавершённая сделка на бирже) — отказ «используйте „Ручное
+//! Безопасность (по каждой сети тикера биржи — balance_sell_check::assets_of, аудит rest_02 п. 1): монета в сделке бота (метка Я-2, незавершённая сделка на бирже) — отказ «используйте „Ручное
 //! управление“»; на время продажи — метка монеты в active (бот по ней сделку не начнёт) и в balance_sells (повторное
 //! нажатие — «уже продаётся»); метки снимаются при любом выходе, в том числе при ошибке и панике (Mark, урок решения 165).
 //! Итог — текст для панели, журнал core.balance_sell с тем, кто нажал, событие Telegram balance.sell. В учёт сделок и
@@ -25,40 +25,52 @@ use super::balance_sell_check as chk;
 use super::coin_key::CoinKey;
 use super::engine::{Core, lk};
 
-/// Метка продажи монеты: снимается при выходе из любой ветки (и при панике задачи).
+/// Метка продажи монеты: снимается при выходе из любой ветки (и при панике задачи). Аудит rest_02, п. 1: ключи всех
+/// сетей тикера биржи (balance_sell_check::assets_of) — остаток биржи один на все сети.
 struct Mark {
     core: Core,
-    key: CoinKey,
+    keys: Vec<CoinKey>,
 }
 
 impl Drop for Mark {
     fn drop(&mut self) {
-        super::coin_ride::free_active(&self.core, &self.key);
-        lk(&self.core.inner.balance_sells).remove(&self.key);
+        for key in &self.keys {
+            super::coin_ride::free_active(&self.core, key);
+            lk(&self.core.inner.balance_sells).remove(key);
+        }
     }
 }
 
-/// Ставит метку монеты. Принимает: ядро, биржу, монету. Возвращает: метку. Ошибки: «уже продаётся», «в сделке».
-fn mark(core: &Core, v: &VenueId, a: &Asset) -> Result<Mark, String> {
-    if let Some(w) = chk::busy(core, v, a) {
+/// Ставит метку монеты во всех сетях тикера: по каждой — balance_sells и замок монеты (coin_ride::take); не вышло хоть
+/// по одной — уже поставленные снимаются (Drop метки). Принимает: ядро, биржу, монеты тикера по сетям.
+/// Возвращает: метку. Ошибки: «уже продаётся», «в сделке».
+fn mark(core: &Core, v: &VenueId, assets: &[Asset]) -> Result<Mark, String> {
+    if let Some(w) = chk::busy(core, v, assets) {
         return Err(w.into());
     }
-    let key = CoinKey::of(a);
-    if !lk(&core.inner.balance_sells).insert(key.clone()) {
-        return Err(chk::SELLING.into());
-    }
-    if !super::coin_ride::take(core, &key) {
-        lk(&core.inner.balance_sells).remove(&key);
-        return Err(chk::IN_DEAL.into());
-    }
-    Ok(Mark {
+    let mut m = Mark {
         core: core.clone(),
-        key,
-    })
+        keys: Vec::new(),
+    };
+    for a in assets {
+        let key = CoinKey::of(a);
+        if m.keys.contains(&key) {
+            continue;
+        }
+        if !lk(&core.inner.balance_sells).insert(key.clone()) {
+            return Err(chk::SELLING.into());
+        }
+        if !super::coin_ride::take(core, &key) {
+            lk(&core.inner.balance_sells).remove(&key);
+            return Err(chk::IN_DEAL.into());
+        }
+        m.keys.push(key);
+    }
+    Ok(m)
 }
 
 /// Команда «Продать» панели «Балансы». Принимает: ядро, действие, кто (commands::who). Возвращает: None — действие не
-/// отсюда; Some(итог): Ok(«Продано X …, получено Y USDT») или Err(причина отказа).
+/// отсюда; Some(итог): Ok(«Продано X …, получено Y <котируемая монета биржи>») или Err(причина отказа).
 pub async fn command(core: &Core, a: &ManualAction, who: &str) -> Option<Result<String, String>> {
     let ManualAction::SellBalance {
         venue,
@@ -88,16 +100,21 @@ async fn sell(core: &Core, v: &VenueId, account: &str, ticker: &str) -> Result<S
         ));
     }
     let a = chk::asset_of(core, v, ticker);
+    // Аудит rest_02, п. 1: монеты тикера во всех сетях — остаток биржи один на все сети.
+    let all = chk::assets_of(core, v, ticker);
     // Решение 405 (ответ Тиграна на ревью Н3): монету держат идущие сделки — не отказ, ждём их окончания
-    // (manual_wait.rs); остальные причины «в сделке» (сделка с монетами на бирже) — прежний отказ ниже.
-    let key = CoinKey::of(&a);
-    // Повтор самой ждавшей команды (ревью 4, Н3) паузой не останавливается — монету он возьмёт в mark (take).
-    let paused =
-        super::manual_wait::paused(core, &key) && !super::manual_wait::is_retry(core, &key);
-    if super::coin_ride::held(core, &key) || paused {
-        return super::manual_wait::defer(core, &key, &a.ticker, chk::IN_DEAL.into());
+    // (manual_wait.rs); остальные причины «в сделке» (сделка с монетами на бирже) — прежний отказ ниже. Сетей
+    // несколько — ждём первую занятую; повтор после её окончания проверит все сети снова.
+    for x in &all {
+        let key = CoinKey::of(x);
+        // Повтор самой ждавшей команды (ревью 4, Н3) паузой не останавливается — монету он возьмёт в mark (take).
+        let paused =
+            super::manual_wait::paused(core, &key) && !super::manual_wait::is_retry(core, &key);
+        if super::coin_ride::held(core, &key) || paused {
+            return super::manual_wait::defer(core, &key, &a.ticker, chk::IN_DEAL.into());
+        }
     }
-    let _mark = mark(core, v, &a)?;
+    let _mark = mark(core, v, &all)?;
     let free = row_free(gw.as_ref(), account, ticker).await?;
     let moved = if chk::needs_move(gw.as_ref(), account)? {
         // Решение 211: площадке — её тикер монеты.

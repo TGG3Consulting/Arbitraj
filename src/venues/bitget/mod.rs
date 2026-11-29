@@ -284,6 +284,21 @@ impl Venue for Bitget {
         transfers::withdrawal_status(&self.ctx, venue_ref).await
     }
 
+    /// Запись вывода по orderId заявки — в виде заявки: тикер и сеть заявки (запись привязана к её orderId), окно
+    /// поиска — от времени заявки (аудит круга Base 29.11.2026). Сырые chain/coin записи, если отличаются, — в журнал.
+    async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
+        let since = Some(created.updated_at.timestamp_millis());
+        let found =
+            transfers::withdrawal_status_since(&self.ctx, &created.venue_ref, since).await?;
+        let (t, note) = crate::venues::record_view::withdrawal_as_request(created, found);
+        if let Some(n) = note {
+            self.ctx
+                .log(crate::storage::journal::Level::Info, "venue.transfer", n)
+                .await;
+        }
+        Ok(t)
+    }
+
     /// Решение 231: итог ордера с неизвестным исходом — resolve.rs.
     async fn resolve_trade(
         &self,

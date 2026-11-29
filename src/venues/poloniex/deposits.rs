@@ -2,7 +2,7 @@
 //! Что делает: статус депозита Poloniex по хешу транзакции: записи депозитов в окне venue.history_window_s
 //! (activity.rs), сравнение txid с хешем (gateway::tx_hash::same).
 //! Кто вызывает: mod.rs (deposit_status).
-//! От чего зависит: activity.rs, num.rs, ctx.rs, gateway/tx_hash.rs.
+//! От чего зависит: activity.rs, deposit_net.rs (сеть по currency записи), num.rs, ctx.rs, gateway/tx_hash.rs.
 //! Настройки: через activity.rs — venue.history_window_s [poloniex].
 //!
 //! Официально — Wallets Activity Records GET /wallets/activity?activityType=deposits
@@ -15,6 +15,7 @@
 use crate::core::types::{Asset, Transfer, TransferStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::tx_hash;
+use crate::storage::journal::Level;
 
 use super::activity::{self, DEPOSITS};
 use super::ctx::Ctx;
@@ -43,6 +44,23 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, tx: &str) -> GatewayResult
             ));
         }
     };
-    // Поля сети в записи депозита нет (есть currency — имя монеты, возможно в сети): сеть не заполняется.
-    activity::transfer(ctx, rec, &asset.ticker, "", tx, status)
+    // Поля сети в записи депозита нет; currency — имя монеты в сети → blockchain справочника (deposit_net.rs, аудит круга
+    // Base 29.11.2026). Не определилась — "" и запись в журнал.
+    let currency = num::text_opt(rec, "currency").unwrap_or_default();
+    let net = super::deposit_net::of(ctx, &asset.ticker, &currency).await?;
+    if net.is_none() {
+        let m = format!(
+            "Poloniex: сеть депозита {tx} не определена — currency «{currency}» не единственная сеть {} в справочнике",
+            asset.ticker
+        );
+        ctx.log(Level::Warn, "venue.transfer", m).await;
+    }
+    activity::transfer(
+        ctx,
+        rec,
+        &asset.ticker,
+        net.as_deref().unwrap_or(""),
+        tx,
+        status,
+    )
 }

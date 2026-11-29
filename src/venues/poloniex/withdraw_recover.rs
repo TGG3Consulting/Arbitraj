@@ -43,7 +43,7 @@ pub(super) async fn settlement(
     let Some(client) = p.client_id.as_deref() else {
         return Ok(None);
     };
-    let Some(row) = transfers::find(ctx, "withdrawOrderId", client).await else {
+    let Some(row) = transfers::find(ctx, "withdrawOrderId", client).await? else {
         return Ok(None);
     };
     let Some(reference) = num::text_opt(&row, "withdrawalRequestsId") else {

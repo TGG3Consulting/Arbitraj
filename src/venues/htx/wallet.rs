@@ -106,6 +106,39 @@ pub(super) async fn address_check_chain(
     transfer_chain(ctx, ticker, network).await
 }
 
+/// Что делает: сеть ядра (baseChainProtocol, как в CoinNetworkInfo.network) по chain записи истории HTX — запись
+/// депозита и вывода GET /v1/query/deposit-withdraw несёт chain монеты («baseusdc»), а ядро сверяет сеть своим кодом
+/// («BASEERC20», живой справочник USDC 29.11.2026, tests/data/base_settlement_public_sources.json). Справочник —
+/// свежий кэш (venue.networks_fresh_ms) или одна монета. Принимает: тикер, chain записи. Возвращает: Some(сеть ядра)
+/// или None — такого chain у монеты в справочнике нет. Ошибки справочника — как one.
+/// APIv2 Currency & Chains https://huobiapi.github.io/docs/spot/v1/en/#apiv2-currency-amp-chains (chain, baseChainProtocol).
+pub(super) async fn core_network_of(
+    ctx: &Ctx,
+    nets: &Networks,
+    ticker: &str,
+    chain: &str,
+) -> GatewayResult<Option<String>> {
+    let pick = |t: &str, net: &str, c: &TransferChain| {
+        (t == ticker && c.coin.eq_ignore_ascii_case(chain)).then(|| net.to_owned())
+    };
+    if let Ok(ms) = ctx.int("venue.networks_fresh_ms") {
+        let cached = nets.cache.read().unwrap_or_else(|p| p.into_inner());
+        if let Some(entry) = cached.as_ref()
+            && entry.at.elapsed() < Duration::from_millis(ms)
+            && let Some(net) = entry
+                .chains
+                .iter()
+                .find_map(|((t, n), c)| pick(t.as_str(), n.as_str(), c))
+        {
+            return Ok(Some(net));
+        }
+    }
+    let p = one(ctx, ticker).await?;
+    Ok(p.chains
+        .iter()
+        .find_map(|(t, n, c)| pick(t.as_str(), n.as_str(), c)))
+}
+
 /// Имена одной выбранной сети для вывода и книги адресов. Ошибки справочника — см. chain_of.
 pub(super) async fn transfer_chain(
     ctx: &Ctx,

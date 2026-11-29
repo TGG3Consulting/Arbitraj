@@ -77,3 +77,7 @@
 7. `fi`/`i` в `depth_update` и `lastUpdateId` снимка — согласованы ли; одинаковый `i` у снимков `depth`.
 8. Ответ `/v4/withdraw?recordId=` (объект или null), `clientOrderId` строкой; ответ «фьючерсный счёт не открыт».
 9. Доступен ли `/v4/user/account/api-key` обычному ключу; значения `roleScopes`.
+
+## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
+
+- Вывод по clientOrderId (`resolve.rs`, неизвестный исход POST): запись FAIL/CANCEL — отказ (WithdrawRejected), записи нет — «пока не найден» (None). Депозит — сеть и тикер запроса истории (../record_view.rs). Адресной книги в документации нет (WITHDRAW_004) — вопрос в docs/TASKS.md.

@@ -289,12 +289,15 @@ impl Venue for Htx {
         withdraw_address::check(&self.ctx, &asset.ticker, &chain, address).await
     }
 
+    /// Сеть записи — сетью ядра (records::core_net, аудит круга Base 29.11.2026).
     async fn withdrawal_status(&self, venue_ref: &str) -> GatewayResult<Transfer> {
-        transfers::withdrawal_status(&self.ctx, venue_ref).await
+        let t = transfers::withdrawal_status(&self.ctx, venue_ref).await?;
+        records::core_net(&self.ctx, &self.nets, t).await
     }
 
+    /// Заявка с условиями («id/cid/условия») — тикер и сеть заявки; иначе сеть записи сетью ядра.
     async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
-        let mut found = transfers::withdrawal_status(&self.ctx, &created.venue_ref).await?;
+        let mut found = self.withdrawal_status(&created.venue_ref).await?;
         if created.venue_ref.splitn(3, '/').count() == 3
             && found.asset.ticker == created.asset.ticker
         {
@@ -309,7 +312,7 @@ impl Venue for Htx {
     }
 
     async fn deposit_status(&self, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer> {
-        deposits::deposit_status(&self.ctx, asset, tx_hash).await
+        deposits::deposit_status(&self.ctx, &self.nets, asset, tx_hash).await
     }
 
     /// Решение 144: все счета HTX для панели «Балансы» — all_balances.rs (только чтение).

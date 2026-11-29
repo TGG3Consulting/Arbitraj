@@ -41,8 +41,10 @@ pub async fn trade(
 }
 
 /// Что делает: создан ли вывод. Принимает: окружение, исходный запрос, «чем найти». Возвращает: Some(перевод Pending
-/// с id XT); None — запись есть без id. Ошибки: нет своего ID (BadResponse); не найден или сбой — ошибка detail (ядро
-/// спросит ещё).
+/// с id XT) — запись есть и её status не отказ; None — записи нет (пока не найден: ядро спросит ещё; после явного
+/// отказа POST ядро сюда не приходит — попытка в архиве, core/settlement_withdrawal.rs refused). Ошибки: нет своего
+/// ID (BadResponse); WithdrawRejected — запись есть со status FAIL / CANCEL (аудит круга Base 29.11.2026: раньше такой
+/// вывод считался созданным и записывался как принятый); статус вне документации (BadResponse); сбой запроса.
 pub async fn withdraw(
     ctx: &Ctx,
     req: WithdrawRequest,
@@ -51,6 +53,12 @@ pub async fn withdraw(
     let Some(client) = p.client_id.as_deref() else {
         return Err(errors::bad("нет своего ID вывода", &format!("{p:?}")));
     };
-    let rec = transfers::detail(ctx, ("clientOrderId", client.to_string())).await?;
-    Ok(num::text_opt(&rec, "id").map(|id| pending::created(ctx.venue(), req, id)))
+    let Some(rec) = transfers::detail_opt(ctx, ("clientOrderId", client.to_string())).await? else {
+        return Ok(None);
+    };
+    let Some(id) = num::text_opt(&rec, "id") else {
+        return Ok(None);
+    };
+    transfers::status_of(ctx, &id, &rec)?;
+    Ok(Some(pending::created(ctx.venue(), req, id)))
 }

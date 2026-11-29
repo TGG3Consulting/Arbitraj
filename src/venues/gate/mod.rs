@@ -385,6 +385,19 @@ impl Venue for Gate {
         transfers::withdrawal_status(&self.ctx, &self.notices, venue_ref).await
     }
 
+    /// Запись вывода по ID заявки — в виде заявки: сеть и тикер заявки, сырые значения — в журнал
+    /// (venues/record_view.rs, аудит круга Base 29.11.2026).
+    async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
+        let found = self.withdrawal_status(&created.venue_ref).await?;
+        let (sent, note) = crate::venues::record_view::withdrawal_as_request(created, found);
+        if let Some(n) = note {
+            self.ctx
+                .log(crate::storage::journal::Level::Info, "venue.transfer", n)
+                .await;
+        }
+        Ok(sent)
+    }
+
     /// Решение 231: итог ордера с неизвестным исходом — resolve.rs.
     async fn resolve_trade(
         &self,

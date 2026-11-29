@@ -40,7 +40,8 @@ pub type Contracts = HashMap<(String, String), String>;
 #[derive(Clone)]
 pub struct TransferChain {
     pub coin: String,
-    pub universal: Option<&'static str>,
+    /// chain общей адресной книги (currency=t247117) или None — общая книга этой сети не читается.
+    pub universal: Option<String>,
 }
 
 /// Имя сети общей адресной книги из displayName той же записи справочника HTX. Неизвестная сеть — None.
@@ -50,6 +51,23 @@ pub(super) fn universal_chain(row: &Value) -> Option<&'static str> {
     ["bep20", "ARBITRUM"]
         .into_iter()
         .find(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// Что делает: chain общей книги для своей сети (BSC, Arbitrum, Base, Ethereum — gateway/own_nets.rs). Проверенные
+/// живым ответом значения (bep20, ARBITRUM — docs/notes/htx-universal-addresses.md) — как раньше; для другой своей сети
+/// — её displayName как есть (в обоих живых случаях chain общей записи равен displayName без учёта регистра: BEP20 →
+/// bep20, ARBITRUM → arbitrum; сравнение записи — без регистра, withdraw_address.rs matches). Аудит круга Base
+/// 29.11.2026: общий адрес Base не признавался — ложный отказ до покупки. Значение для Base («BASE» из справочника
+/// USDC) живым ответом книги ещё не подтверждено — запрос серверному ИИ. Не своя сеть — None (книга не читается).
+/// Принимает: запись сети справочника, своя ли сеть. Возвращает: chain общей книги или None. Ошибок нет.
+pub(super) fn universal_chain_own(row: &Value, own: bool) -> Option<String> {
+    if let Some(known) = universal_chain(row) {
+        return Some(known.to_string());
+    }
+    if !own {
+        return None;
+    }
+    num::text_opt(row, "displayName").filter(|n| !n.is_empty())
 }
 
 /// Результат разбора.
@@ -144,7 +162,7 @@ pub fn parse(
                     }
                     let transfer_chain = TransferChain {
                         coin: chain,
-                        universal: universal_chain(n),
+                        universal: universal_chain_own(n, own.has(&net)),
                     };
                     p.chains.push((t.clone(), net, transfer_chain));
                     p.list.push(info);

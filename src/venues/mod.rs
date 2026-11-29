@@ -19,4 +19,5 @@ pub mod mexc;
 pub mod okx;
 pub mod phemex;
 pub mod poloniex;
+pub mod record_view;
 pub mod xt;

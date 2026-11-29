@@ -64,6 +64,7 @@ pub mod transfers;
 pub mod user_stream;
 pub mod user_stream_conn;
 pub mod wallet;
+mod withdraw_address;
 mod withdraw_diag;
 pub mod withdraw_ready;
 pub mod ws;
@@ -170,6 +171,35 @@ impl Venue for Binance {
     /// истории выводов (settle.rs withdraw; Withdraw History: «can be used here for query»).
     fn supports_settlement_withdrawal(&self) -> bool {
         true
+    }
+
+    /// Белый список адресов вывода Binance (−4035) — проверка до покупки, если в кабинете он включён
+    /// (venue.withdraw_address_book; withdraw_address.rs). Аудит круга Base 29.11.2026.
+    fn requires_withdraw_destination_check(&self) -> bool {
+        true
+    }
+
+    /// Нужен ли адрес для проверки: только при venue.withdraw_address_book = да (иначе — как раньше, без проверки).
+    async fn needs_withdraw_destination_address(
+        &self,
+        _asset: &Asset,
+        _network: &str,
+    ) -> GatewayResult<bool> {
+        Ok(withdraw_address::enabled(&self.ctx))
+    }
+
+    /// Только чтение: GET /sapi/v1/capital/withdraw/address/list (withdraw_address.rs). Принимает: монету тикером
+    /// Binance, сеть Binance, адрес. Ошибки: WithdrawRejected — записи нет; коды Binance, связь.
+    async fn check_withdraw_destination(
+        &self,
+        asset: &Asset,
+        network: &str,
+        address: &str,
+    ) -> GatewayResult<()> {
+        if !withdraw_address::enabled(&self.ctx) {
+            return Ok(());
+        }
+        withdraw_address::check(&self.ctx, &asset.ticker, network, address).await
     }
 
     /// Зачисление депозита сразу на спот (торговый счёт), без второго перевода. Решение Тиграна 28.11.2026 (через
@@ -330,8 +360,16 @@ impl Venue for Binance {
         transfers::withdrawal_status(&self.ctx, venue_ref).await
     }
 
+    /// Запись по ID заявки — сеть и тикер заявки (venues/record_view.rs, аудит круга Base 29.11.2026), затем привязка
+    /// контракта по факту суммы (bind_net_withdrawal).
     async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
-        let mut sent = self.withdrawal_status(&created.venue_ref).await?;
+        let found = self.withdrawal_status(&created.venue_ref).await?;
+        let (mut sent, note) = crate::venues::record_view::withdrawal_as_request(created, found);
+        if let Some(n) = note {
+            self.ctx
+                .log(crate::storage::journal::Level::Info, "venue.transfer", n)
+                .await;
+        }
         transfers::bind_net_withdrawal(created, &mut sent);
         Ok(sent)
     }

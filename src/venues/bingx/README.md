@@ -158,3 +158,7 @@
 GET `/openApi/api/v3/capital/withdraw/history` (coin=USDC, withdrawOrderId=…; id=…) — вывод по сети BASE (какое значение
 `coin` и `network` приходит, есть ли `withdrawOrderId`); GET `/openApi/api/v3/capital/deposit/hisrec` (coin=USDC) —
 депозит BASE.
+
+## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
+
+- Депозит status 1: есть `confirmTimes` — зачислен только при x ≥ y; поля нет — зачислен (docs-v3). `withdrawal_status_for` — сеть и тикер заявки (../record_view.rs).

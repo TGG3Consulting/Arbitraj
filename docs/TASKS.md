@@ -64,6 +64,25 @@
 
 ## Ждут решения Тиграна
 
+- **Круг Base, адаптеры бирж (29.11.2026, ветка claude/settle-circle-venues) — вопросы и живые записи.**
+  1. Адресная книга до покупки: у Bitget, KuCoin, XT, BingX запроса списка адресов вывода в документации, на которую
+     ссылается адаптер, нет (Bitget — только коды 11000/40938, XT — WITHDRAW_004, KuCoin — «в кабинете») — проверка не
+     сделана. Если такой запрос есть — дать ссылку на раздел документации. Gate: GET /wallet/saved_address есть, но живой
+     ответ ADDRESS_NOT_USED (RAIN) разрешает «used OR verified» адреса; «used» по API не проверить без истории — проверка
+     до первой траты по списку дала бы ложный отказ; оставлено как было (помнит отказы). Решить: требовать verified-адрес.
+  2. Binance: venue.withdraw_address_book [binance] — поставить «да», если белый список адресов включён в кабинете.
+     Статусы вывода 1/5 обработаны как отказ по прежней редакции официальной документации (в нынешней странице их нет).
+  3. Живые записи (серверный ИИ): HTX — GET /v2/account/withdraw/address?currency=t247117&chain=BASE (общий адрес Base;
+     chain по displayName «BASE» живым ответом не подтверждён) и запись deposit-withdraw депозита USDC Base (chain);
+     KuCoin — GET /api/v1/deposits (поле chain депозита Base); BingX — deposit/hisrec USDC Base (есть ли confirmTimes,
+     значение network); Bitget — withdrawal-records с orderId старше venue.history_window_s (найдётся ли);
+     Poloniex — /wallets/activity депозита USDC Base (currency = USDCBASE?).
+  4. Ядро (вне зоны адаптеров): resolve_withdraw XT теперь отдаёт WithdrawRejected для найденного FAIL/CANCEL —
+     core/settlement_withdrawal.rs в ветке resolve должен архивировать попытку (refused) по такому отказу; проверка
+     адреса до покупки на ноге Fund (вывод USDC с биржи) ядром не вызывается — нужен вызов check_withdraw_destination
+     по USDC и сети биржи до конверсии USDT → USDC; Poloniex — обратная пара USDT_USDC (только котировка USDT в
+     symbols_parse.rs:38; ядру — book_key обратной пары и сторона ордера BUY вместо SELL с пересчётом количества).
+
 - **Аудит settle-pools-fix4 (28.11.2026, ветка claude/settle-pools-fix4) — три вопроса, код не менялся.**
   1. Правило списка `dex.module_runtime_hashes` для подписанного поручения: сейчас fluid_lite_plan.rs и motoswap_plan.rs
      берут `first()` (в плане с блоком хеш затем заменяется проверенным verified_hash), llamma_plan.rs и

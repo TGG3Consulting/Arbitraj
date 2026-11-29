@@ -73,3 +73,7 @@
 6. Множитель `discount` (0.75 или 0.25 в примерах документации); монета комиссии в fills при скидке BNB.
 7. Ответ `questionnaire-requirements` (значение "NIL"), get-funding-asset — видна ли крипта на Фонде.
 8. Формат событий потока аккаунта WebSocket API (обёртка `subscriptionId` + `event`).
+
+## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
+
+- `withdraw_address.rs` — белый список адресов вывода до покупки (GET /sapi/v1/capital/withdraw/address/list), только при `venue.withdraw_address_book` = да. Статусы вывода 1 (Cancelled) и 5 (Failure) — отказ (прежняя редакция Withdraw History). `withdrawal_status_for` — сеть и тикер заявки (../record_view.rs), затем привязка контракта по факту суммы.

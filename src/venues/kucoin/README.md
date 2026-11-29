@@ -99,3 +99,7 @@
   (`deposit_addr.rs`: TRADE; MAIN — только при `venue.deposit_to_spot = да`); после зачисления ядро зовёт
   `deposit_to_trading`, и при адресе MAIN KuCoin переводит main → trade (решение 102, `fund_move::to_trade`).
 - Сеть Base — `venue.base_network` (у KuCoin chainId `base`).
+
+## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
+
+- Сеть депозита (поле chain) — chainId справочника без учёта регистра; `withdrawal_status_for` — сеть и тикер заявки (../record_view.rs).

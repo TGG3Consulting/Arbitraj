@@ -17,8 +17,12 @@
 //! - GET /sapi/v1/capital/withdraw/history (вес UID 18000, «10 requests per second» — при пределе UID 180000 в минуту
 //!   это ~10 в минуту) — withdrawOrderId (окно ≤ 7 дней, без дат — последние 7 дней), idList (до 45 id); status: 0 письмо
 //!   отправлено, 2 ждёт подтверждения, 3 отклонён, 4 в обработке, 6 завершён (с withdrawOrderId и startTime/endTime —
-//!   окно меньше 7 дней); 1 и 5 в документации не описаны — не
-//!   угадываем (BadResponse с записью). Поля: id, amount, transactionFee, coin, network, txId, info («failure reason»).
+//!   окно меньше 7 дней). 1 и 5 в нынешней странице Withdraw History
+//!   (https://developers.binance.com/docs/wallet/capital/withdraw-history) не перечислены; прежняя редакция той же
+//!   официальной документации (Wallet Endpoints → Withdraw History, binance-docs.github.io/apidocs/spot/en/) давала
+//!   «1:Cancelled», «5:Failure» — аудит круга Base 29.11.2026: отмена и провал = отказ вывода (WithdrawRejected с info),
+//!   а не вечный опрос неописанного статуса. Поля: id, amount, transactionFee, coin, network, txId, info («failure
+//!   reason»).
 
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -217,7 +221,7 @@ fn with_lookup(settling: bool, e: GatewayError, lookup: &PendingRef) -> GatewayE
     }
 }
 
-/// Статус вывода по id Binance (idList). 0, 2, 4 → Pending; 6 → Sent; 3 → отказ с info; иное — BadResponse.
+/// Статус вывода по id Binance (idList). 0, 2, 4 → Pending; 6 → Sent; 1, 3, 5 → отказ с info; иное — BadResponse.
 /// Ошибки: не найден, связь, неописанный статус.
 pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
     let list = history(ctx, vec![("idList", id.to_string())]).await?;
@@ -234,13 +238,14 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
     let status = match num::int(rec, "status")? {
         0 | 2 | 4 => TransferStatus::Pending,
         6 => TransferStatus::Sent,
-        3 => {
+        // 3 Rejected; 1 Cancelled и 5 Failure — прежняя редакция документации (шапка): тоже отказ, деньги не ушли.
+        code @ (1 | 3 | 5) => {
             let info = num::text_opt(rec, "info").unwrap_or_default();
             return Err(ctx.tag(
                 GatewayError::new(
                     ErrorCode::WithdrawRejected,
                     None,
-                    format!("Binance: вывод {id} отклонён (status 3) {info}"),
+                    format!("Binance: вывод {id} отклонён (status {code}) {info}"),
                 )
                 .with_raw(rec.to_string()),
             ));
@@ -248,7 +253,7 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
         other => {
             return Err(errors::bad(
                 &format!(
-                    "статус вывода {other} не описан в документации Binance (0, 2, 3, 4, 6) — проверить вручную"
+                    "статус вывода {other} не описан в документации Binance (0–6) — проверить вручную"
                 ),
                 &rec.to_string(),
             ));

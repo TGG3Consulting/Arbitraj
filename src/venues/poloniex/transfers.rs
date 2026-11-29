@@ -81,8 +81,8 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         Ok(id) => id,
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
             match find(ctx, "withdrawOrderId", &own_id).await {
-                Some(r) => num::text_opt(&r, "withdrawalRequestsId").ok_or(e)?,
-                None => return Err(e),
+                Ok(Some(r)) => num::text_opt(&r, "withdrawalRequestsId").ok_or(e)?,
+                _ => return Err(e),
             }
         }
         Err(mut e) => {
@@ -111,14 +111,14 @@ fn withdraw_fields(coin: &str, network: &str, amount: &str) -> String {
     format!("; отправлено в /v2/wallets/withdraw: coin={coin}, network={network}, amount={amount}")
 }
 
-/// Запись вывода по полю (withdrawalRequestsId / withdrawOrderId) в окне. None — не найдена или сбой.
+/// Запись вывода по полю (withdrawalRequestsId / withdrawOrderId) в окне. Ok(None) — не найдена; сбой запроса —
+/// ошибка (аудит круга Base 29.11.2026: сбой не читается как «не найден»).
 /// Вызывают: withdraw (здесь) и withdraw_recover.rs (сверка вывода расчётного круга).
-pub(super) async fn find(ctx: &Ctx, field: &str, value: &str) -> Option<Value> {
-    activity::fetch(ctx, WITHDRAWALS)
-        .await
-        .ok()?
+pub(super) async fn find(ctx: &Ctx, field: &str, value: &str) -> GatewayResult<Option<Value>> {
+    Ok(activity::fetch(ctx, WITHDRAWALS)
+        .await?
         .into_iter()
-        .find(|r| num::text_opt(r, field).as_deref() == Some(value))
+        .find(|r| num::text_opt(r, field).as_deref() == Some(value)))
 }
 
 /// Статус вывода по withdrawalRequestsId. В обработке / ждёт проверки → Pending; завершён → Sent (хеш txid);

@@ -76,7 +76,7 @@ where
     F: Future<Output = GatewayResult<Value>> + Send,
 {
     let individual = (currency, network.coin.as_str());
-    let universal = network.universal.map(|n| (UNIVERSAL, n));
+    let universal = network.universal.as_deref().map(|n| (UNIVERSAL, n));
     for (coin, chain) in std::iter::once(individual).chain(universal) {
         let mut from: Option<u64> = None;
         let mut seen = HashSet::new();
@@ -157,7 +157,7 @@ mod tests {
     async fn reads_individual_then_matching_universal_book_and_follows_its_cursor() {
         let network = TransferChain {
             coin: "xter".into(),
-            universal: universal_chain(&json!({"displayName":"BEP20"})),
+            universal: universal_chain(&json!({"displayName":"BEP20"})).map(String::from),
         };
         let mut pages = [
             ("xter", "xter", None, json!({"code":200,"data":[]})),
@@ -201,7 +201,7 @@ mod tests {
     async fn wrong_network_is_rejected_after_both_scopes() {
         let network = TransferChain {
             coin: "xter".into(),
-            universal: Some("bep20"),
+            universal: Some("bep20".into()),
         };
         let mut responses = [
             json!({"code":200,"data":[]}),
@@ -223,7 +223,7 @@ mod tests {
     async fn individual_match_skips_universal_book() {
         let network = TransferChain {
             coin: "bep20usdt".into(),
-            universal: Some("bep20"),
+            universal: Some("bep20".into()),
         };
         assert!(
             listed("usdt", &network, ADDRESS, |page: AddressPage| {
@@ -252,6 +252,22 @@ mod tests {
             assert!(!matches(&row, UNIVERSAL, other, ADDRESS));
         }
         assert_eq!(universal_chain(&json!({"displayName":"XRP"})), None);
+    }
+
+    /// Аудит круга Base 29.11.2026: своя сеть Base (справочник USDC HTX: chain baseusdc, displayName BASE,
+    /// baseChainProtocol BASEERC20 — tests/data/base_settlement_public_sources.json) читает общую книгу по displayName;
+    /// BSC — прежнее bep20; не своя сеть — общей книги нет.
+    #[test]
+    fn own_base_network_reads_universal_book_by_display_name() {
+        use super::super::networks_parse::universal_chain_own;
+        let base = json!({"chain":"baseusdc","displayName":"BASE","baseChainProtocol":"BASEERC20"});
+        assert_eq!(universal_chain_own(&base, true).as_deref(), Some("BASE"));
+        assert_eq!(universal_chain_own(&base, false), None);
+        let bsc = json!({"chain":"bep20usdt","displayName":"BEP20"});
+        assert_eq!(universal_chain_own(&bsc, true).as_deref(), Some("bep20"));
+        let row = json!({"currency":"t247117","chain":"base","address":ADDRESS,"status":"normal"});
+        assert!(matches(&row, UNIVERSAL, "BASE", ADDRESS));
+        assert!(!matches(&row, UNIVERSAL, "bep20", ADDRESS));
     }
 
     #[test]
@@ -288,7 +304,7 @@ mod tests {
     async fn individual_with_tag_keeps_searching_for_an_eligible_destination() {
         let network = TransferChain {
             coin: "xter".into(),
-            universal: Some("bep20"),
+            universal: Some("bep20".into()),
         };
         let mut pages = [
             json!({"code":200,"data":[{"address":ADDRESS,"addressTag":"123"}]}),

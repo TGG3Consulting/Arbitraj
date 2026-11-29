@@ -2,7 +2,8 @@
 //! Что делает: статус депозита KuCoin по хешу транзакции (gateway::tx_hash::same; часть walletTxId после «@», если
 //! есть, отбрасывается — transfers.rs::hash).
 //! Кто вызывает: mod.rs (deposit_status).
-//! От чего зависит: rest.rs, num.rs, ctx.rs, transfers.rs (hash, transfer), gateway/tx_hash.rs.
+//! От чего зависит: rest.rs, num.rs, ctx.rs, transfers.rs (hash, transfer), wallet.rs (chainId справочника),
+//! venues/record_view.rs, gateway/tx_hash.rs.
 //! Настройки: нет своих.
 //!
 //! Официально — Get Deposit History GET /api/v1/deposits?currency= (Management, вес 5)
@@ -73,5 +74,34 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, tx: &str) -> GatewayResult
             ));
         }
     };
-    transfer(ctx, rec, tx, status, "chain")
+    let found = transfer(ctx, rec, tx, status, "chain")?;
+    // Аудит круга Base 29.11.2026: сеть записи (поле chain депозита; форма значения в документации не задана) — кодом
+    // сети ядра (chainId справочника Get Currency, wallet::coin_networks_of) без учёта регистра; тикер — запроса.
+    // Сеть не найдена в справочнике — остаётся сырой (ядро назовёт несовпадение), запись в журнал.
+    let canon = if found.network.is_empty() {
+        None
+    } else {
+        let list = super::wallet::coin_networks_of(ctx, &asset.ticker).await?;
+        let mut same = list
+            .iter()
+            .filter(|i| i.network.eq_ignore_ascii_case(&found.network));
+        match (same.next(), same.next()) {
+            (Some(one), None) => Some(one.network.clone()),
+            _ => None,
+        }
+    };
+    if canon.is_none() && !found.network.is_empty() {
+        let m = format!(
+            "KuCoin: сеть депозита {tx} «{}» не найдена однозначно в chainId справочника {}",
+            found.network, asset.ticker
+        );
+        ctx.log(crate::storage::journal::Level::Warn, "venue.transfer", m)
+            .await;
+    }
+    let (t, note) = crate::venues::record_view::deposit_as_asked(asset, found, canon.as_deref());
+    if let Some(n) = note {
+        ctx.log(crate::storage::journal::Level::Info, "venue.transfer", n)
+            .await;
+    }
+    Ok(t)
 }

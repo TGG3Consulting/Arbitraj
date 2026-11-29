@@ -18,6 +18,7 @@ pub mod book_print;
 pub mod ctx;
 pub mod deposit_addr;
 pub mod deposit_addr_new;
+pub mod deposit_net;
 pub mod deposits;
 pub mod depth;
 pub mod errors;
@@ -278,6 +279,13 @@ impl Venue for Poloniex {
     async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
         let mut sent = self.withdrawal_status(&created.venue_ref).await?;
         withdraw_alias::normalize(&self.ctx, &self.nets, created, &mut sent).await;
+        // Аудит круга Base 29.11.2026: сеть записи "" (transfers.rs) — сетью заявки, тикер — заявки (venues/record_view.rs).
+        let (sent, note) = crate::venues::record_view::withdrawal_as_request(created, sent);
+        if let Some(n) = note {
+            self.ctx
+                .log(crate::storage::journal::Level::Info, "venue.transfer", n)
+                .await;
+        }
         Ok(sent)
     }
 

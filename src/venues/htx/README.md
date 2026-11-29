@@ -89,3 +89,7 @@ SDK; чек-лист уроков (30 пунктов) и как каждый з�
   связывает; сравниваются первые `venue.depth_levels` уровней ответа и стакана в памяти (`book_print.rs`). Лимит
   частоты /market/depth в документации не указан.
 - Функции контракта только для DEX отвечают `NotApplicable`.
+
+## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
+
+- Сеть записи deposit-withdraw (chain монеты, «baseusdc») — сетью ядра baseChainProtocol по справочнику (`records::core_net`, `wallet::core_network_of`). Общая адресная книга своей сети не из живого списка (bep20, ARBITRUM) — по displayName (`networks_parse::universal_chain_own`; Base — «BASE», живым ответом не подтверждено).

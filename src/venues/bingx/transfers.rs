@@ -144,7 +144,7 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
 }
 
 /// Статус депозита по хешу транзакции (сравнение — gateway::tx_hash::same: регистр, «0x», «:индекс» не важны;
-/// решение 118, Я-16). По docs-v3: 0 → Sent, 6 → Sent (в сети), 1 → Credited.
+/// решение 118, Я-16). По docs-v3: 0 → Sent, 6 → Sent (в сети), 1 → Credited (при confirmTimes — только полном).
 /// Ошибки: депозит не найден (ещё не виден бирже), неизвестный статус, связь.
 pub async fn deposit_status(ctx: &Ctx, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer> {
     let data = rest::signed(
@@ -168,11 +168,14 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, tx_hash: &str) -> GatewayR
     })?;
     let status = match num::int(rec, "status")? {
         0 | 6 => TransferStatus::Sent,
-        // Официальные источники расходятся в значении 1 (docs-v3: «зачислен», api-ai-skills: «не зачислен»),
-        // поэтому «зачислен» — только если вдобавок набраны все подтверждения сети (confirmTimes «x/y», x ≥ y).
-        // Проверяется на первом реальном депозите (README адаптера).
-        1 if confirmations_complete(rec) => TransferStatus::Credited,
-        1 => TransferStatus::Sent,
+        // Официальные источники расходятся в значении 1 (docs-v3: «зачислен», api-ai-skills: «не зачислен»). Принято по
+        // docs-v3 (README адаптера: новее, реальный пример status 1 при confirmTimes 2/2). Есть confirmTimes «x/y» —
+        // зачислено только при x ≥ y; поля нет — итог по status документации docs-v3: 1 = зачислен (аудит круга Base
+        // 29.11.2026: без поля зачисления не было бы никогда). Поле есть, но не вида «x/y» — ещё не зачислено.
+        1 => match confirmations_complete(rec) {
+            Some(false) => TransferStatus::Sent,
+            Some(true) | None => TransferStatus::Credited,
+        },
         other => {
             return Err(errors::bad(
                 &format!("неизвестный статус депозита {other}"),
@@ -211,16 +214,41 @@ fn transfer(
     })
 }
 
-/// Набраны ли все подтверждения: поле confirmTimes вида «x/y» и x ≥ y. Нет поля или другой вид — нет.
-fn confirmations_complete(rec: &Value) -> bool {
-    let Some(ct) = num::text_opt(rec, "confirmTimes") else {
-        return false;
-    };
+/// Набраны ли все подтверждения (docs-v3 deposit/hisrec, поле confirmTimes «x/y»). Принимает: запись. Возвращает:
+/// None — поля нет; Some(true) — x ≥ y; Some(false) — меньше или не вида «x/y». Ошибок нет.
+fn confirmations_complete(rec: &Value) -> Option<bool> {
+    let ct = num::text_opt(rec, "confirmTimes")?;
     let Some((done, need)) = ct.split_once('/') else {
-        return false;
+        return Some(false);
     };
-    match (done.trim().parse::<u64>(), need.trim().parse::<u64>()) {
-        (Ok(d), Ok(n)) => n > 0 && d >= n,
-        _ => false,
+    Some(
+        match (done.trim().parse::<u64>(), need.trim().parse::<u64>()) {
+            (Ok(d), Ok(n)) => n > 0 && d >= n,
+            _ => false,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::confirmations_complete;
+    use serde_json::json;
+
+    /// Форма записи — пример docs-v3 deposit/hisrec (status 1, confirmTimes «2/2»).
+    #[test]
+    fn confirm_times_or_status_decides() {
+        assert_eq!(
+            confirmations_complete(&json!({"status":1,"confirmTimes":"2/2"})),
+            Some(true)
+        );
+        assert_eq!(
+            confirmations_complete(&json!({"status":1,"confirmTimes":"1/12"})),
+            Some(false)
+        );
+        assert_eq!(
+            confirmations_complete(&json!({"status":1,"confirmTimes":"x"})),
+            Some(false)
+        );
+        assert_eq!(confirmations_complete(&json!({"status":1})), None);
     }
 }

@@ -10,7 +10,8 @@
 //!    x_left 0 / 0, получено = кредит Swap хранилища, (а) получено = quoter_out, (б) получено = quoter_out_after_a. Виды крючка
 //!    static / mev — «нет пулов»; 20 / 21 — пулов нет. После сборки deploy_gate::refusal_at(Some(42161)) для v5 = None (кнопка
 //!    «Развернуть исполнитель» в блоке сети Arbitrum открыта, решение 491). Отдельная запись BSC от 23.11
-//!    проверяется в executor_v5_bsc_record; без установленной сети развёртывание закрыто.
+//!    проверяется в executor_v5_bsc_record, запись своего узла Base от 29.11 — в executor_v5_base_live; без установленной
+//!    сети развёртывание закрыто.
 //!    Новые виды v5 (26 AERO_BASIC, 27 BALANCER_V3_BUF, 28 CURVE_ETH …) этой записью не покрыты (README записи).
 //! 3. Виды 22 / 24 / 1 / 0 (правило не судит): в (б) получено = quoter_out_after_a; quoter_out (б) — квотер на H до (а) (другое
 //!    состояние, не сравнивается), у LB v2.0 (24) он откатился TreeMath__ErrorDepthSearch (null).
@@ -30,6 +31,7 @@ use arb::venues::bsc_dex::exec::executor::{deploy_gate, live_proof, live_record}
 use arb::venues::bsc_dex::pools::exec_kind::ExecKind;
 
 mod executor_v5_base_eth;
+mod executor_v5_base_live;
 mod executor_v5_bsc_record;
 
 const DIR: &str = "tests/data/executor_v5_live_2026-11-21";
@@ -191,17 +193,16 @@ fn unjudged_kinds_sell_matches_quoter_after_a() {
     assert_eq!(n, 10);
 }
 
-/// Сборка V5: независимые сетевые записи двух no-hook V4 пулов в каждой сети.
-/// Другие классы не получают допуск по факту регистрации сети.
+/// Сборка V5, Ethereum: независимая запись двух no-hook V4 пулов (tests/data/executor_v5_ethereum_2026-11-26).
+/// Другие классы не получают допуск по факту регистрации сети. Base — своя запись узла (executor_v5_base_live).
 #[test]
-fn base_and_ethereum_only_accept_measured_v4_class() {
-    for chain in [8453, 1] {
-        let v = live_proof::verdicts_of(Version::V5, Some(chain))
-            .as_ref()
-            .unwrap();
-        let accepted: Vec<_> = v.iter().filter(|x| x.accepted).collect();
-        assert_eq!(accepted.len(), 1);
-        assert_eq!(accepted[0].class, class(19, Hook::Without));
-        assert_eq!((accepted[0].proven, accepted[0].pools), (2, 2));
-    }
+fn ethereum_only_accepts_measured_v4_class() {
+    let v = live_proof::verdicts_of(Version::V5, Some(1))
+        .as_ref()
+        .unwrap();
+    let accepted: Vec<_> = v.iter().filter(|x| x.accepted).collect();
+    assert_eq!(accepted.len(), 1);
+    assert_eq!(accepted[0].class, class(19, Hook::Without));
+    assert_eq!((accepted[0].proven, accepted[0].pools), (2, 2));
+    assert!(!v5(Some(1), ExecKind::BalancerV3));
 }

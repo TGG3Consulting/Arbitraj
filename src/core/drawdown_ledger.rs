@@ -79,7 +79,7 @@ pub(super) fn pair_fn(core: &Core) -> impl Fn(&Deal) -> String {
         .collect();
     move |d: &Deal| {
         let is_dex = |v: &str| tags.iter().any(|(id, _)| id == v);
-        let p = super::day_pair::of_kinds(&d.direction, &is_dex);
+        let p = super::day_pair::of_kinds(&d.direction, is_dex);
         let dex = [&d.direction.buy_on, &d.direction.sell_on]
             .into_iter()
             .find(|v| is_dex(&v.0));

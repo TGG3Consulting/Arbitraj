@@ -204,17 +204,33 @@ pub(super) fn transfer(
     venue_ref: &str,
     status: TransferStatus,
 ) -> GatewayResult<Transfer> {
+    transfer_of(ctx.venue(), rec, venue_ref, status)
+}
+
+/// Что делает: перевод формата ядра из записи истории (без окружения — для тестов на записях). Сеть — код netWork
+/// записи, если он есть (живая запись deposit/hisrec 29.11.2026, tests/data/mexc_2026-11-29: «netWork»:«BASE» рядом с
+/// «network»), иначе поле network (отображаемое имя; к коду — history_norm.rs). Принимает: площадку, запись, ID, статус.
+/// Возвращает: перевод. Ошибки: BadResponse — нет coin или amount.
+pub(super) fn transfer_of(
+    venue: crate::core::types::VenueId,
+    rec: &Value,
+    venue_ref: &str,
+    status: TransferStatus,
+) -> GatewayResult<Transfer> {
     let ticker = num::text(rec, "coin")?;
     let fee = num::dec_opt(rec, "transactionFee")?
         .map(|f| Cost::new(CostKind::WithdrawFee, f, ticker.clone(), false));
+    let network = num::text_opt(rec, "netWork")
+        .or_else(|| num::text_opt(rec, "network"))
+        .unwrap_or_default();
     Ok(Transfer {
-        venue: ctx.venue(),
+        venue,
         asset: Asset {
             chain: None,
             ticker,
             contract: None,
         },
-        network: num::text_opt(rec, "network").unwrap_or_default(),
+        network,
         amount: num::dec(rec, "amount")?,
         status,
         venue_ref: venue_ref.to_string(),

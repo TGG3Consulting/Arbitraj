@@ -22,7 +22,9 @@ pub struct Movement {
     pub credit: Transfer,
 }
 
-fn verified(
+/// Сверка перевода круга: вывод отправителя и запись депозита получателя по хешу (каждое условие — по имени).
+/// Видна крейту для тестов адаптеров на живых записях (venues/mexc/history_norm_tests.rs).
+pub(crate) fn verified(
     (sender, recipient): (&super::types::Asset, &super::types::Asset),
     sent: Transfer,
     credit: Transfer,

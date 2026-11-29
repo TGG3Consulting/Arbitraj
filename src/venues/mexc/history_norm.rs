@@ -9,8 +9,9 @@
 //!
 //! Правила (ничего не угадывается): сеть заявки подставляется только записи вывода, найденной по ID заявки
 //! (venue_ref = ID заявки); отображаемое имя меняется на код, только если ему соответствует ровно один код этой
-//! монеты в config/getall; сетевое имя монеты — на тикер заявки, только если справочник сети подтверждает тот же
-//! актив (history_coin.rs hold_ticker, суффиксы имени не разбираются).
+//! монеты в config/getall; сетевое имя монеты — на тикер заявки, если справочник сети подтверждает тот же актив
+//! (history_coin.rs hold_ticker) или имя ровно «<тикер заявки>-<код сети записи>» без учёта регистра (решение арбитра
+//! 29.11.2026 по двум живым записям: «USDT-BSC» — OWL, «USDC-BASE» — MOEW). Других форм не угадываем.
 //! Кто вызывает: mod.rs (deposit_status, withdrawal_status_for).
 //! От чего зависит: history_coin.rs, networks_parse.rs (names: (монета, код) → отображаемое имя), core/types.
 //! Настройки: нет.
@@ -40,12 +41,26 @@ pub(super) fn code_of(names: &Names, ticker: &str, display: &str) -> Option<Stri
     codes.next().is_none().then_some(first)
 }
 
-/// Что делает: тикер монеты записи → тикер заявки, если справочник сети подтверждает тот же актив. Принимает:
-/// справочник истории, сеть записи (код или имя), тикер заявки, запись. Ошибок нет.
-fn ticker(history: Option<&HistoryCoins>, network: &str, wanted: &str, t: &mut Transfer) {
-    if t.asset.ticker != wanted
-        && history.and_then(|h| h.hold_ticker(network, &t.asset.ticker)) == Some(wanted)
-    {
+/// Что делает: тикер монеты записи → тикер заявки, если (1) справочник сети подтверждает тот же актив
+/// (history_coin.rs hold_ticker) или (2) имя монеты — «<тикер заявки>-<код сети записи>» без учёта регистра (живые
+/// записи MEXC: «USDT-BSC» при сети BSC — OWL; «USDC-BASE» при netWork «BASE» — MOEW 29.11.2026). Других форм не
+/// угадываем. Принимает: справочник истории, сеть записи (имя или код, для справочника), код сети записи, тикер заявки,
+/// запись. Ошибок нет.
+fn ticker(
+    history: Option<&HistoryCoins>,
+    (network, code): (&str, &str),
+    wanted: &str,
+    t: &mut Transfer,
+) {
+    if t.asset.ticker == wanted {
+        return;
+    }
+    let listed = history.and_then(|h| h.hold_ticker(network, &t.asset.ticker)) == Some(wanted);
+    let suffixed = !code.is_empty()
+        && t.asset
+            .ticker
+            .eq_ignore_ascii_case(&format!("{wanted}-{code}"));
+    if listed || suffixed {
         t.asset.ticker = wanted.to_owned();
     }
 }
@@ -73,12 +88,13 @@ pub(super) fn withdrawal(
     } else {
         raw
     };
-    ticker(history, &net, &created.asset.ticker, sent);
+    let code = sent.network.clone();
+    ticker(history, (&net, &code), &created.asset.ticker, sent);
 }
 
-/// Что делает: запись депозита, найденная по хешу транзакции, — к виду заявки: тикер монеты запроса (asset) и сеть
-/// кодом. Сеть заявки не подставляется (в запросе статуса депозита её нет). Принимает: имена, историю, монету запроса,
-/// запись. Ошибок нет.
+/// Что делает: запись депозита, найденная по хешу транзакции, — к виду заявки: тикер монеты запроса (asset; запрос
+/// deposit/hisrec идёт по coin = этот тикер) и сеть кодом. Сеть заявки не подставляется (в запросе статуса депозита её
+/// нет). Принимает: имена, историю, монету запроса, запись. Ошибок нет.
 pub(super) fn deposit(
     names: &Names,
     history: Option<&HistoryCoins>,
@@ -86,10 +102,11 @@ pub(super) fn deposit(
     t: &mut Transfer,
 ) {
     let raw = t.network.clone();
-    ticker(history, &raw, &asset.ticker, t);
     if let Some(code) = code_of(names, &asset.ticker, &raw) {
         t.network = code;
     }
+    let code = t.network.clone();
+    ticker(history, (&raw, &code), &asset.ticker, t);
 }
 
 #[cfg(test)]

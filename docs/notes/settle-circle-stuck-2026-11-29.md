@@ -26,6 +26,10 @@ settlement_run.rs follow: по исчерпании повторов usdt.return
 BSC, всегда (решать на площадке продажи) — меняет торговое решение, не правилось.
 
 ## MOEW
+Корень (живая запись GET /api/v3/capital/deposit/hisrec 18:34:10, tests/data/mexc_2026-11-29): coin «USDC-BASE»,
+netWork «BASE»; verified ждал тикер «USDC». Исправлено в адаптере MEXC (history_norm.rs): «<тикер заявки>-<код сети записи>»
+→ тикер заявки; сеть — netWork записи. Тест: history_norm_tests.rs live_moew_usdc_base_deposit_passes_the_circle_check.
+
 Проход падает в verified на денежной ноге (USDC base_dex → mexc). Условий 15; из кода и данных арбитра не выводится, какое.
 Теперь текст отказа их перечисляет.
 

@@ -63,20 +63,80 @@ fn deposit_owl_bsc_network_name_and_coin_alias_become_request_form() {
     );
 }
 
+/// Живой MOEW 29.11.2026 (tests/data/mexc_2026-11-29): запись депозита USDC Base с coin «USDC-BASE». Раньше сверка
+/// круга (core/settlement_transfer.rs verified) отклоняла её: тикер депозита «USDC-BASE» ≠ «USDC». Теперь — проходит.
 #[test]
-fn deposit_usdc_base_stays_usdc_base_and_unknown_suffix_is_not_guessed() {
+fn live_moew_usdc_base_deposit_passes_the_circle_check() {
     let p = parsed();
-    // Живой MOEW: депозит USDC Base на MEXC — в справочнике имя сети «BASE», имя монеты «USDC».
-    let mut t = record("USDC", "BASE", "");
-    deposit(&p.names, Some(&p.history), &coin("USDC"), &mut t);
+    let rows: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../tests/data/mexc_2026-11-29/deposit_hisrec_usdc_base.json"
+    ))
+    .unwrap();
+    let rec = &rows[0];
+    let tx = "0x2f679edfc4cb41263707700e337867b55bcc8acbefae84227cad9db131551161";
+    let mexc = VenueId("mexc".into());
+    let raw = super::super::transfers::transfer_of(mexc.clone(), rec, tx, TransferStatus::Credited)
+        .unwrap();
+    let usdc = Asset {
+        chain: Some(crate::core::types::ChainId("base".into())),
+        ticker: "USDC".into(),
+        contract: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913".parse().ok(),
+    };
+    let amount: Decimal = "107.373892".parse().unwrap();
+    // Вывод кошелька Base в форме адаптера DEX (bsc_dex/wallet/transfer_status.rs): сеть venue.bsc_network, хеш.
+    let sent = Transfer {
+        venue: VenueId("base_dex".into()),
+        asset: usdc.clone(),
+        network: "base".into(),
+        amount,
+        status: TransferStatus::Sent,
+        venue_ref: tx.into(),
+        tx_hash: Some(tx.into()),
+        fee: None,
+        updated_at: Utc::now(),
+    };
+    let check = |credit: Transfer| {
+        crate::core::settlement_transfer::verified(
+            (&usdc, &usdc),
+            sent.clone(),
+            credit,
+            (&sent.venue, &mexc),
+            ("base", "BASE"),
+            (amount, amount),
+        )
+    };
+    let before = check(raw.clone()).err().unwrap_or_default();
+    assert!(
+        before.contains("тикер депозита «USDC-BASE» ≠ «USDC»"),
+        "{before}"
+    );
+    let mut credit = raw;
+    deposit(&p.names, Some(&p.history), &coin("USDC"), &mut credit);
     assert_eq!(
-        (t.asset.ticker.as_str(), t.network.as_str()),
+        (credit.asset.ticker.as_str(), credit.network.as_str()),
         ("USDC", "BASE")
     );
-    // Имени «USDC-BASE» в справочнике нет — суффикс не разбирается, сверка круга назовёт несовпадение тикера.
-    let mut alias = record("USDC-BASE", "BASE", "");
-    deposit(&p.names, Some(&p.history), &coin("USDC"), &mut alias);
-    assert_eq!(alias.asset.ticker, "USDC-BASE");
+    assert!(check(credit).is_ok());
+}
+
+#[test]
+fn network_suffixed_coin_is_the_request_ticker_and_nothing_else_is_guessed() {
+    let p = parsed();
+    // OWL без справочника истории: «USDT-BSC», сеть — отображаемое имя → код BSC → суффикс совпал.
+    let mut owl = record("USDT-BSC", "BNB Smart Chain(BEP20)", "");
+    deposit(&p.names, None, &coin("USDT"), &mut owl);
+    assert_eq!(
+        (owl.asset.ticker.as_str(), owl.network.as_str()),
+        ("USDT", "BSC")
+    );
+    let mut lower = record("usdc-base", "BASE", "");
+    deposit(&p.names, None, &coin("USDC"), &mut lower);
+    assert_eq!(lower.asset.ticker, "USDC");
+    for other in ["USDC-ETH", "USDCBASE", "USDC-BASE-2", "XUSDC-BASE"] {
+        let mut t = record(other, "BASE", "");
+        deposit(&p.names, None, &coin("USDC"), &mut t);
+        assert_eq!(t.asset.ticker, other, "угадано: {other}");
+    }
 }
 
 #[test]

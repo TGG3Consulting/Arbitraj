@@ -71,7 +71,7 @@ pub async fn build(
                 let why = format!(
                     "исполнитель {x:#x}: код в сети — версия {}, executeNative нет — нативная монета {} не исполняется",
                     version.label(),
-                    super::super::super::place_label::native(ctx)
+                    super::super::super::gas_ticker::label(ctx)
                 );
                 return Err(ctx.err(ErrorCode::NoRoute, why));
             }

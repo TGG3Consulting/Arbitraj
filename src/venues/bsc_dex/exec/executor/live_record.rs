@@ -11,6 +11,12 @@
 //!   v5-record-integration.md);
 //! - v5, chainId 56 — tests/data/executor_v5_bsc_live_2026-11-23, BSC, H = 135328859: Uniswap V4 и Infinity CL
 //!   без крючков. Остальные классы в этой сети остаются без доказательства.
+//! - v5, chainId 8453 — tests/data/executor_v5_base_2026-11-26 (Base, блок 62262756, RPC base-rpc.publicnode.com) и
+//!   v5, chainId 1 — tests/data/executor_v5_ethereum_2026-11-26 (Ethereum, блок 26494988, RPC eth.drpc.org);
+//!   scripts/record_v4_chain_executor.py: только Uniswap V4 без крючка (вид 19, 2 пула USDT/USDC). Вида 23 (Balancer V3)
+//!   в них нет — класс 23 в этих сетях не принят; проба пула через исполнитель (pool_pass, решение 401) Balancer V3 не
+//!   проверяет (только шаги менеджеров singleton) — шаги 23 / 27 там не идут до записи с видом 23
+//!   (scripts/record_v5_chain_live.py, T488-02; новая запись заменяет строку своей сети — find берёт первую).
 //!
 //! Вердикты — правило live_rule.rs (SHA-256 bin-runtime той версии — code::runtime_sha256_of), один разбор за запуск.
 //! Записи для пары нет — missing: все классы «не проверен» (текст с парой — pair).

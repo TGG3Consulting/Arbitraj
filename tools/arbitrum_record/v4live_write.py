@@ -4,7 +4,7 @@
   src/venues/bsc_dex/exec/executor/live_proof.rs, live_rule.rs, live_row.rs). README несёт строку
   «- sha256 симулированного bin-runtime: <sha> …» — первое слово после двоеточия = SHA-256 кода (live_rule.rs bound).
   Итоги в README — счёт по строкам (факты записи); вердикт по классам выносит бот правилом live_rule.rs.
-Кто вызывает: tools/arbitrum_record/exec_v4_live.py.
+Кто вызывает: tools/arbitrum_record/exec_v4_live.py, exec_v5_live.py; scripts/record_v5_chain_live.py (T488-02: поля net, script_path).
 От чего зависит: стандартная библиотека.
 Ошибки: OSError записи — как есть.
 """
@@ -47,12 +47,12 @@ def write(out, d):
                               "sim_errors": rec["sim_errors"]})
     _dump(out, "raw_rpc.json", d["log"])
     lines = [
-        f"# {os.path.basename(out)} — живая проверка ArbExecutor {d.get('label', 'v4')} на Arbitrum One (eth_simulateV1, свой узел)", "",
+        f"# {os.path.basename(out)} — живая проверка ArbExecutor {d.get('label', 'v4')} на {d.get('net', 'Arbitrum One')} (eth_simulateV1, свой узел)", "",
         "Только чтение: eth_call / eth_getLogs / eth_getCode / eth_getBalance / eth_simulateV1. Ничего не подписано и "
-        f"не отправлено, ключи не использовались. Скрипт — tools/arbitrum_record/{d.get('script', 'exec_v4_live.py')} (решения 400, 459).", "",
+        f"не отправлено, ключи не использовались. Скрипт — {d.get('script_path', 'tools/arbitrum_record/' + d.get('script', 'exec_v4_live.py'))} (решения 400, 459).", "",
         "## Параметры",
         f"- Код: contracts/out/ArbExecutor.bin-runtime ({d.get('build', 'сборка v4, решение 457')})",
-        f"- chainId: {d['chain_id']} (Arbitrum One; запись судит кошельки только этой сети — TASKS T457-02)",
+        f"- chainId: {d['chain_id']} ({d.get('net', 'Arbitrum One')}; запись судит кошельки только этой сети — TASKS T457-02)",
         f"- sha256 симулированного bin-runtime: {d['sha']} (совпал со строкой ArbExecutor.bin-runtime в "
         "ArbExecutor.sha256)",
         f"- H (блок симуляции и всех eth_call) = {d['head']}, время блока H = {d['ht']}, deadline = H.time + 600 = "

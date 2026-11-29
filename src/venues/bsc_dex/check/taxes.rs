@@ -77,8 +77,12 @@ pub async fn check_coin(
 ) -> (CoinCheck, Outcome) {
     let out = match run(ctx, reg, checks, tokens, sources, coin, usdt, heads).await {
         Ok(o) => o,
+        // Решение 449 (общее правило): закрытые секреты (ключ кошелька проб, ключ узла) — имя ожидания
+        // secrets_wait::KEY: монета перепроверяется сразу при разблокировке (tax_cycle.rs), а не через
+        // tax.recheck_interval_s (раньше имени не было — due_config её не брал).
         Err(e) if matches!(e.code, ErrorCode::NotConfigured | ErrorCode::SecretsLocked) => {
-            Outcome::Config(e.message, e.setting.into_iter().collect())
+            let wait = super::super::secrets_wait::waits(&e);
+            Outcome::Config(e.message, wait.into_iter().collect())
         }
         Err(e) => Outcome::Wait(e.message),
     };

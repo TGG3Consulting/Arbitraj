@@ -21,6 +21,8 @@
 //! Журнал: первый проход — одна сводка (прошли, исключены, частые причины), когда ни один пул не читается и все
 //! прочитанные сверены (застрявшие из-за незаданной настройки не держат, решение 63); дальше — запись только при смене
 //! состояния пула (прошла ↔ не прошла, сменилась причина; цифры в причине не в счёт — progress::reason_key).
+//! Решение 449 (общее правило): сторона, не сверенная из-за закрытых секретов (ключ узла {key}; имя ожидания
+//! secrets_wait::KEY), сверяется сразу при разблокировке, а не через dex.quoter_check_s.
 //! Решение 273: перед проходом — комиссия и ограничения пулов Solidly с источником из настроек (pools/solidly_refresh.rs).
 //! Кто вызывает: pools/market.rs.
 //! От чего зависит: check/quoter_one.rs (сверка одного пула), check/quoter_side.rs (side_ready), check/fresh.rs,
@@ -37,6 +39,7 @@ use crate::core::types::PoolRef;
 
 use super::super::pools::index_watch;
 use super::super::pools::listen::Pools;
+use super::super::secrets_wait;
 use super::super::settings_wait;
 use super::fresh::Fresh;
 /// Сверка одного пула (check/quoter_one.rs) — прежний путь `quoter_cycle::one` сохранён для вызывающих.
@@ -53,6 +56,8 @@ pub async fn run(p: Pools, queue: Queue) {
     let mut full = false;
     // Изменение настроек — повтор сверки сторон с причиной «не задана настройка» (settings_wait.rs).
     let mut changes = settings_wait::watch(&p.ctx);
+    // Решение 449 (общее правило): стороны, ждавшие разблокировки секретов (secrets_wait::KEY), — сразу при ней.
+    let mut secrets = secrets_wait::now();
     loop {
         // Своя комиссия пар V2 (dex.v2_fee_source = pool) — заново с пары перед сверкой (pools/index_watch.rs).
         index_watch::refresh_fees(&p).await;
@@ -115,13 +120,28 @@ pub async fn run(p: Pools, queue: Queue) {
                 Some(c) = changes.next() => {
                     // Пачка изменений — один проход; только стороны, ждущие именно изменённой настройки.
                     let changed = settings_wait::drain(c, &mut changes);
-                    for r in p.reg.refs() {
-                        if p.checks.pool(&r).quoter.waits_for(&changed) {
-                            fresh.check(&r, one(&p, &r, &mut first)).await;
-                        }
-                    }
+                    waiting(&p, &mut fresh, &mut first, &changed).await;
+                }
+                // Секреты разблокировали или изменили — стороны, ждавшие их, сразу (решение 449, общее правило).
+                changed = secrets_wait::next(&mut secrets) => {
+                    waiting(&p, &mut fresh, &mut first, &changed).await;
                 }
             }
+        }
+    }
+}
+
+/// Что делает: сверка сторон, ждущих одного из `changed` (имена изменённых настроек или secrets_wait::KEY). Принимает:
+/// пулы, отметки цикла, сводку первого прохода, имена. Ошибок нет.
+async fn waiting(
+    p: &Pools,
+    fresh: &mut Fresh,
+    first: &mut Option<Tally>,
+    changed: &std::collections::HashSet<String>,
+) {
+    for r in p.reg.refs() {
+        if p.checks.pool(&r).quoter.waits_for(changed) {
+            fresh.check(&r, one(p, &r, first)).await;
         }
     }
 }

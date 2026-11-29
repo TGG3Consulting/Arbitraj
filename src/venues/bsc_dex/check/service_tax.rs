@@ -14,7 +14,7 @@
 //! это событие не передаётся (core/tick.rs). Пока налог не измерен ни разу — «не проверено» (возврат USDT отклоняется
 //! с причиной); сбой перепроверки прошлый измеренный налог не стирает (outcome), меняется только причина ожидания.
 //! Нет пула-источника — повтор по «пул готов»; сбой узла, не задана настройка — через tax.retry_s; известен —
-//! перепроверка раз в tax.recheck_interval_s. Паузы не заданы — ожидание настройки (settings_wait.rs until_ok).
+//! перепроверка раз в tax.recheck_interval_s; сбой — и сразу при разблокировке секретов (решение 449, общее правило). Паузы не заданы — ожидание настройки (settings_wait.rs until_ok).
 //! Кто вызывает: pools/market.rs (задача подписки, класс Check очереди узла); outcome, deliver — и тесты.
 //! От чего зависит: check/service_tax_calls.rs (вызовы, разбор), check/simulate.rs, check/sim_base.rs (время блока), check/taxes_util.rs, check/state.rs,
 //! quote/select.rs, wallet/signer.rs, tokens.rs, node/heads.rs, pools/listen.rs (Pools), num.rs.
@@ -54,6 +54,9 @@ pub async fn run(p: Pools) {
         let ready = p.signals.ready.notified();
         tokio::pin!(ready);
         ready.as_mut().enable();
+        // Решение 449 (общее правило): номер изменения секретов до пробы — проба, упёршаяся в закрытый ключ кошелька,
+        // повторяется сразу при разблокировке, а не через tax.retry_s.
+        let mut secrets = super::super::secrets_wait::now();
         let (ticker, res) = match p.ctx.text("venue.quote_asset") {
             Ok(t) => {
                 let r = measure(&p).await.map_err(|e| e.message);
@@ -91,6 +94,7 @@ pub async fn run(p: Pools) {
         if !ticker.is_empty() {
             remember(&p, &ticker, &res).await;
         }
+        let failed = res.is_err();
         let wait = if res.is_ok() {
             "tax.recheck_interval_s"
         } else {
@@ -112,6 +116,8 @@ pub async fn run(p: Pools) {
             _ = tokio::time::sleep(pause) => {}
             // Нет пула-источника — снова, как только прочитан пул (мог появиться источник USDT).
             _ = &mut ready, if no_source => {}
+            // Сбой пробы — снова сразу после разблокировки / изменения секретов (решение 449, общее правило).
+            _ = super::super::secrets_wait::next(&mut secrets), if failed => {}
         }
         if p.out.is_closed() {
             return;

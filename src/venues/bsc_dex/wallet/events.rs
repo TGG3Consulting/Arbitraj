@@ -43,6 +43,9 @@ pub async fn run(p: Pools, inflows: Inflows) {
     let mut changes = p.ctx.watch(names.iter().map(|n| n.to_string()).collect());
     let mut told = String::new();
     loop {
+        // Решение 449 (общее правило): номер изменения секретов до попытки — ключ кошелька закрыт, подписка заново сразу
+        // при разблокировке, а не после venue.ws_reconnect_pause_ms.
+        let mut secrets = super::super::secrets_wait::now();
         let why = match p.ctx.flag("venue.balance_events") {
             Ok(true) => match signer::address(&p.ctx) {
                 Ok(wallet) => {
@@ -78,6 +81,7 @@ pub async fn run(p: Pools, inflows: Inflows) {
         tokio::select! {
             _ = wait => {}
             c = changes.next_batch() => if c.is_none() { return },
+            _ = super::super::secrets_wait::next(&mut secrets) => {}
         }
     }
 }

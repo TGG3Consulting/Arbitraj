@@ -73,6 +73,7 @@ mod rfq_active;
 mod scaled_token;
 pub mod send;
 pub mod settings_epoch;
+pub mod secrets_wait;
 pub mod settings_wait;
 pub mod signal_epoch;
 pub mod tokens;

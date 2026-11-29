@@ -14,7 +14,9 @@
 //!   подписка на «пул готов» взводится (enable) до проверки, как в quoter_cycle.rs, — сигнал во время проверки не теряется;
 //! - ждущие из-за сбоя узла (429, нет связи — не вердикт) и ждущие глубокого пула, у которых глубина не считается
 //!   (Deep::Unknown, Б3) — повтор через tax.retry_s (tax_wait::due_retry);
-//! - ждущие «не задана настройка» — сразу при изменении настроек (settings_wait.rs), без перезапуска и без часа ожидания.
+//! - ждущие «не задана настройка» — сразу при изменении настроек (settings_wait.rs), без перезапуска и без часа ожидания;
+//! - ждущие разблокировки секретов (ключ кошелька проб, ключ узла — secrets_wait::KEY) — сразу при разблокировке (решение
+//!   449, общее правило; раньше — только полным проходом tax.recheck_interval_s).
 //!
 //! Все запросы к узлу — в общем темпе node/pace.rs (bsc.node_http_rps): проход идёт ровно, а не залпом.
 //! Кто вызывает: pools/market.rs (запуск при подписке).
@@ -36,6 +38,7 @@ use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::super::pools::listen::Pools;
+use super::super::secrets_wait;
 use super::super::settings_wait;
 use super::recheck::{By, Queue};
 use super::tax_deep::{Deep, deep, has_deep};
@@ -88,6 +91,9 @@ pub async fn taxes(
     let mut sum = First::new(all.iter().map(|(a, _)| *a));
     // Изменение настроек — ждущие «не задана настройка» проверяются сразу (tax_wait::due_config).
     let mut changes = settings_wait::watch(&p.ctx);
+    // Решение 449 (общее правило): номер изменения секретов на старте цикла — монеты, ждавшие разблокировки
+    // (secrets_wait::KEY в именах ожидания), проверяются сразу при разблокировке.
+    let mut secrets = secrets_wait::now();
     // Имена незаданных настроек ждущих монет (из ошибки хранилища) — по ним due_config.
     let mut cfg: HashMap<Address, Vec<String>> = HashMap::new();
     // Дополнение 10.11 к 247/252: монеты на перепроверке кошельком сделки → его счёт и id сделки (до итога проверки).
@@ -176,6 +182,8 @@ pub async fn taxes(
                         let changed = settings_wait::drain(c, &mut changes);
                         tax_wait::due_config(&waiting, &cfg, &changed)
                     }
+                    // Секреты разблокировали или изменили — ждавшие их монеты сразу (решение 449, общее правило).
+                    changed = secrets_wait::next(&mut secrets) => tax_wait::due_config(&waiting, &cfg, &changed),
                     _ = sleep_opt(retry) => tax_wait::due_retry(&waiting, unknown),
                 }
             };

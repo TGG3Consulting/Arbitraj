@@ -22,13 +22,15 @@
 //! Не задана (или dex.pool_events_keep не «да») — как раньше, событие на каждое чтение.
 //! Записи «не прочитано за N попыток» — с адресом пула (depth_book::label, как у dex.pool_refresh): под одной подписью
 //! «вид тикер» бывает несколько пулов.
+//! Решение 449 (общее правило): пул, не прочитанный из-за закрытых секретов, без изоляции не бросается за
+//! dex.pool_load_retries попыток, с изоляцией — пауза не растёт и снимается разблокировкой (pool_fail.rs due).
 //! Настройки: dex.pool_load_retries, dex.per_block_skip_same [bsc_dex]; через pool_fail.rs — dex.pool_fail_pause_ms,
 //! dex.pool_fail_pause_max_ms.
 
 use crate::storage::journal::Level;
 
 use crate::core::types::PoolRef;
-use crate::gateway::errors::GatewayError;
+use crate::gateway::errors::{ErrorCode, GatewayError};
 
 use super::depth_book::label;
 use super::discover::Found;
@@ -141,7 +143,10 @@ pub async fn retry(
                 }
                 keep.push(m);
             }
-            Err(why) if m.tries >= limit => {
+            // Решение 449 (общее правило): закрытые секреты (ключ кошелька пула, читающегося от адреса кошелька; ключ
+            // узла) — не повод бросать пул «до переподключения пачки»: он ждёт дальше и читается на первом блоке после
+            // разблокировки (попытка до неё к узлу не идёт — ключ нужен раньше запроса).
+            Err(why) if m.tries >= limit && why.code != ErrorCode::SecretsLocked => {
                 // Ревью 298: по факту кода брошенный пул возвращают переподключение пачки, задание НЕЗАДАННОЙ настройки
                 // (только если причина — она, revive.rs), а также перечитывание по его событию и пересинхрон ленты
                 // (depth_sync.rs resync) — не любое изменение настроек.
@@ -258,7 +263,9 @@ fn put_new_at(p: &Pools, e: Entry, skip: bool, r: &PoolRef) -> bool {
         return p.reg.put_observed(e);
     }
     let before = p.reg.entry(r).map(|x| x.state_gen);
-    if !p.reg.put_observed(e) {return false;}
+    if !p.reg.put_observed(e) {
+        return false;
+    }
     let after = p.reg.entry(r).map(|x| x.state_gen);
     !matches!((before, after), (Some(b), Some(a)) if a == b && a != 0)
 }

@@ -73,6 +73,11 @@ pub async fn at_head(p: &Pools, e: &Entry) -> Head {
             Ok(b) => b,
             Err(why) => return no_block(format!("eth_blockNumber: {why}")),
         },
+        // Решение 449 (общее правило): ключ узла закрыт — ожидание разблокировки (secrets_wait::KEY), не «блок не определён».
+        Err(err) if err.code == ErrorCode::SecretsLocked => {
+            let wait = super::super::secrets_wait::waits(&err);
+            return Head::Fail((err.message, wait));
+        }
         Err(err) => return no_block(format!("eth_blockNumber: {}", err.message)),
     };
     // Решение 463 (ревью t236): данные оракула THENA Fusion этого же чтения, не общая книга (fusion_book::own_read).
@@ -90,7 +95,17 @@ pub async fn at_head(p: &Pools, e: &Entry) -> Head {
                 entry: Box::new(entry),
             }
         }
-        Err(err) if err.code == ErrorCode::NotConfigured => Head::Fail((err.message, err.setting)),
+        // Решение 449 (общее правило): закрытые секреты (ключ узла {key}) — не «блок не определён» (итог прежний и
+        // перепроверка только полным проходом), а ожидание secrets_wait::KEY: сторона сверяется сразу при разблокировке.
+        Err(err)
+            if matches!(
+                err.code,
+                ErrorCode::NotConfigured | ErrorCode::SecretsLocked
+            ) =>
+        {
+            let wait = super::super::secrets_wait::waits(&err);
+            Head::Fail((err.message, wait))
+        }
         Err(err) => no_block(format!("чтение пула на блоке {block}: {}", err.message)),
     }
 }

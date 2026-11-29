@@ -49,7 +49,9 @@ fn plain(why: impl Into<String>) -> Fail {
 
 /// Ошибка шлюза → отказ с именем настройки, если оно есть. Ошибок нет.
 fn from_err(e: crate::gateway::errors::GatewayError) -> Fail {
-    (e.message, e.setting)
+    // Решение 449 (общее правило): закрытые секреты (ключ узла {key}) — ожидание secrets_wait::KEY, сторона сверяется
+    // сразу при разблокировке (quoter_cycle.rs), а не через dex.quoter_check_s.
+    super::super::secrets_wait::split(e)
 }
 
 /// Итог сверки стороны (решение 261).

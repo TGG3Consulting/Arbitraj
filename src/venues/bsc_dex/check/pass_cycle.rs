@@ -5,6 +5,8 @@
 //! - полный проход — раз в hooks.recheck_interval_s (та же настройка, что у цикла крючков);
 //! - между проходами — очередь check/recheck.rs (pass): «Перепроверить» монеты, «новые пулы» и (ревью Н5) «налоги монеты
 //!   проверены» (check/tax_cycle.rs) — пробуются её пулы, у которых итога ещё нет, он «не проверено» или метка отката;
+//! - решение 449 (общее правило): разблокировка или изменение секретов — неустоявшиеся итоги (в том числе «не проверено»
+//!   из-за закрытого ключа кошелька) пробуются сразу, а не через hooks.recheck_interval_s;
 //! - С1 (арбитр 28.11.2026): «пул готов» (подписка до прохода) — пулы, ставшие достоверными после прохода задачи (поздние:
 //!   поиск по фабрикам, новые пулы; check/fresh.rs), пробуются сразу, а не через hooks.recheck_interval_s.
 //!
@@ -57,6 +59,9 @@ pub async fn run(p: Pools, queue: Queue) {
     let ready = p.signals.ready.notified();
     tokio::pin!(ready);
     ready.as_mut().enable();
+    // Решение 449 (общее правило): номер изменения секретов на старте — пробы, отказавшие из-за закрытого ключа
+    // кошелька («не проверено»), повторяются сразу при разблокировке.
+    let mut secrets = super::super::secrets_wait::now();
     loop {
         full(&p, &mut fresh).await;
         if p.out.is_closed() {
@@ -93,6 +98,14 @@ pub async fn run(p: Pools, queue: Queue) {
                     ready.set(p.signals.ready.notified());
                     ready.as_mut().enable();
                     late(&p, &mut fresh).await;
+                    if p.out.is_closed() {
+                        return;
+                    }
+                }
+                // Решение 449 (общее правило): секреты разблокировали или изменили — неустоявшиеся итоги (нет итога,
+                // «не проверено» — в том числе «Секреты не разблокированы») пробуются сразу, как «новые пулы».
+                _ = super::super::secrets_wait::next(&mut secrets) => {
+                    woken(&p, &HashSet::new(), true).await;
                     if p.out.is_closed() {
                         return;
                     }

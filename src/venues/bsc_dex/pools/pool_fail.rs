@@ -16,6 +16,9 @@
 //! • Н3 — момент следующего чтения без паники при огромном потолке (checked_add);
 //! • Н5 — быстрый счётчик отметок: без отметок (339 выключено) put реестра не берёт замок карты;
 //! • Н6 — отметки удалённых пулов чистятся (registry.rs retain, market.rs keep_only).
+//! Решение 449 (общее правило): «Секреты не разблокированы» — тоже не неудача пула: пауза не растёт, а отметка
+//! перестаёт держать пул, как только секреты изменились (разблокировка) — пул читается на ближайшем повторе, а не по
+//! истечении паузы, выросшей до dex.pool_fail_pause_max_ms за время ожидания пароля.
 //! Не задана dex.pool_fail_pause_ms — всё 1 в 1 как раньше: отметок нет, пауз нет, прочая ошибка рвёт сессию пачки.
 //! Кто вызывает: pool_fail_note.rs, depth_facts.rs (причина на экран), registry.rs (хранит отметки, снимает при put,
 //! чистит при retain), market.rs (keep_only); через реэкспорт — listen_log.rs, listen_site.rs, reload.rs, per_block*.rs.
@@ -60,6 +63,9 @@ pub struct Fail {
     pub since: Instant,
     /// Уведомление dex.pool_unread за этот эпизод уже ушло.
     pub told: bool,
+    /// Решение 449 (общее правило): номер изменения секретов в момент неудачи (secrets::vault::generation). Неудача
+    /// «Секреты не разблокированы» снимается с паузы, как только номер сменился (разблокировка), — due.
+    pub secrets_gen: u64,
 }
 
 /// Отметки неудач пулов площадки. Дешёво клонируется (хранится в реестре, registry.rs).
@@ -79,6 +85,13 @@ pub fn is_link(code: Option<ErrorCode>) -> bool {
         code,
         Some(ErrorCode::Unreachable | ErrorCode::Timeout | ErrorCode::RateLimited)
     )
+}
+
+/// Что делает: решение 449 (общее правило) — неудача из-за закрытых секретов (ключ кошелька у пулов, читающихся от
+/// адреса кошелька, ключ узла): это не неудача ПУЛА — пауза не растёт (как у связи узла), а пора читать снова сразу после
+/// разблокировки (due). Принимает: код. Возвращает: true — закрытые секреты. Ошибок нет.
+pub fn is_locked(code: Option<ErrorCode>) -> bool {
+    code == Some(ErrorCode::SecretsLocked)
 }
 
 impl Fails {
@@ -143,7 +156,11 @@ impl Fails {
         if !self.any() {
             return true;
         }
-        self.lock().get(r).is_none_or(|f| now >= f.next)
+        // Решение 449: отказ «секреты не разблокированы» — пора, как только секреты изменились (разблокировка).
+        let now_gen = crate::secrets::vault::generation();
+        self.lock()
+            .get(r)
+            .is_none_or(|f| now >= f.next || (is_locked(f.code) && f.secrets_gen != now_gen))
     }
 
     /// Что делает: ещё одна неудача пула. Неудача пула: grow +1, пауза — pause_after(grow); ошибка связи / лимита узла
@@ -159,7 +176,8 @@ impl Fails {
         max: u64,
         now: Instant,
     ) -> (Fail, bool) {
-        let link = is_link(code);
+        // Решение 449: закрытые секреты — не неудача пула: пауза не растёт (начальная), как у связи узла.
+        let link = is_link(code) || is_locked(code);
         let mut m = self.lock();
         let (tries, grow, since, told, fresh) = match m.get(r) {
             Some(f) => (
@@ -189,6 +207,7 @@ impl Fails {
             next: later(now, pause_ms),
             since,
             told,
+            secrets_gen: crate::secrets::vault::generation(),
         };
         m.insert(r.clone(), f.clone());
         self.sync(&m);

@@ -52,6 +52,9 @@
 //!   setCovRatioFeeParam — без события, цены активов динамического пула (getRelativePrice) — внешние: перечитываются все.
 //! • Решение 470 (T470-07): пулы Aero Slipstream V3 — ЛЁГКОЕ чтение (light): только комиссия крючка пачкой
 //!   (per_block_aero.rs); цена, ликвидность и тики — по событиям пула полным чтением.
+//! • Живой бот base_dex 29.11.2026: Algebra Integral, чьё состояние ведут события (основной вид, Hydrex), — тоже лёгкое
+//!   чтение: только комиссия следующего обмена (fee() плагина с DYNAMIC_FEE меняется со временем без события пула;
+//!   per_block_integral.rs).
 //! Кто вызывает: pools/session.rs, session_lanes.rs (ramping), check/memory_proof_rules.rs (unevented).
 //! От чего зависит: listen.rs (Pools, End), reload.rs (load_one, load_one_block), reload_many.rs (load_group_block,
 //! load_group_with),
@@ -71,7 +74,7 @@ use super::families::{Family, Proto};
 use super::family_variant::Variant;
 use super::listen::{End, Pools};
 use super::{
-    ladder_counter, load_batch_par, per_block_aero, per_block_balancer, per_block_lb,
+    ladder_counter, load_batch_par, per_block_aero, per_block_balancer, per_block_integral, per_block_lb,
     per_block_par, pool_fail, reload, reload_many,
 };
 
@@ -173,7 +176,13 @@ pub fn light(f: &Family) -> bool {
     matches!(
         f.variant,
         Variant::SlipstreamAero | Variant::SlipstreamAeroMetaquoter | Variant::RegisteredSpacingV3 | Variant::RegisteredSlipstream
-    )
+    ) || integral_light(f)
+}
+
+/// Живой бот base_dex 29.11.2026 (hydrex-integral: комиссия 2919 → 2918 без события пула): Algebra Integral, чьё
+/// состояние ведут события (не needs), — лёгкое чтение комиссии каждым блоком (per_block_integral.rs). Ошибок нет.
+pub fn integral_light(f: &Family) -> bool {
+    f.proto == Proto::AlgebraIntegral && !needs(f)
 }
 
 /// Чтение каждым блоком — полное (needs) или лёгкое (light). Ошибок нет.
@@ -213,6 +222,9 @@ pub async fn on_head(p: &Pools, pools: &[(Found, String)], block: u64) -> Result
     rest
 }
 
+/// Пулы пачки, отобранные для чтения блока (пул и тикер).
+type Picked<'a> = Vec<&'a (Found, String)>;
+
 /// Виды «каждым блоком» без THENA Fusion (см. on_head). Ошибки: End — ядро закрыло канал.
 async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), End> {
     let usdt = p.tokens.usdt(&p.ctx).ok();
@@ -231,12 +243,16 @@ async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), 
             && !pool_fail::paused(p, &f.reference)
     };
     // Решение 470 (T470-07): пулы Aero Slipstream V3 — лёгкое чтение комиссии пачкой (per_block_aero.rs).
-    let aero: Vec<&(Found, String)> = pools
+    // Живой бот base_dex 29.11.2026: Algebra Integral по событиям — лёгкое чтение комиссии (per_block_integral.rs).
+    let (integral, aero): (Picked, Picked) = pools
         .iter()
         .filter(|(f, _)| light(f.family) && !pool_fail::paused(p, &f.reference))
-        .collect();
+        .partition(|(f, _)| integral_light(f.family));
     if !aero.is_empty() {
         per_block_aero::on_head(p, &aero, block).await?;
+    }
+    if !integral.is_empty() {
+        per_block_integral::on_head(p, &integral, block).await?;
     }
     // Решение 330: задан предел — свои пулы копятся и читаются одновременно (per_block_par.rs); не задан — по одному.
     let par = load_batch_par::limit(&p.ctx, PAR);

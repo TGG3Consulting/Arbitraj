@@ -198,6 +198,7 @@ pub(super) async fn finish(
             pending: bg.changes.pending(),
             pools: Some(pools),
             differences: diffs,
+            rate_swaps: None,
         },
     );
     if let Some(d) = rec.diff.as_ref()

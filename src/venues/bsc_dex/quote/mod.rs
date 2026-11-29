@@ -153,6 +153,7 @@ pub mod quoter_revert;
 pub mod quoter_shell;
 pub mod quoter_wombat;
 pub mod rate;
+pub mod rate_memo;
 pub mod route_best;
 pub mod route_cache;
 pub mod route_calc;

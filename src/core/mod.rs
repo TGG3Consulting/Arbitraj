@@ -463,6 +463,7 @@ pub mod uncapped_watch;
 mod unit_ratio;
 pub mod unsettled;
 pub mod usdt_accepted;
+pub mod usdt_chain;
 pub mod usdt_hold;
 pub mod usdt_hold_text;
 pub mod usdt_hold_view;

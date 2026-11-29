@@ -11,7 +11,7 @@
 //! решения 240: σ ряда без проверки и границы, без доли.
 //! Кто вызывает: core/profit.rs, card_max.rs, uncapped.rs (кандидаты) — build; partial.rs — build_held; frozen.rs —
 //! build_decided.
-//! От чего зависит: engine.rs, registry.rs, vol.rs, reserve.rs, settings, deposit_min_ask.rs (решение 387: минимум депозита B неизвестен — запрос сразу).
+//! От чего зависит: engine.rs, registry.rs, usdt_chain.rs (сеть USDT и сеть возврата у B — правило route_asset), vol.rs, reserve.rs, settings, deposit_min_ask.rs (решение 387: минимум депозита B неизвестен — запрос сразу).
 //! Правила пар и свежесть справочника сетей — dirctx_venue.rs (venue.networks_stale_s).
 //! Решение 391 (t177): σ плана входа — sigma_plan.rs (reserve.rs sigma_now; при profit.sigma_min_changes и заданной
 //! границе profit.sigma_floor_per_s [B] — σ = max(σ ряда, граница) вместо отказа).
@@ -49,7 +49,8 @@ pub struct DirCtx {
     pub net_b: String,
     /// Котируемые монеты A и B (первая — A).
     pub quote: Vec<String>,
-    /// USDT в BSC — для возврата USDT.
+    /// USDT направления — для возврата USDT: у направлений с DEX — в сети монеты, биржа ↔ биржа — в сети возврата
+    /// (usdt_chain.rs: сеть по умолчанию, как у перегона route_asset).
     pub usdt: Asset,
     /// Включённые биржи — откуда брать цену BNB.
     pub cex: Vec<VenueId>,
@@ -217,11 +218,17 @@ impl DirCtx {
             }
             None
         };
+        // Живой бот 29.11.2026 (сборка 087153750): биржа ↔ биржа по монете Base отказывала «нет USDT в сети base» —
+        // USDT брался в сети монеты, а возврат биржа → биржа идёт в сети по умолчанию (usdt_chain.rs, как route_asset).
+        let usdt_chain = match &settlement {
+            Some(_) => dir.asset.chain.clone(),
+            None => super::usdt_chain::of_dir(core, dir)?,
+        };
         let usdt = match &settlement {
             Some(asset) => asset
                 .contract
                 .ok_or("Не задан контракт расчётного токена")?,
-            None => super::registry_chains::usdt_of(core, dir.asset.chain.as_ref())?,
+            None => super::registry_chains::usdt_of(core, usdt_chain.as_ref())?,
         };
         let cex: Vec<VenueId> = rd(&core.inner.kinds)
             .iter()
@@ -307,10 +314,17 @@ impl DirCtx {
             None => None,
         };
         let usdt_b = if !conversion && cx_return(&mode) && b.info.is_some() {
+            // Сеть возврата USDT у B — та же, которой пойдёт перегон (usdt_chain::return_net; BSC — net_b, как раньше).
+            let cash = Asset {
+                chain: usdt_chain.clone(),
+                ticker: qb.clone(),
+                contract: Some(usdt),
+            };
+            let net_r = super::usdt_chain::return_net(core, dir, &cash, &net_b)?;
             Some(
-                venue::quote_network(core, &dir.sell_on, &qb, &net_b)
+                venue::quote_network(core, &dir.sell_on, &qb, &net_r)
                     .ok_or(format!(
-                        "{}: сети {net_b} у {qb} нет в справочнике сетей",
+                        "{}: сети {net_r} у {qb} нет в справочнике сетей",
                         dir.sell_on.0
                     ))
                     .and_then(|i| venue::fresh(core, &i).map(|_| i))?,
@@ -327,7 +341,7 @@ impl DirCtx {
             net_b,
             quote: vec![qa.clone(), qb],
             usdt: Asset {
-                chain: dir.asset.chain.clone(),
+                chain: usdt_chain,
                 ticker: settlement.map_or(qa, |a| a.ticker),
                 contract: Some(usdt),
             },

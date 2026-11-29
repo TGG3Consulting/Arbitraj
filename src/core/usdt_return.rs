@@ -11,7 +11,7 @@
 //! перегон (relay) и режим «отдельно». Решение 236: перегон возвращает итог (Relayed: ушло, зачислено, газ в USDT) —
 //! затраты возврата входят в итог сделки (deal_return_cost.rs).
 //! Кто вызывает: usdt_return_job.rs (relay, relay_try), usdt_return_retry.rs (relay_try, решение 163), reconcile.rs (separate).
-//! От чего зависит: transfers.rs, net_ready.rs (решение 489: USDT сети, «перечитывается»), engine.rs (адрес USDT), dry.rs, deal_return_cost.rs (Relayed, газ в USDT), settings.
+//! От чего зависит: usdt_chain.rs (сеть возврата — то же правило, что у dirctx.rs), transfers.rs, net_ready.rs (решение 489: USDT сети, «перечитывается»), engine.rs (адрес USDT), dry.rs, deal_return_cost.rs (Relayed, газ в USDT), settings.
 //! Решение 249: «отдельно» биржа → биржа — только если разрешено venue.cex_cex обеих и списком venue.cex_cex_deny
 //! донора (cex_link::pair); иначе этот донор не берётся.
 //! Настройки: usdt_return.mode, usdt_return.low_balance_usd, usdt_return.amount_usd (по площадке), venue.quote_asset;
@@ -59,12 +59,9 @@ pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId) -> Result<Asset, 
             },
         )
         .map_err(|e| e.message)?;
-    let network = if to_dex { to } else { venue };
-    let tag = if from_dex || to_dex {
-        super::chain::tag_of_dex(core, network)?
-    } else {
-        None
-    };
+    // Живой бот 29.11.2026: одно правило сети возврата для перегона и расчёта направления (usdt_chain.rs, dirctx.rs).
+    let (network, tag) = super::usdt_chain::route(core, venue, to)?;
+    let network = &network;
     // Этот путь проводит USDT. Вернуть USDC можно лишь с отдельным подтверждённым обменом.
     let other = core.inner.deps.settings.get_exact(
         "venue.quote_asset",

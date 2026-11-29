@@ -6688,3 +6688,22 @@
    v6 или модуль; размещение — ручное (решение 408).
 4. Infinity с BNB / ETH — после п.2–3: `applies` на InfinityCl / InfinityBin (0x0 ↔ dex.native_wrapped), запись ключа
    и пути Universal Router PancakeSwap (infinity-periphery DeltaResolver: SETTLE / TAKE нативной) своим узлом.
+
+## Биржа ↔ биржа по монете Base: USDT возврата (ветка claude/settle-cexcex-base), 29 ноября 2026
+
+Живой факт (сборка 087153750, «Кандидаты»): USDC xt → bitget, bingx → bybit, bingx → bitget, binance → bitget, bingx → xt
+отказаны «ни одна биржа не сообщила адрес котируемой монеты (USDT) в сети base». Причина по коду: dirctx.rs брал USDT в
+сети монеты (Base), а возврат биржа → биржа (usdt_return::route_asset) — в сети по умолчанию.
+
+- Сделано: core/usdt_chain.rs — одно правило (route / of_dir / return_net) для route_asset и dirctx.rs; DirCtx.usdt и
+  DirCtx.usdt_b у биржи ↔ биржи — в сети возврата (по умолчанию). Направления с DEX и монеты BSC — без изменений.
+  Тест: tests/core_usdt_chain_cexcex_base.rs (справочник BingX 2026-11-21: USDC в BASE есть, USDT в BASE нет).
+- Проверено по коду, правок не требует (USDT здесь — по сети самого актива, у возврата это сеть route_asset):
+  credit_expect.rs, credit_shortfall.rs, venue_ticker.rs (сеть события / переводимого актива), cash_same.rs,
+  settlement_pool.rs, subscribe_assets.rs (только сторона DEX — сеть DEX верна); перегон, «Перегнать», общий возврат
+  группы, повторы (usdt_return_attempt.rs, usdt_transfer_plan.rs, coin_group_flush.rs, usdt_return_quote.rs) — уже через
+  route_asset; перевод монеты — сеть монеты (transfers::network, venue.base_network биржи); profit.rs (бюджет покупки по
+  адресу — только у DEX); deal_gas.rs (газ неудачного вывода — только кошелёк DEX).
+- Остаток: uncapped_recompute_ctx.rs (пересчёт без ядра) кладёт в DirCtx.usdt сеть монеты без адреса у биржи ↔ биржи —
+  поле там не читается для сети (usdt_b = None, адрес None), на расчёт не влияет; правило без ядра не вызвать.
+

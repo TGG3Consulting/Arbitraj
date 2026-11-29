@@ -181,8 +181,7 @@ pub fn refused(ctx: &Ctx, id: &str, a: Address, b: Address) -> Option<String> {
 }
 
 /// Запись в журнал при смене итога (первый итог «есть» — без записи) и причина пустой лесенки для котировки.
-/// Перечитка после «курса нет → есть» отдельно не ставится: пулы с лесенкой перечитываются каждым блоком
-/// (per_block.rs needs, each_block) — следующая голова строит лесенку по новому курсу. Ошибок нет.
+/// Ошибок нет.
 async fn tell(ctx: &Ctx, tokens: &Tokens, id: &str, quote: Address, said: Said) {
     let key: Key = (ctx.place.id, id.to_string(), quote);
     let before = TOLD

@@ -117,14 +117,13 @@ pub async fn load(
     pair: (Address, Address),
     usdt: Address,
     block: u64,
-    rate: super::bin_rate::Rate,
 ) -> GatewayResult<(PoolState, BinMap)> {
     let extra = [(
         pool,
         Bytes::from(ILBPair22::getLBHooksParametersCall {}.abi_encode()),
     )];
     let (mut d, bins, rest) =
-        load_lb::load_with(ctx, tokens, pool, pair, usdt, block, &extra, rate).await?;
+        load_lb::load_with(ctx, tokens, pool, pair, usdt, block, &extra).await?;
     let why = judge(ctx, f, &mut d, rest.first(), block).await?;
     if let Some(w) = &why {
         let msg = format!("{} {pool:#x}: {w}", f.title);

@@ -324,7 +324,6 @@ pub mod invalidated;
 pub mod key;
 pub mod ladder_counter;
 pub(crate) mod stale_singleton;
-pub mod bin_rate;
 pub(crate) mod net_name;
 pub mod lanes;
 pub mod lb20_head;

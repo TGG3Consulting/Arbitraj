@@ -90,7 +90,6 @@ pub async fn load(
     pair: (Address, Address),
     usdt: Address,
     block: u64,
-    rate: super::bin_rate::Rate,
 ) -> GatewayResult<(PoolState, BinMap)> {
     let bad = |what: String| ctx.err(ErrorCode::BadResponse, format!("LB v2.0 {pool}: {what}"));
     let mut all = calls(pool);
@@ -123,7 +122,6 @@ pub async fn load(
         Some(Depth {
             usdt_is_y: usdt == y,
             usdt_decimals: tokens.decimals(ctx, usdt).await?,
-            rate,
         })
     } else {
         None

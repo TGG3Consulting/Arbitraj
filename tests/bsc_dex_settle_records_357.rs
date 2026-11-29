@@ -209,7 +209,7 @@ async fn lb_two_bins_one_swap_held_then_once() {
     t.remember_decimals(x, d("decimalsX"));
     t.remember_decimals(y, d("decimalsY"));
     let pair = (x.min(y), x.max(y));
-    let (state, bins) = load_lb::load(&c, &t, a, pair, y, probe.block, arb::venues::bsc_dex::pools::bin_rate::Rate::Same)
+    let (state, bins) = load_lb::load(&c, &t, a, pair, y, probe.block)
         .await
         .unwrap();
     let mut e: Entry = native_common::entry("lb_v21", None);

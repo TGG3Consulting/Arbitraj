@@ -44,7 +44,6 @@ use crate::gateway::errors::GatewayResult;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
-use super::bin_rate::Rate;
 use super::bins::BinMap;
 use super::group::Msg;
 use super::listen::Pools;
@@ -123,13 +122,6 @@ pub fn check(ctx: &Ctx, e: &Entry, usdt_decimals: Option<u8>) -> bool {
 
 /// Итог проверки с причиной «не считается» (см. Verdict). Принимает: как check. Ошибок нет.
 pub fn verdict(ctx: &Ctx, e: &Entry, usdt_decimals: Option<u8>) -> Verdict {
-    verdict_rated(ctx, e, usdt_decimals, Rate::Same)
-}
-
-/// Как verdict, с курсом встречного к расчётной монете (bin_rate.rs): стоимость сторон — в расчётной монете, как
-/// порог dex.bin_depth_usd. Курса нет — проверка не считается (Unknown с причиной), пул не перечитывается на каждом
-/// событии. Ошибок нет.
-pub fn verdict_rated(ctx: &Ctx, e: &Entry, usdt_decimals: Option<u8>, rate: Rate) -> Verdict {
     let Some(bins) = e.bins.as_ref() else {
         return Verdict::Keep;
     };
@@ -163,13 +155,9 @@ pub fn verdict_rated(ctx: &Ctx, e: &Entry, usdt_decimals: Option<u8>, rate: Rate
             e.usdt
         ));
     };
-    if let Rate::Unknown(why) = &rate {
-        return Verdict::Unknown(why.clone());
-    }
     let d = Depth {
         usdt_is_y,
         usdt_decimals,
-        rate,
     };
     match sides(ctx, bins, active, &d) {
         Ok(s) if short(&s, limit, pct) => Verdict::Reread,
@@ -190,8 +178,7 @@ pub async fn after(
     let Some(e) = p.reg.get(r) else {
         return Ok(());
     };
-    let rate = super::bin_rate::now(&p.ctx, &p.tokens, &p.reg, e.usdt);
-    match verdict_rated(&p.ctx, &e, p.tokens.decimals_known(e.usdt), rate) {
+    match verdict(&p.ctx, &e, p.tokens.decimals_known(e.usdt)) {
         Verdict::Keep => return Ok(()),
         Verdict::Unknown(why) => {
             // Ревью 332 (Н2): не молча — пул может остаться «мелким»; не чаще log.bin_reread_interval_s на пул.

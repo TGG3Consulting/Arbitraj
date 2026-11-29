@@ -33,6 +33,8 @@ pub struct Retry {
     held: HashMap<PoolRef, (u64, u64)>,
     /// Пулы, сверка которых не выполнилась (см. шапку, «Пропущенные пулы»).
     missed: HashSet<PoolRef>,
+    /// Память shallow_skip для side_ready цикла (check/quoter_side.rs SkipMemo) — живёт вместе с повторами цикла.
+    pub skip: super::quoter_side::SkipMemo,
 }
 
 impl Retry {

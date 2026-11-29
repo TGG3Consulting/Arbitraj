@@ -34,11 +34,16 @@ impl Fresh {
     /// Решение 310: способ чтения достоверности (dex.check_due_read_only) читается один раз на вызов.
     pub fn due(&self, p: &Pools, again: impl Fn(&PoolRef) -> bool) -> Vec<PoolRef> {
         let ro = read_only(p);
+        // Задача settle-base-quoter2: сначала дешёвый отбор (не проверен или `again`), потом достоверность — только у
+        // отобранных. Раньше достоверность читалась у КАЖДОГО пула реестра на каждом вызове, а при
+        // dex.check_due_read_only ≠ да — через update (отметка пула для фонового графа и рост версии реестра на каждый
+        // пул). С «пул готов» при возврате достоверности (progress.rs restored, ee7cc69ea) due() зовётся на каждый такой
+        // возврат во всех циклах проверок. Набор итога тот же.
         p.reg
             .refs()
             .into_iter()
-            .filter(|r| valid(p, r, ro))
             .filter(|r| !self.seen.contains(r) || again(r))
+            .filter(|r| valid(p, r, ro))
             .collect()
     }
 

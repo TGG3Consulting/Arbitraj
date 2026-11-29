@@ -149,7 +149,7 @@ async fn due_now(p: &Pools, fresh: &mut Fresh, nb: &mut Retry, first: &mut Optio
     let due = fresh.due(p, |r| {
         nb.missed(r)
             || hook_measured(p, r)
-            || (!nb.waits(p, r) && super::quoter_side::side_ready(p, r))
+            || (!nb.waits(p, r) && super::quoter_side::side_ready_memo(p, r, Some(&nb.skip)))
     });
     let list = quoter_order::order(p, due);
     for chunk in list.chunks(parallel(p)) {

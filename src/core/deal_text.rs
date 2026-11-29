@@ -94,7 +94,7 @@ fn closed_result(d: &Deal, why: &str, ceil: Option<&Ceiling>) -> String {
     };
     if let Some(r) = return_line(d) {
         // Аудит rest_02, п. 10: возврат выручки — только в валюте учёта (settlement::direct_return), денежный круг
-        // другой расчётной монеты возврата не имеет (usdt_return_deal::prepare).
+        // другой расчётной монеты возврата не имеет (решение о возврате — usdt_return_deal.rs).
         m = m.kv(
             &format!("Возврат {}", crate::settings::evm_profiles::LEDGER_QUOTE),
             r,

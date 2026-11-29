@@ -207,7 +207,7 @@ pub(super) async fn calculate<S: Source>(
         ),
         "ядро",
     ));
-    // Живые цены всех валют затрат (BNB, промежуточные монеты шагов маршрута — решение 52).
+    // Живые цены всех валют затрат (монета газа сети, промежуточные монеты шагов маршрута — решение 52).
     // Цены нужны обязательно для затрат, которые вычитаются; затраты «в цене» — только для показа.
     let must: Vec<Cost> = lines
         .iter()
@@ -219,7 +219,7 @@ pub(super) async fn calculate<S: Source>(
     let mut costs = vec![];
     let mut costs_usdt = Decimal::ZERO;
     for (c, stage) in lines {
-        // Газ в BNB у сделки с BNB — затрата, а не количество (решение 62, convert::in_coin).
+        // Газ в монете газа у сделки с этой же монетой — затрата, а не количество (решение 62, convert::in_coin).
         // Остаток от шага (решение 66) уже вне выручки — только показ.
         let in_qty =
             (convert::in_coin(&c, &coin) && stage != "B") || c.kind == CostKind::StepRemainder;

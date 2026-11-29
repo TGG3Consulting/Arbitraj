@@ -42,13 +42,20 @@ pub struct Plan {
     pub unknown: Vec<String>,
 }
 
-/// Тикер → адреса по справочнику (показной тикер и тикеры площадок; монеты без адреса не участвуют). Ошибок нет.
+/// Тикер → адреса по справочнику (показной тикер и тикеры площадок; монеты без адреса и монеты другой сети — Asset.chain
+/// задана — не участвуют). Ошибок нет.
 pub fn addresses_by_ticker(coins: &[CoinEntry]) -> BTreeMap<String, BTreeSet<Address>> {
     let mut m: BTreeMap<String, BTreeSet<Address>> = BTreeMap::new();
     for c in coins {
         let Some(a) = c.asset.contract else {
             continue;
         };
+        // Аудит rest_02, п. 0г (как coin_alias_sync.rs, решение 487): старые значения по тикеру — эпохи одной сети
+        // (BSC); монета другой сети (Base, Ethereum) их не наследует и не делает тикер «неоднозначным» / «однозначным»
+        // чужим адресом (иначе настройка BSC ушла бы на адрес Base без суффикса сети).
+        if c.asset.chain.is_some() {
+            continue;
+        }
         m.entry(c.asset.ticker.clone()).or_default().insert(a);
         for p in &c.presence {
             m.entry(p.ticker.clone()).or_default().insert(a);

@@ -14,10 +14,13 @@
 //! неизменных за процесс данных; единственный переход «записи нет → есть» случается, когда справочник впервые видит
 //! тикер биржи для (сеть, адрес), — до этого сделки этой монеты на этой бирже нет (сделка строится по присутствию
 //! монеты на бирже в справочнике). Взятие и снятие замка — одна и та же охрана (Arc замка), ключ при снятии не
-//! пересчитывается. В шаге 1 карту никто не пополняет (биржи отдают адрес только сети venue.bsc_network) — ключ всегда
-//! CoinKey::of, поведение побайтно прежнее. Пополнять — справочник в шаге 3 (remember_saved до публикации справочника).
+//! пересчитывается. Пополняет карту пересборка справочника (core/coin_account_fill.rs, вызов из rebuild.rs ДО
+//! публикации справочника и карты тикеров): каждое присутствие монеты с адресом на бирже — (биржа, сеть, адрес) → тикер
+//! биржи (аудит rest_02, п. 0: раньше remember никто не звал, и сделки одного тикера биржи в разных сетях шли с разными
+//! ключами при одном остатке).
 //! Кто вызывает: core/credit_lock.rs, core/sell_turn.rs, core/remain_others.rs, core/credit_rest_park.rs,
-//! core/balance_sell_check.rs; load — core/engine.rs (запуск); remember — справочник (шаг 3) и тесты.
+//! core/balance_sell_check.rs, core/coin_counter_net.rs; load — core/engine.rs (запуск); remember — coin_account_fill.rs
+//! (пересборка справочника) и тесты.
 //! От чего зависит: coin_key.rs, chain.rs, persist.rs, core/types, engine.rs.
 //! Настройки: dex.chain (через chain.rs, при запуске).
 
@@ -74,6 +77,12 @@ pub async fn remember_saved(core: &Core, e: &Entry) {
     if !remember(&e.venue, &e.chain, e.address, &e.ticker) {
         return;
     }
+    save(core, e).await;
+}
+
+/// Что делает: запись карты — в учёт ядра (core_state, вид KIND). Принимает: ядро, запись. Ошибок нет: сбой базы —
+/// журнал core.coin_account (ключ в памяти уже есть).
+pub async fn save(core: &Core, e: &Entry) {
     let id = format!("{}:{}:{:#x}", e.venue.0, e.chain, e.address);
     if let Err(err) = super::persist::save(&core.inner.deps.db, KIND, &id, e).await {
         let m = format!("Монета биржи {id} → {} не записана в учёт: {err}", e.ticker);
@@ -109,6 +118,12 @@ pub async fn load(core: &Core) {
     if let Ok(c) = super::chain::dex_chain(&core.inner.deps.settings, &dex) {
         let _ = DEFAULT.set(c);
     }
+}
+
+/// Что делает: сеть монет без сети за этот процесс (шапка; заполнение карты — coin_account_fill.rs). Принимает: ничего.
+/// Возвращает: сеть; None — load ещё не прошёл или сеть по умолчанию не определена. Ошибок нет.
+pub fn default_chain() -> Option<ChainId> {
+    DEFAULT.get().cloned()
 }
 
 /// Что делает: ключ монеты на счёте площадки (шапка). Принимает: площадку, монету. Возвращает: ключ. Ошибок нет.

@@ -48,7 +48,7 @@ pub struct Plan {
 pub fn plan(ctx: &Ctx, id: &str) -> GatewayResult<Option<Plan>> {
     let budget = match ctx.dex_int(SETTING, id) {
         Ok(v) => v,
-        Err(e) if e.code == ErrorCode::NotConfigured && e.setting.as_deref() == Some(SETTING) => {
+        Err(e) if e.code == ErrorCode::NotConfigured => {
             return Ok(None);
         }
         Err(e) => return Err(e),

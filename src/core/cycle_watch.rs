@@ -183,13 +183,15 @@ async fn dry(core: &Core, k: &str, plan: CyclePlan) {
     };
     let text = match &r {
         Ok(x) if x.ok => format!(
-            "Сухой режим: цикл {} прошёл бы — вход {}, граница {}, по симуляции {} ({}), чистая ≈ {} USDT",
+            "Сухой режим: цикл {} прошёл бы — вход {}, граница {}, по симуляции {} ({}), чистая ≈ {} {}",
             plan.cycle.base_ticker,
             plan.input,
             plan.min_out,
             x.sim_out.map(|o| o.to_string()).unwrap_or_default(),
             x.form.clone().unwrap_or_default(),
-            plan.profit_usd.round_dp(4)
+            plan.profit_usd.round_dp(4),
+            // Аудит Base/Ethereum: монета кассы сети площадки цикла.
+            super::quote_unit::of(core, &plan.cycle.venue)
         ),
         Ok(x) => format!(
             "Сухой режим: цикл {} не прошёл бы — {}",

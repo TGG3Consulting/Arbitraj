@@ -38,8 +38,10 @@ pub async fn parts(core: &Core, deal: &mut Deal) -> Vec<(VenueId, Decimal)> {
         }
         if human > Decimal::ZERO {
             let sum: Decimal = out.iter().map(|p| p.1).sum();
+            // Аудит Base/Ethereum: монета площадки, где выручка человека (quote_unit.rs).
+            let unit = super::quote_unit::of(core, &deal.at);
             deal.note(format!(
-                "Сделка {}: выручку человека {human} USDT бот не перегоняет ({why}); перегоняется выручка продаж бота {sum} USDT по частям (решения 224, 227)",
+                "Сделка {}: выручку человека {human} {unit} бот не перегоняет ({why}); перегоняется выручка продаж бота {sum} по частям (решения 224, 227)",
                 deal.id
             ));
         }

@@ -38,11 +38,13 @@ impl Core {
             .dex_dry_cycle(req, executor)
             .await
             .map_err(|e| e.message)?;
+        // Аудит Base/Ethereum: монета кассы сети площадки цикла (курс base_usdt адаптера).
+        let cash = super::quote_unit::of(self, &cycle.venue);
         r.notes.insert(
             0,
             format!(
-                "план ядра: бюджет {} USDT, у кошелька {} {}, вход {}, ожидаемо {}, затраты {} (в базовой), граница {}, \
-                 чистая {} ≈ {} USDT",
+                "план ядра: бюджет {} {cash}, у кошелька {} {}, вход {}, ожидаемо {}, затраты {} (в базовой), граница {}, \
+                 чистая {} ≈ {} {cash}",
                 plan.budget_usd.round_dp(4),
                 plan.wallet_base,
                 cycle.base_ticker,

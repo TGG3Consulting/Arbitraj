@@ -279,7 +279,7 @@ async fn cancelled_equals_normal_path() {
         tip_bnb: None,
         cancels: vec![h],
     };
-    let tr = cycle_steps::trade_request(&req());
+    let tr = cycle_steps::trade_request(&c, &req());
     let normal = result::by(
         result::result(&c, tr, d, W1, (B1, B1), (DEC, DEC), &[]),
         BY_CYCLE_EXECUTOR,

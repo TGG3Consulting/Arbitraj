@@ -15,8 +15,8 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::future::Future;
 
-pub(super) const KIND: &str = "settlement_action";
-pub(super) const LEGACY: &str = "base_settlement_action";
+pub(crate) const KIND: &str = "settlement_action";
+pub(crate) const LEGACY: &str = "base_settlement_action";
 
 /// Действительный запрос к площадке, отдельный для ордера и вывода.
 #[derive(Clone, Serialize, Deserialize)]

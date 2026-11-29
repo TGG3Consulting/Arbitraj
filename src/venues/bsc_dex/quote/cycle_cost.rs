@@ -157,7 +157,8 @@ pub async fn quote(
     // Тигран 09.11 (согласовано): газ отдельной транзакции перевода чаевых (send/tip_gas.rs, та же цена газа). Чаевые и
     // их газ — только у формы, которая их шлёт: исполнитель (одна транзакция); бандл свопов — нет (план = факт).
     let with_tip = matches!(form, Form::Executor(_));
-    let (tip, tip_gas) = cycle_steps::plan_tip(ctx, wei, with_tip).await?;
+    // Аудит 28.11.2026 (F): газ перевода чаевых — с надбавкой OP Stack его транзакции (у BSC — 0).
+    let (tip, tip_gas) = cycle_steps::plan_tip_extra(ctx, &fees, wei, with_tip).await?;
     let cost_bnb = num::to_decimal(gas, num::BNB_DECIMALS).ok_or_else(bad)? + tip + tip_gas;
     let r = paid_rates(q, base, cost_bnb, r)?;
     let cost_base = cost_bnb * r.bnb_in_base;

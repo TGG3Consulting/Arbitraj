@@ -165,7 +165,7 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
                     job.from.0,
                     job.to.0,
                     r.credited,
-                    r.tail()
+                    r.tail(&super::quote_unit::of(core, &job.from))
                 );
                 commit(core, &job.deal, |d| {
                     d.note(note);

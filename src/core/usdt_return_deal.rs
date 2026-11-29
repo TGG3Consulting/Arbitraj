@@ -49,7 +49,9 @@ pub fn wanted(core: &Core, deal: &Deal) -> bool {
 /// Принимает: ядро, сделку. Возвращает: перегоны — запустить после сохранения; пусто — возврат не нужен или уже решён.
 /// Ошибок нет: сбой — страховка.
 pub async fn prepare(core: &Core, deal: &mut Deal) -> Vec<Job> {
+    // Позиция остатка круга Base (settlement_rest.rs) — деньги круга остаются на своих счетах, возврата нет.
     if deal.plan.get(super::settlement_cycle::FIELD).is_some()
+        || deal.plan.get(super::settlement_rest::OF).is_some()
         || deal.usdt_return.is_some()
         || !wanted(core, deal)
     {
@@ -113,9 +115,13 @@ pub(super) async fn start_parts(
         } else {
             String::new()
         };
+        // Аудит Base/Ethereum: монета площадки, откуда возврат (quote_unit.rs).
         let text = format!(
-            "Сделка {}: возврат USDT {amount}: {} → {} начат{of}",
-            deal.id, from.0, to.0
+            "Сделка {}: возврат {} {amount}: {} → {} начат{of}",
+            deal.id,
+            super::quote_unit::of(core, &from),
+            from.0,
+            to.0
         );
         deal.note(text.clone());
         core.inner
@@ -172,8 +178,9 @@ async fn single(core: &Core, deal: &mut Deal) -> Option<(VenueId, Decimal)> {
         }
         let human = amount - bot;
         if human > Decimal::ZERO {
+            let unit = super::quote_unit::of(core, &from);
             deal.note(format!(
-                "Сделка {}: выручку человека {human} USDT бот не перегоняет ({why}); перегоняется выручка продаж бота {bot} USDT (решение 224)",
+                "Сделка {}: выручку человека {human} {unit} бот не перегоняет ({why}); перегоняется выручка продаж бота {bot} {unit} (решение 224)",
                 deal.id
             ));
         }

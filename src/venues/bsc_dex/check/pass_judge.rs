@@ -15,10 +15,10 @@
 //! крючка, селектор функции крючка, HookCallFailed). Запись узла tests/data/executor_v3_live_2026-11-17: откаты крючков
 //! 0xddc53a1a… и 0x70201397… — селектор 0x90bfb865, details = HookCallFailed() 0xa9e35b2f (тест
 //! tests/bsc_dex_pool_pass_401.rs).
-//! Узел BSC отдаёт данные отката шага eth_simulateV1 в тексте error.message («execution reverted: 0x…»), returnData
-//! пуст (та же запись) — данные берутся из текста, иначе из returnData.
+//! Данные отката шага — check/revert_data.rs: error.data (op-geth Base, geth Ethereum), иначе hex в тексте
+//! error.message (узел BSC: «execution reverted: 0x…», returnData пуст — та же запись), иначе returnData.
 //! Кто вызывает: check/pass_probe.rs, exec/executor/pool_pass.rs (on_sim), тесты.
-//! От чего зависит: check/{simulate, probe_calls}.rs, exec/executor/abi.rs (возврат execute).
+//! От чего зависит: check/{simulate, probe_calls, revert_data}.rs, exec/executor/abi.rs (возврат execute).
 //! Настройки: нет (допуск dex.quoter_max_diff_pct передаёт вызывающий).
 
 use alloy::sol_types::{Revert, SolCall, SolError};
@@ -54,15 +54,10 @@ pub enum Outcome {
     Unchecked(String),
 }
 
-/// Данные отката шага: hex из текста «execution reverted: 0x…» (узел BSC), иначе returnData. None — нет. Ошибок нет.
+/// Данные отката шага — общая функция check/revert_data.rs (error.data → hex в error.message → returnData).
+/// None — нет. Ошибок нет.
 pub fn revert_data(r: &CallResult) -> Option<Bytes> {
-    let msg = r.error.as_ref().map(|e| e.message.as_str()).unwrap_or("");
-    if let Some(i) = msg.find("0x")
-        && let Ok(b) = alloy_primitives::hex::decode(msg[i + 2..].trim())
-    {
-        return Some(Bytes::from(b));
-    }
-    (!r.return_data.is_empty()).then(|| r.return_data.clone())
+    super::revert_data::of(r)
 }
 
 /// Откат «срок транзакции вышел» — не итог пула: check/probe_calls.rs late (Universal Router, `require(…, "deadline")`

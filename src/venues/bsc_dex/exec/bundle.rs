@@ -197,7 +197,10 @@ pub async fn build(
         if bundle_native::group_wrap(ctx, &[leg])? != super::native::Wrap::None {
             return Err(ctx.err(
                 ErrorCode::NoRoute,
-                "нога форка с нативной монетой BNB — обёртки WBNB у роутера форка нет, бандл не собирается",
+                format!(
+                    "нога форка с нативной монетой {} — обёртки dex.native_wrapped у роутера форка нет, бандл не собирается",
+                    super::super::place_label::native(ctx)
+                ),
             ));
         }
         let (router, _) = fork_router(ctx, leg)?;

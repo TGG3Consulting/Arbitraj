@@ -47,7 +47,7 @@ pub async fn check(ctx: &Ctx) -> Result<String, String> {
         .map_err(|e| e.message)?;
     let b = block.ok_or("узел не отдал последний блок (eth_getBlockByNumber latest = null)")?;
     let number = b.number.to::<u64>();
-    let t = super::node::block_ms::millis(b.timestamp.to::<u64>(), b.mix_hash);
+    let t = super::node::block_ms::millis_for(ctx, b.timestamp.to::<u64>(), b.mix_hash);
     let age = head_age::age_ms(t);
     let secs = rust_decimal::Decimal::new(age, 3).round_dp(1);
     let shown = format!("блок {number} создан {secs} с назад");

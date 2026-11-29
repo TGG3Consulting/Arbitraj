@@ -104,17 +104,14 @@ impl Venue for BscDex {
 
     /// Решение 352: эпоха котировки DEX (signal_epoch.rs). Ошибок нет.
     fn signal_epoch(&self, asset: &Asset) -> Option<String> {
-        if super::dexalot::routing::available(&self.p,asset) || super::airswap::routing::available(&self.p) || self.p.textile.has(asset) || self.p.zeroex.has(asset) || [Side::Buy,Side::Sell].into_iter().any(|s|super::tokenlon::routing::available(&self.p,asset,s)) { return None; }
+        // Аудит 28.11.2026 (rest_18, E): тот же список источников книги / RFQ, что у rate_bound и quote_fills.
+        if super::rfq_active::active(&self.p, asset, None) { return None; }
         super::signal_epoch::of(&self.p, asset)
     }
 
     /// Решение 372: строгий верх курса стороны DEX без котировок (quote/bound.rs). Ошибок нет.
     fn rate_bound(&self, asset: &Asset, side: Side) -> crate::gateway::rate_bound::RateBound {
-        if super::dexalot::routing::available(&self.p,asset) || super::airswap::routing::available(&self.p) || self.p.textile.has(asset) || self.p.zeroex.has(asset) || super::hashflow::enabled(&self.p.ctx) || super::tokenlon::routing::available(&self.p,asset,side) || super::native_rfq::routing::available(&self.p,asset,side) || super::gladius::routing::available(&self.p,asset,side) || super::raindex::routing::available(&self.p,asset,side) || super::epsilon::routing::available(&self.p,asset)
-            || super::hanji::routing::active(&self.p)
-            || self.p.ctx.flag("pancakex.trading").unwrap_or(false)
-            || super::ryze::routing::active(&self.p)
-            || super::fermi::routing::active(&self.p)
+        if super::rfq_active::active(&self.p, asset, Some(side))
         {
             return crate::gateway::rate_bound::RateBound::na(
                 "rfq",
@@ -283,11 +280,7 @@ impl Venue for BscDex {
         if crate::gateway::quote_stage::settlement() {
             return self.quote(asset, side, qty).await.map(|q| q.fillable_qty);
         }
-        if super::dexalot::routing::available(&self.p,asset) || super::airswap::routing::available(&self.p) || self.p.textile.has(asset) || self.p.zeroex.has(asset) || super::hashflow::enabled(&self.p.ctx) || super::tokenlon::routing::available(&self.p,asset,side) || super::native_rfq::routing::available(&self.p,asset,side) || super::gladius::routing::available(&self.p,asset,side) || super::raindex::routing::available(&self.p,asset,side) || super::epsilon::routing::available(&self.p,asset)
-            || super::hanji::routing::active(&self.p)
-            || self.p.ctx.flag("pancakex.trading").unwrap_or(false)
-            || super::ryze::routing::active(&self.p)
-            || super::fermi::routing::active(&self.p)
+        if super::rfq_active::active(&self.p, asset, Some(side))
             || (crate::gateway::quote_stage::is_final()
                 && self.p.ctx.flag("exec.via_kyber").unwrap_or(false))
         {

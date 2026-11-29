@@ -200,6 +200,7 @@ async fn collect_rejects_reverted_step() {
         error: Some(CallError {
             code: -32000,
             message: "execution reverted".into(),
+            data: None,
         }),
         logs: Vec::new(),
     };

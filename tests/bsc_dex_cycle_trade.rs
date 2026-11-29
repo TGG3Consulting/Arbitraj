@@ -7,7 +7,8 @@
 //! формы: исполнитель → бандл (все каналы бандловые) → отказ с причинами обеих; (4) граница ядра у бандла — на
 //! последнем хопе последнего участка; (5) курсы по пулам записи; (6) порог чистой прибыли после симуляции; (7) запрос
 //! свопа «базовая → базовая» в формате ядра; (8) память причин ядра (core/cycle_state.rs); (9) форма «бандл» — без
-//! чаевых в проверке после симуляции (Тигран 09.11: согласовано, план = факт).
+//! чаевых в проверке после симуляции (Тигран 09.11: согласовано, план = факт); (10) аудит 28.11.2026: оплаченный approve
+//! вне проверки прибыли у типа 2 как у BSC, бандл не выбирается при модели газа типа 2.
 //! Факт сделки по живой квитанции — тест с #[ignore] (записи нет, что записать — tests/README.md).
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::{quote::{cycle_legs, cycle_cost}, exec::{cycle_steps, cycle_gate,
@@ -150,7 +151,12 @@ async fn legs_follow_signal_hops_and_reject_broken_cycles() {
         .await
         .err()
         .expect("нативный BNB внутри цикла");
-    assert!(e.message.contains("нативный BNB"), "{}", e.message);
+    // Аудит 28.11.2026: подпись — dex.native_ticker площадки (place_label.rs), а не зашитое «BNB».
+    assert!(
+        e.message.contains("внутри цикла в v1 не исполняется"),
+        "{}",
+        e.message
+    );
 }
 
 #[tokio::test]
@@ -349,7 +355,7 @@ async fn trade_request_is_base_for_base_at_boundary() {
         input: Decimal::new(200, 0),
         min_out: Decimal::new(201, 0),
     };
-    let t = cycle_steps::trade_request(&req);
+    let t = cycle_steps::trade_request(&p.ctx, &req);
     assert_eq!((t.side, t.qty), (Side::Sell, Decimal::new(200, 0)));
     assert_eq!(t.asset.contract, Some(USDT));
     assert_eq!(t.worst_price, Decimal::new(201, 0) / Decimal::new(200, 0));
@@ -493,4 +499,54 @@ async fn signal_input_is_optimum_within_probe_bound() {
         let pt = cycle::eval(&q.ctx, &legs, x).unwrap();
         assert!(gain(&best) >= gain(&pt), "оптимум не хуже входа {x}");
     }
+}
+
+/// Аудит 28.11.2026 (A): уже оплаченный approve в проверку прибыли цикла не входит ни у одной модели газа — счёт типа 2
+/// (Base, Ethereum: Bill::Type2, extra — только надбавка самого свопа) при том же газе даёт ту же чистую прибыль, что
+/// legacy BSC (Bill::Flat): exec/cycle_exec.rs больше не прибавляет оплаченный approve к extra.
+#[tokio::test]
+async fn paid_approve_not_in_profit_type2_equals_bsc() {
+    let p = parts().await;
+    set(&p, "dex_dex.min_profit_usd", json!("0.5")).await;
+    let r = Rates {
+        base_usdt: Decimal::ONE,
+        bnb_usdt: Decimal::new(600, 0),
+        bnb_in_base: Decimal::new(600, 0),
+    };
+    let io = (Decimal::new(101, 0), Decimal::new(100, 0));
+    let gwei = U256::from(1_000_000_000u64);
+    let flat = Bill::Flat {
+        units: 300_000,
+        wei: gwei,
+    };
+    let type2 = Bill::Type2 {
+        units: 300_000,
+        base: gwei,
+        tip: 0,
+        extra: U256::ZERO,
+    };
+    let bsc = cycle_steps::net_check(&p.ctx, io, &flat, &r, false)
+        .await
+        .unwrap();
+    let base = cycle_steps::net_check(&p.ctx, io, &type2, &r, false)
+        .await
+        .unwrap();
+    // Газ 0,0003 × 600 = 0,18 — чистая 0,82 у обеих моделей, порог 0,5 пройден.
+    assert_eq!(bsc, Decimal::new(82, 2));
+    assert_eq!(base, bsc);
+}
+
+/// Аудит 28.11.2026 (B): бандл подписывается только legacy-ценой — при модели газа типа 2 (dex.gas_mode =
+/// op_stack_eip1559, Base) форма «бандл» цикла не выбирается (quote/graph_exec.rs bundle_gas_ok), а не отказывает уже
+/// после занятия очереди в exec/bundle_send.rs. Не задана — как раньше (бандл).
+#[tokio::test]
+async fn bundle_form_refused_for_type2_gas_mode() {
+    let p = parts().await;
+    let q = p.quoting();
+    let legs = cycle_legs::now(&q, &signal(&p)).await.unwrap();
+    route_common::channel(&p, "club48", "bundle").await;
+    assert_eq!(cycle_gate::form(&q.ctx, &legs).unwrap(), Form::Bundle);
+    set(&p, "dex.gas_mode", json!("op_stack_eip1559")).await;
+    assert!(arb::venues::bsc_dex::quote::graph_exec::bundle_gas_ok(&q.ctx).is_err());
+    assert!(!matches!(cycle_gate::form(&q.ctx, &legs), Ok(Form::Bundle)));
 }

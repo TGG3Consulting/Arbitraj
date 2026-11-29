@@ -328,7 +328,6 @@ pub mod integral_fee;
 pub mod invalidated;
 pub mod key;
 pub mod kind_chain;
-pub(super) mod net_label;
 pub mod ladder_counter;
 pub(crate) mod stale_singleton;
 pub mod ladder_wake;

@@ -9,7 +9,7 @@
 //! От чего зависит: ctx.rs (адрес с ключом, журнал).
 //! Настройки: bsc.node_http_url, bsc.node_ws_url, bsc.node_http_url_backup, bsc.node_ws_url_backup,
 //! bsc.node_backup_hold_s (вся система + площадка DEX, решение 435). Секреты: bsc.node_http_key, bsc.node_ws_key, bsc.node_http_key_backup,
-//! bsc.node_ws_key_backup.
+//! bsc.node_ws_key_backup; у площадки DEX — свои «<имя>.<площадка>» (NODE_KEYS, venue_key; аудит settle-node п. 3).
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -21,6 +21,23 @@ use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
+
+/// Секреты ключей провайдера узла (основной и резервный, HTTP и WebSocket). Аудит settle-node п. 3: у каждой площадки
+/// DEX может быть свой — «<имя>.<площадка>» (venue_key); не введён — прежнее общее имя (обратная совместимость для BSC и
+/// текущих настроек). Подстановка — ctx_url.rs with_key; список для интерфейса — api/secrets.rs known.
+pub const NODE_KEYS: [&str; 4] = [
+    "bsc.node_http_key",
+    "bsc.node_ws_key",
+    "bsc.node_http_key_backup",
+    "bsc.node_ws_key_backup",
+];
+
+/// Что делает: имя секрета ключа узла площадки — «<имя>.<площадка>» (например bsc.node_http_key.base_dex). Разделитель —
+/// точка: «@» в имени секрета не допускает проверка имени (secrets/vault.rs change). Принимает: общее имя, id площадки.
+/// Возвращает: имя секрета площадки. Ошибок нет.
+pub fn venue_key(base: &str, venue: &str) -> String {
+    format!("{base}.{venue}")
+}
 
 /// Вид связи с узлом.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -129,7 +146,8 @@ impl Failover {
         };
         if fresh {
             let msg = format!(
-                "Основной узел BSC ({}) не ответил: {why} — запросы идут на резервный (bsc.node_backup_hold_s)",
+                "Основной узел {} ({}) не ответил: {why} — запросы идут на резервный (bsc.node_backup_hold_s)",
+                ctx.net_label(),
                 link.title()
             );
             ctx.log(Level::Warn, "venue.node", msg, None).await;
@@ -144,7 +162,11 @@ impl Failover {
             .unwrap_or_else(|p| p.into_inner())
             .take();
         if was.is_some() {
-            let msg = format!("Основной узел BSC ({}) снова отвечает", link.title());
+            let msg = format!(
+                "Основной узел {} ({}) снова отвечает",
+                ctx.net_label(),
+                link.title()
+            );
             ctx.log(Level::Info, "venue.node", msg, None).await;
         }
     }

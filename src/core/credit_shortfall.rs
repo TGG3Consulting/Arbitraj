@@ -48,11 +48,22 @@ pub async fn check(
     proof: Option<CreditProof<'_>>,
     pinned: Option<super::settlement_unit::UnitRatio>,
 ) {
-    // Решение 430: USDT сети монеты.
+    // Решение 430: USDT сети монеты. Аудит Base/Ethereum: и расчётная монета площадки DEX сети монеты
+    // (dex.settlement_contract — USDC денежного круга Base, переводится тем же путём через transfers::send_settlement):
+    // недостача по ней не уводит её в чёрный список.
+    let settle = super::chain::dex_of_asset(core, asset)
+        .ok()
+        .and_then(|d| {
+            super::settlement_market::configured(core, &d)
+                .ok()
+                .flatten()
+        })
+        .and_then(|a| a.contract);
     if super::registry_chains::usdt_of(core, asset.chain.as_ref())
         .ok()
         .as_ref()
         == asset.contract.as_ref()
+        || (settle.is_some() && settle == asset.contract)
     {
         return;
     }

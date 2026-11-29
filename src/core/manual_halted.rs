@@ -12,7 +12,7 @@
 //! Кто вызывает: core/commands.rs (команды SellHalted, SellHaltedReturn, SoldManually), manual.rs (sell_now), manual_return.rs.
 //! От чего зависит: deal.rs, ledger.rs, sell.rs, manual.rs, manual_wait.rs (решение 405: ожидание окончания сделок монеты), native.rs, to_trading.rs, deps.rs (шлюз — балансы),
 //! manual_sold_check.rs (проверка ввода «Продано вручную», решение 236, дополнение п. 3).
-//! Настройки: risk.min_bnb_balance — через native.rs (BNB на DEX — сверх резерва на газ, решение 62);
+//! Настройки: risk.min_bnb_balance — через native.rs (газовая монета на DEX — сверх резерва на газ, решение 62);
 //! manual.sold_max_over_pct — через manual_sold_check.rs.
 
 use std::str::FromStr;
@@ -277,8 +277,10 @@ pub async fn sold_manually(
     deal.qty += rest;
     super::credit_fact::set_rest(&mut deal, Decimal::ZERO);
     deal.proceeds += got;
+    // Аудит Base/Ethereum: ввод человека — в монете площадки, где были монеты (вопрос кнопки — manual_rows::sold).
+    let unit = super::quote_unit::of(core, &deal.at);
     deal.note(format!(
-        "Продано вручную ({who}): {} {ticker}, выручка человека {got} USDT (ввод) + выручка продаж бота {bot} USDT = {} USDT; газ и комиссия ручной продажи в итог не входят",
+        "Продано вручную ({who}): {} {ticker}, выручка человека {got} {unit} (ввод) + выручка продаж бота {bot} USDT = {} USDT; газ и комиссия ручной продажи в итог не входят",
         deal.qty, deal.proceeds
     ));
     if let Some(c) = &checked {
@@ -297,12 +299,12 @@ pub async fn sold_manually(
     // Шестое ревью (С-2): ответ — по фактическому шагу сделки.
     if deal.step != Step::Closed {
         return Ok(format!(
-            "Сделка {deal_id}: выручка {got} USDT записана, сделка не закрыта (шаг {:?}) — см. хронологию{tail}",
+            "Сделка {deal_id}: выручка {got} {unit} записана, сделка не закрыта (шаг {:?}) — см. хронологию{tail}",
             deal.step
         ));
     }
     Ok(format!(
-        "Сделка {deal_id} закрыта: ваша выручка {got} USDT + выручка бота {bot} USDT − вложено {} − затраты {} = итог {} USDT{tail}",
+        "Сделка {deal_id} закрыта: ваша выручка {got} {unit} + выручка бота {bot} USDT − вложено {} − затраты {} = итог {} USDT{tail}",
         deal.invested.round_dp(4),
         deal.spent.round_dp(4),
         deal.result_usd.unwrap_or_default().round_dp(4)

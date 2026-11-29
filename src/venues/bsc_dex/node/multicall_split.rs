@@ -7,14 +7,15 @@
 //! ограничивает (одно слово плотного пула дороже сотни пустых), поэтому делится по факту отказа узла, а не по числу.
 //! - Отказ узла «out of gas» / «out of memory» у части из ≥ 2 вызовов — часть делится на две половины, половины одного
 //!   уровня идут к узлу одновременно, на ТОМ ЖЕ блоке (вызовы aggregate3 — view и друг от друга не зависят: итог тот же,
-//!   что у одной пачки). Ответы собираются по порядку вызовов.
+//!   что у одной пачки). Ответы собираются по порядку вызовов. Аудит settle-node п. 15: пачка шла на тег («latest» и
+//!   т. п., не номер) — перед делением номер блока фиксируется (eth_blockNumber), и все части читают этот блок.
 //! - Один вызов, который сам не влезает в предел, — ошибка узла как есть (данных нет — пул недостоверен, как раньше).
 //! - Любая другая ошибка любой части — ошибка целиком (половина данных — не факт), как у одной пачки.
 //!
 //! Кто вызывает: node/multicall.rs (aggregate_raw — все пути Multicall3: view_many, try_many, try_chunks, чтение пулов
 //! по событию load_v3_once.rs, пачечное чтение load_batch*.rs, чтение заранее prefetch_read.rs, сверка с квотером на
 //! голове check/quoter_block.rs).
-//! От чего зависит: node/multicall.rs (aggregate_once), gateway/errors.rs.
+//! От чего зависит: node/multicall.rs (aggregate_once), node/rpc.rs (eth_blockNumber — номер блока тега), gateway/errors.rs.
 //! Настройки: нет.
 //!
 //! Тексты отказа узла: reth — RpcInvalidTransactionError::BasicOutOfGas «out of gas: gas required exceeds: {0}»,
@@ -68,6 +69,16 @@ pub async fn aggregate(
             Some((a, b)) if out_of_gas(&e) => vec![a, b],
             _ => return Err(e),
         },
+    };
+    // Аудит settle-node п. 15: тег — один и тот же номер блока для всех частей.
+    let pinned;
+    let block = if block.starts_with("0x") {
+        block
+    } else {
+        let n: alloy_primitives::U64 =
+            super::rpc::call(ctx, "eth_blockNumber", serde_json::json!([])).await?;
+        pinned = format!("{:#x}", n.to::<u64>());
+        pinned.as_str()
     };
     let mut out: Vec<Option<Answer>> = vec![None; calls.len()];
     while !todo.is_empty() {

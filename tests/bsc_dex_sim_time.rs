@@ -75,7 +75,7 @@ fn timed_body_adds_only_block_time() {
     assert_eq!(hex(&sim["number"]), block + 1);
     let head_time = hex(&sim["timestamp"]) - 12;
     let calls = service_tax::calls(USDT, SOURCE, WALLET, amount());
-    let base = Base::timed(block, head_time);
+    let base = Base::timed(block, head_time, 1);
     assert_eq!(
         base,
         Base {
@@ -104,7 +104,7 @@ fn untimed_base_has_no_time() {
             time: None
         }
     );
-    assert_eq!(Base::timed(7, u64::MAX).time, Some(u64::MAX));
+    assert_eq!(Base::timed(7, u64::MAX, 1).time, Some(u64::MAX));
 }
 
 #[tokio::test]
@@ -132,7 +132,7 @@ async fn short_deadline_passes_simulated_block_time() {
     };
     let exec = address!("0x00000000000000000000000000000000000000ee");
     let c = call::build(&q.ctx, &[vec![step]], exec, NOW).unwrap();
-    let sim_time = Base::timed(0, NOW).time.unwrap();
+    let sim_time = Base::timed(0, NOW, 1).time.unwrap();
     // require(block.timestamp <= deadline): 1 000 001 ≤ 1 000 003 — проходит; с +12 с узла BSC (1 000 012) — нет.
     assert!(U256::from(sim_time) <= c.deadline);
     assert!(U256::from(NOW + 12) > c.deadline);

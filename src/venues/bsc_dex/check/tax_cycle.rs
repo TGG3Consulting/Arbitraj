@@ -66,7 +66,7 @@ pub async fn taxes(
         let c = CoinCheck {
             venue: p.ctx.venue(),
             asset: Asset {
-                chain: None,
+                chain: super::asset_chain::of(&p.ctx),
                 ticker: ticker.clone(),
                 contract: Some(*addr),
             },

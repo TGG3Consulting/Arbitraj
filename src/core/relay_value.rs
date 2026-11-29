@@ -12,6 +12,8 @@
 //! transfer.seen_cost), как в расчёте сделки. Решение 413: удержание биржи-цели при зачислении (deposit_hold.rs).
 //! Решение 417: value_parts — та же оценка и выручка цели до затрат с её средней (для запаса на движение цены за
 //! перевод, relay_reserve.rs); value_at — как раньше (кнопка «Продать и перегнать», manual_relay.rs).
+//! Аудит Base/Ethereum (28.11.2026): net, proceeds и avg — в единице учёта (ledger_rate.rs, живой курс конверсии);
+//! cash — в монете цели. Курса нет — оценки нет.
 //! Настройки: venue.quote_asset, venue.networks_stale_s (через dirctx_venue.rs), cex_cex.untaxed_ok (через transfer_tax.rs).
 
 use rust_decimal::Decimal;
@@ -133,9 +135,9 @@ pub async fn value_at(
 pub struct Parts {
     /// Чистая выручка (USDT) — то же, что value_at.
     pub net: Decimal,
-    /// Выручка продажи на цели до затрат: приход × средняя котировки цели (приход-пыль — 0).
+    /// Выручка продажи на цели до затрат: приход × средняя котировки цели (приход-пыль — 0), в единице учёта.
     pub proceeds: Decimal,
-    /// Quote-currency cash available on the target after its sale fee.
+    /// Quote-currency cash available on the target after its sale fee (в монете цели — бюджет возврата).
     pub cash: Decimal,
     /// Средняя котировки продажи на цели в USDT за единицу отправителя (для сравнения с продажей здесь).
     pub avg: Decimal,
@@ -186,23 +188,43 @@ pub async fn value_parts(
         &costs,
     )
     .await?;
-    let mut out = v;
+    // Аудит Base/Ethereum (28.11.2026): «здесь против цели» — в единице учёта (ledger_rate.rs). v (sell_value) уже в
+    // ней; затраты в монете отправителя — по курсу from, в монете сделки (по цене цели) — по курсу to, прочие валюты
+    // convert дал в USDT. Монета площадок = единица учёта (BSC) — курс 1, итог как раньше.
+    let (mut at_from, mut at_to, mut other) = (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO);
     for c in costs
         .iter()
         .filter(|c| !c.in_price && !convert::in_coin(c, &a.ticker))
     {
-        out -= convert::to_usdt(c, &rates)?;
+        let amount = convert::to_usdt(c, &rates)?;
+        if rates.prices.contains_key(&c.asset) {
+            other += amount;
+        } else if c.asset == a.ticker {
+            at_to += amount;
+        } else {
+            at_from += amount;
+        }
     }
+    let out = v
+        - super::ledger_rate::to_ledger(core, from, at_from).await?
+        - super::ledger_rate::to_ledger(core, to, at_to).await?
+        - other;
+    // Курс цели — для выручки и средней (relay_reserve сравнивает их с продажей здесь, тоже в единице учёта).
+    let to_rate = if proceeds > Decimal::ZERO {
+        super::ledger_rate::rate(core, to, proceeds).await?
+    } else {
+        Decimal::ONE
+    };
     Ok(Parts {
         net: out,
-        proceeds,
+        proceeds: proceeds * to_rate,
         cash: if proceeds > Decimal::ZERO {
             super::manual_price::sale_cash(core, to, proceeds, &q.costs)?
         } else {
             Decimal::ZERO
         },
-        // relay_reserve сравнивает цену цели с ценой продажи здесь: обе за единицу from.
-        avg: units.to_sell(q.avg_price)?,
+        // relay_reserve сравнивает цену цели с ценой продажи здесь: обе за единицу from, в единице учёта.
+        avg: units.to_sell(q.avg_price)? * to_rate,
     })
 }
 

@@ -17,7 +17,8 @@
 //! Кто вызывает: core/sell.rs (после закрытия сделки продажей).
 //! От чего зависит: deal.rs, coin_key.rs, blacklist.rs (ручная отметка), engine.rs, deps.rs, settings.
 //! Настройки: guard.sell_slip_pct, guard.sell_slip_count (вся система; не задана любая — защита выключена, одна запись в
-//! журнал на смену причины); пишет coin.blocked и coin.blocked_note (по монете — тикер, как ручной список).
+//! журнал на смену причины); пишет coin.blocked и coin.blocked_note (по монете — id области монеты coin_key::scope_id:
+//! адрес или тикер, у монеты не сети по умолчанию — «…@сеть», как ручной список).
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;

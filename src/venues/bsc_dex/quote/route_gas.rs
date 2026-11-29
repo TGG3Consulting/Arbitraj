@@ -45,7 +45,7 @@ pub struct GasUsdt<'a> {
 
 impl<'a> GasUsdt<'a> {
     /// Готовит перевод. Принимает: окружение, реестр, USDT и его decimals, цену газа (wei).
-    /// Ошибки: NotConfigured — dex.native_wrapped (WBNB) не задан: газ в USDT не перевести.
+    /// Ошибки: NotConfigured — dex.native_wrapped (обёртка нативной монеты) не задан: газ в расчётной монете не перевести.
     pub fn new(
         ctx: &'a Ctx,
         reg: &'a Registry,
@@ -55,7 +55,10 @@ impl<'a> GasUsdt<'a> {
         let wbnb = ctx.addr("dex.native_wrapped").map_err(|_| {
             ctx.not_set(
                 "dex.native_wrapped",
-                "dex.route_gas_aware = да: нужен адрес WBNB (dex.native_wrapped), чтобы перевести газ пути в USDT",
+                format!(
+                    "dex.route_gas_aware = да: нужен адрес обёртки нативной монеты (dex.native_wrapped), чтобы перевести газ пути в {}",
+                    super::super::place_label::quote(ctx)
+                ),
             )
         })?;
         let pools = if wbnb == usdt {
@@ -109,7 +112,10 @@ impl<'a> GasUsdt<'a> {
         num::to_decimal(got, self.usdt_dec).ok_or_else(|| {
             self.ctx.err(
                 ErrorCode::BadResponse,
-                format!("газ пути {got} (единиц USDT) не переводится в число"),
+                format!(
+                    "газ пути {got} (единиц {}) не переводится в число",
+                    super::super::place_label::quote(self.ctx)
+                ),
             )
         })
     }

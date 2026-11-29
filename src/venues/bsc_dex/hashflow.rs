@@ -79,9 +79,14 @@ pub(super) async fn connection(ctx: &Ctx) -> Option<Result<String, String>> {
             "Нет ключа Hashflow в разблокированном хранилище секретов".into(),
         ));
     }
-    let chain = ctx.chain_id()?;
-    if router(chain).is_err() {
-        return None;
+    // Аудит settle-node п. 15: источник задан — вместо молчаливого None причина (сеть не задана / роутера нет).
+    let Some(chain) = ctx.chain_id() else {
+        return Some(Err(
+            "hashflow.source задан, но dex.evm_chain_id площадки не задана — сеть Hashflow не определить".into(),
+        ));
+    };
+    if let Err(e) = router(chain) {
+        return Some(Err(format!("Hashflow в сети chainId {chain}: {e}")));
     }
     Some(
         market::makers(ctx, &source, chain, match api_wallet(ctx,&source){Ok(w)=>w,Err(e)=>return Some(Err(e))})

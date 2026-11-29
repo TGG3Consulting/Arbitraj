@@ -139,8 +139,16 @@ pub async fn save(core: &Core, key: &Key, mut rec: Record) {
         kind,
         deal_id,
         ticker: rec.direction.asset.ticker.clone(),
-        // Решение 211: адрес монеты (столбец address).
-        address: rec.direction.asset.contract.map(|a| format!("{a:#x}")),
+        // Решение 211: адрес монеты (столбец address). Аудит Base/Ethereum: у монеты не сети по умолчанию — «адрес@сеть»
+        // (как строка окна, window_close.rs): тот же адрес в другой сети — другая монета; сеть по умолчанию — как раньше.
+        address: rec
+            .direction
+            .asset
+            .contract
+            .map(|a| match &rec.direction.asset.chain {
+                Some(c) => format!("{a:#x}@{}", c.0),
+                None => format!("{a:#x}"),
+            }),
         started_at: ts(rec.at),
         body: body.to_string(),
     };

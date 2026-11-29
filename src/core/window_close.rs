@@ -176,8 +176,13 @@ pub async fn save_row(core: &Core, info: &WindowInfo) {
         id: info.id.clone(),
         started_at: info.started_at.to_rfc3339(),
         ticker: info.asset.ticker.clone(),
-        // Решение 211: адрес монеты — для фильтра окон по адресу.
-        address: info.asset.contract.map(|a| format!("{a:#x}")),
+        // Решение 211: адрес монеты — для фильтра окон по адресу. Аудит Base/Ethereum: у монеты не сети по умолчанию —
+        // «адрес@сеть» (как coin_key::rid, строчными): тот же адрес в другой сети — другая монета; сеть по умолчанию —
+        // как раньше.
+        address: info.asset.contract.map(|a| match &info.asset.chain {
+            Some(c) => format!("{a:#x}@{}", c.0),
+            None => format!("{a:#x}"),
+        }),
         deal: !info.deals.is_empty(),
         outcome: info.outcome.clone(),
         body,

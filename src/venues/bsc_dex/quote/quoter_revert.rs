@@ -19,7 +19,10 @@
 //! - 'SPL' — Uniswap/v3-core contracts/UniswapV3Pool.sol (swap, проверка sqrtPriceLimitX96);
 //!   'Unexpected error' — Uniswap/v3-periphery contracts/lens/QuoterV2.sol (parseRevertReason).
 //!
-//! Селекторы сверены с ответами BSC (координатор, Issue #7) — тест в tests/bsc_dex_quoter_revert.rs.
+//! Селекторы сверены с ответами BSC (координатор, Issue #7).
+//! Формат ответа узла Base (аудит 28.11.2026): откат с причиной — тот же, что у BSC: message «execution reverted:
+//! <причина>» и data = Error(string) с той же причиной (записи своего узла Base, tests/data/first_run_dex_2026-11-26/
+//! quickswap_v2_base.json, solidly_v3_base.json) — разбор по тексту (classify) годится и для Base; тест ниже.
 
 use alloy::sol_types::SolError;
 use alloy_primitives::Bytes;
@@ -99,4 +102,47 @@ pub fn short_pool_id(data: &[u8]) -> Option<alloy_primitives::B256> {
 fn revert_data(err: &GatewayError) -> Option<Bytes> {
     let v: serde_json::Value = serde_json::from_str(err.raw.as_deref()?).ok()?;
     v.get("error")?.get("data")?.as_str()?.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use alloy::sol_types::{Revert, SolError};
+    use serde_json::Value;
+
+    /// Записи узла Base: у каждой ошибки отката с data = Error(string) текст message — ровно «execution reverted: » +
+    /// причина из data. Значит концовка «execution reverted: SPL» / «…: Unexpected error» у Base та же, что у BSC.
+    #[test]
+    fn base_node_revert_message_matches_error_string_data() {
+        let mut checked = 0;
+        for raw in [
+            include_str!("../../../../tests/data/first_run_dex_2026-11-26/quickswap_v2_base.json"),
+            include_str!("../../../../tests/data/first_run_dex_2026-11-26/solidly_v3_base.json"),
+        ] {
+            let v: Value = serde_json::from_str(raw).unwrap();
+            let mut stack = vec![&v];
+            while let Some(x) = stack.pop() {
+                match x {
+                    Value::Object(m) => {
+                        if let (Some(Value::String(msg)), Some(Value::String(data))) =
+                            (m.get("message"), m.get("data"))
+                            && data.starts_with("0x08c379a0")
+                        {
+                            let bytes = alloy_primitives::hex::decode(data).unwrap();
+                            let reason = Revert::abi_decode(&bytes).unwrap().reason;
+                            assert_eq!(msg, &format!("execution reverted: {reason}"));
+                            checked += 1;
+                        }
+                        stack.extend(m.values());
+                    }
+                    Value::Array(a) => stack.extend(a.iter()),
+                    _ => {}
+                }
+            }
+        }
+        assert!(checked > 0);
+        assert_eq!(
+            super::classify("execution reverted: SPL", None),
+            Some("цена пула у границы диапазона (откат SPL)")
+        );
+    }
 }

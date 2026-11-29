@@ -110,13 +110,14 @@ pub fn executable(ctx: &Ctx, legs: &[Path], native: bool) -> Result<(), String> 
             return Ok(());
         }
     }
-    // R3: BNB обёртывается/развёртывается командой Universal Router; у роутера форка такой команды в бандле нет.
+    // R3: нативная монета сети обёртывается/развёртывается командой Universal Router; у роутера форка такой команды в
+    // бандле нет.
     if native && has_fork {
-        return Err(
-            "нативная монета BNB через ногу форка (свой classic V2 Router): обёртка WBNB в бандле делается только \
-             командой Universal Router — маршрут неисполним (сигнал)"
-                .to_string(),
-        );
+        return Err(format!(
+            "нативная монета {} через ногу форка (свой classic V2 Router): обёртка dex.native_wrapped в бандле делается \
+             только командой Universal Router — маршрут неисполним (сигнал)",
+            super::super::place_label::native(ctx)
+        ));
     }
     // Мульти-роутер или форк: исполним, если собирается в атомарный бандл свопов (решение 84, exec/bundle.rs).
     collectable(ctx, legs)
@@ -159,6 +160,24 @@ pub fn bundle_first(ctx: &Ctx, legs: &[Vec<&'static Family>], native: bool) -> b
     collectable_families(ctx, legs).is_ok()
 }
 
+/// Аудит 28.11.2026 (Base и Ethereum против BSC): бандл свопов подписывается только legacy-ценой (exec/bundle_send.rs —
+/// у типа 2 отказ до симуляции); та же причина здесь — при выборе формы (графовый маршрут, цикл exec/cycle_gate.rs,
+/// сухие пути), чтобы неотправляемая форма не выбиралась и не показывалась исполнимой. Принимает: окружение.
+/// Возвращает: Ok — dex.gas_mode = legacy (BSC) или не задана (как до аудита: тогда отказ — при отправке, цена газа
+/// без модели не считается); Err — причина с фактической моделью типа 2 или ошибка заданной dex.gas_mode.
+pub fn bundle_gas_ok(ctx: &Ctx) -> Result<(), String> {
+    use super::super::send::gas_mode::{self, GasMode};
+    match gas_mode::optional(ctx) {
+        Ok(None | Some(GasMode::Legacy)) => Ok(()),
+        Ok(Some(m)) => Err(format!(
+            "бандл не отправляется: у сети площадки модель газа {} (dex.gas_mode, тип 2) — бандлов нет, исполнение только \
+             одной транзакцией через исполнитель",
+            m.as_str()
+        )),
+        Err(e) => Err(e.message),
+    }
+}
+
 /// Собирается ли маршрут в бандл (решение 84): все включённые каналы отправки умеют бандл (решение 121 B3; решение 299:
 /// при send.bundle_skip_single = да — хотя бы один, send::planned_bundle_ok), ни одна
 /// нога не пересекает роутеры (как exec/bundle::single_router/fork_router) и всего роутеров ≤ dex.bundle_max_routers.
@@ -169,6 +188,7 @@ fn collectable(ctx: &Ctx, legs: &[Path]) -> Result<(), String> {
 
 /// То же по видам пулов долей (ревью t181: общее с bundle_first). Ошибка — причина несобираемости.
 fn collectable_families(ctx: &Ctx, legs: &[Vec<&'static Family>]) -> Result<(), String> {
+    bundle_gas_ok(ctx)?;
     super::super::send::planned_bundle_ok(ctx)?;
     // Не задано → ctx.int вернёт ошибку (настройка L::Positive, значение всегда ≥ 1, если задано).
     let max = ctx.int("dex.bundle_max_routers").map_err(|e| e.message)?;

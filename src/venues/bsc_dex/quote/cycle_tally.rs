@@ -58,6 +58,8 @@ pub struct Tally {
     lost: [u64; 6],
     stale: u64,
     examples: [Option<String>; 6],
+    /// Причина уровня прохода (Tally::note); None — нет.
+    note: Option<String>,
     signals: u64,
     executable: u64,
     pos_gross: u64,
@@ -100,6 +102,12 @@ impl Tally {
         if self.examples[i].is_none() {
             self.examples[i] = ex;
         }
+    }
+
+    /// Аудит 28.11.2026 (rest_18, G): причина уровня прохода (например, физическая расчётная монета не подтверждена) — в
+    /// текст и данные итога. Ошибок нет.
+    pub fn note(&mut self, why: String) {
+        self.note = Some(why);
     }
 
     /// Отобранные пути, выброшенные гидратацией (пул пропал из реестра, недостоверен, спит — route_cache::hydrate).
@@ -171,6 +179,10 @@ impl Tally {
             self.pos_net,
             d(self.best_net),
         );
+        let text = match &self.note {
+            Some(n) => format!("{text} Причина: {n}."),
+            None => text,
+        };
         let data = json!({
             "base": self.base,
             "seen": self.seen,
@@ -199,6 +211,7 @@ impl Tally {
             "positive_net": self.pos_net,
             "best_gross": self.best_gross,
             "best_net": self.best_net,
+            "note": self.note,
         });
         (text, data)
     }

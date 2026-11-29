@@ -42,7 +42,7 @@ pub fn take(deal: &mut Deal) -> Option<String> {
         m = m.kv(k, v);
     }
     if let Some(r) = super::deal_text::return_line(deal) {
-        m = m.kv("Возврат USDT", r);
+        m = m.kv("Возврат выручки", r);
     }
     Some(m.id(&deal.id).render())
 }

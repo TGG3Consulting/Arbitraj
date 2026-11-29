@@ -30,7 +30,7 @@ pub(in crate::venues::bsc_dex) async fn quote(
         exec::cycle_gas::simulated(&pricing, bill, v.gas, 0, 0)
             .ok()?
             .wei(),
-        18,
+        num::BNB_DECIMALS,
     )?;
     if charge > ctx.dec(v.gas_setting).ok()? {
         return None;

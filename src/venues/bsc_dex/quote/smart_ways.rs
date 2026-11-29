@@ -1,6 +1,6 @@
 //! Файл: venues/bsc_dex/quote/smart_ways.rs
 //! Что делает: кандидаты деления умного маршрута (решения 38, 52): пулы DEX умного роутера (dex.universal_router = smart.universal_router, families::smart_ok) с USDT (монета с налогом — только V2)
-//! и по каждой промежуточной монете одна лучшая пара пулов PancakeSwap; расчёт кандидата на количество.
+//! и по каждой промежуточной монете одна лучшая пара пулов того же DEX умного роутера; расчёт кандидата на количество.
 //! Кто вызывает: quote/smart.rs.
 //! От чего зависит: quote/direct.rs, quote/via.rs, quote/via_pools.rs, quote/select.rs, quote/path.rs, pools/families.rs.
 //! Настройки: через вызываемые — см. их шапки.
@@ -48,7 +48,8 @@ pub fn pools(q: &Quoting, entries: &[Entry], side: Side, usdt_dec: u8) -> (Vec<W
     (ok, why)
 }
 
-/// Пары через промежуточные монеты: по каждой — лучшая пара пулов PancakeSwap на весь объём. Причины — в why.
+/// Пары через промежуточные монеты: по каждой — лучшая пара пулов DEX умного роутера (smart_ok) на весь объём.
+/// Причины — в why.
 pub fn pairs(v: &Via<'_>, mids: &[(Mid, u8)], qty: Decimal, why: &mut Vec<String>) -> Vec<Way> {
     let pcs = |e: &Entry| smart_ok(&v.q.ctx, e.family);
     let mut out = Vec::new();

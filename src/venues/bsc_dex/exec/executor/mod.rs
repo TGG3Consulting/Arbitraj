@@ -43,6 +43,7 @@ use crate::core::types::{DexRoute, RouteMode};
 use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
+use super::super::gas_ticker;
 use super::super::pools::registry::Registry;
 use super::super::pools::{exec_kind, families};
 use super::super::quote::graph_route::{self, GraphForm};
@@ -88,16 +89,19 @@ pub fn native_block(ctx: &Ctx) -> Option<String> {
         }
     }
     let Ok(want) = ctx.addr("dex.native_wrapped") else {
-        return Some(
-            "не задана dex.native_wrapped — нативный BNB через исполнитель не идёт".into(),
-        );
+        // Аудит rest_10 (28.11.2026): подпись нативной монеты — тикер газа сети (gas_ticker::label), у BSC — «BNB».
+        return Some(format!(
+            "не задана dex.native_wrapped — нативная монета {} через исполнитель не идёт",
+            gas_ticker::label(ctx)
+        ));
     };
     match w.executor_wrapped.as_deref().map(str::parse::<Address>) {
         Some(Ok(have)) if have == want => None,
         Some(Ok(have)) => Some(format!(
-            "обёртка в исполнителе {x} кошелька «{}» — {have:#x}, а dex.native_wrapped — {want:#x}: нативный BNB через \
-             этот исполнитель не идёт (переразверните исполнитель при верной dex.native_wrapped)",
-            w.name
+            "обёртка в исполнителе {x} кошелька «{}» — {have:#x}, а dex.native_wrapped — {want:#x}: нативная монета {} \
+             через этот исполнитель не идёт (переразверните исполнитель при верной dex.native_wrapped)",
+            w.name,
+            gas_ticker::label(ctx)
         )),
         _ => Some(format!(
             "обёртка исполнителя {x} кошелька «{}» не прочитана — нажмите «Проверить подключение» исполнителя",

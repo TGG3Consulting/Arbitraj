@@ -32,6 +32,8 @@ use super::size::{Curve, Fail, Point};
 pub struct CycleCurve {
     pub venue: Arc<dyn Venue>,
     pub cycle: DexCycle,
+    /// Аудит Base/Ethereum: сеть базовой монеты в каноническом виде — из cycle_plan::direction (None — сеть по умолчанию).
+    pub chain: Option<crate::core::types::ChainId>,
 }
 
 #[async_trait]
@@ -79,7 +81,7 @@ impl Curve for CycleCurve {
             exec_note: None,
         };
         let base = Asset {
-            chain: None,
+            chain: self.chain.clone(),
             ticker: self.cycle.base_ticker.clone(),
             contract: Some(self.cycle.base),
         };

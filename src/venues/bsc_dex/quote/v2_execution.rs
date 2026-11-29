@@ -1,9 +1,22 @@
-//! Сравнение исполнений одного объёма с фактическим газом и разрешениями.
+//! Файл: venues/bsc_dex/quote/v2_execution.rs
+//! Что делает: сравнение исполнений одного объёма с фактическим газом и разрешениями (choose) и котировка одной формы
+//! исполнения пула с измерением кошелька (option).
+//! Кто вызывает: quote/market_selection.rs (choose); quote/*_pricing.rs, v2_fallback.rs и др. (option, OptionQuote).
+//! От чего зависит: quote/{pick, direct, costs, v2_wallet_sim}.rs, exec/executor, gateway/quote_stage.
 use super::{Quoting, pick};
 use crate::core::types::{Quote, Side};
 use crate::gateway::quote_stage;
 use rust_decimal::Decimal;
 pub(super) type OptionQuote = (Quote, Option<(u64, usize)>);
+/// Что делает: из двух котировок одного объёма выбирает лучшую с учётом полного газа.
+/// Принимает: Quoting, текущую лучшую, другую форму исполнения, decimals расчётной монеты.
+/// Возвращает: выбранную котировку. Ошибок нет (нет цены газа в расчётной монете — остаётся текущая).
+/// Газ — полный: обе котировки приходят сюда после Quoting::finish (quote/market_selection.rs), который кладёт в
+/// затраты газ свопов (costs::quote), газ approve — gas × units + GasPrice::extra(units, count) по OptionQuote.1
+/// (quote/mod.rs finish, ApproveGas) — и надбавку OP Stack GasPrice::extra(gas_units, 1) (CostKind::Gas). Tariff::extra
+/// (node/op_fees.rs) линейна по газу плюс фикс на транзакцию, поэтому сумма строк = extra(свопы + approve,
+/// 1 + approvals). pick::gas_usdt суммирует все строки в монете газа вне цены. На BSC (dex.gas_mode = legacy) extra = 0
+/// (quote/gas.rs extra: не OpStack — ноль).
 pub(super) async fn choose(q: &Quoting, baseline: Quote, alternate: Quote, dec: u8) -> Quote {
     let ok = |x: &Quote| {
         x.route.as_ref().is_some_and(|r| r.executable)
@@ -113,6 +126,11 @@ pub(super) async fn option(
         let receive=num::to_decimal(c.swapped.amount_out,decimals);
         let slip=Decimal::ONE-ctx.dec("exec.dex_slippage_pct")?/Decimal::ONE_HUNDRED;
         let minimum=receive.and_then(|v|v.checked_mul(slip)).and_then(|v|num::to_units(v,decimals));
+        // 90 — константа контракта SURGE, не параметр: нижняя граница sellMul в changeFees (`newSellMul >= 90 &&
+        // newSellMul <= 100`), налог продажи не больше 10%; _sell сверяет минимум с валовой выплатой до налога
+        // (`require(amountBNB >= minBNBOut)`). Исходник: https://sourcify.dev/server/v2/contract/1/0xcd682ef09d07668d49a8103ddd65ff54aebfbfde
+        // (SURGE.sol; та же граница — pools/surge.rs проверка sellMul 90..=100). Худший допустимый sellMul даёт
+        // валовой минимум, при котором чистая выплата не ниже подписанного минимума при любой ставке владельца.
         let required=minimum.and_then(|v|super::super::math::surge::gross_for_net(v.max(U256::ONE),90));
         if !required.zip(state.gross(state.token,c.swapped.amount_in)).is_some_and(|(floor,gross)|floor<=gross) {
             return Err(ctx.err(ErrorCode::NoRoute,"Surge: нативная продажа не обеспечивает требуемый минимум после налога"));

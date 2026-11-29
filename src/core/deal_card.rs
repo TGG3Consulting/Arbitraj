@@ -31,12 +31,15 @@ pub fn card(d: &Deal) -> DealCard {
     }
 }
 
-/// «PIG (0x1234…abcd)» или тикер, если адреса нет. Ошибок нет.
+/// «PIG (0x1234…abcd)» или тикер, если адреса нет; аудит Base/Ethereum: у монеты не сети по умолчанию — и сеть
+/// («PIG (0x1234…abcd, base)»). Ошибок нет.
 pub fn coin(d: &Deal) -> String {
     let a = &d.direction.asset;
-    match &a.contract {
-        Some(c) => format!("{} ({})", a.ticker, h::addr(&c.to_string())),
-        None => a.ticker.clone(),
+    match (&a.contract, &a.chain) {
+        (Some(c), Some(net)) => format!("{} ({}, {})", a.ticker, h::addr(&c.to_string()), net.0),
+        (Some(c), None) => format!("{} ({})", a.ticker, h::addr(&c.to_string())),
+        (None, Some(net)) => format!("{} ({})", a.ticker, net.0),
+        (None, None) => a.ticker.clone(),
     }
 }
 
@@ -104,23 +107,28 @@ pub fn now(d: &Deal) -> String {
     }
 }
 
-/// Где выручка USDT закрытой сделки (по состоянию возврата). Ошибок нет.
+/// Где выручка закрытой сделки (по состоянию возврата). Аудит Base/Ethereum: выручка — в монете площадки
+/// (venue.quote_asset; у base_dex — USDC), поэтому «выручка», а не «USDT». Ошибок нет.
 fn usdt_now(d: &Deal) -> String {
     match &d.usdt_return {
-        None => format!("USDT — на {}", place(d, &d.at.0)),
+        None => format!("выручка — на {}", place(d, &d.at.0)),
         Some(UsdtReturn::Pending { from, to, .. }) => {
-            format!("USDT в пути: {} → {}", place(d, &from.0), place(d, &to.0))
+            format!(
+                "выручка в пути: {} → {}",
+                place(d, &from.0),
+                place(d, &to.0)
+            )
         }
         Some(UsdtReturn::Retrying { from, to, .. }) => format!(
-            "USDT на {} — возврат на {} ждёт повтора",
+            "выручка на {} — возврат на {} ждёт повтора",
             place(d, &from.0),
             place(d, &to.0)
         ),
         Some(UsdtReturn::Done { to, .. }) | Some(UsdtReturn::Manual { to, .. }) => {
-            format!("USDT вернулись на {}", place(d, &to.0))
+            format!("выручка вернулась на {}", place(d, &to.0))
         }
         Some(UsdtReturn::NotReturned { at, .. }) => {
-            format!("USDT не вернулись — лежат на {}", place(d, &at.0))
+            format!("выручка не вернулась — лежит на {}", place(d, &at.0))
         }
     }
 }

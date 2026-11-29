@@ -65,9 +65,21 @@ async fn first_pass_sends_one_summary_then_per_coin() {
         .await
         .unwrap();
     // Первый проход: три монеты в списке — по монете не уведомляем.
-    assert!(first_pass::absorb(&core, Some("откат пробы".into())));
-    assert!(first_pass::absorb(&core, Some("откат пробы".into())));
-    assert!(first_pass::absorb(&core, Some("налог выше порога".into())));
+    assert!(first_pass::absorb(
+        &core,
+        Some(&arb::core::types::VenueId("bsc_dex".into())),
+        Some("откат пробы".into())
+    ));
+    assert!(first_pass::absorb(
+        &core,
+        Some(&arb::core::types::VenueId("bsc_dex".into())),
+        Some("откат пробы".into())
+    ));
+    assert!(first_pass::absorb(
+        &core,
+        Some(&arb::core::types::VenueId("bsc_dex".into())),
+        Some("налог выше порога".into())
+    ));
     let n = first_pass::Counts {
         ok: 10,
         failed: 3,
@@ -106,7 +118,17 @@ async fn first_pass_sends_one_summary_then_per_coin() {
         "показана 1 причина (notify.summary_reasons)"
     );
     // После прохода — посмонетные уведомления.
-    assert!(!first_pass::absorb(&core, Some("откат пробы".into())));
+    assert!(!first_pass::absorb(
+        &core,
+        Some(&arb::core::types::VenueId("bsc_dex".into())),
+        Some("откат пробы".into())
+    ));
+    // Аудит Base/Ethereum: конец прохода bsc_dex не закрывает первый проход base_dex.
+    assert!(first_pass::absorb(
+        &core,
+        Some(&arb::core::types::VenueId("base_dex".into())),
+        Some("откат пробы".into())
+    ));
 }
 
 /// Решение 71: обрыв ленты квитанций (пулы недостоверны, проверка «ещё не проверена») — не событие чёрного списка.

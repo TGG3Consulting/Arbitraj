@@ -14,10 +14,15 @@
 //! Решение 436 (Б): при eip1559_l1 вместе с baseFee блока (одновременно) читается минимум цены газа сети —
 //! ArbGasInfo.getMinimumGasPrice (node/arb_min_gas.rs, dex.arb_gas_info; не задана — не читается); сбой чтения —
 //! цены газа на этом блоке нет. Минимум берёт канал «Секвенсор Arbitrum» (send/ready.rs). Отдельного опроса нет.
+//! Аудит 28.11.2026 (rest_18, H): ethereum_eip1559 (Ethereum) и op_stack_eip1559 (Base) — тоже база блока
+//! (gas_base::fetch) и цена плана gas_base::planned = база + чаевые send.tip_mode (send/tip_mode.rs; не задана — цены
+//! нет); у op_stack вместе с базой читается тариф GasPriceOracle (L1 data fee и operator fee — extra).
 //! Кто вызывает: quote/mod.rs, exec/txs.rs, exec/bundle_send.rs, wallet/transfer.rs, frozen.rs (pinned).
 //! От чего зависит: node/rpc.rs, node/heads.rs, num.rs, send/gas_mode.rs, quote/gas_base.rs, node/arb_min_gas.rs.
 //! Настройки: dex.gas_mode, send.gas_price_markup_pct (legacy), send.priority_fee_gwei и send.max_fee_margin_pct
-//! (eip1559_l1), dex.arb_gas_info (eip1559_l1, решение 436) [площадка DEX]; узел — bsc.node_http_url.
+//! (eip1559_l1), send.tip_mode и send.max_fee_margin_pct (eip1559_l1, ethereum_eip1559, op_stack_eip1559),
+//! dex.op_gas_price_oracle (op_stack), dex.arb_gas_info (eip1559_l1, решение 436) [площадка DEX]; узел — значение
+//! bsc.node_http_url площадки DEX (имя ключа историческое, узел сети этой площадки).
 //!
 //! eth_gasPrice → wei — https://github.com/ethereum/execution-apis/blob/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth/fee_market.yaml ;
 //! «цену газа брать eth_gasPrice + запас из настроек, без зашитого минимума» — research/flow/bsc_dex.md, раздел 5.
@@ -75,10 +80,31 @@ impl GasPrice {
     /// Для Base закрепляет базовую цену, L1 и оператора в одном снимке перед расчётом вариантов сделки.
     pub async fn for_quote(&self, ctx: &Ctx, heads: &Heads) -> GatewayResult<Self> {
         if !self.pinned && gas_mode::optional(ctx)? == Some(GasMode::OpStack) {
+            // Аудит 28.11.2026 (rest_18, I; решение 89 для Base): запрос нового блока уже в полёте (обычно фоновый
+            // прогрев) — котировка не ждёт узел, а берёт последнюю согласованную пару (база, тариф L1 и оператора) ОДНОГО
+            // блока целиком: снимок одной записи памяти (pinned). Цена и тариф разных блоков не смешиваются — их
+            // кладёт один fetch в одну запись. Голова узла при этом должна быть свежей (как у base).
+            heads.fresh(ctx)?;
+            if self.flight.try_lock().is_err() && self.consistent_op_entry(ctx)? {
+                return Ok(self.pinned());
+            }
             self.base(ctx, heads).await?;
             return Ok(self.pinned());
         }
         Ok(self.clone())
+    }
+
+    /// Аудит 28.11.2026 (rest_18, I): в памяти — запись OP Stack этой сети и этого оракула с тарифом (пара одного
+    /// блока). Принимает: окружение. Ошибки: NotConfigured (dex.evm_chain_id, оракул).
+    fn consistent_op_entry(&self, ctx: &Ctx) -> GatewayResult<bool> {
+        let chain = Some(ctx.int("dex.evm_chain_id")?);
+        let oracle = Self::oracle(ctx, GasMode::OpStack)?;
+        Ok(
+            matches!(*self.cache.lock().unwrap_or_else(|p| p.into_inner()), Some(e)
+            if e.mode == GasMode::OpStack
+                && e.chain == chain
+                && e.tariff.is_some_and(|t| Some(t.oracle) == oracle)),
+        )
     }
 
     /// Решение 352: цена газа в памяти — (блок, цена без надбавки); None — ещё не запрашивалась. Котировка на голове с
@@ -175,7 +201,8 @@ impl GasPrice {
             }
             _ => None,
         };
-        // Последняя известная цена любого блока (той же модели) — чтобы расчёт не ждал узел (решение 89).
+        // Последняя известная цена любого блока (той же модели) — чтобы расчёт не ждал узел (решение 89). У OP Stack —
+        // не здесь: цена без своего тарифа того же блока несогласована; пара целиком — for_quote (снимок записи).
         let last = || match *self.cache.lock().unwrap_or_else(|p| p.into_inner()) {
             Some(e)
                 if e.mode == mode

@@ -486,7 +486,18 @@ impl Quoting {
             )));
             // Тигран 09.11 (согласовано): газ отдельной транзакции перевода чаевых (exec/txs.rs, nonce + 1, та же цена
             // газа) — та же статья, что в факте (core/deal_gas.rs «газ перевода чаевых», вид ChannelTip).
-            if let Some(g) = super::send::tip_gas::planned_bnb(ctx, gas).await? {
+            // Аудит 28.11.2026 (rest_18, F): у транзакции перевода чаевых своя надбавка OP Stack (Base: L1 data fee и
+            // operator fee) — fees.extra(газ перевода, 1), как quote/vista_cash.rs; у BSC — 0 (итог как planned_bnb).
+            if let Some(units) = super::send::tip_gas::planned_units(ctx).await? {
+                let wei = gas
+                    .saturating_mul(U256::from(units))
+                    .saturating_add(fees.extra(ctx, units, 1)?);
+                let g = num::to_decimal(wei, num::BNB_DECIMALS).ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        format!("Газ перевода чаевых {wei} wei не переводится в {gas_t}"),
+                    )
+                })?;
                 q.costs
                     .push(with_step(Cost::new(CostKind::ChannelTip, g, &gas_t, false)));
             }

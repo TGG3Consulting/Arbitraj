@@ -58,8 +58,12 @@ pub(super) fn settings_ready(core: &Core, d: &Direction) -> Result<(), String> {
         return snap_ready(core, &pair);
     }
     if !super::day_pair::is_set(core, &pair) {
+        // Аудит Base/Ethereum: у пары циклов сети («dex_dex:base») область настроек — общая «dex_dex».
+        let scope = super::day_pair::venue_dir(&pair)
+            .map(|vd| crate::settings::venue_dir::id(vd.venue, vd.kind))
+            .unwrap_or_else(|| pair.clone());
         return Err(format!(
-            "торговля не включается: не задана настройка {} [venue_dir:{pair}] — ни у направления {}, ни у площадки, ни у всей системы (и не задан предел просадки {} / {}, решение 414)",
+            "торговля не включается: не задана настройка {} [venue_dir:{scope}] — ни у направления {}, ни у площадки, ни у всей системы (и не задан предел просадки {} / {}, решение 414)",
             super::day_pair::SETTING,
             super::day_pair::label(&pair),
             super::drawdown_cfg::PCT,

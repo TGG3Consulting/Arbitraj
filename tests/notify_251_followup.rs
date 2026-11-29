@@ -55,7 +55,7 @@ fn rec(id: &str, reason: &str) -> ManualRecord {
         attempts: 1,
         holders: Vec::new(),
     };
-    alert_record(&a, Decimal::ZERO)
+    alert_record(&a, Decimal::ZERO, "USDT")
 }
 
 /// Память после первой отправки записей в чат chat.

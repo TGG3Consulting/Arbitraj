@@ -113,15 +113,17 @@ pub async fn check(
         let t = format!("{label}: свободно {free} {quote} — не больше порога алерта {min}");
         deps.log(Level::Warn, "core.low_usdt", Some(&venue.0), &t, None)
             .await;
-        let tg =
-            crate::notify::human::Msg::new(crate::notify::human::WARN, "Мало USDT для покупок")
-                .line(format!(
-                    "{label}: свободно {} {quote}, порог {}",
-                    crate::notify::human::money(free),
-                    crate::notify::human::money(min)
-                ))
-                .todo("пополнить площадку")
-                .render();
+        let tg = crate::notify::human::Msg::new(
+            crate::notify::human::WARN,
+            format!("Мало {quote} для покупок"),
+        )
+        .line(format!(
+            "{label}: свободно {} {quote}, порог {}",
+            crate::notify::human::money(free),
+            crate::notify::human::money(min)
+        ))
+        .todo("пополнить площадку")
+        .render();
         // Решение 408: «Перевести USDT на …» — выбор «Откуда» при выбранном «Куда» (e:tt, notify/press_event_money.rs).
         let to = crate::notify::acts::end_key(&venue.0, acc.map(|a| a.0.as_str()));
         let acts = vec![crate::notify::acts::e::transfer_to(&to, &label)];

@@ -42,9 +42,19 @@ pub struct Params {
 }
 
 impl Params {
-    /// Читает пороги. Ошибка — текст «не задана настройка …»: сигналов нет, причина видна.
+    /// Читает пороги (вся система). Ошибка — текст «не задана настройка …»: сигналов нет, причина видна.
     pub fn read(s: &Store) -> Result<Self, String> {
-        let at = At::default();
+        Self::read_at(s, None)
+    }
+
+    /// Аудит Base/Ethereum: пороги шума по площадке DEX-стороны направления с откатом на всю систему (как
+    /// feed.stale_after_ms в sell_turn_fresh.rs): у Base свои блоки и частота событий пулов. Принимает: хранилище,
+    /// площадку DEX-стороны (None — направление без DEX: только вся система). Ошибки: как read.
+    pub fn read_at(s: &Store, dex: Option<&crate::core::types::VenueId>) -> Result<Self, String> {
+        let at = At {
+            venue: dex.map(|v| v.0.as_str()),
+            coin: None,
+        };
         Ok(Self {
             hold_ms: s.integer("signal.min_hold_ms", at).map_err(|e| e.message)?,
             hold_updates: s

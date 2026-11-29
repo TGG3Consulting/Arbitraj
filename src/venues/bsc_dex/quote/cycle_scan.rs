@@ -116,13 +116,29 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
             "dex_dex.enabled = да, а список dex_dex.base_tokens пуст",
         ));
     }
+    // Аудит 28.11.2026 (rest_18, G): отказ профиля / проверки физической расчётной монеты — не тихий: причина уходит в
+    // итог прохода по расчётной монете (Tally::note, журнал core/cycle_scan_log.rs).
+    let mut cash_why: Option<String> = None;
     let cash = match super::cycle_cash::configured(q) {
-        Ok(Some(p)) if p.token != usdt => super::cycle_cash::checked(q, p.token)
-            .await
-            .ok()
-            .flatten()
-            .map(|_| p),
-        _ => None,
+        Ok(Some(p)) if p.token != usdt => match super::cycle_cash::checked(q, p.token).await {
+            Ok(Some(_)) => Some(p),
+            Ok(None) => None,
+            Err(e) => {
+                cash_why = Some(format!(
+                    "физическая расчётная монета {:#x} не подтверждена — циклы через неё не ищутся: {}",
+                    p.token, e.message
+                ));
+                None
+            }
+        },
+        Ok(_) => None,
+        Err(e) => {
+            cash_why = Some(format!(
+                "профиль физической расчётной монеты не прочитан — циклы через неё не ищутся: {}",
+                e.message
+            ));
+            None
+        }
     };
     if let Some(c) = cash
         && c.token != usdt
@@ -168,23 +184,20 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
             cycle_rank::top(ctx, &g, &mut rates, base, max_len, max_cycles, cap)
         };
         let rank_ms = started.elapsed().as_millis() as u64;
-        // Аудит 28.11.2026: расчётная монета — venue.quote_asset площадки (USDT у BSC), не зашитое «USDT»; не задана —
-        // тикер токена из реестра, как у остальных базовых.
-        let quote = if physical {
-            ctx.text("venue.quote_asset").ok()
-        } else {
-            None
-        };
-        let base_ticker = if let Some(qa) = quote {
-            qa
-        } else {
-            tickers
-                .get(&base)
-                .cloned()
-                .unwrap_or_else(|| base.to_string())
-        };
+        // Аудит 28.11.2026 (rest_18, G): тикер базовой — из её токена (реестр, иначе память токенов), и у физической
+        // расчётной монеты тоже: venue.quote_asset — тикер монеты площадки (USDT), а физическая база — другой токен.
+        let base_ticker = tickers
+            .get(&base)
+            .cloned()
+            .or_else(|| q.tokens.ticker_of(base))
+            .unwrap_or_else(|| base.to_string());
         let ti = tallies.len();
         tallies.push(Tally::new(&base_ticker, &ranked, rank_ms));
+        if base == usdt
+            && let Some(why) = cash_why.take()
+        {
+            tallies[ti].note(why);
+        }
         let cycles = ranked.paths;
         // Решение 308: в режиме «граф без ожидания» состояние пулов цикла — свежее из реестра (снимок — топология).
         let cycles = if hydrated {
@@ -344,8 +357,23 @@ fn signal(
     .map_err(|e| Lost::Build(e.message))?;
     if let Some(working) = working {
         let wei = super::direct::ceil_units(sig.bnb_cost, super::super::num::BNB_DECIMALS);
+        // Аудит 28.11.2026 (rest_18, G): стоимость восполнения газа не посчиталась — причина в exec_note сигнала.
         sig.bnb_cost_in_base =
-            wei.and_then(|w| super::cycle_cash::replacement(q, base, working, w).ok());
+            match wei.map(|w| super::cycle_cash::replacement(q, base, working, w)) {
+                Some(Ok(v)) => Some(v),
+                Some(Err(e)) => {
+                    let why = format!(
+                        "стоимость газа в физической расчётной монете не посчитана: {}",
+                        e.message
+                    );
+                    sig.exec_note = Some(match sig.exec_note.take() {
+                        Some(old) => format!("{old}; {why}"),
+                        None => why,
+                    });
+                    None
+                }
+                None => None,
+            };
         sig.net_profit = sig.bnb_cost_in_base.map(|cost| sig.gross_profit - cost);
     }
     if let Some(r) = rho {

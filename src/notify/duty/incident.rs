@@ -83,7 +83,7 @@ impl Incident {
         Self::new(
             d,
             format!("u.{key}@{transition}"),
-            "Дежурному: USDT не вернулись",
+            "Дежурному: выручка не вернулась",
             &reason,
             crate::core::usdt_return_parts::get(d, Some(at)).and_then(|p| match p {
                 crate::core::usdt_return_state::UsdtReturn::NotReturned {

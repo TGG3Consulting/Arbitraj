@@ -4,7 +4,7 @@
 //! всего справочника с копией строки причины. Здесь — карта «физический пул → причина» за ArcSwap (чтение без замка),
 //! причина Arc<str> (без копии строки). Пишет только Directory::ban под замком справочника, вслед за Snap.banned,
 //! поэтому порядок записей и содержимое те же.
-//! Кто вызывает: directory/mod.rs (ban, banned).
+//! Кто вызывает: directory/mod.rs (ban, unban, banned).
 //! От чего зависит: core/types (PoolRef), arc-swap.
 //! Настройки: нет.
 
@@ -38,5 +38,14 @@ impl BannedNow {
         let mut next = (*self.0.load_full()).clone();
         next.insert(site, Arc::from(why));
         self.0.store(Arc::new(next));
+    }
+
+    /// Что делает: новый снимок без записи (снятие запрета, аудит settle-node п. 9; вызывать под замком справочника).
+    /// Принимает: физический пул. Ошибок нет.
+    pub fn remove(&self, site: &PoolRef) {
+        let mut next = (*self.0.load_full()).clone();
+        if next.remove(site).is_some() {
+            self.0.store(Arc::new(next));
+        }
     }
 }

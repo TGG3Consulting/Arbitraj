@@ -1,7 +1,7 @@
 //! Файл: venues/bsc_dex/quote/via_pools.rs
 //! Что делает: пулы и выбор пути через промежуточную монету (решение 52): допуск промежуточной монеты (проверена, без
 //! налогов), пулы шагов P1 «промежуточная — USDT» и P2 «монета — промежуточная» (монета с налогом — только V2, решение
-//! 39; BNB со стороны BNB — только V2/V3, решение 62), лучшая пара пулов по всем промежуточным монетам. Расчёт пути в паре — quote/via.rs.
+//! 39; нативная монета сети (dex.native_ticker) со своей стороны — только V2/V3, решение 62), лучшая пара пулов по всем промежуточным монетам. Расчёт пути в паре — quote/via.rs.
 //! Решение 295: обе ноги через промежуточную — пары одного многомонетного пула (одна площадка) — не путь.
 //! Кто вызывает: quote/direct_route.rs, quote/smart.rs, exec/live.rs.
 //! От чего зависит: quote/via.rs, quote/select.rs, check/state.rs, pools/registry.rs, pools/mids.rs.
@@ -54,8 +54,11 @@ impl Via<'_> {
             ok
         };
         let p1 = pick(self.q.reg.pair_arcs(m.address, self.usdt));
-        // BNB (решение 62): шаг со стороны BNB — только V2/V3 (exec/native.rs::pool_ok); V4 / Infinity — мимо с причиной,
-        // и путь через m не собирается — котировка берёт прямой маршрут (quote/direct_route.rs, smart_ways.rs).
+        // Нативная монета сети (dex.native_ticker, решение 62): шаг с её стороны — только V2/V3 (exec/native.rs::pool_ok);
+        // V4 (Uniswap V4, PancakeSwap Infinity) — мимо с причиной, и путь через m не собирается — котировка берёт прямой
+        // маршрут (quote/direct_route.rs, smart_ways.rs). Исполнение нативной монеты через пул V4 нет ни на одной сети:
+        // exec/native.rs::adapt (Universal Router) отказывает не-V2/V3, exec/native_exec.rs::exec_ok не берёт шаг
+        // менеджера (singleton) — включать здесь нечего.
         let native = self.native();
         let (p2, off): (Vec<Arc<Entry>>, Vec<Arc<Entry>>) = self
             .q
@@ -64,9 +67,14 @@ impl Via<'_> {
             .into_iter()
             .partition(|e| !native || native::pool_ok(e.pool.kind));
         let p2 = pick(p2);
+        let native_t = if off.is_empty() {
+            String::new()
+        } else {
+            super::super::place_label::native(&self.q.ctx)
+        };
         why.extend(off.iter().map(|e| {
             format!(
-                "{}: BNB через V4 / Infinity не поддержан (решение 62)",
+                "{}: {native_t} через пул V4 не поддержан (решение 62)",
                 e.family.title
             )
         }));

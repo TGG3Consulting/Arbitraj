@@ -57,7 +57,7 @@ pub async fn render(
                 .map(|w| w.name)
                 .unwrap_or_else(|| id.clone());
             match core.wallet_balances(id, age).await {
-                Ok(w) => (balances::wallet(&w, &title), vec![]),
+                Ok(list) => (balances::wallet(&list, id, &title), vec![]),
                 Err(e) => (
                     Screen::new(format!("Кошелёк {title}: {e}")).nav(Some("k:bal")),
                     vec![],

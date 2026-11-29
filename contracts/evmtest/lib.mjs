@@ -55,6 +55,10 @@ export const solc06 = require('solc-0.6.6');
 export const solc0826 = require('solc-0.8.26');
 // Решение 458 (T458-01): официальный LFJ V2.0 (lfj-gg/joe-v2@v2.0.0) — pragma `solidity 0.8.10`.
 export const solc0810 = require('solc-0.8.10');
+// T488-03: официальный Wombat v1-core@2ac067b8 — hardhat.config.ts: solc 0.8.5.
+export const solc085 = require('solc-0.8.5');
+// T488-03: официальный Aerodrome (Dromos-Labs/metadex-public@79c8d5b6) — pragma 0.8.36.
+export const solc0836 = require('solc-0.8.36');
 
 /// Артефакт из contracts/out/ (или out/v1/): код создания, код в сети, ABI.
 export function artifact(dir) {
@@ -68,7 +72,9 @@ export function artifact(dir) {
 export async function chain(opts = {}) {
   const common = new Common({ chain: Chain.Mainnet, hardfork: Hardfork.Cancun });
   const sm = new DefaultStateManager();
-  const evm = await EVM.create({ common, stateManager: sm, customOpcodes: opts.clz ? [CLZ] : [] });
+  // T488-03: opts.strict — предел EIP-170 как в сети (код out/ v5); иначе без предела — для сборки с текстами откатов
+  // (world.mjs v2, логика та же). Опция allowUnlimitedContractSize — @ethereumjs/evm 3.1.1 (dist/esm/types.d.ts EVMOpts).
+  const evm = await EVM.create({ common, stateManager: sm, customOpcodes: opts.clz ? [CLZ] : [], allowUnlimitedContractSize: !opts.strict });
   return { evm, sm, ts: undefined };
 }
 
@@ -84,8 +90,9 @@ const CLZ = {
   },
 };
 
-/// Блок с заданным временем — те же поля, что defaultBlock() @ethereumjs/evm 3.1.1 (dist/esm/evm.js), кроме timestamp.
-function blockAt(ts) {
+/// Блок с заданным временем — те же поля, что defaultBlock() @ethereumjs/evm 3.1.1 (dist/esm/evm.js), кроме timestamp и
+/// (T488-03) baseFeePerGas — BASEFEE блока для пошлины MEV Aerodrome (aero_basic.mjs); не задан — как было (undefined).
+function blockAt(ts, baseFee) {
   return {
     header: {
       number: 0n,
@@ -95,7 +102,7 @@ function blockAt(ts) {
       difficulty: 0n,
       prevRandao: new Uint8Array(32),
       gasLimit: 0n,
-      baseFeePerGas: undefined,
+      baseFeePerGas: baseFee,
       getBlobGasPrice: () => undefined,
     },
   };
@@ -118,9 +125,10 @@ export async function setBalance(c, a, wei) {
   await c.sm.putAccount(addr(a), acc);
 }
 
-/// Вызов. Принимает: цепь, от кого, кому (null — создание), данные hex, value. Возвращает: { ok, ret, reason, logs,
-/// created, gas }. Ошибок нет (откат — ok = false и текст причины Error(string)).
-export async function call(c, from, to, data, value = 0n) {
+/// Вызов. Принимает: цепь, от кого, кому (null — создание), данные hex, value, opts (T488-03: gasPrice — tx.gasprice,
+/// baseFee — BASEFEE блока; не заданы — как было). Возвращает: { ok, ret, reason, logs, created, gas }. Ошибок нет (откат —
+/// ok = false и текст причины Error(string)).
+export async function call(c, from, to, data, value = 0n, opts = {}) {
   const r = await c.evm.runCall({
     caller: addr(from),
     origin: addr(from),
@@ -128,7 +136,8 @@ export async function call(c, from, to, data, value = 0n) {
     data: hexToBytes(data.startsWith('0x') ? data : '0x' + data),
     value,
     gasLimit: 30_000_000n,
-    block: c.ts === undefined ? undefined : blockAt(c.ts),
+    gasPrice: opts.gasPrice,
+    block: c.ts === undefined && opts.baseFee === undefined ? undefined : blockAt(c.ts ?? 0n, opts.baseFee),
   });
   const e = r.execResult;
   const ret = bytesToHex(e.returnValue);

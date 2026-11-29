@@ -4591,6 +4591,15 @@ rationale = "2 с запаса для включения Base плюс 2 с об
 prefill = { kind = "Venue", id = "base_dex" }
 
 [[section.rec]]
+name = "dex.rfq_inflight_max"
+area = "Venue base_dex"
+unit = "запросов"
+value = "4"
+source = "Прежнее зашитое значение src/venues/bsc_dex/quote/rfq_feed.rs (аудит 28.11.2026, пункт 4); src/settings/catalog/dex.rs"
+rationale = "Сколько публичных запросов RFQ одного источника (Dexalot, AirSwap) идёт одновременно. 4 — прежнее поведение бота."
+prefill = { kind = "Venue", id = "base_dex" }
+
+[[section.rec]]
 name = "airswap.makers"
 area = "Venue base_dex"
 unit = "HTTPS URL"
@@ -5328,6 +5337,15 @@ unit = "мс"
 value = "14000"
 source = "https://ethereum.org/en/developers/docs/blocks/; config/first_run.toml, profit.calc_timeout_ms=2000; src/settings/catalog/dex.rs"
 rationale = "12 с на один слот Ethereum плюс 2 с общего расчётного срока. Начальный минимальный остаток подписанной заявки. Срок перепроверяется перед отправкой. Это политика допуска, включение в конкретный блок не гарантируется."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "dex.rfq_inflight_max"
+area = "Venue eth_dex"
+unit = "запросов"
+value = "4"
+source = "Прежнее зашитое значение src/venues/bsc_dex/quote/rfq_feed.rs (аудит 28.11.2026, пункт 4); src/settings/catalog/dex.rs"
+rationale = "Сколько публичных запросов RFQ одного источника (Dexalot, AirSwap) идёт одновременно. 4 — прежнее поведение бота."
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]

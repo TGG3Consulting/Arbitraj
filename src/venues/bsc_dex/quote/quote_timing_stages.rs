@@ -21,7 +21,7 @@ pub enum Stage {
     Decimals,
     /// Допуск хопов путей (graph_legs::legs_prep → select::usable).
     Legs,
-    /// Газ пути в USDT (route_gas: GasUsdt::new и path; при dex.route_gas_aware = да).
+    /// Газ пути в расчётной монете площадки (route_gas: GasUsdt::new и path; при dex.route_gas_aware = да).
     GasUsdt,
     /// Отбор лучших путей (route_best::best).
     Best,
@@ -55,7 +55,7 @@ pub enum Stage {
     ClassicVia,
     /// Решение 336: в т.ч. Classic — второй проход по видимым пулам для сигнала (classic_direct.rs, решение 121).
     ClassicSignal,
-    /// Решение 336: в т.ч. Classic — выбор «один пул / через промежуточную» (pick::pick, газ в USDT).
+    /// Решение 336: в т.ч. Classic — выбор «один пул / через промежуточную» (pick::pick, газ в расчётной монете).
     ClassicPick,
     /// Решение 336: в т.ч. Classic — сборка котировки (costs::quote в direct_route.rs).
     ClassicCosts,
@@ -102,7 +102,7 @@ pub const STAGE_NAMES: [(&str, &str); STAGES] = [
     ("paths", "пути"),
     ("decimals", "decimals"),
     ("legs", "допуск хопов"),
-    ("gas_usdt", "газ в USDT"),
+    ("gas_usdt", "газ в расчётной монете"),
     ("best", "отбор лучших"),
     ("split", "сплит"),
     ("exec", "исполнимость"),
@@ -140,13 +140,14 @@ pub const COUNT_NAMES: [&str; COUNTS] = [
 /// пути quote/fills.rs — его части.
 #[derive(Clone, Copy)]
 pub enum Part {
-    /// До работы: decimals монеты, USDT и промежуточных (tokens::decimals; у быстрого пути — монеты и USDT).
+    /// До работы: decimals монеты, расчётной монеты и промежуточных (tokens::decimals; у быстрого пути — монеты и
+    /// расчётной).
     Decimals,
     /// До работы: цена газа (gas::wei — запрос к узлу или кэш; send::planned_floor).
     Gas,
     /// После работы: газ разрешений (approve_gas::units).
     Approve,
-    /// После работы: газ обёртки BNB (native_gas::cost).
+    /// После работы: газ обёртки нативной монеты сети (native_gas::cost).
     Native,
     /// После работы: чаевые и газ их перевода (send::planned_tip, send::tip_gas::planned_bnb).
     Tip,

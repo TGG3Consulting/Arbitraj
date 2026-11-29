@@ -22,6 +22,9 @@
 //   артефактов развёртывания Arbitrum), BALANCER_V3 (balancerv3.mjs, Vault V3 из balancer-deployments), EKUBO
 //   (ekubo_cases.mjs, Core / MEVCapture / Positions из broadcast 42161; T458-02 — пул TWAMM с ордером Orders, ekubo_twamm.mjs); LB20 (T458-01) — lb20.mjs,
 //   официальный LBPair / LBFactory / LBRouter lfj-gg/joe-v2@v2.0.0, solc 0.8.10. Записи — tests/data/executor_v4_evm_2026-11-20/v4_steps.json.
+//   T488-03 (решение 488): п. 1 сверяет out/ с компиляцией по настройкам build.mjs (runs 1, strip) и предел EIP-170; сценарии
+//   идут на той же сборке с текстами откатов (world.mjs v2). Шаги v5 AERO_BASIC / BALANCER_V3_BUF / CURVE_ETH / BASIN / WOMBAT /
+//   SHELL с официальным кодом протоколов — v5steps.mjs; записи сборки v5 — tests/data/executor_v5_evm_2026-11-28/.
 // Кто вызывает: человек или агент: `cd contracts/evmtest && npm ci && node run.mjs` (README.md папки).
 // От чего зависит: lib.mjs, world.mjs, review.mjs, contracts/*, vendor/*, fixtures/*.
 // Настройки: нет.
@@ -44,6 +47,7 @@ import { balancerv3 } from './balancerv3.mjs';
 import { ekubo } from './ekubo_cases.mjs';
 import { ekuboTwamm } from './ekubo_twamm.mjs';
 import { lb20 } from './lb20.mjs';
+import { v5steps } from './v5steps.mjs';
 
 const { check, must, view } = L;
 const { E18, OWNER, LP, OTHER, ERC20, FACT, PAIR, WETH, RE, v2, v1, world, v2Step, stStep, nat, exe, settled, bal, v2Out } = W;
@@ -52,8 +56,8 @@ const record = { note: 'EVM ethereumjs Cancun, contracts/out/ArbExecutor.bin-run
 
 // 1) Сборка и сверка с out/.
 const built = L.compile(L.solc08, join(L.here, '..'), 'ArbExecutor.sol', 'ArbExecutor', W.execOpt);
-check(built.runtime === v2.runtime && built.bin === v2.bin, 'contracts/out/ArbExecutor.* = компиляция ArbExecutor.sol');
-console.log(`размер кода в сети текущей сборки (v4, via-IR): ${v2.runtime.length / 2} байт (EIP-170: 24576, запас ${24576 - v2.runtime.length / 2})`);
+check(built.runtime === W.out.runtime && built.bin === W.out.bin, 'contracts/out/ArbExecutor.* = компиляция ArbExecutor.sol (настройки build.mjs)');
+check(W.out.runtime.length / 2 <= 24576, `размер кода в сети текущей сборки (v5, via-IR, runs 1, strip): ${W.out.runtime.length / 2} байт (EIP-170: 24576, запас ${24576 - W.out.runtime.length / 2})`);
 
 // 2) Продажа BNB.
 {
@@ -178,11 +182,15 @@ await lb();
 const steps = await singleton();
 // Решение 458 (T457-01): шаги FLUID / BALANCER_V3 / EKUBO исполнителя v4 с официальным кодом протоколов.
 const v4steps = { fluid: await fluid(), balancer_v3: await balancerv3(), ekubo: await ekubo(), ekubo_twamm: await ekuboTwamm(), lb20: await lb20() };
-// Решение 457: запись текущей сборки (v4) — в свою папку; запись v3 (executor_v3_evm_2026-11-17) не перезаписывается.
-const out3 = join(L.here, '..', '..', 'tests', 'data', 'executor_v4_evm_2026-11-20');
+// T488-03: шаги v5 (26–31) с официальным кодом протоколов — v5steps.mjs.
+const v5 = await v5steps();
+// Решение 457: запись текущей сборки — в свою папку. T488-03: сборка v5 — executor_v5_evm_2026-11-28; записи v3
+// (executor_v3_evm_2026-11-17) и v4 (executor_v4_evm_2026-11-20 — газ сборки v4) не перезаписываются.
+const out3 = join(L.here, '..', '..', 'tests', 'data', 'executor_v5_evm_2026-11-28');
 mkdirSync(out3, { recursive: true });
 writeFileSync(join(out3, 'singleton_steps.json'), JSON.stringify(steps, null, 2) + '\n');
 writeFileSync(join(out3, 'v4_steps.json'), JSON.stringify(v4steps, null, 2) + '\n');
+writeFileSync(join(out3, 'v5_steps.json'), JSON.stringify(v5, null, 2) + '\n');
 const out = join(L.here, '..', '..', 'tests', 'data', 'executor_v2_evm_2026-11-14');
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'native_settled.json'), JSON.stringify(record, null, 2) + '\n');

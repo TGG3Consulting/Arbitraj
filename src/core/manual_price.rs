@@ -1,4 +1,5 @@
 //! Price request for a held deal. Quotes and reads only; execution claims the live deal separately.
+//! Суммы целей и прошлых продаж — в единице учёта (ledger_rate.rs): деньги площадок в разных монетах не 1:1.
 use std::collections::HashMap;
 
 use futures_util::future::join_all;
@@ -49,6 +50,8 @@ impl Comparison {
 
 /// Compare the net proceeds of this deal's recorded sales plus its remaining tokens.
 /// Each venue's own proceeds return together. No other deal's cash subsidizes the quote.
+/// Все суммы — в единице учёта (LEDGER_QUOTE, ledger_rate.rs): выручка площадки в USDC пересчитывается по живому курсу
+/// конверсии; курса нет — у этой цели ошибка «курс USDC→USDT неизвестен», лучшей она не выбирается.
 pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Comparison, String> {
     if deal.qty <= Decimal::ZERO {
         return Err("У сделки нет монет для продажи".into());
@@ -100,7 +103,7 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
         targets,
         skipped,
         here_rest_error,
-        prior_cash: past.iter().map(|(_, v)| *v).sum(),
+        prior_cash: super::ledger_rate::sum(core, past).await?,
         wallets,
     })
 }
@@ -180,7 +183,9 @@ pub(super) async fn scenario(
     {
         net -= super::fills::usdt(core, &deal.at, &asset.ticker, quote.avg_price, cost).await?;
     }
-    net += past.iter().map(|(_, cash)| *cash).sum::<Decimal>();
+    // Аудит Base/Ethereum: прошлые продажи разных площадок — каждая в своей монете; складываются в единице учёта
+    // (ledger_rate.rs, как и net из sell_quote_source). BSC — одна монета, сумма та же.
+    net += super::ledger_rate::sum(core, past).await?;
     if with_return {
         let cash = sale_cash(core, venue, sell_qty * quote.avg_price, &quote.costs)?;
         net -= settlement_cost(core, deal, venue, wallet, past, cash).await?;

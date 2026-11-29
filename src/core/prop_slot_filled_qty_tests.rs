@@ -133,7 +133,7 @@ fn outgoing_requests_use_the_owned_position_and_the_confirmed_credit() {
     ));
     let cycle = code(include_str!("settlement_cycle.rs"));
     assert!(cycle.contains("let(buy_debit,bought)=target::amounts(&buy,"));
-    assert!(cycle.contains("settlement_transfer::move_token(core,&deal.id,(m,&d.asset),wallet,!funding,bought,)"));
+    assert!(cycle.contains("settlement_transfer::move_token(core,&deal.id,(m,&d.asset),wallet,!funding,bought,&mutgas,)"));
     assert!(cycle.contains("settlement_request::request(core,&deal.id,p,Side::Sell,moving.credit.amount,"));
     // Решение Тиграна 28.11.2026: перевод зачисленного на торговый — после move_token и до заявки продажи;
     // в пути возврата — до IOC USDC → USDT.

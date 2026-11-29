@@ -66,11 +66,12 @@ impl Core {
         if !manual_price_exec::matches(&original, &sale_price::record(self, key)?.1) {
             return Err("Состояние сделки изменилось. Обновите оценку.".into());
         }
-        let prior_cash = past.iter().map(|(_, amount)| *amount).sum();
+        // Аудит Base/Ethereum: прошлые продажи — в единице учёта, как value (ledger_rate.rs).
+        let prior_cash = super::ledger_rate::sum(self, &past).await?;
         let settlement = if with_return {
             "с возвратом на площадку покупки"
         } else {
-            "до возможного возврата USDT"
+            "до возможного возврата выручки"
         };
         Ok(format!(
             "Если продать {} {} здесь ({}) {}: {}. {}",

@@ -43,13 +43,15 @@ pub(super) async fn filled(core: &Core, deal: &mut Deal, r: CycleTradeResult) {
         super::deal_book::spend(deal, w.kind, w.bnb * r.bnb_usdt);
     }
     let by = r.trade.executor.clone().unwrap_or_default();
+    // Аудит Base/Ethereum: тикер газа площадки цикла (dex.gas_ticker), как deal_gas.rs.
+    let g = gas_name(core, deal);
     let extra_t = if extra.is_zero() {
         String::new()
     } else {
-        format!(", approve, чаевые канала и газ их перевода {extra} BNB")
+        format!(", approve, чаевые канала и газ их перевода {extra} {g}")
     };
     deal.note(format!(
-        "Цикл исполнен: вход {} → выход {} {} (газ {} BNB{extra_t}); исполнил: {by}",
+        "Цикл исполнен: вход {} → выход {} {} (газ {} {g}{extra_t}); исполнил: {by}",
         r.input, r.output, deal.direction.asset.ticker, gas
     ));
     deal.buy = Some(r.trade);
@@ -59,23 +61,31 @@ pub(super) async fn filled(core: &Core, deal: &mut Deal, r: CycleTradeResult) {
 /// Газ транзакции ошибки (и отмены, занявшей nonce) — в затраты по курсу BNB плана и в статистику газа. Решение 236,
 /// дополнение: и чаевые канала с газом их перевода (факт транзакции, п. 6), и газ approve до ошибки (GatewayError::approve_gas_bnb). Ошибок нет.
 pub(super) async fn spend(core: &Core, deal: &mut Deal, bnb_usdt: Decimal, e: &GatewayError) {
+    let g = gas_name(core, deal);
     if let Some(tx) = &e.tx {
         super::gas_stats::record_tx(core, &deal.direction.asset, tx).await;
         let gas = tx.gas_bnb.unwrap_or(Decimal::ZERO) + tx.cancel_gas_bnb.unwrap_or(Decimal::ZERO);
         super::deal_book::spend(deal, CostKind::Gas, gas * bnb_usdt);
-        deal.note(format!("Газ транзакции цикла: {gas} BNB"));
+        deal.note(format!("Газ транзакции цикла: {gas} {g}"));
         if let Some(t) = tx.tip_bnb.filter(|t| !t.is_zero()) {
             super::deal_book::spend(deal, CostKind::ChannelTip, t * bnb_usdt);
-            deal.note(format!("Чаевые канала цикла: {t} BNB"));
+            deal.note(format!("Чаевые канала цикла: {t} {g}"));
         }
         // Решение 236, дополнение п. 6: газ отдельной транзакции перевода чаевых (её квитанция, адаптер).
         if let Some(t) = tx.tip_gas_bnb.filter(|t| !t.is_zero()) {
             super::deal_book::spend(deal, CostKind::ChannelTip, t * bnb_usdt);
-            deal.note(format!("Газ перевода чаевых цикла: {t} BNB"));
+            deal.note(format!("Газ перевода чаевых цикла: {t} {g}"));
         }
     }
     if let Some(a) = e.approve_gas().filter(|a| !a.is_zero()) {
         super::deal_book::spend(deal, CostKind::ApproveGas, a * bnb_usdt);
-        deal.note(format!("Газ approve перед циклом: {a} BNB"));
+        deal.note(format!("Газ approve перед циклом: {a} {g}"));
     }
+}
+
+/// Тикер газа площадки цикла для подписи (dex.gas_ticker, gas_ticker::at); не задан — «газовой монеты». Принимает: ядро,
+/// сделку. Ошибок нет.
+fn gas_name(core: &Core, deal: &Deal) -> String {
+    super::gas_ticker::at(&core.inner.deps.settings, &deal.direction.buy_on)
+        .unwrap_or_else(|_| "газовой монеты".into())
 }

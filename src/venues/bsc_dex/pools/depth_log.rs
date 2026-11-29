@@ -82,7 +82,7 @@ fn write(ctx: &Ctx, s: &mut Slot) {
             "мелкий"
         }
     };
-    let q = super::net_label::quote(ctx);
+    let q = super::super::place_label::quote(ctx);
     let msg = format!(
         "{}: покупка — {} ({} {q}), продажа — {} ({} {q}) в полосе ±{}% (порог dex.min_pool_liquidity_usd {}, \
          вниз — ниже порога на dex.depth_hysteresis_pct {}%){}",

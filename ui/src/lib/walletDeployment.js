@@ -20,7 +20,7 @@ import {loadAktionariat,checkAktionariat} from './aktionariatDeploy.js';
 import {loadAlgebra,checkAlgebra} from "./algebraWalletDeploy.js";
 import {loadCarbon,checkCarbon} from './carbonDeploy.js';
 import {loadFactoryWallet, checkFactoryWallet, supportsFactoryWallet} from './balancerV1Deploy.js';
-import {singleFactory, loadSingleFactory, checkSingleFactory} from "./singleFactoryDeploy.js";
+import {singleFactory, loadSingleFactory, checkSingleFactory, checkSingleFactoryModule} from "./singleFactoryDeploy.js";
 import {loadAngstrom, checkAngstrom} from "./angstromDeploy.js";
 import {loadMoto,checkMoto,checkMotoModule} from './motoswapDeploy.js';
 import {loadPropVenue,checkPropVenue,checkPropModule} from './propVenueDeploy.js';
@@ -228,6 +228,7 @@ export async function deployed(provider, p, hash, pending) {
   if (p.kind==='raindex') await checkRaindexModule(provider,p,r.contractAddress,at,code);
   if (p.kind==='motoswap_v2') await checkMotoModule(provider,p,r.contractAddress,at);
   if (p.kind==='lambda_propamm') await checkPropModule(provider,p,r.contractAddress,at);
+  if (singleFactory(p.kind)) await checkSingleFactoryModule(provider,p,r.contractAddress,at);
   if (ownedModule(p.kind)) await checkWalletOwner(provider,p,r.contractAddress,at);
   return changed ? {address:r.contractAddress.toLowerCase(),replacementHash:hash} : {address:r.contractAddress.toLowerCase()};
 }

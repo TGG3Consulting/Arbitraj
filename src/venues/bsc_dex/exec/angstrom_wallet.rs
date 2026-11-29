@@ -78,13 +78,20 @@ impl Terms {
     }
 }
 impl Proof {
+    /// Вызов модуля (данные поручения). Пусто — поручение не кодируется (причина — wire); общий интерфейс данных
+    /// (market_call.rs, v2_wallet_sim.rs) ждёт Bytes. Ошибок нет.
     pub(crate) fn data(&self) -> Bytes {
-        let (Ok(amount), Ok(minimum)) = (u128::try_from(self.amount), u128::try_from(self.minimum))
-        else {
-            return Bytes::new();
-        };
+        self.wire().unwrap_or_default()
+    }
+    /// Вызов модуля или причина, почему поручение не кодируется. Ошибки (текст): сумма или минимум не помещаются в
+    /// uint128 (executeCall модуля).
+    pub(crate) fn wire(&self) -> Result<Bytes, String> {
+        let amount = u128::try_from(self.amount)
+            .map_err(|_| format!("сумма {} не помещается в uint128", self.amount))?;
+        let minimum = u128::try_from(self.minimum)
+            .map_err(|_| format!("минимум {} не помещается в uint128", self.minimum))?;
         let t = &self.terms;
-        IWallet::executeCall {
+        Ok(IWallet::executeCall {
             key: t.key(),
             zeroForOne: self.input == t.tokens[0],
             amount,
@@ -94,7 +101,7 @@ impl Proof {
             deadline: self.deadline,
         }
         .abi_encode()
-        .into()
+        .into())
     }
     pub(super) fn signed(&self) -> signed_call::Erc20Call {
         signed_call::Erc20Call {

@@ -13,7 +13,7 @@
 //! Решение 473: пул вида dex.balancer_pool (composable stable, meta-stable, stable phantom, LBP, investment, managed,
 //! linear) — пачка и разбор load_balancer_more*.rs (calls / decode — ветка Fixed.more).
 //! Настройки: dex.vault, dex.factory, dex.balancer_stable_factory, dex.balancer_math (решение 450), dex.balancer_pool
-//! (решение 473) [DEX]; dex.multicall3 [bsc_dex].
+//! (решение 473) [DEX]; dex.multicall3 [площадка DEX].
 //!
 //! Источник — шапка abi_balancer.rs; множитель 10^(18 − decimals) — BasePool.sol (весовой) L474-L481, у стейбла
 //! L510-L517 (см. math/balancer_math.rs); точность A — _AMP_PRECISION = 1e3 (StableMath.sol L31, отдаёт
@@ -143,7 +143,7 @@ pub fn decode(
         .collect();
     let Some(scaling) = scaling else {
         // Решение 473: токены изменились — неизменяемое сбросить, следующее чтение возьмёт его с узла.
-        super::load_balancer_fixed::forget(super::load_balancer_fixed::pool_of(fx.id));
+        super::load_balancer_fixed::forget(fx.venue, super::load_balancer_fixed::pool_of(fx.id));
         return Err(super::load_balancer_fixed::TOKENS_CHANGED.into());
     };
     state(

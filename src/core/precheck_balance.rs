@@ -21,6 +21,8 @@
 //! Кто вызывает: core/precheck.rs (steps), core/precheck_par.rs (чтение одновременно с запросами сторон),
 //! core/executor.rs (Bal — заметки хронологии и предел списания).
 //! От чего зависит: core/limits.rs (buy_free, none_free), trade_ops.rs (вид площадки), usdt_hold.rs (резерв общего возврата в тексте отказа, решение 405).
+//! Денежный круг (settlement_market::mixed) с покупкой на DEX: баланс — свободный USDT биржи-источника за вычетом резерва
+//! возвратов (limits::funds_of, аудит 28.11.2026), в валюте бюджета круга.
 //! Настройки: precheck.balance_first (читает executor.rs через precheck_fast.rs read); venue.quote_asset (limits.rs).
 
 use rust_decimal::Decimal;
@@ -99,7 +101,12 @@ pub async fn read(core: &Core, d: &Direction, acc: Option<&DexAccountId>) -> Res
             Err(super::limits::zero_text(&d.buy_on, &quote, &h, None))
         }
         Ok((free, quote, _)) => Ok(Read::Got { free, quote }),
-        Err(why) if super::trade_ops::kind(core, &d.buy_on) == Ok(VenueKind::Cex) => {
+        // Аудит 28.11.2026: у денежного круга с покупкой на DEX баланс читается у биржи-источника (limits::funds_of) —
+        // не получен, как у биржи A: ордер на посчитанный объём (конверсию на бирже проверит cex_funds при отправке).
+        Err(why)
+            if super::trade_ops::kind(core, &d.buy_on) == Ok(VenueKind::Cex)
+                || matches!(super::limits::funds_of(core, d), Ok(Some(_))) =>
+        {
             Ok(Read::Missed(why))
         }
         Err(why) => Err(format!("{} не получен: {why}", head(d))),

@@ -98,15 +98,24 @@ pub fn pair_mean(core: &Core, d: &Direction, n: usize) -> Option<(Decimal, usize
 /// Что делает: строка хронологии сделки «Время в пути …: N с — источник». Принимает: направление, секунды,
 /// источник. Ошибок нет.
 pub fn text(d: &Direction, secs: Decimal, src: &Source) -> String {
+    text_at(d, secs, src, (&d.buy_on.0, &d.sell_on.0))
+}
+
+/// Что делает: как text, с площадками, из областей которых взяты profit.transit_manual_s и profit.transit_credit_s
+/// (аудит 28.11.2026: transit_scope.rs — у монеты не сети по умолчанию это может быть площадка DEX сети). Ошибок нет.
+pub fn text_at(
+    d: &Direction,
+    secs: Decimal,
+    src: &Source,
+    (send_at, credit_at): (&str, &str),
+) -> String {
     let pair = format!("{} → {}", d.buy_on.0, d.sell_on.0);
     let why = match src {
         Source::ManualMode => format!(
-            "режим manual: из настроек (profit.transit_manual_s[{}] + profit.transit_credit_s[{}])",
-            d.buy_on.0, d.sell_on.0
+            "режим manual: из настроек (profit.transit_manual_s[{send_at}] + profit.transit_credit_s[{credit_at}])"
         ),
         Source::Manual => format!(
-            "из настроек (profit.transit_manual_s[{}] + profit.transit_credit_s[{}]): статистики монеты и пары мало",
-            d.buy_on.0, d.sell_on.0
+            "из настроек (profit.transit_manual_s[{send_at}] + profit.transit_credit_s[{credit_at}]): статистики монеты и пары мало"
         ),
         Source::Coin(n) => format!(
             "статистика монеты {} по паре {pair}, {n} переводов",
@@ -138,11 +147,16 @@ fn net(d: &Direction) -> String {
 /// Принимает: ядро, направление, T плана, с. Возвращает: текст. Ошибок нет.
 pub fn note(core: &Core, d: &Direction, plan_s: Decimal) -> String {
     let (a, b, t) = (&d.buy_on.0, &d.sell_on.0, plan_s.round_dp(1));
+    let at = |v: &crate::core::types::VenueId, key: &str| {
+        super::transit_scope::venue_name(&super::transit_scope::scope(core, &d.asset, v, key))
+    };
+    let send_at = at(&d.buy_on, "profit.transit_manual_s");
+    let credit_at = at(&d.sell_on, "profit.transit_credit_s");
     match super::transit::seconds_from(core, d) {
-        Ok((s, src)) if s == plan_s => text(d, plan_s, &src),
+        Ok((s, src)) if s == plan_s => text_at(d, plan_s, &src, (&send_at, &credit_at)),
         // История переводов изменилась после расчёта плана — число плана и то, что получается сейчас.
         Ok((s, src)) => {
-            let now = text(d, s, &src);
+            let now = text_at(d, s, &src, (&send_at, &credit_at));
             format!("Время в пути {a} → {b}: {t} с по плану; сейчас: {now}")
         }
         Err(e) => format!("Время в пути {a} → {b}: {t} с по плану; источник: {e}"),

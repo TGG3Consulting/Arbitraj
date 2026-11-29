@@ -1142,8 +1142,8 @@ async fn read(
                 Box::pin(load_algebra_integral::canonical(ctx, *a, &hash, fee, super::nami::PLUGIN_FLAGS)).await?
             } else if f.variant.base_plugin_v1() {
                 let hash=super::elfomo::block(ctx,&tag).await?;
-                let fee=Box::pin(super::base_plugin_v1::check(ctx,f,*a,&hash)).await?;
-                Box::pin(load_algebra_integral::canonical(ctx,*a,&hash,fee,super::base_plugin_v1::flags(f.variant))).await?
+                let (fee,flags)=Box::pin(super::base_plugin_v1::checked(ctx,f,*a,&hash)).await?;
+                Box::pin(load_algebra_integral::canonical(ctx,*a,&hash,fee,flags)).await?
             } else if f.proto == Proto::AlgebraIntegral {
                 if f.variant == Variant::QuickswapIntegral {
                     super::quickswap_plugin::check(ctx, f.id, *a, &tag).await?;
@@ -1314,13 +1314,21 @@ async fn read(
         }
         (PoolKind::Bin, PoolRef::Singleton { manager, id }) => {
             let st = step.ok_or_else(|| missing("binStep"))?;
-            // Аудит pools g–o, п. 3: порог dex.bin_depth_usd — во встречном токене записи (bin_depth.rs).
-            let depth = load_bin::Depth {
-                usdt_is_y: usdt == token1,
-                usdt_decimals: tokens.decimals(ctx, usdt).await?,
-                limit: super::bin_depth::limit(ctx, tokens, reg, usdt).await?,
+            // Как LB (load_lb.rs): встречного токена записи нет в паре (промежуточная монета, граф DEX ↔ DEX) — оценки
+            // стоимости нет, обе стороны читаются до конца пула (иначе стоимость в единицах token0 делилась бы на
+            // decimals чужой монеты). Аудит pools g–o, п. 3: порог dex.bin_depth_usd — во встречном токене записи
+            // (bin_depth.rs: по курсу к расчётной монете; нет курса — NoRoute с причиной).
+            let depth = if usdt == pair.0 || usdt == token1 {
+                Some(load_bin::Depth {
+                    usdt_is_y: usdt == token1,
+                    usdt_decimals: tokens.decimals(ctx, usdt).await?,
+                    limit: super::bin_depth::limit(ctx, tokens, reg, usdt).await?,
+                })
+            } else {
+                None
             };
-            let (state, b) = load_bin::load(ctx, *manager, *id, st, &depth, &tag).await?;
+            let (state, b) =
+                load_bin::load(ctx, *manager, *id, st, depth.as_ref(), &tag).await?;
             Ok(Loaded {
                 state,
                 ticks: None,

@@ -123,6 +123,8 @@ export function exclusionText(e) {
   if (e?.PoolsExcluded) return `все пулы исключены: ${e.PoolsExcluded.join('; ')}`;
   if (e?.NativeVsToken) return `нативная монета и токен обёртки — разные активы: ${e.NativeVsToken}`;
   if (e?.TickerConflict) return `у адреса на бирже несколько тикеров, выбрать нельзя: ${e.TickerConflict}`;
+  // Аудит 28.11.2026: расчётный токен сети площадки DEX (dex.settlement_contract) не подтверждён биржами.
+  if (e?.NoSettlementToken !== undefined) return `расчётный токен сети площадки DEX не подтверждён: ${e.NoSettlementToken}`;
   if (e?.IntermediateNotConfigured) return `промежуточные монеты (решение 52) не заданы: ${e.IntermediateNotConfigured}`;
   return JSON.stringify(e);
 }

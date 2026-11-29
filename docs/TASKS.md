@@ -6640,3 +6640,47 @@
 Открыто (вопрос владельцу):
 - **П. 2, связка «send.deposit_confirmations × время блока < send.queue_max_wait_s» в SendCfg::read.** Времени блока в настройках и коде нет (есть только время последнего блока головы). Варианты: (а) константа протокола в профиле сети (Ethereum — слот 12 с, Base — 2 с; рядом ссылка на документацию сети); (б) новая настройка площадки «время блока, мс»; (в) не проверять при чтении, а не считать недобранную глубину сбоем до истечения send.queue_max_wait_s (как сейчас). Пока ожидание глубины ограничено send.queue_max_wait_s — при глубине × блок ≥ этого срока очередь остановится.
 - **П. 8, фоновый кэш слотов баланса (exec/presell_warm.rs applies — только bsc_dex).** Не включён для Base/Ethereum: у сетей не BSC сейчас работает другой путь — поиск слота на месте через eth_simulateV1 с переопределением состояния (presell_slot_find.rs); фоновый путь требует eth_createAccessList и eth_getProof на хеше блока (EIP-1898, requireCanonical), а при его сбое пополнение идёт штатно без кредита (решение 407). Поддержка этих методов узлами Base и Ethereum не проверена ни «Проверить подключение», ни записанными данными — включение может убрать кредит предпродажи там, где он сейчас работает. Нужно решение: включить после проверки узлов (добавить их в «Проверить подключение») или оставить как есть.
+
+#### T-POOLS-V4-NATIVE-EXEC · этап 1 (29.11.2026, ветка claude/settle-v4-native поверх claude/settle-pools-fix1)
+
+**Факты.**
+- Справочник бота. Ключей Base / Ethereum с currency0 = 0x0 в записях репозитория нет. Первая страница GeckoTerminal
+  `uniswap-v4-base` в `tests/data/base_settlement_public_sources.json`: из трёх пулов два — «ETH / USDC» (0.01%
+  `0xe87077fd043c1a6afa5256104acb1d1eb5ca5bc031ee57f9d96c8172ead4bef8`, 0.05%
+  `0x96d4b53a38337a5733179751781178a2613306063c511b78cd02684739288c0a`); адресов токенов в записи нет — что это валюта
+  0x0, записью не подтверждено (по записи BSC `tests/data/indexers_2026-10-24` индексатор отдаёт нативную монету
+  адресом 0x0 с тикером сети «BNB», обёртку — «WBNB»). Строки индексатора со встречной 0x0 в проверку не идут
+  (`directory::is_relevant`): нативные пулы V4 приходят только из истории Initialize (`discover_v4::parse_opt`).
+- Исполнитель: `contracts/ArbExecutor.sol` `_dir` — `require(c0 != address(0), "native")` у UNI_V4 / INF_CL / INF_BIN;
+  `_singletonCb` гасит долг `sync → _transfer → settle` и забирает `take` только ERC-20; `exec/executor/entry.rs` `fits`
+  такой пул не берёт. Ветка claude/settle-exec-v5 этого не меняет. Запас v5 до EIP-170 — 34 байта (решение 488): шаг с
+  нативной валютой в v5 не помещается — нужен v6 или отдельный модуль (как Hanji, DECISIONS 26.11.2026).
+- Universal Router: `exec/swap_v4.rs` строит SETTLE_ALL / TAKE_ALL по токену пары (обёртке); с pools-fix1 — отказ
+  NoRoute `v4_native::refusal`, `exec/solidly_gate.rs` — сигнал с причиной. `exec/native.rs` `pool_ok` / `adapt` —
+  нативная монета (value + WRAP_ETH / UNWRAP_WETH) только через V2 / V3 (решение 62).
+- PancakeSwap Infinity с BNB: `v4_native::applies` — только обычный Uniswap V4. Ключ Infinity с currency0 = 0x0 в
+  `verify_v4::decide` / `discover_v4` даёт пару с 0x0 — она не совпадает ни с одной парой (монета, USDT / промежуточная),
+  пул в граф не попадает (живые ключи Infinity CAKE/BNB — `tests/bsc_dex_node_verify.rs`). Торговли вслепую нет;
+  в справочнике — «валюта пула — нативный BNB (адрес 0x0): такие пулы пока не поддержаны» (directory/view.rs).
+
+**План (каждый шаг — по официальным исходникам; не включать до принятой записи).**
+1. Запись своим узлом — инструмент готов: `python scripts/record_v4_native_ur.py base <PoolId> …` — ключ у
+   PositionManager (keccak256 = PoolId, currency0 = 0), ликвидность и путь Universal Router своей сети в обе стороны на
+   закреплённом блоке: продажа нативной (value = сумма, [SWAP_EXACT_IN_SINGLE, SETTLE_ALL(0x0), TAKE_ALL(токен)]),
+   покупка нативной ([SWAP_EXACT_IN_SINGLE, SETTLE_ALL(токен через Permit2), TAKE_ALL(0x0)] — нативная монета прямо на
+   кошелёк); квотер в той же симуляции, балансы кошелька и роутера до / после, отрицательный контроль «минимум = квотер
+   + 1». Кодирование сверено с eth_abi. Из сессии не запущено: прокси отклонил узлы Base (base-rpc.publicnode.com,
+   mainnet.base.org) и api.geckoterminal.com — запуск на сервере / в CI с доступом к узлу.
+2. Путь Universal Router в боте (без нового контракта). Монета биржи — нативная ETH (решение 62: в ядре — адрес
+   обёртки): прямой путь через нативный пул — SETTLE_ALL / TAKE_ALL с валютой 0x0 вместо обёртки, value у продажи, без
+   WRAP_ETH / UNWRAP_WETH; факт — по разнице нативного баланса кошелька и событию Swap менеджера, а не по Deposit /
+   Withdrawal WETH9 (`exec/native.rs moved`). Монета — токен WETH или путь из нескольких пулов — TAKE(0x0, роутер) +
+   WRAP_ETH / UNWRAP_WETH + SETTLE(0x0, CONTRACT_BALANCE, payerIsUser = false). Снять `refusal` (swap_v4, solidly_gate) и
+   `pool_ok` для V4 — только на сетях с принятой записью п.1, правилом приёмки по образцу live_rule.rs.
+3. Исполнитель (графовые маршруты, бандл, DEX ↔ DEX): v6 или отдельный модуль — шаг UNI_V4 / INF_* с нативной стороной
+   по образцу EKUBO (решение 454): токен шага = wnative; вход — `wnative.withdraw` → `settle{value: долг}`; выход —
+   `take(address(0), исполнитель, кредит)` → `receive` только от менеджера → `wnative.deposit`. Приёмка класса —
+   live_record (решения 400, 461), инструмент — по образцу `scripts/record_v4_chain_executor.py`. Вопрос владельцу:
+   v6 или модуль; размещение — ручное (решение 408).
+4. Infinity с BNB / ETH — после п.2–3: `applies` на InfinityCl / InfinityBin (0x0 ↔ dex.native_wrapped), запись ключа
+   и пути Universal Router PancakeSwap (infinity-periphery DeltaResolver: SETTLE / TAKE нативной) своим узлом.

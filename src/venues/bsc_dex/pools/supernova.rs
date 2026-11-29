@@ -264,7 +264,7 @@ pub(in crate::venues::bsc_dex) async fn check(
     }
     let override_fee = projected(observed, reference, actual).ok_or_else(bad)?;
     // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
-    let refused = (gs.pluginConfig == 87 && override_fee != 0);
+    let refused = gs.pluginConfig == 87 && override_fee != 0;
     crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
     if refused {
         return Err(bad());

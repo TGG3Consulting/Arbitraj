@@ -76,4 +76,4 @@
 
 ## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
 
-- `withdraw_address.rs` — белый список адресов вывода до покупки (GET /sapi/v1/capital/withdraw/address/list), только при `venue.withdraw_address_book` = да. Статусы вывода 1 (Cancelled) и 5 (Failure) — отказ (прежняя редакция Withdraw History). `withdrawal_status_for` — сеть и тикер заявки (../record_view.rs), затем привязка контракта по факту суммы.
+- `withdraw_address.rs` — белый список адресов вывода до покупки (GET /sapi/v1/capital/withdraw/address/list), только при `venue.withdraw_address_book` = да. Статус вывода вне перечня Withdraw History (0, 2, 3, 4, 6) — явная ошибка «неописанный статус N в Withdraw History» и строка журнала venue.transfer (не отказ, не тихое ожидание). Владелец 29.11: белый список на Binance выключен — настройку не ставит. `withdrawal_status_for` — сеть и тикер заявки (../record_view.rs), затем привязка контракта по факту суммы.

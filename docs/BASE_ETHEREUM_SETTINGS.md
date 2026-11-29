@@ -41,6 +41,7 @@ Gladius исполняет подписанные вне сети заявки. 
 | `dex.chain` | `base` | `ethereum` |
 | `dex.evm_chain_id` | `8453` | `1` |
 | `dex.gas_mode` | `op_stack_eip1559` | `ethereum_eip1559` |
+| `dex.block_interval_ms` | `200` (запись: 431 999 блоков за 86 399 с, baibai_volume_base.json) | `12000` (слот 12 с) |
 | `dex.native_ticker`, `dex.gas_ticker` | `ETH` | `ETH` |
 | `dex.native_wrapped` | `0x4200000000000000000000000000000000000006` | `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2` |
 | `index.network` у GeckoTerminal | `base` | `eth` |

@@ -40,6 +40,7 @@ pub mod connection_extra;
 pub mod connection_gas;
 pub mod connection_sync;
 pub mod ctx;
+pub mod ctx_block;
 pub mod ctx_chain;
 pub mod ctx_place;
 pub mod ctx_url;

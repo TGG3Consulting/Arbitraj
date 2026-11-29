@@ -51,6 +51,7 @@
 | `dex.balancer_math` | расчёт: формула пулов Balancer V2 фабрик ключа — v1 или v2 (math/balancer_math.rs) | необязательная: не задана — v1, как раньше |
 | `dex.balancer_pool` | расчёт: вид пулов фабрики ключа Balancer V2 — composable stable, meta-stable, stable phantom, LBP, investment, managed, linear (pools/balancer_pool_type.rs, math/balancer_v2_more.rs) | необязательная: не задана — весовые / стейблсвап, как раньше |
 | `dex.balancer_stable_factory` | какие пулы Balancer берутся в расчёт (pools/verify_balancer.rs) | необязательная: Не задана — стейблсвап-пулы DEX не берутся (весовые — берутся) |
+| `dex.block_interval_ms` | аудит 28.11 | eth_dex `12000`, base_dex `200`, arb_dex `250` (по записям узлов), bsc_dex — не задавать | необязательная: у bsc_dex — как раньше (та же секунда или +1 с); у других сетей пулы, зависящие от времени блока сделки, не котируются (NotConfigured) | ещё не в релизе |
 | `dex.cl_tick_spacings` | какие пулы Slipstream находятся по фабрике (pools/factory_calls.rs) | необязательная: Не задана — Slipstream этой DEX по фабрике не ищется |
 | `dex.curve_plain_implementations` | какие пулы фабрики Curve 2021 допускаются (pools/verify_curve_plain.rs) | необязательная: не задана — пулы фабрики не берутся, только dex.stable_pools |
 | `dex.curve_ng_versions` | какие пулы Curve NG допускаются (pools/verify_curve_ng.rs) | без .optional(): ошибка «не задана»: Не задана или пуста — DEX не подключена |
@@ -2234,6 +2235,18 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** нет — журнал «память отстаёт» (check/quoter_block.rs).
 - **Связанные ключи:** в описании не названы.
 - **Статус:** в релизе 141619bc.
+
+### `dex.block_interval_ms`
+
+- **Задача / решение:** аудит 28.11.2026 (ветка claude/settle-blocktime): в расчётах пулов было зашито время блока BSC («следующий блок — та же секунда или +1 с»), а у Ethereum слот 12 с.
+- **Появилась:** 2026-11-28, ветка claude/settle-blocktime.
+- **Кейс:** расчёты, зависящие от времени блока сделки (следующего за блоком чтения), берут возможные времена следующего блока по интервалу блока сети: ⌊интервал/1000⌋ … ⌈интервал/1000⌉ с после блока чтения (меньше 1000 мс — та же секунда или +1 с). Это TWAMM Ekubo (состояние к каждому возможному времени, расчёт по худшему; quote/ekubo_trade_state.rs), комиссия Algebra V1 по оракулу у всех видов Proto::Algebra кроме Algebra V1.9 (наибольшая из возможных; pools/fusion_fee.rs ahead — у V1.9 по-прежнему dex.fusion_next_block_s), MEVCapture Ekubo и ветка «та же секунда» оракула Fluid (только при интервале меньше 1000; math/ekubo_mev.rs, math/fluid_check.rs), TWAMM Fraxswap (проекция резервов на время следующего блока, когда оно однозначно; pools/fraxswap.rs trade_time). Код: ctx_block.rs (Ctx::next_block), math/next_block.rs.
+- **Где задаётся:** «Настройки», группа «DEX» → карточка площадки DEX; область — площадка DEX (bsc_dex, arb_dex, base_dex, eth_dex); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** интервал блока сети в миллисекундах по записи своего узла. Ethereum — `12000` (слоты 12 с, ethereum.org/developers/docs/blocks/#block-time; запись eth: блоки 21036510 → 21036512 — 24 с). Base — `200` по записи: 431 999 блоков за 86 399 с (tests/data/first_run_dex_2026-11-26/baibai_volume_base.json, блоки 61 830 757 … 62 262 756), шаги timestamp соседних блоков 0 и 1 с (synth_oracle_base.json.gz). Arbitrum — меньше 1000: по записи 79 409 блоков за 20 769 с, ~262 мс (tests/data/arbitrum_ekubo_2026-11-21/core_logs.json). BSC — не задавать (прежнее поведение) или любое значение меньше 1000 — то же самое. Значение меньше 1000 даёт «та же секунда или +1 с»; кратное 1000 — одно время следующего блока. С 12000 TWAMM Ekubo считается к времени блока + 12 с: прочитанный горизонт dex.ekubo_twamm_horizon_s у eth_dex должен быть больше 12 с, иначе котировки нет с причиной «время за прочитанным горизонтом».
+- **Если не задана:** у площадки bsc_dex — прежнее поведение (та же секунда или +1 с). У площадок других сетей пулы, которым нужно время блока сделки (Ekubo с TWAMM или MEVCapture, Proto::Algebra не V1.9, Fluid с VERSION(), Fraxswap), не котируются: NotConfigured «не задан интервал блока сети площадки … (dex.block_interval_ms)».
+- **Влияет на торговлю:** да — котировка и комиссия перечисленных пулов, а без настройки на сетях не BSC — их отсутствие в котировках.
+- **Связанные ключи:** dex.fusion_next_block_s (Algebra V1.9, область DEX), dex.fusion_fee_horizon_s, dex.ekubo_twamm_horizon_s.
+- **Статус:** ещё не в релизе (ветка claude/settle-blocktime).
 
 ### `dex.fusion_fee_horizon_s`
 

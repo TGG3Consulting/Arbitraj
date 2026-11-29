@@ -54,20 +54,28 @@ async fn pass(
         .collect();
     let mut points = Vec::new();
     for ((amount_in, order), reply) in orders.into_iter().zip(rpc::batch(ctx, &calls).await?) {
+        // Как load_metric_ladder.rs: откат квотера — край лесенки (дальше точек нет), не пропуск ступени.
         let raw = match reply {
             Ok(v) => v,
-            Err(e) if e.code == ErrorCode::SwapReverted => continue,
+            Err(e) if e.code == ErrorCode::SwapReverted => break,
             Err(e) => return Err(e),
         };
         let bytes: Bytes = serde_json::from_str(raw.get())
             .map_err(|err| ctx.err(ErrorCode::BadResponse, err.to_string()))?;
         let amount_out = batch::decode(&bytes, order)?;
-        if !amount_out.is_zero() {
-            points.push(LadderPoint {
-                amount_in,
-                amount_out,
-            });
+        // Нулевой выход или немонотонная ступень (вход или выход не больше предыдущей) — край лесенки.
+        if amount_out.is_zero()
+            || amount_in.is_zero()
+            || points.last().is_some_and(|p: &LadderPoint| {
+                p.amount_in >= amount_in || p.amount_out >= amount_out
+            })
+        {
+            break;
         }
+        points.push(LadderPoint {
+            amount_in,
+            amount_out,
+        });
     }
     Ok(points)
 }

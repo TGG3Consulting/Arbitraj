@@ -242,6 +242,13 @@ impl Market {
                 "Ring: настройки изменились во время проверки, требуется повтор".into(),
             );
         }
+        // Аудит f9c83908 (п. 9): комиссия пары — dex.v2_fee_pct DEX (справочник: 0,3 % пары Uniswap V2), а не зашитые
+        // 3000 пипсов. Не задана или не в целых 1e-6 — пул не берётся с причиной.
+        let Some(fee) = v2_fee_pips(ctx, c.family.id) else {
+            return Verdict::Rejected(
+                "Ring: dex.v2_fee_pct не задана или не в целых долях 1e-6 — комиссия пары неизвестна".into(),
+            );
+        };
         super::ring_acceptance::record(
             ctx,
             c.family.id,
@@ -256,13 +263,21 @@ impl Market {
             token0: self.assets[0],
             token1: self.assets[1],
             coin: c.coin,
-            fee_pips: Some(3000),
+            fee_pips: Some(fee),
             tick_spacing: None,
             bin_step: None,
             key: None,
             hooks: None,
         }))
     }
+}
+
+/// Комиссия пары Ring в пипсах (1e-6): dex.v2_fee_pct DEX × 10000. Принимает: окружение, id DEX. Возвращает: None —
+/// не задана, отрицательна или не в целых пипсах. Ошибок нет.
+fn v2_fee_pips(ctx: &Ctx, id: &str) -> Option<u32> {
+    use rust_decimal::prelude::ToPrimitive;
+    let pips = ctx.dex_dec("dex.v2_fee_pct", id).ok()? * rust_decimal::Decimal::from(10_000u32);
+    pips.fract().is_zero().then(|| pips.to_u32()).flatten()
 }
 
 /// Привязки свежей пары используются сразу. До финальности сверяем их исходный

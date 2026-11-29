@@ -71,7 +71,7 @@ pub(in crate::venues::bsc_dex) async fn available(
     book: &AntfarmBook,
     h: Head,
 ) -> Option<AntfarmLimits> {
-    if ctx.chain_id() != Some(1)
+    if !super::kind_chain::listed(ctx, &["antfarm"])
         || book.market.tokens.contains(&book.market.atf)
         || book.funding.is_empty()
     {

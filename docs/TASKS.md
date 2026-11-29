@@ -6557,3 +6557,23 @@
 ### О-65. Критерий приёмки проверки баланса
 
 На записях BSC проверить выход за прежнюю границу поиска у ERA, обычное поле USDT и независимый третий токен. Проверить повтор при отклонении результата, смену кода прокси, недостоверное и упакованное поле, возврат к источникам и порядок обработки нескольких кошельков. Для готовой записи сравнить число запросов на пути покупки. Закрытие и SHA проверенной сборки фиксируются в `docs/review/BASE_ETHEREUM_ANSWERS.md`.
+
+## Аудит зоны pools (основа f9c83908), 28 ноября 2026
+
+Ветка claude/settle-pools-fix1 (разбор — docs/DECISIONS.md, «Аудит зоны pools»).
+
+| ID | Статус |
+|---|---|
+| T-POOLS-V4-NATIVE | Сделано: пулы Uniswap V4 с нативной currency0 в графе и котировке (pools/v4_native.rs). |
+| T-POOLS-V4-NATIVE-EXEC | Открыто: исполнение нативных пулов Uniswap V4 через Universal Router — UNWRAP_WETH / SETTLE нативной валюты (payerIsUser = false) / TAKE нативной / WRAP_ETH по v4-periphery V4Router.sol и DeltaResolver.sol; до этого маршрут через такой пул — сигнал с причиной. |
+| T-POOLS-BV1-BEHIND | Сделано: недочитанный реестр Balancer V1 — признак и повтор через dex.verify_retry_s. |
+| T-POOLS-CREATED-WAIT | Сделано: наблюдатель новых пулов ждёт venue.ws_reconnect_pause_ms, а не завершается. |
+| T-POOLS-FACTORY-ONE-DEX | Сделано: ошибка одной DEX в плане поиска по фабрикам — заметка и continue. |
+| T-POOLS-AERO-REFRESH | Сделано: перечитывание Aero Basic меняет только комиссию и паузу. |
+| T-POOLS-READY-RESTORE | Сделано: сигнал «пул готов» при переходе достоверности false → true на всех путях возврата. |
+| T-POOLS-PERBLOCK-BATCH | Сделано: per_block Balancer / LB без dex.load_batch — пулы недостоверны с причиной. |
+| T-POOLS-CHAIN-IDS | Сделано: номера сетей в pools — по справочнику (kind_chain.rs); dex.bunny_token_runtime_hash. После выкладки: задать dex.bunny_token_runtime_hash у DEX BunnySwap (Base) значением из «Первого запуска». |
+| T-POOLS-METRIC-CHAIN | Открыто: METRIC_CREATED_CHAIN (Arbitrum One) — перенести в машиночитаемый справочник развёртываний Arbitrum; до этого константа — факт исходника (Sourcify 42161). |
+| T-POOLS-FEE-TIERS | Сделано: уровни Bundles / Antfarm — dex.v3_fee_tiers; Ring — dex.v2_fee_pct и dex.ring_final_probe_ms. После выкладки (Ethereum): задать dex.v3_fee_tiers у Bundles и Antfarm, dex.ring_final_probe_ms у Ring из «Первого запуска». |
+| T-POOLS-CYCLE-CASH | Сделано: символ / знаки расчётного USDT — из профиля, связка моста — только в режиме моста. |
+| T-POOLS-LABELS | Сделано: подписи пулов — сеть dex.chain, тикер venue.quote_asset, настройка с площадкой. |

@@ -318,6 +318,8 @@ pub mod indexer_gap;
 pub mod integral_fee;
 pub mod invalidated;
 pub mod key;
+pub mod kind_chain;
+pub(super) mod net_label;
 pub mod ladder_counter;
 pub mod lanes;
 pub mod lb20_head;
@@ -534,6 +536,7 @@ pub mod verify_stable_u;
 pub mod verify_v4;
 pub mod verify_wombat;
 pub mod verify_woo;
+pub mod v4_native;
 pub mod woo_quote;
 pub mod wrapped;
 

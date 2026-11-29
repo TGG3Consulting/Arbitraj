@@ -10,7 +10,8 @@
 //! непустой бин строго ниже (swapForY = true) / строго выше; нет — type(uint24).max / 0 (TreeMath.findFirstRight /
 //! findFirstLeft — LBPair.sol L193-L195, TreeMath.sol L147, L202; так записанный обход и шёл). Логики площадки нет — это
 //! выдача записанного, чтобы настоящий код бота (load_lb.rs, load_lb_bins.rs, lb_head.rs) шёл к «узлу» как в работе.
-//! Кто вызывает: tests/bsc_dex_off_map_bins_332.rs, tests/bsc_dex_lb_head_332.rs.
+//! Кто вызывает: tests/bsc_dex_off_map_bins_332.rs, tests/bsc_dex_lb_head_332.rs, tests/bsc_dex_settle*_357.rs (settle_as —
+//! расчётная монета теста).
 //! От чего зависит: arb::venues::bsc_dex::{pools::abi_lb, ctx}, arb::settings, tokio, serde_json.
 //! Настройки (задаёт attach): bsc.node_http_url (петля), bsc.node_http_rps, http.timeout_ms, http.body_idle_ms,
 //! http.total_ms, http.max_body_bytes.
@@ -25,9 +26,11 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
+use arb::core::types::Asset;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::pools::abi_lb::ILBPair as P;
+use arb::venues::bsc_dex::tokens::Tokens;
 
 /// Папка записи.
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/lb_v21_2026-11-15/");
@@ -245,4 +248,20 @@ pub async fn attach(c: &Ctx, url: &str) {
             .await
             .unwrap();
     }
+}
+
+/// Аудит pools g–o, п. 3: расчётная монета теста (venue.quote_asset и монета подписки) = встречный токен записи `y`:
+/// порог dex.bin_depth_usd во встречном токене 1 в 1 (pools/bin_depth.rs) — как до перевода порога по курсу. Перевод
+/// по курсу — tests/bsc_dex_bin_depth_counter.rs. Ошибок нет (паника теста).
+pub async fn settle_as(c: &Ctx, t: &Tokens, y: Address) {
+    let s = Scope::Venue(c.place.id.to_string());
+    c.settings
+        .set("venue.quote_asset", s, Some(json!("USDT")), "тест")
+        .await
+        .unwrap();
+    t.set(&[Asset {
+        chain: None,
+        ticker: "USDT".into(),
+        contract: Some(y),
+    }]);
 }

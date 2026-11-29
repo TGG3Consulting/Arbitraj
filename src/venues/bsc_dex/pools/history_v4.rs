@@ -40,29 +40,23 @@ use super::listen::Pools;
 use super::{history_ekubo, history_gate, history_store, scan};
 
 /// Загрузка всех включённых видов V4 параллельно. Ошибка вида — в журнал (остальные виды грузятся).
-/// В конце, если подключены новые пулы, — «новые пулы» циклам крючков и сверки (check/recheck.rs):
-/// до проверки пул с крючком B/C не торгуется. Ошибок нет.
+/// Аудит pools g–o, п. 9: «новые пулы» циклам крючков и сверки (check/recheck.rs) — после КАЖДОГО подключения у
+/// каждого вида (connect), а не после join_all: вид, ждущий паузы dex.history_scan без срока (history_gate.rs), раньше
+/// задерживал «новые пулы» всех видов. До проверки пул с крючком B/C не торгуется. Ошибок нет.
 pub async fn run(p: Pools, scanned: Scanned, watches: Vec<Watch>, wake: Recheck) {
     let mut jobs = Vec::new();
     // Решение 454: и Ekubo — история PoolInitialized ядра (history_ekubo.rs).
     let all = families::all(&p.ctx);
     for f in all.into_iter().filter(|f| history_ekubo::has_history(f)) {
         if discover::enabled(&p.ctx, f).await {
-            jobs.push(family(&p, f, &scanned, &watches));
+            jobs.push(family(&p, f, &scanned, &watches, &wake));
         }
     }
-    let mut attached = 0;
     for (f, r) in join_all(jobs).await {
-        match r {
-            Ok(n) => attached += n,
-            Err(e) => {
-                let msg = format!("{}: история пулов: {}", f.title, e.message);
-                p.ctx.log(Level::Error, "dex.scan", msg, None).await;
-            }
+        if let Err(e) = r {
+            let msg = format!("{}: история пулов: {}", f.title, e.message);
+            p.ctx.log(Level::Error, "dex.scan", msg, None).await;
         }
-    }
-    if attached > 0 {
-        wake.new_pools();
     }
 }
 
@@ -73,8 +67,16 @@ async fn family(
     f: &'static Family,
     scanned: &Scanned,
     watches: &[Watch],
+    wake: &Recheck,
 ) -> (&'static Family, GatewayResult<usize>) {
-    (f, load(p, f, scanned, watches).await)
+    let w = Wake { watches, wake };
+    (f, load(p, f, scanned, &w).await)
+}
+
+/// Куда подключать найденное: наблюдатели подписки и «новые пулы» проверкам (аудит pools g–o, п. 9).
+struct Wake<'a> {
+    watches: &'a [Watch],
+    wake: &'a Recheck,
 }
 
 /// Тело family. Возвращает: сколько пулов подключено. Ошибки: как у family.
@@ -82,7 +84,7 @@ async fn load(
     p: &Pools,
     f: &'static Family,
     scanned: &Scanned,
-    watches: &[Watch],
+    watches: &Wake<'_>,
 ) -> GatewayResult<usize> {
     let ctx = &p.ctx;
     let manager = history_ekubo::source(ctx, f)?;
@@ -155,13 +157,20 @@ async fn load(
     }
 }
 
-/// Подключает пулы к каждому наблюдателю (USDT и промежуточные монеты) по его встречному токену.
+/// Подключает пулы к каждому наблюдателю (USDT и промежуточные монеты) по его встречному токену; подключён хоть один —
+/// сразу «новые пулы» проверкам (аудит pools g–o, п. 9: по каждому виду и каждому подключению).
 /// Возвращает: сколько подключено. Ошибки: NotConfigured (dex.pools_per_sub).
-async fn connect(p: &Pools, watches: &[Watch], pools: &[Found]) -> GatewayResult<usize> {
+async fn connect(p: &Pools, w: &Wake<'_>, pools: &[Found]) -> GatewayResult<usize> {
     let mut n = 0;
-    for w in watches {
-        let mine: Vec<Found> = pools.iter().filter_map(|x| against(x, w.usdt)).collect();
-        n += attach(p, w, mine, false).await?;
+    for watch in w.watches {
+        let mine: Vec<Found> = pools
+            .iter()
+            .filter_map(|x| against(x, watch.usdt))
+            .collect();
+        n += attach(p, watch, mine, false).await?;
+    }
+    if n > 0 {
+        w.wake.new_pools();
     }
     Ok(n)
 }

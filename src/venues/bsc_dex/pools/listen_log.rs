@@ -300,6 +300,11 @@ async fn on_log_at(
         if super::pool_fail::note(p, &r, entry.family.title, &entry.ticker, &e).await {
             return Ok(true);
         }
+        // Незаданная настройка одного пула — не обрыв пачки: очередь повтора, затем «брошен до настройки» (revive.rs).
+        if super::stale_read::is_setting(&e) {
+            super::stale_read::note_setting(p, entry.family.title, &entry.ticker, &e).await;
+            return Ok(true);
+        }
         return Err(End::Broken(e.message));
     }
     match p.reg.get(&r) {

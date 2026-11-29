@@ -6,7 +6,9 @@
 //! (events_algebra.rs → Applied::Fee → integral_fee.rs apply → read_fee: Swap меняет точку оракула и
 //! volumePerLiquidityInBlock) и заранее на голове у края горизонта (fusion_head_read.rs). Опроса нет.
 //!
-//! Начало окна берётся на время блока + 0 … + 1 + dex.fusion_fee_horizon_s: по нему комиссия пересчитывается на каждой
+//! Начало окна берётся на время блока + 0 … + наибольший сдвиг следующего блока + dex.fusion_fee_horizon_s (сдвиги —
+//! ahead: у Algebra V1.9 — 0 … dex.fusion_next_block_s, у остальных Proto::Algebra — по интервалу блока сети
+//! dex.block_interval_ms, ctx_block.rs; BSC без него — 0 и +1 с, как раньше): по нему комиссия пересчитывается на каждой
 //! новой голове без обращения к узлу (fusion_head.rs; данные — fusion_book.rs remember). Ревью t236 (пп. 1, 2):
 //! настройка обязательна и больше 0 (не задана — NotConfigured с её именем: пул не читается и ждёт её, revive.rs;
 //! 0 — так же: при 0 тихий пул перечитывался бы каждым блоком); так же обязательна dex.fusion_oracle_chunk (> 0).
@@ -16,8 +18,9 @@
 //! pools/fusion_head_read.rs (read_fee — край горизонта на голове).
 //! От чего зависит: ctx.rs, node/call.rs, pools/abi_algebra.rs, fusion_oracle.rs, fusion_book.rs (remember),
 //! math/fee_algebra_v1.rs.
-//! Настройки: dex.fusion_fee_horizon_s [bsc_dex] (обязательна для THENA Fusion; горизонт начала окна, секунды);
-//! dex.fusion_oracle_chunk [bsc_dex] (обязательна; точек в одном eth_call getTimepoints).
+//! Настройки: dex.fusion_fee_horizon_s [площадка DEX] (обязательна для THENA Fusion; горизонт начала окна, секунды);
+//! dex.fusion_oracle_chunk [площадка DEX] (обязательна; точек в одном eth_call getTimepoints); dex.block_interval_ms
+//! [площадка DEX] (сдвиги следующего блока; у bsc_dex необязательна); dex.fusion_next_block_s [DEX] (Algebra V1.9).
 //!
 //! Источник: код пула THENA Fusion — Sourcify 56, пул 0x1b9a1120…ef7d, полное совпадение (AlgebraPool.sol globalState,
 //! _getNewFee); оператор — см. fusion_oracle.rs.
@@ -28,6 +31,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::math::fee_algebra_v1;
+use super::super::math::next_block::NextBlock;
 use super::super::node::call;
 use super::abi_algebra::IAlgebraPool as P;
 use super::fusion_oracle::{self, bad};
@@ -76,12 +80,14 @@ pub async fn next_fee(
 ) -> GatewayResult<u32> {
     let h = horizon(ctx)?;
     let chunk = positive(ctx, CHUNK)?;
-    let got = fusion_oracle::read(ctx, pool, head, tag, (h, chunk), step).await?;
-    let Some(fee) = project(&got.oracle, got.ts, head.tick, step) else {
+    let nb = ahead(ctx, step)?;
+    let got = fusion_oracle::read(ctx, pool, head, tag, (h, chunk), (step, nb)).await?;
+    let Some(fee) = project(&got.oracle, got.ts, head.tick, nb) else {
         let why = format!(
-            "комиссия следующего блока (время блока {} и + 1 с) не считается — нет начала окна оракула на это время \
+            "комиссия следующего блока (время блока {} и {}) не считается — нет начала окна оракула на это время \
              или параметры feeConfig дают откат{}",
             got.ts,
+            nb.text(),
             gaps(&got.gaps)
         );
         return Err(bad(ctx, pool, &why));
@@ -141,16 +147,24 @@ fn not_set(ctx: &Ctx, name: &str, why: &str) -> crate::gateway::errors::GatewayE
     e
 }
 
+/// Возможные сдвиги времени следующего блока для комиссии Algebra: у Algebra V1.9 (`step` — dex.fusion_next_block_s,
+/// synth_farming.rs step) — 0 … step, у остальных видов Proto::Algebra — по интервалу блока сети площадки
+/// (Ctx::next_block). Принимает: окружение, шаг V1.9. Возвращает: сдвиги. Ошибки: как Ctx::next_block (NotConfigured —
+/// не задан dex.block_interval_ms у площадки не bsc_dex).
+pub fn ahead(ctx: &Ctx, step: Option<u32>) -> GatewayResult<NextBlock> {
+    match step {
+        Some(s) => Ok(NextBlock { min_s: 0, max_s: s }),
+        None => ctx.next_block(),
+    }
+}
+
+/// Наибольшая комиссия среди возможных времён следующего блока (fee_algebra_v1::next_block_fee). Принимает: оракул,
+/// время блока, тик, сдвиги (ahead). Возвращает: комиссию; None — одна из них не считается. Ошибок нет.
 pub(super) fn project(
     oracle: &fee_algebra_v1::Oracle,
     ts: u32,
     tick: i32,
-    step: Option<u32>,
+    nb: NextBlock,
 ) -> Option<u32> {
-    match step {
-        Some(step) => (0..=step).try_fold(0, |worst, delay| {
-            fee_algebra_v1::fee_at(oracle, ts.wrapping_add(delay), tick).map(|fee| worst.max(fee))
-        }),
-        None => fee_algebra_v1::next_block_fee(oracle, ts, tick),
-    }
+    fee_algebra_v1::next_block_fee(oracle, ts, tick, nb)
 }

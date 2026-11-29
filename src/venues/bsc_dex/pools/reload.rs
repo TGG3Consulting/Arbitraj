@@ -216,6 +216,8 @@ async fn load_one_with(
                 &p.reg,
                 found,
                 ticker,
+                // Встречный токен пула (USDT или промежуточная): порог бинов dex.bin_depth_usd загрузчик переводит в него
+                // по курсу «встречный — расчётная монета» (bin_depth.rs, аудит pools g–o, п. 3).
                 listen_log::found_usdt(found),
                 block,
             )

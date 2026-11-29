@@ -77,7 +77,11 @@ pub fn take(q: Quoting, asset: &Asset, side: Side) -> GatewayResult<FrozenDex> {
     let coin = asset.contract.ok_or_else(|| {
         ctx.err(
             ErrorCode::NoRoute,
-            format!("{}: нет адреса контракта в BSC", asset.ticker),
+            format!(
+                "{}: нет адреса контракта в {}",
+                asset.ticker,
+                super::place_label::network(ctx)
+            ),
         )
     })?;
     let mids: Vec<_> = q.mids.active(ctx).iter().map(|m| m.address).collect();

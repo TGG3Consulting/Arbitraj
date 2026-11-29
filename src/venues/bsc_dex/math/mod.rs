@@ -132,6 +132,7 @@ pub mod virtuals;
 pub mod mint_club;
 pub mod umbrae_damm;
 pub mod mint_club_depth;
+pub mod next_block;
 pub mod carbon;
 pub mod carbon_match;
 pub mod carbon_depth;

@@ -149,6 +149,7 @@ log.signal_hold (core/book_marks_on.rs).
 | venue.arbitrum_network | по бирже | BingX `ARBITRUM`, KuCoin `arbitrum`, Gate `ARBEVM`; остальным — *метод:* по живому ответу справочника сетей биржи (то же поле, что у venue.bsc_network); не задавать, пока нет площадки DEX Arbitrum | Имя сети Arbitrum One у биржи (решение 431) | Записанные ответы: tests/data/bingx_2026-10-24/config_getall.json, cex_samples_2026_11_04/kucoin_currencies_v3.json, gate_spot_currencies.json |
 | venue.arbitrum_contract_chain | площадка CoinEx | *метод:* chain_info.chain_name сети Arbitrum One в живом ответе GET /v2/assets/info (записи нет — не угадывать) | Адрес контракта CoinEx у сети Arbitrum (решение 431) | /v2/assets/info |
 | dex.gas_mode | по площадке DEX | `legacy` у bsc_dex; у площадки Arbitrum (arb_dex, когда появится) — `eip1559_l1` | Модель газа сети: BSC — одна цена gasPrice (legacy), Arbitrum — EIP-1559 + газ с частью L1 | Решение 433; BSC — research/flow/bsc_dex.md, раздел 5 (база газа 0); Arbitrum — docs.arbitrum.io «Gas and fees» |
+| dex.block_interval_ms | по площадке DEX | у bsc_dex не задавать (прежнее: следующий блок — та же секунда или +1 с); у eth_dex — `12000`; у base_dex — `200`; у arb_dex — `250` | Интервал блока сети: возможные времена блока сделки для TWAMM Ekubo / Fraxswap, комиссии Algebra V1 по оракулу, MEVCapture Ekubo и оракула Fluid; у сетей не BSC без него эти пулы не котируются | Ethereum — слоты 12 с (ethereum.org/developers/docs/blocks/#block-time); Base — запись 431 999 блоков за 86 399 с (tests/data/first_run_dex_2026-11-26/baibai_volume_base.json); Arbitrum — запись ~262 мс (79 409 блоков за 20 769 с, tests/data/arbitrum_ekubo_2026-11-21/core_logs.json); docs/SETTINGS_CASES.md |
 | dex.node_interface | по площадке DEX | у bsc_dex не задавать; у arb_dex — `0x00000000000000000000000000000000000000C8` | Адрес NodeInterface узла Nitro: части газа (L2, L1, baseFee) | docs.arbitrum.io, NodeInterface reference («available at address 0xc8»); запись узла tests/data/arbitrum_node_2026-11-19/05_*.json |
 | dex.arb_gas_info | по площадке DEX | у bsc_dex не задавать; у arb_dex — `0x000000000000000000000000000000000000006C` | Адрес ArbGasInfo узла Nitro: минимум цены газа сети с узла — минимум канала sequencer (решение 436) | docs.arbitrum.io «Contract addresses» (ArbGasInfo); go-ethereum Nitro core/types/arbitrum_signer.go:18; nitro precompiles/ArbGasInfo.go:175-178 |
 | dex.arb_sys | по площадке DEX | у bsc_dex не задавать; у arb_dex — `0x0000000000000000000000000000000000000064` | ArbSys: версия ArbOS — нужна пулам Balancer V3 с крючком MEV Capture (решение 452) | OffchainLabs/nitro-precompile-interfaces@72f30751 ArbSys.sol L10, L33-L38 |
@@ -1542,6 +1543,7 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `gladius.roles` | Venue eth_dex | `network 1,reactor 0x3c53c04d633bec3fb0de3492607c239bf92d07f9 0x45b00f6a2bd8cccb534191ff9116a185b0f2a6319998f32a71685f49030fa6e0,implementation 0x9981bc54aa03e12310cde5221cbe5c2790016d48 0xbc7bf59cc7c2c3ebc1180f4f65ee1b794efd69750e145aa7e059cacd0b07ee0d,quoter 0x56e43695d183dcfa9d8fe95e796227a491627fd9 0x348631f02f30bebd88e86f602afd0eae39a8c4cd76d078c16dce611e7fe66bd9` | https://docs.rubicon.finance/developers/deployments |
 | `gladius.trading` | Venue base_dex | `false` | docs/review/BASE_ETHEREUM.md, решение владельца 7 и замечание О-68 |
 | `gladius.trading` | Venue eth_dex | `false` | docs/review/BASE_ETHEREUM.md, решение владельца 7 и замечание О-68 |
+| `hanji.book_max_age_ms` | Venue base_dex | Задаёт владелец: больше интервала блока Base (2 с) плюс время чтения реестра и книг своим узлом; ориентир — 4000 мс, уточнить по уведомлению dex.hanji_book_failed. | docs/SETTINGS_CASES.md, hanji.book_max_age_ms; src/venues/bsc_dex/hanji/book.rs |
 | `hanji.executor` | Venue base_dex | Задаёт владелец. В карточке кошелька Base разместите общий HanjiExecutor один раз для площадки. После проверки сети, кода и адреса WETH сохраните подтверждённый адрес в hanji.executor. Его используют кошельки этой площадки. | tests/data/first_run_dex_2026-11-26/hanji_executor_receipts.json |
 | `hanji.gas_budget_native` | Venue base_dex | `0.00003` | tests/data/first_run_dex_2026-11-26/hanji_executor_receipts.json |
 | `hanji.markets` | Venue base_dex | `0x15c8cb4e336b1e478d155d813830129fb225eee3,0x1ae89451919cf82a5e83580f57f3856f5508f1c8,0x30bfa3b501c8f83114c1a789febb6281a0bcd751,0x44330b61f492dbebc137bd2e4f6c3f19855320e9,0x6a6951db3bb99f76a8ccb9f8a8399b613666298b,0xb2cfad3880801012ca1beba290f095ebc0087c4b,0xde1eb3cd7f55c71ccc312fdf257fb73a73c72d7f,0xf455b3c0756908c6a2f44a7f7390053cfe354eea` | tests/data/first_run_dex_2026-11-26/hanji_base.json |
@@ -1655,8 +1657,6 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `ryze.validity_sec` | Venue base_dex | `1800` | https://documentation.ryze.pro/guide/submit-transactions |
 | `send.gas_limit_margin_pct` | Venue base_dex | `20` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.gas_limit_margin_pct |
 | `send.gas_limit_margin_pct` | Venue eth_dex | `20` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.gas_limit_margin_pct |
-| `send.replaced_confirm_blocks` | Venue base_dex | `10` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.replaced_confirm_blocks; src/venues/bsc_dex/resolve_single.rs |
-| `send.replaced_confirm_blocks` | Venue eth_dex | `10` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.replaced_confirm_blocks; src/venues/bsc_dex/resolve_single.rs |
 | `textile.api_key` | Секреты | Задаёт владелец. Для партнёрского режима запросите доступ rfq:aggregator у Textile и сохраните выданный ключ. | https://docs.textilecredit.com/api/v2/aggregators.html |
 | `textile.base_url` | Venue base_dex | `https://api.textilecredit.com/v2` | https://docs.textilecredit.com/api/v2/authentication.html |
 | `textile.base_url` | Venue eth_dex | `https://api.textilecredit.com/v2` | https://docs.textilecredit.com/api/v2/authentication.html |
@@ -1694,4 +1694,23 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `zeroex.firm_target` | Venue eth_dex | `0x0000000000001ff3684f28c67538d4d072c22734 0x99f5e8edaceacfdd183eb5f1da8a7757b322495b80cf7928db289a1b1a09f799` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
 | `zeroex.settler_registry` | Venue base_dex | `0x00000000000004533fe15556b1e086bb1a72ceae 0x66139d772b392067ed16463c9a9f0c57c9332f9efaa80c6732917a66143942da 0x0e992c001e375785846eeb9cd69411b53f30f24b 0xe7879b4fe90d1a1061858d8e8a5f6a3b02c177a53747f4496ba368dceea6d26d` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
 | `zeroex.settler_registry` | Venue eth_dex | `0x00000000000004533fe15556b1e086bb1a72ceae 0x66139d772b392067ed16463c9a9f0c57c9332f9efaa80c6732917a66143942da 0xc07920cde8d4914302605deee32d744e6328ff9e 0xb7aab223f329013414eceae549574307326dfed15bc3570faf7ba3774d00c783` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
+| `send.deposit_confirmations` | Venue base_dex | Задаёт владелец: глубина в блоках для своих транзакций денежного круга и восстановления Hanji (квитанция принимается, когда после её блока прошло столько блоков). Глубина × интервал блока Base должна быть меньше send.queue_max_wait_s — иначе очередь кошелька остановится, не дождавшись глубины. | docs/BASE_ETHEREUM_SETTINGS.md, send.deposit_confirmations; src/venues/bsc_dex/send/canonical_receipt.rs, hanji/recovery.rs |
+| `send.deposit_confirmations` | Venue eth_dex | Задаёт владелец: глубина в блоках для своих транзакций денежного круга (квитанция принимается, когда после её блока прошло столько блоков). Глубина × интервал блока Ethereum (слот 12 с) должна быть меньше send.queue_max_wait_s — иначе очередь кошелька остановится, не дождавшись глубины. | docs/BASE_ETHEREUM_SETTINGS.md, send.deposit_confirmations; src/venues/bsc_dex/send/canonical_receipt.rs |
 <!-- o68:end -->
+
+## Поиск вытесненной транзакции в Base и Ethereum
+
+Значения из снимка настроек 25.11.2026 (те же, что в config/first_run.toml). Строки вынесены из таблицы О-68: с ветки claude/settle-exec-fix1 восстановление Hanji ждёт глубину `send.deposit_confirmations`, а не эту настройку.
+
+| Настройка | Область | Значение при первом запуске | Источник |
+|---|---|---|---|
+| `send.replaced_confirm_blocks` | Venue base_dex | `10` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.replaced_confirm_blocks; src/venues/bsc_dex/resolve_single.rs |
+| `send.replaced_confirm_blocks` | Venue eth_dex | `10` | Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex, send.replaced_confirm_blocks; src/venues/bsc_dex/resolve_single.rs |
+
+## Сброс разрешения USDT в Ethereum
+
+У расчётной монеты eth_dex (USDT, `dex.settlement_contract`) смена ненулевого разрешения на другое ненулевое откатывается — нужен approve(0) перед новым (docs/SETTINGS_CASES.md, `dex.approve_reset_tokens`). При `dex.approve_unlimited` = нет «Проверить подключение» eth_dex требует USDT в списке (часть «Сброс разрешения»).
+
+| Настройка | Область | Значение при первом запуске | Источник |
+|---|---|---|---|
+| `dex.approve_reset_tokens` | Venue eth_dex | `0xdAC17F958D2ee523a2206206994597C13D831ec7` | docs/SETTINGS_CASES.md, dex.approve_reset_tokens (eth_call на блоке 26494988); src/venues/bsc_dex/connection_approve.rs |

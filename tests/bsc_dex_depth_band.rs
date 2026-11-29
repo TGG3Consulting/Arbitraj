@@ -19,6 +19,7 @@ mod native_common;
 use rust_decimal::Decimal;
 
 use arb::core::types::PoolState;
+use arb::venues::bsc_dex::math::next_block::NextBlock;
 use arb::venues::bsc_dex::quote::depth_band::band_units;
 
 use depth_common::{cl_entry, closed_form, f, rec, usd};
@@ -43,8 +44,8 @@ async fn cl_band_depth_zkp_opn_iost() {
         }
         seen += 1;
         let tag = p["tag"].as_str().unwrap();
-        let (buy, sell, full) = band_units(&e, Decimal::from(2)).unwrap();
-        let (buy5, sell5, _) = band_units(&e, Decimal::from(5)).unwrap();
+        let (buy, sell, full) = band_units(&e, Decimal::from(2), &Ok(NextBlock::BSC)).unwrap();
+        let (buy5, sell5, _) = band_units(&e, Decimal::from(5), &Ok(NextBlock::BSC)).unwrap();
         eprintln!(
             "{tag}: tickSpacing {}, ±2%: покупка {} USDT, продажа {} USDT; ±5%: {} / {}",
             p["spacing"],
@@ -102,10 +103,10 @@ async fn band_wider_than_read_words_is_not_full() {
         }
         seen += 1;
         let tag = p["tag"].as_str().unwrap();
-        let (buy, sell, full) = band_units(&e, Decimal::from(50)).unwrap();
+        let (buy, sell, full) = band_units(&e, Decimal::from(50), &Ok(NextBlock::BSC)).unwrap();
         assert!(!full, "{tag}: ±50% при tickSpacing 1 шире ±8 слов");
         // Шире полоса — не меньше глубина (обе без комиссии, карта та же).
-        let (buy90, sell90, _) = band_units(&e, Decimal::from(90)).unwrap();
+        let (buy90, sell90, _) = band_units(&e, Decimal::from(90), &Ok(NextBlock::BSC)).unwrap();
         assert!(
             sell <= sell90 && buy <= buy90,
             "{tag}: шире полоса — не меньше глубина"
@@ -126,7 +127,7 @@ async fn iost_v4_depth_without_fee_is_symmetric() {
         .find(|p| p["id"] == "0xbccf1b3f0ce8a16511499b4a280e112ab0052f7a321a17ecad89f41feb945219")
         .unwrap();
     let e = cl_entry(&r, p).unwrap();
-    let (buy, sell, full) = band_units(&e, Decimal::from(2)).unwrap();
+    let (buy, sell, full) = band_units(&e, Decimal::from(2), &Ok(NextBlock::BSC)).unwrap();
     let (b, s) = (f(buy), f(sell));
     eprintln!(
         "IOST V4 0xbccf1b3f…: ±2% без комиссии — покупка {} USDT, продажа {} USDT",

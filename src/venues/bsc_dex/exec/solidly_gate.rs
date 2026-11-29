@@ -341,7 +341,12 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
         if f.variant == Variant::QuickswapIntegral
             && let PoolRef::Contract(pool) = e.pool.reference
         {
-            super::super::pools::quickswap_plugin::check(ctx, f.id, pool, "latest").await?;
+            // Плагин без реестра: комиссия ответа beforeSwap сейчас должна совпасть с котировкой.
+            if let Some((_, fee, _)) = super::super::pools::quickswap_plugin::check(ctx, f.id, pool, "latest").await?
+                && !matches!(&e.pool.state, PoolState::Algebra { fee: quoted, .. } if *quoted == u32::from(fee))
+            {
+                return Err(ctx.err(ErrorCode::StaleData, "QuickSwap: комиссия плагина без реестра изменилась после котировки"));
+            }
             continue;
         }
         // Решение 470: пул Aero Slipstream V3 — крючок, модуль и правило MEV-налога и комиссия заново (aero_fresh).

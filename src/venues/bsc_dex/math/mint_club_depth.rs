@@ -26,7 +26,7 @@ pub fn band(s: &MintClubState, input: Address, buy: bool, band: u64) -> Option<(
     let (num, den) = match (mint, buy) {
         (true, true) => (unit + width, unit),
         (true, false) => (unit, unit.checked_sub(width)?),
-        (false, false) => (unit - width, unit),
+        (false, false) => (unit.checked_sub(width)?, unit),
         (false, true) => (unit, unit + width),
     };
     let gross_cap = if s.available >= s.bonded || mint {

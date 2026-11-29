@@ -24,7 +24,6 @@ const ROUTER: &[&str] = &[
     "getAmountsIn(uint256,address[])",
     "swapExactTokensForTokensSupportingFeeOnTransferTokens(uint256,uint256,address[],address,uint256)",
 ];
-pub(crate) const PIPS: u32 = 3000;
 
 #[derive(Default)]
 struct Nonces {
@@ -56,16 +55,10 @@ impl Nonces {
 type Directory = HashMap<(u64, Address), Nonces>;
 static CREATED: LazyLock<Mutex<Directory>> = LazyLock::new(Mutex::default);
 
-fn rate(ctx: &Ctx, id: &str) -> GatewayResult<()> {
-    if ctx.dex_text("dex.v2_fee_source", id)? != "fixed"
-        || ctx.dex_dec("dex.v2_fee_pct", id)? != rust_decimal::Decimal::new(3, 1)
-    {
-        return Err(ctx.err(
-            ErrorCode::NotConfigured,
-            "Для этого ABI KEWL должна быть задана фиксированная комиссия 0,3%",
-        ));
-    }
-    Ok(())
+/// Комиссия пары KEWL (аудит pools g–o, п. 8: была зашита 0,3 % / 3000 пипсов) — одна на всю DEX из настроек
+/// (v2_fixed_fee.rs: dex.v2_fee_source = fixed, dex.v2_fee_pct из кода пары). Ошибки: NotConfigured.
+pub(crate) fn rate(ctx: &Ctx, id: &str) -> GatewayResult<u32> {
+    super::v2_fixed_fee::pips(ctx, id)
 }
 
 /// На одном каноническом блоке оба направления реестра, принадлежность/токены пары, код и счётчик CREATE.
@@ -84,6 +77,9 @@ pub(crate) async fn pair(
     };
     let generation = ctx.settings.generation();
     rate(ctx, id)?;
+    // Аудит pools g–o, п. 8: сколько адресов CREATE вывести за проверку — dex.verify_batch (как maverick_one_directory),
+    // не зашитые 256.
+    let step = super::verify::batch(ctx)? as u64;
     let chain = chain_id::chain_id(ctx)?;
     let factory = ctx.dex_addr("dex.factory", id)?;
     let hash: B256 = ctx
@@ -141,7 +137,7 @@ pub(crate) async fn pair(
         .unwrap_or_else(|e| e.into_inner())
         .entry((chain, factory))
         .or_default()
-        .prove(factory, pool, count.to(), 256);
+        .prove(factory, pool, count.to(), step);
     match status {
         Proof::Found => Ok(()),
         Proof::Incomplete => Err(ctx.err(
@@ -159,7 +155,10 @@ pub(crate) async fn checked(ctx: &Ctx, e: &Entry, router: bool, at: &Value) -> G
         .reference
         .own_contract()
         .ok_or_else(|| ctx.err(ErrorCode::InvalidAddress, "У пары KEWL нет адреса"))?;
-    if e.pool.fee_pips.is_some_and(|fee| fee != PIPS) {
+    if e.pool
+        .fee_pips
+        .is_some_and(|fee| rate(ctx, id).ok() != Some(fee))
+    {
         return Err(ctx.err(ErrorCode::StaleData, "Ставка KEWL расходится с кодом пары"));
     }
     let check = pair(ctx, id, pool, (e.pool.token0, e.pool.token1), at);

@@ -6,7 +6,7 @@
 //! Кто вызывает: pools/fee_watch.rs.
 //! От чего зависит: listen.rs (Pools), registry.rs, node/call.rs, fee_fresh.rs (read), abi_check.rs (fee()),
 //! load_batch.rs (batch — размер части).
-//! Настройки: dex.load_batch [bsc_dex] (через load_batch::batch).
+//! Настройки: dex.load_batch [площадка DEX] (через load_batch::batch).
 //!
 //! fee() пула — SquadV3Pool.sol L136-L137 (Sourcify, 0x9fb9815ca1417b06466aaa86521a28ba83d0bd33; ссылки — fee_fresh.rs).
 

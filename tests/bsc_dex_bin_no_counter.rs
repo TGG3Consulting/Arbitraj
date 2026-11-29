@@ -26,8 +26,9 @@ use serde_json::{Value, json};
 use arb::core::types::{PoolRef, PoolState};
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::ctx::Ctx;
-use arb::venues::bsc_dex::pools::load_lb;
 use arb::venues::bsc_dex::pools::off_map_bins::{SETTING, Verdict, verdict};
+use arb::venues::bsc_dex::pools::registry::Registry;
+use arb::venues::bsc_dex::pools::{bin_depth, load_lb};
 use arb::venues::bsc_dex::tokens::Tokens;
 use lb_node::addr;
 
@@ -62,7 +63,10 @@ async fn infinity_bin_counter_not_in_pair_keeps() {
     assert!(btcb < wbnb, "X = token0, как у Infinity Bin");
     let usdt = addr(&probe.pools[&USDC_USDT.parse::<Address>().unwrap()]["tokenY"]);
     depth(&c, json!("0.5")).await;
-    let (state, bins) = load_lb::load(&c, &t, a, (btcb, wbnb), wbnb, probe.block)
+    // Аудит pools g–o, п. 3: расчётная монета теста = встречный WBNB записи (порог 1 в 1, lb_node::settle_as).
+    lb_node::settle_as(&c, &t, wbnb).await;
+    let reg = Registry::default();
+    let (state, bins) = load_lb::load(&c, &t, &reg, a, (btcb, wbnb), wbnb, probe.block)
         .await
         .unwrap();
     assert_eq!(bins.range, (0, 8_399_784));
@@ -85,12 +89,24 @@ async fn infinity_bin_counter_not_in_pair_keeps() {
     // Встречный WBNB = token1 = Y: оценка в WBNB, как у LB.
     e.usdt = wbnb;
     e.coin = btcb;
-    assert_eq!(verdict(&c, &e, Some(18)), Verdict::Keep);
+    assert_eq!(
+        verdict(&c, &e, Some(18), bin_depth::known(&c, &t, &reg, e.usdt)),
+        Verdict::Keep
+    );
     depth(&c, json!(2)).await;
-    assert_eq!(verdict(&c, &e, Some(18)), Verdict::Reread);
+    assert_eq!(
+        verdict(&c, &e, Some(18), bin_depth::known(&c, &t, &reg, e.usdt)),
+        Verdict::Reread
+    );
     // Встречный USDT вне пары: оценки нет (загрузчик читает до конца пула) — Keep при любом пороге.
     e.usdt = usdt;
-    assert_eq!(verdict(&c, &e, Some(18)), Verdict::Keep);
+    assert_eq!(
+        verdict(&c, &e, Some(18), bin_depth::known(&c, &t, &reg, e.usdt)),
+        Verdict::Keep
+    );
     depth(&c, json!("0.5")).await;
-    assert_eq!(verdict(&c, &e, Some(18)), Verdict::Keep);
+    assert_eq!(
+        verdict(&c, &e, Some(18), bin_depth::known(&c, &t, &reg, e.usdt)),
+        Verdict::Keep
+    );
 }

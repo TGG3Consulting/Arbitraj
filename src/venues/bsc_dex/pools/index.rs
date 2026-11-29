@@ -135,6 +135,13 @@ pub async fn record_with(
                     failed += 1;
                     DirectoryStatus::Unchecked
                 }
+                // Аудит pools g–o, п. 4: DEX не настроена — «не подключена» с причиной, без повтора (index_retry).
+                Verdict::NotConnected(why) => {
+                    if s.logged.insert(format!("{} {why}", c.pool)) {
+                        log.push(format!("{} {} ({}): {why}", c.family.id, c.pool, c.coin));
+                    }
+                    DirectoryStatus::NotConnected(why)
+                }
             };
             s.taken.remove(&key);
             s.status.insert(key, st);

@@ -510,7 +510,8 @@ pub fn state<'a>(
                 state: PoolState::Temple(Box::new(state)),
                 ticks: None,
                 bins: None,
-                fee_pips: Some(5000),
+                // Аудит pools g–o, п. 8: комиссия роутера — константа расчёта Temple (math/temple.rs, 995/1000).
+                fee_pips: Some(super::super::math::temple::ROUTER_FEE_PIPS),
             })
         });
     }
@@ -636,7 +637,8 @@ pub fn state<'a>(
                 state: PoolState::V2 { reserve0, reserve1 },
                 ticks: None,
                 bins: None,
-                fee_pips: Some(3_000),
+                // Аудит pools g–o, п. 8: комиссия — dex.v2_fee_pct DEX (whiteswap::check требует fixed), не зашитые 3000.
+                fee_pips: Some(super::v2_fixed_fee::pips(ctx, f.id)?),
             })
         });
     }
@@ -848,9 +850,9 @@ async fn read(
             ));
         };
         let (state, bins) = if f.proto == Proto::LbV22 {
-            super::lb_hooks::load(ctx, f, tokens, *a, pair, usdt, block).await?
+            super::lb_hooks::load(ctx, f, tokens, reg, *a, pair, usdt, block).await?
         } else {
-            load_lb::load(ctx, tokens, *a, pair, usdt, block).await?
+            load_lb::load(ctx, tokens, reg, *a, pair, usdt, block).await?
         };
         return Ok(Loaded {
             state,
@@ -945,7 +947,7 @@ async fn read(
                 format!("{}: ссылка на пул LB v2.0 не того вида", f.title),
             ));
         };
-        let (state, bins) = load_lb20::load(ctx, tokens, *a, pair, usdt, block).await?;
+        let (state, bins) = load_lb20::load(ctx, tokens, reg, *a, pair, usdt, block).await?;
         return Ok(Loaded {
             state,
             ticks: None,
@@ -1143,10 +1145,16 @@ async fn read(
                 let (fee,flags)=Box::pin(super::base_plugin_v1::checked(ctx,f,*a,&hash)).await?;
                 Box::pin(load_algebra_integral::canonical(ctx,*a,&hash,fee,flags)).await?
             } else if f.proto == Proto::AlgebraIntegral {
-                if f.variant == Variant::QuickswapIntegral {
-                    super::quickswap_plugin::check(ctx, f.id, *a, &tag).await?;
+                // QuickSwap V4: плагин без реестра — комиссия ответа beforeSwap на каноническом блоке проверки.
+                let direct = if f.variant == Variant::QuickswapIntegral {
+                    super::quickswap_plugin::check(ctx, f.id, *a, &tag).await?
+                } else {
+                    None
+                };
+                match direct {
+                    Some((hash, fee, flags)) => Box::pin(load_algebra_integral::canonical(ctx, *a, &hash, fee, flags)).await?,
+                    None => load_algebra_integral::load(ctx, *a, &tag).await?,
                 }
-                load_algebra_integral::load(ctx, *a, &tag).await?
             } else if f.proto == Proto::AlgebraDirFee {
                 load_algebra_dir::load(ctx, *a, &tag).await?
             } else {
@@ -1314,11 +1322,13 @@ async fn read(
             let st = step.ok_or_else(|| missing("binStep"))?;
             // Как LB (load_lb.rs): встречного токена записи нет в паре (промежуточная монета, граф DEX ↔ DEX) — оценки
             // стоимости нет, обе стороны читаются до конца пула (иначе стоимость в единицах token0 делилась бы на
-            // decimals чужой монеты).
+            // decimals чужой монеты). Аудит pools g–o, п. 3: порог dex.bin_depth_usd — во встречном токене записи
+            // (bin_depth.rs: по курсу к расчётной монете; нет курса — NoRoute с причиной).
             let depth = if usdt == pair.0 || usdt == token1 {
                 Some(load_bin::Depth {
                     usdt_is_y: usdt == token1,
                     usdt_decimals: tokens.decimals(ctx, usdt).await?,
+                    limit: super::bin_depth::limit(ctx, tokens, reg, usdt).await?,
                 })
             } else {
                 None

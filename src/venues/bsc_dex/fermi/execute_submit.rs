@@ -146,19 +146,7 @@ pub(super) async fn submit(
         .await
         .map_err(|_| pending(&marker))?;
     if !timely(p, &q) {
-        let entry = intent::load(db, &key)
-            .await
-            .map_err(|_| pending(&marker))?
-            .ok_or_else(|| pending(&marker))?;
-        if entry.lookup.venue_ref != marker.venue_ref {
-            return Err(pending(&marker));
-        }
-        let free = nonce_slot.hold().free();
-        wallet::queue_store::save(ctx, &free).await;
-        intent::archive_attempt(db, &key, &entry, "Слот Fermi закрыт до сетевой отправки")
-            .await
-            .map_err(|_| pending(&marker))?;
-
+        unsent(p, &key, &marker, &nonce_slot, "Слот Fermi закрыт до сетевой отправки").await?;
         return Err(ctx.err(ErrorCode::StaleData, "Слот Fermi закрыт перед отправкой"));
     }
     let sent = dispatch::send(
@@ -171,6 +159,15 @@ pub(super) async fn submit(
         q.book.frame.deployment.engine,
     )
     .await;
+    // fermi/dispatch.rs: после начала POST любая ошибка — OutcomeUnknown; остальные коды — отказ до POST (бандл
+    // строителю не передан, подпись точно не ушла) — резерв очереди снимается, как у закрытого слота выше.
+    let sent = match sent {
+        Err(e) if e.code != ErrorCode::OutcomeUnknown => {
+            unsent(p, &key, &marker, &nonce_slot, "Бандл Fermi не передан строителю").await?;
+            return Err(e);
+        }
+        other => other,
+    };
     drop(nonce_slot);
     // В том числе при потерянном ответе ищем только исходную подпись. Вторичного транспорта нет.
     let now = Utc::now().timestamp_millis().max(0) as u64;
@@ -183,4 +180,42 @@ pub(super) async fn submit(
         Ok(None) => Err(pending(&marker)),
         Err(e) => Err(e),
     }
+}
+
+/// Что делает: подпись Fermi точно не передана строителю — очередь кошелька свободна (SQLite, журнал), запись шага с
+/// этим хешем закрыта в архив попыток (settlement_intent::archive_attempt).
+/// Принимает: части площадки, ключ шага, отметку (nonce и хеш), место в очереди, причину.
+/// Возвращает: Ok — резерв снят. Ошибки: OutcomeUnknown с «чем найти» — запись шага не прочитана, другая или не закрыта.
+async fn unsent(
+    p: &Parts,
+    key: &str,
+    marker: &PendingRef,
+    slot: &wallet::nonce::Slot,
+    reason: &str,
+) -> GatewayResult<()> {
+    let ctx = &p.ctx;
+    let db = ctx.journal.db();
+    let pending = || {
+        ctx.err(
+            ErrorCode::OutcomeUnknown,
+            "Fermi: сначала требуется исход по сохранённым хешу и nonce",
+        )
+        .pending(marker.clone())
+    };
+    let entry = intent::load(db, key)
+        .await
+        .map_err(|_| pending())?
+        .ok_or_else(pending)?;
+    if entry.lookup.venue_ref != marker.venue_ref {
+        return Err(pending());
+    }
+    let free = slot.hold().free();
+    wallet::queue_store::save(ctx, &free).await;
+    intent::archive_attempt(db, key, &entry, reason)
+        .await
+        .map_err(|_| pending())?;
+    let msg = format!("Очередь кошелька снова свободна: {reason}");
+    ctx.log(crate::storage::journal::Level::Warn, "send.queue_released_unsent", msg, None)
+        .await;
+    Ok(())
 }

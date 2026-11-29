@@ -25,6 +25,7 @@
 use alloy_primitives::{I256, U256};
 
 use super::adaptive_fee::{FeeConfig, get_fee};
+use super::next_block::NextBlock;
 
 /// DataStorage.WINDOW = 1 days.
 pub const WINDOW: u32 = 86_400;
@@ -239,12 +240,13 @@ pub fn fee_at(o: &Oracle, time: u32, tick: i32) -> Option<u32> {
     get_fee(U256::from(va / VOLATILITY_DIV), pa, &o.cfg)
 }
 
-/// Комиссия следующего блока после блока чтения со временем `block_ts`: следующий блок BSC — с тем же временем в
-/// секундах или на секунду позже (запись t237: 2 блока в секунду), какой из двух — заранее неизвестно, поэтому берётся
-/// большая из двух (котировка не выше той, что даст контракт). Принимает: оракул, время блока чтения, тик на конец
-/// блока. Возвращает: комиссию (пипсы); None — одна из двух не считается. Ошибок нет.
-pub fn next_block_fee(o: &Oracle, block_ts: u32, tick: i32) -> Option<u32> {
-    let a = fee_at(o, block_ts, tick)?;
-    let b = fee_at(o, block_ts.wrapping_add(1), tick)?;
-    Some(a.max(b))
+/// Комиссия следующего блока после блока чтения со временем `block_ts`: время следующего блока — block_ts + сдвиг,
+/// возможные сдвиги — по интервалу блока сети (math/next_block.rs: BSC — та же секунда или +1 с, запись t237: 2 блока
+/// в секунду; Ethereum — +12 с); какой — заранее неизвестно, поэтому берётся наибольшая (котировка не выше той, что
+/// даст контракт). Принимает: оракул, время блока чтения, тик на конец блока, возможные сдвиги. Возвращает: комиссию
+/// (пипсы); None — одна из них не считается. Ошибок нет.
+pub fn next_block_fee(o: &Oracle, block_ts: u32, tick: i32, next: NextBlock) -> Option<u32> {
+    next.deltas().try_fold(0, |worst, d| {
+        fee_at(o, block_ts.wrapping_add(d), tick).map(|fee| worst.max(fee))
+    })
 }

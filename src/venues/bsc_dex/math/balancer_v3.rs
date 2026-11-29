@@ -79,6 +79,26 @@ pub fn amount_out(
     }
 }
 
+/// Причина отказа amount_out, если она в буфере (решение 474; ревью: отказ — с причиной, а не молча). Принимает: как
+/// amount_out. Возвращает: причину буфера входа или выхода; None — буфера нет или отказ не в буфере. Ошибок нет.
+pub fn buffer_refusal(
+    d: &VaultPoolData,
+    v3: &VaultV3,
+    i: usize,
+    j: usize,
+    amount_in: U256,
+) -> Option<&'static str> {
+    let amount_in = match via(v3, i) {
+        Some(b) => match balancer_v3_buffer::wrap_why(b, amount_in) {
+            Ok(v) => v,
+            Err(why) => return Some(why),
+        },
+        None => amount_in,
+    };
+    let out = pool_out(d, v3, i, j, amount_in)?;
+    balancer_v3_buffer::unwrap_why(via(v3, j)?, out).err()
+}
+
 /// Выход обмена в самом пуле (токены пула). Принимает и возвращает — как amount_out, в единицах токенов пула.
 fn pool_out(d: &VaultPoolData, v3: &VaultV3, i: usize, j: usize, amount_in: U256) -> Option<U256> {
     // _computeAmountGivenScaled18 (L333-L337): (сумма · множитель).mulDown(курс).

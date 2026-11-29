@@ -146,6 +146,7 @@ fn calls_and_math_equal_query_batch_swap() {
             scaling,
             v2: false,
             more: Some(Box::new(m)),
+            venue: "arb_dex",
         };
         pools += 1;
         for q in p["query"].as_array().unwrap() {

@@ -35,7 +35,6 @@ channel.url
 coin.blocked
 coin.blocked_note
 dex.approve_unlimited
-dex.bin_depth_usd
 dex.bundle_max_routers
 dex.deadline_s
 dex.depth_band_pct

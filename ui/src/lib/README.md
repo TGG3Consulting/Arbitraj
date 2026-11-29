@@ -26,3 +26,4 @@
 | `windowLabels.js` | «Окна» (решение 125): отметки итога, длительность, размер, время с мс и мкс (время получения — нс); отказы предпроверки (решение 266); сводки теневых расчётов «пока занято сделкой» (решение 267, winBusy) |
 | `uncappedLabels.js` | «Упущено из-за потолка» (решение 141): что ограничило, деньги, период |
 | `venueDir.js` | Решение 242: рубрики подпункта «по биржам и направлениям», id области VenueDir, текст «что действует» при незаданной паре (решение 258: у risk.max_daily_loss_usd, venue_role PairVenue, — значение биржи рубрики, у DEX ↔ DEX — DEX) |
+| `singleFactoryDeploy.js` | Карточки CREATE модулей с одним аргументом конструктора — адресом фабрики (EmpireWallet, ShibaswapV2Adapter, CommunityV3Adapter, MemeboxAdapter на Base — `ui/src/assets/memebox-base.json`): сверка с профилем, код фабрики, `factory()` размещённого MemeboxAdapter |

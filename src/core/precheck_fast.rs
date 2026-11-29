@@ -270,7 +270,9 @@ fn checked_boxed<'a>(
 ) -> Pin<Box<dyn Future<Output = Result<Calc, String>> + Send + 'a>> {
     Box::pin(async move {
         let c = super::profit::final_calc(core, cx, qty, budget, step).await?;
-        accept(c, qty, budget, &cx.dir.asset.ticker, min)
+        // Аудит 28.11.2026: подпись прибыли — котируемая монета A (USDC на Base), а не всегда USDT.
+        let unit = cx.quote.first().map_or(LEDGER, String::as_str);
+        accept_in(c, qty, budget, &cx.dir.asset.ticker, min, unit)
     })
 }
 
@@ -306,15 +308,30 @@ where
 /// (choice). Принимает: расчёт, запрошенный объём (после шага), бюджет пересчёта, тикер, пороги (USDT, %).
 /// Возвращает: план. Ошибки: текст — прибыль ниже порога (дальше — полный подбор).
 pub fn accept(
+    c: Calc,
+    asked: Decimal,
+    budget: Decimal,
+    ticker: &str,
+    min: (Decimal, Decimal),
+) -> Result<Calc, String> {
+    accept_in(c, asked, budget, ticker, min, LEDGER)
+}
+
+/// Валюта учёта — подпись прибыли, когда котируемая монета не известна (как до аудита 28.11.2026).
+const LEDGER: &str = crate::settings::evm_profiles::LEDGER_QUOTE;
+
+/// Что делает: как accept, с подписью прибыли `unit` (котируемая монета A; аудит 28.11.2026). Ошибки: как у accept.
+pub fn accept_in(
     mut c: Calc,
     asked: Decimal,
     budget: Decimal,
     ticker: &str,
     (min_usd, min_pct): (Decimal, Decimal),
+    unit: &str,
 ) -> Result<Calc, String> {
     if c.profit_usd < min_usd {
         return Err(format!(
-            "прибыль {} USDT ниже порога {min_usd}",
+            "прибыль {} {unit} ниже порога {min_usd}",
             c.profit_usd.round_dp(4)
         ));
     }

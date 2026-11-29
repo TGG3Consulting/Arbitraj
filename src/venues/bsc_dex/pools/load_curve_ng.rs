@@ -10,7 +10,7 @@
 //! N_COINS — неизменяемое (public immutable) — читается один раз на пул и держится в памяти до перезапуска.
 //! Кто вызывает: pools/load.rs (ветка Proto::CurveNg).
 //! От чего зависит: ctx.rs, node/call.rs, abi_curve_ng.rs, math/stableswap_ng.rs (A_PRECISION, MAX_ROUNDS).
-//! Настройки: dex.multicall3 [bsc_dex] (не задан — пачкой JSON-RPC, call::try_many).
+//! Настройки: dex.multicall3 [площадка DEX] (не задан — пачкой JSON-RPC, call::try_many).
 //!
 //! Источник — curvefi/stableswap-ng 3332cd4, contracts/main/CurveStableSwapNG.vy (строки — abi_curve_ng.rs):
 //! `_stored_rates` L433-L469, `_balances` L473-L500, `_A` L1187-L1205, `_xp_mem` L1209-L1218.

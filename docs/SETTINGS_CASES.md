@@ -5336,6 +5336,18 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Связанные ключи:** venue.fast_book_interval, venue.fast_book_snapshot_per_sec.
 - **Статус:** ещё не в релизе (ветка t204/mexc-fast-book).
 
+### `venue.price_band_max_age_ms`
+
+- **Задача / решение:** settle-mexc-limit, дополнение решения 392 (29.11.2026).
+- **Появилась:** 2026-11-29, ветка claude/settle-mexc-limit.
+- **Кейс:** живой факт, сборка cb03daa5e, журнал core.precheck CREO mexc → bsc_dex 29.11 17:35:52 UTC: «коридор цены не прочитан (RateLimited: MEXC /api/v3/ticker/price, 62 из 70)». Последняя цена коридора читалась запросом пары (вес 10) на КАЖДУЮ предпроверку; фон (снимки быстрого стакана fast_snap.rs 2/с × вес 3 = 60 за 10 с) занимал окно venue.public_ip_weight_10s = 70 до предела — коридор не читался, расчёт шёл без него (риск отказа всего лимитного ордера биржей). Запрос без symbol отдаёт все пары за тот же вес (mexc.com 10) или 2 (github.io) — один ответ на все предпроверки в пределах срока.
+- **Где задаётся:** «Настройки», группа «Площадки» → карточка MEXC; область — по площадке; каталог src/settings/catalog/mexc.rs.
+- **Что ставить:** `10000` — при таком сроке запрос всех пар (вес 10) всегда помещается в место, которое фон оставляет коридору (ip_weight.rs background_budget); короче — свежее опорная цена, но при занятом окне часть чтений получит RateLimited. (docs/FIRST_RUN.md)
+- **Если не задана:** необязательная: как раньше — GET /api/v3/ticker/price?symbol= на каждую предпроверку (src/venues/mexc/price_band.rs read, ветка Err).
+- **Влияет на торговлю:** да — опорная цена коридора MEXC может быть старше на срок; коридор урезает объём покупки (core/price_band.rs check).
+- **Связанные ключи:** venue.public_ip_weight_10s, venue.fast_book_snapshot_per_sec.
+- **Статус:** ещё не в релизе (ветка claude/settle-mexc-limit).
+
 ### `venue.fast_book_snapshot_per_sec`
 
 - **Задача / решение:** t204, решение 420.

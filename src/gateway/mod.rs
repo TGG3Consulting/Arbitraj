@@ -53,6 +53,7 @@ pub mod price_band;
 pub mod quote_purpose;
 pub mod quote_stage;
 pub mod rate_bound;
+pub mod ref_prices;
 pub mod registry;
 pub mod rest_book;
 pub mod rules;

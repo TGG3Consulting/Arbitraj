@@ -151,7 +151,12 @@ async fn legs_follow_signal_hops_and_reject_broken_cycles() {
         .await
         .err()
         .expect("нативный BNB внутри цикла");
-    assert!(e.message.contains("нативный BNB"), "{}", e.message);
+    // Аудит 28.11.2026: подпись — dex.native_ticker площадки (labels.rs), а не зашитое «BNB».
+    assert!(
+        e.message.contains("внутри цикла в v1 не исполняется"),
+        "{}",
+        e.message
+    );
 }
 
 #[tokio::test]

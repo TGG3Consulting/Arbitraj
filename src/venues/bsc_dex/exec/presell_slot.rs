@@ -36,6 +36,22 @@ pub const SETTING: &str = "presell.balance_slot_scan";
 pub enum Layout {
     Solidity,
     Vyper,
+    /// ERC-7201 (OpenZeppelin ERC20Upgradeable v5): маппинг _balances — первое поле структуры по адресу ERC20_7201,
+    /// ключ — keccak256(pad(holder) . ERC20_7201). index не используется.
+    Erc7201,
+}
+
+/// Пространство имён ERC-7201 хранилища ERC20Upgradeable — из официального исходника OpenZeppelin
+/// (openzeppelin-contracts-upgradeable v5.0.0, contracts/token/ERC20/ERC20Upgradeable.sol#L36-L49:
+/// `@custom:storage-location erc7201:openzeppelin.storage.ERC20`). Это имя стандарта, не настраиваемое значение.
+const ERC20_NAMESPACE: &[u8] = b"openzeppelin.storage.ERC20";
+
+/// Корень структуры ERC-7201 (EIP-7201): keccak256(abi.encode(uint256(keccak256(id)) − 1)) & ~0xff. Ошибок нет.
+pub fn erc7201_root() -> B256 {
+    let inner = U256::from_be_bytes(keccak256(ERC20_NAMESPACE).0) - U256::from(1u8);
+    let mut root = keccak256(inner.to_be_bytes::<32>()).0;
+    root[31] = 0;
+    B256::from(root)
 }
 
 /// Слот маппинга balances: номер объявленной переменной и раскладка.
@@ -52,6 +68,7 @@ pub fn key(s: Slot, holder: Address) -> B256 {
     let (a, b) = match s.layout {
         Layout::Solidity => (h, p),
         Layout::Vyper => (p, h),
+        Layout::Erc7201 => (h, erc7201_root()),
     };
     let mut buf = [0u8; 64];
     buf[..32].copy_from_slice(a.as_slice());
@@ -59,11 +76,18 @@ pub fn key(s: Slot, holder: Address) -> B256 {
     keccak256(buf)
 }
 
-/// Кандидаты перебора: слоты 0..n−1, у каждого Solidity и Vyper. Ошибок нет.
+/// Кандидаты перебора: слоты 0..n−1, у каждого Solidity и Vyper, и последним — ERC-7201 ERC20Upgradeable (CREO 29.11:
+/// «монеты рисуются всегда» — поле в пространстве имён OpenZeppelin перебор 0..n−1 не находил). Верный слот —
+/// по-прежнему только по ровной метке и второй проверке одной подменой (presell_slot_find.rs). Ошибок нет.
 pub fn candidates(n: u64) -> Vec<Slot> {
-    (0..n)
+    let mut v: Vec<Slot> = (0..n)
         .flat_map(|index| [Layout::Solidity, Layout::Vyper].map(|layout| Slot { index, layout }))
-        .collect()
+        .collect();
+    v.push(Slot {
+        index: 0,
+        layout: Layout::Erc7201,
+    });
+    v
 }
 
 /// Метка кандидата j: need + 1 + j (все разные и больше need; кошелёк здесь держит меньше need). None — переполнение.

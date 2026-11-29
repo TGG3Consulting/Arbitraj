@@ -59,7 +59,10 @@ pub async fn quote(
     let mine: Vec<Entry> = entries.into_iter().filter(|e| keep(e)).collect();
     let t = quote_timing::now();
     let one = if mine.is_empty() {
-        Err(ctx.err(ErrorCode::NoRoute, "пулов с USDT нет"))
+        Err(ctx.err(
+            ErrorCode::NoRoute,
+            format!("пулов с {} нет", super::super::labels::quote(ctx)),
+        ))
     } else {
         direct::best(q, asset, side, qty, mine, v.coin_dec, v.usdt_dec)
             .and_then(|(c, _)| Path::one(ctx, c, side, (v.coin_dec, v.usdt_dec)))

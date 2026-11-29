@@ -7,7 +7,7 @@ use crate::venues::bsc_dex::{
     ctx::Ctx,
     quote::{
         direct,
-        rfq_feed::{Identity, Pending, PricesAt, identity},
+        rfq_feed::{Identity, Pending, PricesAt, identity, inflight_max},
     },
 };
 use alloy_primitives::{Address, U256};
@@ -72,6 +72,7 @@ impl Feed {
         let identity = identity(c)?;
         let key = ((identity, pair.0, pair.1), buy, qty);
         let ttl = c.timeout().ok()?;
+        let max = inflight_max(c)?;
         let now = Instant::now();
         let cell = {
             let mut catalog = self.catalog.lock().ok()?;
@@ -86,7 +87,7 @@ impl Feed {
         };
         let ctx = c.clone();
         self.prices
-            .observe(key, ttl, wait, async move {
+            .observe(key, ttl, wait, max, async move {
                 let catalog = cell
                     .get_or_init(|| async {
                         Pairs::load(&ctx, identity.0).await.ok().map(Arc::new)

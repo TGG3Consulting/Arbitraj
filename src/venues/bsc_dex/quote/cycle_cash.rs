@@ -1,4 +1,5 @@
-//! Подлинность расчётного ERC20 проверяется один раз по финализированному коду и неизменяемой связи с мостом.
+//! Подлинность расчётного ERC20 проверяется один раз на значение профиля dex_dex.cycle_cash по финализированному коду и
+//! неизменяемой связи с мостом.
 use super::Quoting;
 use crate::{
     gateway::errors::{ErrorCode, GatewayResult},
@@ -15,18 +16,21 @@ pub(super) async fn checked(q: &Quoting, base: Address) -> GatewayResult<Option<
         return Ok(None);
     };
     let mut entry = q.tokens.cycle_cash.lock().await;
+    // Аудит 28.11.2026 (rest_18, K): проверка привязана к значению профиля dex_dex.cycle_cash (токен, сеть, мост), а не к
+    // поколению всех настроек: смена любой другой настройки повторной проверки по узлу не требует. Сама проверка читает
+    // код и связи на финализированном блоке (pools/cycle_cash.rs verify) — неизменяемый контракт там уже не меняется.
     let revision = ctx.settings.generation();
-    if let Some((verified, profile, decimals)) = *entry
-        && (verified, profile) == (revision, p)
+    if let Some((_, profile, decimals)) = *entry
+        && profile == p
     {
         q.tokens.remember_decimals(base, decimals);
         return Ok(Some(p.token));
     }
     let decimals = super::super::pools::cycle_cash::verify(ctx, p).await?;
-    if revision != ctx.settings.generation() {
+    if configured(q)?.filter(|x| x.token == base) != Some(p) {
         return Err(ctx.err(
             ErrorCode::StaleData,
-            "Настройки расчётной валюты изменились во время проверки",
+            "Профиль расчётной валюты изменился во время проверки",
         ));
     }
     q.tokens.remember_decimals(base, decimals);

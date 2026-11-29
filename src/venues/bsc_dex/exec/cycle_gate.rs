@@ -97,9 +97,12 @@ pub fn form(ctx: &Ctx, legs: &[Leg]) -> GatewayResult<Form> {
             "В цикле Nami может изменить ликвидность другой ноги",
         ));
     }
+    // Аудит 28.11.2026: бандл — только при dex.gas_mode = legacy (quote/graph_exec.rs bundle_gas_ok; та же причина,
+    // что у отказа exec/bundle_send.rs) — у Base / Ethereum цикл не выбирает и не меряет неотправляемую форму.
     let bundle = || match legs.iter().find_map(|l| guard_ur(ctx, l).err()) {
         Some(e) => Err(e.message),
-        None => send::planned_bundle_ok(ctx),
+        None => super::super::quote::graph_exec::bundle_gas_ok(ctx)
+            .and_then(|()| send::planned_bundle_ok(ctx)),
     };
     // Ревью t181 (Н3, как quote/graph_exec.rs bundle_first): цикл с шагом пула менеджера (V4 / Infinity), который
     // собирается прежним бандлом, идёт бандлом — как у кошелька v2; исполнитель v3 — там, где бандла нет.
@@ -128,7 +131,10 @@ pub fn form(ctx: &Ctx, legs: &[Leg]) -> GatewayResult<Form> {
     if atomic {
         return Err(ctx.err(
             ErrorCode::NoRoute,
-            format!("Для расчётного USDT нужен атомарный исполнитель: {exec_why}"),
+            format!(
+                "Для расчётной монеты {} нужен атомарный исполнитель: {exec_why}",
+                super::super::labels::quote(ctx)
+            ),
         ));
     }
     let bundle_why = match bundle() {

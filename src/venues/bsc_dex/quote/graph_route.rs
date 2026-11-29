@@ -122,7 +122,11 @@ pub async fn quote_fit(
             if paths.is_empty() {
                 return Err(ctx.err(
                     ErrorCode::NoRoute,
-                    format!("{}: граф не нашёл путей USDT ↔ монета", asset.ticker),
+                    format!(
+                        "{}: граф не нашёл путей {} ↔ монета",
+                        asset.ticker,
+                        super::super::labels::quote(ctx)
+                    ),
                 ));
             }
             let t = quote_timing::now_if(on);

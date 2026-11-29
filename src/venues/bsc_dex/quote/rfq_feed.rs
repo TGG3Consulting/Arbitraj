@@ -1,4 +1,12 @@
-//! Shared short-lived public observations and reservation limits for on-demand RFQs.
+//! Файл: venues/bsc_dex/quote/rfq_feed.rs
+//! Что делает: общие короткоживущие публичные наблюдения цен RFQ по запросу (PricesAt: один запрос на ключ —
+//! направление, сторона, объём; остальные читают его итог), резервации пар по кошельку (Pending) и паузы адреса
+//! сервера после 429 / 503 с Retry-After (Endpoint). Новый публичный запрос не начинается, когда идущих запросов этого
+//! источника уже dex.rfq_inflight_max — причина «предел одновременных RFQ» уходит в журнал (tracing).
+//! Кто вызывает: dexalot/automatic_feed.rs (Dexalot RFQ), airswap/indicative.rs и airswap/book.rs (AirSwap RFQ).
+//! От чего зависит: ctx.rs (сеть, поколение настроек, срок), secrets/vault (поколение ключей), tokio.
+//! Настройки: dex.rfq_inflight_max [площадка DEX] (обязательная для нового запроса: не задана — новый публичный
+//! запрос RFQ не начинается, причина — в журнале).
 use crate::venues::bsc_dex::ctx::Ctx;
 use alloy_primitives::Address;
 use rust_decimal::Decimal;
@@ -11,6 +19,24 @@ use std::{
 use tokio::{sync::watch, time::Instant};
 pub(in crate::venues::bsc_dex) type Identity = (u64, u64, u64);
 pub(in crate::venues::bsc_dex) type Direction = (Identity, Address, Address);
+/// Что делает: предел одновременных публичных запросов RFQ одного источника на площадке (dex.rfq_inflight_max).
+/// Принимает: окружение площадки. Возвращает: предел; None — настройка не задана (причина — в журнале, новый запрос не
+/// начинается). Ошибок нет.
+pub(in crate::venues::bsc_dex) fn inflight_max(c: &Ctx) -> Option<usize> {
+    match c.int("dex.rfq_inflight_max") {
+        Ok(n) => Some(usize::try_from(n).unwrap_or(usize::MAX)),
+        Err(e) => {
+            tracing::info!(
+                venue = c.place.id,
+                "предел одновременных RFQ не задан: новый запрос RFQ не начат — {}",
+                e.message
+            );
+            None
+        }
+    }
+}
+/// Что делает: ключ поколения — сеть площадки, поколение настроек, поколение ключей. Принимает: окружение.
+/// Возвращает: ключ; None — сеть площадки не задана. Ошибок нет.
 pub(in crate::venues::bsc_dex) fn identity(c: &Ctx) -> Option<Identity> {
     Some((
         c.chain_id()?,
@@ -31,23 +57,31 @@ impl<V> Clone for PricesAt<V> {
     }
 }
 impl<V: Clone + Send + Sync + 'static> PricesAt<V> {
+    /// Что делает: наблюдение цены без промежуточных обновлений (как progress). Принимает: ключ, срок, ждать ли
+    /// итога, предел одновременных запросов (inflight_max), загрузку. Возвращает: цену или None. Ошибок нет.
     pub(in crate::venues::bsc_dex) async fn observe<F>(
         &self,
         key: (Direction, bool, Decimal),
         ttl: Duration,
         wait: bool,
+        max: usize,
         load: F,
     ) -> Option<V>
     where
         F: Future<Output = Option<V>> + Send + 'static,
     {
-        self.progress(key, ttl, wait, move |_| load).await
+        self.progress(key, ttl, wait, max, move |_| load).await
     }
+    /// Что делает: один публичный запрос на ключ; идущий запрос читается всеми. Новый запрос не начинается, когда
+    /// идущих уже max (dex.rfq_inflight_max) — причина «предел одновременных RFQ» в журнале, итог None.
+    /// Принимает: ключ, срок (ttl), ждать ли итога, предел, загрузку с каналом промежуточных обновлений.
+    /// Возвращает: цену или None (нет цены, срок вышел, предел). Ошибок нет.
     pub(in crate::venues::bsc_dex) async fn progress<L, F>(
         &self,
         key: (Direction, bool, Decimal),
         ttl: Duration,
         wait: bool,
+        max: usize,
         load: L,
     ) -> Option<V>
     where
@@ -61,12 +95,15 @@ impl<V: Clone + Send + Sync + 'static> PricesAt<V> {
             if let Some((_, rx)) = prices.get(&key) {
                 rx.clone()
             } else {
-                if prices
+                let inflight = prices
                     .values()
                     .filter(|(_, r)| r.has_changed().is_ok())
-                    .count()
-                    >= 4
-                {
+                    .count();
+                if inflight >= max {
+                    tracing::info!(
+                        chain = key.0.0.0,
+                        "предел одновременных RFQ: идёт {inflight} из {max} (dex.rfq_inflight_max) — новый запрос RFQ не начат"
+                    );
                     return None;
                 }
                 let (tx, rx) = watch::channel(None);
@@ -176,7 +213,7 @@ mod tests {
         let (proceed, rx) = tokio::sync::oneshot::channel();
         let (done, finished) = tokio::sync::oneshot::channel();
         let price = levels
-            .progress(key, ttl, true, move |updates| async move {
+            .progress(key, ttl, true, 4, move |updates| async move {
                 updates.send_replace(Some(Some(19)));
                 rx.await.ok()?;
                 let _ = done.send(());
@@ -187,7 +224,7 @@ mod tests {
         proceed.send(()).unwrap();
         finished.await.unwrap();
         assert_eq!(
-            levels.observe(key, ttl, false, async { None }).await,
+            levels.observe(key, ttl, false, 4, async { None }).await,
             Some(19)
         );
     }
@@ -207,14 +244,14 @@ mod tests {
         let ttl = Duration::from_secs(10);
         assert!(
             levels
-                .observe(key, ttl, false, async { rx.await.ok() })
+                .observe(key, ttl, false, 4, async { rx.await.ok() })
                 .await
                 .is_none()
         );
         tx.send(42).unwrap();
         assert_eq!(
             levels
-                .observe(key, ttl, true, async { panic!("duplicate read") })
+                .observe(key, ttl, true, 4, async { panic!("duplicate read") })
                 .await,
             Some(42)
         );

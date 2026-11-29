@@ -178,21 +178,23 @@ fn describe(
     wrapped: Option<Address>,
 ) -> String {
     let what = match (v, wrapped, ctx.addr("dex.native_wrapped").ok()) {
-        (Version::V1, _, _) => {
-            "версия v1 (нативный BNB через форки и виды «только исполнитель» не торгуется — переразверните исполнитель)"
-                .to_string()
-        }
+        (Version::V1, _, _) => format!(
+            "версия v1 (нативная монета {} через форки и виды «только исполнитель» не торгуется — переразверните исполнитель)",
+            super::super::super::labels::native(ctx)
+        ),
         (_, Some(have), Some(want)) if have == want => format!(
-            "версия {}, обёртка {have:#x} = dex.native_wrapped (нативный BNB монетой сделки идёт){}",
+            "версия {}, обёртка {have:#x} = dex.native_wrapped (нативная монета {} монетой сделки идёт){}",
             v.label(),
+            super::super::super::labels::native(ctx),
             v3_note(ctx, v)
         ),
         (_, have, want) => format!(
-            "версия {}, но обёртка в исполнителе {} ≠ dex.native_wrapped {} — нативный BNB через этот исполнитель НЕ \
+            "версия {}, но обёртка в исполнителе {} ≠ dex.native_wrapped {} — нативная монета {} через этот исполнитель НЕ \
              идёт (ERC-20 — как обычно; переразверните исполнитель при верной dex.native_wrapped){}",
             v.label(),
             have.map_or("не прочитана".into(), |a| format!("{a:#x}")),
             want.map_or("(не задана)".into(), |a| format!("{a:#x}")),
+            super::super::super::labels::native(ctx),
             v3_note(ctx, v)
         ),
     };

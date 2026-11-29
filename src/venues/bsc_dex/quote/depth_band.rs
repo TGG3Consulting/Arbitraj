@@ -103,7 +103,12 @@ pub fn band_from_units(
     let to = |a: U256| -> Result<Decimal, String> {
         if a.is_zero() && e.family.variant.issuer_shares(){return Ok(Decimal::ZERO);}
         let u = rate::to_usdt(ctx, reg, usdt, e.usdt, a).map_err(|e| e.message)?;
-        num::to_decimal(u, usdt_dec).ok_or_else(|| "глубина не переводится в USDT".to_string())
+        num::to_decimal(u, usdt_dec).ok_or_else(|| {
+            format!(
+                "глубина не переводится в {}",
+                super::super::labels::quote(ctx)
+            )
+        })
     };
     Ok(Band {
         buy: to(buy)?,
@@ -145,7 +150,12 @@ pub fn band_from_rate(
             rate::best_in(ctx,&b.to_usdt,usdt,b.wrapped,mid).ok()
         });
         let u=match via{Some(x)=>direct.map_or(x,|v|v.max(x)),None=>direct.map_err(|e|e.message)?};
-        num::to_decimal(u, usdt_dec).ok_or_else(|| "глубина не переводится в USDT".to_string())
+        num::to_decimal(u, usdt_dec).ok_or_else(|| {
+            format!(
+                "глубина не переводится в {}",
+                super::super::labels::quote(ctx)
+            )
+        })
     };
     Ok(Band {
         buy: to(buy)?,

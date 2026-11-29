@@ -68,7 +68,7 @@ pub async fn trade(
     let ctx = &q.ctx;
     let dec = legs[0].dec_in;
     let base = req.cycle.base;
-    let tr = cycle_steps::trade_request(req);
+    let tr = cycle_steps::trade_request(ctx, req);
     let slot = nonces.acquire(ctx).await?;
     let wallet = slot.from;
     let version = onchain::ensure(ctx, executor, wallet).await?;
@@ -116,20 +116,20 @@ pub async fn trade(
     let out = super::super::num::to_decimal(got, dec)
         .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "выход пробы не в Decimal"))?;
     // Решение 437 (3): profit_share — чаевые сделки от прибыли цикла (exec/tip_cycle.rs), до проверки порога.
-    let mut bill = cycle_gas::simulated(&fee_quote, bill, gas, 0, 0)?;
-    if let (cycle_gas::Bill::Type2 { extra, .. }, Some(paid)) = (&mut bill, approved) {
-        let paid = super::super::num::to_units(paid,super::super::num::BNB_DECIMALS)
-            .ok_or_else(|| ctx.err(ErrorCode::BadResponse,"комиссия подтверждённых approve не помещается в wei"))?;
-        *extra = extra.saturating_add(paid);
-    }
+    // Аудит 28.11.2026 (Base и Ethereum против BSC): газ уже отправленных и подтверждённых approve в проверку прибыли
+    // свопа не входит ни у одной модели газа — как у BSC (legacy, эталон): approve оплачен до этой точки, решение «слать
+    // своп или нет» от него не зависит; в итог цикла он входит отдельно (решение 236, дополнение — swap_send.rs). Раньше
+    // у типа 2 (Base, Ethereum, Arbitrum) оплаченный approve прибавлялся к extra, у legacy — нет.
+    let bill = cycle_gas::simulated(&fee_quote, bill, gas, 0, 0)?;
     // Решение 438: knownAccounts — только непустые; ревью 439 (4) — по ним же фильтр разбора проигрыша (tip_cycle).
     let known = conds.as_ref().map(|k| &k.known).filter(|k| !k.is_empty());
     let (bill, tips) = tip_cycle::choose(q, bill, (out, req.input), &r, &legs, known).await?;
     // Исполнитель — одна транзакция с чаевыми (txs::send ниже): чаевые и газ их перевода — в проверке.
-    let (_,r,floor)=cycle_steps::funded_net(q,base,(out,req.input),&bill,r,true).await?;
+    // Аудит 28.11.2026 (F): тот же снимок цены газа (fee_quote), что у счёта обмена, — и для надбавки перевода чаевых.
+    let (_,r,floor)=cycle_steps::funded_net(&fee_quote,base,(out,req.input),&bill,r,true).await?;
     if crate::settings::cycle_cash::read(&ctx.settings,ctx.place.id).map_err(|why|ctx.err(ErrorCode::NotConfigured,why))?
         .is_some_and(|p|p.token==base && Some(base)!=q.tokens.usdt(ctx).ok()) {
-        let minimum=super::super::quote::direct::ceil_units(floor,dec).ok_or_else(||ctx.err(ErrorCode::BadResponse,"Минимальная выплата USDT вне пределов"))?;
+        let minimum=super::super::quote::direct::ceil_units(floor,dec).ok_or_else(||ctx.err(ErrorCode::BadResponse,format!("Минимальная выплата {} вне пределов",super::super::labels::quote(ctx))))?;
         c.min_out=c.min_out.max(minimum);
         if got<c.min_out{return Err(ctx.err(ErrorCode::QuoteMismatch,"Результат симуляции ниже окончательного minOut с газом"));}
     }

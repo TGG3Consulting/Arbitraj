@@ -108,7 +108,10 @@ pub fn best_in<E: Borrow<Entry>>(
         .ok_or_else(|| {
             ctx.err(
                 ErrorCode::NoRoute,
-                format!("нет достоверного пула {quote} — USDT для пересчёта суммы"),
+                format!(
+                    "нет достоверного пула {quote} — {} для пересчёта суммы",
+                    super::super::labels::quote(ctx)
+                ),
             )
         })
 }

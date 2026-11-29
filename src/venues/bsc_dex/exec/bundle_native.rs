@@ -37,13 +37,16 @@ use super::bundle::{Bundle, BundleTx};
 use super::chain::Step;
 use super::native::{self, Wrap};
 
-/// Переделывает ноги бандла под BNB (продажа — первый шаг платит роутер; покупка — последний отдаёт роутеру).
-/// Принимает: сторону, ноги. Ошибки: NoRoute — нога форка (обёртки нет) или пул на стороне BNB не V2/V3.
+/// Переделывает ноги бандла под нативную монету сети (продажа — первый шаг платит роутер; покупка — последний отдаёт роутеру).
+/// Принимает: сторону, ноги. Ошибки: NoRoute — нога форка (обёртки нет) или пул на стороне нативной монеты не V2/V3.
 pub fn adapt(ctx: &Ctx, side: Side, legs: &mut [Vec<Step>]) -> GatewayResult<()> {
     if legs.iter().flatten().any(|s| s.entry.family.fork) {
         return Err(ctx.err(
             ErrorCode::NoRoute,
-            "нативная монета BNB через ногу форка: обёртка WBNB делается только командой Universal Router — не исполняется",
+            format!(
+                "нативная монета {} через ногу форка: обёртка dex.native_wrapped делается только командой Universal Router — не исполняется",
+                super::super::labels::native(ctx)
+            ),
         ));
     }
     // Сумма обёртки здесь не нужна: её считает каждая роутер-группа (group_wrap).
@@ -73,7 +76,10 @@ pub fn group_wrap(ctx: &Ctx, legs: &[&[Step]]) -> GatewayResult<Wrap> {
         (0, u) if u == legs.len() => Ok(Wrap::Unwrap),
         _ => Err(ctx.err(
             ErrorCode::Internal,
-            "ноги одной роутер-группы бандла обёрнуты по-разному (BNB) — план не собирается",
+            format!(
+                "ноги одной роутер-группы бандла обёрнуты по-разному ({}) — план не собирается",
+                super::super::labels::native(ctx)
+            ),
         )),
     }
 }

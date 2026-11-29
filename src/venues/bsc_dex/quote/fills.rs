@@ -91,7 +91,11 @@ async fn fast_at(
     let coin = asset.contract.ok_or_else(|| {
         ctx.err(
             ErrorCode::NoRoute,
-            format!("{}: нет адреса контракта в BSC", asset.ticker),
+            format!(
+                "{}: нет адреса контракта в сети {}",
+                asset.ticker,
+                super::super::labels::net(ctx)
+            ),
         )
     })?;
     if super::super::exec::native::is_native(ctx, asset) {

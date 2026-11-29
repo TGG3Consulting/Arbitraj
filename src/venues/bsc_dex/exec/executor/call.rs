@@ -62,7 +62,8 @@ impl ExecCall {
         };
         if edge != wnative {
             let why = format!(
-                "исполнитель: нативный BNB — край маршрута {edge:#x} не обёртка dex.native_wrapped {wnative:#x}"
+                "исполнитель: нативная монета {} — край маршрута {edge:#x} не обёртка dex.native_wrapped {wnative:#x}",
+                super::super::super::labels::native(ctx)
             );
             return Err(ctx.err(ErrorCode::NoRoute, why));
         }

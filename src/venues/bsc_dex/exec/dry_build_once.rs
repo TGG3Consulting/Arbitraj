@@ -213,6 +213,10 @@ pub(super) async fn once(
                 .with_native(wrap),
         ),
         RouteMode::Graph => {
+            // Аудит 28.11.2026: бандл — только при dex.gas_mode = legacy (как отказ exec/bundle_send.rs): сухая
+            // сделка не показывает исполнимой форму, которую боевой путь не отправит.
+            super::super::quote::graph_exec::bundle_gas_ok(ctx)
+                .map_err(|w| ctx.err(ErrorCode::NotApplicable, w))?;
             let out = if req.side == Side::Buy { coin } else { usdt };
             Built::Many(bundle::build(ctx, &legs, out, wallet, 0, now, false).await?)
         }

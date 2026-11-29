@@ -124,7 +124,9 @@ fn native_result(
         num::to_decimal(usdt_u, decs.1),
     ) else {
         return Err(unknown(&format!(
-            "суммы не переводятся в числа: BNB {units} wei, USDT {usdt_u}"
+            "суммы не переводятся в числа: {} {units} wei, {} {usdt_u}",
+            super::super::super::labels::native(ctx),
+            super::super::super::labels::quote(ctx)
         )));
     };
     t.filled_qty = coins;

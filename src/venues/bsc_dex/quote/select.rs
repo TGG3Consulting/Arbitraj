@@ -316,9 +316,10 @@ pub fn deep_side_with(
     if short.is_empty() {
         return Ok(None);
     }
+    let cash = super::super::labels::quote(ctx);
     let parts: Vec<String> = short
         .iter()
-        .map(|(_, what, v)| format!("глубина {what} {} USDT", v.round_dp(2)))
+        .map(|(_, what, v)| format!("глубина {what} {} {cash}", v.round_dp(2)))
         .collect();
     Ok(Some(format!(
         "{} в полосе ±{}% ниже dex.min_pool_liquidity_usd ({}){}",

@@ -36,8 +36,14 @@ use super::{cycle_bundle, cycle_exec};
 /// Сухая сделка цикла. Принимает: котировку, запрос (вход и граница ядра), режим. Возвращает: итог (отказ — reason).
 /// Ошибок нет.
 pub async fn run(q: &Quoting, req: CycleTradeRequest, mode: DryMode) -> DexDrySwap {
+    // Аудит 28.11.2026: сеть монеты цикла — dex.chain площадки (как exec/cycle_steps.rs trade_request).
     let asset = Asset {
-        chain: None,
+        chain: q
+            .ctx
+            .text("dex.chain")
+            .ok()
+            .filter(|c| !c.trim().is_empty())
+            .map(crate::core::types::chain::ChainId),
         ticker: req.cycle.base_ticker.clone(),
         contract: Some(req.cycle.base),
     };
@@ -180,7 +186,7 @@ async fn fill(
         sim.gas_approve,
     )?;
     let (net,rates,_) = funded_net(
-        q,base,
+        &fee_quote,base,
         (out, req.input),
         &bill,
         rates,
@@ -189,9 +195,10 @@ async fn fill(
     )
     .await?;
     r.notes.push(format!(
-        "чистая прибыль по симуляции {net} {} (≈ {} USDT), газ {gas} ед. вместе с разрешениями",
+        "чистая прибыль по симуляции {net} {} (≈ {} {}), газ {gas} ед. вместе с разрешениями",
         req.cycle.base_ticker,
-        (net * rates.base_usdt).round_dp(6)
+        (net * rates.base_usdt).round_dp(6),
+        super::super::labels::quote(ctx)
     ));
     r.ok = out >= req.min_out;
     if !r.ok {

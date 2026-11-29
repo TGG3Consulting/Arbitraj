@@ -54,7 +54,7 @@ fn bytecode(ctx: &Ctx) -> GatewayResult<(Bytes, Address)> {
     let w = ctx.addr("dex.native_wrapped").map_err(|_| {
         ctx.not_set(
             "dex.native_wrapped",
-            "развёртывание исполнителя: не задана dex.native_wrapped — адрес обёртки WBNB навсегда пишется в исполнитель \
+            "развёртывание исполнителя: не задана dex.native_wrapped — адрес обёртки нативной монеты навсегда пишется в исполнитель \
              при развёртывании (сеттера нет); задайте её («Настройки» → DEX) и запросите оценку заново",
         )
     })?;
@@ -146,8 +146,15 @@ async fn usdt_of(q: &Quoting, wei: U256) -> GatewayResult<rust_decimal::Decimal>
     let usdt = q.tokens.usdt(ctx)?;
     let units = rate::to_usdt(ctx, &q.reg, usdt, ctx.addr("dex.native_wrapped")?, wei)?;
     let dec = q.tokens.decimals(ctx, usdt).await?;
-    num::to_decimal(units, dec)
-        .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "сумма USDT не переводится в число"))
+    num::to_decimal(units, dec).ok_or_else(|| {
+        ctx.err(
+            ErrorCode::BadResponse,
+            format!(
+                "сумма {} не переводится в число",
+                super::super::super::labels::quote(ctx)
+            ),
+        )
+    })
 }
 
 /// Задача t114 (3в): совпадает ли то, что подтвердил человек, с тем, что уйдёт в транзакцию создания. Принимает:
@@ -159,7 +166,7 @@ pub fn confirm(confirmed: (&str, Address), wnative: Address) -> Result<(), Strin
     }
     if confirmed.1 != wnative {
         return Err(format!(
-            "обёртка BNB для конструктора сейчас {wnative:#x} (dex.native_wrapped), а подтверждена {:#x} — настройку \
+            "обёртка нативной монеты для конструктора сейчас {wnative:#x} (dex.native_wrapped), а подтверждена {:#x} — настройку \
              сменили после оценки; запросите оценку заново",
             confirmed.1
         ));

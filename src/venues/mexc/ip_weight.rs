@@ -49,7 +49,10 @@ const WINDOW: Duration = Duration::from_secs(10);
 pub const SETTING: &str = "venue.public_ip_weight_10s";
 
 /// Отправленные публичные запросы по пути: путь → (когда, вес). Один адаптер MEXC на процесс (как пауза reply.rs).
-static SENT: Mutex<Option<HashMap<String, VecDeque<(Instant, u64)>>>> = Mutex::new(None);
+static SENT: Mutex<Option<Windows>> = Mutex::new(None);
+
+/// Окна путей: путь → отправленные запросы в окне (когда, вес).
+type Windows = HashMap<String, VecDeque<(Instant, u64)>>;
 
 /// Вес публичного пути по документации (шапка). Принимает: путь. Возвращает: вес; None — веса в документации не
 /// сверено (путь не используется адаптером). Ошибок нет.

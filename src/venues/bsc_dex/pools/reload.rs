@@ -247,6 +247,11 @@ pub fn put_new(p: &Pools, e: Entry, skip: bool) -> bool {
 /// Что делает: прочитанный пул — в реестр, из «загружается», ядру (как раньше load_one; при `skip` — только если
 /// поколение сменилось, put_new). Принимает: окружение пачки, запись, skip. Ошибки: End — ядро закрыло канал.
 pub async fn put_emit(p: &Pools, e: Entry, skip: bool) -> Result<(), End> {
+    // Устаревшая запись общего контракта — не «прочитан» (stale_singleton.rs): пул остаётся в «загружается».
+    if let Some(why) = super::stale_singleton::why(p, &e) {
+        super::stale_singleton::note(p, why).await;
+        return Ok(());
+    }
     listen_log::note_refill(p, &e);
     let r = e.pool.reference.clone();
     let pool = e.pool.clone();

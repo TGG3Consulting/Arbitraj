@@ -330,6 +330,14 @@ pub async fn on_member_log(p: &Pools, pools: &[(Found, String)], log: &Log) -> R
         .filter(|(f, _)| !pool_fail::paused(p, &f.reference))
         .collect();
     let Some(block) = log.block_number else {
+        // Лог без номера блока — пары контракта не перечитать на блоке события: причина в журнал.
+        let msg = format!(
+            "Лог общего контракта {addr:#x} без blockNumber — пары ({}) по нему не перечитаны",
+            members.len()
+        );
+        p.ctx
+            .log(crate::storage::journal::Level::Warn, "dex.pool", msg, None)
+            .await;
         return Ok(true);
     };
     // Решение 314 (ревью): класс dex.event_refresh_urgency — только когда есть пары и блок (есть работа узлу).

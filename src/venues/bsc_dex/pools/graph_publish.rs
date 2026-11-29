@@ -49,6 +49,8 @@ pub(super) async fn round(
     let (ctx, reg, tokens) = (o.ctx.clone(), o.reg.clone(), o.tokens.clone());
     let (b2, generation) = (bg.clone(), o.generation);
     let t0 = Instant::now();
+    // Пункт C (решение арбитра 29.11.2026): свопов курса за круг — по счётчику книги глубины (rate_memo.rs).
+    let swaps0 = o.reg.depth().rate_swaps();
     bg.round_begin();
     let res = tokio::task::spawn_blocking(move || {
         let mut w = w;
@@ -129,6 +131,7 @@ pub(super) async fn round(
             pending,
             pools: None,
             differences: None,
+            rate_swaps: Some(o.reg.depth().rate_swaps().saturating_sub(swaps0)),
         },
     );
     Ok(())

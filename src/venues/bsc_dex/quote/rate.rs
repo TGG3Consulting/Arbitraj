@@ -88,7 +88,7 @@ pub(crate) fn bridge_pools(reg:&Registry,a:Address,b:Address)->Vec<std::sync::Ar
 }
 
 /// То же по уже взятым пулам «quote — USDT» (решение 129: учёт газа в графе берёт их один раз на котировку, а не на
-/// каждый путь). Принимает: пулы пары (копии записей или `Arc` записей реестра — решение 410, t195), встречный токен (для
+/// каждый путь); в расчёт идут только достоверные и НЕспящие пулы (решение арбитра 29.11.2026). Принимает: пулы пары (копии записей или `Arc` записей реестра — решение 410, t195), встречный токен (для
 /// текста), токен входа, сумму. Ошибки: NoRoute.
 pub fn best_in<E: Borrow<Entry>>(
     ctx: &Ctx,
@@ -100,18 +100,27 @@ pub fn best_in<E: Borrow<Entry>>(
     pools
         .iter()
         .map(<E as Borrow<Entry>>::borrow)
-        .filter(|e| e.valid)
+        // Решение арбитра 29.11.2026 (ветка settle-base-feed): спящий (мелкий) пул слушается только по добавлению
+        // ликвидности (pools/depth.rs) — обмены его состояние не обновляют; курс по нему — по устаревшим данным
+        // («не торгуем вслепую»). Раньше часть вызывающих (ladder_counter.rs, bin_depth.rs) отсеивала спящие сама,
+        // остальные (газ пути, глубина в USD, налоги, проба) — нет. Теперь — общим правилом для всех.
+        .filter(|e| e.valid && !e.asleep)
         .filter_map(|e| pool_quote::swap(ctx, e, token_in, true, amount).ok())
         .filter(|s| s.complete)
         .map(|s| s.amount_out)
         .max()
-        .ok_or_else(|| {
-            ctx.err(
-                ErrorCode::NoRoute,
-                format!(
-                    "нет достоверного пула {quote} — {} для пересчёта суммы",
-                    super::super::place_label::quote(ctx)
-                ),
-            )
-        })
+        .ok_or_else(|| no_route(ctx, quote))
+}
+
+/// Отказ «нет курса» best_in (и памяти курса quote/rate_memo.rs) — одна причина на оба места. Принимает: окружение,
+/// встречный токен. Возвращает: ошибку NoRoute. Ошибок нет.
+pub fn no_route(ctx: &Ctx, quote: Address) -> crate::gateway::errors::GatewayError {
+    ctx.err(
+        ErrorCode::NoRoute,
+        format!(
+            "нет достоверного неспящего пула {quote} — {} для пересчёта суммы (спящий — мелкий пул: его обмены не \
+             слушаются, состояние устарело; или ни один пул не принял сумму целиком)",
+            super::super::place_label::quote(ctx)
+        ),
+    )
 }

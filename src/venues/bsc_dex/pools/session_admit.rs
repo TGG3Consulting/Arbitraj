@@ -40,8 +40,9 @@ use super::session_take::{self, Keys};
 pub type Backlog = Vec<(Log, Box<RawValue>)>;
 
 /// Лог разбирается сразу: глубокий пул пачки до приёма, не пара общего / многомонетного контракта (их ведут
-/// listen_site.rs и per_block.rs по составу пачки); отменённый реоргом — тем же признаком (порядок пула). Принимает: пачку, индекс до приёма, лог. Ошибок нет.
-fn now(m: &Members, (index, sites): Keys<'_>, log: &Log) -> bool {
+/// listen_site.rs и per_block.rs по составу пачки); отменённый реоргом — тем же признаком (порядок пула). Открыта для
+/// теста порядка (tests/bsc_dex_feed_order.rs). Принимает: пачку, индекс до приёма, лог. Ошибок нет.
+pub fn immediate(m: &Members, (index, sites): Keys<'_>, log: &Log) -> bool {
     !sites.contains(&log.address()) && session::deep_pool(m, index, log)
 }
 
@@ -81,7 +82,7 @@ pub async fn admit_live(
                         }
                     };
                     let log = session_take::parse(&raw)?;
-                    if now(m, keys, &log) {
+                    if immediate(m, keys, &log) {
                         session_take::take_log(p, (&mut *g, &mut *m), keys, (&mut *lanes, &mut *seen), &log, raw)
                             .await?;
                     } else {

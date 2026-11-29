@@ -169,11 +169,14 @@ async fn partial_ioc_closes_cycle_and_leaves_stuck_position() {
         1
     );
     assert_eq!(again.invested, dec("70"));
-    // Сделка круга закрывается итогом; бронь quote_cap держит только открытая сделка.
-    super::ledger::finish(&core, &mut d, Step::Closed, "проверка").await;
-    assert_eq!(d.result_usd, Some(dec("101") - dec("70") - dec("1.4")));
+    // Сделка круга закрыта (итог — 101 − 70 − 1.4): бронь quote_cap снята, в деньгах монеты — только вложенное
+    // открытой позиции застрявшей монеты, как у BSC (invested − proceeds).
+    d.step = Step::Closed;
+    super::ledger::save(&core, &d).await;
+    assert_eq!(d.proceeds - d.invested - d.spent, dec("29.6"));
     let stuck = lk(&core.inner.deals).get(&child_id).cloned().unwrap();
     assert!(stuck.is_open());
+    assert_eq!(exposure(&core), dec("30"));
 }
 
 #[tokio::test]

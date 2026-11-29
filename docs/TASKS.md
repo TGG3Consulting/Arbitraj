@@ -6506,6 +6506,53 @@
 | T-NET-KYBER | Возможность `exec.via_kyber` на новых сетях | Проверить адрес роутера, chainId запроса и подписи, симуляцию и плату для каждой сети; повторить защиту от чужого chainId. |
 | T-NET-DEXSCREENER | DexScreener как второй справочник | Установить покрытие, идентичность по сети и адресу, устранение дубликатов и восстановление при отказе одного источника. |
 
+#### T-NET-NATIVE-POOL · пулы V4 / Infinity с нативной монетой (валюта 0x0), разбор 29.11.2026 (ветка claude/settle-v4-native)
+
+**Факты кода (основа claude/settle-all bf5d97d7).**
+- Справочник: индексатор отдаёт нативную монету адресом 0x0 (запись `tests/data/indexers_2026-10-24`: токен `bsc_0x000…0`
+  «BNB» у пулов `pancakeswap-infinity-clmm` и `uniswap-v4-bsc`). `directory::is_relevant` такие строки в проверку не
+  пускает (0x0 нет среди USDT / промежуточных), `directory::is_native` показывает их «не поддержан». До `verify_v4`
+  они не доходят — отказа «валюты пула ≠ монета» по ним нет. Строка «нативная ETH / USDC» под монетой ETH (адрес
+  WETH) не видна совсем: ни одна сторона строки не равна WETH.
+- Исполнитель: `contracts/ArbExecutor.sol` `_dir` — `require(c0 != address(0), "native")` для UNI_V4 / INF_CL / INF_BIN;
+  `_singletonCb` гасит долг `sync → _transfer → settle` и забирает `take` только ERC-20. Ветка claude/settle-exec-v5 этого
+  не меняет.
+- Universal Router (`exec/swap_v4.rs`): SETTLE_ALL / TAKE_ALL / SETTLE / TAKE — по адресу токена ордера (обёртки), не 0x0;
+  `exec/native.rs` `pool_ok` / `adapt` пускают нативную монету (value + WRAP_ETH / UNWRAP_WETH) только через V2 / V3.
+- Сделано в ветке: единая причина `pools/v4_native.rs` — у строки справочника («строка не проверяется; пулы V4 /
+  Infinity с нативной валютой не исполняются (шаг V4 native)») и у `verify_v4::decide` (ключ с currency0 = 0x0 не
+  берётся ни с какой встречной валютой — раньше при встречной 0x0 пул проходил как «монета — 0x0»). Котировка и
+  маршрут таких пулов не включены. Тест — живые ключи Infinity CAKE/BNB (`tests/bsc_dex_node_verify.rs`).
+
+**Base / Ethereum: сколько таких пулов в данных бота.** В записях репозитория ключей Base / Ethereum с currency0 = 0x0
+нет. `tests/data/base_settlement_public_sources.json` (первая страница GeckoTerminal, до трёх пулов на DEX) — у
+`uniswap-v4-base` три пула, два из них с именем «ETH / USDC» (0.01% `0xe87077fd…bef8`, 0.05% `0x96d4b53a…8c0a`); адресов
+токенов в записи нет, поэтому то, что это валюта 0x0, а не WETH, записью не подтверждено (по записи BSC индексатор
+называет нативную монету тикером сети — «BNB», обёртку — «WBNB»). `executor_v5_base_2026-11-26/candidates.json`
+взял только два пула USDT/USDC (скрипт `scripts/record_v4_chain_executor.py`, L86: пул с 0x0 — ValueError «Нужны две валюты ERC-20»).
+
+**Что нужно для поддержки (по шагам, каждый — с официальным источником при реализации).**
+1. Исполнение — один из путей (решает Тигран):
+   - контракт-исполнитель (новая версия): шаги UNI_V4 / INF_* с нативной стороной по образцу EKUBO (решение 454) —
+     токен шага = wnative; вход: `wnative.withdraw` → `settle{value: долг}` (v4-core PoolManager.settle payable;
+     Infinity Vault.settle payable); выход: `take(address(0), исполнитель, кредит)` → `receive` от менеджера →
+     `wnative.deposit` → перевод получателю шага; признак нативной стороны — в данных шага (ключ остаётся с 0x0);
+     приёмка класса — live_record (решения 400, 461) своим узлом Base / Ethereum, инструмент — как
+     `scripts/record_v5_chain_live.py`;
+   - Universal Router: V4_SWAP с валютой 0x0 в SETTLE / TAKE (v4-periphery DeltaResolver / V4Router: оплата нативной из
+     баланса роутера = value транзакции, выплата нативной — call); `exec/native.rs` — без WRAP_ETH / UNWRAP_WETH для
+     такого пула, но с value и резервом газа; факт — по балансу нативной монеты кошелька, не по Deposit / Withdrawal
+     WETH9; живая запись обеих сторон (решение 62).
+2. Справочник: строка с 0x0 у V4 / Infinity — сопоставить 0x0 с `dex.native_wrapped` (по образцу
+   `pools/ekubo_native.rs::pair` и `stable_native.rs`), в пуле — признак «сторона нативная», PoolKey — с 0x0; в
+   `is_relevant` и в отбор строки «ETH / USDC» под монетой с адресом WETH. Только вместе с п.1 — иначе пул попадёт
+   в граф без исполнения.
+3. Котировка: математика пула та же; узел графа — адрес обёртки (решения 62, 430: ядро торгует нативную монету
+   адресом обёртки). Снять `native::pool_ok` для V4 только на сетях с принятой живой записью.
+4. Тест: записать своим узлом пул ETH/USDC V4 Base (`0x96d4b53a…8c0a`): PositionManager.poolKeys, StateView
+   (getSlot0, getLiquidity, тики), квотер обеих сторон на одном блоке; `record_v4_chain_executor.py` — вариант с 0x0.
+   Из этой сессии узла нет: прокси отклонил base-rpc.publicnode.com, mainnet.base.org и api.geckoterminal.com.
+
 ### Шаг 4 решения 7 · строки DefiLlama для владельца
 
 Спот с оборотом ≥ 5 000 USD за сутки, без проверенного профиля и вне списка решения 7. Не разрабатывается до решения Тиграна. Статусы и счётчики — `docs/BASE_ETHEREUM_SETTINGS.md`, разделы DefiLlama, проверка — `tests/base_ethereum_defillama_step4.rs`.

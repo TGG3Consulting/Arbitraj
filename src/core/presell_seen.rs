@@ -176,3 +176,7 @@ impl Core {
         self.inner.presell_seen.list()
     }
 }
+
+#[cfg(test)]
+#[path = "presell_seen_tests.rs"]
+mod tests;

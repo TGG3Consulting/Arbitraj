@@ -11,12 +11,15 @@
 //!   v5-record-integration.md);
 //! - v5, chainId 56 — tests/data/executor_v5_bsc_live_2026-11-23, BSC, H = 135328859: Uniswap V4 и Infinity CL
 //!   без крючков. Остальные классы в этой сети остаются без доказательства.
-//! - v5, chainId 8453 — tests/data/executor_v5_base_2026-11-26 (Base, блок 62262756, RPC base-rpc.publicnode.com) и
-//!   v5, chainId 1 — tests/data/executor_v5_ethereum_2026-11-26 (Ethereum, блок 26494988, RPC eth.drpc.org);
-//!   scripts/record_v4_chain_executor.py: только Uniswap V4 без крючка (вид 19, 2 пула USDT/USDC). Вида 23 (Balancer V3)
-//!   в них нет — класс 23 в этих сетях не принят; проба пула через исполнитель (pool_pass, решение 401) Balancer V3 не
-//!   проверяет (только шаги менеджеров singleton) — шаги 23 / 27 там не идут до записи с видом 23
-//!   (scripts/record_v5_chain_live.py, T488-02; новая запись заменяет строку своей сети — find берёт первую).
+//! - v5, chainId 8453 — tests/data/executor_v5_base_live_2026-11-29 (свой узел Base, H = 63809354,
+//!   scripts/record_v5_chain_live.py, T488-02): вид 19 Uniswap V4 без крючка — 3 пула, вид 23 Balancer V3 — 4 пула
+//!   (3 без крючка, 1 StableSurge; виды крючка static / mev — «нет пулов»). Заменила executor_v5_base_2026-11-26
+//!   (публичный RPC, только вид 19; папка осталась — её читает тест tests/executor_v5_base_eth). Шаг BALANCER_V3 бот
+//!   судит одним классом 23 «без крючка» для любого пула, который он берёт (entry.rs shape: не singleton → крючок 0).
+//! - v5, chainId 1 — tests/data/executor_v5_ethereum_2026-11-26 (Ethereum, блок 26494988, RPC eth.drpc.org;
+//!   scripts/record_v4_chain_executor.py): только Uniswap V4 без крючка (вид 19, 2 пула USDT/USDC). Вида 23 в ней нет —
+//!   класс 23 в Ethereum не принят до записи scripts/record_v5_chain_live.py ethereum.
+//! Одна запись на пару (версия, сеть): find берёт первую подходящую — новая запись заменяет строку своей сети.
 //!
 //! Вердикты — правило live_rule.rs (SHA-256 bin-runtime той версии — code::runtime_sha256_of), один разбор за запуск.
 //! Записи для пары нет — missing: все классы «не проверен» (текст с парой — pair).
@@ -127,22 +130,22 @@ const SOURCES: [Source; 6] = [
     },
     Source {
         version: Version::V5,
-        dir: "tests/data/executor_v5_base_2026-11-26",
+        dir: "tests/data/executor_v5_base_live_2026-11-29",
         readme: include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/data/executor_v5_base_2026-11-26/README.md"
+            "/tests/data/executor_v5_base_live_2026-11-29/README.md"
         )),
         summary: include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/data/executor_v5_base_2026-11-26/summary.json"
+            "/tests/data/executor_v5_base_live_2026-11-29/summary.json"
         )),
         reject: include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/data/executor_v5_base_2026-11-26/hooks_reject.json"
+            "/tests/data/executor_v5_base_live_2026-11-29/hooks_reject.json"
         )),
         chain_doc: include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/tests/data/executor_v5_base_2026-11-26/README.md"
+            "/tests/data/executor_v5_base_live_2026-11-29/README.md"
         )),
     },
     Source {

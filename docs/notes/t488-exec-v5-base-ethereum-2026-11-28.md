@@ -54,6 +54,7 @@ Base (профили `config/first_run_dex.json`, `docs/BASE_ETHEREUM_SETTINGS.m
   ровно класс 19 без крючка (2 из 2 пулов). `deploy_gate::refusal_for` открывает развёртывание, если принят хотя бы один
   класс, — **кнопка «Развернуть исполнитель» для v5 в сетях Base и Ethereum открыта** (текущая сборка — v5,
   `code::current_version`). Не приняты: 19 с крючком (правило не принимает никогда), 23 Balancer V3 (пулов в записи нет).
+- **Обновление 29.11.2026 (решение 494):** строка SOURCES (v5, 8453) — `tests/data/executor_v5_base_live_2026-11-29` (свой узел, `scripts/record_v5_chain_live.py`); приняты 19 без крючка (3 из 3) и 23 Balancer V3 (4 из 4) — Balancer V3 в Base исполняется исполнителем v5. Ethereum — по-прежнему запись 26.11 (только 19).
 - Формат записи (как v4 Arbitrum): README со строками «- chainId: N» и «sha256 симулированного bin-runtime: <sha>» (sha =
   `contracts/out/ArbExecutor.sha256`), summary.json (строки case a / b: status, got, quoter_out / quoter_out_after_a,
   got_eq_swap_credit, x_left, chain_id), hooks_reject.json. Инструмент Arbitrum — `tools/arbitrum_record/exec_v5_live.py`

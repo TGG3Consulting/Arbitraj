@@ -367,8 +367,7 @@ fn pure_wallet_logic() {
     ];
     let m = mismatch_by_wallet(&found);
     assert_eq!(m.len(), 1);
-    assert_eq!(m["w1"].0, "bsc_dex");
-    assert_eq!(m["w1"].1.len(), 2);
+    assert_eq!(m[&("bsc_dex".to_string(), "w1".to_string())].len(), 2);
     // Проблемы кошельков — не проблемы площадки DEX (её пауза и её чистый круг).
     let by_venue = reconcile_pause::mismatch_by_venue(&found);
     assert_eq!(by_venue.keys().collect::<Vec<_>>(), vec!["mexc"]);
@@ -378,9 +377,14 @@ fn pure_wallet_logic() {
         &found
     ));
     let checked = set(&["w1", "w2"]);
-    assert!(!is_clean("w1", &checked, &found));
-    assert!(is_clean("w2", &checked, &found));
-    assert!(!is_clean("w3", &checked, &[]), "не сверялся — не чистый");
+    assert!(!is_clean("w1", "bsc_dex", &checked, &found));
+    // Аудит Base/Ethereum: расхождение кошелька на bsc_dex не делает грязным его круг на base_dex.
+    assert!(is_clean("w1", "base_dex", &checked, &found));
+    assert!(is_clean("w2", "bsc_dex", &checked, &found));
+    assert!(
+        !is_clean("w3", "bsc_dex", &checked, &[]),
+        "не сверялся — не чистый"
+    );
     let bnb: Found = (
         "risk.low_bnb",
         Some("bsc_dex".into()),
@@ -389,7 +393,7 @@ fn pure_wallet_logic() {
         Some("w2".into()),
     );
     assert!(
-        is_clean("w2", &checked, &[bnb]),
+        is_clean("w2", "bsc_dex", &checked, &[bnb]),
         "мало BNB — не расхождение"
     );
 }

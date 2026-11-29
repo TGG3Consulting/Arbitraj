@@ -119,6 +119,21 @@ pub fn prepare(
         text("venue.quote_asset", &dir.buy_on)?,
         text("venue.quote_asset", &dir.sell_on)?,
     );
+    // Аудит Base/Ethereum: расчётная монета DEX-стороны (её venue.quote_asset; у base_dex — USDC) другая, чем у биржи —
+    // нужен денежный круг конверсии, которого в пересчёте нет: честный отказ, а не расчёт с USDT 1:1.
+    if qa != qb {
+        return Err(format!(
+            "не пересчитано: другая расчётная монета ({} у {}, {} у {})",
+            qb, dir.sell_on.0, qa, dir.buy_on.0
+        ));
+    }
+    // Как dirctx.rs: сеть — сеть монеты, адрес расчётной монеты — dex.settlement_contract DEX-стороны (если задан;
+    // справочника USDT сети в пересчёте без ядра нет — тогда без адреса, как раньше).
+    let settle_contract = if dex {
+        crate::settings::evm_profiles::settlement_contract(s, &dir.sell_on.0, "", &qb)?
+    } else {
+        None
+    };
     let coin = super::coin_key::scope_id(&dir.asset);
     let coin_at = SAt {
         venue: None,
@@ -186,9 +201,9 @@ pub fn prepare(
         net_b: String::new(),
         quote: vec![qa.clone(), qb],
         usdt: Asset {
-            chain: None,
+            chain: dir.asset.chain.clone(),
             ticker: qa,
-            contract: None,
+            contract: settle_contract,
         },
         cex: vec![],
         sigma: plan.sigma,

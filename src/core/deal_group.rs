@@ -91,6 +91,7 @@ impl DealGroup {
 
     /// Строки уведомления deal.closed (п. 12): группа, общий возврат, итог группы. Принимает: ID сделки, её итог.
     /// Возвращает: пары «заголовок — значение». Ошибок нет.
+    /// Аудит Base/Ethereum: возврат — «выручки» (монета площадки продажи, у base_dex — USDC), итоги — в единице учёта.
     pub fn lines(&self, deal_id: &str, result: Option<Decimal>) -> Vec<(&'static str, String)> {
         let mut out = vec![];
         if self.left {
@@ -100,7 +101,7 @@ impl DealGroup {
                     out.push((
                         "Группа",
                         format!(
-                            "была частью группы {} — свой возврат USDT, в нём и выручка сделок {}",
+                            "была частью группы {} — свой возврат выручки, в нём и выручка сделок {}",
                             self.id,
                             s.deals.join(", ")
                         ),
@@ -108,7 +109,7 @@ impl DealGroup {
                     out.push((
                         "Итог этих сделок",
                         format!(
-                            "{} сделок, {} USDT (один возврат USDT — в этой сделке)",
+                            "{} сделок, {} USDT (один возврат выручки — в этой сделке)",
                             s.deals.len() + 1,
                             (s.others + result.unwrap_or_default()).round_dp(4)
                         ),
@@ -116,7 +117,7 @@ impl DealGroup {
                 }
                 None => out.push((
                     "Группа",
-                    format!("была частью группы {} — свой возврат USDT", self.id),
+                    format!("была частью группы {} — свой возврат выручки", self.id),
                 )),
             }
             return out;
@@ -125,10 +126,10 @@ impl DealGroup {
             out.push(("Группа", format!("докупка, группа {}", self.id)));
         }
         if let Some(x) = &self.shared_in {
-            out.push(("Возврат USDT", format!("0 — общий возврат в сделке {x}")));
+            out.push(("Возврат выручки", format!("0 — общий возврат в сделке {x}")));
         } else if self.wait.is_some() {
             out.push((
-                "Возврат USDT",
+                "Возврат выручки",
                 "0 — общий возврат группы после последней её сделки".to_string(),
             ));
         }
@@ -137,7 +138,7 @@ impl DealGroup {
             out.push((
                 "Итог группы",
                 format!(
-                    "{} сделок, {} USDT (один общий возврат USDT — в этой сделке)",
+                    "{} сделок, {} USDT (один общий возврат выручки — в этой сделке)",
                     s.deals.len() + 1,
                     total.round_dp(4)
                 ),

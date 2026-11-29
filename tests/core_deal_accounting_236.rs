@@ -131,7 +131,7 @@ async fn pit_sold_manually_asks_only_human_part_and_does_not_double() {
     );
     arb::core::ledger::save(&core, &x).await;
     // Вопрос и подтверждение называют выручку бота (44.86 USDT) и просят только выручку человека.
-    let rec = halted_record(&x);
+    let rec = halted_record(&x, "USDT");
     let b = rec.button("sold_man").unwrap();
     let input = b.input.clone().unwrap();
     assert!(
@@ -177,9 +177,9 @@ fn hello_cost_is_fee_not_rounding_rest() {
     let part = r.done(amount, v("mexc"), v("bsc_dex"));
     assert_eq!(rc::part_cost(&part), Some(d("0.01")));
     assert!(
-        r.tail().contains("затраты возврата 0.01 USDT"),
+        r.tail("USDT").contains("затраты возврата 0.01 USDT"),
         "{}",
-        r.tail()
+        r.tail("USDT")
     );
     // Запись до решения 236 (ушло неизвестно): затраты — amount − credited, другого факта в записи нет.
     let old = UsdtReturn::Done {

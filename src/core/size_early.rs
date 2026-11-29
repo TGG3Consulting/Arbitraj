@@ -48,8 +48,10 @@ pub fn below<C: Curve>(m: &Memo<'_, C>, floor: Option<Decimal>) -> bool {
 /// Что делает: текст отказа по раннему выходу. Принимает: лучшую прибыль, порог, запас, пояснение выбора.
 /// Возвращает: текст. Ошибок нет.
 pub fn reason(best: Decimal, min_usd: Decimal, margin: Option<Decimal>, why: &str) -> String {
+    // Аудит Base/Ethereum: прибыль и порог — в единице учёта (LEDGER_QUOTE).
+    let unit = crate::settings::evm_profiles::LEDGER_QUOTE;
     format!(
-        "ранний выход подбора: лучшая прибыль по границам и сетке {} USDT ниже порога {min_usd} с запасом {MARGIN} {} — \
+        "ранний выход подбора: лучшая прибыль по границам и сетке {} {unit} ниже порога {min_usd} с запасом {MARGIN} {} — \
          уточнение и финальная котировка не считались ({why})",
         best.round_dp(4),
         margin.unwrap_or_default()

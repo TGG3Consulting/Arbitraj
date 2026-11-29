@@ -19,7 +19,7 @@ pub enum RecordKind {
     Holding,
     /// «Остановленные сделки — ждут разбора» (Deal в шаге Halted, решение 100).
     Halted,
-    /// «USDT не вернулись — ждут перегона» (закрытая сделка, Deal.usdt_return = NotReturned, решение 163).
+    /// «Выручка не вернулась — ждёт перегона» (аудит Base/Ethereum: монета — в тексте записи, venue.quote_asset; закрытая сделка, Deal.usdt_return = NotReturned, решение 163).
     UsdtReturn,
 }
 
@@ -40,7 +40,7 @@ impl RecordKind {
             Self::Alert => "Застрявшая монета — ждёт решения",
             Self::Holding => "Монеты «Беру на себя»",
             Self::Halted => "Остановленная сделка — ждёт разбора",
-            Self::UsdtReturn => "USDT не вернулись — ждут перегона",
+            Self::UsdtReturn => "Выручка не вернулась — ждёт перегона",
         }
     }
 }
@@ -58,7 +58,7 @@ pub struct ManualButton {
     pub action: ManualAction,
     /// Вопрос подтверждения (экран — confirm, Telegram — вторая кнопка «Да, …»). «{usdt}» заменяется введённой суммой.
     pub confirm: String,
-    /// Нужен ввод: вопрос «Сколько USDT вы получили…». None — без ввода.
+    /// Нужен ввод: вопрос «Сколько <монета площадки> вы получили…» (venue.quote_asset). None — без ввода.
     pub input: Option<String>,
     /// Кнопка недоступна — причина (экран — disabled с подсказкой, Telegram — кнопки нет, причина в тексте).
     pub disabled: Option<String>,

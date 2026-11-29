@@ -113,9 +113,13 @@ pub(super) async fn start_parts(
         } else {
             String::new()
         };
+        // Аудит Base/Ethereum: монета площадки, откуда возврат (quote_unit.rs).
         let text = format!(
-            "Сделка {}: возврат USDT {amount}: {} → {} начат{of}",
-            deal.id, from.0, to.0
+            "Сделка {}: возврат {} {amount}: {} → {} начат{of}",
+            deal.id,
+            super::quote_unit::of(core, &from),
+            from.0,
+            to.0
         );
         deal.note(text.clone());
         core.inner
@@ -172,8 +176,9 @@ async fn single(core: &Core, deal: &mut Deal) -> Option<(VenueId, Decimal)> {
         }
         let human = amount - bot;
         if human > Decimal::ZERO {
+            let unit = super::quote_unit::of(core, &from);
             deal.note(format!(
-                "Сделка {}: выручку человека {human} USDT бот не перегоняет ({why}); перегоняется выручка продаж бота {bot} USDT (решение 224)",
+                "Сделка {}: выручку человека {human} {unit} бот не перегоняет ({why}); перегоняется выручка продаж бота {bot} {unit} (решение 224)",
                 deal.id
             ));
         }

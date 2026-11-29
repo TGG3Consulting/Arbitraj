@@ -94,7 +94,7 @@ pub fn targets_why(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
         // кошелёк не на паузе от сверки.
         .filter(
             |p| match super::dex_account::for_relay(core, deal, &p.venue) {
-                Ok(acc) => super::wallet_pause::paused(core, acc.as_ref()).is_none(),
+                Ok(acc) => super::wallet_pause::paused(core, &p.venue, acc.as_ref()).is_none(),
                 Err(_) => false,
             },
         )
@@ -247,7 +247,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         }
         Err(e) => {
             let stage = if return_unknown_here {
-                "возврат USDT после продажи"
+                "возврат выручки после продажи"
             } else {
                 "котировка полной продажи"
             };
@@ -291,6 +291,16 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             }
         }
     }
+    // Аудит Base/Ethereum (28.11.2026): средняя здесь — в монете площадки сделки, средняя цели (relay_value::Parts.avg)
+    // — в единице учёта: здесь тоже пересчитывается (ledger_rate.rs; BSC — курс 1, без запросов). Курса нет — средней
+    // здесь нет (как без котировки здесь).
+    let here_avg = match here_avg {
+        Some(avg) => super::ledger_rate::rate(core, &deal.at, deal.qty * avg)
+            .await
+            .ok()
+            .map(|r| avg * r),
+        None => None,
+    };
     let mut best: Option<(VenueId, super::relay_reserve::Est)> = None;
     // Решение 222: лучшая оценка без запаса — для признака пыли, как до решения 417.
     let mut raw_best: Option<Decimal> = None;

@@ -71,7 +71,9 @@ pub async fn retry(
         min.1,
         c.qty.normalize()
     );
-    (ch.qty, ch.profit) = (c.qty, fb.1);
+    // Аудит Base/Ethereum: прибыль выбора — финальной котировки (как profit.rs: choice.profit = c.profit_usd), а не
+    // оценка подбора на запасном объёме.
+    (ch.qty, ch.profit) = (c.qty, c.profit_usd);
     c.size = Some(ch);
     Some(c)
 }

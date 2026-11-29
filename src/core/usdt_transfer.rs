@@ -137,9 +137,11 @@ fn mark(core: &Core, f: &End, t: &End, id: &str, amount: Decimal) -> Result<Mark
     let key = f.key();
     let mut m = lk(&core.inner.usdt_moves);
     if let Some(x) = m.get(&key) {
+        // Аудит Base/Ethereum: монета площадки отправителя (quote_unit.rs).
         return Err(format!(
-            "с {key} уже идёт перевод {} ({} USDT) — дождитесь итога",
-            x.id, x.amount
+            "с {key} уже идёт перевод {} ({}) — дождитесь итога",
+            x.id,
+            super::quote_unit::amount(core, &f.venue, x.amount)
         ));
     }
     let mv = Move {

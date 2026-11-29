@@ -95,7 +95,7 @@ pub fn zero_text(
     h: &super::usdt_hold::Held,
     budget: Option<Decimal>,
 ) -> String {
-    super::usdt_hold_text::zero(&none_free(a, quote), h, budget)
+    super::usdt_hold_text::zero(&none_free(a, quote), h, budget, quote)
 }
 
 /// Чтение для buy_cap: котируемая монета A (venue.quote_asset) и её свободный баланс — один запрос; решение 405 — за

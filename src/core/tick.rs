@@ -39,11 +39,19 @@ pub(super) fn schedule_book(
     received_at: chrono::DateTime<chrono::Utc>,
     exchange_time: Option<chrono::DateTime<chrono::Utc>>,
 ) {
-    let (assets,settlement)={
-        let idx=rd(&core.inner.tickers);
-        (idx.book_assets(venue,ticker),idx.settlement_books.get(&(venue.clone(),ticker.to_owned())).cloned().unwrap_or_default())
+    let (assets, settlement) = {
+        let idx = rd(&core.inner.tickers);
+        (
+            idx.book_assets(venue, ticker),
+            idx.settlement_books
+                .get(&(venue.clone(), ticker.to_owned()))
+                .cloned()
+                .unwrap_or_default(),
+        )
     };
-    for asset in settlement{super::tick_sched::schedule(core,asset,venue.clone());}
+    for asset in settlement {
+        super::tick_sched::schedule(core, asset, venue.clone());
+    }
     for asset in assets {
         super::window_queue_trace::book(core, &asset, venue, received_at, exchange_time);
         super::tick_sched::schedule(core, asset, venue.clone());
@@ -209,8 +217,51 @@ fn assets_by_tokens(
     }
     match super::chain::tag_of_dex(core, venue) {
         Ok(tag) => all.into_iter().filter(|a| a.chain == tag).collect(),
-        Err(_) => all,
+        // Аудит Base/Ethereum: сеть площадки события не прочитать — монеты не будятся (не все сети подряд: адрес в
+        // другой сети — другая монета); причина — в журнал, один раз на площадку и текст причины.
+        Err(why) => {
+            unknown_chain(core, venue, why);
+            vec![]
+        }
     }
+}
+
+/// Причины «сеть площадки DEX события не прочитана», уже записанные в журнал (площадка, текст) — без повтора на каждое
+/// событие пула.
+static TOLD: std::sync::Mutex<Option<std::collections::HashSet<(String, String)>>> =
+    std::sync::Mutex::new(None);
+
+/// Что делает: запись core.tick в журнал (Warn) о событии пула без сети площадки — один раз на (площадку, причину).
+/// Принимает: ядро, площадку, причину. Ошибок нет.
+fn unknown_chain(core: &Core, venue: &VenueId, why: String) {
+    let fresh = TOLD
+        .lock()
+        .map(|mut g| {
+            g.get_or_insert_with(Default::default)
+                .insert((venue.0.clone(), why.clone()))
+        })
+        .unwrap_or(false);
+    if !fresh {
+        return;
+    }
+    let core = core.clone();
+    let venue = venue.clone();
+    tokio::spawn(async move {
+        let t = format!(
+            "событие пула {}: сеть площадки не прочитана ({why}) — монеты по событию не пересчитываются",
+            venue.0
+        );
+        core.inner
+            .deps
+            .log(
+                crate::storage::journal::Level::Warn,
+                "core.tick",
+                Some(&venue.0),
+                &t,
+                None,
+            )
+            .await;
+    });
 }
 
 /// Снимает устаревшую индикацию и запрашивает пересборку даже при остановке адаптера. Последующий снимок заменяет его таймер по expires_ms.

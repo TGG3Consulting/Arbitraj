@@ -115,7 +115,7 @@ fn stuck_after_sell_refusal() {
         attempts: 2,
         holders: Vec::new(),
     };
-    let rec = arb::core::manual_rows::alert_record(&a, Decimal::ZERO);
+    let rec = arb::core::manual_rows::alert_record(&a, Decimal::ZERO, "USDT");
     let tg = telegram(&rec.text);
     println!("--- 1. застряла монета (запись «Неудачные») ---\n{tg}\n");
     let lines: Vec<&str> = rec.text.lines().collect();
@@ -202,7 +202,7 @@ fn closed_with_relay() {
         "{text}"
     );
     assert!(
-        text.contains("Где сейчас: монет нет; USDT в пути: DEX (кошелёк w7) → BingX"),
+        text.contains("Где сейчас: монет нет; выручка в пути: DEX (кошелёк w7) → BingX"),
         "{text}"
     );
     assert!(

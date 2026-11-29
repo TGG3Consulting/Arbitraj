@@ -45,7 +45,7 @@ pub(super) fn band(
     let buy = num::to_decimal(needed, dec).ok_or_else(|| {
         format!(
             "Глубина покупки не помещается в {}",
-            super::super::labels::quote(ctx)
+            super::super::place_label::quote(ctx)
         )
     })?;
     let value = |a| {
@@ -62,13 +62,13 @@ pub(super) fn band(
         let (raw, full) = direct.into_iter().chain(via).max().ok_or_else(|| {
             format!(
                 "Aktionariat: нет измеримого пути CHF → {}",
-                super::super::labels::quote(ctx)
+                super::super::place_label::quote(ctx)
             )
         })?;
         let usd = num::to_decimal(raw, dec).ok_or_else(|| {
             format!(
                 "Глубина Aktionariat не помещается в {}",
-                super::super::labels::quote(ctx)
+                super::super::place_label::quote(ctx)
             )
         })?;
         Ok::<_, String>((usd, full))

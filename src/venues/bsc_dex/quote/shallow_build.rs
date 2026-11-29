@@ -85,7 +85,7 @@ async fn run(ctx: Ctx, reg: Registry, tokens: Tokens) {
         }
         // Аудит 28.11.2026: тихий отказ — причина в журнал (один раз на вход в состояние, не на каждый проход).
         if st.no_cash && !was_no_cash {
-            let cash = super::super::labels::quote(&ctx);
+            let cash = super::super::place_label::quote(&ctx);
             ctx.log(
                 crate::storage::journal::Level::Warn,
                 "dex.shallow_pools",

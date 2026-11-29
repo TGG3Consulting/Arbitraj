@@ -22,9 +22,9 @@ pub async fn sized(q: &Quoting, r: &mut DexDrySwap) -> GatewayResult<Quote> {
     let ctx = &q.ctx;
     let coin = r.asset.contract.ok_or_else(|| {
         let why = format!(
-            "{}: нет адреса контракта в сети {}",
+            "{}: нет адреса контракта в {}",
             r.asset.ticker,
-            super::super::labels::net(ctx)
+            super::super::place_label::network(ctx)
         );
         ctx.err(ErrorCode::NoRoute, why)
     })?;
@@ -43,7 +43,7 @@ pub async fn sized(q: &Quoting, r: &mut DexDrySwap) -> GatewayResult<Quote> {
     let spot = spot_coins(q, coin, usdt, units).ok_or_else(|| {
         let why = format!(
             "нет прочитанного пула монета–{} (или через промежуточную) для спот-цены — количество не подобрать",
-            super::super::labels::quote(ctx)
+            super::super::place_label::quote(ctx)
         );
         ctx.err(ErrorCode::NoRoute, why)
     })?;

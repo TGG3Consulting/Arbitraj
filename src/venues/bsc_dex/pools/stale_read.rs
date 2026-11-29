@@ -57,7 +57,7 @@ pub async fn note(p: &Pools, e: &Entry, block: u64, why: &GatewayError) {
          подписка пачки не прерывается. Ответ узла: {}",
         e.family.title,
         e.ticker,
-        super::net_label::chain(&p.ctx),
+        super::super::place_label::network(&p.ctx),
         why.message
     );
     p.ctx.log(Level::Warn, "dex.pool", msg, None).await;

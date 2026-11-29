@@ -133,7 +133,7 @@ pub fn form(ctx: &Ctx, legs: &[Leg]) -> GatewayResult<Form> {
             ErrorCode::NoRoute,
             format!(
                 "Для расчётной монеты {} нужен атомарный исполнитель: {exec_why}",
-                super::super::labels::quote(ctx)
+                super::super::place_label::quote(ctx)
             ),
         ));
     }

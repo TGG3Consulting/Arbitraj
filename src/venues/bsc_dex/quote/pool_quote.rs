@@ -596,7 +596,7 @@ pub fn swap(
                 &d.ladder_quote_in
             };
             if points.is_empty() {
-                let cash = super::super::labels::quote(ctx);
+                let cash = super::super::place_label::quote(ctx);
                 return Err(why(&format!(
                     "лесенки цен пула нет (dex.pmm_ladder_usd не задана; пара не с {cash} — решение 297, а при dex.pmm_ladder_counter = да — нет курса встречного токена к {cash}, решение 306; пауза, цена оракула / провайдера непригодна, реализация не та или пул откатил квотер)",
                 )));

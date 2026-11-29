@@ -125,8 +125,8 @@ fn native_result(
     ) else {
         return Err(unknown(&format!(
             "суммы не переводятся в числа: {} {units} wei, {} {usdt_u}",
-            super::super::super::labels::native(ctx),
-            super::super::super::labels::quote(ctx)
+            super::super::super::place_label::native(ctx),
+            super::super::super::place_label::quote(ctx)
         )));
     };
     t.filled_qty = coins;

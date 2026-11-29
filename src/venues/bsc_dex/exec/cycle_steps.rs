@@ -199,7 +199,7 @@ fn net_amount(
     let net = output - input - (gas + tip + tip_gas) * r.bnb_in_base;
     if net < min_profit {
         let (cash, gas_t) = (
-            super::super::labels::quote(ctx),
+            super::super::place_label::quote(ctx),
             super::super::gas_ticker::label(ctx),
         );
         let why = format!(

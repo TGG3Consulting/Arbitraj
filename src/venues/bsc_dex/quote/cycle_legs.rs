@@ -138,7 +138,7 @@ pub fn entries(q: &Quoting, c: &DexCycle) -> GatewayResult<Vec<Entry>> {
             )));
         }
         if h.token_in == Address::ZERO || h.token_out == Address::ZERO {
-            let native = super::super::labels::native(ctx);
+            let native = super::super::place_label::native(ctx);
             return Err(no(format!(
                 "нативная монета {native} внутри цикла в v1 не исполняется (базовая — обёртка dex.native_wrapped, ERC-20)"
             )));

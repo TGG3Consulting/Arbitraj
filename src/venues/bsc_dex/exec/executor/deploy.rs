@@ -151,7 +151,7 @@ async fn usdt_of(q: &Quoting, wei: U256) -> GatewayResult<rust_decimal::Decimal>
             ErrorCode::BadResponse,
             format!(
                 "сумма {} не переводится в число",
-                super::super::super::labels::quote(ctx)
+                super::super::super::place_label::quote(ctx)
             ),
         )
     })

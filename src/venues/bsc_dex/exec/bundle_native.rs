@@ -45,7 +45,7 @@ pub fn adapt(ctx: &Ctx, side: Side, legs: &mut [Vec<Step>]) -> GatewayResult<()>
             ErrorCode::NoRoute,
             format!(
                 "нативная монета {} через ногу форка: обёртка dex.native_wrapped делается только командой Universal Router — не исполняется",
-                super::super::labels::native(ctx)
+                super::super::place_label::native(ctx)
             ),
         ));
     }
@@ -78,7 +78,7 @@ pub fn group_wrap(ctx: &Ctx, legs: &[&[Step]]) -> GatewayResult<Wrap> {
             ErrorCode::Internal,
             format!(
                 "ноги одной роутер-группы бандла обёрнуты по-разному ({}) — план не собирается",
-                super::super::labels::native(ctx)
+                super::super::place_label::native(ctx)
             ),
         )),
     }

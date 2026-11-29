@@ -61,7 +61,7 @@ pub async fn quote(
     let one = if mine.is_empty() {
         Err(ctx.err(
             ErrorCode::NoRoute,
-            format!("пулов с {} нет", super::super::labels::quote(ctx)),
+            format!("пулов с {} нет", super::super::place_label::quote(ctx)),
         ))
     } else {
         direct::best(q, asset, side, qty, mine, v.coin_dec, v.usdt_dec)

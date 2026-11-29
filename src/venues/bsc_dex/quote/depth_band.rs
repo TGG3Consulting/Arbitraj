@@ -106,7 +106,7 @@ pub fn band_from_units(
         num::to_decimal(u, usdt_dec).ok_or_else(|| {
             format!(
                 "глубина не переводится в {}",
-                super::super::labels::quote(ctx)
+                super::super::place_label::quote(ctx)
             )
         })
     };
@@ -153,7 +153,7 @@ pub fn band_from_rate(
         num::to_decimal(u, usdt_dec).ok_or_else(|| {
             format!(
                 "глубина не переводится в {}",
-                super::super::labels::quote(ctx)
+                super::super::place_label::quote(ctx)
             )
         })
     };

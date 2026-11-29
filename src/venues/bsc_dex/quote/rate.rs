@@ -110,7 +110,7 @@ pub fn best_in<E: Borrow<Entry>>(
                 ErrorCode::NoRoute,
                 format!(
                     "нет достоверного пула {quote} — {} для пересчёта суммы",
-                    super::super::labels::quote(ctx)
+                    super::super::place_label::quote(ctx)
                 ),
             )
         })

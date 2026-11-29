@@ -92,7 +92,7 @@ pub use pool::{
 };
 pub use pool_cond_stat::{PoolCondCounts, PoolCondStat};
 pub use pool_depth::{CrossCheck, PoolDepth, SideCheck, UnreadPool};
-pub use presell::{DexPresell, PresellOutcome, PresellShort};
+pub use presell::{DexPresell, NoCredit, PresellOutcome, PresellShort};
 pub use send::{
     ChainTx, ChannelState, SendChannelInfo, SendChannelStats, SendMethod, TxOutcome, WalletQueue,
     WalletQueueState,

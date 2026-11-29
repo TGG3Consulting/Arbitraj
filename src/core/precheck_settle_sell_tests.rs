@@ -20,6 +20,8 @@ fn short(fundable: i64) -> PresellShort {
         need: Decimal::from(100),
         fundable: Decimal::from(fundable),
         why: SHORT_WHY.into(),
+        no_credit: None,
+        credit_why: String::new(),
     }
 }
 

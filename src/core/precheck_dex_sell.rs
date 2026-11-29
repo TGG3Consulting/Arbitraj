@@ -60,9 +60,13 @@ pub(super) async fn check(
         return Err(fail(&short.why));
     }
     // Будущее подбора большое — в куче (стек будущего предпроверки, tests/core_dry_mode.rs).
-    let cut = Box::pin(super::precheck_dex_cut::replan(core, d, &plan, &short))
-        .await
-        .map_err(|e| fail(&format!("{}; {e}", short.why)))?;
+    let cut = match Box::pin(super::precheck_dex_cut::replan(core, d, &plan, &short)).await {
+        Ok(c) => c,
+        Err(e) => {
+            super::presell_seen::record(core, d, &plan, &short, None).await;
+            return Err(fail(&format!("{}; {e}", short.why)));
+        }
+    };
     let cut_qty = cut.sell_qty;
     let again = Box::pin(once(core, d, cut, receipt)).await.map_err(|e| {
         format!(
@@ -78,15 +82,19 @@ pub(super) async fn check(
             // Решение 407 (п. 2): настоящая причина ограничения — в пояснение подбора и в расчёт «без потолка».
             super::precheck_dex_cut::mark(&mut c, &plan, &short, &unit);
             log(core, d, text).await;
+            super::presell_seen::record(core, d, &plan, &short, Some(&c)).await;
             Ok(c)
         }
-        Once::Short(_, again) => Err(fail(&format!(
-            "{}; после пересчёта на {} монет (проверяемо {}) пополнить снова нечем: {}",
-            short.why,
-            cut_qty.normalize(),
-            short.fundable.normalize(),
-            again.why
-        ))),
+        Once::Short(_, again) => {
+            super::presell_seen::record(core, d, &plan, &short, None).await;
+            Err(fail(&format!(
+                "{}; после пересчёта на {} монет (проверяемо {}) пополнить снова нечем: {}",
+                short.why,
+                cut_qty.normalize(),
+                short.fundable.normalize(),
+                again.why
+            )))
+        }
     }
 }
 

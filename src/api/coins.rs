@@ -9,6 +9,7 @@
 //! GET  /api/coins/{address}[?chain=...] — t84: строка монеты по сети и контракту, как в списке (обновление одной
 //!      строки экрана по живому сообщению coin_check / pool_check / coin_block); 400 — адрес не разобран, 404 — нет монеты
 //! POST /api/coins/recheck  — {venue, assets: [Asset]} → {ok, details}
+//! GET  /api/coins/presell-cuts — 29.11.2026: монеты, у которых объём урезан до чужих балансов (core/presell_seen.rs).
 //! GET  /api/coins/ticker-splits — решение 211: [{address, venues: [[биржа, тикер]]}] — конфликт: один адрес под двумя
 //!      тикерами на ОДНОЙ бирже (монета там не торгуется, TickerConflict), только для показа
 //! GET  /api/coins/names    — решение 211: [{address, ticker, venues: {биржа: тикер}}] — лёгкий справочник имён монет
@@ -265,3 +266,10 @@ pub async fn names(State(st): State<AppState>) -> Json<serde_json::Value> {
 pub async fn ticker_splits(State(st): State<AppState>) -> Json<serde_json::Value> {
     Json(serde_json::to_value(st.core.ticker_splits()).unwrap_or_default())
 }
+
+/// 29.11.2026: случаи «монеты в симуляции не нарисованы — объём урезан до чужих балансов» (core/presell_seen.rs) —
+/// последний по монете и площадке продажи, новые сверху. Принимает: состояние. Возвращает: JSON-массив Cut. Ошибок нет.
+pub async fn presell_cuts(State(st): State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::to_value(st.core.presell_cuts()).unwrap_or_default())
+}
+

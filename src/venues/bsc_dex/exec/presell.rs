@@ -113,16 +113,18 @@ pub async fn run(q: &Quoting, req: TradeRequest) -> GatewayResult<PresellOutcome
         }
     }
     // Пополнение входа — с наибольшим налогом покупки среди пулов монеты (как сухая сделка, решение 146).
-    let taxes = direct::taxes_at(q, &req.asset, Some(req.qty)).ok().map(|mut t| {
-        t.buy_pct = t.buy_pct.max(pool_tax::max_buy(q, &coin));
-        t
-    });
+    let taxes = direct::taxes_at(q, &req.asset, Some(req.qty))
+        .ok()
+        .map(|mut t| {
+            t.buy_pct = t.buy_pct.max(pool_tax::max_buy(q, &coin));
+            t
+        });
     let io = Io {
         taxes_in: taxes.as_ref(),
         ..dry_swap::io(&ready, Side::Sell, is_native, (coin, usdt))
     };
     // Решение 407: баланс входа подменой слота (exec/presell_credit.rs); не вышло — путь как раньше, с пометкой.
-    let sim = presell_credit::run(q, &ready, wallet, &io).await?;
+    let (sim, miss) = presell_credit::run(q, &ready, wallet, &io).await?;
     // Решение 252, вариант «б»: выход уже уменьшен на излишек пары от пополнения — строка в журнал и в причину отказа.
     // Аудит 28.11.2026: подпись — расчётная монета площадки (venue.quote_asset), не зашитое «USDT».
     let qa = ctx
@@ -155,10 +157,13 @@ pub async fn run(q: &Quoting, req: TradeRequest) -> GatewayResult<PresellOutcome
             .fundable
             .and_then(|f| dry_fund_gather::qty_share(req.qty, f, io.need, decs.0))
         {
+            let (no_credit, credit_why) = miss.map_or((None, String::new()), |(k, w)| (Some(k), w));
             return Ok(PresellOutcome::Short(PresellShort {
                 need: req.qty,
                 fundable,
                 why,
+                no_credit,
+                credit_why,
             }));
         }
         return Err(ctx.err(ErrorCode::NoRoute, why));

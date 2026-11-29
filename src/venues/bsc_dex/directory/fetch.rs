@@ -20,14 +20,16 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
-use super::due::stops;
+use super::due::{calls_spent, stops};
 use super::gt_http::{self, Got};
 use super::gt_parse::{self, IndexedPool};
 use super::store;
 
 /// Список DEX сети по всем страницам (links.next). Сбой связи — в журнал, список прежний.
-/// Ошибки: NotConfigured, SecretsLocked.
-pub async fn dexes(ctx: &Ctx, net: &str) -> GatewayResult<()> {
+/// Возвращает: true — список получен; false — неудача (404, сбой, разбор — уже в журнале; повтор — через
+/// index.error_retry_s, refresh.rs). Ошибки: NotConfigured, SecretsLocked; RateLimited с исчерпанным счётом вызовов
+/// поставщика (due::calls_spent — проход останавливается, в журнал пишет вызывающий).
+pub async fn dexes(ctx: &Ctx, net: &str) -> GatewayResult<bool> {
     // Решение 435 (433-з): суффикс ключа области «DEX» площадки — до запросов (не задана сеть — справочника нет).
     let suffix = ctx.dex_suffix()?;
     let mut all = Vec::new();
@@ -41,9 +43,9 @@ pub async fn dexes(ctx: &Ctx, net: &str) -> GatewayResult<()> {
                 let msg =
                     format!("Список DEX: индексатор ответил 404 ({t}) — проверьте index.network");
                 ctx.log(Level::Warn, "dex.index", msg, None).await;
-                return Ok(());
+                return Ok(false);
             }
-            Err(e) if stops(&e) => return Err(e),
+            Err(e) if stops(&e) || calls_spent(&e) => return Err(e),
             Err(e) => {
                 ctx.log(
                     Level::Warn,
@@ -52,7 +54,7 @@ pub async fn dexes(ctx: &Ctx, net: &str) -> GatewayResult<()> {
                     None,
                 )
                 .await;
-                return Ok(());
+                return Ok(false);
             }
         };
         let (mut list, next) = match gt_parse::dexes(&body) {
@@ -60,7 +62,7 @@ pub async fn dexes(ctx: &Ctx, net: &str) -> GatewayResult<()> {
             Err(why) => {
                 ctx.log(Level::Warn, "dex.index", format!("Список DEX: {why}"), None)
                     .await;
-                return Ok(());
+                return Ok(false);
             }
         };
         if let Some(s) = &suffix {
@@ -77,7 +79,7 @@ pub async fn dexes(ctx: &Ctx, net: &str) -> GatewayResult<()> {
         ctx.log(Level::Error, "dex.index", e.message, None).await;
     }
     ctx.index.with(|s| (s.dexes_at, s.dexes) = (Some(at), all));
-    Ok(())
+    Ok(true)
 }
 
 /// Ответ индексатора по монете: пулы, сколько страниц прочитано, сведение «индексатор не знает пулов монеты».

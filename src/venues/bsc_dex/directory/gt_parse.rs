@@ -204,13 +204,39 @@ pub(super) fn quota_detail(body: &str) -> Option<String> {
     }
 }
 
-fn quota_reason(text: &str) -> Option<String> {
-    let text = text.trim();
-    if let Some(n) = text
+/// settle-base-discovery п. 1: ответ — «исчерпан счёт вызовов» (то же пояснение, что даёт «исчерпан лимит N вызовов»
+/// в quota_detail: status.error_message, error или errors[].title вида «You've reached N calls limit»). Принимает: тело
+/// ответа. Возвращает: true — счёт исчерпан; иначе (отказ по частоте, неопознанное тело) — false. Ошибок нет.
+pub fn calls_limit(body: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+        return false;
+    };
+    let titles = value["errors"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e["title"].as_str());
+    [
+        value["status"]["error_message"].as_str(),
+        value["error"].as_str(),
+    ]
+    .into_iter()
+    .flatten()
+    .chain(titles)
+    .any(|t| calls_count(t).is_some())
+}
+
+/// Число из «You've reached N calls limit…» (с разделителем тысяч). Ошибок нет.
+fn calls_count(text: &str) -> Option<u32> {
+    text.trim()
         .strip_prefix("You've reached ")
         .and_then(|tail| tail.split_once(" calls limit"))
         .and_then(|(count, _)| count.replace(',', "").parse::<u32>().ok())
-    {
+}
+
+fn quota_reason(text: &str) -> Option<String> {
+    let text = text.trim();
+    if let Some(n) = calls_count(text) {
         return Some(format!("исчерпан лимит {n} вызовов"));
     }
     let first = text.split('.').next()?.trim();

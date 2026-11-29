@@ -6688,3 +6688,18 @@
    v6 или модуль; размещение — ручное (решение 408).
 4. Infinity с BNB / ETH — после п.2–3: `applies` на InfinityCl / InfinityBin (0x0 ↔ dex.native_wrapped), запись ключа
    и пути Universal Router PancakeSwap (infinity-periphery DeltaResolver: SETTLE / TAKE нативной) своим узлом.
+
+## Журнал Base 29.11.2026 — справочник и синглтоны (ветка claude/settle-base-discovery)
+
+Разбор — docs/notes/settle-base-discovery-2026-11-29.md.
+- Сделано (п. 1): исчерпан счёт вызовов индексатора — проход останавливается, повтор через index.error_retry_s; неудачный
+  список DEX — тоже через index.error_retry_s.
+- **Вопрос Тиграну (п. 1):** счёт CoinGecko Demo (10 000 вызовов, один ключ на все сети) исчерпан — тариф Basic+, реже
+  обновлять (index.refresh_s / index.pages_per_token) или отдельный ключ на сеть (доработка).
+- **Вопрос Тиграну (п. 2):** пулы синглтонов, созданные до запуска и не отданные индексатором, не находятся без
+  dex.history_scan. Включить историю на Base (если узел архивный — запрос серверу), архивный провайдер для разового догона
+  (доработка: адрес узла истории) или оставить индексатор + события.
+- **Вопрос Тиграну (п. 3):** dex.multi_pair = да у woofi-swap@base (без него одна пара WooFi на контракт, решение 305).
+- П. 4: dex.router у eulerswap-v1/v2-base, omni-exchange-v2-base не нужен (исполнение — Periphery / крючок V4 /
+  Universal Router); запись «WETH() роутера не прочитан» у них — шум, правки нет.
+

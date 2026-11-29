@@ -16,6 +16,7 @@ pub mod gt_http;
 pub mod gt_parse;
 pub mod limit;
 pub mod refresh;
+pub mod restore;
 pub mod store;
 pub mod store_factory;
 pub mod view;
@@ -58,6 +59,9 @@ pub struct Snap {
     pub dexes_at: Option<DateTime<Utc>>,
     /// Когда список DEX спрашивали последний раз (и при ошибке).
     pub dexes_tried: Option<DateTime<Utc>>,
+    /// Последний запрос списка DEX не удался (лимит, 404, сбой, разбор): следующий — через index.error_retry_s, а не
+    /// через index.refresh_s (due.rs next_due; settle-base-discovery п. 1).
+    pub dexes_failed: bool,
     pub tokens: HashMap<Address, TokenEntry>,
     /// Встречные токены подписки: USDT и промежуточные монеты — показываются только пулы с ними.
     pub quotes: HashSet<Address>,

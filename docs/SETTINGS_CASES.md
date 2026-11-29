@@ -243,6 +243,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 | `dex.pair_lookup_max` | —, р. 122 (Maverick V2); р. 442, 453 (Curve crypto) | совета нет, решает Тигран | необязательная: Не задана — Maverick V2 / crypto-пулы Curve по фабрике не ищутся | в релизе 141619bc; смысл расширен (t223-f3, t229) |
 | `dex.per_block_skip_same` | t153, р. 339 (ревью, t153) | `да` только при dex.pool_events_keep = да (без неё не действует) | необязательная: Не задана / нет — как раньше: событие на каждое чтение | в релизе 141619bc |
 | `dex.pmm_ladder_counter` | t136, р. 306 | не задавать при первом запуске; «да» у DEX с заданной dex.pmm_ladder_usd — после приёмки решения 306 и … | необязательная: Не задана / «нет» — пары не с USDT без лесенки, как раньше (решение 297) | в релизе 141619bc |
+| `dex.pmm_ladder_refine_points` | 29.11.2026, уплотнение лесенки | 8 у DEX видов iziswap / izi_static_modules / biswap_v3 всех сетей | необязательная: без уплотнения, как раньше | ещё не в релизе (ветка claude/settle-base-izi) |
 | `dex.pmm_ladder_usd` | —, р. 122 | совета нет, решает Тигран | необязательная: Не задана — пара WooFi только сигнал | в релизе 141619bc |
 | `dex.pmm_counter` | R-28 | адрес quoteToken() у BaiBai, Y() у LunarBase или встречный токен пары реестра ElfomoFi | Без значения зависимый вид PMM выключен | Экспериментальная ветка Base/Ethereum |
 | `dex.pmm_base_tokens` | R-28 | адреса базовых монет для наблюдения. Для LunarBase нужен единственный адрес dex.native_wrapped | Без значения зависимый вид PMM выключен | Экспериментальная ветка Base/Ethereum |
@@ -2012,6 +2013,18 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** да — расчёт: встречная сторона лесенки цен PMM (pools/ladder_counter.rs).
 - **Связанные ключи:** dex.pmm_ladder_usd, dex.intermediate_tokens.
 - **Статус:** в релизе 141619bc.
+
+### `dex.pmm_ladder_refine_points`
+
+- **Задача / решение:** живой разбор Base 29.11.2026 (ветка claude/settle-base-izi); docs/DECISIONS.md «29.11.2026. Лесенка цен пула: уплотнение по ответам пула».
+- **Появилась:** 2026-11-29, ветка claude/settle-base-izi.
+- **Кейс:** iziswap-base, пул 0xeb9A78E4e9E5752C9A896eA43da1ac31c20c10dA (ETH), блок 63793164: сверка с квотером поставила обе стороны на паузу — покупка 126.43 USDC: наш расчёт 62635675423698190, квотер 62436698361486244 (0.3187 %); продажа на 16.24 USDC: 13472529 против 14052380 (4.13 %), допуск 0.11 %. Своей математики iZiSwap в боте нет: котировка — интерполяция по лесенке ответов quoteIzi на суммах dex.pmm_ladder_usd (10, 50, 100, 200 …), а квотер сверки — тот же quoteIzi на том же блоке; суммы сверки (граница полосы глубины) легли между ступенями 100/200 и 10/50, расхождение — только интерполяция на крутой кривой мелкого пула.
+- **Где задаётся:** «Настройки», группа «Контракты DEX»; область — по DEX (вид пула или DEX); каталог src/settings/catalog/dex.rs (строка после dex.pmm_ladder_counter).
+- **Что ставить:** 8 у DEX видов iziswap, izi_static_modules, biswap_v3 во всех сетях (iziswap-bsc, biswap-v3, biswap-v3-1, iziswap-base, bitswap); metric_omm — по необходимости (docs/FIRST_RUN.md).
+- **Если не задана:** необязательная (src/settings/schema.rs:137-139). По коду: pools/ladder_refine.rs plan — NotConfigured этой настройки → None, refine возвращает точки прохода без изменений — лесенка как раньше. Задана, а dex.quoter_max_diff_pct нет — ошибка «не задана настройка dex.quoter_max_diff_pct» при чтении пула.
+- **Влияет на торговлю:** да — расчёт: точнее котировка и глубина пулов с лесенкой ответов (Metric, iZiSwap, Biswap V3); сверка с квотером перестаёт ставить пул на паузу из-за интерполяции.
+- **Связанные ключи:** dex.pmm_ladder_usd, dex.pmm_ladder_counter, dex.quoter_max_diff_pct.
+- **Статус:** ещё не в релизе (ветка claude/settle-base-izi).
 
 ### `dex.pmm_ladder_usd`
 

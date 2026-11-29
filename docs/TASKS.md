@@ -6724,3 +6724,9 @@
 - П. 4: dex.router у eulerswap-v1/v2-base, omni-exchange-v2-base не нужен (исполнение — Periphery / крючок V4 /
   Universal Router); запись «WETH() роутера не прочитан» у них — шум, правки нет.
 
+## Разбор Base 29.11.2026: iziswap-base ETH и проба нативной x7-finance-base (ветка claude/settle-base-izi)
+
+- Сделано: уплотнение лесенки цен пула (pools/ladder_refine.rs, dex.pmm_ladder_refine_points [DEX]) и честная причина отката пробы нативной монеты (check/native_probe_exec.rs step_why). После выкладки: задать dex.pmm_ladder_refine_points = 8 у iziswap-base, iziswap-bsc, biswap-v3, biswap-v3-1, bitswap (FIRST_RUN).
+- Запрос серверному ИИ (подтверждение причины iZiSwap фактом узла Base): на блоке 63793164 для пула 0xeb9A78E4e9E5752C9A896eA43da1ac31c20c10dA — лесенка, которую бот строит (dex.pmm_ladder_usd iziswap-base), и ответы quoteIzi на суммах сверки 126.43 USDC (покупка) и на количестве ETH продажи; показать, что наш расчёт = интерполяция между соседними точками лесенки.
+- Запрос серверному ИИ (x7-finance-base ETH): адрес пары X7 ETH из реестра бота, getReserves на блоке пробы 10:49 / 10:55 UTC 29.11 и check.probe_usdt — проверить, что выход покупки ½ check.probe_usdt после первой покупки округляется до 0 (пул почти пуст).
+- Недочёт рядом (не исправлен, описан): между последней точкой лесенки и первой суммой, где пул откатил или взял не весь вход, глубина обрезается по последней точке (pmm_ladder.rs: выше последней точки — неисполнимо). Уплотнение края (бисекция к границе ликвидности) — отдельная задача, если Тигран решит.

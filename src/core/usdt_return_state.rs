@@ -35,7 +35,8 @@ pub enum UsdtReturn {
     },
     /// Вернулись: запрошено к выводу amount, на площадке покупки зачислено credited. Решение 236: sent — ушло с
     /// площадки после округления до точности вывода (остаток amount − sent лежит на площадке-отправителе — не затрата);
-    /// fee_usd — затраты вывода не в USDT (газ BNB кошелька DEX) в USDT; комиссия в USDT уже в sent − credited.
+    /// fee_usd — затраты вывода не в монете возврата (газ кошелька DEX — газовая монета сети, dex.gas_ticker) в единице
+    /// учёта; комиссия в монете возврата уже в sent − credited.
     /// None у обоих — запись до решения 236 (затраты возврата — amount − credited, газа в записи нет).
     Done {
         amount: Decimal,
@@ -102,21 +103,22 @@ pub async fn alarm(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: 
         None,
     )
     .await;
-    // Решение 164: в Telegram — по-человечески, id сделки внизу.
+    // Решение 164: в Telegram — по-человечески, id сделки внизу. Аудит Base/Ethereum: монета площадки, где лежат.
+    let unit = super::quote_unit::of(core, at);
     let tg = crate::notify::human::Msg::new(
         crate::notify::human::WARN,
-        "USDT не вернулись на площадку покупки",
+        format!("{unit} не вернулись на площадку покупки"),
     )
     .kv(
         "Сумма",
         format!(
             "{} — лежат на {}",
-            crate::notify::human::usd(amount),
+            crate::notify::human::amount(amount, &unit),
             crate::notify::human::venue(&at.0)
         ),
     )
     .reason(why)
-    .todo("перегнать USDT на площадку покупки вручную")
+    .todo(format!("перегнать {unit} на площадку покупки вручную"))
     .id(deal)
     .render();
     deps.notify("usdt.not_returned", Some(&at.0), &tg).await;

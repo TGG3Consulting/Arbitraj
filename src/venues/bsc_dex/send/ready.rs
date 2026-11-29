@@ -228,7 +228,6 @@ impl Ready {
             headers.push(("Authorization", auth.as_str()));
         }
         let lim = self.http_ms;
-        let stamp = super::super::node::chain_seen::watch(ctx, &self.url);
         let probe = started_at.is_none();
         if !probe {
             crate::gateway::cycle_guard::before_post()?;
@@ -263,11 +262,9 @@ impl Ready {
             }
         }
         .await;
-        result.inspect_err(|e| {
-            if !probe || super::super::node::failover::switchable(e) {
-                super::super::node::chain_seen::failed(ctx, stamp);
-            }
-        })
+        // Аудит settle-node п. 12: сбой отправки подтверждение сети точки не снимает (только ответ другой сети,
+        // node/chain_seen.rs; «Проверить подключение» канала — invalidate в probe).
+        result
     }
 
     /// Тело запроса в формате канала (условие и eth_sendRawTransactionSync — только у Single::Sequencer).

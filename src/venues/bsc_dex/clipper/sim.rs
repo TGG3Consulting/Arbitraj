@@ -65,7 +65,7 @@ impl Physical {
         } else {
             Vec::new()
         };
-        let base = simulate::Base::for_chain(Some(o.chain), head.number.to(), head.timestamp.to());
+        let base = simulate::Base::for_ctx(ctx, head.number.to(), head.timestamp.to())?;
         let rows = simulate::run_anchored(ctx, &calls, &values, &[], base, Some(head.hash))
             .await
             .map_err(|e| {

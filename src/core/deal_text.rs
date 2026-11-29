@@ -93,7 +93,12 @@ fn closed_result(d: &Deal, why: &str, ceil: Option<&Ceiling>) -> String {
         m.kv("Итого минус", h::usd(fact))
     };
     if let Some(r) = return_line(d) {
-        m = m.kv("Возврат USDT", r);
+        // Аудит rest_02, п. 10: возврат выручки — только в валюте учёта (settlement::direct_return), денежный круг
+        // другой расчётной монеты возврата не имеет (решение о возврате — usdt_return_deal.rs).
+        m = m.kv(
+            &format!("Возврат {}", crate::settings::evm_profiles::LEDGER_QUOTE),
+            r,
+        );
     }
     // Решение 394 (t179): докупка — группа, общий возврат USDT, итог группы (п. 12 записки 269); без группы — строк нет.
     if let Some(g) = &d.group {

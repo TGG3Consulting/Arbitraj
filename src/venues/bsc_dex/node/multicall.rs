@@ -168,5 +168,6 @@ pub async fn aggregate_once(
         json!([{ "to": multicall, "input": input }, block]),
     )
     .await?;
-    decode(&out, calls.len())
+    // Аудит settle-node п. 6: ошибка разбора — с площадкой окружения.
+    decode(&out, calls.len()).map_err(|e| ctx.tag(e))
 }

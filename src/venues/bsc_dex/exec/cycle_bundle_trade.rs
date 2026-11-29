@@ -71,7 +71,7 @@ pub async fn trade(
     let entries: Vec<&Entry> = legs.iter().map(|l| &l.entry).collect();
     let sent = bundle_send::send(env, &slot, b, &entries).await?;
     drop(slot);
-    let tr = cycle_steps::trade_request(req);
+    let tr = cycle_steps::trade_request(ctx, req);
     // Решение 233 (дополнение, п. 4): исход бандла неизвестен — «чем найти» цикла (контекст свопа «базовая → базовая»,
     // хеши всех транзакций, первый nonce, maxBlockNumber, курсы сделки), позднее выяснение — resolve_cycle.rs.
     let mut sc = cycle_ref::ctx(wallet, base, dec, &r);

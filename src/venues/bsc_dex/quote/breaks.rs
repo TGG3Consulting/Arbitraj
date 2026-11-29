@@ -45,7 +45,11 @@ pub async fn breaks(
     let coin = asset.contract.ok_or_else(|| {
         ctx.err(
             ErrorCode::NoRoute,
-            format!("{}: нет адреса контракта в BSC", asset.ticker),
+            format!(
+                "{}: нет адреса контракта в {}",
+                asset.ticker,
+                super::super::place_label::network(ctx)
+            ),
         )
     })?;
     if q.checks.coin(&coin).is_some_and(|c|matches!(c.taxes,crate::core::types::CheckState::OneShare(_))) {

@@ -46,7 +46,7 @@
 | `POST /api/check/telegram` | «Проверить подключение» Telegram |
 | `POST /api/check/venue/{id}` | «Проверить подключение» площадки |
 | `POST /api/check/channel/{venue}/{id}` | «Проверить подключение» канала отправки (шлюз `check_send_channel`) |
-| `GET /api/secrets/known` | Известные секреты: имя, площадка, описание |
+| `GET /api/secrets/known` | Известные секреты: имя, площадка, описание; у площадок DEX из dex.venues — свои ключи узла «<имя>.<площадка>» (аудит settle-node п. 3) |
 | `GET /api/secrets/status` | Создан ли файл, разблокировано ли, имена секретов (без значений) |
 | `POST /api/secrets/create`, `/unlock`, `/lock`, `/password` | Создать файл, разблокировать, заблокировать, сменить пароль |
 | `PUT /api/secrets/{name}`, `DELETE /api/secrets/{name}` | Добавить/заменить, удалить секрет (нужен пароль) |

@@ -142,12 +142,14 @@ pub fn accept(v: Verdict, cap: Decimal) -> Result<Calc, String> {
 pub fn accepted_note(n: u64, e: &OpError, old: &Calc, new: &Calc) -> String {
     format!(
         "Пересчёт плана после срыва покупки ({n}): {e} — на свежих данных объём {} вместо {}, средняя цена {} вместо {}, \
-         прибыль {} USDT (было {}) выше порогов — покупка по новому плану",
+         прибыль {} {} (было {}) выше порогов — покупка по новому плану",
         new.qty,
         old.qty,
         new.buy_quote.avg_price.round_dp(10).normalize(),
         old.buy_quote.avg_price.round_dp(10).normalize(),
         new.profit_usd.round_dp(4),
+        // Аудит rest_02, п. 10: прибыль плана — в валюте учёта.
+        crate::settings::evm_profiles::LEDGER_QUOTE,
         old.profit_usd.round_dp(4)
     )
 }

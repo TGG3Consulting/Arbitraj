@@ -73,6 +73,22 @@ HTTP с двумя сроками (решение 63) — tests/http_body_read.r
 size.max_evals; пыль; точность вывода. Полный costs::evaluate на записях не собирается: нет записей ставки taker, цены газа,
 стакана BNB и σ. Записей WFI и DEOD нет — кейс повторён на CAKE.
 
+Снятие запрета пула (аудит settle-node п. 9) — tests/bsc_dex_unban.rs: ban → unban очищает снимок и Snap.banned; повторный запрет — снова впервые.
+
+Значения из общей области (аудит settle-node п. 8) — tests/bsc_dex_connection_inherit.rs: у base_dex без своего значения — в списке со значением всей системы; своё и local_only — нет.
+
+Ошибки узла площадки (аудит settle-node п. 6, 7) — tests/bsc_dex_error_venue.rs: base_dex, узел-петля; ошибка разбора eth_call — площадка base_dex и «узел base (HTTP)»; у bsc_dex текст прежний.
+
+Шаг симулированного блока и сети профиля (аудит settle-node п. 5) — tests/bsc_dex_sim_step.rs: шаг из dex.block_interval_ms (Ctx::next_block max_s): bsc_dex без настройки — 1 с, base_dex без настройки — NotConfigured, Base 200 мс — 1 с, Ethereum 12000 мс — 12 с; profile_chain BASE = 8453, ETHEREUM = 1.
+
+Сеть монет справочника DEX (аудит settle-node п. 4, 10) — tests/bsc_dex_coin_chain.rs: одна площадка и площадка сети по умолчанию — chain None; base_dex — Some("base"); base_dex без своего venue.bsc_network — понятная причина.
+
+Ключ узла площадки (аудит settle-node п. 3) — tests/bsc_dex_node_key_venue.rs: секрет «<имя>.<площадка>» сильнее общего; нет — общий; BSC и не-ключи узла — общий.
+
+Пулы фабрик без настроек индексатора (аудит settle-node п. 2) — tests/bsc_dex_factory_store.rs factory_pools_restore_without_indexer_settings: index.network не задана — refresh::restore_factory всё равно восстанавливает пулы.
+
+Сверка сети перед подпиской (аудит settle-node п. 1, 11, 12) — tests/bsc_dex_chain_check_retry.rs: base_dex, узел-петля; HTTP 503 — повтор через dex.verify_retry_s до ответа своей сетью; чужой chainId — отказ без повтора; dex.verify_retry_s не задана — отказ с причиной; пять параллельных запросов — одна сверка eth_chainId, посторонняя настройка и сбой 503 подтверждение не снимают.
+
 Проверки пулов на старте (решение 65) — tests/bsc_dex_check_start.rs: пул CAKE/ETH из записи GeckoTerminal проверяется, как только прочитан (а не через dex.quoter_check_s); недостоверный и проверенный — не берутся; сводка первого прохода — когда ни один пул не читается (застрявшие не держат) и все прочитанные проверены; пул, недостоверный во время прохода, не отмечается проверенным и проверяется сразу после чтения (invalid_during_pass_is_checked_as_soon_as_read).
 
 Налоги служебной монеты USDT (решение 67) — tests/bsc_dex_service_tax.rs: список вызова eth_simulateV1 для записи (tests/data/service_tax_2026-10-25/calls.json) сверяется с кодом service_tax::calls; разбор живого ответа узла (responses.json, блок 0x7bb0bc5) — налог USDT 0 по всем трём переводам, газ перевода 51603.

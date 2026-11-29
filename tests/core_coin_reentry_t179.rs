@@ -1885,7 +1885,7 @@ async fn stuck_then_sold_on_plan_venue_returns_own() {
     assert!(x.usdt_return.is_some(), "своя часть возврата");
     let lines = g.lines("D2", x.result_usd);
     assert!(
-        lines.iter().any(|(_, v)| v.contains("свой возврат USDT")),
+        lines.iter().any(|(_, v)| v.contains("свой возврат выручки")),
         "{lines:?}"
     );
 }

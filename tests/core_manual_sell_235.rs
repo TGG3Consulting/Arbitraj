@@ -288,8 +288,9 @@ async fn sell_return_evaluates_then_sells_by_button() {
     assert!(!f[0].0, "{f:?}");
 }
 
-#[test]
-fn outcome_names_usdt_return() {
+#[tokio::test]
+async fn outcome_names_usdt_return() {
+    let (core, _) = start("outcome-text").await;
     let mut x = deal("234E");
     x.return_usdt = true;
     x.usdt_return = Some(UsdtReturn::Pending {
@@ -297,16 +298,16 @@ fn outcome_names_usdt_return() {
         from: v("bsc_dex"),
         to: v("mexc"),
     });
-    let t = return_text(&x).unwrap();
+    let t = return_text(&core, &x).unwrap();
     assert!(t.starts_with("возврат") && t.contains("начат"), "{t}");
     // Продано на площадке покупки — перегон не нужен.
     let mut y = deal("234F");
     y.return_usdt = true;
     y.at = v("mexc");
-    assert!(return_text(&y).unwrap().contains("не нужен"));
+    assert!(return_text(&core, &y).unwrap().contains("не нужен"));
     // Без «Продать и перегнать» и без частей — ничего.
     y.return_usdt = false;
-    assert!(return_text(&y).is_none());
+    assert!(return_text(&core, &y).is_none());
 }
 
 /// Решение 214 «у одной из сторон» для «Продать и перегнать»: монета лежит на mexc; у mexc venue.cex_cex = нет — перегон на

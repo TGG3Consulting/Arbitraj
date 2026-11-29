@@ -133,7 +133,7 @@ pub(in crate::venues::bsc_dex) async fn read(
     let market = antfarm::bound_market(ctx, p, pool, edge, &at).await?;
     let mut funding = Vec::new();
     if !market.tokens.contains(&p.atf) {
-        let now = Base::next_time(ctx.chain_id(), head.timestamp.to()) as u32;
+        let now = Base::next_of(ctx, head.timestamp.to())? as u32;
         for asset in market.tokens {
             let v = cell((head.hash, p, asset));
             funding.extend(

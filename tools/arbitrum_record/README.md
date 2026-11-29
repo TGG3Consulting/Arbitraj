@@ -223,3 +223,8 @@ fee() / currentFee(), слова tickBitmap и ticks(), реестры фабр�
 логи FeeAdjustment / Mint / Sync / PairCreated окном `--log-blocks`. Повтор: `python3 tools/arbitrum_record/record_all.py
 --rpc http://127.0.0.1:8547 --only ramses` (Windows — `py tools\arbitrum_record\record_all.py …`; нужен
 api.geckoterminal.com). Тест — `tests/arbitrum_ramses_live.rs` (снять #[ignore] после записи).
+
+**Base / Ethereum (T488-02).** `scripts/record_v5_chain_live.py base|ethereum --rpc …` — запись приёмки v5 тем же кодом
+(exec_v5_live.pick / empty / fail, v4live_mgr, v4live_cases, v4live_slots, v4live_write): `v4live_mgr.bv3_pools` берёт списки фабрик и
+крючков из `a.bv3_lists` (профиль balancer-v3-<сеть> в config/first_run_dex.json), если они заданы; `v4live_write.write` — поля
+`net` (имя сети в README) и `script_path`. Запись Arbitrum без этих полей — как была.

@@ -882,7 +882,7 @@ fn stable(
         };
         if wrapped != Some(bnb_side) {
             return Err(format!(
-                "{}: сторона BNB пары {bnb_side} не совпадает с dex.native_wrapped ({wrapped:?}) — пул перечитается",
+                "{}: сторона нативной монеты пары {bnb_side} не совпадает с dex.native_wrapped ({wrapped:?}) — пул перечитается",
                 e.family.id
             ));
         }
@@ -895,7 +895,7 @@ fn stable(
             // Решение 472 (T472-08): пул Curve с нативным ETH — шаг CURVE_ETH, только исполнитель v5.
             ExecKind::Curve | ExecKind::CurveEth => curve_eth(e, i, j, n == i, ver),
             _ => Err(format!(
-                "{}: монета пары — нативный BNB пула, у вида {} шага с BNB нет",
+                "{}: монета пары — нативная монета пула, у вида {} шага с нативной монетой нет",
                 e.family.id,
                 k.name()
             )),

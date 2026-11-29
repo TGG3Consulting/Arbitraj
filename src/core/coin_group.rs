@@ -82,7 +82,8 @@ pub fn hold_parts(deal: &mut Deal, parts: Vec<(VenueId, Decimal)>) -> Vec<(Venue
             x.wait = Some((from.clone(), amount));
         }
         deal.note(format!(
-            "Возврат USDT {amount} с {}: 0 сейчас — общий возврат группы {g} после последней её сделки (решение 394)",
+            "Возврат {} {amount} с {}: 0 сейчас — общий возврат группы {g} после последней её сделки (решение 394)",
+            crate::settings::evm_profiles::LEDGER_QUOTE,
             from.0
         ));
         return vec![];
@@ -91,7 +92,8 @@ pub fn hold_parts(deal: &mut Deal, parts: Vec<(VenueId, Decimal)>) -> Vec<(Venue
         x.left = true;
     }
     deal.note(format!(
-        "Была частью группы докупки {g}: закрыта не обычной продажей на площадке плана — свой возврат USDT (решение 394)"
+        "Была частью группы докупки {g}: закрыта не обычной продажей на площадке плана — свой возврат {} (решение 394)",
+        crate::settings::evm_profiles::LEDGER_QUOTE
     ));
     parts
 }

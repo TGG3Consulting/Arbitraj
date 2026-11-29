@@ -65,7 +65,10 @@ pub fn targets(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
         // Решение 249: правила биржа ↔ биржа относительно пути монеты сделки (cex_link.rs).
         let link = super::cex_link::relay_block(core, deal, to);
         let why = if !p.can_receive || !p.can_sell {
-            Some("приём по BSC или продажа через API закрыты".to_string())
+            // Аудит Base/Ethereum: сеть — сеть монеты сделки, а не всегда BSC.
+            let net = super::chain::of_core(core, &deal.direction.asset)
+                .map_or_else(|_| "сети монеты".to_string(), |c| c.0);
+            Some(format!("приём по {net} или продажа через API закрыты"))
         } else if !super::registry_sync::enabled(core, to) {
             Some("площадка выключена (venue.enabled)".into())
         } else if let Some(x) = paused.get(to) {
@@ -75,7 +78,7 @@ pub fn targets(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
         } else {
             match super::dex_account::for_relay(core, deal, to) {
                 Err(e) => Some(e),
-                Ok(acc) => super::wallet_pause::paused(core, acc.as_ref())
+                Ok(acc) => super::wallet_pause::paused(core, to, acc.as_ref())
                     .map(|w| format!("{} на паузе ({})", w.who(), w.why)),
             }
         };

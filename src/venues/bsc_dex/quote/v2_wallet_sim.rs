@@ -239,7 +239,7 @@ pub(in crate::venues::bsc_dex) async fn measure(ctx: &Ctx, h: Head, o: Order, bo
     if let Wire::Bundles(t)=&o.wire && t.proof(&o,o.minimum,deadline).measured(&r[n+2].logs)!=Some((charged,received)){return Err(fail())}
     if let Wire::AktionariatV5(_,m)=&o.wire {
         let mut proof=m.proof(&o,o.minimum,deadline);
-        proof.v5=Some(crate::venues::bsc_dex::exec::signed_call::Erc20Call{chain:1,payer:o.payer,module:o.target,calldata:alloy_primitives::keccak256(calldata(&o,deadline,o.minimum))});
+        proof.v5=Some(crate::venues::bsc_dex::exec::signed_call::Erc20Call{chain:ctx.chain_id().ok_or_else(fail)?,payer:o.payer,module:o.target,calldata:alloy_primitives::keccak256(calldata(&o,deadline,o.minimum))});
         if proof.measured(&r[n+2].logs)!=Some((charged,received)){return Err(fail());}
     }
     if let Wire::Aktionariat(m)=&o.wire && m.proof(&o,o.minimum,deadline).measured(&r[n+2].logs)!=Some((charged,received)){return Err(fail());}
@@ -458,7 +458,7 @@ async fn frame(
         calls,
         values,
         &[],
-        Base::for_chain(ctx.chain_id(), h.number.to(), h.timestamp.to()),
+        Base::for_ctx(ctx, h.number.to(), h.timestamp.to())?,
     );
     req[1] = h.selector();
     #[derive(serde::Deserialize)]

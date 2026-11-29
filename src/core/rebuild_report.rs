@@ -63,7 +63,9 @@ pub async fn report_block(core: &Core, ch: BlockChange) {
     // Первый проход после запуска — без уведомления по монете: одно сводное в конце (core/first_pass.rs).
     // Ручной чёрный список — всегда по монете (это действие человека, не итог проверки).
     let manual = matches!(&block, Some(b) if matches!(b.reason, BlockReason::Manual { .. }));
-    if manual || !super::first_pass::absorb(core, now) {
+    // Аудит Base/Ethereum: первый проход — площадки DEX сети монеты.
+    let dex = super::chain::dex_of_asset(core, &asset).ok();
+    if manual || !super::first_pass::absorb(core, dex.as_ref(), now) {
         deps.notify(code, None, &text).await;
     }
 }
@@ -137,7 +139,13 @@ pub async fn report_check_done(core: &Core, coins: &[CoinEntry]) {
         .filter(|c| matches!(&c.block, Some(b) if b.reason == BlockReason::NotChecked))
         .count();
     let before = std::mem::replace(&mut *super::engine::lk(&core.inner.not_checked), waiting);
-    if before == 0 || waiting > 0 || !lk(&core.inner.first_pass).done {
+    // Аудит Base/Ethereum: первый проход закончен у всех площадок DEX реестра (и хотя бы у одной).
+    let dexes = super::chain::dexes(core);
+    let all_done = {
+        let fp = lk(&core.inner.first_pass);
+        fp.values().any(|f| f.done) && dexes.iter().all(|v| fp.get(v).is_some_and(|f| f.done))
+    };
+    if before == 0 || waiting > 0 || !all_done {
         return;
     }
     let on_dex = |c: &&CoinEntry| {

@@ -7,7 +7,7 @@ use super::call;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use alloy::sol;
 use alloy::sol_types::SolCall;
-use alloy_primitives::{Address, Bytes, U256, address};
+use alloy_primitives::{Address, Bytes, U256};
 
 sol! {
     interface IGasPriceOracle {
@@ -81,11 +81,32 @@ impl Oracle {
         })
     }
 
-    /// Адрес predeploy и предел длины неподписанной транзакции из настроек площадки.
+    /// Адрес predeploy и предел длины неподписанной транзакции из настроек площадки. Аудит settle-node п. 15: адрес
+    /// сверяется с профилем сети площадки (settings/evm_profiles.rs op_gas_price_oracle; профиль — по площадке или по
+    /// dex.evm_chain_id), а не с литералом здесь. Ошибки: NotConfigured — не задано, не совпадает с профилем или у сети
+    /// профиля нет GasPriceOracle.
     pub fn read(ctx: &Ctx) -> GatewayResult<Self> {
         let address = ctx.addr("dex.op_gas_price_oracle")?;
-        if address != address!("420000000000000000000000000000000000000f") {
-            return Err(ctx.not_set("dex.op_gas_price_oracle", "для Base требуется канонический GasPriceOracle 0x420000000000000000000000000000000000000F"));
+        let want = crate::settings::evm_profiles::profile(ctx.place.id)
+            .or_else(|| {
+                ctx.chain_id()
+                    .and_then(crate::settings::evm_profiles::by_chain_id)
+            })
+            .and_then(|p| p.op_gas_price_oracle);
+        match want {
+            Some(w) if w == address => {}
+            Some(w) => {
+                return Err(ctx.not_set(
+                    "dex.op_gas_price_oracle",
+                    format!("для сети площадки требуется GasPriceOracle профиля {w}"),
+                ));
+            }
+            None => {
+                return Err(ctx.not_set(
+                    "dex.op_gas_price_oracle",
+                    "у сети площадки в профиле нет GasPriceOracle (L1-плата OP Stack не применяется)",
+                ));
+            }
         }
         let max_bytes = ctx.int("dex.op_quote_tx_bytes")?;
         if max_bytes == 0 {

@@ -1,6 +1,6 @@
 //! Файл: tests/core_deposit_warm_316.rs
 //! Что делает: решение 316 — чистая логика прогрева адресов депозита (core/deposit_warm_plan.rs), без запросов к биржам:
-//! - pick: только направления, где биржа — площадка продажи B, по одному на монету, в порядке справочника; биржа
+//! - pick: только направления, где биржа — площадка продажи B, по одному на монету (и сеть — аудит rest_02 п. 8), в порядке справочника; биржа
 //!   занята сделкой (Busy) — ни одного (прогрев уступает сделке, запросов нет), другие биржи — как обычно;
 //! - after: отказ доступа, аккаунта, лимит, связь, адаптер не подключён — стоп прохода по бирже; отказ по монете
 //!   (InvalidAddress, NotApplicable — создание запрещено, BadResponse) — дальше;
@@ -52,6 +52,32 @@ fn pick_only_sell_side_one_per_coin() {
         .map(|d| d.asset.ticker)
         .collect();
     assert_eq!(got, vec!["SHOPINX".to_string(), "CAKE".to_string()]);
+}
+
+/// Аудит rest_02, п. 8: монета одного тикера и адреса в двух сетях (BSC и Base) — два прогрева: у каждой сети свой
+/// адрес депозита биржи.
+#[test]
+fn pick_one_per_coin_and_chain() {
+    let bingx = VenueId("bingx".into());
+    let on = |chain: Option<&str>| Direction {
+        asset: Asset {
+            chain: chain.map(|c| arb::core::types::ChainId(c.into())),
+            ticker: "SHOPINX".into(),
+            contract: None,
+        },
+        buy_on: VenueId("bsc_dex".into()),
+        sell_on: bingx.clone(),
+    };
+    let got = pick(
+        vec![on(None), on(Some("base")), on(None)],
+        &bingx,
+        &Busy::default(),
+    );
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert_eq!(
+        got[1].asset.chain,
+        Some(arb::core::types::ChainId("base".into()))
+    );
 }
 
 #[test]

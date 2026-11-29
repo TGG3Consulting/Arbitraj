@@ -65,13 +65,14 @@ pub async fn get(ctx: &Ctx, path: &str, page: u32) -> GatewayResult<Got> {
         // Два срока (gateway/http.rs): до заголовков и тишина при чтении тела.
         let (status, text) = crate::gateway::http::exchange(req, lim)
             .await
-            .map_err(|f| errors::from_fail(&f, &lim, SOURCE))?;
+            .map_err(|f| ctx.tag(errors::from_fail(&f, &lim, SOURCE)))?;
         ctx.raw.write(
             ctx.place.id,
             "index",
             &format!("GET {url} → {status} {text}"),
         );
-        answer(status.as_u16(), page, &text, path)
+        // Аудит settle-node п. 6: ошибка индексатора — с площадкой окружения (answer без окружения ставит bsc_dex).
+        answer(status.as_u16(), page, &text, path).map_err(|e| ctx.tag(e))
     })
     .await
 }

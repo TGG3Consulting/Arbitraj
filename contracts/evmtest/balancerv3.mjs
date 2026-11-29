@@ -14,7 +14,7 @@
 //   B3) защита: посторонний и владелец вне шага зовут balancerV3Callback — «pool»; пул не зарегистрирован в хранилище,
 //       токены не пула, «хранилище» без кода хранилища — откат; токен с налогом на входе — откат всего (settle засчитал
 //       меньше долга — BalanceNotSettled), владелец при своих; исполнитель v3 (out/v3) — «kind».
-// Кто вызывает: contracts/evmtest/run.mjs.
+// Кто вызывает: contracts/evmtest/run.mjs; vaultOf / poolOf / WPF / LPF / VI / MONTH — balancerv3_buf.mjs (T488-03).
 // От чего зависит: lib.mjs, world.mjs, vendor/balancer-deployments, fixtures/BalancerV3Lp.sol, fixtures/TaxToken.sol.
 // Настройки: нет.
 
@@ -38,9 +38,9 @@ const VAULT = art('v3/tasks/20241204-v3-vault/artifact/Vault.json');
 const VEXT = art('v3/tasks/20241204-v3-vault/artifact/VaultExtension.json');
 const VADM = art('v3/tasks/20241204-v3-vault/artifact/VaultAdmin.json');
 const VFAC = art('v3/tasks/20241204-v3-vault/artifact/VaultFactory.json');
-const WPF = art('v3/deprecated/20241205-v3-weighted-pool/artifact/WeightedPoolFactory.json');
+export const WPF = art('v3/deprecated/20241205-v3-weighted-pool/artifact/WeightedPoolFactory.json');
 const AUTH = art('v2/tasks/20210418-authorizer/artifact/Authorizer.json');
-const LPF = L.compile(L.solc08, join(L.here, 'fixtures'), 'BalancerV3Lp.sol', 'BalancerV3Lp', W.opt);
+export const LPF = L.compile(L.solc08, join(L.here, 'fixtures'), 'BalancerV3Lp.sol', 'BalancerV3Lp', W.opt);
 const TAX = L.compile(L.solc08, join(L.here, 'fixtures'), 'TaxToken.sol', 'TaxToken', W.opt);
 // ABI хранилища целиком: Vault + VaultExtension + VaultAdmin (вызовы расширения идут через fallback Vault), без повторов.
 const seen = new Set();
@@ -51,16 +51,16 @@ const VABI = [...VAULT.abi, ...VEXT.abi, ...VADM.abi].filter((f) => {
   seen.add(k);
   return true;
 });
-const VI = new Interface(VABI);
+export const VI = new Interface(VABI);
 // input.ts задачи 20241204-v3-vault: MONTH = 30 дней (helpers/time.ts L48), пределы 1e6 / 1e4, соль задачи.
-const MONTH = 30n * 86400n;
+export const MONTH = 30n * 86400n;
 const SALT = '0x3877188e9e5da25b11fdb7f5e8d4fdddce2d22707ba04878a8e14700dd46fa82';
 const ZERO = '0x' + '00'.repeat(20);
 const sort = (a, b) => (BigInt(a) < BigInt(b) ? [a, b] : [b, a]);
 const step = (vault, pool, tin, tout, bps = 10000) => [BV3, vault, tin, tout, bps, coder.encode(['address'], [pool])];
 
 /// Хранилище V3 как в index.ts задачи: авторизатор (аргумент Vault) → VaultFactory (create — onlyOwner, владелец LP) → create. Возвращает адрес Vault.
-async function vaultOf(c) {
+export async function vaultOf(c) {
   const auth = await L.deploy(c, LP, AUTH, ['address'], [LP]);
   const h = (a) => keccak256('0x' + a.bin);
   const fac = await L.deploy(c, LP, VFAC, ['address', 'uint32', 'uint32', 'uint256', 'uint256', 'bytes32', 'bytes32', 'bytes32'],
@@ -71,7 +71,7 @@ async function vaultOf(c) {
 }
 
 /// Пул 50/50 токенов a/b (комиссия 1 %) от официальной фабрики 20241205 с первой ликвидностью la/lb. Возвращает адрес.
-async function poolOf(c, vault, wpf, lp, a, b, amt, n) {
+export async function poolOf(c, vault, wpf, lp, a, b, amt, n) {
   const [t0, t1] = sort(a, b);
   const tok = [t0, t1].map((t) => [t, 0, ZERO, false]);
   const r = await must(c, LP, wpf, WPF.abi, 'create', [`T${n}`, `T${n}`, tok, [E18 / 2n, E18 / 2n], [ZERO, ZERO, ZERO],

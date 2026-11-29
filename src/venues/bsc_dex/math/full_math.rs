@@ -14,28 +14,10 @@
 
 use alloy_primitives::{U256, U512};
 
-/// floor(a·b / d). None — d = 0 или результат больше 2^256 − 1 (FullMath: require).
-pub fn mul_div(a: U256, b: U256, d: U256) -> Option<U256> {
-    if d.is_zero() {
-        return None;
-    }
-    let r = U512::from(a) * U512::from(b) / U512::from(d);
-    narrow(r)
-}
+use crate::gateway::full_math::narrow;
 
-/// ceil(a·b / d). None — d = 0 или результат больше 2^256 − 1.
-pub fn mul_div_up(a: U256, b: U256, d: U256) -> Option<U256> {
-    if d.is_zero() {
-        return None;
-    }
-    let p = U512::from(a) * U512::from(b);
-    // Решение 410 (t195): частное и остаток одним делением (div_rem) — раньше `/` и `%` делили дважды.
-    let (mut r, rem) = p.div_rem(U512::from(d));
-    if !rem.is_zero() {
-        r += U512::from(1u8);
-    }
-    narrow(r)
-}
+// Аудит Base/Ethereum: mul_div и mul_div_up — в общем модуле gateway/full_math.rs (их берёт и ядро); здесь реэкспорт.
+pub use crate::gateway::full_math::{mul_div, mul_div_up};
 
 /// ceil(a / d) без проверок переполнения (UnsafeMath.divRoundingUp). None — d = 0.
 pub fn div_up(a: U256, d: U256) -> Option<U256> {
@@ -75,12 +57,3 @@ pub fn shift_div(x: U256, offset: usize, d: U256, up: bool) -> Option<U256> {
     narrow(r)
 }
 
-/// U512 → U256, если помещается. Решение 410 (t195): «больше 2^256 − 1» — старшие 4 слова не все нули (то же
-/// сравнение без построения U512 из U256::MAX на каждый вызов).
-fn narrow(r: U512) -> Option<U256> {
-    let limbs = r.as_limbs();
-    if limbs[4..].iter().any(|w| *w != 0) {
-        return None;
-    }
-    Some(U256::from_limbs_slice(&limbs[..4]))
-}

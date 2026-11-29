@@ -90,7 +90,7 @@ type Rule<'a> = Box<dyn Fn(&[Leg]) -> bool + Send + Sync + 'a>;
 /// Подмножества, исполнимые по построению: имя и правило пути. Неприменимые (нет бандла, исполнителя для BNB) — нет.
 fn subsets(ctx: &Ctx, native: bool) -> Vec<(&'static str, Rule<'_>)> {
     let mut out: Vec<(&'static str, Rule<'_>)> = vec![(
-        "S1 — один Universal Router PancakeSwap (одна транзакция)",
+        "S1 — один Universal Router умного роутера (одна транзакция)",
         Box::new(move |l: &[Leg]| {
             l.iter()
                 .all(|h| !h.entry.family.fork && smart_ok(ctx, h.entry.family))

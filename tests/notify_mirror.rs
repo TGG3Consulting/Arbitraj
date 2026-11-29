@@ -138,7 +138,7 @@ fn same_as_screen(r: &ManualRecord) {
 
 #[test]
 fn alert_buttons_match_screen() {
-    let r = alert_record(&alert(), Decimal::ZERO);
+    let r = alert_record(&alert(), Decimal::ZERO, "USDT");
     let titles: Vec<&str> = r.buttons.iter().map(|b| b.title.as_str()).collect();
     assert_eq!(
         titles,
@@ -184,7 +184,7 @@ fn alert_buttons_match_screen() {
 
 #[test]
 fn holding_buttons_match_screen() {
-    let r = holding_record(&holding(), Decimal::ZERO);
+    let r = holding_record(&holding(), Decimal::ZERO, "USDT");
     let titles: Vec<&str> = r.buttons.iter().map(|b| b.title.as_str()).collect();
     assert_eq!(titles, ["Вернуть боту", "Продано вручную"]);
     assert_eq!(
@@ -198,7 +198,7 @@ fn holding_buttons_match_screen() {
 
 #[test]
 fn halted_buttons_match_screen_and_disabled() {
-    let r = halted_record(&halted("bsc_dex", Decimal::TEN));
+    let r = halted_record(&halted("bsc_dex", Decimal::TEN), "USDT");
     let titles: Vec<&str> = r.buttons.iter().map(|b| b.title.as_str()).collect();
     assert_eq!(
         titles,
@@ -207,12 +207,12 @@ fn halted_buttons_match_screen_and_disabled() {
     assert!(r.buttons.iter().all(|b| b.disabled.is_none()));
     same_as_screen(&r);
     // Решение 235: монеты на площадке покупки — «Продать и перегнать» доступна (лучшая площадка может быть другой).
-    let r = halted_record(&halted("bingx", Decimal::TEN));
+    let r = halted_record(&halted("bingx", Decimal::TEN), "USDT");
     assert!(r.button("sell_ret").unwrap().disabled.is_none());
     assert!(r.button("sell_now").unwrap().disabled.is_none());
     same_as_screen(&r);
     // Монет нет — обе продажи недоступны, остаётся «Продано вручную».
-    let r = halted_record(&halted("bsc_dex", Decimal::ZERO));
+    let r = halted_record(&halted("bsc_dex", Decimal::ZERO), "USDT");
     let (_, kb) = record_message(&r);
     assert_eq!(kb_buttons(&kb).len(), 1);
     same_as_screen(&r);
@@ -221,8 +221,8 @@ fn halted_buttons_match_screen_and_disabled() {
 #[test]
 fn batch_has_buttons_of_every_record() {
     let recs = [
-        alert_record(&alert(), Decimal::ZERO),
-        holding_record(&holding(), Decimal::ZERO),
+        alert_record(&alert(), Decimal::ZERO, "USDT"),
+        holding_record(&holding(), Decimal::ZERO, "USDT"),
     ];
     let refs: Vec<&ManualRecord> = recs.iter().collect();
     let (text, kb) = batch_message(&refs, "Напоминание");
@@ -234,7 +234,7 @@ fn batch_has_buttons_of_every_record() {
 
 #[test]
 fn restored_card_gains_price_button_once() {
-    let r = alert_record(&alert(), Decimal::ZERO);
+    let r = alert_record(&alert(), Decimal::ZERO, "USDT");
     let now = Instant::now();
     let legacy = json!({ "chat": "-123", "rec": &r, "text": &r.text, "msgs": [42] });
     let mut state = MirrorState::default();
@@ -259,8 +259,8 @@ fn restored_card_gains_price_button_once() {
 fn repeat_every_n_and_stop_after_action() {
     let every = Some(Duration::from_secs(10));
     let recs = vec![
-        alert_record(&alert(), Decimal::ZERO),
-        halted_record(&halted("bsc_dex", Decimal::TEN)),
+        alert_record(&alert(), Decimal::ZERO, "USDT"),
+        halted_record(&halted("bsc_dex", Decimal::TEN), "USDT"),
     ];
     let mut st = MirrorState::default();
     assert!(st.apply(&recs).gone.is_empty());
@@ -297,7 +297,7 @@ fn repeat_every_n_and_stop_after_action() {
 
 #[test]
 fn second_confirm_does_not_repeat() {
-    let recs = vec![alert_record(&alert(), Decimal::ZERO)];
+    let recs = vec![alert_record(&alert(), Decimal::ZERO, "USDT")];
     let mut st = MirrorState::default();
     st.apply(&recs);
     let b = recs[0].button("sell_now").unwrap();

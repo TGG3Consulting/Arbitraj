@@ -13,6 +13,8 @@
 //! (pools/mid_dex.rs busy); их смена пересобирает подписку ТОЛЬКО при dex.intermediate_dex_priced = да (rebuild_on),
 //! флаг нет/не задан — ни пересборки, ни записи журнала, как до решения 276. Решение 295: dex.multi_pair [DEX] — смена
 //! вида ссылки многомонетных пулов (Contract ↔ Multi) пересобирает подписку (справочник, реестр, пачки).
+//! Книги и ленты одной сети (Ryze и Hanji — Base; Fermi и Tokenlon — Ethereum) запускаются по chainId профиля сети
+//! (settings/evm_profiles.rs BASE_MAINNET, ETHEREUM_MAINNET), очищаются по списку запущенных (Started).
 
 use std::sync::{Arc, Mutex};
 
@@ -32,6 +34,16 @@ use super::pools;
 /// Последняя подписка: монеты и канал событий ядра.
 type Last = Option<(Vec<Asset>, mpsc::Sender<MarketEvent>)>;
 
+/// Аудит 28.11.2026 (rest_18, M): какие книги / ленты одной сети запущены текущей подпиской — очистка (stop, замена
+/// подписки) идёт по этому списку, а не по сети площадки в момент очистки (сеть могла смениться на лету).
+#[derive(Clone, Copy, Default)]
+struct Started {
+    /// Ryze и Hanji (Base).
+    base_books: bool,
+    /// Fermi (Ethereum).
+    eth_books: bool,
+}
+
 /// Состояние подписки. Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Subs {
@@ -39,6 +51,8 @@ pub struct Subs {
     change: Arc<tokio::sync::Mutex<()>>,
     tasks: Arc<Mutex<Vec<JoinHandle<()>>>>,
     last: Arc<Mutex<Last>>,
+    /// Запущенные книги одной сети (Started).
+    started: Arc<Mutex<Started>>,
     /// Задачи кошельков (события баланса, решение 132) и окружение слушателей, из которого они собраны.
     pub(super) wallet_tasks: Arc<Mutex<Vec<JoinHandle<()>>>>,
     pub(super) pools: Arc<Mutex<Option<super::pools::listen::Pools>>>,
@@ -63,6 +77,7 @@ impl Subs {
     /// Останавливает задачи до очистки токенов и пулов. Вызывается под change, запрос к RPC не требуется.
     async fn stop(&self, p: &Parts) {
         let last = self.last.lock().unwrap_or_else(|x| x.into_inner()).take();
+        let started = std::mem::take(&mut *self.started.lock().unwrap_or_else(|x| x.into_inner()));
         self.pools.lock().unwrap_or_else(|x| x.into_inner()).take();
         let mut tasks = std::mem::take(&mut *self.tasks.lock().unwrap_or_else(|x| x.into_inner()));
         tasks.append(&mut *self.wallet_tasks.lock().unwrap_or_else(|x| x.into_inner()));
@@ -78,11 +93,11 @@ impl Subs {
             super::tokenlon::book::clear(p, &out).await;
             super::gladius::book::clear(p, &out).await;
             super::raindex::book::clear(p, &out).await;
-            if p.ctx.chain_id() == Some(8453) {
+            if started.base_books {
                 super::ryze::book::clear(p, &out).await;
                 super::hanji::feed::clear(p, &out).await;
             }
-            if p.ctx.chain_id() == Some(1) {
+            if started.eth_books {
                 super::fermi::markets::clear(p, &out).await;
             }
         }
@@ -111,41 +126,60 @@ impl Subs {
             let _ = task.await;
         }
         let last = self.last.lock().unwrap_or_else(|x| x.into_inner()).clone();
+        let started = std::mem::take(&mut *self.started.lock().unwrap_or_else(|x| x.into_inner()));
         if let Some((_, previous)) = last {
             super::hashflow::feed::clear(p, &previous).await;
             super::native_rfq::book::clear(p, &previous).await;
             super::tokenlon::book::clear(p, &previous).await;
             super::gladius::book::clear(p, &previous).await;
             super::raindex::book::clear(p, &previous).await;
-            if p.ctx.chain_id() == Some(8453) {
+            if started.base_books {
                 super::ryze::book::clear(p, &previous).await;
                 super::hanji::feed::clear(p, &previous).await;
             }
-            if p.ctx.chain_id() == Some(1) {
+            if started.eth_books {
                 super::fermi::markets::clear(p, &previous).await;
             }
         }
-        if p.ctx.chain_id() == Some(1) {
+        // Книги одной сети — по chainId профиля сети (settings/evm_profiles.rs), без литералов в адаптере; очистка — по
+        // Started (что запущено), а не по сети в момент очистки.
+        use crate::settings::evm_profiles::{BASE_MAINNET, ETHEREUM_MAINNET};
+        let eth_books = p.ctx.chain_id() == Some(ETHEREUM_MAINNET);
+        let base_books = p.ctx.chain_id() == Some(BASE_MAINNET);
+        if eth_books {
             new.push(tokio::spawn(super::tokenlon::book::run(p.clone(),out.clone())));
             new.push(tokio::spawn(super::fermi::markets::run(
                 p.clone(),
                 out.clone(),
             )));
         }
-        if p.ctx.chain_id() == Some(8453) {
+        if base_books {
             new.push(tokio::spawn(super::ryze::book::run(p.clone(),assets.clone(),out.clone())));
             new.push(tokio::spawn(super::hanji::feed::run(
                 p.clone(),
                 out.clone(),
             )));
         }
-        new.push(tokio::spawn(super::native_rfq::book::run(p.clone(),out.clone())));
-        new.push(tokio::spawn(super::gladius::book::run(p.clone(),out.clone())));
-        new.push(tokio::spawn(super::raindex::book::run(p.clone(),out.clone())));
+        new.push(tokio::spawn(super::native_rfq::book::run(
+            p.clone(),
+            out.clone(),
+        )));
+        new.push(tokio::spawn(super::gladius::book::run(
+            p.clone(),
+            out.clone(),
+        )));
+        new.push(tokio::spawn(super::raindex::book::run(
+            p.clone(),
+            out.clone(),
+        )));
         new.push(tokio::spawn(super::hashflow::feed::run(
             p.clone(),
             out.clone(),
         )));
+        *self.started.lock().unwrap_or_else(|x| x.into_inner()) = Started {
+            base_books,
+            eth_books,
+        };
         let mut tasks = self.tasks.lock().unwrap_or_else(|x| x.into_inner());
         *tasks = new;
         *self.last.lock().unwrap_or_else(|x| x.into_inner()) = Some((assets, out));

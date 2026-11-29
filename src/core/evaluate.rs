@@ -74,7 +74,6 @@ pub async fn evaluate(
         });
         (dirs, reference_books, waiting, marks_on)
     };
-    let params = Params::read(&core.inner.deps.settings);
     // Решение 349: отметка «разбужена промежуточным пулом» — один раз на пересчёт монеты.
     let mid = super::mid_wake::take_marked(core, asset);
     for dir in dirs {
@@ -105,6 +104,14 @@ pub async fn evaluate(
         if let (Ok(p), true) = (&prices, marks_on) {
             ctx.cex_still_ms = super::signal_ctx::cex_still_ms(core, &dir, &ctx, p, now);
         }
+        // Аудит Base/Ethereum: пороги шума — по площадке DEX-стороны направления (у DEX ↔ DEX — площадка цикла), с
+        // откатом на всю систему; направление биржа ↔ биржа — вся система (Params::read_at).
+        let dex = match ctx.dex_side {
+            Some(crate::core::types::Side::Buy) => Some(&dir.buy_on),
+            Some(crate::core::types::Side::Sell) => Some(&dir.sell_on),
+            None => Some(&dir.buy_on).filter(|v| super::daily_venue::is_dex(core, &v.0)),
+        };
+        let params = Params::read_at(&core.inner.deps.settings, dex);
         let mut view = lk(&core.inner.signals).update_with(&dir, prices, &params, now, &ctx);
         if let Some(w) = &waiting {
             view.state = State::TaxesNotChecked(w.clone());

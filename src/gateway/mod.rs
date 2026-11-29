@@ -34,6 +34,7 @@ pub mod exit_scope;
 pub mod feed_health;
 pub mod feed_reg;
 pub mod frozen;
+pub mod full_math;
 pub mod http;
 pub mod http_bind;
 pub mod keep_last;

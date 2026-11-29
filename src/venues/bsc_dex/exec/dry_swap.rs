@@ -58,7 +58,13 @@ pub async fn run(
 async fn fill(q: &Quoting, r: &mut DexDrySwap, mode: DryMode) -> GatewayResult<()> {
     let ctx = &q.ctx;
     if r.usdt <= Decimal::ZERO {
-        return Err(ctx.err(ErrorCode::Internal, "сумма USDT должна быть больше 0"));
+        return Err(ctx.err(
+            ErrorCode::Internal,
+            format!(
+                "сумма {} должна быть больше 0",
+                super::super::place_label::quote(ctx)
+            ),
+        ));
     }
     let wallet = signer::address(ctx)?;
     let quote = dry_size::sized(q, r).await?;
@@ -122,8 +128,9 @@ async fn fill(q: &Quoting, r: &mut DexDrySwap, mode: DryMode) -> GatewayResult<(
         let have = balances::bnb(ctx, wallet).await?;
         let need = dec(value, num::BNB_DECIMALS).unwrap_or_default();
         if have < need {
+            let n = super::super::place_label::native(ctx);
             let why = format!(
-                "продажа BNB: у кошелька {have} BNB, нужно {need} — BNB в симуляции не пополняется, проверьте на сумме не больше баланса"
+                "продажа {n}: у кошелька {have} {n}, нужно {need} — {n} в симуляции не пополняется, проверьте на сумме не больше баланса"
             );
             return Err(ctx.err(ErrorCode::InsufficientBalance, why));
         }
@@ -155,8 +162,10 @@ async fn fill(q: &Quoting, r: &mut DexDrySwap, mode: DryMode) -> GatewayResult<(
     }
     r.sim_out = sim.out.and_then(|v| dec(v, out_dec));
     if io.token_out.is_none() && sim.out.is_none() {
-        r.notes
-            .push("выход BNB не измерен: не задан dex.multicall3 (getEthBalance)".into());
+        r.notes.push(format!(
+            "выход {} не измерен: не задан dex.multicall3 (getEthBalance)",
+            super::super::place_label::native(ctx)
+        ));
     }
     r.reason = sim.reason;
     if r.reason.is_none() {

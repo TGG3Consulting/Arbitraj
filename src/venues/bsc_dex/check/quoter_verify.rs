@@ -114,19 +114,23 @@ pub async fn verify(
     let a = match &top {
         Some(t) => quoter_amount::Amount {
             usd: t.usd,
-            physical_input:None,
+            physical_input: None,
             shallow: false,
-            source: format!("верхняя точка лесенки влияния крючка ({} USDT)", t.usd),
+            source: format!(
+                "верхняя точка лесенки влияния крючка ({} {})",
+                t.usd,
+                super::quote_label::of(&p.ctx)
+            ),
         },
         None => match quoter_amount::side_usd(p, e, usdt_dec, side) {
             Ok(a) => a,
             Err(f) => return Verdict::Fail(f),
         },
     };
-    let amount = match (&top,a.physical_input) {
-        (Some(t),_) => t.amount_in,
-        (None,Some(input)) => input,
-        (None,None) => match counter(p, e, usdt_dec, a.usd) {
+    let amount = match (&top, a.physical_input) {
+        (Some(t), _) => t.amount_in,
+        (None, Some(input)) => input,
+        (None, None) => match counter(p, e, usdt_dec, a.usd) {
             Ok(v) => v,
             Err(f) => return Verdict::Fail(f),
         },
@@ -167,7 +171,12 @@ pub async fn verify(
             }
         },
     };
-    let sum = format!("сумма сверки {} USDT — {}", a.usd.round_dp(2), a.source);
+    let sum = format!(
+        "сумма сверки {} {} — {}",
+        a.usd.round_dp(2),
+        super::quote_label::of(&p.ctx),
+        a.source
+    );
     let got = quoter_compare::compare(&p.ctx, fresh, token_in, amount, pct, block).await;
     // Решение 335 (а): пауза у пула с крючком B/C — перемер влияния на том же H и повтор (hooks.reprobe_before_pause).
     let t = Try {
@@ -231,7 +240,8 @@ fn counter(p: &Pools, e: &Entry, usdt_dec: u8, usd: Decimal) -> Result<U256, Fai
     let usdt = p.tokens.usdt(&p.ctx).map_err(from_err)?;
     let amount = num::to_units(usd, usdt_dec).ok_or_else(|| {
         plain(format!(
-            "сумма сверки {usd} USDT не переводится в единицы USDT"
+            "сумма сверки {usd} {q} не переводится в единицы {q}",
+            q = super::quote_label::of(&p.ctx)
         ))
     })?;
     rate::from_usdt(&p.ctx, &p.reg, usdt, e.usdt, amount).map_err(from_err)

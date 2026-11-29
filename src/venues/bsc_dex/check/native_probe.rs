@@ -54,7 +54,7 @@ pub async fn after(
     m: &Measured,
 ) {
     let asset = Asset {
-        chain: None,
+        chain: super::asset_chain::of(ctx),
         ticker: e.ticker.clone(),
         contract: Some(e.coin),
     };

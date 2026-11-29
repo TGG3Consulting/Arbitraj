@@ -70,8 +70,10 @@ pub async fn on_gap(core: &Core, g: ExitGap) {
         return;
     };
     let seen = seen_tax_pct(g.model_usdt, g.real_usdt, g.model_tax_pct).round_dp(4);
+    // Аудит Base/Ethereum: выход продажи — в монете площадки DEX (venue.quote_asset; у base_dex — USDC).
+    let unit = super::quote_unit::of(core, &g.venue);
     let what = format!(
-        "{} {}: реальный выход продажи {} USDT, модель {} USDT (ниже на {}%; налог в модели {}%, по замеру ~{}%)",
+        "{} {}: реальный выход продажи {} {unit}, модель {} {unit} (ниже на {}%; налог в модели {}%, по замеру ~{}%)",
         g.deal_id,
         g.asset.ticker,
         r6(g.real_usdt),

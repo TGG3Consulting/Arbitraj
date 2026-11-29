@@ -69,9 +69,11 @@ pub async fn attempt(
     let id = format!("{deal}{tag}");
     let r = super::usdt_return::relay_try(core, &id, from, to, acc.as_ref(), amount).await?;
     if amount < cap {
+        // Аудит Base/Ethereum: монета маршрута возврата (route_asset), а не всегда USDT.
         let t = format!(
-            "отправлено {amount} вместо {cap}: на площадке меньше на {} USDT — в пределах допуска usdt.return_tolerance_usd",
-            cap - amount
+            "отправлено {amount} вместо {cap}: на площадке меньше на {} {} — в пределах допуска usdt.return_tolerance_usd",
+            cap - amount,
+            usdt.ticker
         );
         note(core, deal, &t).await;
     }

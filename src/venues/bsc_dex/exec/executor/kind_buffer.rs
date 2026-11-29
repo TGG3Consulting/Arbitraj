@@ -1,9 +1,9 @@
 //! Файл: venues/bsc_dex/exec/executor/kind_buffer.rs
 //! Что делает: решение 474 — шаг BALANCER_V3_BUF (27) для пары пула Balancer V3, у которой сторона идёт через буфер
 //! ERC4626 хранилища (VaultV3.via, pools/load_balancer_v3_state.rs): обёртка входа (WRAP до обмена) и обёртки выхода
-//! (UNWRAP после обмена) по направлению шага. Шаг есть только в исходнике контракта (сборка v5 не собрана): строится,
-//! только если в коде исполнителя кошелька есть вызов erc4626BufferWrapOrUnwrap (BUFFER_MARK —
-//! проверка в entry.rs fits / fits_ok).
+//! (UNWRAP после обмена) по направлению шага. Шаг есть в сборке v5 (contracts/out/, решение 488; EVM-сценарий —
+//! contracts/evmtest/balancerv3_buf.mjs): строится, только если в коде исполнителя кошелька есть вызов
+//! erc4626BufferWrapOrUnwrap (BUFFER_MARK — проверка в entry.rs fits / fits_ok).
 //! Кто вызывает: exec/executor/entry.rs (params, fits, fits_ok).
 //! От чего зависит: core/types (VaultPoolData), exec/executor/kind.rs (Params), ctx_wallet.rs (exec_info),
 //! pools/exec_callback.rs (has_call, need_v5), quote/quoter_balancer_v3_buffer.rs (wrappers).

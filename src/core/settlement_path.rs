@@ -12,7 +12,11 @@ use super::{
 };
 /// Доводит принятую часть маршрута до подтверждённого зачисления/конверсии. Нулевой или частичный
 /// результат сохраняет остатки. Следующий ордер на остаток требует отдельного экономического решения.
-pub async fn run(core: &Core, p: &Plan) -> Result<Path, String> {
+pub async fn run(
+    core: &Core,
+    p: &Plan,
+    gas: &mut Vec<super::deal_gas::Wasted>,
+) -> Result<Path, String> {
     let db = &core.inner.deps.db;
     let market = super::settlement_market::Market::direction(core, &p.direction)?;
     market.accounting()?;
@@ -127,8 +131,10 @@ pub async fn run(core: &Core, p: &Plan) -> Result<Path, String> {
                 .await?;
             }
             path.movement = Some(
-                settlement_transfer::move_asset(core, &p.deal, &market, &p.wallet, true, amount)
-                    .await?,
+                settlement_transfer::move_asset(
+                    core, &p.deal, &market, &p.wallet, true, amount, gas,
+                )
+                .await?,
             );
             save(db, &path, Some(&previous)).await?;
         }
@@ -165,6 +171,7 @@ pub async fn run(core: &Core, p: &Plan) -> Result<Path, String> {
                         &p.wallet,
                         false,
                         available_amount,
+                        gas,
                     )
                     .await?,
                 );

@@ -289,9 +289,10 @@ pub(super) async fn sell(
                     crate::notify::human::venue(&v.0),
                     crate::notify::human::qty(r.avg_price)
                 ))
+                // Аудит Base/Ethereum: выручка ордера — в монете площадки продажи (quote_unit.rs).
                 .kv(
                     "Выручка",
-                    crate::notify::human::usd(r.filled_qty * r.avg_price),
+                    super::quote_unit::amount(core, &v, r.filled_qty * r.avg_price),
                 )
                 .id(&deal.id)
                 .render();
@@ -340,8 +341,9 @@ pub(super) async fn sell(
         // сейчас не помещается сверх резерва: «застрявшая монета» (stuck.rs), а не остановка сделки.
         Err(e)
             if e.code == Some(ErrorCode::InsufficientBalance)
-                && super::gas_ticker::at(&core.inner.deps.settings, &deal.at)
-                    .is_ok_and(|g| a.ticker == g) =>
+                // Аудит Base/Ethereum: газовая монета — нативная монета сети монеты (тикер И адрес обёртки,
+                // native::is_native), а не любой токен с тикером газа.
+                && super::native::is_native(core, &a) =>
         {
             // Решение 235: у кнопки — алерт с точной причиной, не режим застрявшей монеты (там пороги убытка).
             if why == BUTTON {

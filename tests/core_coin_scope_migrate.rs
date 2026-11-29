@@ -165,3 +165,32 @@ async fn removed_settings_in_db_do_not_break() {
         .unwrap();
     assert_eq!(s.get_exact("coin.ticker_alias_auto", &Scope::Global), None);
 }
+
+/// Аудит rest_02, п. 0г: монета другой сети (Asset.chain задана) в карту «тикер → адреса» не идёт — тикер BSC не
+/// становится неоднозначным из-за Base и настройка по тикеру не уезжает на адрес Base. Адреса USDT BEP20 и ERC20 — из
+/// записанного справочника сетей BingX (tests/data/bingx_2026-10-24/config_getall.json).
+#[test]
+fn other_chain_coins_do_not_join_ticker_map() {
+    use alloy_primitives::address;
+    use arb::core::coin_scope_migrate::addresses_by_ticker;
+    use arb::core::registry::CoinEntry;
+    use arb::core::types::ChainId;
+    let bsc = address!("0x55d398326f99059ff775485246999027b3197955");
+    let eth = address!("0xdac17f958d2ee523a2206206994597c13d831ec7");
+    let coin = |chain: Option<&str>, a: Address| CoinEntry {
+        asset: Asset {
+            chain: chain.map(|c| ChainId(c.into())),
+            ticker: "USDT".into(),
+            contract: Some(a),
+        },
+        presence: vec![],
+        block: None,
+        problem: None,
+        wait: None,
+        cex_cex: None,
+        cex_cex_off: vec![],
+        cex_cex_deny: vec![],
+    };
+    let m = addresses_by_ticker(&[coin(None, bsc), coin(Some("eth"), eth)]);
+    assert_eq!(m.get("USDT"), Some(&BTreeSet::from([bsc])));
+}

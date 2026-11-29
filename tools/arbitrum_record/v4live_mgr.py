@@ -18,7 +18,7 @@
   pools/balancer_v3_hooks.rs kind: static — крючок без динамической комиссии, surge — StableSurge из
   dex.bv3_stable_surge_hooks у «открытого» выпуска, mev — MEV Capture из dex.bv3_mev_capture_hooks; списки — meta.json
   записи balancer_v3.py), тоже входят в запись — поле bv3_hook_kind; пулы, которые бот не берёт, — skipped.
-Кто вызывает: tools/arbitrum_record/exec_v4_live.py.
+Кто вызывает: tools/arbitrum_record/exec_v4_live.py, exec_v5_live.py; scripts/record_v5_chain_live.py (T488-02, Base / Ethereum).
 От чего зависит: v4live_rpc.py.
 Ошибки: сбой узла — исключение как есть; пул, у которого вызов не ответил, пропускается (причина — в списке skipped).
 """
@@ -165,7 +165,12 @@ def bv3_pools(node, tag, a, skipped):
     откуда пул. Ошибок-исключений нет, кроме сетевых."""
     src = {x.lower(): "--bv3-pool" for x in a.bv3_pool}
     addrs, lists = [x.lower() for x in a.bv3_pool], {}
-    recs = sorted(glob.glob(os.path.join(a.data_root, "arbitrum_balancer_v3_*", "meta.json")))
+    # T488-02: списки фабрик и крючков из профиля сети (scripts/record_v5_chain_live.py — config/first_run_dex.json
+    # balancer-v3-base / balancer-v3-ethereum) вместо записи balancer_v3.py Arbitrum; без них — как было.
+    given = getattr(a, "bv3_lists", None)
+    recs = [] if given else sorted(glob.glob(os.path.join(a.data_root, "arbitrum_balancer_v3_*", "meta.json")))
+    if given:
+        lists = {k: [x.lower() for x in v] for k, v in given.items()}
     if recs:
         with open(recs[-1], encoding="utf-8") as fh:
             meta = json.load(fh)

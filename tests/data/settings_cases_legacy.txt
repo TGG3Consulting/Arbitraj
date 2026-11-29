@@ -132,8 +132,6 @@ send.gas_price_markup_pct
 send.max_wait_blocks
 send.queue_max_wait_s
 send.replaced_confirm_blocks
-signal.min_hold_ms
-signal.min_hold_updates
 signal.route_cooldown_s
 smart.max_splits
 smart.mixed_quoter
@@ -185,5 +183,4 @@ venue.ws_subs_per_sec
 venue.ws_symbols_per_conn
 venue.ws_url
 verify.max_price_drift_pct
-verify.max_staleness_blocks
 verify.timeout_ms

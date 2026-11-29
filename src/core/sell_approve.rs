@@ -133,9 +133,12 @@ pub async fn ahead(core: &Core, d: &Direction, deal: &Deal, plan: &Calc) -> Ahea
         },
         Ok(Some(bnb)) => Ahead {
             gas: wasted(Some(bnb)),
+            // Аудит Base/Ethereum: тикер газа площадки DEX (gas_ticker::at), а не всегда BNB.
             note: Some(format!(
-                "approve заранее отправлен и в блоке, пока монета в пути: {} BNB газа (решение 476)",
-                bnb.normalize()
+                "approve заранее отправлен и в блоке, пока монета в пути: {} {} газа (решение 476)",
+                bnb.normalize(),
+                super::gas_ticker::at(&core.inner.deps.settings, &d.sell_on)
+                    .unwrap_or_else(|_| "газовой монеты".into())
             )),
         },
         Err(e) if e.code == ErrorCode::NotApplicable => fail(e.message),

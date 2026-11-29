@@ -182,7 +182,7 @@ fn single(
     let (hash, rc) = receipts(R3, 2, &[54]).remove(0);
     let tip = Some(Decimal::new(1, 4));
     let rq = req(B1, "TKN", 18);
-    let tr = || cycle_steps::trade_request(&rq);
+    let tr = || cycle_steps::trade_request(c, &rq);
     let ch = vec!["48club".to_string()];
     // Обычный путь: exec/txs.rs Done → exec/cycle_exec.rs result::result → exec/cycle_trade.rs подпись → finish.
     let landed = Tracked {
@@ -222,7 +222,7 @@ fn bundle(
 ) {
     let b = receipts(R1, 8, &[5, 6]);
     let rq = req(USDT, "USDT", 1);
-    let tr = || cycle_steps::trade_request(&rq);
+    let tr = || cycle_steps::trade_request(c, &rq);
     let sent = |t: Tracked, rs: Vec<Receipt>| Sent {
         hashes: b.iter().map(|x| x.0).collect(),
         channels: vec!["48club".into()],
@@ -276,7 +276,7 @@ async fn single_cycle_late_equals_normal() {
     assert_eq!(sc.who.as_deref(), Some(BY_CYCLE_EXECUTOR));
     assert_eq!(sc.tip_bnb, Some(Decimal::new(1, 4)), "чаевые сохранены");
     // resolve_cycle.rs: resolve::trade → swap_rebuild::rebuild → cycle_ref::finish.
-    let tr = cycle_steps::trade_request(&req(B1, "TKN", 18));
+    let tr = cycle_steps::trade_request(&c, &req(B1, "TKN", 18));
     let t = swap_rebuild::rebuild(&c, tr, &sc, hash, rc).expect("итог свопа");
     let late = cycle_ref::finish(&c, t, Some(&sc)).expect("итог цикла");
     let normal = normal.expect("обычный путь исполнен");
@@ -306,7 +306,7 @@ async fn bundle_cycle_landed_and_not_executed() {
     );
     assert_eq!((br.first_nonce, br.max_block), (NONCE, MAX_BLOCK));
     assert!(sc.cycle.is_some() && sc.who.as_deref() == Some(BY_CYCLE_BUNDLE));
-    let tr = || cycle_steps::trade_request(&req(USDT, "USDT", 1));
+    let tr = || cycle_steps::trade_request(&c, &req(USDT, "USDT", 1));
     let block = b[0].1.block_number.to::<u64>();
     // «В блоке»: обе квитанции, один блок, один статус.
     let seen = Seen {
@@ -357,7 +357,7 @@ async fn cycle_without_rates_goes_to_human() {
     let (_, e, (hash, rc)) = single(&c);
     let mut sc = ctx_of(&e);
     sc.cycle = None;
-    let tr = cycle_steps::trade_request(&req(B1, "TKN", 18));
+    let tr = cycle_steps::trade_request(&c, &req(B1, "TKN", 18));
     let t = swap_rebuild::rebuild(&c, tr, &sc, hash, rc).unwrap();
     let r = cycle_ref::finish(&c, t, Some(&sc));
     assert_eq!(r.unwrap_err().code, ErrorCode::NotApplicable);
@@ -458,7 +458,7 @@ async fn core_closes_cycle_by_found_outcome() {
     let Verdict::NotExecuted(why) = bundle_rebuild::judge(&br, &gone) else {
         panic!("nonce занят не нами — «не исполнено»");
     };
-    let tr = cycle_steps::trade_request(&rq);
+    let tr = cycle_steps::trade_request(&c, &rq);
     let t = bundle_rebuild::not_executed(&c, tr, &sc, &why).unwrap();
     let r = cycle_ref::finish(&c, t, Some(&sc)).unwrap();
     let mut deal = ledger::open(&core, &d, json!({}), Decimal::ZERO, None);

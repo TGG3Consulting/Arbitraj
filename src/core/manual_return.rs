@@ -5,7 +5,8 @@
 //! Кто вызывает: core/commands.rs; api (Core::manual).
 //! От чего зависит: manual.rs, manual_halted.rs (on_hand — реальный баланс), manual_wait.rs (решение 405: ожидание окончания
 //! сделок монеты и список ожиданий экрана), deal.rs, ledger.rs, sell.rs.
-//! Настройки: risk.min_bnb_balance — через native.rs (BNB на DEX — сверх резерва на газ, решение 62).
+//! Настройки: risk.min_bnb_balance — через native.rs (газовая монета на DEX, dex.gas_ticker, — сверх резерва на газ,
+//! решение 62).
 
 use rust_decimal::Decimal;
 

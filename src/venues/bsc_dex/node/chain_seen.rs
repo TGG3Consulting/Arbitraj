@@ -6,6 +6,8 @@
 //! сверка заново (один eth_chainId на узел). Узел другой сети — отказ с точной причиной (до отправки, а не «все каналы
 //! отказали»). Основной узел не ответил — отказ (без подтверждённой сети не подписываем); резервный не ответил — не
 //! мешает (подтверждение придёт позже), его неверная сеть — отказ.
+//! Сверочные вызовы eth_chainId (verify_http, ask) занимают место в очереди темпа узла (node/pace.rs; аудит settle-node
+//! п. 9), остальные вызовы уже идут через неё (rpc.rs pace::run).
 //! Кто вызывает: exec/txs.rs (send_capped), exec/bundle_send.rs (send) — до отправки рядом с SendCfg::read (решение 398);
 //! connection_extra.rs (резервный узел — запоминает ответ «Проверить подключение»).
 //! От чего зависит: ctx.rs (node_url), node/rpc.rs (post), node/jsonrpc.rs, node/failover.rs (имена настроек узлов),
@@ -102,24 +104,34 @@ impl Seen {
 }
 
 /// Проверяет eth_chainId у того URL, которому непосредственно уйдёт запрос. Проверки разных URL независимы.
+/// Аудит settle-node п. 9, 11: сверочный eth_chainId — отдельный вызов узла, занимает место в очереди темпа (node/pace.rs
+/// wait, вес 1); параллельные запросы к неподтверждённой точке ждут одну сверку (single-flight, endpoint_chain.rs gate);
+/// подтверждение держится до ответа другой сети или смены адреса/сети (ключ — адрес и dex.evm_chain_id, не поколение
+/// настроек). Сбой связи сверки — ошибка этого запроса, подтверждение не трогается.
+/// Ошибки: NotConfigured (bsc.node_http_rps), связь, BadResponse — узел другой сети.
 pub async fn verify_http(ctx: &Ctx, url: &str) -> GatewayResult<()> {
-    if let Some(check) = begin(ctx, url, false) {
-        let body = jsonrpc::request(1, "eth_chainId", &json!([]));
-        observed(ctx, url, &body, rpc::SOURCE, Some(check)).await?;
+    let Some(key) = endpoint(ctx, url) else {
+        return Ok(());
+    };
+    if ctx.chains.verified.confirmed(key) {
+        return Ok(());
     }
+    let (gate, _) = ctx.chains.verified.gate(key);
+    let _one = gate.lock().await;
+    // Пока ждали, сверку мог сделать другой запрос.
+    if ctx.chains.verified.confirmed(key) {
+        return Ok(());
+    }
+    let epoch = ctx.chains.verified.epoch(key);
+    super::pace::wait(ctx, 1).await?;
+    let body = jsonrpc::request(1, "eth_chainId", &json!([]));
+    observed(ctx, url, &body, rpc::SOURCE, Some((key, epoch))).await?;
     Ok(())
 }
-pub(in crate::venues::bsc_dex) type Check = (
-    super::endpoint_chain::Endpoint,
-    u64,
-    super::endpoint_chain::Stamp,
-);
-fn begin(ctx: &Ctx, url: &str, refresh: bool) -> Option<Check> {
-    let key = endpoint(ctx, url)?;
-    let settings = ctx.settings.generation();
-    let epoch = ctx.chains.verified.check(key, settings, refresh)?;
-    Some((key, settings, epoch))
-}
+
+/// Сверка, ответ которой подтверждает точку: ключ и эпоха начала.
+type Check = (super::endpoint_chain::Endpoint, u64);
+
 /// Запрошенный оператором/мониторингом eth_chainId обновляет подтверждение по фактически
 /// использованному URL. Для чтения другого метода подтверждение нужно только на холодном пути.
 pub(in crate::venues::bsc_dex) async fn node_post(
@@ -129,15 +141,16 @@ pub(in crate::venues::bsc_dex) async fn node_post(
     source: &str,
 ) -> GatewayResult<String> {
     if body.get("method").and_then(|v| v.as_str()) == Some("eth_chainId") {
-        observed(ctx, url, body, source, watch(ctx, url)).await
+        let check = endpoint(ctx, url).map(|k| (k, ctx.chains.verified.epoch(k)));
+        observed(ctx, url, body, source, check).await
     } else {
         verify_http(ctx, url).await?;
-        let stamp = watch(ctx, url);
-        rpc::post(ctx, url, body, &[], source)
-            .await
-            .inspect_err(|_| failed(ctx, stamp))
+        rpc::post(ctx, url, body, &[], source).await
     }
 }
+
+/// Обмен eth_chainId и итог сверки: та же сеть — подтверждение (если с начала сверки его не снимали — иначе просто
+/// ответ, без ошибки: смена во время сверки основной запрос не валит); другая сеть — подтверждение снято, BadResponse.
 async fn observed(
     ctx: &Ctx,
     url: &str,
@@ -145,46 +158,34 @@ async fn observed(
     source: &str,
     check: Option<Check>,
 ) -> GatewayResult<String> {
-    let exchange = async {
-        let text = rpc::post(ctx, url, body, &[], source).await?;
-        if let Some((key, settings, epoch)) = check {
-            let raw = jsonrpc::parse_text(&text, source, Op::Read)?;
-            let got: U64 = jsonrpc::decode(&raw, source)?;
-            if got.to::<u64>() != key.1 {
-                return Err(ctx.err(
-                    ErrorCode::BadResponse,
-                    format!("Узел вернул chainId {got}, ожидается {}", key.1),
-                ));
-            }
+    let text = rpc::post(ctx, url, body, &[], source).await?;
+    if let Some((key, epoch)) = check {
+        let raw = jsonrpc::parse_text(&text, source, Op::Read).map_err(|e| ctx.tag(e))?;
+        let got: U64 = jsonrpc::decode(&raw, source).map_err(|e| ctx.tag(e))?;
+        let same = if got.to::<u64>() != key.1 {
+            Err(format!("Узел вернул chainId {got}, ожидается {}", key.1))
+        } else {
             chain_id::same_chain(ctx, got.to::<u64>())
-                .map_err(|e| ctx.err(ErrorCode::BadResponse, e))?;
-            if ctx.settings.generation() != settings
-                || !ctx.chains.verified.confirm(key, settings, epoch)
-            {
-                return Err(ctx.err(
-                    ErrorCode::BadResponse,
-                    "Настройки или соединение изменились во время проверки сети HTTP",
-                ));
-            }
+        };
+        if let Err(why) = same {
+            ctx.chains.verified.forget(key);
+            return Err(ctx.err(ErrorCode::BadResponse, why));
         }
-        Ok(text)
-    };
-    exchange.await.inspect_err(|_| failed(ctx, check))
+        ctx.chains.verified.confirm(key, epoch);
+    }
+    Ok(text)
 }
+
+/// Ключ точки: хеш (адрес ‖ dex.evm_chain_id) и ожидаемый chainId (gas_mode::endpoint_chain). None — у площадки нет
+/// профиля сети (BSC): сверки нет.
 fn endpoint(ctx: &Ctx, url: &str) -> Option<super::endpoint_chain::Endpoint> {
     let expected = super::super::send::gas_mode::endpoint_chain(ctx)?;
-    Some((alloy_primitives::keccak256(url.as_bytes()), expected))
+    let want = ctx.chain_id().unwrap_or_default();
+    let mut bytes = url.as_bytes().to_vec();
+    bytes.extend_from_slice(&want.to_be_bytes());
+    Some((alloy_primitives::keccak256(&bytes), expected))
 }
-/// Состояние проверки именно в момент начала запроса.
-pub(in crate::venues::bsc_dex) fn watch(ctx: &Ctx, url: &str) -> Option<Check> {
-    begin(ctx, url, true)
-}
-/// Ошибка задержавшегося запроса не снимает более свежую проверку этого адреса.
-pub(in crate::venues::bsc_dex) fn failed(ctx: &Ctx, check: Option<Check>) {
-    if let Some((key, settings, stamp)) = check {
-        ctx.chains.verified.failed(key, settings, stamp)
-    }
-}
+
 /// Следующая операция на этом endpoint вновь читает фактический eth_chainId.
 pub fn invalidate(ctx: &Ctx, url: &str) {
     if let Some(k) = endpoint(ctx, url) {
@@ -219,6 +220,8 @@ async fn ask(ctx: &Ctx, node: Node) -> GatewayResult<Option<(String, u64)>> {
     };
     let full = ctx.node_url(url, key)?;
     let body = jsonrpc::request(1, "eth_chainId", &json!([]));
+    // Аудит settle-node п. 9: прямой вызов узла (мимо rpc::call) — через очередь темпа.
+    super::pace::wait(ctx, 1).await?;
     let text = node_post(ctx, &full, &body, rpc::SOURCE).await?;
     let raw = jsonrpc::parse_text(&text, rpc::SOURCE, Op::Read)?;
     let got: U64 = jsonrpc::decode(&raw, rpc::SOURCE)?;

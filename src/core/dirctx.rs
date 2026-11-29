@@ -219,6 +219,11 @@ impl DirCtx {
             Some(super::settlement_market::Market::direction(core, dir)?.asset)
         } else {
             if qa != qb {
+                // Живой бот 29.11.2026: у настроенного денежного круга прежний текст вводил в заблуждение — контракт
+                // задан, а величина просто считается не той моделью. Круг — своя причина; иначе — как раньше.
+                if super::settlement_market::mixed(core, dir) {
+                    return Err("для денежного круга контекст обычной сделки не строится — круг считается моделью круга (settlement_model.rs)".into());
+                }
                 return Err("Разные валюты площадок требуют dex.settlement_contract и отдельного маршрута конверсии".into());
             }
             None

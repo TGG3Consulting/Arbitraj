@@ -22,6 +22,12 @@ pub(in crate::core) async fn during<F: Future>(
     qty: Option<Decimal>,
     normal: F,
 ) -> F::Output {
+    // Денежный круг (settlement_market::mixed): подсказка — по модели обычной сделки (CoreCurve), для круга она не
+    // считается — записи подсказок у круга не создаются (profit.rs remember — только ветка обычной сделки), а запись,
+    // оставшаяся от времени, когда направление не было кругом, не применима. Прогрева нет — сразу обычный расчёт.
+    if super::super::settlement_market::mixed(core, d) {
+        return normal.await;
+    }
     let Some((qty, samples)) = qty.and_then(|q| saved(core, d, q).map(|s| (q, s))) else {
         return normal.await;
     };

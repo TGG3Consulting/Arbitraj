@@ -350,6 +350,7 @@ mod settlement_funding;
 mod settlement_history;
 pub mod settlement_limits;
 pub mod settlement_market;
+pub mod settlement_max;
 pub mod settlement_model;
 mod settlement_network;
 pub mod settlement_path;

@@ -3,7 +3,8 @@
 //! settlement_to_trading_test_venue.rs и cash_order_test_venue.rs). Ведёт себя как адаптер биржи по контракту шлюза:
 //! свой ID попытки (как requestId Bybit, withdrawOrderId MEXC) пишется до POST через settlement_intent::before_send,
 //! затем ответ сценария — принят, однозначный отказ (WithdrawRejected), удержание (WithdrawLocked, решение 253),
-//! исход неизвестен (OutcomeUnknown с «чем найти»). Статус вывода и поиск по своему ID — тоже по сценарию.
+//! исход неизвестен (OutcomeUnknown с «чем найти»). Статус вывода и поиск по своему ID — тоже по сценарию (в том числе
+//! найден с окончательным отказом).
 //! Кто вызывает: settlement_steps_tests.rs.
 //! От чего зависит: gateway/contract.rs (Venue), gateway/settlement_intent.rs, core/types.
 use crate::{
@@ -35,6 +36,9 @@ pub(super) enum Later {
     Rejected,
     /// Поиск по своему ID: не найден.
     NotFound,
+    /// Поиск по своему ID: найден с окончательным отказом (WithdrawRejected без «чем найти»: XT FAIL/CANCEL, Gate
+    /// CANCEL/REJECT, Binance status 3).
+    FoundRejected,
 }
 
 pub(super) struct Sender {
@@ -126,6 +130,9 @@ impl Venue for Sender {
         p: &PendingRef,
     ) -> GatewayResult<Option<Transfer>> {
         let id = p.client_id.clone().unwrap_or_default();
+        if *self.later.lock().unwrap() == Later::FoundRejected {
+            return Err(self.err(ErrorCode::WithdrawRejected, "вывод найден: отклонён (FAIL)"));
+        }
         Ok(match *self.later.lock().unwrap() {
             Later::NotFound => None,
             _ => Some(self.transfer(&req, &format!("id-{id}"), TransferStatus::Pending)),

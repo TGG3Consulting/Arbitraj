@@ -110,16 +110,23 @@ pub async fn withdraw(
             if let Some(Outcome::Withdrawal(r)) = result {
                 return Ok(*r);
             }
-            gateway
-                .resolve_withdraw(req.clone(), &lookup)
-                .await?
-                .ok_or_else(|| {
-                    uncertain(
-                        &venue,
-                        "Вывод конверсии зарегистрирован, статус ещё не подтверждён",
-                    )
-                    .pending(lookup)
-                })?
+            // Решение арбитра 29.11.2026: площадка нашла запись вывода по своему ID с окончательным отказом
+            // (WithdrawRejected без «чем найти»: XT FAIL/CANCEL, Gate CANCEL/REJECT, Binance 3) — как отказ POST: запись
+            // в архив попыток (refused), иначе ошибка повторялась на каждом проходе.
+            let found = match gateway.resolve_withdraw(req.clone(), &lookup).await {
+                Err(e) if e.code == ErrorCode::WithdrawRejected && e.pending.is_none() => {
+                    refused(db, &key, &e).await;
+                    return Err(e);
+                }
+                other => other?,
+            };
+            found.ok_or_else(|| {
+                uncertain(
+                    &venue,
+                    "Вывод конверсии зарегистрирован, статус ещё не подтверждён",
+                )
+                .pending(lookup)
+            })?
         }
         None => {
             let sent = log::scope(db, &key, operation, async {

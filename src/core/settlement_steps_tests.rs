@@ -2,7 +2,8 @@
 //! Что делает: прогон денежного шага вывода круга Base (settlement_withdrawal.rs withdraw — общий для вывода монеты
 //! в ноге Return и вывода USDC в ноге Fund, и для обеих сторон всех бирж с кругом) по веткам ответа площадки и с
 //! перезапуском посередине (новое ядро на той же базе ledger.sqlite): принят; однозначный отказ; удержание
-//! (WithdrawLocked); исход неизвестен (вывод не найден / найден); отклонён после принятия. Каждая проверка говорит,
+//! (WithdrawLocked); исход неизвестен (вывод не найден / найден / найден с окончательным отказом); отклонён после
+//! принятия. Каждая проверка говорит,
 //! на каком шаге и что не так. Биржи с кругом (contract.rs supports_settlement_*): binance, bingx, bitget, bybit, gate,
 //! htx, kucoin, mexc, poloniex, xt — для каждой тот же путь ядра (синтетическая биржа по контракту шлюза).
 //! Форма записей конкретных бирж — тесты адаптеров (venues/<биржа>/...).
@@ -216,6 +217,42 @@ async fn rejected_after_acceptance_closes_the_committed_step() {
         assert!(
             live && s.posts.load(Ordering::SeqCst) == 2,
             "{v}: после отказа — одна новая попытка"
+        );
+    }
+}
+
+/// Решение арбитра 29.11.2026: исход POST неизвестен, поиск по своему ID нашёл вывод с окончательным отказом — запись
+/// в архив, как отказ POST; дальше «не ушёл» и одна новая попытка (раньше ошибка повторялась на каждом проходе).
+#[tokio::test]
+async fn unknown_then_found_rejected_closes_the_step() {
+    for v in VENUES {
+        let (d, s) = (
+            dir(),
+            Arc::new(Sender::new(v, Post::Unknown, Later::FoundRejected)),
+        );
+        let (first, live, _) = pass(&d, &s).await;
+        assert!(
+            first.is_err() && live,
+            "{v}: исход неизвестен — запись остаётся"
+        );
+        let (again, live, refused) = pass(&d, &s).await;
+        let code = again.err().map(|e| e.0);
+        assert_eq!(
+            code,
+            Some(ErrorCode::WithdrawRejected),
+            "{v}: найден отказ — ошибка отказа"
+        );
+        assert!(
+            !live && refused,
+            "{v}: найденный отказ — запись в архиве («не ушёл»)"
+        );
+        *s.post.lock().unwrap() = Post::Accepted;
+        let (next, live, _) = pass(&d, &s).await;
+        assert!(next.is_ok() && live, "{v}: после отказа — новая попытка");
+        assert_eq!(
+            s.posts.load(Ordering::SeqCst),
+            2,
+            "{v}: ровно одна новая попытка"
         );
     }
 }

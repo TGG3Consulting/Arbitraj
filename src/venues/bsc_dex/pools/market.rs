@@ -46,9 +46,17 @@ pub async fn subscribe(
     p.tokens.set(&assets);
     let quote = p.ctx.text("venue.quote_asset")?;
     let usdt = p.tokens.usdt(&p.ctx)?;
+    // Монеты своей сети: сеть монеты = dex.chain площадки; без сети (None) — только у площадки сети по умолчанию
+    // (ctx.default_chain: ключ области «DEX» без суффикса), иначе адрес другой сети попал бы в поиск пулов этой.
+    let net = p.ctx.text("dex.chain").ok();
+    let default_net = p.ctx.default_chain().unwrap_or(false);
     let coins: HashMap<Address, String> = assets
         .iter()
         .filter(|a| a.ticker != quote)
+        .filter(|a| match &a.chain {
+            Some(c) => net.as_deref() == Some(c.as_str()),
+            None => default_net,
+        })
         .filter_map(|a| a.contract.map(|c| (c, a.ticker.clone())))
         .collect();
     let per = subs::per_sub(&p.ctx)?;

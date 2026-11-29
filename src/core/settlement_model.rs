@@ -39,9 +39,24 @@ pub async fn evaluate_in(
 /// σ и запас обязательны для входа и исполнения (evaluate, point). Принимает: ядро, направление, объём.
 /// Возвращает: модель с reserve_quote = 0. Ошибки: как у evaluate, кроме «σ ещё не измерена».
 pub async fn signal(core: &Core, d: &Direction, qty: Decimal) -> Result<Model, String> {
-    crate::gateway::quote_stage::settlement_if(true, model(core, d, qty, true, None))
+    crate::gateway::quote_stage::settlement_if(true, model(core, d, qty, true, None, None))
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Проверка выхода после покупки (settlement_cycle.rs): монета уже куплена — `bought` фактически на счёте (за вычетом
+/// комиссии покупки в монете). Живой GPS 29.11.2026: раньше проверка звала evaluate(bought) — модель входа «покупала»
+/// купленное заново: второй раз вычитала комиссию покупки в монете (held = qty − coin_fee) и требовала стакана покупки
+/// на весь объём, коридора цены и пределов ордера покупки — выход занижался, отказ мог быть ложным. Теперь продаётся
+/// ровно `bought`; цена покупки по стакану — только для единиц (резерв, курсы), без отказов стороны покупки.
+/// Принимает: ядро, направление, купленное количество. Ошибки: как у evaluate, кроме проверок стороны покупки.
+pub async fn after_buy(core: &Core, d: &Direction, bought: Decimal) -> Result<Model, String> {
+    crate::gateway::quote_stage::settlement_if(
+        true,
+        model(core, d, bought, false, None, Some(bought)),
+    )
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Объём для подбора (settlement_entry.rs CashCurve) с пределами предпроверки (None — без них).
@@ -51,15 +66,17 @@ pub(super) async fn point_in(
     qty: Decimal,
     lim: Option<&super::settlement_limits::Limits>,
 ) -> Result<Model, super::size::Fail> {
-    crate::gateway::quote_stage::settlement_if(true, model(core, d, qty, false, lim)).await
+    crate::gateway::quote_stage::settlement_if(true, model(core, d, qty, false, lim, None)).await
 }
-/// signal = true — ранний сигнал: контекст без σ (dirctx.rs for_settlement_signal), запас 0.
+/// signal = true — ранний сигнал: контекст без σ (dirctx.rs for_settlement_signal), запас 0. held = Some — монета уже
+/// куплена (after_buy): продаётся ровно held, проверки стороны покупки не применяются.
 async fn model(
     core: &Core,
     d: &Direction,
     qty: Decimal,
     signal: bool,
     lim: Option<&super::settlement_limits::Limits>,
+    bought: Option<Decimal>,
 ) -> Result<Model, super::size::Fail> {
     use super::size::Fail;
     let market = super::settlement_market::Market::direction(core, d)?;
@@ -107,15 +124,25 @@ async fn model(
     market.token_network(core, &d.asset, !funding)?;
     let src = Live { core, src: None };
     let qa = src.quote(d, false, qty).await?;
-    if qa.fillable_qty < qty {
-        return Err(Fail::TooLarge(
-            "Покупка основного токена не покрыта ликвидностью".into(),
-        ));
-    }
-    let worst = src.worst(d, false, qty, qa.avg_price)?;
-    super::costs_quote::order_limits(&d.buy_on.0, cx.pair_a.as_ref(), qty, worst)?;
-    super::price_band::check(&d.buy_on.0, cx.band_a.as_deref(), Side::Buy, worst)?;
-    let held = qty - super::costs_exit::coin_fee(&qa.costs, &d.asset.ticker);
+    let worst = if bought.is_some() {
+        // Покупка уже исполнена: сторона покупки только даёт единицы цены, отказов по ней нет.
+        src.worst(d, false, qty, qa.avg_price)
+            .unwrap_or(qa.avg_price)
+    } else {
+        if qa.fillable_qty < qty {
+            return Err(Fail::TooLarge(
+                "Покупка основного токена не покрыта ликвидностью".into(),
+            ));
+        }
+        let worst = src.worst(d, false, qty, qa.avg_price)?;
+        super::costs_quote::order_limits(&d.buy_on.0, cx.pair_a.as_ref(), qty, worst)?;
+        super::price_band::check(&d.buy_on.0, cx.band_a.as_deref(), Side::Buy, worst)?;
+        worst
+    };
+    let held = match bought {
+        Some(b) => b,
+        None => qty - super::costs_exit::coin_fee(&qa.costs, &d.asset.ticker),
+    };
     let lines = qa.costs.iter().cloned().map(|c| (c, "A")).collect();
     let exit = super::costs_exit::quantities(&cx, &src, held, lines, None).await?;
     let dex_order = if funding { &qa } else { &exit.qb };

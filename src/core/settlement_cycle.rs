@@ -108,7 +108,7 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
     .map_err(|e| e.message)?
     .is_none()
     {
-        let exit = super::settlement_model::evaluate(core, d, bought).await?;
+        let exit = super::settlement_model::after_buy(core, d, bought).await?;
         if exit.sell_limit < p.sell_limit
             || exit.proceeds_quote - exit.other_costs_quote - exit.reserve_quote < deal.invested
         {

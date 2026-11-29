@@ -12,6 +12,7 @@
 //! - Universal Router (exec/swap_v4.rs): SETTLE_ALL / TAKE_ALL получают адрес токена ордера (обёртку), а не
 //!   address(0); exec/native.rs `pool_ok` / `adapt` пускают нативную монету (value + WRAP_ETH / UNWRAP_WETH) только
 //!   через V2 / V3 (решение 62).
+//!
 //! Что нужно для поддержки — docs/TASKS.md, T-NET-NATIVE-POOL.
 //!
 //! Нативная валюта в V4 — address(0): v4-core src/types/Currency.sol (`CurrencyLibrary.ADDRESS_ZERO`, isAddressZero),

@@ -267,3 +267,24 @@ fn relevant_pairs_only() {
     }
     assert_eq!(d.relevant().len(), 6);
 }
+
+/// settle-base-discovery п. 1: «исчерпан счёт вызовов» отличается от отказа по частоте — по тем же публичным примерам
+/// ответов, что и quota_reason_is_taken_only_from_recognised_fields (docs/notes/index-quota-reason-2026-11-23.md);
+/// текст ответа 10006 — как в журнале живого бота Base 29.11.2026 («код поставщика 10006, исчерпан лимит 10000 вызовов»).
+#[test]
+fn spent_calls_stop_the_pass_but_rate_limit_does_not() {
+    use arb::venues::bsc_dex::directory::due::calls_spent;
+    let spent = r#"{"status":{"error_code":10006,"error_message":"You've reached 10,000 calls limit. private-value"}}"#;
+    let rate = r#"{"status":{"error_code":429,"error_message":"You've exceeded the Rate Limit. private-value"}}"#;
+    assert!(gt_parse::calls_limit(spent));
+    assert!(!gt_parse::calls_limit(rate));
+    assert!(!gt_parse::calls_limit(
+        r#"{"errors":[{"status":"429","title":"Rate limit exceeded"}]}"#
+    ));
+    assert!(!gt_parse::calls_limit("<html>private-value</html>"));
+    let e = answer(429, 1, spent, "/networks/base/tokens/0x1/pools").unwrap_err();
+    assert!(calls_spent(&e), "{}", e.message);
+    assert!(!calls_spent(&answer(429, 1, rate, "/x").unwrap_err()));
+    // Не 429 с тем же текстом — не «превышен лимит»: проход не останавливается.
+    assert!(!calls_spent(&answer(503, 1, spent, "/x").unwrap_err()));
+}

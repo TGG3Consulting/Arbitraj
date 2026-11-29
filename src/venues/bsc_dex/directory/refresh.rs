@@ -12,12 +12,17 @@
 //! от индексатора, до проверки его настроек (restore_factory, аудит settle-node п. 2).
 //! С2 (ревью 28.11.2026): конец прохода и отправленные монеты — в счёт первого прохода справочника (boot.rs).
 //! Пачка изменений index.* — один проход (решение 279: Watch::next_batch).
+//! settle-base-discovery п. 1 (журнал Base 29.11.2026: «спрошено монет 0, ошибок 57 … код поставщика 10006, исчерпан
+//! лимит 10000 вызовов»): счёт вызовов поставщика исчерпан (due::calls_spent) — проход останавливается на первом таком
+//! отказе (монеты или списка DEX), остальные монеты не спрашиваются (срок прежний — следующий проход начнёт с них),
+//! повтор через index.error_retry_s. Неудачный список DEX — тоже повтор через index.error_retry_s, а не index.refresh_s.
+//! Отказ по частоте (429 без исчерпания счёта) — как раньше: правило шлюза в limit.rs, проход продолжается.
 //! Решение 449: разблокировка или изменение секретов (secrets::vault::changes) — тоже проход сразу (раньше после ошибки
 //! «Секреты не разблокированы» следующий проход был только через index.refresh_s, у Тиграна — 30 ч, или по изменению
 //! index.*); проход, остановленный этой ошибкой, не считает список DEX и монету спрошенными — запроса не было.
 //! Кто вызывает: pools/market.rs (задача подписки; при новой подписке прерывается); pools/index.rs begin (prepare,
-//! restore, restore_factory).
-//! От чего зависит: ctx.rs, directory/{fetch,gt_http,store,mod}.rs, settings/live.rs.
+//! restore, restore_factory — реэкспорт из restore.rs).
+//! От чего зависит: ctx.rs, directory/{due,fetch,gt_http,store,restore,mod}.rs, settings/live.rs.
 //! Настройки: index.refresh_s, index.error_retry_s, index.pages_per_token, index.page_size [bsc_dex]; через вызываемые — index.*.
 //!
 //! Эндпоинты: GET /networks/{network}/tokens/{address}/pools?page=N&include=base_token,quote_token,dex
@@ -38,6 +43,9 @@ use crate::storage::journal::Level;
 use super::super::ctx::Ctx;
 use super::gt_http;
 use super::{due, fetch, store};
+
+// Вынесено в restore.rs (ориентир 200 строк); путь refresh::* у вызывающих (pools/index.rs) прежний.
+pub use super::restore::{prepare, restore, restore_factory};
 
 /// Работает, пока жива подписка. Принимает: окружение, монеты (адрес → тикер), встречные токены (USDT и
 /// промежуточные), канал «монета обновлена» (None — никто не слушает). Ошибок не возвращает: всё — в журнал и в
@@ -116,15 +124,36 @@ async fn pass(
     }
     let now = Utc::now();
     if ctx.index.with(|s| {
+        let dex_gap = if s.dexes_failed { err_every } else { every };
         s.dexes_tried
             .or(s.dexes_at)
-            .is_none_or(|at| at + every <= now)
+            .is_none_or(|at| at + dex_gap <= now)
     }) {
         let was = ctx.index.with(|s| s.dexes_tried.replace(now));
-        if let Err(e) = fetch::dexes(ctx, &net).await {
-            // Решение 449: остановка (секреты, настройка) — запроса не было, срок DEX прежний.
-            ctx.index.with(|s| s.dexes_tried = was);
-            return Err(e);
+        match fetch::dexes(ctx, &net).await {
+            // Неудача (404, сбой, разбор; уже в журнале) — повтор через index.error_retry_s (due.rs next_due).
+            Ok(got) => ctx.index.with(|s| s.dexes_failed = !got),
+            Err(e) if due::stops(&e) => {
+                // Решение 449: остановка (секреты, настройка) — запроса не было, срок DEX прежний.
+                ctx.index.with(|s| s.dexes_tried = was);
+                return Err(e);
+            }
+            // Исчерпан счёт вызовов поставщика: проход не продолжается (монеты получили бы тот же отказ).
+            Err(e) if due::calls_spent(&e) => {
+                ctx.index.with(|s| s.dexes_failed = true);
+                let msg = format!(
+                    "Список DEX: {}{}",
+                    e.message,
+                    due::spent_tail(err_every, None)
+                );
+                ctx.log(Level::Warn, "dex.index", msg, None).await;
+                return Ok(due::to_wait(err_every));
+            }
+            Err(e) => {
+                ctx.index.with(|s| s.dexes_failed = true);
+                let msg = format!("Список DEX: {}", e.message);
+                ctx.log(Level::Warn, "dex.index", msg, None).await;
+            }
         }
     }
     let mut due: Vec<(Option<chrono::DateTime<Utc>>, Address)> = ctx.index.with(|s| {
@@ -139,7 +168,10 @@ async fn pass(
             .collect()
     });
     due.sort();
+    let total = due.len();
     let (mut ok, mut failed, mut first_err) = (0, 0, None);
+    // settle-base-discovery п. 1: исчерпан счёт вызовов поставщика — сколько монет прохода осталось не спрошенными.
+    let mut spent: Option<usize> = None;
     for (_, token) in due {
         let at = Utc::now();
         let was = ctx
@@ -177,9 +209,17 @@ async fn pass(
             }
             Err(e) => {
                 failed += 1;
+                let quota = due::calls_spent(&e);
                 first_err.get_or_insert_with(|| e.message.clone());
                 ctx.index
                     .with(|s| s.tokens.entry(token).or_default().error = Some(e.message));
+                // Счёт вызовов поставщика исчерпан: остальные монеты получили бы тот же отказ (успешный ответ —
+                // единственное, что расходует счёт, — невозможен). Их срок не трогается — следующий проход начнёт с них
+                // (сортировка по давности), эта монета — в конце очереди.
+                if quota {
+                    spent = Some(total - ok - failed);
+                    break;
+                }
             }
         }
     }
@@ -187,61 +227,12 @@ async fn pass(
         let tail = first_err
             .map(|e| format!(" (первая: {e})"))
             .unwrap_or_default();
-        let msg = format!("Справочник пулов: спрошено монет {ok}, ошибок {failed}{tail}");
+        let stop = spent.map_or(String::new(), |left| due::spent_tail(err_every, Some(left)));
+        let msg = format!("Справочник пулов: спрошено монет {ok}, ошибок {failed}{tail}{stop}");
         ctx.log(Level::Info, "dex.index", msg, None).await;
     }
-    Ok(due::next_due(ctx, every, &gap))
-}
-
-/// Монеты и встречные токены подписки — в состояние справочника (лишние монеты убираются). Ошибок нет.
-pub fn prepare(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: HashSet<Address>) {
-    ctx.index.with(|s| {
-        s.quotes = quotes;
-        s.tokens.retain(|a, _| coins.contains_key(a));
-        for (a, t) in coins {
-            s.tokens.entry(*a).or_default().ticker = t.clone();
-        }
-    });
-}
-
-/// Сохранённое в SQLite — в память (только монеты подписки). Ошибки: Internal.
-pub async fn restore(ctx: &Ctx, net: &str, coins: &HashMap<Address, String>) -> GatewayResult<()> {
-    let tokens = store::load_tokens(ctx, net).await?;
-    let dexes = store::load_dexes(ctx, net).await?;
-    ctx.index.with(|s| {
-        s.tokens.retain(|a, _| coins.contains_key(a));
-        for (a, mut t) in tokens.into_iter().filter(|(a, _)| coins.contains_key(a)) {
-            t.ticker = coins[&a].clone();
-            s.tokens.insert(a, t);
-        }
-        if let Some((at, list)) = dexes {
-            (s.dexes_at, s.dexes) = (Some(at), list);
-        }
-    });
-    Ok(())
-}
-
-/// Аудит settle-node п. 2: пулы, найденные фабриками до перезапуска (Б4, store_factory.rs), — в справочник при старте
-/// подписки отдельно от индексатора и до проверки его настроек (pools/index.rs begin): не задана хоть одна index.* —
-/// пулы фабрик всё равно восстанавливаются и идут на стартовую проверку на узле. Принимает: окружение, монеты подписки.
-/// Возвращает: сколько восстановлено (ошибка SQLite — в журнал, 0). Ошибок нет.
-pub async fn restore_factory(ctx: &Ctx, coins: &HashMap<Address, String>) -> usize {
-    match super::store_factory::restore(ctx, coins).await {
-        Ok(0) => 0,
-        Ok(n) => {
-            let msg = format!(
-                "Справочник пулов: из SQLite восстановлено пулов поиска по фабрикам {n} — проверка на узле"
-            );
-            ctx.log(Level::Info, "dex.index", msg, None).await;
-            n
-        }
-        Err(e) => {
-            let msg = format!(
-                "Справочник пулов: пулы поиска по фабрикам не восстановлены: {}",
-                e.message
-            );
-            ctx.log(Level::Warn, "dex.index", msg, None).await;
-            0
-        }
+    if spent.is_some() {
+        return Ok(due::to_wait(err_every));
     }
+    Ok(due::next_due(ctx, every, err_every, &gap))
 }

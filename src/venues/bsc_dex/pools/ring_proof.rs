@@ -235,6 +235,12 @@ impl Market {
                 "Ring: код, реестр, исходный токен или decimals расходятся".into(),
             );
         }
+        // Комиссия пары — из dex.v2_fee_pct DEX (как у прочих пар V2 без своей комиссии; quote/pool_quote.rs
+        // v2_fee_pct), не зашитое число: Found.fee_pips в миллионных долях.
+        let fee_pips = match fee_pips(ctx, c.family.id) {
+            Ok(p) => p,
+            Err(why) => return Verdict::Failed(why),
+        };
         if ctx.settings.generation() != initial.0
             || ctx.int("dex.evm_chain_id").ok() != Some(initial.1)
         {
@@ -256,7 +262,7 @@ impl Market {
             token0: self.assets[0],
             token1: self.assets[1],
             coin: c.coin,
-            fee_pips: Some(3000),
+            fee_pips: Some(fee_pips),
             tick_spacing: None,
             bin_step: None,
             key: None,
@@ -382,10 +388,18 @@ pub(super) async fn verify(
     if indices.is_empty() {
         return;
     }
-    let initial = (
-        ctx.settings.generation(),
-        ctx.int("dex.evm_chain_id").unwrap_or(0),
-    );
+    // Сеть площадки — до сетевых вызовов: без dex.evm_chain_id (или не по профилю сети) — причина с именем
+    // настройки (node/chain_id.rs), а не «настройки изменились во время проверки» на каждой котировке.
+    let chain = match crate::venues::bsc_dex::node::chain_id::chain_id(ctx) {
+        Ok(c) => c,
+        Err(e) => {
+            for &i in indices {
+                out[i] = Some(Verdict::Failed(format!("Ring: {}", e.message)));
+            }
+            return;
+        }
+    };
+    let initial = (ctx.settings.generation(), chain);
     let head = rpc::call::<Anchor>(ctx, "eth_getBlockByNumber", json!(["latest", false])).await;
     let tag = head
         .as_ref()
@@ -572,4 +586,20 @@ fn ring_failed_amount_or_funding_is_not_a_pool_ban() {
     assert_eq!(mixed["cases"][1]["status"], "both_swaps");
     assert_eq!(mixed["cases"][1]["input_raw"], "2");
     assert_eq!(mixed["cases"][1]["out_raw"], "1");
+}
+
+/// Комиссия пары Ring в миллионных долях из dex.v2_fee_pct DEX (проценты: 0.3 → 3000). Принимает: окружение, id DEX.
+/// Ошибка — текст (не задана; вне 0–100% или не в целых миллионных долях).
+fn fee_pips(ctx: &Ctx, id: &str) -> Result<u32, String> {
+    use rust_decimal::prelude::ToPrimitive;
+    let pct = ctx
+        .dex_dec("dex.v2_fee_pct", id)
+        .map_err(|e| format!("Ring: {}", e.message))?;
+    let pips = pct * rust_decimal::Decimal::from(10_000u32);
+    match pips.to_u32() {
+        Some(p) if pips.fract().is_zero() && p < 1_000_000 => Ok(p),
+        _ => Err(format!(
+            "Ring: dex.v2_fee_pct {pct}% — не в целых миллионных долях или не меньше 100%"
+        )),
+    }
 }

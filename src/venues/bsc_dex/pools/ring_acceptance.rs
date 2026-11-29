@@ -182,6 +182,8 @@ pub(super) fn lookup(
     id: &'static str,
     pool: Address,
 ) -> GatewayResult<(Layout, Option<Anchor>)> {
+    // Без сети площадки — причина с именем dex.evm_chain_id (node/chain_id.rs), а не «пара не проверена».
+    crate::venues::bsc_dex::node::chain_id::chain_id(ctx)?;
     let layout = ring::active(ctx, id)?;
     let map = ctx
         .evm_chain

@@ -103,7 +103,7 @@ impl Native {
         Ok(Some(BalanceChange {
             venue: ctx.venue(),
             asset: Asset {
-                chain: None,
+                chain: ctx.asset_chain(),
                 ticker,
                 contract: Some(w),
             },

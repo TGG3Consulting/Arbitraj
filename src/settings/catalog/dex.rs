@@ -291,6 +291,7 @@ pub static DEX: &[SettingDef] = &[
     d("Hanji", "hanji.markets", K::TextList, L::None, "адреса", V, "Разрешённые оператором прокси Hanji из активного реестра Base.").optional().dex_venue(),
     d("Hanji", "hanji.registry_refresh_s", K::Integer, L::Positive, "с", V, "Срок до повторной загрузки реестра рынков Hanji. Стаканы загружаются на новых блоках.").optional().dex_venue(),
     d("Hanji", "hanji.quote_budget_ms", K::Integer, L::Positive, "мс", V, "Лимит времени финальной симуляции Hanji при выборе с другими площадками.").optional().dex_venue(),
+    d("Hanji", "hanji.book_max_age_ms", K::Integer, L::Positive, "мс", V, "Срок свежести книги Hanji: книга годна, пока время её блока + этот срок впереди часов сервера; тот же срок — предел чтения реестра и книг на новой голове. Время блока Base отстаёт от часов сервера на 0–2 с, поэтому срок больше интервала блока Base плюс время чтения. Не задана — книги Hanji не публикуются, котировок Hanji нет").optional().dex_venue(),
     d("Hanji", "hanji.gas_budget_native", K::Decimal, L::Positive, "ETH", V, "Верхняя сумма общей комиссии Hanji на Base с публикацией данных и операторской комиссией.").optional().dex_venue(),
     d("PancakeSwap X", "pancakex.trading", K::Bool, L::None, "да/нет", V, "Разрешение владельца подписывать и однократно публиковать свой Dutch-ордер.").optional().dex_venue(),
     d("PancakeSwap X", "pancakex.contracts", K::TextList, L::None, "роли", V, "Касса, домен Permit2 и реализации двух форм аукциона.").optional().dex_venue(),

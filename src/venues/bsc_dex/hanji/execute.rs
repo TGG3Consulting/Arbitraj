@@ -4,6 +4,7 @@ use super::{
     recovery,
     wire::{self, Proof},
 };
+use crate::settings::evm_profiles::BASE_MAINNET;
 use crate::{
     core::types::{SendMethod, Side, TradeRequest, TradeResult},
     gateway::{
@@ -36,7 +37,7 @@ pub(super) fn key(p: &Parts, r: &TradeRequest) -> GatewayResult<String> {
             "Для Hanji требуются сеть Base, ID сделки, счёт и контракты токенов",
         )
     };
-    if ctx.chain_id() != Some(8453)
+    if ctx.chain_id() != Some(BASE_MAINNET)
         || r.deal_id.is_empty()
         || r.asset.contract.is_none()
         || r.venue != ctx.venue()
@@ -49,7 +50,7 @@ pub(super) fn key(p: &Parts, r: &TradeRequest) -> GatewayResult<String> {
             "hanji/{}",
             keccak256(
                 json!([
-                    8453,
+                    BASE_MAINNET,
                     ctx.place.id,
                     account,
                     r.asset.contract,
@@ -72,7 +73,7 @@ pub(in crate::venues::bsc_dex) fn marker(
     SIGNING
         .try_with(|(m, c, cost)| {
             let allowed = ctx.settings.list("hanji.markets", ctx.at()).ok();
-            if ctx.chain_id() != Some(8453)
+            if ctx.chain_id() != Some(BASE_MAINNET)
                 || !ctx.flag("hanji.trading").unwrap_or(false)
                 || ctx.addr("hanji.executor").ok() != Some(m.order.executor)
                 || ctx.dec("hanji.gas_budget_native").ok() != Some(c.gas)
@@ -110,7 +111,7 @@ pub(in crate::venues::bsc_dex) async fn prior(
     p: &Parts,
     r: &TradeRequest,
 ) -> GatewayResult<Option<TradeResult>> {
-    if p.ctx.chain_id() != Some(8453)
+    if p.ctx.chain_id() != Some(BASE_MAINNET)
         || intent::active()
         || r.deal_id.is_empty()
         || r.asset.contract.is_none()

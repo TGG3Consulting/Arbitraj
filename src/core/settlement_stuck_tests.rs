@@ -60,10 +60,10 @@ async fn retries_left_keep_cycle_unless_marked() {
     let core = core().await;
     let p = mandate();
     let mut deal = bought(&core, &p).await;
-    assert!(!super::settlement_stuck::take(&core, &mut deal, &p, "x", false).await);
+    assert!(!super::settlement_stuck::take(&core, &mut deal, &p, "x", (false, false)).await);
     assert_eq!(deal.step, Step::Transfer);
     super::settlement_stuck::mark(&mut deal, "выход невыгоден");
-    assert!(super::settlement_stuck::take(&core, &mut deal, &p, "x", false).await);
+    assert!(super::settlement_stuck::take(&core, &mut deal, &p, "x", (false, false)).await);
     assert_eq!(deal.step, Step::Closed);
 }
 

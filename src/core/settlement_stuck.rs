@@ -9,10 +9,11 @@
 //!    (итог ≥ 0 — продажа, иначе порог stuck.relay_max_loss_pct, иначе алерт с кнопками «Продать сейчас», «Продать и
 //!    перегнать», «Беру на себя»; монет нет — остановка). Сразу — если проход сам отметил безнадёжность (FLAG: выход
 //!    после покупки невыгоден; вывод отказан площадкой), иначе — когда повторы usdt.return_* исчерпаны или не заданы;
-//! 2) любое другое состояние (вывод в пути или с неизвестным исходом, денежная нога) после исчерпания повторов —
-//!    остановка Step::Halted с причиной, как обычная сделка с неизвестным исходом (executor.rs unknown): экран «Ручное
-//!    управление» (остановленные, решение 100), Telegram (deal_closed), исполнитель круга её больше не ведёт — двойного
-//!    вывода/продажи нет; после перезапуска settlement_resume её не возобновляет (не открыта).
+//! 2) любое другое состояние (вывод в пути или с неизвестным исходом, сверка денежной ноги не сошлась) после исчерпания
+//!    повторов — правило арбитра 29.11.2026: ждать без предела с заметкой (строка журнала на проход, одно извещение
+//!    Telegram risk.stop, строка хронологии); повтор не задан — остановка Step::Halted с причиной (экран «Ручное
+//!    управление», остановленные, решение 100; Telegram deal_closed), исполнитель её больше не ведёт, после
+//!    перезапуска settlement_resume её не возобновляет (не открыта).
 //!
 //! Кто вызывает: settlement_run.rs (follow — отказ прохода), settlement_cycle.rs (mark — проход отметил безнадёжность).
 //! От чего зависит: settlement_rest.rs (split), settlement_effect.rs (previous_withdrawal), relay_here.rs, ledger.rs.
@@ -58,40 +59,69 @@ async fn coin_at_buy(core: &Core, deal: &Deal, p: &Mandate) -> Result<bool, Stri
 }
 
 /// Что делает: решает судьбу сделки после отказа прохода (шапка). Принимает: ядро, сделку, поручение, причину отказа,
-/// исчерпаны ли повторы (или не заданы). Возвращает: true — сделка передана (позиция застрявшей монеты или
-/// остановка), исполнитель круга заканчивает; false — повторять дальше. Ошибок нет.
+/// исчерпаны ли повторы, можно ли ждать дальше (задан повтор usdt.return_retry_s > 0 — вызывающий спит по нему).
+/// Возвращает: true — сделка передана (позиция застрявшей монеты или остановка), исполнитель круга заканчивает;
+/// false — повторять дальше. Правило арбитра 29.11.2026: исход неизвестен (вывод в пути, сверка не сошлась) — ждать без
+/// предела с заметкой (строка журнала на каждый проход и одно извещение Telegram), а не останавливать. Ошибок нет.
 pub(super) async fn take(
     core: &Core,
     deal: &mut Deal,
     p: &Mandate,
     reason: &str,
-    exhausted: bool,
+    (exhausted, can_wait): (bool, bool),
 ) -> bool {
     let marked = deal.plan.get(FLAG).is_some();
     if !marked && !exhausted {
         return false;
     }
-    match coin_at_buy(core, deal, p).await {
-        Ok(true) => {
-            hand_off(core, deal, reason).await;
-            true
-        }
-        Ok(false) if !exhausted => false,
-        Ok(false) => {
-            halt(core, deal, reason).await;
-            true
-        }
-        Err(e) if exhausted => {
-            halt(
-                core,
-                deal,
-                &format!("{reason}; журнал шагов не прочитан: {e}"),
-            )
-            .await;
-            true
-        }
-        Err(_) => false,
+    let clean = coin_at_buy(core, deal, p).await;
+    if let Ok(true) = clean {
+        hand_off(core, deal, reason).await;
+        return true;
     }
+    if !exhausted {
+        return false;
+    }
+    let reason = match clean {
+        Err(e) => format!("{reason}; журнал шагов не прочитан: {e}"),
+        Ok(_) => reason.to_owned(),
+    };
+    if !can_wait {
+        // Повтора нет — ждать не по чему (настройка не задана): остановка с причиной, решает человек.
+        halt(core, deal, &reason).await;
+        return true;
+    }
+    wait_note(core, deal, p, &reason).await;
+    false
+}
+
+/// Ключ плана: извещение «ждём» уже отправлено (одно на сделку).
+const TOLD: &str = "settlement_wait_told";
+
+/// Что делает: заметка ожидания — строка журнала core.settlement_pending на каждый проход, первый раз — извещение
+/// Telegram (risk.stop) с причиной и строка хронологии. Принимает: ядро, сделку, поручение, причину. Ошибок нет.
+async fn wait_note(core: &Core, deal: &mut Deal, p: &Mandate, reason: &str) {
+    let text = format!(
+        "{}: денежный круг ждёт ({reason}) — повторы исчерпаны, исход шага неизвестен; ждём дальше",
+        deal.id
+    );
+    let deps = &core.inner.deps;
+    let venue = Some(p.market.cex.0.as_str());
+    deps.log(
+        crate::storage::journal::Level::Warn,
+        "core.settlement_pending",
+        venue,
+        &text,
+        None,
+    )
+    .await;
+    if deal.plan.get(TOLD).is_some() {
+        return;
+    }
+    deal.plan[TOLD] = serde_json::Value::Bool(true);
+    deal.note(text.clone());
+    let _ = super::settlement_cycle::save(core, deal).await;
+    deps.notify("risk.stop", venue, &text).await;
 }
 
 /// Что делает: остановка с причиной (п. 2 шапки). Принимает: ядро, сделку, причину. Ошибок нет.

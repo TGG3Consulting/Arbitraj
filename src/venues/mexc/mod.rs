@@ -302,8 +302,15 @@ impl Venue for Mexc {
         deposit_addr::deposit_address(ctx, addrs, nets, &self.symbols, asset, network).await
     }
 
+    /// Наружу — сеть кодом справочника (netWork), как CoinNetworkInfo.network: запись истории депозитов несёт отображаемое
+    /// имя (Networks::code_of). Имя не известно — как в записи. Сеть депозита сверяет только круг Base
+    /// (core/settlement_transfer.rs verified).
     async fn deposit_status(&self, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer> {
-        deposits::deposit_status(&self.ctx, asset, tx_hash).await
+        let mut t = deposits::deposit_status(&self.ctx, asset, tx_hash).await?;
+        if let Some(code) = self.nets.code_of(&asset.ticker, &t.network) {
+            t.network = code;
+        }
+        Ok(t)
     }
 
     /// Решение 226: делистинги — признаки риска делистинга пар GET /api/v3/exchangeInfo (st, status, tradeSideType;

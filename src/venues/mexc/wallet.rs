@@ -56,6 +56,19 @@ impl Networks {
         m.get(&(ticker.to_string(), code.to_string())).cloned()
     }
 
+    /// Код сети (netWork) монеты по отображаемому имени (network). История депозитов MEXC отдаёт в поле network
+    /// отображаемое имя (запись OWL 2026-11: «BNB Smart Chain(BEP20)» при коде «BSC», venues/mexc/history_coin_tests.rs),
+    /// а справочник ядра — код. None — имя не известно или ему соответствует не один код. Ошибок нет.
+    pub fn code_of(&self, ticker: &str, display: &str) -> Option<String> {
+        let m = self.names.read().unwrap_or_else(|p| p.into_inner());
+        let mut codes = m
+            .iter()
+            .filter(|((t, _), d)| t == ticker && d.as_str() == display)
+            .map(|((_, c), _)| c.clone());
+        let first = codes.next()?;
+        codes.next().is_none().then_some(first)
+    }
+
     /// Только уже полученный config/getall, без сетевого вызова при удержании или повторе статуса.
     pub(super) fn history(&self) -> Option<Arc<super::history_coin::HistoryCoins>> {
         self.cache

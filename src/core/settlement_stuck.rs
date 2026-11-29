@@ -13,6 +13,7 @@
 //!    остановка Step::Halted с причиной, как обычная сделка с неизвестным исходом (executor.rs unknown): экран «Ручное
 //!    управление» (остановленные, решение 100), Telegram (deal_closed), исполнитель круга её больше не ведёт — двойного
 //!    вывода/продажи нет; после перезапуска settlement_resume её не возобновляет (не открыта).
+//!
 //! Кто вызывает: settlement_run.rs (follow — отказ прохода), settlement_cycle.rs (mark — проход отметил безнадёжность).
 //! От чего зависит: settlement_rest.rs (split), settlement_effect.rs (previous_withdrawal), relay_here.rs, ledger.rs.
 //! Настройки: нет своих (повторы — usdt.return_retry_s / usdt.return_retries_max у вызывающего; продажа здесь —

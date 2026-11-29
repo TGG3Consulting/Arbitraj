@@ -6,7 +6,7 @@
 //! (их глубина в USD зависит от курса X; кривая — из памяти, решение 307). publish собирает новый Graph: топ
 //! пересчитывается только у помеченных пар, остальное — клоны Arc готовых рёбер (O(E), без обхода N пулов реестра).
 //! Тот же тип — у сборки с нуля (graph_full.rs): карта, где каждый пул оценён по снимку реестра.
-//! Порядок топа: больше сверенных с квотером сторон (Rec.verified, pools/quoter_marks.rs), затем ранг по убыванию, ничья — по ссылке пула (depth_book::label) — детерминированно (у build ничья — в порядке
+//! Порядок топа: допущенная глубина (Rec.usable — глубина сверенных с квотером сторон, pools/quoter_marks.rs), затем ранг по убыванию, ничья — по ссылке пула (depth_book::label) — детерминированно (у build ничья — в порядке
 //! обхода HashMap; в новом режиме сравнение карт множествами требует детерминизма).
 //! picture — картина «пара → [(пул, ранг)]» для сверки (graph_diff.rs).
 //! Кто вызывает: graph_round.rs, graph_full.rs, graph_owner.rs.
@@ -128,7 +128,7 @@ impl Work {
     pub fn refresh(&mut self, per_edge: usize) -> usize {
         let dirty: Vec<Pair> = self.dirty.drain().collect();
         for pair in &dirty {
-            let mut list: Vec<(u8, Decimal, String, Arc<Edge>)> = self
+            let mut list: Vec<(Decimal, Decimal, String, Arc<Edge>)> = self
                 .pairs
                 .get(pair)
                 .into_iter()
@@ -136,10 +136,10 @@ impl Work {
                 .filter_map(|r| {
                     let rec = self.recs.get(r)?;
                     let (rank, edge) = rec.cand.clone()?;
-                    Some((rec.verified, rank, label(r), edge))
+                    Some((rec.usable, rank, label(r), edge))
                 })
                 .collect();
-            // Сверенные с квотером стороны — раньше (pools/quoter_marks.rs), затем ранг, затем ссылка.
+            // Глубже по сверенным с квотером сторонам — раньше (pools/quoter_marks.rs usable), затем ранг, затем ссылка.
             list.sort_by(|x, y| {
                 y.0.cmp(&x.0)
                     .then_with(|| y.1.cmp(&x.1))

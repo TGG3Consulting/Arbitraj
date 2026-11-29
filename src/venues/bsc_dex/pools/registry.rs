@@ -377,6 +377,12 @@ impl Registry {
         self.read().values().cloned().collect()
     }
 
+    /// Записи, для которых `keep` — да, без копирования (Arc); проход под чтением реестра, копируются только отобранные
+    /// (per_block_integral.rs — пулы лёгкого чтения комиссии на голове). Ошибок нет.
+    pub fn matching(&self, keep: impl Fn(&Entry) -> bool) -> Vec<Arc<Entry>> {
+        self.read().values().filter(|e| keep(e)).cloned().collect()
+    }
+
     /// Ссылки на все пулы. Ошибок нет.
     pub fn refs(&self) -> Vec<PoolRef> {
         self.read().refs().cloned().collect()

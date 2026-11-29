@@ -184,6 +184,12 @@ pub async fn subscribe(
     }
     // Комиссия пулов V3-форка от менеджера (решение 281, SquadSwap V3): события смены — перечтение fee() в реестр.
     tasks.push(tokio::spawn(fee_watch::run(p.clone())));
+    // Комиссия Algebra Integral по событиям (fee() плагина меняется со временем) — одна задача площадки на голове, не
+    // сессии пачек (per_block_integral.rs; задача settle-bsc-regress).
+    tasks.push(tokio::spawn(scope(
+        Class::Background,
+        super::per_block_integral::run(p.clone()),
+    )));
     // Аудит pools g–o, п. 6: лесенки, ждавшие курса «X — расчётная монета», перечитываются, когда пул курса готов.
     tasks.push(tokio::spawn(super::ladder_wake::run(p.clone())));
     // Справочник обновил монеты — проверка их пулов и подключение новых (решение 58).

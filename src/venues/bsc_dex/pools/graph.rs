@@ -7,8 +7,9 @@
 //! а не гарантию актуальности к исполнению. Отсекает заведомо непригодные рёбра: недостоверные, спящие, не входящие
 //! в граф (family.graphable=false — например V3-форк) и мелкие по обеим сторонам (не глубокие ни по одной — решение
 //! 73, стороны независимы), если ни одну сторону не пропускает сумма пробы (решение 393, quote/side_fit.rs). V2-форк (graphable, но не tradable, решение 82) в граф входит. На пару токенов
-//! оставляет не больше dex.route_max_pools_per_edge рёбер — сначала с большим числом сверенных с квотером сторон
-//! (pools/quoter_marks.rs, задача settle-base-quoter2), затем самые глубокие, чтобы держать ширину перебора путей.
+//! оставляет не больше dex.route_max_pools_per_edge рёбер — сначала глубже по сверенным с квотером сторонам
+//! (pools/quoter_marks.rs usable, задачи settle-base-quoter2 и settle-bsc-regress), затем самые глубокие, чтобы держать
+//! ширину перебора путей.
 //! Допуск ребра к КОТИРОВКЕ/СДЕЛКЕ (сверка с квотером, крючок, газ) проверяет quote/select.rs при оценке пути —
 //! граф даёт только достижимость и ликвидность.
 //! Решение 129: `cached` — граф строится один раз на состояние реестра (версия реестра) и настройки графа (решение
@@ -193,15 +194,17 @@ pub fn build_measured(
             continue;
         }
         let rank = d.band.buy.max(d.band.sell);
-        let verified = reg.verified().get(&e.pool.reference);
+        // Допущенная глубина — глубина сверенных с квотером сторон (quoter_marks.rs usable).
+        let mask = reg.verified().get(&e.pool.reference);
+        let usable = super::quoter_marks::usable(mask, d.band.buy, d.band.sell);
         by_pair
             .entry(pair_key(e.coin, e.usdt))
             .or_default()
-            .push((verified, rank, e));
+            .push((usable, rank, e));
     }
     let mut g = Graph::default();
     for (_, mut list) in by_pair {
-        // Больше сверенных с квотером сторон — раньше (quoter_marks.rs), затем по убыванию глубины.
+        // Глубже по сверенным сторонам — раньше (quoter_marks.rs usable), затем по убыванию полной глубины.
         list.sort_by_key(|x| (std::cmp::Reverse(x.0), std::cmp::Reverse(x.1)));
         list.truncate(max_per_edge);
         for (_, _, e) in list {
@@ -219,8 +222,8 @@ pub fn build_measured(
     Ok((g, stats))
 }
 
-/// Пул-кандидат ребра: сверенные стороны (quoter_marks.rs), глубина для ранжирования и запись.
-type Ranked = (u8, Decimal, Arc<Entry>);
+/// Пул-кандидат ребра: допущенная глубина (quoter_marks.rs usable), глубина для ранжирования и запись.
+type Ranked = (Decimal, Decimal, Arc<Entry>);
 
 /// Ключ неориентированной пары: концы по возрастанию адреса. Ошибок нет.
 pub(super) fn pair_key(x: Address, y: Address) -> (Address, Address) {

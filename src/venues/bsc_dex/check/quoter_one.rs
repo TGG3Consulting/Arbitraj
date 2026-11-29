@@ -6,7 +6,7 @@
 //! (check/quoter_pause.rs), «не сверено (блок)» — итог прежний; сравнение памяти с сетью на H (memory) — причина в
 //! журнал (dex.quoter_memory) и на экран «Глубина», без паузы; решение 382 — и полное перечитывание пула
 //! (check/quoter_memory_fix.rs).
-//! Число сверенных сторон пула — в реестр (pools/quoter_marks.rs: порядок рёбер графа на пару).
+//! Сверенные стороны пула — отметкой в реестр (pools/quoter_marks.rs: порядок рёбер графа на пару).
 //! Кто вызывает: check/quoter_cycle.rs.
 //! От чего зависит: check/quoter_verify.rs, check/quoter_block.rs, check/quoter_pause.rs, check/quoter_side.rs,
 //! check/quoter_tally.rs, quote/select.rs (deep_side), pools/depth_book.rs (missing_setting), check/state.rs.
@@ -127,12 +127,12 @@ pub async fn run_one(p: &Pools, r: &PoolRef, tally: bool) -> Option<SideCheck> {
         memory(p, &e, h, &mut now).await;
     }
     let res = now.combined();
-    // Сверенные стороны (прошла и не на паузе) — для отбора рёбер графа (pools/quoter_marks.rs): смена числа отмечает
-    // пул изменённым — пара графа пересобирается (задача settle-base-quoter2).
+    // Сверенные стороны (прошла и не на паузе) — отметка по сторонам для отбора рёбер графа (pools/quoter_marks.rs:
+    // ранг — глубина сверенных сторон); смена отметки отмечает пул изменённым — пара графа пересобирается.
     let verified = [Side::Buy, Side::Sell]
         .into_iter()
         .filter(|s| matches!(now.side(*s), Some(Ok(()))) && !now.paused(*s))
-        .count() as u8;
+        .fold(0u8, |m, s| m | super::super::pools::quoter_marks::bit(s));
     p.checks.update_pool(r, |f| f.quoter = now);
     p.reg.set_verified(r, verified);
     Some(res)

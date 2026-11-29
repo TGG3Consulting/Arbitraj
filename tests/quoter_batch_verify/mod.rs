@@ -1,4 +1,5 @@
-//! Файл: tests/bsc_dex_quoter_batch_verify.rs
+//! Файл: tests/quoter_batch_verify/mod.rs (модуль набора tests/bsc_dex_quoter_261.rs — отдельный набор менял раскладку
+//! частей CI, tests.yml: часть 0 с новым составом не укладывалась в память раннера)
 //! Что делает: задача settle-base-verify — сверка с квотером пачкой (check/quoter_batch.rs, quoter_batch_rules.rs,
 //! quoter_one.rs), своя доля очереди узла (node/queue.rs класс Verify), порядок прохода (check/quoter_order.rs ranks):
 //! - замер числа обращений к узлу полного чтения пула на H (pools/load.rs refresh — прежний путь сверки) на ЗАПИСАННЫХ
@@ -18,7 +19,7 @@
 //!
 //! Квотер — 1 eth_call на сторону (check/quoter_compare.rs compare → quote/quoter.rs out_at), его ответов в записи нет —
 //! в итоговой сумме это число берётся по коду.
-//! Кто вызывает: cargo test.
+//! Кто вызывает: tests/bsc_dex_quoter_261.rs (mod quoter_batch_verify).
 //! От чего зависит: arb::venues::bsc_dex::{check::{quoter_batch, quoter_order}, node::{queue, pace}, pools::load},
 //! tests/data.
 //! Настройки: теста — значения записи (dex.tick_words = 2, TickLens, StateView; dex.multicall3 не задан).

@@ -2,7 +2,7 @@
 //! Что делает: задача settle-base-verify — чистые правила пачки сверки (check/quoter_batch.rs, вынесено по размеру):
 //! белый список видов для сверки по памяти (memory_kind — правила и причины в шапке quoter_batch.rs), фильтры
 //! eth_getLogs пачки (filters), логи ответа (Hit, hits) и доказанные пулы (proven_by).
-//! Кто вызывает: check/quoter_batch.rs; тесты (tests/bsc_dex_quoter_batch_verify.rs).
+//! Кто вызывает: check/quoter_batch.rs; тесты (tests/quoter_batch_verify/mod.rs).
 //! От чего зависит: check/memory_proof_rules.rs (own), node/subs.rs, pools/{events, per_block, fee_fresh, fee_override,
 //! hooks, registry}.rs.
 //! Настройки: dex.v2_fee_source [DEX] (только чтение).

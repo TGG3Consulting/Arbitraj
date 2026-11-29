@@ -11,11 +11,14 @@
 //! - часть 2, пауза и автоматическое снятие стороны пула, текст алерта (живой пул AAVE V3, запись 2026-10-25), «ПАУЗА» на
 //!   экране при иной причине после паузы.
 //!
+//! Задача settle-base-verify — модуль quoter_batch_verify (сверка пачкой с доказательством памяти, класс Verify, ранги).
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/native_common, tests/depth_common, arb::venues::bsc_dex::{check, exec, quote}, arb::settings.
 
 mod depth_common;
 mod native_common;
+/// Задача settle-base-verify: сверка пачкой, доля Verify, ранги пути (tests/quoter_batch_verify/mod.rs).
+mod quoter_batch_verify;
 
 use std::str::FromStr;
 

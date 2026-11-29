@@ -6789,7 +6789,7 @@
 
 Факт живого бота (cb03daa5e, старт 16:51:16, dex.quoter_parallel снята): через ~20 мин base_dex — сверенных глубоких
 сторон 294 / без итога 814, bsc_dex — 2 092 / 3 153. Стоимость сверки по коду (кругов до узла на пул, класс Background):
-голова 1 + полное чтение на H (V2 1, V3 3, CL/V4 4 — замер на записи узла BSC, tests/bsc_dex_quoter_batch_verify.rs;
+голова 1 + полное чтение на H (V2 1, V3 3, CL/V4 4 — замер на записи узла BSC, tests/quoter_batch_verify/mod.rs;
 Base PancakeV3 шаг 1 — до 9 частей Multicall3, tests/data/base_dex_read_2026-11-28.json) + квотер 2.
 Сделано: пачка — одна голова и одно eth_getLogs, доказанные пулы — по памяти (check/quoter_batch.rs); класс Verify ниже
 фона со своей долей bsc.node_verify_share_pct; ранги пути в порядке прохода; «не сверено (блок)» из-за опоздавшего чтения

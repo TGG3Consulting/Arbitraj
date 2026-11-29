@@ -278,7 +278,7 @@ pub async fn sold_manually(
     super::credit_fact::set_rest(&mut deal, Decimal::ZERO);
     // Решение арбитра 29.11.2026: ввод в монете площадки — в учёт по курсу конверсии (proceeds_ledger.rs).
     let at = deal.at.clone();
-    super::proceeds_ledger::add(core, &mut deal, &at, got).await;
+    Box::pin(super::proceeds_ledger::add(core, &mut deal, &at, got)).await;
     // Аудит Base/Ethereum: ввод человека — в монете площадки, где были монеты (вопрос кнопки — manual_rows::sold).
     let unit = super::quote_unit::of(core, &deal.at);
     deal.note(format!(

@@ -61,7 +61,14 @@ impl Job {
             let circle = super::usdt_return_circle::applies(&c, &self.from, &self.to);
             let way = (&self.from, &self.to);
             let res = if circle {
-                super::usdt_return_circle::relay_for(&c, &self.deal, way, acc, self.amount).await
+                Box::pin(super::usdt_return_circle::relay_for(
+                    &c,
+                    &self.deal,
+                    way,
+                    acc,
+                    self.amount,
+                ))
+                .await
             } else if super::usdt_return_retry::plan(&c, &self.from).is_some() {
                 super::usdt_return::relay_try(&c, &id, &self.from, &self.to, acc, self.amount).await
             } else {

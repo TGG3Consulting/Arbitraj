@@ -98,9 +98,14 @@ pub async fn run(core: &Core, deal: Deal) {
             // в оценке (usdt_return_circle.rs; цель в USDT — 0, как раньше).
             match super::relay_value::value_parts(core, &d.at, to, a, d.qty, acc.as_ref()).await {
                 Ok(p) => {
-                    super::usdt_return_circle_cost::relay_cost(core, d, to, acc.as_ref(), p.cash)
-                        .await
-                        .map(|c| p.net - c)
+                    let back = super::usdt_return_circle_cost::relay_cost(
+                        core,
+                        d,
+                        to,
+                        acc.as_ref(),
+                        p.cash,
+                    );
+                    Box::pin(back).await.map(|c| p.net - c)
                 }
                 Err(e) => Err(e),
             }

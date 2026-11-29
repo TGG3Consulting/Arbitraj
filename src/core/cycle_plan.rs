@@ -129,7 +129,7 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
         .map_err(|e| e.message)?;
     // Решение арбитра 29.11.2026 (аудит USDT/USDC): курсы адаптера — в монете кассы сети (на Base — USDC); бюджет,
     // порог и учёт — в USDT по курсу конверсии денежного круга (cycle_ledger.rs). Касса в USDT (BSC) — курс 1.
-    let ledger_rate = super::cycle_ledger::rate(core, v, budget).await?;
+    let ledger_rate = Box::pin(super::cycle_ledger::rate(core, v, budget)).await?;
     super::cycle_ledger::apply(&mut probe, ledger_rate);
     let wallet = probe.wallet_base.unwrap_or_default();
     if wallet <= Decimal::ZERO {

@@ -130,7 +130,7 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     let mut why = why;
     if step == Step::Closed
         && super::proceeds_ledger::has_unpriced(deal)
-        && let Err(e) = super::proceeds_ledger::price_pending(core, deal).await
+        && let Err(e) = Box::pin(super::proceeds_ledger::price_pending(core, deal)).await
     {
         unpriced_why =
             format!("{why}; итог не подведён: курс выручки к единице учёта неизвестен ({e})");

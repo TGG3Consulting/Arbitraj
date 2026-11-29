@@ -51,7 +51,14 @@ pub async fn attempt(
     // Решение арбитра 29.11.2026: выручка в монете DEX, не единице учёта, — путём возврата денежного круга; повтор
     // продолжает сохранённое поручение пути (вывод второй раз не уходит), сумма — ровно часть (usdt_return_circle.rs).
     if super::usdt_return_circle::applies(core, from, to) {
-        let r = super::usdt_return_circle::relay(core, &d, (from, to), acc.as_ref(), cap).await?;
+        let r = Box::pin(super::usdt_return_circle::relay(
+            core,
+            &d,
+            (from, to),
+            acc.as_ref(),
+            cap,
+        ))
+        .await?;
         return Ok((cap, r));
     }
     let usdt = super::usdt_return::route_asset(core, from, to)?;

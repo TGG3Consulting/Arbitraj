@@ -125,7 +125,13 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
             deal.qty -= r.filled_qty;
             // Решение арбитра 29.11.2026: выручка в монете площадки (base_dex — USDC) — в учёт по курсу конверсии,
             // сырая сумма — для возврата (proceeds_ledger.rs). Площадка в USDT (BSC) — как раньше.
-            super::proceeds_ledger::add(core, deal, &v, r.filled_qty * r.avg_price).await;
+            Box::pin(super::proceeds_ledger::add(
+                core,
+                deal,
+                &v,
+                r.filled_qty * r.avg_price,
+            ))
+            .await;
             // Решение 413: продажа прошла — отметка отказа «мало средств» снята (sell_fact.rs).
             super::credit_fact::clear_reread(deal);
         }

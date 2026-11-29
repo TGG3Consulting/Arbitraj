@@ -366,6 +366,9 @@ mod settlement_resume;
 mod settlement_run;
 mod settlement_signals;
 mod settlement_state;
+mod settlement_stuck;
+#[cfg(test)]
+mod settlement_stuck_tests;
 mod settlement_target;
 mod settlement_to_trading;
 #[cfg(test)]

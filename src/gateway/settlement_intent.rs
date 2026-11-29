@@ -327,10 +327,13 @@ pub async fn archive_attempt(
     original: &Entry,
     reason: &str,
 ) -> Result<(), String> {
+    // Хеш транзакции DEX (venue_ref) или свой ID вывода биржи (client_id: requestId Bybit и аналоги — у отказанного до
+    // создания вывода ID площадки нет).
     let hash = original
         .lookup
         .venue_ref
         .as_deref()
+        .or(original.lookup.client_id.as_deref())
         .ok_or("Нет идентификатора подготовленной попытки")?;
     let prior = original.expected_body()?;
     let reason = reason.to_owned();

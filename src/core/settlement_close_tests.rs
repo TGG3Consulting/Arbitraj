@@ -2,21 +2,22 @@
 //! Что делает: проверки закрытия сделки денежного круга Base (аудит 28.11.2026, п. 1–2):
 //! остатки нормального исполнения (покупка на DEX и обратное направление) не держат сделку — итог проходит;
 //! остаток монеты меньше шага пары — пыль (как BSC); частичный IOC — круг закрыт, остаток — позиция застрявшей монеты; отказ до первого денежного шага
-//! закрывает сделку без денег и снимает бронь quote_cap; есть запись шага — сделка остаётся в «Сверке».
+//! закрывает сделку без денег и снимает бронь quote_cap; есть запись шага, повторы не заданы — остановка с причиной
+//! (settlement_stuck.rs).
 //! Кто вызывает: cargo test.
 //! От чего зависит: test_core.rs (ядро на временной базе, пустой реестр площадок), settlement_close.rs,
 //! settlement_untouched.rs, settlement_rest.rs, settlement_run.rs (follow).
 use super::deal::{Deal, Step};
 use super::engine::{lk, wr};
-use super::settlement_close::{settle, Residuals};
-use super::settlement_cycle::{Mandate, FIELD};
+use super::settlement_close::{Residuals, settle};
+use super::settlement_cycle::{FIELD, Mandate};
 use super::settlement_market::Market;
 use super::settlement_state::Leg;
 use super::types::{Asset, ChainId, DexAccountId, Direction, VenueId};
 use rust_decimal::Decimal;
 use std::str::FromStr;
 
-async fn core() -> super::Core {
+pub(super) async fn core() -> super::Core {
     let dir = std::env::temp_dir().join(format!(
         "arb-settle-close-{}-{}",
         std::process::id(),
@@ -26,7 +27,7 @@ async fn core() -> super::Core {
     super::test_core::open(&dir).await
 }
 
-fn dec(s: &str) -> Decimal {
+pub(super) fn dec(s: &str) -> Decimal {
     Decimal::from_str(s).unwrap()
 }
 
@@ -80,10 +81,11 @@ async fn buy_on_dex_remainders_close() {
     settle(&core, &mut d, &r, dec("2"), dec("10"))
         .await
         .unwrap();
-    assert!(d
-        .timeline
-        .iter()
-        .any(|(_, t)| t.contains("остаются балансами счетов")));
+    assert!(
+        d.timeline
+            .iter()
+            .any(|(_, t)| t.contains("остаются балансами счетов"))
+    );
 }
 
 #[tokio::test]
@@ -138,10 +140,11 @@ async fn partial_ioc_closes_cycle_and_leaves_stuck_position() {
     assert_eq!(d.qty, Decimal::ZERO);
     assert_eq!(d.invested, dec("70"));
     assert_eq!(d.spent, dec("1.4"));
-    assert!(d
-        .timeline
-        .iter()
-        .any(|(_, t)| t.starts_with("остаток 3 передан в продажу застрявшей монеты")));
+    assert!(
+        d.timeline
+            .iter()
+            .any(|(_, t)| t.starts_with("остаток 3 передан в продажу застрявшей монеты"))
+    );
     let child_id = format!("{}s", d.id);
     let c = lk(&core.inner.deals).get(&child_id).cloned().unwrap();
     assert_eq!(c.step, Step::Selling);
@@ -188,12 +191,14 @@ async fn missing_proceeds_stay() {
     };
     let mut d = sold("base_dex", "bingx", "0");
     d.proceeds = Decimal::ZERO;
-    assert!(settle(&core, &mut d, &zero, dec("2"), dec("10"))
-        .await
-        .is_err());
+    assert!(
+        settle(&core, &mut d, &zero, dec("2"), dec("10"))
+            .await
+            .is_err()
+    );
 }
 
-fn mandate() -> Mandate {
+pub(super) fn mandate() -> Mandate {
     let market = Market {
         dex: VenueId("base_dex".into()),
         chain: ChainId("base".into()),
@@ -228,7 +233,7 @@ fn mandate() -> Mandate {
 }
 
 /// Открытая сделка круга (как settlement_run::begin до follow). Возвращает: сделку.
-fn open(core: &super::Core, p: &Mandate) -> Deal {
+pub(super) fn open(core: &super::Core, p: &Mandate) -> Deal {
     let mut plan = serde_json::json!({});
     plan[FIELD] = serde_json::to_value(p).unwrap();
     let deal = super::ledger::open(
@@ -250,7 +255,7 @@ fn exposure(core: &super::Core) -> Decimal {
         .unwrap_or_default()
 }
 
-async fn step_row(core: &super::Core, id: String) {
+pub(super) async fn step_row(core: &super::Core, id: String) {
     core.inner
         .deps
         .db
@@ -269,23 +274,29 @@ async fn step_row(core: &super::Core, id: String) {
 async fn untouched_reads_step_keys() {
     let core = core().await;
     let id = "20261128X";
-    assert!(super::settlement_untouched::untouched(&core, id)
-        .await
-        .unwrap());
+    assert!(
+        super::settlement_untouched::untouched(&core, id)
+            .await
+            .unwrap()
+    );
     // Чужая сделка с тем же началом id не считается.
     step_row(&core, format!("[\"withdraw\",\"{id}1\",\"bingx\"]")).await;
-    assert!(super::settlement_untouched::untouched(&core, id)
-        .await
-        .unwrap());
+    assert!(
+        super::settlement_untouched::untouched(&core, id)
+            .await
+            .unwrap()
+    );
     // Часть шага (разрешение) — уже движение денег (газ).
     step_row(
         &core,
         format!("[\"target-order\",\"{id}\",\"w1\"]/approve/a/set"),
     )
     .await;
-    assert!(!super::settlement_untouched::untouched(&core, id)
-        .await
-        .unwrap());
+    assert!(
+        !super::settlement_untouched::untouched(&core, id)
+            .await
+            .unwrap()
+    );
 }
 
 #[tokio::test]
@@ -305,9 +316,11 @@ async fn cash_hold_counts_as_moved() {
         })
         .await
         .unwrap();
-    assert!(!super::settlement_untouched::untouched(&core, &id)
-        .await
-        .unwrap());
+    assert!(
+        !super::settlement_untouched::untouched(&core, &id)
+            .await
+            .unwrap()
+    );
 }
 
 #[tokio::test]
@@ -328,8 +341,11 @@ async fn refusal_before_funding_closes_without_money() {
     assert_eq!(exposure(&core), Decimal::ZERO);
 }
 
+/// Живые GPS/KOR/MOEW 29.11.2026: раньше сделка с денежным шагом после отказа оставалась открытой молча. Теперь
+/// повторы не заданы (исчерпаны) — остановка с причиной: «Ручное управление» (остановленные) и Telegram, исполнитель
+/// круга её больше не ведёт (settlement_stuck.rs).
 #[tokio::test]
-async fn refusal_after_money_step_stays_pending() {
+async fn refusal_after_money_step_halts_for_human() {
     let core = core().await;
     let p = mandate();
     let deal = open(&core, &p);
@@ -341,6 +357,10 @@ async fn refusal_after_money_step_stays_pending() {
     .await;
     let _ = super::settlement_run::follow(&core, deal, &p).await;
     let d = lk(&core.inner.deals).get(&id).cloned().unwrap();
-    assert!(d.is_open());
-    assert_eq!(exposure(&core), dec("25"));
+    assert_eq!(d.step, Step::Halted);
+    assert!(
+        d.timeline
+            .iter()
+            .any(|(_, t)| t.contains("денежный круг не продвигается"))
+    );
 }

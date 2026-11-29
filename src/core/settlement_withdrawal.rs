@@ -1,5 +1,5 @@
 //! Файл: core/settlement_withdrawal.rs.
-//! Что делает: сверяет вывод по сохранённым реквизитам.
+//! Что делает: сверяет вывод по сохранённым реквизитам; однозначный отказ площадки на POST — в архив попыток (refused).
 //! Кто вызывает: перевод расчётного токена.
 //! От чего зависит: API шлюза и журнал идентификаторов.
 //! Настройки: рынок и кошелёк задаются поручением.
@@ -122,13 +122,20 @@ pub async fn withdraw(
                 })?
         }
         None => {
-            log::scope(db, &key, operation, async {
+            let sent = log::scope(db, &key, operation, async {
                 match network {
                     Some(info) => gateway.withdraw_with_network(req.clone(), info).await,
                     None => gateway.withdraw(req.clone()).await,
                 }
             })
-            .await?
+            .await;
+            match sent {
+                Ok(t) => t,
+                Err(e) => {
+                    refused(db, &key, &e).await;
+                    return Err(e);
+                }
+            }
         }
     };
     match commit(db, &key, &venue, Outcome::Withdrawal(Box::new(result))).await? {
@@ -138,4 +145,46 @@ pub async fn withdraw(
             "Несовместимый вид сохранённого результата конверсии",
         )),
     }
+}
+
+/// Что делает: однозначный отказ площадки на POST вывода (вывод не создан — то же правило, что у повтора возврата USDT,
+/// OpError::withdraw_unsent, решения 163/220: WithdrawRejected, InvalidAddress, AccountRestricted, WithdrawLimit,
+/// WithdrawLocked, нехватка средств и отказы доступа) — запись шага, сохранённая адаптером до POST (before_send),
+/// закрывается в архив попыток `ключ/closed/<свой ID>` с причиной. Без этого следующий проход видел запись без итога
+/// и ждал «Вывод конверсии зарегистрирован, статус ещё не подтверждён» без конца (живой KOR 29.11.2026, Bybit 131002).
+/// Исход неизвестен (OutcomeUnknown, есть факт транзакции) — запись остаётся для сверки. Принимает: базу, ключ шага,
+/// ошибку POST. Ошибок нет: не закрылась (CAS) — запись остаётся, как раньше.
+async fn refused(db: &Db, key: &str, e: &GatewayError) {
+    if e.pending.is_some() || !super::op_error::OpError::from(e).withdraw_unsent() {
+        return;
+    }
+    if let Ok(Some(entry)) = log::load(db, key).await
+        && entry.result.is_none()
+    {
+        let why = format!("Площадка отказала до создания вывода: {}", e.message);
+        let _ = log::archive_attempt(db, key, &entry, &why).await;
+    }
+}
+
+/// Что делает: был ли по шагу вывода однозначный отказ площадки (запись в архиве попыток, refused). Принимает: как
+/// previous_withdrawal. Возвращает: true — отказ записан. Ошибки: SQLite, JSON ключа.
+pub async fn refused_withdrawal(
+    db: &Db,
+    m: &Market,
+    deal: &str,
+    venue: &VenueId,
+    to: &VenueId,
+    account: Option<&DexAccountId>,
+) -> GatewayResult<bool> {
+    let prefix = format!("{}/closed/", withdrawal_key(m, deal, venue, to, account)?);
+    db.ledger()
+        .read(move |c| {
+            c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM core_state WHERE kind IN (?1,?2) AND substr(id,1,length(?3))=?3)",
+                rusqlite::params![log::KIND, log::LEGACY, prefix],
+                |r| r.get::<_, bool>(0),
+            )
+        })
+        .await
+        .map_err(|e| uncertain(venue, e.to_string()))
 }

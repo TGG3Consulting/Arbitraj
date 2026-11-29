@@ -8,7 +8,8 @@
 //! (вариант «б»). После перезапуска позиция — обычная открытая сделка: ledger_load ставит её «прервана перезапуском»,
 //! как застрявшую монету BSC. Возврат USDT BSC у позиции не делается (usdt_return_deal.rs, OF): деньги круга остаются
 //! на своих счетах, как остатки нормального исполнения.
-//! Кто вызывает: settlement_close.rs (split), settlement_run.rs (run — после закрытия круга).
+//! Кто вызывает: settlement_close.rs (split), settlement_run.rs (run — после закрытия круга), settlement_stuck.rs (split —
+//! монета круга не может продвинуться).
 //! От чего зависит: ledger.rs, deal_book.rs (share), sell_next.rs, sell_loop.rs (hop), stuck_reason.rs.
 //! Настройки: режим застрявшей монеты — stuck.* (как у BSC).
 use super::{
@@ -24,9 +25,14 @@ pub(super) const CHILD: &str = "settlement_rest";
 
 /// Что делает: выделяет остаток deal.qty в позицию застрявшей монеты (повтор прохода после перезапуска позицию не
 /// дублирует — id постоянный), у круга количество 0, вложенное и затраты — без доли остатка, строка в хронологию.
-/// Принимает: ядро, сделку круга, купленное количество (база доли). Ошибки: купленное не положительно или меньше
-/// остатка.
-pub(super) async fn split(core: &Core, deal: &mut Deal, bought: Decimal) -> Result<(), String> {
+/// Принимает: ядро, сделку круга, купленное количество (база доли), откуда остаток (строка хронологии позиции, например
+/// «после частичной продажи»). Ошибки: купленное не положительно или меньше остатка.
+pub(super) async fn split(
+    core: &Core,
+    deal: &mut Deal,
+    bought: Decimal,
+    cause: &str,
+) -> Result<(), String> {
     let rest = deal.qty;
     if bought <= Decimal::ZERO || rest > bought {
         return Err(format!(
@@ -50,7 +56,7 @@ pub(super) async fn split(core: &Core, deal: &mut Deal, bought: Decimal) -> Resu
     c.cost_items = super::deal_book::share(&deal.cost_items, share);
     c.step = Step::Selling;
     c.note(format!(
-        "Остаток {rest} {} на {} после частичной продажи круга {} — продажа застрявшей монеты (как BSC)",
+        "Остаток {rest} {} на {} {cause} круга {} — продажа застрявшей монеты (как BSC)",
         deal.direction.asset.ticker, deal.at.0, deal.id
     ));
     // Позиция — в учёт до изменения круга: перезапуск между записями не теряет монеты (повтор прохода её найдёт).

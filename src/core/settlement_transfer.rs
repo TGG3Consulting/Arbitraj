@@ -35,46 +35,90 @@ fn verified(
         .as_deref()
         .filter(|v| !v.is_empty())
         .ok_or("У вывода конверсии нет хеша")?;
-    if sent.venue != *from
-        || sent.network != from_net
-        || sent.venue_ref.is_empty()
-        || !matches!(sent.status, TransferStatus::Sent | TransferStatus::Credited)
-        || sent.asset.ticker != sender.ticker
-        || sent
-            .asset
-            .chain
-            .as_ref()
-            .is_some_and(|c| Some(c) != sender.chain.as_ref())
-        || sent
-            .asset
-            .contract
-            .is_some_and(|a| Some(a) != sender.contract)
-        || sent.amount <= Decimal::ZERO
-        || sent.amount > debited
-        || debited > budget
-        || credit.status != TransferStatus::Credited
-        || credit.venue != *to
-        || credit.amount <= Decimal::ZERO
-        || credit.asset.ticker != recipient.ticker
-        || credit
-            .asset
-            .chain
-            .as_ref()
-            .is_some_and(|c| Some(c) != recipient.chain.as_ref())
-        || credit
-            .asset
-            .contract
-            .is_some_and(|a| Some(a) != recipient.contract)
-        || credit.network != network
-        || credit.amount > debited
-        || !credit
-            .tx_hash
-            .as_deref()
-            .is_some_and(|s| crate::gateway::tx_hash::same(s, tx))
-    {
-        return Err(
-            "Нет зачисления расчётного актива по хешу вывода на указанном получателе".into(),
-        );
+    // Живой MOEW 29.11.2026: отказ без указания условия не давал понять, что именно не совпало. Каждое условие —
+    // по имени с фактическими значениями (текст ошибки — в хронологию сделки и журнал core.settlement_pending).
+    let same_chain = |a: &super::types::Asset, b: &super::types::Asset| {
+        a.chain.as_ref().is_none_or(|c| Some(c) == b.chain.as_ref())
+            && a.contract.is_none_or(|x| Some(x) == b.contract)
+    };
+    let checks = [
+        (
+            sent.venue == *from,
+            format!("отправитель {} ≠ {}", sent.venue.0, from.0),
+        ),
+        (
+            sent.network == from_net,
+            format!("сеть вывода «{}» ≠ «{from_net}»", sent.network),
+        ),
+        (
+            !sent.venue_ref.is_empty(),
+            "у вывода нет ID площадки".to_string(),
+        ),
+        (
+            matches!(sent.status, TransferStatus::Sent | TransferStatus::Credited),
+            format!("статус вывода {:?}", sent.status),
+        ),
+        (
+            sent.asset.ticker == sender.ticker,
+            format!("тикер вывода «{}» ≠ «{}»", sent.asset.ticker, sender.ticker),
+        ),
+        (
+            same_chain(&sent.asset, sender),
+            "сеть/контракт актива вывода не совпали".to_string(),
+        ),
+        (
+            sent.amount > Decimal::ZERO && sent.amount <= debited,
+            format!("сумма вывода {} при списании {debited}", sent.amount),
+        ),
+        (
+            debited <= budget,
+            format!("списание {debited} больше бюджета {budget}"),
+        ),
+        (
+            credit.status == TransferStatus::Credited,
+            format!("статус депозита {:?}", credit.status),
+        ),
+        (
+            credit.venue == *to,
+            format!("получатель {} ≠ {}", credit.venue.0, to.0),
+        ),
+        (
+            credit.amount > Decimal::ZERO && credit.amount <= debited,
+            format!("сумма депозита {} при списании {debited}", credit.amount),
+        ),
+        (
+            credit.asset.ticker == recipient.ticker,
+            format!(
+                "тикер депозита «{}» ≠ «{}»",
+                credit.asset.ticker, recipient.ticker
+            ),
+        ),
+        (
+            same_chain(&credit.asset, recipient),
+            "сеть/контракт актива депозита не совпали".to_string(),
+        ),
+        (
+            credit.network == network,
+            format!("сеть депозита «{}» ≠ «{network}»", credit.network),
+        ),
+        (
+            credit
+                .tx_hash
+                .as_deref()
+                .is_some_and(|s| crate::gateway::tx_hash::same(s, tx)),
+            format!("хеш депозита {:?} ≠ {tx}", credit.tx_hash),
+        ),
+    ];
+    let failed: Vec<String> = checks
+        .into_iter()
+        .filter(|(ok, _)| !ok)
+        .map(|(_, why)| why)
+        .collect();
+    if !failed.is_empty() {
+        return Err(format!(
+            "Нет зачисления расчётного актива по хешу вывода на указанном получателе: {}",
+            failed.join("; ")
+        ));
     }
     Ok(Movement {
         sent,

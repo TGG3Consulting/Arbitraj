@@ -3,6 +3,8 @@
 //! Кто вызывает: обычный исполнитель после предпроверки и загрузка журнала при старте.
 //! От чего зависит: маппинг, исходные реквизиты, лимит капитала и подтверждение каждой операции.
 //! Отказ прохода до первого движения денег — закрытие без денег (settlement_untouched.rs), как BSC до покупки.
+//! Повторы исчерпаны или не заданы, либо проход отметил безнадёжность — settlement_stuck.rs (позиция застрявшей
+//! монеты или остановка с причиной; живые GPS/KOR/MOEW 29.11.2026).
 //! Настройки: пороги прибыли, лимиты сделки и интервал повторной сверки.
 use super::{
     coin_key::CoinKey,
@@ -171,12 +173,22 @@ pub(super) async fn follow(core: &Core, mut deal: Deal, p: &Mandate) -> Result<(
                         )
                         .await;
                 }
-                let Some(retry) = super::usdt_return_retry::plan(core, &p.market.cex) else {
-                    return Ok(());
-                };
-                if repeats >= retry.max || retry.every.is_zero() {
+                let retry = super::usdt_return_retry::plan(core, &p.market.cex);
+                let exhausted = retry
+                    .as_ref()
+                    .is_none_or(|r| repeats >= r.max || r.every.is_zero());
+                // Живые GPS/KOR/MOEW 29.11.2026: раньше по исчерпании повторов сделка оставалась открытой молча.
+                // Теперь — позиция застрявшей монеты или остановка с причиной (settlement_stuck.rs).
+                let text = deal
+                    .plan
+                    .get("settlement_pending")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                if super::settlement_stuck::take(core, &mut deal, p, &text, exhausted).await {
                     return Ok(());
                 }
+                let Some(retry) = retry else { return Ok(()) };
                 repeats += 1;
                 tokio::time::sleep(retry.every).await;
             }

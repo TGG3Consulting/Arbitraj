@@ -41,7 +41,7 @@ pub(super) async fn settle(
     super::dust::settle(core, deal, sell_price).await;
     if deal.qty > Decimal::ZERO {
         // Решение арбитра 28.11.2026 (вариант «б»): продаваемый остаток — позиция застрявшей монеты, как у BSC.
-        super::settlement_rest::split(core, deal, bought).await?;
+        super::settlement_rest::split(core, deal, bought, "после частичной продажи").await?;
     }
     let parts: Vec<String> = [
         (

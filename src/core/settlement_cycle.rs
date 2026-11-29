@@ -112,7 +112,11 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
         if exit.sell_limit < p.sell_limit
             || exit.proceeds_quote - exit.other_costs_quote - exit.reserve_quote < deal.invested
         {
-            return Err("После покупки фактический объём и текущий спрос не покрывают перевод и исходное вложение".into());
+            let why = "После покупки фактический объём и текущий спрос не покрывают перевод и исходное вложение";
+            // Как обычная сделка, где перевод не состоялся: монета — в продажу здесь (settlement_stuck.rs).
+            super::settlement_stuck::mark(deal, why);
+            save(core, deal).await?;
+            return Err(why.into());
         }
     }
     let mut gas = Vec::new();
@@ -129,7 +133,26 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
     // Газ откатов вывода из кошелька — в затраты сделки и при успехе, и при отказе (как у обычной сделки).
     let from = if funding { &m.dex } else { &m.cex };
     super::settlement_cycle_money::waste(core, deal, from, &mut gas).await;
-    let moving = moving?;
+    let moving = match moving {
+        Ok(v) => v,
+        Err(e) => {
+            // Площадка однозначно отказала в выводе (запись в архиве попыток) — решение 220: не повторяем, монета —
+            // в продажу здесь (settlement_stuck.rs).
+            let (f, t) = if funding {
+                (&m.dex, &m.cex)
+            } else {
+                (&m.cex, &m.dex)
+            };
+            let db = &core.inner.deps.db;
+            let refused =
+                super::settlement_effect::refused_withdrawal(db, m, &deal.id, f, t, Some(wallet));
+            if refused.await.unwrap_or(false) {
+                super::settlement_stuck::mark(deal, &e);
+                save(core, deal).await?;
+            }
+            return Err(e);
+        }
+    };
     deal.transfers = vec![moving.sent.clone(), moving.credit.clone()];
     deal.at = d.sell_on.clone();
     deal.qty = moving.credit.amount;

@@ -59,6 +59,7 @@ pub mod transfers;
 pub mod user_stream;
 pub mod user_stream_conn;
 pub mod wallet;
+pub mod withdraw_address;
 pub mod withdrawable;
 pub mod ws;
 pub mod ws_book;
@@ -175,6 +176,23 @@ impl Venue for Bybit {
     /// запись — вывод найден; ни одной — пока не найден; две и больше — не выбирается, разбирает человек.
     fn supports_settlement_withdrawal(&self) -> bool {
         true
+    }
+
+    /// Bybit выводит только на адрес из адресной книги («make sure you add address in the address book first», «Withdraw»
+    /// https://bybit-exchange.github.io/docs/v5/asset/withdraw) — проверка до покупки (живой KOR 29.11.2026, 131002).
+    fn requires_withdraw_destination_check(&self) -> bool {
+        true
+    }
+
+    /// Только чтение: GET /v5/asset/withdraw/query-address (withdraw_address.rs). Принимает: монету тикером Bybit, сеть
+    /// (chain Bybit), адрес. Ошибки: WithdrawRejected — записи нет; коды Bybit, связь.
+    async fn check_withdraw_destination(
+        &self,
+        asset: &Asset,
+        network: &str,
+        address: &str,
+    ) -> GatewayResult<()> {
+        withdraw_address::check(&self.ctx, &asset.ticker, network, address).await
     }
 
     fn id(&self) -> VenueId {

@@ -10,6 +10,7 @@
 //! - список на экране «Монеты» (GET /api/coins/presell-cuts → ui/src/components/PresellCuts.svelte): последняя
 //!   запись по монете и площадке, сколько раз, причина. В памяти процесса: после перезапуска — с нуля (журнал
 //!   core.precheck хранит каждую запись).
+//!
 //! Кто вызывает: core/precheck_dex_sell.rs и core/precheck_settle_sell.rs (check — после урезания и при отказе),
 //! api/coins.rs (presell_cuts).
 //! От чего зависит: core/types (Direction, PresellShort, NoCredit), costs.rs (Calc), deps.rs (notify).
@@ -105,7 +106,7 @@ impl Seen {
     pub fn list(&self) -> Vec<Cut> {
         let m = self.0.lock().unwrap_or_else(|p| p.into_inner());
         let mut v: Vec<Cut> = m.values().cloned().collect();
-        v.sort_by(|a, b| b.at.cmp(&a.at));
+        v.sort_by_key(|c| std::cmp::Reverse(c.at));
         v
     }
 }

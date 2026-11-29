@@ -222,6 +222,9 @@ pub async fn on_head(p: &Pools, pools: &[(Found, String)], block: u64) -> Result
     rest
 }
 
+/// Пулы пачки, отобранные для чтения блока (пул и тикер).
+type Picked<'a> = Vec<&'a (Found, String)>;
+
 /// Виды «каждым блоком» без THENA Fusion (см. on_head). Ошибки: End — ядро закрыло канал.
 async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), End> {
     let usdt = p.tokens.usdt(&p.ctx).ok();
@@ -241,7 +244,7 @@ async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), 
     };
     // Решение 470 (T470-07): пулы Aero Slipstream V3 — лёгкое чтение комиссии пачкой (per_block_aero.rs).
     // Живой бот base_dex 29.11.2026: Algebra Integral по событиям — лёгкое чтение комиссии (per_block_integral.rs).
-    let (integral, aero): (Vec<&(Found, String)>, Vec<&(Found, String)>) = pools
+    let (integral, aero): (Picked, Picked) = pools
         .iter()
         .filter(|(f, _)| light(f.family) && !pool_fail::paused(p, &f.reference))
         .partition(|(f, _)| integral_light(f.family));

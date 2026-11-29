@@ -4,7 +4,7 @@
 //! USDT в сети монеты, а возврат биржа → биржа идёт в сети по умолчанию). Сторона DEX задаёт сеть возврата (USDT —
 //! токен пула и кошелька DEX этой сети); биржа ↔ биржа — сеть по умолчанию (None), какой бы ни была сеть монеты.
 //! Кто вызывает: usdt_return.rs (route_asset — сеть самого перегона), dirctx.rs (USDT направления и сеть возврата
-//! USDT у B для комиссии возврата).
+//! USDT у B для комиссии возврата), uncapped_recompute_ctx.rs (by_kinds — пересчёт без ядра).
 //! От чего зависит: daily_venue.rs (is_dex), chain.rs (tag_of_dex), transfers.rs (network — имя сети вывода площадки).
 //! Настройки: нет (через chain.rs — dex.chain, dex.default_chain; через transfers.rs — venue.bsc_network).
 
@@ -26,9 +26,19 @@ pub fn route(
     let tag = if from_dex || to_dex {
         super::chain::tag_of_dex(core, network)?
     } else {
-        None
+        CEX_CEX
     };
     Ok((network.clone(), tag))
+}
+
+/// Сеть денег биржа ↔ биржа — сеть по умолчанию, какой бы ни была сеть монеты (route; пересчёт без ядра —
+/// uncapped_recompute_ctx.rs).
+pub const CEX_CEX: Option<ChainId> = None;
+
+/// Что делает: то же правило без ядра, по видам сторон (пересчёт «без потолка», где ядра нет). Принимает: есть ли сторона
+/// DEX, сеть монеты. Возвращает: тег сети денег (сторона DEX — сеть монеты, иначе CEX_CEX). Ошибок нет.
+pub fn by_kinds(any_dex: bool, coin: Option<&ChainId>) -> Option<ChainId> {
+    if any_dex { coin.cloned() } else { CEX_CEX }
 }
 
 /// Что делает: сеть USDT направления (DirCtx.usdt). Есть сторона DEX — сеть монеты (USDT — токен пула DEX этой сети;

@@ -12,7 +12,7 @@
 //! (количества кратны шагу биржи, поиск не грубее него).
 //! Кто вызывает: core/uncapped_recompute.rs.
 //! От чего зависит: uncapped_recompute_cfg.rs (старая запись, настройки, шаг), uncapped_replay.rs, window_at.rs,
-//! dirctx.rs, size_curve.rs, storage/episode_files.rs, settings.
+//! dirctx.rs, usdt_chain.rs (сеть денег — by_kinds), size_curve.rs, storage/episode_files.rs, settings.
 //! Настройки: card.max_search_usdt, money.min_profit_usd, money.min_profit_pct, uncapped.max_evals,
 //! uncapped.ladder_usdt, size.*, venue.quote_asset [A, B], profit.price_move_k [монета], profit.liquidity_share_h [B],
 //! profit.closure_share [B] (решение 240, core/reserve.rs). Решение 242: пороги прибыли, k и доля — сначала площадка + тип
@@ -201,7 +201,8 @@ pub fn prepare(
         net_b: String::new(),
         quote: vec![qa.clone(), qb],
         usdt: Asset {
-            chain: dir.asset.chain.clone(),
+            // Как dirctx.rs (core/usdt_chain.rs): продажа на DEX — сеть монеты, биржа ↔ биржа — сеть по умолчанию.
+            chain: super::usdt_chain::by_kinds(dex, dir.asset.chain.as_ref()),
             ticker: qa,
             contract: settle_contract,
         },

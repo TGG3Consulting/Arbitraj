@@ -6704,6 +6704,9 @@
   группы, повторы (usdt_return_attempt.rs, usdt_transfer_plan.rs, coin_group_flush.rs, usdt_return_quote.rs) — уже через
   route_asset; перевод монеты — сеть монеты (transfers::network, venue.base_network биржи); profit.rs (бюджет покупки по
   адресу — только у DEX); deal_gas.rs (газ неудачного вывода — только кошелёк DEX).
-- Остаток: uncapped_recompute_ctx.rs (пересчёт без ядра) кладёт в DirCtx.usdt сеть монеты без адреса у биржи ↔ биржи —
-  поле там не читается для сети (usdt_b = None, адрес None), на расчёт не влияет; правило без ядра не вызвать.
-
+- uncapped_recompute_ctx.rs (пересчёт без ядра): DirCtx.usdt.chain — то же правило без ядра (usdt_chain::by_kinds:
+  продажа на DEX — сеть монеты, биржа ↔ биржа — сеть по умолчанию); на расчёт не влияет (usdt_b = None, сеть поля
+  там не читается), правка — для одного правила во всех местах.
+- Не сделано: тест полной сборки DirCtx::build для биржи ↔ биржи по монете Base — на записанных данных нет справочника
+  пар второй биржи (tests/data/mexc_2026-11-21 — только config_getall.json), а venue::pair_rules требует пары у обеих
+  сторон. Нужна запись спотовых пар второй биржи (MEXC /api/v3/exchangeInfo того же дня) — тогда тест сборки контекста.

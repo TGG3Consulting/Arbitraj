@@ -158,4 +158,11 @@ async fn bsc_and_dex_directions_unchanged() {
     assert_eq!((at, tag), (v("arb_dex"), Some(arb_chain())));
     let (at, tag) = usdt_chain::route(&core, &v("bingx"), &v("mexc")).unwrap();
     assert_eq!((at, tag), (v("bingx"), None));
+    // Правило без ядра (пересчёт «без потолка») — то же: сторона DEX — сеть монеты, биржа ↔ биржа — по умолчанию.
+    assert_eq!(usdt_chain::by_kinds(true, Some(&base())), Some(base()));
+    assert_eq!(
+        usdt_chain::by_kinds(false, Some(&base())),
+        usdt_chain::CEX_CEX
+    );
+    assert_eq!(usdt_chain::by_kinds(false, None), None);
 }

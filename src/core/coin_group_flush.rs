@@ -115,7 +115,8 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
                     x.shared_in = Some(bearer.deal.clone());
                 }
                 d.note(format!(
-                    "Возврат USDT: 0 — общий возврат группы в сделке {} (решение 394)",
+                    "Возврат {}: 0 — общий возврат группы в сделке {} (решение 394)",
+                    crate::settings::evm_profiles::LEDGER_QUOTE,
                     bearer.deal
                 ));
                 copies.push(d);
@@ -146,7 +147,8 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
         format!("была частью группы {g}, общий возврат группы ушёл раньше — свой возврат")
     } else {
         format!(
-            "общий возврат USDT группы {g}: {total} (сделки {}) — затраты возврата один раз, в этой сделке",
+            "общий возврат {} группы {g}: {total} (сделки {}) — затраты возврата один раз, в этой сделке",
+            crate::settings::evm_profiles::LEDGER_QUOTE,
             parts
                 .iter()
                 .map(|p| p.deal.as_str())
@@ -167,7 +169,8 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
         && let Some(j) = jobs.first_mut()
     {
         lead.note(format!(
-            "Возврат USDT {total} выше максимума вывода {} ({}) — {} выводами по очереди: {} (решение 394)",
+            "Возврат {} {total} выше максимума вывода {} ({}) — {} выводами по очереди: {} (решение 394)",
+            crate::settings::evm_profiles::LEDGER_QUOTE,
             max.unwrap_or_default(),
             bearer.from.0,
             split.len(),

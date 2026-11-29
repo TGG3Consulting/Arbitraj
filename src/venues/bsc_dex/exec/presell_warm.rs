@@ -1,10 +1,12 @@
 //! Только выбранная предпродажа держит интерес к паре кошелёк/токен. При
 //! отмене или выходе из предпроверки последний владелец отменяет фоновое чтение.
 mod deployment;
+mod inline;
 mod lifecycle;
 mod worker;
 use super::presell_layout as layout;
 use alloy_primitives::{Address, B256, Bytes, U256};
+pub(super) use inline::prove;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use tokio::sync::{Notify, OnceCell};
@@ -51,6 +53,8 @@ struct State {
     misses: u64,
     fallback_short: u64,
     recovered: u64,
+    /// Проверок поля на блоке сделки в предпроверке (presell_warm/inline.rs): фон не дал записи этого блока.
+    inline: u64,
     next: u64,
     jobs: HashMap<JobKey, Job>,
     recent: VecDeque<(JobKey, Record)>,
@@ -112,8 +116,8 @@ impl Cache {
     pub(super) fn totals(&self) -> String {
         let s = self.state.lock().unwrap_or_else(|p| p.into_inner());
         format!(
-            "предпроверки из кэша {}, без готовой записи {}, фоновых задач {}, объединено {}, нехваток источников {}, возвращено полных проверок {}",
-            s.hits, s.misses, s.starts, s.joins, s.fallback_short, s.recovered
+            "предпроверки из кэша {}, без готовой записи {}, проверено на блоке сделки {}, фоновых задач {}, объединено {}, нехваток источников {}, возвращено полных проверок {}",
+            s.hits, s.misses, s.inline, s.starts, s.joins, s.fallback_short, s.recovered
         )
     }
     pub(super) fn reject(&self, wallet: Address, t: Address, stamp: Stamp, why: &str) {

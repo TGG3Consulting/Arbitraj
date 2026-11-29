@@ -52,11 +52,19 @@ pub(super) async fn prepare(
     let block = r.at.number;
     // Ревью М-a: слот уже в кэше — баланс и слово слота читаются параллельно (круга до узла не добавляется).
     if presell_warm::applies(&q.ctx) {
-        let record =
-            q.ctx
-                .evm_chain
-                .presell()
-                .read(wallet, token, block, q.ctx.settings.generation());
+        let cache = q.ctx.evm_chain.presell();
+        let generation = q.ctx.settings.generation();
+        let record = match cache.read(wallet, token, block, generation) {
+            // Живой CREO 29.11: фон не успел дать запись блока котировки — урезание 380 по источникам вместо полного
+            // объёма решения 407. Записи этого блока нет — та же проверка на этом блоке сейчас (presell_warm/inline.rs);
+            // отказ проверки этого блока (запись есть) окончателен — не повторяется.
+            Err(reason) if !cache.settled(wallet, token, block, generation) => {
+                presell_warm::prove(&q.ctx, wallet, token, block)
+                    .await
+                    .map_err(|why| format!("{reason}; проверка на блоке сделки: {why}"))
+            }
+            other => other,
+        };
         p.warm = true;
         match record {
             Ok((stamp, field, have)) => {

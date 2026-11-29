@@ -113,7 +113,9 @@ async fn worker(p: Parts, key: JobKey, id: u64, wake: Arc<Notify>) {
     }
 }
 
-async fn prepare(
+/// Проверка поля баланса на заголовке h (со снимком отказа). Зовут worker и inline.rs (на блоке сделки).
+/// Возвращает: итог и снимок отказа. Ошибок нет — отказ в итоге.
+pub(super) async fn prepare(
     ctx: &Ctx,
     key: JobKey,
     h: white_state::Head,

@@ -107,3 +107,49 @@ fn active_signals_above_idle_limit_are_all_admitted_and_cleaned_on_cancel() {
     }
     assert!(s.jobs.is_empty() && s.recent.is_empty() && s.deployments.is_empty());
 }
+
+/// Живой CREO 29.11 (presell_warm/inline.rs): фон не дал записи блока котировки — проверка на блоке сделки. Её итог
+/// ложится в задачу, только если у задачи нет записи этого или более нового блока; «есть запись блока» (settled) —
+/// и для готового поля, и для отказа.
+#[test]
+fn inline_proof_fills_missing_block_and_never_replaces_newer_record() {
+    use crate::venues::bsc_dex::quote::white_state::Head;
+    let cache = Cache::default();
+    let (w, t) = (Address::repeat_byte(1), Address::repeat_byte(2));
+    let key = (w, t, 3);
+    let head = |n: u64, b: u8| Head {
+        hash: B256::repeat_byte(b),
+        number: alloy_primitives::U64::from(n),
+        timestamp: alloy_primitives::U64::from(n),
+    };
+    let id = layout::Identity::test_direct(B256::repeat_byte(9));
+    let field = layout::BalanceField {
+        storage: t,
+        key: B256::repeat_byte(8),
+        max: U256::MAX,
+    };
+    let funds: Funds = Ok((id, field, U256::ZERO));
+    // Без задачи: метка job = 0, кэш не меняется.
+    assert_eq!(cache.adopt(key, head(10, 4), funds.clone(), None).job, 0);
+    assert!(!cache.settled(w, t, 10, 3));
+    let Admission::New(job, _) = cache.state.lock().unwrap().admit(key) else {
+        panic!()
+    };
+    let stamp = cache.adopt(key, head(10, 4), funds.clone(), None);
+    assert_eq!((stamp.job, stamp.number), (job, 10));
+    assert!(cache.settled(w, t, 10, 3) && !cache.settled(w, t, 11, 3));
+    assert_eq!(cache.read(w, t, 10, 3).unwrap().0, stamp);
+    // Фон уже дал блок 12 — поздняя проверка блока 11 его не заменяет.
+    let newer = Stamp {
+        number: 12,
+        hash: B256::repeat_byte(6),
+        ..stamp
+    };
+    cache.publish(key, newer, funds.clone(), None);
+    cache.adopt(key, head(11, 5), Err("отказ".into()), None);
+    assert!(cache.settled(w, t, 12, 3) && cache.read(w, t, 12, 3).is_ok());
+    // Отказ проверки — тоже запись блока: повторно не проверяется.
+    cache.adopt(key, head(13, 7), Err("отказ".into()), None);
+    assert!(cache.settled(w, t, 13, 3) && cache.read(w, t, 13, 3).is_err());
+    assert!(cache.totals().contains("проверено на блоке сделки 4"));
+}

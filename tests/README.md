@@ -1284,3 +1284,4 @@ tests/base_treble_shapes_2026_11_29.rs — записи Treble на Base: рее
 tests/alien_carbon_base_2026_11_29.rs — Alien Base Carbon: пары VIRTUAL и DEGEN проходят все шаги market() на блоке 63 568 916.
 
 `settings_watch_scope.rs` — аудит нескольких сетей: подписка площадки DEX (Watch::scoped + dex_key::place_filter, как ctx_place.rs watch) на настоящей SQLite — правка dex.* у bsc_dex не будит base_dex, ключ «id@base» будит только base_dex, общая настройка — обоих.
+tests/core_usdt_chain_cexcex_base.rs — живой бот 29.11.2026: биржа ↔ биржа по монете Base — USDT направления и имя сети возврата у B по правилу core/usdt_chain.rs (сеть по умолчанию, как route_asset), справочник BingX 2026-11-21 (USDT в BASE нет); направления с DEX и монеты BSC — как раньше. Помощники — tests/t489_common.

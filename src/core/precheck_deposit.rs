@@ -9,6 +9,8 @@
 //! создаёт сам (KuCoin, Poloniex, Kraken; Gate — сам запрос адреса), что делать при отказе — пишет адаптер.
 //! Решение 411 (t196, переделка): адрес из памяти (под отпечатком ключа API) без запроса; запрос к бирже — только по
 //! триггеру (нет в памяти, пометка «спросить заново» — core/deposit_proof.rs).
+//! Денежный круг, нога Fund (покупка на DEX): адрес вывода расчётной монеты (USDC) с биржи — до конверсии
+//! (fund_destination).
 //! Кто вызывает: core/precheck.rs (если B — биржа; при precheck.parallel — одновременно с пересчётом); target — ещё
 //! core/deposit_warm_pass.rs; target_on — core/transfers.rs (go: адрес получателя перевода).
 //! От чего зависит: transfers.rs (название сети BSC получателя), deps.rs (шлюз), deposit_proof.rs.
@@ -27,6 +29,11 @@ pub(super) async fn withdraw_destination(
     d: &Direction,
     account: Option<&DexAccountId>,
 ) -> Result<(), String> {
+    if super::trade_ops::kind(core, &d.buy_on)? == VenueKind::Dex
+        && super::trade_ops::kind(core, &d.sell_on)? == VenueKind::Cex
+    {
+        return fund_destination(core, d, account).await;
+    }
     if super::trade_ops::kind(core, &d.sell_on)? != VenueKind::Dex
         || super::trade_ops::kind(core, &d.buy_on)? != VenueKind::Cex
     {
@@ -56,6 +63,42 @@ pub(super) async fn withdraw_destination(
             format!(
                 "{}: проверка адреса вывода до покупки: {}",
                 d.buy_on.0, e.message
+            )
+        })
+}
+
+/// Денежный круг Base, нога Fund (покупка на DEX, решение арбитра 29.11.2026): до конверсии USDT → расчётная монета
+/// биржа выводит расчётную монету (USDC) на кошелёк сделки — тот же контракт проверки адреса, что у монеты биржа → DEX
+/// (адресная книга / белый список отправителя). Не круг (BSC, Ethereum без расчётного контракта) — проверки нет.
+/// Принимает: ядро, направление, счёт DEX. Ошибки: текст причины — адрес не разрешён, справочник, связь.
+async fn fund_destination(
+    core: &Core,
+    d: &Direction,
+    account: Option<&DexAccountId>,
+) -> Result<(), String> {
+    if !super::settlement_market::mixed(core, d) {
+        return Ok(());
+    }
+    let m = super::settlement_market::Market::direction(core, d)?;
+    let gw = &core.inner.deps.gw;
+    let from = gw.get(&m.cex).await.map_err(|e| e.message)?;
+    if !from.requires_withdraw_destination_check() {
+        return Ok(());
+    }
+    let on = m.cash_on(&m.cex);
+    let net = m.cex_network.clone();
+    let needed = from.needs_withdraw_destination_address(&on, &net).await;
+    if !needed.map_err(|e| e.message)? {
+        return Ok(());
+    }
+    let to = gw.get_as(&m.dex, account).await.map_err(|e| e.message)?;
+    let address = to.wallet_address().await.map_err(|e| e.message)?;
+    from.check_withdraw_destination(&on, &net, &address)
+        .await
+        .map_err(|e| {
+            format!(
+                "{}: проверка адреса вывода {} до конверсии: {}",
+                m.cex.0, on.ticker, e.message
             )
         })
 }

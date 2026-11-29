@@ -1,4 +1,5 @@
 //! Реестр Maverick V1. Фабрика создаёт пулы инструкцией CREATE, регистрацию подтверждает isFactoryPool.
+//! Пройденные nonce запоминаются по (площадка, DEX, фабрика) — повторный проход читает только новые (SEEN).
 use super::{
     families::{self, Family},
     family_variant::Variant,
@@ -17,6 +18,20 @@ use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, B256, Bytes, U64};
 use serde_json::json;
 use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
+/// Перечисленное у фабрики за время работы процесса (как SEEN в metric_list.rs): следующий непрочитанный nonce и
+/// зарегистрированные пулы (nonce, tokenA, tokenB). Повторный проход (смена dex.*, новые монеты) спрашивает только
+/// новые nonce; отбор по монетам и встречным — по памяти на каждом проходе.
+#[derive(Clone, Default)]
+struct Seen {
+    next: u64,
+    pools: Vec<(u64, Address, Address)>,
+}
+
+/// Память по (площадка, DEX, фабрика). Сменили фабрику — новый ключ, перечисление заново.
+static SEEN: LazyLock<Mutex<HashMap<(&'static str, String, Address), Seen>>> =
+    LazyLock::new(Default::default);
 
 async fn registry(
     ctx: &Ctx,
@@ -40,8 +55,17 @@ async fn registry(
     let limit = count.to::<u64>();
     let target = ctx.addr("dex.multicall3")?;
     let step = ctx.int("dex.verify_batch")?.max(1);
-    let mut found = Vec::new();
-    let mut nonce = 1u64;
+    let key = (ctx.place.id, f.id.to_string(), factory);
+    let mut memo = SEEN
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&key)
+        .cloned()
+        .unwrap_or(Seen {
+            next: 1,
+            pools: Vec::new(),
+        });
+    let mut nonce = memo.next.max(1);
     while nonce < limit {
         let next = nonce.saturating_add(step).min(limit);
         let mut calls = Vec::new();
@@ -73,26 +97,35 @@ async fn registry(
             ) else {
                 continue;
             };
-            for (base, quote) in [(a, b), (b, a)] {
-                if let Some(symbol) = coins.get(&base)
-                    && quotes.contains(&quote)
-                {
-                    found.push(IndexedPool {
-                        dex_id: f.id.into(),
-                        pool: format!("{:#x}", factory.create(n)),
-                        base,
-                        quote,
-                        base_symbol: symbol.clone(),
-                        quote_symbol: coins
-                            .get(&quote)
-                            .cloned()
-                            .unwrap_or_else(|| format!("{quote:#x}")),
-                        reserve_usd: None,
-                    });
-                }
-            }
+            memo.pools.push((n, a, b));
         }
         nonce = next;
+        // Прочитанная часть — в память сразу: сбой следующей части не заставит читать её заново.
+        memo.next = next;
+        SEEN.lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(key.clone(), memo.clone());
+    }
+    let mut found = Vec::new();
+    for &(n, a, b) in &memo.pools {
+        for (base, quote) in [(a, b), (b, a)] {
+            if let Some(symbol) = coins.get(&base)
+                && quotes.contains(&quote)
+            {
+                found.push(IndexedPool {
+                    dex_id: f.id.into(),
+                    pool: format!("{:#x}", factory.create(n)),
+                    base,
+                    quote,
+                    base_symbol: symbol.clone(),
+                    quote_symbol: coins
+                        .get(&quote)
+                        .cloned()
+                        .unwrap_or_else(|| format!("{quote:#x}")),
+                    reserve_usd: None,
+                });
+            }
+        }
     }
     Ok(found)
 }

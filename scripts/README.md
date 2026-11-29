@@ -10,3 +10,4 @@
 | `record_base_alien_carbon_2026-11-29.py` | 29.11.2026: Alien Base Carbon — шаги pools/carbon.rs market() по всем парам VIRTUAL и DEGEN (реализация, version, слоты Pairs, pair(), стратегии) |
 | `memebox_deployment_manifest.py` | Карточка CREATE MemeboxAdapter на Base (`ui/src/assets/memebox-base.json`) из сборки solc, сверка runtime с записью модуля и профилем memebox-base; работа CI memebox-card сравнивает её с файлом |
 | `record_memebox_base_live_2026-11-29.py` | 29.11.2026: свежие свопы MemeboxAdapter (прямой вызов и шаг 29 V5) на пулах бота memebox-base@base, eth_simulateV1 — tests/data/memebox_base_live_2026-11-29.json |
+| `record_v4_native_ur.py` | T-POOLS-V4-NATIVE-EXEC, этап 1: запись своим узлом пула Uniswap V4 с нативной монетой (Base / Ethereum) — ключ у PositionManager и путь Universal Router в обе стороны (SETTLE / TAKE с валютой 0x0), квотер, балансы, отрицательный контроль минимума; tests/data/v4_native_ur_<сеть>_<блок>/ |

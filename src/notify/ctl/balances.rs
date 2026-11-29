@@ -99,11 +99,7 @@ pub fn wallet(list: &[(VenueId, Result<WalletView, String>)], id: &str, title: &
         match r {
             Ok(w) => {
                 s = s
-                    .line(format!(
-                        "{} — на {}",
-                        name(&dex.0),
-                        w.at.format("%H:%M:%S UTC")
-                    ))
+                    .line(format!("{} — на {}", dex.0, w.at.format("%H:%M:%S UTC")))
                     .line(format!(
                         "{}: {}",
                         w.gas

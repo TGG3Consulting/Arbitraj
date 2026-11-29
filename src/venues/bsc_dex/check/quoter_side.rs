@@ -24,6 +24,11 @@ pub fn side_ready(p: &Pools, r: &PoolRef) -> bool {
     side_ready_memo(p, r, None)
 }
 
+/// Ключ памяти shallow_skip: пул и сторона (true — покупка).
+type SkipKey = (PoolRef, bool);
+/// Значение памяти shallow_skip: поколение состояния пула, поколение настроек, пропускает ли сумма пробы.
+type SkipSeen = (u64, u64, bool);
+
 /// Память «почему мелкая сторона не сверяется» (shallow_skip) для side_ready цикла сверки (задача settle-base-quoter2):
 /// shallow_skip считает обмены пробы по локальной математике пула (quote/side_fit.rs side_usd — ряд сумм check.probe_usdt,
 /// /2, /4, …), а side_ready зовётся на каждый проверенный пул с мелкой стороной без итога при КАЖДОМ сигнале «пул готов»
@@ -31,8 +36,8 @@ pub fn side_ready(p: &Pools, r: &PoolRef) -> bool {
 /// «в обновлении» Algebra Integral, LB и перечитывания по событию) — тысячи одинаковых расчётов на сигнал. Итог помнится
 /// по (поколение состояния пула, поколение настроек): пул или настройки сменились — считается заново. Глубина (deep_side —
 /// кэш книги глубины, она же подаёт «пул готов» при росте) считается как раньше, без памяти. Один владелец (задача цикла).
-#[derive(Default)]
 /// Ключ — (пул, сторона: true — покупка); значение — (state_gen, поколение настроек, пропускает ли сумма пробы).
+#[derive(Default)]
 pub struct SkipMemo(std::cell::RefCell<std::collections::HashMap<SkipKey, SkipSeen>>);
 
 /// То же, что side_ready; `memo` — память shallow_skip (None — без памяти, как раньше). Ошибок нет.

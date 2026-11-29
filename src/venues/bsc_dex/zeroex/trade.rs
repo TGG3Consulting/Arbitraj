@@ -38,7 +38,9 @@ pub(in crate::venues::bsc_dex) async fn trade(
         .filter(|n| *n > Decimal::ZERO)
         .ok_or_else(reject)?;
     let money = num::to_decimal(cash, sd).ok_or_else(reject)?;
+    // Модуль 0x переводит только ERC20 (value = 0): нативная монета сети им не оплачивается (аудит RFQ п.7).
     if !valid()
+        || exec::native::is_native(ctx, &req.asset)
         || req.venue != ctx.venue()
         || req.remeasure.as_ref().is_some_and(|r| !r.any_executor)
         || who != t.proof.call.payer

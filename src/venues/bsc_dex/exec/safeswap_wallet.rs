@@ -65,10 +65,19 @@ impl Proof {
             deadline,
         }
     }
+    /// Данные поручения. Пусто — поручение роутера не кодируется (причина — wire). Ошибок нет.
     pub(in crate::venues::bsc_dex) fn data(&self) -> Bytes {
+        self.wire().unwrap_or_default()
+    }
+    /// Данные поручения или причина, почему они не кодируются (degen_router.rs wire). Ошибки (текст): как wire.
+    pub(in crate::venues::bsc_dex) fn wire(&self) -> Result<Bytes, String> {
         if self.native_router {
-            return super::degen_router::data(self);
+            return super::degen_router::wire(self);
         }
+        Ok(self.module_call())
+    }
+    /// Вызов модуля swapFrom. Ошибок нет.
+    fn module_call(&self) -> Bytes {
         IVistaFlow::swapFromCall {
             tokenIn: self.input,
             tokenOut: self.output,
@@ -276,6 +285,12 @@ pub(super) async fn plan(
         },
     };
     let proof = Proof::order(pool, &order, order.minimum, end);
+    proof.wire().map_err(|w| {
+        ctx.err(
+            crate::gateway::errors::ErrorCode::NoRoute,
+            format!("DegenSwap: {w}"),
+        )
+    })?;
     v2_wallet_sim::measure(ctx, head, order, true).await?;
     let approvals = approve::fork_missing(ctx, o.token_in, payer, module, o.amount_in).await?;
     if ctx.settings.generation() != generation {
@@ -329,7 +344,12 @@ pub(in crate::venues::bsc_dex) fn probe(
     Ok((
         approve::fork_all(ctx, o.token_in, module, o.amount_in)?,
         module,
-        p.data(),
+        p.wire().map_err(|w| {
+            ctx.err(
+                crate::gateway::errors::ErrorCode::NoRoute,
+                format!("DegenSwap: {w}"),
+            )
+        })?,
     ))
 }
 

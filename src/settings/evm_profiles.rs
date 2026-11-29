@@ -18,12 +18,15 @@ pub struct ChainMeta {
 }
 
 pub const ETHEREUM_MAINNET: u64 = 1;
+/// Base mainnet (https://docs.base.org/get-started/connect-to-base). Протоколы, развёрнутые только в Base (Hanji,
+/// записанные снимки Raindex), сверяют сеть площадки (dex.evm_chain_id) с этим номером.
+pub const BASE_MAINNET: u64 = 8453;
 
 pub const PROFILES: &[ChainMeta] = &[
     ChainMeta {
         venue: "base_dex",
         chain: "base",
-        evm_chain_id: 8453,
+        evm_chain_id: BASE_MAINNET,
         gas_mode: "op_stack_eip1559",
         public_channel: "base_public",
     },
@@ -79,10 +82,13 @@ pub fn configured(s: &Store, venue: &str) -> Option<&'static ChainMeta> {
 }
 
 /// Настройки конкретной сети с исторически допустимой общей областью BSC.
+/// risk.min_bnb_balance — резерв монеты газа в единицах этой сети (BNB у BSC, ETH у Base и Ethereum): общее значение
+/// задано под BSC и площадке другой сети не применяется (аудит исполнения Base/Ethereum 28.11.2026, п. 4).
 pub fn local_only(name: &str) -> bool {
     matches!(
         name,
-        "bsc.node_http_url"
+        "risk.min_bnb_balance"
+            | "bsc.node_http_url"
             | "bsc.node_http_url_backup"
             | "bsc.node_ws_url"
             | "bsc.node_ws_url_backup"

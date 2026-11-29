@@ -23,10 +23,19 @@ use crate::{
 use alloy_primitives::{Address, B256};
 use serde_json::Value;
 use std::collections::HashMap;
+/// Общий отказ без имени проверки (prop_quotes.rs, stelaxis.rs). Ошибок нет — возвращает ошибку NotApplicable.
 pub(crate) fn bad(ctx: &Ctx) -> crate::gateway::errors::GatewayError {
+    failed(ctx, "сеть, рынок, касса или условия выплаты")
+}
+/// Отказ с именем непрошедшей проверки и, где есть, «ожидалось / получено». Принимает: окружение, текст проверки.
+/// Возвращает: ошибку NotApplicable «LambdaClass: не подтверждено — …».
+pub(crate) fn failed(
+    ctx: &Ctx,
+    why: impl std::fmt::Display,
+) -> crate::gateway::errors::GatewayError {
     ctx.err(
         ErrorCode::NotApplicable,
-        "LambdaClass: не подтверждены сеть, рынок, касса или условия выплаты",
+        format!("LambdaClass: не подтверждено — {why}"),
     )
 }
 #[derive(Clone, Copy)]
@@ -63,21 +72,42 @@ impl Roles {
                 .iter()
                 .map(|row| row.split_whitespace().collect::<Vec<_>>())
                 .filter(|f| f.first() == Some(&key));
-            let f = found.next().ok_or_else(|| bad(ctx))?;
-            if found.next().is_some() || !matches!(f.len(), 3 | 5) {
-                return Err(bad(ctx));
+            let f = found.next().ok_or_else(|| {
+                failed(ctx, format!("dex.propamm_roles: нет строки роли «{key}»"))
+            })?;
+            if found.next().is_some() {
+                return Err(failed(
+                    ctx,
+                    format!("dex.propamm_roles: роль «{key}» задана дважды"),
+                ));
+            }
+            if !matches!(f.len(), 3 | 5) {
+                return Err(failed(
+                    ctx,
+                    format!(
+                        "dex.propamm_roles «{key}»: ожидалось 3 или 5 полей, получено {}",
+                        f.len()
+                    ),
+                ));
             }
             let addr = |s: &str| {
                 s.parse::<Address>()
                     .ok()
                     .filter(|a| !a.is_zero())
-                    .ok_or_else(|| bad(ctx))
+                    .ok_or_else(|| {
+                        failed(
+                            ctx,
+                            format!("dex.propamm_roles «{key}»: адрес «{s}» неверный или нулевой"),
+                        )
+                    })
             };
             let hash = |s: &str| {
                 s.parse::<B256>()
                     .ok()
                     .filter(|a| !a.is_zero() && *a != alloy_primitives::keccak256([]))
-                    .ok_or_else(|| bad(ctx))
+                    .ok_or_else(|| {
+                        failed(ctx, format!("dex.propamm_roles «{key}»: хеш кода «{s}» неверный, нулевой или пустого кода"))
+                    })
             };
             Ok(Role {
                 address: addr(f[1])?,
@@ -93,14 +123,40 @@ impl Roles {
             let market = read("market")?;
             let registry = read("registry")?;
             let vault = read("vault")?;
-            if market.proof().is_none()
-                || market.address == vault.address
+            if market.proof().is_none() {
+                return Err(failed(
+                    ctx,
+                    "роль market без реализации (адрес и хеш реализации)",
+                ));
+            }
+            if market.address == vault.address
                 || market.address == registry.address
                 || vault.address == registry.address
-                || market.address != ctx.dex_addr("dex.quoter", id)?
-                || market.address != ctx.dex_addr("dex.factory", id)?
             {
-                return Err(bad(ctx));
+                return Err(failed(
+                    ctx,
+                    "роли market, registry, vault — не разные адреса",
+                ));
+            }
+            let quoter = ctx.dex_addr("dex.quoter", id)?;
+            if market.address != quoter {
+                return Err(failed(
+                    ctx,
+                    format!(
+                        "dex.quoter: ожидалось {} (market), получено {quoter}",
+                        market.address
+                    ),
+                ));
+            }
+            let factory = ctx.dex_addr("dex.factory", id)?;
+            if market.address != factory {
+                return Err(failed(
+                    ctx,
+                    format!(
+                        "dex.factory: ожидалось {} (market), получено {factory}",
+                        market.address
+                    ),
+                ));
             }
             return Ok(Self {
                 router: market,
@@ -118,16 +174,45 @@ impl Roles {
             intermediaries: match rows.len() {
                 4 => None,
                 7 => Some([read("pool")?, read("logic")?, read("singleton")?]),
-                _ => return Err(bad(ctx)),
+                n => {
+                    return Err(failed(
+                        ctx,
+                        format!("dex.propamm_roles: ожидалось 3, 4 или 7 строк, получено {n}"),
+                    ));
+                }
             },
         };
-        if s.router.address == s.venue.address
-            || s.router.proof().is_none()
-            || s.router.address != ctx.dex_addr("dex.quoter", id)?
-            || s.venue.address != ctx.dex_addr("dex.factory", id)?
-            || s.venue.address == s.fallback.address
-        {
-            return Err(bad(ctx));
+        if s.router.address == s.venue.address {
+            return Err(failed(ctx, "роли router и venue — один адрес"));
+        }
+        if s.router.proof().is_none() {
+            return Err(failed(
+                ctx,
+                "роль router без реализации (адрес и хеш реализации)",
+            ));
+        }
+        let quoter = ctx.dex_addr("dex.quoter", id)?;
+        if s.router.address != quoter {
+            return Err(failed(
+                ctx,
+                format!(
+                    "dex.quoter: ожидалось {} (router), получено {quoter}",
+                    s.router.address
+                ),
+            ));
+        }
+        let factory = ctx.dex_addr("dex.factory", id)?;
+        if s.venue.address != factory {
+            return Err(failed(
+                ctx,
+                format!(
+                    "dex.factory: ожидалось {} (venue), получено {factory}",
+                    s.venue.address
+                ),
+            ));
+        }
+        if s.venue.address == s.fallback.address {
+            return Err(failed(ctx, "роли venue и fallback — один адрес"));
         }
         Ok(s)
     }
@@ -160,7 +245,9 @@ impl Roles {
             venue: self.venue.address,
             vault: self.vault.address,
             fallback: self.fallback.address,
-            code: self.router.proof().ok_or_else(|| bad(ctx))?,
+            code: self.router.proof().ok_or_else(|| {
+                failed(ctx, "роль router без реализации (адрес и хеш реализации)")
+            })?,
             venue_code: self.venue.proof(),
             vault_code: self.vault.proof(),
             via: self
@@ -175,12 +262,25 @@ fn pairs(ctx: &Ctx, id: &str) -> GatewayResult<Vec<(Address, Address)>> {
         .map(|row| {
             let mut f = row.split_whitespace();
             let (Some(a), Some(b), None) = (f.next(), f.next(), f.next()) else {
-                return Err(bad(ctx));
+                return Err(failed(
+                    ctx,
+                    format!("dex.propamm_pairs «{row}»: ожидалось 2 адреса"),
+                ));
             };
-            let a = a.parse::<Address>().map_err(|_| bad(ctx))?;
-            let b = b.parse::<Address>().map_err(|_| bad(ctx))?;
+            let parse = |s: &str| {
+                s.parse::<Address>().map_err(|_| {
+                    failed(
+                        ctx,
+                        format!("dex.propamm_pairs «{row}»: адрес «{s}» неверный"),
+                    )
+                })
+            };
+            let (a, b) = (parse(a)?, parse(b)?);
             if a == b || a.is_zero() || b.is_zero() {
-                return Err(bad(ctx));
+                return Err(failed(
+                    ctx,
+                    format!("dex.propamm_pairs «{row}»: адреса равны или нулевые"),
+                ));
             }
             Ok((a.min(b), a.max(b)))
         })
@@ -195,8 +295,17 @@ pub(crate) async fn state(
 ) -> GatewayResult<(Roles, bool)> {
     let generation = ctx.settings.generation();
     let r = Roles::read(ctx, f.id)?;
-    if r.venue.address != pool || !pairs(ctx, f.id)?.contains(&(a.min(b), a.max(b))) {
-        return Err(bad(ctx));
+    if r.venue.address != pool {
+        return Err(failed(
+            ctx,
+            format!(
+                "пул: ожидалось {} (роль venue), получено {pool}",
+                r.venue.address
+            ),
+        ));
+    }
+    if !pairs(ctx, f.id)?.contains(&(a.min(b), a.max(b))) {
+        return Err(failed(ctx, format!("пары {a}/{b} нет в dex.propamm_pairs")));
     }
     if r.direct_pull() {
         let present = stelaxis::listed(ctx, &r, a, b, at).await?;
@@ -221,11 +330,17 @@ pub(crate) async fn state(
         r.fallback.check(ctx, at),
         kipseli::state(ctx, &r, at)
     )?;
-    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
-    let refused = batch::decode(&v[2], IProp::fallbackSwapRouterCall {})? != r.fallback.address;
+    let fallback = batch::decode(&v[2], IProp::fallbackSwapRouterCall {})?;
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений и раньше отказа.
     crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
-    if refused {
-        return Err(bad(ctx));
+    if fallback != r.fallback.address {
+        return Err(failed(
+            ctx,
+            format!(
+                "fallbackSwapRouter(): ожидалось {} (роль fallback), получено {fallback}",
+                r.fallback.address
+            ),
+        ));
     }
     let enabled = !batch::decode(&v[0], IProp::pausedCall {})?
         && batch::decode(&v[1], IProp::isWhitelistedVenueCall { venue: pool })?;
@@ -238,8 +353,12 @@ pub(crate) async fn module(
     m: Address,
     at: &Value,
 ) -> GatewayResult<B256> {
-    if m != ctx.dex_addr("dex.router", f.id)? {
-        return Err(bad(ctx));
+    let router = ctx.dex_addr("dex.router", f.id)?;
+    if m != router {
+        return Err(failed(
+            ctx,
+            format!("модуль: ожидалось {router} (dex.router), получено {m}"),
+        ));
     }
     if r.direct_pull() {
         return stelaxis::module(ctx, f, r, m, at).await;
@@ -258,24 +377,40 @@ pub(crate) async fn module(
         ),
         super::direct_module::verified_hash(ctx, f.id, m, at)
     )?;
-    if [
+    let got = [
         batch::decode(&row[0], IStrict::routerCall {})?,
         batch::decode(&row[1], IStrict::marketCall {})?,
         batch::decode(&row[2], IStrict::vaultCall {})?,
-    ] != [r.router.address, r.venue.address, r.vault.address]
-        || [
-            batch::decode(&row[3], IStrict::routerHashCall {})?,
-            batch::decode(&row[4], IStrict::marketHashCall {})?,
-            batch::decode(&row[5], IStrict::vaultHashCall {})?,
-        ] != [r.router.hash, r.venue.hash, r.vault.hash]
-    {
-        return Err(bad(ctx));
+    ];
+    let want = [r.router.address, r.venue.address, r.vault.address];
+    if got != want {
+        return Err(failed(
+            ctx,
+            format!("модуль router()/market()/vault(): ожидалось {want:?}, получено {got:?}"),
+        ));
+    }
+    let got = [
+        batch::decode(&row[3], IStrict::routerHashCall {})?,
+        batch::decode(&row[4], IStrict::marketHashCall {})?,
+        batch::decode(&row[5], IStrict::vaultHashCall {})?,
+    ];
+    let want = [r.router.hash, r.venue.hash, r.vault.hash];
+    if got != want {
+        return Err(failed(
+            ctx,
+            format!(
+                "модуль routerHash()/marketHash()/vaultHash(): ожидалось {want:?}, получено {got:?}"
+            ),
+        ));
     }
     Ok(hash)
 }
 pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
     let check = async {
-        let p = c.pool.parse::<Address>().map_err(|_| bad(ctx))?;
+        let p = c
+            .pool
+            .parse::<Address>()
+            .map_err(|_| failed(ctx, format!("адрес пула «{}» неверный", c.pool)))?;
         let (token0, token1) = super::discover::sorted(c.coin, c.quote);
         let at = super::nami::block(ctx, "latest").await?;
         state(ctx, c.family, p, (token0, token1), &at).await?;

@@ -1,5 +1,7 @@
 //! Algebra Integral BasePluginV1. Его фабрика создаёт обычный плагин для каждой пары и хранит привязку.
 //! Флаг BEFORE_SWAP вызывает обновление оракула и ставки. При активной внешней программе требуется отдельная проверка.
+//! Плагин вне реестра (pluginByPool = 0) — общая форма без реестра (base_plugin_direct.rs). Возвращает комиссию и
+//! проверенные флаги pluginConfig (их сверяет чтение пула, load_algebra_integral.rs canonical).
 use super::{
     abi_algebra_integral::IAlgebraIntegralPool as Pool, families::Family, family_variant::Variant,
     nami_batch as batch,
@@ -55,6 +57,18 @@ pub(in crate::venues::bsc_dex) async fn check(
     pool: Address,
     tag: &Value,
 ) -> GatewayResult<u16> {
+    checked(ctx, f, pool, tag).await.map(|(fee, _)| fee)
+}
+
+/// Что делает: проверка пула и его плагина (как check), плюс флаги globalState подтверждённой формы — у Treble Spot
+/// их две (0xd7 и 0xc1 / 0xc3, pools/treble_spot_legacy.rs), у остальных вариантов — flags(variant).
+/// Возвращает: (комиссия, флаги). Ошибки: как check.
+pub(in crate::venues::bsc_dex) async fn checked(
+    ctx: &Ctx,
+    f: &Family,
+    pool: Address,
+    tag: &Value,
+) -> GatewayResult<(u16, u8)> {
     let generation = ctx.settings.generation();
     let bad = || {
         ctx.err(ErrorCode::NotApplicable,"Algebra BasePluginV1: регистрация, код фабрики плагина, флаги или источник комиссии изменились")
@@ -68,9 +82,7 @@ pub(in crate::venues::bsc_dex) async fn check(
         .collect::<GatewayResult<Vec<_>>>()?;
     if f.variant.treble_spot() {
         let fee = Box::pin(super::treble_spot::fee(ctx,f,pool,tag,(factory,registry),&hashes)).await?;
-        // Сдвиг поколения настроек — повтор, а не отказ (settings_epoch.rs).
-        crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
-        return Ok(fee);
+        return fresh(ctx, generation).map(|()| fee);
     }
     let (expected, treble) = match (f.variant, hashes.as_slice()) {
         (Variant::BasePluginV1, [factory]) => (*factory, None),
@@ -88,13 +100,15 @@ pub(in crate::venues::bsc_dex) async fn check(
         token0:pool=>Binding::token0Call{}, token1:pool=>Binding::token1Call{},
         plugin:pool=>Binding::pluginCall{}, listed:registry=>Binding::pluginByPoolCall{market:pool},
         state:pool=>Pool::globalStateCall{});
+    // Плагин, которого реестр не знает, — общая форма AlgebraBasePluginV1 без реестра (base_plugin_direct.rs).
+    let direct = listed.is_zero() && !plugin.is_zero();
     if owner != factory
         || back != factory
         || current != registry
         || plugin.is_zero()
-        || listed != plugin
-        || !state.unlocked
-        || state.pluginConfig != flags(f.variant)
+        || (!direct && listed != plugin)
+        || (!direct && !state.unlocked)
+        || (!direct && state.pluginConfig != flags(f.variant))
         || token0.is_zero()
         || token0 >= token1
         || !templates.iter().any(|hash| {
@@ -102,6 +116,14 @@ pub(in crate::venues::bsc_dex) async fn check(
         })
     {
         return Err(bad());
+    }
+    if direct {
+        views!(ctx,tag; paired:factory=>Binding::poolByPairCall{a:token0,b:token1});
+        if paired != pool {
+            return Err(bad());
+        }
+        let confirmed = super::base_plugin_direct::check(ctx, f.id, pool, plugin, tag).await?;
+        return fresh(ctx, generation).map(|()| confirmed);
     }
     views!(ctx,tag; paired:factory=>Binding::poolByPairCall{a:token0,b:token1}, market:plugin=>Binding::poolCall{},
         incentive:plugin=>Binding::incentiveCall{}, projected:plugin=>Binding::getCurrentFeeCall{}, actual:pool=>Pool::feeCall{});
@@ -130,11 +152,18 @@ pub(in crate::venues::bsc_dex) async fn check(
             }
         }
     }
+    fresh(ctx, generation)?;
+    Ok((actual, state.pluginConfig))
+}
+
+/// Что делает: настройки не сменились за время сверки. Принимает: окружение, поколение на старте. Возвращает: Ok.
+/// Ошибки: StaleData — поколение сменилось (раньше у Treble Spot эта ветка звучала как «регистрация … изменились»).
+fn fresh(ctx: &Ctx, generation: u64) -> GatewayResult<()> {
     if generation != ctx.settings.generation() {
         return Err(ctx.err(
             ErrorCode::StaleData,
             "Настройки Algebra изменились во время чтения",
         ));
     }
-    Ok(actual)
+    Ok(())
 }

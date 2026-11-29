@@ -41,13 +41,15 @@ use super::stable_native;
 /// Хвост заметки прохода без режима dex.multi_pair (решение 295 меняет его у DEX в режиме — scan).
 const ONE_PAIR: &str = "в реестр попадёт одна пара пула (TASKS 289 п. 7)";
 
-/// Итог источника за проход: найденные кандидаты по монете, заметки, вызовов без ответа узла, всего вызовов.
+/// Итог источника за проход: найденные кандидаты по монете, заметки, вызовов без ответа узла, всего вызовов,
+/// сколько записей источник не дочитал за проход (догоняет следующим — factory_scan.rs повторяет через dex.verify_retry_s).
 #[derive(Debug, Default)]
 pub struct Extra {
     pub found: HashMap<Address, Vec<IndexedPool>>,
     pub notes: Vec<String>,
     pub no_answer: usize,
     pub calls: usize,
+    pub behind: usize,
 }
 
 /// Вид, у которого список dex.stable_pools — источник пулов (решение 292). Ошибок нет.

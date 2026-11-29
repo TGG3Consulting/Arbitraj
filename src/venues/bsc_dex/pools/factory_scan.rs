@@ -6,7 +6,8 @@
 //! в справочник (поле factory) и в ту же проверку на своём узле и тот же реестр, что пулы индексатора: монета уходит
 //! в канал «монета обновлена» (index_watch.rs → index::take → verify → attach). Фабрика даёт только адрес.
 //! Проход — при старте подписки и после изменения index.factory_scan или dex.* (без опроса; пачка изменений — один
-//! проход по итоговым настройкам, решение 279); часть без ответа узла — повтор через dex.verify_retry_s. Найденное не
+//! проход по итоговым настройкам, решение 279); часть без ответа узла или не догнанный реестр (Extra.behind —
+//! Balancer V1) — повтор через dex.verify_retry_s. Найденное не
 //! стирается (пары у фабрики не удаляются); выключили — справочник фабрик очищается (подключённые пулы слушаются).
 //! Ревью 28.11.2026 (Б4): найденное сохраняется в SQLite (directory/store_factory.rs) и восстанавливается при старте
 //! подписки до стартовой проверки на узле (directory/refresh.rs restore).
@@ -144,6 +145,8 @@ async fn pass(
     let bv1=Box::pin(super::balancer_v1_directory::scan(ctx,coins,&quote_list)).await;
     for (coin,rows) in bv1.found {found.entry(coin).or_default().extend(rows);}
     notes.extend(bv1.notes);no_answer+=bv1.no_answer;
+    // Реестр Balancer V1 не догнан за проход (balancer_v1_directory.rs) — повтор через dex.verify_retry_s.
+    let behind=bv1.behind;
     let aqua=super::aqua_directory::scan(ctx,coins,&quote_list);
     for (coin, rows) in aqua.found {found.entry(coin).or_default().extend(rows);}
     notes.extend(aqua.notes);
@@ -233,7 +236,7 @@ async fn pass(
     for coin in fresh {
         boot::send(ctx, tx, coin);
     }
-    if no_answer > 0 {
+    if no_answer > 0 || behind > 0 {
         return ctx.int("dex.verify_retry_s").ok().map(Duration::from_secs);
     }
     None

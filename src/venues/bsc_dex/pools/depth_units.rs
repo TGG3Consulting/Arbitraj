@@ -14,6 +14,7 @@ use std::sync::atomic::Ordering;
 
 use alloy_primitives::U256;
 
+use super::super::math::next_block::NextBlock;
 use super::super::quote::depth_band;
 use super::depth_book::Book;
 use super::depth_fail::UnitsKey;
@@ -26,13 +27,15 @@ pub type Units = (U256, U256, bool);
 impl Book {
     /// Кривая пула заново (памяти на `key` нет): неудача на том же ключе — та же причина без расчёта; иначе расчёт
     /// (счётчик calcs, признак `recomputed`), неудача запоминается, удача снимает прежнюю неудачу.
-    /// Принимает: запись, ключ (поколение, полоса), признак «считалось заново». Возвращает: кривую.
+    /// Принимает: запись, ключ (поколение, полоса), признак «считалось заново», возможные времена следующего блока
+    /// (Ctx::next_block — нужен только пулу Ekubo с TWAMM). Возвращает: кривую.
     /// Ошибки (текст): полоса вне 0–100%, расчёт по состоянию пула невозможен (depth_band.rs band_units).
     pub(super) fn units(
         &self,
         e: &Entry,
         key: UnitsKey,
         recomputed: &mut bool,
+        next: &Result<NextBlock, String>,
     ) -> Result<Units, String> {
         let r = &e.pool.reference;
         if let Some(why) = self.fails.get(r, &key) {
@@ -40,7 +43,7 @@ impl Book {
         }
         self.calcs.fetch_add(1, Ordering::Relaxed);
         *recomputed = true;
-        match depth_band::band_units(e, key.band) {
+        match depth_band::band_units(e, key.band, next) {
             Ok(u) => {
                 self.fails.clear(r);
                 Ok(u)

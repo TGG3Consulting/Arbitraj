@@ -42,6 +42,7 @@ use super::abi_lb22::ILBPair22;
 use super::bins::BinMap;
 use super::families::Family;
 use super::load_lb;
+use super::registry::Registry;
 
 /// Флаги обмена: биты 160 (beforeSwap) и 161 (afterSwap) — Hooks.sol L13-L14.
 fn swap_flags(p: B256) -> (bool, bool) {
@@ -107,12 +108,13 @@ fn list<T: FromStr>(ctx: &Ctx, f: &Family, name: &str) -> Result<Option<Vec<T>>,
 
 /// Полное чтение пула LB 2.2: состояние и полоса бинов (load_lb::load_with) и в той же пачке getLBHooksParameters;
 /// крючок обмена не допущен — состояние пишется, обмен исключается (swap_blocked) и запись в журнал dex.pool.
-/// Принимает: окружение, вид, токены, пул, пару, USDT, блок. Ошибки: как у load_lb::load и eth_getCode (узел).
+/// Принимает: окружение, вид, токены, реестр (курс порога бинов — bin_depth.rs), пул, пару, встречный токен, блок. Ошибки: как у load_lb::load и eth_getCode (узел).
 #[allow(clippy::too_many_arguments)]
 pub async fn load(
     ctx: &Ctx,
     f: &Family,
     tokens: &Tokens,
+    reg: &Registry,
     pool: Address,
     pair: (Address, Address),
     usdt: Address,
@@ -123,7 +125,7 @@ pub async fn load(
         Bytes::from(ILBPair22::getLBHooksParametersCall {}.abi_encode()),
     )];
     let (mut d, bins, rest) =
-        load_lb::load_with(ctx, tokens, pool, pair, usdt, block, &extra).await?;
+        load_lb::load_with(ctx, tokens, reg, pool, pair, usdt, block, &extra).await?;
     let why = judge(ctx, f, &mut d, rest.first(), block).await?;
     if let Some(w) = &why {
         let msg = format!("{} {pool:#x}: {w}", f.title);

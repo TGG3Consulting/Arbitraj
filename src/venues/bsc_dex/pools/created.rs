@@ -5,7 +5,8 @@
 //! (адрес монеты в индексированном поле) — пул из самого события, проверка на узле (verify.rs) и подключение к
 //! подписке (attach.rs) — created_log.rs. Пулы чужих монет не трогаются.
 //! Кто вызывает: pools/market.rs.
-//! От чего зависит: ctx.rs, node/ws.rs, created_log.rs, discover.rs (Scanned), listen.rs.
+//! От чего зависит: ctx.rs, node/ws.rs, created_log.rs, discover.rs (Scanned), listen.rs, settings_wait.rs (пауза
+//! переподключения не задана — ожидание на лету, наблюдатель не завершается).
 //! Настройки: dex.factory, dex.pool_manager [DEX], venue.ws_reconnect_pause_ms [bsc_dex].
 //!
 //! События создания и фильтр по USDT — research/flow/bsc_dex.md (схема п. 2), research/flow/bsc_v4.md (схема п. 2).
@@ -72,10 +73,13 @@ pub async fn run(p: Pools, w: Watch) {
         p.ctx
             .log(Level::Warn, "venue.ws", format!("Новые пулы: {why}"), None)
             .await;
-        match p.ctx.int("venue.ws_reconnect_pause_ms") {
-            Ok(ms) => tokio::time::sleep(Duration::from_millis(ms)).await,
-            Err(_) => return,
-        }
+        // Не задана — ждём её на лету (как fee_watch.rs, listen.rs: settings_wait), а не завершаемся навсегда молча.
+        let read = || p.ctx.int("venue.ws_reconnect_pause_ms");
+        let Some(ms) = super::super::settings_wait::until_ok(&p.ctx, "Новые пулы", "venue.ws", read).await
+        else {
+            return;
+        };
+        tokio::time::sleep(Duration::from_millis(ms)).await;
     }
 }
 

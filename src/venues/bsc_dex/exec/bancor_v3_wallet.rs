@@ -105,6 +105,9 @@ mod tests {
         let network=addr(&roles["BancorNetwork"]["address"]);let vault=addr(&roles["MasterVault"]["address"]);
         let module=addr(&protected["module"]);let eth=Address::repeat_byte(0xee);
         let wrapped="0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2".parse::<Address>().unwrap();
+        // Метка «Arbitraj Base 8453 isolated … 2026-11-26» — затравка, из которой при записи получены адреса изолированных
+        // ролей (owner, executor); логи записи содержат именно эти адреса, поэтому строку менять нельзя. «Base 8453» в
+        // метке — только имя затравки: обёртка в записи — 0xc02a…6cc2 (WETH9 сети Ethereum), запись — с Ethereum.
         let who=|suffix:&str|Address::from_slice(&alloy_primitives::keccak256(format!("Arbitraj Base 8453 isolated {suffix} 2026-11-26"))[12..]);
         let owner=who("owner");let executor=who("executor");
         let mut count=0;

@@ -511,6 +511,21 @@ mod tests {
                         assert!(proof["cases"].as_array().unwrap().iter().any(|v|v["source"]==text.as_str() && v["mode"]=="native_wallet" && v["spent"].is_string()));
                         continue;
                     }
+                    // Nami Base: beacon переключён после снимка 26.11 — новая реализация и extension подтверждены
+                    // записью форм 28.11 (scripts/record_base_algebra_forms_2026-11-28.py).
+                    if p.chain_id == 8453
+                        && p.id == "nami"
+                        && matches!(k.as_str(), "dex.plugin_implementation" | "dex.plugin_extension")
+                    {
+                        let bytes = include_bytes!("../../tests/data/base_algebra_forms_2026-11-28.json.gz");
+                        let rec: Value = serde_json::from_reader(flate2::read::GzDecoder::new(bytes.as_slice())).unwrap();
+                        let role = if k == "dex.plugin_implementation" { "implementation" } else { "extension" };
+                        assert_eq!(rec["chain_id"], 8453);
+                        assert!(rec["nami"].as_array().unwrap().iter().any(|r| {
+                            r[role] == text.as_str() && r[format!("{role}_hash")].as_str().is_some_and(|h| h.len() == 66)
+                        }));
+                        continue;
+                    }
                     if text.len() == 42 && text.starts_with("0x") {
                         assert!(
                             snapshot["contracts"][text.to_ascii_lowercase()]["bytes"]

@@ -62,6 +62,21 @@ pub enum Verdict {
     Rejected(String),
     /// Узел не ответил (связь, 429) — «не проверен», повтор.
     Failed(String),
+    /// Аудит pools g–o, п. 4: DEX не настроена (NotConfigured — нет нужной настройки) — «не подключена» с причиной,
+    /// без повтора до смены настроек (полный проход справочника).
+    NotConnected(String),
+}
+
+/// Аудит pools g–o, п. 4: итог проверки по ошибке её чтения. Принимает: ошибку. Возвращает: NotApplicable и BadResponse
+/// (форма ответа не та, откат) — Rejected; NotConfigured — NotConnected; прочее (связь, тайм-аут, 429, устаревшие
+/// данные узла) — Failed (повтор по dex.verify_retry_s). Раньше любая ошибка, кроме NotApplicable, давала Failed →
+/// DirectoryStatus::Unchecked → вечный повтор. Ошибок нет.
+pub fn of_error(e: crate::gateway::errors::GatewayError) -> Verdict {
+    match e.code {
+        ErrorCode::NotApplicable | ErrorCode::BadResponse => Verdict::Rejected(e.message),
+        ErrorCode::NotConfigured => Verdict::NotConnected(e.message),
+        _ => Verdict::Failed(e.message),
+    }
 }
 
 /// Размер части проверки: dex.verify_batch. Ошибки: NotConfigured (не задана или 0).

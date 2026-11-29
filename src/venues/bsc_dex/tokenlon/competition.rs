@@ -36,12 +36,25 @@ pub(in crate::venues::bsc_dex) async fn compete(
         if protected(&old) {
             return old;
         }
-        return choose(p, side, qty, old, indicative(p, asset, side, qty));
+        return match indicative(p, asset, side, qty) {
+            Ok(offer) => choose(p, side, qty, old, Some(offer), None),
+            Err(why) => choose(p, side, qty, old, None, Some(why)),
+        };
     }
     if !available(p, asset, side) {
         return ordinary.await;
     }
-    let firm = Box::pin(candidate(p, asset, side, qty, true));
+    // Аудит 28.11.2026, п. 6: причина отказа подписанной ставки — в заметку котировки (choose).
+    let why = std::sync::Mutex::new(None::<String>);
+    let firm = Box::pin(async {
+        match candidate(p, asset, side, qty, true).await {
+            Ok(offer) => Some(offer),
+            Err(e) => {
+                *why.lock().unwrap_or_else(|x| x.into_inner()) = Some(e);
+                None
+            }
+        }
+    });
     let (old, ready) = competition(ordinary, firm, end, |old| {
         if protected(old) {
             return Window::Veto;
@@ -50,7 +63,7 @@ pub(in crate::venues::bsc_dex) async fn compete(
             return Window::Until(end);
         };
         let promising =
-            indicative(p, asset, side, qty).is_some_and(|(off, _)| better(p, side, &off, q));
+            indicative(p, asset, side, qty).is_ok_and(|(off, _)| better(p, side, &off, q));
         if !promising {
             return Window::Ready;
         }
@@ -58,7 +71,13 @@ pub(in crate::venues::bsc_dex) async fn compete(
             .map_or(Window::Ready, Window::Until)
     })
     .await;
-    choose(p, side, qty, old, ready)
+    let why = why.into_inner().unwrap_or_else(|x| x.into_inner());
+    let why = why.or_else(|| {
+        ready
+            .is_none()
+            .then(|| "подписанная ставка не готова в срок tokenlon.quote_budget_ms".to_string())
+    });
+    choose(p, side, qty, old, ready, why)
 }
 
 enum Window {
@@ -108,10 +127,32 @@ fn protected(old: &GatewayResult<Quote>) -> bool {
 }
 
 /// Эти пути используют только локальную книгу и pinned decimals. Любое ожидание оставляет ordinary.
-fn indicative(p: &Parts, asset: &Asset, side: Side, qty: Decimal) -> Option<Offer> {
+/// Ошибки: Err(причина) — как у candidate; «ждёт сети» — расчёт не готов без ожидания.
+fn indicative(p: &Parts, asset: &Asset, side: Side, qty: Decimal) -> Result<Offer, String> {
     Box::pin(candidate(p, asset, side, qty, false))
         .now_or_never()
-        .flatten()
+        .unwrap_or_else(|| Err("индикативная ставка ждёт сети".into()))
+}
+
+/// Что делает: причина, по которой Tokenlon не выбран, — в заметку котировки (Quote.pick или текст ошибки); пустая
+/// причина (SILENT — пару Tokenlon не котирует) — без заметки. Ошибок нет.
+fn noted(old: GatewayResult<Quote>, why: &str) -> GatewayResult<Quote> {
+    if why == SILENT {
+        return old;
+    }
+    match old {
+        Ok(mut q) => {
+            q.pick = Some(match q.pick.take() {
+                Some(prev) => format!("{prev}; {} не выбран: {why}", tokenlon::LABEL),
+                None => format!("{} не выбран: {why}", tokenlon::LABEL),
+            });
+            Ok(q)
+        }
+        Err(mut e) => {
+            e.message.push_str(&format!("; {}: {why}", tokenlon::LABEL));
+            Err(e)
+        }
+    }
 }
 
 fn total(p: &Parts, q: &Quote) -> Option<Decimal> {
@@ -141,27 +182,32 @@ fn better(p: &Parts, side: Side, offer: &Quote, old: &Quote) -> bool {
     if side == Side::Buy { a < b } else { a > b }
 }
 
+/// Что делает: выбирает между обычным маршрутом и ставкой Tokenlon. Причина отказа ставки (why) или сравнения —
+/// в заметку котировки (noted). Ошибок своих нет.
 fn choose(
     p: &Parts,
     side: Side,
     qty: Decimal,
     old: GatewayResult<Quote>,
     ready: Option<Offer>,
+    why: Option<String>,
 ) -> GatewayResult<Quote> {
-    let Some((q, ticket)) = ready else { return old };
     if protected(&old) {
         return old;
     }
+    let Some((q, ticket)) = ready else {
+        return noted(old, why.as_deref().unwrap_or("нет ставки"));
+    };
     if let Some(other) = old.as_ref().ok().filter(|q| complete(q, qty)) {
         if !better(p, side, &q, other) {
-            return old;
+            return noted(old, "с газом не лучше обычного маршрута");
         }
     } else if total(p, &q).is_none() {
-        return old;
+        return noted(old, "полная стоимость ставки не посчитана");
     }
     if let Some(t) = ticket {
         if p.ctx.settings.generation() != t.revision || !tokenlon::timely(&p.ctx, t.proof.expiry) {
-            return old;
+            return noted(old, "настройки сменились или срок ставки истекает");
         }
         p.tokenlon.save(t);
     }

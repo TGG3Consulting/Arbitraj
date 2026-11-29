@@ -40,12 +40,17 @@ alloy::sol! { interface ISize {
     function gasPrice() external view returns(uint256);
     function executionGasLimit() external view returns(uint256);
 }}
-/// Что делает: отказ «не совпали реестр, роли, код или доступность» (NotApplicable — пул отклоняется).
+/// Что делает: общий отказ без имени проверки (для вызывающих вне файла) — NotApplicable, пул отклоняется.
 /// Принимает: окружение. Возвращает: ошибку. Ошибок нет.
 pub(crate) fn bad(ctx: &Ctx) -> GatewayError {
+    failed(ctx, "реестр, роли, код или доступность немедленного обмена")
+}
+/// Отказ с именем непрошедшей проверки и, где есть, «ожидалось / получено». Принимает: окружение, текст проверки.
+/// Возвращает: NotApplicable «Integral SIZE: не совпало — …».
+pub(crate) fn failed(ctx: &Ctx, why: impl std::fmt::Display) -> GatewayError {
     ctx.err(
         ErrorCode::NotApplicable,
-        "Integral SIZE: не совпали реестр, роли, код или доступность немедленного обмена",
+        format!("Integral SIZE: не совпало — {why}"),
     )
 }
 /// Роли Integral SIZE из настроек DEX: фабрика, Relayer (прокси и реализация), Delay и хеши их кода.
@@ -76,28 +81,41 @@ impl Roles {
         let one = |key| -> GatewayResult<String> {
             let rows = ctx.dex_list(key, id)?;
             let [row] = rows.as_slice() else {
-                return Err(bad(ctx));
+                return Err(failed(
+                    ctx,
+                    format!("{key}: ожидалась 1 строка, получено {}", rows.len()),
+                ));
             };
             Ok(row.clone())
         };
         let delay = one("dex.integral_delay")?;
         let fields: Vec<_> = delay.split_whitespace().collect();
         let [a, h] = fields.as_slice() else {
-            return Err(bad(ctx));
+            return Err(failed(
+                ctx,
+                format!(
+                    "dex.integral_delay: ожидалось 2 поля (адрес, хеш), получено {}",
+                    fields.len()
+                ),
+            ));
         };
         let roles = Self {
             factory: ctx.dex_addr("dex.factory", id)?,
             relay: ctx.dex_addr("dex.quoter", id)?,
             implementation: one("dex.proxy_implementations")?
                 .parse()
-                .map_err(|_| bad(ctx))?,
-            delay: a.parse().map_err(|_| bad(ctx))?,
+                .map_err(|_| failed(ctx, "dex.proxy_implementations: не адрес"))?,
+            delay: a
+                .parse()
+                .map_err(|_| failed(ctx, format!("dex.integral_delay: адрес «{a}» неверный")))?,
             factory_hash: scalar("dex.factory_runtime_hash")?,
             relay_hash: scalar("dex.quoter_runtime_hash")?,
             impl_hash: one("dex.proxy_runtime_hashes")?
                 .parse()
-                .map_err(|_| bad(ctx))?,
-            delay_hash: h.parse().map_err(|_| bad(ctx))?,
+                .map_err(|_| failed(ctx, "dex.proxy_runtime_hashes: не хеш"))?,
+            delay_hash: h
+                .parse()
+                .map_err(|_| failed(ctx, format!("dex.integral_delay: хеш «{h}» неверный")))?,
         };
         if [
             roles.factory,
@@ -111,7 +129,10 @@ impl Roles {
                 .iter()
                 .any(|h| h.is_zero())
         {
-            return Err(bad(ctx));
+            return Err(failed(
+                ctx,
+                "нулевой адрес роли (factory, relayer, реализация, delay) или нулевой хеш кода",
+            ));
         }
         Ok(roles)
     }
@@ -150,7 +171,10 @@ pub(crate) async fn state(
     let g = ctx.settings.generation();
     let r = Roles::read(ctx, f.id)?;
     if a.is_zero() || a >= b || pool.is_zero() {
-        return Err(bad(ctx));
+        return Err(failed(
+            ctx,
+            format!("пара {a}/{b} не упорядочена или нулевая, либо нулевой пул {pool}"),
+        ));
     }
     let calls = [
         batch::view(at, r.factory, ISize::getPairCall { a, b }),
@@ -167,21 +191,42 @@ pub(crate) async fn state(
         batch::view(at, r.relay, ISize::isPairEnabledCall { pair: pool }),
     ];
     let (rows, ()) = tokio::try_join!(batch::read(ctx, calls), r.code(ctx, at))?;
-    for (row, expected) in rows.iter().zip([
-        pool,
-        a,
-        b,
-        r.factory,
-        r.delay,
-        r.implementation,
-        r.factory,
-        r.delay,
-        r.factory,
-        r.relay,
-        ctx.addr("dex.native_wrapped")?,
-    ]) {
-        if batch::decode(row, ISize::factoryCall {})? != expected {
-            return Err(bad(ctx));
+    let names = [
+        "factory.getPair",
+        "pair.token0",
+        "pair.token1",
+        "pair.factory",
+        "pair.trader",
+        "relayer.implementation",
+        "relayer.factory",
+        "relayer.delay",
+        "delay.factory",
+        "delay.relayer",
+        "relayer.weth (dex.native_wrapped)",
+    ];
+    for ((row, expected), name) in rows
+        .iter()
+        .zip([
+            pool,
+            a,
+            b,
+            r.factory,
+            r.delay,
+            r.implementation,
+            r.factory,
+            r.delay,
+            r.factory,
+            r.relay,
+            ctx.addr("dex.native_wrapped")?,
+        ])
+        .zip(names)
+    {
+        let got = batch::decode(row, ISize::factoryCall {})?;
+        if got != expected {
+            return Err(failed(
+                ctx,
+                format!("{name}(): ожидалось {expected}, получено {got}"),
+            ));
         }
     }
     let enabled = batch::decode(&rows[11], ISize::isPairEnabledCall { pair: pool })?;
@@ -206,12 +251,17 @@ pub(crate) async fn module(ctx: &Ctx, f: &Family, r: Roles, at: &Value) -> Gatew
         ),
         super::direct_module::verify_code(ctx, f.id, m, at)
     )?;
-    for (row, expected) in rows
+    for ((row, expected), name) in rows
         .iter()
         .zip([r.factory, r.delay, r.relay, r.implementation])
+        .zip(["factory", "delay", "relayer", "implementation"])
     {
-        if batch::decode(row, ISize::factoryCall {})? != expected {
-            return Err(bad(ctx));
+        let got = batch::decode(row, ISize::factoryCall {})?;
+        if got != expected {
+            return Err(failed(
+                ctx,
+                format!("модуль {m} {name}(): ожидалось {expected}, получено {got}"),
+            ));
         }
     }
     crate::venues::bsc_dex::settings_epoch::check(ctx, g)?;
@@ -221,7 +271,10 @@ pub(crate) async fn module(ctx: &Ctx, f: &Family, r: Roles, at: &Value) -> Gatew
 /// Возвращает: итог judge. Ошибок нет.
 pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
     let check: GatewayResult<PoolRef> = async {
-        let pool = c.pool.parse().map_err(|_| bad(ctx))?;
+        let pool = c
+            .pool
+            .parse()
+            .map_err(|_| failed(ctx, format!("адрес пула «{}» неверный", c.pool)))?;
         let at = super::nami::block(ctx, "latest").await?;
         state(
             ctx,
@@ -236,19 +289,24 @@ pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
     .await;
     judge(c, check)
 }
-/// Что делает: итог проверки пула по результату чтения: NotApplicable — Rejected (пул не тот); любая другая ошибка
-/// (узел, StaleData сдвига поколения настроек — settings_epoch.rs) — Failed и повтор dex.verify_retry_s.
+/// Что делает: итог проверки пула по результату чтения (verify.rs of_error): NotApplicable/BadResponse — Rejected;
+/// NotConfigured — NotConnected; прочее (узел, StaleData сдвига поколения настроек — settings_epoch.rs) — Failed и
+/// повтор dex.verify_retry_s.
 /// Принимает: кандидата, результат чтения. Возвращает: итог. Ошибок нет.
 pub(super) fn judge(c: &Candidate, check: GatewayResult<PoolRef>) -> Verdict {
     match check {
         Ok(p) => Verdict::Taken(Box::new(super::verify_woo::found(c, p))),
-        Err(e) if e.code == ErrorCode::NotApplicable => Verdict::Rejected(e.message),
-        Err(e) => Verdict::Failed(e.message),
+        // Аудит pools g–o, п. 4: форма ответа и не заданная настройка — не «не проверен» (вечный повтор).
+        Err(e) => super::verify::of_error(e),
     }
 }
 /// Что делает: хватает ли у Relayer газа на исполнение (gasPrice × executionGasLimit ≤ баланс) на блоке.
 /// Принимает: окружение, роли, блок. Возвращает: да/нет. Ошибки: узел, разбор ответа.
-pub(in crate::venues::bsc_dex) async fn funded(ctx: &Ctx, r: Roles, at: &Value) -> GatewayResult<bool> {
+pub(in crate::venues::bsc_dex) async fn funded(
+    ctx: &Ctx,
+    r: Roles,
+    at: &Value,
+) -> GatewayResult<bool> {
     use crate::venues::bsc_dex::node::rpc;
     let (rows, balance): (_, U256) = tokio::try_join!(
         batch::read(

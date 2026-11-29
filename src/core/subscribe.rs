@@ -78,7 +78,10 @@ fn wanted(core: &Core, venue: &VenueId, kind: VenueKind) -> Vec<Asset> {
         if let Some(cash)=physical
             && !out.iter().any(|a|a.contract==Some(cash.token))
             && let Ok(chain)=super::chain::tag_of_dex(core,venue) {
-            out.push(Asset{ticker:"USDT".into(),chain,contract:Some(cash.token)});
+            // Аудит 28.11.2026: тикер — не литерал. Деньги цикла — USDT по определению настройки dex_dex.bridged_usdt
+            // (settings/cycle_cash.rs: «адрес USDT» сети), т. е. валюта учёта LEDGER_QUOTE; venue.quote_asset площадки
+            // (USDC на Base) — другой токен, его адрес здесь не тот.
+            out.push(Asset{ticker:crate::settings::evm_profiles::LEDGER_QUOTE.into(),chain,contract:Some(cash.token)});
         }
         // Решение 430: промежуточные монеты только этой площадки DEX (своей сети).
         out.extend(super::subscribe_assets::intermediate_assets(

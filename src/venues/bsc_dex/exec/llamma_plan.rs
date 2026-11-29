@@ -17,10 +17,12 @@ use crate::{
 };
 use alloy_primitives::{Address, B256, U256};
 use serde_json::Value;
-fn bad(ctx: &Ctx) -> crate::gateway::errors::GatewayError {
+/// Отказ с именем непрошедшей проверки и, где есть, «ожидалось / получено». Принимает: окружение, текст проверки.
+/// Возвращает: NoRoute «LLAMMA: не подтверждено — …».
+fn bad(ctx: &Ctx, why: impl std::fmt::Display) -> crate::gateway::errors::GatewayError {
     ctx.err(
         ErrorCode::NoRoute,
-        "LLAMMA: не подтверждены модуль, предел суммы или регистрация рынка",
+        format!("LLAMMA: не подтверждено — {why}"),
     )
 }
 pub(crate) fn terms(
@@ -29,16 +31,29 @@ pub(crate) fn terms(
     target: Address,
     desired: Option<U256>,
 ) -> GatewayResult<Terms> {
-    let s = llamma::shape(e).ok_or_else(|| bad(ctx))?;
+    let s = llamma::shape(e).ok_or_else(|| bad(ctx, "запись пула не LLAMMA (shape)"))?;
     let pins = direct_module::configured(ctx, e.family.id)?;
     let [module_hash] = pins.as_slice() else {
-        return Err(bad(ctx));
+        return Err(bad(
+            ctx,
+            format!(
+                "dex.module_runtime_hashes: ожидался 1 хеш, получено {}",
+                pins.len()
+            ),
+        ));
     };
-    if target.is_zero()
-        || target != ctx.dex_addr("dex.router", e.family.id)?
-        || desired == Some(U256::ZERO)
-    {
-        return Err(bad(ctx));
+    if target.is_zero() {
+        return Err(bad(ctx, "нулевой адрес модуля"));
+    }
+    let router = ctx.dex_addr("dex.router", e.family.id)?;
+    if target != router {
+        return Err(bad(
+            ctx,
+            format!("модуль: ожидалось {router} (dex.router), получено {target}"),
+        ));
+    }
+    if desired == Some(U256::ZERO) {
+        return Err(bad(ctx, "желаемый выход 0"));
     }
     Ok(Terms {
         index: s.index,
@@ -51,7 +66,7 @@ pub(crate) fn terms(
     })
 }
 pub(crate) async fn check_module(ctx: &Ctx, e: &Entry, t: Terms, at: &Value) -> GatewayResult<()> {
-    let s = llamma::shape(e).ok_or_else(|| bad(ctx))?;
+    let s = llamma::shape(e).ok_or_else(|| bad(ctx, "запись пула не LLAMMA (shape)"))?;
     let ((), (), factory, hash, tuple) = tokio::try_join!(
         llamma::check(ctx, e, at),
         direct_module::verify_code(ctx, e.family.id, t.target, at),
@@ -59,15 +74,33 @@ pub(crate) async fn check_module(ctx: &Ctx, e: &Entry, t: Terms, at: &Value) -> 
         canonical(ctx, at, t.target, IModule::factoryHashCall {}),
         canonical(ctx, at, t.target, IModule::tupleRegistryCall {})
     )?;
-    if factory != s.factory
-        || ctx
-            .dex_text("dex.factory_runtime_hash", e.family.id)?
-            .parse::<B256>()
-            .ok()
-            != Some(hash)
-        || tuple != (e.family.variant == Variant::Llamma(llamma::Registry::V2))
-    {
-        return Err(bad(ctx));
+    if factory != s.factory {
+        return Err(bad(
+            ctx,
+            format!(
+                "модуль factory(): ожидалось {}, получено {factory}",
+                s.factory
+            ),
+        ));
+    }
+    let want = ctx
+        .dex_text("dex.factory_runtime_hash", e.family.id)?
+        .parse::<B256>()
+        .ok();
+    if want != Some(hash) {
+        return Err(bad(
+            ctx,
+            format!(
+                "модуль factoryHash(): ожидалось {want:?} (dex.factory_runtime_hash), получено {hash}"
+            ),
+        ));
+    }
+    let v2 = e.family.variant == Variant::Llamma(llamma::Registry::V2);
+    if tuple != v2 {
+        return Err(bad(
+            ctx,
+            format!("модуль tupleRegistry(): ожидалось {v2}, получено {tuple}"),
+        ));
     }
     Ok(())
 }
@@ -80,13 +113,16 @@ pub(super) async fn plan(
 ) -> GatewayResult<Plan> {
     let before = ctx.settings.generation();
     if !s.from_wallet || !s.to_wallet {
-        return Err(bad(ctx));
+        return Err(bad(ctx, "шаг не из кошелька в кошелёк"));
     }
-    let (target, desired) = selection.ok_or_else(|| bad(ctx))?;
+    let (target, desired) = selection.ok_or_else(|| bad(ctx, "способ исполнения не выбран"))?;
     let e = &s.entry;
     let o = &s.order;
-    if desired.is_some_and(|w| w < o.min_out) {
-        return Err(bad(ctx));
+    if let Some(w) = desired.filter(|w| *w < o.min_out) {
+        return Err(bad(
+            ctx,
+            format!("желаемый выход {w} меньше минимума {}", o.min_out),
+        ));
     }
     let terms = terms(ctx, e, target, desired)?;
     let h = white_state::head(ctx, &format!("{height:#x}")).await?;
@@ -105,7 +141,7 @@ pub(super) async fn plan(
         h.timestamp
             .to::<u64>()
             .checked_add(ctx.int("dex.deadline_s")?)
-            .ok_or_else(|| bad(ctx))?,
+            .ok_or_else(|| bad(ctx, "срок: переполнение время блока + dex.deadline_s"))?,
     );
     let proof = terms.proof(&order, o.min_out, end);
     sim::measure(ctx, h, order, true).await?;
@@ -137,7 +173,7 @@ pub(in crate::venues::bsc_dex) fn probe(
     let terms = terms(ctx, e, target, None)?;
     let end = U256::from(
         now.checked_add(ctx.int("dex.deadline_s")?)
-            .ok_or_else(|| bad(ctx))?,
+            .ok_or_else(|| bad(ctx, "срок: переполнение время + dex.deadline_s"))?,
     );
     let wire = sim::Order {
         payer,

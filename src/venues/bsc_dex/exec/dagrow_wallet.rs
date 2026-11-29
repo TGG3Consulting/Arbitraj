@@ -102,7 +102,9 @@ impl Proof {
             U256::ZERO,
             self.data(),
         )
-        .await
+        .await?;
+        // Квитанция — в каноническом блоке на глубине send.deposit_confirmations (как balancer_v1_wallet.rs).
+        crate::venues::bsc_dex::send::canonical_receipt::verify(ctx, hash, r).await
     }
     pub(in crate::venues::bsc_dex) fn measured(
         &self,
@@ -347,7 +349,12 @@ pub(in crate::venues::bsc_dex) fn probe(
         output: o.token_out,
         amount: o.amount_in,
         minimum: o.min_out,
-        deadline: U256::from(now.saturating_add(ctx.int("dex.deadline_s")?)),
+        deadline: U256::from(now.checked_add(ctx.int("dex.deadline_s")?).ok_or_else(|| {
+            ctx.err(
+                ErrorCode::NoRoute,
+                "DAGrow: срок — переполнение время блока + dex.deadline_s",
+            )
+        })?),
     };
     Ok((
         approve::fork_exact(ctx, o.token_in, target, None, o.amount_in)?,

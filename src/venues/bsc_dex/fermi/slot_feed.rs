@@ -1,6 +1,6 @@
 //! Одна общая каноническая высота, один публичный кадр на разрешённого строителя.
 //! Каждый независимый рынок публикуется по мере готовности, без ожидания остальных источников.
-use super::super::parts::Parts;
+use super::super::{parts::Parts, rfq_skip};
 use super::{
     Builder, Head, builder_snapshot, levels,
     markets::{self, Books, Config},
@@ -12,15 +12,20 @@ use futures_util::{FutureExt, StreamExt, stream::FuturesUnordered};
 use serde_json::json;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
+/// Рынки одного источника книги (монета → есть покупка, есть продажа) и ближайший срок кадра.
+type Group = (BTreeMap<Address, (bool, bool)>, Option<u64>);
+/// Что делает: публикует ядру рынки книг — отдельным снимком на каждый источник (Fermi, bopAMM, семейство PropAMM:
+/// Config::label), а не всё под именем «Fermi»; источник, который был опубликован раньше и пропал, снимается пустым
+/// снимком. Принимает: окружение, канал, расчётный актив, текущие книги. Возвращает: false — канал ядра закрыт.
 async fn publish(
     p: &Parts,
     out: &mpsc::Sender<MarketEvent>,
     cash: Address,
     books: &[Arc<Books>],
 ) -> bool {
-    let mut markets = BTreeMap::new();
-    let mut expiry = None;
+    let mut groups: BTreeMap<&'static str, Group> = BTreeMap::new();
     for book in books {
+        let (markets, expiry) = groups.entry(book.config.label()).or_default();
         for &(coin, buy) in book.sides.keys() {
             let side = markets.entry(coin).or_insert((false, false));
             if buy {
@@ -29,21 +34,42 @@ async fn publish(
                 side.1 = true;
             }
         }
-        expiry = Some(expiry.map_or(book.frame.timestamp, |t: u64| t.min(book.frame.timestamp)));
+        *expiry = Some(expiry.map_or(book.frame.timestamp, |t: u64| t.min(book.frame.timestamp)));
     }
-    let was = p.slot_markets.replace(books.to_vec());
-    if markets.is_empty() && !was {
-        return true;
+    p.slot_markets.replace(books.to_vec());
+    let now: Vec<&'static str> = groups
+        .iter()
+        .filter(|(_, (m, _))| !m.is_empty())
+        .map(|(l, _)| *l)
+        .collect();
+    let gone = p.slot_markets.published(now);
+    for label in gone {
+        groups.entry(label).or_default();
     }
-    out.send(MarketEvent::RfqMarkets {
-        source: SourceId::new("Fermi"),
-        venue: p.ctx.venue(),
-        quote: cash,
-        markets,
-        expires_ms: i64::try_from(expiry.unwrap_or(0).saturating_mul(1000)).unwrap_or(i64::MAX),
-    })
-    .await
-    .is_ok()
+    for (label, (markets, expiry)) in groups {
+        if out
+            .send(MarketEvent::RfqMarkets {
+                source: SourceId::new(label),
+                venue: p.ctx.venue(),
+                quote: if markets.is_empty() {
+                    Address::ZERO
+                } else {
+                    cash
+                },
+                expires_ms: if markets.is_empty() {
+                    0
+                } else {
+                    i64::try_from(expiry.unwrap_or(0).saturating_mul(1000)).unwrap_or(i64::MAX)
+                },
+                markets,
+            })
+            .await
+            .is_err()
+        {
+            return false;
+        }
+    }
+    true
 }
 async fn refresh(p: &Parts, configs: &[Config], rev: u64, out: &mpsc::Sender<MarketEvent>) -> bool {
     let Some(first) = configs.first() else {
@@ -124,7 +150,16 @@ pub(in crate::venues::bsc_dex) async fn run(p: Parts, out: mpsc::Sender<MarketEv
     loop {
         let generation = p.ctx.settings.generation();
         if previous != Some(generation) {
-            configs = Config::all(&p);
+            configs = match Config::read(&p) {
+                Ok(c) => c,
+                Err(reason) => {
+                    // Аудит RFQ 28.11: лента без настроек — причина событием, а не молча пустая книга.
+                    if super::slot_config::intended(&p.ctx) {
+                        rfq_skip::note(&p, "Fermi", &reason);
+                    }
+                    Vec::new()
+                }
+            };
             previous = Some(generation);
         }
         if let Some(first) = configs.first() {

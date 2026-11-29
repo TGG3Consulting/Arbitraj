@@ -28,8 +28,9 @@ pub(super) fn roles(
     let mut wallets = HashMap::new();
     for row in rows {
         let mut x = row.split_whitespace();
+        // Строка другой сети пропускается (как tokenlon/roles.rs), а не выключает весь список (аудит RFQ п.16).
         if x.next()?.parse::<u64>().ok()? != chain {
-            return None;
+            continue;
         }
         let role = x.next()?;
         let address = x.next()?.parse::<Address>().ok()?;
@@ -57,7 +58,8 @@ pub(super) fn roles(
     if let Some(&selected) = wallets.get(&Some(owner)).or_else(|| wallets.get(&None)) {
         roles.insert("wallet", selected);
     }
-    Some(roles)
+    // Ни одной строки этой сети — профиля нет.
+    (!roles.is_empty()).then_some(roles)
 }
 pub(super) async fn at(ctx: &Ctx, h: Head, owner: Address) -> Option<Profile> {
     let chain = ctx.chain_id()?;

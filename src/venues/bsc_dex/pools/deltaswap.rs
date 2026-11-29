@@ -1,4 +1,5 @@
-//! Блоковое состояние DeltaSwap и привязка нативного Router02 к выбранному пулу.
+//! Блоковое состояние DeltaSwap (комиссия — на блоке сделки, следующем за блоком чтения: DeltaFee.block) и привязка
+//! нативного Router02 к выбранному пулу.
 use super::{families::Family, load::Loaded, nami_batch as batch, registry::Entry};
 use crate::core::types::{PoolState, pool::DeltaFee};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
@@ -113,10 +114,16 @@ async fn load_at(
     if u64::from(l.updated) > block || u64::from(t.updated) > block {
         return Err(invalid());
     }
+    // Комиссия считается на блоке СДЕЛКИ — следующем за блоком чтения: DeltaSwapPair.swap берёт blockDiff =
+    // block.number − lastTradeBlockNumber (сумма ликвидности обменов копится только в том же блоке, EMA обменов
+    // сбрасывается при blockDiff > 50) — gammaswap/v1-deltaswap@6f71eb9c contracts/DeltaSwapPair.sol L101-L172,
+    // L268-L271. На блоке чтения расчёт добавил бы сумму обменов блока чтения, которой в следующем блоке уже нет. Из
+    // возможных блоков сделки следующий — худший (дальше сумма та же, EMA только сбрасывается).
+    let trade_block = block.checked_add(1).ok_or_else(invalid)?;
     let fee = Box::new(DeltaFee {
         router,
         generation,
-        block,
+        block: trade_block,
         liquidity: U256::from(l.value),
         liquidity_block: l.updated,
         traded: U256::from(t.traded),

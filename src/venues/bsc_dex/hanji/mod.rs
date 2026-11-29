@@ -15,6 +15,7 @@ pub(super) mod model;
 mod quantity;
 pub(super) mod recovery;
 pub(super) mod routing;
+mod routing_firm;
 #[cfg(test)]
 mod tests;
 mod wire;

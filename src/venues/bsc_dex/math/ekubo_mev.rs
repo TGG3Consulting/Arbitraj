@@ -4,7 +4,9 @@
 //! на начало секунды: если расширение в этой секунде ещё не обновлялось (lastUpdateTime ≠ время блока), tickLast = тик
 //! пула до обмена. Время следующего блока заранее неизвестно: при lastUpdateTime = время блока чтения возможны оба
 //! случая (тот же или следующий блок той же секунды — сохранённый tickLast; новая секунда — тик до обмена) — берётся
-//! худший для нас (меньший выход). Раньше времени блока чтения — только «новая секунда».
+//! худший для нас (меньший выход). Раньше времени блока чтения — только «новая секунда». «Тот же блок той же секунды»
+//! возможен только в сети с интервалом блока меньше секунды (math/next_block.rs same_second; BSC, Base); при интервале
+//! от секунды (Ethereum — 12 с) следующий блок всегда в новой секунде — только «новая секунда».
 //! Кто вызывает: quote/pool_quote.rs (ветка Ekubo).
 //! От чего зависит: alloy-primitives, core/types (EkuboData), math/ekubo_sqrt.rs (compute_fee), math/ekubo_config.rs.
 //! Настройки: нет.
@@ -40,17 +42,18 @@ pub fn additional_fee(d: &EkuboData, tick_after: i32, tick_last: i32) -> u64 {
 }
 
 /// Выход после доплаты MEVCapture (худший из возможных tickLast следующего блока). Принимает: состояние, состояние
-/// расширения, тик пула до обмена, тик после, выход ядра. Возвращает: выход владельцу. Ошибок нет.
+/// расширения, (тик пула до обмена, тик после), выход ядра, может ли следующий блок прийти в ту же секунду
+/// (NextBlock::same_second). Возвращает: выход владельцу. Ошибок нет.
 pub fn out_after(
     d: &EkuboData,
     m: &EkuboMev,
-    tick_before: i32,
-    tick_after: i32,
+    (tick_before, tick_after): (i32, i32),
     out: u128,
+    same_second: bool,
 ) -> u128 {
     let net = |last: i32| out - compute_fee(out, additional_fee(d, tick_after, last));
     let new_second = net(tick_before);
-    if u64::from(m.last_update_time) >= d.block_ts {
+    if same_second && u64::from(m.last_update_time) >= d.block_ts {
         new_second.min(net(m.tick_last))
     } else {
         new_second

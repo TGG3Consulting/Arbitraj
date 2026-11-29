@@ -8,7 +8,7 @@
 //!   исходника в официальном репозитории нет) — та же проверка, что делает официальный резолвер для таких пулов
 //!   (_priceMoveExceedsLimit, ветка catch): старая цена — текущая цена части с бо́льшим входом.
 //!
-//! Итог — выход обмена или None (пул или слой ликвидности откатили бы обмен; резолвер вернул бы 0).
+//! Итог — выход обмена или причина отказа (пул или слой ликвидности откатили бы обмен; резолвер вернул бы 0).
 //! Кто вызывает: quote/pool_quote.rs (ветка SmartColDebt), тесты.
 //! От чего зависит: math/fluid_swap.rs, core/types (SmartColDebtData), alloy-primitives.
 //! Настройки: нет.
@@ -54,23 +54,32 @@ fn diff_ok(old: U256, new: U256) -> bool {
     (lower..=upper).contains(&new)
 }
 
-/// _updateOracle (L830-L872): проверки скачка цены у пула с VERSION(). Принимает: состояние, новую цену. Возвращает:
-/// true — проходит (время блока раньше записанного — откат, false).
+/// _updateOracle (L830-L872): проверки скачка цены у пула с VERSION(). Принимает: состояние, новую цену, может ли
+/// следующий блок прийти в ту же секунду, что блок чтения (NextBlock::same_second — интервал блока сети меньше
+/// секунды). Возвращает: Ok — проходит; Err — причина (время блока раньше записанного — откат).
 ///
 /// Ревью 440 — консервативно: время блока, в который попадёт обмен, неизвестно (не раньше блока чтения). Ветка «новая
-/// секунда» (к цене последнего обмена) требуется всегда; если последний обмен был в секунду блока чтения, обмен может
-/// попасть и в ту же секунду — тогда требуется и ветка «та же секунда» (центральная цена ±1e-8 от сохранённой, цена — к
-/// цене до прошлого обмена). Проходит только то, что пройдёт в любой из возможных секунд.
-fn oracle_ok(d: &SmartColDebtData, price: U256) -> bool {
+/// секунда» (к цене последнего обмена) требуется всегда; если последний обмен был в секунду блока чтения и сеть даёт
+/// блоки чаще раза в секунду, обмен может попасть и в ту же секунду — тогда требуется и ветка «та же секунда»
+/// (центральная цена ±1e-8 от сохранённой, цена — к цене до прошлого обмена). При интервале блока от секунды (Ethereum
+/// — 12 с) следующий блок всегда в новой секунде — ветка «та же секунда» невозможна и не требуется (иначе активные пулы
+/// отвергались бы без причины). Проходит только то, что пройдёт в любой из возможных секунд.
+fn oracle_ok(d: &SmartColDebtData, price: U256, same_second: bool) -> Result<(), &'static str> {
     let w = d.dex_variables;
     let last_ts = field(w, 121, 33);
     let now = U256::from(d.block_ts);
     if now < last_ts {
-        return false;
+        return Err(
+            "Fluid: время блока чтения раньше времени последнего обмена пула (откат _updateOracle)",
+        );
     }
-    let later = diff_ok(big(field(w, 41, 40)), price);
-    if now > last_ts || !later {
-        return later;
+    if !diff_ok(big(field(w, 41, 40)), price) {
+        return Err(
+            "Fluid: цена после обмена отличается от цены последнего обмена больше чем на 5 % (новая секунда)",
+        );
+    }
+    if now > last_ts || !same_second {
+        return Ok(());
     }
     let old_center = big(field(w, 81, 40));
     let e8 = U256::from(EIGHT);
@@ -78,9 +87,16 @@ fn oracle_ok(d: &SmartColDebtData, price: U256) -> bool {
     let low = (e8 - one).wrapping_mul(old_center) / e8;
     let high = (e8 + one).wrapping_mul(old_center) / e8;
     if !(low..=high).contains(&d.center_price) {
-        return false;
+        return Err(
+            "Fluid: обмен в ту же секунду, что прошлый, откатился бы — центральная цена сдвинулась больше 1e-8",
+        );
     }
-    diff_ok(big(field(w, 1, 40)), price)
+    if !diff_ok(big(field(w, 1, 40)), price) {
+        return Err(
+            "Fluid: обмен в ту же секунду, что прошлый, откатился бы — цена отличается от цены до прошлого обмена больше 5 %",
+        );
+    }
+    Ok(())
 }
 
 /// Старая и новая цена так, как их считает резолвер (L868-L898): часть с бо́льшим входом, вход ДО доли протокола.
@@ -126,23 +142,39 @@ fn scaled(v: U256, num: U256, den: U256) -> Option<U256> {
 }
 
 /// Обмен с точным входом со всеми проверками. Принимает: состояние, направление (token0 пула → token1), вход в
-/// единицах токена. Возвращает: выход в единицах токена или None — обмен откатился бы (пул, пределы слоя
-/// ликвидности, скачок цены).
-pub fn quote_in(d: &SmartColDebtData, swap0to1: bool, amount_in: U256) -> Option<U256> {
-    let o = fluid_swap::swap_in(d, swap0to1, amount_in)?;
+/// единицах токена, может ли следующий блок прийти в ту же секунду (см. oracle_ok; у пула без VERSION() не
+/// используется). Возвращает: выход в единицах токена. Ошибки (текст): обмен откатился бы — расчёт пула, пределы слоя
+/// ликвидности, скачок цены (причина — какая проверка).
+pub fn quote_in(
+    d: &SmartColDebtData,
+    swap0to1: bool,
+    amount_in: U256,
+    same_second: bool,
+) -> Result<U256, &'static str> {
+    let o = fluid_swap::swap_in(d, swap0to1, amount_in)
+        .ok_or("Fluid: расчёт обмена пула откатился бы")?;
     let (w, b, num, den) = if swap0to1 {
         (d.withdrawable1, d.borrowable1, d.num1, d.den1)
     } else {
         (d.withdrawable0, d.borrowable0, d.num0, d.den0)
     };
-    if o.out_debt > scaled(b, num, den)? || o.out_col > scaled(w, num, den)? {
-        return None;
+    let limits = "Fluid: пределы слоя ликвидности не считаются (деление на ноль)";
+    if o.out_debt > scaled(b, num, den).ok_or(limits)? {
+        return Err("Fluid: выход долга больше «можно занять» слоя ликвидности");
     }
-    let ok = if d.versioned {
-        oracle_ok(d, o.price)
+    if o.out_col > scaled(w, num, den).ok_or(limits)? {
+        return Err("Fluid: выход залога больше «можно снять» слоя ликвидности");
+    }
+    if d.versioned {
+        oracle_ok(d, o.price, same_second)?;
     } else {
-        let (old, new) = resolver_prices(&o, swap0to1)?;
-        legacy_ok(old, new)
-    };
-    ok.then_some(o.amount_out)
+        let (old, new) = resolver_prices(&o, swap0to1)
+            .ok_or("Fluid: цена резолвера не считается (откат резолвера)")?;
+        if !legacy_ok(old, new) {
+            return Err(
+                "Fluid: скачок цены больше 5 % (проверка резолвера для пула без VERSION())",
+            );
+        }
+    }
+    Ok(o.amount_out)
 }

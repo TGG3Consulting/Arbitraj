@@ -66,8 +66,8 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
         let fin = white_state::head(ctx, "finalized")
             .await
             .map_err(|_| unknown())?;
-        let expired = history::expired(fin.timestamp.to(), t.deadline);
-        let tip = if expired {
+        let final_expired = history::expired(fin.timestamp.to(), t.deadline);
+        let tip = if final_expired {
             fin
         } else {
             white_state::head(ctx, "latest")
@@ -77,6 +77,17 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
         let (cutoff, events) = boxed(|| history::scan(ctx, &m, &t, tip))
             .await
             .map_err(|_| unknown())?;
+        // Аудит RFQ п.11: «срок истёк» — не только по финализированному блоку (на Ethereum ~13 мин, на Base дольше:
+        // денежный шаг висел в «исход неизвестен»), но и по последнему блоку: scan уже подтвердил каноничность
+        // (повторное чтение головы по номеру и history::boundary — ребёнок последнего блока до срока лежит после срока),
+        // а последний блок до срока ушёл вглубь не меньше send.deposit_confirmations блоков (та же глубина, что у
+        // зачисления в кошелёк). Не задана — как раньше, только финализированный блок. Начало поиска — по-прежнему
+        // финализированный якорь заказа (marker.start / anchor).
+        let expired = final_expired
+            || (history::expired(tip.timestamp.to(), t.deadline)
+                && ctx
+                    .int("send.deposit_confirmations")
+                    .is_ok_and(|need| history::deep(&tip, &cutoff, need)));
         if let Some(id) = events.original {
             if !own {
                 return Err(unknown());
@@ -137,7 +148,8 @@ pub(in crate::venues::bsc_dex) async fn prior(
     }
     let db = ctx.journal.db();
     let orders = db.ledger().pancakex_orders.orders(|| ctx.chain_id());
-    // Обычный маршрут BSC завершается до чтения настроек PCSX, создания ключа и обращения к SQLite.
+    // Обычный маршрут площадки (не PCSX, в любой сети) завершается до чтения настроек PCSX, создания ключа и
+    // обращения к SQLite.
     let current = r.route.as_ref().is_some_and(super::market::is_route)
         && ctx.flag("pancakex.trading").unwrap_or(false)
         && super::profile::Profile::read(ctx).is_some();

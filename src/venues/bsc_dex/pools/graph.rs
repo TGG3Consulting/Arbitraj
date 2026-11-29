@@ -123,7 +123,8 @@ impl Graph {
 /// Построение графа из реестра (решение 80). Берёт достоверные, не спящие пулы торгуемых DEX, глубокие хотя бы по
 /// одной стороне (решение 73), и оставляет на пару токенов не больше dex.route_max_pools_per_edge самых глубоких.
 /// Принимает: окружение, реестр, токены, знаки USDT. Возвращает: граф (может быть пустым — путей нет).
-/// Ошибки: NotConfigured (не задана настройка глубины или dex.route_max_pools_per_edge).
+/// Ошибки: NotConfigured (не задана настройка глубины или dex.route_max_pools_per_edge; гистерезис глубины вне 0..100 —
+/// причина Book::prep, аудит pools g–o, п. 10).
 pub fn build(ctx: &Ctx, reg: &Registry, tokens: &Tokens, usdt_dec: u8) -> GatewayResult<Graph> {
     build_measured(ctx, reg, tokens, usdt_dec).map(|(g, _)| g)
 }
@@ -158,9 +159,14 @@ pub fn build_measured(
     // Решение 129: снимок записей без копирования (Arc); запись копируется только в оставленное ребро.
     let mut by_pair: HashMap<(Address, Address), Vec<Ranked>> = HashMap::new();
     // Решение 131: настройки глубины, USDT и отметки пулов «встречный — USDT» — один раз на построение, а не на пул.
-    let Ok(prep) = depth_book::Book::prep(ctx, tokens) else {
-        return Ok((Graph::default(), stats));
-    };
+    // Аудит pools g–o, п. 10: настройки глубины не годятся — ошибка с причиной (как graph_basis.rs checks), а не
+    // пустой граф без причины.
+    let prep = depth_book::Book::prep(ctx, tokens).map_err(|why| {
+        ctx.err(
+            crate::gateway::errors::ErrorCode::NotConfigured,
+            format!("граф маршрутов: {why}"),
+        )
+    })?;
     let snap = reg.snapshot();
     stats.pools = snap.len();
     for e in snap {

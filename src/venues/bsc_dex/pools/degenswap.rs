@@ -46,7 +46,7 @@ pub(in crate::venues::bsc_dex) async fn router(
         return Err(bad());
     };
     let init = init.parse::<B256>().map_err(|_| bad())?;
-    if ctx.chain_id() != Some(1)
+    if !super::kind_chain::listed(ctx, &["degenswap_module"])
         || a.is_zero()
         || a >= b
         || init.is_zero()

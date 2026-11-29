@@ -487,6 +487,9 @@ async fn take(p: &Pools, w: &Watch, f: &'static Family, c: Candidate) -> Result<
         Some(Verdict::Failed(why)) => {
             return Err(format!("{} {}: не проверен (узел) — {why}", f.id, c.pool));
         }
+        Some(Verdict::NotConnected(why)) => {
+            return Err(format!("{} {}: DEX не подключена — {why}", f.id, c.pool));
+        }
         None => Vec::new(),
     };
     attach::attach(p, w, found, true)

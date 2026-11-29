@@ -118,9 +118,12 @@ pub(super) async fn transfer_open(
             d.asset.ticker,
             if withdraw { "вывод" } else { "ввод" }
         )),
+        // Аудит 28.11.2026: сеть — монеты направления (Asset.chain; сеть по умолчанию — прежнее слово BSC).
         None => Err(format!(
-            "{}: у {} нет сети BSC с тем же адресом контракта",
-            v.0, d.asset.ticker
+            "{}: у {} нет сети {} с тем же адресом контракта",
+            v.0,
+            d.asset.ticker,
+            d.asset.chain.as_ref().map_or("BSC", |c| c.0.as_str())
         )),
     }
 }
@@ -604,7 +607,8 @@ async fn steps(
         t.mark(format!("проверка продажи {}", d.sell_on.0), at);
         let c = r?;
         let cut = (c.sell_qty < pre_sell).then_some(pre);
-        t.cut = cut.map(|p| super::precheck_dex_cut::chrono(&p, pre_sell, &c));
+        let unit = super::precheck_dex_cut::unit(core, &c);
+        t.cut = cut.map(|p| super::precheck_dex_cut::chrono(&p, pre_sell, &c, &unit));
         Ok::<_, String>((c, cut))
     });
     let (addr, calc) = tokio::join!(addr, calc);

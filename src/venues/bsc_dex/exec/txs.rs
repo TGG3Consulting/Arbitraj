@@ -17,6 +17,8 @@
 //! Решение 436 (А): у канала секвенсора с окном channel.cond_time_window_s — условие timestampMax от времени головы
 //! (send/sequencer_cond.rs head_time — до отправки). Решение 438: send_tipped — и knownAccounts пулов маршрута цикла
 //! (прочитаны на блоке плана, exec/pool_cond_read.rs) — к тому же условию.
+//! Денежный шаг круга (settlement_intent): резерв очереди до отправки; отказ всех каналов (ChannelRejected) — резерв
+//! снимается (exec/settlement_unsent.rs), как у обычной сделки очередь после отказа свободна.
 //! Кто вызывает: exec/trade.rs, wallet/transfer.rs; send_capped — exec/executor/trade.rs, exec/cycle_exec.rs.
 //! От чего зависит: exec/tx_fee.rs (цена газа по модели, решение 435), exec/chain_tx.rs (факт; газ перевода чаевых — решение 236, дополнение п. 6), exec/swap_ctx.rs (seed — «чем найти» с чаевыми, решение 231), send/*, quote/gas.rs, wallet/signer.rs, wallet/nonce.rs, wallet/inflows.rs, node/heads.rs, num.rs.
 //! Настройки: send.* через send/tx.rs (SendCfg — читается до отправки), channel.*.
@@ -197,9 +199,10 @@ async fn send_with_gas(
     let sign = |nonce: u64, gas: u64, call: (TxKind, U256, Bytes)| {
         price.sign(ctx, &key, "Подпись транзакции", chain, nonce, gas, call)
     };
-    let oracle = (matches!(gas_source, GasSource::Node(_))
-        && super::super::send::gas_mode::read(ctx)?
-            == super::super::send::gas_mode::GasMode::OpStack)
+    // Плата L1 OP Stack — отдельное списание сети при любом источнике лимита газа (узел или замер Tokenlon): без неё
+    // gas_fund::ensure и резерв считались бы без L1 (аудит 28.11.2026).
+    let oracle = (super::super::send::gas_mode::read(ctx)?
+        == super::super::send::gas_mode::GasMode::OpStack)
         .then(|| super::super::node::op_fees::Oracle::read(ctx))
         .transpose()?;
     let extra = if let Some(oracle) = oracle {
@@ -231,7 +234,8 @@ async fn send_with_gas(
     // Решение 436 (А): время головы для условия секвенсора Arbitrum — до отправки (решение 398); каналов с окном
     // channel.cond_time_window_s нет — None, узел не спрашивается.
     let head_time = send::sequencer_cond::head_time(ctx, &env.heads, &ready).await?;
-    if crate::gateway::settlement_intent::active() {
+    let reserved = crate::gateway::settlement_intent::active();
+    if reserved {
         let fee_only =
             super::gas_fund::need_wei(U256::ZERO, price.cap(), gas, tip_cost).saturating_add(extra);
         let rfq = super::super::hashflow::marker(ctx, signed.hash, nonce, &ready, need, fee_only)?;
@@ -272,7 +276,17 @@ async fn send_with_gas(
     {
         super::solidly_direct::dispatch(ctx, slot, signed.hash, nonce, dispatch).await?
     } else {
-        dispatch.await?
+        match dispatch.await {
+            Ok(d) => d,
+            // Денежный шаг: резерв (остановка очереди) стоит до отправки; все каналы отказали и узел транзакцию не
+            // знает (send/absent.rs) — точно не ушла: резерв снимается (exec/settlement_unsent.rs).
+            Err(e) if reserved && e.code == ErrorCode::ChannelRejected => {
+                let queue = slot.hold().queue_ref();
+                super::settlement_unsent::release(ctx, &queue, signed.hash, &e.message).await;
+                return Err(e);
+            }
+            Err(e) => return Err(e),
+        }
     };
     let method = if ready.iter().all(|r| r.method == SendMethod::Bundle) {
         SendMethod::Bundle

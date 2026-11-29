@@ -67,13 +67,14 @@ pub(super) async fn read(
         batch::read(ctx, ops)
     )?;
     // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
-    let refused = ctx.chain_id() != Some(1)
-        || tokens.0 >= tokens.1
-        || batch::decode(&listed, lookup)? != pool
-        || batch::decode(&creator, owner)? != factory
-        || ctx.dex_text("dex.v2_fee_source", id)? != "fixed"
-        || ctx.dex_dec("dex.v2_fee_pct", id)?
-            != rust_decimal::Decimal::new(i64::from(super::super::math::empire::FEE_PIPS), 4);
+    let refused =
+        !super::kind_chain::listed(ctx, &["empire_v2", "empire_nominal", "empire_module"])
+            || tokens.0 >= tokens.1
+            || batch::decode(&listed, lookup)? != pool
+            || batch::decode(&creator, owner)? != factory
+            || ctx.dex_text("dex.v2_fee_source", id)? != "fixed"
+            || ctx.dex_dec("dex.v2_fee_pct", id)?
+                != rust_decimal::Decimal::new(i64::from(super::super::math::empire::FEE_PIPS), 4);
     crate::venues::bsc_dex::settings_epoch::check(ctx, gen_at_start)?;
     if refused {
         return Err(failure());

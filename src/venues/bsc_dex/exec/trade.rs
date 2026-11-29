@@ -282,13 +282,17 @@ async fn run(
     trade_direct::trade(q, env, nonces, req, &route, &leg, graph_mins).await
 }
 
-/// Адреса монеты и USDT и их decimals. Ошибки: NoRoute (у монеты нет адреса в BSC), NotConfigured, узел.
+/// Адреса монеты и расчётной монеты и их decimals. Ошибки: NoRoute (у монеты нет адреса в сети площадки), NotConfigured, узел.
 pub async fn sides(q: &Quoting, req: &TradeRequest) -> GatewayResult<(Address, Address, (u8, u8))> {
     let ctx = &q.ctx;
     let coin = req.asset.contract.ok_or_else(|| {
         ctx.err(
             ErrorCode::NoRoute,
-            format!("{}: нет адреса контракта в BSC", req.asset.ticker),
+            format!(
+                "{}: нет адреса контракта в {}",
+                req.asset.ticker,
+                super::super::place_label::network(ctx)
+            ),
         )
     })?;
     let usdt = q.tokens.usdt(ctx)?;

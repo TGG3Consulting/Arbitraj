@@ -60,6 +60,6 @@ pub(super) async fn through_core(proof: &Proof, r: &send::receipt::Receipt, rout
     let tracked = send::track::Tracked {outcome:TxOutcome::Included,receipt:Some(r.clone()),cancel:None,unresolved:None};
     let tx = chain_tx::chain_tx(log["transactionHash"].as_str().unwrap().parse().unwrap(), 0,
         vec![proof.builder.clone()], SendMethod::Bundle, &tracked, None);
-    let spot = recovery::spot(proof, req, tx, coins, gross, Decimal::ZERO).unwrap();
+    let spot = recovery::spot(proof, req, tx, coins, gross, Decimal::ZERO, "ETH").unwrap();
     crate::core::prop_slot_filled_qty_tests::exit(spot).await;
 }

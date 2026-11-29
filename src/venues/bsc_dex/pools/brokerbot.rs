@@ -40,7 +40,7 @@ pub(crate) async fn market(
     let p = markets(ctx, f)?
         .remove(&broker)
         .ok_or_else(|| invalid(ctx))?;
-    if ctx.chain_id() != Some(1)
+    if !super::kind_chain::listed(ctx, &["aktionariat"])
         || at["requireCanonical"] != true
         || at["blockHash"].as_str().is_none()
         || !(edge == (p.cash, p.share) || edge == (p.share, p.cash))

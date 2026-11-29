@@ -39,7 +39,7 @@ macro_rules! views {
 }
 
 // Девять immutable ссылок на pool в этой версии. Хеш нормализует только операнды PUSH32 с его адресом.
-fn template(code: &[u8], pool: Address) -> Option<B256> {
+pub(super) fn template(code: &[u8], pool: Address) -> Option<B256> {
     let mut normalized = code.to_vec();
     let word = pool.into_word();
     let positions: Vec<_> = code

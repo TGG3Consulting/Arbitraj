@@ -16,18 +16,37 @@ alloy::sol! {interface IRouter {
     function vault() external view returns(address);
     function paused() external view returns(bool);
 }}
+/// Общий отказ без имени проверки (вызывающие вне файла). Возвращает: NoRoute.
 pub(super) fn bad(ctx: &Ctx) -> crate::gateway::errors::GatewayError {
+    failed(ctx, "нативное поручение, код или разрешение")
+}
+/// Отказ с именем непрошедшей проверки и, где есть, «ожидалось / получено». Принимает: окружение, текст проверки.
+/// Возвращает: NoRoute «Omni Flux: не подтверждено — …».
+pub(super) fn failed(
+    ctx: &Ctx,
+    why: impl std::fmt::Display,
+) -> crate::gateway::errors::GatewayError {
     ctx.err(
         ErrorCode::NoRoute,
-        "Omni Flux: нативное поручение, код или разрешение не подтверждены",
+        format!("Omni Flux: не подтверждено — {why}"),
     )
 }
 pub(super) use crate::venues::bsc_dex::node::call::canonical as view;
 async fn code(ctx: &Ctx, id: &str, target: Address, key: &str, at: &Value) -> GatewayResult<()> {
-    let hash: B256 = ctx.dex_text(key, id)?.parse().map_err(|_| bad(ctx))?;
+    let hash: B256 = ctx
+        .dex_text(key, id)?
+        .parse()
+        .map_err(|_| failed(ctx, format!("{key}: не хеш")))?;
     let raw: Bytes = rpc::call(ctx, "eth_getCode", json!([target, at])).await?;
-    if raw.is_empty() || keccak256(raw) != hash {
-        return Err(bad(ctx));
+    if raw.is_empty() {
+        return Err(failed(ctx, format!("код {target} пуст ({key})")));
+    }
+    let got = keccak256(raw);
+    if got != hash {
+        return Err(failed(
+            ctx,
+            format!("код {target}: ожидалось {hash} ({key}), получено {got}"),
+        ));
     }
     Ok(())
 }
@@ -72,14 +91,35 @@ pub(in crate::venues::bsc_dex) async fn checked(
         view(ctx, at, m.router, IRouter::vaultCall {}),
         view(ctx, at, m.router, IRouter::pausedCall {})
     )?;
-    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
-    let refused = found.key != e.key
-        || manager != m.manager
-        || vault != ctx.dex_addr("dex.vault", f.id)?
-        || paused;
+    let want = ctx.dex_addr("dex.vault", f.id)?;
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений и раньше отказов.
     crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
-    if refused {
-        return Err(bad(ctx));
+    if found.key != e.key {
+        return Err(failed(
+            ctx,
+            format!(
+                "ключ рынка: ожидалось {:?} (запись), получено {:?}",
+                e.key, found.key
+            ),
+        ));
+    }
+    if manager != m.manager {
+        return Err(failed(
+            ctx,
+            format!(
+                "роутер poolManager(): ожидалось {}, получено {manager}",
+                m.manager
+            ),
+        ));
+    }
+    if vault != want {
+        return Err(failed(
+            ctx,
+            format!("роутер vault(): ожидалось {want} (dex.vault), получено {vault}"),
+        ));
+    }
+    if paused {
+        return Err(failed(ctx, "роутер paused() = true"));
     }
     Ok(m)
 }

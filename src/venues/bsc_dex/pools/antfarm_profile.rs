@@ -175,7 +175,7 @@ pub(in crate::venues::bsc_dex) async fn module(
         "dex.router"
     };
     let target = ctx.dex_addr(key, id)?;
-    if ctx.chain_id() != Some(1)
+    if !super::kind_chain::listed(ctx, &["antfarm"])
         || tag["requireCanonical"] != true
         || [Address::ZERO, p.factory, p.router, p.atf].contains(&target)
     {

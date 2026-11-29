@@ -62,7 +62,7 @@ pub(in crate::venues::bsc_dex) async fn checked(
     let number = h.number.to::<u64>();
     let attestation = angstrom_feed::for_child(ctx, e.family.id, number).ok_or_else(|| bad(ctx))?;
     Ok(Terms {
-        chain: ctx.chain_id().ok_or_else(|| bad(ctx))?,
+        chain: crate::venues::bsc_dex::node::chain_id::chain_id(ctx)?,
         module: target,
         adapter,
         manager,
@@ -106,6 +106,9 @@ pub(super) async fn plan(
             .ok_or_else(|| bad(ctx))?,
     );
     let proof = t.proof(&order, o.min_out, deadline);
+    proof
+        .wire()
+        .map_err(|w| ctx.err(ErrorCode::NoRoute, format!("Angstrom: {w}")))?;
     sim::measure(ctx, h, order, true).await?;
     let n = dagrow::allowance(ctx, o.token_in, payer, target, &h.selector()).await?;
     let approvals = approve::fork_exact(ctx, o.token_in, target, Some(n), o.amount_in)?;
@@ -141,7 +144,7 @@ pub(super) fn probe(
     };
     let height = e.synced_block.checked_add(1).ok_or_else(|| bad(ctx))?;
     let t = Terms {
-        chain: ctx.chain_id().ok_or_else(|| bad(ctx))?,
+        chain: crate::venues::bsc_dex::node::chain_id::chain_id(ctx)?,
         module: target,
         adapter,
         manager,
@@ -168,6 +171,7 @@ pub(super) fn probe(
     Ok((
         approve::fork_exact(ctx, o.token_in, target, None, o.amount_in)?,
         target,
-        p.data(),
+        p.wire()
+            .map_err(|w| ctx.err(ErrorCode::NoRoute, format!("Angstrom: {w}")))?,
     ))
 }

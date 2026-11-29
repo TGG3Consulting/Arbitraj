@@ -169,7 +169,8 @@ pub async fn hashes(ctx: &Ctx, m: &Marker, tip: Head) -> GatewayResult<BTreeSet<
 }
 
 pub async fn unused_after_deadline(ctx: &Ctx, m: &Marker) -> GatewayResult<bool> {
-    let fin = white_state::head(ctx, "finalized").await?;
+    // Аудит RFQ п.19: финализированный или блок на глубине send.deposit_confirmations (settled.rs).
+    let fin = super::settled::head(ctx).await?;
     if fin.number.to::<u64>() < m.start || U256::from(fin.timestamp) <= m.order.deadline {
         return Ok(false);
     }

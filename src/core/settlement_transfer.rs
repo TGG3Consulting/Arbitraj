@@ -240,10 +240,32 @@ async fn current(
         )
         .await
         .map_err(|e| e.message)?;
-        let sent = sender
-            .withdrawal_status_for(&created)
-            .await
-            .map_err(|e| e.message)?;
+        // Аудит 29.11.2026, Д2: отказ после принятия — деньги на месте, запись шага закрывается (close_refused).
+        let refused = |why: String| {
+            let db = &deps.db;
+            effect::close_refused(db, (m, id), (from, to), Some(wallet), why)
+        };
+        let sent = match sender.withdrawal_status_for(&created).await {
+            Ok(t)
+                if !read_only
+                    && matches!(
+                        t.status,
+                        TransferStatus::Rejected | TransferStatus::Cancelled
+                    ) =>
+            {
+                let why = format!(
+                    "Вывод {} отклонён площадкой после принятия ({:?})",
+                    created.venue_ref, t.status
+                );
+                return Err(refused(why).await);
+            }
+            Err(e)
+                if !read_only && e.code == crate::gateway::errors::ErrorCode::WithdrawRejected =>
+            {
+                return Err(refused(e.message).await);
+            }
+            other => other.map_err(|e| e.message)?,
+        };
         if sent.venue_ref != created.venue_ref
             || !matches!(sent.status, TransferStatus::Sent | TransferStatus::Credited)
         {

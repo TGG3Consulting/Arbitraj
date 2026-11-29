@@ -188,3 +188,27 @@ pub async fn refused_withdrawal(
         .await
         .map_err(|e| uncertain(venue, e.to_string()))
 }
+
+/// Что делает: площадка приняла вывод, а потом отказала (статус Rejected / Cancelled или WithdrawRejected в статусе —
+/// деньги вернулись на счёт отправителя, решение 405, transfers.rs go): запись шага с принятым итогом закрывается в
+/// архив попыток, как отказ до создания (refused) — дальше проход видит «живого вывода нет» (аудит 29.11.2026, Д2:
+/// раньше восстановление повторяло тот же статус без конца). Принимает: как previous_withdrawal и причину.
+/// Возвращает: причину для отказа прохода. Ошибок нет: не закрылась — в тексте.
+pub async fn close_refused(
+    db: &Db,
+    (m, deal): (&Market, &str),
+    (venue, to): (&VenueId, &VenueId),
+    account: Option<&DexAccountId>,
+    why: String,
+) -> String {
+    let Ok(key) = withdrawal_key(m, deal, venue, to, account) else {
+        return why;
+    };
+    match log::load(db, &key).await {
+        Ok(Some(entry)) => match log::archive_attempt(db, &key, &entry, &why).await {
+            Ok(()) => why,
+            Err(e) => format!("{why}; запись вывода не закрыта: {e}"),
+        },
+        _ => why,
+    }
+}

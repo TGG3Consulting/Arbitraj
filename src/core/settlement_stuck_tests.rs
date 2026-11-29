@@ -105,10 +105,13 @@ async fn refused_withdrawal_is_archived_by_request_id() {
     let live =
         || super::settlement_effect::previous_withdrawal(db, m, id, &d.buy_on, &d.sell_on, acc);
     assert!(live().await.unwrap().is_some());
-    let saved = log::load(db, &key).await.unwrap().unwrap();
-    log::archive_attempt(db, &key, &saved, "Bybit, код 131002")
-        .await
-        .unwrap();
+    assert!(log::load(db, &key).await.unwrap().is_some());
+    // Тот же путь, что отказ после принятия (Д2) и отказ POST (refused): запись закрывается под своим requestId.
+    let why = "Bybit, код 131002".to_string();
+    let text =
+        super::settlement_effect::close_refused(db, (m, id), (&d.buy_on, &d.sell_on), acc, why)
+            .await;
+    assert_eq!(text, "Bybit, код 131002");
     assert!(live().await.unwrap().is_none());
     let refused =
         super::settlement_effect::refused_withdrawal(db, m, id, &d.buy_on, &d.sell_on, acc);

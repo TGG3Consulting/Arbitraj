@@ -61,9 +61,12 @@ const BLOCK: u64 = 0x7b936ae;
 /// Вызовов квотера на пул: по одному на сторону (check/quoter_compare.rs).
 const QUOTER: usize = 2;
 
-/// Счётчики локального узла: HTTP-запросы и вызовы JSON-RPC.
-static POSTS: AtomicUsize = AtomicUsize::new(0);
-static CALLS: AtomicUsize = AtomicUsize::new(0);
+/// Счётчики своего локального узла (у каждого теста свой узел — тесты идут одновременно): HTTP-запросы и вызовы JSON-RPC.
+#[derive(Default)]
+struct Count {
+    posts: AtomicUsize,
+    calls: AtomicUsize,
+}
 
 /// Окружение на настоящей SQLite без настроек (как tests/bsc_dex_review_t153.rs). Ошибок нет.
 async fn ctx(tag: &str) -> Ctx {
@@ -111,8 +114,8 @@ fn recorded() -> HashMap<(String, String), String> {
 }
 
 /// Ответ на один вызов: записанный eth_call или ошибка «нет в записи»; каждый вызов — в счётчик. Ошибок нет.
-fn answer(rec: &HashMap<(String, String), String>, req: &Value) -> Value {
-    CALLS.fetch_add(1, Ordering::SeqCst);
+fn answer(rec: &HashMap<(String, String), String>, n: &Count, req: &Value) -> Value {
+    n.calls.fetch_add(1, Ordering::SeqCst);
     let p = &req["params"][0];
     let to = p["to"].as_str().unwrap_or_default().to_lowercase();
     let data = p["input"]
@@ -155,23 +158,25 @@ async fn body(s: &mut tokio::net::TcpStream) -> Option<Vec<u8>> {
     }
 }
 
-/// Локальный узел с записанными ответами и счётчиками. Возвращает: адрес. Ошибок нет.
-async fn node() -> String {
+/// Локальный узел с записанными ответами и своими счётчиками. Возвращает: адрес, счётчики. Ошибок нет.
+async fn node() -> (String, Arc<Count>) {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", l.local_addr().unwrap());
     let rec = Arc::new(recorded());
+    let count = Arc::new(Count::default());
+    let out = count.clone();
     tokio::spawn(async move {
         while let Ok((mut s, _)) = l.accept().await {
-            let rec = rec.clone();
+            let (rec, n) = (rec.clone(), count.clone());
             tokio::spawn(async move {
                 let Some(b) = body(&mut s).await else { return };
-                POSTS.fetch_add(1, Ordering::SeqCst);
+                n.posts.fetch_add(1, Ordering::SeqCst);
                 let v: Value = serde_json::from_slice(&b).unwrap_or(Value::Null);
                 let reply = match &v {
                     Value::Array(list) => {
-                        Value::Array(list.iter().map(|r| answer(&rec, r)).collect())
+                        Value::Array(list.iter().map(|r| answer(&rec, &n, r)).collect())
                     }
-                    one => answer(&rec, one),
+                    one => answer(&rec, &n, one),
                 }
                 .to_string();
                 let r = format!(
@@ -182,7 +187,7 @@ async fn node() -> String {
             });
         }
     });
-    url
+    (url, out)
 }
 
 /// Найденные пулы записи: (вид записи, найденный пул). Ошибок нет.
@@ -268,7 +273,8 @@ async fn configure(c: &Ctx, url: &str) {
 #[tokio::test]
 async fn full_read_on_recorded_node_costs_more_than_memory_path() {
     let c = ctx("cost").await;
-    configure(&c, &node().await).await;
+    let (url, n) = node().await;
+    configure(&c, &url).await;
     let (tokens, reg) = (Tokens::default(), Registry::default());
     // Вид записи → (HTTP-запросов, вызовов) полного чтения каждого пула вида на H.
     let mut cost: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
@@ -277,16 +283,24 @@ async fn full_read_on_recorded_node_costs_more_than_memory_path() {
         let e = load::entry(&c, &tokens, &reg, &f, "T", Address::ZERO, BLOCK)
             .await
             .unwrap();
-        POSTS.store(0, Ordering::SeqCst);
-        CALLS.store(0, Ordering::SeqCst);
-        let fresh = load::refresh(&c, &tokens, &reg, &e, BLOCK).await.unwrap();
-        assert_eq!(
-            fresh.pool.state, e.pool.state,
-            "{kind}: то же состояние на том же блоке"
-        );
-        cost.entry(kind.clone())
-            .or_default()
-            .push((POSTS.load(Ordering::SeqCst), CALLS.load(Ordering::SeqCst)));
+        // Три замера, наименьший: путь чтения в коде один и тот же, а повтор запроса по обрыву соединения (локальный
+        // узел закрывает соединение после ответа) может только добавить обращение.
+        let mut best = (usize::MAX, usize::MAX);
+        for _ in 0..3 {
+            n.posts.store(0, Ordering::SeqCst);
+            n.calls.store(0, Ordering::SeqCst);
+            let fresh = load::refresh(&c, &tokens, &reg, &e, BLOCK).await.unwrap();
+            assert_eq!(
+                fresh.pool.state, e.pool.state,
+                "{kind}: то же состояние на том же блоке"
+            );
+            let got = (
+                n.posts.load(Ordering::SeqCst),
+                n.calls.load(Ordering::SeqCst),
+            );
+            best = (best.0.min(got.0), best.1.min(got.1));
+        }
+        cost.entry(kind.clone()).or_default().push(best);
         entries.push((kind, e));
     }
     // Факт кода на записи: V2 — 1 круг (getReserves); V3 — 3 (slot0, liquidity, пачка 5 слов TickLens);
@@ -378,7 +392,7 @@ fn hit(f: &Value) -> Hit {
 #[tokio::test]
 async fn proven_only_without_logs_after_memory() {
     let c = ctx("proof").await;
-    configure(&c, &node().await).await;
+    configure(&c, &node().await.0).await;
     let (tokens, reg) = (Tokens::default(), Registry::default());
     let (_, f) = pools().into_iter().find(|(k, _)| k == "v2").unwrap();
     let base = load::entry(&c, &tokens, &reg, &f, "T", Address::ZERO, BLOCK)

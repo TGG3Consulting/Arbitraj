@@ -35,12 +35,15 @@ use super::super::num;
 use super::abi_v4::IInfinityBin;
 use super::bins::{BinMap, NONE_ABOVE, NONE_BELOW};
 
-/// Что нужно для оценки стоимости бина в USDT.
+/// Что нужно для оценки стоимости бина в расчётной монете (dex.bin_depth_usd).
 pub struct Depth {
-    /// USDT — это Y (currency1); иначе X.
+    /// Встречный токен — это Y (currency1); иначе X.
     pub usdt_is_y: bool,
-    /// decimals USDT.
+    /// decimals встречного токена.
     pub usdt_decimals: u8,
+    /// Курс встречного к расчётной монете (bin_rate.rs): у пары «монета — промежуточная» стоимость во встречном
+    /// переводится в расчётную; курса нет — стоимость 0, сторона читается до конца пула.
+    pub rate: super::bin_rate::Rate,
 }
 
 /// Состояние и резервы бинов.
@@ -192,7 +195,8 @@ pub async fn many(
         .collect())
 }
 
-/// Стоимость бина в USDT: резерв USDT + резерв монеты по цене бина.
+/// Стоимость бина в расчётной монете: резерв встречного + резерв монеты по цене бина, во встречном токене, затем по
+/// курсу d.rate (Same — как есть; Known — умножение; Unknown — 0: сторона до конца пула).
 /// Ошибки: BadResponse — цена не считается (как откат контракта) или сумма не помещается в Decimal.
 pub fn usdt_value(
     ctx: &Ctx,
@@ -213,10 +217,16 @@ pub fn usdt_value(
     } else {
         U256::from(x).saturating_add((U256::from(y) << SCALE_OFFSET) / price)
     };
-    num::to_decimal(units, d.usdt_decimals).ok_or_else(|| {
+    let big = || {
         ctx.err(
             ErrorCode::BadResponse,
             format!("Стоимость бина {bin_id} не помещается в Decimal"),
         )
-    })
+    };
+    let v = num::to_decimal(units, d.usdt_decimals).ok_or_else(big)?;
+    match &d.rate {
+        super::bin_rate::Rate::Same => Ok(v),
+        super::bin_rate::Rate::Known(r) => v.checked_mul(*r).ok_or_else(big),
+        super::bin_rate::Rate::Unknown(_) => Ok(Decimal::ZERO),
+    }
 }

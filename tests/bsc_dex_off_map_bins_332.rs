@@ -93,7 +93,7 @@ async fn loaded(c: &Ctx, t: &Tokens, r: &Rec, pool: &str, counter: Address) -> E
     let p = &r.pools[&a];
     let (x, y) = (addr(&p["tokenX"]), addr(&p["tokenY"]));
     let pair = (x.min(y), x.max(y));
-    let (state, bins) = load_lb::load(c, t, a, pair, counter, r.block)
+    let (state, bins) = load_lb::load(c, t, a, pair, counter, r.block, arb::venues::bsc_dex::pools::bin_rate::Rate::Same)
         .await
         .unwrap();
     let mut e = native_common::entry("lb_v21", None);

@@ -25,6 +25,7 @@ use super::super::node::{call, multicall};
 use super::super::tokens::Tokens;
 use super::abi_lb::ILBPair as P;
 use super::abi_smardex::IMulticall3Time;
+use super::bin_rate::Rate;
 use super::bins::BinMap;
 use super::load_bin::Depth;
 use super::{load_lb_bins, load_smardex};
@@ -99,7 +100,7 @@ pub fn decode(
 }
 
 /// Состояние и полоса бинов на блоке. Принимает: окружение, токены (decimals USDT), пул, пару (token0, token1), USDT,
-/// блок. Ошибки: узел, вызов откатился, ответ не по ABI, X пула не из пары, NotConfigured (dex.bin_depth_usd).
+/// блок, курс встречного к расчётной монете (bin_rate.rs; у тестов на паре с USDT — Same). Ошибки: узел, вызов откатился, ответ не по ABI, X пула не из пары, NotConfigured (dex.bin_depth_usd).
 pub async fn load(
     ctx: &Ctx,
     tokens: &Tokens,
@@ -107,8 +108,9 @@ pub async fn load(
     pair: (Address, Address),
     usdt: Address,
     block: u64,
+    rate: Rate,
 ) -> GatewayResult<(PoolState, BinMap)> {
-    let (d, bins, _) = load_with(ctx, tokens, pool, pair, usdt, block, &[]).await?;
+    let (d, bins, _) = load_with(ctx, tokens, pool, pair, usdt, block, &[], rate).await?;
     Ok((PoolState::LbBin(Box::new(d)), bins))
 }
 
@@ -124,6 +126,7 @@ pub async fn load_with(
     usdt: Address,
     block: u64,
     extra: &[(Address, Bytes)],
+    rate: Rate,
 ) -> GatewayResult<(LbBinData, BinMap, Vec<Result<Bytes, String>>)> {
     let bad = |what: String| ctx.err(ErrorCode::BadResponse, format!("LB {pool}: {what}"));
     let mut all = calls(pool);
@@ -161,6 +164,7 @@ pub async fn load_with(
         Some(Depth {
             usdt_is_y: usdt == y,
             usdt_decimals: tokens.decimals(ctx, usdt).await?,
+            rate,
         })
     } else {
         None

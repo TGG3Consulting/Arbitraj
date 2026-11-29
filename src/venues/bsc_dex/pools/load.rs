@@ -847,10 +847,12 @@ async fn read(
                 format!("{}: ссылка на пул LB не того вида", f.title),
             ));
         };
+        // Порог dex.bin_depth_usd — в расчётной монете: курс встречного (bin_rate.rs).
+        let rate = super::bin_rate::of(ctx, tokens, reg, usdt).await;
         let (state, bins) = if f.proto == Proto::LbV22 {
-            super::lb_hooks::load(ctx, f, tokens, *a, pair, usdt, block).await?
+            super::lb_hooks::load(ctx, f, tokens, *a, pair, usdt, block, rate).await?
         } else {
-            load_lb::load(ctx, tokens, *a, pair, usdt, block).await?
+            load_lb::load(ctx, tokens, *a, pair, usdt, block, rate).await?
         };
         return Ok(Loaded {
             state,
@@ -945,7 +947,8 @@ async fn read(
                 format!("{}: ссылка на пул LB v2.0 не того вида", f.title),
             ));
         };
-        let (state, bins) = load_lb20::load(ctx, tokens, *a, pair, usdt, block).await?;
+        let rate = super::bin_rate::of(ctx, tokens, reg, usdt).await;
+        let (state, bins) = load_lb20::load(ctx, tokens, *a, pair, usdt, block, rate).await?;
         return Ok(Loaded {
             state,
             ticks: None,
@@ -1315,6 +1318,7 @@ async fn read(
             let depth = load_bin::Depth {
                 usdt_is_y: usdt == token1,
                 usdt_decimals: tokens.decimals(ctx, usdt).await?,
+                rate: super::bin_rate::of(ctx, tokens, reg, usdt).await,
             };
             let (state, b) = load_bin::load(ctx, *manager, *id, st, &depth, &tag).await?;
             Ok(Loaded {

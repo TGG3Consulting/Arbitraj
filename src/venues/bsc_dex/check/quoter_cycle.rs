@@ -224,10 +224,11 @@ async fn batch(
     // Задача settle-base-verify: класс очереди узла — Verify при заданной bsc.node_verify_share_pct (ниже фона, своя
     // доля), иначе Background, как раньше; голова и доказательство памяти — одни на пачку (check/quoter_batch.rs).
     let class = pace::verify_class(&p.ctx);
-    let work = async {
+    // Будущее пачки — в куче (Box::pin): состояние цикла run не растёт на голову, логи и пачку run_one.
+    let work = Box::pin(async {
         let b = quoter_batch::prepare(p, chunk, span).await;
         join_all(chunk.iter().map(|r| run_one(p, r, tally, b.as_ref()))).await
-    };
+    });
     let res = urgency::scope(class, work).await;
     for (r, x) in chunk.iter().zip(res) {
         let done = x.is_some();
@@ -246,7 +247,7 @@ async fn batch(
 /// Возвращает: как one. Ошибок нет.
 async fn checked(p: &Pools, r: &PoolRef, nb: &mut Retry, first: &mut Option<Tally>) -> bool {
     // Задача settle-base-verify: тот же класс очереди узла, что у пачки (pace::verify_class).
-    let done = urgency::scope(pace::verify_class(&p.ctx), one(p, r, first)).await;
+    let done = urgency::scope(pace::verify_class(&p.ctx), Box::pin(one(p, r, first))).await;
     if done {
         nb.note(p, r);
     }

@@ -155,16 +155,17 @@ pub(crate) async fn market(
     let (_, [ab, ba, coins, beacon_slot, impl_slot, pool_code]) =
         tokio::try_join!(common, per_pool)?;
     let coins = batch::decode(&coins, IAmmalgam::underlyingTokensCall {})?;
-    if batch::decode(&ab, lookup)? != pool
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&ab, lookup)? != pool
         || batch::decode(&ba, reverse)? != pool
         || super::discover::sorted(coins.x, coins.y) != super::discover::sorted(pair.0, pair.1)
         || slot_address(&beacon_slot) != Some(beacon)
         || slot_address(&impl_slot) != Some(implementation)
         || pool_code.is_empty()
         || keccak256(pool_code)
-            != super::v2_pair_binding::expected(ctx, id, "dex.pair_runtime_hash")?
-        || gen_at_start != ctx.settings.generation()
-    {
+            != super::v2_pair_binding::expected(ctx, id, "dex.pair_runtime_hash")?;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, gen_at_start)?;
+    if refused {
         return Err(bad(ctx));
     }
     Ok([coins.x, coins.y])

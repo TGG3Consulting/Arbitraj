@@ -95,12 +95,13 @@ pub(super) async fn state(
             ]
         )
     )?;
-    if batch::decode(&forward, resolve(m.t0, m.t1))? != pool
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&forward, resolve(m.t0, m.t1))? != pool
         || batch::decode(&reverse, resolve(m.t1, m.t0))? != pool
         || batch::decode(&left, funds.clone())? != m.r0
-        || batch::decode(&right, funds)? != m.r1
-        || generation != ctx.settings.generation()
-    {
+        || batch::decode(&right, funds)? != m.r1;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     Ok(PoolState::Solidly {
@@ -175,12 +176,13 @@ pub(super) async fn router(
         poolFactory: factory,
     };
     let [enabled] = batch::read(ctx, [batch::view(at, registry, approved.clone())]).await?;
-    if gate.paused
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = gate.paused
         || batch::decode(&owner, CloneRouter::defaultFactoryCall {})? != factory
         || batch::decode(&pool, registered)? != e.pool.reference.address()
-        || !batch::decode(&enabled, approved)?
-        || generation != ctx.settings.generation()
-    {
+        || !batch::decode(&enabled, approved)?;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(fail());
     }
     Ok(target)

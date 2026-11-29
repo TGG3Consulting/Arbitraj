@@ -358,7 +358,7 @@ pub(super) async fn plan(
     }
     v2_wallet_sim::measure(ctx, h, measure, true).await?;
     if generation != ctx.settings.generation() {
-        return Err(unavailable(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     let mut plan = Plan::new(
         ctx,

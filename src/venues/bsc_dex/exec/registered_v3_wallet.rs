@@ -294,7 +294,10 @@ pub(super) async fn plan(
         && e.family.tradable && selected.is_some() && ctx.dex_addr("dex.router",e.family.id).ok()==selected {
         super::super::pools::registered_v3::fresh(ctx,e,&head.selector()).await?;
         let plan=Box::pin(super::solidly_direct::plan(ctx,std::slice::from_ref(s),wallet,head.timestamp.to::<u64>(),false)).await?;
-        if Some(plan.router)!=selected || ctx.settings.generation()!=generation {return Err(fail());}
+        // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+        let refused = Some(plan.router)!=selected;
+        crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+        if refused {return Err(fail());}
         return Ok(plan);
     }
     let guarded=selected.is_some() && registered_router::wallet_module(ctx,e)==selected;
@@ -334,7 +337,7 @@ pub(super) async fn plan(
     v2_wallet_sim::measure(ctx, head, order, true).await?;
     let mut p = if let Some((_,permit))=market.slipstream {
         let auth=super::super::wallet::approve::at_block(ctx,o.token_in,wallet,permit,target,o.amount_in,head).await?;
-        if generation!=ctx.settings.generation(){return Err(fail());}
+        if generation!=ctx.settings.generation(){return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));}
         Plan::new(ctx,(auth,target,wallet),o.token_out,Vec::new(),o.min_out,proof.deadline)?
     } else {white_direct::build(ctx,s,wallet,target,now,false,generation).await?};
     p.set_direct_market(DirectCall::RegisteredV3(Arc::new(proof)));

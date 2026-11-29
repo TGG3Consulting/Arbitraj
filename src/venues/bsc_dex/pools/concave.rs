@@ -156,7 +156,8 @@ pub(crate) async fn market(
         b: tokens.1,
         kind: U256::ONE,
     };
-    if code.as_ref() != template.as_slice()
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = code.as_ref() != template.as_slice()
         || batch::decode(
             &role,
             IGemswap::typeToImplementationCall { kind: U256::ONE },
@@ -174,9 +175,9 @@ pub(crate) async fn market(
             batch::decode(&a, IPoolImmutables::token0Call {})?,
             batch::decode(&b, IPoolImmutables::token1Call {})?,
         ) != tokens
-        || batch::decode(&fee, IGemswap::swapFeeCall {})? != U256::from(25)
-        || generation != ctx.settings.generation()
-    {
+        || batch::decode(&fee, IGemswap::swapFeeCall {})? != U256::from(25);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     let rs = batch::decode(&reserves, IV2Pair::getReservesCall {})?;
@@ -242,7 +243,7 @@ pub(crate) async fn checked(
         }
     }
     if generation != ctx.settings.generation() {
-        return Err(bad());
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(())
 }

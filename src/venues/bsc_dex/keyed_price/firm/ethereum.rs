@@ -134,7 +134,10 @@ pub(in crate::venues::bsc_dex::keyed_price) async fn admit(
         expiry,
     );
     let (received, gas) = proof.measure(ctx, latest, &action).await?;
-    if !zeroex::current(expiry) || t.generation != ctx.settings.generation() {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = !zeroex::current(expiry);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, t.generation)?;
+    if refused {
         return Err(ctx.err(
             ErrorCode::NoRoute,
             "0x: срок или настройки изменились во время проверки",

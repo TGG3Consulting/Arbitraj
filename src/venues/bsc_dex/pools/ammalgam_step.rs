@@ -46,10 +46,12 @@ pub(crate) async fn check_step(
         super::direct_module::verify_code(ctx, id, module, at),
         batch::read(ctx, q)
     )?;
-    if batch::decode(&factory, IAmmalgam::factoryCall {})? != ctx.dex_addr("dex.factory", id)?
-        || batch::decode(&helper, IAmmalgam::helperCall {})? != ctx.dex_addr("dex.quoter", id)?
-        || generation != ctx.settings.generation()
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&factory, IAmmalgam::factoryCall {})?
+        != ctx.dex_addr("dex.factory", id)?
+        || batch::decode(&helper, IAmmalgam::helperCall {})? != ctx.dex_addr("dex.quoter", id)?;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad(ctx));
     }
     Ok(())

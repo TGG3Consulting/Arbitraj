@@ -249,7 +249,7 @@ pub(crate) async fn market(
         }
     }
     if ctx.settings.generation() != generation {
-        return Err(bad());
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(state)
 }

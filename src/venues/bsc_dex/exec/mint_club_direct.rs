@@ -161,7 +161,7 @@ pub(super) async fn plan(
     }
     let approvals = approve::fork_missing(ctx, o.token_in, payer, target, o.amount_in).await?;
     if ctx.settings.generation() != generation {
-        return Err(fail(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     // Родной ABI имеет границы цены, но не имеет срока включения.
     let mut p = Plan::new(

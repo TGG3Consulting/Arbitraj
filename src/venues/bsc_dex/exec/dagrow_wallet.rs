@@ -303,7 +303,7 @@ pub(super) async fn plan(
         approve::fork_missing(ctx, o.token_in, payer, target, o.amount_in).await?
     };
     if generation != ctx.settings.generation() {
-        return Err(fail(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     let mut plan = Plan::new(
         ctx,

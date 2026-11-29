@@ -42,7 +42,7 @@ pub(in crate::venues::bsc_dex) async fn market(
     let market = super::launch_market::market(ctx, f, manager, id, pair, at).await?;
     let role = unique(ctx, &super::launch_keys::roles(ctx, f)?, "adapter")?;
     if g != ctx.settings.generation() {
-        return Err(invalid(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok((market.key, role))
 }

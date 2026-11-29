@@ -102,7 +102,10 @@ pub(in crate::venues::bsc_dex) async fn trade(
     )?;
     ticket.eligible(ctx, h).await.ok_or_else(bad)?;
     let now = || Utc::now().timestamp().max(0) as u64;
-    if ctx.settings.generation() != generation || !ticket.timely(now()) {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = !ticket.timely(now());
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     // Регистрация в памяти предшествует любому await записи и публикации подписи.

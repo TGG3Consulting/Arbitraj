@@ -79,16 +79,17 @@ pub(crate) async fn checked(
             ]
         ),
     )?;
-    if !batch::decode(&listed, registration)?
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = !batch::decode(&listed, registration)?
         || batch::decode(&permissioned, open)?
         || batch::decode(&token_a, a)? != input.min(output)
         || batch::decode(&token_b, b)? != input.max(output)
         || batch::decode(&pool_factory, owner.clone())? != factory
         || batch::decode(&router_factory, owner)? != factory
         || input == ctx.addr("dex.native_wrapped")?
-        || batch::decode(&weth, wrapped)? != ctx.addr("dex.native_wrapped")?
-        || generation != ctx.settings.generation()
-    {
+        || batch::decode(&weth, wrapped)? != ctx.addr("dex.native_wrapped")?;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(fail());
     }
     Ok(router)

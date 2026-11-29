@@ -35,10 +35,11 @@ pub(super) async fn range(
             return Err(no(ctx, "Raindex: событие с другой ветви"));
         }
     }
-    if hash_at(ctx, last).await? != hash
-        || hash_at(ctx, end).await? != head
-        || ctx.settings.generation() != generation
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = hash_at(ctx, last).await? != hash
+        || hash_at(ctx, end).await? != head;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(no(
             ctx,
             "Raindex: изменился канон или настройка при чтении диапазона",

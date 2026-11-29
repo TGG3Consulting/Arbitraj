@@ -131,7 +131,10 @@ pub(crate) async fn market(
         },
     )
     .await?;
-    if generation != ctx.settings.generation() || account.is_zero() {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = account.is_zero();
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad(ctx));
     }
     let mut sites: Vec<_> = payout_vaults.into_iter().flatten().collect();

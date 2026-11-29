@@ -129,7 +129,7 @@ pub(super) async fn market(
         }
     }
     if generation != ctx.settings.generation() {
-        return Err(invalid(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(Market {
         key,

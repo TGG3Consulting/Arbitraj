@@ -112,7 +112,7 @@ async fn check(
     })?;
     let (received, gas, head) = simulate(ctx, profile, &firm, firm.proof.minimum).await?;
     if ctx.settings.generation() != generation {
-        return Err(bad(ctx, "Изменился профиль Native RFQ"));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(Checked {
         firm,
@@ -178,13 +178,14 @@ async fn simulate(
     };
     let (spent, received) =
         balances().ok_or_else(|| bad(ctx, "Нет полного снимка балансов Native RFQ"))?;
-    if spent != amount
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = spent != amount
         || firm
             .proof
             .received(&op.logs, profile.module.map(|m| m.address))
-            != Some(received)
-        || ctx.settings.generation() != generation
-    {
+            != Some(received);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad(
             ctx,
             "Условия, событие или остатки Native RFQ расходятся",

@@ -45,7 +45,7 @@ pub(super) async fn plan(ctx:&Ctx,s:&Step,payer:Address,height:u64,selected:Opti
     let proof=m.proof(&order,o.min_out,deadline);
     let (_,allowance)=tokio::try_join!(sim::measure(ctx,h,order,true),dagrow::allowance(ctx,o.token_in,payer,m.module,&at))?;
     let approvals=approve::fork_exact(ctx,o.token_in,m.module,Some(allowance),o.amount_in)?;
-    if ctx.settings.generation()!=generation{return Err(changed(ctx));}
+    if ctx.settings.generation()!=generation{return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));}
     let mut plan=Plan::new(ctx,(approvals,m.module,payer),o.token_out,vec![],o.min_out,deadline)?;
     plan.set_direct_market(DirectCall::Aktionariat(std::sync::Arc::new(proof)));
     Ok(plan)

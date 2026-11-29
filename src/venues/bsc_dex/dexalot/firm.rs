@@ -147,7 +147,7 @@ pub(super) async fn report(
         }
     }
     if ctx.settings.generation() != gen_before {
-        return Err(bad());
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     let best = tickets
         .iter()

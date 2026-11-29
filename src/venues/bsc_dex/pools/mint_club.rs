@@ -139,7 +139,8 @@ pub(crate) async fn market(
         .map(|s| (s.rangeTo, s.price))
         .collect();
     let supply = batch::decode(&total, IBond::totalSupplyCall {})?;
-    if m.reserveToken != reserve
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = m.reserveToken != reserve
         || m.mintRoyalty > 10000
         || m.burnRoyalty > 10000
         || batch::decode(&issuer, IBond::bondCall {})? != bond
@@ -148,9 +149,9 @@ pub(crate) async fn market(
         || steps.last().is_none_or(|s| U256::from(s.0) < supply)
         || steps
             .windows(2)
-            .any(|s| s[0].0 >= s[1].0 || s[0].1 >= s[1].1)
-        || ctx.settings.generation() != generation
-    {
+            .any(|s| s[0].0 >= s[1].0 || s[0].1 >= s[1].1);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(no());
     }
     let available = batch::decode(&balance, IBond::balanceOfCall { account: bond })?;

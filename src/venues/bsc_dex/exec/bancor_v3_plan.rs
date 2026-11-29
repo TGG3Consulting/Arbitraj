@@ -64,7 +64,7 @@ pub(super) async fn plan(ctx:&Ctx,s:&Step,payer:Address,height:u64,selected:Opti
         approve::fork_exact(ctx,o.token_in,target,Some(current),o.amount_in)?
     }else{vec![]};
     sim::measure(ctx,h,order,true).await?;
-    if ctx.settings.generation()!=generation{return Err(bad(ctx));}
+    if ctx.settings.generation()!=generation{return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));}
     let mut plan=Plan::new(ctx,(approvals,target,payer),o.token_out,vec![],o.min_out,deadline)?;
     plan.set_direct_market(DirectCall::BancorV3(std::sync::Arc::new(proof)));
     Ok(plan)

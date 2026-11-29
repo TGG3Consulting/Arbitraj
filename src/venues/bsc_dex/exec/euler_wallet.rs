@@ -69,7 +69,7 @@ pub(super) async fn checked(
             return Err(error());
         };
     if g != ctx.settings.generation() {
-        return Err(error());
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(Form::Euler {
         v2,

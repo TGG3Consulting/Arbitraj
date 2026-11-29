@@ -154,9 +154,10 @@ pub(crate) async fn market(
     };
     // Некорректная внешняя цена статистики откатывает сам swap. Нулевой корректный uint256 допустим.
     call::decode(&price, ISurge::getBNBPriceCall {})?;
-    if revision != ctx.settings.generation()
-        || call::decode(&div, ISurge::DIVISORCall {})? != U256::from(100)
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = call::decode(&div, ISurge::DIVISORCall {})? != U256::from(100);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, revision)?;
+    if refused {
         return Err(bad(ctx));
     }
     Ok(SurgeState {

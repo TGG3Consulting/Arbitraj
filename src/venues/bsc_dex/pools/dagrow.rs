@@ -281,7 +281,7 @@ pub(crate) async fn state(
         }
     }
     if generation != ctx.settings.generation() {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(DagrowState {
         pool,

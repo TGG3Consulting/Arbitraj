@@ -108,7 +108,8 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &Value) -> GatewayRe
         discounted:plugin=>INami::getMevxExecutorCall{},cfg:plugin=>INami::feeConfigCall{},
         source:plugin=>INami::feeSourceCall{},bounds:plugin=>INami::feeBoundsCall{},
         zt:plugin=>INami::swapFeeCall{zeroToOne:true},ot:plugin=>INami::swapFeeCall{zeroToOne:false});
-    if (actual_pool, listed_pool, actual_reg, ext) != (pool, pool, registry, extension)
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = (actual_pool, listed_pool, actual_reg, ext) != (pool, pool, registry, extension)
         || ctx.executor()? == Some(discounted)
         || quoter == discounted
         || cfg.alpha1 != 0
@@ -117,9 +118,9 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &Value) -> GatewayRe
         || bounds.cap != 0
         || zt == 0
         || zt != ot
-        || zt != cfg.baseFee
-        || generation != ctx.settings.generation()
-    {
+        || zt != cfg.baseFee;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(wrong());
     }
     Ok(zt)

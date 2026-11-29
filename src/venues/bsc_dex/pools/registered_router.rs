@@ -34,7 +34,10 @@ pub(crate) async fn module_binding(ctx:&Ctx,e:&Entry,at:&Value)->GatewayResult<(
     let (_,vals)=tokio::try_join!(bind_market,
        batch::read(ctx,[("eth_getCode",serde_json::json!([module,at])),batch::view(at,module,fa.clone())]))?;
     let hash=super::direct_module::matching_hash(&accepted,&vals[0]).ok_or_else(bad)?;
-    if batch::decode(&vals[1],fa)?!=ctx.dex_addr("dex.factory",id)? || ctx.settings.generation()!=generation{return Err(bad())}
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&vals[1],fa)?!=ctx.dex_addr("dex.factory",id)?;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {return Err(bad())}
     Ok((module,hash))
 }
 pub(crate) fn target(ctx: &Ctx, e: &Entry) -> GatewayResult<Address> {
@@ -105,9 +108,10 @@ pub(crate) async fn checked(
     )?;
     let f = Pool::factoryCall {};
     let [actual] = batch::read(ctx, [batch::view(at, router, f.clone())]).await?;
-    if batch::decode(&actual, f)? != ctx.dex_addr("dex.factory", id)?
-        || ctx.settings.generation() != generation
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&actual, f)? != ctx.dex_addr("dex.factory", id)?;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     Ok(router)

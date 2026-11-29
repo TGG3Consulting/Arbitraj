@@ -66,14 +66,15 @@ pub(crate) async fn market(
         binding::plain(ctx, viewer, vh, at),
         reads
     )?;
-    if !batch::decode(&reg, who)?
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = !batch::decode(&reg, who)?
         || batch::decode(&origin, IMaverickOne::factoryCall {})? != factory
         || batch::decode(&a, IMaverickOne::tokenACall {})? != pair.0
         || batch::decode(&b, IMaverickOne::tokenBCall {})? != pair.1
         || pair.0.is_zero()
-        || pair.0 >= pair.1
-        || generation != ctx.settings.generation()
-    {
+        || pair.0 >= pair.1;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(invalid());
     }
     Ok(viewer)

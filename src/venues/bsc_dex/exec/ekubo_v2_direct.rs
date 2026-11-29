@@ -104,7 +104,7 @@ pub(super) async fn plan(
             .await?
     };
     if ctx.settings.generation() != generation {
-        return Err(bad());
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     let mut plan = Plan::new(
         ctx,

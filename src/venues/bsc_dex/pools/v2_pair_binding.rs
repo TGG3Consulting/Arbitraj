@@ -41,10 +41,10 @@ pub(in crate::venues::bsc_dex) async fn code(
         ],
     )
     .await?;
-    if generation != ctx.settings.generation()
-        || !matches(&factory_code, factory_hash)
-        || !matches(&pair_code, pair_hash)
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = !matches(&factory_code, factory_hash) || !matches(&pair_code, pair_hash);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(ctx.err(
             ErrorCode::NotApplicable,
             "Код фабрики или пары расходится с профилем V2",
@@ -91,14 +91,15 @@ pub(crate) async fn fresh(ctx: &Ctx, e: &Entry, at: &Value) -> GatewayResult<()>
         batch::decode(&b0, balance.clone())?,
         batch::decode(&b1, balance)?,
     );
-    if generation != ctx.settings.generation()
-        || !funded(
-            (rs.reserve0.to(), rs.reserve1.to()),
-            balances,
-            e.pool.fee_pips,
-            actual,
-        )
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = !funded(
+        (rs.reserve0.to(), rs.reserve1.to()),
+        balances,
+        e.pool.fee_pips,
+        actual,
+    );
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(ctx.err(
             ErrorCode::QuoteMismatch,
             "Изменилась ставка V2 или остатки пары расходятся с резервами",

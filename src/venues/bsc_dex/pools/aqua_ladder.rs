@@ -171,7 +171,7 @@ pub(super) async fn load(
     let sold = market.levels(ctx, coin, cash, &sells).await?;
     let feasible = (!bought.is_empty() || !sold.is_empty()).then_some(0);
     if generation != ctx.settings.generation() {
-        return Err(aqua::bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(Loaded {
         state: super::load_metric::state(pair, coin, pair.0, feasible, bought, sold),

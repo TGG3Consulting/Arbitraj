@@ -119,7 +119,10 @@ pub async fn verify_factory(ctx: &Ctx, f: &Family, addr: Address, at: &Value) ->
         verify_code(ctx,f.id,addr,at).await?;
         let c=super::bunnyswap::IRabbit::routerCall{};
         let [r]=super::nami_batch::read(ctx,[super::nami_batch::view(at,addr,c.clone())]).await?;
-        if super::nami_batch::decode(&r,c)?!=ctx.dex_addr("dex.quoter",f.id)? || generation!=ctx.settings.generation(){
+        // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+        let refused = super::nami_batch::decode(&r,c)?!=ctx.dex_addr("dex.quoter",f.id)?;
+        crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+        if refused {
             return Err(ctx.err(ErrorCode::QuoteMismatch,"Модуль связан с другим RabbitRouter или настройки изменились"));
         }
         return Ok(());
@@ -148,7 +151,10 @@ pub async fn verify_factory(ctx: &Ctx, f: &Family, addr: Address, at: &Value) ->
         }else{
             super::super::node::call::canonical(ctx,at,addr,super::euler_swap::IEuler::legacyCall{}).await?
         };
-        if bound!=factory || generation!=ctx.settings.generation(){return Err(ctx.err(ErrorCode::NotApplicable,"EulerSwap: модуль привязан к другой фабрике"));}
+        // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+        let refused = bound!=factory;
+        crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+        if refused {return Err(ctx.err(ErrorCode::NotApplicable,"EulerSwap: модуль привязан к другой фабрике"));}
         return Ok(());
     }
     let call = super::abi_check::IPoolImmutables::factoryCall {};

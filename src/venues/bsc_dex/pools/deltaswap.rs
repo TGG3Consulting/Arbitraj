@@ -94,15 +94,16 @@ async fn load_at(
         ],
     )
     .await?;
-    if code.is_empty()
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = code.is_empty()
         || alloy_primitives::keccak256(&code) != expected_hash
         || batch::decode(&of_router, IDelta::factoryCall {})? != factory
         || batch::decode(&of_pool, IDelta::factoryCall {})? != factory
         || batch::decode(&wrapped_router, IDelta::WETHCall {})? != wrapped
         || batch::decode(&present, registered)? != pool
-        || batch::decode(&gamma, IDelta::gammaPoolCall {})? == router
-        || generation != ctx.settings.generation()
-    {
+        || batch::decode(&gamma, IDelta::gammaPoolCall {})? == router;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(invalid());
     }
     let r = batch::decode(&reserves, IDelta::getReservesCall {})?;

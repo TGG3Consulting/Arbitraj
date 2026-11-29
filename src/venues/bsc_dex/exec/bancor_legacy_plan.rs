@@ -106,7 +106,7 @@ pub(super) async fn plan(ctx:&Ctx,s:&Step,payer:Address,height:u64,pick:Option<(
         let allowance=dagrow::allowance(ctx,o.token_in,payer,target,&at).await?;
         approve::fork_exact(ctx,o.token_in,target,Some(allowance),o.amount_in)?
     }else{vec![]};
-    if ctx.settings.generation()!=generation{return Err(bad(ctx));}
+    if ctx.settings.generation()!=generation{return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));}
     let mut plan=Plan::new(ctx,(approvals,target,payer),o.token_out,vec![],o.min_out,deadline)?;
     plan.set_direct_market(DirectCall::BancorLegacy(std::sync::Arc::new(proof)));
     Ok(plan)

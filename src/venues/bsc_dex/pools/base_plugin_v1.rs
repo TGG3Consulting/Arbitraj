@@ -68,7 +68,9 @@ pub(in crate::venues::bsc_dex) async fn check(
         .collect::<GatewayResult<Vec<_>>>()?;
     if f.variant.treble_spot() {
         let fee = Box::pin(super::treble_spot::fee(ctx,f,pool,tag,(factory,registry),&hashes)).await?;
-        return (ctx.settings.generation()==generation).then_some(fee).ok_or_else(bad);
+        // Сдвиг поколения настроек — повтор, а не отказ (settings_epoch.rs).
+        crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+        return Ok(fee);
     }
     let (expected, treble) = match (f.variant, hashes.as_slice()) {
         (Variant::BasePluginV1, [factory]) => (*factory, None),

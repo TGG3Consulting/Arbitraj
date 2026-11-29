@@ -57,7 +57,7 @@ pub(super) async fn options(
         }
     }
     if c.settings.generation() != generation {
-        return Err(no(c, "AirSwap: настройки изменились"));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(c));
     }
     if out.is_empty() {
         return Err(last.unwrap_or_else(|| {

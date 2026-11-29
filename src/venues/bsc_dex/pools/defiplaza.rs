@@ -178,7 +178,7 @@ pub(crate) async fn state(
         token(ctx, pool, tokens[1], wrapped, stable, at)
     )?;
     if ctx.settings.generation() != generation {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(DefiPlazaState {
         pool,

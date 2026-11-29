@@ -346,7 +346,7 @@ pub(crate) async fn load(
         token(ctx, &r, physical[1], at)
     )?;
     if generation != ctx.settings.generation() {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(BancorState {
         network: r.network,

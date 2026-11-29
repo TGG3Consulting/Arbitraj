@@ -136,7 +136,7 @@ pub(crate) async fn load(
         [Vec::new(), Vec::new()]
     };
     if epoch != ctx.settings.generation() {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(Book {
         market,

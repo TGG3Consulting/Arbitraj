@@ -114,7 +114,10 @@ pub(crate) async fn fee(
     }
     binding::plain(ctx, implementation, ih, at).await?;
     let rate = batch::decode(&rate, ICLPool::feeCall {})?.to::<u32>();
-    if rev != ctx.settings.generation() || rate >= super::super::math::swap_step::MAX_FEE {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = rate >= super::super::math::swap_step::MAX_FEE;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, rev)?;
+    if refused {
         return Err(wrong());
     }
     Ok(rate)

@@ -51,7 +51,7 @@ pub(in crate::venues::bsc_dex) async fn checked(
             )
         )?;
         if ctx.settings.generation() != generation {
-            return Err(bad(ctx));
+            return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
         }
         return Ok(m);
     }
@@ -72,12 +72,13 @@ pub(in crate::venues::bsc_dex) async fn checked(
         view(ctx, at, m.router, IRouter::vaultCall {}),
         view(ctx, at, m.router, IRouter::pausedCall {})
     )?;
-    if found.key != e.key
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = found.key != e.key
         || manager != m.manager
         || vault != ctx.dex_addr("dex.vault", f.id)?
-        || paused
-        || ctx.settings.generation() != generation
-    {
+        || paused;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad(ctx));
     }
     Ok(m)

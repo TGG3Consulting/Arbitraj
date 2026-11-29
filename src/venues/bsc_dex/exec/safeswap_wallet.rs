@@ -279,7 +279,7 @@ pub(super) async fn plan(
     v2_wallet_sim::measure(ctx, head, order, true).await?;
     let approvals = approve::fork_missing(ctx, o.token_in, payer, module, o.amount_in).await?;
     if ctx.settings.generation() != generation {
-        return Err(safeswap_trade::bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     let mut plan = Plan::new(
         ctx,

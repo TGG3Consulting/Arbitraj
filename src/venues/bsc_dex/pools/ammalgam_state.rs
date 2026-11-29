@@ -60,7 +60,7 @@ pub(crate) async fn state_at(
         }
     };
     if generation != ctx.settings.generation() {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(AmmalgamState {
         reserves: order([reserves.x.to::<U256>(), reserves.y.to::<U256>()]),

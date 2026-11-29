@@ -269,7 +269,10 @@ pub(in crate::venues::bsc_dex) async fn preview(ctx: &Ctx, r: Request) -> Gatewa
         rpc::call(ctx, "eth_getBlockByNumber", json!(["latest", false])),
         reconfirm
     )?;
-    if latest.hash != h.hash || !current() || rev != ctx.settings.generation() {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = latest.hash != h.hash || !current();
+    crate::venues::bsc_dex::settings_epoch::check(ctx, rev)?;
+    if refused {
         return Err(stale());
     }
     Ok(Preview {

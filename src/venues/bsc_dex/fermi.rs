@@ -237,11 +237,12 @@ pub(super) async fn source_preview(ctx: &Ctx, req: Request) -> GatewayResult<Pre
         (quoted, None)
     };
     let latest: Head = rpc::call(ctx, "eth_getBlockByNumber", json!(["latest", false])).await?;
-    if latest.hash != head.hash
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = latest.hash != head.hash
         || !current()
-        || revision != ctx.settings.generation()
-        || Deployment::read(ctx)? != deployment
-    {
+        || Deployment::read(ctx)? != deployment;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, revision)?;
+    if refused {
         return Err(stale());
     }
     Ok(Preview {

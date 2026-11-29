@@ -113,7 +113,8 @@ pub(crate) async fn state(
         ],
     )
     .await?;
-    if [
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = [
         (ab, pool),
         (ba, pool),
         (pf, fac),
@@ -124,9 +125,9 @@ pub(crate) async fn state(
     .iter()
     .any(|(raw, expected)| raw.as_ref() != expected.into_word().as_slice())
         || !(batch::decode(&qa, IMoto::isQuoteCall { token: a })?
-            || batch::decode(&qb, IMoto::isQuoteCall { token: b })?)
-        || generation != ctx.settings.generation()
-    {
+            || batch::decode(&qb, IMoto::isQuoteCall { token: b })?);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad(ctx));
     }
     let rr = batch::decode(&rr, IV2Pair::getReservesCall {})?;
@@ -146,7 +147,7 @@ pub(crate) async fn state(
         None
     };
     if generation != ctx.settings.generation() {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(MotoswapState {
         path_module,

@@ -177,7 +177,7 @@ pub(super) async fn path_plan(
         approve::fork_missing(ctx, c.input, payer, c.recipient(), c.cap()).await?
     };
     if ctx.settings.generation() != generation {
-        return Err(fail(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     let mut p = Plan::new(
         ctx,

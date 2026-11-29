@@ -122,13 +122,14 @@ pub(super) async fn state(
         ],
     )
     .await?;
-    if batch::decode(&ab, registered(m.t0, m.t1))? != pool
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&ab, registered(m.t0, m.t1))? != pool
         || batch::decode(&ba, registered(m.t1, m.t0))? != pool
         || !batch::decode(&is_pair, listed)?
         || batch::decode(&left, balance.clone())? != m.r0
-        || batch::decode(&right, balance)? != m.r1
-        || generation != ctx.settings.generation()
-    {
+        || batch::decode(&right, balance)? != m.r1;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     Ok(PoolState::Solidly {
@@ -195,11 +196,12 @@ pub(in crate::venues::bsc_dex) async fn router(
                 )]
             )
         )?;
-        if gate.paused
+        // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+        let refused = gate.paused
             || super::nami_batch::decode(&owner, super::abi_check::IPoolImmutables::factoryCall {})?
-                != ctx.dex_addr("dex.factory", id)?
-            || generation != ctx.settings.generation()
-        {
+                != ctx.dex_addr("dex.factory", id)?;
+        crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+        if refused {
             return Err(bad());
         }
         return Ok(target);
@@ -250,12 +252,13 @@ pub(in crate::venues::bsc_dex) async fn router(
             ]
         )
     )?;
-    if gate.paused
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = gate.paused
         || batch::decode(&fac, ISolidlyProxy::factoryCall {})? != ctx.dex_addr("dex.factory", id)?
         || batch::decode(&implementation, ISolidlyProxy::logicAddressCall {})? != logic
-        || batch::decode(&pool, pair)? != e.pool.reference.address()
-        || ctx.settings.generation() != generation
-    {
+        || batch::decode(&pool, pair)? != e.pool.reference.address();
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     Ok(target)

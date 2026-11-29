@@ -87,7 +87,7 @@ pub(super) async fn plan(
     let auth = approvals(ctx, h, m, &o).await?;
     v2_wallet_sim::measure(ctx, h, o, true).await?;
     if generation != ctx.settings.generation() {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     let mut p = Plan::new(
         ctx,

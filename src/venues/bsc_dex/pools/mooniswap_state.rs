@@ -80,7 +80,10 @@ pub(crate) async fn state(
         slippage
     )?;
     let decay: u64 = decay.try_into().map_err(|_| bad(ctx))?;
-    if header.hash != hash || decay == 0 || generation != ctx.settings.generation() {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = header.hash != hash || decay == 0;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad(ctx));
     }
     Ok(MooniswapState {

@@ -161,7 +161,10 @@ pub(crate) async fn market(
             return Err(invalid(ctx));
         }
     }
-    if state.share_balance > state.supply || gen_at != ctx.settings.generation() {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = state.share_balance > state.supply;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, gen_at)?;
+    if refused {
         return Err(invalid(ctx));
     }
     Ok(state)

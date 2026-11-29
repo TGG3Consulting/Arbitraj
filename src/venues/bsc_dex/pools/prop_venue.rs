@@ -200,7 +200,9 @@ pub(crate) async fn state(
     }
     if r.direct_pull() {
         let present = stelaxis::listed(ctx, &r, a, b, at).await?;
-        return Ok((r, present && generation == ctx.settings.generation()));
+        // Сдвиг поколения настроек — повтор, а не «рынка нет» (settings_epoch.rs).
+        crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+        return Ok((r, present));
     }
     let calls = [
         batch::view(at, r.router.address, IProp::pausedCall {}),
@@ -219,9 +221,10 @@ pub(crate) async fn state(
         r.fallback.check(ctx, at),
         kipseli::state(ctx, &r, at)
     )?;
-    if batch::decode(&v[2], IProp::fallbackSwapRouterCall {})? != r.fallback.address
-        || generation != ctx.settings.generation()
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&v[2], IProp::fallbackSwapRouterCall {})? != r.fallback.address;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad(ctx));
     }
     let enabled = !batch::decode(&v[0], IProp::pausedCall {})?

@@ -16,7 +16,8 @@
 //! От чего зависит: ctx.rs, tokens.rs, registry.rs, discover.rs, quote/rate.rs (best_in), load_woo_ladder.rs (usd,
 //! usdt_quote).
 //! Настройки: dex.pmm_ladder_usd, dex.pmm_ladder_counter [DEX] (не задана / «нет» — пары не с USDT без лесенки, 1 в 1
-//! как до решения 306).
+//! как до решения 306; встречный из dex.intermediate_tokens — запись «нужна dex.pmm_ladder_counter» на смену и
+//! причина котировки пула — refused).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -38,8 +39,23 @@ use super::registry::{Entry, Registry};
 /// Имя настройки решения 306.
 pub const SETTING: &str = "dex.pmm_ladder_counter";
 
-/// (id DEX, встречный токен) → последний записанный в журнал итог «курс есть» (за время работы процесса).
-static TOLD: Mutex<Option<HashMap<(String, Address), bool>>> = Mutex::new(None);
+/// Итог лесенки пары со встречным X ≠ расчётной монеты: есть, нет курса, не включена dex.pmm_ladder_counter.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Said {
+    Have,
+    NoRate,
+    NeedsSetting,
+}
+
+/// Ключ записей: площадка (ctx.place.id — у каждой площадки свои настройки и реестр), id DEX, встречный токен.
+type Key = (&'static str, String, Address);
+
+/// Последний записанный в журнал итог по ключу (за время работы процесса).
+static TOLD: Mutex<Option<HashMap<Key, Said>>> = Mutex::new(None);
+
+/// Причина пустой лесенки по ключу — для причины котировки пула (quote/pool_quote.rs через refused). Есть лесенка —
+/// записи нет.
+static REFUSED: Mutex<Option<HashMap<Key, String>>> = Mutex::new(None);
 
 /// Включена ли лесенка пар не с USDT у DEX. Принимает: окружение, id DEX. Возвращает: true — dex.pmm_ladder_counter =
 /// да; не задана, «нет», ошибка чтения — false. Ошибок нет.
@@ -72,6 +88,12 @@ pub async fn amounts(
         return Ok(Vec::new());
     };
     if !enabled(ctx, id) {
+        // Встречный — промежуточная монета (решение 52, например WETH у Doppler на Base): без настройки лесенки нет —
+        // причина в журнал на смену и в причину котировки пула. Сторона монеты пула (суммы продажи в монете) — молча,
+        // как раньше: её дополняют выходы покупки.
+        if intermediate(ctx, quote) {
+            tell(ctx, tokens, id, quote, Said::NeedsSetting).await;
+        }
         return Ok(Vec::new());
     }
     let dec = tokens.decimals(ctx, usdt).await?;
@@ -81,7 +103,12 @@ pub async fn amounts(
         .filter(|e| !e.asleep)
         .collect();
     let got = convert(ctx, &pools, quote, usdt, &scaled(&ladder, dec));
-    tell(ctx, id, quote, !got.is_empty()).await;
+    let said = if got.is_empty() {
+        Said::NoRate
+    } else {
+        Said::Have
+    };
+    tell(ctx, tokens, id, quote, said).await;
     Ok(got)
 }
 
@@ -133,33 +160,78 @@ pub fn each_block(ctx: &Ctx, f: &Found, usdt: Option<Address>) -> bool {
         && usd(ctx, id).is_ok_and(|l| !l.is_empty())
 }
 
-/// Запись в журнал при смене «курс X → USDT есть / нет» у DEX (первый итог «нет» — тоже). Ошибок нет.
-async fn tell(ctx: &Ctx, id: &str, quote: Address, have: bool) {
+/// Встречный ли это промежуточный токен: обёртка нативной монеты (dex.native_wrapped — встречный нативных пулов,
+/// launch_ladder.rs) или промежуточная монета площадки (dex.intermediate_tokens, решение 52). Не заданы — нет. Ошибок нет.
+fn intermediate(ctx: &Ctx, token: Address) -> bool {
+    ctx.addr("dex.native_wrapped").is_ok_and(|w| w == token)
+        || ctx
+            .settings
+            .addresses("dex.intermediate_tokens", ctx.at())
+            .is_ok_and(|l| l.contains(&token))
+}
+
+/// Причина пустой лесенки пула пары (a, b) у DEX: записанная amounts (нужна настройка или нет курса). Принимает:
+/// окружение, id DEX, токены пары. Возвращает: текст или None (лесенка есть или причина не из встречного). Ошибок нет.
+pub fn refused(ctx: &Ctx, id: &str, a: Address, b: Address) -> Option<String> {
+    let m = REFUSED.lock().unwrap_or_else(|p| p.into_inner());
+    let m = m.as_ref()?;
+    [a, b]
+        .iter()
+        .find_map(|t| m.get(&(ctx.place.id, id.to_string(), *t)).cloned())
+}
+
+/// Запись в журнал при смене итога (первый итог «есть» — без записи) и причина пустой лесенки для котировки.
+/// Перечитка после «курса нет → есть» отдельно не ставится: пулы с лесенкой перечитываются каждым блоком
+/// (per_block.rs needs, each_block) — следующая голова строит лесенку по новому курсу. Ошибок нет.
+async fn tell(ctx: &Ctx, tokens: &Tokens, id: &str, quote: Address, said: Said) {
+    let key: Key = (ctx.place.id, id.to_string(), quote);
     let before = TOLD
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .get_or_insert_with(HashMap::new)
-        .insert((id.to_string(), quote), have);
-    if before == Some(have) || (before.is_none() && have) {
+        .insert(key.clone(), said);
+    // Тикеры: встречный X и расчётная монета площадки (не зашитое «USDT»).
+    let x = tokens
+        .ticker_of(quote)
+        .map(|t| format!("{t} ({quote:#x})"))
+        .unwrap_or_else(|| format!("{quote:#x}"));
+    let cash = tokens
+        .usdt(ctx)
+        .ok()
+        .and_then(|u| tokens.ticker_of(u))
+        .or_else(|| ctx.text("venue.quote_asset").ok())
+        .unwrap_or_else(|| "расчётная монета".into());
+    let why = match said {
+        Said::Have => None,
+        Said::NoRate => Some(format!(
+            "нет курса {x} → {cash} (в реестре нет достоверного неспящего пула «{x} — {cash}» или его глубины не \
+             хватает на первую ступень dex.pmm_ladder_usd) — лесенка пары не строится ({SETTING}, решение 306)"
+        )),
+        Said::NeedsSetting => Some(format!(
+            "суммы лесенки в {x} (встречный промежуточный токен): нужна {SETTING} = да — без неё лесенка пары не с {cash} не \
+             строится (решение 306)"
+        )),
+    };
+    {
+        let mut m = REFUSED.lock().unwrap_or_else(|p| p.into_inner());
+        let m = m.get_or_insert_with(HashMap::new);
+        match &why {
+            Some(w) => m.insert(key, w.clone()),
+            None => m.remove(&key),
+        };
+    }
+    if before == Some(said) || (before.is_none() && said == Said::Have) {
         return;
     }
-    let (level, text) = if have {
-        (
+    let (level, text) = match why {
+        None => (
             Level::Info,
             format!(
-                "Лесенка цен пула {id}: курс {quote:#x} → USDT снова есть — пары с этим встречным токеном получают \
+                "Лесенка цен пула {id}: курс {x} → {cash} снова есть — пары с этим встречным токеном получают \
                  лесенку в его количестве ({SETTING}, решение 306)"
             ),
-        )
-    } else {
-        (
-            Level::Warn,
-            format!(
-                "Лесенка цен пула {id}: нет курса {quote:#x} → USDT (в реестре нет достоверного неспящего пула \
-                 «{quote:#x} — USDT» или его глубины не хватает на первую ступень dex.pmm_ladder_usd) — лесенка пар с \
-                 этим встречным токеном не строится, пары без котировки ({SETTING}, решение 306)"
-            ),
-        )
+        ),
+        Some(w) => (Level::Warn, format!("Лесенка цен пула {id}: {w}")),
     };
     ctx.log(level, "dex.pool", text, None).await;
 }

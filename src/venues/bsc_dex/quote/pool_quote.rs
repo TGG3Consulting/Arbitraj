@@ -595,6 +595,12 @@ pub fn swap(
             } else {
                 &d.ladder_quote_in
             };
+            // Причина из встречного токена (pools/ladder_counter.rs refused: нужна настройка / нет курса) — точнее общей.
+            if points.is_empty()
+                && let Some(w) = super::super::pools::ladder_counter::refused(ctx, e.family.id, e.pool.token0, e.pool.token1)
+            {
+                return Err(why(&format!("лесенки цен пула нет: {w}")));
+            }
             if points.is_empty() {
                 return Err(why(
                     "лесенки цен пула нет (dex.pmm_ladder_usd не задана; пара не с USDT — решение 297, а при dex.pmm_ladder_counter = да — нет курса встречного токена к USDT, решение 306; пауза, цена оракула / провайдера непригодна, реализация не та или пул откатил квотер)",

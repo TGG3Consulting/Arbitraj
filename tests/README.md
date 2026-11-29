@@ -1285,3 +1285,5 @@ tests/alien_carbon_base_2026_11_29.rs — Alien Base Carbon: пары VIRTUAL и
 
 `settings_watch_scope.rs` — аудит нескольких сетей: подписка площадки DEX (Watch::scoped + dex_key::place_filter, как ctx_place.rs watch) на настоящей SQLite — правка dex.* у bsc_dex не будит base_dex, ключ «id@base» будит только base_dex, общая настройка — обоих.
 tests/core_usdt_chain_cexcex_base.rs — живой бот 29.11.2026: биржа ↔ биржа по монете Base — USDT направления и имя сети возврата у B по правилу core/usdt_chain.rs (сеть по умолчанию, как route_asset), справочник BingX 2026-11-21 (USDT в BASE нет); направления с DEX и монеты BSC — как раньше. Помощники — tests/t489_common.
+
+tests/core_lock_reentry_guard.rs (+ tests/lock_scan/) — живой бот 29.11.2026, зависание 14:17 (сборка 8e2672253): сторож по исходникам ядра — пока функция держит замок поля Inner (RwLock/Mutex из src/core/inner.rs), ни она, ни вызываемые по пути функции ядра не берут тот же замок; второй тест на исходнике без drop(coins) в dirctx.rs находит цепочку DirCtx::build_with → usdt_chain::return_net → transfers::network. Разбор класса — docs/notes/lock-reentry-audit-2026-11-29.md. Читает файлы, моков нет.

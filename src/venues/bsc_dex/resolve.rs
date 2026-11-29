@@ -29,7 +29,7 @@
 //! От чего зависит: node/rpc.rs, send/receipt.rs, wallet/deposit.rs (release), parts.rs,
 //! exec/swap_ctx.rs, exec/swap_rebuild.rs, exec/chain_tx.rs (газ перевода чаевых найденного итога — решение 236,
 //! дополнение п. 6), resolve_bundle.rs, resolve_single.rs.
-//! Настройки: нет (узел — bsc.node_http_url).
+//! Настройки: нет (узел — значение bsc.node_http_url площадки DEX: имя ключа историческое, узел сети этой площадки).
 //!
 //! Квитанция — https://github.com/ethereum/execution-apis/blob/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth/transaction.yaml#L127-L165
 //! (status: 1 — успех, 0 — откат); null, пока транзакции нет в блоке. eth_getTransactionCount «latest» — execution-apis

@@ -18,7 +18,8 @@
 //! Кто вызывает: venue.rs (Venue::resolve_withdraw) — ядро core/outcome_resolve.rs (из core/transfers.rs).
 //! От чего зависит: resolve.rs (keys, receipt, release_if_ours), resolve_single.rs (verdict), exec/single_rebuild.rs,
 //! exec/swap_ctx.rs, wallet/transfer.rs (transfer), wallet/balances.rs (BNB), send/receipt.rs (газ), parts.rs.
-//! Настройки: через resolve_single.rs — send.replaced_confirm_blocks, feed.stale_after_ms (узел — bsc.node_http_url).
+//! Настройки: через resolve_single.rs — send.replaced_confirm_blocks, feed.stale_after_ms (узел — значение bsc.node_http_url
+//! площадки DEX: имя ключа историческое, узел сети этой площадки).
 //!
 //! Квитанция — https://github.com/ethereum/execution-apis/blob/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth/transaction.yaml#L127-L165
 //! (status: 1 — успех, 0 — откат; null, пока транзакции нет в блоке).

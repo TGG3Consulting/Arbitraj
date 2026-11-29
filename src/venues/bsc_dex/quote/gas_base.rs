@@ -1,6 +1,6 @@
 //! Файл: venues/bsc_dex/quote/gas_base.rs
 //! Что делает: решение 435 (задача 433-д) — цена газа сети с типом 2 (send/gas_mode.rs: eip1559_l1 — Arbitrum; также
-//! ethereum и op_stack — Ethereum и Base, quote/gas.rs fetch; legacy — BSC — сюда не идёт, там eth_gasPrice):
+//! ethereum_eip1559 и op_stack_eip1559 — Ethereum и Base, quote/gas.rs fetch; legacy — BSC — сюда не идёт, там eth_gasPrice):
 //! базовая цена блока головы (baseFeePerGas из eth_getBlockByNumber) вместо eth_gasPrice; чаевые и запас потолка —
 //! настройки площадки (send.priority_fee_gwei, send.max_fee_margin_pct). Цена в плане = база + чаевые (EIP-1559:
 //! заплатит min(maxFeePerGas, база + чаевые), а потолок = база × (1 + запас) + чаевые ≥ база + чаевые).
@@ -12,8 +12,9 @@
 //! установлено (docs/TASKS.md, «Решение 437», вопрос 3).
 //! Кто вызывает: quote/gas.rs (кэш на блок, котировка и отправка), connection_gas.rs, exec/{tip_judge, tx_fee}.rs.
 //! От чего зависит: node/rpc.rs, send/tx_1559.rs, num.rs, ctx.rs.
-//! Настройки: send.max_fee_margin_pct, send.tip_mode и настройки режима (send/tip_mode.rs) [площадка DEX] — только
-//! при dex.gas_mode = eip1559_l1, ethereum или op_stack.
+//! Настройки: send.max_fee_margin_pct, send.tip_mode и настройки режима (send/tip_mode.rs) [площадка DEX] — при
+//! dex.gas_mode = eip1559_l1, ethereum_eip1559 и op_stack_eip1559: у всех трёх цена плана — planned (база + чаевые
+//! send.tip_mode), цены транзакции — fees; send.tip_mode не задана — цены газа нет, котировок и отправки площадки нет.
 //!
 //! Поле baseFeePerGas объекта блока — execution-apis (коммит 16caee27) src/schemas/block.yaml, Block.baseFeePerGas;
 //! заголовок EIP-1559 — https://eips.ethereum.org/EIPS/eip-1559 («base_fee_per_gas»); на своём узле Arbitrum — запись

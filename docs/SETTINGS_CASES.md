@@ -1522,7 +1522,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Где задаётся:** «Настройки», группа «Отправка» и «Площадки» → карточка площадки DEX; область — по площадке DEX; каталог src/settings/catalog/send.rs (после send.gas_price_markup_pct).
 - **Что ставить:** у bsc_dex — не задавать (legacy её не читает). У arb_dex — решение Тиграна; метод — по разбросу baseFee своего узла (docs/FIRST_RUN.md).
 - **Если не задана:** необязательная. При dex.gas_mode = eip1559_l1 — цен транзакции нет: src/venues/bsc_dex/quote/gas_base.rs fees → NotConfigured «Не задана настройка send.max_fee_margin_pct», транзакции площадки не уходят (exec/tx_fee.rs), «Проверить подключение», часть «Газ сети» — причина (connection_gas.rs). При legacy не читается.
-- **Влияет на торговлю:** да, у площадки с eip1559_l1: без неё нет отправки.
+- **Влияет на торговлю:** да, у площадки с eip1559_l1: без неё нет отправки. Аудит 28.11.2026 (rest_18, H): то же у dex.gas_mode = ethereum_eip1559 (eth_dex) и op_stack_eip1559 (base_dex) — их цена газа плана и цены транзакции идут через quote/gas_base.rs (planned, fees), без неё у этих площадок котировок и отправки нет.
 - **Связанные ключи:** dex.gas_mode, send.priority_fee_gwei.
 - **Статус:** ещё не в релизе (ветка t219/arb-step5b).
 
@@ -1632,7 +1632,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Где задаётся:** «Настройки», группа «Отправка», и карточка площадки DEX; область — по площадке DEX; каталог src/settings/catalog/send.rs. Состояние доли — экран «Каналы отправки», блок «Доля чаевых (PGA)».
 - **Что ставить:** у bsc_dex — не задавать. У arb_dex — `fixed` или `profit_share` (решение Тиграна).
 - **Если не задана:** необязательная в каталоге; при dex.gas_mode = eip1559_l1 — src/venues/bsc_dex/send/tip_mode.rs read → NotConfigured: quote/gas_base.rs tip_wei — цены газа нет, котировок и отправки площадки нет; «Проверить подключение», часть «Газ сети» (connection_gas.rs → gas_base::fees) — причина. При legacy не читается.
-- **Влияет на торговлю:** да — чаевые каждой транзакции площадки Arbitrum; profit_share — чаевые сделки DEX ↔ DEX от её прибыли (exec/tip_cycle.rs), сделки нет, если предел по прибыли ниже нижнего предела.
+- **Влияет на торговлю:** Аудит 28.11.2026 (rest_18, H): то же у dex.gas_mode = ethereum_eip1559 (eth_dex) и op_stack_eip1559 (base_dex) — их цена газа плана и цены транзакции идут через quote/gas_base.rs (planned, fees), без неё у этих площадок котировок и отправки нет. Да — чаевые каждой транзакции площадки Arbitrum; profit_share — чаевые сделки DEX ↔ DEX от её прибыли (exec/tip_cycle.rs), сделки нет, если предел по прибыли ниже нижнего предела.
 - **Связанные ключи:** send.tip_mode, send.tip_*, send.priority_fee_gwei, dex_dex.min_profit_usd, dex.gas_mode.
 - **Статус:** ещё не в релизе (ветка t221/arb-send-tips).
 

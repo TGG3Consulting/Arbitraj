@@ -14,10 +14,15 @@
 //! Решение 436 (Б): при eip1559_l1 вместе с baseFee блока (одновременно) читается минимум цены газа сети —
 //! ArbGasInfo.getMinimumGasPrice (node/arb_min_gas.rs, dex.arb_gas_info; не задана — не читается); сбой чтения —
 //! цены газа на этом блоке нет. Минимум берёт канал «Секвенсор Arbitrum» (send/ready.rs). Отдельного опроса нет.
+//! Аудит 28.11.2026 (rest_18, H): ethereum_eip1559 (Ethereum) и op_stack_eip1559 (Base) — тоже база блока
+//! (gas_base::fetch) и цена плана gas_base::planned = база + чаевые send.tip_mode (send/tip_mode.rs; не задана — цены
+//! нет); у op_stack вместе с базой читается тариф GasPriceOracle (L1 data fee и operator fee — extra).
 //! Кто вызывает: quote/mod.rs, exec/txs.rs, exec/bundle_send.rs, wallet/transfer.rs, frozen.rs (pinned).
 //! От чего зависит: node/rpc.rs, node/heads.rs, num.rs, send/gas_mode.rs, quote/gas_base.rs, node/arb_min_gas.rs.
 //! Настройки: dex.gas_mode, send.gas_price_markup_pct (legacy), send.priority_fee_gwei и send.max_fee_margin_pct
-//! (eip1559_l1), dex.arb_gas_info (eip1559_l1, решение 436) [площадка DEX]; узел — bsc.node_http_url.
+//! (eip1559_l1), send.tip_mode и send.max_fee_margin_pct (eip1559_l1, ethereum_eip1559, op_stack_eip1559),
+//! dex.op_gas_price_oracle (op_stack), dex.arb_gas_info (eip1559_l1, решение 436) [площадка DEX]; узел — значение
+//! bsc.node_http_url площадки DEX (имя ключа историческое, узел сети этой площадки).
 //!
 //! eth_gasPrice → wei — https://github.com/ethereum/execution-apis/blob/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth/fee_market.yaml ;
 //! «цену газа брать eth_gasPrice + запас из настроек, без зашитого минимума» — research/flow/bsc_dex.md, раздел 5.

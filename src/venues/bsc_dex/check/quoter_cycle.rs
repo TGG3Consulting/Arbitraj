@@ -26,10 +26,6 @@
 //! Решение 449 (общее правило): сторона, не сверенная из-за закрытых секретов (ключ узла {key}; имя ожидания
 //! secrets_wait::KEY), сверяется сразу при разблокировке, а не через dex.quoter_check_s.
 //! Решение 273: перед проходом — комиссия и ограничения пулов Solidly с источником из настроек (pools/solidly_refresh.rs).
-//! Задача settle-base-verify: пачка (dex.quoter_parallel) — одна голова H и одно доказательство памяти eth_getLogs
-//! (check/quoter_batch.rs), доказанные пулы сверяются по памяти (check/quoter_one.rs); запросы цикла — классом Verify
-//! очереди узла при заданной bsc.node_verify_share_pct (node/pace.rs verify_class; ниже всего фона, со своей долей —
-//! чтения сессий пачек сверка больше не задерживает), не задана — Background, как раньше.
 //! Кто вызывает: pools/market.rs.
 //! От чего зависит: check/quoter_one.rs (сверка одного пула), check/quoter_side.rs (side_ready), check/fresh.rs,
 //! check/state.rs, check/quoter_tally.rs (сводка), check/quoter_order.rs (порядок), check/quoter_noblock.rs, pools/listen.rs (Pools), pools/progress.rs.
@@ -45,15 +41,12 @@ use futures_util::FutureExt;
 use futures_util::future::join_all;
 
 use crate::core::types::PoolRef;
-use crate::gateway::urgency;
 
-use super::super::node::pace;
 use super::super::pools::index_watch;
 use super::super::pools::listen::Pools;
 use super::super::secrets_wait;
 use super::super::settings_wait;
 use super::fresh::Fresh;
-use super::quoter_batch::{self, Span};
 use super::quoter_noblock::Retry;
 /// Сверка одного пула (check/quoter_one.rs) — прежний путь `quoter_cycle::one` сохранён для вызывающих.
 pub use super::quoter_one::one;
@@ -75,8 +68,6 @@ pub async fn run(p: Pools, queue: Queue) {
     let mut changes = settings_wait::watch(&p.ctx);
     // Решение 449 (общее правило): стороны, ждавшие разблокировки секретов (secrets_wait::KEY), — сразу при ней.
     let mut secrets = secrets_wait::now();
-    // Отказанный узлом размах eth_getLogs доказательства пачки (check/quoter_batch.rs Span).
-    let mut span = Span::default();
     loop {
         // Своя комиссия пар V2 (dex.v2_fee_source = pool) — заново с пары перед сверкой (pools/index_watch.rs).
         index_watch::refresh_fees(&p).await;
@@ -86,7 +77,6 @@ pub async fn run(p: Pools, queue: Queue) {
         // Порядок — check/quoter_order.rs: никогда не сверенные стороны раньше перепроверки, глубже — раньше. Пул, ставший
         // готовым во время прохода (сигнал «пул готов»), сверяется до следующего пула прохода, а не после всего прохода.
         if full {
-            span.reset();
             let mut ready = Box::pin(p.signals.ready.notified());
             ready.as_mut().enable();
             let all = quoter_order::order(&p, p.reg.refs());
@@ -94,9 +84,9 @@ pub async fn run(p: Pools, queue: Queue) {
                 if ready.as_mut().now_or_never().is_some() {
                     ready = Box::pin(p.signals.ready.notified());
                     ready.as_mut().enable();
-                    due_now(&p, &mut fresh, &mut nb, &mut first, &mut span).await;
+                    due_now(&p, &mut fresh, &mut nb, &mut first).await;
                 }
-                batch(&p, chunk, &mut fresh, &mut nb, &mut first, &mut span).await;
+                batch(&p, chunk, &mut fresh, &mut nb, &mut first).await;
             }
         }
         full = true;
@@ -120,7 +110,7 @@ pub async fn run(p: Pools, queue: Queue) {
             refill.as_mut().enable();
             // Повтор по сигналу: ждали крючка — он измерен; сторона без итога стала глубокой (решение 73: иначе она ждала
             // бы полного прохода dex.quoter_check_s).
-            due_now(&p, &mut fresh, &mut nb, &mut first, &mut span).await;
+            due_now(&p, &mut fresh, &mut nb, &mut first).await;
             if first.is_some() && fresh.settled(&p) {
                 first.take().unwrap_or_default().summary(&p).await;
             }
@@ -177,13 +167,7 @@ async fn waiting(
 /// Пулы, которые надо сверить сейчас (check/fresh.rs due: ещё не сверенные циклом; ждали крючка — он измерен;
 /// сторона без итога стала глубокой — решение 73), в порядке check/quoter_order.rs. Ошибок нет.
 /// Сторона без итога после «не сверено (блок)» — только на новых данных; пропущенный пул — сразу (check/quoter_noblock.rs).
-async fn due_now(
-    p: &Pools,
-    fresh: &mut Fresh,
-    nb: &mut Retry,
-    first: &mut Option<Tally>,
-    span: &mut Span,
-) {
+async fn due_now(p: &Pools, fresh: &mut Fresh, nb: &mut Retry, first: &mut Option<Tally>) {
     let due = fresh.due(p, |r| {
         nb.missed(r)
             || hook_measured(p, r)
@@ -191,7 +175,7 @@ async fn due_now(
     });
     let list = quoter_order::order(p, due);
     for chunk in list.chunks(parallel(p)) {
-        batch(p, chunk, fresh, nb, first, span).await;
+        batch(p, chunk, fresh, nb, first).await;
     }
 }
 
@@ -207,10 +191,8 @@ fn parallel(p: &Pools) -> usize {
 }
 
 /// Сверка пачки разных пулов одновременно (check/quoter_one.rs run_one; пачка — не больше dex.quoter_parallel): запросы
-/// к узлу идут классом pace::verify_class (Verify ниже фона со своей долей или Background, node/queue.rs) — пути сделки и
-/// проверкам места отдаются раньше; одновременно ждут ответа узла, а не стоят друг за другом; голова и доказательство
-/// памяти — одни на пачку (check/quoter_batch.rs). Принимает: пулы, пачку, отметки цикла, повторы, сводку, отказанный
-/// размах логов. Итоги — в сводку первого прохода,
+/// к узлу идут той же очередью класса Background (node/queue.rs) — пути сделки и проверкам места отдаются раньше, как и
+/// при сверке по одному; одновременно ждут ответа узла, а не стоят друг за другом. Итоги — в сводку первого прохода,
 /// отметку «проверен» (check/fresh.rs) и повторы (check/quoter_noblock.rs) — после пачки, по порядку. Ошибок нет.
 async fn batch(
     p: &Pools,
@@ -218,18 +200,9 @@ async fn batch(
     fresh: &mut Fresh,
     nb: &mut Retry,
     first: &mut Option<Tally>,
-    span: &mut Span,
 ) {
     let tally = first.is_some();
-    // Задача settle-base-verify: класс очереди узла — Verify при заданной bsc.node_verify_share_pct (ниже фона, своя
-    // доля), иначе Background, как раньше; голова и доказательство памяти — одни на пачку (check/quoter_batch.rs).
-    let class = pace::verify_class(&p.ctx);
-    // Будущее пачки — в куче (Box::pin): состояние цикла run не растёт на голову, логи и пачку run_one.
-    let work = Box::pin(async {
-        let b = quoter_batch::prepare(p, chunk, span).await;
-        join_all(chunk.iter().map(|r| run_one(p, r, tally, b.as_ref()))).await
-    });
-    let res = urgency::scope(class, work).await;
+    let res = join_all(chunk.iter().map(|r| run_one(p, r, tally, None))).await;
     for (r, x) in chunk.iter().zip(res) {
         let done = x.is_some();
         if let (Some(t), Some(c)) = (first.as_mut(), x) {
@@ -246,8 +219,7 @@ async fn batch(
 /// Сверка пула (check/quoter_one.rs one) и учёт «не сверено (блок)» стороны без итога (check/quoter_noblock.rs).
 /// Возвращает: как one. Ошибок нет.
 async fn checked(p: &Pools, r: &PoolRef, nb: &mut Retry, first: &mut Option<Tally>) -> bool {
-    // Задача settle-base-verify: тот же класс очереди узла, что у пачки (pace::verify_class).
-    let done = urgency::scope(pace::verify_class(&p.ctx), Box::pin(one(p, r, first))).await;
+    let done = one(p, r, first).await;
     if done {
         nb.note(p, r);
     }

@@ -9,7 +9,8 @@
 //! есть (все живые настройки BSC прежние), у площадки другой сети — «id@сеть» (camelot@arbitrum): id GeckoTerminal у
 //! сетей пересекаются. Перевод — на входе id от индексатора (directory/fetch.rs dex_key); вид пула Family.id — уже ключ,
 //! все чтения области «DEX» идут по нему; свои ключи площадки — own_dex (families::all, dex_ids::extra).
-//! Кто вызывает: ctx.rs (venue, at, log), main.rs (создание окружений), send/channels.rs (serves), directory/fetch.rs
+//! asset_chain — сеть монеты в событиях площадки (None у сети по умолчанию, иначе dex.chain).
+//! Кто вызывает: ctx.rs (venue, at, log), wallet/* (asset_chain), main.rs (создание окружений), send/channels.rs (serves), directory/fetch.rs
 //! (dex_key), pools/families.rs и pools/dex_ids.rs (dex_suffix, own_dex), тесты (Place::BSC — одна площадка bsc_dex).
 //! От чего зависит: ctx.rs (чтение настроек), settings/dex_key.rs (правило суффикса сети — одно на площадку, интерфейс и
 //! проверку ключа при записи, решение 490).
@@ -55,6 +56,17 @@ impl Ctx {
     /// Решение 490: это «суффикса ключа нет» — правило одно, settings/dex_key.rs suffix.
     pub fn default_chain(&self) -> GatewayResult<bool> {
         Ok(self.dex_suffix()?.is_none())
+    }
+
+    /// Сеть монеты в событиях и статусах площадки (Asset.chain): сеть по умолчанию — None (как раньше; ядро понимает
+    /// None как сеть по умолчанию, core/transfers.rs, core/venue_ticker.rs asset_back); другая сеть — Some(dex.chain)
+    /// (аудит исполнения Base/Ethereum 28.11.2026, п. 5). Сеть не определить (не заданы dex.chain / dex.default_chain
+    /// при нескольких площадках) — dex.chain площадки, если задана, иначе None. Ошибок нет.
+    pub fn asset_chain(&self) -> Option<crate::core::types::ChainId> {
+        if self.default_chain().unwrap_or(false) {
+            return None;
+        }
+        self.text("dex.chain").ok().map(crate::core::types::ChainId)
     }
 
     /// Суффикс ключа области «DEX» этой площадки (433-з): None — сеть по умолчанию (ключ = id индексатора, как раньше);

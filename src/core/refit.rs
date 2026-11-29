@@ -44,7 +44,9 @@ pub async fn plan(
     cap: Decimal,
     checked: &Calc,
 ) -> Result<Calc, String> {
-    let mut cx = super::dirctx::DirCtx::build(core, d)?;
+    // Дополнение к аудиту 28.11.2026: денежный круг — его контекст (settlement_limits::ctx): предел продажи доходит до
+    // модели круга, и под остаток считается меньший объём, а не отказ «продажа больше проверенной».
+    let mut cx = super::settlement_limits::ctx(core, d)?;
     limit(&mut cx, checked);
     // Решение 348: назначение «предпроверка» (замер «кто вызвал котировку»); решение 345 — без мягкого срока.
     let work = profit::decide_capped(

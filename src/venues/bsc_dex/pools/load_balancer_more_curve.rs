@@ -70,7 +70,7 @@ pub fn decode(
     let pt = c.take::<V::getPoolTokensCall>()?;
     if pt.tokens != m.tokens {
         // Токены изменились (managed: TokenAdded / TokenRemoved) — неизменяемое сбросить, перечитать с узла.
-        super::load_balancer_fixed::forget(super::load_balancer_fixed::pool_of(fx.id));
+        super::load_balancer_fixed::forget(fx.venue, super::load_balancer_fixed::pool_of(fx.id));
         return Err(super::load_balancer_fixed::TOKENS_CHANGED.into());
     }
     let fee = c.take::<P::getSwapFeePercentageCall>()?;

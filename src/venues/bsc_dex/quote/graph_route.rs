@@ -125,7 +125,7 @@ pub async fn quote_fit(
                     format!(
                         "{}: граф не нашёл путей {} ↔ монета",
                         asset.ticker,
-                        super::super::labels::quote(ctx)
+                        super::super::place_label::quote(ctx)
                     ),
                 ));
             }

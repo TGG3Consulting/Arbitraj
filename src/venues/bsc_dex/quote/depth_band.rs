@@ -28,6 +28,7 @@ use rust_decimal::prelude::ToPrimitive;
 use crate::core::types::{PoolKind, PoolState};
 
 use super::super::ctx::Ctx;
+use super::super::math::next_block::NextBlock;
 use super::super::math::swap_cl::{self, ClState, Version};
 use super::super::math::swap_elastic::{self, ElasticState};
 use super::super::math::tick_math::{MAX_TICK, MIN_TICK, sqrt_ratio_at_tick};
@@ -77,7 +78,7 @@ pub fn band_depth(
     usdt_dec: u8,
     pct: Decimal,
 ) -> Result<Band, String> {
-    let units = band_units(e, pct)?;
+    let units = band_units(e, pct, &ctx.next_block().map_err(|e| e.message))?;
     band_from_units(ctx, reg, tokens, e, usdt_dec, units)
 }
 
@@ -105,7 +106,7 @@ pub fn band_from_units(
         num::to_decimal(u, usdt_dec).ok_or_else(|| {
             format!(
                 "глубина не переводится в {}",
-                super::super::labels::quote(ctx)
+                super::super::place_label::quote(ctx)
             )
         })
     };
@@ -152,7 +153,7 @@ pub fn band_from_rate(
         num::to_decimal(u, usdt_dec).ok_or_else(|| {
             format!(
                 "глубина не переводится в {}",
-                super::super::labels::quote(ctx)
+                super::super::place_label::quote(ctx)
             )
         })
     };
@@ -166,7 +167,13 @@ pub fn band_from_rate(
 /// Глубина по направлениям во встречном токене пула (минимальные единицы): (покупка — отдано в пул, продажа —
 /// получено из пула, полоса прочитана целиком). Принимает: запись, полосу %. Ошибки (текст): полоса вне
 /// 0–100%, расчёт невозможен.
-pub fn band_units(e: &Entry, pct: Decimal) -> Result<(U256, U256, bool), String> {
+/// `next` — возможные времена следующего блока площадки (Ctx::next_block; нужен только пулу Ekubo с TWAMM — у
+/// других не читается, ошибка настройки им не мешает).
+pub fn band_units(
+    e: &Entry,
+    pct: Decimal,
+    next: &Result<NextBlock, String>,
+) -> Result<(U256, U256, bool), String> {
     if let PoolState::Ammalgam(s) = &e.pool.state {
         if pct <= Decimal::ZERO || pct >= Decimal::ONE_HUNDRED {
             return Err(format!("dex.depth_band_pct = {pct}: нужно больше 0 и меньше 100"));
@@ -183,8 +190,8 @@ pub fn band_units(e: &Entry, pct: Decimal) -> Result<(U256, U256, bool), String>
         .filter(|b| *b > 0.0 && *b < 1.0);
     let b = b.ok_or_else(|| format!("dex.depth_band_pct = {pct}: нужно больше 0 и меньше 100"))?;
     let coin0 = e.coin == e.pool.token0;
-    let (sell, s_full) = side(e, e.coin, coin0, b, false)?;
-    let (buy, b_full) = side(e, e.usdt, !coin0, b, true)?;
+    let (sell, s_full) = side(e, e.coin, coin0, (b, next), false)?;
+    let (buy, b_full) = side(e, e.usdt, !coin0, (b, next), true)?;
     Ok((buy, sell, s_full && b_full))
 }
 
@@ -194,7 +201,7 @@ fn side(
     e: &Entry,
     token_in: Address,
     zfo: bool,
-    b: f64,
+    (b, next): (f64, &Result<NextBlock, String>),
     buy: bool,
 ) -> Result<(U256, bool), String> {
     let pick = |amount_in: U256, amount_out: U256| if buy { amount_in } else { amount_out };
@@ -729,11 +736,11 @@ fn side(
         // округлением (quote/shell_depth.rs).
         (PoolState::Proteus(d), PoolKind::Proteus) => super::shell_depth::side(d, token_in, b, buy),
         // Ekubo (решение 447): обмен без комиссии до границы полосы в тиках Ekubo (depth_ekubo.rs).
-        // Решение 454: направление — в порядке ключа (нативный ETH); у пула с TWAMM — состояние к блоку сделки (первое из
-        // двух времён, quote/ekubo_trade_state.rs).
+        // Решение 454: направление — в порядке ключа (нативный ETH); у пула с TWAMM — состояние к блоку сделки (самое
+        // раннее из возможных времён следующего блока, quote/ekubo_trade_state.rs).
         (PoolState::Ekubo(d), PoolKind::Ekubo) => {
             let kz = !super::super::pools::ekubo_native::is_token1(d, e.pool.token0, token_in);
-            let s = super::ekubo_trade_state::at_trade(d)?;
+            let s = super::ekubo_trade_state::at_trade(d, || next.clone())?;
             let s = s.first().ok_or("нет состояния Ekubo к блоку сделки")?;
             super::depth_ekubo::side(s, kz, b, buy)
         }

@@ -39,7 +39,7 @@ pub async fn once(ctx: &Ctx, stats: &Stats, v: Version) {
     if !fresh {
         return;
     }
-    let native = super::super::super::labels::native(ctx);
+    let native = super::super::super::place_label::native(ctx);
     let text = format!(
         "У кошелька «{}» исполнитель {x} версии v1 — нативная монета {native} через форки и виды «только исполнитель» не \
          торгуется (ERC-20 через исполнитель — как обычно). Чтобы торговать {native} — переразверните исполнитель \

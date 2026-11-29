@@ -115,7 +115,8 @@ pub fn sides(p: &Pools, fresh: &Entry, usdt_dec: u8) -> Result<Sides, Fail> {
     let max = quoter_amount::max_trade_usd(p)?;
     let lo = quoter_amount::probe_low(p)?.unwrap_or(max).min(max);
     let band_pct = p.ctx.dec("dex.depth_band_pct").map_err(set)?;
-    let units = depth_band::band_units(fresh, band_pct).map_err(|why| (why, None))?;
+    let next = p.ctx.next_block().map_err(|e| e.message);
+    let units = depth_band::band_units(fresh, band_pct, &next).map_err(|why| (why, None))?;
     let band = depth_band::band_from_units(&p.ctx, &p.reg, &p.tokens, fresh, usdt_dec, units)
         .map_err(|why| (why, None))?;
     let first = first_round(n);

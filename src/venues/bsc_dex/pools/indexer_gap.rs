@@ -5,9 +5,13 @@
 //! — id индексатора, у сети не по умолчанию — с «@сеть», решение 435). Источники пулов решения 482 (поиск
 //! getAllLBPairs, подписка LBPairCreated, перечисление фабрики Metric) включаются только у DEX, которых в этом списке
 //! нет: у DEX из списка пулы, как раньше, даёт индексатор — поведение площадки BSC (живой бот) не меняется.
-//! Кто вызывает: pools/factory_calls.rs, pools/created_log.rs, pools/metric_list.rs.
+//! Аудит pools g–o, п. 5: список DEX сети ещё не получен (dexes_at пуст — например, на Base у GeckoTerminal исчерпан
+//! лимит ключа) и index.factory_scan = да — свои источники включаются полностью (Some(true)), как у DEX без справочника:
+//! иначе без индексатора пулов этих видов нет вовсе. index.factory_scan не «да» — как раньше (не знаем — не меняем).
+//! Кто вызывает: pools/factory_calls.rs (getAllLBPairs), pools/created_log.rs (LBPairCreated, PoolCreated Metric),
+//! pools/metric_list.rs (перечисление фабрики Metric).
 //! От чего зависит: ctx.rs (index — справочник), directory/mod.rs (Snap.dexes, dexes_at).
-//! Настройки: нет.
+//! Настройки: index.factory_scan [площадка DEX] (только когда список DEX индексатора не получен).
 
 use super::super::ctx::Ctx;
 
@@ -17,26 +21,30 @@ pub fn indexer_id(key: &str) -> &str {
 }
 
 /// Нет ли DEX в списке индексатора. Принимает: окружение, ключ DEX. Возвращает: Some(true) — список получен, DEX в нём
-/// нет (пулы — только своими источниками); Some(false) — DEX в списке (пулы даёт индексатор); None — список DEX сети
-/// ещё не получен (источник не включается: не знаем — не меняем поведение). Ошибок нет.
+/// нет (пулы — только своими источниками); Some(false) — DEX в списке (пулы даёт индексатор); список DEX сети ещё не
+/// получен: index.factory_scan = да — Some(true) (свои источники полностью, аудит pools g–o, п. 5), иначе None
+/// (источник не включается: не знаем — не меняем поведение). Ошибок нет.
 pub fn outside(ctx: &Ctx, key: &str) -> Option<bool> {
     let bindings = crate::settings::indexer_id::Bindings::read(&ctx.settings);
     let external = bindings.source(key);
-    ctx.index.with(|s| {
+    let listed = ctx.index.with(|s| {
         s.dexes_at.map(|_| {
             !s.dexes.iter().any(|d| {
                 Some(d.id.as_str()) == external
                     || (external == Some(key) && d.id == indexer_id(key))
             })
         })
-    })
+    });
+    listed.or_else(|| (ctx.flag("index.factory_scan").ok() == Some(true)).then_some(true))
 }
 
 /// Текст заметки, почему источник решения 482 у DEX не включён. Принимает: ключ DEX, итог outside. Ошибок нет.
 pub fn why_not(key: &str, got: Option<bool>) -> String {
     let why = match got {
         Some(false) => "пулы даёт индексатор — свой источник не нужен",
-        _ => "список DEX индексатора не получен — свой источник не включён",
+        _ => {
+            "список DEX индексатора не получен и index.factory_scan не «да» — свой источник не включён"
+        }
     };
     format!("{key}: {why}")
 }

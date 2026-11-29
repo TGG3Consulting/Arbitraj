@@ -12,7 +12,6 @@ use super::super::{
 use super::{
     Ctx, Frame, Head, canonical, decimalsCall,
     markets::{Books, Config, SideBook},
-    slot,
     slot_config::Source,
 };
 use crate::gateway::errors::{ErrorCode, GatewayResult};
@@ -92,7 +91,7 @@ pub(super) async fn quotes(
                 json!({"from":t.target,"to":t.router,"data":quote_call(t.router,t.venue,i,o,*amount)})
             })
             .collect();
-        let rows = slot::run(ctx, h, f, json!(calls)).await?;
+        let rows = super::slot_split::run(ctx, h, f, &calls).await?;
         if rows.len() != group.len() {
             return Err(ctx.err(ErrorCode::BadResponse, "Неполный ответ PropAMM в слоте"));
         }
@@ -177,7 +176,10 @@ async fn read_pair(
         }
         SideBook(amounts.into_iter().collect())
     };
-    let terms = match source { Quoted::Prop(terms) => Some(*terms), Quoted::Bop(_) => None };
+    let terms = match source {
+        Quoted::Prop(terms) => Some(*terms),
+        Quoted::Bop(_) => None,
+    };
     Ok((terms, levels(buy, true), levels(sell, false)))
 }
 pub(super) async fn levels(

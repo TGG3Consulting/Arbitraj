@@ -8,7 +8,8 @@
 //! Охват фазы A: PLAIN StableSwap (не meta, не crypto/tricrypto, не lending) с РАВНЫМИ rate-множителями (RATES[k] =
 //! PRECISION, т.е. все монеты 18 знаков). `amp` — это A С ПРЕФАКТОРОМ A_PRECISION (как `self._A()` контракта, т.е.
 //! A·100). Разные decimals/rates и meta-пулы — фаза B (там rates читаются с контракта и передаются как xp).
-//! Кто вызывает: math/swap_curve.rs (get_dy); тесты (tests/bsc_dex_curve_math.rs) — через переэкспорт в swap_curve.
+//! Кто вызывает: только тесты (tests/bsc_dex_curve_math.rs, через переэкспорт в math/swap_curve.rs) — охват 18/18
+//! знаков, в работе не используется (рабочий расчёт StableSwap — math/stableswap_v1.rs, stableswap_exchange.rs).
 //! От чего зависит: alloy-primitives (U256). Настройки: нет (balances, A, fee — с контракта пула в фазе B).
 //!
 //! Источники (официальные, решение 23): curvefi/curve-contract (HEAD 574f44027d089de0eac765f5a74ea5ae96aba968),

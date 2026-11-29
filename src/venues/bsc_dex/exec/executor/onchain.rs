@@ -180,12 +180,12 @@ fn describe(
     let what = match (v, wrapped, ctx.addr("dex.native_wrapped").ok()) {
         (Version::V1, _, _) => format!(
             "версия v1 (нативная монета {} через форки и виды «только исполнитель» не торгуется — переразверните исполнитель)",
-            super::super::super::labels::native(ctx)
+            super::super::super::place_label::native(ctx)
         ),
         (_, Some(have), Some(want)) if have == want => format!(
             "версия {}, обёртка {have:#x} = dex.native_wrapped (нативная монета {} монетой сделки идёт){}",
             v.label(),
-            super::super::super::labels::native(ctx),
+            super::super::super::place_label::native(ctx),
             v3_note(ctx, v)
         ),
         (_, have, want) => format!(
@@ -194,7 +194,7 @@ fn describe(
             v.label(),
             have.map_or("не прочитана".into(), |a| format!("{a:#x}")),
             want.map_or("(не задана)".into(), |a| format!("{a:#x}")),
-            super::super::super::labels::native(ctx),
+            super::super::super::place_label::native(ctx),
             v3_note(ctx, v)
         ),
     };

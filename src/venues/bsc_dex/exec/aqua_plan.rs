@@ -38,7 +38,7 @@ pub(in crate::venues::bsc_dex) fn terms(
         return Err(aqua::bad(ctx));
     }
     Ok(Terms {
-        chain: ctx.chain_id().ok_or_else(|| aqua::bad(ctx))?,
+        chain: crate::venues::bsc_dex::node::chain_id::chain_id(ctx)?,
         target,
         engine,
         maker: t.program.maker,
@@ -138,6 +138,9 @@ pub(super) async fn plan(
             .ok_or_else(|| aqua::bad(ctx))?,
     );
     let proof = t.proof(&order, o.min_out, deadline);
+    proof
+        .wire()
+        .map_err(|w| ctx.err(ErrorCode::NoRoute, format!("Aqua: {w}")))?;
     sim::measure(ctx, h, order, true).await?;
     let allowance = dagrow::allowance(ctx, o.token_in, payer, target, &h.selector()).await?;
     let approvals = approve::fork_exact(ctx, o.token_in, target, Some(allowance), o.amount_in)?;
@@ -194,6 +197,8 @@ pub(in crate::venues::bsc_dex) fn probe_at(
     Ok((
         approve::fork_exact(ctx, o.token_in, target, None, o.amount_in)?,
         target,
-        proof.data(),
+        proof
+            .wire()
+            .map_err(|w| ctx.err(ErrorCode::NoRoute, format!("Aqua: {w}")))?,
     ))
 }

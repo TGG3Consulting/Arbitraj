@@ -198,7 +198,7 @@ async fn fill(
         "чистая прибыль по симуляции {net} {} (≈ {} {}), газ {gas} ед. вместе с разрешениями",
         req.cycle.base_ticker,
         (net * rates.base_usdt).round_dp(6),
-        super::super::labels::quote(ctx)
+        super::super::place_label::quote(ctx)
     ));
     r.ok = out >= req.min_out;
     if !r.ok {

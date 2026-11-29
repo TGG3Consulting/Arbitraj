@@ -34,6 +34,7 @@ mod slot;
 mod slot_checks;
 mod slot_config;
 mod slot_feed;
+mod slot_split;
 #[cfg(test)]
 mod tests;
 use super::{ctx::Ctx, node::rpc};

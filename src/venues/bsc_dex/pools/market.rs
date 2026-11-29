@@ -176,6 +176,8 @@ pub async fn subscribe(
     }
     // Комиссия пулов V3-форка от менеджера (решение 281, SquadSwap V3): события смены — перечтение fee() в реестр.
     tasks.push(tokio::spawn(fee_watch::run(p.clone())));
+    // Аудит pools g–o, п. 6: лесенки, ждавшие курса «X — расчётная монета», перечитываются, когда пул курса готов.
+    tasks.push(tokio::spawn(super::ladder_wake::run(p.clone())));
     // Справочник обновил монеты — проверка их пулов и подключение новых (решение 58).
     tasks.push(tokio::spawn(index_watch::watch(
         p.clone(),

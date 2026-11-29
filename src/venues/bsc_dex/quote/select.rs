@@ -316,7 +316,7 @@ pub fn deep_side_with(
     if short.is_empty() {
         return Ok(None);
     }
-    let cash = super::super::labels::quote(ctx);
+    let cash = super::super::place_label::quote(ctx);
     let parts: Vec<String> = short
         .iter()
         .map(|(_, what, v)| format!("глубина {what} {} {cash}", v.round_dp(2)))

@@ -55,7 +55,7 @@ pub(super) async fn read(
 }
 
 pub(in crate::venues::bsc_dex) async fn connection(ctx: &Ctx) -> Vec<String> {
-    if !matches!(ctx.chain_id(), Some(1 | 8453)) {
+    if !super::kind_chain::listed(ctx, &["ethervista_native"]) {
         return Vec::new();
     }
     let families = families::all(ctx);

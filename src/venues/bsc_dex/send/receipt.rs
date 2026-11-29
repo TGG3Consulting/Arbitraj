@@ -1,6 +1,6 @@
 //! Файл: venues/bsc_dex/send/receipt.rs
 //! Что делает: квитанция транзакции (нужные поля) и её газ в BNB; поиск первой квитанции среди своих хешей
-//! (исходная транзакция и её отмены).
+//! (исходная транзакция и её отмены); read_depth / find_depth — с глубиной денежного круга (Shallow — ждём).
 //! Кто вызывает: send/track.rs, exec/*, wallet/transfer_status.rs (через send/track.rs — Receipt).
 //! От чего зависит: node/rpc.rs, num.rs, ctx.rs.
 //! Настройки: нет.
@@ -20,6 +20,7 @@ use crate::gateway::errors::GatewayResult;
 use super::super::ctx::Ctx;
 use super::super::node::rpc;
 use super::super::num;
+use super::canonical_receipt::Depth;
 
 /// Квитанция: только нужные поля.
 #[derive(Debug, Clone, Deserialize)]
@@ -80,7 +81,22 @@ impl Receipt {
 
 /// Узлы Base должны возвращать отдельную плату за публикацию. Неполный
 /// ответ оставляет собственный хеш на сверке, не подтверждая нулевую плату.
+/// В денежном круге недобранная глубина (send.deposit_confirmations) здесь — ошибка OutcomeUnknown, как раньше;
+/// трекер своей транзакции различает её через read_depth / find_depth (состояние «ждём»).
 pub async fn read(ctx: &Ctx, hash: B256) -> GatewayResult<Option<Receipt>> {
+    match read_depth(ctx, hash).await? {
+        Some((_, Depth::Shallow { have, need })) => Err(ctx.err(
+            crate::gateway::errors::ErrorCode::OutcomeUnknown,
+            format!("Транзакция {hash} ещё не подтверждена: глубина {have} из {need}"),
+        )),
+        other => Ok(other.map(|(r, _)| r)),
+    }
+}
+
+/// Что делает: квитанция и её глубина в денежном круге (send/canonical_receipt.rs observe_depth; вне круга — Ready).
+/// Принимает: хеш. Возвращает: None — квитанции нет; (квитанция, Ready) или (квитанция, Shallow) — в блоке, ждём
+/// глубину. Ошибки: узел; BadResponse — у OP Stack нет l1Fee; OutcomeUnknown — блок или позиция не совпали.
+pub async fn read_depth(ctx: &Ctx, hash: B256) -> GatewayResult<Option<(Receipt, Depth)>> {
     let op_fee = super::gas_mode::receipt_needs_l1(ctx);
     let receipt: Option<Receipt> =
         rpc::call(ctx, "eth_getTransactionReceipt", json!([hash])).await?;
@@ -90,12 +106,23 @@ pub async fn read(ctx: &Ctx, hash: B256) -> GatewayResult<Option<Receipt>> {
             format!("OP Stack: квитанция {hash} не содержит l1Fee, полная комиссия неизвестна"),
         ));
     }
-    if let Some(r) = &receipt
-        && crate::gateway::settlement_proofs::active()
-    {
-        super::canonical_receipt::observe(ctx, hash, r).await?;
+    let Some(r) = receipt else { return Ok(None) };
+    let depth = super::canonical_receipt::observe_depth(ctx, hash, &r).await?;
+    Ok(Some((r, depth)))
+}
+
+/// Что делает: первая найденная квитанция среди наших хешей с её глубиной (для трекера, send/track.rs и track_l1.rs).
+/// Возвращает: (индекс, квитанция, глубина) или None. Ошибки: как read_depth.
+pub async fn find_depth(
+    ctx: &Ctx,
+    ours: &[B256],
+) -> GatewayResult<Option<(usize, Receipt, Depth)>> {
+    for (i, h) in ours.iter().enumerate() {
+        if let Some((r, d)) = read_depth(ctx, *h).await? {
+            return Ok(Some((i, r, d)));
+        }
     }
-    Ok(receipt)
+    Ok(None)
 }
 
 /// Первая найденная квитанция среди наших хешей: (индекс, квитанция). Ошибки: узел.

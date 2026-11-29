@@ -2082,7 +2082,10 @@
       "dex.plugin_runtime_hashes": [
         "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a"
       ],
-      "dex.plugin_pool_offset": 75
+      "dex.plugin_pool_offset": 75,
+      "dex.plugin_direct_hashes": [
+        "0x2ef109c1c783f9d31868120cd5a5d625a9b9825e92348c494c0a91b99de23499"
+      ]
     }
   },
   {
@@ -2384,6 +2387,7 @@
     },
     "settings": {
       "dex.kind": "ring_few_v2",
+      "dex.ring_final_probe_ms": 12000,
       "dex.universal_router": "0xeff87a51f5abd015f1afcd5737bbab450ea15a24",
       "dex.universal_router_version": "ring_few",
       "dex.permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3",
@@ -2944,20 +2948,26 @@
     "network": "base",
     "chain_id": 8453,
     "id": "nami",
-    "source": "https://raw.githubusercontent.com/namifi/paraswap-dex-lib/f14c5093fc9e19ad9639b2b8bf9db9841a53f8af/src/dex/algebra-integral/config.ts · tests/data/first_run_dex_2026-11-26/nami_base.json",
+    "source": "https://raw.githubusercontent.com/namifi/paraswap-dex-lib/f14c5093fc9e19ad9639b2b8bf9db9841a53f8af/src/dex/algebra-integral/config.ts · tests/data/first_run_dex_2026-11-26/nami_base.json · tests/data/base_algebra_forms_2026-11-28.json.gz",
     "settings": {
       "dex.kind": "algebra_integral_nami",
       "dex.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
       "dex.quoter": "0x5ed0c723cd5680f0f6a4c8f334876e9cd92f3bcb",
       "dex.plugin_factory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
       "dex.plugin_beacon": "0x82e097c1cef63090c84c134563150705a8b84a74",
-      "dex.plugin_implementation": "0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642",
-      "dex.plugin_extension": "0x1ba180dba695cf489a111f1d4cb71d262ce44d8b",
+      "dex.plugin_implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+      "dex.plugin_extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
       "dex.plugin_pool_offset": 75,
       "dex.plugin_runtime_hashes": [
         "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
-        "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
-        "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54"
+        "0xbf6dc773aef2d6d9e93dda90fafa46cda4ae0cc1b4e960aedc3e5e2aa0ccb40e",
+        "0xdd0830017708947453079bd3127f2e03e12f4dfd53e3f986690e09b54d7705d1"
+      ],
+      "dex.nami_plugin_forms": [
+        "0xa9d6b74684c699081b893c5744d8a8f9a51f1650 0xabb28b3e327c64956ba71511813ce2bcba5c359e 0x5438f824dafcd2436020c880a9e0222617e29f80 0x870d3259973b6ac21a02117cc1e746e4c1abf81484918cab7b9e652706dbecf5 0x3a4ed61b122ee7a33bb754fa71095ad92a857f71 0xd5fa0183416e8a9319e17be7f843569b6255d18f0c62feadac256b83f724f0fe anti_sniper"
+      ],
+      "dex.fee_source_runtime_hashes": [
+        "0xc5acf717d256fdd2d629a86a8c265b041585fa04e3d438d97c62614c30654995"
       ]
     }
   },
@@ -3023,6 +3033,7 @@
       "dex.kind": "bunnyswap",
       "dex.bunny_pair": "0x7cfc830448484cdf830625373820241e61ef4acf",
       "dex.bunny_token": "0x0bd4887f7d41b35cd75dff9ffee2856106f86670",
+      "dex.bunny_token_runtime_hash": "0x358aa3e7ee950f58863c601550d37477d36b1dd76c1ce15342ac6649acf9caa8",
       "dex.quoter": "0xbf250ae227de43dedaf01ccbfd8cc83027efc1e2",
       "dex.quoter_runtime_hash": "0x28f604c8fed620b19f66357568f068d92096c3e61b8da23b686be689826595dd",
       "dex.pair_runtime_hash": "0xa1c0708a77f8ed010599122c1cbe8cecfc02d0d87c380a9872a827e22bff2c82",
@@ -4171,6 +4182,7 @@
     "source": "https://docs.antfarm.finance/contracts/antfarm-contracts/ethereum · tests/data/first_run_dex_2026-11-26/antfarm_ethereum_registry.json.gz",
     "settings": {
       "dex.kind": "antfarm",
+      "dex.v3_fee_tiers": ["10", "50", "100", "150", "250", "500", "750", "1000"],
       "dex.factory": "0xe48aee124f9933661d4dd3eb265fa9e153e32cbe",
       "dex.quoter": "0x6d9f0eb21d77c6d24be49a579508471e937d5418",
       "dex.module_runtime_hashes": [
@@ -4943,6 +4955,7 @@
     "source": "https://sourcify.dev/server/v2/contract/1/0x7088d2a3855bf69320869ea28e5d95a142935441 · tests/data/first_run_dex_2026-11-26/bundles_ethereum_protected.json.gz",
     "settings": {
       "dex.kind": "bundles_swap_v5",
+      "dex.v3_fee_tiers": ["10", "105", "222", "500", "1000", "2000"],
       "dex.router_exact_tokens": [
         "0x695f775551fb0d28b64101c9507c06f334b4ba86 0x836bdd8a2d138c79f5e719f8d04693292447b88f59065430b2144c839910a211",
         "0x9e2969cb2db5ed83e9b5983ff9236ea39c4578f6 0x42192a0b2edd23a4729dd96aef826522b29864074f3895e58b3dd5377a3838c5",

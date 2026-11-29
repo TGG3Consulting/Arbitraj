@@ -119,8 +119,9 @@ async fn events(
 ) -> (End, bool) {
     // Источник могли сменить, пока шёл приём пулов (admit) — сразу переподключение через новый (решение 68).
     if g.conn.stale(&p.ctx) {
+        let name = super::super::place_label::setting(&p.ctx, "bsc.pool_events_source");
         return (
-            End::Broken("источник событий пулов сменён (bsc.pool_events_source)".into()),
+            End::Broken(format!("источник событий пулов сменён ({name})")),
             true,
         );
     }
@@ -241,7 +242,8 @@ async fn events(
             changed = settings.recv(), if open => {
                 // Сменили источник событий пулов (ws ↔ receipts, решение 68) — переподключение через новый.
                 if g.conn.stale(&p.ctx) {
-                    return (End::Broken("источник событий пулов сменён (bsc.pool_events_source)".into()), true);
+                    let name = super::super::place_label::setting(&p.ctx, "bsc.pool_events_source");
+                    return (End::Broken(format!("источник событий пулов сменён ({name})")), true);
                 }
                 // Решение 330: возврат брошенных и пересчёт глубины — после всего принятого полосами.
                 if let Err(end) = lanes.drain(p, m).await {

@@ -57,7 +57,7 @@ impl<'a> GasUsdt<'a> {
                 "dex.native_wrapped",
                 format!(
                     "dex.route_gas_aware = да: нужен адрес обёртки нативной монеты (dex.native_wrapped), чтобы перевести газ пути в {}",
-                    super::super::labels::quote(ctx)
+                    super::super::place_label::quote(ctx)
                 ),
             )
         })?;
@@ -114,7 +114,7 @@ impl<'a> GasUsdt<'a> {
                 ErrorCode::BadResponse,
                 format!(
                     "газ пути {got} (единиц {}) не переводится в число",
-                    super::super::labels::quote(self.ctx)
+                    super::super::place_label::quote(self.ctx)
                 ),
             )
         })

@@ -22,27 +22,18 @@ pub(super) struct Profile {
     pub(super) module: Option<Role>,
 }
 impl Profile {
-    /// Архивный runtime включает обе роли и их хеши. Проверка не обращается к узлу.
+    /// Что делает: профиль допускает денежный шаг и торговлю — в native_rfq.roles есть строка module (адрес и хеш
+    /// runtime своего размещённого модуля). Аудит RFQ п.12: раньше допуск требовал точного совпадения ролей с
+    /// рекомендацией первого запуска (recommendations::venue_value) и одного из двух зашитых хешей модуля — совет
+    /// FIRST_RUN становился условием движка. Теперь хеш модуля — в самой настройке, а verify на узле сверяет его код
+    /// (keccak256 runtime), привязку модуля к router / pool и их хешам (router(), pool(), routerHash(), poolHash()) и
+    /// регистрацию pool в Router (isNativePools). Ошибок нет.
     pub(super) fn supports_settlement(&self) -> bool {
-        static PROFILES: std::sync::LazyLock<Vec<(Profile, B256)>> = std::sync::LazyLock::new(|| {
-            [
-                ("base_dex", alloy_primitives::b256!("264206d824e22e069c5aebcb2ff8f123cade977dd5aa0dba630b2a2714938de8")),
-                ("eth_dex", alloy_primitives::b256!("faba3fc221e9fa0c0769ee02c7461445d02c59e85c29d053613dcb701a2ab7d9")),
-            ].into_iter().filter_map(|(venue, hash)| {
-                let roles = crate::settings::recommendations::venue_value(PROFILE, venue)?;
-                Some((Profile::parse(&json!(roles.split(',').collect::<Vec<_>>()))?, hash))
-            }).collect()
-        });
-        PROFILES.iter().any(|(p, hash)| self.chain == p.chain && self.slug == p.slug
-            && self.pool == p.pool && self.router == p.router && self.module.is_some_and(|m| m.hash == *hash))
+        self.module.is_some()
     }
-    /// На двух подтверждённых сетях торговая заявка использует измеренный модуль именно этого размещения.
-    pub(super) fn accepts_trade(&self, settlement: bool) -> bool {
-        if settlement || crate::settings::evm_profiles::by_chain_id(self.chain).is_some() {
-            self.supports_settlement()
-        } else {
-            self.module.is_some()
-        }
+    /// Что делает: допуск торговой заявки (и денежного шага) — тот же, что supports_settlement. Ошибок нет.
+    pub(super) fn accepts_trade(&self, _settlement: bool) -> bool {
+        self.supports_settlement()
     }
     pub(super) fn parse(rows: &Value) -> Option<Self> {
         let mut roles = BTreeMap::new();
@@ -151,15 +142,26 @@ impl Profile {
             Ok(())
         };
         let registry = async {
-            if self.supports_settlement() {
+            // Регистрация pool в Router — на сетях профилей (Base, Ethereum), как раньше; прежние сети — без неё.
+            if self.supports_settlement()
+                && crate::settings::evm_profiles::by_chain_id(self.chain).is_some()
+            {
                 use alloy::sol_types::SolValue;
                 let mut calldata = keccak256("isNativePools(address)".as_bytes())[..4].to_vec();
                 calldata.extend(self.pool.address.abi_encode());
-                let reply: Bytes = rpc::call(ctx, "eth_call", json!([{
+                let reply: Bytes = rpc::call(
+                    ctx,
+                    "eth_call",
+                    json!([{
                     "to": self.router.address, "input": Bytes::from(calldata)
-                }, head.selector()])).await?;
+                }, head.selector()]),
+                )
+                .await?;
                 if reply.as_ref() != true.abi_encode() {
-                    return Err(bad(ctx, "Router Native не зарегистрировал выбранный RFQPool"));
+                    return Err(bad(
+                        ctx,
+                        "Router Native не зарегистрировал выбранный RFQPool",
+                    ));
                 }
             }
             Ok(())

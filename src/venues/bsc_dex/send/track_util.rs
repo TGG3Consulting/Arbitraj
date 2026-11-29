@@ -155,6 +155,17 @@ impl Quiet {
         }
     }
 
+    /// Ожидание вида `kind` (не сбой, например глубина своей квитанции — send/track_look.rs): в журнал одна запись
+    /// (информация) на переход; причина — для итога, если ожидание не кончится до send.queue_max_wait_s. Ошибок нет.
+    pub async fn wait(&mut self, kind: &'static str, msg: String) {
+        self.reason = msg.clone();
+        if self.last != Some(kind) {
+            self.last = Some(kind);
+            let text = format!("{}: {msg}", self.hash);
+            self.ctx.log(Level::Info, "send.track", text, None).await;
+        }
+    }
+
     /// Сбой вида `kind` прошёл: в журнал одна запись. Ошибок нет.
     pub async fn ok(&mut self, kind: &'static str) {
         if self.last == Some(kind) {

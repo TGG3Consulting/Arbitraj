@@ -7,7 +7,7 @@
 //! перечитывается каждым блоком (per_block.rs).
 //! Кто вызывает: pools/load.rs (ветка Proto::Smardex).
 //! От чего зависит: ctx.rs, node/call.rs, node/multicall.rs, node/head_age.rs, abi_smardex.rs.
-//! Настройки: dex.multicall3 [bsc_dex] (не задан — пачкой JSON-RPC и отдельный запрос времени блока).
+//! Настройки: dex.multicall3 [площадка DEX] (не задан — пачкой JSON-RPC и отдельный запрос времени блока).
 //!
 //! Источник — SmardexPair.sol (фабрика BSC 0xA8EF…Af33, Sourcify match = SmarDex-Ecosystem/dex-smart-contracts@74d0444
 //! deployments/bsc): getReserves L80-L83, getFictiveReserves L86-L89, getPairFees L98-L101, getPriceAverage L104-L112.

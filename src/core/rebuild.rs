@@ -33,7 +33,7 @@ pub async fn run(core: Core) {
 }
 
 /// Настройки, от которых зависит справочник: их изменение — всегда толчок пересборки.
-const REGISTRY: [&str; 13] = [
+const REGISTRY: [&str; 15] = [
     "coin.",
     "cex_cex.",
     "tax.",
@@ -45,6 +45,9 @@ const REGISTRY: [&str; 13] = [
     "venue.bsc_network",
     // Решение 431: имя сети Arbitrum у биржи (gateway/own_nets.rs OTHER) — справочник по сетям.
     "venue.arbitrum_network",
+    // Аудит 28.11.2026: имена сетей Base и Ethereum у биржи (settings/catalog/base.rs, gateway/own_nets.rs) — так же.
+    "venue.base_network",
+    "venue.ethereum_network",
     "venue.symbols_stale_s",
     "dex.intermediate_",
     "dex.settlement_contract",
@@ -206,7 +209,10 @@ pub async fn rebuild(core: &Core) {
 
 /// Есть ли у монеты на DEX пул с USDT (допущенный или нет — проверка налогов нужна в обоих случаях).
 pub fn has_pool(excluded: &[Exclusion]) -> bool {
-    !excluded
-        .iter()
-        .any(|e| matches!(e, Exclusion::NoUsdtPool | Exclusion::NoUsdtAddress))
+    !excluded.iter().any(|e| {
+        matches!(
+            e,
+            Exclusion::NoUsdtPool | Exclusion::NoUsdtAddress | Exclusion::NoSettlementToken(_)
+        )
+    })
 }

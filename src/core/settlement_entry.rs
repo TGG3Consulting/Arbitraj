@@ -17,12 +17,14 @@ use rust_decimal::Decimal;
 struct CashCurve<'a> {
     core: &'a Core,
     dir: &'a Direction,
+    /// Пределы предпроверки (коридор цены, предел продажи); None — расчёт кандидата.
+    lim: Option<&'a super::settlement_limits::Limits>,
 }
 #[async_trait::async_trait]
 impl Curve for CashCurve<'_> {
     type Data = Model;
     async fn at(&mut self, qty: Decimal) -> Result<Point<Model>, Fail> {
-        let p = settlement_model::point(self.core, self.dir, qty).await?;
+        let p = settlement_model::point_in(self.core, self.dir, qty, self.lim).await?;
         Ok(Point {
             qty,
             invested: p.capital_quote,
@@ -65,8 +67,15 @@ pub(super) async fn decide(
     mode: &Mode,
     cap: Option<Decimal>,
     from: Option<std::time::Instant>,
+    pre: Option<Box<DirCtx>>,
 ) -> Result<Calc, String> {
-    let cx = DirCtx::for_settlement(core, d)?;
+    let mut cx = DirCtx::for_settlement(core, d)?;
+    // Дополнение к аудиту 28.11.2026: пределы предпроверки (коридор цены биржи, предел продажи по симуляции) — из её
+    // контекста (price_band::context, precheck_dex_cut::replan, refit::plan) в контекст и в модель каждого объёма.
+    let lim = pre.as_deref().map(super::settlement_limits::Limits::of);
+    if let Some(l) = &lim {
+        l.apply(&mut cx);
+    }
     let market = super::settlement_market::Market::direction(core, d)?;
     let cex = &market.cex;
     if market.cex_symbol() == super::venue_ticker::ticker_on(core, &d.asset, cex) {
@@ -84,14 +93,19 @@ pub(super) async fn decide(
     let min =
         super::venue_dir::thresholds(&core.inner.deps.settings, super::venue_dir::of(core, d))?;
     super::size_extra::apply(&core.inner.deps.settings, &mut params, min, from);
-    let mut curve = CashCurve { core, dir: d };
+    let mut curve = CashCurve {
+        core,
+        dir: d,
+        lim: lim.as_ref(),
+    };
     let found = Box::pin(super::size_search::search(&mut curve, &params))
         .await
         .map_err(|e| e.to_string())?;
-    let m = crate::gateway::quote_stage::final_scope(settlement_model::evaluate(
+    let m = crate::gateway::quote_stage::final_scope(settlement_model::evaluate_in(
         core,
         d,
         found.choice.qty,
+        lim.as_ref(),
     ))
     .await?;
     thresholds(core, &m, budget)?;

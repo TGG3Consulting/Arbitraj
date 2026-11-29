@@ -30,8 +30,14 @@ pub(in crate::venues::bsc_dex) async fn check_key(ctx: &Ctx) -> GatewayResult<Co
     let chain = ctx
         .chain_id()
         .and_then(evm_profiles::by_chain_id)
-        .filter(|p| p.venue == "base_dex")
-        .ok_or_else(|| fail(ctx, "Dexalot: проверка ключа доступна в сети Base"))?;
+        // Аудит RFQ п.8: профиль сети должен принадлежать этой площадке (ctx.place.id), а не имени "base_dex".
+        .filter(|p| p.venue == ctx.place.id)
+        .ok_or_else(|| {
+            fail(
+                ctx,
+                "Dexalot: у площадки нет профиля её сети (evm_profiles)",
+            )
+        })?;
     let _: ChannelPrices = client::request(
         ctx,
         PRICES,

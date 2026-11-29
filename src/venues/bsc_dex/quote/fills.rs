@@ -92,9 +92,9 @@ async fn fast_at(
         ctx.err(
             ErrorCode::NoRoute,
             format!(
-                "{}: нет адреса контракта в сети {}",
+                "{}: нет адреса контракта в {}",
                 asset.ticker,
-                super::super::labels::net(ctx)
+                super::super::place_label::network(ctx)
             ),
         )
     })?;

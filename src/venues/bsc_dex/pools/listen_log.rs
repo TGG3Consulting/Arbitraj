@@ -69,18 +69,44 @@ use super::settle_bins::Settled;
 /// Решение 339: при dex.pool_fail_pause_ms true и при прочей ошибке чтения (пул на паузе, pool_fail.rs); ревью t153
 /// (Б1) — и когда пул недостоверен, не на паузе, не ждёт повтора, а событие его не перечитало.
 /// Ошибки: End — прочая ошибка чтения без dex.pool_fail_pause_ms (пул недостоверен), лог без позиции, ядро закрыло канал.
+/// Аудит f9c83908 (п. 6): лог вернул пулу достоверность (снятие отметки «в обновлении» — settle.rs release, запись
+/// комиссии — settle_fusion.rs fee_written, бины — settle_bins.rs, перечитывание) — сигнал «пул готов»
+/// (progress.rs restored).
 pub async fn on_log(
     p: &Pools,
     log: &Log,
     waiting: bool,
     queued: &UnboundedReceiver<Msg>,
 ) -> Result<bool, End> {
+    let r = pool_of(p, log);
+    let was = p.reg.entry(&r).map(|e| e.valid);
+    let out = Box::pin(on_log_at(p, log, waiting, queued, r.clone())).await;
+    if was == Some(false) {
+        p.signals
+            .restored(was, p.reg.entry(&r).is_some_and(|e| e.valid));
+    }
+    out
+}
+
+/// Пул лога: Singleton менеджера (topics[1] = PoolId; Carbon, Ekubo — свой разбор), если он в реестре, иначе адрес
+/// контракта лога. Ошибок нет.
+fn pool_of(p: &Pools, log: &Log) -> PoolRef {
     let single = super::carbon_events::singleton(log).or_else(|| {
         log.topics().get(1).map(|id| PoolRef::Singleton { manager: log.address(), id: *id })
     });
-    let r = single.filter(|r| p.reg.contains(r))
+    single.filter(|r| p.reg.contains(r))
         .or_else(|| super::ekubo_route::singleton(log).filter(|r| p.reg.contains(r)))
-        .unwrap_or_else(|| PoolRef::Contract(log.address()));
+        .unwrap_or_else(|| PoolRef::Contract(log.address()))
+}
+
+/// on_log для пула `r` (pool_of). Принимает и возвращает — как on_log.
+async fn on_log_at(
+    p: &Pools,
+    log: &Log,
+    waiting: bool,
+    queued: &UnboundedReceiver<Msg>,
+    r: PoolRef,
+) -> Result<bool, End> {
     let Some(entry) = p.reg.get(&r) else {
         return Ok(false);
     };
@@ -272,6 +298,11 @@ pub async fn on_log(
         }
         // Решение 339: задана dex.pool_fail_pause_ms — ошибка касается только этого пула: в очередь повтора с паузой.
         if super::pool_fail::note(p, &r, entry.family.title, &entry.ticker, &e).await {
+            return Ok(true);
+        }
+        // Незаданная настройка одного пула — не обрыв пачки: очередь повтора, затем «брошен до настройки» (revive.rs).
+        if super::stale_read::is_setting(&e) {
+            super::stale_read::note_setting(p, entry.family.title, &entry.ticker, &e).await;
             return Ok(true);
         }
         return Err(End::Broken(e.message));

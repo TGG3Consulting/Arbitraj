@@ -9,13 +9,13 @@ use super::{
     *,
 };
 use crate::storage::journal::Level;
-#[path = "history_sync.rs"]
-mod sync;
-#[path = "history_recent.rs"]
-mod newest;
 #[cfg(test)]
 #[path = "history_network_tests.rs"]
 mod network_tests;
+#[path = "history_recent.rs"]
+mod newest;
+#[path = "history_sync.rs"]
+mod sync;
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
@@ -41,7 +41,8 @@ fn key(source: &Source) -> Option<Key> {
 }
 
 pub(super) fn active(ctx: &Ctx, id: Key) -> bool {
-    enabled(ctx) && Profile::list(ctx).is_some_and(|sources| sources.iter().any(|s| key(s) == Some(id)))
+    enabled(ctx)
+        && Profile::list(ctx).is_some_and(|sources| sources.iter().any(|s| key(s) == Some(id)))
 }
 
 impl Readers {
@@ -55,7 +56,8 @@ impl Readers {
                     .as_ref()
                     .map_or_else(Orders::default, |(_, rows)| rows.clone());
                 let (tx, rows) = watch::channel(Indexed {
-                    cursor: seed.as_ref().map(|(cursor, _)| *cursor), rows: start,
+                    cursor: seed.as_ref().map(|(cursor, _)| *cursor),
+                    rows: start,
                 });
                 let (head_tx, recent) = watch::channel(Indexed::default());
                 let mut task = JoinSet::new();
@@ -63,7 +65,11 @@ impl Readers {
                     crate::gateway::urgency::Urgency::Background,
                     run(ctx.clone(), id, seed, tx, head_tx),
                 ));
-                Reader { rows, recent, _task: task }
+                Reader {
+                    rows,
+                    recent,
+                    _task: task,
+                }
             });
         }
     }
@@ -71,8 +77,11 @@ impl Readers {
         let id = key(source)?;
         let reader = self.0.get(&id)?;
         let indexed = reader.rows.borrow();
-        Some(View::for_book(id.0, id.1, height, &indexed)
-            .with_recent(height, indexed.cursor, &reader.recent.borrow()))
+        Some(View::for_book(id.0, id.1, height, &indexed).with_recent(
+            height,
+            indexed.cursor,
+            &reader.recent.borrow(),
+        ))
     }
 }
 
@@ -123,7 +132,13 @@ async fn run(
         if configured.is_none_or(|(g, _)| g != generation) {
             configured = Some((generation, active(&ctx, (profile, from))));
         }
-        let cadence = ctx.int("bsc.blocks_poll_ms").ok().filter(|v| *v > 0)
+        // Аудит RFQ п.14: шаг истории — своя настройка площадки raindex.history_poll_ms (только область площадки),
+        // а не bsc.blocks_poll_ms: та при пустом значении у Base/Ethereum наследовала общее значение BSC. Не задана —
+        // raindex.max_age_ms этой площадки, как прежний запасной вариант.
+        let cadence = ctx
+            .int("raindex.history_poll_ms")
+            .ok()
+            .filter(|v| *v > 0)
             .or_else(|| ctx.int("raindex.max_age_ms").ok().filter(|v| *v > 0));
         let reporting = ctx
             .int("dex.scan_progress_s")
@@ -131,10 +146,11 @@ async fn run(
             .filter(|v| *v > 0)
             .map(Duration::from_secs);
         let delay = if let Some(ms) = cadence
-            && matches!(configured, Some((_,true)))
+            && matches!(configured, Some((_, true)))
         {
             let result = worker.step(&ctx).await;
-            let elapsed = reporting.is_some_and(|interval| last_note.is_none_or(|t| t.elapsed() >= interval));
+            let elapsed =
+                reporting.is_some_and(|interval| last_note.is_none_or(|t| t.elapsed() >= interval));
             if elapsed || (result.is_err() && !failed) {
                 let count = worker.tx.borrow().rows.len();
                 match &result {
@@ -142,7 +158,10 @@ async fn run(
                         ctx.log(
                             Level::Info,
                             "dex.scan",
-                            format!("Raindex V{}: блок {n} из {tip}, в каталоге {count} ордеров", profile.version),
+                            format!(
+                                "Raindex V{}: блок {n} из {tip}, в каталоге {count} ордеров",
+                                profile.version
+                            ),
                             None,
                         )
                         .await
@@ -157,7 +176,11 @@ async fn run(
             }
             failed = result.is_err();
             let period = Duration::from_millis(ms);
-            Some(if failed { period.max(reporting.unwrap_or(period)) } else { period })
+            Some(if failed {
+                period.max(reporting.unwrap_or(period))
+            } else {
+                period
+            })
         } else {
             None
         };

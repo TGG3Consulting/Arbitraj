@@ -124,7 +124,7 @@ pub fn adapt(ctx: &Ctx, side: Side, legs: &mut [Vec<Step>]) -> GatewayResult<Wra
         }
         .ok_or_else(|| ctx.err(ErrorCode::Internal, "доля без шагов"))?;
         if !pool_ok(s.entry.pool.kind) {
-            let native_t = super::super::labels::native(ctx);
+            let native_t = super::super::place_label::native(ctx);
             return Err(ctx.err(
                 ErrorCode::NoRoute,
                 format!(

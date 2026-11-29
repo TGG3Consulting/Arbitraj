@@ -91,8 +91,9 @@ fn math_muldiv() {
 /// testScale: scale / tokenScaleToAmmScale / ammScaleToTokenScale.
 #[test]
 fn math_scale() {
-    let s12 = m::scale(12);
-    let s18 = m::scale(18);
+    let s12 = m::scale(12).unwrap();
+    let s18 = m::scale(18).unwrap();
+    assert_eq!(m::scale(19), None);
     assert_eq!(s12, w("1000000"));
     assert_eq!(s18, U256::from(1u8));
 

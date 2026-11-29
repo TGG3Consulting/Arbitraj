@@ -199,7 +199,7 @@ pub async fn build(
                 ErrorCode::NoRoute,
                 format!(
                     "нога форка с нативной монетой {} — обёртки dex.native_wrapped у роутера форка нет, бандл не собирается",
-                    super::super::labels::native(ctx)
+                    super::super::place_label::native(ctx)
                 ),
             ));
         }

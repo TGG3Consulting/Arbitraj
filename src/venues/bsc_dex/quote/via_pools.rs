@@ -70,7 +70,7 @@ impl Via<'_> {
         let native_t = if off.is_empty() {
             String::new()
         } else {
-            super::super::labels::native(&self.q.ctx)
+            super::super::place_label::native(&self.q.ctx)
         };
         why.extend(off.iter().map(|e| {
             format!(

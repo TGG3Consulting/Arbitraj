@@ -119,7 +119,8 @@ pub(in crate::venues::bsc_dex) async fn market(
     if f.variant==super::family_variant::Variant::DegenSwap {
         return Box::pin(super::degenswap::market(ctx,f,pool,(a,b),at)).await;
     }
-    if ctx.chain_id() != Some(1) {
+    // Сеть, где реестр и коды SafeSwap Trade сверены, — по справочнику (kind_chain.rs; аудит f9c83908, п. 8).
+    if !super::kind_chain::listed(ctx, &["safeswap_trade_module"]) {
         return Err(bad(ctx));
     }
     let generation = ctx.settings.generation();

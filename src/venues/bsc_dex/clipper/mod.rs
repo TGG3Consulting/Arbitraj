@@ -107,6 +107,7 @@ pub(super) async fn preview(ctx: &Ctx, r: Request) -> GatewayResult<Preview> {
     }
     let [a, b] = api::instruments(&book, chain, pool, [input, output])
         .ok_or_else(|| bad("Blade: в ответе нет действующего пула с обеими валютами этой сети"))?;
+    let validity = ctx.int("clipper.quote_validity_s")?;
     let args = [
         ("pool_address", pool.to_string()),
         ("input_amount", amount.to_string()),
@@ -114,7 +115,9 @@ pub(super) async fn preview(ctx: &Ctx, r: Request) -> GatewayResult<Preview> {
         ("output_asset_symbol", b),
         ("sender_address", owner.to_string()),
         ("destination_address", owner.to_string()),
-        ("time_in_seconds", "30".into()),
+        // Срок оферты Blade (quote-sign, time_in_seconds) — настройка clipper.quote_validity_s, а не зашитые 30 с
+        // (аудит RFQ п.9). https://docs.sushi.com/api/blade/swagger
+        ("time_in_seconds", validity.to_string()),
     ];
     let q: wire::Quote = serde_json::from_value(api.get(ctx, "quote-sign", &args).await?)
         .map_err(|_| bad("Blade: нет всех полей оферты и подписи"))?;

@@ -121,7 +121,7 @@ fn unread_row(
         ),
     };
     let pair = if u.other == usdt {
-        "USDT".to_string()
+        super::super::place_label::quote(ctx)
     } else {
         tokens
             .ticker_of(u.other)

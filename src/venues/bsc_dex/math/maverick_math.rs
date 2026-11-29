@@ -175,12 +175,14 @@ pub fn abs(x: I256) -> U256 {
     x.unsigned_abs()
 }
 
-/// Math.scale: множитель перевода токен→D18 по числу знаков (домен decimals ≤ 18). Ошибок нет.
-pub fn scale(decimals: u8) -> U256 {
+/// Math.scale: множитель перевода токен→D18 по числу знаков. Принимает: decimals. Возвращает: 10^(18 − decimals);
+/// None — decimals > 18 (в Math.sol `10 ** (18 − decimals)` под solc 0.8 откатился бы — пула с таким токеном нет).
+/// Ошибок нет.
+pub fn scale(decimals: u8) -> Option<U256> {
     if decimals == 18 {
-        U256::from(1u8)
+        Some(U256::from(1u8))
     } else {
-        super::ten::pow(u64::from(18 - decimals))
+        Some(super::ten::pow(u64::from(18u8.checked_sub(decimals)?)))
     }
 }
 /// Math.tokenScaleToAmmScale: amount·scaleFactor (scaleFactor=1 → amount). Ошибок нет в домене D18.

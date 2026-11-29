@@ -15,7 +15,7 @@
 //! внутри неполного слова не используется). Текущий тик вне окна — ошибка (тиков прочитано мало, расчёт невозможен).
 //! Кто вызывает: pools/load.rs.
 //! От чего зависит: ctx.rs, node/call.rs, pools/abi_algebra_integral.rs, load_cl.rs (i24), ticks.rs, math/tick_math.rs.
-//! Настройки: dex.integral_tick_steps [bsc_dex] — сколько инициализированных тиков читать в каждую сторону.
+//! Настройки: dex.integral_tick_steps [площадка DEX] — сколько инициализированных тиков читать в каждую сторону.
 
 use std::collections::BTreeMap;
 

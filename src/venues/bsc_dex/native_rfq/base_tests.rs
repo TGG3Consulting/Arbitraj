@@ -27,8 +27,9 @@ fn base_profile_reconciles_the_paid_pair_in_both_directions() {
     rows.push(format!("module {} {}",accepted["module"].as_str().unwrap(),accepted["runtime"].as_str().unwrap()));
     let selected=super::super::profile::Profile::parse(&serde_json::json!(rows)).unwrap();
     assert!(selected.supports_settlement());
-    rows[0]="network 1 ethereum".into();
-    assert!(!super::super::profile::Profile::parse(&serde_json::json!(rows)).unwrap().supports_settlement());
+    // Аудит RFQ п.12: допуск — по строке module в самой настройке, а не по совпадению с рекомендацией; без module — нет.
+    let without_module: Vec<String> = rows.iter().filter(|r| !r.starts_with("module ")).cloned().collect();
+    assert!(!super::super::profile::Profile::parse(&serde_json::json!(without_module)).unwrap().supports_settlement());
     let payer=addr(&data["payer"]).unwrap();
     let pool=addr(&data["roles"][1]["address"]).unwrap();
     let mut groups=BTreeMap::new();

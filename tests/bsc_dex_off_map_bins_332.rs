@@ -37,8 +37,8 @@ use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::node::call::block_tag;
 use arb::venues::bsc_dex::pools::bins::NONE_BELOW;
 use arb::venues::bsc_dex::pools::off_map_bins::{SETTING, Verdict, check, verdict};
-use arb::venues::bsc_dex::pools::registry::Entry;
-use arb::venues::bsc_dex::pools::{events_lb, load_lb, load_lb_bins};
+use arb::venues::bsc_dex::pools::registry::{Entry, Registry};
+use arb::venues::bsc_dex::pools::{bin_depth, events_lb, load_lb, load_lb_bins};
 use arb::venues::bsc_dex::tokens::Tokens;
 use lb_node::{Rec, addr};
 
@@ -93,7 +93,8 @@ async fn loaded(c: &Ctx, t: &Tokens, r: &Rec, pool: &str, counter: Address) -> E
     let p = &r.pools[&a];
     let (x, y) = (addr(&p["tokenX"]), addr(&p["tokenY"]));
     let pair = (x.min(y), x.max(y));
-    let (state, bins) = load_lb::load(c, t, a, pair, counter, r.block)
+    lb_node::settle_as(c, t, counter).await;
+    let (state, bins) = load_lb::load(c, t, &Registry::default(), a, pair, counter, r.block)
         .await
         .unwrap();
     let mut e = native_common::entry("lb_v21", None);
@@ -108,6 +109,11 @@ async fn loaded(c: &Ctx, t: &Tokens, r: &Rec, pool: &str, counter: Address) -> E
     e.coin = if counter == x { y } else { x };
     e.synced_block = r.block;
     e
+}
+
+/// Порог dex.bin_depth_usd во встречном токене записи на этот момент (как off_map_bins::after — bin_depth::known).
+fn lim(c: &Ctx, t: &Tokens, e: &Entry) -> Option<Result<rust_decimal::Decimal, String>> {
+    bin_depth::known(c, t, &Registry::default(), e.usdt)
 }
 
 fn x_is_token0(e: &Entry) -> bool {
@@ -128,24 +134,33 @@ async fn usdt_is_y_token1_second_state() {
     assert!(!x_is_token0(&e));
     assert_eq!(e.bins.as_ref().unwrap().range, (8_388_611, 8_388_617));
     // Не задана — как раньше.
-    assert_eq!(verdict(&c, &e, Some(18)), Verdict::Keep);
+    assert_eq!(verdict(&c, &e, Some(18), lim(&c, &t, &e)), Verdict::Keep);
     let dex = Scope::Dex("lb_v21".into());
     set(&c, SETTING, dex.clone(), Some(json!(50))).await;
     // Сразу после чтения — повтора нет (вниз 6,18, вверх 3,17 ≥ 1,5).
-    assert!(!check(&c, &e, Some(18)));
+    assert!(!check(&c, &e, Some(18), lim(&c, &t, &e)));
     // Настоящее второе состояние: тот же пул загрузчиком на блоке probe_time — полоса та же, перечитывать не нужно.
     let later = loaded(&c, &t, &time, USDC_USDT, usdt).await;
     assert_eq!(later.bins, e.bins);
-    assert!(!check(&c, &later, Some(18)));
+    assert!(!check(&c, &later, Some(18), lim(&c, &t, &later)));
     // dex.bin_depth_usd подняли до 10: порог 5 > вверх 3,17 — перечитать.
     depth(&c, json!(10)).await;
-    assert_eq!(verdict(&c, &later, Some(18)), Verdict::Reread);
+    assert_eq!(
+        verdict(&c, &later, Some(18), lim(&c, &t, &later)),
+        Verdict::Reread
+    );
     // decimals встречного неизвестны — не молча (Н2).
-    assert!(matches!(verdict(&c, &later, None), Verdict::Unknown(_)));
+    assert!(matches!(
+        verdict(&c, &later, None, lim(&c, &t, &later)),
+        Verdict::Unknown(_)
+    ));
     // Пара без встречного токена записи — не действует.
     let mut other = later.clone();
     other.usdt = Address::ZERO;
-    assert_eq!(verdict(&c, &other, Some(18)), Verdict::Keep);
+    assert_eq!(
+        verdict(&c, &other, Some(18), lim(&c, &t, &other)),
+        Verdict::Keep
+    );
     // dex.bin_depth_usd не задана — не действует.
     set(
         &c,
@@ -154,13 +169,19 @@ async fn usdt_is_y_token1_second_state() {
         None,
     )
     .await;
-    assert_eq!(verdict(&c, &later, Some(18)), Verdict::Keep);
+    assert_eq!(
+        verdict(&c, &later, Some(18), lim(&c, &t, &later)),
+        Verdict::Keep
+    );
     // Настройка у другой DEX — у этой не действует.
     depth(&c, json!(10)).await;
     set(&c, SETTING, dex, None).await;
     let inf = Scope::Dex("pancakeswap_infinity_bin".into());
     set(&c, SETTING, inf, Some(json!(50))).await;
-    assert_eq!(verdict(&c, &later, Some(18)), Verdict::Keep);
+    assert_eq!(
+        verdict(&c, &later, Some(18), lim(&c, &t, &later)),
+        Verdict::Keep
+    );
 }
 
 /// Настоящий лог Swap (swap_log.json) → (затронутые бины, новый активный).
@@ -190,7 +211,7 @@ async fn token0_x_real_swap_between_states() {
     assert!(x_is_token0(&e));
     assert_eq!(e.bins.as_ref().unwrap().range, (0, 8_399_784));
     set(&c, SETTING, Scope::Dex("lb_v21".into()), Some(json!(50))).await;
-    assert!(!check(&c, &e, Some(18)));
+    assert!(!check(&c, &e, Some(18), lim(&c, &t, &e)));
     // Событие: как listen_log.rs (ветка Bins) — активный бин из события, затронутые бины перечитаны у узла пачкой.
     let (ids, active, block) = swap_log();
     assert_eq!((ids.clone(), active), (vec![8_399_652], Some(8_399_652)));
@@ -210,10 +231,10 @@ async fn token0_x_real_swap_between_states() {
         pt.get(&8_399_652)
     );
     // Обмен внутри активного бина полосу не съел — перечитывать не нужно.
-    assert!(!check(&c, &e, Some(18)));
+    assert!(!check(&c, &e, Some(18), lim(&c, &t, &e)));
     // dex.bin_depth_usd подняли до 2: порог 1 > вверх 0,51 — перечитать (вниз — до конца пула, не проверяется).
     depth(&c, json!(2)).await;
-    assert_eq!(verdict(&c, &e, Some(18)), Verdict::Reread);
+    assert_eq!(verdict(&c, &e, Some(18), lim(&c, &t, &e)), Verdict::Reread);
 }
 
 /// Случай 3: тот же пул, встречный BTC.b = X (usdt_is_y = false).
@@ -227,8 +248,8 @@ async fn usdt_is_x() {
     let e = loaded(&c, &t, &probe, BTCB_WBNB, btcb).await;
     assert_eq!(e.bins.as_ref().unwrap().range, (8_395_911, NONE_BELOW));
     set(&c, SETTING, Scope::Dex("lb_v21".into()), Some(json!(50))).await;
-    assert!(!check(&c, &e, Some(8)));
+    assert!(!check(&c, &e, Some(8), lim(&c, &t, &e)));
     // dex.bin_depth_usd подняли до 1: порог 0,5 > вниз 0,12 — перечитать (вверх — до конца пула).
     depth(&c, json!(1)).await;
-    assert_eq!(verdict(&c, &e, Some(8)), Verdict::Reread);
+    assert_eq!(verdict(&c, &e, Some(8), lim(&c, &t, &e)), Verdict::Reread);
 }

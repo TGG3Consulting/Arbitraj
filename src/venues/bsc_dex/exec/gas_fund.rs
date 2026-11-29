@@ -14,6 +14,10 @@
 //! Решение 437 (2): у eip1559_l1 предпроверка остаётся по maxFeePerGas × весь лимит газа (не по разбиению L2/L1):
 //! это предел списания при проверке узлом — nitro-geth core/state_transition.go:474-480 (buyGas: balanceCheck =
 //! GasLimit × GasFeeCap + Value), а не фактическая плата.
+//! OP Stack (dex.gas_mode = op_stack_eip1559, Base): к потолку цены L2 (gas_limit × maxFeePerGas + value) прибавляется
+//! плата L1 за публикацию данных — оракул GasPriceOracle на голове (node/op_fees.rs for_tx; exec/txs.rs считает её при
+//! любом источнике лимита газа и передаёт в need); монета газа и резерв — ETH (dex.gas_ticker, risk.min_bnb_balance
+//! площадки).
 //! Кто вызывает: exec/txs.rs (send), send/cancel.rs (отмена), quote/vista_cash.rs (нативная выплата EtherVista),
 //! fermi/execute_submit.rs, tokenlon/routing.rs.
 //! От чего зависит: wallet/balances.rs (eth_getBalance), send/gas_mode.rs, gas_ticker.rs (подпись), num.rs.

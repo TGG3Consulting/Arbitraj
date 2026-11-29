@@ -6,7 +6,7 @@
 //! индексы главного и обёрнутого токена (linear — getMainIndex / getWrappedIndex).
 //! Кто вызывает: pools/load_balancer_fixed.rs (fixed), load_balancer_more.rs (calls / decode).
 //! От чего зависит: ctx.rs, node/call.rs, abi_balancer_more.rs, balancer_pool_type.rs.
-//! Настройки: dex.balancer_pool [DEX]; dex.multicall3 [bsc_dex] (время блока для кеша курсов — поле time).
+//! Настройки: dex.balancer_pool [DEX]; dex.multicall3 [площадка DEX] (время блока для кеша курсов — поле time).
 //!
 //! Источник: ComposableStablePoolStorage.sol (20240223-v6) L184 getBptIndex, L289-L298 getRateProviders (по одному на
 //! токен, у BPT — нулевой адрес); MetaStablePool.sol (20210727) L448-L453; StablePhantomPool.sol (20211208) L172;

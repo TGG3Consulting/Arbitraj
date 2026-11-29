@@ -1,4 +1,5 @@
 //! Реестр, байткод прокси плагина и реализация Beacon QuickSwap V4 Base.
+//! Плагин, которого действующий реестр не знает (pluginByPool = 0), проверяется формой без beacon — base_plugin_direct.rs.
 use super::super::{
     ctx::Ctx,
     node::{call, rpc},
@@ -43,8 +44,18 @@ async fn at<C: SolCall>(
     call::decode::<C>(&out)
 }
 
-pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &str) -> GatewayResult<()> {
+/// Что делает: проверяет плагин пула QuickSwap V4 Base на каноническом блоке тега `tag`.
+/// Принимает: окружение, id DEX, пул, тег блока. Возвращает: None — прокси с beacon (комиссия — fee() пула при чтении);
+/// Some((канонический селектор блока, комиссия, флаги)) — плагин без реестра, комиссия — ответ beforeSwap на этом
+/// блоке (base_plugin_direct.rs). Ошибки: NotApplicable / InvalidAddress (форма), StaleData, узел.
+pub async fn check(
+    ctx: &Ctx,
+    id: &str,
+    pool: Address,
+    tag: &str,
+) -> GatewayResult<Option<(serde_json::Value, u16, u8)>> {
     let generation = ctx.settings.generation();
+    network(ctx)?;
     let binding_error = || {
         ctx.err(
             ErrorCode::NotApplicable,
@@ -80,8 +91,13 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &str) -> GatewayResu
         at(ctx, registry, selected, &canonical),
         at(ctx, beacon, IQuickPlugin::implementationCall {}, &canonical)
     )?;
-    if ctx.chain_id() != Some(8453) || active != registry || plugin != listed || actual != expected
-    {
+    // Плагин без beacon (AlgebraBasePluginV1 прежней фабрики): реестр его не знает — своя проверенная форма.
+    if listed.is_zero() && !plugin.is_zero() {
+        let (fee, flags) =
+            super::base_plugin_direct::check(ctx, id, pool, plugin, &canonical).await?;
+        return fresh(ctx, generation).map(|()| Some((canonical, fee, flags)));
+    }
+    if active != registry || plugin != listed || actual != expected {
         return Err(ctx.err(
             ErrorCode::InvalidAddress,
             "QuickSwap: изменился реестр, плагин пула или реализация beacon",
@@ -101,6 +117,35 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &str) -> GatewayResu
             "QuickSwap: прокси плагина, его immutable pool или beacon расходятся с проверенными",
         ));
     }
+    fresh(ctx, generation).map(|()| None)
+}
+
+/// Что делает: сеть площадки до любых запросов к узлу — dex.evm_chain_id задана и входит в сети справочника
+/// развёртываний вида algebra_integral_quickswap (kind_chain.rs; литерала сети нет). Принимает: окружение.
+/// Возвращает: Ok. Ошибки: NotConfigured — dex.evm_chain_id не задана; NotApplicable — не та сеть.
+fn network(ctx: &Ctx) -> GatewayResult<()> {
+    const KIND: &[&str] = &["algebra_integral_quickswap"];
+    let Some(actual) = ctx.chain_id() else {
+        return Err(ctx.not_set(
+            "dex.evm_chain_id",
+            "QuickSwap: не задана dex.evm_chain_id площадки — сеть плагина не проверить",
+        ));
+    };
+    if !super::kind_chain::listed(ctx, KIND) {
+        return Err(ctx.err(
+            ErrorCode::NotApplicable,
+            format!(
+                "QuickSwap: не та сеть — dex.evm_chain_id = {actual}, вид сверен в сетях {:?}",
+                super::kind_chain::chains(KIND)
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Что делает: настройки не менялись за время сверки. Принимает: окружение, поколение настроек на старте.
+/// Возвращает: Ok. Ошибки: StaleData — поколение сменилось.
+fn fresh(ctx: &Ctx, generation: u64) -> GatewayResult<()> {
     if generation != ctx.settings.generation() {
         return Err(ctx.err(
             ErrorCode::StaleData,

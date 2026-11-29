@@ -13,6 +13,8 @@
 //! (pools/mid_dex.rs busy); их смена пересобирает подписку ТОЛЬКО при dex.intermediate_dex_priced = да (rebuild_on),
 //! флаг нет/не задан — ни пересборки, ни записи журнала, как до решения 276. Решение 295: dex.multi_pair [DEX] — смена
 //! вида ссылки многомонетных пулов (Contract ↔ Multi) пересобирает подписку (справочник, реестр, пачки).
+//! Книги и ленты одной сети (Ryze и Hanji — Base; Fermi и Tokenlon — Ethereum) запускаются по chainId профиля сети
+//! (settings/evm_profiles.rs BASE_MAINNET, ETHEREUM_MAINNET), очищаются по списку запущенных (Started).
 
 use std::sync::{Arc, Mutex};
 
@@ -139,8 +141,11 @@ impl Subs {
                 super::fermi::markets::clear(p, &previous).await;
             }
         }
-        let eth_books = p.ctx.chain_id() == Some(1);
-        let base_books = p.ctx.chain_id() == Some(8453);
+        // Книги одной сети — по chainId профиля сети (settings/evm_profiles.rs), без литералов в адаптере; очистка — по
+        // Started (что запущено), а не по сети в момент очистки.
+        use crate::settings::evm_profiles::{BASE_MAINNET, ETHEREUM_MAINNET};
+        let eth_books = p.ctx.chain_id() == Some(ETHEREUM_MAINNET);
+        let base_books = p.ctx.chain_id() == Some(BASE_MAINNET);
         if eth_books {
             new.push(tokio::spawn(super::tokenlon::book::run(p.clone(),out.clone())));
             new.push(tokio::spawn(super::fermi::markets::run(

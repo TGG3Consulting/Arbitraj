@@ -11,7 +11,7 @@
 //! Кто вызывает: pools/load.rs (ветка Proto::FluidT1).
 //! От чего зависит: ctx.rs, node/call.rs, node/multicall.rs, abi_fluid.rs, abi_smardex.rs (IMulticall3Time),
 //! load_smardex.rs (block_secs), stable_native.rs (wrapped).
-//! Настройки: dex.quoter [DEX] (адрес резолвера FluidDexReservesResolver), dex.native_wrapped, dex.multicall3 [bsc_dex].
+//! Настройки: dex.quoter [DEX] (адрес резолвера FluidDexReservesResolver), dex.native_wrapped, dex.multicall3 [площадка DEX].
 //!
 //! Источник: Instadapp/fluid-contracts-public@404d73f — periphery/resolvers/dexReserves/main.sol L1176-L1192
 //! (getPoolReservesAdjusted: центральная цена 0 и нулевые резервы, если пул откатил getPricesAndExchangePrices),

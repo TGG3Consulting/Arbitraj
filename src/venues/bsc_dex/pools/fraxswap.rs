@@ -1,7 +1,11 @@
 //! Файл: venues/bsc_dex/pools/fraxswap.rs.
-//! Что делает: читает резервы Fraxswap после виртуальных ордеров к timestamp выбранного блока.
+//! Что делает: читает резервы Fraxswap после виртуальных ордеров к времени блока сделки (trade_time): время
+//! следующего блока, если оно однозначно по интервалу блока сети (Ethereum — время блока + 12 с); если возможны два
+//! (сеть с блоками чаще раза в секунду — BSC, Base: та же секунда или +1 с) — время блока чтения, как раньше: худшее из
+//! двух зависит от направления обмена, а состояние V2 в реестре одно (вопрос владельцу — docs/TASKS.md).
 //! Кто вызывает: проверка и загрузка пулов, котировка официального роутера, шлюз перед отправкой V5.
-//! Настройки: dex.factory, dex.quoter, для исполнения dex.router и dex.module_runtime_hashes.
+//! Настройки: dex.factory, dex.quoter, для исполнения dex.router и dex.module_runtime_hashes; dex.block_interval_ms
+//! [площадка DEX] (ctx_block.rs; у bsc_dex необязательна).
 use super::super::{
     ctx::Ctx,
     node::{call, rpc},
@@ -159,7 +163,33 @@ pub(super) async fn load(
 ) -> GatewayResult<Loaded> {
     let header: Header = rpc::call(ctx, "eth_getBlockByNumber", json!([block, false])).await?;
     let tag = json!({"blockHash":header.hash,"requireCanonical":true});
-    at(ctx, f, pool, tokens, &tag, header.timestamp).await
+    at(
+        ctx,
+        f,
+        pool,
+        tokens,
+        &tag,
+        trade_time(ctx, header.timestamp)?,
+    )
+    .await
+}
+
+/// Время, к которому проецируются резервы (getReserveAfterTwamm): виртуальные ордера исполняются до block.timestamp
+/// блока сделки (следующего за блоком чтения). Время однозначно (интервал блока кратен секунде) — время блока + сдвиг;
+/// возможны два (интервал меньше секунды) — время блока чтения (см. шапку). Принимает: окружение, время блока чтения.
+/// Возвращает: время проекции. Ошибки: как Ctx::next_block (NotConfigured — интервал блока сети не задан у площадки не
+/// bsc_dex); BadResponse — время не помещается в u64.
+pub(crate) fn trade_time(ctx: &Ctx, timestamp: U64) -> GatewayResult<U64> {
+    let nb = ctx.next_block()?;
+    if !nb.unique() {
+        return Ok(timestamp);
+    }
+    timestamp.checked_add(U64::from(nb.max_s)).ok_or_else(|| {
+        ctx.err(
+            ErrorCode::BadResponse,
+            "Fraxswap: время блока сделки не помещается в u64",
+        )
+    })
 }
 
 pub(crate) async fn at(

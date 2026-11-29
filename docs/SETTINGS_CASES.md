@@ -51,6 +51,7 @@
 | `dex.balancer_math` | расчёт: формула пулов Balancer V2 фабрик ключа — v1 или v2 (math/balancer_math.rs) | необязательная: не задана — v1, как раньше |
 | `dex.balancer_pool` | расчёт: вид пулов фабрики ключа Balancer V2 — composable stable, meta-stable, stable phantom, LBP, investment, managed, linear (pools/balancer_pool_type.rs, math/balancer_v2_more.rs) | необязательная: не задана — весовые / стейблсвап, как раньше |
 | `dex.balancer_stable_factory` | какие пулы Balancer берутся в расчёт (pools/verify_balancer.rs) | необязательная: Не задана — стейблсвап-пулы DEX не берутся (весовые — берутся) |
+| `dex.block_interval_ms` | аудит 28.11 | eth_dex `12000`, base_dex `200`, arb_dex `250` (по записям узлов), bsc_dex — не задавать | необязательная: у bsc_dex — как раньше (та же секунда или +1 с); у других сетей пулы, зависящие от времени блока сделки, не котируются (NotConfigured) | ещё не в релизе |
 | `dex.cl_tick_spacings` | какие пулы Slipstream находятся по фабрике (pools/factory_calls.rs) | необязательная: Не задана — Slipstream этой DEX по фабрике не ищется |
 | `dex.curve_plain_implementations` | какие пулы фабрики Curve 2021 допускаются (pools/verify_curve_plain.rs) | необязательная: не задана — пулы фабрики не берутся, только dex.stable_pools |
 | `dex.curve_ng_versions` | какие пулы Curve NG допускаются (pools/verify_curve_ng.rs) | без .optional(): ошибка «не задана»: Не задана или пуста — DEX не подключена |
@@ -850,6 +851,18 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** да — данные пулов из бинов для расчёта (pools/off_map_bins.rs).
 - **Связанные ключи:** dex.kind, dex.bin_depth_usd, dex.event_refresh_urgency, dex.min_pool_liquidity_usd.
 - **Статус:** в релизе 141619bc.
+
+### `dex.bin_depth_usd`
+
+- **Задача / решение:** решения 290 (Liquidity Book V2.1), 445 (v2.0); запись — аудит settle-pools-fix4, п. 1 и п. 8.
+- **Появилась:** 2026-10-26, коммит ac5a85f7d.
+- **Кейс:** пул из бинов (PancakeSwap Infinity Bin, Liquidity Book) держится в памяти не целиком, а полосой вокруг активного бина: каждая сторона читается, пока стоимость прочитанных бинов не достигнет порога (pools/load_bin.rs, load_lb_bins.rs, load_lb20_bins.rs). Стоимость — в **расчётной монете площадки**, точнее во встречном токене записи (Entry.usdt): расчётная монета площадки (USDT на BSC, USDC на Base) или промежуточная монета (решение 52, например WBNB — тогда порог в WBNB). Встречного токена в паре нет (граф DEX ↔ DEX) — оценки нет, стороны читаются до конца пула (аудит settle-pools-fix4 п. 1: раньше Infinity Bin делил стоимость в единицах token0 на decimals чужой монеты — на Base USDC 6 знаков против 18 у токена, ×10¹²).
+- **Где задаётся:** «Настройки», группа «DEX»; область — площадка DEX (bsc_dex, arb_dex …); каталог src/settings/catalog/dex.rs:465.
+- **Что ставить:** FIRST_RUN (docs/FIRST_RUN.md:364): у arb_dex — как у bsc_dex (решение 290), решение Тиграна; число — в расчётной монете площадки.
+- **Если не задана:** обязательная (без `.optional()`): загрузчик пула из бинов со встречным токеном в паре отказывает NotConfigured (src/venues/bsc_dex/pools/load_bin.rs:59, load_lb_bins.rs:41, load_lb20_bins.rs:49) — пул не загружается; у пары без встречного токена настройка не читается. Перечитывание решения 332 без неё не действует (pools/off_map_bins.rs:155 — Keep).
+- **Влияет на торговлю:** да — сколько бинов знает расчёт обмена и глубины (math/bin_swap.rs, math/lb_swap.rs, quote/depth_band.rs).
+- **Связанные ключи:** dex.bin_reread_left_pct, dex.multicall3.
+- **Статус:** в релизе (ключ с 2026-10-26); описание — ещё не в релизе (ветка claude/settle-pools-fix4).
 
 ### `dex.block_read_parallel_max`
 
@@ -2222,6 +2235,18 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** нет — журнал «память отстаёт» (check/quoter_block.rs).
 - **Связанные ключи:** в описании не названы.
 - **Статус:** в релизе 141619bc.
+
+### `dex.block_interval_ms`
+
+- **Задача / решение:** аудит 28.11.2026 (ветка claude/settle-blocktime): в расчётах пулов было зашито время блока BSC («следующий блок — та же секунда или +1 с»), а у Ethereum слот 12 с.
+- **Появилась:** 2026-11-28, ветка claude/settle-blocktime.
+- **Кейс:** расчёты, зависящие от времени блока сделки (следующего за блоком чтения), берут возможные времена следующего блока по интервалу блока сети: ⌊интервал/1000⌋ … ⌈интервал/1000⌉ с после блока чтения (меньше 1000 мс — та же секунда или +1 с). Это TWAMM Ekubo (состояние к каждому возможному времени, расчёт по худшему; quote/ekubo_trade_state.rs), комиссия Algebra V1 по оракулу у всех видов Proto::Algebra кроме Algebra V1.9 (наибольшая из возможных; pools/fusion_fee.rs ahead — у V1.9 по-прежнему dex.fusion_next_block_s), MEVCapture Ekubo и ветка «та же секунда» оракула Fluid (только при интервале меньше 1000; math/ekubo_mev.rs, math/fluid_check.rs), TWAMM Fraxswap (проекция резервов на время следующего блока, когда оно однозначно; pools/fraxswap.rs trade_time). Код: ctx_block.rs (Ctx::next_block), math/next_block.rs.
+- **Где задаётся:** «Настройки», группа «DEX» → карточка площадки DEX; область — площадка DEX (bsc_dex, arb_dex, base_dex, eth_dex); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** интервал блока сети в миллисекундах по записи своего узла. Ethereum — `12000` (слоты 12 с, ethereum.org/developers/docs/blocks/#block-time; запись eth: блоки 21036510 → 21036512 — 24 с). Base — `200` по записи: 431 999 блоков за 86 399 с (tests/data/first_run_dex_2026-11-26/baibai_volume_base.json, блоки 61 830 757 … 62 262 756), шаги timestamp соседних блоков 0 и 1 с (synth_oracle_base.json.gz). Arbitrum — меньше 1000: по записи 79 409 блоков за 20 769 с, ~262 мс (tests/data/arbitrum_ekubo_2026-11-21/core_logs.json). BSC — не задавать (прежнее поведение) или любое значение меньше 1000 — то же самое. Значение меньше 1000 даёт «та же секунда или +1 с»; кратное 1000 — одно время следующего блока. С 12000 TWAMM Ekubo считается к времени блока + 12 с: прочитанный горизонт dex.ekubo_twamm_horizon_s у eth_dex должен быть больше 12 с, иначе котировки нет с причиной «время за прочитанным горизонтом».
+- **Если не задана:** у площадки bsc_dex — прежнее поведение (та же секунда или +1 с). У площадок других сетей пулы, которым нужно время блока сделки (Ekubo с TWAMM или MEVCapture, Proto::Algebra не V1.9, Fluid с VERSION(), Fraxswap), не котируются: NotConfigured «не задан интервал блока сети площадки … (dex.block_interval_ms)».
+- **Влияет на торговлю:** да — котировка и комиссия перечисленных пулов, а без настройки на сетях не BSC — их отсутствие в котировках.
+- **Связанные ключи:** dex.fusion_next_block_s (Algebra V1.9, область DEX), dex.fusion_fee_horizon_s, dex.ekubo_twamm_horizon_s.
+- **Статус:** ещё не в релизе (ветка claude/settle-blocktime).
 
 ### `dex.fusion_fee_horizon_s`
 
@@ -3957,6 +3982,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Связанные ключи:** в описании не названы.
 - **Статус:** в релизе 141619bc.
 - **Изменение (решение 464, t238, 20.11.2026):** в режиме manual_auto порог n теперь и для статистики ПАРЫ площадок: у монеты переводов по паре меньше n, а у пары (все монеты, тот же откуда → куда) записанных переводов не меньше n — время в пути = среднее записанных переводов пары (core/transit_source.rs), иначе — profit.transit_manual_s + profit.transit_credit_s. Источник числа — строкой «Время в пути …» в хронологии сделки. Кейс: NUM Gate → DEX 20.11 — план 39 с из настроек, факт 58 с, по паре 123 перевода, среднее 49,1 с. Значение настройки менять не нужно.
+- **Изменение (аудит ядра Base/Ethereum, 28.11.2026, ветка claude/settle-core-fix2):** у монеты не сети по умолчанию (Asset.chain задана — Base, Ethereum) значение берётся из области площадки DEX этой сети (base_dex, eth_dex), если оно задано ровно там; не задано — из прежней области (площадка-источник, с откатом к системе). Кейс: перевод биржа → DEX Base брал значение биржи, подобранное по переводам BSC. Что ставить: для base_dex / eth_dex — своё значение по переводам этой сети; не задавать — поведение как раньше. Монеты BSC — без изменений (src/core/transit_scope.rs).
 
 ### `profit.transit_credit_s`
 
@@ -3969,6 +3995,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** да — расчёт: время зачисления (core/transit.rs).
 - **Связанные ключи:** profit.transit_manual_s.
 - **Статус:** в релизе 141619bc.
+- **Изменение (аудит ядра Base/Ethereum, 28.11.2026, ветка claude/settle-core-fix2):** у монеты не сети по умолчанию (Base, Ethereum) значение берётся из области площадки DEX этой сети (base_dex, eth_dex), если задано ровно там; не задано — из прежней области (площадка-получатель). Кейс: base_dex / eth_dex → bingx брали то же значение bingx, что подобрано по BSC. Что ставить: для base_dex / eth_dex — время зачисления переводов этой сети; не задавать — как раньше (src/core/transit_scope.rs).
 
 ### `profit.transit_manual_s`
 
@@ -3981,6 +4008,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** да — расчёт: время в пути (core/transit.rs).
 - **Связанные ключи:** profit.transit_credit_s.
 - **Статус:** в релизе 141619bc.
+- **Изменение (аудит ядра Base/Ethereum, 28.11.2026, ветка claude/settle-core-fix2):** у монеты не сети по умолчанию (Asset.chain задана — Base, Ethereum) значение берётся из области площадки DEX этой сети (base_dex, eth_dex), если оно задано ровно там; не задано — из прежней области (площадка-источник, с откатом к системе). Кейс: перевод биржа → DEX Base брал значение биржи, подобранное по переводам BSC. Что ставить: для base_dex / eth_dex — своё значение по переводам этой сети; не задавать — поведение как раньше. Монеты BSC — без изменений (src/core/transit_scope.rs).
 
 ### `profit.transit_mode`
 
@@ -3993,6 +4021,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** да — расчёт: способ времени в пути (core/transit.rs).
 - **Связанные ключи:** в описании не названы.
 - **Статус:** в релизе 141619bc.
+- **Изменение (аудит ядра Base/Ethereum, 28.11.2026, ветка claude/settle-core-fix2):** у монеты не сети по умолчанию (Asset.chain задана — Base, Ethereum) значение берётся из области площадки DEX этой сети (base_dex, eth_dex), если оно задано ровно там; не задано — из прежней области (площадка-источник, с откатом к системе). Кейс: перевод биржа → DEX Base брал значение биржи, подобранное по переводам BSC. Что ставить: для base_dex / eth_dex — своё значение по переводам этой сети; не задавать — поведение как раньше. Монеты BSC — без изменений (src/core/transit_scope.rs).
 
 ### `raw.book_frames`
 
@@ -6299,6 +6328,12 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Что ставить:** keccak256 полного runtime PairGenerator из канонического снимка Ethereum. Адаптер сверяет связь с фабрикой, код создания пары, адрес CREATE2, тип кривой, реестр и резервы.
 - **Если не задана:** Подключение этого типа рынка требует подтверждения кода генератора.
 
+
+### `dex.legacy_plugin_factory`
+
+- **Кейс:** живой бот 28.11.2026 — 5 пулов treble-spot@base «недостоверен». Запись узла Base 29.11.2026 (tests/data/base_treble_shapes_2026-11-29.json.gz): из 176 пулов фабрики Treble Spot 106 имеют плагин AlgebraBasePluginV1 (флаги 0xc1 / 0xc3), созданный фабрикой плагинов по умолчанию 0xf170…e293 — BasePluginV1Factory из официального списка контрактов TrebleSwap (docs.algebra.finance, Integral 1.2), а не реестром лимитных плагинов dex.plugin_factory. Код: src/venues/bsc_dex/pools/treble_spot_legacy.rs (configured, fee).
+- **Что ставить:** для `treble-spot` на Base одна строка `0xf170b16f27cf5bafe4bb95985c2bd029a718e293 0x7fc6c3a0828cb9fbde26425a03456a6ef30185c2c4c6dd2df04bb779e480effe` (адрес и keccak256 runtime фабрики, записи tests/data/base_treble_legacy_plugins_2026-11-29.json.gz и first_run_dex_2026-11-26/base_algebra_treble-spot.json.gz).
+- **Если не задана:** пулы Treble Spot с AlgebraBasePluginV1 не принимаются; причина в проверке пула — «задайте dex.legacy_plugin_factory». Пулы основной формы (0xd7) работают как раньше.
 
 ### `dex.plugin_runtime_hashes`
 

@@ -17,6 +17,7 @@ use alloy_primitives::U256;
 use rust_decimal::Decimal;
 
 use arb::core::types::PoolState;
+use arb::venues::bsc_dex::math::next_block::NextBlock;
 use arb::venues::bsc_dex::quote::depth_band::band_units;
 use arb::venues::bsc_dex::quote::pool_quote;
 
@@ -29,7 +30,7 @@ async fn aave_v3_sell_depth_matches_pool_usdt_balance() {
     let (e, p, bal) = aave_v3(&r);
     let aave = e.coin;
     let all = pool_quote::swap(&ctx, &e, aave, true, U256::from(u128::MAX)).unwrap();
-    let (band_buy, band_sell, _) = band_units(&e, Decimal::from(2)).unwrap();
+    let (band_buy, band_sell, _) = band_units(&e, Decimal::from(2), &Ok(NextBlock::BSC)).unwrap();
     eprintln!(
         "AAVE 0x8e3ecc0b… блок {}: USDT пула {} — продажа по всей карте {} USDT; ±2%: покупка {} / продажа {}",
         p["block"],
@@ -83,7 +84,7 @@ fn v2_band_depth_matches_pair_formula_both_orders() {
         let y = f(if coin0 { reserve1 } else { reserve0 });
         for pct in [1u32, 2, 10] {
             let b = pct as f64 / 100.0;
-            let (buy, sell, full) = band_units(&e, Decimal::from(pct)).unwrap();
+            let (buy, sell, full) = band_units(&e, Decimal::from(pct), &Ok(NextBlock::BSC)).unwrap();
             assert!(full);
             let want_sell = y * (1.0 - (1.0 - b).sqrt());
             // Без комиссии пары: чистый объём (решение Тиграна к решению 73).

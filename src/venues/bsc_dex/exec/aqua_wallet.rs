@@ -54,22 +54,32 @@ impl Terms {
     }
 }
 impl Proof {
+    /// Вызов цели (данные поручения). Пусто — поручение не кодируется (причина — wire); общий интерфейс данных
+    /// (market_call.rs, v2_wallet_sim.rs) ждёт Bytes. Ошибок нет.
     pub fn data(&self) -> Bytes {
+        self.wire().unwrap_or_default()
+    }
+    /// Вызов цели или причина, почему поручение не кодируется. Ошибки (текст): программа заявки не собирается из
+    /// сохранённых maker / hash / raw; срок не помещается в u64 или признаки taker не собираются (прямой вызов движка).
+    pub fn wire(&self) -> Result<Bytes, String> {
         let t = &self.terms;
-        let Some(order) = aqua::program(t.maker, t.hash, &t.raw) else {
-            return Bytes::new();
-        };
+        let order = aqua::program(t.maker, t.hash, &t.raw).ok_or_else(|| {
+            format!(
+                "программа заявки не собирается (maker {}, hash {})",
+                t.maker, t.hash
+            )
+        })?;
         if self.v5.is_some() {
-            return super::aqua_graph::data(self);
+            return Ok(super::aqua_graph::data(self));
         }
         if t.target == t.engine {
-            let Some(taker) = u64::try_from(self.deadline)
-                .ok()
-                .and_then(|deadline| aqua::traits(self.minimum, self.payer, deadline, t.first))
-            else {
-                return Bytes::new();
-            };
-            return ISwap::swapCall {
+            let deadline = u64::try_from(self.deadline)
+                .map_err(|_| format!("срок {} не помещается в u64", self.deadline))?;
+            let taker =
+                aqua::traits(self.minimum, self.payer, deadline, t.first).ok_or_else(|| {
+                    "признаки taker (минимум, плательщик, срок) не собираются".to_string()
+                })?;
+            return Ok(ISwap::swapCall {
                 order,
                 src: self.input,
                 dst: self.output,
@@ -77,9 +87,9 @@ impl Proof {
                 taker,
             }
             .abi_encode()
-            .into();
+            .into());
         }
-        IGuard::executeCall {
+        Ok(IGuard::executeCall {
             order,
             terms: IGuard::Limits {
                 input: self.input,
@@ -91,7 +101,7 @@ impl Proof {
             },
         }
         .abi_encode()
-        .into()
+        .into())
     }
     pub(super) fn signed(&self) -> signed_call::Erc20Call {
         signed_call::Erc20Call {

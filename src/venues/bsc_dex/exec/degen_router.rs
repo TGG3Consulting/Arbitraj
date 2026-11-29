@@ -33,19 +33,26 @@ pub(in crate::venues::bsc_dex) async fn checked(
 pub(super) fn gross(m: U256) -> Option<U256> {
     m.checked_add(m.checked_sub(U256::ONE)? / U256::from(99))
 }
-pub(super) fn data(p: &super::safeswap_wallet::Proof) -> Bytes {
-    let Some(cap) = gross(p.minimum) else {
-        return Bytes::new();
-    };
-    Router::swapExactTokensForTokensSupportingFeeOnTransferTokensCall {
-        amountIn: p.budget,
-        amountOutMin: cap,
-        path: vec![p.input, p.output],
-        to: p.payer,
-        deadline: p.deadline,
-    }
-    .abi_encode()
-    .into()
+/// Вызов роутера или причина, почему поручение не кодируется. Ошибки (текст): минимум 0 или gross(минимум)
+/// переполняет uint256.
+pub(super) fn wire(p: &super::safeswap_wallet::Proof) -> Result<Bytes, String> {
+    let cap = gross(p.minimum).ok_or_else(|| {
+        format!(
+            "минимум роутера из минимума кошелька {} не считается (0 или переполнение)",
+            p.minimum
+        )
+    })?;
+    Ok(
+        Router::swapExactTokensForTokensSupportingFeeOnTransferTokensCall {
+            amountIn: p.budget,
+            amountOutMin: cap,
+            path: vec![p.input, p.output],
+            to: p.payer,
+            deadline: p.deadline,
+        }
+        .abi_encode()
+        .into(),
+    )
 }
 #[cfg(test)]
 mod tests {

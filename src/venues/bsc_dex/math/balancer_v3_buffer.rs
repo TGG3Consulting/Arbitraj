@@ -44,32 +44,58 @@ fn preview(x: U256, at_ref: U256, reference: U256) -> Option<U256> {
 }
 
 /// Общая часть WRAP / UNWRAP с точным входом. Принимает: буфер, вход, превью опорной суммы в нужную сторону, предел
-/// выхода без внешнего вызова. Возвращает: выход. None — буферы на паузе, вход / выход меньше наименьшей суммы, сумма
-/// превью (вход − 1) больше опорной (оценка по одной точке не ограничена — шапка, «Точность»), выход больше остатка
-/// буфера, переполнение.
-fn exact_in(b: &V3Buffer, amount: U256, at_ref: U256, cap: U256) -> Option<U256> {
-    if b.paused || amount < b.min_wrap || amount.is_zero() {
-        return None;
+/// выхода без внешнего вызова. Возвращает: выход. Ошибки (текст причины): буферы на паузе, вход / выход меньше
+/// наименьшей суммы, сумма превью (вход − 1) больше опорной (оценка по одной точке не ограничена — шапка, «Точность»),
+/// выход больше остатка буфера, переполнение.
+fn exact_in(b: &V3Buffer, amount: U256, at_ref: U256, cap: U256) -> Result<U256, &'static str> {
+    if b.paused {
+        return Err("буфер ERC4626: буферы хранилища на паузе");
+    }
+    if amount < b.min_wrap || amount.is_zero() {
+        return Err("буфер ERC4626: вход меньше наименьшей суммы хранилища (getMinimumWrapAmount)");
     }
     // L1217 / L1338: preview(amountGiven − 1) − 1 (проверяемое вычитание: превью 0 — откат хранилища).
     let one = U256::from(1u8);
     let x = amount - one;
     if x > b.reference {
-        return None;
+        return Err(
+            "буфер ERC4626: сумма больше опорной суммы превью dex.bv3_buffer_preview_raw — оценка превью по одной \
+             точке для неё не ограничена, котировки нет (увеличьте опорную сумму)",
+        );
     }
-    let out = preview(x, at_ref, b.reference)?.checked_sub(one)?;
+    let out = preview(x, at_ref, b.reference)
+        .and_then(|p| p.checked_sub(one))
+        .ok_or("буфер ERC4626: превью обёртки 0 или переполнение (откат хранилища)")?;
     // L1186: выход меньше наименьшей суммы — откат; L1235 / L1356: выход больше остатка буфера — внешний вызов обёртки.
-    (out >= b.min_wrap && !out.is_zero() && out <= cap).then_some(out)
+    if out < b.min_wrap || out.is_zero() {
+        return Err("буфер ERC4626: выход меньше наименьшей суммы хранилища");
+    }
+    if out > cap {
+        return Err(
+            "буфер ERC4626: выход больше остатка буфера — хранилище позвало бы обёртку, расчёт не задан",
+        );
+    }
+    Ok(out)
 }
 
 /// WRAP с точным входом: базовый токен → обёртка. Принимает: буфер, вход базового токена (сырые единицы). Возвращает:
-/// выход обёртки. None — как exact_in.
-pub fn wrap(b: &V3Buffer, amount: U256) -> Option<U256> {
+/// выход обёртки. Ошибки: причина — как exact_in.
+pub fn wrap_why(b: &V3Buffer, amount: U256) -> Result<U256, &'static str> {
     exact_in(b, amount, b.deposit, b.wrapped_bal)
 }
 
 /// UNWRAP с точным входом: обёртка → базовый токен. Принимает: буфер, вход обёртки. Возвращает: выход базового токена.
-/// None — как exact_in.
-pub fn unwrap(b: &V3Buffer, amount: U256) -> Option<U256> {
+/// Ошибки: причина — как exact_in.
+pub fn unwrap_why(b: &V3Buffer, amount: U256) -> Result<U256, &'static str> {
     exact_in(b, amount, b.redeem, b.underlying_bal)
+}
+
+/// WRAP без причины (для расчёта на Option). None — как wrap_why.
+pub fn wrap(b: &V3Buffer, amount: U256) -> Option<U256> {
+    wrap_why(b, amount).ok()
+}
+
+/// UNWRAP без причины. None — как unwrap_why.
+pub fn unwrap(b: &V3Buffer, amount: U256) -> Option<U256> {
+    unwrap_why(b, amount).ok()
 }

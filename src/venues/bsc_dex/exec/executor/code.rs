@@ -123,7 +123,7 @@ impl Version {
         }
     }
 
-    /// Есть ли executeNative (решение 272): у v2 и v3. Ошибок нет.
+    /// Есть ли executeNative (решение 272): у v2 и всех следующих (v3, v4, v5 — надмножества, решение 395). Ошибок нет.
     pub fn native(self) -> bool {
         self >= Version::V2
     }

@@ -149,7 +149,13 @@ pub(super) async fn path_plan(
     let deadline = U256::from(
         h.timestamp
             .to::<u64>()
-            .saturating_add(ctx.int("dex.deadline_s")?),
+            .checked_add(ctx.int("dex.deadline_s")?)
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Carbon: срок — переполнение время блока + dex.deadline_s",
+                )
+            })?,
     );
     let mut c = Call::new(&market, o.token_in, &plan, cap, deadline).ok_or_else(|| fail(ctx))?;
     bound(ctx, &s.entry, &mut c, h, module.is_some()).await?;
@@ -261,7 +267,13 @@ pub(super) async fn adjust(
         let deadline = U256::from(
             head.timestamp
                 .to::<u64>()
-                .saturating_add(ctx.int("dex.deadline_s")?),
+                .checked_add(ctx.int("dex.deadline_s")?)
+                .ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::NoRoute,
+                        "Carbon: срок — переполнение время блока + dex.deadline_s",
+                    )
+                })?,
         );
         let mut c = Call::new(&fresh, h.token_in, &plan, 1, deadline).ok_or_else(|| fail(ctx))?;
         bound(ctx, &h.entry, &mut c, head, true).await?;

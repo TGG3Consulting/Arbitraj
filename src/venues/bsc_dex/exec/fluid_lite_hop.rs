@@ -103,7 +103,8 @@ impl Route {
         }
         self.flows(p, logs)?;
         let endpoint = |asset: Address| {
-            if asset == Address::repeat_byte(0xee) {
+            // Метка нативной монеты 0xEeee… (stable_native.rs; то же значение — NATIVE_TOKEN Fluid, abi_fluid.rs).
+            if asset == crate::venues::bsc_dex::pools::stable_native::NATIVE {
                 p.terms.target
             } else {
                 p.terms.dex

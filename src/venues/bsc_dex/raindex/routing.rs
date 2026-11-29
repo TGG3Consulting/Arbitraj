@@ -3,7 +3,7 @@ use super::{payment::Payment, *};
 use crate::{
     core::types::{Asset, Cost, CostKind, DexRoute, Quote, RouteMode, Side},
     gateway::quote_stage,
-    venues::bsc_dex::{exec, gas_ticker, hashflow, num, quote::direct, send},
+    venues::bsc_dex::{exec, gas_ticker, hashflow, num, quote::direct, rfq_skip, send},
 };
 use alloy_primitives::keccak256;
 use chrono::Utc;
@@ -35,7 +35,11 @@ impl Ticket {
 }
 /// В денежном круге у книги один журналируемый своп. Остальные источники RFQ остаются самостоятельными.
 pub(super) fn mode(mixed: bool, id: Option<B256>) -> RouteMode {
-    if mixed { RouteMode::RaindexSettlement(id) } else { RouteMode::Raindex(id) }
+    if mixed {
+        RouteMode::RaindexSettlement(id)
+    } else {
+        RouteMode::Raindex(id)
+    }
 }
 pub(in crate::venues::bsc_dex) fn mixed_ticket(route: &DexRoute) -> Option<B256> {
     match route.mode {
@@ -119,6 +123,7 @@ pub(in crate::venues::bsc_dex) async fn consider(
         None
     };
     let Ok(ms) = ctx.int("raindex.quote_timeout_ms") else {
+        rfq_skip::note(p, LABEL, "не задана raindex.quote_timeout_ms");
         return old;
     };
     let end = tokio::time::Instant::now() + Duration::from_millis(ms);
@@ -161,11 +166,23 @@ async fn candidate(
 ) -> Option<(Quote, Option<Ticket>, Decimal)> {
     let ctx = &p.ctx;
     let generation = ctx.settings.generation();
-    p.lag.check(ctx).ok()?;
+    // Аудит RFQ п.13: отказы — причина событием rfq_skip, а не молчаливый None.
+    let skip = |why: &str| rfq_skip::note(p, LABEL, why);
+    if p.lag.check(ctx).is_err() {
+        skip("узел отстаёт от сети (проверка отставания головы)");
+        return None;
+    }
     let mut pricing = p.quoting();
-    direct::taxes(&pricing, a).ok()?;
+    if direct::taxes(&pricing, a).is_err() {
+        skip(&format!("налог токена {} не измерен", a.ticker));
+        return None;
+    }
     let leg = &row.leg;
-    let age = Duration::from_millis(ctx.int("raindex.max_age_ms").ok()?);
+    let Ok(age) = ctx.int("raindex.max_age_ms") else {
+        skip("не задана raindex.max_age_ms");
+        return None;
+    };
+    let age = Duration::from_millis(age);
     let funds = p
         .raindex
         .funds
@@ -174,7 +191,10 @@ async fn candidate(
         return None;
     }
     let buy = s == Side::Buy;
-    let oi = p.tokens.decimals_known(leg.pair().1)?;
+    let Some(oi) = p.tokens.decimals_known(leg.pair().1) else {
+        skip(&format!("decimals токена {} ещё не известны", leg.pair().1));
+        return None;
+    };
     let decs = if buy {
         (oi, funds.decimals)
     } else {
@@ -190,20 +210,36 @@ async fn candidate(
     if num::to_decimal(wanted, decs.0)? != qty {
         return None;
     }
-    let gas_cap = ctx.dec("raindex.gas_budget_native").ok()?;
-    let channels = send::select(ctx, &p.stats).ok()?;
+    let Some(gas_cap) = ctx
+        .dec("raindex.gas_budget_native")
+        .ok()
+        .filter(|g| *g > Decimal::ZERO)
+    else {
+        skip("не задана raindex.gas_budget_native (> 0)");
+        return None;
+    };
+    let Ok(channels) = send::select(ctx, &p.stats) else {
+        skip("нет готового канала отправки");
+        return None;
+    };
     if quote_stage::settlement()
         && (channels.is_empty()
             || channels
                 .iter()
                 .any(|r| r.method != crate::core::types::SendMethod::Single))
     {
+        skip("денежный шаг требует одиночного канала отправки");
         return None;
     }
-    if gas_cap <= Decimal::ZERO
-        || funds.native < num::to_units(gas_cap, 18)?
-        || send::tip(&channels).is_some()
-    {
+    if funds.native < num::to_units(gas_cap, 18)? {
+        skip(&format!(
+            "на кошельке {} меньше raindex.gas_budget_native нативной монеты на газ",
+            funds.who
+        ));
+        return None;
+    }
+    if send::tip(&channels).is_some() {
+        skip("канал-бандл с чаевыми (send::tip): оплата заявки в бандле не поддерживается");
         return None;
     }
     let mut gas = gas_cap;
@@ -251,9 +287,11 @@ async fn candidate(
     } else {
         funds.spend
     };
-    if budget > limit
-        || !legacy::budget_allowed(leg.p, row.max_budget, budget)
-    {
+    if budget > limit {
+        skip(&funds.short(budget, leg.pair().0, leg.target()));
+        return None;
+    }
+    if !legacy::budget_allowed(leg.p, row.max_budget, budget) {
         return None;
     }
     let cash = if let Some(h) = head {
@@ -279,7 +317,10 @@ async fn candidate(
             (low, budget, if buy { wanted } else { U256::ONE }),
             middle,
         );
-        let (spent, received, gas_used) = payment.measure(ctx, h, expiry).await.ok()?;
+        let Ok((spent, received, gas_used)) = payment.measure(ctx, h, expiry).await else {
+            skip("замер оплаты ордера на последнем блоке не прошёл");
+            return None;
+        };
         if buy && received != wanted {
             return None;
         }
@@ -293,7 +334,11 @@ async fn candidate(
                 .wei(),
             18,
         )?;
-        if gas > gas_cap || !timely(expiry) {
+        if gas > gas_cap {
+            skip("газ ордера выше raindex.gas_budget_native");
+            return None;
+        }
+        if !timely(expiry) {
             return None;
         }
         units = gas_used;

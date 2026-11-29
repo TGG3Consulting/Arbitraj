@@ -1,5 +1,9 @@
 //! Готовит оплачиваемую котировку выбранного слота с полной стоимостью газа до подписи.
-use super::super::{gas_ticker, num, parts::Parts, send::tx};
+use super::super::{
+    gas_ticker, num,
+    parts::Parts,
+    send::{tx, tx_1559},
+};
 use super::{
     indicative::Candidate,
     routing::Prepared,
@@ -77,8 +81,12 @@ pub(super) async fn firm(p: &Parts, c: Candidate) -> Option<(Prepared, Quote)> {
         return None;
     }
     quote.avg_price = gross.checked_div(quote.qty)?;
-    // До подписания допускаем стоимость газа вплоть до потолка типа 2; отдельного перевода чаевых нет.
-    let cost = num::to_decimal(U256::from(fees.max_fee).checked_mul(U256::from(gas))?, 18)?;
+    // Аудит RFQ п.6: стоимость газа в сравнении с пулами — по цене, которую транзакция заплатит (EIP-1559:
+    // min(max_fee, base + чаевые), send/tx_1559.rs effective_price — та же база base + tip, что у Epsilon через
+    // cycle_gas::priced), а не по потолку max_fee: потолок завышал газ Fermi против AMM. Потолок max_fee остаётся
+    // только для резерва выше (reserve против fermi.gas_budget_native) и capital(). Отдельного перевода чаевых нет.
+    let price = tx_1559::effective_price(base, fees)?;
+    let cost = num::to_decimal(price.checked_mul(U256::from(gas))?, 18)?;
     quote.costs = vec![Cost::new(
         CostKind::Gas,
         cost,

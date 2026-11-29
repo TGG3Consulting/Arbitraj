@@ -14,5 +14,9 @@ pub(super) fn enabled(ctx: &Ctx) -> bool {
 pub(super) fn current(until: u64) -> bool {
     chrono::Utc::now().timestamp().unsigned_abs() < until
 }
+/// Что делает: срок в миллисекундах ещё не наступил. Принимает: срок, мс Unix. Возвращает: true — свежая. Ошибок нет.
+pub(super) fn current_ms(until_ms: u64) -> bool {
+    chrono::Utc::now().timestamp_millis().unsigned_abs() < until_ms
+}
 #[cfg(test)]
 mod tests;

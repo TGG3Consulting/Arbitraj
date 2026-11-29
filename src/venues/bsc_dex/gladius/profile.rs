@@ -19,46 +19,70 @@ pub(crate) struct Profile {
 }
 impl Profile {
     pub(super) fn read(ctx: &Ctx) -> Option<Self> {
-        let chain = ctx.chain_id()?;
+        Self::why(ctx).ok()
+    }
+    /// Что делает: читает gladius.roles площадки: строка network и ровно четыре роли reactor, implementation,
+    /// quoter, module (адрес и keccak256 runtime). Возвращает: профиль; Err — первая невыполненная причина
+    /// (для события rfq_skip). Ошибок кроме Err нет.
+    pub(super) fn why(ctx: &Ctx) -> Result<Self, String> {
+        let chain = ctx.chain_id().ok_or("у площадки не задана сеть")?;
         let rows = ctx
             .settings
-            .get_exact("gladius.roles", &Scope::Venue(ctx.place.id.to_string()))?;
+            .get_exact("gladius.roles", &Scope::Venue(ctx.place.id.to_string()))
+            .ok_or("не задана gladius.roles")?;
         let mut entries = std::collections::BTreeMap::new();
         let mut accepted = None;
-        for row in rows.as_array()? {
-            let mut words = row.as_str()?.split_whitespace();
-            let key = words.next()?;
-            let val = words.next()?;
+        for row in rows.as_array().ok_or("gladius.roles — не список строк")? {
+            let line = row.as_str().ok_or("gladius.roles: строка не текст")?;
+            let mut words = line.split_whitespace();
+            let (Some(key), Some(val)) = (words.next(), words.next()) else {
+                return Err(format!("gladius.roles: неполная строка «{line}»"));
+            };
             if key == "network" {
-                if accepted.replace(val.parse::<u64>().ok()?).is_some() {
-                    return None;
+                let n = val
+                    .parse::<u64>()
+                    .map_err(|_| format!("gladius.roles: сеть «{val}» не число"))?;
+                if accepted.replace(n).is_some() {
+                    return Err("gladius.roles: строка network повторяется".into());
                 }
             } else {
-                let role = Role {
-                    address: val.parse().ok()?,
-                    hash: words.next()?.parse().ok()?,
-                };
-                if role.address.is_zero()
-                    || role.hash.is_zero()
-                    || entries.insert(key, role).is_some()
-                {
-                    return None;
+                let role = (|| {
+                    Some(Role {
+                        address: val.parse().ok()?,
+                        hash: words.next()?.parse().ok()?,
+                    })
+                })()
+                .filter(|r| !r.address.is_zero() && !r.hash.is_zero())
+                .ok_or_else(|| format!("gladius.roles: у роли {key} нет адреса и хеша кода"))?;
+                if entries.insert(key, role).is_some() {
+                    return Err(format!("gladius.roles: роль {key} повторяется"));
                 }
             }
             if words.next().is_some() {
-                return None;
+                return Err(format!("gladius.roles: лишние слова в строке «{line}»"));
             }
         }
-        if accepted != Some(chain) || entries.len() != 4 {
-            return None;
+        if accepted != Some(chain) {
+            return Err(format!(
+                "gladius.roles: network не равна сети площадки {chain}"
+            ));
         }
-        Some(Self {
+        let mut take = |k: &str| {
+            entries.remove(k).ok_or_else(|| {
+                format!("gladius.roles: нет роли {k} (нужны reactor, implementation, quoter, module — module это свой размещённый GladiusInventory)")
+            })
+        };
+        let profile = Self {
             chain,
-            reactor: entries.remove("reactor")?,
-            implementation: entries.remove("implementation")?,
-            quoter: entries.remove("quoter")?,
-            module: entries.remove("module")?,
-        })
+            reactor: take("reactor")?,
+            implementation: take("implementation")?,
+            quoter: take("quoter")?,
+            module: take("module")?,
+        };
+        if let Some(extra) = entries.keys().next() {
+            return Err(format!("gladius.roles: неизвестная роль {extra}"));
+        }
+        Ok(profile)
     }
     pub(super) async fn verify(&self, ctx: &Ctx, h: white_state::Head) -> GatewayResult<()> {
         let tag = h.selector();

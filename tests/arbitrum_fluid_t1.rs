@@ -125,7 +125,9 @@ fn math_matches_pool_and_resolver_on_record() {
             let v = dec::<R::estimateSwapInCall>(&r);
             res_checked += 1;
             // Резолвер отвечает 0 и при откате, и при нулевом выходе — у нас оба случая «нет выхода».
-            let ours = fluid_check::quote_in(&s, dir0, amt).filter(|x| !x.is_zero());
+            let ours = fluid_check::quote_in(&s, dir0, amt, true)
+                .ok()
+                .filter(|x| !x.is_zero());
             if ours == (!v.is_zero()).then_some(v) {
                 res_same += 1;
             } else {

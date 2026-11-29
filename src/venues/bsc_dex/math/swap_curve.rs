@@ -7,7 +7,8 @@
 //! Охват фазы A: PLAIN StableSwap с РАВНЫМИ rate-множителями (RATES[k] = PRECISION, все монеты 18 знаков) → xp =
 //! balances, а умножения `· rates[i]/PRECISION` на входе и `· PRECISION/rates[j]` на выходе — тождественны. Разные
 //! decimals/rates и meta-пулы — фаза B. `amp` — A С ПРЕФАКТОРОМ A_PRECISION (как `self._A()` контракта = A·100).
-//! Кто вызывает: quote/pool_quote.rs (через семейство Curve, фаза B); тесты (tests/bsc_dex_curve_math.rs).
+//! Кто вызывает: только тесты (tests/bsc_dex_curve_math.rs) — охват 18/18 знаков, в работе не используется (рабочий
+//! расчёт StableSwap — math/stableswap_v1.rs, stableswap_exchange.rs).
 //! От чего зависит: math/curve_math.rs. Настройки: нет (balances, A, fee — с контракта пула в фазе B).
 //!
 //! Источники (официальные, решение 23): curvefi/curve-contract (HEAD 574f44027d089de0eac765f5a74ea5ae96aba968),

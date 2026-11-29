@@ -255,7 +255,7 @@ impl Book {
         // токена или порог/гистерезис; иначе — расчёт (решение 301 б: неудача на том же UnitsKey — та же причина).
         let units = match memo {
             Some(u) => u,
-            None => self.units(e, uk, recomputed)?,
+            None => self.units(e, uk, recomputed, &ctx.next_block().map_err(|e| e.message))?,
         };
         // Ревью №1: признак `recomputed` (R замера 301 д) — как до решения 307: только расчёт кривой (depth_units.rs);
         // перевод в USD по новому курсу при кривой из памяти пересчётом не считается.

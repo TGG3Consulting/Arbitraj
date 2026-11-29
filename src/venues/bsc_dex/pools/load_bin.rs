@@ -1,11 +1,13 @@
 //! Файл: venues/bsc_dex/pools/load_bin.rs
 //! Что делает: чтение состояния пула Infinity Bin на заданном блоке: slot0 (активный бин, комиссии) и резервы
 //! непустых бинов в обе стороны от активного, пока стоимость прочитанных бинов в каждой стороне не достигнет
-//! dex.bin_depth_usd (или бины не кончатся). Плюс отдельные бины (bin, many — бины событий читает settle_read.rs вместе
+//! dex.bin_depth_usd (или бины не кончатся); встречного токена записи нет в паре (Depth = None, промежуточная монета) —
+//! стороны читаются до конца пула, как у LB (load_lb_bins.rs). Плюс отдельные бины (bin, many — бины событий читает settle_read.rs вместе
 //! с активным бином, решение 357).
 //! Кто вызывает: pools/load.rs, pools/events_bin.rs.
 //! От чего зависит: ctx.rs, node/call.rs, pools/abi_v4.rs, bins.rs, math/bin_price.rs, tokens.rs, num.rs.
-//! Настройки: dex.bin_depth_usd [bsc_dex].
+//! Настройки: dex.bin_depth_usd [площадка DEX] — порог во встречном токене пары приходит в Depth.limit (bin_depth.rs:
+//! перевод из расчётной монеты по курсу, аудит pools g–o, п. 3).
 //!
 //! getSlot0, getBin, getNextNonEmptyBin — IBinPoolManager.sol#L137-L167 (infinity-core 3c5ef1be).
 //! Направление поиска — по коду, не по комментарию интерфейса: getNextNonEmptyBin(swapForY = true) вызывает
@@ -35,26 +37,29 @@ use super::super::num;
 use super::abi_v4::IInfinityBin;
 use super::bins::{BinMap, NONE_ABOVE, NONE_BELOW};
 
-/// Что нужно для оценки стоимости бина в USDT.
+/// Что нужно для оценки стоимости бина во встречном токене пары записи (Entry.usdt: расчётная монета или промежуточная).
 pub struct Depth {
-    /// USDT — это Y (currency1); иначе X.
+    /// Встречный токен — это Y (currency1); иначе X.
     pub usdt_is_y: bool,
-    /// decimals USDT.
+    /// decimals встречного токена.
     pub usdt_decimals: u8,
+    /// Порог dex.bin_depth_usd во встречном токене (bin_depth.rs limit / known).
+    pub limit: Decimal,
 }
 
 /// Состояние и резервы бинов.
-/// Принимает: менеджер, PoolId, binStep, оценку стоимости, блок.
-/// Ошибки: NotConfigured (dex.bin_depth_usd), узел, ответ не по ABI.
+/// Принимает: менеджер, PoolId, binStep, оценку стоимости (None — встречного токена нет в паре, стороны до конца пула),
+/// блок. Ошибки: узел, ответ не по ABI (порог — Depth.limit, его ошибки — у bin_depth.rs).
 pub async fn load(
     ctx: &Ctx,
     manager: alloy_primitives::Address,
     id: B256,
     step: u32,
-    depth: &Depth,
+    depth: Option<&Depth>,
     tag: &str,
 ) -> GatewayResult<(PoolState, BinMap)> {
-    let limit = ctx.dec("dex.bin_depth_usd")?;
+    // Порог во встречном токене — Depth.limit (bin_depth.rs, аудит pools g–o, п. 3); None — стороны до конца пула.
+    let limit = depth.map(|d| d.limit);
     let s = call::view(ctx, manager, &IInfinityBin::getSlot0Call { id }, tag).await?;
     let active: u32 = s.activeId.to();
     let at = Walk {
@@ -103,8 +108,9 @@ struct Walk<'a> {
     manager: alloy_primitives::Address,
     id: B256,
     step: u32,
-    depth: &'a Depth,
-    limit: Decimal,
+    /// None — встречного токена нет в паре: оценки нет, сторона до конца пула.
+    depth: Option<&'a Depth>,
+    limit: Option<Decimal>,
     tag: &'a str,
 }
 
@@ -119,7 +125,7 @@ async fn next_bin(w: &Walk<'_>, from: u32, down: bool) -> GatewayResult<u32> {
 }
 
 /// Одна сторона полосы от активного бина: непустые бины по порядку, пока их стоимость не достигнет dex.bin_depth_usd
-/// (или бины не кончатся). Принимает: обход, активный бин, сторону (true — вниз). Возвращает: (бины с резервами,
+/// (или бины не кончатся; без оценки — до конца пула). Принимает: обход, активный бин, сторону (true — вниз). Возвращает: (бины с резервами,
 /// край: Some — последний прочитанный бин, остановка по стоимости; None — дальше бинов нет, сторона до конца пула).
 /// Ошибки: узел, ответ не по ABI, стоимость бина не считается (usdt_value).
 async fn side(w: &Walk<'_>, active: u32, down: bool) -> GatewayResult<Side> {
@@ -137,9 +143,11 @@ async fn side(w: &Walk<'_>, active: u32, down: bool) -> GatewayResult<Side> {
         )
         .await?;
         out.push((next, b));
-        value += usdt_value(w.ctx, b.0, b.1, next, w.step, w.depth)?;
-        if value >= w.limit {
-            return Ok((out, Some(next)));
+        if let (Some(d), Some(l)) = (w.depth, w.limit) {
+            value += usdt_value(w.ctx, b.0, b.1, next, w.step, d)?;
+            if value >= l {
+                return Ok((out, Some(next)));
+            }
         }
         next = after;
     }

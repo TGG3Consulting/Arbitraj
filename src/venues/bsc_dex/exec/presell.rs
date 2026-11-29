@@ -163,14 +163,19 @@ pub async fn run(q: &Quoting, req: TradeRequest) -> GatewayResult<PresellOutcome
         }
         return Err(ctx.err(ErrorCode::NoRoute, why));
     }
-    let got = sim
-        .out
-        .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "выход USDT симуляции не прочитан"))?;
+    let got = sim.out.ok_or_else(|| {
+        let unit = super::super::place_label::quote(ctx);
+        ctx.err(
+            ErrorCode::BadResponse,
+            format!("выход {unit} симуляции не прочитан"),
+        )
+    })?;
     let out = dec(got)?;
     if out < min_sum {
         let why = format!(
-            "симуляция продажи до покупки: выход {} USDT меньше минимума; {}",
+            "симуляция продажи до покупки: выход {} {} меньше минимума; {}",
             out.round_dp(6),
+            super::super::place_label::quote(ctx),
             tail()
         );
         return Err(ctx.err(ErrorCode::NoRoute, why));

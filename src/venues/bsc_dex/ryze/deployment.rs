@@ -35,38 +35,62 @@ pub struct Config {
 
 impl Config {
     pub fn read(ctx: &Ctx) -> Option<Self> {
+        Self::why(ctx).ok()
+    }
+    /// Что делает: читает размещение Ryze из настроек площадки. Возвращает: Config; Err — первая невыполненная
+    /// причина (аудит RFQ п.17: раньше любой отказ молча возвращал котировку пулов). Ошибок кроме Err нет.
+    pub fn why(ctx: &Ctx) -> Result<Self, String> {
         if ctx.chain_id() != Some(super::CHAIN_ID) || !ctx.flag("ryze.trading").unwrap_or(false) {
-            return None;
+            return Err("Ryze выключен (ryze.trading) или площадка не в сети Ryze".into());
         }
-        super::budget::limit(ctx)?;
+        super::budget::limit(ctx).ok_or("не задана ryze.relayer_requests_per_minute (> 0)")?;
         let generation = ctx.settings.generation();
-        let addr = |k| ctx.addr(k).ok().filter(|a| !a.is_zero());
-        let hash = |k| {
-            ctx.text(k)
-                .ok()?
-                .trim()
-                .parse::<B256>()
+        let addr = |k: &str| {
+            ctx.addr(k)
                 .ok()
+                .filter(|a| !a.is_zero())
+                .ok_or_else(|| format!("не задана {k}"))
+        };
+        let hash = |k: &str| {
+            ctx.text(k)
+                .ok()
+                .and_then(|t| t.trim().parse::<B256>().ok())
                 .filter(|h| !h.is_zero())
+                .ok_or_else(|| format!("не задана или неверна {k} (32-байтный хеш)"))
         };
         let pools: Vec<Address> = ctx
             .settings
             .list("ryze.pools", ctx.at())
-            .ok()?
-            .iter()
-            .map(|s| s.trim().parse().ok())
-            .collect::<Option<_>>()?;
+            .ok()
+            .and_then(|l| {
+                l.iter()
+                    .map(|s| s.trim().parse().ok())
+                    .collect::<Option<_>>()
+            })
+            .ok_or("не задана или неверна ryze.pools")?;
         let tokens = ctx
             .settings
             .list("ryze.token_bindings", ctx.at())
-            .ok()?
-            .iter()
-            .map(|s| super::tokens::Token::parse(s))
-            .collect::<Option<Vec<_>>>()?;
-        let api = ctx.text("ryze.quote_url").ok()?;
-        let relayer = ctx.text("ryze.relayer_url").ok()?;
-        let router_origin = http::endpoint(&api, "quote")?.origin().ascii_serialization();
-        http::endpoint(&relayer, "intents/submit")?;
+            .ok()
+            .and_then(|l| {
+                l.iter()
+                    .map(|s| super::tokens::Token::parse(s))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .ok_or("не задана или неверна ryze.token_bindings")?;
+        let api = ctx
+            .text("ryze.quote_url")
+            .map_err(|_| "не задана ryze.quote_url")?;
+        let relayer = ctx
+            .text("ryze.relayer_url")
+            .map_err(|_| "не задана ryze.relayer_url")?;
+        let router_origin = http::endpoint(&api, "quote")
+            .ok_or("ryze.quote_url — не HTTPS адрес API")?
+            .origin()
+            .ascii_serialization();
+        http::endpoint(&relayer, "intents/submit")
+            .ok_or("ryze.relayer_url — не HTTPS адрес API")?;
+        let int = |k: &str| ctx.int(k).map_err(|_| format!("не задана {k}"));
         let c = Self {
             router: addr("ryze.router")?,
             router_hash: hash("ryze.router_runtime_hash")?,
@@ -78,9 +102,11 @@ impl Config {
             api,
             router_origin,
             relayer,
-            max_age_ms: ctx.int("ryze.quote_age_ms").ok()?,
-            validity: ctx.int("ryze.validity_sec").ok()?,
-            slippage: ctx.int("ryze.slippage_bps").ok()?.try_into().ok()?,
+            max_age_ms: int("ryze.quote_age_ms")?,
+            validity: int("ryze.validity_sec")?,
+            slippage: int("ryze.slippage_bps")?
+                .try_into()
+                .map_err(|_| "ryze.slippage_bps вне диапазона")?,
         };
         (generation == ctx.settings.generation()
             && c.router != c.factory
@@ -97,6 +123,9 @@ impl Config {
             && c.max_age_ms > 0
             && c.validity > 0)
             .then_some(c)
+            .ok_or_else(|| {
+                "размещение Ryze не согласовано: router = factory, повтор токена или пула, пустые списки, slippage ≥ 10000 или нулевые сроки".into()
+            })
     }
 
     pub async fn verify(

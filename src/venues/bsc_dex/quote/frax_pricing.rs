@@ -31,7 +31,7 @@ pub(crate) async fn refresh(ctx: &Ctx, e: &mut Entry, h: Head) -> GatewayResult<
         e.pool.reference.address(),
         (e.pool.token0, e.pool.token1),
         &h.selector(),
-        h.timestamp,
+        fraxswap::trade_time(ctx, h.timestamp)?,
     )
     .await?;
     e.pool.state = data.state;

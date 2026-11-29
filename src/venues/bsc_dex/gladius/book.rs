@@ -10,7 +10,7 @@ use crate::{
         events::{MarketEvent, SourceId},
         market_http,
     },
-    venues::bsc_dex::hashflow::availability,
+    venues::bsc_dex::{hashflow::availability, rfq_skip},
 };
 use serde_json::Value;
 use std::{
@@ -163,14 +163,28 @@ pub(in crate::venues::bsc_dex) async fn run(p: Parts, out: mpsc::Sender<MarketEv
     let mut changes = p.ctx.settings.subscribe();
     loop {
         let generation = p.ctx.settings.generation();
-        let config = || {
-            Some((
-                Profile::read(&p.ctx)?,
-                p.ctx.int("gladius.max_age_ms").ok()?.max(1),
-                p.tokens.usdt(&p.ctx).ok()?,
+        // Аудит RFQ 28.11: при включённом источнике первая невыполненная причина — событием rfq_skip, а не молча
+        // пустая книга (раньше без роли module книга очищалась без объяснения).
+        let config = || -> Result<_, String> {
+            Ok((
+                Profile::why(&p.ctx)?,
+                p.ctx
+                    .int("gladius.max_age_ms")
+                    .map_err(|_| "не задана gladius.max_age_ms".to_string())?
+                    .max(1),
+                p.tokens
+                    .usdt(&p.ctx)
+                    .map_err(|e| format!("нет расчётной монеты площадки: {}", e.message))?,
             ))
         };
-        let Some((profile, ms, quote)) = enabled(&p.ctx).then(config).flatten() else {
+        let ready = if enabled(&p.ctx) {
+            config()
+                .inspect_err(|reason| rfq_skip::note(&p, LABEL, reason))
+                .ok()
+        } else {
+            None
+        };
+        let Some((profile, ms, quote)) = ready else {
             clear(&p, &out).await;
             if matches!(
                 changes.recv().await,

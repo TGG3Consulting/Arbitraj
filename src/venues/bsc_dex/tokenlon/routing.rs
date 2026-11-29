@@ -52,78 +52,94 @@ pub(in crate::venues::bsc_dex) use competition::compete;
 
 type Offer=(Quote,Option<Ticket>);
 
-async fn candidate(p:&Parts,asset:&Asset,side:Side,qty:Decimal,firm:bool)->Option<Offer>{
+/// Пустая причина — Tokenlon эту пару и сторону не котирует (нет рынка или ставок): не отказ, заметка не пишется.
+pub(super) const SILENT: &str = "";
+
+/// Что делает: индикативная (firm = false) или подписанная (firm = true) котировка Tokenlon.
+/// Принимает: части площадки, монету, сторону, объём, стадию. Возвращает: котировку и билет (у подписанной).
+/// Ошибки: Err(причина) — аудит 28.11.2026, п. 6: причина идёт в заметку котировки (competition.rs choose);
+/// Err(SILENT) — пару Tokenlon не котирует.
+async fn candidate(p:&Parts,asset:&Asset,side:Side,qty:Decimal,firm:bool)->Result<Offer,String>{
     let c=&p.ctx;
-    if send::gas_mode::read(c).ok()?!=send::gas_mode::GasMode::Ethereum{return None;}
+    let e=|what:&str,err:crate::gateway::errors::GatewayError|format!("{what}: {}",err.message);
+    let mode=send::gas_mode::read(c).map_err(|x|e("модель газа dex.gas_mode",x))?;
+    if mode!=send::gas_mode::GasMode::Ethereum{return Err(format!("модель газа {} — Tokenlon только для ethereum_eip1559",mode.as_str()));}
     let rev=c.settings.generation();
-    let (base,quote)=market(p,asset)?;
+    let (base,quote)=market(p,asset).ok_or(SILENT)?;
     let depth=p.tokenlon.rates(p,base,quote,side);
-    if depth.is_empty(){return None;}
+    if depth.is_empty(){return Err(SILENT.into());}
     let buy=side==Side::Buy;
-    direct::taxes(&p.quoting(),asset).ok()?;
-    let head=p.heads.fresh(c).ok()?;
-    p.lag.check(c).ok()?;
-    let cap=c.dec("tokenlon.gas_budget_native").ok()?;
-    let ready=send::select(c,&p.stats).ok()?;
-    if cap<=Decimal::ZERO || ready.is_empty() || send::tip(&ready).is_some(){return None;}
-    let ticker=gas_ticker::read(c).ok()?;
+    direct::taxes(&p.quoting(),asset).map_err(|x|e("налоги монеты",x))?;
+    let head=p.heads.fresh(c).map_err(|x|e("голова узла",x))?;
+    p.lag.check(c).map_err(|x|e("узел отстаёт",x))?;
+    let cap=c.dec("tokenlon.gas_budget_native").map_err(|x|e("бюджет газа",x))?;
+    if cap<=Decimal::ZERO{return Err("tokenlon.gas_budget_native не больше 0".into());}
+    let ready=send::select(c,&p.stats).map_err(|x|e("каналы отправки",x))?;
+    if ready.is_empty(){return Err("нет готового канала отправки".into());}
+    if send::tip(&ready).is_some(){return Err("выбран канал с чаевыми — Tokenlon отправляется без чаевых".into());}
+    let ticker=gas_ticker::read(c).map_err(|x|e("тикер газа",x))?;
     let (i,o)=if buy {(quote,base)}else{(base,quote)};
-    let estimate=if firm{Decimal::ZERO}else{super::gas::indicative(p,head.number,i,o)?};
+    let estimate=if firm{Decimal::ZERO}else{super::gas::indicative(p,head.number,i,o).ok_or("газ пары не оценён")?};
     // Лестница SDK хранит только измеренные размеры; окончательный запрос допускает и новый размер.
     let observed=depth.iter().find_map(|(n,rate)|(*n==qty).then_some(rate.price));
     if observed.is_none() {
-        if !depth.iter().any(|(_,rate)| rate.min<=qty && qty<=rate.max) {return None;}
-        if !firm {p.tokenlon.request_size(p,base,quote,side,qty);return None;}
+        if !depth.iter().any(|(_,rate)| rate.min<=qty && qty<=rate.max) {return Err("объём вне пределов ставок".into());}
+        if !firm {p.tokenlon.request_size(p,base,quote,side,qty);return Err("размер запрошен у SDK, ставки на него ещё нет".into());}
     }
     let mut q=Quote {venue:c.venue(),asset:asset.clone(),side,qty,fillable_qty:qty,
         avg_price:observed.and_then(|r|if buy {Decimal::ONE.checked_div(r)}else{Some(r)}).unwrap_or(Decimal::ZERO),
         costs:vec![Cost::new(CostKind::Gas,estimate,ticker.clone(),false)],signal_route:None,at:Utc::now(),pick:Some(super::LABEL.into()),
         route:Some(DexRoute {mode:RouteMode::RfqIndicative,legs:vec![],block:head.number,gas_units:0,executable:false,exec_note:Some(super::LABEL.into())})};
-    if !firm {return Some((q,None));}
-    c.bound().ok()?;
-    let key=wallet::signer::signer(c).ok()?;
-    let m=profile::markets(c)?.into_iter().find(|m|m.base_token==base && m.quote_token==quote)?;
-    let (db,dc)=tokio::try_join!(p.tokens.decimals(c,base),p.tokens.decimals(c,quote)).ok()?;
-    let target=direct::ceil_units(qty,db)?;
-    if num::to_decimal(target,db)?!=qty{return None;}
+    if !firm {return Ok((q,None));}
+    c.bound().map_err(|x|e("счёт",x))?;
+    let key=wallet::signer::signer(c).map_err(|x|e("ключ кошелька",x))?;
+    let m=profile::markets(c).ok_or("рынки Tokenlon не заданы")?.into_iter().find(|m|m.base_token==base && m.quote_token==quote).ok_or("пары нет в рынках Tokenlon")?;
+    let (db,dc)=tokio::try_join!(p.tokens.decimals(c,base),p.tokens.decimals(c,quote)).map_err(|x|e("decimals",x))?;
+    let target=direct::ceil_units(qty,db).ok_or("объём не в единицах токена")?;
+    if num::to_decimal(target,db)!=Some(qty){return Err("объём не в единицах токена".into());}
     let mut req=client::Query{base:m.base,quote:m.quote,side,amount:qty,base_dec:db,input:i,output:o};
-    let issued=client::firm(c,&key,&req).await.ok()?;
-    let mut prepared=prepare(c,&issued.raw_order,&key,i,o)?;
+    let issued=client::firm(c,&key,&req).await.map_err(|x|e("подписанная ставка",x))?;
+    let mut prepared=prepare(c,&issued.raw_order,&key,i,o).ok_or("ставка не разобрана")?;
     if buy && prepared.proof.net<target {
-        let next=gross_for_net(target,prepared.proof.fee)?;
-        req.amount=num::to_decimal(next,db)?;
-        if num::to_units(req.amount,db)?!=next{return None;}
-        if !depth.iter().any(|(_,r)|r.min<=req.amount && req.amount<=r.max) {return None;}
-        let fresh=client::firm(c,&key,&req).await.ok()?;
-        prepared=prepare(c,&fresh.raw_order,&key,i,o)?;
+        let next=gross_for_net(target,prepared.proof.fee).ok_or("комиссия ставки не позволяет добрать объём")?;
+        req.amount=num::to_decimal(next,db).ok_or("объём с комиссией не в числах")?;
+        if num::to_units(req.amount,db)!=Some(next){return Err("объём с комиссией не в единицах токена".into());}
+        if !depth.iter().any(|(_,r)|r.min<=req.amount && req.amount<=r.max) {return Err("объём с комиссией вне пределов ставок".into());}
+        let fresh=client::firm(c,&key,&req).await.map_err(|x|e("подписанная ставка",x))?;
+        prepared=prepare(c,&fresh.raw_order,&key,i,o).ok_or("ставка не разобрана")?;
     }
     let proof=&prepared.proof;
-    if (buy && proof.net<target) || (!buy && proof.terms.spent!=target) || !super::timely(c,proof.expiry){return None;}
-    if buy && !fits_principal(proof.terms.spent,dc,quote_stage::buy_budget(c.place.id,quote)) {return None;}
-    let sig=key.sign_hash_sync(&prepared.sign_digest).ok()?;
-    let data=prepared.calldata(&sig)?;
+    if (buy && proof.net<target) || (!buy && proof.terms.spent!=target){return Err("ставка не на запрошенный объём".into());}
+    if !super::timely(c,proof.expiry){return Err("срок ставки истекает".into());}
+    if buy && !fits_principal(proof.terms.spent,dc,quote_stage::buy_budget(c.place.id,quote)) {return Err("ставка больше бюджета покупки".into());}
+    let sig=key.sign_hash_sync(&prepared.sign_digest).map_err(|_|"подпись ставки не удалась")?;
+    let data=prepared.calldata(&sig).ok_or("calldata не собрана")?;
     let proof=prepared.proof;
-    let (block,gas)=sim::run(c,&proof,&data).await.ok()?;
-    let gas_limit=send::tx::with_margin(c,alloy_primitives::U64::from(gas),c.dec("send.gas_limit_margin_pct").ok()?).ok()?;
-    let price=exec::tx_fee::price(&p.env(),&ready,None).await.ok()?;
+    let (block,gas)=sim::run(c,&proof,&data).await.map_err(|x|e("симуляция",x))?;
+    let margin=c.dec("send.gas_limit_margin_pct").map_err(|x|e("запас газа",x))?;
+    let gas_limit=send::tx::with_margin(c,alloy_primitives::U64::from(gas),margin).map_err(|x|e("лимит газа",x))?;
+    let price=exec::tx_fee::price(&p.env(),&ready,None).await.map_err(|x|e("цена газа",x))?;
     let max_fee=exec::gas_fund::need_wei(U256::ZERO,price.cap(),gas_limit,None);
-    if max_fee>num::to_units(cap,18)? {return None;}
+    // Монета газа Ethereum — 18 знаков (num::BNB_DECIMALS — знаки нативной монеты EVM; в профиле сети знаков нет).
+    let cap_wei=num::to_units(cap,num::BNB_DECIMALS).ok_or("бюджет газа не в wei")?;
+    if max_fee>cap_wei {return Err(format!("предел газа {max_fee} wei выше tokenlon.gas_budget_native"));}
     let native_value=sim::value(&proof);
     let need=exec::gas_fund::need_wei(native_value,price.cap(),gas_limit,None);
-    let need=exec::gas_fund::add_native_reserve(c,native_value,need).ok()?;
-    exec::gas_fund::ensure(c,key.address(),need).await.ok()?;
+    let need=exec::gas_fund::add_native_reserve(c,native_value,need).map_err(|x|e("резерв газа",x))?;
+    exec::gas_fund::ensure(c,key.address(),need).await.map_err(|x|e("монета газа кошелька",x))?;
     // Ethereum L1: тот же снимок type-2, что в резерве. Calldata не покидает локальную симуляцию.
-    let send::tx_price::TxPrice::Eip1559(fees,base_fee)=price else{return None};
-    let effective=base_fee.checked_add(U256::from(fees.tip))?.min(U256::from(fees.max_fee));
-    let cost=num::to_decimal(effective.checked_mul(U256::from(gas))?,18)?;
-    if cost>cap{return None;}
-    let cash=if buy {num::to_decimal(proof.terms.spent,dc)?}else{num::to_decimal(proof.net,dc)?};
-    q.avg_price=cash.checked_div(qty)?;
+    let send::tx_price::TxPrice::Eip1559(fees,base_fee)=price else{return Err("цена газа не type-2".into())};
+    let effective=base_fee.checked_add(U256::from(fees.tip)).ok_or("цена газа переполнена")?.min(U256::from(fees.max_fee));
+    let cost=effective.checked_mul(U256::from(gas)).and_then(|w|num::to_decimal(w,num::BNB_DECIMALS)).ok_or("газ не в числах")?;
+    if cost>cap{return Err(format!("газ {} выше tokenlon.gas_budget_native {}",cost.normalize(),cap.normalize()));}
+    let cash=if buy {num::to_decimal(proof.terms.spent,dc)}else{num::to_decimal(proof.net,dc)}.ok_or("сумма ставки не в числах")?;
+    q.avg_price=cash.checked_div(qty).ok_or("нулевой объём")?;
     q.costs=vec![Cost::new(CostKind::Gas,cost,ticker,false)];
     q.route=Some(DexRoute{mode:RouteMode::Rfq(proof.tx_hash),legs:vec![],block,gas_units:gas,executable:true,exec_note:Some(super::LABEL.into())});
-    if rev!=c.settings.generation() || !super::timely(c,proof.expiry) {return None;}
+    if rev!=c.settings.generation(){return Err("настройки сменились во время проверки".into());}
+    if !super::timely(c,proof.expiry) {return Err("срок ставки истекает".into());}
     q.at=Utc::now();
-    Some((q,Some(Ticket{proof,data,qty,side,decs:(db,dc),revision:rev})))
+    Ok((q,Some(Ticket{proof,data,qty,side,decs:(db,dc),revision:rev})))
 }
 
 fn fits_principal(spent:U256,decimals:u8,principal:Option<Decimal>)->bool {

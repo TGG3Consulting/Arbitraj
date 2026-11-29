@@ -5,6 +5,7 @@
 //! Настройки: используются HTTP-лимиты и узел выбранной DEX-площадки.
 //! Сверка цены из интерфейса. Запрашивается официальный реестр, затем токены,
 //! масштабы лота, комиссия и уровни одной стороны книги на одном хеше Base.
+use crate::settings::evm_profiles::BASE_MAINNET;
 use super::{
     Level, Side, Units,
     model::{Preview, Request},
@@ -91,7 +92,7 @@ pub(super) async fn registry(ctx: &Ctx) -> GatewayResult<Vec<Market>> {
 }
 
 pub(in crate::venues::bsc_dex) async fn preview(ctx: &Ctx, req: Request) -> GatewayResult<Preview> {
-    if ctx.chain_id() != Some(8453) {
+    if ctx.chain_id() != Some(BASE_MAINNET) {
         return Err(ctx.err(
             ErrorCode::NotApplicable,
             "Hanji: поддерживаемый реестр относится к Base (8453)",
@@ -123,7 +124,7 @@ pub(in crate::venues::bsc_dex) async fn preview(ctx: &Ctx, req: Request) -> Gate
         ));
     }
     let chain: U64 = rpc::call(ctx, "eth_chainId", json!([])).await?;
-    if chain.to::<u64>() != 8453 {
+    if chain.to::<u64>() != BASE_MAINNET {
         return Err(ctx.err(
             ErrorCode::NotApplicable,
             "Узел Hanji подключён к другой сети",

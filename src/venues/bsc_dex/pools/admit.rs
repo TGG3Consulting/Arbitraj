@@ -13,9 +13,11 @@
 //! (pool_fail::note: журнал на первую неудачу эпизода и смену кода причины), число повторов — из отметки.
 //! Решение 473: набор topic0 вида изменился за чтение (Balancer V2 с dex.balancer_pool) — постоянная подписка
 //! собирается заново (g.set), временная не остаётся постоянной.
+//! Живой бот 29.11.2026: после приёма — список «загружается» ядру (loading.rs publish): исчерпавший
+//! dex.pool_load_retries по отметке 339 пул из него уже выпал (load_spent.rs), монету он не держит.
 //! Кто вызывает: pools/session.rs.
 //! От чего зависит: group.rs, depth.rs, depth_book.rs (label), reload.rs, pool_fail.rs (paused, отметки), http_wait.rs,
-//! listen.rs (Pools, End).
+//! listen.rs (Pools, End), loading.rs.
 //! Настройки: через вызываемые (feed.stale_after_ms, dex.min_pool_liquidity_usd, dex.pool_load_retries).
 
 use crate::storage::journal::Level;
@@ -139,6 +141,11 @@ pub async fn admit(p: &Pools, g: &mut Group, m: &mut Members, new: Vec<usize>) -
         m.deep[i] = depth::deep(p, r).await;
         depth::mark(p, r, !m.deep[i]);
     }
+    // Живой бот 29.11.2026 (base_dex, f9c83908): пул, исчерпавший dex.pool_load_retries по отметке 339 (на паузе —
+    // `later`, или только что снова не прочитался), «загружается» больше не считается (load_spent.rs, loading.rs) —
+    // список ядру и сигнал «пул готов» сразу, а не после следующего чтения через паузу до dex.pool_fail_pause_max_ms
+    // (раньше из загрузки его убирал только reload.rs retry после чтения, и монета ждала «пулы ещё загружаются»).
+    p.loading.publish(p).await;
     let full: Vec<usize> = (0..m.pools.len()).filter(|i| m.deep[*i]).collect();
     let thin: Vec<usize> = (0..m.pools.len()).filter(|i| !m.deep[*i]).collect();
     // Начало сессии без мелких пулов: временная подписка и есть постоянная — без второй подписки.

@@ -5,7 +5,8 @@
 //! Многие пулы сразу (приём пачки, повтор) — load_many: пачками через Multicall3 (load_batch.rs, решение 61).
 //! Кто вызывает: pools/session.rs, pools/admit.rs, per_block*.rs (load_one_block, put_emit). Возврат брошенных из-за
 //! настройки — revive.rs.
-//! Прочитанный (или окончательно не прочитанный) пул уходит из «загружается» (loading.rs).
+//! Прочитанный (или окончательно не прочитанный) пул уходит из «загружается» (loading.rs); исчерпавший попытки по
+//! отметке 339 не считается «загружается», даже пока ждёт паузы в очереди (load_spent.rs, живой бот 29.11.2026).
 //! От чего зависит: pools/load.rs, loading.rs, listen_log.rs (emit, note_refill, found_usdt), registry.rs, progress.rs.
 //! Решение 339 (pool_fail.rs): при dex.pool_fail_pause_ms пул на паузе после неудач в этот блок не читается (попытка не
 //! тратится), прочая (не StaleData) неудача повтора удлиняет паузу. Ревью t153 (Б1): при dex.pool_fail_pause_ms пул,
@@ -26,6 +27,7 @@
 
 use crate::storage::journal::Level;
 
+use crate::core::types::PoolRef;
 use crate::gateway::errors::GatewayError;
 
 use super::depth_book::label;
@@ -118,6 +120,10 @@ pub async fn retry(
                     super::pool_fail::note(p, &found.reference, title, ticker, &why).await;
                 }
                 p.loading.done(&found.reference);
+                // Живой бот 29.11.2026: список ядру и сигнал «пул готов» — при каждом таком исходе (publish шлёт только
+                // изменившийся список), а не только на переходе: пул, вошедший в очередь уже исчерпанным (admit.rs —
+                // попытки из отметки 339), раньше уходил из загрузки молча, и ядро держало его монету «загружается».
+                p.loading.publish(p).await;
                 if m.tries - 1 < limit {
                     let msg = format!(
                         "{title} {ticker} ({}): состояние пула не прочитано за {} попыток: {} — недостоверен (в \
@@ -128,7 +134,6 @@ pub async fn retry(
                         why.message
                     );
                     p.ctx.log(Level::Error, "dex.pool", msg, None).await;
-                    p.loading.publish(p).await;
                 }
                 keep.push(m);
             }
@@ -207,6 +212,8 @@ async fn load_one_with(
                 &p.reg,
                 found,
                 ticker,
+                // Встречный токен пула (USDT или промежуточная): порог бинов dex.bin_depth_usd загрузчик переводит в него
+                // по курсу «встречный — расчётная монета» (bin_depth.rs, аудит pools g–o, п. 3).
                 listen_log::found_usdt(found),
                 block,
             )
@@ -229,14 +236,26 @@ pub fn skip_same(p: &Pools) -> bool {
 /// Что делает: запись прочитанного пула в реестр. `skip` = false — ровно put (как раньше), true; иначе — true, если
 /// поколение состояния сменилось (первое чтение, возврат из недостоверного, новое состояние), false — то же и не 0.
 /// Принимает: окружение пачки, запись, skip. Возвращает: слать ли пул ядру. Ошибок нет.
+/// Аудит f9c83908 (п. 6): запись вернула пулу достоверность (была недостоверна или её не было) — сигнал «пул готов»
+/// (progress.rs restored): так его получают и перечитывание на голове (settle_close.rs), и чтение каждым блоком
+/// (per_block*.rs через put_emit / lb_head::put / reload_many), а не только первое чтение.
 pub fn put_new(p: &Pools, e: Entry, skip: bool) -> bool {
+    let r = e.pool.reference.clone();
+    let was = p.reg.entry(&r).map(|x| x.valid);
+    let fresh = put_new_at(p, e, skip, &r);
+    p.signals
+        .restored(was, p.reg.entry(&r).is_some_and(|x| x.valid));
+    fresh
+}
+
+/// put_new без сигнала. Принимает: окружение, запись, skip, ссылку записи. Возвращает: слать ли пул ядру. Ошибок нет.
+fn put_new_at(p: &Pools, e: Entry, skip: bool, r: &PoolRef) -> bool {
     if !skip {
         return p.reg.put_observed(e);
     }
-    let r = e.pool.reference.clone();
-    let before = p.reg.entry(&r).map(|x| x.state_gen);
+    let before = p.reg.entry(r).map(|x| x.state_gen);
     if !p.reg.put_observed(e) {return false;}
-    let after = p.reg.entry(&r).map(|x| x.state_gen);
+    let after = p.reg.entry(r).map(|x| x.state_gen);
     !matches!((before, after), (Some(b), Some(a)) if a == b && a != 0)
 }
 

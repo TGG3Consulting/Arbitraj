@@ -41,6 +41,9 @@ pub struct Fixed {
     /// Решение 474: опорная сумма превью буферов ERC4626 (dex.bv3_buffer_preview_raw) — не неизменяемое пула: ставит
     /// load_balancer_v3::read у копии на каждое чтение; в памяти — None. None — буферы не читаются.
     pub buffer: Option<U256>,
+    /// Чаевые, которые увидит крючок MEV Capture (load_balancer_v3_hook_read::MevTip) — не неизменяемое пула: ставит
+    /// load_balancer_v3::read у копии на каждое чтение по модели газа площадки; в памяти — Unset.
+    pub mev: super::load_balancer_v3_hook_read::MevTip,
 }
 
 /// Память неизменяемого по (площадка DEX, адрес пула) — пул с тем же адресом в другой сети — другой (решение 435).
@@ -72,6 +75,7 @@ pub async fn fixed(
         hook,
         extra: extra::decode(release, &more).map_err(bad)?,
         buffer: None,
+        mev: Default::default(),
     };
     FIXED
         .lock()

@@ -32,32 +32,51 @@ pub(super) struct Config {
     pub cash: Address,
     pub ladder: Vec<Decimal>,
 }
+/// Что делает: владелец собирается пользоваться лентой книг Ethereum (fermi.trading или fermi.books_interval_ms
+/// заданы) — тогда отказ настроек показывается причиной (rfq_skip). Принимает: Ctx. Возвращает: да/нет. Ошибок нет.
+pub(super) fn intended(ctx: &super::Ctx) -> bool {
+    ctx.flag("fermi.trading").unwrap_or(false) || ctx.int("fermi.books_interval_ms").is_ok()
+}
 impl Config {
-    pub fn all(p: &Parts) -> Vec<Self> {
-        Self::read(p).unwrap_or_default()
+    /// Что делает: имя источника книги для ядра и причин (Fermi, bopAMM, id семейства PropAMM). Ошибок нет.
+    pub(super) fn label(&self) -> &'static str {
+        match &self.source {
+            Source::Fermi { .. } => "Fermi",
+            Source::Bop(path) => path.name(),
+            Source::Prop { id, .. } => id,
+        }
     }
-    fn read(p: &Parts) -> Option<Vec<Self>> {
+    /// Что делает: читает книги ленты Ethereum. Возвращает: список (может быть пуст — ни один рынок не разрешён);
+    /// Err — первая невыполненная общая причина (сеть, настройка, расчётный актив). Ошибок кроме Err нет.
+    pub(super) fn read(p: &Parts) -> Result<Vec<Self>, String> {
         let ctx = &p.ctx;
         if ctx.chain_id() != Some(crate::settings::evm_profiles::ETHEREUM_MAINNET) {
-            return None;
+            return Err("лента книг работает только в сети Ethereum".into());
         }
-        let positive = |key| ctx.int(key).ok().filter(|v| *v > 0);
+        let positive = |key: &str| {
+            ctx.int(key)
+                .ok()
+                .filter(|v| *v > 0)
+                .ok_or_else(|| format!("не задана {key} (целое > 0)"))
+        };
         let interval = positive("fermi.books_interval_ms")?;
         let timeout = positive("fermi.quote_budget_ms")?;
         let gas = ctx
             .dec("fermi.gas_budget_native")
             .ok()
-            .filter(|g| *g > Decimal::ZERO)?;
-        let cash = p.tokens.usdt(ctx).ok()?;
-        let ladder = load_woo_ladder::parse_sizes(
-            ctx,
-            "fermi.quote_sizes",
-            &ctx.settings.list("fermi.quote_sizes", ctx.at()).ok()?,
-        )
-        .ok()?;
-        if ladder.is_empty() {
-            return None;
-        }
+            .filter(|g| *g > Decimal::ZERO)
+            .ok_or("не задана fermi.gas_budget_native (> 0)")?;
+        let cash = p
+            .tokens
+            .usdt(ctx)
+            .map_err(|e| format!("нет расчётной монеты площадки: {}", e.message))?;
+        let ladder = ctx
+            .settings
+            .list("fermi.quote_sizes", ctx.at())
+            .ok()
+            .and_then(|rows| load_woo_ladder::parse_sizes(ctx, "fermi.quote_sizes", &rows).ok())
+            .filter(|l| !l.is_empty())
+            .ok_or("не задана или неверна fermi.quote_sizes")?;
         let build = |builder, deployment, executor, source| Self {
             deployment,
             executor,
@@ -97,7 +116,7 @@ impl Config {
             ));
         }
         if prop_profile::network(ctx).is_none() {
-            return Some(out);
+            return Ok(out);
         }
         for f in families::all(ctx)
             .into_iter()
@@ -161,7 +180,7 @@ impl Config {
                 );
             }
         }
-        Some(out)
+        Ok(out)
     }
 }
 

@@ -66,7 +66,11 @@ pub fn bound_now(p: &Parts, asset: &Asset, side: Side) -> RateBound {
         return RateBound::na("no_data", "нет адреса контракта монеты");
     };
     let Ok(usdt) = p.tokens.usdt(ctx) else {
-        return RateBound::na("no_data", "адрес USDT не задан");
+        // Аудит 28.11.2026: котируемая монета — расчётная монета площадки (venue.quote_asset; USDC на Base), не всегда USDT.
+        return RateBound::na(
+            "no_data",
+            "адрес расчётной монеты площадки (venue.quote_asset) не задан",
+        );
     };
     if let Err(why) = coin_taxes_ok(p, coin) {
         return RateBound::na("taxes", why);
@@ -74,7 +78,10 @@ pub fn bound_now(p: &Parts, asset: &Asset, side: Side) -> RateBound {
     // Ревью t162, Н6: decimals — до памяти и без записи в неё: появятся — метод включится на следующем запросе.
     let (Some(dc), Some(du)) = (p.tokens.decimals_known(coin), p.tokens.decimals_known(usdt))
     else {
-        return RateBound::na("decimals", "decimals монеты или USDT ещё не известны");
+        return RateBound::na(
+            "decimals",
+            "decimals монеты или расчётной монеты площадки ещё не известны",
+        );
     };
     let hops = match hop_limit(ctx) {
         Ok(h) => h,

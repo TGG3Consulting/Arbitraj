@@ -38,8 +38,8 @@ impl Core {
             .dex_dry_cycle(req, executor)
             .await
             .map_err(|e| e.message)?;
-        // Аудит Base/Ethereum: монета кассы сети площадки цикла (курс base_usdt адаптера).
-        let cash = super::quote_unit::of(self, &cycle.venue);
+        // Решение арбитра 29.11.2026: бюджет и прибыль плана — в единице учёта (cycle_ledger.rs).
+        let cash = crate::settings::evm_profiles::LEDGER_QUOTE;
         r.notes.insert(
             0,
             format!(

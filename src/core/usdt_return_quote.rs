@@ -17,6 +17,17 @@ pub(super) async fn cost(
     if from == to {
         return Ok(Decimal::ZERO);
     }
+    // Решение арбитра 29.11.2026: выручка в монете DEX, не единице учёта (base_dex — USDC), возвращается путём
+    // денежного круга — его затраты (usdt_return_circle.rs), а не прямой перегон.
+    if super::usdt_return_circle::applies(core, from, to) {
+        return Box::pin(super::usdt_return_circle_cost::cost(
+            core,
+            (from, to),
+            wallet,
+            budget,
+        ))
+        .await;
+    }
     let usdt = super::usdt_return::route_asset(core, from, to)?;
     let net = super::transfers::network(core, &usdt, from)?;
     super::net_ready::withdraw(core, from, &usdt, &net)?;

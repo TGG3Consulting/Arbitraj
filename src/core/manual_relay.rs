@@ -94,7 +94,21 @@ pub async fn run(core: &Core, deal: Deal) {
                 Err(e) => Err(e),
             }
         } else {
-            super::relay_value::value_at(core, &d.at, to, a, d.qty, acc.as_ref()).await
+            // Решение арбитра 29.11.2026: возврат выручки с цели в другой монете — путём денежного круга, его затраты
+            // в оценке (usdt_return_circle.rs; цель в USDT — 0, как раньше).
+            match super::relay_value::value_parts(core, &d.at, to, a, d.qty, acc.as_ref()).await {
+                Ok(p) => {
+                    let back = super::usdt_return_circle_cost::relay_cost(
+                        core,
+                        d,
+                        to,
+                        acc.as_ref(),
+                        p.cash,
+                    );
+                    Box::pin(back).await.map(|c| p.net - c)
+                }
+                Err(e) => Err(e),
+            }
         };
         (to.clone(), r)
     }))

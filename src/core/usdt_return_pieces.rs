@@ -99,7 +99,8 @@ pub fn failed(d: &mut Deal, from: &VenueId, total: Decimal, why: &str) -> Decima
         .and_then(|g| g.pieces.as_ref())
         .map_or(Decimal::ZERO, |p| p.amount);
     let rest = total - done;
-    d.note(st::not_returned_text(&d.id, rest, from, why));
+    let u = super::proceeds_ledger::unit_of(d, from);
+    d.note(st::not_returned_text(&d.id, rest, from, why, &u));
     super::usdt_return_parts::put(
         d,
         UsdtReturn::NotReturned {

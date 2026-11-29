@@ -59,6 +59,15 @@ fn return_step_only_in_ledger_finish() {
                 "{p:?}"
             );
         }
+        // Решение арбитра 29.11.2026: возврат выручки путём денежного круга (usdt_return_circle.rs) — те же шаг закрытия
+        // и попытка повтора, что у прямого перегона.
+        if s.contains("usdt_return_circle::relay(") || s.contains("usdt_return_circle::relay_for(")
+        {
+            assert!(
+                f == "usdt_return_job.rs" || f == "usdt_return_attempt.rs",
+                "{p:?}: возврат путём круга — только из usdt_return_job.rs и usdt_return_attempt.rs"
+            );
+        }
         // Решение 394: куски общего возврата — только из перегона шага закрытия.
         if s.contains("usdt_return_pieces::run(") {
             assert_eq!(

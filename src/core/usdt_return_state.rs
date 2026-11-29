@@ -81,19 +81,37 @@ pub enum UsdtReturn {
     },
 }
 
-/// Текст страховки «USDT не вернулись». Принимает: id сделки, сумму, где лежат, причину. Ошибок нет.
-pub fn not_returned_text(deal: &str, amount: Decimal, at: &VenueId, why: &str) -> String {
+/// Текст страховки «USDT не вернулись». Аудит USDT/USDC (29.11.2026): монета — та, в которой лежит выручка части
+/// (`unit`: proceeds_ledger::unit_of — USDC у base_dex), а не всегда USDT. Принимает: id сделки, сумму, где лежат,
+/// причину, монету. Ошибок нет.
+pub fn not_returned_text(
+    deal: &str,
+    amount: Decimal,
+    at: &VenueId,
+    why: &str,
+    unit: &str,
+) -> String {
     format!(
-        "USDT не вернулись: сделка {deal}, {} лежат на {} — {why}. Перегоните на площадку покупки вручную",
-        crate::notify::human::usd(amount),
+        "{unit} не вернулись: сделка {deal}, {} лежат на {} — {why}. Перегоните на площадку покупки вручную",
+        crate::notify::human::amount(amount, unit),
         crate::notify::human::venue(&at.0)
     )
+}
+
+/// Что делает: монета выручки части сделки `deal` на площадке `at` (proceeds_ledger::unit_of); сделки нет в учёте —
+/// монета площадки (quote_unit::of). Принимает: ядро, id сделки, площадку. Ошибок нет.
+pub fn unit(core: &Core, deal: &str, at: &VenueId) -> String {
+    let found = lk(&core.inner.deals)
+        .get(deal)
+        .map(|d| super::proceeds_ledger::unit_of(d, at));
+    found.unwrap_or_else(|| super::quote_unit::of(core, at))
 }
 
 /// Страховка: журнал (Error, core.usdt_not_returned) и событие usdt.not_returned. Принимает: ядро, id сделки,
 /// сумму, где лежат, причину. Ошибок нет.
 pub async fn alarm(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: &str) {
-    let text = not_returned_text(deal, amount, at, why);
+    let unit = unit(core, deal, at);
+    let text = not_returned_text(deal, amount, at, why, &unit);
     let deps = &core.inner.deps;
     deps.log(
         Level::Error,
@@ -104,7 +122,6 @@ pub async fn alarm(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: 
     )
     .await;
     // Решение 164: в Telegram — по-человечески, id сделки внизу. Аудит Base/Ethereum: монета площадки, где лежат.
-    let unit = super::quote_unit::of(core, at);
     let tg = crate::notify::human::Msg::new(
         crate::notify::human::WARN,
         format!("{unit} не вернулись на площадку покупки"),
@@ -167,7 +184,7 @@ pub async fn set(core: &Core, deal: &str, state: UsdtReturn, note: &str) {
 
 /// Не вернулись: состояние сделки + страховка. Принимает: ядро, id сделки, сумму, где лежат, причину. Ошибок нет.
 pub async fn mark_not_returned(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: &str) {
-    let text = not_returned_text(deal, amount, at, why);
+    let text = not_returned_text(deal, amount, at, why, &unit(core, deal, at));
     let state = UsdtReturn::NotReturned {
         amount,
         at: at.clone(),
@@ -191,7 +208,8 @@ pub async fn on_restart(core: &Core, d: &mut Deal) -> bool {
         .collect();
     let why = "возврат прерван перезапуском — проверьте на обеих площадках, ушёл ли перевод";
     for (amount, from) in &lost {
-        d.note(not_returned_text(&d.id, *amount, from, why));
+        let u = super::proceeds_ledger::unit_of(d, from);
+        d.note(not_returned_text(&d.id, *amount, from, why, &u));
         let state = UsdtReturn::NotReturned {
             amount: *amount,
             at: from.clone(),

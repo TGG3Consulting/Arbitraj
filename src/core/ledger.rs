@@ -123,6 +123,20 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
         let why = format!("закрытие ({why}) при нерешённом остатке зачисления");
         return Box::pin(super::credit_rest_park::park(core, deal, &why)).await;
     }
+    // Решение арбитра 29.11.2026 (аудит USDT/USDC): выручка в монете площадки, ждущая курса, — ещё одна попытка курса;
+    // нет — итог вслепую не подводится: сделка остановлена с причиной (proceeds_ledger.rs).
+    let mut step = step;
+    let unpriced_why;
+    let mut why = why;
+    if step == Step::Closed
+        && super::proceeds_ledger::has_unpriced(deal)
+        && let Err(e) = Box::pin(super::proceeds_ledger::price_pending(core, deal)).await
+    {
+        unpriced_why =
+            format!("{why}; итог не подведён: курс выручки к единице учёта неизвестен ({e})");
+        why = &unpriced_why;
+        step = Step::Halted;
+    }
     // Шестое ревью (М-7): закрыта или взята человеком — её «исход продажи неизвестен» счёт больше не путает.
     if matches!(step, Step::Closed | Step::TakenOver) {
         deal.sale_unsure = false;

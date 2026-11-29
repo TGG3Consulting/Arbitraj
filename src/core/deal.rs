@@ -60,7 +60,7 @@ pub struct Deal {
     pub qty: Decimal,
     /// Вложено USDT (покупка + затраты, уже оплаченные в USDT).
     pub invested: Decimal,
-    /// Получено USDT от продаж.
+    /// Получено USDT от продаж (в единице учёта; продажа в другой монете — по курсу конверсии, proceeds_ledger.rs).
     pub proceeds: Decimal,
     /// Затраты в USDT вне цены (комиссии продажи, газ, вывод) — по факту, сколько известно.
     pub spent: Decimal,
@@ -187,6 +187,11 @@ pub struct Deal {
     /// перезапуск).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sale_unsure: bool,
+    /// Решение арбитра 29.11.2026 (аудит USDT/USDC): выручка на площадках, чья котируемая монета не единица учёта
+    /// (base_dex — USDC), — сырые суммы по площадке; в proceeds — их USDT по курсу конверсии (proceeds_ledger.rs).
+    /// Пусто — все продажи в единице учёта (BSC), запись как раньше.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cash_parts: Vec<super::proceeds_ledger::CashPart>,
     pub started_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -238,6 +243,7 @@ impl Deal {
             fact_fresh: None,
             step_timing: false,
             sale_unsure: false,
+            cash_parts: vec![],
             started_at: now,
             updated_at: now,
         }

@@ -1,4 +1,5 @@
-//! Проверка исполнимой конверсии USDC/USDT на выбранной исходной бирже (Base).
+//! Проверка исполнимой конверсии денежного круга (расчётный токен DEX / единица учёта, на Base — USDC/USDT) на
+//! выбранной исходной бирже.
 //! GET /api/venues/{id}/base-usdc-conversion?dex=<DEX>&side=Buy|Sell&quantity=<USDC>. Ордер не создаётся.
 use axum::{
     Json,
@@ -30,9 +31,9 @@ pub async fn quote(
         return Err(ApiError::bad("Количество USDC должно быть положительным"));
     }
     let market = market(&st, q.dex, &id)?;
-    if market.asset.ticker != "USDC" || market.quote != "USDT" {
-        return Err(ApiError::bad("Маршрут требует рынка USDC/USDT"));
-    }
+    // Аудит USDT/USDC (29.11.2026): без литералов монет — рынок круга сам (Market::new: расчётный токен DEX ≠ монета
+    // биржи), валюта биржи — единица учёта (Market::accounting), как у оценки и исполнения круга.
+    market.accounting().map_err(ApiError::bad)?;
     let v = settlement::preview(&st.core, &market, q.side, q.quantity)
         .await
         .map_err(ApiError::no_data)?;

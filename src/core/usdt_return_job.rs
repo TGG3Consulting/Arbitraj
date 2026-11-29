@@ -8,6 +8,8 @@
 //! часть, итог каждой — в её состояние.
 //! Решение 394 (ревью 3 t179, Б1): Job общего возврата группы докупки выше максимума вывода несёт куски (pieces) —
 //! они уходят по очереди в этой же задаче и одной части учёта (usdt_return_pieces.rs); без кусков — как раньше.
+//! Решение арбитра 29.11.2026: часть с площадки DEX в монете не единицы учёта — путём возврата денежного круга
+//! (usdt_return_circle.rs).
 //! Кто вызывает: core/usdt_return_deal.rs (prepare создаёт Job), core/ledger.rs (finish запускает после сохранения).
 //! От чего зависит: usdt_return.rs (relay, relay_try), usdt_return_retry.rs, usdt_return_state.rs, gateway/urgency.rs.
 //! Настройки: через usdt_return.rs (usdt_return.*), через usdt_return_retry.rs (usdt.return_retry_s, usdt.return_retries_max).
@@ -54,7 +56,20 @@ impl Job {
             let id = format!("{}u", self.deal);
             let acc = self.acc.as_ref();
             // Решение 163: повторы заданы — сбой первой попытки известит итог повторов, а не usdt.relay_failed.
-            let res = if super::usdt_return_retry::plan(&c, &self.from).is_some() {
+            // Решение арбитра 29.11.2026: выручка в монете DEX, не единице учёта (base_dex — USDC), — путём возврата
+            // денежного круга (usdt_return_circle.rs); прочее — прямой перегон, как раньше.
+            let circle = super::usdt_return_circle::applies(&c, &self.from, &self.to);
+            let way = (&self.from, &self.to);
+            let res = if circle {
+                Box::pin(super::usdt_return_circle::relay_for(
+                    &c,
+                    &self.deal,
+                    way,
+                    acc,
+                    self.amount,
+                ))
+                .await
+            } else if super::usdt_return_retry::plan(&c, &self.from).is_some() {
                 super::usdt_return::relay_try(&c, &id, &self.from, &self.to, acc, self.amount).await
             } else {
                 super::usdt_return::relay(&c, &id, &self.from, &self.to, acc, self.amount).await
@@ -69,14 +84,18 @@ impl Job {
                         self.from.0,
                         self.to.0,
                         r.credited,
-                        r.tail(&super::quote_unit::of(&c, &self.from))
+                        // Путь круга: ушло и затраты — в единице учёта (usdt_return_circle.rs).
+                        r.tail(&if circle {
+                            crate::settings::evm_profiles::LEDGER_QUOTE.to_string()
+                        } else {
+                            super::quote_unit::of(&c, &self.from)
+                        })
                     );
                     let state = r.done(self.amount, self.from, self.to);
                     st::set(&c, &self.deal, state, &note).await;
                 }
                 // Решение 163: исход неизвестен, вывод мог уйти, повторов нет — «не вернулись» (usdt_return_retry::fail).
                 Err(e) => {
-                    let way = (&self.from, &self.to);
                     if super::usdt_return_retry::fail(&c, &self.deal, self.amount, way, 0, &e).await
                     {
                         super::usdt_return_retry::schedule(&c, &self.deal, &self.from);

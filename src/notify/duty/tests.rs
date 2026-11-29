@@ -116,7 +116,8 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
     let at = d.at.clone();
     let amount = Decimal::from(219);
     let why = "повторы исчерпаны";
-    let marker = crate::core::usdt_return_state::not_returned_text(&d.id, amount, &at, why);
+    let unit = crate::core::proceeds_ledger::unit_of(&d, &at);
+    let marker = crate::core::usdt_return_state::not_returned_text(&d.id, amount, &at, why, &unit);
     crate::core::usdt_return_parts::put(
         &mut d,
         UsdtReturn::NotReturned {

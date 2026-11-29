@@ -336,6 +336,22 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                     .await
             }
             Ok((v, p)) => {
+                // Решение арбитра 29.11.2026: возврат выручки с цели в другой монете (base_dex — USDC) — путём денежного
+                // круга, его затраты в оценке цели; путь не собирается — цель не годится (usdt_return_circle.rs).
+                let back = super::usdt_return_circle_cost::relay_cost(
+                    core,
+                    &deal,
+                    &to,
+                    acc.as_ref(),
+                    p.cash,
+                );
+                let v = match Box::pin(back).await {
+                    Ok(c) => v - c,
+                    Err(why) => {
+                        deal.note(format!("Перегон на {}: {why}", to.0));
+                        continue;
+                    }
+                };
                 raw_best = Some(raw_best.map_or(v, |b| b.max(v)));
                 let v = if super::manual_price::needs_individual_return(core, &deal) {
                     match Box::pin(super::manual_price::individual_value(

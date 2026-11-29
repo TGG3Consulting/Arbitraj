@@ -34,6 +34,8 @@ pub struct CycleCurve {
     pub cycle: DexCycle,
     /// Аудит Base/Ethereum: сеть базовой монеты в каноническом виде — из cycle_plan::direction (None — сеть по умолчанию).
     pub chain: Option<crate::core::types::ChainId>,
+    /// Решение арбитра 29.11.2026: курс монеты кассы площадки цикла к единице учёта (cycle_ledger.rs; BSC — 1).
+    pub rate: Decimal,
 }
 
 #[async_trait]
@@ -96,12 +98,15 @@ impl CycleCurve {
     /// Расчёт одного входа (общий для at и batch). Ошибки: как at.
     async fn eval(&self, qty: Decimal) -> Result<Point<CycleQuote>, Fail> {
         match self.venue.dex_cycle_quote(&self.cycle, qty, false).await {
-            Ok(c) => Ok(Point {
-                qty,
-                invested: qty * c.base_usdt,
-                arrive: qty,
-                profit: c.net_base * c.base_usdt,
-                data: c,
+            Ok(mut c) => Ok({
+                super::cycle_ledger::apply(&mut c, self.rate);
+                Point {
+                    qty,
+                    invested: qty * c.base_usdt,
+                    arrive: qty,
+                    profit: c.net_base * c.base_usdt,
+                    data: c,
+                }
             }),
             Err(e) if e.code == ErrorCode::NoRoute => Err(Fail::TooLarge(e.message)),
             Err(e) => Err(Fail::Stop(e.message)),

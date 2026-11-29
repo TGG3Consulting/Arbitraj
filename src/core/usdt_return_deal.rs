@@ -161,8 +161,9 @@ async fn single(core: &Core, deal: &mut Deal) -> Option<(VenueId, Decimal)> {
     // Решение 118 (Я-22): уходит то, что пришло: выручка минус комиссия продажи в котируемой монете площадки.
     let quote = deps.settings.text("venue.quote_asset", at(&deal.at));
     let mut amount = match &quote {
-        Ok(q) => deal.proceeds - sell_fee(deal, q),
-        Err(_) => deal.proceeds,
+        // Сырая выручка в монете площадки (решение арбитра 29.11.2026, proceeds_ledger.rs; BSC — proceeds).
+        Ok(q) => super::proceeds_ledger::cash(deal) - sell_fee(deal, q),
+        Err(_) => super::proceeds_ledger::cash(deal),
     };
     if amount <= Decimal::ZERO {
         return None;
@@ -225,7 +226,8 @@ pub(super) async fn not_returned(
     from: &VenueId,
     why: &str,
 ) {
-    deal.note(st::not_returned_text(&deal.id, amount, from, why));
+    let u = super::proceeds_ledger::unit_of(deal, from);
+    deal.note(st::not_returned_text(&deal.id, amount, from, why, &u));
     let state = UsdtReturn::NotReturned {
         amount,
         at: from.clone(),

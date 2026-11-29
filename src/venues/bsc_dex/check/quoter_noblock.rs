@@ -19,6 +19,10 @@
 //! готов» (снятие отметки отставания будит цикл этим сигналом — node/events_lag.rs on_clear, parts.rs), как ещё не
 //! сверенный, а не через полный проход dex.quoter_check_s. Раньше уже сверенный пул, пропущенный полным проходом,
 //! ждал следующего прохода.
+//! Задача settle-base-verify: заметка с причиной «чтение на закреплённом блоке опоздало» (errors.rs LATE_READ: узел
+//! уже не хранит состояние H — запросы сверки ждали в очереди узла дольше окна состояния, BSC — H … H−127) сторону не
+//! держит (held_note): причина — наша очередь, а не пул; у тихого пула (без событий) состояние не меняется, и до
+//! правки он ждал полного прохода dex.quoter_check_s.
 //! Кто вызывает: check/quoter_cycle.rs.
 //! От чего зависит: check/state.rs (pool_arc), check/quoter_block.rs (NOT_CHECKED), pools/registry.rs (entry),
 //! pools/listen.rs (Pools).
@@ -42,18 +46,22 @@ pub struct Retry {
     pub skip: super::quoter_side::SkipMemo,
 }
 
+/// Держит ли заметка «не сверено (блок)» сторону до новых данных: да, кроме опоздавшего чтения закреплённого блока
+/// (errors.rs LATE_READ — состояния H у узла уже нет из-за ожидания в очереди узла, не из-за пула): такая сторона
+/// повторяется по ближайшему сигналу «пул готов», как до d71803476 (задача settle-base-verify). Ошибок нет.
+pub fn held_note(n: &str) -> bool {
+    n.starts_with(NOT_CHECKED) && !n.contains(super::super::errors::LATE_READ)
+}
+
 impl Retry {
     /// После сверки пула: есть сторона без итога с заметкой «не сверено (блок)» — запомнить поколения; нет — забыть.
     /// Принимает: пулы, пул. Ошибок нет.
     pub fn note(&mut self, p: &Pools, r: &PoolRef) {
         let facts = p.checks.pool_arc(r);
         let q = &facts.quoter;
-        let stuck = [Side::Buy, Side::Sell].into_iter().any(|s| {
-            q.side(s).is_none()
-                && q.note(s)
-                    .as_ref()
-                    .is_some_and(|n| n.starts_with(NOT_CHECKED))
-        });
+        let stuck = [Side::Buy, Side::Sell]
+            .into_iter()
+            .any(|s| q.side(s).is_none() && q.note(s).as_deref().is_some_and(held_note));
         match (stuck, p.reg.entry(r)) {
             (true, Some(e)) => {
                 let secrets = crate::secrets::vault::generation();

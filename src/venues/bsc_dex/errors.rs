@@ -50,6 +50,10 @@ pub enum Op {
     Send,
 }
 
+/// Метка причины StaleData «состояния закреплённого блока у узла уже нет»: чтение опоздало (наша очередь, не пул) —
+/// по ней сверка с квотером не держит сторону без итога до новых данных (check/quoter_noblock.rs, settle-base-verify).
+pub const LATE_READ: &str = "чтение на закреплённом блоке опоздало";
+
 /// Ошибка из поля error ответа JSON-RPC.
 /// Принимает: код, текст, источник (узел или канал), операцию, сырой ответ. Возвращает: GatewayError.
 pub fn from_rpc(code: i64, message: &str, source: &str, op: Op, raw: &str) -> GatewayError {
@@ -67,8 +71,8 @@ pub fn from_rpc(code: i64, message: &str, source: &str, op: Op, raw: &str) -> Ga
             ErrorCode::StaleData,
             Some(venue()),
             format!(
-                "{source}, код {code}: {message} — состояние блока у узла уже удалено (узел не архивный): чтение на \
-                 закреплённом блоке опоздало, нужен более свежий блок"
+                "{source}, код {code}: {message} — состояние блока у узла уже удалено (узел не архивный): {LATE_READ}, \
+                 нужен более свежий блок"
             ),
         )
         .with_raw(raw);
@@ -78,7 +82,7 @@ pub fn from_rpc(code: i64, message: &str, source: &str, op: Op, raw: &str) -> Ga
             Some(venue()),
             format!(
                 "{source}, код {code}: {message} — состояния этого блока у узла нет (узел не архивный, хранит \
-                 только последние блоки): чтение на закреплённом блоке опоздало, нужен более свежий блок"
+                 только последние блоки): {LATE_READ}, нужен более свежий блок"
             ),
         )
         .with_raw(raw);

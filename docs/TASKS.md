@@ -6794,6 +6794,23 @@
 Открыто: скорость сверки при заданном bsc.node_http_rps / bsc.node_background_share_pct и dex.check_due_read_only bsc_dex —
 замер на сервере (запрос в отчёте ветки).
 
+## Сверка с квотером: стоимость и своя доля очереди (ветка claude/settle-base-verify), 29 ноября 2026
+
+Факт живого бота (cb03daa5e, старт 16:51:16, dex.quoter_parallel снята): через ~20 мин base_dex — сверенных глубоких
+сторон 294 / без итога 814, bsc_dex — 2 092 / 3 153. Стоимость сверки по коду (кругов до узла на пул, класс Background):
+голова 1 + полное чтение на H (V2 1, V3 3, CL/V4 4 — замер на записи узла BSC, tests/quoter_batch_verify/mod.rs;
+Base PancakeV3 шаг 1 — до 9 частей Multicall3, tests/data/base_dex_read_2026-11-28.json) + квотер 2.
+Сделано: пачка — одна голова и одно eth_getLogs, доказанные пулы — по памяти (check/quoter_batch.rs); класс Verify ниже
+фона со своей долей bsc.node_verify_share_pct; ранги пути в порядке прохода; «не сверено (блок)» из-за опоздавшего чтения
+(LATE_READ) сторону не держит.
+Открыто (нужны данные сервера):
+- сколько сторон без итога на bsc_dex / base_dex держит заметка «не сверено (блок)» и с какой причиной (LATE_READ или иная);
+- текст ответа своего узла Base (reth) на eth_call по блоку старше окна состояния — распознаётся ли он как StaleData
+  (errors.rs from_rpc: «missing trie node» / «state … is not available»);
+- предел диапазона eth_getLogs своего узла Base (у узла BSC — 5000 блоков, tests/data/node_limits_2026-11-12);
+- задан ли dex.multicall3 у bsc_dex (без него чтение комиссий Algebra Integral каждым блоком — 2 места на пул класса
+  Background, pools/per_block_integral.rs try_many).
+
 ## Повторное взятие замков — весь класс (ветка claude/settle-lock-audit), 29 ноября 2026
 Повод — зависание живого бота 29.11 14:17 (DirCtx::build_with держал rd(&core.inner.coins), return_net брал его ещё
 раз; исправлено e8fe375c5). Разбор всего src/ — docs/notes/lock-reentry-audit-2026-11-29.md: других повторных взятий

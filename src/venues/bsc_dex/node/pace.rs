@@ -11,7 +11,8 @@
 //! От чего зависит: ctx.rs, node/queue.rs, gateway/urgency.rs, gateway/rules.rs, gateway/calc_meter.rs (решение 129:
 //! ожидание очереди и время запроса — в счётчик расчёта кандидата), node/req_trail.rs (решение 313: те же времена по
 //! каждому запросу — замеру перечитывания пула по событию), storage/rules.rs.
-//! Настройки: bsc.node_http_rps, bsc.node_background_share_pct (вся система + площадка DEX — решение 435; не задана — строгий порядок без доли
+//! Задача settle-base-verify: доля класса Verify (цикл сверки с квотером) — bsc.node_verify_share_pct (verify_class).
+//! Настройки: bsc.node_http_rps, bsc.node_verify_share_pct (необязательная), bsc.node_background_share_pct (вся система + площадка DEX — решение 435; не задана — строгий порядок без доли
 //! фона); правила шлюза для RateLimited.
 //!
 //! HTTP 429 Too Many Requests — RFC 6585, раздел 4 (https://www.rfc-editor.org/rfc/rfc6585#section-4).
@@ -21,10 +22,16 @@ use std::time::Duration;
 use crate::gateway::calc_meter::{self, Source};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::rules::{RuleAction, pick_rule};
-use crate::gateway::urgency;
+use crate::gateway::urgency::{self, Urgency};
 
 use super::super::ctx::Ctx;
 pub use super::queue::Pace;
+use super::queue::Shares;
+
+/// Доля фона в очереди узла (решение 61).
+pub const BACKGROUND_SHARE: &str = "bsc.node_background_share_pct";
+/// Доля цикла сверки с квотером (класс Verify, задача settle-base-verify).
+pub const VERIFY_SHARE: &str = "bsc.node_verify_share_pct";
 
 /// Ждёт своей очереди на `weight` вызовов с классом текущей задачи (gateway/urgency.rs) и долей фона
 /// bsc.node_background_share_pct (не задана — строгий порядок, node/queue.rs).
@@ -39,17 +46,31 @@ pub async fn wait(ctx: &Ctx, weight: usize) -> GatewayResult<()> {
         return Err(ctx.not_set("bsc.node_http_rps", m));
     }
     let step = Duration::from_secs_f64(weight.max(1) as f64 / rps as f64);
-    let share = match ctx
-        .settings
-        .decimal("bsc.node_background_share_pct", ctx.at())
-        .map_err(|e| ctx.tag(e))
-    {
-        Ok(p) => rust_decimal::prelude::ToPrimitive::to_f64(&p).unwrap_or(0.0),
-        Err(e) if e.code == ErrorCode::NotConfigured => 0.0,
-        Err(e) => return Err(e),
+    let share = Shares {
+        background: share_pct(ctx, BACKGROUND_SHARE)?,
+        verify: share_pct(ctx, VERIFY_SHARE)?,
     };
-    ctx.pace.take(urgency::current(), step, share).await;
+    ctx.pace.take_shares(urgency::current(), step, share).await;
     Ok(())
+}
+
+/// Доля мест очереди, % (не задана — 0). Ошибки: Internal — настройка не читается.
+fn share_pct(ctx: &Ctx, name: &str) -> GatewayResult<f64> {
+    match ctx.settings.decimal(name, ctx.at()).map_err(|e| ctx.tag(e)) {
+        Ok(p) => Ok(rust_decimal::prelude::ToPrimitive::to_f64(&p).unwrap_or(0.0)),
+        Err(e) if e.code == ErrorCode::NotConfigured => Ok(0.0),
+        Err(e) => Err(e),
+    }
+}
+
+/// Класс срочности цикла сверки с квотером (задача settle-base-verify): задана bsc.node_verify_share_pct больше 0 —
+/// Verify (ниже фона, своя гарантированная доля, node/queue.rs); не задана, 0 или не читается — Background, как
+/// раньше. Ошибок нет.
+pub fn verify_class(ctx: &Ctx) -> Urgency {
+    match share_pct(ctx, VERIFY_SHARE) {
+        Ok(v) if v > 0.0 => Urgency::Verify,
+        _ => Urgency::Background,
+    }
 }
 
 /// Запрос к узлу с темпом и правилом шлюза на RateLimited. Принимает: число вызовов в запросе, сам запрос.

@@ -43,6 +43,8 @@ pub mod probe_calls;
 pub mod probe_exec;
 pub mod probe_tiny;
 pub mod quoter_amount;
+pub mod quoter_batch;
+pub mod quoter_batch_rules;
 pub mod quoter_block;
 pub mod quoter_compare;
 pub mod quoter_cycle;

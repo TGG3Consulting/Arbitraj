@@ -6,6 +6,10 @@
 //! числом p): пока фон ждёт, каждое место, отданное не фону, добавляет фону p / (100 − p) «права»; набралось целое —
 //! следующее место идёт фону. Так при постоянном ожидании фон получает p % мест. Нет доли (не задана, 0) — строгий
 //! порядок. Отменённый запрос (drop) уходит из очереди. Пауза всей очереди (429) — hold.
+//! Задача settle-base-verify: класс Verify (цикл сверки с квотером, ниже фона) — своя гарантированная доля тем же
+//! правилом (bsc.node_verify_share_pct, Shares::verify): пока Verify ждёт, каждое место, отданное не ему, добавляет ему
+//! v / (100 − v) права. Права фона и сверки копятся независимо; набралось у обоих — первым фон. Доля сверки 0 —
+//! Verify получает место, только когда никто старше не ждёт.
 //! Без классов (reserve) — очередь индексатора (directory/limit.rs).
 //! Кто вызывает: node/pace.rs (take), directory/limit.rs (reserve, hold), tests/bsc_dex_node_priority.rs.
 //! От чего зависит: gateway/urgency.rs, tokio (Notify, время).
@@ -38,28 +42,62 @@ struct State {
     seq: u64,
     /// Накопленное право фона на место (доля фона).
     credit: f64,
+    /// Накопленное право сверки (класс Verify) на место (доля сверки, settle-base-verify).
+    credit_v: f64,
+}
+
+/// Гарантированные доли мест, %: фона (bsc.node_background_share_pct) и сверки с квотером
+/// (bsc.node_verify_share_pct). 0 — доли нет.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Shares {
+    pub background: f64,
+    pub verify: f64,
+}
+
+/// Прибавка права за одно место, отданное другому, при доле `share` %. Ошибок нет.
+fn gain(share: f64) -> f64 {
+    if share >= 100.0 {
+        1.0
+    } else {
+        share / (100.0 - share)
+    }
 }
 
 impl State {
-    /// Кто получит следующее место: фон, если его право набралось и он ждёт; иначе первый по порядку.
-    fn chosen(&self) -> Option<(Urgency, u64)> {
-        let bg = self.waiting.iter().find(|(c, _)| *c == Urgency::Background);
-        match bg {
-            Some(k) if self.credit >= 1.0 => Some(*k),
-            _ => self.waiting.first().copied(),
-        }
+    /// Первый ждущий класса. Ошибок нет.
+    fn first_of(&self, class: Urgency) -> Option<(Urgency, u64)> {
+        self.waiting.iter().find(|(c, _)| *c == class).copied()
     }
 
-    /// Учёт отданного места для доли фона. Принимает: кому отдано, долю фона (%). Ошибок нет.
-    fn account(&mut self, given: Urgency, share: f64) {
+    /// Кто получит следующее место: фон, если его право набралось и он ждёт; затем сверка (Verify) так же; иначе первый
+    /// по порядку.
+    fn chosen(&self) -> Option<(Urgency, u64)> {
+        if self.credit >= 1.0
+            && let Some(k) = self.first_of(Urgency::Background)
+        {
+            return Some(k);
+        }
+        if self.credit_v >= 1.0
+            && let Some(k) = self.first_of(Urgency::Verify)
+        {
+            return Some(k);
+        }
+        self.waiting.first().copied()
+    }
+
+    /// Учёт отданного места для долей фона и сверки. Принимает: кому отдано, доли (%). Ошибок нет.
+    fn account(&mut self, given: Urgency, share: Shares) {
+        let waits = |c: Urgency| self.waiting.iter().any(|(k, _)| *k == c);
+        let (bg, vf) = (waits(Urgency::Background), waits(Urgency::Verify));
         if given == Urgency::Background {
             self.credit = (self.credit - 1.0).max(0.0);
-        } else if share > 0.0 && self.waiting.iter().any(|(c, _)| *c == Urgency::Background) {
-            self.credit += if share >= 100.0 {
-                1.0
-            } else {
-                share / (100.0 - share)
-            };
+        } else if share.background > 0.0 && bg {
+            self.credit += gain(share.background);
+        }
+        if given == Urgency::Verify {
+            self.credit_v = (self.credit_v - 1.0).max(0.0);
+        } else if share.verify > 0.0 && vf {
+            self.credit_v += gain(share.verify);
         }
     }
 }
@@ -105,6 +143,16 @@ impl Pace {
     /// Ждёт своего места с классом `class` и занимает его на `step` (см. шапку). Принимает: класс, время места,
     /// долю фона в процентах (0 — строгий порядок). Ошибок нет.
     pub async fn take(&self, class: Urgency, step: Duration, share: f64) {
+        let shares = Shares {
+            background: share,
+            verify: 0.0,
+        };
+        self.take_shares(class, step, shares).await;
+    }
+
+    /// То же, что take, с долями фона и сверки (Shares; settle-base-verify). Принимает: класс, время места, доли.
+    /// Ошибок нет.
+    pub async fn take_shares(&self, class: Urgency, step: Duration, share: Shares) {
         let ticket = {
             let mut st = self.lock();
             st.seq += 1;

@@ -7,8 +7,12 @@
 //! журнал (dex.quoter_memory) и на экран «Глубина», без паузы; решение 382 — и полное перечитывание пула
 //! (check/quoter_memory_fix.rs).
 //! Сверенные стороны пула — отметкой в реестр (pools/quoter_marks.rs: порядок рёбер графа на пару).
+//! Задача settle-base-verify: в пачке (check/quoter_batch.rs) — голова H одна на пачку; доказанный пул (событий после
+//! памяти до H нет, вид без изменений состояния и комиссии вне своих событий) сверяется ПО ПАМЯТИ: квотер на H против
+//! математики по памяти, без полного чтения; не «прошла» — повтор прежним путём (чтение на H), так что пауза и
+//! исключение выносятся только по свежему чтению; «память против сети» — только по свежему чтению.
 //! Кто вызывает: check/quoter_cycle.rs.
-//! От чего зависит: check/quoter_verify.rs, check/quoter_block.rs, check/quoter_pause.rs, check/quoter_side.rs,
+//! От чего зависит: check/quoter_verify.rs, check/quoter_batch.rs, check/quoter_block.rs, check/quoter_pause.rs, check/quoter_side.rs,
 //! check/quoter_tally.rs, quote/select.rs (deep_side), pools/depth_book.rs (missing_setting), check/state.rs.
 //! Настройки: через вызываемые — dex.quoter_max_diff_pct, dex.quoter_memory_lag_blocks, money.max_per_trade_usd,
 //! check.probe_usdt, глубина (dex.depth_band_pct и др.).
@@ -20,6 +24,7 @@ use super::super::pools::listen::Pools;
 use super::super::pools::progress::reason_key;
 use super::super::pools::registry::Entry;
 use super::super::quote::select;
+use super::quoter_batch::Batch;
 use super::quoter_block::{self, Head};
 use super::quoter_pause;
 use super::quoter_sides::{QuoterSides, SideCheck};
@@ -30,7 +35,7 @@ use super::quoter_verify::{Verdict, usdt_decimals, verify};
 /// идёт в неё (`first`), журнал по пулу — только после. Возвращает: была ли проверка (пула нет или он недостоверен —
 /// false: пул не отмечается проверенным и сверится, как только станет достоверным, check/fresh.rs). Ошибок нет.
 pub async fn one(p: &Pools, r: &PoolRef, first: &mut Option<Tally>) -> bool {
-    match run_one(p, r, first.is_some()).await {
+    match run_one(p, r, first.is_some(), None).await {
         None => false,
         Some(res) => {
             if let Some(t) = first {
@@ -44,7 +49,14 @@ pub async fn one(p: &Pools, r: &PoolRef, first: &mut Option<Tally>) -> bool {
 /// То же, что one, без доступа к сводке (задача settle-base-quoter2: несколько пулов сверяются одновременно —
 /// check/quoter_cycle.rs, dex.quoter_parallel): `tally` — идёт ли ещё первый проход (журнал по пулу — только после него).
 /// Возвращает: None — проверки не было (как one = false); Some(сводный итог пула для сводки первого прохода). Ошибок нет.
-pub async fn run_one(p: &Pools, r: &PoolRef, tally: bool) -> Option<SideCheck> {
+/// Задача settle-base-verify: `batch` — голова пачки и доказательство памяти (check/quoter_batch.rs); None — своя
+/// голова, как раньше.
+pub async fn run_one(
+    p: &Pools,
+    r: &PoolRef,
+    tally: bool,
+    batch: Option<&Batch>,
+) -> Option<SideCheck> {
     // Данные пулов отстают (лента догоняет, решение 72) — вердикта нет: пул не отмечен проверенным, сверится после
     // снятия отметки (она будит циклы сигналом «пул готов»).
     if p.lag.busy() {
@@ -58,6 +70,17 @@ pub async fn run_one(p: &Pools, r: &PoolRef, tally: bool) -> Option<SideCheck> {
     // Решение 261: голова H и пул, прочитанный на ней, — один раз на пул, лениво (первая глубокая сторона с заданными
     // настройками, check/quoter_verify.rs).
     let mut head = None;
+    // Задача settle-base-verify: пул доказан (событий после памяти до H нет, вид — белый список quoter_batch.rs) —
+    // математика по памяти против квотера на H; принимается только «прошла», иначе — повтор полным чтением на том же H.
+    let at = batch.map(|b| b.head);
+    let mut by_memory = false;
+    if let Some(b) = batch.filter(|b| b.memory(&e)) {
+        head = Some(Head::Ready {
+            block: b.head,
+            entry: Box::new(e.clone()),
+        });
+        by_memory = true;
+    }
     // Решение 335 (ревью Н4): перемер влияния крючка на блоке H — один на пул (check/quoter_reprobe.rs).
     let mut reprobed = None;
     // Стороны — независимо (решение 73): сторона сверяется, когда она глубокая; мелкая — без итога, другая не меняется.
@@ -93,7 +116,17 @@ pub async fn run_one(p: &Pools, r: &PoolRef, tally: bool) -> Option<SideCheck> {
                 now.set_note(side, skip);
                 continue;
             }
-            Ok((_, dec)) => verify(p, &e, (&mut head, &mut reprobed), dec, side).await,
+            Ok((_, dec)) => {
+                let v = verify(p, &e, (&mut head, &mut reprobed, at), dec, side).await;
+                if by_memory && !matches!(v, Verdict::Ok { .. }) {
+                    // Не «прошла» по памяти — прежний путь: полное чтение пула на том же H и сверка заново.
+                    by_memory = false;
+                    head = None;
+                    Box::pin(verify(p, &e, (&mut head, &mut reprobed, at), dec, side)).await
+                } else {
+                    v
+                }
+            }
             Err(why) => Verdict::Fail((
                 why,
                 super::super::pools::depth_book::missing_setting(&p.ctx),
@@ -123,7 +156,8 @@ pub async fn run_one(p: &Pools, r: &PoolRef, tally: bool) -> Option<SideCheck> {
         }
     }
     // Решение 261: память против сети на H — отдельная причина в журнал и на экран, без паузы и без алерта.
-    if let Some(h) = &head {
+    // Память против сети — только по настоящему чтению на H (по памяти сравнивать не с чем).
+    if let Some(h) = head.as_ref().filter(|_| !by_memory) {
         memory(p, &e, h, &mut now).await;
     }
     let res = now.combined();

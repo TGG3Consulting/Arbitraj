@@ -108,16 +108,6 @@ async fn ctx(tag: &str) -> arb::venues::bsc_dex::ctx::Ctx {
             )
             .await
             .unwrap();
-        // Аудит settle-node п. 5: шаг времени симулированного блока BSC — настройка (dex.sim_block_step_s).
-        c.settings
-            .set(
-                "dex.sim_block_step_s",
-                arb::settings::scope::Scope::Venue("bsc_dex".into()),
-                Some(serde_json::json!(1)),
-                "тест",
-            )
-            .await
-            .unwrap();
         c
     }
 }

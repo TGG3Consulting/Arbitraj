@@ -143,9 +143,6 @@ log.signal_hold (core/book_marks_on.rs).
 | --- | --- | --- | --- | --- |
 | dex.chain | по площадке DEX | `bsc` | Id сети в боте: монета на DEX — (сеть, адрес); старые записи без сети читаются как сеть этой площадки | Решение 416 |
 | dex.evm_chain_id | по площадке DEX | `56` | Номер цепи BSC mainnet: подпись транзакций (EIP-155) и сверка eth_chainId узла | docs.bnbchain.org, JSON-RPC endpoint «ChainID 56» |
-| dex.sim_block_step_s | по площадке DEX | `1` | Аудит settle-node п. 5: шаг времени симулированного блока к голове; узел BSC требует время строго больше базового, 1 — наименьшее (прежнее зашитое значение) | bsc 947ba1cb internal/ethapi/simulate.go#L584-L588 |
-| dex.sim_block_step_s | площадка base_dex | `2` | Шаг = время блока Base 2 с (постановка аудита settle-node п. 5) | https://docs.base.org/specifications/transactions/transaction-finality |
-| dex.sim_block_step_s | площадка eth_dex | `12` | Шаг = слот Ethereum 12 с (прежнее зашитое значение для chainId 1) | https://ethereum.org/developers/docs/blocks/#block-time |
 | dex.gas_ticker | по площадке DEX | `BNB` | Тикер монеты газа сети BSC: газ и чаевые в затратах, баланс газа кошелька, стакан газа бирж | Газ сети BSC платится в BNB |
 | dex.default_chain | вся система | не задавать, пока площадка DEX одна; при второй сети (Arbitrum) — `bsc` | Сеть по умолчанию: монеты без сети (весь учёт BSC до двух сетей) | Ключи и записи BSC остаются прежними |
 | dex.venues | вся система | не задавать, пока площадка Arbitrum не нужна; для двух сетей — `["arb_dex"]` (после dex.default_chain = `bsc`) и перезапуск | Площадки DEX сверх bsc_dex тем же кодом адаптера (решение 435) | Решение 433 (один код на все EVM-сети) |

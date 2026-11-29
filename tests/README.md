@@ -79,7 +79,7 @@ size.max_evals; пыль; точность вывода. Полный costs::eva
 
 Ошибки узла площадки (аудит settle-node п. 6, 7) — tests/bsc_dex_error_venue.rs: base_dex, узел-петля; ошибка разбора eth_call — площадка base_dex и «узел base (HTTP)»; у bsc_dex текст прежний.
 
-Шаг симулированного блока и сети профиля (аудит settle-node п. 5) — tests/bsc_dex_sim_step.rs: dex.sim_block_step_s не задана — NotConfigured; у base_dex и bsc_dex свои значения; profile_chain BASE = 8453, ETHEREUM = 1. Общие окружения тестов (route_common, native_common и другие с dex.gas_ticker) задают dex.sim_block_step_s = 1 для bsc_dex.
+Шаг симулированного блока и сети профиля (аудит settle-node п. 5) — tests/bsc_dex_sim_step.rs: шаг из dex.block_interval_ms (Ctx::next_block max_s): bsc_dex без настройки — 1 с, base_dex без настройки — NotConfigured, Base 200 мс — 1 с, Ethereum 12000 мс — 12 с; profile_chain BASE = 8453, ETHEREUM = 1.
 
 Сеть монет справочника DEX (аудит settle-node п. 4, 10) — tests/bsc_dex_coin_chain.rs: одна площадка и площадка сети по умолчанию — chain None; base_dex — Some("base"); base_dex без своего venue.bsc_network — понятная причина.
 

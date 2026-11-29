@@ -179,6 +179,15 @@ log.signal_hold (core/book_marks_on.rs).
 | send.tip_wins_to_step_down | по площадке DEX | у arb_dex при profit_share — решение Тиграна | Динамические чаевые (решение 437 (3)) | /home/claude/src-ext/reports/arb-tips.md, раздел 3; nitro arbos/tx_processor.go:627-645; pga/tx.go:43-46 |
 | send.pool_cond_mode | по площадке DEX | у bsc_dex не задавать; у arb_dex — `off` на старте (решение Тиграна 20.11.2026: не терять сделки); `pools` — после статистики (экран «Каналы отправки», блок «Условие пулов: статистика»), решение Тиграна | Режим условия пулов маршрута в условной отправке секвенсора (решение 439) | nitro-geth arbitrum_types/txoptions.go:79-107; решение 438 |
 
+## Ссылки на пулы Base и Ethereum в карточке сигнала (аудит rest_02, п. 4)
+
+Шаблон ссылки на пул читается по ключу области «DEX» самого пула — у площадки другой сети это id DEX с суффиксом сети (`<id>@base`, `<id>@eth`; факт кода: id вида пула у адаптера — ключ области «DEX» целиком, venues/bsc_dex/pools/families.rs all). Не задан — в карточке «шаблон ссылки не задан (dex.pool_url_template, DEX <id>@base)».
+
+| Настройка | Область | Советуем | Обоснование | Источник |
+| --- | --- | --- | --- | --- |
+| dex.pool_url_template | DEX `<id>@base` (каждая DEX площадки base_dex) | `https://www.geckoterminal.com/base/pools/{pool}` | Страница пула GeckoTerminal: сегмент сети в адресе страницы — id сети GeckoTerminal (`base`); у отдельных DEX страницы пула может не быть (404, как у Uniswap V4 на BSC — решение 74), тогда — страница самой DEX | docs.coingecko.com/docs/querying-onchain-data (адрес страницы `geckoterminal.com/eth/pools/<адрес>` ↔ `networks/eth/pools/<адрес>`); id сети `base` — записи tests/data (geckoterminal.com/api/v2/networks/base/dexes) |
+| dex.pool_url_template | DEX `<id>@eth` (каждая DEX площадки eth_dex) | `https://www.geckoterminal.com/eth/pools/{pool}` | То же, id сети GeckoTerminal — `eth` (не `ethereum`: это id платформы CoinGecko) | docs.coingecko.com/docs/querying-onchain-data; записи tests/data (geckoterminal.com/api/v2/networks/eth/dexes/…) |
+
 ## Curve crypto-пулы Arbitrum — Twocrypto-NG и Tricrypto-NG (решение 442)
 
 У GeckoTerminal все пулы Curve в Arbitrum — под одним id `curve_arbitrum` (StableSwap и crypto), а вид у id DEX один

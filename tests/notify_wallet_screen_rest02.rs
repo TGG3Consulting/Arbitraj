@@ -45,7 +45,8 @@ fn wallet_screen_lists_every_dex_with_its_tickers() {
     ];
     let s = wallet(&list, "w1", "Основной");
     let t = &s.text;
-    assert!(t.contains("bsc_dex") || t.contains("BSC"), "{t}");
+    // id площадки, не человеческое имя: «DEX» у bsc_dex не отличает сети.
+    assert!(t.contains("bsc_dex — на"), "{t}");
     assert!(t.contains("BNB: 0.012"), "{t}");
     assert!(t.contains("USDT: 40"), "{t}");
     assert!(t.contains("ETH: 0.003"), "{t}");

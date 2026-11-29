@@ -122,7 +122,7 @@ pub fn wallet(list: &[(VenueId, Result<WalletView, String>)], id: &str, title: &
                     s = s.line(format!("Не получено: {e}"));
                 }
             }
-            Err(e) => s = s.line(format!("{}: {e}", name(&dex.0))),
+            Err(e) => s = s.line(format!("{}: {e}", dex.0)),
         }
     }
     s.one(btn("Обновить", &format!("k:bw.{id}")))

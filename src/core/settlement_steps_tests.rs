@@ -12,7 +12,7 @@ use super::settlement_market::Market;
 use super::types::{Asset, ChainId, DexAccountId, VenueId, WithdrawRequest};
 use crate::gateway::errors::ErrorCode;
 use rust_decimal::Decimal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, atomic::Ordering};
 
 #[path = "settlement_steps_test_venue.rs"]
@@ -66,7 +66,7 @@ fn request(cex: &str) -> WithdrawRequest {
 }
 
 /// Один проход шага вывода на ядре (база в `dir`): новое ядро = перезапуск. Возвращает: итог шага и «живая запись».
-async fn pass(dir: &PathBuf, s: &Arc<Sender>) -> (Result<String, (ErrorCode, String)>, bool, bool) {
+async fn pass(dir: &Path, s: &Arc<Sender>) -> (Result<String, (ErrorCode, String)>, bool, bool) {
     let core = super::test_core::open(dir).await;
     let cex = s.venue.0.clone();
     let (m, req, acc) = (market(&cex), request(&cex), DexAccountId("w5".into()));

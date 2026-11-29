@@ -50,9 +50,7 @@ pub async fn run_one(p: &Pools, r: &PoolRef, tally: bool) -> Option<SideCheck> {
     if p.lag.busy() {
         return None;
     }
-    let Some(e) = p.reg.get(r) else {
-        return None;
-    };
+    let e = p.reg.get(r)?;
     if !e.valid {
         return None;
     }

@@ -74,7 +74,7 @@ pub enum Start {
     /// Сухой режим (решение 74): ничего не делается — причина.
     Dry(String),
     /// Направление больше не торгуемо (чёрный список, налоги не проверены, монеты нет в справочнике, площадка
-    /// исключена) — точная причина (решение 147, start_reason::not_tradable).
+    /// исключена) — точная причина (решение 147, start_reason::not_tradable_in — слова сети направления).
     NotTradable(String),
     /// По монете уже идёт сделка или действие (решение 118; решение 394 — к идущим нельзя присоединиться) — какое
     /// (решение 147).
@@ -109,7 +109,7 @@ pub(super) async fn accepted_with_depth(
         let c = super::ticker_index::find(core, &coins, &d.asset);
         let ok = c.is_some_and(|c| c.directions().contains(&d));
         // Решение 147: причина — по той же записи справочника, по которой решено.
-        (!ok).then(|| super::start_reason::not_tradable(c, &d))
+        (!ok).then(|| super::start_reason::not_tradable_in(core, c, &d))
     };
     if let Some(why) = refused {
         return Start::NotTradable(why);

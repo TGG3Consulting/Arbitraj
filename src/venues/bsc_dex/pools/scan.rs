@@ -4,13 +4,14 @@
 //! итог — если чтение было долгим (был ход) или нашлись события: короткое дочитывание без событий журнал не засоряет.
 //! Кто вызывает: pools/discover_v4.rs, pools/history_v4.rs (по куску, со своим ходом).
 //! От чего зависит: ctx.rs, node/rpc.rs, node/call.rs (номер блока в hex).
-//! Настройки: dex.logs_block_batch, dex.scan_progress_s [bsc_dex]; узел — bsc.node_http_url (у публичных узлов BNB Chain eth_getLogs
-//! выключен — research/flow/bsc_node.md, раздел 1: нужен сторонний провайдер).
+//! Настройки: dex.logs_block_batch, dex.scan_progress_s [площадка DEX]; узел сети площадки — bsc.node_http_url (для BSC: у
+//! публичных узлов BNB Chain eth_getLogs выключен — research/flow/bsc_node.md, раздел 1: нужен сторонний провайдер).
 //!
 //! eth_getLogs(filter {address, topics, fromBlock, toBlock}) —
 //! https://github.com/ethereum/execution-apis/blob/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth/filter.yaml ;
-//! topics: позиция = И, массив внутри позиции = ИЛИ, null = любое; у узла BSC до 1000 вариантов в позиции —
-//! https://github.com/bnb-chain/bsc/blob/947ba1cb1ef05d4a5f71b738113a3d8b4c16f6b7/eth/filters/api.go#L62-L69 .
+//! topics: позиция = И, массив внутри позиции = ИЛИ, null = любое; предел вариантов в позиции — у клиента узла сети
+//! (для BSC — до 1000:
+//! https://github.com/bnb-chain/bsc/blob/947ba1cb1ef05d4a5f71b738113a3d8b4c16f6b7/eth/filters/api.go#L62-L69 ).
 
 use std::time::{Duration, Instant};
 

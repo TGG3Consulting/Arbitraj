@@ -63,7 +63,13 @@ pub async fn first(
     manager: Address,
     scanned: &Scanned,
 ) -> GatewayResult<u64> {
-    let next = deploy_block::get(&p.ctx, f, manager).await?;
+    let next = deploy_block::get(
+        &p.ctx,
+        f,
+        manager,
+        deploy_block::origin(f).unwrap_or(deploy_block::V4),
+    )
+    .await?;
     remember(scanned, f, manager, next.saturating_sub(1), Vec::new()).await;
     Ok(next)
 }

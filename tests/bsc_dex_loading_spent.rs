@@ -6,7 +6,8 @@
 //! (1) пул, исчерпавший dex.pool_load_retries по отметке неудач решения 339 (pools/load_spent.rs), больше не
 //!   «загружается» (pools/loading.rs pending, reading, список ядру PoolsLoading), хотя он всё ещё в списке и на паузе
 //!   повтора (повтор идёт дальше — пул может починиться); до предела — по-прежнему «загружается»;
-//! (2) «застрявший» (ждёт незаданную настройку) — прежнее поведение: монету держит, сводку первого прохода — нет;
+//! (2) «застрявший» (ждёт незаданную настройку) монету в pending не держит — причина с именем настройки (awaiting,
+//!   rest_15 29.11.2026); сводку первого прохода не держит, как раньше;
 //! (3) без dex.pool_load_retries исчерпанных нет (как раньше);
 //! (4) уточнение решения 63: монета с прочитанным пулом для пробы (check/tax_deep.rs has_deep) проверяется сразу, даже
 //!   если другой её пул ещё загружается (check/tax_wait.rs loading_holds, due).
@@ -128,12 +129,17 @@ async fn spent_pool_is_not_loading_but_retry_goes_on() {
     assert_eq!(last_loading(&mut rx), Some(vec![]), "ядру — пусто");
     // Повтор с растущей паузой идёт дальше: отметка на месте, пул на паузе.
     assert!(!p.reg.fails().due(&r, t0));
-    // «Застрял» (ждёт незаданную настройку) — прежнее поведение: монету держит, сводку — нет.
-    p.loading.stuck(&p, &r, true);
-    assert_eq!(p.loading.pending(&p, e.coin), 1);
+    // «Застрял» (ждёт незаданную настройку, rest_15 29.11.2026): монету в pending не держит — у неё причина с именем
+    // настройки и пулом (awaiting); сводку первого прохода не держит (stuck_only), как раньше.
+    p.loading.stuck(&p, &r, Some("dex.pool_load_retries".into()));
+    assert_eq!(p.loading.pending(&p, e.coin), 0);
+    assert_eq!(
+        p.loading.awaiting(&p, e.coin),
+        Some((r.clone(), "dex.pool_load_retries".to_string()))
+    );
     assert!(p.loading.stuck_only(&p, e.coin));
     assert!(!p.loading.reading(&p));
-    p.loading.stuck(&p, &r, false);
+    p.loading.stuck(&p, &r, None);
     // Прочитался (registry.rs put снимает отметку, reload.rs — done) — из списка.
     p.reg.fails().clear(&r);
     p.loading.done(&r);

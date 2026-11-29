@@ -434,7 +434,12 @@ async fn one(p: &Pools, w: &Watch, log: &Log, v4: bool, f: &'static Family) -> R
             None => return Ok(()),
         }
     } else {
-        candidate(f, log, w.usdt)?
+        // Подписка на все события источника (created_wide.rs Shape::Wide) — пул без встречного токена не наш, молча.
+        match candidate_opt(f, log, w.usdt)? {
+            Some(c) => c,
+            None if super::created_wide::shape(f) == super::created_wide::Shape::Wide => return Ok(()),
+            None => return Err(format!("в событии нет встречного токена {}", w.usdt)),
+        }
     };
     take(p, w, f, c).await
 }
@@ -533,6 +538,16 @@ fn remember(p: &Pools, w: &Watch, c: &Candidate) {
 /// Кандидат из события V2/V3: пул, монета (не встречный токен), встречный токен. Ошибка — лог не по ABI или во
 /// встречном поле не тот токен.
 pub fn candidate(f: &'static Family, log: &Log, quote: Address) -> Result<Candidate, String> {
+    candidate_opt(f, log, quote)?.ok_or_else(|| format!("в событии нет встречного токена {quote}"))
+}
+
+/// Как candidate, но событие без встречного токена — None (подписка на все события источника, created_wide.rs:
+/// чужие пулы фабрики — не ошибка). Ошибка — лог не по ABI.
+pub fn candidate_opt(
+    f: &'static Family,
+    log: &Log,
+    quote: Address,
+) -> Result<Option<Candidate>, String> {
     let (t0, t1, pool) = match f.proto {
         _ if f.variant.spacing_keyed() => {let x=IV3Factory::PoolCreated::decode_log_data(&log.inner.data).map_err(|e|e.to_string())?;(x.token0,x.token1,x.pool)},
         Proto::V2 if f.variant==super::family_variant::Variant::MaverickOne=>{let c=super::maverick_one::IMaverickOne::PoolCreated::decode_log_data(&log.inner.data).map_err(|e|e.to_string())?;(c.tokenA,c.tokenB,c.poolAddress)}
@@ -658,12 +673,12 @@ pub fn candidate(f: &'static Family, log: &Log, quote: Address) -> Result<Candid
     } else if t1 == quote {
         t0
     } else {
-        return Err(format!("в событии нет встречного токена {quote}"));
+        return Ok(None);
     };
-    Ok(Candidate {
+    Ok(Some(Candidate {
         family: f,
         pool: format!("{pool:#x}"),
         coin,
         quote,
-    })
+    }))
 }

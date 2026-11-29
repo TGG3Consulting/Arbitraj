@@ -128,7 +128,7 @@ pub async fn admit(p: &Pools, g: &mut Group, m: &mut Members, new: Vec<usize>) -
                 p.ctx.log(Level::Warn, "dex.pool", msg, None).await;
             }
             // Ждёт незаданную настройку — «застрял»: сводку первого прохода не держит (loading.rs).
-            p.loading.stuck(p, r, why.setting.is_some());
+            p.loading.stuck(p, r, why.setting.clone());
             m.missing.push(Missing {
                 i,
                 tries: done_tries(p, r),

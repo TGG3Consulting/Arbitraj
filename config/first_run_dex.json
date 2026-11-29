@@ -4375,6 +4375,18 @@
     "source": "https://docs.doppler.lol/reference/contract-addresses · tests/data/first_run_dex_2026-11-26/base_launch_hooks.json.gz · tests/data/first_run_dex_2026-11-26/bankr_base_wallets.json.gz",
     "settings": {
       "dex.kind": "launch_doppler",
+      "dex.pmm_ladder_counter": true,
+      "dex.pmm_ladder_usd": [
+        "10",
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
+      ],
       "dex.universal_router": "0xd6145b2D3F379919E8CdEda7B97e37c4b2Ca9c40",
       "dex.universal_router_version": "2.1.2",
       "dex.permit2": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
@@ -4516,6 +4528,18 @@
     "source": "https://github.com/Uniswap/v4-core · tests/data/first_run_dex_2026-11-26/o1_wrapped_base_wallets.json.gz · tests/data/first_run_dex_2026-11-26/base_native_o1_wallets.json.gz",
     "settings": {
       "dex.kind": "launch_o1_wrapped",
+      "dex.pmm_ladder_counter": true,
+      "dex.pmm_ladder_usd": [
+        "10",
+        "50",
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "650",
+        "800"
+      ],
       "dex.pool_manager": "0x498581fF718922c3f8e6A244956aF099B2652b2b",
       "dex.state_view": "0xA3c0c9b65baD0b08107Aa264b0f3dB444b867A71",
       "dex.quoter": "0xE1A6C5803e3c44368b171BD680c7D32dfc92CA47",

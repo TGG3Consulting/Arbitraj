@@ -397,10 +397,18 @@ pub(super) async fn verify(
     if indices.is_empty() {
         return;
     }
-    let initial = (
-        ctx.settings.generation(),
-        ctx.int("dex.evm_chain_id").unwrap_or(0),
-    );
+    // Сеть площадки — до сетевых вызовов: без dex.evm_chain_id (или не по профилю сети) — причина с именем
+    // настройки (node/chain_id.rs), а не «настройки изменились во время проверки» на каждой котировке.
+    let chain = match crate::venues::bsc_dex::node::chain_id::chain_id(ctx) {
+        Ok(c) => c,
+        Err(e) => {
+            for &i in indices {
+                out[i] = Some(Verdict::Failed(format!("Ring: {}", e.message)));
+            }
+            return;
+        }
+    };
+    let initial = (ctx.settings.generation(), chain);
     let head = rpc::call::<Anchor>(ctx, "eth_getBlockByNumber", json!(["latest", false])).await;
     let tag = head
         .as_ref()

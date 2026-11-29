@@ -1,5 +1,5 @@
 //! Файл: venues/bsc_dex/pools/refresh_urgency.rs
-//! Что делает: решение 314 — класс срочности очереди узла BSC (gateway/urgency.rs: trade → check → quote → background)
+//! Что делает: решение 314 — класс срочности очереди узла сети площадки (gateway/urgency.rs: trade → check → quote → background)
 //! для перечитываний пула, вызванных событием пула в сессии пачки. У сессии пачки класс не задан — её обращения к узлу
 //! идут классом Background (низший; доля фона bsc.node_background_share_pct) после Trade/Check/Quote. Задана
 //! dex.event_refresh_urgency — перечитывание по событию идёт заданным классом. Класс ставится ТОЛЬКО на время одного

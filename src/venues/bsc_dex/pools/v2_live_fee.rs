@@ -107,9 +107,11 @@ impl FeeRule {
             _ => None,
         }
         .ok_or_else(|| miss("Требуется один хеш создания пары V2"))?;
-        let actual = ctx
-            .chain_id()
-            .and_then(|chain| rule_hash(chain, factory, init, &source, &getter, denominator));
+        // Без сети площадки подтверждение не сверить — отдельная причина с именем настройки.
+        let chain = ctx.chain_id().ok_or_else(|| {
+            miss("dex.evm_chain_id не задана — подтверждение dex.v2_fee_rule_hash не сверить (хеш включает chainId)")
+        })?;
+        let actual = rule_hash(chain, factory, init, &source, &getter, denominator);
         if actual != Some(configured) {
             return Err(miss(
                 "Сеть, фабрика, хеш создания пары или формула комиссии отличаются от подтверждения в dex.v2_fee_rule_hash",

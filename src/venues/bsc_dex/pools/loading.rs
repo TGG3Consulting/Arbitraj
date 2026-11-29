@@ -8,7 +8,9 @@
 //! Живой бот 29.11.2026 (base_dex, f9c83908): пул, исчерпавший dex.pool_load_retries по отметке неудач решения 339
 //! (load_spent.rs), «загружается» не считается — ни в pending, ни в stuck_only, ни в reading, ни в списке ядру — где бы
 //! он ни ждал следующего чтения (очередь повтора на паузе, приём пачки после переподключения, новая подписка). Кроме
-//! «застрявшего» (ждёт незаданную настройку): у него прежнее поведение.
+//! «застрявшего» (ждёт незаданную настройку): он в stuck_only, reading и списке ядру — как раньше, но монету в pending
+//! не держит (живой бот 29.11.2026, rest_15): иначе монета, у которой все пулы ждут незаданную dex.* вида, вечно висела
+//! «пулы монеты ещё загружаются». Вместо этого — причина «ждёт настройку <имя> у пула X» (awaiting; check/tax_pass.rs).
 //! Кто вызывает: pools/market.rs (стартовые пачки), attach.rs (найденные позже), reload.rs (прочитан / не прочитан).
 //! От чего зависит: listen.rs (Pools: канал событий ядра), load_spent.rs, gateway/events.rs.
 //! Настройки: через load_spent.rs — dex.pool_load_retries (читается, своих нет).
@@ -32,8 +34,8 @@ pub struct Loading {
 
 #[derive(Default)]
 struct State {
-    /// Пул → (монета, «застрял»: ждёт незаданную настройку и не читается, пока её не зададут).
-    pools: HashMap<PoolRef, (Address, bool)>,
+    /// Пул → (монета, «застрял»: имя незаданной настройки, которую пул ждёт и без которой не читается; None — читается).
+    pools: HashMap<PoolRef, (Address, Option<String>)>,
     /// Последний отправленный ядру список монет.
     sent: Option<BTreeSet<Address>>,
 }
@@ -43,19 +45,31 @@ impl Loading {
     pub fn add<'a>(&self, list: impl IntoIterator<Item = &'a Found>) {
         let mut s = self.inner.lock().unwrap_or_else(|x| x.into_inner());
         for f in list {
-            s.pools.insert(f.reference.clone(), (f.coin, false));
+            s.pools.insert(f.reference.clone(), (f.coin, None));
         }
     }
 
-    /// Сколько пулов монеты ещё ждут первого чтения (исключённые из сделок и окончательно не прочитанные —
-    /// load_spent.rs — не считаются). Принимает: окружение, адрес монеты. Ошибок нет.
+    /// Сколько пулов монеты ещё ждут первого чтения (исключённые из сделок, окончательно не прочитанные —
+    /// load_spent.rs — и «застрявшие» — ждут незаданную настройку, awaiting — не считаются). Принимает: окружение,
+    /// адрес монеты. Ошибок нет.
     pub fn pending(&self, p: &Pools, coin: Address) -> usize {
         let limit = super::load_spent::limit(p);
         let s = self.inner.lock().unwrap_or_else(|x| x.into_inner());
         s.pools
             .iter()
-            .filter(|(r, (c, stuck))| *c == coin && counts(p, r, *stuck, limit))
+            .filter(|(r, (c, stuck))| *c == coin && stuck.is_none() && counts(p, r, false, limit))
             .count()
+    }
+
+    /// «Застрявший» пул монеты и настройка, которую он ждёт (первый по порядку ссылки — итог стабилен между
+    /// проходами). None — у монеты таких нет. Принимает: окружение, монету. Ошибок нет.
+    pub fn awaiting(&self, p: &Pools, coin: Address) -> Option<(PoolRef, String)> {
+        let s = self.inner.lock().unwrap_or_else(|x| x.into_inner());
+        s.pools
+            .iter()
+            .filter(|(r, (c, _))| *c == coin && p.ctx.index.banned(r).is_none())
+            .filter_map(|(r, (_, stuck))| stuck.as_ref().map(|w| (r.clone(), w.clone())))
+            .min_by(|a, b| format!("{:?}", a.0).cmp(&format!("{:?}", b.0)))
     }
 
     /// Все ли ждущие пулы монеты «застряли» (ждут незаданную настройку). Нет ждущих — false. Такая монета сводку
@@ -66,9 +80,9 @@ impl Loading {
         let mut mine = s
             .pools
             .iter()
-            .filter(|(r, (c, stuck))| *c == coin && counts(p, r, *stuck, limit))
+            .filter(|(r, (c, stuck))| *c == coin && counts(p, r, stuck.is_some(), limit))
             .peekable();
-        mine.peek().is_some() && mine.all(|(_, (_, stuck))| *stuck)
+        mine.peek().is_some() && mine.all(|(_, (_, stuck))| stuck.is_some())
     }
 
     /// Читается ли сейчас хоть один пул (ждёт первого чтения, не застрял, не исключён из сделок). Пока читается —
@@ -78,13 +92,13 @@ impl Loading {
         let s = self.inner.lock().unwrap_or_else(|x| x.into_inner());
         s.pools
             .iter()
-            .any(|(r, (_, stuck))| !*stuck && counts(p, r, false, limit))
+            .any(|(r, (_, stuck))| stuck.is_none() && counts(p, r, false, limit))
     }
 
-    /// Пул «застрял» (ждёт незаданную настройку) или снова читается. Флаг сменился — сигнал «пул готов»: сводки
+    /// Пул «застрял» (ждёт незаданную настройку `setting`) или снова читается (None). Флаг сменился — сигнал «пул готов»: сводки
     /// первого прохода (налоги — check/tax_wait.rs, квотер и крючки — check/fresh.rs) пересчитываются сразу, а не по
     /// таймеру цикла. Пула нет в списке — ничего. Ошибок нет.
-    pub fn stuck(&self, p: &Pools, r: &PoolRef, stuck: bool) {
+    pub fn stuck(&self, p: &Pools, r: &PoolRef, stuck: Option<String>) {
         let changed = match self
             .inner
             .lock()
@@ -93,8 +107,10 @@ impl Loading {
             .get_mut(r)
         {
             Some(e) if e.1 != stuck => {
+                // Смена «застрял / читается» — сигнал; смена только имени настройки — без сигнала.
+                let flip = e.1.is_some() != stuck.is_some();
                 e.1 = stuck;
-                true
+                flip
             }
             _ => false,
         };
@@ -122,7 +138,7 @@ impl Loading {
             let s = self.inner.lock().unwrap_or_else(|x| x.into_inner());
             s.pools
                 .iter()
-                .filter(|(r, (_, stuck))| counts(p, r, *stuck, limit))
+                .filter(|(r, (_, stuck))| counts(p, r, stuck.is_some(), limit))
                 .map(|(_, (c, _))| *c)
                 .collect()
         };

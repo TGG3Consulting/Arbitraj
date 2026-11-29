@@ -43,10 +43,12 @@ pub(in crate::venues::bsc_dex) fn parse_sizes(
 ) -> GatewayResult<Vec<Decimal>> {
     let mut out: Vec<Decimal> = Vec::new();
     for s in list {
-        let v: Decimal = s
-            .trim()
-            .parse()
-            .map_err(|_| ctx.not_set(setting, format!("«{s}» — не число (сумма USDT)")))?;
+        let v: Decimal = s.trim().parse().map_err(|_| {
+            ctx.not_set(
+                setting,
+                format!("«{s}» — не число (сумма в расчётной монете)"),
+            )
+        })?;
         if v <= Decimal::ZERO || out.last().is_some_and(|l| *l >= v) {
             return Err(ctx.not_set(setting, "суммы лесенки — больше нуля и по возрастанию"));
         }

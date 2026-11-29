@@ -385,7 +385,7 @@ dex.multicall3 — тогда бины события и активный бин
 
 | Настройка | Область | Советуем | Обоснование | Источник |
 | --- | --- | --- | --- | --- |
-| dex.pmm_ladder_counter | по id DEX (области «DEX», например metric-bsc, iziswap-bsc, biswap-v3, biswap-v3-1 — DEX видов woofi_v2, metric_omm, iziswap, biswap_v3) | не задавать при первом запуске; «да» у DEX с заданной dex.pmm_ladder_usd — после приёмки решения 306 и проверки нагрузки на узел | Необязательна. Без неё пары не с USDT без лесенки (решение 297); «да» — на блок до P_mw × 2N + P_izi × (3 + 2N) eth_call (при N = 9 — 18 на пару Metric / WooFi, 21 на пару iZiSwap / Biswap V3); нет пула «X — USDT» — пара без котировки | Решение 306 |
+| dex.pmm_ladder_counter | по id DEX (области «DEX», например metric-bsc, iziswap-bsc, biswap-v3, biswap-v3-1 — DEX видов woofi_v2, metric_omm, iziswap, biswap_v3) | не задавать при первом запуске; «да» у DEX с заданной dex.pmm_ladder_usd — после приёмки решения 306 и проверки нагрузки на узел | Необязательна. Без неё пары не с USDT без лесенки (решение 297); «да» — на блок до P_mw × 2N + P_izi × (3 + 2N) eth_call (при N = 9 — 18 на пару Metric / WooFi, 21 на пару iZiSwap / Biswap V3); нет пула «X — USDT» — пара без котировки. Base (29.11.2026, решение арбитра): у bankr@base (Doppler) и o1-launchpad-wrapped@base встречный — WETH, поэтому `да` и `dex.pmm_ladder_usd` = 10, 50, 100, 200, 300, 400, 500, 650, 800 (как у iziswap-base); предзаполнение — config/first_run_dex.json | Решение 306 |
 
 ## Ожидание паузы 429 у ручных команд (решение 201)
 

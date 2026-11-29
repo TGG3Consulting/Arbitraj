@@ -70,7 +70,11 @@ pub async fn retry(
                 .await;
             // Без dex.pool_load_retries ждущие «застряли» — сводку первого прохода не держат (loading.rs).
             for m in missing.iter() {
-                p.loading.stuck(p, &pools[m.i].0.reference, true);
+                p.loading.stuck(
+                    p,
+                    &pools[m.i].0.reference,
+                    Some("dex.pool_load_retries".into()),
+                );
             }
             return Ok(());
         }
@@ -164,7 +168,7 @@ pub async fn retry(
             }
             Err(why) => {
                 // Ждёт незаданную настройку — пул «застрял», сводку первого прохода не держит (loading.rs).
-                p.loading.stuck(p, &found.reference, why.setting.is_some());
+                p.loading.stuck(p, &found.reference, why.setting.clone());
                 keep.push(m)
             }
         }
@@ -262,6 +266,11 @@ fn put_new_at(p: &Pools, e: Entry, skip: bool, r: &PoolRef) -> bool {
 /// Что делает: прочитанный пул — в реестр, из «загружается», ядру (как раньше load_one; при `skip` — только если
 /// поколение сменилось, put_new). Принимает: окружение пачки, запись, skip. Ошибки: End — ядро закрыло канал.
 pub async fn put_emit(p: &Pools, e: Entry, skip: bool) -> Result<(), End> {
+    // Устаревшая запись общего контракта — не «прочитан» (stale_singleton.rs): пул остаётся в «загружается».
+    if let Some(why) = super::stale_singleton::why(p, &e) {
+        super::stale_singleton::note(p, why).await;
+        return Ok(());
+    }
     listen_log::note_refill(p, &e);
     let r = e.pool.reference.clone();
     let pool = e.pool.clone();

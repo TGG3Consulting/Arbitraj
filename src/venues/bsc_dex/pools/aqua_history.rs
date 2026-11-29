@@ -22,6 +22,8 @@ struct Snapshot {
     namespace: String,
     last: Option<(u64, B256)>,
     book: Book,
+    /// Запись «история не читается, программ 0» уже в журнале (одна на пространство и выключение dex.history_scan).
+    told_no_scan: bool,
 }
 
 async fn sync(
@@ -99,11 +101,21 @@ async fn sync(
         }
     }
     if !ctx.flag("dex.history_scan").unwrap_or(false) {
+        // Без истории и без сохранённых строк открытых программ не видно — причина в журнал один раз.
+        if state.book.hashes().next().is_none() && !state.told_no_scan {
+            let msg = format!(
+                "Aqua {}: история не читается (dex.history_scan), программ 0",
+                f.id
+            );
+            ctx.log(Level::Warn, "dex.pool", msg, None).await;
+            state.told_no_scan = true;
+        }
         return Ok(());
     }
+    state.told_no_scan = false;
     let mut start = match next {
         Some(n) => n,
-        None => super::deploy_block::get(ctx, f, roles.registry).await?,
+        None => super::deploy_block::get(ctx, f, roles.registry, super::deploy_block::AQUA).await?,
     };
     let batch = super::scan::batch_size(ctx)?;
     let end_at = tip.number.to::<u64>();

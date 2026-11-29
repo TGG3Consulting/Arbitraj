@@ -4,7 +4,10 @@
 //! развёртывания нет, поэтому блок находится по самой сети: бинарный поиск первого блока, на котором у адреса
 //! есть код (eth_getCode). Найденный блок хранится в SQLite (storage/venue_state.rs) и больше не ищется;
 //! другой адрес менеджера — другой ключ, поиск заново.
-//! Кто вызывает: pools/history_v4.rs (старт истории V4), connection.rs («Проверить подключение»: доступ к истории).
+//! Тот же поиск — для реестра Aqua (aqua_history.rs, адрес из dex.factory): имя настройки адреса и вид истории для
+//! текстов ошибок передаёт вызывающий (Origin).
+//! Кто вызывает: pools/history_start.rs (старт истории V4), pools/aqua_history.rs (история Aqua), connection.rs
+//! («Проверить подключение»: доступ к истории).
 //! От чего зависит: ctx.rs, node/rpc.rs, node/call.rs (номер блока), storage/venue_state.rs.
 //! Настройки: узел — bsc.node_http_url (узлу нужен доступ к состоянию на старых блоках — архивный узел).
 //!
@@ -28,6 +31,46 @@ use super::families::Family;
 /// Вид записи в venue_state.
 const KIND: &str = "deploy_block";
 
+/// Откуда адрес и для чего история — для текстов ошибок: настройка адреса (dex.pool_manager, dex.factory) и вид
+/// истории («пулов V4», «программ Aqua»).
+#[derive(Clone, Copy)]
+pub struct Origin<'a> {
+    pub setting: &'a str,
+    pub what: &'a str,
+}
+
+/// История Initialize пулов V4: адрес менеджера из dex.pool_manager.
+pub const V4: Origin<'static> = Origin {
+    setting: "dex.pool_manager",
+    what: "пулов V4",
+};
+
+/// История программ Aqua: адрес реестра из dex.factory.
+pub const AQUA: Origin<'static> = Origin {
+    setting: "dex.factory",
+    what: "программ Aqua",
+};
+
+/// История PoolInitialized Ekubo: адрес ядра из dex.ekubo_core (history_ekubo.rs source).
+pub const EKUBO: Origin<'static> = Origin {
+    setting: "dex.ekubo_core",
+    what: "пулов Ekubo",
+};
+
+/// Источник истории вида пула: Aqua — AQUA, Ekubo — EKUBO, V4 — V4; у прочих видов истории по блоку развёртывания
+/// нет — None. Принимает: вид. Ошибок нет.
+pub fn origin(f: &Family) -> Option<Origin<'static>> {
+    if f.variant.aqua() {
+        Some(AQUA)
+    } else if f.proto == super::families::Proto::Ekubo {
+        Some(EKUBO)
+    } else if super::discover::is_v4(f) {
+        Some(V4)
+    } else {
+        None
+    }
+}
+
 /// Ключ записи: вид пула и адрес менеджера. Ошибок нет.
 fn key(f: &Family, manager: Address) -> String {
     format!("{}:{manager:#x}", f.id)
@@ -40,10 +83,10 @@ pub async fn stored(ctx: &Ctx, f: &Family, manager: Address) -> Option<u64> {
 }
 
 /// Блок развёртывания менеджера: из SQLite, иначе бинарный поиск по eth_getCode и запись в SQLite.
-/// Принимает: вид пула, адрес менеджера. Возвращает: номер блока.
+/// Принимает: вид пула, адрес менеджера, источник адреса (Origin). Возвращает: номер блока.
 /// Ошибки: NotConfigured (по адресу нет контракта), BadResponse с пояснением (узел не отдаёт старое состояние),
 /// сеть узла. Сбой записи в SQLite — только в журнал (блок верный, в следующий раз найдётся заново).
-pub async fn get(ctx: &Ctx, f: &Family, manager: Address) -> GatewayResult<u64> {
+pub async fn get(ctx: &Ctx, f: &Family, manager: Address, o: Origin<'_>) -> GatewayResult<u64> {
     if let Some(b) = stored(ctx, f, manager).await {
         return Ok(b);
     }
@@ -53,7 +96,7 @@ pub async fn get(ctx: &Ctx, f: &Family, manager: Address) -> GatewayResult<u64> 
     );
     ctx.log(Level::Info, "dex.scan", msg, None).await;
     let head: U64 = rpc::call(ctx, "eth_blockNumber", json!([])).await?;
-    let block = search(ctx, manager, head.to()).await?;
+    let block = search(ctx, manager, head.to(), o).await?;
     let saved = venue_state::save(
         ctx.journal.db(),
         ctx.place.id,
@@ -82,18 +125,20 @@ pub async fn get(ctx: &Ctx, f: &Family, manager: Address) -> GatewayResult<u64> 
     Ok(block)
 }
 
-/// Первый блок, на котором у адреса есть код. Принимает: адрес, текущий блок.
-/// Ошибки: NotConfigured — кода нет и на текущем блоке; ошибки has_code.
-pub async fn search(ctx: &Ctx, addr: Address, head: u64) -> GatewayResult<u64> {
-    if !has_code(ctx, addr, head).await? {
-        let m =
-            format!("по адресу {addr} нет контракта на блоке {head} — проверьте dex.pool_manager");
+/// Первый блок, на котором у адреса есть код. Принимает: адрес, текущий блок, источник адреса.
+/// Ошибки: NotConfigured — кода нет и на текущем блоке (текст называет настройку o.setting); ошибки has_code.
+pub async fn search(ctx: &Ctx, addr: Address, head: u64, o: Origin<'_>) -> GatewayResult<u64> {
+    if !has_code(ctx, addr, head, o).await? {
+        let m = format!(
+            "по адресу {addr} нет контракта на блоке {head} — проверьте {}",
+            o.setting
+        );
         return Err(ctx.err(ErrorCode::NotConfigured, m));
     }
     let (mut lo, mut hi) = (0u64, head);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        if has_code(ctx, addr, mid).await? {
+        if has_code(ctx, addr, mid, o).await? {
             hi = mid;
         } else {
             lo = mid + 1;
@@ -105,22 +150,24 @@ pub async fn search(ctx: &Ctx, addr: Address, head: u64) -> GatewayResult<u64> {
 /// Есть ли код у адреса на блоке.
 /// Ошибки: узел ответил ошибкой — BadResponse с пояснением «нет доступа к истории состояния» и текстом узла;
 /// сеть и HTTP — как есть.
-pub async fn has_code(ctx: &Ctx, addr: Address, block: u64) -> GatewayResult<bool> {
+pub async fn has_code(ctx: &Ctx, addr: Address, block: u64, o: Origin<'_>) -> GatewayResult<bool> {
     let code: Bytes = rpc::call(ctx, "eth_getCode", json!([addr, block_tag(block)]))
         .await
         .map_err(|mut e| {
             if e.code == ErrorCode::BadResponse {
-                e.message = no_history(block, &e.message);
+                e.message = no_history(block, &e.message, o);
             }
             e
         })?;
     Ok(!code.is_empty())
 }
 
-/// Текст «узел не отдаёт состояние на старом блоке». Принимает: блок, ответ узла. Ошибок нет.
-pub fn no_history(block: u64, node: &str) -> String {
+/// Текст «узел не отдаёт состояние на старом блоке». Принимает: блок, ответ узла, источник (вид истории).
+/// Ошибок нет.
+pub fn no_history(block: u64, node: &str, o: Origin<'_>) -> String {
     format!(
-        "узел не отдаёт состояние на блоке {block} (eth_getCode): {node} — для поиска пулов V4 нужен узел \
-         с доступом к истории состояния (архивный)"
+        "узел не отдаёт состояние на блоке {block} (eth_getCode): {node} — для истории {} нужен узел \
+         с доступом к истории состояния (архивный)",
+        o.what
     )
 }

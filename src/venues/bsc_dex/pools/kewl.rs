@@ -166,10 +166,17 @@ pub(crate) async fn checked(ctx: &Ctx, e: &Entry, router: bool, at: &Value) -> G
     }
     let check = pair(ctx, id, pool, (e.pool.token0, e.pool.token1), at);
     if router {
-        if ctx.dex_addr("dex.router", id)? != ctx.dex_addr("dex.factory", id)? {
+        let (router, factory) = (
+            ctx.dex_addr("dex.router", id)?,
+            ctx.dex_addr("dex.factory", id)?,
+        );
+        if router != factory {
             return Err(ctx.err(
                 ErrorCode::InvalidAddress,
-                "Роутер и фабрика KEWL находятся на одном прокси",
+                format!(
+                    "KEWL: dex.router {router:#x} ≠ dex.factory {factory:#x} — у KEWL роутер и фабрика один прокси, \
+                     адреса должны совпадать"
+                ),
             ));
         }
         tokio::try_join!(check, diamond::observe(ctx, id, true, at, ROUTER, None))?;

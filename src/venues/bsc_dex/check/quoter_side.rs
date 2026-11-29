@@ -32,8 +32,9 @@ pub fn side_ready(p: &Pools, r: &PoolRef) -> bool {
 /// по (поколение состояния пула, поколение настроек): пул или настройки сменились — считается заново. Глубина (deep_side —
 /// кэш книги глубины, она же подаёт «пул готов» при росте) считается как раньше, без памяти. Один владелец (задача цикла).
 #[derive(Default)]
+/// Ключ — (пул, сторона: true — покупка); значение — (state_gen, поколение настроек, пропускает ли сумма пробы).
 pub struct SkipMemo(
-    std::cell::RefCell<std::collections::HashMap<(PoolRef, Side), (u64, u64, bool)>>,
+    std::cell::RefCell<std::collections::HashMap<(PoolRef, bool), (u64, u64, bool)>>,
 );
 
 /// То же, что side_ready; `memo` — память shallow_skip (None — без памяти, как раньше). Ошибок нет.
@@ -66,7 +67,7 @@ pub fn side_ready_memo(p: &Pools, r: &PoolRef, memo: Option<&SkipMemo>) -> bool 
                     None => shallow_skip(p, &e, dec, s, &why).is_none(),
                     Some(m) => {
                         let gens = (e.state_gen, p.ctx.settings.generation());
-                        let key = (r.clone(), s);
+                        let key = (r.clone(), s == Side::Buy);
                         let known = m.0.borrow().get(&key).copied();
                         match known {
                             Some((a, b, fit)) if (a, b) == gens => fit,

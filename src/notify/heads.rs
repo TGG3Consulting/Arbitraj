@@ -129,6 +129,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "send.queue_halted" => (STOP, "Кошелёк DEX остановлен до проверки"),
         "venue.money_event_delayed" => (WARN, "Бот узнал о событии по деньгам с задержкой"),
         "dex.swap_waits_inflow" => (WARN, "Обмен на DEX ждёт поступления в кошелёк"),
+        "dex.rfq_skipped" => (WARN, "Источник RFQ DEX не участвует в котировке"),
         "dex.rebuilt_after_approve" => (INFO, "Обмен на DEX пересобран после разрешения"),
         "send.tip_share_max" => (WARN, "Доля чаевых DEX дошла до максимума"),
         "send.queue_released" => (OK, "Кошелёк DEX снова работает"),

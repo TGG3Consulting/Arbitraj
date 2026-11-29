@@ -62,6 +62,8 @@ impl Books {
 #[derive(Default, Clone)]
 pub(in crate::venues::bsc_dex) struct Cache {
     books: Arc<Mutex<Vec<Arc<Books>>>>,
+    /// Имена источников, опубликованных ядру последним снимком (Config::label).
+    labels: Arc<Mutex<Vec<&'static str>>>,
     pub(super) funds: availability::Cache,
     pub(super) bop_roles: super::bop_cache::Cache,
     pub(super) tickets: super::routing::Tickets,
@@ -91,6 +93,14 @@ impl Cache {
                     && super::slot_config::same_frame(&active.frame, &book.frame)
             })
     }
+    /// Что делает: запоминает имена источников нового снимка. Принимает: имена с непустыми рынками.
+    /// Возвращает: имена, опубликованные раньше и отсутствующие теперь (их снять пустым снимком). Ошибок нет.
+    pub(super) fn published(&self, now: Vec<&'static str>) -> Vec<&'static str> {
+        let mut data = self.labels.lock().unwrap_or_else(|x| x.into_inner());
+        let gone = data.iter().filter(|l| !now.contains(l)).copied().collect();
+        *data = now;
+        gone
+    }
     pub(super) fn replace(&self, new: Vec<Arc<Books>>) -> bool {
         let mut data = self.books.lock().unwrap_or_else(|x| x.into_inner());
         let had = !data.is_empty();
@@ -98,11 +108,14 @@ impl Cache {
         had
     }
 }
+/// Что делает: снимает с ядра все опубликованные источники книг (каждый своим именем, Config::label).
+/// Принимает: окружение, канал. Возвращает: ничего. Ошибок нет (закрытый канал — молча, лента и так завершится).
 pub(in crate::venues::bsc_dex) async fn clear(p: &Parts, out: &mpsc::Sender<MarketEvent>) {
-    if p.slot_markets.replace(Vec::new()) {
+    p.slot_markets.replace(Vec::new());
+    for label in p.slot_markets.published(Vec::new()) {
         let _ = out
             .send(MarketEvent::RfqMarkets {
-                source: SourceId::new("Fermi"),
+                source: SourceId::new(label),
                 venue: p.ctx.venue(),
                 quote: Address::ZERO,
                 markets: Default::default(),

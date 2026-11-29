@@ -33,8 +33,9 @@ impl Roles {
             .ok()?
         {
             let mut it = s.split_whitespace();
+            // Строка другой сети пропускается (как airswap/profile.rs), а не выключает весь список.
             if it.next()?.parse::<u64>().ok()? != chain {
-                return None;
+                continue;
             }
             let role = it.next()?.to_string();
             let address: Address = it.next()?.parse().ok()?;
@@ -150,7 +151,9 @@ pub(super) async fn verified(ctx: &Ctx, h: Head, plan: &Plan) -> bool {
         return false;
     }
     if api.prepaid(plan) != Some(false) {
-        let Some(f) = api.funding.as_deref() else { return false };
+        let Some(f) = api.funding.as_deref() else {
+            return false;
+        };
         if Some(f) != r.funding.as_ref()
             || !f.at(ctx, h).await
             || word(ctx, h, w, "fundingReceiver()", &[]).await != Some(f.entry.address.into_word())

@@ -85,6 +85,11 @@ pub async fn check(ctx: &Ctx) -> ConnectionCheck {
         details.push_str("; Hashflow RFQ: ");
         details.push_str(&result.unwrap_or_else(|e| e));
     }
+    // Аудит RFQ п.18: Ryze — интервал книги против срока уровней (предупреждение текстом).
+    if let Some(status) = super::ryze::connection(ctx) {
+        details.push_str("; Ryze: ");
+        details.push_str(&status);
+    }
     for status in super::pools::ethervista_reserve::connection(ctx).await {
         details.push_str("; ");
         details.push_str(&status);

@@ -11,7 +11,7 @@ use crate::{
         hashflow, num,
         parts::Parts,
         quote::{wallet_rfq, white_state},
-        send,
+        rfq_skip, send,
     },
 };
 use alloy_primitives::U256;
@@ -91,6 +91,23 @@ pub(in crate::venues::bsc_dex) async fn consider(
     } else {
         None
     };
+    // Канал отправки один на все предложения: канал-бандл с чаевыми (send::tip) оплату заявки не несёт — причина
+    // событием rfq_skip (аудит RFQ п.4), а не молчаливый пропуск каждого предложения.
+    match send::select(c, &p.stats) {
+        Ok(channels) if send::tip(&channels).is_none() => {}
+        Ok(_) => {
+            rfq_skip::note(
+                p,
+                LABEL,
+                "канал-бандл с чаевыми (send::tip): оплата заявки в бандле не поддерживается",
+            );
+            return old;
+        }
+        Err(e) => {
+            rfq_skip::note(p, LABEL, &format!("каналы отправки: {}", e.message));
+            return old;
+        }
+    }
     let mut best = old;
     for t in candidates {
         let (coin, cash, cd, sd) = if buy {
@@ -110,9 +127,6 @@ pub(in crate::venues::bsc_dex) async fn consider(
         };
         if budget.is_some_and(|limit| !within_input(t.proof.amount, t.di, limit))
             || num::to_decimal(coin, cd) != Some(qty)
-            || send::select(c, &p.stats)
-                .ok()
-                .is_none_or(|channels| send::tip(&channels).is_some())
         {
             continue;
         }

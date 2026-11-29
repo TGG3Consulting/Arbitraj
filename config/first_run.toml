@@ -3580,6 +3580,15 @@ rationale = "Официальный путь для pool и quote-sign. Успе
 prefill = { kind = "Venue", id = "base_dex" }
 
 [[section.rec]]
+name = "clipper.quote_validity_s"
+area = "площадка base_dex"
+unit = "секунды"
+value = "30"
+source = "src/venues/bsc_dex/clipper/mod.rs; https://docs.sushi.com/api/blade/swagger"
+rationale = "Равно прежнему зашитому значению time_in_seconds = 30 — поведение не меняется. Число не из замера срока оферт Blade."
+prefill = { kind = "Venue", id = "base_dex" }
+
+[[section.rec]]
 name = "clipper.pools"
 area = "площадка base_dex"
 unit = "пул и хеш байткода"
@@ -3595,6 +3604,15 @@ unit = "HTTPS"
 value = "https://blade-api.sushi.com/rfq/v2/"
 source = "https://docs.sushi.com/api/blade/swagger"
 rationale = "Официальный путь для pool и quote-sign. Успешный личный доступ проверяется ответом поставщика."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
+name = "clipper.quote_validity_s"
+area = "площадка eth_dex"
+unit = "секунды"
+value = "30"
+source = "src/venues/bsc_dex/clipper/mod.rs; https://docs.sushi.com/api/blade/swagger"
+rationale = "Равно прежнему зашитому значению time_in_seconds = 30 — поведение не меняется. Число не из замера срока оферт Blade."
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]
@@ -3748,7 +3766,7 @@ area = "площадка eth_dex"
 unit = "сеть и контракты"
 value = "network 1 ethereum,router 0x4777a6b3a9a889abfd4c7666bdd2a7ab633293be 0x98ba0cd2ebc1a0c9c165bcfca51f02a23aee4e358fae04de96550d25e55ff739,pool 0xef435b99c2108d0309211d0cc05b70d202c0b5df 0x3343a77f0eb64c8e132131707b441b4367b63b184d81e3258bc80c5c0b4ecaad"
 source = "https://docs.native.org/native-dev/resources/addresses — размещения V6, код прочитан на каноническом блоке."
-rationale = "Подготовка ручной проверки. Рабочий адрес и хеш модуля указывает владелец после размещения в этой сети."
+rationale = "Без строки module <адрес> <хеш runtime> торговли нет (событие dex.rfq_skipped). Адрес и хеш своего размещённого модуля указывает владелец; хеш runtime модуля, измеренный в архивах для этих router и pool: 0xfaba3fc221e9fa0c0769ee02c7461445d02c59e85c29d053613dcb701a2ab7d9 (раньше был зашит в native_rfq/profile.rs). Код модуля, его привязка к router/pool и регистрация pool сверяются на узле."
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]
@@ -3757,7 +3775,7 @@ area = "площадка base_dex"
 unit = "сеть и контракты"
 value = "network 8453 base,router 0x9706d3fff42571305fc201f996adc0e768d72911 0x68703546e8a7a7c1a8567671e4aabd2a551887f825696ff7eb01003b1e694b7c,pool 0x72574feefb0197271f63e263cc158d8941f12454 0x0f17b2ec76effd441e7f11b9da218311207016cc1b923a14b138d31f29db3f59"
 source = "https://docs.native.org/native-dev/resources/addresses — размещения V6, код прочитан на каноническом блоке."
-rationale = "Подготовка ручной проверки. Рабочий адрес и хеш модуля указывает владелец после размещения в этой сети."
+rationale = "Без строки module <адрес> <хеш runtime> торговли нет (событие dex.rfq_skipped). Адрес и хеш своего размещённого модуля указывает владелец; хеш runtime модуля, измеренный в архивах для этих router и pool: 0x264206d824e22e069c5aebcb2ff8f123cade977dd5aa0dba630b2a2714938de8 (раньше был зашит в native_rfq/profile.rs). Код модуля, его привязка к router/pool и регистрация pool сверяются на узле."
 prefill = { kind = "Venue", id = "base_dex" }
 
 [[section]]
@@ -4180,6 +4198,15 @@ rationale = "После размещения модуля, открытия кл
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]
+name = "zeroex.quote_age_ms"
+area = "Venue eth_dex"
+unit = "мс"
+value = "30000"
+source = "src/venues/bsc_dex/keyed_price/firm/ethereum.rs; https://ethereum.org/en/developers/docs/blocks/#block-time"
+rationale = "Равно прежнему сроку через feed.stale_after_ms = 30000 на eth_dex (два слота по 12 с плюс 6 с) — поведение не меняется. Число не из замера срока жизни заявок 0x."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
 name = "zeroex.gas_budget_native"
 area = "Venue eth_dex"
 unit = "ETH"
@@ -4207,7 +4234,7 @@ area = "площадка eth_dex"
 unit = "сеть и контракты"
 value = "network 1,reactor 0x3c53c04d633bec3fb0de3492607c239bf92d07f9 0x45b00f6a2bd8cccb534191ff9116a185b0f2a6319998f32a71685f49030fa6e0,implementation 0x9981bc54aa03e12310cde5221cbe5c2790016d48 0xbc7bf59cc7c2c3ebc1180f4f65ee1b794efd69750e145aa7e059cacd0b07ee0d,quoter 0x56e43695d183dcfa9d8fe95e796227a491627fd9 0x348631f02f30bebd88e86f602afd0eae39a8c4cd76d078c16dce611e7fe66bd9"
 source = "https://docs.rubicon.finance/developers/deployments"
-rationale = "Добавьте адрес и хеш собственного модуля после согласованного размещения."
+rationale = "Без строки module книга Gladius не собирается (событие dex.rfq_skipped «нет роли module»). Модуль — свой размещённый контракт contracts/GladiusInventory.sol (конструктор: адрес и runtime-хеш Reactor); его адреса нет ни в документации Rubicon, ни в записанных данных — только хеш runtime из двух архивов: 0x7e2057ef9dc6c5f8cd1f47940a89dc30a2fe8ccaa162913badc9cb8fc39f64a0 (docs/BASE_ETHEREUM_SETTINGS.md). После размещения добавьте строку «module <адрес> <хеш>»."
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]
@@ -4225,7 +4252,7 @@ area = "площадка base_dex"
 unit = "сеть и контракты"
 value = "network 8453,reactor 0x3c53c04d633bec3fb0de3492607c239bf92d07f9 0x45b00f6a2bd8cccb534191ff9116a185b0f2a6319998f32a71685f49030fa6e0,implementation 0x9981bc54aa03e12310cde5221cbe5c2790016d48 0xbc7bf59cc7c2c3ebc1180f4f65ee1b794efd69750e145aa7e059cacd0b07ee0d,quoter 0x56e43695d183dcfa9d8fe95e796227a491627fd9 0x348631f02f30bebd88e86f602afd0eae39a8c4cd76d078c16dce611e7fe66bd9"
 source = "https://docs.rubicon.finance/developers/deployments"
-rationale = "Добавьте адрес и хеш собственного модуля после согласованного размещения."
+rationale = "Без строки module книга Gladius не собирается (событие dex.rfq_skipped «нет роли module»). Модуль — свой размещённый контракт contracts/GladiusInventory.sol (конструктор: адрес и runtime-хеш Reactor); его адреса нет ни в документации Rubicon, ни в записанных данных — только хеш runtime из двух архивов: 0x7e2057ef9dc6c5f8cd1f47940a89dc30a2fe8ccaa162913badc9cb8fc39f64a0 (docs/BASE_ETHEREUM_SETTINGS.md). После размещения добавьте строку «module <адрес> <хеш>»."
 prefill = { kind = "Venue", id = "base_dex" }
 
 # О-68. Рекомендации включённых каналов

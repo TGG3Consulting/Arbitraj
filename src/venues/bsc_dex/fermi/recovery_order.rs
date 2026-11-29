@@ -71,7 +71,8 @@ pub(super) async fn finish(
         intent::note_gross(Some(gross));
         return Ok(Some(out.trade.clone()));
     }
-    let spot = spot(o, req, chain, coins, gross, fee).ok_or_else(unknown)?;
+    let ticker = crate::venues::bsc_dex::gas_ticker::read(&p.ctx).map_err(|_| unknown())?;
+    let spot = spot(o, req, chain, coins, gross, fee, &ticker).ok_or_else(unknown)?;
     let trade = spot.trade.clone();
     intent::confirm(
         db,
@@ -90,13 +91,15 @@ pub(super) async fn finish(
 /// Без вычислимой цены результат остаётся на ручной сверке.
 pub(in crate::venues::bsc_dex::fermi) fn spot(
     o: &Proof, req: TradeRequest, chain: ChainTx, coins: Decimal, gross: Decimal, fee: Decimal,
+    gas_ticker: &str,
 ) -> Option<intent::SpotFill> {
     let hash = chain.hash;
     let trade = TradeResult {
         status: TradeStatus::Filled,
         filled_qty: coins,
         avg_price: gross.checked_div(coins)?,
-        fees: Fee::single(fee, "ETH"),
+        // Тикер газа сети — dex.gas_ticker (gas_ticker::read), а не зашитое "ETH" (аудит RFQ п.9).
+        fees: Fee::single(fee, gas_ticker),
         venue_ref: hash.to_string(),
         chain: Some(chain),
         finished_at: Utc::now(),

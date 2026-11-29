@@ -25,7 +25,7 @@ pub(super) async fn levels(
     let ctx = &p.ctx;
     let head = h.clone();
     let frame = match &config.source {
-        Source::Bop(path) => super::bopamm::frame(config.builder,snapshot,&path.profile()),
+        Source::Bop(path) => super::bopamm::frame(config.builder, snapshot, &path.profile()),
         Source::Fermi { .. } => Frame::read(config.builder, snapshot, config.deployment),
         Source::Prop { oracle, .. } => oracle.frame(config.builder, snapshot),
     }
@@ -109,7 +109,7 @@ pub(super) async fn levels(
     let mut sides: BTreeMap<(Address, bool), SideBook> = BTreeMap::new();
     // Каждый пакет ограничен по числу вызовов, узел может вводить собственные лимиты eth_simulateV1.
     for (calls, keys) in requests.chunks(16).zip(args.chunks(16)) {
-        let rows = slot::run(ctx, &head, &frame, json!(calls)).await?;
+        let rows = super::slot_split::run(ctx, &head, &frame, calls).await?;
         if rows.len() != keys.len() {
             return Err(ctx.err(ErrorCode::BadResponse, "Fermi: неполный ответ с уровнями"));
         }

@@ -93,6 +93,7 @@ async fn armed(name: &str, arrive: Decimal) -> (Core, Ticket) {
         &usdt(),
         &net.network,
         qty,
+        arb::core::transfer_tax::Carry::Cash,
     )
     .await
     .expect("ожидание зачисления");

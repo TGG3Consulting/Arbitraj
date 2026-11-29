@@ -129,6 +129,8 @@ pub async fn finish(
                     wallet: &c.gw_to,
                 }),
                 c.units,
+                // Решение 495: зачисление по блокчейну — только перевод сделки (transfers.rs go, chain = да).
+                super::transfer_tax::Carry::Deal,
             )
             .await;
             None
@@ -214,6 +216,8 @@ async fn shortfall(core: &Core, c: &Check, sender: Option<&Transfer>) {
                 wallet: &l.wallet,
             }),
             l.units,
+            // Решение 495: только перевод сделки (зачисление по блокчейну, transfers.rs go, chain = да).
+            super::transfer_tax::Carry::Deal,
         )
         .await;
     }

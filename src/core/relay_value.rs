@@ -68,7 +68,8 @@ fn cex_costs(
             from.0, a.ticker
         )
     })?;
-    let pct = super::transfer_tax::pct(core, to, a)?;
+    // Решение 495: перегон застрявшей монеты — монета сделки (transfers::send_trade), налог по замеру.
+    let pct = super::transfer_tax::pct(core, to, a, super::transfer_tax::Carry::Deal)?;
     let tax = (qty - fee).max(Decimal::ZERO) * pct / Decimal::ONE_HUNDRED;
     let dir = vec![
         Cost::new(CostKind::WithdrawFee, fee, a.ticker.clone(), false),

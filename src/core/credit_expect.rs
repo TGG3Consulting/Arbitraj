@@ -6,6 +6,8 @@
 //! то же самое: сумма минус комиссия вывода. Вывод биржи — ещё и минус налог перевода
 //! токена (решение 118, Я-3: transfer_tax.rs — проверка налогов любой DEX по адресу; биржа ↔ биржа без измерения — по
 //! cex_cex.untaxed_ok), как в расчёте (costs_withdraw.rs); у нативной монеты налога нет. Налог не известен — только опрос.
+//! Решение 495: налог перевода — по тому, что переводится (transfer_tax::Carry): монета сделки — замер, как у любой
+//! монеты; перегон денег (USDT/USDC возврата и круга) — правило решения 277. Carry передаёт вызывающий (transfers.rs go).
 //! Ожидание регистрируется, только если у получателя включены события баланса (venue.balance_events) — иначе ни
 //! расчёта, ни запроса стоимости вывода.
 //! Кто вызывает: core/transfers.rs (ticket).
@@ -17,6 +19,7 @@
 use rust_decimal::Decimal;
 
 use super::settlement_unit::UnitRatio;
+use super::transfer_tax::Carry;
 use crate::core::types::{Asset, Direction, VenueId};
 use crate::settings::read::At;
 use crate::storage::journal::Level;
@@ -68,7 +71,9 @@ fn settlement_token(core: &Core, asset: &Asset) -> bool {
 }
 
 /// Ожидание зачисления, если у получателя включены события баланса и приход посчитан. Принимает: сделку, откуда, куда,
-/// монету, сеть отправителя, сумму вывода. Возвращает: ожидание или None (только опрос; причина расчёта — в журнал).
+/// монету, сеть отправителя, сумму вывода, что переводится (решение 495). Возвращает: ожидание или None (только опрос;
+/// причина расчёта — в журнал).
+#[allow(clippy::too_many_arguments)]
 pub async fn ticket(
     core: &Core,
     deal: &str,
@@ -77,13 +82,14 @@ pub async fn ticket(
     asset: &Asset,
     net: &str,
     qty: Decimal,
+    carry: Carry,
 ) -> Option<Ticket> {
     let ratio = units(core, from, to, asset);
     ticket_with_units(
         core,
         deal,
         (from, to),
-        asset,
+        (asset, carry),
         WithdrawalAmount::Budget { network: net, qty },
         ratio.as_ref(),
     )
@@ -95,11 +101,13 @@ pub(super) enum WithdrawalAmount<'a> {
     Wire(Decimal),
 }
 
+/// Ожидание зачисления по уже снятым единицам. Принимает: …, (монету, что переводится — решение 495), сумму, единицы.
+/// Возвращает: как ticket.
 pub(super) async fn ticket_with_units(
     core: &Core,
     deal: &str,
     (from, to): (&VenueId, &VenueId),
-    asset: &Asset,
+    (asset, carry): (&Asset, Carry),
     amount: WithdrawalAmount<'_>,
     unit: Result<&UnitRatio, &String>,
 ) -> Option<Ticket> {
@@ -119,9 +127,9 @@ pub(super) async fn ticket_with_units(
     let arrival = match unit {
         Ok(r) => {
             let sender = match amount {
-                WithdrawalAmount::Wire(wire) => after_transfer_tax(core, to, asset, wire),
+                WithdrawalAmount::Wire(wire) => after_transfer_tax(core, to, (asset, carry), wire),
                 WithdrawalAmount::Budget { network, qty } => {
-                    sender_amount(core, from, to, asset, network, qty).await
+                    sender_amount(core, (from, to), (asset, carry), network, qty).await
                 }
             };
             sender.and_then(|q| r.to_sell(q))
@@ -146,9 +154,10 @@ pub(super) async fn ticket_with_units(
     }
 }
 
-/// Ожидаемый приход. Принимает: откуда, куда, монету, сеть отправителя, сумму вывода. Возвращает: сколько должно дойти.
-/// Ошибки: текст — комиссия вывода биржи или налог перевода неизвестны, шлюз DEX не дал стоимость вывода, приход не
-/// больше нуля.
+/// Ожидаемый приход. Принимает: откуда, куда, монету, сеть отправителя, сумму вывода, что переводится (решение 495).
+/// Возвращает: сколько должно дойти. Ошибки: текст — комиссия вывода биржи или налог перевода неизвестны, шлюз DEX не
+/// дал стоимость вывода, приход не больше нуля.
+#[allow(clippy::too_many_arguments)]
 pub async fn arrival(
     core: &Core,
     from: &VenueId,
@@ -156,16 +165,18 @@ pub async fn arrival(
     asset: &Asset,
     net: &str,
     qty: Decimal,
+    carry: Carry,
 ) -> Result<Decimal, String> {
     let ratio = units(core, from, to, asset)?;
-    ratio.to_sell(sender_amount(core, from, to, asset, net, qty).await?)
+    ratio.to_sell(sender_amount(core, (from, to), (asset, carry), net, qty).await?)
 }
 
+/// Сколько должно дойти в единицах отправителя. Принимает: (откуда, куда), (монету, что переводится), сеть, сумму.
+/// Ошибки: как arrival.
 pub(super) async fn sender_amount(
     core: &Core,
-    from: &VenueId,
-    to: &VenueId,
-    asset: &Asset,
+    (from, to): (&VenueId, &VenueId),
+    (asset, carry): (&Asset, Carry),
     net: &str,
     qty: Decimal,
 ) -> Result<Decimal, String> {
@@ -174,7 +185,7 @@ pub(super) async fn sender_amount(
             if let Some(amounts) =
                 super::withdraw_amount::for_network(qty, Some(&info)).map_err(|e| e.to_string())?
             {
-                return after_transfer_tax(core, to, asset, amounts.wire);
+                return after_transfer_tax(core, to, (asset, carry), amounts.wire);
             }
             // Решение 199: фиксированная + доля суммы вывода (допущение — из суммы; сверка зачисления ловит иное).
             let fee = info.fee_for(qty).ok_or_else(|| {
@@ -184,7 +195,7 @@ pub(super) async fn sender_amount(
                 )
             })?;
             // Решение 118 (Я-3): тот же налог, что в расчёте (transfer_tax.rs) — и для получателя-биржи.
-            let tax = super::transfer_tax::pct(core, to, asset)?;
+            let tax = super::transfer_tax::pct(core, to, asset, carry)?;
             return positive(
                 (qty - fee) * (Decimal::ONE - tax / Decimal::ONE_HUNDRED),
                 asset,
@@ -221,13 +232,15 @@ fn positive(v: Decimal, asset: &Asset) -> Result<Decimal, String> {
     }
 }
 
+/// Сумма вывода «на проводе» минус налог перевода (решение 495: по тому, что переводится). Ошибки: налог неизвестен,
+/// приход не больше нуля.
 fn after_transfer_tax(
     core: &Core,
     to: &VenueId,
-    asset: &Asset,
+    (asset, carry): (&Asset, Carry),
     wire: Decimal,
 ) -> Result<Decimal, String> {
-    let tax = super::transfer_tax::pct(core, to, asset)?;
+    let tax = super::transfer_tax::pct(core, to, asset, carry)?;
     positive(wire * (Decimal::ONE - tax / Decimal::ONE_HUNDRED), asset)
 }
 

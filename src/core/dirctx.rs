@@ -320,7 +320,12 @@ impl DirCtx {
         b.info = latest(&b, &dir.sell_on, &net_b)?;
         // Решение 118 (Я-3): налог перевода при выводе с биржи; не измерен — расчёта нет (причина в тексте).
         let transfer_tax = match a.info {
-            Some(_) => Some(super::transfer_tax::pct(core, &dir.sell_on, &dir.asset)?),
+            Some(_) => Some(super::transfer_tax::pct(
+                core,
+                &dir.sell_on,
+                &dir.asset,
+                super::transfer_tax::Carry::Deal,
+            )?),
             None => None,
         };
         let usdt_b = if !conversion && cx_return(&mode) && b.info.is_some() {

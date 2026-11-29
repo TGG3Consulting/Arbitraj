@@ -4,7 +4,9 @@
 //! transfer.credit_shortfall_pct — монета уходит в ручной чёрный список (coin.blocked = да, coin.blocked_note —
 //! «зачислено меньше на N% — похоже на налог перевода»), журнал и уведомление coin.credit_shortfall. Больше эта монета
 //! не торгуется, пока человек не снимет отметку на экране «Монеты». USDT (перегон) не проверяется — его блок
-//! остановил бы всю торговлю, а налога у него нет.
+//! остановил бы всю торговлю, а налога у него нет. Решение 495: перегон денег (Carry::Cash — возврат USDT, расчётная
+//! монета круга) не проверяется; монета сделки (Carry::Deal) — проверяется, в том числе расчётная монета DEX как
+//! предмет сделки (USDC Base биржа ↔ биржа), как любая монета. USDT сети монеты — не проверяется никогда.
 //! Решение 253 (д): каждое зачисление пишет факты перевода (фактическая комиссия, недостача) — withdraw_seen.rs,
 //! независимо от порога transfer.credit_shortfall_pct.
 //! Решение 355: отметка — сразу в памяти настроек (core/coin_mark.rs), в базу — фоном; журнал и уведомление — очереди.
@@ -21,6 +23,7 @@ use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::engine::Core;
+use super::transfer_tax::Carry;
 
 /// Кто меняет настройку (журнал изменений настроек).
 const AUTHOR: &str = "ядро: зачислено меньше ожидаемого (решение 118)";
@@ -32,8 +35,8 @@ pub use units::CreditProof;
 /// Сверяет зачисленное с ожидаемым и при недостаче больше допуска блокирует монету. Принимает: сделку, откуда,
 /// куда, монету, сеть отправителя, сумму вывода, зачислено, комиссию вывода из ответа площадки-отправителя (решение
 /// 247, п. Ж: Transfer.fee ответа на вывод / статуса; в этой монете — ожидание = (вывод − она) × (1 − известный налог),
-/// вместо комиссии справочника; None или не в монете — как раньше, credit_expect::arrival).
-/// Ошибок нет: ожидание не посчитать — проверки нет.
+/// вместо комиссии справочника; None или не в монете — как раньше, credit_expect::arrival), закреплённые единицы, что
+/// переводится (решение 495). Ошибок нет: ожидание не посчитать — проверки нет.
 #[allow(clippy::too_many_arguments)]
 pub async fn check(
     core: &Core,
@@ -47,23 +50,16 @@ pub async fn check(
     fee: Option<&Cost>,
     proof: Option<CreditProof<'_>>,
     pinned: Option<super::settlement_unit::UnitRatio>,
+    carry: Carry,
 ) {
-    // Решение 430: USDT сети монеты. Аудит Base/Ethereum: и расчётная монета площадки DEX сети монеты
-    // (dex.settlement_contract — USDC денежного круга Base, переводится тем же путём через transfers::send_settlement):
-    // недостача по ней не уводит её в чёрный список.
-    let settle = super::chain::dex_of_asset(core, asset)
-        .ok()
-        .and_then(|d| {
-            super::settlement_market::configured(core, &d)
-                .ok()
-                .flatten()
-        })
-        .and_then(|a| a.contract);
-    if super::registry_chains::usdt_of(core, asset.chain.as_ref())
-        .ok()
-        .as_ref()
-        == asset.contract.as_ref()
-        || (settle.is_some() && settle == asset.contract)
+    // Решение 430: USDT сети монеты — не проверяется. Аудит Base/Ethereum, решение 495: перегон денег (Carry::Cash —
+    // возврат USDT, расчётная монета денежного круга через transfers::send_settlement) — недостача не уводит монету в
+    // чёрный список; та же расчётная монета как предмет сделки (Carry::Deal) — проверяется, как любая монета.
+    if carry == Carry::Cash
+        || super::registry_chains::usdt_of(core, asset.chain.as_ref())
+            .ok()
+            .as_ref()
+            == asset.contract.as_ref()
     {
         return;
     }
@@ -108,13 +104,14 @@ pub async fn check(
                 proof,
                 pinned,
                 current,
+                carry,
             )
             .await;
         });
         return;
     }
     record(
-        core, deal, from, to, asset, net, sent, credited, fee, proof, pinned, current,
+        core, deal, from, to, asset, net, sent, credited, fee, proof, pinned, current, carry,
     )
     .await;
 }
@@ -133,6 +130,7 @@ async fn record(
     proof: Option<CreditProof<'_>>,
     units: Option<super::settlement_unit::UnitRatio>,
     current: Option<super::settlement_unit::UnitRatio>,
+    carry: Carry,
 ) {
     let deps = &core.inner.deps;
     // Решение 247, п. Ж: комиссия вывода — факт из ответа площадки, если она в этой монете (имя площадки → ядра).
@@ -145,14 +143,18 @@ async fn record(
         })
         .map(|c| c.amount);
     let expected = match fact_fee {
-        Some(f) => match super::transfer_tax::pct(core, to, asset) {
+        Some(f) => match super::transfer_tax::pct(core, to, asset, carry) {
             Ok(tax) => (sent - f) * (Decimal::ONE - tax / Decimal::ONE_HUNDRED),
             Err(_) => return,
         },
-        None => match super::credit_expect::sender_amount(core, from, to, asset, net, sent).await {
-            Ok(e) => e,
-            Err(_) => return,
-        },
+        None => {
+            match super::credit_expect::sender_amount(core, (from, to), (asset, carry), net, sent)
+                .await
+            {
+                Ok(e) => e,
+                Err(_) => return,
+            }
+        }
     };
     // Решение 253 (д): факты перевода — фактическая комиссия и недостача — для затрат следующих сделок по монете с
     // этой площадки (withdraw_seen.rs; в расчёт — при transfer.seen_cost). Пишутся всегда, порог ниже — отдельно.

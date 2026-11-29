@@ -1,5 +1,7 @@
 //! Algebra Integral BasePluginV1. Его фабрика создаёт обычный плагин для каждой пары и хранит привязку.
 //! Флаг BEFORE_SWAP вызывает обновление оракула и ставки. При активной внешней программе требуется отдельная проверка.
+//! Плагин вне реестра (pluginByPool = 0) — общая форма без реестра (base_plugin_direct.rs). Возвращает комиссию и
+//! проверенные флаги pluginConfig (их сверяет чтение пула, load_algebra_integral.rs canonical).
 use super::{
     abi_algebra_integral::IAlgebraIntegralPool as Pool, families::Family, family_variant::Variant,
     nami_batch as batch,
@@ -84,18 +86,8 @@ pub(in crate::venues::bsc_dex) async fn checked(
         .map(|h| h.parse::<B256>().map_err(|_| bad()))
         .collect::<GatewayResult<Vec<_>>>()?;
     if f.variant.treble_spot() {
-        let fee = Box::pin(super::treble_spot::fee(
-            ctx,
-            f,
-            pool,
-            tag,
-            (factory, registry),
-            &hashes,
-        ))
-        .await?;
-        return (ctx.settings.generation() == generation)
-            .then_some(fee)
-            .ok_or_else(bad);
+        let fee = Box::pin(super::treble_spot::fee(ctx,f,pool,tag,(factory,registry),&hashes)).await?;
+        return fresh(ctx, generation).map(|()| fee);
     }
     let (expected, treble) = match (f.variant, hashes.as_slice()) {
         (Variant::BasePluginV1, [factory]) => (*factory, None),
@@ -113,14 +105,16 @@ pub(in crate::venues::bsc_dex) async fn checked(
         token0:pool=>Binding::token0Call{}, token1:pool=>Binding::token1Call{},
         plugin:pool=>Binding::pluginCall{}, listed:registry=>Binding::pluginByPoolCall{market:pool},
         state:pool=>Pool::globalStateCall{});
-    // Те же условия, что раньше, по порядку; в отказе — какое именно не прошло.
+    // Плагин, которого реестр не знает, — общая форма AlgebraBasePluginV1 без реестра (base_plugin_direct.rs).
+    let direct = listed.is_zero() && !plugin.is_zero();
+    // Те же условия по порядку; в отказе — какое именно не прошло (аудит fix3).
     let why = if owner != factory || back != factory || current != registry {
         Some("фабрика пула, фабрика плагина или реестр не совпадают".to_string())
-    } else if plugin.is_zero() || listed != plugin {
+    } else if plugin.is_zero() || (!direct && listed != plugin) {
         Some(format!("плагин пула {plugin:#x} не зарегистрирован фабрикой плагина"))
-    } else if !state.unlocked {
+    } else if !direct && !state.unlocked {
         Some("пул заблокирован (globalState.unlocked = false)".to_string())
-    } else if state.pluginConfig != flags(f.variant) {
+    } else if !direct && state.pluginConfig != flags(f.variant) {
         Some(format!(
             "pluginConfig пула {:#04x}, ожидается {:#04x}",
             state.pluginConfig,
@@ -137,6 +131,14 @@ pub(in crate::venues::bsc_dex) async fn checked(
     };
     if let Some(why) = why {
         return Err(refused(ctx, &why));
+    }
+    if direct {
+        views!(ctx,tag; paired:factory=>Binding::poolByPairCall{a:token0,b:token1});
+        if paired != pool {
+            return Err(bad());
+        }
+        let confirmed = super::base_plugin_direct::check(ctx, f.id, pool, plugin, tag).await?;
+        return fresh(ctx, generation).map(|()| confirmed);
     }
     views!(ctx,tag; paired:factory=>Binding::poolByPairCall{a:token0,b:token1}, market:plugin=>Binding::poolCall{},
         incentive:plugin=>Binding::incentiveCall{}, projected:plugin=>Binding::getCurrentFeeCall{}, actual:pool=>Pool::feeCall{});
@@ -174,11 +176,18 @@ pub(in crate::venues::bsc_dex) async fn checked(
             }
         }
     }
+    fresh(ctx, generation)?;
+    Ok((actual, state.pluginConfig))
+}
+
+/// Что делает: настройки не сменились за время сверки. Принимает: окружение, поколение на старте. Возвращает: Ok.
+/// Ошибки: StaleData — поколение сменилось (раньше у Treble Spot эта ветка звучала как «регистрация … изменились»).
+fn fresh(ctx: &Ctx, generation: u64) -> GatewayResult<()> {
     if generation != ctx.settings.generation() {
         return Err(ctx.err(
             ErrorCode::StaleData,
             "Настройки Algebra изменились во время чтения",
         ));
     }
-    Ok((actual, flags(f.variant)))
+    Ok(())
 }

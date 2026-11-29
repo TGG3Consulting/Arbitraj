@@ -12,8 +12,11 @@
 //! котировка шага в X интерполируется по ним без пересчёта через USD. Курс влияет и на котировку (ревью 306): ниже
 //! первой точки — средняя цена первой точки, между точками — линейно (quote/pmm_ladder.rs); best_in — максимум по
 //! пулам «X — USDT», завышенный курс уводит первую точку вверх (малые объёмы — по худшей цене).
-//! Кто вызывает: pools/load_woo_ladder.rs (read), pools/load_metric_ladder.rs (read_with), pools/per_block.rs (on_head).
-//! От чего зависит: ctx.rs, tokens.rs, registry.rs, discover.rs, quote/rate.rs (best_in), load_woo_ladder.rs (usd,
+//! Аудит pools g–o, п. 6: нет курса — отметка «ждёт» в ladder_wake.rs (пул перечитается, когда пул курса станет
+//! достоверным, а не только по своему событию).
+//! Кто вызывает: pools/load_woo_ladder.rs (read), pools/load_metric_ladder.rs (read_with), pools/per_block.rs (on_head);
+//! лесенки PMM (launch_ladder, integral_quotes, llamma_quotes, maverick_one_quotes, lunar, baibai, elfomo и др. — amounts).
+//! От чего зависит: ctx.rs, tokens.rs, registry.rs, discover.rs, quote/rate.rs (best_in), ladder_wake.rs (note), load_woo_ladder.rs (usd,
 //! usdt_quote).
 //! Настройки: dex.pmm_ladder_usd, dex.pmm_ladder_counter [DEX] (не задана / «нет» — пары не с USDT без лесенки, 1 в 1
 //! как до решения 306).
@@ -81,6 +84,8 @@ pub async fn amounts(
         .filter(|e| !e.asleep)
         .collect();
     let got = convert(ctx, &pools, quote, usdt, &scaled(&ladder, dec));
+    // Аудит pools g–o, п. 6: нет курса — лесенка ждёт пула курса (ladder_wake.rs перечитает пул, когда тот готов).
+    super::ladder_wake::note(ctx.place.id, id, quote, !got.is_empty());
     tell(ctx, id, quote, !got.is_empty()).await;
     Ok(got)
 }

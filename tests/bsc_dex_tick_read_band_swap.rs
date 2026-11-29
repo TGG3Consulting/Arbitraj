@@ -28,6 +28,7 @@ use serde_json::json;
 
 use arb::core::types::PoolState;
 use arb::venues::bsc_dex::pools::load_v2v3::word_range;
+use arb::venues::bsc_dex::math::next_block::NextBlock;
 use arb::venues::bsc_dex::quote::depth_band::band_units;
 use arb::venues::bsc_dex::quote::pool_quote;
 
@@ -100,15 +101,15 @@ async fn swap_goes_past_old_edge_and_depth_is_unchanged() {
     }
     // Глубина в полосе 2% — одна и та же при любой дальности чтения, полоса прочитана целиком.
     let two = Decimal::from(2);
-    let d_old = band_units(&old, two).unwrap();
+    let d_old = band_units(&old, two, &Ok(NextBlock::BSC)).unwrap();
     assert!(d_old.2, "полоса 2% внутри ±2 слов");
     assert_eq!(
-        band_units(&new, two).unwrap(),
+        band_units(&new, two, &Ok(NextBlock::BSC)).unwrap(),
         d_old,
         "±6 слов — та же глубина"
     );
     assert_eq!(
-        band_units(&full, two).unwrap(),
+        band_units(&full, two, &Ok(NextBlock::BSC)).unwrap(),
         d_old,
         "±8 слов — та же глубина"
     );

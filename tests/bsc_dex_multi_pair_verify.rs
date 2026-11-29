@@ -100,7 +100,7 @@ fn expect(
 fn taken(v: Verdict) -> Result<arb::venues::bsc_dex::pools::discover::Found, String> {
     match v {
         Verdict::Taken(f) => Ok(*f),
-        Verdict::Rejected(w) | Verdict::Failed(w) => Err(w),
+        Verdict::Rejected(w) | Verdict::Failed(w) | Verdict::NotConnected(w) => Err(w),
     }
 }
 

@@ -330,9 +330,9 @@ pub(in crate::venues::bsc_dex) async fn admitted(
     verify(ctx, &[c], &[0], &mut row).await;
     match row[0].take() {
         Some(Verdict::Taken(_)) => ring::checked(ctx, id, pool),
-        Some(Verdict::Rejected(reason) | Verdict::Failed(reason)) => {
-            Err(ctx.err(ErrorCode::NoRoute, reason))
-        }
+        Some(
+            Verdict::Rejected(reason) | Verdict::Failed(reason) | Verdict::NotConnected(reason),
+        ) => Err(ctx.err(ErrorCode::NoRoute, reason)),
         None => Err(ctx.err(
             ErrorCode::NoRoute,
             "Ring: пул не прошёл проверку в текущей ветке",

@@ -9,7 +9,7 @@
 //! Кто вызывает: pools/load.rs (ветка Proto::LbV20), pools/lb_head.rs (calls, decode).
 //! От чего зависит: ctx.rs, node/call.rs, node/multicall.rs, abi_lb20.rs, load_lb.rs (time_call, decode_time),
 //! load_smardex.rs (block_secs), load_lb20_bins.rs, load_bin.rs (Depth), tokens.rs.
-//! Настройки: dex.multicall3, dex.bin_depth_usd [площадка DEX].
+//! Настройки: dex.multicall3, dex.bin_depth_usd [площадка DEX] (порог во встречном токене — bin_depth.rs).
 //!
 //! Источник: lfj-gg/joe-v2, тег v2.0.0 (07f10212) — src/LBPair.sol L56 tokenX, L147-L158 getReservesAndId (activeId —
 //! младшие 24 бита слота 0 _pairInformation, L1023-L1042), L249-L251 feeParameters (_feeParameters целиком);
@@ -25,8 +25,10 @@ use super::super::ctx::Ctx;
 use super::super::node::{call, multicall};
 use super::super::tokens::Tokens;
 use super::abi_lb20::ILBPairV20 as P;
+use super::bin_depth;
 use super::bins::BinMap;
 use super::load_bin::Depth;
+use super::registry::Registry;
 use super::{load_lb, load_lb20_bins, load_smardex};
 
 /// Вызовов состояния на пул в пачке (getReservesAndId, feeParameters).
@@ -81,11 +83,13 @@ pub fn decode(a: &[Bytes], x_is_token0: bool, block_ts: u64) -> Result<LbBinData
     })
 }
 
-/// Состояние и полоса бинов на блоке. Принимает: окружение, токены (decimals USDT), пул, пару (token0, token1), USDT,
-/// блок. Ошибки: узел, вызов откатился, ответ не по ABI, X пула не из пары, NotConfigured (dex.bin_depth_usd).
+/// Состояние и полоса бинов на блоке. Принимает: окружение, токены (decimals встречного токена, расчётная монета),
+/// реестр (курс для порога dex.bin_depth_usd — bin_depth.rs), пул, пару (token0, token1), встречный токен записи,
+/// блок. Ошибки: узел, вызов откатился, ответ не по ABI, X пула не из пары, как bin_depth::limit.
 pub async fn load(
     ctx: &Ctx,
     tokens: &Tokens,
+    reg: &Registry,
     pool: Address,
     pair: (Address, Address),
     usdt: Address,
@@ -118,10 +122,13 @@ pub async fn load(
     };
     let d = decode(&ok[..PER_POOL], x == pair.0, ts).map_err(&bad)?;
     let y = if x == pair.0 { pair.1 } else { pair.0 };
+    // Аудит pools g–o, п. 3: порог dex.bin_depth_usd — во встречном токене `usdt` записи (bin_depth.rs: по курсу
+    // «встречный — расчётная монета»; нет курса — ошибка чтения с причиной).
     let depth = if usdt == x || usdt == y {
         Some(Depth {
             usdt_is_y: usdt == y,
             usdt_decimals: tokens.decimals(ctx, usdt).await?,
+            limit: bin_depth::limit(ctx, tokens, reg, usdt).await?,
         })
     } else {
         None

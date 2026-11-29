@@ -51,6 +51,7 @@
 | `dex.balancer_math` | расчёт: формула пулов Balancer V2 фабрик ключа — v1 или v2 (math/balancer_math.rs) | необязательная: не задана — v1, как раньше |
 | `dex.balancer_pool` | расчёт: вид пулов фабрики ключа Balancer V2 — composable stable, meta-stable, stable phantom, LBP, investment, managed, linear (pools/balancer_pool_type.rs, math/balancer_v2_more.rs) | необязательная: не задана — весовые / стейблсвап, как раньше |
 | `dex.balancer_stable_factory` | какие пулы Balancer берутся в расчёт (pools/verify_balancer.rs) | необязательная: Не задана — стейблсвап-пулы DEX не берутся (весовые — берутся) |
+| `dex.block_interval_ms` | аудит 28.11 | eth_dex `12000`, base_dex `200`, arb_dex `250` (по записям узлов), bsc_dex — не задавать | необязательная: у bsc_dex — как раньше (та же секунда или +1 с); у других сетей пулы, зависящие от времени блока сделки, не котируются (NotConfigured) | ещё не в релизе |
 | `dex.cl_tick_spacings` | какие пулы Slipstream находятся по фабрике (pools/factory_calls.rs) | необязательная: Не задана — Slipstream этой DEX по фабрике не ищется |
 | `dex.curve_plain_implementations` | какие пулы фабрики Curve 2021 допускаются (pools/verify_curve_plain.rs) | необязательная: не задана — пулы фабрики не берутся, только dex.stable_pools |
 | `dex.curve_ng_versions` | какие пулы Curve NG допускаются (pools/verify_curve_ng.rs) | без .optional(): ошибка «не задана»: Не задана или пуста — DEX не подключена |
@@ -2234,6 +2235,18 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** нет — журнал «память отстаёт» (check/quoter_block.rs).
 - **Связанные ключи:** в описании не названы.
 - **Статус:** в релизе 141619bc.
+
+### `dex.block_interval_ms`
+
+- **Задача / решение:** аудит 28.11.2026 (ветка claude/settle-blocktime): в расчётах пулов было зашито время блока BSC («следующий блок — та же секунда или +1 с»), а у Ethereum слот 12 с.
+- **Появилась:** 2026-11-28, ветка claude/settle-blocktime.
+- **Кейс:** расчёты, зависящие от времени блока сделки (следующего за блоком чтения), берут возможные времена следующего блока по интервалу блока сети: ⌊интервал/1000⌋ … ⌈интервал/1000⌉ с после блока чтения (меньше 1000 мс — та же секунда или +1 с). Это TWAMM Ekubo (состояние к каждому возможному времени, расчёт по худшему; quote/ekubo_trade_state.rs), комиссия Algebra V1 по оракулу у всех видов Proto::Algebra кроме Algebra V1.9 (наибольшая из возможных; pools/fusion_fee.rs ahead — у V1.9 по-прежнему dex.fusion_next_block_s), MEVCapture Ekubo и ветка «та же секунда» оракула Fluid (только при интервале меньше 1000; math/ekubo_mev.rs, math/fluid_check.rs), TWAMM Fraxswap (проекция резервов на время следующего блока, когда оно однозначно; pools/fraxswap.rs trade_time). Код: ctx_block.rs (Ctx::next_block), math/next_block.rs.
+- **Где задаётся:** «Настройки», группа «DEX» → карточка площадки DEX; область — площадка DEX (bsc_dex, arb_dex, base_dex, eth_dex); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** интервал блока сети в миллисекундах по записи своего узла. Ethereum — `12000` (слоты 12 с, ethereum.org/developers/docs/blocks/#block-time; запись eth: блоки 21036510 → 21036512 — 24 с). Base — `200` по записи: 431 999 блоков за 86 399 с (tests/data/first_run_dex_2026-11-26/baibai_volume_base.json, блоки 61 830 757 … 62 262 756), шаги timestamp соседних блоков 0 и 1 с (synth_oracle_base.json.gz). Arbitrum — меньше 1000: по записи 79 409 блоков за 20 769 с, ~262 мс (tests/data/arbitrum_ekubo_2026-11-21/core_logs.json). BSC — не задавать (прежнее поведение) или любое значение меньше 1000 — то же самое. Значение меньше 1000 даёт «та же секунда или +1 с»; кратное 1000 — одно время следующего блока. С 12000 TWAMM Ekubo считается к времени блока + 12 с: прочитанный горизонт dex.ekubo_twamm_horizon_s у eth_dex должен быть больше 12 с, иначе котировки нет с причиной «время за прочитанным горизонтом».
+- **Если не задана:** у площадки bsc_dex — прежнее поведение (та же секунда или +1 с). У площадок других сетей пулы, которым нужно время блока сделки (Ekubo с TWAMM или MEVCapture, Proto::Algebra не V1.9, Fluid с VERSION(), Fraxswap), не котируются: NotConfigured «не задан интервал блока сети площадки … (dex.block_interval_ms)».
+- **Влияет на торговлю:** да — котировка и комиссия перечисленных пулов, а без настройки на сетях не BSC — их отсутствие в котировках.
+- **Связанные ключи:** dex.fusion_next_block_s (Algebra V1.9, область DEX), dex.fusion_fee_horizon_s, dex.ekubo_twamm_horizon_s.
+- **Статус:** ещё не в релизе (ветка claude/settle-blocktime).
 
 ### `dex.fusion_fee_horizon_s`
 
@@ -6291,6 +6304,33 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Если не задана:** Пулы с таким маяком требуют настройки. Для обычного плагина проверяются хеш шаблона и адрес его пула.
 - **Источник:** Канонические записи фабрики, плагинов и реализаций на блоке 26494988 в [архиве Theorem](../tests/data/first_run_dex_2026-11-26/theorem_ethereum.json.gz).
 
+### `dex.plugin_direct_hashes`
+
+- **Кейс:** У пула Algebra Integral плагин — отдельный контракт AlgebraBasePluginV1, которого действующий реестр плагинов DEX не знает (`pluginByPool = 0`): QuickSwap V4 Base (21 пул на блоке 63576597, плагины прежней фабрики BasePluginV1Factory); та же форма — у видов BasePluginV1 и Treble V4. Код плагина сверяется целиком, комиссия — ответ beforeSwap через eth_call от имени пула; Integral 1.2 (overrideFee = 0) — только с плоской кривой (`pools/base_plugin_direct.rs`). У Treble Spot плагины вне основного реестра проверяет своя форма (`dex.legacy_plugin_factory`).
+- **Что ставить:** keccak256 runtime плагина, у которого операнды PUSH32 с адресом своего пула обнулены, — по одному на проверенную сборку. Base: `quickswap-v4-base` — `0x2ef109c1c783f9d31868120cd5a5d625a9b9825e92348c494c0a91b99de23499`.
+- **Если не задана:** Пулы с плагином вне реестра не читаются и не торгуются (причина — «Не задана настройка dex.plugin_direct_hashes»); пулы с плагином из реестра работают как раньше.
+- **Источник:** Sourcify AlgebraBasePluginV1 0x27535ce4…2848 и 0xed1f36fa…a28c, записи `tests/data/base_algebra_forms_2026-11-28.json.gz`, `tests/data/base_algebra_treble_forms_2026-11-28.json.gz`.
+
+### `dex.nami_plugin_forms`
+
+- **Кейс:** У Nami есть второй реестр плагинов со своим beacon и реализацией (NAMI/WETH, ogNAMI/WETH на Base — NamiPluginV1WithAntiSniper). Форма плагина выбирается по `pluginFactory()` плагина пула (`pools/nami_forms.rs`).
+- **Что ставить:** По строке на реестр: `реестр beacon реализация хеш_реализации extension хеш_extension вид`, вид — `plain` или `anti_sniper`. Base: `0xa9d6b74684c699081b893c5744d8a8f9a51f1650 0xabb28b3e327c64956ba71511813ce2bcba5c359e 0x5438f824dafcd2436020c880a9e0222617e29f80 0x870d3259973b6ac21a02117cc1e746e4c1abf81484918cab7b9e652706dbecf5 0x3a4ed61b122ee7a33bb754fa71095ad92a857f71 0xd5fa0183416e8a9319e17be7f843569b6255d18f0c62feadac256b83f724f0fe anti_sniper`.
+- **Если не задана:** Принимается только основная форма (dex.plugin_factory, dex.plugin_beacon, dex.plugin_implementation, dex.plugin_extension); пулы другого реестра — «реестр плагина не принят ни одной формой».
+- **Источник:** Sourcify NamiPluginV1WithAntiSniperDiamond / Extension, запись `tests/data/base_algebra_forms_2026-11-28.json.gz`.
+
+### `dex.fee_source_runtime_hashes`
+
+- **Кейс:** У пулов Nami xStocks включён источник комиссии по времени (`feeSource().enabled`, NyseFeeSource): комиссия зависит от сегмента торговой недели NYSE (`pools/nami_fee.rs`).
+- **Что ставить:** keccak256 полного runtime принятых источников. Base: NyseFeeSource 0x146669e5670c08730599ed8182ac979c5d04e5d2 — `0xc5acf717d256fdd2d629a86a8c265b041585fa04e3d438d97c62614c30654995`.
+- **Если не задана:** Пулы с включённым источником не читаются; пулы без источника работают как раньше.
+- **Источник:** Sourcify NyseFeeSource (Base), запись `tests/data/base_algebra_forms_2026-11-28.json.gz`.
+
+### `dex.fee_source_horizon_s`
+
+- **Кейс:** Комиссия Nami, зависящая от времени блока (источник сегментов или подмена с истечением), берётся на время блока включения, а не чтения. Пул принимается, только если комиссия одна и та же на каждой целой секунде от времени блока чтения до +значение (`pools/nami_fee.rs`); источник спрашивается на каждую секунду одной пачкой.
+- **Что ставить:** Число секунд не меньше обычного времени от чтения блока до включения сделки в блок. NyseFeeSource меняет комиссию ступенью раз в минуту во время перехода (первый час сессии, последние 30 минут) и на границах сегментов — чем больше горизонт, тем больше блоков около этих моментов пул пропускает.
+- **Если не задана:** Пулы с комиссией по времени не читаются (причина — «Не задана настройка dex.fee_source_horizon_s»); пулы с постоянной комиссией работают как раньше.
+
 ### `dex.plugin_beacon`
 
 - **Кейс:** Плагин пула QuickSwap V4 может сменить реализацию через beacon.
@@ -6525,6 +6565,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Кейс:** Область — площадка DEX. Список контрактов с обязательным обнулением ненулевого разрешения перед его увеличением.
 - **Что ставить:** Ethereum mainnet, USDT — `0xdAC17F958D2ee523a2206206994597C13D831ec7`. На блоке 26494988 замена 238687899 → 238687900 вернула revert; approve(0) выполнен в eth_call. Проверочный хеш блока и исходный allowance записаны в материалах приёмки.
 - **Если не задана:** Пустой список сохраняет обычный порядок approve. Симуляция с неизвестным allowance включает обнуление для перечисленных контрактов; при отправке используется прочитанный allowance.
+- **Правило контракта USDT (Ethereum):** TetherToken.approve откатывается, если и текущее, и новое разрешение ненулевые (`require(!((_value != 0) && (allowed[msg.sender][_spender] != 0)))`, исходник контракта 0xdAC17F958D2ee523a2206206994597C13D831ec7 на Etherscan); подтверждено записанным eth_call выше. При `dex.approve_unlimited` = нет разрешение даётся на сумму сделки, и ненулевой остаток после неё обычен — без сброса следующее разрешение откатится. Поэтому у eth_dex при `dex.approve_unlimited` = нет расчётная монета (`dex.settlement_contract`) обязана быть в этом списке: «Проверить подключение» (часть «Сброс разрешения», src/venues/bsc_dex/connection_approve.rs) иначе пишет причину. При `dex.approve_unlimited` = да разрешение одно, на максимум, сброс не нужен. Значение для eth_dex — docs/FIRST_RUN.md, «Сброс разрешения USDT в Ethereum».
 
 ### Base · комиссия Aerodrome Slipstream
 
@@ -6822,6 +6863,12 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Кейс:** Ограничивает время проверки котировки перед выбором места исполнения.
 - **Что ставить:** Положительное число миллисекунд с учётом измеренной задержки узла Base.
 - **Если не задана:** Автоматический маршрут Hanji недоступен.
+
+### `hanji.book_max_age_ms`
+
+- **Кейс:** аудит исполнения Base 28.11.2026 (ветка claude/settle-exec-fix1, п. A по Hanji): срок жизни книги Hanji считался как время блока Base × 1000 + `feed.stale_after_ms`, и тот же `feed.stale_after_ms` был пределом всего чтения. Время блока Base отстаёт от часов сервера на 0–2 с, а `feed.stale_after_ms` подобрана под BSC — книга устаревала до публикации, RfqMarkets пустой, котировок Hanji не было. Теперь у книги свой срок (src/venues/bsc_dex/hanji/book.rs Config::read, feed.rs run).
+- **Что ставить:** больше интервала блока Base (2 с) плюс время чтения реестра и книг своим узлом; ориентир — 4000 мс. Задаёт владелец по замеру узла Base (сбой виден в уведомлении dex.hanji_book_failed с причиной).
+- **Если не задана:** книги Hanji не публикуются, котировок и сделок Hanji нет (Config::read → None).
 
 ### `hanji.gas_budget_native`
 
@@ -7881,6 +7928,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Где задаётся:** «Настройки», группа «Деньги и риск» (строка «вся система» и строка каждой площадки DEX) и «Площадки» → карточка площадки DEX; область — по площадке DEX (.dex_venue(): у бирж строки нет) и вся система.
 - **Что ставить:** запас монеты газа на несколько сделок и отмен — исходя из типичного газа сети; совет BSC — docs/FIRST_RUN.md (подбирает Тигран). В боте задано 0.002 на всю систему — оно остаётся запасным для площадок без своего значения; у base_dex и eth_dex (ETH) значение задаётся отдельно по площадке, совета нет — решает Тигран.
 - **Если не задана:** ни у площадки, ни у всей системы — по коду: предпроверка газа на DEX — отказ «Не задана настройка risk.min_bnb_balance …» (src/core/precheck.rs:149 bnb_ok), сверка балансов — тревога risk.low_bnb с этой причиной (src/core/reconcile.rs:183); «Вернуть боту» и сверка монеты газа — «без резерва на газ не посчитать» (src/core/native.rs:224 spendable); адаптер DEX — продажа нативной монеты одной транзакцией и бандлом не отправляется, NotConfigured (src/venues/bsc_dex/exec/native.rs:158 reserve_ok, exec/bundle_native.rs:119 reserve_ok); при строгом типе 2 перевод или продажа нативной монеты — NotConfigured (src/venues/bsc_dex/exec/gas_fund.rs:43 add_native_reserve).
+- **Площадки сети не BSC (ветка claude/settle-exec-fix1, п. 4 аудита исполнения):** у площадок с профилем сети не BSC (base_dex, eth_dex и любая площадка с dex.evm_chain_id / dex.gas_mode профиля — settings/evm_profiles.rs isolated_transport) значение «вся система» НЕ применяется — оно задано в BNB под BSC (settings/evm_profiles.rs local_only, settings/store.rs resolve). Не задано значение площадки — всё перечисленное выше не работает с причиной «Не задана настройка risk.min_bnb_balance у площадки …: общее значение (сеть BSC) площадке другой сети не применяется» (settings/read.rs not_set_at). Что ставить у base_dex и eth_dex — запас ETH на несколько сделок и отмен, решает Тигран. У bsc_dex (и Arbitrum) — как раньше: площадка, иначе вся система.
 - **Влияет на торговлю:** да — без неё сделки с площадкой DEX не проходят предпроверку; значение задаёт, сколько монеты газа сделка не трогает.
 - **Связанные ключи:** dex.gas_ticker (единица резерва и тикер баланса газа), dex.native_ticker, dex.native_wrapped, send.gas_mode.
 - **Статус:** ещё не в релизе (ветка claude/settle-gas-labels).

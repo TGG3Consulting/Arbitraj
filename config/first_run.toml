@@ -4921,6 +4921,14 @@ rationale = "Интервал обновления списка рынков п�
 prefill = { kind = "Venue", id = "base_dex" }
 
 [[section.rec]]
+name = "hanji.book_max_age_ms"
+area = "Venue base_dex"
+unit = "мс"
+method = "Задаёт владелец: больше интервала блока Base (2 с) плюс время чтения реестра и книг своим узлом; ориентир — 4000 мс, уточнить по уведомлению dex.hanji_book_failed."
+source = "docs/SETTINGS_CASES.md, hanji.book_max_age_ms; src/venues/bsc_dex/hanji/book.rs"
+rationale = "Время блока Base отстаёт от часов сервера на 0–2 с; при сроке короче интервала блока и чтения книга устаревает до публикации и котировок Hanji нет."
+
+[[section.rec]]
 name = "hanji.quote_budget_ms"
 area = "Venue base_dex"
 unit = "мс"
@@ -5899,3 +5907,17 @@ unit = "адрес"
 method = "Задаёт владелец адрес собственного StelaxisSlotWallet из подтверждённой квитанции CREATE в Ethereum."
 source = "ui/src/assets/stelaxis-slot-ethereum.json"
 rationale = "Кошелёк подписывает точный вход и минимум выдачи на одном родительском блоке. Повторное исполнение того же поручения исключено."
+
+[[section]]
+title = "Сброс разрешения USDT в Ethereum"
+intro = "Расчётная монета eth_dex — USDT: смена ненулевого разрешения на другое ненулевое у неё откатывается, перед новым разрешением нужен approve(0)."
+
+[[section.rec]]
+name = "dex.approve_reset_tokens"
+area = "площадка eth_dex"
+unit = "адреса"
+value = "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+source = "docs/SETTINGS_CASES.md, dex.approve_reset_tokens (eth_call на блоке 26494988)"
+rationale = "При dex.approve_unlimited = нет остаток разрешения после сделки бывает ненулевым; без сброса следующее разрешение USDT откатится. «Проверить подключение» eth_dex проверяет наличие USDT в списке."
+prefill = { kind = "Venue", id = "eth_dex" }
+

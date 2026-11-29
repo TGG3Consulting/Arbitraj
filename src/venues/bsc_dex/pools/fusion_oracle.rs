@@ -5,8 +5,9 @@
 //!    пула (liquidity — младшие 128 бит, volumePerLiquidityInBlock — старшие; раскладка PoolState.sol исходника пула
 //!    THENA: слоты 0, 1 — totalFeeGrowth0/1Token, 2 — globalState (256 бит), 3 — liquidity |
 //!    volumePerLiquidityInBlock); заголовок блока (время);
-//! 2) feeConfig() оператора; начало окна на время блока + 0 … + 1 + горизонт — getTimepoints(время блока + 1 +
-//!    горизонт, [WINDOW + 1 + горизонт, …, WINDOW], tick, index, liquidity) оператора от имени пула (onlyPool: eth_call
+//! 2) feeConfig() оператора; начало окна на время блока + 0 … + m + горизонт (m — наибольший сдвиг следующего блока,
+//!    fusion_fee.rs ahead: BSC — 1) — getTimepoints(время блока + m + горизонт, [WINDOW + m + горизонт, …, WINDOW],
+//!    tick, index, liquidity) оператора от имени пула (onlyPool: eth_call
 //!    с from = пул, поэтому не Multicall3) ЧАСТЯМИ по dex.fusion_oracle_chunk точек (ревью t236, п. 2): каждая
 //!    часть — отдельный eth_call с тем же time, газ части не растёт с горизонтом (замера газа на точку нет).
 //!
@@ -32,6 +33,7 @@ use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use super::super::ctx::Ctx;
 use super::super::math::adaptive_fee::FeeConfig;
 use super::super::math::fee_algebra_v1::{Oracle, Timepoint, WINDOW, WindowStart};
+use super::super::math::next_block::NextBlock;
 use super::super::node::call;
 use super::super::node::jsonrpc;
 use super::super::node::rpc::{self, SOURCE};
@@ -98,7 +100,7 @@ pub async fn read(
     head: Head,
     tag: &str,
     (h, chunk): (u32, usize),
-    step: Option<u32>,
+    (step, nb): (Option<u32>, NextBlock),
 ) -> GatewayResult<Got> {
     let i = head.index;
     let idx = [
@@ -134,9 +136,20 @@ pub async fn read(
     let ts = ts as u32;
     let liquidity = (slot & U256::from(u128::MAX)).to::<u128>();
     let vpl_in_block = (slot >> 128usize).to::<u128>();
-    // Начало окна на время блока + k (k = 0 … h + 1): secondsAgo = WINDOW + h + 1 − k от времени блока + 1 + h.
+    // Начало окна на время блока + k (k = 0 … h + m, m = nb.max_s — наибольший сдвиг следующего блока; BSC — 1):
+    // secondsAgo = WINDOW + h + m − k от времени блока + m + h.
     let n = match step {
-        None => h + 2,
+        None => h
+            .checked_add(nb.max_s)
+            .filter(|v| v.checked_add(WINDOW).is_some())
+            .and_then(|v| v.checked_add(1))
+            .ok_or_else(|| {
+                bad(
+                    ctx,
+                    pool,
+                    "горизонт с интервалом блока сети не помещается в uint32",
+                )
+            })?,
         Some(k) => h
             .checked_add(k)
             .filter(|v| *v <= WINDOW)
@@ -152,7 +165,7 @@ pub async fn read(
             }
         })
         .collect();
-    let end = ts.wrapping_add(1).wrapping_add(h);
+    let end = ts.wrapping_add(nb.max_s).wrapping_add(h);
     let mut b = vec![eth_call(None, op, Op::feeConfigCall {}.abi_encode(), tag)];
     for part in ago.chunks(chunk) {
         if step.is_some() {

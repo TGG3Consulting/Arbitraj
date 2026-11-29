@@ -136,7 +136,7 @@ pub async fn change(
     Ok(BalanceChange {
         venue: ctx.venue(),
         asset: Asset {
-            chain: None,
+            chain: ctx.asset_chain(),
             ticker,
             contract: Some(mv.token),
         },

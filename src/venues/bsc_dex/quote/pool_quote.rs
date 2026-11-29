@@ -681,7 +681,21 @@ pub fn swap(
                 (d.i1, d.i0)
             };
             let r = if exact_in {
-                balancer_math::amount_out(d, i.into(), j.into(), amount).map(|o| (amount, o))
+                let out = balancer_math::amount_out(d, i.into(), j.into(), amount);
+                // Решение 474: отказ в буфере ERC4626 (Balancer V3) — с причиной.
+                if out.is_none()
+                    && let Some(v3) = &d.v3
+                    && let Some(w) = super::super::math::balancer_v3::buffer_refusal(
+                        d,
+                        v3,
+                        i.into(),
+                        j.into(),
+                        amount,
+                    )
+                {
+                    return Err(why(w));
+                }
+                out.map(|o| (amount, o))
             } else {
                 balancer_math::for_output(d, i.into(), j.into(), amount)
             };
@@ -781,8 +795,15 @@ pub fn swap(
             if !d.has(token_in) {
                 return Err(why("Fluid: токен входа не из пула"));
             }
-            let q = fluid_check::quote_in(d, token_in == d.token0, amount);
-            let out = q.ok_or_else(none)?;
+            // Ветка «та же секунда» оракула — только если сеть даёт блоки чаще раза в секунду (Ctx::next_block); пулу
+            // без VERSION() время блока не нужно.
+            let same_second = if d.versioned {
+                ctx.next_block()?.same_second()
+            } else {
+                false
+            };
+            let q = fluid_check::quote_in(d, token_in == d.token0, amount, same_second);
+            let out = q.map_err(why)?;
             Ok(Swapped {
                 amount_in: amount,
                 amount_out: out,
@@ -809,8 +830,9 @@ pub fn swap(
         // Ekubo (решение 447): порт swap ядра по прочитанному состоянию (math/ekubo_swap.rs), у пула с MEVCapture —
         // доплата с выхода (math/ekubo_mev.rs, худший tickLast). Только точный вход (шаг EKUBO меняет точный вход).
         // Решение 454: направление — в порядке ключа (нативный ETH — token0 ключа, pools/ekubo_native.rs); у пула с
-        // TWAMM — состояние после виртуальных ордеров к двум возможным временам блока сделки, расчёт по худшему
-        // (quote/ekubo_trade_state.rs).
+        // TWAMM — состояние после виртуальных ордеров к каждому возможному времени блока сделки (интервал блока сети —
+        // Ctx::next_block, dex.block_interval_ms), расчёт по худшему (quote/ekubo_trade_state.rs); у MEVCapture вариант
+        // «та же секунда» — только если сеть даёт блоки чаще раза в секунду.
         (PoolState::Ekubo(d), PoolKind::Ekubo) => {
             if !exact_in {
                 return Err(why("Ekubo: точный выход не поддерживается"));
@@ -818,12 +840,23 @@ pub fn swap(
             let amount: u128 = amount.try_into().map_err(|_| none())?;
             let is_token1 = ekubo_native::is_token1(d, e.pool.token0, token_in);
             let mut best: Option<Swapped> = None;
-            let states = super::ekubo_trade_state::at_trade(d);
+            // Время блока нужно только пулу с TWAMM или MEVCapture: не задан интервал — NotConfigured с его именем.
+            let nb = if d.twamm.is_some() || d.mev.is_some() {
+                Some(ctx.next_block()?)
+            } else {
+                None
+            };
+            let states = super::ekubo_trade_state::at_trade(d, || {
+                nb.ok_or_else(|| "интервал блока сети не прочитан".to_string())
+            });
+            let same_second = nb.is_some_and(|n| n.same_second());
             for s in states.map_err(|w| why(&w))? {
                 let r = ekubo_swap::exact_in(&s, is_token1, amount);
                 let r = r.ok_or_else(none)?;
                 let out = match &s.mev {
-                    Some(m) => ekubo_mev::out_after(&s, m, s.tick, r.tick_after, r.amount_out),
+                    Some(m) => {
+                        ekubo_mev::out_after(&s, m, (s.tick, r.tick_after), r.amount_out, same_second)
+                    }
                     None => r.amount_out,
                 };
                 let one = Swapped {

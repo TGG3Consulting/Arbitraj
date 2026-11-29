@@ -102,7 +102,7 @@ async fn status(
             let ticker = found.map(|x| x.ticker).unwrap_or_default();
             (
                 Asset {
-                    chain: None,
+                    chain: ctx.asset_chain(),
                     ticker,
                     contract: t,
                 },

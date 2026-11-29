@@ -10,7 +10,7 @@
 //! Кто вызывает: pools/load_lb20.rs (band).
 //! От чего зависит: ctx.rs, node/call.rs (try_many), node/multicall.rs, node/rpc.rs (eth_call), abi_lb20.rs, bins.rs, load_bin.rs (Depth, usdt_value),
 //! load_lb_bins.rs (bin — getBin того же селектора).
-//! Настройки: dex.bin_depth_usd [площадка DEX].
+//! Настройки: dex.bin_depth_usd [площадка DEX] — через Depth.limit (bin_depth.rs).
 //!
 //! Источник: lfj-gg/joe-v2, тег v2.0.0 (07f10212) — src/LBPair.sol L257-L259 (findFirstNonEmptyBinId →
 //! _tree.findFirstBin(_id, _swapForY)), L265-L267 (getBin); src/libraries/TreeMath.sol L21-L67 (findFirstBin: swapForY →
@@ -35,8 +35,8 @@ use super::load_bin::{Depth, usdt_value};
 use super::load_lb_bins;
 
 /// Полоса бинов вокруг активного. Принимает: окружение, пул, активный бин, шаг, оценку стоимости (None — у пары нет
-/// USDT: стороны читаются до конца), тег блока. Возвращает: BinMap (X, Y — токены пула X и Y). Ошибки: NotConfigured
-/// (dex.bin_depth_usd — только при оценке), узел, ответ не по ABI.
+/// USDT: стороны читаются до конца), тег блока. Возвращает: BinMap (X, Y — токены пула X и Y). Ошибки: узел,
+/// ответ не по ABI (порог dex.bin_depth_usd во встречном токене — Depth.limit, bin_depth.rs).
 pub async fn band(
     ctx: &Ctx,
     pool: Address,
@@ -45,10 +45,8 @@ pub async fn band(
     depth: Option<&Depth>,
     tag: &str,
 ) -> GatewayResult<BinMap> {
-    let limit = match depth {
-        Some(_) => Some(ctx.dec("dex.bin_depth_usd")?),
-        None => None,
-    };
+    // Порог во встречном токене — Depth.limit (bin_depth.rs, аудит pools g–o, п. 3).
+    let limit = depth.map(|d| d.limit);
     let mut reserves = BTreeMap::new();
     let (x, y) = load_lb_bins::bin(ctx, pool, active, tag).await?;
     if x != 0 || y != 0 {

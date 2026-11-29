@@ -47,7 +47,11 @@ pub async fn withdraw(
     let to: Address = req.address.parse().map_err(|_| {
         ctx.err(
             ErrorCode::InvalidAddress,
-            format!("Адрес «{}» — не адрес BSC", req.address),
+            format!(
+                "Адрес «{}» — не адрес {}",
+                req.address,
+                super::super::place_label::network(ctx)
+            ),
         )
     })?;
     let token = token(ctx, &req.asset)?;

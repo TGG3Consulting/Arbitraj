@@ -1,0 +1,1484 @@
+{
+ "chain_id": 8453,
+ "block": 63568916,
+ "block_hash": "0x93f96af890c7f01070414a640a3169d9a70da3da8f977ec536461f7be1a11ffb",
+ "profile": {
+  "dex.kind": "carbon_v1",
+  "dex.factory": "0x0d6e297a73016b437caae65bfe32c59803b215d0",
+  "dex.factory_runtime_hash": "0xddfa62a434ca14f4e6098419c2b9ca6e971d7e85f95f6ec75961dcc495b27866",
+  "dex.proxy_implementations": [
+   "0xe3763886bf91d5466b416b37fdf2b6337897716e"
+  ],
+  "dex.proxy_runtime_hashes": [
+   "0x7c34e2eb08394b9338f8bbae1443f7d74b6095d8ea737722ec277c47dad56e51"
+  ],
+  "dex.module_runtime_hashes": [
+   "0x7ac796ebbec76a038c49d94d93345e82325f07798b524e0164dd2a37aa1e027f"
+  ]
+ },
+ "controller.code_hash": "0xddfa62a434ca14f4e6098419c2b9ca6e971d7e85f95f6ec75961dcc495b27866",
+ "implementation": "0xe3763886bf91d5466b416b37fdf2b6337897716e",
+ "implementation.code_hash": "0x7c34e2eb08394b9338f8bbae1443f7d74b6095d8ea737722ec277c47dad56e51",
+ "version": 6,
+ "pairs_count": 731,
+ "pairs": [
+  {
+   "index": 9,
+   "pair_id": 10,
+   "tokens": [
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+    "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   ],
+   "symbols": [
+    "DEGEN",
+    "ETH"
+   ],
+   "slots": [
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+    "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   ],
+   "pair": [
+    10,
+    [
+     "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+     "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 1,
+   "strategies": [
+    {
+     "id": "3402823669209384634633746074317682114853",
+     "owner": "0x7d01668db5f3e837087877824925801392c2b5b5",
+     "tokens": [
+      "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     ],
+     "orders": [
+      [
+       "222004107413523398543",
+       "222004107413523398543",
+       "0",
+       "0"
+      ],
+      [
+       "634",
+       "838000000000000",
+       "0",
+       "546866470072"
+      ]
+     ],
+     "bad": []
+    }
+   ],
+   "mismatch": []
+  },
+  {
+   "index": 19,
+   "pair_id": 20,
+   "tokens": [
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+    "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+   ],
+   "symbols": [
+    "DEGEN",
+    "USDC"
+   ],
+   "slots": [
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+    "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+   ],
+   "pair": [
+    20,
+    [
+     "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+     "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 4,
+   "strategies": [
+    {
+     "id": "6805647338418769269267492148635364229511",
+     "owner": "0x88e71f6b891739307917250aa2c75e2060dab83b",
+     "tokens": [
+      "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "573330319670227482177",
+       "573330319670227482177",
+       "5507034755309324",
+       "6061034492720564"
+      ],
+      [
+       "0",
+       "338387",
+       "10302700",
+       "14073748"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "6805647338418769269267492148635364233274",
+     "owner": "0xadf9e85207be54af4e5637feb420e31596415093",
+     "tokens": [
+      "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "5000000000000000000000",
+       "5000000000000000000000",
+       "0",
+       "6455672108458312"
+      ],
+      [
+       "0",
+       "325000000",
+       "0",
+       "0"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "6805647338418769269267492148635364233275",
+     "owner": "0xadf9e85207be54af4e5637feb420e31596415093",
+     "tokens": [
+      "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "5000000000000000000000",
+       "5000000000000000000000",
+       "0",
+       "6404666349060909"
+      ],
+      [
+       "0",
+       "500000000",
+       "0",
+       "0"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "6805647338418769269267492148635364233766",
+     "owner": "0x7ea2bfbadd5bc500166482f7949e4d7f44f9d4ef",
+     "tokens": [
+      "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "485093996461538461538468",
+       "485094000000000000000000",
+       "0",
+       "6682020217715670"
+      ],
+      [
+       "92",
+       "12612444000",
+       "0",
+       "0"
+      ]
+     ],
+     "bad": []
+    }
+   ],
+   "mismatch": []
+  },
+  {
+   "index": 126,
+   "pair_id": 127,
+   "tokens": [
+    "0x4200000000000000000000000000000000000006",
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed"
+   ],
+   "symbols": [
+    "WETH",
+    "DEGEN"
+   ],
+   "slots": [
+    "0x4200000000000000000000000000000000000006",
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed"
+   ],
+   "pair": [
+    127,
+    [
+     "0x4200000000000000000000000000000000000006",
+     "0x4ed4e862860bed51a9570b96d89af5e1b0efefed"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 2,
+   "strategies": [
+    {
+     "id": "43215860598959184859848575143834562855974",
+     "owner": "0x8a7ba9b146169f5298ded9937bb99393fdaa5193",
+     "tokens": [
+      "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+      "0x4200000000000000000000000000000000000006"
+     ],
+     "orders": [
+      [
+       "4625000000000000000000",
+       "4625000000000000000000",
+       "0",
+       "995834360295091"
+      ],
+      [
+       "0",
+       "249750000000000000000",
+       "0",
+       "0"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "43215860598959184859848575143834562855975",
+     "owner": "0x8a7ba9b146169f5298ded9937bb99393fdaa5193",
+     "tokens": [
+      "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+      "0x4200000000000000000000000000000000000006"
+     ],
+     "orders": [
+      [
+       "4625000000000000000000",
+       "4625000000000000000000",
+       "0",
+       "1002407424522895"
+      ],
+      [
+       "0",
+       "229400000000000000000",
+       "0",
+       "0"
+      ]
+     ],
+     "bad": []
+    }
+   ],
+   "mismatch": []
+  },
+  {
+   "index": 192,
+   "pair_id": 193,
+   "tokens": [
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+    "0x4f9fd6be4a90f2620860d680c0d4d5fb53d1a825"
+   ],
+   "symbols": [
+    "DEGEN",
+    "AIXBT"
+   ],
+   "slots": [
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+    "0x4f9fd6be4a90f2620860d680c0d4d5fb53d1a825"
+   ],
+   "pair": [
+    193,
+    [
+     "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+     "0x4f9fd6be4a90f2620860d680c0d4d5fb53d1a825"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 193,
+   "pair_id": 194,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "DEGEN"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed"
+   ],
+   "pair": [
+    194,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x4ed4e862860bed51a9570b96d89af5e1b0efefed"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 195,
+   "pair_id": 196,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "ETH"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   ],
+   "pair": [
+    196,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 2,
+   "strategies": [
+    {
+     "id": "66695343916503938838821423056626569446779",
+     "owner": "0x68de1a44ec6f30cc3e39dddec77e86a2d2c56ad6",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     ],
+     "orders": [
+      [
+       "208753490755501340171",
+       "208753490755501340171",
+       "0",
+       "0"
+      ],
+      [
+       "2",
+       "50000000000000000",
+       "167739335138",
+       "4273138731033"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "66695343916503938838821423056626569448542",
+     "owner": "0xab7f2cdec9a5706c0c6790dd7a46db16be59293b",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+     ],
+     "orders": [
+      [
+       "37870000000009466915",
+       "37870000000009466915",
+       "0",
+       "0"
+      ],
+      [
+       "0",
+       "22722000000000000",
+       "0",
+       "6894700683028"
+      ]
+     ],
+     "bad": []
+    }
+   ],
+   "mismatch": []
+  },
+  {
+   "index": 202,
+   "pair_id": 203,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "USDC"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+   ],
+   "pair": [
+    203,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 11,
+   "strategies": [
+    {
+     "id": "69077320484950508083065045308648946928126",
+     "owner": "0x726c0c4fefb2ab310030ef5dacd241832beedeff",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "70931113513660858927",
+       "70931113513660858927",
+       "0",
+       "0"
+      ],
+      [
+       "0",
+       "255352000",
+       "0",
+       "534061218"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "69077320484950508083065045308648946927936",
+     "owner": "0xd1f813e7db77140a3889cd01e68609697f6b756b",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "17850000000000000000",
+       "17850000000000000000",
+       "0",
+       "5533262620594423"
+      ],
+      [
+       "0",
+       "149940000",
+       "0",
+       "0"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "69077320484950508083065045308648946927937",
+     "owner": "0xd1f813e7db77140a3889cd01e68609697f6b756b",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "14280000000000000000",
+       "14280000000000000000",
+       "0",
+       "5269467712119871"
+      ],
+      [
+       "0",
+       "399840000",
+       "0",
+       "0"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "69077320484950508083065045308648946927938",
+     "owner": "0xfd4ebd4f2bb3c7a5197a823de56cb745c4adb047",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "46948358979678367936",
+       "46948358979678367936",
+       "0",
+       "0"
+      ],
+      [
+       "0",
+       "100000000",
+       "0",
+       "410799204"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "69077320484950508083065045308648946928964",
+     "owner": "0xc43a0ce557a13e13f3d85e98752cdc90689858bf",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "20000005923191443852",
+       "20000005923191443852",
+       "0",
+       "0"
+      ],
+      [
+       "0",
+       "35000000",
+       "0",
+       "372356394"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "69077320484950508083065045308648946928016",
+     "owner": "0xb7d182271e67b43dde93cc7966a52ca456c59c53",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "617750278366925712182",
+       "617750278366925712182",
+       "0",
+       "5603967722425545"
+      ],
+      [
+       "7",
+       "1514",
+       "0",
+       "62939718"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "69077320484950508083065045308648946928502",
+     "owner": "0xb7d182271e67b43dde93cc7966a52ca456c59c53",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "166616078436",
+       "166616078436",
+       "0",
+       "5773396042799369"
+      ],
+      [
+       "0",
+       "0",
+       "0",
+       "344735034"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "69077320484950508083065045308648946928516",
+     "owner": "0x5c16f6ff7c77e5768b5976121211d7fd76a0af5e",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "100000005953404289804",
+       "100000005953404289804",
+       "0",
+       "0"
+      ],
+      [
+       "0",
+       "200000000",
+       "0",
+       "398065729"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "69077320484950508083065045308648946928517",
+     "owner": "0x5c16f6ff7c77e5768b5976121211d7fd76a0af5e",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "100000004836605158595",
+       "100000004836605158595",
+       "0",
+       "0"
+      ],
+      [
+       "1",
+       "200000000",
+       "0",
+       "398065729"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "69077320484950508083065045308648946930167",
+     "owner": "0xb2fabf76496ede2738d670fd1756985bfdeeabcb",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "152714960000000000001",
+       "152715000000000000000",
+       "0",
+       "5824243082228571"
+      ],
+      [
+       "76",
+       "290158500",
+       "0",
+       "0"
+      ]
+     ],
+     "bad": []
+    },
+    {
+     "id": "69077320484950508083065045308648946930372",
+     "owner": "0x47692a55083c17d1722754e7c0c865c7137cb2a2",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+     ],
+     "orders": [
+      [
+       "57583418648752687307",
+       "57583418648752687307",
+       "5018618209935760",
+       "5891465715305492"
+      ],
+      [
+       "1",
+       "39964092",
+       "16832099",
+       "226932381"
+      ]
+     ],
+     "bad": []
+    }
+   ],
+   "mismatch": []
+  },
+  {
+   "index": 232,
+   "pair_id": 233,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x1a3e429d2d22149cc61e0f539b112a227c844aa3"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "LOKY"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x1a3e429d2d22149cc61e0f539b112a227c844aa3"
+   ],
+   "pair": [
+    233,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x1a3e429d2d22149cc61e0f539b112a227c844aa3"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 236,
+   "pair_id": 237,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xb462ac0e0a7fa3f8d7c129cd8398fc1258cfefb2"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "DREAM"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xb462ac0e0a7fa3f8d7c129cd8398fc1258cfefb2"
+   ],
+   "pair": [
+    237,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0xb462ac0e0a7fa3f8d7c129cd8398fc1258cfefb2"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 282,
+   "pair_id": 283,
+   "tokens": [
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+    "0xa6f774051dfb6b54869227fda2df9cb46f296c09"
+   ],
+   "symbols": [
+    "DEGEN",
+    "SKICAT"
+   ],
+   "slots": [
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+    "0xa6f774051dfb6b54869227fda2df9cb46f296c09"
+   ],
+   "pair": [
+    283,
+    [
+     "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+     "0xa6f774051dfb6b54869227fda2df9cb46f296c09"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 289,
+   "pair_id": 290,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x7588880d9c78e81fade7b7e8dc0781e95995a792"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "SAINT"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x7588880d9c78e81fade7b7e8dc0781e95995a792"
+   ],
+   "pair": [
+    290,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x7588880d9c78e81fade7b7e8dc0781e95995a792"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 302,
+   "pair_id": 303,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xfad8cb754230dbfd249db0e8eccb5142dd675a0d"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "AEROBUD"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xfad8cb754230dbfd249db0e8eccb5142dd675a0d"
+   ],
+   "pair": [
+    303,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0xfad8cb754230dbfd249db0e8eccb5142dd675a0d"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 365,
+   "pair_id": 366,
+   "tokens": [
+    "0x1dd2d631c92b1acdfcdd51a0f7145a50130050c4",
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed"
+   ],
+   "symbols": [
+    "ALB",
+    "DEGEN"
+   ],
+   "slots": [
+    "0x1dd2d631c92b1acdfcdd51a0f7145a50130050c4",
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed"
+   ],
+   "pair": [
+    366,
+    [
+     "0x1dd2d631c92b1acdfcdd51a0f7145a50130050c4",
+     "0x4ed4e862860bed51a9570b96d89af5e1b0efefed"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 1,
+   "strategies": [
+    {
+     "id": "124543346293063477627595106320027165395404",
+     "owner": "0x02a953bb11a0b0d642d441999abbd1f617f4835a",
+     "tokens": [
+      "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+      "0x1dd2d631c92b1acdfcdd51a0f7145a50130050c4"
+     ],
+     "orders": [
+      [
+       "9062695538162148",
+       "1000000000000000000000",
+       "0",
+       "1012953408383218"
+      ],
+      [
+       "43586206820419570533",
+       "43586601832521479999",
+       "0",
+       "0"
+      ]
+     ],
+     "bad": []
+    }
+   ],
+   "mismatch": []
+  },
+  {
+   "index": 366,
+   "pair_id": 367,
+   "tokens": [
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+    "0xf7b0dd0b642a6ccc2fc4d8ffe2bffb0cac8c43c8"
+   ],
+   "symbols": [
+    "DEGEN",
+    "GEKKO"
+   ],
+   "slots": [
+    "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+    "0xf7b0dd0b642a6ccc2fc4d8ffe2bffb0cac8c43c8"
+   ],
+   "pair": [
+    367,
+    [
+     "0x4ed4e862860bed51a9570b96d89af5e1b0efefed",
+     "0xf7b0dd0b642a6ccc2fc4d8ffe2bffb0cac8c43c8"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 370,
+   "pair_id": 371,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xc655c331d1aa7f96c252f1f40ce13d80eac53504"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "MUSIC"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xc655c331d1aa7f96c252f1f40ce13d80eac53504"
+   ],
+   "pair": [
+    371,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0xc655c331d1aa7f96c252f1f40ce13d80eac53504"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 377,
+   "pair_id": 378,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x1e2093ab84768948c6176db5ad98c909ce97f368"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "DORA"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x1e2093ab84768948c6176db5ad98c909ce97f368"
+   ],
+   "pair": [
+    378,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x1e2093ab84768948c6176db5ad98c909ce97f368"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 386,
+   "pair_id": 387,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x39fed555ff57cb1154bfa6b1a2492bb914ce2d9b"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "ECHO"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x39fed555ff57cb1154bfa6b1a2492bb914ce2d9b"
+   ],
+   "pair": [
+    387,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x39fed555ff57cb1154bfa6b1a2492bb914ce2d9b"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 388,
+   "pair_id": 389,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x731814e491571a2e9ee3c5b1f7f3b962ee8f4870"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "VADER"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x731814e491571a2e9ee3c5b1f7f3b962ee8f4870"
+   ],
+   "pair": [
+    389,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x731814e491571a2e9ee3c5b1f7f3b962ee8f4870"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 389,
+   "pair_id": 390,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x1c4cca7c5db003824208adda61bd749e55f463a3"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "GAME"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x1c4cca7c5db003824208adda61bd749e55f463a3"
+   ],
+   "pair": [
+    390,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x1c4cca7c5db003824208adda61bd749e55f463a3"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 391,
+   "pair_id": 392,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x0bf852ebb243b963652b71103a2b97cf446f22c3"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "ROCKET"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x0bf852ebb243b963652b71103a2b97cf446f22c3"
+   ],
+   "pair": [
+    392,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x0bf852ebb243b963652b71103a2b97cf446f22c3"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 395,
+   "pair_id": 396,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x79dacb99a8698052a9898e81fdf883c29efb93cb"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "ACOLYT"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x79dacb99a8698052a9898e81fdf883c29efb93cb"
+   ],
+   "pair": [
+    396,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x79dacb99a8698052a9898e81fdf883c29efb93cb"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 402,
+   "pair_id": 403,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x511ef9ad5e645e533d15df605b4628e3d0d0ff53"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "VU"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x511ef9ad5e645e533d15df605b4628e3d0d0ff53"
+   ],
+   "pair": [
+    403,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x511ef9ad5e645e533d15df605b4628e3d0d0ff53"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 404,
+   "pair_id": 405,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x1185cb5122edad199bdbc0cbd7a0457e448f23c7"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "SEKOIA"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x1185cb5122edad199bdbc0cbd7a0457e448f23c7"
+   ],
+   "pair": [
+    405,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x1185cb5122edad199bdbc0cbd7a0457e448f23c7"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 436,
+   "pair_id": 437,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xc796e499cc8f599a2a8280825d8bda92f7a895e0"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "BRO"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xc796e499cc8f599a2a8280825d8bda92f7a895e0"
+   ],
+   "pair": [
+    437,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0xc796e499cc8f599a2a8280825d8bda92f7a895e0"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 441,
+   "pair_id": 442,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xe8aae6251c6cf39927b0ff31399030c60bec798f"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "SUMI"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xe8aae6251c6cf39927b0ff31399030c60bec798f"
+   ],
+   "pair": [
+    442,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0xe8aae6251c6cf39927b0ff31399030c60bec798f"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 453,
+   "pair_id": 454,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x2676e4e0e2eb58d9bdb5078358ff8a3a964cedf5"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "POLY"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x2676e4e0e2eb58d9bdb5078358ff8a3a964cedf5"
+   ],
+   "pair": [
+    454,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x2676e4e0e2eb58d9bdb5078358ff8a3a964cedf5"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 467,
+   "pair_id": 468,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x2efb2110f352fc98cd39dc041887c41766dbb301"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "CROW"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x2efb2110f352fc98cd39dc041887c41766dbb301"
+   ],
+   "pair": [
+    468,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x2efb2110f352fc98cd39dc041887c41766dbb301"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 469,
+   "pair_id": 470,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x504a26cf29674bc77a9341e73f88ccecc864034c"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "SYMP"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x504a26cf29674bc77a9341e73f88ccecc864034c"
+   ],
+   "pair": [
+    470,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x504a26cf29674bc77a9341e73f88ccecc864034c"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 470,
+   "pair_id": 471,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x5537a24ad7e8d68aec165dcff6d2f8c23605417f"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "EYE"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x5537a24ad7e8d68aec165dcff6d2f8c23605417f"
+   ],
+   "pair": [
+    471,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x5537a24ad7e8d68aec165dcff6d2f8c23605417f"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 471,
+   "pair_id": 472,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x84a9aae8fcc085dbe11524f570716d89b772f430"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "DTRXBT"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x84a9aae8fcc085dbe11524f570716d89b772f430"
+   ],
+   "pair": [
+    472,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x84a9aae8fcc085dbe11524f570716d89b772f430"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 503,
+   "pair_id": 504,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xeb9e49fb4c33d9f6aefb1b03f9133435e24c0ec6"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "NEWB"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xeb9e49fb4c33d9f6aefb1b03f9133435e24c0ec6"
+   ],
+   "pair": [
+    504,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0xeb9e49fb4c33d9f6aefb1b03f9133435e24c0ec6"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 514,
+   "pair_id": 515,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xac1bd2486aaf3b5c0fc3fd868558b082a531b2b4"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "TOSHI"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0xac1bd2486aaf3b5c0fc3fd868558b082a531b2b4"
+   ],
+   "pair": [
+    515,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0xac1bd2486aaf3b5c0fc3fd868558b082a531b2b4"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 535,
+   "pair_id": 536,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x81496f85abaf8bd2e13d90379fde86c533d8670d"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "AGIXBT"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x81496f85abaf8bd2e13d90379fde86c533d8670d"
+   ],
+   "pair": [
+    536,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x81496f85abaf8bd2e13d90379fde86c533d8670d"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 538,
+   "pair_id": 539,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x4200000000000000000000000000000000000006"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "WETH"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x4200000000000000000000000000000000000006"
+   ],
+   "pair": [
+    539,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x4200000000000000000000000000000000000006"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 0,
+   "strategies": [],
+   "mismatch": []
+  },
+  {
+   "index": 664,
+   "pair_id": 665,
+   "tokens": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x1dd2d631c92b1acdfcdd51a0f7145a50130050c4"
+   ],
+   "symbols": [
+    "VIRTUAL",
+    "ALB"
+   ],
+   "slots": [
+    "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+    "0x1dd2d631c92b1acdfcdd51a0f7145a50130050c4"
+   ],
+   "pair": [
+    665,
+    [
+     "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+     "0x1dd2d631c92b1acdfcdd51a0f7145a50130050c4"
+    ]
+   ],
+   "fee_ppm": 4000,
+   "count": 1,
+   "strategies": [
+    {
+     "id": "226287774002424078203144113942125860622664",
+     "owner": "0x9dfadb52012e61a05bdf2cedff811483c4509d85",
+     "tokens": [
+      "0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b",
+      "0x1dd2d631c92b1acdfcdd51a0f7145a50130050c4"
+     ],
+     "orders": [
+      [
+       "34458239133495",
+       "100000000000000000",
+       "0",
+       "60898976304704"
+      ],
+      [
+       "2135550880120955082",
+       "2136287007006341200",
+       "0",
+       "999479032753609"
+      ]
+     ],
+     "bad": []
+    }
+   ],
+   "mismatch": []
+  }
+ ]
+}

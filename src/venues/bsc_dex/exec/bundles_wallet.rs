@@ -138,7 +138,9 @@ impl Proof {
             U256::ZERO,
             self.data(),
         )
-        .await
+        .await?;
+        // Квитанция — в каноническом блоке на глубине send.deposit_confirmations (как balancer_v1_wallet.rs).
+        crate::venues::bsc_dex::send::canonical_receipt::verify(ctx, hash, r).await
     }
     pub(in crate::venues::bsc_dex) fn measured(&self, logs: &[SimLog]) -> Option<(U256, U256)> {
         self.amounts(

@@ -17,11 +17,10 @@ use crate::{
 use alloy_primitives::{Address, Bytes, U256};
 use serde_json::Value;
 
-fn bad(ctx: &Ctx) -> crate::gateway::errors::GatewayError {
-    ctx.err(
-        ErrorCode::NoRoute,
-        "Mooniswap: рынок, валюты или модуль кошелька не совпали",
-    )
+/// Отказ с именем непрошедшей проверки и, где есть, «ожидалось / получено». Принимает: окружение, текст проверки.
+/// Возвращает: NoRoute «Mooniswap: не совпало — …».
+fn bad(ctx: &Ctx, why: impl std::fmt::Display) -> crate::gateway::errors::GatewayError {
+    ctx.err(ErrorCode::NoRoute, format!("Mooniswap: не совпало — {why}"))
 }
 pub(crate) fn key(ctx: &Ctx, e: &Entry, input: Address) -> Option<alloy_primitives::B256> {
     let wrapped = ctx.addr("dex.native_wrapped").ok()?;
@@ -63,21 +62,40 @@ pub(crate) fn terms(
     target: Address,
     native: bool,
 ) -> GatewayResult<Terms> {
-    let market = key(ctx, e, input).ok_or_else(|| bad(ctx))?;
+    let market = key(ctx, e, input)
+        .ok_or_else(|| bad(ctx, format!("ключ рынка: вход {input} не из токенов пула")))?;
     let pins = direct_module::configured(ctx, e.family.id)?;
     let [module_hash] = pins.as_slice() else {
-        return Err(bad(ctx));
+        return Err(bad(
+            ctx,
+            format!(
+                "dex.module_runtime_hashes: ожидался 1 хеш, получено {}",
+                pins.len()
+            ),
+        ));
     };
     let wrapped = ctx.addr("dex.native_wrapped")?;
     let crate::core::types::PoolState::Mooniswap(state) = &e.pool.state else {
-        return Err(bad(ctx));
+        return Err(bad(ctx, "состояние пула не Mooniswap"));
     };
-    if !e.family.variant.mooniswap()
-        || target != ctx.dex_addr("dex.router", e.family.id)?
-        || target.is_zero()
-        || native && ![e.pool.token0, e.pool.token1].contains(&wrapped)
-    {
-        return Err(bad(ctx));
+    if !e.family.variant.mooniswap() {
+        return Err(bad(ctx, "вид DEX не Mooniswap"));
+    }
+    let router = ctx.dex_addr("dex.router", e.family.id)?;
+    if target != router {
+        return Err(bad(
+            ctx,
+            format!("модуль: ожидалось {router} (dex.router), получено {target}"),
+        ));
+    }
+    if target.is_zero() {
+        return Err(bad(ctx, "нулевой адрес модуля"));
+    }
+    if native && ![e.pool.token0, e.pool.token1].contains(&wrapped) {
+        return Err(bad(
+            ctx,
+            format!("нативная оплата: обёртки {wrapped} (dex.native_wrapped) нет в паре"),
+        ));
     }
     Ok(Terms {
         market,
@@ -96,12 +114,36 @@ pub(crate) async fn check_module(ctx: &Ctx, e: &Entry, t: Terms, at: &Value) -> 
         canonical(ctx, at, t.target, IModule::hasSwapForCall {}),
         mooniswap::market(ctx, e.family, e.pool.reference.address(), at)
     )?;
-    if factory != ctx.dex_addr("dex.factory", e.family.id)?
-        || wrapped != t.wrapped
-        || successor != t.successor
-        || Some(raw) != mooniswap::shape(e, t.wrapped)
-    {
-        return Err(bad(ctx));
+    let want = ctx.dex_addr("dex.factory", e.family.id)?;
+    if factory != want {
+        return Err(bad(
+            ctx,
+            format!("модуль factory(): ожидалось {want} (dex.factory), получено {factory}"),
+        ));
+    }
+    if wrapped != t.wrapped {
+        return Err(bad(
+            ctx,
+            format!(
+                "модуль wrapped(): ожидалось {}, получено {wrapped}",
+                t.wrapped
+            ),
+        ));
+    }
+    if successor != t.successor {
+        return Err(bad(
+            ctx,
+            format!(
+                "модуль hasSwapFor(): ожидалось {}, получено {successor}",
+                t.successor
+            ),
+        ));
+    }
+    if Some(raw) != mooniswap::shape(e, t.wrapped) {
+        return Err(bad(
+            ctx,
+            format!("токены рынка на блоке {raw:?} не совпали с записью"),
+        ));
     }
     Ok(())
 }
@@ -129,9 +171,9 @@ pub(super) async fn plan(
 ) -> GatewayResult<Plan> {
     let generation = ctx.settings.generation();
     if !s.from_wallet || !s.to_wallet {
-        return Err(bad(ctx));
+        return Err(bad(ctx, "шаг не из кошелька в кошелёк"));
     }
-    let (target, native) = pick.ok_or_else(|| bad(ctx))?;
+    let (target, native) = pick.ok_or_else(|| bad(ctx, "способ исполнения не выбран"))?;
     let e = &s.entry;
     let t = terms(ctx, e, s.order.token_in, target, native)?;
     let o = &s.order;
@@ -151,7 +193,7 @@ pub(super) async fn plan(
         h.timestamp
             .to::<u64>()
             .checked_add(ctx.int("dex.deadline_s")?)
-            .ok_or_else(|| bad(ctx))?,
+            .ok_or_else(|| bad(ctx, "срок: переполнение время блока + dex.deadline_s"))?,
     );
     let proof = t.proof(&order, o.min_out, deadline);
     sim::measure(ctx, h, order, true).await?;
@@ -162,7 +204,7 @@ pub(super) async fn plan(
         vec![]
     };
     if ctx.settings.generation() != generation {
-        return Err(bad(ctx));
+        return Err(bad(ctx, "настройки изменились во время плана"));
     }
     let mut plan = Plan::new(
         ctx,
@@ -193,7 +235,7 @@ pub(crate) fn probe(
         minimum: o.min_out,
         deadline: U256::from(
             now.checked_add(ctx.int("dex.deadline_s")?)
-                .ok_or_else(|| bad(ctx))?,
+                .ok_or_else(|| bad(ctx, "срок: переполнение время + dex.deadline_s"))?,
         ),
     };
     Ok((

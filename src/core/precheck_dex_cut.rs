@@ -54,7 +54,9 @@ pub async fn replan(
     plan: &Calc,
     short: &PresellShort,
 ) -> Result<Calc, String> {
-    let mut cx = DirCtx::build(core, d)?;
+    // Дополнение к аудиту 28.11.2026: денежный круг — его контекст (settlement_limits::ctx), предел продажи доходит до
+    // модели круга (settlement_entry::decide → settlement_model), как у обычной сделки.
+    let mut cx = super::settlement_limits::ctx(core, d)?;
     cx.sell_max = Some(short.fundable);
     // Решение 348: назначение «предпроверка»; решение 345 — без мягкого срока; быстрого пути нет (объём другой).
     let work = profit::decide_capped(
@@ -81,12 +83,23 @@ pub async fn replan(
     }
 }
 
+/// Что делает: подпись прибыли плана (аудит 28.11.2026: не всегда USDT): денежный круг — валюта учёта его рынка
+/// (Market::quote), иначе venue.quote_asset площадки A; не прочитать — валюта учёта LEDGER_QUOTE (как раньше).
+/// Принимает: ядро, план. Ошибок нет.
+pub fn unit(core: &Core, c: &Calc) -> String {
+    if let Some(m) = c.size.as_ref().and_then(|s| s.settlement.as_deref()) {
+        return m.quote.clone();
+    }
+    super::settlement_market::ticker(core, &c.direction.buy_on)
+        .unwrap_or_else(|_| crate::settings::evm_profiles::LEDGER_QUOTE.to_string())
+}
+
 /// Строка журнала core.precheck: объём урезан до проверенного. Принимает: исходный план, что сказал адаптер, новый
 /// объём продажи. Ошибок нет.
-pub fn note(plan: &Calc, short: &PresellShort, sell_qty: Decimal) -> String {
+pub fn note(plan: &Calc, short: &PresellShort, sell_qty: Decimal, unit: &str) -> String {
     format!(
         "объём урезан до проверенного симуляцией (решение 380): продажа {} монет вместо {} (проверяемо не больше {}), \
-         прибыль исходного плана {} USDT; причина: {}",
+         прибыль исходного плана {} {unit}; причина: {}",
         sell_qty.normalize(),
         plan.sell_qty.normalize(),
         short.fundable.normalize(),
@@ -100,11 +113,11 @@ pub fn note(plan: &Calc, short: &PresellShort, sell_qty: Decimal) -> String {
 /// per_trade). Живой NXT 18.11: в why стояло «оптимум … на бюджете 600 …», будто ограничил лимит на сделку.
 /// Принимает: новый план (меняется), исходный план, что сказал адаптер (его причина — только в журнале). Ошибок нет
 /// (у плана без выбора объёма — ничего).
-pub fn mark(c: &mut Calc, plan: &Calc, short: &PresellShort) {
+pub fn mark(c: &mut Calc, plan: &Calc, short: &PresellShort, unit: &str) {
     // Ревью t192 М7: коротко; полная причина адаптера — в журнале core.precheck (note).
     let why = format!(
         "объём ограничен симуляцией продажи до покупки (решение 380): проверено не больше {} монет продажи из {} \
-         (прибыль плана до урезания {} USDT; причина — в журнале core.precheck)",
+         (прибыль плана до урезания {} {unit}; причина — в журнале core.precheck)",
         short.fundable.normalize(),
         plan.sell_qty.normalize(),
         plan.profit_usd.round_dp(4)
@@ -118,10 +131,15 @@ pub fn mark(c: &mut Calc, plan: &Calc, short: &PresellShort) {
 /// Строка хронологии сделки (ревью t166, Н6): объём урезан до проверенного симуляцией продажи — не путать с «Объём под
 /// свободный остаток» (решение 103). Принимает: план до урезания (числа кандидата части 4), его продажу, итоговый
 /// план. Ошибок нет.
-pub fn chrono(was: &super::precheck_balance::Cand, was_sell: Decimal, c: &Calc) -> String {
+pub fn chrono(
+    was: &super::precheck_balance::Cand,
+    was_sell: Decimal,
+    c: &Calc,
+    unit: &str,
+) -> String {
     format!(
         "Объём урезан до проверенного симуляцией продажи (решение 380): объём {} вместо {}, продажа {} вместо {}, \
-         прибыль {} USDT (было {})",
+         прибыль {} {unit} (было {})",
         c.qty.normalize(),
         was.qty.normalize(),
         c.sell_qty.normalize(),

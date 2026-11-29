@@ -5,7 +5,8 @@
 //! Многие пулы сразу (приём пачки, повтор) — load_many: пачками через Multicall3 (load_batch.rs, решение 61).
 //! Кто вызывает: pools/session.rs, pools/admit.rs, per_block*.rs (load_one_block, put_emit). Возврат брошенных из-за
 //! настройки — revive.rs.
-//! Прочитанный (или окончательно не прочитанный) пул уходит из «загружается» (loading.rs).
+//! Прочитанный (или окончательно не прочитанный) пул уходит из «загружается» (loading.rs); исчерпавший попытки по
+//! отметке 339 не считается «загружается», даже пока ждёт паузы в очереди (load_spent.rs, живой бот 29.11.2026).
 //! От чего зависит: pools/load.rs, loading.rs, listen_log.rs (emit, note_refill, found_usdt), registry.rs, progress.rs.
 //! Решение 339 (pool_fail.rs): при dex.pool_fail_pause_ms пул на паузе после неудач в этот блок не читается (попытка не
 //! тратится), прочая (не StaleData) неудача повтора удлиняет паузу. Ревью t153 (Б1): при dex.pool_fail_pause_ms пул,
@@ -118,6 +119,10 @@ pub async fn retry(
                     super::pool_fail::note(p, &found.reference, title, ticker, &why).await;
                 }
                 p.loading.done(&found.reference);
+                // Живой бот 29.11.2026: список ядру и сигнал «пул готов» — при каждом таком исходе (publish шлёт только
+                // изменившийся список), а не только на переходе: пул, вошедший в очередь уже исчерпанным (admit.rs —
+                // попытки из отметки 339), раньше уходил из загрузки молча, и ядро держало его монету «загружается».
+                p.loading.publish(p).await;
                 if m.tries - 1 < limit {
                     let msg = format!(
                         "{title} {ticker} ({}): состояние пула не прочитано за {} попыток: {} — недостоверен (в \
@@ -128,7 +133,6 @@ pub async fn retry(
                         why.message
                     );
                     p.ctx.log(Level::Error, "dex.pool", msg, None).await;
-                    p.loading.publish(p).await;
                 }
                 keep.push(m);
             }

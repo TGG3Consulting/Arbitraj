@@ -2,6 +2,8 @@
 //! Что делает: сравнивает размеры при реальной конверсии и передаёт лучший чистый результат общему исполнителю.
 //! Кто вызывает: штатный расчёт кандидата и предпроверка.
 //! От чего зависит: та же сетка поиска, резерв, правила пары и пороги прибыли.
+//! Финал сверх бюджета (книга сдвинулась за подбор) — один пересчёт на уменьшенный объём (final_fit), как profit.rs final_budgeted.
+//! Отказ порогов — с числами (thresholds). План из модели — settlement_max::calc_of.
 //! Настройки: money.*, size.*, ограничения исходной биржи.
 use super::{
     costs::Calc,
@@ -43,22 +45,51 @@ impl Curve for CashCurve<'_> {
     }
 }
 
+/// Что делает: пороги решения о сделке круга — списание (capital_quote) не больше предела `cap`, прибыль больше 0, не
+/// меньше money.min_profit_usd, процент не меньше money.min_profit_pct. Принимает: ядро, модель, предел списания.
+/// Ошибки: текст с прежним началом и числами — какая часть не прошла (живой бот 29.11.2026, VVV bingx → base_dex: в
+/// записи core.precheck не было видно, бюджет это или порог).
 pub(super) fn thresholds(core: &Core, m: &Model, cap: Decimal) -> Result<(), String> {
     let (usd, pct) = super::venue_dir::thresholds(
         &core.inner.deps.settings,
         super::venue_dir::of(core, &m.direction),
     )?;
-    if m.capital_quote > cap
-        || m.profit_quote <= Decimal::ZERO
-        || m.profit_quote < usd
-        || CashCurve::pct(m).is_none_or(|x| x < pct)
-    {
-        return Err(
-            "Расчёт с конверсией и всеми расходами не проходит бюджет или порог чистой прибыли"
-                .into(),
-        );
+    let got = CashCurve::pct(m);
+    let mut why = Vec::new();
+    if m.capital_quote > cap {
+        why.push(format!(
+            "списание {} больше предела {}",
+            m.capital_quote.round_dp(4),
+            cap.round_dp(4)
+        ));
     }
-    Ok(())
+    if m.profit_quote <= Decimal::ZERO || m.profit_quote < usd {
+        why.push(format!(
+            "прибыль {} ниже порога {usd} (money.min_profit_usd)",
+            m.profit_quote.round_dp(4)
+        ));
+    }
+    match got {
+        Some(x) if x < pct => why.push(format!(
+            "прибыль {}% ниже порога {pct}% (money.min_profit_pct)",
+            x.round_dp(4)
+        )),
+        None => why.push("процент прибыли не вычисляется".into()),
+        _ => {}
+    }
+    if why.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "Расчёт с конверсией и всеми расходами не проходит бюджет или порог чистой прибыли: {} (объём {}, \
+         вложено {}, выручка {}, прочие расходы {}, запас {})",
+        why.join("; "),
+        m.buy.qty.normalize(),
+        m.invested_quote.round_dp(4),
+        m.proceeds_quote.round_dp(4),
+        m.other_costs_quote.round_dp(4),
+        m.reserve_quote.round_dp(4)
+    ))
 }
 
 pub(super) async fn decide(
@@ -101,15 +132,17 @@ pub(super) async fn decide(
     let found = Box::pin(super::size_search::search(&mut curve, &params))
         .await
         .map_err(|e| e.to_string())?;
-    let m = crate::gateway::quote_stage::final_scope(settlement_model::evaluate_in(
+    let m = final_fit(
         core,
+        &cx,
         d,
         found.choice.qty,
+        budget,
+        params.step,
         lim.as_ref(),
-    ))
+    )
     .await?;
     thresholds(core, &m, budget)?;
-    let pct = CashCurve::pct(&m).ok_or("Прибыль вне диапазона")?;
     let mut choice = found.choice;
     choice.why = format!(
         "{} объёмов по полной книге конверсии и целевой сделки",
@@ -117,31 +150,34 @@ pub(super) async fn decide(
     );
     choice.profit = m.profit_quote;
     choice.settlement = Some(Box::new(market));
-    Ok(Calc {
-        direction: d.clone(),
-        units_b_per_a: cx.units_b_per_a,
-        transfer_sent_a: Some(m.withdrawal_qty),
-        qty: m.buy.qty,
-        arrive: m.credited_target,
-        sell_qty: m.sell_qty,
-        buy_avg: m.buy.avg_price,
-        sell_avg: m.sell.avg_price,
-        invested: m.invested_quote,
-        proceeds: m.proceeds_quote,
-        costs: m.cost_lines,
-        costs_usdt: m.other_costs_quote + m.reserve_quote,
-        profit_usd: m.profit_quote,
-        profit_pct: pct,
-        transit_s: cx.transit_s,
-        sigma: cx.sigma,
-        sigma_check: cx.sigma_check,
-        buy_quote: m.buy,
-        sell_quote: m.sell,
-        at: chrono::Utc::now(),
-        spend_max: m.capital_quote,
-        buy_worst: m.buy_limit,
-        buy_band: cx.band_a.is_some(),
-        spend_fee: Decimal::ZERO,
-        size: Some(choice),
-    })
+    let mut c = super::settlement_max::calc_of(m, &cx)?;
+    c.size = Some(choice);
+    Ok(c)
+}
+
+/// Что делает: финальная котировка круга на выбранном объёме; списание по ней больше бюджета (книга исходной биржи
+/// сдвинулась за время подбора) — один пересчёт на объём, уменьшенный пропорционально до шага, как у обычной сделки
+/// (profit.rs final_budgeted). Принимает: ядро, контекст круга, направление, объём, бюджет, шаг, пределы предпроверки.
+/// Возвращает: модель (бюджет и пороги проверяет вызывающий — thresholds). Ошибки: текст модели и сетки шага.
+async fn final_fit(
+    core: &Core,
+    cx: &DirCtx,
+    d: &Direction,
+    qty: Decimal,
+    budget: Decimal,
+    step: Decimal,
+    lim: Option<&super::settlement_limits::Limits>,
+) -> Result<Model, String> {
+    let eval = |q: Decimal| {
+        crate::gateway::quote_stage::final_scope(settlement_model::evaluate_in(core, d, q, lim))
+    };
+    let m = eval(qty).await?;
+    if m.capital_quote <= budget || step <= Decimal::ZERO || m.capital_quote <= Decimal::ZERO {
+        return Ok(m);
+    }
+    let q = super::size_unit_grid::floor_buy(cx, qty * budget / m.capital_quote, step)?;
+    if q <= Decimal::ZERO || q >= qty {
+        return Ok(m);
+    }
+    eval(q).await
 }

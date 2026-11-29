@@ -4,6 +4,7 @@
 //! предела поиска card.max_search_usdt; пороги — money.min_profit_usd и money.min_profit_pct (как у сделки, profit.rs).
 //! Поиск ограничен тем, что ядро видит: загруженными уровнями стакана (venue.depth_levels) и прочитанной картой пула
 //! (котировка DEX) — причина края — в MaxVolume.limit.
+//! Денежный круг (settlement_market::mixed) — своей моделью: settlement_max.rs card (та же модель, что сигнал и сделка).
 //! Кто вызывает: core/card.rs.
 //! От чего зависит: size_max.rs, size_curve.rs, dirctx.rs, costs.rs, settings.
 //! Решение 242: пороги — с областью «площадка + тип направления» (venue_dir.rs), как у сделки.
@@ -26,8 +27,13 @@ use super::size_max::{MaxVolume, max_volume};
 pub async fn compute(core: &Core, calc: &Calc) -> Result<MaxVolume, String> {
     let s = &core.inner.deps.settings;
     let g = |name: &str| s.decimal(name, At::default()).map_err(|e| e.message);
-    let cap = g("card.max_search_usdt")?;
     let d = &calc.direction;
+    // Живой бот 29.11.2026 (VVV bingx → base_dex): денежный круг — моделью круга (settlement_max.rs), как его сигнал и
+    // сделка; DirCtx::build у круга отказывает («Разные валюты площадок…»).
+    if super::settlement_market::mixed(core, d) {
+        return Box::pin(super::settlement_max::card(core, calc)).await;
+    }
+    let cap = g("card.max_search_usdt")?;
     // Решение 242: пороги — как у сделки (площадка + тип направления, иначе вся система).
     let (min_usd, min_pct) = super::venue_dir::thresholds(s, super::venue_dir::of(core, d))?;
     let cx = DirCtx::build(core, d)?;

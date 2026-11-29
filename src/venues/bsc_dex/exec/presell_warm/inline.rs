@@ -92,9 +92,10 @@ pub(in crate::venues::bsc_dex::exec) async fn prove(
 ) -> Result<(Stamp, layout::BalanceField, U256), String> {
     let cache = ctx.evm_chain.presell();
     let key = (wallet, t, ctx.settings.generation());
+    let tag = block_tag(n);
     let (chain, head) = tokio::join!(
         rpc::call::<U64>(ctx, "eth_chainId", serde_json::json!([])),
-        white_state::head(ctx, &block_tag(n))
+        white_state::head(ctx, &tag)
     );
     match chain {
         Ok(x) if Some(x.to::<u64>()) == ctx.chain_id() => {}

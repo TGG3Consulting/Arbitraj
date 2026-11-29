@@ -500,6 +500,7 @@ pub(crate) mod toonswap;
 pub mod transfer_in;
 pub(super) mod v2_live_fee;
 pub(crate) mod v2_pair_binding;
+pub mod v4_native;
 pub mod verify;
 pub mod verify_algebra;
 pub mod verify_algebra_dir;

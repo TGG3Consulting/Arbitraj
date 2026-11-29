@@ -7,7 +7,8 @@
 //! (arb_node_responses_2_2026-10-24.json): getPool фабрик V3 (блок 0x7b8b6cb) и настоящие логи обмена из квитанций —
 //! проверка «кто меняет» (check/emitter.rs, решение 59).
 //! Кто вызывает: cargo test.
-//! От чего зависит: arb::venues::bsc_dex::{directory::gt_parse, node::multicall, pools::{families, verify, verify_v4}}.
+//! От чего зависит: arb::venues::bsc_dex::{directory::gt_parse, node::multicall, pools::{families, verify, verify_v4,
+//! v4_native}}.
 //! Настройки: нет. Адреса фабрик и менеджеров — официальные страницы адресов (indexer_research.md, 2.1).
 
 use std::collections::HashMap;
@@ -24,6 +25,7 @@ use arb::venues::bsc_dex::directory::gt_parse::{self, IndexedPool};
 use arb::venues::bsc_dex::node::multicall;
 use arb::venues::bsc_dex::pools::families;
 use arb::venues::bsc_dex::pools::registry::Entry;
+use arb::venues::bsc_dex::pools::v4_native;
 use arb::venues::bsc_dex::pools::verify::{self, Candidate, Read};
 use arb::venues::bsc_dex::pools::verify_v4;
 
@@ -211,15 +213,20 @@ fn infinity_keys_from_manager() {
             assert_eq!(found.coin, CAKE);
             assert!(found.tick_spacing.is_some());
         } else {
-            // Пулы с нативным BNB: ключ у менеджера есть, валюта 0x0 — проходят как пул «CAKE — 0x0», не USDT.
+            // Пулы с нативным BNB (живой ключ менеджера, currency0 = 0x0): исполнения с нативной валютой V4 нет
+            // (ArbExecutor._dir «native», Universal Router — только ERC-20) — пул не берётся с точной причиной
+            // pools/v4_native.rs при любой встречной валюте кандидата (0x0 или USDT).
             assert_eq!(c.quote, Address::ZERO);
-            assert!(r.is_ok(), "{}", p.pool);
-            let with_usdt = Candidate { quote: USDT, ..c };
-            assert!(
-                verify_v4::decide(&with_usdt, id, CL_MANAGER, key(&p.pool), Ok(Bytes::new()))
-                    .unwrap_err()
-                    .starts_with("валюты пула")
-            );
+            let with_usdt = Candidate {
+                quote: USDT,
+                ..c.clone()
+            };
+            for cand in [&c, &with_usdt] {
+                let why = verify_v4::decide(cand, id, CL_MANAGER, key(&p.pool), Ok(Bytes::new()))
+                    .unwrap_err();
+                assert_eq!(why, v4_native::reason(None), "{}", p.pool);
+                assert!(why.contains("шаг V4 native"));
+            }
         }
         // Другой менеджер в настройках — отказ.
         let other = verify_v4::decide(

@@ -235,7 +235,8 @@ fn relevant_pairs_only() {
     });
     let v = d.view_with_native(None, None, (None, None), Some("BNB"));
     assert_eq!(v.tokens[0].total, 20);
-    // 6 пулов CAKE/USDT («не проверен») и 2 пула Infinity CAKE / нативный BNB — видны со статусом «не поддержан».
+    // 6 пулов CAKE/USDT («не проверен») и 2 пула Infinity CAKE / нативный BNB — видны со статусом «не поддержан»
+    // с причиной pools/v4_native.rs (исполнения с валютой 0x0 нет — шаг V4 native).
     assert_eq!(v.pools.len(), 8);
     let unchecked = v
         .pools
@@ -246,13 +247,19 @@ fn relevant_pairs_only() {
         .pools
         .iter()
         .filter(
-            |p| matches!(&p.status, DirectoryStatus::Unsupported(w) if w.contains("нативный BNB")),
+            |p| matches!(&p.status, DirectoryStatus::Unsupported(w) if w.contains("нативной BNB") && w.contains("шаг V4 native")),
         )
         .count();
     assert_eq!((unchecked, native), (6, 2));
     for (ticker, label) in [
-        (Some("ETH"), "нативный ETH"),
-        (None, "нативная монета сети"),
+        (
+            Some("ETH"),
+            "пул с нативной ETH (валюта 0x0): строка не проверяется; пулы V4 / Infinity с нативной валютой не исполняются (шаг V4 native",
+        ),
+        (
+            None,
+            "пул с нативной монетой сети (валюта 0x0): строка не проверяется",
+        ),
     ] {
         let other = d.view_with_native(None, None, (None, None), ticker);
         assert_eq!(

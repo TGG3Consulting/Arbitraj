@@ -3,7 +3,8 @@
 //! DEX индексатора, монеты, пулы с USDT/промежуточными (и с нативным BNB — «не поддержан», и из событий создания) с
 //! итогом адаптера по каждому; пулы, найденные фабриками на своём узле, и итог поиска по фабрикам (решение 121, C3).
 //! Кто вызывает: mod.rs адаптера (pool_directory), tests.
-//! От чего зависит: directory/mod.rs (Directory, Snap, is_relevant, is_native), core/types (directory.rs), ctx.rs.
+//! От чего зависит: directory/mod.rs (Directory, Snap, is_relevant, is_native), core/types (directory.rs), ctx.rs,
+//! pools/v4_native.rs (причина «не поддержан» у пула с нативной валютой 0x0).
 //! Решение 295: строки развёртки многомонетных пулов (Snap.multi), ключ строки — pools/multi_pair.rs dir_key.
 //! Настройки: index.api_url, index.network, index.attribution_text, index.attribution_url [bsc_dex].
 
@@ -13,6 +14,7 @@ use crate::core::types::{
 
 use super::super::ctx::Ctx;
 use super::super::pools::multi_pair::dir_key;
+use super::super::pools::v4_native;
 use super::gt_parse::IndexedPool;
 use super::{Directory, is_native, is_relevant};
 
@@ -37,14 +39,8 @@ impl Directory {
         attr: (Option<String>, Option<String>),
         native: Option<&str>,
     ) -> PoolDirectory {
-        let unit = native.map(str::trim).filter(|s| !s.is_empty());
-        let why = match unit {
-            Some(ticker) => format!(
-                "валюта пула — нативный {ticker} (адрес 0x0): такие пулы пока не поддержаны"
-            ),
-            None => "валюта пула — нативная монета сети (адрес 0x0): такие пулы пока не поддержаны"
-                .into(),
-        };
+        // Пул с нативной валютой 0x0 (V4 / Infinity): исполнения нет — единая причина pools/v4_native.rs.
+        let why = v4_native::directory_reason(native);
         let s = self.snap.read().unwrap_or_else(|p| p.into_inner());
         let mut tokens = Vec::new();
         let mut pools = Vec::new();

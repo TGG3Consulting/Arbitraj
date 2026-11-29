@@ -6,7 +6,8 @@
 //! Так история событий Initialize (dex.history_scan) для этих пулов не нужна. Infinity CL не берёт пул, чей крючок
 //! в dex.stable_hooks (это пул Infinity Stable — решение «122 (Infinity Stable, ответы)»).
 //! Кто вызывает: pools/verify.rs.
-//! От чего зависит: ctx.rs, node/call.rs (try_chunks), abi_check.rs, key.rs, discover_v4.rs (from_key), discover.rs.
+//! От чего зависит: ctx.rs, node/call.rs (try_chunks), abi_check.rs, key.rs, discover_v4.rs (from_key), discover.rs,
+//! v4_native.rs (валюта 0x0 — не берётся: исполнения нет).
 //! Настройки: dex.pool_manager, dex.position_manager [DEX].
 //!
 //! ABI и ссылки — abi_check.rs; PoolKey и PoolId — key.rs (research/flow/bsc_v4.md, раздел 2).
@@ -25,6 +26,7 @@ use super::families::Proto;
 use super::key::{
     InfinityPoolKeyData, PoolKey, UniswapPoolKeyData, infinity_bin_step, infinity_tick_spacing,
 };
+use super::v4_native;
 use super::verify::{Candidate, Verdict};
 use super::verify_inf_stable::{claimed, claimed_reason};
 
@@ -113,7 +115,8 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
 }
 
 /// Решение по ответам (без сети). Принимает: кандидата, PoolId, менеджер из настроек, ответ ключа, ответ poolManager()
-/// (нужен только Uniswap V4). Возвращает: найденный пул или причину отказа.
+/// (нужен только Uniswap V4). Возвращает: найденный пул или причину отказа (в том числе «пул с нативной монетой сети»
+/// — валюта 0x0 в ключе, pools/v4_native.rs).
 pub fn decide(
     c: &Candidate,
     id: B256,
@@ -173,6 +176,11 @@ pub fn decide(
     };
     if pk.id() != id {
         return Err(format!("ключ пула даёт PoolId {}, а не {id}", pk.id()));
+    }
+    // Нативная валюта (address(0)) ни исполнителем, ни Universal Router не исполняется (pools/v4_native.rs) — пул не
+    // берётся с точной причиной, даже если встречной валютой кандидата пришёл 0x0.
+    if v4_native::is_native(&pk) {
+        return Err(v4_native::reason(None));
     }
     let found = from_key(f, manager, id, pk, spacing, step);
     if (found.token0, found.token1) != sorted(c.coin, c.quote) {

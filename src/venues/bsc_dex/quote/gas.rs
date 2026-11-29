@@ -80,10 +80,31 @@ impl GasPrice {
     /// Для Base закрепляет базовую цену, L1 и оператора в одном снимке перед расчётом вариантов сделки.
     pub async fn for_quote(&self, ctx: &Ctx, heads: &Heads) -> GatewayResult<Self> {
         if !self.pinned && gas_mode::optional(ctx)? == Some(GasMode::OpStack) {
+            // Аудит 28.11.2026 (rest_18, I; решение 89 для Base): запрос нового блока уже в полёте (обычно фоновый
+            // прогрев) — котировка не ждёт узел, а берёт последнюю согласованную пару (база, тариф L1 и оператора) ОДНОГО
+            // блока целиком: снимок одной записи памяти (pinned). Цена и тариф разных блоков не смешиваются — их
+            // кладёт один fetch в одну запись. Голова узла при этом должна быть свежей (как у base).
+            heads.fresh(ctx)?;
+            if self.flight.try_lock().is_err() && self.consistent_op_entry(ctx)? {
+                return Ok(self.pinned());
+            }
             self.base(ctx, heads).await?;
             return Ok(self.pinned());
         }
         Ok(self.clone())
+    }
+
+    /// Аудит 28.11.2026 (rest_18, I): в памяти — запись OP Stack этой сети и этого оракула с тарифом (пара одного
+    /// блока). Принимает: окружение. Ошибки: NotConfigured (dex.evm_chain_id, оракул).
+    fn consistent_op_entry(&self, ctx: &Ctx) -> GatewayResult<bool> {
+        let chain = Some(ctx.int("dex.evm_chain_id")?);
+        let oracle = Self::oracle(ctx, GasMode::OpStack)?;
+        Ok(
+            matches!(*self.cache.lock().unwrap_or_else(|p| p.into_inner()), Some(e)
+            if e.mode == GasMode::OpStack
+                && e.chain == chain
+                && e.tariff.is_some_and(|t| Some(t.oracle) == oracle)),
+        )
     }
 
     /// Решение 352: цена газа в памяти — (блок, цена без надбавки); None — ещё не запрашивалась. Котировка на голове с
@@ -180,7 +201,8 @@ impl GasPrice {
             }
             _ => None,
         };
-        // Последняя известная цена любого блока (той же модели) — чтобы расчёт не ждал узел (решение 89).
+        // Последняя известная цена любого блока (той же модели) — чтобы расчёт не ждал узел (решение 89). У OP Stack —
+        // не здесь: цена без своего тарифа того же блока несогласована; пара целиком — for_quote (снимок записи).
         let last = || match *self.cache.lock().unwrap_or_else(|p| p.into_inner()) {
             Some(e)
                 if e.mode == mode

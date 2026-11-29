@@ -2,7 +2,7 @@
 //! Что делает: решение 276 — подпись промежуточной монеты, адрес которой не знает ни одна биржа (при
 //! dex.intermediate_dex_priced = да). Тикер промежуточной нужен только как подпись затрат и шагов (quote/steps.rs
 //! Names::of): затраты шага в ней — «в цене» (in_price), ядро курс для них не требует (core/costs.rs); цена и глубина
-//! — пулом «промежуточная — USDT» (quote/rate.rs). Подпись — symbol() токена с цепи. ОПАСНОСТЬ: ядро пересчитывает
+//! — пулом «промежуточная — расчётная монета площадки» (quote/rate.rs). Подпись — symbol() токена с цепи. ОПАСНОСТЬ: ядро пересчитывает
 //! затраты по строке тикера (core/convert.rs: to_usdt, in_coin; bnb_total — всё с тикером «BNB»), поэтому подпись НЕ
 //! должна совпасть (без учёта регистра) ни с тикером монет подписки DEX (tokens.all()), ни с уже найденными
 //! промежуточными, ни с «BNB» (газ), dex.native_ticker, venue.quote_asset, монетами venue.price_assets любой биржи
@@ -68,7 +68,7 @@ pub async fn label(ctx: &Ctx, tokens: &Tokens, address: Address, taken: &[String
     let busy = busy(ctx, tokens, taken);
     let max_len = ctx.int("dex.intermediate_label_max_len").ok();
     let head = format!("Промежуточная {address}: биржа не знает адрес");
-    let tail = "цена — пулом с USDT (dex.intermediate_dex_priced)";
+    let tail = "цена — пулом с расчётной монетой площадки (dex.intermediate_dex_priced)";
     let input = Bytes::from(IERC20::symbolCall {}.abi_encode());
     let raw: GatewayResult<Bytes> = rpc::call(
         ctx,

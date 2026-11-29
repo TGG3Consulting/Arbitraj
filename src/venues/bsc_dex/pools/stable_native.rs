@@ -43,7 +43,7 @@ pub fn pair_coins(coins: &[Address], wrapped: Option<Address>) -> Result<Vec<Add
         return Ok(coins.to_vec());
     }
     let Some(w) = wrapped else {
-        return Err("у пула нативная монета 0xEeee… (BNB_ADDRESS), а dex.native_wrapped не задана — сопоставить её не с чем".into());
+        return Err("у пула нативная монета 0xEeee… (метка нативной монеты), а dex.native_wrapped не задана — сопоставить её не с чем".into());
     };
     if coins.contains(&w) {
         return Err(format!(

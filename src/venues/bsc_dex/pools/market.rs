@@ -138,7 +138,7 @@ pub async fn subscribe(
         (wake.taxes.clone(), wake.pass.clone()),
     );
     tasks.push(tokio::spawn(scope(Class::Check, taxes)));
-    // Налоги служебной монеты USDT — для стоимости его возврата на биржу (решение 67, check/service_tax.rs).
+    // Налоги служебной (расчётной) монеты площадки — для стоимости её возврата на биржу (решение 67, check/service_tax.rs).
     tasks.push(tokio::spawn(scope(
         Class::Check,
         service_tax::run(p.clone()),

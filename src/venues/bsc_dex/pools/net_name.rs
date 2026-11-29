@@ -15,3 +15,12 @@ pub fn node(ctx: &Ctx) -> String {
         _ => "узел сети площадки".into(),
     }
 }
+
+/// То же в родительном падеже («у узла BSC»). Принимает: окружение. Возвращает: «узла <СЕТЬ>» или «узла сети
+/// площадки». Ошибок нет.
+pub fn node_of(ctx: &Ctx) -> String {
+    match ctx.text("dex.chain") {
+        Ok(c) if !c.trim().is_empty() => format!("узла {}", c.trim().to_uppercase()),
+        _ => "узла сети площадки".into(),
+    }
+}

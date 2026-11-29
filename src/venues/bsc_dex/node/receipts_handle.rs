@@ -24,6 +24,9 @@ pub struct Handle {
     ids: Mutex<Vec<String>>,
     /// Номер в учёте живых «соединений» ленты (State::links).
     link: u64,
+    /// Окружение площадки (Feed::open) — ошибки с её площадкой (аудит settle-node п. 6); None — «соединение» без
+    /// окружения (open_idle), площадка ошибки — bsc_dex, как раньше.
+    ctx: Option<super::super::ctx::Ctx>,
 }
 
 impl Handle {
@@ -51,6 +54,23 @@ impl Handle {
             generation,
             ids: Mutex::new(Vec::new()),
             link,
+            ctx: None,
+        }
+    }
+
+    /// Что делает: окружение площадки для ошибок «соединения» (Feed::open). Принимает: окружение. Ошибок нет.
+    pub(super) fn with_ctx(mut self, ctx: &super::super::ctx::Ctx) -> Handle {
+        self.ctx = Some(ctx.clone());
+        self
+    }
+
+    /// Что делает: ошибка «соединения» с площадкой окружения (ctx.tag); без окружения — bsc_dex (errors::err).
+    /// Принимает: код, текст. Возвращает: GatewayError.
+    pub fn err(&self, code: ErrorCode, message: String) -> crate::gateway::errors::GatewayError {
+        let e = errors::err(code, message);
+        match &self.ctx {
+            Some(c) => c.tag(e),
+            None => e,
         }
     }
 
@@ -60,7 +80,7 @@ impl Handle {
         let filter = match params.as_array().map(Vec::as_slice) {
             Some([kind, f]) if kind == "logs" => Filter::new(f),
             _ => {
-                return Err(errors::err(
+                return Err(self.err(
                     ErrorCode::BadResponse,
                     format!("{SOURCE}: только подписка logs"),
                 ));
@@ -68,7 +88,7 @@ impl Handle {
         };
         let mut s = self.feed.lock();
         if s.generation != self.generation {
-            return Err(errors::err(ErrorCode::Unreachable, self.reason(&s)));
+            return Err(self.err(ErrorCode::Unreachable, self.reason(&s)));
         }
         s.next += 1;
         let id = format!("receipts-{}", s.next);
@@ -94,23 +114,22 @@ impl Handle {
                 let mut rx = self.feed.inner.last.subscribe();
                 loop {
                     if self.end_reason().is_some() {
-                        return Err(errors::err(
-                            ErrorCode::Unreachable,
-                            self.reason(&self.feed.lock()),
-                        ));
+                        return Err(
+                            self.err(ErrorCode::Unreachable, self.reason(&self.feed.lock()))
+                        );
                     }
                     if let Some(n) = *rx.borrow_and_update() {
                         return Ok(Value::String(format!("0x{n:x}")));
                     }
                     if rx.changed().await.is_err() {
-                        return Err(errors::err(
+                        return Err(self.err(
                             ErrorCode::Unreachable,
                             format!("{SOURCE}: лента остановлена"),
                         ));
                     }
                 }
             }
-            _ => Err(errors::err(
+            _ => Err(self.err(
                 ErrorCode::BadResponse,
                 format!("{SOURCE}: метод {method} не поддерживается"),
             )),

@@ -144,7 +144,10 @@ impl Heads {
         let head = self.latest().ok_or_else(|| {
             ctx.err(
                 ErrorCode::StaleData,
-                "Нет данных о блоках сети BSC (опрос eth_blockNumber)",
+                format!(
+                    "Нет данных о блоках сети {} (опрос eth_blockNumber)",
+                    ctx.net_label()
+                ),
             )
         })?;
         let age = (Utc::now() - head.received_at).num_milliseconds();

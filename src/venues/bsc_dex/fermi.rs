@@ -139,7 +139,7 @@ pub(super) async fn source_preview(ctx: &Ctx, req: Request) -> GatewayResult<Pre
     let deployment = Deployment::read(ctx)?;
     let revision = ctx.settings.generation();
     let bad = |message| ctx.err(ErrorCode::NotApplicable, message);
-    if ctx.chain_id() != Some(1)
+    if !super::profile_chain::on(ctx, super::profile_chain::ETHEREUM)
         || req.input == req.output
         || req.input.is_zero()
         || req.output.is_zero()
@@ -166,7 +166,7 @@ pub(super) async fn source_preview(ctx: &Ctx, req: Request) -> GatewayResult<Pre
         rpc::call(ctx, "eth_getBlockByNumber", json!(["latest", false])),
         frame(ctx, builder, deployment)
     )?;
-    if network.to::<u64>() != 1 {
+    if network.to::<u64>() != super::profile_chain::ETHEREUM {
         return Err(bad("Fermi: узел принадлежит другой сети"));
     }
     let now = || Utc::now().timestamp().max(0) as u64;

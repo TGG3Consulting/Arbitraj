@@ -160,9 +160,18 @@ impl Subs {
                 out.clone(),
             )));
         }
-        new.push(tokio::spawn(super::native_rfq::book::run(p.clone(),out.clone())));
-        new.push(tokio::spawn(super::gladius::book::run(p.clone(),out.clone())));
-        new.push(tokio::spawn(super::raindex::book::run(p.clone(),out.clone())));
+        new.push(tokio::spawn(super::native_rfq::book::run(
+            p.clone(),
+            out.clone(),
+        )));
+        new.push(tokio::spawn(super::gladius::book::run(
+            p.clone(),
+            out.clone(),
+        )));
+        new.push(tokio::spawn(super::raindex::book::run(
+            p.clone(),
+            out.clone(),
+        )));
         new.push(tokio::spawn(super::hashflow::feed::run(
             p.clone(),
             out.clone(),

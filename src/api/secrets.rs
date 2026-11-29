@@ -4,6 +4,7 @@
 //! Каждое действие (без значений) пишется в журнал; разблокировка — событие system.secrets_unlocked. Решение 183:
 //! после разблокировки и любого изменения секретов — толчок ядру (Core::secrets_changed): справочники сетей бирж
 //! перечитываются сразу, неудавшиеся подписки повторяются.
+//! Аудит settle-node п. 3: known — и ключи узла площадок DEX «<имя>.<площадка>» (venues/bsc_dex/node/failover.rs).
 //! Кто вызывает: интерфейс (экран «Разблокировка» и поля ключей на экранах площадок и уведомлений).
 //! От чего зависит: api/state.rs, secrets/vault.rs, settings (параметры Argon2id и длина пароля).
 //! Настройки: security.kdf_memory_kib, security.kdf_iterations, security.kdf_parallelism, security.password_min_len.
@@ -43,12 +44,28 @@ pub struct PasswordBody {
     new: Zeroizing<String>,
 }
 
-/// Известные секреты (имя, площадка, описание) — чтобы интерфейс показал, что нужно ввести.
-pub async fn known() -> Json<serde_json::Value> {
-    let list: Vec<serde_json::Value> = crate::secrets::KNOWN
+/// Известные секреты (имя, площадка, описание) — чтобы интерфейс показал, что нужно ввести. Аудит settle-node п. 3: у
+/// каждой площадки DEX из dex.venues (base_dex, eth_dex…) — свои ключи узла «<имя>.<площадка>» (scope = площадка, как у
+/// других секретов площадок: экран «Площадки» показывает их в её блоке); не введён — общий ключ.
+pub async fn known(State(st): State<AppState>) -> Json<serde_json::Value> {
+    use crate::venues::bsc_dex::node::failover::{NODE_KEYS, venue_key};
+    let mut list: Vec<serde_json::Value> = crate::secrets::KNOWN
         .iter()
         .map(|(n, scope, d)| serde_json::json!({ "name": n, "scope": scope, "description": d }))
         .collect();
+    let (venues, _) = crate::venues::bsc_dex::dex_venues::extra(&st.settings);
+    for v in &venues {
+        for (n, _, d) in crate::secrets::KNOWN
+            .iter()
+            .filter(|k| NODE_KEYS.contains(&k.0))
+        {
+            list.push(serde_json::json!({
+                "name": venue_key(n, v),
+                "scope": v,
+                "description": format!("{} — своя у площадки {v}; не введён — общий {n}", d.replace("узла BSC", "узла")),
+            }));
+        }
+    }
     Json(serde_json::Value::Array(list))
 }
 

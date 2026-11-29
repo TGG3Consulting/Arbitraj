@@ -4,13 +4,14 @@
 //! причина на экране), затем проверка на своём узле (verify.rs) — всех пулов с прочитанных страниц: ликвидность
 //! индексатора ни в каком решении не участвует, мелкие пулы отсекает своя мера dex.min_pool_liquidity_usd в подписке.
 //! Прошедшие — во «взятые» (их слушает подписка); не прошедшие — причина в справочнике и один раз в журнал; сбой узла —
-//! «не проверен» (повтор — index_watch.rs). Пул, исключённый проверкой «кто меняет» (check/emitter.rs), не берётся.
+//! «не проверен» (повтор — index_watch.rs). Пул, исключённый проверкой «кто меняет» (check/emitter.rs), на следующем
+//! проходе берётся снова (запрет снят) и пересверяется пробой (аудит settle-node п. 9).
 //! Взятые отдаются подписке в порядке загрузки (order.rs, решение 61: по ликвидности индексатора — только порядок).
 //! Решение 295: у DEX в режиме dex.multi_pair ключ строки (status / taken) — пул + пара (multi_pair.rs), после проверки —
 //! развёртка недостающих пар взятых многомонетных пулов; режим не включён — ключ и проход прежние.
 //! Проход проверки (режим, ключи, развёртка) — index_pass.rs.
 //! Кто вызывает: pools/market.rs (begin), index_watch.rs, created_log.rs (record).
-//! От чего зависит: ctx.rs, directory (состояние, refresh::prepare/restore), families.rs, verify.rs, discover.rs, mids.rs.
+//! От чего зависит: ctx.rs, directory (состояние, refresh::prepare/restore/restore_factory), families.rs, verify.rs, discover.rs, mids.rs.
 //! Настройки: index.network [bsc_dex]; через вызываемые — dex.verify_batch, dex.* [DEX].
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -57,14 +58,17 @@ pub async fn begin(
         .chain(mids.iter().map(|m| m.address))
         .collect();
     refresh::prepare(ctx, all, quotes.clone());
+    // Аудит settle-node п. 2: пулы фабрик — до проверки настроек индексатора (index.* может быть не задана).
+    let factory = refresh::restore_factory(ctx, all).await;
     let res = match ctx.text("index.network") {
         Ok(net) => refresh::restore(ctx, &net, all).await,
         Err(e) => Err(e),
     };
-    if let Err(e) = res {
+    if let Err(e) = &res {
         let msg = format!("Справочник пулов при старте подписки: {}", e.message);
         ctx.log(Level::Warn, "dex.index", msg, None).await;
-    } else {
+    }
+    if res.is_ok() || factory > 0 {
         match take(ctx, None).await {
             Ok(took) => retry_coins = took.retry_coins,
             Err(e) => {
@@ -92,7 +96,8 @@ pub async fn take(ctx: &Ctx, only: Option<&HashSet<Address>>) -> GatewayResult<T
 }
 
 /// Итоги проверки — в справочник: взят / отклонён (в журнал — один раз на пул и причину) / не проверен (узел).
-/// Пул, исключённый проверкой «кто меняет», не берётся. Возвращает: сколько не проверено из-за узла. Ошибок нет.
+/// Пул, исключённый проверкой «кто меняет», на следующем проходе снова берётся и пересверяется (аудит settle-node п. 9,
+/// Directory::unban). Возвращает: сколько не проверено из-за узла. Ошибок нет.
 pub async fn record(ctx: &Ctx, cands: &[Candidate], verdicts: Vec<Verdict>) -> usize {
     record_with(ctx, cands, None, verdicts).await
 }
@@ -109,6 +114,7 @@ pub async fn record_with(
 ) -> usize {
     let mut failed = 0;
     let mut log = Vec::new();
+    let mut rechecked = Vec::new();
     ctx.index.with(|s| {
         for (n, (c, v)) in cands.iter().zip(verdicts).enumerate() {
             let id = ids
@@ -117,14 +123,16 @@ pub async fn record_with(
             // Решение 295: ключ строки — с парой у DEX в режиме dex.multi_pair, иначе строка пула (как до решения).
             let key = multi_pair::dir_key(&s.multi_dex, id, &c.pool, c.coin, c.quote);
             let st = match v {
-                Verdict::Taken(f) => match s.banned.get(&f.reference.site()) {
-                    Some(why) => DirectoryStatus::Rejected(why.clone()),
-                    None => {
-                        s.taken.insert(key.clone(), *f);
-                        s.status.insert(key, DirectoryStatus::Taken);
-                        continue;
+                // Аудит settle-node п. 9: пул, исключённый проверкой «кто меняет», на следующем проходе проверки
+                // справочника снова берётся (запрет снимается — Directory::unban) и пересверяется пробой.
+                Verdict::Taken(f) => {
+                    if s.banned.contains_key(&f.reference.site()) {
+                        rechecked.push(f.reference.clone());
                     }
-                },
+                    s.taken.insert(key.clone(), *f);
+                    s.status.insert(key, DirectoryStatus::Taken);
+                    continue;
+                }
                 Verdict::Rejected(why) => {
                     if s.logged.insert(format!("{} {why}", c.pool)) {
                         log.push(format!("{} {} ({}): {why}", c.family.id, c.pool, c.coin));
@@ -147,6 +155,14 @@ pub async fn record_with(
             s.status.insert(key, st);
         }
     });
+    for r in rechecked {
+        if ctx.index.unban(&r) {
+            let msg = format!(
+                "Пул {r:?}: проверка справочника снова его взяла — запрет «кто меняет» снят до пересверки пробой"
+            );
+            ctx.log(Level::Info, "dex.index", msg, None).await;
+        }
+    }
     for r in log {
         ctx.log(
             Level::Warn,

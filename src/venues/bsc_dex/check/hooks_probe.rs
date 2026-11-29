@@ -117,8 +117,12 @@ pub async fn ladder(
     let usdt = tokens.usdt(ctx)?;
     let dec = tokens.decimals(ctx, usdt).await?;
     let counter = |usd: Decimal| -> Result<U256, String> {
-        let units = num::to_units(usd, dec)
-            .ok_or_else(|| format!("{usd} USDT не переводится в единицы"))?;
+        let units = num::to_units(usd, dec).ok_or_else(|| {
+            format!(
+                "{usd} {} не переводится в единицы",
+                super::quote_label::of(ctx)
+            )
+        })?;
         rate::from_usdt(ctx, reg, usdt, e.usdt, units).map_err(|err| err.message)
     };
     let mut plan = Plan::default();

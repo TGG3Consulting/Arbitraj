@@ -118,8 +118,8 @@ async fn pre_trade_is_one_sided() {
 #[tokio::test]
 async fn amount_is_min_of_max_and_liquidity() {
     // Ликвидность меньше максимума — по ликвидности; больше — по максимуму.
-    assert_eq!(pick(d("500"), d("120.5")).usd, d("120.5"));
-    assert_eq!(pick(d("500"), d("9000")).usd, d("500"));
+    assert_eq!(pick(d("500"), d("120.5"), "USDT").usd, d("120.5"));
+    assert_eq!(pick(d("500"), d("9000"), "USDT").usd, d("500"));
     let c = native_common::ctx("t261-max").await;
     let s = &c.settings;
     // Не задан ни у одного направления — «не задана настройка» с её именем.

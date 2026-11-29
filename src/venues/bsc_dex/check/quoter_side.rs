@@ -21,7 +21,34 @@ const NOT_SET: &str = "Не задана настройка";
 /// У пула есть сторона без итога сверки, которая сейчас глубокая (глубина — из кэша, pools/depth_book.rs): её пора
 /// сверить, не дожидаясь полного прохода (решение 73). Знаки USDT ещё не известны — false. Ошибок нет.
 pub fn side_ready(p: &Pools, r: &PoolRef) -> bool {
-    // Без копии записи (с картами тиков): вызывается на каждый пул при каждом сигнале «пул готов» (check/fresh.rs due).
+    side_ready_memo(p, r, None)
+}
+
+/// Ключ памяти shallow_skip: пул и сторона (true — покупка).
+type SkipKey = (PoolRef, bool);
+/// Значение памяти shallow_skip: поколение состояния пула, поколение настроек, пропускает ли сумма пробы.
+type SkipSeen = (u64, u64, bool);
+
+/// Память «почему мелкая сторона не сверяется» (shallow_skip) для side_ready цикла сверки (задача settle-base-quoter2):
+/// shallow_skip считает обмены пробы по локальной математике пула (quote/side_fit.rs side_usd — ряд сумм check.probe_usdt,
+/// /2, /4, …), а side_ready зовётся на каждый проверенный пул с мелкой стороной без итога при КАЖДОМ сигнале «пул готов»
+/// (check/fresh.rs due), который с ee7cc69ea подаётся и при каждом возврате достоверности (progress.rs restored —
+/// «в обновлении» Algebra Integral, LB и перечитывания по событию) — тысячи одинаковых расчётов на сигнал. Итог помнится
+/// по (поколение состояния пула, поколение настроек): пул или настройки сменились — считается заново. Глубина (deep_side —
+/// кэш книги глубины, она же подаёт «пул готов» при росте) считается как раньше, без памяти. Один владелец (задача цикла).
+/// Ключ — (пул, сторона: true — покупка); значение — (state_gen, поколение настроек, пропускает ли сумма пробы).
+#[derive(Default)]
+pub struct SkipMemo(std::cell::RefCell<std::collections::HashMap<SkipKey, SkipSeen>>);
+
+/// То же, что side_ready; `memo` — память shallow_skip (None — без памяти, как раньше). Ошибок нет.
+pub fn side_ready_memo(p: &Pools, r: &PoolRef, memo: Option<&SkipMemo>) -> bool {
+    // Вызывается на каждый проверенный пул при каждом сигнале «пул готов» (check/fresh.rs due): сначала дешёвое — есть
+    // ли сторона без итога (обычно нет), и только потом запись (без копии) и глубина.
+    let facts = p.checks.pool_arc(r);
+    let q = &facts.quoter;
+    if q.buy.is_some() && q.sell.is_some() {
+        return false;
+    }
     let Some(e) = p.reg.entry(r) else {
         return false;
     };
@@ -33,15 +60,28 @@ pub fn side_ready(p: &Pools, r: &PoolRef) -> bool {
     else {
         return false;
     };
-    let facts = p.checks.pool_arc(r);
-    let q = &facts.quoter;
     // Решение 393: и мелкая сторона, которую пропускает сумма пробы (не спящий пул) — она тоже сверяется
     // (check/quoter_one.rs).
     [Side::Buy, Side::Sell].into_iter().any(|s| {
         q.side(s).is_none()
             && match select::deep_side(&p.ctx, &p.reg, &p.tokens, &e, dec, select::Need::Side(s)) {
                 Ok(None) => true,
-                Ok(Some(why)) => shallow_skip(p, &e, dec, s, &why).is_none(),
+                Ok(Some(why)) => match memo {
+                    None => shallow_skip(p, &e, dec, s, &why).is_none(),
+                    Some(m) => {
+                        let gens = (e.state_gen, p.ctx.settings.generation());
+                        let key = (r.clone(), s == Side::Buy);
+                        let known = m.0.borrow().get(&key).copied();
+                        match known {
+                            Some((a, b, fit)) if (a, b) == gens => fit,
+                            _ => {
+                                let fit = shallow_skip(p, &e, dec, s, &why).is_none();
+                                m.0.borrow_mut().insert(key, (gens.0, gens.1, fit));
+                                fit
+                            }
+                        }
+                    }
+                },
                 Err(_) => false,
             }
     })

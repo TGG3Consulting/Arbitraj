@@ -14,12 +14,17 @@
 //! удержание не глушит повтор после ввода пароля. Закрытый ключ узла сюда и не попадает: quoter_block.rs даёт на него
 //! Head::Fail с ожиданием secrets_wait::KEY (итог стороны есть — note его не держит), повтор — quoter_cycle.rs по
 //! разблокировке.
+//! Пропущенные пулы (задача settle-base-quoter2): сверка пула не выполнилась (check/quoter_one.rs one = нет — данные
+//! пулов отстают, events_lag.rs busy, или пул недостоверен) — пул помнится и сверяется по ближайшему сигналу «пул
+//! готов» (снятие отметки отставания будит цикл этим сигналом — node/events_lag.rs on_clear, parts.rs), как ещё не
+//! сверенный, а не через полный проход dex.quoter_check_s. Раньше уже сверенный пул, пропущенный полным проходом,
+//! ждал следующего прохода.
 //! Кто вызывает: check/quoter_cycle.rs.
 //! От чего зависит: check/state.rs (pool_arc), check/quoter_block.rs (NOT_CHECKED), pools/registry.rs (entry),
 //! pools/listen.rs (Pools).
 //! Настройки: нет.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::core::types::{PoolRef, Side};
 
@@ -31,6 +36,10 @@ use super::quoter_block::NOT_CHECKED;
 #[derive(Default)]
 pub struct Retry {
     held: HashMap<PoolRef, (u64, u64, u64)>,
+    /// Пулы, сверка которых не выполнилась (см. шапку, «Пропущенные пулы»).
+    missed: HashSet<PoolRef>,
+    /// Память shallow_skip для side_ready цикла (check/quoter_side.rs SkipMemo) — живёт вместе с повторами цикла.
+    pub skip: super::quoter_side::SkipMemo,
 }
 
 impl Retry {
@@ -68,5 +77,20 @@ impl Retry {
         crate::secrets::vault::generation() == *secrets
             && p.ctx.settings.generation() == *settings
             && p.reg.entry(r).is_some_and(|e| e.state_gen == *state)
+    }
+
+    /// Итог попытки сверки пула: не выполнилась — пул помнится до успешной сверки. Принимает: пул, выполнилась ли.
+    /// Ошибок нет.
+    pub fn tried(&mut self, r: &PoolRef, done: bool) {
+        if done {
+            self.missed.remove(r);
+        } else {
+            self.missed.insert(r.clone());
+        }
+    }
+
+    /// Пул пропущен (сверка не выполнилась) — сверить по ближайшему сигналу. Ошибок нет.
+    pub fn missed(&self, r: &PoolRef) -> bool {
+        self.missed.contains(r)
     }
 }

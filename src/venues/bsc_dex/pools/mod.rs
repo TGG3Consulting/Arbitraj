@@ -253,6 +253,7 @@ pub(crate) mod fluid_dex_lite;
 mod fluid_lite_levels;
 mod fluid_lite_quotes;
 mod registry_market_paths;
+pub mod quoter_marks;
 pub(crate) mod fluid_lite_directory;
 pub(crate) mod ambient;
 pub(crate) mod ambient_directory;

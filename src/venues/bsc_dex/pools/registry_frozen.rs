@@ -51,6 +51,8 @@ pub struct Snap {
     pub verdicts: Verdicts,
     /// Решение 403: опубликованный снимок отбора мелких пулов живого реестра на момент снимка (quote/shallow_memo.rs).
     pub shallow: Arc<super::super::quote::shallow_memo::Snap>,
+    /// Сверенные стороны пулов снимка на момент снимка (quoter_marks.rs — отбор рёбер графа).
+    pub verified: super::quoter_marks::Marks,
 }
 
 impl Registry {
@@ -78,9 +80,12 @@ impl Registry {
         }
         // Блокировка реестра уже снята: вердикты — под своей короткой блокировкой книги глубины.
         let verdicts = self.depth.verdicts(seen.iter());
+        // Сверенные стороны — значения на момент снимка (quoter_marks.rs), не общая карта живого реестра.
+        let verified = self.verified.subset(seen.iter());
         Snap {
             entries,
             verdicts,
+            verified,
             shallow: self.shallow.load(),
         }
     }
@@ -116,6 +121,7 @@ impl Registry {
             // Решение 403: у снимка — отбор мелких пулов живого реестра на момент снимка, без построителя
             // (решение 393: раньше — своя пустая память).
             shallow: super::super::quote::shallow_memo::Memo::fixed(snap.shallow.clone()),
+            verified: snap.verified.clone(),
         }
     }
 }

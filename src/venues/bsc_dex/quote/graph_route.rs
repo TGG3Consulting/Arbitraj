@@ -190,15 +190,18 @@ pub async fn quote_fit(
     // Решение 300: снимок путей до отбора — только когда повтор возможен (иначе без затрат).
     let pool = fit.then(|| stage(Stage::Snapshot, on, || graph_fit::snapshot(&cands)));
     if cap.is_some() {
-        cands = stage(Stage::Best, on, || {
-            route_best::best(ctx, cands, v.side, qty, v.taxes, max_paths)
+        let (kept, miss) = stage(Stage::Best, on, || {
+            route_best::best_why(ctx, cands, v.side, qty, v.taxes, max_paths)
         })?;
+        cands = kept;
         if cands.is_empty() {
+            // Причины расчёта путей (без повторов) — в тот же отказ: раньше их не было (живой бот Base 29.11.2026).
             return Err(ctx.err(
                 ErrorCode::NoRoute,
                 format!(
-                    "{}: граф — ни один путь не взял первую долю объёма",
-                    asset.ticker
+                    "{}: граф — ни один путь не взял первую долю объёма ({})",
+                    asset.ticker,
+                    miss.join("; ")
                 ),
             ));
         }

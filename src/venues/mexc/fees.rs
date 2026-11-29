@@ -8,8 +8,9 @@
 //!
 //! Официальная документация: «Query Symbol Commission» GET /api/v3/tradeFee?symbol=
 //! https://www.mexc.com/api-docs/spot-v3/spot-account-trade/query-symbol-commission (подписанный, SPOT_ACCOUNT_READ,
-//! «Weight: 20 (IP)» из корзины IP 300 за 10 с — решение 118, А-🟠1: 1 запрос/с — уже 200 из 300, а в той же корзине
-//! опрос ордера, истории переводов, getall, exchangeInfo; поэтому venue.fee_requests_per_sec держать низким, а
+//! «Weight: 20 (IP)»; лимит — на эндпоинт: «Each endpoint with IP limits has an independent 300 every 10 second
+//! limit.» (https://www.mexc.com/api-docs/spot-v3/general-info) — решение 118, А-🟠1: 1 запрос/с — уже 200 из 300
+//! лимита tradeFee; поэтому venue.fee_requests_per_sec держать низким, а
 //! venue.fee_cache_s — большим). Ответ: data.makerCommission,
 //! data.takerCommission (числа: «0E-18», «0.000500000000000000» — читаются через текст JSON, без f64).
 

@@ -1,7 +1,7 @@
 //! Файл: venues/mexc/fast_snap.rs
 //! Что делает: решение 420 — снимки стакана REST GET /api/v3/depth для быстрых стаканов MEXC (fast_book.rs): одна
 //! очередь на все соединения с темпом venue.fast_book_snapshot_per_sec — старт сотен пар и пересинхронизации после
-//! переподключения идут по очереди, а не залпом (корзина IP MEXC 300 веса / 10 с, после 429 — бан IP). Перед запросом
+//! переподключения идут по очереди, а не залпом (лимит эндпоинта /api/v3/depth 300 веса / 10 с, после 429 — бан IP). Перед запросом
 //! в канал соединения уходит «запрос ушёл» (с него копятся кадры — fast_book.rs start_buffer), после —
 //! итог: lastUpdateId и уровни в числах ядра или причина сбоя. Образец очереди — venues/xt/snapshots.rs.
 //! Кто вызывает: fast_pair.rs (запрос снимка пары), ws.rs (проверка настроек при старте сессии).
@@ -10,9 +10,9 @@
 //! Настройки: venue.fast_book_snapshot_per_sec [mexc] (1–10), venue.fast_book_snapshot_limit [mexc] (1–5000).
 //!
 //! Официально: Market Data → Order Book (https://www.mexc.com/api-docs/spot-v3/market-data-endpoints/order-book):
-//! «GET /api/v3/depth», «Weight(IP): 3», limit «default 100; max 5000», ответ {lastUpdateId, bids, asks}; «Rate Limits»
-//! (https://www.mexc.com/api-docs/spot-v3/introduction): «IP-weighted endpoints share 300 weight per 10 seconds» — не
-//! больше 300 / 10 / 3 = 10 снимков в секунду на IP. Процедура «How to Properly Maintain a Local Copy of the Order
+//! «GET /api/v3/depth», «Weight(IP): 3», limit «default 100; max 5000», ответ {lastUpdateId, bids, asks}; General Info →
+//! Limits (https://www.mexc.com/api-docs/spot-v3/general-info): «Each endpoint with IP limits has an independent 300 every
+//! 10 second limit.» — не больше 300 / 10 / 3 = 10 снимков в секунду на IP (лимит одного /api/v3/depth). Процедура «How to Properly Maintain a Local Copy of the Order
 //! Book», шаг 3: «Request https://api.mexc.com/api/v3/depth?symbol={symbol}&limit=5000».
 
 use std::sync::LazyLock;
@@ -26,7 +26,7 @@ use crate::core::types::PriceLevel;
 
 use super::ctx::Ctx;
 
-/// Наибольший темп: 300 веса за 10 с на IP («Rate Limits») / вес 3 (Order Book) = 10 в секунду.
+/// Наибольший темп: 300 веса за 10 с на эндпоинт (General Info → Limits) / вес 3 (Order Book) = 10 в секунду.
 pub const MAX_PER_SEC: u64 = 10;
 /// Наибольший limit снимка — «max 5000» (Order Book).
 pub const MAX_LIMIT: u64 = 5000;
@@ -57,7 +57,7 @@ pub fn config(ctx: &Ctx) -> Result<(Duration, u64), String> {
     let rate = ctx.int("venue.fast_book_snapshot_per_sec").map_err(m)?;
     if rate == 0 || rate > MAX_PER_SEC {
         return Err(format!(
-            "venue.fast_book_snapshot_per_sec = {rate}: у MEXC от 1 до {MAX_PER_SEC} (300 веса / 10 с на IP, снимок — вес 3)"
+            "venue.fast_book_snapshot_per_sec = {rate}: у MEXC от 1 до {MAX_PER_SEC} (300 веса / 10 с на эндпоинт /api/v3/depth, снимок — вес 3)"
         ));
     }
     let limit = ctx.int("venue.fast_book_snapshot_limit").map_err(m)?;

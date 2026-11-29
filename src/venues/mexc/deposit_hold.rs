@@ -12,7 +12,7 @@
 //! Официальная документация: «Deposit History(supporting network)» — GET /api/v3/capital/deposit/hisrec
 //! https://www.mexc.com/api-docs/spot-v3/wallet-endpoints/deposit-historysupporting-network — права SPOT_WITHDRAW_READ;
 //! вес IP 10 по разбору документации docs/notes/mexc-audit-2026-11-03.md и README.md папки (в задании решения 150
-//! указан вес 1 — расхождение, сверить); корзина IP 300 веса / 10 с. Параметры coin, status, startTime, endTime, limit
+//! указан вес 1 — расхождение, сверить); лимит эндпоинта — «independent 300 every 10 second limit» (general-info). Параметры coin, status, startTime, endTime, limit
 //! необязательны; адаптер (как deposits.rs) окна не задаёт — берутся умолчания API: последние 7 дней, limit 1000.
 //! Поля записи: amount, coin, network, status, confirmTimes, unlockConfirm (формат confirmTimes в документации не
 //! описан — показывается как есть).

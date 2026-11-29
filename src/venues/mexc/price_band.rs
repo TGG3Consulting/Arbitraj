@@ -10,7 +10,8 @@
 //! От чего зависит: symbols.rs (правила пары), rest.rs (публичный GET), num.rs, ctx.rs, gateway/price_band.rs,
 //! gateway/ref_prices.rs.
 //! Настройки: venue.price_band_max_age_ms [mexc] (необязательна); вес запроса — venue.public_ip_weight_10s: rest.rs
-//! public_optional → ip_weight.rs slot_optional (места в окне нет — запрос не уходит, ядро считает без коридора).
+//! public_optional → ip_weight.rs slot_optional (окно пути /api/v3/ticker/price — своё, фона в нём нет; места нет — запрос
+//! не уходит, ядро считает без коридора).
 //!
 //! Официально:
 //! - коридор — exchangeInfo, PERCENT_PRICE_BY_SIDE: «lastPrice means using the latest trade price»; покупка «orderPrice

@@ -5,8 +5,8 @@
 //!   (из документации, не запись: живой записи ответа всех пар в tests/data нет — docs/TASKS.md «нужна запись»);
 //! - gateway/ref_prices.rs: одновременные чтения — один запрос; в пределах срока — из кэша; после срока — новый;
 //!   сбой запроса в кэш не пишется (часы tokio на паузе — время двигает тест);
-//! - venues/mexc/ip_weight.rs background_budget: фон оставляет место одному запросу коридора (вес 10), но не
-//!   блокируется навсегда при малом бюджете.
+//! - venues/mexc/ip_weight.rs: окно веса — на путь (лимит MEXC — на эндпоинт, general-info): заполненный снимками
+//!   /api/v3/depth не мешает запросу коридора /api/v3/ticker/price.
 //!
 //! Кто вызывает: cargo test. От чего зависит: arb::gateway::ref_prices, arb::venues::mexc::{price_band, ip_weight}.
 //! Моков нет — чистые функции и кэш; запрос — замыкание теста, отдающее разобранный пример документации.
@@ -101,12 +101,22 @@ async fn one_request_for_all_prechecks_within_age() {
 }
 
 #[test]
-fn background_leaves_room_for_band_request() {
+fn windows_of_different_paths_do_not_block_each_other() {
+    // General Info → Limits: «Each endpoint with IP limits has an independent 300 every 10 second limit.» — окно на путь.
+    // Единственный тест этого файла, трогающий окна ограничителя (окна — общие на процесс).
+    let now = tokio::time::Instant::now();
     assert_eq!(ip_weight::weight("/api/v3/ticker/price"), Some(10));
-    // Живой бюджет 70: фон (снимок depth, вес 3) — не выше 60, коридору остаётся 10.
-    assert_eq!(ip_weight::background_budget(70, 3), 60);
-    // Справочник (25) при бюджете 30 — запас урезан до 5, фон помещается.
-    assert_eq!(ip_weight::background_budget(30, 25), 25);
-    // Бюджет равен весу — без запаса (как раньше).
-    assert_eq!(ip_weight::background_budget(3, 3), 3);
+    // Бюджет 70: /api/v3/depth заполнен фоном до предела (снимки быстрого стакана, вес 3 × 23 = 69).
+    for _ in 0..23 {
+        assert!(ip_weight::take(now, "/api/v3/depth", 3, 70, false).is_none());
+    }
+    assert!(
+        ip_weight::take(now, "/api/v3/depth", 3, 70, false).is_some(),
+        "depth — ждать"
+    );
+    // Коридор цены — своё окно: место есть (раньше — «62 из 70», RateLimited).
+    assert!(ip_weight::take(now, "/api/v3/ticker/price", 10, 70, false).is_none());
+    assert_eq!(ip_weight::used("/api/v3/ticker/price"), 10);
+    assert_eq!(ip_weight::used("/api/v3/depth"), 69);
+    assert_eq!(ip_weight::used("/api/v3/exchangeInfo"), 0);
 }

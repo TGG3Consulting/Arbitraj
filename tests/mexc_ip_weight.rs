@@ -8,7 +8,8 @@
 //!   (10 с), а запрос пути сделки (котировка для исполнения, gateway/patience.rs exec_scope) идёт сразу и учитывается;
 //! - бюджет меньше веса запроса — фоновый запрос отказ NotConfigured без запроса, путь сделки — идёт;
 //! - настройка не задана — ограничителя нет (как было);
-//! - вес пути без документации — отказ Internal без запроса.
+//! - вес пути без документации — отказ Internal без запроса;
+//! - окно веса — на путь (29.11.2026): заполненный /api/v3/depth не занимает окна других путей.
 //!
 //! Один тест на файл: состояние окна — общее на процесс (один адаптер MEXC, как пауза reply.rs).
 //! Кто вызывает: cargo test.
@@ -155,7 +156,7 @@ async fn background_waits_trade_path_does_not() {
     assert_eq!(q(), 4);
     // Окно очистилось (прошлые запросы шли без бюджета или срочно; ждём выхода их веса из окна документации).
     tokio::time::sleep(Duration::from_secs(10)).await;
-    assert_eq!(ip_weight::used(), 0);
+    assert_eq!(ip_weight::used("/api/v3/depth"), 0);
     // Бюджет 3 — один depth за 10 с: второй фоновый ждёт, срочный идёт сразу.
     budget(&s, Some(3)).await;
     let t = Instant::now();
@@ -178,7 +179,11 @@ async fn background_waits_trade_path_does_not() {
         u.elapsed()
     );
     assert_eq!(q(), 6);
-    assert_eq!(ip_weight::used(), 6, "вес срочного учтён");
+    assert_eq!(ip_weight::used("/api/v3/depth"), 6, "вес срочного учтён");
+    // 29.11.2026: окно веса — на путь (general-info: «independent 300 every 10 second limit» на эндпоинт) — окна
+    // других путей заполненный /api/v3/depth не трогает.
+    assert_eq!(ip_weight::used("/api/v3/exchangeInfo"), 0);
+    assert_eq!(ip_weight::used("/api/v3/ticker/price"), 0);
     let done = bg.await.unwrap();
     assert!(
         done.duration_since(t) >= Duration::from_secs(10),

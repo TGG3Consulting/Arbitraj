@@ -117,8 +117,8 @@ async fn state(
         fee_bps: batch::decode(&rate, fee)?,
         protocol_bps: batch::decode(&split, ratio)?,
     };
-    if generation != ctx.settings.generation()
-        || !hashes.contains(&hash)
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = !hashes.contains(&hash)
         || super::verify::v2_create2(factory, a, b, hash) != pool
         || batch::decode(&origin, creator)? != factory
         || batch::decode(&listed, one)? != pool
@@ -131,8 +131,9 @@ async fn state(
             .available
             .iter()
             .zip(market.physical)
-            .any(|(v, p)| *v > p)
-    {
+            .any(|(v, p)| *v > p);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     Ok(market)

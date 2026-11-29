@@ -48,14 +48,15 @@ pub(in crate::venues::bsc_dex) async fn module(
     } else {
         batch::decode(&m, IFlux::fluxBinCall {})?
     };
-    if actual != manager
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = actual != manager
         || batch::decode(&v, IFlux::fluxVaultCall {})? != ctx.dex_addr("dex.vault", f.id)?
         || batch::decode(&w, IFlux::wrappedCall {})? != e.pool.token0
         || found.key != e.key
         || raw.len() != 192
-        || keccak256(raw) != id
-        || ctx.settings.generation() != generation
-    {
+        || keccak256(raw) != id;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(invalid(ctx));
     }
     Ok(())

@@ -84,7 +84,8 @@ pub(crate) async fn checked(
     )?;
     let [code, selected, binding, f0, f3, f4, f5, f6] = r;
     let factory = |name: &str| roles.get(name).map_or(Address::ZERO, |r| r.address);
-    if direct_module::matching_hash(&accepted, &code).is_none()
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = direct_module::matching_hash(&accepted, &code).is_none()
         || selected.as_ref() != facet.address.into_word().as_slice()
         || batch::decode(&binding, IMarket::routerCall {})? != router.address
         || [
@@ -99,9 +100,9 @@ pub(crate) async fn checked(
             factory("marketFactoryV4"),
             factory("marketFactoryV5"),
             factory("marketFactoryV6"),
-        ]
-        || generation != ctx.settings.generation()
-    {
+        ];
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(pendle::bad(ctx));
     }
     Ok(module)

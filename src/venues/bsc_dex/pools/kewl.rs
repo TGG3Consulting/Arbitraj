@@ -121,7 +121,10 @@ pub(crate) async fn pair(
     let count = raw.next().ok_or_else(bad)?;
     let code: Bytes = jsonrpc::decode(&code, rpc::SOURCE)?;
     let count: U64 = jsonrpc::decode(&count, rpc::SOURCE)?;
-    if code.is_empty() || keccak256(&code) != hash || ctx.settings.generation() != generation {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = code.is_empty() || keccak256(&code) != hash;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     for wanted in [pool, pool, factory, a, b] {

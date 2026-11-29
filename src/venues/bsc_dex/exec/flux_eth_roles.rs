@@ -70,7 +70,7 @@ pub(in crate::venues::bsc_dex) async fn checked(
             )
         )?;
         if ctx.settings.generation() != generation {
-            return Err(failed(ctx, "настройки изменились во время проверки"));
+            return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
         }
         return Ok(m);
     }
@@ -91,6 +91,9 @@ pub(in crate::venues::bsc_dex) async fn checked(
         view(ctx, at, m.router, IRouter::vaultCall {}),
         view(ctx, at, m.router, IRouter::pausedCall {})
     )?;
+    let want = ctx.dex_addr("dex.vault", f.id)?;
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений и раньше отказов.
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
     if found.key != e.key {
         return Err(failed(
             ctx,
@@ -109,7 +112,6 @@ pub(in crate::venues::bsc_dex) async fn checked(
             ),
         ));
     }
-    let want = ctx.dex_addr("dex.vault", f.id)?;
     if vault != want {
         return Err(failed(
             ctx,
@@ -118,9 +120,6 @@ pub(in crate::venues::bsc_dex) async fn checked(
     }
     if paused {
         return Err(failed(ctx, "роутер paused() = true"));
-    }
-    if ctx.settings.generation() != generation {
-        return Err(failed(ctx, "настройки изменились во время проверки"));
     }
     Ok(m)
 }

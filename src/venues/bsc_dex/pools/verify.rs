@@ -9,9 +9,11 @@
 //! V3: во второй проход — проба swapFee фабрики (решение 274, fee_probe.rs): фабрика берёт комиссию обмена, а
 //! dex.v3_fee_source не задана — пулы DEX не берутся с причиной. V3 с dex.v3_registry_fee_method (решение 281,
 //! SquadSwap V3): реестр спрашивается по значению её метода, ключ — в память (registry_key.rs), fee_pips — fee().
+//! Сдвиг поколения настроек за время проверки пачки — отказы пачки становятся повтором (settings_epoch.rs settle):
+//! отказ, причиной которого могли быть настройки, сменившиеся во время чтения, не запирает пул.
 //! Кто вызывает: pools/index.rs, pools/created_log.rs.
 //! От чего зависит: ctx.rs, node/call.rs (try_chunks), abi_check.rs, abi_v2v3.rs, discover.rs (Found), verify_rules.rs,
-//! verify_calls.rs, verify_v4.rs, fee_probe.rs, registry_key.rs.
+//! verify_calls.rs, verify_v4.rs, fee_probe.rs, registry_key.rs, settings_epoch.rs.
 //! Настройки: dex.verify_batch, dex.multicall3 [bsc_dex]; dex.factory, dex.v2_fee_source, dex.v2_fee_method,
 //! dex.v2_fee_denominator, dex.v3_fee_source, dex.v3_registry_fee_method [DEX].
 //!
@@ -89,8 +91,10 @@ pub fn batch(ctx: &Ctx) -> GatewayResult<usize> {
 }
 
 /// Проверка пачки кандидатов. Возвращает: итог по каждому в том же порядке. Ошибки: NotConfigured (dex.verify_batch).
+/// Сдвиг поколения настроек за время проверки пачки: Rejected → Failed и повтор (settings_epoch.rs settle).
 pub async fn verify(ctx: &Ctx, cands: &[Candidate]) -> GatewayResult<Vec<Verdict>> {
     let size = batch(ctx)?;
+    let before = ctx.settings.generation();
     let mut out: Vec<Option<Verdict>> = vec![None; cands.len()];
     // Пути проверки: V4/Infinity (ключ у менеджера), DODO PMM (реестр фабрики), Algebra (фабрика poolByPair),
     // остальные V2/V3 и KyberSwap Elastic (поля пула + реестр фабрики).
@@ -372,7 +376,11 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate]) -> GatewayResult<Vec<Verdict
     for (i, r) in v2v3.into_iter().zip(contracts(ctx, &list, size).await) {
         out[i] = Some(r);
     }
-    Ok(out.into_iter().flatten().collect())
+    let moved = ctx.settings.generation() != before;
+    Ok(super::super::settings_epoch::settle(
+        out.into_iter().flatten().collect(),
+        moved,
+    ))
 }
 
 /// Итог по ответам части вызовов: сбой узла хоть на одном — Failed. Иначе — ответы как есть. Ошибок нет.

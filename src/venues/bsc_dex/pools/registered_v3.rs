@@ -96,7 +96,10 @@ pub(crate) async fn market(
         let one=F::getPoolCall{tokenA:a,tokenB:b,tickSpacing:space};
         let two=F::getPoolCall{tokenA:b,tokenB:a,tickSpacing:space};
         let [ab,ba]=batch::read(ctx,[batch::view(at,factory,one.clone()),batch::view(at,factory,two.clone())]).await?;
-        if batch::decode(&ab,one)?!=pool || batch::decode(&ba,two)?!=pool || ctx.settings.generation()!=gen_before{return Err(bad());}
+        // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+        let refused = batch::decode(&ab,one)?!=pool || batch::decode(&ba,two)?!=pool;
+        crate::venues::bsc_dex::settings_epoch::check(ctx, gen_before)?;
+        if refused {return Err(bad());}
         return Ok(());
     }
     let one = Factory::getPoolCall {
@@ -119,11 +122,12 @@ pub(crate) async fn market(
         ],
     )
     .await?;
-    if batch::decode(&ab, one)? != pool
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&ab, one)? != pool
         || batch::decode(&ba, two)? != pool
-        || batch::decode(&spacing, tier)? != space
-        || ctx.settings.generation() != gen_before
-    {
+        || batch::decode(&spacing, tier)? != space;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, gen_before)?;
+    if refused {
         return Err(bad());
     }
     Ok(())

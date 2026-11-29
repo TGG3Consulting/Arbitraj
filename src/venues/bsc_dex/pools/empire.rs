@@ -66,17 +66,22 @@ pub(super) async fn read(
         super::solidly_classic_factory::plain(ctx, factory, f_hash, at),
         batch::read(ctx, ops)
     )?;
-    if let Some(why) = super::kind_chain::refusal(ctx, "Empire", &["empire_v2", "empire_nominal", "empire_module"]) {
+    if let Some(why) = super::kind_chain::refusal(
+        ctx,
+        "Empire",
+        &["empire_v2", "empire_nominal", "empire_module"],
+    ) {
         return Err(ctx.err(ErrorCode::QuoteMismatch, why));
     }
-    if tokens.0 >= tokens.1
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = tokens.0 >= tokens.1
         || batch::decode(&listed, lookup)? != pool
         || batch::decode(&creator, owner)? != factory
         || ctx.dex_text("dex.v2_fee_source", id)? != "fixed"
         || ctx.dex_dec("dex.v2_fee_pct", id)?
-            != rust_decimal::Decimal::new(i64::from(super::super::math::empire::FEE_PIPS), 4)
-        || gen_at_start != ctx.settings.generation()
-    {
+            != rust_decimal::Decimal::new(i64::from(super::super::math::empire::FEE_PIPS), 4);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, gen_at_start)?;
+    if refused {
         return Err(failure());
     }
     let mut debt = [U256::ZERO; 2];
@@ -93,7 +98,7 @@ pub(super) async fn read(
             .await
             .is_ok();
     if gen_at_start != ctx.settings.generation() {
-        return Err(failure());
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     if f.variant.empire_nominal() && !exact_tokens {
         return Err(ctx.err(

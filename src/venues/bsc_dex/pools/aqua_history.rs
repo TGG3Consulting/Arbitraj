@@ -146,9 +146,10 @@ async fn sync(
         {
             return Err(aqua::bad(ctx));
         }
-        if white_state::head(ctx, &tag).await?.hash != header.hash
-            || ctx.settings.generation() != generation
-        {
+        // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+        let refused = white_state::head(ctx, &tag).await?.hash != header.hash;
+        crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+        if refused {
             return Err(aqua::bad(ctx));
         }
         let delta = state.book.selection(&changed);

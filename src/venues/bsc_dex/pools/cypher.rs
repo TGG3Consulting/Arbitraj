@@ -133,9 +133,10 @@ pub(in crate::venues::bsc_dex) async fn checked(
         Ok(())
     };
     let ([listing], ()) = tokio::try_join!(batch::read(ctx, [registered]), check_plugin)?;
-    if batch::decode(&listing, Cypher::factoryCall {})? != pool
-        || ctx.settings.generation() != generation
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&listing, Cypher::factoryCall {})? != pool;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     Ok(custom)

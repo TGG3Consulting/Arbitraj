@@ -15,7 +15,8 @@
 //! dex.v3_fee_source = pool_fee_each_read). Нет DEX с dex.v3_fee_manager — подписки нет.
 //! Кто вызывает: pools/market.rs.
 //! От чего зависит: ctx.rs, node/source.rs (Link), node/call.rs, families.rs, registry.rs, listen.rs (Pools),
-//! fee_refresh.rs (перечтение fee()), abi_squad.rs (ABI событий, фильтры, пул из события), settings_wait.rs.
+//! fee_refresh.rs (перечтение fee()), abi_squad.rs (ABI событий, фильтры, пул из события), settings_wait.rs,
+//! ctx_place.rs (watch — отбор по области: правки другой сети сессию не перезапускают).
 //! Настройки: dex.v3_fee_manager, dex.factory [DEX]; bsc.pool_events_source, venue.ws_reconnect_pause_ms [bsc_dex].
 //!
 //! Источник (verified, Sourcify partial_match, chain 56): SquadV3PoolManager 0x391eaa90f931c6330132efe6c73ebdf77d782ef5
@@ -28,7 +29,6 @@ use alloy_primitives::Address;
 use serde_json::json;
 
 use crate::core::types::PoolRef;
-use crate::settings::live::Watch as Changes;
 use crate::storage::journal::Level;
 
 use super::super::node::call;
@@ -55,10 +55,10 @@ fn sources(p: &Pools) -> Vec<(&'static Family, Address, Address)> {
 /// Работает постоянно (как created.rs): изменение dex.* или источника событий — подписка пересобирается; нет DEX с
 /// менеджером — ждём изменения настроек. Ошибок не возвращает: всё — в журнал.
 pub async fn run(p: Pools) {
-    let mut changes = Changes::new(
-        p.ctx.settings.subscribe(),
-        vec!["dex.".into(), "bsc.pool_events_source".into()],
-    );
+    // Аудит нескольких сетей: правки Base/ETH сессию этой площадки (SquadSwap на BSC) не перезапускают.
+    let mut changes = p
+        .ctx
+        .watch(vec!["dex.".into(), "bsc.pool_events_source".into()]);
     loop {
         let list = sources(&p);
         if list.is_empty() {

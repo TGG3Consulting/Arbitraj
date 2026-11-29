@@ -89,7 +89,7 @@ pub(crate) async fn checked(
         Address::ZERO
     };
     if g != ctx.settings.generation() {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(Terms {
         form,
@@ -143,7 +143,7 @@ pub(super) async fn plan(
     let allowance = dagrow::allowance(ctx, o.token_in, payer, target, &h.selector()).await?;
     let approvals = approve::fork_exact(ctx, o.token_in, target, Some(allowance), o.amount_in)?;
     if g != ctx.settings.generation() {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     let mut plan = Plan::new(
         ctx,

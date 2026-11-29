@@ -153,11 +153,12 @@ pub(in crate::venues::bsc_dex) async fn preview(
         builder_snapshot(ctx, builder)
     )?;
     let new = oracle.frame(builder, &snapshot).ok_or_else(stale)?;
-    if latest.hash != h.hash
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = latest.hash != h.hash
         || !current()
-        || rev != ctx.settings.generation()
-        || (new.target, new.slot, &new.diff) != (f.target, f.slot, &f.diff)
-    {
+        || (new.target, new.slot, &new.diff) != (f.target, f.slot, &f.diff);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, rev)?;
+    if refused {
         return Err(stale());
     }
     Ok(Preview {

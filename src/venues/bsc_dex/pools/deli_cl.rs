@@ -68,15 +68,16 @@ pub(in crate::venues::bsc_dex) async fn check(
     let PoolKey::Uniswap(k) = &key else {
         return Err(invalid(ctx));
     };
-    if generation != ctx.settings.generation()
-        || batch::decode(&m, mgr)? != manager
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&m, mgr)? != manager
         || batch::decode(&w, wblt)? != asset
         || k.hooks != hook
         || (k.currency0, k.currency1) != pair
         || key.id() != id
         || key.fee() != 0x800000
-        || k.tick_spacing.as_i32() <= 0
-    {
+        || k.tick_spacing.as_i32() <= 0;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(invalid(ctx));
     }
     Ok(k.tick_spacing.as_i32())
@@ -95,9 +96,10 @@ pub(super) async fn load(
     let fixed = format!("{:#x}", h.number);
     let spacing = check(ctx, f, manager, id, pair, &h.selector()).await?;
     let (state, ticks) = load_cl::load(ctx, f, manager, id, spacing, &fixed).await?;
-    if ctx.settings.generation() != generation
-        || white_state::head(ctx, &fixed).await?.hash != h.hash
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = white_state::head(ctx, &fixed).await?.hash != h.hash;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(invalid(ctx));
     }
     Ok(Loaded {

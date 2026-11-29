@@ -111,7 +111,7 @@ fn index(ctx: &Ctx, id: &str) -> GatewayResult<MarketRows> {
         }
     }
     if ctx.settings.generation() != generation {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     cache.retain(|x| x.id != id || !x.store.same(&ctx.settings));
     if cache.len() >= 16 {

@@ -87,7 +87,7 @@ pub(super) async fn finish(
     let grant = dagrow::allowance(ctx, input, payer, target, &at).await?;
     let approvals = approve::fork_exact(ctx, input, target, Some(grant), amount)?;
     if ctx.settings.generation() != before {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     let mut plan = Plan::new(
         ctx,

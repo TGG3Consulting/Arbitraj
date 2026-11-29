@@ -202,12 +202,13 @@ pub(in crate::venues::bsc_dex) async fn market(
             return Err(bad(ctx));
         }
     }
-    if factory_slot != r.factory.into_word()
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = factory_slot != r.factory.into_word()
         || batch::decode(&engine, query)? != r.ips[3]
         || !batch::decode(&rows[8], ok)?
-        || ctx.executor()?.is_some_and(|x| addr(15).ok() != Some(x))
-        || ctx.settings.generation() != generation
-    {
+        || ctx.executor()?.is_some_and(|x| addr(15).ok() != Some(x));
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad(ctx));
     }
     Ok(r.module)

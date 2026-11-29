@@ -309,7 +309,9 @@ pub(crate) async fn state(
     }
     if r.direct_pull() {
         let present = stelaxis::listed(ctx, &r, a, b, at).await?;
-        return Ok((r, present && generation == ctx.settings.generation()));
+        // Сдвиг поколения настроек — повтор, а не «рынка нет» (settings_epoch.rs).
+        crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+        return Ok((r, present));
     }
     let calls = [
         batch::view(at, r.router.address, IProp::pausedCall {}),
@@ -329,6 +331,8 @@ pub(crate) async fn state(
         kipseli::state(ctx, &r, at)
     )?;
     let fallback = batch::decode(&v[2], IProp::fallbackSwapRouterCall {})?;
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений и раньше отказа.
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
     if fallback != r.fallback.address {
         return Err(failed(
             ctx,
@@ -337,9 +341,6 @@ pub(crate) async fn state(
                 r.fallback.address
             ),
         ));
-    }
-    if generation != ctx.settings.generation() {
-        return Err(failed(ctx, "настройки изменились во время проверки"));
     }
     let enabled = !batch::decode(&v[0], IProp::pausedCall {})?
         && batch::decode(&v[1], IProp::isWhitelistedVenueCall { venue: pool })?;

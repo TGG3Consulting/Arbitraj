@@ -23,7 +23,6 @@
 use std::sync::Weak;
 use std::time::Duration;
 
-use crate::settings::live::Watch;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
@@ -62,10 +61,10 @@ pub(super) async fn run(weak: Weak<Inner>, ctx: Ctx, heads: Heads) {
         }
         // Ошибка в настройке узлов (не https, темп 0, список не читается) — один обрыв с причиной, дальше лента ждёт
         // её исправления: без повторов и сбросов по кругу (ревью #62). Подписка на изменения — до проверки.
-        let mut fix = Watch::new(
-            ctx.settings.subscribe(),
-            vec!["bsc.receipts_node".into(), "bsc.pool_events_source".into()],
-        );
+        let mut fix = ctx.watch(vec![
+            "bsc.receipts_node".into(),
+            "bsc.pool_events_source".into(),
+        ]);
         if let Err(e) = super::receipts_nodes::list(&ctx) {
             let why = format!("{} — лента стоит до исправления настройки", e.message);
             if why != said {

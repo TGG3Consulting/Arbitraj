@@ -154,7 +154,10 @@ impl Ticket {
         let head = white_state::head(ctx, "latest").await?;
         let code: Bytes =
             rpc::call(ctx, "eth_getCode", json!([self.target, head.selector()])).await?;
-        if keccak256(code) != self.runtime || self.generation != ctx.settings.generation() {
+        // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+        let refused = keccak256(code) != self.runtime;
+        crate::venues::bsc_dex::settings_epoch::check(ctx, self.generation)?;
+        if refused {
             return Err(bad(ctx, "Изменился контракт или профиль получателя заявки"));
         }
         let read = |token| Call {
@@ -209,11 +212,12 @@ impl Ticket {
         let Some((paid, received)) = measured else {
             return Err(bad(ctx, "Нет четырёх корректных балансов кошелька"));
         };
-        if paid != self.amount
+        // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+        let refused = paid != self.amount
             || received < self.minimum
-            || (self.fee.is_some() && val(op) != Some(received))
-            || self.generation != ctx.settings.generation()
-        {
+            || (self.fee.is_some() && val(op) != Some(received));
+        crate::venues::bsc_dex::settings_epoch::check(ctx, self.generation)?;
+        if refused {
             return Err(bad(
                 ctx,
                 "Расход, выплата или профиль изменились при проверке",

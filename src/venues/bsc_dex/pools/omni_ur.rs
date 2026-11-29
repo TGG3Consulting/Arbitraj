@@ -71,14 +71,15 @@ pub(in crate::venues::bsc_dex) async fn admitted(
     )
     .await?;
     // Смещения трёх групп immutableReferences из размещённого Dispatcher и Permit2Payments.
-    if generation != ctx.settings.generation()
-        || !matches(&r, router_hash)
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = !matches(&r, router_hash)
         || !matches(&p, permit_hash)
         || nami_batch::decode(&registered, lookup)? != pair
         || !embedded(&r, &[6349, 9762, 14078], word(permit))
         || !embedded(&r, &[7226, 7798, 15181], word(factory))
-        || !embedded(&r, &[7193, 7832, 15148], init)
-    {
+        || !embedded(&r, &[7193, 7832, 15148], init);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(wrong());
     }
     Ok(())

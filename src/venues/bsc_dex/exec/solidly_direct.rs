@@ -30,7 +30,7 @@ pub(super) async fn ammalgam(
         super::super::pools::ammalgam::check_step(ctx,e,order.token_in,&at),
         approve::fork_missing(ctx,order.token_in,wallet,module,order.amount_in)
     )?;
-    if ctx.settings.generation()!=generation {return Err(bad());}
+    if ctx.settings.generation()!=generation {return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));}
     let deadline=U256::from(head.timestamp.to::<u64>().checked_add(ctx.int("dex.deadline_s")?).ok_or_else(bad)?);
     let proof=super::empire_wallet::Proof{chain:super::super::node::chain_id::chain_id(ctx)?,module,pool,payer:wallet,
         input:order.token_in,output:order.token_out,amount:order.amount_in,minimum:order.min_out,deadline};

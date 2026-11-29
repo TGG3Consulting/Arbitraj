@@ -62,15 +62,16 @@ pub(in crate::venues::bsc_dex) async fn market(
     )
     .await?;
     let tokens = batch::decode(&tokens, listing)?;
-    if slot.as_ref() != implementation.into_word().as_slice()
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = slot.as_ref() != implementation.into_word().as_slice()
         || proxy_code.is_empty()
         || impl_code.is_empty()
         || keccak256(&proxy_code) != proxy
         || keccak256(&impl_code) != logic
         || !tokens.contains(&pair.0)
-        || !tokens.contains(&pair.1)
-        || generation != ctx.settings.generation()
-    {
+        || !tokens.contains(&pair.1);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     Ok(!batch::decode(&paused, pause)?)

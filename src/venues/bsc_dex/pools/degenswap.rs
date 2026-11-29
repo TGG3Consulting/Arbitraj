@@ -91,7 +91,7 @@ pub(in crate::venues::bsc_dex) async fn router(
         }
     }
     if generation != ctx.settings.generation() {
-        return Err(bad());
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(router)
 }
@@ -134,11 +134,12 @@ pub(in crate::venues::bsc_dex) async fn market(
             return Err(bad());
         }
     }
-    if generation != ctx.settings.generation()
-        || ctx
-            .executor()?
-            .is_some_and(|a| batch::decode(&rows[5], Roles::executorCall {}).ok() != Some(a))
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = ctx
+        .executor()?
+        .is_some_and(|a| batch::decode(&rows[5], Roles::executorCall {}).ok() != Some(a));
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     Ok(module)

@@ -109,7 +109,7 @@ pub(in crate::venues::bsc_dex) async fn check(
         }
     }
     if generation != ctx.settings.generation() {
-        return Err(invalid());
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(())
 }

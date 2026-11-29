@@ -1,19 +1,20 @@
 //! Файл: venues/bsc_dex/pools/index_watch.rs
 //! Что делает: справочник пулов во время подписки (решение 58). Перепроверка и подключение новых пулов к идущей
-//! подписке (attach.rs): по обновлённым монетам (directory/refresh.rs), целиком — при изменении любой настройки dex.*
-//! (вид DEX, адреса, включатель — без перезапуска; пачка изменений — одна перепроверка, решение 279). Если узел не
-//! ответил на часть проверки, её монеты повторяются через dex.verify_retry_s. Своя комиссия пар V2 — в реестр;
+//! подписке (attach.rs): по обновлённым монетам (directory/refresh.rs), целиком — при изменении настройки dex.* своей
+//! площадки, её ключей DEX или всей системы (ctx_place.rs watch: правка другой сети не будит; вид DEX, адреса,
+//! включатель — без перезапуска; пачка изменений — одна перепроверка, решение 279). Если узел не ответил на часть
+//! проверки или настройки сменились во время чтения (settings_epoch.rs), её монеты повторяются через
+//! dex.verify_retry_s. Своя комиссия пар V2 — в реестр;
 //! её же перечитывает сверка с квотером (refresh_fees).
 //! С2 (ревью 28.11.2026): после обработки — счёт забранных монет в первый проход справочника (directory/boot.rs handled).
 //! Кто вызывает: pools/market.rs (watch), check/quoter_cycle.rs (refresh_fees).
 //! От чего зависит: ctx.rs, index.rs, verify.rs, attach.rs, created.rs (Watch), discover.rs, families.rs,
-//! directory (pool_key), settings/live.rs, check/recheck.rs.
+//! directory (pool_key), ctx_place.rs (watch — подписка с отбором по области), check/recheck.rs.
 //! Настройки: dex.verify_retry_s [bsc_dex]; изменения dex.*.
 
 use alloy_primitives::Address;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use crate::settings::live::Watch as Changes;
 use crate::storage::journal::Level;
 
 use super::super::check::recheck::Recheck;
@@ -35,7 +36,8 @@ pub(super) async fn watch(
     watches: Vec<Watch>,
     wake: Recheck,
 ) {
-    let mut changes = Changes::new(p.ctx.settings.subscribe(), vec!["dex.".into()]);
+    // Аудит нескольких сетей: правка dex.* другой площадки справочник этой не перепроверяет.
+    let mut changes = p.ctx.watch(vec!["dex.".into()]);
     retry.arm(&p.ctx);
     loop {
         let only = match retry.next(&mut rx, &mut changes).await {

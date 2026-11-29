@@ -9,13 +9,21 @@
 //! «@сеть» (её сеть — не сеть по умолчанию). Иначе причина: сеть — сеть по умолчанию (ключ без «@») или площадки DEX
 //! этой сети нет. Ключ без «@» и уже существующий ключ (есть хоть одно значение) не проверяются — как
 //! check_new_dex_id_len: живые настройки не запираются. Грамматику ключа проверяет scope.rs check_dex_id.
-//! Кто вызывает: venues/bsc_dex/ctx_place.rs (suffix), api/dex_key.rs (venue_suffix — эндпоинт суффикса),
+//! Свои ключи площадки (owns, раньше — только venues/bsc_dex/ctx_place.rs own_dex): сети по умолчанию — ключи без «@»,
+//! другой сети — оканчивающиеся на её «@сеть». Отбор изменений по области для подписки площадки DEX (place_filter,
+//! settings/live.rs Watch::scoped): вся система — да; площадка — только своя; DEX — только свои ключи (суффикс не
+//! определить — да, событие не теряется); монета, событие, канал, площадка + тип направления — да (общие для сетей).
+//! Кто вызывает: venues/bsc_dex/ctx_place.rs (suffix, owns, place_filter), api/dex_key.rs (venue_suffix — эндпоинт суффикса),
 //! api/settings.rs (check_net — PUT /api/settings), тесты tests/settings_dex_key_490.rs.
-//! От чего зависит: settings/store.rs, settings/read.rs (At), settings/scope.rs, gateway/errors.rs.
+//! От чего зависит: settings/store.rs, settings/read.rs (At), settings/scope.rs, settings/live.rs (ScopeFilter),
+//! gateway/errors.rs.
 //! Настройки: dex.chain [площадка DEX], dex.default_chain [вся система] — только читает.
+
+use std::sync::Arc;
 
 use crate::gateway::errors::GatewayError;
 
+use super::live::ScopeFilter;
 use super::read::At;
 use super::scope::Scope;
 use super::store::Store;
@@ -98,6 +106,34 @@ pub fn check_net(s: &Store, key: &str, dexes: &[String]) -> Result<(), String> {
     Err(format!(
         "Ключ «{key}»: нет площадки DEX сети «{net}» ({list}){extra}"
     ))
+}
+
+/// Что делает: ключ области «DEX» принадлежит площадке с этим суффиксом (433-з): сети по умолчанию (None) — ключи без
+/// «@» (id индексатора «@» не содержат), другой сети — оканчивающиеся на «@сеть». Принимает: ключ, суффикс. Ошибок нет.
+pub fn owns(key: &str, suffix: Option<&str>) -> bool {
+    match suffix {
+        None => !key.contains('@'),
+        Some(s) => key.len() > s.len() && key.ends_with(s),
+    }
+}
+
+/// Что делает: отбор изменений по области для подписки площадки DEX (правило — шапка файла). Суффикс сети читается
+/// на каждое изменение области «DEX» — смена dex.chain / dex.default_chain учитывается сразу.
+/// Принимает: хранилище, id площадки DEX, одна ли площадка DEX в процессе. Возвращает: фильтр для Watch::scoped.
+/// Ошибок нет.
+pub fn place_filter(store: Store, venue: String, alone: bool) -> ScopeFilter {
+    Arc::new(move |scope: &Scope| match scope {
+        Scope::Venue(v) => *v == venue,
+        Scope::Dex(key) => match venue_suffix(&store, &venue, alone) {
+            Ok(sfx) => owns(key, sfx.as_deref()),
+            Err(_) => true,
+        },
+        Scope::Global
+        | Scope::Coin(_)
+        | Scope::Event(_)
+        | Scope::Channel(_)
+        | Scope::VenueDir(_) => true,
+    })
 }
 
 /// dex.chain площадки без пробелов по краям; None — не задана. Ошибок нет.

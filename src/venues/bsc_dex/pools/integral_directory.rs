@@ -1,4 +1,10 @@
-//! Обход allPairs канонической фабрики. Каждая найденная пара отдельно подтверждается через getPair.
+//! Файл: venues/bsc_dex/pools/integral_directory.rs
+//! Что делает: справочник Integral SIZE — обход allPairs канонической фабрики (scan); каждая найденная пара отдельно
+//! подтверждается через getPair.
+//! Кто вызывает: pools/factory_scan.rs.
+//! От чего зависит: ctx.rs, integral_size.rs (ISize, Roles), families.rs, nami_batch.rs, stable_list.rs (Extra),
+//! directory/gt_parse.rs (IndexedPool), node/rpc.rs.
+//! Настройки: dex.verify_batch [площадка DEX]; роли Integral SIZE — через integral_size.rs.
 use super::{
     families::{self, Family},
     family_variant::Variant,

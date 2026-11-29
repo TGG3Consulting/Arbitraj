@@ -26,9 +26,11 @@ pub(crate) async fn module(ctx: &Ctx, f: &Family, addr: Address, at: &Value) -> 
         batch::view(at, addr, IMarket::dammCall {})
     };
     let [raw] = batch::read(ctx, [which]).await?;
-    if batch::decode(&raw, IMarket::dlmmCall {})? != ctx.dex_addr("dex.factory", f.id)?
-        || gen_before != ctx.settings.generation()
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused =
+        batch::decode(&raw, IMarket::dlmmCall {})? != ctx.dex_addr("dex.factory", f.id)?;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, gen_before)?;
+    if refused {
         return Err(ctx.err(
             ErrorCode::QuoteMismatch,
             "Модуль Umbrae связан с другой фабрикой либо настройки изменились",

@@ -115,7 +115,10 @@ impl Profile {
             }
             _ => return Err(wrong()),
         };
-        if !unique(&roles) || generation != ctx.settings.generation() {
+        // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+        let refused = !unique(&roles);
+        crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+        if refused {
             return Err(wrong());
         }
         Ok(Self {

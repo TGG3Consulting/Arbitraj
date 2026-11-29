@@ -8,7 +8,6 @@
 //! От чего зависит: ctx.rs, settings/live.rs (Watch), settings/store.rs (subscribe).
 //! Настройки: dex.history_scan [bsc_dex].
 
-use crate::settings::live::Watch;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
@@ -16,7 +15,7 @@ use super::super::ctx::Ctx;
 /// Ждёт, пока чтение истории разрешено. Принимает: подпись вида пула для журнала. Возвращает сразу, если разрешено;
 /// иначе — одна запись «на паузе» и ожидание включения. false — поток изменений настроек закрыт. Ошибок нет.
 pub async fn allowed(ctx: &Ctx, what: &str) -> bool {
-    let mut w = Watch::new(ctx.settings.subscribe(), vec!["dex.history_scan".into()]);
+    let mut w = ctx.watch(vec!["dex.history_scan".into()]);
     let mut told = false;
     loop {
         match ctx.flag("dex.history_scan") {

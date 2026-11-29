@@ -1282,3 +1282,5 @@ tests/core_net_chain_489_mexc.rs — MEXC по своим сетям {BSC, ARB} 
 tests/memebox_deploy_card.rs — карточка CREATE MemeboxAdapter на Base (ui/src/assets/memebox-base.json) против профиля memebox-base и записей модуля (memebox_base_module.json, memebox_base_live_2026-11-29.json: ZRO/ETH — модуль и V5 платят одинаково, BRETT/ETH — пустой пул).
 tests/base_treble_shapes_2026_11_29.rs — записи Treble на Base: реестр 176 пулов Treble Spot (70 основной формы, 106 — AlgebraBasePluginV1 фабрики по умолчанию, привязка pluginByPool) и 35 пулов Treble V4.
 tests/alien_carbon_base_2026_11_29.rs — Alien Base Carbon: пары VIRTUAL и DEGEN проходят все шаги market() на блоке 63 568 916.
+
+`settings_watch_scope.rs` — аудит нескольких сетей: подписка площадки DEX (Watch::scoped + dex_key::place_filter, как ctx_place.rs watch) на настоящей SQLite — правка dex.* у bsc_dex не будит base_dex, ключ «id@base» будит только base_dex, общая настройка — обоих.

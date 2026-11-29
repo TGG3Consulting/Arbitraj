@@ -204,7 +204,7 @@ pub(super) async fn plan(
         vec![]
     };
     if ctx.settings.generation() != generation {
-        return Err(bad(ctx, "настройки изменились во время плана"));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     let mut plan = Plan::new(
         ctx,

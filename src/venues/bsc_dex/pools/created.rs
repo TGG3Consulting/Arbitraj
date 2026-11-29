@@ -19,7 +19,6 @@ use alloy_primitives::{Address, B256};
 use serde_json::{Value, json};
 
 use crate::core::types::PoolRef;
-use crate::settings::live::Watch as Changes;
 use crate::storage::journal::Level;
 
 use super::super::node::source::Link;
@@ -45,10 +44,9 @@ pub struct Watch {
 /// (bsc.pool_events_source, решение 68) — фильтры пересобираются (сессия закрывается и открывается заново без паузы; пачка изменений — одно переоткрытие, решение 279); нет подключённых DEX — подписки нет, ждём
 /// изменения dex.* (без переподключений впустую). Ошибок не возвращает: всё — в журнал.
 pub async fn run(p: Pools, w: Watch) {
-    let mut changes = Changes::new(
-        p.ctx.settings.subscribe(),
-        vec!["dex.".into(), "bsc.pool_events_source".into()],
-    );
+    let mut changes = p
+        .ctx
+        .watch(vec!["dex.".into(), "bsc.pool_events_source".into()]);
     let mut told_empty = false;
     loop {
         let list = filters(&p, w.usdt).await;

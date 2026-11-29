@@ -164,7 +164,7 @@ pub(crate) async fn load(
         _ => return Err(bad(ctx)),
     };
     if generation != ctx.settings.generation() {
-        return Err(bad(ctx));
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     Ok(UniswapV1State {
         factory,

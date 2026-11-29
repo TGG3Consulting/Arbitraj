@@ -59,7 +59,10 @@ pub(in crate::venues::bsc_dex) async fn market(
         checked_roles(ctx, f, manager, k.hooks, id, at),
         batch::read(ctx, calls)
     )?;
-    if ctx.settings.generation() != generation || !batch::decode(&e, enabled)? {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = !batch::decode(&e, enabled)?;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(invalid(ctx));
     }
     let state = batch::decode(&r, reserves)?;
@@ -96,8 +99,8 @@ pub(super) async fn checked_roles(
     let code_calls = roles.map(|(a, _)| ("eth_getCode", json!([a, at])));
     let ([m, s, vm, p, i, d], codes) =
         tokio::try_join!(batch::read(ctx, requests), batch::read(ctx, code_calls))?;
-    if generation != ctx.settings.generation()
-        || batch::decode(&m, mgr.clone())? != manager
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&m, mgr.clone())? != manager
         || batch::decode(&vm, mgr)? != manager
         || batch::decode(&s, slot)?.sqrtPriceX96.is_zero()
         || batch::decode(&p, processor)? != roles[1].0
@@ -106,8 +109,9 @@ pub(super) async fn checked_roles(
         || !codes
             .iter()
             .zip(roles)
-            .all(|(b, (_, hash))| !b.is_empty() && keccak256(b) == hash)
-    {
+            .all(|(b, (_, hash))| !b.is_empty() && keccak256(b) == hash);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(invalid(ctx));
     }
     Ok(())

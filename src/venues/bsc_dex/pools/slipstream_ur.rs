@@ -25,9 +25,12 @@ pub(crate) async fn checked(ctx:&Ctx,e:&Entry,input:Address,output:Address,at:&V
     let implementation=verify_crypto_v1::proxy_target(&clone).ok_or_else(bad)?;
     // Положения слов конструктора в проверенном коде UniversalRouter. Полный runtime включает значения.
     let bound=|i:usize,address:Address|code.get(i..i+32)==Some(address.into_word().as_slice());
-    if code.is_empty() || pcode.is_empty() || keccak256(&code)!=rh || keccak256(&pcode)!=ph
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = code.is_empty() || pcode.is_empty() || keccak256(&code)!=rh || keccak256(&pcode)!=ph
         || !bound(19561,factory) || !bound(19480,implementation)
         || ![5275,5531,8694,10012,15665].into_iter().all(|i|bound(i,permit))
-        || batch::decode(&registered,lookup)?!=pool || generation!=ctx.settings.generation(){return Err(bad())}
+        || batch::decode(&registered,lookup)?!=pool;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {return Err(bad())}
     Ok(router)
 }

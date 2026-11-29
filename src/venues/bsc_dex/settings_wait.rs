@@ -31,7 +31,7 @@ pub fn drain(first: Change, w: &mut Watch) -> HashSet<String> {
 
 /// Подписка на любые изменения настроек. Ошибок нет.
 pub fn watch(ctx: &Ctx) -> Watch {
-    Watch::new(ctx.settings.subscribe(), Vec::new())
+    ctx.watch(Vec::new())
 }
 
 /// Значение настройки, а пока её нет — ожидание (settings/wait.rs until_ok; журнал площадки bsc_dex). Принимает:

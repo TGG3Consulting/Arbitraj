@@ -178,7 +178,10 @@ pub(super) async fn request(p: &Parts, r: Request) -> GatewayResult<Preview> {
         };
         let latest = white_state::head(c, "latest").await?;
         let (received, gas) = proof.measure(c, latest, &data).await?;
-        if generation != c.settings.generation() || !current(f.expiry) {
+        // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+        let refused = !current(f.expiry);
+        crate::venues::bsc_dex::settings_epoch::check(c, generation)?;
+        if refused {
             return Err(c.err(
                 ErrorCode::NoRoute,
                 "Срок или настройки заявки Textile изменились",

@@ -32,7 +32,6 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::core::types::FactoryScan;
 use crate::gateway::errors::ErrorCode;
-use crate::settings::live::Watch;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
@@ -54,7 +53,7 @@ pub async fn run(
     tx: UnboundedSender<Address>,
 ) {
     let names = vec!["index.factory_scan".to_string(), "dex.".to_string()];
-    let mut w = Watch::new(ctx.settings.subscribe(), names);
+    let mut w = ctx.watch(names);
     loop {
         let retry = pass(&ctx, &coins, &quotes, &tx).await;
         // С2: проход поиска по фабрикам окончен (найдено, выключен или не выполнен) — первый проход справочника его больше

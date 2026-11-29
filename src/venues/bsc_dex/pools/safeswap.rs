@@ -79,10 +79,11 @@ pub(in crate::venues::bsc_dex) async fn pair(
             ]
         )
     )?;
-    if batch::decode(&registry, listed)? != pool
-        || batch::decode(&parent, owner)? != factory
-        || generation != ctx.settings.generation()
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused =
+        batch::decode(&registry, listed)? != pool || batch::decode(&parent, owner)? != factory;
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     Ok(())

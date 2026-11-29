@@ -108,11 +108,12 @@ pub(crate) async fn market(
         ],
     )
     .await?;
-    if batch::decode(&ab, lookup)? != pool
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&ab, lookup)? != pool
         || batch::decode(&ba, reverse)? != pool
-        || (v2 && !read(ctx, at, factory, IMoon::isActiveCall {}).await?)
-        || generation != ctx.settings.generation()
-    {
+        || (v2 && !read(ctx, at, factory, IMoon::isActiveCall {}).await?);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad(ctx));
     }
     Ok(physical)

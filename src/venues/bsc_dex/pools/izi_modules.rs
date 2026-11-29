@@ -124,10 +124,11 @@ pub(in crate::venues::bsc_dex) async fn at(
         ],
     )
     .await?;
-    if IIziFactory::poolCall::abi_decode_returns_validate(&forward).ok() != Some(pool)
-        || IIziFactory::poolCall::abi_decode_returns_validate(&reverse).ok() != Some(pool)
-        || generation != ctx.settings.generation()
-    {
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = IIziFactory::poolCall::abi_decode_returns_validate(&forward).ok() != Some(pool)
+        || IIziFactory::poolCall::abi_decode_returns_validate(&reverse).ok() != Some(pool);
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(bad());
     }
     Ok(())

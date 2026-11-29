@@ -121,7 +121,7 @@ pub(crate) async fn plan(
     let current = dagrow::allowance(ctx, o.token_in, payer, t.router, &h.selector()).await?;
     let approvals = approve::fork_exact(ctx, o.token_in, t.router, Some(current), o.amount_in)?;
     if ctx.settings.generation() != g {
-        return Err(bad());
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
     }
     let mut plan = Plan::new(
         ctx,

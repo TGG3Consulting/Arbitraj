@@ -1,4 +1,11 @@
-//! Публичные мгновенные quoteSell/quoteBuy. Собственная заявка Relayer в Delay не является второй выплатой.
+//! Файл: venues/bsc_dex/pools/integral_quotes.rs
+//! Что делает: котировки Integral SIZE — публичные мгновенные quoteSell/quoteBuy (request, required, levels, load).
+//! Собственная заявка Relayer в Delay не является второй выплатой.
+//! Кто вызывает: pools/load.rs, pools/euler_quotes.rs, pools/stabull_quotes.rs, quote/market_selection.rs,
+//! quote/v2_execution.rs.
+//! От чего зависит: ctx.rs, integral_size.rs (ISize), ladder_counter.rs, load_metric.rs, nami_batch.rs, registry.rs,
+//! tokens.rs, node/rpc.rs.
+//! Настройки: dex.quoter [DEX].
 use super::{
     families::Family,
     integral_size::{self, ISize},

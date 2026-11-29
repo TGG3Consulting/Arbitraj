@@ -22,7 +22,6 @@ use alloy_primitives::Address;
 use serde_json::json;
 
 use crate::gateway::events::MarketEvent;
-use crate::settings::live::Watch as Changes;
 use crate::storage::journal::Level;
 
 use super::super::node::source::Link;
@@ -41,10 +40,7 @@ pub async fn run(p: Pools, inflows: Inflows) {
         "send.deposit_confirmations",
         "dex.native_",
     ];
-    let mut changes = Changes::new(
-        p.ctx.settings.subscribe(),
-        names.iter().map(|n| n.to_string()).collect(),
-    );
+    let mut changes = p.ctx.watch(names.iter().map(|n| n.to_string()).collect());
     let mut told = String::new();
     loop {
         let why = match p.ctx.flag("venue.balance_events") {

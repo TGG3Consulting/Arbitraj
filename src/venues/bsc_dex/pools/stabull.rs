@@ -112,11 +112,12 @@ pub(crate) async fn market(
         batch::decode(&ra, IStabull::getRateCall {})?,
         batch::decode(&rb, IStabull::getRateCall {})?,
     ];
-    if batch::decode(&ta, IStabull::tokenCall {})? != a
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = batch::decode(&ta, IStabull::tokenCall {})? != a
         || batch::decode(&tb, IStabull::tokenCall {})? != b
-        || rates.iter().any(|r| r.is_zero() || r.bit(255))
-        || generation != ctx.settings.generation()
-    {
+        || rates.iter().any(|r| r.is_zero() || r.bit(255));
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(invalid(ctx));
     }
     Ok(())

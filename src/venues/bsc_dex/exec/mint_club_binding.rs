@@ -74,11 +74,12 @@ pub(in crate::venues::bsc_dex) async fn module(
             view(IBondFlow::cloneHashCall {}.abi_encode())
         )
     )?;
-    if direct_module::matching_hash(&allowed, &code).is_none()
+    // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
+    let refused = direct_module::matching_hash(&allowed, &code).is_none()
         || IBondFlow::bondCall::abi_decode_returns_validate(&b).ok() != Some(bond)
-        || IBondFlow::cloneHashCall::abi_decode_returns_validate(&c).ok() != Some(keccak256(clone))
-        || ctx.settings.generation() != generation
-    {
+        || IBondFlow::cloneHashCall::abi_decode_returns_validate(&c).ok() != Some(keccak256(clone));
+    crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
+    if refused {
         return Err(fail());
     }
     Ok(Protection {

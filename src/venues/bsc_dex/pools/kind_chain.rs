@@ -73,7 +73,11 @@ pub fn refusal(ctx: &Ctx, protocol: &str, kinds: &[&str]) -> Option<String> {
             format!("{name} (chainId {id})")
         })
         .collect();
-    let nets = if nets.is_empty() { "ни одной сети".to_string() } else { nets.join(", ") };
+    let nets = if nets.is_empty() {
+        "ни одной сети".to_string()
+    } else {
+        nets.join(", ")
+    };
     let have = match ctx.chain_id() {
         Some(id) => format!("chainId {id}"),
         None => format!("chainId не известен ({})", super::super::ctx_chain::NAME),

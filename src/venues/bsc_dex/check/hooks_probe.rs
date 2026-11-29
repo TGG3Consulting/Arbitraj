@@ -53,7 +53,7 @@ fn classify_point(result: GatewayResult<U256>) -> Quoted {
         Err(error) => match quoter_revert::short_pool(&error) {
             Some(id) => Ok(Err(short(id))),
             None => Err(error),
-        }
+        },
     }
 }
 
@@ -84,7 +84,7 @@ pub fn pool_check(
         family: e.family.id.to_string(),
         pool: e.pool.reference.clone(),
         asset: Asset {
-            chain: None,
+            chain: super::asset_chain::of(ctx),
             ticker: e.ticker.clone(),
             contract: Some(e.coin),
         },
@@ -165,8 +165,14 @@ pub fn requests(ctx: &Ctx, e: &Entry, plan: &Plan) -> GatewayResult<Vec<(Address
 }
 
 pub(super) fn individual(ctx: &Ctx, e: &Entry) -> bool {
-    matches!(e.family.variant, super::super::pools::family_variant::Variant::UniswapV1 | super::super::pools::family_variant::Variant::SupernovaIntegral | super::super::pools::family_variant::Variant::CypherIntegral | super::super::pools::family_variant::Variant::TheoremIntegral | super::super::pools::family_variant::Variant::PuzzleRanges)
-        || virtual_quoter::on(ctx, e.family.id, e.family.proto)
+    matches!(
+        e.family.variant,
+        super::super::pools::family_variant::Variant::UniswapV1
+            | super::super::pools::family_variant::Variant::SupernovaIntegral
+            | super::super::pools::family_variant::Variant::CypherIntegral
+            | super::super::pools::family_variant::Variant::TheoremIntegral
+            | super::super::pools::family_variant::Variant::PuzzleRanges
+    ) || virtual_quoter::on(ctx, e.family.id, e.family.proto)
 }
 
 /// Что делает: проба плана на блоке `tag` по состоянию `e` на этом блоке (см. шапку). Возвращает: Measured.
@@ -175,18 +181,27 @@ pub async fn measure_plan(ctx: &Ctx, e: &Entry, plan: &Plan, tag: &str) -> Measu
     let n = plan.buy.len() + plan.sell.len();
     let mut remote = Vec::with_capacity(n);
     if e.family.variant == super::super::pools::family_variant::Variant::PuzzleRanges {
-        let calls=requests(ctx,e,plan)?;
-        let answers=call::independent(ctx,&calls,tag).await?;
-        remote.extend((0..n).map(|i| quoted(ctx,e,answers.get(i))));
+        let calls = requests(ctx, e, plan)?;
+        let answers = call::independent(ctx, &calls, tag).await?;
+        remote.extend((0..n).map(|i| quoted(ctx, e, answers.get(i))));
     } else if e.family.variant.caller_algebra() {
-        let points:Vec<_>=plan.buy.iter().map(|p|(e.usdt,e.coin,p.amount_in))
-            .chain(plan.sell.iter().map(|p|(e.coin,e.usdt,p.amount_in))).collect();
-        let results=Box::pin(super::super::pools::cypher_quotes::probes(ctx,e,&points,tag)).await?;
+        let points: Vec<_> = plan
+            .buy
+            .iter()
+            .map(|p| (e.usdt, e.coin, p.amount_in))
+            .chain(plan.sell.iter().map(|p| (e.coin, e.usdt, p.amount_in)))
+            .collect();
+        let results = Box::pin(super::super::pools::cypher_quotes::probes(
+            ctx, e, &points, tag,
+        ))
+        .await?;
         remote.extend(results.into_iter().map(classify_point));
     } else if individual(ctx, e) {
         let ins = plan.buy.iter().map(|p| (e.usdt, p.amount_in));
         for (token_in, amount) in ins.chain(plan.sell.iter().map(|p| (e.coin, p.amount_in))) {
-            remote.push(classify_point(quoter::out_at(ctx, e, token_in, amount, tag).await));
+            remote.push(classify_point(
+                quoter::out_at(ctx, e, token_in, amount, tag).await,
+            ));
         }
     } else {
         let calls = requests(ctx, e, plan)?;

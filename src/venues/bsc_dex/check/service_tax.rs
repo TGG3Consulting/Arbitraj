@@ -125,7 +125,10 @@ async fn remember(p: &Pools, ticker: &str, res: &Result<TokenTaxes, String>) {
     let Ok(usdt) = p.tokens.usdt(&p.ctx) else {
         return;
     };
-    let c = outcome(&p.checks, p.ctx.venue(), ticker, usdt, res);
+    let mut c = outcome(&p.checks, p.ctx.venue(), ticker, usdt, res);
+    // Сеть монеты — по правилу core/chain.rs (check/asset_chain.rs): у Base / Ethereum — dex.chain, у сети по умолчанию
+    // — None, как раньше (outcome чистая и сети не знает).
+    c.asset.chain = super::asset_chain::of(&p.ctx);
     deliver(&p.checks, &p.out, c).await;
 }
 

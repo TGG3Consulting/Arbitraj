@@ -7,6 +7,7 @@
 //! Настройки: tax.*, hooks.*, check.probe_usdt, dex.quoter_check_s, dex.quoter_max_diff_pct, dex.deadline_s,
 //! money.max_per_trade_usd (сумма сверки с квотером, решение 261).
 
+pub mod asset_chain;
 pub mod cycle;
 pub mod deal_taxes;
 pub mod emitter;

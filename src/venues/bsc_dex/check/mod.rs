@@ -48,6 +48,7 @@ pub mod quoter_compare;
 pub mod quoter_cycle;
 pub mod quoter_memory_fix;
 pub mod quoter_one;
+pub mod quoter_order;
 pub mod quote_label;
 pub mod quoter_pause;
 pub mod quoter_reprobe;

@@ -21,7 +21,8 @@ const NOT_SET: &str = "Не задана настройка";
 /// У пула есть сторона без итога сверки, которая сейчас глубокая (глубина — из кэша, pools/depth_book.rs): её пора
 /// сверить, не дожидаясь полного прохода (решение 73). Знаки USDT ещё не известны — false. Ошибок нет.
 pub fn side_ready(p: &Pools, r: &PoolRef) -> bool {
-    let Some(e) = p.reg.get(r) else {
+    // Без копии записи (с картами тиков): вызывается на каждый пул при каждом сигнале «пул готов» (check/fresh.rs due).
+    let Some(e) = p.reg.entry(r) else {
         return false;
     };
     let Some(dec) = p
@@ -32,7 +33,8 @@ pub fn side_ready(p: &Pools, r: &PoolRef) -> bool {
     else {
         return false;
     };
-    let q = p.checks.pool(r).quoter;
+    let facts = p.checks.pool_arc(r);
+    let q = &facts.quoter;
     // Решение 393: и мелкая сторона, которую пропускает сумма пробы (не спящий пул) — она тоже сверяется
     // (check/quoter_one.rs).
     [Side::Buy, Side::Sell].into_iter().any(|s| {

@@ -16,6 +16,8 @@
 //! Сверяются все пулы, и с крючком тоже: у пула с крючком B/C локальный выход берётся за вычетом измеренного
 //! влияния крючка на сторону (check/hooks_probe.rs); у такого пула сумма сверки — прежняя check.probe_usdt USDT (влияние
 //! крючка измерено на ней, решение 261), у продажи — монеты на эту сумму по цене пула.
+//! Порядок в проходе (задача settle-base-quoter, 29.11.2026) — check/quoter_order.rs: стороны без итога раньше
+//! перепроверки, глубже — раньше; пул, ставший готовым во время полного прохода, сверяется сразу, не после прохода.
 //! Пул сверяется сразу, как только стал достоверным (прочитан при старте, перечитан, принят новым) и циклом ещё не
 //! сверен (check/fresh.rs, сигнал «пул готов»), — не ждёт dex.quoter_check_s (решение 65).
 //! Журнал: первый проход — одна сводка (прошли, исключены, частые причины), когда ни один пул не читается и все
@@ -24,7 +26,7 @@
 //! Решение 273: перед проходом — комиссия и ограничения пулов Solidly с источником из настроек (pools/solidly_refresh.rs).
 //! Кто вызывает: pools/market.rs.
 //! От чего зависит: check/quoter_one.rs (сверка одного пула), check/quoter_side.rs (side_ready), check/fresh.rs,
-//! check/state.rs, check/quoter_tally.rs (сводка), pools/listen.rs (Pools), pools/progress.rs.
+//! check/state.rs, check/quoter_tally.rs (сводка), check/quoter_order.rs (порядок), pools/listen.rs (Pools), pools/progress.rs.
 //! Настройки: dex.quoter_check_s, dex.quoter_max_diff_pct, dex.min_pool_liquidity_usd, check.probe_usdt [bsc_dex],
 //! money.max_per_trade_usd (через check/quoter_amount.rs).
 //!
@@ -32,6 +34,8 @@
 //! research/flow/bsc_dex.md, схема адаптера п. 6.
 
 use std::time::Duration;
+
+use futures_util::FutureExt;
 
 use crate::core::types::PoolRef;
 
@@ -41,6 +45,7 @@ use super::super::settings_wait;
 use super::fresh::Fresh;
 /// Сверка одного пула (check/quoter_one.rs) — прежний путь `quoter_cycle::one` сохранён для вызывающих.
 pub use super::quoter_one::one;
+use super::quoter_order;
 use super::quoter_tally::Tally;
 use super::quoter_verify::HOOK_WAIT;
 use super::recheck::Queue;
@@ -59,8 +64,17 @@ pub async fn run(p: Pools, queue: Queue) {
         // Решение 273: комиссия и ограничения обмена пулов Solidly с источником из настроек — заново (без события).
         super::super::pools::solidly_refresh::refresh(&p).await;
         // Полный проход — раз в dex.quoter_check_s; при старте все пулы и так новые для цикла.
+        // Порядок — check/quoter_order.rs: никогда не сверенные стороны раньше перепроверки, глубже — раньше. Пул, ставший
+        // готовым во время прохода (сигнал «пул готов»), сверяется до следующего пула прохода, а не после всего прохода.
         if full {
-            for r in p.reg.refs() {
+            let mut ready = Box::pin(p.signals.ready.notified());
+            ready.as_mut().enable();
+            for r in quoter_order::order(&p, p.reg.refs()) {
+                if ready.as_mut().now_or_never().is_some() {
+                    ready = Box::pin(p.signals.ready.notified());
+                    ready.as_mut().enable();
+                    due_now(&p, &mut fresh, &mut first).await;
+                }
                 fresh.check(&r, one(&p, &r, &mut first)).await;
             }
         }
@@ -85,11 +99,7 @@ pub async fn run(p: Pools, queue: Queue) {
             refill.as_mut().enable();
             // Повтор по сигналу: ждали крючка — он измерен; сторона без итога стала глубокой (решение 73: иначе она ждала
             // бы полного прохода dex.quoter_check_s).
-            for r in fresh.due(&p, |r| {
-                hook_measured(&p, r) || super::quoter_side::side_ready(&p, r)
-            }) {
-                fresh.check(&r, one(&p, &r, &mut first)).await;
-            }
+            due_now(&p, &mut fresh, &mut first).await;
             if first.is_some() && fresh.settled(&p) {
                 first.take().unwrap_or_default().summary(&p).await;
             }
@@ -126,8 +136,19 @@ pub async fn run(p: Pools, queue: Queue) {
     }
 }
 
+/// Пулы, которые надо сверить сейчас (check/fresh.rs due: ещё не сверенные циклом; ждали крючка — он измерен;
+/// сторона без итога стала глубокой — решение 73), в порядке check/quoter_order.rs. Ошибок нет.
+async fn due_now(p: &Pools, fresh: &mut Fresh, first: &mut Option<Tally>) {
+    let due = fresh.due(p, |r| {
+        hook_measured(p, r) || super::quoter_side::side_ready(p, r)
+    });
+    for r in quoter_order::order(p, due) {
+        fresh.check(&r, one(p, &r, first)).await;
+    }
+}
+
 /// Сверка ждала влияния крючка, а оно уже измерено (успешно или нет). Ошибок нет.
 fn hook_measured(p: &Pools, r: &PoolRef) -> bool {
-    let c = p.checks.pool(r);
+    let c = p.checks.pool_arc(r);
     c.quoter.any_err(|why| why == HOOK_WAIT) && c.hook.is_some()
 }

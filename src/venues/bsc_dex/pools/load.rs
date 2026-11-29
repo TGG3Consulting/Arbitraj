@@ -1140,8 +1140,8 @@ async fn read(
                 Box::pin(load_algebra_integral::canonical(ctx, *a, &hash, fee, super::nami::PLUGIN_FLAGS)).await?
             } else if f.variant.base_plugin_v1() {
                 let hash=super::elfomo::block(ctx,&tag).await?;
-                let fee=Box::pin(super::base_plugin_v1::check(ctx,f,*a,&hash)).await?;
-                Box::pin(load_algebra_integral::canonical(ctx,*a,&hash,fee,super::base_plugin_v1::flags(f.variant))).await?
+                let (fee,flags)=Box::pin(super::base_plugin_v1::checked(ctx,f,*a,&hash)).await?;
+                Box::pin(load_algebra_integral::canonical(ctx,*a,&hash,fee,flags)).await?
             } else if f.proto == Proto::AlgebraIntegral {
                 if f.variant == Variant::QuickswapIntegral {
                     super::quickswap_plugin::check(ctx, f.id, *a, &tag).await?;

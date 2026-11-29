@@ -30,7 +30,7 @@ use super::node::chain_id::same_chain;
 use super::node::rpc;
 use super::node::ws::Conn;
 use super::pools::deploy_block;
-use super::pools::families::{self, Proto};
+use super::pools::families;
 use super::wallet::{balances, signer};
 
 /// Полная проверка. Возвращает: ConnectionCheck (ok — только если все части в порядке). Ошибок нет.
@@ -166,29 +166,31 @@ async fn simulate(ctx: &Ctx) -> Result<String, String> {
     }
 }
 
-/// Доступ к истории состояния для каждого включённого вида пула V4: блок развёртывания менеджера уже найден — код
-/// на этом блоке должен читаться; не найден — поиск (и запись в SQLite). Видов V4 нет — проверка не нужна.
+/// Доступ к истории состояния для каждого включённого вида с историей по блоку развёртывания (pools/deploy_block.rs
+/// origin: V4 — dex.pool_manager, Ekubo — dex.ekubo_core, Aqua — dex.factory; прочим видам истории нет и их адрес
+/// не требуется): блок уже найден — код на нём должен читаться; не найден — поиск (и запись в SQLite).
 /// Возвращает: описание или текст причины (в том числе «нужен архивный узел»).
 async fn history(ctx: &Ctx) -> Result<String, String> {
     let mut parts = Vec::new();
     // История V4 необязательна (решение 58): пулы V4 — из справочника; узел с историей нужен, только если она включена.
     if !ctx.flag("dex.history_scan").unwrap_or(false) {
-        return Ok("не нужна: история V4 не читается (dex.history_scan)".into());
+        return Ok("не нужна: история пулов не читается (dex.history_scan)".into());
     }
-    for f in families::all(ctx).into_iter().filter(|f| {
-        // Slipstream (Topaz v3) — пул отдельным контрактом (как V3), без менеджера и истории V4: исключается наравне
-        // с V2/V3 (его пулы — из справочника, dex.pool_manager ему не нужен).
-        !matches!(
-            f.proto,
-            Proto::V2 | Proto::PancakeV3 | Proto::UniswapV3 | Proto::Slipstream
-        ) && ctx.dex_flag("dex.pool_enabled", f.id).unwrap_or(false)
-    }) {
+    for f in families::all(ctx)
+        .into_iter()
+        .filter(|f| ctx.dex_flag("dex.pool_enabled", f.id).unwrap_or(false))
+    {
+        // Решение арбитра 29.11.2026: адрес истории — своей настройкой вида; у видов без истории — не требуется
+        // (раньше dex.pool_manager требовался у всех, кроме V2/V3/Slipstream, — ложная ошибка у Aqua и прочих).
+        let Some(origin) = deploy_block::origin(f) else {
+            continue;
+        };
         let manager = ctx
-            .dex_addr("dex.pool_manager", f.id)
+            .dex_addr(origin.setting, f.id)
             .map_err(|e| format!("{}: {}", f.title, e.message))?;
         let block = match deploy_block::stored(ctx, f, manager).await {
             Some(b) => {
-                let has = deploy_block::has_code(ctx, manager, b, deploy_block::V4).await;
+                let has = deploy_block::has_code(ctx, manager, b, origin).await;
                 match has.map_err(|e| format!("{}: {}", f.title, e.message))? {
                     true => b,
                     false => {
@@ -196,19 +198,19 @@ async fn history(ctx: &Ctx) -> Result<String, String> {
                         return Err(format!(
                             "{}: {}",
                             f.title,
-                            deploy_block::no_history(b, node, deploy_block::V4)
+                            deploy_block::no_history(b, node, origin)
                         ));
                     }
                 }
             }
-            None => deploy_block::get(ctx, f, manager, deploy_block::V4)
+            None => deploy_block::get(ctx, f, manager, origin)
                 .await
                 .map_err(|e| format!("{}: {}", f.title, e.message))?,
         };
         parts.push(format!("{} — с блока {block}", f.title));
     }
     if parts.is_empty() {
-        return Ok("не нужна: виды пулов V4 выключены".into());
+        return Ok("не нужна: видов с историей (V4, Ekubo, Aqua) не включено".into());
     }
     Ok(format!(
         "узел отдаёт старое состояние; история V4: {}",

@@ -51,6 +51,26 @@ pub const AQUA: Origin<'static> = Origin {
     what: "программ Aqua",
 };
 
+/// История PoolInitialized Ekubo: адрес ядра из dex.ekubo_core (history_ekubo.rs source).
+pub const EKUBO: Origin<'static> = Origin {
+    setting: "dex.ekubo_core",
+    what: "пулов Ekubo",
+};
+
+/// Источник истории вида пула: Aqua — AQUA, Ekubo — EKUBO, V4 — V4; у прочих видов истории по блоку развёртывания
+/// нет — None. Принимает: вид. Ошибок нет.
+pub fn origin(f: &Family) -> Option<Origin<'static>> {
+    if f.variant.aqua() {
+        Some(AQUA)
+    } else if f.proto == super::families::Proto::Ekubo {
+        Some(EKUBO)
+    } else if super::discover::is_v4(f) {
+        Some(V4)
+    } else {
+        None
+    }
+}
+
 /// Ключ записи: вид пула и адрес менеджера. Ошибок нет.
 fn key(f: &Family, manager: Address) -> String {
     format!("{}:{manager:#x}", f.id)

@@ -174,7 +174,15 @@ async fn run(
     let values = [(b + 1, sell.value()), (b + 2, send_amt)];
     let res = simulate::run_valued(ctx, &list, &values, at).await?;
     if let Some((i, r)) = res.iter().enumerate().find(|(_, r)| !r.ok()) {
-        return Ok(Err(format!("шаг {i} пробы откатился: {}", r.why())));
+        let what = match i.checked_sub(b) {
+            Some(0) => ("покупка с UNWRAP", usdt_amount),
+            Some(1) => ("продажа с WRAP", sell_amt),
+            Some(2) => ("нативный перевод", send_amt),
+            _ if i == 0 => ("перевод USDT на кошелёк проб", usdt_amount),
+            _ => ("разрешение", U256::ZERO),
+        };
+        let why = super::native_probe_exec::step_why("через роутер", i, what, &r.why());
+        return Ok(Err(why));
     }
     for i in [b, b + 1] {
         if let Err(why) = emitter::check(ctx, &[e], &res[i].logs).await {

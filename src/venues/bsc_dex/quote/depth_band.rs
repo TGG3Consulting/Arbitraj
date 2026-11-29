@@ -121,7 +121,10 @@ pub fn band_from_units(
 /// раз на подготовку, вместе с их поколениями в ключе глубины), а не by_pair на каждый to_usdt. Перевод — тот же своп
 /// всей суммы через лучший достоверный пул (rate::best_in; смысл решения 73 не меняется). Принимает: как
 /// band_from_units, и пулы встречного токена (None — как band_from_units: встречный USDT или USDT не известен
-/// подготовке; решение 410 (t195) — `Arc` записей реестра, без копий). Ошибки: как у band_from_units.
+/// подготовке; решение 410 (t195) — `Arc` записей реестра, без копий), память выходов пулов курса (`memo`, решение
+/// арбитра 29.11.2026 — rate_memo.rs: итог тот же, свопы — только по изменившимся пулам курса). Ошибки: как у
+/// band_from_units.
+#[allow(clippy::too_many_arguments)]
 pub fn band_from_rate(
     ctx: &Ctx,
     reg: &Registry,
@@ -130,6 +133,7 @@ pub fn band_from_rate(
     usdt_dec: u8,
     units: (U256, U256, bool),
     rate: Option<&super::super::pools::depth_key::Rate>,
+    memo: &mut super::rate_memo::Work,
 ) -> Result<Band, String> {
     let Some(pools) = rate else {
         return band_from_units(ctx, reg, tokens, e, usdt_dec, units);
@@ -142,9 +146,10 @@ pub fn band_from_rate(
         return super::brokerbot_depth::band(ctx, e.usdt, usdt_dec, units, pools.pools.as_slice(), bridge);
     }
     let (buy, sell, full) = units;
-    let to = |a: U256| -> Result<Decimal, String> {
+    // Решение арбитра 29.11.2026 (пункт C): прямой путь — с памятью выходов пулов курса (rate_memo.rs; итог тот же).
+    let mut to = |a: U256| -> Result<Decimal, String> {
         if a.is_zero() && e.family.variant.issuer_shares(){return Ok(Decimal::ZERO);}
-        let direct=rate::best_in(ctx,pools.pools.as_slice(),e.usdt,e.usdt,a);
+        let direct=memo.best(ctx,pools.pools.as_slice(),e.usdt,e.usdt,a);
         let via=pools.bridge.as_ref().and_then(|b|{
             let mid=rate::best_in(ctx,&b.to_wrapped,b.wrapped,e.usdt,a).ok()?;
             rate::best_in(ctx,&b.to_usdt,usdt,b.wrapped,mid).ok()

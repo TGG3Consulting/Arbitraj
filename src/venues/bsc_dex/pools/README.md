@@ -192,6 +192,8 @@ DEX — строки таблицы сопоставления (решение 5
 | `depth_facts.rs` | Пулы для экрана «Монеты»: глубина, вердикт, спит ли, сверка с квотером, tickSpacing (Venue::pool_depths, решение 73); решение 339 (экран): пулы, ни разу не прочитанные (pool_unread.rs), — строками с полем unread, причиной и следующей попыткой |
 | `invalidated.rs` | Событие ядру «пулы монеты недостоверны» без молчаливой потери |
 | `session.rs` | Сессия пачки: приём, события, пробуждение мелких, новые пулы, обрыв |
+| `session_take.rs` | Приём одного сообщения канала сессии (разбор, seen решения 357, on_log) и разбор уже лежащих в канале логов до чтения нового блока (drain_queued; живой бот base_dex 29.11.2026 — события копились минутами) |
+| `session_admit.rs` | Приём новых пулов в идущую сессию: пока они читаются (admit::load), события уже принятых глубоких пулов разбираются сразу, остальное — по порядку после приёма |
 | `session_lanes.rs` | Решение 330: полосы событий глубоких пулов сессии (dex.event_lanes_max) — события одного пула по порядку и по одному, разных пулов — одновременно отдельными задачами; settle (новый блок ждёт полосы своих пулов), drain (всё принятое) |
 | `lanes.rs` | Решение 330: расписание полос (чистая логика): очередь ключа, один выполняющийся на ключ, предел одновременных, порядок готовности |
 | `v2_fixed_fee.rs` | Аудит pools g–o, п. 8: комиссия пары DEX с dex.v2_fee_source = fixed в пипсах (dex.v2_fee_pct × 10000) — WhiteSwap (load.rs), KEWL (kewl.rs rate, quote/router_pricing.rs) вместо зашитых 3000 |
@@ -252,6 +254,7 @@ DEX — строки таблицы сопоставления (решение 5
 | `per_block_balancer.rs` | Ревью 289: все прочитанные пулы Balancer V2 на новом блоке — одной пачкой (load_balancer::calls / decode, частями по dex.load_batch), в реестр и ядру как reload::load_one; пул без неизменяемого в памяти — обычным путём |
 | `load_metric.rs` | Состояние пула Metric OMM на блоке (решение 285): getImmutables (token0 пула), getSellAndBuyPrices (пригодна ли цена провайдера) → OraclePmm с лесенкой |
 | `load_metric_ladder.rs` | Лесенка ответов пула Metric через виртуальный квотер quoteMetric (решение 285; суммы dex.pmm_ladder_usd — у пар с USDT, при dex.pmm_ladder_counter = да и не с USDT, решение 306: суммы — ladder_counter.rs amounts); общий проход read_with — и для iZiSwap (quoteIzi, решение 286) |
+| `ladder_refine.rs` | Уплотнение лесенки ответов пула (Metric, iZiSwap, Biswap V3 — все сети): середины отрезков, где интерполяция расходится с ответом пула больше dex.quoter_max_diff_pct, — новые точки (не больше dex.pmm_ladder_refine_points на сторону за чтение) |
 | `load_izi.rs` | Состояние пула iZiSwap / Biswap V3 на блоке (решение 286): tokenX, tokenY, state() (sqrtPrice_96) и лесенка ответов пула через quoteIzi; ядро OraclePmm, pool_token0 = tokenX |
 | `load_stable_u.rs` | Состояние пула PancakeSwap / Lista StableSwap на блоке (у Lista — A по рампе на время блока, проверка цены, пауза) |
 | `load_inf_stable.rs` | Состояние пула Infinity Stable у крючка одним Multicall3: N_COINS, coins, balances, stored_rates (внешние курсы), A_precise, fee, offpeg_fee_multiplier, pool_manager (сверка с dex.pool_manager); откат stored_rates — пул стоит |
@@ -388,6 +391,7 @@ Ekubo (решение 447, вид `ekubo`; EkuboProtocol/evm-contracts@61d09daa 
 | `aero_cl.rs` | Aero Slipstream V3 (вариант SlipstreamAero вида slipstream): крючок пула = dex.cl_swap_hook, правило MEV-налога крючка, комиссия — fee() пула на блоке |
 | `aero_first_fee.rs` | Решение 470 (T470-01): порт первой комиссии нового блока крючка DynamicSwapFeeHook (_getFirstSwapFee, _getDynamicFee — TWAP-тик на время блока + δ), худшая за δ = 0…N — без узла |
 | `aero_cl_head.rs` | Решение 470 (T470-01, T470-07): комиссия пулов Aero Slipstream V3 пачкой (два прохода: fee(), slot0, конфиг крючка, tickSpacingToFee; наблюдения и observe на каждое δ) — наибольшая из fee() и первой комиссии следующего блока |
+| `per_block_integral.rs` | Лёгкое чтение каждым блоком Algebra Integral по событиям (основной вид, Hydrex): только комиссия следующего обмена (globalState + fee() одной пачкой; DYNAMIC_FEE — fee() плагина меняется со временем без события) |
 | `per_block_aero.rs` | Решение 470 (T470-07): лёгкое чтение каждым блоком — только комиссия крючка (+ MEV-налог) в запись реестра; состояние пула — по событиям |
 | `aero_fee_seen.rs` | Ревью t240: комиссия Aero Slipstream V3 из чтения старого блока не перетирает комиссию более нового (память блок → комиссия по пулу) |
 | `abi_wombat.rs` | Решение 484: ABI пула Wombat Exchange и активов (геттеры, quotePotentialSwap, swap, события), слоты хранилища — реализация EIP-1967 и _pausedAssets (слот 201, storageLayout Sourcify) |

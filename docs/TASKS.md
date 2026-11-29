@@ -78,9 +78,9 @@
      значение network); Bitget — withdrawal-records с orderId старше venue.history_window_s (найдётся ли);
      Poloniex — /wallets/activity депозита USDC Base (currency = USDCBASE?).
   4. Ядро (вне зоны адаптеров): resolve_withdraw XT теперь отдаёт WithdrawRejected для найденного FAIL/CANCEL —
-     core/settlement_withdrawal.rs в ветке resolve должен архивировать попытку (refused) по такому отказу; проверка
-     адреса до покупки на ноге Fund (вывод USDC с биржи) ядром не вызывается — нужен вызов check_withdraw_destination
-     по USDC и сети биржи до конверсии USDT → USDC; Poloniex — обратная пара USDT_USDC (только котировка USDT в
+     core/settlement_withdrawal.rs в ветке resolve должен архивировать попытку (refused) по такому отказу (нога Fund —
+     адрес USDC до конверсии — ядро уже вызывает, e087dcaba fund_destination: адаптерам HTX/Binance подходит та же
+     функция по монете и сети); Poloniex — обратная пара USDT_USDC (только котировка USDT в
      symbols_parse.rs:38; ядру — book_key обратной пары и сторона ордера BUY вместо SELL с пересчётом количества).
 
 - **Аудит settle-pools-fix4 (28.11.2026, ветка claude/settle-pools-fix4) — три вопроса, код не менялся.**

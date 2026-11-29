@@ -92,6 +92,10 @@ pub async fn on_head(p: &Pools, pools: &[(Found, String)], block: u64) -> Result
                 let done = p.reg.update(r, |x| set(x, new, stamp(&e), was));
                 if clock && matches!(done, Some(Some(_))) {
                     p.holds.clock_back(r);
+                    // Аудит f9c83908 (п. 6): достоверность вернулась (была снята отметкой Clock) — «пул готов».
+                    if !e.valid && was == Some(true) {
+                        p.signals.restored(Some(false), true);
+                    }
                 }
                 if let Some(Some(Some(pool))) = done {
                     super::emit_pool::emit(p, pool)?;

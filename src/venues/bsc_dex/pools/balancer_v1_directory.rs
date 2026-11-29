@@ -1,5 +1,7 @@
 //! BFactory's only CREATE is new BPool(). The contract nonce enumerates them all.
 //! Persist finalized registry pages, revisit mutable token sets, and expose the live tail.
+//! За проход дочитывается не больше dex.load_batch номеров; остаток — Extra.behind и заметка, factory_scan.rs
+//! повторяет проход через dex.verify_retry_s, пока реестр не догнан.
 use super::{
     balancer_v1::{self as b, IBPool},
     families::{self, Family},
@@ -127,6 +129,18 @@ async fn family(
             .map(|k| mutable[(k + directory.mutable_cursor) % mutable.len()])
             .collect()
     };
+    // Не догнал: номеров фабрики до finalized больше, чем дочитано за проход (width = dex.load_batch) — признак
+    // «не догнал» и повтор прохода через dex.verify_retry_s (factory_scan.rs).
+    let behind = (final_nonce - begin) as usize - fresh.len();
+    if behind > 0 {
+        extra.behind += behind;
+        extra.notes.push(format!(
+            "{}: реестр BFactory не догнан — дочитано {} из {} номеров, осталось {behind}; повтор через dex.verify_retry_s",
+            f.title,
+            fresh.len(),
+            final_nonce - begin
+        ));
+    }
     let mut changes = fresh.clone();
     changes.extend(revisit.iter().map(|&i| directory.pools[i].pool));
     if !changes.is_empty() {

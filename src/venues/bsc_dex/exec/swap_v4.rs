@@ -11,6 +11,7 @@
 //! Uniswap — v4-periphery 0c4e5bd3 V4Router.sol#L67-L74, #L86).
 //! Кто вызывает: exec/plan.rs, exec/universal.rs.
 //! От чего зависит: exec/ur.rs (Format), pools/key.rs, pools/registry.rs.
+//! Пул обычного Uniswap V4 с нативной currency0 — отказ NoRoute (pools/v4_native.rs refusal).
 //! Настройки: нет.
 //!
 //! Infinity: действия CL_SWAP_EXACT_IN_SINGLE 0x06, BIN_SWAP_EXACT_IN_SINGLE 0x1c, SETTLE_ALL 0x0c, TAKE_ALL 0x0f —
@@ -68,6 +69,11 @@ pub fn command(
                 e.family.title
             ),
         ));
+    }
+    // Пул Uniswap V4 с нативной currency0 (pools/v4_native.rs): SETTLE_ALL / TAKE_ALL ниже — по токену пары (обёртке),
+    // а пул рассчитывается нативной валютой — команда не строится (до отправки — refusal в exec/solidly_gate.rs reason).
+    if let Some(why) = super::super::pools::v4_native::refusal(e) {
+        return Err(ctx.err(ErrorCode::NoRoute, why));
     }
     let (tin, tout, amount_in, min_out) = (o.token_in, o.token_out, o.amount_in, o.min_out);
     let key = e

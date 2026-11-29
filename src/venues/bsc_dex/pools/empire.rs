@@ -66,7 +66,7 @@ pub(super) async fn read(
         super::solidly_classic_factory::plain(ctx, factory, f_hash, at),
         batch::read(ctx, ops)
     )?;
-    if ctx.chain_id() != Some(1)
+    if !super::kind_chain::listed(ctx, &["empire_v2", "empire_nominal", "empire_module"])
         || tokens.0 >= tokens.1
         || batch::decode(&listed, lookup)? != pool
         || batch::decode(&creator, owner)? != factory

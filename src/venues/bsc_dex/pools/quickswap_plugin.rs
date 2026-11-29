@@ -80,7 +80,7 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &str) -> GatewayResu
         at(ctx, registry, selected, &canonical),
         at(ctx, beacon, IQuickPlugin::implementationCall {}, &canonical)
     )?;
-    if ctx.chain_id() != Some(8453) || active != registry || plugin != listed || actual != expected
+    if !super::kind_chain::listed(ctx, &["algebra_integral_quickswap"]) || active != registry || plugin != listed || actual != expected
     {
         return Err(ctx.err(
             ErrorCode::InvalidAddress,

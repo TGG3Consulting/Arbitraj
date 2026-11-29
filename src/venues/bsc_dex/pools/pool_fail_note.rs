@@ -92,9 +92,8 @@ pub async fn note<R: Reason + ?Sized>(
     if is_link(code) {
         if p.reg.fails().node_down() {
             let c = code.map(|c| format!("{c:?}")).unwrap_or_default();
-            let node = super::net_name::node(&p.ctx);
             let msg = format!(
-                "{node} не отвечает или ограничил запросы ({c}): {} — пулы, которые не прочитались, недостоверны \
+                "узел BSC не отвечает или ограничил запросы ({c}): {} — пулы, которые не прочитались, недостоверны \
                  и читаются снова не раньше чем через {b} мс (пауза не растёт: это сбой узла, а не пула); сессии пачек \
                  не рвутся (решение 339). Первый пул: {title} {ticker} ({})",
                 why.text(),

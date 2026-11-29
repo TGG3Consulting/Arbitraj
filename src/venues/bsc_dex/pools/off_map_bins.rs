@@ -19,8 +19,8 @@
 //! dex.bin_depth_usd (или прочитана до конца) — повтора нет, пока обмены или выводы не съедят больше
 //! (100 − dex.bin_reread_left_pct)% прочитанного в эту сторону; после полного перечитывания на блоке остальные события
 //! этого блока уже учтены (registry.rs has_applied) — не чаще раза на блок на пул.
-//! Не применяется (Keep — как до решения 332): настройка не задана у этой DEX; dex.bin_depth_usd не задана; у пары LB
-//! нет встречного токена записи (загрузчик тогда читает все бины — полоса до конца пула). Не считается (Unknown — не
+//! Не применяется (Keep — как до решения 332): настройка не задана у этой DEX; dex.bin_depth_usd не задана; у пары
+//! Infinity Bin или LB нет встречного токена записи (загрузчик тогда читает все бины — полоса до конца пула). Не считается (Unknown — не
 //! перечитывается, Warn): decimals встречного токена ещё не известны; стоимость бина не считается (usdt_value).
 //! Ревью 332: (Н2) проверка не считается (decimals встречного токена неизвестны, стоимость бина не считается) — не молча:
 //! Warn dex.pool; (Н7) Info о перечитывании — обе не чаще раза в log.bin_reread_interval_s на пул
@@ -58,7 +58,7 @@ pub const SETTING: &str = "dex.bin_reread_left_pct";
 /// Итог проверки (verdict).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Verdict {
-    /// Не перечитывать: прочитано достаточно, вид не из бинов, настройка не задана, у пары LB нет встречного токена.
+    /// Не перечитывать: прочитано достаточно, вид не из бинов, настройка не задана, у пары нет встречного токена.
     Keep,
     /// Перечитать пул целиком.
     Reread,
@@ -126,8 +126,14 @@ pub fn verdict(ctx: &Ctx, e: &Entry, usdt_decimals: Option<u8>) -> Verdict {
         return Verdict::Keep;
     };
     let (active, usdt_is_y) = match &e.pool.state {
-        // Infinity Bin — как load.rs (ветка PoolKind::Bin): USDT — Y, если он token1 записи.
-        PoolState::Bin { active_id, .. } => (*active_id, e.usdt == e.pool.token1),
+        // Infinity Bin — как load.rs (ветка PoolKind::Bin): USDT — Y, если он token1 записи; встречного токена нет в
+        // паре — загрузчик читает все бины (Depth = None), оценки нет.
+        PoolState::Bin { active_id, .. } => {
+            if e.usdt != e.pool.token0 && e.usdt != e.pool.token1 {
+                return Verdict::Keep;
+            }
+            (*active_id, e.usdt == e.pool.token1)
+        }
         // LB — как load_lb.rs: X/Y по порядку создателя пула; без USDT в паре полоса — до конца пула.
         PoolState::LbBin(d) => {
             let (x, y) = if d.x_is_token0 {

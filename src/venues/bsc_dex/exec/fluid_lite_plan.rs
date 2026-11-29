@@ -13,10 +13,19 @@ use crate::{
 };
 use alloy_primitives::{Address, U256};
 use serde_json::Value;
+/// Общий отказ без имени проверки (fluid_plan_build.rs). Возвращает: NoRoute.
 pub(super) fn bad(ctx: &Ctx) -> crate::gateway::errors::GatewayError {
+    failed(ctx, "модуль, предел суммы или регистрация рынка")
+}
+/// Отказ с именем непрошедшей проверки и, где есть, «ожидалось / получено». Принимает: окружение, текст проверки.
+/// Возвращает: NoRoute «Fluid DEX Lite: не подтверждено — …».
+pub(super) fn failed(
+    ctx: &Ctx,
+    why: impl std::fmt::Display,
+) -> crate::gateway::errors::GatewayError {
     ctx.err(
         ErrorCode::NoRoute,
-        "Fluid DEX Lite: не подтверждены модуль, предел суммы или регистрация рынка",
+        format!("Fluid DEX Lite: не подтверждено — {why}"),
     )
 }
 pub(crate) fn terms(
@@ -25,16 +34,23 @@ pub(crate) fn terms(
     target: Address,
     desired: Option<U256>,
 ) -> GatewayResult<Terms> {
-    let s = lite::shape(e).ok_or_else(|| bad(ctx))?;
+    let s = lite::shape(e).ok_or_else(|| failed(ctx, "запись пула не Fluid DEX Lite (shape)"))?;
     let pins = direct_module::configured(ctx, e.family.id)?;
     let Some(module_hash) = pins.first() else {
-        return Err(bad(ctx));
+        return Err(failed(ctx, "dex.module_runtime_hashes пуст"));
     };
-    if target.is_zero()
-        || target != ctx.dex_addr("dex.router", e.family.id)?
-        || desired == Some(U256::ZERO)
-    {
-        return Err(bad(ctx));
+    if target.is_zero() {
+        return Err(failed(ctx, "нулевой адрес модуля"));
+    }
+    let router = ctx.dex_addr("dex.router", e.family.id)?;
+    if target != router {
+        return Err(failed(
+            ctx,
+            format!("модуль: ожидалось {router} (dex.router), получено {target}"),
+        ));
+    }
+    if desired == Some(U256::ZERO) {
+        return Err(failed(ctx, "желаемый выход 0"));
     }
     Ok(Terms {
         market: s.market,
@@ -63,15 +79,49 @@ pub(crate) async fn check_module(
             at,
             target,
             IWallet::resolveCall {
-                id: t.market.id().ok_or_else(|| bad(ctx))?
+                id: t
+                    .market
+                    .id()
+                    .ok_or_else(|| failed(ctx, "id рынка не считается"))?
             }
         )
     )?;
-    if (dex, wrapped, hash) != (r.core, t.wrapped, r.hash)
-        || (market.token0, market.token1, market.salt)
-            != (t.market.token0, t.market.token1, t.market.salt)
+    if dex != r.core {
+        return Err(failed(
+            ctx,
+            format!("модуль dex(): ожидалось {}, получено {dex}", r.core),
+        ));
+    }
+    if wrapped != t.wrapped {
+        return Err(failed(
+            ctx,
+            format!(
+                "модуль wrapped(): ожидалось {}, получено {wrapped}",
+                t.wrapped
+            ),
+        ));
+    }
+    if hash != r.hash {
+        return Err(failed(
+            ctx,
+            format!("модуль venueHash(): ожидалось {}, получено {hash}", r.hash),
+        ));
+    }
+    if (market.token0, market.token1, market.salt)
+        != (t.market.token0, t.market.token1, t.market.salt)
     {
-        return Err(bad(ctx));
+        return Err(failed(
+            ctx,
+            format!(
+                "модуль resolve(): ожидалось {}/{} соль {}, получено {}/{} соль {}",
+                t.market.token0,
+                t.market.token1,
+                t.market.salt,
+                market.token0,
+                market.token1,
+                market.salt
+            ),
+        ));
     }
     Ok(Terms { module_hash, ..t })
 }
@@ -83,7 +133,7 @@ pub(crate) async fn graph(ctx: &Ctx, e: &Entry, input: Address, at: &Value) -> G
         .tokens(t.wrapped)
         .is_some_and(|v| v.contains(&input))
     {
-        return Err(bad(ctx));
+        return Err(failed(ctx, format!("вход {input} не из токенов рынка")));
     }
     check_module(ctx, e, t, at).await?;
     Ok(())
@@ -99,7 +149,7 @@ pub(in crate::venues::bsc_dex) fn probe(
     let terms = terms(ctx, e, target, None)?;
     let end = U256::from(
         now.checked_add(ctx.int("dex.deadline_s")?)
-            .ok_or_else(|| bad(ctx))?,
+            .ok_or_else(|| failed(ctx, "срок: переполнение время + dex.deadline_s"))?,
     );
     let wire = sim::Order {
         payer,
@@ -124,14 +174,19 @@ pub(crate) async fn hop_terms(
     path: Vec<Address>,
     at: &Value,
 ) -> GatewayResult<(Terms, super::fluid_lite_hop::Route)> {
-    let first = *entries.first().ok_or_else(|| bad(ctx))?;
+    let first = *entries
+        .first()
+        .ok_or_else(|| failed(ctx, "маршрут без пулов"))?;
     let seed = terms(ctx, first, target, None)?;
     let (base, version) = tokio::try_join!(
         check_module(ctx, first, seed, at),
         canonical(ctx, at, target, IWallet::hopVersionCall {})
     )?;
     if version != U256::ONE {
-        return Err(bad(ctx));
+        return Err(failed(
+            ctx,
+            format!("модуль hopVersion(): ожидалось 1, получено {version}"),
+        ));
     }
     let mut markets = vec![base.market];
     for &e in &entries[1..] {
@@ -139,13 +194,20 @@ pub(crate) async fn hop_terms(
             .filter(|s| {
                 e.family.id == first.family.id && s.dex == base.dex && s.wrapped == base.wrapped
             })
-            .ok_or_else(|| bad(ctx))?;
+            .ok_or_else(|| {
+                failed(
+                    ctx,
+                    "пул маршрута — другая DEX, другой Fluid DEX или другая обёртка",
+                )
+            })?;
         if !markets.contains(&state.market) {
             lite::check(ctx, e, at).await?;
         }
         markets.push(state.market);
     }
     let route = super::fluid_lite_hop::Route { markets, path };
-    route.physical(base.wrapped).ok_or_else(|| bad(ctx))?;
+    route
+        .physical(base.wrapped)
+        .ok_or_else(|| failed(ctx, "путь маршрута не сходится с рынками"))?;
     Ok((base, route))
 }

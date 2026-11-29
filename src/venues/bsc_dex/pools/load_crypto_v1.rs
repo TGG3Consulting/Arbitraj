@@ -16,7 +16,7 @@
 //! От чего зависит: ctx.rs, node/call.rs, node/multicall.rs, tokens.rs, abi_crypto.rs, abi_crypto_v1.rs, load_lb.rs
 //! (время блока Multicall3), load_smardex.rs (время блока без Multicall3), families.rs, per_block_crypto.rs
 //! (takes_native, решение 455).
-//! Настройки: dex.multicall3 [bsc_dex] (как load_crypto.rs); dex.native_wrapped (решение 455).
+//! Настройки: dex.multicall3 [площадка DEX] (как load_crypto.rs); dex.native_wrapped (решение 455).
 
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, Bytes, U256};

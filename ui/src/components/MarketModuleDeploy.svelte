@@ -47,6 +47,10 @@
     balancer_v1:{file:'balancer-v1-ethereum',key:'balancer-v1-create:1',name:'BalancerV1Adapter в Ethereum',load:()=>import('../assets/balancer-v1-ethereum.json')},
     rubicon_classic:{file:'rubicon-classic-base',key:'rubicon-classic-create:8453',name:'RubiconClassicWallet на Base'},
   };
+  // MemeboxAdapter (contracts/MemeboxAdapter.sol) — только Base: фабрика Memebox и принятая запись есть только там.
+  const memeboxByChain = {
+    '8453':{file:'memebox-base',key:'memebox-create:8453',name:'MemeboxAdapter на Base',load:()=>import('../assets/memebox-base.json')},
+  };
   const carbonByChain = {
     '1':{file:'carbon-ethereum',key:'carbon-create:1',name:'CarbonWallet в Ethereum',load:()=>import('../assets/carbon-ethereum.json')},
     '8453':{file:'alien-carbon-base',key:'carbon-create:8453',name:'CarbonWallet на Base',load:()=>import('../assets/alien-carbon-base.json')},
@@ -65,7 +69,8 @@
     : ['stabull','stabull_module'].includes(kind)
       ? stabullByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])]
       : kind==='aqua_swapvm' ? aquaByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])]
-      : kind==='carbon_v1' ? carbonByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])] : deployments[kind]);
+      : kind==='carbon_v1' ? carbonByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])]
+      : ['memebox','memebox_v5'].includes(kind) ? memeboxByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])] : deployments[kind]);
   const recoverable = $derived(!!deployment?.load);
   const file = $derived(deployment?.file);
   let manifest = $state(null), estimateSeen = $state(null), pending = $state(null), txHash = $state('');
@@ -224,10 +229,12 @@
     await reconcile(action,original,async()=>{
       await loadPlan(action.settings,plan);
       await action.install(address,setValue);
+      // Memebox: квотер и исполнение работают только у вида memebox_v5 (pools/direct_module.rs verify_factory).
+      if (kind === 'memebox') await setValue('dex.kind',{kind:'Dex',id},'memebox_v5','memebox');
       action.save(null);
       if (!action.active()) return;
       refreshPending(action);
-      result=/^eulerswap_v[12]$/.test(kind) ? 'Адрес сохранён. Для защищённых обменов выберите '+kind+'_module и сохраните настройки DEX.' : kind === 'stabull' ? 'Адрес сохранён. Для защищённых обменов выберите вид stabull_module и сохраните настройки DEX.' : 'Подтверждённый адрес сохранён в '+target+'.';
+      result=kind === 'memebox' ? 'Адрес сохранён в dex.router, вид DEX переключён на memebox_v5.' : /^eulerswap_v[12]$/.test(kind) ? 'Адрес сохранён. Для защищённых обменов выберите '+kind+'_module и сохраните настройки DEX.' : kind === 'stabull' ? 'Адрес сохранён. Для защищённых обменов выберите вид stabull_module и сохраните настройки DEX.' : 'Подтверждённый адрес сохранён в '+target+'.';
     });
   }
 
@@ -244,6 +251,8 @@
       <p>Фабрика <code>{manifest.factory}</code>, официальный Router <code>{manifest.router}</code>. После подтверждения адрес кошелька будет сохранён в <code>dex.v3_wallet_module</code>.</p>
     {:else if kind === 'registered_uni_v3'}
       <p>Фабрика Base <code>{manifest.factory}</code>. Подтверждённый адрес будет сохранён в <code>dex.v3_wallet_module</code>.</p>
+    {:else if ['memebox','memebox_v5'].includes(kind)}
+      <p>Фабрика Memebox на Base <code>{manifest.factory}</code>. Конструктор принимает этот адрес, перевод ETH — 0. После финализации и проверки кода адрес сохраняется в <code>dex.router</code>, вид DEX — <code>memebox_v5</code>.</p>
     {:else if kind === 'empire_module'}
       <p>Фабрика Ethereum <code>{manifest.factory}</code>. При создании кошелёк отправляет 0 ETH.</p>
     {:else if kind === 'angstrom_l1'}

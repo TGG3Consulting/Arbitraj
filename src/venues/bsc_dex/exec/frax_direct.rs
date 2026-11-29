@@ -70,7 +70,12 @@ pub(in crate::venues::bsc_dex) async fn probe(
         o.min_out,
         &[o.token_in, o.token_out],
         wallet,
-        U256::from(now + ctx.int("dex.deadline_s")?),
+        U256::from(now.checked_add(ctx.int("dex.deadline_s")?).ok_or_else(|| {
+            ctx.err(
+                ErrorCode::NoRoute,
+                "Fraxswap: срок — переполнение время блока + dex.deadline_s",
+            )
+        })?),
     );
     Ok((
         approve::fork_all(ctx, o.token_in, router, o.amount_in)?,

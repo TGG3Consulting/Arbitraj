@@ -22,10 +22,19 @@ use crate::{
 };
 use alloy_primitives::{Address, B256, Bytes, U256};
 use serde_json::Value;
+/// Общий отказ без имени проверки (вызывающие вне файла и motoswap_path_wire.rs). Возвращает: NoRoute.
 pub(crate) fn bad(ctx: &Ctx) -> crate::gateway::errors::GatewayError {
+    failed(ctx, "маршрут или форма оплаты")
+}
+/// Отказ с именем непрошедшей проверки и, где есть, «ожидалось / получено». Принимает: окружение, текст проверки.
+/// Возвращает: NoRoute «Motoswap: не подтверждено — …».
+pub(crate) fn failed(
+    ctx: &Ctx,
+    why: impl std::fmt::Display,
+) -> crate::gateway::errors::GatewayError {
     ctx.err(
         ErrorCode::NoRoute,
-        "Motoswap: не подтверждены маршрут или форма оплаты",
+        format!("Motoswap: не подтверждено — {why}"),
     )
 }
 pub(crate) fn shape(e: &Entry) -> Option<Address> {
@@ -53,17 +62,27 @@ pub(crate) async fn terms(
     at: Option<&Value>,
 ) -> GatewayResult<Terms> {
     let id = e.family.id;
-    let pool = shape(e).ok_or_else(|| bad(ctx))?;
-    if ![e.pool.token0, e.pool.token1].contains(&input) || target.is_zero() {
-        return Err(bad(ctx));
+    let pool = shape(e).ok_or_else(|| failed(ctx, "запись пула не Motoswap (shape)"))?;
+    if ![e.pool.token0, e.pool.token1].contains(&input) {
+        return Err(failed(ctx, format!("вход {input} не из токенов пула")));
+    }
+    if target.is_zero() {
+        return Err(failed(ctx, "нулевой адрес цели"));
     }
     let (fee, core, fee_code) = motoswap::routing(ctx, id)?;
-    if fee != ctx.dex_addr("dex.quoter", id)? {
-        return Err(bad(ctx));
+    let quoter = ctx.dex_addr("dex.quoter", id)?;
+    if fee != quoter {
+        return Err(failed(
+            ctx,
+            format!("FeeRouter: ожидалось {quoter} (dex.quoter), получено {fee}"),
+        ));
     }
     let module_hash = if target == fee {
         if !exact_wallet_tokens::eligible_input(ctx, id, input) {
-            return Err(bad(ctx));
+            return Err(failed(
+                ctx,
+                format!("вход {input} не допущен к точной оплате кошельком"),
+            ));
         }
         if let Some(at) = at {
             tokio::try_join!(
@@ -71,12 +90,16 @@ pub(crate) async fn terms(
                 exact_wallet_tokens::check_input(ctx, id, input, at)
             )?;
         } else if !matches!(&e.pool.state,PoolState::Motoswap(s) if s.fee_router_frozen) {
-            return Err(bad(ctx));
+            return Err(failed(ctx, "FeeRouter не заморожен (запись пула)"));
         }
         None
     } else {
-        if Some(target) != graph_target(ctx, e).map(|(_, a)| a) {
-            return Err(bad(ctx));
+        let module = graph_target(ctx, e).map(|(_, a)| a);
+        if Some(target) != module {
+            return Err(failed(
+                ctx,
+                format!("цель: ожидалось {module:?} (dex.router), получено {target}"),
+            ));
         }
         let hash = if let Some(at) = at {
             let (hash, factory, router) = tokio::try_join!(
@@ -84,14 +107,24 @@ pub(crate) async fn terms(
                 canonical(ctx, at, target, IModule::factoryCall {}),
                 canonical(ctx, at, target, IModule::routerCall {})
             )?;
-            if factory != ctx.dex_addr("dex.factory", id)? || router != fee {
-                return Err(bad(ctx));
+            let want = ctx.dex_addr("dex.factory", id)?;
+            if factory != want {
+                return Err(failed(
+                    ctx,
+                    format!("модуль factory(): ожидалось {want} (dex.factory), получено {factory}"),
+                ));
+            }
+            if router != fee {
+                return Err(failed(
+                    ctx,
+                    format!("модуль router(): ожидалось {fee} (FeeRouter), получено {router}"),
+                ));
             }
             hash
         } else {
             *direct_module::configured(ctx, id)?
                 .first()
-                .ok_or_else(|| bad(ctx))?
+                .ok_or_else(|| failed(ctx, "dex.module_runtime_hashes пуст"))?
         };
         Some(hash)
     };
@@ -112,13 +145,13 @@ pub(super) async fn plan(
     selected: Option<Address>,
 ) -> GatewayResult<Plan> {
     if !s.from_wallet || !s.to_wallet {
-        return Err(bad(ctx));
+        return Err(failed(ctx, "шаг не из кошелька в кошелёк"));
     }
     let generation = ctx.settings.generation();
     let head = white_state::head(ctx, &format!("{height:#x}")).await?;
     let at = head.selector();
     let e = &s.entry;
-    let target = selected.ok_or_else(|| bad(ctx))?;
+    let target = selected.ok_or_else(|| failed(ctx, "способ исполнения не выбран"))?;
     let order = &s.order;
     let (t, _) = tokio::try_join!(
         terms(ctx, e, order.token_in, target, Some(&at)),
@@ -149,7 +182,7 @@ pub(crate) fn probe(
     now: u64,
 ) -> GatewayResult<(Vec<approve::Approval>, Address, Bytes)> {
     let (fee, core, fee_code) = motoswap::routing(ctx, e.family.id)?;
-    let pool = shape(e).ok_or_else(|| bad(ctx))?;
+    let pool = shape(e).ok_or_else(|| failed(ctx, "запись пула не Motoswap (shape)"))?;
     let (target, module_hash) = if let Some((_, target)) = graph_target(ctx, e) {
         (
             target,
@@ -162,7 +195,10 @@ pub(crate) fn probe(
     {
         (fee, None)
     } else {
-        return Err(bad(ctx));
+        return Err(failed(
+            ctx,
+            "нет ни модуля (dex.router и dex.module_runtime_hashes), ни замороженного FeeRouter с допущенным входом",
+        ));
     };
     let t = Terms {
         pool,
@@ -185,7 +221,7 @@ pub(crate) fn probe(
         o.min_out,
         U256::from(
             now.checked_add(ctx.int("dex.deadline_s")?)
-                .ok_or_else(|| bad(ctx))?,
+                .ok_or_else(|| failed(ctx, "срок: переполнение время + dex.deadline_s"))?,
         ),
     );
     Ok((

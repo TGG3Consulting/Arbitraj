@@ -5,9 +5,27 @@ use crate::{
     settings::cycle_cash::{self, Profile},
 };
 use alloy_primitives::Address;
+/// Профиль мостового USDT (dex_dex.bridged_usdt) площадки. Решение 28.11.2026 (DECISIONS): профиль — только для
+/// мостового USDT; монета расчёта сети (tokens.usdt — dex.settlement_contract, например USDC Base) — касса цикла без
+/// профиля (курс базовой = 1, как на BSC; cycle_cost.rs rates). Профиль на её адрес — NotConfigured с подсказкой.
+/// Возвращает: профиль или None. Ошибки: NotConfigured (профиль не по формату или на монету расчёта).
 pub(super) fn configured(q: &Quoting) -> GatewayResult<Option<Profile>> {
-    cycle_cash::read(&q.ctx.settings, q.ctx.place.id)
-        .map_err(|why| q.ctx.err(ErrorCode::NotConfigured, why))
+    let p = cycle_cash::read(&q.ctx.settings, q.ctx.place.id)
+        .map_err(|why| q.ctx.err(ErrorCode::NotConfigured, why))?;
+    if let Some(p) = p
+        && q.tokens.usdt(&q.ctx).ok() == Some(p.token)
+    {
+        return Err(q.ctx.err(
+            ErrorCode::NotConfigured,
+            format!(
+                "{}: {:#x} — монета расчёта площадки (dex.settlement_contract): она касса цикла без профиля — \
+                 добавьте её в dex_dex.base_tokens, а dex_dex.bridged_usdt очистите",
+                cycle_cash::KEY,
+                p.token
+            ),
+        ));
+    }
+    Ok(p)
 }
 pub(super) async fn checked(q: &Quoting, base: Address) -> GatewayResult<Option<Address>> {
     let ctx = &q.ctx;

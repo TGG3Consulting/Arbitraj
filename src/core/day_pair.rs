@@ -4,9 +4,9 @@
 //! и дневного лимита убытка: площадка × тип направления. Правило — то же, что у настроек денег решения 242
 //! (core/venue_dir.rs rule; одна функция): биржа → DEX — биржа · cex_dex; DEX → биржа — биржа · dex_cex; биржа → биржа —
 //! биржа ПОКУПКИ · cex_cex (Тигран: «лимит распространяется только на биржу в момент покупки, в обратную сторону он не
-//! считается»); DEX ↔ DEX — пара своей сети (аудит Base/Ethereum 28.11.2026, core/day_pair_cycle.rs): «dex_dex» у сети по
-//! умолчанию (как раньше), «dex_dex:<сеть>» у другой. id пары биржи — как id области настроек VenueDir
-//! (settings/venue_dir.rs id: «bingx:cex_dex»). Площадка без записи в реестре шлюза (вид неизвестен)
+//! считается»); DEX ↔ DEX — «dex_dex». Аудит Base/Ethereum 28.11.2026 (core/day_pair_cycle.rs): у направления с площадкой
+//! DEX другой сети — пара с сетью («bingx:dex_cex@base», «dex_dex@base»), у сети по умолчанию — как раньше. id пары без
+//! сети — как id области настроек VenueDir (settings/venue_dir.rs id: «bingx:cex_dex»). Площадка без записи в реестре шлюза (вид неизвестен)
 //! считается биржей (как раньше в учёте дня).
 //! Лимит пары — risk.max_daily_loss_usd: значение пары → значение площадки → вся система (порядок решения 242,
 //! Store::decimal_dir). Площадка второго шага — биржа пары; у «DEX ↔ DEX» — площадка DEX сети пары
@@ -15,7 +15,7 @@
 //! daily_commit.rs, day_roll.rs, risk.rs, risk_ready.rs, commands.rs, commands_control.rs, notify (меню),
 //! report (rows_text.rs, cap_limits.rs).
 //! От чего зависит: core/venue_dir.rs (rule), settings/venue_dir.rs (id, разбор), daily_venue.rs (is_dex),
-//! notify/human.rs (имя площадки), day_pair_cycle.rs (пары циклов по сетям).
+//! notify/human.rs (имя площадки), day_pair_cycle.rs (сеть в id пары).
 //! Настройки: risk.max_daily_loss_usd (max, is_set).
 
 use rust_decimal::Decimal;
@@ -47,26 +47,30 @@ pub fn of_kinds(d: &Direction, dex: impl Fn(&str) -> bool) -> String {
         .map_or_else(String::new, |vd| id(vd.venue, vd.kind))
 }
 
-/// Пара направления по видам площадок реестра шлюза; у циклов — пара сети их площадки DEX (day_pair_cycle::id_of).
-/// Принимает: ядро, направление. Ошибок нет.
+/// Пара направления по видам площадок реестра шлюза; у направления с площадкой DEX другой сети — с сетью
+/// («mexc:dex_cex@base», «dex_dex@base»; day_pair_cycle.rs). Принимает: ядро, направление. Ошибок нет.
 pub fn of_direction(core: &Core, d: &Direction) -> String {
     let p = of_kinds(d, |v| super::daily_venue::is_dex(core, v));
-    if p == DirKind::DexDex.key() {
-        return super::day_pair_cycle::id_of(core, &d.buy_on);
+    let dex = [&d.buy_on, &d.sell_on]
+        .into_iter()
+        .find(|v| super::daily_venue::is_dex(core, &v.0));
+    match (kind_of(&p), dex) {
+        (Some(k), Some(v)) => {
+            super::day_pair_cycle::with_chain(p, k, super::day_pair_cycle::tag(core, v).as_ref())
+        }
+        _ => p,
     }
-    p
 }
 
-/// Разбор id пары: (биржа — None у циклов, тип). Пары циклов сети — «dex_dex:<сеть>» (day_pair_cycle.rs), остальные —
-/// как id области настроек (parse_id). Ошибок нет.
+/// Разбор id пары: (биржа — None у циклов, тип). Сеть («@сеть», day_pair_cycle.rs) отбрасывается — остальное как id
+/// области настроек (parse_id); «биржа → биржа» с сетью — не пара. Ошибок нет.
 fn parse(p: &str) -> Option<(Option<&str>, DirKind)> {
-    if super::day_pair_cycle::chain_of(p).is_some() {
-        return Some((None, DirKind::DexDex));
-    }
-    parse_id(p)
+    let (base, chain) = super::day_pair_cycle::split(p);
+    parse_id(base).filter(|(_, k)| chain.is_none() || *k != DirKind::CexCex)
 }
 
-/// Область настроек пары (у циклов любой сети — общая «dex_dex»). Принимает: id пары. Ошибок нет.
+/// Область настроек пары (без сети: значение одно на все сети — «mexc:dex_cex», «dex_dex»). Принимает: id пары.
+/// Ошибок нет.
 pub fn venue_dir(p: &str) -> Option<VenueDir<'_>> {
     parse(p).map(|(venue, kind)| VenueDir {
         venue: venue.unwrap_or(""),
@@ -93,31 +97,46 @@ pub fn kind_of(p: &str) -> Option<DirKind> {
 /// другой сети). Не пара — имя площадки. Ошибок нет.
 pub fn label(p: &str) -> String {
     let n = crate::notify::human::venue;
-    if let Some(chain) = super::day_pair_cycle::chain_of(p) {
-        return super::day_pair_cycle::label(chain);
-    }
-    match parse_id(p) {
+    let base = match parse(p) {
         Some((Some(v), DirKind::CexToDex)) => format!("{} → DEX", n(v)),
         Some((Some(v), DirKind::DexToCex)) => format!("DEX → {}", n(v)),
         Some((Some(v), DirKind::CexCex)) => format!("{} → биржа", n(v)),
         Some((_, DirKind::DexDex)) => "DEX ↔ DEX".into(),
-        _ => n(p),
+        _ => return n(p),
+    };
+    // Аудит Base/Ethereum: пара другой сети — с сетью («DEX → MEXC (base)»).
+    match super::day_pair_cycle::chain_of(p) {
+        Some(c) => format!("{base} ({c})"),
+        None => base,
     }
 }
 
 /// Пары площадки: у биржи — три (биржа → DEX, DEX → биржа, биржа → биржа), у DEX — «DEX ↔ DEX» её сети.
 /// Принимает: ядро, id площадки. Ошибок нет.
 pub fn of_venue(core: &Core, v: &str) -> Vec<String> {
+    use super::day_pair_cycle::{tag, with_chain};
     if super::daily_venue::is_dex(core, v) {
-        return vec![super::day_pair_cycle::id_of(core, &VenueId(v.to_string()))];
+        let c = tag(core, &VenueId(v.to_string()));
+        return vec![with_chain(
+            id(v, DirKind::DexDex),
+            DirKind::DexDex,
+            c.as_ref(),
+        )];
     }
-    [DirKind::CexToDex, DirKind::DexToCex, DirKind::CexCex]
+    let mut out: Vec<String> = [DirKind::CexToDex, DirKind::DexToCex, DirKind::CexCex]
         .into_iter()
         .map(|k| id(v, k))
-        .collect()
+        .collect();
+    // Аудит Base/Ethereum: биржа ↔ DEX другой сети — свои пары.
+    for c in super::day_pair_cycle::other_chains(core) {
+        for k in [DirKind::CexToDex, DirKind::DexToCex] {
+            out.push(with_chain(id(v, k), k, Some(&c)));
+        }
+    }
+    out
 }
 
-/// Все пары реестра шлюза (биржи — по три, DEX — «DEX ↔ DEX» своей сети). Ошибок нет.
+/// Все пары реестра шлюза (биржи — по три и пары с DEX других сетей, DEX — «DEX ↔ DEX» своей сети). Ошибок нет.
 pub fn all(core: &Core) -> Vec<String> {
     let kinds = super::engine::rd(&core.inner.kinds).clone();
     let mut out: Vec<String> = Vec::new();
@@ -136,9 +155,10 @@ pub fn all(core: &Core) -> Vec<String> {
 pub fn venue_or_dex(core: &Core, p: &str) -> Option<String> {
     match venue_of(p) {
         Some(v) => Some(v.to_string()),
-        None => super::day_pair_cycle::chain_of(p)
-            .and_then(|chain| super::day_pair_cycle::dex(core, chain))
-            .map(|v| v.0),
+        None if is_pair(p) => {
+            super::day_pair_cycle::dex(core, super::day_pair_cycle::chain_of(p)).map(|v| v.0)
+        }
+        None => None,
     }
 }
 

@@ -46,9 +46,9 @@ impl Place {
 pub fn place(core: &Core, p: &str) -> Result<Place, String> {
     let kind = super::day_pair::kind_of(p).ok_or_else(|| format!("{p}: не направление"))?;
     let wallet = |row: &str| -> Result<Place, String> {
-        // Решение 430: площадка DEX сети пары (у пар бирж и «dex_dex» — сеть по умолчанию; аудит Base/Ethereum: у
-        // «dex_dex:<сеть>» — DEX этой сети, day_pair_cycle.rs).
-        let chain = super::day_pair_cycle::chain_of(p).flatten();
+        // Решение 430: площадка DEX сети пары (пара без сети — сеть по умолчанию; аудит Base/Ethereum: «…@сеть» — DEX
+        // этой сети, day_pair_cycle.rs).
+        let chain = super::day_pair_cycle::chain_of(p);
         let dex = super::day_pair_cycle::dex(core, chain)
             .ok_or_else(|| "DEX нет в реестре площадок".to_string())?;
         let acc = core

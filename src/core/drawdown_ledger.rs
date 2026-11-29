@@ -68,27 +68,31 @@ pub fn own_of(d: &Deal, pl: &Place, quote: &str) -> Decimal {
 }
 
 /// Пара сделки по видам площадок (снимок видов и пар циклов по сетям — без замка видов под замком сделок; аудит
-/// Base/Ethereum: у циклов — пара сети их DEX, как day_pair::of_direction). Ошибок нет.
+/// Base/Ethereum: у направлений с DEX другой сети — пара с сетью, как day_pair::of_direction). Ошибок нет.
 pub(super) fn pair_fn(core: &Core) -> impl Fn(&Deal) -> String {
     let kinds = rd(&core.inner.kinds).clone();
-    let cycles: Vec<(String, String)> = kinds
+    // Сеть каждой площадки DEX (канонический вид) — до замка сделок.
+    let tags: Vec<(String, Option<crate::core::types::ChainId>)> = kinds
         .iter()
         .filter(|(_, k)| *k == VenueKind::Dex)
-        .map(|(v, _)| (v.0.clone(), super::day_pair_cycle::id_of(core, v)))
+        .map(|(v, _)| (v.0.clone(), super::day_pair_cycle::tag(core, v)))
         .collect();
     move |d: &Deal| {
-        let p = super::day_pair::of_kinds(&d.direction, |v| {
-            kinds
-                .iter()
-                .any(|(id, k)| id.0 == v && *k == VenueKind::Dex)
-        });
-        if p != crate::settings::venue_dir::DirKind::DexDex.key() {
-            return p;
+        let is_dex = |v: &str| tags.iter().any(|(id, _)| id == v);
+        let p = super::day_pair::of_kinds(&d.direction, &is_dex);
+        let dex = [&d.direction.buy_on, &d.direction.sell_on]
+            .into_iter()
+            .find(|v| is_dex(&v.0));
+        match (super::day_pair::kind_of(&p), dex) {
+            (Some(k), Some(v)) => {
+                let tag = tags
+                    .iter()
+                    .find(|(id, _)| *id == v.0)
+                    .and_then(|(_, t)| t.clone());
+                super::day_pair_cycle::with_chain(p, k, tag.as_ref())
+            }
+            _ => p,
         }
-        cycles
-            .iter()
-            .find(|(v, _)| *v == d.direction.buy_on.0)
-            .map_or(p, |(_, id)| id.clone())
     }
 }
 

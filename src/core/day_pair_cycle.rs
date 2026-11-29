@@ -1,12 +1,15 @@
 //! Файл: core/day_pair_cycle.rs
-//! Что делает: пара итога дня и дневного лимита убытка у циклов DEX ↔ DEX — своя у каждой сети (аудит Base/Ethereum
-//! 28.11.2026: убыток циклов BSC ставил на паузу циклы Base, а лимит читался у площадки DEX сети по умолчанию).
-//! id пары: циклы площадки DEX сети по умолчанию — «dex_dex», как до аудита (правило решения 430: ключи сети по
-//! умолчанию прежние — учёт дня, паузы и сбросы в SQLite переносить не нужно); циклы другой сети — «dex_dex:<сеть>»
-//! («dex_dex:base»). Значение лимита — по-прежнему один набор на все циклы (область настроек «dex_dex», Тигран 09.11,
-//! settings/venue_dir.rs), второй шаг чтения — площадка DEX этой сети, затем вся система.
-//! Кто вызывает: core/day_pair.rs (разбор, подписи, площадка пары, пары площадки), core/drawdown_ledger.rs.
-//! От чего зависит: core/chain.rs (сеть площадки DEX, площадка DEX сети), settings/venue_dir.rs (DirKind).
+//! Что делает: сеть в id пары итога дня, дневного лимита убытка и просадки (решение 414) — у направлений с площадкой
+//! DEX (биржа → DEX, DEX → биржа, DEX ↔ DEX) пара своя у каждой сети (аудит Base/Ethereum 28.11.2026: убыток циклов
+//! BSC ставил на паузу циклы Base, слепок просадки «DEX → биржа» читал кошелёк bsc_dex и для сделок Base).
+//! id пары: у площадки DEX сети по умолчанию — прежний («mexc:dex_cex», «dex_dex»; правило решения 430: ключи сети по
+//! умолчанию прежние — учёт дня, паузы, слепки и сбросы в SQLite переносить не нужно); у другой сети — «<id>@<сеть>»
+//! («mexc:dex_cex@base», «dex_dex@base»). «Биржа → биржа» — без сети (деньги — на бирже покупки, одни на все сети).
+//! Значение лимита — по-прежнему область настроек без сети (settings/venue_dir.rs: «mexc:dex_cex», «dex_dex» — один
+//! набор на все циклы, Тигран 09.11); второй шаг чтения — площадка пары (у циклов — DEX этой сети), затем вся система.
+//! Кто вызывает: core/day_pair.rs (разбор, подписи, площадка пары, пары площадки), core/drawdown_ledger.rs,
+//! core/drawdown_fact.rs.
+//! От чего зависит: core/chain.rs (сеть площадки DEX, площадка DEX сети), settings/venue_dir.rs (DirKind, id).
 //! Настройки: dex.chain, dex.default_chain (через chain.rs).
 
 use crate::core::types::{ChainId, VenueId};
@@ -14,35 +17,39 @@ use crate::settings::venue_dir::DirKind;
 
 use super::engine::Core;
 
-/// Что делает: id пары циклов площадки DEX. Принимает: ядро, площадку DEX. Возвращает: «dex_dex» у сети по умолчанию
-/// (и когда сеть площадки не прочитать — как до аудита), иначе «dex_dex:<сеть>». Ошибок нет.
-pub fn id_of(core: &Core, dex: &VenueId) -> String {
-    match super::chain::tag_of_dex(core, dex) {
-        Ok(Some(c)) => with_chain(&c),
-        _ => DirKind::DexDex.key().to_string(),
+/// Что делает: id пары с сетью. Принимает: id пары без сети (как область настроек), тип, сеть площадки DEX в
+/// каноническом виде (None — сеть по умолчанию). Возвращает: id без изменений у сети по умолчанию и у «биржа →
+/// биржа», иначе «<id>@<сеть>». Ошибок нет.
+pub fn with_chain(base: String, kind: DirKind, chain: Option<&ChainId>) -> String {
+    match chain {
+        Some(c) if kind != DirKind::CexCex => format!("{base}@{}", c.0),
+        _ => base,
     }
 }
 
-/// Что делает: id пары циклов сети (не по умолчанию). Принимает: сеть. Ошибок нет.
-pub fn with_chain(c: &ChainId) -> String {
-    format!("{}:{}", DirKind::DexDex.key(), c.0)
+/// Что делает: сеть площадки DEX в каноническом виде для id пары. Принимает: ядро, площадку DEX. Возвращает: None у
+/// сети по умолчанию и когда сеть площадки не прочитать (как до аудита). Ошибок нет.
+pub fn tag(core: &Core, dex: &VenueId) -> Option<ChainId> {
+    super::chain::tag_of_dex(core, dex).ok().flatten()
 }
 
-/// Что делает: сеть пары циклов. Принимает: id пары. Возвращает: Some(None) — «dex_dex» (сеть по умолчанию),
-/// Some(Some(сеть)) — «dex_dex:<сеть>», None — не пара циклов. Ошибок нет.
-pub fn chain_of(p: &str) -> Option<Option<&str>> {
-    let key = DirKind::DexDex.key();
-    if p == key {
-        return Some(None);
+/// Что делает: id пары без сети и сеть. Принимает: id пары. Возвращает: (id без сети, сеть — None у сети по умолчанию).
+/// Ошибок нет.
+pub fn split(p: &str) -> (&str, Option<&str>) {
+    match p.rsplit_once('@') {
+        Some((base, c)) if !c.trim().is_empty() && !base.is_empty() => (base, Some(c)),
+        _ => (p, None),
     }
-    p.strip_prefix(key)
-        .and_then(|rest| rest.strip_prefix(':'))
-        .filter(|c| !c.trim().is_empty() && !c.contains(':'))
-        .map(Some)
 }
 
-/// Что делает: площадка DEX пары циклов (второй шаг чтения лимита, журнал, уведомления, площадка покупки просадки).
-/// Принимает: ядро, сеть пары (None — сеть по умолчанию). Возвращает: площадку; None — DEX сети нет. Ошибок нет.
+/// Что делает: сеть пары (None — сеть по умолчанию или пара без сети). Принимает: id пары. Ошибок нет.
+pub fn chain_of(p: &str) -> Option<&str> {
+    split(p).1
+}
+
+/// Что делает: площадка DEX сети пары (второй шаг чтения лимита циклов, журнал, уведомления, площадка покупки
+/// просадки). Принимает: ядро, сеть пары (None — сеть по умолчанию). Возвращает: площадку; None — DEX сети нет.
+/// Ошибок нет.
 pub fn dex(core: &Core, chain: Option<&str>) -> Option<VenueId> {
     match chain {
         // Решение 430: DEX сети по умолчанию (бывшая «первая DEX»; одна DEX — она).
@@ -56,101 +63,20 @@ pub fn dex(core: &Core, chain: Option<&str>) -> Option<VenueId> {
     }
 }
 
-/// Что делает: подпись пары циклов. Принимает: сеть пары. Возвращает: «DEX ↔ DEX» или «DEX ↔ DEX (base)». Ошибок нет.
-pub fn label(chain: Option<&str>) -> String {
-    match chain {
-        None => "DEX ↔ DEX".into(),
-        Some(c) => format!("DEX ↔ DEX ({c})"),
+/// Что делает: сети площадок DEX реестра не по умолчанию (для пар биржи с DEX каждой сети). Принимает: ядро.
+/// Возвращает: сети по порядку реестра, без повторов. Ошибок нет.
+pub fn other_chains(core: &Core) -> Vec<ChainId> {
+    let mut out: Vec<ChainId> = Vec::new();
+    for v in super::chain::dexes(core) {
+        if let Some(c) = tag(core, &v)
+            && !out.contains(&c)
+        {
+            out.push(c);
+        }
     }
+    out
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_chain_keeps_legacy_id_and_other_chain_is_separate() {
-        assert_eq!(chain_of("dex_dex"), Some(None));
-        assert_eq!(chain_of("dex_dex:base"), Some(Some("base")));
-        assert_eq!(with_chain(&ChainId("base".into())), "dex_dex:base");
-        assert_eq!(chain_of("dex_dex:"), None);
-        assert_eq!(chain_of("bingx:cex_dex"), None);
-        assert_eq!(chain_of("dex_dex:a:b"), None);
-        assert_eq!(label(None), "DEX ↔ DEX");
-        assert_eq!(label(Some("base")), "DEX ↔ DEX (base)");
-    }
-
-    /// Две площадки DEX (bsc — сеть по умолчанию, base): циклы BSC — прежняя пара «dex_dex» с площадкой bsc_dex, циклы
-    /// Base — своя пара «dex_dex:base» с площадкой base_dex; значение лимита — общая область «dex_dex».
-    #[tokio::test]
-    async fn cycles_of_each_chain_have_own_pair_and_dex() {
-        use crate::core::day_pair;
-        use crate::core::engine::wr;
-        use crate::core::types::{Asset, Direction};
-        use crate::gateway::contract::VenueKind;
-        use crate::settings::value::Scope;
-        use serde_json::json;
-        let path = std::env::temp_dir().join(format!(
-            "arb-day-pair-cycle-{}-{}",
-            std::process::id(),
-            chrono::Utc::now().timestamp_nanos_opt().unwrap()
-        ));
-        std::fs::create_dir_all(&path).unwrap();
-        let core = crate::core::test_core::open(&path).await;
-        let s = core.inner.deps.settings.clone();
-        for (name, scope, value) in [
-            ("dex.chain", Scope::Venue("bsc_dex".into()), json!("bsc")),
-            ("dex.chain", Scope::Venue("base_dex".into()), json!("base")),
-            ("dex.default_chain", Scope::Global, json!("bsc")),
-        ] {
-            s.set(name, scope, Some(value), "тест").await.unwrap();
-        }
-        *wr(&core.inner.kinds) = vec![
-            (VenueId("bingx".into()), VenueKind::Cex),
-            (VenueId("bsc_dex".into()), VenueKind::Dex),
-            (VenueId("base_dex".into()), VenueKind::Dex),
-        ];
-        let cycle = |v: &str| Direction {
-            asset: Asset {
-                chain: None,
-                ticker: "X".into(),
-                contract: None,
-            },
-            buy_on: VenueId(v.into()),
-            sell_on: VenueId(v.into()),
-        };
-        let bsc = day_pair::of_direction(&core, &cycle("bsc_dex"));
-        let base = day_pair::of_direction(&core, &cycle("base_dex"));
-        assert_eq!(bsc, "dex_dex");
-        assert_eq!(base, "dex_dex:base");
-        assert_eq!(
-            day_pair::venue_or_dex(&core, &bsc).as_deref(),
-            Some("bsc_dex")
-        );
-        assert_eq!(
-            day_pair::venue_or_dex(&core, &base).as_deref(),
-            Some("base_dex")
-        );
-        assert_eq!(day_pair::of_venue(&core, "base_dex"), vec![base.clone()]);
-        assert!(day_pair::is_pair(&base));
-        assert_eq!(day_pair::venue_of(&base), None);
-        assert_eq!(day_pair::kind_of(&base), Some(DirKind::DexDex));
-        assert_eq!(
-            day_pair::venue_dir(&base).map(|vd| vd.scope()),
-            day_pair::venue_dir("dex_dex").map(|vd| vd.scope())
-        );
-        let all = day_pair::all(&core);
-        assert!(all.contains(&bsc) && all.contains(&base));
-        // Лимит задан только у площадки base_dex — у пары циклов Base он есть, у пары BSC — нет.
-        s.set(
-            day_pair::SETTING,
-            Scope::Venue("base_dex".into()),
-            Some(json!("10")),
-            "тест",
-        )
-        .await
-        .unwrap();
-        assert!(day_pair::is_set(&core, &base));
-        assert!(!day_pair::is_set(&core, &bsc));
-    }
-}
+#[path = "day_pair_cycle_tests.rs"]
+mod tests;

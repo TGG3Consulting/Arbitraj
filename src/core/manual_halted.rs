@@ -282,7 +282,7 @@ pub async fn sold_manually(
     // Аудит Base/Ethereum: ввод человека — в монете площадки, где были монеты (вопрос кнопки — manual_rows::sold).
     let unit = super::quote_unit::of(core, &deal.at);
     deal.note(format!(
-        "Продано вручную ({who}): {} {ticker}, выручка человека {got} {unit} (ввод; в учёте — в USDT по курсу конверсии, если монета не USDT) + выручка продаж бота {bot} USDT = {} USDT; газ и комиссия ручной продажи в итог не входят",
+        "Продано вручную ({who}): {} {ticker}, выручка человека {got} {unit} (ввод) + выручка продаж бота {bot} USDT = {} USDT; газ и комиссия ручной продажи в итог не входят",
         deal.qty, deal.proceeds
     ));
     if let Some(c) = &checked {

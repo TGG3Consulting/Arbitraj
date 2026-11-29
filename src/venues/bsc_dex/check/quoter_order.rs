@@ -56,6 +56,6 @@ pub fn order(p: &Pools, refs: Vec<PoolRef>) -> Vec<PoolRef> {
             ((done, Reverse(depth)), r)
         })
         .collect();
-    keyed.sort_by(|a, b| a.0.cmp(&b.0));
+    keyed.sort_by_key(|x| x.0);
     keyed.into_iter().map(|(_, r)| r).collect()
 }

@@ -102,6 +102,8 @@ pub struct Registry {
     pub(super) proofs: super::proof_memo::Memo,
     /// Решение 393 (повторное ревью t178, Н-B1/Н-B2): память отбора мелких пулов пары (quote/shallow_memo.rs).
     pub(super) shallow: super::super::quote::shallow_memo::Memo,
+    /// Сверенные стороны пулов для отбора рёбер графа (quoter_marks.rs; задача settle-base-quoter2).
+    pub(super) verified: super::quoter_marks::Marks,
 }
 
 impl Entry {

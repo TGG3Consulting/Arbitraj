@@ -6,6 +6,7 @@
 //! (check/quoter_pause.rs), «не сверено (блок)» — итог прежний; сравнение памяти с сетью на H (memory) — причина в
 //! журнал (dex.quoter_memory) и на экран «Глубина», без паузы; решение 382 — и полное перечитывание пула
 //! (check/quoter_memory_fix.rs).
+//! Число сверенных сторон пула — в реестр (pools/quoter_marks.rs: порядок рёбер графа на пару).
 //! Кто вызывает: check/quoter_cycle.rs.
 //! От чего зависит: check/quoter_verify.rs, check/quoter_block.rs, check/quoter_pause.rs, check/quoter_side.rs,
 //! check/quoter_tally.rs, quote/select.rs (deep_side), pools/depth_book.rs (missing_setting), check/state.rs.
@@ -21,7 +22,7 @@ use super::super::pools::registry::Entry;
 use super::super::quote::select;
 use super::quoter_block::{self, Head};
 use super::quoter_pause;
-use super::quoter_sides::QuoterSides;
+use super::quoter_sides::{QuoterSides, SideCheck};
 use super::quoter_tally::Tally;
 use super::quoter_verify::{Verdict, usdt_decimals, verify};
 
@@ -29,16 +30,31 @@ use super::quoter_verify::{Verdict, usdt_decimals, verify};
 /// идёт в неё (`first`), журнал по пулу — только после. Возвращает: была ли проверка (пула нет или он недостоверен —
 /// false: пул не отмечается проверенным и сверится, как только станет достоверным, check/fresh.rs). Ошибок нет.
 pub async fn one(p: &Pools, r: &PoolRef, first: &mut Option<Tally>) -> bool {
+    match run_one(p, r, first.is_some()).await {
+        None => false,
+        Some(res) => {
+            if let Some(t) = first {
+                t.set(r, res);
+            }
+            true
+        }
+    }
+}
+
+/// То же, что one, без доступа к сводке (задача settle-base-quoter2: несколько пулов сверяются одновременно —
+/// check/quoter_cycle.rs, dex.quoter_parallel): `tally` — идёт ли ещё первый проход (журнал по пулу — только после него).
+/// Возвращает: None — проверки не было (как one = false); Some(сводный итог пула для сводки первого прохода). Ошибок нет.
+pub async fn run_one(p: &Pools, r: &PoolRef, tally: bool) -> Option<SideCheck> {
     // Данные пулов отстают (лента догоняет, решение 72) — вердикта нет: пул не отмечен проверенным, сверится после
     // снятия отметки (она будит циклы сигналом «пул готов»).
     if p.lag.busy() {
-        return false;
+        return None;
     }
     let Some(e) = p.reg.get(r) else {
-        return false;
+        return None;
     };
     if !e.valid {
-        return false;
+        return None;
     }
     let dec = usdt_decimals(p).await;
     // Решение 261: голова H и пул, прочитанный на ней, — один раз на пул, лениво (первая глубокая сторона с заданными
@@ -99,7 +115,7 @@ pub async fn one(p: &Pools, r: &PoolRef, first: &mut Option<Tally>) -> bool {
         match change {
             Some(c) => quoter_pause::alert(p, &e, side, &v, c).await,
             None => {
-                if first.is_none()
+                if !tally
                     && let Some(res) = now.side(side)
                     && super::quoter_side::changed(prev.as_ref(), res)
                 {
@@ -112,11 +128,16 @@ pub async fn one(p: &Pools, r: &PoolRef, first: &mut Option<Tally>) -> bool {
     if let Some(h) = &head {
         memory(p, &e, h, &mut now).await;
     }
-    if let Some(t) = first {
-        t.set(r, now.combined());
-    }
+    let res = now.combined();
+    // Сверенные стороны (прошла и не на паузе) — для отбора рёбер графа (pools/quoter_marks.rs): смена числа отмечает
+    // пул изменённым — пара графа пересобирается (задача settle-base-quoter2).
+    let verified = [Side::Buy, Side::Sell]
+        .into_iter()
+        .filter(|s| matches!(now.side(*s), Some(Ok(()))) && !now.paused(*s))
+        .count() as u8;
     p.checks.update_pool(r, |f| f.quoter = now);
-    true
+    p.reg.set_verified(r, verified);
+    Some(res)
 }
 
 /// Сравнение памяти с сетью на H (check/quoter_block.rs memory_note) → заметка пула и запись в журнал при смене
@@ -155,7 +176,9 @@ async fn memory(p: &Pools, e: &Entry, h: &Head, now: &mut QuoterSides) {
             "memory_block": e.synced_block,
             "head_block": block,
         });
-        p.ctx.log(level, "dex.quoter_memory", text, Some(data)).await;
+        p.ctx
+            .log(level, "dex.quoter_memory", text, Some(data))
+            .await;
     }
     now.memory = note;
 }

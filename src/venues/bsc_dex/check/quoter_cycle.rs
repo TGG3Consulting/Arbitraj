@@ -27,7 +27,7 @@
 //! Кто вызывает: pools/market.rs.
 //! От чего зависит: check/quoter_one.rs (сверка одного пула), check/quoter_side.rs (side_ready), check/fresh.rs,
 //! check/state.rs, check/quoter_tally.rs (сводка), check/quoter_order.rs (порядок), check/quoter_noblock.rs, pools/listen.rs (Pools), pools/progress.rs.
-//! Настройки: dex.quoter_check_s, dex.quoter_max_diff_pct, dex.min_pool_liquidity_usd, check.probe_usdt [bsc_dex],
+//! Настройки: dex.quoter_parallel (сколько пулов сверять одновременно, необязательная), dex.quoter_check_s, dex.quoter_max_diff_pct, dex.min_pool_liquidity_usd, check.probe_usdt [bsc_dex],
 //! money.max_per_trade_usd (через check/quoter_amount.rs).
 //!
 //! «Сверка: периодически и перед сделкой — квотер; расхождение выше порога → стоп по пулу» —
@@ -36,6 +36,7 @@
 use std::time::Duration;
 
 use futures_util::FutureExt;
+use futures_util::future::join_all;
 
 use crate::core::types::PoolRef;
 
@@ -46,6 +47,7 @@ use super::fresh::Fresh;
 use super::quoter_noblock::Retry;
 /// Сверка одного пула (check/quoter_one.rs) — прежний путь `quoter_cycle::one` сохранён для вызывающих.
 pub use super::quoter_one::one;
+use super::quoter_one::run_one;
 use super::quoter_order;
 use super::quoter_tally::Tally;
 use super::quoter_verify::HOOK_WAIT;
@@ -72,13 +74,14 @@ pub async fn run(p: Pools, queue: Queue) {
         if full {
             let mut ready = Box::pin(p.signals.ready.notified());
             ready.as_mut().enable();
-            for r in quoter_order::order(&p, p.reg.refs()) {
+            let all = quoter_order::order(&p, p.reg.refs());
+            for chunk in all.chunks(parallel(&p)) {
                 if ready.as_mut().now_or_never().is_some() {
                     ready = Box::pin(p.signals.ready.notified());
                     ready.as_mut().enable();
                     due_now(&p, &mut fresh, &mut nb, &mut first).await;
                 }
-                fresh.check(&r, checked(&p, &r, &mut nb, &mut first)).await;
+                batch(&p, chunk, &mut fresh, &mut nb, &mut first).await;
             }
         }
         full = true;
@@ -141,13 +144,53 @@ pub async fn run(p: Pools, queue: Queue) {
 
 /// Пулы, которые надо сверить сейчас (check/fresh.rs due: ещё не сверенные циклом; ждали крючка — он измерен;
 /// сторона без итога стала глубокой — решение 73), в порядке check/quoter_order.rs. Ошибок нет.
-/// Сторона без итога после «не сверено (блок)» — только на новых данных (check/quoter_noblock.rs).
+/// Сторона без итога после «не сверено (блок)» — только на новых данных; пропущенный пул — сразу (check/quoter_noblock.rs).
 async fn due_now(p: &Pools, fresh: &mut Fresh, nb: &mut Retry, first: &mut Option<Tally>) {
     let due = fresh.due(p, |r| {
-        hook_measured(p, r) || (!nb.waits(p, r) && super::quoter_side::side_ready(p, r))
+        nb.missed(r)
+            || hook_measured(p, r)
+            || (!nb.waits(p, r) && super::quoter_side::side_ready(p, r))
     });
-    for r in quoter_order::order(p, due) {
-        fresh.check(&r, checked(p, &r, nb, first)).await;
+    let list = quoter_order::order(p, due);
+    for chunk in list.chunks(parallel(p)) {
+        batch(p, chunk, fresh, nb, first).await;
+    }
+}
+
+/// Сколько пулов сверять одновременно (dex.quoter_parallel, задача settle-base-quoter2). Не задана, 0 или 1 — по
+/// одному, как раньше. Ошибок нет.
+fn parallel(p: &Pools) -> usize {
+    p.ctx
+        .int("dex.quoter_parallel")
+        .ok()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| *n > 1)
+        .unwrap_or(1)
+}
+
+/// Сверка пачки разных пулов одновременно (check/quoter_one.rs run_one; пачка — не больше dex.quoter_parallel): запросы
+/// к узлу идут той же очередью класса Background (node/queue.rs) — пути сделки и проверкам места отдаются раньше, как и
+/// при сверке по одному; одновременно ждут ответа узла, а не стоят друг за другом. Итоги — в сводку первого прохода,
+/// отметку «проверен» (check/fresh.rs) и повторы (check/quoter_noblock.rs) — после пачки, по порядку. Ошибок нет.
+async fn batch(
+    p: &Pools,
+    chunk: &[PoolRef],
+    fresh: &mut Fresh,
+    nb: &mut Retry,
+    first: &mut Option<Tally>,
+) {
+    let tally = first.is_some();
+    let res = join_all(chunk.iter().map(|r| run_one(p, r, tally))).await;
+    for (r, x) in chunk.iter().zip(res) {
+        let done = x.is_some();
+        if let (Some(t), Some(c)) = (first.as_mut(), x) {
+            t.set(r, c);
+        }
+        if done {
+            fresh.mark(r);
+            nb.note(p, r);
+        }
+        nb.tried(r, done);
     }
 }
 
@@ -158,6 +201,8 @@ async fn checked(p: &Pools, r: &PoolRef, nb: &mut Retry, first: &mut Option<Tall
     if done {
         nb.note(p, r);
     }
+    // Не выполнилась (данные пулов отстают, пул недостоверен) — сверить по ближайшему сигналу (check/quoter_noblock.rs).
+    nb.tried(r, done);
     done
 }
 

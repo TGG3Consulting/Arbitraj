@@ -19,6 +19,7 @@
 //! - v5, chainId 1 — tests/data/executor_v5_ethereum_2026-11-26 (Ethereum, блок 26494988, RPC eth.drpc.org;
 //!   scripts/record_v4_chain_executor.py): только Uniswap V4 без крючка (вид 19, 2 пула USDT/USDC). Вида 23 в ней нет —
 //!   класс 23 в Ethereum не принят до записи scripts/record_v5_chain_live.py ethereum.
+//!
 //! Одна запись на пару (версия, сеть): find берёт первую подходящую — новая запись заменяет строку своей сети.
 //!
 //! Вердикты — правило live_rule.rs (SHA-256 bin-runtime той версии — code::runtime_sha256_of), один разбор за запуск.

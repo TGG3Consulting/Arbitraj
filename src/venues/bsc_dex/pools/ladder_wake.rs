@@ -23,7 +23,8 @@ use crate::storage::journal::Level;
 use super::listen::{End, Pools};
 use super::{load, reload};
 
-/// (площадка, id DEX, встречный X) → пулы курса «X — расчётная», достоверные при прошлой попытке перечитать.
+/// (площадка, id DEX, встречный X) → пулы курса «X — расчётная» прошлой попытки (неспящие; достоверные или на миг
+/// недостоверные из прошлого набора).
 type Waits = HashMap<(&'static str, String, Address), HashSet<PoolRef>>;
 
 /// Ждущие курса лесенки (за время работы процесса).
@@ -73,7 +74,11 @@ pub fn due(p: &Pools, settle: Address) -> Vec<(String, Address)> {
             .reg
             .pair_arcs(*quote, settle)
             .into_iter()
-            .filter(|e| e.valid && !e.asleep)
+            // Задача settle-base-quoter2: пул курса, на миг недостоверный («в обновлении», перечитывание — с ee7cc69ea на
+            // возврат достоверности подаётся «пул готов»), остаётся в наборе: раньше он выпадал и при возврате считался
+            // «новым» — пулы DEX с X перечитывались с узла на каждое такое мерцание. Уснувший пул из набора выходит
+            // (проснулся — пора, как раньше), новый достоверный — пора.
+            .filter(|e| !e.asleep && (e.valid || seen.contains(&e.pool.reference)))
             .map(|e| e.pool.reference.clone())
             .collect();
         if now.iter().any(|r| !seen.contains(r)) {

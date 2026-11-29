@@ -1,5 +1,6 @@
 //! Файл: venues/bsc_dex/pools/link.rs
-//! Что делает: состояние связи слушателей пулов с узлом BSC по WebSocket — одно на площадку, а не на пачку подписки.
+//! Что делает: состояние связи слушателей пулов с узлом сети площадки (dex.chain) по WebSocket — одно на площадку, а
+//! не на пачку подписки.
 //! Обрыв у сотен пачек (сбой сети) — одна запись «связь потеряна» (первая причина) и одна «восстановлена» (сколько
 //! подписок прерывалось), а не по записи на каждую пачку и попытку.
 //!
@@ -9,7 +10,7 @@
 //! обрыв. Без этого причина повторных обрывов не видна (запись «потеряна» — одна, пока не восстановятся все пачки).
 //! Кто вызывает: pools/listen.rs (down — сессия кончилась), pools/session.rs (up — подписка и блок получены).
 //! От чего зависит: pools/listen.rs (Pools), pools/progress.rs (Signals хранит состояние).
-//! Настройки: log.pool_break_interval_s [вся система] (необязательная).
+//! Настройки: log.pool_break_interval_s [вся система] (необязательная); dex.chain [площадка DEX] — имя сети в записях.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -114,9 +115,16 @@ pub async fn down(p: &Pools, name: &str, why: &str, loaded: bool, pools: usize) 
         } else {
             "подписка или первая загрузка пулов не удалась, повтор"
         };
-        let msg = format!("Связь с узлом BSC (WebSocket) потеряна: {why} — {tail}");
+        let net = net(p);
+        let msg = format!("Связь с узлом сети {net} (WebSocket) потеряна: {why} — {tail}");
         p.ctx.log(Level::Warn, "venue.ws", msg, None).await;
     }
+}
+
+/// Аудит pools g–o, п. 7: имя сети площадки для записей журнала — dex.chain (как wallet/transfer.rs), не задана — id
+/// площадки. Принимает: окружение пачки. Ошибок нет.
+fn net(p: &Pools) -> String {
+    p.ctx.text("dex.chain").unwrap_or_else(|_| p.ctx.venue().0)
 }
 
 /// Сессия пачки началась (подписка есть). Последняя восстановленная после обрыва — запись «восстановлена». Ошибок нет.
@@ -132,7 +140,9 @@ pub async fn up(p: &Pools, name: &str) {
         }
     };
     if let Some(n) = lost {
-        let msg = format!("Связь с узлом BSC (WebSocket) восстановлена: прерывалось подписок {n}");
+        let net = net(p);
+        let msg =
+            format!("Связь с узлом сети {net} (WebSocket) восстановлена: прерывалось подписок {n}");
         p.ctx.log(Level::Info, "venue.ws", msg, None).await;
     }
 }

@@ -1325,7 +1325,7 @@
      L1206-L1344) — функция самой обёртки, у каждой обёртки своя (Aave StataToken, Morpho, …), общего исходника нет;
      исполнение — новый шаг исполнителя (Vault.erc4626BufferWrapOrUnwrap внутри unlock) и пересборка. Нужен ли он? Пока
      пулы с обёртками торгуются как пара обёрток (курс токена — getPoolTokenRates).
-  3) ВОПРОС Тиграну: MEV Capture при сборе чаевых сетью (ArbOS ≥ 60 и ArbOwnerPublic.getCollectTips = true) — комиссия
+  3) ЗАКРЫТО (аудит pools g–o, п. 2, 28.11.2026: верхняя оценка по send.tip_mode, как aero_mev::tax). Было — ВОПРОС Тиграну: MEV Capture при сборе чаевых сетью (ArbOS ≥ 60 и ArbOwnerPublic.getCollectTips = true) — комиссия
      крючка = статическая + (чаевые − порог)·множитель, чаевые известны только при отправке (send.tip_mode profit_share —
      от прибыли). Сейчас такие пулы без котировки (причина в журнале). Считать по send.priority_fee_gwei / потолку?
   4) Время блока исполнения: LBP (веса и окно), QuantAMM (веса), ReClamm (виртуальные балансы), рампа A — на блоке чтения;
@@ -6588,3 +6588,18 @@
 - Raindex (п. 15): начальный снимок истории (`history_orders.rs` seed, только v5 и сеть 8453), кандидаты программ (`history_candidates.rs`, архив Base) и признак ранней книги v4 (`legacy.rs` early_base_v4, адрес и хеш книги Base) привязаны к Base кодом; перенести в профиль книги `raindex.books` — задача (нужно поле профиля для архивного seed).
 - Native RFQ (п. 12): допуск торговли — строка `module <адрес> <хеш>` в самой `native_rfq.roles` (раньше — точное совпадение ролей с рекомендацией первого запуска и два зашитых хеша модуля). Измеренные хеши модуля перенесены в совет `config/first_run.toml`. После выкладки: у base_dex/eth_dex добавить строку module своего размещения.
 - PancakeSwap X (п. 11) и Ryze (п. 19): «срок истёк» — и по последнему блоку на глубине `send.deposit_confirmations` (каноничность подтверждена); без настройки — как раньше, по финализированному. После выкладки проверить, что `send.deposit_confirmations` задана у base_dex и eth_dex.
+## Аудит пулов g–o (ветка claude/settle-pools-fix2), 28 ноября 2026
+
+| Пункт | Состояние |
+| --- | --- |
+| 1. Balancer V3 MEV Capture на Base / Ethereum | Сделано: прекомпайлы ArbSys — только при dex.gas_mode = eip1559_l1; Ethereum / OP Stack — чаевые по send.tip_mode (DECISIONS, «Аудит пулов … g–o»). Открыто: записи пула Balancer V3 с MEV Capture на Base нет (узел Base из среды агента недоступен) — тест на записи Base после записи с сервера. |
+| 2. Balancer V3 MEV Capture: чаевые `priority: 0` | Сделано: при сборе чаевых ArbOS — верхняя оценка наших чаевых по send.tip_mode (fixed — send.priority_fee_gwei, profit_share — send.tip_cap_gwei), как aero_mev::tax; без send.tip_mode — котировки нет с причиной. Сбор выключен — 0 (факт ArbOS). |
+| 3. Глубина бинов в единицах встречного токена против порога в USD | Сделано: pools/bin_depth.rs — порог dex.bin_depth_usd во встречном токене по курсу к расчётной монете (Infinity Bin, LB V2.0/2.1/2.2, off_map_bins). Открыто: пока пул курса «промежуточная — расчётная» не достоверен, пул из бинов с промежуточной монетой не читается (NoRoute с причиной) — повтор по обычному пути ошибок чтения. |
+| 4. Verdict::Failed на любую ошибку → вечный повтор | Сделано: verify::of_error (BadResponse/NotApplicable — Rejected, NotConfigured — NotConnected, сбои узла — Failed) в integral_size, llamma_directory, maverick_one, mooniswap; Verdict::NotConnected → DirectoryStatus::NotConnected. Остальные проверки (verify_*.rs) уже различают откат и сбой узла — не менялись. |
+| 5. indexer_gap: без списка DEX индексатора свои источники отключены | Сделано: outside() при None и index.factory_scan = да — Some(true); проверены все 4 потребителя (factory_calls, created_log ×2, metric_list) — правка только в indexer_gap.rs. |
+| 6. Лесенки PMM зависят от порядка загрузки | Сделано: pools/ladder_wake.rs (note в ladder_counter::amounts, перечитывание по «пул готов» при новом достоверном пуле курса). Открыто: сам проход перечитывания (load::refresh на узле) тестом на записи не покрыт — покрыт выбор «пора» (due). |
+| 7. link.rs «узел BSC» | Сделано: имя сети площадки из dex.chain. |
+| 8. Хардкоды load.rs (Temple 5000, WhiteSwap 3000), kewl.rs | Сделано: WhiteSwap и KEWL — dex.v2_fee_pct (v2_fixed_fee.rs), Temple — math::temple::ROUTER_FEE_PIPS (рядом с 995/1000 расчёта), шаг KEWL — dex.verify_batch. Не менялось: whiteswap.rs L323 сверяет dex.v2_fee_pct с 0,3 % (вне списка аудита). |
+| 9. history_v4: new_pools только после join_all | Сделано: new_pools после каждого подключения каждого вида (connect). |
+| 10. graph.rs: Book::prep → пустой граф | Сделано: ошибка NotConfigured с причиной. |
+| 11. maverick_one_directory: перебор nonce с 1 | Сделано: память SEEN (next, пулы с токенами), только новые nonce. |

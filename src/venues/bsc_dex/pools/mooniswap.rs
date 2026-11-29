@@ -145,8 +145,8 @@ pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
     .await;
     match result {
         Ok(f) => Verdict::Taken(Box::new(f)),
-        Err(e) if e.code == ErrorCode::NotApplicable => Verdict::Rejected(e.message),
-        Err(e) => Verdict::Failed(e.message),
+        // Аудит pools g–o, п. 4: форма ответа и не заданная настройка — не «не проверен» (вечный повтор).
+        Err(e) => super::verify::of_error(e),
     }
 }
 pub(crate) use super::mooniswap_state::state;

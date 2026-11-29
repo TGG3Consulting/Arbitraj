@@ -268,8 +268,8 @@ pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
     .await;
     match check {
         Ok(p) => Verdict::Taken(Box::new(super::verify_woo::found(c, p))),
-        Err(e) if e.code == ErrorCode::NotApplicable => Verdict::Rejected(e.message),
-        Err(e) => Verdict::Failed(e.message),
+        // Аудит pools g–o, п. 4: форма ответа и не заданная настройка — не «не проверен» (вечный повтор).
+        Err(e) => super::verify::of_error(e),
     }
 }
 pub(in crate::venues::bsc_dex) async fn funded(

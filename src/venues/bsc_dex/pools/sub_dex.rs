@@ -107,7 +107,8 @@ pub fn kinds(ctx: &Ctx, id: &str) -> (Vec<&'static Family>, Vec<String>) {
 }
 
 /// Итог строки по итогам проверки каждым видом (по порядку видов): первый «взят» — взят этим видом; иначе хоть один
-/// сбой узла — «не проверен» (повтор); иначе — «отклонён» со всеми причинами «ключ: причина». Принимает: пары (ключ
+/// сбой узла — «не проверен» (повтор); иначе все не настроены — «не подключена»; иначе — «отклонён» со всеми причинами
+/// «ключ: причина» (вместе с ненастроенными). Принимает: пары (ключ
 /// вида, итог). Возвращает: индекс вида-итога (взят — его индекс, иначе 0) и итог. Ошибок нет.
 pub fn pick(all: Vec<(&str, Verdict)>) -> (usize, Verdict) {
     if all.len() == 1 {
@@ -119,16 +120,23 @@ pub fn pick(all: Vec<(&str, Verdict)>) -> (usize, Verdict) {
     }
     let mut failed = Vec::new();
     let mut rejected = Vec::new();
+    let mut off = Vec::new();
     for (i, (id, v)) in all.into_iter().enumerate() {
         match v {
             Verdict::Taken(f) => return (i, Verdict::Taken(f)),
             Verdict::Failed(w) => failed.push(format!("{id}: {w}")),
             Verdict::Rejected(w) => rejected.push(format!("{id}: {w}")),
+            Verdict::NotConnected(w) => off.push(format!("{id}: {w}")),
         }
     }
     if !failed.is_empty() {
         return (0, Verdict::Failed(failed.join("; ")));
     }
+    // Аудит pools g–o, п. 4: все виды не настроены — «не подключена»; иначе — «отклонён» со всеми причинами.
+    if rejected.is_empty() {
+        return (0, Verdict::NotConnected(off.join("; ")));
+    }
+    rejected.extend(off);
     (0, Verdict::Rejected(rejected.join("; ")))
 }
 
@@ -147,5 +155,32 @@ mod tests {
         assert!(matches!(v, Verdict::Rejected(w) if w == "a: x; b: y"));
         let (_, v) = pick(vec![("a", r("x"))]);
         assert!(matches!(v, Verdict::Rejected(w) if w == "x"));
+        // Аудит pools g–o, п. 4: все не настроены — «не подключена»; с отказом — «отклонён» со всеми причинами.
+        let n = |w: &str| Verdict::NotConnected(w.to_string());
+        let (_, v) = pick(vec![("a", n("x")), ("b", n("y"))]);
+        assert!(matches!(v, Verdict::NotConnected(w) if w == "a: x; b: y"));
+        let (_, v) = pick(vec![("a", n("x")), ("b", r("y"))]);
+        assert!(matches!(v, Verdict::Rejected(w) if w == "b: y; a: x"));
+    }
+
+    /// Аудит pools g–o, п. 4: итог по коду ошибки — форма ответа и «не применимо» — отказ, не задана настройка — «не
+    /// подключена», связь / 429 / тайм-аут — «не проверен» (повтор).
+    #[test]
+    fn verdict_of_error() {
+        use super::super::verify::of_error;
+        use crate::gateway::errors::{ErrorCode as C, GatewayError};
+        let e = |c: C| GatewayError::new(c, None, "т");
+        assert!(matches!(of_error(e(C::BadResponse)), Verdict::Rejected(_)));
+        assert!(matches!(
+            of_error(e(C::NotApplicable)),
+            Verdict::Rejected(_)
+        ));
+        assert!(matches!(
+            of_error(e(C::NotConfigured)),
+            Verdict::NotConnected(_)
+        ));
+        for c in [C::Unreachable, C::Timeout, C::RateLimited, C::StaleData] {
+            assert!(matches!(of_error(e(c)), Verdict::Failed(_)), "{c:?}");
+        }
     }
 }

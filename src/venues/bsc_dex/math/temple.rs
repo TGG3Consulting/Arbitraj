@@ -12,6 +12,11 @@ pub(super) use rounding::min_residue;
 #[path = "temple_tests.rs"]
 mod tests;
 
+/// Аудит pools g–o, п. 8: комиссия роутера TempleStableAMMRouter 0,5 % в долях 1e-6 — тот же множитель 995/1000, что
+/// в amm / amm_input / crossover этого файла (константа кода роутера, не параметр; комментарий к amm_after). Её пишет
+/// Pool.fee_pips записи пула Temple (pools/load.rs).
+pub const ROUTER_FEE_PIPS: u32 = 5_000;
+
 fn amm(s: &TempleState, buy: bool, x: U256) -> Option<U256> {
     let i = usize::from(buy);
     v2::amount_out(

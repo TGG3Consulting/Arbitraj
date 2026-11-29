@@ -25,7 +25,7 @@ use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::abi_v2v3::IV2Pair;
 use arb::venues::bsc_dex::pools::discover::Found;
-use arb::venues::bsc_dex::pools::{families, ladder_counter};
+use arb::venues::bsc_dex::pools::{families, ladder_counter, ladder_wake};
 use arb::venues::bsc_dex::quote::rate;
 
 use route_common::{BTCB, CAKE, USDT, WBNB, WBNB_USDT_V2};
@@ -213,4 +213,41 @@ async fn ladder_cut_where_counter_pool_depth_ends_306() {
             .is_empty(),
         "первой ступени не хватает глубины — лесенки нет"
     );
+}
+
+/// Аудит pools g–o, п. 6: лесенка, ждавшая курса, перечитывается, когда пул курса «X — USDT» стал достоверным
+/// (ladder_wake.rs due): на записи routes_2026-10-29 — «ждёт» WBNB, пул WBNB — USDT V2 достоверен → пора; повторно без
+/// изменений — нет (без перечитывания на каждом «пул готов»); пул курса спит → нет; проснулся (новый в наборе) → пора;
+/// лесенка построилась (note have) — отметка снята; встречный без пула курса (BTCB) — не пора.
+#[tokio::test]
+async fn ladder_waiting_rate_wakes_on_rate_pool_306() {
+    let parts = route_common::parts().await;
+    let (tx, _rx) = tokio::sync::mpsc::channel(8);
+    let p = parts.pools(tx);
+    let dex = "ladder-wake-test";
+    let venue = p.ctx.place.id;
+    // Отметки общие на процесс (другие тесты этого файла тоже пишут) — смотрим только свою DEX.
+    let due = || -> Vec<_> {
+        ladder_wake::due(&p, USDT)
+            .into_iter()
+            .filter(|(d, _)| d == dex)
+            .collect()
+    };
+    ladder_wake::note(venue, dex, WBNB, false);
+    ladder_wake::note(venue, dex, BTCB, false);
+    assert_eq!(due(), vec![(dex.to_string(), WBNB)]);
+    assert!(due().is_empty());
+    p.reg
+        .update(&PoolRef::Contract(WBNB_USDT_V2), |e| e.asleep = true);
+    assert!(due().is_empty());
+    p.reg
+        .update(&PoolRef::Contract(WBNB_USDT_V2), |e| e.asleep = false);
+    assert_eq!(due(), vec![(dex.to_string(), WBNB)]);
+    ladder_wake::note(venue, dex, WBNB, true);
+    ladder_wake::note(venue, dex, BTCB, true);
+    p.reg
+        .update(&PoolRef::Contract(WBNB_USDT_V2), |e| e.asleep = true);
+    p.reg
+        .update(&PoolRef::Contract(WBNB_USDT_V2), |e| e.asleep = false);
+    assert!(due().is_empty());
 }

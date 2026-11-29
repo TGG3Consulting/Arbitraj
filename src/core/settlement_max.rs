@@ -57,7 +57,7 @@ pub(super) fn calc_of(m: Model, cx: &DirCtx) -> Result<Calc, String> {
         profit_pct: pct,
         transit_s: cx.transit_s,
         sigma: cx.sigma,
-        sigma_check: cx.sigma_check,
+        sigma_check: cx.sigma_check.clone(),
         buy_quote: m.buy,
         sell_quote: m.sell,
         at: chrono::Utc::now(),

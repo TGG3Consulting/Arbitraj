@@ -253,6 +253,8 @@ async fn cycles_share_mapping_but_keep_network_stop_locks_and_recovery_separate(
             ("venue.enabled", json!(true)),
             ("dex_dex.execute", json!(true)),
             ("risk.max_errors_in_row", json!(3)),
+            // risk.min_bnb_balance у площадок сети не BSC — только своё значение (settings/evm_profiles.rs local_only).
+            ("risk.min_bnb_balance", json!("0.01")),
         ] {
             t489_common::set(&core, key, Scope::Venue(name.into()), value).await;
         }

@@ -63,13 +63,15 @@ impl Ctx<'_> {
         }
         let who = q.from.describe();
         if let Some(question) = &b.input {
-            let text = format!("{question}\nОтветьте на это сообщение числом (USDT).");
+            // Аудит USDT/USDC (29.11.2026): монету называет сам вопрос (manual_rows::sold — монета площадки, где лежали
+            // монеты: USDC у base_dex), приписка и подсказка поля — без «USDT».
+            let text = format!("{question}\nОтветьте на это сообщение числом.");
             match self
                 .tg
                 .send_markup(
                     self.chat,
                     &text,
-                    Some(force_reply("USDT")),
+                    Some(force_reply("число")),
                     Some(msg.message_id),
                 )
                 .await

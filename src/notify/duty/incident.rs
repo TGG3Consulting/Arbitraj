@@ -71,8 +71,15 @@ impl Incident {
 
     pub fn usdt(d: &Deal, at: &VenueId, why: &str, amount: Decimal) -> Self {
         let key = crate::core::usdt_return_parts::key(d, at);
-        let reason = format!("{} на {}. {why}", human::usd(amount), human::venue(&at.0));
-        let marker = crate::core::usdt_return_state::not_returned_text(&d.id, amount, at, why);
+        // Аудит USDT/USDC (29.11.2026): монета выручки части (USDC у base_dex), как в записи хронологии.
+        let unit = crate::core::proceeds_ledger::unit_of(d, at);
+        let reason = format!(
+            "{} на {}. {why}",
+            human::amount(amount, &unit),
+            human::venue(&at.0)
+        );
+        let marker =
+            crate::core::usdt_return_state::not_returned_text(&d.id, amount, at, why, &unit);
         let transition = d
             .timeline
             .iter()

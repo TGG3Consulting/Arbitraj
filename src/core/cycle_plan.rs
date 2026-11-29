@@ -14,6 +14,8 @@
 //! size.grid_points, size.refine_steps, size.tolerance_pct, size.max_evals; size.parallel_points, size.bisect_probes
 //! (решение 336, необязательные); size.early_exit_margin_usd (решение 337, необязательная); size.pool_breaks_max
 //! (решение 344, необязательная).
+//! Решение арбитра 29.11.2026 (аудит USDT/USDC): курсы адаптера в монете кассы сети переводятся в USDT (cycle_ledger.rs);
+//! курса нет — плана нет, цикл остаётся сигналом с причиной.
 
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -40,6 +42,9 @@ pub struct CyclePlan {
     pub min_out: Decimal,
     /// Чистая прибыль в USDT (по курсу базовой).
     pub profit_usd: Decimal,
+    /// Решение арбитра 29.11.2026: курс монеты кассы площадки к USDT, которым переведены курсы quote (cycle_ledger.rs;
+    /// BSC — 1). Учёт факта сделки берёт его же (cycle_fact.rs).
+    pub ledger_rate: Decimal,
     /// Бюджет USDT и свободная базовая у кошелька.
     pub budget_usd: Decimal,
     pub wallet_base: Decimal,
@@ -118,10 +123,14 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
         .await
         .map_err(|e| e.message)?;
     // Один запрос с кошельком: курсы, форма исполнения, свободная базовая (потолок входа).
-    let probe = venue
+    let mut probe = venue
         .dex_cycle_quote(c, c.input, true)
         .await
         .map_err(|e| e.message)?;
+    // Решение арбитра 29.11.2026 (аудит USDT/USDC): курсы адаптера — в монете кассы сети (на Base — USDC); бюджет,
+    // порог и учёт — в USDT по курсу конверсии денежного круга (cycle_ledger.rs). Касса в USDT (BSC) — курс 1.
+    let ledger_rate = super::cycle_ledger::rate(core, v, budget).await?;
+    super::cycle_ledger::apply(&mut probe, ledger_rate);
     let wallet = probe.wallet_base.unwrap_or_default();
     if wallet <= Decimal::ZERO {
         return Err(format!("у кошелька нет {} — вход цикла 0", c.base_ticker));
@@ -170,6 +179,7 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
         venue,
         cycle: c.clone(),
         chain: d.asset.chain.clone(),
+        rate: ledger_rate,
     };
     // Решение 338 (ревью t157 Н1): план цикла — ярус счёта «кандидат» (котировки цикла в потоке счёта при параллельных
     // точках — venue.rs; без яруса они шли бы «фоном»).
@@ -189,8 +199,8 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
     let q = found.best.data;
     // Порог в USDT (решение 124): одна настройка для базовых USDT и WBNB; в базовую — по курсу пулов адаптера.
     let profit_usd = q.net_base * q.base_usdt;
-    // Аудит Base/Ethereum: курс base_usdt — к монете кассы сети (venue.quote_asset площадки цикла; на Base — USDC).
-    let cash = super::quote_unit::of(core, v);
+    // Решение арбитра 29.11.2026: курс base_usdt уже в единице учёта (cycle_ledger.rs) — подпись USDT.
+    let cash = crate::settings::evm_profiles::LEDGER_QUOTE;
     if profit_usd < min_usd {
         return Err(format!(
             "лучший вход {} {}: чистая прибыль {} (≈ {} {cash}) ниже порога dex_dex.min_profit_usd {min_usd}",
@@ -213,6 +223,7 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
         cycle: c.clone(),
         input: q.input,
         min_out: by_profit.max(by_slip),
+        ledger_rate,
         profit_usd,
         budget_usd: cap,
         wallet_base: wallet,

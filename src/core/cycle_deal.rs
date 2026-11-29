@@ -119,8 +119,8 @@ async fn deal(core: &Core, plan: CyclePlan, d: crate::core::types::Direction) ->
         plan.min_out,
         plan.quote.net_base,
         plan.profit_usd.round_dp(4),
-        // Аудит Base/Ethereum: монета кассы сети площадки цикла (курс base_usdt адаптера).
-        super::quote_unit::of(core, &plan.cycle.venue),
+        // Решение арбитра 29.11.2026: прибыль плана — в единице учёта (курс кассы → USDT, cycle_ledger.rs).
+        crate::settings::evm_profiles::LEDGER_QUOTE,
         plan.quote.form,
         t = d.asset.ticker,
     ));

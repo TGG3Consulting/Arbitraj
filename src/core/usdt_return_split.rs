@@ -28,7 +28,8 @@ pub async fn parts(core: &Core, deal: &mut Deal) -> Vec<(VenueId, Decimal)> {
             .iter()
             .map(|v| parts::sold_at(deal, v))
             .sum();
-        let human = deal.proceeds - bot;
+        // Сырая выручка в монетах площадок (решение арбитра 29.11.2026, proceeds_ledger.rs): bot — тоже сырая.
+        let human = super::proceeds_ledger::cash(deal) - bot;
         if out.is_empty() {
             if human > Decimal::ZERO {
                 let at = deal.at.clone();

@@ -21,8 +21,11 @@ pub(super) async fn filled(core: &Core, deal: &mut Deal, r: CycleTradeResult) {
     if let Some(tx) = &r.trade.chain {
         super::gas_stats::record_tx(core, &deal.direction.asset, tx).await;
     }
-    deal.invested = r.input * r.base_usdt;
-    deal.proceeds = r.output * r.base_usdt;
+    // Решение арбитра 29.11.2026: курсы адаптера в монете кассы сети — в USDT курсом плана (cycle_ledger.rs; BSC — 1).
+    let k = super::cycle_ledger::of_deal(deal);
+    let (base_usdt, bnb_usdt) = (r.base_usdt * k, r.bnb_usdt * k);
+    deal.invested = r.input * base_usdt;
+    deal.proceeds = r.output * base_usdt;
     // Решение 219: комиссия — список; у цикла DEX — газ в BNB.
     // Решение 416: тикер газа — dex.gas_ticker площадки цикла (core/gas_ticker.rs). Не задана — газ не учтён, причина в
     // хронологии (после исполнения учёт не останавливается; адаптер без настройки до исполнения не доходит).
@@ -38,9 +41,9 @@ pub(super) async fn filled(core: &Core, deal: &mut Deal, r: CycleTradeResult) {
     let extra_list = super::deal_gas::of_filled(&r.trade);
     let extra: Decimal = extra_list.iter().map(|w| w.bnb).sum();
     // Решение 257: статьи затрат по виду (газ цикла, approve, чаевые) — тем же курсом.
-    super::deal_book::spend(deal, CostKind::Gas, gas * r.bnb_usdt);
+    super::deal_book::spend(deal, CostKind::Gas, gas * bnb_usdt);
     for w in &extra_list {
-        super::deal_book::spend(deal, w.kind, w.bnb * r.bnb_usdt);
+        super::deal_book::spend(deal, w.kind, w.bnb * bnb_usdt);
     }
     let by = r.trade.executor.clone().unwrap_or_default();
     // Аудит Base/Ethereum: тикер газа площадки цикла (dex.gas_ticker), как deal_gas.rs.

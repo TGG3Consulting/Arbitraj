@@ -276,11 +276,13 @@ pub async fn sold_manually(
     let rest = super::credit_fact::rest(&deal).unwrap_or_default();
     deal.qty += rest;
     super::credit_fact::set_rest(&mut deal, Decimal::ZERO);
-    deal.proceeds += got;
+    // Решение арбитра 29.11.2026: ввод в монете площадки — в учёт по курсу конверсии (proceeds_ledger.rs).
+    let at = deal.at.clone();
+    super::proceeds_ledger::add(core, &mut deal, &at, got).await;
     // Аудит Base/Ethereum: ввод человека — в монете площадки, где были монеты (вопрос кнопки — manual_rows::sold).
     let unit = super::quote_unit::of(core, &deal.at);
     deal.note(format!(
-        "Продано вручную ({who}): {} {ticker}, выручка человека {got} {unit} (ввод) + выручка продаж бота {bot} USDT = {} USDT; газ и комиссия ручной продажи в итог не входят",
+        "Продано вручную ({who}): {} {ticker}, выручка человека {got} {unit} (ввод; в учёте — в USDT по курсу конверсии, если монета не USDT) + выручка продаж бота {bot} USDT = {} USDT; газ и комиссия ручной продажи в итог не входят",
         deal.qty, deal.proceeds
     ));
     if let Some(c) = &checked {

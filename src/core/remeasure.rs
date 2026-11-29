@@ -12,9 +12,11 @@
 //! «Вернуть боту», частичная покупка, «Ожидание» по истечении stuck.wait_ms), — порог PROFITABLE_OPEN: та же граница, и
 //! признак Remeasure.any_executor — адаптер DEX может исполнить продажу и агрегатором (без пере-замера), если так
 //! настроен и его маршрут лучше; у остальных путей с пере-замером признака нет — только свой сборщик (п. Г, как было).
+//! Решение арбитра 29.11.2026 (аудит USDT/USDC): площадка в другой монете (base_dex — USDC) — граница в её монете по
+//! курсу к единице учёта (floor_in, of_at).
 //! Кто вызывает: core/sell.rs (market_guarded; sell_or_stuck — PROFITABLE_OPEN, sell_after_relay — PROFITABLE),
 //! core/stuck.rs, core/relay_here.rs, core/executor.rs (частичная покупка — PROFITABLE_OPEN).
-//! От чего зависит: deal.rs, credit_shortfall.rs (shortfall_pct), types (Remeasure).
+//! От чего зависит: deal.rs, ledger_rate.rs (of_at), credit_shortfall.rs (shortfall_pct), types (Remeasure).
 //! Настройки: нет (пороги — у вызывающих: stuck.max_loss_pct, stuck.relay_max_loss_pct).
 
 use rust_decimal::Decimal;
@@ -62,6 +64,21 @@ pub const PROFITABLE_OPEN: Guard = Guard::Open(Decimal::ZERO);
 /// Вывод: loss_pct_if(v) ≤ max ⇔ v ≥ вложено + потрачено − выручка − max × вложено / 100 = v_min (deal.rs); значит
 /// R ≥ v_min + (gross − value). Вложено 0 — loss_pct_if всегда 0 (deal.rs): порог 0 и выше — граница 0, ниже — нет.
 pub fn floor(deal: &Deal, value: Decimal, gross: Decimal, g: Guard) -> Option<Decimal> {
+    floor_in(deal, value, gross, g, Decimal::ONE)
+}
+
+/// Что делает: floor у площадки, чья монета не единица учёта (решение арбитра 29.11.2026, аудит USDT/USDC): value и
+/// порог — в USDT, gross и выход R — в монете площадки; `rate` — USDT за единицу монеты площадки (ledger_rate.rs).
+/// Оценка при выходе R: value + (R − gross) × rate (затраты те же) ≥ v_min ⇔ R ≥ gross + (v_min − value) / rate.
+/// rate = 1 (BSC) — прежняя формула. Принимает: как floor и курс (> 0). Возвращает: как floor; курс ≤ 0 — None.
+/// Ошибок нет.
+pub fn floor_in(
+    deal: &Deal,
+    value: Decimal,
+    gross: Decimal,
+    g: Guard,
+    rate: Decimal,
+) -> Option<Decimal> {
     let max = match g {
         Guard::Off => return None,
         Guard::Any => return Some(Decimal::ZERO),
@@ -70,9 +87,33 @@ pub fn floor(deal: &Deal, value: Decimal, gross: Decimal, g: Guard) -> Option<De
     if deal.invested.is_zero() {
         return (max >= Decimal::ZERO).then_some(Decimal::ZERO);
     }
+    if rate <= Decimal::ZERO {
+        return None;
+    }
     let v_min =
         deal.invested + deal.spent - deal.proceeds - max * deal.invested / Decimal::ONE_HUNDRED;
-    Some((v_min + (gross - value)).max(Decimal::ZERO))
+    Some((gross + (v_min - value) / rate).max(Decimal::ZERO))
+}
+
+/// Что делает: условия пере-замера с курсом монеты площадки, где лежат монеты сделки (deal.at), к единице учёта
+/// (ledger_rate::rate на сумму gross; площадка в USDT — 1 без запросов). Курса нет — пере-замера нет (None): продажа
+/// при откате по minOut не повторяется вслепую. Принимает: ядро и как of. Ошибок нет.
+pub async fn of_at(
+    core: &super::engine::Core,
+    deal: &Deal,
+    value: Decimal,
+    gross: Decimal,
+    g: Guard,
+) -> Option<Remeasure> {
+    if matches!(g, Guard::Off) {
+        return None;
+    }
+    let rate = super::ledger_rate::rate(core, &deal.at, gross).await.ok()?;
+    floor_in(deal, value, gross, g, rate).map(|floor| Remeasure {
+        floor,
+        tax_seen_pct: tax_seen_pct(deal),
+        any_executor: matches!(g, Guard::Open(_)),
+    })
 }
 
 /// Условия пере-замера для запроса: граница (floor), налог, наблюдённый в сети (tax_seen_pct), и признак «любой

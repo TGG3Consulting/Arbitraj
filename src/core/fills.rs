@@ -7,6 +7,8 @@
 //! Решение 236, дополнение п. 8: газ обмена DEX (TradeResult.chain есть) — вид Gas, всегда в затраты, и у сделки с BNB
 //! (решение 62, как в плане costs.rs); комиссия биржи в монете сделки — в количество, как раньше.
 //! Решение 413 (t198): зачисление перевода на биржу — запись зачисления сделки (credit_fact.rs on_credit).
+//! Решение арбитра 29.11.2026: выручка продажи в монете площадки, не единице учёта, — через proceeds_ledger.rs (USDT по
+//! курсу конверсии, сырая сумма — для возврата).
 //! Кто вызывает: executor.rs, stuck.rs, manual.rs, relay.rs, manual_relay.rs.
 //! От чего зависит: deal.rs, convert.rs, settings, deal_book.rs (статьи затрат, решение 257), credit_fact.rs.
 //! Настройки: venue.quote_asset.
@@ -101,8 +103,10 @@ async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, price: Decimal, c
 /// Решение 236, дополнение п. 8 (техлид 09.11 по поручению Тиграна): раньше газ шёл видом TradeFee — у сделки с BNB
 /// convert::in_coin принимал его за комиссию в монете: количество уменьшалось, в spent газа не было (продажа BNB на DEX —
 /// количество уходило в −газ, газ пропадал из итога). Принимает: итог. Возвращает: вид. Ошибок нет.
-pub(super) fn fee_kind(chain:bool, f:&crate::core::types::Fee) -> CostKind {
-    if f.protocol {CostKind::ProtocolFee} else if chain {
+pub(super) fn fee_kind(chain: bool, f: &crate::core::types::Fee) -> CostKind {
+    if f.protocol {
+        CostKind::ProtocolFee
+    } else if chain {
         CostKind::Gas
     } else {
         CostKind::TradeFee
@@ -119,7 +123,9 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
         }
         Side::Sell => {
             deal.qty -= r.filled_qty;
-            deal.proceeds += r.filled_qty * r.avg_price;
+            // Решение арбитра 29.11.2026: выручка в монете площадки (base_dex — USDC) — в учёт по курсу конверсии,
+            // сырая сумма — для возврата (proceeds_ledger.rs). Площадка в USDT (BSC) — как раньше.
+            super::proceeds_ledger::add(core, deal, &v, r.filled_qty * r.avg_price).await;
             // Решение 413: продажа прошла — отметка отказа «мало средств» снята (sell_fact.rs).
             super::credit_fact::clear_reread(deal);
         }
@@ -127,7 +133,7 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
     // Решение 219: комиссия — по каждой монете отдельно (монета сделки уменьшает количество, остальное — в spent).
     // Газ обмена DEX — всегда в spent, и у сделки с BNB (fee_kind, решение 236, дополнение п. 8).
     for f in &r.fees {
-        let kind=fee_kind(r.chain.is_some(),f);
+        let kind = fee_kind(r.chain.is_some(), f);
         // Стоимость в USDT задана документацией площадки (Fee.usd: баллы HTX, рынка нет) — в затраты как есть.
         if let Some(u) = f.usd {
             super::deal_book::spend(deal, kind, u);

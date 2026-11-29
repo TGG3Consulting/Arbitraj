@@ -108,7 +108,7 @@ async fn sell_or_stuck_guarded(core: &Core, deal: Deal, g: Guard) {
     let value = Box::pin(super::sell_turn_fresh::guarded(core, &deal, &mut turn)).await;
     match value {
         Ok((v, q, b)) if profitable(&deal, v) => {
-            let f = super::remeasure::of(&deal, v, deal.qty * q.avg_price, g);
+            let f = super::remeasure::of_at(core, &deal, v, deal.qty * q.avg_price, g).await;
             sell(core, deal, (q, b, turn), "выгодно", f, Rule::Entry).await
         }
         // Решение 220: в режим застрявшей монеты — с настоящей причиной.
@@ -158,7 +158,7 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
         let mut turn = Box::pin(super::sell_turn::take(&deal.at, &deal.direction.asset)).await;
         match Box::pin(super::sell_turn_fresh::quote(core, &deal, &mut turn)).await {
             Ok((v, q, b)) => {
-                let f = super::remeasure::of(&deal, v, deal.qty * q.avg_price, g);
+                let f = super::remeasure::of_at(core, &deal, v, deal.qty * q.avg_price, g).await;
                 // Решение 268: условие, по которому продажа решена (кнопка / порог режима / без порога).
                 let rule = super::sell_range::rule_of(why, g);
                 sell(core, deal, (q, b, turn), why, f, rule).await

@@ -13,7 +13,7 @@
 //! Кто вызывает: pools/load.rs (ветка CurveTwocrypto / CurveTricrypto), pools/load_site.rs (пары многомонетного пула).
 //! От чего зависит: ctx.rs, node/call.rs, node/multicall.rs, abi_crypto.rs, crypto_variant.rs, load_lb.rs (вызов времени блока),
 //! load_smardex.rs (время блока без Multicall3), families.rs, per_block_crypto.rs (takes_native).
-//! Настройки: dex.multicall3 [bsc_dex] (не задан — пачкой JSON-RPC и время блока eth_getBlockByNumber);
+//! Настройки: dex.multicall3 [площадка DEX] (не задан — пачкой JSON-RPC и время блока eth_getBlockByNumber);
 //! dex.curve_crypto_math, dex.curve_crypto_math_v2_0_0 [DEX] (версия формул по MATH()); dex.native_wrapped
 //! (решение 455).
 //!

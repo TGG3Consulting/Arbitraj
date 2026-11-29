@@ -7,7 +7,7 @@
 //! (tokenA < tokenB — IMaverickV2Pool.sol L231-L233): иначе ошибка, а не перестановка.
 //! Кто вызывает: pools/load.rs (ветка Proto::Maverick); quote/quoter_maverick.rs и quote/depth_band.rs (radius).
 //! От чего зависит: ctx.rs, node/call.rs (try_chunks), load_batch.rs (batch), abi_maverick.rs, core/types (TickBinData).
-//! Настройки: dex.pool_lens, dex.tick_radius [DEX], dex.load_batch [bsc_dex].
+//! Настройки: dex.pool_lens, dex.tick_radius [DEX], dex.load_batch [площадка DEX].
 //!
 //! Геттеры — abi_maverick.rs (IMaverickV2Pool.sol L212, L217, L233, L252-L260, L290; IMaverickV2PoolLens.sol L263-L266).
 

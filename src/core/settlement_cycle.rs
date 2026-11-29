@@ -2,47 +2,21 @@
 //! Что делает: связывает фактическую покупку целевой монеты, её перевод, продажу и конверсию выручки.
 //! Кто вызывает: исполнитель и восстановление ранее открытой сделки.
 //! От чего зависит: доказанные количества ордеров, идентичность рынка, журнал до POST; перевод зачисленного на
-//! торговый счёт до продажи — settlement_to_trading.rs.
+//! торговый счёт до продажи — settlement_to_trading.rs; проверка выхода после покупки и отказ вывода монеты —
+//! settlement_cycle_gate.rs.
 //! Настройки: допустимые цены исходного решения и актуальные сетевые ограничения.
 use super::{
     deal::{Deal, Step},
     engine::Core,
     settlement_market::Market,
-    settlement_state::{Leg, Plan, Progress},
+    settlement_state::{Leg, Progress},
     settlement_target as target,
-    types::{DexAccountId, Direction, Side},
+    types::Side,
 };
 use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
 
 pub const FIELD: &str = "settlement_cycle";
-/// Пользовательская запись сделки содержит условия допуска, независимо от будущего состояния книги.
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Mandate {
-    pub target_cex: String,
-    pub target_dex: String,
-    pub accounts: super::settlement_accounts::Binding,
-    pub market: Market,
-    pub direction: Direction,
-    pub wallet: DexAccountId,
-    pub qty: Decimal,
-    pub buy_limit: Decimal,
-    pub sell_limit: Decimal,
-    pub quote_cap: Decimal,
-    pub leg: Leg,
-}
-
-impl Mandate {
-    pub fn plan(&self, id: &str, leg: Leg) -> Plan {
-        Plan {
-            deal: id.into(),
-            direction: self.direction.clone(),
-            cex: self.market.cex.clone(),
-            wallet: self.wallet.clone(),
-            leg,
-        }
-    }
-}
+pub use super::settlement_mandate::Mandate;
 
 pub(super) async fn save(core: &Core, d: &Deal) -> Result<(), String> {
     super::persist::save_deal(&core.inner.deps.db, d)
@@ -96,29 +70,8 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
     if bought <= Decimal::ZERO {
         return Err("Целевая покупка не исполнена".into());
     }
-    if super::settlement_effect::previous_withdrawal(
-        &core.inner.deps.db,
-        m,
-        &deal.id,
-        &d.buy_on,
-        &d.sell_on,
-        Some(wallet),
-    )
-    .await
-    .map_err(|e| e.message)?
-    .is_none()
-    {
-        let exit = super::settlement_model::after_buy(core, d, bought).await?;
-        if exit.sell_limit < p.sell_limit
-            || exit.proceeds_quote - exit.other_costs_quote - exit.reserve_quote < deal.invested
-        {
-            let why = "После покупки фактический объём и текущий спрос не покрывают перевод и исходное вложение";
-            // Как обычная сделка, где перевод не состоялся: монета — в продажу здесь (settlement_stuck.rs).
-            super::settlement_stuck::mark(deal, why);
-            save(core, deal).await?;
-            return Err(why.into());
-        }
-    }
+    // Проверка выхода после покупки и отметка безнадёжности — settlement_cycle_gate.rs.
+    super::settlement_cycle_gate::exit_after_buy(core, deal, p, bought).await?;
     let mut gas = Vec::new();
     let moving = super::settlement_transfer::move_token(
         core,
@@ -135,23 +88,7 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
     super::settlement_cycle_money::waste(core, deal, from, &mut gas).await;
     let moving = match moving {
         Ok(v) => v,
-        Err(e) => {
-            // Площадка однозначно отказала в выводе (запись в архиве попыток) — решение 220: не повторяем, монета —
-            // в продажу здесь (settlement_stuck.rs).
-            let (f, t) = if funding {
-                (&m.dex, &m.cex)
-            } else {
-                (&m.cex, &m.dex)
-            };
-            let db = &core.inner.deps.db;
-            let refused =
-                super::settlement_effect::refused_withdrawal(db, m, &deal.id, f, t, Some(wallet));
-            if refused.await.unwrap_or(false) {
-                super::settlement_stuck::mark(deal, &e);
-                save(core, deal).await?;
-            }
-            return Err(e);
-        }
+        Err(e) => return Err(super::settlement_cycle_gate::move_failed(core, deal, p, e).await),
     };
     deal.transfers = vec![moving.sent.clone(), moving.credit.clone()];
     deal.at = d.sell_on.clone();

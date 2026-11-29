@@ -39,6 +39,7 @@ pub mod fees;
 pub mod fills;
 pub mod futures_rest;
 mod history_coin;
+mod history_norm;
 pub mod ip_weight;
 pub mod market;
 pub mod market_sell;
@@ -276,6 +277,10 @@ impl Venue for Mexc {
         if let Some(history) = self.nets.history() {
             history.withdrawal_fee(created, &mut sent);
         }
+        // Запись найдена по ID заявки — сеть и тикер заявки (history_norm.rs withdrawal), после разбора комиссии.
+        self.nets.normalize(|names, history| {
+            history_norm::withdrawal(names, history, created, &mut sent)
+        });
         Ok(sent)
     }
 
@@ -302,14 +307,11 @@ impl Venue for Mexc {
         deposit_addr::deposit_address(ctx, addrs, nets, &self.symbols, asset, network).await
     }
 
-    /// Наружу — сеть кодом справочника (netWork), как CoinNetworkInfo.network: запись истории депозитов несёт отображаемое
-    /// имя (Networks::code_of). Имя не известно — как в записи. Сеть депозита сверяет только круг Base
-    /// (core/settlement_transfer.rs verified).
+    /// Наружу — запись в виде заявки: тикер монеты запроса и сеть кодом справочника (history_norm.rs deposit).
     async fn deposit_status(&self, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer> {
         let mut t = deposits::deposit_status(&self.ctx, asset, tx_hash).await?;
-        if let Some(code) = self.nets.code_of(&asset.ticker, &t.network) {
-            t.network = code;
-        }
+        self.nets
+            .normalize(|names, history| history_norm::deposit(names, history, asset, &mut t));
         Ok(t)
     }
 

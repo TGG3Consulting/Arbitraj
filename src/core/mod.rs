@@ -345,6 +345,7 @@ mod settlement_close;
 mod settlement_close_tests;
 mod settlement_credit_wait;
 mod settlement_cycle_fund;
+mod settlement_cycle_gate;
 mod settlement_cycle_money;
 mod settlement_demand;
 pub mod settlement_effect;
@@ -352,6 +353,7 @@ mod settlement_entry;
 mod settlement_funding;
 mod settlement_history;
 pub mod settlement_limits;
+mod settlement_mandate;
 pub mod settlement_market;
 pub mod settlement_max;
 pub mod settlement_model;
@@ -369,6 +371,8 @@ mod settlement_state;
 mod settlement_stuck;
 #[cfg(test)]
 mod settlement_stuck_tests;
+#[cfg(test)]
+mod settlement_steps_tests;
 mod settlement_target;
 mod settlement_to_trading;
 #[cfg(test)]

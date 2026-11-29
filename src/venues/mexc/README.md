@@ -87,3 +87,4 @@
   `fromVersion`/`toVersion` канала изменений `spot@public.aggre.depth`); сравниваются первые `venue.depth_levels`
   уровней ответа `GET /api/v3/depth` (limit = `venue.depth_levels`, вес 3) и стакана в памяти: равны — тихая пара
   подтверждена (`book_confirmed`, book.rs), нет — переподписка пары. Темп — `venue.quiet_confirm_*` (совет — FIRST_RUN).
+| `history_norm.rs` | Записи истории вывода и депозита — к виду заявки: сеть кодом netWork (отображаемое имя → код, только однозначно), сеть заявки — записи вывода по ID заявки без network, сетевое имя монеты → тикер заявки по справочнику сети (history_coin.rs); все сети |

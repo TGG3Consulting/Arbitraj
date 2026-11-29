@@ -46,7 +46,7 @@ pub(in crate::venues::bsc_dex) async fn router(
         return Err(bad());
     };
     let init = init.parse::<B256>().map_err(|_| bad())?;
-    if let Some(why) = super::protocol_chain::refusal(ctx, "DEGENSwap", super::protocol_chain::ETHEREUM) {
+    if let Some(why) = super::kind_chain::refusal(ctx, "DEGENSwap", &["degenswap_module"]) {
         return Err(ctx.err(ErrorCode::NotApplicable, why));
     }
     if a.is_zero()

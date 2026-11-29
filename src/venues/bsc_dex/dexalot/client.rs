@@ -33,6 +33,7 @@ pub(super) async fn request<T: DeserializeOwned>(
     let endpoint = Endpoint::available(&url, ctx)
         .ok_or_else(|| fail(ctx, "Dexalot: недоступна сеть или действует Retry-After"))?;
     let has_key = key_allowed(
+        ctx.place.id,
         &url,
         firm.is_some() || method == super::channel::PRICES,
         ctx.vault.has_secret("dexalot.api_key"),
@@ -84,26 +85,26 @@ fn append_path(url: &mut Url, method: &str, params: &[(&str, String)]) -> Result
 }
 
 /// Только официальный endpoint может получить ключ. Проверка и резервирование требуют его обязательно.
-fn key_allowed(url: &Url, required: bool, present: bool) -> Result<bool, &'static str> {
-    let send = present && trusted(url);
+/// Принимает: площадку DEX (ctx.place.id — рекомендация именно её, а не зашитой "base_dex"), адрес, нужен ли ключ,
+/// сохранён ли ключ. Возвращает: слать ли ключ. Ошибки: ключ нужен, но не сохранён или адрес не официальный.
+fn key_allowed(
+    venue: &str,
+    url: &Url,
+    required: bool,
+    present: bool,
+) -> Result<bool, &'static str> {
+    let send = present && trusted(venue, url);
     if required && !send {
         return Err("Dexalot: требуется сохранённый ключ и официальный HTTPS API");
     }
     Ok(send)
 }
 
-/// Доверенный адрес определяется поставляемой рекомендацией, без доступа к редактируемым настройкам.
-fn trusted(url: &Url) -> bool {
-    static ORIGINAL: OnceLock<Option<Url>> = OnceLock::new();
-    ORIGINAL
-        .get_or_init(|| {
-            Url::parse(crate::settings::recommendations::venue_value(
-                "dexalot.base_url",
-                "base_dex",
-            )?)
-            .ok()
-        })
-        .as_ref()
+/// Доверенный адрес — рекомендация dexalot.base_url этой площадки (config/first_run.toml), без доступа к
+/// редактируемым настройкам. Аудит RFQ п.8: площадка берётся из ctx.place.id, а не по имени "base_dex".
+fn trusted(venue: &str, url: &Url) -> bool {
+    crate::settings::recommendations::venue_value("dexalot.base_url", venue)
+        .and_then(|v| Url::parse(v).ok())
         .is_some_and(|original| {
             url.scheme() == "https"
                 && url.as_str().strip_suffix('/').unwrap_or(url.as_str()) == original.as_str()

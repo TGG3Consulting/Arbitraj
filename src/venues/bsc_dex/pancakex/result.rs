@@ -124,6 +124,8 @@ pub(super) async fn paid(
         &tracked,
         None,
     );
+    // Поле gas_bnb (имя историческое, решения BSC) — газ в нативной монете сети (ETH на Ethereum/Base). Газ заплатил
+    // исполнитель PCSX, а не кошелёк бота, поэтому 0.
     chain.gas_bnb = Some(Decimal::ZERO);
     Ok(intent::SpotFill {
         trade: TradeResult {

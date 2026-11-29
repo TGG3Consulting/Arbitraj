@@ -612,7 +612,7 @@ mod tests {
                             }
                         }
                     } else if k == "dex.pool_code_hashes"
-                        && matches!(p.settings.get("dex.kind"), Some(Parameter::Text(kind)) if (p.chain_id == 8453 && kind == "solidly_v1_classic") || (p.chain_id == 1 && kind == "solidly_v1_generator")) {
+                        && matches!(p.settings.get("dex.kind"), Some(Parameter::Text(kind)) if (p.chain_id == 8453 && kind == "solidly_v1") || (p.chain_id == 1 && kind == "solidly_v1_generator")) {
                         let network = if p.chain_id == 1 { "ethereum" } else { "base" };
                         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                             .join(format!("tests/data/first_run_dex_2026-11-26/{network}_classic_registry_{}.json.gz",p.id));

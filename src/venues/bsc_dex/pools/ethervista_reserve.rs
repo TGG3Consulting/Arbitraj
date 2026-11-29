@@ -55,8 +55,7 @@ pub(super) async fn read(
 }
 
 pub(in crate::venues::bsc_dex) async fn connection(ctx: &Ctx) -> Vec<String> {
-    // EtherVista развёрнут в Ethereum и Base; в другой сети строк подключения нет.
-    if !super::protocol_chain::any_of(ctx, &[super::protocol_chain::ETHEREUM, super::protocol_chain::BASE]) {
+    if !super::kind_chain::listed(ctx, &["ethervista_native"]) {
         return Vec::new();
     }
     let families = families::all(ctx);

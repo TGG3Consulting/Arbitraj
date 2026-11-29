@@ -174,7 +174,8 @@ pub fn context(core: &Core, d: &Direction, bands: &mut Bands) -> Option<Box<DirC
     if !bands.any() {
         return None;
     }
-    match DirCtx::build(core, d) {
+    // Дополнение к аудиту 28.11.2026: у денежного круга — его контекст (settlement_limits::ctx), иначе коридор терялся.
+    match super::settlement_limits::ctx(core, d) {
         Ok(mut cx) => {
             cx.band_a = bands.a.take();
             cx.band_b = bands.b.take();

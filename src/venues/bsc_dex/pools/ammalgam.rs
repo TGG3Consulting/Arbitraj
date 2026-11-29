@@ -47,7 +47,7 @@ pub(crate) async fn market(
     pair: (Address, Address),
     at: &Value,
 ) -> GatewayResult<[Address; 2]> {
-    if let Some(why) = super::protocol_chain::refusal(ctx, "Ammalgam", super::protocol_chain::ETHEREUM) {
+    if let Some(why) = super::kind_chain::refusal(ctx, "Ammalgam", &["ammalgam_dlex"]) {
         return Err(ctx.err(ErrorCode::NotApplicable, why));
     }
     let gen_at_start = ctx.settings.generation();

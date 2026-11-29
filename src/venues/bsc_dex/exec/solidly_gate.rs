@@ -8,6 +8,7 @@
 //!   транзакции (legacy gasPrice; чаевые канала — отдельным переводом, на gasPrice свопа не влияют); свежие
 //!   ограничения, отличные от памяти, — в реестр всем пулам DEX (ревью 273, п. 3).
 //!
+//! Пул обычного Uniswap V4 с нативной currency0 (pools/v4_native.rs refusal) — тоже причина в reason: в сделку не идёт.
 //! Решение 470: у Aero Slipstream V3 — pools/aero_cl.rs fee (крючок, MEV-налог); у Aero Basic перед отправкой — pools/aero_mev.rs fresh (пауза фабрики, правило MEV-налога).
 //! Кто вызывает: quote/cycle_cost.rs, quote/mod.rs (planned), exec/executor/trade.rs, exec/cycle_exec.rs (fresh_cap).
 //! От чего зависит: math/solidly_fee.rs (blocked), pools/{registry, solidly_fee_read}.rs, quote/mod.rs (Quoting),
@@ -36,7 +37,8 @@ pub fn reason<'a>(entries: impl IntoIterator<Item = &'a Entry>, price: U256) -> 
     entries.into_iter().find_map(|e| match &e.pool.state {
         PoolState::Solidly { gate, .. } => solidly_fee::blocked(gate, Some(price))
             .map(|w| format!("{} {:?}: {w}", e.family.id, e.pool.reference)),
-        _ => None,
+        // Пул Uniswap V4 с нативной currency0 (pools/v4_native.rs): исполнение не поддержано — сигнал с причиной.
+        _ => super::super::pools::v4_native::refusal(e),
     })
 }
 

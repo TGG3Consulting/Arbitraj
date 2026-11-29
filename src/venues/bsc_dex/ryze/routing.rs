@@ -1,5 +1,8 @@
 //! Сравнение Ryze с уже найденным исполнимым маршрутом по общей стоимости; временная книга остаётся только индикативной.
-use super::super::{hashflow, parts::Parts, quote::direct};
+use super::super::{hashflow, parts::Parts, quote::direct, rfq_skip};
+
+/// Имя источника в причинах отказа (rfq_skip).
+const LABEL: &str = "Ryze";
 use super::{
     deployment::Config,
     market::{Snapshot, Ticket},
@@ -21,8 +24,17 @@ pub(in crate::venues::bsc_dex) async fn consider(
     qty: Decimal,
     baseline: GatewayResult<Quote>,
 ) -> GatewayResult<Quote> {
-    let Some(c) = Config::read(&p.ctx) else {
-        return baseline;
+    // Аудит RFQ п.17: при включённом Ryze каждый откат к котировке пулов — с причиной (событие rfq_skip, одна
+    // причина — раз на поколение настроек), а не молча.
+    let skip = |why: &str| rfq_skip::note(p, LABEL, why);
+    let c = match Config::why(&p.ctx) {
+        Ok(c) => c,
+        Err(why) => {
+            if active(p) {
+                skip(&why);
+            }
+            return baseline;
+        }
     };
     let Some(coin) = asset.contract else {
         return baseline;
@@ -31,9 +43,16 @@ pub(in crate::venues::bsc_dex) async fn consider(
         || baseline
             .as_ref()
             .is_err_and(|e| !matches!(e.code, ErrorCode::NoRoute | ErrorCode::StaleData))
-        || direct::taxes(&p.quoting(), asset).is_err()
         || super::super::exec::native::is_native(&p.ctx, asset)
     {
+        return baseline;
+    }
+    if direct::taxes(&p.quoting(), asset).is_err() {
+        // На новой сети налог токена ещё не измерен (check/deal_taxes) — до замера Ryze не участвует.
+        skip(&format!(
+            "налог токена {} ещё не измерен в этой сети",
+            asset.ticker
+        ));
         return baseline;
     }
     let firm = crate::gateway::quote_stage::is_final() || crate::gateway::quote_stage::settlement();
@@ -47,13 +66,19 @@ pub(in crate::venues::bsc_dex) async fn consider(
         }
     };
     let Some(ms) = p.ctx.int("ryze.quote_budget_ms").ok().filter(|v| *v > 0) else {
+        skip("не задана ryze.quote_budget_ms (> 0)");
         return baseline;
     };
     let Ok(Some((ticket, cash))) = tokio::time::timeout(Duration::from_millis(ms), read).await
     else {
+        // Индикативно — нет книги монеты (обычное дело, без причины); на точной цене — снимок или замер не пришли.
+        if firm {
+            skip("снимок пулов или замер Ryze не получен за ryze.quote_budget_ms");
+        }
         return baseline;
     };
     let Some(mut q) = quote(p, asset, &ticket, qty, cash, None) else {
+        skip("котировка Ryze не собрана (газ, расчётная монета или тикер газа)");
         return baseline;
     };
     if let Ok(base) = &baseline {
@@ -61,6 +86,7 @@ pub(in crate::venues::bsc_dex) async fn consider(
             hashflow::routing::total(p, base).await,
             hashflow::routing::total(p, &q).await,
         ) else {
+            skip("не посчитан итог котировки для сравнения с пулами");
             return baseline;
         };
         if (side == Side::Buy && new >= old) || (side == Side::Sell && new <= old) {

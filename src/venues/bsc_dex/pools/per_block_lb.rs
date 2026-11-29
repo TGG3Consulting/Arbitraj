@@ -75,7 +75,17 @@ pub async fn on_head(p: &Pools, pools: &[&(Found, String)], block: u64) -> Resul
     if let Some(m) = mc {
         calls.push(load_lb::time_call(m));
     }
-    let size = load_batch::batch(&p.ctx).unwrap_or(calls.len()).max(1);
+    // Аудит f9c83908 (п. 7): dex.load_batch не задана — пулы недостоверны с причиной (как reload_many.rs load_many),
+    // а не одна пачка всех вызовов молча.
+    let size = match load_batch::batch(&p.ctx) {
+        Ok(n) => n.max(1),
+        Err(e) => {
+            for f in items.clone() {
+                super::pool_fail::block_failed(p, f, &e).await;
+            }
+            return Ok(());
+        }
+    };
     let got = call::try_chunks(&p.ctx, &calls, &call::block_tag(block), size).await;
     let ts = match mc {
         Some(_) => match got.last() {

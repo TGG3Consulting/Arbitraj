@@ -184,7 +184,7 @@ pub(crate) async fn book(
     edge: (Address, Address),
     at: &Value,
 ) -> GatewayResult<Book> {
-    if let Some(why) = super::protocol_chain::refusal(ctx, "Bundles Swap", super::protocol_chain::ETHEREUM) {
+    if let Some(why) = super::kind_chain::refusal(ctx, "Bundles Swap", &["bundles_swap_v5"]) {
         return Err(ctx.err(ErrorCode::NotApplicable, why));
     }
     let revision = ctx.settings.generation();

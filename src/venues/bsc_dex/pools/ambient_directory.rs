@@ -44,7 +44,7 @@ pub(crate) fn resolve(
     id: B256,
     pair: (Address, Address),
 ) -> GatewayResult<Market> {
-    let chain = super::protocol_chain::required(ctx, "Ambient")?;
+    let chain = chain_id(ctx)?;
     let w = ctx.addr("dex.native_wrapped")?;
     let allowed = pairs(pair.0, pair.1, w);
     if let Some(m) = ctx
@@ -90,7 +90,7 @@ async fn scan_family(
 ) -> GatewayResult<()> {
     let block = super::nami::block(ctx, "latest").await?;
     let r = ambient::bind(ctx, f, &block).await?;
-    let chain = super::protocol_chain::required(ctx, "Ambient")?;
+    let chain = chain_id(ctx)?;
     let wrapped = ctx.addr("dex.native_wrapped")?;
     let mut candidates = HashSet::new();
     if let Ok(v) = hints(ctx, f, chain).await {
@@ -171,4 +171,17 @@ pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
         Err(e) if e.code == ErrorCode::QuoteMismatch => Verdict::Rejected(e.message),
         Err(e) => Verdict::Failed(e.message),
     }
+}
+
+/// Что делает: chainId площадки или ошибка «не задана dex.evm_chain_id» (поле setting — для повтора, когда зададут;
+/// аудит пулов Base/Ethereum, fix3). Принимает: окружение. Возвращает: chainId. Ошибки: NotConfigured.
+fn chain_id(ctx: &Ctx) -> crate::gateway::errors::GatewayResult<u64> {
+    let name = super::super::ctx_chain::NAME;
+    ctx.chain_id().ok_or_else(|| {
+        ctx.tag(crate::gateway::errors::GatewayError::not_set(
+            None,
+            name,
+            format!("Ambient: не задана настройка {name} — chainId площадки {}", ctx.place.id),
+        ))
+    })
 }

@@ -96,7 +96,7 @@ pub(in crate::venues::bsc_dex) async fn available(
     book: &AntfarmBook,
     h: Head,
 ) -> Option<AntfarmLimits> {
-    if let Some(why) = super::protocol_chain::refusal(ctx, "Antfarm", super::protocol_chain::ETHEREUM) {
+    if let Some(why) = super::kind_chain::refusal(ctx, "Antfarm", &["antfarm"]) {
         why_once::warn(ctx, f.id, "лимиты Antfarm", why).await;
         return None;
     }

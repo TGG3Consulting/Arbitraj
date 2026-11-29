@@ -36,16 +36,31 @@ pub(super) struct Cache {
     funds: hashflow::availability::Cache,
 }
 impl Cache {
-    fn current(&self, p: &Parts, age: Duration) -> Option<Arc<State>> {
+    /// Что делает: состояние Epsilon текущего поколения настроек (роли проверены на узле не старше age).
+    /// Возвращает: состояние; Err — причина для события rfq_skip: профиль epsilon.contracts не принят, состояние
+    /// загружается (первый запрос после смены настроек или истечения age запускает чтение в фоне — аудит RFQ п.3:
+    /// раньше молчаливый None), прошлое чтение на узле не подтвердило роли. Ошибок кроме Err нет.
+    fn current(&self, p: &Parts, age: Duration) -> Result<Arc<State>, String> {
         let generation = p.ctx.settings.generation();
-        let mut slot = self.state.lock().ok()?;
+        let mut slot = self
+            .state
+            .lock()
+            .map_err(|_| "внутренняя ошибка состояния".to_string())?;
         if let Some((g, start, result)) = &*slot
             && *g == generation
             && start.elapsed() < age
         {
-            return result.clone();
+            return result.clone().ok_or_else(|| {
+                "состояние загружается или роли epsilon.contracts не подтверждены на узле (пауза, хеш кода, фабрики)"
+                    .to_string()
+            });
         }
-        let config = Config::read(&p.ctx)?;
+        let config = Config::read(&p.ctx).ok_or_else(|| {
+            format!(
+                "epsilon.contracts не принята: для сети {} нужны venue, два provider разных семейств и необязательный wallet; адреса разные, хеши кода не пустые",
+                p.ctx.chain_id().unwrap_or_default()
+            )
+        })?;
         let started = Instant::now();
         *slot = Some((generation, started, None));
         drop(slot);
@@ -65,7 +80,7 @@ impl Cache {
                 *s = Some((generation, started, result));
             }
         });
-        None
+        Err("состояние Epsilon загружается: первый запрос после смены настроек или истечения epsilon.max_age_ms".into())
     }
     fn save(&self, t: routing::Ticket) {
         let mut entries = self.tickets.lock().unwrap_or_else(|e| e.into_inner());

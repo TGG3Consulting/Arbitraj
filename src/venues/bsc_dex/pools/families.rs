@@ -539,9 +539,7 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         // В графе и сигналах; исполнение — шаг SOLIDLY контракта-исполнителя (exec_kind::via_executor).
         // Решение 483: Ramses Legacy V2 — тот же вид (вариант RamsesLegacy: getAmountOut − 1, Sync uint112, PairCreated без
         // stable; pools/ramses.rs).
-        // solidly_v1_classic (fix3) — Solidly V1 с проверкой реестра и кода классической фабрики (вариант SolidlyClassic,
-        // прежде выбирался по chainId 8453 при «solidly_v1»).
-        "solidly_v1" | "solidly_v1_classic" | "solidly_v1_generator" | "solidly_v1_pair_override" | "solidly_v2_proxy" | "solidly_v1_ramses" | "leetswap_v2" => {
+        "solidly_v1" | "solidly_v1_generator" | "solidly_v1_pair_override" | "solidly_v2_proxy" | "solidly_v1_ramses" | "leetswap_v2" => {
             (PoolKind::Solidly, Proto::SolidlyV1, true, false, false)
         }
         // StableSwap (Ellipsis; решение 122 F): в графе и сигналах; исполнение — шаг CURVE контракта-исполнителя.
@@ -694,6 +692,10 @@ fn configured(ctx: &Ctx, id: &str, kind: &str) -> Option<&'static Family> {
     // Keep the original ShibaSwap router and catalogue available before the optional module is installed.
     if kind == "shibaswap_v2_module" && !ctx.dex_addr("dex.router",id).is_ok_and(|a| !a.is_zero()) {
         return make(id,"shibaswap_v2");
+    }
+    // Пары solidly_v1 сети, где в справочнике есть классические реестры Solidly (kind_chain.rs; аудит f9c83908, п. 8).
+    if kind == "solidly_v1" && super::kind_chain::listed(ctx, &["solidly_v1"]) {
+        return with_variant(id, kind, Variant::SolidlyClassic);
     }
     make(id,kind)
 }
@@ -929,7 +931,7 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
             list.extend(["dex.factory","dex.factory_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes"]);
         }
         Proto::V2 if f.variant == Variant::BunnySwap => {
-            list.extend(["dex.bunny_pair","dex.bunny_token","dex.quoter","dex.quoter_runtime_hash","dex.pair_runtime_hash"]);
+            list.extend(["dex.bunny_pair","dex.bunny_token","dex.bunny_token_runtime_hash","dex.quoter","dex.quoter_runtime_hash","dex.pair_runtime_hash"]);
             if f.tradable { list.extend(["dex.router","dex.module_runtime_hashes"]); }
         }
         Proto::V2 if f.variant == Variant::Memebox => {

@@ -95,6 +95,7 @@ DEX — строки таблицы сопоставления (решение 5
 | `pool_fail.rs` | Решение 339 (t153): ошибка чтения одного пула касается только его — при dex.pool_fail_pause_ms сессия пачки не рвётся, пул недостоверен с причиной (экран «Монеты», журнал), повтор с растущей паузой до dex.pool_fail_pause_max_ms; пул на паузе по событию и каждым блоком не читается; отметки — в реестре, снимаются при удачном чтении; ревью t153: пул не бросается (повтор с паузой до удачного чтения), ошибка связи / лимита узла пауз не растит, причина в журнале — по коду, быстрый счётчик отметок, чистка отметок удалённых пулов, «сейчас + пауза» без паники |
 | `pool_fail_note.rs` | Решение 339, ревью t153: запись неудачи пула (журнал — на первую неудачу и смену кода причины; сбой узла — одна запись), уведомление dex.pool_unread после dex.pool_unread_alert_s, очередь повтора (requeue: при 339 брошенный из-за незаданной настройки остаётся брошенным) |
 | `pool_unread.rs` | Решение 339 (экран, t153): пулы, ни разу не прочитанные (записи в реестре нет), — монета, второй токен, вид, последняя причина; отметка при неудаче чтения пула без записи (admit.rs, reload.rs), снимается любым put реестра и чисткой по найденным (market.rs); экран «Монеты» — depth_facts.rs; без настройки, все виды пулов |
+| `load_spent.rs` | Пул окончательно не прочитался: неудач подряд по отметке 339 больше dex.pool_load_retries — «недостоверен», а не «загружается» (loading.rs его не считает; живой бот 29.11.2026) |
 | `loading.rs` | Пулы, ждущие первого чтения: монеты — ядру событием PoolsLoading при изменении; сколько пулов монеты ещё ждёт (pending) — проверка налогов монеты ждёт только своих пулов (решение 61) |
 | `order.rs` | Порядок загрузки взятых пулов (решение 61): монеты подписки, внутри — по ликвидности индексатора по убыванию, между монетами по кругу. Только порядок: ни один пул не отбрасывается (решение 58) |
 | `index_watch.rs` | Во время подписки: перепроверка по обновлённым монетам, по изменению dex.*, повтор после сбоя узла; подключение новых; своя комиссия пар V2 |
@@ -128,7 +129,6 @@ DEX — строки таблицы сопоставления (решение 5
 | `verify_woo.rs` | Решение по паре WooFi (quoteToken, wooracle = dex.oracle, реализация прокси = dex.pool_implementation, цена оракула) и сборка найденного пула |
 | `woo_quote.rs` | Решение 305: quoteToken() общего контракта WooFi (dex.pmm_pool) с цепи у DEX woofi_v2 с dex.multi_pair = да — поиск по оракулу (factory_calls.rs) спрашивает state(монета) только для пары (монета, quoteToken) |
 | `why_once.rs` | fix3 (28.11.2026): причина отказа чтения на горячем пути — в журнал один раз на смену причины (площадка, DEX, место); Antfarm (antfarm_capacity.rs) |
-| `protocol_chain.rs` | fix3 (28.11.2026): сеть протокола, развёрнутого в одной сети (Ammalgam, Antfarm, Brokerbot, Bundles, DegenSwap, Empire — Ethereum; BunnySwap — Base; EtherVista — Ethereum и Base): сверка chainId площадки с константами settings/evm_profiles.rs и понятная причина отказа; required — «не задана dex.evm_chain_id» (Ambient) |
 | `verify_codes.rs` | fix3 (28.11.2026): eth_getCode пулов пачки проверки одним пакетом JSON-RPC (rpc::batch) частями по dex.verify_batch — клоны LB (verify_lb.rs, verify_lb20.rs) и Curve crypto v1 (verify_crypto_v1.rs) |
 | `verify_maverick.rs` | Проверка пула Maverick V2 (решение 122 F): isFactoryPool фабрики, tokenA/tokenB = пара, permissionedSwap = false |
 | `verify_solidly.rs` | Проверка пула Solidly (Topaz v2, THENA V1; решения 80, 85): реестр фабрики getPool(coin,quote,stable) для обоих stable содержит пул |
@@ -362,6 +362,9 @@ Ekubo (решение 447, вид `ekubo`; EkuboProtocol/evm-contracts@61d09daa 
 | `ekubo_route.rs` | Лог ядра → пул (PoolId из данных) и «topic0» анонимного лога — для session.rs и listen_log.rs |
 | `ekubo_shallow.rs` | Фильтр подписки пачки Ekubo (по адресу ядра без topics / с PositionUpdated) и правило пробуждения мелкого пула |
 | `ekubo_native.rs` | Решение 454: нативный ETH ключа (token0 = 0) ↔ обёртка dex.native_wrapped в паре графа; токены и направление в порядке ключа |
+| `v4_native.rs` | Нативная currency0 (адрес 0) обычного Uniswap V4 ↔ обёртка dex.native_wrapped в паре (порядок ключа); исполнение не поддержано — refusal (сигнал с причиной) |
+| `kind_chain.rs` | Сеть, где факты вида DEX сверены, — chain_id записей справочника config/first_run_dex.json по dex.kind (вместо зашитых номеров сетей) |
+| `net_label.rs` | Подписи журнала по площадке: «узел <dex.chain>», тикер venue.quote_asset, «настройка [площадка]» |
 | `ekubo_ext.rs` | Решение 454: расширение пула — нет / MEVCapture / TWAMM / Oracle / BoostedFees по настройкам; разбор, как каждое меняет обмен |
 | `ekubo_accept.rs` | Решение 454: правила ключа пула (PoolId, расширение, нативный ETH) — общие для справочника и истории |
 | `history_ekubo.rs` | Решение 454: история PoolInitialized ядра (ключ без PoolKeyIndex) и развилки истории V4 / Ekubo |
@@ -403,3 +406,5 @@ Ekubo (решение 447, вид `ekubo`; EkuboProtocol/evm-contracts@61d09daa 
 Motoswap Ethereum проверяет роли и комиссии на хеше блока в `motoswap_frame.rs`. Очереди кадров и версий модуля описаны в `motoswap_cache.rs`. Размер задаётся в настройках конкретной DEX. [Параметр и поведение ранее сохранённого профиля](../../../../docs/SETTINGS_CASES.md#dexmotoswap_cache_entries).
 
 При включённом поиске фабрик на Base модуль `umia_seeds.rs` передаёт проверке известные рынки Umia из настроек, включая старый пул после смены vault. Чтение списка локальное. Проверку связей Umia на каноническом блоке выполняет `umia.rs`.
+
+Treble Spot на Base принимает две формы плагина (29.11.2026): AlgebraLimitOrderPlugin из реестра `dex.plugin_factory` (`treble_spot.rs`, флаги 0xd7) и AlgebraBasePluginV1 фабрики плагинов по умолчанию из `dex.legacy_plugin_factory` (`treble_spot_legacy.rs`, флаги 0xc1 / 0xc3). Флаги подтверждённой формы передаёт загрузке `base_plugin_v1.rs` checked.

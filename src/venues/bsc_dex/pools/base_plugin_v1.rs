@@ -60,6 +60,18 @@ pub(in crate::venues::bsc_dex) async fn check(
     pool: Address,
     tag: &Value,
 ) -> GatewayResult<u16> {
+    checked(ctx, f, pool, tag).await.map(|(fee, _)| fee)
+}
+
+/// Что делает: проверка пула и его плагина (как check), плюс флаги globalState подтверждённой формы — у Treble Spot
+/// их две (0xd7 и 0xc1 / 0xc3, pools/treble_spot_legacy.rs), у остальных вариантов — flags(variant).
+/// Возвращает: (комиссия, флаги). Ошибки: как check.
+pub(in crate::venues::bsc_dex) async fn checked(
+    ctx: &Ctx,
+    f: &Family,
+    pool: Address,
+    tag: &Value,
+) -> GatewayResult<(u16, u8)> {
     let generation = ctx.settings.generation();
     let bad = || {
         ctx.err(ErrorCode::NotApplicable,"Algebra BasePluginV1: регистрация, код фабрики плагина, флаги или источник комиссии изменились")
@@ -72,8 +84,18 @@ pub(in crate::venues::bsc_dex) async fn check(
         .map(|h| h.parse::<B256>().map_err(|_| bad()))
         .collect::<GatewayResult<Vec<_>>>()?;
     if f.variant.treble_spot() {
-        let fee = Box::pin(super::treble_spot::fee(ctx,f,pool,tag,(factory,registry),&hashes)).await?;
-        return (ctx.settings.generation()==generation).then_some(fee).ok_or_else(bad);
+        let fee = Box::pin(super::treble_spot::fee(
+            ctx,
+            f,
+            pool,
+            tag,
+            (factory, registry),
+            &hashes,
+        ))
+        .await?;
+        return (ctx.settings.generation() == generation)
+            .then_some(fee)
+            .ok_or_else(bad);
     }
     let (expected, treble) = match (f.variant, hashes.as_slice()) {
         (Variant::BasePluginV1, [factory]) => (*factory, None),
@@ -158,5 +180,5 @@ pub(in crate::venues::bsc_dex) async fn check(
             "Настройки Algebra изменились во время чтения",
         ));
     }
-    Ok(actual)
+    Ok((actual, flags(f.variant)))
 }

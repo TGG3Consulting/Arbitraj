@@ -2384,6 +2384,7 @@
     },
     "settings": {
       "dex.kind": "ring_few_v2",
+      "dex.ring_final_probe_ms": 12000,
       "dex.universal_router": "0xeff87a51f5abd015f1afcd5737bbab450ea15a24",
       "dex.universal_router_version": "ring_few",
       "dex.permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3",
@@ -3023,6 +3024,7 @@
       "dex.kind": "bunnyswap",
       "dex.bunny_pair": "0x7cfc830448484cdf830625373820241e61ef4acf",
       "dex.bunny_token": "0x0bd4887f7d41b35cd75dff9ffee2856106f86670",
+      "dex.bunny_token_runtime_hash": "0x358aa3e7ee950f58863c601550d37477d36b1dd76c1ce15342ac6649acf9caa8",
       "dex.quoter": "0xbf250ae227de43dedaf01ccbfd8cc83027efc1e2",
       "dex.quoter_runtime_hash": "0x28f604c8fed620b19f66357568f068d92096c3e61b8da23b686be689826595dd",
       "dex.pair_runtime_hash": "0xa1c0708a77f8ed010599122c1cbe8cecfc02d0d87c380a9872a827e22bff2c82",
@@ -3245,7 +3247,7 @@
     "id": "archly-base",
     "source": "https://sourcify.dev/server/v2/contract/8453/0x12508dd9108abab2c5fd8fc6e4984e46a3cf7824 · https://docs.archly.fi/security · tests/data/first_run_dex_2026-11-26/base_classic_registry_archly-base.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_archly-base.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1_classic",
+      "dex.kind": "solidly_v1",
       "dex.factory": "0x12508dd9108abab2c5fd8fc6e4984e46a3cf7824",
       "dex.factory_runtime_hash": "0x0d8e8082d82564942b6bb7401b866d595907bfdec895abcbc69b064bc709d70f",
       "dex.pool_code_hashes": [
@@ -3266,7 +3268,7 @@
     "id": "archly-v1-base",
     "source": "https://sourcify.dev/server/v2/contract/8453/0xba06043a777652baf540ccc785edafd94ee05b37 · https://docs.archly.fi/security · tests/data/first_run_dex_2026-11-26/base_classic_registry_archly-v1-base.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_archly-v1-base.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1_classic",
+      "dex.kind": "solidly_v1",
       "dex.factory": "0xba06043a777652baf540ccc785edafd94ee05b37",
       "dex.factory_runtime_hash": "0xee9db0db76fb55de0473a197305615ea3823cfa91c73c78e2d5995e1061e73b7",
       "dex.pool_code_hashes": [
@@ -3284,7 +3286,7 @@
     "id": "baso-finance",
     "source": "https://sourcify.dev/server/v2/contract/8453/0xcefbebf0b85b1638c19b01ce2a02c262f421b07d · tests/data/first_run_dex_2026-11-26/base_classic_registry_baso-finance.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_baso-finance.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1_classic",
+      "dex.kind": "solidly_v1",
       "dex.factory": "0xcefbebf0b85b1638c19b01ce2a02c262f421b07d",
       "dex.factory_runtime_hash": "0xb332d3616f62329a6a42642f9b10c285b89b98da43d8d73c6289ff516a00f22a",
       "dex.pool_code_hashes": [
@@ -3302,7 +3304,7 @@
     "id": "equalizer-base",
     "source": "https://sourcify.dev/server/v2/contract/8453/0xed8db60acc29e14bc867a497d94ca6e3ceb5ec04 · https://sourcify.dev/server/v2/contract/8453/0x8104beae44f19f0cbda1985ac983a107115a417f · tests/data/first_run_dex_2026-11-26/base_classic_registry_equalizer-base.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_equalizer-base.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1_classic",
+      "dex.kind": "solidly_v1",
       "dex.factory": "0xed8db60acc29e14bc867a497d94ca6e3ceb5ec04",
       "dex.factory_runtime_hash": "0x52b0ab45a1e836e6f8e01d08324b6fa68f86e7d7a782c59a4939fb8218635af2",
       "dex.pool_code_hashes": [
@@ -3329,7 +3331,7 @@
     "id": "hydrex-classic",
     "source": "https://sourcify.dev/server/v2/contract/8453/0xc47f17c4fd96f50efd2a2448cede5c185c084bf0 · https://sourcify.dev/server/v2/contract/8453/0x421656a4fc9943a2a7997d6f4f6c04eb2e336d18 · tests/data/first_run_dex_2026-11-26/base_classic_registry_hydrex-classic.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_hydrex-classic.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1_classic",
+      "dex.kind": "solidly_v1",
       "dex.factory": "0xc47f17c4fd96f50efd2a2448cede5c185c084bf0",
       "dex.factory_runtime_hash": "0xe9254068c76f9b19f4ab63f7a83b9f82f412362d41609faa232daa65f987bbac",
       "dex.pool_code_hashes": [
@@ -3353,7 +3355,7 @@
     "id": "infusion",
     "source": "https://sourcify.dev/server/v2/contract/8453/0x2d9a3a2bd6400ee28d770c7254ca840c82faf23f · tests/data/first_run_dex_2026-11-26/base_classic_registry_infusion.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_infusion.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1_classic",
+      "dex.kind": "solidly_v1",
       "dex.factory": "0x2d9a3a2bd6400ee28d770c7254ca840c82faf23f",
       "dex.factory_runtime_hash": "0xc71b447648e6a76e34392e9cd0883342c354497a91e12fa48babbda5e9f4b055",
       "dex.pool_code_hashes": [
@@ -3371,7 +3373,7 @@
     "id": "velocimeter-base",
     "source": "https://sourcify.dev/server/v2/contract/8453/0xe21aac7f113bd5dc2389e4d8a8db854a87fd6951 · tests/data/first_run_dex_2026-11-26/base_classic_registry_velocimeter-base.json.gz · tests/data/first_run_dex_2026-11-26/base_classic_wallets_velocimeter-base.json.gz",
     "settings": {
-      "dex.kind": "solidly_v1_classic",
+      "dex.kind": "solidly_v1",
       "dex.factory": "0xe21aac7f113bd5dc2389e4d8a8db854a87fd6951",
       "dex.factory_runtime_hash": "0x6a756c04333074df0733634299e75ef2c52470187ab70cac1587242f9db77853",
       "dex.pool_code_hashes": [
@@ -4171,6 +4173,7 @@
     "source": "https://docs.antfarm.finance/contracts/antfarm-contracts/ethereum · tests/data/first_run_dex_2026-11-26/antfarm_ethereum_registry.json.gz",
     "settings": {
       "dex.kind": "antfarm",
+      "dex.v3_fee_tiers": ["10", "50", "100", "150", "250", "500", "750", "1000"],
       "dex.factory": "0xe48aee124f9933661d4dd3eb265fa9e153e32cbe",
       "dex.quoter": "0x6d9f0eb21d77c6d24be49a579508471e937d5418",
       "dex.module_runtime_hashes": [
@@ -4943,6 +4946,7 @@
     "source": "https://sourcify.dev/server/v2/contract/1/0x7088d2a3855bf69320869ea28e5d95a142935441 · tests/data/first_run_dex_2026-11-26/bundles_ethereum_protected.json.gz",
     "settings": {
       "dex.kind": "bundles_swap_v5",
+      "dex.v3_fee_tiers": ["10", "105", "222", "500", "1000", "2000"],
       "dex.router_exact_tokens": [
         "0x695f775551fb0d28b64101c9507c06f334b4ba86 0x836bdd8a2d138c79f5e719f8d04693292447b88f59065430b2144c839910a211",
         "0x9e2969cb2db5ed83e9b5983ff9236ea39c4578f6 0x42192a0b2edd23a4729dd96aef826522b29864074f3895e58b3dd5377a3838c5",

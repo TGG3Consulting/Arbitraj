@@ -66,7 +66,7 @@ pub(super) async fn read(
         super::solidly_classic_factory::plain(ctx, factory, f_hash, at),
         batch::read(ctx, ops)
     )?;
-    if let Some(why) = super::protocol_chain::refusal(ctx, "Empire", super::protocol_chain::ETHEREUM) {
+    if let Some(why) = super::kind_chain::refusal(ctx, "Empire", &["empire_v2", "empire_nominal", "empire_module"]) {
         return Err(ctx.err(ErrorCode::QuoteMismatch, why));
     }
     if tokens.0 >= tokens.1

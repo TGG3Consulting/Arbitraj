@@ -213,13 +213,15 @@ pub(crate) async fn native_state(ctx: &Ctx, e: &Entry, at: &Value) -> GatewayRes
             "RabbitRouter: код FRIEND или разрешение передачи не подтверждено",
         )
     };
-    if let Some(why) = super::protocol_chain::refusal(ctx, "BunnySwap (RabbitRouter)", super::protocol_chain::BASE) {
+    // Аудит f9c83908 (п. 8): без зашитых сети и адреса — сеть по справочнику (kind_chain.rs), токен — dex.bunny_token
+    // (tokens выше), его код — dex.bunny_token_runtime_hash (ниже; значение — справочник config/first_run_dex.json).
+    if let Some(why) = super::kind_chain::refusal(ctx, "BunnySwap (RabbitRouter)", &["bunnyswap"]) {
         return Err(ctx.err(ErrorCode::QuoteMismatch, why));
     }
-    if token != alloy_primitives::address!("0bd4887f7d41b35cd75dff9ffee2856106f86670")
-    {
-        return Err(fail());
-    }
+    let token_hash: B256 = ctx
+        .dex_text("dex.bunny_token_runtime_hash", e.family.id)?
+        .parse()
+        .map_err(|_| fail())?;
     let opened = |s: &[u8]| IRabbit::isOpenCall {
         selector: alloy_primitives::FixedBytes::<4>::from_slice(&keccak256(s)[..4]),
     };
@@ -241,10 +243,7 @@ pub(crate) async fn native_state(ctx: &Ctx, e: &Entry, at: &Value) -> GatewayRes
         ],
     )
     .await?;
-    if keccak256(&code)
-        != alloy_primitives::b256!(
-            "358aa3e7ee950f58863c601550d37477d36b1dd76c1ce15342ac6649acf9caa8"
-        )
+    if keccak256(&code) != token_hash
         || !batch::decode(&admin, IRabbit::ownerCall {})?.is_zero()
     {
         return Err(fail());

@@ -18,14 +18,12 @@ pub struct ChainMeta {
 }
 
 pub const ETHEREUM_MAINNET: u64 = 1;
-/// chainId Base mainnet — https://docs.base.org/get-started/connect-to-base (источник шапки).
-pub const BASE_MAINNET: u64 = 8453;
 
 pub const PROFILES: &[ChainMeta] = &[
     ChainMeta {
         venue: "base_dex",
         chain: "base",
-        evm_chain_id: BASE_MAINNET,
+        evm_chain_id: 8453,
         gas_mode: "op_stack_eip1559",
         public_channel: "base_public",
     },

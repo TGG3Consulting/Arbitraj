@@ -47,7 +47,7 @@ function exclusionCode(e) {
   if (e?.OrderTypeNotAccepted !== undefined) return 'order_type';
   if (e?.PairNotTrading !== undefined) return 'pair_off';
   if (e?.PairsStale !== undefined) return 'pairs_stale';
-  if (e === 'NoUsdtPool' || e === 'NoUsdtAddress' || e?.IntermediateNotConfigured !== undefined) return 'no_usdt_pool';
+  if (e === 'NoUsdtPool' || e === 'NoUsdtAddress' || e?.IntermediateNotConfigured !== undefined || e?.NoSettlementToken !== undefined) return 'no_usdt_pool';
   if (e === 'PoolsLoading') return 'pools_loading';
   // «Крючок» — только когда исключены ВСЕ пулы монеты (PoolsExcluded); исключённый пул при допущенных — не причина.
   if (e?.PoolsExcluded) return 'hook';

@@ -209,7 +209,9 @@ async fn deal_coin_uses_measured_tax_cash_keeps_277() {
 async fn registered_settlement_coin_check_is_not_service_only() {
     let (core, usdc, _) = core("usdc-quote").await;
     let check = usdc_check(&usdc, usdt277_common::usdt_taxes());
-    // Справочника монет ещё нет — служебная проверка (как USDT).
+    // Справочник монет пуст — служебная проверка (как USDT). Фоновая пересборка ядра могла уже заполнить карту —
+    // ставим пустую явно, без await до проверки.
+    *core.inner.tickers.write().unwrap() = ticker_index::index_of(&[]);
     assert!(transfer_tax::is_quote(&core, &check));
     let coins = book::built(&core);
     assert!(

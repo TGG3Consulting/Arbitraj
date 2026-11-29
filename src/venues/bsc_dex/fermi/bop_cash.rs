@@ -129,7 +129,7 @@ impl Path {
                     json!({"from":self.module.address,"to":to,"data":Bytes::from(data)})
                 })
                 .collect();
-            let rows = slot::run(ctx, h, f, json!(calls)).await?;
+            let rows = super::slot_split::run(ctx, h, f, &calls).await?;
             if rows.len() != batch.len() {
                 return Err(ctx.err(ErrorCode::BadResponse, "Неполная котировка bopAMM"));
             }

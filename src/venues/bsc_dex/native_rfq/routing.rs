@@ -9,7 +9,7 @@ use crate::{
         quote_stage,
     },
     venues::bsc_dex::{
-        ctx::Ctx, exec, gas_ticker, hashflow, num, parts::Parts, quote::direct, send,
+        ctx::Ctx, exec, gas_ticker, hashflow, num, parts::Parts, quote::direct, rfq_skip, send,
     },
 };
 use alloy_primitives::{Address, B256};
@@ -49,9 +49,14 @@ pub(in crate::venues::bsc_dex) fn timely(ctx: &Ctx, expiry: u64) -> bool {
 fn pair(p: &Parts, asset: &Asset, side: Side) -> Option<(Address, Address)> {
     let coin = asset.contract?;
     let quote = p.tokens.usdt(&p.ctx).ok()?;
-    direction(coin,quote,side,exec::native::is_native(&p.ctx, asset))
+    direction(coin, quote, side, exec::native::is_native(&p.ctx, asset))
 }
-pub(super) fn direction(coin: Address, quote: Address, side: Side, physical_eth: bool) -> Option<(Address,Address)> {
+pub(super) fn direction(
+    coin: Address,
+    quote: Address,
+    side: Side,
+    physical_eth: bool,
+) -> Option<(Address, Address)> {
     if coin == quote || physical_eth {
         return None;
     }
@@ -61,8 +66,11 @@ pub(super) fn direction(coin: Address, quote: Address, side: Side, physical_eth:
         (coin, quote)
     })
 }
-pub(in crate::venues::bsc_dex) fn available(p:&Parts,asset:&Asset,side:Side)->bool{
-    super::enabled(&p.ctx) && pair(p,asset,side).zip(p.native_quotes.depth(p)).is_some_and(|((a,b),book)|book.contains(a,b))
+pub(in crate::venues::bsc_dex) fn available(p: &Parts, asset: &Asset, side: Side) -> bool {
+    super::enabled(&p.ctx)
+        && pair(p, asset, side)
+            .zip(p.native_quotes.depth(p))
+            .is_some_and(|((a, b), book)| book.contains(a, b))
 }
 pub(in crate::venues::bsc_dex) fn breaks(
     p: &Parts,
@@ -107,6 +115,7 @@ pub(in crate::venues::bsc_dex) async fn consider(
         None
     };
     let Ok(budget) = p.ctx.int("native_rfq.quote_timeout_ms") else {
+        rfq_skip::note(p, super::LABEL, "не задана native_rfq.quote_timeout_ms");
         return old;
     };
     let candidate = tokio::time::timeout(
@@ -127,26 +136,66 @@ async fn candidate(
 ) -> Option<Quote> {
     let ctx = &p.ctx;
     let generation = ctx.settings.generation();
-    let profile = Profile::read(ctx).ok()?;
+    // Аудит RFQ п.12, п.13: каждый отказ — причина событием rfq_skip, а не молчаливый None.
+    let skip = |why: &str| rfq_skip::note(p, super::LABEL, why);
+    let profile = match Profile::read(ctx) {
+        Ok(v) => v,
+        Err(e) => {
+            skip(&e.message);
+            return None;
+        }
+    };
     if !profile.accepts_trade(quote_stage::settlement()) {
+        skip(
+            "в native_rfq.roles нет строки module <адрес> <хеш runtime> — свой размещённый модуль",
+        );
         return None;
     }
     let module = profile.module?.address;
     let (i, o) = pair(p, asset, side)?;
     let depth = p.native_quotes.depth(p)?;
     let (quote_cash, minimum_input) = depth.value(i, o, side, qty)?;
-    let cap = ctx.dec("native_rfq.gas_budget_native").ok()?;
-    let channels = send::select(ctx, &p.stats).ok()?;
+    let Some(cap) = ctx
+        .dec("native_rfq.gas_budget_native")
+        .ok()
+        .filter(|c| *c > Decimal::ZERO)
+    else {
+        skip("не задана native_rfq.gas_budget_native (> 0)");
+        return None;
+    };
+    let Ok(channels) = send::select(ctx, &p.stats) else {
+        skip("нет готового канала отправки");
+        return None;
+    };
     let mixed = quote_stage::settlement();
-    if cap <= Decimal::ZERO || send::tip(&channels).is_some() || (mixed && (channels.is_empty() ||
-        channels.iter().any(|r| r.method != crate::core::types::SendMethod::Single))) {
+    if send::tip(&channels).is_some() {
+        skip("канал-бандл с чаевыми (send::tip): оплата заявки в бандле не поддерживается");
         return None;
     }
-    p.lag.check(ctx).ok()?;
+    if mixed
+        && (channels.is_empty()
+            || channels
+                .iter()
+                .any(|r| r.method != crate::core::types::SendMethod::Single))
+    {
+        skip("денежный шаг требует одиночного канала отправки");
+        return None;
+    }
+    if p.lag.check(ctx).is_err() {
+        skip("узел отстаёт от сети (проверка отставания головы)");
+        return None;
+    }
     let head = p.heads.fresh(ctx).ok()?;
     let mut pricing = p.quoting();
-    direct::taxes(&pricing, asset).ok()?;
-    let age = Duration::from_millis(ctx.int("native_rfq.max_age_ms").ok()?);
+    if direct::taxes(&pricing, asset).is_err() {
+        skip(&format!("налог токена {} не измерен", asset.ticker));
+        return None;
+    }
+    let Ok(age) = ctx.int("native_rfq.max_age_ms") else {
+        skip("не задана native_rfq.max_age_ms");
+        return None;
+    };
+    let age = Duration::from_millis(age);
     let funds = p
         .native_quotes
         .funds
@@ -155,8 +204,23 @@ async fn candidate(
 
     let buy = side == Side::Buy;
     let amount = direct::ceil_units(if buy { quote_cash } else { qty }, di)?;
-    let limit = if mixed && !quote_stage::is_final() { funds.allowance } else { funds.spend };
-    if amount < minimum_input || amount > limit || funds.native < num::to_units(cap, 18)? {
+    let limit = if mixed && !quote_stage::is_final() {
+        funds.allowance
+    } else {
+        funds.spend
+    };
+    if amount < minimum_input {
+        return None;
+    }
+    if amount > limit {
+        skip(&funds.short(amount, i, module));
+        return None;
+    }
+    if funds.native < num::to_units(cap, 18)? {
+        skip(&format!(
+            "на кошельке {} меньше native_rfq.gas_budget_native нативной монеты на газ",
+            funds.who
+        ));
         return None;
     }
     if !buy && num::to_decimal(amount, di)? != qty {
@@ -172,7 +236,11 @@ async fn candidate(
         avg_price: quote_cash.checked_div(qty)?,
         costs: vec![Cost::new(CostKind::Gas, cap, ticker.clone(), false)],
         route: Some(DexRoute {
-            mode: if mixed { RouteMode::NativeRfqSettlement(None) } else { RouteMode::RfqIndicative },
+            mode: if mixed {
+                RouteMode::NativeRfqSettlement(None)
+            } else {
+                RouteMode::RfqIndicative
+            },
             legs: vec![],
             block: head.number,
             gas_units: 0,
@@ -188,10 +256,14 @@ async fn candidate(
     if !quote_stage::is_final() {
         return better(hashflow::routing::total(p, &quote).await?).then_some(quote);
     }
-    let dout=p.tokens.decimals(ctx,o).await.ok()?;
-    let mut checked = super::check(ctx, &profile, funds.who, i, o, amount)
-        .await
-        .ok()?;
+    let dout = p.tokens.decimals(ctx, o).await.ok()?;
+    let mut checked = match super::check(ctx, &profile, funds.who, i, o, amount).await {
+        Ok(c) => c,
+        Err(_) => {
+            skip("индивидуальная заявка Native не подтверждена (firm API или симуляция модуля)");
+            return None;
+        }
+    };
     let requested = direct::ceil_units(qty, if buy { dout } else { di })?;
     // Firm API принимает exact-input. На покупку разрешена одна уточнённая котировка по фактическому курсу.
     if buy && checked.received < requested && !checked.received.is_zero() {
@@ -220,6 +292,7 @@ async fn candidate(
         .wei();
     let gas = num::to_decimal(wei, 18)?;
     if gas > cap {
+        skip("газ заявки выше native_rfq.gas_budget_native");
         return None;
     }
     // Положительный излишек покупки не увеличивает результат кандидата, пока не продан на второй стороне.
@@ -231,7 +304,11 @@ async fn candidate(
     quote.avg_price = cash.checked_div(qty)?;
     quote.costs = vec![Cost::new(CostKind::Gas, gas, ticker, false)];
     quote.route = Some(DexRoute {
-        mode: if mixed { RouteMode::NativeRfqSettlement(Some(checked.firm.proof.digest)) } else { RouteMode::Rfq(checked.firm.proof.digest) },
+        mode: if mixed {
+            RouteMode::NativeRfqSettlement(Some(checked.firm.proof.digest))
+        } else {
+            RouteMode::Rfq(checked.firm.proof.digest)
+        },
         legs: vec![],
         block: checked.head.number.to(),
         gas_units: checked.gas,

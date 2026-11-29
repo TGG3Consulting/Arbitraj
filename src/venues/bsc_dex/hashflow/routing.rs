@@ -1,14 +1,12 @@
 //! Сравнение финальной котировки Hashflow с полными затратами исполнимого маршрута той же площадки.
 //! Индикативные уровни прогреваются в фоне. Торговая подпись хранится в памяти до expiry, отдельно от ручного preview.
-use super::super::{best_of, exec, gas_ticker, num, parts::Parts, send};
+use super::super::{best_of, exec, gas_ticker, num, parts::Parts, rfq_skip, send};
+use super::model::Request;
 use super::{Prepared, market};
 use crate::core::types::{
     Asset, Cost, CostKind, DexRoute, Quote, RouteMode, Side, TradeRequest, TradeResult,
 };
-use super::model::Request;
-use crate::gateway::{
-    errors::{ErrorCode, GatewayResult},
-};
+use crate::gateway::errors::{ErrorCode, GatewayResult};
 use alloy_primitives::{Address, B256};
 use chrono::Utc;
 use rust_decimal::Decimal;
@@ -19,9 +17,12 @@ use std::{
 };
 use tokio::time::timeout;
 
+/// Имя источника в причинах отказа (rfq_skip).
+const LABEL: &str = "Hashflow";
+
 #[derive(Default)]
 struct State {
-    source: Option<(String,u64,Option<Address>)>,
+    source: Option<(String, u64, Option<Address>)>,
     market: Option<(Instant, Option<Arc<market::Book>>)>,
 
     signed: HashMap<(Address, B256), Arc<Prepared>>,
@@ -33,7 +34,12 @@ pub(in crate::venues::bsc_dex) struct Book(Arc<Mutex<State>>, super::availabilit
 
 impl Book {
     pub(in crate::venues::bsc_dex) fn populated(&self) -> bool {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).market.as_ref().is_some_and(|(_, book)| book.is_some())
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .market
+            .as_ref()
+            .is_some_and(|(_, book)| book.is_some())
     }
     pub(super) fn depth(
         &self,
@@ -43,8 +49,8 @@ impl Book {
         max_age: Duration,
     ) -> Option<Arc<market::Book>> {
         let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let (name,id,bound)=s.source.as_ref()?;
-        if name!=source || *id!=chain || *bound!=wallet {
+        let (name, id, bound) = s.source.as_ref()?;
+        if name != source || *id != chain || *bound != wallet {
             return None;
         }
         let (start, book) = s.market.as_ref()?;
@@ -61,11 +67,11 @@ impl Book {
         let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if s.source
             .as_ref()
-            .is_none_or(|(k,id,w)| k!=source || *id!=chain || *w!=wallet)
+            .is_none_or(|(k, id, w)| k != source || *id != chain || *w != wallet)
         {
             *s = State::default();
         }
-        s.source = Some((source.to_owned(),chain,wallet));
+        s.source = Some((source.to_owned(), chain, wallet));
         s.market = Some((start, data));
     }
     fn save(&self, quote: Prepared) {
@@ -204,9 +210,13 @@ fn pair(
     let chain = super::super::node::chain_id::chain_id(&p.ctx).ok()?;
     let source = p.ctx.text("hashflow.source").ok()?;
     let age = Duration::from_millis(p.ctx.int("hashflow.levels_max_age_ms").ok()?);
-    let bound=super::api_wallet(&p.ctx,&source).ok()?;
-    if let Some(address)=bound && super::super::wallet::signer::address(&p.ctx).ok()!=Some(address){return None;}
-    let depth=p.rfqs.depth(&source,chain,bound,age)?;
+    let bound = super::api_wallet(&p.ctx, &source).ok()?;
+    if let Some(address) = bound
+        && super::super::wallet::signer::address(&p.ctx).ok() != Some(address)
+    {
+        return None;
+    }
+    let depth = p.rfqs.depth(&source, chain, bound, age)?;
     Some((chain, source, age, input, output, depth))
 }
 
@@ -226,27 +236,57 @@ pub(in crate::venues::bsc_dex) fn breaks(
 
 fn indicative(p: &Parts, asset: &Asset, side: Side, qty: Decimal) -> Option<Indicative> {
     let ctx = &p.ctx;
-    if !matches!(
-        ctx.text("venue.quote_asset").ok()?.as_str(),
-        "USDT" | "USDC"
-    ) {
+    // Расчётная монета площадки (tokens.usdt по venue.quote_asset / dex.settlement_contract) — та, в которой пара
+    // Hashflow (pair: input/output) и уровни (market.rs at: base_token/quote_token пары). Зашитого списка
+    // {"USDT","USDC"} больше нет (аудит RFQ п.9): pair() без расчётной монеты котировки не даёт.
+    if let Err(e) = p.tokens.usdt(ctx) {
+        rfq_skip::note(
+            p,
+            LABEL,
+            &format!("нет расчётной монеты площадки: {}", e.message),
+        );
         return None;
     }
     let (chain, source, age, input, output, book) = pair(p, asset, side)?;
+    // sim.rs сверяет код Router только при записи router_runtime сети в config/hashflow_routers.json (сейчас только
+    // Ethereum). Без записи проверка пропускается — об этом причина, а не тишина (аудит RFQ п.9).
+    if super::deployments().is_ok_and(|d| !d.router_runtime.contains_key(&chain)) {
+        rfq_skip::note(
+            p,
+            LABEL,
+            &format!(
+                "для сети {chain} нет записи router_runtime в config/hashflow_routers.json — код и роли Router Hashflow при замере не сверяются"
+            ),
+        );
+    }
     let quote = p.quoting();
     super::super::quote::direct::taxes(&quote, asset).ok()?;
     let head = p.heads.fresh(ctx).ok()?;
     p.lag.check(ctx).ok()?;
     if send::tip(&send::select(ctx, &p.stats).ok()?).is_some() {
+        rfq_skip::note(
+            p,
+            LABEL,
+            "канал-бандл с чаевыми (send::tip): оплата заявки в бандле не поддерживается",
+        );
         return None;
     }
     let cap = ctx.dec("hashflow.gas_budget_native").ok()?;
     if cap <= Decimal::ZERO {
         return None;
     }
+    let router = super::router(chain).ok()?;
     // Эта проверка не вызывает RPC: на холодном кэше запускается только фоновое чтение.
-    let funds = p.rfqs.1.get(p, chain, input, super::router(chain).ok()?, age)?;
+    let funds = p.rfqs.1.get(p, chain, input, router, age)?;
     if funds.native < num::to_units(cap, 18)? {
+        rfq_skip::note(
+            p,
+            LABEL,
+            &format!(
+                "на кошельке {} меньше hashflow.gas_budget_native нативной монеты на газ",
+                funds.who
+            ),
+        );
         return None;
     }
     let buy = side == Side::Buy;
@@ -259,7 +299,10 @@ fn indicative(p: &Parts, asset: &Asset, side: Side, qty: Decimal) -> Option<Indi
     };
     let levels = book.at(&req, qty, buy).ok()?;
     let spend = if buy { levels.1 } else { qty };
-    if funds.spend < num::to_units(spend, funds.decimals)? {
+    let need = num::to_units(spend, funds.decimals)?;
+    if funds.spend < need {
+        // Аудит RFQ п.5: источник не исчезает молча — «нет баланса или разрешения для X».
+        rfq_skip::note(p, LABEL, &funds.short(need, input, router));
         return None;
     }
     let result = Quote {

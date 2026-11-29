@@ -116,7 +116,7 @@ pub async fn down(p: &Pools, name: &str, why: &str, loaded: bool, pools: usize) 
         };
         let msg = format!(
             "Связь: {} (WebSocket) потерян: {why} — {tail}",
-            super::net_name::node(&p.ctx)
+            super::net_label::node(&p.ctx)
         );
         p.ctx.log(Level::Warn, "venue.ws", msg, None).await;
     }
@@ -137,7 +137,7 @@ pub async fn up(p: &Pools, name: &str) {
     if let Some(n) = lost {
         let msg = format!(
             "Связь: {} (WebSocket) восстановлен: прерывалось подписок {n}",
-            super::net_name::node(&p.ctx)
+            super::net_label::node(&p.ctx)
         );
         p.ctx.log(Level::Info, "venue.ws", msg, None).await;
     }

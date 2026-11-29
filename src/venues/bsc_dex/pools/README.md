@@ -144,7 +144,6 @@ DEX — строки таблицы сопоставления (решение 5
 | `created_crypto.rs` | События создания crypto-пулов фабрик (решение 453): TwocryptoPoolDeployed / TricryptoPoolDeployed (адрес пула в данных), CryptoPoolDeployed v1 (адреса нет — find_pool_for_coins на блоке события) → кандидаты | CurveTwocryptoFactory.vy L18-L30, CurveL2TricryptoFactory.vy L18-L31, Factory.vy L38-L51 |
 | `created_wide.rs` | Форма подписки на событие создания по месту токенов: без токенов в topics (Maverick V2, Maverick One, Curve crypto NG и v1, Basin BoreWell, Stabull NewCurve) — {address, topics:[t0]} и пропуск по topic0; токены в topics[2..3] (Carbon PairCreated, Metric PoolCreated) — ещё вариант [t0, null, null, встречный] | ABI событий в abi_maverick.rs, maverick_one.rs, created_crypto.rs, abi_crypto_v1.rs, abi_basin.rs, stabull.rs, carbon.rs, abi_metric.rs |
 | `stale_singleton.rs` | Запись общего контракта (Ambient, Fluid Lite) с отметкой не текущей головы, когда пул уже в реестре: причина в журнал и StaleData в итог чтения, без «прочитан» | — |
-| `net_name.rs` | Подпись узла сети площадки (dex.chain) для текстов журнала и причин вместо зашитого «узел BSC» | — |
 | `angstrom_check.rs` | «Проверить подключение» Angstrom: venue.ws_silence_ms / venue.ws_ping_ms потока аттестаций против времени блока сети (timestamp последнего блока и родителя) | execution-apis eth/block.yaml |
 | `abi_nomi.rs` | ABI пары Nomiswap Stable (решение 284; Sourcify full match 56/0x1e40…60f1): getReserves, swapFee, getA, множители, getAmountOut(address, uint256) — 0xca706bcf; события Sync/Swap/Mint/Burn (подписи V2), RampA/StopRampA; константы MAX_FEE, A_PRECISION, MAX_LOOP_LIMIT |
 | `abi_dmm.rs` | ABI KyberSwap Classic DMM (решение 287; dmm-smart-contracts@e557b57, фабрика BSC — Sourcify match): пул getTradeInfo и события (Sync с виртуальными резервами, Swap, Mint, Burn, UpdateEMA), фабрика getPools / isPool / PoolCreated, роутер DMMRouter02.getAmountsOut (квотер сверки) |
@@ -364,6 +363,9 @@ Ekubo (решение 447, вид `ekubo`; EkuboProtocol/evm-contracts@61d09daa 
 | `ekubo_route.rs` | Лог ядра → пул (PoolId из данных) и «topic0» анонимного лога — для session.rs и listen_log.rs |
 | `ekubo_shallow.rs` | Фильтр подписки пачки Ekubo (по адресу ядра без topics / с PositionUpdated) и правило пробуждения мелкого пула |
 | `ekubo_native.rs` | Решение 454: нативный ETH ключа (token0 = 0) ↔ обёртка dex.native_wrapped в паре графа; токены и направление в порядке ключа |
+| `v4_native.rs` | Нативная currency0 (адрес 0) обычного Uniswap V4 ↔ обёртка dex.native_wrapped в паре (порядок ключа); исполнение не поддержано — refusal (сигнал с причиной) |
+| `kind_chain.rs` | Сеть, где факты вида DEX сверены, — chain_id записей справочника config/first_run_dex.json по dex.kind (вместо зашитых номеров сетей) |
+| `net_label.rs` | Подписи журнала по площадке: «узел <dex.chain>», тикер venue.quote_asset, «настройка [площадка]» |
 | `ekubo_ext.rs` | Решение 454: расширение пула — нет / MEVCapture / TWAMM / Oracle / BoostedFees по настройкам; разбор, как каждое меняет обмен |
 | `ekubo_accept.rs` | Решение 454: правила ключа пула (PoolId, расширение, нативный ETH) — общие для справочника и истории |
 | `history_ekubo.rs` | Решение 454: история PoolInitialized ядра (ключ без PoolKeyIndex) и развилки истории V4 / Ekubo |

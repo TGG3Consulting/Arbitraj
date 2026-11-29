@@ -97,7 +97,8 @@ async fn conflicting(ctx: &Ctx, m: &Marker, id: B256, finalized: Head) -> Gatewa
 }
 
 pub(super) async fn consumed(ctx: &Ctx, m: &Marker) -> GatewayResult<bool> {
-    let fin = white_state::head(ctx, "finalized").await?;
+    // Аудит RFQ п.19: финализированный или блок на глубине send.deposit_confirmations (settled.rs).
+    let fin = super::settled::head(ctx).await?;
     if U256::from(fin.timestamp) <= m.order.deadline {
         return Ok(false);
     }

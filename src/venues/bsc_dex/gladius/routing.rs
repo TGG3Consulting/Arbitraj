@@ -3,7 +3,7 @@ use super::{model::Offer, profile::Profile, simulate::Payment, *};
 use crate::{
     core::types::{Asset, Cost, CostKind, DexRoute, Quote, RouteMode, Side},
     gateway::quote_stage,
-    venues::bsc_dex::{exec, gas_ticker, hashflow, num, quote::direct, send},
+    venues::bsc_dex::{exec, gas_ticker, hashflow, num, quote::direct, rfq_skip, send},
 };
 use alloy_primitives::keccak256;
 use rust_decimal::Decimal;
@@ -181,13 +181,35 @@ async fn candidate(
         return None;
     }
     let gas_cap = ctx.dec("gladius.gas_budget_native").ok()?;
-    if gas_cap <= Decimal::ZERO
-        || funds.native < num::to_units(gas_cap, 18)?
-        || send::tip(&send::select(ctx, &p.stats).ok()?).is_some()
-    {
+    if gas_cap <= Decimal::ZERO {
+        rfq_skip::note(p, LABEL, "не задана gladius.gas_budget_native (> 0)");
         return None;
     }
+    // Аудит RFQ п.4, п.5: нет газа, канал-бандл с чаевыми, нет баланса или разрешения модулю — причина событием.
+    if funds.native < num::to_units(gas_cap, 18)? {
+        rfq_skip::note(
+            p,
+            LABEL,
+            &format!(
+                "на кошельке {} меньше gladius.gas_budget_native нативной монеты на газ",
+                funds.who
+            ),
+        );
+        return None;
+    }
+    if send::tip(&send::select(ctx, &p.stats).ok()?).is_some() {
+        rfq_skip::note(
+            p,
+            LABEL,
+            "канал-бандл с чаевыми (send::tip): оплата заявки в бандле не поддерживается",
+        );
+        return None;
+    }
+    let short = |need| {
+        rfq_skip::note(p, LABEL, &funds.short(need, i, profile.module.address));
+    };
     if !buy && wanted > funds.spend {
+        short(wanted);
         return None;
     }
     let mut gas = gas_cap;
@@ -229,6 +251,7 @@ async fn candidate(
             }
         };
         if debit > funds.spend {
+            short(debit);
             return None;
         }
         let payment = Payment::new(
@@ -279,6 +302,7 @@ async fn candidate(
         }
         let debit = mul_div_up(q, offer.debit, offer.quantity)?;
         if debit > funds.spend {
+            short(debit);
             return None;
         }
         cash = num::to_decimal(if buy { debit } else { q }, decs.1)?;

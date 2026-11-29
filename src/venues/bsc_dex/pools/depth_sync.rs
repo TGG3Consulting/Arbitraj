@@ -59,9 +59,13 @@ pub fn freeze<'a>(p: &Pools, refs: impl Iterator<Item = &'a PoolRef>) -> Vec<Poo
 }
 
 /// Пачка снова достоверна: пулы `frozen`, кроме не прочитавшихся `failed`. Ошибок нет.
+/// Аудит f9c83908 (п. 6): пул снова достоверен — сигнал «пул готов» (progress.rs restored).
 pub fn thaw(p: &Pools, frozen: &[PoolRef], failed: &[PoolRef]) {
     for r in frozen.iter().filter(|r| !failed.contains(r)) {
-        p.reg.update(r, |e| e.valid = true);
+        let was = p.reg.update(r, |e| std::mem::replace(&mut e.valid, true));
+        if was == Some(false) {
+            p.signals.restored(was, true);
+        }
     }
 }
 

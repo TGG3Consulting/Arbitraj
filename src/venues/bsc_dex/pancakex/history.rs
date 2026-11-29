@@ -40,6 +40,14 @@ pub(super) struct Child {
     pub parent_hash: B256,
     pub timestamp: U64,
 }
+/// Что делает: последний блок до срока (cutoff) ушёл от головы вглубь не меньше need блоков. Принимает: голову,
+/// cutoff, глубину. Возвращает: да/нет. Ошибок нет.
+pub(super) fn deep(tip: &Head, cutoff: &Head, need: u64) -> bool {
+    tip.number
+        .to::<u64>()
+        .checked_sub(cutoff.number.to::<u64>())
+        .is_some_and(|d| d >= need)
+}
 pub(super) fn boundary(last: Head, next: &Child, deadline: u64) -> bool {
     last.number.to::<u64>().checked_add(1) == Some(next.number.to())
         && last.hash == next.parent_hash

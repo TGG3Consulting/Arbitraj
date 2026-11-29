@@ -45,8 +45,9 @@ impl Config {
             ) else {
                 return None;
             };
+            // Строка другой сети пропускается (как airswap/profile.rs), а не выключает весь список.
             if id.parse::<u64>().ok()? != chain {
-                return None;
+                continue;
             }
             let c = Contract {
                 address: address.parse().ok()?,

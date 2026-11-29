@@ -27,6 +27,7 @@
 
 use crate::storage::journal::Level;
 
+use crate::core::types::PoolRef;
 use crate::gateway::errors::GatewayError;
 
 use super::depth_book::label;
@@ -237,14 +238,26 @@ pub fn skip_same(p: &Pools) -> bool {
 /// Что делает: запись прочитанного пула в реестр. `skip` = false — ровно put (как раньше), true; иначе — true, если
 /// поколение состояния сменилось (первое чтение, возврат из недостоверного, новое состояние), false — то же и не 0.
 /// Принимает: окружение пачки, запись, skip. Возвращает: слать ли пул ядру. Ошибок нет.
+/// Аудит f9c83908 (п. 6): запись вернула пулу достоверность (была недостоверна или её не было) — сигнал «пул готов»
+/// (progress.rs restored): так его получают и перечитывание на голове (settle_close.rs), и чтение каждым блоком
+/// (per_block*.rs через put_emit / lb_head::put / reload_many), а не только первое чтение.
 pub fn put_new(p: &Pools, e: Entry, skip: bool) -> bool {
+    let r = e.pool.reference.clone();
+    let was = p.reg.entry(&r).map(|x| x.valid);
+    let fresh = put_new_at(p, e, skip, &r);
+    p.signals
+        .restored(was, p.reg.entry(&r).is_some_and(|x| x.valid));
+    fresh
+}
+
+/// put_new без сигнала. Принимает: окружение, запись, skip, ссылку записи. Возвращает: слать ли пул ядру. Ошибок нет.
+fn put_new_at(p: &Pools, e: Entry, skip: bool, r: &PoolRef) -> bool {
     if !skip {
         return p.reg.put_observed(e);
     }
-    let r = e.pool.reference.clone();
-    let before = p.reg.entry(&r).map(|x| x.state_gen);
+    let before = p.reg.entry(r).map(|x| x.state_gen);
     if !p.reg.put_observed(e) {return false;}
-    let after = p.reg.entry(&r).map(|x| x.state_gen);
+    let after = p.reg.entry(r).map(|x| x.state_gen);
     !matches!((before, after), (Some(b), Some(a)) if a == b && a != 0)
 }
 

@@ -17,6 +17,30 @@ pub(in crate::venues::bsc_dex) struct Funds {
     pub decimals: u8,
     pub native: U256,
 }
+impl Funds {
+    /// Что делает: причина «нет баланса или разрешения» для события rfq_skip (аудит RFQ п.5): spend = min(баланс,
+    /// разрешение), поэтому называется то, чего не хватило. Принимает: нужную сумму (сырые единицы), токен,
+    /// получателя разрешения (модуль / роутер). Возвращает: текст. Ошибок нет.
+    pub(in crate::venues::bsc_dex) fn short(
+        &self,
+        need: U256,
+        token: Address,
+        spender: Address,
+    ) -> String {
+        // Без сумм в тексте: одна причина — одно событие на поколение настроек (rfq_skip).
+        if self.allowance < need {
+            format!(
+                "нет разрешения (allowance) кошелька {} для {spender} на токен {token} — нужна approve",
+                self.who
+            )
+        } else {
+            format!(
+                "недостаточно баланса токена {token} на кошельке {}",
+                self.who
+            )
+        }
+    }
+}
 type PerWallet = HashMap<(String, u64, Address, Address), Slot>;
 #[derive(Default, Clone)]
 pub(in crate::venues::bsc_dex) struct Cache(Arc<Mutex<PerWallet>>);

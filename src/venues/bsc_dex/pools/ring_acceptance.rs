@@ -1,6 +1,7 @@
 //! Проверка текущего профиля Ring перед кодированием обмена. Пул допускается
 //! после сверки контрактов на общем каноническом блоке; смена адреса, кода,
 //! сети или обёртки лишает старую запись силы.
+//! Настройки: dex.evm_chain_id [площадка], dex.ring_final_probe_ms [DEX] — пауза фоновой проверки финальности.
 use super::ring::{self, Layout};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::venues::bsc_dex::ctx::Ctx;
@@ -23,6 +24,9 @@ struct Accepted {
     probing: bool,
     pools: HashMap<Address, Option<Anchor>>,
 }
+
+/// Пауза между фоновыми чтениями финального блока для пар Ring (мс, область DEX).
+const FINAL_PROBE: &str = "dex.ring_final_probe_ms";
 
 type Scope = (&'static str, &'static str);
 #[derive(Default)]
@@ -100,10 +104,13 @@ pub(super) fn final_known(ctx: &Ctx, id: &'static str, layout: &Layout, anchor: 
     if v.final_height.is_some_and(|n| n >= anchor.number) {
         return true;
     }
-    // Одна фоновая проверка на все пары, максимум раз за слот Ethereum.
-    if !v.probing
-        && v.last_probe
-            .is_none_or(|t| t.elapsed() >= Duration::from_secs(12))
+    // Одна фоновая проверка на все пары, не чаще dex.ring_final_probe_ms (аудит f9c83908, п. 9: было зашито 12 с — слот
+    // Ethereum). Не задана — фоновой проверки нет: финальность не известна, канонический hash каждой пары сверяется при
+    // обращении (как до первого ответа о финальности).
+    let every = ctx.dex_int(FINAL_PROBE, id).ok().map(Duration::from_millis);
+    if let Some(every) = every
+        && !v.probing
+        && v.last_probe.is_none_or(|t| t.elapsed() >= every)
     {
         v.probing = true;
         v.last_probe = Some(Instant::now());

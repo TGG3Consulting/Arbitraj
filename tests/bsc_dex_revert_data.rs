@@ -11,6 +11,7 @@
 //!    `error.data = "0x"`: пусто во всех источниках — None, не срок (late = false), разбор ответа не падает.
 //! 4. BSC: tests/data/executor_v3_live_2026-11-17/calls.json — откат крючка WrappedError hex-текстом в error.message;
 //!    без поля data (как разбирает tests/bsc_dex_pool_pass_401.rs) и с ним — те же байты, hook_revert узнаёт крючок.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::check::{revert_data, pass_judge, probe_calls, simulate}, serde_json.
 

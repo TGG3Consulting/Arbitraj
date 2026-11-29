@@ -102,6 +102,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "coin.blacklisted" => (WARN, "Монета в чёрном списке"),
         "coin.credit_shortfall" => (WARN, "Пришло меньше монет, чем ожидали — монета в чёрном списке"),
         "coin.sell_slip" => (WARN, "Продажи хуже плана подряд — монета в чёрном списке"),
+        "coin.presell_cut" => (WARN, "Монеты в симуляции не нарисованы — объём урезан до чужих балансов"),
         "coin.exit_gap" => (WARN, "Реальный выход продажи ниже модели — монета закрыта для входа"),
         "venue.account_problem" => (WARN, "Проблема в аккаунте биржи — исправьте"),
         "venue.withdraw_limit" => (STOP, "Лимит вывода биржи исчерпан — биржа на паузе"),

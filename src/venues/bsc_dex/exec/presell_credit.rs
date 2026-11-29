@@ -6,6 +6,7 @@ mod prepare;
 use alloy_primitives::Address;
 use prepare::prepare;
 
+use crate::core::types::NoCredit;
 use crate::gateway::errors::GatewayResult;
 
 use super::super::node::abi::IERC20;
@@ -16,11 +17,18 @@ use super::dry_sim::{self, Io, Sim};
 use super::presell_slot_find as find;
 
 /// Симуляция продажи до покупки (см. шапку). Принимает: котировку, сделку, кошелёк, вход (Io.credit и Io.have
-/// строятся здесь). Возвращает: Sim (с пометкой решения 407, если подмена не применена). Ошибки: как у dry_sim::run
+/// строятся здесь). Возвращает: Sim (с пометкой решения 407, если подмена не применена) и почему подмены нет (вид и
+/// текст — для PresellShort, core/presell_seen.rs; None — подмена была или не нужна). Ошибки: как у dry_sim::run
 /// (и узел — баланс входа на блоке симуляции).
-pub async fn run(q: &Quoting, r: &Ready, wallet: Address, io: &Io<'_>) -> GatewayResult<Sim> {
+pub async fn run(
+    q: &Quoting,
+    r: &Ready,
+    wallet: Address,
+    io: &Io<'_>,
+) -> GatewayResult<(Sim, Option<(NoCredit, String)>)> {
     let p = prepare(q, r, wallet, io).await?;
     let mut note = p.note;
+    let mut miss = p.miss.clone();
     let with = Io {
         credit: p.credit,
         have: p.have,
@@ -48,6 +56,7 @@ pub async fn run(q: &Quoting, r: &Ready, wallet: Address, io: &Io<'_>) -> Gatewa
                 find::reject(q.ctx.place.id, t, p.n, &why);
             }
         }
+        miss = Some((NoCredit::Unproven, why.clone()));
         note = Some(format!("{why} — повтор без подмены (решение 407)"));
         let plain = Io {
             credit: None,
@@ -120,5 +129,5 @@ pub async fn run(q: &Quoting, r: &Ready, wallet: Address, io: &Io<'_>) -> Gatewa
             None => n,
         });
     }
-    Ok(sim)
+    Ok((sim, miss))
 }

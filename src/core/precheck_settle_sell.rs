@@ -69,9 +69,13 @@ pub(super) async fn check(
     if !cuttable(&short) {
         return Err(fail(&short.why));
     }
-    let cut = Box::pin(super::precheck_dex_cut::replan(core, d, &plan, &short))
-        .await
-        .map_err(|e| fail(&format!("{}; {e}", short.why)))?;
+    let cut = match Box::pin(super::precheck_dex_cut::replan(core, d, &plan, &short)).await {
+        Ok(c) => c,
+        Err(e) => {
+            super::presell_seen::record(core, d, &plan, &short, None).await;
+            return Err(fail(&format!("{}; {e}", short.why)));
+        }
+    };
     let cut_qty = cut.sell_qty;
     match Box::pin(once(core, d, cut, receipt)).await? {
         Once::Done(mut c) => {
@@ -79,15 +83,19 @@ pub(super) async fn check(
             let text = super::precheck_dex_cut::note(&plan, &short, cut_qty, &unit);
             super::precheck_dex_cut::mark(&mut c, &plan, &short, &unit);
             super::precheck_dex_sell::log(core, d, text).await;
+            super::presell_seen::record(core, d, &plan, &short, Some(&c)).await;
             Ok(c)
         }
-        Once::Short(_, again) => Err(fail(&format!(
-            "{}; после пересчёта на {} монет (проверяемо {}) пополнить снова нечем: {}",
-            short.why,
-            cut_qty.normalize(),
-            short.fundable.normalize(),
-            again.why
-        ))),
+        Once::Short(_, again) => {
+            super::presell_seen::record(core, d, &plan, &short, None).await;
+            Err(fail(&format!(
+                "{}; после пересчёта на {} монет (проверяемо {}) пополнить снова нечем: {}",
+                short.why,
+                cut_qty.normalize(),
+                short.fundable.normalize(),
+                again.why
+            )))
+        }
     }
 }
 

@@ -106,6 +106,7 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/coins/recheck", post(coins::recheck))
         .route("/api/coins/deposit-hold/reset", post(deposit_hold::reset))
         .route("/api/coins/ticker-splits", get(coins::ticker_splits))
+        .route("/api/coins/presell-cuts", get(coins::presell_cuts))
         .route("/api/coins/names", get(coins::names))
         .route("/api/coins/{address}", get(coins::one))
         .route("/api/manual", get(control::manual))

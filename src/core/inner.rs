@@ -91,6 +91,8 @@ pub struct Inner {
     pub quote_cache: Mutex<super::quote_cache::QuoteCache>,
     pub(super) precheck_hints: Mutex<super::precheck_hint::Cache>,
     pub(super) hint_slot: std::sync::Arc<tokio::sync::Semaphore>,
+    /// 29.11.2026: случаи «монеты в симуляции не нарисованы — объём урезан до чужих балансов» (presell_seen.rs).
+    pub(super) presell_seen: super::presell_seen::Seen,
     /// Решение 352: котировки стороны DEX сигнала по отпечатку входов (signal_dex.rs; signal.book_same_skip).
     pub signal_dex: super::signal_dex::Memo,
     /// Решение 349: пробуждение монет событием промежуточного пула — ждущие пары, отметки (mid_wake.rs).
@@ -289,6 +291,7 @@ impl Inner {
             quote_cache: Mutex::default(),
             precheck_hints: Mutex::default(),
             hint_slot: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+            presell_seen: Default::default(),
             signal_dex: Default::default(),
             mid_wake: Default::default(),
             spread_sent: Mutex::default(),

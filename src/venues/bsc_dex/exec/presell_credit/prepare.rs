@@ -3,6 +3,7 @@
 use super::super::super::check::simulate::Override;
 use super::super::{presell_slot, presell_warm};
 use super::{Address, GatewayResult, IERC20, Io, Quoting, Ready, call, find};
+use crate::core::types::NoCredit;
 use alloy_primitives::U256;
 
 /// Подготовка симуляции: подмена (слот найден), пометка (почему подмены нет), прочитанный баланс входа.
@@ -13,6 +14,8 @@ pub(super) struct Prep {
     pub(super) n: u64,
     pub(super) warm: bool,
     pub(super) stamp: Option<presell_warm::Stamp>,
+    /// Почему подмены нет (вид и текст) — для PresellShort (core/presell_seen.rs); None — подмена есть или не нужна.
+    pub(super) miss: Option<(NoCredit, String)>,
 }
 
 /// Подмена баланса входа (см. шапку). Принимает: котировку, сделку (блок r.at), кошелёк, вход. Возвращает: Prep;
@@ -31,19 +34,25 @@ pub(super) async fn prepare(
         n: 0,
         warm: false,
         stamp: None,
+        miss: None,
     };
     let Some(token) = io.token_in else {
         return Ok(p);
     };
     p.n = match presell_slot::scan(&q.ctx) {
         Ok(Some(n)) => n,
-        Ok(None) => return Ok(p),
+        Ok(None) => {
+            let why = format!(
+                "{} не задана — подмена баланса выключена",
+                presell_slot::SETTING
+            );
+            p.miss = Some((NoCredit::Off, why));
+            return Ok(p);
+        }
         Err(e) => {
-            p.note = Some(format!(
-                "{}: {} (решение 407)",
-                presell_slot::SETTING,
-                e.message
-            ));
+            let why = format!("{}: {} (решение 407)", presell_slot::SETTING, e.message);
+            p.note = Some(why.clone());
+            p.miss = Some((NoCredit::Node, why));
             return Ok(p);
         }
     };
@@ -61,9 +70,9 @@ pub(super) async fn prepare(
             Err(reason) if !cache.settled(wallet, token, block, generation) => {
                 presell_warm::prove(&q.ctx, wallet, token, block)
                     .await
-                    .map_err(|why| format!("{reason}; проверка на блоке сделки: {why}"))
+                    .map_err(|(k, why)| (k, format!("{reason}; проверка на блоке сделки: {why}")))
             }
-            other => other,
+            other => other.map_err(|why| (NoCredit::Unproven, why)),
         };
         p.warm = true;
         match record {
@@ -75,14 +84,17 @@ pub(super) async fn prepare(
                     p.note = Some(if p.credit.is_some() {
                         q.ctx.evm_chain.presell().totals()
                     } else {
-                        format!(
+                        let why = format!(
                             "объём превышает uint{} баланса — штатное пополнение",
                             field.max.bit_len()
-                        )
+                        );
+                        p.miss = Some((NoCredit::TooWide, why.clone()));
+                        why
                     });
                 }
             }
-            Err(reason) => {
+            Err((kind, reason)) => {
+                p.miss = Some((kind, reason.clone()));
                 p.have = Some(call::view(&q.ctx, token, &owner, &tag).await?);
                 p.note = Some(format!(
                     "{reason} — штатное пополнение (решение 407), {}",
@@ -121,7 +133,10 @@ pub(super) async fn prepare(
     };
     match checked {
         Ok(s) => p.credit = Some(presell_slot::credit(token, wallet, s, io.need)),
-        Err(why) => p.note = Some(format!("{why} — источники, как раньше")),
+        Err(why) => {
+            p.miss = Some((NoCredit::Unproven, why.clone()));
+            p.note = Some(format!("{why} — источники, как раньше"));
+        }
     }
     Ok(p)
 }

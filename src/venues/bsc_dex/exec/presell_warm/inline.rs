@@ -18,6 +18,7 @@
 
 use super::super::presell_layout as layout;
 use super::{Cache, JobKey, Record, Stamp};
+use crate::core::types::NoCredit;
 use crate::venues::bsc_dex::{
     ctx::Ctx,
     node::{call::block_tag, rpc},
@@ -82,14 +83,14 @@ impl Cache {
 }
 
 /// Проверка поля баланса на блоке n сейчас (см. шапку). Принимает: окружение, кошелёк, токен, номер блока котировки.
-/// Возвращает: (метка с хешем блока, поле, баланс кошелька на блоке). Ошибки: текст — другая сеть узла, заголовок
-/// блока не прочитан или другой высоты, отказ проверки поля (причина presell_layout).
+/// Возвращает: (метка с хешем блока, поле, баланс кошелька на блоке). Ошибки: (NoCredit::Node, текст) — другая сеть
+/// узла, заголовок блока не прочитан или другой высоты; (NoCredit::Unproven, причина presell_layout) — отказ поля.
 pub(in crate::venues::bsc_dex::exec) async fn prove(
     ctx: &Ctx,
     wallet: Address,
     t: Address,
     n: u64,
-) -> Result<(Stamp, layout::BalanceField, U256), String> {
+) -> Result<(Stamp, layout::BalanceField, U256), (NoCredit, String)> {
     let cache = ctx.evm_chain.presell();
     let key = (wallet, t, ctx.settings.generation());
     let tag = block_tag(n);
@@ -97,16 +98,19 @@ pub(in crate::venues::bsc_dex::exec) async fn prove(
         rpc::call::<U64>(ctx, "eth_chainId", serde_json::json!([])),
         white_state::head(ctx, &tag)
     );
+    let node = |why: String| (NoCredit::Node, why);
     match chain {
         Ok(x) if Some(x.to::<u64>()) == ctx.chain_id() => {}
-        Ok(_) => return Err("узел сообщил другую сеть".into()),
-        Err(e) => return Err(format!("проверка сети: {}", e.message)),
+        Ok(_) => return Err(node("узел сообщил другую сеть".into())),
+        Err(e) => return Err(node(format!("проверка сети: {}", e.message))),
     }
-    let h = head.map_err(|e| format!("заголовок блока {n}: {}", e.message))?;
+    let h = head.map_err(|e| node(format!("заголовок блока {n}: {}", e.message)))?;
     if h.number.to::<u64>() != n {
-        return Err(format!("узел вернул другую высоту вместо {n}"));
+        return Err(node(format!("узел вернул другую высоту вместо {n}")));
     }
     let (funds, negative) = super::worker::prepare(ctx, key, h, cache).await;
     let stamp = cache.adopt(key, h, funds.clone(), negative);
-    funds.map(|(_, field, balance)| (stamp, field, balance))
+    funds
+        .map(|(_, field, balance)| (stamp, field, balance))
+        .map_err(|why| (NoCredit::Unproven, why))
 }

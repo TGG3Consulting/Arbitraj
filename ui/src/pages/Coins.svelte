@@ -15,7 +15,7 @@
     Решение 211: блок «Один адрес — два тикера на одной бирже» (TickerConflict) — только показ.
   Кто вызывает: App.svelte.
   От чего зависит: lib/coinsLive.svelte.js, lib/coinFilter.js, components/CoinFilters.svelte, CoinTable.svelte,
-    CoinModal.svelte, ManualBlacklist.svelte, WithdrawBlocked.svelte (решение 253), TickerConflict.svelte, NoData.svelte, ErrorText.svelte, PageSize.svelte.
+    CoinModal.svelte, ManualBlacklist.svelte, WithdrawBlocked.svelte (решение 253), TickerConflict.svelte, PresellCuts.svelte (29.11.2026: объём урезан до чужих балансов), NoData.svelte, ErrorText.svelte, PageSize.svelte.
   Настройки: coin.blocked, coin.blocked_note (через ManualBlacklist); пороги tax.*, hooks.* — экран «Настройки».
 -->
 <script>
@@ -27,6 +27,7 @@
   import ManualBlacklist from '../components/ManualBlacklist.svelte';
   import WithdrawBlocked from '../components/WithdrawBlocked.svelte';
   import TickerConflict from '../components/TickerConflict.svelte';
+  import PresellCuts from '../components/PresellCuts.svelte';
   import NoData from '../components/NoData.svelte';
   import ErrorText from '../components/ErrorText.svelte';
   import PageSize from '../components/PageSize.svelte';
@@ -63,6 +64,7 @@
 <ManualBlacklist />
 <WithdrawBlocked />
 <TickerConflict />
+<PresellCuts />
 
 <h2>Справочник, налоги и пулы</h2>
 <NoData text={coins.noData} />

@@ -8,8 +8,8 @@
 //! settlement_untouched.rs, settlement_rest.rs, settlement_run.rs (follow).
 use super::deal::{Deal, Step};
 use super::engine::{lk, wr};
-use super::settlement_close::{Residuals, settle};
-use super::settlement_cycle::{FIELD, Mandate};
+use super::settlement_close::{settle, Residuals};
+use super::settlement_cycle::{Mandate, FIELD};
 use super::settlement_market::Market;
 use super::settlement_state::Leg;
 use super::types::{Asset, ChainId, DexAccountId, Direction, VenueId};
@@ -80,11 +80,10 @@ async fn buy_on_dex_remainders_close() {
     settle(&core, &mut d, &r, dec("2"), dec("10"))
         .await
         .unwrap();
-    assert!(
-        d.timeline
-            .iter()
-            .any(|(_, t)| t.contains("остаются балансами счетов"))
-    );
+    assert!(d
+        .timeline
+        .iter()
+        .any(|(_, t)| t.contains("остаются балансами счетов")));
 }
 
 #[tokio::test]
@@ -139,11 +138,10 @@ async fn partial_ioc_closes_cycle_and_leaves_stuck_position() {
     assert_eq!(d.qty, Decimal::ZERO);
     assert_eq!(d.invested, dec("70"));
     assert_eq!(d.spent, dec("1.4"));
-    assert!(
-        d.timeline
-            .iter()
-            .any(|(_, t)| t.starts_with("остаток 3 передан в продажу застрявшей монеты"))
-    );
+    assert!(d
+        .timeline
+        .iter()
+        .any(|(_, t)| t.starts_with("остаток 3 передан в продажу застрявшей монеты")));
     let child_id = format!("{}s", d.id);
     let c = lk(&core.inner.deals).get(&child_id).cloned().unwrap();
     assert_eq!(c.step, Step::Selling);
@@ -171,8 +169,9 @@ async fn partial_ioc_closes_cycle_and_leaves_stuck_position() {
     assert_eq!(again.invested, dec("70"));
     // Сделка круга закрыта (итог — 101 − 70 − 1.4): бронь quote_cap снята, в деньгах монеты — только вложенное
     // открытой позиции застрявшей монеты, как у BSC (invested − proceeds).
-    d.step = Step::Closed;
-    super::ledger::save(&core, &d).await;
+    // Закрытие круга в рабочем коде — только ledger::finish (сторож tests/core_close_guard.rs); здесь проверяется
+    // только деньги монеты после него, поэтому сделка круга просто убирается из открытых.
+    lk(&core.inner.deals).remove(&d.id);
     assert_eq!(d.proceeds - d.invested - d.spent, dec("29.6"));
     let stuck = lk(&core.inner.deals).get(&child_id).cloned().unwrap();
     assert!(stuck.is_open());
@@ -189,11 +188,9 @@ async fn missing_proceeds_stay() {
     };
     let mut d = sold("base_dex", "bingx", "0");
     d.proceeds = Decimal::ZERO;
-    assert!(
-        settle(&core, &mut d, &zero, dec("2"), dec("10"))
-            .await
-            .is_err()
-    );
+    assert!(settle(&core, &mut d, &zero, dec("2"), dec("10"))
+        .await
+        .is_err());
 }
 
 fn mandate() -> Mandate {
@@ -272,29 +269,23 @@ async fn step_row(core: &super::Core, id: String) {
 async fn untouched_reads_step_keys() {
     let core = core().await;
     let id = "20261128X";
-    assert!(
-        super::settlement_untouched::untouched(&core, id)
-            .await
-            .unwrap()
-    );
+    assert!(super::settlement_untouched::untouched(&core, id)
+        .await
+        .unwrap());
     // Чужая сделка с тем же началом id не считается.
     step_row(&core, format!("[\"withdraw\",\"{id}1\",\"bingx\"]")).await;
-    assert!(
-        super::settlement_untouched::untouched(&core, id)
-            .await
-            .unwrap()
-    );
+    assert!(super::settlement_untouched::untouched(&core, id)
+        .await
+        .unwrap());
     // Часть шага (разрешение) — уже движение денег (газ).
     step_row(
         &core,
         format!("[\"target-order\",\"{id}\",\"w1\"]/approve/a/set"),
     )
     .await;
-    assert!(
-        !super::settlement_untouched::untouched(&core, id)
-            .await
-            .unwrap()
-    );
+    assert!(!super::settlement_untouched::untouched(&core, id)
+        .await
+        .unwrap());
 }
 
 #[tokio::test]
@@ -314,11 +305,9 @@ async fn cash_hold_counts_as_moved() {
         })
         .await
         .unwrap();
-    assert!(
-        !super::settlement_untouched::untouched(&core, &id)
-            .await
-            .unwrap()
-    );
+    assert!(!super::settlement_untouched::untouched(&core, &id)
+        .await
+        .unwrap());
 }
 
 #[tokio::test]

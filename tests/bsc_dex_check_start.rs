@@ -109,7 +109,7 @@ async fn pool_is_checked_as_soon_as_read_and_summary_waits_for_reading_pools() {
     p.reg.put(read(&eth[1].0, "ETH", false));
     p.loading.done(&eth[1].0.reference);
     for (f, _) in &eth[2..] {
-        p.loading.stuck(&p, &f.reference, true);
+        p.loading.stuck(&p, &f.reference, Some("dex.pool_load_retries".into()));
     }
     assert_eq!(fresh.due(&p, |_| false), vec![eth[0].0.reference.clone()]);
     assert!(!fresh.settled(&p), "прочитанный пул ETH ещё не проверен");
@@ -120,7 +120,7 @@ async fn pool_is_checked_as_soon_as_read_and_summary_waits_for_reading_pools() {
     );
     // Застрявший пул снова читается — сводку первого прохода держал бы снова (если она ещё не отправлена).
     if eth.len() > 2 {
-        p.loading.stuck(&p, &eth[2].0.reference, false);
+        p.loading.stuck(&p, &eth[2].0.reference, None);
         assert!(!fresh.settled(&p));
     }
 }

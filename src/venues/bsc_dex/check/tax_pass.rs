@@ -112,6 +112,27 @@ pub async fn check(
             pass.waiting.push((*addr, ticker.clone(), Why::Loading));
             continue;
         }
+        // Живой бот 29.11.2026 (rest_15): «застрявшие» пулы (ждут незаданную настройку) в pending не считаются; монета без
+        // пула для пробы получает их причину с именем настройки, а не вечное «загружаются». Перепроверка — при задании
+        // этой настройки (Why::Config, tax_wait::due_config); сводка первого прохода — как раньше (loading, stuck_only).
+        if let Some((r, setting)) = p.loading.awaiting(p, *addr)
+            && !has_deep(p, addr)
+        {
+            pass.loading += 1;
+            let why = format!(
+                "ждёт настройку {setting} у пула {}",
+                crate::venues::bsc_dex::pools::depth_book::label(&r)
+            );
+            super::taxes_util::note_wait(
+                p,
+                &p.checks.coin(addr).map(|c| c.taxes),
+                super::taxes_util::loading_check(p, ticker, *addr, why),
+            )
+            .await;
+            pass.config_names.push((*addr, vec![setting]));
+            pass.waiting.push((*addr, ticker.clone(), Why::Config));
+            continue;
+        }
         // Данные пулов отстают (лента догоняет, решение 72) — вердикта нет: известный итог не меняется, проверка — по
         // сигналу «пул готов» (его даёт и снятие отметки).
         if p.lag.busy() {

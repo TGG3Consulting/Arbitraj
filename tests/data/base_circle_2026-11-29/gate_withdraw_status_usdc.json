@@ -1,0 +1,60 @@
+[
+ {
+  "c": "rest /wallet/withdraw_status",
+  "t": 1795823002654,
+  "m": [
+   {
+    "currency": "USDC",
+    "name": "USDCoin",
+    "name_cn": "USDCoin",
+    "deposit": "0",
+    "withdraw_percent": "0%",
+    "withdraw_fix": "0.999",
+    "withdraw_day_limit": "2997332.37",
+    "withdraw_day_limit_remain": "2997332.37",
+    "withdraw_amount_mini": "0.01",
+    "withdraw_eachtime_limit": "2997332.37",
+    "withdraw_fix_on_chains": {
+     "ETH": "0.999",
+     "APT": "0.0500",
+     "ARBEVM": "0.0500",
+     "ARC": "0.0500",
+     "BASEEVM": "0.0500",
+     "BSC": "0.499",
+     "AVAX_C": "0.0999",
+     "DOTSM": "0.0500",
+     "HBAR": "0.0500",
+     "MATIC": "0.0500",
+     "MON": "0.0500",
+     "NEAR": "0.0499",
+     "OPETH": "0.0500",
+     "SEIEVM": "0.0500",
+     "SOL": "0.499",
+     "SUI": "0.0500",
+     "XDC": "0.0500",
+     "ZKSERA": "0.0499"
+    },
+    "withdraw_percent_on_chains": {
+     "ETH": "0%",
+     "APT": "0%",
+     "ARBEVM": "0%",
+     "ARC": "0%",
+     "BASEEVM": "0%",
+     "BSC": "0%",
+     "AVAX_C": "0%",
+     "DOTSM": "0%",
+     "HBAR": "0%",
+     "MATIC": "0%",
+     "MON": "0%",
+     "NEAR": "0%",
+     "OPETH": "0%",
+     "SEIEVM": "0%",
+     "SOL": "0%",
+     "SUI": "0%",
+     "XDC": "0%",
+     "ZKSERA": "0%"
+    }
+   }
+  ]
+ }
+]

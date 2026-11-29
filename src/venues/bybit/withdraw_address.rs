@@ -167,4 +167,25 @@ mod tests {
         ));
         assert_eq!(verdict(&[], "KOR", "BASE", a), Verdict::Other(vec![]));
     }
+
+    /// Живой KOR 29.11.2026 (tests/data/base_circle_2026-11-29/bybit_withdraw_create_131002.json): ответ POST
+    /// /v5/asset/withdraw/create как есть → разбор адаптера (errors.rs from_code, Op::Withdraw) → WithdrawRejected;
+    /// ядро считает его «вывод не создан» (OpError::withdraw_unsent — то же правило, по которому
+    /// core/settlement_withdrawal.rs refused закрывает запись шага в архив, а settlement_stuck.rs продаёт монету здесь).
+    #[test]
+    fn live_131002_is_a_definite_refusal() {
+        let raw: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../tests/data/base_circle_2026-11-29/bybit_withdraw_create_131002.json"
+        ))
+        .unwrap();
+        let body = raw[0]["m"].as_str().unwrap();
+        let v: serde_json::Value = serde_json::from_str(body).unwrap();
+        let code = v["retCode"].as_i64().unwrap();
+        let msg = v["retMsg"].as_str().unwrap();
+        let e =
+            super::super::errors::from_code(code, msg, super::super::errors::Op::Withdraw, body);
+        assert_eq!(e.code, ErrorCode::WithdrawRejected);
+        assert!(e.message.contains("131002") && e.message.contains("destination tag"));
+        assert!(crate::core::op_error::OpError::from(&e).withdraw_unsent());
+    }
 }

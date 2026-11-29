@@ -1,0 +1,7 @@
+[
+ {
+  "c": "rest /api/v3/capital/deposit/address",
+  "m": "[{\"coin\":\"USDC\",\"network\":\"BASE\",\"address\":\"0x9929682cb3ef4fd7e2705ed5ce53133ea51c8860\",\"memo\":\"\",\"chainName\":\"BASE\",\"chainDisplayName\":\"BASE\",\"netWork\":\"BASE\"}]",
+  "t": 1795976258633
+ }
+]

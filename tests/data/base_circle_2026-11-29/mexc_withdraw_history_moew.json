@@ -1,0 +1,80 @@
+[
+ {
+  "c": "rest /api/v3/capital/withdraw/history",
+  "t": 1795976161169,
+  "m": [
+   {
+    "id": "b41f46c93dae48c89b72160ffdc4ce2e",
+    "txId": null,
+    "coin": "MOEW",
+    "withdrawOrderId": "w97616039620261129181558589MOEW",
+    "network": "BASE",
+    "address": "0xa9C3CACff416e644Dec51986DFD0E17Cc2132817",
+    "amount": "774245.54",
+    "transferType": 0,
+    "status": 3,
+    "transactionFee": "100",
+    "confirmNo": null,
+    "applyTime": 1795976160000,
+    "remark": "",
+    "memo": null,
+    "explorerUrl": null,
+    "transHash": null,
+    "updateTime": 1795976160000,
+    "netWork": "BASE"
+   }
+  ]
+ },
+ {
+  "c": "rest /api/v3/capital/withdraw/history",
+  "t": 1795976226205,
+  "m": [
+   {
+    "id": "b41f46c93dae48c89b72160ffdc4ce2e",
+    "txId": "0x81ea2ca007b2c02f606f4c7e5ec4e35bdae8c884f231963226c10fa3c99d0a96",
+    "coin": "MOEW",
+    "withdrawOrderId": "w97616039620261129181558589MOEW",
+    "network": "BASE",
+    "address": "0xa9C3CACff416e644Dec51986DFD0E17Cc2132817",
+    "amount": "774245.54",
+    "transferType": 0,
+    "status": 5,
+    "transactionFee": "100",
+    "confirmNo": null,
+    "applyTime": 1795976160000,
+    "remark": "",
+    "memo": null,
+    "explorerUrl": "https://basescan.org/tx/0x81ea2ca007b2c02f606f4c7e5ec4e35bdae8c884f231963226c10fa3c99d0a96",
+    "transHash": "0x81ea2ca007b2c02f606f4c7e5ec4e35bdae8c884f231963226c10fa3c99d0a96",
+    "updateTime": 1795976223000,
+    "netWork": "BASE"
+   }
+  ]
+ },
+ {
+  "c": "rest /api/v3/capital/withdraw/history",
+  "t": 1795976244404,
+  "m": [
+   {
+    "id": "b41f46c93dae48c89b72160ffdc4ce2e",
+    "txId": "0x81ea2ca007b2c02f606f4c7e5ec4e35bdae8c884f231963226c10fa3c99d0a96",
+    "coin": "MOEW",
+    "withdrawOrderId": "w97616039620261129181558589MOEW",
+    "network": "BASE",
+    "address": "0xa9C3CACff416e644Dec51986DFD0E17Cc2132817",
+    "amount": "774245.54",
+    "transferType": 0,
+    "status": 7,
+    "transactionFee": "100",
+    "confirmNo": null,
+    "applyTime": 1795976160000,
+    "remark": "",
+    "memo": null,
+    "explorerUrl": "https://basescan.org/tx/0x81ea2ca007b2c02f606f4c7e5ec4e35bdae8c884f231963226c10fa3c99d0a96",
+    "transHash": "0x81ea2ca007b2c02f606f4c7e5ec4e35bdae8c884f231963226c10fa3c99d0a96",
+    "updateTime": 1795976240000,
+    "netWork": "BASE"
+   }
+  ]
+ }
+]

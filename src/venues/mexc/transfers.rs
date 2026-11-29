@@ -167,10 +167,9 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
             format!("Вывод {id} не найден в истории MEXC"),
         ))
     })?;
-    let status = match num::int(rec, "status")? {
-        1..=6 | 10 => TransferStatus::Pending,
-        7 => TransferStatus::Sent,
-        s @ (8 | 9) => {
+    let status = match withdraw_state(num::int(rec, "status")?) {
+        Ok(st) => st,
+        Err(s @ (8 | 9)) => {
             let why = if s == 8 { "FAILED" } else { "CANCEL" };
             let remark = num::text_opt(rec, "remark").unwrap_or_default();
             return Err(ctx.tag(
@@ -182,7 +181,7 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
                 .with_raw(rec.to_string()),
             ));
         }
-        other => {
+        Err(other) => {
             return Err(errors::bad(
                 &format!("неизвестный статус вывода {other}"),
                 &rec.to_string(),
@@ -190,6 +189,17 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
         }
     };
     transfer(ctx, rec, id, status)
+}
+
+/// Что делает: статус записи истории вывода (Withdraw History, status: 1 APPLY … 7 SUCCESS, 8 FAILED, 9 CANCEL) в
+/// статус ядра: 1–6, 10 → Pending (ждём), 7 → Sent. Принимает: код. Возвращает: статус или код (отказ / неизвестный —
+/// разбирает вызывающий). Ошибок нет.
+pub(super) fn withdraw_state(code: i64) -> Result<TransferStatus, i64> {
+    match code {
+        1..=6 | 10 => Ok(TransferStatus::Pending),
+        7 => Ok(TransferStatus::Sent),
+        other => Err(other),
+    }
 }
 
 /// Хеш транзакции записи: txId или transHash (что непустое). Ошибок нет.

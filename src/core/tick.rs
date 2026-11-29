@@ -166,6 +166,7 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
                 core.request_rebuild();
             }
             // Решение 277: проверка USDT — только для налога перевода (уже в market_state); экрану и пересборке не нужна.
+            // Решение 495: служебная монета, которая есть в справочнике монет (USDC Base), — как любая монета (ниже).
             Touched::CoinCheck(c) if super::transfer_tax::is_quote(&core, &c) => {}
             Touched::CoinCheck(c) => {
                 // Решение 248: свежие налоги — сверка с замером продажи (снятие авто-закрытия, core/exit_gap.rs).

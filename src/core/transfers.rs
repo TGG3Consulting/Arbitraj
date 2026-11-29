@@ -435,6 +435,14 @@ async fn go(
     }
     let units = super::credit_expect::units(core, from, to, asset);
     use super::credit_expect::WithdrawalAmount;
+    // Решение 495: что переводится — монета сделки (send_trade: сделка, перегон застрявшей монеты; chain = да) или
+    // перегон денег (send_as — возврат USDT, send_settlement — расчётная монета круга; chain = нет). От этого — налог
+    // перевода котируемой монеты получателю-бирже (решение 277 — только у перегона денег) и сверка недостачи.
+    let carry = if chain {
+        super::transfer_tax::Carry::Deal
+    } else {
+        super::transfer_tax::Carry::Cash
+    };
     let credit_amount = match wire {
         Some(amount) => WithdrawalAmount::Wire(amount),
         None => WithdrawalAmount::Budget {
@@ -446,7 +454,7 @@ async fn go(
         core,
         deal,
         (from, to),
-        asset,
+        (asset, carry),
         credit_amount,
         units.as_ref(),
     )
@@ -730,7 +738,7 @@ async fn go(
     if indexed && let Some(wire) = gw_from.withdrawal_wire(&created, &sent) {
         claim.expected = super::credit_expect::wire_without_tax(
             wire,
-            super::transfer_tax::pct(core, to, asset).ok(),
+            super::transfer_tax::pct(core, to, asset, carry).ok(),
             units,
         );
     }
@@ -790,6 +798,7 @@ async fn go(
         fee,
         Some(proof),
         units,
+        carry,
     )
     .await;
     Ok((sent, credited, None))

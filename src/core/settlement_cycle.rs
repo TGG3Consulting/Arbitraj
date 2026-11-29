@@ -115,6 +115,7 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
             return Err("После покупки фактический объём и текущий спрос не покрывают перевод и исходное вложение".into());
         }
     }
+    let mut gas = Vec::new();
     let moving = super::settlement_transfer::move_token(
         core,
         &deal.id,
@@ -122,8 +123,13 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
         wallet,
         !funding,
         bought,
+        &mut gas,
     )
-    .await?;
+    .await;
+    // Газ откатов вывода из кошелька — в затраты сделки и при успехе, и при отказе (как у обычной сделки).
+    let from = if funding { &m.dex } else { &m.cex };
+    super::settlement_cycle_money::waste(core, deal, from, &mut gas).await;
+    let moving = moving?;
     deal.transfers = vec![moving.sent.clone(), moving.credit.clone()];
     deal.at = d.sell_on.clone();
     deal.qty = moving.credit.amount;
@@ -171,6 +177,7 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
         let Leg::Return { minimum_price, .. } = p.leg else {
             return Err("Нет исходной цены обратной конверсии".into());
         };
+        let mut gas = Vec::new();
         let path = super::settlement_path::run(
             core,
             &p.plan(
@@ -180,8 +187,11 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
                     minimum_price,
                 },
             ),
+            &mut gas,
         )
-        .await?;
+        .await;
+        super::settlement_cycle_money::waste(core, deal, &m.dex, &mut gas).await;
+        let path = path?;
         let Progress::Returned {
             credited_quote,
             held_cex_amount,
@@ -201,7 +211,8 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
     deal.plan["settlement_residuals"] = serde_json::json!({"target_sender":source_remainder,"target_receiver":deal.qty,"cash_sender":cash_sender_remainder,"cash_receiver":remaining_cash,"cash_sender_venue":if funding{&m.cex}else{&m.dex},"cash_receiver_venue":if funding{&m.dex}else{&m.cex}});
     deal.spent =
         super::settlement_cycle_money::fees(core, p, &buy, &sell, &moving, cash_move.as_ref())
-            .await?;
+            .await?
+            + super::settlement_cycle_money::wasted(deal);
     if let Some(x) = cash_move {
         deal.transfers.extend([x.sent, x.credit]);
     }

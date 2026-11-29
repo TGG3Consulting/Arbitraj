@@ -176,6 +176,7 @@ pub async fn send_as(
 }
 
 /// Перевод по подтверждённому рынку конверсии. Контракт и сеть передаются подготовщику реального ID.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn send_settlement(
     core: &Core,
     id: &str,
@@ -184,7 +185,9 @@ pub(super) async fn send_settlement(
     (market, token): (&super::settlement_market::Market, &Asset),
     amount: Decimal,
     wallet: &crate::core::types::DexAccountId,
+    gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer), OpError> {
+    // Газ неудачных попыток вывода из кошелька — вызывающему (deal_gas::charge), как у обычной сделки.
     let (sent, credit, _) = go(
         core,
         id,
@@ -193,7 +196,7 @@ pub(super) async fn send_settlement(
         amount,
         Some(wallet),
         false,
-        &mut vec![],
+        gas,
         Some(market),
     )
     .await?;

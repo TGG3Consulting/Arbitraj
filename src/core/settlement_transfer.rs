@@ -92,8 +92,9 @@ pub async fn move_asset(
     wallet: &DexAccountId,
     funding: bool,
     amount: Decimal,
+    gas: &mut Vec<super::deal_gas::Wasted>,
 ) -> Result<Movement, String> {
-    move_token(core, id, (m, &m.asset), wallet, funding, amount).await
+    move_token(core, id, (m, &m.asset), wallet, funding, amount, gas).await
 }
 
 /// Перевод только актива, закреплённого в поручении. Обратное направление проверяет собственный ввод/вывод.
@@ -104,8 +105,9 @@ pub(super) async fn move_token(
     wallet: &DexAccountId,
     from_cex: bool,
     amount: Decimal,
+    gas: &mut Vec<super::deal_gas::Wasted>,
 ) -> Result<Movement, String> {
-    current(core, id, (m, token), wallet, from_cex, amount, false).await
+    current(core, id, (m, token), wallet, from_cex, amount, false, gas).await
 }
 
 /// Сохранённое зачисление сверяется с площадками по прежней заявке. При отсутствии заявки
@@ -127,6 +129,7 @@ pub(super) async fn recheck_cash(
         p.direction.buy_on == m.dex,
         debited,
         true,
+        &mut vec![],
     )
     .await?;
     if fresh.sent.venue_ref != old.sent.venue_ref
@@ -142,6 +145,7 @@ pub(super) async fn recheck_cash(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn current(
     core: &Core,
     id: &str,
@@ -150,6 +154,7 @@ async fn current(
     from_cex: bool,
     amount: Decimal,
     read_only: bool,
+    gas: &mut Vec<super::deal_gas::Wasted>,
 ) -> Result<Movement, String> {
     use super::transfers;
     m.ensure(core)?;
@@ -273,9 +278,10 @@ async fn current(
             "Для вывода требуется {amount} расчётного актива, свободно {free}"
         ));
     }
-    let (sent, credit) = transfers::send_settlement(core, id, from, to, (m, token), amount, wallet)
-        .await
-        .map_err(|e| e.to_string())?;
+    let (sent, credit) =
+        transfers::send_settlement(core, id, from, to, (m, token), amount, wallet, gas)
+            .await
+            .map_err(|e| e.to_string())?;
     let net = m.transfer_network(core, &to_asset, to)?;
     let req = effect::previous_withdrawal(&deps.db, m, id, from, to, Some(wallet))
         .await

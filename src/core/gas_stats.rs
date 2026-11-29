@@ -133,10 +133,17 @@ pub async fn record_tx_as(core: &Core, asset: &Asset, tx: &ChainTx, in_deal: boo
                 Level::Warn,
                 "core.gas_stats",
                 None,
-                format!(
-                    "{}: газ впустую {gas} BNB не переведён в USDT — нет живой цены BNB",
-                    asset.ticker
-                ),
+                // Аудит 28.11.2026: тикер газа площадки сети монеты (dex.gas_ticker), а не всегда BNB.
+                match super::gas_ticker::of_asset(core, asset) {
+                    Ok(g) => format!(
+                        "{}: газ впустую {gas} {g} не переведён в USDT — нет живой цены {g}",
+                        asset.ticker
+                    ),
+                    Err(e) => format!(
+                        "{}: газ впустую {gas} не переведён в USDT — тикер газа неизвестен: {e}",
+                        asset.ticker
+                    ),
+                },
                 None,
             )
             .await;

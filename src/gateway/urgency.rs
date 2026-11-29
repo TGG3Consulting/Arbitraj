@@ -8,6 +8,8 @@
 //!   Check — проверки монет и крючков (пробный обмен налогов, пробы крючков, перепроверка).
 //!   Quote — котировки живого экрана на каждый тик (ниже проб налогов).
 //!   Background — всё остальное: загрузка и проверка пулов, цикл квотера, балансы.
+//!   Verify — цикл сверки с квотером при заданной bsc.node_verify_share_pct (ниже фона, своя гарантированная доля;
+//!   задача settle-base-verify, node/pace.rs verify_class).
 //! Класс задаётся на задачу tokio (task_local): `scope(класс, работа)`; не задан — Background. Задача tokio класс не
 //! наследует — его передают при запуске (`scope(current(), …)`).
 //! Кто вызывает: core/candidates.rs, core/executor.rs (Trade); адаптер DEX (venues/bsc_dex: mod.rs, pools/market.rs,
@@ -28,6 +30,10 @@ pub enum Urgency {
     Quote,
     /// Фон: пулы, квотер-цикл, прочее.
     Background,
+    /// Задача settle-base-verify: цикл сверки с квотером, когда задана своя доля bsc.node_verify_share_pct — ниже
+    /// всего фона (в том числе чтений сессий пачек), с гарантированной долей мест (node/queue.rs). Доля не задана —
+    /// класс не ставится, цикл сверки идёт Background, как раньше.
+    Verify,
 }
 
 tokio::task_local! {

@@ -75,12 +75,17 @@ pub enum Verdict {
 /// Сверка стороны пула (после фильтра глубины этой стороны; решение 73 — стороны независимо): покупка — сумма стороны
 /// во встречном токене в пул; продажа — монеты на эту сумму по цене пула на H (quote/spot.rs, без обмена). Настройки
 /// (влияние крючка, сумма, допуск) — до обращения к узлу (ревью #65); голова и свежее чтение — в `head` (одно на пул:
-/// None — ещё не читали); перемер влияния на блоке (решение 335) — в `cache` (один на пул). Принимает: пулы, запись
-/// из памяти, голову пула, перемер, знаки USDT, сторону. Возвращает: итог. Ошибок нет.
+/// None — ещё не читали); перемер влияния на блоке (решение 335) — в `cache` (один на пул); `at` — голова пачки сверки
+/// (check/quoter_batch.rs; None — своя голова). Принимает: пулы, запись из памяти, (голову пула, перемер, голову
+/// пачки), знаки USDT, сторону. Возвращает: итог. Ошибок нет.
 pub async fn verify(
     p: &Pools,
     e: &Entry,
-    (head, cache): (&mut Option<Head>, &mut Option<(u64, HookImpact)>),
+    (head, cache, at): (
+        &mut Option<Head>,
+        &mut Option<(u64, HookImpact)>,
+        Option<u64>,
+    ),
     usdt_dec: u8,
     side: Side,
 ) -> Verdict {
@@ -140,8 +145,12 @@ pub async fn verify(
     if let Err(err) = p.ctx.dec("dex.quoter_max_diff_pct") {
         return Verdict::Fail(from_err(err));
     }
+    // Задача settle-base-verify: голова пачки известна (`at`) — пул читается на ней без своего eth_blockNumber.
     if head.is_none() {
-        *head = Some(quoter_block::at_head(p, e).await);
+        *head = Some(match at {
+            Some(b) => quoter_block::read_at(p, e, b).await,
+            None => quoter_block::at_head(p, e).await,
+        });
     }
     let (block, fresh): (u64, &Entry) = match head.as_ref() {
         Some(Head::Ready { block, entry }) => (*block, &**entry),

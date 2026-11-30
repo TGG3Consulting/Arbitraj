@@ -50,7 +50,8 @@ pub(super) async fn order(
             return Err("Параметры сохранённого целевого ордера изменились".into());
         }
         let recorded = match entry.result {
-            Some(Outcome::Order(done)) if !dex => return Ok(*done),
+            // Общее правило «сумма в точности пары» (gateway/pair_amount.rs) — и у записанного итога биржи.
+            Some(Outcome::Order(done)) if !dex => return Ok(cex_pair(g.as_ref(), m, *done)),
             Some(Outcome::Order(done)) => Some(done),
             Some(_) => return Err("Сохранён результат вывода на месте целевого ордера".into()),
             None => None,
@@ -123,13 +124,27 @@ pub(super) async fn order(
         crate::gateway::settlement_proofs::pin(&d.db, &v, m.evm_chain_id, &tx.hash.to_string())
             .await?;
     }
+    let fill = if dex {
+        fill
+    } else {
+        cex_pair(g.as_ref(), m, fill)
+    };
     match super::settlement_effect::commit(&d.db, &key, &v, Outcome::Order(Box::new(fill)))
         .await
         .map_err(|e| e.message)?
     {
+        Outcome::Order(x) if !dex => Ok(cex_pair(g.as_ref(), m, *x)),
         Outcome::Order(x) => Ok(*x),
         _ => Err("Несовместимое подтверждение целевого ордера".into()),
     }
+}
+
+/// Что делает: сумма исполнения целевого ордера биржи в точности пары «монета-котируемая» (gateway/pair_amount.rs,
+/// единица — Venue::quote_unit по справочнику пар). Принимает: площадку, рынок, итог. Возвращает: итог. Ошибок нет.
+fn cex_pair(g: &dyn crate::gateway::contract::Venue, m: &Market, mut f: SpotFill) -> SpotFill {
+    let unit = g.quote_unit(&f.trade.request.asset.ticker, &m.quote);
+    f.gross_quote = crate::gateway::pair_amount::to_unit(f.gross_quote, unit);
+    f
 }
 
 fn same_execution(a: &SpotFill, b: &SpotFill) -> bool {

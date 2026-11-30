@@ -49,6 +49,7 @@ pub fn matches(p: &PendingRef, asset: &str, quote: &str) -> bool {
 /// Ошибки: ответ BingX на запрос (ядро спросит ещё), BadResponse — нет полей итога (order_state::result).
 pub async fn inspect(
     ctx: &Ctx,
+    symbols: &super::symbols::Symbols,
     req: TradeRequest,
     p: &PendingRef,
 ) -> GatewayResult<Option<TradeResult>> {
@@ -71,7 +72,7 @@ pub async fn inspect(
     let Some(id) = same_order(&s, p, req.side) else {
         return Ok(None);
     };
-    order_state::result(ctx, req, &s, id).map(Some)
+    order_state::result(ctx, req, &s, id, symbols.quote_unit(symbol)).map(Some)
 }
 
 /// Что делает: проверка ответа «Query Order details» против сохранённой заявки. Принимает: data ответа, «чем найти»,

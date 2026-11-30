@@ -147,6 +147,14 @@ impl Venue for Bybit {
         settlement::matches_symbol(pending.symbol.as_deref(), asset, quote)
     }
 
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар этой биржи (symbols.rs: tick_size, step_size — по официальной документации, ссылка в
+    /// шапке symbols.rs). Настройки не читает. None — пары asset-quote нет в справочнике.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &[r.tick_size], &[r.step_size])
+    }
+
     /// Только GET: окончательный ордер по своему orderLinkId; открытый — на следующую сверку (settlement.rs).
     async fn inspect_settlement_order(
         &self,

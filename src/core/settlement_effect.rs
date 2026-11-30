@@ -1,5 +1,6 @@
 //! Файл: core/settlement_effect.rs.
-//! Что делает: сверяет заявку по точному подготовленному идентификатору.
+//! Что делает: сверяет заявку по точному подготовленному идентификатору; сумма исполнения конверсии — в точности пары
+//! (in_pair, gateway/pair_amount.rs), в том числе у итога, записанного раньше.
 //! Кто вызывает: исполнитель конверсии и API.
 //! От чего зависит: шлюз, подтверждённая идентичность рынка и ledger.sqlite.
 //! Настройки: реквизиты передаются через Market.
@@ -15,6 +16,16 @@ use super::settlement_market::Market;
 
 pub(super) fn uncertain(venue: &VenueId, text: impl Into<String>) -> GatewayError {
     GatewayError::new(ErrorCode::OutcomeUnknown, Some(venue.clone()), text)
+}
+
+/// Что делает: общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs) для ордера конверсии круга —
+/// и для свежего итога, и для итога, уже записанного в журнал шага до этого правила. Единица — справочник пар площадки
+/// (Venue::quote_unit). Принимает: площадку, рынок круга, итог. Возвращает: итог с gross_quote в точности пары (единицы
+/// нет — как был). Ошибок нет.
+pub(super) fn in_pair(gateway: &dyn Venue, m: &Market, mut fill: log::SpotFill) -> log::SpotFill {
+    let unit = gateway.quote_unit(m.cex_symbol(), &m.quote);
+    fill.gross_quote = crate::gateway::pair_amount::to_unit(fill.gross_quote, unit);
+    fill
 }
 
 /// Только одинаковая операция может получить результат уже записанного шага.
@@ -136,7 +147,8 @@ pub async fn order(
                 ));
             }
             if let Some(Outcome::Order(r)) = entry.result {
-                return Ok(*r);
+                // Уже записанный итог (живая TOSHI 30.11.2026: шум float BingX в записи шага) — в точности пары.
+                return Ok(in_pair(gateway.as_ref(), m, *r));
             }
             let fill = log::capture(async {
                 gateway
@@ -164,8 +176,9 @@ pub async fn order(
             .await?
         }
     };
+    let result = in_pair(gateway.as_ref(), m, result);
     match commit(db, &key, &venue, Outcome::Order(Box::new(result))).await? {
-        Outcome::Order(done) => Ok(*done),
+        Outcome::Order(done) => Ok(in_pair(gateway.as_ref(), m, *done)),
         _ => Err(uncertain(
             &venue,
             "Несовместимый вид сохранённого результата конверсии",

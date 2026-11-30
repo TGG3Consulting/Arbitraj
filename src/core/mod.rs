@@ -351,6 +351,8 @@ mod settlement_convert_part_tests;
 mod settlement_convert_record;
 #[cfg(test)]
 mod settlement_convert_tests;
+#[cfg(test)]
+mod settlement_cash_tests;
 mod settlement_credit_wait;
 pub mod settlement_cycle;
 mod settlement_cycle_fund;

@@ -88,5 +88,6 @@ pub async fn trade(
     let state = order_state::settle(ctx, &p.symbol, &order_id, times)
         .await
         .map_err(|e| e.pending(by_id.clone()))?;
-    order_state::result(ctx, req, &state, order_id).map_err(|e| e.pending(by_id))
+    let unit = symbols.quote_unit(&p.symbol);
+    order_state::result(ctx, req, &state, order_id, unit).map_err(|e| e.pending(by_id))
 }

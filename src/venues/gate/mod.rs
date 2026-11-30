@@ -169,6 +169,14 @@ impl Venue for Gate {
         })
     }
 
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар этой биржи (symbols.rs: tick_size, step_size — по официальной документации, ссылка в
+    /// шапке symbols.rs). Настройки не читает. None — пары asset-quote нет в справочнике.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &[r.tick_size], &[r.step_size])
+    }
+
     /// Вывод со своим withdraw_order_id («User-defined order number for withdrawal», POST /withdrawals), сохранённым до
     /// POST (transfers.rs), и поиском по нему в GET /wallet/withdrawals?withdraw_order_id= (resolve.rs)
     /// (https://www.gate.com/docs/developers/apiv4/en/#withdraw, #retrieve-withdrawal-records). Возвращает true.

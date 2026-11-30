@@ -142,13 +142,21 @@ impl Venue for Bingx {
         settle::matches(p, asset, quote)
     }
 
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар этой биржи (symbols.rs: tick_size, step_size — по официальной документации, ссылка в
+    /// шапке symbols.rs). Настройки не читает. None — пары asset-quote нет в справочнике.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &[r.tick_size], &[r.step_size])
+    }
+
     /// Только GET: окончательный ордер по своему ID; открытый — None (остаётся на сверке). settle.rs::inspect.
     async fn inspect_settlement_order(
         &self,
         req: TradeRequest,
         p: &crate::gateway::pending::PendingRef,
     ) -> GatewayResult<Option<TradeResult>> {
-        settle::inspect(&self.ctx, req, p).await
+        settle::inspect(&self.ctx, &self.symbols, req, p).await
     }
 
     /// Вывод USDC по Base: свой withdrawOrderId («Customer-defined withdrawal ID», POST
@@ -286,7 +294,7 @@ impl Venue for Bingx {
         req: TradeRequest,
         p: &crate::gateway::pending::PendingRef,
     ) -> GatewayResult<Option<TradeResult>> {
-        resolve::trade(&self.ctx, req, p).await
+        resolve::trade(&self.ctx, &self.symbols, req, p).await
     }
 
     /// Решение 231: создан ли вывод с неизвестным исходом — resolve.rs.

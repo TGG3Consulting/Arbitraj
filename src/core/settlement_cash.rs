@@ -6,6 +6,10 @@
 //! объём, без нашей границы; тот же журнал шага и ID ордера до POST).
 //! Кто вызывает: исполнитель поручения (settlement_path.rs), settlement_convert_manual.rs (convert_market).
 //! От чего зависит: результат биржи, комиссия и баланс.
+//! Живой дефект 30.11.2026 (сделка 20261130124614370TOSHI): BingX отдал cummulativeQuoteQty с шумом float
+//! ("268.87543800000003" при 268.58 × 1.0011) — дебет «превысил» предел, исполненная конверсия висела в «ждём дальше».
+//! Теперь сумма исполнения приходит в точности пары (gateway/pair_amount.rs: адаптер и settlement_effect.rs in_pair),
+//! а настоящее превышение исполненного ордера — ошибка с префиксом OVER: сделка сразу в «Ручное управление».
 //! Настройки: выключатели, резервы, dry.enabled.
 use super::{settlement, settlement_effect as effect};
 use crate::core::{
@@ -88,7 +92,19 @@ pub fn cash(
         .checked_sub(debit)
         .ok_or("Остаток конверсии вне диапазона")?;
     if credit < Decimal::ZERO || unspent < Decimal::ZERO {
-        return Err("Фактическая комиссия или дебет превысили средства этого этапа".into());
+        // Ордер уже исполнен (факт биржи) — повтор прохода сверит тот же итог и снова упрётся сюда, поэтому не «ждём»,
+        // а сразу «Ручное управление» с цифрами (settlement_run.rs follow → over). Шум float биржи сюда не доходит:
+        // gross_quote уже в точности пары (settlement_effect.rs in_pair, gateway/pair_amount.rs).
+        let (out, inc) = match req.side {
+            Side::Buy => (m.quote.as_str(), m.cex_symbol()),
+            Side::Sell => (m.cex_symbol(), m.quote.as_str()),
+        };
+        return Err(format!(
+            "{OVER}: ордер {} на {} исполнен — списано {debit} {out} при пределе этапа {budget} {out}, получено {credit} {inc} (комиссии: {})",
+            trade.venue_ref,
+            req.venue.0,
+            fees_text(&trade.fees)
+        ));
     }
     Ok(CashFill {
         venue: req.venue.clone(),
@@ -98,6 +114,26 @@ pub fn cash(
         credit,
         unspent,
     })
+}
+
+/// Начало текста отказа «исполненная конверсия вышла за средства этапа» (ордер уже исполнен: комиссия или дебет больше
+/// предела этапа, либо комиссия больше полученного). Сделка — сразу в «Ручное управление» (settlement_run.rs follow).
+pub const OVER: &str = "Исполненная конверсия вышла за средства этапа";
+
+/// Что делает: отказ «исполненная конверсия вышла за средства этапа» (OVER). Принимает: текст ошибки. Ошибок нет.
+pub fn over(e: &str) -> bool {
+    e.contains(OVER)
+}
+
+/// Комиссии исполнения строкой «сумма валюта, …» (нет — «нет»). Ошибок нет.
+fn fees_text(fees: &[crate::core::types::Fee]) -> String {
+    if fees.is_empty() {
+        return "нет".into();
+    }
+    fees.iter()
+        .map(|f| format!("{} {}", f.amount, f.asset))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Начало текста отказа «цена продажи расчётного актива ниже нашего лимита» (до отправки ордера).

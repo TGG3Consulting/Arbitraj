@@ -145,6 +145,21 @@ impl Venue for Xt {
             .is_some_and(|s| s == format!("{asset}_{quote}").to_lowercase())
     }
 
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар XT (symbols.rs, range.rs: tickSize или 10^−pricePrecision / quantityPrecision; цена
+    /// и количество — «min + целое число шагов», поэтому учитывается и минимум). Настройки не читает. None — пары нет.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        let grid = |g: &range::Range| -> Option<Vec<rust_decimal::Decimal>> {
+            let step = g.step()?;
+            Some(match (g.tick, g.min) {
+                (Some(_), Some(min)) => vec![step, min],
+                _ => vec![step],
+            })
+        };
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &grid(&r.price)?, &grid(&r.qty)?)
+    }
+
     fn id(&self) -> VenueId {
         self.ctx.venue()
     }

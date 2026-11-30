@@ -47,6 +47,7 @@ pub(crate) mod market_http;
 pub mod lost_log;
 pub mod network_hint;
 pub mod own_nets;
+pub mod pair_amount;
 pub mod patience;
 pub mod pending;
 pub mod price_band;

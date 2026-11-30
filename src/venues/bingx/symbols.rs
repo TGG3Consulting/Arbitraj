@@ -146,6 +146,15 @@ impl Symbols {
         })
     }
 
+    /// Что делает: единица суммы исполнения пары по символу BingX (например USDC-USDT) — tickSize × stepSize
+    /// (gateway/pair_amount.rs, docs-v3 «Spot trading symbols»). Принимает: символ. Возвращает: единицу; None — пары
+    /// нет в справочнике или шага нет. Ошибок нет; настройки не читает.
+    pub fn quote_unit(&self, symbol: &str) -> Option<Decimal> {
+        let map = self.map.read().unwrap_or_else(|p| p.into_inner());
+        let r = map.values().find(|r| r.symbol == symbol)?;
+        crate::gateway::pair_amount::unit(&[r.tick_size], &[r.step_size])
+    }
+
     /// Символ BingX пары монеты (например CAKE-USDT). None — пары нет в справочнике. Ошибок нет.
     pub fn symbol_of(&self, ticker: &str) -> Option<String> {
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());

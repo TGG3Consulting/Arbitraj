@@ -6,6 +6,7 @@
 //! Повторы исчерпаны или не заданы, либо проход отметил безнадёжность — settlement_stuck.rs (позиция застрявшей
 //! монеты, ожидание с заметкой при неизвестном исходе или остановка без повтора; живые GPS/KOR/MOEW 29.11.2026).
 //! Конверсия USDC → USDT не прошла по нашей цене (отметка settlement_convert_miss.rs) — остановка сразу, без повторов.
+//! Исполненная конверсия вышла за средства этапа (settlement_cash.rs OVER) — остановка сразу, без повторов.
 //! Настройки: пороги прибыли, лимиты сделки и интервал повторной сверки.
 use super::{
     coin_key::CoinKey,
@@ -155,6 +156,16 @@ pub(super) async fn follow(core: &Core, mut deal: Deal, p: &Mandate) -> Result<(
                 // Решение владельца 30.11.2026 (T-SETTLE-IOC): конверсия не прошла по нашей цене — сразу «Ручное
                 // управление», без повторов (settlement_convert_miss.rs).
                 if super::settlement_convert_miss::halt_if_marked(core, &mut deal).await {
+                    return Ok(());
+                }
+                // Живая TOSHI 30.11.2026: ордер конверсии уже исполнен, но вышел за средства этапа (настоящее
+                // превышение, не шум float — шум убран, gateway/pair_amount.rs) — повтор сверит тот же итог, ждать нечего:
+                // сразу «Ручное управление» с цифрами (settlement_cash.rs OVER).
+                if super::settlement_cash::over(&reason) {
+                    let why = format!(
+                        "{reason} — автоматом не продолжить, решает человек (Ручное управление)"
+                    );
+                    super::ledger::finish(core, &mut deal, Step::Halted, &why).await;
                     return Ok(());
                 }
                 // Как BSC до покупки: денег не двигали — сделка закрывается без денег (settlement_untouched.rs).

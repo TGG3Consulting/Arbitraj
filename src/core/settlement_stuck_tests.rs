@@ -62,7 +62,7 @@ async fn retries_left_keep_cycle_unless_marked() {
     let mut deal = bought(&core, &p).await;
     assert!(!super::settlement_stuck::take(&core, &mut deal, &p, "x", (false, false)).await);
     assert_eq!(deal.step, Step::Transfer);
-    super::settlement_stuck::mark(&mut deal, "выход невыгоден");
+    super::settlement_stuck::mark(&mut deal, "вывод отклонён площадкой");
     assert!(super::settlement_stuck::take(&core, &mut deal, &p, "x", (false, false)).await);
     assert_eq!(deal.step, Step::Closed);
 }

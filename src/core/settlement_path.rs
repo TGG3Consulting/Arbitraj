@@ -120,15 +120,8 @@ pub async fn run(
                 if wire < required_wallet_amount {
                     return Err("Купленный расчётного актива после комиссии вывода не покрывает покупку на конверсии; остаток на бирже".into());
                 }
-                demand(
-                    core,
-                    p,
-                    target_qty,
-                    sell_qty,
-                    minimum_target_bid,
-                    required_wallet_amount,
-                )
-                .await?;
+                // Решение владельца 30.11.2026 «как на BSC»: после первой покупки (здесь — конверсии) проверки
+                // выгодности нет; спрос целевой монеты перепроверяется только до конверсии (выше).
             }
             path.movement = Some(
                 settlement_transfer::move_asset(
@@ -143,26 +136,8 @@ pub async fn run(
             minimum_price,
         } => {
             if path.movement.is_none() {
-                if super::settlement_effect::previous_withdrawal(
-                    db,
-                    &market,
-                    &p.deal,
-                    &dex,
-                    &p.cex,
-                    Some(&p.wallet),
-                )
-                .await
-                .map_err(|e| e.message)?
-                .is_none()
-                {
-                    let q = settlement::sell_within(core, &market, available_amount).await?;
-                    if q.limit_price < minimum_price || q.net_asset > available_amount {
-                        return Err(
-                            "Нет подтверждённого спроса в пределах остатка расчётного актива"
-                                .into(),
-                        );
-                    }
-                }
+                // Решение владельца 30.11.2026 «как на BSC»: монета уже продана — выручка выводится на биржу без
+                // проверки спроса стакана конверсии (раньше: «Нет подтверждённого спроса…» до вывода — круг висел).
                 path.movement = Some(
                     settlement_transfer::move_asset(
                         core,

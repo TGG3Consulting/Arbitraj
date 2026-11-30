@@ -179,6 +179,22 @@ pub(super) async fn previous(
     }
 }
 
+/// Что делает: целевой ордер стороны side ничего не держит в пути: записи нет (не отправлялся или попытка закрыта в
+/// архив) или у неё есть итог. Решение владельца 30.11.2026 «как на BSC» (settlement_stuck.rs): монету на площадке
+/// продажи можно передать обычной продаже, только когда своей продажи круга в пути нет. Принимает: как previous.
+/// Возвращает: true — в пути ничего. Ошибки: журнал шагов, ключ.
+pub(super) async fn settled(
+    core: &Core,
+    m: &Market,
+    deal: &str,
+    wallet: &DexAccountId,
+    v: &VenueId,
+    side: Side,
+) -> Result<bool, String> {
+    let row = log::load(&core.inner.deps.db, &key(m, deal, wallet, v, side)?).await?;
+    Ok(row.is_none_or(|e| e.result.is_some()))
+}
+
 /// Дебеты и кредиты обеих валют по исполнению. Газ и комиссии в третьей валюте оцениваются отдельно.
 pub(super) fn amounts(
     f: &SpotFill,

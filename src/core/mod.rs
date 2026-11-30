@@ -372,6 +372,8 @@ mod settlement_stuck;
 #[cfg(test)]
 mod settlement_stuck_tests;
 #[cfg(test)]
+mod settlement_stuck_sell_tests;
+#[cfg(test)]
 mod settlement_steps_tests;
 mod settlement_target;
 mod settlement_to_trading;

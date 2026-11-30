@@ -2,8 +2,8 @@
 //! Что делает: связывает фактическую покупку целевой монеты, её перевод, продажу и конверсию выручки.
 //! Кто вызывает: исполнитель и восстановление ранее открытой сделки.
 //! От чего зависит: доказанные количества ордеров, идентичность рынка, журнал до POST; перевод зачисленного на
-//! торговый счёт до продажи — settlement_to_trading.rs; проверка выхода после покупки и отказ вывода монеты —
-//! settlement_cycle_gate.rs.
+//! торговый счёт до продажи — settlement_to_trading.rs; отказ вывода монеты и несостоявшаяся продажа круга —
+//! settlement_cycle_gate.rs (решение владельца 30.11.2026 «как на BSC»: проверки выгодности после покупки нет).
 //! Настройки: допустимые цены исходного решения и актуальные сетевые ограничения.
 use super::{
     deal::{Deal, Step},
@@ -70,8 +70,8 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
     if bought <= Decimal::ZERO {
         return Err("Целевая покупка не исполнена".into());
     }
-    // Проверка выхода после покупки и отметка безнадёжности — settlement_cycle_gate.rs.
-    super::settlement_cycle_gate::exit_after_buy(core, deal, p, bought).await?;
+    // Решение владельца 30.11.2026 «как на BSC»: проверки выгодности после покупки нет — монета всегда выводится,
+    // решение о продаже — на площадке продажи (продажа круга; не исполнилась — обычная продажа, settlement_stuck.rs).
     let mut gas = Vec::new();
     let moving = super::settlement_transfer::move_token(
         core,
@@ -111,13 +111,20 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
         p.sell_limit,
     )
     .await?;
-    let sell = target::order(core, m, wallet, sell, !funding).await?;
+    let sell = match target::order(core, m, wallet, sell, !funding).await {
+        Ok(v) => v,
+        Err(e) => return Err(super::settlement_cycle_gate::sell_failed(core, deal, p, e).await),
+    };
     let (disposed, received) = target::amounts(
         &sell,
         &sell.trade.request.asset,
         if funding { &m.quote } else { &m.asset.ticker },
     )?;
     deal.sells = vec![sell.trade.clone()];
+    if disposed.is_zero() {
+        save(core, deal).await?;
+        return Err(super::settlement_cycle_gate::sell_empty(core, deal).await);
+    }
     deal.qty = moving
         .credit
         .amount

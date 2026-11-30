@@ -148,6 +148,12 @@ impl Core {
         if let Some(r) = super::manual_wait::command(self, &cmd.action) {
             return r;
         }
+        // Решение владельца 30.11.2026 (T-SETTLE-IOC): кнопки записи «конверсия не прошла» — settlement_convert_manual.rs.
+        if let Some(r) =
+            super::settlement_convert_manual::command(self, &cmd.action, &who(cmd)).await
+        {
+            return r;
+        }
         // Решение 163: «Перегнать» / «Перегнано вручную» записи «USDT не вернулись» — manual_usdt.rs.
         if let Some(r) = super::manual_usdt::command(self, &cmd.action, &who(cmd)).await {
             return r;

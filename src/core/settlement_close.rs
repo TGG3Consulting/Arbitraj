@@ -7,7 +7,7 @@
 //! Продаваемый остаток монеты (не меньше шага и минимума ордера, например частичный IOC) — позиция застрявшей монеты
 //! BSC (settlement_rest.rs, решение арбитра 28.11.2026, вариант «б»), круг закрывается итогом.
 //! Ошибка — только неподтверждённая выручка: сделка остаётся в «Сверке» с причиной.
-//! Кто вызывает: settlement_cycle.rs (advance) в конце прохода.
+//! Кто вызывает: settlement_cycle.rs (advance) в конце прохода; coin_rest — и settlement_convert_miss.rs.
 //! От чего зависит: dust.rs (правила пары биржи из справочника SpotPairs), settlement_rest.rs.
 //! Настройки: нет (пределы — из справочника пар биржи).
 use super::{deal::Deal, engine::Core};
@@ -37,12 +37,7 @@ pub(super) async fn settle(
     if deal.proceeds <= Decimal::ZERO {
         return Err("Выручка круга не подтверждена; требуется сверка".into());
     }
-    // Решение 66 (как sell.rs у BSC): остаток меньше шага или минимума ордера — пыль, остаётся на балансе площадки.
-    super::dust::settle(core, deal, sell_price).await;
-    if deal.qty > Decimal::ZERO {
-        // Решение арбитра 28.11.2026 (вариант «б»): продаваемый остаток — позиция застрявшей монеты, как у BSC.
-        super::settlement_rest::split(core, deal, bought, "после частичной продажи").await?;
-    }
+    coin_rest(core, deal, sell_price, bought).await?;
     let parts: Vec<String> = [
         (
             "монета сделки у отправителя после округления вывода",
@@ -60,6 +55,23 @@ pub(super) async fn settle(
             "Остатки нормального исполнения остаются балансами счетов (учитываются сверкой): {}",
             parts.join("; ")
         ));
+    }
+    Ok(())
+}
+
+/// Что делает: непроданный остаток монеты сделки после продажи круга: меньше шага или минимума ордера — пыль (решение 66,
+/// как sell.rs у BSC), продаваемый — позиция застрявшей монеты (решение арбитра 28.11.2026, вариант «б»). Общая часть
+/// settle и сделки, ушедшей в «Ручное управление» из-за конверсии (settlement_convert_miss.rs). Принимает: ядро, сделку,
+/// среднюю цену продажи, купленное количество. Ошибки: остаток не соотносится с купленным (settlement_rest).
+pub(super) async fn coin_rest(
+    core: &Core,
+    deal: &mut Deal,
+    sell_price: Decimal,
+    bought: Decimal,
+) -> Result<(), String> {
+    super::dust::settle(core, deal, sell_price).await;
+    if deal.qty > Decimal::ZERO {
+        super::settlement_rest::split(core, deal, bought, "после частичной продажи").await?;
     }
     Ok(())
 }

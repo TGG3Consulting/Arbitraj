@@ -1,6 +1,10 @@
 //! Файл: core/settlement_cash.rs.
 //! Что делает: вычисляет фактические дебет и кредит, ставит либо сверяет IOC.
-//! Кто вызывает: исполнитель поручения.
+//! Решение владельца 30.11.2026 (T-SETTLE-IOC): цена обратной конверсии хуже нашего лимита до отправки — ошибка с
+//! префиксом PRICE_MISS (по нему круг уводит сделку в «Ручное управление», settlement_convert_miss.rs, без повторов);
+//! convert_market — конверсия по рынку кнопкой «Конвертировать по рынку» (лимит — самый глубокий уровень стакана на
+//! объём, без нашей границы; тот же журнал шага и ID ордера до POST).
+//! Кто вызывает: исполнитель поручения (settlement_path.rs), settlement_convert_manual.rs (convert_market).
 //! От чего зависит: результат биржи, комиссия и баланс.
 //! Настройки: выключатели, резервы, dry.enabled.
 use super::{settlement, settlement_effect as effect};
@@ -96,6 +100,14 @@ pub fn cash(
     })
 }
 
+/// Начало текста отказа «цена продажи расчётного актива ниже нашего лимита» (до отправки ордера).
+pub const PRICE_MISS: &str = "Цена продажи расчётного актива ниже допустимого лимита";
+
+/// Что делает: отказ конверсии — цена хуже нашего лимита до отправки. Принимает: текст ошибки. Ошибок нет.
+pub fn price_miss(e: &str) -> bool {
+    e.starts_with(PRICE_MISS)
+}
+
 /// Первая отправка проверяет текущий стакан, счёт, лимит и политику торгов.
 /// После перезапуска сверяется только ранее отправленный запрос, даже если книга или баланс изменились.
 /// quantity — желаемое количество расчётного актива; budget — максимум списания в валюте стороны.
@@ -108,13 +120,41 @@ pub async fn convert(
     budget: Decimal,
     price_bound: Decimal,
 ) -> Result<CashFill, String> {
+    if price_bound <= Decimal::ZERO {
+        return Err("Нет условий исполнимого денежного шага конверсии".into());
+    }
+    convert_in(core, deal, m, side, (quantity, budget), Some(price_bound)).await
+}
+
+/// Что делает: продажа расчётного актива по рынку (кнопка «Конвертировать по рынку»): IOC с лимитом самого глубокого
+/// уровня стакана на объём (settlement::sell_within), без нашей границы цены. `deal` — свой ключ попытки (журнал шага
+/// и ID ордера до POST, повтор нажатия сверяет тот же ордер). Принимает: ядро, ключ, рынок, количество. Возвращает:
+/// факт конверсии. Ошибки: как у convert.
+pub async fn convert_market(
+    core: &Core,
+    deal: &str,
+    m: &super::settlement_market::Market,
+    quantity: Decimal,
+) -> Result<CashFill, String> {
+    convert_in(core, deal, m, Side::Sell, (quantity, quantity), None).await
+}
+
+/// Общий исполнитель convert / convert_market. price_bound None — без нашей границы (только продажа).
+async fn convert_in(
+    core: &Core,
+    deal: &str,
+    m: &super::settlement_market::Market,
+    side: Side,
+    (quantity, budget): (Decimal, Decimal),
+    price_bound: Option<Decimal>,
+) -> Result<CashFill, String> {
     let cex = &m.cex;
     let deps = &core.inner.deps;
     let gw = deps.gw.get_as(cex, None).await.map_err(|e| e.message)?;
     if !gw.supports_settlement_order()
         || deal.is_empty()
         || budget <= Decimal::ZERO
-        || price_bound <= Decimal::ZERO
+        || (price_bound.is_none() && side == Side::Buy)
     {
         return Err("Нет условий исполнимого денежного шага конверсии".into());
     }
@@ -135,13 +175,19 @@ pub async fn convert(
                 settlement::preview(core, m, side, quantity).await?
             };
             let (ticker, required) = if side == Side::Buy {
-                if plan.limit_price > price_bound {
+                if price_bound.is_some_and(|b| plan.limit_price > b) {
                     return Err("Цена покупки расчётного актива превысила допустимый лимит".into());
                 }
                 (m.quote.as_str(), plan.limit_quote)
             } else {
-                if plan.limit_price < price_bound {
-                    return Err("Цена продажи расчётного актива ниже допустимого лимита".into());
+                // Решение владельца 30.11.2026: цифры отказа — в хронологию записи «Ручное управление».
+                if let Some(b) = price_bound.filter(|b| plan.limit_price < *b) {
+                    return Err(format!(
+                        "{PRICE_MISS}: лимит {b}, по стакану на {} {} — до {} (цена уровня, до которого дошёл бы объём)",
+                        plan.order_amount,
+                        m.cex_symbol(),
+                        plan.limit_price
+                    ));
                 }
                 (m.cex_symbol(), plan.net_asset)
             };

@@ -3,13 +3,14 @@
 //! Кто вызывает: исполнитель и восстановление ранее открытой сделки.
 //! От чего зависит: доказанные количества ордеров, идентичность рынка, журнал до POST; перевод зачисленного на
 //! торговый счёт до продажи — settlement_to_trading.rs; отказ вывода монеты и несостоявшаяся продажа круга —
-//! settlement_cycle_gate.rs (решение владельца 30.11.2026 «как на BSC»: проверки выгодности после покупки нет).
+//! settlement_cycle_gate.rs (решение владельца 30.11.2026 «как на BSC»: проверки выгодности после покупки нет);
+//! обратная конверсия USDC → USDT не прошла по нашей цене — settlement_convert_miss.rs («Ручное управление», T-SETTLE-IOC).
 //! Настройки: допустимые цены исходного решения и актуальные сетевые ограничения.
 use super::{
     deal::{Deal, Step},
     engine::Core,
     settlement_market::Market,
-    settlement_state::{Leg, Progress},
+    settlement_state::Leg,
     settlement_target as target,
     types::Side,
 };
@@ -140,39 +141,32 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
             .ok_or("Расход превысил фактическое финансирование")?;
     }
     save(core, deal).await?;
+    // Решение владельца 30.11.2026 (T-SETTLE-IOC): конверсия USDC → USDT не прошла по нашей цене — «Ручное управление».
+    let mut miss = None;
     if !funding && received > Decimal::ZERO {
         let Leg::Return { minimum_price, .. } = p.leg else {
             return Err("Нет исходной цены обратной конверсии".into());
         };
+        let plan = p.plan(
+            &deal.id,
+            Leg::Return {
+                available_amount: received,
+                minimum_price,
+            },
+        );
         let mut gas = Vec::new();
-        let path = super::settlement_path::run(
-            core,
-            &p.plan(
-                &deal.id,
-                Leg::Return {
-                    available_amount: received,
-                    minimum_price,
-                },
-            ),
-            &mut gas,
-        )
-        .await;
+        let path = super::settlement_path::run(core, &plan, &mut gas).await;
         super::settlement_cycle_money::waste(core, deal, &m.dex, &mut gas).await;
-        let path = path?;
-        let Progress::Returned {
-            credited_quote,
-            held_cex_amount,
-        } = path.progress()
-        else {
-            return Err("Ожидается возврат в исходной валюте биржи".into());
-        };
-        deal.proceeds = credited_quote;
-        remaining_cash = held_cex_amount;
-        if let Some(moving) = &path.movement {
+        let back =
+            super::settlement_convert_miss::returned(core, m, &plan, path, minimum_price).await?;
+        deal.proceeds = back.credited;
+        remaining_cash = back.held;
+        miss = back.miss;
+        if let Some(moving) = &back.movement {
             cash_sender_remainder =
                 super::settlement_cycle_money::withdrawal_remainder(received, moving)?;
         }
-        cash_move = path.movement;
+        cash_move = back.movement;
     }
     let source_remainder = super::settlement_cycle_money::withdrawal_remainder(bought, &moving)?;
     deal.plan["settlement_residuals"] = serde_json::json!({"target_sender":source_remainder,"target_receiver":deal.qty,"cash_sender":cash_sender_remainder,"cash_receiver":remaining_cash,"cash_sender_venue":if funding{&m.cex}else{&m.dex},"cash_receiver_venue":if funding{&m.dex}else{&m.cex}});
@@ -180,9 +174,30 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
         super::settlement_cycle_money::fees(core, p, &buy, &sell, &moving, cash_move.as_ref())
             .await?
             + super::settlement_cycle_money::wasted(deal);
+    let usdc_credited = cash_move
+        .as_ref()
+        .filter(|_| !funding)
+        .map(|x| x.credit.amount);
     if let Some(x) = cash_move {
         deal.transfers.extend([x.sent, x.credit]);
     }
+    if let Some(miss) = miss {
+        // Остановка — у исполнителя (settlement_run.rs follow → settlement_convert_miss::halt_if_marked).
+        let trades = (&buy.trade, &sell.trade);
+        let why = super::settlement_convert_miss::mark(
+            core,
+            deal,
+            m,
+            trades,
+            bought,
+            usdc_credited,
+            miss,
+        )
+        .await;
+        save(core, deal).await?;
+        return Err(why);
+    }
+    super::settlement_convert_miss::clear(deal);
     save(core, deal).await?;
     // Как у BSC: остатки нормального исполнения — балансы счетов, сделка закрывается итогом (settlement_close.rs);
     // продаваемый остаток монеты — позиция застрявшей монеты (settlement_rest.rs); ошибка — неподтверждённая выручка.

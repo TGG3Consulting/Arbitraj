@@ -48,13 +48,14 @@ impl RecordKind {
 /// Кнопка записи — ровно та, что на экране.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ManualButton {
-    /// Код кнопки внутри записи (sell_now, sell_ret, take_over, sold_man, return_bot, usdt_retry, usdt_manual) — уходит
+    /// Код кнопки внутри записи (sell_now, sell_ret, take_over, sold_man, return_bot, usdt_retry, usdt_manual; конверсия
+    /// круга — conv_man, keep_usdc, conv_mkt) — уходит
     /// в callback_data.
     pub code: String,
     /// Надпись (как на экране).
     pub title: String,
     /// Команда ядру — та же, что шлёт экран в POST /api/manual/command. Если input задан — поле usdt
-    /// у SoldManually / UsdtReturnedManually заполняет человек (экран — prompt, Telegram — ответ на сообщение ForceReply).
+    /// у SoldManually / UsdtReturnedManually / ConvertedManually заполняет человек (экран — prompt, Telegram — ответ на сообщение ForceReply).
     pub action: ManualAction,
     /// Вопрос подтверждения (экран — confirm, Telegram — вторая кнопка «Да, …»). «{usdt}» заменяется введённой суммой.
     pub confirm: String,
@@ -75,6 +76,12 @@ impl ManualButton {
                 deal_id: deal_id.clone(),
                 usdt: u.trim().to_string(),
             },
+            (ManualAction::ConvertedManually { deal_id, .. }, Some(u)) => {
+                ManualAction::ConvertedManually {
+                    deal_id: deal_id.clone(),
+                    usdt: u.trim().to_string(),
+                }
+            }
             (ManualAction::UsdtReturnedManually { deal_id, .. }, Some(u)) => {
                 ManualAction::UsdtReturnedManually {
                     deal_id: deal_id.clone(),
@@ -141,9 +148,14 @@ impl ManualRecord {
                 M::SellNow { alert_id } | M::SellNowReturn { alert_id } | M::TakeOver { alert_id },
             ) => alert_id == &self.object_id,
             (RecordKind::Holding, M::ReturnToBot { holding_id }) => holding_id == &self.object_id,
-            (RecordKind::Halted, M::SellHalted { deal_id } | M::SellHaltedReturn { deal_id }) => {
-                deal_id == &self.object_id
-            }
+            (
+                RecordKind::Halted,
+                M::SellHalted { deal_id }
+                | M::SellHaltedReturn { deal_id }
+                | M::ConvertedManually { deal_id, .. }
+                | M::KeepUsdc { deal_id }
+                | M::ConvertMarket { deal_id },
+            ) => deal_id == &self.object_id,
             (
                 RecordKind::UsdtReturn,
                 M::UsdtRetry { deal_id } | M::UsdtReturnedManually { deal_id, .. },

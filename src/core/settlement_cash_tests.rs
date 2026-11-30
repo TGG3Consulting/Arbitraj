@@ -6,6 +6,7 @@
 //!   списано 268.875438, получено 268.58, остаток 0 (раньше — «дебет превысил средства», сделка висела);
 //! - та же сумма с шумом (если бы единицы пары не было) и настоящее превышение (комиссия в USDT сверх предела) —
 //!   ошибка OVER: исполненная конверсия сразу в «Ручное управление» (settlement_run.rs follow), не в вечное ожидание.
+//!
 //! Справочник: живой ответ BingX tests/data/bingx_2026-11-21/symbols.json (USDC-USDT tickSize 1e-05, stepSize 0.001).
 //! Кто вызывает: cargo test.
 //! От чего зависит: settlement_close_tests.rs (mandate, dec), settlement_cash.rs, gateway/pair_amount.rs.

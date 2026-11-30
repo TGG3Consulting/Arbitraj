@@ -40,8 +40,8 @@ pub mod card_links;
 pub mod card_max;
 pub mod card_text;
 pub mod cash_holds;
-pub mod cash_same;
 pub mod cash_order;
+pub mod cash_same;
 pub mod cex_link;
 pub mod chain;
 pub mod chain_play;
@@ -94,8 +94,8 @@ pub mod cycle_curve;
 pub mod cycle_deal;
 pub mod cycle_dry;
 pub mod cycle_fact;
-pub mod cycle_outcome;
 pub mod cycle_ledger;
+pub mod cycle_outcome;
 pub mod cycle_plan;
 pub mod cycle_scan_log;
 pub mod cycle_state;
@@ -206,7 +206,6 @@ pub mod intermediate;
 pub mod ledger;
 pub mod ledger_load;
 pub mod ledger_rate;
-pub mod proceeds_ledger;
 pub mod limits;
 pub mod limits_parts;
 pub mod low_usdt;
@@ -256,7 +255,6 @@ pub mod precheck;
 pub mod precheck_balance;
 pub mod precheck_deposit;
 pub mod precheck_dex_cut;
-pub mod presell_seen;
 pub mod precheck_dex_sell;
 pub mod precheck_fast;
 pub mod precheck_hint;
@@ -265,9 +263,11 @@ pub mod precheck_par;
 pub mod precheck_sell;
 mod precheck_settle_sell;
 pub mod precheck_withdraw;
+pub mod presell_seen;
 pub mod presence;
 pub mod price_band;
 pub mod prices;
+pub mod proceeds_ledger;
 pub mod profit;
 pub mod quarantine;
 pub mod queue_notify;
@@ -339,11 +339,17 @@ pub mod sell_unsent;
 pub mod settlement;
 mod settlement_accounts;
 pub mod settlement_cash;
-pub mod settlement_cycle;
 mod settlement_close;
 #[cfg(test)]
 mod settlement_close_tests;
+mod settlement_convert_check;
+mod settlement_convert_manual;
+mod settlement_convert_miss;
+mod settlement_convert_record;
+#[cfg(test)]
+mod settlement_convert_tests;
 mod settlement_credit_wait;
+pub mod settlement_cycle;
 mod settlement_cycle_fund;
 mod settlement_cycle_gate;
 mod settlement_cycle_money;
@@ -368,20 +374,20 @@ mod settlement_resume;
 mod settlement_run;
 mod settlement_signals;
 mod settlement_state;
-mod settlement_stuck;
 #[cfg(test)]
-mod settlement_stuck_tests;
+mod settlement_steps_tests;
+mod settlement_stuck;
 #[cfg(test)]
 mod settlement_stuck_sell_tests;
 #[cfg(test)]
-mod settlement_steps_tests;
+mod settlement_stuck_tests;
 mod settlement_target;
 mod settlement_to_trading;
 #[cfg(test)]
 mod settlement_to_trading_tests;
 pub mod settlement_transfer;
-mod settlement_untouched;
 pub mod settlement_unit;
+mod settlement_untouched;
 mod settlement_values;
 mod settlement_withdrawal;
 pub mod shutdown;
@@ -535,6 +541,6 @@ pub mod worst;
 pub use engine::Core;
 
 #[cfg(test)]
-mod test_core;
-#[cfg(test)]
 pub(crate) mod prop_slot_filled_qty_tests;
+#[cfg(test)]
+mod test_core;

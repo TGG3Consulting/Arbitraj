@@ -7,7 +7,7 @@
 //! для итога дня и лимита берётся худший случай (монеты = 0, то есть вся вложенная сумма), с явной пометкой
 //! «цены нет — худший случай» в сделке, в итоге дня (DayView.unpriced) и на плашке. Монет в сделке нет — итог по
 //! известным суммам (выручка − вложено − затраты), это не оценка, а уже известный результат без монет.
-//! Кто вызывает: core/daily.rs (provisional).
+//! Кто вызывает: core/daily.rs (provisional). Остаток USDC круга, не прошедший конверсию, — settlement_convert_miss.rs.
 //! От чего зависит: deal.rs, trade_ops.rs (sell_value — котировка шлюза).
 //! Настройки: нет (котировка — по настройкам площадки: venue.quote_asset, exec.dex_slippage_pct — trade_ops.rs).
 
@@ -46,6 +46,36 @@ pub fn estimate(deal: &Deal, value: Result<Decimal, String>) -> Estimate {
     use crate::notify::human::{money as m, qty as q, venue as v_name};
     let known = deal.proceeds - deal.invested - deal.spent;
     let t = &deal.direction.asset.ticker;
+    // Решение владельца 30.11.2026 (T-SETTLE-IOC): конверсия круга не прошла — USDC на бирже оценены в USDT по
+    // ledger_rate при остановке (settlement_convert_miss.rs); курса не было — худший случай (USDC = 0), как без цены.
+    if deal.qty <= Decimal::ZERO
+        && let Some(miss) = super::settlement_convert_miss::marked(deal)
+    {
+        let (amount, priced, how) = match miss.value {
+            Some(v) => (
+                known + v,
+                true,
+                format!("стоят {} USDT по курсу учёта", m(v)),
+            ),
+            None => (
+                known,
+                false,
+                "курса нет — худший случай, считаются как 0".into(),
+            ),
+        };
+        return Estimate {
+            amount,
+            priced,
+            note: format!(
+                "конверсия не прошла: {} USDC на бирже {how}; выручка {} − вложено {} − затраты {} → {} USDT",
+                miss.usdc.normalize(),
+                m(deal.proceeds),
+                m(deal.invested),
+                m(deal.spent),
+                m(amount)
+            ),
+        };
+    }
     if deal.qty <= Decimal::ZERO {
         return Estimate {
             amount: known,

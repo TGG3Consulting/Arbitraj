@@ -5,6 +5,7 @@
 //! Отказ прохода до первого движения денег — закрытие без денег (settlement_untouched.rs), как BSC до покупки.
 //! Повторы исчерпаны или не заданы, либо проход отметил безнадёжность — settlement_stuck.rs (позиция застрявшей
 //! монеты, ожидание с заметкой при неизвестном исходе или остановка без повтора; живые GPS/KOR/MOEW 29.11.2026).
+//! Конверсия USDC → USDT не прошла по нашей цене (отметка settlement_convert_miss.rs) — остановка сразу, без повторов.
 //! Настройки: пороги прибыли, лимиты сделки и интервал повторной сверки.
 use super::{
     coin_key::CoinKey,
@@ -151,6 +152,11 @@ pub(super) async fn follow(core: &Core, mut deal: Deal, p: &Mandate) -> Result<(
                 return Ok(());
             }
             Err(reason) => {
+                // Решение владельца 30.11.2026 (T-SETTLE-IOC): конверсия не прошла по нашей цене — сразу «Ручное
+                // управление», без повторов (settlement_convert_miss.rs).
+                if super::settlement_convert_miss::halt_if_marked(core, &mut deal).await {
+                    return Ok(());
+                }
                 // Как BSC до покупки: денег не двигали — сделка закрывается без денег (settlement_untouched.rs).
                 if super::settlement_untouched::close_if_untouched(core, &mut deal, &reason).await {
                     return Ok(());

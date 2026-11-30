@@ -167,6 +167,10 @@ jobs:
         run: |
           extra=""
           if [ "${{ matrix.shard }}" = "0" ]; then extra="--lib --bins"; fi
+          # 30.11.2026: часть 0 с 00:29 UTC пять раз подряд гибла на компиляции («runner has received a shutdown
+          # signal», exit 143), а тот же набор, собранный отдельно (--no-run, job shard-zero-diagnostic, run
+          # 46336217952), проходил. Сначала только сборка, потом прогон — как в диагностике.
+          cargo test --locked --no-run $extra ${{ steps.pick.outputs.args }}
           cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}
       - if: ${{ !cancelled() && matrix.shard == 0 }}
         uses: actions/upload-artifact@v4

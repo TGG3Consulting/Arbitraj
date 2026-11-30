@@ -201,7 +201,7 @@ pub(super) async fn mark(
 }
 
 /// Лучшие уровни покупателей стакана конверсии (до 5) — «что было в стакане». Ошибок нет.
-fn book_text(core: &Core, m: &Market) -> String {
+pub(super) fn book_text(core: &Core, m: &Market) -> String {
     let mk = rd(&core.inner.market);
     let Some(b) = mk.book(&m.cex, m.cex_symbol()) else {
         return format!("{}/{} не получен", m.cex_symbol(), m.quote);

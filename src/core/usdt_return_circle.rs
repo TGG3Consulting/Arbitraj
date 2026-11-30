@@ -8,6 +8,9 @@
 //! Итог (Relayed): ушло — USDT, которыми эта выручка записана в итог сделки (proceeds_ledger::ledger_of), зачислено —
 //! USDT после конверсии, газ кошелька — в USDT; затраты возврата = ушло − зачислено + газ (deal_return_cost.rs).
 //! Затраты этого возврата для оценки — usdt_return_circle_cost.rs.
+//! Решение владельца 30.11.2026: конверсия USDC → USDT не прошла по нашей цене (отказ до ордера по лимиту или IOC с
+//! остатком выше пыли) — ошибка с отметкой части (settlement_convert_part.rs), без повторов: «Ручное управление» и
+//! Telegram с тремя кнопками; USDT частичного IOC засчитываются в возврат, в запись — только остаток.
 //! Поручение пути хранится под ключом «<сделка>u»: повтор и «Перегнать» продолжают сохранённый путь (вывод
 //! не уходит второй раз).
 //! Кто вызывает: usdt_return_job.rs (Job::start), usdt_return_attempt.rs (attempt), relay.rs, usdt_return_quote.rs.
@@ -22,7 +25,7 @@ use super::deal_return_cost::Relayed;
 use super::engine::Core;
 use super::op_error::OpError;
 use super::settlement_market::Market;
-use super::settlement_path::{Leg, Plan, Progress};
+use super::settlement_path::{Leg, Plan};
 use super::types::{Cost, DexAccountId, Direction, VenueId};
 use crate::settings::evm_profiles::LEDGER_QUOTE;
 
@@ -85,13 +88,16 @@ pub async fn relay(
     let mut gas = Vec::new();
     let path = super::settlement_path::run(core, &plan, &mut gas).await;
     let wasted = gas_usd(core, from, &m, &gas).await;
-    let path = path?;
-    let Progress::Returned { credited_quote, .. } = path.progress() else {
-        return Err(OpError::from(
-            "путь возврата денежного круга не дошёл до конверсии".to_string(),
-        ));
+    // Решение владельца 30.11.2026: конверсия не прошла по нашей цене (до ордера или IOC с остатком выше пыли) — как у
+    // сделки круга (settlement_convert_miss.rs returned), дальше — «Ручное управление» без повторов
+    // (settlement_convert_part.rs).
+    let limit = match plan.leg {
+        Leg::Return { minimum_price, .. } => minimum_price,
+        Leg::Fund { .. } => Decimal::ZERO,
     };
-    let moving = path
+    let back = super::settlement_convert_miss::returned(core, &m, &plan, path, limit).await?;
+    let credited_quote = back.credited;
+    let moving = back
         .movement
         .as_ref()
         .ok_or_else(|| OpError::from("нет перевода пути возврата".to_string()))?;
@@ -110,6 +116,22 @@ pub async fn relay(
             Some(format!("газ возврата не пересчитан в {LEDGER_QUOTE}: {e}")),
         ),
     };
+    if let Some(miss) = back.miss {
+        let pm = super::settlement_convert_part::PartMiss {
+            miss,
+            market: m.clone(),
+            path: plan.deal.clone(),
+            amount,
+            to: to.clone(),
+            sent,
+            credited: credited_quote,
+            fee_usd,
+        };
+        let credited_usdc = moving.credit.amount;
+        return Err(
+            super::settlement_convert_part::mark(core, &deal.id, from, pm, credited_usdc).await,
+        );
+    }
     Ok(Relayed {
         sent,
         credited: credited_quote,

@@ -13,7 +13,9 @@
 //! сверяет тот же ордер); номер попытки записывается в базу до отправки; новая попытка — только когда итог прежней (и
 //! исходного IOC круга) подтверждён. Пока команда идёт, сделка помечена «идёт разбор» (шаг Selling только в памяти) —
 //! второе нажатие получает отказ.
-//! Кто вызывает: core/commands.rs (command).
+//! Решение владельца 30.11.2026: те же кнопки у части возврата выручки путём круга — settlement_convert_part.rs (ключ
+//! части вместо id сделки; amount, attempt — общие).
+//! Кто вызывает: core/commands.rs (command); settlement_convert_part.rs (amount, attempt, What).
 //! От чего зависит: settlement_convert_miss.rs (Miss, marked), settlement_cash.rs (convert_market),
 //! settlement_effect.rs (order_record), settlement_convert_check.rs (предел ввода), ledger_rate.rs, dust.rs, ledger.rs,
 //! persist.rs, settlement_cycle.rs (save).
@@ -40,6 +42,14 @@ pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, Str
         A::ConvertMarket { deal_id } => (deal_id, What::Market),
         _ => return None,
     };
+    // Решение владельца 30.11.2026: отметка сделки круга — остановленная сделка; иначе — часть возврата выручки путём
+    // круга (ключ части, settlement_convert_part.rs).
+    let circle = lk(&core.inner.deals)
+        .get(id.as_str())
+        .is_some_and(|d| d.plan.get(MARK).is_some());
+    if !circle {
+        return Some(Box::pin(super::settlement_convert_part::command(core, id, what, who)).await);
+    }
     let (deal, m, miss) = match take(core, id) {
         Ok(v) => v,
         Err(e) => return Some(Err(e)),
@@ -58,7 +68,7 @@ pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, Str
     Some(res)
 }
 
-enum What {
+pub(super) enum What {
     Manual(String),
     Keep,
     Market,
@@ -86,7 +96,7 @@ fn take(core: &Core, id: &str) -> Result<(Deal, Market, Miss), String> {
 }
 
 /// Число из ввода. Ошибки: не число, отрицательное.
-fn amount(text: &str) -> Result<Decimal, String> {
+pub(super) fn amount(text: &str) -> Result<Decimal, String> {
     let got = Decimal::from_str(text.trim().replace(',', ".").as_str())
         .map_err(|_| format!("сумма «{text}» — не число"))?;
     if got < Decimal::ZERO {
@@ -149,18 +159,7 @@ async fn market(
     who: &str,
 ) -> Result<String, String> {
     let db = &core.inner.deps.db;
-    let pending = |e: String| format!("исход прежней конверсии не подтверждён — {e}");
-    // Исходный IOC круга (ключ — сделка) отправлен, а итог не записан — новый ордер не ставится.
-    let first = super::settlement_effect::order_record(db, m, &deal.id, &m.cex, Side::Sell).await;
-    if first
-        .map_err(|e| pending(e.message))?
-        .is_some_and(|e| e.result.is_none())
-    {
-        return Err(pending("исходный IOC круга без записанного итога".into()));
-    }
-    // Начатая и не учтённая попытка — продолжаем её же ключ (сверка того же ордера); иначе — следующая.
-    if miss.market_n <= miss.applied_n {
-        miss.market_n = miss.applied_n + 1;
+    if attempt(core, m, &deal.id, &mut miss).await? {
         deal.plan[MARK] = serde_json::to_value(&miss).map_err(|e| e.to_string())?;
         // В базу — с прежним шагом «остановлена» (память держит «идёт разбор»): номер попытки до POST.
         let mut snap = deal.clone();
@@ -213,6 +212,32 @@ async fn market(
         m.quote,
         m.cex_symbol()
     ))
+}
+
+/// Что делает: номер попытки «Конвертировать по рынку» (ключ журнала «<base>m<номер>»). Исходный IOC (ключ base)
+/// отправлен без записанного итога — новая попытка не ставится. Начатая и не учтённая попытка — тот же номер (сверка
+/// того же ордера); иначе — следующий. Принимает: ядро, рынок, ключ исходного пути, отметку (номер меняется в ней).
+/// Возвращает: true — взят новый номер (вызывающий записывает его в базу до отправки). Ошибки: исход не подтверждён.
+pub(super) async fn attempt(
+    core: &Core,
+    m: &Market,
+    base: &str,
+    miss: &mut Miss,
+) -> Result<bool, String> {
+    let db = &core.inner.deps.db;
+    let pending = |e: String| format!("исход прежней конверсии не подтверждён — {e}");
+    let first = super::settlement_effect::order_record(db, m, base, &m.cex, Side::Sell).await;
+    if first
+        .map_err(|e| pending(e.message))?
+        .is_some_and(|e| e.result.is_none())
+    {
+        return Err(pending("исходный IOC круга без записанного итога".into()));
+    }
+    if miss.market_n > miss.applied_n {
+        return Ok(false);
+    }
+    miss.market_n = miss.applied_n + 1;
+    Ok(true)
 }
 
 /// Копия сделки с шагом «остановлена» (для записи после неудачи или частичного итога). Ошибок нет.

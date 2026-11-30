@@ -42,8 +42,9 @@ async fn closed(marked: bool) -> (super::Core, String) {
         Some(p.wallet.clone()),
     );
     let at = p.market.dex.clone();
-    d.step = Step::Closed;
-    d.result_usd = Some(Decimal::ZERO);
+    super::ledger::finish(&core, &mut d, Step::Closed, "проверка").await;
+    d.usdt_return = None;
+    d.usdt_return_parts.clear();
     super::usdt_return_parts::put(
         &mut d,
         UsdtReturn::NotReturned {

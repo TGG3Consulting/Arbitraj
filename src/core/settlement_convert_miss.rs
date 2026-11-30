@@ -169,7 +169,7 @@ pub(super) async fn mark(
     if let Err(e) = super::settlement_close::coin_rest(core, deal, sell.avg_price, bought).await {
         deal.note(format!("Остаток монеты сделки не разобран: {e}"));
     }
-    let t = &deal.direction.asset.ticker;
+    let t = deal.direction.asset.ticker.clone();
     deal.note(format!(
         "Куплено {} {t} на {} по {} (вложено {})",
         buy.filled_qty, buy.request.venue.0, buy.avg_price, deal.invested

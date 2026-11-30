@@ -214,6 +214,9 @@ impl ManualAction {
             Self::SoldManually { .. } => "Продано вручную",
             Self::UsdtRetry { .. } => "Перегнать",
             Self::UsdtReturnedManually { .. } => "Перегнано вручную",
+            Self::ConvertedManually { .. } => "Сконвертировано вручную",
+            Self::KeepUsdc { .. } => "Оставить как USDC",
+            Self::ConvertMarket { .. } => "Конвертировать по рынку",
             Self::SetMode {
                 mode: Mode::Running,
             } => "Старт",

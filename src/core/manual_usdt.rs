@@ -13,6 +13,8 @@
 //! Решение 227: запись — на каждую ЧАСТЬ возврата «не вернулись» (часть = площадка, где лежат USDT); «Перегнать» —
 //! ровно сумма части (не свободный баланс), свободно меньше — попытка ничего не отправляет (кроме нехватки в пределах
 //! допуска usdt.return_tolerance_usd — тогда свободный остаток, usdt_return_attempt.rs).
+//! Часть с отметкой «конверсия не прошла» (возврат путём круга, решение владельца 30.11.2026) — запись с кнопками
+//! конверсии (settlement_convert_record::part, settlement_convert_part.rs).
 //! Кто вызывает: core/manual_feed.rs (записи), core/commands.rs (команды UsdtRetry, UsdtReturnedManually),
 //! core/manual_return.rs (Core::manual — таблица экрана; список сделок — Core::usdt_not_returned в manual_feed.rs).
 //! От чего зависит: usdt_return_attempt.rs, usdt_return_pieces.rs (решение 394: остаток общего возврата группы выше
@@ -53,6 +55,18 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
         return None;
     };
     let key = super::usdt_return_parts::key(d, at);
+    // Решение владельца 30.11.2026: конверсия возврата путём круга не прошла — запись с кнопками конверсии вместо
+    // «Перегнать» / «Перегнано вручную» (settlement_convert_record.rs part).
+    if let Some(pm) = super::settlement_convert_part::get(d, at) {
+        let full = why.clone();
+        return Some(super::settlement_convert_record::part(
+            d,
+            &key,
+            &pm.miss,
+            full,
+            pm.credited,
+        ));
+    }
     let (id, v, to, sum) = (&d.id, &at.0, &d.direction.buy_on.0, amount.round_dp(4));
     // «Продано вручную» (решение 100): выручку человека перегоняет только человек; решение 224 — выручку продаж бота
     // «Перегнать» перегоняет (retry_block).

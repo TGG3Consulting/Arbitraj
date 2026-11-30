@@ -158,7 +158,11 @@ impl ManualRecord {
             ) => deal_id == &self.object_id,
             (
                 RecordKind::UsdtReturn,
-                M::UsdtRetry { deal_id } | M::UsdtReturnedManually { deal_id, .. },
+                M::UsdtRetry { deal_id }
+                | M::UsdtReturnedManually { deal_id, .. }
+                | M::ConvertedManually { deal_id, .. }
+                | M::KeepUsdc { deal_id }
+                | M::ConvertMarket { deal_id },
             ) => deal_id == &self.object_id,
             (_, M::SoldManually { deal_id, .. }) => deal_id == &self.deal_id,
             _ => false,

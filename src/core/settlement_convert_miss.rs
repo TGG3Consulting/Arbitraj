@@ -11,7 +11,7 @@
 //!
 //! Отметка MARK в плане сделки хранит остаток USDC, лимит, оценку остатка в USDT (для итога дня — daily_value.rs) и
 //! номера попыток «Конвертировать по рынку» (settlement_convert_manual.rs). Кнопки — settlement_convert_record.rs.
-//! Кто вызывает: settlement_cycle.rs (returned, mark, clear), settlement_run.rs (halt_if_marked), daily_value.rs (value),
+//! Кто вызывает: settlement_cycle.rs (returned, mark, clear), settlement_run.rs (halt_if_marked), daily_value.rs (marked),
 //! manual_feed.rs (marked), settlement_convert_manual.rs.
 //! От чего зависит: settlement_path.rs (get, Progress), settlement_cash.rs (price_miss), dust.rs, ledger_rate.rs,
 //! settlement_close.rs (coin_rest), ledger.rs (finish).
@@ -234,11 +234,6 @@ pub fn marked(deal: &Deal) -> Option<Miss> {
     deal.plan
         .get(MARK)
         .and_then(|v| serde_json::from_value(v.clone()).ok())
-}
-
-/// Что делает: оценка остатка USDC в USDT для итога дня остановленной сделки (daily_value.rs). Ошибок нет.
-pub fn value(deal: &Deal) -> Option<Decimal> {
-    marked(deal).and_then(|m| m.value)
 }
 
 /// Что делает: сделка с отметкой — остановка с причиной («Ручное управление», без повторов). Принимает: ядро, сделку.

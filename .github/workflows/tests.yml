@@ -170,7 +170,17 @@ jobs:
           # 30.11.2026: часть 0 с 00:29 UTC пять раз подряд гибла на компиляции («runner has received a shutdown
           # signal», exit 143), а тот же набор, собранный отдельно (--no-run, job shard-zero-diagnostic, run
           # 46336217952), проходил. Сначала только сборка, потом прогон — как в диагностике.
-          cargo test --locked --no-run $extra ${{ steps.pick.outputs.args }}
+          # 30.11.2026 10:20 UTC (run 46395272575): гибнет и на --no-run. Гипотеза — нехватка памяти раннера при
+          # параллельной сборке и линковке тестовых бинарников части 0 (--lib --bins + её наборы). Часть 0:
+          # добавочный swap 8 ГБ и сборка в 2 потока.
+          jobs=""
+          if [ "${{ matrix.shard }}" = "0" ]; then
+            free -g
+            sudo fallocate -l 8G /swapfile-arb && sudo chmod 600 /swapfile-arb && sudo mkswap /swapfile-arb >/dev/null && sudo swapon /swapfile-arb
+            free -g
+            jobs="-j 2"
+          fi
+          cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}
           cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}
       - if: ${{ !cancelled() && matrix.shard == 0 }}
         uses: actions/upload-artifact@v4

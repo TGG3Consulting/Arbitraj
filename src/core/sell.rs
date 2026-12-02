@@ -251,7 +251,7 @@ pub(super) async fn sell(
     let budget = proceeds.and_then(|value| {
         super::tip_budget::admitted(
             core, &v, &deal.direction, deal.invested, deal.result_if(value), q.at,
-            deal.qty.checked_mul(q.avg_price),
+            deal.qty.checked_mul(q.avg_price).map(|v| (Side::Sell, v)),
         )
     });
     let trade = super::trade_ops::trade_seen(

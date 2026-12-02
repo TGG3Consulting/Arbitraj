@@ -528,7 +528,7 @@ async fn run(
         let at = ts.at();
         // Будущее ордера — в куче (как в precheck.rs: обёртки замера не копируют его на стек).
         let budget = super::tip_budget::admitted(
-            core, &d.buy_on, &d, plan.invested, plan.profit_usd, plan.buy_quote.at, Some(plan.invested),
+            core, &d.buy_on, &d, plan.invested, plan.profit_usd, plan.buy_quote.at, Some((Side::Buy, plan.invested)),
         );
         let trade = super::trade_ops::trade(
             core,

@@ -216,15 +216,16 @@ pub async fn trade(
     let budget = crate::gateway::tip_budget::current().and_then(|mut budget| {
         let got = observed?;
         if qa != crate::settings::evm_profiles::LEDGER_QUOTE { return None; }
-        let gross = budget.planned_gross?;
+
         match req.side {
             Side::Buy => {
                 let cost = super::super::super::num::to_decimal(c.amount_in,decs.1)?;
                 if got < req.qty {return None;}
-                budget.profit_usdt = budget.profit_usdt.checked_sub(cost.checked_sub(gross)?.max(Decimal::ZERO))?;
+                budget = budget.after_buy(cost)?;
             }
             Side::Sell => {
-                let shortfall = gross.checked_sub(got)?.max(Decimal::ZERO);
+                let crate::gateway::tip_budget::Gross::Sell { proceeds } = budget.planned_gross? else { return None; };
+                let shortfall = proceeds.checked_sub(got)?.max(Decimal::ZERO);
                 budget.profit_usdt = budget.profit_usdt.checked_sub(shortfall)?;
             }
         }

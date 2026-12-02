@@ -17,7 +17,7 @@ pub(super) fn admitted(
     invested: Decimal,
     net: Decimal,
     at: DateTime<Utc>,
-    gross: Option<Decimal>,
+    gross: Option<(super::types::Side, Decimal)>,
 ) -> Option<ProfitBudget> {
     if !core.inner.deps.settings.matrix_tips_enabled()
         || net <= Decimal::ZERO
@@ -88,7 +88,14 @@ pub(super) fn admitted(
         best = Some(ProfitBudget {
             profit_usdt: net,
             min_usdt: min,
-            planned_gross: gross,
+            planned_gross: gross.map(|(side, value)| {
+                use crate::gateway::tip_budget::Gross;
+                if side == super::types::Side::Buy {
+                    Gross::Buy { cost: value, min_pct: pct }
+                } else {
+                    Gross::Sell { proceeds: value }
+                }
+            }),
             native_usdt: Some(level.price),
             rate_capacity_usdt: Some(capacity),
             expires: expires.min(swap_expires),

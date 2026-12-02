@@ -303,9 +303,13 @@ async fn loopback_channel_signature_and_latency() {
                     }
                     let change = async {
                         if toggle {
-                            while witnesses.iter().all(|w| w.lock().unwrap().is_empty()) {
-                                tokio::time::sleep(Duration::from_millis(1)).await;
-                            }
+                            tokio::time::timeout(Duration::from_secs(5), async {
+                                while witnesses.iter().all(|w| w.lock().unwrap().is_empty()) {
+                                    tokio::time::sleep(Duration::from_millis(1)).await;
+                                }
+                            })
+                            .await
+                            .expect("first loopback POST");
                             set(
                                 &ctx,
                                 Scope::Channel("jetbuilder".into()),
@@ -376,6 +380,14 @@ async fn loopback_channel_signature_and_latency() {
                 assert_eq!(tx.input(), &data);
             }
         }
+        // The lower-level benchmark stops at dispatch. Emulate the completed
+        // wallet queue between independent rounds, outside the measured interval.
+        crate::venues::bsc_dex::wallet::queue_store::save_checked(
+            &ctx,
+            &crate::core::types::WalletQueueState::Free,
+        )
+        .await
+        .unwrap();
     }
     let slow = samples[&("delayed", "jetbuilder")][0];
     for r in &ready {

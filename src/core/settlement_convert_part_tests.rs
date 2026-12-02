@@ -181,3 +181,87 @@ async fn keep_without_rate_and_market_without_venue_keep_part_waiting() {
     let pm = get(&lk(&core.inner.deals)[&id], &at).unwrap();
     assert_eq!((pm.miss.market_n, pm.miss.applied_n), (1, 0));
 }
+
+#[tokio::test]
+async fn part_checkpoint_survives_stale_sibling_save_and_restart() {
+    use super::settlement_part_checkpoint::{Row, save};
+    let (core, id) = closed(true).await;
+    let at = VenueId("base_dex".into());
+    let stale = lk(&core.inner.deals)[&id].clone();
+    let mut pm = get(&stale, &at).unwrap();
+    let back = stale.usdt_return.as_ref().unwrap().clone();
+    pm.miss.market_n = 1;
+    let before = Row {
+        deal: id.clone(),
+        at: at.clone(),
+        pm: pm.clone(),
+        state: back.clone(),
+    };
+    save(&core, &before).await.unwrap();
+    pm.miss.applied_n = 1;
+    pm.miss.usdc = dec("10");
+    pm.credited = dec("11");
+    save(
+        &core,
+        &Row {
+            deal: id.clone(),
+            at: at.clone(),
+            pm: pm.clone(),
+            state: back,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(save(&core, &before).await.is_err());
+    // Соседняя площадка сохраняет устаревший клон целиком уже после подтверждения IOC.
+    let mut sibling = stale;
+    let other = VenueId("other".into());
+    super::usdt_return_parts::put(
+        &mut sibling,
+        UsdtReturn::Done {
+            amount: dec("5"),
+            credited: dec("5"),
+            from: other.clone(),
+            to: pm.to.clone(),
+            sent: None,
+            fee_usd: None,
+        },
+    );
+    super::persist::save_deal(&core.inner.deps.db, &sibling)
+        .await
+        .unwrap();
+    lk(&core.inner.deals).clear();
+    Box::pin(super::ledger_load::load(&core)).await;
+    let restored = lk(&core.inner.deals)[&id].clone();
+    let mark = get(&restored, &at).unwrap();
+    assert_eq!(
+        (mark.miss.applied_n, mark.miss.usdc, mark.credited),
+        (1, dec("10"), dec("11"))
+    );
+    assert!(
+        super::usdt_return_parts::get(&restored, Some(&other))
+            .unwrap()
+            .finished()
+    );
+    let accepted = core
+        .command(cmd(A::ConvertedManually {
+            deal_id: id.clone(),
+            usdt: "9.8".into(),
+        }))
+        .await
+        .unwrap();
+    assert!(accepted.contains("20.8"));
+    super::persist::save_deal(&core.inner.deps.db, &sibling)
+        .await
+        .unwrap();
+    Box::pin(super::ledger_load::load(&core)).await;
+    assert!(matches!(part(&core,&id),UsdtReturn::Done {credited,..} if credited==dec("20.8")));
+    assert!(
+        core.command(cmd(A::ConvertedManually {
+            deal_id: id.clone(),
+            usdt: "9.8".into()
+        }))
+        .await
+        .is_err()
+    );
+}

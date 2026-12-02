@@ -166,6 +166,31 @@ async fn take(
     usdt: Option<&str>,
 ) -> Result<Option<String>, String> {
     let (deal, part) = super::usdt_return_parts::parse(key);
+    let venue = {
+        let deals = lk(&core.inner.deals);
+        let Some(d) = deals.get(deal) else {
+            return Ok(None);
+        };
+        let Some(p) = super::usdt_return_parts::get(d, part.as_ref()) else {
+            return Ok(None);
+        };
+        p.venue().clone()
+    };
+    let _claim = super::settlement_part_checkpoint::claim(deal, &venue)?;
+    if let Some(row) = Box::pin(super::settlement_part_checkpoint::get(
+        &core.inner.deps.db,
+        deal,
+        &venue,
+    ))
+    .await?
+    {
+        if let Some(d) = lk(&core.inner.deals).get_mut(deal) {
+            row.apply(d);
+        }
+        return Err(
+            "Для этой части записана конверсия. Проверьте её итог в ручном управлении".into(),
+        );
+    }
     let mut credited = None;
     let mut delta = Decimal::ZERO;
     let (d, amount, at, to) = {
@@ -178,6 +203,9 @@ async fn take(
         else {
             return Ok(None);
         };
+        if super::settlement_convert_part::get(d, &at).is_some() {
+            return Err("Для этой части требуется решение по конверсии".into());
+        }
         let to = d.direction.buy_on.clone();
         if retry {
             if let Some(w) = retry_block(d, &at, &to) {

@@ -58,8 +58,8 @@ pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, Str
     let res = async {
         guard_alternative(core, m, &deal.id, &miss, &what).await?;
         match what {
-            What::Manual(u) => converted(core, deal, &m, &miss, &u, who).await,
-            What::Keep => keep(core, deal, &m, &miss, who).await,
+            What::Manual(u) => converted(core, deal, m, &miss, &u, who).await,
+            What::Keep => keep(core, deal, m, &miss, who).await,
             What::Market => Box::pin(market(core, deal, &mandate, miss, who)).await,
         }
     }

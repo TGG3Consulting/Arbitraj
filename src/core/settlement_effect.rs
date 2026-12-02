@@ -76,8 +76,21 @@ pub async fn order_record(
     venue: &VenueId,
     side: crate::core::types::Side,
 ) -> GatewayResult<Option<Entry>> {
+    let old = serde_json::to_string(&("order", deal, venue, side))
+        .map_err(|e| uncertain(venue, e.to_string()))?;
     let key = order_key(m, deal, venue, side)?;
-    log::load(db, &key).await.map_err(|e| uncertain(venue, e))
+    match log::scoped_order(db, key, old)
+        .await
+        .map_err(|e| uncertain(venue, e))?
+    {
+        Some((true, row)) => Err(uncertain(
+            venue,
+            "У сделки есть ордер без сохранённого рынка; требуется сверка исходного ID",
+        )
+        .pending(row.lookup)),
+        Some((false, row)) => Ok(Some(row)),
+        None => Ok(None),
+    }
 }
 
 /// Восстанавливает параметры уже отправленного ордера независимо от новых котировок.
@@ -88,8 +101,7 @@ pub async fn previous_order(
     venue: &VenueId,
     side: crate::core::types::Side,
 ) -> GatewayResult<Option<TradeRequest>> {
-    let key = order_key(m, deal, venue, side)?;
-    match log::load(db, &key).await.map_err(|e| uncertain(venue, e))? {
+    match order_record(db, m, deal, venue, side).await? {
         None => Ok(None),
         Some(Entry {
             operation: Request::Order(req),
@@ -115,24 +127,9 @@ pub async fn order(
             "Нет подтверждаемого пути ордера расчётного токена",
         ));
     }
-    let old = serde_json::to_string(&("order", &req.deal_id, &venue, req.side))
-        .map_err(|e| uncertain(&venue, e.to_string()))?;
-    if let Some(row) = log::load(db, &old)
-        .await
-        .map_err(|e| uncertain(&venue, e))?
-    {
-        return Err(uncertain(
-            &venue,
-            "У сделки есть ордер без сохранённого рынка; требуется сверка исходного ID",
-        )
-        .pending(row.lookup));
-    }
     let key = order_key(m, &req.deal_id, &venue, req.side)?;
     let operation = Request::Order(Box::new(req.clone()));
-    let result = match log::load(db, &key)
-        .await
-        .map_err(|e| uncertain(&venue, e))?
-    {
+    let result = match order_record(db, m, &req.deal_id, &venue, req.side).await? {
         Some(entry) => {
             if !gateway.matches_settlement_order(&entry.lookup, m.cex_symbol(), &m.quote) {
                 return Err(uncertain(

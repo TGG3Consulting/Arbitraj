@@ -349,6 +349,7 @@ mod settlement_convert_check;
 mod settlement_convert_manual;
 mod settlement_convert_miss;
 mod settlement_convert_part;
+mod settlement_part_checkpoint;
 #[cfg(test)]
 mod settlement_convert_part_tests;
 mod settlement_convert_record;

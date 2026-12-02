@@ -58,7 +58,7 @@ pub fn get(d: &Deal, at: &VenueId) -> Option<PartMiss> {
 }
 
 /// Записать (Some) или снять (None) отметку части. Ошибок нет.
-fn put(d: &mut Deal, at: &VenueId, pm: Option<&PartMiss>) {
+pub(super) fn put(d: &mut Deal, at: &VenueId, pm: Option<&PartMiss>) {
     match pm {
         Some(p) => {
             if !d.plan.get(PARTS).is_some_and(|v| v.is_object()) {
@@ -122,6 +122,26 @@ pub(super) async fn command(
     who: &str,
 ) -> Result<String, String> {
     let (id, part) = super::usdt_return_parts::parse(key);
+    let venue = {
+        let deals = lk(&core.inner.deals);
+        let d = deals.get(id).ok_or(format!("сделки {id} нет"))?;
+        super::usdt_return_parts::get(d, part.as_ref())
+            .ok_or("Части возврата нет")?
+            .venue()
+            .clone()
+    };
+    let _claim = super::settlement_part_checkpoint::claim(id, &venue)?;
+    if let Some(row) = Box::pin(super::settlement_part_checkpoint::get(
+        &core.inner.deps.db,
+        id,
+        &venue,
+    ))
+    .await?
+    {
+        let mut deals = lk(&core.inner.deals);
+        let d = deals.get_mut(id).ok_or("Сделки нет")?;
+        row.apply(d);
+    }
     // Под замком: часть «не вернулись» с отметкой → «идёт» (второе нажатие получает отказ).
     let (at, mut pm, back) = {
         let mut deals = lk(&core.inner.deals);
@@ -182,7 +202,7 @@ pub(super) async fn command(
     let (got, note, left) = match done {
         Ok(v) => v,
         Err(e) => {
-            restore(core, id, &at, back, &pm, &e).await?;
+            Box::pin(restore(core, id, &at, back, &pm, &e)).await?;
             return Err(e);
         }
     };
@@ -190,11 +210,11 @@ pub(super) async fn command(
     // Остаток после рынка выше пыли — запись остаётся с новым остатком.
     if left {
         let left = format!("{note}; остаток {} {s} ждёт решения", pm.miss.usdc);
-        restore(core, id, &at, back, &pm, &left).await?;
+        Box::pin(restore(core, id, &at, back, &pm, &left)).await?;
         return Ok(left);
     }
     if pm.miss.applied_n > 0 && pm.miss.usdc.is_zero() {
-        checkpoint(core, id, &at, &back, &pm, &note).await?;
+        Box::pin(checkpoint(core, id, &at, &back, &pm, &note)).await?;
     }
     let state = UsdtReturn::Done {
         amount: pm.amount,
@@ -204,6 +224,19 @@ pub(super) async fn command(
         sent: Some(pm.sent),
         fee_usd: pm.fee_usd,
     };
+    // Отдельный терминальный итог до отметки Done в общей карточке.
+    let final_row = super::settlement_part_checkpoint::Row {
+        deal: id.into(),
+        at: at.clone(),
+        pm: pm.clone(),
+        state: state.clone(),
+    };
+    if let Err(e) = Box::pin(super::settlement_part_checkpoint::save(core, &final_row)).await {
+        if let Some(d) = lk(&core.inner.deals).get_mut(id) {
+            super::usdt_return_parts::put(d, back);
+        }
+        return Err(e);
+    }
     if let Some(d) = lk(&core.inner.deals).get_mut(id) {
         put(d, &at, None);
     }
@@ -211,7 +244,7 @@ pub(super) async fn command(
         "{note}; возврат {key} закрыт: ушло {} {q}, получено {} {q}",
         pm.sent, pm.credited
     );
-    st::set(core, id, state, &text).await;
+    Box::pin(st::set(core, id, state, &text)).await;
     Ok(text)
 }
 
@@ -229,7 +262,7 @@ async fn market(
     let m = pm.market.clone();
     if attempt(core, &m, &pm.path, &mut pm.miss).await? {
         // Номер попытки — в базу до отправки (часть в базе — «не вернулись», в памяти — «идёт»).
-        checkpoint(core, id, at, back, pm, "").await?;
+        Box::pin(checkpoint(core, id, at, back, pm, "")).await?;
     }
     let key = format!("{}m{}", pm.path, pm.miss.market_n);
     let paths = super::settlement_path::rows(&core.inner.deps.db, Some(&pm.path)).await?;
@@ -289,7 +322,7 @@ async fn restore(
     pm: &PartMiss,
     text: &str,
 ) -> Result<(), String> {
-    checkpoint(core, id, at, &back, pm, text).await?;
+    Box::pin(checkpoint(core, id, at, &back, pm, text)).await?;
     let mut deals = lk(&core.inner.deals);
     let d = deals.get_mut(id).ok_or("Сделка отсутствует в учёте")?;
     super::usdt_return_parts::put(d, back);
@@ -305,21 +338,18 @@ async fn checkpoint(
     pm: &PartMiss,
     note: &str,
 ) -> Result<(), String> {
-    let mut snap = lk(&core.inner.deals)
-        .get(id)
-        .cloned()
-        .ok_or("Сделка отсутствует в учёте")?;
-    super::usdt_return_parts::put(&mut snap, back.clone());
-    put(&mut snap, at, Some(pm));
-    if !note.is_empty() {
-        snap.note(note.to_owned());
-    }
-    let written = super::persist::save_deal(&core.inner.deps.db, &snap).await;
+    let row = super::settlement_part_checkpoint::Row {
+        deal: id.into(),
+        at: at.clone(),
+        pm: pm.clone(),
+        state: back.clone(),
+    };
+    let written = Box::pin(super::settlement_part_checkpoint::save(core, &row)).await;
     let mut deals = lk(&core.inner.deals);
     let d = deals.get_mut(id).ok_or("Сделка отсутствует в учёте")?;
     if let Err(e) = written {
         super::usdt_return_parts::put(d, back.clone());
-        return Err(e.to_string());
+        return Err(e);
     }
     put(d, at, Some(pm));
     if !note.is_empty() {

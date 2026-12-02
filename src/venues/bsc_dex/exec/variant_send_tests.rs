@@ -188,6 +188,7 @@ async fn loopback_channel_signature_and_latency() {
     let price = TxPrice::Legacy(cap);
     let budget = ProfitBudget {
         profit_usdt: Decimal::from(15),
+        planned_gross: None,
         min_usdt: Decimal::ONE,
         native_usdt: Some(Decimal::from(600)),
         expires: Instant::now() + Duration::from_secs(120),

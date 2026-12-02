@@ -108,15 +108,13 @@ impl Plan {
         from: Address,
     ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
         // Persist the recovery proof before the first POST, including a bare winner.
-        let mut manifest = tip_variants::begin(ctx, root, from, nonce)
-            .await
-            .map_err(|e| {
-                e.pending(crate::gateway::pending::PendingRef {
-                    venue_ref: Some(root.to_string()),
-                    nonce: Some(nonce),
-                    ..Default::default()
-                })
-            })?;
+        let Ok(mut manifest) = tip_variants::begin(ctx, root, from, nonce).await else {
+            // The wallet reservation is durable. No POST nor alternative signature has left
+            // this process, so the normal bare swap can still be sent and tracked by root.
+            return send::dispatch(ctx, stats, ready, base, None, max_block, terms)
+                .await
+                .map(|sent| (sent, None));
+        };
         let pending = &manifest;
         let (dispatched, records) =
             send::dispatch_variants(ctx, stats, ready, base, max_block, terms, |r| {

@@ -74,6 +74,23 @@ fn apply(c: &mut rusqlite::Connection, key: &str) -> rusqlite::Result<Option<Dea
     let Some(mut d) = saved(&tx, &charge.deal)? else {
         return Ok(None);
     };
+    if let Some(prior) = d
+        .channel_costs
+        .as_ref()
+        .and_then(|a| a.recovered.get(&charge.hash))
+    {
+        if prior.receipt != charge {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        // Its original card and daily outbox were committed atomically. Replaying tomorrow
+        // must not create another day adjustment after the first outbox was consumed.
+        tx.execute(
+            "DELETE FROM core_state WHERE kind=?1 AND id=?2",
+            params![PENDING, key],
+        )?;
+        tx.commit()?;
+        return Ok(None);
+    }
     let Some(p) = posting(&mut d, &charge) else {
         return Ok(None);
     };
@@ -106,29 +123,11 @@ fn apply(c: &mut rusqlite::Connection, key: &str) -> rusqlite::Result<Option<Dea
 /// A legacy fixed payment has no decision-time FX quote in its old settings.
 /// Pin the first verifiable USDT valuation of both confirmed amounts, off the swap path.
 async fn pin_rate(core: &Core, id: &str, charge: &Charge) -> bool {
-    use crate::core::{
-        fills, gas_ticker,
-        types::{Cost, CostKind},
-    };
-    let amount = charge.gas + charge.tip;
-    let Ok(ticker) = gas_ticker::at(&core.inner.deps.settings, &charge.venue) else {
+    let historical = lk(&core.inner.deals)
+        .get(&charge.deal)
+        .and_then(|d| super::rate_for(d, charge.hash));
+    let Some(rate) = historical.or_else(|| legacy_rate(core, charge)) else {
         return false;
-    };
-    let rate = if amount.is_zero() {
-        rust_decimal::Decimal::ONE
-    } else {
-        let cost = Cost::new(CostKind::ChannelTip, amount, ticker, false);
-        let Ok(usd) = fills::usdt(core, &charge.venue, "", rust_decimal::Decimal::ONE, &cost).await
-        else {
-            return false;
-        };
-        let Some(rate) = usd
-            .checked_div(amount)
-            .filter(|v| *v > rust_decimal::Decimal::ZERO)
-        else {
-            return false;
-        };
-        rate
     };
     let key = id.to_owned();
     core.inner
@@ -157,6 +156,56 @@ async fn pin_rate(core: &Core, id: &str, charge: &Charge) -> bool {
         })
         .await
         .is_ok()
+}
+/// Use liquidity actually present in a fresh physical USDT book. No gateway I/O or invented peg.
+fn legacy_rate(core: &Core, charge: &Charge) -> Option<rust_decimal::Decimal> {
+    use crate::gateway::tip_budget::ProfitBudget;
+    use crate::settings::{evm_profiles::LEDGER_QUOTE, read::At};
+    use rust_decimal::Decimal;
+    let amount = charge.gas.checked_add(charge.tip)?;
+    if amount.is_zero() {
+        return Some(Decimal::ONE);
+    }
+    let gas = crate::core::gas_ticker::at(&core.inner.deps.settings, &charge.venue).ok()?;
+    for venue in core.cex_ids() {
+        if crate::core::balance_sell_check::quote_of(core, &venue)
+            .ok()
+            .as_deref()
+            != Some(LEDGER_QUOTE)
+        {
+            continue;
+        }
+        let Ok(ms) = core.inner.deps.settings.integer(
+            "venue.book_stale_ms",
+            At {
+                venue: Some(&venue.0),
+                coin: None,
+            },
+        ) else {
+            continue;
+        };
+        let market = crate::core::engine::rd(&core.inner.market);
+        let Some(book) = market.book(&venue, &gas) else {
+            continue;
+        };
+        if ProfitBudget::deadline(book.received_at, ms).is_none() {
+            continue;
+        }
+        let mut left = amount;
+        let mut total = Decimal::ZERO;
+        for ask in &book.asks {
+            if ask.price <= Decimal::ZERO || ask.qty <= Decimal::ZERO {
+                break;
+            }
+            let qty = left.min(ask.qty);
+            total = total.checked_add(qty.checked_mul(ask.price)?)?;
+            left -= qty;
+            if left.is_zero() {
+                return total.checked_div(amount);
+            }
+        }
+    }
+    None
 }
 pub(in crate::core) fn start(core: &Core) {
     let weak = Arc::downgrade(&core.inner);

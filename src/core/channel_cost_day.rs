@@ -51,6 +51,11 @@ async fn post(core: &Core, id: String, p: Posting) {
     let Some(d) = lk(&core.inner.deals).get(&p.receipt.deal).cloned() else {
         return;
     };
+    let p = d
+        .channel_costs
+        .as_ref()
+        .and_then(|a| a.recovered.get(&p.receipt.hash))
+        .unwrap_or(&p);
     let (today, mut b) = today_book(core);
     let entry = DayCost {
         pair: daily_venue::of_deal(core, &b, &d),

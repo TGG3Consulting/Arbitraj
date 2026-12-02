@@ -72,8 +72,22 @@ fn partial_regular_and_recovered_receipt_commute_in_both_sql_orders() {
         let result = saved(&c, &id).unwrap().unwrap();
         assert_eq!(result.spent, Decimal::from(9));
         assert_eq!(result.result_usd, Some(Decimal::from(41)));
+        c.execute(
+            "DELETE FROM core_state WHERE kind='channel_cost_day_pending'",
+            [],
+        )
+        .unwrap();
         put(&c, PENDING, "receipt", encode(&charge).unwrap());
         apply(&mut c, "receipt").unwrap();
+        assert_eq!(
+            c.query_row(
+                "SELECT COUNT(*) FROM core_state WHERE kind='channel_cost_day_pending'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
         let after = saved(&c, &id).unwrap().unwrap();
         assert_eq!(after.spent, result.spent);
         assert_eq!(after.day_book.len(), 1);

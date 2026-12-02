@@ -48,7 +48,9 @@ pub(super) async fn filled(core: &Core, deal: &mut Deal, r: CycleTradeResult) {
         super::channel_cost_recovery::charged(deal, tx.hash, true, gas);
     }
     for w in &extra_list {
-        if let Some(h) = w.tx_hash {
+        if bnb_usdt > Decimal::ZERO
+            && let Some(h) = w.tx_hash
+        {
             super::channel_cost_recovery::charged(deal, h, w.what != "чаевые канала", w.bnb);
         }
         super::deal_book::spend(deal, w.kind, w.bnb * bnb_usdt);
@@ -104,7 +106,9 @@ pub(super) async fn spend(core: &Core, deal: &mut Deal, bnb_usdt: Decimal, e: &G
         let gas = tx.gas_bnb.unwrap_or(Decimal::ZERO) + tx.cancel_gas_bnb.unwrap_or(Decimal::ZERO);
         super::deal_book::spend(deal, CostKind::Gas, gas * bnb_usdt);
         deal.note(format!("Газ транзакции цикла: {gas} {g}"));
-        if let Some(amount) = tx.tip_bnb {
+        if bnb_usdt > Decimal::ZERO
+            && let Some(amount) = tx.tip_bnb
+        {
             super::channel_cost_recovery::charged(
                 deal,
                 tx.tip_hash.unwrap_or(tx.hash),

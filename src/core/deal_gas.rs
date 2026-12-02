@@ -201,6 +201,7 @@ pub async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, list: &mut Ve
                         w.what != "чаевые канала",
                         w.bnb,
                     );
+                    super::channel_cost_recovery::remember_rate(deal, h, u.checked_div(bnb));
                 }
             }
         }
@@ -243,6 +244,7 @@ pub async fn charge_closed(core: &Core, id: &str, venue: &VenueId, list: &mut Ve
                             w.what != "чаевые канала",
                             w.bnb,
                         );
+                        super::channel_cost_recovery::remember_rate(d, h, u.checked_div(bnb));
                     }
                 }
                 if let Some(r) = d.result_usd.as_mut() {

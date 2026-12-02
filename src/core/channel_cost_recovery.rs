@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 pub const PENDING: &str = "channel_cost_post_pending";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Charge {
     pub deal: String,
     pub venue: VenueId,
@@ -44,6 +44,8 @@ pub struct Posting {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Amounts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate: Option<Decimal>,
     pub gas: Decimal,
     pub tip: Decimal,
 }
@@ -61,6 +63,27 @@ pub fn charged(d: &mut Deal, hash: B256, gas: bool, amount: Decimal) {
     }
 }
 
+pub(super) fn rate_for(d: &Deal, hash: B256) -> Option<Decimal> {
+    let booked = &d.channel_costs.as_ref()?.regular;
+    booked.get(&hash).and_then(|a| a.rate).or_else(|| {
+        d.buy
+            .iter()
+            .chain(&d.sells)
+            .filter_map(|r| r.chain.as_ref())
+            .find(|t| t.tip_hash == Some(hash))
+            .and_then(|t| booked.get(&t.hash)?.rate)
+    })
+}
+pub(super) fn remember_rate(d: &mut Deal, hash: B256, rate: Option<Decimal>) {
+    if let Some(rate) = rate.filter(|v| *v > Decimal::ZERO)
+        && let Some(v) = d
+            .channel_costs
+            .as_mut()
+            .and_then(|a| a.regular.get_mut(&hash))
+    {
+        v.rate.get_or_insert(rate);
+    }
+}
 fn covered(d: &Deal, c: &Charge) -> Amounts {
     d.channel_costs
         .as_ref()
@@ -134,13 +157,6 @@ fn interrupted(d: &Deal) -> bool {
 
 /// A primary outcome already accounted through trade_ops/fills always wins. Only independently proved costs are posted.
 fn posting(d: &mut Deal, c: &Charge) -> Option<Posting> {
-    if let Some(p) = d
-        .channel_costs
-        .as_ref()
-        .and_then(|a| a.recovered.get(&c.hash))
-    {
-        return Some(p.clone());
-    }
     if !interrupted(d) && d.step != Step::Closed {
         return None;
     }

@@ -64,20 +64,26 @@ pub(super) async fn usdt(
 
 /// Добавляет затрату: в монете — уменьшает количество; иначе — в spent (USDT). Газ — всегда в spent, даже у сделки
 /// с BNB: он платится из резерва на газ, а не из монет сделки (решение 62, convert::in_coin) — так же, как в плане.
-async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, price: Decimal, c: Cost) -> bool {
+async fn charge(
+    core: &Core,
+    deal: &mut Deal,
+    venue: &VenueId,
+    price: Decimal,
+    c: Cost,
+) -> Option<Decimal> {
     if c.amount.is_zero() {
-        return false;
+        return None;
     }
     let coin = deal.direction.asset.ticker.clone();
     if convert::in_coin(&c, &coin) {
         deal.qty -= c.amount;
-        return false;
+        return None;
     }
     match usdt(core, venue, &coin, price, &c).await {
         // Решение 257: статья затрат — с видом затраты.
         Ok(u) => {
             super::deal_book::spend(deal, c.kind, u);
-            true
+            Some(u)
         }
         Err(e) => {
             let t = format!(
@@ -95,7 +101,7 @@ async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, price: Decimal, c
                 .deps
                 .log(Level::Warn, "core.ledger", Some(&venue.0), t, None)
                 .await;
-            false
+            None
         }
     }
 }
@@ -147,16 +153,17 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
         // Стоимость в USDT задана документацией площадки (Fee.usd: баллы HTX, рынка нет) — в затраты как есть.
         let paid = if let Some(u) = f.usd {
             super::deal_book::spend(deal, kind, u);
-            true
+            Some(u)
         } else {
             let fee = Cost::new(kind, f.amount, f.asset.clone(), false);
             charge(core, deal, &v, r.avg_price, fee).await
         };
-        if paid
+        if let Some(usd) = paid
             && kind == CostKind::Gas
             && let Some(tx) = &r.chain
         {
             super::channel_cost_recovery::charged(deal, tx.hash, true, f.amount);
+            super::channel_cost_recovery::remember_rate(deal, tx.hash, usd.checked_div(f.amount));
         }
     }
     // Решение 121 B7: кто исполнил своп DEX (свой сборщик: прямой / умный / бандл или KyberSwap) — в хронологию сделки.

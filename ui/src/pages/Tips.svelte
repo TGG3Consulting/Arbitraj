@@ -83,6 +83,9 @@
       <label><input type="checkbox" checked={current(flag, info.id) === true} disabled={busy} onchange={(e) => toggle(info, e)} /> Чаевые</label>
       {#if current(flag, info.id) === true}
         <button onclick={() => open(info)} disabled={busy}>Настроить матрицу</button>
+        {#if !current('channel.tip_address', info.id)}
+          <span>Для выплаты укажите адрес получателя на экране <a href="#/channels">«Каналы отправки»</a>.</span>
+        {/if}
       {/if}
     </section>
   {:else}

@@ -179,12 +179,32 @@ async fn send_with_gas(
     }
     let from = slot.from;
     let to: TxKind = to.into();
-    let nonce = slot.nonce(ctx).await?;
-    let gas = match gas_source {
-        GasSource::Tokenlon(measured) => {
-            measured.gas_limit(ctx, chain, from, (to, &data, value), price.cap())?
-        }
-        GasSource::Node(_) => tx::limit(ctx, from, to, &data, value).await?,
+    // Only a financially admitted, locally attested BSC matrix swap uses parallel nonce and gas reads.
+    // Both original requests are read-only; eth_estimateGas has no nonce input. All protective gates above stay first.
+    let early = chain == 56
+        && with_tip
+        && send::tip(&ready).is_none()
+        && matches!(
+            (&price, &gas_source),
+            (send::tx_price::TxPrice::Legacy(_), GasSource::Node(_))
+        );
+    let early_plan = if early {
+        super::variant_send::Plan::prepare(ctx, &ready, to, &data, price.cap(), from)
+    } else {
+        None
+    };
+    let (nonce, gas) = if early_plan.is_some() {
+        let (nonce, gas) = tokio::join!(slot.nonce(ctx), tx::limit(ctx, from, to, &data, value));
+        (nonce?, gas?)
+    } else {
+        let nonce = slot.nonce(ctx).await?;
+        let gas = match gas_source {
+            GasSource::Tokenlon(measured) => {
+                measured.gas_limit(ctx, chain, from, (to, &data, value), price.cap())?
+            }
+            GasSource::Node(_) => tx::limit(ctx, from, to, &data, value).await?,
+        };
+        (nonce, gas)
     };
     // Решение 398: подписант — до отправки (кошелёк счёта и ключ); им же трекер подписывает отмены (Watch::key) — после
     // отправки ключ и маппинг кошельков не читаются.
@@ -231,16 +251,10 @@ async fn send_with_gas(
     // решение 435: по потолку цены (EIP-1559 — gas_limit × maxFeePerGas).
     let need = super::gas_fund::need_wei(value, price.cap(), gas, tip_cost);
     let need = super::gas_fund::add_native_reserve(ctx, value, need.saturating_add(extra))?;
-    let mut plan = if with_tip && tip.is_none() && oracle.is_none() {
-        super::variant_send::Plan::prepare(
-            ctx,
-            &ready,
-            to,
-            &data,
-            gas,
-            price.cap(),
-            (from, U256::MAX),
-        )
+    let mut plan = if early {
+        early_plan
+    } else if with_tip && tip.is_none() && oracle.is_none() {
+        super::variant_send::Plan::prepare(ctx, &ready, to, &data, price.cap(), from)
     } else {
         None
     };
@@ -331,14 +345,28 @@ async fn send_with_gas(
     let terms = Terms { head_time, known };
     let max_block = head.number + cfg.bundle_max;
     if let (Some((transfer, amount)), Some(payee)) = (tip.as_ref(), fixed_recipient)
-        && let Err(e) = send::legacy_tip::remember(ctx, (signed.hash, transfer.hash, head.number), from, nonce + 1, payee, *amount).await
+        && let Err(e) = send::legacy_tip::remember(
+            ctx,
+            (signed.hash, transfer.hash, head.number),
+            from,
+            nonce + 1,
+            payee,
+            *amount,
+        )
+        .await
     {
         // A fixed payment that cannot be reconciled must never leave the wallet.
         // The main signature, ready channels and any swap reservation are still usable.
         tip = None;
         let ctx = ctx.clone();
         tokio::spawn(async move {
-            ctx.log(crate::storage::journal::Level::Warn, "send.fixed_tip_omitted", e.message, None).await;
+            ctx.log(
+                crate::storage::journal::Level::Warn,
+                "send.fixed_tip_omitted",
+                e.message,
+                None,
+            )
+            .await;
         });
     }
     let outgoing = async {
@@ -454,7 +482,8 @@ async fn send_with_gas(
                     .map(|r| (r, None))
                     .or_else(|| t.cancel.as_ref().map(|(h, r)| (r, Some(*h))));
                 if let Some((r, cancel)) = receipt
-                    && let Err(e) = send::tip_variants::record_canonical(&task_ctx, m, r, cancel).await
+                    && let Err(e) =
+                        send::tip_variants::record_canonical(&task_ctx, m, r, cancel).await
                 {
                     t = Tracked::bare(TxOutcome::Pending, Some(e.message));
                 }

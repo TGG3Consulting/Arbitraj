@@ -46,9 +46,8 @@ impl Plan {
         ready: &[Ready],
         to: TxKind,
         data: &Bytes,
-        gas: u64,
         cap: U256,
-        (wallet, spare): (Address, U256),
+        wallet: Address,
     ) -> Option<Self> {
         let budget = crate::gateway::tip_budget::current()?;
         if !tip_variants::trade_bound(ctx, wallet) {
@@ -59,7 +58,6 @@ impl Plan {
         };
         let mut payments = BTreeMap::new();
         let mut policies = BTreeMap::new();
-        let mut extra_wei = U256::ZERO;
         for channel in ready {
             if !channel.ch.tips
                 || (channel.ch.bundle == Some(send::channel::Bundle::Bloxroute)
@@ -77,31 +75,19 @@ impl Plan {
             let Some(extra) = super::atomic_tip::capability(ctx, to, data, recipient) else {
                 continue;
             };
-            if gas.checked_add(extra).is_none() {
-                continue;
-            }
             let Some(payment) = send::matrix_plan::quote(&policy, recipient, budget, cap, extra)
             else {
                 continue;
             };
-            let Some(cost) = cap
-                .checked_mul(U256::from(payment.extra_gas))
-                .and_then(|gas| gas.checked_add(payment.amount_wei))
-            else {
-                continue;
-            };
-            if cost <= spare {
-                policies.insert(channel.ch.id, policy);
-                payments.insert(channel.ch.id, payment);
-                extra_wei = extra_wei.max(cost);
-            }
+            policies.insert(channel.ch.id, policy);
+            payments.insert(channel.ch.id, payment);
         }
         (!payments.is_empty()).then_some(Self {
             executor,
             signed: BTreeMap::new(),
             payments,
             policies,
-            extra_wei,
+            extra_wei: U256::ZERO,
             expires: budget.expires,
             #[cfg(test)]
             slow: None,
@@ -180,7 +166,10 @@ impl Plan {
     /// Drop unaffordable alternatives before the nonce claim or any network submission.
     pub fn funded(mut self, cap: U256, spare: U256) -> Option<Self> {
         self.extra_wei = U256::ZERO;
-        self.payments.retain(|_, p| {
+        self.payments.retain(|id, p| {
+            if !self.signed.contains_key(id) {
+                return false;
+            }
             let Some(cost) = cap
                 .checked_mul(U256::from(p.extra_gas))
                 .and_then(|g| g.checked_add(p.amount_wei))

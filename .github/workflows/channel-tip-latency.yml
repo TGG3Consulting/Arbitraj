@@ -1,0 +1,28 @@
+name: Channel tip dispatch latency
+on:
+  push:
+    branches: ['codex/channel-tip-matrix']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tip-latency-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  loopback:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      TIP_TIMING_ARTIFACT: ${{ github.workspace }}/channel-tip-latency.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Measure both dispatch paths to the first transport POST on every selected channel
+        run: cargo test --locked --lib venues::bsc_dex::exec::variant_send::tests::loopback_channel_signature_and_latency -- --exact
+      - uses: actions/upload-artifact@v4
+        with:
+          name: channel-tip-dispatch-latency
+          path: channel-tip-latency.json
+          if-no-files-found: error

@@ -457,6 +457,7 @@ pub mod ticker_index;
 pub mod to_trading;
 pub mod to_trading_fact;
 pub mod touched;
+mod tip_budget;
 pub mod trade_ops;
 pub mod transfer_chain;
 pub mod transfer_credit;

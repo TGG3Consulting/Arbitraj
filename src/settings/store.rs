@@ -135,6 +135,11 @@ impl Store {
         self.cache.load().get(name, scope).cloned()
     }
 
+    /// True when any channel has explicitly enabled its matrix.
+    pub fn matrix_tips_enabled(&self) -> bool {
+        self.cache.load().named("channel.tip_matrix_enabled").any(|(_, v)| v.as_bool() == Some(true))
+    }
+
     /// Проверяет наличие настройки без копирования сохранённой таблицы.
     pub fn has_exact(&self, name: &str, scope: &Scope) -> bool {
         self.cache.load().get(name, scope).is_some()

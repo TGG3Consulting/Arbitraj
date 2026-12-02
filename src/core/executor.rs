@@ -529,7 +529,9 @@ async fn run(
         // Будущее ордера — в куче (как в precheck.rs: обёртки замера не копируют его на стек).
         let (bought, order) = super::step_timing::measure_if(
             on,
-            Box::pin(super::trade_ops::trade(
+            Box::pin(crate::gateway::tip_budget::scope(
+                super::tip_budget::admitted(core,&d.buy_on,&d,plan.invested,plan.profit_usd,plan.buy_quote.at),
+                super::trade_ops::trade(
                 core,
                 &deal.id,
                 &d.buy_on,
@@ -542,7 +544,7 @@ async fn run(
                 // Решение 219: предел «количество × худшая цена» — за вычетом доли комиссии в котируемой монете.
                 Some(plan.order_cap(cap)),
                 Some(&mut gas),
-            )),
+            ))),
         )
         .await;
         ts.mark(at, || format!("ордер покупки {}", d.buy_on.0));

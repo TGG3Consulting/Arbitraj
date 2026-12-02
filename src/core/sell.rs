@@ -116,7 +116,7 @@ async fn sell_or_stuck_guarded(core: &Core, deal: Deal, g: Guard) {
                 g,
             ))
             .await;
-            sell(core, deal, (q, b, turn), "выгодно", f, Rule::Entry).await
+            sell(core, deal, (q, b, turn, v), "выгодно", f, Rule::Entry).await
         }
         // Решение 220: в режим застрявшей монеты — с настоящей причиной.
         // Решение 389: вход в режим застрявшей монеты — продолжением цикла sell_loop.rs (стек не растёт).
@@ -175,7 +175,7 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
                 .await;
                 // Решение 268: условие, по которому продажа решена (кнопка / порог режима / без порога).
                 let rule = super::sell_range::rule_of(why, g);
-                sell(core, deal, (q, b, turn), why, f, rule).await
+                sell(core, deal, (q, b, turn, v), why, f, rule).await
             }
             Err(e) => {
                 drop(turn);
@@ -225,10 +225,11 @@ fn quote_note(q: &Quote, qty: Decimal, w: Option<&super::trade_ops::Worst>, age:
 pub(super) async fn sell(
     core: &Core,
     mut deal: Deal,
-    (q, book, turn): (
+    (q, book, turn, proceeds): (
         Quote,
         Option<super::exec_book::Book>,
         super::sell_turn::Turn,
+        Decimal,
     ),
     why: &str,
     floor: Option<crate::core::types::Remeasure>,
@@ -243,6 +244,7 @@ pub(super) async fn sell(
     let on = deal.step_timing;
     // Решение 413: продажа — под общим доступом к счёту (credit_lock.rs): чтение факта для долей другой сделки не идёт,
     // пока ордер в полёте; проданное сразу в учёте памяти.
+    let budget = super::tip_budget::admitted(core,&v,&deal.direction,deal.invested,deal.result_if(proceeds),q.at);
     let trade = super::trade_ops::trade_seen(
         core,
         &deal.id,
@@ -264,7 +266,7 @@ pub(super) async fn sell(
     // Ревью CI t198 (переполнение стека): продажа под замком — в куче.
     let (mut res, order) = super::step_timing::measure_if(
         on,
-        Box::pin(super::credit_lock::selling(core, &deal, trade)),
+        Box::pin(super::credit_lock::selling(core, &deal, crate::gateway::tip_budget::scope(budget,trade))),
     )
     .await;
     // Решение 415: итог ордера есть, учёт сделки в памяти уже обновлён (credit_lock::selling) — ход очереди снимается

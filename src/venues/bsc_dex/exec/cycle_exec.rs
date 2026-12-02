@@ -126,7 +126,7 @@ pub async fn trade(
     let (bill, tips) = tip_cycle::choose(q, bill, (out, req.input), &r, &legs, known).await?;
     // Исполнитель — одна транзакция с чаевыми (txs::send ниже): чаевые и газ их перевода — в проверке.
     // Аудит 28.11.2026 (F): тот же снимок цены газа (fee_quote), что у счёта обмена, — и для надбавки перевода чаевых.
-    let (_,r,floor)=cycle_steps::funded_net(&fee_quote,base,(out,req.input),&bill,r,true).await?;
+    let (net,r,floor)=cycle_steps::funded_net(&fee_quote,base,(out,req.input),&bill,r,true).await?;
     if crate::settings::cycle_cash::read(&ctx.settings,ctx.place.id).map_err(|why|ctx.err(ErrorCode::NotConfigured,why))?
         .is_some_and(|p|p.token==base && Some(base)!=q.tokens.usdt(ctx).ok()) {
         let minimum=super::super::quote::direct::ceil_units(floor,dec).ok_or_else(||ctx.err(ErrorCode::BadResponse,format!("Минимальная выплата {} вне пределов",super::super::place_label::quote(ctx))))?;
@@ -149,7 +149,13 @@ pub async fn trade(
     // Решение 439: режим для статистики — до отправки (решение 398); итог — в фоне после неё. Ревью 439 (5): пустое
     // условие (ни один пул не попал) — отправка без условия пулов, в статистике off.
     let stat = pool_cond_stat::begin(ctx, known.is_some());
-    let res = txs::send_tipped(
+    let budget=(||{
+        use crate::gateway::tip_budget::ProfitBudget;
+        if !ctx.settings.matrix_tips_enabled() { return None; }
+        let head=fee_quote.heads.fresh(ctx).ok()?;
+        Some(ProfitBudget{profit_usdt:net.checked_mul(r.base_usdt)?,min_usdt:ctx.dec("dex_dex.min_profit_usd").ok()?,native_usdt:Some(r.bnb_usdt),expires:ProfitBudget::deadline(head.received_at,ctx.int("feed.stale_after_ms").ok()?)?})
+    })();
+    let res = crate::gateway::tip_budget::scope(budget,txs::send_tipped(
         env,
         &slot,
         (executor, c.data(), U256::ZERO),
@@ -157,7 +163,7 @@ pub async fn trade(
         None,
         cap,
         (gas_tip, known),
-    )
+    ))
     .await;
     // Решение 437 (3): итог — для доли чаевых, в фоне (сделка не ждёт разбора); решение 438 — с блоком плана.
     let plan_block = conds.as_ref().filter(|k| !k.known.is_empty()).map(|k| k.block);

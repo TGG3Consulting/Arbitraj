@@ -52,11 +52,11 @@ impl AtomicAttestations {
 }
 
 pub(crate) fn atomic_owner(ctx: &Ctx, executor: Address) -> Option<Address> {
-    ctx.evm_chain.atomic_executors().get(ctx.chain_id()?, executor).map(|(owner,_)| owner)
+    ctx.evm_chain.atomic_executors().get(ctx.int("dex.evm_chain_id").ok()?, executor).map(|(owner,_)| owner)
 }
 
 fn remember_atomic(ctx: &Ctx, executor: Address, wallet: Address, v: Version, wrapped: Option<Address>) {
-    if v == Version::V6 && let Some(chain) = ctx.chain_id() {
+    if v == Version::V6 && let Ok(chain) = ctx.int("dex.evm_chain_id") {
         ctx.evm_chain.atomic_executors().accept(chain, executor, wallet, wrapped);
     }
 }
@@ -77,7 +77,7 @@ pub(crate) async fn warm(ctx: &Ctx) {
 /// Ревью 272 (Б2): память совпала, а запись кошелька — нет (версию сбросил откат «Записать после проверки» на тот же
 /// адрес) — запись восстанавливается из памяти (иначе нативный BNB молча выключен до перезапуска).
 pub async fn ensure(ctx: &Ctx, executor: Address, wallet: Address) -> GatewayResult<Version> {
-    let verified = ctx.chain_id().and_then(|chain| ctx.evm_chain.atomic_executors().get(chain, executor))
+    let verified = ctx.int("dex.evm_chain_id").ok().and_then(|chain| ctx.evm_chain.atomic_executors().get(chain, executor))
         .filter(|(owner,_)| *owner == wallet)
         .map(|(_,wrapped)| (ctx.place.id, executor, wallet, Version::V6, wrapped));
     let hit = verified.or_else(|| (*CHECKED.lock().unwrap_or_else(|p| p.into_inner())).filter(|x| x.3 != Version::V6));

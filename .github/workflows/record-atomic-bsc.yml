@@ -1,0 +1,20 @@
+name: Record atomic tip executor on BSC
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/channel-tip-matrix']
+    paths: ['tools/bsc_record/exec_v5_bsc.py', '.github/workflows/record-atomic-bsc.yml']
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read current BSC pools and simulate the exact V6 route bytecode
+        run: python3 tools/bsc_record/exec_v5_bsc.py --rpc https://bsc-rpc.publicnode.com --version v6 --out "$RUNNER_TEMP/v6-bsc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v6-bsc-record
+          path: ${{ runner.temp }}/v6-bsc

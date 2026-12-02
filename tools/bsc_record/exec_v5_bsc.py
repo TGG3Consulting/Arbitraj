@@ -63,7 +63,7 @@ def read_runtime():
     return sha, "0x" + raw.decode("ascii").strip().removeprefix("0x")
 
 
-def state(node, a, code, height):
+def state(node, a, code, height, engine=None):
     tag = hex(height)
     header = node.ok("eth_getBlockByNumber", [tag, False])
     stamp = int(header["timestamp"], 16)
@@ -90,6 +90,13 @@ def state(node, a, code, height):
         raise RuntimeError(error)
     override[executor] = {"code": code, "stateDiff": {"0x" + w(0): "0x" + ad(wallet),
                                                       "0x" + w(1): "0x" + ad(WBNB)}}
+    if engine:
+        engine_address, engine_sha, engine_code = engine
+        if not empty(node, tag, engine_address):
+            raise ValueError("Адрес движка симуляции занят")
+        override[executor]["stateDiff"]["0x" + w(2)] = "0x" + ad(engine_address)
+        override[engine_address] = {"code": engine_code}
+        ctx.update(engine_address=engine_address, engine_sha=engine_sha)
     ctx["overrides"] = override
     for p, tin, tout, amt, qa in selected:
         rec["pools"].append(dict(p, token_in=tin, token_out=tout, amount_in=str(amt)))
@@ -111,11 +118,14 @@ def write_record(out, header, ctx, rec, log, sha):
             "pools": {"chosen": rec["pools"], "skipped": rec["skipped"]}, "raw_rpc": log}
     for name, value in docs.items():
         (out / f"{name}.json").write_text(json.dumps(value, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    version = "V6" if "engine_address" in ctx else "V5"
+    engine_info = (f"Движок: {ctx['engine_address']}, SHA-256 runtime: {ctx['engine_sha']}. Слот 2 = адрес движка.\n"
+                   if "engine_address" in ctx else "")
     (out / "README.md").write_text(
-        "# Приёмка ArbExecutor V5 на BSC\n\n"
+        f"# Приёмка ArbExecutor {version} на BSC\n\n"
         f"- chainId: 56\n- sha256 симулированного bin-runtime: {sha}\n"
         f"- Блок H: {int(header['number'], 16)}, hash: {header['hash']}, timestamp: {int(header['timestamp'], 16)}\n"
-        f"- X: {ctx['x']}, W: {ctx['w']}, WBNB: {WBNB}\n\n"
+        f"- X: {ctx['x']}, W: {ctx['w']}, WBNB: {WBNB}\n{engine_info}\n"
         "Коллектор: tools/bsc_record/exec_v5_bsc.py. Кандидаты до симуляций — из записи BSC от 17.11. "
         "Выбранные ключи, суммы и пропуски — в pools.json. Реальные ответы узла на блоке H — в raw_rpc.json. "
         "В eth_simulateV1 подменены только код и начальные слоты X, балансы и разрешения токенов. "
@@ -128,23 +138,39 @@ def main():
     parser.add_argument("--rpc", required=True)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--kind", choices=(19, 20), type=int, action="append")
+    parser.add_argument("--version", choices=("v5", "v6"), default="v5")
     a = parser.parse_args()
     a.kinds = sorted(set(a.kind or (19, 20)))
     a.pools_per_kind, a.max_impact_pct, a.base, a.v4_quoter = 3, 3.0, [USDT], QUOTER
-    sha, code = read_runtime()
+    engine = None
+    if a.version == "v5":
+        sha, code = read_runtime()
+    else:
+        folder = ROOT / "contracts/out/v6"
+        manifest = dict(reversed(s.split("  ")) for s in (folder/"ArbExecutor.sha256").read_text().splitlines() if "  " in s)
+        def pinned(name):
+            raw = (folder/name).read_bytes().replace(b"\r\n", b"\n")
+            sha = hashlib.sha256(raw).hexdigest()
+            if manifest.get(name) != sha:
+                raise ValueError(f"Хеш {name} отличается от закреплённого")
+            return sha, "0x" + raw.decode("ascii").strip()
+        sha, code = pinned("ArbExecutor.bin-runtime")
+        x = keccak256(b"arb.v5.bsc.executor")[-20:]
+        engine_address = "0x" + keccak256(b"\xd6\x94" + x + b"\x01")[-20:].hex()
+        engine = (engine_address, *pinned("ArbExecutorV6Engine.bin-runtime"))
     node = Node(a.rpc)
     if int(node.ok("eth_chainId", []), 16) != 56:
         raise ValueError("Требуется BSC chainId 56")
     def attempt(height):
         start = len(node.log)
         try:
-            return state(node, a, code, height)
+            return state(node, a, code, height, engine)
         except StaleState:
             del node.log[start:]
             raise
     header, ctx, rec = fresh(lambda: int(node.ok("eth_blockNumber", []), 16), attempt)
     date = datetime.datetime.fromtimestamp(int(header["timestamp"], 16), datetime.timezone.utc).date()
-    out = a.out or ROOT / f"tests/data/executor_v5_bsc_live_{date}"
+    out = a.out or ROOT / f"tests/data/executor_{a.version}_bsc_live_{date}"
     write_record(out, header, ctx, rec, node.log, sha)
     print(f"{out}: {len(rec['pools'])} выбранных пулов, {len(rec['summary'])} строк")
 

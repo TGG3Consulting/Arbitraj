@@ -100,7 +100,7 @@ pub(super) fn preview(
 /// Что делает: решение под замком (шапка). Принимает: ядро, сделку, guard. Возвращает: Locked. Ошибок нет.
 pub async fn locked(core: &Core, deal: &mut Deal, guard: bool) -> Locked {
     let probe = deal.clone();
-    let hold = super::deposit_hold::expected_pct(core, &deal.at, &deal.direction.asset);
+    let hold = super::deposit_hold::expected_pct(core, &deal.at, deal.held_asset());
     let mut texts: Vec<Resolved> = Vec::new();
     let mut joint: Vec<String> = Vec::new();
     // Ревью слияния 413×414 (Н-1): количества до решения — своей (только если решала эта сделка) и соучастников.

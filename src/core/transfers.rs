@@ -153,6 +153,32 @@ pub async fn send_trade(
         true,
         gas,
         None,
+        None,
+    )
+    .await
+}
+
+/// Executes the route confirmed in the recovery quote. Endpoint identity is
+/// compared to the prepared gateway request before each withdrawal attempt.
+pub(super) async fn send_route(
+    core: &Core,
+    deal: &str,
+    route: &super::recovery_route::Route,
+    qty: Decimal,
+    gas: &mut Vec<Wasted>,
+) -> Result<(Transfer, Transfer, Option<String>), OpError> {
+    let acc = super::dex_account::of_deal(core, deal)?;
+    go(
+        core,
+        deal,
+        (&route.from, &route.to),
+        &route.asset,
+        qty,
+        acc.as_ref(),
+        true,
+        gas,
+        None,
+        Some(route),
     )
     .await
 }
@@ -171,7 +197,19 @@ pub async fn send_as(
     acc: Option<&crate::core::types::DexAccountId>,
     gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer), OpError> {
-    let (sent, credited, _) = go(core, deal, (from, to), asset, qty, acc, false, gas, None).await?;
+    let (sent, credited, _) = go(
+        core,
+        deal,
+        (from, to),
+        asset,
+        qty,
+        acc,
+        false,
+        gas,
+        None,
+        None,
+    )
+    .await?;
     Ok((sent, credited))
 }
 
@@ -198,6 +236,7 @@ pub(super) async fn send_settlement(
         false,
         gas,
         Some(market),
+        None,
     )
     .await?;
     Ok((sent, credit))
@@ -345,6 +384,7 @@ async fn go(
     chain: bool,
     gas: &mut Vec<Wasted>,
     settlement: Option<&super::settlement_market::Market>,
+    confirmed: Option<&super::recovery_route::Route>,
 ) -> Result<(Transfer, Transfer, Option<String>), OpError> {
     let deps = &core.inner.deps;
     // Решение 413 (t198, ревью С1): посторонние монеты на бирже-получателе (credit_base.rs) — чтение параллельно
@@ -496,6 +536,25 @@ async fn go(
                 ))
                 .await?,
             );
+        }
+        if let Some(route) = confirmed {
+            let current = super::engine::lk(&core.inner.deals)
+                .get(deal)
+                .cloned()
+                .ok_or_else(|| OpError::from("Сделка перегона не найдена".to_string()))?;
+            if current.relay_route.as_ref() != Some(route)
+                || !super::recovery_route::assets(core, &current).contains(asset)
+                || &super::recovery_route::Route::resolve(core, &current, to, asset)? != route
+                || route.source_network != req.network
+                || route.target_network != net_to
+                || route.source_ticker != req.asset.ticker
+                || route.target_ticker != on_to.ticker
+                || route.wallet.as_ref() != acc
+            {
+                return Err(OpError::from(
+                    "Подтверждённый маршрут изменился до вывода".to_string(),
+                ));
+            }
         }
         let result = if let Some(market) = settlement {
             crate::gateway::settlement_intent::checked(

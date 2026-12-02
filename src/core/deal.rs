@@ -201,8 +201,21 @@ pub struct Deal {
 }
 
 impl Deal {
+    /// For attribution at the destination, an in-flight transfer uses the selected network.
+    pub fn asset_at(&self, venue: &VenueId) -> &crate::core::types::Asset {
+        if let Some(route) = &self.relay_route
+            && &route.to == venue
+            && self.transit_to.as_ref() == Some(venue)
+        {
+            return &route.asset;
+        }
+        self.held_asset()
+    }
+
     pub fn held_asset(&self) -> &crate::core::types::Asset {
-        self.position_asset.as_ref().unwrap_or(&self.direction.asset)
+        self.position_asset
+            .as_ref()
+            .unwrap_or(&self.direction.asset)
     }
 
     /// Новая сделка по плану. Принимает: id, направление, план, плановую прибыль. Ошибок нет.

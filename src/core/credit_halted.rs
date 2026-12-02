@@ -58,7 +58,7 @@ pub fn prints(core: &Core, v: &VenueId) -> Prints {
         .values()
         .filter(|d| idle(d, v))
         .map(|d| {
-            let k = super::reconcile_key::key(core, &d.direction.asset, v);
+            let k = super::reconcile_key::key(core, d.asset_at(v), v);
             (k, d.id.clone(), d.step, d.updated_at)
         })
         .collect();
@@ -111,7 +111,7 @@ pub async fn observe(core: &Core, v: &VenueId, key: &str, fact: Decimal) {
     forget_gone(core);
     let list: Vec<Deal> = lk(&core.inner.deals)
         .values()
-        .filter(|d| idle(d, v) && super::reconcile_key::key(core, &d.direction.asset, v) == key)
+        .filter(|d| idle(d, v) && super::reconcile_key::key(core, d.asset_at(v), v) == key)
         .cloned()
         .collect();
     for d in list {

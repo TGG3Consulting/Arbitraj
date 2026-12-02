@@ -69,7 +69,7 @@ pub struct Others {
 pub fn on_account(core: &Core, deal: &Deal, v: &VenueId) -> Others {
     let cex = super::trade_ops::kind(core, v) == Ok(VenueKind::Cex);
     // Решение 416: монета на счёте площадки (биржа — одна на все сети) — coin_account.rs.
-    let key = super::coin_account::key(v, deal.held_asset());
+    let key = super::coin_account::key(v, deal.asset_at(v));
     let ids = super::unsettled::ids(core);
     let deals = lk(&core.inner.deals);
     let mut out = Others::default();
@@ -79,7 +79,7 @@ pub fn on_account(core: &Core, deal: &Deal, v: &VenueId) -> Others {
         if d.id == deal.id
             || (d.qty <= Decimal::ZERO && super::credit_fact::rest(d).is_none())
             || matches!(d.step, Step::Closed | Step::TakenOver)
-            || super::coin_account::key(v, d.held_asset()) != key
+            || super::coin_account::key(v, d.asset_at(v)) != key
         {
             continue;
         }

@@ -137,7 +137,8 @@ fn route(
         let chosen = chosen.ok_or(STALE)?;
         let asset = &chosen.asset;
         if !super::recovery_route::assets(core, deal).contains(asset)
-            || super::recovery_route::Route::resolve(core, deal, to, asset)? != *chosen {
+            || super::recovery_route::Route::resolve(core, deal, to, asset)? != *chosen
+        {
             return Err(STALE.into());
         }
         let (targets, _) = super::manual_relay_targets::targets_for(core, deal, asset);
@@ -199,7 +200,7 @@ pub(super) async fn execute(
         return Err(STALE.into());
     }
     route(core, expected, to, wallet, chosen)?;
-    let key = CoinKey::of(&expected.direction.asset);
+    let key = CoinKey::of(expected.held_asset());
     if !super::coin_ride::take(core, &key) {
         return Err(
             "По монете выполняется другая операция. После её окончания запросите цену ещё раз."
@@ -258,8 +259,7 @@ async fn sell_selected(
     if super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex) {
         // Перекладка FUND → SPOT разрешена только теперь, после подтверждения.
         let hand =
-            super::manual_halted::on_hand_sell(core, &deal, &deal.at, deal.held_asset(), qty)
-                .await;
+            super::manual_halted::on_hand_sell(core, &deal, &deal.at, deal.held_asset(), qty).await;
         match hand {
             Ok((free, note)) if free >= qty => {
                 if let Some(text) = note {

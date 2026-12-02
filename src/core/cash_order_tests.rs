@@ -1,5 +1,6 @@
 //! Проверки штатного входа IOC, общей денежной брони и холодной сверки старого клиентского ID.
 use super::*;
+use crate::core::cash_order_test_venue::Spot;
 use crate::{
     core::{
         deps::Deps,
@@ -16,7 +17,6 @@ use std::{
     sync::atomic::Ordering,
 };
 use tokio::sync::broadcast;
-use crate::core::cash_order_test_venue::Spot;
 fn dir() -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "arb-cash-{}-{}",

@@ -162,7 +162,7 @@ async fn raise(
         id,
         deal_id: deal.id.clone(),
         venue: deal.at.clone(),
-        asset: deal.direction.asset.clone(),
+        asset: deal.held_asset().clone(),
         qty: deal.qty,
         loss_pct,
         loss_usdt,
@@ -246,7 +246,7 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, 
             return Err(e);
         }
     }
-    match super::manual_halted::on_hand_sell(core, &deal, &deal.at, &deal.direction.asset, deal.qty)
+    match super::manual_halted::on_hand_sell(core, &deal, &deal.at, deal.held_asset(), deal.qty)
         .await
     {
         Ok((qty, note)) => super::manual_halted::set_qty(&mut deal, qty, note),

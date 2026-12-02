@@ -54,7 +54,7 @@ pub fn unsure(core: &Core, v: &VenueId, a: &Asset, except: &str) -> bool {
             && d.sale_unsure
             && &d.at == v
             && !matches!(d.step, Step::Closed | Step::TakenOver)
-            && coin_account::key(v, d.held_asset()) == key
+            && coin_account::key(v, d.asset_at(v)) == key
     })
 }
 

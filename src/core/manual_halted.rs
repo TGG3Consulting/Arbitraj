@@ -133,7 +133,7 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
         d.clone()
     };
     // Решение 118 (Я-2): одна сделка на монету — пока по монете идёт другая, продажа не запускается.
-    let key = super::coin_key::CoinKey::of(&deal.direction.asset);
+    let key = super::coin_key::CoinKey::of(deal.held_asset());
     if !super::coin_ride::take(core, &key) {
         if let Some(d) = lk(&core.inner.deals).get_mut(deal_id) {
             d.step = Step::Halted;
@@ -161,7 +161,7 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
             return Err(e);
         }
     }
-    match on_hand_sell(core, &deal, &deal.at, &deal.direction.asset, deal.qty).await {
+    match on_hand_sell(core, &deal, &deal.at, deal.held_asset(), deal.qty).await {
         Ok((qty, note)) => set_qty(&mut deal, qty, note),
         Err(e) => {
             deal.step = Step::Halted;
@@ -253,7 +253,7 @@ pub async fn sold_manually(
         d.clone()
     };
     // Решение 118 (Я-2): одна сделка на монету — пока по монете идёт другая, продажа не запускается.
-    let key = super::coin_key::CoinKey::of(&deal.direction.asset);
+    let key = super::coin_key::CoinKey::of(deal.held_asset());
     if !super::coin_ride::take(core, &key) {
         if let Some(d) = lk(&core.inner.deals).get_mut(deal_id) {
             d.step = Step::Halted;

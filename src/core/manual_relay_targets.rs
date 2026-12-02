@@ -25,7 +25,11 @@ pub fn targets(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
     targets_for(core, deal, deal.held_asset())
 }
 
-pub(super) fn targets_for(core: &Core, deal: &Deal, asset: &crate::core::types::Asset) -> (Vec<VenueId>, Vec<String>) {
+pub(super) fn targets_for(
+    core: &Core,
+    deal: &Deal,
+    asset: &crate::core::types::Asset,
+) -> (Vec<VenueId>, Vec<String>) {
     let from = &deal.at;
     let mut skip = vec![];
     if let Some(p) = lk(&core.inner.risk).venue_paused.get(from).cloned() {

@@ -62,7 +62,10 @@ fn verified_lot_survives_omission_only_for_the_same_listing() {
         let mut recovered = parse(&omitted);
         let mut restored = serde_json::from_str(&serde_json::to_string(&facts).unwrap()).unwrap();
         recovered.units.reconcile(&mut restored);
-        assert_eq!(recovered.units.for_side(&asset, "BSC", true), Ok(Some(Decimal::new(1, 6))));
+        assert_eq!(
+            recovered.units.for_side(&asset, "BSC", true),
+            Ok(Some(Decimal::new(1, 6)))
+        );
     }
     let mut changed = omitted.clone();
     changed[0]["networkList"][0]["contractAddress"] =

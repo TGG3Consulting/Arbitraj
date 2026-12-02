@@ -41,7 +41,7 @@ pub fn busy(core: &Core, deal: &Deal, o: &Others) -> Option<String> {
         .map(String::as_str)
         .filter(|id| !idle.contains(id))
         .collect();
-    let unsure = super::credit_lock::unsure(core, &deal.at, &deal.direction.asset, &deal.id);
+    let unsure = super::credit_lock::unsure(core, &deal.at, deal.held_asset(), &deal.id);
     let pending: Vec<&str> = o.pending.iter().map(|p| p.id.as_str()).collect();
     let mut why = Vec::new();
     if !pending.is_empty() {

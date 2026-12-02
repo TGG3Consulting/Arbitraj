@@ -59,7 +59,10 @@ pub(super) fn render(core: &Core, deal: &Deal, qty: Decimal, rates: &Comparison)
             super::sale_preview::pnl_text(deal, amount, rates.prior_cash)
         ));
         if let Some(r) = rates.routes.get(to) {
-            lines.push(format!("Сеть вывода {} → сеть приёма {}", r.source_network, r.target_network));
+            lines.push(format!(
+                "Сеть вывода {} → сеть приёма {}",
+                r.source_network, r.target_network
+            ));
         }
         if let Some((delta, pct)) = rates.difference(amount) {
             let percent =

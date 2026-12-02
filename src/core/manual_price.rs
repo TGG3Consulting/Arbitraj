@@ -70,19 +70,29 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
     }
     let quotes = join_all(choices.iter().map(|(venue, asset)| async move {
         let wallet = super::manual_price_exec::wallet(core, deal, venue)?;
-        let route = if *venue == deal.at { None } else {
-            Some(super::recovery_route::Route::resolve(core, deal, venue, asset)?)
+        let route = if *venue == deal.at {
+            None
+        } else {
+            Some(super::recovery_route::Route::resolve(
+                core, deal, venue, asset,
+            )?)
         };
         let mut rest_error = None;
         let book = if fresh_here && route.is_none() {
-            super::sale_preview::rest_book(core, deal).await.unwrap_or_else(|e| {
-                rest_error = Some(e);
-                None
-            })
-        } else { None };
-        let result = scenario_for(core, deal, asset, venue, wallet.as_ref(), past, book, true).await;
+            super::sale_preview::rest_book(core, deal)
+                .await
+                .unwrap_or_else(|e| {
+                    rest_error = Some(e);
+                    None
+                })
+        } else {
+            None
+        };
+        let result =
+            scenario_for(core, deal, asset, venue, wallet.as_ref(), past, book, true).await;
         Ok::<_, String>((wallet, route, result, rest_error))
-    })).await;
+    }))
+    .await;
     let mut here = Err("Нет котировки на месте".to_string());
     let mut here_rest_error = None;
     let mut wallets = HashMap::new();
@@ -95,11 +105,18 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
             here_rest_error = rest;
         } else {
             if let Some(old) = best.get(&venue.0)
-                && (result.is_err() || old.as_ref().ok() >= result.as_ref().ok()) { continue; }
-            if let Some(route) = route { routes.insert(venue.clone(), route); }
+                && (result.is_err() || old.as_ref().ok() >= result.as_ref().ok())
+            {
+                continue;
+            }
+            if let Some(route) = route {
+                routes.insert(venue.clone(), route);
+            }
             best.insert(venue.0.clone(), result);
         }
-        if let Some(w) = wallet { wallets.insert(venue, w); }
+        if let Some(w) = wallet {
+            wallets.insert(venue, w);
+        }
     }
     let targets = best.into_iter().map(|(v, r)| (VenueId(v), r)).collect();
     Ok(Comparison {
@@ -133,9 +150,20 @@ pub(super) async fn scenario(
     book: Option<super::exec_book::Book>,
     with_return: bool,
 ) -> Result<Decimal, String> {
-    scenario_for(core, deal, deal.held_asset(), venue, wallet, past, book, with_return).await
+    scenario_for(
+        core,
+        deal,
+        deal.held_asset(),
+        venue,
+        wallet,
+        past,
+        book,
+        with_return,
+    )
+    .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn scenario_for(
     core: &Core,
     deal: &Deal,
@@ -146,7 +174,6 @@ async fn scenario_for(
     book: Option<super::exec_book::Book>,
     with_return: bool,
 ) -> Result<Decimal, String> {
-
     let (qty, charges) = if *venue == deal.at {
         (deal.qty, vec![])
     } else {

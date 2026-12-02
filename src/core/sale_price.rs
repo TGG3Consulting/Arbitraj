@@ -176,6 +176,15 @@ impl Core {
             tickets.remove(key);
         }
         let (_, object) = key.split_once('.').ok_or(STALE)?;
-        manual_price_exec::execute(self, kind, object, &current, qty, (to, wallet), ticket.target.as_ref().filter(|_| away)).await
+        manual_price_exec::execute(
+            self,
+            kind,
+            object,
+            &current,
+            qty,
+            (to, wallet),
+            ticket.target.as_ref().filter(|_| away),
+        )
+        .await
     }
 }

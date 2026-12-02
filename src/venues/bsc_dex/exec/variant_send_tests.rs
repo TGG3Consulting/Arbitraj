@@ -349,3 +349,5 @@ async fn loopback_channel_signature_and_latency() {
         std::fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
     }
 }
+#[path = "variant_send_replay_tests.rs"]
+mod replay;

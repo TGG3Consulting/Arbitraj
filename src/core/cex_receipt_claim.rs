@@ -187,7 +187,7 @@ mod tests {
             rows.as_array()
                 .unwrap()
                 .iter()
-                .find(|r| r["id"] == serde_json::Value::from(id))
+                .find(|r| r["id"].as_i64() == Some(id))
                 .unwrap()["message"]
                 .as_str()
                 .unwrap()

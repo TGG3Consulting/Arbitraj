@@ -31,6 +31,9 @@ use serde_json::{Map, Value};
 use crate::core::types::{ChainTx, SendMethod, TxOutcome};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
+#[path = "early_root.rs"]
+mod early_root;
+
 use super::super::ctx::Ctx;
 use super::super::node::heads::Heads;
 use super::super::num;
@@ -244,6 +247,10 @@ async fn send_with_gas(
     } else {
         None
     };
+    let reserved = crate::gateway::settlement_intent::active();
+    // A settlement step must keep its existing durable marker before claiming its wallet.
+    let mut claim = (plan.is_some() && !reserved)
+        .then(|| early_root::Claim::start(ctx, slot, signed.hash, nonce));
     if let Some(plan) = &mut plan {
         plan.sign_early(ctx, &key, chain, nonce, gas, value, &data, price);
     }
@@ -262,7 +269,6 @@ async fn send_with_gas(
     // Решение 436 (А): время головы для условия секвенсора Arbitrum — до отправки (решение 398); каналов с окном
     // channel.cond_time_window_s нет — None, узел не спрашивается.
     let head_time = send::sequencer_cond::head_time(ctx, &env.heads, &ready).await?;
-    let reserved = crate::gateway::settlement_intent::active();
     let settlement = if reserved {
         let fee_only = super::gas_fund::need_wei(U256::ZERO, price.cap(), gas, tip_cost)
             .saturating_add(extra)
@@ -288,43 +294,17 @@ async fn send_with_gas(
     } else {
         None
     };
-    // One SQLite transaction claims this sender/nonce, saves all data needed for
-    // recovery, and reserves the wallet queue. A competing owner is never overwritten.
+    if reserved && plan.is_some() {
+        claim = Some(early_root::Claim::start(ctx, slot, signed.hash, nonce));
+    }
     #[cfg(test)]
-    send::benchmark_phase("phase.claim_start");
-    let family = if let Some(plan) = &plan {
-        match send::tip_variants::begin_reserved_with(
-            ctx,
-            signed.hash,
-            from,
-            nonce,
-            plan.finished(),
-        )
-        .await
-        {
-            Ok(manifest) => {
-                slot.hold().halt(
-                    "Ожидается исход свопа с вариантами чаевых".into(),
-                    nonce,
-                    signed.hash,
-                );
-                Some(manifest)
-            }
-            Err(e) if e.code == ErrorCode::NotConfigured => None,
-            Err(e) if e.code == ErrorCode::OutcomeUnknown => {
-                return Err(e.pending(crate::gateway::pending::PendingRef {
-                    venue_ref: Some(signed.hash.to_string()),
-                    nonce: Some(nonce),
-                    ..Default::default()
-                }));
-            }
-            Err(e) => return Err(e),
-        }
-    } else {
-        None
+    send::benchmark_phase("phase.root_wait_start");
+    let family = match &mut claim {
+        Some(claim) => claim.ready(ctx).await?,
+        None => None,
     };
     #[cfg(test)]
-    send::benchmark_phase("phase.claim_done");
+    send::benchmark_phase("phase.root_wait_done");
     let has_family = family.is_some();
     if let Some((other, marker)) = settlement {
         if other {
@@ -364,7 +344,10 @@ async fn send_with_gas(
         });
     }
     let outgoing = async {
-        if let (Some(plan), Some(manifest)) = (&plan, family) {
+        if has_family && let Some(claim) = claim {
+            claim.permit(ctx)?;
+        }
+        if let (Some(plan), Some(manifest)) = (&plan, family.as_ref()) {
             return plan
                 .dispatch(
                     ctx,
@@ -373,11 +356,11 @@ async fn send_with_gas(
                     &signed.raw,
                     max_block,
                     terms,
-                    manifest,
+                    manifest.clone(),
                 )
                 .await;
         }
-        send::dispatch(
+        let result = send::dispatch(
             ctx,
             &env.stats,
             &ready,
@@ -386,8 +369,14 @@ async fn send_with_gas(
             max_block,
             terms,
         )
-        .await
-        .map(|d| (d, None))
+        .await;
+        if let (Some(m), Err(e)) = (&family, &result)
+            && e.code == ErrorCode::ChannelRejected
+        {
+            send::tip_variants::release_unsent(ctx, m).await?;
+        }
+        // All candidate payments may have become unaffordable. The bare winner is still fully recoverable.
+        result.map(|d| (d, family))
     };
     let (d, manifest) =
         if !reserved && !has_family && super::solidly_direct::SENDING.try_with(|_| ()).is_ok() {

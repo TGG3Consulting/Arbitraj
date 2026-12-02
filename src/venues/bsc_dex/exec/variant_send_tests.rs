@@ -217,13 +217,16 @@ async fn loopback_channel_signature_and_latency() {
         2
     };
     let mut samples: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
-    for i in 0..2 * rounds + 4 {
+    for i in 0..2 * rounds + 7 {
         let slow = i == rounds * 2;
         let expired = i == rounds * 2 + 1;
         let stalled = i == rounds * 2 + 2;
-        let toggle = i == rounds * 2 + 3;
+        let blocked = i == rounds * 2 + 3;
+        let broken = i == rounds * 2 + 4;
+        let landed = i == rounds * 2 + 5;
+        let toggle = i == rounds * 2 + 6;
         // Alternate baseline and candidate; identical inputs and writers on the same runner.
-        let matrix = i % 2 == 1 || slow || toggle || stalled;
+        let matrix = i % 2 == 1 || slow || toggle || stalled || blocked || broken || landed;
         let nonce = 1000 + i as u64;
         req.deal_id = format!("loopback-{nonce}");
         let start = Utc::now();
@@ -280,7 +283,7 @@ async fn loopback_channel_signature_and_latency() {
                         },
                         slow: (slow || toggle).then_some("jetbuilder"),
                     };
-                    if expired {
+                    if expired || broken {
                         expected.clear();
                     }
                     let run = async {
@@ -293,25 +296,63 @@ async fn loopback_channel_signature_and_latency() {
                         } else {
                             None
                         };
-                        let manifest = tip_variants::begin_reserved_with(
-                            &ctx,
-                            signed.hash,
-                            from,
-                            nonce,
-                            plan.finished(),
-                        )
-                        .await
-                        .unwrap();
-                        plan.dispatch(
-                            &ctx,
-                            &stats,
-                            &ready,
-                            &signed.raw,
-                            1,
-                            Terms::default(),
-                            manifest,
-                        )
-                        .await
+                        let manifest=tip_variants::root_claim(&ctx,signed.hash,from,nonce).await.unwrap();
+                        if broken {
+                            ctx.journal.db().ledger().write(|db| db.execute_batch(
+                                "CREATE TEMP TRIGGER reject_channel_alias BEFORE INSERT ON core_state WHEN NEW.kind='channel_swap_alias' BEGIN SELECT RAISE(ABORT,'forced alias write failure'); END;"
+                            )).await.unwrap();
+                        }
+                        if blocked || broken {
+                            for slot in plan.signed.values_mut() {
+                                slot.wait_for(Option::is_some).await.unwrap();
+                            }
+                        }
+                        if landed {
+                            let mut held=Vec::new();
+                            for slot in plan.signed.values_mut(){
+                                let (tx,rx)=tokio::sync::watch::channel(None);
+                                held.push(tx);
+                                *slot=rx;
+                            }
+                            let receipt=serde_json::from_value(json!({"status":"0x1","transactionHash":signed.hash,"blockNumber":"0x2","blockHash":format!("{:#x}",alloy_primitives::B256::repeat_byte(66)),"transactionIndex":"0x0","gasUsed":"0x5208","effectiveGasPrice":"0x1","logs":[]})).unwrap();
+                            let observe=async {
+                                tokio::time::timeout(Duration::from_secs(2),async {
+                                    while witnesses.iter().all(|w|w.lock().unwrap().is_empty()){tokio::task::yield_now().await;}
+                                }).await.expect("bare POST before alias preparation");
+                                tip_variants::record(&ctx,&manifest,&receipt,None).await.unwrap();
+                                drop(held); // wake every paid lane after another observer finalized this exact nonce
+                            };
+                            let send=plan.dispatch(&ctx,&stats,&ready,&signed.raw,1,Terms::default(),manifest.clone());
+                            let (res,())=tokio::join!(send,observe);
+                            return res;
+                        }
+                        let dispatch=plan.dispatch(&ctx,&stats,&ready,&signed.raw,1,Terms::default(),manifest);
+                        if !blocked {return dispatch.await;}
+                        // Freeze the actual SQLite writer after the root commit and before the first alias.
+                        // The free HTTP receiver must already have seen the bare hash while all paid ones wait.
+                        let (unlock,wait)=std::sync::mpsc::channel();
+                        let (entered,started)=tokio::sync::oneshot::channel();
+                        let db=ctx.journal.db().clone();
+                        let writer=tokio::spawn(async move{ db.ledger().write(move|_|{
+                            let _=entered.send(());
+                            wait.recv_timeout(Duration::from_secs(5)).map_err(|_|rusqlite::Error::InvalidQuery)?;
+                            Ok(())
+                        }).await.unwrap()});
+                        started.await.unwrap();
+                        let inspect=async {
+                            let free=ready.iter().position(|r|!plan.payments.contains_key(r.ch.id)).unwrap();
+                            tokio::time::timeout(Duration::from_secs(2),async {
+                                while witnesses[free].lock().unwrap().is_empty(){tokio::task::yield_now().await;}
+                            }).await.expect("free POST must pass a stopped alias writer");
+                            assert_eq!(*witnesses[free].lock().unwrap()[0].tx_hash(),signed.hash);
+                            assert!(witnesses.iter().enumerate().all(|(i,w)|i==free || w.lock().unwrap().is_empty()));
+                            let saved=tip_variants::load(&ctx,signed.hash).await.unwrap().unwrap();
+                            assert!(saved.variants.is_empty());
+                            assert_eq!(tip_variants::proof(&ctx,&saved).await.unwrap().request.deal_id,req.deal_id);
+                            unlock.send(()).unwrap();writer.await.unwrap();
+                        };
+                        let (res,())=tokio::join!(dispatch,inspect);
+                        res
                     };
                     if toggle || stalled {
                         expected.remove("jetbuilder");
@@ -344,8 +385,12 @@ async fn loopback_channel_signature_and_latency() {
                     .await
                     .expect("a stalled signer must yield the bare swap at expiry");
                     let (d, manifest) = result.unwrap();
-                    assert_eq!(manifest.unwrap().variants.len(), expected.len());
-                    assert_eq!(d.accepted.len(), ready.len());
+                    if broken {
+                        ctx.journal.db().ledger().write(|db|db.execute_batch("DROP TRIGGER reject_channel_alias")).await.unwrap();
+                        assert!(tip_variants::load(&ctx,signed.hash).await.unwrap().unwrap().variants.is_empty());
+                    }
+                    assert_eq!(manifest.unwrap().variants.len(), if landed {0} else {expected.len()});
+                    assert_eq!(d.accepted.len(), if landed {1} else {ready.len()});
                 } else {
                     let d = send::dispatch(
                         &ctx,
@@ -363,10 +408,16 @@ async fn loopback_channel_signature_and_latency() {
                 send::MEASURE_POSTS.with(|times| times.lock().unwrap().clone())
             })
             .await;
-        assert_eq!(times.len(), ready.len());
+        assert_eq!(times.len(), if landed { 1 } else { ready.len() });
         for (channel, t) in times {
             let us = (t - start).num_microseconds().unwrap();
-            let mode = if stalled {
+            let mode = if landed {
+                "already_included"
+            } else if blocked {
+                "alias_writer_blocked"
+            } else if broken {
+                "alias_write_failed"
+            } else if stalled {
                 "signer_timeout"
             } else if toggle {
                 "changed_policy"
@@ -383,6 +434,10 @@ async fn loopback_channel_signature_and_latency() {
         }
         for (r, seen) in ready.iter().zip(&witnesses) {
             let mut seen = seen.lock().unwrap();
+            if landed && expected.contains_key(r.ch.id) {
+                assert!(seen.is_empty());
+                continue;
+            }
             assert_eq!(seen.len(), 1);
             let tx = seen.pop().unwrap();
             assert_eq!(tx.chain_id(), Some(56));

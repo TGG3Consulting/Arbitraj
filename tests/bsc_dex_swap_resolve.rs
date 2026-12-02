@@ -541,6 +541,40 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
         .await
         .is_err()
     );
+    let clean = Variant {
+        hash: B256::repeat_byte(202),
+        channel: "clean".into(),
+        ..variant.clone()
+    };
+    let invalid = Variant {
+        hash: B256::repeat_byte(203),
+        payee: Address::ZERO,
+        ..variant.clone()
+    };
+    assert!(
+        tip_variants::append_batch(&ctx, &reused, &[clean.clone(), invalid])
+            .await
+            .is_err()
+    );
+    assert!(
+        tip_variants::load(&ctx, clean.hash)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        tip_variants::load(&ctx, root)
+            .await
+            .unwrap()
+            .unwrap()
+            .variants
+            .is_empty()
+    );
+    assert!(
+        tip_variants::append_batch(&ctx, &m, std::slice::from_ref(&clean))
+            .await
+            .is_err()
+    );
     tip_variants::append(&ctx, &reused, &variant).await.unwrap();
     let winner = tip_variants::load(&ctx, root).await.unwrap().unwrap();
     tip_variants::record(&ctx, &winner, &paid_receipt, None)

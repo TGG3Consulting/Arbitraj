@@ -43,6 +43,18 @@ jobs:
         working-directory: .latency-baseline
         run: >-
           cargo test --release --locked --lib venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post -- --exact
+      - uses: actions/checkout@v4
+        with:
+          ref: 17594009d0eb324262666e1300c535806dde3547
+          path: .latency-previous-matrix
+      - name: Measure previous matrix implementation on the same runner
+        working-directory: .latency-previous-matrix
+        env:
+          TIP_TIMING_ARTIFACT: ${{ github.workspace }}/.latency-previous-matrix/timing.json
+        run: |
+          cargo test --release --locked --lib venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post -- --exact
+          mv channel-tip-end-to-end.json ../channel-tip-previous-matrix.json
+          test -s ../channel-tip-previous-matrix.json
       - name: Verify all three timing reports
         run: test -s channel-tip-latency.json && test -s channel-tip-end-to-end.json && test -s channel-tip-original.json
       - uses: actions/upload-artifact@v4
@@ -55,4 +67,5 @@ jobs:
             channel-tip-end-to-end.json
             channel-tip-phases.json
             channel-tip-original.json
+            channel-tip-previous-matrix.json
           if-no-files-found: error

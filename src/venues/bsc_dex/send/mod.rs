@@ -225,7 +225,7 @@ pub async fn dispatch_variants<'a, T, F, P>(
     prepare: P,
 ) -> GatewayResult<(Dispatched, Vec<T>)>
 where
-    F: std::future::Future<Output = Option<(Bytes, T)>> + Send,
+    F: std::future::Future<Output = GatewayResult<Option<(Bytes, T)>>> + Send,
     P: Fn(&'a Ready) -> F + Sync,
     T: Send,
 {
@@ -233,7 +233,7 @@ where
     let jobs = ready.iter().map(|channel| {
         let prepared = prepare(channel);
         async move {
-            let (payload, evidence) = match prepared.await {
+            let (payload, evidence) = match prepared.await? {
                 Some((bytes, proof)) => (bytes, Some(proof)),
                 None => (base.clone(), None),
             };
@@ -247,13 +247,22 @@ where
             )
             .await;
             result.variant_payload = Some(payload);
-            (result, evidence)
+            Ok((result, evidence))
         }
     });
     let mut attempts = Vec::with_capacity(ready.len());
     let mut evidence = Vec::new();
     let mut submitted = Vec::new();
-    for (result, proof) in join_all(jobs).await {
+    let mut skipped = None;
+    for lane in join_all(jobs).await {
+        let (result, proof) = match lane {
+            Ok(result) => result,
+            Err(error) => {
+                skipped = Some(error);
+                continue;
+            }
+        };
+
         if let Some(proof) = proof {
             evidence.push(proof);
         }
@@ -264,7 +273,15 @@ where
         }
         attempts.push(result);
     }
-    let classified = classify(ctx, stats, attempts, &submitted, max_block).await?;
+    if attempts.is_empty()
+        && let Some(error) = skipped.take()
+    {
+        return Err(error);
+    }
+    // If any lane lost its nonce claim, a rejected sibling cannot release that claim.
+    let classified = classify(ctx, stats, attempts, &submitted, max_block)
+        .await
+        .map_err(|error| skipped.unwrap_or(error))?;
     Ok((classified, evidence))
 }
 

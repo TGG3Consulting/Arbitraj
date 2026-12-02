@@ -57,6 +57,28 @@ pub async fn begin_reserved(
     begin_reserved_with(ctx, root, wallet, nonce, vec![]).await
 }
 
+/// Capture the deal in its caller task before overlapping the root commit with the balance check.
+pub fn root_claim(
+    ctx: &Ctx,
+    root: B256,
+    wallet: Address,
+    nonce: u64,
+) -> impl std::future::Future<Output = GatewayResult<Manifest>> + Send + 'static + use<> {
+    let proof = TRADE.try_with(Clone::clone).ok();
+    let ctx = ctx.clone();
+    async move {
+        let proof = proof.ok_or_else(|| {
+            ctx.err(
+                ErrorCode::NotConfigured,
+                "signed swap variants: no bound trade or parsing context",
+            )
+        })?;
+        TRADE
+            .scope(proof, begin_reserved(&ctx, root, wallet, nonce))
+            .await
+    }
+}
+
 /// Claim the nonce and every already signed alternative in the same durable commit.
 pub async fn begin_reserved_with(
     ctx: &Ctx,
@@ -231,20 +253,23 @@ fn link(
         || v.payee == Address::ZERO
         || v.executor == Address::ZERO
         || m.variants.iter().any(|old| {
-            old.hash == v.hash
-                && (old.executor, old.payee, old.value) != (v.executor, v.payee, v.value)
+            (old.channel == v.channel && old.hash != v.hash)
+                || (old.hash == v.hash
+                    && (old.executor, old.payee, old.value) != (v.executor, v.payee, v.value))
         })
     {
         return Err(rusqlite::Error::InvalidQuery);
     }
     // One prepared statement both checks ownership and records the alias.
     // SQLite reports zero changed rows when another root already owns it.
-    let changed = c.prepare_cached(
-        "INSERT INTO core_state(kind,id,body,updated_at)
+    let changed = c
+        .prepare_cached(
+            "INSERT INTO core_state(kind,id,body,updated_at)
          VALUES(?1,?2,?3,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
          ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body
          WHERE core_state.body=excluded.body",
-    )?.execute(params![ALIAS, alias, id])?;
+        )?
+        .execute(params![ALIAS, alias, id])?;
     if changed != 1 {
         return Err(rusqlite::Error::InvalidQuery);
     }
@@ -252,21 +277,72 @@ fn link(
     Ok(())
 }
 
+/// A delayed lane may reuse the committed bare hash only while the same generation owns the nonce.
+/// A writer failure alone proves neither that the root is current nor that it already landed.
+pub(in crate::venues::bsc_dex) async fn require_active(
+    ctx: &Ctx,
+    m: &Manifest,
+) -> GatewayResult<()> {
+    let id = key(m.chain_id, &ctx.venue().0, m.root);
+    let claim = format!("{id}@{}", m.generation);
+    let owner = format!("{}/{:#x}/{}", m.chain_id, m.wallet, m.nonce);
+    let live=ctx.journal.db().ledger().read(move|c|{
+        c.query_row("SELECT EXISTS(SELECT 1 FROM core_state WHERE kind=?1 AND id=?2 AND body=?3) AND NOT EXISTS(SELECT 1 FROM core_state WHERE kind=?4 AND id=?3)",params![OWNER,owner,claim,super::outcome::KIND],|r|r.get::<_,bool>(0))
+    }).await;
+    if matches!(live, Ok(true)) {
+        return Ok(());
+    }
+    Err(ctx
+        .err(
+            ErrorCode::OutcomeUnknown,
+            "delayed channel cannot confirm active swap nonce ownership",
+        )
+        .pending(crate::gateway::pending::PendingRef {
+            venue_ref: Some(m.root.to_string()),
+            nonce: Some(m.nonce),
+            ..Default::default()
+        }))
+}
+
 pub async fn append(ctx: &Ctx, manifest: &Manifest, v: &Variant) -> GatewayResult<()> {
+    append_batch(ctx, manifest, std::slice::from_ref(v)).await
+}
+
+/// Publish signed siblings together. A conflict or I/O failure exposes none of the batch.
+pub async fn append_batch(
+    ctx: &Ctx,
+    manifest: &Manifest,
+    variants: &[Variant],
+) -> GatewayResult<()> {
+    if variants.is_empty() {
+        return Ok(());
+    }
     let venue = ctx.venue().0;
     let id = key(manifest.chain_id, &venue, manifest.root);
+    let owner = format!(
+        "{}/{:#x}/{}",
+        manifest.chain_id, manifest.wallet, manifest.nonce
+    );
     let generation = manifest.generation;
-    let v = v.clone();
+    let signed = variants.to_vec();
     ctx.journal
         .db()
         .ledger()
         .write(move |c| {
             let tx = c.transaction()?;
+            let claim = format!("{id}@{generation}");
+            if body(&tx, OWNER, &owner)?.as_deref() != Some(claim.as_str())
+                || body(&tx, super::outcome::KIND, &claim)?.is_some()
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
             let mut m = decode(body(&tx, KIND, &id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?)?;
             if m.generation != generation {
                 return Err(rusqlite::Error::InvalidQuery);
             }
-            link(&tx, &id, &venue, &mut m, v)?;
+            for v in signed {
+                link(&tx, &id, &venue, &mut m, v)?;
+            }
             write(&tx, KIND, &id, encode(&m)?)?;
             tx.commit()
         })

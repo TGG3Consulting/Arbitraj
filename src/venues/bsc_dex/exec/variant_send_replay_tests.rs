@@ -304,6 +304,11 @@ async fn final_admission_to_channel_post() {
                 "phase.balance_done",
             ),
             ("durable_claim", "phase.claim_start", "phase.claim_done"),
+            (
+                "remaining_root_wait",
+                "phase.root_wait_start",
+                "phase.root_wait_done",
+            ),
         ] {
             if let (Some(from), Some(to)) = (marks.get(from), marks.get(to)) {
                 phase_samples

@@ -10,12 +10,14 @@ use crate::core::types::{ChainTx, TradeRequest};
 mod cancellation;
 mod outcome;
 mod queue;
-pub use outcome::{CostFact, record, recorded};
 pub(in crate::venues::bsc_dex) use outcome::record_canonical;
+pub use outcome::{CostFact, record, recorded};
 mod store;
 pub use cancellation::{before_cancel, cancels};
+pub(in crate::venues::bsc_dex) use store::require_active;
 pub use store::{
-    append, begin, begin_reserved, begin_reserved_with, load, owner_root, proof, release_unsent,
+    append, append_batch, begin, begin_reserved, begin_reserved_with, load, owner_root, proof,
+    release_unsent, root_claim,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

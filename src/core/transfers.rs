@@ -486,7 +486,8 @@ async fn go(
     // Решение 166: повторы после «средства временно заблокированы для вывода» (transfer_locked.rs).
     let mut locked = 0;
     let protected = from.0 == "gate" && to.0 == "poloniex" && chain && settlement.is_none();
-    let (created, submitted, accounts) = loop {
+    let mut receipt_state = None;
+    let created = loop {
         attempt += 1;
         // Решение 180: лимит выводов биржи-отправителя (withdraw_limit.rs; не задан — сразу, как раньше).
         super::withdraw_limit::take(core, deal, from, &on_from.ticker).await;
@@ -494,15 +495,9 @@ async fn go(
             base =
                 Some(Box::pin(super::credit_base::before_return(core, deal, to, asset, id)).await?);
         }
-        let accounts = protected
-            .then(|| {
-                gw_from
-                    .settlement_account()
-                    .ok()
-                    .zip(gw_to.settlement_account().ok())
-            })
-            .flatten();
-        let submitted = Utc::now();
+        if protected {
+            receipt_state = Some(Box::new(cex_receipt::State::capture(&gw_from, &gw_to)));
+        }
         let result = if let Some(market) = settlement {
             crate::gateway::settlement_intent::checked(
                 market.guard(core, asset, from == &market.cex),
@@ -524,7 +519,7 @@ async fn go(
             }
         };
         match result {
-            Ok(t) => break (t, submitted, accounts),
+            Ok(t) => break t,
             Err(e) if super::transfer_locked::again(core, deal, from, &e, &mut locked).await => {}
             Err(e) => match rules_apply::on_error(core, "Вывод", from, Some(deal), &e, attempt)
                 .await
@@ -544,7 +539,7 @@ async fn go(
                             )
                             .await
                             {
-                                Some(Ok(t)) => break (t, submitted, accounts),
+                                Some(Ok(t)) => break t,
                                 Some(Err(rejected)) => rejected,
                                 None => e,
                             }
@@ -599,9 +594,7 @@ async fn go(
     };
     let indexed = gw_to.needs_deposit_claim(&on_to);
 
-    let mut observed_no_hash = None;
     let mut claimed = None;
-    let mut reported_proof = String::new();
     let sent = loop {
         // Решение 151: приход в блокчейне уже засчитан зачислением — к продаже, хеш биржи сверяется фоном.
         if settlement.is_none()
@@ -683,81 +676,32 @@ async fn go(
                 let _ = gw_to.deposit_abandoned(&on_to).await;
                 return Err(OpError::from(&e));
             }
-            Ok(t) if protected => {
-                let has_tx = t
-                    .tx_hash
-                    .as_deref()
-                    .is_some_and(|h| !crate::gateway::tx_hash::norm(h).is_empty());
-                let complete = t.status != TransferStatus::Pending;
-                let hint = ticket
-                    .as_ref()
-                    .and_then(super::credit_watch::Ticket::unique_deposit_hint);
-                if !has_tx && hint.is_some() && observed_no_hash.is_none() {
-                    observed_no_hash = Some(Utc::now());
-                    deps.log(
-                        Level::Info,
-                        "core.credit_proof",
-                        Some(&to.0),
-                        format!(
-                            "{deal}: событие депозита; Gate ещё не дал хеш вывода {}",
-                            created.venue_ref
-                        ),
-                        None,
-                    )
-                    .await;
-                }
-                if has_tx && (complete || hint.is_some()) {
-                    if let Some(at) = observed_no_hash.take() {
-                        let ms = (Utc::now() - at).num_milliseconds();
-                        deps.log(Level::Info,"core.credit_proof",Some(&to.0),
-                            format!("{deal}: хеш Gate по выводу {} получен через {ms} мс после наблюдения события", created.venue_ref),None).await;
-                    }
-                    let expected = if complete {
-                        ticket
-                            .as_ref()
-                            .and_then(super::credit_watch::Ticket::expected)
-                    } else {
-                        hint
-                    };
-                    let proof = Box::pin(cex_receipt::check(
+            Ok(t) => {
+                if let Some(state) = &mut receipt_state {
+                    let leg = cex_receipt::Source {
                         core,
-                        &req,
-                        &created,
-                        &t,
-                        &gw_from,
-                        &gw_to,
-                        &on_to,
-                        &net_to,
-                        submitted,
-                        expected,
-                        accounts.as_ref(),
-                    ))
-                    .await;
-                    match proof {
-                        Ok(cex_receipt::Evidence::Ordinary) => break t,
-                        Ok(cex_receipt::Evidence::Receipt(receipt)) => {
+                        request: &req,
+                        created: &created,
+                        sender: &gw_from,
+                        recipient: &gw_to,
+                        asset: &on_to,
+                        network: &net_to,
+                        ticket: ticket.as_ref(),
+                    };
+                    match Box::pin(state.inspect(&leg, &t)).await {
+                        Some(cex_receipt::Evidence::Ordinary) => break t,
+                        Some(cex_receipt::Evidence::Receipt(receipt)) => {
                             claimed = Some(receipt);
                             let mut sent = t;
                             sent.status = TransferStatus::Sent;
                             break sent;
                         }
-                        Err(why) if why != reported_proof => {
-                            deps.log(
-                                Level::Info,
-                                "core.credit_proof",
-                                Some(&to.0),
-                                format!("{deal}: {why}"),
-                                None,
-                            )
-                            .await;
-                            reported_proof = why;
-                        }
-                        Err(_) => {}
+                        None => {}
                     }
+                } else if t.tx_hash.is_some() && t.status != TransferStatus::Pending {
+                    break t;
                 }
             }
-            Ok(t) if t.tx_hash.is_some() && t.status != TransferStatus::Pending => break t,
-            Ok(_) => {}
             Err(e) if e.code == ErrorCode::WithdrawRejected => {
                 // Решение 405 (ревью 4, Б2): отклонён после принятия — деньги снова на площадке, резерв части целиком.
                 Box::pin(super::usdt_accepted::unmark(core, deal)).await;
@@ -865,7 +809,7 @@ async fn go(
         )
         .await;
         super::transfer_credit::to_trading(core, &leg, &gw_to, &receipt).await;
-        receipt
+        *receipt
     } else {
         Box::pin(super::transfer_credit::wait_with_units(
             core,

@@ -1,0 +1,30 @@
+[
+  {
+    "id": 18623132,
+    "at": "2026-11-30T15:06:00.802041732Z",
+    "kind": "core.credit_event",
+    "venue": "poloniex",
+    "message": "LAPTOP +999.83608 (Poloniex balances eventType=DEPOSIT): 20261130150356685LAPTOP: ожидалось 999.83608000 — закрытие по событию выключено (transfer.credit_by_event) — ждём опрос"
+  },
+  {
+    "id": 18638672,
+    "at": "2026-11-30T15:14:54.391115328Z",
+    "kind": "core.transfer_sent",
+    "venue": "gate",
+    "message": "20261130150356685LAPTOP 1003.01608000 LAPTOP: gate → poloniex, хеш 0xf286984ecaec3c36a823cd0f32a0a68263285bc4d263afc25d50fef88e6b934e"
+  },
+  {
+    "id": 18638692,
+    "at": "2026-11-30T15:14:54.888941605Z",
+    "kind": "core.transfer_credited",
+    "venue": "poloniex",
+    "message": "20261130150356685LAPTOP 999.83608 LAPTOP: зачислено на poloniex за 656.647 с (статус депозита)"
+  },
+  {
+    "id": 18638719,
+    "at": "2026-11-30T15:14:55.617748238Z",
+    "kind": "venue.order",
+    "venue": "poloniex",
+    "message": "Poloniex LAPTOP_USDT: ордер 650474874237812736 (CANCELED) снят биржей, cancelReason 1003: Due to breach of controls in matching engine"
+  }
+]

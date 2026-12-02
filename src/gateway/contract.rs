@@ -71,6 +71,17 @@ pub struct DepositClaim {
     pub expected: Option<Decimal>,
 }
 
+/// Данные уже принятого вывода для поиска независимого сетевого депозита.
+/// Поля поступления берутся только из приватной записи получателя.
+#[derive(Clone)]
+pub struct DepositSearch {
+    pub tx: String,
+    pub network: String,
+    pub address: String,
+    pub expected: Decimal,
+    pub started: chrono::DateTime<chrono::Utc>,
+}
+
 /// Результат кнопки «Проверить подключение».
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConnectionCheck {
@@ -664,6 +675,16 @@ pub trait Venue: Send + Sync {
     /// Статус депозита по хешу транзакции в сети.
     /// Возвращает: перевод с актуальным статусом. Ошибки: не найден, связь.
     async fn deposit_status(&self, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer>;
+
+    /// Поиск единственной завершённой сетевой записи по адресу, активу, сети,
+    /// сумме и окну времени. Само совпадение не связывает депозит с отправителем.
+    async fn recent_deposits(
+        &self,
+        _asset: &Asset,
+        _search: &DepositSearch,
+    ) -> GatewayResult<Vec<Transfer>> {
+        Ok(Vec::new())
+    }
 
     /// Реальный получатель ведёт привязку ERC-20 лога к конкретному выводу.
     fn needs_deposit_claim(&self, _asset: &Asset) -> bool {

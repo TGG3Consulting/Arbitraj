@@ -163,7 +163,7 @@ async fn process_exit_recovers_free_and_paid_winners_once() {
                 (SELECT COUNT(*) FROM core_state WHERE kind='channel_swap_cost_fact'),
                 (SELECT COUNT(*) FROM core_state WHERE kind=?1)";
                 conn.query_row(rows, [arb::core::channel_cost_recovery::PENDING], |row| {
-                    Ok((row.get::<_, u64>(0)?, row.get::<_, u64>(1)?))
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
                 })
             })
             .await

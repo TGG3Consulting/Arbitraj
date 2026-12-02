@@ -26,7 +26,7 @@ pub const INTERRUPTED: &str = "Сделка прервана перезапус�
 /// Загружает сделки при запуске. Незакрытые — «прервана перезапуском», шаг Halted, уведомление.
 pub async fn load(core: &Core) {
     let deps = &core.inner.deps;
-    let deals = match super::persist::load::<Deal>(&deps.db, KIND).await {
+    let mut deals = match super::persist::load::<Deal>(&deps.db, KIND).await {
         Ok(d) => d,
         Err(e) => {
             deps.log(
@@ -40,13 +40,7 @@ pub async fn load(core: &Core) {
             return;
         }
     };
-    let mut manual_parts = match super::settlement_part_checkpoint::all(&deps.db).await {
-        Ok(rows) => rows,
-        Err(e) => {
-            deps.log(Level::Error, "core.ledger", None, e, None).await;
-            return;
-        }
-    };
+    super::settlement_part_checkpoint::apply_saved(core, &mut deals).await;
     // Ревью 3, Н2: сделки, чья выручка вошла в общий возврат сохранённого носителя: ID → носитель.
     let shared: std::collections::HashMap<String, String> = deals
         .iter()
@@ -56,11 +50,6 @@ pub async fn load(core: &Core) {
         .flat_map(|(x, s)| s.deals.iter().map(move |id| (id.clone(), x.id.clone())))
         .collect();
     for mut d in deals {
-        if let Some(parts) = manual_parts.remove(&d.id) {
-            for part in parts {
-                part.apply(&mut d);
-            }
-        }
         super::cycle_plan::restore_chain(&mut d);
         // Ждущие решения человека остаются ждать (алерты загружает manual.rs).
         if d.is_open()

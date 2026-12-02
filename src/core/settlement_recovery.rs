@@ -85,9 +85,10 @@ pub async fn resume(core: &Core) {
         }
     };
     for path in paths.into_iter().filter(|p| !p.steps_confirmed()) {
-        if !super::engine::lk(&core.inner.deals)
-            .get(&path.plan.deal)
-            .is_some_and(|d| d.plan.get(super::settlement_cycle::FIELD).is_some())
+        if path.accounts.is_none()
+            && !super::engine::lk(&core.inner.deals)
+                .get(&path.plan.deal)
+                .is_some_and(|d| d.plan.get(super::settlement_cycle::FIELD).is_some())
         {
             core.inner.deps.log(Level::Warn, "core.settlement_pending", Some(&path.plan.cex.0),
                 format!("{}: у отдельного архивного поручения отсутствует исходная привязка счетов. Для ручной сверки доступны записи по ID сделки",path.plan.deal),None).await;

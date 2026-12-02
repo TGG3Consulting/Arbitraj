@@ -233,6 +233,19 @@ async fn market(
             return Err(e);
         }
     };
+    Box::pin(apply_fill(core, deal, m, miss, &fill, who)).await
+}
+
+/// Публикует полученную по прежнему client ID выручку только после фиксации номера применения и нового остатка.
+pub(super) async fn apply_fill(
+    core: &Core,
+    mut deal: Deal,
+    m: &Market,
+    mut miss: Miss,
+    fill: &super::settlement_cash::CashFill,
+    who: &str,
+) -> Result<String, String> {
+    let db = &core.inner.deps.db;
     deal.proceeds += fill.credit;
     let rest = (miss.usdc - fill.debit).max(Decimal::ZERO);
     deal.note(format!(

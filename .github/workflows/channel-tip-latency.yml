@@ -24,6 +24,14 @@ jobs:
       - name: Measure both dispatch paths to the first transport POST on every selected channel
         run: >-
           cargo test --release --locked --lib venues::bsc_dex::exec::variant_send::tests:: -- --test-threads=1
+      - name: Publish candidate measurements while the pinned release compiles
+        uses: actions/upload-artifact@v4
+        with:
+          name: channel-tip-dispatch-latency
+          path: |
+            channel-tip-latency.json
+            channel-tip-end-to-end.json
+          if-no-files-found: error
       - uses: actions/checkout@v4
         with:
           ref: 6c5af320666c630cdced83b21662af222de005e5
@@ -39,6 +47,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
+          overwrite: true
           name: channel-tip-dispatch-latency
           path: |
             channel-tip-latency.json

@@ -70,5 +70,5 @@ async fn post(core: &Core, id: String, p: Posting) {
     daily_commit::announce(core, &trip).await;
 }
 #[cfg(test)]
-#[path = "channel_cost_day_tests.rs"]
+#[path = "../../tests/channel_cost_cases/day.rs"]
 mod tests;

@@ -132,7 +132,7 @@ async fn recorded_fixed_transfer_reuses_the_price_of_the_exact_tip_receipt() {
     use alloy_primitives::U256;
     let (_, mut card, mut c) = fixture();
     let raw: serde_json::Value =
-        serde_json::from_str(include_str!("../../tests/data/bsc_fixed_tip_receipt.json")).unwrap();
+        serde_json::from_str(include_str!("../data/bsc_fixed_tip_receipt.json")).unwrap();
     let r: Receipt = serde_json::from_value(raw["receipt"].clone()).unwrap();
     c.hash = r.transaction_hash.unwrap();
     c.gas = r.gas_bnb().unwrap();

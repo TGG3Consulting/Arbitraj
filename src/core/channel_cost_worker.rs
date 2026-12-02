@@ -198,5 +198,5 @@ pub(in crate::core) fn start(core: &Core) {
 }
 
 #[cfg(test)]
-#[path = "channel_cost_tests.rs"]
+#[path = "../../tests/channel_cost_cases/post.rs"]
 mod tests;

@@ -244,7 +244,10 @@ async fn loopback_channel_signature_and_latency() {
                     let payments: BTreeMap<_, _> = ready
                         .iter()
                         .filter_map(|r| {
-                            send::matrix_plan::quote(&ctx, r, budget, cap, 90_000)
+                            let (table, to) = ctx
+                                .settings
+                                .channel_payment(&Scope::Channel(r.ch.id.into()))?;
+                            send::matrix_plan::quote(&table, to, budget, cap, 90_000)
                                 .map(|p| (r.ch.id, p))
                         })
                         .collect();

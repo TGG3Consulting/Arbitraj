@@ -1,3 +1,6 @@
+//! Подготовка и параллельная подпись атомарных выплат каналам одного свопа.
+//! Вызывается из exec/txs.rs после допуска. Использует проверенный V6, снимок
+//! матрицы и курса, имеющийся баланс, подписант кошелька и журнал tip_variants.
 use std::collections::BTreeMap;
 
 use alloy::signers::local::PrivateKeySigner;
@@ -35,6 +38,8 @@ pub(super) struct Plan {
 }
 
 impl Plan {
+    /// Freezes each eligible channel payment within the wallet and admission budgets.
+    /// Returns None when every selected channel should send the bare swap.
     pub fn prepare(
         ctx: &Ctx,
         ready: &[Ready],
@@ -74,7 +79,8 @@ impl Plan {
             if gas.checked_add(extra).is_none() {
                 continue;
             }
-            let Some(payment) = send::matrix_plan::quote(ctx, channel, budget, cap, extra) else {
+            let Some(payment) = send::matrix_plan::quote(&policy, recipient, budget, cap, extra)
+            else {
                 continue;
             };
             let Some(cost) = cap
@@ -83,7 +89,7 @@ impl Plan {
             else {
                 continue;
             };
-            if cost <= spare && payment.recipient == recipient {
+            if cost <= spare {
                 policies.insert(channel.ch.id, policy);
                 payments.insert(channel.ch.id, payment);
                 extra_wei = extra_wei.max(cost);
@@ -100,6 +106,8 @@ impl Plan {
         })
     }
 
+    /// Sends one nonce across ready channels and returns the manifest needed to recover a winner.
+    /// Definite wire rejections release the nonce claim; uncertain results stay on the tracker.
     #[allow(clippy::too_many_arguments)]
     pub async fn dispatch(
         &self,

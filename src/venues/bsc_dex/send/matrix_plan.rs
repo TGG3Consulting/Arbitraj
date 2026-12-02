@@ -1,8 +1,7 @@
 //! Price one mutually exclusive atomic payment against the admitted swap.
-use super::super::{ctx::Ctx, num};
-use super::ready::Ready;
+use super::super::num;
 use crate::gateway::tip_budget::ProfitBudget;
-use crate::settings::{scope::Scope, tip_matrix::Matrix};
+use crate::settings::tip_matrix::Matrix;
 use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 use std::time::Instant;
@@ -15,20 +14,6 @@ pub struct Payment {
     pub max_cost_usdt: Decimal,
 }
 
-pub fn quote(
-    ctx: &Ctx,
-    ready: &Ready,
-    budget: ProfitBudget,
-    gas_price_cap: U256,
-    extra_gas: u64,
-) -> Option<Payment> {
-    if !ready.ch.tips || Instant::now() >= budget.expires {
-        return None;
-    }
-    let at = Scope::Channel(ready.ch.id.into());
-    let (table, recipient) = ctx.settings.channel_payment(&at)?;
-    calculate(&table, recipient, budget, gas_price_cap, extra_gas)
-}
 /// Whole wei purchasable within a USDT bound. Integer division always rounds down.
 fn affordable_wei(usdt: Decimal, rate: Decimal) -> Option<U256> {
     if usdt < Decimal::ZERO || rate <= Decimal::ZERO {
@@ -45,13 +30,18 @@ fn affordable_wei(usdt: Decimal, rate: Decimal) -> Option<U256> {
     }
 }
 
-fn calculate(
+/// Price the exact matrix snapshot and payee frozen by the sender. An expired
+/// budget, missing usable FX, insufficient net profit or impossible amount yields None.
+pub fn quote(
     table: &Matrix,
     recipient: Address,
     budget: ProfitBudget,
     price: U256,
     gas: u64,
 ) -> Option<Payment> {
+    if Instant::now() >= budget.expires {
+        return None;
+    }
     let rate = budget.native_usdt.filter(|v| *v > Decimal::ZERO)?;
     if recipient == Address::ZERO || gas == 0 || price.is_zero() {
         return None;
@@ -105,18 +95,18 @@ mod tests {
             expires: Instant::now() + std::time::Duration::from_secs(1),
         };
         let price = U256::from(1_000_000_000_u64);
-        let pay = calculate(&matrix, addr, budget, price, 10_000).unwrap();
+        let pay = quote(&matrix, addr, budget, price, 10_000).unwrap();
         assert_eq!(pay.amount_wei, U256::from(200_000_000_000_000_u64));
         assert_eq!(pay.max_cost_usdt, Decimal::new(21, 2));
         // Only the maximum debit needs quoted depth, even though the profit is 10 USDT.
         budget.rate_capacity_usdt = Some(Decimal::new(21, 2));
-        assert!(calculate(&matrix, addr, budget, price, 10_000).is_some());
+        assert!(quote(&matrix, addr, budget, price, 10_000).is_some());
         budget.rate_capacity_usdt = Some(Decimal::new(20, 2));
-        assert!(calculate(&matrix, addr, budget, price, 10_000).is_none());
+        assert!(quote(&matrix, addr, budget, price, 10_000).is_none());
         budget.rate_capacity_usdt = None;
         budget.min_usdt += Decimal::new(1, 5);
-        assert!(calculate(&matrix, addr, budget, price, 10_000).is_none());
+        assert!(quote(&matrix, addr, budget, price, 10_000).is_none());
         budget.native_usdt = None;
-        assert!(calculate(&matrix, addr, budget, price, 10_000).is_none());
+        assert!(quote(&matrix, addr, budget, price, 10_000).is_none());
     }
 }

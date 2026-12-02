@@ -133,6 +133,29 @@ async fn imo_alternative_close_requires_durable_ioc_to_be_applied() {
             .await
             .is_ok()
     );
+    // Старый формат ключа без рынка: даже исходный подписанный client ID нельзя молча закрыть альтернативной кнопкой.
+    let legacy = serde_json::to_string(&("order", &id, &m.cex, Side::Sell)).unwrap();
+    let req = ioc(m, "139.61", "0", "0").trade.request;
+    intent::scope(
+        db,
+        &legacy,
+        intent::Request::Order(Box::new(req)),
+        intent::before_send(&lookup),
+    )
+    .await
+    .unwrap();
+    miss.applied_n = 0;
+    assert!(
+        guard_alternative(&core, m, base, &miss, &What::Keep)
+            .await
+            .unwrap_err()
+            .contains("без сохранённого рынка")
+    );
+    assert!(
+        super::super::settlement_effect::previous_order(db, m, &id, &m.cex, Side::Sell)
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]

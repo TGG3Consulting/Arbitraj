@@ -192,6 +192,21 @@ fn error(text: impl Into<String>) -> GatewayError {
     GatewayError::new(ErrorCode::Internal, None, text)
 }
 
+/// Оба формата ID за одно чтение. Архивная запись без рынка имеет приоритет: автомат не может доказать её пару.
+pub(crate) async fn scoped_order(
+    db: &Db,
+    market_key: String,
+    legacy_key: String,
+) -> Result<Option<(bool, Entry)>, String> {
+    let row = db.ledger().read(move |c| {
+        c.query_row("SELECT id=?2,body FROM core_state WHERE kind IN (?3,?4) AND id IN (?1,?2) ORDER BY id=?2 DESC LIMIT 1",
+            params![market_key,legacy_key,KIND,LEGACY], |r| Ok((r.get::<_,bool>(0)?,r.get::<_,String>(1)?)) ).optional()
+    }).await.map_err(|e|e.to_string())?;
+    row.map(|(legacy, body)| Entry::from_raw(body).map(|entry| (legacy, entry)))
+        .transpose()
+        .map_err(|e| e.to_string())
+}
+
 /// Загружает результат/ссылку для восстановления после остановки, не отправляя запрос на площадку.
 pub async fn load(db: &Db, key: &str) -> Result<Option<Entry>, String> {
     let id = key.to_owned();

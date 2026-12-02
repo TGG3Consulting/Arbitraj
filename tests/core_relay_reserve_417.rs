@@ -248,9 +248,11 @@ async fn profitable_here_sells_here_without_search() {
     let src = std::fs::read_to_string("src/core/relay.rs").unwrap();
     let first = src.find("relay_reserve::here_first(").unwrap();
     for what in [
-        "targets_why(core, &deal)",
+        "super::recovery_route::assets(core, &deal)",
+        "targets_for(core, &deal, &asset)",
         "relay_value::value_parts(",
         "transfers::send_trade(",
+        "transfers::send_route(",
     ] {
         let at = src.find(what).unwrap_or_else(|| panic!("нет {what}"));
         assert!(first < at, "{what} раньше правила 1");

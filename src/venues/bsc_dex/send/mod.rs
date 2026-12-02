@@ -36,6 +36,7 @@ pub mod drop_wait;
 pub mod flashblock;
 pub mod gas_mode;
 pub mod jetbuilder;
+pub mod matrix_plan;
 pub mod mev_guard;
 pub mod nodereal;
 pub mod nodereal_api;
@@ -51,6 +52,7 @@ pub mod settle;
 pub mod stats;
 pub mod tip_gas;
 pub mod tip_mode;
+pub mod tip_variants;
 pub mod track;
 pub mod track_l1;
 pub mod track_look;
@@ -141,7 +143,13 @@ struct ChannelAttempt {
     id: &'static str,
     method: SendMethod,
     started_at: Option<chrono::DateTime<chrono::Utc>>,
+    variant_payload: Option<Bytes>,
     result: GatewayResult<()>,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(crate) static MEASURE_POSTS: std::sync::Mutex<Vec<(&'static str,chrono::DateTime<chrono::Utc>)>>;
 }
 
 async fn attempt(
@@ -153,9 +161,14 @@ async fn attempt(
 ) -> ChannelAttempt {
     let mut started_at = None;
     let result = r.send(ctx, txs, max_block, terms, &mut started_at).await;
+    #[cfg(test)]
+    if let Some(t) = started_at {
+        let _ = MEASURE_POSTS.try_with(|times| times.lock().unwrap().push((r.ch.id, t)));
+    }
     ChannelAttempt {
         id: r.ch.id,
         method: r.method,
+        variant_payload: None,
         started_at,
         result,
     }
@@ -188,6 +201,61 @@ pub async fn dispatch(
     let mut all = vec![tx.clone()];
     all.extend(tip_tx.cloned());
     classify(ctx, stats, join_all(jobs).await, &all, max_block).await
+}
+
+/// Publishes each channel's selected variant as soon as that channel is ready.
+/// All variants spend one nonce. Preparation includes durable registration
+/// before returning a paid payload; a local failure selects the signed bare swap.
+pub async fn dispatch_variants<'a, T, F, P>(
+    ctx: &Ctx,
+    stats: &Stats,
+    ready: &'a [Ready],
+    base: &Bytes,
+    max_block: u64,
+    terms: Terms<'_>,
+    prepare: P,
+) -> GatewayResult<(Dispatched, Vec<T>)>
+where
+    F: std::future::Future<Output = Option<(Bytes, T)>> + Send,
+    P: Fn(&'a Ready) -> F + Sync,
+    T: Send,
+{
+    sequencer_cond::warn_multi(ctx, ready, terms);
+    let jobs = ready.iter().map(|channel| {
+        let prepared = prepare(channel);
+        async move {
+            let (payload, evidence) = match prepared.await {
+                Some((bytes, proof)) => (bytes, Some(proof)),
+                None => (base.clone(), None),
+            };
+            let mut result = attempt(
+                ctx,
+                channel,
+                std::slice::from_ref(&payload),
+                max_block,
+                terms,
+            )
+            .await;
+            result.variant_payload = Some(payload);
+            (result, evidence)
+        }
+    });
+    let mut attempts = Vec::with_capacity(ready.len());
+    let mut evidence = Vec::new();
+    let mut submitted = Vec::new();
+    for (result, proof) in join_all(jobs).await {
+        if let Some(proof) = proof {
+            evidence.push(proof);
+        }
+        if let Some(raw) = &result.variant_payload
+            && !submitted.contains(raw)
+        {
+            submitted.push(raw.clone());
+        }
+        attempts.push(result);
+    }
+    let classified = classify(ctx, stats, attempts, &submitted, max_block).await?;
+    Ok((classified, evidence))
 }
 
 /// Отправляет весь бандл из нескольких транзакций (решение 84) во все выбранные каналы параллельно. Все каналы должны
@@ -262,6 +330,7 @@ async fn classify(
         id,
         method,
         started_at,
+        variant_payload,
         result,
     } in results
     {
@@ -283,7 +352,14 @@ async fn classify(
                     "send.channel_rejected",
                     format!(
                         "{}; HTTP: {}{}",
-                        reject_log::line(ctx, id, &e, txs, method, max_block),
+                        reject_log::line(
+                            ctx,
+                            id,
+                            &e,
+                            variant_payload.as_ref().map_or(txs, std::slice::from_ref),
+                            method,
+                            max_block
+                        ),
                         started_at.map_or_else(
                             || "не начат".to_owned(),
                             |t| format!(

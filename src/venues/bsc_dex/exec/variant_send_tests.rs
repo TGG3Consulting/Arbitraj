@@ -1,0 +1,339 @@
+//! Measured from signing of the common swap to the production HTTP-start marker.
+//! Every request is decoded by a local receiver. No RPC or live builder is used.
+use super::*;
+use crate::{
+    core::types::{Asset, Side, TradeRequest, WalletQueueState},
+    gateway::tip_budget::{self, ProfitBudget},
+    secrets::crypto::KdfParams,
+    settings::scope::Scope,
+    venues::bsc_dex::{exec::swap_ctx::SwapCtx, settings_epoch, wallet::queue_store},
+};
+use alloy::consensus::{Transaction, TxEnvelope};
+use alloy::eips::eip2718::Decodable2718;
+use axum::{Json, Router, extract::State, routing::post};
+use chrono::Utc;
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use zeroize::Zeroizing;
+
+type Received = Arc<Mutex<Vec<TxEnvelope>>>;
+
+async fn receive(State(seen): State<Received>, Json(body): Json<Value>) -> Json<Value> {
+    let raw = ["/params/0/txs/0", "/params/txs/0", "/params/0"]
+        .into_iter()
+        .find_map(|p| body.pointer(p).and_then(Value::as_str))
+        .unwrap();
+    let wire = alloy_primitives::hex::decode(raw.trim_start_matches("0x")).unwrap();
+    let tx = TxEnvelope::decode_2718(&mut wire.as_slice()).unwrap();
+    let hash = *tx.tx_hash();
+    seen.lock().unwrap().push(tx);
+    Json(json!({"jsonrpc":"2.0","id":1,"result":hash}))
+}
+
+async fn set(ctx: &Ctx, scope: Scope, key: &str, val: Value) {
+    ctx.settings
+        .set(key, scope, Some(val), "local-loopback")
+        .await
+        .unwrap();
+}
+
+const KDF: KdfParams = KdfParams {
+    memory_kib: 64,
+    iterations: 1,
+    parallelism: 1,
+};
+async fn setup() -> (Ctx, Vec<Ready>, Vec<Received>) {
+    let ctx = settings_epoch::tests::ctx("tip-transport")
+        .await
+        .with_account("bench");
+    ctx.settings
+        .accounts()
+        .add(
+            "bench",
+            "bench",
+            "wallet.bench.key",
+            "bsc_dex:bench",
+            "test",
+        )
+        .await
+        .unwrap();
+    ctx.vault
+        .create(Zeroizing::new("local-fixture".into()), KDF)
+        .await
+        .unwrap();
+    set(
+        &ctx,
+        Scope::Venue("bsc_dex".into()),
+        "dex.evm_chain_id",
+        json!(56),
+    )
+    .await;
+    for (name, n) in [
+        ("http.timeout_ms", 5000),
+        ("http.body_idle_ms", 5000),
+        ("http.total_ms", 10000),
+        ("http.max_body_bytes", 1000000),
+    ] {
+        set(&ctx, Scope::Global, name, json!(n)).await;
+    }
+    let mut ready = vec![];
+    let mut witnesses = vec![];
+    for (i, ch) in send::channels::ALL
+        .iter()
+        .copied()
+        .filter(|c| c.tips || c.id == "blockrazor")
+        .enumerate()
+    {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen: Received = Default::default();
+        let router = Router::new()
+            .route("/", post(receive))
+            .with_state(seen.clone());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let scope = Scope::Channel(ch.id.into());
+        if let Some(secret) = ch.secret() {
+            ctx.vault
+                .change(
+                    Zeroizing::new("local-fixture".into()),
+                    &secret,
+                    Some(Zeroizing::new("test-channel".into())),
+                    KDF,
+                )
+                .await
+                .unwrap();
+        }
+        for (name, v) in [
+            ("channel.enabled", json!(true)),
+            ("channel.url", json!(url)),
+            (
+                "channel.method",
+                json!(if ch.bundle.is_some() {
+                    "bundle"
+                } else {
+                    "single"
+                }),
+            ),
+            ("channel.min_gas_price_gwei", json!("1")),
+        ] {
+            set(&ctx, scope.clone(), name, v).await;
+        }
+        if ch.tips {
+            let addr = Address::repeat_byte((i + 1) as u8);
+            for (name, v) in [
+                ("channel.tip_address", json!(addr)),
+                (
+                    "channel.tip_matrix",
+                    json!([{"from":"0","to":null,"pct":(i+1).to_string()}]),
+                ),
+                ("channel.tip_matrix_enabled", json!(true)),
+            ] {
+                set(&ctx, scope.clone(), name, v).await;
+            }
+        }
+        ready.push(send::ready::prepare(&ctx, ch).unwrap());
+        witnesses.push(seen);
+    }
+    (ctx, ready, witnesses)
+}
+
+fn recorded_call() -> (Address, Bytes) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/executor_v5_bsc_live_2026-11-23/raw_rpc.json");
+    let journal: Vec<Value> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let call = &journal
+        .iter()
+        .find(|row| row["method"] == "eth_simulateV1")
+        .unwrap()["params"][0]["blockStateCalls"][0]["calls"][0];
+    (
+        call["to"].as_str().unwrap().parse().unwrap(),
+        call["input"].as_str().unwrap().parse().unwrap(),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn loopback_channel_signature_and_latency() {
+    let (ctx, ready, witnesses) = setup().await;
+    let (executor, data) = recorded_call();
+    let key: PrivateKeySigner = "4646464646464646464646464646464646464646464646464646464646464646"
+        .parse()
+        .unwrap();
+    let from = key.address();
+    let parse = SwapCtx {
+        wallet: Some(from),
+        ..Default::default()
+    };
+    let mut req = TradeRequest {
+        venue: ctx.venue(),
+        asset: Asset {
+            chain: None,
+            ticker: "fixture".into(),
+            contract: Some(executor),
+        },
+        side: Side::Sell,
+        qty: Decimal::ONE,
+        worst_price: Decimal::ONE,
+        deal_id: String::new(),
+        route: None,
+        exit_position: false,
+        remeasure: None,
+    };
+    let stats = Stats::default();
+    let cap = U256::from(1_000_000_000u64);
+    let price = TxPrice::Legacy(cap);
+    let budget = ProfitBudget {
+        profit_usdt: Decimal::from(15),
+        min_usdt: Decimal::ONE,
+        native_usdt: Some(Decimal::from(600)),
+        expires: Instant::now() + Duration::from_secs(120),
+    };
+    let rounds = if std::env::var_os("TIP_TIMING_ARTIFACT").is_some() {
+        100
+    } else {
+        2
+    };
+    let mut samples: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
+    for i in 0..2 * rounds + 1 {
+        let slow = i == rounds * 2;
+        // Alternate baseline and candidate; identical inputs and writers on the same runner.
+        let matrix = i % 2 == 1 || slow;
+        let nonce = 1000 + i as u64;
+        req.deal_id = format!("loopback-{nonce}");
+        let start = Utc::now();
+        let signed = price
+            .sign(
+                &ctx,
+                &key,
+                "bench",
+                56,
+                nonce,
+                300_000,
+                (TxKind::Call(executor), U256::ZERO, data.clone()),
+            )
+            .unwrap();
+        let mut expected = BTreeMap::new();
+        let times = send::MEASURE_POSTS
+            .scope(Mutex::default(), async {
+                if matrix {
+                    let payments: BTreeMap<_, _> = ready
+                        .iter()
+                        .filter_map(|r| {
+                            send::matrix_plan::quote(&ctx, r, budget, cap, 90_000)
+                                .map(|p| (r.ch.id, p))
+                        })
+                        .collect();
+                    assert_eq!(payments.len(), ready.len() - 1);
+                    expected = payments.clone();
+                    let plan = Plan {
+                        executor,
+                        payments,
+                        extra_wei: U256::ZERO,
+                        slow: slow.then_some("jetbuilder"),
+                    };
+                    let reserve = WalletQueueState::Halted {
+                        reason: "Signed swap".into(),
+                        nonce: Some(nonce),
+                        hash: Some(signed.hash),
+                        since: Utc::now(),
+                    };
+                    queue_store::save_checked(&ctx, &reserve).await.unwrap();
+                    let run = plan.dispatch(
+                        &ctx,
+                        &stats,
+                        &ready,
+                        &signed.raw,
+                        1,
+                        Terms::default(),
+                        &key,
+                        56,
+                        nonce,
+                        300_000,
+                        U256::ZERO,
+                        &data,
+                        price,
+                        signed.hash,
+                        from,
+                    );
+                    let (d, manifest) = tip_budget::scope(
+                        Some(budget),
+                        tip_variants::with_trade(&req, &parse, run),
+                    )
+                    .await
+                    .unwrap();
+                    assert_eq!(manifest.unwrap().variants.len(), ready.len() - 1);
+                    assert_eq!(d.accepted.len(), ready.len());
+                } else {
+                    let d = send::dispatch(
+                        &ctx,
+                        &stats,
+                        &ready,
+                        &signed.raw,
+                        None,
+                        1,
+                        Terms::default(),
+                    )
+                    .await
+                    .unwrap();
+                    assert_eq!(d.accepted.len(), ready.len());
+                }
+                send::MEASURE_POSTS.with(|times| times.lock().unwrap().clone())
+            })
+            .await;
+        assert_eq!(times.len(), ready.len());
+        for (channel, t) in times {
+            let us = (t - start).num_microseconds().unwrap();
+            let mode = if slow {
+                "delayed"
+            } else if matrix {
+                "matrix"
+            } else {
+                "baseline"
+            };
+            samples.entry((mode, channel)).or_default().push(us);
+        }
+        for (r, seen) in ready.iter().zip(&witnesses) {
+            let mut seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 1);
+            let tx = seen.pop().unwrap();
+            assert_eq!(tx.chain_id(), Some(56));
+            assert_eq!(tx.to(), Some(executor));
+            assert_eq!(tx.nonce(), nonce);
+            if let Some(p) = expected.get(r.ch.id) {
+                let wrapper = executeWithTipCall::abi_decode(tx.input()).unwrap();
+                assert_eq!(wrapper.swapCall, data);
+                assert_eq!(
+                    (wrapper.recipient, wrapper.tipWei, tx.value()),
+                    (p.recipient, p.amount_wei, p.amount_wei)
+                );
+                assert_ne!(*tx.tx_hash(), signed.hash);
+            } else {
+                assert_eq!(*tx.tx_hash(), signed.hash);
+                assert_eq!(tx.input(), &data);
+            }
+        }
+    }
+    let slow = samples[&("delayed", "jetbuilder")][0];
+    for r in &ready {
+        if r.ch.id != "jetbuilder" {
+            assert!(
+                samples[&("delayed", r.ch.id)][0] < slow,
+                "{} waited for delayed signer",
+                r.ch.id
+            );
+        }
+    }
+    let mut report = Vec::new();
+    for ((mode, channel), mut v) in samples {
+        v.sort_unstable();
+        let pct = |p: usize| v[(v.len() * p).div_ceil(100) - 1];
+        report.push(json!({"mode":mode,"channel":channel,"samples":v.len(),"p50_us":pct(50),"p95_us":pct(95),"max_us":v.last()}));
+    }
+    if let Some(path) = std::env::var_os("TIP_TIMING_ARTIFACT") {
+        std::fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+    }
+}

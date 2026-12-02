@@ -65,6 +65,16 @@ pub fn add_native_reserve(ctx: &Ctx, value: U256, need: U256) -> GatewayResult<U
 /// Монеты газа кошелька хватает на транзакцию. Принимает: окружение, кошелёк, нужно wei (need_wei). Ошибки:
 /// InsufficientBalance (не хватает), BadResponse (число), узел.
 pub async fn ensure(ctx: &Ctx, wallet: Address, need: U256) -> GatewayResult<()> {
+    checked_balance(ctx, wallet, need).await.map(|_| ())
+}
+
+/// The existing balance read also bounds optional tip variants. A channel
+/// that cannot be funded can still send the already funded bare swap.
+pub(super) async fn checked_balance(
+    ctx: &Ctx,
+    wallet: Address,
+    need: U256,
+) -> GatewayResult<Decimal> {
     let ticker = super::super::gas_ticker::sent(ctx)?;
     let need_bnb = num::to_decimal(need, num::BNB_DECIMALS).ok_or_else(|| {
         ctx.err(
@@ -82,5 +92,5 @@ pub async fn ensure(ctx: &Ctx, wallet: Address, need: U256) -> GatewayResult<()>
         );
         return Err(ctx.err(ErrorCode::InsufficientBalance, why));
     }
-    Ok(())
+    Ok(have)
 }

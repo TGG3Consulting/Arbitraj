@@ -214,7 +214,7 @@ async fn send_with_gas(
     } else {
         U256::ZERO
     };
-    let signed = sign(nonce, gas, (to, value, data))?;
+    let signed = sign(nonce, gas, (to, value, data.clone()))?;
     let mut tip_cost = None;
     let tip = match send::tip(&ready).filter(|_| with_tip) {
         Some((tip_to, amount)) => {
@@ -229,15 +229,33 @@ async fn send_with_gas(
     // решение 435: по потолку цены (EIP-1559 — gas_limit × maxFeePerGas).
     let need = super::gas_fund::need_wei(value, price.cap(), gas, tip_cost);
     let need = super::gas_fund::add_native_reserve(ctx, value, need.saturating_add(extra))?;
-    super::gas_fund::ensure(ctx, from, need).await?;
+    let have = super::gas_fund::checked_balance(ctx, from, need).await?;
+    let plan = if with_tip && tip.is_none() && oracle.is_none() {
+        num::to_units(have, num::BNB_DECIMALS).and_then(|balance| {
+            super::variant_send::Plan::prepare(
+                ctx,
+                &ready,
+                to,
+                &data,
+                gas,
+                price.cap(),
+                balance.checked_sub(need)?,
+            )
+        })
+    } else {
+        None
+    };
+    let extra_payment = plan.as_ref().map_or(U256::ZERO, |p| p.extra_wei);
+    let need = need.saturating_add(extra_payment);
     let head = env.heads.fresh(ctx)?;
     // Решение 436 (А): время головы для условия секвенсора Arbitrum — до отправки (решение 398); каналов с окном
     // channel.cond_time_window_s нет — None, узел не спрашивается.
     let head_time = send::sequencer_cond::head_time(ctx, &env.heads, &ready).await?;
     let reserved = crate::gateway::settlement_intent::active();
     if reserved {
-        let fee_only =
-            super::gas_fund::need_wei(U256::ZERO, price.cap(), gas, tip_cost).saturating_add(extra);
+        let fee_only = super::gas_fund::need_wei(U256::ZERO, price.cap(), gas, tip_cost)
+            .saturating_add(extra)
+            .saturating_add(extra_payment);
         let rfq = super::super::hashflow::marker(ctx, signed.hash, nonce, &ready, need, fee_only)?;
         let other = rfq.is_none();
         let hanji = super::super::hanji::execute::marker(ctx, signed.hash, nonce, &ready, need)?;
@@ -262,24 +280,49 @@ async fn send_with_gas(
             super::super::hashflow::reserve(ctx, slot, &marker).await?;
         }
     }
-    let dispatch = send::dispatch(
-        ctx,
-        &env.stats,
-        &ready,
-        &signed.raw,
-        tip.as_ref().map(|t| &t.0.raw),
-        head.number + cfg.bundle_max,
-        Terms { head_time, known },
-    );
-    let d = if super::solidly_direct::SENDING.try_with(|_| ()).is_ok()
-        && !crate::gateway::settlement_intent::active()
+    let terms = Terms { head_time, known };
+    let max_block = head.number + cfg.bundle_max;
+    let outgoing = async {
+        if let Some(plan) = &plan {
+            return plan
+                .dispatch(
+                    ctx,
+                    &env.stats,
+                    &ready,
+                    &signed.raw,
+                    max_block,
+                    terms,
+                    &key,
+                    chain,
+                    nonce,
+                    gas,
+                    value,
+                    &data,
+                    price,
+                    signed.hash,
+                    from,
+                )
+                .await;
+        }
+        send::dispatch(
+            ctx,
+            &env.stats,
+            &ready,
+            &signed.raw,
+            tip.as_ref().map(|t| &t.0.raw),
+            max_block,
+            terms,
+        )
+        .await
+        .map(|d| (d, None))
+    };
+    let (d, manifest) = if !reserved
+        && (plan.is_some() || super::solidly_direct::SENDING.try_with(|_| ()).is_ok())
     {
-        super::solidly_direct::dispatch(ctx, slot, signed.hash, nonce, dispatch).await?
+        super::solidly_direct::dispatch(ctx, slot, signed.hash, nonce, outgoing).await?
     } else {
-        match dispatch.await {
+        match outgoing.await {
             Ok(d) => d,
-            // Денежный шаг: резерв (остановка очереди) стоит до отправки; все каналы отказали и узел транзакцию не
-            // знает (send/absent.rs) — точно не ушла: резерв снимается (exec/settlement_unsent.rs).
             Err(e) if reserved && e.code == ErrorCode::ChannelRejected => {
                 let queue = slot.hold().queue_ref();
                 super::settlement_unsent::release(ctx, &queue, signed.hash, &e.message).await;
@@ -302,6 +345,7 @@ async fn send_with_gas(
         ready,
         cfg,
         hash: signed.hash,
+        variants: manifest.clone(),
         nonce,
         from,
         price,
@@ -332,6 +376,7 @@ async fn send_with_gas(
     let hold_out = hold.clone();
     // Слежение за транзакцией — тем же классом срочности, что и отправка (gateway/urgency.rs: задача tokio класс не наследует).
     let class = priority::current();
+    let check_manifest = manifest.clone();
     let job = tokio::spawn(priority::scope(class, async move {
         let a = After {
             ctx: &task_ctx,
@@ -345,7 +390,13 @@ async fn send_with_gas(
         // Паника внутри слежения — очередь остановлена здесь же, удержанием задачи (send/settle.rs guarded): даже если
         // вызывающий уже прерван, следующая транзакция поверх не уйдёт.
         settle::guarded(&a, &hold, async {
-            let t = track::resolve(watch).await;
+            let mut t = track::resolve(watch).await;
+            if let (Some(m), Some(r)) = (&check_manifest, &t.receipt) {
+                let mut fact = super::chain_tx::chain_tx(hash, nonce, vec![], method, &t, None);
+                if let Err(why) = m.apply(r, &mut fact) {
+                    t = Tracked::bare(TxOutcome::Pending, Some(why));
+                }
+            }
             drop(keep);
             settle::settle(&a, &hold, &t).await;
             t
@@ -375,9 +426,19 @@ async fn send_with_gas(
             .with_tx(chain)
             .pending(seed));
     }
+    if let (Some(m), Some(r)) = (&manifest, &t.receipt) {
+        // The same receipt was verified before the wallet queue was released.
+        m.apply(r, &mut chain)
+            .map_err(|why| ctx.err(ErrorCode::OutcomeUnknown, why))?;
+    }
+    let chain = if manifest.is_some() {
+        chain
+    } else {
+        super::chain_tx::tip_gas(ctx, chain, tip_bnb).await
+    };
     Ok(Done {
         // Чаевые в блоке — газ их перевода по квитанции (chain_tx.rs tip_gas), в затраты сделки (core/deal_gas.rs).
-        chain: super::chain_tx::tip_gas(ctx, chain).await,
+        chain,
         receipt: t.receipt,
         cancel: t.cancel,
         tip_bnb,

@@ -838,6 +838,7 @@ https://www.geckoterminal.com — гайд https://brand.coingecko.com/resources
 | channel.method | `single` — одиночная / `bundle` — бандл из одной транзакции без разрешения на откат (решение 43) | выбор |
 | channel.min_gas_price_gwei | Минимальная цена газа канала; ниже — в канал не отправляется (решение 44). У канала sequencer (Секвенсор Arbitrum) не читается — минимум с узла (dex.arb_gas_info, решение 436) | gwei |
 | dex.executor_deploy_version | Версия следующего развёртывания на указанной площадке DEX. Пусто или v5 — прежняя сборка. v6 — исполнитель с атомарными чаевыми, только после отдельной приёмки V6 на пулах данной сети. Адрес действующего исполнителя задаётся у кошелька. |
+| channel.tip_address | Матричные чаевые bloXroute на BSC используют официальный динамический контракт 0x6374Ca2da5646C73Eb444aB99780495d61035f9b. Для NodeReal Builder и NodeReal API в руководстве указан 0x216dfead2298B9044847073206B0671a360E67b7. Старый 0xffff…fffe исключён из матричных платежей NodeReal. [bloXroute](https://docs.bloxroute.com/bsc/submit-bundles/bundle-mechanics-and-fees) · [NodeReal](https://docs.nodereal.io/docs/send-bundle) |
 | channel.tip_matrix_enabled | Разрешить расчёт по сохранённой матрице этого канала. Переключатель сохраняет строки при выключении. | да/нет |
 | channel.tip_matrix | Лесенка по ожидаемой чистой прибыли в USDT до чаевых и газа их перевода. Каждая строка содержит нижнюю границу, верхнюю границу и процент. | USDT, % |
 | channel.tip_enabled | Чаевые билдеру включены | да/нет |

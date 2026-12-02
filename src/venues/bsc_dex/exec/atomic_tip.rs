@@ -5,7 +5,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use alloy::sol_types::SolCall;
-use alloy_primitives::{Address, Bytes, TxKind};
+use alloy_primitives::{address, b256, keccak256, Address, B256, Bytes, TxKind, U64};
 use serde_json::json;
 
 use super::executor::{abi::ArbExecutor, code::Version, onchain};
@@ -13,16 +13,43 @@ use super::super::{ctx::Ctx, node::rpc, send::channels};
 use crate::settings::scope::Scope;
 
 type AttestedRecipients = HashMap<(&'static str, u64, Address), Instant>;
-static EOAS: LazyLock<Mutex<AttestedRecipients>> = LazyLock::new(Mutex::default);
-const TTL: Duration = Duration::from_secs(60);
+static RECIPIENTS: LazyLock<Mutex<AttestedRecipients>> = LazyLock::new(Mutex::default);
+const BLOXROUTE: Address = address!("6374ca2da5646c73eb444ab99780495d61035f9b");
+const PROXY_HASH: B256 = b256!("864cc9ad53b338b82da1f7cab85ab0b3d5c8861acb422b6fec63cf36234f36a6");
+const IMPL_SLOT: B256 = b256!("360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc");
+const IMPL: Address = address!("a3b676e8a8cfb13c606b3e781524e20f99e43575");
+const IMPL_HASH: B256 = b256!("e3a7ddd1eab08fd2547a44bc609b454f125f546a0ef35c3de50aac26a4211fc2");
+const OLD_NODEREAL: Address = address!("fffffffffffffffffffffffffffffffffffffffe");
+
+/// Only matrix payments use the provider's currently documented mechanism.
+pub(super) fn destination(channel: &str, recipient: Address) -> bool {
+    match channel {
+        "bloxroute_cloud" => recipient == BLOXROUTE,
+        "nodereal" | "nodereal_api" => recipient != OLD_NODEREAL && recipient != BLOXROUTE,
+        _ => recipient != BLOXROUTE,
+    }
+}
+
+fn freshness(ctx: &Ctx) -> Option<Duration> {
+    ctx.int("dex.quoter_check_s").ok().filter(|s| *s > 0).map(Duration::from_secs)
+}
+async fn recipient_at(ctx:&Ctx, chain:u64, address:Address, block:U64) -> bool {
+    let Ok(bytes) = rpc::call::<Bytes>(ctx,"eth_getCode",json!([address,block])).await else { return false; };
+    if address != BLOXROUTE { return bytes.is_empty(); }
+    if chain != 56 || keccak256(&bytes) != PROXY_HASH { return false; }
+    let Ok(word) = rpc::call::<B256>(ctx,"eth_getStorageAt",json!([address,IMPL_SLOT,block])).await else { return false; };
+    if word != IMPL.into_word() { return false; }
+    rpc::call::<Bytes>(ctx,"eth_getCode",json!([IMPL,block])).await.is_ok_and(|code| keccak256(&code) == IMPL_HASH)
+}
 
 /// Verify the exact destination in advance and refresh only configured matrix channels.
 pub async fn warm(ctx: Ctx) {
-    let mut tick = tokio::time::interval(Duration::from_secs(20));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut changes = ctx.settings.subscribe();
     loop {
-        tick.tick().await;
-        let Ok(chain) = super::super::node::chain_id::chain_id(&ctx) else { continue };
+        let (Some(ttl),Ok(chain)) = (freshness(&ctx),super::super::node::chain_id::chain_id(&ctx)) else {
+            if matches!(changes.recv().await, Err(tokio::sync::broadcast::error::RecvError::Closed)) { return; }
+            continue;
+        };
         let mut recipients = BTreeSet::new();
         for channel in channels::of(&ctx).filter(|c| c.tips) {
             let scope = Scope::Channel(channel.id.into());
@@ -30,7 +57,7 @@ pub async fn warm(ctx: Ctx) {
                 && ctx.settings.flag_in("channel.enabled", &scope).unwrap_or(false)
                 && ctx.settings.get_exact("channel.tip_matrix", &scope).is_some()
                 && let Ok(address) = ctx.settings.address_in("channel.tip_address", &scope)
-                && valid_address(address)
+                && valid_address(address) && destination(channel.id,address)
             {
                 recipients.insert(address);
             }
@@ -41,15 +68,20 @@ pub async fn warm(ctx: Ctx) {
             }
         }
         let mut checked = Vec::new();
-        for address in recipients {
-            let code = rpc::call::<Bytes>(&ctx, "eth_getCode", json!([address, "latest"])).await;
-            if code.is_ok_and(|bytes| bytes.is_empty()) {
-                checked.push((address, Instant::now()));
+        if !recipients.is_empty() && let Ok(block) = rpc::call::<U64>(&ctx, "eth_blockNumber", json!([])).await {
+            for address in recipients {
+                if recipient_at(&ctx,chain,address,block).await {
+                    checked.push((address, Instant::now()));
+                }
             }
         }
-        let mut seen = EOAS.lock().unwrap_or_else(|p| p.into_inner());
-        seen.retain(|(venue, id, _), at| (*venue != ctx.place.id || *id != chain) && at.elapsed() <= TTL);
-        seen.extend(checked.into_iter().map(|(a,t)| ((ctx.place.id,chain,a),t)));
+        {
+            let mut seen = RECIPIENTS.lock().unwrap_or_else(|p| p.into_inner());
+            seen.retain(|(venue, id, _), _| *venue != ctx.place.id || *id != chain);
+            seen.extend(checked.into_iter().map(|(a,t)| ((ctx.place.id,chain,a),t)));
+        }
+        // Share the venue's configured contract verification period; refresh before expiry.
+        tokio::time::sleep(ttl / 2).await;
     }
 }
 
@@ -62,6 +94,7 @@ fn valid_address(a: Address) -> bool {
 /// by value CALL to a new account (25k + 9k), cold lookup (2.6k), stipend (2.3k),
 /// one LOG2, at most 160 additional calldata bytes (<=6.4k even at 40 gas/byte),
 /// and bounded ABI copying and entry checks. 90k includes the EIP-150 forwarding margin.
+/// For the pinned dynamic fee proxy, the additional CALL is explicitly capped at 100k.
 /// The extra allocation price is only a maximum debit, never receipt accounting.
 pub(super) fn capability(ctx: &Ctx, to: TxKind, calldata: &Bytes, recipient: Address) -> Option<u64> {
     let TxKind::Call(executor) = to else { return None };
@@ -73,6 +106,7 @@ pub(super) fn capability(ctx: &Ctx, to: TxKind, calldata: &Bytes, recipient: Add
     {
         return None;
     }
-    let seen = EOAS.lock().unwrap_or_else(|p| p.into_inner());
-    seen.get(&(ctx.place.id, super::super::node::chain_id::chain_id(ctx).ok()?, recipient)).filter(|at| at.elapsed() <= TTL).map(|_| 90_000)
+    let ttl = freshness(ctx)?;
+    let seen = RECIPIENTS.lock().unwrap_or_else(|p| p.into_inner());
+    seen.get(&(ctx.place.id, super::super::node::chain_id::chain_id(ctx).ok()?, recipient)).filter(|at| at.elapsed() <= ttl).map(|_| if recipient == BLOXROUTE { 190_000 } else { 90_000 })
 }

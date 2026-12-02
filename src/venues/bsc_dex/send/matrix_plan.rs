@@ -59,7 +59,12 @@ fn calculate(
     let tip = table.tip_usdt(budget.profit_usdt);
     let amount = affordable_wei(tip, rate)?;
     let room = budget.profit_usdt.checked_sub(budget.min_usdt)?;
-    let max_debit = affordable_wei(room, rate)?;
+    let max_debit = affordable_wei(
+        budget
+            .rate_capacity_usdt
+            .map_or(room, |depth| room.min(depth)),
+        rate,
+    )?;
     if amount.is_zero() {
         return None;
     }
@@ -93,6 +98,7 @@ mod tests {
         let addr = Address::repeat_byte(9);
         let mut budget = ProfitBudget {
             planned_gross: None,
+            rate_capacity_usdt: None,
             profit_usdt: Decimal::TEN,
             min_usdt: Decimal::new(979, 2),
             native_usdt: Some(Decimal::from(1000)),
@@ -102,6 +108,12 @@ mod tests {
         let pay = calculate(&matrix, addr, budget, price, 10_000).unwrap();
         assert_eq!(pay.amount_wei, U256::from(200_000_000_000_000_u64));
         assert_eq!(pay.max_cost_usdt, Decimal::new(21, 2));
+        // Only the maximum debit needs quoted depth, even though the profit is 10 USDT.
+        budget.rate_capacity_usdt = Some(Decimal::new(21, 2));
+        assert!(calculate(&matrix, addr, budget, price, 10_000).is_some());
+        budget.rate_capacity_usdt = Some(Decimal::new(20, 2));
+        assert!(calculate(&matrix, addr, budget, price, 10_000).is_none());
+        budget.rate_capacity_usdt = None;
         budget.min_usdt += Decimal::new(1, 5);
         assert!(calculate(&matrix, addr, budget, price, 10_000).is_none());
         budget.native_usdt = None;

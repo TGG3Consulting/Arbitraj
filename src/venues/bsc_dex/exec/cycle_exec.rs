@@ -157,6 +157,7 @@ pub async fn trade(
         let head = fee_quote.heads.fresh(ctx).ok()?;
         Some(ProfitBudget {
             planned_gross: None,
+            rate_capacity_usdt: None,
             profit_usdt: net.checked_mul(r.base_usdt)?,
             min_usdt: ctx.dec("dex_dex.min_profit_usd").ok()?,
             native_usdt: Some(r.bnb_usdt),

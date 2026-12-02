@@ -99,3 +99,7 @@
 `bsc.node_http_url`, `bsc.node_ws_url`, `http.timeout_ms` (ответ узла и подключение), `venue.ws_silence_ms` [bsc_dex],
 `venue.ws_reconnect_pause_ms` [bsc_dex], `feed.stale_after_ms` [bsc_dex] (свежесть последнего блока), `raw.*`.
 Секреты: `bsc_dex.wallet_key`, `bsc.node_ws_key`, `bsc.node_http_key`.
+
+### Матричные чаевые
+
+- `resolve_variants.rs` — Восстанавливает обмен по исходному хешу, хешу замены и квитанциям отмен.

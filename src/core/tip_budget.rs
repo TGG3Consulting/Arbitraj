@@ -51,6 +51,8 @@ pub(super) fn admitted(
             .ok()
     };
     let swap_expires = ProfitBudget::deadline(at, limit("feed.stale_after_ms", venue)?)?;
+    let mut best = None;
+    let mut best_capacity = Decimal::ZERO;
     for cex in core.cex_ids() {
         if super::balance_sell_check::quote_of(core, &cex)
             .ok()
@@ -69,18 +71,31 @@ pub(super) fn admitted(
         let Some(expires) = ProfitBudget::deadline(book.received_at, ttl) else {
             continue;
         };
-        let Some(level) = book.asks.first().filter(|a| {
-            a.price > Decimal::ZERO && a.qty.checked_mul(a.price).is_some_and(|value| value >= net)
-        }) else {
+        let Some(level) = book
+            .asks
+            .first()
+            .filter(|a| a.price > Decimal::ZERO && a.qty > Decimal::ZERO)
+        else {
             continue;
         };
-        return Some(ProfitBudget {
+        let Some(capacity) = level.qty.checked_mul(level.price) else {
+            continue;
+        };
+        if capacity <= best_capacity {
+            continue;
+        }
+        best_capacity = capacity;
+        best = Some(ProfitBudget {
             profit_usdt: net,
             min_usdt: min,
             planned_gross: gross,
             native_usdt: Some(level.price),
+            rate_capacity_usdt: Some(capacity),
             expires: expires.min(swap_expires),
         });
+        if capacity >= net {
+            break;
+        }
     }
-    None
+    best
 }

@@ -10,6 +10,8 @@ pub struct ProfitBudget {
     pub min_usdt: Decimal,
     pub planned_gross: Option<Decimal>,
     pub native_usdt: Option<Decimal>,
+    /// Maximum spend covered by this price level. Cycle rates have their own admission.
+    pub rate_capacity_usdt: Option<Decimal>,
     pub expires: Instant,
 }
 

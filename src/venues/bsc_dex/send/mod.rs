@@ -53,6 +53,7 @@ pub mod stats;
 pub mod tip_gas;
 pub mod tip_mode;
 pub mod tip_variants;
+pub(crate) mod legacy_tip;
 pub mod track;
 pub mod track_l1;
 pub mod track_look;

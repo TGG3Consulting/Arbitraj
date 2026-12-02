@@ -71,7 +71,11 @@ pub fn set_tip_receipt(chain: &mut ChainTx, signed: Decimal, receipt: Option<&Re
 pub async fn tip_gas(ctx: &Ctx, mut chain: ChainTx, signed: Option<Decimal>) -> ChainTx {
     let (Some(amount), Some(h)) = (signed, chain.tip_hash) else { return chain };
     let why = match super::super::send::receipt::read(ctx, h).await {
-        Ok(r) => set_tip_receipt(&mut chain, amount, r.as_ref()),
+        Ok(Some(r)) => match super::super::send::canonical_receipt::verify(ctx, h, &r).await {
+            Ok(()) => set_tip_receipt(&mut chain, amount, Some(&r)),
+            Err(e) => Some(format!("fixed tip {h} awaits canonical receipt: {}", e.message)),
+        },
+        Ok(None) => set_tip_receipt(&mut chain,amount,None),
         Err(e) => Some(format!("квитанция перевода чаевых {h} к свопу {}: {}", chain.hash, e.message)),
     };
     if let Some(why) = why {

@@ -216,10 +216,12 @@ async fn send_with_gas(
     };
     let signed = sign(nonce, gas, (to, value, data.clone()))?;
     let mut tip_cost = None;
-    let tip = match send::tip(&ready).filter(|_| with_tip) {
+    let mut fixed_recipient = None;
+    let mut tip = match send::tip(&ready).filter(|_| with_tip) {
         Some((tip_to, amount)) => {
             let g = tx::limit(ctx, from, tip_to, &Bytes::new(), amount).await?;
             tip_cost = Some((amount, g));
+            fixed_recipient = Some(tip_to);
             let t = sign(nonce + 1, g, (TxKind::Call(tip_to), amount, Bytes::new()))?;
             Some((t, amount))
         }
@@ -328,6 +330,17 @@ async fn send_with_gas(
     }
     let terms = Terms { head_time, known };
     let max_block = head.number + cfg.bundle_max;
+    if let (Some((transfer, amount)), Some(payee)) = (tip.as_ref(), fixed_recipient)
+        && let Err(e) = send::legacy_tip::remember(ctx, signed.hash, transfer.hash, from, nonce + 1, payee, *amount).await
+    {
+        // A fixed payment that cannot be reconciled must never leave the wallet.
+        // The main signature, ready channels and any swap reservation are still usable.
+        tip = None;
+        let ctx = ctx.clone();
+        tokio::spawn(async move {
+            ctx.log(crate::storage::journal::Level::Warn, "send.fixed_tip_omitted", e.message, None).await;
+        });
+    }
     let outgoing = async {
         if let (Some(plan), Some(manifest)) = (&plan, family) {
             return plan

@@ -17,6 +17,7 @@ pub(super) fn admitted(
     invested: Decimal,
     net: Decimal,
     at: DateTime<Utc>,
+    gross: Option<Decimal>,
 ) -> Option<ProfitBudget> {
     if !core.inner.deps.settings.matrix_tips_enabled()
         || net <= Decimal::ZERO
@@ -76,6 +77,7 @@ pub(super) fn admitted(
         return Some(ProfitBudget {
             profit_usdt: net,
             min_usdt: min,
+            planned_gross: gross,
             native_usdt: Some(level.price),
             expires: expires.min(swap_expires),
         });

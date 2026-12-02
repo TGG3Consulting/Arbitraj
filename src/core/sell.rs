@@ -244,7 +244,10 @@ pub(super) async fn sell(
     let on = deal.step_timing;
     // Решение 413: продажа — под общим доступом к счёту (credit_lock.rs): чтение факта для долей другой сделки не идёт,
     // пока ордер в полёте; проданное сразу в учёте памяти.
-    let budget = super::tip_budget::admitted(core,&v,&deal.direction,deal.invested,deal.result_if(proceeds),q.at);
+    let budget = super::tip_budget::admitted(
+        core, &v, &deal.direction, deal.invested, deal.result_if(proceeds), q.at,
+        deal.qty.checked_mul(q.avg_price),
+    );
     let trade = super::trade_ops::trade_seen(
         core,
         &deal.id,

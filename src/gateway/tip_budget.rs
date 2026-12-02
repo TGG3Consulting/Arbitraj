@@ -8,6 +8,7 @@ use std::time::Instant;
 pub struct ProfitBudget {
     pub profit_usdt: Decimal,
     pub min_usdt: Decimal,
+    pub planned_gross: Option<Decimal>,
     pub native_usdt: Option<Decimal>,
     pub expires: Instant,
 }

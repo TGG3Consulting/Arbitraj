@@ -103,12 +103,12 @@ pub async fn probe(
     diag: &str,
     exp: &[(Decimal, Decimal)],
     env: &Env,
-) -> GatewayResult<Option<String>> {
+) -> GatewayResult<(Option<String>, Option<Decimal>)> {
     let r = sim::run(ctx, c, wallet, at).await?;
     let exit = req.side == Side::Sell && req.exit_position;
     if !(exit && is_min_out(&r)) {
         return sim::judge(ctx, req, c, &r, wallet,decs)
-            .map(|_| None)
+            .map(|(got,_)| (None, num::to_decimal(got, if req.side == Side::Buy {decs.0} else {decs.1})))
             .map_err(|e| sim::explain(e, diag));
     }
     let orig = sim::explain(no_route(ctx, &r), diag);
@@ -187,7 +187,7 @@ pub async fn probe(
         req.deal_id, req.qty, req.asset.ticker
     );
     ctx.log(Level::Warn, "dex.remeasure", msg, None).await;
-    Ok(Some(line))
+    Ok((Some(line),Some(bound)))
 }
 
 /// Граница выхода пере-замера и её текст: наименьшее из замера `real` и выхода при налоге в сети (seen_out). Текст —

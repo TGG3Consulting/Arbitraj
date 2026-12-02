@@ -185,7 +185,7 @@ pub async fn trade(
     // Решение 261: «в нашу сторону» — в журнал один раз, по последней подготовке (ревью: после approve — второй раз).
     super::super::quoter_favour::log(ctx, &req, &favour).await;
     // Решение 247: откат пробы по minOut у продажи выхода — пере-замер реального выхода (remeasure.rs).
-    let fix = remeasure::probe(ctx, &req, &mut c, wallet, at, decs, &diag, &model, env).await?;
+    let (fix, observed) = remeasure::probe(ctx, &req, &mut c, wallet, at, decs, &diag, &model, env).await?;
     if let Some(line) = fix {
         note = Some(note.map_or(line.clone(), |n| format!("{n}; {line}")));
     }
@@ -211,6 +211,26 @@ pub async fn trade(
         Box::pin(super::super::vista_gate::check(ctx,legs.iter().flatten().map(|s|(&s.entry,s.order.token_in)).collect(),generation)).await?;
     }
     let submit = txs::send_capped(env, &slot, (executor, c.data(), value), true, None, cap);
+    // A native payout cannot use the old admission after a worse final simulation.
+    // A smaller buy can change the CEX sale lot and fees discontinuously.
+    let budget = crate::gateway::tip_budget::current().and_then(|mut budget| {
+        let got = observed?;
+        if qa != crate::settings::evm_profiles::LEDGER_QUOTE { return None; }
+        let gross = budget.planned_gross?;
+        match req.side {
+            Side::Buy => {
+                let cost = super::super::super::num::to_decimal(c.amount_in,decs.1)?;
+                if got < req.qty {return None;}
+                budget.profit_usdt = budget.profit_usdt.checked_sub(cost.checked_sub(gross)?.max(Decimal::ZERO))?;
+            }
+            Side::Sell => {
+                let shortfall = gross.checked_sub(got)?.max(Decimal::ZERO);
+                budget.profit_usdt = budget.profit_usdt.checked_sub(shortfall)?;
+            }
+        }
+        Some(budget)
+    });
+    let submit = crate::gateway::tip_budget::scope(budget,submit);
     let submit = crate::venues::bsc_dex::send::tip_variants::with_trade(&req,&sc,submit);
     let d = if sc.shiba.is_some() || sc.aktionariat.is_some() || sc.aqua.is_some() {
         settlement_swap::with_parse(&sc, submit).await

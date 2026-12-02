@@ -92,6 +92,7 @@ mod tests {
         .unwrap();
         let addr = Address::repeat_byte(9);
         let mut budget = ProfitBudget {
+            planned_gross: None,
             profit_usdt: Decimal::TEN,
             min_usdt: Decimal::new(979, 2),
             native_usdt: Some(Decimal::from(1000)),

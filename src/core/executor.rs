@@ -527,26 +527,26 @@ async fn run(
     let (bought, order) = loop {
         let at = ts.at();
         // Будущее ордера — в куче (как в precheck.rs: обёртки замера не копируют его на стек).
+        let budget = super::tip_budget::admitted(
+            core, &d.buy_on, &d, plan.invested, plan.profit_usd, plan.buy_quote.at, Some(plan.invested),
+        );
+        let trade = super::trade_ops::trade(
+            core,
+            &deal.id,
+            &d.buy_on,
+            &d.asset,
+            Side::Buy,
+            plan.qty,
+            plan.buy_quote.route.clone(),
+            plan.buy_quote.avg_price,
+            Some(plan.buy_worst),
+            // Решение 219: предел «количество × худшая цена» — за вычетом доли комиссии в котируемой монете.
+            Some(plan.order_cap(cap)),
+            Some(&mut gas),
+        );
         let (bought, order) = super::step_timing::measure_if(
-            on,
-            Box::pin(crate::gateway::tip_budget::scope(
-                super::tip_budget::admitted(core,&d.buy_on,&d,plan.invested,plan.profit_usd,plan.buy_quote.at),
-                super::trade_ops::trade(
-                core,
-                &deal.id,
-                &d.buy_on,
-                &d.asset,
-                Side::Buy,
-                plan.qty,
-                plan.buy_quote.route.clone(),
-                plan.buy_quote.avg_price,
-                Some(plan.buy_worst),
-                // Решение 219: предел «количество × худшая цена» — за вычетом доли комиссии в котируемой монете.
-                Some(plan.order_cap(cap)),
-                Some(&mut gas),
-            ))),
-        )
-        .await;
+            on, Box::pin(crate::gateway::tip_budget::scope(budget, trade)),
+        ).await;
         ts.mark(at, || format!("ордер покупки {}", d.buy_on.0));
         let e = match bought {
             Err(e) if tries < replans && super::buy_replan::replannable(&e) => e,

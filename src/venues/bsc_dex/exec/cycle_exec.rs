@@ -153,7 +153,7 @@ pub async fn trade(
         use crate::gateway::tip_budget::ProfitBudget;
         if !ctx.settings.matrix_tips_enabled() { return None; }
         let head=fee_quote.heads.fresh(ctx).ok()?;
-        Some(ProfitBudget{profit_usdt:net.checked_mul(r.base_usdt)?,min_usdt:ctx.dec("dex_dex.min_profit_usd").ok()?,native_usdt:Some(r.bnb_usdt),expires:ProfitBudget::deadline(head.received_at,ctx.int("feed.stale_after_ms").ok()?)?})
+        Some(ProfitBudget{planned_gross:None,profit_usdt:net.checked_mul(r.base_usdt)?,min_usdt:ctx.dec("dex_dex.min_profit_usd").ok()?,native_usdt:Some(r.bnb_usdt),expires:ProfitBudget::deadline(head.received_at,ctx.int("feed.stale_after_ms").ok()?)?})
     })();
     let res = crate::gateway::tip_budget::scope(budget,txs::send_tipped(
         env,

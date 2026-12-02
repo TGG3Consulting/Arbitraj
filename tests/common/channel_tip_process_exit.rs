@@ -53,30 +53,37 @@ async fn child() {
         expires: Instant::now() + Duration::from_secs(30),
     };
     let root = B256::repeat_byte(1);
+    let stage = std::env::var(STAGE_VAR).unwrap();
+    let variant = Variant {
+        hash: receipt().0,
+        channel: "first".into(),
+        executor,
+        payee: Address::repeat_byte(4),
+        value: U256::from(123u64),
+        planned_cost_usdt: None,
+    };
+    let inline = if stage.starts_with("inline") {
+        vec![variant.clone()]
+    } else {
+        vec![]
+    };
     let m = tip_budget::scope(
         Some(budget),
         tip_variants::with_trade(&request, &proof, async {
-            tip_variants::root_claim(&ctx, root, WALLET, NONCE).await
+            tip_variants::root_claim_inline(&ctx, root, WALLET, NONCE, Box::new(move || inline))
+                .await
         }),
     )
     .await
     .unwrap();
-    match std::env::var(STAGE_VAR).unwrap().as_str() {
-        "root" => (),
+    match stage.as_str() {
+        "root" | "inline" | "inline_reject" => (),
         "aliases" => {
-            let variant = Variant {
-                hash: receipt().0,
-                channel: "first".into(),
-                executor,
-                payee: Address::repeat_byte(4),
-                value: U256::from(123u64),
-                planned_cost_usdt: None,
-            };
             tip_variants::append_batch(&ctx, &m, &[variant])
                 .await
                 .unwrap();
         }
-        stage => panic!("unexpected stage {stage}"),
+        other => panic!("unexpected stage {other}"),
     }
     std::process::exit(CRASH_CODE);
 }
@@ -84,7 +91,7 @@ async fn child() {
 #[tokio::test]
 async fn process_exit_recovers_free_and_paid_winners_once() {
     let temp = std::env::temp_dir();
-    for stage in ["root", "aliases"] {
+    for stage in ["root", "aliases", "inline", "inline_reject"] {
         let dir = temp.join(format!(
             "arb-channel-tip-exit-{}-{}-{stage}",
             std::process::id(),
@@ -107,6 +114,12 @@ async fn process_exit_recovers_free_and_paid_winners_once() {
             String::from_utf8_lossy(&child.stdout),
             String::from_utf8_lossy(&child.stderr)
         );
+        if stage == "aliases" {
+            // Previous releases stored reverse aliases but had no partial index.
+            let old = rusqlite::Connection::open(dir.join("ledger.sqlite")).unwrap();
+            old.execute_batch("DROP INDEX channel_swap_inline_pending")
+                .unwrap();
+        }
         let ctx = open_ctx(&dir).await.with_account("w99");
         let root = B256::repeat_byte(1);
         assert_eq!(
@@ -127,6 +140,17 @@ async fn process_exit_recovers_free_and_paid_winners_once() {
         );
 
         let (paid_hash, mut r) = receipt();
+        if stage == "inline_reject" {
+            assert!(m.inline_pending);
+            assert_eq!(
+                tip_variants::load(&ctx, paid_hash).await.unwrap(),
+                Some(m.clone())
+            );
+            assert!(tip_variants::release_owned_unsent(&ctx, &m).await.unwrap());
+            assert!(tip_variants::load(&ctx, paid_hash).await.unwrap().is_none());
+            assert!(tip_variants::load(&ctx, root).await.unwrap().is_none());
+            continue;
+        }
         let tip = if stage == "root" {
             assert!(tip_variants::load(&ctx, paid_hash).await.unwrap().is_none());
             assert_eq!(m.hashes(), vec![root]);
@@ -147,6 +171,32 @@ async fn process_exit_recovers_free_and_paid_winners_once() {
             r.logs.push(serde_json::from_value(log).unwrap());
             Decimal::new(123, 18)
         };
+        if stage == "inline" {
+            assert!(m.inline_pending);
+            // Simulate an inconsistent prior reverse index for the exact same paid hash.
+            let id = format!("56/bsc_dex/{paid_hash:#x}");
+            ctx.journal.db().ledger().write(move |conn| {
+                conn.execute("INSERT INTO core_state(kind,id,body,updated_at) VALUES('channel_swap_alias',?1,'foreign','0')", [id])
+            }).await.unwrap();
+            assert!(tip_variants::load(&ctx, paid_hash).await.is_err());
+            assert!(tip_variants::record(&ctx, &m, &r, None).await.is_err());
+            assert!(tip_variants::recorded(&ctx, &m).await.unwrap().is_none());
+            ctx.journal
+                .db()
+                .ledger()
+                .write(|conn| {
+                    conn.execute(
+                        "DELETE FROM core_state WHERE kind='channel_swap_alias' AND body='foreign'",
+                        [],
+                    )
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                tip_variants::load(&ctx, paid_hash).await.unwrap(),
+                Some(m.clone())
+            );
+        }
         for _ in 0..2 {
             tip_variants::record(&ctx, &m, &r, None).await.unwrap();
         }
@@ -168,6 +218,12 @@ async fn process_exit_recovers_free_and_paid_winners_once() {
             })
             .await
             .unwrap();
+        if stage == "inline" {
+            let indexed = tip_variants::load(&ctx, paid_hash).await.unwrap().unwrap();
+            assert!(!indexed.inline_pending);
+            assert_eq!(indexed.root, root);
+            assert_eq!(indexed.variants, m.variants);
+        }
         assert_eq!(counts, (1, 1));
     }
 }

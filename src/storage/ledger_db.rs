@@ -83,6 +83,8 @@ CREATE TABLE IF NOT EXISTS core_state (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (kind, id)
 );
+CREATE INDEX IF NOT EXISTS channel_swap_inline_pending ON core_state(id)
+WHERE kind='channel_swap_manifest' AND json_valid(body) AND json_extract(body,'$.inline_pending')=1;
 ";
 
 /// Задание писателю: функция над его соединением (ответ — внутри, через oneshot).
@@ -191,7 +193,10 @@ impl LedgerDb {
     /// учёта, открытый как основная база, или сама основная база, если файла учёта ещё нет). Принимает: соединение.
     /// Ошибок нет.
     pub fn direct(conn: Arc<Mutex<Connection>>) -> Self {
-        let pancakex_orders = conn.lock().ok().and_then(|c|super::pancakex_orders::Index::restore(&c).ok())
+        let pancakex_orders = conn
+            .lock()
+            .ok()
+            .and_then(|c| super::pancakex_orders::Index::restore(&c).ok())
             .unwrap_or_else(super::pancakex_orders::Index::unavailable);
         Self {
             writer: None,

@@ -186,6 +186,25 @@ impl Plan {
         (!self.payments.is_empty()).then_some(self)
     }
 
+    /// Snapshot signer mailboxes without waiting or retaining a private key in storage.
+    pub(super) fn inline_snapshot(&self) -> tip_variants::InlineSnapshot {
+        let mailboxes: Vec<_> = self
+            .payments
+            .keys()
+            .filter_map(|key| self.signed.get(key).cloned())
+            .collect();
+        let expires = self.expires;
+        Box::new(move || {
+            if std::time::Instant::now() >= expires {
+                return Vec::new();
+            }
+            mailboxes
+                .iter()
+                .filter_map(|rx| rx.borrow().as_ref().map(|(_, record)| record.clone()))
+                .collect()
+        })
+    }
+
     pub fn finished(&self) -> Vec<Variant> {
         if std::time::Instant::now() >= self.expires {
             return Vec::new();
@@ -294,6 +313,8 @@ impl Plan {
             }
             Err(e) => return Err(e),
         };
+        // Recovery knows every precommitted candidate. The running watcher needs only submitted hashes.
+        manifest.variants.clear();
         for record in records {
             manifest.remember(record);
         }

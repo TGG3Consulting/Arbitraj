@@ -263,7 +263,9 @@ where
             }
         };
 
-        if let Some(proof) = proof {
+        if result.started_at.is_some()
+            && let Some(proof) = proof
+        {
             evidence.push(proof);
         }
         if let Some(raw) = &result.variant_payload

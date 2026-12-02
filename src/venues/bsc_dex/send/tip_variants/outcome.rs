@@ -84,8 +84,10 @@ pub async fn record(
             .ok_or_else(|| missing("gas in cost receipt exceeds Decimal"))?,
         tip_native: tip.unwrap_or_default(),
     };
-    let key = key(m.chain_id, &ctx.venue().0, m.root);
+    let venue = ctx.venue().0;
+    let key = key(m.chain_id, &venue, m.root);
     let id = format!("{key}@{}", m.generation);
+    let generation = m.generation;
     let nonce_owner = format!("{}/{:#x}/{}", m.chain_id, m.wallet, m.nonce);
     let data =
         serde_json::to_string(&fact).map_err(|e| ctx.err(ErrorCode::Internal, e.to_string()))?;
@@ -101,6 +103,7 @@ pub async fn record(
             if let Some(saved) = body(&tx, KIND, &id)? {
                 return Ok(saved == data);
             }
+            super::store::index_inline(&tx, &key, &venue, generation)?;
             let json = body(&tx, super::store::PROOF, &key)?
                 .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
             let proof: super::TradeProof = serde_json::from_str(&json).map_err(|e| {

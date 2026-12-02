@@ -228,6 +228,7 @@ async fn final_admission_to_channel_post() {
         2
     };
     let mut rows: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
+    let mut early_signatures = BTreeMap::new();
     let mut phase_samples: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
     for i in 0..2 * rounds {
         let paid = i % 2 == 1;
@@ -295,6 +296,11 @@ async fn final_admission_to_channel_post() {
             .into_iter()
             .partition(|(id, _)| id.starts_with("phase."));
         let marks: BTreeMap<_, _> = marks.into_iter().collect();
+        for &key in marks.keys() {
+            if let Some(count) = key.strip_prefix("phase.signed_at_root.") {
+                *early_signatures.entry(count).or_insert(0usize) += 1;
+            }
+        }
         for (label, from, to) in [
             ("nonce_and_gas", "phase.rpc_start", "phase.rpc_done"),
             ("bare_signature", "phase.sign_start", "phase.sign_done"),
@@ -378,6 +384,13 @@ async fn final_admission_to_channel_post() {
     }
     if let Some(path) = std::env::var_os("TIP_TIMING_ARTIFACT") {
         let path = std::path::PathBuf::from(path).with_file_name("channel-tip-end-to-end.json");
+        if !early_signatures.is_empty() {
+            std::fs::write(
+                path.with_file_name("channel-tip-signed-at-root.json"),
+                serde_json::to_vec_pretty(&early_signatures).unwrap(),
+            )
+            .unwrap();
+        }
         if !phase_samples.is_empty() {
             let report: Vec<_> = phase_samples.into_iter().map(|((mode,stage),mut values)| {
                 values.sort_unstable();

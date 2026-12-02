@@ -44,7 +44,7 @@ fn decode(data: String) -> rusqlite::Result<Manifest> {
 }
 
 pub async fn begin(ctx: &Ctx, root: B256, wallet: Address, nonce: u64) -> GatewayResult<Manifest> {
-    prepare(ctx, root, wallet, nonce, None, vec![]).await
+    prepare(ctx, root, wallet, nonce, None, vec![], None).await
 }
 
 /// Register the wallet queue and all identifying data in one ledger commit before any POST.
@@ -64,6 +64,19 @@ pub fn root_claim(
     wallet: Address,
     nonce: u64,
 ) -> impl std::future::Future<Output = GatewayResult<Manifest>> + Send + 'static + use<> {
+    root_claim_inline(ctx, root, wallet, nonce, Box::new(Vec::new))
+}
+
+pub type InlineSnapshot = Box<dyn FnOnce() -> Vec<Variant> + Send>;
+
+/// Only public results already available to the writer become part of the root.
+pub fn root_claim_inline(
+    ctx: &Ctx,
+    root: B256,
+    wallet: Address,
+    nonce: u64,
+    snapshot: InlineSnapshot,
+) -> impl std::future::Future<Output = GatewayResult<Manifest>> + Send + 'static + use<> {
     let proof = TRADE.try_with(Clone::clone).ok();
     let ctx = ctx.clone();
     async move {
@@ -74,7 +87,19 @@ pub fn root_claim(
             )
         })?;
         TRADE
-            .scope(proof, begin_reserved(&ctx, root, wallet, nonce))
+            .scope(proof, async {
+                let queue = ctx.wallet()?.queue_key;
+                prepare(
+                    &ctx,
+                    root,
+                    wallet,
+                    nonce,
+                    Some(queue),
+                    vec![],
+                    Some(snapshot),
+                )
+                .await
+            })
             .await
     }
 }
@@ -88,9 +113,10 @@ pub async fn begin_reserved_with(
     signed: Vec<Variant>,
 ) -> GatewayResult<Manifest> {
     let queue = ctx.wallet()?.queue_key;
-    prepare(ctx, root, wallet, nonce, Some(queue), signed).await
+    prepare(ctx, root, wallet, nonce, Some(queue), signed, None).await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn prepare(
     ctx: &Ctx,
     root: B256,
@@ -98,6 +124,7 @@ async fn prepare(
     nonce: u64,
     queue: Option<String>,
     signed: Vec<Variant>,
+    inline: Option<InlineSnapshot>,
 ) -> GatewayResult<Manifest> {
     let chain_id = ctx
         .chain_id()
@@ -147,6 +174,7 @@ async fn prepare(
                 proof_body,
                 &venue,
                 signed,
+                inline,
             )
         })
         .await
@@ -170,6 +198,7 @@ enum Claim {
     Other(String),
 }
 
+#[allow(clippy::too_many_arguments)]
 fn claim_swap(
     c: &mut Connection,
     id: &str,
@@ -178,6 +207,7 @@ fn claim_swap(
     proof: String,
     venue: &str,
     signed: Vec<Variant>,
+    inline: Option<InlineSnapshot>,
 ) -> rusqlite::Result<Claim> {
     let tx = c.transaction()?;
     if let Some(old) = body(&tx, KIND, id)?.map(decode).transpose()? {
@@ -210,9 +240,17 @@ fn claim_swap(
     for v in signed {
         link(&tx, id, venue, &mut m, v)?;
     }
-    write(&tx, KIND, id, encode(&m)?)?;
     write(&tx, PROOF, id, proof)?;
     write(&tx, OWNER, owner, format!("{id}@{}", m.generation))?;
+    if let Some(snapshot) = inline {
+        for variant in snapshot() {
+            if compatible(&m, &variant) {
+                m.remember(variant);
+                m.inline_pending = true;
+            }
+        }
+    }
+    write(&tx, KIND, id, encode(&m)?)?;
     tx.commit()?;
     Ok(Claim::New(m))
 }
@@ -240,6 +278,18 @@ pub async fn owner_root(ctx: &Ctx, wallet: Address, nonce: u64) -> GatewayResult
         .map_err(|e| ctx.err(ErrorCode::OutcomeUnknown, format!("read nonce owner: {e}")))
 }
 
+fn compatible(m: &Manifest, v: &Variant) -> bool {
+    !(v.hash == m.root
+        || v.value.is_zero()
+        || v.payee == Address::ZERO
+        || v.executor == Address::ZERO
+        || m.variants.iter().any(|old| {
+            (old.channel == v.channel && old.hash != v.hash)
+                || (old.hash == v.hash
+                    && (old.executor, old.payee, old.value) != (v.executor, v.payee, v.value))
+        }))
+}
+
 fn link(
     c: &Connection,
     id: &str,
@@ -248,16 +298,7 @@ fn link(
     v: Variant,
 ) -> rusqlite::Result<()> {
     let alias = key(m.chain_id, venue, v.hash);
-    if v.hash == m.root
-        || v.value.is_zero()
-        || v.payee == Address::ZERO
-        || v.executor == Address::ZERO
-        || m.variants.iter().any(|old| {
-            (old.channel == v.channel && old.hash != v.hash)
-                || (old.hash == v.hash
-                    && (old.executor, old.payee, old.value) != (v.executor, v.payee, v.value))
-        })
-    {
+    if !compatible(m, &v) {
         return Err(rusqlite::Error::InvalidQuery);
     }
     // One prepared statement both checks ownership and records the alias.
@@ -355,17 +396,36 @@ pub async fn append_batch(
         })
 }
 
+#[path = "inline.rs"]
+mod inline;
+
+pub(super) use inline::index_inline;
+
 pub async fn load(ctx: &Ctx, hash: B256) -> GatewayResult<Option<Manifest>> {
     let Some(chain) = ctx.chain_id() else {
         return Ok(None);
     };
-    let id = key(chain, &ctx.venue().0, hash);
+    let venue = ctx.venue().0;
     ctx.journal
         .db()
         .ledger()
         .read(move |c| {
-            let root = body(c, ALIAS, &id)?.unwrap_or(id);
-            body(c, KIND, &root)?.map(decode).transpose()
+            let snapshot = c.transaction()?;
+            let Some(root) = inline::reverse_root(&snapshot, chain, &venue, hash)? else {
+                return Ok(None);
+            };
+            let Some(m) = body(&snapshot, KIND, &root)?.map(decode).transpose()? else {
+                return Ok(None);
+            };
+            if body(&snapshot, REJECTED, &root)?.as_deref()
+                == Some(m.generation.to_string().as_str())
+            {
+                return Ok(None);
+            }
+            if m.root != hash && !m.variants.iter().any(|v| v.hash == hash) {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            Ok(Some(m))
         })
         .await
         .map_err(|e| {
@@ -417,7 +477,7 @@ pub async fn release_owned_unsent(ctx: &Ctx, m: &Manifest) -> GatewayResult<bool
         if body(&tx,super::outcome::KIND,&claim)?.is_some() {return Err(rusqlite::Error::InvalidQuery);}
         let released=tx.execute("DELETE FROM core_state WHERE kind=?1 AND id=?2 AND body=?3",params![OWNER,owner,claim])?!=0;
         if released {
-            let prior=decode(body(&tx,KIND,&id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?)?;
+            let mut prior=decode(body(&tx,KIND,&id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?)?;
             if let Some(queue)=prior.queue_key.as_deref() {
                 super::queue::release(&tx,queue,prior.root,prior.nonce)?;
             }
@@ -426,6 +486,7 @@ pub async fn release_owned_unsent(ctx: &Ctx, m: &Manifest) -> GatewayResult<bool
                 tx.execute("DELETE FROM core_state WHERE kind=?1 AND id=?2 AND body=?3",params![ALIAS,format!("{alias}/{hash:#x}"),id])?;
             }
             tx.execute("INSERT INTO core_state(kind,id,body,updated_at) SELECT kind||'_rejected',?1,body,updated_at FROM core_state WHERE kind IN (?2,?3) AND id=?4",params![claim,KIND,PROOF,id])?;
+            if prior.inline_pending { prior.inline_pending=false; write(&tx,KIND,&id,encode(&prior)?)?; }
             write(&tx,REJECTED,&id,generation.to_string())?;
         }
         tx.commit()?;

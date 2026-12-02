@@ -88,7 +88,9 @@ async fn start(ctx: &Ctx, slot: &Slot, root: B256) -> Claim {
     };
     tip_budget::scope(
         Some(budget),
-        tip_variants::with_trade(&req, &parse, async { Claim::start(ctx, slot, root, 17) }),
+        tip_variants::with_trade(&req, &parse, async {
+            Claim::start(ctx, slot, root, 17, Box::new(Vec::new))
+        }),
     )
     .await
 }

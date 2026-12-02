@@ -34,8 +34,14 @@ fn unknown(root: B256, nonce: u64, error: GatewayError) -> GatewayError {
 }
 
 impl Claim {
-    pub(super) fn start(ctx: &Ctx, slot: &Slot, root: B256, nonce: u64) -> Self {
-        let claim = tip_variants::root_claim(ctx, root, slot.from, nonce);
+    pub(super) fn start(
+        ctx: &Ctx,
+        slot: &Slot,
+        root: B256,
+        nonce: u64,
+        snapshot: tip_variants::InlineSnapshot,
+    ) -> Self {
+        let claim = tip_variants::root_claim_inline(ctx, root, slot.from, nonce, snapshot);
         let hold = slot.hold();
         let ctx = ctx.clone();
         let (report, ready) = oneshot::channel();

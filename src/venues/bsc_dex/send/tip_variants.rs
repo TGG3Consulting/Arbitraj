@@ -16,8 +16,8 @@ mod store;
 pub use cancellation::{before_cancel, cancels};
 pub(in crate::venues::bsc_dex) use store::require_active;
 pub use store::{
-    append, append_batch, begin, begin_reserved, begin_reserved_with, load, owner_root, proof,
-    release_owned_unsent, release_unsent, root_claim,
+    InlineSnapshot, append, append_batch, begin, begin_reserved, begin_reserved_with, load,
+    owner_root, proof, release_owned_unsent, release_unsent, root_claim, root_claim_inline,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -43,6 +43,8 @@ pub struct Manifest {
     pub generation: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub queue_key: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inline_pending: bool,
     pub variants: Vec<Variant>,
 }
 
@@ -99,6 +101,7 @@ impl Manifest {
             chain_id,
             generation: 0,
             queue_key: None,
+            inline_pending: false,
             variants: Vec::new(),
         }
     }

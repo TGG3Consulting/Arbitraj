@@ -217,16 +217,18 @@ async fn loopback_channel_signature_and_latency() {
         2
     };
     let mut samples: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
-    for i in 0..2 * rounds + 7 {
+    for i in 0..2 * rounds + 8 {
         let slow = i == rounds * 2;
         let expired = i == rounds * 2 + 1;
         let stalled = i == rounds * 2 + 2;
         let blocked = i == rounds * 2 + 3;
         let broken = i == rounds * 2 + 4;
         let landed = i == rounds * 2 + 5;
-        let toggle = i == rounds * 2 + 6;
+        let toggle = i == rounds * 2 + 7;
+        let committed = i == rounds * 2 + 6;
         // Alternate baseline and candidate; identical inputs and writers on the same runner.
-        let matrix = i % 2 == 1 || slow || toggle || stalled || blocked || broken || landed;
+        let matrix =
+            i % 2 == 1 || slow || toggle || stalled || blocked || broken || landed || committed;
         let nonce = 1000 + i as u64;
         req.deal_id = format!("loopback-{nonce}");
         let start = Utc::now();
@@ -296,7 +298,21 @@ async fn loopback_channel_signature_and_latency() {
                         } else {
                             None
                         };
-                        let manifest=tip_variants::root_claim(&ctx,signed.hash,from,nonce).await.unwrap();
+                        let manifest = if committed {
+                            // All signatures are ready at root commit. Freeze the ledger writer below:
+                            // both bare and paid POSTs must complete while its next transaction is blocked.
+                            for rx in plan.signed.values_mut() {
+                                rx.wait_for(Option::is_some).await.unwrap();
+                            }
+                            let manifest = tip_variants::root_claim_inline(
+                                &ctx, signed.hash, from, nonce, plan.inline_snapshot(),
+                            ).await.unwrap();
+                            assert!(manifest.inline_pending);
+                            assert_eq!(manifest.variants.len(), plan.payments.len());
+                            manifest
+                        } else {
+                            tip_variants::root_claim(&ctx,signed.hash,from,nonce).await.unwrap()
+                        };
                         if broken {
                             ctx.journal.db().ledger().write(|db| db.execute_batch(
                                 "CREATE TEMP TRIGGER reject_channel_alias BEFORE INSERT ON core_state WHEN NEW.kind='channel_swap_alias' BEGIN SELECT RAISE(ABORT,'forced alias write failure'); END;"
@@ -327,7 +343,7 @@ async fn loopback_channel_signature_and_latency() {
                             return res;
                         }
                         let dispatch=plan.dispatch(&ctx,&stats,&ready,&signed.raw,1,Terms::default(),manifest);
-                        if !blocked {return dispatch.await;}
+                        if !blocked && !committed {return dispatch.await;}
                         // Freeze the actual SQLite writer after the root commit and before the first alias.
                         // The free HTTP receiver must already have seen the bare hash while all paid ones wait.
                         let (unlock,wait)=std::sync::mpsc::channel();
@@ -345,9 +361,17 @@ async fn loopback_channel_signature_and_latency() {
                                 while witnesses[free].lock().unwrap().is_empty(){tokio::task::yield_now().await;}
                             }).await.expect("free POST must pass a stopped alias writer");
                             assert_eq!(*witnesses[free].lock().unwrap()[0].tx_hash(),signed.hash);
-                            assert!(witnesses.iter().enumerate().all(|(i,w)|i==free || w.lock().unwrap().is_empty()));
+                            if committed {
+                                tokio::time::timeout(Duration::from_secs(2),async {
+                                    while witnesses.iter().any(|w| w.lock().unwrap().is_empty()) {
+                                        tokio::task::yield_now().await;
+                                    }
+                                }).await.expect("every inline paid POST must pass a stopped alias writer");
+                            } else {
+                                assert!(witnesses.iter().enumerate().all(|(i,w)|i==free || w.lock().unwrap().is_empty()));
+                            }
                             let saved=tip_variants::load(&ctx,signed.hash).await.unwrap().unwrap();
-                            assert!(saved.variants.is_empty());
+                            assert_eq!(saved.variants.len(), if committed {plan.payments.len()} else {0});
                             assert_eq!(tip_variants::proof(&ctx,&saved).await.unwrap().request.deal_id,req.deal_id);
                             unlock.send(()).unwrap();writer.await.unwrap();
                         };
@@ -413,6 +437,8 @@ async fn loopback_channel_signature_and_latency() {
             let us = (t - start).num_microseconds().unwrap();
             let mode = if landed {
                 "already_included"
+            } else if committed {
+                "paid_at_root"
             } else if blocked {
                 "alias_writer_blocked"
             } else if broken {

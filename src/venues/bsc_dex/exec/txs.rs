@@ -222,6 +222,22 @@ async fn send_with_gas(
     } else {
         U256::ZERO
     };
+    let fixed = send::tip(&ready).filter(|_| with_tip);
+    let mut plan = if with_tip && fixed.is_none() && oracle.is_none() {
+        super::variant_send::Plan::prepare(ctx, &ready, to, &data, price.cap(), from)
+    } else {
+        None
+    };
+    let reserved = crate::gateway::settlement_intent::active();
+    if let Some(plan) = &mut plan {
+        if key.address() != from {
+            return Err(ctx.err(
+                ErrorCode::NotConfigured,
+                "Подписант не совпадает с владельцем очереди транзакции",
+            ));
+        }
+        plan.sign_early(ctx, &key, chain, nonce, gas, value, &data, price);
+    }
     #[cfg(test)]
     send::benchmark_phase("phase.sign_start");
     let signed = sign(nonce, gas, (to, value, data.clone()))?;
@@ -229,7 +245,7 @@ async fn send_with_gas(
     send::benchmark_phase("phase.sign_done");
     let mut tip_cost = None;
     let mut fixed_recipient = None;
-    let mut tip = match send::tip(&ready).filter(|_| with_tip) {
+    let mut tip = match fixed {
         Some((tip_to, amount)) => {
             let g = tx::limit(ctx, from, tip_to, &Bytes::new(), amount).await?;
             tip_cost = Some((amount, g));
@@ -243,18 +259,9 @@ async fn send_with_gas(
     // решение 435: по потолку цены (EIP-1559 — gas_limit × maxFeePerGas).
     let need = super::gas_fund::need_wei(value, price.cap(), gas, tip_cost);
     let need = super::gas_fund::add_native_reserve(ctx, value, need.saturating_add(extra))?;
-    let mut plan = if with_tip && tip.is_none() && oracle.is_none() {
-        super::variant_send::Plan::prepare(ctx, &ready, to, &data, price.cap(), from)
-    } else {
-        None
-    };
-    let reserved = crate::gateway::settlement_intent::active();
-    // A settlement step must keep its existing durable marker before claiming its wallet.
-    let mut claim = (plan.is_some() && !reserved)
-        .then(|| early_root::Claim::start(ctx, slot, signed.hash, nonce));
-    if let Some(plan) = &mut plan {
-        plan.sign_early(ctx, &key, chain, nonce, gas, value, &data, price);
-    }
+    let mut claim = plan.as_ref().filter(|_| !reserved).map(|plan| {
+        early_root::Claim::start(ctx, slot, signed.hash, nonce, plan.inline_snapshot())
+    });
     #[cfg(test)]
     send::benchmark_phase("phase.balance_start");
     let have = super::gas_fund::checked_balance(ctx, from, need).await?;
@@ -295,8 +302,14 @@ async fn send_with_gas(
     } else {
         None
     };
-    if reserved && plan.is_some() {
-        claim = Some(early_root::Claim::start(ctx, slot, signed.hash, nonce));
+    if reserved && let Some(plan) = &plan {
+        claim = Some(early_root::Claim::start(
+            ctx,
+            slot,
+            signed.hash,
+            nonce,
+            plan.inline_snapshot(),
+        ));
     }
     #[cfg(test)]
     send::benchmark_phase("phase.root_wait_start");
@@ -306,6 +319,21 @@ async fn send_with_gas(
     };
     #[cfg(test)]
     send::benchmark_phase("phase.root_wait_done");
+    #[cfg(test)]
+    if let Some(m) = &family {
+        const EARLY: [&str; 9] = [
+            "phase.signed_at_root.0",
+            "phase.signed_at_root.1",
+            "phase.signed_at_root.2",
+            "phase.signed_at_root.3",
+            "phase.signed_at_root.4",
+            "phase.signed_at_root.5",
+            "phase.signed_at_root.6",
+            "phase.signed_at_root.7",
+            "phase.signed_at_root.more",
+        ];
+        send::benchmark_phase(EARLY[m.variants.len().min(EARLY.len() - 1)]);
+    }
     let has_family = family.is_some();
     if let Some((other, marker)) = settlement {
         if other {
@@ -374,7 +402,15 @@ async fn send_with_gas(
             send::tip_variants::release_unsent(ctx, m).await?;
         }
         // All candidate payments may have become unaffordable. The bare winner is still fully recoverable.
-        result.map(|d| (d, family))
+        result.map(|d| {
+            (
+                d,
+                family.map(|mut m| {
+                    m.variants.clear();
+                    m
+                }),
+            )
+        })
     };
     let outgoing = async move {
         match claim.filter(|_| has_family) {

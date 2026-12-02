@@ -29,6 +29,7 @@ sol! {
 /// All payments spend the same sender nonce; only the largest extra debit has to fit.
 pub(super) struct Plan {
     executor: Address,
+    signed: BTreeMap<&'static str, tokio::sync::watch::Receiver<Option<(Bytes, Variant)>>>,
     payments: BTreeMap<&'static str, Payment>,
     pub extra_wei: U256,
     expires: std::time::Instant,
@@ -97,6 +98,7 @@ impl Plan {
         }
         (!payments.is_empty()).then_some(Self {
             executor,
+            signed: BTreeMap::new(),
             payments,
             policies,
             extra_wei,
@@ -104,6 +106,106 @@ impl Plan {
             #[cfg(test)]
             slow: None,
         })
+    }
+
+    /// Starts independent signatures during the existing balance request. No encoded transaction leaves this process.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sign_early(
+        &mut self,
+        ctx: &Ctx,
+        key: &PrivateKeySigner,
+        chain: u64,
+        nonce: u64,
+        gas: u64,
+        value: U256,
+        data: &Bytes,
+        price: TxPrice,
+    ) {
+        for (&channel, &p) in &self.payments {
+            if std::time::Instant::now() >= self.expires {
+                break;
+            }
+            let (Some(total), Some(limit)) = (
+                value.checked_add(p.amount_wei),
+                gas.checked_add(p.extra_gas),
+            ) else {
+                continue;
+            };
+            let executor = self.executor;
+            let input = data.clone();
+            let signer = key.clone();
+            let ctx = ctx.clone();
+            let (tx, rx) = tokio::sync::watch::channel(None);
+            self.signed.insert(channel, rx);
+            #[cfg(test)]
+            let slow = self.slow == Some(channel);
+            tokio::task::spawn_blocking(move || {
+                #[cfg(test)]
+                if slow {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                let wrapped = executeWithTipCall {
+                    swapCall: input,
+                    recipient: p.recipient,
+                    tipWei: p.amount_wei,
+                }
+                .abi_encode();
+                if let Ok(sig) = price.sign(
+                    &ctx,
+                    &signer,
+                    "Подпись свопа с чаевыми",
+                    chain,
+                    nonce,
+                    limit,
+                    (TxKind::Call(executor), total, wrapped.into()),
+                ) {
+                    let v = Variant {
+                        hash: sig.hash,
+                        channel: channel.into(),
+                        executor,
+                        payee: p.recipient,
+                        value: p.amount_wei,
+                        planned_cost_usdt: Some(p.max_cost_usdt),
+                    };
+                    tx.send_replace(Some((sig.raw, v)));
+                }
+            });
+        }
+    }
+
+    /// Drop unaffordable alternatives before the nonce claim or any network submission.
+    pub fn funded(mut self, cap: U256, spare: U256) -> Option<Self> {
+        self.extra_wei = U256::ZERO;
+        self.payments.retain(|_, p| {
+            let Some(cost) = cap
+                .checked_mul(U256::from(p.extra_gas))
+                .and_then(|g| g.checked_add(p.amount_wei))
+            else {
+                return false;
+            };
+            if cost > spare {
+                return false;
+            }
+            self.extra_wei = self.extra_wei.max(cost);
+            true
+        });
+        (!self.payments.is_empty()).then_some(self)
+    }
+
+    pub fn finished(&self) -> Vec<Variant> {
+        if std::time::Instant::now() >= self.expires {
+            return Vec::new();
+        }
+        self.payments
+            .keys()
+            .filter_map(|id| {
+                self.signed
+                    .get(id)?
+                    .borrow()
+                    .as_ref()
+                    .map(|(_, v)| v.clone())
+            })
+            .collect()
     }
 
     /// Sends one nonce across ready channels and returns the manifest needed to recover a winner.
@@ -117,13 +219,6 @@ impl Plan {
         base: &Bytes,
         max_block: u64,
         terms: Terms<'_>,
-        key: &PrivateKeySigner,
-        chain: u64,
-        nonce: u64,
-        gas: u64,
-        value: U256,
-        data: &Bytes,
-        price: TxPrice,
         mut manifest: Manifest,
     ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
         let pending = &manifest;
@@ -135,47 +230,11 @@ impl Plan {
                 if std::time::Instant::now() >= self.expires {
                     return None;
                 }
-                let total_value = value.checked_add(p.amount_wei)?;
-                let gas_limit = gas.checked_add(p.extra_gas)?;
-                let executor = self.executor;
-                let input = data.clone();
-                let key = key.clone();
-                let sign_ctx = ctx.clone();
-                #[cfg(test)]
-                let delay = self.slow == Some(channel);
-                let signed = tokio::task::spawn_blocking(move || {
-                    #[cfg(test)]
-                    if delay {
-                        std::thread::sleep(std::time::Duration::from_millis(100));
-                    }
-                    let wrapped = executeWithTipCall {
-                        swapCall: input,
-                        recipient: p.recipient,
-                        tipWei: p.amount_wei,
-                    }
-                    .abi_encode();
-                    price.sign(
-                        &sign_ctx,
-                        &key,
-                        "Подпись свопа с чаевыми",
-                        chain,
-                        nonce,
-                        gas_limit,
-                        (TxKind::Call(executor), total_value, wrapped.into()),
-                    )
-                })
-                .await
-                .ok()?
-                .ok()?;
-                let record = Variant {
-                    hash: signed.hash,
-                    channel: channel.into(),
-                    executor,
-                    payee: p.recipient,
-                    value: p.amount_wei,
-                    planned_cost_usdt: Some(p.max_cost_usdt),
-                };
-                tip_variants::append(ctx, pending, &record).await.ok()?;
+                let mut rx = self.signed.get(channel)?.clone();
+                let (raw, record) = rx.wait_for(Option::is_some).await.ok()?.as_ref()?.clone();
+                if !pending.variants.contains(&record) {
+                    tip_variants::append(ctx, pending, &record).await.ok()?;
+                }
                 if std::time::Instant::now() >= self.expires {
                     return None;
                 }
@@ -183,7 +242,7 @@ impl Plan {
                 let (active, recipient) = ctx.settings.channel_payment(&scope)?;
                 (std::sync::Arc::ptr_eq(self.policies.get(channel)?, &active)
                     && recipient == p.recipient)
-                    .then_some((signed.raw, record))
+                    .then_some((raw, record))
             }
         })
         .await;

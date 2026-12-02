@@ -253,8 +253,9 @@ async fn loopback_channel_signature_and_latency() {
                         .collect();
                     assert_eq!(payments.len(), ready.len() - 1);
                     expected = payments.clone();
-                    let plan = Plan {
+                    let mut plan = Plan {
                         executor,
+                        signed: Default::default(),
                         policies: payments
                             .keys()
                             .map(|id| {
@@ -280,9 +281,16 @@ async fn loopback_channel_signature_and_latency() {
                         expected.clear();
                     }
                     let run = async {
-                        let manifest = tip_variants::begin_reserved(&ctx, signed.hash, from, nonce)
-                            .await
-                            .unwrap();
+                        plan.sign_early(&ctx, &key, 56, nonce, 300_000, U256::ZERO, &data, price);
+                        let manifest = tip_variants::begin_reserved_with(
+                            &ctx,
+                            signed.hash,
+                            from,
+                            nonce,
+                            plan.finished(),
+                        )
+                        .await
+                        .unwrap();
                         plan.dispatch(
                             &ctx,
                             &stats,
@@ -290,13 +298,6 @@ async fn loopback_channel_signature_and_latency() {
                             &signed.raw,
                             1,
                             Terms::default(),
-                            &key,
-                            56,
-                            nonce,
-                            300_000,
-                            U256::ZERO,
-                            &data,
-                            price,
                             manifest,
                         )
                         .await

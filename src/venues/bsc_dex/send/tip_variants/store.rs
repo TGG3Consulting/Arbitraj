@@ -44,7 +44,7 @@ fn decode(data: String) -> rusqlite::Result<Manifest> {
 }
 
 pub async fn begin(ctx: &Ctx, root: B256, wallet: Address, nonce: u64) -> GatewayResult<Manifest> {
-    prepare(ctx, root, wallet, nonce, None).await
+    prepare(ctx, root, wallet, nonce, None, vec![]).await
 }
 
 /// Register the wallet queue and all identifying data in one ledger commit before any POST.
@@ -54,8 +54,19 @@ pub async fn begin_reserved(
     wallet: Address,
     nonce: u64,
 ) -> GatewayResult<Manifest> {
+    begin_reserved_with(ctx, root, wallet, nonce, vec![]).await
+}
+
+/// Claim the nonce and every already signed alternative in the same durable commit.
+pub async fn begin_reserved_with(
+    ctx: &Ctx,
+    root: B256,
+    wallet: Address,
+    nonce: u64,
+    signed: Vec<Variant>,
+) -> GatewayResult<Manifest> {
     let queue = ctx.wallet()?.queue_key;
-    prepare(ctx, root, wallet, nonce, Some(queue)).await
+    prepare(ctx, root, wallet, nonce, Some(queue), signed).await
 }
 
 async fn prepare(
@@ -64,11 +75,13 @@ async fn prepare(
     wallet: Address,
     nonce: u64,
     queue: Option<String>,
+    signed: Vec<Variant>,
 ) -> GatewayResult<Manifest> {
     let chain_id = ctx
         .chain_id()
         .ok_or_else(|| ctx.err(ErrorCode::NotConfigured, "missing chain id"))?;
-    let id = key(chain_id, &ctx.venue().0, root);
+    let venue = ctx.venue().0;
+    let id = key(chain_id, &venue, root);
     let mut proof = TRADE.try_with(Clone::clone).map_err(|_| {
         ctx.err(
             ErrorCode::NotConfigured,
@@ -110,6 +123,8 @@ async fn prepare(
                     ..Manifest::empty(root, wallet, nonce, chain_id)
                 },
                 proof_body,
+                &venue,
+                signed,
             )
         })
         .await
@@ -139,6 +154,8 @@ fn claim_swap(
     owner: &str,
     mut m: Manifest,
     proof: String,
+    venue: &str,
+    signed: Vec<Variant>,
 ) -> rusqlite::Result<Claim> {
     let tx = c.transaction()?;
     if let Some(old) = body(&tx, KIND, id)?.map(decode).transpose()? {
@@ -167,6 +184,9 @@ fn claim_swap(
         && let Some(prior) = super::queue::reserve(&tx, queue, m.root, m.nonce)?
     {
         return Ok(Claim::Other(prior));
+    }
+    for v in signed {
+        link(&tx, id, venue, &mut m, v)?;
     }
     write(&tx, KIND, id, encode(&m)?)?;
     write(&tx, PROOF, id, proof)?;
@@ -198,10 +218,33 @@ pub async fn owner_root(ctx: &Ctx, wallet: Address, nonce: u64) -> GatewayResult
         .map_err(|e| ctx.err(ErrorCode::OutcomeUnknown, format!("read nonce owner: {e}")))
 }
 
+fn link(
+    c: &Connection,
+    id: &str,
+    venue: &str,
+    m: &mut Manifest,
+    v: Variant,
+) -> rusqlite::Result<()> {
+    let alias = key(m.chain_id, venue, v.hash);
+    if v.hash == m.root
+        || v.value.is_zero()
+        || v.payee == Address::ZERO
+        || v.executor == Address::ZERO
+        || m.variants.iter().any(|old| {
+            old.hash == v.hash
+                && (old.executor, old.payee, old.value) != (v.executor, v.payee, v.value)
+        })
+        || body(c, ALIAS, &alias)?.is_some_and(|old| old != id)
+    {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    m.remember(v);
+    write(c, ALIAS, &alias, id.to_owned())
+}
+
 pub async fn append(ctx: &Ctx, manifest: &Manifest, v: &Variant) -> GatewayResult<()> {
     let venue = ctx.venue().0;
     let id = key(manifest.chain_id, &venue, manifest.root);
-    let alias = key(manifest.chain_id, &venue, v.hash);
     let generation = manifest.generation;
     let v = v.clone();
     ctx.journal
@@ -210,22 +253,11 @@ pub async fn append(ctx: &Ctx, manifest: &Manifest, v: &Variant) -> GatewayResul
         .write(move |c| {
             let tx = c.transaction()?;
             let mut m = decode(body(&tx, KIND, &id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?)?;
-            if m.generation != generation
-                || v.hash == m.root
-                || v.value.is_zero()
-                || v.payee == Address::ZERO
-                || v.executor == Address::ZERO
-                || m.variants.iter().any(|old| {
-                    old.hash == v.hash
-                        && (old.executor, old.payee, old.value) != (v.executor, v.payee, v.value)
-                })
-                || body(&tx, ALIAS, &alias)?.is_some_and(|root| root != id)
-            {
+            if m.generation != generation {
                 return Err(rusqlite::Error::InvalidQuery);
             }
-            m.remember(v);
+            link(&tx, &id, &venue, &mut m, v)?;
             write(&tx, KIND, &id, encode(&m)?)?;
-            write(&tx, ALIAS, &alias, id)?;
             tx.commit()
         })
         .await

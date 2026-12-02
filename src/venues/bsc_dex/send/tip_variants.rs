@@ -13,7 +13,9 @@ mod queue;
 pub use outcome::{CostFact, record, recorded};
 mod store;
 pub use cancellation::{before_cancel, cancels};
-pub use store::{append, begin, begin_reserved, load, owner_root, proof, release_unsent};
+pub use store::{
+    append, begin, begin_reserved, begin_reserved_with, load, owner_root, proof, release_unsent,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Variant {

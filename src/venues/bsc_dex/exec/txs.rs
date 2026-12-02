@@ -229,22 +229,27 @@ async fn send_with_gas(
     // решение 435: по потолку цены (EIP-1559 — gas_limit × maxFeePerGas).
     let need = super::gas_fund::need_wei(value, price.cap(), gas, tip_cost);
     let need = super::gas_fund::add_native_reserve(ctx, value, need.saturating_add(extra))?;
-    let have = super::gas_fund::checked_balance(ctx, from, need).await?;
-    let plan = if with_tip && tip.is_none() && oracle.is_none() {
-        num::to_units(have, num::BNB_DECIMALS).and_then(|balance| {
-            super::variant_send::Plan::prepare(
-                ctx,
-                &ready,
-                to,
-                &data,
-                gas,
-                price.cap(),
-                (from, balance.checked_sub(need)?),
-            )
-        })
+    let mut plan = if with_tip && tip.is_none() && oracle.is_none() {
+        super::variant_send::Plan::prepare(
+            ctx,
+            &ready,
+            to,
+            &data,
+            gas,
+            price.cap(),
+            (from, U256::MAX),
+        )
     } else {
         None
     };
+    if let Some(plan) = &mut plan {
+        plan.sign_early(ctx, &key, chain, nonce, gas, value, &data, price);
+    }
+    let have = super::gas_fund::checked_balance(ctx, from, need).await?;
+    let plan = plan.and_then(|plan| {
+        let balance = num::to_units(have, num::BNB_DECIMALS)?;
+        plan.funded(price.cap(), balance.checked_sub(need)?)
+    });
     let extra_payment = plan.as_ref().map_or(U256::ZERO, |p| p.extra_wei);
     let need = need.saturating_add(extra_payment);
     let head = env.heads.fresh(ctx)?;
@@ -279,8 +284,16 @@ async fn send_with_gas(
     };
     // One SQLite transaction claims this sender/nonce, saves all data needed for
     // recovery, and reserves the wallet queue. A competing owner is never overwritten.
-    let family = if plan.is_some() {
-        match send::tip_variants::begin_reserved(ctx, signed.hash, from, nonce).await {
+    let family = if let Some(plan) = &plan {
+        match send::tip_variants::begin_reserved_with(
+            ctx,
+            signed.hash,
+            from,
+            nonce,
+            plan.finished(),
+        )
+        .await
+        {
             Ok(manifest) => {
                 slot.hold().halt(
                     "Ожидается исход свопа с вариантами чаевых".into(),
@@ -325,13 +338,6 @@ async fn send_with_gas(
                     &signed.raw,
                     max_block,
                     terms,
-                    &key,
-                    chain,
-                    nonce,
-                    gas,
-                    value,
-                    &data,
-                    price,
                     manifest,
                 )
                 .await;

@@ -40,13 +40,14 @@
   }
 
   async function toggle(info, event) {
-    const checked = event.currentTarget.checked;
-    event.currentTarget.checked = !checked;
+    const input = event.currentTarget;
+    const checked = input.checked;
     busy = true;
     toggleError = '';
     try {
       await setValue(flag, scope(info.id), checked);
     } catch (e) {
+      input.checked = current(flag, info.id) === true;
       toggleError = e.message;
     } finally {
       busy = false;

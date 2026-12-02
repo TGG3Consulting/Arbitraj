@@ -58,6 +58,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Удалить").first.click()
     page.get_by_role("button", name="Отмена").click()
     club.get_by_role("checkbox").uncheck()
+    edit.wait_for(state="hidden")
     page.reload()
     club.get_by_role("checkbox").check()
     edit.click()

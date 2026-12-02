@@ -124,3 +124,67 @@ fn foreign_wallet_network_or_venue_and_unfinished_cards_stay_pending() {
     assert_eq!(fixed.provisional_usd, Some(Decimal::from(-12)));
     assert_eq!(fixed.result_usd, None);
 }
+
+#[tokio::test]
+async fn recorded_fixed_transfer_reuses_the_price_of_the_exact_tip_receipt() {
+    use crate::core::{channel_cost_recovery::remember_rate, test_core};
+    use crate::venues::bsc_dex::{num, send::receipt::Receipt};
+    use alloy_primitives::U256;
+    let (_, mut card, mut c) = fixture();
+    let raw: serde_json::Value =
+        serde_json::from_str(include_str!("../../tests/data/bsc_fixed_tip_receipt.json")).unwrap();
+    let r: Receipt = serde_json::from_value(raw["receipt"].clone()).unwrap();
+    c.hash = r.transaction_hash.unwrap();
+    c.gas = r.gas_bnb().unwrap();
+    let wei: U256 = serde_json::from_value(raw["transaction"]["value"].clone()).unwrap();
+    c.tip = num::to_decimal(wei, 18).unwrap();
+    c.rate = Decimal::ZERO;
+    let booked_rate = Decimal::from(700);
+    charged(&mut card, c.hash, true, c.gas);
+    remember_rate(&mut card, c.hash, Some(booked_rate));
+    card.spent = c.gas * booked_rate;
+    let dir = std::env::temp_dir().join(format!(
+        "arb-channel-legacy-core-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_nanos_opt().unwrap()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let core = test_core::open(&dir).await;
+    lk(&core.inner.deals).insert(card.id.clone(), card.clone());
+    crate::core::persist::save_deal(&core.inner.deps.db, &card)
+        .await
+        .unwrap();
+    crate::core::persist::save(&core.inner.deps.db, PENDING, "fixed", &c)
+        .await
+        .unwrap();
+    assert!(pin_rate(&core, "fixed", &c).await);
+    let id = card.id.clone();
+    let adjusted = core
+        .inner
+        .deps
+        .db
+        .ledger()
+        .write(move |db| {
+            apply(db, "fixed")?;
+            saved(db, &id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
+        })
+        .await
+        .unwrap();
+    assert_eq!(adjusted.spent, (c.gas + c.tip) * booked_rate);
+    let ledger = adjusted.channel_costs.unwrap();
+    let delta = &ledger.recovered[&c.hash];
+    assert_eq!(
+        (delta.gas_usdt, delta.tip_usdt),
+        (Decimal::ZERO, c.tip * booked_rate)
+    );
+    assert!(
+        core.inner
+            .deps
+            .db
+            .ledger()
+            .write(|db| apply(db, "fixed"))
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

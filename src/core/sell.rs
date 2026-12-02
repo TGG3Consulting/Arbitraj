@@ -116,7 +116,7 @@ async fn sell_or_stuck_guarded(core: &Core, deal: Deal, g: Guard) {
                 g,
             ))
             .await;
-            sell(core, deal, (q, b, turn, v), "выгодно", f, Rule::Entry).await
+            sell(core, deal, (q, b, turn, Some(v)), "выгодно", f, Rule::Entry).await
         }
         // Решение 220: в режим застрявшей монеты — с настоящей причиной.
         // Решение 389: вход в режим застрявшей монеты — продолжением цикла sell_loop.rs (стек не растёт).
@@ -175,7 +175,11 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
                 .await;
                 // Решение 268: условие, по которому продажа решена (кнопка / порог режима / без порога).
                 let rule = super::sell_range::rule_of(why, g);
-                sell(core, deal, (q, b, turn, v), why, f, rule).await
+                // Unconditional sale uses the executable quote even when returning its
+                // proceeds is unpriced. Only a fully costed sale can fund a tip.
+                let tip_proceeds = (!super::manual_price::needs_individual_return(core, &deal))
+                    .then_some(v);
+                sell(core, deal, (q, b, turn, tip_proceeds), why, f, rule).await
             }
             Err(e) => {
                 drop(turn);
@@ -229,7 +233,7 @@ pub(super) async fn sell(
         Quote,
         Option<super::exec_book::Book>,
         super::sell_turn::Turn,
-        Decimal,
+        Option<Decimal>,
     ),
     why: &str,
     floor: Option<crate::core::types::Remeasure>,
@@ -244,10 +248,12 @@ pub(super) async fn sell(
     let on = deal.step_timing;
     // Решение 413: продажа — под общим доступом к счёту (credit_lock.rs): чтение факта для долей другой сделки не идёт,
     // пока ордер в полёте; проданное сразу в учёте памяти.
-    let budget = super::tip_budget::admitted(
-        core, &v, &deal.direction, deal.invested, deal.result_if(proceeds), q.at,
-        deal.qty.checked_mul(q.avg_price),
-    );
+    let budget = proceeds.and_then(|value| {
+        super::tip_budget::admitted(
+            core, &v, &deal.direction, deal.invested, deal.result_if(value), q.at,
+            deal.qty.checked_mul(q.avg_price),
+        )
+    });
     let trade = super::trade_ops::trade_seen(
         core,
         &deal.id,

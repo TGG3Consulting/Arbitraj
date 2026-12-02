@@ -121,7 +121,7 @@ pub async fn try_sell_if(core: &Core, deal: Deal, why: &str, how: How) -> HereOk
             Box::pin(super::sell::sell(
                 core,
                 deal,
-                (q, b, turn, v),
+                (q, b, turn, Some(v)),
                 why,
                 f,
                 how.rule,

@@ -13,8 +13,15 @@ use rust_decimal::Decimal;
 use super::deal::Deal;
 use super::engine::Core;
 use super::settlement_market::Market;
-use super::types::{Cost, DexAccountId, VenueId};
+use super::types::{Asset, Cost, DexAccountId, VenueId};
 use crate::settings::evm_profiles::LEDGER_QUOTE;
+
+/// Актив и имя сети отправляющего кошелька для оценки того же вывода, который исполняет settlement_transfer.
+pub(super) fn wallet_leg(core: &Core, m: &Market) -> Result<(Asset, String), String> {
+    let asset = m.asset_on(core, &m.asset, &m.dex);
+    let network = m.transfer_network(core, &asset, &m.dex)?;
+    Ok((asset, network))
+}
 
 /// Что делает: затраты возврата `cash` (монета DEX `dex`) путём круга на биржу `cex` — для оценки продажи и перегона.
 /// Газ и удержания вывода с кошелька (withdraw_cost адаптера) — в USDT; минимум депозита биржи круга. Принимает: ядро,
@@ -53,8 +60,9 @@ pub async fn cost(
         .get_as(dex, Some(wallet))
         .await
         .map_err(|e| e.message)?;
+    let (asset, network) = wallet_leg(core, &m)?;
     let costs = gw
-        .withdraw_cost(&net.asset, &m.cex_network, cash)
+        .withdraw_cost(&asset, &network, cash)
         .await
         .map_err(|e| e.message)?;
     let mut total = Decimal::ZERO;

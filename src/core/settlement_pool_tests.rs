@@ -108,6 +108,17 @@ async fn base_usdc_pool_and_ethereum_usdt_use_independent_providers_at_cold_star
     );
     *wr(&core.inner.networks) = nets.clone();
     let market = crate::core::settlement_market::Market::new(&core, &base, &cex).unwrap();
+    // Коды сторон различаются у сохранённого рынка Gate/Base: минимум — Gate, газ — кошелёк.
+    s.set("venue.bsc_network", scope(&base), Some(json!("base")), "test")
+        .await
+        .unwrap();
+    let (sender_asset, sender_network) =
+        crate::core::usdt_return_circle_cost::wallet_leg(&core, &market).unwrap();
+    assert_eq!(sender_asset.contract, Some(usdc));
+    assert_eq!(sender_asset.ticker, market.asset.ticker);
+    assert_eq!(sender_network, "base");
+    assert_eq!(market.cex_network, gate_base["name"].as_str().unwrap());
+    assert_ne!(sender_network, market.cex_network);
     let mut native_row = parsed(
         &providers["native"],
         gate_base["name"].as_str().unwrap(),

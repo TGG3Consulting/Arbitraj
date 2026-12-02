@@ -110,68 +110,85 @@ impl Plan {
         from: Address,
     ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
         // Persist the recovery proof before the first POST, including a bare winner.
-        let Ok(mut manifest) = tip_variants::begin(ctx, root, from, nonce).await else {
-            // The wallet reservation is durable. No POST nor alternative signature has left
-            // this process, so the normal bare swap can still be sent and tracked by root.
-            return send::dispatch(ctx, stats, ready, base, None, max_block, terms)
-                .await
-                .map(|sent| (sent, None));
+        let mut manifest = match tip_variants::begin(ctx, root, from, nonce).await {
+            Ok(manifest) => manifest,
+            Err(e) if e.code == crate::gateway::errors::ErrorCode::NotConfigured => {
+                return send::dispatch(ctx, stats, ready, base, None, max_block, terms)
+                    .await
+                    .map(|d| (d, None));
+            }
+            // The ledger can contain an already registered competing trade. Sending even
+            // a bare swap with that nonce is unsafe until ownership has been established.
+            Err(e) => {
+                return Err(e.pending(crate::gateway::pending::PendingRef {
+                    venue_ref: Some(root.to_string()),
+                    nonce: Some(nonce),
+                    ..Default::default()
+                }));
+            }
         };
         let pending = &manifest;
-        let (dispatched, records) =
-            send::dispatch_variants(ctx, stats, ready, base, max_block, terms, |r| {
-                let channel = r.ch.id;
-                let payment = self.payments.get(channel).copied();
-                async move {
-                    let p = payment?;
-                    if std::time::Instant::now() >= self.expires {
-                        return None;
-                    }
-                    let total_value = value.checked_add(p.amount_wei)?;
-                    let gas_limit = gas.checked_add(p.extra_gas)?;
-                    let executor = self.executor;
-                    let input = data.clone();
-                    let key = key.clone();
-                    let sign_ctx = ctx.clone();
-                    #[cfg(test)]
-                    let delay = self.slow == Some(channel);
-                    let signed = tokio::task::spawn_blocking(move || {
-                        #[cfg(test)]
-                        if delay {
-                            std::thread::sleep(std::time::Duration::from_millis(100));
-                        }
-                        let wrapped = executeWithTipCall {
-                            swapCall: input,
-                            recipient: p.recipient,
-                            tipWei: p.amount_wei,
-                        }
-                        .abi_encode();
-                        price.sign(
-                            &sign_ctx,
-                            &key,
-                            "Подпись свопа с чаевыми",
-                            chain,
-                            nonce,
-                            gas_limit,
-                            (TxKind::Call(executor), total_value, wrapped.into()),
-                        )
-                    })
-                    .await
-                    .ok()?
-                    .ok()?;
-                    let record = Variant {
-                        hash: signed.hash,
-                        channel: channel.into(),
-                        executor,
-                        payee: p.recipient,
-                        value: p.amount_wei,
-                        planned_cost_usdt: Some(p.max_cost_usdt),
-                    };
-                    tip_variants::append(ctx, pending, &record).await.ok()?;
-                    (std::time::Instant::now() < self.expires).then_some((signed.raw, record))
+        let attempt = send::dispatch_variants(ctx, stats, ready, base, max_block, terms, |r| {
+            let channel = r.ch.id;
+            let payment = self.payments.get(channel).copied();
+            async move {
+                let p = payment?;
+                if std::time::Instant::now() >= self.expires {
+                    return None;
                 }
-            })
-            .await?;
+                let total_value = value.checked_add(p.amount_wei)?;
+                let gas_limit = gas.checked_add(p.extra_gas)?;
+                let executor = self.executor;
+                let input = data.clone();
+                let key = key.clone();
+                let sign_ctx = ctx.clone();
+                #[cfg(test)]
+                let delay = self.slow == Some(channel);
+                let signed = tokio::task::spawn_blocking(move || {
+                    #[cfg(test)]
+                    if delay {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    let wrapped = executeWithTipCall {
+                        swapCall: input,
+                        recipient: p.recipient,
+                        tipWei: p.amount_wei,
+                    }
+                    .abi_encode();
+                    price.sign(
+                        &sign_ctx,
+                        &key,
+                        "Подпись свопа с чаевыми",
+                        chain,
+                        nonce,
+                        gas_limit,
+                        (TxKind::Call(executor), total_value, wrapped.into()),
+                    )
+                })
+                .await
+                .ok()?
+                .ok()?;
+                let record = Variant {
+                    hash: signed.hash,
+                    channel: channel.into(),
+                    executor,
+                    payee: p.recipient,
+                    value: p.amount_wei,
+                    planned_cost_usdt: Some(p.max_cost_usdt),
+                };
+                tip_variants::append(ctx, pending, &record).await.ok()?;
+                (std::time::Instant::now() < self.expires).then_some((signed.raw, record))
+            }
+        })
+        .await;
+        let (dispatched, records) = match attempt {
+            Ok(result) => result,
+            Err(e) if e.code == crate::gateway::errors::ErrorCode::ChannelRejected => {
+                tip_variants::release_unsent(ctx, &manifest).await?;
+                return Err(e);
+            }
+            Err(e) => return Err(e),
+        };
         for record in records {
             manifest.remember(record);
         }

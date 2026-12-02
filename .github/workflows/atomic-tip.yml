@@ -5,6 +5,9 @@ on:
     branches: ['codex/channel-tip-matrix', 'test/**']
     paths:
       - 'contracts/ArbExecutorV6*.sol'
+      - 'contracts/ArbExecutor.sol'
+      - 'contracts/IPools.sol'
+      - 'contracts/evmtest/fixtures/bsc-tip-recipients.json'
       - 'contracts/build-v6.mjs'
       - 'contracts/evmtest/atomic-tip*.mjs'
       - 'contracts/evmtest/package*.json'

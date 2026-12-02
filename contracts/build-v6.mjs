@@ -8,6 +8,15 @@ import solc from 'solc';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const files = ['ArbExecutorV6.sol', 'ArbExecutorV6Engine.sol', 'IPools.sol'];
+// V5 is frozen and its older artifact is byte-for-byte reproducible. The V6 engine must share
+// every route, transfer and callback instruction; the shell owns only the native-value checks.
+const source = file => readFileSync(join(dir,file),'utf8').replaceAll('\r\n','\n').split('pragma solidity 0.8.37;')[1];
+const v5Route = source('ArbExecutor.sol')
+  .replace('contract ArbExecutor {','contract ArbExecutorV6Engine {')
+  .replace(') external returns (uint256 received) {',') external payable returns (uint256 received) {')
+  .replace('tokenIn == w && msg.value == amountIn','tokenIn == w')
+  .replace('tokenOut == w && msg.value == 0','tokenOut == w');
+assert.ok(v5Route === source('ArbExecutorV6Engine.sol'), 'V6 route semantics drifted from the audit of V5; review both engines');
 const input = {language:'Solidity', sources:Object.fromEntries(files.map(f => [f, {content:readFileSync(join(dir,f),'utf8')}])), settings:{
   optimizer:{enabled:true,runs:1}, viaIR:true, evmVersion:'cancun', debug:{revertStrings:'strip'}, metadata:{appendCBOR:false},
   outputSelection:{'*':{'*':['abi','evm.bytecode.object','evm.deployedBytecode.object','storageLayout']}}

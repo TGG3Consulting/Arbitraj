@@ -149,22 +149,25 @@ pub async fn trade(
     // Решение 439: режим для статистики — до отправки (решение 398); итог — в фоне после неё. Ревью 439 (5): пустое
     // условие (ни один пул не попал) — отправка без условия пулов, в статистике off.
     let stat = pool_cond_stat::begin(ctx, known.is_some());
-    let budget=(||{
+    let budget = (|| {
         use crate::gateway::tip_budget::ProfitBudget;
-        if !ctx.settings.matrix_tips_enabled() { return None; }
-        let head=fee_quote.heads.fresh(ctx).ok()?;
-        Some(ProfitBudget{planned_gross:None,profit_usdt:net.checked_mul(r.base_usdt)?,min_usdt:ctx.dec("dex_dex.min_profit_usd").ok()?,native_usdt:Some(r.bnb_usdt),expires:ProfitBudget::deadline(head.received_at,ctx.int("feed.stale_after_ms").ok()?)?})
+        if !ctx.settings.matrix_tips_enabled() {
+            return None;
+        }
+        let head = fee_quote.heads.fresh(ctx).ok()?;
+        Some(ProfitBudget {
+            planned_gross: None,
+            profit_usdt: net.checked_mul(r.base_usdt)?,
+            min_usdt: ctx.dec("dex_dex.min_profit_usd").ok()?,
+            native_usdt: Some(r.bnb_usdt),
+            expires: ProfitBudget::deadline(head.received_at, ctx.int("feed.stale_after_ms").ok()?)?,
+        })
     })();
-    let res = crate::gateway::tip_budget::scope(budget,txs::send_tipped(
-        env,
-        &slot,
-        (executor, c.data(), U256::ZERO),
-        true,
-        None,
-        cap,
-        (gas_tip, known),
-    ))
-    .await;
+    let submit = txs::send_tipped(
+        env, &slot, (executor, c.data(), U256::ZERO), true, None, cap, (gas_tip, known),
+    );
+    let submit = super::super::send::tip_variants::with_trade(&tr, &sc, submit);
+    let res = crate::gateway::tip_budget::scope(budget, submit).await;
     // Решение 437 (3): итог — для доли чаевых, в фоне (сделка не ждёт разбора); решение 438 — с блоком плана.
     let plan_block = conds.as_ref().filter(|k| !k.known.is_empty()).map(|k| k.block);
     tip_cycle::after(env, tips, &res, plan_block);

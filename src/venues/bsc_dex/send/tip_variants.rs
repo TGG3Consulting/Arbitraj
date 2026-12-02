@@ -10,7 +10,7 @@ use crate::core::types::{ChainTx, TradeRequest};
 mod cancellation;
 mod store;
 pub use cancellation::{before_cancel, cancels};
-pub use store::{append, begin, load, proof, release_unsent};
+pub use store::{append, begin, load, owner_root, proof, release_unsent};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Variant {

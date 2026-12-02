@@ -351,6 +351,8 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     receipt.logs.clear();
     m.apply(&receipt,&mut fact).unwrap();
     assert_eq!((fact.hash,fact.tip_bnb),(root,None));
+    assert_eq!(tip_variants::owner_root(&ctx,WALLET,41).await.unwrap(),Some(root));
+    assert_eq!(tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,root,WALLET,41))).await.unwrap_err().code,ErrorCode::OutcomeUnknown);
     let another_root=B256::repeat_byte(88);
     let conflict=tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,another_root,WALLET,41))).await.unwrap_err();
     assert_eq!(conflict.code,ErrorCode::NonceConflict);

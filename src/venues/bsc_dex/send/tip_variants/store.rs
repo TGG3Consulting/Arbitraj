@@ -74,42 +74,98 @@ pub async fn begin(ctx: &Ctx, root: B256, wallet: Address, nonce: u64) -> Gatewa
     let owner = format!("{chain_id}/{wallet:#x}/{nonce}");
     let proof_body =
         serde_json::to_string(&proof).map_err(|e| ctx.err(ErrorCode::Internal, e.to_string()))?;
-    ctx.journal
+    let claim = ctx
+        .journal
         .db()
         .ledger()
         .write(move |c| {
-            let tx = c.transaction()?;
-            let old=body(&tx,KIND,&id)?.map(decode).transpose()?;
-            let rejected=body(&tx,REJECTED,&id)?;
-            let generation=match &old {
-                Some(prior) if rejected.as_deref()==Some(prior.generation.to_string().as_str()) =>
-                    prior.generation.checked_add(1).ok_or(rusqlite::Error::InvalidQuery)?,
-                Some(prior)=>prior.generation,
-                None=>0
-            };
-            let claim=format!("{id}@{generation}");
-            if body(&tx,OWNER,&owner)?.is_some_and(|prior| prior != claim) {return Ok(None);}
-            let m=match old {
-                Some(prior) if generation==prior.generation=>{
-                    if (prior.root,prior.chain_id,prior.wallet,prior.nonce)!=(root,chain_id,wallet,nonce) ||
-                        body(&tx,PROOF,&id)?.as_deref()!=Some(proof_body.as_str()) {return Ok(None);}
-                    prior
-                }
-                _=>{
-                    let mut m=Manifest::empty(root,wallet,nonce,chain_id);
-                    m.generation=generation;
-                    write(&tx,KIND,&id,encode(&m)?)?;
-                    write(&tx,PROOF,&id,proof_body)?;
-                    m
-                }
-            };
-            write(&tx,OWNER,&owner,claim)?;
-            tx.commit()?;
-            Ok(Some(m))
+            claim_swap(
+                c,
+                &id,
+                &owner,
+                Manifest::empty(root, wallet, nonce, chain_id),
+                proof_body,
+            )
         })
         .await
-        .map_err(|e| ctx.err(ErrorCode::OutcomeUnknown, format!("swap manifest: {e}")))?
-        .ok_or_else(||ctx.err(ErrorCode::NonceConflict,format!("chain {chain_id} wallet {wallet:#x} nonce {nonce} is claimed by another signed swap or deal")))
+        .map_err(|e| ctx.err(ErrorCode::OutcomeUnknown, format!("swap manifest: {e}")))?;
+    match claim {
+        Claim::New(m) => Ok(m),
+        Claim::Repeat => Err(ctx.err(
+            ErrorCode::OutcomeUnknown,
+            format!("swap {root:#x} already registered, reconcile its receipt"),
+        )),
+        Claim::Other(prior) => Err(ctx.err(
+            ErrorCode::NonceConflict,
+            format!("chain {chain_id} wallet {wallet:#x} nonce {nonce} already belongs to {prior}"),
+        )),
+    }
+}
+
+enum Claim {
+    New(Manifest),
+    Repeat,
+    Other(String),
+}
+
+fn claim_swap(
+    c: &mut Connection,
+    id: &str,
+    owner: &str,
+    mut m: Manifest,
+    proof: String,
+) -> rusqlite::Result<Claim> {
+    let tx = c.transaction()?;
+    if let Some(old) = body(&tx, KIND, id)?.map(decode).transpose()? {
+        let rejected = body(&tx, REJECTED, id)?;
+        if rejected.as_deref() != Some(old.generation.to_string().as_str()) {
+            return Ok(
+                if (old.root, old.wallet, old.nonce, old.chain_id)
+                    == (m.root, m.wallet, m.nonce, m.chain_id)
+                    && body(&tx, PROOF, id)?.as_deref() == Some(proof.as_str())
+                {
+                    Claim::Repeat
+                } else {
+                    Claim::Other(id.to_owned())
+                },
+            );
+        }
+        m.generation = old
+            .generation
+            .checked_add(1)
+            .ok_or(rusqlite::Error::InvalidQuery)?;
+    }
+    if let Some(prior) = body(&tx, OWNER, owner)? {
+        return Ok(Claim::Other(prior));
+    }
+    write(&tx, KIND, id, encode(&m)?)?;
+    write(&tx, PROOF, id, proof)?;
+    write(&tx, OWNER, owner, format!("{id}@{}", m.generation))?;
+    tx.commit()?;
+    Ok(Claim::New(m))
+}
+
+pub async fn owner_root(ctx: &Ctx, wallet: Address, nonce: u64) -> GatewayResult<Option<B256>> {
+    let chain = ctx
+        .chain_id()
+        .ok_or_else(|| ctx.err(ErrorCode::NotConfigured, "missing chain id"))?;
+    let owner = format!("{chain}/{wallet:#x}/{nonce}");
+    ctx.journal
+        .db()
+        .ledger()
+        .read(move |c| {
+            let Some(prior) = body(c, OWNER, &owner)? else {
+                return Ok(None);
+            };
+            let (key, _) = prior
+                .rsplit_once('@')
+                .ok_or(rusqlite::Error::InvalidQuery)?;
+            Ok(Some(
+                decode(body(c, KIND, key)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?)?.root,
+            ))
+        })
+        .await
+        .map_err(|e| ctx.err(ErrorCode::OutcomeUnknown, format!("read nonce owner: {e}")))
 }
 
 pub async fn append(ctx: &Ctx, manifest: &Manifest, v: &Variant) -> GatewayResult<()> {

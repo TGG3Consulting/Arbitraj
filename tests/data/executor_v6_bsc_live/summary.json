@@ -12,7 +12,7 @@
   "got": "1630413",
   "quoter_out": "1630413",
   "ur_out": null,
-  "gas": 184537,
+  "gas": 184827,
   "status": 1,
   "revert": "",
   "x_left": {
@@ -30,12 +30,12 @@
   "quoter_out_h": "1630413",
   "quoter_a_sim": "своя [квотер]",
   "sim_block_a": {
-   "number": "0x82b0dad",
-   "timestamp": "0x6b10577e"
+   "number": "0x82b177c",
+   "timestamp": "0x6b105be9"
   },
   "sim_block_quoter_a": {
-   "number": "0x82b0dad",
-   "timestamp": "0x6b10577e"
+   "number": "0x82b177c",
+   "timestamp": "0x6b105be9"
   },
   "chain_id": 56
  },
@@ -52,7 +52,7 @@
   "got": "9557475593606",
   "quoter_out": "9556696711152",
   "ur_out": null,
-  "gas": 184170,
+  "gas": 184460,
   "status": 1,
   "revert": "",
   "x_left": {
@@ -89,7 +89,7 @@
   "got": "99990716653",
   "quoter_out": "99990716653",
   "ur_out": null,
-  "gas": 167584,
+  "gas": 167874,
   "status": 1,
   "revert": "",
   "x_left": {
@@ -107,12 +107,12 @@
   "quoter_out_h": "99990716653",
   "quoter_a_sim": "своя [квотер]",
   "sim_block_a": {
-   "number": "0x82b0dad",
-   "timestamp": "0x6b10577e"
+   "number": "0x82b177c",
+   "timestamp": "0x6b105be9"
   },
   "sim_block_quoter_a": {
-   "number": "0x82b0dad",
-   "timestamp": "0x6b10577e"
+   "number": "0x82b177c",
+   "timestamp": "0x6b105be9"
   },
   "chain_id": 56
  },
@@ -129,7 +129,7 @@
   "got": "999810009010863860065",
   "quoter_out": "999810002019312380444",
   "ur_out": null,
-  "gas": 168269,
+  "gas": 168559,
   "status": 1,
   "revert": "",
   "x_left": {
@@ -166,7 +166,7 @@
   "got": "4105838738327250690",
   "quoter_out": "4105838738327250690",
   "ur_out": null,
-  "gas": 292845,
+  "gas": 293135,
   "status": 1,
   "revert": "",
   "x_left": {
@@ -184,12 +184,12 @@
   "quoter_out_h": "4105838738327250690",
   "quoter_a_sim": "своя [квотер]",
   "sim_block_a": {
-   "number": "0x82b0dad",
-   "timestamp": "0x6b10577e"
+   "number": "0x82b177c",
+   "timestamp": "0x6b105be9"
   },
   "sim_block_quoter_a": {
-   "number": "0x82b0dad",
-   "timestamp": "0x6b10577e"
+   "number": "0x82b177c",
+   "timestamp": "0x6b105be9"
   },
   "chain_id": 56
  },
@@ -206,7 +206,7 @@
   "got": "10829446218579478",
   "quoter_out": null,
   "ur_out": null,
-  "gas": 191217,
+  "gas": 191507,
   "status": 1,
   "revert": "",
   "x_left": {
@@ -242,7 +242,7 @@
   "got": "111340189626441197317",
   "quoter_out": "111340189626441197317",
   "ur_out": null,
-  "gas": 193206,
+  "gas": 193496,
   "status": 1,
   "revert": "",
   "x_left": {
@@ -260,12 +260,12 @@
   "quoter_out_h": "111340189626441197317",
   "quoter_a_sim": "своя [квотер]",
   "sim_block_a": {
-   "number": "0x82b0dad",
-   "timestamp": "0x6b10577e"
+   "number": "0x82b177c",
+   "timestamp": "0x6b105be9"
   },
   "sim_block_quoter_a": {
-   "number": "0x82b0dad",
-   "timestamp": "0x6b10577e"
+   "number": "0x82b177c",
+   "timestamp": "0x6b105be9"
   },
   "chain_id": 56
  },
@@ -282,7 +282,7 @@
   "got": "489984701501347031",
   "quoter_out": null,
   "ur_out": null,
-  "gas": 165326,
+  "gas": 165616,
   "status": 1,
   "revert": "",
   "x_left": {

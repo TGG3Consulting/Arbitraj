@@ -104,7 +104,7 @@ async fn sell_or_stuck_guarded(core: &Core, deal: Deal, g: Guard) {
     };
     // Решение 415: ход очереди продажи счёта — после факта (sell_fact::before), котировка не раньше прошлой продажи
     // ключа; ход держится до итога ордера (sell), без ордера — снимается сразу (sell_turn.rs).
-    let mut turn = Box::pin(super::sell_turn::take(&deal.at, &deal.direction.asset)).await;
+    let mut turn = Box::pin(super::sell_turn::take(&deal.at, deal.held_asset())).await;
     let value = Box::pin(super::sell_turn_fresh::guarded(core, &deal, &mut turn)).await;
     match value {
         Ok((v, q, b)) if profitable(&deal, v) => {
@@ -162,7 +162,7 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
             return;
         };
         // Решение 415: ход очереди продажи счёта — после факта; котировка и ордер — под одним ходом (sell_turn.rs).
-        let mut turn = Box::pin(super::sell_turn::take(&deal.at, &deal.direction.asset)).await;
+        let mut turn = Box::pin(super::sell_turn::take(&deal.at, deal.held_asset())).await;
         match Box::pin(super::sell_turn_fresh::quote(core, &deal, &mut turn)).await {
             Ok((v, q, b)) => {
                 let f = Box::pin(super::remeasure::of_at(
@@ -234,7 +234,7 @@ pub(super) async fn sell(
     floor: Option<crate::core::types::Remeasure>,
     rule: Rule,
 ) {
-    let (v, a) = (deal.at.clone(), deal.direction.asset.clone());
+    let (v, a) = (deal.at.clone(), deal.held_asset().clone());
     let mut seen = None;
     let mut gas = Vec::new();
     // Решение 464: возраст котировки к отправке ордера; замер ордера по шагам (log.step_timing, как у покупки —

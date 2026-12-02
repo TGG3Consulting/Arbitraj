@@ -58,6 +58,9 @@ pub(super) fn render(core: &Core, deal: &Deal, qty: Decimal, rates: &Comparison)
             hu::usd(amount),
             super::sale_preview::pnl_text(deal, amount, rates.prior_cash)
         ));
+        if let Some(r) = rates.routes.get(to) {
+            lines.push(format!("Сеть вывода {} → сеть приёма {}", r.source_network, r.target_network));
+        }
         if let Some((delta, pct)) = rates.difference(amount) {
             let percent =
                 pct.map_or_else(|| "процент не определён".into(), |p| format!("+{p:.2}%"));

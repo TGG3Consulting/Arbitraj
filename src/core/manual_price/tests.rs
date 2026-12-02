@@ -10,6 +10,7 @@ fn prices(here: Result<Decimal, String>, targets: &[(&str, i64)]) -> Comparison 
         skipped: Vec::new(),
         prior_cash: Decimal::ZERO,
         here_rest_error: None,
+        routes: HashMap::new(),
         wallets: HashMap::new(),
     }
 }

@@ -32,7 +32,7 @@ pub(super) async fn rest_book(
         .get(&deal.at)
         .await
         .map_err(|e| e.message)?;
-    let asset = super::venue_ticker::on_venue(core, &deal.direction.asset, &deal.at);
+    let asset = super::venue_ticker::on_venue(core, deal.held_asset(), &deal.at);
     let snap = crate::gateway::patience::exec_scope(
         adapter.quote_rest(&asset, crate::core::types::Side::Sell),
     )

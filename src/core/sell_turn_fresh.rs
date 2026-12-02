@@ -78,7 +78,7 @@ pub async fn quote_as(core: &Core, deal: &Deal, turn: &mut Turn, u: Use) -> Quot
 /// котировки и сразу снимается — котировка не попадает между котировкой и ордером другой продажи ключа. Принимает:
 /// ядро, сделку. Возвращает и ошибки: как deal_quote.
 pub async fn once(core: &Core, deal: &Deal) -> Quoted {
-    let mut t = super::sell_turn::take(&deal.at, &deal.direction.asset).await;
+    let mut t = super::sell_turn::take(&deal.at, deal.held_asset()).await;
     let q = Box::pin(quote_as(core, deal, &mut t, Use::Decision)).await;
     drop(t);
     q

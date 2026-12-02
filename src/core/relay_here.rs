@@ -237,7 +237,7 @@ pub fn place(why: &str, on_hand: Result<(Decimal, Option<String>), String>) -> P
 /// сделка, — продажа здесь по порогу (sell_here); нет — сделка остановлена (Step::Halted), решает человек.
 /// Принимает: ядро, сделку (исход перевода известен — не OutcomeUnknown), текст отказа. Ошибок нет.
 pub async fn transfer_failed(core: &Core, mut deal: Deal, why: &str) {
-    let (at, a) = (deal.at.clone(), deal.direction.asset.clone());
+    let (at, a) = (deal.at.clone(), deal.held_asset().clone());
     let hand = super::manual_halted::on_hand(core, &deal, &at, &a, deal.qty).await;
     match place(why, hand) {
         Place::SellHere(q, note) => {

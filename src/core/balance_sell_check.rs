@@ -94,7 +94,7 @@ pub fn busy(core: &Core, v: &VenueId, assets: &[Asset]) -> Option<&'static str> 
         };
         // Решение 211: монета сделки — по ключу монеты (адрес; без адреса — тикер), не по тикеру площадки.
         // Решение 416: на счёте площадки — монета счёта (биржа — одна на все сети), coin_account.rs.
-        live && d.at == *v && on.contains(&super::coin_account::key(v, &d.direction.asset))
+        live && d.at == *v && on.contains(&super::coin_account::key(v, d.held_asset()))
     });
     open.then_some(IN_DEAL)
 }

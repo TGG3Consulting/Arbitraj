@@ -214,6 +214,7 @@ pub mod manual_feed;
 pub mod manual_halted;
 pub mod manual_outcome;
 mod manual_price;
+pub mod recovery_route;
 mod manual_price_exec;
 pub mod manual_relay;
 pub mod manual_relay_targets;

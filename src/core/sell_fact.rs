@@ -44,7 +44,7 @@ pub const WITHDRAW: &str = "вывод";
 pub fn need(core: &Core, deal: &Deal) -> bool {
     deal.qty > Decimal::ZERO
         && super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex)
-        && !super::native::is_native(core, &deal.direction.asset)
+        && !super::native::is_native(core, deal.held_asset())
 }
 
 /// Что делает: факт перед продажей или выводом монеты сделки с биржи (шапка). Принимает: ядро, сделку, причину
@@ -118,7 +118,7 @@ pub fn wanted(core: &Core, deal: &Deal, e: &OpError) -> bool {
     e.code == Some(ErrorCode::InsufficientBalance)
         && !e.sent
         && super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex)
-        && !super::native::is_native(core, &deal.direction.asset)
+        && !super::native::is_native(core, deal.held_asset())
         && super::credit_fact::here(deal)
             .and_then(|c| c.reread)
             .is_none()

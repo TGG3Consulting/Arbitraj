@@ -96,7 +96,7 @@ pub async fn branch(
         format!("Биржа отклонила лимитный ордер продажи: цена вне разрешённого диапазона ({e})");
     // Решение 415: свой ход очереди продажи счёта (ход лимитного ордера sell.rs снят с его итогом): котировка не раньше
     // прошлой продажи ключа, рыночный ордер — под тем же ходом; без ордера ход снимается сразу.
-    let mut turn = Box::pin(super::sell_turn::take(&deal.at, &deal.direction.asset)).await;
+    let mut turn = Box::pin(super::sell_turn::take(&deal.at, deal.held_asset())).await;
     let quote = quote_boxed(core, deal, &mut turn).await;
     let quote = match rule {
         Rule::Entry | Rule::MaxLoss(_) => {
@@ -331,7 +331,7 @@ fn market_order<'a>(
             core,
             &deal.id,
             &deal.at,
-            &deal.direction.asset,
+            deal.held_asset(),
             Side::Sell,
             deal.qty,
             q.route.clone(),

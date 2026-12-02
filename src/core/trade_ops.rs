@@ -353,7 +353,7 @@ pub async fn deal_quote(
     deal: &super::deal::Deal,
 ) -> Result<(Decimal, Quote, Option<super::exec_book::Book>), OpError> {
     let acc = super::dex_account::of(core, deal).map_err(OpError::not_configured)?;
-    let (v, a) = (&deal.at, &deal.direction.asset);
+    let (v, a) = (&deal.at, deal.held_asset());
     // t78: продажа ЭТОЙ сделки — адаптер DEX берёт её налоги, перепроверенные кошельком сделки (gateway/exit_scope.rs).
     sell_quote_of(core, acc.as_ref(), v, a, deal.qty, Some(&deal.id))
         .await

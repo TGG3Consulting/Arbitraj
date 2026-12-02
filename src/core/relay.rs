@@ -65,7 +65,7 @@ pub fn targets(core: &Core, deal: &Deal) -> Vec<VenueId> {
 pub fn targets_why(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
     let coins = rd(&core.inner.coins);
     // Решение 131: по карте места, без прохода справочника.
-    let Some(e) = super::ticker_index::find(core, &coins, &deal.direction.asset) else {
+    let Some(e) = super::ticker_index::find(core, &coins, deal.held_asset()) else {
         return (vec![], vec![]);
     };
     let can_send = e.at(&deal.at).is_some_and(|p| p.can_send);
@@ -211,7 +211,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         ))
         .await;
     }
-    let a = deal.direction.asset.clone();
+    let a = deal.held_asset().clone();
     // Решение 220: котировка — кошельком сделки. Котировка до факта — только если количество то же и с неё прошло
     // меньше venue.book_stale_ms (шестое ревью, С-4: факт мог ждать замок или повторы); иначе — новая.
     let at = At {
@@ -558,7 +558,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             // Решение 227: отказ вывода площадкой — метка, следующий «Перегон» с неё не пойдёт.
             super::withdraw_refused::mark_at(core, &mut deal, &from, &e);
             // Решение 253 (г): отказ запоминается по паре «монета + биржа» — новые входы с неё закрыты.
-            let asset = deal.direction.asset.clone();
+            let asset = deal.held_asset().clone();
             super::withdraw_block::close(core, &deal.id, &asset, &from, &e).await;
             let why = format!("перегон не состоялся: {e}");
             deal.note(format!("{why} — продажа здесь, вывод не повторяем"));

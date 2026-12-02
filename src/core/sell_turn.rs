@@ -133,7 +133,7 @@ impl Turn {
         };
         let key = (
             deal.at.clone(),
-            coin_account::key(&deal.at, &deal.direction.asset),
+            coin_account::key(&deal.at, deal.held_asset()),
         );
         SOLD.lock()
             .unwrap_or_else(|p| p.into_inner())

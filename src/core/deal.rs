@@ -51,6 +51,10 @@ pub struct RangeMarks {
 pub struct Deal {
     pub id: String,
     pub direction: Direction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position_asset: Option<crate::core::types::Asset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_route: Option<super::recovery_route::Route>,
     /// План — расчёт кандидата (costs::Calc в JSON), как он был в момент решения.
     pub plan: Value,
     pub plan_profit_usd: Decimal,
@@ -197,6 +201,10 @@ pub struct Deal {
 }
 
 impl Deal {
+    pub fn held_asset(&self) -> &crate::core::types::Asset {
+        self.position_asset.as_ref().unwrap_or(&self.direction.asset)
+    }
+
     /// Новая сделка по плану. Принимает: id, направление, план, плановую прибыль. Ошибок нет.
     pub fn new(id: String, direction: Direction, plan: Value, plan_profit_usd: Decimal) -> Self {
         let now = Utc::now();
@@ -204,6 +212,8 @@ impl Deal {
             id,
             at: direction.buy_on.clone(),
             direction,
+            position_asset: None,
+            relay_route: None,
             plan,
             plan_profit_usd,
             step: Step::Buying,

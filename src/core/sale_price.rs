@@ -30,7 +30,7 @@ pub(super) struct Ticket {
     qty: Decimal,
     here: bool,
     here_wallet: Option<DexAccountId>,
-    target: Option<(VenueId, Option<DexAccountId>)>,
+    target: Option<super::recovery_route::Route>,
 }
 
 pub(super) fn record(core: &Core, key: &str) -> Result<(RecordKind, Deal), String> {
@@ -81,7 +81,7 @@ impl Core {
         }
         let here = rates.here.as_ref().is_ok_and(|v| *v > Decimal::ZERO);
         let best = rates.better_target();
-        let target = best.map(|(to, _)| (to.clone(), rates.wallet_for(to).cloned()));
+        let target = best.and_then(|(to, _)| rates.routes.get(to).cloned());
         let mut reply = super::sale_price_text::render(self, &deal, qty, &rates);
         let ttl = match self.quote_ttl() {
             Ok(ttl) if started.elapsed() <= ttl => ttl,
@@ -148,9 +148,10 @@ impl Core {
             return Err(STALE.into());
         }
         let (to, wallet) = if away {
-            let (to, wallet) = ticket.target.as_ref().ok_or(STALE)?;
+            let route = ticket.target.as_ref().ok_or(STALE)?;
+            let (to, wallet) = (&route.to, &route.wallet);
             if rates.better_target().map(|(v, _)| v) != Some(to)
-                || rates.wallet_for(to) != wallet.as_ref()
+                || rates.routes.get(to) != Some(route)
             {
                 return Err(STALE.into());
             }
@@ -175,6 +176,6 @@ impl Core {
             tickets.remove(key);
         }
         let (_, object) = key.split_once('.').ok_or(STALE)?;
-        manual_price_exec::execute(self, kind, object, &current, qty, (to, wallet)).await
+        manual_price_exec::execute(self, kind, object, &current, qty, (to, wallet), ticket.target.as_ref().filter(|_| away)).await
     }
 }

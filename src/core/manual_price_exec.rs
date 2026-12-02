@@ -18,6 +18,8 @@ pub(super) fn matches(expected: &Deal, current: &Deal) -> bool {
         && expected.updated_at == current.updated_at
         && expected.step == current.step
         && expected.direction == current.direction
+        && expected.position_asset == current.position_asset
+        && expected.relay_route == current.relay_route
         && expected.at == current.at
         && expected.qty == current.qty
         && expected.dex_account == current.dex_account
@@ -43,7 +45,7 @@ pub(super) async fn quote_qty(core: &Core, deal: &Deal) -> Result<Decimal, Strin
 
 async fn available_qty(core: &Core, deal: &Deal, include_funding: bool) -> Result<Decimal, String> {
     let v = &deal.at;
-    let asset = &deal.direction.asset;
+    let asset = deal.held_asset();
     let _guard = super::credit_lock::fact(v, asset).await;
     // Обычная кнопка сначала распределяет спорный остаток. Здесь рассчитывается
     // та же доля по тому же спот-факту, пока не записывая её другим сделкам.
@@ -129,9 +131,16 @@ fn route(
     deal: &Deal,
     to: &VenueId,
     wallet: Option<&DexAccountId>,
+    chosen: Option<&super::recovery_route::Route>,
 ) -> Result<(), String> {
     if to != &deal.at {
-        let (targets, _) = super::manual_relay_targets::targets(core, deal);
+        let chosen = chosen.ok_or(STALE)?;
+        let asset = &chosen.asset;
+        if !super::recovery_route::assets(core, deal).contains(asset)
+            || super::recovery_route::Route::resolve(core, deal, to, asset)? != *chosen {
+            return Err(STALE.into());
+        }
+        let (targets, _) = super::manual_relay_targets::targets_for(core, deal, asset);
         if !targets.contains(to) {
             return Err(format!(
                 "Перегон {} → {} сейчас недоступен. {STALE}",
@@ -183,12 +192,13 @@ pub(super) async fn execute(
     expected: &Deal,
     quoted_qty: Decimal,
     destination: (&VenueId, Option<&DexAccountId>),
+    chosen: Option<&super::recovery_route::Route>,
 ) -> Result<String, String> {
     let (to, wallet) = destination;
     if quoted_qty <= Decimal::ZERO {
         return Err(STALE.into());
     }
-    route(core, expected, to, wallet)?;
+    route(core, expected, to, wallet, chosen)?;
     let key = CoinKey::of(&expected.direction.asset);
     if !super::coin_ride::take(core, &key) {
         return Err(
@@ -219,8 +229,9 @@ pub(super) async fn execute(
         deal.id, to.0
     );
     let (c, to, wallet) = (core.clone(), to.clone(), wallet.cloned());
+    let chosen = chosen.cloned();
     tokio::spawn(super::risk_count::manual(async move {
-        Box::pin(sell_selected(&c, deal, quoted_qty, to, wallet)).await;
+        Box::pin(sell_selected(&c, deal, quoted_qty, to, wallet, chosen)).await;
         super::coin_ride::free_active(&c, &key);
     }));
     Ok(message)
@@ -232,6 +243,7 @@ async fn sell_selected(
     qty: Decimal,
     to: VenueId,
     wallet: Option<DexAccountId>,
+    chosen: Option<super::recovery_route::Route>,
 ) {
     use super::sell::BUTTON;
     if super::credit_fact::rest(&deal).is_some() {
@@ -246,7 +258,7 @@ async fn sell_selected(
     if super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex) {
         // Перекладка FUND → SPOT разрешена только теперь, после подтверждения.
         let hand =
-            super::manual_halted::on_hand_sell(core, &deal, &deal.at, &deal.direction.asset, qty)
+            super::manual_halted::on_hand_sell(core, &deal, &deal.at, deal.held_asset(), qty)
                 .await;
         match hand {
             Ok((free, note)) if free >= qty => {
@@ -273,7 +285,7 @@ async fn sell_selected(
     if deal.qty != qty || super::credit_fact::rest(&deal).is_some() {
         return stop(core, deal, STALE).await;
     }
-    if let Err(e) = route(core, &deal, &to, wallet.as_ref()) {
+    if let Err(e) = route(core, &deal, &to, wallet.as_ref(), chosen.as_ref()) {
         return stop(core, deal, &e).await;
     }
     if deal.dex_account.is_none() {
@@ -282,6 +294,7 @@ async fn sell_selected(
     if to == deal.at {
         return Box::pin(super::sell::market(core, deal, BUTTON)).await;
     }
+    deal.relay_route = chosen;
     Box::pin(super::manual_relay::relay_to(core, deal, to, false)).await
 }
 

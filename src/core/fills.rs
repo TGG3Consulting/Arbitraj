@@ -194,7 +194,7 @@ pub async fn transfer(
     // событию Transfer, как раньше.
     super::credit_fact::on_credit(core, deal, to, sent.tx_hash.as_deref());
     if let Some(c) = sent.fee.as_ref()
-        && !withdrawal_in_received(c, &sent.asset, &deal.direction.asset)
+        && !withdrawal_in_received(c, &sent.asset, deal.held_asset())
     {
         charge(core, deal, &sent.venue, price, c.clone()).await;
     }

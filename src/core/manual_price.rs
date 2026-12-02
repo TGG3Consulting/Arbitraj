@@ -15,6 +15,7 @@ pub struct Comparison {
     pub skipped: Vec<String>,
     pub prior_cash: Decimal,
     pub here_rest_error: Option<String>,
+    pub(super) routes: HashMap<VenueId, super::recovery_route::Route>,
     wallets: HashMap<VenueId, DexAccountId>,
 }
 
@@ -58,46 +59,49 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
     }
     // quote_qty has already projected this deal's share without assigning funds.
     // Execution applies the normal allocation and verifies the amount before any order.
-    let (mut targets, skipped) = super::manual_relay_targets::targets(core, deal);
-    targets.sort_by(|a, b| a.0.cmp(&b.0));
     let past = previous_cash(core, deal)?;
     let past = &past;
-    let quotes = join_all(std::iter::once(&deal.at).chain(targets.iter()).map(
-        |venue| async move {
-            let wallet = super::manual_price_exec::wallet(core, deal, venue);
-            let mut rest_error = None;
-            let result = match &wallet {
-                Ok(w) => {
-                    let book = if fresh_here && *venue == deal.at {
-                        super::sale_preview::rest_book(core, deal)
-                            .await
-                            .unwrap_or_else(|e| {
-                                rest_error = Some(e);
-                                None
-                            })
-                    } else {
-                        None
-                    };
-                    scenario(core, deal, venue, w.as_ref(), past, book, true).await
-                }
-                Err(e) => Err(e.clone()),
-            };
-            (venue.clone(), wallet.ok().flatten(), result, rest_error)
-        },
-    ))
-    .await;
-    let here_rest_error = quotes.first().and_then(|row| row.3.clone());
+    let mut skipped = Vec::new();
+    let mut choices = vec![(deal.at.clone(), deal.held_asset().clone())];
+    for asset in super::recovery_route::assets(core, deal) {
+        let (targets, reasons) = super::manual_relay_targets::targets_for(core, deal, &asset);
+        skipped.extend(reasons);
+        choices.extend(targets.into_iter().map(|v| (v, asset.clone())));
+    }
+    let quotes = join_all(choices.iter().map(|(venue, asset)| async move {
+        let wallet = super::manual_price_exec::wallet(core, deal, venue)?;
+        let route = if *venue == deal.at { None } else {
+            Some(super::recovery_route::Route::resolve(core, deal, venue, asset)?)
+        };
+        let mut rest_error = None;
+        let book = if fresh_here && route.is_none() {
+            super::sale_preview::rest_book(core, deal).await.unwrap_or_else(|e| {
+                rest_error = Some(e);
+                None
+            })
+        } else { None };
+        let result = scenario_for(core, deal, asset, venue, wallet.as_ref(), past, book, true).await;
+        Ok::<_, String>((wallet, route, result, rest_error))
+    })).await;
+    let mut here = Err("Нет котировки на месте".to_string());
+    let mut here_rest_error = None;
     let mut wallets = HashMap::new();
-    let mut rows = quotes.into_iter().map(|(venue, wallet, result, _)| {
-        if result.is_ok()
-            && let Some(w) = wallet
-        {
-            wallets.insert(venue.clone(), w);
+    let mut routes = HashMap::new();
+    let mut best = std::collections::BTreeMap::<String, Result<Decimal, String>>::new();
+    for ((venue, _), row) in choices.into_iter().zip(quotes) {
+        let (wallet, route, result, rest) = row.unwrap_or_else(|e| (None, None, Err(e), None));
+        if venue == deal.at {
+            here = result;
+            here_rest_error = rest;
+        } else {
+            if let Some(old) = best.get(&venue.0)
+                && (result.is_err() || old.as_ref().ok() >= result.as_ref().ok()) { continue; }
+            if let Some(route) = route { routes.insert(venue.clone(), route); }
+            best.insert(venue.0.clone(), result);
         }
-        (venue, result)
-    });
-    let here = rows.next().expect("the current venue is always quoted").1;
-    let targets = rows.collect();
+        if let Some(w) = wallet { wallets.insert(venue, w); }
+    }
+    let targets = best.into_iter().map(|(v, r)| (VenueId(v), r)).collect();
     Ok(Comparison {
         here,
         targets,
@@ -105,6 +109,7 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
         here_rest_error,
         prior_cash: super::ledger_rate::sum(core, past).await?,
         wallets,
+        routes,
     })
 }
 
@@ -128,7 +133,20 @@ pub(super) async fn scenario(
     book: Option<super::exec_book::Book>,
     with_return: bool,
 ) -> Result<Decimal, String> {
-    let asset = &deal.direction.asset;
+    scenario_for(core, deal, deal.held_asset(), venue, wallet, past, book, with_return).await
+}
+
+async fn scenario_for(
+    core: &Core,
+    deal: &Deal,
+    asset: &crate::core::types::Asset,
+    venue: &VenueId,
+    wallet: Option<&DexAccountId>,
+    past: &[(VenueId, Decimal)],
+    book: Option<super::exec_book::Book>,
+    with_return: bool,
+) -> Result<Decimal, String> {
+
     let (qty, charges) = if *venue == deal.at {
         (deal.qty, vec![])
     } else {

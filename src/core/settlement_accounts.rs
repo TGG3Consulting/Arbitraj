@@ -20,7 +20,7 @@ pub(super) struct Accounts {
     cex: Arc<dyn Venue>,
     expected: Binding,
 }
-tokio::task_local! {static ACTIVE:(Accounts,Core,super::settlement_cycle::Mandate);}
+tokio::task_local! {static ACTIVE:(Accounts,Core,Option<super::settlement_cycle::Mandate>);}
 tokio::task_local! {static ENTRY:();}
 pub(super) async fn entry<T>(f: impl Future<Output = T>) -> T {
     ENTRY.scope((), f).await
@@ -48,7 +48,25 @@ impl Accounts {
         plan: &super::settlement_cycle::Mandate,
         f: impl Future<Output = Result<T, String>>,
     ) -> Result<T, String> {
-        if self.expected != plan.accounts {
+        self.scope(core, &plan.accounts, Some(plan.clone()), f)
+            .await
+    }
+    pub(super) async fn run_part<T>(
+        self,
+        core: &Core,
+        saved: &Binding,
+        f: impl Future<Output = Result<T, String>>,
+    ) -> Result<T, String> {
+        self.scope(core, saved, None, f).await
+    }
+    async fn scope<T>(
+        self,
+        core: &Core,
+        saved: &Binding,
+        plan: Option<super::settlement_cycle::Mandate>,
+        f: impl Future<Output = Result<T, String>>,
+    ) -> Result<T, String> {
+        if &self.expected != saved {
             return Err(
                 "Изменился исходный торговый счёт или подписант. Исходные ID доступны для сверки"
                     .into(),
@@ -57,7 +75,7 @@ impl Accounts {
         let signer = self.expected.cex.clone();
         ACTIVE
             .scope(
-                (self, core.clone(), plan.clone()),
+                (self, core.clone(), plan),
                 crate::gateway::cash_signer::scope(
                     signer,
                     crate::gateway::settlement_proofs::scope(f),
@@ -82,6 +100,9 @@ pub(super) fn guard() -> impl Fn() -> Result<(), String> + Send + Sync + 'static
             .as_ref()
             .ok_or("Для отправки требуется сохранённая привязка исходного счёта и подписанта")?;
         accounts.verify()?;
+        // У самостоятельного возврата исходный кошелёк задаётся частью сделки.
+        // Его счёт и биржевой подписант уже сверены по привязке сохранённого пути.
+        let Some(p) = p else { return Ok(()) };
         let d = &p.direction;
         let m = &p.market;
         if super::dex_account::of_direction_now(core, d).as_ref() != Some(&p.wallet)

@@ -77,21 +77,29 @@ pub(super) async fn returned(
     plan: &Plan,
     path: Result<super::settlement_path::Path, String>,
     limit: Decimal,
+    retries_exhausted: bool,
 ) -> Result<Back, String> {
     let path = match path {
         Ok(v) => v,
-        Err(e) if super::settlement_cash::price_miss(&e) => {
+        Err(e)
+            if super::settlement_cash::price_miss(&e)
+                || (retries_exhausted && e.starts_with(super::settlement_cash::FREE_MISS)) =>
+        {
             let saved = super::settlement_path::get(&core.inner.deps.db, plan)
                 .await?
                 .ok_or_else(|| format!("{e}; нет сохранённого пути возврата"))?;
+            if saved.conversion.is_some() || !saved.permits(plan, m) {
+                return Err(format!("{e}; сохранённый путь уже изменился"));
+            }
             let moving = saved
                 .movement
                 .ok_or_else(|| format!("{e}; нет зачисления {} на бирже", m.cex_symbol()))?;
             let usdc = moving.credit.amount;
             let why = format!(
-                "конверсия {usdc} {} → {} по нашему лимиту не прошла — ордер не ставился: {e}",
+                "конверсия {usdc} {} → {} не состоялась — ордер не ставился: {e}; зачисление подтверждено {}",
                 m.cex_symbol(),
-                m.quote
+                m.quote,
+                moving.credit.updated_at.to_rfc3339()
             );
             return Ok(Back {
                 credited: Decimal::ZERO,
@@ -186,7 +194,7 @@ pub(super) async fn mark(
             .unwrap_or_default()
     ));
     deal.note(format!(
-        "Конверсия {} → {} по нашему курсу не прошла: {}; наш лимит {}; стакан {}",
+        "Конверсия {} → {} не состоялась: {}; наш лимит {}; стакан {}",
         m.cex_symbol(),
         m.quote,
         miss.why,
@@ -243,7 +251,7 @@ pub(super) async fn halt_if_marked(core: &Core, deal: &mut Deal) -> bool {
         return false;
     };
     let why = format!(
-        "конверсия {} → {} не прошла по нашему курсу ({}) — без повторов; решает человек (Ручное управление): «Сконвертировано вручную», «Оставить как USDC» или «Конвертировать по рынку»",
+        "конверсия {} → {} не завершена ({}) — без повторов; решает человек (Ручное управление): «Сконвертировано вручную», «Оставить как USDC» или «Конвертировать по рынку»",
         m.symbol, m.quote, m.why
     );
     super::ledger::finish(core, deal, Step::Halted, &why).await;

@@ -32,6 +32,7 @@ pub async fn run(
         Some(_) => return Err("Сохранённое поручение конверсии отличается от переданного".into()),
         None => {
             let v = Path {
+                accounts: None,
                 market: Some(market.clone()),
                 plan: p.clone(),
                 movement: None,

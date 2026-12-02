@@ -44,6 +44,8 @@ pub struct Plan {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Path {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) accounts: Option<super::settlement_accounts::Binding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub market: Option<super::settlement_market::Market>,
     pub plan: Plan,
     pub conversion: Option<CashFill>,

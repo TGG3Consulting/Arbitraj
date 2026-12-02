@@ -50,15 +50,20 @@ pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, Str
     if !circle {
         return Some(Box::pin(super::settlement_convert_part::command(core, id, what, who)).await);
     }
-    let (deal, m, miss) = match take(core, id) {
+    let (deal, mandate, miss) = match take(core, id) {
         Ok(v) => v,
         Err(e) => return Some(Err(e)),
     };
-    let res = match what {
-        What::Manual(u) => converted(core, deal, &m, &miss, &u, who).await,
-        What::Keep => keep(core, deal, &m, &miss, who).await,
-        What::Market => Box::pin(market(core, deal, &m, miss, who)).await,
-    };
+    let m = &mandate.market;
+    let res = async {
+        guard_alternative(core, m, &deal.id, &miss, &what).await?;
+        match what {
+            What::Manual(u) => converted(core, deal, &m, &miss, &u, who).await,
+            What::Keep => keep(core, deal, &m, &miss, who).await,
+            What::Market => Box::pin(market(core, deal, &mandate, miss, who)).await,
+        }
+    }
+    .await;
     // Сделка не закрыта (отказ или остаток) — снова «ждёт разбора».
     if let Some(d) = lk(&core.inner.deals).get_mut(id)
         && d.step == Step::Selling
@@ -75,7 +80,7 @@ pub(super) enum What {
 }
 
 /// Сделка с отметкой, остановленная, — пометка «идёт разбор». Ошибки: сделки нет, шаг, нет отметки или поручения.
-fn take(core: &Core, id: &str) -> Result<(Deal, Market, Miss), String> {
+fn take(core: &Core, id: &str) -> Result<(Deal, Mandate, Miss), String> {
     let mut deals = lk(&core.inner.deals);
     let d = deals.get_mut(id).ok_or(format!("сделки {id} нет"))?;
     if d.step != Step::Halted {
@@ -92,7 +97,43 @@ fn take(core: &Core, id: &str) -> Result<(Deal, Market, Miss), String> {
         .ok_or("нет поручения денежного круга".to_string())
         .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))?;
     d.step = Step::Selling;
-    Ok((d.clone(), p.market, miss))
+    Ok((d.clone(), p, miss))
+}
+
+/// Альтернативное закрытие допустимо до первой записи намерения или после учёта результата.
+pub(super) async fn guard_alternative(
+    core: &Core,
+    m: &Market,
+    base: &str,
+    miss: &Miss,
+    what: &What,
+) -> Result<(), String> {
+    if matches!(what, What::Market) {
+        return Ok(());
+    }
+    if miss.applied_n > 0 && miss.usdc.is_zero() {
+        return Err("Итог конверсии уже записан. Нажмите «Конвертировать по рынку» для завершения без нового ордера".into());
+    }
+    let db = &core.inner.deps.db;
+    let original = super::settlement_effect::order_record(db, m, base, &m.cex, Side::Sell)
+        .await
+        .map_err(|e| e.message)?;
+    if original.is_some_and(|r| r.result.is_none()) {
+        return Err("Исход исходного IOC ещё не подтверждён".into());
+    }
+    if miss.market_n > miss.applied_n {
+        let key = format!("{base}m{}", miss.market_n);
+        if super::settlement_effect::order_record(db, m, &key, &m.cex, Side::Sell)
+            .await
+            .map_err(|e| e.message)?
+            .is_some()
+        {
+            return Err(format!(
+                "Для ордера {key} ещё не учтён итог. Нажмите «Конвертировать по рынку» для сверки той же попытки"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Число из ввода. Ошибки: не число, отрицательное.
@@ -154,11 +195,15 @@ async fn keep(
 async fn market(
     core: &Core,
     mut deal: Deal,
-    m: &Market,
+    mandate: &Mandate,
     mut miss: Miss,
     who: &str,
 ) -> Result<String, String> {
     let db = &core.inner.deps.db;
+    let m = &mandate.market;
+    if miss.applied_n > 0 && miss.usdc.is_zero() {
+        return close(core, &mut deal, "сконвертировано по рынку").await;
+    }
     if attempt(core, m, &deal.id, &mut miss).await? {
         deal.plan[MARK] = serde_json::to_value(&miss).map_err(|e| e.to_string())?;
         // В базу — с прежним шагом «остановлена» (память держит «идёт разбор»): номер попытки до POST.
@@ -167,16 +212,29 @@ async fn market(
         super::persist::save_deal(db, &snap)
             .await
             .map_err(|e| e.to_string())?;
+        if let Some(live) = lk(&core.inner.deals).get_mut(&deal.id) {
+            live.plan[MARK] = deal.plan[MARK].clone();
+        }
     }
     let key = format!("{}m{}", deal.id, miss.market_n);
-    let fill = super::settlement_cash::convert_market(core, &key, m, miss.usdc).await;
+    let fill = async {
+        let accounts = super::settlement_accounts::Accounts::read(core, m, &mandate.wallet).await?;
+        accounts
+            .run(
+                core,
+                mandate,
+                super::settlement_cash::convert_market(core, &key, m, miss.usdc),
+            )
+            .await
+    }
+    .await;
     let fill = match fill {
         Ok(f) => f,
         Err(e) => {
             deal.note(format!(
                 "Конвертировать по рынку ({who}), попытка {key}: не состоялась — {e}"
             ));
-            let _ = super::settlement_cycle::save(core, &snap_halted(&deal)).await;
+            checkpoint(core, &deal).await?;
             return Err(e);
         }
     };
@@ -199,12 +257,16 @@ async fn market(
         fill.credit / fill.debit
     };
     if rest.is_zero() || super::dust::is_dust(core, &m.cex, m.cex_symbol(), rest, px) {
+        miss.usdc = Decimal::ZERO;
         deal.plan[MARK] = serde_json::to_value(&miss).map_err(|e| e.to_string())?;
+        super::persist::save_deal(db, &snap_halted(&deal))
+            .await
+            .map_err(|e| e.to_string())?;
         return close(core, &mut deal, "сконвертировано по рынку").await;
     }
     miss.value = super::ledger_rate::to_ledger(core, &m.dex, rest).await.ok();
     deal.plan[MARK] = serde_json::to_value(&miss).map_err(|e| e.to_string())?;
-    let _ = super::settlement_cycle::save(core, &snap_halted(&deal)).await;
+    checkpoint(core, &deal).await?;
     Ok(format!(
         "Сделка {}: по рынку получено {} {}, остаток {rest} {} ждёт решения",
         deal.id,
@@ -238,6 +300,19 @@ pub(super) async fn attempt(
     }
     miss.market_n = miss.applied_n + 1;
     Ok(true)
+}
+
+/// На диске действие можно возобновить. В памяти замок команды сохраняется до выхода из command.
+async fn checkpoint(core: &Core, deal: &Deal) -> Result<(), String> {
+    super::persist::save_deal(&core.inner.deps.db, &snap_halted(deal))
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(live) = lk(&core.inner.deals).get_mut(&deal.id) {
+        live.plan[MARK] = deal.plan[MARK].clone();
+        live.proceeds = deal.proceeds;
+        live.timeline.clone_from(&deal.timeline);
+    }
+    Ok(())
 }
 
 /// Копия сделки с шагом «остановлена» (для записи после неудачи или частичного итога). Ошибок нет.

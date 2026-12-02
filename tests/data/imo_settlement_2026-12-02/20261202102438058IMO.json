@@ -1,0 +1,78 @@
+{
+  "conversion": null,
+  "market": {
+    "asset": {
+      "bsc_contract": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "chain": "base",
+      "ticker": "USDC"
+    },
+    "cex": "mexc",
+    "cex_network": "BASE",
+    "chain": "base",
+    "dex": "base_dex",
+    "evm_chain_id": 8453,
+    "quote": "USDT"
+  },
+  "movement": {
+    "credit": {
+      "amount": "139.613798",
+      "asset": {
+        "bsc_contract": null,
+        "ticker": "USDC"
+      },
+      "fee": null,
+      "network": "BASE",
+      "status": "Credited",
+      "tx_hash": "0xc6b1d1e9c6ed1a515127ba6a3134c6999ade58875bfa9b994cc1d933286c1669:24",
+      "updated_at": "2026-12-02T10:41:42.509686292Z",
+      "venue": "mexc",
+      "venue_ref": "0xc6b1d1e9c6ed1a515127ba6a3134c6999ade58875bfa9b994cc1d933286c1669"
+    },
+    "debited": "139.613798",
+    "sent": {
+      "amount": "139.613798",
+      "asset": {
+        "bsc_contract": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+        "chain": "base",
+        "ticker": "USDC"
+      },
+      "fee": {
+        "amount": "0.000000373429249207",
+        "asset": "ETH",
+        "in_price": false,
+        "kind": "TransferGas",
+        "step": null
+      },
+      "network": "base",
+      "status": "Sent",
+      "tx_hash": "0xc6b1d1e9c6ed1a515127ba6a3134c6999ade58875bfa9b994cc1d933286c1669",
+      "updated_at": "2026-12-02T10:25:34.970095723Z",
+      "venue": "base_dex",
+      "venue_ref": "0xc6b1d1e9c6ed1a515127ba6a3134c6999ade58875bfa9b994cc1d933286c1669"
+    }
+  },
+  "plan": {
+    "cex": "mexc",
+    "deal": "20261202102438058IMO",
+    "direction": {
+      "asset": {
+        "bsc_contract": "0x5a7a2bf9ffae199f088b25837dcd7e115cf8e1bb",
+        "chain": "base",
+        "ticker": "IMO"
+      },
+      "buy_on": "mexc",
+      "sell_on": "base_dex"
+    },
+    "leg": {
+      "Return": {
+        "available_amount": "139.613798",
+        "minimum_price": "1.00099"
+      }
+    },
+    "wallet": "w2"
+  },
+  "to_trading": {
+    "state": "ready",
+    "tx": "0xc6b1d1e9c6ed1a515127ba6a3134c6999ade58875bfa9b994cc1d933286c1669:24"
+  }
+}

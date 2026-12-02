@@ -126,22 +126,19 @@ pub(super) async fn command(
     let (at, mut pm, back) = {
         let mut deals = lk(&core.inner.deals);
         let d = deals.get_mut(id).ok_or(format!("сделки {id} нет"))?;
-        let Some(UsdtReturn::NotReturned {
-            amount, at, why, ..
-        }) = super::usdt_return_parts::get(d, part.as_ref()).cloned()
+        let Some(back @ UsdtReturn::NotReturned { .. }) =
+            super::usdt_return_parts::get(d, part.as_ref()).cloned()
         else {
             return Err(format!(
                 "возврат {key} не ждёт решения — команда проигнорирована"
             ));
         };
+        let UsdtReturn::NotReturned { amount, ref at, .. } = back else {
+            unreachable!()
+        };
+        let at = at.clone();
         let pm = get(d, &at).ok_or(format!("у возврата {key} нет записи «конверсия не прошла»"))?;
         let to = pm.to.clone();
-        let back = UsdtReturn::NotReturned {
-            amount,
-            at: at.clone(),
-            result_at_failure: None,
-            why,
-        };
         super::usdt_return_parts::put(
             d,
             UsdtReturn::Pending {
@@ -155,7 +152,9 @@ pub(super) async fn command(
     let m = pm.market.clone();
     let (s, q) = (m.cex_symbol().to_string(), m.quote.clone());
     let usdc = pm.miss.usdc;
-    let done = match what {
+    let done = async {
+        super::settlement_convert_manual::guard_alternative(core, &m, &pm.path, &pm.miss, &what).await?;
+        match what {
         What::Manual(text) => match amount(&text) {
             Ok(got) => super::settlement_convert_check::check(core, &m, usdc, got)
                 .await
@@ -176,17 +175,26 @@ pub(super) async fn command(
             );
             (v, t, false)
         }),
-        What::Market => Box::pin(market(core, id, &at, &mut pm, who)).await,
-    };
+        What::Market if pm.miss.applied_n > 0 && usdc.is_zero() => Ok((Decimal::ZERO, "Итог конверсии уже учтён".into(), false)),
+        What::Market => Box::pin(market(core, id, &at, &mut pm, &back, who)).await,
+    }
+    }.await;
     let (got, note, left) = match done {
         Ok(v) => v,
-        Err(e) => return Err(restore(core, id, &at, back, Some(&pm), e).await),
+        Err(e) => {
+            restore(core, id, &at, back, &pm, &e).await?;
+            return Err(e);
+        }
     };
     pm.credited += got;
     // Остаток после рынка выше пыли — запись остаётся с новым остатком.
     if left {
         let left = format!("{note}; остаток {} {s} ждёт решения", pm.miss.usdc);
-        return Ok(restore(core, id, &at, back, Some(&pm), left).await);
+        restore(core, id, &at, back, &pm, &left).await?;
+        return Ok(left);
+    }
+    if pm.miss.applied_n > 0 && pm.miss.usdc.is_zero() {
+        checkpoint(core, id, &at, &back, &pm, &note).await?;
     }
     let state = UsdtReturn::Done {
         amount: pm.amount,
@@ -215,21 +223,34 @@ async fn market(
     id: &str,
     at: &VenueId,
     pm: &mut PartMiss,
+    back: &UsdtReturn,
     who: &str,
 ) -> Result<(Decimal, String, bool), String> {
     let m = pm.market.clone();
     if attempt(core, &m, &pm.path, &mut pm.miss).await? {
         // Номер попытки — в базу до отправки (часть в базе — «не вернулись», в памяти — «идёт»).
-        let snap = lk(&core.inner.deals).get(id).cloned();
-        if let Some(mut d) = snap {
-            put(&mut d, at, Some(pm));
-            super::persist::save_deal(&core.inner.deps.db, &d)
-                .await
-                .map_err(|e| e.to_string())?;
-        }
+        checkpoint(core, id, at, back, pm, "").await?;
     }
     let key = format!("{}m{}", pm.path, pm.miss.market_n);
-    let fill = super::settlement_cash::convert_market(core, &key, &m, pm.miss.usdc)
+    let paths = super::settlement_path::rows(&core.inner.deps.db, Some(&pm.path)).await?;
+    let [path] = paths.as_slice() else {
+        return Err("Не найден единственный исходный путь возврата".into());
+    };
+    if !path.permits(&path.plan, &m) || path.plan.cex != pm.to || path.plan.direction.sell_on != *at
+    {
+        return Err("Реквизиты пути и части возврата различаются".into());
+    }
+    let binding = path
+        .accounts
+        .as_ref()
+        .ok_or("В архивном пути возврата отсутствует привязка исходного счёта и подписанта")?;
+    let accounts = super::settlement_accounts::Accounts::read(core, &m, &path.plan.wallet).await?;
+    let fill = accounts
+        .run_part(
+            core,
+            binding,
+            super::settlement_cash::convert_market(core, &key, &m, pm.miss.usdc),
+        )
         .await
         .map_err(|e| format!("«Конвертировать по рынку» ({who}), попытка {key}: {e}"))?;
     let rest = (pm.miss.usdc - fill.debit).max(Decimal::ZERO);
@@ -265,21 +286,44 @@ async fn restore(
     id: &str,
     at: &VenueId,
     back: UsdtReturn,
-    pm: Option<&PartMiss>,
-    text: String,
-) -> String {
-    let d = {
-        let mut deals = lk(&core.inner.deals);
-        let Some(d) = deals.get_mut(id) else {
-            return text;
-        };
-        super::usdt_return_parts::put(d, back);
-        if let Some(p) = pm {
-            put(d, at, Some(p));
-        }
-        d.note(text.clone());
-        d.clone()
-    };
-    super::ledger::save(core, &d).await;
-    text
+    pm: &PartMiss,
+    text: &str,
+) -> Result<(), String> {
+    checkpoint(core, id, at, &back, pm, text).await?;
+    let mut deals = lk(&core.inner.deals);
+    let d = deals.get_mut(id).ok_or("Сделка отсутствует в учёте")?;
+    super::usdt_return_parts::put(d, back);
+    Ok(())
+}
+
+/// Пока запись SQLite выполняется, в памяти часть удерживает Pending, на диске сохраняется воспроизводимое состояние.
+async fn checkpoint(
+    core: &Core,
+    id: &str,
+    at: &VenueId,
+    back: &UsdtReturn,
+    pm: &PartMiss,
+    note: &str,
+) -> Result<(), String> {
+    let mut snap = lk(&core.inner.deals)
+        .get(id)
+        .cloned()
+        .ok_or("Сделка отсутствует в учёте")?;
+    super::usdt_return_parts::put(&mut snap, back.clone());
+    put(&mut snap, at, Some(pm));
+    if !note.is_empty() {
+        snap.note(note.to_owned());
+    }
+    let written = super::persist::save_deal(&core.inner.deps.db, &snap).await;
+    let mut deals = lk(&core.inner.deals);
+    let d = deals.get_mut(id).ok_or("Сделка отсутствует в учёте")?;
+    if let Err(e) = written {
+        super::usdt_return_parts::put(d, back.clone());
+        return Err(e.to_string());
+    }
+    put(d, at, Some(pm));
+    if !note.is_empty() {
+        d.note(note.to_owned());
+    }
+    Ok(())
 }

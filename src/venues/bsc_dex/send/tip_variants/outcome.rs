@@ -24,6 +24,24 @@ pub struct CostFact {
     pub tip_native: Decimal,
 }
 
+/// Only a canonical transaction at the wallet's configured confirmation depth may
+/// finalize a nonce. A replaceable head receipt must not poison durable resolution.
+pub(in crate::venues::bsc_dex) async fn record_canonical(
+    ctx: &Ctx,
+    m: &Manifest,
+    r: &Receipt,
+    cancel: Option<B256>,
+) -> GatewayResult<()> {
+    let hash = r.transaction_hash.ok_or_else(|| {
+        ctx.err(
+            ErrorCode::OutcomeUnknown,
+            "missing included transaction hash",
+        )
+    })?;
+    super::super::canonical_receipt::verify(ctx, hash, r).await?;
+    record(ctx, m, r, cancel).await
+}
+
 pub async fn record(
     ctx: &Ctx,
     m: &Manifest,

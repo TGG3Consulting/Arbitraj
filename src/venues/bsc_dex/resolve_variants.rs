@@ -51,7 +51,7 @@ pub(super) async fn trade(
         m.apply(&r, template)
             .map_err(|why| p.ctx.err(ErrorCode::OutcomeUnknown, why))?;
         let fact = template.clone();
-        super::super::send::tip_variants::record(&p.ctx, m, &r, None).await?;
+        super::super::send::tip_variants::record_canonical(&p.ctx, m, &r, None).await?;
         super::super::exec::market_receipt::included(&mut c, &p.ctx, actual, nonce, &r).await?;
         let mut out = swap_rebuild::rebuild(&p.ctx, req, &c, actual, r);
         let chain = match &mut out {
@@ -86,7 +86,7 @@ pub(super) async fn trade(
         if let super::super::exec::single_rebuild::Verdict::Cancelled(h, _) = decision
             && h == cancelled
         {
-            super::super::send::tip_variants::record(&p.ctx, m, &r, Some(h)).await?;
+            super::super::send::tip_variants::record_canonical(&p.ctx, m, &r, Some(h)).await?;
             let queue = super::release_if_ours(p, m.root, nonce, false).await;
             return super::super::exec::single_rebuild::cancelled(
                 &p.ctx,

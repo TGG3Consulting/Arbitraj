@@ -11,6 +11,7 @@ mod cancellation;
 mod outcome;
 mod queue;
 pub use outcome::{CostFact, record, recorded};
+pub(in crate::venues::bsc_dex) use outcome::record_canonical;
 mod store;
 pub use cancellation::{before_cancel, cancels};
 pub use store::{

@@ -331,7 +331,7 @@ async fn send_with_gas(
     let terms = Terms { head_time, known };
     let max_block = head.number + cfg.bundle_max;
     if let (Some((transfer, amount)), Some(payee)) = (tip.as_ref(), fixed_recipient)
-        && let Err(e) = send::legacy_tip::remember(ctx, signed.hash, transfer.hash, from, nonce + 1, payee, *amount).await
+        && let Err(e) = send::legacy_tip::remember(ctx, (signed.hash, transfer.hash, head.number), from, nonce + 1, payee, *amount).await
     {
         // A fixed payment that cannot be reconciled must never leave the wallet.
         // The main signature, ready channels and any swap reservation are still usable.
@@ -454,7 +454,7 @@ async fn send_with_gas(
                     .map(|r| (r, None))
                     .or_else(|| t.cancel.as_ref().map(|(h, r)| (r, Some(*h))));
                 if let Some((r, cancel)) = receipt
-                    && let Err(e) = send::tip_variants::record(&task_ctx, m, r, cancel).await
+                    && let Err(e) = send::tip_variants::record_canonical(&task_ctx, m, r, cancel).await
                 {
                     t = Tracked::bare(TxOutcome::Pending, Some(e.message));
                 }

@@ -1,0 +1,35 @@
+{
+  "storage": [
+    {
+      "astId": 5,
+      "contract": "ArbExecutorV6.sol:ArbExecutorV6",
+      "label": "owner",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_address"
+    },
+    {
+      "astId": 7,
+      "contract": "ArbExecutorV6.sol:ArbExecutorV6",
+      "label": "wnative",
+      "offset": 0,
+      "slot": "1",
+      "type": "t_address"
+    },
+    {
+      "astId": 9,
+      "contract": "ArbExecutorV6.sol:ArbExecutorV6",
+      "label": "engine",
+      "offset": 0,
+      "slot": "2",
+      "type": "t_address"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    }
+  }
+}

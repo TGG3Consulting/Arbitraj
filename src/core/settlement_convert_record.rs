@@ -51,12 +51,17 @@ fn build(
 ) -> ManualRecord {
     let (cex, s, q) = (&miss.venue, &miss.symbol, &miss.quote);
     let usdc = miss.usdc.normalize();
+    let held_label = if miss.why.contains(super::settlement_cash::FREE_MISS) {
+        "Зачислено по депозиту"
+    } else {
+        "Остаток на бирже"
+    };
     let mut text = Msg::new(
         STOP,
         format!("Конверсия {s} → {q} не прошла — ждёт решения"),
     )
     .card(super::deal_card::card(d))
-    .kv("Остаток на бирже", format!("{usdc} {s} на {cex}"))
+    .kv(held_label, format!("{usdc} {s} на {cex}"))
     .kv("Наш лимит", miss.limit.normalize().to_string());
     if got > Decimal::ZERO {
         text = text.kv("Уже получено", usd(got));

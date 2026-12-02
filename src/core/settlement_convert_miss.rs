@@ -101,6 +101,14 @@ pub(super) async fn returned(
                 m.quote,
                 moving.credit.updated_at.to_rfc3339()
             );
+            let why = if e.starts_with(super::settlement_cash::FREE_MISS) {
+                format!(
+                    "{why}; отказ по свободному остатку обработан {}",
+                    chrono::Utc::now().to_rfc3339()
+                )
+            } else {
+                why
+            };
             return Ok(Back {
                 credited: Decimal::ZERO,
                 held: usdc,
@@ -250,8 +258,13 @@ pub(super) async fn halt_if_marked(core: &Core, deal: &mut Deal) -> bool {
     let Some(m) = marked(deal) else {
         return false;
     };
+    let stop = if m.why.contains(super::settlement_cash::FREE_MISS) {
+        "автоматические попытки закончены"
+    } else {
+        "без повторов"
+    };
     let why = format!(
-        "конверсия {} → {} не завершена ({}) — без повторов; решает человек (Ручное управление): «Сконвертировано вручную», «Оставить как USDC» или «Конвертировать по рынку»",
+        "конверсия {} → {} не завершена ({}) — {stop}; решает человек (Ручное управление): «Сконвертировано вручную», «Оставить как USDC» или «Конвертировать по рынку»",
         m.symbol, m.quote, m.why
     );
     super::ledger::finish(core, deal, Step::Halted, &why).await;

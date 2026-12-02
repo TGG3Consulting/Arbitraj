@@ -40,9 +40,12 @@ impl Plan {
         data: &Bytes,
         gas: u64,
         cap: U256,
-        spare: U256,
+        (wallet, spare): (Address, U256),
     ) -> Option<Self> {
         let budget = crate::gateway::tip_budget::current()?;
+        if !tip_variants::trade_bound(ctx, wallet) {
+            return None;
+        }
         let TxKind::Call(executor) = to else {
             return None;
         };
@@ -53,14 +56,7 @@ impl Plan {
                 continue;
             }
             let scope = crate::settings::scope::Scope::Channel(channel.ch.id.into());
-            if !ctx
-                .settings
-                .flag_in("channel.tip_matrix_enabled", &scope)
-                .unwrap_or(false)
-            {
-                continue;
-            }
-            let Ok(recipient) = ctx.settings.address_in("channel.tip_address", &scope) else {
+            let Some((_, recipient)) = ctx.settings.channel_payment(&scope) else {
                 continue;
             };
             let Some(extra) = super::atomic_tip::capability(ctx, to, data, recipient) else {
@@ -112,7 +108,15 @@ impl Plan {
         from: Address,
     ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
         // Persist the recovery proof before the first POST, including a bare winner.
-        let mut manifest = tip_variants::begin(ctx, root, from, nonce).await?;
+        let mut manifest = tip_variants::begin(ctx, root, from, nonce)
+            .await
+            .map_err(|e| {
+                e.pending(crate::gateway::pending::PendingRef {
+                    venue_ref: Some(root.to_string()),
+                    nonce: Some(nonce),
+                    ..Default::default()
+                })
+            })?;
         let pending = &manifest;
         let (dispatched, records) =
             send::dispatch_variants(ctx, stats, ready, base, max_block, terms, |r| {

@@ -137,12 +137,16 @@ impl Plan {
             let ctx = ctx.clone();
             let (tx, rx) = tokio::sync::watch::channel(None);
             self.signed.insert(channel, rx);
+            let expires = self.expires;
             #[cfg(test)]
             let slow = self.slow == Some(channel);
             tokio::task::spawn_blocking(move || {
                 #[cfg(test)]
                 if slow {
                     std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                if std::time::Instant::now() >= expires || tx.is_closed() {
+                    return;
                 }
                 let wrapped = executeWithTipCall {
                     swapCall: input,
@@ -239,7 +243,15 @@ impl Plan {
                         .as_ref()?
                         .clone();
                 if !pending.variants.contains(&record) {
-                    tip_variants::append(ctx, pending, &record).await.ok()?;
+                    // If the journal writer is delayed, this channel can send the already registered bare swap.
+                    // A completed late alias describes a candidate only; settlement always requires its receipt.
+                    tokio::time::timeout_at(
+                        self.expires.into(),
+                        tip_variants::append(ctx, pending, &record),
+                    )
+                    .await
+                    .ok()?
+                    .ok()?;
                 }
                 if std::time::Instant::now() >= self.expires {
                     return None;

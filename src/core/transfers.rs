@@ -349,7 +349,10 @@ async fn go(
     let deps = &core.inner.deps;
     // Решение 413 (t198, ревью С1): посторонние монеты на бирже-получателе (credit_base.rs) — чтение параллельно
     // выводу, вывод его не ждёт; сорванный перевод снимает ячейку (Snap::drop). Только перевод монеты сделки на биржу.
-    let base = if chain {
+    let previous = chain
+        .then(|| super::credit_base::returning(core, deal, from, to, asset))
+        .flatten();
+    let mut base = if chain && previous.is_none() {
         super::credit_base::start(core, deal, to, asset)
     } else {
         None
@@ -486,6 +489,14 @@ async fn go(
         attempt += 1;
         // Решение 180: лимит выводов биржи-отправителя (withdraw_limit.rs; не задан — сразу, как раньше).
         super::withdraw_limit::take(core, deal, from, &on_from.ticker).await;
+        if let Some((id, debit)) = &previous {
+            base = Some(
+                Box::pin(super::credit_base::before_return(
+                    core, deal, to, asset, id, *debit,
+                ))
+                .await?,
+            );
+        }
         let result = if let Some(market) = settlement {
             crate::gateway::settlement_intent::checked(
                 market.guard(core, asset, from == &market.cex),
@@ -771,7 +782,7 @@ async fn go(
     ))
     .await;
     // Решение 413: снимок посторонних (если чтение кончилось) — к хешу вывода, для записи зачисления сделки.
-    super::credit_base::bind(base, sent.tx_hash.as_deref());
+    super::credit_base::bind(base, deal, to, sent.tx_hash.as_deref());
     // Решение 118 (Я-3): дошло меньше ожидаемого больше допуска — монета в ручной чёрный список.
     let (f, a) = (&net_from, credited.amount);
     // Решение 247, п. Ж: комиссия вывода — из ответа площадки (статус вывода, иначе ответ на создание).

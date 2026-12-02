@@ -163,6 +163,17 @@ async fn fact_try(
     deal: &Deal,
     v: &VenueId,
 ) -> Result<Decimal, (String, Option<Box<GatewayError>>)> {
+    fact_parts(core, deal, v)
+        .await
+        .map(|(free, locked)| free + locked)
+}
+
+/// Снимок того же торгового счёта с отдельной блокировкой. На DEX весь остаток свободен.
+pub(super) async fn fact_parts(
+    core: &Core,
+    deal: &Deal,
+    v: &VenueId,
+) -> Result<(Decimal, Decimal), (String, Option<Box<GatewayError>>)> {
     let a = deal.held_asset();
     let gw = super::dex_account::venue_of(core, deal, v)
         .await
@@ -170,6 +181,7 @@ async fn fact_try(
     if gw.kind() != VenueKind::Cex {
         return super::manual_halted::free_of(core, gw.as_ref(), v, a)
             .await
+            .map(|free| (free, Decimal::ZERO))
             .map_err(|e| (e, None));
     }
     let on = super::venue_ticker::ticker_on(core, a, v);
@@ -177,7 +189,7 @@ async fn fact_try(
         let t = format!("{}: балансы счетов: {}", v.0, e.message);
         (t, Some(Box::new(e)))
     })?;
-    let mut sum = Decimal::ZERO;
+    let (mut free, mut locked) = (Decimal::ZERO, Decimal::ZERO);
     // Решение Тиграна 21.11.2026: только торговый счёт (спот). Фонд (Funding) и прочие счета не читаем и не считаем —
     // ошибка чтения Фонда не должна рушить факт сделки и ставить паузу бирже (везде используется спот).
     for acc in accs
@@ -188,12 +200,10 @@ async fn fact_try(
             let t = format!("{}: счёт «{}» не прочитан: {e}", v.0, acc.account);
             return Err((t, None));
         }
-        sum += acc
-            .balances
-            .iter()
-            .filter(|b| b.asset == on)
-            .map(|b| b.free + b.locked)
-            .sum::<Decimal>();
+        for balance in acc.balances.iter().filter(|b| b.asset == on) {
+            free += balance.free;
+            locked += balance.locked;
+        }
     }
-    Ok(sum)
+    Ok((free, locked))
 }

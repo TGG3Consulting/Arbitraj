@@ -84,7 +84,7 @@ fn basis_lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Basis>
 /// снимок посторонних — по хешу вывода (credit_base.rs). Получатель DEX — записи нет (кошелёк получает по событию
 /// Transfer, решения 151, 222). Принимает: ядро, сделку (qty уже = запись), получателя, хеш вывода. Ошибок нет.
 pub fn on_credit(core: &Core, deal: &mut Deal, to: &VenueId, tx: Option<&str>) {
-    let snap = super::credit_base::take(tx);
+    let snap = super::credit_base::take(&deal.id, to, tx);
     if super::trade_ops::kind(core, to) != Ok(VenueKind::Cex) {
         deal.credit = None;
         return;

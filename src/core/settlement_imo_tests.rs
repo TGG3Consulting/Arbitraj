@@ -50,6 +50,10 @@ async fn imo_credited_but_free_shortage_retries_then_offers_manual_control() {
         .miss
         .unwrap();
     assert_eq!(mark.usdc, budget);
+    let deal = super::super::settlement_close_tests::open(&core, &mandate());
+    let card = super::super::settlement_convert_record::record(&deal, &mark, mark.why.clone());
+    assert!(card.text.contains("Зачислено по депозиту"));
+
     assert!(mark.why.contains("0.007506000000000107") && mark.why.contains("ордер не ставился"));
     assert!(
         returned(

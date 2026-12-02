@@ -403,6 +403,11 @@ pub async fn proof(ctx: &Ctx, m: &Manifest) -> GatewayResult<TradeProof> {
 /// A definitive rejection of every posted signed transaction frees this nonce for a later deal.
 /// The original proof stays immutable for inspection; a late call cannot remove another reservation.
 pub async fn release_unsent(ctx: &Ctx, m: &Manifest) -> GatewayResult<()> {
+    release_owned_unsent(ctx, m).await.map(|_| ())
+}
+
+/// Only a successful compare-and-delete of this generation authorizes an in-memory release.
+pub async fn release_owned_unsent(ctx: &Ctx, m: &Manifest) -> GatewayResult<bool> {
     let owner = format!("{}/{:#x}/{}", m.chain_id, m.wallet, m.nonce);
     let id = key(m.chain_id, &ctx.venue().0, m.root);
     let generation = m.generation;
@@ -410,7 +415,8 @@ pub async fn release_unsent(ctx: &Ctx, m: &Manifest) -> GatewayResult<()> {
     ctx.journal.db().ledger().write(move|c|{
         let tx=c.transaction()?;
         if body(&tx,super::outcome::KIND,&claim)?.is_some() {return Err(rusqlite::Error::InvalidQuery);}
-        if tx.execute("DELETE FROM core_state WHERE kind=?1 AND id=?2 AND body=?3",params![OWNER,owner,claim])?!=0 {
+        let released=tx.execute("DELETE FROM core_state WHERE kind=?1 AND id=?2 AND body=?3",params![OWNER,owner,claim])?!=0;
+        if released {
             let prior=decode(body(&tx,KIND,&id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?)?;
             if let Some(queue)=prior.queue_key.as_deref() {
                 super::queue::release(&tx,queue,prior.root,prior.nonce)?;
@@ -422,6 +428,7 @@ pub async fn release_unsent(ctx: &Ctx, m: &Manifest) -> GatewayResult<()> {
             tx.execute("INSERT INTO core_state(kind,id,body,updated_at) SELECT kind||'_rejected',?1,body,updated_at FROM core_state WHERE kind IN (?2,?3) AND id=?4",params![claim,KIND,PROOF,id])?;
             write(&tx,REJECTED,&id,generation.to_string())?;
         }
-        tx.commit()
+        tx.commit()?;
+        Ok(released)
     }).await.map_err(|e|ctx.err(ErrorCode::OutcomeUnknown,format!("release rejected swap nonce: {e}")))
 }

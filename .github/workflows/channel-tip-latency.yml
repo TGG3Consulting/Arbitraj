@@ -8,64 +8,86 @@ permissions:
 concurrency:
   group: tip-latency-${{ github.ref }}
   cancel-in-progress: false
+env:
+  RUST_MIN_STACK: '16777216'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
 jobs:
-  loopback:
+  compile:
     runs-on: ubuntu-latest
-    env:
-      RUST_MIN_STACK: '16777216'
-      CARGO_INCREMENTAL: '0'
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target
-      CARGO_PROFILE_TEST_DEBUG: '0'
-      TIP_TIMING_ARTIFACT: ${{ github.workspace }}/channel-tip-latency.json
+    strategy:
+      matrix:
+        include:
+          - label: candidate
+            sha: ${{ github.sha }}
+          - label: previous
+            sha: 17594009d0eb324262666e1300c535806dde3547
+          - label: original
+            sha: 6c5af320666c630cdced83b21662af222de005e5
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: source
+      - uses: actions/checkout@v4
+        if: matrix.label == 'original'
+        with:
+          path: probe
+      - name: Install loopback probe on the original release
+        if: matrix.label == 'original'
+        run: python3 probe/tools/ci/prepare_original_tip_latency.py source
       - uses: dtolnay/rust-toolchain@1.97.0
       - uses: Swatinem/rust-cache@v2
-      - name: Measure both dispatch paths to the first transport POST on every selected channel
-        run: >-
-          cargo test --release --locked --lib venues::bsc_dex::exec::variant_send::tests:: -- --test-threads=1
-      - name: Publish candidate measurements while the pinned release compiles
-        uses: actions/upload-artifact@v4
         with:
-          name: channel-tip-dispatch-latency
-          path: |
-            channel-tip-latency.json
-            channel-tip-end-to-end.json
-            channel-tip-phases.json
-          if-no-files-found: error
-      - uses: actions/checkout@v4
-        with:
-          ref: 6c5af320666c630cdced83b21662af222de005e5
-          path: .latency-baseline
-      - name: Add the same loopback fixture to the exact previous release
-        run: python3 tools/ci/prepare_original_tip_latency.py .latency-baseline
-      - name: Measure original release from final admission to HTTP on this runner
-        working-directory: .latency-baseline
-        run: >-
-          cargo test --release --locked --lib venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post -- --exact
-      - uses: actions/checkout@v4
-        with:
-          ref: 17594009d0eb324262666e1300c535806dde3547
-          path: .latency-previous-matrix
-      - name: Measure previous matrix implementation on the same runner
-        working-directory: .latency-previous-matrix
-        env:
-          TIP_TIMING_ARTIFACT: ${{ github.workspace }}/.latency-previous-matrix/timing.json
+          workspaces: source
+      - name: Compile the library test binary
+        working-directory: source
         run: |
-          cargo test --release --locked --lib venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post -- --exact
-          mv channel-tip-end-to-end.json ../channel-tip-previous-matrix.json
-          test -s ../channel-tip-previous-matrix.json
-      - name: Verify all three timing reports
-        run: test -s channel-tip-latency.json && test -s channel-tip-end-to-end.json && test -s channel-tip-original.json
+          cargo test --release --locked --lib --no-run --message-format=json > "$RUNNER_TEMP/cargo.jsonl" || {
+            jq -r 'select(.reason=="compiler-message" and .message.level=="error") | .message.rendered' "$RUNNER_TEMP/cargo.jsonl" | head -80
+            exit 1
+          }
+          binary=$(jq -rs '[.[] | select(.reason=="compiler-artifact" and .profile.test and .executable != null and (.target.kind | index("lib"))) | .executable] | unique | if length==1 then .[0] else error("expected one library test binary") end' "$RUNNER_TEMP/cargo.jsonl")
+          cp "$binary" ../measure
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          overwrite: true
+          name: measure-${{ matrix.label }}
+          path: measure
+          retention-days: 1
+          if-no-files-found: error
+  loopback:
+    needs: compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: measure-*
+          path: bins
+      - name: Measure all three pinned binaries on one runner
+        working-directory: source
+        run: |
+          mkdir -p ../reports/previous ../reports/candidate ../reports/original
+          chmod +x ../bins/measure-*/measure
+          probe=venues::bsc_dex::exec::variant_send::tests
+          for mode in previous original candidate; do
+            export TIP_TIMING_ARTIFACT="$GITHUB_WORKSPACE/reports/$mode/channel-tip-latency.json"
+            if [ "$mode" = candidate ]; then
+              "../bins/measure-$mode/measure" "$probe::" --test-threads=1
+            else
+              "../bins/measure-$mode/measure" "$probe::replay::final_admission_to_channel_post" --exact
+            fi
+          done
+          cp ../reports/previous/channel-tip-end-to-end.json ../reports/channel-tip-previous-matrix.json
+          cp ../reports/original/channel-tip-original.json ../reports/
+          cp ../reports/candidate/*.json ../reports/
+          for file in channel-tip-previous-matrix channel-tip-original channel-tip-end-to-end; do
+            jq -e 'length > 0 and all(.[]; .samples == 100) and ([.[].channel] | unique | length == 8)' "../reports/$file.json" >/dev/null
+          done
+      - uses: actions/upload-artifact@v4
+        with:
           name: channel-tip-dispatch-latency
-          path: |
-            channel-tip-latency.json
-            channel-tip-end-to-end.json
-            channel-tip-phases.json
-            channel-tip-original.json
-            channel-tip-previous-matrix.json
+          path: reports/*.json
           if-no-files-found: error

@@ -176,6 +176,7 @@ pub async fn post_within(
         req = req.header(*k, *v);
     }
     if let Some(started_at) = started_at {
+        super::super::exec::txs::before_post(ctx)?;
         *started_at = Some(chrono::Utc::now());
     }
     let (status, text) = http::exchange(req, lim)

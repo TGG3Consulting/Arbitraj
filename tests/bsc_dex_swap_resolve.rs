@@ -59,6 +59,10 @@ async fn ctx(tag: &str) -> Ctx {
     let d = std::env::temp_dir().join(format!("arb-swap-resolve-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
+    open_ctx(&d).await
+}
+
+async fn open_ctx(d: &std::path::Path) -> Ctx {
     let db = Db::open(&d.join("t.sqlite")).unwrap();
     let (changes, _) = broadcast::channel(64);
     let (jtx, _) = broadcast::channel(64);
@@ -482,7 +486,7 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     .await
     .unwrap_err();
     assert_eq!(conflict.code, ErrorCode::NonceConflict);
-    tip_variants::release_unsent(&ctx, &m).await.unwrap();
+    assert!(tip_variants::release_owned_unsent(&ctx, &m).await.unwrap());
     assert_eq!(
         serde_json::from_str::<arb::core::types::WalletQueueState>(
             &queue().await.unwrap().unwrap()
@@ -500,7 +504,7 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     )
     .await
     .unwrap();
-    tip_variants::release_unsent(&ctx, &m).await.unwrap();
+    assert!(!tip_variants::release_owned_unsent(&ctx, &m).await.unwrap());
     assert_eq!(
         tip_budget::scope(
             Some(budget),
@@ -528,7 +532,7 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     .await
     .unwrap();
     assert!(reused.generation > m.generation);
-    tip_variants::release_unsent(&ctx, &m).await.unwrap();
+    assert!(!tip_variants::release_owned_unsent(&ctx, &m).await.unwrap());
     assert!(
         tip_budget::scope(
             Some(budget),
@@ -606,3 +610,6 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     };
     assert!(tip_variants::append(&ctx, &m, &foreign).await.is_err());
 }
+
+#[path = "common/channel_tip_process_exit.rs"]
+mod channel_tip_process_exit;

@@ -328,8 +328,8 @@ async fn classify(
 ) -> GatewayResult<Dispatched> {
     // Площадки могли ждать chainId после подписания. Ни один POST не начинался:
     // отказ локального допуска окончателен. После начала хотя бы одного POST действуют штатные правила сверки.
-    if crate::gateway::cycle_guard::active()
-        && results.iter().all(|r| r.started_at.is_none())
+    if results.iter().all(|r| r.started_at.is_none())
+        && (crate::gateway::cycle_guard::active() || super::exec::txs::root_transport_active())
         && let Some(e) = results.iter().find_map(|r| r.result.as_ref().err())
     {
         return Err(e.clone());

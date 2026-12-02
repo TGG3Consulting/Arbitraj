@@ -17,7 +17,7 @@ pub use cancellation::{before_cancel, cancels};
 pub(in crate::venues::bsc_dex) use store::require_active;
 pub use store::{
     append, append_batch, begin, begin_reserved, begin_reserved_with, load, owner_root, proof,
-    release_unsent, root_claim,
+    release_owned_unsent, release_unsent, root_claim,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

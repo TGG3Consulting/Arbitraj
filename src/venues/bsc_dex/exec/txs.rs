@@ -33,6 +33,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 #[path = "early_root.rs"]
 mod early_root;
+pub(in crate::venues::bsc_dex) use early_root::{before_post, root_transport_active};
 
 use super::super::ctx::Ctx;
 use super::super::node::heads::Heads;
@@ -344,9 +345,6 @@ async fn send_with_gas(
         });
     }
     let outgoing = async {
-        if has_family && let Some(claim) = claim {
-            claim.permit(ctx)?;
-        }
         if let (Some(plan), Some(manifest)) = (&plan, family.as_ref()) {
             return plan
                 .dispatch(
@@ -377,6 +375,12 @@ async fn send_with_gas(
         }
         // All candidate payments may have become unaffordable. The bare winner is still fully recoverable.
         result.map(|d| (d, family))
+    };
+    let outgoing = async move {
+        match claim.filter(|_| has_family) {
+            Some(claim) => claim.transport(outgoing).await,
+            None => outgoing.await,
+        }
     };
     let (d, manifest) =
         if !reserved && !has_family && super::solidly_direct::SENDING.try_with(|_| ()).is_ok() {

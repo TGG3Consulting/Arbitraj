@@ -215,73 +215,77 @@ impl Plan {
         terms: Terms<'_>,
         mut manifest: Manifest,
     ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
-        let pending = &manifest;
-        let mut batch = self.finished();
-        batch.retain(|v| !pending.variants.contains(v));
-        let batch = &batch;
-        // Only paying channels poll the shared SQLite write. Every bare channel can POST
-        // immediately after the root is durable, including while the alias writer is blocked.
-        let commit = async {
-            tip_variants::append_batch(ctx, pending, batch)
-                .await
-                .is_ok()
-        }
-        .shared();
-        let attempt = send::dispatch_variants(ctx, stats, ready, base, max_block, terms, |r| {
-            let channel = r.ch.id;
-            let commit = commit.clone();
-            let payment = self.payments.get(channel).copied();
-            async move {
-                let payload = async {
-                    let p = payment?;
-                    let authorized = || {
-                        let scope = crate::settings::scope::Scope::Channel(channel.into());
-                        let (active, recipient) = ctx.settings.channel_payment(&scope)?;
-                        (std::sync::Arc::ptr_eq(self.policies.get(channel)?, &active)
-                            && recipient == p.recipient)
-                            .then_some(())
-                    };
-                    authorized()?;
-                    if std::time::Instant::now() >= self.expires {
-                        return None;
-                    }
-                    let mut rx = self.signed.get(channel)?.clone();
-                    let (raw, record) =
-                        tokio::time::timeout_at(self.expires.into(), rx.wait_for(Option::is_some))
-                            .await
-                            .ok()?
-                            .ok()?
-                            .as_ref()?
-                            .clone();
-                    if !pending.variants.contains(&record) {
-                        let registered = async {
-                            if batch.contains(&record) {
-                                commit.await
-                            } else {
-                                tip_variants::append(ctx, pending, &record).await.is_ok()
-                            }
+        let attempt = {
+            let pending = &manifest;
+            let mut batch = self.finished();
+            batch.retain(|v| !pending.variants.contains(v));
+            let batch = &batch;
+            // Only paying channels poll the shared SQLite write. Every bare channel can POST
+            // immediately after the root is durable, including while the alias writer is blocked.
+            let commit = async {
+                tip_variants::append_batch(ctx, pending, batch)
+                    .await
+                    .is_ok()
+            }
+            .shared();
+            send::dispatch_variants(ctx, stats, ready, base, max_block, terms, |r| {
+                let channel = r.ch.id;
+                let commit = commit.clone();
+                let payment = self.payments.get(channel).copied();
+                async move {
+                    let payload = async {
+                        let p = payment?;
+                        let authorized = || {
+                            let scope = crate::settings::scope::Scope::Channel(channel.into());
+                            let (active, recipient) = ctx.settings.channel_payment(&scope)?;
+                            (std::sync::Arc::ptr_eq(self.policies.get(channel)?, &active)
+                                && recipient == p.recipient)
+                                .then_some(())
                         };
-                        if !tokio::time::timeout_at(self.expires.into(), registered)
-                            .await
-                            .ok()?
-                        {
+                        authorized()?;
+                        if std::time::Instant::now() >= self.expires {
                             return None;
                         }
+                        let mut rx = self.signed.get(channel)?.clone();
+                        let (raw, record) = tokio::time::timeout_at(
+                            self.expires.into(),
+                            rx.wait_for(Option::is_some),
+                        )
+                        .await
+                        .ok()?
+                        .ok()?
+                        .as_ref()?
+                        .clone();
+                        if !pending.variants.contains(&record) {
+                            let registered = async {
+                                if batch.contains(&record) {
+                                    commit.await
+                                } else {
+                                    tip_variants::append(ctx, pending, &record).await.is_ok()
+                                }
+                            };
+                            if !tokio::time::timeout_at(self.expires.into(), registered)
+                                .await
+                                .ok()?
+                            {
+                                return None;
+                            }
+                        }
+                        if std::time::Instant::now() >= self.expires {
+                            return None;
+                        }
+                        authorized()?;
+                        Some((raw, record))
                     }
-                    if std::time::Instant::now() >= self.expires {
-                        return None;
+                    .await;
+                    if payment.is_some() && payload.is_none() {
+                        tip_variants::require_active(ctx, pending).await?;
                     }
-                    authorized()?;
-                    Some((raw, record))
+                    Ok(payload)
                 }
-                .await;
-                if payment.is_some() && payload.is_none() {
-                    tip_variants::require_active(ctx, pending).await?;
-                }
-                Ok(payload)
-            }
-        })
-        .await;
+            })
+            .await
+        };
         let (dispatched, records) = match attempt {
             Ok(result) => result,
             Err(e) if e.code == crate::gateway::errors::ErrorCode::ChannelRejected => {

@@ -75,8 +75,9 @@ impl Claim {
             {
                 // No transport could have started. Keep the actual wallet mutex until both database and memory
                 // release the same reservation. If the database fails, leave the wallet halted for reconciliation.
-                match tip_variants::release_unsent(&ctx, &m).await {
-                    Ok(()) => {
+                match tip_variants::release_owned_unsent(&ctx, &m).await {
+                    Ok(false) => {}
+                    Ok(true) => {
                         hold.queue_ref().release_if(root);
                     }
                     Err(e) => {
@@ -122,22 +123,58 @@ impl Claim {
         )
     }
 
-    /// Called just before polling the first transport, with no await in between.
-    pub(super) fn permit(self, ctx: &Ctx) -> GatewayResult<()> {
-        let Self {
-            wire, root, nonce, ..
-        } = self;
-        wire.send(()).map_err(|()| {
-            unknown(
-                root,
-                nonce,
-                ctx.err(
-                    ErrorCode::OutcomeUnknown,
-                    "Не удалось подтвердить регистрацию до отправки",
-                ),
-            )
-        })
+    pub(super) async fn transport<T>(self, future: impl std::future::Future<Output = T>) -> T {
+        let permit = Permit {
+            wire: Some(self.wire),
+            root: self.root,
+            nonce: self.nonce,
+            error: None,
+        };
+        FIRST_POST
+            .scope(std::cell::RefCell::new(permit), future)
+            .await
     }
+}
+
+struct Permit {
+    wire: Option<oneshot::Sender<()>>,
+    root: B256,
+    nonce: u64,
+    error: Option<GatewayError>,
+}
+
+tokio::task_local! { static FIRST_POST: std::cell::RefCell<Permit>; }
+
+pub(in crate::venues::bsc_dex) fn root_transport_active() -> bool {
+    FIRST_POST.try_with(|_| ()).is_ok()
+}
+
+/// Runs only after local preparation and immediately before the actual channel HTTP transport.
+/// Probes, receipt queries, legacy sends and other RPC requests have no active payment permit.
+pub(in crate::venues::bsc_dex) fn before_post(ctx: &Ctx) -> GatewayResult<()> {
+    FIRST_POST
+        .try_with(|gate| {
+            let mut gate = gate.borrow_mut();
+            if let Some(error) = &gate.error {
+                return Err(error.clone());
+            }
+            if let Some(wire) = gate.wire.take()
+                && wire.send(()).is_err()
+            {
+                let error = unknown(
+                    gate.root,
+                    gate.nonce,
+                    ctx.err(
+                        ErrorCode::OutcomeUnknown,
+                        "Не удалось подтвердить регистрацию до отправки",
+                    ),
+                );
+                gate.error = Some(error.clone());
+                return Err(error);
+            }
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
 }
 #[cfg(test)]
 #[path = "early_root_tests.rs"]

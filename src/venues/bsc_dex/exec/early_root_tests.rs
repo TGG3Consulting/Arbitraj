@@ -133,9 +133,9 @@ async fn cancellation_before_and_after_root_commit_releases_only_unsent() {
         None
     );
 
-    let mut before_post = start(&ctx, &slot, B256::repeat_byte(2)).await;
+    let mut prepared = start(&ctx, &slot, B256::repeat_byte(2)).await;
     assert!(
-        before_post
+        prepared
             .ready(&ctx)
             .await
             .unwrap()
@@ -147,7 +147,13 @@ async fn cancellation_before_and_after_root_commit_releases_only_unsent() {
         tip_variants::owner_root(&ctx, wallet, 17).await.unwrap(),
         Some(B256::repeat_byte(2))
     );
-    drop(before_post);
+    prepared
+        .transport(async {
+            assert!(root_transport_active());
+            tokio::task::yield_now().await;
+            // Quote/probe/preparation completed without passing any signed request to HTTP.
+        })
+        .await;
     drop(slot);
     let slot = tokio::time::timeout(Duration::from_secs(5), queue.acquire(&ctx))
         .await
@@ -161,7 +167,12 @@ async fn cancellation_before_and_after_root_commit_releases_only_unsent() {
     let root = B256::repeat_byte(3);
     let mut on_wire = start(&ctx, &slot, root).await;
     on_wire.ready(&ctx).await.unwrap().unwrap();
-    on_wire.permit(&ctx).unwrap();
+    on_wire
+        .transport(async {
+            before_post(&ctx).unwrap();
+            before_post(&ctx).unwrap();
+        })
+        .await;
     drop(slot);
     let restarted = Nonces::default();
     assert!(matches!(restarted.acquire(&ctx).await,Err(e) if e.code==ErrorCode::QueueHalted));

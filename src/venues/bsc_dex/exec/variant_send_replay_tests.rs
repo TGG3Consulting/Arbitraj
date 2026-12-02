@@ -141,6 +141,7 @@ async fn final_admission_to_channel_post() {
         ("send.cancel_max_attempts", json!(3)),
         ("send.queue_max_wait_s", json!(30)),
         ("send.gas_limit_margin_pct", json!("20")),
+        ("dex.quoter_check_s", json!(300)),
     ] {
         set(&ctx, scope.clone(), key, val).await;
     }

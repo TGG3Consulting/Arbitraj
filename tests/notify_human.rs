@@ -160,6 +160,12 @@ fn deal_closed_format() {
         minus,
         "❌ Сделка минусовая\nСделка: 20261104173851521BABYDOGE\nМонета: BABYDOGE\nПуть: MEXC\nГде сейчас: монет нет; выручка — на MEXC\n\nЦифры:\n• Размер ордера: 45.00 USDT\n• План: +0.02 USDT\n• Факт: −0.15 USDT\n• Итого минус: 0.15 USDT"
     );
+    for (card, amounts) in [
+        (&plus, "• Факт: +0.09 USDT\n• План: +0.13 USDT"),
+        (&minus, "• Факт: −0.15 USDT\n• План: +0.02 USDT"),
+    ] {
+        assert!(arb::notify::alert::telegram(card).contains(amounts));
+    }
     let tiny = arb::core::deal_text::closed(&deal("0.01", "45", "45.004", "0"), "продано", None);
     assert!(tiny.contains("• Факт: +0.0040 USDT"), "{tiny}");
 }

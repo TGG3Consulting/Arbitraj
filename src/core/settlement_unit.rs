@@ -223,7 +223,24 @@ pub fn ratio(core: &Core, d: &Direction) -> Result<UnitRatio, String> {
     }
     let snap = r.snapshot.clone();
     drop(rows);
-    snap.map_or(Ok(UnitRatio::IDENTITY), |s| route(core, d, &s))
+    if let Some(s) = snap {
+        return route(core, d, &s);
+    }
+    let pair = {
+        let index = rd(&core.inner.tickers);
+        index
+            .declared_unit(&d.buy_on, &d.asset, true)
+            .and_then(|buy| Ok((buy, index.declared_unit(&d.sell_on, &d.asset, false)?)))
+    };
+    match pair {
+        Ok((buy, sell)) => Ok(UnitRatio {
+            buy_per_raw: buy.unwrap_or(Decimal::ONE),
+            sell_per_raw: sell.unwrap_or(Decimal::ONE),
+            raw_decimals: None,
+        }),
+        Err(_) if super::native::is_native(core, &d.asset) => Ok(UnitRatio::IDENTITY),
+        Err(e) => Err(e),
+    }
 }
 
 async fn declarations(core: &Core, asset: &Asset) -> (Declarations, Sources) {

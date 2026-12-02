@@ -22,6 +22,8 @@ fn card(chain: Option<&str>) -> Card {
     Card {
         dry: false,
         ticker: "USDT".into(),
+        buy_ticker: "USDT".into(),
+        sell_ticker: "USDT".into(),
         contract: Some("0xdac17f958d2ee523a2206206994597c13d831ec7".into()),
         chain: chain.map(Into::into),
         quotes: BTreeMap::from([
@@ -80,4 +82,16 @@ fn card_text_names_chain_and_quote_of_each_venue() {
     assert!(!t.contains("700 USDT"), "{t}");
     let t = text(&card(None));
     assert!(t.contains("(сеть не определена)"), "{t}");
+}
+
+#[test]
+fn quantities_name_each_market_unit() {
+    let mut c = card(Some("bsc"));
+    c.buy_ticker = "1000CAT".into();
+    c.sell_ticker = "CAT".into();
+    c.qty = d("2");
+    c.sell_qty = d("2000");
+    let text = text(&c);
+    assert!(text.contains("Купить 2 1000CAT по"), "{text}");
+    assert!(text.contains("продать 2000 CAT по"), "{text}");
 }

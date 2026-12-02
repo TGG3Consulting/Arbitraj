@@ -22,7 +22,7 @@ impl TickerIndex {
     pub fn ticker_on(&self, asset: &Asset, venue: &VenueId) -> String {
         self.venue_ticker
             .get(&(venue.clone(), asset.clone()))
-            .cloned()
+            .map(|(ticker, _)| ticker.clone())
             .unwrap_or_else(|| asset.ticker.clone())
     }
 

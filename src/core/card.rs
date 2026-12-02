@@ -87,6 +87,8 @@ pub struct Card {
     /// Сухой режим (решение 74): денег нет, исполнитель не вызывался.
     pub dry: bool,
     pub ticker: String,
+    pub buy_ticker: String,
+    pub sell_ticker: String,
     /// Адрес контракта монеты в сети монеты `chain` (0x…).
     pub contract: Option<String>,
     /// Аудит rest_02, п. 5: сеть монеты (id сети в боте — dex.chain площадки DEX сети; монета без сети — сеть по
@@ -198,6 +200,8 @@ pub async fn build(core: &Core, calc: &Calc, dry: bool) -> Card {
     Card {
         dry,
         ticker: d.asset.ticker.clone(),
+        buy_ticker: super::venue_ticker::ticker_on(core, &d.asset, &d.buy_on),
+        sell_ticker: super::venue_ticker::ticker_on(core, &d.asset, &d.sell_on),
         contract: d.asset.contract.map(|a| format!("{a:#x}")),
         chain: super::chain::of_core(core, &d.asset)
             .ok()

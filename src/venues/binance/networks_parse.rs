@@ -94,12 +94,15 @@ fn one(
     } else {
         None
     };
+    if is_bsc && n["coin"].as_str().is_some_and(|inner| inner != ticker) {
+        return Err("тикер строки сети не совпадает со спотовым тикером".into());
+    }
     let ratio = if is_bsc {
         super::denomination::per_raw(n)?
     } else {
         None
     };
-    if ratio.is_some()
+    if ratio.is_some_and(|u| u != Decimal::ONE)
         && (contract.is_none_or(|a| a == alloy_primitives::Address::ZERO)
             || n["coin"].as_str() != Some(ticker))
     {

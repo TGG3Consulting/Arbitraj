@@ -32,6 +32,7 @@ struct Cached {
     origin: Origin,
     list: Arc<Vec<CoinNetworkInfo>>,
     units: super::denomination::Units,
+    saved_units: Option<String>,
 }
 
 struct Origin {
@@ -64,6 +65,7 @@ impl Origin {
 #[derive(Clone, Default)]
 pub struct Networks {
     cache: Arc<RwLock<Option<Cached>>>,
+    publish: Arc<tokio::sync::Mutex<()>>,
     /// Последний записанный в журнал список пропущенных сетей — пишем только при изменении.
     told: Arc<RwLock<String>>,
 }
@@ -132,7 +134,7 @@ pub async fn shared(ctx: &Ctx, nets: &Networks) -> GatewayResult<Arc<Vec<CoinNet
     let path = "/sapi/v1/capital/config/getall";
     let data = rest::signed_heavy(ctx, Method::GET, path, vec![], Op::Other).await?;
     let (c, venue) = (ctx.clone(), ctx.venue());
-    let p = tokio::task::spawn_blocking(move || parse_networks(&data, &bsc, &venue, min))
+    let mut p = tokio::task::spawn_blocking(move || parse_networks(&data, &bsc, &venue, min))
         .await
         .map_err(|e| {
             c.tag(GatewayError::new(
@@ -142,8 +144,9 @@ pub async fn shared(ctx: &Ctx, nets: &Networks) -> GatewayResult<Arc<Vec<CoinNet
             ))
         })??;
     let list = Arc::new(p.list);
-    {
-        let mut cache = nets.cache.write().unwrap_or_else(|e| e.into_inner());
+    let _publish = nets.publish.lock().await;
+    let prior = {
+        let cache = nets.cache.read().unwrap_or_else(|e| e.into_inner());
         if !origin.valid(ctx) {
             return Err(ctx.tag(GatewayError::new(
                 ErrorCode::StaleData,
@@ -157,13 +160,31 @@ pub async fn shared(ctx: &Ctx, nets: &Networks) -> GatewayResult<Arc<Vec<CoinNet
         {
             return Ok(newer.list.clone());
         }
+        cache
+            .as_ref()
+            .filter(|c| c.origin.urls == origin.urls)
+            .map(|c| c.saved_units.clone())
+    };
+    let saved_units =
+        super::denomination_store::reconcile(ctx, &origin.urls, prior, &mut p.units).await?;
+    if !origin.valid(ctx) {
+        return Err(ctx.tag(GatewayError::new(
+            ErrorCode::StaleData,
+            None,
+            "Источник Binance изменился",
+        )));
+    }
+    {
+        let mut cache = nets.cache.write().unwrap_or_else(|e| e.into_inner());
         *cache = Some(Cached {
             started,
             origin,
             list: list.clone(),
             units: p.units,
+            saved_units,
         });
     }
+    drop(_publish);
     let skipped = p.skipped.join("; ");
     let new = {
         let mut t = nets.told.write().unwrap_or_else(|e| e.into_inner());

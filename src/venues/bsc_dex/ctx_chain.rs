@@ -37,6 +37,7 @@ pub struct ChainCell(Arc<Local>);
 struct Local {
     id: OnceLock<Slot>,
     presell: super::exec::presell_warm::Cache,
+    atomic_executors: super::exec::executor::onchain::AtomicAttestations,
     ekubo_v2: super::pools::deployment_at_head::Cache,
     mint_club: super::pools::deployment_at_head::Cache,
     ring: super::pools::ring_acceptance::Book,
@@ -44,6 +45,10 @@ struct Local {
     white: super::quote::white_state::Cache,
 }
 impl ChainCell {
+    pub(super) fn atomic_executors(&self) -> &super::exec::executor::onchain::AtomicAttestations {
+        &self.0.atomic_executors
+    }
+
     /// Кэш Motoswap создаётся по первому запросу этой площадки. Ошибок нет.
     pub(super) fn motoswap(&self) -> &super::pools::motoswap::Cache {
         self.0.motoswap.get_or_init(Default::default)

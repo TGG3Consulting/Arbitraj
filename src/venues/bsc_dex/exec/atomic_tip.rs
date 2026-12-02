@@ -35,6 +35,11 @@ pub async fn warm(ctx: Ctx) {
                 recipients.insert(address);
             }
         }
+        if !recipients.is_empty() {
+            for wallet in ctx.settings.accounts().wallets() {
+                onchain::warm(&ctx.with_account(&wallet.id)).await;
+            }
+        }
         let mut checked = Vec::new();
         for address in recipients {
             let code = rpc::call::<Bytes>(&ctx, "eth_getCode", json!([address, "latest"])).await;

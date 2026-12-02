@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{DexAccountId, ManualAction, RecordKind, VenueId};
+use crate::core::types::{DexAccountId, ManualAction, RecordKind};
 use crate::settings::read::At;
 
 use super::deal::{Deal, Step};

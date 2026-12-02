@@ -294,7 +294,7 @@ async fn sell_selected(
     if to == deal.at {
         return Box::pin(super::sell::market(core, deal, BUTTON)).await;
     }
-    deal.relay_route = chosen;
+    deal.relay_route = chosen.map(Box::new);
     Box::pin(super::manual_relay::relay_to(core, deal, to, false)).await
 }
 

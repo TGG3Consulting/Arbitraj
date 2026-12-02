@@ -512,7 +512,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         }
     };
     let a = route.as_ref().map(|r| r.asset.clone()).unwrap_or(a);
-    deal.relay_route = route;
+    deal.relay_route = route.map(Box::new);
     let from = deal.at.clone();
     // Решение 185: сделка биржа ↔ биржа перегоняется на DEX — дальше она ведётся кошельком строки биржи, где монета
     // (перевод, продажа на DEX, возврат USDT): счёт записывается в сделку до перевода.
@@ -572,7 +572,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                 deal.note(line);
             }
             if deal.relay_route.take().is_some() {
-                deal.position_asset = Some(a.clone());
+                deal.position_asset = Some(Box::new(a.clone()));
             }
             super::fills::transfer(core, &mut deal, &sent, &credited, &to, price).await;
             if deal.position_asset.is_some()

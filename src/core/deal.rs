@@ -52,9 +52,9 @@ pub struct Deal {
     pub id: String,
     pub direction: Direction,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub position_asset: Option<crate::core::types::Asset>,
+    pub position_asset: Option<Box<crate::core::types::Asset>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub relay_route: Option<super::recovery_route::Route>,
+    pub relay_route: Option<Box<super::recovery_route::Route>>,
     /// План — расчёт кандидата (costs::Calc в JSON), как он был в момент решения.
     pub plan: Value,
     pub plan_profit_usd: Decimal,
@@ -214,7 +214,7 @@ impl Deal {
 
     pub fn held_asset(&self) -> &crate::core::types::Asset {
         self.position_asset
-            .as_ref()
+            .as_deref()
             .unwrap_or(&self.direction.asset)
     }
 

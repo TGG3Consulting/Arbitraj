@@ -142,11 +142,11 @@ mod tests {
         let reload =
             |d: &Deal| serde_json::from_value::<Deal>(serde_json::to_value(d).unwrap()).unwrap();
         assert_eq!(reload(&deal).held_asset(), &original);
-        deal.relay_route = Some(route.clone());
+        deal.relay_route = Some(Box::new(route.clone()));
         let mut pending = reload(&deal);
         assert_eq!(pending.held_asset(), &original);
-        assert_eq!(pending.relay_route.take(), Some(route.clone()));
-        pending.position_asset = Some(asset.clone());
+        assert_eq!(pending.relay_route.take().as_deref(), Some(&route));
+        pending.position_asset = Some(Box::new(asset.clone()));
         let credited = reload(&pending);
         assert_eq!(credited.held_asset(), &asset);
         assert_eq!(credited.direction.asset, original);

@@ -216,7 +216,7 @@ pub(super) async fn relay_to(core: &Core, mut deal: Deal, to: VenueId, sell_here
                 deal.note(line);
             }
             if deal.relay_route.take().is_some() && a != *deal.held_asset() {
-                deal.position_asset = Some(a.clone());
+                deal.position_asset = Some(Box::new(a.clone()));
             }
             super::fills::transfer(core, &mut deal, &sent, &credited, &to, price).await;
             if deal.position_asset.is_some()

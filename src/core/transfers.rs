@@ -143,7 +143,7 @@ pub async fn send_trade(
     gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer, Option<String>), OpError> {
     let acc = super::dex_account::of_deal(core, deal)?;
-    go(
+    Box::pin(go(
         core,
         deal,
         (from, to),
@@ -154,7 +154,7 @@ pub async fn send_trade(
         gas,
         None,
         None,
-    )
+    ))
     .await
 }
 
@@ -168,7 +168,7 @@ pub(super) async fn send_route(
     gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer, Option<String>), OpError> {
     let acc = super::dex_account::of_deal(core, deal)?;
-    go(
+    Box::pin(go(
         core,
         deal,
         (&route.from, &route.to),
@@ -179,7 +179,7 @@ pub(super) async fn send_route(
         gas,
         None,
         Some(route),
-    )
+    ))
     .await
 }
 
@@ -197,7 +197,7 @@ pub async fn send_as(
     acc: Option<&crate::core::types::DexAccountId>,
     gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer), OpError> {
-    let (sent, credited, _) = go(
+    let (sent, credited, _) = Box::pin(go(
         core,
         deal,
         (from, to),
@@ -208,7 +208,7 @@ pub async fn send_as(
         gas,
         None,
         None,
-    )
+    ))
     .await?;
     Ok((sent, credited))
 }
@@ -226,7 +226,7 @@ pub(super) async fn send_settlement(
     gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer), OpError> {
     // Газ неудачных попыток вывода из кошелька — вызывающему (deal_gas::charge), как у обычной сделки.
-    let (sent, credit, _) = go(
+    let (sent, credit, _) = Box::pin(go(
         core,
         id,
         (from, to),
@@ -237,7 +237,7 @@ pub(super) async fn send_settlement(
         gas,
         Some(market),
         None,
-    )
+    ))
     .await?;
     Ok((sent, credit))
 }
@@ -530,19 +530,15 @@ async fn go(
         // Решение 180: лимит выводов биржи-отправителя (withdraw_limit.rs; не задан — сразу, как раньше).
         super::withdraw_limit::take(core, deal, from, &on_from.ticker).await;
         if let Some(id) = &previous {
-            base = Some(
-                Box::pin(super::credit_base::before_return(
-                    core, deal, to, asset, id,
-                ))
-                .await?,
-            );
+            base =
+                Some(Box::pin(super::credit_base::before_return(core, deal, to, asset, id)).await?);
         }
         if let Some(route) = confirmed {
             let current = super::engine::lk(&core.inner.deals)
                 .get(deal)
                 .cloned()
                 .ok_or_else(|| OpError::from("Сделка перегона не найдена".to_string()))?;
-            if current.relay_route.as_ref() != Some(route)
+            if current.relay_route.as_deref() != Some(route)
                 || !super::recovery_route::assets(core, &current).contains(asset)
                 || &super::recovery_route::Route::resolve(core, &current, to, asset)? != route
                 || route.source_network != req.network

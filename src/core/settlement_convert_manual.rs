@@ -115,7 +115,7 @@ pub(super) async fn guard_alternative(
         return Err("Итог конверсии уже записан. Нажмите «Конвертировать по рынку» для завершения без нового ордера".into());
     }
     let db = &core.inner.deps.db;
-    let original = super::settlement_effect::order_record(db, m, base, &m.cex, Side::Sell)
+    let original = super::settlement_effect::actionable_order(db, m, base, &m.cex, Side::Sell)
         .await
         .map_err(|e| e.message)?;
     if original.is_some_and(|r| r.result.is_none()) {
@@ -123,7 +123,7 @@ pub(super) async fn guard_alternative(
     }
     if miss.market_n > miss.applied_n {
         let key = format!("{base}m{}", miss.market_n);
-        if super::settlement_effect::order_record(db, m, &key, &m.cex, Side::Sell)
+        if super::settlement_effect::actionable_order(db, m, &key, &m.cex, Side::Sell)
             .await
             .map_err(|e| e.message)?
             .is_some()
@@ -296,7 +296,7 @@ pub(super) async fn attempt(
 ) -> Result<bool, String> {
     let db = &core.inner.deps.db;
     let pending = |e: String| format!("исход прежней конверсии не подтверждён — {e}");
-    let first = super::settlement_effect::order_record(db, m, base, &m.cex, Side::Sell).await;
+    let first = super::settlement_effect::actionable_order(db, m, base, &m.cex, Side::Sell).await;
     if first
         .map_err(|e| pending(e.message))?
         .is_some_and(|e| e.result.is_none())

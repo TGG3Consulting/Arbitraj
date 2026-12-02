@@ -160,6 +160,7 @@ impl Subs {
                 out.clone(),
             )));
         }
+        new.push(tokio::spawn(super::exec::atomic_tip::warm(p.ctx.clone())));
         new.push(tokio::spawn(super::native_rfq::book::run(
             p.clone(),
             out.clone(),

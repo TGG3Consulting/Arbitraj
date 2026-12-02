@@ -90,6 +90,43 @@ const SHA_V1: &str = include_str!(concat!(
     "/contracts/out/v1/ArbExecutor.sha256"
 ));
 
+const SHA_V6: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/out/v6/ArbExecutor.sha256"));
+const RUNTIME_V6: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/out/v6/ArbExecutor.bin-runtime"));
+const ENGINE_V6: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/out/v6/ArbExecutorV6Engine.bin-runtime"));
+
+const BIN_V6: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/out/v6/ArbExecutor.bin"));
+
+pub fn deploy_version(ctx: &super::super::super::ctx::Ctx) -> Result<Version, String> {
+    use crate::gateway::errors::ErrorCode;
+    match ctx.text("dex.executor_deploy_version") {
+        Ok(v) if v == "v6" => Ok(Version::V6),
+        Ok(v) if v == "v5" => current_version(),
+        Ok(v) => Err(format!("неподдерживаемая версия исполнителя: {v}")),
+        Err(e) if e.code == ErrorCode::NotConfigured => current_version(),
+        Err(e) => Err(e.message),
+    }
+}
+
+pub fn deploy_sha256(v: Version) -> String {
+    if v == Version::V6 { hex::encode(Sha256::digest(BIN_V6.as_bytes())) } else { creation_sha256() }
+}
+
+pub fn creation_for(v: Version, wnative: alloy_primitives::Address) -> Result<Bytes, String> {
+    if v != Version::V6 { return creation_with(wnative); }
+    let mut bytes = checked_in(SHA_V6, "v6/ArbExecutor.bin", "ArbExecutor.bin", BIN_V6)?.to_vec();
+    bytes.extend_from_slice(wnative.into_word().as_slice());
+    Ok(bytes.into())
+}
+
+/// V6 shells delegate all pool calls to a fixed engine. Attest this bytecode separately.
+pub fn engine_v6() -> Result<Bytes, String> {
+    checked_in(SHA_V6, "v6/ArbExecutorV6Engine.bin-runtime", "ArbExecutorV6Engine.bin-runtime", ENGINE_V6)
+}
+
+fn runtime_v6() -> Result<Bytes, String> {
+    checked_in(SHA_V6, "v6/ArbExecutor.bin-runtime", "ArbExecutor.bin-runtime", RUNTIME_V6)
+}
+
 /// Версия исполнителя по коду в сети (решение 272). Hash — ключ памяти pools/exec_callback.rs (версия, сигнатура).
 /// Порядок (Ord) — порядок выпуска: V1 < V2 < V3 < V4 < V5; каждая следующая — надмножество предыдущей (решение 395).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -109,6 +146,8 @@ pub enum Version {
     /// contracts/out/ — текущая сборка, её разворачивает кнопка «Развернуть исполнитель». Записи приёмки v5 на живых
     /// пулах ещё нет (T488-02): шаги в коде есть, исполняются только классы, принятые записью (решение 400).
     V5,
+    /// Atomic-tip shell and route engine, both verified on chain.
+    V6,
 }
 
 impl Version {
@@ -120,6 +159,7 @@ impl Version {
             Version::V3 => "v3",
             Version::V4 => "v4",
             Version::V5 => "v5",
+            Version::V6 => "v6",
         }
     }
 
@@ -136,6 +176,7 @@ impl Version {
             "v3" => Some(Version::V3),
             "v4" => Some(Version::V4),
             "v5" => Some(Version::V5),
+            "v6" => Some(Version::V6),
             _ => None,
         }
     }
@@ -162,6 +203,7 @@ pub fn version_of(have: &Bytes) -> Result<Option<Version>, String> {
     if *have == runtime()? {
         return Ok(Some(Version::V5));
     }
+    if *have == runtime_v6()? { return Ok(Some(Version::V6)); }
     Ok(None)
 }
 
@@ -182,6 +224,7 @@ pub fn runtime_sha256_of(v: Version) -> Option<&'static str> {
         Version::V3 => recorded_in(SHA_V3, "ArbExecutor.bin-runtime"),
         Version::V4 => recorded_in(SHA_V4, "ArbExecutor.bin-runtime"),
         Version::V5 => runtime_sha256(),
+        Version::V6 => recorded_in(SHA_V6, "ArbExecutor.bin-runtime"),
     }
 }
 
@@ -213,6 +256,7 @@ pub fn runtime_of(v: Version) -> Result<Bytes, String> {
         Version::V3 => runtime_v3(),
         Version::V4 => runtime_v4(),
         Version::V5 => runtime(),
+        Version::V6 => runtime_v6(),
     }
 }
 

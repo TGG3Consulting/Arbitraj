@@ -37,6 +37,22 @@ use super::{deploy_gate, live_proof};
 type Checked = (&'static str, Address, Address, Version, Option<Address>);
 static CHECKED: Mutex<Option<Checked>> = Mutex::new(None);
 
+type VerifiedOwners = std::collections::HashMap<(&'static str, u64, Address), Address>;
+static ATOMIC_OWNERS: std::sync::LazyLock<Mutex<VerifiedOwners>> = std::sync::LazyLock::new(Mutex::default);
+
+/// Record only after matching shell + engine bytecodes, owner and native wrapper.
+/// Entries keep independent network/address identity when trading from several wallets.
+pub(crate) fn atomic_owner(ctx: &Ctx, executor: Address) -> Option<Address> {
+    let chain = super::super::super::node::chain_id::chain_id(ctx).ok()?;
+    ATOMIC_OWNERS.lock().unwrap_or_else(|e| e.into_inner()).get(&(ctx.place.id, chain, executor)).copied()
+}
+
+fn remember_atomic(ctx: &Ctx, executor: Address, wallet: Address, v: Version) {
+    if v == Version::V6 && let Ok(chain) = super::super::super::node::chain_id::chain_id(ctx) {
+        ATOMIC_OWNERS.lock().unwrap_or_else(|e| e.into_inner()).insert((ctx.place.id, chain, executor), wallet);
+    }
+}
+
 /// Исполнитель по адресу — наш и принадлежит кошельку. Принимает: адрес исполнителя, кошелёк бота.
 /// Возвращает: версию кода (решение 272). Ошибки: InvalidAddress (нет кода / код не тот / владелец не кошелёк — текст
 /// причины), Internal (артефакт), узел.
@@ -59,6 +75,7 @@ pub async fn ensure(ctx: &Ctx, executor: Address, wallet: Address) -> GatewayRes
     }
     match inspect(ctx, executor, wallet).await? {
         Ok((_, v, wrapped)) => {
+            remember_atomic(ctx, executor, wallet, v);
             *CHECKED.lock().unwrap_or_else(|p| p.into_inner()) =
                 Some((ctx.place.id, executor, wallet, v, wrapped));
             remember(ctx, executor, v, wrapped).await;
@@ -143,6 +160,16 @@ async fn inspect(
             v1.len()
         )));
     };
+    if version == Version::V6 {
+        let engine = Address::from_word(word(ctx, executor, Ok(B256::from(alloy_primitives::U256::from(2)))).await?);
+        if engine != executor.create(1) {
+            return Ok(Err("адрес движка V6 отличается от адреса первого CREATE исполнителя".into()));
+        }
+        let runtime: Bytes = rpc::call(ctx, "eth_getCode", json!([engine, "latest"])).await?;
+        if runtime != code::engine_v6().map_err(internal)? {
+            return Ok(Err("код движка V6 отличается от закреплённой сборки".into()));
+        }
+    }
     let owner = Address::from_word(word(ctx, executor, code::owner_slot()).await?);
     if owner != wallet {
         return Ok(Err(format!(
@@ -151,7 +178,7 @@ async fn inspect(
     }
     // Слот wnative у v2 и v3 один и тот же (слот 1: хранилище v3 не менялось — решение 395).
     let wrapped = match version {
-        Version::V2 | Version::V3 | Version::V4 | Version::V5 => Some(Address::from_word(
+        Version::V2 | Version::V3 | Version::V4 | Version::V5 | Version::V6 => Some(Address::from_word(
             word(ctx, executor, code::wnative_slot()).await?,
         )),
         Version::V1 => None,
@@ -237,6 +264,7 @@ pub async fn probe(ctx: &Ctx) -> ConnectionCheck {
         let (text, v, wrapped) = inspect(ctx, executor, wallet)
             .await
             .map_err(|e| e.message)??;
+        remember_atomic(ctx, executor, wallet, v);
         remember(ctx, executor, v, wrapped).await;
         Ok(text)
     }

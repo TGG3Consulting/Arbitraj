@@ -24,6 +24,7 @@ pub mod scope;
 pub mod snapshot;
 pub mod store;
 pub mod store_mark;
+pub mod tip_matrix;
 pub mod value;
 pub mod venue_dir;
 pub mod venue_for;

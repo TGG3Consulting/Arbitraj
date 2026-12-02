@@ -238,3 +238,56 @@ async fn stale_list_append_cannot_replace_another_wallets_entry() {
     assert_eq!(store.get_exact(name,&scope),Some(if first.is_ok(){a}else{b}));
     assert!(store.set_checked(name,scope.clone(),None,"stale",Some(Some(original))).await.is_err());
 }
+
+#[tokio::test]
+async fn channel_tip_matrix_is_atomic_and_persists_independently_of_legacy_and_other_channels() {
+    let name = "channel.tip_matrix";
+    let enabled = "channel.tip_matrix_enabled";
+    let a = Scope::Channel("club48".into());
+    let b = Scope::Channel("jetbuilder".into());
+    let (s, _) = fresh("tip-matrix").await;
+    for (key, value) in [
+        ("channel.tip_enabled", json!(true)),
+        ("channel.tip_bnb", json!("0.001")),
+    ] {
+        s.set(key, a.clone(), Some(value), "test").await.unwrap();
+    }
+    assert!(s.get_exact(name, &a).is_none());
+    assert!(s.get_exact(enabled, &a).is_none());
+    let matrix = json!([{"from":"0","to":"10","pct":"1"},{"from":"10","to":null,"pct":"2"}]);
+    s.set(name, a.clone(), Some(matrix.clone()), "test")
+        .await
+        .unwrap();
+    for flag in [true, false] {
+        s.set(enabled, a.clone(), Some(json!(flag)), "test")
+            .await
+            .unwrap();
+    }
+    assert!(
+        s.set(
+            name,
+            a.clone(),
+            Some(json!([{"from":"0","to":"10","pct":"1"},{"from":"9","to":null,"pct":"2"}])),
+            "test"
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        s.set(name, Scope::Global, Some(json!([])), "test")
+            .await
+            .is_err()
+    );
+    drop(s);
+    let dir = std::env::temp_dir().join(format!("arb-test-tip-matrix-{}", std::process::id()));
+    let db = Db::open(&dir.join("t.sqlite")).unwrap();
+    let (tx, _) = broadcast::channel(16);
+    let (jtx, _) = broadcast::channel(16);
+    let journal = arb::storage::journal::Journal::new(db.clone(), jtx);
+    let s = Store::load(db, tx, journal).await.unwrap();
+    assert_eq!(s.get_exact(name, &a), Some(matrix));
+    assert_eq!(s.get_exact(enabled, &a), Some(json!(false)));
+    assert!(s.get_exact(name, &b).is_none());
+    assert_eq!(s.get_exact("channel.tip_bnb", &a), Some(json!("0.001")));
+    assert_eq!(s.get_exact("channel.tip_enabled", &a), Some(json!(true)));
+}

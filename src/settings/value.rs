@@ -132,6 +132,9 @@ pub fn validate(def: &SettingDef, scope: &Scope, value: &Value) -> Result<Value,
             }
             Ok(Value::Array(out))
         }
+        Kind::TipMatrix => super::tip_matrix::Matrix::parse(value).and_then(|matrix| {
+            serde_json::to_value(matrix).map_err(|e| e.to_string())
+        }),
         Kind::TextList => {
             let arr = value.as_array().ok_or("Ожидается список")?;
             let items: Option<Vec<Value>> = arr

@@ -22,6 +22,7 @@ struct Node {
     nonce: Arc<AtomicU64>,
     blox: Value,
     methods: Arc<Mutex<Vec<String>>>,
+    bare_channel: Received,
 }
 async fn rpc(State(n): State<Node>, Json(r): Json<Value>) -> Json<Value> {
     let method = r["method"].as_str().unwrap();
@@ -80,11 +81,25 @@ async fn rpc(State(n): State<Node>, Json(r): Json<Value>) -> Json<Value> {
             };
             json!(a.into_word())
         }
-        // Root is sent and recorded by the real bare channel. Tracker polls its receipt first.
-        "eth_getTransactionReceipt" => {
-            n.nonce.fetch_add(1, Ordering::Relaxed);
-            json!({"transactionHash":p,"blockNumber":"0x810f45b","blockHash":B256::repeat_byte(1),
-                "status":"0x1","gasUsed":"0x2b7e6","effectiveGasPrice":"0x3b9aca00","logs":[]})
+        // Root is sent to the bare endpoint. Only that transaction actually lands in these scenarios.
+        "eth_getTransactionReceipt" | "eth_getBlockByNumber" => {
+            let bare = n.bare_channel.lock().unwrap();
+            let tx = bare
+                .last()
+                .expect("at least one selected channel received the bare swap");
+            let block = 135328859 + tx.nonce() - 1000;
+            let tag = format!("0x{block:x}");
+            let bh = alloy_primitives::keccak256(block.to_be_bytes());
+            if method == "eth_getBlockByNumber" {
+                assert_eq!(p, &json!(tag));
+                json!({"number":tag,"hash":bh,"transactions":[tx.tx_hash()]})
+            } else if p == &json!(tx.tx_hash()) {
+                n.nonce.fetch_max(tx.nonce() + 1, Ordering::Relaxed);
+                json!({"transactionHash":p,"blockNumber":tag,"blockHash":bh,"transactionIndex":"0x0",
+                       "status":"0x1","gasUsed":"0x2b7e6","effectiveGasPrice":"0x3b9aca00","logs":[]})
+            } else {
+                Value::Null
+            }
         }
         _ => panic!("unexpected node call: {method}"),
     };
@@ -133,6 +148,7 @@ async fn final_admission_to_channel_post() {
         wallet: key.address(),
         nonce: Arc::new(AtomicU64::new(1000)),
         methods: Default::default(),
+        bare_channel: witnesses[ready.iter().position(|r| !r.ch.tips).unwrap()].clone(),
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -154,6 +170,7 @@ async fn final_admission_to_channel_post() {
         ("send.cancel_max_gas_gwei", json!("5")),
         ("send.cancel_max_attempts", json!(3)),
         ("send.queue_max_wait_s", json!(30)),
+        ("send.deposit_confirmations", json!(3)),
         ("send.gas_limit_margin_pct", json!("20")),
         ("dex.quoter_check_s", json!(300)),
     ] {

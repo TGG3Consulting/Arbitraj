@@ -14,6 +14,7 @@ jobs:
     env:
       RUST_MIN_STACK: '16777216'
       CARGO_INCREMENTAL: '0'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
       CARGO_PROFILE_TEST_DEBUG: '0'
       TIP_TIMING_ARTIFACT: ${{ github.workspace }}/channel-tip-latency.json
     steps:
@@ -23,8 +24,18 @@ jobs:
       - name: Measure both dispatch paths to the first transport POST on every selected channel
         run: >-
           cargo test --release --locked --lib venues::bsc_dex::exec::variant_send::tests:: -- --test-threads=1
-      - name: Verify both timing reports
-        run: test -s channel-tip-latency.json && test -s channel-tip-end-to-end.json
+      - uses: actions/checkout@v4
+        with:
+          ref: 6c5af320666c630cdced83b21662af222de005e5
+          path: .latency-baseline
+      - name: Add the same loopback fixture to the exact previous release
+        run: python3 tools/ci/prepare_original_tip_latency.py .latency-baseline
+      - name: Measure original release from final admission to HTTP on this runner
+        working-directory: .latency-baseline
+        run: >-
+          cargo test --release --locked --lib venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post -- --exact
+      - name: Verify all three timing reports
+        run: test -s channel-tip-latency.json && test -s channel-tip-end-to-end.json && test -s channel-tip-original.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -32,4 +43,5 @@ jobs:
           path: |
             channel-tip-latency.json
             channel-tip-end-to-end.json
+            channel-tip-original.json
           if-no-files-found: error

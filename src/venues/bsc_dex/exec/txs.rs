@@ -251,6 +251,32 @@ async fn send_with_gas(
     // Решение 436 (А): время головы для условия секвенсора Arbitrum — до отправки (решение 398); каналов с окном
     // channel.cond_time_window_s нет — None, узел не спрашивается.
     let head_time = send::sequencer_cond::head_time(ctx, &env.heads, &ready).await?;
+    let reserved = crate::gateway::settlement_intent::active();
+    let settlement = if reserved {
+        let fee_only = super::gas_fund::need_wei(U256::ZERO, price.cap(), gas, tip_cost)
+            .saturating_add(extra)
+            .saturating_add(extra_payment);
+        let rfq = super::super::hashflow::marker(ctx, signed.hash, nonce, &ready, need, fee_only)?;
+        let other = rfq.is_none();
+        let hanji = super::super::hanji::execute::marker(ctx, signed.hash, nonce, &ready, need)?;
+        let marker = rfq
+            .or(hanji)
+            .or(super::settlement_swap::marker(
+                ctx,
+                signed.hash,
+                nonce,
+                &ready,
+            )?)
+            .unwrap_or(crate::gateway::pending::PendingRef {
+                nonce: Some(nonce),
+                venue_ref: Some(signed.hash.to_string()),
+                ..Default::default()
+            });
+        crate::gateway::settlement_intent::before_send(&marker).await?;
+        Some((other, marker))
+    } else {
+        None
+    };
     // One SQLite transaction claims this sender/nonce, saves all data needed for
     // recovery, and reserves the wallet queue. A competing owner is never overwritten.
     let family = if plan.is_some() {
@@ -277,28 +303,7 @@ async fn send_with_gas(
         None
     };
     let has_family = family.is_some();
-    let reserved = crate::gateway::settlement_intent::active();
-    if reserved {
-        let fee_only = super::gas_fund::need_wei(U256::ZERO, price.cap(), gas, tip_cost)
-            .saturating_add(extra)
-            .saturating_add(extra_payment);
-        let rfq = super::super::hashflow::marker(ctx, signed.hash, nonce, &ready, need, fee_only)?;
-        let other = rfq.is_none();
-        let hanji = super::super::hanji::execute::marker(ctx, signed.hash, nonce, &ready, need)?;
-        let marker = rfq
-            .or(hanji)
-            .or(super::settlement_swap::marker(
-                ctx,
-                signed.hash,
-                nonce,
-                &ready,
-            )?)
-            .unwrap_or(crate::gateway::pending::PendingRef {
-                nonce: Some(nonce),
-                venue_ref: Some(signed.hash.to_string()),
-                ..Default::default()
-            });
-        crate::gateway::settlement_intent::before_send(&marker).await?;
+    if let Some((other, marker)) = settlement {
         if other {
             if !has_family {
                 super::settlement_swap::reserve(ctx, slot, signed.hash, nonce).await?;
@@ -421,6 +426,18 @@ async fn send_with_gas(
                 let mut fact = super::chain_tx::chain_tx(hash, nonce, vec![], method, &t, None);
                 if let Err(why) = m.apply(r, &mut fact) {
                     t = Tracked::bare(TxOutcome::Pending, Some(why));
+                }
+            }
+            if let Some(m) = &check_manifest {
+                let receipt = t
+                    .receipt
+                    .as_ref()
+                    .map(|r| (r, None))
+                    .or_else(|| t.cancel.as_ref().map(|(h, r)| (r, Some(*h))));
+                if let Some((r, cancel)) = receipt
+                    && let Err(e) = send::tip_variants::record(&task_ctx, m, r, cancel).await
+                {
+                    t = Tracked::bare(TxOutcome::Pending, Some(e.message));
                 }
             }
             drop(keep);

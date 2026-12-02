@@ -126,6 +126,7 @@ pub fn check(core: &Core) -> (Option<String>, Option<String>) {
 /// Что делает: общий «Сбросить лимит дня»: отметка времени и итога дня — всей системы и каждой пары, паузы пар по
 /// убытку дня снимаются; журнал, уведомление. Принимает: ядро, кто нажал. Возвращает: текст для журнала.
 pub async fn reset(core: &Core, who: &str) -> String {
+    let _receipt_lock = core.inner.channel_day.read().await;
     let (today, mut book) = super::daily::today_book(core);
     let base = book.final_usd + super::daily::prov_on(&book, today);
     let at = Utc::now();
@@ -155,6 +156,7 @@ pub async fn reset(core: &Core, who: &str) -> String {
         }
     }
     let trip = super::daily::commit(core, today, book).await;
+    drop(_receipt_lock);
     let snaps_text = super::drawdown_ask::request(core, &snaps, who, true).await;
     let stopped = lk(&core.inner.risk).daily_stop;
     let lifted = lifted.join(", ");

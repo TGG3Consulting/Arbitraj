@@ -87,12 +87,6 @@ pub async fn announce(core: &Core, trip: &Trip) {
 /// Пересчитывает DayView из книги дня, сохраняет и проверяет лимиты. Принимает: ядро, день, книгу.
 /// Возвращает: что сработало (общий «Стоп», паузы пар) — в журнал и Telegram его отдаёт daily_commit::announce.
 pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip {
-    {
-        let risk = lk(&core.inner.risk);
-        if risk.day.date == date {
-            super::channel_cost_recovery::carry_day(&mut book, &risk.day.channel_cost_entries);
-        }
-    }
     let prov = prov_on(&book, date);
     let pairs = super::daily_venue::days(core, &book, date);
     // Решение 414: изменения итога пар — в теоретический баланс просадки (пик поднимается); плановые затраты возврата
@@ -145,7 +139,6 @@ pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip
     // Будущее записи — в куче (Box::pin): будущее закрытия сделки не растёт на его размер.
     let res = Box::pin(core.inner.deps.db.ledger().write(move |c| {
             let tx=c.transaction()?;
-            let body=super::channel_cost_recovery::protect_day(&tx,&day,body)?;
             tx.execute(
                 "INSERT INTO daily_result (day, body, updated_at) VALUES (?1, ?2, ?3)
                  ON CONFLICT(day) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at",

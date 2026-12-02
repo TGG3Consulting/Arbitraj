@@ -33,6 +33,7 @@ pub async fn request(core: &Core, pairs: &[String], by: &str, human: bool) -> St
     if pairs.is_empty() {
         return String::new();
     }
+    let _receipt_lock = core.inner.channel_day.read().await;
     let (today, mut book) = super::daily::today_book(core);
     let by = if human {
         format!("«Сбросить лимит» ({by})")
@@ -49,6 +50,7 @@ pub async fn request(core: &Core, pairs: &[String], by: &str, human: bool) -> St
         book.draw_want.insert(p.clone(), w);
     }
     let trip = super::daily::commit(core, today, book).await;
+    drop(_receipt_lock);
     super::daily_commit::announce(core, &trip).await;
     for p in &pairs {
         spawn(core, p.clone());

@@ -95,15 +95,68 @@ fn apply(c: &mut rusqlite::Connection, key: &str) -> rusqlite::Result<Option<Dea
             d.id
         ],
     )?;
-    if !p.gas_usdt.is_zero() || !p.tip_usdt.is_zero() {
-        tx.execute("INSERT INTO core_state (kind,id,body,updated_at) VALUES('channel_cost_day_pending',?1,?2,?3) ON CONFLICT(kind,id) DO NOTHING",params![key,encode(&p)?,chrono::Utc::now().to_rfc3339()])?;
-    }
+    tx.execute("INSERT INTO core_state (kind,id,body,updated_at) VALUES('channel_cost_day_pending',?1,?2,?3) ON CONFLICT(kind,id) DO NOTHING",params![key,encode(&p)?,chrono::Utc::now().to_rfc3339()])?;
     tx.execute(
         "DELETE FROM core_state WHERE kind=?1 AND id=?2",
         params![PENDING, key],
     )?;
     tx.commit()?;
     Ok(Some(d))
+}
+/// A legacy fixed payment has no decision-time FX quote in its old settings.
+/// Pin the first verifiable USDT valuation of both confirmed amounts, off the swap path.
+async fn pin_rate(core: &Core, id: &str, charge: &Charge) -> bool {
+    use crate::core::{
+        fills, gas_ticker,
+        types::{Cost, CostKind},
+    };
+    let amount = charge.gas + charge.tip;
+    let Ok(ticker) = gas_ticker::at(&core.inner.deps.settings, &charge.venue) else {
+        return false;
+    };
+    let rate = if amount.is_zero() {
+        rust_decimal::Decimal::ONE
+    } else {
+        let cost = Cost::new(CostKind::ChannelTip, amount, ticker, false);
+        let Ok(usd) = fills::usdt(core, &charge.venue, "", rust_decimal::Decimal::ONE, &cost).await
+        else {
+            return false;
+        };
+        let Some(rate) = usd
+            .checked_div(amount)
+            .filter(|v| *v > rust_decimal::Decimal::ZERO)
+        else {
+            return false;
+        };
+        rate
+    };
+    let key = id.to_owned();
+    core.inner
+        .deps
+        .db
+        .ledger()
+        .write(move |c| {
+            let raw = c
+                .query_row(
+                    "SELECT body FROM core_state WHERE kind=?1 AND id=?2",
+                    params![PENDING, key],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?;
+            if let Some(raw) = raw {
+                let mut charge: Charge = parse(&raw)?;
+                if charge.separate && charge.rate.is_zero() {
+                    charge.rate = rate;
+                    c.execute(
+                        "UPDATE core_state SET body=?1 WHERE kind=?2 AND id=?3",
+                        params![encode(&charge)?, PENDING, key],
+                    )?;
+                }
+            }
+            Ok(())
+        })
+        .await
+        .is_ok()
 }
 pub(in crate::core) fn start(core: &Core) {
     let weak = Arc::downgrade(&core.inner);
@@ -122,17 +175,23 @@ pub(in crate::core) fn start(core: &Core) {
                 .ledger()
                 .read(move |conn| {
                     let mut st = conn.prepare(
-                        "SELECT id FROM core_state WHERE kind=?1 AND id>?2 ORDER BY id LIMIT 32",
+                        "SELECT id,body FROM core_state WHERE kind=?1 AND id>?2 ORDER BY id LIMIT 32",
                     )?;
-                    st.query_map(params![PENDING, from], |r| r.get::<_, String>(0))?
+                    st.query_map(params![PENDING, from], |r| Ok((r.get::<_,String>(0)?,parse::<Charge>(&r.get::<_,String>(1)?)?)))?
                         .collect::<rusqlite::Result<Vec<_>>>()
                 })
                 .await;
             match rows {
                 Ok(rows) => {
                     let full = rows.len() == 32;
-                    for id in rows {
+                    for (id, charge) in rows {
                         cursor = id.clone();
+                        if charge.separate
+                            && charge.rate.is_zero()
+                            && !pin_rate(&core, &id, &charge).await
+                        {
+                            continue;
+                        }
                         match core
                             .inner
                             .deps

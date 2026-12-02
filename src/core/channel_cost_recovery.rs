@@ -62,26 +62,11 @@ pub fn charged(d: &mut Deal, hash: B256, gas: bool, amount: Decimal) {
 }
 
 fn covered(d: &Deal, c: &Charge) -> Amounts {
-    let mut v = d
-        .channel_costs
+    d.channel_costs
         .as_ref()
         .and_then(|f| f.regular.get(&c.hash))
         .copied()
-        .unwrap_or_default();
-    for t in d
-        .buy
-        .iter()
-        .chain(d.sells.iter())
-        .filter_map(|r| r.chain.as_ref())
-    {
-        if !c.separate && t.hash == c.hash {
-            v.gas = v.gas.max(t.gas_bnb.unwrap_or_default());
-        }
-        if t.cancel_hash == Some(c.hash) {
-            v.gas = v.gas.max(t.cancel_gas_bnb.unwrap_or_default());
-        }
-    }
-    v
+        .unwrap_or_default()
 }
 
 fn spend(d: &mut Deal, p: &Posting) {
@@ -98,10 +83,10 @@ fn spend(d: &mut Deal, p: &Posting) {
     if let Some(v) = d.result_usd.as_mut() {
         *v -= p.gas_usdt + p.tip_usdt;
     }
-    if let (Some(b), Some(t)) = (p.baseline, p.provisional) {
-        if d.provisional_usd == Some(b) {
-            d.provisional_usd = Some(t);
-        }
+    if let (Some(b), Some(t)) = (p.baseline, p.provisional)
+        && d.provisional_usd == Some(b)
+    {
+        d.provisional_usd = Some(t);
     }
     super::deal_book::day(
         d,
@@ -211,4 +196,4 @@ pub(super) use worker::{protect, start, watch};
 #[path = "channel_cost_day.rs"]
 mod day;
 
-pub(in crate::core) use day::{DayCost, carry_day, protect_day};
+pub(in crate::core) use day::DayCost;

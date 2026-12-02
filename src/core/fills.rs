@@ -64,18 +64,21 @@ pub(super) async fn usdt(
 
 /// Добавляет затрату: в монете — уменьшает количество; иначе — в spent (USDT). Газ — всегда в spent, даже у сделки
 /// с BNB: он платится из резерва на газ, а не из монет сделки (решение 62, convert::in_coin) — так же, как в плане.
-async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, price: Decimal, c: Cost) {
+async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, price: Decimal, c: Cost) -> bool {
     if c.amount.is_zero() {
-        return;
+        return false;
     }
     let coin = deal.direction.asset.ticker.clone();
     if convert::in_coin(&c, &coin) {
         deal.qty -= c.amount;
-        return;
+        return false;
     }
     match usdt(core, venue, &coin, price, &c).await {
         // Решение 257: статья затрат — с видом затраты.
-        Ok(u) => super::deal_book::spend(deal, c.kind, u),
+        Ok(u) => {
+            super::deal_book::spend(deal, c.kind, u);
+            true
+        }
         Err(e) => {
             let t = format!(
                 "{}: затрата {} {} не переведена в USDT ({e}) — итог сделки без неё",
@@ -92,6 +95,7 @@ async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, price: Decimal, c
                 .deps
                 .log(Level::Warn, "core.ledger", Some(&venue.0), t, None)
                 .await;
+            false
         }
     }
 }
@@ -141,12 +145,19 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
     for f in &r.fees {
         let kind = fee_kind(r.chain.is_some(), f);
         // Стоимость в USDT задана документацией площадки (Fee.usd: баллы HTX, рынка нет) — в затраты как есть.
-        if let Some(u) = f.usd {
+        let paid = if let Some(u) = f.usd {
             super::deal_book::spend(deal, kind, u);
-            continue;
+            true
+        } else {
+            let fee = Cost::new(kind, f.amount, f.asset.clone(), false);
+            charge(core, deal, &v, r.avg_price, fee).await
+        };
+        if paid
+            && kind == CostKind::Gas
+            && let Some(tx) = &r.chain
+        {
+            super::channel_cost_recovery::charged(deal, tx.hash, true, f.amount);
         }
-        let fee = Cost::new(kind, f.amount, f.asset.clone(), false);
-        charge(core, deal, &v, r.avg_price, fee).await;
     }
     // Решение 121 B7: кто исполнил своп DEX (свой сборщик: прямой / умный / бандл или KyberSwap) — в хронологию сделки.
     let by = r

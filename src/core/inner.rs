@@ -134,6 +134,8 @@ pub struct Inner {
     pub coin_ticks: broadcast::Sender<Asset>,
     /// Стоп-условия и режим системы (risk.rs).
     pub risk: Mutex<Risk>,
+    /// Ordinary daily writers share the lock; a delayed receipt is applied exclusively.
+    pub(super) channel_day: tokio::sync::RwLock<()>,
     /// Сделки по id (ledger.rs).
     pub deals: Mutex<HashMap<String, Deal>>,
     /// Монеты, по которым сейчас идёт сделка (решение 118, Я-2: одна сделка на монету — ключ по адресу контракта).
@@ -311,6 +313,7 @@ impl Inner {
             kick_rebuild: Notify::new(),
             coin_ticks,
             risk: Mutex::default(),
+            channel_day: Default::default(),
             deals: Mutex::default(),
             active: Mutex::default(),
             rides: Mutex::default(),

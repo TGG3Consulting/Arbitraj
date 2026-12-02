@@ -157,6 +157,7 @@ pub(super) async fn record_stop(core: &Core, deal: &mut Deal, est: Estimate) -> 
 /// Записывает оценку позиции в итог дня (повторный учёт той же сделки заменяет прежний). Принимает: сделку (у неё
 /// запоминается сумма), оценку (daily_value::estimate). Возвращает: что сработало (лимиты, Trip).
 pub async fn record(core: &Core, deal: &mut Deal, est: Estimate) -> Trip {
+    let _receipt_lock = core.inner.channel_day.read().await;
     let (today, mut book) = today_book(core);
     let pair = super::daily_venue::of_deal(core, &book, deal);
     // Ревью t199, С1: плановые затраты возврата этой сделки — из неё самой (в учёте ядра она ещё прежняя).
@@ -210,7 +211,14 @@ pub async fn settle_close(core: &Core, deal: &mut Deal, fact: Decimal) -> Trip {
 }
 
 /// settle с признаком «само закрытие» (см. settle_close). Принимает: сделку, факт, признак. Возвращает: Trip.
-async fn settle_as(core: &Core, deal: &mut Deal, fact: Decimal, closing: bool) -> Trip {
+async fn settle_as(core: &Core, deal: &mut Deal, mut fact: Decimal, closing: bool) -> Trip {
+    let _receipt_lock = core.inner.channel_day.read().await;
+    if closing && let Some(previous) = lk(&core.inner.deals).get(&deal.id) {
+        let before = deal.spent;
+        if super::channel_cost_recovery::merge(deal, previous) {
+            fact -= deal.spent - before;
+        }
+    }
     let (today, mut book) = today_book(core);
     let pair = super::daily_venue::of_deal(core, &book, deal);
     // Ревью t199, С1: закрываемая сделка ещё без частей возврата в учёте ядра — её плановые затраты возврата сама;

@@ -42,6 +42,11 @@ pub(super) async fn filled(core: &Core, deal: &mut Deal, r: CycleTradeResult) {
     let extra: Decimal = extra_list.iter().map(|w| w.bnb).sum();
     // Решение 257: статьи затрат по виду (газ цикла, approve, чаевые) — тем же курсом.
     super::deal_book::spend(deal, CostKind::Gas, gas * bnb_usdt);
+    if bnb_usdt > Decimal::ZERO
+        && let Some(tx) = &r.trade.chain
+    {
+        super::channel_cost_recovery::charged(deal, tx.hash, true, gas);
+    }
     for w in &extra_list {
         if let Some(h) = w.tx_hash {
             super::channel_cost_recovery::charged(deal, h, w.what != "чаевые канала", w.bnb);

@@ -63,7 +63,7 @@ pub async fn trade(
     nonces: &Nonces,
     req: &CycleTradeRequest,
     legs: Vec<Leg>,
-    (executor, r, mut conds): (Address, Rates, Option<PoolConds>),
+    (executor, r, mut conds, rate_deadline): (Address, Rates, Option<PoolConds>, Option<std::time::Instant>),
 ) -> GatewayResult<CycleTradeResult> {
     let ctx = &q.ctx;
     let dec = legs[0].dec_in;
@@ -154,14 +154,13 @@ pub async fn trade(
         if !ctx.settings.matrix_tips_enabled() {
             return None;
         }
-        let head = fee_quote.heads.fresh(ctx).ok()?;
         Some(ProfitBudget {
             planned_gross: None,
             rate_capacity_usdt: None,
             profit_usdt: net.checked_mul(r.base_usdt)?,
             min_usdt: ctx.dec("dex_dex.min_profit_usd").ok()?,
             native_usdt: Some(r.bnb_usdt),
-            expires: ProfitBudget::deadline(head.received_at, ctx.int("feed.stale_after_ms").ok()?)?,
+            expires: rate_deadline?,
         })
     })();
     let submit = txs::send_tipped(

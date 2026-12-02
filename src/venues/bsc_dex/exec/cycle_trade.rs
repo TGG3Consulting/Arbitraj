@@ -60,6 +60,15 @@ pub async fn trade(
     open(&mut legs);
     let expected = cycle::eval(ctx, &legs, req.input)?.usdt;
     cycle_exec::below(ctx, expected, req.min_out)?;
+    // Bind the fee conversion to the head which was current when the rate was
+    // read. A later approval or wallet wait cannot refresh this admission.
+    let rate_deadline = (|| {
+        if !ctx.settings.matrix_tips_enabled() { return None; }
+        let head = env.heads.fresh(ctx).ok()?;
+        crate::gateway::tip_budget::ProfitBudget::deadline(
+            head.received_at, ctx.int("feed.stale_after_ms").ok()?,
+        )
+    })();
     let rates = cycle_cost::rates(q, req.cycle.base).await?;
     let wallet = signer::address(ctx)?;
     let have = balances::token_units(ctx, req.cycle.base, wallet).await?;
@@ -73,7 +82,7 @@ pub async fn trade(
     }
     let (res, by) = match cycle_gate::form(ctx, &legs)? {
         Form::Executor(x) => (
-            cycle_exec::trade(q, env, nonces, &req, legs, (x, rates, conds)).await,
+            cycle_exec::trade(q, env, nonces, &req, legs, (x, rates, conds, rate_deadline)).await,
             BY_CYCLE_EXECUTOR,
         ),
         Form::Bundle => (

@@ -45,7 +45,7 @@ pub async fn resolve(w: Watch) -> Tracked {
     let started = Instant::now();
     let mut rx = heads_rx(&w.heads);
     let mut quiet = Quiet::new(ctx, w.hash);
-    let mut ours = vec![w.hash];
+    let mut ours = w.variants.as_ref().map_or_else(||vec![w.hash], |m|m.hashes());
     let (mut price, mut since, mut cancels) = (w.price, w.sent_block, 0u64);
     let mut taken_at: Option<u64> = None;
     loop {

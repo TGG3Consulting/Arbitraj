@@ -211,6 +211,7 @@ pub async fn trade(
         Box::pin(super::super::vista_gate::check(ctx,legs.iter().flatten().map(|s|(&s.entry,s.order.token_in)).collect(),generation)).await?;
     }
     let submit = txs::send_capped(env, &slot, (executor, c.data(), value), true, None, cap);
+    let submit = crate::venues::bsc_dex::send::tip_variants::with_trade(&req,&sc,submit);
     let d = if sc.shiba.is_some() || sc.aktionariat.is_some() || sc.aqua.is_some() {
         settlement_swap::with_parse(&sc, submit).await
     } else {

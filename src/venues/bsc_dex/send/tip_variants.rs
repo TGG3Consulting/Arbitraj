@@ -1,0 +1,139 @@
+//! Signed alternatives for one wallet nonce. Persist only public commitments before a channel POST.
+use alloy_primitives::{Address, B256, U64, U256, keccak256};
+use serde::{Deserialize, Serialize};
+
+use super::super::exec::swap_ctx::SwapCtx;
+use super::super::num;
+use super::receipt::Receipt;
+use crate::core::types::{ChainTx, TradeRequest};
+
+mod cancellation;
+mod store;
+pub use cancellation::{before_cancel, cancels};
+pub use store::{append, begin, load, proof};
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Variant {
+    pub hash: B256,
+    pub channel: String,
+    pub executor: Address,
+    pub payee: Address,
+    pub value: U256,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Manifest {
+    pub root: B256,
+    pub wallet: Address,
+    pub nonce: u64,
+    pub chain_id: u64,
+    pub variants: Vec<Variant>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TradeProof {
+    pub request: TradeRequest,
+    pub parse: SwapCtx,
+}
+
+tokio::task_local! { static TRADE: TradeProof; }
+
+pub async fn with_trade<T>(
+    req: &TradeRequest,
+    sc: &SwapCtx,
+    future: impl std::future::Future<Output = T>,
+) -> T {
+    if crate::gateway::tip_budget::current().is_some() {
+        TRADE
+            .scope(
+                TradeProof {
+                    request: req.clone(),
+                    parse: sc.clone(),
+                },
+                future,
+            )
+            .await
+    } else {
+        future.await
+    }
+}
+
+impl Manifest {
+    pub fn empty(root: B256, wallet: Address, nonce: u64, chain_id: u64) -> Self {
+        Self {
+            root,
+            wallet,
+            nonce,
+            chain_id,
+            variants: Vec::new(),
+        }
+    }
+
+    pub fn remember(&mut self, v: Variant) {
+        if !self.variants.contains(&v) {
+            self.variants.push(v);
+        }
+    }
+
+    pub fn hashes(&self) -> Vec<B256> {
+        let mut hashes = vec![self.root];
+        for v in &self.variants {
+            if !hashes.contains(&v.hash) {
+                hashes.push(v.hash);
+            }
+        }
+        hashes
+    }
+
+    pub fn channels(&self, hash: B256) -> Vec<String> {
+        self.variants
+            .iter()
+            .filter(|v| v.hash == hash)
+            .map(|v| v.channel.clone())
+            .collect()
+    }
+
+    /// Value and gas both come from the receipt of the signed winner. Its gas includes the internal transfer.
+    pub fn apply(&self, r: &Receipt, chain: &mut ChainTx) -> Result<(), String> {
+        let hash = r
+            .transaction_hash
+            .ok_or("receipt missing transactionHash")?;
+        if r.status > U64::from(1u8) {
+            return Err("invalid receipt status".into());
+        }
+        let mut paid = None;
+        if hash != self.root {
+            let v = self
+                .variants
+                .iter()
+                .find(|v| v.hash == hash)
+                .ok_or("unregistered swap hash")?;
+            if r.status == U64::from(1u8) {
+                let signature = keccak256(b"ChannelTipPaid(address,uint256)");
+                let mut events = r.logs.iter().filter(|l| {
+                    l.address() == v.executor && l.topics().first() == Some(&signature)
+                });
+                let log = events
+                    .next()
+                    .ok_or("missing ChannelTipPaid from signed executor")?;
+                if events.next().is_some()
+                    || log.topics().len() != 2
+                    || log.topics()[1] != v.payee.into_word()
+                    || log.data().data.len() != 32
+                    || U256::from_be_slice(log.data().data.as_ref()) != v.value
+                {
+                    return Err("ChannelTipPaid differs from signed payment".into());
+                }
+                paid = Some(
+                    num::to_decimal(v.value, num::BNB_DECIMALS)
+                        .ok_or("tip exceeds Decimal precision")?,
+                );
+            }
+        }
+        chain.hash = hash;
+        chain.tip_bnb = paid;
+        chain.tip_gas_bnb = None;
+        chain.tip_hash = None;
+        Ok(())
+    }
+}

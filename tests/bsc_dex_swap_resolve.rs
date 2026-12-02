@@ -211,7 +211,7 @@ async fn rebuilt_equals_normal_path() {
         serde_json::to_value(&w).unwrap()
     );
     assert_eq!(g.outcome, TxOutcome::Included);
-    assert_eq!(g.tip_bnb, tip);
+    assert_eq!(g.tip_bnb, None, "the swap receipt cannot prove a separate payment");
     assert_eq!(g.block, Some(129702236));
 }
 
@@ -282,7 +282,7 @@ fn attach_only_outcome_unknown_with_tx() {
     assert_eq!(p.venue_ref.as_deref(), Some(hash.to_string().as_str()));
     assert_eq!(p.nonce, Some(41));
     let got = SwapCtx::of(p).unwrap();
-    assert_eq!(got.tip_bnb, tip);
+    assert_eq!(got.tip_bnb, None, "payment needs its own receipt");
     assert_eq!(got.wallet, Some(WALLET));
     assert!(got.complete());
 }
@@ -302,4 +302,55 @@ fn no_wallet_context_is_incomplete() {
         ..Default::default()
     };
     assert!(SwapCtx::of(&old).is_none());
+}
+
+#[tokio::test]
+async fn channel_variants_recover_signed_winner_from_durable_commitments() {
+    use arb::gateway::tip_budget::{self,ProfitBudget};
+    use arb::venues::bsc_dex::send::tip_variants::{self,Variant};
+    use alloy_primitives::U256;
+    use serde_json::json;
+    let ctx=ctx("channel-variants").await;
+    ctx.settings.set("dex.evm_chain_id",arb::settings::scope::Scope::Venue("bsc_dex".into()),
+                     Some(json!(56)),"test").await.unwrap();
+    let root=B256::repeat_byte(1);
+    let (hash,mut receipt)=receipt();
+    let payee=Address::repeat_byte(4);
+    let executor=Address::repeat_byte(5);
+    let req=req();
+    let proof=SwapCtx::swap(WALLET,(COIN,COIN),(18,18),&[],Some(executor),None);
+    let budget=ProfitBudget{profit_usdt:Decimal::new(10,0),min_usdt:Decimal::ONE,native_usdt:None,
+                          expires: std::time::Instant::now()+std::time::Duration::from_secs(10)};
+    let m=tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,root,WALLET,41))).await.unwrap();
+    let mut variant=Variant{hash,channel:"first".into(),executor,payee,value:U256::from(123u64)};
+    tip_variants::append(&ctx,&m,&variant).await.unwrap();
+    variant.channel="second".into();
+    tip_variants::append(&ctx,&m,&variant).await.unwrap();
+    let m=tip_variants::load(&ctx,hash).await.unwrap().unwrap();
+    assert_eq!(tip_variants::load(&ctx,root).await.unwrap(),Some(m.clone()));
+    assert_eq!(m.hashes(),vec![root,hash]);
+    assert_eq!(m.channels(hash),vec!["first","second"]);
+    assert_eq!(tip_variants::proof(&ctx,&m).await.unwrap().request.deal_id,req.deal_id);
+    let mut fact=unknown_chain(root);
+    assert!(m.apply(&receipt,&mut fact).is_err());
+    let log=json!({"address":executor,"topics":[alloy_primitives::keccak256(b"ChannelTipPaid(address,uint256)"),payee.into_word()],"data":format!("0x{:064x}",123)});
+    receipt.logs.push(serde_json::from_value(log).unwrap());
+    m.apply(&receipt,&mut fact).unwrap();
+    assert_eq!(fact.hash,hash);
+    assert_eq!(fact.tip_bnb,Some(Decimal::new(123,18)));
+    assert_eq!(fact.tip_gas_bnb,None);
+    let duplicate=receipt.logs.last().unwrap().clone();
+    receipt.logs.push(duplicate);
+    assert!(m.apply(&receipt,&mut fact).is_err());
+    receipt.logs.pop();
+    receipt.status=0u64.into();
+    m.apply(&receipt,&mut fact).unwrap();
+    assert_eq!(fact.tip_bnb,None);
+    receipt.status=1u64.into();
+    receipt.transaction_hash=Some(root);
+    receipt.logs.clear();
+    m.apply(&receipt,&mut fact).unwrap();
+    assert_eq!((fact.hash,fact.tip_bnb),(root,None));
+    let foreign=Variant{payee:Address::ZERO,..variant};
+    assert!(tip_variants::append(&ctx,&m,&foreign).await.is_err());
 }

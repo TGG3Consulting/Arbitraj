@@ -66,7 +66,8 @@ pub async fn trade(
                 super::exec::maverick_two_wire::cancelled(ctx,proof,hash,h,n,&r).await?;
             }
             let queue = super::resolve::release_if_ours(p, hash, Some(n), false).await;
-            single_rebuild::cancelled(ctx, c, hash, (h, r), &queue).map(Some)
+            let out = single_rebuild::cancelled(ctx, c, hash, (h, r), &queue);
+            super::resolve::tip_gas(p, c, out).await.map(Some)
         }
         Verdict::Odd(why) => {
             if c.module_order().is_some() || c.registered_v3.as_deref().is_some_and(|p|p.market.maverick) {

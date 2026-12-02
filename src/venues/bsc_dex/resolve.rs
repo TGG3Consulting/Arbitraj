@@ -35,6 +35,8 @@
 //! (status: 1 — успех, 0 — откат); null, пока транзакции нет в блоке. eth_getTransactionCount «latest» — execution-apis
 //! 16caee27 src/eth/state.yaml.
 
+#[path = "resolve_variants.rs"]
+mod variants;
 use alloy_primitives::B256;
 
 use crate::core::types::{ChainTx, TradeRequest, TradeResult, WalletQueueState};
@@ -105,6 +107,9 @@ pub async fn trade(
         return super::resolve_bundle::trade(p, req, &c).await;
     }
     let (hash, nonce) = keys(p, pend)?;
+    if let Some(m) = super::send::tip_variants::load(&p.ctx, hash).await? {
+        return variants::trade(p,req,pend,&m,nonce).await;
+    }
     // Хеши отмен известны (ветка t42): квитанции отмен и nonce кошелька — resolve_single.rs.
     if let Some(c) = SwapCtx::of(pend).filter(|c| c.cancels.is_some()) {
         return super::resolve_single::trade(p, req, pend, &c, (hash, nonce)).await;
@@ -136,7 +141,7 @@ pub(super) async fn landed(
             })?;
             if verify_before_release {release_if_ours(p,hash,nonce,false).await;}
             let out = swap_rebuild::rebuild(&p.ctx, req, &c, hash, r);
-            tip_gas(p, c.chain.as_ref().and_then(|t| t.tip_hash), out).await
+            tip_gas(p, &c, out).await
         }
         None => Err(p.ctx.err(
             ErrorCode::NotApplicable,
@@ -153,18 +158,19 @@ pub(super) async fn landed(
 /// пути (exec/txs.rs → exec/chain_tx.rs tip_gas): хеш перевода — из факта в «чем найти», газ — по его квитанции, если
 /// чаевые в блоке (в блоке / откат). Принимает: части адаптера, хеш перевода чаевых (None — не было или «чем найти» до
 /// этого поля), итог (успех — TradeResult.chain, ошибка — GatewayError.tx). Возвращает: тот же итог. Ошибок своих нет.
-async fn tip_gas(
+pub(super) async fn tip_gas(
     p: &Parts,
-    tip_hash: Option<B256>,
+    saved: &SwapCtx,
     out: GatewayResult<TradeResult>,
 ) -> GatewayResult<TradeResult> {
+    let tip_hash = saved.chain.as_ref().and_then(|c| c.tip_hash);
     if tip_hash.is_none() {
         return out;
     }
     let fix = |c: ChainTx| async move {
         let mut c = c;
         c.tip_hash = tip_hash;
-        super::exec::chain_tx::tip_gas(&p.ctx, c).await
+        super::exec::chain_tx::tip_gas(&p.ctx, c, saved.tip_bnb).await
     };
     match out {
         Ok(mut t) => {

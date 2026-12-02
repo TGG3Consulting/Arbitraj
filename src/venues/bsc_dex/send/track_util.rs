@@ -66,6 +66,7 @@ pub struct Watch {
     pub ready: Vec<Ready>,
     pub cfg: SendCfg,
     pub hash: B256,
+    pub variants: Option<super::tip_variants::Manifest>,
     pub nonce: u64,
     pub from: Address,
     /// Цена газа исходной транзакции (решение 435: legacy — gasPrice, тип 2 — maxFee и чаевые; send/tx_price.rs).
@@ -93,7 +94,8 @@ impl Watch {
 
 /// Итог по найденной квитанции (индекс 0 — исходная, больше — отмена). Ошибок нет.
 pub fn landed(w: &Watch, ours: &[B256], i: usize, r: Receipt) -> Tracked {
-    if i > 0 {
+    let swap = ours[i] == w.hash || w.variants.as_ref().is_some_and(|m| m.variants.iter().any(|v|v.hash == ours[i]));
+    if !swap {
         return Tracked {
             outcome: TxOutcome::NotIncluded,
             receipt: None,
@@ -102,7 +104,8 @@ pub fn landed(w: &Watch, ours: &[B256], i: usize, r: Receipt) -> Tracked {
         };
     }
     let ok = r.status == U64::from(1u8);
-    if let [id] = w.channels.as_slice() {
+    let actual = w.variants.as_ref().map(|m|m.channels(ours[i]));
+    if let [id] = actual.as_deref().unwrap_or(&w.channels) {
         let gas = r.gas_bnb();
         w.stats.update(id, |s| {
             s.included += 1;

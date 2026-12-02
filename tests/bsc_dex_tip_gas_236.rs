@@ -5,7 +5,7 @@
 //! eth_getBlockReceipts блока 129702236 = 0x7bb195c, results[2].result[44], tx 0xb306…8b42: gasUsed 0x5208 = 21000,
 //! effectiveGasPrice 0x2faf081 = 50000001 wei, логов нет) — тот же вид транзакции, что перевод чаевых (BNB на адрес,
 //! пустые данные). Ядро — настоящая SQLite во временной папке без площадок (как tests/core_deal_gas_236.rs; моков нет).
-//! Проверяется: (1) exec/chain_tx.rs set_tip_gas — газ по квитанции = gasUsed × effectiveGasPrice; квитанции нет —
+//! Проверяется: (1) exec/chain_tx.rs set_tip_receipt — газ по квитанции = gasUsed × effectiveGasPrice; квитанции нет —
 //! текст для журнала, газ не ставится; чаевые не в блоке (tip_bnb None) или хеша перевода нет — квитанция не нужна;
 //! (2) core/deal_gas.rs — статья «газ перевода чаевых» у исполненного обмена и у неудачной транзакции, один раз;
 //! (3) старая запись ChainTx без новых полей читается, None не пишется; (4) живое ядро: статья доходит до хронологии
@@ -23,7 +23,7 @@ use arb::core::types::{
     Asset, ChainTx, CostKind, SendMethod, Side, TradeRequest, TradeResult, TradeStatus, TxOutcome,
     VenueId,
 };
-use arb::venues::bsc_dex::exec::chain_tx::set_tip_gas;
+use arb::venues::bsc_dex::exec::chain_tx::set_tip_receipt;
 use arb::venues::bsc_dex::send::receipt::Receipt;
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -77,26 +77,37 @@ fn tip_gas_from_real_receipt() {
     let want = d("0.000001050000021");
     assert_eq!(r.gas_bnb(), Some(want));
     let mut c = swap(TxOutcome::Included, Some("0.00001"), Some(h));
-    assert_eq!(set_tip_gas(&mut c, Some(&r)), None);
+    assert_eq!(set_tip_receipt(&mut c, d("0.00001"), Some(&r)), None);
     assert_eq!(c.tip_gas_bnb, Some(want));
     // Откат обмена в блоке — чаевые учтены адаптером (chain_tx), газ их перевода тоже.
     let mut c = swap(TxOutcome::Reverted, Some("0.00001"), Some(h));
-    assert_eq!(set_tip_gas(&mut c, Some(&r)), None);
+    assert_eq!(set_tip_receipt(&mut c, d("0.00001"), Some(&r)), None);
     assert_eq!(c.tip_gas_bnb, Some(want));
+    assert_eq!(c.tip_bnb, Some(d("0.00001")));
+    // Reverted tip consumes gas without paying the recipient.
+    let mut reverted = r.clone();
+    reverted.status = 0u64.into();
+    assert_eq!(set_tip_receipt(&mut c, d("0.00001"), Some(&reverted)), None);
+    assert_eq!(c.tip_bnb, None);
+    assert_eq!(c.tip_gas_bnb, Some(want));
+    let mut other = r.clone();
+    other.transaction_hash = Some(B256::repeat_byte(3));
+    assert!(set_tip_receipt(&mut c, d("0.00001"), Some(&other)).is_some());
+    assert_eq!((c.tip_bnb, c.tip_gas_bnb), (None, None));
     // Квитанции нет — газ не ставится, текст для журнала.
     let mut c = swap(TxOutcome::Included, Some("0.00001"), Some(h));
-    let why = set_tip_gas(&mut c, None).unwrap();
+    let why = set_tip_receipt(&mut c, d("0.00001"), None).unwrap();
     assert!(
         why.contains("не прочитан") && why.contains("в итог сделки не вошёл"),
         "{why}"
     );
     assert_eq!(c.tip_gas_bnb, None);
     // Чаевые не в блоке (chain_tx не ставит tip_bnb) или хеша нет (старая запись) — квитанция не нужна.
-    let mut c = swap(TxOutcome::NotIncluded, None, Some(h));
-    assert_eq!(set_tip_gas(&mut c, Some(&r)), None);
+    let mut c = swap(TxOutcome::NotIncluded, None, None);
+    assert_eq!(set_tip_receipt(&mut c, d("0.00001"), Some(&r)), None);
     assert_eq!(c.tip_gas_bnb, None);
     let mut c = swap(TxOutcome::Included, Some("0.00001"), None);
-    assert_eq!(set_tip_gas(&mut c, Some(&r)), None);
+    assert_eq!(set_tip_receipt(&mut c, d("0.00001"), Some(&r)), None);
     assert_eq!(c.tip_gas_bnb, None);
 }
 
@@ -104,7 +115,7 @@ fn tip_gas_from_real_receipt() {
 fn tip_gas_is_a_deal_cost_once() {
     let (h, r) = plain_transfer();
     let mut c = swap(TxOutcome::Reverted, Some("0.00001"), Some(h));
-    set_tip_gas(&mut c, Some(&r));
+    set_tip_receipt(&mut c, d("0.00001"), Some(&r));
     let items: Vec<(String, CostKind, Decimal)> = dg::of_failed_tx(&c, "обмена", CostKind::Gas)
         .into_iter()
         .map(|w| (w.what, w.kind, w.bnb))
@@ -140,7 +151,7 @@ async fn tip_gas_reaches_deal_timeline() {
     let (core, _j) = start(&dir("a236tipgas"), None).await;
     let (h, r) = plain_transfer();
     let mut c = swap(TxOutcome::Included, Some("0.00001"), Some(h));
-    set_tip_gas(&mut c, Some(&r));
+    set_tip_receipt(&mut c, d("0.00001"), Some(&r));
     let res = TradeResult {
         status: TradeStatus::Filled,
         filled_qty: Decimal::ONE,

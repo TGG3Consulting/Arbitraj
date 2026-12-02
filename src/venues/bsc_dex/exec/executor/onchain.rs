@@ -128,7 +128,7 @@ async fn remember(ctx: &Ctx, executor: Address, v: Version, wrapped: Option<Addr
 
 /// Сверка с узла (без памяти). Возвращает: Ok((описание, версия, обёртка из слота wnative — только v2)) или Err(точная
 /// причина). Ошибки: Internal (артефакт), узел.
-async fn inspect(
+pub(super) async fn inspect(
     ctx: &Ctx,
     executor: Address,
     wallet: Address,

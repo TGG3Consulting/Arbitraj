@@ -77,7 +77,7 @@ pub fn proofs(ctx: &Ctx, reg: &Registry) -> Vec<ExecutorClassProof> {
     let wallet = ctx.wallet().ok();
     if wallet.as_ref().is_some_and(|w| w.executor.is_none()) {
         // На этой сети ещё нет адреса: показываем ту же пару, что проверяет кнопка развёртывания.
-        let Ok(version) = code::current_version() else {
+        let Ok(version) = code::deploy_version(ctx) else {
             return Vec::new();
         };
         let mut list = live_proof::proofs(version, live_proof::chain_of(ctx));

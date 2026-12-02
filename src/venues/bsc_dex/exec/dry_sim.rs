@@ -162,7 +162,7 @@ pub(super) async fn run_anchored(
     dry_surplus::after_swap(&mut calls, wallet, &mut watch);
     // Исполнитель не развёрнут (режим «через исполнитель», решение 122): его код и владелец — подменой состояния.
     let mut over: Vec<_> = match &r.built {
-        Built::Exec(x) => x.over.iter().cloned().collect(),
+        Built::Exec(x) => x.over.clone(),
         _ => Vec::new(),
     };
     over.extend(io.credit.iter().filter(|_| credited).cloned());

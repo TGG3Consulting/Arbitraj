@@ -41,8 +41,8 @@ pub struct ExecTx {
     pub call: ExecCall,
     /// Разрешения ERC-20 исполнителю (первыми вызовами симуляции).
     pub approvals: Vec<Approval>,
-    /// Подмена: код и владелец на свободном адресе (режим Executor); None — развёрнутый исполнитель.
-    pub over: Option<Override>,
+    /// Подмена: код и владелец на свободном адресе (режим Executor); пусто — развёрнутый исполнитель.
+    pub over: Vec<Override>,
     /// Форма маршрута для показа.
     pub form: String,
 }
@@ -85,7 +85,7 @@ pub async fn build(
             Ok(ExecTx {
                 call,
                 approvals,
-                over: None,
+                over: Vec::new(),
                 form,
             })
         }
@@ -116,12 +116,23 @@ pub async fn build(
                     B256::left_padding_from(w.as_slice()),
                 ));
             }
-            let over = Override {
+            let version = code::deploy_version(ctx).map_err(internal)?;
+            let mut overrides = Vec::new();
+            if version == code::Version::V6 {
+                let engine = at.create(1);
+                let have: Bytes = rpc::call(ctx, "eth_getCode", serde_json::json!([engine, "latest"])).await?;
+                if !have.is_empty() {
+                    return Err(ctx.err(ErrorCode::NoRoute, format!("адрес движка V6 {engine:#x} занят")));
+                }
+                state.push((B256::from(alloy_primitives::U256::from(2)), engine.into_word()));
+                overrides.push(Override { address: engine, code: code::engine_v6().map_err(internal)?, state: Vec::new(), diff: false });
+            }
+            overrides.push(Override {
                 address: at,
-                code: code::runtime().map_err(internal)?,
+                code: code::runtime_of(version).map_err(internal)?,
                 state,
                 diff: false,
-            };
+            });
             let call = native(call::build(ctx, legs, at, now)?)?;
             let approvals = if call.value().is_zero() {
                 approve_executor::all(ctx, call.token_in, at, call.amount_in)?
@@ -134,7 +145,7 @@ pub async fn build(
             Ok(ExecTx {
                 call,
                 approvals,
-                over: Some(over),
+                over: overrides,
                 form,
             })
         }

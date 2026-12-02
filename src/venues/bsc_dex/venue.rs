@@ -856,8 +856,7 @@ impl Venue for BscDex {
     /// Решение 399: причина запрета развёртывания исполнителя (запись приёмки версии текущей сборки в сети площадки —
     /// решение 461 — не приняла ни одного класса или её нет; exec/executor/deploy_gate.rs). None — разрешено. Ошибок нет.
     fn dex_executor_refusal(&self) -> Option<String> {
-        let chain = exec::executor::live_proof::chain_of(&self.p.ctx);
-        exec::executor::deploy_gate::refusal_at(chain)
+        exec::executor::deploy_gate::for_ctx(&self.p.ctx)
     }
 
     /// Решение 400: классы шага исполнителя v3 и их приёмка по записи симуляции на живых пулах

@@ -123,6 +123,10 @@ pub fn engine_v6() -> Result<Bytes, String> {
     checked_in(SHA_V6, "v6/ArbExecutorV6Engine.bin-runtime", "ArbExecutorV6Engine.bin-runtime", ENGINE_V6)
 }
 
+pub fn engine_sha256_v6() -> Option<&'static str> {
+    recorded_in(SHA_V6, "ArbExecutorV6Engine.bin-runtime")
+}
+
 fn runtime_v6() -> Result<Bytes, String> {
     checked_in(SHA_V6, "v6/ArbExecutor.bin-runtime", "ArbExecutor.bin-runtime", RUNTIME_V6)
 }

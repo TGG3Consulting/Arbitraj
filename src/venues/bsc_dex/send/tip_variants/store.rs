@@ -162,10 +162,10 @@ fn claim_swap(
     if let Some(prior) = body(&tx, OWNER, owner)? {
         return Ok(Claim::Other(prior));
     }
-    if let Some(queue) = m.queue_key.as_deref() {
-        if let Some(prior) = super::queue::reserve(&tx, queue, m.root, m.nonce)? {
-            return Ok(Claim::Other(prior));
-        }
+    if let Some(queue) = m.queue_key.as_deref()
+        && let Some(prior) = super::queue::reserve(&tx, queue, m.root, m.nonce)?
+    {
+        return Ok(Claim::Other(prior));
     }
     write(&tx, KIND, id, encode(&m)?)?;
     write(&tx, PROOF, id, proof)?;

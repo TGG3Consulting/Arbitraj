@@ -86,7 +86,7 @@ fn tip_gas_from_real_receipt() {
     assert_eq!(c.tip_bnb, Some(d("0.00001")));
     // Reverted tip consumes gas without paying the recipient.
     let mut reverted = r.clone();
-    reverted.status = 0u64.into();
+    reverted.status = alloy_primitives::U64::from(0u8);
     assert_eq!(set_tip_receipt(&mut c, d("0.00001"), Some(&reverted)), None);
     assert_eq!(c.tip_bnb, None);
     assert_eq!(c.tip_gas_bnb, Some(want));

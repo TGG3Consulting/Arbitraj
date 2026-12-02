@@ -217,16 +217,11 @@ async fn market(
         }
     }
     let key = format!("{}m{}", deal.id, miss.market_n);
-    let fill = async {
-        let accounts = super::settlement_accounts::Accounts::read(core, m, &mandate.wallet).await?;
-        accounts
-            .run(
-                core,
-                mandate,
-                super::settlement_cash::convert_market(core, &key, m, miss.usdc),
-            )
-            .await
-    }
+    let fill = super::settlement_accounts::Accounts::resume_exit(
+        core,
+        mandate,
+        super::settlement_cash::convert_market(core, &key, m, miss.usdc),
+    )
     .await;
     let fill = match fill {
         Ok(f) => f,

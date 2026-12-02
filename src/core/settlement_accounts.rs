@@ -42,6 +42,16 @@ impl Accounts {
     pub fn binding(&self) -> Binding {
         self.expected.clone()
     }
+    /// Ручной выход использует идентичность первоначального поручения даже после перезапуска.
+    pub(super) async fn resume_exit<T>(
+        core: &Core,
+        plan: &super::settlement_cycle::Mandate,
+        f: impl Future<Output = Result<T, String>>,
+    ) -> Result<T, String> {
+        let accounts = Self::read(core, &plan.market, &plan.wallet).await?;
+        accounts.run(core, plan, f).await
+    }
+
     pub async fn run<T>(
         self,
         core: &Core,

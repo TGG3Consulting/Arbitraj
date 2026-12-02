@@ -179,34 +179,14 @@ async fn send_with_gas(
     }
     let from = slot.from;
     let to: TxKind = to.into();
-    // Only a financially admitted, locally attested BSC matrix swap uses parallel nonce and gas reads.
-    // Both original requests are read-only; eth_estimateGas has no nonce input. All protective gates above stay first.
-    let early = chain == 56
-        && with_tip
-        && send::tip(&ready).is_none()
-        && matches!(
-            (&price, &gas_source),
-            (send::tx_price::TxPrice::Legacy(_), GasSource::Node(_))
-        );
-    let early_plan = if early {
-        super::variant_send::Plan::prepare(ctx, &ready, to, &data, price.cap(), from)
-    } else {
-        None
-    };
     #[cfg(test)]
     send::benchmark_phase("phase.rpc_start");
-    let (nonce, gas) = if early_plan.is_some() {
-        let (nonce, gas) = tokio::join!(slot.nonce(ctx), tx::limit(ctx, from, to, &data, value));
-        (nonce?, gas?)
-    } else {
-        let nonce = slot.nonce(ctx).await?;
-        let gas = match gas_source {
-            GasSource::Tokenlon(measured) => {
-                measured.gas_limit(ctx, chain, from, (to, &data, value), price.cap())?
-            }
-            GasSource::Node(_) => tx::limit(ctx, from, to, &data, value).await?,
-        };
-        (nonce, gas)
+    let nonce = slot.nonce(ctx).await?;
+    let gas = match gas_source {
+        GasSource::Tokenlon(measured) => {
+            measured.gas_limit(ctx, chain, from, (to, &data, value), price.cap())?
+        }
+        GasSource::Node(_) => tx::limit(ctx, from, to, &data, value).await?,
     };
     #[cfg(test)]
     send::benchmark_phase("phase.rpc_done");
@@ -259,9 +239,7 @@ async fn send_with_gas(
     // решение 435: по потолку цены (EIP-1559 — gas_limit × maxFeePerGas).
     let need = super::gas_fund::need_wei(value, price.cap(), gas, tip_cost);
     let need = super::gas_fund::add_native_reserve(ctx, value, need.saturating_add(extra))?;
-    let mut plan = if early {
-        early_plan
-    } else if with_tip && tip.is_none() && oracle.is_none() {
+    let mut plan = if with_tip && tip.is_none() && oracle.is_none() {
         super::variant_send::Plan::prepare(ctx, &ready, to, &data, price.cap(), from)
     } else {
         None

@@ -46,12 +46,22 @@ pub struct Rates {
 /// Курсы по пулам реестра. Принимает: базовую монету. Ошибки: NotConfigured (dex.native_wrapped, адрес USDT), NoRoute
 /// (нет пула базовая–USDT или WBNB–USDT), BadResponse (числа), узел (decimals).
 pub async fn rates(q: &Quoting, base: Address) -> GatewayResult<Rates> {
-    rates_observed(q, base).await.map(|v| v.0)
+    rates_inner::<false>(q, base).await.map(|v| v.0)
 }
 
 /// Earliest observation among the actual pools determining both conversion rates.
 /// Separate cycle cash has its own replacement path and no pool witness here.
 pub(crate) async fn rates_observed(q: &Quoting, base: Address) -> GatewayResult<(Rates, Option<chrono::DateTime<chrono::Utc>>)> {
+    if q.ctx.settings.matrix_tips_enabled() {
+        rates_inner::<true>(q, base).await
+    } else {
+        rates_inner::<false>(q, base).await
+    }
+}
+
+async fn rates_inner<const OBSERVE: bool>(
+    q: &Quoting, base: Address,
+) -> GatewayResult<(Rates, Option<chrono::DateTime<chrono::Utc>>)> {
     let ctx = &q.ctx;
     let cash = q.tokens.usdt(ctx)?;
     if let Some(physical) = super::cycle_cash::checked(q, base).await?
@@ -70,7 +80,13 @@ pub(crate) async fn rates_observed(q: &Quoting, base: Address) -> GatewayResult<
     let usdt_dec = q.tokens.decimals(ctx, usdt).await?;
     let bad = || ctx.err(ErrorCode::BadResponse, "курс цикла не переводится в число");
     let one = |d: u8| super::super::math::ten::pow(u64::from(d));
-    let observe = |token, units| rate::to_usdt_observed(ctx, &q.reg, usdt, token, units);
+    let observe = |token, units| {
+        if OBSERVE {
+            rate::to_usdt_observed(ctx, &q.reg, usdt, token, units)
+        } else {
+            rate::to_usdt(ctx, &q.reg, usdt, token, units).map(|amount| (amount, None))
+        }
+    };
     let (bnb_units, mut observed) = observe(wbnb, one(num::BNB_DECIMALS))?;
     let bnb_usdt = num::to_decimal(bnb_units, usdt_dec).ok_or_else(bad)?;
     let base_usdt = if base == usdt {

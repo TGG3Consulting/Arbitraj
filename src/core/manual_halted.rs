@@ -124,6 +124,14 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
                 d.step
             ));
         }
+        if let Some(route) = &d.relay_route
+            && d.transit_to.as_ref() == Some(&route.to)
+        {
+            return Err(format!(
+                "Исход перевода {} → {} в сети {} не подтверждён. Сверьте вывод и зачисление.",
+                route.from.0, route.to.0, route.source_network
+            ));
+        }
         if d.qty <= Decimal::ZERO && super::credit_fact::rest(d).is_none() {
             return Err(format!(
                 "в сделке {deal_id} монет нет — закройте её «Продано вручную»"

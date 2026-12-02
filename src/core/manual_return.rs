@@ -62,6 +62,7 @@ async fn return_locked(
         old.plan_profit_usd,
     );
     deal.at = h.venue.clone();
+    deal.position_asset = old.position_asset.clone();
     // Решение 132: «Вернуть боту» — тем же кошельком DEX, что и исходная сделка.
     deal.dex_account = super::dex_account::of(core, &old)?;
     deal.qty = qty;

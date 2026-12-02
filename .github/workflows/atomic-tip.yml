@@ -24,10 +24,16 @@ jobs:
       - run: node contracts/build-v6.mjs
       - run: npm ci --prefix contracts/evmtest --no-audit --no-fund
       - run: node contracts/evmtest/atomic-tip.mjs
+        env:
+          TIP_GAS_RECORD: ${{ runner.temp }}/v6-tip-gas.json
       - run: node contracts/evmtest/atomic-tip-nonce.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: atomic-tip-v6
           path: contracts/out/v6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v6-tip-gas
+          path: ${{ runner.temp }}/v6-tip-gas.json
       - name: Pinned artifacts match rebuilt bytecode
         run: git diff --quiet -- contracts/out/v6

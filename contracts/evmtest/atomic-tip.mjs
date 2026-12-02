@@ -56,7 +56,7 @@ for (const mode of ['erc20','native-in','native-out']) {
 
 // Exact provider bytecode, ERC-1967 implementation and the storage read by its real receive path.
 // Compare isolated identical worlds, maximizing ABI size and including the signed transaction calldata cost.
-const { readFileSync } = await import('node:fs');
+const { readFileSync, writeFileSync } = await import('node:fs');
 const { getBytes, keccak256 } = await import('ethers');
 const { addr, fund } = await import('./lib.mjs');
 const pinned = JSON.parse(readFileSync(new URL('./fixtures/bsc-tip-recipients.json',import.meta.url)));
@@ -90,12 +90,15 @@ async function runBound(destination, paid, revert, native) {
   if(revert) assert.deepEqual(await balances(),before);
   return r.gas+calldataUpper(outer);
 }
+const gasMeasurements=[];
 for(const [dest,max] of [[fresh,90000n],[provider.address,190000n]]) {
   for(const native of [false,true]) {
     const plain=await runBound(dest,false,false,native);
     const tipped=await runBound(dest,true,false,native);
     assert.ok(tipped>plain && tipped-plain<=max,'charged overhead '+String(tipped-plain)+' <= '+String(max));
-    console.log('16 KiB gas bound',dest,native?'native':'erc20',String(tipped-plain),'<=',String(max));
+    gasMeasurements.push({recipient:dest, route:native?'native':'erc20', calldataBytes:16384, incrementalGas:Number(tipped-plain), maximum:Number(max)});
   }
   await runBound(dest,true,true,false);
 }
+
+if(process.env.TIP_GAS_RECORD) writeFileSync(process.env.TIP_GAS_RECORD,JSON.stringify(gasMeasurements,null,2));

@@ -1,0 +1,30 @@
+name: Atomic tip executor
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/channel-tip-matrix', 'test/**']
+    paths:
+      - 'contracts/ArbExecutorV6*.sol'
+      - 'contracts/build-v6.mjs'
+      - 'contracts/evmtest/atomic-tip.mjs'
+      - 'contracts/out/v6/**'
+      - '.github/workflows/atomic-tip.yml'
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix contracts --no-audit --no-fund
+      - run: node contracts/build-v6.mjs
+      - run: git diff --exit-code -- contracts/out/v6
+      - run: npm ci --prefix contracts/evmtest --no-audit --no-fund
+      - run: node contracts/evmtest/atomic-tip.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atomic-tip-v6
+          path: contracts/out/v6

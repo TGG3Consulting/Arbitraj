@@ -20,6 +20,7 @@ pub mod book_print;
 pub mod ctx;
 pub mod delist;
 mod denomination;
+mod denomination_store;
 pub mod deposit_addr;
 pub mod deposits;
 pub mod depth;

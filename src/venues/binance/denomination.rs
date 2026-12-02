@@ -18,7 +18,7 @@ pub(super) fn per_raw(row: &Value) -> Result<Option<Decimal>, String> {
     }
     let lot = num::int(row, "denomination").map_err(|e| e.message)?;
     if lot == 1 {
-        return Ok(None);
+        return Ok(Some(Decimal::ONE));
     }
     let ratio = Decimal::ONE
         .checked_div(Decimal::from(lot))
@@ -65,6 +65,31 @@ impl Units {
             .or_insert(row);
     }
 
+    /// Переносим подтверждённую единицу между однозначными строками одного рынка.
+    /// Явная единица отменяет прежний лот. Доступность операции проверяет for_side.
+    pub(super) fn reconcile(&mut self, previous: &mut Vec<(String, String, Address, Decimal)>) {
+        for (network, ticker, contract, ratio) in previous.iter() {
+            if let Some(Some(row)) = self.0.get_mut(network).and_then(|m| m.get_mut(ticker))
+                && row.contract == *contract
+                && row.ratio.is_none()
+            {
+                row.ratio = Some(*ratio);
+            }
+        }
+        previous.clear();
+        for (network, entries) in &self.0 {
+            for (ticker, row) in entries {
+                if let Some(row) = row
+                    && let Some(ratio) = row.ratio
+                    && ratio != Decimal::ONE
+                {
+                    previous.push((network.clone(), ticker.clone(), row.contract, ratio));
+                }
+            }
+        }
+        previous.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    }
+
     pub(super) fn for_side(
         &self,
         asset: &Asset,
@@ -96,7 +121,7 @@ impl Units {
                 }
             ));
         }
-        Ok(r.ratio)
+        Ok(r.ratio.filter(|u| *u != Decimal::ONE))
     }
 }
 
@@ -148,3 +173,7 @@ mod tests {
         assert!(repeated.for_side(&info.asset, "BSC", true).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "denomination_replay.rs"]
+mod replay;

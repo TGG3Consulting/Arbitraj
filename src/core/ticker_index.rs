@@ -30,7 +30,9 @@ pub struct TickerIndex {
     /// Направления других монет зависят от живой книги конверсии исходной биржи.
     pub(super) settlement_books: HashMap<(VenueId, String), Vec<Asset>>,
     /// Решение 211: (площадка, сеть и адрес) → тикер этой площадки (core/venue_ticker.rs).
-    pub(super) venue_ticker: HashMap<(VenueId, Asset), String>,
+    pub(super) venue_ticker: HashMap<(VenueId, Asset), (String, Option<String>)>,
+    /// Адаптеры для проверки лота уже на первом сигнале. Публикуются вместе с тикерами и сетями.
+    unit_venues: HashMap<VenueId, std::sync::Arc<dyn crate::gateway::contract::Venue>>,
     /// Адрес контракта → монеты справочника с этим адресом (решение 129: событие пула находит монеты своих токенов
     /// без прохода всего справочника — у MEXC тысячи монет на каждое событие пула).
     pub by_token: HashMap<Address, Vec<Asset>>,
@@ -74,6 +76,26 @@ impl TickerIndex {
         self.map.get(&(venue.clone(), ticker.to_string())).cloned()
     }
 
+    pub(super) fn declared_unit(
+        &self,
+        id: &VenueId,
+        asset: &Asset,
+        withdraw: bool,
+    ) -> Result<Option<rust_decimal::Decimal>, String> {
+        let Some((ticker, Some(network))) = self.venue_ticker.get(&(id.clone(), asset.clone()))
+        else {
+            return Ok(None);
+        };
+        let Some(venue) = self.unit_venues.get(id) else {
+            return Ok(None);
+        };
+        let named = Asset {
+            ticker: ticker.clone(),
+            ..asset.clone()
+        };
+        venue.market_units_per_raw(&named, network, withdraw)
+    }
+
     /// Получатели изменения одного стакана. Для односетевой пары Vec не выделяется.
     pub fn book_assets(
         &self,
@@ -109,6 +131,12 @@ pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
         splits,
         ..
     } = index_of(coins);
+    let mut unit_venues = HashMap::new();
+    for id in core.inner.deps.gw.ids().await {
+        if let Ok(venue) = core.inner.deps.gw.get(&id).await {
+            unit_venues.insert(id, venue);
+        }
+    }
     let settlement_books = super::settlement_signals::books(core, coins);
     let conflicts: HashMap<Address, String> = splits
         .iter()
@@ -123,6 +151,7 @@ pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
         idx.map = map;
         idx.book_networks = book_networks;
         idx.venue_ticker = venue_ticker;
+        idx.unit_venues = unit_venues;
         idx.by_token = by_token;
         idx.pos = pos;
         idx.splits = splits;
@@ -187,7 +216,7 @@ pub fn index_of(coins: &[CoinEntry]) -> TickerIndex {
             }
             idx.venue_ticker
                 .entry((p.venue.clone(), c.asset.clone()))
-                .or_insert_with(|| p.ticker.clone());
+                .or_insert_with(|| (p.ticker.clone(), p.network.clone()));
             for e in &p.excluded {
                 if let super::registry::Exclusion::TickerConflict(t) = e {
                     idx.splits

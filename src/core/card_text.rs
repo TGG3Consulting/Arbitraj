@@ -75,11 +75,12 @@ pub fn text(c: &Card) -> String {
     ));
     l.push(format!("Купить на {} → продать на {}", c.buy_on, c.sell_on));
     l.push(format!(
-        "Купить {} {} по {} (средняя), продать {} по {}",
+        "Купить {} {} по {} (средняя), продать {} {} по {}",
         n(c.qty),
-        c.ticker,
+        c.buy_ticker,
         n(c.buy_avg),
         n(c.sell_qty),
+        c.sell_ticker,
         n(c.sell_avg)
     ));
     for b in &c.books {

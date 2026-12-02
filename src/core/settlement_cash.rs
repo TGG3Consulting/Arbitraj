@@ -174,7 +174,17 @@ pub async fn convert_market(
     m: &super::settlement_market::Market,
     quantity: Decimal,
 ) -> Result<CashFill, String> {
-    convert_in(core, deal, m, Side::Sell, (quantity, quantity), None).await
+    // Денежный шаг проходит через несколько task-local подписанта: передаём только указатель
+    // на его машину состояний, включая случай, когда путь остановится ещё до чтения ордера.
+    Box::pin(convert_in(
+        core,
+        deal,
+        m,
+        Side::Sell,
+        (quantity, quantity),
+        None,
+    ))
+    .await
 }
 
 /// Общий исполнитель convert / convert_market. price_bound None — без нашей границы (только продажа).

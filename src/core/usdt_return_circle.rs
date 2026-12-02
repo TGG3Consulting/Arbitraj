@@ -122,7 +122,7 @@ pub async fn relay(
                     .run_part(
                         core,
                         binding,
-                        super::settlement_path::run(core, &plan, &mut gas),
+                        Box::pin(super::settlement_path::run(core, &plan, &mut gas)),
                     )
                     .await
             }
@@ -151,7 +151,7 @@ pub async fn relay(
                 .run_part(
                     core,
                     &binding,
-                    super::settlement_path::run(core, &plan, &mut gas),
+                    Box::pin(super::settlement_path::run(core, &plan, &mut gas)),
                 )
                 .await
         }

@@ -282,7 +282,12 @@ async fn market(
         .run_part(
             core,
             binding,
-            super::settlement_cash::convert_market(core, &key, &m, pm.miss.usdc),
+            Box::pin(super::settlement_cash::convert_market(
+                core,
+                &key,
+                &m,
+                pm.miss.usdc,
+            )),
         )
         .await
         .map_err(|e| format!("«Конвертировать по рынку» ({who}), попытка {key}: {e}"))?;

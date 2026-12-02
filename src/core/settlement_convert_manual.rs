@@ -220,7 +220,9 @@ async fn market(
     let fill = super::settlement_accounts::Accounts::resume_exit(
         core,
         mandate,
-        super::settlement_cash::convert_market(core, &key, m, miss.usdc),
+        Box::pin(super::settlement_cash::convert_market(
+            core, &key, m, miss.usdc,
+        )),
     )
     .await;
     let fill = match fill {

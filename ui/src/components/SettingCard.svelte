@@ -206,7 +206,10 @@
     </div>
   {/if}
 
-  {#each ['Dex', 'Channel'].filter((k) => def.scopes.includes(k)) as kind (kind)}
+  {#if def.name === 'channel.tip_matrix' || def.name === 'channel.tip_matrix_enabled'}
+    <p>Откройте вкладку «Чаевые», чтобы настроить каналы и диапазоны прибыли.</p>
+  {/if}
+  {#each ['Dex', 'Channel'].filter((k) => def.scopes.includes(k) && def.name !== 'channel.tip_matrix' && def.name !== 'channel.tip_matrix_enabled') as kind (kind)}
     {#each uniqBy(adapterScopes(kind), (sc) => sc.id) as sc (sc.id)}
       <SettingEditor {def} scope={{ kind, id: sc.id }} label={scopeTitle(kind, sc)} />
     {:else}

@@ -26,17 +26,25 @@ pub fn quote(
         return None;
     }
     let at = Scope::Channel(ready.ch.id.into());
-    let st = &ctx.settings;
-    if !st
-        .flag_in("channel.tip_matrix_enabled", &at)
-        .unwrap_or(false)
-    {
-        return None;
-    }
-    let table = Matrix::parse(&st.get_exact("channel.tip_matrix", &at)?).ok()?;
-    let recipient = st.address_in("channel.tip_address", &at).ok()?;
+    let (table, recipient) = ctx.settings.channel_payment(&at)?;
     calculate(&table, recipient, budget, gas_price_cap, extra_gas)
 }
+/// Whole wei purchasable within a USDT bound. Integer division always rounds down.
+fn affordable_wei(usdt: Decimal, rate: Decimal) -> Option<U256> {
+    if usdt < Decimal::ZERO || rate <= Decimal::ZERO {
+        return None;
+    }
+    let exp = 18 + rate.scale() as i32 - usdt.scale() as i32;
+    let unit = U256::from(10).checked_pow(U256::from(exp.unsigned_abs()))?;
+    let numerator = U256::from(usdt.mantissa().unsigned_abs());
+    let denominator = U256::from(rate.mantissa().unsigned_abs());
+    if exp >= 0 {
+        Some(numerator.checked_mul(unit)? / denominator)
+    } else {
+        Some(numerator / denominator.checked_mul(unit)?)
+    }
+}
+
 fn calculate(
     table: &Matrix,
     recipient: Address,
@@ -49,11 +57,16 @@ fn calculate(
         return None;
     }
     let tip = table.tip_usdt(budget.profit_usdt);
-    let amount = num::to_units(tip.checked_div(rate)?, num::BNB_DECIMALS)?;
+    let amount = affordable_wei(tip, rate)?;
+    let room = budget.profit_usdt.checked_sub(budget.min_usdt)?;
+    let max_debit = affordable_wei(room, rate)?;
     if amount.is_zero() {
         return None;
     }
     let debit = amount.checked_add(price.checked_mul(U256::from(gas))?)?;
+    if debit > max_debit {
+        return None;
+    }
     let cost = num::to_decimal(debit, num::BNB_DECIMALS)?.checked_mul(rate)?;
     if budget.profit_usdt.checked_sub(cost)? < budget.min_usdt {
         return None;

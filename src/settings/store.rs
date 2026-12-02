@@ -135,6 +135,14 @@ impl Store {
         self.cache.load().get(name, scope).cloned()
     }
 
+    /// Read amount bands, activation and payment destination from one immutable settings snapshot.
+    pub fn channel_payment(&self, scope: &Scope) -> Option<(Arc<super::tip_matrix::Matrix>, alloy_primitives::Address)> {
+        let values = self.cache.load();
+        if !values.get("channel.tip_matrix_enabled", scope)?.as_bool()? { return None; }
+        let address = values.get("channel.tip_address", scope)?.as_str()?.parse().ok()?;
+        Some((values.tip_matrix(scope)?, address))
+    }
+
     /// True when any channel has explicitly enabled its matrix.
     pub fn matrix_tips_enabled(&self) -> bool {
         self.cache.load().named("channel.tip_matrix_enabled").any(|(_, v)| v.as_bool() == Some(true))

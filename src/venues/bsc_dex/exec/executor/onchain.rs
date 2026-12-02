@@ -37,10 +37,14 @@ use super::{deploy_gate, live_proof};
 type Checked = (&'static str, Address, Address, Version, Option<Address>);
 static CHECKED: Mutex<Option<Checked>> = Mutex::new(None);
 
+type ChainExecutor = (u64, Address);
+type OwnerAndWrapper = (Address, Option<Address>);
+type VerifiedDeployments = std::collections::HashMap<ChainExecutor, OwnerAndWrapper>;
+
 /// A V6 deployment has no upgrade or ownership setters. Only successful inspections enter this
 /// per-adapter cache. A wallet or chain mismatch never authorizes use.
 #[derive(Default)]
-pub(crate) struct AtomicAttestations(Mutex<std::collections::HashMap<(u64, Address), (Address, Option<Address>)>>);
+pub(crate) struct AtomicAttestations(Mutex<VerifiedDeployments>);
 
 impl AtomicAttestations {
     fn get(&self, chain: u64, executor: Address) -> Option<(Address, Option<Address>)> {

@@ -10,7 +10,7 @@ use crate::core::types::{ChainTx, TradeRequest};
 mod cancellation;
 mod store;
 pub use cancellation::{before_cancel, cancels};
-pub use store::{append, begin, load, proof};
+pub use store::{append, begin, load, proof, release_unsent};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Variant {
@@ -31,6 +31,8 @@ pub struct Manifest {
     pub wallet: Address,
     pub nonce: u64,
     pub chain_id: u64,
+    #[serde(default)]
+    pub generation: u64,
     pub variants: Vec<Variant>,
 }
 
@@ -79,6 +81,7 @@ impl Manifest {
             wallet,
             nonce,
             chain_id,
+            generation: 0,
             variants: Vec::new(),
         }
     }

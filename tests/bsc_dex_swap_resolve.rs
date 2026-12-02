@@ -351,6 +351,22 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     receipt.logs.clear();
     m.apply(&receipt,&mut fact).unwrap();
     assert_eq!((fact.hash,fact.tip_bnb),(root,None));
+    let another_root=B256::repeat_byte(88);
+    let conflict=tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,another_root,WALLET,41))).await.unwrap_err();
+    assert_eq!(conflict.code,ErrorCode::NonceConflict);
+    let foreign_req=TradeRequest{deal_id:"other-deal".into(),..req.clone()};
+    let conflict=tip_budget::scope(Some(budget),tip_variants::with_trade(&foreign_req,&proof,tip_variants::begin(&ctx,root,WALLET,41))).await.unwrap_err();
+    assert_eq!(conflict.code,ErrorCode::NonceConflict);
+    tip_variants::release_unsent(&ctx,&m).await.unwrap();
+    let next=tip_budget::scope(Some(budget),tip_variants::with_trade(&foreign_req,&proof,tip_variants::begin(&ctx,another_root,WALLET,41))).await.unwrap();
+    tip_variants::release_unsent(&ctx,&m).await.unwrap();
+    assert_eq!(tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,root,WALLET,41))).await.unwrap_err().code,ErrorCode::NonceConflict);
+    assert_eq!(next.root,another_root);
+    tip_variants::release_unsent(&ctx,&next).await.unwrap();
+    let reused=tip_budget::scope(Some(budget),tip_variants::with_trade(&foreign_req,&proof,tip_variants::begin(&ctx,root,WALLET,41))).await.unwrap();
+    assert!(reused.generation>m.generation);
+    tip_variants::release_unsent(&ctx,&m).await.unwrap();
+    assert!(tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,another_root,WALLET,41))).await.is_err());
     let foreign=Variant{payee:Address::ZERO,..variant};
     assert!(tip_variants::append(&ctx,&m,&foreign).await.is_err());
 }

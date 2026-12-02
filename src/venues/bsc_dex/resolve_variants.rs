@@ -62,7 +62,9 @@ pub(super) async fn trade(
             chain.tip_hash = None;
             chain.tip_gas_bnb = None;
         }
-        super::release_if_ours(p, m.root, nonce, false).await;
+        if !matches!(&out, Err(e) if e.code == ErrorCode::OutcomeUnknown) {
+            super::release_if_ours(p, m.root, nonce, false).await;
+        }
         return out.map(Some);
     }
     let cancels = c.cancels.get_or_insert_with(Vec::new);

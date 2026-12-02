@@ -31,6 +31,7 @@ jobs:
           path: |
             channel-tip-latency.json
             channel-tip-end-to-end.json
+            channel-tip-phases.json
           if-no-files-found: error
       - uses: actions/checkout@v4
         with:
@@ -52,5 +53,6 @@ jobs:
           path: |
             channel-tip-latency.json
             channel-tip-end-to-end.json
+            channel-tip-phases.json
             channel-tip-original.json
           if-no-files-found: error

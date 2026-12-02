@@ -36,6 +36,7 @@ pub mod drop_wait;
 pub mod flashblock;
 pub mod gas_mode;
 pub mod jetbuilder;
+pub(crate) mod legacy_tip;
 pub mod matrix_plan;
 pub mod mev_guard;
 pub mod nodereal;
@@ -53,7 +54,6 @@ pub mod stats;
 pub mod tip_gas;
 pub mod tip_mode;
 pub mod tip_variants;
-pub(crate) mod legacy_tip;
 pub mod track;
 pub mod track_l1;
 pub mod track_look;
@@ -151,6 +151,11 @@ struct ChannelAttempt {
 #[cfg(test)]
 tokio::task_local! {
     pub(crate) static MEASURE_POSTS: std::sync::Mutex<Vec<(&'static str,chrono::DateTime<chrono::Utc>)>>;
+}
+
+#[cfg(test)]
+pub(crate) fn benchmark_phase(name: &'static str) {
+    let _ = MEASURE_POSTS.try_with(|times| times.lock().unwrap().push((name, chrono::Utc::now())));
 }
 
 async fn attempt(

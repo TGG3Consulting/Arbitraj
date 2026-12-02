@@ -193,6 +193,8 @@ async fn send_with_gas(
     } else {
         None
     };
+    #[cfg(test)]
+    send::benchmark_phase("phase.rpc_start");
     let (nonce, gas) = if early_plan.is_some() {
         let (nonce, gas) = tokio::join!(slot.nonce(ctx), tx::limit(ctx, from, to, &data, value));
         (nonce?, gas?)
@@ -206,6 +208,8 @@ async fn send_with_gas(
         };
         (nonce, gas)
     };
+    #[cfg(test)]
+    send::benchmark_phase("phase.rpc_done");
     // Решение 398: подписант — до отправки (кошелёк счёта и ключ); им же трекер подписывает отмены (Watch::key) — после
     // отправки ключ и маппинг кошельков не читаются.
     ctx.bound()?;
@@ -234,7 +238,11 @@ async fn send_with_gas(
     } else {
         U256::ZERO
     };
+    #[cfg(test)]
+    send::benchmark_phase("phase.sign_start");
     let signed = sign(nonce, gas, (to, value, data.clone()))?;
+    #[cfg(test)]
+    send::benchmark_phase("phase.sign_done");
     let mut tip_cost = None;
     let mut fixed_recipient = None;
     let mut tip = match send::tip(&ready).filter(|_| with_tip) {
@@ -261,7 +269,11 @@ async fn send_with_gas(
     if let Some(plan) = &mut plan {
         plan.sign_early(ctx, &key, chain, nonce, gas, value, &data, price);
     }
+    #[cfg(test)]
+    send::benchmark_phase("phase.balance_start");
     let have = super::gas_fund::checked_balance(ctx, from, need).await?;
+    #[cfg(test)]
+    send::benchmark_phase("phase.balance_done");
     let plan = plan.and_then(|plan| {
         let balance = num::to_units(have, num::BNB_DECIMALS)?;
         plan.funded(price.cap(), balance.checked_sub(need)?)
@@ -300,6 +312,8 @@ async fn send_with_gas(
     };
     // One SQLite transaction claims this sender/nonce, saves all data needed for
     // recovery, and reserves the wallet queue. A competing owner is never overwritten.
+    #[cfg(test)]
+    send::benchmark_phase("phase.claim_start");
     let family = if let Some(plan) = &plan {
         match send::tip_variants::begin_reserved_with(
             ctx,
@@ -331,6 +345,8 @@ async fn send_with_gas(
     } else {
         None
     };
+    #[cfg(test)]
+    send::benchmark_phase("phase.claim_done");
     let has_family = family.is_some();
     if let Some((other, marker)) = settlement {
         if other {

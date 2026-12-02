@@ -228,6 +228,7 @@ async fn final_admission_to_channel_post() {
         2
     };
     let mut rows: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
+    let mut phase_samples: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
     for i in 0..2 * rounds {
         let paid = i % 2 == 1;
         let req = TradeRequest {
@@ -290,6 +291,27 @@ async fn final_admission_to_channel_post() {
         notify.abort();
         let done = done.unwrap();
         let n = node.methods.lock().unwrap().clone();
+        let (marks, times): (Vec<_>, Vec<_>) = times
+            .into_iter()
+            .partition(|(id, _)| id.starts_with("phase."));
+        let marks: BTreeMap<_, _> = marks.into_iter().collect();
+        for (label, from, to) in [
+            ("nonce_and_gas", "phase.rpc_start", "phase.rpc_done"),
+            ("bare_signature", "phase.sign_start", "phase.sign_done"),
+            (
+                "wallet_balance",
+                "phase.balance_start",
+                "phase.balance_done",
+            ),
+            ("durable_claim", "phase.claim_start", "phase.claim_done"),
+        ] {
+            if let (Some(from), Some(to)) = (marks.get(from), marks.get(to)) {
+                phase_samples
+                    .entry((if paid { "paid" } else { "bare" }, label))
+                    .or_default()
+                    .push((*to - *from).num_microseconds().unwrap());
+            }
+        }
         assert_eq!(times.len(), ready.len());
         let first_post = times.iter().map(|(_, t)| t).min().unwrap();
         let before: Vec<_> = n
@@ -351,6 +373,18 @@ async fn final_admission_to_channel_post() {
     }
     if let Some(path) = std::env::var_os("TIP_TIMING_ARTIFACT") {
         let path = std::path::PathBuf::from(path).with_file_name("channel-tip-end-to-end.json");
+        if !phase_samples.is_empty() {
+            let report: Vec<_> = phase_samples.into_iter().map(|((mode,stage),mut values)| {
+                values.sort_unstable();
+                let pct = |p:usize| values[(values.len()*p).div_ceil(100)-1];
+                json!({"mode":mode,"stage":stage,"samples":values.len(),"p50_us":pct(50),"p95_us":pct(95)})
+            }).collect();
+            std::fs::write(
+                path.with_file_name("channel-tip-phases.json"),
+                serde_json::to_vec_pretty(&report).unwrap(),
+            )
+            .unwrap();
+        }
         std::fs::write(path, serde_json::to_vec_pretty(&output).unwrap()).unwrap();
     }
 }

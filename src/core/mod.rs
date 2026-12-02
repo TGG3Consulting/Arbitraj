@@ -41,6 +41,8 @@ pub mod card_max;
 pub mod card_text;
 pub mod cash_holds;
 pub mod cash_order;
+#[cfg(test)]
+mod cash_order_test_venue;
 pub mod cash_same;
 pub mod cex_link;
 pub mod chain;

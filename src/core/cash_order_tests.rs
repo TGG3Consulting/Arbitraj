@@ -16,9 +16,7 @@ use std::{
     sync::atomic::Ordering,
 };
 use tokio::sync::broadcast;
-#[path = "cash_order_test_venue.rs"]
-mod simulated;
-use simulated::Spot;
+use crate::core::cash_order_test_venue::Spot;
 fn dir() -> PathBuf {
     let d = std::env::temp_dir().join(format!(
         "arb-cash-{}-{}",

@@ -217,12 +217,13 @@ async fn loopback_channel_signature_and_latency() {
         2
     };
     let mut samples: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
-    for i in 0..2 * rounds + 3 {
+    for i in 0..2 * rounds + 4 {
         let slow = i == rounds * 2;
         let expired = i == rounds * 2 + 1;
-        let toggle = i == rounds * 2 + 2;
+        let stalled = i == rounds * 2 + 2;
+        let toggle = i == rounds * 2 + 3;
         // Alternate baseline and candidate; identical inputs and writers on the same runner.
-        let matrix = i % 2 == 1 || slow || toggle;
+        let matrix = i % 2 == 1 || slow || toggle || stalled;
         let nonce = 1000 + i as u64;
         req.deal_id = format!("loopback-{nonce}");
         let start = Utc::now();
@@ -270,7 +271,9 @@ async fn loopback_channel_signature_and_latency() {
                             .collect(),
                         payments,
                         extra_wei: U256::ZERO,
-                        expires: if expired {
+                        expires: if stalled {
+                            Instant::now() + Duration::from_millis(60)
+                        } else if expired {
                             Instant::now()
                         } else {
                             budget.expires
@@ -282,6 +285,14 @@ async fn loopback_channel_signature_and_latency() {
                     }
                     let run = async {
                         plan.sign_early(&ctx, &key, 56, nonce, 300_000, U256::ZERO, &data, price);
+                        // Keep the synthetic signer unfinished until dispatch itself returns.
+                        let _holding_sender = if stalled {
+                            let (tx, rx) = tokio::sync::watch::channel(None);
+                            plan.signed.insert("jetbuilder", rx);
+                            Some(tx)
+                        } else {
+                            None
+                        };
                         let manifest = tip_variants::begin_reserved_with(
                             &ctx,
                             signed.hash,
@@ -302,7 +313,7 @@ async fn loopback_channel_signature_and_latency() {
                         )
                         .await
                     };
-                    if toggle {
+                    if toggle || stalled {
                         expected.remove("jetbuilder");
                     }
                     let change = async {
@@ -327,7 +338,11 @@ async fn loopback_channel_signature_and_latency() {
                         Some(budget),
                         tip_variants::with_trade(&req, &parse, run),
                     );
-                    let (result, ()) = tokio::join!(scoped, change);
+                    let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+                        tokio::join!(scoped, change)
+                    })
+                    .await
+                    .expect("a stalled signer must yield the bare swap at expiry");
                     let (d, manifest) = result.unwrap();
                     assert_eq!(manifest.unwrap().variants.len(), expected.len());
                     assert_eq!(d.accepted.len(), ready.len());
@@ -351,7 +366,9 @@ async fn loopback_channel_signature_and_latency() {
         assert_eq!(times.len(), ready.len());
         for (channel, t) in times {
             let us = (t - start).num_microseconds().unwrap();
-            let mode = if toggle {
+            let mode = if stalled {
+                "signer_timeout"
+            } else if toggle {
                 "changed_policy"
             } else if expired {
                 "expired"

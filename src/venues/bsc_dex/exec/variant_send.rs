@@ -231,7 +231,13 @@ impl Plan {
                     return None;
                 }
                 let mut rx = self.signed.get(channel)?.clone();
-                let (raw, record) = rx.wait_for(Option::is_some).await.ok()?.as_ref()?.clone();
+                let (raw, record) =
+                    tokio::time::timeout_at(self.expires.into(), rx.wait_for(Option::is_some))
+                        .await
+                        .ok()?
+                        .ok()?
+                        .as_ref()?
+                        .clone();
                 if !pending.variants.contains(&record) {
                     tip_variants::append(ctx, pending, &record).await.ok()?;
                 }

@@ -526,7 +526,8 @@ async fn go(
     let mut attempt = 0;
     // Решение 166: повторы после «средства временно заблокированы для вывода» (transfer_locked.rs).
     let mut locked = 0;
-    let created = loop {
+    let protected = from.0 == "gate" && to.0 == "poloniex" && chain && settlement.is_none();
+    let (created, submitted, accounts) = loop {
         attempt += 1;
         // Решение 180: лимит выводов биржи-отправителя (withdraw_limit.rs; не задан — сразу, как раньше).
         super::withdraw_limit::take(core, deal, from, &on_from.ticker).await;
@@ -556,6 +557,15 @@ async fn go(
                 ));
             }
         }
+        let accounts = protected
+            .then(|| {
+                gw_from
+                    .settlement_account()
+                    .ok()
+                    .zip(gw_to.settlement_account().ok())
+            })
+            .flatten();
+        let submitted = Utc::now();
         let result = if let Some(market) = settlement {
             crate::gateway::settlement_intent::checked(
                 market.guard(core, asset, from == &market.cex),
@@ -577,7 +587,7 @@ async fn go(
             }
         };
         match result {
-            Ok(t) => break t,
+            Ok(t) => break (t, submitted, accounts),
             Err(e) if super::transfer_locked::again(core, deal, from, &e, &mut locked).await => {}
             Err(e) => match rules_apply::on_error(core, "Вывод", from, Some(deal), &e, attempt)
                 .await
@@ -597,7 +607,7 @@ async fn go(
                             )
                             .await
                             {
-                                Some(Ok(t)) => break t,
+                                Some(Ok(t)) => break (t, submitted, accounts),
                                 Some(Err(rejected)) => rejected,
                                 None => e,
                             }
@@ -651,6 +661,10 @@ async fn go(
         expected: None,
     };
     let indexed = gw_to.needs_deposit_claim(&on_to);
+
+    let mut observed_no_hash = None;
+    let mut claimed = None;
+    let mut reported_proof = String::new();
     let sent = loop {
         // Решение 151: приход в блокчейне уже засчитан зачислением — к продаже, хеш биржи сверяется фоном.
         if settlement.is_none()
@@ -731,6 +745,79 @@ async fn go(
                 .await;
                 let _ = gw_to.deposit_abandoned(&on_to).await;
                 return Err(OpError::from(&e));
+            }
+            Ok(t) if protected => {
+                let has_tx = t
+                    .tx_hash
+                    .as_deref()
+                    .is_some_and(|h| !crate::gateway::tx_hash::norm(h).is_empty());
+                let complete = t.status != TransferStatus::Pending;
+                let hint = ticket
+                    .as_ref()
+                    .and_then(super::credit_watch::Ticket::unique_deposit_hint);
+                if !has_tx && hint.is_some() && observed_no_hash.is_none() {
+                    observed_no_hash = Some(Utc::now());
+                    deps.log(
+                        Level::Info,
+                        "core.credit_proof",
+                        Some(&to.0),
+                        format!(
+                            "{deal}: событие депозита; Gate ещё не дал хеш вывода {}",
+                            created.venue_ref
+                        ),
+                        None,
+                    )
+                    .await;
+                }
+                if has_tx && (complete || hint.is_some()) {
+                    if let Some(at) = observed_no_hash.take() {
+                        let ms = (Utc::now() - at).num_milliseconds();
+                        deps.log(Level::Info,"core.credit_proof",Some(&to.0),
+                            format!("{deal}: хеш Gate по выводу {} получен через {ms} мс после наблюдения события", created.venue_ref),None).await;
+                    }
+                    let expected = if complete {
+                        ticket
+                            .as_ref()
+                            .and_then(super::credit_watch::Ticket::expected)
+                    } else {
+                        hint
+                    };
+                    let proof = Box::pin(cex_receipt::check(
+                        core,
+                        &req,
+                        &created,
+                        &t,
+                        &gw_from,
+                        &gw_to,
+                        &on_to,
+                        &net_to,
+                        submitted,
+                        expected,
+                        accounts.as_ref(),
+                    ))
+                    .await;
+                    match proof {
+                        Ok(cex_receipt::Evidence::Ordinary) => break t,
+                        Ok(cex_receipt::Evidence::Receipt(receipt)) => {
+                            claimed = Some(receipt);
+                            let mut sent = t;
+                            sent.status = TransferStatus::Sent;
+                            break sent;
+                        }
+                        Err(why) if why != reported_proof => {
+                            deps.log(
+                                Level::Info,
+                                "core.credit_proof",
+                                Some(&to.0),
+                                format!("{deal}: {why}"),
+                                None,
+                            )
+                            .await;
+                            reported_proof = why;
+                        }
+                        Err(_) => {}
+                    }
+                }
             }
             Ok(t) if t.tx_hash.is_some() && t.status != TransferStatus::Pending => break t,
             Ok(_) => {}
@@ -831,15 +918,28 @@ async fn go(
         .await;
         return Ok((sent, credited, None));
     }
-    let credited = Box::pin(super::transfer_credit::wait_with_units(
-        core,
-        &leg,
-        gw_to.clone(),
-        ticket,
-        units,
-        Some(&claim),
-    ))
-    .await;
+    let credited = if let Some(receipt) = claimed {
+        super::transfer_credit::done(
+            core,
+            &leg,
+            &receipt,
+            Utc::now(),
+            "подтверждённая запись Poloniex по хешу Gate",
+        )
+        .await;
+        super::transfer_credit::to_trading(core, &leg, &gw_to, &receipt).await;
+        receipt
+    } else {
+        Box::pin(super::transfer_credit::wait_with_units(
+            core,
+            &leg,
+            gw_to.clone(),
+            ticket,
+            units,
+            Some(&claim),
+        ))
+        .await
+    };
     // Решение 413: снимок посторонних (если чтение кончилось) — к хешу вывода, для записи зачисления сделки.
     super::credit_base::bind(base, deal, to, sent.tx_hash.as_deref());
     // Решение 118 (Я-3): дошло меньше ожидаемого больше допуска — монета в ручной чёрный список.
@@ -873,3 +973,6 @@ async fn go(
     .await;
     Ok((sent, credited, None))
 }
+
+#[path = "cex_receipt.rs"]
+mod cex_receipt;

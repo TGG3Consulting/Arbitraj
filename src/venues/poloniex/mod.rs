@@ -305,6 +305,14 @@ impl Venue for Poloniex {
         deposits::deposit_status(&self.ctx, asset, tx_hash).await
     }
 
+    async fn recent_deposits(
+        &self,
+        asset: &Asset,
+        search: &crate::gateway::contract::DepositSearch,
+    ) -> GatewayResult<Vec<Transfer>> {
+        deposits::recent(&self.ctx, asset, search).await
+    }
+
     /// Решение 144: все счета Poloniex для панели «Балансы» — all_balances.rs (только чтение).
     async fn account_balances(&self) -> GatewayResult<Vec<AccountBalances>> {
         all_balances::read(&self.ctx).await

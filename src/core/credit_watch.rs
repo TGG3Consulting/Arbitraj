@@ -144,6 +144,31 @@ impl Ticket {
         Some(hit.0.delta)
     }
 
+    /// Ранний сигнал нужен только для опроса записи депозита. При двух
+    /// ожиданиях одного актива на бирже даже одинаковая сумма не различает их.
+    pub(super) fn unique_deposit_hint(&self) -> Option<Decimal> {
+        let state = lock(&self.core);
+        let expected = state.list.get(&self.id)?;
+        if state
+            .list
+            .values()
+            .filter(|e| e.to == expected.to && e.recipient_ticker == expected.recipient_ticker)
+            .count()
+            != 1
+        {
+            return None;
+        }
+        expected
+            .hits
+            .iter()
+            .find(|(hit, _)| {
+                hit.kind == crate::core::types::BalanceKind::Deposit
+                    && hit.delta == expected.amount
+                    && expected.ours(hit)
+            })
+            .map(|(hit, _)| hit.delta)
+    }
+
     /// Пришло ли своё событие (закрывает оно или нет). Ошибок нет.
     pub fn has_event(&self) -> bool {
         let st = lock(&self.core);

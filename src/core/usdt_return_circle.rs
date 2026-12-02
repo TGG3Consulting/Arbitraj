@@ -47,6 +47,32 @@ pub async fn relay(
     acc: Option<&DexAccountId>,
     amount: Decimal,
 ) -> Result<Relayed, OpError> {
+    // После восстановления устаревшего общего снимка сначала сверить независимый итог этой части.
+    if let Some(row) =
+        super::settlement_part_checkpoint::get(&core.inner.deps.db, &deal.id, from).await?
+    {
+        if row.pm.to != *to {
+            return Err(OpError::from(
+                "Площадка назначения изменилась после ручной конверсии".to_owned(),
+            ));
+        }
+        if let Some(live) = super::engine::lk(&core.inner.deals).get_mut(&deal.id) {
+            row.apply(live);
+        }
+        if row.state.finished() {
+            return Ok(Relayed {
+                sent: row.pm.sent,
+                credited: row.pm.credited,
+                fee_usd: row.pm.fee_usd,
+                fee_note: None,
+            });
+        }
+        return Err(OpError::from(format!(
+            "{}: сохранён результат попытки {}, требуется ручное решение",
+            super::settlement_convert_part::PREFIX,
+            row.pm.miss.market_n
+        )));
+    }
     let m = Market::new(core, from, to)?;
     m.accounting()?;
     let wallet = acc

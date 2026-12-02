@@ -265,3 +265,38 @@ async fn part_checkpoint_survives_stale_sibling_save_and_restart() {
         .is_err()
     );
 }
+
+#[tokio::test]
+async fn broken_manual_checkpoint_blocks_only_its_part_and_keeps_other_deals_loaded() {
+    let (core, id) = closed(true).await;
+    let p = mandate();
+    let second = super::settlement_close_tests::open(&core, &p);
+    super::persist::save_deal(&core.inner.deps.db, &second)
+        .await
+        .unwrap();
+    let bad = format!("{id}@base_dex");
+    core.inner.deps.db.ledger().write(move|c|c.execute("INSERT INTO core_state(kind,id,body,updated_at) VALUES ('settlement_manual_part',?1,'bad JSON','test')",[bad]).map(|_|())).await.unwrap();
+    lk(&core.inner.deals).clear();
+    Box::pin(super::ledger_load::load(&core)).await;
+    assert!(lk(&core.inner.deals).contains_key(&second.id));
+    let d = lk(&core.inner.deals)[&id].clone();
+    assert!(
+        matches!(d.usdt_return.as_ref(),Some(UsdtReturn::NotReturned{why,..}) if why.contains("Повреждена запись"))
+    );
+    let why = core
+        .command(cmd(A::ConvertMarket {
+            deal_id: id.clone(),
+        }))
+        .await
+        .unwrap_err();
+    assert!(format!("{why:?}").contains("Повреждена запись"));
+    let relay = Box::pin(super::usdt_return_circle::relay(
+        &core,
+        &d,
+        (&p.market.dex, &p.market.cex),
+        None,
+        dec("21"),
+    ))
+    .await;
+    assert!(matches!(relay,Err(e) if e.message.contains("Повреждена запись")));
+}

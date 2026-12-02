@@ -232,3 +232,58 @@ async fn recorded_imo_manual_exit_restores_original_guard_and_rejects_changed_bi
     .await;
     assert!(result.is_err() && !observed.get());
 }
+
+#[tokio::test]
+async fn confirmed_imo_ioc_survives_failed_deal_checkpoint_without_double_credit() {
+    use super::super::{
+        engine::lk,
+        settlement_convert_manual::apply_fill,
+        settlement_convert_miss::{MARK, marked},
+    };
+    let (core, id) = super::halted().await;
+    let p: Path = serde_json::from_str(include_str!(
+        "../../tests/data/imo_settlement_2026-12-02/20261202102438058IMO.json"
+    ))
+    .unwrap();
+    let m = p.market.unwrap();
+    let mut deal = lk(&core.inner.deals)[&id].clone();
+    let mut pending = miss("139.613798");
+    pending.market_n = 1;
+    deal.plan[MARK] = serde_json::to_value(&pending).unwrap();
+    super::super::ledger::save(&core, &deal).await;
+    let gross = ioc(&m, "139.61", "30", "30.12");
+    let fill = super::super::settlement_cash::cash(&m, &gross, pending.usdc).unwrap();
+    let db = &core.inner.deps.db;
+    db.ledger().write(|c|c.execute_batch("CREATE TRIGGER test_fail_imo BEFORE UPDATE ON core_state WHEN NEW.kind='deal' BEGIN SELECT RAISE(ABORT,'test checkpoint failure'); END")).await.unwrap();
+    assert!(
+        Box::pin(apply_fill(
+            &core,
+            deal.clone(),
+            &m,
+            pending.clone(),
+            &fill,
+            "test"
+        ))
+        .await
+        .unwrap_err()
+        .contains("test checkpoint failure")
+    );
+    let before = lk(&core.inner.deals)[&id].clone();
+    assert_eq!(before.proceeds, deal.proceeds);
+    assert_eq!(marked(&before).unwrap().applied_n, 0);
+    db.ledger()
+        .write(|c| c.execute_batch("DROP TRIGGER test_fail_imo"))
+        .await
+        .unwrap();
+    Box::pin(apply_fill(&core, before, &m, pending, &fill, "reconcile"))
+        .await
+        .unwrap();
+    Box::pin(super::super::ledger_load::load(&core)).await;
+    let repaired = lk(&core.inner.deals)[&id].clone();
+    assert_eq!(repaired.proceeds, deal.proceeds + dec("30.12"));
+    let applied = marked(&repaired).unwrap();
+    assert_eq!(
+        (applied.market_n, applied.applied_n, applied.usdc),
+        (1, 1, dec("109.613798"))
+    );
+}

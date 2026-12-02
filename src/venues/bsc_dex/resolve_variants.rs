@@ -83,19 +83,19 @@ pub(super) async fn trade(
             ));
         }
         let (_, decision) = super::super::resolve_single::verdict(p, &c, (m.root, nonce)).await?;
-        if let super::super::exec::single_rebuild::Verdict::Cancelled(h, _) = decision {
-            if h == cancelled {
-                super::super::send::tip_variants::record(&p.ctx, m, &r, Some(h)).await?;
-                let queue = super::release_if_ours(p, m.root, nonce, false).await;
-                return super::super::exec::single_rebuild::cancelled(
-                    &p.ctx,
-                    &c,
-                    m.root,
-                    (h, r),
-                    &queue,
-                )
-                .map(Some);
-            }
+        if let super::super::exec::single_rebuild::Verdict::Cancelled(h, _) = decision
+            && h == cancelled
+        {
+            super::super::send::tip_variants::record(&p.ctx, m, &r, Some(h)).await?;
+            let queue = super::release_if_ours(p, m.root, nonce, false).await;
+            return super::super::exec::single_rebuild::cancelled(
+                &p.ctx,
+                &c,
+                m.root,
+                (h, r),
+                &queue,
+            )
+            .map(Some);
         }
     }
     Ok(None)

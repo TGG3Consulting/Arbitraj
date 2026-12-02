@@ -23,7 +23,11 @@ pub(in crate::core) fn returning(
     }
     let deals = lk(&core.inner.deals);
     let own = deals.get(deal)?;
-    if &own.at != from || own.held_asset() != a {
+    if own.step != crate::core::deal::Step::Transfer
+        || own.transit_to.as_ref() != Some(to)
+        || &own.at != from
+        || own.held_asset() != a
+    {
         return None;
     }
     let [.., sent, received] = own.transfers.as_slice() else {

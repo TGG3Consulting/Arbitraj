@@ -531,11 +531,28 @@ async fn go(
     let created = loop {
         attempt += 1;
         if let Some(id) = &previous {
-            base =
-                Some(Box::pin(super::credit_base::before_return(core, deal, to, asset, id)).await?);
+            base = Some(
+                Box::pin(super::withdraw_limit::take_fresh(
+                    core,
+                    deal,
+                    from,
+                    &on_from.ticker,
+                    async || {
+                        if super::credit_base::returning(core, deal, from, to, asset).as_ref()
+                            != Some(id)
+                        {
+                            return Err(format!(
+                                "{deal}: владелец или путь возврата изменился до отправки"
+                            ));
+                        }
+                        Box::pin(super::credit_base::before_return(core, deal, to, asset, id)).await
+                    },
+                ))
+                .await?,
+            );
+        } else {
+            super::withdraw_limit::take(core, deal, from, &on_from.ticker).await;
         }
-        // Решение 180: лимит выводов биржи-отправителя (withdraw_limit.rs; не задан — сразу, как раньше).
-        super::withdraw_limit::take(core, deal, from, &on_from.ticker).await;
         if let Some((route, policy)) = confirmed {
             let current = super::engine::lk(&core.inner.deals)
                 .get(deal)

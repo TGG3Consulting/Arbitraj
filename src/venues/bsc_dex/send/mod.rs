@@ -158,9 +158,12 @@ async fn attempt(
     txs: &[Bytes],
     max_block: u64,
     terms: Terms<'_>,
+    atomic_payment: bool,
 ) -> ChannelAttempt {
     let mut started_at = None;
-    let result = r.send(ctx, txs, max_block, terms, &mut started_at).await;
+    let result = r
+        .send_variant(ctx, txs, max_block, terms, atomic_payment, &mut started_at)
+        .await;
     #[cfg(test)]
     if let Some(t) = started_at {
         let _ = MEASURE_POSTS.try_with(|times| times.lock().unwrap().push((r.ch.id, t)));
@@ -196,7 +199,7 @@ pub async fn dispatch(
         if let (SendMethod::Bundle, Some(t)) = (r.method, tip_tx) {
             txs.push(t.clone());
         }
-        async move { attempt(ctx, r, &txs, max_block, terms).await }
+        async move { attempt(ctx, r, &txs, max_block, terms, false).await }
     });
     let mut all = vec![tx.clone()];
     all.extend(tip_tx.cloned());
@@ -234,6 +237,7 @@ where
                 std::slice::from_ref(&payload),
                 max_block,
                 terms,
+                evidence.is_some(),
             )
             .await;
             result.variant_payload = Some(payload);
@@ -284,7 +288,7 @@ pub async fn dispatch_slice(
     }
     let jobs = ready
         .iter()
-        .map(|r| attempt(ctx, r, txs, max_block, Terms::default()));
+        .map(|r| attempt(ctx, r, txs, max_block, Terms::default(), false));
     classify(ctx, stats, join_all(jobs).await, txs, max_block).await
 }
 

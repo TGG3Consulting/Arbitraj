@@ -180,12 +180,32 @@ impl Ready {
         terms: Terms<'_>,
         started_at: &mut Option<chrono::DateTime<chrono::Utc>>,
     ) -> GatewayResult<()> {
+        self.send_variant(ctx, txs, max_block, terms, false, started_at)
+            .await
+    }
+
+    pub(super) async fn send_variant(
+        &self,
+        ctx: &Ctx,
+        txs: &[Bytes],
+        max_block: u64,
+        terms: Terms<'_>,
+        atomic_payment: bool,
+        started_at: &mut Option<chrono::DateTime<chrono::Utc>>,
+    ) -> GatewayResult<()> {
         let cond = match (self.cond, terms.head_time) {
             (Some(w), Some(t)) => Cond::Until(t.saturating_add(w)),
             _ => Cond::Plain,
         };
-        self.post(ctx, txs, max_block, (cond, terms.known), Some(started_at))
-            .await
+        self.post(
+            ctx,
+            txs,
+            max_block,
+            (cond, terms.known),
+            atomic_payment,
+            Some(started_at),
+        )
+        .await
     }
 
     /// «Проверить подключение» (send/check.rs): пустая транзакция тем методом, которым канал отправляет; у канала с
@@ -197,7 +217,8 @@ impl Ready {
             Cond::Plain
         };
         super::super::node::chain_seen::invalidate(ctx, &self.url);
-        self.post(ctx, &[Bytes::new()], 0, (cond, None), None).await
+        self.post(ctx, &[Bytes::new()], 0, (cond, None), false, None)
+            .await
     }
 
     /// Запрос в канал и разбор ответа. Принимает: транзакции, предел блока, условие и knownAccounts пулов (решение
@@ -208,6 +229,7 @@ impl Ready {
         txs: &[Bytes],
         max_block: u64,
         (cond, known): (Cond, Option<&Map<String, Value>>),
+        atomic_payment: bool,
         started_at: Option<&mut Option<chrono::DateTime<chrono::Utc>>>,
     ) -> GatewayResult<()> {
         // Проверяется именно endpoint отправки: channel.url может отличаться от узла рыночных данных.
@@ -226,7 +248,14 @@ impl Ready {
         let seq = self.ch.single == Some(Single::Sequencer);
         let conditional = seq && cond != Cond::Plain;
         let sync = seq && !conditional && matches!(self.submit, Submit::Sync(_));
-        let body = self.body(txs, max_block, cond, known);
+        let mut body = self.body(txs, max_block, cond, known);
+        // bloXroute Dynamic Fees are routed to all participating builders only for a scoped bundle.
+        if atomic_payment
+            && self.ch.bundle == Some(Bundle::Bloxroute)
+            && self.method == SendMethod::Bundle
+        {
+            body["params"]["mev_builders"] = json!({"all":""});
+        }
         let auth;
         let mut headers: Vec<(&str, &str)> = Vec::new();
         if let (Auth::Header, Some(k)) = (self.ch.auth, &self.key) {

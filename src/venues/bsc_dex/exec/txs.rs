@@ -251,6 +251,32 @@ async fn send_with_gas(
     // Решение 436 (А): время головы для условия секвенсора Arbitrum — до отправки (решение 398); каналов с окном
     // channel.cond_time_window_s нет — None, узел не спрашивается.
     let head_time = send::sequencer_cond::head_time(ctx, &env.heads, &ready).await?;
+    // One SQLite transaction claims this sender/nonce, saves all data needed for
+    // recovery, and reserves the wallet queue. A competing owner is never overwritten.
+    let family = if plan.is_some() {
+        match send::tip_variants::begin_reserved(ctx, signed.hash, from, nonce).await {
+            Ok(manifest) => {
+                slot.hold().halt(
+                    "Ожидается исход свопа с вариантами чаевых".into(),
+                    nonce,
+                    signed.hash,
+                );
+                Some(manifest)
+            }
+            Err(e) if e.code == ErrorCode::NotConfigured => None,
+            Err(e) if e.code == ErrorCode::OutcomeUnknown => {
+                return Err(e.pending(crate::gateway::pending::PendingRef {
+                    venue_ref: Some(signed.hash.to_string()),
+                    nonce: Some(nonce),
+                    ..Default::default()
+                }));
+            }
+            Err(e) => return Err(e),
+        }
+    } else {
+        None
+    };
+    let has_family = family.is_some();
     let reserved = crate::gateway::settlement_intent::active();
     if reserved {
         let fee_only = super::gas_fund::need_wei(U256::ZERO, price.cap(), gas, tip_cost)
@@ -274,7 +300,9 @@ async fn send_with_gas(
             });
         crate::gateway::settlement_intent::before_send(&marker).await?;
         if other {
-            super::settlement_swap::reserve(ctx, slot, signed.hash, nonce).await?;
+            if !has_family {
+                super::settlement_swap::reserve(ctx, slot, signed.hash, nonce).await?;
+            }
             super::super::hanji::execute::release_unsent(ctx, slot, &marker, &ready, need).await?;
         } else {
             super::super::hashflow::reserve(ctx, slot, &marker).await?;
@@ -283,7 +311,7 @@ async fn send_with_gas(
     let terms = Terms { head_time, known };
     let max_block = head.number + cfg.bundle_max;
     let outgoing = async {
-        if let Some(plan) = &plan {
+        if let (Some(plan), Some(manifest)) = (&plan, family) {
             return plan
                 .dispatch(
                     ctx,
@@ -299,8 +327,7 @@ async fn send_with_gas(
                     value,
                     &data,
                     price,
-                    signed.hash,
-                    from,
+                    manifest,
                 )
                 .await;
         }
@@ -316,21 +343,20 @@ async fn send_with_gas(
         .await
         .map(|d| (d, None))
     };
-    let (d, manifest) = if !reserved
-        && (plan.is_some() || super::solidly_direct::SENDING.try_with(|_| ()).is_ok())
-    {
-        super::solidly_direct::dispatch(ctx, slot, signed.hash, nonce, outgoing).await?
-    } else {
-        match outgoing.await {
-            Ok(d) => d,
-            Err(e) if reserved && e.code == ErrorCode::ChannelRejected => {
-                let queue = slot.hold().queue_ref();
-                super::settlement_unsent::release(ctx, &queue, signed.hash, &e.message).await;
-                return Err(e);
+    let (d, manifest) =
+        if !reserved && !has_family && super::solidly_direct::SENDING.try_with(|_| ()).is_ok() {
+            super::solidly_direct::dispatch(ctx, slot, signed.hash, nonce, outgoing).await?
+        } else {
+            match outgoing.await {
+                Ok(d) => d,
+                Err(e) if (reserved || has_family) && e.code == ErrorCode::ChannelRejected => {
+                    let queue = slot.hold().queue_ref();
+                    super::settlement_unsent::release(ctx, &queue, signed.hash, &e.message).await;
+                    return Err(e);
+                }
+                Err(e) => return Err(e),
             }
-            Err(e) => return Err(e),
-        }
-    };
+        };
     let method = if ready.iter().all(|r| r.method == SendMethod::Bundle) {
         SendMethod::Bundle
     } else {

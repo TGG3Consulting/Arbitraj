@@ -2,11 +2,11 @@
 //! Every request is decoded by a local receiver. No RPC or live builder is used.
 use super::*;
 use crate::{
-    core::types::{Asset, Side, TradeRequest, WalletQueueState},
+    core::types::{Asset, Side, TradeRequest},
     gateway::tip_budget::{self, ProfitBudget},
     secrets::crypto::KdfParams,
     settings::scope::Scope,
-    venues::bsc_dex::{exec::swap_ctx::SwapCtx, settings_epoch, wallet::queue_store},
+    venues::bsc_dex::{exec::swap_ctx::SwapCtx, settings_epoch},
 };
 use alloy::consensus::{Transaction, TxEnvelope};
 use alloy::eips::eip2718::Decodable2718;
@@ -30,6 +30,13 @@ async fn receive(State(seen): State<Received>, Json(body): Json<Value>) -> Json<
         .unwrap();
     let wire = alloy_primitives::hex::decode(raw.trim_start_matches("0x")).unwrap();
     let tx = TxEnvelope::decode_2718(&mut wire.as_slice()).unwrap();
+    if body["method"] == "blxr_submit_bundle" {
+        let has_tip = tx.input().starts_with(&executeWithTipCall::SELECTOR);
+        assert_eq!(
+            body.pointer("/params/mev_builders"),
+            has_tip.then(|| json!({"all":""})).as_ref()
+        );
+    }
     let hash = *tx.tx_hash();
     seen.lock().unwrap().push(tx);
     Json(json!({"jsonrpc":"2.0","id":1,"result":hash}))
@@ -124,7 +131,17 @@ async fn setup() -> (Ctx, Vec<Ready>, Vec<Received>) {
             set(&ctx, scope.clone(), name, v).await;
         }
         if ch.tips {
-            let addr = Address::repeat_byte((i + 1) as u8);
+            let addr = match ch.id {
+                "bloxroute_cloud" => "0x6374Ca2da5646C73Eb444aB99780495d61035f9b",
+                "nodereal" | "nodereal_api" => "0x216dfead2298B9044847073206B0671a360E67b7",
+                "jetbuilder" => "0xe89c42BC188c993273Ab34231e12ae60c73042E4",
+                "club48" => "0x4848489f0b2BEdd788c696e2D79b6b69D7484848",
+                "blockrazor_builder" => "0xc7d4187cBda07F4b5be04418B9723b5faF65dB5C",
+                "flashblock" => "0xfb888290676ba64063ae7b165dae41511aab36ed",
+                id => panic!("missing recorded builder {id}"),
+            }
+            .parse::<Address>()
+            .unwrap();
             for (name, v) in [
                 ("channel.tip_address", json!(addr)),
                 (
@@ -189,6 +206,7 @@ async fn loopback_channel_signature_and_latency() {
     let budget = ProfitBudget {
         profit_usdt: Decimal::from(15),
         planned_gross: None,
+        rate_capacity_usdt: None,
         min_usdt: Decimal::ONE,
         native_usdt: Some(Decimal::from(600)),
         expires: Instant::now() + Duration::from_secs(120),
@@ -199,11 +217,12 @@ async fn loopback_channel_signature_and_latency() {
         2
     };
     let mut samples: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
-    for i in 0..2 * rounds + 2 {
+    for i in 0..2 * rounds + 3 {
         let slow = i == rounds * 2;
         let expired = i == rounds * 2 + 1;
+        let toggle = i == rounds * 2 + 2;
         // Alternate baseline and candidate; identical inputs and writers on the same runner.
-        let matrix = i % 2 == 1 || slow;
+        let matrix = i % 2 == 1 || slow || toggle;
         let nonce = 1000 + i as u64;
         req.deal_id = format!("loopback-{nonce}");
         let start = Utc::now();
@@ -233,6 +252,18 @@ async fn loopback_channel_signature_and_latency() {
                     expected = payments.clone();
                     let plan = Plan {
                         executor,
+                        policies: payments
+                            .keys()
+                            .map(|id| {
+                                (
+                                    *id,
+                                    ctx.settings
+                                        .channel_payment(&Scope::Channel((*id).into()))
+                                        .unwrap()
+                                        .0,
+                                )
+                            })
+                            .collect(),
                         payments,
                         extra_wei: U256::ZERO,
                         expires: if expired {
@@ -240,41 +271,56 @@ async fn loopback_channel_signature_and_latency() {
                         } else {
                             budget.expires
                         },
-                        slow: slow.then_some("jetbuilder"),
+                        slow: (slow || toggle).then_some("jetbuilder"),
                     };
                     if expired {
                         expected.clear();
                     }
-                    let reserve = WalletQueueState::Halted {
-                        reason: "Signed swap".into(),
-                        nonce: Some(nonce),
-                        hash: Some(signed.hash),
-                        since: Utc::now(),
+                    let run = async {
+                        let manifest = tip_variants::begin_reserved(&ctx, signed.hash, from, nonce)
+                            .await
+                            .unwrap();
+                        plan.dispatch(
+                            &ctx,
+                            &stats,
+                            &ready,
+                            &signed.raw,
+                            1,
+                            Terms::default(),
+                            &key,
+                            56,
+                            nonce,
+                            300_000,
+                            U256::ZERO,
+                            &data,
+                            price,
+                            manifest,
+                        )
+                        .await
                     };
-                    queue_store::save_checked(&ctx, &reserve).await.unwrap();
-                    let run = plan.dispatch(
-                        &ctx,
-                        &stats,
-                        &ready,
-                        &signed.raw,
-                        1,
-                        Terms::default(),
-                        &key,
-                        56,
-                        nonce,
-                        300_000,
-                        U256::ZERO,
-                        &data,
-                        price,
-                        signed.hash,
-                        from,
-                    );
-                    let (d, manifest) = tip_budget::scope(
+                    if toggle {
+                        expected.remove("jetbuilder");
+                    }
+                    let change = async {
+                        if toggle {
+                            while witnesses.iter().all(|w| w.lock().unwrap().is_empty()) {
+                                tokio::time::sleep(Duration::from_millis(1)).await;
+                            }
+                            set(
+                                &ctx,
+                                Scope::Channel("jetbuilder".into()),
+                                "channel.tip_matrix_enabled",
+                                json!(false),
+                            )
+                            .await;
+                        }
+                    };
+                    let scoped = tip_budget::scope(
                         Some(budget),
                         tip_variants::with_trade(&req, &parse, run),
-                    )
-                    .await
-                    .unwrap();
+                    );
+                    let (result, ()) = tokio::join!(scoped, change);
+                    let (d, manifest) = result.unwrap();
                     assert_eq!(manifest.unwrap().variants.len(), expected.len());
                     assert_eq!(d.accepted.len(), ready.len());
                 } else {
@@ -297,7 +343,9 @@ async fn loopback_channel_signature_and_latency() {
         assert_eq!(times.len(), ready.len());
         for (channel, t) in times {
             let us = (t - start).num_microseconds().unwrap();
-            let mode = if expired {
+            let mode = if toggle {
+                "changed_policy"
+            } else if expired {
                 "expired"
             } else if slow {
                 "delayed"

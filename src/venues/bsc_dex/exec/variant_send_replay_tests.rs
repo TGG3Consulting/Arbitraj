@@ -12,6 +12,7 @@ use crate::venues::bsc_dex::{
     },
     wallet::nonce::Nonces,
 };
+use alloy_primitives::B256;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone)]
@@ -19,6 +20,7 @@ struct Node {
     executor: Address,
     wallet: Address,
     nonce: Arc<AtomicU64>,
+    blox: Value,
     methods: Arc<Mutex<Vec<String>>>,
 }
 async fn rpc(State(n): State<Node>, Json(r): Json<Value>) -> Json<Value> {
@@ -27,6 +29,7 @@ async fn rpc(State(n): State<Node>, Json(r): Json<Value>) -> Json<Value> {
     let p = &r["params"][0];
     let result = match method {
         "eth_chainId" => json!("0x38"),
+        "eth_blockNumber" => json!("0x82b130d"),
         "eth_gasPrice" => json!("0x3b9aca00"),
         // Successful chain simulation in raw_rpc.json, case A.
         "eth_estimateGas" => json!("0x2b7e6"),
@@ -38,13 +41,37 @@ async fn rpc(State(n): State<Node>, Json(r): Json<Value>) -> Json<Value> {
                 json!(code::runtime_of(Version::V6).unwrap())
             } else if target == n.executor.create(1) {
                 json!(code::engine_v6().unwrap())
+            } else if n.blox["address"]
+                .as_str()
+                .unwrap()
+                .parse::<Address>()
+                .unwrap()
+                == target
+            {
+                n.blox["code"].clone()
+            } else if n.blox["implementation"]["address"]
+                .as_str()
+                .unwrap()
+                .parse::<Address>()
+                .unwrap()
+                == target
+            {
+                n.blox["implementation"]["code"].clone()
             } else {
                 json!("0x")
             }
         }
         "eth_getStorageAt" => {
             let slot: B256 = serde_json::from_value(r["params"][1].clone()).unwrap();
-            let a = if slot == B256::from(U256::from(2)) {
+            let a = if Some(r["params"][0].as_str().unwrap().to_lowercase())
+                == n.blox["address"].as_str().map(str::to_lowercase)
+            {
+                n.blox["implementation"]["address"]
+                    .as_str()
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            } else if slot == B256::from(U256::from(2)) {
                 n.executor.create(1)
             } else if slot == code::owner_slot().unwrap() {
                 n.wallet
@@ -81,6 +108,15 @@ async fn final_admission_to_channel_post() {
         .unwrap();
     let node = Node {
         executor,
+        blox: serde_json::from_slice::<Value>(
+            &std::fs::read(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("contracts/evmtest/fixtures/bsc-tip-recipients.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap()["providers"]["bloxroute_cloud"]
+            .clone(),
         wallet: key.address(),
         nonce: Arc::new(AtomicU64::new(1000)),
         methods: Default::default(),
@@ -182,6 +218,7 @@ async fn final_admission_to_channel_post() {
             profit_usdt: Decimal::from(15),
             min_usdt: Decimal::ONE,
             planned_gross: None,
+            rate_capacity_usdt: None,
             native_usdt: Some(Decimal::from(600)),
             expires: Instant::now() + Duration::from_secs(30),
         };

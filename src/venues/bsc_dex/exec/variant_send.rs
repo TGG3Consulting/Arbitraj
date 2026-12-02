@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use alloy::signers::local::PrivateKeySigner;
 use alloy::sol;
 use alloy::sol_types::SolCall;
-use alloy_primitives::{Address, B256, Bytes, TxKind, U256};
+use alloy_primitives::{Address, Bytes, TxKind, U256};
 
 use super::super::{
     ctx::Ctx,
@@ -29,6 +29,7 @@ pub(super) struct Plan {
     payments: BTreeMap<&'static str, Payment>,
     pub extra_wei: U256,
     expires: std::time::Instant,
+    policies: BTreeMap<&'static str, std::sync::Arc<crate::settings::tip_matrix::Matrix>>,
     #[cfg(test)]
     slow: Option<&'static str>,
 }
@@ -51,15 +52,22 @@ impl Plan {
             return None;
         };
         let mut payments = BTreeMap::new();
+        let mut policies = BTreeMap::new();
         let mut extra_wei = U256::ZERO;
         for channel in ready {
-            if !channel.ch.tips {
+            if !channel.ch.tips
+                || (channel.ch.bundle == Some(send::channel::Bundle::Bloxroute)
+                    && channel.method != crate::core::types::SendMethod::Bundle)
+            {
                 continue;
             }
             let scope = crate::settings::scope::Scope::Channel(channel.ch.id.into());
-            let Some((_, recipient)) = ctx.settings.channel_payment(&scope) else {
+            let Some((policy, recipient)) = ctx.settings.channel_payment(&scope) else {
                 continue;
             };
+            if !super::atomic_tip::destination(channel.ch.id, recipient) {
+                continue;
+            }
             let Some(extra) = super::atomic_tip::capability(ctx, to, data, recipient) else {
                 continue;
             };
@@ -76,6 +84,7 @@ impl Plan {
                 continue;
             };
             if cost <= spare && payment.recipient == recipient {
+                policies.insert(channel.ch.id, policy);
                 payments.insert(channel.ch.id, payment);
                 extra_wei = extra_wei.max(cost);
             }
@@ -83,6 +92,7 @@ impl Plan {
         (!payments.is_empty()).then_some(Self {
             executor,
             payments,
+            policies,
             extra_wei,
             expires: budget.expires,
             #[cfg(test)]
@@ -106,27 +116,8 @@ impl Plan {
         value: U256,
         data: &Bytes,
         price: TxPrice,
-        root: B256,
-        from: Address,
+        mut manifest: Manifest,
     ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
-        // Persist the recovery proof before the first POST, including a bare winner.
-        let mut manifest = match tip_variants::begin(ctx, root, from, nonce).await {
-            Ok(manifest) => manifest,
-            Err(e) if e.code == crate::gateway::errors::ErrorCode::NotConfigured => {
-                return send::dispatch(ctx, stats, ready, base, None, max_block, terms)
-                    .await
-                    .map(|d| (d, None));
-            }
-            // The ledger can contain an already registered competing trade. Sending even
-            // a bare swap with that nonce is unsafe until ownership has been established.
-            Err(e) => {
-                return Err(e.pending(crate::gateway::pending::PendingRef {
-                    venue_ref: Some(root.to_string()),
-                    nonce: Some(nonce),
-                    ..Default::default()
-                }));
-            }
-        };
         let pending = &manifest;
         let attempt = send::dispatch_variants(ctx, stats, ready, base, max_block, terms, |r| {
             let channel = r.ch.id;
@@ -177,7 +168,14 @@ impl Plan {
                     planned_cost_usdt: Some(p.max_cost_usdt),
                 };
                 tip_variants::append(ctx, pending, &record).await.ok()?;
-                (std::time::Instant::now() < self.expires).then_some((signed.raw, record))
+                if std::time::Instant::now() >= self.expires {
+                    return None;
+                }
+                let scope = crate::settings::scope::Scope::Channel(channel.into());
+                let (active, recipient) = ctx.settings.channel_payment(&scope)?;
+                (std::sync::Arc::ptr_eq(self.policies.get(channel)?, &active)
+                    && recipient == p.recipient)
+                    .then_some((signed.raw, record))
             }
         })
         .await;

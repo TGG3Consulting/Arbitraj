@@ -17,7 +17,7 @@ pub(in crate::core) fn returning(
     from: &VenueId,
     to: &VenueId,
     a: &Asset,
-) -> Option<(String, Decimal)> {
+) -> Option<String> {
     if to.0 != "mexc" {
         return None;
     }
@@ -29,7 +29,7 @@ pub(in crate::core) fn returning(
     let [.., sent, received] = own.transfers.as_slice() else {
         return None;
     };
-    previous_withdrawal(sent, received, from, to, a).then(|| (sent.venue_ref.clone(), sent.amount))
+    previous_withdrawal(sent, received, from, to, a).then(|| sent.venue_ref.clone())
 }
 
 fn previous_withdrawal(
@@ -59,7 +59,6 @@ pub(in crate::core) async fn before_return(
     to: &VenueId,
     a: &Asset,
     withdrawal: &str,
-    debit: Decimal,
 ) -> Result<Snap, String> {
     use crate::settings::read::At;
     use std::time::Duration;
@@ -84,10 +83,6 @@ pub(in crate::core) async fn before_return(
     let mark = owner();
     let begin = tokio::time::Instant::now();
     let mut reported = false;
-    let mut lock = ReturnLock {
-        debit,
-        observed: false,
-    };
     loop {
         let observed = Box::pin(read(core, deal, to, a)).await;
         if owner() != mark || mark.is_none() {
@@ -95,7 +90,7 @@ pub(in crate::core) async fn before_return(
                 "{deal}: состояние сделки изменилось до отправки возврата"
             ));
         }
-        if let Some(outsiders) = lock.snapshot(observed) {
+        if let Some(outsiders) = clean_snapshot(observed) {
             let key = NEXT.fetch_add(1, Ordering::Relaxed);
             READS
                 .lock()
@@ -130,20 +125,11 @@ pub(in crate::core) async fn before_return(
     }
 }
 
-/// При первом снимке мелкая чужая блокировка безопасно остаётся в outsider.
-/// Как только наблюдалась возможная блокировка исходного дебета, частичное
-/// снятие не доказывает, кому принадлежит остаток. Ждём чистого снимка.
-struct ReturnLock {
-    debit: Decimal,
-    observed: bool,
-}
-
-impl ReturnLock {
-    fn snapshot(&mut self, snapshot: Option<(Decimal, Decimal)>) -> Option<Decimal> {
-        let (outsiders, locked) = snapshot?;
-        self.observed |= locked >= self.debit;
-        (!self.observed || locked.is_zero()).then_some(outsiders)
-    }
+/// При любом положительном locked по общему балансу принадлежность остатка
+/// не установлена, в том числе при первом снимке после перезапуска.
+fn clean_snapshot(snapshot: Option<(Decimal, Decimal)>) -> Option<Decimal> {
+    let (outsiders, locked) = snapshot?;
+    locked.is_zero().then_some(outsiders)
 }
 
 #[cfg(test)]
@@ -159,7 +145,7 @@ mod tests {
         ))
         .unwrap();
         let rows = journal.as_array().unwrap();
-        let held = Decimal::new(2357917, 2); // Из строки /api/v3/account в разборе владельца.
+        let held = Decimal::new(2357917, 2); // Значение REST передано владельцем. Само тело REST в архиве отсутствует.
         let credit: Decimal = rows.iter().find(|r| r["id"] == 18752483).unwrap()["message"]
             .as_str()
             .unwrap()
@@ -170,19 +156,15 @@ mod tests {
             .unwrap();
         let old = credit_base::outsider_of(held, &Others::default(), Decimal::ZERO).unwrap();
         assert!((credit - old).max(Decimal::ZERO).is_zero());
-        let mut lock = ReturnLock {
-            debit: held,
-            observed: false,
-        };
-        assert_eq!(lock.snapshot(Some((old, held))), None);
-        assert_eq!(lock.snapshot(None), None);
-        assert_eq!(lock.snapshot(Some((Decimal::ONE, Decimal::ONE))), None);
+        assert_eq!(clean_snapshot(Some((old, held))), None);
+        assert_eq!(clean_snapshot(None), None);
+        assert_eq!(clean_snapshot(Some((Decimal::ONE, Decimal::ONE))), None);
         // Посторонний остаток после снятия блокировки не передаётся сделке.
         for foreign in [Decimal::ZERO, Decimal::ONE] {
             let pending = credit_split::Pending {
                 id: "20261130155314560INX".into(),
                 record: credit,
-                outsider: lock.snapshot(Some((foreign, Decimal::ZERO))),
+                outsider: clean_snapshot(Some((foreign, Decimal::ZERO))),
                 seen: None,
             };
             let split = credit_split::split(&credit_split::Input {

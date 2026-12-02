@@ -155,3 +155,7 @@ mod tests {
         assert_ne!(changed, route);
     }
 }
+
+#[cfg(test)]
+#[path = "recovery_route_network_tests.rs"]
+mod networks;

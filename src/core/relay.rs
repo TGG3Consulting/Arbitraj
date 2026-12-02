@@ -66,7 +66,7 @@ pub fn targets_why(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
     targets_for(core, deal, deal.held_asset())
 }
 
-fn targets_for(
+pub(super) fn targets_for(
     core: &Core,
     deal: &Deal,
     asset: &crate::core::types::Asset,
@@ -554,7 +554,17 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     // биржи-отправителя (живой случай JCT: +18 с). На биржу — как раньше (send_trade без DEX = send).
     let mut gas = Vec::new();
     let res = match &deal.relay_route {
-        Some(r) => super::transfers::send_route(core, &deal.id, r, deal.qty, &mut gas).await,
+        Some(r) => {
+            super::transfers::send_route(
+                core,
+                &deal.id,
+                r,
+                super::recovery_route::Policy::Automatic,
+                deal.qty,
+                &mut gas,
+            )
+            .await
+        }
         None => {
             super::transfers::send_trade(core, &deal.id, (&from, &to), &a, deal.qty, &mut gas).await
         }

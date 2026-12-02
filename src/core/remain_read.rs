@@ -174,7 +174,7 @@ pub(super) async fn fact_parts(
     deal: &Deal,
     v: &VenueId,
 ) -> Result<(Decimal, Decimal), (String, Option<Box<GatewayError>>)> {
-    let a = deal.held_asset();
+    let a = deal.asset_at(v);
     let gw = super::dex_account::venue_of(core, deal, v)
         .await
         .map_err(|e| (e, None))?;

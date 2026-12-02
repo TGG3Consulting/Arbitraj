@@ -198,7 +198,17 @@ pub(super) async fn relay_to(core: &Core, mut deal: Deal, to: VenueId, sell_here
     let price = deal.buy.as_ref().map(|b| b.avg_price).unwrap_or_default();
     let mut gas = Vec::new();
     let res = match &deal.relay_route {
-        Some(r) => super::transfers::send_route(core, &deal.id, r, deal.qty, &mut gas).await,
+        Some(r) => {
+            super::transfers::send_route(
+                core,
+                &deal.id,
+                r,
+                super::recovery_route::Policy::Manual,
+                deal.qty,
+                &mut gas,
+            )
+            .await
+        }
         None => {
             super::transfers::send_trade(core, &deal.id, (&from, &to), &a, deal.qty, &mut gas).await
         }

@@ -20,6 +20,22 @@ pub struct Route {
     pub wallet: Option<DexAccountId>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Policy {
+    Manual,
+    Automatic,
+}
+
+impl Policy {
+    pub(super) fn allows(self, core: &Core, deal: &Deal, route: &Route) -> bool {
+        let (targets, _) = match self {
+            Self::Manual => super::manual_relay_targets::targets_for(core, deal, &route.asset),
+            Self::Automatic => super::relay::targets_for(core, deal, &route.asset),
+        };
+        targets.contains(&route.to) && super::registry_sync::enabled(core, &route.to)
+    }
+}
+
 impl Route {
     pub(super) fn resolve(
         core: &Core,

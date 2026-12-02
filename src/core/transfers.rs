@@ -164,6 +164,7 @@ pub(super) async fn send_route(
     core: &Core,
     deal: &str,
     route: &super::recovery_route::Route,
+    policy: super::recovery_route::Policy,
     qty: Decimal,
     gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer, Option<String>), OpError> {
@@ -178,7 +179,7 @@ pub(super) async fn send_route(
         true,
         gas,
         None,
-        Some(route),
+        Some((route, policy)),
     ))
     .await
 }
@@ -384,7 +385,7 @@ async fn go(
     chain: bool,
     gas: &mut Vec<Wasted>,
     settlement: Option<&super::settlement_market::Market>,
-    confirmed: Option<&super::recovery_route::Route>,
+    confirmed: Option<(&super::recovery_route::Route, super::recovery_route::Policy)>,
 ) -> Result<(Transfer, Transfer, Option<String>), OpError> {
     let deps = &core.inner.deps;
     // Решение 413 (t198, ревью С1): посторонние монеты на бирже-получателе (credit_base.rs) — чтение параллельно
@@ -533,12 +534,15 @@ async fn go(
             base =
                 Some(Box::pin(super::credit_base::before_return(core, deal, to, asset, id)).await?);
         }
-        if let Some(route) = confirmed {
+        if let Some((route, policy)) = confirmed {
             let current = super::engine::lk(&core.inner.deals)
                 .get(deal)
                 .cloned()
                 .ok_or_else(|| OpError::from("Сделка перегона не найдена".to_string()))?;
-            if current.relay_route.as_deref() != Some(route)
+            if current.step != super::deal::Step::Transfer
+                || current.transit_to.as_ref() != Some(to)
+                || !policy.allows(core, &current, route)
+                || current.relay_route.as_deref() != Some(route)
                 || !super::recovery_route::assets(core, &current).contains(asset)
                 || &super::recovery_route::Route::resolve(core, &current, to, asset)? != route
                 || route.source_network != req.network

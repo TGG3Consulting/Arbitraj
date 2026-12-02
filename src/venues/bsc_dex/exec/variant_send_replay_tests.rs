@@ -15,13 +15,15 @@ use crate::venues::bsc_dex::{
 use alloy_primitives::B256;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+type RpcObservation = (String, chrono::DateTime<Utc>);
+
 #[derive(Clone)]
 struct Node {
     executor: Address,
     wallet: Address,
     nonce: Arc<AtomicU64>,
     blox: Value,
-    methods: Arc<Mutex<Vec<(String, chrono::DateTime<Utc>)>>>,
+    methods: Arc<Mutex<Vec<RpcObservation>>>,
     bare_channel: Received,
 }
 async fn rpc(State(n): State<Node>, Json(r): Json<Value>) -> Json<Value> {

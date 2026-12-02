@@ -43,6 +43,9 @@ pub async fn attempt(
         .get(deal)
         .cloned()
         .ok_or_else(|| OpError::from(format!("сделки {deal} нет в учёте")))?;
+    if let Some(result) = super::usdt_return_circle::prior(core, deal, (from, to)).await? {
+        return Ok((cap, result));
+    }
     // Решение 249, дополнение 10.11 (п. 4): правило перепроверяется на каждой попытке — запрещённое не отправляется.
     if let Some(w) = super::usdt_return_deal::return_block(core, &d, from, to) {
         return Err(OpError::from(format!("{RULE}{w}")));

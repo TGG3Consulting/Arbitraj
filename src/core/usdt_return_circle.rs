@@ -37,6 +37,41 @@ pub fn applies(core: &Core, from: &VenueId, to: &VenueId) -> bool {
         && Market::new(core, from, to).is_ok()
 }
 
+/// Известный исход части проверяется до выбора нового маршрута, даже когда после перезапуска рынок ещё не загружен.
+pub(super) async fn prior(
+    core: &Core,
+    deal: &str,
+    (from, to): (&VenueId, &VenueId),
+) -> Result<Option<Relayed>, OpError> {
+    // После восстановления устаревшего общего снимка сначала сверить независимый итог этой части.
+    if let Some(row) =
+        super::settlement_part_checkpoint::get(&core.inner.deps.db, deal, from).await?
+    {
+        if row.pm.to != *to {
+            return Err(OpError::from(
+                "Площадка назначения изменилась после ручной конверсии".to_owned(),
+            ));
+        }
+        if let Some(live) = super::engine::lk(&core.inner.deals).get_mut(deal) {
+            row.apply(live);
+        }
+        if row.state.finished() {
+            return Ok(Some(Relayed {
+                sent: row.pm.sent,
+                credited: row.pm.credited,
+                fee_usd: row.pm.fee_usd,
+                fee_note: None,
+            }));
+        }
+        return Err(OpError::from(format!(
+            "{}: сохранён результат попытки {}, требуется ручное решение",
+            super::settlement_convert_part::PREFIX,
+            row.pm.miss.market_n
+        )));
+    }
+    Ok(None)
+}
+
 /// Что делает: вернуть `amount` (монета `from`) сделки `deal` на биржу `to` путём круга. Принимает: ядро, сделку,
 /// откуда, куда, кошелёк (None — кошелёк сделки), сумму. Возвращает: Relayed (ушло — в USDT учёта). Ошибки: рынок
 /// круга не собран, нет кошелька, путь не дошёл до конверсии (причина пути), нет курса для оценки ушедшего.
@@ -47,32 +82,6 @@ pub async fn relay(
     acc: Option<&DexAccountId>,
     amount: Decimal,
 ) -> Result<Relayed, OpError> {
-    // После восстановления устаревшего общего снимка сначала сверить независимый итог этой части.
-    if let Some(row) =
-        super::settlement_part_checkpoint::get(&core.inner.deps.db, &deal.id, from).await?
-    {
-        if row.pm.to != *to {
-            return Err(OpError::from(
-                "Площадка назначения изменилась после ручной конверсии".to_owned(),
-            ));
-        }
-        if let Some(live) = super::engine::lk(&core.inner.deals).get_mut(&deal.id) {
-            row.apply(live);
-        }
-        if row.state.finished() {
-            return Ok(Relayed {
-                sent: row.pm.sent,
-                credited: row.pm.credited,
-                fee_usd: row.pm.fee_usd,
-                fee_note: None,
-            });
-        }
-        return Err(OpError::from(format!(
-            "{}: сохранён результат попытки {}, требуется ручное решение",
-            super::settlement_convert_part::PREFIX,
-            row.pm.miss.market_n
-        )));
-    }
     let m = Market::new(core, from, to)?;
     m.accounting()?;
     let wallet = acc
@@ -219,6 +228,9 @@ pub async fn relay_for(
     acc: Option<&DexAccountId>,
     amount: Decimal,
 ) -> Result<Relayed, OpError> {
+    if let Some(result) = prior(core, deal, way).await? {
+        return Ok(result);
+    }
     let d = super::engine::lk(&core.inner.deals)
         .get(deal)
         .cloned()

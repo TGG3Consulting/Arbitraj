@@ -268,7 +268,7 @@ async fn part_checkpoint_survives_stale_sibling_save_and_restart() {
 
 #[tokio::test]
 async fn broken_manual_checkpoint_blocks_only_its_part_and_keeps_other_deals_loaded() {
-    let (core, id) = closed(true).await;
+    let (core, id) = Box::pin(closed(true)).await;
     let p = mandate();
     let second = super::settlement_close_tests::open(&core, &p);
     super::persist::save_deal(&core.inner.deps.db, &second)
@@ -290,12 +290,12 @@ async fn broken_manual_checkpoint_blocks_only_its_part_and_keeps_other_deals_loa
         .await
         .unwrap_err();
     assert!(format!("{why:?}").contains("Повреждена запись"));
-    let relay = Box::pin(super::usdt_return_circle::relay(
+    let relay = Box::pin(super::usdt_return_attempt::attempt(
         &core,
-        &d,
-        (&p.market.dex, &p.market.cex),
-        None,
+        &id,
         dec("21"),
+        (&p.market.dex, &p.market.cex),
+        "retry",
     ))
     .await;
     assert!(matches!(relay,Err(e) if e.message.contains("Повреждена запись")));

@@ -38,6 +38,16 @@ pub struct TradeProof {
 
 tokio::task_local! { static TRADE: TradeProof; }
 
+pub fn trade_bound(ctx: &super::super::ctx::Ctx, wallet: Address) -> bool {
+    TRADE
+        .try_with(|p| {
+            p.parse.wallet == Some(wallet)
+                && p.request.venue.0 == ctx.place.id
+                && !p.request.deal_id.is_empty()
+        })
+        .unwrap_or(false)
+}
+
 pub async fn with_trade<T>(
     req: &TradeRequest,
     sc: &SwapCtx,

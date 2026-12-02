@@ -322,7 +322,7 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     let budget=ProfitBudget{profit_usdt:Decimal::new(10,0),min_usdt:Decimal::ONE,native_usdt:None,
                           expires: std::time::Instant::now()+std::time::Duration::from_secs(10)};
     let m=tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,root,WALLET,41))).await.unwrap();
-    let mut variant=Variant{hash,channel:"first".into(),executor,payee,value:U256::from(123u64)};
+    let mut variant=Variant{hash,channel:"first".into(),executor,payee,value:U256::from(123u64),planned_cost_usdt:None};
     tip_variants::append(&ctx,&m,&variant).await.unwrap();
     variant.channel="second".into();
     tip_variants::append(&ctx,&m,&variant).await.unwrap();

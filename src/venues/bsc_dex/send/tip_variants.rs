@@ -19,6 +19,10 @@ pub struct Variant {
     pub executor: Address,
     pub payee: Address,
     pub value: U256,
+    /// Upper bound from the admission of this replacement, including its extra gas.
+    /// Historical manifests can contain only the signed native value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub planned_cost_usdt: Option<rust_decimal::Decimal>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

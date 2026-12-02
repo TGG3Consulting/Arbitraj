@@ -160,9 +160,10 @@ impl Plan {
                         executor,
                         payee: p.recipient,
                         value: p.amount_wei,
+                        planned_cost_usdt: Some(p.max_cost_usdt),
                     };
                     tip_variants::append(ctx, pending, &record).await.ok()?;
-                    Some((signed.raw, record))
+                    (std::time::Instant::now() < self.expires).then_some((signed.raw, record))
                 }
             })
             .await?;

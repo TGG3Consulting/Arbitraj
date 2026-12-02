@@ -44,6 +44,27 @@ fn decode(data: String) -> rusqlite::Result<Manifest> {
 }
 
 pub async fn begin(ctx: &Ctx, root: B256, wallet: Address, nonce: u64) -> GatewayResult<Manifest> {
+    prepare(ctx, root, wallet, nonce, None).await
+}
+
+/// Register the wallet queue and all identifying data in one ledger commit before any POST.
+pub async fn begin_reserved(
+    ctx: &Ctx,
+    root: B256,
+    wallet: Address,
+    nonce: u64,
+) -> GatewayResult<Manifest> {
+    let queue = ctx.wallet()?.queue_key;
+    prepare(ctx, root, wallet, nonce, Some(queue)).await
+}
+
+async fn prepare(
+    ctx: &Ctx,
+    root: B256,
+    wallet: Address,
+    nonce: u64,
+    queue: Option<String>,
+) -> GatewayResult<Manifest> {
     let chain_id = ctx
         .chain_id()
         .ok_or_else(|| ctx.err(ErrorCode::NotConfigured, "missing chain id"))?;
@@ -83,7 +104,10 @@ pub async fn begin(ctx: &Ctx, root: B256, wallet: Address, nonce: u64) -> Gatewa
                 c,
                 &id,
                 &owner,
-                Manifest::empty(root, wallet, nonce, chain_id),
+                Manifest {
+                    queue_key: queue,
+                    ..Manifest::empty(root, wallet, nonce, chain_id)
+                },
                 proof_body,
             )
         })
@@ -137,6 +161,11 @@ fn claim_swap(
     }
     if let Some(prior) = body(&tx, OWNER, owner)? {
         return Ok(Claim::Other(prior));
+    }
+    if let Some(queue) = m.queue_key.as_deref() {
+        if let Some(prior) = super::queue::reserve(&tx, queue, m.root, m.nonce)? {
+            return Ok(Claim::Other(prior));
+        }
     }
     write(&tx, KIND, id, encode(&m)?)?;
     write(&tx, PROOF, id, proof)?;
@@ -263,6 +292,9 @@ pub async fn release_unsent(ctx: &Ctx, m: &Manifest) -> GatewayResult<()> {
         let tx=c.transaction()?;
         if tx.execute("DELETE FROM core_state WHERE kind=?1 AND id=?2 AND body=?3",params![OWNER,owner,claim])?!=0 {
             let prior=decode(body(&tx,KIND,&id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?)?;
+            if let Some(queue)=prior.queue_key.as_deref() {
+                super::queue::release(&tx,queue,prior.root,prior.nonce)?;
+            }
             for hash in prior.hashes() {
                 let alias=id.rsplit_once('/').ok_or(rusqlite::Error::InvalidQuery)?.0;
                 tx.execute("DELETE FROM core_state WHERE kind=?1 AND id=?2 AND body=?3",params![ALIAS,format!("{alias}/{hash:#x}"),id])?;

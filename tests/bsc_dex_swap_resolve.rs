@@ -313,6 +313,8 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     let ctx=ctx("channel-variants").await;
     ctx.settings.set("dex.evm_chain_id",arb::settings::scope::Scope::Venue("bsc_dex".into()),
                      Some(json!(56)),"test").await.unwrap();
+    let account=ctx.settings.accounts().add("w99","test","wallet.w99.key","bsc_dex:w99","test").await.unwrap();
+    let ctx=ctx.with_account(&account.id);
     let root=B256::repeat_byte(1);
     let (hash,mut receipt)=receipt();
     let payee=Address::repeat_byte(4);
@@ -321,7 +323,11 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     let proof=SwapCtx::swap(WALLET,(COIN,COIN),(18,18),&[],Some(executor),None);
     let budget=ProfitBudget{profit_usdt:Decimal::new(10,0),min_usdt:Decimal::ONE,native_usdt:None,
                           expires: std::time::Instant::now()+std::time::Duration::from_secs(10)};
-    let m=tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,root,WALLET,41))).await.unwrap();
+    let m=tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin_reserved(&ctx,root,WALLET,41))).await.unwrap();
+    let queue_key=ctx.wallet().unwrap().queue_key;
+    let queue=|| arb::storage::wallet_queue::load(ctx.journal.db(),&queue_key);
+    let stored:arb::core::types::WalletQueueState=serde_json::from_str(&queue().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(stored, arb::core::types::WalletQueueState::Halted{nonce:Some(41),hash:Some(h),..} if h==root));
     let mut variant=Variant{hash,channel:"first".into(),executor,payee,value:U256::from(123u64),planned_cost_usdt:None};
     tip_variants::append(&ctx,&m,&variant).await.unwrap();
     variant.channel="second".into();
@@ -352,23 +358,24 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     m.apply(&receipt,&mut fact).unwrap();
     assert_eq!((fact.hash,fact.tip_bnb),(root,None));
     assert_eq!(tip_variants::owner_root(&ctx,WALLET,41).await.unwrap(),Some(root));
-    assert_eq!(tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,root,WALLET,41))).await.unwrap_err().code,ErrorCode::OutcomeUnknown);
+    assert_eq!(tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin_reserved(&ctx,root,WALLET,41))).await.unwrap_err().code,ErrorCode::OutcomeUnknown);
     let another_root=B256::repeat_byte(88);
-    let conflict=tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,another_root,WALLET,41))).await.unwrap_err();
+    let conflict=tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin_reserved(&ctx,another_root,WALLET,41))).await.unwrap_err();
     assert_eq!(conflict.code,ErrorCode::NonceConflict);
     let foreign_req=TradeRequest{deal_id:"other-deal".into(),..req.clone()};
-    let conflict=tip_budget::scope(Some(budget),tip_variants::with_trade(&foreign_req,&proof,tip_variants::begin(&ctx,root,WALLET,41))).await.unwrap_err();
+    let conflict=tip_budget::scope(Some(budget),tip_variants::with_trade(&foreign_req,&proof,tip_variants::begin_reserved(&ctx,root,WALLET,41))).await.unwrap_err();
     assert_eq!(conflict.code,ErrorCode::NonceConflict);
     tip_variants::release_unsent(&ctx,&m).await.unwrap();
-    let next=tip_budget::scope(Some(budget),tip_variants::with_trade(&foreign_req,&proof,tip_variants::begin(&ctx,another_root,WALLET,41))).await.unwrap();
+    assert_eq!(serde_json::from_str::<arb::core::types::WalletQueueState>(&queue().await.unwrap().unwrap()).unwrap(),arb::core::types::WalletQueueState::Free);
+    let next=tip_budget::scope(Some(budget),tip_variants::with_trade(&foreign_req,&proof,tip_variants::begin_reserved(&ctx,another_root,WALLET,41))).await.unwrap();
     tip_variants::release_unsent(&ctx,&m).await.unwrap();
-    assert_eq!(tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,root,WALLET,41))).await.unwrap_err().code,ErrorCode::NonceConflict);
+    assert_eq!(tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin_reserved(&ctx,root,WALLET,41))).await.unwrap_err().code,ErrorCode::NonceConflict);
     assert_eq!(next.root,another_root);
     tip_variants::release_unsent(&ctx,&next).await.unwrap();
-    let reused=tip_budget::scope(Some(budget),tip_variants::with_trade(&foreign_req,&proof,tip_variants::begin(&ctx,root,WALLET,41))).await.unwrap();
+    let reused=tip_budget::scope(Some(budget),tip_variants::with_trade(&foreign_req,&proof,tip_variants::begin_reserved(&ctx,root,WALLET,41))).await.unwrap();
     assert!(reused.generation>m.generation);
     tip_variants::release_unsent(&ctx,&m).await.unwrap();
-    assert!(tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin(&ctx,another_root,WALLET,41))).await.is_err());
+    assert!(tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin_reserved(&ctx,another_root,WALLET,41))).await.is_err());
     let foreign=Variant{payee:Address::ZERO,..variant};
     assert!(tip_variants::append(&ctx,&m,&foreign).await.is_err());
 }

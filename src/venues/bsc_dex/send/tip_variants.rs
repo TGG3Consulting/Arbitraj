@@ -8,9 +8,10 @@ use super::receipt::Receipt;
 use crate::core::types::{ChainTx, TradeRequest};
 
 mod cancellation;
+mod queue;
 mod store;
 pub use cancellation::{before_cancel, cancels};
-pub use store::{append, begin, load, owner_root, proof, release_unsent};
+pub use store::{append, begin, begin_reserved, load, owner_root, proof, release_unsent};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Variant {
@@ -33,6 +34,8 @@ pub struct Manifest {
     pub chain_id: u64,
     #[serde(default)]
     pub generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue_key: Option<String>,
     pub variants: Vec<Variant>,
 }
 
@@ -82,6 +85,7 @@ impl Manifest {
             nonce,
             chain_id,
             generation: 0,
+            queue_key: None,
             variants: Vec::new(),
         }
     }

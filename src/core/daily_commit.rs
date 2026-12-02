@@ -134,6 +134,7 @@ pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip
         book.draw_seen_limit = r.draw_seen_limit.clone();
     }
     let outbox = book.channel_outbox.take();
+    let persisted_receipts = !book.channel_cost_entries.is_empty();
     let body = serde_json::to_string(&book).unwrap_or_default();
     let day = date.to_string();
     // Будущее записи — в куче (Box::pin): будущее закрытия сделки не растёт на его размер.
@@ -145,6 +146,11 @@ pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip
                 params![day, body, Utc::now().to_rfc3339()],
             )?;
             if let Some(id)=outbox {tx.execute("DELETE FROM core_state WHERE kind='channel_cost_day_pending' AND id=?1",[id])?;}
+            else if persisted_receipts {
+                // A prior disk failure can leave its receipt applied in memory. This snapshot
+                // persists that same daily amount, so acknowledge its exact receipt atomically.
+                tx.execute("DELETE FROM core_state WHERE kind='channel_cost_day_pending' AND id IN (SELECT key FROM json_each(?1,'$.channel_cost_entries'))",[&body])?;
+            }
             tx.commit()
         }))
         .await;

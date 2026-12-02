@@ -112,7 +112,9 @@ fn apply(c: &mut rusqlite::Connection, key: &str) -> rusqlite::Result<Option<Dea
             d.id
         ],
     )?;
-    tx.execute("INSERT INTO core_state (kind,id,body,updated_at) VALUES('channel_cost_day_pending',?1,?2,?3) ON CONFLICT(kind,id) DO NOTHING",params![key,encode(&p)?,chrono::Utc::now().to_rfc3339()])?;
+    if p.booked_day {
+        tx.execute("INSERT INTO core_state (kind,id,body,updated_at) VALUES('channel_cost_day_pending',?1,?2,?3) ON CONFLICT(kind,id) DO NOTHING",params![key,encode(&p)?,chrono::Utc::now().to_rfc3339()])?;
+    }
     tx.execute(
         "DELETE FROM core_state WHERE kind=?1 AND id=?2",
         params![PENDING, key],
@@ -151,6 +153,12 @@ pub(in crate::core) fn start(core: &Core) {
                     let full = rows.len() == 32;
                     for (id, charge) in rows {
                         cursor = id.clone();
+                        if !lk(&core.inner.deals)
+                            .get(&charge.deal)
+                            .is_some_and(super::terminal)
+                        {
+                            continue;
+                        }
                         if charge.separate
                             && charge.rate.is_zero()
                             && !pin_rate(&core, &id, &charge).await

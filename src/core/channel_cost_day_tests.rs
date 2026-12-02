@@ -44,6 +44,7 @@ fn receipt(d: &Deal) -> Posting {
         baseline: None,
         provisional: None,
         day: chrono::Utc::now().date_naive(),
+        booked_day: true,
     }
 }
 #[tokio::test]
@@ -74,6 +75,13 @@ async fn another_trade_and_late_receipt_keep_both_totals_in_both_orders() {
         assert_eq!(lk(&core.inner.risk).day.final_usd, Decimal::from(9));
         post(&core, "receipt".into(), receipt(&d)).await;
         assert_eq!(lk(&core.inner.risk).day.final_usd, Decimal::from(9));
+        // Simulate a failed ledger save after the first in-memory daily posting. The
+        // next unrelated successful daily snapshot includes that receipt and acknowledges it.
+        core.inner.deps.db.ledger().write(|db|db.execute("INSERT OR REPLACE INTO core_state (kind,id,body,updated_at) VALUES('channel_cost_day_pending','receipt','{}','now')",[]).map(|_|())).await.unwrap();
+        let mut next = card("next");
+        daily::settle(&core, &mut next, Decimal::ZERO).await;
+        let waiting=core.inner.deps.db.ledger().read(|db|db.query_row("SELECT COUNT(*) FROM core_state WHERE kind='channel_cost_day_pending' AND id='receipt'",[],|r|r.get::<_,i64>(0))).await.unwrap();
+        assert_eq!(waiting, 0);
         let stored = core
             .inner
             .deps

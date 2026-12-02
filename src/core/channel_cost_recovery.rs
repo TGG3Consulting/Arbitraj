@@ -40,6 +40,8 @@ pub struct Posting {
     pub provisional: Option<Decimal>,
     pub baseline: Option<Decimal>,
     pub day: chrono::NaiveDate,
+    #[serde(default)]
+    pub booked_day: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -111,17 +113,19 @@ fn spend(d: &mut Deal, p: &Posting) {
     {
         d.provisional_usd = Some(t);
     }
-    super::deal_book::day(
-        d,
-        p.day,
-        if p.provisional.is_some() {
-            super::deal_book::DayPart::Estimate
-        } else {
-            super::deal_book::DayPart::Fact
-        },
-        -(p.gas_usdt + p.tip_usdt),
-        "подтверждённая квитанция газа и чаевых",
-    );
+    if p.booked_day {
+        super::deal_book::day(
+            d,
+            p.day,
+            if p.provisional.is_some() {
+                super::deal_book::DayPart::Estimate
+            } else {
+                super::deal_book::DayPart::Fact
+            },
+            -(p.gas_usdt + p.tip_usdt),
+            "подтверждённая квитанция газа и чаевых",
+        );
+    }
     d.channel_costs
         .get_or_insert_with(Default::default)
         .recovered
@@ -141,6 +145,7 @@ pub(super) fn merge(incoming: &mut Deal, prev: &Deal) -> bool {
             && let Some(mut delta) = remaining(incoming, &p.receipt)
         {
             delta.day = p.day;
+            delta.booked_day = p.booked_day;
             spend(incoming, &delta);
             changed = true;
         }
@@ -148,16 +153,16 @@ pub(super) fn merge(incoming: &mut Deal, prev: &Deal) -> bool {
     changed
 }
 
-fn interrupted(d: &Deal) -> bool {
-    d.step == Step::Halted
-        && d.timeline
-            .iter()
-            .any(|(_, s)| s.starts_with(super::ledger_load::INTERRUPTED))
+pub(super) fn terminal(d: &Deal) -> bool {
+    matches!(
+        d.step,
+        Step::Closed | Step::Halted | Step::TakenOver | Step::WaitingHuman
+    )
 }
 
 /// A primary outcome already accounted through trade_ops/fills always wins. Only independently proved costs are posted.
 fn posting(d: &mut Deal, c: &Charge) -> Option<Posting> {
-    if !interrupted(d) && d.step != Step::Closed {
+    if !terminal(d) {
         return None;
     }
     if c.deal != d.id
@@ -200,6 +205,7 @@ fn remaining(d: &Deal, c: &Charge) -> Option<Posting> {
         tip_usdt: tip,
         receipt: c.clone(),
         day: chrono::Utc::now().date_naive(),
+        booked_day: d.result_usd.is_some() || d.provisional_usd.is_some(),
         baseline,
         provisional: baseline.and_then(|v| v.checked_sub(gas + tip)),
     };

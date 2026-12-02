@@ -188,3 +188,26 @@ async fn recorded_fixed_transfer_reuses_the_price_of_the_exact_tip_receipt() {
             .is_none()
     );
 }
+
+#[test]
+fn paused_open_position_carries_costs_into_its_later_result_without_a_closed_day_adjustment() {
+    let (mut c, mut d, charge) = fixture();
+    d.step = Step::WaitingHuman;
+    d.result_usd = None;
+    d.provisional_usd = None;
+    put(&c, ledger::KIND, &d.id, encode(&d).unwrap());
+    put(&c, PENDING, "receipt", encode(&charge).unwrap());
+    let fixed = apply(&mut c, "receipt").unwrap().unwrap();
+    assert_eq!(fixed.spent, Decimal::from(9));
+    assert_eq!(fixed.result_usd, None);
+    assert!(fixed.day_book.is_empty());
+    assert_eq!(
+        c.query_row(
+            "SELECT COUNT(*) FROM core_state WHERE kind='channel_cost_day_pending'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+}

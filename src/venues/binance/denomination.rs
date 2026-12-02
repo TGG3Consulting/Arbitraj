@@ -76,7 +76,9 @@ impl Units {
                 row.ratio = Some(*ratio);
             }
         }
-        previous.clear();
+        previous.retain(|(network, ticker, _, _)| {
+            self.0.get(network).and_then(|m| m.get(ticker)).and_then(Option::as_ref).is_none()
+        });
         for (network, entries) in &self.0 {
             for (ticker, row) in entries {
                 if let Some(row) = row

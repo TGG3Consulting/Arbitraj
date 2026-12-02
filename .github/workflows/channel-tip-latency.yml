@@ -13,15 +13,16 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RUST_MIN_STACK: '16777216'
-      CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       TIP_TIMING_ARTIFACT: ${{ github.workspace }}/channel-tip-latency.json
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
       - uses: Swatinem/rust-cache@v2
       - name: Measure both dispatch paths to the first transport POST on every selected channel
-        run: cargo test --locked --lib venues::bsc_dex::exec::variant_send::tests:: -- --test-threads=1
+        run: >-
+          cargo test --release --locked --lib venues::bsc_dex::exec::variant_send::tests:: -- --test-threads=1
       - uses: actions/upload-artifact@v4
         with:
           name: channel-tip-dispatch-latency

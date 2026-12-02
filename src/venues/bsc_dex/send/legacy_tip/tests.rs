@@ -47,15 +47,15 @@ fn recorded_bloxroute_transfer_survives_restart_and_posts_once() {
         std::process::id(),
         chrono::Utc::now().timestamp_nanos_opt().unwrap()
     ));
-    let c = rusqlite::Connection::open(&file).unwrap();
+    let mut c = rusqlite::Connection::open(&file).unwrap();
     c.execute_batch("CREATE TABLE core_state(kind TEXT,id TEXT,body TEXT,updated_at TEXT,PRIMARY KEY(kind,id));").unwrap();
-    register(&c, &i).unwrap();
+    register(&mut c, &i).unwrap();
     drop(c);
     let mut c = rusqlite::Connection::open(&file).unwrap();
     publish(&mut c, &i, &f).unwrap();
     publish(&mut c, &i, &f).unwrap();
-    register(&c, &i).unwrap();
-    assert!(register(&c, &other).is_err());
+    register(&mut c, &i).unwrap();
+    assert!(register(&mut c, &other).is_err());
     for (kind, count) in [(WAIT, 0), (PENDING, 1), (CONFIRMED, 1)] {
         assert_eq!(
             c.query_row(

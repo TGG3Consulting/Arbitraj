@@ -25,6 +25,7 @@ async fn settle(ctx: &Ctx, i: Intent) -> GatewayResult<()> {
 pub(crate) async fn run(ctx: Ctx) {
     let mut cursor = String::new();
     let mut changes = ctx.settings.subscribe();
+    let mut inserted = NEW_INTENT.subscribe();
     let mut last_error = None;
     loop {
         let Some(interval) = ctx.int("dex.quoter_check_s").ok().filter(|s| *s > 0) else {
@@ -50,6 +51,11 @@ pub(crate) async fn run(ctx: Ctx) {
                 rows.collect::<rusqlite::Result<Vec<_>>>()
             }).await;
             if let Ok(rows) = page {
+                if rows.is_empty() && cursor.is_empty() {
+                    // All settings combinations, including matrix-only, stay idle until a fixed intent exists.
+                    let _ = inserted.changed().await;
+                    continue;
+                }
                 let more = rows.len() == 32;
                 for (id, i) in rows {
                     cursor = id;

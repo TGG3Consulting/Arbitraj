@@ -18,6 +18,8 @@ use std::time::Duration;
 
 const CONFIRMED: &str = "fixed_channel_tip_confirmed";
 const WAIT: &str = "fixed_channel_tip_receipt";
+static NEW_INTENT: std::sync::LazyLock<tokio::sync::watch::Sender<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::watch::channel(()).0);
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 struct Link {
     deal: String,
@@ -68,7 +70,12 @@ fn decode<T: serde::de::DeserializeOwned>(s: &str) -> rusqlite::Result<T> {
 fn key(i: &Intent) -> String {
     format!("{}/{}/{:#x}", i.chain, i.link.venue.0, i.hash)
 }
-fn register(c: &rusqlite::Connection, i: &Intent) -> rusqlite::Result<()> {
+fn register(c: &mut rusqlite::Connection, i: &Intent) -> rusqlite::Result<()> {
+    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    register_in(&tx, i)?;
+    tx.commit()
+}
+fn register_in(c: &rusqlite::Connection, i: &Intent) -> rusqlite::Result<()> {
     let prior: Option<String> = c
         .query_row(
             "SELECT body FROM core_state WHERE kind=?1 AND id=?2",
@@ -134,7 +141,9 @@ pub(crate) async fn remember(
         .ledger()
         .write(move |c| register(c, &i))
         .await
-        .map_err(|e| db_err(ctx, e))
+        .map_err(|e| db_err(ctx, e))?;
+    NEW_INTENT.send_replace(());
+    Ok(())
 }
 
 #[derive(Deserialize)]

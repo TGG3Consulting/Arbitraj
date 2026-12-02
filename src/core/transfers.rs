@@ -530,12 +530,12 @@ async fn go(
     let mut receipt_state = None;
     let created = loop {
         attempt += 1;
-        // Решение 180: лимит выводов биржи-отправителя (withdraw_limit.rs; не задан — сразу, как раньше).
-        super::withdraw_limit::take(core, deal, from, &on_from.ticker).await;
         if let Some(id) = &previous {
             base =
                 Some(Box::pin(super::credit_base::before_return(core, deal, to, asset, id)).await?);
         }
+        // Решение 180: лимит выводов биржи-отправителя (withdraw_limit.rs; не задан — сразу, как раньше).
+        super::withdraw_limit::take(core, deal, from, &on_from.ticker).await;
         if let Some((route, policy)) = confirmed {
             let current = super::engine::lk(&core.inner.deals)
                 .get(deal)

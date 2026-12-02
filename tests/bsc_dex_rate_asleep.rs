@@ -42,6 +42,22 @@ async fn asleep_rate_pools_excluded_with_reason() {
     assert_eq!(both, a.max(b));
     assert_eq!(rate::to_usdt(ctx, reg, USDT, CAKE, amount).unwrap(), both);
 
+    // The most recently received pool must not renew an older winning quote.
+    assert_ne!(a, b);
+    let now = chrono::Utc::now();
+    let old = now - chrono::Duration::seconds(12);
+    let (winner, other) = if a > b {
+        (CAKE_USDT_PCS, CAKE_USDT_UNI)
+    } else {
+        (CAKE_USDT_UNI, CAKE_USDT_PCS)
+    };
+    reg.update(&PoolRef::Contract(winner), |e| e.pool.received_at = old);
+    reg.update(&PoolRef::Contract(other), |e| e.pool.received_at = now);
+    assert_eq!(
+        rate::to_usdt_observed(ctx, reg, USDT, CAKE, amount).unwrap(),
+        (both, Some(old)),
+    );
+
     // (2) Лучший спит — итог второго (и через реестр).
     let (best_ref, other) = if a >= b {
         (CAKE_USDT_PCS, b)

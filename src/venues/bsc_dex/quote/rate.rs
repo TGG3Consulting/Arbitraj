@@ -51,22 +51,36 @@ fn best(
     token_in: Address,
     amount: U256,
 ) -> GatewayResult<U256> {
-    if quote == usdt {
-        return Ok(amount);
-    }
-    // Решение 410 (t195): пулы пары без копии записей (Arc) — раньше by_pair копировал каждую запись (Pool, строки,
-    // состояние) на каждый пересчёт суммы; читается только состояние.
-    let direct=best_in(ctx,&reg.pair_arcs(quote,usdt),quote,token_in,amount);
-    let Some(w)=wrapped_bridge(ctx,usdt,quote) else{return direct;};
-    let first=bridge_pools(reg,token_in,w);
-    let target=if token_in==quote {usdt} else {quote};
-    let bridge=best_in(ctx,&first,w,token_in,amount).and_then(|mid|
-        best_in(ctx,&bridge_pools(reg,w,target),target,w,mid));
-    match (direct,bridge) {
-        (Ok(a),Ok(b))=>Ok(a.max(b)),
-        (Err(_),Ok(b))=>Ok(b),
-        (a,_)=>a
-    }
+    observed(ctx, reg, usdt, quote, token_in, amount, |_| ()).map(|r| r.0)
+}
+
+/// Amount and oldest observation on the rate's winning path. Cash itself needs no pool.
+pub fn to_usdt_observed(
+    ctx: &Ctx, reg: &Registry, cash: Address, token: Address, amount: U256,
+) -> GatewayResult<(U256, Option<chrono::DateTime<chrono::Utc>>)> {
+    observed(ctx, reg, cash, token, token, amount, |e| e.pool.received_at)
+}
+
+/// For a multi-hop rate carry the oldest observation on its winning path.
+/// Existing amount-only callers use a zero-sized witness.
+fn observed<W: Ord + Copy>(
+    ctx: &Ctx, reg: &Registry, cash: Address, quote: Address, token_in: Address,
+    amount: U256, witness: impl Fn(&Entry) -> W + Copy,
+) -> GatewayResult<(U256, Option<W>)> {
+    if quote == cash { return Ok((amount, None)); }
+    let direct = best_with(ctx, &reg.pair_arcs(quote, cash), quote, token_in, amount, witness);
+    let Some(w) = wrapped_bridge(ctx, cash, quote) else { return direct.map(|(v,t)| (v,Some(t))); };
+    let target = if token_in == quote { cash } else { quote };
+    let bridge = best_with(ctx, &bridge_pools(reg,token_in,w), w, token_in, amount, witness)
+        .and_then(|(mid, first)| {
+            let (out, second) = best_with(ctx, &bridge_pools(reg,w,target), target,w,mid,witness)?;
+            Ok((out, first.min(second)))
+        });
+    match (direct, bridge) {
+        (Ok(a), Ok(b)) => Ok(a.max(b)),
+        (Err(_), Ok(b)) => Ok(b),
+        (a, _) => a,
+    }.map(|(v,t)| (v,Some(t)))
 }
 
 /// Две разрешённые промежуточные валюты и отдельное разрешение искать их общую пару.
@@ -97,6 +111,13 @@ pub fn best_in<E: Borrow<Entry>>(
     token_in: Address,
     amount: U256,
 ) -> GatewayResult<U256> {
+    best_with(ctx, pools, quote, token_in, amount, |_| ()).map(|r| r.0)
+}
+
+fn best_with<E: Borrow<Entry>, W: Ord>(
+    ctx: &Ctx, pools: &[E], quote: Address, token_in: Address, amount: U256,
+    witness: impl Fn(&Entry) -> W,
+) -> GatewayResult<(U256, W)> {
     pools
         .iter()
         .map(<E as Borrow<Entry>>::borrow)
@@ -105,9 +126,10 @@ pub fn best_in<E: Borrow<Entry>>(
         // («не торгуем вслепую»). Раньше часть вызывающих (ladder_counter.rs, bin_depth.rs) отсеивала спящие сама,
         // остальные (газ пути, глубина в USD, налоги, проба) — нет. Теперь — общим правилом для всех.
         .filter(|e| e.valid && !e.asleep)
-        .filter_map(|e| pool_quote::swap(ctx, e, token_in, true, amount).ok())
-        .filter(|s| s.complete)
-        .map(|s| s.amount_out)
+        .filter_map(|e| {
+            let s = pool_quote::swap(ctx, e, token_in, true, amount).ok()?;
+            s.complete.then(|| (s.amount_out, witness(e)))
+        })
         .max()
         .ok_or_else(|| no_route(ctx, quote))
 }

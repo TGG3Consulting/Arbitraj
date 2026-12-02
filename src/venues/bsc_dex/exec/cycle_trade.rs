@@ -60,16 +60,15 @@ pub async fn trade(
     open(&mut legs);
     let expected = cycle::eval(ctx, &legs, req.input)?.usdt;
     cycle_exec::below(ctx, expected, req.min_out)?;
-    // Bind the fee conversion to the head which was current when the rate was
-    // read. A later approval or wallet wait cannot refresh this admission.
+    let (rates, source_at) = cycle_cost::rates_observed(q, req.cycle.base).await?;
     let rate_deadline = (|| {
-        if !ctx.settings.matrix_tips_enabled() { return None; }
+        if !ctx.settings.matrix_tips_enabled() || q.lag.check(ctx).is_err() { return None; }
         let head = env.heads.fresh(ctx).ok()?;
-        crate::gateway::tip_budget::ProfitBudget::deadline(
-            head.received_at, ctx.int("feed.stale_after_ms").ok()?,
+        cycle_rate_deadline(
+            &ctx.text("venue.quote_asset").ok()?, source_at, head.received_at,
+            ctx.int("feed.stale_after_ms").ok()?,
         )
     })();
-    let rates = cycle_cost::rates(q, req.cycle.base).await?;
     let wallet = signer::address(ctx)?;
     let have = balances::token_units(ctx, req.cycle.base, wallet).await?;
     let need = cycle_steps::units(ctx, req.input, legs[0].dec_in)?;
@@ -115,5 +114,30 @@ pub async fn trade(
 pub fn open(legs: &mut [super::super::quote::route_calc::Leg]) {
     for l in legs {
         l.usable.hook.open = true;
+    }
+}
+
+fn cycle_rate_deadline(
+    cash: &str, source_at: Option<chrono::DateTime<chrono::Utc>>,
+    head_at: chrono::DateTime<chrono::Utc>, max_age_ms: u64,
+) -> Option<std::time::Instant> {
+    if cash != crate::settings::evm_profiles::LEDGER_QUOTE { return None; }
+    crate::gateway::tip_budget::ProfitBudget::deadline(source_at?.min(head_at), max_age_ms)
+}
+
+#[cfg(test)]
+mod cycle_rate_tests {
+    use super::cycle_rate_deadline;
+    use chrono::{Duration,Utc};
+
+    #[test]
+    fn fresh_head_cannot_renew_an_old_rate_or_relabel_cash() {
+        let now = Utc::now();
+        let old = now - Duration::seconds(12);
+        assert!(cycle_rate_deadline("USDT", Some(old), now, 5000).is_none());
+        assert!(cycle_rate_deadline("USDT", Some(now), old, 5000).is_none());
+        assert!(cycle_rate_deadline("USDC", Some(now), now, 5000).is_none());
+        assert!(cycle_rate_deadline("USDT", None, now, 5000).is_none());
+        assert!(cycle_rate_deadline("USDT", Some(now), now, 5000).is_some());
     }
 }

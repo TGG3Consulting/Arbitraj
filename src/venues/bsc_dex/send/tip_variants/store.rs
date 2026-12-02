@@ -234,12 +234,22 @@ fn link(
             old.hash == v.hash
                 && (old.executor, old.payee, old.value) != (v.executor, v.payee, v.value)
         })
-        || body(c, ALIAS, &alias)?.is_some_and(|old| old != id)
     {
         return Err(rusqlite::Error::InvalidQuery);
     }
+    // One prepared statement both checks ownership and records the alias.
+    // SQLite reports zero changed rows when another root already owns it.
+    let changed = c.prepare_cached(
+        "INSERT INTO core_state(kind,id,body,updated_at)
+         VALUES(?1,?2,?3,strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+         ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body
+         WHERE core_state.body=excluded.body",
+    )?.execute(params![ALIAS, alias, id])?;
+    if changed != 1 {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
     m.remember(v);
-    write(c, ALIAS, &alias, id.to_owned())
+    Ok(())
 }
 
 pub async fn append(ctx: &Ctx, manifest: &Manifest, v: &Variant) -> GatewayResult<()> {

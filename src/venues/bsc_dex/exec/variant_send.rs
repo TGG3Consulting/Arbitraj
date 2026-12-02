@@ -28,6 +28,7 @@ pub(super) struct Plan {
     executor: Address,
     payments: BTreeMap<&'static str, Payment>,
     pub extra_wei: U256,
+    expires: std::time::Instant,
     #[cfg(test)]
     slow: Option<&'static str>,
 }
@@ -83,6 +84,7 @@ impl Plan {
             executor,
             payments,
             extra_wei,
+            expires: budget.expires,
             #[cfg(test)]
             slow: None,
         })
@@ -122,6 +124,9 @@ impl Plan {
                 let payment = self.payments.get(channel).copied();
                 async move {
                     let p = payment?;
+                    if std::time::Instant::now() >= self.expires {
+                        return None;
+                    }
                     let total_value = value.checked_add(p.amount_wei)?;
                     let gas_limit = gas.checked_add(p.extra_gas)?;
                     let executor = self.executor;

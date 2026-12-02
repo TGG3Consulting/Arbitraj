@@ -199,8 +199,9 @@ async fn loopback_channel_signature_and_latency() {
         2
     };
     let mut samples: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
-    for i in 0..2 * rounds + 1 {
+    for i in 0..2 * rounds + 2 {
         let slow = i == rounds * 2;
+        let expired = i == rounds * 2 + 1;
         // Alternate baseline and candidate; identical inputs and writers on the same runner.
         let matrix = i % 2 == 1 || slow;
         let nonce = 1000 + i as u64;
@@ -234,8 +235,16 @@ async fn loopback_channel_signature_and_latency() {
                         executor,
                         payments,
                         extra_wei: U256::ZERO,
+                        expires: if expired {
+                            Instant::now()
+                        } else {
+                            budget.expires
+                        },
                         slow: slow.then_some("jetbuilder"),
                     };
+                    if expired {
+                        expected.clear();
+                    }
                     let reserve = WalletQueueState::Halted {
                         reason: "Signed swap".into(),
                         nonce: Some(nonce),
@@ -266,7 +275,7 @@ async fn loopback_channel_signature_and_latency() {
                     )
                     .await
                     .unwrap();
-                    assert_eq!(manifest.unwrap().variants.len(), ready.len() - 1);
+                    assert_eq!(manifest.unwrap().variants.len(), expected.len());
                     assert_eq!(d.accepted.len(), ready.len());
                 } else {
                     let d = send::dispatch(
@@ -288,7 +297,9 @@ async fn loopback_channel_signature_and_latency() {
         assert_eq!(times.len(), ready.len());
         for (channel, t) in times {
             let us = (t - start).num_microseconds().unwrap();
-            let mode = if slow {
+            let mode = if expired {
+                "expired"
+            } else if slow {
                 "delayed"
             } else if matrix {
                 "matrix"

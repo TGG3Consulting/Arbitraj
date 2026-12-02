@@ -8,7 +8,7 @@
 //! Настройки: channel.* [nodereal].
 //!
 //! Источники: https://docs.nodereal.io/docs/nodereal-builder , https://docs.nodereal.io/docs/send-privatetransaction.md ,
-//! https://docs.nodereal.io/docs/send-bundle.md (системный адрес 0xffffFFFfFFffffffffffffffFfFFFfffFFFfFFfE);
+//! https://docs.nodereal.io/docs/send-bundle.md (Builder Tip 0x216dfead2298B9044847073206B0671a360E67b7);
 //! пример без ключа — https://github.com/node-real/private-tx-sender/blob/14e502d7f1cf12e2cf1b9c79e2c68f199c843c3a/pkg/builder/nodereal.go
 //! (research/flow/bsc_builders.md, раздел 4).
 

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['codex/channel-tip-matrix']
-    paths: ['tools/bsc_record/exec_v5_bsc.py', '.github/workflows/record-atomic-bsc.yml']
+    paths: ['contracts/out/v6/ArbExecutor.sha256', 'tools/bsc_record/exec_v5_bsc.py', '.github/workflows/record-atomic-bsc.yml']
 permissions:
   contents: read
 jobs:

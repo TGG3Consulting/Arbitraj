@@ -70,7 +70,7 @@ export function artifact(dir) {
 /// блок по умолчанию ethereumjs (время 0). opts.clz (решение 458) — добавить опкод CLZ (0x1e, EIP-7939, хардфорк
 /// Osaka): его нет в @ethereumjs/evm 3.1.1, а официальный код Ekubo (solc 0.8.33, evm_version osaka) его исполняет.
 export async function chain(opts = {}) {
-  const common = new Common({ chain: Chain.Mainnet, hardfork: Hardfork.Cancun });
+  const common = opts.chainId ? Common.custom({ chainId: opts.chainId }, { hardfork: Hardfork.Cancun }) : new Common({ chain: Chain.Mainnet, hardfork: Hardfork.Cancun });
   const sm = new DefaultStateManager();
   // T488-03: opts.strict — предел EIP-170 как в сети (код out/ v5); иначе без предела — для сборки с текстами откатов
   // (world.mjs v2, логика та же). Опция allowUnlimitedContractSize — @ethereumjs/evm 3.1.1 (dist/esm/types.d.ts EVMOpts).
@@ -92,12 +92,12 @@ const CLZ = {
 
 /// Блок с заданным временем — те же поля, что defaultBlock() @ethereumjs/evm 3.1.1 (dist/esm/evm.js), кроме timestamp и
 /// (T488-03) baseFeePerGas — BASEFEE блока для пошлины MEV Aerodrome (aero_basic.mjs); не задан — как было (undefined).
-function blockAt(ts, baseFee) {
+function blockAt(ts, baseFee, miner) {
   return {
     header: {
       number: 0n,
       cliqueSigner: () => Address.zero(),
-      coinbase: Address.zero(),
+      coinbase: miner ? addr(miner) : Address.zero(),
       timestamp: ts,
       difficulty: 0n,
       prevRandao: new Uint8Array(32),
@@ -137,7 +137,7 @@ export async function call(c, from, to, data, value = 0n, opts = {}) {
     value,
     gasLimit: 30_000_000n,
     gasPrice: opts.gasPrice,
-    block: c.ts === undefined && opts.baseFee === undefined ? undefined : blockAt(c.ts ?? 0n, opts.baseFee),
+    block: c.ts === undefined && opts.baseFee === undefined && !c.miner ? undefined : blockAt(c.ts ?? 0n, opts.baseFee, c.miner),
   });
   const e = r.execResult;
   const ret = bytesToHex(e.returnValue);

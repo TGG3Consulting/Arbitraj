@@ -53,3 +53,49 @@ for (const mode of ['erc20','native-in','native-out']) {
   assert.equal(await balance(c,OTHER)-before,tip);
   console.log(mode+' tipped / plain EVM gas',paid.gas.toString(),plain.gas.toString());
 }
+
+// Exact provider bytecode, ERC-1967 implementation and the storage read by its real receive path.
+// Compare isolated identical worlds, maximizing ABI size and including the signed transaction calldata cost.
+const { readFileSync } = await import('node:fs');
+const { getBytes, keccak256 } = await import('ethers');
+const { addr, fund } = await import('./lib.mjs');
+const pinned = JSON.parse(readFileSync(new URL('./fixtures/bsc-tip-recipients.json',import.meta.url)));
+const provider = pinned.providers.bloxroute_cloud;
+assert.equal(keccak256(provider.code),provider.codeHash);
+assert.equal(keccak256(provider.implementation.code),provider.implementation.codeHash);
+assert.equal(pinned.probe.state[provider.address.toLowerCase()].slots[provider.implementation.slot].slice(-40),provider.implementation.address.slice(2));
+const fresh = '0x'+'da'.repeat(20);
+const calldataUpper = raw => getBytes(raw).reduce((sum,x)=>sum+(x ? 40n:10n),0n);
+async function runBound(destination, paid, revert, native) {
+  const {c,w,usdt,coin,pair,pairCU,ex}=await world(v6,{strict:true,chainId:56});
+  c.miner=pinned.probe.miner;
+  for(const [address,state] of Object.entries(pinned.probe.state)){
+    await fund(c,address,1000000000000000n);
+    if(state.code!=='0x') await c.sm.putContractCode(addr(address),getBytes(state.code));
+    for(const [slot,value] of Object.entries(state.slots)) await c.sm.putContractStorage(addr(address),getBytes(slot),getBytes(value));
+  }
+  const tin=native?w:usdt;
+  const tout=native?usdt:coin;
+  const pool=native?pair:pairCU;
+  await must(c,OWNER,usdt,ERC20.abi,'approve',[ex,10n**30n]);
+  const min=revert?2n**255n:1n;
+  const valid=native?nat(true,tin,E18,tout,min,[v2Step(pool,tin,tout)]):exe(tin,E18,tout,min,[v2Step(pool,tin,tout)]);
+  const swap=valid+'ff'.repeat(16384-getBytes(valid).length);
+  const outer=paid?wrapper(swap,destination):swap;
+  const balances=async()=>Promise.all([destination,...Object.keys(pinned.probe.state)].map(a=>balance(c,a)));
+  const before=await balances();
+  const r=await call(c,OWNER,ex,outer,(native?E18:0n)+(paid?tip:0n));
+  assert.equal(r.ok,!revert,'provider, size bound, rollback '+destination+' '+r.reason);
+  assert.equal(r.logs.filter(l=>l.address===ex.toLowerCase()&&l.topics[0]===tipEvent).length,paid&&!revert?1:0);
+  if(revert) assert.deepEqual(await balances(),before);
+  return r.gas+calldataUpper(outer);
+}
+for(const [dest,max] of [[fresh,90000n],[provider.address,190000n]]) {
+  for(const native of [false,true]) {
+    const plain=await runBound(dest,false,false,native);
+    const tipped=await runBound(dest,true,false,native);
+    assert.ok(tipped>plain && tipped-plain<=max,'charged overhead '+String(tipped-plain)+' <= '+String(max));
+    console.log('16 KiB gas bound',dest,native?'native':'erc20',String(tipped-plain),'<=',String(max));
+  }
+  await runBound(dest,true,true,false);
+}

@@ -22,7 +22,6 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix contracts --no-audit --no-fund
       - run: node contracts/build-v6.mjs
-      - run: git diff --exit-code -- contracts/out/v6
       - run: npm ci --prefix contracts/evmtest --no-audit --no-fund
       - run: node contracts/evmtest/atomic-tip.mjs
       - run: node contracts/evmtest/atomic-tip-nonce.mjs
@@ -30,3 +29,5 @@ jobs:
         with:
           name: atomic-tip-v6
           path: contracts/out/v6
+      - name: Pinned artifacts match rebuilt bytecode
+        run: git diff --quiet -- contracts/out/v6

@@ -347,12 +347,46 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
         native_usdt: Some(Decimal::from(600)),
         expires: std::time::Instant::now() + std::time::Duration::from_secs(10),
     };
+    let mut variant = Variant {
+        hash,
+        channel: "first".into(),
+        executor,
+        payee,
+        value: U256::from(123u64),
+        planned_cost_usdt: None,
+    };
+    let mut invalid = variant.clone();
+    invalid.value = U256::ZERO;
+    let failed = tip_budget::scope(
+        Some(budget),
+        tip_variants::with_trade(
+            &req,
+            &proof,
+            tip_variants::begin_reserved_with(
+                &ctx,
+                root,
+                WALLET,
+                41,
+                vec![variant.clone(), invalid],
+            ),
+        ),
+    )
+    .await;
+    assert!(failed.is_err());
+    assert!(
+        tip_variants::owner_root(&ctx, WALLET, 41)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(tip_variants::load(&ctx, root).await.unwrap().is_none());
+    assert!(tip_variants::load(&ctx, hash).await.unwrap().is_none());
     let m = tip_budget::scope(
         Some(budget),
         tip_variants::with_trade(
             &req,
             &proof,
-            tip_variants::begin_reserved(&ctx, root, WALLET, 41),
+            tip_variants::begin_reserved_with(&ctx, root, WALLET, 41, vec![variant.clone()]),
         ),
     )
     .await
@@ -364,15 +398,7 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     assert!(
         matches!(stored, arb::core::types::WalletQueueState::Halted{nonce:Some(41),hash:Some(h),..} if h==root)
     );
-    let mut variant = Variant {
-        hash,
-        channel: "first".into(),
-        executor,
-        payee,
-        value: U256::from(123u64),
-        planned_cost_usdt: None,
-    };
-    tip_variants::append(&ctx, &m, &variant).await.unwrap();
+    assert!(m.variants.contains(&variant));
     variant.channel = "second".into();
     tip_variants::append(&ctx, &m, &variant).await.unwrap();
     let m = tip_variants::load(&ctx, hash).await.unwrap().unwrap();

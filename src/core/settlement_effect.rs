@@ -76,6 +76,18 @@ pub async fn order_record(
     venue: &VenueId,
     side: crate::core::types::Side,
 ) -> GatewayResult<Option<Entry>> {
+    let key = order_key(m, deal, venue, side)?;
+    log::load(db, &key).await.map_err(|e| uncertain(venue, e))
+}
+
+/// Для финансового действия даже неизвестная рынку старая запись требует сверки исходного ID.
+pub(super) async fn actionable_order(
+    db: &Db,
+    m: &Market,
+    deal: &str,
+    venue: &VenueId,
+    side: crate::core::types::Side,
+) -> GatewayResult<Option<Entry>> {
     let old = serde_json::to_string(&("order", deal, venue, side))
         .map_err(|e| uncertain(venue, e.to_string()))?;
     let key = order_key(m, deal, venue, side)?;
@@ -101,7 +113,7 @@ pub async fn previous_order(
     venue: &VenueId,
     side: crate::core::types::Side,
 ) -> GatewayResult<Option<TradeRequest>> {
-    match order_record(db, m, deal, venue, side).await? {
+    match actionable_order(db, m, deal, venue, side).await? {
         None => Ok(None),
         Some(Entry {
             operation: Request::Order(req),
@@ -129,7 +141,7 @@ pub async fn order(
     }
     let key = order_key(m, &req.deal_id, &venue, req.side)?;
     let operation = Request::Order(Box::new(req.clone()));
-    let result = match order_record(db, m, &req.deal_id, &venue, req.side).await? {
+    let result = match actionable_order(db, m, &req.deal_id, &venue, req.side).await? {
         Some(entry) => {
             if !gateway.matches_settlement_order(&entry.lookup, m.cex_symbol(), &m.quote) {
                 return Err(uncertain(

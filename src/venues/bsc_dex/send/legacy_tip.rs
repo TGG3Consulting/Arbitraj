@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::time::Duration;
 
+const SUPERSEDED: &str = "fixed_channel_tip_superseded";
 const CONFIRMED: &str = "fixed_channel_tip_confirmed";
 const WAIT: &str = "fixed_channel_tip_receipt";
 static NEW_INTENT: std::sync::LazyLock<tokio::sync::watch::Sender<()>> =
@@ -47,6 +48,8 @@ struct Intent {
     account: Option<String>,
     swap: B256,
     hash: B256,
+    #[serde(default)]
+    start_block: u64,
     wallet: Address,
     nonce: u64,
     recipient: Address,
@@ -70,12 +73,32 @@ fn decode<T: serde::de::DeserializeOwned>(s: &str) -> rusqlite::Result<T> {
 fn key(i: &Intent) -> String {
     format!("{}/{}/{:#x}", i.chain, i.link.venue.0, i.hash)
 }
+// A later attempt can see a newer head; signed terms and trade identity stay identical.
+fn same_intent(mut old: Intent, current: &Intent) -> bool {
+    old.start_block = current.start_block;
+    old == *current
+}
 fn register(c: &mut rusqlite::Connection, i: &Intent) -> rusqlite::Result<()> {
     let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     register_in(&tx, i)?;
     tx.commit()
 }
 fn register_in(c: &rusqlite::Connection, i: &Intent) -> rusqlite::Result<()> {
+    if let Some(raw) = c
+        .query_row(
+            "SELECT body FROM core_state WHERE kind=?1 AND id=?2",
+            params![SUPERSEDED, key(i)],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+    {
+        let (old, _): (Intent, superseded::Evidence) = decode(&raw)?;
+        return if same_intent(old, i) {
+            Ok(())
+        } else {
+            Err(rusqlite::Error::InvalidQuery)
+        };
+    }
     let prior: Option<String> = c
         .query_row(
             "SELECT body FROM core_state WHERE kind=?1 AND id=?2",
@@ -85,7 +108,7 @@ fn register_in(c: &rusqlite::Connection, i: &Intent) -> rusqlite::Result<()> {
         .optional()?;
     if let Some(prior) = prior {
         let (old, _): (Intent, Charge) = decode(&prior)?;
-        return if old == *i {
+        return if same_intent(old, i) {
             Ok(())
         } else {
             Err(rusqlite::Error::InvalidQuery)
@@ -102,7 +125,7 @@ fn register_in(c: &rusqlite::Connection, i: &Intent) -> rusqlite::Result<()> {
             params![WAIT, key(i)],
             |r| r.get(0),
         )?;
-        if old != data {
+        if !same_intent(decode(&old)?, i) {
             return Err(rusqlite::Error::InvalidQuery);
         }
     }
@@ -112,8 +135,7 @@ fn register_in(c: &rusqlite::Connection, i: &Intent) -> rusqlite::Result<()> {
 /// Called after signing, before any channel POST; sends without a fixed tip do not touch storage.
 pub(crate) async fn remember(
     ctx: &Ctx,
-    swap: B256,
-    hash: B256,
+    (swap, hash, start_block): (B256, B256, u64),
     wallet: Address,
     nonce: u64,
     recipient: Address,
@@ -129,6 +151,7 @@ pub(crate) async fn remember(
         link,
         chain: ctx.chain_id().ok_or_else(|| db_err(ctx, "unknown chain"))?,
         account: ctx.account.clone(),
+        start_block,
         swap,
         hash,
         wallet,
@@ -229,6 +252,7 @@ fn publish(c: &mut rusqlite::Connection, i: &Intent, f: &Charge) -> rusqlite::Re
     tx.commit()
 }
 
+mod superseded;
 mod worker;
 pub(crate) use worker::run;
 

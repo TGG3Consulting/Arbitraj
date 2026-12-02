@@ -1,7 +1,10 @@
 //! Reconcile only persisted, positively identified fixed transfers against the canonical chain.
 use super::*;
-async fn settle(ctx: &Ctx, i: Intent) -> GatewayResult<()> {
+async fn settle(ctx: &Ctx, i: Intent, check_other: bool) -> GatewayResult<()> {
     let Some(r) = receipt::read(ctx, i.hash).await? else {
+        if check_other {
+            superseded::reconcile(ctx, &i).await?;
+        }
         return Ok(());
     };
     canonical_receipt::verify(ctx, i.hash, &r).await?;
@@ -27,6 +30,7 @@ pub(crate) async fn run(ctx: Ctx) {
     let mut changes = ctx.settings.subscribe();
     let mut inserted = NEW_INTENT.subscribe();
     let mut last_error = None;
+    let mut verify_index = 0usize;
     loop {
         let Some(interval) = ctx.int("dex.quoter_check_s").ok().filter(|s| *s > 0) else {
             if matches!(
@@ -57,10 +61,16 @@ pub(crate) async fn run(ctx: Ctx) {
                     continue;
                 }
                 let more = rows.len() == 32;
+                let selected =
+                    (!rows.is_empty()).then(|| rows[verify_index % rows.len()].0.clone());
+                if !more {
+                    verify_index = verify_index.wrapping_add(1);
+                }
                 for (id, i) in rows {
+                    let check_other = selected.as_ref() == Some(&id);
                     cursor = id;
                     let hash = i.hash;
-                    if let Err(e) = settle(&ctx, i).await {
+                    if let Err(e) = settle(&ctx, i, check_other).await {
                         let why = format!("fixed tip {hash}: {}", e.message);
                         if last_error.as_ref() != Some(&why) {
                             ctx.log(

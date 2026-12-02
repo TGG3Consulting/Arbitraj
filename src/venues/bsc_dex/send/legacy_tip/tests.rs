@@ -18,6 +18,7 @@ fn recorded_bloxroute_transfer_survives_restart_and_posts_once() {
             venue: VenueId("bsc_dex".into()),
         },
         account: Some("w".into()),
+        start_block: 0,
         swap: B256::repeat_byte(4),
         chain: 56,
         hash: t.hash,

@@ -118,7 +118,13 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
         }
         _ => (None, Submit::Raw, None),
     };
-    let tip = if ch.tips && st.flag_in("channel.tip_enabled", &s).map_err(nc)? {
+    // A saved matrix owns this channel's payment policy, including an empty or
+    // disabled matrix. A standalone signed EOA transfer cannot be bound to the
+    // winning swap. Keep sending the swap without a legacy fallback payment.
+    let tip = if ch.tips
+        && !st.has_exact("channel.tip_matrix", &s)
+        && st.flag_in("channel.tip_enabled", &s).map_err(nc)?
+    {
         let bnb = st.decimal_in("channel.tip_bnb", &s).map_err(nc)?;
         let wei =
             num::to_units(bnb, num::BNB_DECIMALS).ok_or_else(|| ChannelState::NotConfigured {

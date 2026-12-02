@@ -43,6 +43,7 @@
     (store.schema?.settings ?? []).filter(
       (d) =>
         d.scopes.includes('Channel') &&
+        !d.name.startsWith('channel.tip_matrix') &&
         (info.tips || !d.name.startsWith(TIP_PREFIX)) &&
         byKind(d.name),
     ),

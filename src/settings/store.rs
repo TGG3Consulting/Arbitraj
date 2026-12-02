@@ -135,6 +135,11 @@ impl Store {
         self.cache.load().get(name, scope).cloned()
     }
 
+    /// Проверяет наличие настройки без копирования сохранённой таблицы.
+    pub fn has_exact(&self, name: &str, scope: &Scope) -> bool {
+        self.cache.load().get(name, scope).is_some()
+    }
+
     /// Тикеры монет по адресу для запасного чтения области «монета» (решение 211, ревью В9; coin_alias.rs).
     pub fn coin_aliases(&self) -> &super::coin_alias::CoinAliases {
         &self.aliases

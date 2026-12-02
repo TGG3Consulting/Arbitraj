@@ -21,12 +21,15 @@ struct Node {
     wallet: Address,
     nonce: Arc<AtomicU64>,
     blox: Value,
-    methods: Arc<Mutex<Vec<String>>>,
+    methods: Arc<Mutex<Vec<(String, chrono::DateTime<Utc>)>>>,
     bare_channel: Received,
 }
 async fn rpc(State(n): State<Node>, Json(r): Json<Value>) -> Json<Value> {
     let method = r["method"].as_str().unwrap();
-    n.methods.lock().unwrap().push(method.to_owned());
+    n.methods
+        .lock()
+        .unwrap()
+        .push((method.to_owned(), Utc::now()));
     let p = &r["params"][0];
     let result = match method {
         "eth_chainId" => json!("0x38"),
@@ -285,12 +288,40 @@ async fn final_admission_to_channel_post() {
         notify.abort();
         let done = done.unwrap();
         let n = node.methods.lock().unwrap().clone();
-        assert!(n.iter().any(|m| m == "eth_estimateGas"));
+        assert_eq!(times.len(), ready.len());
+        let first_post = times.iter().map(|(_, t)| t).min().unwrap();
+        let before: Vec<_> = n
+            .iter()
+            .filter(|(_, t)| t <= first_post)
+            .map(|(m, _)| m.as_str())
+            .collect();
+        for method in [
+            "eth_estimateGas",
+            "eth_getTransactionCount",
+            "eth_getBalance",
+        ] {
+            assert_eq!(
+                before.iter().filter(|m| **m == method).count(),
+                1,
+                "{method} before send: {before:?}"
+            );
+        }
+        assert!(
+            before.iter().all(|m| matches!(
+                *m,
+                "eth_chainId"
+                    | "eth_blockNumber"
+                    | "eth_gasPrice"
+                    | "eth_estimateGas"
+                    | "eth_getTransactionCount"
+                    | "eth_getBalance"
+            )),
+            "unexpected pre-send RPC {before:?}"
+        );
         assert!(
             !n.iter()
-                .any(|m| m == "eth_getStorageAt" || m == "eth_getCode")
+                .any(|(m, _)| m == "eth_getStorageAt" || m == "eth_getCode")
         );
-        assert_eq!(times.len(), ready.len());
         for (id, t) in times {
             rows.entry((if paid { "matrix" } else { "baseline" }, id))
                 .or_default()

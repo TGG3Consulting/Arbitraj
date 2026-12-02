@@ -165,13 +165,17 @@ pub async fn take(core: &Core, deal: &str, venue: &VenueId, coin: &str) {
 }
 
 /// Never keep an ownership snapshot across a wait for another withdrawal.
-pub(super) async fn take_fresh<T>(
+pub(super) async fn take_fresh<T, F>(
     core: &Core,
     deal: &str,
     venue: &VenueId,
     coin: &str,
-    mut snapshot: impl AsyncFnMut() -> Result<T, String>,
-) -> Result<T, String> {
+    mut snapshot: impl FnMut() -> F + Send,
+) -> Result<T, String>
+where
+    F: std::future::Future<Output = Result<T, String>> + Send,
+    T: Send,
+{
     loop {
         let value = snapshot().await?;
         match take_now(core, deal, venue, coin) {
@@ -271,7 +275,7 @@ mod return_snapshot_tests {
         for changed in [false, true] {
             take(&core, "competing", &venue, "INX").await;
             let reads = AtomicUsize::new(0);
-            let value = take_fresh(&core, deal, &venue, "INX", async || {
+            let value = take_fresh(&core, deal, &venue, "INX", || async {
                 let n = reads.fetch_add(1, Ordering::Relaxed);
                 if changed && n > 0 {
                     Err("owner changed".to_string())

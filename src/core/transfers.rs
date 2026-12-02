@@ -537,7 +537,7 @@ async fn go(
                     deal,
                     from,
                     &on_from.ticker,
-                    async || {
+                    || async {
                         if super::credit_base::returning(core, deal, from, to, asset).as_ref()
                             != Some(id)
                         {

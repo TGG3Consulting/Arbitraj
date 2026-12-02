@@ -174,6 +174,7 @@ async fn closed_without_deal_or_price() {
     let (core, j) = start(&dir("a236gasc"), None).await;
     let v = VenueId("mexc".into());
     let mut list = vec![Wasted {
+        tx_hash: None,
         what: "отмена перевода".into(),
         kind: CostKind::TransferGas,
         bnb: d("0.0000254848"),
@@ -189,6 +190,7 @@ async fn closed_without_deal_or_price() {
     arb::core::ledger::finish(&core, &mut x, Step::Closed, "продано (выгодно)").await;
     let before = core.deals().into_iter().find(|y| y.id == "g2DOGE").unwrap();
     let mut list = vec![Wasted {
+        tx_hash: None,
         what: "откат перевода".into(),
         kind: CostKind::TransferGas,
         bnb: d("0.0000265327"),

@@ -76,6 +76,7 @@ async fn save_body(
     let (kind, id) = (kind.to_string(), id.to_string());
     // Будущее записи — в куче (Box::pin): будущие шагов сделки не растут на его размер.
     let write = db.ledger().write(move |c| {
+        let body=super::channel_cost_recovery::protect(c,&kind,&id,body)?;
         c.execute(
             "INSERT INTO core_state (kind, id, body, updated_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(kind, id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at",

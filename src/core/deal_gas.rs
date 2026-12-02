@@ -34,6 +34,7 @@ use super::engine::{Core, lk};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wasted {
     /// Для хронологии: «approve», «чаевые канала», «откат обмена», «отмена обмена» и т. п.
+    pub tx_hash: Option<alloy_primitives::B256>,
     pub what: String,
     /// Вид затраты (Gas, ApproveGas, ChannelTip, TransferGas) — все платятся из резерва BNB (convert::is_gas).
     pub kind: CostKind,
@@ -43,6 +44,7 @@ pub struct Wasted {
 /// Что делает: статья, если сумма есть и не ноль. Принимает: что, вид, сумму. Возвращает: 0 или 1 статью. Ошибок нет.
 fn item(what: &str, kind: CostKind, bnb: Option<Decimal>) -> Option<Wasted> {
     bnb.filter(|b| !b.is_zero()).map(|bnb| Wasted {
+        tx_hash: None,
         what: what.to_string(),
         kind,
         bnb,
@@ -55,14 +57,20 @@ pub fn of_filled(r: &TradeResult) -> Vec<Wasted> {
     let Some(c) = &r.chain else {
         return vec![];
     };
-    [
+    let mut list: Vec<_> = [
         item("approve", CostKind::ApproveGas, c.approve_gas_bnb),
         item("чаевые канала", CostKind::ChannelTip, c.tip_bnb),
         item(TIP_GAS, CostKind::ChannelTip, c.tip_gas_bnb),
     ]
     .into_iter()
     .flatten()
-    .collect()
+    .collect();
+    for w in &mut list {
+        if w.kind == CostKind::ChannelTip {
+            w.tx_hash = Some(c.tip_hash.unwrap_or(c.hash));
+        }
+    }
+    list
 }
 
 /// Статья «газ перевода чаевых» (решение 236, дополнение п. 6): чаевые идут отдельной транзакцией (nonce + 1 в том же
@@ -77,7 +85,7 @@ pub fn of_failed_tx(tx: &ChainTx, op: &str, kind: CostKind) -> Vec<Wasted> {
         TxOutcome::Reverted => format!("откат {op}"),
         _ => format!("{op} без исполнения"),
     };
-    [
+    let mut list: Vec<_> = [
         item(&own, kind, tx.gas_bnb),
         item(&format!("отмена {op}"), kind, tx.cancel_gas_bnb),
         item("чаевые канала", CostKind::ChannelTip, tx.tip_bnb),
@@ -86,7 +94,19 @@ pub fn of_failed_tx(tx: &ChainTx, op: &str, kind: CostKind) -> Vec<Wasted> {
     ]
     .into_iter()
     .flatten()
-    .collect()
+    .collect();
+    for w in &mut list {
+        w.tx_hash = if w.what == own {
+            Some(tx.hash)
+        } else if w.what.starts_with("отмена ") {
+            tx.cancel_hash
+        } else if w.kind == CostKind::ChannelTip {
+            Some(tx.tip_hash.unwrap_or(tx.hash))
+        } else {
+            None
+        };
+    }
+    list
 }
 
 /// Что делает: газ разрешений, отправленных до ошибки обмена (GatewayError::approve_gas_bnb). Ошибок нет.
@@ -171,7 +191,19 @@ pub async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, list: &mut Ve
     let (bnb, u, n) = usd(core, venue, chain.as_ref(), &list).await;
     deal.note(line(&list, bnb, &u, &n));
     match u {
-        Ok(u) => super::deal_book::spend_wasted(deal, &list, u),
+        Ok(u) => {
+            super::deal_book::spend_wasted(deal, &list, u);
+            for w in &list {
+                if let Some(h) = w.tx_hash {
+                    super::channel_cost_recovery::charged(
+                        deal,
+                        h,
+                        w.what != "чаевые канала",
+                        w.bnb,
+                    );
+                }
+            }
+        }
         Err(e) => warn(core, venue, &deal.id, bnb, &e, &n).await,
     }
 }
@@ -203,6 +235,16 @@ pub async fn charge_closed(core: &Core, id: &str, venue: &VenueId, list: &mut Ve
             d.note(text.clone());
             if let Ok(u) = &u {
                 super::deal_book::spend_wasted(d, &list, *u);
+                for w in &list {
+                    if let Some(h) = w.tx_hash {
+                        super::channel_cost_recovery::charged(
+                            d,
+                            h,
+                            w.what != "чаевые канала",
+                            w.bnb,
+                        );
+                    }
+                }
                 if let Some(r) = d.result_usd.as_mut() {
                     *r -= *u;
                 }

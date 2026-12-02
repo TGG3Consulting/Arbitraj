@@ -285,7 +285,10 @@ fn attach_only_outcome_unknown_with_tx() {
     assert_eq!(p.venue_ref.as_deref(), Some(hash.to_string().as_str()));
     assert_eq!(p.nonce, Some(41));
     let got = SwapCtx::of(p).unwrap();
-    assert_eq!(got.tip_bnb, tip, "pending stores the signed amount for receipt reconciliation");
+    assert_eq!(
+        got.tip_bnb, tip,
+        "pending stores the signed amount for receipt reconciliation"
+    );
     assert_eq!(got.wallet, Some(WALLET));
     assert!(got.complete());
 }
@@ -341,7 +344,7 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
         rate_capacity_usdt: None,
         profit_usdt: Decimal::new(10, 0),
         min_usdt: Decimal::ONE,
-        native_usdt: None,
+        native_usdt: Some(Decimal::from(600)),
         expires: std::time::Instant::now() + std::time::Duration::from_secs(10),
     };
     let m = tip_budget::scope(
@@ -385,9 +388,11 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     );
     let mut fact = unknown_chain(root);
     assert!(m.apply(&receipt, &mut fact).is_err());
-    let mut log=serde_json::to_value(&receipt.logs[0]).unwrap();
-    let payment=json!({"address":executor,"topics":[alloy_primitives::keccak256(b"ChannelTipPaid(address,uint256)"),payee.into_word()],"data":format!("0x{:064x}",123)});
-    log.as_object_mut().unwrap().extend(payment.as_object().unwrap().clone());
+    let mut log = serde_json::to_value(&receipt.logs[0]).unwrap();
+    let payment = json!({"address":executor,"topics":[alloy_primitives::keccak256(b"ChannelTipPaid(address,uint256)"),payee.into_word()],"data":format!("0x{:064x}",123)});
+    log.as_object_mut()
+        .unwrap()
+        .extend(payment.as_object().unwrap().clone());
     receipt.logs.push(serde_json::from_value(log).unwrap());
     m.apply(&receipt, &mut fact).unwrap();
     assert_eq!(fact.hash, hash);

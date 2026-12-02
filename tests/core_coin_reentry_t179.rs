@@ -1885,7 +1885,9 @@ async fn stuck_then_sold_on_plan_venue_returns_own() {
     assert!(x.usdt_return.is_some(), "своя часть возврата");
     let lines = g.lines("D2", x.result_usd);
     assert!(
-        lines.iter().any(|(_, v)| v.contains("свой возврат выручки")),
+        lines
+            .iter()
+            .any(|(_, v)| v.contains("свой возврат выручки")),
         "{lines:?}"
     );
 }
@@ -1992,6 +1994,7 @@ async fn failed_relay_gas_goes_to_deal() {
     arb::core::ledger::save(&core, &x).await;
     // Газ неудачного перегона USDT куска общего возврата: сделка находится по ID перегона (п. 14).
     let mut gas = vec![arb::core::deal_gas::Wasted {
+        tx_hash: None,
         what: "откат перевода".into(),
         kind: CostKind::TransferGas,
         bnb: d("0.0001"),

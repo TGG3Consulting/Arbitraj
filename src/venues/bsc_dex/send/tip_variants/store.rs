@@ -12,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 const REJECTED: &str = "channel_swap_rejected_generation";
 pub(super) const OWNER: &str = "channel_swap_nonce_owner";
 const KIND: &str = "channel_swap_manifest";
-const PROOF: &str = "channel_swap_proof";
+pub(super) const PROOF: &str = "channel_swap_proof";
 const ALIAS: &str = "channel_swap_alias";
 
 pub(super) fn key(chain: u64, venue: &str, hash: B256) -> String {
@@ -84,6 +84,7 @@ async fn prepare(
             "signed swap variants: deal or wallet mismatch",
         ));
     }
+    proof.account.clone_from(&ctx.account);
     proof.parse.chain = Some(chain_tx::chain_tx(
         root,
         nonce,

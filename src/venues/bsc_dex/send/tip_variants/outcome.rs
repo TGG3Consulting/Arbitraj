@@ -66,11 +66,8 @@ pub async fn record(
             .ok_or_else(|| missing("gas in cost receipt exceeds Decimal"))?,
         tip_native: tip.unwrap_or_default(),
     };
-    let id = format!(
-        "{}@{}",
-        key(m.chain_id, &ctx.venue().0, m.root),
-        m.generation
-    );
+    let key = key(m.chain_id, &ctx.venue().0, m.root);
+    let id = format!("{key}@{}", m.generation);
     let nonce_owner = format!("{}/{:#x}/{}", m.chain_id, m.wallet, m.nonce);
     let data =
         serde_json::to_string(&fact).map_err(|e| ctx.err(ErrorCode::Internal, e.to_string()))?;
@@ -85,6 +82,31 @@ pub async fn record(
             }
             if let Some(saved) = body(&tx, KIND, &id)? {
                 return Ok(saved == data);
+            }
+            let json = body(&tx, super::store::PROOF, &key)?
+                .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+            let proof: super::TradeProof = serde_json::from_str(&json).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    0,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?;
+            if let Some(rate) = proof.native_usdt {
+                let pending = crate::core::channel_cost_recovery::Charge {
+                    deal: proof.request.deal_id,
+                    venue: proof.request.venue,
+                    account: proof.account,
+                    asset: proof.request.asset,
+                    hash: fact.included_hash,
+                    gas: fact.gas_native,
+                    tip: fact.tip_native,
+                    rate,
+                    separate: false,
+                };
+                let data = serde_json::to_string(&pending)
+                    .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+                write(&tx, crate::core::channel_cost_recovery::PENDING, &id, data)?;
             }
             write(&tx, KIND, &id, data)?;
             tx.commit()?;

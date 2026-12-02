@@ -43,6 +43,9 @@ pub(super) async fn filled(core: &Core, deal: &mut Deal, r: CycleTradeResult) {
     // Решение 257: статьи затрат по виду (газ цикла, approve, чаевые) — тем же курсом.
     super::deal_book::spend(deal, CostKind::Gas, gas * bnb_usdt);
     for w in &extra_list {
+        if let Some(h) = w.tx_hash {
+            super::channel_cost_recovery::charged(deal, h, w.what != "чаевые канала", w.bnb);
+        }
         super::deal_book::spend(deal, w.kind, w.bnb * bnb_usdt);
     }
     let by = r.trade.executor.clone().unwrap_or_default();
@@ -66,10 +69,44 @@ pub(super) async fn filled(core: &Core, deal: &mut Deal, r: CycleTradeResult) {
 pub(super) async fn spend(core: &Core, deal: &mut Deal, bnb_usdt: Decimal, e: &GatewayError) {
     let g = gas_name(core, deal);
     if let Some(tx) = &e.tx {
+        if bnb_usdt > Decimal::ZERO {
+            if tx.gas_bnb.is_some() {
+                super::channel_cost_recovery::charged(
+                    deal,
+                    tx.hash,
+                    true,
+                    tx.gas_bnb.unwrap_or_default(),
+                );
+            }
+            if let Some(h) = tx.cancel_hash.filter(|_| tx.cancel_gas_bnb.is_some()) {
+                super::channel_cost_recovery::charged(
+                    deal,
+                    h,
+                    true,
+                    tx.cancel_gas_bnb.unwrap_or_default(),
+                );
+            }
+            if let Some(h) = tx.tip_hash.filter(|_| tx.tip_gas_bnb.is_some()) {
+                super::channel_cost_recovery::charged(
+                    deal,
+                    h,
+                    true,
+                    tx.tip_gas_bnb.unwrap_or_default(),
+                );
+            }
+        }
         super::gas_stats::record_tx(core, &deal.direction.asset, tx).await;
         let gas = tx.gas_bnb.unwrap_or(Decimal::ZERO) + tx.cancel_gas_bnb.unwrap_or(Decimal::ZERO);
         super::deal_book::spend(deal, CostKind::Gas, gas * bnb_usdt);
         deal.note(format!("Газ транзакции цикла: {gas} {g}"));
+        if let Some(amount) = tx.tip_bnb {
+            super::channel_cost_recovery::charged(
+                deal,
+                tx.tip_hash.unwrap_or(tx.hash),
+                false,
+                amount,
+            );
+        }
         if let Some(t) = tx.tip_bnb.filter(|t| !t.is_zero()) {
             super::deal_book::spend(deal, CostKind::ChannelTip, t * bnb_usdt);
             deal.note(format!("Чаевые канала цикла: {t} {g}"));

@@ -71,7 +71,16 @@ pub async fn save(core: &Core, deal: &Deal) {
     let mut stored = rec.clone();
     stored.fact_fresh = None;
     stored.fact_unread = false;
-    lk(&core.inner.deals).insert(rec.id.clone(), stored);
+    let updated = {
+        let mut deals = lk(&core.inner.deals);
+        let merged = deals
+            .get(&rec.id)
+            .is_some_and(|old| super::channel_cost_recovery::merge(&mut stored, old));
+        let updated = merged.then(|| stored.clone());
+        deals.insert(rec.id.clone(), stored);
+        updated
+    };
+    let rec = updated.as_ref().unwrap_or(rec);
     // Решение 405 (М2): набор сделок, которые ещё что-то держат (unsettled.rs) — после записи учёта.
     super::unsettled::track(core, rec);
     // Решение 464 (t238, ревью): набор «исход продажи неизвестен» по (площадка, монета) — sale_marks.rs.

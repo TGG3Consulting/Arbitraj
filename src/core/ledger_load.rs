@@ -50,6 +50,12 @@ pub async fn load(core: &Core) {
         .flat_map(|(x, s)| s.deals.iter().map(move |id| (id.clone(), x.id.clone())))
         .collect();
     for mut d in deals {
+        if d.channel_costs
+            .as_ref()
+            .is_some_and(|v| !v.recovered.is_empty())
+        {
+            super::channel_cost_recovery::watch(&d.id);
+        }
         super::cycle_plan::restore_chain(&mut d);
         // Ждущие решения человека остаются ждать (алерты загружает manual.rs).
         if d.is_open()

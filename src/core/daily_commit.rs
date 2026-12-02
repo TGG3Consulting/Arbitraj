@@ -87,6 +87,12 @@ pub async fn announce(core: &Core, trip: &Trip) {
 /// Пересчитывает DayView из книги дня, сохраняет и проверяет лимиты. Принимает: ядро, день, книгу.
 /// Возвращает: что сработало (общий «Стоп», паузы пар) — в журнал и Telegram его отдаёт daily_commit::announce.
 pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip {
+    {
+        let risk = lk(&core.inner.risk);
+        if risk.day.date == date {
+            super::channel_cost_recovery::carry_day(&mut book, &risk.day.channel_cost_entries);
+        }
+    }
     let prov = prov_on(&book, date);
     let pairs = super::daily_venue::days(core, &book, date);
     // Решение 414: изменения итога пар — в теоретический баланс просадки (пик поднимается); плановые затраты возврата
@@ -101,6 +107,9 @@ pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip
             r.loss_seen.clear();
         }
         r.day.date = date;
+        r.day
+            .channel_cost_entries
+            .clone_from(&book.channel_cost_entries);
         r.day.final_usd = book.final_usd;
         r.day.provisional_usd = prov;
         r.day.result_usd = book.final_usd + prov;
@@ -130,16 +139,20 @@ pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip
         book.draw_seen = r.draw_seen.clone();
         book.draw_seen_limit = r.draw_seen_limit.clone();
     }
+    let outbox = book.channel_outbox.take();
     let body = serde_json::to_string(&book).unwrap_or_default();
     let day = date.to_string();
     // Будущее записи — в куче (Box::pin): будущее закрытия сделки не растёт на его размер.
     let res = Box::pin(core.inner.deps.db.ledger().write(move |c| {
-            c.execute(
+            let tx=c.transaction()?;
+            let body=super::channel_cost_recovery::protect_day(&tx,&day,body)?;
+            tx.execute(
                 "INSERT INTO daily_result (day, body, updated_at) VALUES (?1, ?2, ?3)
                  ON CONFLICT(day) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at",
                 params![day, body, Utc::now().to_rfc3339()],
-            )
-            .map(|_| ())
+            )?;
+            if let Some(id)=outbox {tx.execute("DELETE FROM core_state WHERE kind='channel_cost_day_pending' AND id=?1",[id])?;}
+            tx.commit()
         }))
         .await;
     let deps = &core.inner.deps;

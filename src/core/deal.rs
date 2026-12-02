@@ -68,6 +68,9 @@ pub struct Deal {
     pub proceeds: Decimal,
     /// Затраты в USDT вне цены (комиссии продажи, газ, вывод) — по факту, сколько известно.
     pub spent: Decimal,
+    /// Confirmed costs recovered independently of the interrupted trade task; bound to the signed transaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_costs: Option<Box<super::channel_cost_recovery::Applied>>,
     pub buy: Option<TradeResult>,
     pub transfers: Vec<Transfer>,
     pub sells: Vec<TradeResult>,
@@ -235,6 +238,7 @@ impl Deal {
             proceeds: Decimal::ZERO,
             spent: Decimal::ZERO,
             buy: None,
+            channel_costs: None,
             transfers: vec![],
             sells: vec![],
             dust: Decimal::ZERO,

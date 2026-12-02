@@ -51,6 +51,7 @@ static DONE: LazyLock<Mutex<Done>> = LazyLock::new(|| Mutex::new(HashMap::new())
 fn wasted(bnb: Option<Decimal>) -> Vec<Wasted> {
     bnb.filter(|b| !b.is_zero())
         .map(|bnb| Wasted {
+            tx_hash: None,
             what: "approve заранее".into(),
             kind: CostKind::ApproveGas,
             bnb,

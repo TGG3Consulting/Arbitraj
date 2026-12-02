@@ -44,6 +44,10 @@ pub struct Manifest {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TradeProof {
     pub request: TradeRequest,
+    #[serde(default)]
+    pub native_usdt: Option<rust_decimal::Decimal>,
+    #[serde(default)]
+    pub account: Option<String>,
     pub parse: SwapCtx,
 }
 
@@ -69,6 +73,8 @@ pub async fn with_trade<T>(
             .scope(
                 TradeProof {
                     request: req.clone(),
+                    account: None,
+                    native_usdt: crate::gateway::tip_budget::current().and_then(|v| v.native_usdt),
                     parse: sc.clone(),
                 },
                 future,

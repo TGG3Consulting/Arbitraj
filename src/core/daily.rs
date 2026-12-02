@@ -40,6 +40,10 @@ pub use super::daily_load::{load, transfer};
 /// Строка таблицы daily_result.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct Book {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) channel_cost_entries: BTreeMap<String, super::channel_cost_recovery::DayCost>,
+    #[serde(skip)]
+    pub(super) channel_outbox: Option<String>,
     pub(super) final_usd: Decimal,
     /// Неразобранные оценки позиций: сделка → (сумма, день учёта).
     pub(super) provisional: BTreeMap<String, (Decimal, NaiveDate)>,
@@ -100,6 +104,11 @@ pub(super) fn today_book(core: &Core) -> (NaiveDate, Book) {
     (
         today,
         Book {
+            channel_cost_entries: if same {
+                r.day.channel_cost_entries.clone()
+            } else {
+                Default::default()
+            },
             final_usd: if same { r.day.final_usd } else { Decimal::ZERO },
             provisional: r.day.provisional.clone(),
             unpriced: r.day.unpriced.clone(),

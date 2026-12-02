@@ -10,7 +10,7 @@ use crate::{
 use alloy_primitives::{Address, B256};
 use rusqlite::{Connection, OptionalExtension, params};
 const REJECTED: &str = "channel_swap_rejected_generation";
-const OWNER: &str = "channel_swap_nonce_owner";
+pub(super) const OWNER: &str = "channel_swap_nonce_owner";
 const KIND: &str = "channel_swap_manifest";
 const PROOF: &str = "channel_swap_proof";
 const ALIAS: &str = "channel_swap_alias";
@@ -290,6 +290,7 @@ pub async fn release_unsent(ctx: &Ctx, m: &Manifest) -> GatewayResult<()> {
     let claim = format!("{id}@{generation}");
     ctx.journal.db().ledger().write(move|c|{
         let tx=c.transaction()?;
+        if body(&tx,super::outcome::KIND,&claim)?.is_some() {return Err(rusqlite::Error::InvalidQuery);}
         if tx.execute("DELETE FROM core_state WHERE kind=?1 AND id=?2 AND body=?3",params![OWNER,owner,claim])?!=0 {
             let prior=decode(body(&tx,KIND,&id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?)?;
             if let Some(queue)=prior.queue_key.as_deref() {

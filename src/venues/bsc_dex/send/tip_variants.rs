@@ -8,7 +8,9 @@ use super::receipt::Receipt;
 use crate::core::types::{ChainTx, TradeRequest};
 
 mod cancellation;
+mod outcome;
 mod queue;
+pub use outcome::{CostFact, record, recorded};
 mod store;
 pub use cancellation::{before_cancel, cancels};
 pub use store::{append, begin, begin_reserved, load, owner_root, proof, release_unsent};
@@ -115,7 +117,7 @@ impl Manifest {
     }
 
     /// Value and gas both come from the receipt of the signed winner. Its gas includes the internal transfer.
-    pub fn apply(&self, r: &Receipt, chain: &mut ChainTx) -> Result<(), String> {
+    fn payment(&self, r: &Receipt) -> Result<(B256, Option<rust_decimal::Decimal>), String> {
         let hash = r
             .transaction_hash
             .ok_or("receipt missing transactionHash")?;
@@ -151,6 +153,11 @@ impl Manifest {
                 );
             }
         }
+        Ok((hash, paid))
+    }
+
+    pub fn apply(&self, r: &Receipt, chain: &mut ChainTx) -> Result<(), String> {
+        let (hash, paid) = self.payment(r)?;
         chain.hash = hash;
         chain.tip_bnb = paid;
         chain.tip_gas_bnb = None;

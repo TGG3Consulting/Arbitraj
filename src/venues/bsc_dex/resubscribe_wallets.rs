@@ -53,15 +53,18 @@ impl Subs {
                     ..
                 } = &st
                 {
-                    super::wallet::auto_release::spawn(super::wallet::auto_release::Watch {
-                        ctx: b.ctx.clone(),
-                        heads: b.heads.clone(),
-                        stats: b.stats.clone(),
-                        queue: b.nonces.queue_ref(),
-                        from: super::wallet::signer::address(&b.ctx).ok(),
-                        nonce: *n,
-                        hash: *h,
-                    });
+                    super::wallet::auto_release::resume(
+                        super::wallet::auto_release::Watch {
+                            ctx: b.ctx.clone(),
+                            heads: b.heads.clone(),
+                            stats: b.stats.clone(),
+                            queue: b.nonces.queue_ref(),
+                            from: super::wallet::signer::address(&b.ctx).ok(),
+                            nonce: *n,
+                            hash: *h,
+                        },
+                        b.clone(),
+                    );
                 }
             }
             let mut pw = pools.clone();

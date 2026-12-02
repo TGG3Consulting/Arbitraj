@@ -72,6 +72,14 @@ pub struct Watch {
 
 /// Что делает: запустить проверку на каждом блоке (если по этому хешу её ещё нет). Ошибок нет.
 pub fn spawn(w: Watch) {
+    start(w, None);
+}
+
+pub(in crate::venues::bsc_dex) fn resume(w: Watch, p: super::super::parts::Parts) {
+    start(w, Some(p));
+}
+
+fn start(w: Watch, p: Option<super::super::parts::Parts>) {
     if !RUNNING
         .lock()
         .unwrap_or_else(|p| p.into_inner())
@@ -81,7 +89,7 @@ pub fn spawn(w: Watch) {
     }
     tokio::spawn(async move {
         let hash = w.hash;
-        run(w).await;
+        run(w, p).await;
         RUNNING
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -95,9 +103,10 @@ fn same(w: &Watch) -> bool {
 }
 
 /// Цикл по блокам (см. шапку). Ошибок нет.
-async fn run(w: Watch) {
+async fn run(w: Watch, p: Option<super::super::parts::Parts>) {
     let mut rx = w.heads.watch();
     let mut said = false;
+    let mut ordinary = false;
     while rx.changed().await.is_ok() {
         if !same(&w) {
             return;
@@ -121,6 +130,23 @@ async fn run(w: Watch) {
         };
         if n.to::<u64>() <= w.nonce {
             continue;
+        }
+        if !ordinary {
+            match super::super::send::tip_variants::load(&w.ctx, w.hash).await {
+                Ok(Some(m)) => {
+                    // A bare-hash receipt alone cannot validate the winning variant or its monetary outcome.
+                    let Some(parts) = p.as_ref() else {
+                        return;
+                    };
+                    if !super::atomic_release::recover(parts, &m, from, w.nonce).await && !said {
+                        w.ctx.log(Level::Warn,"send.queue_halted",format!("Варианты свопа {}: ожидается подтверждённая квитанция и факт расчёта",w.hash),None).await;
+                        said = true;
+                    }
+                    continue;
+                }
+                Ok(None) => ordinary = true,
+                Err(_) => continue,
+            }
         }
         let Ok(r) =
             rpc::call::<Option<Mined>>(&w.ctx, "eth_getTransactionReceipt", json!([w.hash])).await

@@ -345,6 +345,7 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     assert_eq!(fact.hash,hash);
     assert_eq!(fact.tip_bnb,Some(Decimal::new(123,18)));
     assert_eq!(fact.tip_gas_bnb,None);
+    let paid_receipt=receipt.clone();
     let duplicate=receipt.logs.last().unwrap().clone();
     receipt.logs.push(duplicate);
     assert!(m.apply(&receipt,&mut fact).is_err());
@@ -376,6 +377,18 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     assert!(reused.generation>m.generation);
     tip_variants::release_unsent(&ctx,&m).await.unwrap();
     assert!(tip_budget::scope(Some(budget),tip_variants::with_trade(&req,&proof,tip_variants::begin_reserved(&ctx,another_root,WALLET,41))).await.is_err());
+    tip_variants::append(&ctx,&reused,&variant).await.unwrap();
+    let winner=tip_variants::load(&ctx,root).await.unwrap().unwrap();
+    tip_variants::record(&ctx,&winner,&paid_receipt,None).await.unwrap();
+    tip_variants::record(&ctx,&winner,&paid_receipt,None).await.unwrap();
+    let saved=tip_variants::recorded(&ctx,&winner).await.unwrap().unwrap();
+    assert_eq!(saved.included_hash,hash);
+    assert_eq!(saved.tip_native,Decimal::new(123,18));
+    assert_eq!(saved.gas_native,paid_receipt.gas_bnb().unwrap());
+    let mut reorg=paid_receipt.clone();
+    reorg.block_hash=Some(B256::repeat_byte(98));
+    assert_eq!(tip_variants::record(&ctx,&winner,&reorg,None).await.unwrap_err().code,ErrorCode::OutcomeUnknown);
+    assert!(tip_variants::release_unsent(&ctx,&winner).await.is_err());
     let foreign=Variant{payee:Address::ZERO,..variant};
     assert!(tip_variants::append(&ctx,&m,&foreign).await.is_err());
 }

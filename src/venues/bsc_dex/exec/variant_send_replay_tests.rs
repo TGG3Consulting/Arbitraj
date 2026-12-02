@@ -91,6 +91,19 @@ async fn rpc(State(n): State<Node>, Json(r): Json<Value>) -> Json<Value> {
     Json(json!({"jsonrpc":"2.0","id":r["id"],"result":result}))
 }
 
+/// Rebase the fixture's block clock to the replay clock before publishing, as the BSC head worker does.
+fn publish(heads: &crate::venues::bsc_dex::node::heads::Heads, number: u64) {
+    let millis = Utc::now().timestamp_millis() as u64;
+    heads.remember_time(
+        number,
+        crate::venues::bsc_dex::node::head_age::BlockTime {
+            secs: millis / 1000,
+            millis,
+        },
+    );
+    heads.observe(number);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn final_admission_to_channel_post() {
     let (ctx, ready, witnesses) = setup().await;
@@ -136,6 +149,7 @@ async fn final_admission_to_channel_post() {
         ("send.bundle_max_blocks", json!(2)),
         ("send.cancel_gas_bump_pct", json!("12.5")),
         ("feed.stale_after_ms", json!(5000)),
+        ("feed.max_block_age_ms", json!(5000)),
         ("send.replaced_confirm_blocks", json!(20)),
         ("send.cancel_max_gas_gwei", json!("5")),
         ("send.cancel_max_attempts", json!(3)),
@@ -184,7 +198,7 @@ async fn final_admission_to_channel_post() {
         allow: Default::default(),
         wake: Default::default(),
     };
-    env.heads.observe(135328859);
+    publish(&env.heads, 135328859);
     let nonces = Nonces::default();
     let rounds = if std::env::var_os("TIP_TIMING_ARTIFACT").is_some() {
         100
@@ -232,7 +246,7 @@ async fn final_admission_to_channel_post() {
             let mut block = next;
             loop {
                 tokio::time::sleep(Duration::from_millis(10)).await;
-                head_task.observe(block);
+                publish(&head_task, block);
                 block += 1;
             }
         });

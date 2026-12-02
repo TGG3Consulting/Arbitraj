@@ -6,7 +6,8 @@ on:
     paths:
       - 'contracts/ArbExecutorV6*.sol'
       - 'contracts/build-v6.mjs'
-      - 'contracts/evmtest/atomic-tip.mjs'
+      - 'contracts/evmtest/atomic-tip*.mjs'
+      - 'contracts/evmtest/package*.json'
       - 'contracts/out/v6/**'
       - '.github/workflows/atomic-tip.yml'
 permissions:
@@ -24,6 +25,7 @@ jobs:
       - run: git diff --exit-code -- contracts/out/v6
       - run: npm ci --prefix contracts/evmtest --no-audit --no-fund
       - run: node contracts/evmtest/atomic-tip.mjs
+      - run: node contracts/evmtest/atomic-tip-nonce.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: atomic-tip-v6

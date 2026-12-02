@@ -30,7 +30,12 @@ pub(super) async fn save(core: &Core, d: &Deal) -> Result<(), String> {
 }
 
 /// Результат одного прохода определяется сохранёнными ID. Каждая отправка предшествует только своей сверке.
-pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), String> {
+pub async fn advance(
+    core: &Core,
+    deal: &mut Deal,
+    p: &Mandate,
+    retries_exhausted: bool,
+) -> Result<(), String> {
     let m = &p.market;
     let d = &p.direction;
     let wallet = &p.wallet;
@@ -157,8 +162,15 @@ pub async fn advance(core: &Core, deal: &mut Deal, p: &Mandate) -> Result<(), St
         let mut gas = Vec::new();
         let path = super::settlement_path::run(core, &plan, &mut gas).await;
         super::settlement_cycle_money::waste(core, deal, &m.dex, &mut gas).await;
-        let back =
-            super::settlement_convert_miss::returned(core, m, &plan, path, minimum_price).await?;
+        let back = super::settlement_convert_miss::returned(
+            core,
+            m,
+            &plan,
+            path,
+            minimum_price,
+            retries_exhausted,
+        )
+        .await?;
         deal.proceeds = back.credited;
         remaining_cash = back.held;
         miss = back.miss;

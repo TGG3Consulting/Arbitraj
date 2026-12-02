@@ -137,6 +137,8 @@ fn fees_text(fees: &[crate::core::types::Fee]) -> String {
 }
 
 /// Начало текста отказа «цена продажи расчётного актива ниже нашего лимита» (до отправки ордера).
+pub(super) const FREE_MISS: &str = "До отправки IOC недостаточно свободного остатка";
+
 pub const PRICE_MISS: &str = "Цена продажи расчётного актива ниже допустимого лимита";
 
 /// Что делает: отказ конверсии — цена хуже нашего лимита до отправки. Принимает: текст ошибки. Ошибок нет.
@@ -227,7 +229,16 @@ async fn convert_in(
                 }
                 (m.cex_symbol(), plan.net_asset)
             };
-            let free = super::limits::free_now(core, cex, None, ticker).await?;
+            if required > budget {
+                return Err(format!(
+                    "Для конверсии требуется {required} {ticker}, предел этапа {budget} — ордер не ставился"
+                ));
+            }
+            let balance = gw
+                .balance(ticker)
+                .await
+                .map_err(|e| format!("{}: балансы: {}", cex.0, e.message))?;
+            let free = balance.as_ref().map(|b| b.free).unwrap_or_default();
             let free = if side == Side::Buy {
                 super::usdt_hold::spendable(
                     free,
@@ -236,11 +247,14 @@ async fn convert_in(
             } else {
                 free
             };
-            if required > budget || required > free {
-                return Err(format!(
-                    "Для конверсии требуется {required} {ticker}, у этапа {budget}, свободно {free}"
-                ));
-            }
+            require_free(
+                &cex.0,
+                ticker,
+                required,
+                budget,
+                free,
+                balance.map(|b| b.locked),
+            )?;
             TradeRequest {
                 venue: cex.clone(),
                 asset: row.asset,
@@ -275,4 +289,23 @@ async fn convert_in(
     .await
     .map_err(|e| e.message)?;
     cash(m, &fill, budget)
+}
+
+pub(super) fn require_free(
+    venue: &str,
+    ticker: &str,
+    required: Decimal,
+    budget: Decimal,
+    free: Decimal,
+    locked: Option<Decimal>,
+) -> Result<(), String> {
+    if required <= free {
+        return Ok(());
+    }
+    let row = locked
+        .map(|v| format!("заблокировано {v}"))
+        .unwrap_or_else(|| "актив отсутствует в ответе".into());
+    Err(format!(
+        "{FREE_MISS}: {venue} требует {required} {ticker}, у этапа {budget}, свободно для сделки {free}, {row}"
+    ))
 }

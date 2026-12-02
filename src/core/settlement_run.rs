@@ -116,6 +116,9 @@ pub(super) async fn begin(
 pub(super) async fn follow(core: &Core, mut deal: Deal, p: &Mandate) -> Result<(), String> {
     let mut repeats = 0;
     loop {
+        let retry =
+            super::usdt_return_retry::plan(core, &p.market.cex).filter(|r| !r.every.is_zero());
+        let exhausted = retry.as_ref().is_none_or(|r| repeats >= r.max);
         let outcome = async {
             if super::dex_account::of_direction(&core.inner.deps, &p.direction)
                 .await?
@@ -130,7 +133,7 @@ pub(super) async fn follow(core: &Core, mut deal: Deal, p: &Mandate) -> Result<(
                     core,
                     p,
                     Box::pin(crate::gateway::quote_stage::final_scope(
-                        settlement_cycle::advance(core, &mut deal, p),
+                        settlement_cycle::advance(core, &mut deal, p, exhausted),
                     )),
                 )
                 .await
@@ -190,9 +193,6 @@ pub(super) async fn follow(core: &Core, mut deal: Deal, p: &Mandate) -> Result<(
                         )
                         .await;
                 }
-                let retry = super::usdt_return_retry::plan(core, &p.market.cex)
-                    .filter(|r| !r.every.is_zero());
-                let exhausted = retry.as_ref().is_none_or(|r| repeats >= r.max);
                 // Живые GPS/KOR/MOEW 29.11.2026: раньше по исчерпании повторов сделка оставалась открытой молча.
                 // Теперь — позиция застрявшей монеты, ожидание с заметкой или остановка (settlement_stuck.rs).
                 let text = deal

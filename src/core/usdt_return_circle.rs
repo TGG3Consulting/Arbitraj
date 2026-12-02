@@ -73,8 +73,34 @@ pub async fn relay(
         },
     };
     // Сохранённый путь (повтор после сбоя) — продолжаем его же поручение; нового — цена по стакану сейчас.
-    match super::settlement_path::get(&core.inner.deps.db, &plan).await? {
-        Some(saved) => plan = saved.plan,
+    let mut gas = Vec::new();
+    let path = match super::settlement_path::get(&core.inner.deps.db, &plan).await? {
+        Some(saved) => {
+            if !saved.permits(&saved.plan, &m)
+                || saved.plan.wallet != plan.wallet
+                || saved.plan.direction != plan.direction
+                || saved.plan.cex != plan.cex
+            {
+                return Err(OpError::from(
+                    "Изменились реквизиты исходного пути возврата".to_string(),
+                ));
+            }
+            plan = saved.plan.clone();
+            if saved.steps_confirmed() {
+                Ok(saved)
+            } else {
+                let binding = saved.accounts.as_ref().ok_or_else(|| OpError::from("В архивном пути возврата отсутствует исходная привязка счетов; требуется ручная сверка".to_owned()))?;
+                let accounts =
+                    super::settlement_accounts::Accounts::read(core, &m, &plan.wallet).await?;
+                accounts
+                    .run_part(
+                        core,
+                        binding,
+                        super::settlement_path::run(core, &plan, &mut gas),
+                    )
+                    .await
+            }
+        }
         None => {
             let q = super::settlement_quotes::sell_point(core, &m, amount)
                 .await
@@ -83,10 +109,27 @@ pub async fn relay(
                 available_amount: amount,
                 minimum_price: q.limit_price,
             };
+            let accounts =
+                super::settlement_accounts::Accounts::read(core, &m, &plan.wallet).await?;
+            let binding = accounts.binding();
+            let path = super::settlement_path::Path {
+                market: Some(m.clone()),
+                plan: plan.clone(),
+                accounts: Some(binding.clone()),
+                conversion: None,
+                movement: None,
+                to_trading: None,
+            };
+            super::settlement_recovery::save(&core.inner.deps.db, &path, None).await?;
+            accounts
+                .run_part(
+                    core,
+                    &binding,
+                    super::settlement_path::run(core, &plan, &mut gas),
+                )
+                .await
         }
-    }
-    let mut gas = Vec::new();
-    let path = super::settlement_path::run(core, &plan, &mut gas).await;
+    };
     let wasted = gas_usd(core, from, &m, &gas).await;
     // Решение владельца 30.11.2026: конверсия не прошла по нашей цене (до ордера или IOC с остатком выше пыли) — как у
     // сделки круга (settlement_convert_miss.rs returned), дальше — «Ручное управление» без повторов
@@ -95,7 +138,8 @@ pub async fn relay(
         Leg::Return { minimum_price, .. } => minimum_price,
         Leg::Fund { .. } => Decimal::ZERO,
     };
-    let back = super::settlement_convert_miss::returned(core, &m, &plan, path, limit).await?;
+    let back =
+        super::settlement_convert_miss::returned(core, &m, &plan, path, limit, false).await?;
     let credited_quote = back.credited;
     let moving = back
         .movement

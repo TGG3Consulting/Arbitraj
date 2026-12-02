@@ -100,6 +100,7 @@ fn moved(m: &Market, amount: &str) -> Movement {
 fn path(m: &Market, id: &str, credited: &str, fill: Option<SpotFill>) -> Path {
     let p = mandate();
     Path {
+        accounts: None,
         market: Some(m.clone()),
         plan: p.plan(
             id,
@@ -121,7 +122,7 @@ async fn zero_fill_ioc_goes_to_manual_with_all_usdc() {
     let m = mandate().market;
     let p = path(&m, "t1", "21", Some(ioc(&m, "21", "0", "0")));
     let plan = p.plan.clone();
-    let b = returned(&core, &m, &plan, Ok(p), dec("0.99"))
+    let b = returned(&core, &m, &plan, Ok(p), dec("0.99"), false)
         .await
         .unwrap();
     assert_eq!((b.credited, b.held), (Decimal::ZERO, dec("21")));
@@ -139,7 +140,7 @@ async fn partial_fill_keeps_usdt_and_sends_only_rest() {
     let m = mandate().market;
     let p = path(&m, "t2", "21", Some(ioc(&m, "21", "15", "14.85")));
     let plan = p.plan.clone();
-    let b = returned(&core, &m, &plan, Ok(p), dec("0.99"))
+    let b = returned(&core, &m, &plan, Ok(p), dec("0.99"), false)
         .await
         .unwrap();
     assert_eq!(b.credited, dec("14.85"));
@@ -155,7 +156,7 @@ async fn rounding_rest_below_step_is_dust_as_before() {
     let mut p = path(&m, "t3", "21.4", None);
     p.conversion = Some(cash(&m, &ioc(&m, "21", "21", "20.79"), dec("21.4")).unwrap());
     let plan = p.plan.clone();
-    let b = returned(&core, &m, &plan, Ok(p), dec("0.99"))
+    let b = returned(&core, &m, &plan, Ok(p), dec("0.99"), false)
         .await
         .unwrap();
     assert!(b.miss.is_none());
@@ -172,13 +173,13 @@ async fn price_worse_than_limit_before_order_goes_to_manual() {
         .unwrap();
     let e = format!("{PRICE_MISS}: лимит 0.99, по стакану на 21 X — до 0.98");
     assert!(price_miss(&e) && !price_miss("Недостаточно глубины спотовой конверсии"));
-    let b = returned(&core, &m, &p.plan, Err(e), dec("0.99"))
+    let b = returned(&core, &m, &p.plan, Err(e), dec("0.99"), false)
         .await
         .unwrap();
     assert_eq!((b.credited, b.held), (Decimal::ZERO, dec("21")));
     assert!(b.miss.unwrap().why.contains("ордер не ставился"));
     // Прочий отказ пути — как раньше (повторы и ожидание у исполнителя).
-    let other = returned(&core, &m, &p.plan, Err("сеть".into()), dec("0.99")).await;
+    let other = returned(&core, &m, &p.plan, Err("сеть".into()), dec("0.99"), false).await;
     assert_eq!(other.err().as_deref(), Some("сеть"));
 }
 
@@ -312,4 +313,138 @@ async fn ordinary_halted_deal_keeps_its_buttons() {
         .unwrap();
     let codes: Vec<&str> = rec.buttons.iter().map(|b| b.code.as_str()).collect();
     assert_eq!(codes, ["sell_now", "sell_ret", "sold_man"]);
+}
+
+#[tokio::test]
+async fn imo_credited_but_free_shortage_retries_then_offers_manual_control() {
+    let core = core().await;
+    let p: Path = serde_json::from_str(include_str!(
+        "../../tests/data/imo_settlement_2026-12-02/20261202105429188IMO.json"
+    ))
+    .unwrap();
+    let journal: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tests/data/imo_settlement_2026-12-02/balance.json"
+    ))
+    .unwrap();
+    let message = journal["message"].as_str().unwrap();
+    let required = dec(message
+        .split("требуется ")
+        .nth(1)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap());
+    let free = dec(message.split("свободно ").nth(1).unwrap());
+    let budget = p.movement.as_ref().unwrap().credit.amount;
+    let m = p.market.as_ref().unwrap();
+    let limit = match &p.plan.leg {
+        Leg::Return { minimum_price, .. } => *minimum_price,
+        _ => unreachable!(),
+    };
+    super::settlement_recovery::save(&core.inner.deps.db, &p, None)
+        .await
+        .unwrap();
+    let e = super::settlement_cash::require_free(
+        &m.cex.0,
+        m.cex_symbol(),
+        required,
+        budget,
+        free,
+        Some(Decimal::ZERO),
+    )
+    .unwrap_err();
+    assert!(
+        returned(&core, m, &p.plan, Err(e.clone()), limit, false)
+            .await
+            .is_err()
+    );
+    let mark = returned(&core, m, &p.plan, Err(e), limit, true)
+        .await
+        .unwrap()
+        .miss
+        .unwrap();
+    assert_eq!(mark.usdc, budget);
+    assert!(mark.why.contains("0.007506000000000107") && mark.why.contains("ордер не ставился"));
+    assert!(
+        returned(
+            &core,
+            m,
+            &p.plan,
+            Err("Неизвестный исход IOC".into()),
+            limit,
+            true
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        super::settlement_cash::require_free(
+            &m.cex.0,
+            m.cex_symbol(),
+            required,
+            budget,
+            budget,
+            Some(Decimal::ZERO)
+        )
+        .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn imo_alternative_close_requires_durable_ioc_to_be_applied() {
+    use super::settlement_convert_manual::{What, guard_alternative};
+    use crate::gateway::{pending::PendingRef, settlement_intent as intent};
+    let core = core().await;
+    let p: Path = serde_json::from_str(include_str!(
+        "../../tests/data/imo_settlement_2026-12-02/20261202102438058IMO.json"
+    ))
+    .unwrap();
+    let m = p.market.as_ref().unwrap();
+    let mut miss = miss("139.613798");
+    miss.market_n = 1;
+    let base = p.plan.deal.as_str();
+    let db = &core.inner.deps.db;
+    let mut fill = ioc(m, "139.61", "100", "100.12");
+    let id = format!("{base}m1");
+    fill.trade.request.deal_id = id.clone();
+    let key = serde_json::to_string(&("order", &id, &m.cex, Side::Sell, m)).unwrap();
+    let lookup = PendingRef::order("USDCUSDT", &id, fill.trade.request.qty);
+    assert!(
+        guard_alternative(&core, m, base, &miss, &What::Keep)
+            .await
+            .is_ok()
+    );
+    intent::scope(
+        db,
+        &key,
+        intent::Request::Order(Box::new(fill.trade.request.clone())),
+        intent::before_send(&lookup),
+    )
+    .await
+    .unwrap();
+    assert!(
+        guard_alternative(&core, m, base, &miss, &What::Keep)
+            .await
+            .is_err()
+    );
+    let old = intent::load(db, &key).await.unwrap().unwrap();
+    intent::confirm(db, &key, &old, intent::Outcome::Order(Box::new(fill)))
+        .await
+        .unwrap();
+    assert!(
+        guard_alternative(&core, m, base, &miss, &What::Manual("100".into()))
+            .await
+            .is_err()
+    );
+    assert!(
+        guard_alternative(&core, m, base, &miss, &What::Market)
+            .await
+            .is_ok()
+    );
+    miss.applied_n = 1;
+    assert!(
+        guard_alternative(&core, m, base, &miss, &What::Keep)
+            .await
+            .is_ok()
+    );
 }

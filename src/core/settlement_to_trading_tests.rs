@@ -153,6 +153,7 @@ async fn return_path_keeps_the_mark_in_the_saved_path() {
         },
     };
     let mut path = Path {
+        accounts: None,
         market: None,
         plan: plan.clone(),
         conversion: None,

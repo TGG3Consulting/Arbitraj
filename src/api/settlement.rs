@@ -74,6 +74,10 @@ pub async fn paths(
     let paths = crate::core::settlement_path::rows(&st.db, Some(&deal))
         .await
         .map_err(ApiError::no_data)?;
+    let mut paths = paths;
+    for path in &mut paths {
+        path.accounts = None;
+    }
     Ok(Json(
         serde_json::to_value(paths.iter().map(|p| (p, p.progress())).collect::<Vec<_>>())
             .map_err(|e| ApiError::no_data(e.to_string()))?,

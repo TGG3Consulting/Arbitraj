@@ -65,7 +65,7 @@ jobs:
           objcopy --strip-debug "$bin" out/arb/arb
           # Проверяем обе половины именно запускаемого артефакта: символ остаётся в поставке,
           # sidecar различает его исходную строку даже после удаления DWARF из поставки.
-          pc=$(nm -n -C out/arb/arb | awk '/ [tT] .*decimal_panic::install::/ && !pc {pc=$1} END {print pc}')
+          pc=$(nm -n -C out/arb/arb | awk '/ [tT] arb[^:]*::decimal_panic::install::/ && !pc {pc=$1} END {print pc}')
           test -n "$pc"
           addr2line -ifC -e "$RUNNER_TEMP/arb.debug" "$pc" | grep -F 'src/decimal_panic.rs:' > /dev/null
           zstd -q "$RUNNER_TEMP/arb.debug" -o out/debug/arb.debug.zst

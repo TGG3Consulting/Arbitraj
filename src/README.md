@@ -16,4 +16,6 @@
 | `notify/` | Уведомления в Telegram |
 | `api/` | Веб-сервер для интерфейса |
 
+Для метки `decimal.multiply_overflow` скачайте `arb-linux-debug-<SHA>` из того же запуска Linux build. Сверьте `arb.sha256` с исполняемым бинарником и `arb.debug.zst.sha256` с архивом. Распакуйте `zstd -d arb.debug.zst`. Команда `addr2line -ifC -e arb.debug 0xАДРЕС` показывает строку и встроенные вызовы. Используйте число после `@elf+` из метки без дополнительного вычитания.
+
 Карта связей — `ARCHITECTURE.md`. Правила — `CLAUDE.md`.

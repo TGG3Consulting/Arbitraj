@@ -105,7 +105,7 @@ fn check_callback(callback: Callback) {
                     (result, "bsc.node_http_rps")
                 }
             };
-            let error = result.err().expect("expected a local refusal");
+            let error = result.expect_err("expected a local refusal");
             assert_eq!(error.code, ErrorCode::NotConfigured);
             assert!(error.message.contains(expected), "{}", error.message);
         })

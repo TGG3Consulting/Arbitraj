@@ -294,6 +294,39 @@ fn gone() -> DbError {
     DbError::Join("запись учёта ядра (ledger.sqlite) не выполнена: сбой потока записи".into())
 }
 
+/// Что делает: открывает РОВНО указанный файл учёта ядра только на чтение (без поиска ledger.sqlite рядом, без
+/// создания таблиц и без потока писателя) — для разовых инструментов (bin/deal_replay.rs). Логику бота не трогает.
+/// Принимает: путь файла (любое имя). Возвращает: соединение только на чтение.
+/// Ошибки: файла нет / не SQLite; в файле нет таблицы core_state (это не файл учёта).
+pub fn open_file_read_only(path: &Path) -> Result<Connection, String> {
+    use rusqlite::OpenFlags;
+    let err = |e: rusqlite::Error| format!("{}: {e}", path.display());
+    let c = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(err)?;
+    let has: i64 = c
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='core_state'",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    if has == 0 {
+        return Err(format!(
+            "в {} нет таблицы core_state — это не файл учёта ядра (укажите копию ledger.sqlite)",
+            path.display()
+        ));
+    }
+    Ok(c)
+}
+
+/// Что делает: схема файла учёта (та же, что создаёт бот) — для тестов на реальной структуре. Ошибок нет.
+pub fn schema() -> &'static str {
+    SCHEMA
+}
+
 /// Путь файла учёта рядом с основной базой. Принимает: путь основной базы. Ошибок нет.
 pub fn path_near(main: &Path) -> PathBuf {
     main.with_file_name(LEDGER_FILE)

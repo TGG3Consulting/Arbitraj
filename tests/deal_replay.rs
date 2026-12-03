@@ -70,3 +70,71 @@ fn net_filter_rule() {
     assert!(deal_replay::net_pass("bsc", Some("bsc")));
     assert!(!deal_replay::net_pass("bsc", Some("base")));
 }
+
+/// Файл учёта по реальной схеме бота (ledger_db::schema) с первыми n сделками выгрузки и одной записью другого вида.
+fn ledger_with(path: &std::path::Path, n: usize) {
+    let c = rusqlite::Connection::open(path).unwrap();
+    c.execute_batch(arb::storage::ledger_db::schema()).unwrap();
+    for line in lines().into_iter().take(n) {
+        let v: Value = serde_json::from_str(&line).unwrap();
+        c.execute(
+            "INSERT INTO core_state(kind,id,body,updated_at) VALUES('deal',?1,?2,'t')",
+            rusqlite::params![v["id"].as_str().unwrap(), line],
+        )
+        .unwrap();
+    }
+    c.execute(
+        "INSERT INTO core_state(kind,id,body,updated_at) VALUES('transfer','x','{}','t')",
+        [],
+    )
+    .unwrap();
+}
+
+/// Дефект 03.12.2026: --db ledger-a646.sqlite читал ledger.sqlite из той же папки. Теперь — ровно указанный файл.
+#[test]
+fn reads_exactly_the_given_file() {
+    let dir = std::env::temp_dir().join(format!("deal_replay_file_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let near = dir.join("ledger.sqlite");
+    let named = dir.join("ledger-a646.sqlite");
+    ledger_with(&near, 3);
+    ledger_with(&named, 7);
+
+    let rows = deal_replay::read_file(&named).unwrap();
+    assert_eq!(
+        rows.len(),
+        7,
+        "читается указанный файл, а не ledger.sqlite рядом"
+    );
+    assert_eq!(deal_replay::read_file(&near).unwrap().len(), 3);
+    let mut ids: Vec<String> = lines()
+        .iter()
+        .take(7)
+        .map(|l| {
+            serde_json::from_str::<Value>(l).unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    ids.sort();
+    assert_eq!(rows.iter().map(|r| r.0.clone()).collect::<Vec<_>>(), ids);
+
+    // Только чтение: файл не изменился.
+    let before = std::fs::read(&named).unwrap();
+    deal_replay::read_file(&named).unwrap();
+    assert_eq!(std::fs::read(&named).unwrap(), before);
+
+    // Нет таблицы core_state — явный отказ.
+    let other = dir.join("arb.sqlite");
+    rusqlite::Connection::open(&other)
+        .unwrap()
+        .execute_batch("CREATE TABLE meta(k TEXT)")
+        .unwrap();
+    let e = deal_replay::read_file(&other).unwrap_err();
+    assert!(e.contains("core_state"), "{e}");
+    // Файла нет — ошибка, а не пустая база.
+    assert!(deal_replay::read_file(&dir.join("нет.sqlite")).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}

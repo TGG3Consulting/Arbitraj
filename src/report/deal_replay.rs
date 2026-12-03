@@ -11,7 +11,7 @@
 //! вызывающий (у живой базы BSC — «bsc», CLAUDE.md «старые записи без сети — это BSC»).
 //! Кто вызывает: src/bin/deal_replay.rs; тест tests/deal_replay.rs.
 //! От чего зависит: core (deal, cycle_plan, deal_return_cost, proceeds_ledger, cycle_ledger, daily_value, ledger::KIND),
-//! storage/db.rs (Db::open_existing — только чтение), sha2, hex.
+//! storage/ledger_db.rs (open_file_read_only — ровно указанный файл, только чтение), sha2, hex.
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
@@ -19,21 +19,23 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::core::deal::Deal;
-use crate::storage::db::{Db, DbError};
+use crate::storage::ledger_db;
 
-/// Что делает: читает все записи сделок (id, тело JSON) из учёта ядра, по id.
-/// Принимает: базу, открытую только на чтение (Db::open_existing(path, false)).
-/// Возвращает: пары (id, тело). Ошибки: SQLite (нет таблицы core_state и т.п.).
-pub async fn read_all(db: &Db) -> Result<Vec<(String, String)>, DbError> {
-    let kind = crate::core::ledger::KIND;
-    db.ledger()
-        .read(move |c| {
-            let mut st =
-                c.prepare("SELECT id, body FROM core_state WHERE kind = ?1 ORDER BY id")?;
-            let it = st.query_map([kind], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            it.collect()
-        })
-        .await
+/// Что делает: читает все записи сделок (id, тело JSON) из учёта ядра, по id — РОВНО из указанного файла (любое имя),
+/// только на чтение. Раньше база открывалась через Db::open_existing, и учёт брался из ledger.sqlite рядом
+/// (ledger_db::path_near) — имя файла игнорировалось; это был дефект.
+/// Принимает: путь файла учёта (ledger.sqlite или его копия под другим именем).
+/// Возвращает: пары (id, тело). Ошибки: файла нет / не SQLite / нет таблицы core_state.
+pub fn read_file(path: &std::path::Path) -> Result<Vec<(String, String)>, String> {
+    let c = ledger_db::open_file_read_only(path)?;
+    let err = |e: rusqlite::Error| format!("{}: {e}", path.display());
+    let mut st = c
+        .prepare("SELECT id, body FROM core_state WHERE kind = ?1 ORDER BY id")
+        .map_err(err)?;
+    let it = st
+        .query_map([crate::core::ledger::KIND], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(err)?;
+    it.collect::<Result<Vec<_>, _>>().map_err(err)
 }
 
 /// Что делает: сеть записи сделки, как у ядра: сеть монеты сделки, без неё — сеть по умолчанию.

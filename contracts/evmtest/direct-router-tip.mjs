@@ -81,7 +81,12 @@ async function replay(name, captured, port) {
         const bare = {from:tx.from,to:tx.to,data:tx.input,value:tx.value,nonce:captured.nonce,gas:'0x2dc6c0',gasPrice:'0x0'};
         const paid = {...bare,data:tipped(tx,sample,variant === 'reverted'),value:toQuantity(BigInt(sample.tip_wei))};
         const receiptHash = await rpc('eth_sendTransaction',[variant === 'bare' ? bare : paid]);
-        const receipt = await rpc('eth_getTransactionReceipt',[receiptHash]);
+        let receipt;
+        for (let attempt = 0; attempt < 50 && !receipt; attempt++) {
+          receipt = await rpc('eth_getTransactionReceipt',[receiptHash]);
+          if (!receipt) await delay(100);
+        }
+        assert(receipt, 'local transaction was not mined: ' + receiptHash);
         assert.equal(receipt.status, variant === 'reverted' ? '0x0' : '0x1');
         const after = await balances();
         assert.equal(after.recipient - initial.recipient,variant === 'paid' ? BigInt(sample.tip_wei) : 0n);

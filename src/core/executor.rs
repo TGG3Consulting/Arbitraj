@@ -240,6 +240,7 @@ async fn run(
     });
     ts.mark(handed, || "от передачи исполнителю до старта задачи".into());
     // Решение 132: счёт DEX сделки — по маппингу сейчас; нет строки — сделки нет (биржа без кошелька с DEX не торгует).
+    let mut tip_sell_band = None;
     let pre = async {
         // Решение 180: лимит выводов биржи A — место занимается в момент решения; окно занято — сигнал пропускается.
         // Решение 211: ключ лимита «биржа и монета» — тикер этой биржи (так же, как в transfers.rs take).
@@ -251,7 +252,7 @@ async fn run(
         let acc = super::dex_account::of_direction(deps, &d).await?;
         ts.mark(at, || "кошелёк DEX по маппингу".into());
         let at = ts.at();
-        let plan = super::precheck::run(core, &d, on, fast, acc.as_ref()).await?;
+        let plan = super::precheck::run_for_order(core, &d, on, fast, acc.as_ref(), Some(&mut tip_sell_band)).await?;
         ts.mark(at, || "предпроверка".into());
         // Решение 398: интервал опроса статуса вывода (A) и зачисления (B) — до покупки: не задан — ни одного ордера
         // (раньше вывод вставал после покупки, позже — отказ вывода и продажа на A).
@@ -481,6 +482,7 @@ async fn run(
         );
         match r {
             Ok(p) => {
+                tip_sell_band = None;
                 deal.note(refit_note(
                     cap,
                     p.qty,
@@ -545,7 +547,7 @@ async fn run(
             Some(plan.order_cap(cap)),
             Some(&mut gas),
         );
-        let evidence = budget.map(|_| (core.clone(), plan.clone(), frozen.as_ref().and_then(|f| f.as_ref().ok()).cloned()));
+        let evidence = budget.map(|_| (core.clone(), plan.clone(), frozen.as_ref().and_then(|f| f.as_ref().ok()).cloned(), tip_sell_band.clone()));
         let trade = crate::gateway::tip_budget::scope(budget, trade);
         let (bought, order) = super::step_timing::measure_if(
             on, Box::pin(super::tip_reprice::scope(evidence, Box::pin(trade))),
@@ -574,6 +576,7 @@ async fn run(
                 super::cash_order::opening(core, &mut deal, p.qty, p.buy_worst, p.spend_max).await;
                 deal.plan_profit_usd = p.profit_usd;
                 plan = std::sync::Arc::from(p);
+                tip_sell_band = None;
                 super::ledger::save(core, &deal).await;
             }
             Err(why) => {

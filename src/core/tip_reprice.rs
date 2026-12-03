@@ -8,7 +8,8 @@ use tokio::sync::oneshot;
 use super::{costs::Calc, costs_types::CostLine, engine::Core, frozen::Frozen, types::Side};
 use crate::{gateway::tip_budget::ProfitBudget, settings::read::At};
 
-type Evidence = (Core, Arc<Calc>, Option<Frozen>);
+pub(super) type SellBand = Arc<crate::gateway::price_band::PriceBand>;
+type Evidence = (Core, Arc<Calc>, Option<Frozen>, Option<SellBand>);
 type ResultAt = Option<(Decimal, Instant)>;
 tokio::task_local! { static EVIDENCE: Option<Evidence>; }
 
@@ -19,21 +20,21 @@ pub(super) async fn scope<T>(evidence: Option<Evidence>, future: impl Future<Out
 /// Called once per final preparation only when expected wallet output shrinks.
 /// No probes, live quotes, balance reads or order placement in this task.
 pub(crate) fn reduced_buy(expected: Decimal, paid: Decimal) -> Option<oneshot::Receiver<ResultAt>> {
-    let (core, plan, frozen) = EVIDENCE.try_with(Clone::clone).ok()??;
+    let (core, plan, frozen, band) = EVIDENCE.try_with(Clone::clone).ok()??;
     if paid <= Decimal::ZERO || expected <= Decimal::ZERO || expected >= plan.qty {
         return None;
     }
     let (send, receive) = oneshot::channel();
     tokio::spawn(async move {
         if !send.is_closed() {
-            let result = Box::pin(reprice(&core, &plan, frozen, expected, paid)).await;
+            let result = Box::pin(reprice(&core, &plan, frozen, band, expected, paid)).await;
             let _ = send.send(result);
         }
     });
     Some(receive)
 }
 
-async fn reprice(core: &Core, plan: &Calc, frozen: Option<Frozen>, expected: Decimal, paid: Decimal) -> ResultAt {
+async fn reprice(core: &Core, plan: &Calc, frozen: Option<Frozen>, band: Option<SellBand>, expected: Decimal, paid: Decimal) -> ResultAt {
     use crate::{gateway::contract::VenueKind, settings::evm_profiles::LEDGER_QUOTE};
     let d = &plan.direction;
     if super::trade_ops::kind(core, &d.sell_on).ok()? != VenueKind::Cex
@@ -71,18 +72,31 @@ async fn reprice(core: &Core, plan: &Calc, frozen: Option<Frozen>, expected: Dec
     // included in the swap price must not be withdrawn from that amount again.
     let buy_avg = paid.checked_div(expected)?;
     let sale = Box::pin(super::costs_exit::calculate(cx, &source, expected, buy_avg, vec![], None)).await.ok()?;
-    // Dynamic price bands from the pre-order check aren't stored in Calc. An
-    // identical IOC limit in the same book inherits the original price check.
+    // Respect the IOC price band read by this order's precheck. Its observed
+    // bounds may be reused only on the very book used to admit that order.
     if pair.price_band.is_some() {
-        if book.received_at != plan.sell_quote.at || offset > Decimal::ZERO { return None; }
         let worst = |qty| crate::gateway::frozen::deepest(book, Side::Sell, qty);
-        if worst(plan.sell_qty)? != worst(sale.sell_qty)? { return None; }
+        let target_price = worst(sale.sell_qty.checked_add(offset)?)?;
+        let old_price = || offset.is_zero().then(|| worst(plan.sell_qty)).flatten();
+        if !band_allows(book.received_at == plan.sell_quote.at, band.as_deref(), target_price, old_price) {
+            return None;
+        }
     }
     super::ride_trail::check(core, &super::coin_key::CoinKey::of(&d.asset), &d.sell_on, &sale.qb).ok()?;
     super::ride_settled::after(core, d, sales_before).ok()?;
     if super::tip_reprice_source::competition(core, d) != (offset, group) { return None; }
     let profit = net_after_purchase(sale.proceeds, sale.costs_usdt, paid, &plan.costs)?;
     Some((profit, expiry))
+}
+
+fn band_allows(
+    same_book: bool, band: Option<&crate::gateway::price_band::PriceBand>, price: Decimal,
+    old_price: impl FnOnce() -> Option<Decimal>,
+) -> bool {
+    same_book && match band {
+        Some(band) => band.miss(Side::Sell, price).is_none(),
+        None => old_price() == Some(price),
+    }
 }
 
 fn net_after_purchase(proceeds: Decimal, exit_costs: Decimal, paid: Decimal, lines: &[CostLine]) -> Option<Decimal> {
@@ -128,6 +142,21 @@ mod tests {
         let paid: Decimal = "57.176770679384455891".parse().unwrap();
         let costs: Decimal = p["costs_usdt"].as_str().unwrap().parse().unwrap();
         assert_eq!((gross - paid - costs).round_dp(8), "0.86457292".parse().unwrap());
+    }
+
+    #[test]
+    fn sell_band_from_the_same_precheck_accepts_a_new_level_only_inside_the_observed_bounds() {
+        use crate::gateway::price_band::PriceBand;
+        let d = |s: &str| s.parse::<Decimal>().unwrap();
+        let old = || Some(d("0.06866"));
+        let next = d("0.06896");
+        let mut band = PriceBand { sell_min: old(), sell_max: Some(next), ..Default::default() };
+        assert!(band_allows(true, Some(&band), next, old));
+        assert!(!band_allows(false, Some(&band), next, old));
+        assert!(!band_allows(true, None, next, old));
+        assert!(band_allows(true, None, old().unwrap(), old));
+        band.sell_max = old();
+        assert!(!band_allows(true, Some(&band), next, old));
     }
 
     #[test]

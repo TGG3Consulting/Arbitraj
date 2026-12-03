@@ -181,14 +181,15 @@ pub fn frozen(
         book,
         // Комиссия taker аккаунта (не входит в avg_price). Решение 219: «Fees on BingX Spot are settled in the received
         // asset» (BingX Learn «What Are BingX Spot Trading Fees for Makers and Takers»; факт 08.11: покупка — 392/392 в
-        // монете): покупка — в монете от количества, продажа — в USDT от суммы.
+        // монете): покупка — в монете от количества, продажа — в котируемой монете (venue.quote_asset) от суммы.
         fee: BookFee {
             rate: rates.taker,
             per_coin: side == Side::Buy,
             asset: if side == Side::Buy {
                 asset.ticker.clone()
             } else {
-                "USDT".into()
+                // Котируемая монета — из venue.quote_asset (CLAUDE.md: никаких хардкодов; BSC — USDT).
+                ctx.text("venue.quote_asset")?
             },
             paid_in: None,
         },

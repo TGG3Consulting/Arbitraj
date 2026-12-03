@@ -185,7 +185,7 @@ pub fn frozen(
         asset: asset.clone(),
         side,
         book,
-        // Комиссия taker аккаунта — в USDT по сумме сделки (не входит в avg_price). Решение 219: MEXC берёт комиссию
+        // Комиссия taker аккаунта — в котируемой монете (venue.quote_asset) по сумме сделки (не входит в avg_price). Решение 219: MEXC берёт комиссию
         // в валюте рынка (котируемой) — MEXC Learn «Calculation of Fees in Spot Trading»; факт 08.11: покупка 214/214
         // и продажа 127/127 — USDT; в списание покупки входит (costs_types.rs spend_fee). Не из документации: при
         // включённом MX Deduction («the system prioritizes using MX tokens to pay fees») комиссия уйдёт в MX —
@@ -193,7 +193,8 @@ pub fn frozen(
         fee: BookFee {
             rate: rates.taker,
             per_coin: false,
-            asset: "USDT".into(),
+            // Котируемая монета — из venue.quote_asset (CLAUDE.md: никаких хардкодов; BSC — USDT).
+            asset: ctx.text("venue.quote_asset")?,
             paid_in: None,
         },
         taken_at: chrono::Utc::now(),

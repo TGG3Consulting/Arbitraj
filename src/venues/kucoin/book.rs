@@ -202,7 +202,7 @@ pub fn frozen(
         asset: asset.clone(),
         side,
         book,
-        // Комиссия taker аккаунта — в USDT по сумме сделки (не входит в avg_price), покупка и продажа. Решение 232:
+        // Комиссия taker аккаунта — в котируемой монете (venue.quote_asset) по сумме сделки (не входит в avg_price), покупка и продажа. Решение 232:
         // без скидки KCS — «you'll pay the full fee in the quote currency of the trading pair»; со скидкой —
         // «trading fees that would have originally been settled in USDT will be charged as KCS after applying a 20%
         // discount»; «If your KCS balance isn't enough, the 20% discount won't apply» (KuCoin Help «Using KCS to Save
@@ -213,7 +213,8 @@ pub fn frozen(
         fee: BookFee {
             rate: rates.taker,
             per_coin: false,
-            asset: "USDT".into(),
+            // Котируемая монета — из venue.quote_asset (CLAUDE.md: никаких хардкодов; BSC — USDT).
+            asset: ctx.text("venue.quote_asset")?,
             paid_in: None,
         },
         taken_at: chrono::Utc::now(),

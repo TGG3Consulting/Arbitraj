@@ -1,0 +1,163 @@
+{
+  "qty": "873.2",
+  "invested": "57.176770679384455890999999959",
+  "proceeds": "60.513978000000000000000000010",
+  "profit_usd": "0.8783349245608470903889956755",
+  "costs_usdt": "2.4588723960546970186110043755",
+  "id": "20261203165413037BELDEX",
+  "costs": [
+    {
+      "stage": "A",
+      "kind": "Gas",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "0.00905352020300000000000000",
+      "amount": "0.000017247100000000",
+      "asset": "BNB"
+    },
+    {
+      "stage": "A",
+      "kind": "PoolFee",
+      "in_qty": false,
+      "in_price": true,
+      "usdt": "0.0057176770679384455891",
+      "amount": "0.0057176770679384455891",
+      "asset": "USDT"
+    },
+    {
+      "stage": "A",
+      "kind": "HookImpact",
+      "in_qty": false,
+      "in_price": true,
+      "usdt": "0",
+      "amount": "0",
+      "asset": "BNB"
+    },
+    {
+      "stage": "A",
+      "kind": "Gas",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "0.00770707475300000000000000",
+      "amount": "0.000014682100000000",
+      "asset": "BNB"
+    },
+    {
+      "stage": "A",
+      "kind": "PoolFee",
+      "in_qty": false,
+      "in_price": true,
+      "usdt": "0.0285827651447972616721200000",
+      "amount": "0.000054450622263534684",
+      "asset": "BNB"
+    },
+    {
+      "stage": "A",
+      "kind": "BuyTax",
+      "in_qty": true,
+      "in_price": true,
+      "usdt": "0",
+      "amount": "0",
+      "asset": "BELDEX"
+    },
+    {
+      "stage": "A",
+      "kind": "HookImpact",
+      "in_qty": true,
+      "in_price": true,
+      "usdt": "0",
+      "amount": "0",
+      "asset": "BELDEX"
+    },
+    {
+      "stage": "Р С—Р ВµРЎР‚Р ВµР Р†Р С•Р Т‘",
+      "kind": "TransferGas",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "0.00169779684690000000000000",
+      "amount": "0.000003234330000000",
+      "asset": "BNB"
+    },
+    {
+      "stage": "Р С—Р ВµРЎР‚Р ВµР Р†Р С•Р Т‘",
+      "kind": "TransferTax",
+      "in_qty": true,
+      "in_price": false,
+      "usdt": "0",
+      "amount": "0",
+      "asset": "BELDEX"
+    },
+    {
+      "stage": "B",
+      "kind": "TradeFee",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "0.060513978",
+      "amount": "0.060513978",
+      "asset": "USDT"
+    },
+    {
+      "stage": "Р Р†Р С•Р В·Р Р†РЎР‚Р В°РЎвЂљ USDT",
+      "kind": "UsdtReturn",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "0.15",
+      "amount": "0.15",
+      "asset": "USDT"
+    },
+    {
+      "stage": "РЎРЏР Т‘РЎР‚Р С•",
+      "kind": "PriceMoveReserve",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "2.2299000262517970186110043755",
+      "amount": "2.2299000262517970186110043755",
+      "asset": "USDT"
+    }
+  ],
+  "window": "20261203165412747-BELDEX",
+  "book_received_ns": 1796316853014691369,
+  "raw_frame_sha256": "19a8089202e162b86c2f8f766dc7085e0d264f70b596ca8b1c12a948d477ae7d",
+  "bids": [
+    [
+      "0.06968",
+      "288.7"
+    ],
+    [
+      "0.06927",
+      "291.2"
+    ],
+    [
+      "0.06896",
+      "293.2"
+    ],
+    [
+      "0.06866",
+      "295.3"
+    ],
+    [
+      "0.06827",
+      "339.7"
+    ]
+  ],
+  "sell_quote_at": "2026-12-03T16:54:12.112414455Z",
+  "final_plan_at": "2026-12-03T16:54:12.812737483Z",
+  "symbol_url": "https://open-api.bingx.com/openApi/spot/v1/common/symbols?symbol=BELDEX-USDT",
+  "symbol_observed_utc": "2026-12-03T18:11:04.014947+00:00",
+  "symbol": {
+    "symbol": "BELDEX-USDT",
+    "minQty": 11.5,
+    "maxQty": 114797.39,
+    "minNotional": 1,
+    "maxNotional": 1467,
+    "status": 1,
+    "tickSize": 1e-05,
+    "stepSize": 0.1,
+    "apiStateSell": true,
+    "apiStateBuy": true
+  },
+  "min_profit_pct": "0.01",
+  "min_profit_usd": "0.05",
+  "decided_at": "2026-12-03T16:54:13.044116506Z",
+  "snapshot": "A: пулы bsc_dex BELDEX: 739 записей, путей графа в кэше на момент решения нет — граф по пулам монеты и промежуточных (может быть занижено), блок 137224569; B: стакан bingx BELDEX: 44 уровней, получен 16:54:13.014"
+}

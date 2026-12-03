@@ -110,6 +110,9 @@ pub(super) async fn begin(
         super::settlement_untouched::close_if_untouched(core, &mut deal, &e).await;
         return Err(e);
     }
+    if let Some(check) = &plan.sigma_check {
+        check.enqueue(core, plan.at, &deal.id, 0);
+    }
     follow(core, deal, &mandate).await
 }
 

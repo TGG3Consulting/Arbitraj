@@ -28,6 +28,7 @@ pub mod bloxroute_protect;
 pub mod bundle_pick;
 pub mod cancel;
 pub mod canonical_receipt;
+pub(in crate::venues::bsc_dex) mod mined_nonce;
 pub mod channel;
 pub mod channels;
 pub mod check;

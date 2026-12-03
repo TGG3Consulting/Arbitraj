@@ -60,6 +60,7 @@ async fn child() {
         executor,
         payee: Address::repeat_byte(4),
         value: U256::from(123u64),
+        direct_router: false,
         planned_cost_usdt: None,
     };
     let inline = if stage.starts_with("inline") {

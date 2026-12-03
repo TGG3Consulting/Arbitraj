@@ -10,7 +10,7 @@
 //! null, пока нет в блоке — узел BSC internal/ethapi/api.go#L2211-L2229.
 
 use alloy::rpc::types::Log;
-use alloy_primitives::{B256, U64, U256};
+use alloy_primitives::{Address, B256, U64, U256};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::json;
@@ -30,6 +30,8 @@ pub struct Receipt {
     pub block_number: U64,
     pub block_hash: Option<B256>,
     pub transaction_hash: Option<B256>,
+    pub from: Option<Address>,
+    pub to: Option<Address>,
     pub gas_used: U64,
     pub effective_gas_price: U256,
     pub logs: Vec<Log>,

@@ -158,6 +158,7 @@ pub(in crate::venues::bsc_dex) fn root_transport_active() -> bool {
 /// Runs only after local preparation and immediately before the actual channel HTTP transport.
 /// Probes, receipt queries, legacy sends and other RPC requests have no active payment permit.
 pub(in crate::venues::bsc_dex) fn before_post(ctx: &Ctx) -> GatewayResult<()> {
+    crate::venues::bsc_dex::exec::direct_claim::before_post();
     FIRST_POST
         .try_with(|gate| {
             let mut gate = gate.borrow_mut();

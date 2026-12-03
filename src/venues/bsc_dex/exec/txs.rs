@@ -259,8 +259,10 @@ async fn send_with_gas(
     // Решение 247, п. З: BNB на газ (value + газ + чаевые с газом их перевода) — до отправки, с понятной причиной;
     // решение 435: по потолку цены (EIP-1559 — gas_limit × maxFeePerGas).
     let need = super::gas_fund::need_wei(value, price.cap(), gas, tip_cost);
-    let need = super::gas_fund::add_native_reserve(ctx, value, need.saturating_add(extra))?;
-    let mut claim = plan.as_ref().filter(|_| !reserved).map(|plan| {
+    let base_need = need.saturating_add(extra);
+    let need = super::gas_fund::add_native_reserve(ctx, value, base_need)?;
+    let preclaimed = !reserved && super::direct_claim::pending();
+    let mut claim = plan.as_ref().filter(|_| !reserved && !preclaimed).map(|plan| {
         early_root::Claim::start(ctx, slot, signed.hash, nonce, plan.inline_snapshot())
     });
     #[cfg(test)]
@@ -270,7 +272,8 @@ async fn send_with_gas(
     send::benchmark_phase("phase.balance_done");
     let plan = plan.and_then(|plan| {
         let balance = num::to_units(have, num::BNB_DECIMALS)?;
-        plan.funded(price.cap(), balance.checked_sub(need)?)
+        let floor = plan.funded_floor(ctx, value, base_need, need)?;
+        plan.funded(price.cap(), balance.checked_sub(floor)?)
     });
     let extra_payment = plan.as_ref().map_or(U256::ZERO, |p| p.extra_wei);
     let need = need.saturating_add(extra_payment);
@@ -303,7 +306,12 @@ async fn send_with_gas(
     } else {
         None
     };
-    if reserved && let Some(plan) = &plan {
+    let commitment = if preclaimed {
+        super::direct_claim::confirm(ctx,from,nonce,match to {TxKind::Call(a)=>Some(a),TxKind::Create=>None},value,&data,fixed.is_some()).await?
+    } else { None };
+    let promotion=commitment.map(|i|super::direct_claim::promote(ctx,i,signed.hash,
+        plan.as_ref().map(|p|p.inline_snapshot())));
+    if (reserved || (preclaimed && promotion.is_none())) && let Some(plan) = &plan {
         claim = Some(early_root::Claim::start(
             ctx,
             slot,
@@ -335,7 +343,7 @@ async fn send_with_gas(
         ];
         send::benchmark_phase(EARLY[m.variants.len().min(EARLY.len() - 1)]);
     }
-    let has_family = family.is_some();
+    let has_family = family.is_some() || promotion.is_some();
     if let Some((other, marker)) = settlement {
         if other {
             if !has_family {
@@ -375,6 +383,9 @@ async fn send_with_gas(
     }
     // Both claim.transport and Solidly can wrap this same dispatch. Move only its handle.
     let outgoing = Box::pin(async {
+        if let (Some(plan),Some(adoption))=(&plan,&promotion) {
+            return plan.dispatch_family(ctx,&env.stats,&ready,&signed.raw,max_block,terms,adoption.clone()).await;
+        }
         if let (Some(plan), Some(manifest)) = (&plan, family.as_ref()) {
             return plan
                 .dispatch(
@@ -398,6 +409,7 @@ async fn send_with_gas(
             terms,
         )
         .await;
+        let family=match promotion {Some(adoption)=>Some(adoption.await?),None=>family};
         if let (Some(m), Err(e)) = (&family, &result)
             && e.code == ErrorCode::ChannelRejected
         {

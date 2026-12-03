@@ -103,10 +103,11 @@ fn same(w: &Watch) -> bool {
 }
 
 /// Цикл по блокам (см. шапку). Ошибок нет.
-async fn run(w: Watch, p: Option<super::super::parts::Parts>) {
+async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
     let mut rx = w.heads.watch();
     let mut said = false;
     let mut ordinary = false;
+    let mut scan_after = None;
     while rx.changed().await.is_ok() {
         if !same(&w) {
             return;
@@ -123,6 +124,7 @@ async fn run(w: Watch, p: Option<super::super::parts::Parts>) {
         let Some(from) = w.from.or_else(|| signer::address(&w.ctx).ok()) else {
             continue;
         };
+        if scan_after.is_some_and(|at| std::time::Instant::now() < at) { continue; }
         let Ok(n) =
             rpc::call::<U64>(&w.ctx, "eth_getTransactionCount", json!([from, "latest"])).await
         else {
@@ -144,7 +146,29 @@ async fn run(w: Watch, p: Option<super::super::parts::Parts>) {
                     }
                     continue;
                 }
-                Ok(None) => ordinary = true,
+                Ok(None) => {
+                    use super::preintent_recover::{self, Recovery};
+                    match preintent_recover::recover(&w.ctx, &w.queue, from, w.nonce, w.hash).await {
+                        Ok(Recovery::Ordinary) => ordinary = true,
+                        Ok(Recovery::Adopted(m)) => {
+                            w.hash = m.root;
+                            if let Some(parts) = p.as_ref() {
+                                super::atomic_release::recover(parts, &m, from, w.nonce).await;
+                            }
+                            continue;
+                        }
+                        Ok(Recovery::Foreign(hash)) => {
+                            w.ctx.log(Level::Warn, "send.queue_halted",
+                                format!("Nonce {} подтверждён другой транзакцией {hash:#x}; исходный вызов свопа не совпал, очередь ждёт ручной сверки", w.nonce), None).await;
+                            return;
+                        }
+                        Ok(Recovery::Waiting) | Err(_) => {
+                            // Historical nonce reads are significantly heavier than watching the latest count.
+                            scan_after = Some(std::time::Instant::now() + std::time::Duration::from_secs(10));
+                            continue;
+                        }
+                    }
+                }
                 Err(_) => continue,
             }
         }

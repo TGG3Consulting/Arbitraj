@@ -155,6 +155,7 @@ pub mod dry_surplus_cut;
 pub mod dry_surplus_tail;
 pub mod dry_swap;
 pub(crate) mod atomic_tip;
+pub(crate) mod ur_tip;
 pub mod executor;
 pub mod exit_gap;
 pub mod exit_quote;
@@ -246,3 +247,5 @@ mod vista_receipt_tests;
 pub(crate) mod vista_wire;
 pub(super) mod white_direct;
 mod variant_send;
+
+pub(in crate::venues::bsc_dex) mod direct_claim;

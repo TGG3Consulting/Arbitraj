@@ -240,6 +240,7 @@ async fn run(
     });
     ts.mark(handed, || "от передачи исполнителю до старта задачи".into());
     // Решение 132: счёт DEX сделки — по маппингу сейчас; нет строки — сделки нет (биржа без кошелька с DEX не торгует).
+    let mut tip_sell_band = None;
     let pre = async {
         // Решение 180: лимит выводов биржи A — место занимается в момент решения; окно занято — сигнал пропускается.
         // Решение 211: ключ лимита «биржа и монета» — тикер этой биржи (так же, как в transfers.rs take).
@@ -251,7 +252,7 @@ async fn run(
         let acc = super::dex_account::of_direction(deps, &d).await?;
         ts.mark(at, || "кошелёк DEX по маппингу".into());
         let at = ts.at();
-        let plan = super::precheck::run(core, &d, on, fast, acc.as_ref()).await?;
+        let plan = super::precheck::run_for_order(core, &d, on, fast, acc.as_ref(), Some(&mut tip_sell_band)).await?;
         ts.mark(at, || "предпроверка".into());
         // Решение 398: интервал опроса статуса вывода (A) и зачисления (B) — до покупки: не задан — ни одного ордера
         // (раньше вывод вставал после покупки, позже — отказ вывода и продажа на A).
@@ -468,7 +469,7 @@ async fn run(
     }
     // Решение 103: свободного меньше списания плана — объём подбирается заново под свободный остаток (все затраты,
     // финальная котировка, пороги). Не выгодно — отказ до ордера. Часть 4 решения 266: подбор уже сделан предпроверкой.
-    let mut plan = if bal.is_none() && super::refit::needed(&plan, cap) {
+    let plan = if bal.is_none() && super::refit::needed(&plan, cap) {
         // Решение 265: подбор под остаток — шаг и свои этапы пересчёта.
         let at = ts.at();
         let refit = Box::pin(super::refit::plan(core, &d, cap, &plan));
@@ -481,6 +482,7 @@ async fn run(
         );
         match r {
             Ok(p) => {
+                tip_sell_band = None;
                 deal.note(refit_note(
                     cap,
                     p.qty,
@@ -507,6 +509,7 @@ async fn run(
     };
     // Решение 217: рынок на момент решения — до ордера покупки (копии из памяти адаптеров; расчёт выключен — пропуск).
     let at = ts.at();
+    let mut plan = std::sync::Arc::new(plan);
     let mut frozen = super::uncapped_entry::freeze(core, &plan).await;
     ts.mark(at, || "снимок рынка момента решения".into());
     // Покупка на A. Решение 262 (ТЗ «Покупка на A»): у биржи лимит IOC — худший уровень стакана плана (после refit —
@@ -525,6 +528,9 @@ async fn run(
     let mut tries = 0u64;
     let mut stop: Option<String> = None;
     let (bought, order) = loop {
+        if let Some(diagnostic) = &plan.sigma_check {
+            diagnostic.enqueue(core, plan.at, &deal.id, tries);
+        }
         let at = ts.at();
         // Будущее ордера — в куче (как в precheck.rs: обёртки замера не копируют его на стек).
         let budget = super::tip_budget::admitted(
@@ -544,8 +550,10 @@ async fn run(
             Some(plan.order_cap(cap)),
             Some(&mut gas),
         );
+        let evidence = budget.map(|_| (core.clone(), plan.clone(), frozen.as_ref().and_then(|f| f.as_ref().ok()).cloned(), tip_sell_band.clone()));
+        let trade = crate::gateway::tip_budget::scope(budget, trade);
         let (bought, order) = super::step_timing::measure_if(
-            on, Box::pin(crate::gateway::tip_budget::scope(budget, trade)),
+            on, Box::pin(super::tip_reprice::scope(evidence, Box::pin(trade))),
         ).await;
         ts.mark(at, || format!("ордер покупки {}", d.buy_on.0));
         let e = match bought {
@@ -570,7 +578,8 @@ async fn run(
                 deal.plan = serde_json::to_value(&*p).unwrap_or_default();
                 super::cash_order::opening(core, &mut deal, p.qty, p.buy_worst, p.spend_max).await;
                 deal.plan_profit_usd = p.profit_usd;
-                plan = *p;
+                plan = std::sync::Arc::from(p);
+                tip_sell_band = None;
                 super::ledger::save(core, &deal).await;
             }
             Err(why) => {

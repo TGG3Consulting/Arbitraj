@@ -357,6 +357,7 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
         executor,
         payee,
         value: U256::from(123u64),
+        direct_router: false,
         planned_cost_usdt: None,
     };
     let mut invalid = variant.clone();
@@ -412,6 +413,14 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
     );
     assert_eq!(m.hashes(), vec![root, hash]);
     assert_eq!(m.channels(hash), vec!["first", "second"]);
+    // Equal signed bytes cannot be persisted with two different proof mechanisms.
+    let conflicting_proof = Variant {
+        channel: "third".into(),
+        direct_router: true,
+        ..variant.clone()
+    };
+    assert!(tip_variants::append(&ctx, &m, &conflicting_proof).await.is_err());
+    assert_eq!(tip_variants::load(&ctx, hash).await.unwrap(), Some(m.clone()));
     assert_eq!(
         tip_variants::proof(&ctx, &m).await.unwrap().request.deal_id,
         req.deal_id

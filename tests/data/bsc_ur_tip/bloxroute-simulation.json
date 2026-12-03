@@ -1,0 +1,90 @@
+{
+  "node": "https://bsc-dataseed.bnbchain.org",
+  "method": "eth_simulateV1",
+  "stateOverride": {
+    "address": "0x274a991c5085d63daf4d6405cd76fc62300ea8d1",
+    "runtimeHash": "0x76cb0b34a0a9a4bd3499a643cc9c2ce585325f83d3e74428ff4ead8f6b9e51d7"
+  },
+  "cases": [
+    {
+      "source": "beldex-call.json",
+      "txHash": "0xc32a73fa327104b7aca30f667c6b75d87815dadef98593f4776a03686a3348c4",
+      "preBlock": "0x82de17b",
+      "preBlockHash": "0x1ccccf1c8096123b02b3f64dca3f8ea9666dc55dc1351a9894cd8bc8c1541f52",
+      "blockOverrides": {
+        "time": "0x6b119eb6",
+        "feeRecipient": "0xf8b99643fafc79d9404de68e48c4d49a3936f787"
+      },
+      "bare": {
+        "calldataKeccak": "0x3488a1f3ff0ad26c18fde12153f679b5abccaab4af61184743ed482599918fa6",
+        "valueWei": 0,
+        "status": "0x1",
+        "gasUsed": 261740,
+        "forwarderEvents": []
+      },
+      "tipped": {
+        "calldataKeccak": "0x2a62c77a6aac9ef0b5d1ff0d8ba8786dbb3be34312a204fdacb09bbe6a193ce4",
+        "valueWei": 12345,
+        "status": "0x1",
+        "gasUsed": 320205,
+        "forwarderEvents": [
+          {
+            "address": "0x274a991c5085d63daf4d6405cd76fc62300ea8d1",
+            "topics": [
+              "0xaaf6ca25c7ca3712fd9ec63d598663b3e634e3e3735137f79026ec9b08a36d16",
+              "0x0000000000000000000000006374ca2da5646c73eb444ab99780495d61035f9b"
+            ],
+            "data": "0x0000000000000000000000000000000000000000000000000000000000003039"
+          }
+        ]
+      },
+      "impossibleMinimum": {
+        "calldataKeccak": "0x84bb3705fa976f39a4eb7013ee1c6edb31001fcceebd1fde2a5e21f13103d389",
+        "valueWei": 12345,
+        "status": "0x0",
+        "gasUsed": 346222,
+        "forwarderEvents": []
+      }
+    },
+    {
+      "source": "mnsry-sell-call.json",
+      "txHash": "0x82b1c52ca32a83f8bd7f5fa82b286b00b3272b317ed1870b72d68963a696eb60",
+      "preBlock": "0x82dceca",
+      "preBlockHash": "0x3aedb1ec6b42e2b1f7137b2af4fd5a87c8f7a2d8e6fc819cd4f03e7c968e60e6",
+      "blockOverrides": {
+        "time": "0x6b11964c",
+        "feeRecipient": "0x7b501c7944185130dd4ad73293e8aa84effdcee7"
+      },
+      "bare": {
+        "calldataKeccak": "0x879cbdbd2ebf7626b77255a1ddecfde2486f7f17e0391bb220e1daf84d650117",
+        "valueWei": 0,
+        "status": "0x1",
+        "gasUsed": 261552,
+        "forwarderEvents": []
+      },
+      "tipped": {
+        "calldataKeccak": "0x7e46152b3cac7bdd02cde05576839c79eef17516008156ebd0fd90422fd27307",
+        "valueWei": 12345,
+        "status": "0x1",
+        "gasUsed": 320017,
+        "forwarderEvents": [
+          {
+            "address": "0x274a991c5085d63daf4d6405cd76fc62300ea8d1",
+            "topics": [
+              "0xaaf6ca25c7ca3712fd9ec63d598663b3e634e3e3735137f79026ec9b08a36d16",
+              "0x0000000000000000000000006374ca2da5646c73eb444ab99780495d61035f9b"
+            ],
+            "data": "0x0000000000000000000000000000000000000000000000000000000000003039"
+          }
+        ]
+      },
+      "impossibleMinimum": {
+        "calldataKeccak": "0x4b2c3c45106a5b2353ada12792c5428c27c21e620833267d4840813fa8f204bc",
+        "valueWei": 12345,
+        "status": "0x0",
+        "gasUsed": 347986,
+        "forwarderEvents": []
+      }
+    }
+  ]
+}

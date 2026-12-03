@@ -119,6 +119,14 @@ impl Plan {
         self.min_total
     }
 
+    /// UNWRAP checks the WBNB the router can unwrap, not the wallet's existing balance.
+    pub(super) fn tip_output_floor(&self, base: U256, minimum: U256) -> Option<U256> {
+        match self.native {
+            Wrap::Unwrap => Some(minimum),
+            _ => base.checked_add(minimum),
+        }
+    }
+
     /// Сколько BNB (wei) уходит с транзакцией обмена: сумма WRAP_ETH или 0. Ошибок нет.
     pub(super) fn ekubo_proof(&self)->Option<super::ekubo_v2_fact::Proof>{super::ekubo_v2_fact::Proof::of(self,self.deadline)}
     pub fn value(&self) -> U256 {

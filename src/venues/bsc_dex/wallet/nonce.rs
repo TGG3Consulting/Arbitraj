@@ -162,6 +162,11 @@ impl Nonces {
 }
 
 impl Slot {
+    /// Last confirmed local next nonce, only a prediction until the normal node check.
+    pub(in crate::venues::bsc_dex) fn next_hint(&self) -> Option<u64> {
+        *self.next.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     /// Nonce для следующей транзакции: eth_getTransactionCount(кошелёк, "latest"), но не меньше запомненного.
     /// Ошибки: узел (связь, ответ).
     pub async fn nonce(&self, ctx: &Ctx) -> GatewayResult<u64> {

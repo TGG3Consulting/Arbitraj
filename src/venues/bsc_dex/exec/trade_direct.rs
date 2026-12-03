@@ -116,47 +116,59 @@ pub async fn trade(
             rebuilt_notice(env, &req, at.number);
         }
         let router = is_native.then_some(p.router);
-        let entries: Vec<&Entry> = prep.path.hops.iter().map(|h| &h.entry).collect();
-        // Решение 248 (кейс SMARS): откат продажи выхода «мало на выходе» — пере-замер реального выхода
-        // (exec/ur_remeasure.rs): план заново с минимумами шагов 1 ед., замер, новый минимум проверки баланса.
-        if let Some(orig) = ur_remeasure::check(env, &req, &p, &entries, at).await? {
-            let exp = [(expected(&prep.path, req.side), coin_tax(&v, &prep.path))];
-            let old = p.min_total();
-            ur_remeasure::unit_mins(prep.steps.iter_mut());
-            let (probe, at2) = build(q, &prep, wallet,selected).await?;
-            no_new_approvals(ctx, &probe)?;
-            let (fixed, line) =
-                ur_remeasure::measure(env, &req, probe, &entries, at2, &exp, (old, decs.1), orig)
-                    .await?;
-            p = fixed;
-            at = at2;
-            prep.note = Some(
-                prep.note
-                    .take()
-                    .map_or(line.clone(), |n| format!("{n}; {line}")),
-            );
-        }
-        // Решение 261: «в нашу сторону» — в журнал один раз, по последней подготовке.
-        quoter_favour::log(ctx, &req, &prep.favour).await;
         let tin = if req.side == Side::Buy { usdt } else { coin };
-        // Решение 231 (дополнение): контекст разбора — в «чем найти» любой ошибки «исход неизвестен» ниже (exec/swap_ctx.rs).
-        let mut sc = SwapCtx::swap(
-            wallet,
-            (tin, out_token),
-            decs,
-            router.as_slice(),
-            None,
-            prep.note.clone(),
-        );
-        super::market_receipt::capture(&mut sc,&p,wallet);
-        let min_out = p.min_total();
-        let d = super::settlement_swap::with_parse(&sc, send_swap(env, &slot, p, guard))
-            .await
-            .map_err(|e| {
-                sc.attach(super::swap_send::rejection_state(
-                    e, &entries, at.number, min_out,
-                ))
-            })?;
+        let early_parse = || SwapCtx::swap(wallet, (tin, out_token), decs, router.as_slice(), None, None);
+        let work = async {
+            let entries: Vec<&Entry> = prep.path.hops.iter().map(|h| &h.entry).collect();
+            // Решение 248 (кейс SMARS): откат продажи выхода «мало на выходе» — пере-замер реального выхода
+            // (exec/ur_remeasure.rs): план заново с минимумами шагов 1 ед., замер, новый минимум проверки баланса.
+            let mut measured_bound = None;
+            if let Some(orig) = ur_remeasure::check(env, &req, &p, &entries, at).await? {
+                let exp = [(expected(&prep.path, req.side), coin_tax(&v, &prep.path))];
+                let old = p.min_total();
+                ur_remeasure::unit_mins(prep.steps.iter_mut());
+                let (probe, at2) = build(q, &prep, wallet,selected).await?;
+                no_new_approvals(ctx, &probe)?;
+                let (fixed, line, bound) =
+                    ur_remeasure::measure(env, &req, probe, &entries, at2, &exp, (old, decs.1), orig)
+                        .await?;
+                measured_bound = Some(bound);
+                p = fixed;
+                at = at2;
+                prep.note = Some(
+                    prep.note
+                        .take()
+                        .map_or(line.clone(), |n| format!("{n}; {line}")),
+                );
+            }
+            // Решение 261: «в нашу сторону» — в журнал один раз, по последней подготовке.
+            quoter_favour::log(ctx, &req, &prep.favour).await;
+            // Решение 231 (дополнение): контекст разбора — в «чем найти» любой ошибки «исход неизвестен» ниже (exec/swap_ctx.rs).
+            let mut sc = SwapCtx::swap(
+                wallet,
+                (tin, out_token),
+                decs,
+                router.as_slice(),
+                None,
+                prep.note.clone(),
+            );
+            super::market_receipt::capture(&mut sc,&p,wallet);
+            let min_out = p.min_total();
+            let admission = super::swap_send::router_budget(ctx, &req, decs,
+                || super::swap_send::wallet_input(prep.steps.iter()),
+                || measured_bound.or_else(|| Some(expected(&prep.path, req.side))),
+            );
+            let outgoing = send_swap(env, &slot, p, guard, (&req, &sc), admission);
+            let d = super::settlement_swap::with_parse(&sc, outgoing)
+                .await
+                .map_err(|e| {
+                    sc.attach(super::swap_send::rejection_state(
+                        e, &entries, at.number, min_out,
+                    ))
+                })?;
+            GatewayResult::Ok((d, sc))
+        };
+        let (d, sc) = super::direct_claim::scope(env, &slot, &req, early_parse, Box::pin(work)).await?;
         drop(slot);
         let mut sc = SwapCtx {
             tip_bnb: d.tip_bnb,

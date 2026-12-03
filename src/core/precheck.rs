@@ -222,6 +222,17 @@ pub async fn run(
     fast: Opts,
     acc: Option<&DexAccountId>,
 ) -> Result<(Calc, Vec<String>, Option<Bal>), String> {
+    run_for_order(core, d, on, fast, acc, None).await
+}
+
+pub(super) async fn run_for_order(
+    core: &Core,
+    d: &Direction,
+    on: bool,
+    fast: Opts,
+    acc: Option<&DexAccountId>,
+    sell_band: Option<&mut Option<super::tip_reprice::SellBand>>,
+) -> Result<(Calc, Vec<String>, Option<Bal>), String> {
     let mut t = Timing {
         on,
         ..Timing::default()
@@ -230,7 +241,7 @@ pub async fn run(
         core,
         d,
         fast.qty,
-        Box::pin(steps(core, d, &mut t, &fast, acc)),
+        Box::pin(steps(core, d, &mut t, &fast, acc, sell_band)),
     )
     .await;
     // Решение 380: строка урезания — в хронологию всегда (не зависит от log.step_timing).
@@ -383,6 +394,7 @@ async fn steps(
     t: &mut Timing,
     fast: &Opts,
     acc: Option<&DexAccountId>,
+    sell_band: Option<&mut Option<super::tip_reprice::SellBand>>,
 ) -> Result<(Calc, Option<Bal>), String> {
     use std::time::Instant;
     // Решение 265: время стоп-условий — только при включённом замере по шагам.
@@ -536,6 +548,15 @@ async fn steps(
     // Ревью 2 t180, Б1: контекст расчёта с коридорами — только теперь, после шагов сторон: справочник сетей уже
     // обновлён ими (transfer_open → networks_merge), комиссии и минимумы вывода / депозита — свежие.
     let pre = super::price_band::context(core, d, &mut bands);
+    if let Some(record) = sell_band
+        && let Some(cx) = pre.as_deref()
+        && cx.a.info.is_none()
+        && let Some(band) = cx.band_b.as_deref()
+        && core.inner.deps.settings.matrix_tips_enabled()
+    {
+        // Once per accepted-order precheck. The size search shares its original bounds.
+        *record = Some(std::sync::Arc::new(band.clone()));
+    }
     t.band = bands.lines;
     if let Some(Read::Missed(why)) = &read {
         t.missed = Some(super::precheck_balance::missed_note(d, why));

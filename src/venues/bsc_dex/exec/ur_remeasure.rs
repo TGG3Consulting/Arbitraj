@@ -114,7 +114,7 @@ pub async fn measure(
     exp: &[(Decimal, Decimal)],
     (old, usdt_dec): (U256, u8),
     orig: GatewayError,
-) -> GatewayResult<(Plan, String)> {
+) -> GatewayResult<(Plan, String, Decimal)> {
     let ctx = &env.ctx;
     let bal = pc::balance(probe.wallet, probe.token_out, probe.wallet);
     let res = match precheck_sim::run(ctx, &probe, at, Some(bal)).await {
@@ -190,7 +190,7 @@ pub async fn measure(
         req.deal_id, req.qty, req.asset.ticker
     );
     ctx.log(Level::Warn, "dex.remeasure", msg, None).await;
-    Ok((plan, line))
+    Ok((plan, line, bound))
 }
 
 /// Дописывает к ошибке строку пере-замера. Ошибок нет.

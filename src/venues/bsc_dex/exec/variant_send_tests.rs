@@ -217,18 +217,20 @@ async fn loopback_channel_signature_and_latency() {
         2
     };
     let mut samples: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
-    for i in 0..2 * rounds + 8 {
+    for i in 0..2 * rounds + 9 {
+        let budget=ProfitBudget {expires:Instant::now()+Duration::from_secs(120),..budget};
         let slow = i == rounds * 2;
         let expired = i == rounds * 2 + 1;
         let stalled = i == rounds * 2 + 2;
         let blocked = i == rounds * 2 + 3;
         let broken = i == rounds * 2 + 4;
         let landed = i == rounds * 2 + 5;
-        let toggle = i == rounds * 2 + 7;
+        let toggle = i == rounds * 2 + 8;
         let committed = i == rounds * 2 + 6;
+        let only_stalled_expires = i == rounds * 2 + 7;
         // Alternate baseline and candidate; identical inputs and writers on the same runner.
         let matrix =
-            i % 2 == 1 || slow || toggle || stalled || blocked || broken || landed || committed;
+            i % 2 == 1 || slow || toggle || stalled || only_stalled_expires || blocked || broken || landed || committed;
         let nonce = 1000 + i as u64;
         req.deal_id = format!("loopback-{nonce}");
         let start = Utc::now();
@@ -260,6 +262,7 @@ async fn loopback_channel_signature_and_latency() {
                     assert_eq!(payments.len(), ready.len() - 1);
                     expected = payments.clone();
                     let mut plan = Plan {
+                        router_floor: None,
                         executor,
                         signed: Default::default(),
                         policies: payments
@@ -276,28 +279,50 @@ async fn loopback_channel_signature_and_latency() {
                             .collect(),
                         payments,
                         extra_wei: U256::ZERO,
-                        expires: if stalled {
+                        expires: if only_stalled_expires {
                             Instant::now() + Duration::from_millis(60)
                         } else if expired {
                             Instant::now()
                         } else {
                             budget.expires
                         },
-                        slow: (slow || toggle).then_some("jetbuilder"),
+                        slow: slow.then_some("jetbuilder"),
                     };
-                    if expired || broken {
+                    if only_stalled_expires {
+                        plan.payments.retain(|id,_|*id=="jetbuilder");
+                    }
+                    if expired || broken || only_stalled_expires {
                         expected.clear();
                     }
                     let run = async {
                         plan.sign_early(&ctx, &key, 56, nonce, 300_000, U256::ZERO, &data, price);
-                        // Keep the synthetic signer unfinished until dispatch itself returns.
-                        let _holding_sender = if stalled {
+                        // A missing signer must not stall ready siblings. Their actual HTTP receipts
+                        // release this mailbox, independent of CI scheduler speed.
+                        let mut held_signer = if stalled || toggle || only_stalled_expires {
                             let (tx, rx) = tokio::sync::watch::channel(None);
-                            plan.signed.insert("jetbuilder", rx);
-                            Some(tx)
+                            let original=plan.signed.insert("jetbuilder",rx);
+                            Some((tx,original))
                         } else {
                             None
                         };
+                        let unblock_slow = async {
+                            if stalled || toggle {
+                                while !ready.iter().zip(&witnesses)
+                                    .all(|(r,w)|r.ch.id=="jetbuilder" || !w.lock().unwrap().is_empty()) {
+                                    tokio::task::yield_now().await;
+                                }
+                                assert!(witnesses[ready.iter().position(|r|r.ch.id=="jetbuilder").unwrap()].lock().unwrap().is_empty());
+                                if toggle {
+                                    set(&ctx,Scope::Channel("jetbuilder".into()),"channel.tip_matrix_enabled",json!(false)).await;
+                                    let (tx,Some(mut signer))=held_signer.take().unwrap() else {panic!("jetbuilder signer absent")};
+                                    tx.send_replace(signer.wait_for(Option::is_some).await.unwrap().clone());
+                                } else {
+                                    // A lost worker is a bare fallback for this lane only.
+                                    drop(held_signer.take());
+                                }
+                            }
+                        };
+                        let send=async {
                         let manifest = if committed {
                             // All signatures are ready at root commit. Freeze the ledger writer below:
                             // both bare and paid POSTs must complete while its next transaction is blocked.
@@ -377,43 +402,25 @@ async fn loopback_channel_signature_and_latency() {
                         };
                         let (res,())=tokio::join!(dispatch,inspect);
                         res
+                        };
+                        tokio::join!(send,unblock_slow).0
                     };
                     if toggle || stalled {
                         expected.remove("jetbuilder");
                     }
-                    let change = async {
-                        if toggle {
-                            tokio::time::timeout(Duration::from_secs(5), async {
-                                while witnesses.iter().all(|w| w.lock().unwrap().is_empty()) {
-                                    tokio::time::sleep(Duration::from_millis(1)).await;
-                                }
-                            })
-                            .await
-                            .expect("first loopback POST");
-                            set(
-                                &ctx,
-                                Scope::Channel("jetbuilder".into()),
-                                "channel.tip_matrix_enabled",
-                                json!(false),
-                            )
-                            .await;
-                        }
-                    };
                     let scoped = tip_budget::scope(
                         Some(budget),
                         tip_variants::with_trade(&req, &parse, run),
                     );
-                    let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
-                        tokio::join!(scoped, change)
-                    })
-                    .await
-                    .expect("a stalled signer must yield the bare swap at expiry");
+                    let result = tokio::time::timeout(Duration::from_secs(12), scoped)
+                        .await.expect("stalled signer or ledger prevented completion");
                     let (d, manifest) = result.unwrap();
                     if broken {
                         ctx.journal.db().ledger().write(|db|db.execute_batch("DROP TRIGGER reject_channel_alias")).await.unwrap();
                         assert!(tip_variants::load(&ctx,signed.hash).await.unwrap().unwrap().variants.is_empty());
                     }
-                    assert_eq!(manifest.unwrap().variants.len(), if landed {0} else {expected.len()});
+                    assert_eq!(manifest.unwrap().variants.len(), if landed {0} else {expected.len()},
+                        "round={i} stalled={stalled} expiry={only_stalled_expires} toggle={toggle}");
                     assert_eq!(d.accepted.len(), if landed {1} else {ready.len()});
                 } else {
                     let d = send::dispatch(
@@ -443,6 +450,8 @@ async fn loopback_channel_signature_and_latency() {
                 "alias_writer_blocked"
             } else if broken {
                 "alias_write_failed"
+            } else if only_stalled_expires {
+                "single_signer_expiry"
             } else if stalled {
                 "signer_timeout"
             } else if toggle {
@@ -513,3 +522,6 @@ async fn loopback_channel_signature_and_latency() {
 }
 #[path = "variant_send_replay_tests.rs"]
 mod replay;
+
+#[path = "ur_tip_dispatch_tests.rs"]
+mod direct_router;

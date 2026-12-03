@@ -456,6 +456,8 @@ pub mod tick_sched;
 pub mod tick_slow;
 pub mod ticker_index;
 mod tip_budget;
+pub(crate) mod tip_reprice;
+mod tip_reprice_source;
 pub mod to_trading;
 pub mod to_trading_fact;
 pub mod touched;

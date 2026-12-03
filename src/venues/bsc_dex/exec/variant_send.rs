@@ -30,6 +30,7 @@ sol! {
 /// All payments spend the same sender nonce; only the largest extra debit has to fit.
 pub(super) struct Plan {
     executor: Address,
+    router_floor: Option<U256>,
     signed: BTreeMap<&'static str, tokio::sync::watch::Receiver<Option<(Bytes, Variant)>>>,
     payments: BTreeMap<&'static str, Payment>,
     pub extra_wei: U256,
@@ -57,6 +58,11 @@ impl Plan {
         let TxKind::Call(executor) = to else {
             return None;
         };
+        let router_floor = if super::ur_tip::pinned_router(executor) {
+            Some(super::swap_send::tipped_router_floor()?)
+        } else {
+            None
+        };
         let mut payments = BTreeMap::new();
         let mut policies = BTreeMap::new();
         for channel in ready {
@@ -73,7 +79,13 @@ impl Plan {
             if !super::atomic_tip::destination(channel.ch.id, recipient) {
                 continue;
             }
-            let Some(extra) = super::atomic_tip::capability(ctx, to, data, recipient) else {
+            let extra = if super::ur_tip::pinned_router(executor) {
+                if recipient == wallet { continue; }
+                super::atomic_tip::router_capability(ctx, executor, data, recipient)
+            } else {
+                super::atomic_tip::capability(ctx, to, data, recipient)
+            };
+            let Some(extra) = extra else {
                 continue;
             };
             let Some(payment) = send::matrix_plan::quote(&policy, recipient, budget, cap, extra)
@@ -85,6 +97,7 @@ impl Plan {
         }
         (!payments.is_empty()).then_some(Self {
             executor,
+            router_floor,
             signed: BTreeMap::new(),
             payments,
             policies,
@@ -119,8 +132,10 @@ impl Plan {
                 continue;
             };
             let executor = self.executor;
+            let router_floor = self.router_floor;
             let input = data.clone();
             let signer = key.clone();
+            let wallet_for_check = key.address();
             let ctx = ctx.clone();
             let (tx, rx) = tokio::sync::watch::channel(None);
             self.signed.insert(channel, rx);
@@ -135,12 +150,22 @@ impl Plan {
                 if std::time::Instant::now() >= expires || tx.is_closed() {
                     return;
                 }
-                let wrapped = executeWithTipCall {
-                    swapCall: input,
-                    recipient: p.recipient,
-                    tipWei: p.amount_wei,
-                }
-                .abi_encode();
+                let direct_router = router_floor.is_some();
+                let wrapped = if let Some(floor) = router_floor {
+                    let recipient = if p.recipient == super::atomic_tip::BLOXROUTE {
+                        super::ur_tip::FORWARDER
+                    } else { p.recipient };
+                    let Some(input) = super::ur_tip::with_payment(&input, wallet_for_check, value, floor, recipient, p.amount_wei) else {
+                        return;
+                    };
+                    input
+                } else {
+                    executeWithTipCall {
+                        swapCall: input,
+                        recipient: p.recipient,
+                        tipWei: p.amount_wei,
+                    }.abi_encode()
+                };
                 if let Ok(sig) = price.sign(
                     &ctx,
                     &signer,
@@ -153,6 +178,7 @@ impl Plan {
                     let v = Variant {
                         hash: sig.hash,
                         channel: channel.into(),
+                        direct_router,
                         executor,
                         payee: p.recipient,
                         value: p.amount_wei,
@@ -162,6 +188,18 @@ impl Plan {
                 }
             });
         }
+    }
+
+    /// A native sale already reserves BNB for the untipped swap. For the paid
+    /// alternative apply the same reserve to the post-tip balance; never double
+    /// count a reserve already included in the standard transaction requirement.
+    pub fn funded_floor(&self, ctx: &Ctx, value: U256, base_need: U256, checked_need: U256) -> Option<U256> {
+        if self.router_floor.is_none() || value.is_zero() {
+            return Some(checked_need);
+        }
+        let reserve = ctx.dec("risk.min_bnb_balance").ok()?;
+        let reserve_wei = super::super::num::to_units(reserve, super::super::num::BNB_DECIMALS)?;
+        Some(checked_need.max(base_need.checked_add(reserve_wei)?))
     }
 
     /// Drop unaffordable alternatives before the nonce claim or any network submission.
@@ -232,24 +270,33 @@ impl Plan {
         base: &Bytes,
         max_block: u64,
         terms: Terms<'_>,
-        mut manifest: Manifest,
+        manifest: Manifest,
+    ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
+        let family=futures_util::future::ready(Ok(manifest)).boxed().shared();
+        self.dispatch_family(ctx,stats,ready,base,max_block,terms,family).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn dispatch_family(
+        &self, ctx:&Ctx, stats:&Stats, ready:&[Ready], base:&Bytes,
+        max_block:u64, terms:Terms<'_>, family:super::direct_claim::Family,
     ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
         let attempt = {
-            let pending = &manifest;
-            let mut batch = self.finished();
-            batch.retain(|v| !pending.variants.contains(v));
-            let batch = &batch;
+            let signed = self.finished();
+            let batch = &signed;
             // Only paying channels poll the shared SQLite write. Every bare channel can POST
             // immediately after the root is durable, including while the alias writer is blocked.
-            let commit = async {
-                tip_variants::append_batch(ctx, pending, batch)
-                    .await
-                    .is_ok()
+            let confirmed=family.clone();
+            let commit = async move {
+                let Ok(pending)=confirmed.await else{return false};
+                let additional:Vec<_>=batch.iter().filter(|v| !pending.variants.contains(v)).cloned().collect();
+                additional.is_empty() || tip_variants::append_batch(ctx, &pending, &additional).await.is_ok()
             }
             .shared();
             send::dispatch_variants(ctx, stats, ready, base, max_block, terms, |r| {
                 let channel = r.ch.id;
                 let commit = commit.clone();
+                let confirmed=family.clone();
                 let payment = self.payments.get(channel).copied();
                 async move {
                     let payload = async {
@@ -275,12 +322,13 @@ impl Plan {
                         .ok()?
                         .as_ref()?
                         .clone();
+                        let pending=confirmed.clone().await.ok()?;
                         if !pending.variants.contains(&record) {
                             let registered = async {
                                 if batch.contains(&record) {
                                     commit.await
                                 } else {
-                                    tip_variants::append(ctx, pending, &record).await.is_ok()
+                                    tip_variants::append(ctx, &pending, &record).await.is_ok()
                                 }
                             };
                             if !tokio::time::timeout_at(self.expires.into(), registered)
@@ -298,13 +346,14 @@ impl Plan {
                     }
                     .await;
                     if payment.is_some() && payload.is_none() {
-                        tip_variants::require_active(ctx, pending).await?;
+                        tip_variants::require_active(ctx, &confirmed.await?).await?;
                     }
                     Ok(payload)
                 }
             })
             .await
         };
+        let mut manifest=family.await?;
         let (dispatched, records) = match attempt {
             Ok(result) => result,
             Err(e) if e.code == crate::gateway::errors::ErrorCode::ChannelRejected => {

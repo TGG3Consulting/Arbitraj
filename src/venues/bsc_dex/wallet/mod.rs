@@ -10,6 +10,7 @@ pub mod approve;
 pub mod approve_executor;
 pub mod auto_release;
 mod atomic_release;
+mod preintent_recover;
 pub mod balances;
 pub mod balances_mc;
 pub mod deposit;

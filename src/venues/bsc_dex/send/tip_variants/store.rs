@@ -192,7 +192,7 @@ async fn prepare(
     }
 }
 
-enum Claim {
+pub(super) enum Claim {
     New(Manifest),
     Repeat,
     Other(String),
@@ -203,20 +203,32 @@ fn claim_swap(
     c: &mut Connection,
     id: &str,
     owner: &str,
-    mut m: Manifest,
+    m: Manifest,
     proof: String,
     venue: &str,
     signed: Vec<Variant>,
     inline: Option<InlineSnapshot>,
 ) -> rusqlite::Result<Claim> {
     let tx = c.transaction()?;
-    if let Some(old) = body(&tx, KIND, id)?.map(decode).transpose()? {
-        let rejected = body(&tx, REJECTED, id)?;
+    let result = claim_in(&tx, id, owner, m, proof, venue, signed, inline)?;
+    if matches!(result, Claim::New(_)) {
+        tx.commit()?;
+    }
+    Ok(result)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn claim_in(
+    tx: &Connection, id: &str, owner: &str, mut m: Manifest, proof: String,
+    venue: &str, signed: Vec<Variant>, inline: Option<InlineSnapshot>,
+) -> rusqlite::Result<Claim> {
+    if let Some(old) = body(tx, KIND, id)?.map(decode).transpose()? {
+        let rejected = body(tx, REJECTED, id)?;
         if rejected.as_deref() != Some(old.generation.to_string().as_str()) {
             return Ok(
                 if (old.root, old.wallet, old.nonce, old.chain_id)
                     == (m.root, m.wallet, m.nonce, m.chain_id)
-                    && body(&tx, PROOF, id)?.as_deref() == Some(proof.as_str())
+                    && body(tx, PROOF, id)?.as_deref() == Some(proof.as_str())
                 {
                     Claim::Repeat
                 } else {
@@ -229,19 +241,22 @@ fn claim_swap(
             .checked_add(1)
             .ok_or(rusqlite::Error::InvalidQuery)?;
     }
-    if let Some(prior) = body(&tx, OWNER, owner)? {
+    if body(tx, super::preintent::KIND, owner)?.is_some() {
+        return Ok(Claim::Other(format!("precommitted direct swap {owner}")));
+    }
+    if let Some(prior) = body(tx, OWNER, owner)? {
         return Ok(Claim::Other(prior));
     }
     if let Some(queue) = m.queue_key.as_deref()
-        && let Some(prior) = super::queue::reserve(&tx, queue, m.root, m.nonce)?
+        && let Some(prior) = super::queue::reserve(tx, queue, m.root, m.nonce)?
     {
         return Ok(Claim::Other(prior));
     }
     for v in signed {
-        link(&tx, id, venue, &mut m, v)?;
+        link(tx, id, venue, &mut m, v)?;
     }
-    write(&tx, PROOF, id, proof)?;
-    write(&tx, OWNER, owner, format!("{id}@{}", m.generation))?;
+    write(tx, PROOF, id, proof)?;
+    write(tx, OWNER, owner, format!("{id}@{}", m.generation))?;
     if let Some(snapshot) = inline {
         for variant in snapshot() {
             if compatible(&m, &variant) {
@@ -250,8 +265,7 @@ fn claim_swap(
             }
         }
     }
-    write(&tx, KIND, id, encode(&m)?)?;
-    tx.commit()?;
+    write(tx, KIND, id, encode(&m)?)?;
     Ok(Claim::New(m))
 }
 
@@ -283,10 +297,15 @@ fn compatible(m: &Manifest, v: &Variant) -> bool {
         || v.value.is_zero()
         || v.payee == Address::ZERO
         || v.executor == Address::ZERO
+        || (v.direct_router
+            && (m.chain_id != 56
+                || m.wallet == v.payee
+                || !crate::venues::bsc_dex::exec::ur_tip::pinned_router(v.executor)))
         || m.variants.iter().any(|old| {
             (old.channel == v.channel && old.hash != v.hash)
                 || (old.hash == v.hash
-                    && (old.executor, old.payee, old.value) != (v.executor, v.payee, v.value))
+                    && (old.executor, old.payee, old.value, old.direct_router)
+                        != (v.executor, v.payee, v.value, v.direct_router))
         }))
 }
 

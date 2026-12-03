@@ -9,6 +9,7 @@
 //!    старыми ключами круга в плане (settlement_cycle, settlement_convert_miss, usdt_convert_miss) и строка core_state
 //!    вида «settlement_manual_part», которую больше никто не читает, — все сделки загружены, каждая байт в байт как
 //!    сохранена. Старый apply_saved при пустой таблице ничего не менял (ранний выход) — значит и до, и после одинаково.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core (daily_value, persist, Core::deals), tests/report_common. Моков нет.
 

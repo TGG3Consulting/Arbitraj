@@ -1,4 +1,4 @@
-//! Regression for the default Tokio worker stack used by the Linux release.
+//! Release regressions use the deployed 2 MiB Tokio stack. Debug tests exercise the same refusal paths.
 //! The two public callbacks must propagate their local errors before sending anything.
 
 use super::{BscDex, ctx::Place, settings_epoch};
@@ -22,22 +22,41 @@ enum Callback {
     Settlement,
 }
 
+#[cfg(not(debug_assertions))]
+const RELEASE_WORKER: usize = 2 * 1024 * 1024;
+
+#[cfg(not(debug_assertions))]
 #[test]
 fn trade_on_default_worker_stack_rejects_missing_wallet() {
-    check_callback(Callback::Trade);
+    check_callback(Callback::Trade, RELEASE_WORKER);
 }
 
+#[cfg(not(debug_assertions))]
 #[test]
 fn virtual_settlement_on_default_worker_stack_reaches_node_settings() {
-    check_callback(Callback::Settlement);
+    check_callback(Callback::Settlement, RELEASE_WORKER);
 }
 
-fn check_callback(callback: Callback) {
+// Unoptimized callback construction needs more stack than the shipped release.
+// The Linux release workflow runs both callbacks with the deployed stack size.
+#[cfg(debug_assertions)]
+#[test]
+fn unoptimized_trade_and_virtual_settlement_propagate_local_refusals() {
+    let debug_worker = 16 * 1024 * 1024;
+    check_callback(Callback::Trade, debug_worker);
+    check_callback(Callback::Settlement, debug_worker);
+}
+
+fn check_callback(callback: Callback, stack_size: usize) {
+    let worker = match callback {
+        Callback::Trade => "trade-stack-test",
+        Callback::Settlement => "settlement-stack-test",
+    };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .worker_threads(2)
-        .thread_name("trade-stack-test")
-        .thread_stack_size(2 * 1024 * 1024)
+        .thread_name(worker)
+        .thread_stack_size(stack_size)
         .build()
         .unwrap();
 
@@ -92,7 +111,7 @@ fn check_callback(callback: Callback) {
         dex.p.tokens.set(&[quote.clone(), trade.asset]);
         let adapter: Box<dyn Venue> = Box::new(dex);
         tokio::spawn(async move {
-            assert_eq!(std::thread::current().name(), Some("trade-stack-test"));
+            assert_eq!(std::thread::current().name(), Some(worker));
             let venue = std::hint::black_box(adapter.as_ref());
             let (result, expected) = match callback {
                 Callback::Trade => (venue.trade(req).await, "Кошелёк DEX не выбран"),

@@ -39,14 +39,21 @@ jobs:
           test_name=decimal_panic::tests::decimal_overflow_retains_caller_and_default_hook
           RUST_BACKTRACE=0 "$tmp/arb-test" --exact "$test_name"
           ARB_TEST_DECIMAL_PANIC_CHILD=1 RUST_BACKTRACE=0 "$tmp/arb-test" --exact "$test_name" --nocapture > "$tmp/stderr" 2>&1
-          pc=$(sed -nE 's/^decimal\.multiply_overflow .* caller=[^ ]*@elf\+(0x[[:xdigit:]]+).*/\1/p' "$tmp/stderr")
-          test -n "$pc"
-          addr2line -ifC -e "$tmp/test.debug" "$pc" > "$tmp/resolved"
+          pcs=$(sed -nE 's/^decimal\.multiply_overflow .* elf_pcs=((0x[[:xdigit:]]+,)*0x[[:xdigit:]]+)$/\1/p' "$tmp/stderr")
+          test -n "$pcs"
           expected=$(awk '/^        input \* std::hint::black_box\(Decimal::TWO\)$/ {print NR}' src/decimal_panic.rs)
           test -n "$expected"
-          grep -Eq "src/decimal_panic.rs:${expected}([^0-9]|$)" "$tmp/resolved"
-          grep -Fq inline_multiply "$tmp/resolved"
-          grep -Fq multiply_for_diagnostic "$tmp/resolved"
+          IFS=, read -ra addresses <<< "$pcs"
+          matched=false
+          for pc in "${addresses[@]}"; do
+            addr2line -ifC -e "$tmp/test.debug" "$pc" > "$tmp/resolved"
+            if grep -Eq "src/decimal_panic.rs:${expected}([^0-9]|$)" "$tmp/resolved" &&
+               grep -Fq inline_multiply "$tmp/resolved" && grep -Fq multiply_for_diagnostic "$tmp/resolved"; then
+              matched=true
+              break
+            fi
+          done
+          test "$matched" = true || { echo "::error::No single emitted stack PC resolves to the expected Decimal multiplication line and inline chain"; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -65,7 +72,7 @@ jobs:
           objcopy --strip-debug "$bin" out/arb/arb
           # Проверяем обе половины именно запускаемого артефакта: символ остаётся в поставке,
           # sidecar различает его исходную строку даже после удаления DWARF из поставки.
-          pc=$(nm -n -C out/arb/arb | awk '/ [tT] arb[^:]*::decimal_panic::install::/ && !pc {pc=$1} END {print pc}')
+          pc=$(nm --defined-only out/arb/arb | awk '$3=="arb_decimal_panic_anchor" {print $1}')
           test -n "$pc"
           addr2line -ifC -e "$RUNNER_TEMP/arb.debug" "$pc" | grep -F 'src/decimal_panic.rs:' > /dev/null
           zstd -q "$RUNNER_TEMP/arb.debug" -o out/debug/arb.debug.zst

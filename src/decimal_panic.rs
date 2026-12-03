@@ -1,9 +1,10 @@
 //! Файл: decimal_panic.rs. Первый отказ умножения rust_decimal в Linux-релизе.
 //! main устанавливает обработчик один раз. Нормальный расчёт и отправка его не вызывают.
-//! Источники: стандартный backtrace Rust, ELF entrypoint и Linux AT_ENTRY.
-//! Настроек нет. В stderr попадают только название функции, смещение в ELF и SHA сборки.
+//! Источники: unwind ABI Linux, ELF entrypoint и AT_ENTRY.
+//! Настроек нет. В stderr попадают только адреса инструкций относительно ELF и SHA сборки.
 
-use std::backtrace::Backtrace;
+use std::ffi::c_void;
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -18,58 +19,73 @@ pub(super) fn install() {
             && info.location().is_some_and(|location| location.file().contains("rust_decimal"))
             && !captured.swap(true, Ordering::Relaxed)
         {
-            let trace = format!("{:#}", Backtrace::force_capture());
-            let frames = project_frames(&trace);
+            let frames = stack_addresses();
             let commit = option_env!("GITHUB_SHA").unwrap_or("unknown");
             let _ = writeln!(std::io::stderr().lock(), "decimal.multiply_overflow git={commit} {frames}");
         }
     }));
 }
 
-/// Первый кадр проекта после оператора и его вызывающий. В оптимизированном коде
-/// elf+ пригоден для addr2line -ifC -e arb.debug. От адреса возврата вычитается
-/// один байт, чтобы адрес остался внутри вызывающей инструкции (x86_64 musl).
-fn project_frames(trace: &str) -> String {
+// _Unwind_Backtrace/_Unwind_GetIP: Itanium ABI, Level I, Linux unwind.h.
+// В поставляемом статическом musl ELF эти символы предоставляет unwind runtime Rust.
+unsafe extern "C" {
+    fn _Unwind_Backtrace(
+        callback: extern "C" fn(*mut c_void, *mut c_void) -> i32,
+        data: *mut c_void,
+    ) -> i32;
+    fn _Unwind_GetIP(context: *mut c_void) -> usize;
+}
+
+// Фиксированный бюджет одной диагностической строки, включая кадры обработчика паники.
+#[derive(Default)]
+struct Stack {
+    addresses: [usize; 32],
+    used: usize,
+}
+
+/// ABI вызывает функцию синхронно, передаёт текущий валидный context и наш Stack.
+/// _URC_NORMAL_STOP (4) прекращает обход после заполнения, _URC_NO_REASON (0) продолжает.
+extern "C" fn collect(context: *mut c_void, data: *mut c_void) -> i32 {
+    // SAFETY: только stack_addresses передаёт указатель на локальный Stack,
+    // обход синхронный и держит единственную изменяемую ссылку в течение callback.
+    let stack = unsafe { &mut *data.cast::<Stack>() };
+    let Some(slot) = stack.addresses.get_mut(stack.used) else { return 4 };
+    // SAFETY: context предоставлен действующим unwinder для этого вызова.
+    let ip = unsafe { _Unwind_GetIP(context) };
+    if let Some(call) = ip.checked_sub(1) {
+        *slot = call;
+        stack.used += 1;
+    }
+    0
+}
+
+/// Известный символ в ELF сохраняет возможность локализации даже без procfs.
+#[unsafe(export_name = "arb_decimal_panic_anchor")]
+#[inline(never)]
+fn stack_addresses() -> String {
+    let mut stack = Stack::default();
+    // SAFETY: callback берёт Stack только на время синхронного обхода.
+    unsafe { _Unwind_Backtrace(collect, (&raw mut stack).cast()) };
     let bias = load_bias();
-    let mut frames = Vec::new();
-    let mut raw = Vec::new();
-    let mut after_panic = false;
-    let mut pc = None;
-    for line in trace.lines() {
-        let frame = match line.split_once(" - ") {
-            Some((prefix, name)) => {
-                pc = prefix.split_whitespace().last().and_then(|v| v.strip_prefix("0x"))
-                    .and_then(|v| usize::from_str_radix(v, 16).ok())
-                    .and_then(|ip| ip.checked_sub(bias?)?.checked_sub(1));
-                if after_panic && raw.len() < 4 && let Some(elf) = pc {
-                    raw.push(format!("0x{elf:x}"));
-                }
-                name.trim()
-            }
-            None => line.trim(), // Дополнительный inline-символ использует PC физического кадра.
-        };
-        after_panic |= frame.contains("core::panicking::panic_fmt") || frame.contains("rust_decimal::");
-        if !after_panic || !frame.contains("arb::") || frame.starts_with("at ") {
-            continue;
+    let anchor = stack_addresses as *const () as usize;
+    let mut result = String::from(if bias.is_some() { "elf_pcs=" } else { "anchor_deltas=" });
+    for (position, address) in stack.addresses[..stack.used].iter().enumerate() {
+        if position != 0 {
+            result.push(',');
         }
-        frames.push(match pc {
-            Some(elf) => format!("{frame}@elf+{elf:#x}"),
-            None => frame.to_owned(),
-        });
-        if frames.len() == 2 {
-            break;
+        if let Some(base) = bias {
+            // glibc может показать чужой модуль. В статическом arb адреса принадлежат одному ELF.
+            let _ = write!(result, "0x{:x}", address.wrapping_sub(base));
+        } else {
+            // signed decimal: к значению символа arb_decimal_panic_anchor из nm прибавить эту дельту.
+            let _ = write!(result, "{}", address.wrapping_sub(anchor) as isize);
         }
     }
-    let mut frames = frames.into_iter();
-    match (frames.next(), frames.next()) {
-        (Some(first), Some(next)) => format!("caller={first} parent={next}"),
-        (Some(first), None) => format!("caller={first}"),
-        _ => format!("caller=unresolved elf_pcs={}", raw.join(",")),
-    }
+    result
 }
 
 /// Смещение ELF при загрузке, в том числе при ASLR: AT_ENTRY минус e_entry
-/// (System V ABI ELF header, Linux getauxval(3)). Ошибка procfs оставляет имя кадра.
+/// (System V ABI ELF header, Linux getauxval(3)). Ошибка procfs переключает запись на адреса относительно якоря.
 fn load_bias() -> Option<usize> {
     use std::io::{Seek, SeekFrom};
     let width = size_of::<usize>();
@@ -127,6 +143,7 @@ mod tests {
         assert_eq!(stderr.matches("Multiplication overflowed").count(), 2, "{stderr}");
         let entries = stderr.lines().filter(|l| l.contains("decimal.multiply_overflow")).collect::<Vec<_>>();
         assert_eq!(entries.len(), 1, "{stderr}");
-        assert!(entries[0].contains("multiply_for_diagnostic") && entries[0].contains("@elf+0x"), "{stderr}");
+        let (_, addresses) = entries[0].split_once(" elf_pcs=").expect("Linux ELF stack");
+        assert!(addresses.split(',').all(|pc| pc.strip_prefix("0x").and_then(|v| usize::from_str_radix(v, 16).ok()).is_some_and(|v| v != 0)), "{stderr}");
     }
 }

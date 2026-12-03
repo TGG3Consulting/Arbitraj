@@ -16,6 +16,6 @@
 | `notify/` | Уведомления в Telegram |
 | `api/` | Веб-сервер для интерфейса |
 
-Для метки `decimal.multiply_overflow` скачайте `arb-linux-debug-<SHA>` из того же запуска Linux build. Сверьте `arb.sha256` с исполняемым бинарником и `arb.debug.zst.sha256` с архивом. Распакуйте `zstd -d arb.debug.zst`. Команда `addr2line -ifC -e arb.debug 0xАДРЕС` показывает строку и встроенные вызовы. Используйте число после `@elf+` из метки без дополнительного вычитания.
+Для метки `decimal.multiply_overflow` скачайте `arb-linux-debug-<SHA>` из того же запуска Linux build. Сверьте `arb.sha256` с исполняемым бинарником и `arb.debug.zst.sha256` с архивом. Распакуйте `zstd -d arb.debug.zst`. В `addr2line -aifC -e arb.debug 0xАДРЕС1 0xАДРЕС2` передайте адреса из `elf_pcs`, заменив запятые пробелами. Первый вызов проекта вслед за операцией умножения укажет цепочку и точное место. При недоступном procfs к адресу `arb_decimal_panic_anchor` (`nm arb`) прибавьте каждую знаковую десятичную дельту из `anchor_deltas`. Дополнительное вычитание единицы не требуется.
 
 Карта связей — `ARCHITECTURE.md`. Правила — `CLAUDE.md`.

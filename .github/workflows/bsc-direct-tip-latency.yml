@@ -1,0 +1,85 @@
+name: BSC direct tips paired latency
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/bsc-direct-router-matrix']
+    paths:
+      - '.github/workflows/bsc-direct-tip-latency.yml'
+      - 'tools/ci/prepare_direct_tip_latency.py'
+      - 'src/venues/bsc_dex/exec/ur_tip.rs'
+      - 'src/venues/bsc_dex/exec/variant_send.rs'
+permissions:
+  contents: read
+concurrency:
+  group: direct-tip-latency-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  RUST_MIN_STACK: '16777216'
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - variant: baseline
+            sha: 49fd726517187977e03b3f14894f1320485ed341
+          - variant: candidate
+            sha: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: source
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: source
+      - name: Prepare identical archived swap inputs and loopback endpoints
+        run: python3 probe/tools/ci/prepare_direct_tip_latency.py source ${{ matrix.variant }}
+      - name: Build instrumented library
+        working-directory: source
+        run: |
+          cargo test --release --locked --lib --no-run --message-format=json > "$RUNNER_TEMP/compiler.jsonl" || {
+            jq -r 'select(.reason=="compiler-message" and .message.level=="error") | .message.rendered' "$RUNNER_TEMP/compiler.jsonl" | head -80
+            exit 1
+          }
+          binary=$(jq -rs '[.[] | select(.reason=="compiler-artifact" and .profile.test and .executable != null and (.target.kind | index("lib"))) | .executable] | unique | if length==1 then .[0] else error("no unique lib test") end' "$RUNNER_TEMP/compiler.jsonl")
+          cp "$binary" ../measure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: measure-direct-${{ matrix.variant }}
+          path: measure
+          retention-days: 1
+  measure:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: measure-direct-*
+          path: bins
+      - name: Same host, two inputs, alternating binary order
+        working-directory: source
+        run: |
+          chmod +x ../bins/measure-direct-*/measure
+          for scenario in buy sell; do
+            if [ "$scenario" = buy ]; then versions='baseline candidate'; else versions='candidate baseline'; fi
+            for variant in $versions; do
+              dir="$GITHUB_WORKSPACE/reports/$scenario/$variant"
+              mkdir -p "$dir"
+              UR_CASE="$scenario" TIP_TIMING_ARTIFACT="$dir/time.json" "../bins/measure-direct-$variant/measure"                 venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post --exact --test-threads=1
+              jq -e 'length==6 and all(.[]; .samples==100) and ([.[].channel] | unique) == ["blockrazor","club48","jetbuilder"]' "$dir/channel-tip-end-to-end.json" >/dev/null
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: direct-tips-paired-post-latency
+          path: reports/

@@ -1,5 +1,5 @@
 //! Release regressions use the deployed 2 MiB Tokio stack. Debug tests exercise the same refusal paths.
-//! The two public callbacks must propagate their local errors before sending anything.
+//! Public callbacks must propagate local refusals before sending anything.
 
 use super::{BscDex, ctx::Place, settings_epoch};
 use crate::core::types::{Asset, ChainId, DexRoute, Side, TradeRequest};
@@ -37,6 +37,12 @@ fn virtual_settlement_on_default_worker_stack_reaches_node_settings() {
     check_callback(Callback::Settlement, RELEASE_WORKER);
 }
 
+#[cfg(not(debug_assertions))]
+#[test]
+fn recorded_real_bsc_sale_on_default_worker_stack() {
+    check_real_sale(RELEASE_WORKER);
+}
+
 // Unoptimized callback construction needs more stack than the shipped release.
 // The Linux release workflow runs both callbacks with the deployed stack size.
 #[cfg(debug_assertions)]
@@ -45,6 +51,17 @@ fn unoptimized_trade_and_virtual_settlement_propagate_local_refusals() {
     let debug_worker = 16 * 1024 * 1024;
     check_callback(Callback::Trade, debug_worker);
     check_callback(Callback::Settlement, debug_worker);
+    check_real_sale(debug_worker);
+}
+
+fn runtime(worker: &'static str, stack_size: usize) -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .worker_threads(2)
+        .thread_name(worker)
+        .thread_stack_size(stack_size)
+        .build()
+        .unwrap()
 }
 
 fn check_callback(callback: Callback, stack_size: usize) {
@@ -52,15 +69,7 @@ fn check_callback(callback: Callback, stack_size: usize) {
         Callback::Trade => "trade-stack-test",
         Callback::Settlement => "settlement-stack-test",
     };
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .worker_threads(2)
-        .thread_name(worker)
-        .thread_stack_size(stack_size)
-        .build()
-        .unwrap();
-
-    runtime.block_on(async {
+    runtime(worker, stack_size).block_on(async {
         let trade: RecordedTrade = serde_json::from_str(include_str!(
             "../../../tests/data/base_virtual_settlement_2026-12-03.json"
         ))
@@ -127,6 +136,53 @@ fn check_callback(callback: Callback, stack_size: usize) {
             let error = result.expect_err("expected a local refusal");
             assert_eq!(error.code, ErrorCode::NotConfigured);
             assert!(error.message.contains(expected), "{}", error.message);
+        })
+        .await
+        .unwrap();
+    });
+}
+
+/// Exercise the public BSC Sell callback with the recorded quantity and quote.
+/// The window lists pools but does not record a post-credit order or its leg allocations.
+/// The injected event-feed lag stops the own-executor path before route verification or RPC.
+fn check_real_sale(stack_size: usize) {
+    #[derive(Deserialize)]
+    struct RealQuote {
+        deal_id: String,
+        asset: Asset,
+        qty: Decimal,
+        price: Decimal,
+    }
+    const WORKER: &str = "real-sell-stack-test";
+    runtime(WORKER, stack_size).block_on(async {
+        let recorded: RealQuote = serde_json::from_str(include_str!(
+            "../../../tests/data/bsc_real_sell_2026-12-03.json"
+        ))
+        .unwrap();
+        let ctx = settings_epoch::tests::ctx("real-sell-stack")
+            .await
+            .with_account("stack-test-wallet");
+        let req = TradeRequest {
+            venue: ctx.venue(),
+            deal_id: recorded.deal_id,
+            asset: recorded.asset,
+            qty: recorded.qty,
+            // Quote price used as the test limit; the lag guard precedes price checks.
+            worst_price: recorded.price,
+            side: Side::Sell,
+            route: None,
+            exit_position: true,
+            remeasure: None,
+        };
+        let dex = BscDex::new(ctx);
+        dex.p.lag.set(1);
+        let adapter: Box<dyn Venue> = Box::new(dex);
+        tokio::spawn(async move {
+            assert_eq!(std::thread::current().name(), Some(WORKER));
+            let venue = std::hint::black_box(adapter.as_ref());
+            let error = venue.trade(req).await.expect_err("injected BSC event-feed lag");
+            assert_eq!(error.code, ErrorCode::StaleData);
+            assert!(error.message.contains("данные пулов отстают"), "{}", error.message);
         })
         .await
         .unwrap();

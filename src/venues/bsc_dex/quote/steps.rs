@@ -83,12 +83,27 @@ pub fn path_costs(
     gas_wei: U256,
     names: &Names<'_>,
 ) -> GatewayResult<Vec<Cost>> {
-    let pct = |v: Decimal, x: Decimal| v * x / Decimal::ONE_HUNDRED;
+
     let coin = names.coin.0;
     let mut out = Vec::new();
     for (i, h) in p.hops.iter().enumerate() {
         let step = names.step(ctx, i as u32 + 1, h.token_in, h.token_out)?;
         let (from, to) = (step.from.clone(), step.to.clone());
+        let pct = |kind: CostKind, amount: Decimal, rate: Decimal| {
+            // Штатные значения: прежние порядок операций и округление.
+            if let Some(product) = amount.checked_mul(rate) {
+                return Ok(product / Decimal::ONE_HUNDRED);
+            }
+            let result = wide_percent(amount, rate);
+            static REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::warn!(venue = %ctx.place.id, pool = ?h.entry.pool.reference,
+                    block = h.entry.pool.block, step = step.index, from = %from, to = %to, ?side,
+                    ?kind, %amount, %rate, ?result, "dex.quote.percent_wide");
+            }
+            result.ok_or_else(|| ctx.err(ErrorCode::BadResponse,
+                format!("затраты шага {} ({} → {}), {kind:?}: {rate}% от {amount} вне диапазона Decimal", step.index, from, to)))
+        };
         let add = |out: &mut Vec<Cost>, kind, amount, asset: &str, in_price| {
             out.push(Cost::new(kind, amount, asset, in_price).with_step(step.clone()));
         };
@@ -120,10 +135,10 @@ pub fn path_costs(
             let f=by_input(side==Side::Sell).or_else(||by_input(side!=Side::Sell))
                 .ok_or_else(||ctx.err(ErrorCode::BadResponse,"Uniswap V1: размер или промежуточная выплата изменились"))?;
             let fee = crate::core::types::uniswap_v1::UniswapV1State::fee_percent();
-            add(&mut out,CostKind::PoolFee,pct(h.pool_in,fee),&from,true);
+            add(&mut out,CostKind::PoolFee,pct(CostKind::PoolFee, h.pool_in,fee)?,&from,true);
             if s.dual(){
                 let eth=num::to_decimal(f.eth,num::BNB_DECIMALS).ok_or_else(||ctx.err(ErrorCode::BadResponse,"Uniswap V1: промежуточный ETH вне пределов"))?;
-                add(&mut out,CostKind::PoolFee,pct(eth,fee),names.gas,true);
+                add(&mut out,CostKind::PoolFee,pct(CostKind::PoolFee, eth,fee)?,names.gas,true);
             }
         } else if let PoolState::Rubicon(book)=&h.entry.pool.state {
             let exact_in=side==Side::Sell;
@@ -173,7 +188,7 @@ pub fn path_costs(
             add(
                 &mut out,
                 CostKind::PoolFee,
-                pct(h.pool_in, fee_for_input(ctx, &h.entry, h.token_in, h.swapped.amount_in)?),
+                pct(CostKind::PoolFee, h.pool_in, fee_for_input(ctx, &h.entry, h.token_in, h.swapped.amount_in)?)?,
                 &from,
                 true,
             );
@@ -195,7 +210,7 @@ pub fn path_costs(
             add(
                 &mut out,
                 CostKind::BuyTax,
-                pct(p.coins, step_pct(&h.entry, &h.usable, coin, side, t)),
+                pct(CostKind::BuyTax, p.coins, step_pct(&h.entry, &h.usable, coin, side, t))?,
                 &from_coin(names),
                 true,
             );
@@ -204,7 +219,7 @@ pub fn path_costs(
             add(
                 &mut out,
                 CostKind::SellTax,
-                pct(p.coins, step_pct(&h.entry, &h.usable, coin, side, t)),
+                pct(CostKind::SellTax, p.coins, step_pct(&h.entry, &h.usable, coin, side, t))?,
                 &from_coin(names),
                 true,
             );
@@ -212,12 +227,42 @@ pub fn path_costs(
         add(
             &mut out,
             CostKind::HookImpact,
-            pct(h.pool_out, h.usable.hook_pct),
+            pct(CostKind::HookImpact, h.pool_out, h.usable.hook_pct)?,
             &to,
             true,
         );
     }
     Ok(out)
+}
+
+/// Только после переполнения промежуточного произведения Decimal: мантиссы по 96 бит
+/// дают точное произведение не более 192 бит. Процент вносит два десятичных знака.
+/// По достижении границы Decimal округляем один раз к ближайшему, середину — к чётному.
+#[cold]
+fn wide_percent(amount: Decimal, rate: Decimal) -> Option<Decimal> {
+    let product = U256::from(rate.mantissa().unsigned_abs()) * U256::from(amount.mantissa().unsigned_abs());
+    let scale = rate.scale() + amount.scale() + 2;
+    let ten = super::super::math::ten::checked;
+    let max = U256::from(Decimal::MAX.mantissa().unsigned_abs());
+    let unit = ten(scale)?;
+    let (whole, remainder) = product.div_rem(unit);
+    if whole > max || (whole == max && !remainder.is_zero()) {
+        return None;
+    }
+    for output_scale in (0..=scale.min(Decimal::MAX_SCALE)).rev() {
+        let denominator = ten(scale - output_scale)?;
+        let (mut n, tail) = product.div_rem(denominator);
+        let twice = tail + tail;
+        if twice > denominator || (twice == denominator && n.bit(0)) {
+            n += U256::from(1u8);
+        }
+        if n <= max {
+            let signed = n.to::<u128>() as i128;
+            let negative = amount.is_sign_negative() != rate.is_sign_negative();
+            return Decimal::try_from_i128_with_scale(if negative { -signed } else { signed }, output_scale).ok();
+        }
+    }
+    None
 }
 
 /// Тикер монеты. Ошибок нет.
@@ -424,3 +469,7 @@ pub fn fee_pct(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<Decimal
         _ => Err(ctx.err(ErrorCode::BadResponse, "состояние пула не того вида")),
     }
 }
+
+#[cfg(test)]
+#[path = "steps_percent_tests.rs"]
+mod percent_tests;

@@ -1,0 +1,59 @@
+name: December 3 archived swap worker stack
+on:
+  push:
+    branches: [codex/diagnose-dec3-stack]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sha:
+          - e35c9c95eff6156398e8b0a71b6607d936ac1145
+          - 6c5af320666c630cdced83b21662af222de005e5
+          - 6c6002bc7a5b3531aea439bcb34027d66a1fdd48
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: source
+      - name: Prepare the same recorded swap for each pinned release
+        run: python3 harness/tools/ci/dec3_stack_probe.py source
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: source
+      - name: Compile release test binary
+        working-directory: source
+        run: |
+          cargo test --release --locked --lib --no-run --message-format=json > "$RUNNER_TEMP/cargo.jsonl" || {
+            jq -r 'select(.reason=="compiler-message" and .message.level=="error") | .message.rendered' "$RUNNER_TEMP/cargo.jsonl" | head -80
+            exit 1
+          }
+          bin=$(jq -rs '[.[] | select(.reason=="compiler-artifact" and .profile.test and .executable!=null and (.target.kind | index("lib"))) | .executable] | unique | if length==1 then .[0] else error("expected one library binary") end' "$RUNNER_TEMP/cargo.jsonl")
+          echo "REPLAY_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Compare explicit worker stacks in isolated processes
+        working-directory: source
+        run: |
+          mkdir -p ../results
+          status=0
+          for mib in 2 16; do
+            log="$RUNNER_TEMP/replay-$mib.txt"
+            result=0
+            RUST_MIN_STACK=16777216 ARB_WORKER_MIB=$mib "$REPLAY_BIN" venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post --exact --nocapture >"$log" 2>&1 || result=$?
+            if ! grep -q '^probe_worker=' "$log" || ! grep -q '1 passed;' "$log"; then status=1; fi
+            grep -E 'probe_worker=|test result:|stack overflow|panicked at|fatal runtime error' "$log" | head -12 > "../results/worker-$mib.txt" || true
+            echo "exit_code=$result" >> "../results/worker-$mib.txt"
+            if [ "$result" != 0 ]; then status=1; fi
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stack-${{ matrix.sha }}
+          path: results

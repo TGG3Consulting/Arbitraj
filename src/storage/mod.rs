@@ -22,6 +22,7 @@ pub mod ledger_db;
 pub(crate) mod pancakex_orders;
 mod ledger_move;
 pub mod notify_mirror;
+pub mod raw_clean;
 pub mod raw_log;
 pub mod rules;
 pub(crate) mod signals_archive;

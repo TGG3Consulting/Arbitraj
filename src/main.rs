@@ -102,6 +102,8 @@ async fn run() -> Result<(), String> {
     // Адаптеры площадок: создаются здесь и регистрируются в шлюзе; ядро видит их только через шлюз.
     let registry = Registry::new();
     let raw = arb::storage::raw_log::RawLog::start(args.data_dir.clone(), settings.clone());
+    // Уборка сырого журнала по сроку raw.keep_days (решение владельца 03.12.2026): своя задача, запись не ждёт.
+    arb::storage::raw_clean::start(&raw, settings.clone(), journal.clone());
     let bingx_ctx = arb::venues::bingx::ctx::Ctx {
         settings: settings.clone(),
         vault: vault.clone(),

@@ -298,7 +298,12 @@ impl Ready {
             };
             // Этап 2 полного цикла: ответ канала отправки (в том числе свой узел как канал) — в сырой журнал при
             // raw.node_rpc = да, после разбора, без ожидания (node/rpc_rec.rs; соединение — имя канала).
-            super::super::node::rpc_rec::rec(ctx, self.ch.title, std::borrow::Cow::Borrowed(&body), text);
+            super::super::node::rpc_rec::rec(
+                ctx,
+                self.ch.title,
+                std::borrow::Cow::Borrowed(&body),
+                text,
+            );
             out
         }
         .await;

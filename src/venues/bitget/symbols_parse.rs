@@ -11,6 +11,9 @@
 //! minTradeAmount / maxTradeAmount — «obsolete» (не используются). maxLimitOrderValue есть только в примере ответа, в
 //! таблице полей нет — не используется (проверить на живом ответе). Точность → шаг 10^−n (документация называет поля
 //! precision, шага нет — сверить с живым ордером, урок 2).
+//! Минимум суммы пары не к USDT — minOrderAmount «Minimum order amount, in terms of the quote coin» из UTA
+//! Get Instruments https://www.bitget.com/docs/catalog/market-market-data/market-instruments (тот же ответ, что
+//! classic_list уже читает для класса). Записи 03.12.2026 (35 пар, 31 к USDC): minOrderAmount = minTradeUSDT везде.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -57,11 +60,13 @@ pub(super) fn classic_list(
         .ok_or_else(|| super::errors::bad("instruments SPOT: data не массив", ""))?;
     let mut classes = HashMap::new();
     let mut ambiguous = HashSet::new();
+    let mut min_amount = HashMap::new();
     for row in rows {
         if row["category"] != "SPOT" {
             continue;
         }
         if let Some(symbol) = row["symbol"].as_str().filter(|s| !s.is_empty()) {
+            min_amount.insert(symbol, row);
             if row.get("isReality").is_some_and(|v| !v.is_string()) {
                 ambiguous.insert(symbol);
             }
@@ -88,7 +93,16 @@ pub(super) fn classic_list(
     let mut classic = HashMap::new();
     let mut reality_bases = HashSet::new();
     let mut missing_class = HashMap::new();
-    for (base, rules) in map {
+    for (base, mut rules) in map {
+        if rules.quote != USDT {
+            match quote_min(min_amount.get(rules.symbol.as_str()).copied()) {
+                Ok(min) => rules.min_notional = min,
+                Err(e) => {
+                    skipped.push(format!("{}: {e}", rules.symbol));
+                    continue;
+                }
+            }
+        }
         match classes.get(rules.symbol.as_str()) {
             Some(Some("no")) => {
                 classic.insert(base, rules);
@@ -113,6 +127,16 @@ pub(super) fn classic_list(
         },
         skipped,
     ))
+}
+
+/// Минимум суммы в котируемой монете из строки UTA Get Instruments — minOrderAmount
+/// (https://www.bitget.com/docs/catalog/market-market-data/market-instruments). Принимает: строку пары или None.
+/// Возвращает: минимум; None — строки или поля нет. Ошибка BadResponse — поле не число.
+fn quote_min(row: Option<&Value>) -> GatewayResult<Option<Decimal>> {
+    match row {
+        Some(r) => num::dec_opt(r, "minOrderAmount"),
+        None => Ok(None),
+    }
 }
 
 /// Разбор списка: пары с котируемой монетой quote (ключ — тикер монеты, baseCoin). Пара с неразборчивым полем
@@ -184,3 +208,7 @@ fn step(s: &Value, field: &str) -> GatewayResult<Decimal> {
 #[cfg(test)]
 #[path = "classic_catalog_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "symbols_usdc_tests.rs"]
+mod usdc_tests;

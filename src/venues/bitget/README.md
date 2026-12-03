@@ -51,7 +51,8 @@
 | `reply.rs` | Разбор {code "00000", msg, data}; 429 — пауза всех запросов на Retry-After или venue.rate_limit_pause_ms |
 | `errors.rs` | Коды Bitget и HTTP-статусы → единые коды (429, 401, 403, 5XX, 11000, остальное — отказ по операции). Отказы вывода (решение 253, дополнение t82): 11000/40938 → InvalidAddress (было WithdrawRejected) |
 | `num.rs` | Числа и флаги-строки ("true"/"false") без потери точности |
-| `symbols.rs`, `symbols_parse.rs` | Справочник пар: status, шаги из pricePrecision / quantityPrecision, minTradeUSDT |
+| `symbols_usdc_tests.rs` | Тест минимума пар к USDC и USDT на записях 03.12.2026 |
+| `symbols.rs`, `symbols_parse.rs` | Справочник пар: status, шаги из pricePrecision / quantityPrecision, minTradeUSDT (пары к USDT), minOrderAmount UTA (пары к другой котируемой монете) |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs`, `market.rs` | Снимок пар и SpotPairs, фоновое обновление справочника, подписка (решение 131) |
 | `fees.rs` | Ставки ключа all-trade-rate одним запросом; скидка BGB (deduct-info) — расчёт по обычной ставке |
 | `wallet.rs`, `networks_parse.rs` | Монеты и сети Get Coin Info (весь — вне рабочих потоков, за Arc; одна монета ?coin=), комиссия вывода |

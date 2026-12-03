@@ -49,7 +49,7 @@ const path=(commands,inputs)=>routerAbi.encodeFunctionData('execute',[commands,i
 const accountValues=()=>Promise.all([caller,forward,...Object.keys(pinned.probe.state)].map(a=>balance(c,a)));
 const forwarded=[];
 c.evm.events.on('beforeMessage',m=>{
-  if(m.to?.toString().toLowerCase()===provider.address.toLowerCase() && m.caller.toString().toLowerCase()===forward) {
+  if(!m.delegatecall && m.to?.toString().toLowerCase()===provider.address.toLowerCase() && m.caller.toString().toLowerCase()===forward) {
     forwarded.push(m.gasLimit);
   }
 });

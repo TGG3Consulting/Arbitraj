@@ -1,7 +1,7 @@
 name: Sigma diagnostic latency
 on:
   push:
-    branches: ['bench/codex-sigma-latency-20261203']
+    branches: ['bench/codex-sigma-latency-20261203', 'bench/codex-sigma-background-20261203']
 permissions:
   contents: read
 jobs:

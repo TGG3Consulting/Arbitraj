@@ -242,9 +242,9 @@ pub async fn evaluate_capped<S: Source>(
     let spend_fee = super::costs_types::quote_fee_at_worst(&qa, &cx.quote[0], worst_a);
     let profit = proceeds - invested - costs_usdt;
     // Решение 358 (только журнал): запас и прибыль по σ на горизонте T рядом с прежними; решение — по прежним.
-    // Не-async функция (reserve_check.rs priced_box): значения сравнения не живут в кадре этого будущего.
+    // Здесь фиксируются только денежные входы фонового расчёта.
     let sigma_check =
-        super::reserve_check::priced_box(cx, &costs, proceeds, &qa, &qb, profit, &rates);
+        super::reserve_check::prepare(cx, &costs, proceeds, &qa, &qb, profit, &rates);
     Ok(Calc {
         direction: d.clone(),
         qty,

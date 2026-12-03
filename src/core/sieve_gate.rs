@@ -58,10 +58,8 @@ pub async fn run(core: &Core, d: &Direction, mode: &Mode) -> Gate {
     // Решение 386 (ревью t171, Н9): данные показа — только если отсев сейчас покажется (запись журнала пишется).
     let shown = super::sieve_log::due(core, d, &reason);
     if shown {
-        if let Some(sc) = cx.as_ref().and_then(|c| c.sigma_check.as_ref())
-            && let Ok(v) = serde_json::to_value(sc)
-        {
-            data["sigma_check"] = v;
+        if let Some(snapshot) = cx.as_ref().and_then(|c| c.sigma_check.as_ref()) {
+            snapshot.enqueue_sieved(core);
         }
         let st = super::cand_signal_note::start(core, d);
         if let Some(note) =

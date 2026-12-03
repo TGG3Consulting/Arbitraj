@@ -291,10 +291,16 @@ async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
                 data: super::cand_signal_note::data(best.as_ref(), &sig),
             };
             let deps = &core.inner.deps;
-            core.inner
+            let noted = core.inner
                 .last_reject
                 .note(&deps.journal, &reject_key(d), note, flush_every(core))
                 .await;
+            if !matches!(noted, super::reject_log::Noted::Held)
+                && let Some(plan) = &best
+                && let Some(check) = &plan.sigma_check
+            {
+                check.enqueue_candidate(core, plan.at, "candidate_rejected");
+            }
         }
     }
 }
@@ -333,6 +339,9 @@ async fn accepted_timed(
     refused_log(core, d, &start, refused.as_deref()).await;
     // Решение 141: сделка не запущена — расчёт «без потолка» кандидата; запущена — его ставит исполнитель после покупки.
     if start != Start::Started {
+        if let Some(check) = &calc.sigma_check {
+            check.enqueue_candidate(core, calc.at, "candidate_not_started");
+        }
         super::uncapped_entry::cand(core, d, &calc, None, mode);
     }
     // Прежняя карточка остаётся видна, пока card_job.rs не построит новую.

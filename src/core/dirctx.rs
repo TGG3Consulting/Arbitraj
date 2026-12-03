@@ -61,7 +61,7 @@ pub struct DirCtx {
     /// Решения 358, 364: сравнение σ только для журнала (у плана входа — всегда); None — не план входа. На решение не
     /// влияет.
     /// Box — значение не растит DirCtx, который держат будущие пути расчёта и предпроверки (стек).
-    pub sigma_check: Option<Box<super::reserve_check::SigmaCheck>>,
+    pub sigma_check: Option<std::sync::Arc<super::reserve_check::Input>>,
     pub h: Decimal,
     pub return_per_trade: bool,
     /// Правила спот-пары биржи на A и на B (решение 66); у DEX — None.
@@ -230,7 +230,7 @@ impl DirCtx {
         };
         // Решение 358 (только журнал): σ на горизонте T рядом со σ плана — только у плана входа.
         let sigma_check = match &at_m {
-            Moment::Entry => Some(super::reserve_check::entry(
+            Moment::Entry => Some(super::reserve_check::capture(
                 core, s, dir, sigma, transit_s, k,
             )),
             _ => None,

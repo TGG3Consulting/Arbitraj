@@ -150,7 +150,9 @@ pub async fn trade(
         );
         super::market_receipt::capture(&mut sc,&p,wallet);
         let min_out = p.min_total();
-        let d = super::settlement_swap::with_parse(&sc, send_swap(env, &slot, p, guard))
+        let admission = super::swap_send::router_budget(ctx, &req, decs, prep.steps.iter());
+        let outgoing = send_swap(env, &slot, p, guard, admission.map(|params| (&req, &sc, params)));
+        let d = super::settlement_swap::with_parse(&sc, outgoing)
             .await
             .map_err(|e| {
                 sc.attach(super::swap_send::rejection_state(

@@ -67,13 +67,28 @@ pub async fn warm(ctx: Ctx) {
                 onchain::warm(&ctx.with_account(&wallet.id)).await;
             }
         }
+        let mut verified_routers = Vec::new();
         let mut checked = Vec::new();
         if !recipients.is_empty() && let Ok(block) = rpc::call::<U64>(&ctx, "eth_blockNumber", json!([])).await {
+            if chain == 56 {
+                for (router, hash) in super::ur_tip::ROUTERS {
+                    if rpc::call::<Bytes>(&ctx, "eth_getCode", json!([router, block])).await
+                        .is_ok_and(|code| keccak256(&code) == hash)
+                    {
+                        verified_routers.push((router, Instant::now()));
+                    }
+                }
+            }
             for address in recipients {
                 if recipient_at(&ctx,chain,address,block).await {
                     checked.push((address, Instant::now()));
                 }
             }
+        }
+        {
+            let mut routers = VERIFIED_ROUTERS.lock().unwrap_or_else(|p| p.into_inner());
+            routers.retain(|(venue, id, _), _| *venue != ctx.place.id || *id != chain);
+            routers.extend(verified_routers.into_iter().map(|(a,t)| ((ctx.place.id,chain,a),t)));
         }
         {
             let mut seen = RECIPIENTS.lock().unwrap_or_else(|p| p.into_inner());
@@ -109,4 +124,21 @@ pub(super) fn capability(ctx: &Ctx, to: TxKind, calldata: &Bytes, recipient: Add
     let ttl = freshness(ctx)?;
     let seen = RECIPIENTS.lock().unwrap_or_else(|p| p.into_inner());
     seen.get(&(ctx.place.id, super::super::node::chain_id::chain_id(ctx).ok()?, recipient)).filter(|at| at.elapsed() <= ttl).map(|_| if recipient == BLOXROUTE { 190_000 } else { 90_000 })
+}
+
+static VERIFIED_ROUTERS: LazyLock<Mutex<AttestedRecipients>> = LazyLock::new(Mutex::default);
+
+/// No reads from the node in dispatch. Both the router and the channel payee were
+/// attested by the subscription worker. Only EOA transfers have a bounded cost here.
+pub(super) fn router_capability(ctx: &Ctx, router: Address, input: &Bytes, payee: Address) -> Option<u64> {
+    let chain = super::super::node::chain_id::chain_id(ctx).ok()?;
+    if chain != 56 || !super::ur_tip::candidate(input) || !valid_address(payee) || payee == BLOXROUTE {
+        return None;
+    }
+    let ttl = freshness(ctx)?;
+    let fresh = |cache: &Mutex<AttestedRecipients>, address| {
+        cache.lock().unwrap_or_else(|p| p.into_inner())
+            .get(&(ctx.place.id, chain, address)).is_some_and(|seen| seen.elapsed() <= ttl)
+    };
+    (fresh(&VERIFIED_ROUTERS, router) && fresh(&RECIPIENTS, payee)).then_some(90_000)
 }

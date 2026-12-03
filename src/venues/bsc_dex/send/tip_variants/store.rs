@@ -283,10 +283,15 @@ fn compatible(m: &Manifest, v: &Variant) -> bool {
         || v.value.is_zero()
         || v.payee == Address::ZERO
         || v.executor == Address::ZERO
+        || (v.direct_router
+            && (m.chain_id != 56
+                || m.wallet == v.payee
+                || !crate::venues::bsc_dex::exec::ur_tip::pinned_router(v.executor)))
         || m.variants.iter().any(|old| {
             (old.channel == v.channel && old.hash != v.hash)
                 || (old.hash == v.hash
-                    && (old.executor, old.payee, old.value) != (v.executor, v.payee, v.value))
+                    && (old.executor, old.payee, old.value, old.direct_router)
+                        != (v.executor, v.payee, v.value, v.direct_router))
         }))
 }
 

@@ -25,6 +25,10 @@ pub struct Variant {
     pub hash: B256,
     pub channel: String,
     pub executor: Address,
+    /// True only for a signed BSC router call with a mandatory native TRANSFER command.
+    /// Previous manifests require the V6 event, including after an upgrade or restart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub direct_router: bool,
     pub payee: Address,
     pub value: U256,
     /// Upper bound from the admission of this replacement, including its extra gas.
@@ -92,6 +96,36 @@ pub async fn with_trade<T>(
     }
 }
 
+impl Variant {
+    fn confirm_payment(&self, chain_id: u64, wallet: Address, r: &Receipt) -> Result<(), String> {
+        if self.direct_router {
+            // The signed transaction hash commits to the complete call and exact native value.
+            // The pinned router reverts the whole call if its mandatory transfer fails.
+            if chain_id != 56
+                || !super::super::exec::ur_tip::pinned_router(self.executor)
+                || r.from != Some(wallet) || r.to != Some(self.executor)
+            {
+                return Err("direct tip receipt differs from signed BSC router payment".into());
+            }
+            return Ok(());
+        }
+        let signature = keccak256(b"ChannelTipPaid(address,uint256)");
+        let mut events = r.logs.iter().filter(|l| {
+            l.address() == self.executor && l.topics().first() == Some(&signature)
+        });
+        let log = events.next().ok_or("missing ChannelTipPaid from signed executor")?;
+        if events.next().is_some()
+            || log.topics().len() != 2
+            || log.topics()[1] != self.payee.into_word()
+            || log.data().data.len() != 32
+            || U256::from_be_slice(log.data().data.as_ref()) != self.value
+        {
+            return Err("ChannelTipPaid differs from signed payment".into());
+        }
+        Ok(())
+    }
+}
+
 impl Manifest {
     pub fn empty(root: B256, wallet: Address, nonce: u64, chain_id: u64) -> Self {
         Self {
@@ -146,21 +180,7 @@ impl Manifest {
                 .find(|v| v.hash == hash)
                 .ok_or("unregistered swap hash")?;
             if r.status == U64::from(1u8) {
-                let signature = keccak256(b"ChannelTipPaid(address,uint256)");
-                let mut events = r.logs.iter().filter(|l| {
-                    l.address() == v.executor && l.topics().first() == Some(&signature)
-                });
-                let log = events
-                    .next()
-                    .ok_or("missing ChannelTipPaid from signed executor")?;
-                if events.next().is_some()
-                    || log.topics().len() != 2
-                    || log.topics()[1] != v.payee.into_word()
-                    || log.data().data.len() != 32
-                    || U256::from_be_slice(log.data().data.as_ref()) != v.value
-                {
-                    return Err("ChannelTipPaid differs from signed payment".into());
-                }
+                v.confirm_payment(self.chain_id, self.wallet, r)?;
                 paid = Some(
                     num::to_decimal(v.value, num::BNB_DECIMALS)
                         .ok_or("tip exceeds Decimal precision")?,
@@ -179,3 +199,7 @@ impl Manifest {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "tip_variants/ur_payment_tests.rs"]
+mod ur_payment_tests;

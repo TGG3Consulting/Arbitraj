@@ -181,14 +181,55 @@ pub fn rebuilt_notice(env: &Env, req: &TradeRequest, probe_block: u64) {
     });
 }
 
+use crate::gateway::tip_budget::{Gross, ProfitBudget};
+
+tokio::task_local! { static ROUTER_FLOOR: U256; }
+
+pub(super) fn tipped_router_floor() -> Option<U256> {
+    ROUTER_FLOOR.try_with(|v| *v).ok()
+}
+
+/// Keep the admitted output as a balance floor on the paying variant alone.
+/// Reprice a buy against the wallet input in the final plan after approvals.
+pub(super) fn router_budget<'a>(
+    ctx: &Ctx,
+    req: &TradeRequest,
+    decimals: (u8, u8),
+    steps: impl Iterator<Item = &'a super::chain::Step>,
+) -> Option<(ProfitBudget, U256)> {
+    use super::super::num;
+    use crate::core::types::Side;
+    let mut budget = crate::gateway::tip_budget::current()?;
+    if super::super::node::chain_id::chain_id(ctx).ok()? != 56
+        || ctx.text("venue.quote_asset").ok()? != crate::settings::evm_profiles::LEDGER_QUOTE
+    { return None; }
+    let (output, precision) = match (req.side, budget.planned_gross?) {
+        (Side::Buy, Gross::Buy { .. }) => {
+            let input = steps.filter(|step| step.from_wallet)
+                .try_fold(U256::ZERO, |sum, step| sum.checked_add(step.order.amount_in))?;
+            if input.is_zero() { return None; }
+            budget = budget.after_buy(num::to_decimal(input, decimals.1)?)?;
+            (req.qty, decimals.0)
+        }
+        (Side::Sell, Gross::Sell { proceeds }) => (proceeds, decimals.1),
+        _ => return None,
+    };
+    let units = num::to_units(output, precision)?;
+    let floor = if num::to_decimal(units, precision)? < output {
+        units.checked_add(U256::from(1))?
+    } else { units };
+    (!floor.is_zero()).then_some((budget, floor))
+}
+
 /// Обмен после разрешений: база проверки баланса — баланс выходного токена кошелька, прочитанный прямо перед подписью
 /// обмена; чаевые — к обмену. Принимает: окружение, место в очереди, план, отметку «идёт обмен» (держится до занятия
 /// nonce обмена). Возвращает: итог транзакции обмена. Ошибки: каналы, узел (баланс), резерв BNB.
-pub async fn send_swap(
+pub(super) async fn send_swap(
     env: &Env,
     slot: &Slot,
     p: Plan,
     guard: SwapGuard,
+    admission: Option<(&TradeRequest, &super::swap_ctx::SwapCtx, (ProfitBudget, U256))>,
 ) -> GatewayResult<txs::Done> {
     let base = balances::token_units(&env.ctx, p.token_out, p.wallet).await?;
     let data = p.data(base);
@@ -199,6 +240,12 @@ pub async fn send_swap(
     let outgoing = txs::send(env, slot, p.router, data, p.value(), true, Some(guard));
     if p.direct_market().is_some() {
         super::solidly_direct::SENDING.scope((), outgoing).await
+    } else if let Some((request, parse, budget, floor)) = admission.and_then(|(req, sc, (b, f))| {
+        Some((req, sc, b, base.checked_add(f)?))
+    }).filter(|_| super::ur_tip::pinned_router(p.router)) {
+        let linked = super::super::send::tip_variants::with_trade(request, parse, outgoing);
+        let tipped = crate::gateway::tip_budget::scope(Some(budget), Box::pin(linked));
+        ROUTER_FLOOR.scope(floor, Box::pin(tipped)).await
     } else {
         outgoing.await
     }

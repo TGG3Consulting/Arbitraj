@@ -225,7 +225,7 @@ async fn send_with_gas(
     };
     let fixed = send::tip(&ready).filter(|_| with_tip);
     let mut plan = if with_tip && fixed.is_none() && oracle.is_none() {
-        super::variant_send::Plan::prepare(ctx, &ready, to, &data, price.cap(), from)
+        super::variant_send::Plan::prepare(ctx, &ready, to, value, &data, price.cap(), from)
     } else {
         None
     };

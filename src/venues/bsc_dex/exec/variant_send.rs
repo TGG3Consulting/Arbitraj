@@ -30,6 +30,7 @@ sol! {
 /// All payments spend the same sender nonce; only the largest extra debit has to fit.
 pub(super) struct Plan {
     executor: Address,
+    router_floor: Option<U256>,
     signed: BTreeMap<&'static str, tokio::sync::watch::Receiver<Option<(Bytes, Variant)>>>,
     payments: BTreeMap<&'static str, Payment>,
     pub extra_wei: U256,
@@ -46,6 +47,7 @@ impl Plan {
         ctx: &Ctx,
         ready: &[Ready],
         to: TxKind,
+        value: U256,
         data: &Bytes,
         cap: U256,
         wallet: Address,
@@ -56,6 +58,11 @@ impl Plan {
         }
         let TxKind::Call(executor) = to else {
             return None;
+        };
+        let router_floor = if super::ur_tip::pinned_router(executor) {
+            Some(super::swap_send::tipped_router_floor()?)
+        } else {
+            None
         };
         let mut payments = BTreeMap::new();
         let mut policies = BTreeMap::new();
@@ -73,7 +80,13 @@ impl Plan {
             if !super::atomic_tip::destination(channel.ch.id, recipient) {
                 continue;
             }
-            let Some(extra) = super::atomic_tip::capability(ctx, to, data, recipient) else {
+            let extra = if super::ur_tip::pinned_router(executor) {
+                if !value.is_zero() || recipient == wallet { continue; }
+                super::atomic_tip::router_capability(ctx, executor, data, recipient)
+            } else {
+                super::atomic_tip::capability(ctx, to, data, recipient)
+            };
+            let Some(extra) = extra else {
                 continue;
             };
             let Some(payment) = send::matrix_plan::quote(&policy, recipient, budget, cap, extra)
@@ -85,6 +98,7 @@ impl Plan {
         }
         (!payments.is_empty()).then_some(Self {
             executor,
+            router_floor,
             signed: BTreeMap::new(),
             payments,
             policies,
@@ -119,8 +133,10 @@ impl Plan {
                 continue;
             };
             let executor = self.executor;
+            let router_floor = self.router_floor;
             let input = data.clone();
             let signer = key.clone();
+            let wallet_for_check = key.address();
             let ctx = ctx.clone();
             let (tx, rx) = tokio::sync::watch::channel(None);
             self.signed.insert(channel, rx);
@@ -135,12 +151,19 @@ impl Plan {
                 if std::time::Instant::now() >= expires || tx.is_closed() {
                     return;
                 }
-                let wrapped = executeWithTipCall {
-                    swapCall: input,
-                    recipient: p.recipient,
-                    tipWei: p.amount_wei,
-                }
-                .abi_encode();
+                let direct_router = router_floor.is_some();
+                let wrapped = if let Some(floor) = router_floor {
+                    let Some(input) = super::ur_tip::with_payment(&input, wallet_for_check, floor, p.recipient, p.amount_wei) else {
+                        return;
+                    };
+                    input
+                } else {
+                    executeWithTipCall {
+                        swapCall: input,
+                        recipient: p.recipient,
+                        tipWei: p.amount_wei,
+                    }.abi_encode()
+                };
                 if let Ok(sig) = price.sign(
                     &ctx,
                     &signer,
@@ -153,6 +176,7 @@ impl Plan {
                     let v = Variant {
                         hash: sig.hash,
                         channel: channel.into(),
+                        direct_router,
                         executor,
                         payee: p.recipient,
                         value: p.amount_wei,

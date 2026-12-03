@@ -260,6 +260,7 @@ async fn loopback_channel_signature_and_latency() {
                     assert_eq!(payments.len(), ready.len() - 1);
                     expected = payments.clone();
                     let mut plan = Plan {
+                        router_floor: None,
                         executor,
                         signed: Default::default(),
                         policies: payments
@@ -513,3 +514,6 @@ async fn loopback_channel_signature_and_latency() {
 }
 #[path = "variant_send_replay_tests.rs"]
 mod replay;
+
+#[path = "ur_tip_dispatch_tests.rs"]
+mod direct_router;

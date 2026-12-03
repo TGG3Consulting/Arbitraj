@@ -151,6 +151,7 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/episodes", get(episodes::list))
         .route("/api/episodes/{id}", get(episodes::get))
         .route("/api/episodes/{id}/file", get(episodes::file))
+        .route("/api/signal_log", get(super::signal_log::status))
         .route("/api/windows", get(windows::list))
         .route("/api/windows/{id}", get(windows::get))
         .route("/api/windows/{id}/file", get(windows::file))

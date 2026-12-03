@@ -24,6 +24,7 @@ mod ledger_move;
 pub mod notify_mirror;
 pub mod raw_clean;
 pub mod raw_log;
+pub mod signal_log;
 pub mod rules;
 pub mod rules_history;
 pub(crate) mod signals_archive;

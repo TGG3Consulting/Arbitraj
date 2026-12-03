@@ -14,7 +14,8 @@
 //! Кто вызывает: core/sieve_gate.rs (count, cut), core/sieve_audit.rs (bump), core/quote_count_log.rs (snapshot).
 //! От чего зависит: sieve.rs (Sieve), reject_log.rs, reject_shape.rs, episode_run.rs, view.rs, candidates.rs (reject_key,
 //! flush_every).
-//! Настройки: journal.repeat_flush_ms (через candidates.rs).
+//! Этап 3 полного цикла: каждый отсев — запись журнала сигналов без свёртки (signal_rec.rs sieve).
+//! Настройки: journal.repeat_flush_ms (через candidates.rs); signal_log.* (через signal_rec.rs).
 
 use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex};
@@ -84,6 +85,8 @@ pub async fn cut(core: &Core, d: &Direction, reason: String, data: Value, shown:
     let shape = super::reject_shape::shape(&reason);
     let pair = format!("{} {} → {}", d.asset.ticker, d.buy_on.0, d.sell_on.0);
     let row_data = shown.then(|| data.clone());
+    // Этап 3 полного цикла: копия данных границы для журнала сигналов — только при включённом журнале.
+    let rec = super::signal_rec::wanted(core).then(|| data.clone());
     let note = Note {
         level: Level::Info,
         kind: "core.candidate_sieved",
@@ -106,6 +109,7 @@ pub async fn cut(core: &Core, d: &Direction, reason: String, data: Value, shown:
         )
         .await;
     if !show(noted) {
+        record(core, d, reason, rec);
         return;
     }
     // Гонка due/note (другой вызов между ними) — строка всё равно показывается, без блока «Отсев по границе».
@@ -125,6 +129,15 @@ pub async fn cut(core: &Core, d: &Direction, reason: String, data: Value, shown:
         core.inner.live.send(CoreEvent::Candidate(row));
     }
     super::episode_run::failed(core, d, &reason);
+    record(core, d, reason, rec);
+}
+
+/// Этап 3 полного цикла: отсев — запись журнала сигналов без свёртки (signal_rec.rs; без копии — журнал выключен).
+/// Ошибок нет; не ждёт.
+fn record(core: &Core, d: &Direction, reason: String, rec: Option<Value>) {
+    if let Some(data) = rec {
+        super::signal_rec::sieve(core, d.clone(), reason, data);
+    }
 }
 
 /// Что делает: решение 386 — показывать ли отсев (строка в браузер, закрытие эпизода) по итогу записи журнала: да —

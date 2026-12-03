@@ -211,6 +211,10 @@ pub struct Inner {
     pub windows: Mutex<super::window::Windows>,
     /// Файлы окон (storage/episode_files.rs, свой экземпляр): <data-dir>/windows.
     pub window_files: crate::storage::episode_files::EpisodeFiles,
+    /// Этап 3 полного цикла: файлы журнала сигналов и решений без свёртки (storage/signal_log.rs, core/signal_rec.rs).
+    pub signal_files: crate::storage::signal_log::SignalFiles,
+    /// Потери записей журнала сигналов (очередь signal_log.queue_max полна).
+    pub signal_lost: crate::gateway::lost_log::Lost,
     /// Почему окна не пишутся (window.enabled = нет, не задана window.*); None — пишутся или ещё не проверялось.
     pub window_off: Mutex<Option<String>>,
     /// Канал задачи окон (window_worker.rs) и сколько сообщений потеряно (канал полон — тик не ждёт).
@@ -258,6 +262,10 @@ impl Inner {
         let window_files = crate::storage::episode_files::EpisodeFiles::start_named(
             deps.data_dir.join("windows"),
             "windows",
+        );
+        let signal_files = crate::storage::signal_log::SignalFiles::start(
+            deps.data_dir.join("signal_log"),
+            deps.settings.clone(),
         );
         let cycles = super::cycle_state::CycleState::registered(&kinds);
         Inner {
@@ -346,6 +354,8 @@ impl Inner {
             queue_trace_coins: Default::default(),
             windows: Mutex::default(),
             window_files,
+            signal_files,
+            signal_lost: Default::default(),
             window_off: Mutex::default(),
             window_tx,
             window_lost: Default::default(),

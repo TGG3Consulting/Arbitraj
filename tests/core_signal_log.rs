@@ -7,6 +7,7 @@
 //!    итогом расчёта; котировки сторон в строку не входят.
 //! 2) Очередь полна: пока поток записи занят, постановка сверх signal_log.queue_max (core/signal_rec.rs offer) не ждёт,
 //!    запись теряется и считается (lost_log). Задача, занимающая поток, — замыкание теста (данных рынка в ней нет).
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core::{signal_line, signal_rec, reject_shape}, arb::storage::{signal_log, episode_files},
 //! arb::settings::store, tests/data/cand_rejects_2026-11-16. Моков рынка нет.

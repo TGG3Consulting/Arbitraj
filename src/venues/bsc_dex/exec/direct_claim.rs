@@ -181,7 +181,14 @@ pub(in crate::venues::bsc_dex) fn capture(ctx: &Ctx, plan: &Plan, block: u64, da
         };
         let s = s.clone();
         let task = tokio::spawn(async move {
-            preintent::reserve(&s.ctx, &i).await?;
+            if let Err(error) = preintent::reserve(&s.ctx, &i).await {
+                if error.code == ErrorCode::OutcomeUnknown {
+                    // The writer may have committed after losing its acknowledgement.
+                    // Keep this generation stopped until ledger reconciliation.
+                    s.hold.halt(error.message.clone(), i.nonce, i.anchor);
+                }
+                return Err(error);
+            }
             s.hold.halt(
                 "Ожидается исход прямого свопа BSC".into(),
                 i.nonce,

@@ -25,6 +25,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked --target "$TARGET"
+      - name: Check DEX callbacks on a 2 MiB Linux worker stack
+        run: cargo test --release --locked --target "$TARGET" --lib venue_stack_tests
       - uses: actions/setup-node@v4
         with:
           node-version: 22

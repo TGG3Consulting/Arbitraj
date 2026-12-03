@@ -40,6 +40,7 @@ use crate::storage::journal::Level;
 
 use super::engine::{Core, lk, rd};
 use super::reconcile_confirm::{Streak, UNAVAILABLE, expected, stable};
+use super::reconcile_wallet::CheckedWallets;
 use super::view::CoreEvent;
 use super::wait::{Pacer, Unit};
 
@@ -121,7 +122,7 @@ pub async fn run(core: Core) {
 /// Один круг сверки. Возвращает: найденные проблемы (Found), площадки, которые сверялись в круге (решение 221: круг
 /// чистый только у сверенной площадки), и кошельки DEX, которые сверялись (решение 230). Пауза — в run (после
 /// подтверждения).
-async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, HashSet<String>) {
+async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, CheckedWallets) {
     let deps = &core.inner.deps;
     let venues: Vec<(VenueId, VenueKind)> = rd(&core.inner.kinds)
         .iter()
@@ -130,7 +131,7 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, HashSet<String>) {
         .collect();
     let mut out = vec![];
     let mut checked = HashSet::new();
-    let mut wallets = HashSet::new();
+    let mut wallets = CheckedWallets::new();
     let mut all = serde_json::Map::new();
     let mut free_usdt = HashMap::new();
     // Решение 132: у DEX — каждый кошелёк отдельно (свои балансы, учёт, «мало USDT/BNB»); подпись — «площадка «кошелёк»».
@@ -139,7 +140,7 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, HashSet<String>) {
         // Решение 230: проблема кошелька DEX несёт его id — пауза ставится кошельку.
         let w = acc.as_ref().map(|a| a.0.clone());
         if let Some(id) = &w {
-            wallets.insert(id.clone());
+            wallets.entry(v.0.clone()).or_default().insert(id.clone());
         }
         let at = At {
             venue: Some(&v.0),

@@ -13,13 +13,13 @@
 //! (3) «Снять паузу» человеком — Core::resume_wallet (wallet_pause.rs): пауза снята, счёт кругов забывается.
 //! Здесь же — текст короткого сообщения о паузе (paused_text), его берёт и пауза площадки (reconcile_pause.rs).
 //! Аудит Base/Ethereum (28.11.2026): пауза, проверка и автоснятие — по паре (площадка DEX, кошелёк), ключ —
-//! wallet_pause::key; сверенные кошельки reconcile.rs даёт по id (без площадки).
+//! wallet_pause::key; сверенные кошельки reconcile.rs группирует по той же площадке.
 //! Кто вызывает: core/reconcile.rs (run), reconcile_pause.rs (paused_text), тесты.
 //! От чего зависит: engine.rs, risk.rs, wallet_pause.rs, reconcile_pause.rs (Lift, need, MISMATCH, PAUSED),
 //! reconcile.rs (Found), settings/accounts (имя кошелька), notify/human.rs (значок PAUSE), notify/routes.rs (Tag).
 //! Настройки: ledger.reconcile_confirm_rounds (через reconcile_pause::need).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::notify::human::PAUSE;
 use crate::notify::routes::Tag;
@@ -29,6 +29,9 @@ use super::engine::{Core, lk};
 use super::reconcile::Found;
 use super::reconcile_pause::{Lift, MISMATCH, PAUSED, need};
 use super::wallet_pause::WalletPause;
+
+/// Площадка DEX → кошельки, для которых в этом круге запрашивался баланс.
+pub type CheckedWallets = HashMap<String, HashSet<String>>;
 
 /// Подтверждённые проблемы сверки по кошелькам DEX: (площадка DEX, id кошелька) → тексты проблем. Аудит Base/Ethereum:
 /// кошелёк один на все сети (решение 432) — проблемы разных площадок не сливаются (раньше площадка перезаписывалась
@@ -45,10 +48,9 @@ pub fn mismatch_by_wallet(found: &[Found]) -> BTreeMap<(String, String), Vec<Str
 }
 
 /// Круг кошелька на площадке чистый: кошелёк сверялся в этом круге и среди всех проблем круга нет ни одной его проблемы
-/// risk.reconcile_mismatch на этой площадке DEX. Принимает: id кошелька, площадку DEX, сверенные кошельки (по id —
-/// так их собирает reconcile.rs), все проблемы круга. Ошибок нет.
-pub fn is_clean(wallet: &str, venue: &str, checked: &HashSet<String>, all: &[Found]) -> bool {
-    checked.contains(wallet)
+/// risk.reconcile_mismatch на этой площадке DEX.
+pub fn is_clean(wallet: &str, venue: &str, checked: &CheckedWallets, all: &[Found]) -> bool {
+    checked.get(venue).is_some_and(|wallets| wallets.contains(wallet))
         && !all.iter().any(|f| {
             f.0 == MISMATCH && f.4.as_deref() == Some(wallet) && f.1.as_deref() == Some(venue)
         })
@@ -129,7 +131,7 @@ pub async fn pause(core: &Core, found: &[Found]) {
 /// Круг сверки для автоснятия пауз кошельков: чистый круг кошелька считается; набралось кругов подряд — пауза
 /// снимается, журнал core.control и risk.reconcile_resumed. Принимает: ядро, счётчик, сверенные кошельки, все проблемы
 /// круга. Ошибок нет.
-pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &HashSet<String>, all: &[Found]) {
+pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &CheckedWallets, all: &[Found]) {
     // Аудит Base/Ethereum: пауза — по паре (площадка DEX, кошелёк); чистый круг считается по этой паре.
     let marked: Vec<(String, String, String)> = lk(&core.inner.risk)
         .wallet_paused

@@ -37,7 +37,10 @@ impl Venue for BscDex {
     ) -> GatewayResult<TradeResult> {
         scope(
             Class::Trade,
-            super::send::legacy_tip::scope(&req, exec::settlement_swap::trade(&self.p, req.clone(), quote)),
+            super::send::legacy_tip::scope(
+                &req,
+                Box::pin(exec::settlement_swap::trade(&self.p, req.clone(), quote)),
+            ),
         )
         .await
     }
@@ -367,7 +370,8 @@ impl Venue for BscDex {
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         let asked = req.clone();
         // Решение 222: монета сделки — по изменению баланса кошелька на блоке свопа (все пути исполнения ниже).
-        let r = super::send::legacy_tip::scope(&asked, self.trade_logs(req)).await;
+        // Держим крупную future сделки в куче на время действия контекста чаевых.
+        let r = super::send::legacy_tip::scope(&asked, Box::pin(self.trade_logs(req))).await;
         let fact = exec::balance_fact::apply(&self.p.ctx, &self.p.tokens, r);
         // Решение 231: «исход неизвестен» с фактом транзакции — «чем найти» (хеш, nonce) для ядра (resolve.rs).
         let r = scope(Class::Trade, fact).await.map_err(resolve::attach);

@@ -25,7 +25,9 @@ use arb::core::deps::Deps;
 use arb::core::reconcile::Found;
 use arb::core::reconcile_confirm::UNAVAILABLE;
 use arb::core::reconcile_pause::{self, Lift};
-use arb::core::reconcile_wallet::{is_clean, maybe_lift, mismatch_by_wallet, pause, paused_text};
+use arb::core::reconcile_wallet::{
+    CheckedWallets, is_clean, maybe_lift, mismatch_by_wallet, pause, paused_text,
+};
 use arb::core::risk::{Mode, can_open};
 use arb::core::types::{Asset, DexAccountId, Direction, VenueId};
 use arb::gateway::contract::VenueKind;
@@ -186,6 +188,10 @@ fn set(xs: &[&str]) -> HashSet<String> {
     xs.iter().map(|x| x.to_string()).collect()
 }
 
+fn checked_at(venue: &str, wallets: &[&str]) -> CheckedWallets {
+    CheckedWallets::from([(venue.to_owned(), set(wallets))])
+}
+
 #[tokio::test]
 async fn wallet_mismatch_pauses_only_this_wallet() {
     let core = start("only").await;
@@ -241,7 +247,7 @@ async fn wallet_pause_lifts_by_own_rounds() {
     let core = start("lift").await;
     pause(&core, &[wallet_coin("w1", "Основной")]).await;
     let mut lift = Lift::default();
-    let checked = set(&["w1", "w2"]);
+    let checked = checked_at("bsc_dex", &["w1", "w2"]);
     // Круг 1: w1 чистый, у w2 проблема — чужая проблема не мешает.
     maybe_lift(&core, &mut lift, &checked, &[wallet_coin("w2", "Второй")]).await;
     assert_eq!(lift.clean("w1"), 1);
@@ -255,7 +261,7 @@ async fn wallet_pause_lifts_by_own_rounds() {
     .await;
     assert_eq!(lift.clean("w1"), 0);
     // Кошелёк не сверялся (удалён из списка) — не чистый.
-    maybe_lift(&core, &mut lift, &set(&["w2"]), &[]).await;
+    maybe_lift(&core, &mut lift, &checked_at("bsc_dex", &["w2"]), &[]).await;
     assert_eq!(lift.clean("w1"), 0);
     // Проблема биржи — не проблема кошелька.
     maybe_lift(&core, &mut lift, &checked, &[venue_coin("mexc")]).await;
@@ -269,6 +275,26 @@ async fn wallet_pause_lifts_by_own_rounds() {
 }
 
 #[tokio::test]
+async fn other_network_rounds_cannot_lift_wallet_pause() {
+    let core = start("network_lift").await;
+    pause(&core, &[wallet_unavailable("w1", "Основной")]).await;
+    let mut lift = Lift::default();
+    let bsc = checked_at("bsc_dex", &["w1"]);
+    let base = checked_at("base_dex", &["w1"]);
+    maybe_lift(&core, &mut lift, &bsc, &[]).await;
+    assert_eq!(lift.clean("w1"), 1);
+    for _ in 0..2 {
+        maybe_lift(&core, &mut lift, &base, &[]).await;
+        assert!(core.control().wallet_paused.contains_key("w1"));
+        assert_eq!(lift.clean("w1"), 0);
+    }
+    maybe_lift(&core, &mut lift, &bsc, &[]).await;
+    assert!(core.control().wallet_paused.contains_key("w1"));
+    maybe_lift(&core, &mut lift, &bsc, &[]).await;
+    assert!(!core.control().wallet_paused.contains_key("w1"));
+}
+
+#[tokio::test]
 async fn manual_resume_wallet() {
     let core = start("manual").await;
     pause(&core, &[wallet_coin("w2", "Второй")]).await;
@@ -278,7 +304,7 @@ async fn manual_resume_wallet() {
     assert_eq!(can_open(&core, &dir_of("mexc", "bsc_dex")), Ok(()));
     // Счётчик кругов снятого вручную кошелька забывается.
     let mut lift = Lift::default();
-    maybe_lift(&core, &mut lift, &set(&["w2"]), &[]).await;
+    maybe_lift(&core, &mut lift, &checked_at("bsc_dex", &["w2"]), &[]).await;
     assert_eq!(lift.clean("w2"), 0);
 }
 
@@ -376,8 +402,10 @@ fn pure_wallet_logic() {
         &set(&["bsc_dex"]),
         &found
     ));
-    let checked = set(&["w1", "w2"]);
+    let mut checked = checked_at("bsc_dex", &["w1", "w2"]);
     assert!(!is_clean("w1", "bsc_dex", &checked, &found));
+    assert!(!is_clean("w1", "base_dex", &checked, &found));
+    checked.insert("base_dex".into(), set(&["w1"]));
     // Аудит Base/Ethereum: расхождение кошелька на bsc_dex не делает грязным его круг на base_dex.
     assert!(is_clean("w1", "base_dex", &checked, &found));
     assert!(is_clean("w2", "bsc_dex", &checked, &found));

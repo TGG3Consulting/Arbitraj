@@ -80,6 +80,8 @@ pub mod tokens;
 pub mod trade_path;
 pub mod venue;
 pub mod venue_account;
+#[cfg(test)]
+mod venue_stack_tests;
 pub mod wallet;
 
 use parts::Parts;

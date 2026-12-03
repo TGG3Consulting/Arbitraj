@@ -26,7 +26,7 @@ pub const INTERRUPTED: &str = "Сделка прервана перезапус�
 /// Загружает сделки при запуске. Незакрытые — «прервана перезапуском», шаг Halted, уведомление.
 pub async fn load(core: &Core) {
     let deps = &core.inner.deps;
-    let mut deals = match super::persist::load::<Deal>(&deps.db, KIND).await {
+    let deals = match super::persist::load::<Deal>(&deps.db, KIND).await {
         Ok(d) => d,
         Err(e) => {
             deps.log(

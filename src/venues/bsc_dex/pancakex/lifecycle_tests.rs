@@ -131,7 +131,7 @@ async fn lost_ack_and_restart_keep_the_original_intent_and_nonce() {
         alloy::signers::local::PrivateKeySigner::random().address()
     ));
     std::fs::create_dir(&folder).unwrap();
-    let path = folder.join("ledger.sqlite");
+    let path = folder.join("arb.sqlite");
     let request = TradeRequest {
         venue: VenueId("base".into()),
         asset: Asset {

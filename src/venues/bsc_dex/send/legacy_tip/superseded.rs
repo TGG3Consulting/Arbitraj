@@ -23,15 +23,6 @@ struct Block {
     transactions: Vec<Other>,
 }
 
-async fn count(ctx: &Ctx, w: Address, block: u64) -> GatewayResult<u64> {
-    rpc::call::<U64>(
-        ctx,
-        "eth_getTransactionCount",
-        json!([w, format!("{block:#x}")]),
-    )
-    .await
-    .map(|n| n.to())
-}
 fn competing(i: &Intent, b: &Block) -> Option<Evidence> {
     let (position, t) = b
         .transactions
@@ -75,26 +66,9 @@ fn close(c: &mut rusqlite::Connection, i: &Intent, e: &Evidence) -> rusqlite::Re
     tx.commit()
 }
 pub(super) async fn reconcile(ctx: &Ctx, i: &Intent) -> GatewayResult<()> {
-    let depth = ctx.int("send.deposit_confirmations")?;
-    let head = rpc::call::<U64>(ctx, "eth_blockNumber", json!([]))
-        .await?
-        .to::<u64>();
-    let Some(mut high) = head.checked_sub(depth).filter(|h| *h >= i.start_block) else {
+    let Some(low) = super::super::mined_nonce::height(ctx, i.wallet, i.nonce, i.start_block).await? else {
         return Ok(());
     };
-    if count(ctx, i.wallet, high).await? <= i.nonce {
-        return Ok(());
-    }
-    let mut low = i.start_block;
-    // A missing/pruned historical state leaves the original intent outstanding.
-    while low < high {
-        let mid = low + (high - low) / 2;
-        if count(ctx, i.wallet, mid).await? > i.nonce {
-            high = mid;
-        } else {
-            low = mid + 1;
-        }
-    }
     let b = rpc::call::<Block>(
         ctx,
         "eth_getBlockByNumber",

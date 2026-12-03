@@ -52,7 +52,11 @@ fn sample_base() -> U256 {
     if std::env::var("UR_CASE").unwrap() == "buy" { U256::ZERO }
     else { U256::from_str_radix("801162935492134156064", 10).unwrap() }
 }""")
-one('"eth_chainId" =>', '''"eth_call" => {
+one('"eth_chainId" =>', '''"eth_simulateV1" => {
+            assert_eq!(p["blockStateCalls"][0]["calls"].as_array().unwrap().len(), 1);
+            json!([{"calls":[{"status":"0x1","gasUsed":"0x3ef30","returnData":"0x","logs":[]}]}])
+        }
+        "eth_call" => {
             assert!(p["data"].as_str().or_else(||p["input"].as_str()).unwrap().starts_with("0x70a08231"));
             json!(format!("0x{:064x}",sample_base()))
         }
@@ -86,6 +90,8 @@ one('let nonces = Nonces::default();', '''let nonces = Nonces::default();
         .replace(fixture["from"].as_str().unwrap().trim_start_matches("0x"),&alloy_primitives::hex::encode(key.address()))
         .parse().unwrap();
     let original=IUniversalRouter::executeCall::abi_decode(&bytes).unwrap();
+    let (_, _, _, first_path, _) = <(Address,U256,U256,Bytes,bool)>::abi_decode_params(&original.inputs[0]).unwrap();
+    let token_in = Address::from_slice(&first_path[..20]);
     let (_, out, floor)=<(Address,Address,U256)>::abi_decode_params(original.inputs.last().unwrap()).unwrap();
     let steps:Vec<_>=original.commands.iter().copied().zip(original.inputs.iter().cloned()).take(original.inputs.len()-1).collect();
     let plan=plan::Plan::new(&ctx,(vec![],ur,key.address()),out,steps,floor-sample_base(),original.deadline).unwrap();
@@ -105,7 +111,8 @@ one("            min_usdt: Decimal::ONE,", "            min_usdt: Decimal::new(1
 one("            planned_gross: None,", """            planned_gross: Some(if buy {
                 crate::gateway::tip_budget::Gross::Buy {cost:dec("initialGross"),min_pct:Decimal::ZERO}
             } else { crate::gateway::tip_budget::Gross::Sell {proceeds:dec("initialGross")} }),""")
-one("executor: Some(executor),", "executor: None,")
+one("executor: Some(executor),", "tokens: Some((token_in,out)), decs: Some((asset_decimals,18)), executor: None,")
+one("contract: Some(executor),", "contract: Some(if buy {out} else {token_in}),")
 one("let start = Utc::now();", """let guard=env.inflows.swap(&ctx,out,&|_|{}).await.unwrap();
         let start = Utc::now();""")
 call = "swap_send::send_swap(&env,&slot,plan.clone(),guard)"
@@ -116,9 +123,23 @@ if mode == "candidate":
         assert_eq!(final_budget.is_some(),paid);
         swap_send::send_swap(&env,&slot,plan.clone(),guard,(&req,&parse),final_budget).await
     }"""
+# Measure the same real preflight and final-to-POST intervals for both builds.
+work = """async {
+        let at = env.heads.latest().unwrap().number;
+        let result = crate::venues::bsc_dex::exec::precheck_sim::run(&ctx,&plan,at.into(),None).await.unwrap();
+        assert!(result[0].ok());
+        send::benchmark_phase("phase.final_admission");
+        CALL.await
+    }""".replace("CALL", call)
+call = ("crate::venues::bsc_dex::exec::direct_claim::scope(&env,&slot,&req,||parse.clone(), Box::pin(" + work + "))"
+        if mode == "candidate" else work)
+one("        for (id, t) in times {", """        let final_at = marks["phase.final_admission"];
+        for (id, t) in times {
+            phase_samples.entry((if paid { "matrix_final_to_post" } else { "bare_final_to_post" }, id))
+                .or_default().push((t - final_at).num_microseconds().unwrap());""")
 span("                let send = txs::send(", "                (res, send::MEASURE_POSTS",
      f"                let res = tip_budget::scope(paid.then_some(budget),{call}).await;\n")
-one('"eth_chainId"\n                    | "eth_blockNumber"', '"eth_call" | "eth_chainId"\n                    | "eth_blockNumber"')
+one('"eth_chainId"\n                    | "eth_blockNumber"', '"eth_call" | "eth_simulateV1" | "eth_chainId"\n                    | "eth_blockNumber"')
 span('            if paid && r.ch.tips {', '        assert!(done.chain.tip_bnb.is_none());',
      ('            if paid && r.ch.id == "club48" {\n'
       '                assert!(tx.value() > U256::ZERO); assert_ne!(tx.input(), &bytes);\n'

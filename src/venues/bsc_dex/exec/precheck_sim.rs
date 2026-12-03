@@ -50,11 +50,15 @@ pub async fn run(
             input: d.clone(),
         })
         .collect();
+    let data = p.data(base);
+    if around.is_none() {
+        super::direct_claim::capture(ctx, p, at.number, &data);
+    }
     calls.extend(around.clone());
     calls.push(Call {
         from: p.wallet,
         to: p.router,
-        input: p.data(base),
+        input: data,
     });
     // Нативная продажа (решение 62): BNB уходит с вызовом роутера (WRAP_ETH) — та же сумма и в пробе.
     let n = calls.len() - 1;

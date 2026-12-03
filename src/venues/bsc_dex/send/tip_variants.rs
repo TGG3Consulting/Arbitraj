@@ -10,6 +10,7 @@ use crate::core::types::{ChainTx, TradeRequest};
 mod cancellation;
 mod outcome;
 mod queue;
+pub(in crate::venues::bsc_dex) mod preintent;
 pub(in crate::venues::bsc_dex) use outcome::record_canonical;
 pub use outcome::{CostFact, record, recorded};
 mod store;
@@ -63,6 +64,10 @@ pub struct TradeProof {
 }
 
 tokio::task_local! { static TRADE: TradeProof; }
+
+pub(in crate::venues::bsc_dex) fn bound_proof() -> Option<TradeProof> {
+    TRADE.try_with(Clone::clone).ok()
+}
 
 pub fn trade_bound(ctx: &super::super::ctx::Ctx, wallet: Address) -> bool {
     TRADE

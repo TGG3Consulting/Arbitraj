@@ -247,3 +247,5 @@ mod vista_receipt_tests;
 pub(crate) mod vista_wire;
 pub(super) mod white_direct;
 mod variant_send;
+
+pub(in crate::venues::bsc_dex) mod direct_claim;

@@ -270,24 +270,33 @@ impl Plan {
         base: &Bytes,
         max_block: u64,
         terms: Terms<'_>,
-        mut manifest: Manifest,
+        manifest: Manifest,
+    ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
+        let family=futures_util::future::ready(Ok(manifest)).boxed().shared();
+        self.dispatch_family(ctx,stats,ready,base,max_block,terms,family).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn dispatch_family(
+        &self, ctx:&Ctx, stats:&Stats, ready:&[Ready], base:&Bytes,
+        max_block:u64, terms:Terms<'_>, family:super::direct_claim::Family,
     ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
         let attempt = {
-            let pending = &manifest;
-            let mut batch = self.finished();
-            batch.retain(|v| !pending.variants.contains(v));
-            let batch = &batch;
+            let signed = self.finished();
+            let batch = &signed;
             // Only paying channels poll the shared SQLite write. Every bare channel can POST
             // immediately after the root is durable, including while the alias writer is blocked.
-            let commit = async {
-                tip_variants::append_batch(ctx, pending, batch)
-                    .await
-                    .is_ok()
+            let confirmed=family.clone();
+            let commit = async move {
+                let Ok(pending)=confirmed.await else{return false};
+                let additional:Vec<_>=batch.iter().filter(|v| !pending.variants.contains(v)).cloned().collect();
+                additional.is_empty() || tip_variants::append_batch(ctx, &pending, &additional).await.is_ok()
             }
             .shared();
             send::dispatch_variants(ctx, stats, ready, base, max_block, terms, |r| {
                 let channel = r.ch.id;
                 let commit = commit.clone();
+                let confirmed=family.clone();
                 let payment = self.payments.get(channel).copied();
                 async move {
                     let payload = async {
@@ -313,12 +322,13 @@ impl Plan {
                         .ok()?
                         .as_ref()?
                         .clone();
+                        let pending=confirmed.clone().await.ok()?;
                         if !pending.variants.contains(&record) {
                             let registered = async {
                                 if batch.contains(&record) {
                                     commit.await
                                 } else {
-                                    tip_variants::append(ctx, pending, &record).await.is_ok()
+                                    tip_variants::append(ctx, &pending, &record).await.is_ok()
                                 }
                             };
                             if !tokio::time::timeout_at(self.expires.into(), registered)
@@ -336,13 +346,14 @@ impl Plan {
                     }
                     .await;
                     if payment.is_some() && payload.is_none() {
-                        tip_variants::require_active(ctx, pending).await?;
+                        tip_variants::require_active(ctx, &confirmed.await?).await?;
                     }
                     Ok(payload)
                 }
             })
             .await
         };
+        let mut manifest=family.await?;
         let (dispatched, records) = match attempt {
             Ok(result) => result,
             Err(e) if e.code == crate::gateway::errors::ErrorCode::ChannelRejected => {

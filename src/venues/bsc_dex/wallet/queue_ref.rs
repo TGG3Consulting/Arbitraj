@@ -43,6 +43,17 @@ impl QueueRef {
         self.state.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
+    /// Mirror an already committed queue transition without releasing the nonce for a new send.
+    pub(super) fn replace_anchor(&self, anchor: B256, root: B256, nonce: u64) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        match &mut *state {
+            WalletQueueState::Halted { nonce: Some(n), hash: Some(h), .. } if *n == nonce && *h == anchor => {
+                *h = root;
+                true
+            }
+            _ => false,
+        }
+    }
     /// Снять остановку, только если стоит именно эта транзакция; запомненный nonce забыт (как Nonces::release).
     /// Принимает: хеш. Возвращает: новое состояние или None — остановка другая или очереди уже не остановлена.
     pub fn release_if(&self, hash: B256) -> Option<WalletQueueState> {

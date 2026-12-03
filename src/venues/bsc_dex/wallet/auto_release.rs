@@ -103,7 +103,7 @@ fn same(w: &Watch) -> bool {
 }
 
 /// Цикл по блокам (см. шапку). Ошибок нет.
-async fn run(w: Watch, p: Option<super::super::parts::Parts>) {
+async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
     let mut rx = w.heads.watch();
     let mut said = false;
     let mut ordinary = false;
@@ -144,7 +144,20 @@ async fn run(w: Watch, p: Option<super::super::parts::Parts>) {
                     }
                     continue;
                 }
-                Ok(None) => ordinary = true,
+                Ok(None) => {
+                    use super::preintent_recover::{self, Recovery};
+                    match preintent_recover::recover(&w.ctx, &w.queue, from, w.nonce, w.hash).await {
+                        Ok(Recovery::Ordinary) => ordinary = true,
+                        Ok(Recovery::Adopted(m)) => {
+                            w.hash = m.root;
+                            if let Some(parts) = p.as_ref() {
+                                super::atomic_release::recover(parts, &m, from, w.nonce).await;
+                            }
+                            continue;
+                        }
+                        Ok(Recovery::Waiting) | Err(_) => continue,
+                    }
+                }
                 Err(_) => continue,
             }
         }

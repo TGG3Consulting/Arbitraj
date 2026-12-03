@@ -102,60 +102,65 @@ pub async fn trade(
             rebuilt_notice(env, &req, at.number);
         }
         let router = is_native.then_some(plan.router);
-        let entries: Vec<&Entry> = prep
-            .paths
-            .iter()
-            .flat_map(|(p, _)| p.hops.iter().map(|h| &h.entry))
-            .collect();
-        // Решение 248 (кейс SMARS): откат продажи выхода «мало на выходе» — пере-замер (exec/ur_remeasure.rs).
-        let mut note = None;
-        let mut measured_bound = None;
-        if let Some(orig) = ur_remeasure::check(env, &req, &plan, &entries, at).await? {
-            let exp: Vec<_> = prep
+        let tin = if req.side == Side::Buy { usdt } else { coin };
+        let early_parse = || SwapCtx::swap(wallet, (tin, out_token), decs, router.as_slice(), None, None);
+        let work = async {
+            let entries: Vec<&Entry> = prep
                 .paths
                 .iter()
-                .map(|(p, _)| (expected(p, req.side), coin_tax(&v, p)))
+                .flat_map(|(p, _)| p.hops.iter().map(|h| &h.entry))
                 .collect();
-            let old = plan.min_total();
-            ur_remeasure::unit_mins(prep.steps.iter_mut().flatten());
-            let (probe, at2) = build(q, &prep, wallet).await?;
-            no_new_approvals(ctx, &probe)?;
-            let (fixed, line, bound) =
-                ur_remeasure::measure(env, &req, probe, &entries, at2, &exp, (old, decs.1), orig)
-                    .await?;
-            measured_bound = Some(bound);
-            plan = fixed;
-            at = at2;
-            note = Some(line);
-        }
-        // Решение 261: строка «в нашу сторону» сверки с MixedQuoter — к пометке исполнения (хронология сделки).
-        super::quoter_favour::log(ctx, &req, &prep.favour).await;
-        let note = super::quoter_favour::join(prep.favour.clone(), note);
-        let tin = if req.side == Side::Buy { usdt } else { coin };
-        // Решение 231 (дополнение): контекст разбора — в «чем найти» любой ошибки «исход неизвестен» ниже (exec/swap_ctx.rs).
-        let sc = SwapCtx::swap(
-            wallet,
-            (tin, out_token),
-            decs,
-            router.as_slice(),
-            None,
-            note.clone(),
-        );
-        let min_out = plan.min_total();
-        let admission = super::swap_send::router_budget(ctx, &req, decs,
-            || super::swap_send::wallet_input(prep.steps.iter().flatten()),
-            || measured_bound.or_else(|| {
-                prep.paths.iter().try_fold(Decimal::ZERO, |sum, (path, _)| sum.checked_add(expected(path, req.side)))
-            }),
-        );
-        let outgoing = send_swap(env, &slot, plan, guard, (&req, &sc), admission);
-        let d = super::settlement_swap::with_parse(&sc, outgoing)
-            .await
-            .map_err(|e| {
-                sc.attach(super::swap_send::rejection_state(
-                    e, &entries, at.number, min_out,
-                ))
-            })?;
+            // Решение 248 (кейс SMARS): откат продажи выхода «мало на выходе» — пере-замер (exec/ur_remeasure.rs).
+            let mut note = None;
+            let mut measured_bound = None;
+            if let Some(orig) = ur_remeasure::check(env, &req, &plan, &entries, at).await? {
+                let exp: Vec<_> = prep
+                    .paths
+                    .iter()
+                    .map(|(p, _)| (expected(p, req.side), coin_tax(&v, p)))
+                    .collect();
+                let old = plan.min_total();
+                ur_remeasure::unit_mins(prep.steps.iter_mut().flatten());
+                let (probe, at2) = build(q, &prep, wallet).await?;
+                no_new_approvals(ctx, &probe)?;
+                let (fixed, line, bound) =
+                    ur_remeasure::measure(env, &req, probe, &entries, at2, &exp, (old, decs.1), orig)
+                        .await?;
+                measured_bound = Some(bound);
+                plan = fixed;
+                at = at2;
+                note = Some(line);
+            }
+            // Решение 261: строка «в нашу сторону» сверки с MixedQuoter — к пометке исполнения (хронология сделки).
+            super::quoter_favour::log(ctx, &req, &prep.favour).await;
+            let note = super::quoter_favour::join(prep.favour.clone(), note);
+            // Решение 231 (дополнение): контекст разбора — в «чем найти» любой ошибки «исход неизвестен» ниже (exec/swap_ctx.rs).
+            let sc = SwapCtx::swap(
+                wallet,
+                (tin, out_token),
+                decs,
+                router.as_slice(),
+                None,
+                note.clone(),
+            );
+            let min_out = plan.min_total();
+            let admission = super::swap_send::router_budget(ctx, &req, decs,
+                || super::swap_send::wallet_input(prep.steps.iter().flatten()),
+                || measured_bound.or_else(|| {
+                    prep.paths.iter().try_fold(Decimal::ZERO, |sum, (path, _)| sum.checked_add(expected(path, req.side)))
+                }),
+            );
+            let outgoing = send_swap(env, &slot, plan, guard, (&req, &sc), admission);
+            let d = super::settlement_swap::with_parse(&sc, outgoing)
+                .await
+                .map_err(|e| {
+                    sc.attach(super::swap_send::rejection_state(
+                        e, &entries, at.number, min_out,
+                    ))
+                })?;
+            GatewayResult::Ok((d, sc, note))
+        };
+        let (d, sc, note) = super::direct_claim::scope(env, &slot, &req, early_parse, Box::pin(work)).await?;
         drop(slot);
         let sc = SwapCtx {
             tip_bnb: d.tip_bnb,

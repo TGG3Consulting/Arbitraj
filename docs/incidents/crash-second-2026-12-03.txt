@@ -1,0 +1,35 @@
+SECOND CRASH EVIDENCE (extracted read-only)
+
+Launch marker: 2026-12-03T11:04:52.555924Z  INFO arb: Система запущена, интерфейс: http://127.0.0.1:8788 · Git 6c6002bc7a5b3531aea439bcb34027d66a1fdd48
+
+First panic (panic line itself has no timestamp):
+Nearest preceding timestamped log: 2026-12-03T11:12:21.134346Z  WARN arb::core::deps: 20261203102024973VIRTUAL: денежный круг ждёт (торговля в режиме «Стоп» — система запущена — ждёт команды «Старт») — повторы исчерпаны, исход шага неизвестен; ждём дальше kind="core.settlement_pending" venue="bingx"
+thread 'tokio-rt-worker' (896859) panicked at /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rust_decimal-1.43.0/src/arithmetic_impls.rs:232:18:
+Multiplication overflowed
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: <&rust_decimal::decimal::Decimal as core::ops::arith::Mul>::mul
+   3: arb::venues::bsc_dex::quote::steps::path_costs
+   4: arb::venues::bsc_dex::quote::costs::quote
+   5: <core::result::Result<arb::venues::bsc_dex::quote::path::Path, arb::gateway::errors::GatewayError>>::and_then::<arb::core::types::trade::Quote, arb::venues::bsc_dex::quote::direct_route::quote::{closure#0}::{closure#0}>
+   6: arb::venues::bsc_dex::quote::direct_route::quote::{closure#0}
+   7: arb::venues::bsc_dex::quote::classic_direct::quote::{closure#0}
+   8: <core::pin::Pin<alloc::boxed::Box<arb::venues::bsc_dex::quote::routing::allowed::{closure#0}>> as core::future::future::Future>::poll
+   9: <core::pin::Pin<alloc::boxed::Box<arb::venues::bsc_dex::quote::quote_timing::timed<arb::venues::bsc_dex::quote::v2_fallback::ordinary::{closure#0}>::{closure#0}>> as core::future::future::Future>::poll
+  10: arb::gateway::quote_stage::final_if::<core::pin::Pin<alloc::boxed::Box<arb::venues::bsc_dex::quote::quote_timing::timed<arb::venues::bsc_dex::quote::v2_fallback::ordinary::{closure#0}>::{closure#0}>>>::{closure#0}
+  11: arb::gateway::calc_meter::scope_opt::<arb::gateway::quote_stage::final_if<core::pin::Pin<alloc::boxed::Box<arb::venues::bsc_dex::quote::quote_timing::timed<arb::venues::bsc_dex::quote::v2_fallback::ordinary::{closure#0}>::{closure#0}>>>::{closure#0}>::{closure#0}
+  12: <tokio::task::task_local::TaskLocalFuture<alloc::sync::Arc<core::sync::atomic::Atomic<bool>>, arb::gateway::urgency::scope_opt<arb::gateway::calc_meter::scope_opt<arb::gateway::quote_stage::final_if<core::pin::Pin<alloc::boxed::Box<arb::venues::bsc_dex::quote::quote_timing::timed<arb::venues::bsc_dex::quote::v2_fallback::ordinary::{closure#0}>::{closure#0}>>>::{closure#0}>::{closure#0}>::{closure#0}> as core::future::future::Future>::poll
+  13: <tokio::task::task_local::TaskLocalFuture<arb::gateway::quote_purpose::Purpose, arb::venues::bsc_dex::quote::abandon::scope<arb::gateway::urgency::scope_opt<arb::gateway::calc_meter::scope_opt<arb::gateway::quote_stage::final_if<core::pin::Pin<alloc::boxed::Box<arb::venues::bsc_dex::quote::quote_timing::timed<arb::venues::bsc_dex::quote::v2_fallback::ordinary::{closure#0}>::{closure#0}>>>::{closure#0}>::{closure#0}>::{closure#0}>::{closure#0}> as core::future::future::Future>::poll
+  14: <tokio::runtime::handle::Handle>::block_on::<arb::gateway::quote_purpose::scope_opt<arb::venues::bsc_dex::quote::abandon::scope<arb::gateway::urgency::scope_opt<arb::gateway::calc_meter::scope_opt<arb::gateway::quote_stage::final_if<core::pin::Pin<alloc::boxed::Box<arb::venues::bsc_dex::quote::quote_timing::timed<arb::venues::bsc_dex::quote::v2_fallback::ordinary::{closure#0}>::{closure#0}>>>::{closure#0}>::{closure#0}>::{closure#0}>::{closure#0}>::{closure#0}>
+  15: <tokio::runtime::blocking::task::BlockingTask<arb::venues::bsc_dex::quote::cpu::run<arb::venues::bsc_dex::quote::quote_timing::timed<arb::venues::bsc_dex::quote::v2_fallback::ordinary::{closure#0}>::{closure#0}, arb::core::types::trade::Quote>::{closure#0}::{closure#1}> as core::future::future::Future>::poll
+  16: <tokio::runtime::task::core::Core<tokio::runtime::blocking::task::BlockingTask<arb::venues::bsc_dex::quote::cpu::run<arb::venues::bsc_dex::quote::quote_timing::timed<arb::venues::bsc_dex::quote::v2_fallback::ordinary::{closure#0}>::{closure#0}, arb::core::types::trade::Quote>::{closure#0}::{closure#1}>, tokio::runtime::blocking::schedule::BlockingSchedule>>::poll
+  17: <tokio::runtime::task::harness::Harness<tokio::runtime::blocking::task::BlockingTask<arb::venues::bsc_dex::quote::cpu::run<arb::venues::bsc_dex::quote::quote_timing::timed<arb::venues::bsc_dex::quote::v2_fallback::ordinary::{closure#0}>::{closure#0}, arb::core::types::trade::Quote>::{closure#0}::{closure#1}>, tokio::runtime::blocking::schedule::BlockingSchedule>>::poll
+  18: <tokio::runtime::blocking::pool::Inner>::run
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+Process termination:
+Last timestamped log before stack overflow: 2026-12-03T12:13:35.171966Z  INFO arb::core::deps: Кандидат DEXE (kucoin → bsc_dex): запуск — тик биржи; спред выше порога с 12:13:35.156 (0 мс), обновлений 1; стакан биржи стоит 350 мс; событие пула (блок —) → пересчёт — мс → кандидат 1119 мс kind="core.signal_hold" venue="kucoin"
+thread 'tokio-rt-worker' (895863) has overflowed its stack
+fatal runtime error: stack overflow, aborting
+Aborted (core dumped)

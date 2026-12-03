@@ -42,4 +42,12 @@ fn final_admission_to_channel_post() {
 }
 async fn recorded_replay() {'''
 assert body.count(old) == 1
+if sha == "6c6002bc7a5b3531aea439bcb34027d66a1fdd48":
+    marker = "tip_variants::with_trade(&req, &parse, Box::pin(send))"
+    assert body.count(marker) == 1
+    body = body.replace(marker, "tip_variants::with_trade(&req, &parse, send)")
+if not (source / "src/venues/bsc_dex/settings_epoch.rs").exists():
+    script = harness / "tools/ci/dec3_settlement_probe.py"
+    exec(compile(script.read_text(), str(script), "exec"), {"__file__": str(script)})
 path.write_text(body.replace(old, new))
+

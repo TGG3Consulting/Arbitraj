@@ -150,6 +150,7 @@ fn check_real_sale(stack_size: usize) {
     struct RealQuote {
         deal_id: String,
         asset: Asset,
+        account: String,
         qty: Decimal,
         price: Decimal,
     }
@@ -159,9 +160,7 @@ fn check_real_sale(stack_size: usize) {
             "../../../tests/data/bsc_real_sell_2026-12-03.json"
         ))
         .unwrap();
-        let ctx = settings_epoch::tests::ctx("real-sell-stack")
-            .await
-            .with_account("stack-test-wallet");
+        let ctx = settings_epoch::tests::ctx("real-sell-stack").await.with_account(&recorded.account);
         let req = TradeRequest {
             venue: ctx.venue(),
             deal_id: recorded.deal_id,

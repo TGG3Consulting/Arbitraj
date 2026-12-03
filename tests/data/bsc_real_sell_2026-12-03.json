@@ -2,6 +2,8 @@
   "source": "window 20261203121324816-REAL, dex point 2026-12-03T12:13:25.129829154Z",
   "asset": {"ticker": "REAL", "bsc_contract": "0x65e7a112db1142eae919201b1232f7aa488ed83c"},
   "deal_id": "20261203121325110REAL",
+  "account": "w1",
+  "wallet_address": "0x1c8f435a7a86a47490e9c9e15cd1af573985d94d",
   "qty": "1798.68913600",
   "price": "0.0061601097301766896973129881",
   "quote_block": 137180096,

@@ -7,6 +7,9 @@
 
 use std::process::ExitCode;
 
+#[cfg(target_os = "linux")]
+mod decimal_panic;
+
 use tokio::sync::broadcast;
 
 use arb::api::state::AppState;
@@ -31,6 +34,8 @@ const DB_FILE: &str = "arb.sqlite";
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    decimal_panic::install();
     tracing_subscriber::fmt::init();
     match run().await {
         Ok(()) => ExitCode::SUCCESS,

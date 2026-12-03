@@ -1,0 +1,32 @@
+name: Sigma diagnostic latency
+on:
+  push:
+    branches: ['bench/codex-sigma-latency-20261203']
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '2'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: sigma-bench
+      - name: Measure production diagnostic on frozen representative series
+        shell: bash
+        run: |
+          set -eo pipefail
+          cargo test --locked --test core_sigma_latency_bench -- --nocapture | tee "$RUNNER_TEMP/sigma-output"
+          sed -n 's/^SIGMA_BENCH //p' "$RUNNER_TEMP/sigma-output" > sigma-bench.jsonl
+          test "$(wc -l < sigma-bench.jsonl)" -eq 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sigma-bench
+          path: sigma-bench.jsonl
+          if-no-files-found: error

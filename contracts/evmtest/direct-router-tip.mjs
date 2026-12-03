@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { setTimeout as delay } from 'node:timers/promises';
-import { AbiCoder, Interface, MaxUint256, keccak256, toQuantity } from 'ethers';
+import { AbiCoder, Interface, MaxUint256, keccak256, parseUnits, toQuantity } from 'ethers';
 
 const files = new URL('../../tests/data/bsc_ur_tip/', import.meta.url);
 const read = name => readFileSync(new URL(name, files));
@@ -19,16 +19,16 @@ const wordTypes = ['address', 'address', 'uint256'];
 
 // This is deliberately an independent encoder. Its hash must match the exact
 // bytes tested by Rust's recorded_buy_and_sale_replay_the_exact_verified_call_bytes.
-function tipped(tx, simulated, impossible) {
+function tipped(tx, simulated, impossible, previousFloor) {
   const [commands, original, deadline] = abi.decodeFunctionData('execute', tx.input);
   const inputs = [...original];
-  if (impossible) {
+  if (impossible || previousFloor !== undefined) {
     const [owner, token] = coder.decode(wordTypes, inputs.at(-1));
-    inputs[inputs.length - 1] = coder.encode(wordTypes, [owner, token, MaxUint256]);
+    inputs[inputs.length - 1] = coder.encode(wordTypes, [owner, token, previousFloor ?? MaxUint256]);
   }
   inputs.unshift(coder.encode(wordTypes, ['0x0000000000000000000000000000000000000000', simulated.payee, simulated.tip_wei]));
   const data = abi.encodeFunctionData('execute', ['0x05' + commands.slice(2), inputs, deadline]);
-  assert.equal(keccak256(data), simulated[impossible ? 'impossible_floor' : 'tip'].calldata_keccak);
+  if (previousFloor === undefined) assert.equal(keccak256(data), simulated[impossible ? 'impossible_floor' : 'tip'].calldata_keccak);
   return data;
 }
 
@@ -73,13 +73,17 @@ async function replay(name, captured, port) {
     assert.equal(keccak256(await rpc('eth_getCode',[tx.to,'latest'])),sample.router_runtime_hash);
     await rpc('anvil_impersonateAccount',[tx.from]);
     const initial = await balances();
+    const previousBuy = name === 'beldex-call.json' ? JSON.parse(read('beldex-buy-quantity.json')) : null;
+    if (previousBuy) assert.equal(previousBuy.tx,tx.hash);
     let ordinary;
-    for (const variant of ['bare','paid','reverted']) {
+    for (const variant of ['bare','paid','reverted', ...(previousBuy ? ['old-request-floor'] : [])]) {
       const before = await rpc('evm_snapshot');
       try {
         await rpc('evm_setNextBlockTimestamp',[childTime]);
         const bare = {from:tx.from,to:tx.to,data:tx.input,value:tx.value,nonce:captured.nonce,gas:'0x2dc6c0',gasPrice:'0x0'};
-        const paid = {...bare,data:tipped(tx,sample,variant === 'reverted'),value:toQuantity(BigInt(sample.tip_wei))};
+        const oldFloor = variant === 'old-request-floor' ? parseUnits(previousBuy.requested_qty,previousBuy.decimals) : undefined;
+        if (oldFloor !== undefined) assert(initial.out + ordinary.received < oldFloor);
+        const paid = {...bare,data:tipped(tx,sample,variant === 'reverted',oldFloor),value:toQuantity(BigInt(sample.tip_wei))};
         const receiptHash = await rpc('eth_sendTransaction',[variant === 'bare' ? bare : paid]);
         let receipt;
         for (let attempt = 0; attempt < 50 && !receipt; attempt++) {
@@ -87,7 +91,7 @@ async function replay(name, captured, port) {
           if (!receipt) await delay(100);
         }
         assert(receipt, 'local transaction was not mined: ' + receiptHash);
-        assert.equal(receipt.status, variant === 'reverted' ? '0x0' : '0x1');
+        assert.equal(receipt.status, ['reverted','old-request-floor'].includes(variant) ? '0x0' : '0x1');
         const after = await balances();
         assert.equal(after.recipient - initial.recipient,variant === 'paid' ? BigInt(sample.tip_wei) : 0n);
         const flow = {spent:initial.input-after.input,received:after.out-initial.out};

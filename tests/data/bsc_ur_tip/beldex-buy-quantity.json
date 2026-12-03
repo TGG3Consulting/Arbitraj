@@ -1,0 +1,9 @@
+{
+  "id": "20261203165413037BELDEX",
+  "source": "GET /api/deals",
+  "side": "Buy",
+  "requested_qty": "873.2",
+  "filled_qty": "873.290434185",
+  "tx": "0xc32a73fa327104b7aca30f667c6b75d87815dadef98593f4776a03686a3348c4",
+  "decimals": 9
+}

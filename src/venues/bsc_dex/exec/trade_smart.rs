@@ -109,6 +109,7 @@ pub async fn trade(
             .collect();
         // Решение 248 (кейс SMARS): откат продажи выхода «мало на выходе» — пере-замер (exec/ur_remeasure.rs).
         let mut note = None;
+        let mut measured_bound = None;
         if let Some(orig) = ur_remeasure::check(env, &req, &plan, &entries, at).await? {
             let exp: Vec<_> = prep
                 .paths
@@ -119,9 +120,10 @@ pub async fn trade(
             ur_remeasure::unit_mins(prep.steps.iter_mut().flatten());
             let (probe, at2) = build(q, &prep, wallet).await?;
             no_new_approvals(ctx, &probe)?;
-            let (fixed, line) =
+            let (fixed, line, bound) =
                 ur_remeasure::measure(env, &req, probe, &entries, at2, &exp, (old, decs.1), orig)
                     .await?;
+            measured_bound = Some(bound);
             plan = fixed;
             at = at2;
             note = Some(line);
@@ -140,7 +142,12 @@ pub async fn trade(
             note.clone(),
         );
         let min_out = plan.min_total();
-        let admission = super::swap_send::router_budget(ctx, &req, decs, prep.steps.iter().flatten());
+        let admission = super::swap_send::router_budget(ctx, &req, decs,
+            || super::swap_send::wallet_input(prep.steps.iter().flatten()),
+            || measured_bound.or_else(|| {
+                prep.paths.iter().try_fold(Decimal::ZERO, |sum, (path, _)| sum.checked_add(expected(path, req.side)))
+            }),
+        );
         let outgoing = send_swap(env, &slot, plan, guard, (&req, &sc), admission);
         let d = super::settlement_swap::with_parse(&sc, outgoing)
             .await

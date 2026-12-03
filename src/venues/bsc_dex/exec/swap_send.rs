@@ -189,10 +189,9 @@ pub(super) fn tipped_router_floor() -> Option<U256> {
     ROUTER_FLOOR.try_with(|v| *v).ok()
 }
 
-/// Keep the admitted output as a balance floor on the paying variant alone.
+/// Bind the paying variant to the original plan and preserve its encoded minimum.
 pub(super) struct RouterAdmission {
     budget: ProfitBudget,
-    minimum_received: U256,
 }
 
 impl RouterAdmission {
@@ -206,39 +205,58 @@ impl RouterAdmission {
         if parse.wallet.is_none() || request.deal_id.is_empty() {
             return None;
         }
-        Some((self.budget, plan.tip_output_floor(base, self.minimum_received)?))
+        Some((self.budget, plan.tip_output_floor(base, plan.min_total())?))
     }
 }
 
-/// Reprice a buy against the wallet input in the final plan after approvals.
-pub(super) fn router_budget<'a>(
+pub(super) fn wallet_input<'a>(steps: impl Iterator<Item = &'a super::chain::Step>) -> Option<U256> {
+    steps.filter(|step| step.from_wallet)
+        .try_fold(U256::ZERO, |sum, step| sum.checked_add(step.order.amount_in))
+}
+
+/// Evaluate the final prepared route (after approvals, re-quote, or measured output).
+/// The original swap minimum remains byte-identical on all channels.
+pub(super) fn router_budget(
     ctx: &Ctx,
     req: &TradeRequest,
     decimals: (u8, u8),
-    steps: impl Iterator<Item = &'a super::chain::Step>,
+    input: impl FnOnce() -> Option<U256>,
+    expected: impl FnOnce() -> Option<rust_decimal::Decimal>,
 ) -> Option<RouterAdmission> {
     use super::super::num;
-    use crate::core::types::Side;
-    let mut budget = crate::gateway::tip_budget::current()?;
+    let budget = crate::gateway::tip_budget::current()?;
     if super::super::node::chain_id::chain_id(ctx).ok()? != 56
         || ctx.text("venue.quote_asset").ok()? != crate::settings::evm_profiles::LEDGER_QUOTE
     { return None; }
-    let (output, precision) = match (req.side, budget.planned_gross?) {
-        (Side::Buy, Gross::Buy { .. }) => {
-            let input = steps.filter(|step| step.from_wallet)
-                .try_fold(U256::ZERO, |sum, step| sum.checked_add(step.order.amount_in))?;
-            if input.is_zero() { return None; }
-            budget = budget.after_buy(num::to_decimal(input, decimals.1)?)?;
-            (req.qty, decimals.0)
+    let expected = expected()?;
+    let paid = || num::to_decimal(input()?, decimals.1);
+    final_budget(budget, req.side, req.qty, paid, expected)
+        .map(|budget| RouterAdmission { budget })
+}
+
+fn final_budget(
+    mut budget: ProfitBudget,
+    side: crate::core::types::Side,
+    qty: rust_decimal::Decimal,
+    paid: impl FnOnce() -> Option<rust_decimal::Decimal>,
+    expected: rust_decimal::Decimal,
+) -> Option<ProfitBudget> {
+    use crate::core::types::Side;
+    use rust_decimal::Decimal;
+    if expected <= Decimal::ZERO { return None; }
+    match (side, budget.planned_gross?) {
+        (Side::Buy, Gross::Buy { .. }) if expected >= qty => {
+            let input = paid()?;
+            if input <= Decimal::ZERO { return None; }
+            budget = budget.after_buy(input)?;
         }
-        (Side::Sell, Gross::Sell { proceeds }) => (proceeds, decimals.1),
+        (Side::Sell, Gross::Sell { proceeds }) => {
+            let delta = expected.checked_sub(proceeds)?;
+            budget.profit_usdt = budget.profit_usdt.checked_add(delta)?;
+        }
         _ => return None,
-    };
-    let units = num::to_units(output, precision)?;
-    let floor = if num::to_decimal(units, precision)? < output {
-        units.checked_add(U256::from(1))?
-    } else { units };
-    (!floor.is_zero()).then_some(RouterAdmission { budget, minimum_received: floor })
+    }
+    (budget.profit_usdt > budget.min_usdt).then_some(budget)
 }
 
 /// Обмен после разрешений: база проверки баланса — баланс выходного токена кошелька, прочитанный прямо перед подписью
@@ -306,3 +324,7 @@ pub(super) fn rejection_state(
     }
     error
 }
+
+#[cfg(test)]
+#[path = "router_budget_tests.rs"]
+mod router_budget_tests;

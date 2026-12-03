@@ -18,7 +18,7 @@ source = pathlib.Path(__file__).resolve().parents[2]
 ex = root / "src/venues/bsc_dex/exec"
 fixtures = root / "tests/data/bsc_ur_tip"
 fixtures.mkdir(exist_ok=True)
-for name in ("swap-prestate.json.gz", "beldex-call.json", "mnsry-sell-call.json"):
+for name in ("swap-prestate.json.gz", "beldex-call.json", "mnsry-sell-call.json", "latency-inputs.json"):
     shutil.copyfile(source / "tests/data/bsc_ur_tip" / name, fixtures / name)
 captured = json.loads(gzip.decompress((fixtures / "swap-prestate.json.gz").read_bytes()))
 code = captured["code"]["475a0fac42fef6f5939a066498de529e7b79906eccfbb147ace899c8d21a898b"]
@@ -90,20 +90,31 @@ one('let nonces = Nonces::default();', '''let nonces = Nonces::default();
     let plan=plan::Plan::new(&ctx,(vec![],ur,key.address()),out,steps,floor-sample_base(),original.deadline).unwrap();
     assert_eq!(plan.data(sample_base()),bytes);''')
 one("side: Side::Sell,", "side: if buy {Side::Buy} else {Side::Sell},")
+one("    let plan=plan::Plan::new", """    let inputs:Vec<Value>=serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"),"/tests/data/bsc_ur_tip/latency-inputs.json"))).unwrap();
+    let input=inputs.iter().find(|x|x["hash"]==fixture["hash"]).unwrap();
+    let dec=|name:&str| input[name].as_str().unwrap().parse::<Decimal>().unwrap();
+    let wallet_input=U256::from_str_radix(input["walletInputUnits"].as_str().unwrap(),10).unwrap();
+    let expected_output=dec("expectedForTiming");
+    let asset_decimals=input["decimals"].as_u64().unwrap() as u8;
+    let plan=plan::Plan::new""")
+one("            qty: Decimal::ONE,", '            qty: dec("requestQty"),')
+one('("dex.gas_ticker", json!("BNB")),', '("dex.gas_ticker", json!("BNB")), ("venue.quote_asset",json!("USDT")),')
+one("            profit_usdt: Decimal::from(15),", '            profit_usdt: dec("entryForecast"),')
+one("            min_usdt: Decimal::ONE,", "            min_usdt: Decimal::new(1,2),")
+one("            planned_gross: None,", """            planned_gross: Some(if buy {
+                crate::gateway::tip_budget::Gross::Buy {cost:dec("initialGross"),min_pct:Decimal::ZERO}
+            } else { crate::gateway::tip_budget::Gross::Sell {proceeds:dec("initialGross")} }),""")
 one("executor: Some(executor),", "executor: None,")
 one("let start = Utc::now();", """let guard=env.inflows.swap(&ctx,out,&|_|{}).await.unwrap();
         let start = Utc::now();""")
 call = "swap_send::send_swap(&env,&slot,plan.clone(),guard)"
 if mode == "candidate":
-    # Expose an already-finalized admission to this test in its proper units.
-    with (ex / "swap_send.rs").open("a") as f:
-        f.write("""
-#[cfg(test)]
-pub(super) fn admitted_test_input(budget: ProfitBudget, minimum_received: U256) -> RouterAdmission {
-    RouterAdmission {budget,minimum_received}
-}
-""")
-    call = "swap_send::send_swap(&env,&slot,plan.clone(),guard,(&req,&parse),paid.then(||swap_send::admitted_test_input(budget,floor-sample_base())))"
+    call = """async {
+        let final_budget=swap_send::router_budget(&ctx,&req,(asset_decimals,18),
+            || Some(wallet_input), || Some(expected_output));
+        assert_eq!(final_budget.is_some(),paid);
+        swap_send::send_swap(&env,&slot,plan.clone(),guard,(&req,&parse),final_budget).await
+    }"""
 span("                let send = txs::send(", "                (res, send::MEASURE_POSTS",
      f"                let res = tip_budget::scope(paid.then_some(budget),{call}).await;\n")
 one('"eth_chainId"\n                    | "eth_blockNumber"', '"eth_call" | "eth_chainId"\n                    | "eth_blockNumber"')

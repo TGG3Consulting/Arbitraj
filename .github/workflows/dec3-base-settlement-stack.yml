@@ -45,14 +45,16 @@ jobs:
         run: |
           mkdir -p ../results
           status=0
-          for mib in 2 16; do
+          for callback in trade settlement direct; do
+           for mib in 2 16; do
             log="$RUNNER_TEMP/replay-$mib.txt"
             result=0
-            RUST_MIN_STACK=16777216 ARB_WORKER_MIB=$mib "$REPLAY_BIN" venues::bsc_dex::dec3_settlement_stack::base_settlement_callback --exact --nocapture >"$log" 2>&1 || result=$?
+            ARB_CALLBACK=$callback RUST_MIN_STACK=16777216 ARB_WORKER_MIB=$mib "$REPLAY_BIN" venues::bsc_dex::dec3_settlement_stack::base_settlement_callback --exact --nocapture >"$log" 2>&1 || result=$?
             if ! grep -q '^probe_worker=' "$log" || ! grep -q '1 passed;' "$log"; then status=1; fi
-            grep -E 'probe_worker=|callback_return=|test result:|stack overflow|panicked at|fatal runtime error' "$log" | head -12 > "../results/worker-$mib.txt" || true
-            echo "exit_code=$result" >> "../results/worker-$mib.txt"
+            grep -E 'probe_worker=|callback_return=|test result:|stack overflow|panicked at|fatal runtime error' "$log" | head -12 > "../results/worker-$callback-$mib.txt" || true
+            echo "exit_code=$result" >> "../results/worker-$callback-$mib.txt"
             if [ "$result" != 0 ]; then status=1; fi
+          done
           done
           exit "$status"
       - uses: actions/upload-artifact@v4

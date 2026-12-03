@@ -2,6 +2,7 @@ name: December 3 archived swap worker stack
 on:
   push:
     branches: [codex/diagnose-dec3-stack]
+    paths: ["tools/ci/dec3_stack_probe.py", ".github/workflows/dec3-archived-stack.yml"]
 permissions:
   contents: read
 jobs:

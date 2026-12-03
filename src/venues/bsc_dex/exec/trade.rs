@@ -75,15 +75,12 @@ pub async fn trade(
             })
         })
         .cloned();
+    // The same route future is polled in its current task, with the Oasis context when needed.
+    let trade = Box::pin(run(q, env, nonces, req));
     let result = if let Some(route) = oasis_route {
-        Box::pin(super::oasis_direct::scope(
-            q,
-            &route,
-            run(q, env, nonces, req),
-        ))
-        .await
+        super::oasis_direct::scope(q, &route, trade).await
     } else {
-        run(q, env, nonces, req).await
+        trade.await
     };
     result::by(result, who).map_err(|e| super::swap_ctx::who(e, who))
 }

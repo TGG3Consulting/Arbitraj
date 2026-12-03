@@ -124,8 +124,31 @@ fn publish(heads: &crate::venues::bsc_dex::node::heads::Heads, number: u64) {
     heads.observe(number);
 }
 
+#[cfg(debug_assertions)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn final_admission_to_channel_post() {
+    replay_archived_swap().await;
+}
+
+#[cfg(not(debug_assertions))]
+#[test]
+fn final_admission_to_channel_post() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .worker_threads(4)
+        .thread_name("swap-replay")
+        .thread_stack_size(2 * 1024 * 1024)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        tokio::spawn(async {
+            assert_eq!(std::thread::current().name(), Some("swap-replay"));
+            replay_archived_swap().await;
+        }).await.unwrap();
+    });
+}
+
+async fn replay_archived_swap() {
     let (ctx, ready, witnesses) = setup().await;
     let (executor, data) = recorded_call();
     let test_key = "4646464646464646464646464646464646464646464646464646464646464646";
@@ -281,7 +304,7 @@ async fn final_admission_to_channel_post() {
                 let send = txs::send(&env, &slot, executor, data.clone(), U256::ZERO, true, None);
                 let res = tip_budget::scope(
                     paid.then_some(budget),
-                    tip_variants::with_trade(&req, &parse, Box::pin(send)),
+                    tip_variants::with_trade(&req, &parse, send),
                 )
                 .await;
                 (res, send::MEASURE_POSTS.with(|m| m.lock().unwrap().clone()))

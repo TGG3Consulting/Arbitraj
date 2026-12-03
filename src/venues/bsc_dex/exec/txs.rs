@@ -128,7 +128,8 @@ pub async fn send_tipped(
     cap: Option<U256>,
     fees: (Option<u128>, Option<&Map<String, Value>>),
 ) -> GatewayResult<Done> {
-    send_with_gas(env, slot, call, with_tip, keep, GasSource::Node(cap), fees).await
+    // Keep the transport state machine out of every caller that wraps a swap in a task-local scope.
+    Box::pin(send_with_gas(env, slot, call, with_tip, keep, GasSource::Node(cap), fees)).await
 }
 
 use super::super::tokenlon::private_node::Measurement;
@@ -145,7 +146,7 @@ pub(in crate::venues::bsc_dex) async fn send_tokenlon(
     keep: SwapGuard,
     measured: &Measurement,
 ) -> GatewayResult<Done> {
-    send_with_gas(
+    Box::pin(send_with_gas(
         env,
         slot,
         call,
@@ -153,7 +154,7 @@ pub(in crate::venues::bsc_dex) async fn send_tokenlon(
         Some(keep),
         GasSource::Tokenlon(measured),
         (None, None),
-    )
+    ))
     .await
 }
 
@@ -372,7 +373,8 @@ async fn send_with_gas(
             .await;
         });
     }
-    let outgoing = async {
+    // Both claim.transport and Solidly can wrap this same dispatch. Move only its handle.
+    let outgoing = Box::pin(async {
         if let (Some(plan), Some(manifest)) = (&plan, family.as_ref()) {
             return plan
                 .dispatch(
@@ -411,7 +413,7 @@ async fn send_with_gas(
                 }),
             )
         })
-    };
+    });
     let outgoing = async move {
         match claim.filter(|_| has_family) {
             Some(claim) => claim.transport(outgoing).await,

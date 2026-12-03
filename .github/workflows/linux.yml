@@ -27,7 +27,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo --config "$ROOT_LINES" build --release --locked --target "$TARGET"
       - name: Check DEX callbacks on a 2 MiB Linux worker stack
-        run: cargo --config "$ROOT_LINES" test --release --locked --target "$TARGET" --lib venue_stack_tests
+        run: |
+          cargo --config "$ROOT_LINES" test --release --locked --target "$TARGET" --lib venue_stack_tests
+          cargo --config "$ROOT_LINES" test --release --locked --target "$TARGET" --lib venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post -- --exact
       - name: Resolve a real Decimal overflow from a stripped musl test binary to its exact inline source line
         run: |
           set -euo pipefail

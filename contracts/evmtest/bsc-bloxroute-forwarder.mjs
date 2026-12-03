@@ -81,5 +81,25 @@ const result={chainId:56,compiler:solc08.version(),factory:proxy,factoryCodeHash
   address:forward,creationCode:init,runtimeHash:keccak256('0x'+f.runtime),verifiedRoutes:routers.map(r=>r[0]),
   beneficiary:provider.address,paidWei:amount.toString(),maxForwardedGas:forwarded.reduce((a,b)=>a>b?a:b).toString()};
 assert.deepEqual(result,JSON.parse(load('bloxroute-forwarder.json')),'pinned creation code, address, runtime and gas must match');
+// Recorded BSC eth_simulateV1 runs use the original trade at its historical state.
+const historical=JSON.parse(load('bloxroute-simulation.json'));
+assert.deepEqual(historical.stateOverride,{address:forward,runtimeHash:result.runtimeHash});
+for(const row of historical.cases){
+  const base=JSON.parse(load(row.source));
+  const [cmd,inputs,deadline]=routerAbi.decodeFunctionData('execute',base.input);
+  const value=BigInt(row.tipped.valueWei);
+  const pay=AbiCoder.defaultAbiCoder().encode(['address','address','uint256'],[zero,forward,value]);
+  const bytes=routerAbi.encodeFunctionData('execute',['0x05'+cmd.slice(2),[pay,...inputs],deadline]);
+  assert.equal(keccak256(bytes),row.tipped.calldataKeccak);
+  assert.equal(row.bare.status,'0x1');
+  assert.equal(row.tipped.status,'0x1');
+  assert.equal(row.impossibleMinimum.status,'0x0');
+  assert.equal(row.impossibleMinimum.forwarderEvents.length,0);
+  assert.equal(row.tipped.forwarderEvents.length,1);
+  const event=logsAbi.parseLog(row.tipped.forwarderEvents[0]);
+  assert.equal(event.args.recipient.toLowerCase(),provider.address.toLowerCase());
+  assert.equal(event.args.amountWei,value);
+  assert(row.tipped.gasUsed-row.bare.gasUsed<=190_000);
+}
 if(process.env.BLOX_FORWARDER_ARTIFACT)writeFileSync(process.env.BLOX_FORWARDER_ARTIFACT,JSON.stringify(result,null,2));
 console.log(JSON.stringify({...result,creationCode:undefined}));

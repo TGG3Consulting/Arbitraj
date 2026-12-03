@@ -11,10 +11,14 @@ enum RouteFormat {
 }
 
 impl RouteFormat {
-    fn legacy(&self) -> bool { matches!(self, Self::Legacy) }
+    fn legacy(&self) -> bool {
+        matches!(self, Self::Legacy)
+    }
 }
 
-fn executable_default() -> bool { true }
+fn executable_default() -> bool {
+    true
+}
 
 /// Без промежуточного JSON: при записи доли и пояснение заимствуются, при чтении переходят в маршрут.
 #[derive(Serialize, Deserialize)]
@@ -37,13 +41,20 @@ impl Serialize for DexRoute {
         // Общие режимы раньше разделяли исполнителей по пояснению. Пометка защищает
         // новый обычный билет при повторном чтении даже после изменения текста карточки.
         let route_format = match self.mode {
-            Rfq(_) | RfqIndicative | Orderbook(_) | OrderbookIndicative | Relay(_) | RelayIndicative => RouteFormat::Typed,
+            Rfq(_) | RfqIndicative | Orderbook(_) | OrderbookIndicative | Relay(_)
+            | RelayIndicative => RouteFormat::Typed,
             _ => RouteFormat::Legacy,
         };
         Fields {
-            mode: self.mode, legs: &self.legs, block: self.block, gas_units: self.gas_units,
-            executable: self.executable, exec_note: &self.exec_note, route_format,
-        }.serialize(serializer)
+            mode: self.mode,
+            legs: &self.legs,
+            block: self.block,
+            gas_units: self.gas_units,
+            executable: self.executable,
+            exec_note: &self.exec_note,
+            route_format,
+        }
+        .serialize(serializer)
     }
 }
 
@@ -51,8 +62,12 @@ impl<'de> Deserialize<'de> for DexRoute {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let row = Fields::<Vec<super::RouteLeg>, Option<String>>::deserialize(deserializer)?;
         let mut route = DexRoute {
-            mode: row.mode, legs: row.legs, block: row.block, gas_units: row.gas_units,
-            executable: row.executable, exec_note: row.exec_note,
+            mode: row.mode,
+            legs: row.legs,
+            block: row.block,
+            gas_units: row.gas_units,
+            executable: row.executable,
+            exec_note: row.exec_note,
         };
         if row.route_format.legacy() && route.legs.is_empty() {
             use RouteMode::*;
@@ -67,11 +82,18 @@ impl<'de> Deserialize<'de> for DexRoute {
             };
         }
         match route.mode {
-            RouteMode::ZeroEx(_) if !route.legs.is_empty() || !route.executable => Err(serde::de::Error::custom("0x требует исполнимой заявки")),
-            RouteMode::Raindex(ticket) | RouteMode::RaindexSettlement(ticket) | RouteMode::NativeRfqSettlement(ticket) | RouteMode::PancakeX(ticket)
+            RouteMode::ZeroEx(_) if !route.legs.is_empty() || !route.executable => {
+                Err(serde::de::Error::custom("0x требует исполнимой заявки"))
+            }
+            RouteMode::Raindex(ticket)
+            | RouteMode::RaindexSettlement(ticket)
+            | RouteMode::NativeRfqSettlement(ticket)
+            | RouteMode::PancakeX(ticket)
                 if !route.legs.is_empty() || route.executable != ticket.is_some() =>
             {
-                Err(serde::de::Error::custom("Режим билета не соответствует долям или исполнимости маршрута"))
+                Err(serde::de::Error::custom(
+                    "Режим билета не соответствует долям или исполнимости маршрута",
+                ))
             }
             _ => Ok(route),
         }

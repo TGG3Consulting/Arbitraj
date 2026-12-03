@@ -252,7 +252,15 @@ async fn run(
         let acc = super::dex_account::of_direction(deps, &d).await?;
         ts.mark(at, || "кошелёк DEX по маппингу".into());
         let at = ts.at();
-        let plan = super::precheck::run_for_order(core, &d, on, fast, acc.as_ref(), Some(&mut tip_sell_band)).await?;
+        let plan = super::precheck::run_for_order(
+            core,
+            &d,
+            on,
+            fast,
+            acc.as_ref(),
+            Some(&mut tip_sell_band),
+        )
+        .await?;
         ts.mark(at, || "предпроверка".into());
         // Решение 398: интервал опроса статуса вывода (A) и зачисления (B) — до покупки: не задан — ни одного ордера
         // (раньше вывод вставал после покупки, позже — отказ вывода и продажа на A).
@@ -534,7 +542,13 @@ async fn run(
         let at = ts.at();
         // Будущее ордера — в куче (как в precheck.rs: обёртки замера не копируют его на стек).
         let budget = super::tip_budget::admitted(
-            core, &d.buy_on, &d, plan.invested, plan.profit_usd, plan.buy_quote.at, Some((Side::Buy, plan.invested)),
+            core,
+            &d.buy_on,
+            &d,
+            plan.invested,
+            plan.profit_usd,
+            plan.buy_quote.at,
+            Some((Side::Buy, plan.invested)),
         );
         let trade = super::trade_ops::trade(
             core,
@@ -550,11 +564,20 @@ async fn run(
             Some(plan.order_cap(cap)),
             Some(&mut gas),
         );
-        let evidence = budget.map(|_| (core.clone(), plan.clone(), frozen.as_ref().and_then(|f| f.as_ref().ok()).cloned(), tip_sell_band.clone()));
+        let evidence = budget.map(|_| {
+            (
+                core.clone(),
+                plan.clone(),
+                frozen.as_ref().and_then(|f| f.as_ref().ok()).cloned(),
+                tip_sell_band.clone(),
+            )
+        });
         let trade = crate::gateway::tip_budget::scope(budget, trade);
         let (bought, order) = super::step_timing::measure_if(
-            on, Box::pin(super::tip_reprice::scope(evidence, Box::pin(trade))),
-        ).await;
+            on,
+            Box::pin(super::tip_reprice::scope(evidence, Box::pin(trade))),
+        )
+        .await;
         ts.mark(at, || format!("ордер покупки {}", d.buy_on.0));
         let e = match bought {
             Err(e) if tries < replans && super::buy_replan::replannable(&e) => e,

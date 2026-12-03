@@ -113,7 +113,8 @@ async fn new_network_gets_sigma_from_signal_prices() {
     assert_eq!(sigma, series);
 
     // The mixed-currency cycle has its own monetary model. Its archived diagnostic holds only volatility.
-    let input = crate::core::reserve_check::capture(&core, &s, &d, sigma, Decimal::from(2), Decimal::ONE);
+    let input =
+        crate::core::reserve_check::capture(&core, &s, &d, sigma, Decimal::from(2), Decimal::ONE);
     let frozen = input.calculate();
     let mixed = crate::core::reserve_check::Pending::unpriced(&input).calculate();
     assert_eq!(mixed.sigma_plan, sigma);

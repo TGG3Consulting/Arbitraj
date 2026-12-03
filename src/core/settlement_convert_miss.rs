@@ -9,10 +9,12 @@
 //!   minNotional — dust::is_dust). Решение арбитра (вопрос 6): USDT за исполненную часть уже записаны в сделку, в
 //!   «Ручное управление» уходит только остаток USDC. Остаток-пыль (округление до шага) — как раньше, баланс счёта.
 //!
-//! Отметка MARK в плане сделки хранит остаток USDC, лимит, оценку остатка в USDT (для итога дня — daily_value.rs) и
-//! номера попыток «Конвертировать по рынку» (settlement_convert_manual.rs). Кнопки — settlement_convert_record.rs.
-//! Кто вызывает: settlement_cycle.rs (returned, mark, clear), settlement_run.rs (halt_if_marked), daily_value.rs (marked),
-//! manual_feed.rs (marked), settlement_convert_manual.rs.
+//! Отметка MARK в плане сделки хранит остаток USDC, лимит и оценку остатка в USDT.
+//! Решение 03.12.2026 (шаг 4, часть 1): «Ручное управление» конверсии (кнопки «Сконвертировано вручную», «Оставить как
+//! USDC», «Конвертировать по рынку», своя запись экрана, оценка в итоге дня) удалено. Этот файл — часть исполнения
+//! круга (settlement_cycle.rs, settlement_run.rs) и удаляется вместе с ним (шаг 4, часть 2); до тех пор остановленная
+//! сделка с отметкой — обычная остановленная сделка экрана «Ручное управление».
+//! Кто вызывает: settlement_cycle.rs (returned, mark, clear), settlement_run.rs (halt_if_marked).
 //! От чего зависит: settlement_path.rs (get, Progress), settlement_cash.rs (price_miss), dust.rs, ledger_rate.rs,
 //! settlement_close.rs (coin_rest), ledger.rs (finish).
 //! Настройки: нет своих.
@@ -43,7 +45,7 @@ pub struct Miss {
     /// Оценка остатка в USDT по ledger_rate на момент остановки (None — курса не было).
     #[serde(default)]
     pub value: Option<Decimal>,
-    /// Номер последней начатой попытки «Конвертировать по рынку» (0 — не было).
+    /// Номер последней начатой попытки «Конвертировать по рынку» (кнопка удалена 03.12.2026; поле — для старых записей).
     #[serde(default)]
     pub market_n: u32,
     /// Номер последней учтённой попытки (её итог уже в сделке).
@@ -264,7 +266,7 @@ pub(super) async fn halt_if_marked(core: &Core, deal: &mut Deal) -> bool {
         "без повторов"
     };
     let why = format!(
-        "конверсия {} → {} не завершена ({}) — {stop}; решает человек (Ручное управление): «Сконвертировано вручную», «Оставить как USDC» или «Конвертировать по рынку»",
+        "конверсия {} → {} не завершена ({}) — {stop}; решает человек (Ручное управление, остановленная сделка)",
         m.symbol, m.quote, m.why
     );
     super::ledger::finish(core, deal, Step::Halted, &why).await;

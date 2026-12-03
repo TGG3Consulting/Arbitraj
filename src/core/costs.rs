@@ -150,8 +150,7 @@ pub(super) async fn evaluate_observed<S: Source>(
     let profit = proceeds - invested - costs_usdt;
     // Решение 358 (только журнал): запас и прибыль по σ на горизонте T рядом с прежними; решение — по прежним.
     // Здесь фиксируются только денежные входы фонового расчёта.
-    let sigma_check =
-        super::reserve_check::prepare(cx, &costs, proceeds, &qa, &qb, profit, &rates);
+    let sigma_check = super::reserve_check::prepare(cx, &costs, proceeds, &qa, &qb, profit, &rates);
     Ok(Calc {
         direction: d.clone(),
         units_b_per_a: cx.units_b_per_a,

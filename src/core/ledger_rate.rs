@@ -12,7 +12,7 @@
 //!
 //! Кто вызывает: core/trade_ops.rs, core/manual_price.rs, core/sale_preview.rs, core/relay_value.rs, core/relay.rs,
 //! core/proceeds_ledger.rs (выручка сделки), core/cycle_ledger.rs (цикл DEX ↔ DEX), core/remeasure.rs (of_at),
-//! core/usdt_return_circle.rs (возврат путём круга).
+//! core/usdt_return_circle_cost.rs (затраты круга в оценке перегона).
 //! От чего зависит: settlement_market.rs (Market, ticker), settlement_quotes.rs (sell_within), daily_venue.rs, engine.rs.
 //! Настройки: свои нет (venue.quote_asset, dex.settlement_contract — читают Market и ticker).
 

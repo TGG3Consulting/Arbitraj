@@ -44,30 +44,6 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/balances", get(balances::list))
         .route("/api/balances/{id}", get(balances::venue))
         .route("/api/venues/kinds", get(venues::kinds))
-        .route(
-            "/api/venues/{id}/base-usdc-conversion",
-            get(super::settlement::quote),
-        )
-        .route(
-            "/api/venues/{id}/base-usdc-order",
-            get(super::settlement::order),
-        )
-        .route(
-            "/api/deals/{id}/base-settlement",
-            get(super::settlement::paths),
-        )
-        .route(
-            "/api/venues/{id}/base-usdc-circle",
-            get(super::settlement::circle),
-        )
-        .route(
-            "/api/venues/{id}/settlement/{dex}/conversion",
-            get(super::settlement::market_quote),
-        )
-        .route(
-            "/api/deals/{id}/settlement-intents",
-            get(super::settlement::intents),
-        )
         .route("/api/venues/{id}/dex-families", get(dex::families))
         .route("/api/venues/{id}/pool-directory", get(dex::directory))
         .route("/api/venues/{id}/dex-cycles", get(dex::cycles))
@@ -87,10 +63,22 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
             "/api/venues/{id}/pool-cond-stat/reset",
             post(pool_cond_stat::reset),
         )
-        .route("/api/venues/{id}/dexalot/check-key", post(dex::dexalot_check_key))
-        .route("/api/venues/{id}/sources/{source}/quote", post(dex::source_quote))
-        .route("/api/wallets/{wallet}/tokenlon/{venue}/quote", post(dex::tokenlon_quote))
-        .route("/api/venues/{id}/{source}/quote", post(dex::legacy_source_quote))
+        .route(
+            "/api/venues/{id}/dexalot/check-key",
+            post(dex::dexalot_check_key),
+        )
+        .route(
+            "/api/venues/{id}/sources/{source}/quote",
+            post(dex::source_quote),
+        )
+        .route(
+            "/api/wallets/{wallet}/tokenlon/{venue}/quote",
+            post(dex::tokenlon_quote),
+        )
+        .route(
+            "/api/venues/{id}/{source}/quote",
+            post(dex::legacy_source_quote),
+        )
         .route("/api/dex/dry-swap", post(dex_dry::dry_swap))
         .route("/api/dex/dry-cycle", post(dex_dry::dry_cycle))
         .route("/api/venues/{id}/executor/quote", get(dex_executor::quote))

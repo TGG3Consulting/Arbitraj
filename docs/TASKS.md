@@ -10,6 +10,8 @@
 
 Сторож REST проверяется при зависшем соседнем запросе, смене подписки и исключении инструмента из Bitget Classic.
 
+**Удаление денежного круга, шаг 4 (решение владельца 03.12.2026).** Часть 1 сделана (ветка claude/step4-part1): экран и API конверсии, «Ручное управление» конверсии (settlement_convert_{manual,record,check,part}, settlement_part_checkpoint, кнопки conv_man / keep_usdc / conv_mkt), возврат выручки путём круга (usdt_return_circle.rs). Часть 2 (после полного цикла) — путь сигнала и исполнения: settlement_market::mixed, settlement_limits::ctx, proceeds_ledger, ledger_rate, cycle_ledger, fills.rs, relay_cost (usdt_return_circle_cost.rs), settlement_intent::before_send, quote_stage::settlement, executor, settlement_path::resume, plan.settlement_cycle, settlement_convert_miss.rs (вызывают settlement_cycle.rs и settlement_run.rs), индекс cex_funds_held_deals; бронь cash_order / cex_funds — остаётся (решение владельца). Открыто владельцу: 123 строки core_state kind='settlement_action' на сервере — данные не удалялись; число строк kind='settlement_manual_part' на сервере не проверено (их больше никто не читает).
+
 Причина 429 у индексатора проверяется на форматах CoinGecko, GeckoTerminal и общем HTTP-ответе.
 
 Живой список: что предложено, что ждёт решения Тиграна, что сделано. Обновляется с каждым коммитом (CLAUDE.md).

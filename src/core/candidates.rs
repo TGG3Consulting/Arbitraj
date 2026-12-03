@@ -326,7 +326,8 @@ async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
                 data: super::cand_signal_note::data(best.as_ref(), &sig),
             };
             let deps = &core.inner.deps;
-            let noted = core.inner
+            let noted = core
+                .inner
                 .last_reject
                 .note(&deps.journal, &reject_key(d), note, flush_every(core))
                 .await;

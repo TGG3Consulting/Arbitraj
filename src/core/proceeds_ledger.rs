@@ -9,7 +9,7 @@
 //! курс ещё раз, нет — сделка не закрывается итогом вслепую (ledger.rs → Halted с причиной).
 //! Площадка в единице учёта (BSC) или монета площадки не задана — как раньше: proceeds += сумма, cash_parts пуст.
 //! Кто вызывает: fills.rs (trade), manual_halted.rs (sold_manually), ledger.rs (finish_paused), usdt_return_deal.rs,
-//! usdt_return_split.rs, usdt_return_circle.rs.
+//! usdt_return_split.rs.
 //! От чего зависит: ledger_rate.rs, settlement_market.rs (ticker), deal.rs.
 //! Настройки: venue.quote_asset (только чтение).
 

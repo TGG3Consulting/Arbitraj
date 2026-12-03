@@ -371,7 +371,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             }
             Ok((v, p)) => {
                 // Решение арбитра 29.11.2026: возврат выручки с цели в другой монете (base_dex — USDC) — путём денежного
-                // круга, его затраты в оценке цели; путь не собирается — цель не годится (usdt_return_circle.rs).
+                // круга, его затраты в оценке цели; путь не собирается — цель не годится (usdt_return_circle_cost.rs).
                 let back = super::usdt_return_circle_cost::relay_cost(
                     core,
                     &deal,

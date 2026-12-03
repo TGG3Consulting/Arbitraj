@@ -82,7 +82,7 @@ async fn confirmed_matching_bare_is_recoverable_after_restart_before_root_commit
     let restored = Nonces::default();
     restored.restore(&ctx).await;
     let queue = restored.queue_ref();
-    assert!(matches!(recover(&ctx,&queue,tx.from,nonce,intent.anchor).await.unwrap(),Recovery::Waiting));
+    assert!(matches!(recover(&ctx,&queue,tx.from,nonce,intent.anchor).await.unwrap(),Recovery::Foreign(_)));
     assert!(matches!(queue.state(), WalletQueueState::Halted {hash:Some(h),..} if h==intent.anchor));
     assert!(tip_variants::load(&ctx,tx.hash).await.unwrap().is_none());
     bad.store(false, Ordering::Relaxed);

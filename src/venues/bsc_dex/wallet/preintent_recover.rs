@@ -40,6 +40,7 @@ fn included_at(r: &receipt::Receipt, tx: &Transaction, block: B256, height: U64,
 pub(super) enum Recovery {
     Ordinary,
     Waiting,
+    Foreign(B256),
     Adopted(Manifest),
 }
 
@@ -62,11 +63,14 @@ pub(super) async fn recover(
     let block = rpc::call::<Option<Block>>(ctx, "eth_getBlockByNumber", json!([format!("{height:#x}"), true])).await?;
     let Some(block) = block.filter(|b| b.number.to::<u64>() == height) else { return Ok(Recovery::Waiting); };
     let Some((index, tx)) = block.transactions.iter().enumerate().find(|(_, tx)| {
-        tx.matches(wallet, nonce, intent.to, intent.value, intent.input_hash)
+        tx.from == wallet && tx.nonce == U64::from(nonce)
     }) else { return Ok(Recovery::Waiting); };
     let Some(included) = receipt::read(ctx, tx.hash).await? else { return Ok(Recovery::Waiting); };
     if !included_at(&included, tx, block.hash, block.number, index) { return Ok(Recovery::Waiting); }
     canonical_receipt::verify(ctx, tx.hash, &included).await?;
+    if !tx.matches(wallet, nonce, intent.to, intent.value, intent.input_hash) {
+        return Ok(Recovery::Foreign(tx.hash));
+    }
     let _guard = queue.locked().await;
     if !matches!(queue.state(), crate::core::types::WalletQueueState::Halted { nonce: Some(n), hash: Some(h), .. } if n == nonce && h == anchor) {
         return Ok(Recovery::Waiting);

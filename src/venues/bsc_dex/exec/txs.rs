@@ -307,7 +307,7 @@ async fn send_with_gas(
         None
     };
     let commitment = if preclaimed {
-        super::direct_claim::confirm(ctx,from,nonce,match to {TxKind::Call(a)=>Some(a),TxKind::Create=>None},value,&data).await?
+        super::direct_claim::confirm(ctx,from,nonce,match to {TxKind::Call(a)=>Some(a),TxKind::Create=>None},value,&data,fixed.is_some()).await?
     } else { None };
     let promotion=commitment.map(|i|super::direct_claim::promote(ctx,i,signed.hash,
         plan.as_ref().map(|p|p.inline_snapshot())));

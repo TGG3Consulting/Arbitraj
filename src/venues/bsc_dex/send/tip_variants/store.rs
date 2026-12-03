@@ -241,6 +241,9 @@ pub(super) fn claim_in(
             .checked_add(1)
             .ok_or(rusqlite::Error::InvalidQuery)?;
     }
+    if body(tx, super::preintent::KIND, owner)?.is_some() {
+        return Ok(Claim::Other(format!("precommitted direct swap {owner}")));
+    }
     if let Some(prior) = body(tx, OWNER, owner)? {
         return Ok(Claim::Other(prior));
     }

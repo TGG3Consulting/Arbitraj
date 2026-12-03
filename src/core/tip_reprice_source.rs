@@ -42,15 +42,19 @@ impl Exit<'_> {
     }
 }
 
+fn group_quote(total: Quote, ahead: Option<&Quote>, qty: Decimal) -> Quote {
+    match ahead {
+        Some(a) => super::ride_quote::marginal(&total, a, qty, a.qty),
+        None => total,
+    }
+}
+
 impl Source for Exit<'_> {
     async fn quote(&self, d: &Direction, sell: bool, qty: Decimal) -> Result<Quote, Fail> {
         if !sell { return Err(Fail::Stop("exit source only quotes a sale".into())); }
         let quote = self.book.quote(self.total(qty)?).await
             .map_err(|e| super::costs_quote::classify(&d.sell_on.0, &e))?;
-        let quote = match &self.ahead {
-            Some(a) => super::ride_quote::marginal(&quote, a, qty, a.qty),
-            None => quote,
-        };
+        let quote = group_quote(quote, self.ahead.as_ref(), qty);
         Ok(super::venue_ticker::quote_back(self.core, &d.asset, &d.sell_on, quote))
     }
 
@@ -72,5 +76,36 @@ impl Source for Exit<'_> {
 
     async fn rates(&self, cx: &DirCtx, coin: &str, price: Decimal, costs: &[Cost]) -> Result<Rates, Fail> {
         self.plan.rates(cx, coin, price, costs)
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{core::types::{Asset, OrderBook, VenueId, PriceLevel}, gateway::frozen::{BookFee, FrozenBook}};
+    use serde_json::Value;
+
+    #[test]
+    fn another_group_order_ahead_uses_its_real_levels_and_leaves_only_marginal_fees() {
+        let v: Value = serde_json::from_str(include_str!("../../tests/data/bsc_ur_tip/beldex-admission.json")).unwrap();
+        let bids = v["bids"].as_array().unwrap().iter().map(|level| PriceLevel {
+            price: level[0].as_str().unwrap().parse().unwrap(), qty: level[1].as_str().unwrap().parse().unwrap(),
+        }).collect();
+        let received_at = chrono::DateTime::from_timestamp_nanos(v["book_received_ns"].as_i64().unwrap());
+        let asset = Asset { chain: None, contract: None, ticker: "BELDEX".into() };
+        let venue = VenueId("bingx".into());
+        let book = FrozenBook {
+            book: OrderBook { venue: venue.clone(), asset: asset.clone(), bids, asks: vec![], exchange_time: None, received_at },
+            venue, asset, side: Side::Sell, taken_at: received_at,
+            fee: BookFee::in_received(Decimal::new(1, 3), Side::Sell, "BELDEX", "USDT"),
+        };
+        let qty = Decimal::from(873);
+        let off = book.price(Decimal::new(2887, 1));
+        let group = group_quote(book.price(qty + off.qty), Some(&off), qty);
+        let single = group_quote(book.price(qty), None, qty);
+        assert_eq!((group.avg_price * qty).round_dp(6), "60.205772".parse().unwrap());
+        assert_eq!((single.avg_price * qty).round_dp(6), "60.500216".parse().unwrap());
+        assert_eq!(group.costs[0].amount, "0.060205772".parse().unwrap());
     }
 }

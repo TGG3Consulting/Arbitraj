@@ -74,7 +74,7 @@ async fn reprice(core: &Core, plan: &Calc, frozen: Option<Frozen>, band: Option<
     let sale = Box::pin(super::costs_exit::calculate(cx, &source, expected, buy_avg, vec![], None)).await.ok()?;
     // Respect the IOC price band read by this order's precheck. Its observed
     // bounds may be reused only on the very book used to admit that order.
-    if pair.price_band.is_some() {
+    if pair.price_band.is_some() || band.is_some() {
         let worst = |qty| crate::gateway::frozen::deepest(book, Side::Sell, qty);
         let target_price = worst(sale.sell_qty.checked_add(offset)?)?;
         let old_price = || offset.is_zero().then(|| worst(plan.sell_qty)).flatten();

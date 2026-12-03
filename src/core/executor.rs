@@ -528,6 +528,9 @@ async fn run(
     let mut tries = 0u64;
     let mut stop: Option<String> = None;
     let (bought, order) = loop {
+        if let Some(diagnostic) = &plan.sigma_check {
+            diagnostic.enqueue(core, plan.at, &deal.id, tries);
+        }
         let at = ts.at();
         // Будущее ордера — в куче (как в precheck.rs: обёртки замера не копируют его на стек).
         let budget = super::tip_budget::admitted(

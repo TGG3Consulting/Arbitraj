@@ -130,7 +130,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0]
+        rep: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -181,7 +182,12 @@ jobs:
             jobs="-j 2"
           fi
           cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}
-          cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}
+          set +e
+          timeout -k 30 1200 cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }} 2>&1 | tee $RUNNER_TEMP/t.log | grep -E --line-buffered 'Running|running for over|FAILED|panicked|test result'
+          echo "=== exit ${PIPESTATUS[0]}"
+          grep -E 'running for over' $RUNNER_TEMP/t.log
+          ps -eo pid,etime,args | grep -E 'deps/' | grep -v grep
+          exit 1
       - if: ${{ !cancelled() && matrix.shard == 0 }}
         uses: actions/upload-artifact@v4
         with:

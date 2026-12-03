@@ -9,6 +9,7 @@ on:
       - 'src/venues/bsc_dex/exec/**'
       - 'src/venues/bsc_dex/send/**'
       - 'src/core/tip_reprice*'
+      - 'src/core/reserve_check.rs'
       - 'tests/data/bsc_ur_tip/**'
 permissions:
   contents: read

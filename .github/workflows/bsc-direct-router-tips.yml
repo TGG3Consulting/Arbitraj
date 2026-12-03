@@ -10,6 +10,9 @@ on:
       - 'contracts/evmtest/bsc-bloxroute-forwarder.mjs'
       - 'tests/data/bsc_ur_tip/**'
       - 'src/venues/bsc_dex/exec/ur_tip.rs'
+      - 'src/venues/bsc_dex/exec/variant_send.rs'
+      - 'src/venues/bsc_dex/exec/txs.rs'
+      - 'src/venues/bsc_dex/exec/swap_send.rs'
 permissions:
   contents: read
 jobs:

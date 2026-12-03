@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/bsc-direct-router-tips.yml'
       - 'contracts/evmtest/direct-router-tip.mjs'
+      - 'contracts/BscBloxrouteTipForwarder.sol'
+      - 'contracts/evmtest/bsc-bloxroute-forwarder.mjs'
       - 'tests/data/bsc_ur_tip/**'
       - 'src/venues/bsc_dex/exec/ur_tip.rs'
 permissions:
@@ -23,6 +25,14 @@ jobs:
         with:
           version: v1.4.3
       - run: npm ci --prefix contracts/evmtest --no-audit --no-fund
+      - name: Bounded bloXroute payment through the deployed router runtimes
+        run: node contracts/evmtest/bsc-bloxroute-forwarder.mjs
+        env:
+          BLOX_FORWARDER_ARTIFACT: ${{ runner.temp }}/bsc-bloxroute-forwarder.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bsc-bloxroute-forwarder
+          path: ${{ runner.temp }}/bsc-bloxroute-forwarder.json
       - run: node contracts/evmtest/direct-router-tip.mjs > "$RUNNER_TEMP/direct-tips-results.txt"
       - uses: actions/upload-artifact@v4
         with:

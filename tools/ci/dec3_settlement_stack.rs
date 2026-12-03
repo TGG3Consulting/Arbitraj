@@ -1,4 +1,4 @@
-use crate::core::types::{Asset, ChainId, DexRoute, RouteMode, Side, TradeRequest};
+use crate::core::types::{Asset, ChainId, Side, TradeRequest};
 use crate::gateway::{contract::Venue, errors::ErrorCode, settlement_intent};
 use crate::settings::scope::Scope;
 use rust_decimal::Decimal;
@@ -13,26 +13,22 @@ fn base_settlement_callback() {
         let mut ctx = super::settings_epoch::tests::ctx("dec3-settlement").await;
         ctx.place = super::ctx::Place { id: "base_dex", all: &["bsc_dex", "base_dex"] };
         let mode = std::env::var("ARB_CALLBACK").unwrap();
-        let ctx = if mode == "trade" { ctx } else { ctx.with_account("fixture") };
+        let archived: serde_json::Value = serde_json::from_str(include_str!("dec3_virtual_route.json")).unwrap();
+        let ctx = if mode == "trade" { ctx } else { ctx.with_account(archived["account"].as_str().unwrap()) };
         let db = ctx.journal.db().clone();
         let quote = Asset {
             chain: Some(ChainId("base".into())), ticker: "USDC".into(),
             contract: Some("0x833589fcd6edb6e08f4c7c32d4f71b54bda02913".parse().unwrap()),
         };
-        let target = Asset {
-            chain: quote.chain.clone(), ticker: "VIRTUAL".into(),
-            contract: Some("0x0b3e328455c4059eeb9e3f84b5543f74e24e7e1b".parse().unwrap()),
-        };
+        let target: Asset = serde_json::from_value(archived["asset"].clone()).unwrap();
         for (k, v) in [("venue.quote_asset", "USDC"), ("dex.chain", "base"),
                         ("dex.settlement_contract", "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913")] {
             ctx.settings.set(k, Scope::Venue("base_dex".into()), Some(serde_json::json!(v)), "audit").await.unwrap();
         }
         let req = TradeRequest {
-            deal_id: "20261203102024973VIRTUAL".into(), venue: ctx.venue(), asset: target.clone(),
-            side: Side::Buy, qty: Decimal::ONE, worst_price: Decimal::ONE,
-            route: (mode == "direct").then_some(DexRoute {
-                mode: RouteMode::Direct, legs: vec![], block: 1, gas_units: 1, executable: true, exec_note: None,
-            }), exit_position: false, remeasure: None,
+            deal_id: archived["deal_id"].as_str().unwrap().into(), venue: ctx.venue(), asset: target.clone(),
+            side: Side::Buy, qty: serde_json::from_value(archived["qty"].clone()).unwrap(), worst_price: Decimal::ONE,
+            route: (mode == "direct").then(|| serde_json::from_value(archived["route"].clone()).unwrap()), exit_position: false, remeasure: None,
         };
         let dex = super::BscDex::new(ctx);
         dex.p.tokens.set(&[quote.clone(), target]);

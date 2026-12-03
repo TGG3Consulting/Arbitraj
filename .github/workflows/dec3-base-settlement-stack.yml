@@ -10,10 +10,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sha:
-          - e35c9c95eff6156398e8b0a71b6607d936ac1145
-          - 6c5af320666c630cdced83b21662af222de005e5
-          - 6c6002bc7a5b3531aea439bcb34027d66a1fdd48
+        include:
+          - sha: e35c9c95eff6156398e8b0a71b6607d936ac1145
+            boxed: "no"
+          - sha: 6c5af320666c630cdced83b21662af222de005e5
+            boxed: "no"
+          - sha: 6c6002bc7a5b3531aea439bcb34027d66a1fdd48
+            boxed: "no"
+          - sha: 6c6002bc7a5b3531aea439bcb34027d66a1fdd48
+            boxed: "yes"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +29,8 @@ jobs:
           path: source
       - name: Prepare the same recorded swap for each pinned release
         run: python3 harness/tools/ci/dec3_settlement_probe.py source
+        env:
+          ARB_CI_BOXED: ${{ matrix.boxed }}
       - uses: dtolnay/rust-toolchain@1.97.0
         with:
           targets: x86_64-unknown-linux-musl
@@ -60,6 +67,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: stack-${{ matrix.sha }}
+          name: stack-${{ matrix.sha }}-boxed-${{ matrix.boxed }}
           path: results
 

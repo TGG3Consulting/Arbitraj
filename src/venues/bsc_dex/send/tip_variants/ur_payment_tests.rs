@@ -68,3 +68,65 @@ fn direct_tip_is_bound_to_the_exact_signed_bsc_transaction() {
     winner.to = Some(foreign);
     assert!(restored.payment(&winner).is_err());
 }
+
+#[test]
+fn nested_bloxroute_payment_requires_one_forwarder_event_for_the_final_payee() {
+    use crate::venues::bsc_dex::exec::{atomic_tip::BLOXROUTE, ur_tip::FORWARDER};
+
+    let bare = beldex();
+    let root = bare.transaction_hash.unwrap();
+    let mut manifest = Manifest::empty(root, bare.from.unwrap(), 17, 56);
+    let hash = B256::repeat_byte(20);
+    manifest.remember(Variant {
+        hash,
+        channel: "bloxroute_cloud".into(),
+        executor: bare.to.unwrap(),
+        direct_router: true,
+        payee: BLOXROUTE,
+        value: U256::from(12345),
+        planned_cost_usdt: None,
+    });
+    // Recovery starts with the durable commitment, independent of current channel settings.
+    let mut recovered: Manifest =
+        serde_json::from_slice(&serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let mut r = bare.clone();
+    r.transaction_hash = Some(hash);
+    let mut event = serde_json::to_value(&r.logs[0]).unwrap();
+    r.logs.clear();
+    let set_event = |r: &mut Receipt, value: &serde_json::Value| {
+        r.logs = vec![serde_json::from_value(value.clone()).unwrap()]
+    };
+    assert!(recovered.payment(&r).is_err());
+    event["address"] = serde_json::json!(FORWARDER);
+    event["topics"] = serde_json::json!([
+        keccak256(b"ChannelTipPaid(address,uint256)"),
+        BLOXROUTE.into_word()
+    ]);
+    event["data"] = serde_json::json!(format!("0x{:064x}", 12345u64));
+    set_event(&mut r, &event);
+    assert_eq!(
+        recovered.payment(&r).unwrap(),
+        (hash, Some(rust_decimal::Decimal::new(12345, 18)))
+    );
+    r.logs.push(r.logs[0].clone());
+    assert!(recovered.payment(&r).is_err());
+    let mut wrong = event.clone();
+    wrong["address"] = serde_json::json!(r.to.unwrap());
+    set_event(&mut r, &wrong);
+    assert!(recovered.payment(&r).is_err());
+    wrong = event.clone();
+    wrong["topics"][1] = serde_json::json!(FORWARDER.into_word());
+    set_event(&mut r, &wrong);
+    assert!(recovered.payment(&r).is_err());
+    wrong = event.clone();
+    wrong["data"] = serde_json::json!(format!("0x{:064x}", 12344u64));
+    set_event(&mut r, &wrong);
+    assert!(recovered.payment(&r).is_err());
+    set_event(&mut r, &event);
+    recovered.variants[0].channel = "club48".into();
+    assert!(recovered.payment(&r).is_err());
+    recovered.variants[0].channel = "bloxroute_cloud".into();
+    r.status = U64::ZERO;
+    assert_eq!(recovered.payment(&r).unwrap(), (hash, None));
+    assert_eq!(recovered.payment(&bare).unwrap(), (root, None));
+}

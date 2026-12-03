@@ -98,7 +98,7 @@ pub async fn with_trade<T>(
 
 impl Variant {
     fn confirm_payment(&self, chain_id: u64, wallet: Address, r: &Receipt) -> Result<(), String> {
-        if self.direct_router {
+        let emitter = if self.direct_router {
             // The signed transaction hash commits to the complete call and exact native value.
             // The pinned router reverts the whole call if its mandatory transfer fails.
             if chain_id != 56
@@ -107,13 +107,22 @@ impl Variant {
             {
                 return Err("direct tip receipt differs from signed BSC router payment".into());
             }
-            return Ok(());
-        }
+            use crate::venues::bsc_dex::exec::{atomic_tip::BLOXROUTE, ur_tip::FORWARDER};
+            if (self.channel == "bloxroute_cloud") != (self.payee == BLOXROUTE) {
+                return Err("invalid direct bloXroute channel or final beneficiary".into());
+            }
+            if self.payee != BLOXROUTE {
+                return Ok(());
+            }
+            FORWARDER
+        } else {
+            self.executor
+        };
         let signature = keccak256(b"ChannelTipPaid(address,uint256)");
         let mut events = r.logs.iter().filter(|l| {
-            l.address() == self.executor && l.topics().first() == Some(&signature)
+            l.address() == emitter && l.topics().first() == Some(&signature)
         });
-        let log = events.next().ok_or("missing ChannelTipPaid from signed executor")?;
+        let log = events.next().ok_or("missing ChannelTipPaid from signed payment contract")?;
         if events.next().is_some()
             || log.topics().len() != 2
             || log.topics()[1] != self.payee.into_word()

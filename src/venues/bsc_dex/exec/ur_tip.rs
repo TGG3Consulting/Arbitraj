@@ -13,6 +13,11 @@ pub(super) const ROUTERS: [(Address, B256); 2] = [
      b256!("4899c516cf2f0b82251ab88630a9b326d1a2668855c553f9f5a0ea2de993e63b")),
 ];
 
+/// Immutable BSC CREATE2 deployment of contracts/BscBloxrouteTipForwarder.sol.
+/// Keep this identity for old receipts even if the provider later changes its fee mechanism.
+pub(crate) const FORWARDER: Address = address!("274a991c5085d63daf4d6405cd76fc62300ea8d1");
+pub(super) const FORWARDER_RUNTIME: B256 = b256!("76cb0b34a0a9a4bd3499a643cc9c2ce585325f83d3e74428ff4ead8f6b9e51d7");
+
 pub(crate) fn pinned_router(address: Address) -> bool {
     ROUTERS.iter().any(|(router, _)| address == *router)
 }
@@ -85,6 +90,17 @@ mod tests {
     use super::*;
     use alloy_primitives::keccak256;
     use serde_json::Value;
+
+    #[test]
+    fn forwarded_payment_uses_the_immutable_ci_deployment() {
+        let descriptor: Value = serde_json::from_str(include_str!(
+            "../../../../tests/data/bsc_ur_tip/bloxroute-forwarder.json"
+        )).unwrap();
+        let deployed: Address = descriptor["address"].as_str().unwrap().parse().unwrap();
+        let runtime: B256 = descriptor["runtimeHash"].as_str().unwrap().parse().unwrap();
+        let payee: Address = descriptor["beneficiary"].as_str().unwrap().parse().unwrap();
+        assert_eq!((deployed, runtime, payee), (FORWARDER, FORWARDER_RUNTIME, super::super::atomic_tip::BLOXROUTE));
+    }
 
     #[test]
     fn recorded_buy_and_sale_replay_the_exact_verified_call_bytes() {

@@ -14,7 +14,7 @@ use crate::settings::scope::Scope;
 
 type AttestedRecipients = HashMap<(&'static str, u64, Address), Instant>;
 static RECIPIENTS: LazyLock<Mutex<AttestedRecipients>> = LazyLock::new(Mutex::default);
-const BLOXROUTE: Address = address!("6374ca2da5646c73eb444ab99780495d61035f9b");
+pub(crate) const BLOXROUTE: Address = address!("6374ca2da5646c73eb444ab99780495d61035f9b");
 const PROXY_HASH: B256 = b256!("864cc9ad53b338b82da1f7cab85ab0b3d5c8861acb422b6fec63cf36234f36a6");
 const IMPL_SLOT: B256 = b256!("360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc");
 const IMPL: Address = address!("a3b676e8a8cfb13c606b3e781524e20f99e43575");
@@ -71,6 +71,12 @@ pub async fn warm(ctx: Ctx) {
         let mut checked = Vec::new();
         if !recipients.is_empty() && let Ok(block) = rpc::call::<U64>(&ctx, "eth_blockNumber", json!([])).await {
             if chain == 56 {
+                if recipients.contains(&BLOXROUTE)
+                    && rpc::call::<Bytes>(&ctx, "eth_getCode", json!([super::ur_tip::FORWARDER, block])).await
+                        .is_ok_and(|code| keccak256(&code) == super::ur_tip::FORWARDER_RUNTIME)
+                {
+                    verified_routers.push((super::ur_tip::FORWARDER, Instant::now()));
+                }
                 for (router, hash) in super::ur_tip::ROUTERS {
                     if rpc::call::<Bytes>(&ctx, "eth_getCode", json!([router, block])).await
                         .is_ok_and(|code| keccak256(&code) == hash)
@@ -128,11 +134,12 @@ pub(super) fn capability(ctx: &Ctx, to: TxKind, calldata: &Bytes, recipient: Add
 
 static VERIFIED_ROUTERS: LazyLock<Mutex<AttestedRecipients>> = LazyLock::new(Mutex::default);
 
-/// No reads from the node in dispatch. Both the router and the channel payee were
-/// attested by the subscription worker. Only EOA transfers have a bounded cost here.
+/// Both the router and the channel payee were attested by the subscription worker.
+/// For bloXroute, the forwarder pins and caps the external call at 100,000 gas
+/// plus the EVM value stipend. 210,000 covers this, two CALLs, log and encoding.
 pub(super) fn router_capability(ctx: &Ctx, router: Address, input: &Bytes, payee: Address) -> Option<u64> {
     let chain = super::super::node::chain_id::chain_id(ctx).ok()?;
-    if chain != 56 || !super::ur_tip::candidate(input) || !valid_address(payee) || payee == BLOXROUTE {
+    if chain != 56 || !super::ur_tip::candidate(input) || !valid_address(payee) {
         return None;
     }
     let ttl = freshness(ctx)?;
@@ -140,5 +147,48 @@ pub(super) fn router_capability(ctx: &Ctx, router: Address, input: &Bytes, payee
         cache.lock().unwrap_or_else(|p| p.into_inner())
             .get(&(ctx.place.id, chain, address)).is_some_and(|seen| seen.elapsed() <= ttl)
     };
-    (fresh(&VERIFIED_ROUTERS, router) && fresh(&RECIPIENTS, payee)).then_some(90_000)
+    if !fresh(&VERIFIED_ROUTERS, router) || !fresh(&RECIPIENTS, payee) {
+        return None;
+    }
+    if payee == BLOXROUTE {
+        return fresh(&VERIFIED_ROUTERS, super::ur_tip::FORWARDER)
+            .then_some(210_000);
+    }
+    Some(90_000)
+}
+#[cfg(test)]
+mod forwarder_tests {
+    use super::*;
+    use crate::venues::bsc_dex::settings_epoch::tests::ctx;
+
+    #[tokio::test]
+    async fn prepared_router_payment_requires_both_fresh_contracts() {
+        let ctx = ctx("direct-bloxroute-fee").await;
+        let venue = Scope::Venue("bsc_dex".into());
+        for (key, value) in [
+            ("dex.chain", json!("bsc")), ("dex.evm_chain_id", json!(56)), ("dex.quoter_check_s", json!(30))
+        ] {
+            ctx.settings.set(key, venue.clone(), Some(value), "test").await.unwrap();
+        }
+        let d: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/data/bsc_ur_tip/beldex-call.json"
+        )).unwrap();
+        let router: Address = d["to"].as_str().unwrap().parse().unwrap();
+        let input: Bytes = d["input"].as_str().unwrap().parse().unwrap();
+        let club = address!("4848489f0b2bedd788c696e2d79b6b69d7484848");
+        let key = |a| (ctx.place.id, 56, a);
+        let now = Instant::now();
+        VERIFIED_ROUTERS.lock().unwrap().insert(key(router), now);
+        VERIFIED_ROUTERS.lock().unwrap().remove(&key(super::super::ur_tip::FORWARDER));
+        RECIPIENTS.lock().unwrap().extend([(key(BLOXROUTE), now), (key(club), now)]);
+        let fee = |payee| router_capability(&ctx, router, &input, payee);
+        assert_eq!(fee(club), Some(90_000));
+        assert_eq!(fee(BLOXROUTE), None);
+        VERIFIED_ROUTERS.lock().unwrap().insert(key(super::super::ur_tip::FORWARDER), now);
+        assert_eq!(fee(BLOXROUTE), Some(210_000));
+        RECIPIENTS.lock().unwrap().remove(&key(BLOXROUTE));
+        assert_eq!(fee(BLOXROUTE), None);
+        assert_eq!(fee(club), Some(90_000));
+        VERIFIED_ROUTERS.lock().unwrap().remove(&key(super::super::ur_tip::FORWARDER));
+    }
 }

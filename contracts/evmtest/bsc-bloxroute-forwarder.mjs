@@ -80,5 +80,6 @@ assert(forwarded.every(g=>g<=102300n),'100k CALL gas plus EVM value stipend');
 const result={chainId:56,compiler:solc08.version(),factory:proxy,factoryCodeHash:keccak256(factoryCode),salt,
   address:forward,creationCode:init,runtimeHash:keccak256('0x'+f.runtime),verifiedRoutes:routers.map(r=>r[0]),
   beneficiary:provider.address,paidWei:amount.toString(),maxForwardedGas:forwarded.reduce((a,b)=>a>b?a:b).toString()};
+assert.deepEqual(result,JSON.parse(load('bloxroute-forwarder.json')),'pinned creation code, address, runtime and gas must match');
 if(process.env.BLOX_FORWARDER_ARTIFACT)writeFileSync(process.env.BLOX_FORWARDER_ARTIFACT,JSON.stringify(result,null,2));
 console.log(JSON.stringify({...result,creationCode:undefined}));

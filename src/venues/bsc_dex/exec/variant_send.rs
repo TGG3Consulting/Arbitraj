@@ -152,7 +152,10 @@ impl Plan {
                 }
                 let direct_router = router_floor.is_some();
                 let wrapped = if let Some(floor) = router_floor {
-                    let Some(input) = super::ur_tip::with_payment(&input, wallet_for_check, value, floor, p.recipient, p.amount_wei) else {
+                    let recipient = if p.recipient == super::atomic_tip::BLOXROUTE {
+                        super::ur_tip::FORWARDER
+                    } else { p.recipient };
+                    let Some(input) = super::ur_tip::with_payment(&input, wallet_for_check, value, floor, recipient, p.amount_wei) else {
                         return;
                     };
                     input

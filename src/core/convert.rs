@@ -58,7 +58,6 @@ pub fn usdt_return(mut c: Cost) -> Cost {
 }
 
 /// Курсы для перевода затрат одной сделки.
-#[derive(Debug, Clone)]
 pub struct Rates {
     /// Котируемые монеты площадок сделки (venue.quote_asset) — считаются равными USDT.
     pub quote: Vec<String>,

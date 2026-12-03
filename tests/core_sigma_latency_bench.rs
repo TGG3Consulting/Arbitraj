@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use arb::core::reserve::keep_of;
-use arb::core::reserve_check::{SigmaCheck, of};
+use arb::core::reserve_check::{Input, SigmaCheck, of};
 use arb::core::types::{Asset, Direction, Side, VenueId};
 use arb::core::vol::Volatility;
 use arb::settings::scope::Scope;
@@ -85,17 +85,16 @@ async fn benchmark_sigma_check() {
                 sync_times.push((end - start).as_nanos());
             }
         }
-        let frozen = copy();
-        let frozen_settings = settings.pinned();
+        let frozen = Input::freeze(
+            copy(), &settings, &direction, now,
+            Decimal::new(891475, 9), Decimal::new(959636, 4), Decimal::new(36, 1),
+        );
         shared.lock().unwrap().sample(
             &direction.sell_on, &direction.asset, Side::Sell, &direction.buy_on,
             Decimal::new(1990, 6), now + Duration::seconds(1), Some(window),
         );
         settings.set("profit.sigma_window_min", Scope::Global, Some(json!(1)), "bench").await.unwrap();
-        let actual = tokio::task::spawn_blocking({
-            let direction = direction.clone();
-            move || compute(frozen, &frozen_settings, &direction, now)
-        }).await.unwrap();
+        let actual = tokio::task::spawn_blocking(move || frozen.calculate()).await.unwrap();
         assert_eq!(actual.keep_t, expected.keep_t);
         assert_eq!(serde_json::to_value(actual).unwrap(), serde_json::to_value(expected).unwrap());
         settings.set("profit.sigma_window_min", Scope::Global, Some(json!(window)), "bench").await.unwrap();

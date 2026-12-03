@@ -2,6 +2,7 @@
 //! диагностический расчёт и запись core.sigma_check выполняются отдельно от сделки.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use chrono::{DateTime, Utc};
 use rust_decimal::{Decimal, MathematicalOps};
@@ -115,39 +116,41 @@ pub fn priced(
     profit: Decimal,
     rates: &Rates,
 ) -> SigmaCheck {
-    price(c, cx.closure_share, &cx.quote[0], proceeds, buy_avg, sell_avg, reserve_usdt, profit, rates)
+    price(
+        c, cx.closure_share, proceeds, buy_avg, sell_avg, reserve_usdt, profit,
+        exchange_rate(&cx.quote[0], rates),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
 fn price(
     c: &SigmaCheck,
     closure_share: Option<Decimal>,
-    quote: &str,
     proceeds: Decimal,
     buy_avg: Decimal,
     sell_avg: Decimal,
     reserve_usdt: Decimal,
     profit: Decimal,
-    rates: &Rates,
+    exchange_rate: Option<Decimal>,
 ) -> SigmaCheck {
     let mut out = c.clone();
     let Some(keep_t) = c.keep_t else {
         return out;
     };
     let amount = super::reserve::amount(keep_t, proceeds, closure_share, buy_avg, sell_avg);
-    let cost = Cost::new(
-        CostKind::PriceMoveReserve,
-        amount,
-        quote,
-        false,
-    );
-    if let Ok(u) = convert::to_usdt(&cost, rates) {
+    if let Some(rate) = exchange_rate {
+        let u = amount * rate;
         out.reserve_t_usdt = Some(u);
         out.profit_t_usd = Some(profit + reserve_usdt - u);
     }
     out
 }
 
+
+fn exchange_rate(quote: &str, rates: &Rates) -> Option<Decimal> {
+    let unit = Cost::new(CostKind::PriceMoveReserve, Decimal::ONE, quote, false);
+    convert::to_usdt(&unit, rates).ok()
+}
 
 /// Ряд, время и настройки приходится фиксировать до отправки. Сам расчёт читает только эту копию.
 pub struct Input {
@@ -168,19 +171,31 @@ impl std::fmt::Debug for Input {
 
 pub fn capture(core: &Core, s: &Store, d: &Direction, sigma: Decimal, horizon: Decimal, k: Decimal) -> Arc<Input> {
     let series = lk(&core.inner.vol).copy_of(&d.sell_on, &d.asset, Side::Sell, &d.buy_on);
-    Arc::new(Input {
-        series,
-        settings: s.pinned(),
-        direction: d.clone(),
-        at: Utc::now(),
-        sigma_plan: sigma,
-        horizon_s: horizon,
-        k,
-    })
+    Arc::new(Input::freeze(series, s, d, Utc::now(), sigma, horizon, k))
 }
 
 impl Input {
-    fn calculate(&self) -> SigmaCheck {
+    pub fn freeze(
+        series: Volatility,
+        settings: &Store,
+        direction: &Direction,
+        at: DateTime<Utc>,
+        sigma_plan: Decimal,
+        horizon_s: Decimal,
+        k: Decimal,
+    ) -> Self {
+        Self {
+            series,
+            settings: settings.pinned(),
+            direction: direction.clone(),
+            at,
+            sigma_plan,
+            horizon_s,
+            k,
+        }
+    }
+
+    pub fn calculate(&self) -> SigmaCheck {
         let d = &self.direction;
         let mut series = self.series.copy_of(&d.sell_on, &d.asset, Side::Sell, &d.buy_on);
         let mut check = of(&mut series, &self.settings, d, self.sigma_plan, self.horizon_s, self.at);
@@ -197,13 +212,12 @@ impl Input {
 pub struct Pending {
     input: Arc<Input>,
     closure_share: Option<Decimal>,
-    quote: String,
     proceeds: Decimal,
     buy_avg: Decimal,
     sell_avg: Decimal,
     reserve_usdt: Decimal,
     profit: Decimal,
-    rates: Rates,
+    exchange_rate: Option<Decimal>,
 }
 
 pub fn prepare(
@@ -219,21 +233,22 @@ pub fn prepare(
     Some(Box::new(Pending {
         input,
         closure_share: cx.closure_share,
-        quote: cx.quote[0].clone(),
         proceeds,
         buy_avg: cx.units_b_per_a.to_buy(qa.avg_price).ok()?,
         sell_avg: qb.avg_price,
         reserve_usdt: costs.iter().find(|l| l.kind == CostKind::PriceMoveReserve)
             .and_then(|l| l.usdt).unwrap_or_default(),
         profit,
-        rates: rates.clone(),
+        exchange_rate: exchange_rate(&cx.quote[0], rates),
     }))
 }
 
 impl Pending {
     fn calculate(&self) -> SigmaCheck {
-        price(&self.input.calculate(), self.closure_share, &self.quote, self.proceeds,
-            self.buy_avg, self.sell_avg, self.reserve_usdt, self.profit, &self.rates)
+        price(
+            &self.input.calculate(), self.closure_share, self.proceeds, self.buy_avg,
+            self.sell_avg, self.reserve_usdt, self.profit, self.exchange_rate,
+        )
     }
 
     pub fn enqueue(self: Box<Self>, core: &Core, plan_at: DateTime<Utc>, deal_id: &str, attempt: u64) {
@@ -246,7 +261,9 @@ impl Pending {
 }
 
 // Один CPU-расчёт за раз. Ограниченная очередь никогда не задерживает отправку.
-static QUEUE: Semaphore = Semaphore::const_new(64);
+static DEAL_QUEUE: Semaphore = Semaphore::const_new(64);
+static CANDIDATE_QUEUE: Semaphore = Semaphore::const_new(8);
+static DROPPED: AtomicU64 = AtomicU64::new(0);
 static WORKER: Semaphore = Semaphore::const_new(1);
 
 fn enqueue(
@@ -257,14 +274,19 @@ fn enqueue(
     attempt: Option<(&str, u64)>,
     source: &'static str,
 ) {
-    let Ok(queued) = QUEUE.try_acquire() else {
-        tracing::warn!(ticker = %input.direction.asset.ticker, "очередь диагностики sigma заполнена");
+    let queue = if attempt.is_some() { &DEAL_QUEUE } else { &CANDIDATE_QUEUE };
+    let Ok(queued) = queue.try_acquire() else {
+        DROPPED.fetch_add(1, Ordering::Relaxed);
         return;
     };
     let deps = core.inner.deps.clone();
     let attempt = attempt.map(|(id, retry)| (id.to_owned(), retry));
     tokio::spawn(async move {
         let _queued = queued;
+        let dropped = DROPPED.swap(0, Ordering::Relaxed);
+        if dropped != 0 {
+            tracing::warn!(dropped, "очередь диагностики sigma была заполнена");
+        }
         let Ok(worker) = WORKER.acquire().await else { return };
         let snapshot = input.clone();
         let result = tokio::task::spawn_blocking(move || match pricing {

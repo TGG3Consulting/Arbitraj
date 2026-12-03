@@ -225,7 +225,7 @@ async fn send_with_gas(
     };
     let fixed = send::tip(&ready).filter(|_| with_tip);
     let mut plan = if with_tip && fixed.is_none() && oracle.is_none() {
-        super::variant_send::Plan::prepare(ctx, &ready, to, value, &data, price.cap(), from)
+        super::variant_send::Plan::prepare(ctx, &ready, to, &data, price.cap(), from)
     } else {
         None
     };
@@ -259,7 +259,8 @@ async fn send_with_gas(
     // Решение 247, п. З: BNB на газ (value + газ + чаевые с газом их перевода) — до отправки, с понятной причиной;
     // решение 435: по потолку цены (EIP-1559 — gas_limit × maxFeePerGas).
     let need = super::gas_fund::need_wei(value, price.cap(), gas, tip_cost);
-    let need = super::gas_fund::add_native_reserve(ctx, value, need.saturating_add(extra))?;
+    let base_need = need.saturating_add(extra);
+    let need = super::gas_fund::add_native_reserve(ctx, value, base_need)?;
     let mut claim = plan.as_ref().filter(|_| !reserved).map(|plan| {
         early_root::Claim::start(ctx, slot, signed.hash, nonce, plan.inline_snapshot())
     });
@@ -270,7 +271,8 @@ async fn send_with_gas(
     send::benchmark_phase("phase.balance_done");
     let plan = plan.and_then(|plan| {
         let balance = num::to_units(have, num::BNB_DECIMALS)?;
-        plan.funded(price.cap(), balance.checked_sub(need)?)
+        let floor = plan.funded_floor(ctx, value, base_need, need)?;
+        plan.funded(price.cap(), balance.checked_sub(floor)?)
     });
     let extra_payment = plan.as_ref().map_or(U256::ZERO, |p| p.extra_wei);
     let need = need.saturating_add(extra_payment);

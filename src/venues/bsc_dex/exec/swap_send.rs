@@ -200,12 +200,13 @@ impl RouterAdmission {
         self,
         request: &TradeRequest,
         parse: &super::swap_ctx::SwapCtx,
+        plan: &Plan,
         base: U256,
     ) -> Option<(ProfitBudget, U256)> {
         if parse.wallet.is_none() || request.deal_id.is_empty() {
             return None;
         }
-        Some((self.budget, base.checked_add(self.minimum_received)?))
+        Some((self.budget, plan.tip_output_floor(base, self.minimum_received)?))
     }
 }
 
@@ -262,7 +263,7 @@ pub(super) async fn send_swap(
         super::solidly_direct::SENDING.scope((), outgoing).await
     } else if let Some((budget, floor)) = admission
         .filter(|_| super::ur_tip::pinned_router(p.router))
-        .and_then(|a| a.bind(trade.0, trade.1, base))
+        .and_then(|a| a.bind(trade.0, trade.1, &p, base))
     {
         let linked = super::super::send::tip_variants::with_trade(trade.0, trade.1, outgoing);
         let tipped = crate::gateway::tip_budget::scope(Some(budget), Box::pin(linked));

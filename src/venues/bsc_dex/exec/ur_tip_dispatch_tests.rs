@@ -93,6 +93,15 @@ async fn direct_buy_and_sell_dispatch_bare_before_channel_signatures_and_recover
             expires: budget.expires,
             slow: None,
         };
+        // With a 10 wei BNB reserve, a wallet with exactly base+reserve
+        // cannot fund a native-sale payment. Existing type-2 reserves count once.
+        ctx.settings.set("risk.min_bnb_balance", Scope::Global,
+            Some(serde_json::json!("0.000000000000000010")), "test").await.unwrap();
+        let base_need = U256::from(100u8);
+        let reserved = U256::from(110u8);
+        assert_eq!(plan.funded_floor(&ctx, U256::ONE, base_need, base_need), Some(reserved));
+        assert_eq!(plan.funded_floor(&ctx, U256::ONE, base_need, reserved), Some(reserved));
+        assert_eq!(plan.funded_floor(&ctx, U256::ZERO, base_need, base_need), Some(base_need));
         for r in &ready {
             let id = r.ch.id;
             if id == "blockrazor" {
@@ -182,6 +191,7 @@ async fn direct_buy_and_sell_dispatch_bare_before_channel_signatures_and_recover
             let exact = crate::venues::bsc_dex::exec::ur_tip::with_payment(
                 &data,
                 wallet,
+                U256::ZERO,
                 U256::from(1u8),
                 pay.recipient,
                 pay.amount_wei,

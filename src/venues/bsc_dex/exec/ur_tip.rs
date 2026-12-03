@@ -27,6 +27,7 @@ pub(super) fn candidate(data: &Bytes) -> bool {
 pub(super) fn with_payment(
     data: &Bytes,
     wallet: Address,
+    original_value: U256,
     required_floor: U256,
     payee: Address,
     wei: U256,
@@ -37,20 +38,40 @@ pub(super) fn with_payment(
         return None;
     }
     let mut call = IUniversalRouter::executeCall::abi_decode_validate(data).ok()?;
-    let (balance_check, swaps) = call.commands.split_last()?;
-    if *balance_check != ur::BALANCE_CHECK_ERC20 || swaps.is_empty()
-        || call.commands.len() != call.inputs.len()
-        || !swaps.iter().all(|&op| matches!(op, ur::V2_SWAP_EXACT_IN | ur::V3_SWAP_EXACT_IN | ur::V4_SWAP))
-        || call.abi_encode().as_slice() != data.as_ref()
-    {
+    let (&output_command, steps) = call.commands.split_last()?;
+    if call.commands.len() != call.inputs.len() || call.abi_encode().as_slice() != data.as_ref() {
+        return None;
+    }
+    let swaps = if original_value.is_zero() {
+        steps
+    } else {
+        let (&wrap, swaps) = steps.split_first()?;
+        let encoded = call.inputs.first()?;
+        let (recipient, amount) = <(Address, U256)>::abi_decode_params_validate(encoded).ok()?;
+        if wrap != ur::WRAP_ETH || recipient != ur::ADDRESS_THIS || amount != original_value
+            || amount >= ur::CONTRACT_BALANCE || encoded.len() != 64 {
+            return None;
+        }
+        swaps
+    };
+    if swaps.is_empty() || !swaps.iter().all(|&op|
+        matches!(op, ur::V2_SWAP_EXACT_IN | ur::V3_SWAP_EXACT_IN | ur::V4_SWAP)) {
         return None;
     }
     let check = call.inputs.last_mut()?;
-    let (owner, token, minimum) = <(Address, Address, U256)>::abi_decode_params_validate(check).ok()?;
-    if owner != wallet || token.is_zero() || check.len() != 96 {
-        return None;
-    }
-    *check = ur::balance_check(owner, token, minimum.max(required_floor));
+    *check = match output_command {
+        ur::BALANCE_CHECK_ERC20 => {
+            let (owner, token, minimum) = <(Address, Address, U256)>::abi_decode_params_validate(check).ok()?;
+            if owner != wallet || token.is_zero() || check.len() != 96 { return None; }
+            ur::balance_check(owner, token, minimum.max(required_floor))
+        }
+        ur::UNWRAP_WETH if original_value.is_zero() => {
+            let (owner, minimum) = <(Address, U256)>::abi_decode_params_validate(check).ok()?;
+            if owner != wallet || check.len() != 64 { return None; }
+            ur::native(owner, minimum.max(required_floor))
+        }
+        _ => return None,
+    };
     let mut commands = Vec::with_capacity(call.commands.len() + 1);
     commands.push(0x05);
     commands.extend_from_slice(&call.commands);
@@ -86,7 +107,7 @@ mod tests {
             let floor = U256::from_str_radix(case["old_floor"].as_str().unwrap(), 10).unwrap();
             for (label, need) in [("tip", floor), ("higher_floor", floor + U256::ONE),
                                    ("impossible_floor", U256::MAX)] {
-                let signed_data = with_payment(&data, wallet, need, payee, tip).unwrap();
+                let signed_data = with_payment(&data, wallet, U256::ZERO, need, payee, tip).unwrap();
                 let hash: B256 = case[label]["calldata_keccak"].as_str().unwrap().parse().unwrap();
                 assert_eq!(keccak256(&signed_data), hash);
                 if label == "impossible_floor" {
@@ -95,12 +116,52 @@ mod tests {
                     assert_eq!(case[label]["eth_call"]["result"], "0x");
                 }
             }
-            assert!(with_payment(&data, payee, floor, wallet, tip).is_none());
+            assert!(with_payment(&data, payee, U256::ZERO, floor, wallet, tip).is_none());
             let mut unsafe_swap = IUniversalRouter::executeCall::abi_decode_validate(&data).unwrap();
             let mut cmds = unsafe_swap.commands.to_vec();
             cmds[0] |= 0x80; // Allowing a failed swap would decouple payout from its outcome.
             unsafe_swap.commands = cmds.into();
-            assert!(with_payment(&unsafe_swap.abi_encode().into(), wallet, floor, payee, tip).is_none());
+            assert!(with_payment(&unsafe_swap.abi_encode().into(), wallet, U256::ZERO, floor, payee, tip).is_none());
+        }
+    }
+
+    #[test]
+    fn archived_native_wrap_and_unwrap_keep_input_and_prove_payment_and_rollback() {
+        let archive: Value = serde_json::from_str(include_str!(
+            "../../../../tests/data/native_2026-10-25/arb_native_responses_2_2026-10-25.json"
+        )).unwrap();
+        let proof: Value = serde_json::from_str(include_str!(
+            "../../../../tests/data/bsc_ur_tip/native-simulation.json"
+        )).unwrap();
+        assert_eq!(proof["block"], archive["block"]);
+        let simulation = archive["results"].as_array().unwrap().last().unwrap();
+        let calls = simulation["request"]["params"][0]["blockStateCalls"][0]["calls"].as_array().unwrap();
+        let tip = U256::from_str_radix(proof["tip_wei"].as_str().unwrap(), 10).unwrap();
+        let payee: Address = proof["payee"].as_str().unwrap().parse().unwrap();
+        for (i, call) in calls.iter().filter(|v| v["input"].as_str().unwrap().starts_with("0x3593564c")).enumerate() {
+            let data: Bytes = call["input"].as_str().unwrap().parse().unwrap();
+            let wallet: Address = call["from"].as_str().unwrap().parse().unwrap();
+            let value = U256::from_str_radix(call["value"].as_str().unwrap_or("0x0").trim_start_matches("0x"), 16).unwrap();
+            let r = &proof["runs"]["bare"][i];
+            assert_eq!(r["status"], "0x1");
+            assert!(r["payee_transfers"].as_array().unwrap().is_empty());
+            let minimum = U256::from_str_radix(r["original_floor"].as_str().unwrap(), 10).unwrap();
+            let wrong_value = if value.is_zero() { U256::ONE } else { value - U256::ONE };
+            assert!(with_payment(&data, wallet, wrong_value, minimum, payee, tip).is_none());
+            for (label, floor) in [("pay", minimum + U256::ONE), ("impossible", U256::MAX)] {
+                let signed = with_payment(&data, wallet, value, floor, payee, tip).unwrap();
+                let recorded = &proof["runs"][label][i];
+                let hash: B256 = recorded["calldata_keccak"].as_str().unwrap().parse().unwrap();
+                assert_eq!(keccak256(signed), hash);
+                if label == "pay" {
+                    assert_eq!(recorded["status"], "0x1");
+                    assert_eq!(recorded["payee_transfers"].as_array().unwrap().len(), 1);
+                    assert_eq!(recorded["payee_transfers"][0]["wei"], proof["tip_wei"]);
+                } else {
+                    assert_eq!(recorded["status"], "0x0");
+                    assert!(recorded["payee_transfers"].as_array().unwrap().is_empty());
+                }
+            }
         }
     }
 }

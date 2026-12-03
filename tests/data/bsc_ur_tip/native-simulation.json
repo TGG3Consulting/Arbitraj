@@ -1,0 +1,152 @@
+{
+  "block": "0x7b9607f",
+  "block_hash": "0x1c5165ed5e913241fa496454fe58638f144581210eadb924ba9c09789919d3d7",
+  "source": "https://bsc-dataseed.bnbchain.org",
+  "source_fixture": "tests/data/native_2026-10-25/arb_native_responses_2_2026-10-25.json",
+  "payee": "0x4848489f0b2BEdd788c696e2D79b6b69D7484848",
+  "tip_wei": "12345",
+  "runs": {
+    "bare": [
+      {
+        "calldata_keccak": "0xb6e649fb94027d2497b0734de2f59dac3e1826152c7aa1b8dbda0cc78449ce38",
+        "value": "0x2386f26fc10000",
+        "original_floor": "1",
+        "status": "0x1",
+        "gas_used": "0x244e2",
+        "payee_transfers": []
+      },
+      {
+        "calldata_keccak": "0x51ab39266e89bcc2bf4e9c7bfcc53a16df5c67ca43c7937805ee3f51e0f8fd6a",
+        "value": "0x0",
+        "original_floor": "1",
+        "status": "0x1",
+        "gas_used": "0x1eee6",
+        "payee_transfers": []
+      },
+      {
+        "calldata_keccak": "0xb6e649fb94027d2497b0734de2f59dac3e1826152c7aa1b8dbda0cc78449ce38",
+        "value": "0x2386f26fc10000",
+        "original_floor": "1",
+        "status": "0x1",
+        "gas_used": "0x1b803",
+        "payee_transfers": []
+      },
+      {
+        "calldata_keccak": "0x51ab39266e89bcc2bf4e9c7bfcc53a16df5c67ca43c7937805ee3f51e0f8fd6a",
+        "value": "0x0",
+        "original_floor": "1",
+        "status": "0x1",
+        "gas_used": "0x1bcb6",
+        "payee_transfers": []
+      }
+    ],
+    "pay": [
+      {
+        "calldata_keccak": "0xd2a88920712706d3c12e2b33922ad4b73eaddf30c8984d442603c0aee867216b",
+        "value": "0x2386f26fc13039",
+        "original_floor": "1",
+        "status": "0x1",
+        "gas_used": "0x270b1",
+        "payee_transfers": [
+          {
+            "emitter": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "wei": "12345"
+          }
+        ]
+      },
+      {
+        "calldata_keccak": "0x5d8f015f009fd1de67cb171d65402c2aacc473346ccf924c8f8144f24c3796ec",
+        "value": "0x3039",
+        "original_floor": "1",
+        "status": "0x1",
+        "gas_used": "0x21a9d",
+        "payee_transfers": [
+          {
+            "emitter": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "wei": "12345"
+          }
+        ]
+      },
+      {
+        "calldata_keccak": "0xd2a88920712706d3c12e2b33922ad4b73eaddf30c8984d442603c0aee867216b",
+        "value": "0x2386f26fc13039",
+        "original_floor": "1",
+        "status": "0x1",
+        "gas_used": "0x1e3df",
+        "payee_transfers": [
+          {
+            "emitter": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "wei": "12345"
+          }
+        ]
+      },
+      {
+        "calldata_keccak": "0x5d8f015f009fd1de67cb171d65402c2aacc473346ccf924c8f8144f24c3796ec",
+        "value": "0x3039",
+        "original_floor": "1",
+        "status": "0x1",
+        "gas_used": "0x1e87a",
+        "payee_transfers": [
+          {
+            "emitter": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "wei": "12345"
+          }
+        ]
+      }
+    ],
+    "impossible": [
+      {
+        "calldata_keccak": "0xd25e1536bf350f06b36ea1b8b8aa630d3f34bddf60ea708e0636737870a359c3",
+        "value": "0x2386f26fc13039",
+        "original_floor": "1",
+        "status": "0x0",
+        "gas_used": "0x2cb92",
+        "payee_transfers": [],
+        "error": {
+          "message": "execution reverted: 0x2c4029e9000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000",
+          "code": 3,
+          "data": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      {
+        "calldata_keccak": "0xbaffcefa5085f438fcf2e6622d2e0c3b08dbc3078bb5e8de29a149fe1a589844",
+        "value": "0x3039",
+        "original_floor": "1",
+        "status": "0x0",
+        "gas_used": "0x2a081",
+        "payee_transfers": [],
+        "error": {
+          "message": "execution reverted: 0x6a12f104",
+          "code": 3,
+          "data": "0x6a12f104"
+        }
+      },
+      {
+        "calldata_keccak": "0xd25e1536bf350f06b36ea1b8b8aa630d3f34bddf60ea708e0636737870a359c3",
+        "value": "0x2386f26fc13039",
+        "original_floor": "1",
+        "status": "0x0",
+        "gas_used": "0x233bc",
+        "payee_transfers": [],
+        "error": {
+          "message": "execution reverted: 0x2c4029e9000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000",
+          "code": 3,
+          "data": "0x2c4029e9000000000000000000000000000000000000000000000000000000000000000300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000004a328167200000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      {
+        "calldata_keccak": "0xbaffcefa5085f438fcf2e6622d2e0c3b08dbc3078bb5e8de29a149fe1a589844",
+        "value": "0x3039",
+        "original_floor": "1",
+        "status": "0x0",
+        "gas_used": "0x208b2",
+        "payee_transfers": [],
+        "error": {
+          "message": "execution reverted: 0x6a12f104",
+          "code": 3,
+          "data": "0x6a12f104"
+        }
+      }
+    ]
+  }
+}

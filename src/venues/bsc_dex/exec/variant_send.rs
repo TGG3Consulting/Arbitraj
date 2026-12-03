@@ -47,7 +47,6 @@ impl Plan {
         ctx: &Ctx,
         ready: &[Ready],
         to: TxKind,
-        value: U256,
         data: &Bytes,
         cap: U256,
         wallet: Address,
@@ -81,7 +80,7 @@ impl Plan {
                 continue;
             }
             let extra = if super::ur_tip::pinned_router(executor) {
-                if !value.is_zero() || recipient == wallet { continue; }
+                if recipient == wallet { continue; }
                 super::atomic_tip::router_capability(ctx, executor, data, recipient)
             } else {
                 super::atomic_tip::capability(ctx, to, data, recipient)
@@ -153,7 +152,7 @@ impl Plan {
                 }
                 let direct_router = router_floor.is_some();
                 let wrapped = if let Some(floor) = router_floor {
-                    let Some(input) = super::ur_tip::with_payment(&input, wallet_for_check, floor, p.recipient, p.amount_wei) else {
+                    let Some(input) = super::ur_tip::with_payment(&input, wallet_for_check, value, floor, p.recipient, p.amount_wei) else {
                         return;
                     };
                     input
@@ -186,6 +185,18 @@ impl Plan {
                 }
             });
         }
+    }
+
+    /// A native sale already reserves BNB for the untipped swap. For the paid
+    /// alternative apply the same reserve to the post-tip balance; never double
+    /// count a reserve already included in the standard transaction requirement.
+    pub fn funded_floor(&self, ctx: &Ctx, value: U256, base_need: U256, checked_need: U256) -> Option<U256> {
+        if self.router_floor.is_none() || value.is_zero() {
+            return Some(checked_need);
+        }
+        let reserve = ctx.dec("risk.min_bnb_balance").ok()?;
+        let reserve_wei = super::super::num::to_units(reserve, super::super::num::BNB_DECIMALS)?;
+        Some(checked_need.max(base_need.checked_add(reserve_wei)?))
     }
 
     /// Drop unaffordable alternatives before the nonce claim or any network submission.

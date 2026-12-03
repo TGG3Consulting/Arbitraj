@@ -7,7 +7,8 @@
     Решение 230: правило, действие которого для его кода не действует (отказ вывода: повтор, «стоп»; «результат
     неизвестен»: повтор), помечено «не действует: причина» (GET /api/rules/meta, codes[].inactive).
   Кто вызывает: App.svelte.
-  От чего зависит: lib/api.js, lib/live.svelte.js, components/RuleForm.svelte, ErrorText.svelte.
+  История изменений (кто, когда, было → стало) — components/RuleHistory.svelte (этап 4 полного цикла, 03.12.2026).
+  От чего зависит: lib/api.js, lib/live.svelte.js, components/RuleForm.svelte, RuleHistory.svelte, ErrorText.svelte.
   Настройки: нет.
 -->
 <script>
@@ -16,6 +17,7 @@
   import { onLive, lagFor } from '../lib/live.svelte.js';
   import { flight } from '../lib/flight.js';
   import RuleForm from '../components/RuleForm.svelte';
+  import RuleHistory from '../components/RuleHistory.svelte';
   import ErrorText from '../components/ErrorText.svelte';
 
   let rules = $state([]);
@@ -113,3 +115,4 @@
   {/if}
   <ErrorText text={rowError} />
 {/if}
+<RuleHistory />

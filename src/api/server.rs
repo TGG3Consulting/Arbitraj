@@ -19,9 +19,9 @@ use super::guard::{self, Guard};
 use super::state::AppState;
 use super::{
     balances, check, coins, control, core_api, delist, deposit_hold, dex, dex_dry, dex_executor,
-    dex_graph, dex_key, episodes, first_run, journal, pool_cond_stat, report, rules, rules_meta,
-    secrets, settings, settings_io, static_ui, tip_share, uncapped, usdt_transfer, venues,
-    wallet_queue, wallets, wallets_dex, windows, ws,
+    dex_graph, dex_key, episodes, first_run, journal, pool_cond_stat, raw_log, report, rules,
+    rules_meta, secrets, settings, settings_io, static_ui, tip_share, uncapped, usdt_transfer,
+    venues, wallet_queue, wallets, wallets_dex, windows, ws,
 };
 
 /// Собирает все маршруты API и, если задана папка, раздачу интерфейса — всё под защитой
@@ -37,6 +37,8 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/first-run", get(first_run::table))
         .route("/api/rules", get(rules::list).post(rules::create))
         .route("/api/rules/meta", get(rules_meta::meta))
+        .route("/api/rules/history", get(rules::history))
+        .route("/api/raw-log", get(raw_log::state))
         .route("/api/rules/{id}", put(rules::update))
         .route("/api/venues", get(venues::list))
         .route("/api/balances", get(balances::list))

@@ -12,7 +12,11 @@
 //! От чего зависит: rpc.rs (status_ok, SOURCE), pace.rs, failover.rs, jsonrpc.rs, gateway/http.rs.
 //! Настройки: bsc.node_http_url (+ резервный), http.timeout_ms, http.body_idle_ms — через ctx; пределы — у вызывающего.
 //!
+//! Этап 2 полного цикла (03.12.2026): ответ 2xx — в сырой журнал при raw.node_rpc = да (node/rpc_rec.rs).
+//!
 //! Транспорт — как у rpc.rs (HTTP POST, JSON-RPC 2.0, https://www.jsonrpc.org/specification, разделы 4–5).
+
+use std::borrow::Cow;
 
 use alloy::rpc::json_rpc::Response;
 use serde::de::DeserializeOwned;
@@ -26,7 +30,7 @@ use super::super::ctx::Ctx;
 use super::super::errors::{self, Op};
 use super::failover::{self, Link, Node};
 use super::rpc::SOURCE;
-use super::{jsonrpc, pace};
+use super::{jsonrpc, pace, rpc_rec};
 
 /// Итог запроса с пределом: ответ или превышение предела (TooBig / Total — сколько получено).
 pub enum Capped<T> {
@@ -47,9 +51,11 @@ pub async fn call<T: DeserializeOwned>(
         Capped::Over(f) => Ok(Capped::Over(f)),
         Capped::Got(text) => {
             // Аудит settle-node п. 6: ошибка — с площадкой окружения.
-            let raw = jsonrpc::parse_text(&text, SOURCE, Op::Read).map_err(|e| ctx.tag(e))?;
+            let raw = jsonrpc::parse_text(&text, SOURCE, Op::Read).map_err(|e| ctx.tag(e));
+            // Этап 2 полного цикла: ответ — в сырой журнал владением, после разбора.
+            rpc_rec::rec(ctx, "http", Cow::Owned(body), text);
             Ok(Capped::Got(
-                jsonrpc::decode(&raw, SOURCE).map_err(|e| ctx.tag(e))?,
+                jsonrpc::decode(&raw?, SOURCE).map_err(|e| ctx.tag(e))?,
             ))
         }
     }
@@ -73,13 +79,18 @@ pub async fn batch(
     match pace::run(ctx, calls.len(), || to_node(ctx, &body, lim)).await? {
         Capped::Over(f) => Ok(Capped::Over(f)),
         // Аудит settle-node п. 6: ошибки пачки и её частей — с площадкой окружения.
-        Capped::Got(text) => Ok(Capped::Got(
-            split(&text, calls.len())
-                .map_err(|e| ctx.tag(e))?
-                .into_iter()
-                .map(|r| r.map_err(|e| ctx.tag(e)))
-                .collect(),
-        )),
+        Capped::Got(text) => {
+            let parts = split(&text, calls.len());
+            // Этап 2 полного цикла: ответ пачки (квитанции блока) — в сырой журнал владением, после разбора.
+            rpc_rec::rec(ctx, "http", Cow::Owned(body), text);
+            Ok(Capped::Got(
+                parts
+                    .map_err(|e| ctx.tag(e))?
+                    .into_iter()
+                    .map(|r| r.map_err(|e| ctx.tag(e)))
+                    .collect(),
+            ))
+        }
     }
 }
 

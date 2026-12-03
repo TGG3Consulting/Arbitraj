@@ -104,6 +104,8 @@ async fn run() -> Result<(), String> {
     let raw = arb::storage::raw_log::RawLog::start(args.data_dir.clone(), settings.clone());
     // Уборка сырого журнала по сроку raw.keep_days (решение владельца 03.12.2026): своя задача, запись не ждёт.
     arb::storage::raw_clean::start(&raw, settings.clone(), journal.clone());
+    // Счётчики сырого журнала (потери по площадке и виду, постановка ответов узла) — для экрана «Журнал».
+    raw.install();
     let bingx_ctx = arb::venues::bingx::ctx::Ctx {
         settings: settings.clone(),
         vault: vault.clone(),

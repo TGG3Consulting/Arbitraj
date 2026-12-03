@@ -345,7 +345,7 @@ async fn withdraw_rejected_is_never_retried_by_rules() {
             scope: RuleScope::All,
             enabled: true,
         };
-        arb::storage::rules::create(&core.inner.deps.db, rule)
+        arb::storage::rules::create(&core.inner.deps.db, rule, "тест")
             .await
             .unwrap();
     }

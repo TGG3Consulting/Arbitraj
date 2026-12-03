@@ -7,6 +7,8 @@
     её обновление приходит по живому потоку с тем же id и заменяет строку на месте.
     Фильтры по уровню, виду и площадке — по загруженным записям; варианты фильтров берутся из самих записей.
     Размер страницы задаёт зритель (PageSize), значения по умолчанию нет.
+    Сверху — состояние сырого журнала (components/RawLogState.svelte: очередь, потери по площадке и виду, постановка
+    ответов узла; этап 2 полного цикла, 03.12.2026).
   Кто вызывает: App.svelte.
   От чего зависит: lib/api.js, lib/live.svelte.js, lib/labels.js, components/PageSize.svelte, ErrorText.svelte.
   Настройки: нет.
@@ -19,6 +21,7 @@
   import { levelLabel, showTime } from '../lib/labels.js';
   import PageSize from '../components/PageSize.svelte';
   import ErrorText from '../components/ErrorText.svelte';
+  import RawLogState from '../components/RawLogState.svelte';
 
   let limit = $state(null);
   let entries = $state([]);
@@ -79,6 +82,7 @@
 </script>
 
 <h1>Журнал</h1>
+<RawLogState />
 <div class="row">
   <PageSize key="journal.limit" bind:value={limit} label="Записей на страницу:" />
   <select bind:value={level}>

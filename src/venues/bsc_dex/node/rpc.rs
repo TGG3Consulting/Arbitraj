@@ -14,6 +14,10 @@
 //! нет — запрос на изменение стыка в отчёте; до неё лимит провайдера на пачку виден ошибкой узла.
 //! Методы и параметры — execution-apis: https://github.com/ethereum/execution-apis/tree/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth
 //! Адрес узла с ключом в журнал и ошибки не попадает (reqwest: without_url).
+//! Этап 2 полного цикла (03.12.2026): запрос и ответ узла (call_raw, call_unpaced, batch) — в сырой журнал при
+//! raw.node_rpc = да (node/rpc_rec.rs), владением после разбора; post / post_within (каналы отправки) не пишутся.
+
+use std::borrow::Cow;
 
 use alloy::rpc::json_rpc::Response;
 use serde::de::DeserializeOwned;
@@ -25,7 +29,7 @@ use crate::gateway::errors::GatewayResult;
 use super::super::ctx::Ctx;
 use super::super::errors::{self, Op};
 use super::failover::{self, Link, Node};
-use super::{jsonrpc, pace};
+use super::{jsonrpc, pace, rpc_rec};
 use crate::gateway::http;
 
 /// Источник ошибок для текста причины. Аудит settle-node п. 7: у площадки другой сети «узел BSC» в тексте ошибки
@@ -48,7 +52,10 @@ pub async fn call<T: DeserializeOwned>(ctx: &Ctx, method: &str, params: Value) -
 pub async fn call_raw(ctx: &Ctx, method: &str, params: Value) -> GatewayResult<Box<RawValue>> {
     let body = jsonrpc::request(1, method, &params);
     let text = pace::run(ctx, 1, || to_node(ctx, &body)).await?;
-    jsonrpc::parse_text(&text, SOURCE, Op::Read).map_err(|e| ctx.tag(e))
+    let out = jsonrpc::parse_text(&text, SOURCE, Op::Read).map_err(|e| ctx.tag(e));
+    // Этап 2 полного цикла: ответ — в сырой журнал владением, после разбора (без копии, без ожидания).
+    rpc_rec::rec(ctx, "http", Cow::Owned(body), text);
+    out
 }
 
 /// Один запрос мимо общей очереди темпа (node/pace.rs) — только для опроса номера блока (node/heads.rs, решение 57):
@@ -61,8 +68,9 @@ pub async fn call_unpaced<T: DeserializeOwned>(
 ) -> GatewayResult<T> {
     let body = jsonrpc::request(1, method, &params);
     let text = to_node(ctx, &body).await?;
-    let raw = jsonrpc::parse_text(&text, SOURCE, Op::Read).map_err(|e| ctx.tag(e))?;
-    jsonrpc::decode(&raw, SOURCE).map_err(|e| ctx.tag(e))
+    let raw = jsonrpc::parse_text(&text, SOURCE, Op::Read).map_err(|e| ctx.tag(e));
+    rpc_rec::rec(ctx, "http", Cow::Owned(body), text);
+    jsonrpc::decode(&raw?, SOURCE).map_err(|e| ctx.tag(e))
 }
 
 /// Пачка запросов одним HTTP-запросом (JSON-RPC batch).
@@ -83,17 +91,28 @@ pub async fn batch(
             .collect(),
     );
     let text = pace::run(ctx, calls.len(), || to_node(ctx, &body)).await?;
-    let list: Vec<Response> = serde_json::from_str(&text).map_err(|e| {
+    let out = split_batch(ctx, &text, calls.len());
+    // Этап 2 полного цикла: ответ пачки — в сырой журнал владением, после разбора (без копии, без ожидания).
+    rpc_rec::rec(ctx, "http", Cow::Owned(body), text);
+    out
+}
+
+/// Разбор ответа на пачку из `n` вызовов: итоги по порядку id. Ошибки всей пачки: ответ не массив, нет ответа на id.
+fn split_batch(
+    ctx: &Ctx,
+    text: &str,
+    n: usize,
+) -> GatewayResult<Vec<GatewayResult<Box<RawValue>>>> {
+    let list: Vec<Response> = serde_json::from_str(text).map_err(|e| {
         // Узел может ответить одним объектом-ошибкой на всю пачку.
-        match jsonrpc::parse_text(&text, SOURCE, Op::Read) {
+        match jsonrpc::parse_text(text, SOURCE, Op::Read) {
             Err(err) => err,
-            Ok(_) => errors::bad(&format!("ответ на пачку не массив: {e}"), SOURCE, &text),
+            Ok(_) => errors::bad(&format!("ответ на пачку не массив: {e}"), SOURCE, text),
         }
     })?;
-    let mut out: Vec<Option<GatewayResult<Box<RawValue>>>> =
-        (0..calls.len()).map(|_| None).collect();
+    let mut out: Vec<Option<GatewayResult<Box<RawValue>>>> = (0..n).map(|_| None).collect();
     for resp in list {
-        let (id, res) = jsonrpc::parse(resp, SOURCE, Op::Read, &text);
+        let (id, res) = jsonrpc::parse(resp, SOURCE, Op::Read, text);
         let res = res.map_err(|e| ctx.tag(e));
         if let Some(slot) = id.and_then(|i| out.get_mut(i as usize)) {
             *slot = Some(res);
@@ -102,7 +121,7 @@ pub async fn batch(
     out.into_iter()
         .enumerate()
         .map(|(i, r)| {
-            r.ok_or_else(|| errors::bad(&format!("нет ответа на запрос {i} пачки"), SOURCE, &text))
+            r.ok_or_else(|| errors::bad(&format!("нет ответа на запрос {i} пачки"), SOURCE, text))
         })
         .collect()
 }

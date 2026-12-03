@@ -8,6 +8,8 @@
 //! GET /api/rules        — все правила
 //! POST /api/rules       — создать (id игнорируется)
 //! PUT /api/rules/{id}   — заменить правило
+//! GET /api/rules/history?limit=N[&rule=ID] — история изменений (кто, когда, старое, новое), новые первыми; limit
+//!      обязателен (этап 4 полного цикла, 03.12.2026; storage/rules_history.rs)
 //! Два включённых правила на одно событие и одну область запрещены. «Повторить» для «результат неизвестен»
 //! (OutcomeUnknown) запрещено (решение 64). Решение 230: для отказа вывода (WithdrawRejected, InvalidAddress,
 //! WithdrawLocked) включённое правило «Повторить», «Стоп площадка» или «Стоп всё» не сохраняется (ядро их не применяет:
@@ -16,7 +18,7 @@
 //! Правило с условием пока не применяется (формат условия — этап 5); интерфейс должен это показывать.
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use serde_json::json;
 
@@ -24,11 +26,29 @@ use crate::gateway::rules::{Rule, action_kind, inactive_reason};
 use crate::storage::journal::Level;
 use crate::storage::rules as store;
 
-use super::state::{ApiError, AppState};
+use super::state::{ApiError, AppState, CHANGED_BY_UI};
 
 /// Все правила. Ошибки: 500 — база.
 pub async fn list(State(st): State<AppState>) -> Result<Json<Vec<Rule>>, ApiError> {
     store::list(&st.db)
+        .await
+        .map(Json)
+        .map_err(ApiError::internal)
+}
+
+/// Параметры истории: сколько записей (обязательно), id правила (необязательно).
+#[derive(serde::Deserialize)]
+pub struct HistoryQuery {
+    limit: u32,
+    rule: Option<i64>,
+}
+
+/// История изменений правил, новые первыми. Ошибки: 400 — нет limit (axum); 500 — база.
+pub async fn history(
+    State(st): State<AppState>,
+    Query(q): Query<HistoryQuery>,
+) -> Result<Json<Vec<serde_json::Value>>, ApiError> {
+    crate::storage::rules_history::list(&st.db, q.rule, q.limit)
         .await
         .map(Json)
         .map_err(ApiError::internal)
@@ -41,7 +61,7 @@ pub async fn create(
 ) -> Result<Json<Rule>, ApiError> {
     only_active_action(&rule)?;
     no_duplicate(&st, &rule).await?;
-    let saved = store::create(&st.db, rule)
+    let saved = store::create(&st.db, rule, CHANGED_BY_UI)
         .await
         .map_err(ApiError::internal)?;
     let _ = st
@@ -71,7 +91,7 @@ pub async fn update(
         .map_err(ApiError::internal)?
         .into_iter()
         .find(|r| r.id == id);
-    let found = store::update(&st.db, rule.clone())
+    let found = store::update(&st.db, rule.clone(), CHANGED_BY_UI)
         .await
         .map_err(ApiError::internal)?;
     if !found {

@@ -491,7 +491,7 @@ fn retry_rule_does_not_repeat_market_order() {
             scope: RuleScope::All,
             enabled: true,
         };
-        arb::storage::rules::create(&core.inner.deps.db, rule)
+        arb::storage::rules::create(&core.inner.deps.db, rule, "тест")
             .await
             .unwrap();
         arb::core::sell::sell_or_stuck(&core, deal(ID, "0")).await;

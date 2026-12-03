@@ -1729,3 +1729,11 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | Настройка | Область | Значение при первом запуске | Источник |
 |---|---|---|---|
 | `dex.approve_reset_tokens` | Venue eth_dex | `0xdAC17F958D2ee523a2206206994597C13D831ec7` | docs/SETTINGS_CASES.md, dex.approve_reset_tokens (eth_call на блоке 26494988); src/venues/bsc_dex/connection_approve.rs |
+
+## Запись ответов узла в сырой журнал (этап 2 полного цикла, 03.12.2026)
+
+Включается только для сбора данных к офлайн-прогону; на торговлю не влияет (очередь без ожидания, переполнение — потеря записи, счётчик на экране «Журнал»).
+
+| Настройка | Область | Значение при первом запуске | Источник |
+|---|---|---|---|
+| `raw.node_rpc` | по площадке (bsc_dex, base_dex…) | *(не задавать)* — включает Тигран, когда нужен сбор; требует raw.queue_max, raw.rotate_s, raw.zstd_level | docs/SETTINGS_CASES.md, raw.node_rpc; src/venues/bsc_dex/node/rpc_rec.rs |

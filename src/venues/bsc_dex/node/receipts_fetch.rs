@@ -8,7 +8,7 @@
 //! От чего зависит: receipts_io.rs (Header, Fail, limits, over), rpc_capped.rs, rpc_race.rs, receipts_nodes.rs,
 //! receipts_chain.rs, jsonrpc.rs.
 //! Настройки: через вызываемые — bsc.receipts_max_body_bytes, bsc.receipts_total_ms, bsc.receipts_node_urls,
-//! bsc.receipts_node_rps.
+//! bsc.receipts_node_rps; raw.node_rpc — запись ответов узла в сырой журнал (rpc_rec.rs, этап 2 полного цикла).
 
 use std::sync::Arc;
 
@@ -80,7 +80,11 @@ pub(super) async fn fetch_block(
         } else {
             vec![run(receipts_nodes::pick(&urls, n).to_string())]
         };
-        return rpc_race::first_accepted_from(runs, calls.len(), check)
+        // Этап 2 полного цикла: ответ каждого узла списка — в сырой журнал (node/rpc_rec.rs; соединение — хост).
+        let rec = |source: &str, text: String| {
+            super::rpc_rec::rec(&ctx, source, std::borrow::Cow::Borrowed(&body), text)
+        };
+        return rpc_race::first_accepted_from(runs, calls.len(), check, rec)
             .await
             .map_err(|l| lost(n, l, &lim, race));
     }

@@ -45,6 +45,7 @@ pub mod req_trail;
 pub mod rpc;
 pub mod rpc_capped;
 pub mod rpc_race;
+pub mod rpc_rec;
 pub mod source;
 pub mod subs;
 pub mod ws;

@@ -69,7 +69,9 @@ async fn outcome_unknown_never_retried_and_pauses_once() {
         scope: RuleScope::All,
         enabled: true,
     };
-    arb::storage::rules::create(&db, rule).await.unwrap();
+    arb::storage::rules::create(&db, rule, "тест")
+        .await
+        .unwrap();
     let e = GatewayError::new(
         ErrorCode::OutcomeUnknown,
         Some(v.clone()),

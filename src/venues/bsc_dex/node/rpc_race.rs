@@ -71,7 +71,11 @@ pub async fn batch_race<T>(
             }
         })
         .collect();
-    first_accepted_from(runs, calls.len(), accept).await
+    // Этап 2 полного цикла: ответ каждого узла — в сырой журнал (node/rpc_rec.rs; соединение — хост узла).
+    let rec = |source: &str, text: String| {
+        super::rpc_rec::rec(ctx, source, std::borrow::Cow::Borrowed(&body), text)
+    };
+    first_accepted_from(runs, calls.len(), accept, rec).await
 }
 
 /// Первый ответ из `runs`, прошедший `accept` (без сети — проверяется на записанных ответах). Не прошёл, больше
@@ -89,15 +93,18 @@ where
         .into_iter()
         .map(|f| async move { (SOURCE.to_string(), f.await) })
         .collect();
-    first_accepted_from(runs, n, accept).await
+    first_accepted_from(runs, n, accept, |_, _| {}).await
 }
 
 /// То же, у каждого запроса — свой источник ошибок (хост узла — host_source): ошибки вызовов внутри пачки называют
-/// узел. Принимает: запросы (источник, итог), число вызовов, проверку. Возвращает: как first_accepted.
+/// узел. Этап 2 полного цикла: `rec` получает каждый пришедший ответ (источник, текст владением) после разбора — для
+/// сырого журнала (node/rpc_rec.rs), без копии тела. Принимает: запросы (источник, итог), число вызовов, проверку,
+/// запись ответа. Возвращает: как first_accepted.
 pub async fn first_accepted_from<T, F>(
     runs: Vec<F>,
     n: usize,
     accept: impl Fn(Vec<GatewayResult<Box<RawValue>>>) -> Result<T, Reject>,
+    rec: impl Fn(&str, String),
 ) -> Result<T, Lost>
 where
     F: std::future::Future<Output = (String, GatewayResult<Capped<String>>)>,
@@ -106,16 +113,20 @@ where
     let mut lost = Lost::default();
     while let Some((source, res)) = futures_util::StreamExt::next(&mut runs).await {
         match res {
-            Ok(Capped::Got(text)) => match split_from(&text, n, &source)
-                .map_err(|e| Reject {
-                    why: e.message,
-                    head: None,
-                })
-                .and_then(&accept)
-            {
-                Ok(t) => return Ok(t),
-                Err(why) => lost.rejected.push(why),
-            },
+            Ok(Capped::Got(text)) => {
+                let parts = split_from(&text, n, &source);
+                rec(&source, text);
+                match parts
+                    .map_err(|e| Reject {
+                        why: e.message,
+                        head: None,
+                    })
+                    .and_then(&accept)
+                {
+                    Ok(t) => return Ok(t),
+                    Err(why) => lost.rejected.push(why),
+                }
+            }
             Ok(Capped::Over(f)) => lost.over = Some(Box::new(f)),
             Err(e) => lost.failed = Some(Box::new(e)),
         }

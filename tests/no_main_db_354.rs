@@ -65,14 +65,14 @@ async fn rules_from_memory_follow_changes() {
     {
         let db = Db::open(&p).unwrap();
         assert!(arb::storage::rules::list(&db).await.unwrap().is_empty());
-        let r = arb::storage::rules::create(&db, retry(ErrorCode::RateLimited, 2))
+        let r = arb::storage::rules::create(&db, retry(ErrorCode::RateLimited, 2), "тест")
             .await
             .unwrap();
         let got = arb::storage::rules::list(&db).await.unwrap();
         assert_eq!(got.len(), 1, "создание видно сразу");
         let mut r2 = r.clone();
         r2.enabled = false;
-        assert!(arb::storage::rules::update(&db, r2).await.unwrap());
+        assert!(arb::storage::rules::update(&db, r2, "тест").await.unwrap());
         assert!(
             !arb::storage::rules::list(&db).await.unwrap()[0].enabled,
             "изменение видно сразу"

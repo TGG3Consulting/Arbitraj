@@ -147,7 +147,7 @@ async fn retry_rule_does_not_apply_and_errors_not_counted() {
         (ErrorCode::PriceOutOfRange, RuleScope::Venue(v("mexc"))),
         (ErrorCode::RateLimited, RuleScope::All),
     ] {
-        arb::storage::rules::create(&core.inner.deps.db, rule(ev, scope))
+        arb::storage::rules::create(&core.inner.deps.db, rule(ev, scope), "тест")
             .await
             .unwrap();
     }
@@ -180,7 +180,7 @@ async fn retry_rule_does_not_apply_and_errors_not_counted() {
         scope: RuleScope::Venue(v("bingx")),
         enabled: true,
     };
-    arb::storage::rules::create(&core.inner.deps.db, stop)
+    arb::storage::rules::create(&core.inner.deps.db, stop, "тест")
         .await
         .unwrap();
     let on_bingx = GatewayError::new(

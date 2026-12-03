@@ -17,6 +17,8 @@
 //! причины на всю площадку (поиск циклов не удался, нет кошелька «DEX ↔ DEX» в маппинге) — один раз на площадку (решение 139).
 //! dex_dex.scan_min_interval_ms (необязательная) — наименьший промежуток между проходами (как
 //! signal.eval_min_interval_ms, решение 109); не задана — без предела (проход сразу за толчком).
+//! Этап 3 полного цикла: каждое решение по сигналу цикла (отбор, отказ, сухая сделка, запуск) — запись журнала
+//! сигналов без свёртки (signal_rec.rs cycle; сигнал перемещается, сериализация — в потоке записи).
 //! Кто вызывает: core/engine.rs (задача run).
 //! От чего зависит: core/{cycle_plan, cycle_deal, cycle_state, cycle_scan_log, risk, dry, deps, dex_account}.rs, gateway (Venue,
 //! VenueKind).
@@ -118,12 +120,15 @@ async fn pass(core: &Core, v: &VenueId) {
     core.inner.cycles.fresh(&venue_key(v, "scan"), "");
     // Решение 404: итог прохода (адаптер — по базовым, ядро — отбор кандидатов) в журнал core.cycle_scan, свёрнуто.
     super::cycle_scan_log::note(core, v, tally, &list, scan_ms).await;
-    let cands: Vec<DexCycle> = list
-        .into_iter()
-        .filter(|c| {
-            c.venue == *v && c.executable && c.net_profit.is_some_and(|p| p > Decimal::ZERO)
-        })
-        .collect();
+    // Тот же отбор, что раньше (своя площадка, исполним, чистая > 0). Этап 3 полного цикла: не прошедший отбор — запись
+    // журнала сигналов без свёртки с кодом отбора (signal_rec.rs; сигнал перемещается, без копии).
+    let mut cands: Vec<DexCycle> = Vec::new();
+    for c in list {
+        match pick_code(&c, v) {
+            None => cands.push(c),
+            Some(code) => super::signal_rec::cycle(core, c, Some(code), None, None),
+        }
+    }
     let alive: HashSet<String> = cands.iter().map(key).collect();
     core.inner.cycles.retain(&v.0, &alive);
     // Решение 139: причина на всю площадку (нет кошелька «DEX ↔ DEX» в маппинге) — одна запись на смену причины, а не
@@ -136,7 +141,11 @@ async fn pass(core: &Core, v: &VenueId) {
             .row(crate::settings::accounts::ROW_DEX_DEX)
             .is_none()
         {
-            return say(core, v, &wk, super::dex_account::NO_WALLET).await;
+            say(core, v, &wk, super::dex_account::NO_WALLET).await;
+            for c in cands {
+                rec(core, c, super::dex_account::NO_WALLET);
+            }
+            return;
         }
         core.inner.cycles.fresh(&wk, "");
     }
@@ -144,32 +153,63 @@ async fn pass(core: &Core, v: &VenueId) {
         let k = key(&c);
         let d = match cycle_plan::direction(core, &c) {
             Ok(d) => d,
-            Err(why) => return say(core, v, &k, &why).await,
+            Err(why) => {
+                say(core, v, &k, &why).await;
+                return rec(core, c, &why);
+            }
         };
         if let Err(why) = super::risk::can_open(core, &d) {
-            return say(core, v, &k, &why).await;
+            say(core, v, &k, &why).await;
+            return rec(core, c, &why);
         }
         let plan = match cycle_plan::plan(core, &c, None).await {
             Ok(p) => p,
             Err(why) => {
                 say(core, v, &k, &why).await;
+                rec(core, c, &why);
                 continue;
             }
         };
         if super::dry::mode(&deps.settings).is_dry() {
-            return dry(core, &k, plan).await;
+            dry(core, &k, plan).await;
+            return super::signal_rec::cycle(core, c, None, None, Some("dry"));
         }
         match cycle_deal::run(core, plan).await {
-            Outcome::Done => return,
+            Outcome::Done => return super::signal_rec::cycle(core, c, None, None, Some("started")),
             Outcome::Busy => {
                 // Решение 404: раньше молча. Причина — один раз на смену (как прочие отказы цикла).
                 let why = "по базовой монете уже идёт сделка (замок «одна сделка на монету»)";
                 say(core, v, &k, why).await;
+                rec(core, c, why);
                 continue;
             }
-            Outcome::Refused(why) => say(core, v, &k, &why).await,
+            Outcome::Refused(why) => {
+                say(core, v, &k, &why).await;
+                rec(core, c, &why);
+            }
         }
     }
+}
+
+/// Этап 3 полного цикла: код отбора кандидатов (тот же фильтр, что раньше): None — кандидат; иначе — почему нет.
+/// Принимает: сигнал, площадку прохода. Ошибок нет.
+fn pick_code(c: &DexCycle, v: &VenueId) -> Option<&'static str> {
+    if c.venue != *v {
+        Some("other_venue")
+    } else if !c.executable {
+        Some("not_executable")
+    } else if c.net_profit.is_none() {
+        Some("no_net")
+    } else if c.net_profit.is_some_and(|p| p <= Decimal::ZERO) {
+        Some("net_not_positive")
+    } else {
+        None
+    }
+}
+
+/// Этап 3 полного цикла: отказ кандидата-цикла — запись журнала сигналов (перемещение сигнала, без ожидания).
+fn rec(core: &Core, c: DexCycle, why: &str) {
+    super::signal_rec::cycle(core, c, None, Some(why.to_string()), None);
 }
 
 /// Сухой режим: сухая сделка цикла и итог — в журнал и cycle.dry (один раз на смену итога). Ошибок нет.

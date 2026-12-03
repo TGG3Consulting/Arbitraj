@@ -39,7 +39,8 @@
 //! Кто вызывает: core/tick.rs (enqueue), core/engine.rs (задача run), тесты (accepted).
 //! От чего зависит: engine.rs, profit.rs, dry.rs, executor.rs, card_job.rs, episode_run.rs, view.rs, calc_timing.rs,
 //! calc_report.rs, reject_log.rs, reject_shape.rs, gateway/calc_meter.rs, busy_calc.rs (решение 267), cand_wait.rs (334),
-//! cand_signal_note.rs (решение 359: сигнал и возраст цен — в data записи отказа).
+//! cand_signal_note.rs (решение 359: сигнал и возраст цен — в data записи отказа), signal_rec.rs (этап 3 полного цикла:
+//! каждое решение — запись журнала сигналов без свёртки, только постановка в очередь).
 //! Настройки: через profit.rs, dry.rs, card.rs, episode_cfg.rs; journal.repeat_flush_ms (решение 155);
 //! profit.calc_concurrency, profit.calc_wait_ms (решение 334), log.events_lost_interval_s (cand_wait.rs).
 
@@ -259,7 +260,9 @@ async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
         .filter(|_| !audit && matches!(mode, Mode::Live))
         .and_then(|ms| from.checked_add(Duration::from_millis(ms)));
     let work = super::final_depth::before_order(deadline, Box::pin(work));
-    let end = limit.and_then(|ms| from.checked_add(Duration::from_millis(ms))).map(Into::into);
+    let end = limit
+        .and_then(|ms| from.checked_add(Duration::from_millis(ms)))
+        .map(Into::into);
     let work = crate::gateway::quote_stage::with_calc_deadline(end, work);
     let (verdict, remaining_depth) = match limit {
         Some(ms) => match timeout(Duration::from_millis(ms), work).await {
@@ -333,6 +336,9 @@ async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
             {
                 check.enqueue_candidate(core, plan.at, "candidate_rejected");
             }
+            // Этап 3 полного цикла: отказ — запись журнала сигналов без свёртки (signal_rec.rs: только постановка в
+            // очередь перемещением; сериализация — в потоке записи).
+            super::signal_rec::calc(core, d.clone(), Some(reason), best, None, audit);
         }
     }
 }
@@ -402,6 +408,18 @@ async fn accepted_timed(
     };
     // Задача t165: итог старта (запущена / сухой режим / отказ) — всегда в запись core.candidate (и эпизода).
     let note = Some(super::start_note::note(&start));
+    // Этап 3 полного цикла: вход — запись журнала сигналов без свёртки (signal_rec.rs). Calc нужен дальше карточке —
+    // копия только при включённом журнале (signal_log.enabled); сериализация — в потоке записи.
+    if super::signal_rec::wanted(core) {
+        super::signal_rec::calc(
+            core,
+            d.clone(),
+            None,
+            Some(calc.clone()),
+            note.clone(),
+            false,
+        );
+    }
     submit(
         core,
         Job {

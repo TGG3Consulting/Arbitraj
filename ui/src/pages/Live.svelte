@@ -9,7 +9,8 @@
     Данные — GET /api/spreads, /api/candidates; живые сообщения spread и candidate обновляют строки на месте.
   Кто вызывает: App.svelte.
   От чего зависит: lib/api.js, lib/live.svelte.js, lib/coreLabels.js, lib/coinNames.svelte.js, lib/labels.js, components/ErrorText.svelte,
-    components/LiveCoins.svelte, components/CostLines.svelte, components/DryBanner.svelte, components/SignalCard.svelte,
+    components/LiveCoins.svelte, components/CostLines.svelte, components/DryBanner.svelte, components/SignalLogStatus.svelte (журнал сигналов,
+    этап 3 полного цикла), components/SignalCard.svelte,
     components/DexCycles.svelte (сигнал циклов DEX ↔ DEX, решение 85), components/CalcTiming.svelte (время расчёта по
     этапам, решение 129).
   Настройки: нет (пороги signal.*, money.*, profit.*, подбор объёма size.* — экран «Настройки»).
@@ -40,6 +41,7 @@
   import CostLines from '../components/CostLines.svelte';
   import LiveCoins from '../components/LiveCoins.svelte';
   import DryBanner from '../components/DryBanner.svelte';
+  import SignalLogStatus from '../components/SignalLogStatus.svelte';
   import SignalCard from '../components/SignalCard.svelte';
   import DexCycles from '../components/DexCycles.svelte';
   import UncappedLine from '../components/UncappedLine.svelte';
@@ -129,6 +131,7 @@
 
 <h1>Живой экран</h1>
 <DryBanner always />
+<SignalLogStatus />
 <ErrorText text={error} />
 <div class="row">
   <input placeholder="монета" bind:value={filter} />

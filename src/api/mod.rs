@@ -44,5 +44,6 @@ pub mod wallets_chain;
 pub mod wallets_dex;
 pub mod wallets_migrate;
 pub mod wallets_view;
+pub mod signal_log;
 pub mod windows;
 pub mod ws;

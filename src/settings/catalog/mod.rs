@@ -60,6 +60,7 @@ mod okx;
 mod phemex;
 pub mod send;
 mod sieve;
+mod signal_log;
 mod signals;
 mod sizing;
 mod trade;
@@ -148,6 +149,7 @@ static PARTS: &[&[SettingDef]] = &[
     signals::SIGNALS,
     uncapped::UNCAPPED,
     window::WINDOW,
+    signal_log::SIGNAL_LOG,
     feed_watch::FEED_WATCH,
     book_events::BOOK_EVENTS,
     lost_events::LOST_EVENTS,

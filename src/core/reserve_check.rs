@@ -234,7 +234,7 @@ pub fn prepare(
         input,
         closure_share: cx.closure_share,
         proceeds,
-        buy_avg: cx.units_b_per_a.to_buy(qa.avg_price).ok()?,
+        buy_avg: qa.avg_price,
         sell_avg: qb.avg_price,
         reserve_usdt: costs.iter().find(|l| l.kind == CostKind::PriceMoveReserve)
             .and_then(|l| l.usdt).unwrap_or_default(),

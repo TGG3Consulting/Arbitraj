@@ -39,3 +39,6 @@ Thumbs.db
 
 # Кэш Python (скрипты tools/)
 __pycache__/
+
+# Шаг 0 плана сетей: результаты прогона deal_replay (суммы сделок) — не в репозиторий.
+deal_replay*.jsonl

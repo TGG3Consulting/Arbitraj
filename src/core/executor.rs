@@ -468,7 +468,7 @@ async fn run(
     }
     // Решение 103: свободного меньше списания плана — объём подбирается заново под свободный остаток (все затраты,
     // финальная котировка, пороги). Не выгодно — отказ до ордера. Часть 4 решения 266: подбор уже сделан предпроверкой.
-    let mut plan = if bal.is_none() && super::refit::needed(&plan, cap) {
+    let plan = if bal.is_none() && super::refit::needed(&plan, cap) {
         // Решение 265: подбор под остаток — шаг и свои этапы пересчёта.
         let at = ts.at();
         let refit = Box::pin(super::refit::plan(core, &d, cap, &plan));
@@ -507,6 +507,7 @@ async fn run(
     };
     // Решение 217: рынок на момент решения — до ордера покупки (копии из памяти адаптеров; расчёт выключен — пропуск).
     let at = ts.at();
+    let mut plan = std::sync::Arc::new(plan);
     let mut frozen = super::uncapped_entry::freeze(core, &plan).await;
     ts.mark(at, || "снимок рынка момента решения".into());
     // Покупка на A. Решение 262 (ТЗ «Покупка на A»): у биржи лимит IOC — худший уровень стакана плана (после refit —
@@ -544,8 +545,10 @@ async fn run(
             Some(plan.order_cap(cap)),
             Some(&mut gas),
         );
+        let evidence = budget.map(|_| (core.clone(), plan.clone(), frozen.as_ref().and_then(|f| f.as_ref().ok()).cloned()));
+        let trade = crate::gateway::tip_budget::scope(budget, trade);
         let (bought, order) = super::step_timing::measure_if(
-            on, Box::pin(crate::gateway::tip_budget::scope(budget, trade)),
+            on, Box::pin(super::tip_reprice::scope(evidence, Box::pin(trade))),
         ).await;
         ts.mark(at, || format!("ордер покупки {}", d.buy_on.0));
         let e = match bought {
@@ -570,7 +573,7 @@ async fn run(
                 deal.plan = serde_json::to_value(&*p).unwrap_or_default();
                 super::cash_order::opening(core, &mut deal, p.qty, p.buy_worst, p.spend_max).await;
                 deal.plan_profit_usd = p.profit_usd;
-                plan = *p;
+                plan = std::sync::Arc::from(p);
                 super::ledger::save(core, &deal).await;
             }
             Err(why) => {

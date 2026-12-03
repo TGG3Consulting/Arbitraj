@@ -183,6 +183,8 @@ pub fn rebuilt_notice(env: &Env, req: &TradeRequest, probe_block: u64) {
 
 use crate::gateway::tip_budget::{Gross, ProfitBudget};
 
+type ReducedBuy = tokio::sync::oneshot::Receiver<Option<(Decimal, std::time::Instant)>>;
+
 tokio::task_local! { static ROUTER_FLOOR: U256; }
 
 pub(super) fn tipped_router_floor() -> Option<U256> {
@@ -192,6 +194,7 @@ pub(super) fn tipped_router_floor() -> Option<U256> {
 /// Bind the paying variant to the original plan and preserve its encoded minimum.
 pub(super) struct RouterAdmission {
     budget: ProfitBudget,
+    reduced_buy: Option<ReducedBuy>,
 }
 
 impl RouterAdmission {
@@ -205,7 +208,17 @@ impl RouterAdmission {
         if parse.wallet.is_none() || request.deal_id.is_empty() {
             return None;
         }
-        Some((self.budget, plan.tip_output_floor(base, plan.min_total())?))
+        Some((self.ready_budget()?, plan.tip_output_floor(base, plan.min_total())?))
+    }
+
+    fn ready_budget(mut self) -> Option<ProfitBudget> {
+        if let Some(quote) = &mut self.reduced_buy {
+            let (net, deadline) = quote.try_recv().ok()??;
+            self.budget.expires = self.budget.expires.min(deadline);
+            if std::time::Instant::now() >= self.budget.expires { return None; }
+            self.budget.profit_usdt = self.budget.profit_usdt.min(net);
+        }
+        (self.budget.profit_usdt > self.budget.min_usdt).then_some(self.budget)
     }
 }
 
@@ -230,8 +243,7 @@ pub(super) fn router_budget(
     { return None; }
     let expected = expected()?;
     let paid = || num::to_decimal(input()?, decimals.1);
-    final_budget(budget, req.side, req.qty, paid, expected)
-        .map(|budget| RouterAdmission { budget })
+    final_budget(budget, req.side, req.qty, paid, expected, crate::core::tip_reprice::reduced_buy)
 }
 
 fn final_budget(
@@ -240,15 +252,20 @@ fn final_budget(
     qty: rust_decimal::Decimal,
     paid: impl FnOnce() -> Option<rust_decimal::Decimal>,
     expected: rust_decimal::Decimal,
-) -> Option<ProfitBudget> {
+    reprice: impl FnOnce(Decimal, Decimal) -> Option<ReducedBuy>,
+) -> Option<RouterAdmission> {
     use crate::core::types::Side;
     use rust_decimal::Decimal;
     if expected <= Decimal::ZERO { return None; }
+    let mut reduced_buy = None;
     match (side, budget.planned_gross?) {
-        (Side::Buy, Gross::Buy { .. }) if expected >= qty => {
+        (Side::Buy, Gross::Buy { .. }) => {
             let input = paid()?;
             if input <= Decimal::ZERO { return None; }
             budget = budget.after_buy(input)?;
+            if expected < qty {
+                reduced_buy = Some(reprice(expected, input)?);
+            }
         }
         (Side::Sell, Gross::Sell { proceeds }) => {
             let delta = expected.checked_sub(proceeds)?;
@@ -256,7 +273,7 @@ fn final_budget(
         }
         _ => return None,
     }
-    (budget.profit_usdt > budget.min_usdt).then_some(budget)
+    (budget.profit_usdt > budget.min_usdt).then_some(RouterAdmission { budget, reduced_buy })
 }
 
 /// Обмен после разрешений: база проверки баланса — баланс выходного токена кошелька, прочитанный прямо перед подписью

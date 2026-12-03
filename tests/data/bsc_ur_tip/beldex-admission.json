@@ -1,0 +1,118 @@
+{
+  "qty": "873.2",
+  "invested": "57.176770679384455890999999959",
+  "proceeds": "60.513978000000000000000000010",
+  "profit_usd": "0.8783349245608470903889956755",
+  "costs_usdt": "2.4588723960546970186110043755",
+  "id": "20261203165413037BELDEX",
+  "costs": [
+    {
+      "stage": "A",
+      "kind": "Gas",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "0.00905352020300000000000000",
+      "amount": "0.000017247100000000",
+      "asset": "BNB"
+    },
+    {
+      "stage": "A",
+      "kind": "PoolFee",
+      "in_qty": false,
+      "in_price": true,
+      "usdt": "0.0057176770679384455891",
+      "amount": "0.0057176770679384455891",
+      "asset": "USDT"
+    },
+    {
+      "stage": "A",
+      "kind": "HookImpact",
+      "in_qty": false,
+      "in_price": true,
+      "usdt": "0",
+      "amount": "0",
+      "asset": "BNB"
+    },
+    {
+      "stage": "A",
+      "kind": "Gas",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "0.00770707475300000000000000",
+      "amount": "0.000014682100000000",
+      "asset": "BNB"
+    },
+    {
+      "stage": "A",
+      "kind": "PoolFee",
+      "in_qty": false,
+      "in_price": true,
+      "usdt": "0.0285827651447972616721200000",
+      "amount": "0.000054450622263534684",
+      "asset": "BNB"
+    },
+    {
+      "stage": "A",
+      "kind": "BuyTax",
+      "in_qty": true,
+      "in_price": true,
+      "usdt": "0",
+      "amount": "0",
+      "asset": "BELDEX"
+    },
+    {
+      "stage": "A",
+      "kind": "HookImpact",
+      "in_qty": true,
+      "in_price": true,
+      "usdt": "0",
+      "amount": "0",
+      "asset": "BELDEX"
+    },
+    {
+      "stage": "перевод",
+      "kind": "TransferGas",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "0.00169779684690000000000000",
+      "amount": "0.000003234330000000",
+      "asset": "BNB"
+    },
+    {
+      "stage": "перевод",
+      "kind": "TransferTax",
+      "in_qty": true,
+      "in_price": false,
+      "usdt": "0",
+      "amount": "0",
+      "asset": "BELDEX"
+    },
+    {
+      "stage": "B",
+      "kind": "TradeFee",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "0.060513978",
+      "amount": "0.060513978",
+      "asset": "USDT"
+    },
+    {
+      "stage": "возврат USDT",
+      "kind": "UsdtReturn",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "0.15",
+      "amount": "0.15",
+      "asset": "USDT"
+    },
+    {
+      "stage": "ядро",
+      "kind": "PriceMoveReserve",
+      "in_qty": false,
+      "in_price": false,
+      "usdt": "2.2299000262517970186110043755",
+      "amount": "2.2299000262517970186110043755",
+      "asset": "USDT"
+    }
+  ]
+}

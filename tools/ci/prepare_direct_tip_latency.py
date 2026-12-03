@@ -63,10 +63,11 @@ one("if target == n.executor {", """if format!("{target:#x}") == "0xd9c500dff816
 one("let (ctx, ready, witnesses) = setup().await;", """let (ctx, all, all_posts) = setup().await;
     let mut ready = vec![];
     let mut witnesses = vec![];
+    let all_channels = std::env::var("UR_CHANNELS").is_ok_and(|v| v == "all");
     for (r,w) in all.into_iter().zip(all_posts) {
         let id = r.ch.id;
-        if matches!(id,"club48"|"jetbuilder"|"blockrazor") {
-            if id == "jetbuilder" { set(&ctx,Scope::Channel(id.into()),"channel.tip_matrix_enabled",json!(false)).await; }
+        if all_channels || matches!(id,"club48"|"jetbuilder"|"blockrazor") {
+            if r.ch.tips && id != "club48" { set(&ctx,Scope::Channel(id.into()),"channel.tip_matrix_enabled",json!(false)).await; }
             ready.push(r); witnesses.push(w);
         } else { set(&ctx,Scope::Channel(id.into()),"channel.enabled",json!(false)).await; }
     }

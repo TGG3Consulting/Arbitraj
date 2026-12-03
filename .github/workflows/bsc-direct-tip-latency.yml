@@ -6,8 +6,10 @@ on:
     paths:
       - '.github/workflows/bsc-direct-tip-latency.yml'
       - 'tools/ci/prepare_direct_tip_latency.py'
-      - 'src/venues/bsc_dex/exec/ur_tip.rs'
-      - 'src/venues/bsc_dex/exec/variant_send.rs'
+      - 'src/venues/bsc_dex/exec/**'
+      - 'src/venues/bsc_dex/send/**'
+      - 'src/core/tip_reprice*'
+      - 'tests/data/bsc_ur_tip/**'
 permissions:
   contents: read
 concurrency:
@@ -70,13 +72,25 @@ jobs:
         working-directory: source
         run: |
           chmod +x ../bins/measure-direct-*/measure
-          for scenario in buy sell; do
-            if [ "$scenario" = buy ]; then versions='baseline candidate'; else versions='candidate baseline'; fi
-            for variant in $versions; do
-              dir="$GITHUB_WORKSPACE/reports/$scenario/$variant"
-              mkdir -p "$dir"
-              UR_CASE="$scenario" TIP_TIMING_ARTIFACT="$dir/time.json" "../bins/measure-direct-$variant/measure"                 venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post --exact --test-threads=1
-              jq -e 'length==6 and all(.[]; .samples==100) and ([.[].channel] | unique) == ["blockrazor","club48","jetbuilder"]' "$dir/channel-tip-end-to-end.json" >/dev/null
+          for layout in three all; do
+            if [ "$layout" = three ]; then
+              channels='["blockrazor","club48","jetbuilder"]'
+            else
+              channels='["blockrazor","blockrazor_builder","bloxroute_cloud","club48","flashblock","jetbuilder","nodereal","nodereal_api"]'
+            fi
+            for scenario in buy sell; do
+              if [ "$scenario" = buy ]; then versions='baseline candidate'; else versions='candidate baseline'; fi
+              for variant in $versions; do
+                dir="$GITHUB_WORKSPACE/reports/$layout/$scenario/$variant"
+                mkdir -p "$dir"
+                UR_CASE="$scenario" UR_CHANNELS="$layout" TIP_TIMING_ARTIFACT="$dir/time.json" \
+                  "../bins/measure-direct-$variant/measure" \
+                  venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post --exact --test-threads=1
+                jq -e --argjson channels "$channels" '
+                  length == (2 * ($channels | length)) and all(.[]; .samples == 100)
+                  and ([.[].channel] | unique) == $channels
+                ' "$dir/channel-tip-end-to-end.json" >/dev/null
+              done
             done
           done
       - uses: actions/upload-artifact@v4

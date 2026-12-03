@@ -15,7 +15,7 @@
 //! Методы и параметры — execution-apis: https://github.com/ethereum/execution-apis/tree/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth
 //! Адрес узла с ключом в журнал и ошибки не попадает (reqwest: without_url).
 //! Этап 2 полного цикла (03.12.2026): запрос и ответ узла (call_raw, call_unpaced, batch) — в сырой журнал при
-//! raw.node_rpc = да (node/rpc_rec.rs), владением после разбора; post / post_within (каналы отправки) не пишутся.
+//! raw.node_rpc = да (node/rpc_rec.rs), владением после разбора; post / post_within сами не пишут: ответ канала отправки пишет send/ready.rs после разбора.
 
 use std::borrow::Cow;
 

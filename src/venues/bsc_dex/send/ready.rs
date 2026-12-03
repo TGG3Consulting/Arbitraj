@@ -5,6 +5,7 @@
 //! Кто вызывает: send/mod.rs, send/check.rs.
 //! От чего зависит: send/channel.rs, send/sequencer_cond.rs, send/seq_opts.rs, node/rpc.rs (POST), node/jsonrpc.rs,
 //! node/arb_min_gas.rs, errors.rs, ctx.rs.
+//! Этап 2 полного цикла (03.12.2026): ответ канала на отправку — в сырой журнал при raw.node_rpc = да (node/rpc_rec.rs).
 //! Настройки: channel.enabled, channel.url, channel.method, channel.min_gas_price_gwei, channel.tip_enabled,
 //! channel.tip_bnb, channel.tip_address, channel.cond_time_window_s, channel.http_timeout_ms, channel.submit_method,
 //! channel.sync_timeout_ms [канал]; dex.arb_gas_info [площадка DEX]; секрет channel.<id>.key (открытая отправка —
@@ -278,7 +279,7 @@ impl Ready {
                 started_at,
             )
             .await?;
-            match jsonrpc::parse_text(&text, self.ch.title, Op::Send) {
+            let out = match jsonrpc::parse_text(&text, self.ch.title, Op::Send) {
                 Ok(raw) if self.endpoint_config.is_some() => {
                     let hash: alloy_primitives::B256 = jsonrpc::decode(&raw, self.ch.title)?;
                     if hash != alloy_primitives::keccak256(&txs[0]) {
@@ -294,7 +295,11 @@ impl Ready {
                 Err(e) if conditional => Err(sequencer_cond::explain(&text, e)),
                 Err(e) if sync => Err(seq_opts::explain_sync(&text, e)),
                 Err(e) => Err(e),
-            }
+            };
+            // Этап 2 полного цикла: ответ канала отправки (в том числе свой узел как канал) — в сырой журнал при
+            // raw.node_rpc = да, после разбора, без ожидания (node/rpc_rec.rs; соединение — имя канала).
+            super::super::node::rpc_rec::rec(ctx, self.ch.title, std::borrow::Cow::Borrowed(&body), text);
+            out
         }
         .await;
         // Аудит settle-node п. 12: сбой отправки подтверждение сети точки не снимает (только ответ другой сети,

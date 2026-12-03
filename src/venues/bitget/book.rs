@@ -143,7 +143,7 @@ impl Books {
     /// Принимает: окружение, кэш комиссий, символ Bitget пары, монету, сторону, количество монет.
     /// Возвращает: Quote (fillable_qty меньше qty, если глубины не хватает).
     /// Ошибки: StaleData — стакана нет, соединение молчит дольше feed.stale_after_ms или
-    /// кадра пары нет дольше venue.book_stale_ms и нет подтверждения тихой пары (решение 213); NotConfigured — feed.stale_after_ms не задана; комиссия.
+    /// кадра пары нет дольше venue.book_stale_ms и нет подтверждения тихой пары (решение 213); NotConfigured — feed.stale_after_ms или venue.quote_asset не задана; комиссия.
     pub async fn quote(
         &self,
         ctx: &Ctx,
@@ -234,7 +234,8 @@ pub fn priced(
 }
 
 /// Решение 217: снимок стакана и плана комиссии (та же формула у живой котировки — priced).
-/// Принимает: окружение, кэш комиссий, символ, монету, сторону, стакан (копия). Ошибки: комиссия.
+/// Принимает: окружение, кэш комиссий, символ, монету, сторону, стакан (копия). Ошибки: комиссия;
+/// NotConfigured — venue.quote_asset не задана.
 pub fn frozen(
     ctx: &Ctx,
     fees: &Fees,
@@ -251,7 +252,7 @@ pub fn frozen(
         book,
         // Комиссия taker аккаунта (не входит в avg_price). Решение 219: Bitget берёт комиссию из получаемой монеты
         // (Get Order Info, feeDetail.newFees: t — «total trading fees, unit: currency obtained from the transaction»; факт
-        // 08.11: покупка — в монете): покупка — в монете от количества, продажа — в USDT от суммы. Скидка BGB — часть или
+        // 08.11: покупка — в монете): покупка — в монете от количества, продажа — в котируемой монете (venue.quote_asset) от суммы. Скидка BGB — часть или
         // вся комиссия в BGB, размер скидки в документации нет (fees.rs): расчёт по обычной ставке в получаемой монете —
         // худший случай для количества монет; не хватит BGB — Bitget сам берёт остаток из получаемой монеты (r).
         fee: BookFee {
@@ -260,7 +261,8 @@ pub fn frozen(
             asset: if side == Side::Buy {
                 asset.ticker.clone()
             } else {
-                "USDT".into()
+                // Котируемая монета — из venue.quote_asset (CLAUDE.md: никаких хардкодов; BSC — USDT).
+                ctx.text("venue.quote_asset")?
             },
             paid_in: None,
         },

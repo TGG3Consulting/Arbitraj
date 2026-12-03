@@ -184,14 +184,15 @@ pub fn frozen(
         book,
         // Комиссия taker аккаунта (не входит в avg_price). Решение 219: «The trading fee unit charged is based on the
         // purchased cryptocurrency» (Bybit Help Center «Spot Trading: Fees Explained»; факт 08.11: покупка — в монете):
-        // покупка — в монете от количества, продажа — в USDT от суммы.
+        // покупка — в монете от количества, продажа — в котируемой монете (venue.quote_asset) от суммы.
         fee: BookFee {
             rate: rates.taker,
             per_coin: side == Side::Buy,
             asset: if side == Side::Buy {
                 asset.ticker.clone()
             } else {
-                "USDT".into()
+                // Котируемая монета — из venue.quote_asset (CLAUDE.md: никаких хардкодов; BSC — USDT).
+                ctx.text("venue.quote_asset")?
             },
             paid_in: None,
         },

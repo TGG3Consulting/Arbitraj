@@ -10,11 +10,12 @@
 
 ## Как запускать (на сервере или у владельца, на КОПИИ базы)
 
-1. Копия базы (бот может работать): `sqlite3 <data>/arb.sqlite ".backup /tmp/replay/arb.sqlite"` и
-   `sqlite3 <data>/ledger.sqlite ".backup /tmp/replay/ledger.sqlite"` (учёт ядра с решения 353 — в ledger.sqlite рядом;
-   программа сама берёт ledger.sqlite из той же папки, если он есть). Можно указать и сам ledger.sqlite.
+1. Копия файла учёта ядра (бот может работать): `sqlite3 <data>/ledger.sqlite ".backup /tmp/replay/ledger-a646.sqlite"`.
+   Сделки (core_state) с решения 353 лежат в ledger.sqlite, не в arb.sqlite. В `--db` указывается ИМЕННО файл учёта;
+   программа читает РОВНО его (имя любое), только на чтение, и ничего рядом не ищет. Файл без таблицы core_state
+   (например, arb.sqlite) — отказ с ошибкой «нет таблицы core_state».
 2. Эталон текущей сборкой:
-   `./deal_replay run --db /tmp/replay/arb.sqlite --out /tmp/replay/before.jsonl --default-net bsc --net bsc`
+   `./deal_replay run --db /tmp/replay/ledger-a646.sqlite --out /tmp/replay/before.jsonl --default-net bsc --net bsc`
 3. Новая сборка на той же копии: то же с `--out /tmp/replay/after.jsonl`.
 4. Сравнение: `./deal_replay compare /tmp/replay/before.jsonl /tmp/replay/after.jsonl` — печатает
    «совпало N / не совпало M строк» и ID сделок с расхождением; код выхода 0 — всё совпало, 1 — есть расхождение,
@@ -23,6 +24,16 @@
 Составы: `--net bsc` (а), `--net base` (б), `--net all` (в). `--default-net` — сеть записей без «chain» (живая база
 BSC — `bsc`, CLAUDE.md: «старые записи без сети — это BSC»). Файл результата внутри git-репозитория программа писать
 откажется: в нём суммы. Результаты и копию базы в репозиторий и в логи CI не класть.
+
+## Дефект 03.12.2026 (исправлен)
+
+`deal_replay run --db /data/replay/ledger-a646.sqlite` читал не этот файл, а `ledger.sqlite` из той же папки: программа
+открывала базу через `Db::open_existing`, а `Db` берёт учёт рядом по `ledger_db::path_near` (имя всегда
+`ledger.sqlite`), имя файла из `--db` игнорировалось. Прогоны с копиями под другим именем могли сравнивать не те
+данные. Теперь файл открывается напрямую (`ledger_db::open_file_read_only`: SQLite только на чтение, проверка таблицы
+core_state), логика бота не менялась. Тест: `tests/deal_replay.rs` `reads_exactly_the_given_file` — в одной папке
+ledger.sqlite и копия с другим именем с разным числом сделок. Эталоны, снятые старой сборкой с `--db` не на
+ledger.sqlite, переснять.
 
 ## Что сравнивается (по каждой сделке)
 

@@ -4,7 +4,8 @@ fn beldex() -> Receipt {
     serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/data/bsc_ur_tip/beldex-receipt.json"
-    ))).unwrap()
+    )))
+    .unwrap()
 }
 
 #[test]
@@ -32,7 +33,10 @@ fn direct_tip_is_bound_to_the_exact_signed_bsc_transaction() {
     let mut winner = bare.clone();
     winner.transaction_hash = Some(signed);
     winner.logs.clear(); // A native TRANSFER by this router emits no payment event.
-    assert_eq!(restored.payment(&winner).unwrap(), (signed, Some(rust_decimal::Decimal::new(1,3))));
+    assert_eq!(
+        restored.payment(&winner).unwrap(),
+        (signed, Some(rust_decimal::Decimal::new(1, 3)))
+    );
     winner.status = U64::ZERO;
     assert_eq!(restored.payment(&winner).unwrap(), (signed, None));
 
@@ -52,7 +56,10 @@ fn direct_tip_is_bound_to_the_exact_signed_bsc_transaction() {
 
     // Old manifests without the new field still require the executor payment event.
     let mut old = serde_json::to_value(&restored).unwrap();
-    old["variants"][0].as_object_mut().unwrap().remove("direct_router");
+    old["variants"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("direct_router");
     let historical: Manifest = serde_json::from_value(old).unwrap();
     assert!(historical.payment(&winner).is_err());
 

@@ -190,13 +190,32 @@ pub(super) fn tipped_router_floor() -> Option<U256> {
 }
 
 /// Keep the admitted output as a balance floor on the paying variant alone.
+pub(super) struct RouterAdmission {
+    budget: ProfitBudget,
+    minimum_received: U256,
+}
+
+impl RouterAdmission {
+    fn bind(
+        self,
+        request: &TradeRequest,
+        parse: &super::swap_ctx::SwapCtx,
+        base: U256,
+    ) -> Option<(ProfitBudget, U256)> {
+        if parse.wallet.is_none() || request.deal_id.is_empty() {
+            return None;
+        }
+        Some((self.budget, base.checked_add(self.minimum_received)?))
+    }
+}
+
 /// Reprice a buy against the wallet input in the final plan after approvals.
 pub(super) fn router_budget<'a>(
     ctx: &Ctx,
     req: &TradeRequest,
     decimals: (u8, u8),
     steps: impl Iterator<Item = &'a super::chain::Step>,
-) -> Option<(ProfitBudget, U256)> {
+) -> Option<RouterAdmission> {
     use super::super::num;
     use crate::core::types::Side;
     let mut budget = crate::gateway::tip_budget::current()?;
@@ -218,7 +237,7 @@ pub(super) fn router_budget<'a>(
     let floor = if num::to_decimal(units, precision)? < output {
         units.checked_add(U256::from(1))?
     } else { units };
-    (!floor.is_zero()).then_some((budget, floor))
+    (!floor.is_zero()).then_some(RouterAdmission { budget, minimum_received: floor })
 }
 
 /// Обмен после разрешений: база проверки баланса — баланс выходного токена кошелька, прочитанный прямо перед подписью
@@ -229,7 +248,8 @@ pub(super) async fn send_swap(
     slot: &Slot,
     p: Plan,
     guard: SwapGuard,
-    admission: Option<(&TradeRequest, &super::swap_ctx::SwapCtx, (ProfitBudget, U256))>,
+    trade: (&TradeRequest, &super::swap_ctx::SwapCtx),
+    admission: Option<RouterAdmission>,
 ) -> GatewayResult<txs::Done> {
     let base = balances::token_units(&env.ctx, p.token_out, p.wallet).await?;
     let data = p.data(base);
@@ -240,10 +260,11 @@ pub(super) async fn send_swap(
     let outgoing = txs::send(env, slot, p.router, data, p.value(), true, Some(guard));
     if p.direct_market().is_some() {
         super::solidly_direct::SENDING.scope((), outgoing).await
-    } else if let Some((request, parse, budget, floor)) = admission.and_then(|(req, sc, (b, f))| {
-        Some((req, sc, b, base.checked_add(f)?))
-    }).filter(|_| super::ur_tip::pinned_router(p.router)) {
-        let linked = super::super::send::tip_variants::with_trade(request, parse, outgoing);
+    } else if let Some((budget, floor)) = admission
+        .filter(|_| super::ur_tip::pinned_router(p.router))
+        .and_then(|a| a.bind(trade.0, trade.1, base))
+    {
+        let linked = super::super::send::tip_variants::with_trade(trade.0, trade.1, outgoing);
         let tipped = crate::gateway::tip_budget::scope(Some(budget), Box::pin(linked));
         ROUTER_FLOOR.scope(floor, Box::pin(tipped)).await
     } else {

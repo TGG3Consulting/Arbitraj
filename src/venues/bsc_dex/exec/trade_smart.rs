@@ -141,7 +141,7 @@ pub async fn trade(
         );
         let min_out = plan.min_total();
         let admission = super::swap_send::router_budget(ctx, &req, decs, prep.steps.iter().flatten());
-        let outgoing = send_swap(env, &slot, plan, guard, admission.map(|params| (&req, &sc, params)));
+        let outgoing = send_swap(env, &slot, plan, guard, (&req, &sc), admission);
         let d = super::settlement_swap::with_parse(&sc, outgoing)
             .await
             .map_err(|e| {

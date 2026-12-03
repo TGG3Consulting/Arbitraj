@@ -1,9 +1,10 @@
 //! Файл: core/usdt_return_circle_cost.rs
-//! Что делает: затраты возврата выручки путём денежного круга (решение арбитра 29.11.2026; вынесено из
-//! usdt_return_circle.rs — размер файла) для оценки: газ и удержания вывода USDC с кошелька (withdraw_cost адаптера) в
+//! Что делает: затраты возврата выручки путём денежного круга (решение арбитра 29.11.2026) для оценки: газ и удержания вывода USDC с кошелька (withdraw_cost адаптера) в
 //! USDT, минимум депозита биржи круга; конверсия USDC→USDT уже в выручке цели (relay_value.rs — ledger_rate).
 //! relay_cost — для перегона застрявшей монеты на площадку DEX в другой монете (relay.rs, manual_relay.rs).
-//! Кто вызывает: relay.rs, manual_relay.rs, usdt_return_quote.rs («Запросить цену» и отдельный возврат группы).
+//! Решение 03.12.2026 (шаг 4, часть 1): сам возврат путём круга (usdt_return_circle.rs) удалён; relay_cost остаётся,
+//! пока его читает оценка перегона (relay.rs, manual_relay.rs) — удаляется в части 2. На BSC relay_cost = 0.
+//! Кто вызывает: relay.rs, manual_relay.rs (relay_cost).
 //! От чего зависит: settlement_market.rs (Market, network), ledger_rate.rs, fills.rs (usdt), deposit_min_ask.rs,
 //! usdt_return_deal.rs (wanted), manual_price.rs (needs_individual_return).
 //! Настройки: нет своих (usdt_return.mode — через usdt_return_deal::wanted).

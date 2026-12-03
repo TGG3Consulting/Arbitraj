@@ -61,27 +61,54 @@ fn wanted(core: &Core, venue: &VenueId, kind: VenueKind) -> Vec<Asset> {
             Err(_) => vec![],
         },
     };
-    let physical=if kind==VenueKind::Dex && core.inner.deps.settings.flag("dex_dex.enabled",
-        crate::settings::read::At{venue:Some(&venue.0),coin:None}).unwrap_or(false) {
-        crate::settings::cycle_cash::read(&core.inner.deps.settings,&venue.0).ok().flatten()
-    } else {None};
+    let physical = if kind == VenueKind::Dex
+        && core
+            .inner
+            .deps
+            .settings
+            .flag(
+                "dex_dex.enabled",
+                crate::settings::read::At {
+                    venue: Some(&venue.0),
+                    coin: None,
+                },
+            )
+            .unwrap_or(false)
+    {
+        crate::settings::cycle_cash::read(&core.inner.deps.settings, &venue.0)
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
     if kind == VenueKind::Dex && (!out.is_empty() || physical.is_some()) {
         // Котируемая монета (USDT) сама в справочник не входит, а адаптер DEX ищет пулы «монета — USDT»
         // и берёт адрес USDT из этого списка (venues/bsc_dex/tokens.rs). Адрес — из API бирж (registry::usdt_address).
         if !super::subscribe_assets::add_dex_quote(core, venue, &mut out) {
             // Биржевые сети нужны для перевода. Отдельный цикл проходит только через кошелёк этой DEX.
-            let Some(cash)=physical else{return vec![];};
-            let Ok(Some(working))=super::settlement_market::configured(core,venue) else{return vec![];};
-            if working.contract==Some(cash.token){return vec![];}
-            out=vec![working];
+            let Some(cash) = physical else {
+                return vec![];
+            };
+            let Ok(Some(working)) = super::settlement_market::configured(core, venue) else {
+                return vec![];
+            };
+            if working.contract == Some(cash.token) {
+                return vec![];
+            }
+            out = vec![working];
         }
-        if let Some(cash)=physical
-            && !out.iter().any(|a|a.contract==Some(cash.token))
-            && let Ok(chain)=super::chain::tag_of_dex(core,venue) {
+        if let Some(cash) = physical
+            && !out.iter().any(|a| a.contract == Some(cash.token))
+            && let Ok(chain) = super::chain::tag_of_dex(core, venue)
+        {
             // Аудит 28.11.2026: тикер — не литерал. Деньги цикла — USDT по определению настройки dex_dex.bridged_usdt
             // (settings/cycle_cash.rs: «адрес USDT» сети), т. е. валюта учёта LEDGER_QUOTE; venue.quote_asset площадки
             // (USDC на Base) — другой токен, его адрес здесь не тот.
-            out.push(Asset{ticker:crate::settings::evm_profiles::LEDGER_QUOTE.into(),chain,contract:Some(cash.token)});
+            out.push(Asset {
+                ticker: crate::settings::evm_profiles::LEDGER_QUOTE.into(),
+                chain,
+                contract: Some(cash.token),
+            });
         }
         // Решение 430: промежуточные монеты только этой площадки DEX (своей сети).
         out.extend(super::subscribe_assets::intermediate_assets(
@@ -91,7 +118,7 @@ fn wanted(core: &Core, venue: &VenueId, kind: VenueKind) -> Vec<Asset> {
         ));
     }
     if kind == VenueKind::Cex && !out.is_empty() {
-        out.extend(super::subscribe_assets::settlement_books(core,venue));
+        out.extend(super::subscribe_assets::settlement_books(core, venue));
         // Цена газа в USDT — из живого стакана BNB биржи (решение 35, convert.rs).
         // Решение 416: тикер газа — dex.gas_ticker площадок DEX; не задана — стакана газа нет (затраты газа не
         // переводятся в USDT — «нет живой цены», сделки нет), причина — в «Проверить подключение» DEX и в настройках.

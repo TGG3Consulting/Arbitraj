@@ -4,8 +4,7 @@
 //! на экране (ui/src/pages/Manual.svelte рисует кнопки из этих же записей), поэтому Telegram (notify/mirror*.rs)
 //! получает те же кнопки и те же команды, второй логики нет.
 //! Кто вызывает: manual_return.rs (Core::manual → GET /api/manual), notify (Core::manual_records).
-//! От чего зависит: core/types/manual_feed.rs, manual_rows.rs (алерты и «Беру на себя»), manual_usdt.rs, deal.rs, engine.rs,
-//! settlement_convert_record.rs (остановка «конверсия круга не прошла»).
+//! От чего зависит: core/types/manual_feed.rs, manual_rows.rs (алерты и «Беру на себя»), manual_usdt.rs, deal.rs, engine.rs.
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
@@ -35,11 +34,6 @@ pub(crate) fn last_note(d: &Deal) -> String {
 /// доступна (лучшая площадка может быть другой; продано здесь — перегон USDT не нужен).
 /// unit — монета площадки, где монеты сделки (quote_unit::of), для вопроса «Продано вручную».
 pub fn halted_record(d: &Deal, unit: &str) -> ManualRecord {
-    // Решение владельца 30.11.2026 (T-SETTLE-IOC): конверсия круга не прошла — своя запись с тремя кнопками, без продаж
-    // монеты (settlement_convert_record.rs).
-    if let Some(miss) = super::settlement_convert_miss::marked(d) {
-        return super::settlement_convert_record::record(d, &miss, last_note(d));
-    }
     let (t, v, buy) = (&d.direction.asset.ticker, &d.at.0, &d.direction.buy_on.0);
     // Решение 413 (шестое ревью, Б-1, С-2): остаток «не присвоено» — отдельной строкой; с ним «Продать сейчас» доступна
     // (решит его по факту), «Продано вручную» — за количество с остатком (остаток к человеку).

@@ -13,13 +13,12 @@
 //! Решение 227: запись — на каждую ЧАСТЬ возврата «не вернулись» (часть = площадка, где лежат USDT); «Перегнать» —
 //! ровно сумма части (не свободный баланс), свободно меньше — попытка ничего не отправляет (кроме нехватки в пределах
 //! допуска usdt.return_tolerance_usd — тогда свободный остаток, usdt_return_attempt.rs).
-//! Часть с отметкой «конверсия не прошла» (возврат путём круга, решение владельца 30.11.2026) — запись с кнопками
-//! конверсии (settlement_convert_record::part, settlement_convert_part.rs).
 //! Кто вызывает: core/manual_feed.rs (записи), core/commands.rs (команды UsdtRetry, UsdtReturnedManually),
 //! core/manual_return.rs (Core::manual — таблица экрана; список сделок — Core::usdt_not_returned в manual_feed.rs).
 //! От чего зависит: usdt_return_attempt.rs, usdt_return_pieces.rs (решение 394: остаток общего возврата группы выше
 //! максимума вывода — кусками), usdt_return_state.rs, manual_rows.rs (btn), deal.rs, ledger.rs,
-//! deal_return_cost.rs (затраты «перегнано вручную»), manual_usdt_credit.rs (кнопка с вводом и разбор ответа).
+//! deal_return_cost.rs (затраты «перегнано вручную»), manual_usdt_credit.rs (кнопка с вводом и разбор ответа),
+//! usdt_return_claim.rs (занятость части на время команды).
 //! Настройки: нет (повторы — usdt.return_retry_s, usdt.return_retries_max в usdt_return_retry.rs).
 
 use rust_decimal::Decimal;
@@ -55,18 +54,6 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
         return None;
     };
     let key = super::usdt_return_parts::key(d, at);
-    // Решение владельца 30.11.2026: конверсия возврата путём круга не прошла — запись с кнопками конверсии вместо
-    // «Перегнать» / «Перегнано вручную» (settlement_convert_record.rs part).
-    if let Some(pm) = super::settlement_convert_part::get(d, at) {
-        let full = why.clone();
-        return Some(super::settlement_convert_record::part(
-            d,
-            &key,
-            &pm.miss,
-            full,
-            pm.credited,
-        ));
-    }
     let (id, v, to, sum) = (&d.id, &at.0, &d.direction.buy_on.0, amount.round_dp(4));
     // «Продано вручную» (решение 100): выручку человека перегоняет только человек; решение 224 — выручку продаж бота
     // «Перегнать» перегоняет (retry_block).
@@ -176,21 +163,8 @@ async fn take(
         };
         p.venue().clone()
     };
-    let _claim = super::settlement_part_checkpoint::claim(deal, &venue)?;
-    if let Some(row) = Box::pin(super::settlement_part_checkpoint::get(
-        &core.inner.deps.db,
-        deal,
-        &venue,
-    ))
-    .await?
-    {
-        if let Some(d) = lk(&core.inner.deals).get_mut(deal) {
-            row.apply(d);
-        }
-        return Err(
-            "Для этой части записана конверсия. Проверьте её итог в ручном управлении".into(),
-        );
-    }
+    // Вторая кнопка той же части, пока идёт эта, — отказ (usdt_return_claim.rs).
+    let _claim = super::usdt_return_claim::claim(deal, &venue)?;
     let mut credited = None;
     let mut delta = Decimal::ZERO;
     let (d, amount, at, to) = {
@@ -203,9 +177,6 @@ async fn take(
         else {
             return Ok(None);
         };
-        if super::settlement_convert_part::get(d, &at).is_some() {
-            return Err("Для этой части требуется решение по конверсии".into());
-        }
         let to = d.direction.buy_on.clone();
         if retry {
             if let Some(w) = retry_block(d, &at, &to) {

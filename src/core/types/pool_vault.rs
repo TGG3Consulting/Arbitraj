@@ -97,9 +97,10 @@ pub struct VaultV3 {
 pub enum VaultV3Rule {
     /// Puzzle Ranges prices a swap on virtual balances and caps output at the spendable real balance.
     PuzzleRanges {
-        virtual_balances: Vec<U256>, enabled: bool,
+        virtual_balances: Vec<U256>,
+        enabled: bool,
         /// Verified aggregate swap fee for standard assets, used only across successive trades.
-        #[serde(default, skip_serializing_if="Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         sequence_fee: Option<U256>,
     },
     /// Весовой пул 20241205-v3-weighted-pool: баланс входа как есть, нижних балансов нет.

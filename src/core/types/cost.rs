@@ -177,55 +177,128 @@ pub enum RouterFeeMode {
     /// Официальный роутер проверяет валовую выплату ETH; аванс прибавлен к подписанному минимуму.
     NativeGrossMinimum,
     /// Canonical LLAMMA pool, signed maximum input and optional exact target.
-    Llamma {target:alloy_primitives::Address,maximum:alloy_primitives::U256,desired:Option<alloy_primitives::U256>,v5:Option<alloy_primitives::Address>},
+    Llamma {
+        target: alloy_primitives::Address,
+        maximum: alloy_primitives::U256,
+        desired: Option<alloy_primitives::U256>,
+        v5: Option<alloy_primitives::Address>,
+    },
     /// Settlement through the configured Mooniswap wallet, preserving native ETH or wrapped ERC20.
-    Mooniswap {target:alloy_primitives::Address,native:bool,native_cash:bool},
+    Mooniswap {
+        target: alloy_primitives::Address,
+        native: bool,
+        native_cash: bool,
+    },
     /// Личный EulerSwapWallet в шаге 17 существующего исполнителя.
-    EulerModuleV5 {module:alloy_primitives::Address,executor:alloy_primitives::Address},
-    DefiPlaza {target:alloy_primitives::Address,native:bool,native_cash:bool},
+    EulerModuleV5 {
+        module: alloy_primitives::Address,
+        executor: alloy_primitives::Address,
+    },
+    DefiPlaza {
+        target: alloy_primitives::Address,
+        native: bool,
+        native_cash: bool,
+    },
     /// Original YieldBasis market paid through a module bound to its Ethereum factory.
     YieldBasis {
-        target:alloy_primitives::Address,native:bool,native_cash:bool,
+        target: alloy_primitives::Address,
+        native: bool,
+        native_cash: bool,
         /// Raw input paid by the selected wallet simulation, in the original input token.
-        #[serde(default,skip_serializing_if="Option::is_none")]
-        principal:Option<alloy_primitives::U256>,
-        #[serde(default,skip_serializing_if="Option::is_none")]
-        v5:Option<alloy_primitives::Address>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        principal: Option<alloy_primitives::U256>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        v5: Option<alloy_primitives::Address>,
     },
     /// Signed Bancor v2.1 source path with its wallet currency and original raw debit.
     BancorLegacy {
-        target:alloy_primitives::Address,native:bool,native_cash:bool,
-        principal:Option<alloy_primitives::U256>,v5:Option<alloy_primitives::Address>,
+        target: alloy_primitives::Address,
+        native: bool,
+        native_cash: bool,
+        principal: Option<alloy_primitives::U256>,
+        v5: Option<alloy_primitives::Address>,
     },
     /// Protected BPool with explicit exact-output budget and native/WETH settlement mode.
-    BalancerV1 {target:alloy_primitives::Address, native:bool, native_cash:bool, desired:Option<alloy_primitives::U256>},
+    BalancerV1 {
+        target: alloy_primitives::Address,
+        native: bool,
+        native_cash: bool,
+        desired: Option<alloy_primitives::U256>,
+    },
     /// Original Bancor amount mode and the fee class verified for the actual caller.
-    BancorV3 {target:alloy_primitives::Address,module:bool,native:bool,native_cash:bool,exempt:bool,desired:Option<alloy_primitives::U256>},
+    BancorV3 {
+        target: alloy_primitives::Address,
+        module: bool,
+        native: bool,
+        native_cash: bool,
+        exempt: bool,
+        desired: Option<alloy_primitives::U256>,
+    },
     /// Original V1 exchange or a wallet module, with explicit physical ETH settlement.
-    UniswapV1 {target:alloy_primitives::Address,module:bool,native:bool,native_cash:bool},
+    UniswapV1 {
+        target: alloy_primitives::Address,
+        module: bool,
+        native: bool,
+        native_cash: bool,
+    },
     /// Нативный ETH Omni Flux, подписанный Universal Router и направление расчёта.
-    FluxEth {target:alloy_primitives::Address, native_cash:bool},
+    FluxEth {
+        target: alloy_primitives::Address,
+        native_cash: bool,
+    },
     /// Нативный расчёт через принятый модуль кошелька. Адрес и денежная сторона сохраняются в поручении.
-    NativeWallet {target:alloy_primitives::Address, native_cash:bool},
+    NativeWallet {
+        target: alloy_primitives::Address,
+        native_cash: bool,
+    },
     /// Защитный модуль ERC20 выбран по чистой выплате и закреплён до подписи.
-    ProtectedWallet { target: alloy_primitives::Address },
+    ProtectedWallet {
+        target: alloy_primitives::Address,
+    },
     /// DAGrow SSP: точный вход или заявленная сумма выхода, привязанные к адресу исполнения.
     /// В подписанном поручении площадки явно разрешён либо запрещён резервный рынок.
     /// Полная отдельная плата нативной монетой за подписанное поручение между ERC20.
-    NativeFlat {target:alloy_primitives::Address,wei:alloy_primitives::U256},
-    VenueFallback {target:alloy_primitives::Address,allowed:bool},
-    FluidHop {target:alloy_primitives::Address,principal:alloy_primitives::U256},
-    WalletBounds {target:alloy_primitives::Address,desired:Option<alloy_primitives::U256>},
-    Dagrow {target:alloy_primitives::Address,desired:Option<alloy_primitives::U256>},
+    NativeFlat {
+        target: alloy_primitives::Address,
+        wei: alloy_primitives::U256,
+    },
+    VenueFallback {
+        target: alloy_primitives::Address,
+        allowed: bool,
+    },
+    FluidHop {
+        target: alloy_primitives::Address,
+        principal: alloy_primitives::U256,
+    },
+    WalletBounds {
+        target: alloy_primitives::Address,
+        desired: Option<alloy_primitives::U256>,
+    },
+    Dagrow {
+        target: alloy_primitives::Address,
+        desired: Option<alloy_primitives::U256>,
+    },
     /// Ethereum Antfarm reimburses physical ATF from this trade's output, in the same call.
-    AntfarmProceeds { target: alloy_primitives::Address, tier:u16, loan:bool },
+    AntfarmProceeds {
+        target: alloy_primitives::Address,
+        tier: u16,
+        loan: bool,
+    },
     /// Семейство Carbon сохраняет прямой контроллер или выбранный модуль и физическую расчётную валюту.
-    CarbonWallet {module:Option<alloy_primitives::Address>,native_cash:bool,#[serde(default)] allocation:Option<alloy_primitives::B256>},
+    CarbonWallet {
+        module: Option<alloy_primitives::Address>,
+        native_cash: bool,
+        #[serde(default)]
+        allocation: Option<alloy_primitives::B256>,
+    },
     /// Нативная расчётная валюта; фиксируется вид минимума выбранного публичного ABI.
     NativeSettlement {
         gross_minimum: bool,
     },
-    MotoswapPath {target:alloy_primitives::Address,principal:alloy_primitives::U256},
+    MotoswapPath {
+        target: alloy_primitives::Address,
+        principal: alloy_primitives::U256,
+    },
 }
 
 /// Один пул на пути доли.

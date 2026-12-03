@@ -6,25 +6,19 @@
 //!
 //! Это стык: менять только через запрос на изменение стыка (docs/AGENTS.md).
 
-pub mod rubicon;
-pub mod bancor_v3;
-pub mod defiplaza;
-pub mod bancor_legacy;
-pub mod balancer_v1;
-pub mod ambient;
-pub mod fluid_dex_lite;
-pub mod llamma;
-pub mod yield_basis;
-pub mod uniswap_v1;
-pub mod bundles;
-pub mod surge;
 pub mod account;
+pub mod ambient;
 pub mod balance;
+pub mod balancer_v1;
+pub mod bancor_legacy;
+pub mod bancor_v3;
+pub mod bundles;
 pub mod chain;
 pub mod check;
 pub mod control;
 pub mod cost;
 pub mod cycle_trade;
+pub mod defiplaza;
 pub mod delist;
 pub mod dex_cycle;
 pub mod dex_graph;
@@ -32,7 +26,9 @@ pub mod directory;
 pub mod dry_swap;
 pub mod executor;
 pub mod fee;
+pub mod fluid_dex_lite;
 pub mod hold;
+pub mod llamma;
 pub mod manual_feed;
 pub mod market;
 pub mod pool;
@@ -54,11 +50,15 @@ pub mod pool_vault_v2;
 pub mod pool_vault_v3;
 pub mod pool_wombat;
 pub mod presell;
+pub mod rubicon;
 pub mod send;
+pub mod surge;
 pub mod tip_share;
 pub mod trade;
 pub mod transfer;
+pub mod uniswap_v1;
 pub mod window;
+pub mod yield_basis;
 
 pub use account::DexAccountId;
 pub use balance::{BalanceChange, BalanceKind};
@@ -84,11 +84,15 @@ pub use hold::{HoldItem, WithdrawHold, WithdrawReady};
 pub use manual_feed::{ManualButton, ManualRecord, RecordKind};
 pub use market::{Asset, Direction, OrderBook, PriceLevel, VenueId};
 pub use pool::{
-    AmpV2Data, AntfarmBook, AntfarmFunds, AntfarmLimits, AntfarmMarket, BasinFunction, BasinWellData, CarbonOrder, CarbonState, CarbonStrategy, ColReserves, CryptoData, CryptoMath, CryptoTweak, TempleState, DagrowState,
-    DebtReserves, AmmalgamState, MooniswapState, MotoswapState, UmbraeDammState, MemeboxState, MintClubState, BrokerbotState, EmpireState, CandySwapState, ToonState, EtherVistaState, VirtualsState, EkuboData, EkuboMev, EkuboTick, EkuboTwamm, FeeRule, FictiveData, HookGroup,
-    HookInfo, LadderPoint, LbBinData, OraclePmmData, PmmData, Pool, PoolKind, PoolRef, PoolState,
-    ProteusData, ProteusUtility, SmartColDebtData, SolidlyFee, SolidlyGate, StableData,
-    StableGuard, StableNg, TickBinData, TickReserves, VaultCurve, VaultPoolData, WombatData,
+    AmmalgamState, AmpV2Data, AntfarmBook, AntfarmFunds, AntfarmLimits, AntfarmMarket,
+    BasinFunction, BasinWellData, BrokerbotState, CandySwapState, CarbonOrder, CarbonState,
+    CarbonStrategy, ColReserves, CryptoData, CryptoMath, CryptoTweak, DagrowState, DebtReserves,
+    EkuboData, EkuboMev, EkuboTick, EkuboTwamm, EmpireState, EtherVistaState, FeeRule, FictiveData,
+    HookGroup, HookInfo, LadderPoint, LbBinData, MemeboxState, MintClubState, MooniswapState,
+    MotoswapState, OraclePmmData, PmmData, Pool, PoolKind, PoolRef, PoolState, ProteusData,
+    ProteusUtility, SmartColDebtData, SolidlyFee, SolidlyGate, StableData, StableGuard, StableNg,
+    TempleState, TickBinData, TickReserves, ToonState, UmbraeDammState, VaultCurve, VaultPoolData,
+    VirtualsState, WombatData,
 };
 pub use pool_cond_stat::{PoolCondCounts, PoolCondStat};
 pub use pool_depth::{CrossCheck, PoolDepth, SideCheck, UnreadPool};

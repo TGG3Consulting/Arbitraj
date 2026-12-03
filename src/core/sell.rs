@@ -177,8 +177,8 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
                 let rule = super::sell_range::rule_of(why, g);
                 // Unconditional sale uses the executable quote even when returning its
                 // proceeds is unpriced. Only a fully costed sale can fund a tip.
-                let tip_proceeds = (!super::manual_price::needs_individual_return(core, &deal))
-                    .then_some(v);
+                let tip_proceeds =
+                    (!super::manual_price::needs_individual_return(core, &deal)).then_some(v);
                 sell(core, deal, (q, b, turn, tip_proceeds), why, f, rule).await
             }
             Err(e) => {
@@ -250,7 +250,12 @@ pub(super) async fn sell(
     // пока ордер в полёте; проданное сразу в учёте памяти.
     let budget = proceeds.and_then(|value| {
         super::tip_budget::admitted(
-            core, &v, &deal.direction, deal.invested, deal.result_if(value), q.at,
+            core,
+            &v,
+            &deal.direction,
+            deal.invested,
+            deal.result_if(value),
+            q.at,
             deal.qty.checked_mul(q.avg_price).map(|v| (Side::Sell, v)),
         )
     });
@@ -275,7 +280,11 @@ pub(super) async fn sell(
     // Ревью CI t198 (переполнение стека): продажа под замком — в куче.
     let (mut res, order) = super::step_timing::measure_if(
         on,
-        Box::pin(super::credit_lock::selling(core, &deal, crate::gateway::tip_budget::scope(budget,trade))),
+        Box::pin(super::credit_lock::selling(
+            core,
+            &deal,
+            crate::gateway::tip_budget::scope(budget, trade),
+        )),
     )
     .await;
     // Решение 415: итог ордера есть, учёт сделки в памяти уже обновлён (credit_lock::selling) — ход очереди снимается

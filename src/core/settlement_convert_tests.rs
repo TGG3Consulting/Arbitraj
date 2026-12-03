@@ -1,32 +1,25 @@
 //! Файл: core/settlement_convert_tests.rs
-//! Что делает: проверки решения владельца 30.11.2026 (T-SETTLE-IOC): обратная конверсия круга USDC → USDT не прошла по
-//! нашей цене — сделка сразу в «Ручное управление» (без повторов) с тремя кнопками и без кнопок продажи монеты;
-//! частичный IOC — USDT за исполненную часть в сделке, в запись — только остаток (решение арбитра, вопрос 6); остаток
-//! округления до шага — пыль, как раньше; «Сконвертировано вручную» закрывает сделку суммой, предел ввода — как у
-//! «Продано вручную» (вопрос 7); «Оставить как USDC» без курса учёта — отказ, сделка ждёт; «Конвертировать по рынку»
-//! без исполнения — номер попытки сохранён до POST, повтор нажатия продолжает тот же ключ (двойной конверсии нет).
-//! Обычная остановленная сделка (BSC, без отметки) — прежняя запись с прежними кнопками.
-//! Итог IOC — в форме разбора окончательного ответа ордера адаптером (venues/mexc/order_state.rs result по GET
-//! /api/v3/order: executedQty 0 → NotFilled, avg 0, без комиссий; cumulativeQuoteQty → gross_quote).
+//! Что делает: проверки разбора итога пути возврата денежного круга (settlement_convert_miss.rs returned): IOC без
+//! исполнения и частичный IOC — отметка «конверсия не прошла» с остатком; остаток округления до шага — пыль; цена хуже
+//! лимита до ордера — отметка; прочий отказ пути — как раньше. Это исполнение круга (шаг 4, часть 2 — удаляется позже).
+//! Запись остановленной сделки после удаления «Ручного управления» конверсии — settlement_convert_halted_tests.rs.
+//! Итог IOC — как разбор ответа ордера адаптером (venues/mexc/order_state.rs: executedQty 0 → NotFilled).
 //! Кто вызывает: cargo test.
 //! От чего зависит: settlement_close_tests.rs (ядро на временной базе, поручение круга, открытие сделки),
-//! settlement_convert_miss.rs, settlement_convert_manual.rs, settlement_convert_check.rs, settlement_cash.rs, manual_feed.rs.
-use super::deal::Step;
-use super::engine::{lk, wr};
+//! settlement_convert_miss.rs, settlement_cash.rs.
+
+use super::engine::wr;
 use super::settlement_cash::{PRICE_MISS, cash, price_miss};
-use super::settlement_close_tests::{core, dec, mandate, open};
-use super::settlement_convert_miss::{MARK, Miss, marked, returned};
+use super::settlement_close_tests::{core, dec, mandate};
+use super::settlement_convert_miss::returned;
 use super::settlement_market::Market;
 use super::settlement_state::{Leg, Path};
 use super::settlement_transfer::Movement;
-use super::types::{
-    CommandSource, ManualAction as A, ManualCommand, Side, TradeRequest, TradeResult, TradeStatus,
-    Transfer, TransferStatus,
-};
+use super::types::{Side, TradeRequest, TradeResult, TradeStatus, Transfer, TransferStatus};
 use crate::gateway::settlement_intent::SpotFill;
 use rust_decimal::Decimal;
 
-/// Правила пары расчётного актива на бирже круга (тикер «X» поручения mandate): шаг 1, без минимумов.
+/// Правила пары расчётного актива (тикер «X» поручения mandate): шаг 1, без минимумов.
 fn pair(core: &super::Core) {
     let p: crate::gateway::events::SpotPairState = serde_json::from_value(serde_json::json!({
         "ticker": "X", "status": 1, "online": true, "api_buy": true, "api_sell": true,
@@ -181,138 +174,6 @@ async fn price_worse_than_limit_before_order_goes_to_manual() {
     // Прочий отказ пути — как раньше (повторы и ожидание у исполнителя).
     let other = returned(&core, &m, &p.plan, Err("сеть".into()), dec("0.99"), false).await;
     assert_eq!(other.err().as_deref(), Some("сеть"));
-}
-
-fn miss(usdc: &str) -> Miss {
-    Miss {
-        usdc: dec(usdc),
-        limit: dec("0.99"),
-        why: "IOC конверсии X → USDT не исполнился".into(),
-        value: None,
-        market_n: 0,
-        applied_n: 0,
-        venue: "bingx".into(),
-        symbol: "X".into(),
-        quote: "USDT".into(),
-    }
-}
-
-fn cmd(action: A) -> ManualCommand {
-    ManualCommand {
-        action,
-        source: CommandSource::Ui,
-        by: None,
-        at: chrono::Utc::now(),
-    }
-}
-
-/// Сделка круга с отметкой «конверсия не прошла» после остановки исполнителем. Возвращает: ядро и id сделки.
-async fn halted() -> (super::Core, String) {
-    let core = core().await;
-    let p = mandate();
-    let mut deal = open(&core, &p);
-    deal.invested = dec("20");
-    deal.proceeds = dec("1");
-    deal.plan[MARK] = serde_json::to_value(miss("21")).unwrap();
-    let id = deal.id.clone();
-    // Площадок в реестре нет — проход отказывает; отметка есть — остановка сразу, без повторов.
-    super::settlement_run::follow(&core, deal, &p)
-        .await
-        .unwrap();
-    (core, id)
-}
-
-#[tokio::test]
-async fn marked_deal_halts_at_once_with_three_buttons_and_no_sales() {
-    let (core, id) = halted().await;
-    let d = lk(&core.inner.deals).get(&id).cloned().unwrap();
-    assert_eq!(d.step, Step::Halted);
-    assert!(d.timeline.iter().any(|(_, t)| t.contains("без повторов")));
-    let rec = core
-        .manual_records()
-        .into_iter()
-        .find(|r| r.deal_id == id)
-        .expect("запись «Ручного управления»");
-    let codes: Vec<&str> = rec.buttons.iter().map(|b| b.code.as_str()).collect();
-    assert_eq!(codes, ["conv_man", "keep_usdc", "conv_mkt"]);
-    assert!(rec.buttons[0].input.is_some());
-    assert!(rec.matches(&A::ConvertMarket {
-        deal_id: id.clone()
-    }));
-}
-
-#[tokio::test]
-async fn converted_manually_closes_with_input_once() {
-    let (core, id) = halted().await;
-    let press = |usdt: &str| {
-        cmd(A::ConvertedManually {
-            deal_id: id.clone(),
-            usdt: usdt.into(),
-        })
-    };
-    assert!(core.command(press("-1")).await.is_err());
-    assert_eq!(lk(&core.inner.deals)[&id].step, Step::Halted);
-    core.command(press("20.5")).await.unwrap();
-    let d = lk(&core.inner.deals).get(&id).cloned().unwrap();
-    assert_eq!(d.step, Step::Closed);
-    assert_eq!(d.proceeds, dec("21.5"));
-    // Второе нажатие — отказ: сделка уже закрыта.
-    assert!(core.command(press("20.5")).await.is_err());
-}
-
-#[test]
-fn manual_input_limit_is_the_sold_manually_rule() {
-    let s = ("21".parse().unwrap(), "X", "USDT");
-    assert!(super::settlement_convert_check::within(dec("21"), dec("5"), dec("22"), s).is_ok());
-    assert!(super::settlement_convert_check::within(dec("21"), dec("5"), dec("22.1"), s).is_err());
-}
-
-#[tokio::test]
-async fn keep_without_ledger_rate_waits() {
-    let (core, id) = halted().await;
-    let r = core
-        .command(cmd(A::KeepUsdc {
-            deal_id: id.clone(),
-        }))
-        .await;
-    assert!(r.is_err());
-    assert_eq!(lk(&core.inner.deals)[&id].step, Step::Halted);
-}
-
-#[tokio::test]
-async fn market_attempt_number_is_kept_for_the_same_order() {
-    let (core, id) = halted().await;
-    let press = || {
-        cmd(A::ConvertMarket {
-            deal_id: id.clone(),
-        })
-    };
-    // Биржи в реестре нет — конверсия не состоялась; номер попытки записан до отправки.
-    assert!(core.command(press()).await.is_err());
-    let d = lk(&core.inner.deals).get(&id).cloned().unwrap();
-    assert_eq!(d.step, Step::Halted);
-    let m = marked(&d).unwrap();
-    assert_eq!((m.market_n, m.applied_n), (1, 0));
-    // Повтор продолжает тот же ключ «<сделка>m1» — новый номер не берётся, пока итог не учтён.
-    assert!(core.command(press()).await.is_err());
-    let m = marked(&lk(&core.inner.deals)[&id]).unwrap();
-    assert_eq!((m.market_n, m.applied_n), (1, 0));
-}
-
-#[tokio::test]
-async fn ordinary_halted_deal_keeps_its_buttons() {
-    let core = core().await;
-    let p = mandate();
-    let mut deal = open(&core, &p);
-    deal.qty = dec("3");
-    super::ledger::finish(&core, &mut deal, Step::Halted, "проверка").await;
-    let rec = core
-        .manual_records()
-        .into_iter()
-        .find(|r| r.deal_id == deal.id)
-        .unwrap();
-    let codes: Vec<&str> = rec.buttons.iter().map(|b| b.code.as_str()).collect();
-    assert_eq!(codes, ["sell_now", "sell_ret", "sold_man"]);
 }
 
 #[path = "settlement_imo_tests.rs"]

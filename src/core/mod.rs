@@ -348,13 +348,9 @@ mod settlement_cash_tests;
 mod settlement_close;
 #[cfg(test)]
 mod settlement_close_tests;
-mod settlement_convert_check;
-mod settlement_convert_manual;
-mod settlement_convert_miss;
-mod settlement_convert_part;
 #[cfg(test)]
-mod settlement_convert_part_tests;
-mod settlement_convert_record;
+mod settlement_convert_halted_tests;
+mod settlement_convert_miss;
 #[cfg(test)]
 mod settlement_convert_tests;
 mod settlement_credit_wait;
@@ -373,7 +369,6 @@ pub mod settlement_market;
 pub mod settlement_max;
 pub mod settlement_model;
 mod settlement_network;
-mod settlement_part_checkpoint;
 pub mod settlement_path;
 mod settlement_pool;
 mod settlement_quotes;
@@ -504,8 +499,8 @@ pub mod usdt_hold_view;
 pub mod usdt_relay_retry;
 pub mod usdt_return;
 pub mod usdt_return_attempt;
-pub mod usdt_return_circle;
 pub mod usdt_return_circle_cost;
+mod usdt_return_claim;
 pub mod usdt_return_deal;
 pub mod usdt_return_job;
 pub mod usdt_return_parts;

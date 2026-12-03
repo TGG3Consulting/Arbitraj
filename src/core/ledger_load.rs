@@ -40,7 +40,6 @@ pub async fn load(core: &Core) {
             return;
         }
     };
-    super::settlement_part_checkpoint::apply_saved(core, &mut deals).await;
     // Ревью 3, Н2: сделки, чья выручка вошла в общий возврат сохранённого носителя: ID → носитель.
     let shared: std::collections::HashMap<String, String> = deals
         .iter()

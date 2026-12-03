@@ -91,7 +91,10 @@ pub(super) fn admitted(
             planned_gross: gross.map(|(side, value)| {
                 use crate::gateway::tip_budget::Gross;
                 if side == super::types::Side::Buy {
-                    Gross::Buy { cost: value, min_pct: pct }
+                    Gross::Buy {
+                        cost: value,
+                        min_pct: pct,
+                    }
                 } else {
                     Gross::Sell { proceeds: value }
                 }

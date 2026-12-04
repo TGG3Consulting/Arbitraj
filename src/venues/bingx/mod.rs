@@ -318,6 +318,10 @@ impl Venue for Bingx {
         account::balances(&self.ctx).await
     }
 
+    async fn tradable_account_balances(&self) -> GatewayResult<Vec<AccountBalances>> {
+        all_balances::tradable(&self.ctx).await
+    }
+
     /// Решение 144: все счета BingX (спот, фонд, фьючерсы USDT-M / COIN-M / стандартные, обзор) — all_balances.rs.
     async fn account_balances(&self) -> GatewayResult<Vec<AccountBalances>> {
         all_balances::read(&self.ctx).await

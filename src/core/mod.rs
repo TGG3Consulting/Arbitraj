@@ -548,6 +548,7 @@ mod withdraw_fee_audit;
 pub mod withdraw_limit;
 pub mod withdraw_limit_pause;
 pub mod withdraw_refused;
+mod withdraw_recovery;
 pub mod withdraw_seen;
 pub mod withdraw_wait;
 pub mod worst;

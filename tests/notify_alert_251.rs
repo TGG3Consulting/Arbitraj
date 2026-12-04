@@ -114,6 +114,7 @@ fn stuck_after_sell_refusal() {
         error: Some(PIG_ERR.into()),
         attempts: 2,
         holders: Vec::new(),
+        balance_recovery: None,
     };
     let rec = arb::core::manual_rows::alert_record(&a, Decimal::ZERO, "USDT");
     let tg = telegram(&rec.text);

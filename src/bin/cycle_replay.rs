@@ -1,0 +1,125 @@
+//! Файл: bin/cycle_replay.rs
+//! Что делает: этапы 5–7 полного цикла на записанных данных (решение владельца 04.12.2026, вариант А) — прогон
+//! «до/после» по моментам решения записанных эпизодов и окон: пересчёт текущим кодом (costs::evaluate_with + подбор
+//! объёма size_search::search, src/replay/) и сравнение двух прогонов.
+//! Режимы:
+//!   run --data <КОПИЯ папки данных: arb.sqlite, ledger.sqlite, episodes/, windows/> --out <файл.jsonl ВНЕ
+//!       репозитория> [--net bsc|base|…|all] [--dir cex_dex|dex_cex|cex_cex|all]
+//!   compare <до.jsonl> <после.jsonl> — «совпало N / не совпало M / нет входа K» по сетям и направлениям, ID
+//!       расхождений, без сумм; код выхода 1 при расхождении.
+//! Базы открываются только на чтение (src/replay/db.rs). Временная база настроек на момент — в системной временной
+//! папке (удаляется). Инструкция — docs/notes/cycle-replay.md.
+//! Кто вызывает: человек или серверный ИИ (командная строка).
+//! От чего зависит: arb::replay, адаптеры бирж (venues/*/tap.rs decode — разбор кадров окна, как Venue::decode_tap).
+//! Настройки: модели — из истории настроек копии базы на момент.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use arb::core::types::{TapDecoded, VenueId};
+use arb::gateway::tap::{TapData, TapStream};
+use arb::replay::{compare, row, run};
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let res = match args.first().map(String::as_str) {
+        Some("run") => go(&args[1..]).await.map(|()| true),
+        Some("compare") => cmp(&args[1..]),
+        _ => Err("режим: run или compare (docs/notes/cycle-replay.md)".into()),
+    };
+    match res {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(e) => {
+            eprintln!("Ошибка: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// Что делает: значение именованного аргумента. Принимает: аргументы, имя. Ошибок нет (None — нет).
+fn opt<'a>(a: &'a [String], name: &str) -> Option<&'a str> {
+    a.iter()
+        .position(|x| x == name)
+        .and_then(|i| a.get(i + 1))
+        .map(String::as_str)
+}
+
+/// Что делает: «all» → None. Ошибок нет.
+fn filter(v: Option<&str>) -> Option<String> {
+    v.filter(|x| *x != "all").map(str::to_string)
+}
+
+/// Что делает: отказ, если файл результата внутри git-репозитория (суммы не должны попасть в репозиторий).
+/// Принимает: путь файла. Ошибки: текст — путь внутри репозитория или папки нет.
+fn outside_repo(out: &Path) -> Result<(), String> {
+    let dir = out.parent().filter(|p| !p.as_os_str().is_empty());
+    let dir = dir.unwrap_or(Path::new("."));
+    let abs = dir
+        .canonicalize()
+        .map_err(|e| format!("папка {}: {e}", dir.display()))?;
+    if abs.ancestors().any(|p| p.join(".git").exists()) {
+        return Err(format!(
+            "{} внутри git-репозитория — результат с суммами туда не пишем",
+            out.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Что делает: режим run. Принимает: аргументы после «run». Ошибки: текст (аргументы, базы, запись файла).
+async fn go(a: &[String]) -> Result<(), String> {
+    let data = PathBuf::from(opt(a, "--data").ok_or("нет --data")?);
+    let out = PathBuf::from(opt(a, "--out").ok_or("нет --out")?);
+    outside_repo(&out)?;
+    let tmp = std::env::temp_dir().join(format!("cycle_replay_{}", std::process::id()));
+    let o = run::Opts {
+        data,
+        net: filter(opt(a, "--net")),
+        dir: filter(opt(a, "--dir")),
+        tmp,
+    };
+    let r = run::run(&o, &decode).await?;
+    let n = |c: &str| r.rows.iter().filter(|x| x.category == c).count();
+    let (e, ap, no) = (n(row::EXACT), n(row::APPROX), n(row::NO_INPUT));
+    std::fs::write(&out, row::text(r.rows)).map_err(|e| format!("{}: {e}", out.display()))?;
+    // Без сумм: только счёт строк.
+    println!(
+        "строк: точно {e}, приблизительно {ap}, нет входа {no} → {}",
+        out.display()
+    );
+    for s in &r.skipped {
+        println!("не прочитано: {s}");
+    }
+    Ok(())
+}
+
+/// Что делает: режим compare. Принимает: два пути. Возвращает: true — всё совпало. Ошибки: текст (чтение, формат).
+fn cmp(a: &[String]) -> Result<bool, String> {
+    let [before, after] = a else {
+        return Err("compare <до.jsonl> <после.jsonl>".into());
+    };
+    let read = |p: &String| {
+        let t = std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?;
+        row::parse(&t).map_err(|e| format!("{p}: {e}"))
+    };
+    let c = compare::compare(&read(before)?, &read(after)?);
+    print!("{}", c.text());
+    Ok(c.equal())
+}
+
+/// Разбор кадра окна адаптером своей биржи (тот же код, что Venue::decode_tap). Ошибки: текст.
+fn decode(v: &VenueId, s: TapStream, d: &TapData) -> Result<TapDecoded, String> {
+    use arb::venues::{binance, bingx, bybit, gate, kucoin, mexc};
+    let r = match v.0.as_str() {
+        bingx::ctx::ID => bingx::tap::decode(s, d),
+        mexc::ctx::ID => mexc::tap::decode(s, d),
+        gate::ctx::ID => gate::tap::decode(s, d),
+        bybit::ctx::ID => bybit::tap::decode(s, d),
+        kucoin::ctx::ID => kucoin::tap::decode(s, d),
+        binance::ctx::ID => binance::tap::decode(s, d),
+        other => return Err(format!("у площадки {other} нет записи окон")),
+    };
+    r.map_err(|e| e.message)
+}

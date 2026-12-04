@@ -36,12 +36,19 @@ pub fn publish(core: &Core) {
     core.inner.live.send(CoreEvent::Manual { alerts, holdings });
 }
 
+static ALERT_STORE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub(super) async fn save_alerts(core: &Core) -> Result<(), crate::storage::db::DbError> {
+    let _write = ALERT_STORE.lock().await;
+    let alerts = lk(&core.inner.alerts).values().cloned().collect::<Vec<_>>();
+    super::persist::save(&core.inner.deps.db, "manual_alerts", "all", &alerts).await
+}
+
 /// Сохраняет алерты и монеты человека (вместе со сделкой) в учёт ядра.
 pub async fn persist(core: &Core) {
     let db = &core.inner.deps.db;
-    let alerts: Vec<(StuckAlert, Deal)> = lk(&core.inner.alerts).values().cloned().collect();
     let holdings: Vec<(ManualHolding, Deal)> = lk(&core.inner.holdings).values().cloned().collect();
-    let r1 = super::persist::save(db, "manual_alerts", "all", &alerts).await;
+    let r1 = save_alerts(core).await;
     let r2 = super::persist::save(db, "manual_holdings", "all", &holdings).await;
     if let Err(e) = r1.and(r2) {
         core.inner
@@ -122,7 +129,7 @@ pub fn raise_alert_with(
     error: Option<String>,
     holders: Vec<String>,
 ) -> impl std::future::Future<Output = ()> + '_ {
-    Box::pin(raise(core, deal, loss_pct, None, reason, error, holders))
+    Box::pin(raise(core, deal, loss_pct, None, reason, error, holders, None))
 }
 
 /// Алерт по котировке: уже учтённую в решении чистую выручку сохраняем как итог в USDT и процент.
@@ -135,7 +142,11 @@ pub fn raise_quoted(
 ) -> impl std::future::Future<Output = ()> + '_ {
     let pct = net.map(|v| deal.loss_pct_if(v));
     let usd = net.map(|v| -deal.result_if(v));
-    Box::pin(raise(core, deal, pct, usd, reason, error, Vec::new()))
+    Box::pin(raise(core, deal, pct, usd, reason, error, Vec::new(), None))
+}
+
+pub(super) async fn raise_balance_recovery(core: &Core, deal: Deal, reason: String) {
+    Box::pin(raise(core, deal, None, None, reason, None, Vec::new(), Some(false))).await
 }
 
 async fn raise(
@@ -146,6 +157,7 @@ async fn raise(
     reason: String,
     error: Option<String>,
     holders: Vec<String>,
+    balance_recovery: Option<bool>,
 ) {
     // Решение 413 (третье ревью, Б-1): дальше решает человек (часы) — свежесть факта не переносится.
     deal.fact_fresh = None;
@@ -171,6 +183,7 @@ async fn raise(
         error,
         attempts: prev.as_ref().map_or(1, super::manual_repeat::next_attempt),
         holders,
+        balance_recovery,
     };
     // Решение 247, п. Е: подпись по знаку (прибыль / убыток), пометка «по модели», если продажа по ней откатилась.
     let (loss_k, loss) = hu::sale_now_alert(loss_pct, alert.error.as_deref());
@@ -223,9 +236,13 @@ async fn raise(
 /// монет может быть меньше или уже нет), продажа по рынку без порогов убытка (решение 235). ret — «Продать и
 /// перегнать» (решения 101, 235: лучшая площадка после затрат перевода — manual_relay.rs). Возвращает: текст для ответа. Ошибки: алерта нет, монет нет (алерт остаётся).
 pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, String> {
-    let (mut alert, mut deal) = lk(&core.inner.alerts)
-        .remove(alert_id)
-        .ok_or(format!("алерта {alert_id} нет"))?;
+    let (mut alert, mut deal) = {
+        let mut alerts = lk(&core.inner.alerts);
+        if alerts.get(alert_id).is_some_and(|(a, _)| a.balance_recovery.is_some()) {
+            return Err("Сначала подтвердите баланс кнопкой проверки".into());
+        }
+        alerts.remove(alert_id).ok_or(format!("алерта {alert_id} нет"))?
+    };
     // Решение 413 (t198, после шестого ревью): у сделки остаток «не присвоено» — любая кнопка продажи сначала решает его
     // по факту счёта в тихий момент (credit_rest::locked): не тихо — «счёт занят», не прочитан — причина (алерт
     // остаётся); остатка на счёте нет — фантом закрывается.
@@ -296,9 +313,13 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, 
 
 /// «Беру на себя»: монеты списываются из учёта бота. Возвращает: текст. Ошибка: алерта нет.
 pub async fn take_over(core: &Core, alert_id: &str, who: &str) -> Result<String, String> {
-    let (alert, mut deal) = lk(&core.inner.alerts)
-        .remove(alert_id)
-        .ok_or(format!("алерта {alert_id} нет"))?;
+    let (alert, mut deal) = {
+        let mut alerts = lk(&core.inner.alerts);
+        if alerts.get(alert_id).is_some_and(|(a, _)| a.balance_recovery.is_some()) {
+            return Err("Сначала подтвердите баланс кнопкой проверки".into());
+        }
+        alerts.remove(alert_id).ok_or(format!("алерта {alert_id} нет"))?
+    };
     // Решение 413 (седьмое ревью мелкое 6, восьмое С-3): остаток «не присвоено» — человеку только решённое по факту
     // (тихий момент, credit_rest::for_button); не решить сейчас — отказ с причиной, алерт остаётся (как «Продать сейчас»):
     // свои монеты не теряются.

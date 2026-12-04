@@ -517,6 +517,11 @@ async fn run(
             plan.buy_worst, plan.buy_quote.avg_price
         ));
     }
+    deal.withdrawal_balance_before = super::withdraw_recovery::before_buy(core, &deal).await;
+    // Предторговая сверка баланса могла ждать площадку. Повторно проверить запрет покупки.
+    if deal.at.0 == "bingx" && let Err(why) = buy_gate(core) {
+        return super::ledger::finish(core, &mut deal, Step::Closed, &why).await;
+    }
     let mut gas = Vec::new();
     // Решение 381: покупка DEX сорвалась до отправки («цена ушла», пометка адаптера) — план заново на свежих данных под
     // тот же предел (buy_replan.rs), не больше exec.dex_buy_replan_max раз; у биржи A — 0. Перед повторной покупкой —
@@ -761,6 +766,10 @@ async fn run(
         Err(e) => {
             deal.step = Step::Stuck;
             deal.note(format!("Перевод не состоялся: {e}"));
+            if super::withdraw_recovery::applies(&deal, &e) {
+                super::withdraw_refused::mark_at(core, &mut deal, &d.buy_on, &e);
+                return super::withdraw_recovery::start(core, deal, &e.to_string()).await;
+            }
             // Решение 227: отказ вывода площадкой — метка, перегон с неё больше не выбирается (relay.rs).
             super::withdraw_refused::mark_at(core, &mut deal, &d.buy_on, &e);
             // Решение 253 (г): отказ запоминается по паре «монета + биржа» — новые входы с неё закрыты.

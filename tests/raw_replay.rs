@@ -137,7 +137,7 @@ fn filter_of(text: &str, ticker: &str) -> Value {
     text.lines()
         .map(|l| serde_json::from_str::<Value>(l).unwrap())
         .filter(|v| v["k"] == "filter" && v["ticker"] == ticker)
-        .last()
+        .next_back()
         .unwrap_or_else(|| panic!("нет строки filter {ticker}"))
 }
 

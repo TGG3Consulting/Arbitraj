@@ -76,7 +76,7 @@ pub async fn run(
         for d in p.decode(&l, &r.store) {
             match d {
                 Decoded::Pairs(ev) => {
-                    let _ = r.market.apply(ev);
+                    let _ = r.market.apply(*ev);
                     refilter = true;
                 }
                 Decoded::Networks(list) => {

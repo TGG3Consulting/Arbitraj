@@ -6,6 +6,7 @@
 //!   venue.bsc_network: сеть по умолчанию, как core/net_chain.rs для BSC);
 //! - «rest /openApi/spot/v1/user/commissionRate» → ставка тейкера (поле takerCommissionRate, как fees.rs fetch);
 //! - кадры WS (уже после GZIP — ws_conn.rs:121-132) → venues/bingx/depth.rs parse → стакан.
+//!
 //! Монеты подписки (assets) — монеты справочника сетей с адресом в BSC (core/subscribe.rs: «бирже — все её монеты с
 //! сетью BSC и адресом контракта»); добавочные стаканы (BNB, venue.price_assets) не нужны фильтру и сигналу.
 //! Кто вызывает: replay/raw_venue.rs.
@@ -106,7 +107,9 @@ impl Bingx {
         let mut assets: Vec<Asset> = self.assets.values().cloned().collect();
         assets.sort_by(|a, b| a.ticker.cmp(&b.ticker));
         let snap = Snapshot::build(&self.symbols, &assets);
-        Decoded::Pairs(snap.event(VenueId(ID.into()), at(self.loaded.unwrap_or_default())))
+        Decoded::Pairs(Box::new(
+            snap.event(VenueId(ID.into()), at(self.loaded.unwrap_or_default())),
+        ))
     }
 
     /// Что делает: кадр WS → стакан. Принимает: строку. Возвращает: стакан, пометку или пропуск. Ошибок нет.

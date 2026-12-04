@@ -21,7 +21,7 @@ use super::raw_read::RawLine;
 /// Что дала строка журнала.
 pub enum Decoded {
     /// Справочник пар (MarketEvent::SpotPairs).
-    Pairs(MarketEvent),
+    Pairs(Box<MarketEvent>),
     /// Справочник сетей биржи (только сеть BSC с адресом — как net_chain для сети по умолчанию).
     Networks(Vec<CoinNetworkInfo>),
     /// Стакан пары (received_at = t строки).

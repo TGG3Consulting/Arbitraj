@@ -1,13 +1,11 @@
 //! Файл: replay/raw_mexc.rs
 //! Что делает: строки журнала MEXC → входы ядра тем же кодом адаптера (без сети):
-//! - «rest /api/v3/exchangeInfo» + «rest /api/v3/selfSymbols» → venues/mexc/symbols_parse.rs self_symbols, parse_list +
-//!   Symbols::load (как symbols.rs refresh: справочник ставится после обоих ответов; loaded_at — t последнего из двух)
-//!   → pairs.rs Snapshot::build(..., venue.order_type).event (SpotPairs);
-//! - «rest /api/v3/capital/config/getall» → venues/mexc/networks_parse.rs parse_networks (свои сети — только
-//!   venue.bsc_network; min_ok — venue.deposit_min_absent_ok, как wallet.rs);
+//! - exchangeInfo + selfSymbols → symbols_parse.rs self_symbols, parse_list, Symbols::load (после обоих, t — позднего)
+//!   → pairs.rs Snapshot::build(venue.order_type).event; config/getall → networks_parse.rs parse_networks (только BSC);
 //! - «rest /api/v3/tradeFee» → ставка тейкера (data.takerCommission, как fees.rs fetch);
 //! - кадры WS: текст — JSON, двоичные — hex (ws_conn.rs:159-160, при raw.book_frames = да) → depth.rs parse_text /
 //!   parse_binary; частичный стакан — стакан; кадр изменений (решение 420) — «нет входа»: снимок /api/v3/depth в журнале без символа.
+//!
 //! Кто вызывает: replay/raw_venue.rs.
 //! От чего зависит: venues/mexc (symbols, symbols_parse, networks_parse, pairs, depth, num), hex, settings.
 //! Настройки: venue.quote_asset, venue.bsc_network, venue.order_type, venue.deposit_min_absent_ok (по бирже).
@@ -157,7 +155,9 @@ impl Mexc {
             )
             .ok();
         let snap = Snapshot::build(&self.symbols, &assets, ot.as_deref());
-        Decoded::Pairs(snap.event(VenueId(ID.into()), at(self.loaded.unwrap_or_default())))
+        Decoded::Pairs(Box::new(
+            snap.event(VenueId(ID.into()), at(self.loaded.unwrap_or_default())),
+        ))
     }
 
     /// Что делает: кадр WS → стакан. Принимает: строку. Возвращает: стакан, пометку или пропуск. Ошибок нет.

@@ -12,7 +12,10 @@
 | `deal_replay.rs` | Шаг 0 плана сетей (03.12.2026): `run` — копия базы на чтение, каждая сделка через текущий код учёта (`report/deal_replay.rs`) → JSON lines вне репозитория; `compare` — два прогона → «совпало N / не совпало M» и ID без сумм (код выхода 1 при расхождении). Инструкция — `docs/notes/deal-replay.md` |
 | `cycle_replay.rs` | Этапы 5–7 полного цикла на записанных данных (04.12.2026, вариант А): `run` — копия папки данных (arb.sqlite, ledger.sqlite, episodes/, windows/) на чтение, каждый момент эпизода и точки окна — пересчёт текущим кодом (`src/replay/`) → JSON lines вне репозитория (точно / приблизительно / нет входа); `compare` — «совпало N / не совпало M / нет входа K» без сумм. Инструкция — `docs/notes/cycle-replay.md` |
 
+| `raw_replay.rs` | Решение владельца 04.12.2026: `run` — копия сырого журнала бирж и копия базы настроек (только чтение) → фильтр монет и появление сигнала биржа ↔ биржа тем же кодом адаптеров и ядра (`src/replay/raw_*.rs`) → JSON lines вне репозитория; `compare` — «совпало N / не совпало M» и ключи без сумм (код выхода 1 при расхождении). Инструкция — `docs/notes/raw-replay.md` |
+
 Главная программа бота — `src/main.rs` (бинарник `arb`).
 
 Сборка для Linux (`.github/workflows/linux.yml`) кладёт в артефакт `arb-linux` и `arb`, и `uncapped_recompute`, и
 `usdt_sent_backfill`, и `deal_replay`, и `cycle_replay`.
+`usdt_sent_backfill`, и `deal_replay`, и `raw_replay`.

@@ -87,9 +87,11 @@ jobs:
           objcopy --strip-debug "target/$TARGET/release/usdt_sent_backfill" out/arb/usdt_sent_backfill
           # Шаг 0 плана сетей 03.12.2026: прогон «до/после» по записанным сделкам (src/bin/deal_replay.rs).
           objcopy --strip-debug "target/$TARGET/release/deal_replay" out/arb/deal_replay
+          # Решение владельца 04.12.2026: прогон «до/после» по сырому журналу бирж — фильтр и сигнал биржа ↔ биржа (src/bin/raw_replay.rs).
+          objcopy --strip-debug "target/$TARGET/release/raw_replay" out/arb/raw_replay
           cp -r ui/dist out/arb/ui
           cp dist-linux/* out/arb/
-          chmod +x out/arb/arb out/arb/uncapped_recompute out/arb/usdt_sent_backfill out/arb/deal_replay out/arb/start.sh
+          chmod +x out/arb/arb out/arb/uncapped_recompute out/arb/usdt_sent_backfill out/arb/deal_replay out/arb/raw_replay out/arb/start.sh
       - uses: actions/upload-artifact@v4
         with:
           name: arb-linux

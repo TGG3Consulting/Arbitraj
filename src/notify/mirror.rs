@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::core::Core;
-use crate::core::types::ManualRecord;
+use crate::core::types::{ManualAction, ManualRecord};
 use crate::settings::live::Watch;
 use crate::settings::read::At;
 use crate::storage::db::Db;
@@ -152,8 +152,15 @@ impl Mirror {
             )
             .await;
         }
-        for (_, sent) in &diff.gone {
+        for (record, sent) in &diff.gone {
+            let recovered = record
+                .buttons
+                .iter()
+                .any(|button| matches!(button.action, ManualAction::CheckWithdrawalBalance { .. }));
             for id in &sent.msgs {
+                if recovered && tg.delete_message(chat, *id).await.is_ok() {
+                    continue;
+                }
                 let t = telegram(&closed_text(&sent.text, None));
                 if let Err(e) = tg.edit_html(chat, *id, &t, None).await {
                     self.log(

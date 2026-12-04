@@ -112,7 +112,15 @@ pub fn alert_record(a: &StuckAlert, bot: Decimal, unit: &str) -> ManualRecord {
         reason: crate::notify::reason::short(&full),
         reason_full: full.clone(),
         holders: a.holders.clone(),
-        buttons: vec![
+        buttons: if a.balance_recovery.is_some() {
+            [("check_auto", true), ("check_hand", false)]
+                .into_iter()
+                .map(|(code, auto)| {
+                    let action = A::CheckWithdrawalBalance { alert_id: id.clone(), auto };
+                    btn(code, action.title(), action.clone(), action.title().into(), None, false)
+                })
+                .collect()
+        } else { vec![
             btn(
                 "sell_now",
                 "Продать сейчас",
@@ -144,7 +152,7 @@ pub fn alert_record(a: &StuckAlert, bot: Decimal, unit: &str) -> ManualRecord {
                 true,
             ),
             sold(&a.deal_id, t, q, bot, unit),
-        ],
+        ] },
     }
 }
 

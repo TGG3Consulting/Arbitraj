@@ -32,6 +32,7 @@ use super::engine::{Core, rd};
 
 /// Событие изменения баланса от адаптера. Ошибок нет: итог — в журнал.
 pub async fn on_change(core: &Core, mut b: BalanceChange) {
+    super::withdraw_recovery::wake(core, &b);
     // Сеть и контракт, добавленные справочником ниже, не были сообщены биржей.
     let bare_ticker = (b.kind == BalanceKind::Deposit
         && b.tx_hash.is_none()

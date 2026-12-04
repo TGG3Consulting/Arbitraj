@@ -117,6 +117,7 @@ impl Core {
     pub fn manual(&self) -> serde_json::Value {
         let alerts: Vec<StuckAlert> = lk(&self.inner.alerts)
             .values()
+            .filter(|(a, _)| a.visible())
             .map(|(a, _)| a.clone())
             .collect();
         let holdings: Vec<ManualHolding> = lk(&self.inner.holdings)

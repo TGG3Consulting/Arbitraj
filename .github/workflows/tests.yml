@@ -131,7 +131,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0]
-        rep: [1, 2, 3, 4, 5, 6]
+        v: [old, split]
+        rep: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -181,13 +182,17 @@ jobs:
             free -g
             jobs="-j 2"
           fi
-          ( while true; do sleep 120; echo "--- HB $(date -u +%T)"; free -m | head -3; ps -eo pid,etime,pcpu,rss,args --sort=-pcpu | head -6 | cut -c1-200; done ) &
-          timeout -k 30 1500 cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }} > $RUNNER_TEMP/b.log 2>&1; echo "=== build exit $?"; tail -5 $RUNNER_TEMP/b.log
-          set +e
-          timeout -k 30 1200 cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }} 2>&1 | tee $RUNNER_TEMP/t.log | grep -E --line-buffered 'Running|running for over|FAILED|panicked|test result'
-          echo "=== exit ${PIPESTATUS[0]}"
-          grep -E 'running for over' $RUNNER_TEMP/t.log
-          ps -eo pid,etime,args | grep -E 'deps/' | grep -v grep
+          ( peak=0; while true; do u=$(free -m | awk '/Mem:/{m=$3}/Swap:/{s=$3}END{print m+s}'); [ "$u" -gt "$peak" ] && { peak=$u; echo "$(date -u +%T) $peak $(ps -eo rss,args --sort=-rss | head -4 | awk '{printf "%dMB %s %s %s|", $1/1024, $2, $3, $4}')" > $RUNNER_TEMP/peak; }; sleep 3; done ) &
+          if [ "${{ matrix.v }}" = "split" ]; then
+            cargo test --locked --no-run $jobs ${{ steps.pick.outputs.args }}
+            cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}
+          else
+            cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}
+          fi
+          echo "=== PEAK $(cat $RUNNER_TEMP/peak)"
+          timeout -k 30 1200 cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }} > $RUNNER_TEMP/t.log 2>&1; echo "=== exit $?"
+          grep -E 'running for over|FAILED' $RUNNER_TEMP/t.log | head
+          echo "=== PEAK2 $(cat $RUNNER_TEMP/peak)"
           exit 1
       - if: ${{ !cancelled() && matrix.shard == 0 }}
         uses: actions/upload-artifact@v4

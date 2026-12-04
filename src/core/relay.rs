@@ -14,7 +14,7 @@
 //! Решение 185: сделка биржа ↔ биржа без счёта DEX перегоняется на DEX только кошельком строки биржи, где лежит монета
 //! (dex_account::for_relay; строки нет — DEX не цель), счёт записывается в сделку до перевода.
 //! Решение 222: цель, выручка перегона на которую после затрат ≤ 0 (у relay_value приход-пыль на цели = 0 выручки), —
-//! не цель; целей нет, а продажа здесь не считается или ≤ 0 — остаток списывается в пыль (dust::write_off), сделка
+//! не цель; целей нет, а проверенная выручка продажи здесь ≤ 0 — остаток списывается в пыль (dust::write_off), сделка
 //! закрывается (живой случай PIT 08.11: «Перегон на MEXC (ожидается 0.0039 USDT)» остатка 770 PIT).
 //! Решение 230: кошелёк DEX на паузе от сверки (wallet_pause.rs) — не цель перегона; монета на нём — продажа на месте.
 //! Решение 227 (дополнение): площадка уже отказала в выводе в этой сделке (Deal.withdraw_refused) — перегона с неё нет,
@@ -245,6 +245,10 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     // or an uneconomic stablecoin transfer must never write tradable tokens off.
     let physical_here = quote.as_ref().ok().map(|(v, _, _)| *v);
     let physical_avg = quote.as_ref().ok().map(|(_, q, _)| q.avg_price);
+    let physical_gross = quote
+        .as_ref()
+        .ok()
+        .and_then(|(_, q, _)| q.fillable_qty.checked_mul(q.avg_price));
     let had_quote = quote.is_ok();
     let quote = Box::pin(super::sell_turn_fresh::settled(core, &deal, quote)).await;
     let return_unknown_here = had_quote && quote.is_err();
@@ -320,6 +324,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     let mut no_reserve: Vec<String> = Vec::new();
     // Решение 222: перегон, выручка которого после затрат ≤ 0 (или приход — пыль на площадке-цели), не делается.
     let mut tiny = false;
+    let mut target_quote_unknown = false;
     let mut list = Vec::new();
     let mut ruled = Vec::new();
     for asset in super::recovery_route::assets(core, &deal) {
@@ -382,6 +387,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                 let v = match Box::pin(back).await {
                     Ok(c) => v - c,
                     Err(why) => {
+                        target_quote_unknown = true;
                         deal.note(format!("Перегон на {}: {why}", to.0));
                         continue;
                     }
@@ -440,6 +446,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                 }
             }
             Err(e) => {
+                target_quote_unknown = true;
                 core.inner
                     .deps
                     .log(
@@ -453,8 +460,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             }
         }
     }
-    // Решение 222: перегонять не во что, а продажа здесь не считается или не окупается — остаток пыль.
-    if super::dust::relay_dust(raw_best, tiny, here.max(physical_here)) {
+    // Решение 222: Перегон не окупается, и есть проверенная оценка продажи здесь без выручки.
+    if !target_quote_unknown && super::dust::relay_dust(raw_best, tiny, physical_gross) {
         let why =
             "остаток — пыль: перегон не окупается, продажа здесь не даёт выручки (решение 222)";
         super::dust::write_off(core, &mut deal, why).await;

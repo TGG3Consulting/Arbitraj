@@ -68,7 +68,8 @@ pub use check::{
     PoolCheck, TaxKind, TokenTaxes,
 };
 pub use control::{
-    CoinGasStats, CommandSource, ManualAction, ManualCommand, ManualHolding, StuckAlert,
+    BalanceRecovery, CoinGasStats, CommandSource, ManualAction, ManualCommand, ManualHolding,
+    StuckAlert,
 };
 pub use cost::{Cost, CostKind, DexRoute, RouteHop, RouteLeg, RouteMode, RouteStep, RouterFeeMode};
 pub use cycle_trade::{CycleQuote, CycleTradeRequest, CycleTradeResult};

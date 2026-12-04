@@ -161,6 +161,7 @@ impl Core {
         let gone = match &cmd.action {
             ManualAction::SellNow { alert_id }
             | ManualAction::SellNowReturn { alert_id }
+            | ManualAction::CheckWithdrawalBalance { alert_id, .. }
             | ManualAction::TakeOver { alert_id } => (!lk(&self.inner.alerts)
                 .contains_key(alert_id))
             .then(|| format!("алерт {alert_id}")),
@@ -186,6 +187,9 @@ impl Core {
             }
             ManualAction::SellNowReturn { alert_id } => {
                 super::manual::sell_now(self, alert_id, true).await
+            }
+            ManualAction::CheckWithdrawalBalance { alert_id, auto } => {
+                super::withdraw_recovery::check(self, alert_id, *auto).await
             }
             ManualAction::TakeOver { alert_id } => {
                 super::manual::take_over(self, alert_id, &who).await

@@ -140,8 +140,8 @@ fn remainder_goes_by_min_of_account_and_fact() {
 fn relay_dust_rule() {
     use arb::core::dust::relay_dust;
     // «Перегон на MEXC (ожидается 0.0039 USDT)» остатка 770 PIT: приход — пыль на MEXC (выручка 0 − газ ≤ 0), продажа
-    // здесь не считается — пыль, не гнать.
-    assert!(relay_dust(None, true, None));
+    // Здесь нет котировки: ненулевая позиция остаётся в сделке.
+    assert!(!relay_dust(None, true, None));
     assert!(relay_dust(None, true, Some(Decimal::ZERO)));
     // Продажа здесь даёт выручку — продаём здесь, не пыль.
     assert!(!relay_dust(None, true, Some(d("0.5"))));

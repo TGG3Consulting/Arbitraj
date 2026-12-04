@@ -113,6 +113,7 @@ impl Core {
     pub fn manual_records(&self) -> Vec<ManualRecord> {
         let mut alerts: Vec<StuckAlert> = lk(&self.inner.alerts)
             .values()
+            .filter(|(a, _)| a.visible())
             .map(|(a, _)| a.clone())
             .collect();
         alerts.sort_by_key(|a| a.at);

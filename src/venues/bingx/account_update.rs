@@ -101,9 +101,8 @@ fn update(body: &Value, venue: &VenueId) -> Result<(String, Vec<BalanceChange>),
             .ok_or("нет актива a.B[].a")?;
         let delta =
             number(b.get("bc")).ok_or_else(|| format!("{ticker}: изменение bc не разобрано"))?;
-        if delta.is_zero() {
-            continue;
-        }
+        // An account transfer or release can change free/locked while bc stays zero.
+        // The core uses those rows only to wake a fresh REST reconciliation.
         out.push(BalanceChange {
             venue: venue.clone(),
             asset: Asset {

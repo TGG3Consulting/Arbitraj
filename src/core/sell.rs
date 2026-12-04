@@ -336,6 +336,10 @@ pub(super) async fn sell(
                 .await;
             // Решение 66: остаток меньше шага или минимума ордера — пыль, а не застрявшая монета.
             super::dust::settle(core, &mut deal, r.avg_price).await;
+            if deal.qty > Decimal::ZERO && r.chain.is_some() {
+                Box::pin(super::ledger::save(core, &deal)).await;
+                Box::pin(super::dust::settle_dex(core, &mut deal)).await;
+            }
             // Решение 235: остаток продажи кнопкой — снова по рынку кнопкой (manual_sell.rs), итог кнопки — в конце.
             if deal.qty > Decimal::ZERO && why == BUTTON {
                 return super::sell_loop::hop(super::sell_next::button_remainder(core, deal)).await;

@@ -241,6 +241,7 @@ async fn run(
     ts.mark(handed, || "от передачи исполнителю до старта задачи".into());
     // Решение 132: счёт DEX сделки — по маппингу сейчас; нет строки — сделки нет (биржа без кошелька с DEX не торгует).
     let mut tip_sell_band = None;
+    let mut withdrawal_snapshot = None;
     let pre = async {
         // Решение 180: лимит выводов биржи A — место занимается в момент решения; окно занято — сигнал пропускается.
         // Решение 211: ключ лимита «биржа и монета» — тикер этой биржи (так же, как в transfers.rs take).
@@ -248,6 +249,7 @@ async fn run(
         let tick = super::venue_ticker::ticker_on(core, &d.asset, &d.buy_on);
         let slot = super::withdraw_limit::reserve(core, &d.buy_on, &tick)?;
         ts.mark(at, || "место в лимите выводов".into());
+        withdrawal_snapshot = super::withdraw_recovery::start_snapshot(core, &d.buy_on, &d.asset);
         let at = ts.at();
         let acc = super::dex_account::of_direction(deps, &d).await?;
         ts.mark(at, || "кошелёк DEX по маппингу".into());
@@ -528,6 +530,16 @@ async fn run(
             plan.buy_worst, plan.buy_quote.avg_price
         ));
     }
+    if deal.at.0 == "bingx"
+        && let Err(why) = buy_gate(core)
+    {
+        note(&mut deal, ts.text(STAGE));
+        return super::ledger::finish(core, &mut deal, Step::Closed, &why).await;
+    }
+    // Purchase never awaits the optional reads. A response that is still
+    // pending here cannot be used as evidence of the pre-buy balance.
+    deal.withdrawal_balance_before = withdrawal_snapshot
+        .and_then(|snapshot| super::withdraw_recovery::take_snapshot(core, &deal, snapshot));
     let mut gas = Vec::new();
     // Решение 381: покупка DEX сорвалась до отправки («цена ушла», пометка адаптера) — план заново на свежих данных под
     // тот же предел (buy_replan.rs), не больше exec.dex_buy_replan_max раз; у биржи A — 0. Перед повторной покупкой —
@@ -793,10 +805,15 @@ async fn run(
         Err(e) => {
             deal.step = Step::Stuck;
             deal.note(format!("Перевод не состоялся: {e}"));
-            // Решение 227: отказ вывода площадкой — метка, перегон с неё больше не выбирается (relay.rs).
+            let recovery = super::withdraw_recovery::applies(&deal, &e);
             super::withdraw_refused::mark_at(core, &mut deal, &d.buy_on, &e);
-            // Решение 253 (г): отказ запоминается по паре «монета + биржа» — новые входы с неё закрыты.
-            super::withdraw_block::close(core, &deal.id, &d.asset, &d.buy_on, &e).await;
+            // Временное удержание BingX относится к аккаунту, а не к монете.
+            if !recovery || e.code != Some(crate::gateway::errors::ErrorCode::WithdrawLocked) {
+                super::withdraw_block::close(core, &deal.id, &d.asset, &d.buy_on, &e).await;
+            }
+            if recovery {
+                return super::withdraw_recovery::start(core, deal, &e.to_string()).await;
+            }
             // Решение 220 (Тигран 08.11, п. 2): монеты на A — продажа здесь по порогу stuck.relay_max_loss_pct
             // (relay_here.rs), без повтора вывода; монет на A нет — остановка, решает человек.
             let why = format!("перевод не состоялся: {e}");

@@ -10,6 +10,7 @@
 //!
 //! «never send amountMin = 0» — руководство PancakeSwap для агентов (research/flow/bsc_dex.md, раздел 5).
 
+use alloy_primitives::U256;
 use rust_decimal::Decimal;
 
 use crate::core::types::{Side, TradeRequest};
@@ -102,13 +103,55 @@ pub fn order(
         },
     };
     if o.min_out.is_zero() {
+        let code = zero_min_code(req.side, req.exit_position, o.amount_in, num::to_units(usdt, usdt_dec));
+        let reason = if code == ErrorCode::NotApplicable {
+            "выход оценивается в одну минимальную единицу, защитный минимум округляется до нуля; остаток сохранён"
+        } else {
+            "минимум выхода 0 — обмен без минимума не отправляется"
+        };
         return Err(ctx.err(
-            ErrorCode::QuoteMismatch,
-            format!(
-                "{}: минимум выхода 0 — обмен без минимума не отправляется",
-                e.family.title
-            ),
+            code,
+            format!("{}: {reason}", e.family.title),
         ));
     }
     Ok(o)
+}
+
+/// Одна единица расчётного выхода с округлившимся в ноль минимумом: тот же объём
+/// не гоняем по автоповторам. Положительный остаток остаётся в сделке.
+fn zero_min_code(
+    side: Side,
+    exit_position: bool,
+    input: U256,
+    expected: Option<U256>,
+) -> ErrorCode {
+    if side == Side::Sell && exit_position && input == U256::ONE && expected == Some(U256::ONE) {
+        ErrorCode::NotApplicable
+    } else {
+        ErrorCode::QuoteMismatch
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evaa_one_atom_exit_stops_zero_minimum_retries() {
+        let qty = Decimal::new(1, 18);
+        let worst = Decimal::new(995, 3);
+        assert_eq!(num::to_units(qty * worst, 18), Some(U256::ZERO));
+        assert_eq!(
+            zero_min_code(Side::Sell, true, U256::ONE, num::to_units(qty, 18)),
+            ErrorCode::NotApplicable
+        );
+        assert_eq!(
+            zero_min_code(Side::Sell, true, U256::ONE, Some(U256::ZERO)),
+            ErrorCode::QuoteMismatch
+        );
+        assert_eq!(
+            zero_min_code(Side::Sell, false, U256::ONE, Some(U256::ONE)),
+            ErrorCode::QuoteMismatch
+        );
+    }
 }

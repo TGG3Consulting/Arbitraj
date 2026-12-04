@@ -61,6 +61,9 @@ pub struct StuckAlert {
     /// core/remain_fact.rs all_foreign) — кнопки «Открыть сделку <ID>» у записи в Telegram. Пусто — у прочих алертов.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holders: Vec<String>,
+    /// Не подтверждён доступный остаток после отказа вывода. Значение — уже начатый перевод с фонда.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub balance_recovery: Option<bool>,
 }
 
 /// Монеты, которые человек забрал себе («Беру на себя»): списаны из учёта бота, бот работает дальше.
@@ -91,6 +94,8 @@ pub enum CommandSource {
 pub enum ManualAction {
     /// «Продать сейчас» по алерту.
     SellNow { alert_id: String },
+    /// Сверить остаток и либо запустить обычную продажу, либо вернуть обычную карточку.
+    CheckWithdrawalBalance { alert_id: String, auto: bool },
     /// «Беру на себя» по алерту.
     TakeOver { alert_id: String },
     /// «Вернуть боту» — возврат по реальному балансу площадки.
@@ -206,6 +211,8 @@ impl ManualAction {
         use crate::core::risk::Mode;
         match self {
             Self::SellNow { .. } | Self::SellHalted { .. } => "Продать сейчас",
+            Self::CheckWithdrawalBalance { auto: true, .. } => "Проверить и продать автоматически",
+            Self::CheckWithdrawalBalance { auto: false, .. } => "Проверить ещё раз (вручную)",
             Self::SellNowReturn { .. } | Self::SellHaltedReturn { .. } => "Продать и перегнать",
             Self::QuotedSale { away: true, .. } => "Перегнать и продать",
             Self::QuotedSale { away: false, .. } => "Продать на текущем месте",

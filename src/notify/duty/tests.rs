@@ -35,6 +35,7 @@ fn alert(d: &Deal, pnl: Option<Decimal>) -> StuckAlert {
         error: None,
         attempts: 1,
         holders: Vec::new(),
+        balance_recovery: None,
     }
 }
 

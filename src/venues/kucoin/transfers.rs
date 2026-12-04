@@ -46,8 +46,28 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             ),
         )));
     }
-    if let Some(m) = fund_move::to_main(ctx, &req.asset.ticker, req.amount).await? {
-        ctx.log(Level::Info, "venue.transfer", m).await;
+    if crate::core::usdt_return_funding::funding_only() {
+        let free = fund_move::main_available(ctx, &req.asset.ticker).await?;
+        if free < req.amount {
+            return Err(ctx.tag(GatewayError::new(
+                ErrorCode::InsufficientBalance,
+                None,
+                format!(
+                    "KuCoin Funding: available {free}, withdrawal requires {}",
+                    req.amount
+                ),
+            )));
+        }
+    } else if let Some((amount, receipt, order_id)) =
+        fund_move::to_main(ctx, &req.asset.ticker, req.amount).await?
+    {
+        crate::core::usdt_return_funding::staged(amount, req.amount, order_id).await?;
+        ctx.log(
+            Level::Info,
+            "venue.transfer",
+            format!("{}: {receipt}", req.deal_id),
+        )
+        .await;
     }
     // Метка попытки (решение 114): миллисекунды в начале (обрезка не съест), номер сделки — для поиска.
     let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);

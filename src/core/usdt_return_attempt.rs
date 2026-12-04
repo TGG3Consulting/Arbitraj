@@ -65,23 +65,29 @@ pub async fn attempt(
         return Ok((cap, r));
     }
     let usdt = super::usdt_return::route_asset(core, from, to)?;
-    let free = super::limits::free_now(core, from, acc.as_ref(), &usdt.ticker)
-        .await
-        .map_err(|e| OpError::from(format!("{}: свободные {}: {e}", from.0, usdt.ticker)))?;
-    // Решение 405 (ревью 3, Н3): резерв возвратов ДРУГИХ сделок не трогаем — свободное без него; свой резерв — наш.
+    // Keep the other deal reservations even when our own withdrawal is already staged.
     let others = super::usdt_hold::held_except(core, from, acc.as_ref(), Some(&d.id));
-    let free = super::usdt_hold::spendable(free, &others);
-    // Решение 227: никогда не больше части — остальное на площадке чужое (другие части, оборотные деньги кошелька).
-    let amount = amount_for(core, from, free, cap).map_err(|e| {
-        // Требование Тиграна 18.11: какая сделка, сколько хотели перегнать и откуда куда, что в резерве у других.
-        OpError::from(format!(
-            "перегон выручки сделки {deal} {cap} {} с {} на {}: {e}{}",
-            usdt.ticker,
-            crate::notify::human::venue(&from.0),
-            crate::notify::human::venue(&to.0),
-            super::usdt_hold::suffix(&others, &usdt.ticker)
-        ))
-    })?;
+    let funding = Box::pin(super::usdt_return_funding::ready(
+        core, &d.id, from, &usdt, cap, &others,
+    ))
+    .await?;
+    let amount = if funding {
+        cap
+    } else {
+        let free = super::limits::free_now(core, from, acc.as_ref(), &usdt.ticker)
+            .await
+            .map_err(|e| OpError::from(format!("{}: свободные {}: {e}", from.0, usdt.ticker)))?;
+        let free = super::usdt_hold::spendable(free, &others);
+        amount_for(core, from, free, cap).map_err(|e| {
+            OpError::from(format!(
+                "перегон выручки сделки {deal} {cap} {} с {} на {}: {e}{}",
+                usdt.ticker,
+                crate::notify::human::venue(&from.0),
+                crate::notify::human::venue(&to.0),
+                super::usdt_hold::suffix(&others, &usdt.ticker)
+            ))
+        })?
+    };
     let id = format!("{deal}{tag}");
     let r = super::usdt_return::relay_try(core, &id, from, to, acc.as_ref(), amount).await?;
     if amount < cap {

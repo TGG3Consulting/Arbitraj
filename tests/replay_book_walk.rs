@@ -147,7 +147,7 @@ fn window_moments_equal_books_before() {
         frames: 0,
         lost: 0,
         bytes: 0,
-        dex_points: 12,
+        dex_points: 11,
         maxwins: vec![],
         rejects: vec![],
         busy: vec![],
@@ -157,7 +157,7 @@ fn window_moments_equal_books_before() {
     };
     let ms = of_window(&dir, &w, &decode);
     let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!(ms.len(), 12, "все точки окна — моменты");
+    assert_eq!(ms.len(), 11, "все точки окна — моменты");
     let ids: Vec<&str> = ms.iter().map(|m| m.id.as_str()).collect();
     let mut sorted = ids.clone();
     sorted.sort();

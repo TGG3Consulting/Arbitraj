@@ -2,11 +2,11 @@
 //! Что делает: пыль после продажи (решение 66): остаток меньше шага количества пары биржи, меньше minQty или по цене
 //! продажи меньше minNotional — такой ордер биржа не примет, значит это не «застрявшая монета», а пыль: сделка
 //! закрывается, остаток пишется в сделку отдельной строкой (Deal.dust) и остаётся на балансе площадки.
-//! У DEX правил пары нет — остаток пылью не считается (продаётся как обычно).
+//! Остаток DEX после подтверждённой продажи проверяется по минимальным единицам токенов.
 //! Пыль не меньше шага (меньше minQty или minNotional — например после частичного исполнения) — событие deal.dust
 //! в журнал и Telegram со стоимостью. Сбор пыли не делается — вопрос Тиграну (решение 66).
-//! Решение 222: пыль в режиме «Перегон» (relay_dust, write_off) — остаток, перегон которого не окупается, а продажа
-//! на месте не даёт выручки; у relay_value.rs приход на биржу-цель меньше шага / minQty / minNotional (is_dust) — продать
+//! Решение 222: пыль в режиме «Перегон» (relay_dust, write_off) — остаток, перегон которого не окупается, а полная продажа
+//! на месте подтверждённо не даёт выручки до вычета затрат; у relay_value.rs приход на биржу-цель меньше шага / minQty / minNotional (is_dust) — продать
 //! там нельзя, выручка 0.
 //! Кто вызывает: core/sell.rs, core/relay.rs, core/relay_value.rs.
 //! От чего зависит: engine.rs, market_read.rs (правила пары из SpotPairs).
@@ -14,7 +14,8 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::VenueId;
+use crate::core::types::{CostKind, DexRoute, Quote, Side, TxOutcome, VenueId};
+use crate::gateway::contract::VenueKind;
 use crate::gateway::events::SpotPairState;
 
 use crate::storage::journal::Level;
@@ -42,14 +43,14 @@ pub fn above_step(core: &Core, v: &VenueId, ticker: &str, qty: Decimal) -> bool 
 pub fn below_order(p: &SpotPairState, qty: Decimal, price: Decimal) -> bool {
     qty < p.step_size
         || p.min_qty.is_some_and(|x| qty < x)
-        || p.min_notional.is_some_and(|x| qty * price < x)
+        || (price > Decimal::ZERO && p.min_notional.is_some_and(|x| qty * price < x))
 }
 
 /// Решение 222: остаток в режиме «Перегон» — пыль: годной цели нет (best — лучшая выручка перегона > 0; None — нет),
-/// хотя бы одна цель не окупается (tiny: выручка ≤ 0 или приход — пыль там), а продажа здесь не считается или ≤ 0.
+/// хотя бы одна цель не окупается, а полная продажа здесь подтверждённо даёт ноль до вычета затрат.
 /// Принимает: лучшую выручку перегона, признак «не окупается», выручку продажи здесь. Ошибок нет.
 pub fn relay_dust(best: Option<Decimal>, tiny: bool, here: Option<Decimal>) -> bool {
-    best.is_none() && tiny && here.is_none_or(|h| h <= Decimal::ZERO)
+    best.is_none() && tiny && here.is_some_and(|h| h == Decimal::ZERO)
 }
 
 /// Списать остаток сделки в пыль (Deal.dust, количество 0, строка в хронологии, журнал deal.dust); остаток остаётся
@@ -114,5 +115,214 @@ pub async fn settle(core: &Core, deal: &mut Deal, price: Decimal) {
         // Решение 408: «Продать» (SellBalance с торгового счёта — как «Балансы»; доступность — по нажатию).
         let acts = vec![crate::notify::acts::e::sell(&v.0, &on)];
         deps.notify_acts("deal.dust", Some(&v.0), &tg, acts).await;
+    }
+}
+
+/// Проверить остаток DEX после продажи с подтверждённой квитанцией.
+pub(super) async fn settle_dex(core: &Core, deal: &mut Deal) {
+    if let Some(why) = dex_reason(core, deal).await {
+        write_off(core, deal, why).await;
+    }
+}
+
+async fn dex_reason(core: &Core, deal: &Deal) -> Option<&'static str> {
+    if deal.qty <= Decimal::ZERO || deal.sale_unsure {
+        return None;
+    }
+    let sale = deal.sells.last()?;
+    if sale.filled_qty <= Decimal::ZERO || sale.request.venue != deal.at {
+        return None;
+    }
+    let tx = sale.chain.as_ref()?;
+    if tx.outcome != TxOutcome::Included {
+        return None;
+    }
+    let sale_block = tx.block?;
+    let asset = deal.held_asset();
+    let token = asset.contract?;
+    let account = super::dex_account::of(core, deal).ok().flatten()?;
+    let venue = core
+        .inner
+        .deps
+        .gw
+        .get_as(&deal.at, Some(&account))
+        .await
+        .ok()?;
+    let (_, input_decimals, scale) = venue.settlement_profile(token).await.ok()?;
+    if scale.is_some() {
+        return None;
+    }
+    if below_atomic_unit(deal.qty, input_decimals) {
+        return Some("пыль DEX: остаток меньше минимальной единицы входного токена");
+    }
+    let mut cash_assets = Vec::new();
+    if !super::subscribe_assets::add_dex_quote(core, &deal.at, &mut cash_assets) {
+        return None;
+    }
+    let cash_asset = cash_assets.first()?;
+    let cash = cash_asset.contract?;
+    let (_, output_decimals, scale) = venue.settlement_profile(cash).await.ok()?;
+    if scale.is_some() {
+        return None;
+    }
+    let on = super::venue_ticker::on_venue(core, asset, &deal.at);
+    let quote =
+        crate::gateway::exit_scope::scope(Some(&deal.id), venue.quote(&on, Side::Sell, deal.qty));
+    let quote = crate::gateway::patience::exec_scope(quote).await.ok()?;
+    let route = quote.route.as_ref()?;
+    if quote.side != Side::Sell
+        || quote.venue != deal.at
+        || quote.asset.contract != asset.contract
+        || quote.qty != deal.qty
+        || quote.fillable_qty < deal.qty
+        || !route.executable
+    {
+        return None;
+    }
+    let output = route_output(route, sale_block)?;
+    let best = match quote.signal_route.as_ref() {
+        Some(other) => output.max(route_output(other, sale_block)?),
+        None => output,
+    };
+    if below_atomic_unit(best, output_decimals) {
+        return Some("пыль DEX: полная котировка остатка даёт меньше минимальной единицы выходного токена");
+    }
+    // Для одной единицы с подтверждённой ценой газа сравниваем с нижней границей, а не сметой маршрута.
+    if Some(deal.qty) == atomic_unit(input_decimals)
+        && Some(best) == atomic_unit(output_decimals)
+        && cash_asset.ticker == crate::settings::evm_profiles::LEDGER_QUOTE
+        && one_atom_gas_covers(core, &deal.at, &quote, best).await
+    {
+        return Some("пыль DEX: полная котировка остатка даёт одну минимальную единицу, даже нижняя граница газа покрывает выручку");
+    }
+    None
+}
+
+async fn one_atom_gas_covers(core: &Core, venue: &VenueId, quote: &Quote, output: Decimal) -> bool {
+    let Ok(gas) = super::gas_ticker::at(&core.inner.deps.settings, venue) else {
+        return false;
+    };
+    if gas == crate::settings::evm_profiles::LEDGER_QUOTE {
+        return false;
+    }
+    let planned: Decimal = quote
+        .costs
+        .iter()
+        .filter(|c| c.kind == CostKind::Gas && !c.in_price && c.asset == gas)
+        .map(|c| c.amount)
+        .sum();
+    // Положительный газ обычного EVM-свопа не может стоить меньше одного wei нативной монеты.
+    // Верхняя оценка газа, approve и чаевые для этого вывода не нужны.
+    let gas_atom = Decimal::new(1, 18);
+    if planned < gas_atom {
+        return false;
+    }
+    let cex: Vec<_> = rd(&core.inner.kinds)
+        .iter()
+        .filter(|(_, kind)| *kind == VenueKind::Cex)
+        .map(|(id, _)| id.clone())
+        .collect();
+    let rate = super::convert::bnb_price(&core.inner.deps, &cex, &gas, planned)
+        .await
+        .ok();
+    gas_atom_covers(rate, gas_atom, output)
+}
+
+fn gas_atom_covers(rate: Option<Decimal>, gas_atom: Decimal, output: Decimal) -> bool {
+    rate.and_then(|price| gas_atom.checked_mul(price))
+        .is_some_and(|lower_bound| output > Decimal::ZERO && lower_bound >= output)
+}
+
+fn route_output(route: &DexRoute, sale_block: u64) -> Option<Decimal> {
+    if route.block < sale_block || route.legs.is_empty() {
+        return None;
+    }
+    let mut share = Decimal::ZERO;
+    let mut output = Decimal::ZERO;
+    for leg in &route.legs {
+        if leg.hops.is_empty() || leg.share <= Decimal::ZERO || leg.expected_out < Decimal::ZERO {
+            return None;
+        }
+        share = share.checked_add(leg.share)?;
+        output = output.checked_add(leg.expected_out)?;
+    }
+    (share == Decimal::ONE).then_some(output)
+}
+
+fn below_atomic_unit(amount: Decimal, decimals: u8) -> bool {
+    atomic_unit(decimals).is_some_and(|unit| amount >= Decimal::ZERO && amount < unit)
+}
+
+fn atomic_unit(decimals: u8) -> Option<Decimal> {
+    Decimal::try_from_i128_with_scale(1, u32::from(decimals)).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evaa_atomic_bounds_use_expected_output_not_protective_minimum() {
+        use crate::core::types::{PoolKind, PoolRef, RouteHop, RouteLeg, RouteMode};
+
+        let mut route = DexRoute {
+            mode: RouteMode::Direct,
+            legs: vec![RouteLeg {
+                share: Decimal::ONE,
+                hops: vec![RouteHop {
+                    family: "v2".into(),
+                    kind: PoolKind::V2,
+                    pool: PoolRef::Contract(alloy_primitives::Address::ZERO),
+                    fee_mode: None,
+                }],
+                expected_out: Decimal::new(1, 18),
+            }],
+            block: 100,
+            gas_units: 1,
+            executable: true,
+            exec_note: None,
+        };
+        let one = Decimal::new(1, 18);
+        let subatomic = Decimal::new(9, 19);
+        assert!(!below_atomic_unit(route_output(&route, 100).unwrap(), 18));
+        route.legs[0].expected_out = subatomic;
+        assert!(below_atomic_unit(route_output(&route, 100).unwrap(), 18));
+        assert_eq!(route_output(&route, 101), None);
+        route.legs[0].share = Decimal::new(9, 1);
+        assert_eq!(route_output(&route, 100), None);
+        assert!(!below_atomic_unit(one, 18));
+        assert!(below_atomic_unit(subatomic, 18));
+        assert!(!below_atomic_unit(subatomic, 19));
+        assert!(!below_atomic_unit(one, 29));
+    }
+
+    #[test]
+    fn one_output_atom_needs_live_gas_price_evidence() {
+        let one = Decimal::new(1, 18);
+        assert!(gas_atom_covers(Some(Decimal::new(610, 0)), one, one));
+        assert!(!gas_atom_covers(None, one, one));
+        assert!(!gas_atom_covers(Some(Decimal::new(9, 1)), one, one));
+    }
+
+    #[test]
+    fn invalid_price_cannot_prove_minimum_notional_dust() {
+        let pair = SpotPairState {
+            ticker: "EVAA".into(),
+            status: 0,
+            online: true,
+            api_buy: true,
+            api_sell: true,
+            step_size: Decimal::new(1, 2),
+            min_qty: Some(Decimal::new(1, 1)),
+            min_notional: Some(Decimal::ONE),
+            max_qty: None,
+            max_notional: None,
+            order_block: None,
+            price_band: None,
+        };
+        assert!(!below_order(&pair, Decimal::ONE, Decimal::ZERO));
+        assert!(below_order(&pair, Decimal::ONE, Decimal::new(9, 1)));
+        assert!(below_order(&pair, Decimal::new(5, 2), Decimal::ZERO));
+        assert!(below_order(&pair, Decimal::new(5, 3), Decimal::ZERO));
     }
 }

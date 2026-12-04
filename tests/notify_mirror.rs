@@ -50,6 +50,7 @@ fn alert() -> StuckAlert {
         error: None,
         attempts: 1,
         holders: Vec::new(),
+        balance_recovery: None,
     }
 }
 

@@ -49,6 +49,14 @@ pub fn force_reply(placeholder: &str) -> Value {
 }
 
 impl Telegram {
+    /// Remove a resolved balance-recovery card (Telegram Bot API deleteMessage).
+    pub(super) async fn delete_message(&self, chat: &str, message_id: i64) -> Result<(), TgError> {
+        let params = json!({ "chat_id": chat, "message_id": message_id });
+        self.call_with("deleteMessage", params, self.timeout())
+            .await
+            .map(|_| ())
+    }
+
     /// sendMessage с разметкой и (если задано) ответом на сообщение.
     /// Принимает: чат (значение notify.telegram_chat или id), текст, reply_markup, id сообщения для ответа.
     /// Возвращает: message_id отправленного сообщения. Ошибки: TgError.

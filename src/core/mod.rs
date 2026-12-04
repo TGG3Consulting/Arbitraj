@@ -500,6 +500,7 @@ pub mod usdt_hold;
 pub mod usdt_hold_text;
 pub mod usdt_hold_view;
 pub mod usdt_relay_retry;
+pub(crate) mod usdt_return_funding;
 pub mod usdt_return;
 pub mod usdt_return_attempt;
 pub mod usdt_return_circle;

@@ -16,7 +16,7 @@
 //! Кто вызывает: cargo test.
 //! От чего зависит: usdt_return_attempt.rs, usdt_return_funding.rs, usdt_hold.rs, persist.rs, test_core.rs.
 use super::deal::Deal;
-use super::types::{Asset, Direction, VenueId};
+use super::types::*;
 use super::usdt_hold::Held;
 use crate::gateway::{contract::*, errors::*, events::MarketEvent};
 use crate::settings::value::Scope;

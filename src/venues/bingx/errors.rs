@@ -36,6 +36,9 @@ pub fn from_code(code: i64, msg: &str, op: Op, raw: &str) -> GatewayError {
         100419 => ErrorCode::IpNotAllowed,
         100410 => ErrorCode::RateLimited,
         100202 => ErrorCode::InsufficientBalance,
+        100437 if op == Op::Withdraw && deposit_confirmation_pending(msg) => {
+            ErrorCode::WithdrawLocked
+        }
         // Решение 253, дополнение t82 (Тигран 10.11), error-codes.md (github.com/BingX-API/api-ai-skills,
         // skills/references/error-codes.md, сверено 11.11.2026): 100403 «The current account is not the main account»
         // (Account / Wallet), 100441 «Account is abnormal or advanced identity verification is required» (Spot) — у
@@ -59,6 +62,27 @@ pub fn from_code(code: i64, msg: &str, op: Op, raw: &str) -> GatewayError {
     };
     let text = format!("BingX, код {code}: {msg}");
     GatewayError::new(unified, Some(venue()), text).with_raw(raw)
+}
+
+/// 100437 также приходит для суммы меньше минимума. Удержание узнаём по сообщению.
+fn deposit_confirmation_pending(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    message.contains("deposit that has not been completed")
+        && message.contains("after the deposit is fully confirmed on the blockchain")
+}
+
+#[cfg(test)]
+mod withdraw_tests {
+    use super::*;
+
+    #[test]
+    fn bingx_distinguishes_deposit_hold_from_withdrawal_minimum() {
+        let pending = "You have a deposit that has not been completed. To ensure your funds are secure, withdrawals will only be allowed after the deposit is fully confirmed on the blockchain. Please try again later.";
+        let minimum = "The withdrawal amount is lower than the minimum limit. Please re-enter.";
+        assert_eq!(from_code(100437, pending, Op::Withdraw, "").code, ErrorCode::WithdrawLocked);
+        assert_eq!(from_code(100437, minimum, Op::Withdraw, "").code, ErrorCode::WithdrawRejected);
+        assert_eq!(from_code(100437, pending, Op::Trade, "").code, ErrorCode::OrderRejected);
+    }
 }
 
 /// Ордер или вывод: запрос мог дойти до BingX, а ясного итога нет (нет ответа, ответ не дочитан или непонятен,

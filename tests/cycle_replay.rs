@@ -8,7 +8,8 @@
 //! tests/uncapped_recompute.rs; это настройки и расчёт, не рыночные цифры.
 //! 1) Прогон даёт строку «точно» (биржа ↔ биржа, стаканы эпизода) с итогом подбора.
 //! 2) Детерминированность: два прогона одного входа — байт в байт одинаковый текст файла.
-//! 3) compare: одинаковые файлы — всё совпало; изменённая строка — одно расхождение, в тексте нет сумм.
+//! 3) --threads: 1 и 4 потока на 9 эпизодах (копии записи e1) — байт в байт одинаковый файл.
+//! 4) compare: одинаковые файлы — всё совпало; изменённая строка — одно расхождение, в тексте нет сумм.
 //!
 //! Настройки на момент — tests/cycle_replay_settings.rs.
 //! Кто вызывает: cargo test.
@@ -186,11 +187,16 @@ async fn data(dirp: &Path) -> DateTime<Utc> {
 }
 
 async fn go(dirp: &Path, n: &str) -> String {
+    go_n(dirp, n, 1).await
+}
+
+async fn go_n(dirp: &Path, n: &str, threads: usize) -> String {
     let o = run::Opts {
         data: dirp.to_path_buf(),
         net: None,
         dir: None,
         tmp: dirp.with_extension(n),
+        threads,
     };
     row::text(run::run(&o, &decode).await.unwrap().rows)
 }
@@ -214,4 +220,35 @@ async fn exact_and_deterministic() {
     let c = compare::compare(&rows, &other);
     assert_eq!(c.diffs.len(), 1);
     assert!(!c.text().contains("31"), "без сумм");
+}
+
+#[tokio::test]
+async fn threads_same_file() {
+    let dirp = tmp("thr");
+    data(&dirp).await;
+    let file = std::fs::read(dirp.join("episodes/e1.jsonl.zst")).unwrap();
+    let db = Db::open(&dirp.join("arb.sqlite")).unwrap();
+    let body: String = db
+        .call(|c| c.query_row("SELECT body FROM episodes WHERE id='e1'", [], |r| r.get(0)))
+        .await
+        .unwrap();
+    for k in 2..=9 {
+        let id = format!("e{k}");
+        std::fs::write(dirp.join(format!("episodes/{id}.jsonl.zst")), &file).unwrap();
+        let mut ep: EpisodeInfo = serde_json::from_str(&body).unwrap();
+        ep.id = id.clone();
+        let b = serde_json::to_string(&ep).unwrap();
+        db.call(move |c| {
+            c.execute(
+                "INSERT INTO episodes (id, started_at, body, updated_at) VALUES (?1, '', ?2, '')",
+                params![id, b],
+            )
+        })
+        .await
+        .unwrap();
+    }
+    let one = go_n(&dirp, "t1", 1).await;
+    let four = go_n(&dirp, "t4", 4).await;
+    assert_eq!(row::parse(&one).unwrap().len(), 9);
+    assert_eq!(one, four, "1 и 4 потока — одинаковый файл");
 }

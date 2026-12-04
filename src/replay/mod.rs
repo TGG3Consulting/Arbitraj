@@ -11,6 +11,7 @@
 //! storage (db, episode_files, journal), rusqlite (базы — только чтение).
 //! Настройки: модели — из истории настроек на момент (settings_at.rs).
 
+pub mod book_walk;
 pub mod calcs;
 pub mod compare;
 pub mod ctx;
@@ -19,6 +20,7 @@ pub mod dex_side;
 pub mod eval;
 pub mod feed_window;
 pub mod moments;
+pub mod progress;
 pub mod raw_bingx;
 pub mod raw_cmp;
 pub mod raw_eval;

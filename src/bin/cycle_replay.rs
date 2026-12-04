@@ -5,6 +5,8 @@
 //! Режимы:
 //!   run --data <КОПИЯ папки данных: arb.sqlite, ledger.sqlite, episodes/, windows/> --out <файл.jsonl ВНЕ
 //!       репозитория> [--net bsc|base|…|all] [--dir cex_dex|dex_cex|cex_cex|all]
+//!       [--threads N — потоков разбора эпизодов/окон, по умолчанию 1; результат тот же при любом N]
+//!       Прогресс — в stderr раз в 30 с (без сумм).
 //!   compare <до.jsonl> <после.jsonl> — «совпало N / не совпало M / нет входа K» по сетям и направлениям, ID
 //!       расхождений, без сумм; код выхода 1 при расхождении.
 //! Базы открываются только на чтение (src/replay/db.rs). Временная база настроек на момент — в системной временной
@@ -79,6 +81,14 @@ async fn go(a: &[String]) -> Result<(), String> {
         net: filter(opt(a, "--net")),
         dir: filter(opt(a, "--dir")),
         tmp,
+        threads: match opt(a, "--threads") {
+            None => 1,
+            Some(t) => t
+                .parse::<usize>()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or(format!("--threads {t}: нужно целое число больше 0"))?,
+        },
     };
     let r = run::run(&o, &decode).await?;
     let n = |c: &str| r.rows.iter().filter(|x| x.category == c).count();

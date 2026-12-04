@@ -1,7 +1,7 @@
 //! Файл: replay/feed_window.rs
 //! Что делает: этап 5 «лента и момент» по записанным окнам (решение 125). Момент — каждая точка DEX окна
 //! (`{"type":"dex","point":…}`, core/window_dex.rs DexPoint): время точки (Quote::at, не часы прогона), направление
-//! точки, цена DEX на её объём; сторона биржи — полный стакан окна строго до момента (core/window_at.rs books_before:
+//! точки, цена DEX на её объём; сторона биржи — полный стакан окна строго до момента (core/window_at.rs books_before, инкрементально — replay/book_walk.rs:
 //! кадры бирж разбирает адаптер своей площадки — функция decode, как Venue::decode_tap).
 //! Кто вызывает: replay/run.rs.
 //! От чего зависит: storage/episode_files.rs (чтение .jsonl.zst окна), core/window_at.rs, core/window_dex.rs,
@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::core::types::{Direction, Side, VenueId};
 use crate::core::window::WindowInfo;
-use crate::core::window_at::{Decode, books_before};
+use crate::core::window_at::Decode;
 use crate::core::window_dex::DexPoint;
 
 use super::moments::{Feed, Moment};
@@ -43,7 +43,9 @@ pub fn of_window(dir: &Path, w: &WindowInfo, decode: Decode<'_>) -> Vec<Moment> 
             }];
         }
     };
-    let mut out = vec![];
+    // Точки окна: разбор строк, затем стаканы — по возрастанию времени точки (инкрементальный стакан book_walk.rs,
+    // тот же результат, что books_before на каждую точку), моменты — по порядку строк, как раньше.
+    let mut pts: Vec<(String, Direction, DexPoint, VenueId)> = vec![];
     for (i, r) in rows.iter().enumerate() {
         let Ok(v) = serde_json::from_str::<Value>(r) else {
             continue;
@@ -66,21 +68,30 @@ pub fn of_window(dir: &Path, w: &WindowInfo, decode: Decode<'_>) -> Vec<Moment> 
             Side::Sell => p.buy_on.clone(),
             Side::Buy => p.sell_on.clone(),
         };
-        let feed = match p.at.timestamp_nanos_opt() {
+        pts.push((id, dir, p, cex));
+    }
+    let mut order: Vec<usize> = (0..pts.len()).collect();
+    order.sort_by_key(|&k| pts[k].2.at.timestamp_nanos_opt());
+    let mut walk = super::book_walk::Walk::new(&rows, &w.asset, decode);
+    let mut feeds: Vec<Option<Feed>> = (0..pts.len()).map(|_| None).collect();
+    for k in order {
+        let (_, _, p, cex) = &pts[k];
+        feeds[k] = Some(match p.at.timestamp_nanos_opt() {
             None => Feed::Missing("время точки вне диапазона".into()),
             Some(ns) => {
-                let got = books_before(&rows, std::slice::from_ref(&cex), &w.asset, ns, decode);
-                let books: BTreeMap<String, Result<_, String>> = got
-                    .into_iter()
-                    .map(|(v, b)| (v.0, b.map(|b| b.book)))
-                    .collect();
+                let mut books: BTreeMap<String, Result<_, String>> = BTreeMap::new();
+                books.insert(cex.0.clone(), walk.at(cex, ns).map(|b| b.book));
                 Feed::Point {
                     price: p.price,
                     dex: p.venue.0.clone(),
                     books,
                 }
             }
-        };
+        });
+    }
+    let mut out = vec![];
+    for ((id, dir, p, _), feed) in pts.into_iter().zip(feeds) {
+        let Some(feed) = feed else { continue };
         out.push(Moment {
             id,
             t: p.at,

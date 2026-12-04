@@ -180,6 +180,13 @@ jobs:
             free -g
             jobs="-j 2"
           fi
+          # 04.12.2026: часть 0 зависала в этом шаге (runs 47198276155 попытка 1, 47225611563): шаг без итога, после
+          # отмены нет лога (BlobNotFound) и пост-шагов — пропал сам раннер, тесты не висели (прогоны test/hang-probe:
+          # 26 из 26 без зависания, тесты части ~1.5 мин). Причина — память: одним заходом cargo собирает две копии
+          # библиотеки arb одновременно (rlib для tests/*.rs и тестовый --lib), по 7–8 ГБ каждая — пик ОЗУ+swap 20.4–20.8
+          # ГБ из 16+11 ГБ. Двумя заходами (сначала наборы tests/*.rs с rlib, потом --lib --bins) копии не пересекаются:
+          # пик 10.8–11.0 ГБ (run 47239172951, по 3 замера на вариант).
+          if [ -n "$extra" ]; then cargo test --locked --no-run $jobs ${{ steps.pick.outputs.args }}; fi
           cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}
           cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}
       - if: ${{ !cancelled() && matrix.shard == 0 }}

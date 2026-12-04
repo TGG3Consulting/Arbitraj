@@ -163,6 +163,7 @@ fn foreign(holders: Vec<String>) -> StuckAlert {
         error: None,
         attempts: 1,
         holders,
+        balance_recovery: None,
     }
 }
 

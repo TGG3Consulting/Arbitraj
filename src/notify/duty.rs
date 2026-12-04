@@ -64,6 +64,7 @@ impl Bus {
 fn snapshot(core: &Core) -> Vec<Incident> {
     let mut open = lk(&core.inner.alerts)
         .values()
+        .filter(|(a, _)| a.visible())
         .map(|(a, d)| Incident::alert(a, d))
         .collect::<Vec<_>>();
     for id in crate::core::unsettled::ids(core) {

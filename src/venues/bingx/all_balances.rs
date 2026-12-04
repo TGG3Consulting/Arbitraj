@@ -107,6 +107,17 @@ pub async fn read(ctx: &Ctx) -> GatewayResult<Vec<AccountBalances>> {
     Ok(out)
 }
 
+/// Только торговый и фондовый счета для сверки перевода.
+pub async fn tradable(ctx: &Ctx) -> GatewayResult<Vec<AccountBalances>> {
+    let (spot, fund) = tokio::join!(account::balances(ctx), get(ctx, FUND));
+    let spot = spot?;
+    let fund = parse::free_locked(&ctx.venue(), &fund?)?;
+    Ok(vec![
+        account_of("Спот", Ok((spot, None))),
+        account_of("Фонд (Funding)", Ok((fund, None))),
+    ])
+}
+
 /// Подписанный GET без параметров (Op::Other: только чтение, при сбое сети — резервный адрес).
 async fn get(ctx: &Ctx, path: &str) -> GatewayResult<serde_json::Value> {
     rest::signed(ctx, Method::GET, path, vec![], Op::Other).await

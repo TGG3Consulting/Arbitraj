@@ -54,6 +54,7 @@ fn rec(id: &str, reason: &str) -> ManualRecord {
         error: None,
         attempts: 1,
         holders: Vec::new(),
+        balance_recovery: None,
     };
     alert_record(&a, Decimal::ZERO, "USDT")
 }

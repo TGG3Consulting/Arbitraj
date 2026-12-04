@@ -145,7 +145,10 @@ impl ManualRecord {
             }
             (
                 RecordKind::Alert,
-                M::SellNow { alert_id } | M::SellNowReturn { alert_id } | M::TakeOver { alert_id },
+                M::SellNow { alert_id }
+                    | M::SellNowReturn { alert_id }
+                    | M::TakeOver { alert_id }
+                    | M::CheckWithdrawalBalance { alert_id, .. },
             ) => alert_id == &self.object_id,
             (RecordKind::Holding, M::ReturnToBot { holding_id }) => holding_id == &self.object_id,
             (

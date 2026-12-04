@@ -65,7 +65,8 @@ pub fn direction(core: &Core, c: &DexCycle) -> Result<Direction, String> {
 }
 
 /// Восстанавливает сеть незакрытого цикла из двух совпадающих площадок направления и плана.
-pub(super) fn restore_chain(d: &mut super::deal::Deal) {
+/// pub(crate) — и для прогона «до/после» (report/deal_replay.rs: сеть записи так же, как при загрузке учёта).
+pub(crate) fn restore_chain(d: &mut super::deal::Deal) {
     use super::deal::Step;
     if d.direction.asset.chain.is_some()
         || matches!(d.step, Step::Closed | Step::TakenOver)

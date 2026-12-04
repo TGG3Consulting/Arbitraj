@@ -43,6 +43,8 @@ pub mod missed_maxwin;
 pub mod missed_rows;
 pub mod missed_total;
 pub mod missed_xlsx;
+pub mod deal_replay;
+pub mod deal_replay_cmp;
 pub mod recompute;
 pub mod res_days;
 pub mod res_deals;

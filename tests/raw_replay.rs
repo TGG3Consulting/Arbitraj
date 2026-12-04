@@ -136,8 +136,7 @@ async fn once(raw: &Path, st: &Path, out: &Path) -> String {
 fn filter_of(text: &str, ticker: &str) -> Value {
     text.lines()
         .map(|l| serde_json::from_str::<Value>(l).unwrap())
-        .filter(|v| v["k"] == "filter" && v["ticker"] == ticker)
-        .next_back()
+        .rfind(|v| v["k"] == "filter" && v["ticker"] == ticker)
         .unwrap_or_else(|| panic!("нет строки filter {ticker}"))
 }
 

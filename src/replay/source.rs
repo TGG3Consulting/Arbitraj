@@ -7,6 +7,7 @@
 //! - сторона DEX — ТОЛЬКО приблизительно (dex_side.rs): постоянная цена записанной котировки, затраты котировки
 //!   расчёта (газ как есть, прочие пропорционально — uncapped_replay_plan.rs dex_quote);
 //! - вывод с A, возврат USDT, курсы затрат — из записанного расчёта (core/plan_costs.rs, как у uncapped_replay.rs).
+//!
 //! Кто вызывает: replay/run.rs.
 //! От чего зависит: costs_source.rs, plan_costs.rs, uncapped_replay_plan.rs, gateway/frozen.rs, core/types.
 //! Настройки: нет.

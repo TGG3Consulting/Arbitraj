@@ -7,6 +7,7 @@
 //!   если найденный объём выбрал ВСЕ записанные уровни стакана эпизода (10), строка — no_input «глубина записи»;
 //! - approx — есть сторона DEX (постоянная цена записанной котировки);
 //! - no_input — чего-то нет (текст «нет входа: <что>»), ничем не подменяется.
+//!
 //! Кто вызывает: replay/run.rs.
 //! От чего зависит: replay/{calcs,ctx,dex_side,moments,row,settings_at,source}.rs, core (size_search, size_curve,
 //! card_max, plan_costs), settings/evm_profiles.rs (сеть площадки DEX).

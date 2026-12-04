@@ -67,5 +67,5 @@ fn budget_of(v: &Value) -> Option<Decimal> {
 /// Что делает: ближайший записанный расчёт того же направления не позже момента. Принимает: расчёты (по времени),
 /// направление, момент. Возвращает: расчёт или None. Ошибок нет.
 pub fn nearest<'a>(all: &'a [CalcRec], d: &Direction, t: DateTime<Utc>) -> Option<&'a CalcRec> {
-    all.iter().filter(|c| c.at <= t && &c.dir == d).last()
+    all.iter().rev().find(|c| c.at <= t && &c.dir == d)
 }

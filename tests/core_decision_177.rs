@@ -278,6 +278,7 @@ fn telegram_edits_returned_record_and_final_outcome() {
         error: Some(MISMATCH_1.into()),
         attempts: 1,
         holders: Vec::new(),
+        balance_recovery: None,
     };
     let rec = alert_record(&a, Decimal::ZERO, "USDT");
     let mut st = MirrorState::default();

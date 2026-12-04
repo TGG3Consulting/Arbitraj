@@ -80,7 +80,7 @@ pub async fn read(ctx: &Ctx) -> GatewayResult<Vec<AccountBalances>> {
         ),
         account_of(
             "Фонд (Funding)",
-            fund.and_then(|d| parse::free_locked(&venue, &d).map(|r| (r, None))),
+            fund.and_then(|d| parse::funding_balances(&venue, &d).map(|r| (r, None))),
         ),
         account_of(
             "Фьючерсы USDT-M",
@@ -105,6 +105,17 @@ pub async fn read(ctx: &Ctx) -> GatewayResult<Vec<AccountBalances>> {
         return Err(e);
     }
     Ok(out)
+}
+
+/// Только торговый и фондовый счета для сверки перевода.
+pub async fn tradable(ctx: &Ctx) -> GatewayResult<Vec<AccountBalances>> {
+    let (spot, fund) = tokio::join!(account::balances(ctx), get(ctx, FUND));
+    let spot = spot?;
+    let fund = parse::funding_balances(&ctx.venue(), &fund?)?;
+    Ok(vec![
+        account_of("Спот", Ok((spot, None))),
+        account_of("Фонд (Funding)", Ok((fund, None))),
+    ])
 }
 
 /// Подписанный GET без параметров (Op::Other: только чтение, при сбое сети — резервный адрес).

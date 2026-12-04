@@ -6,9 +6,10 @@
 //! Настройки: нет.
 //!
 //! Официальная документация (BingX api-ai-skills — официальные справочники BingX, и docs-v3):
-//! - Спот и фонд: data.balances[] {asset, free, locked} —
-//!   https://github.com/BingX-API/api-ai-skills/blob/main/skills/spot-account/api-reference.md
-//!   («Query Spot Account Balance», «Query Fund Account Balance»); docs-v3 «Query Fund Account Assets» (пример ответа).
+//! - Спот: `GET /openApi/spot/v1/account/balance`, data.balances[] {asset, free, locked}.
+//! - Фонд: `GET /openApi/fund/v1/account/balance`, живой ответ BingX 04.12.2026 содержит data.assets[]
+//!   с теми же полями, но числовыми free/locked. Справочник описывает этот путь отдельно от spot:
+//!   https://github.com/BingX-API/api-ai-skills/blob/main/skills/spot-account/api-reference.md#2-query-fund-account-balance
 //! - Фьючерсы USDT-M: data[] {asset, balance, equity, unrealizedProfit, realisedProfit, availableMargin, usedMargin,
 //!   freezedMargin} — https://github.com/BingX-API/api-ai-skills/blob/main/skills/swap-account/api-reference.md
 //!   (docs-v3: Swap → Account Endpoints → Query account data).
@@ -30,36 +31,55 @@ use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::{errors, num};
 
-/// Что делает: строки счёта формата {balances:[{asset, free, locked}]} (спот, фонд).
-/// Принимает: площадку, data ответа. Возвращает: только ненулевые строки.
-/// Ошибки: BadResponse — нет массива balances или поля строки не те.
-pub fn free_locked(venue: &VenueId, data: &Value) -> GatewayResult<Vec<Balance>> {
-    let mut out = Vec::new();
-    // Пустой фонд: balances = null — счёт пуст, не сбой. Поля balances нет вовсе — ошибка с тем, что пришло (живой
-    // ответ 04.11 на /openApi/fund/v1/account/balance — «нет массива balances»; документация docs-v3 — data.balances,
-    // api-ai-skills — data.balance (object): форму проверить по тексту ошибки).
-    match data.get("balances") {
-        Some(Value::Null) => return Ok(out),
-        Some(_) => {}
-        None => {
-            let shown: String = data.to_string().chars().take(400).collect();
+/// Строки фонда с подтверждённой формой ответа BingX; неизвестная форма — ошибка, а не нулевой баланс.
+pub fn funding_balances(venue: &VenueId, data: &Value) -> GatewayResult<Vec<Balance>> {
+    let field = match (data.get("assets"), data.get("balances")) {
+        (Some(_), None) => "assets",
+        (None, Some(Value::Null)) => return Ok(Vec::new()),
+        (None, Some(_)) => "balances",
+        _ => {
             return Err(GatewayError::new(
                 ErrorCode::BadResponse,
                 None,
-                format!("BingX: нет массива balances, пришло: {shown}"),
+                "BingX: неизвестная форма баланса Funding",
             ));
         }
-    }
-    for b in num::arr(data, "balances")? {
-        push(
-            &mut out,
-            venue,
-            num::text(b, "asset")?,
-            num::dec(b, "free")?,
-            num::dec(b, "locked")?,
-        );
+    };
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for row in num::arr(data, field)? {
+        let item = balance_row(venue, row)?;
+        if item.free < Decimal::ZERO
+            || item.locked < Decimal::ZERO
+            || !seen.insert(item.asset.to_ascii_uppercase())
+        {
+            return Err(GatewayError::new(
+                ErrorCode::BadResponse,
+                None,
+                "BingX: отрицательный или повторяющийся баланс Funding",
+            ));
+        }
+        if !item.free.is_zero() || !item.locked.is_zero() {
+            out.push(item);
+        }
     }
     Ok(out)
+}
+
+pub(crate) fn spot_balances(venue: &VenueId, data: &Value) -> GatewayResult<Vec<Balance>> {
+    num::arr(data, "balances")?
+        .iter()
+        .map(|row| balance_row(venue, row))
+        .collect()
+}
+
+fn balance_row(venue: &VenueId, row: &Value) -> GatewayResult<Balance> {
+    Ok(Balance {
+        venue: venue.clone(),
+        asset: num::text(row, "asset")?,
+        free: num::dec(row, "free")?,
+        locked: num::dec(row, "locked")?,
+    })
 }
 
 /// Что делает: строки фьючерсного счёта USDT-M или COIN-M: free — availableMargin, locked — usedMargin + freezedMargin
@@ -188,4 +208,65 @@ fn push(out: &mut Vec<Balance>, venue: &VenueId, asset: String, free: Decimal, l
 /// Сведения через «; », пусто — None.
 fn joined(notes: Vec<String>) -> Option<String> {
     (!notes.is_empty()).then(|| notes.join("; "))
+}
+
+#[cfg(test)]
+mod balance_fixtures {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn cat_funding_assets_from_bingx_response_are_exact_and_locked_is_separate() {
+        let raw = include_str!("../../../tests/data/bingx/cat_funding_data_2026-12-04.json");
+        let data = serde_json::from_str(raw).unwrap();
+        let rows = funding_balances(&VenueId("bingx".into()), &data).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].asset, "CAT");
+        assert_eq!(rows[0].free, Decimal::new(788027, 8));
+        assert_eq!(rows[0].locked, Decimal::ZERO);
+        assert_eq!(rows[1].asset, "EVAA");
+        assert_eq!(rows[1].free, Decimal::ZERO);
+        assert_eq!(rows[1].locked, Decimal::new(66863069998, 8));
+    }
+
+    #[test]
+    fn cat_spot_uses_the_observed_free_and_locked_balances() {
+        let raw = include_str!("../../../tests/data/bingx/cat_spot_data_2026-12-04.json");
+        let data = serde_json::from_str(raw).unwrap();
+        let rows = spot_balances(&VenueId("bingx".into()), &data).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].asset, "CAT");
+        assert_eq!(rows[0].free, Decimal::new(906027, 8));
+        assert_eq!(rows[0].locked, Decimal::ZERO);
+    }
+
+    #[test]
+    fn funding_accepts_legacy_and_explicit_empty_but_fails_closed_on_ambiguity() {
+        let venue = VenueId("bingx".into());
+        let empty = serde_json::from_str(include_str!(
+            "../../../tests/data/bingx/cat_funding_empty_live.json"
+        ))
+        .unwrap();
+        for data in [empty, json!({"balances":null})] {
+            assert!(funding_balances(&venue, &data).unwrap().is_empty());
+        }
+        let row = json!({"asset":"CAT","free":"0.1","locked":"0.2"});
+        let data = json!({"balances":[row.clone()]});
+        let result = funding_balances(&venue, &data).unwrap();
+        assert_eq!(result[0].free, Decimal::new(1, 1));
+        assert_eq!(result[0].locked, Decimal::new(2, 1));
+        for bad in [
+            json!({}),
+            json!({"assets":null}),
+            json!({"assets":[],"balances":[]}),
+            json!({"assets":[{"asset":"CAT","free":"1"}]}),
+            json!({"assets":[{"asset":"CAT","free":"-1","locked":"0"}]}),
+            json!({"assets":[row.clone(),row.clone()]}),
+        ] {
+            assert_eq!(
+                funding_balances(&venue, &bad).unwrap_err().code,
+                ErrorCode::BadResponse
+            );
+        }
+    }
 }

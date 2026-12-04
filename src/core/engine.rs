@@ -130,6 +130,7 @@ impl Core {
                 tokio::spawn(super::cycle_watch::run(core.clone(), id));
             }
         }
+        super::withdraw_recovery::resume(&core);
         core
     }
 

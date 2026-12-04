@@ -715,6 +715,11 @@ pub trait Venue: Send + Sync {
     /// «Балансы» интерфейса. Только чтение, на торговлю не влияет. Ошибка одного счёта — в его AccountBalances::error,
     /// остальные счета показываются. По умолчанию — один счёт «Спот» из balances().
     /// Возвращает: счета со строками. Ошибки: как balances (только если не прочитан ни один счёт).
+    /// Счета, между которыми монету можно переместить для продажи.
+    async fn tradable_account_balances(&self) -> GatewayResult<Vec<AccountBalances>> {
+        self.account_balances().await
+    }
+
     async fn account_balances(&self) -> GatewayResult<Vec<AccountBalances>> {
         let b = self.balances().await?;
         Ok(vec![AccountBalances {

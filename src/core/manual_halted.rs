@@ -229,6 +229,11 @@ pub async fn sold_manually(
     usdt: &str,
     who: &str,
 ) -> Result<String, String> {
+    if lk(&core.inner.alerts).values().any(|(alert, _)| {
+        alert.deal_id == deal_id && alert.balance_recovery.is_some()
+    }) {
+        return Err("Сначала подтвердите баланс кнопкой проверки".into());
+    }
     let got = Decimal::from_str(usdt.trim().replace(',', ".").as_str())
         .map_err(|_| format!("выручка «{usdt}» — не число"))?;
     if got < Decimal::ZERO {

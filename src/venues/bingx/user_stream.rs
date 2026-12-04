@@ -40,6 +40,7 @@ pub async fn run(ctx: Ctx, out: mpsc::Sender<MarketEvent>) {
         "venue.balance_events",
         "venue.ws_url",
         "venue.user_stream_keepalive_s",
+        "venue.ws_reconnect_pause_ms",
         "venue.ws_silence_ms",
         "http.timeout_ms",
     ];

@@ -44,6 +44,22 @@ fn docs_demo_is_snapshot() {
 }
 
 #[test]
+fn account_transfer_with_zero_delta_still_wakes_balance_verification() {
+    let venue = VenueId("bingx".into());
+    // Use the official row layout and documented transfer reason. This is a
+    // constructed frame, not a capture of the historical CAT transfer.
+    let frame = DOCS_DEMO.replace("INIT", "ASSET_TRANSFER");
+    let Frame::Update { changes, .. } = parse(&frame, &venue) else {
+        panic!("expected an account update");
+    };
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].delta, Decimal::ZERO);
+    assert_eq!(changes[0].kind, BalanceKind::Other);
+    assert!(changes[0].tx_hash.is_none());
+    assert!(changes[0].account.is_none());
+}
+
+#[test]
 fn reasons_from_docs() {
     assert_eq!(kind("INIT"), None);
     assert_eq!(kind("DEPOSIT"), Some((BalanceKind::Deposit, false)));

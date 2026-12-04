@@ -34,17 +34,7 @@ pub async fn balances(ctx: &Ctx) -> GatewayResult<Vec<Balance>> {
         Op::Other,
     )
     .await?;
-    num::arr(&data, "balances")?
-        .iter()
-        .map(|b| {
-            Ok(Balance {
-                venue: ctx.venue(),
-                asset: num::text(b, "asset")?,
-                free: num::dec(b, "free")?,
-                locked: num::dec(b, "locked")?,
-            })
-        })
-        .collect()
+    super::all_balances_parse::spot_balances(&ctx.venue(), &data)
 }
 
 /// Проверка подключения. Не падает: любая проблема — в details с ok=false.

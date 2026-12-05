@@ -185,6 +185,35 @@ pub async fn cancels_add_at(
     Ok(())
 }
 
+/// Решение 497 (R1): записывает хеш и RLP замещения ДО его подачи (писатель без ожидания коммита). Принимает:
+/// окружение, ключ очереди, nonce и хеш исходной, хеш замещения, RLP. Ошибок нет (итог — wallet/persist.rs); Result —
+/// для вызывающих.
+pub async fn subs_add_at(
+    ctx: &Ctx,
+    key: &str,
+    nonce: u64,
+    hash: B256,
+    sub: B256,
+    raw: alloy_primitives::Bytes,
+) -> Result<(), String> {
+    let done = super::persist::done(ctx, key);
+    wallet_queue::cancels_update(
+        ctx.journal.db(),
+        key,
+        move |old| {
+            let old = old.and_then(|b| serde_json::from_str::<Cancels>(&b).ok());
+            let mut row = Cancels::restart(old, nonce, hash);
+            if !row.subs.contains(&sub) {
+                row.subs.push(sub);
+            }
+            row.raw = Some(raw);
+            serde_json::to_string(&row).unwrap_or_default()
+        },
+        done,
+    );
+    Ok(())
+}
+
 /// Строка хешей отмен кошелька. None — не сохранялась. Ошибки: Err(причина) — база не прочитана или строка не
 /// разобрана.
 pub async fn cancels_load(ctx: &Ctx) -> Result<Option<Cancels>, String> {

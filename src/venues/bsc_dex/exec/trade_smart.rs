@@ -150,7 +150,7 @@ pub async fn trade(
                     prep.paths.iter().try_fold(Decimal::ZERO, |sum, (path, _)| sum.checked_add(expected(path, req.side)))
                 }),
             );
-            let outgoing = send_swap(env, &slot, plan, guard, (&req, &sc), admission);
+            let outgoing = send_swap(env, &slot, plan, guard, (&req, &sc), admission, None);
             let d = super::settlement_swap::with_parse(&sc, outgoing)
                 .await
                 .map_err(|e| {

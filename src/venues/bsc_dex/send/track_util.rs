@@ -107,6 +107,10 @@ pub struct Watch {
     pub lanes: Option<super::dispatch_early::Accepted>,
     /// Журнал отправленных отмен (каждая принятая каналом отмена — сюда, send/track.rs).
     pub cancels: CancelLog,
+    /// Решение 497 (R1): сборщик замещения (только своп без брони, BSC legacy); None — на сроке только пустая отмена.
+    pub replace: Option<super::super::exec::replace::Rebuild>,
+    /// Решение 497 (R1): хеши поданных замещений этого nonce — вошедшее замещение = исполненный своп.
+    pub subs: std::sync::Arc<std::sync::Mutex<Vec<B256>>>,
     /// Решение 398: подписант кошелька исходной транзакции — получен до отправки; им подписываются отмены (после
     /// отправки кошелёк счёта и ключ не перечитываются: смена маппинга не подменит кошелёк отмены).
     pub key: PrivateKeySigner,
@@ -139,7 +143,8 @@ impl Watch {
 
 /// Итог по найденной квитанции (индекс 0 — исходная, больше — отмена). Ошибок нет.
 pub fn landed(w: &Watch, ours: &[B256], i: usize, r: Receipt) -> Tracked {
-    let swap = ours[i] == w.hash || w.variants.as_ref().is_some_and(|m| m.variants.iter().any(|v|v.hash == ours[i]));
+    let sub = w.subs.lock().unwrap_or_else(|p| p.into_inner()).contains(&ours[i]);
+    let swap = sub || ours[i] == w.hash || w.variants.as_ref().is_some_and(|m| m.variants.iter().any(|v|v.hash == ours[i]));
     if !swap {
         return Tracked {
             outcome: TxOutcome::NotIncluded,

@@ -158,7 +158,18 @@ pub async fn trade(
                 || super::swap_send::wallet_input(prep.steps.iter()),
                 || measured_bound.or_else(|| Some(expected(&prep.path, req.side))),
             );
-            let outgoing = send_swap(env, &slot, p, guard, (&req, &sc), admission);
+            // Решение 497 (R1): замещение — только продажа выхода, план не из пере-замера (ограничение интегратора) и
+            // без особого состояния рынка (модульные/подписанные поручения, RFQ, доказательства рынка) — иначе на сроке
+            // только пустая отмена.
+            let special = sc.registered_v3.is_some() || sc.module_order().is_some() || sc.tokenlon.is_some()
+                || sc.native_rfq.is_some() || sc.shiba.is_some() || sc.ammalgam.is_some() || sc.empire.is_some()
+                || sc.prop.is_some();
+            let rebuild = (req.side == Side::Sell
+                && crate::gateway::exit_scope::is_exit()
+                && measured_bound.is_none()
+                && !special)
+                .then(|| rebuild_of(q, env, &req, route, leg, graph_mins.is_some(), (coin, usdt, decs), (is_native, wallet, selected), &prep));
+            let outgoing = send_swap(env, &slot, p, guard, (&req, &sc), admission, rebuild);
             let d = super::settlement_swap::with_parse(&sc, outgoing)
                 .await
                 .map_err(|e| {
@@ -208,6 +219,58 @@ pub async fn trade(
     }
     .await;
     with_approve_gas(out, approved)
+}
+
+/// Решение 497 (R1; ответы интегратора 05.12): пересборка того же пути на свежих состояниях — так же, как после
+/// разрешений: верификация графа (минимумы), prepare + build с тем же выбором, без новых разрешений; путь (пулы) обязан
+/// совпасть с исходным, сумма — req.qty, граница — req.worst_price (проверяет prepare). Принимает: котировку,
+/// окружение, запрос, маршрут, долю, графовая ли форма, (монета, USDT, точности), (нативная, кошелёк, выбор), исходную
+/// подготовку. Возвращает: сборщик плана. Ошибок нет (ошибки — в самой сборке).
+#[allow(clippy::too_many_arguments)]
+fn rebuild_of(
+    q: &Quoting,
+    env: &Env,
+    req: &TradeRequest,
+    route: &DexRoute,
+    leg: &RouteLeg,
+    graph: bool,
+    (coin, usdt, decs): (alloy_primitives::Address, alloy_primitives::Address, (u8, u8)),
+    (is_native, wallet, selected): (bool, alloy_primitives::Address, super::market_plan::Selection),
+    prep: &Prep,
+) -> super::replace::PlanRebuild {
+    let pools0: Vec<_> = prep.path.hops.iter().map(|h| h.entry.pool.reference.clone()).collect();
+    let (q, env, req, route, leg) = (q.clone(), env.clone(), req.clone(), route.clone(), leg.clone());
+    std::sync::Arc::new(move || {
+        let (q, env, req, route, leg, pools0) =
+            (q.clone(), env.clone(), req.clone(), route.clone(), leg.clone(), pools0.clone());
+        Box::pin(async move {
+            let taxes = direct::taxes_at(&q, &req.asset, Some(req.qty))?;
+            let v = Via {
+                q: &q,
+                coin,
+                usdt,
+                side: req.side,
+                taxes: &taxes,
+                coin_dec: decs.0,
+                usdt_dec: decs.1,
+            };
+            let mins = match graph {
+                true => Some(verify_gate::gate(&q, &env, &req, &route).await?.amount_out_min),
+                false => None,
+            };
+            let prep = prepare(&v, &req, &leg, mins.as_deref(), decs, is_native).await?;
+            let pools: Vec<_> = prep.path.hops.iter().map(|h| h.entry.pool.reference.clone()).collect();
+            if pools != pools0 {
+                return Err(q.ctx.err(
+                    crate::gateway::errors::ErrorCode::NoRoute,
+                    "замещение: путь (пулы) изменился",
+                ));
+            }
+            let (p2, _) = build(&q, &prep, wallet, selected).await?;
+            no_new_approvals(&q.ctx, &p2)?;
+            Ok(p2)
+        })
+    })
 }
 
 /// План обмена на текущем блоке: время блока и разрешения, которых не хватает сейчас (exec/plan.rs). Принимает:

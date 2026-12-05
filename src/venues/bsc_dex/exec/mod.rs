@@ -211,6 +211,7 @@ pub(super) mod settlement_unsent;
 mod settlement_unsent_tests;
 #[cfg(test)]
 mod settlement_approve_tests;
+pub mod replace;
 pub mod single_rebuild;
 pub mod smart_legs;
 pub mod solidly_direct;

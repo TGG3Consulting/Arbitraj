@@ -16,6 +16,10 @@
 //! Предел по времени — send.queue_max_wait_s от запуска слежения (первая проверка цикла трекера, не меняется); по
 //! его истечении последняя подписанная отмена и каналы передаются остановленной очереди (leave → Follow.resend →
 //! wallet/auto_release.rs), которая продолжает её подавать.
+//! Решение 497 (R1): на обычной ступени — сначала замещение того же свопа (send/replace_step.rs; только Watch.replace —
+//! своп без брони), не собралось — пустая отмена по той же цене и дальше только отмены; финальный срок
+//! (ladder::final_term) — одна пустая отмена по need во все частные каналы и public, дальше её повтор. Повтор
+//! замещения — только в частные каналы.
 //! Кто вызывает: send/track.rs.
 //! От чего зависит: send/ladder.rs, send/cancel.rs (sign, post), send/mod.rs (resubmit, gas_floor), send/track_util.rs
 //! (Watch, Quiet, Resend), send/stats.rs (событие ядру), wallet/queue_ref.rs.
@@ -51,6 +55,8 @@ pub struct Fast {
     prev: Option<std::time::Instant>,
     /// Финальная пустая отмена уже подписана (Р14 Б3: один раз, дальше повтор).
     final_done: bool,
+    /// Решение 497 (R1): замещение ещё возможно (раз «собрать нельзя» — дальше только отмены).
+    replace_ok: bool,
 }
 
 impl Fast {
@@ -65,6 +71,7 @@ impl Fast {
             started: std::time::Instant::now(),
             prev: None,
             final_done: false,
+            replace_ok: w.replace.is_some(),
         })
     }
 
@@ -85,10 +92,12 @@ impl Fast {
         let Some((hash, raw, _)) = self.last else {
             return;
         };
+        let sub = w.subs.lock().unwrap_or_else(|p| p.into_inner()).contains(&hash);
+        let ready = if sub { std::mem::take(&mut w.ready) } else { std::mem::take(&mut w.cancel_ready) };
         let r = Resend {
             hash,
             raw,
-            ready: std::mem::take(&mut w.cancel_ready),
+            ready,
             bundle_max: w.cfg.bundle_max,
             every: w.cfg.max_wait,
         };
@@ -167,6 +176,18 @@ impl Fast {
                 p
             }
         };
+        // Решение 497 (R1): обычная ступень (не финальная) — сначала замещение того же свопа по этой цене; не собралось —
+        // пустая отмена по той же цене, замещение больше не пробуется.
+        if self.replace_ok && !self.final_done {
+            match super::replace_step::sign(w, price).await {
+                Ok(tx) => return self.post_replace(w, ours, quiet, head, tx, price).await,
+                Err(why) => {
+                    self.replace_ok = false;
+                    let msg = format!("{} (nonce {}): замещение не подано — {why}; дальше пустая отмена", w.hash, w.nonce);
+                    w.ctx.log(Level::Warn, "send.replace_skipped", msg, None).await;
+                }
+            }
+        }
         // К7: ступень → наименьшая цена замены → отказ.
         let mut tx = cancel::sign(w, TxPrice::Legacy(price), head)
             .await
@@ -238,11 +259,42 @@ impl Fast {
         None
     }
 
+    /// Решение 497 (R1): подача подписанного замещения: хеш — в слежение и в список замещений до подачи, оно же —
+    /// последняя подписанная попытка (повтор подаёт его). Возвращает: None (слежение продолжается). Ошибок нет.
+    async fn post_replace(
+        &mut self,
+        w: &Watch,
+        ours: &mut Vec<B256>,
+        quiet: &mut Quiet,
+        head: u64,
+        tx: super::super::wallet::signer::SignedTx,
+        price: U256,
+    ) -> Option<String> {
+        self.top = self.top.max(price);
+        self.last = Some((tx.hash, tx.raw.clone(), price));
+        ours.push(tx.hash);
+        w.subs.lock().unwrap_or_else(|p| p.into_inner()).push(tx.hash);
+        let msg = match super::replace_step::post(w, &tx, head).await {
+            Ok(_) => {
+                quiet.ok("cancel").await;
+                format!("{} не попала за send.max_wait_blocks — замещение {} (nonce {}, {price} wei)", w.hash, tx.hash, w.nonce)
+            }
+            Err(e) => format!("замещение {} (nonce {}) не ушло: {}", tx.hash, w.nonce, e.message),
+        };
+        let data = json!({ "hash": w.hash, "replacement": tx.hash, "nonce": w.nonce, "step": self.attempt,
+            "price_wei": price.to_string(), "head": head });
+        w.ctx.log(Level::Warn, "send.tx_not_included", msg, Some(data)).await;
+        None
+    }
+
     /// Повторная подача последней подписанной отмены во все каналы исходной транзакции с новым пределом блока; запись
     /// журнала с ответами каналов — одна на транзакцию. Возвращает: None (слежение продолжается). Ошибок нет.
     async fn resend(&mut self, w: &Watch, quiet: &mut Quiet, head: u64) -> Option<String> {
         let (hash, raw, price) = self.last.clone()?;
-        let lanes = super::resubmit(&w.ctx, &w.cancel_ready, &raw, head + w.cfg.bundle_max).await;
+        // Решение 497 (R2): повтор замещения (сделка) — только частные каналы; пустой отмены — каналы отмены.
+        let sub = w.subs.lock().unwrap_or_else(|p| p.into_inner()).contains(&hash);
+        let to = if sub { &w.ready } else { &w.cancel_ready };
+        let lanes = super::resubmit(&w.ctx, to, &raw, head + w.cfg.bundle_max).await;
         if lanes.iter().all(|(_, _, refused)| refused.is_some()) {
             let msg = format!(
                 "повторная подача отмены {hash} (nonce {}): ни один канал не принял",

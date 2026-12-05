@@ -351,6 +351,8 @@ async fn send_with_gas(
         send::benchmark_phase(EARLY[m.variants.len().min(EARLY.len() - 1)]);
     }
     let has_family = family.is_some() || promotion.is_some();
+    // Решение 497 (R1): замещение — только у транзакции без брони (не денежный шаг, без settlement, без вариантов).
+    let plain = settlement.is_none() && !has_family && !reserved;
     if let Some((other, marker)) = settlement {
         if other {
             if !has_family {
@@ -478,6 +480,7 @@ async fn send_with_gas(
     };
     send::sent_log::sent(ctx, sent, &d).await;
     let hold = slot.hold();
+    let subs_log: std::sync::Arc<std::sync::Mutex<Vec<alloy_primitives::B256>>> = Default::default();
     let watch = Watch {
         ctx: ctx.clone(),
         heads: env.heads.clone(),
@@ -494,6 +497,8 @@ async fn send_with_gas(
         channels: channels.clone(),
         lanes: d.lanes.clone(),
         cancels: cancel_log.clone(),
+        replace: if plain && manifest.is_none() { super::replace::current() } else { None },
+        subs: subs_log.clone(),
         key,
         chain_id: chain,
         op_oracle: oracle,
@@ -571,7 +576,14 @@ async fn send_with_gas(
     let tip_hash = tip.as_ref().map(|(s, _)| s.hash);
     let tip_bnb = tip.and_then(|(_, a)| num::to_decimal(a, num::BNB_DECIMALS));
     let cancels = cancels_of(&cancel_log);
-    let mut chain = super::chain_tx::chain_tx(signed.hash, nonce, channels, method, &t, tip_bnb);
+    // Решение 497 (R1, spec-Q §2.1.4 п. 6): факт несёт хеш ВОШЕДШЕЙ попытки (исходная или замещение) — по квитанции.
+    let landed = t
+        .receipt
+        .as_ref()
+        .and_then(|r| r.transaction_hash)
+        .filter(|h| subs_log.lock().unwrap_or_else(|p| p.into_inner()).contains(h))
+        .unwrap_or(signed.hash);
+    let mut chain = super::chain_tx::chain_tx(landed, nonce, channels, method, &t, tip_bnb);
     // Решение 236, дополнение п. 6: чаевые — отдельная транзакция (nonce + 1); её хеш — в факт (позднее выяснение).
     chain.tip_hash = tip_hash;
     if let Some(why) = &t.unresolved {

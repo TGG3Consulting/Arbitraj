@@ -111,10 +111,25 @@ pub(super) async fn verdict(
     // Решение 497 (Q1): к отменам из «чем найти» — все наши хеши этого nonce из строки попыток (прежние операции и их
     // отмены, замещения), кроме самой транзакции: квитанция любого = «не исполнена, nonce занят нашей транзакцией».
     let row = super::wallet::queue_store::cancels_load(ctx).await.ok().flatten();
+    // Решение 497 (R1): замещения этого nonce — не «отмены»: вошедшее замещение — исполненный своп, контекст его разбора
+    // после перезапуска не сохранён (subs_ctx — шаг 11) → исход проверяет человек (при сомнении — не повторять продажу).
+    let subs: Vec<B256> = row
+        .as_ref()
+        .filter(|r| r.nonce == n)
+        .map(|r| r.subs.clone())
+        .unwrap_or_default();
     for h in super::wallet::queue_store::Cancels::ours(row.as_ref(), n) {
-        if h != hash && !cancels.contains(&h) {
+        if h != hash && !cancels.contains(&h) && !subs.contains(&h) {
             cancels.push(h);
         }
+    }
+    if !subs.is_empty() && receipt::find(ctx, &subs).await?.is_some() {
+        return Ok((
+            n,
+            Verdict::Odd(format!(
+                "nonce {n} занят замещением продажи — итог замещения после перезапуска проверяет человек"
+            )),
+        ));
     }
     let confirm = ctx.int("send.replaced_confirm_blocks")?;
     let head = p.heads.fresh(ctx)?.number;

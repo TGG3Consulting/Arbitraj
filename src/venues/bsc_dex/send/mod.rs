@@ -49,6 +49,7 @@ pub mod ready;
 pub mod receipt;
 pub mod dispatch_early;
 pub mod reject_kind;
+pub mod replace_step;
 pub mod reject_log;
 pub mod seq_opts;
 pub mod sequencer;

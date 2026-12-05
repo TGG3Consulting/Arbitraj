@@ -286,6 +286,7 @@ pub(super) async fn send_swap(
     guard: SwapGuard,
     trade: (&TradeRequest, &super::swap_ctx::SwapCtx),
     admission: Option<RouterAdmission>,
+    rebuild: Option<super::replace::PlanRebuild>,
 ) -> GatewayResult<txs::Done> {
     let base = balances::token_units(&env.ctx, p.token_out, p.wallet).await?;
     let data = p.data(base);
@@ -303,6 +304,29 @@ pub(super) async fn send_swap(
         let linked = super::super::send::tip_variants::with_trade(trade.0, trade.1, outgoing);
         let tipped = crate::gateway::tip_budget::scope(Some(budget), Box::pin(linked));
         ROUTER_FLOOR.scope(floor, Box::pin(tipped)).await
+    } else if let Some(rp) = rebuild {
+        // Решение 497 (R1): замещение только в этой ветке (без брони). Новый план обязан иметь тот же router (to),
+        // тот же token_out и тот же вид value; calldata — с ИСХОДНЫМ base (пока nonce не занят, баланс token_out тот же).
+        let (router, token_out, native) = (p.router, p.token_out, !p.value().is_zero());
+        let ctx = env.ctx.clone();
+        let rb: super::replace::Rebuild = std::sync::Arc::new(move || {
+            let (rp, ctx) = (rp.clone(), ctx.clone());
+            Box::pin(async move {
+                let p2 = rp().await?;
+                if p2.router != router || p2.token_out != token_out || p2.value().is_zero() == native {
+                    return Err(ctx.err(
+                        ErrorCode::NoRoute,
+                        "замещение: другой роутер, монета выхода или вид value",
+                    ));
+                }
+                Ok(super::replace::Rebuilt {
+                    to: p2.router,
+                    data: p2.data(base),
+                    value: p2.value(),
+                })
+            })
+        });
+        super::replace::scope(rb, outgoing).await
     } else {
         outgoing.await
     }

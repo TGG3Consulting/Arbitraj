@@ -47,6 +47,7 @@ pub mod pool_cond_mode;
 pub mod public;
 pub mod ready;
 pub mod receipt;
+pub mod reject_kind;
 pub mod reject_log;
 pub mod seq_opts;
 pub mod sequencer;
@@ -398,15 +399,28 @@ async fn classify(
         out.ms.push((id.to_string(), ms));
         match result {
             Ok(()) => {
-                stats.update(id, |s| s.sent += 1);
+                // К-5: любое «принят» обнуляет счёт отказов правилами подряд.
+                stats.update(id, |s| {
+                    s.sent += 1;
+                    s.rule_rejects_row = 0;
+                });
                 out.accepted.push(id.to_string());
             }
             Err(e) => {
+                // К-5 (решение 497): отказ по правилам билдера (nonce, предел блока, прибыль, откат симуляции, размер,
+                // мемпул — send/reject_kind.rs) канал не ломает, но виден счётом подряд и последним текстом;
+                // Failing — только сбой транспорта, HTTP или формата.
+                let rule = matches!(reject_kind::kind(&e.message), reject_kind::RejectKind::Rule(_));
                 stats.update(id, |s| {
                     s.rejected += 1;
-                    s.state = crate::core::types::ChannelState::Failing {
-                        reason: e.message.clone(),
-                    };
+                    if rule {
+                        s.rule_rejects_row += 1;
+                        s.last_rule_reject = Some(e.message.clone());
+                    } else {
+                        s.state = crate::core::types::ChannelState::Failing {
+                            reason: e.message.clone(),
+                        };
+                    }
                 });
                 // Решение 303, дополнение: данные ошибки канала, Permit2, хеш и предел блока — для разбора (reject_log.rs).
                 ctx.log(

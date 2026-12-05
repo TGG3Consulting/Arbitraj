@@ -46,6 +46,8 @@ impl Stats {
             included: 0,
             reverted: 0,
             gas_wasted_bnb: Decimal::ZERO,
+            rule_rejects_row: 0,
+            last_rule_reject: None,
             updated_at: Utc::now(),
         })
     }
@@ -62,6 +64,8 @@ impl Stats {
                 included: 0,
                 reverted: 0,
                 gas_wasted_bnb: Decimal::ZERO,
+                rule_rejects_row: 0,
+                last_rule_reject: None,
                 updated_at: Utc::now(),
             });
             f(s);

@@ -1,8 +1,8 @@
 //! Файл: notify/dispatch_role.rs
 //! Что делает: отправка события ещё и в чаты ролей (решение 176) по таблице notify/routes.rs: «Общий» — как раньше
 //! (Notifier::send, фильтры notify.event.*), роли из таблицы — если их чат задан. Отправка в роль — отдельной задачей:
-//! ядро не ждёт Telegram (закрытие сделки не задерживается). Ответ 429 — одна повторная попытка ровно через
-//! parameters.retry_after (ResponseParameters, https://core.telegram.org/bots/api#responseparameters).
+//! ядро не ждёт Telegram (закрытие сделки не задерживается). Ответ 429 — пауза чата parameters.retry_after
+//! (ResponseParameters, https://core.telegram.org/bots/api#responseparameters) и повтор по notify.retry_max (решение 497).
 //! Решение 340: send_tagged не ждёт и «Общего» — задание в очередь уведомлений (notify/queue.rs); в задании
 //! (tagged_now) — роли своими задачами со снимком карточки (alert_card::current), «Общий» — по порядку очереди.
 //! Решение 408 (t193): кнопки события (notify/acts.rs) — и в чатах ролей.
@@ -12,8 +12,7 @@
 //! catalog.rs, tg_methods.rs, tg_html.rs, queue.rs, alert_card.rs, glue.rs.
 //! Настройки: ID чатов и токены ролей (notify/roles.rs), notify.telegram_api_url, http.timeout_ms.
 
-use std::time::Duration;
-
+use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::dispatch::{Notifier, html};
@@ -88,11 +87,27 @@ impl Notifier {
                 return self.log(Level::Warn, venue, why).await;
             }
         };
-        let mut res = ready.tg.send_html(&ready.chat, &msg, kb.clone()).await;
-        if let Some(s) = res.as_ref().err().and_then(tg_methods::retry_after) {
-            tokio::time::sleep(Duration::from_secs(s)).await;
-            res = ready.tg.send_html(&ready.chat, &msg, kb).await;
-        }
+        // Решение 497 (spec-T А.2): как у «Общего» — пауза чата 429 и повтор, темп notify.chat_min_interval_ms.
+        let gap = self
+            .settings
+            .integer(super::dispatch::CHAT_MIN_INTERVAL, At::default())
+            .ok();
+        let mut tries = 0;
+        let res = loop {
+            super::chat_pace::wait(&ready.chat, gap).await;
+            let r = ready.tg.send_html(&ready.chat, &msg, kb.clone()).await;
+            match r.as_ref().err().and_then(tg_methods::retry_after) {
+                Some(s) => {
+                    super::chat_pace::pause(&ready.chat, s);
+                    tries += 1;
+                    if !super::queue::retry_allowed(self, tries) {
+                        super::queue::retry_lost(self, code, venue, tries);
+                        break r;
+                    }
+                }
+                None => break r,
+            }
+        };
         let (level, line) = match res {
             Ok(_) => (
                 Level::Info,

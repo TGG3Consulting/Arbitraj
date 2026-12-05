@@ -89,6 +89,13 @@ pub struct SendChannelStats {
     pub reverted: u64,
     /// Газ, сгоревший на откатах, в нативной монете сети (dex.gas_ticker; BNB на BSC).
     pub gas_wasted_bnb: Decimal,
+    /// Отказов по правилам канала подряд (spec-K К-5: nonce, предел блока, прибыль бандла, откат симуляции, размер,
+    /// мемпул); обнуляется любым «принят». Канал при этом не Failing.
+    #[serde(default)]
+    pub rule_rejects_row: u64,
+    /// Текст последнего отказа по правилам канала.
+    #[serde(default)]
+    pub last_rule_reject: Option<String>,
     pub updated_at: DateTime<Utc>,
 }
 

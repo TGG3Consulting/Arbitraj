@@ -11,11 +11,16 @@
 //! Ёмкость — notify.queue_max (обе полосы вместе; не задана — без предела, ничего не теряется). Очередь полна —
 //! задание не ставится, счёт потерь и запись журнала notify.queue_lost (Warn) на 1-й, 2-й, 4-й… потере (не молча).
 //! Устаревание — notify.info_max_age_s (только обычная полоса): задание ждало дольше — не выполняется, та же потеря.
+//! Решение 497 (spec-T-v9 А.2): ответ Telegram 429 — задание остаётся в голове своей полосы, чат спит
+//! parameters.retry_after (notify/chat_pace.rs, пауза общая для всех отправителей в этот чат), затем повтор того же
+//! сообщения (повтор делает deliver/to_role, задание полосу не отпускает). Сколько раз — notify.retry_max; не задана —
+//! у важной полосы до доставки, у обычной — пока задание не старше notify.info_max_age_s (не задана — до доставки).
+//! Исчерпание — потеря notify.queue_lost, как у полной очереди. Важная полоса дополнена событием send.queue_halted.
 //! Кто вызывает: notify/dispatch.rs, notify/dispatch_role.rs (постановка), core/deal_closed.rs (Notifier::later),
 //! core/shutdown.rs (idle, pending), тесты (idle).
 //! От чего зависит: tokio (mpsc, Notify, Handle), notify/alert_card.rs, notify/dispatch.rs (body), notify/catalog.rs,
 //! settings, storage/journal.rs.
-//! Настройки: notify.queue_max, notify.info_max_age_s (необязательные).
+//! Настройки: notify.queue_max, notify.info_max_age_s, notify.retry_max (необязательные).
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -40,8 +45,17 @@ pub const MAX: &str = "notify.queue_max";
 pub const MAX_AGE: &str = "notify.info_max_age_s";
 /// Вид записи журнала о потере уведомления (очередь полна, устарело).
 pub const LOST_KIND: &str = "notify.queue_lost";
+/// Повторов одного задания при ответе 429 (решение 497, spec-T А.2).
+pub const RETRY_MAX: &str = "notify.retry_max";
 /// Группы каталога событий, которые идут важной полосой (решение 356: алерты риска и ручное управление).
 const PRIORITY_GROUPS: &[&str] = &["Риск", "Ручное управление"];
+/// Коды вне этих групп, которые тоже идут важной полосой (spec-T-v9 А.2: остановка очереди кошелька DEX).
+const PRIORITY_CODES: &[&str] = &["send.queue_halted"];
+
+tokio::task_local! {
+    /// Задание выполняется: момент постановки и признак важной полосы — для решения о повторе при 429.
+    static RUNNING: (Instant, bool);
+}
 
 /// Задание очереди.
 type Job = Pin<Box<dyn Future<Output = ()> + Send>>;
@@ -85,7 +99,30 @@ pub(super) fn snap(code: &str, text: &str) -> Snap {
 
 /// Важное ли событие (группа каталога — в PRIORITY_GROUPS). Неизвестный код — обычное. Ошибок нет.
 fn urgent(code: &str) -> bool {
-    super::catalog::find(code).is_some_and(|d| PRIORITY_GROUPS.contains(&d.group))
+    PRIORITY_CODES.contains(&code)
+        || super::catalog::find(code).is_some_and(|d| PRIORITY_GROUPS.contains(&d.group))
+}
+
+/// Можно ли ещё раз повторить сообщение после ответа 429 (решение 497, spec-T А.2). Принимает: отправителя (настройки),
+/// сколько повторов уже сделано. Возвращает: notify.retry_max задана — tries ≤ её; не задана — важная полоса или вне
+/// очереди: да; обычная: задание не старше notify.info_max_age_s (не задана — да). Ошибок нет.
+pub(super) fn retry_allowed(n: &Notifier, tries: u64) -> bool {
+    if let Ok(m) = n.settings.integer(RETRY_MAX, At::default()) {
+        return tries <= m;
+    }
+    match RUNNING.try_with(|r| *r) {
+        Ok((at, false)) => n
+            .settings
+            .integer(MAX_AGE, At::default())
+            .map_or(true, |s| at.elapsed() <= Duration::from_secs(s)),
+        _ => true,
+    }
+}
+
+/// Сообщение не доставлено после повторов 429 — потеря (счёт и журнал notify.queue_lost). Принимает: отправителя, код,
+/// площадку, число повторов. Ошибок нет.
+pub(super) fn retry_lost(n: &Notifier, code: &str, venue: Option<&str>, tries: u64) {
+    lost(n, code, venue, &format!("Telegram отвечал 429, повторов {tries}"));
 }
 
 /// Ставит задание в очередь своего рантайма (полоса — по группе события); возвращается сразу. Принимает:
@@ -178,7 +215,7 @@ async fn lane(mut rx: mpsc::UnboundedReceiver<Box<Item>>, st: Arc<State>, aging:
             }
             // Своей задачей: паника задания не останавливает полосу; следующее — только после этого (порядок).
             _ => {
-                if let Err(e) = tokio::spawn(job).await {
+                if let Err(e) = tokio::spawn(RUNNING.scope((at, !aging), job)).await {
                     tracing::error!(%e, "задание очереди уведомлений завершилось сбоем");
                 }
             }

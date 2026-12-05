@@ -11,6 +11,7 @@ pub mod alert;
 pub mod alert_card;
 pub mod callback;
 pub mod catalog;
+pub mod chat_pace;
 pub mod check;
 pub mod client;
 pub mod ctl;

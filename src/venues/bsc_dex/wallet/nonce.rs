@@ -6,6 +6,10 @@
 //! Исход не установлен (лимиты отмены, время ожидания send.queue_max_wait_s, nonce не перечитан) — очередь
 //! «остановлена до ручной проверки»: новые транзакции не берутся, пока человек не снимет её (release, кнопка
 //! «Снять очередь после ручной проверки»). Состояние — WalletQueueState (экран, уведомления).
+//! Решение 496: смена состояния удержанием (Hold: занята, свободна, остановлена — в том числе бронь без события) будит
+//! задачу кошелька wallet/queue_watch.rs (Nonces::changed); состояние, о котором ядру уже сообщили событием
+//! (send/settle.rs, resubscribe_wallets.rs), запоминается (announce / announced) — бронь, пережившая свою операцию,
+//! объявляется ядру один раз.
 //! Кто вызывает: exec/trade.rs, exec/trade_smart.rs, wallet/transfer.rs (место в очереди), exec/txs.rs (nonce, удержание),
 //! mod.rs (wallet_queue, release_wallet_queue).
 //! От чего зависит: ctx.rs, node/rpc.rs, wallet/signer.rs.
@@ -26,7 +30,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use alloy_primitives::{Address, B256, U64};
 use chrono::Utc;
 use serde_json::json;
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::{Mutex, Notify, OwnedMutexGuard};
 
 use crate::core::types::WalletQueueState;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
@@ -46,6 +50,10 @@ pub struct Nonces {
     state: Arc<StdMutex<WalletQueueState>>,
     /// Прочитано ли состояние из SQLite после запуска (wallet/queue_store.rs).
     restored: Arc<Mutex<bool>>,
+    /// Решение 496: смена состояния удержанием — будит wallet/queue_watch.rs.
+    changed: Arc<Notify>,
+    /// Решение 496: последнее состояние, о котором ядру сообщили событием WalletQueue.
+    announced: Arc<StdMutex<Option<WalletQueueState>>>,
 }
 
 impl Default for Nonces {
@@ -55,6 +63,8 @@ impl Default for Nonces {
             next: Arc::default(),
             state: Arc::new(StdMutex::new(WalletQueueState::Free)),
             restored: Arc::default(),
+            changed: Arc::default(),
+            announced: Arc::default(),
         }
     }
 }
@@ -66,6 +76,8 @@ pub struct Slot {
     lock: Arc<Mutex<()>>,
     next: Arc<StdMutex<Option<u64>>>,
     state: Arc<StdMutex<WalletQueueState>>,
+    changed: Arc<Notify>,
+    announced: Arc<StdMutex<Option<WalletQueueState>>>,
     /// Адрес кошелька.
     pub from: Address,
 }
@@ -77,6 +89,8 @@ pub struct Hold {
     lock: Arc<Mutex<()>>,
     next: Arc<StdMutex<Option<u64>>>,
     state: Arc<StdMutex<WalletQueueState>>,
+    changed: Arc<Notify>,
+    announced: Arc<StdMutex<Option<WalletQueueState>>>,
 }
 
 impl Nonces {
@@ -107,6 +121,8 @@ impl Nonces {
             lock: self.lock.clone(),
             next: self.next.clone(),
             state: self.state.clone(),
+            changed: self.changed.clone(),
+            announced: self.announced.clone(),
             from,
         })
     }
@@ -149,6 +165,21 @@ impl Nonces {
         Ok(st.clone())
     }
 
+    /// Решение 496: уведомление о смене состояния удержанием (для wallet/queue_watch.rs). Ошибок нет.
+    pub fn changed(&self) -> Arc<Notify> {
+        self.changed.clone()
+    }
+
+    /// Решение 496: ядру сообщили это состояние событием WalletQueue. Ошибок нет.
+    pub fn announce(&self, s: &WalletQueueState) {
+        *self.announced.lock().unwrap_or_else(|p| p.into_inner()) = Some(s.clone());
+    }
+
+    /// Решение 496: последнее состояние, о котором ядру сообщили событием (None — ещё ни о каком). Ошибок нет.
+    pub fn announced(&self) -> Option<WalletQueueState> {
+        self.announced.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
     /// Занята ли очередь сейчас (для интерфейса и журнала). Ошибок нет.
     pub fn busy(&self) -> bool {
         self.lock.try_lock().is_err()
@@ -183,6 +214,8 @@ impl Slot {
             lock: self.lock.clone(),
             next: self.next.clone(),
             state: self.state.clone(),
+            changed: self.changed.clone(),
+            announced: self.announced.clone(),
         }
     }
 }
@@ -217,10 +250,16 @@ impl Hold {
         })
     }
 
-    /// Ставит состояние. Ошибок нет.
+    /// Ставит состояние и будит задачу кошелька wallet/queue_watch.rs (решение 496). Ошибок нет.
     fn set(&self, s: WalletQueueState) -> WalletQueueState {
         *self.state.lock().unwrap_or_else(|p| p.into_inner()) = s.clone();
+        self.changed.notify_waiters();
         s
+    }
+
+    /// Решение 496: ядру сообщили это состояние событием WalletQueue (send/settle.rs). Ошибок нет.
+    pub fn announce(&self, s: &WalletQueueState) {
+        *self.announced.lock().unwrap_or_else(|p| p.into_inner()) = Some(s.clone());
     }
 
     /// Nonce занят в блоке: следующий — не меньше `next`. Ошибок нет.

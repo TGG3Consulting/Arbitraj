@@ -57,7 +57,7 @@ pub struct After<'a> {
 
 /// Транзакция ушла: очередь ждёт её итога (SQLite, событие ядру). Ошибок нет.
 pub async fn busy(a: &After<'_>, hold: &Hold) {
-    emit(a, hold.busy(a.nonce, a.hash)).await;
+    emit(a, hold, hold.busy(a.nonce, a.hash)).await;
 }
 
 /// Итог есть: очередь свободна (nonce перечитан) или остановлена до ручной проверки. Ошибок нет.
@@ -74,7 +74,7 @@ pub async fn settle(a: &After<'_>, hold: &Hold, t: &Tracked) {
     // занят, как у истёкшего бандла: очередь свободна сразу, рост nonce не ждём (он не вырастет). У BSC «не попала»
     // всегда с отменой, занявшей nonce (send/track_util.rs landed), — сюда не попадает.
     if t.outcome == TxOutcome::NotIncluded && t.cancel.is_none() {
-        emit(a, hold.free()).await;
+        emit(a, hold, hold.free()).await;
         super::sent_log::done(a.ctx, a.hash, a.nonce, t, a.follow).await;
         return;
     }
@@ -85,7 +85,7 @@ pub async fn settle(a: &After<'_>, hold: &Hold, t: &Tracked) {
         match rpc::call::<U64>(a.ctx, "eth_getTransactionCount", json!([a.from, "latest"])).await {
             Ok(n) if n.to::<u64>() > a.nonce => {
                 hold.consumed(n.to());
-                emit(a, hold.free()).await;
+                emit(a, hold, hold.free()).await;
                 super::sent_log::done(a.ctx, a.hash, a.nonce, t, a.follow).await;
                 return;
             }
@@ -124,7 +124,7 @@ pub async fn settle(a: &After<'_>, hold: &Hold, t: &Tracked) {
 pub async fn settle_bundle(a: &After<'_>, hold: &Hold, t: &Tracked) {
     if t.unresolved.is_none() && t.outcome == TxOutcome::NotIncluded {
         // nonce не заняты — ничего не «consumed», очередь просто свободна.
-        emit(a, hold.free()).await;
+        emit(a, hold, hold.free()).await;
         return;
     }
     settle(a, hold, t).await;
@@ -203,7 +203,7 @@ async fn halt(a: &After<'_>, hold: &Hold, why: String) {
             None,
         )
         .await;
-    emit(a, hold.halt(why, a.nonce, a.hash)).await;
+    emit(a, hold, hold.halt(why, a.nonce, a.hash)).await;
     // Решение 408 (ответ Тиграна 9б): пока очередь стоит — на каждом блоке проверка «nonce занят и квитанция наша»,
     // да — снять самой (wallet/auto_release.rs).
     super::super::wallet::auto_release::spawn(super::super::wallet::auto_release::Watch {
@@ -218,9 +218,11 @@ async fn halt(a: &After<'_>, hold: &Hold, why: String) {
     });
 }
 
-/// Сохраняет состояние в SQLite (переживает перезапуск) и шлёт событие WalletQueue ядру. Ошибок нет.
-async fn emit(a: &After<'_>, state: WalletQueueState) {
+/// Сохраняет состояние в SQLite (переживает перезапуск) и шлёт событие WalletQueue ядру; состояние запоминается как
+/// объявленное ядру (решение 496: wallet/queue_watch.rs не объявит его второй раз). Ошибок нет.
+async fn emit(a: &After<'_>, hold: &Hold, state: WalletQueueState) {
     queue_store::save(a.ctx, &state).await;
+    hold.announce(&state);
     a.stats.emit(MarketEvent::WalletQueue(WalletQueue {
         venue: a.ctx.venue(),
         account: a.ctx.account.clone().map(crate::core::types::DexAccountId),

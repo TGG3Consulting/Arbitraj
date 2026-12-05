@@ -239,3 +239,55 @@ async fn unresolved_bundle_halts_queue() {
         s => panic!("ожидалась остановка очереди, а {s:?}"),
     }
 }
+
+/// Решение 496 (wallet/queue_watch.rs): бронь очереди, пережившая свою операцию, объявляется ядру событием ровно один
+/// раз; бронь, снятая самой операцией, событий не даёт. Бронь ставит настоящий код прямого модуля
+/// (exec/solidly_direct.rs dispatch), очередь и SQLite — настоящие; заглушек нет.
+#[tokio::test]
+async fn reservation_outliving_its_operation_is_announced_once() {
+    use arb::gateway::core_out_must::MustOut;
+    use arb::gateway::errors::{ErrorCode, GatewayResult};
+    use arb::gateway::events::MarketEvent;
+    use arb::venues::bsc_dex::exec::solidly_direct::dispatch;
+    use arb::venues::bsc_dex::parts::Parts;
+    use arb::venues::bsc_dex::wallet::queue_watch;
+    let c = ctx("watch").await;
+    let p = Parts::new(c.clone());
+    let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+    p.stats.set_out(MustOut::new(tx, &c.settings, &c.journal));
+    let watch = tokio::spawn(queue_watch::run(p.clone()));
+    // 1) Бронь снята самой операцией (каналы подтвердили отказ) — событий нет.
+    let slot = p.nonces.acquire(&c).await.unwrap();
+    let rejected: GatewayResult<()> = dispatch(&c, &slot, B256::repeat_byte(0x71), LAST_NONCE, async {
+        Err(c.err(ErrorCode::ChannelRejected, "Каналы подтвердили отказ"))
+    })
+    .await;
+    assert!(rejected.is_err());
+    drop(slot);
+    let quiet = tokio::time::timeout(Duration::from_millis(300), rx.recv()).await;
+    assert!(quiet.is_err(), "снятая бронь не должна давать событие");
+    // 2) Операция прервана после брони (исход передачи неизвестен) — бронь остаётся, событие одно.
+    let hash = B256::repeat_byte(0x72);
+    let slot = p.nonces.acquire(&c).await.unwrap();
+    let (go, went) = tokio::sync::oneshot::channel();
+    {
+        let outgoing = async {
+            go.send(()).unwrap();
+            std::future::pending::<GatewayResult<()>>().await
+        };
+        tokio::select! {
+            _ = dispatch(&c, &slot, hash, LAST_NONCE, outgoing) => panic!("исход ещё не известен"),
+            _ = went => {}
+        }
+    }
+    drop(slot);
+    let ev = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+    let MarketEvent::WalletQueue(q) = ev else {
+        panic!("ожидалось событие очереди кошелька")
+    };
+    assert!(matches!(q.state, WalletQueueState::Halted { nonce: Some(LAST_NONCE), hash: Some(h), .. } if h == hash));
+    assert!(!q.overdue);
+    let again = tokio::time::timeout(Duration::from_millis(300), rx.recv()).await;
+    assert!(again.is_err(), "одна остановка — одно событие");
+    watch.abort();
+}

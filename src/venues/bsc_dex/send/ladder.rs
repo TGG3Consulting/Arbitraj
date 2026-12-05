@@ -37,6 +37,9 @@ pub enum CancelStep {
     Resend,
     /// Потолок не задан, а цена следующей отмены выше send.cancel_max_gas_gwei — остановка очереди, как до релиза.
     Stop,
+    /// Решение 497 (R1, Р13.11 С2, Р14 Б3): финальный срок — одна пустая отмена по need (даже выше потолка) во все
+    /// частные каналы и public; дальше — повтор этой отмены.
+    Final(U256),
 }
 
 /// (100 + надбавка) как целое и его масштаб: множитель «× (1 + надбавка/100)» = mantissa ÷ (100 × 10^scale).
@@ -91,6 +94,10 @@ pub fn exit_price(l: &Ladder, rung: u32, now: U256, floor: U256) -> U256 {
 /// по ступени; подписанной отмены нет — новая по need (один раз, может быть выше потолка); иначе повтор.
 /// Потолок не задан: пока идут ступени или подписанной отмены нет — новая по need, если она не выше
 /// send.cancel_max_gas_gwei, иначе остановка (как до релиза); иначе повтор.
+/// Решение 497 (R1): `last` — срок финальный (final_term), `final_done` — финальная отмена уже подписана. Финальный
+/// срок проверяется ПЕРВЫМ (даже при i ≤ k): потолок задан — Final(need) один раз; не задан — Final(need), только
+/// если need ≤ send.cancel_max_gas_gwei (Р11.1), иначе повтор (подписанной нет — остановка, как раньше).
+#[allow(clippy::too_many_arguments)]
 pub fn cancel_step(
     l: Option<&Ladder>,
     old_cap: U256,
@@ -98,7 +105,20 @@ pub fn cancel_step(
     i: u64,
     need: U256,
     signed: bool,
+    last: bool,
+    final_done: bool,
 ) -> CancelStep {
+    if last && !final_done {
+        return match l {
+            Some(_) => CancelStep::Final(need),
+            None if need <= old_cap => CancelStep::Final(need),
+            None if signed => CancelStep::Resend,
+            None => CancelStep::Stop,
+        };
+    }
+    if final_done {
+        return CancelStep::Resend;
+    }
     let fresh = i <= steps || !signed;
     match l {
         Some(l) => match ladder_step(l, i) {
@@ -111,6 +131,19 @@ pub fn cancel_step(
         None => CancelStep::Resend,
     }
 }
+
+/// Решение 497 (R1, spec-Q §2.1.3): финальный ли срок — следующий шаг уже за пределом: `now + d ≥ started + max`,
+/// где d — длительность прошлого срока (между двумя последними шагами; на первом шаге — now − started). Принимает:
+/// момент начала слежения, прошлого шага (None — шагов ещё не было), сейчас (секунды как f64 от общего начала), предел
+/// send.queue_max_wait_s в секундах. Возвращает: true — финальный. Ошибок нет.
+pub fn final_term(started: f64, prev: Option<f64>, now: f64, max_s: f64) -> bool {
+    let d = now - prev.unwrap_or(started);
+    now + d >= started + max_s
+}
+
+#[cfg(test)]
+#[path = "ladder_v8_tests.rs"]
+mod v8_tests;
 
 #[cfg(test)]
 #[path = "ladder_tests.rs"]

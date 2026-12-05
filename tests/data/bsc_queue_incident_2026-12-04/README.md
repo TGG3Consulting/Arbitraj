@@ -17,3 +17,4 @@
 | `eth_morning_refusals.jsonl` | 12 записей `core.op_error` сделки 20261204070008581ETH (QuoteMismatch, граница 1547.43781834) | вырезка из crash2/journal_before.jsonl (решение 497 Q4) |
 | `our_txs_5497.jsonl` | транзакция 0x1c4c90bb…, занявшая nonce 5497 кошелька w1 в блоке 137465618 | вырезка из crash3/our_txs.jsonl (решение 497 Q1) |
 | `base_txs_nonce70_51.json` | Base, кошелёк w2, nonce 70 (сделка 20261205172234826IMO): исходная и отмены 1–2 узлу неизвестны, отмена 3 — транзакция и квитанция (блок 66505216); nonce latest = 71 (README выгрузки) | копия regress/r1/regress/base_txs_nonce70_51.json (решение 497, VERIFY-gpt-imo.md) |
+| `ladder_v8.out.txt`, `final_term.out.txt` | вывод расчётов спецификации spec-Q-v12 §2.1.3 / §5 (scripts/v8q/ladder_v8.out, final_term.out): таблица сроков лестницы с финальной отменой; записанные времена шагов трекера 5497 и 7851 | копии scripts/v8q/*.out (решение 497 R1) |

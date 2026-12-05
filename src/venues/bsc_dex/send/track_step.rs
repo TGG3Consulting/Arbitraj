@@ -46,6 +46,11 @@ pub struct Fast {
     overdue: bool,
     /// Запись журнала о повторной подаче уже сделана (одна на транзакцию).
     resent: bool,
+    /// Решение 497 (R1): начало слежения и момент прошлого шага — для финального срока (ladder::final_term).
+    started: std::time::Instant,
+    prev: Option<std::time::Instant>,
+    /// Финальная пустая отмена уже подписана (Р14 Б3: один раз, дальше повтор).
+    final_done: bool,
 }
 
 impl Fast {
@@ -57,6 +62,9 @@ impl Fast {
             last: None,
             overdue: false,
             resent: false,
+            started: std::time::Instant::now(),
+            prev: None,
+            final_done: false,
         })
     }
 
@@ -128,6 +136,12 @@ impl Fast {
             return None;
         };
         let signed = self.last.is_some();
+        // Решение 497 (R1): финальный срок — следующий шаг уже за send.queue_max_wait_s (длительность прошлого срока
+        // меряется, числа блока не зашито).
+        let now = std::time::Instant::now();
+        let at = |t: std::time::Instant| t.duration_since(self.started).as_secs_f64();
+        let last = ladder::final_term(0.0, self.prev.map(at), at(now), cfg.queue_max_wait.as_secs_f64());
+        self.prev = Some(now);
         let step = ladder::cancel_step(
             cfg.ladder.as_ref(),
             cfg.cancel_max_wei,
@@ -135,6 +149,8 @@ impl Fast {
             self.attempt,
             need,
             signed,
+            last,
+            self.final_done,
         );
         let price = match step {
             CancelStep::Stop => {
@@ -144,6 +160,12 @@ impl Fast {
             }
             CancelStep::Resend => return self.resend(w, quiet, head).await,
             CancelStep::New(p) => p,
+            // Решение 497 (R1, Р13.11 С2, Р14 Б3): финальная пустая отмена — один раз, в каналы отмены (частные и
+            // public — Watch.cancel_ready, К-9).
+            CancelStep::Final(p) => {
+                self.final_done = true;
+                p
+            }
         };
         // К7: ступень → наименьшая цена замены → отказ.
         let mut tx = cancel::sign(w, TxPrice::Legacy(price), head)

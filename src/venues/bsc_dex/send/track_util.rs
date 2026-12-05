@@ -34,6 +34,14 @@ pub fn cancels_of(log: &CancelLog) -> Vec<B256> {
     }
 }
 
+/// Решение 496: что слежение за одиночной транзакцией оставляет решению об очереди (send/settle.rs) — журнал отмен
+/// (остановленная очередь проверяет и их квитанции, wallet/auto_release.rs) и блок отправки (журнал send.final).
+#[derive(Clone, Default)]
+pub struct Follow {
+    pub cancels: CancelLog,
+    pub sent_block: u64,
+}
+
 /// Итог ожидания.
 pub struct Tracked {
     pub outcome: TxOutcome,

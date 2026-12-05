@@ -19,6 +19,8 @@
 //! (прочитаны на блоке плана, exec/pool_cond_read.rs) — к тому же условию.
 //! Денежный шаг круга (settlement_intent): резерв очереди до отправки; отказ всех каналов (ChannelRejected) — резерв
 //! снимается (exec/settlement_unsent.rs), как у обычной сделки очередь после отказа свободна.
+//! Решение 496: после отправки — запись журнала send.sent с данными (send/sent_log.rs); журнал отмен и блок отправки
+//! передаются решению об очереди (send/settle.rs After.follow).
 //! Кто вызывает: exec/trade.rs, wallet/transfer.rs; send_capped — exec/executor/trade.rs, exec/cycle_exec.rs.
 //! От чего зависит: exec/tx_fee.rs (цена газа по модели, решение 435), exec/chain_tx.rs (факт; газ перевода чаевых — решение 236, дополнение п. 6), exec/swap_ctx.rs (seed — «чем найти» с чаевыми, решение 231), send/*, quote/gas.rs, wallet/signer.rs, wallet/nonce.rs, wallet/inflows.rs, node/heads.rs, num.rs.
 //! Настройки: send.* через send/tx.rs (SendCfg — читается до отправки), channel.*.
@@ -43,7 +45,7 @@ use super::super::send::sequencer_cond::Terms;
 use super::super::send::settle::{self, After};
 use super::super::send::stats::Stats;
 use super::super::send::track::{self, Receipt, Tracked, Watch};
-use super::super::send::track_util::{CancelLog, cancels_of};
+use super::super::send::track_util::{CancelLog, Follow, cancels_of};
 use super::super::send::tx::{self, SendCfg};
 use super::super::send::{self};
 use super::super::wallet::inflows::{Inflows, SwapGuard};
@@ -453,6 +455,22 @@ async fn send_with_gas(
     };
     let channels = d.all();
     let cancel_log = CancelLog::default();
+    // Решение 496: журнал отмен и блок отправки — решению об очереди (остановка следит и за отменами; send.final).
+    let follow = Follow {
+        cancels: cancel_log.clone(),
+        sent_block: head.number,
+    };
+    let sent = send::sent_log::Sent {
+        hash: signed.hash,
+        nonce,
+        to,
+        data: &data,
+        price_wei: price.cap(),
+        sent_block: head.number,
+        max_block,
+        variants: manifest.as_ref().map(|m| m.hashes()).unwrap_or_default(),
+    };
+    send::sent_log::sent(ctx, sent, &d).await;
     let watch = Watch {
         ctx: ctx.clone(),
         heads: env.heads.clone(),
@@ -480,6 +498,7 @@ async fn send_with_gas(
         from,
         nonce,
         hash: signed.hash,
+        follow: Some(&follow),
     };
     settle::busy(&after, &hold).await;
     // Транзакция ушла — разрешения кошелька могли измениться (approve, обмен списывает разрешение).
@@ -492,6 +511,7 @@ async fn send_with_gas(
     // Слежение за транзакцией — тем же классом срочности, что и отправка (gateway/urgency.rs: задача tokio класс не наследует).
     let class = priority::current();
     let check_manifest = manifest.clone();
+    let task_follow = follow.clone();
     let job = tokio::spawn(priority::scope(class, async move {
         let a = After {
             ctx: &task_ctx,
@@ -501,6 +521,7 @@ async fn send_with_gas(
             from,
             nonce,
             hash,
+            follow: Some(&task_follow),
         };
         // Паника внутри слежения — очередь остановлена здесь же, удержанием задачи (send/settle.rs guarded): даже если
         // вызывающий уже прерван, следующая транзакция поверх не уйдёт.

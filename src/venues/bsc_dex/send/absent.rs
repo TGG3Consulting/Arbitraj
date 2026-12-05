@@ -116,5 +116,6 @@ pub async fn rejected_all(
     Ok(Dispatched {
         accepted: Vec::new(),
         uncertain: ids,
+        ms: Vec::new(),
     })
 }

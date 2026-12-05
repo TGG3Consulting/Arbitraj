@@ -9,6 +9,8 @@
 //! guarded или отменена). Никогда не освобождаем очередь, не зная исхода; вызывающий отдаёт «исход неизвестен» с «чем
 //! найти» (exec/txs.rs, exec/bundle_send.rs), исход выясняет ядро (решения 231/233).
 //! Решение 437: «выброшена» без отмены (сеть eip1559_l1, send/track_l1.rs) — nonce свободен, очередь свободна сразу.
+//! Решение 496: остановленная очередь получает от трекера журнал отмен (After.follow) — самоснятие проверяет и их
+//! квитанции; «очередь свободна» одиночной транзакции — запись журнала send.final с данными (send/sent_log.rs).
 //! Кто вызывает: exec/txs.rs (задача трекера одиночной), exec/bundle_send.rs (задача трекера бандла — settle_bundle);
 //! guarded / joined — те же два места.
 //! От чего зависит: wallet/nonce.rs (Hold), send/track_util.rs (Tracked, Quiet), send/stats.rs, send/tx.rs, node/rpc.rs,
@@ -49,6 +51,8 @@ pub struct After<'a> {
     pub from: Address,
     pub nonce: u64,
     pub hash: B256,
+    /// Решение 496: данные трекера одиночной транзакции (журнал отмен, блок отправки). None — бандл.
+    pub follow: Option<&'a super::track_util::Follow>,
 }
 
 /// Транзакция ушла: очередь ждёт её итога (SQLite, событие ядру). Ошибок нет.
@@ -71,6 +75,7 @@ pub async fn settle(a: &After<'_>, hold: &Hold, t: &Tracked) {
     // всегда с отменой, занявшей nonce (send/track_util.rs landed), — сюда не попадает.
     if t.outcome == TxOutcome::NotIncluded && t.cancel.is_none() {
         emit(a, hold.free()).await;
+        super::sent_log::done(a.ctx, a.hash, a.nonce, t, a.follow).await;
         return;
     }
     let started = Instant::now();
@@ -81,6 +86,7 @@ pub async fn settle(a: &After<'_>, hold: &Hold, t: &Tracked) {
             Ok(n) if n.to::<u64>() > a.nonce => {
                 hold.consumed(n.to());
                 emit(a, hold.free()).await;
+                super::sent_log::done(a.ctx, a.hash, a.nonce, t, a.follow).await;
                 return;
             }
             Ok(_) => {
@@ -208,6 +214,7 @@ async fn halt(a: &After<'_>, hold: &Hold, why: String) {
         from: Some(a.from),
         nonce: a.nonce,
         hash: a.hash,
+        cancels: a.follow.map(|f| f.cancels.clone()),
     });
 }
 

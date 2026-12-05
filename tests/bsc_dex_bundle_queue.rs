@@ -182,6 +182,7 @@ async fn expired_bundle_frees_queue_without_halt() {
         from: slot.from,
         nonce: LAST_NONCE,
         hash: B256::repeat_byte(1),
+        follow: None,
     };
     settle::busy(&after, &hold).await;
     assert!(matches!(nonces.state(), WalletQueueState::Busy { .. }));
@@ -228,6 +229,7 @@ async fn unresolved_bundle_halts_queue() {
         from: slot.from,
         nonce: LAST_NONCE,
         hash: B256::repeat_byte(2),
+        follow: None,
     };
     settle::busy(&after, &hold).await;
     let pending = Tracked::bare(TxOutcome::Pending, Some("узел молчал".into()));

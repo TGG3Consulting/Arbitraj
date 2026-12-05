@@ -63,6 +63,7 @@ impl Subs {
                             from: super::wallet::signer::address(&b.ctx).ok(),
                             nonce: *n,
                             hash: *h,
+                            cancels: None,
                         },
                         b.clone(),
                     );

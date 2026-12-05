@@ -50,6 +50,7 @@ pub mod receipt;
 pub mod reject_log;
 pub mod seq_opts;
 pub mod sequencer;
+pub mod sent_log;
 pub mod sequencer_cond;
 pub mod settle;
 pub mod stats;
@@ -129,6 +130,8 @@ pub struct Dispatched {
     pub accepted: Vec<String>,
     /// Каналы без ясного ответа (таймаут, обрыв, ответ не разобран): транзакция могла дойти и попасть в блок.
     pub uncertain: Vec<String>,
+    /// Решение 496: время ответа каждого канала на эту отправку, мс (для журнала send.sent и измерений отмены).
+    pub ms: Vec<(String, u64)>,
 }
 
 impl Dispatched {
@@ -148,6 +151,8 @@ struct ChannelAttempt {
     started_at: Option<chrono::DateTime<chrono::Utc>>,
     variant_payload: Option<Bytes>,
     result: GatewayResult<()>,
+    /// Решение 496: сколько канал отвечал, мс.
+    ms: u64,
 }
 
 #[cfg(test)]
@@ -169,9 +174,11 @@ async fn attempt(
     atomic_payment: bool,
 ) -> ChannelAttempt {
     let mut started_at = None;
+    let began = std::time::Instant::now();
     let result = r
         .send_variant(ctx, txs, max_block, terms, atomic_payment, &mut started_at)
         .await;
+    let ms = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
     #[cfg(test)]
     if let Some(t) = started_at {
         let _ = MEASURE_POSTS.try_with(|times| times.lock().unwrap().push((r.ch.id, t)));
@@ -182,6 +189,7 @@ async fn attempt(
         variant_payload: None,
         started_at,
         result,
+        ms,
     }
 }
 
@@ -363,8 +371,10 @@ async fn classify(
         started_at,
         variant_payload,
         result,
+        ms,
     } in results
     {
+        out.ms.push((id.to_string(), ms));
         match result {
             Ok(()) => {
                 stats.update(id, |s| s.sent += 1);
@@ -415,7 +425,10 @@ async fn classify(
         }
     }
     if out.accepted.is_empty() && out.uncertain.is_empty() {
-        return absent::rejected_all(ctx, ids, why, txs).await;
+        let ms = std::mem::take(&mut out.ms);
+        return absent::rejected_all(ctx, ids, why, txs)
+            .await
+            .map(|d| Dispatched { ms, ..d });
     }
     Ok(out)
 }

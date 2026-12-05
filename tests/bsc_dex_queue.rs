@@ -97,3 +97,62 @@ async fn busy_at_restart_becomes_halted_until_released() {
     assert_eq!(q3.state(), WalletQueueState::Free);
     assert!(q3.release().is_err(), "свободную очередь снимать нечего");
 }
+
+/// Хеши отмен из журнала инцидента 04.12.2026: «<исходная> не попала … — отмена <хеш> (nonce N, …)».
+fn recorded_cancels(orig: &str, nonce: u64) -> (B256, Vec<B256>) {
+    let text = include_str!("data/bsc_queue_incident_2026-12-04/channels.txt");
+    let tag = format!("(nonce {nonce}, ");
+    let lines = text
+        .lines()
+        .filter(|l| l.contains("send.tx_not_included") && l.contains(&tag) && l.contains(orig));
+    let mut full = None;
+    let mut out = vec![];
+    for l in lines {
+        let tx = l.split("| ").nth(1).unwrap().split(' ').next().unwrap();
+        full = Some(tx.parse::<B256>().unwrap());
+        let h = l.split("отмена ").nth(1).unwrap().split(' ').next().unwrap();
+        out.push(h.parse::<B256>().unwrap());
+    }
+    (full.unwrap(), out)
+}
+
+/// Решение 496: хеши отмен пишутся в SQLite до отправки и переживают перезапуск; строка привязана к nonce и исходному
+/// хешу; состояние очереди (таблица wallet_queue) строкой отмен не меняется. Хеши — записанные отмены nonce 5473 и
+/// 7851 инцидента 04.12.2026.
+#[tokio::test]
+async fn cancel_hashes_survive_restart_and_bind_to_nonce() {
+    use arb::venues::bsc_dex::wallet::queue_store::Cancels;
+    let d = std::env::temp_dir().join(format!("arb-dex-queue-cancels-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let c = ctx(&d).await;
+    // База без строки — отмен нет (как до релиза).
+    assert_eq!(queue_store::cancels_load(&c).await.unwrap(), None);
+    let (a, a_cancels) = recorded_cancels("0xa103fc1f", 5473);
+    assert_eq!(a_cancels.len(), 3);
+    let busy = WalletQueueState::Busy {
+        nonce: 5473,
+        hash: a,
+        since: Utc::now(),
+    };
+    queue_store::save(&c, &busy).await;
+    for h in &a_cancels {
+        queue_store::cancels_add(&c, 5473, a, *h).await.unwrap();
+    }
+    // Повторная запись того же хеша строку не меняет.
+    queue_store::cancels_add(&c, 5473, a, a_cancels[0]).await.unwrap();
+    // «Перезапуск»: новое окружение на той же базе.
+    let c2 = ctx(&d).await;
+    let row = queue_store::cancels_load(&c2).await.unwrap();
+    assert_eq!(Cancels::of(row.clone(), 5473, a), a_cancels);
+    assert!(Cancels::of(row, 5474, a).is_empty(), "строка прошлого nonce не используется");
+    // Состояние очереди читается как раньше: «ждёт итога» после перезапуска — остановлена с тем же nonce и хешем.
+    let q = Nonces::default();
+    q.restore(&c2).await;
+    assert!(matches!(q.state(), WalletQueueState::Halted { nonce: Some(5473), hash: Some(h), .. } if h == a));
+    // Отмена другой транзакции (nonce 7851) — строка начинается заново.
+    let (b, b_cancels) = recorded_cancels("0x70450e5d", 7851);
+    queue_store::cancels_add(&c2, 7851, b, b_cancels[0]).await.unwrap();
+    let row = queue_store::cancels_load(&c2).await.unwrap().unwrap();
+    assert_eq!((row.nonce, row.hash, row.cancels.clone()), (7851, b, vec![b_cancels[0]]));
+}

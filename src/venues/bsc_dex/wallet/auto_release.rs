@@ -15,6 +15,10 @@
 //! Очередь сняли, остановка другая или кошелёк удалён — задача кончается без запросов; ключ закрыт (секреты не
 //! разблокированы) — ждёт без запросов к узлу, после разблокировки проверяет (ревью t193 М5). Ошибка узла — следующий
 //! блок.
+//! Решение 496: «наша квитанция» — по ЛЮБОМУ нашему хешу этого nonce: исходная транзакция и её отмены (строка SQLite,
+//! записанная до отправки отмены, и журнал отмен трекера в памяти — wallet/auto_release_hashes.rs); вошла отмена —
+//! пометка «отмена 0x… транзакции 0x… вошла в блок N». Nonce заняла транзакция, не совпавшая с намерением
+//! (preintent_recover Foreign), и это наша отмена — очередь снимается так же. Действует на всех сетях.
 //! Одна задача на транзакцию (по хешу): остановка в трекере и восстановление после запуска не запускают две.
 //! Кто вызывает: send/settle.rs (halt), resubscribe_wallets.rs (остановленная очередь после запуска).
 //! От чего зависит: wallet/queue_ref.rs (QueueRef), wallet/queue_store.rs, wallet/signer.rs, node/heads.rs, node/rpc.rs,
@@ -30,7 +34,6 @@ use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 
 use alloy_primitives::{Address, B256, U64};
-use serde::Deserialize;
 use serde_json::json;
 
 use crate::core::types::{DexAccountId, WalletQueue, WalletQueueState};
@@ -41,21 +44,14 @@ use super::super::ctx::Ctx;
 use super::super::node::heads::Heads;
 use super::super::node::rpc;
 use super::super::send::stats::Stats;
+use super::super::send::track_util::CancelLog;
+use super::auto_release_hashes::{self as hashes, Decision, Mined};
 use super::queue_ref::QueueRef;
 use super::queue_store;
 use super::signer;
 
 /// Хеши транзакций, по которым уже идёт задача.
 static RUNNING: LazyLock<Mutex<HashSet<B256>>> = LazyLock::new(Default::default);
-
-/// Нужные поля квитанции.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Mined {
-    transaction_hash: B256,
-    from: Address,
-    block_number: U64,
-}
 
 /// Что проверять: окружение кошелька и удержанная транзакция.
 pub struct Watch {
@@ -68,6 +64,9 @@ pub struct Watch {
     pub from: Option<Address>,
     pub nonce: u64,
     pub hash: B256,
+    /// Решение 496: журнал отмен трекера в памяти (send/track_util.rs CancelLog); None — после перезапуска (отмены
+    /// тогда только из строки SQLite).
+    pub cancels: Option<CancelLog>,
 }
 
 /// Что делает: запустить проверку на каждом блоке (если по этому хешу её ещё нет). Ошибок нет.
@@ -158,6 +157,13 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
                             continue;
                         }
                         Ok(Recovery::Foreign(hash)) => {
+                            // Решение 496: nonce могла занять наша же отмена — тогда очередь снимается.
+                            let held = (w.nonce, w.hash);
+                            if let Some(block) =
+                                hashes::cancel_block(&w.ctx, from, held, w.cancels.as_ref(), hash).await
+                            {
+                                return release(&w, hash, block).await;
+                            }
                             w.ctx.log(Level::Warn, "send.queue_halted",
                                 format!("Nonce {} подтверждён другой транзакцией {hash:#x}; исходный вызов свопа не совпал, очередь ждёт ручной сверки", w.nonce), None).await;
                             return;
@@ -172,27 +178,33 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
                 Err(_) => continue,
             }
         }
-        let Ok(r) =
-            rpc::call::<Option<Mined>>(&w.ctx, "eth_getTransactionReceipt", json!([w.hash])).await
-        else {
-            continue;
-        };
-        match r {
-            Some(m) if m.transaction_hash == w.hash && m.from == from => {
-                return release(&w, m.block_number.to()).await;
+        // Решение 496: квитанции всех наших хешей nonce — исходной и её отмен.
+        let mut found = Vec::new();
+        let mut failed = false;
+        for h in hashes::hashes(&w.ctx, w.nonce, w.hash, w.cancels.as_ref()).await {
+            match rpc::call::<Option<Mined>>(&w.ctx, "eth_getTransactionReceipt", json!([h])).await {
+                Ok(Some(m)) => found.push((h, m)),
+                Ok(None) => {}
+                Err(_) => failed = true,
             }
+        }
+        match hashes::decide(from, &found) {
+            Decision::Ours(h, block) => return release(&w, h, block).await,
             // Ревью t193 (М4): квитанция чужая — окончательно: снимает человек.
-            Some(m) => {
+            Decision::Foreign(i) => {
+                let (h, m) = &found[i];
                 let t = format!(
                     "Очередь кошелька: квитанция по хешу {:#x} не наша (transactionHash {:#x}, from {:#x}) — очередь \
                      стоит, снимает человек",
-                    w.hash, m.transaction_hash, m.from
+                    h, m.transaction_hash, m.from
                 );
                 return w.ctx.log(Level::Warn, "send.queue_halted", t, None).await;
             }
+            // Узел не ответил по части хешей — следующий блок.
+            Decision::Absent if failed => continue,
             // Ревью t193 (М4): квитанции нет при занятом nonce — проверка идёт дальше, пока очередь стоит с этой
             // транзакцией (журнал — один раз).
-            None => {
+            Decision::Absent => {
                 if !said {
                     said = true;
                     let t = format!(
@@ -208,12 +220,20 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
 }
 
 /// Снять очередь: под замком очереди (ревью t193 М6) — снова проверка «стоит эта транзакция», свободна, SQLite,
-/// журнал, событие ядру с пометкой. Ошибок нет.
-async fn release(w: &Watch, block: u64) {
-    let note = format!(
-        "очередь кошелька снята автоматически: транзакция {:#x} вошла в блок {block}",
-        w.hash
-    );
+/// журнал, событие ядру с пометкой. Принимает: что проверяли, хеш вошедшей транзакции (исходная или её отмена —
+/// решение 496), блок. Ошибок нет.
+async fn release(w: &Watch, hit: B256, block: u64) {
+    let note = if hit == w.hash {
+        format!(
+            "очередь кошелька снята автоматически: транзакция {:#x} вошла в блок {block}",
+            w.hash
+        )
+    } else {
+        format!(
+            "очередь кошелька снята автоматически: отмена {hit:#x} транзакции {:#x} вошла в блок {block}",
+            w.hash
+        )
+    };
     let _g = w.queue.locked().await;
     let Some(state) = w.queue.release_if(w.hash) else {
         return;

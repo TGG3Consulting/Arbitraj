@@ -4,11 +4,17 @@
 //! итога» при запуске значит, что процесс прервался во время ожидания — исход транзакции неизвестен, очередь
 //! становится «остановлена до ручной проверки» (решение 46: прерванное перезапуском само не продолжается).
 //! Решение 132: строка — своя у каждого кошелька (ключ очереди записи кошелька; у кошелька переноса — прежняя «bsc_dex»).
-//! Кто вызывает: wallet/nonce.rs (restore), send/settle.rs, wallet/deposit.rs (save).
+//! Решение 496: хеши отмен транзакции, которой занята очередь (Cancels: nonce, исходный хеш, отмены), — отдельной
+//! строкой (storage/wallet_queue.rs cancels_*), ДО отправки отмены: самоснятие (wallet/auto_release.rs) и перезапуск
+//! видят все наши хеши nonce. Строка привязана к nonce и исходному хешу — строка прошлого nonce не используется.
+//! Кто вызывает: wallet/nonce.rs (restore), send/settle.rs, wallet/deposit.rs (save), send/cancel.rs (cancels_add),
+//! wallet/auto_release_hashes.rs (cancels_load).
 //! От чего зависит: storage/wallet_queue.rs, ctx.rs (журнал и его база).
 //! Настройки: нет.
 
+use alloy_primitives::B256;
 use chrono::Utc;
+use serde::{Deserialize, Serialize};
 
 use crate::core::types::WalletQueueState;
 use crate::storage::journal::Level;
@@ -56,4 +62,66 @@ pub async fn load(ctx: &Ctx) -> Result<Option<WalletQueueState>, String> {
         },
         other => other,
     }))
+}
+
+/// Хеши отмен транзакции, которой занята очередь кошелька (решение 496).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cancels {
+    /// Nonce исходной транзакции (и всех её отмен).
+    pub nonce: u64,
+    /// Хеш исходной транзакции.
+    pub hash: B256,
+    /// Хеши отмен по порядку: записаны до отправки — отмена могла и не уйти (квитанции у такой не будет).
+    pub cancels: Vec<B256>,
+}
+
+impl Cancels {
+    /// Что делает: строка с добавленной отменой. Принимает: прежнюю строку (None — нет), nonce и хеш исходной, хеш
+    /// отмены. Возвращает: строка этого nonce и хеша — отмена дописана (без повтора); иначе новая строка. Ошибок нет.
+    pub fn with(old: Option<Self>, nonce: u64, hash: B256, cancel: B256) -> Self {
+        let mut row = old
+            .filter(|r| r.nonce == nonce && r.hash == hash)
+            .unwrap_or(Self {
+                nonce,
+                hash,
+                cancels: vec![],
+            });
+        if !row.cancels.contains(&cancel) {
+            row.cancels.push(cancel);
+        }
+        row
+    }
+
+    /// Отмены этой транзакции: строка другого nonce или другого исходного хеша — пусто. Ошибок нет.
+    pub fn of(row: Option<Self>, nonce: u64, hash: B256) -> Vec<B256> {
+        row.filter(|r| r.nonce == nonce && r.hash == hash)
+            .map(|r| r.cancels)
+            .unwrap_or_default()
+    }
+}
+
+/// Что делает: записывает хеш отмены ДО её отправки и ждёт коммита SQLite. Принимает: окружение кошелька, nonce и хеш
+/// исходной транзакции, хеш отмены. Ошибки: Err(причина) — кошелёк не определён или база не записала (отмена тогда
+/// не отправляется: трекер повторит на следующем сроке).
+pub async fn cancels_add(ctx: &Ctx, nonce: u64, hash: B256, cancel: B256) -> Result<(), String> {
+    let key = ctx.wallet().map_err(|e| e.message)?.queue_key;
+    wallet_queue::cancels_update(ctx.journal.db(), &key, move |old| {
+        let old = old.and_then(|b| serde_json::from_str::<Cancels>(&b).ok());
+        let row = Cancels::with(old, nonce, hash, cancel);
+        // Строка из чисел и хешей сериализуется всегда; пустая строка читается как «нет строки».
+        serde_json::to_string(&row).unwrap_or_default()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Строка хешей отмен кошелька. None — не сохранялась. Ошибки: Err(причина) — база не прочитана или строка не
+/// разобрана.
+pub async fn cancels_load(ctx: &Ctx) -> Result<Option<Cancels>, String> {
+    let key = ctx.wallet().map_err(|e| e.message)?.queue_key;
+    let body = wallet_queue::cancels_load(ctx.journal.db(), &key)
+        .await
+        .map_err(|e| e.to_string())?;
+    body.map(|b| serde_json::from_str(&b).map_err(|e| e.to_string()))
+        .transpose()
 }

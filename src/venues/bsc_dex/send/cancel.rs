@@ -9,6 +9,8 @@
 //! eip1559_l1) — обе цены (maxFeePerGas и чаевые) выше прошлых на ту же надбавку; потолок отмены сверяется по потолку
 //! цены (send/track.rs).
 //! Решение 436: отмена уходит без условия eth_sendRawTransactionConditional (send/sequencer_cond.rs) — обычной отправкой.
+//! Решение 496: хеш отмены пишется в SQLite до отправки (wallet/queue_store.rs cancels_add; у обмена с вариантами —
+//! tip_variants before_cancel) — у всех сетей.
 //! Кто вызывает: send/track.rs.
 //! От чего зависит: send/mod.rs (dispatch, gas_floor), send/tx.rs, send/tx_price.rs, send/track_util.rs (Watch).
 //! Настройки: send.cancel_gas_bump_pct, send.bundle_max_blocks, send.gas_limit_margin_pct (все — через SendCfg).
@@ -102,6 +104,16 @@ pub async fn send(w: &Watch, price: TxPrice, head: u64) -> GatewayResult<B256> {
     // Решение 436: отмена — без условия секвенсора (её дело занять nonce; время головы не нужно).
     let terms = super::sequencer_cond::Terms::default();
     if let Some(m)=&w.variants { super::tip_variants::before_cancel(ctx,m,signed.hash).await?; }
+    else {
+        // Решение 496: хеш отмены — в SQLite ДО отправки (самоснятие и перезапуск видят все наши хеши nonce); у обмена
+        // с вариантами хеши отмен пишет before_cancel выше.
+        super::super::wallet::queue_store::cancels_add(ctx, w.nonce, w.hash, signed.hash)
+            .await
+            .map_err(|why| {
+                let text = format!("хеш отмены не записан в SQLite — отмена не отправлена: {why}");
+                ctx.err(crate::gateway::errors::ErrorCode::Internal, text)
+            })?;
+    }
     super::dispatch(ctx, &w.stats, &w.ready, &signed.raw, None, max_block, terms).await?;
     Ok(signed.hash)
 }

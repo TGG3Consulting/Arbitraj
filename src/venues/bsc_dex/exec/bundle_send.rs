@@ -171,6 +171,9 @@ pub async fn send(
         max_block,
     );
     let hashes: Vec<B256> = signed.iter().map(|t| t.hash).collect();
+    // Решение 496: запись журнала send.sent с данными (время и блок отправки бандла).
+    let blocks = (head.number, max_block);
+    send::sent_log::sent_bundle(ctx, &hashes, bundle.first_nonce, price, blocks, &dispatched).await;
     // Очередь кошелька: ждёт итога по последнему nonce бандла (решение 45). Отмен нет — приватный бандл истекает.
     let last_nonce = bundle.first_nonce + (signed.len() as u64) - 1;
     let repr = *hashes.last().unwrap_or(&B256::ZERO);
@@ -183,6 +186,7 @@ pub async fn send(
         from: wallet,
         nonce: last_nonce,
         hash: repr,
+        follow: None,
     };
     settle::busy(&after, &hold).await;
     // Решение 271 (дополнение): бандл ушёл — разрешения кошелька могли измениться (approve в бандле, обмен списывает
@@ -204,6 +208,7 @@ pub async fn send(
             from: wallet,
             nonce: last_nonce,
             hash: repr,
+            follow: None,
         };
         // Паника внутри слежения — очередь остановлена здесь же, удержанием задачи (send/settle.rs guarded).
         settle::guarded(&a, &hold, async {

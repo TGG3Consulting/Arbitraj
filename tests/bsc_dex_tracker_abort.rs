@@ -199,6 +199,7 @@ async fn panic_inside_tracker_halts_queue() {
         from: slot.from,
         nonce: NONCE,
         hash,
+        follow: None,
     };
     let hold = slot.hold();
     settle::busy(&after, &hold).await;
@@ -214,6 +215,7 @@ async fn panic_inside_tracker_halts_queue() {
             from,
             nonce: NONCE,
             hash,
+            follow: None,
         };
         settle::guarded(&a, &hold, async {
             if hash != B256::ZERO {
@@ -272,6 +274,7 @@ async fn panic_after_caller_dropped_still_halts() {
         from: slot.from,
         nonce: NONCE,
         hash,
+        follow: None,
     };
     settle::busy(&after, &hold).await;
     let (go_tx, go_rx) = oneshot::channel::<()>();
@@ -286,6 +289,7 @@ async fn panic_after_caller_dropped_still_halts() {
             from,
             nonce: NONCE,
             hash,
+            follow: None,
         };
         settle::guarded(&a, &hold, async {
             let _ = go_rx.await;
@@ -325,6 +329,7 @@ async fn panic_outside_guard_and_cancel_halt_queue() {
         from: slot.from,
         nonce: NONCE,
         hash: last,
+        follow: None,
     };
     let hold = slot.hold();
     settle::busy(&after, &hold).await;

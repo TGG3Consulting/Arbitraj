@@ -184,7 +184,9 @@ async fn deals_never_go_public_empty_cancel_does() {
             .await
             .unwrap();
     }
-    let e = send::select(&c, &Stats::default()).unwrap_err();
+    let Err(e) = send::select(&c, &Stats::default()) else {
+        panic!("сделка без частных каналов должна получить отказ");
+    };
     assert_eq!(e.code, ErrorCode::NotConfigured);
     assert!(e.message.contains("частного канала"), "{}", e.message);
     let only = send::select_for(&c, &Stats::default(), Purpose::EmptyCancel).unwrap();

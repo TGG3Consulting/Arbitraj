@@ -11,7 +11,8 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 /// Последняя записанная причина отказа графа по (база журнала — Db::id, площадка, монета).
-static LAST: LazyLock<Mutex<HashMap<(usize, String, String), String>>> = LazyLock::new(Default::default);
+type Memory = HashMap<(usize, String, String), String>;
+static LAST: LazyLock<Mutex<Memory>> = LazyLock::new(Default::default);
 
 /// Текст причины без цифр — числа (объёмы, блоки, адреса) не делают причину новой.
 fn key_text(message: &str) -> String {

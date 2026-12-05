@@ -37,7 +37,8 @@ use super::channel::{Auth, Bundle, Channel, Single};
 use super::seq_opts::{self, Submit};
 use super::sequencer_cond::{self, Cond, Terms};
 
-/// Канал, готовый к отправке.
+/// Канал, готовый к отправке. Решение 497 (К-4): клонируется для фоновой полосы канала.
+#[derive(Clone)]
 pub struct Ready {
     pub ch: &'static Channel,
     endpoint_config: Option<(u64, u64)>,

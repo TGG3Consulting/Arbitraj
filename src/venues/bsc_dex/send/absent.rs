@@ -117,5 +117,6 @@ pub async fn rejected_all(
         accepted: Vec::new(),
         uncertain: ids,
         ms: Vec::new(),
+        lanes: None,
     })
 }

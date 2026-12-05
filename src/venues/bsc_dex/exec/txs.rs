@@ -492,6 +492,7 @@ async fn send_with_gas(
         price,
         sent_block: head.number,
         channels: channels.clone(),
+        lanes: d.lanes.clone(),
         cancels: cancel_log.clone(),
         key,
         chain_id: chain,

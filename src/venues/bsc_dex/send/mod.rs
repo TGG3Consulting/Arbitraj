@@ -47,6 +47,7 @@ pub mod pool_cond_mode;
 pub mod public;
 pub mod ready;
 pub mod receipt;
+pub mod dispatch_early;
 pub mod reject_kind;
 pub mod reject_log;
 pub mod seq_opts;
@@ -164,6 +165,9 @@ pub struct Dispatched {
     pub uncertain: Vec<String>,
     /// Решение 496: время ответа каждого канала на эту отправку, мс (для журнала send.sent и измерений отмены).
     pub ms: Vec<(String, u64)>,
+    /// Решение 497 (К-4): отправка вернулась после первого принявшего канала — ручка полос: поздние ответы остальных
+    /// каналов дописываются сюда (и в счётчики, журнал). None — ждали всех, как раньше.
+    pub lanes: Option<dispatch_early::Accepted>,
 }
 
 impl Dispatched {
@@ -177,7 +181,7 @@ impl Dispatched {
     }
 }
 
-struct ChannelAttempt {
+pub(super) struct ChannelAttempt {
     id: &'static str,
     method: SendMethod,
     started_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -197,7 +201,7 @@ pub(crate) fn benchmark_phase(name: &'static str) {
     let _ = MEASURE_POSTS.try_with(|times| times.lock().unwrap().push((name, chrono::Utc::now())));
 }
 
-async fn attempt(
+pub(super) async fn attempt(
     ctx: &Ctx,
     r: &Ready,
     txs: &[Bytes],
@@ -242,6 +246,11 @@ pub async fn dispatch(
 ) -> GatewayResult<Dispatched> {
     // Ревью 438 (E): условие пулов при нескольких каналах — журнал с причиной.
     sequencer_cond::warn_multi(ctx, ready, terms);
+    // Решение 497 (К-4): несколько каналов, без условия пулов — возврат после первого «принят», остальные полосы
+    // дописываются фоном (send/dispatch_early.rs).
+    if ready.len() > 1 && terms.known.is_none() {
+        return dispatch_early::run(ctx, stats, ready, tx, tip_tx, max_block, terms.head_time).await;
+    }
     let jobs = ready.iter().map(|r| {
         let mut txs = vec![tx.clone()];
         if let (SendMethod::Bundle, Some(t)) = (r.method, tip_tx) {
@@ -251,7 +260,7 @@ pub async fn dispatch(
     });
     let mut all = vec![tx.clone()];
     all.extend(tip_tx.cloned());
-    classify(ctx, stats, join_all(jobs).await, &all, max_block).await
+    classify(ctx, stats, join_all(jobs).await, &all, max_block, true).await
 }
 
 /// Решение 496: итог повторной подачи уже подписанной транзакции по одному каналу: (канал, мс ответа, отказ — None,
@@ -343,7 +352,7 @@ where
         return Err(error);
     }
     // If any lane lost its nonce claim, a rejected sibling cannot release that claim.
-    let classified = classify(ctx, stats, attempts, &submitted, max_block)
+    let classified = classify(ctx, stats, attempts, &submitted, max_block, true)
         .await
         .map_err(|error| skipped.unwrap_or(error))?;
     Ok((classified, evidence))
@@ -376,19 +385,20 @@ pub async fn dispatch_slice(
     let jobs = ready
         .iter()
         .map(|r| attempt(ctx, r, txs, max_block, Terms::default(), false));
-    classify(ctx, stats, join_all(jobs).await, txs, max_block).await
+    classify(ctx, stats, join_all(jobs).await, txs, max_block, true).await
 }
 
 /// Разбор итогов отправки по каналам: счётчики, журнал, кто принял и кто не ответил ясно. Принимает: итоги каналов
 /// (id, способ, итог), отправленные транзакции (для проверки решения 154 и хеша в журнале), предел блока бандла (для
 /// журнала). Ошибки: ChannelRejected — ни один канал не принял и свой узел не знает ни одной из транзакций
 /// (транзакции точно нигде нет; причины всех каналов в тексте).
-async fn classify(
+pub(super) async fn classify(
     ctx: &Ctx,
     stats: &Stats,
     results: Vec<ChannelAttempt>,
     txs: &[Bytes],
     max_block: u64,
+    check_absent: bool,
 ) -> GatewayResult<Dispatched> {
     // Площадки могли ждать chainId после подписания. Ни один POST не начинался:
     // отказ локального допуска окончателен. После начала хотя бы одного POST действуют штатные правила сверки.
@@ -489,7 +499,9 @@ async fn classify(
             }
         }
     }
-    if out.accepted.is_empty() && out.uncertain.is_empty() {
+    // Решение 497 (К-4): поздняя полоса канала после первого «принят» — только счётчики и журнал, без проверки
+    // решения 154 (транзакция уже принята другим каналом).
+    if check_absent && out.accepted.is_empty() && out.uncertain.is_empty() {
         let ms = std::mem::take(&mut out.ms);
         return absent::rejected_all(ctx, ids, why, txs)
             .await

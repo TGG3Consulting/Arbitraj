@@ -103,6 +103,8 @@ pub struct Watch {
     pub sent_block: u64,
     /// Каналы, принявшие (или не ответившие ясно) — для счётчиков.
     pub channels: Vec<String>,
+    /// Решение 497 (К-4): ручка полос отправки — поздние ответы каналов; None — ждали всех.
+    pub lanes: Option<super::dispatch_early::Accepted>,
     /// Журнал отправленных отмен (каждая принятая каналом отмена — сюда, send/track.rs).
     pub cancels: CancelLog,
     /// Решение 398: подписант кошелька исходной транзакции — получен до отправки; им подписываются отмены (после
@@ -148,7 +150,17 @@ pub fn landed(w: &Watch, ours: &[B256], i: usize, r: Receipt) -> Tracked {
     }
     let ok = r.status == U64::from(1u8);
     let actual = w.variants.as_ref().map(|m|m.channels(ours[i]));
-    if let [id] = actual.as_deref().unwrap_or(&w.channels) {
+    // Решение 497 (К-4): полосы ещё ждут ответа — исход по каналам неизвестен, «в блоке» никому не засчитывается;
+    // иначе — по снимку всех принявших (с поздними).
+    let lanes = w.lanes.as_ref().map(super::dispatch_early::snapshot);
+    let open = lanes.as_ref().is_some_and(|l| !l.pending.is_empty());
+    let sent: Vec<String> = match lanes {
+        Some(l) => [l.accepted, l.uncertain].concat(),
+        None => w.channels.clone(),
+    };
+    if open {
+        // нет засчёта: исход по каналам неизвестен
+    } else if let [id] = actual.as_deref().unwrap_or(&sent) {
         let gas = r.gas_bnb();
         w.stats.update(id, |s| {
             s.included += 1;

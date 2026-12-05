@@ -15,3 +15,4 @@
 Кто читает: `src/venues/bsc_dex/send/ladder_tests.rs`, `src/venues/bsc_dex/wallet/auto_release_hashes_tests.rs`, `tests/bsc_dex_queue.rs`, `tests/core_wallet_pause.rs`.
 | `router_graph.jsonl` | 600 записей `dex.router_graph` (id, площадка, тикер, текст) — первые по порядку в crash1/journal.jsonl с текстом не длиннее 600 символов (длинные пропущены ради размера) | вырезка из crash1/journal.jsonl (решение 497 Q9) |
 | `eth_morning_refusals.jsonl` | 12 записей `core.op_error` сделки 20261204070008581ETH (QuoteMismatch, граница 1547.43781834) | вырезка из crash2/journal_before.jsonl (решение 497 Q4) |
+| `our_txs_5497.jsonl` | транзакция 0x1c4c90bb…, занявшая nonce 5497 кошелька w1 в блоке 137465618 | вырезка из crash3/our_txs.jsonl (решение 497 Q1) |

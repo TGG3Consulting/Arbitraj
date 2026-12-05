@@ -66,7 +66,10 @@ pub async fn trade(
                 super::exec::maverick_two_wire::cancelled(ctx,proof,hash,h,n,&r).await?;
             }
             let queue = super::resolve::release_if_ours(p, hash, Some(n), false).await;
-            let out = single_rebuild::cancelled(ctx, c, hash, (h, r), &queue);
+            // Решение 497 (Q1): nonce занят не отменой ЭТОЙ транзакции (прежней операцией или её отменой) — газ той
+            // квитанции в факт этой сделки не идёт (его платит прежняя сделка).
+            let own = c.cancels.as_ref().is_some_and(|l| l.contains(&h));
+            let out = single_rebuild::cancelled(ctx, c, hash, (h, r), &queue, own);
             super::resolve::tip_gas(p, c, out).await.map(Some)
         }
         Verdict::Odd(why) => {
@@ -94,7 +97,7 @@ pub(super) async fn verdict(
     (hash, nonce): (B256, Option<u64>),
 ) -> GatewayResult<(u64, Verdict)> {
     let ctx = &p.ctx;
-    let cancels = c.cancels.clone().unwrap_or_default();
+    let mut cancels = c.cancels.clone().unwrap_or_default();
     let Some(n) = nonce.or(c.chain.as_ref().map(|t| t.nonce)) else {
         return Err(ctx.err(
             ErrorCode::NotApplicable,
@@ -105,6 +108,14 @@ pub(super) async fn verdict(
         Some(w) => w,
         None => signer::address(ctx)?,
     };
+    // Решение 497 (Q1): к отменам из «чем найти» — все наши хеши этого nonce из строки попыток (прежние операции и их
+    // отмены, замещения), кроме самой транзакции: квитанция любого = «не исполнена, nonce занят нашей транзакцией».
+    let row = super::wallet::queue_store::cancels_load(ctx).await.ok().flatten();
+    for h in super::wallet::queue_store::Cancels::ours(row.as_ref(), n) {
+        if h != hash && !cancels.contains(&h) {
+            cancels.push(h);
+        }
+    }
     let confirm = ctx.int("send.replaced_confirm_blocks")?;
     let head = p.heads.fresh(ctx)?.number;
     let deep_tag = format!("{:#x}", head.saturating_sub(confirm));

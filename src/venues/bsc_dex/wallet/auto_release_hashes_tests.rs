@@ -98,6 +98,9 @@ fn nonce_5473_released_by_third_cancel() {
                 nonce: 5473,
                 hash: orig,
                 cancels: list.clone(),
+                prior: vec![],
+                subs: vec![],
+                raw: None,
             }),
             5473,
             orig,
@@ -116,12 +119,18 @@ fn nonce_5473_released_by_third_cancel() {
         nonce: 5472,
         hash: orig,
         cancels: list.clone(),
+        prior: vec![],
+        subs: vec![],
+        raw: None,
     });
     assert!(Cancels::of(stale, 5473, orig).is_empty());
     let other = Some(Cancels {
         nonce: 5473,
         hash: full("0x70450e5d"),
         cancels: list,
+        prior: vec![],
+        subs: vec![],
+        raw: None,
     });
     assert!(Cancels::of(other, 5473, orig).is_empty());
 }
@@ -148,10 +157,40 @@ fn nonce_7851_released_by_first_cancel() {
 fn cancels_row_binds_nonce_and_hash() {
     let (a, b) = (full("0xa103fc1f"), full("0x70450e5d"));
     let c = cancels(a, 5473);
-    let row = Cancels::with(None, 5473, a, c[0]);
-    let row = Cancels::with(Some(row), 5473, a, c[0]);
-    let row = Cancels::with(Some(row), 5473, a, c[1]);
+    let row = Cancels::with(None, 5473, a, c[0], None);
+    let row = Cancels::with(Some(row), 5473, a, c[0], None);
+    let row = Cancels::with(Some(row), 5473, a, c[1], None);
     assert_eq!(row.cancels, c[..2]);
-    let next = Cancels::with(Some(row), 7851, b, c[2]);
+    let next = Cancels::with(Some(row), 7851, b, c[2], None);
     assert_eq!((next.nonce, next.hash, next.cancels.len()), (7851, b, 1));
+}
+
+/// Решение 497 (Q1) на записях: nonce 5497 кошелька w1 — исходная 0x92de6d92… и её отмены (channels.txt), nonce занят
+/// транзакцией 0x1c4c90bb… (crash3/our_txs.jsonl → our_txs_5497.jsonl). Строка для операции 0x1c4c90bb… на том же
+/// nonce переносит старые хеши в prior: ours содержит все старые хеши и новую. Обратного случая (вошла старая отмена
+/// при новой операции) в записях нет; 7851 — ours = исходная + три отмены.
+#[test]
+fn prior_hashes_of_same_nonce_stay_ours() {
+    let old = full("0x92de6d92");
+    let list = cancels(old, 5497);
+    assert!(!list.is_empty());
+    let mut row = None;
+    for c in &list {
+        row = Some(Cancels::with(row, 5497, old, *c, None));
+    }
+    let line = include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/our_txs_5497.jsonl");
+    let v: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    let next = B256::from_str(v["hash"].as_str().unwrap()).unwrap();
+    let row = Cancels::restart(row, 5497, next);
+    let ours = Cancels::ours(Some(&row), 5497);
+    assert!(ours.contains(&old) && ours.contains(&next));
+    assert!(list.iter().all(|c| ours.contains(c)));
+    assert!(Cancels::ours(Some(&row), 5498).is_empty());
+    let o = full("0x70450e5d");
+    let l = cancels(o, 7851);
+    let mut r = None;
+    for c in &l {
+        r = Some(Cancels::with(r, 7851, o, *c, None));
+    }
+    assert_eq!(Cancels::ours(r.as_ref(), 7851).len(), 1 + l.len());
 }

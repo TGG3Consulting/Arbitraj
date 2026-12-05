@@ -74,23 +74,72 @@ pub struct Cancels {
     pub hash: B256,
     /// Хеши отмен по порядку: записаны до отправки — отмена могла и не уйти (квитанции у такой не будет).
     pub cancels: Vec<B256>,
+    /// Решение 497 (Q1): хеши прежних операций того же nonce и их отмен (после ручного снятия следующая операция
+    /// берёт тот же nonce) — квитанция любого из них для новой операции = «nonce занят нашей транзакцией».
+    #[serde(default)]
+    pub prior: Vec<B256>,
+    /// Решение 497 (R1): хеши замещений исходной (тот же nonce).
+    #[serde(default)]
+    pub subs: Vec<B256>,
+    /// Решение 497 (Q2): RLP последней подписанной попытки (отмены) — подача после перезапуска. Подписанная
+    /// транзакция публична (уходит в каналы), ключ не хранится.
+    #[serde(default)]
+    pub raw: Option<alloy_primitives::Bytes>,
 }
 
 impl Cancels {
     /// Что делает: строка с добавленной отменой. Принимает: прежнюю строку (None — нет), nonce и хеш исходной, хеш
     /// отмены. Возвращает: строка этого nonce и хеша — отмена дописана (без повтора); иначе новая строка. Ошибок нет.
-    pub fn with(old: Option<Self>, nonce: u64, hash: B256, cancel: B256) -> Self {
-        let mut row = old
-            .filter(|r| r.nonce == nonce && r.hash == hash)
-            .unwrap_or(Self {
-                nonce,
-                hash,
-                cancels: vec![],
-            });
+    /// Решение 497 (Q1): строка того же nonce с другой исходной — прежние исходная, замещения и отмены переносятся в
+    /// prior, строка продолжается для новой; строка другого nonce — заменяется. Q2: raw — последняя подписанная отмена.
+    pub fn with(
+        old: Option<Self>,
+        nonce: u64,
+        hash: B256,
+        cancel: B256,
+        raw: Option<alloy_primitives::Bytes>,
+    ) -> Self {
+        let mut row = Self::restart(old, nonce, hash);
         if !row.cancels.contains(&cancel) {
             row.cancels.push(cancel);
         }
+        if raw.is_some() {
+            row.raw = raw;
+        }
         row
+    }
+
+    /// Решение 497 (Q1): строка для операции (nonce, hash): та же — как есть; тот же nonce, другая исходная — прежние
+    /// исходная, замещения и отмены в prior; другой nonce или строки нет — новая. Ошибок нет.
+    pub fn restart(old: Option<Self>, nonce: u64, hash: B256) -> Self {
+        match old {
+            Some(r) if r.nonce == nonce && r.hash == hash => r,
+            Some(r) if r.nonce == nonce => {
+                let mut prior = r.prior;
+                for h in std::iter::once(r.hash).chain(r.subs).chain(r.cancels) {
+                    if !prior.contains(&h) {
+                        prior.push(h);
+                    }
+                }
+                Self { nonce, hash, cancels: vec![], prior, subs: vec![], raw: None }
+            }
+            _ => Self { nonce, hash, cancels: vec![], prior: vec![], subs: vec![], raw: None },
+        }
+    }
+
+    /// Решение 497 (Q1): все наши хеши nonce — prior, исходная, замещения, отмены (строка другого nonce — пусто).
+    /// Ошибок нет.
+    pub fn ours(row: Option<&Self>, nonce: u64) -> Vec<B256> {
+        let Some(r) = row.filter(|r| r.nonce == nonce) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for h in r.prior.iter().chain([&r.hash]).chain(&r.subs).chain(&r.cancels) {
+            if !out.contains(h) {
+                out.push(*h);
+            }
+        }
+        out
     }
 
     /// Отмены этой транзакции: строка другого nonce или другого исходного хеша — пусто. Ошибок нет.
@@ -106,7 +155,7 @@ impl Cancels {
 /// не отправляется: трекер повторит на следующем сроке).
 pub async fn cancels_add(ctx: &Ctx, nonce: u64, hash: B256, cancel: B256) -> Result<(), String> {
     let key = ctx.wallet().map_err(|e| e.message)?.queue_key;
-    cancels_add_at(ctx, &key, nonce, hash, cancel).await
+    cancels_add_at(ctx, &key, nonce, hash, cancel, None).await
 }
 
 /// cancels_add с ключом очереди, прочитанным заранее (решение 398). Решение 497 (W1, место №1): хеш уже в памяти
@@ -119,6 +168,7 @@ pub async fn cancels_add_at(
     nonce: u64,
     hash: B256,
     cancel: B256,
+    raw: Option<alloy_primitives::Bytes>,
 ) -> Result<(), String> {
     let done = super::persist::done(ctx, key);
     wallet_queue::cancels_update(
@@ -126,7 +176,7 @@ pub async fn cancels_add_at(
         key,
         move |old| {
             let old = old.and_then(|b| serde_json::from_str::<Cancels>(&b).ok());
-            let row = Cancels::with(old, nonce, hash, cancel);
+            let row = Cancels::with(old, nonce, hash, cancel, raw);
             // Строка из чисел и хешей сериализуется всегда; пустая строка читается как «нет строки».
             serde_json::to_string(&row).unwrap_or_default()
         },

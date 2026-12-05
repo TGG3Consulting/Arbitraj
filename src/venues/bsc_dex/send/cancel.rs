@@ -132,7 +132,7 @@ pub async fn post(w: &Watch, signed: &SignedTx, head: u64) -> GatewayResult<supe
     else {
         // Решение 496: хеш отмены — в SQLite ДО отправки (самоснятие и перезапуск видят все наши хеши nonce); у обмена
         // с вариантами хеши отмен пишет before_cancel выше.
-        super::super::wallet::queue_store::cancels_add_at(ctx, &w.queue_key, w.nonce, w.hash, signed.hash)
+        super::super::wallet::queue_store::cancels_add_at(ctx, &w.queue_key, w.nonce, w.hash, signed.hash, Some(signed.raw.clone()))
             .await
             .map_err(|why| {
                 let text = format!("хеш отмены не записан в SQLite — отмена не отправлена: {why}");

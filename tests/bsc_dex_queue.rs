@@ -149,9 +149,15 @@ async fn cancel_hashes_survive_restart_and_bind_to_nonce() {
     queue_store::cancels_add(&c, 5473, a, a_cancels[0])
         .await
         .unwrap();
+    // Решение 497 (W1): запись без ожидания — перед «перезапуском» писатель дописывает поставленное (как при выходе
+    // процесса: Writer::drop дописывает канал).
+    c.journal.db().wallet().flushed().await;
     // «Перезапуск»: новое окружение на той же базе.
     let c2 = ctx(&d).await;
     let row = queue_store::cancels_load(&c2).await.unwrap();
+    // Решение 497 (Q2): строка прежнего вида (cancels_add без подписанной отмены) — raw и prior пусты: подачи после
+    // перезапуска нет, как до релиза. Записи RLP настоящей отмены в данных нет.
+    assert!(row.as_ref().is_some_and(|r| r.raw.is_none() && r.prior.is_empty()));
     assert_eq!(Cancels::of(row.clone(), 5473, a), a_cancels);
     assert!(
         Cancels::of(row, 5474, a).is_empty(),

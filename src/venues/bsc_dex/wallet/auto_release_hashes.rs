@@ -69,7 +69,8 @@ pub(super) async fn hashes(
     let row = queue_store::cancels_load(ctx).await.ok().flatten();
     merged(
         hash,
-        Cancels::of(row, nonce, hash),
+        // Решение 497 (Q1): все наши хеши nonce (prior, исходная, замещения, отмены).
+        Cancels::ours(row.as_ref(), nonce),
         mem.map(cancels_of).unwrap_or_default(),
     )
 }

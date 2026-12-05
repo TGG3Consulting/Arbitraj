@@ -57,6 +57,10 @@ impl Subs {
                     ..
                 } = &st
                 {
+                    // Решение 497 (Q2): подписанная отмена этого nonce, записанная до подачи, — подаётся дальше и после
+                    // перезапуска (каналы — текущие готовые; только legacy-транзакция — BSC).
+                    let row = super::wallet::queue_store::cancels_load(&b.ctx).await.ok().flatten();
+                    let resend = row.as_ref().and_then(|r| resend_of(&b, r, *n));
                     super::wallet::auto_release::resume(
                         super::wallet::auto_release::Watch {
                             ctx: b.ctx.clone(),
@@ -67,7 +71,7 @@ impl Subs {
                             nonce: *n,
                             hash: *h,
                             cancels: None,
-                            resend: None,
+                            resend,
                         },
                         b.clone(),
                     );
@@ -88,4 +92,27 @@ impl Subs {
         }
         *tasks = new;
     }
+}
+
+/// Решение 497 (Q2): повторная подача последней подписанной отмены остановленной очереди после перезапуска. Принимает:
+/// окружение кошелька, строку попыток, nonce остановленной транзакции. Возвращает: Resend — строка этого nonce с RLP
+/// legacy-транзакции (первый байт ≥ 0xc0 — BSC; тип 2 Base/Ethereum не подаётся, как до релиза), каналы — текущие
+/// готовые, send.bundle_max_blocks и send.max_wait_blocks прочитаны сейчас (исходной в полёте нет — решение 398 о
+/// каналах «до отправки» тут неприменимо). Не задано или каналов нет — None (очередь ждёт человека, как раньше).
+/// Ошибок нет.
+fn resend_of(
+    b: &Parts,
+    row: &super::wallet::queue_store::Cancels,
+    nonce: u64,
+) -> Option<super::send::track_util::Resend> {
+    let raw = row.raw.clone().filter(|r| row.nonce == nonce && r.first().is_some_and(|x| *x >= 0xc0))?;
+    let hash = alloy_primitives::keccak256(&raw);
+    let ready = super::send::select(&b.ctx, &b.stats).ok()?;
+    Some(super::send::track_util::Resend {
+        hash,
+        raw,
+        ready,
+        bundle_max: b.ctx.int("send.bundle_max_blocks").ok()?,
+        every: b.ctx.int("send.max_wait_blocks").ok()?,
+    })
 }

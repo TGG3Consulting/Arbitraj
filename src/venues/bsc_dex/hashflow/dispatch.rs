@@ -152,10 +152,16 @@ pub(in crate::venues::bsc_dex) async fn reserve(
             "Не сформирована запись очереди кошелька",
         )
     })?;
-    // Решение 497 (W1, место №7): резервирование уже в памяти Nonces, запись — без ожидания коммита.
     let db = ctx.journal.db();
-    let done = wallet::persist::done(ctx, &w.queue_key);
-    crate::storage::wallet_queue::save(db, &w.queue_key, body, done);
+    crate::storage::wallet_queue::save(db, &w.queue_key, body)
+        .await
+        .map_err(|_| {
+            ctx.err(
+                ErrorCode::OutcomeUnknown,
+                "Не удалось сохранить резервирование nonce RFQ",
+            )
+            .pending(marker.clone())
+        })?;
     let (valid, k) = DISPATCH.with(|d| (d.active(ctx), d.key.clone()));
     if valid {
         return Ok(());

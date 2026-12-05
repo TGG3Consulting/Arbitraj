@@ -24,7 +24,6 @@ pub mod inflows;
 pub mod native_status;
 pub mod nonce;
 pub mod queue_ref;
-pub mod persist;
 pub mod queue_store;
 pub mod queue_watch;
 pub(super) mod scaled_credit;

@@ -7,8 +7,6 @@
 //! Решение 496: хеши отмен транзакции, которой занята очередь (Cancels: nonce, исходный хеш, отмены), — отдельной
 //! строкой (storage/wallet_queue.rs cancels_*), ДО отправки отмены: самоснятие (wallet/auto_release.rs) и перезапуск
 //! видят все наши хеши nonce. Строка привязана к nonce и исходному хешу — строка прошлого nonce не используется.
-//! Решение 497 (W1): запись — в wallet_state.sqlite своим писателем без ожидания коммита (storage/wallet_queue.rs,
-//! storage/wallet_db.rs); итог записи — wallet/persist.rs.
 //! Кто вызывает: wallet/nonce.rs (restore), send/settle.rs, wallet/deposit.rs (save), send/cancel.rs (cancels_add),
 //! wallet/auto_release_hashes.rs (cancels_load).
 //! От чего зависит: storage/wallet_queue.rs, ctx.rs (журнал и его база).
@@ -24,23 +22,24 @@ use crate::storage::wallet_queue;
 
 use super::super::ctx::Ctx;
 
-/// Сохраняет состояние без ожидания коммита (решение 497, W1): запись ставится писателю wallet_state.sqlite, итог —
-/// wallet/persist.rs (журнал, счёт ошибок подряд). Ошибок нет.
+/// Сохраняет состояние. Сбой базы — в журнал (ошибка): после перезапуска состояние может быть старым. Ошибок нет.
 pub async fn save(ctx: &Ctx, state: &WalletQueueState) {
-    if let Err(e) = save_checked(ctx, state).await {
-        let msg = format!("Состояние очереди кошелька не сохранено: {e}");
+    let res = save_checked(ctx, state).await;
+    if let Err(e) = res {
+        let msg = format!("Состояние очереди кошелька не сохранено в SQLite: {e}");
         ctx.log(Level::Error, "send.queue_store", msg, None).await;
     }
 }
 
-/// Решение 497 (W1, места №5, №9 spec-Q-v12 §2.18): состояние уже в памяти Nonces, запись — без ожидания коммита.
-/// Ошибки: Err(причина) — состояние не сериализовано или кошелёк не определён (запись не поставлена).
+/// Запись с подтверждением SQLite перед публикацией денежной операции.
 pub async fn save_checked(ctx: &Ctx, state: &WalletQueueState) -> Result<(), String> {
-    let w = ctx.wallet().map_err(|e| e.message)?;
-    let body = serde_json::to_string(state).map_err(|e| e.to_string())?;
-    let done = super::persist::done(ctx, &w.queue_key);
-    wallet_queue::save(ctx.journal.db(), &w.queue_key, body, done);
-    Ok(())
+    match (serde_json::to_string(state), ctx.wallet()) {
+        (Ok(body), Ok(w)) => wallet_queue::save(ctx.journal.db(), &w.queue_key, body)
+            .await
+            .map_err(|e| e.to_string()),
+        (Err(e), _) => Err(e.to_string()),
+        (_, Err(e)) => Err(e.message),
+    }
 }
 
 /// Состояние после перезапуска. None — не сохранялось. «Ждёт итога» → «остановлена до ручной проверки».
@@ -109,10 +108,9 @@ pub async fn cancels_add(ctx: &Ctx, nonce: u64, hash: B256, cancel: B256) -> Res
     cancels_add_at(ctx, &key, nonce, hash, cancel).await
 }
 
-/// cancels_add с ключом очереди, прочитанным заранее (решение 398). Решение 497 (W1, место №1): хеш уже в памяти
-/// трекера, запись ставится писателю без ожидания коммита — отмена уходит сразу. Принимает: окружение (только база),
-/// ключ очереди кошелька, nonce и хеш исходной, хеш отмены. Ошибок нет (итог записи — wallet/persist.rs); Result
-/// оставлен для вызывающих.
+/// cancels_add с ключом очереди, прочитанным заранее (решение 398: отмена уходит после исходной транзакции и
+/// настройки не читает — ключ берётся до отправки и лежит в Watch). Принимает: окружение (только база), ключ очереди
+/// кошелька, nonce и хеш исходной, хеш отмены. Ошибки: Err(причина) — база не записала.
 pub async fn cancels_add_at(
     ctx: &Ctx,
     key: &str,
@@ -120,19 +118,14 @@ pub async fn cancels_add_at(
     hash: B256,
     cancel: B256,
 ) -> Result<(), String> {
-    let done = super::persist::done(ctx, key);
-    wallet_queue::cancels_update(
-        ctx.journal.db(),
-        key,
-        move |old| {
-            let old = old.and_then(|b| serde_json::from_str::<Cancels>(&b).ok());
-            let row = Cancels::with(old, nonce, hash, cancel);
-            // Строка из чисел и хешей сериализуется всегда; пустая строка читается как «нет строки».
-            serde_json::to_string(&row).unwrap_or_default()
-        },
-        done,
-    );
-    Ok(())
+    wallet_queue::cancels_update(ctx.journal.db(), key, move |old| {
+        let old = old.and_then(|b| serde_json::from_str::<Cancels>(&b).ok());
+        let row = Cancels::with(old, nonce, hash, cancel);
+        // Строка из чисел и хешей сериализуется всегда; пустая строка читается как «нет строки».
+        serde_json::to_string(&row).unwrap_or_default()
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Строка хешей отмен кошелька. None — не сохранялась. Ошибки: Err(причина) — база не прочитана или строка не

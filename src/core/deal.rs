@@ -103,6 +103,10 @@ pub struct Deal {
     /// предел — send.queue_max_wait_s от первого отказа QueueHalted цепочки.
     #[serde(skip)]
     pub queue_wait_since: Option<std::time::Instant>,
+    /// Решение 497 Q4 (только память): худшая цена продажи, отказанной предпроверкой (QuoteMismatch, не отправлено);
+    /// повтор ждёт котировки с другой худшей ценой (sell_unsent.rs), счётчик повторов при ожидании не растёт.
+    #[serde(skip)]
+    pub refused_worst: Option<rust_decimal::Decimal>,
     /// Решение 496 (только память): ожидание очереди кончилось без события «свободна» — идёт последняя попытка
     /// продажи; ещё один отказ QueueHalted — алерт человеку.
     #[serde(skip)]
@@ -269,6 +273,7 @@ impl Deal {
             unsent_here: false,
             exit_misses: 0,
             queue_wait_since: None,
+            refused_worst: None,
             queue_last_try: false,
             queue_not_halted: false,
             range: None,

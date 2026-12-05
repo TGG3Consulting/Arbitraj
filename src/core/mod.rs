@@ -341,6 +341,7 @@ pub mod sell_slip;
 pub mod sell_turn;
 pub mod sell_turn_fresh;
 pub mod sell_turn_last;
+pub mod sell_fresh;
 pub mod sell_unsent;
 pub mod settlement;
 mod settlement_accounts;

@@ -129,6 +129,13 @@ fn not_filled_cex(core: &Core, deal: &Deal, e: &OpError) -> bool {
 /// новая транзакция — stuck.rs → sell.rs). Принимает: ядро, сделку, ошибку, причину продажи (решение 229 — метка
 /// цепочки Deal.unsent_here), паузу (мс). Ошибок нет.
 pub async fn retry(core: &Core, mut deal: Deal, e: &OpError, why: &str, pause_ms: u64) {
+    // Решение 497 Q4: повтор после отказа предпроверки уходит только по котировке с другой худшей ценой; пока её нет —
+    // ждём тиков монеты (существующие тики ядра), счётчик не растёт.
+    if let Some(refused) = deal.refused_worst.take()
+        && !super::sell_fresh::wait_new_worst(core, &deal, refused).await
+    {
+        return;
+    }
     deal.unsent_retries += 1;
     deal.unsent_here |= case_229(e, why);
     let max = unsent_max(core);

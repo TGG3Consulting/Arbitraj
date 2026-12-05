@@ -433,6 +433,11 @@ pub(super) async fn sell(
           if e.cancel_confirmed() {
               deal.exit_misses = deal.exit_misses.saturating_add(1);
           }
+          // Решение 497 Q4: отказ предпроверки до отправки — худшая цена этой попытки запоминается; повтор с той же
+          // ценой не уходит (sell_unsent::retry ждёт котировки с другой худшей ценой).
+          deal.refused_worst = (e.code == Some(ErrorCode::QuoteMismatch) && !e.sent)
+              .then(|| seen.as_ref().map(|w| w.price))
+              .flatten();
           match super::sell_unsent::decide(core, &deal, &e, why) {
             // Решение 235: повтор кнопки — снова продажа по рынку кнопкой (manual_sell.rs), не режим застрявшей
             // монеты с его порогами; признак задачи остаётся ручным, итог кнопки — один, в конце.

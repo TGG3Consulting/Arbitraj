@@ -100,6 +100,8 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
 /// Статус вывода по ID BingX. 4 → Pending, 5 → Rejected (причина в журнале шлюза), 6 → Sent.
 /// Ошибки: вывод не найден, неизвестный статус, связь.
 pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
+    // Решение 496: история выводов — общий на процесс интервал запросов (rate_block.rs).
+    super::rate_block::spaced(ctx).await;
     let data = rest::signed(
         ctx,
         Method::GET,

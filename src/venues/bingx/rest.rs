@@ -192,6 +192,8 @@ fn parse(ctx: &Ctx, path: &str, status: u16, text: String, op: Op) -> GatewayRes
         Some(0) => Ok(v.get("data").cloned().unwrap_or(v)),
         Some(code) => {
             let msg = v.get("msg").and_then(Value::as_str).unwrap_or_default();
+            // Решение 496: 100410 с меткой разблокировки — до неё этот путь не запрашивается (rate_block.rs).
+            super::rate_block::on_code(path, code, msg);
             // Дополнение 268 (ревью 2): при HTTP 5XX код PriceOutOfRange не присваивается (как до решения 268 — OrderRejected):
             // по ответу с ошибкой сервера рыночный ордер не ставится.
             let e = errors::from_code(code, msg, op, &text);

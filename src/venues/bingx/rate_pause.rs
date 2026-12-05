@@ -9,6 +9,7 @@
 //! venue.rate_limit_pause_ms [bingx]. Нет ни того, ни другого — паузы нет (как было), но 429 пишется в журнал Warn, а
 //! в тексте ошибки сказано, что настройка не задана. Во время паузы запрос не уходит: сразу RateLimited с причиной и
 //! остатком; ручная работа ждёт конец паузы (gateway/patience.rs, решение 201) — rest.rs.
+//! Решение 496: к паузам добавлена блокировка эндпоинта до метки ответа 100410 (rate_block.rs) — gate и pause_left_ms.
 //! Кто вызывает: rest.rs (send — перед запросом и после ответа), mod.rs (set_out — канал событий из подписки на рынок).
 //! От чего зависит: ctx.rs, gateway/errors.rs, gateway/events.rs, storage/journal.rs.
 //! Решение 333: уведомление ядру — gateway/core_out_must.rs (полный канал не теряет его молча).
@@ -80,14 +81,20 @@ fn path_left_ms(path: &str) -> i64 {
 /// Что делает: остаток паузы для запроса пути — большая из паузы биржи и паузы эндпоинта, мс (≤ 0 — паузы нет); для
 /// терпения ручной работы (решение 201, gateway/patience.rs). Принимает: путь. Ошибок нет.
 pub fn pause_left_ms(path: &str) -> i64 {
-    venue_left_ms().max(path_left_ms(path))
+    // Решение 496: и блокировка эндпоинта до метки ответа 100410 (rate_block.rs).
+    venue_left_ms()
+        .max(path_left_ms(path))
+        .max(super::rate_block::left_ms(path))
 }
 
 /// Что делает: не пускает запрос во время паузы. Принимает: путь. Возвращает: Ok — можно слать.
 /// Ошибки: RateLimited — какая пауза и сколько ещё ждать.
 pub fn gate(path: &str) -> GatewayResult<()> {
     let venue = venue_left_ms();
-    let text = if venue > 0 {
+    // Решение 496: эндпоинт закрыт биржей до метки ответа 100410 — запрос не отправляется (rate_block.rs).
+    let text = if let Some(blocked) = super::rate_block::gate_text(path) {
+        blocked
+    } else if venue > 0 {
         format!(
             "BingX: пауза всей биржи после HTTP 418 (IP заблокирован за запросы после 429) — ещё {venue} мс запросы не \
              отправляются"

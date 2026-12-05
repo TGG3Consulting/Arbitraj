@@ -31,6 +31,7 @@ pub mod order_rules;
 pub mod order_state;
 pub mod pairs;
 pub mod pairs_watch;
+pub mod rate_block;
 pub mod rate_pause;
 pub mod resolve;
 pub mod rest;

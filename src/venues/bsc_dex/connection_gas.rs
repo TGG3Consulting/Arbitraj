@@ -11,6 +11,8 @@
 //! dex.arb_gas_info, node/arb_min_gas.rs, блок latest): его берёт канал «Секвенсор Arbitrum»; не задана — ошибка части.
 //! Кто вызывает: connection.rs (check).
 //! От чего зависит: send/gas_mode.rs, node/arb_gas.rs, node/arb_min_gas.rs, quote/gas_base.rs, wallet/signer.rs (адрес кошелька пробы), ctx.rs.
+//! Решение 496: при заданном потолке у legacy узел спрашивается — оценка газа отмены и баланс монеты газа кошелька
+//! проверки («хватает на N отмен», cancels_funded).
 //! Решение 496: у legacy — потолок цены отмены send.exit_gas_cap_gwei и ступени лестницы числами (ladder_text).
 //! Настройки: dex.gas_mode, dex.node_interface, dex.arb_gas_info, send.max_fee_margin_pct, send.tip_mode (решение 437) и
 //! настройки режима (send.priority_fee_gwei / send.tip_*) [площадка DEX];
@@ -34,9 +36,10 @@ pub async fn check(ctx: &Ctx) -> Result<String, String> {
     let run = async {
         match gas_mode::read(ctx)? {
             GasMode::Legacy => GatewayResult::Ok(format!(
-                "{}: одна цена gasPrice, legacy-транзакция; {}",
+                "{}: одна цена gasPrice, legacy-транзакция; {}{}",
                 GasMode::Legacy.as_str(),
-                ladder_text(ctx)?
+                ladder_text(ctx)?,
+                cancels_funded(ctx).await
             )),
             mode @ (GasMode::Ethereum | GasMode::OpStack) => {
                 let block: alloy_primitives::U64 =
@@ -126,4 +129,33 @@ fn ladder_text(ctx: &Ctx) -> GatewayResult<String> {
         gwei(Some(l.cap_wei)),
         steps.join(" / ")
     ))
+}
+
+/// Что делает: решение 496 — у «Газ сети» при заданном потолке: монета газа кошелька проверки и на сколько отмен по
+/// потолку её хватает. Лимит газа отмены — оценка узла для перевода 0 себе с запасом send.gas_limit_margin_pct (как
+/// считает отмена, send/cancel.rs); узел спрашивается только при заданном потолке. Принимает: окружение. Возвращает:
+/// строку («; …») или пусто — потолок не задан. Ошибок нет: кошелька, оценки или баланса нет — причина в строке.
+async fn cancels_funded(ctx: &Ctx) -> String {
+    let Ok(Some(l)) = super::send::tx::ladder_cfg(ctx) else {
+        return String::new();
+    };
+    let run = async {
+        let me = signer::address(ctx)?;
+        let none = alloy_primitives::Bytes::new();
+        let gas = super::send::tx::limit(ctx, me, me, &none, alloy_primitives::U256::ZERO).await?;
+        let have = super::wallet::balances::bnb(ctx, me).await?;
+        let one = l.cap_wei.saturating_mul(alloy_primitives::U256::from(gas));
+        GatewayResult::Ok((gas, have, super::num::to_decimal(one, super::num::BNB_DECIMALS)))
+    };
+    let ticker = super::gas_ticker::sent(ctx).unwrap_or_else(|_| "монеты газа".into());
+    match run.await {
+        Ok((gas, have, Some(one))) if !one.is_zero() => format!(
+            "; кошелёк проверки: {} {ticker}, отмена по потолку — до {} {ticker} (лимит газа {gas}), хватает на {} отмен",
+            have.normalize(),
+            one.normalize(),
+            (have / one).floor()
+        ),
+        Ok(_) => "; запас на отмены не посчитан: цена отмены не переводится в монету газа".into(),
+        Err(e) => format!("; запас монеты газа на отмены не посчитан: {}", e.message),
+    }
 }

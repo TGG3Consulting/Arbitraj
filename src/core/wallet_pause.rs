@@ -17,7 +17,7 @@
 //! паузы только в памяти — переносить нечего). Тот же ключ — в «Снять паузу» (экран, Telegram).
 //! Решение 496: второй вид паузы кошелька — «исход транзакции неизвестен» (wallet_outcome.rs, Risk.wallet_outcome):
 //! хранится отдельно, старше сверки; новые сделки кошельком не начинаются, кошелёк не цель перегона (paused_target);
-//! перегон С кошелька эта пауза не запрещает (paused_at смотрит только сверку). «Снять паузу» снимает показанный вид.
+//! перегона С кошелька на этой паузе тоже нет (paused_at — продажа на месте, как при паузе площадки до решения 496). «Снять паузу» снимает показанный вид.
 //! Кто вызывает: risk.rs (can_open), relay.rs, reconcile_wallet.rs, api/core_api.rs (resume_wallet), commands_control.rs
 //! (resume_wallet — кнопка Telegram «Снять паузу кошелька», ManualAction::ResumeWallet).
 //! От чего зависит: engine.rs, risk.rs, dex_account.rs, trade_ops.rs (вид площадки), deal.rs.
@@ -94,7 +94,9 @@ pub fn paused_at(core: &Core, deal: &Deal) -> Option<WalletPause> {
         return None;
     }
     let acc = super::dex_account::of(core, deal).ok().flatten();
-    paused(core, &deal.at, acc.as_ref())
+    // Аудит кода (С4): пауза кошелька «исход неизвестен» запрещает перегон с него так же, как раньше его запрещала
+    // пауза площадки по неясному исходу (защита не уменьшается).
+    paused_target(core, &deal.at, acc.as_ref())
 }
 
 impl Core {

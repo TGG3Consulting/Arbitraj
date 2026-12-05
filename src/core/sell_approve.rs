@@ -146,8 +146,10 @@ pub async fn ahead(core: &Core, d: &Direction, deal: &Deal, plan: &Calc) -> Ahea
         Err(e) => {
             // Решение 496: исход разрешения заранее неизвестен — опрашивать его некому: пауза кошелька «ждём
             // очередь» (снимется событием очереди «свободна»), не площадки.
-            if e.code == ErrorCode::OutcomeUnknown {
-                let acc = super::dex_account::of(core, deal).ok().flatten();
+            // Кошелёк сделки не определён — как до решения 496: только строка хронологии (пауза площадки без опроса
+            // исхода стояла бы до человека — аудит кода, С2).
+            let acc = super::dex_account::of(core, deal).ok().flatten();
+            if e.code == ErrorCode::OutcomeUnknown && acc.is_some() {
                 let who = super::rules_apply::Who {
                     acc: acc.as_ref(),
                     exit: false,

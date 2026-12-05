@@ -294,7 +294,12 @@ pub async fn failed(q: &Quoting, e: &crate::gateway::errors::GatewayError, class
         return;
     }
     // Решение 497 (Q9): только при смене причины для монеты (quote/graph_log.rs).
-    if !super::graph_log::failure_is_new(&q.ctx.venue().0, &classic.asset.ticker, &e.message) {
+    if !super::graph_log::failure_is_new(
+        q.ctx.journal.db().id(),
+        &q.ctx.venue().0,
+        &classic.asset.ticker,
+        &e.message,
+    ) {
         return;
     }
     q.ctx
@@ -319,15 +324,15 @@ pub async fn failed(q: &Quoting, e: &crate::gateway::errors::GatewayError, class
 }
 
 /// Решение 497 (Q9): граф дал маршрут после записанного отказа — одна запись «граф снова даёт маршрут» (Info
-/// dex.router_graph). Общая для merge и route_fit.rs merge. Принимает: расчёт, котировку классики (монета). Ошибок нет.
+/// dex.router_graph_back). Общая для merge и route_fit.rs merge. Принимает: расчёт, котировку классики (монета). Ошибок нет.
 pub async fn back(q: &Quoting, classic: &Quote) {
-    if !super::graph_log::recovered(&q.ctx.venue().0, &classic.asset.ticker) {
+    if !super::graph_log::recovered(q.ctx.journal.db().id(), &q.ctx.venue().0, &classic.asset.ticker) {
         return;
     }
     q.ctx
         .log(
             Level::Info,
-            "dex.router_graph",
+            "dex.router_graph_back",
             format!("граф-роутер снова даёт маршрут: {}", classic.asset.ticker),
             Some(serde_json::json!({ "asset": classic.asset, "side": classic.side })),
         )

@@ -343,6 +343,12 @@ impl Db {
         &self.inner.ledger
     }
 
+    /// Решение 497 (Q9): отличительный номер этой открытой базы (адрес общего содержимого) — память журнала
+    /// адаптера на базу, а не на процесс (тесты с разными базами не делят её). Ошибок нет.
+    pub fn id(&self) -> usize {
+        Arc::as_ptr(&self.inner) as usize
+    }
+
     /// Состояние кошелька DEX (решение 497, W1): свой файл wallet_state.sqlite, запись без ожидания. Ошибок нет.
     pub fn wallet(&self) -> &super::wallet_db::WalletDb {
         &self.inner.wallet

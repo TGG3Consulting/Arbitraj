@@ -22,6 +22,7 @@ fn recorded_router_graph_written_once_per_reason() {
         .iter()
         .filter(|r| {
             failure_is_new(
+                0,
                 &venue(r),
                 r["ticker"].as_str().unwrap_or(""),
                 r["message"].as_str().unwrap(),
@@ -52,7 +53,7 @@ fn recorded_router_graph_written_once_per_reason() {
         first["ticker"].as_str().unwrap_or("").to_string(),
         first["message"].as_str().unwrap(),
     );
-    assert!(recovered(&v, &a));
-    assert!(!recovered(&v, &a));
-    assert!(failure_is_new(&v, &a, m));
+    assert!(recovered(0, &v, &a));
+    assert!(!recovered(0, &v, &a));
+    assert!(failure_is_new(0, &v, &a, m));
 }

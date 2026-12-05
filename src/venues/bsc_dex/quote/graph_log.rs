@@ -1,7 +1,7 @@
 //! Файл: venues/bsc_dex/quote/graph_log.rs
 //! Что делает: решение 497 (Q9) — журнал dex.router_graph без спама: отказ графа пишется только при смене причины
 //! для монеты (ключ — площадка, монета и текст причины без цифр), и одна запись «граф снова даёт маршрут» при первом
-//! успехе после отказа. Факт: crash1 — 127 024 записи Warn за ~1 ч, 62 монеты, 75 разных текстов без чисел
+//! успехе после отказа (вид dex.router_graph_back). Память — на базу журнала адаптера (Db::id). Факт: crash1 — 127 024 записи Warn за ~1 ч, 62 монеты, 75 разных текстов без чисел
 //! (спецификация spec-Q-v12 §2.12). Без таймера и настройки — по событию.
 //! Кто вызывает: quote/graph_route.rs (merge, failed), quote/route_fit.rs (merge).
 //! От чего зависит: ничего (память процесса).
@@ -10,20 +10,20 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-/// Последняя записанная причина отказа графа по (площадка, монета).
-static LAST: LazyLock<Mutex<HashMap<(String, String), String>>> = LazyLock::new(Default::default);
+/// Последняя записанная причина отказа графа по (база журнала — Db::id, площадка, монета).
+static LAST: LazyLock<Mutex<HashMap<(usize, String, String), String>>> = LazyLock::new(Default::default);
 
 /// Текст причины без цифр — числа (объёмы, блоки, адреса) не делают причину новой.
 fn key_text(message: &str) -> String {
     message.chars().filter(|c| !c.is_ascii_digit()).collect()
 }
 
-/// Писать ли отказ графа. Принимает: площадку, монету (тикер), текст ошибки. Возвращает: true — причина для монеты
+/// Писать ли отказ графа. Принимает: номер базы журнала (Db::id), площадку, монету (тикер), текст ошибки. Возвращает: true — причина для монеты
 /// новая (или первая) и запомнена; false — та же, что в прошлой записи. Ошибок нет.
-pub fn failure_is_new(venue: &str, asset: &str, message: &str) -> bool {
+pub fn failure_is_new(db: usize, venue: &str, asset: &str, message: &str) -> bool {
     let text = key_text(message);
     let mut m = LAST.lock().unwrap_or_else(|p| p.into_inner());
-    let k = (venue.to_string(), asset.to_string());
+    let k = (db, venue.to_string(), asset.to_string());
     if m.get(&k) == Some(&text) {
         return false;
     }
@@ -31,11 +31,11 @@ pub fn failure_is_new(venue: &str, asset: &str, message: &str) -> bool {
     true
 }
 
-/// Граф дал маршрут. Принимает: площадку, монету. Возвращает: true — до этого для монеты был записан отказ (нужна
+/// Граф дал маршрут. Принимает: номер базы журнала, площадку, монету. Возвращает: true — до этого для монеты был записан отказ (нужна
 /// одна запись «граф снова даёт маршрут»; память отказа снята). Ошибок нет.
-pub fn recovered(venue: &str, asset: &str) -> bool {
+pub fn recovered(db: usize, venue: &str, asset: &str) -> bool {
     let mut m = LAST.lock().unwrap_or_else(|p| p.into_inner());
-    m.remove(&(venue.to_string(), asset.to_string())).is_some()
+    m.remove(&(db, venue.to_string(), asset.to_string())).is_some()
 }
 
 #[cfg(test)]

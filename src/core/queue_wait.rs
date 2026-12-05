@@ -166,7 +166,7 @@ pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str) {
             None,
         )
         .await;
-        super::manual_outcome::failed(core, &deal, why, "бот ждёт очередь кошелька").await;
+        // Итог кнопки — один, в конце (решение 235): до конца ожидания он не шлётся.
     }
     let since = *deal.queue_wait_since.get_or_insert_with(Instant::now);
     let acc = super::dex_account::of(core, &deal).ok().flatten();
@@ -213,6 +213,26 @@ mod tests {
             buy_on: VenueId("bingx".into()),
             sell_on: VenueId("bsc_dex".into()),
         };
+        // Посылка К6 по записям: остановка очереди (журнал адаптера, id 26406170) раньше первой ошибки QueueHalted
+        // ядра (id 26406171) меньше чем на 2 мс — событие могло не успеть дойти до карты очередей.
+        let halted = include_str!("../../tests/data/bsc_queue_incident_2026-12-04/channels.txt")
+            .lines()
+            .find(|l| l.starts_with("26406170 "))
+            .unwrap();
+        let halted_at = halted.split(' ').nth(1).unwrap();
+        let errors =
+            include_str!("../../tests/data/bsc_queue_incident_2026-12-04/core_op_errors.jsonl");
+        let first: serde_json::Value = errors
+            .lines()
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+            .find(|r| r["id"] == 26406171)
+            .unwrap();
+        assert!(first["message"].as_str().unwrap().contains("QueueHalted"));
+        let error_at = &first["at"].as_str().unwrap()[11..26];
+        assert_eq!(
+            (halted_at, error_at),
+            ("22:40:52.120623", "22:40:52.121973")
+        );
         let mut d = Deal::new(
             "20261204224040657BEAT".into(),
             dir,

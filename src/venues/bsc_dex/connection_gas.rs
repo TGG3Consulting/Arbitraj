@@ -145,7 +145,11 @@ async fn cancels_funded(ctx: &Ctx) -> String {
         let gas = super::send::tx::limit(ctx, me, me, &none, alloy_primitives::U256::ZERO).await?;
         let have = super::wallet::balances::bnb(ctx, me).await?;
         let one = l.cap_wei.saturating_mul(alloy_primitives::U256::from(gas));
-        GatewayResult::Ok((gas, have, super::num::to_decimal(one, super::num::BNB_DECIMALS)))
+        GatewayResult::Ok((
+            gas,
+            have,
+            super::num::to_decimal(one, super::num::BNB_DECIMALS),
+        ))
     };
     let ticker = super::gas_ticker::sent(ctx).unwrap_or_else(|_| "монеты газа".into());
     match run.await {

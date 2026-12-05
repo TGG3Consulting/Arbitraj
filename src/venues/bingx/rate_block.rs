@@ -83,7 +83,9 @@ pub fn gate_text(path: &str) -> Option<String> {
 /// Что делает: сколько ждать до следующего запроса (чистая часть spaced). Принимает: момент прошлого запроса (None —
 /// не было), сейчас, интервал. Возвращает: ожидание (0 — можно сразу). Ошибок нет.
 pub fn gap(last: Option<Instant>, now: Instant, every: Duration) -> Duration {
-    last.map_or(Duration::ZERO, |l| (l + every).saturating_duration_since(now))
+    last.map_or(Duration::ZERO, |l| {
+        (l + every).saturating_duration_since(now)
+    })
 }
 
 /// Что делает: очередь запросов истории выводов — ждёт, пока с прошлого такого запроса (любого вывода) пройдёт
@@ -104,7 +106,8 @@ pub async fn spaced(ctx: &Ctx) {
 mod tests {
     use super::*;
 
-    const RECORDED: &str = include_str!("../../../tests/data/bsc_queue_incident_2026-12-04/bingx_100410.jsonl");
+    const RECORDED: &str =
+        include_str!("../../../tests/data/bsc_queue_incident_2026-12-04/bingx_100410.jsonl");
 
     /// Текст ошибки записи журнала по id.
     fn message(id: u64) -> String {
@@ -138,7 +141,13 @@ mod tests {
         let every = Duration::from_millis(500);
         let t0 = Instant::now();
         assert_eq!(gap(None, t0, every), Duration::ZERO);
-        assert_eq!(gap(Some(t0), t0 + Duration::from_millis(120), every), Duration::from_millis(380));
-        assert_eq!(gap(Some(t0), t0 + Duration::from_millis(700), every), Duration::ZERO);
+        assert_eq!(
+            gap(Some(t0), t0 + Duration::from_millis(120), every),
+            Duration::from_millis(380)
+        );
+        assert_eq!(
+            gap(Some(t0), t0 + Duration::from_millis(700), every),
+            Duration::ZERO
+        );
     }
 }

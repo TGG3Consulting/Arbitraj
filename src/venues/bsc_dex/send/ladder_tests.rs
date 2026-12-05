@@ -204,3 +204,66 @@ fn no_signed_cancel_never_resends() {
         CancelStep::Resend
     );
 }
+
+/// Аудит кода (Б1): решение шага отмены на ВСЕХ записанных цепочках инцидента (журнал send.tx_not_included: nonce
+/// 5473, 5497 — кошелёк BingX, 7851 — MEXC, 5496 — вошла исходная, и остальные). Без потолка от записанной цены
+/// отмены № 1 функция даёт ровно записанные цены отмен № 2 и № 3; следующий шаг — повторная подача той же отмены, а
+/// не остановка очереди «отмен уже 3» (так кончились эти цепочки в записи). Ответов узла и каналов на платную отмену
+/// в записях нет — шаг с потолком на живых ответах не проверяется.
+#[test]
+fn every_recorded_cancel_chain_without_cap() {
+    let (bump, steps, old_cap, floor) = live();
+    let mut chains: std::collections::BTreeMap<(String, String), Vec<U256>> = Default::default();
+    for l in CHANNELS
+        .lines()
+        .filter(|l| l.contains("send.tx_not_included") && l.contains("— отмена "))
+    {
+        let orig = l
+            .split("| ")
+            .nth(1)
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap()
+            .to_string();
+        let tail = l.rsplit_once("(nonce ").unwrap().1;
+        let (nonce, price) = tail.trim_end_matches(" wei)").split_once(", ").unwrap();
+        let price = U256::from_str(price).unwrap();
+        chains
+            .entry((nonce.to_string(), orig))
+            .or_default()
+            .push(price);
+    }
+    for nonce in ["5473", "5497", "7851", "5496"] {
+        assert!(
+            chains.keys().any(|(n, _)| n == nonce),
+            "в записи нет цепочки nonce {nonce}"
+        );
+    }
+    let mut checked = 0;
+    for ((nonce, _), prices) in &chains {
+        let (mut prev, mut last) = (prices[0], Some(prices[0]));
+        for (i, want) in prices.iter().enumerate().skip(1) {
+            let need = need_of(prev, bump, floor).unwrap();
+            let step = cancel_step(None, old_cap, steps, i as u64 + 1, need, last.is_some());
+            assert_eq!(
+                step,
+                CancelStep::New(*want),
+                "nonce {nonce}, отмена № {}",
+                i + 1
+            );
+            (prev, last) = (*want, Some(*want));
+            checked += 1;
+        }
+        let need = need_of(prev, bump, floor).unwrap();
+        let after = cancel_step(None, old_cap, steps, prices.len() as u64 + 1, need, true);
+        if prices.len() as u64 >= steps {
+            assert_eq!(
+                after,
+                CancelStep::Resend,
+                "nonce {nonce}: после лимита — повтор, не остановка"
+            );
+        }
+    }
+    assert!(checked >= 8, "проверено переходов: {checked}");
+}

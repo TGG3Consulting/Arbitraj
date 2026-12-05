@@ -242,7 +242,9 @@ async fn unresolved_bundle_halts_queue() {
 
 /// Решение 496 (wallet/queue_watch.rs): бронь очереди, пережившая свою операцию, объявляется ядру событием ровно один
 /// раз; бронь, снятая самой операцией, событий не даёт. Бронь ставит настоящий код прямого модуля
-/// (exec/solidly_direct.rs dispatch), очередь и SQLite — настоящие; заглушек нет.
+/// (exec/solidly_direct.rs dispatch), очередь и SQLite — настоящие. Записи такого случая в журнале инцидента нет:
+/// «отправка» — подставленные будущие (отказ каналов и вечное ожидание), хеши условные — это тест состояний очереди,
+/// не данных площадки.
 #[tokio::test]
 async fn reservation_outliving_its_operation_is_announced_once() {
     use arb::gateway::core_out_must::MustOut;

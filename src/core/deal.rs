@@ -111,10 +111,6 @@ pub struct Deal {
     /// приходит раньше события очереди) — попытка без отметки queue_last_try уже сделана.
     #[serde(skip)]
     pub queue_not_halted: bool,
-    /// Решение 496 (только память): пакет продажи не вошёл в блок по сроку — следующая сверка остатка строгая
-    /// (remain_fact.rs, remain_apply.rs): без прочитанного баланса и при остатке ниже учёта продажа не повторяется.
-    #[serde(skip)]
-    pub strict_fact: bool,
     /// Решение 268: отметки ветки «цена ордера вне диапазона биржи» по площадкам (RangeMarks). В коробке и None, пока
     /// отметок нет: сделка лежит по значению во всех задачах её пути — поле занимает один указатель (глубина стека).
     /// Читать и ставить — range_market / range_stuck / mark_range_* / clear_range.
@@ -275,7 +271,6 @@ impl Deal {
             queue_wait_since: None,
             queue_last_try: false,
             queue_not_halted: false,
-            strict_fact: false,
             range: None,
             result_usd: None,
             return_cost_usd: None,

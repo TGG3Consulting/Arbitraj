@@ -116,7 +116,13 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
             let o = seq_opts::read(ctx, &s).map_err(nc)?;
             (o.cond, o.submit, Some(o.http_ms))
         }
-        _ => (None, Submit::Raw, None),
+        // Решение 497 (spec-K К-3): таймаут HTTP — channel.http_timeout_ms у ЛЮБОГО канала, если задана; не задана —
+        // общий http.timeout_ms (node/rpc.rs), как раньше.
+        _ => (
+            None,
+            Submit::Raw,
+            st.integer_in("channel.http_timeout_ms", &s).ok(),
+        ),
     };
     // A saved matrix owns this channel's payment policy, including an empty or
     // disabled matrix. A standalone signed EOA transfer cannot be bound to the

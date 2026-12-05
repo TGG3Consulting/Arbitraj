@@ -85,7 +85,14 @@ async fn first_withdraw_waits_with_limit() {
         let o = arb::core::remain_others::on_account(&c, &x, &x.at);
         matches!(first(&c, &mut x, "нет связи".into(), o).await, Waited::Gone)
     });
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    // Ждём, пока ожидание записало сделку (заметка «перед выводом / продажей» в учёте памяти), — по событию, а не по
+    // времени: под нагрузкой CI 200 мс не хватало.
+    while !arb::core::engine::lk(&core.inner.deals)
+        .get(&b.id)
+        .is_some_and(|d| d.timeline.iter().any(|(_, t)| t.contains("перед выводом / продажей")))
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
     let mut taken = b.clone();
     taken.step = Step::TakenOver;
     arb::core::ledger::save(&core, &taken).await;

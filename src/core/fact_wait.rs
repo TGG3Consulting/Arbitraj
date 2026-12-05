@@ -65,9 +65,10 @@ pub async fn first(core: &Core, deal: &mut Deal, err: String, others: Others) ->
             .notify("deal.no_fact", Some(&deal.at.0), &text),
     )
     .await;
-    let mark = lk(&core.inner.deals)
-        .get(&deal.id)
-        .map(|d| (d.step, d.updated_at));
+    // Отметка «что записали мы» — из своей записи, а не из учёта памяти после уведомления: смена человеком между нашей
+    // записью и отметкой иначе становилась бы отметкой, и ожидание её не видело (нестабильный тест
+    // core_credit_review4_t198 first_withdraw_waits_with_limit — ожидание до transfer.max_time_s вместо выхода).
+    let mark = Some((deal.step, deal.updated_at));
     let until = tokio::time::Instant::now() + std::time::Duration::from_secs(max);
     let (mut read, mut others) = (Err(err), others);
     while read.is_err() && tokio::time::Instant::now() < until {

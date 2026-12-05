@@ -112,7 +112,13 @@ impl Fast {
     /// добавляется до подачи), журнал трекера, текущий блок. Возвращает: None — слежение продолжается; Some(причина) —
     /// исход не установлен, очередь останавливается. Ошибок нет: сбои подписи и каналов — в журнал, повтор на
     /// следующем сроке.
-    pub async fn step(&mut self, w: &Watch, ours: &mut Vec<B256>, quiet: &mut Quiet, head: u64) -> Option<String> {
+    pub async fn step(
+        &mut self,
+        w: &Watch,
+        ours: &mut Vec<B256>,
+        quiet: &mut Quiet,
+        head: u64,
+    ) -> Option<String> {
         self.announce(w);
         self.attempt += 1;
         let cfg = &w.cfg;
@@ -140,9 +146,13 @@ impl Fast {
             CancelStep::New(p) => p,
         };
         // К7: ступень → наименьшая цена замены → отказ.
-        let mut tx = cancel::sign(w, TxPrice::Legacy(price), head).await.map(|s| (s, price));
+        let mut tx = cancel::sign(w, TxPrice::Legacy(price), head)
+            .await
+            .map(|s| (s, price));
         if need < price && matches!(&tx, Err(e) if e.code == ErrorCode::InsufficientBalance) {
-            tx = cancel::sign(w, TxPrice::Legacy(need), head).await.map(|s| (s, need));
+            tx = cancel::sign(w, TxPrice::Legacy(need), head)
+                .await
+                .map(|s| (s, need));
         }
         let (tx, price) = match tx {
             Ok(x) => x,
@@ -153,7 +163,10 @@ impl Fast {
                 return Some(format!("нет монеты газа на отмену: {}", e.message));
             }
             Err(e) => {
-                let msg = format!("отмена (nonce {}, {price} wei) не подписана: {}", w.nonce, e.message);
+                let msg = format!(
+                    "отмена (nonce {}, {price} wei) не подписана: {}",
+                    w.nonce, e.message
+                );
                 quiet.warn("cancel", msg).await;
                 return None;
             }
@@ -176,12 +189,16 @@ impl Fast {
                     w.hash, tx.hash, w.nonce
                 );
                 let ms: serde_json::Map<String, serde_json::Value> =
-                    d.ms.iter().map(|(id, ms)| (id.clone(), json!(ms))).collect();
+                    d.ms.iter()
+                        .map(|(id, ms)| (id.clone(), json!(ms)))
+                        .collect();
                 let data = json!({
                     "hash": w.hash, "cancel": tx.hash, "nonce": w.nonce, "step": self.attempt,
                     "price_wei": price.to_string(), "head": head, "resend": false, "channels_ms": ms,
                 });
-                w.ctx.log(Level::Warn, "send.tx_not_included", msg, Some(data)).await;
+                w.ctx
+                    .log(Level::Warn, "send.tx_not_included", msg, Some(data))
+                    .await;
             }
             Err(e) => {
                 // Хеш не записан в SQLite (отмена в каналы не подавалась) — она не «последняя подписанная»: повторно
@@ -189,7 +206,10 @@ impl Fast {
                 if matches!(e.code, ErrorCode::Internal | ErrorCode::OutcomeUnknown) {
                     (self.top, self.last) = before;
                 }
-                let msg = format!("отмена (nonce {}, {price} wei) не ушла: {}", w.nonce, e.message);
+                let msg = format!(
+                    "отмена (nonce {}, {price} wei) не ушла: {}",
+                    w.nonce, e.message
+                );
                 quiet.warn("cancel", msg).await;
             }
         }
@@ -199,12 +219,13 @@ impl Fast {
     /// Повторная подача последней подписанной отмены во все каналы исходной транзакции с новым пределом блока; запись
     /// журнала с ответами каналов — одна на транзакцию. Возвращает: None (слежение продолжается). Ошибок нет.
     async fn resend(&mut self, w: &Watch, quiet: &mut Quiet, head: u64) -> Option<String> {
-        let Some((hash, raw, price)) = self.last.clone() else {
-            return None;
-        };
+        let (hash, raw, price) = self.last.clone()?;
         let lanes = super::resubmit(&w.ctx, &w.ready, &raw, head + w.cfg.bundle_max).await;
         if lanes.iter().all(|(_, _, refused)| refused.is_some()) {
-            let msg = format!("повторная подача отмены {hash} (nonce {}): ни один канал не принял", w.nonce);
+            let msg = format!(
+                "повторная подача отмены {hash} (nonce {}): ни один канал не принял",
+                w.nonce
+            );
             quiet.warn("cancel", msg).await;
         } else {
             quiet.ok("cancel").await;
@@ -224,7 +245,9 @@ impl Fast {
                  раз в send.max_wait_blocks без записей",
                 w.hash, w.nonce
             );
-            w.ctx.log(Level::Warn, "send.tx_not_included", msg, Some(data)).await;
+            w.ctx
+                .log(Level::Warn, "send.tx_not_included", msg, Some(data))
+                .await;
         }
         None
     }

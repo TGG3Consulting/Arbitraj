@@ -47,7 +47,8 @@ pub(super) async fn outcome(
 ) {
     let dex = super::trade_ops::kind(core, venue) == Ok(crate::gateway::contract::VenueKind::Dex);
     if let (true, Some(acc)) = (dex, who.acc) {
-        return super::rules_stop_wallet::outcome(core, op, venue, deal, err, acc, who.polled).await;
+        return super::rules_stop_wallet::outcome(core, op, venue, deal, err, acc, who.polled)
+            .await;
     }
     // Решение 231: есть «чем найти» и заданы сроки — исход выясняет сам бот (outcome_resolve.rs), иначе человек.
     let cfg = super::outcome_resolve::cfg(core, venue);

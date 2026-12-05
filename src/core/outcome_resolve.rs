@@ -216,7 +216,10 @@ where
             format!("кошелька «{}»", p.name),
             crate::notify::acts::resume_wallet(k, &p.name),
         ),
-        None => ("площадки".to_string(), crate::notify::acts::resume_venue(&v.0)),
+        None => (
+            "площадки".to_string(),
+            crate::notify::acts::resume_venue(&v.0),
+        ),
     };
     let text = format!(
         "{op} {key} на {}: исход не выяснен ботом — {why}; нужна ручная проверка",

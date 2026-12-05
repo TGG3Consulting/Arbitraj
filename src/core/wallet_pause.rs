@@ -74,7 +74,11 @@ pub fn paused(core: &Core, dex: &VenueId, acc: Option<&DexAccountId>) -> Option<
 
 /// Решение 496: кошелёк как ЦЕЛЬ перегона — пауза «исход транзакции неизвестен» (wallet_outcome.rs) или пауза
 /// сверки. Принимает: ядро, площадку DEX, счёт (None — не DEX). Возвращает: копию паузы (старший вид). Ошибок нет.
-pub fn paused_target(core: &Core, dex: &VenueId, acc: Option<&DexAccountId>) -> Option<WalletPause> {
+pub fn paused_target(
+    core: &Core,
+    dex: &VenueId,
+    acc: Option<&DexAccountId>,
+) -> Option<WalletPause> {
     let k = key(core, dex, &acc?.0);
     let r = lk(&core.inner.risk);
     r.wallet_outcome

@@ -258,10 +258,11 @@ async fn reservation_outliving_its_operation_is_announced_once() {
     let watch = tokio::spawn(queue_watch::run(p.clone()));
     // 1) Бронь снята самой операцией (каналы подтвердили отказ) — событий нет.
     let slot = p.nonces.acquire(&c).await.unwrap();
-    let rejected: GatewayResult<()> = dispatch(&c, &slot, B256::repeat_byte(0x71), LAST_NONCE, async {
-        Err(c.err(ErrorCode::ChannelRejected, "Каналы подтвердили отказ"))
-    })
-    .await;
+    let rejected: GatewayResult<()> =
+        dispatch(&c, &slot, B256::repeat_byte(0x71), LAST_NONCE, async {
+            Err(c.err(ErrorCode::ChannelRejected, "Каналы подтвердили отказ"))
+        })
+        .await;
     assert!(rejected.is_err());
     drop(slot);
     let quiet = tokio::time::timeout(Duration::from_millis(300), rx.recv()).await;
@@ -281,11 +282,16 @@ async fn reservation_outliving_its_operation_is_announced_once() {
         }
     }
     drop(slot);
-    let ev = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+    let ev = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
     let MarketEvent::WalletQueue(q) = ev else {
         panic!("ожидалось событие очереди кошелька")
     };
-    assert!(matches!(q.state, WalletQueueState::Halted { nonce: Some(LAST_NONCE), hash: Some(h), .. } if h == hash));
+    assert!(
+        matches!(q.state, WalletQueueState::Halted { nonce: Some(LAST_NONCE), hash: Some(h), .. } if h == hash)
+    );
     assert!(!q.overdue);
     let again = tokio::time::timeout(Duration::from_millis(300), rx.recv()).await;
     assert!(again.is_err(), "одна остановка — одно событие");

@@ -507,7 +507,9 @@ async fn halted_or_overdue_wallet_queue_blocks_new_entries() {
     // из журнала инцидента 04.12.2026: первая отмена 22:48:05.8) — новые входы этим кошельком закрыты.
     let busy = WalletQueueState::Busy {
         nonce: 5497,
-        hash: "0x92de6d92692a500d0da35566d5edfb5786ff311b9063f35042565cc0156e45be".parse().unwrap(),
+        hash: "0x92de6d92692a500d0da35566d5edfb5786ff311b9063f35042565cc0156e45be"
+            .parse()
+            .unwrap(),
         since: chrono::Utc::now(),
     };
     let over = MarketEvent::WalletQueue(WalletQueue {
@@ -528,7 +530,8 @@ async fn halted_or_overdue_wallet_queue_blocks_new_entries() {
     core.inner.market.write().unwrap().apply(q(busy));
     assert_eq!(can_open(&core, &dir_of("bingx", "bsc_dex")), Ok(()));
     // Событие без поля overdue (прежний адаптер) читается как «нет».
-    let old: WalletQueue = serde_json::from_value(json!({ "venue": "bsc_dex", "state": "Free" })).unwrap();
+    let old: WalletQueue =
+        serde_json::from_value(json!({ "venue": "bsc_dex", "state": "Free" })).unwrap();
     assert!(!old.overdue);
 }
 
@@ -563,13 +566,27 @@ async fn unknown_outcome_pauses_wallet_not_venue() {
     let next = on_error_as(&core, "Продажа", &v("bsc_dex"), who, Some(&deal), &err, 1).await;
     assert_eq!(next, Next::Stop);
     let r = core.control();
-    assert!(!r.venue_paused.contains_key(&v("bsc_dex")), "площадка не на паузе");
+    assert!(
+        !r.venue_paused.contains_key(&v("bsc_dex")),
+        "площадка не на паузе"
+    );
     let shown = r.wallet_paused.get("w1").expect("пауза кошелька в снимке");
-    assert!(shown.why.contains("исход транзакции неизвестен"), "{}", shown.why);
+    assert!(
+        shown.why.contains("исход транзакции неизвестен"),
+        "{}",
+        shown.why
+    );
     let why = can_open(&core, &dir_of("bingx", "bsc_dex")).unwrap_err();
     assert!(why.contains("исход транзакции неизвестен"), "{why}");
-    assert!(can_open(&core, &dir_of("bsc_dex", "bingx")).is_err(), "DEX → биржа тем же кошельком");
-    assert_eq!(can_open(&core, &dir_of("mexc", "bsc_dex")), Ok(()), "другой кошелёк торгует");
+    assert!(
+        can_open(&core, &dir_of("bsc_dex", "bingx")).is_err(),
+        "DEX → биржа тем же кошельком"
+    );
+    assert_eq!(
+        can_open(&core, &dir_of("mexc", "bsc_dex")),
+        Ok(()),
+        "другой кошелёк торгует"
+    );
     // Пауза сверки того же кошелька — отдельная запись.
     core.inner.risk.lock().unwrap().wallet_paused.insert(
         "w1".into(),
@@ -586,7 +603,11 @@ async fn unknown_outcome_pauses_wallet_not_venue() {
         assert!(r.wallet_outcome.is_empty(), "«исход неизвестен» снят");
         assert!(r.wallet_paused.contains_key("w1"), "сверка осталась");
     }
-    assert!(can_open(&core, &dir_of("bingx", "bsc_dex")).unwrap_err().contains("сверка"));
+    assert!(
+        can_open(&core, &dir_of("bingx", "bsc_dex"))
+            .unwrap_err()
+            .contains("сверка")
+    );
     assert!(core.resume_wallet("w1").await);
     assert_eq!(can_open(&core, &dir_of("bingx", "bsc_dex")), Ok(()));
 }
@@ -626,9 +647,21 @@ async fn unpolled_unknown_outcome_waits_for_queue_free() {
         .write()
         .unwrap()
         .apply(MarketEvent::WalletQueue(queue(halted.clone())));
-    on_error_as(&core, "Разрешение заранее", &v("bsc_dex"), who, Some(&deal), &err, 1).await;
+    on_error_as(
+        &core,
+        "Разрешение заранее",
+        &v("bsc_dex"),
+        who,
+        Some(&deal),
+        &err,
+        1,
+    )
+    .await;
     assert!(core.inner.risk.lock().unwrap().wallet_outcome["w1"].await_queue);
-    assert!(can_open(&core, &dir_of("mexc", "bsc_dex")).is_ok(), "другой кошелёк торгует");
+    assert!(
+        can_open(&core, &dir_of("mexc", "bsc_dex")).is_ok(),
+        "другой кошелёк торгует"
+    );
     // Очередь освободилась (адаптер установил судьбу nonce или человек снял очередь) — пауза снята.
     core.inner
         .market
@@ -638,7 +671,16 @@ async fn unpolled_unknown_outcome_waits_for_queue_free() {
     arb::core::queue_notify::wallet_queue(&core, queue(WalletQueueState::Free), Some(halted)).await;
     assert!(core.inner.risk.lock().unwrap().wallet_outcome.is_empty());
     // Событие «свободна» прошло раньше ошибки: пауза «ждём очередь» не ставится.
-    on_error_as(&core, "Разрешение заранее", &v("bsc_dex"), who, Some(&deal), &err, 1).await;
+    on_error_as(
+        &core,
+        "Разрешение заранее",
+        &v("bsc_dex"),
+        who,
+        Some(&deal),
+        &err,
+        1,
+    )
+    .await;
     assert!(core.inner.risk.lock().unwrap().wallet_outcome.is_empty());
 }
 
@@ -692,7 +734,10 @@ async fn sale_waits_for_halted_queue_by_event() {
         })
     };
     let since = std::time::Instant::now();
-    assert_eq!(wait_free(&core, &dex, Some(&w1), since).await, Waited::NotSet);
+    assert_eq!(
+        wait_free(&core, &dex, Some(&w1), since).await,
+        Waited::NotSet
+    );
     let scope = Scope::Venue("bsc_dex".into());
     core.inner
         .deps
@@ -700,7 +745,10 @@ async fn sale_waits_for_halted_queue_by_event() {
         .set("send.queue_max_wait_s", scope, Some(json!(120)), "тест")
         .await
         .unwrap();
-    assert_eq!(wait_free(&core, &dex, Some(&w1), since).await, Waited::NotHalted);
+    assert_eq!(
+        wait_free(&core, &dex, Some(&w1), since).await,
+        Waited::NotHalted
+    );
     let halted = WalletQueueState::Halted {
         reason: "исход транзакции 0xa103fc1ffdf2738599c551e99c027a0037b39955e87800803cb494e5042cfe6f неизвестен: \
                  отмен уже 3 (send.cancel_max_attempts), nonce 5473 не занят"

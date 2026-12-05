@@ -44,12 +44,22 @@ pub enum Waited {
 
 /// Что делает: ждёт, пока очередь кошелька перестанет быть остановленной. Принимает: ядро, площадку DEX, кошелёк
 /// (None — без счёта), начало цепочки ожидания (от него считается предел). Возвращает: Waited. Ошибок нет.
-pub async fn wait_free(core: &Core, venue: &VenueId, acc: Option<&DexAccountId>, since: Instant) -> Waited {
+pub async fn wait_free(
+    core: &Core,
+    venue: &VenueId,
+    acc: Option<&DexAccountId>,
+    since: Instant,
+) -> Waited {
     let at = At {
         venue: Some(&venue.0),
         coin: None,
     };
-    let Ok(max_s) = core.inner.deps.settings.integer("send.queue_max_wait_s", at) else {
+    let Ok(max_s) = core
+        .inner
+        .deps
+        .settings
+        .integer("send.queue_max_wait_s", at)
+    else {
         return Waited::NotSet;
     };
     let max = Duration::from_secs(max_s);
@@ -60,9 +70,16 @@ pub async fn wait_free(core: &Core, venue: &VenueId, acc: Option<&DexAccountId>,
         let wake = core.inner.queue_wake.notified();
         tokio::pin!(wake);
         wake.as_mut().enable();
-        let halted = matches!(rd(&core.inner.market).queues.get(&key), Some(WalletQueueState::Halted { .. }));
+        let halted = matches!(
+            rd(&core.inner.market).queues.get(&key),
+            Some(WalletQueueState::Halted { .. })
+        );
         if !halted {
-            return if seen { Waited::Free } else { Waited::NotHalted };
+            return if seen {
+                Waited::Free
+            } else {
+                Waited::NotHalted
+            };
         }
         seen = true;
         let Some(left) = max.checked_sub(since.elapsed()).filter(|d| !d.is_zero()) else {
@@ -130,7 +147,9 @@ pub fn mark(deal: &mut Deal, w: Waited) -> bool {
 /// stuck.unsent_retries_max не растёт. Принимает: ядро, сделку, ошибку, причину продажи. Ошибок нет.
 pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str) {
     if deal.queue_last_try {
-        let off = "очередь кошелька остановлена дольше send.queue_max_wait_s — бот ждал и не дождался".to_string();
+        let off =
+            "очередь кошелька остановлена дольше send.queue_max_wait_s — бот ждал и не дождался"
+                .to_string();
         return give_up(core, deal, e, why, off).await;
     }
     if deal.queue_wait_since.is_none() {
@@ -139,15 +158,22 @@ pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str) {
         super::ledger::save(core, &deal).await;
         let line = format!("{}: {text}", deal.id);
         let deps = &core.inner.deps;
-        deps.log(Level::Warn, "core.sell_queue_wait", Some(&deal.at.0), line, None)
-            .await;
+        deps.log(
+            Level::Warn,
+            "core.sell_queue_wait",
+            Some(&deal.at.0),
+            line,
+            None,
+        )
+        .await;
         super::manual_outcome::failed(core, &deal, why, "бот ждёт очередь кошелька").await;
     }
     let since = *deal.queue_wait_since.get_or_insert_with(Instant::now);
     let acc = super::dex_account::of(core, &deal).ok().flatten();
     let waited = wait_free(core, &deal.at, acc.as_ref(), since).await;
     if !mark(&mut deal, waited) {
-        let off = "ожидание очереди кошелька не настроено: не задана send.queue_max_wait_s".to_string();
+        let off =
+            "ожидание очереди кошелька не настроено: не задана send.queue_max_wait_s".to_string();
         return give_up(core, deal, e, why, off).await;
     }
     if why == super::sell::BUTTON {
@@ -187,7 +213,12 @@ mod tests {
             buy_on: VenueId("bingx".into()),
             sell_on: VenueId("bsc_dex".into()),
         };
-        let mut d = Deal::new("20261204224040657BEAT".into(), dir, serde_json::Value::Null, Default::default());
+        let mut d = Deal::new(
+            "20261204224040657BEAT".into(),
+            dir,
+            serde_json::Value::Null,
+            Default::default(),
+        );
         assert!(mark(&mut d, Waited::NotHalted));
         assert!(!d.queue_last_try && d.queue_not_halted);
         assert!(mark(&mut d, Waited::NotHalted));

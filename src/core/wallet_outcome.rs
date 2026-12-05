@@ -157,7 +157,16 @@ mod tests {
         assert!(resolving(&r, key));
         assert!(resolved(&mut r, "другой ключ").is_none());
         let (wallet, _, lift) = resolved(&mut r, key).unwrap();
-        assert_eq!((wallet.as_str(), lift), ("w1", Lift::Kept { left: 0, manual: true }));
+        assert_eq!(
+            (wallet.as_str(), lift),
+            (
+                "w1",
+                Lift::Kept {
+                    left: 0,
+                    manual: true
+                }
+            )
+        );
         assert!(r.wallet_outcome.contains_key("w1"));
         assert_eq!(queue_free(&mut r, "w1"), Some(pause()));
         assert!(r.wallet_outcome.is_empty());

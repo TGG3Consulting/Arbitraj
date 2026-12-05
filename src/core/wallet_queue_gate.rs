@@ -46,7 +46,9 @@ pub fn halted_for(core: &Core, d: &Direction, wallet: Option<&DexAccountId>) -> 
         || "без счёта".to_string(),
         |w| {
             let accounts = core.inner.deps.settings.accounts();
-            accounts.wallet(&w.0).map_or_else(|| w.0.clone(), |x| x.name)
+            accounts
+                .wallet(&w.0)
+                .map_or_else(|| w.0.clone(), |x| x.name)
         },
     );
     Some(format!(

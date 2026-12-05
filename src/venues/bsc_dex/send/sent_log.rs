@@ -38,7 +38,11 @@ pub struct Sent<'a> {
 
 /// Время ответа каналов: {канал: мс}. Ошибок нет.
 fn channels_ms(d: &Dispatched) -> Value {
-    Value::Object(d.ms.iter().map(|(id, ms)| (id.clone(), json!(ms))).collect())
+    Value::Object(
+        d.ms.iter()
+            .map(|(id, ms)| (id.clone(), json!(ms)))
+            .collect(),
+    )
 }
 
 /// Первые 4 байта данных вызова («0x…»); данных меньше — как есть. Ошибок нет.
@@ -121,7 +125,9 @@ pub async fn done(ctx: &Ctx, hash: B256, nonce: u64, t: &Tracked, f: Option<&Fol
         "cancel_gas_bnb": cancel.and_then(|r| r.gas_bnb()).map(|g| g.to_string()),
     });
     let msg = match (by, block) {
-        (Some(by), Some(b)) => format!("{hash}: nonce {nonce} занят в блоке {b} транзакцией {by} — {outcome}"),
+        (Some(by), Some(b)) => {
+            format!("{hash}: nonce {nonce} занят в блоке {b} транзакцией {by} — {outcome}")
+        }
         _ => format!("{hash}: nonce {nonce} — {outcome}"),
     };
     ctx.log(Level::Info, "send.final", msg, Some(data)).await;

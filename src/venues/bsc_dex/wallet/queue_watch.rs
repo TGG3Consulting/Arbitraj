@@ -38,7 +38,9 @@ pub async fn run(p: Parts) {
         }
         let guard = p.nonces.queue_ref().locked().await;
         let st = p.nonces.state();
-        if matches!(st, WalletQueueState::Halted { .. }) && p.nonces.announced().as_ref() != Some(&st) {
+        if matches!(st, WalletQueueState::Halted { .. })
+            && p.nonces.announced().as_ref() != Some(&st)
+        {
             announce(&p, st).await;
         }
         drop(guard);
@@ -55,9 +57,19 @@ fn pending(p: &Parts) -> bool {
 /// Ошибок нет.
 async fn announce(p: &Parts, st: WalletQueueState) {
     p.nonces.announce(&st);
-    if let WalletQueueState::Halted { reason, nonce, hash, .. } = &st {
-        let text = format!("Бронь очереди кошелька пережила свою операцию — очередь остановлена: {reason}");
-        p.ctx.log(Level::Error, "send.queue_halted", text, None).await;
+    if let WalletQueueState::Halted {
+        reason,
+        nonce,
+        hash,
+        ..
+    } = &st
+    {
+        let text = format!(
+            "Бронь очереди кошелька пережила свою операцию — очередь остановлена: {reason}"
+        );
+        p.ctx
+            .log(Level::Error, "send.queue_halted", text, None)
+            .await;
         if let (Some(n), Some(h)) = (nonce, hash) {
             auto_release::resume(
                 auto_release::Watch {

@@ -44,7 +44,8 @@ pub enum CancelStep {
 fn ratio(bump_pct: Decimal) -> Option<(U256, U256)> {
     let d = Decimal::ONE_HUNDRED.checked_add(bump_pct)?;
     let m = u128::try_from(d.mantissa()).ok().filter(|m| *m > 0)?;
-    let den = U256::from(100u8).checked_mul(U256::from(10u8).checked_pow(U256::from(d.scale()))?)?;
+    let den =
+        U256::from(100u8).checked_mul(U256::from(10u8).checked_pow(U256::from(d.scale()))?)?;
     Some((U256::from(m), den))
 }
 

@@ -154,7 +154,8 @@ pub async fn ahead(core: &Core, d: &Direction, deal: &Deal, plan: &Calc) -> Ahea
                     polled: false,
                 };
                 let op = "Разрешение заранее";
-                super::rules_apply::on_error_as(core, op, &d.sell_on, who, Some(&deal.id), &e, 1).await;
+                super::rules_apply::on_error_as(core, op, &d.sell_on, who, Some(&deal.id), &e, 1)
+                    .await;
             }
             // Решение 496: газ отмены, занявшей nonce разрешения, — тоже в затраты сделки (с потолком цены отмены он
             // перестал быть ничтожным).
@@ -167,11 +168,11 @@ pub async fn ahead(core: &Core, d: &Direction, deal: &Deal, plan: &Calc) -> Ahea
                 bnb,
             }));
             Ahead {
-            gas,
-            note: Some(format!(
-                "approve заранее не прошёл: {} — продажа сделает его перед обменом, как раньше (решение 476)",
-                e.message
-            )),
+                gas,
+                note: Some(format!(
+                    "approve заранее не прошёл: {} — продажа сделает его перед обменом, как раньше (решение 476)",
+                    e.message
+                )),
             }
         }
     }

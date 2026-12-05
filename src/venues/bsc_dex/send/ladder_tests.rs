@@ -13,9 +13,12 @@ use std::str::FromStr;
 
 use super::*;
 
-const TABLE: &str = include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/f5_ladder.out.txt");
-const SETTINGS: &str = include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/send_settings.json");
-const CHANNELS: &str = include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/channels.txt");
+const TABLE: &str =
+    include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/f5_ladder.out.txt");
+const SETTINGS: &str =
+    include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/send_settings.json");
+const CHANNELS: &str =
+    include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/channels.txt");
 const TXS: &str = include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/txs.jsonl");
 
 /// Живые настройки инцидента: (надбавка %, число отмен, send.cancel_max_gas_gwei в wei, минимум каналов BSC в wei).
@@ -30,7 +33,9 @@ fn live() -> (Decimal, u64, U256, U256) {
     };
     let floor = rows
         .iter()
-        .filter(|r| r["name"] == "channel.min_gas_price_gwei" && r["scope"] != "channel:base_public")
+        .filter(|r| {
+            r["name"] == "channel.min_gas_price_gwei" && r["scope"] != "channel:base_public"
+        })
         .map(|r| wei(r["value"].as_str().unwrap().trim_matches('"')))
         .max()
         .unwrap();
@@ -45,17 +50,30 @@ fn live() -> (Decimal, u64, U256, U256) {
 /// gwei (текст) → wei.
 fn wei(gwei: &str) -> U256 {
     let d = Decimal::from_str(gwei.trim()).unwrap() * Decimal::from(1_000_000_000u64);
-    U256::from(u128::try_from(d.normalize().mantissa()).unwrap() / 10u128.pow(d.normalize().scale()))
+    U256::from(
+        u128::try_from(d.normalize().mantissa()).unwrap() / 10u128.pow(d.normalize().scale()),
+    )
 }
 
 /// wei → gwei текстом, как печатает скрипт аудита (до 9 знаков, без хвостовых нулей).
 fn gwei(v: U256) -> String {
-    let s = format!("{:.9}", Decimal::from(u128::try_from(v).unwrap()) / Decimal::from(1_000_000_000u64));
+    let s = format!(
+        "{:.9}",
+        Decimal::from(u128::try_from(v).unwrap()) / Decimal::from(1_000_000_000u64)
+    );
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// Цепочка отмен: исходная цена → n решений, текстом, как в таблице аудита («повтор X» — повторная подача).
-fn chain(l: Option<&Ladder>, old_cap: U256, steps: u64, bump: Decimal, floor: U256, orig: U256, n: u64) -> Vec<String> {
+fn chain(
+    l: Option<&Ladder>,
+    old_cap: U256,
+    steps: u64,
+    bump: Decimal,
+    floor: U256,
+    orig: U256,
+    n: u64,
+) -> Vec<String> {
     let (mut prev, mut last) = (orig, None);
     let mut out = vec![];
     for i in 1..=n {
@@ -86,8 +104,14 @@ fn audit_table_section_3_line_by_line() {
     for line in part.lines().map(str::trim) {
         if let Some(rest) = line.strip_prefix("потолок ") {
             let (cap, list) = rest.split_once(": ступени ").unwrap();
-            let l = Ladder { cap_wei: wei(cap), bump_pct: bump, steps };
-            let got: Vec<String> = (1..=steps).map(|i| gwei(ladder_step(&l, i).unwrap())).collect();
+            let l = Ladder {
+                cap_wei: wei(cap),
+                bump_pct: bump,
+                steps,
+            };
+            let got: Vec<String> = (1..=steps)
+                .map(|i| gwei(ladder_step(&l, i).unwrap()))
+                .collect();
             assert_eq!(got.join(" / "), list, "ступени потолка {cap}");
             ladder = Some(l);
             caps += 1;
@@ -106,7 +130,11 @@ fn audit_table_section_3_line_by_line() {
 #[test]
 fn exit_price_stops_below_top_step() {
     let (bump, steps, _, floor) = live();
-    let l = Ladder { cap_wei: wei("15"), bump_pct: bump, steps };
+    let l = Ladder {
+        cap_wei: wei("15"),
+        bump_pct: bump,
+        steps,
+    };
     let now = floor;
     assert_eq!(exit_price(&l, 0, now, floor), now);
     assert_eq!(gwei(exit_price(&l, 1, now, floor)), "11.957908162");
@@ -131,7 +159,11 @@ fn recorded_nonce_5496_prices_without_cap() {
         .lines()
         .filter(|l| l.contains("send.tx_not_included") && l.contains("(nonce 5496, "))
         .map(|l| {
-            let w = l.rsplit_once("(nonce 5496, ").unwrap().1.trim_end_matches(" wei)");
+            let w = l
+                .rsplit_once("(nonce 5496, ")
+                .unwrap()
+                .1
+                .trim_end_matches(" wei)");
             gwei(U256::from_str(w).unwrap())
         })
         .collect();
@@ -153,9 +185,22 @@ fn without_cap_stops_at_old_limit() {
 #[test]
 fn no_signed_cancel_never_resends() {
     let (bump, steps, old_cap, floor) = live();
-    let l = Ladder { cap_wei: wei("15"), bump_pct: bump, steps };
+    let l = Ladder {
+        cap_wei: wei("15"),
+        bump_pct: bump,
+        steps,
+    };
     let need = need_of(floor, bump, floor).unwrap();
-    assert_eq!(cancel_step(Some(&l), old_cap, steps, steps + 1, need, false), CancelStep::New(wei("15")));
-    assert_eq!(cancel_step(None, old_cap, steps, steps + 1, need, false), CancelStep::New(need));
-    assert_eq!(cancel_step(None, old_cap, steps, steps + 1, need, true), CancelStep::Resend);
+    assert_eq!(
+        cancel_step(Some(&l), old_cap, steps, steps + 1, need, false),
+        CancelStep::New(wei("15"))
+    );
+    assert_eq!(
+        cancel_step(None, old_cap, steps, steps + 1, need, false),
+        CancelStep::New(need)
+    );
+    assert_eq!(
+        cancel_step(None, old_cap, steps, steps + 1, need, true),
+        CancelStep::Resend
+    );
 }

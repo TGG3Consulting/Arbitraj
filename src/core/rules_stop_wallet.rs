@@ -23,7 +23,10 @@ use super::wallet_pause::{self, WalletPause};
 /// Свободна ли очередь кошелька по карте очередей ядра (нет записи — не «свободна»). Ошибок нет.
 fn queue_is_free(core: &Core, venue: &VenueId, acc: &DexAccountId) -> bool {
     let m = rd(&core.inner.market);
-    matches!(m.queues.get(&(venue.clone(), Some(acc.clone()))), Some(WalletQueueState::Free))
+    matches!(
+        m.queues.get(&(venue.clone(), Some(acc.clone()))),
+        Some(WalletQueueState::Free)
+    )
 }
 
 /// Что делает: пауза кошелька «исход неизвестен» и уведомления (если пауза новая). Принимает: ядро, операцию,
@@ -51,7 +54,9 @@ pub(super) async fn outcome(
         _ => format!("{op}: исход транзакции неизвестен — нужна ручная проверка"),
     };
     let accounts = core.inner.deps.settings.accounts();
-    let name = accounts.wallet(&acc.0).map_or_else(|| acc.0.clone(), |w| w.name);
+    let name = accounts
+        .wallet(&acc.0)
+        .map_or_else(|| acc.0.clone(), |w| w.name);
     let wkey = wallet_pause::key(core, venue, &acc.0);
     let pause = WalletPause {
         name: name.clone(),
@@ -93,7 +98,10 @@ pub(super) async fn outcome(
         ),
     };
     let tg = super::rules_apply::tg_error("send.outcome_unknown", op, venue, deal, err)
-        .line(format!("Кошелёк «{name}» ({}) на паузе: исход транзакции неизвестен", venue.0))
+        .line(format!(
+            "Кошелёк «{name}» ({}) на паузе: исход транзакции неизвестен",
+            venue.0
+        ))
         .todo(todo)
         .render();
     let acts = || vec![crate::notify::acts::resume_wallet(&wkey, &name)];
@@ -104,5 +112,6 @@ pub(super) async fn outcome(
         .line("Остальные кошельки и биржи торгуют")
         .todo("разобраться с причиной или дождаться снятия; «Снять паузу» кошелька — на экране «Управление»")
         .render();
-    deps.notify_acts("risk.stop", Some(&venue.0), &stop, acts()).await;
+    deps.notify_acts("risk.stop", Some(&venue.0), &stop, acts())
+        .await;
 }

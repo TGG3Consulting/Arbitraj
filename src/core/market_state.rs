@@ -227,7 +227,8 @@ impl MarketState {
             MarketEvent::WalletQueue(q) => {
                 let key = (q.venue.clone(), q.account.clone());
                 // Решение 496: флаг «занята сверх срока» — только из последнего события очереди этого кошелька.
-                if q.overdue && matches!(q.state, crate::core::types::WalletQueueState::Busy { .. }) {
+                if q.overdue && matches!(q.state, crate::core::types::WalletQueueState::Busy { .. })
+                {
                     self.overdue.insert(key.clone());
                 } else {
                     self.overdue.remove(&key);

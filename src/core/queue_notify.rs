@@ -25,13 +25,24 @@ pub async fn wallet_queue(
     // (операция без опроса: судьбу nonce установил адаптер или очередь снял человек).
     if let (S::Free, Some(a)) = (&q.state, &q.account) {
         let key = super::wallet_pause::key(core, &q.venue, &a.0);
-        let lifted = super::wallet_outcome::queue_free(&mut super::engine::lk(&core.inner.risk), &key);
+        let lifted =
+            super::wallet_outcome::queue_free(&mut super::engine::lk(&core.inner.risk), &key);
         if let Some(p) = lifted {
             super::risk::publish(core);
-            let text = format!("Пауза {} снята: очередь свободна (была: {})", p.who(), p.why);
+            let text = format!(
+                "Пауза {} снята: очередь свободна (была: {})",
+                p.who(),
+                p.why
+            );
             let deps = &core.inner.deps;
-            deps.log(crate::storage::journal::Level::Info, "core.control", Some(&q.venue.0), &text, None)
-                .await;
+            deps.log(
+                crate::storage::journal::Level::Info,
+                "core.control",
+                Some(&q.venue.0),
+                &text,
+                None,
+            )
+            .await;
         }
     }
     let was_halted = matches!(prev, Some(S::Halted { .. }));

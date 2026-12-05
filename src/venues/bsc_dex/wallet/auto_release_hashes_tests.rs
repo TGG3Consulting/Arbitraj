@@ -10,12 +10,15 @@ use std::str::FromStr;
 
 use super::*;
 
-const CHANNELS: &str = include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/channels.txt");
+const CHANNELS: &str =
+    include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/channels.txt");
 const TXS: &str = include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/txs.jsonl");
 
 /// Хеш по началу (как в записях разбора).
 fn full(prefix: &str) -> B256 {
-    let rows = TXS.lines().map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap());
+    let rows = TXS
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap());
     let hit = rows
         .filter_map(|r| r["hash"].as_str().map(str::to_string))
         .find(|h| h.starts_with(prefix))
@@ -28,9 +31,19 @@ fn cancels(orig: B256, nonce: u64) -> Vec<B256> {
     let tag = format!("(nonce {nonce}, ");
     CHANNELS
         .lines()
-        .filter(|l| l.contains("send.tx_not_included") && l.contains(&format!("{orig:#x}")) && l.contains(&tag))
+        .filter(|l| {
+            l.contains("send.tx_not_included")
+                && l.contains(&format!("{orig:#x}"))
+                && l.contains(&tag)
+        })
         .map(|l| {
-            let h = l.split("отмена ").nth(1).unwrap().split(' ').next().unwrap();
+            let h = l
+                .split("отмена ")
+                .nth(1)
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap();
             B256::from_str(h).unwrap()
         })
         .collect()
@@ -42,7 +55,10 @@ fn found(hashes: &[B256]) -> Vec<(B256, Mined)> {
     for l in TXS.lines() {
         let r: serde_json::Value = serde_json::from_str(l).unwrap();
         let h = B256::from_str(r["hash"].as_str().unwrap()).unwrap();
-        let (Some(from), Some(block)) = (r["tx"]["from"].as_str(), r["квитанция"]["blockNumber"].as_u64()) else {
+        let (Some(from), Some(block)) = (
+            r["tx"]["from"].as_str(),
+            r["квитанция"]["blockNumber"].as_u64(),
+        ) else {
             continue;
         };
         if hashes.contains(&h) {
@@ -75,15 +91,38 @@ fn nonce_5473_released_by_third_cancel() {
     let list = cancels(orig, 5473);
     assert_eq!(list.len(), 3);
     let from = wallet("0x857881d9");
-    let all = merged(orig, Cancels::of(Some(Cancels { nonce: 5473, hash: orig, cancels: list.clone() }), 5473, orig), vec![]);
+    let all = merged(
+        orig,
+        Cancels::of(
+            Some(Cancels {
+                nonce: 5473,
+                hash: orig,
+                cancels: list.clone(),
+            }),
+            5473,
+            orig,
+        ),
+        vec![],
+    );
     assert_eq!(all.len(), 4);
-    assert_eq!(decide(from, &found(&all)), Decision::Ours(full("0x857881d9"), 137_460_756));
+    assert_eq!(
+        decide(from, &found(&all)),
+        Decision::Ours(full("0x857881d9"), 137_460_756)
+    );
     let alone = merged(orig, Cancels::of(None, 5473, orig), vec![]);
     assert_eq!(decide(from, &found(&alone)), Decision::Absent);
     // Строка другого nonce или другой исходной транзакции не используется.
-    let stale = Some(Cancels { nonce: 5472, hash: orig, cancels: list.clone() });
+    let stale = Some(Cancels {
+        nonce: 5472,
+        hash: orig,
+        cancels: list.clone(),
+    });
     assert!(Cancels::of(stale, 5473, orig).is_empty());
-    let other = Some(Cancels { nonce: 5473, hash: full("0x70450e5d"), cancels: list });
+    let other = Some(Cancels {
+        nonce: 5473,
+        hash: full("0x70450e5d"),
+        cancels: list,
+    });
     assert!(Cancels::of(other, 5473, orig).is_empty());
 }
 
@@ -96,7 +135,10 @@ fn nonce_7851_released_by_first_cancel() {
     assert_eq!(list.len(), 3);
     let from = wallet("0x75169bb7");
     let all = merged(orig, vec![], list);
-    assert_eq!(decide(from, &found(&all)), Decision::Ours(full("0x75169bb7"), 137_461_665));
+    assert_eq!(
+        decide(from, &found(&all)),
+        Decision::Ours(full("0x75169bb7"), 137_461_665)
+    );
     // Квитанция есть, но отправитель не наш кошелёк — снимает человек.
     assert_eq!(decide(Address::ZERO, &found(&all)), Decision::Foreign(0));
 }

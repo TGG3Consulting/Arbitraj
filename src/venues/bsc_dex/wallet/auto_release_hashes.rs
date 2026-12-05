@@ -60,9 +60,18 @@ pub(super) fn decide(from: Address, found: &[(B256, Mined)]) -> Decision {
 /// Что делает: все наши хеши nonce — исходная, отмены из строки SQLite этого nonce и хеша, отмены из памяти трекера
 /// (без повторов, исходная первой). Принимает: окружение кошелька, nonce и хеш удержанной транзакции, журнал отмен в
 /// памяти (None — после перезапуска). Ошибок нет: строка не прочитана — только то, что есть.
-pub(super) async fn hashes(ctx: &Ctx, nonce: u64, hash: B256, mem: Option<&CancelLog>) -> Vec<B256> {
+pub(super) async fn hashes(
+    ctx: &Ctx,
+    nonce: u64,
+    hash: B256,
+    mem: Option<&CancelLog>,
+) -> Vec<B256> {
     let row = queue_store::cancels_load(ctx).await.ok().flatten();
-    merged(hash, Cancels::of(row, nonce, hash), mem.map(cancels_of).unwrap_or_default())
+    merged(
+        hash,
+        Cancels::of(row, nonce, hash),
+        mem.map(cancels_of).unwrap_or_default(),
+    )
 }
 
 /// Исходная и отмены одним списком без повторов. Ошибок нет.

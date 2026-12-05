@@ -110,7 +110,13 @@ fn recorded_cancels(orig: &str, nonce: u64) -> (B256, Vec<B256>) {
     for l in lines {
         let tx = l.split("| ").nth(1).unwrap().split(' ').next().unwrap();
         full = Some(tx.parse::<B256>().unwrap());
-        let h = l.split("отмена ").nth(1).unwrap().split(' ').next().unwrap();
+        let h = l
+            .split("отмена ")
+            .nth(1)
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap();
         out.push(h.parse::<B256>().unwrap());
     }
     (full.unwrap(), out)
@@ -140,19 +146,31 @@ async fn cancel_hashes_survive_restart_and_bind_to_nonce() {
         queue_store::cancels_add(&c, 5473, a, *h).await.unwrap();
     }
     // Повторная запись того же хеша строку не меняет.
-    queue_store::cancels_add(&c, 5473, a, a_cancels[0]).await.unwrap();
+    queue_store::cancels_add(&c, 5473, a, a_cancels[0])
+        .await
+        .unwrap();
     // «Перезапуск»: новое окружение на той же базе.
     let c2 = ctx(&d).await;
     let row = queue_store::cancels_load(&c2).await.unwrap();
     assert_eq!(Cancels::of(row.clone(), 5473, a), a_cancels);
-    assert!(Cancels::of(row, 5474, a).is_empty(), "строка прошлого nonce не используется");
+    assert!(
+        Cancels::of(row, 5474, a).is_empty(),
+        "строка прошлого nonce не используется"
+    );
     // Состояние очереди читается как раньше: «ждёт итога» после перезапуска — остановлена с тем же nonce и хешем.
     let q = Nonces::default();
     q.restore(&c2).await;
-    assert!(matches!(q.state(), WalletQueueState::Halted { nonce: Some(5473), hash: Some(h), .. } if h == a));
+    assert!(
+        matches!(q.state(), WalletQueueState::Halted { nonce: Some(5473), hash: Some(h), .. } if h == a)
+    );
     // Отмена другой транзакции (nonce 7851) — строка начинается заново.
     let (b, b_cancels) = recorded_cancels("0x70450e5d", 7851);
-    queue_store::cancels_add(&c2, 7851, b, b_cancels[0]).await.unwrap();
+    queue_store::cancels_add(&c2, 7851, b, b_cancels[0])
+        .await
+        .unwrap();
     let row = queue_store::cancels_load(&c2).await.unwrap().unwrap();
-    assert_eq!((row.nonce, row.hash, row.cancels.clone()), (7851, b, vec![b_cancels[0]]));
+    assert_eq!(
+        (row.nonce, row.hash, row.cancels.clone()),
+        (7851, b, vec![b_cancels[0]])
+    );
 }

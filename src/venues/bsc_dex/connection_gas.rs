@@ -109,7 +109,10 @@ fn ladder_text(ctx: &Ctx) -> GatewayResult<String> {
     let steps: Vec<String> = (1..=l.steps)
         .map(|i| gwei(super::send::ladder::ladder_step(&l, i)))
         .collect();
-    let sale = gwei(super::send::ladder::ladder_step(&l, l.steps.saturating_sub(1)));
+    let sale = gwei(super::send::ladder::ladder_step(
+        &l,
+        l.steps.saturating_sub(1),
+    ));
     let low = match super::send::planned_floor(ctx) {
         Ok(floor) if floor > l.cap_wei => format!(
             "; ВНИМАНИЕ: потолок ниже минимума цены газа каналов ({} gwei) — отмена пойдёт по минимуму каналов",

@@ -177,7 +177,10 @@ impl Nonces {
 
     /// Решение 496: последнее состояние, о котором ядру сообщили событием (None — ещё ни о каком). Ошибок нет.
     pub fn announced(&self) -> Option<WalletQueueState> {
-        self.announced.lock().unwrap_or_else(|p| p.into_inner()).clone()
+        self.announced
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
     }
 
     /// Занята ли очередь сейчас (для интерфейса и журнала). Ошибок нет.

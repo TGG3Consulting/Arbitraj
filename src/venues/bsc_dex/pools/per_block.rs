@@ -13,6 +13,8 @@
 //!   ChangeLiquidityState не слушается — перечитывание на каждом блоке (и на события пула, events_izi.rs). Ревью t118:
 //!   только пулы с USDT в паре (each_block) — у остальных лесенки нет никогда, перечитывать нечего. Решение 306: при
 //!   dex.pmm_ladder_counter = да у DEX лесенка есть и у пар не с USDT — они тоже каждым блоком (ladder_counter.rs).
+//!   Решение 500 (Р21 п. 2): пул с USDT и пустой лесенкой (обе стороны; одна — только в полной подписке) каждым
+//!   блоком не перечитывается — ждёт события пула (izi_idle.rs).
 //! • Nomiswap Stable (решение 284): setSwapFee пары события не шлёт, A — рампа по времени блока (getA).
 //! • KyberSwap Classic DMM (решение 287): комиссия getTradeInfo считается по номеру блока (EMA объёма) — меняется
 //!   каждым блоком без событий пула; котировку получает каждый пул (своя формула), поэтому перечитываются все.
@@ -239,7 +241,12 @@ async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), 
     // Решение 306: при dex.pmm_ladder_counter = да — и пулы iZiSwap / Biswap V3 без USDT в паре (ladder_counter.rs).
     // Решение 339: пул на паузе после неудач чтения (pool_fail.rs) в этот блок не читается.
     let per = |f: &Found| {
-        (each_block(f, usdt)
+        // Решение 500 (Р21 п. 2): iZiSwap / Biswap V3 с USDT и пустой лесенкой — по событию пула, не каждым блоком.
+        let izi_idle = || {
+            f.family.proto.is_izi()
+                && p.reg.get(&f.reference).is_some_and(|e| super::izi_idle::idle_entry(&e))
+        };
+        ((each_block(f, usdt) && !izi_idle())
             || ladder_counter::each_block(&p.ctx, f, usdt)
             || ramping(p, f)
             || super::transfer_in::due(p, f))

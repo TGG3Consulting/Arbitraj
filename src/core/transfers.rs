@@ -399,6 +399,13 @@ async fn go(
         None
     };
     let gw_from = deps.gw.get_as(from, acc).await.map_err(|e| e.message)?;
+    // Решение 496: кошелёк перевода — для паузы кошелька (не площадки) при неясном исходе (у перегона USDT id
+    // операции — не id сделки, поэтому кошелёк передаётся явно).
+    let who = rules_apply::Who {
+        acc,
+        exit: false,
+        polled: true,
+    };
     let gw_to = deps.gw.get_as(to, acc).await.map_err(|e| e.message)?;
     let on_from = settlement.map_or_else(
         || super::venue_ticker::on_venue(core, asset, from),
@@ -601,7 +608,7 @@ async fn go(
         match result {
             Ok(t) => break t,
             Err(e) if super::transfer_locked::again(core, deal, from, &e, &mut locked).await => {}
-            Err(e) => match rules_apply::on_error(core, "Вывод", from, Some(deal), &e, attempt)
+            Err(e) => match rules_apply::on_error_as(core, "Вывод", from, who, Some(deal), &e, attempt)
                 .await
             {
                 Next::Retry { pause_ms } => {
@@ -744,10 +751,11 @@ async fn go(
                     ),
                 );
                 Box::pin(super::usdt_accepted::unmark(core, deal)).await;
-                Box::pin(rules_apply::on_error(
+                Box::pin(rules_apply::on_error_as(
                     core,
                     "Вывод",
                     from,
+                    who,
                     Some(deal),
                     &e,
                     1,
@@ -786,7 +794,7 @@ async fn go(
                 // Решение 405 (ревью 4, Б2): отклонён после принятия — деньги снова на площадке, резерв части целиком.
                 Box::pin(super::usdt_accepted::unmark(core, deal)).await;
                 failed_gas(&e, gas);
-                rules_apply::on_error(core, "Вывод", from, Some(deal), &e, 1).await;
+                rules_apply::on_error_as(core, "Вывод", from, who, Some(deal), &e, 1).await;
                 let _ = gw_to.deposit_abandoned(&on_to).await;
                 return Err(OpError::from(&e));
             }

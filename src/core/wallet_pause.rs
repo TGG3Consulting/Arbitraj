@@ -15,6 +15,9 @@
 //! расхождение на Base не останавливает этот кошелёк на BSC, чистый круг одной сети не снимает паузу другой. Ключ
 //! записи (key): у площадки DEX сети по умолчанию — id кошелька, как раньше; у другой — «id@сеть» (правило решения 430;
 //! паузы только в памяти — переносить нечего). Тот же ключ — в «Снять паузу» (экран, Telegram).
+//! Решение 496: второй вид паузы кошелька — «исход транзакции неизвестен» (wallet_outcome.rs, Risk.wallet_outcome):
+//! хранится отдельно, старше сверки; новые сделки кошельком не начинаются, кошелёк не цель перегона (paused_target);
+//! перегон С кошелька эта пауза не запрещает (paused_at смотрит только сверку). «Снять паузу» снимает показанный вид.
 //! Кто вызывает: risk.rs (can_open), relay.rs, reconcile_wallet.rs, api/core_api.rs (resume_wallet), commands_control.rs
 //! (resume_wallet — кнопка Telegram «Снять паузу кошелька», ManualAction::ResumeWallet).
 //! От чего зависит: engine.rs, risk.rs, dex_account.rs, trade_ops.rs (вид площадки), deal.rs.
@@ -69,6 +72,17 @@ pub fn paused(core: &Core, dex: &VenueId, acc: Option<&DexAccountId>) -> Option<
     lk(&core.inner.risk).wallet_paused.get(&k).cloned()
 }
 
+/// Решение 496: кошелёк как ЦЕЛЬ перегона — пауза «исход транзакции неизвестен» (wallet_outcome.rs) или пауза
+/// сверки. Принимает: ядро, площадку DEX, счёт (None — не DEX). Возвращает: копию паузы (старший вид). Ошибок нет.
+pub fn paused_target(core: &Core, dex: &VenueId, acc: Option<&DexAccountId>) -> Option<WalletPause> {
+    let k = key(core, dex, &acc?.0);
+    let r = lk(&core.inner.risk);
+    r.wallet_outcome
+        .get(&k)
+        .map(|o| o.pause.clone())
+        .or_else(|| r.wallet_paused.get(&k).cloned())
+}
+
 /// Монета сделки лежит на кошельке DEX на паузе (relay.rs: перегона с него нет). Принимает: ядро, сделку.
 /// Возвращает: пауза кошелька или None (площадка сделки не DEX, счёта нет, паузы нет). Ошибок нет.
 pub fn paused_at(core: &Core, deal: &Deal) -> Option<WalletPause> {
@@ -83,7 +97,15 @@ impl Core {
     /// «Снять паузу» кошелька (интерфейс). Принимает: ключ паузы (key: id кошелька или «id@сеть»). Возвращает: true — пауза стояла и снята; журнал
     /// core.control с именем кошелька. Ошибок нет.
     pub async fn resume_wallet(&self, id: &str) -> bool {
-        let p = lk(&self.inner.risk).wallet_paused.remove(id);
+        // Решение 496: снимается только показанный (старший) вид — «исход неизвестен»; пауза сверки, если стоит,
+        // остаётся. Записи «исход неизвестен» нет — снимается сверка, как раньше.
+        let p = {
+            let mut r = lk(&self.inner.risk);
+            match r.wallet_outcome.remove(id) {
+                Some(o) => Some(o.pause),
+                None => r.wallet_paused.remove(id),
+            }
+        };
         let Some(p) = p else {
             return false;
         };

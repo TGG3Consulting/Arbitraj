@@ -21,6 +21,9 @@
 //! Решение 268: «цена ордера вне диапазона биржи» (PriceOutOfRange) правилом Retry не повторяется. Решение 392 (t180):
 //! правило для кода — только своё (общее и площадки), правило OrderRejected на него не действует.
 //! Кто вызывает: executor.rs, transfers.rs, stuck.rs, usdt_return.rs.
+//! Решение 496: on_error_as — с явным «чья операция» (Who: кошелёк DEX, продажа выхода, есть ли опрос исхода): неясный
+//! исход ставит на паузу кошелёк, а не площадку (rules_stop.rs → rules_stop_wallet.rs); подтверждённая отмена продажи
+//! выхода не считается «ошибкой подряд». on_error — прежний вход: кошелёк — счёт сделки.
 //! От чего зависит: gateway (errors, rules), storage/rules.rs, risk.rs, risk_count.rs, rules_stop.rs,
 //! withdraw_limit_pause.rs, deps.rs.
 //! Настройки: правила шлюза (SQLite), risk.max_errors_in_row (через risk.rs), risk.auto_resume_check_s и
@@ -28,7 +31,7 @@
 
 use serde_json::json;
 
-use crate::core::types::VenueId;
+use crate::core::types::{DexAccountId, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::gateway::rules::RuleAction;
 use crate::storage::journal::Level;
@@ -68,12 +71,44 @@ fn event_of(code: ErrorCode) -> Option<&'static str> {
     })
 }
 
+/// Решение 496: чья операция — для паузы кошелька вместо площадки при неясном исходе и для счёта «ошибок подряд».
+#[derive(Debug, Clone, Copy)]
+pub struct Who<'a> {
+    /// Кошелёк площадки DEX, которым шла операция (None — не определён: пауза площадки, как раньше).
+    pub acc: Option<&'a DexAccountId>,
+    /// Продажа выхода из позиции: подтверждённая отмена такой продажи — не «ошибка площадки подряд».
+    pub exit: bool,
+    /// Исход операции выясняет её задача (outcome_resolve.rs); false — опрашивать некому (разрешение заранее):
+    /// пауза кошелька снимется событием очереди «свободна».
+    pub polled: bool,
+}
+
 /// Ошибка операции. Принимает: ядро, что делали, площадку, сделку, ошибку, номер попытки (с 1).
 /// Возвращает: Next по правилу шлюза. Ошибок нет: сбой чтения правил — операция останавливается.
+/// Кошелёк операции — счёт сделки (dex_account::of_deal); операция с опросом исхода, не продажа выхода.
 pub async fn on_error(
     core: &Core,
     op: &str,
     venue: &VenueId,
+    deal: Option<&str>,
+    err: &GatewayError,
+    attempt: u32,
+) -> Next {
+    let acc = deal.and_then(|d| super::dex_account::of_deal(core, d).ok().flatten());
+    let who = Who {
+        acc: acc.as_ref(),
+        exit: false,
+        polled: true,
+    };
+    on_error_as(core, op, venue, who, deal, err, attempt).await
+}
+
+/// on_error с явным «чья операция» (решение 496). Принимает: как on_error и Who. Возвращает и ошибки: как on_error.
+pub async fn on_error_as(
+    core: &Core,
+    op: &str,
+    venue: &VenueId,
+    who: Who<'_>,
     deal: Option<&str>,
     err: &GatewayError,
     attempt: u32,
@@ -91,7 +126,7 @@ pub async fn on_error(
     // Исход неизвестен (транзакция могла исполниться): повтор — риск двойного вывода или обмена. Не повторяем при
     // любых правилах шлюза, площадка — на паузу до ручной проверки (rules_stop.rs; снимает только человек).
     if !crate::gateway::rules::retry_allowed(err.code) {
-        stop::outcome(core, op, venue, deal, err).await;
+        stop::outcome(core, op, venue, deal, err, who).await;
         return Next::Stop;
     }
     // Решение 253, дополнение t85: исчерпан лимит вывода аккаунта — площадка на паузу до ручного снятия, алерт.
@@ -104,7 +139,11 @@ pub async fn on_error(
     }
     // Решение 177: ручная команда и отказ до отправки — не «ошибка площадки подряд» (risk_count.rs).
     let manual = super::risk_count::is_manual();
+    // Решение 496 (дополнение решения 177): продажа выхода не попала в блок, а nonce занят нашей отменой — деньги не
+    // тронуты, это движение рынка: в «ошибки площадки подряд» не входит.
+    let exit_cancelled = who.exit && super::op_error::OpError::from(err).cancel_confirmed();
     if !manual
+        && !exit_cancelled
         && super::risk_count::counts(err)
         && let Some(paused) = risk::on_error(core, venue)
     {

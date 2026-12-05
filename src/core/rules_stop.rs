@@ -34,14 +34,21 @@ use super::risk::{self, Mode};
 
 /// «Исход неизвестен»: пауза площадки с отметкой Outcome и учёт операции (решение 231: «выясняет бот» — если есть ключ
 /// и сроки; иначе «только человек»); уведомления send.outcome_unknown и risk.stop — если пауза новая или стала Outcome.
-/// Принимает: ядро, операцию, площадку, сделку, ошибку. Ошибок нет.
+/// Решение 496: площадка вида DEX и кошелёк операции известен — пауза только этого кошелька (rules_stop_wallet.rs),
+/// площадка торгует остальными кошельками.
+/// Принимает: ядро, операцию, площадку, сделку, ошибку, чья операция. Ошибок нет.
 pub(super) async fn outcome(
     core: &Core,
     op: &str,
     venue: &VenueId,
     deal: Option<&str>,
     err: &GatewayError,
+    who: super::rules_apply::Who<'_>,
 ) {
+    let dex = super::trade_ops::kind(core, venue) == Ok(crate::gateway::contract::VenueKind::Dex);
+    if let (true, Some(acc)) = (dex, who.acc) {
+        return super::rules_stop_wallet::outcome(core, op, venue, deal, err, acc, who.polled).await;
+    }
     // Решение 231: есть «чем найти» и заданы сроки — исход выясняет сам бот (outcome_resolve.rs), иначе человек.
     let cfg = super::outcome_resolve::cfg(core, venue);
     let key = super::outcome_resolve::key_of(err).filter(|_| cfg.is_some());

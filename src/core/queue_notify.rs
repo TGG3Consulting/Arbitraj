@@ -2,6 +2,8 @@
 //! Что делает: очередь транзакций кошелька DEX в ядре — состояние в живой поток интерфейса (CoreEvent::WalletQueue →
 //! /api/ws) и уведомления только на смену состояния: «остановлена до ручной проверки» (send.queue_halted) и снятие
 //! остановленной (send.queue_released). Обычное «свободна» после транзакции и «ждёт итога» — без уведомлений.
+//! Решение 496: событие «свободна» снимает у паузы кошелька «исход неизвестен» основание «ждём очередь»
+//! (wallet_outcome.rs queue_free) — журнал core.control.
 //! Кто вызывает: core/tick.rs (событие адаптера WalletQueue).
 //! От чего зависит: engine.rs, view.rs, deps.rs (notify).
 //! Настройки: notify.event.* (send.queue_halted, send.queue_released).
@@ -19,6 +21,19 @@ pub async fn wallet_queue(
 ) {
     use crate::core::types::WalletQueueState as S;
     core.inner.live.send(CoreEvent::WalletQueue(q.clone()));
+    // Решение 496: очередь свободна — у паузы кошелька «исход неизвестен» снимается основание «ждём очередь»
+    // (операция без опроса: судьбу nonce установил адаптер или очередь снял человек).
+    if let (S::Free, Some(a)) = (&q.state, &q.account) {
+        let key = super::wallet_pause::key(core, &q.venue, &a.0);
+        let lifted = super::wallet_outcome::queue_free(&mut super::engine::lk(&core.inner.risk), &key);
+        if let Some(p) = lifted {
+            super::risk::publish(core);
+            let text = format!("Пауза {} снята: очередь свободна (была: {})", p.who(), p.why);
+            let deps = &core.inner.deps;
+            deps.log(crate::storage::journal::Level::Info, "core.control", Some(&q.venue.0), &text, None)
+                .await;
+        }
+    }
     let was_halted = matches!(prev, Some(S::Halted { .. }));
     let venue = q.venue.0.clone();
     // Решение 132: у каждого кошелька своя очередь — в тексте имя кошелька.

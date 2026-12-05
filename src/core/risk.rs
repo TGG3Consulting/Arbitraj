@@ -101,6 +101,11 @@ pub struct Risk {
     /// сделки этим кошельком (маппинг, решение 132) не начинаются, остальные кошельки торгуют. Ставит и сама снимает
     /// сверка (reconcile_wallet.rs), вручную — «Снять паузу» кошелька.
     pub wallet_paused: BTreeMap<String, super::wallet_pause::WalletPause>,
+    /// Решение 496: кошельки DEX на паузе «исход транзакции неизвестен» (ключ — wallet_pause::key; учёт —
+    /// wallet_outcome.rs). Хранится отдельно от паузы сверки; в снимке для интерфейса показывается в wallet_paused
+    /// поверх неё (snapshot). Только память.
+    #[serde(skip)]
+    pub wallet_outcome: BTreeMap<String, super::wallet_outcome::WalletOpen>,
     /// Решение 432: сети, остановленные человеком (id сети → причина; chain_run.rs) — новые сделки направлений этой сети
     /// не начинаются, идущие доводятся. Одна сеть площадок DEX — всегда пусто (как раньше).
     pub chain_off: BTreeMap<String, String>,
@@ -128,6 +133,7 @@ impl Default for Risk {
             mode_auto: None,
             outcome_open: HashMap::new(),
             wallet_paused: BTreeMap::new(),
+            wallet_outcome: BTreeMap::new(),
             chain_off: BTreeMap::new(),
             chains: Vec::new(),
         }
@@ -186,6 +192,10 @@ pub fn can_open(core: &Core, d: &Direction) -> Result<(), String> {
         if let Some(why) = r.venue_paused.get(v) {
             return Err(format!("площадка {} на паузе: {why}", v.0));
         }
+    }
+    // Решение 496: пауза кошелька «исход транзакции неизвестен» — старше паузы сверки.
+    if let Some(o) = wallet_key.as_ref().and_then(|k| r.wallet_outcome.get(k)) {
+        return Err(o.pause.refusal());
     }
     // Решение 230: пауза кошелька DEX от сверки — только направлениям, которые пойдут этим кошельком.
     if let Some(p) = wallet_key.and_then(|k| r.wallet_paused.get(&k)) {
@@ -328,6 +338,13 @@ pub fn forget_reconcile(r: &mut Risk, venue: &VenueId) -> bool {
 /// Состояние для экрана «Управление»; лимиты дня — по текущим настройкам (daily_limit::view, daily_venue_limit::view).
 pub fn snapshot(core: &Core) -> Risk {
     let mut r = lk(&core.inner.risk).clone();
+    // Решение 496: пауза кошелька «исход неизвестен» — в копии для интерфейса поверх паузы сверки (старший вид).
+    let outcome: Vec<_> = r
+        .wallet_outcome
+        .iter()
+        .map(|(k, o)| (k.clone(), o.pause.clone()))
+        .collect();
+    r.wallet_paused.extend(outcome);
     r.day.limit = super::daily_limit::view(core, &r.day);
     let date = r.day.date;
     let mut draw = BTreeMap::new();

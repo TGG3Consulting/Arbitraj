@@ -279,7 +279,14 @@ pub async fn trade_seen(
         };
         // Решение 268 (ревью 2): ошибка рыночного ордера код PriceOutOfRange не несёт никогда — и у найденного исхода.
         let err = market_code(market, err);
-        match rules_apply::on_error(core, op, v, Some(deal), &err, attempt).await {
+        // Решение 496: кошелёк сделки и «продажа выхода» — для паузы кошелька (не площадки) и счёта ошибок подряд.
+        let acc = super::dex_account::of_deal(core, deal).ok().flatten();
+        let who = rules_apply::Who {
+            acc: acc.as_ref(),
+            exit: side == Side::Sell,
+            polled: true,
+        };
+        match rules_apply::on_error_as(core, op, v, who, Some(deal), &err, attempt).await {
             // Решение 268: рыночная продажа — строго один раз, правило «Повторить» на неё не действует (ниже — как Stop).
             Next::Retry { pause_ms } if !market => {
                 // Повтор после «исход неизвестен» (если так задано правилом): газ уже в факте — потрачен.

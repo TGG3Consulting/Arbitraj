@@ -7,6 +7,7 @@
 | `channels.txt` | все записи журнала `send.*` за 22:38–22:50 (id записи, время, уровень, вид, текст) | выгрузка crash2/channels.txt, целиком |
 | `txs.jsonl` | 69 хешей из записей журнала и ответы узла по каждому (`eth_getTransactionByHash`, `eth_getTransactionReceipt`) | выгрузка crash2/txs.jsonl, целиком |
 | `send_settings.json` | значения `send.*` площадки bsc_dex и `channel.min_gas_price_gwei` каналов на момент инцидента | вырезка из crash2/settings.json («текущие_значения») |
+| `core_op_errors.jsonl` | семь записей журнала `core.op_error` (id 26405201, 26406171, 26406173, 26453770, 26463282, 26465278, 26544894): ошибка шлюза целиком — код, факт транзакции, «чем найти» | вырезка из выгрузки crash1/journal.jsonl по id |
 | `f5_ladder.out.txt` | расчёт лестницы цены отмены финального аудита F-5 (раздел 3 — правило решения 496: ступени сверху вниз с округлением вниз) | scripts/audit5/f5_ladder.out.txt, целиком |
 
-Кто читает: `src/venues/bsc_dex/send/ladder.rs` (тесты), `src/venues/bsc_dex/wallet/auto_release_hashes.rs` (тесты).
+Кто читает: `src/venues/bsc_dex/send/ladder_tests.rs`, `src/venues/bsc_dex/wallet/auto_release_hashes_tests.rs`, `tests/bsc_dex_queue.rs`, `tests/core_wallet_pause.rs`.

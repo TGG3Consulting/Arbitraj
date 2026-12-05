@@ -504,3 +504,139 @@ async fn halted_wallet_queue_blocks_cex_to_dex_only() {
         .apply(q(WalletQueueState::Free));
     assert_eq!(can_open(&core, &dir_of("bingx", "bsc_dex")), Ok(()));
 }
+
+/// Запись core.op_error журнала инцидента 04.12.2026 по id: (сделка, ошибка шлюза как её записал бот).
+fn recorded_error(id: u64) -> (String, arb::gateway::errors::GatewayError) {
+    let text = include_str!("data/bsc_queue_incident_2026-12-04/core_op_errors.jsonl");
+    let row = text
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|r| r["id"] == id)
+        .unwrap();
+    let data: serde_json::Value = serde_json::from_str(row["data"].as_str().unwrap()).unwrap();
+    let err = serde_json::from_value(data["error"].clone()).unwrap();
+    (data["deal"].as_str().unwrap().to_string(), err)
+}
+
+/// Решение 496 (меняет 64 и 231): неясный исход продажи кошельком w1 (запись id 26406173: EDEN, OutcomeUnknown, nonce
+/// 5473) ставит на паузу только кошелёк w1 — площадка bsc_dex торгует остальными кошельками; пауза сверки того же
+/// кошелька хранится отдельно; «Снять паузу» снимает показанный (старший) вид, сверка остаётся.
+#[tokio::test]
+async fn unknown_outcome_pauses_wallet_not_venue() {
+    use arb::core::rules_apply::{Next, Who, on_error_as};
+    use arb::core::wallet_pause::WalletPause;
+    let core = start("outcome-wallet").await;
+    let (deal, err) = recorded_error(26406173);
+    let w1 = DexAccountId("w1".into());
+    let who = Who {
+        acc: Some(&w1),
+        exit: true,
+        polled: true,
+    };
+    let next = on_error_as(&core, "Продажа", &v("bsc_dex"), who, Some(&deal), &err, 1).await;
+    assert_eq!(next, Next::Stop);
+    let r = core.control();
+    assert!(!r.venue_paused.contains_key(&v("bsc_dex")), "площадка не на паузе");
+    let shown = r.wallet_paused.get("w1").expect("пауза кошелька в снимке");
+    assert!(shown.why.contains("исход транзакции неизвестен"), "{}", shown.why);
+    let why = can_open(&core, &dir_of("bingx", "bsc_dex")).unwrap_err();
+    assert!(why.contains("исход транзакции неизвестен"), "{why}");
+    assert!(can_open(&core, &dir_of("bsc_dex", "bingx")).is_err(), "DEX → биржа тем же кошельком");
+    assert_eq!(can_open(&core, &dir_of("mexc", "bsc_dex")), Ok(()), "другой кошелёк торгует");
+    // Пауза сверки того же кошелька — отдельная запись.
+    core.inner.risk.lock().unwrap().wallet_paused.insert(
+        "w1".into(),
+        WalletPause {
+            name: "Основной".into(),
+            venue: "bsc_dex".into(),
+            why: "сверка".into(),
+            wallet: "w1".into(),
+        },
+    );
+    assert!(core.resume_wallet("w1").await);
+    {
+        let r = core.inner.risk.lock().unwrap();
+        assert!(r.wallet_outcome.is_empty(), "«исход неизвестен» снят");
+        assert!(r.wallet_paused.contains_key("w1"), "сверка осталась");
+    }
+    assert!(can_open(&core, &dir_of("bingx", "bsc_dex")).unwrap_err().contains("сверка"));
+    assert!(core.resume_wallet("w1").await);
+    assert_eq!(can_open(&core, &dir_of("bingx", "bsc_dex")), Ok(()));
+}
+
+/// Решение 496: операция без опроса исхода (разрешение заранее) ставит паузу кошелька «ждём очередь» — её снимает
+/// событие очереди «свободна». Ошибки разрешения заранее в записях инцидента нет (ядро её тогда не получало) —
+/// берётся записанная ошибка того же вида (id 26406173). Очередь уже свободна к приходу ошибки — пауза не ставится.
+#[tokio::test]
+async fn unpolled_unknown_outcome_waits_for_queue_free() {
+    use arb::core::rules_apply::{Who, on_error_as};
+    use arb::core::types::{WalletQueue, WalletQueueState};
+    use arb::gateway::events::MarketEvent;
+    let core = start("outcome-await").await;
+    let (deal, err) = recorded_error(26406173);
+    let w1 = DexAccountId("w1".into());
+    let who = Who {
+        acc: Some(&w1),
+        exit: false,
+        polled: false,
+    };
+    let queue = |state| WalletQueue {
+        venue: v("bsc_dex"),
+        account: Some(w1.clone()),
+        state,
+        nonce_taken: None,
+        note: None,
+        overdue: false,
+    };
+    let halted = WalletQueueState::Halted {
+        reason: "исход транзакции неизвестен".into(),
+        nonce: Some(7851),
+        hash: None,
+        since: chrono::Utc::now(),
+    };
+    core.inner
+        .market
+        .write()
+        .unwrap()
+        .apply(MarketEvent::WalletQueue(queue(halted.clone())));
+    on_error_as(&core, "Разрешение заранее", &v("bsc_dex"), who, Some(&deal), &err, 1).await;
+    assert!(core.inner.risk.lock().unwrap().wallet_outcome["w1"].await_queue);
+    assert!(can_open(&core, &dir_of("mexc", "bsc_dex")).is_ok(), "другой кошелёк торгует");
+    // Очередь освободилась (адаптер установил судьбу nonce или человек снял очередь) — пауза снята.
+    core.inner
+        .market
+        .write()
+        .unwrap()
+        .apply(MarketEvent::WalletQueue(queue(WalletQueueState::Free)));
+    arb::core::queue_notify::wallet_queue(&core, queue(WalletQueueState::Free), Some(halted)).await;
+    assert!(core.inner.risk.lock().unwrap().wallet_outcome.is_empty());
+    // Событие «свободна» прошло раньше ошибки: пауза «ждём очередь» не ставится.
+    on_error_as(&core, "Разрешение заранее", &v("bsc_dex"), who, Some(&deal), &err, 1).await;
+    assert!(core.inner.risk.lock().unwrap().wallet_outcome.is_empty());
+}
+
+/// Решение 496 (дополнение решения 177): счёт «ошибок подряд» на трёх записях инцидента — вывод с отменой (id
+/// 26453770) считается, продажа выхода с подтверждённой отменой (id 26463282) — нет, истёкший пакет продажи (id
+/// 26465278) считается: счёт 2, паузы площадки нет (в инциденте счёт дошёл до 3 — пауза всей площадки).
+#[tokio::test]
+async fn confirmed_cancel_of_exit_sale_is_not_an_error_in_row() {
+    use arb::core::rules_apply::{Who, on_error_as};
+    let core = start("errors-row").await;
+    let w1 = DexAccountId("w1".into());
+    for (id, op, exit) in [
+        (26453770, "Вывод", false),
+        (26463282, "Продажа", true),
+        (26465278, "Продажа", true),
+    ] {
+        let (deal, err) = recorded_error(id);
+        let who = Who {
+            acc: Some(&w1),
+            exit,
+            polled: true,
+        };
+        on_error_as(&core, op, &v("bsc_dex"), who, Some(&deal), &err, 1).await;
+    }
+    let r = core.inner.risk.lock().unwrap();
+    assert_eq!(r.errors_in_row.get(&v("bsc_dex")), Some(&2));
+    assert!(!r.venue_paused.contains_key(&v("bsc_dex")));
+}

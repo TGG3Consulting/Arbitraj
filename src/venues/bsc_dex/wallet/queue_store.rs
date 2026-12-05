@@ -105,7 +105,20 @@ impl Cancels {
 /// не отправляется: трекер повторит на следующем сроке).
 pub async fn cancels_add(ctx: &Ctx, nonce: u64, hash: B256, cancel: B256) -> Result<(), String> {
     let key = ctx.wallet().map_err(|e| e.message)?.queue_key;
-    wallet_queue::cancels_update(ctx.journal.db(), &key, move |old| {
+    cancels_add_at(ctx, &key, nonce, hash, cancel).await
+}
+
+/// cancels_add с ключом очереди, прочитанным заранее (решение 398: отмена уходит после исходной транзакции и
+/// настройки не читает — ключ берётся до отправки и лежит в Watch). Принимает: окружение (только база), ключ очереди
+/// кошелька, nonce и хеш исходной, хеш отмены. Ошибки: Err(причина) — база не записала.
+pub async fn cancels_add_at(
+    ctx: &Ctx,
+    key: &str,
+    nonce: u64,
+    hash: B256,
+    cancel: B256,
+) -> Result<(), String> {
+    wallet_queue::cancels_update(ctx.journal.db(), key, move |old| {
         let old = old.and_then(|b| serde_json::from_str::<Cancels>(&b).ok());
         let row = Cancels::with(old, nonce, hash, cancel);
         // Строка из чисел и хешей сериализуется всегда; пустая строка читается как «нет строки».

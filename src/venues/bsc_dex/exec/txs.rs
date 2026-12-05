@@ -200,6 +200,8 @@ async fn send_with_gas(
     // Решение 398: подписант — до отправки (кошелёк счёта и ключ); им же трекер подписывает отмены (Watch::key) — после
     // отправки ключ и маппинг кошельков не читаются.
     ctx.bound()?;
+    // Решение 496 / 398: ключ очереди кошелька — до отправки (им трекер пишет хеши отмен в SQLite).
+    let queue_key = ctx.wallet()?.queue_key;
     let key = signer::signer(ctx)?;
     if crate::gateway::settlement_intent::active() && key.address() != from {
         return Err(ctx.err(
@@ -492,6 +494,7 @@ async fn send_with_gas(
         op_oracle: oracle,
         queue: hold.queue_ref(),
         resend: follow.resend.clone(),
+        queue_key,
     };
     let after = After {
         ctx,

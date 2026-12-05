@@ -115,6 +115,9 @@ pub struct Watch {
     pub queue: super::super::wallet::queue_ref::QueueRef,
     /// Решение 496: куда положить последнюю подписанную отмену при итоге «исход не установлен» (Follow.resend).
     pub resend: ResendSlot,
+    /// Решение 496 / 398: ключ очереди кошелька (строка хешей отмен в SQLite), прочитан до отправки исходной —
+    /// отмена настройки и маппинг кошельков не читает.
+    pub queue_key: String,
 }
 
 impl Watch {

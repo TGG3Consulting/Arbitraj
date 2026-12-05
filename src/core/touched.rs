@@ -75,4 +75,6 @@ pub enum Touched {
     },
     /// Решение 248: замер реального выхода продажи ниже модели — закрыть монету для входа (core/exit_gap.rs).
     ExitGap(ExitGap),
+    /// Решение 497 (W1): итог записи состояния кошелька DEX (core/wallet_persist.rs).
+    WalletPersist(crate::core::types::WalletPersist),
 }

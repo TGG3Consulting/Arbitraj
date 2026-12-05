@@ -195,6 +195,7 @@ impl MarketState {
             }
             MarketEvent::Notice { venue, code, text } => Touched::Notice { venue, code, text },
             MarketEvent::ExitGap(g) => Touched::ExitGap(g),
+            MarketEvent::WalletPersist(p) => Touched::WalletPersist(p),
             MarketEvent::SpotPairs {
                 venue,
                 tickers,

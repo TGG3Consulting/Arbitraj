@@ -151,6 +151,8 @@ impl Parts {
                 &self.ctx.settings,
                 &self.ctx.journal,
             ));
+        // Решение 497 (W1): итог асинхронной записи состояния кошелька — ядру тем же каналом (wallet/persist.rs).
+        super::wallet::persist::set_stats(&self.ctx.venue().0, self.stats.clone());
         // Решение 282: уведомление «блок узла не растёт» шлёт ядру опрос блоков (node/head_stall.rs).
         self.heads.stall.set_out(out.clone());
         let signals = super::pools::progress::Signals::default();

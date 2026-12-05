@@ -29,6 +29,10 @@ pub fn halted_for(core: &Core, d: &Direction, wallet: Option<&DexAccountId>) -> 
     let dex = [&d.buy_on, &d.sell_on]
         .into_iter()
         .find(|v| super::trade_ops::kind(core, v) == Ok(VenueKind::Dex))?;
+    // Решение 497 (W1): ошибок записи состояния кошелька подряд не меньше wallet.persist_errors_max.
+    if let Some(why) = super::wallet_persist::closed(core, dex, wallet) {
+        return Some(why);
+    }
     let key = (dex.clone(), wallet.cloned());
     let m = rd(&core.inner.market);
     if let Some(WalletQueueState::Halted { reason, .. }) = m.queues.get(&key) {

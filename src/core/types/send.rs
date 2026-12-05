@@ -176,6 +176,27 @@ pub enum WalletQueueState {
     },
 }
 
+/// Решение 497 (W1, Р16.3): итог асинхронной записи состояния кошелька DEX (venues/bsc_dex/wallet/persist.rs) —
+/// ядру для тревоги и ворот новых входов (wallet.persist_errors_max). Шлётся на каждой ошибке записи и на первой удаче
+/// после серии ошибок. В SQLite не пишется.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WalletPersist {
+    pub venue: super::market::VenueId,
+    /// Кошелёк (счёт DEX); None — без счёта.
+    pub account: Option<super::account::DexAccountId>,
+    /// Ключ очереди кошелька (строка wallet_queue).
+    pub key: String,
+    /// true — запись снова удалась (серия кончилась).
+    pub ok: bool,
+    /// Причина по коду SQLite: «нет места на диске», «база занята», «нет прав на файл», «диск или файл повреждён»,
+    /// «другое»; None — при ok.
+    pub reason: Option<String>,
+    /// Текст ошибки SQLite (при ok — пусто).
+    pub text: String,
+    /// Ошибок подряд: при ошибке — номер в серии; при ok — длина закончившейся серии.
+    pub streak: u64,
+}
+
 /// Очередь кошелька площадки DEX — для экрана и уведомлений.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WalletQueue {

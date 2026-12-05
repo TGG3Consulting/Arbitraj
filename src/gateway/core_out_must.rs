@@ -57,6 +57,7 @@ impl Kind {
     pub fn of(ev: &MarketEvent) -> Kind {
         match ev {
             MarketEvent::WalletQueue(_)
+            | MarketEvent::WalletPersist(_)
             | MarketEvent::ExitGap(_)
             | MarketEvent::Balance(_)
             | MarketEvent::Invalidated { .. }

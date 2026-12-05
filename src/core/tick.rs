@@ -183,7 +183,8 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
             | Touched::CheckPass { .. }
             | Touched::Balance(_)
             | Touched::Notice { .. }
-            | Touched::ExitGap(_)) => {
+            | Touched::ExitGap(_)
+            | Touched::WalletPersist(_)) => {
                 // Решение 496: карта очередей уже обновлена — будим ждущих остановленную очередь (queue_wait.rs).
                 if matches!(slow, Touched::WalletQueue { .. }) {
                     core.inner.queue_wake.notify_waiters();

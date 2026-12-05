@@ -106,6 +106,9 @@ pub struct Risk {
     /// поверх неё (snapshot). Только память.
     #[serde(skip)]
     pub wallet_outcome: BTreeMap<String, super::wallet_outcome::WalletOpen>,
+    /// Решение 497 (W1): ошибок записи состояния кошелька подряд (ключ — wallet_pause::key; core/wallet_persist.rs).
+    /// Показывается на экране «Управление» (снимок риска).
+    pub wallet_persist: BTreeMap<String, u64>,
     /// Решение 432: сети, остановленные человеком (id сети → причина; chain_run.rs) — новые сделки направлений этой сети
     /// не начинаются, идущие доводятся. Одна сеть площадок DEX — всегда пусто (как раньше).
     pub chain_off: BTreeMap<String, String>,
@@ -134,6 +137,7 @@ impl Default for Risk {
             outcome_open: HashMap::new(),
             wallet_paused: BTreeMap::new(),
             wallet_outcome: BTreeMap::new(),
+            wallet_persist: BTreeMap::new(),
             chain_off: BTreeMap::new(),
             chains: Vec::new(),
         }

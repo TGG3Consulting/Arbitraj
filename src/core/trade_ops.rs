@@ -362,7 +362,10 @@ pub async fn deal_quote(
     let acc = super::dex_account::of(core, deal).map_err(OpError::not_configured)?;
     let (v, a) = (&deal.at, deal.held_asset());
     // t78: продажа ЭТОЙ сделки — адаптер DEX берёт её налоги, перепроверенные кошельком сделки (gateway/exit_scope.rs).
-    sell_quote_of(core, acc.as_ref(), v, a, deal.qty, Some(&deal.id))
+    // Решение 496: котировка продажи сделки — под номером ступени цены газа повторной продажи (план = факт: газ
+    // считается по цене, с которой уйдёт транзакция).
+    let quote = sell_quote_of(core, acc.as_ref(), v, a, deal.qty, Some(&deal.id));
+    crate::gateway::exit_scope::rung_scope(deal.exit_misses, quote)
         .await
         .map(|(_, quote)| quote)
 }

@@ -272,10 +272,14 @@ pub(super) async fn sell(
         floor,
         false,
     );
+    // Решение 496: ордер продажи — под номером ступени цены газа (число подтверждённых отмен продажи выхода этой
+    // сделки; 0 — обычная цена): адаптер DEX берёт по нему цену транзакции и разрешения перед обменом.
+    let rung = deal.exit_misses;
+    let trade = crate::gateway::exit_scope::rung_scope(rung, crate::gateway::tip_budget::scope(budget, trade));
     // Ревью CI t198 (переполнение стека): продажа под замком — в куче.
     let (mut res, order) = super::step_timing::measure_if(
         on,
-        Box::pin(super::credit_lock::selling(core, &deal, crate::gateway::tip_budget::scope(budget,trade))),
+        Box::pin(super::credit_lock::selling(core, &deal, trade)),
     )
     .await;
     // Решение 415: итог ордера есть, учёт сделки в памяти уже обновлён (credit_lock::selling) — ход очереди снимается
@@ -306,6 +310,8 @@ pub(super) async fn sell(
             deal.queue_wait_since = None;
             deal.queue_last_try = false;
             deal.queue_not_halted = false;
+            // Решение 496: любая исполненная продажа (и частичная) обнуляет промахи продажи выхода.
+            deal.exit_misses = 0;
             super::fills::trade(core, &mut deal, &r).await;
             deal.sells.push(r.clone());
             // Решение 177: продано — запись, с которой продавали, больше не нужна.
@@ -420,7 +426,14 @@ pub(super) async fn sell(
         // Решение 229: так же — не попала в блок, а nonce занят нашей отменой в блоке (исход известен), и отказ до
         // отправки после кнопки человека; исчерпание такой цепочки — продажа здесь по порогу (relay_here.rs). Повтор
         // после кнопки — уже автоматика (risk_count::auto), итог кнопки — «не продано, бот повторит сам».
-        Err(e) => match super::sell_unsent::decide(core, &deal, &e, why) {
+        Err(e) => {
+          // Решение 496: продажа выхода на DEX не вошла в блок и отменена (подтверждённая отмена) — промах: следующая
+          // попытка пойдёт по ступени цены газа. Считается до решения «повтор / алерт / кнопка» — и когда сделка уходит
+          // человеку; сохраняется ближайшей записью сделки (повтор, алерт).
+          if e.cancel_confirmed() {
+              deal.exit_misses = deal.exit_misses.saturating_add(1);
+          }
+          match super::sell_unsent::decide(core, &deal, &e, why) {
             // Решение 235: повтор кнопки — снова продажа по рынку кнопкой (manual_sell.rs), не режим застрявшей
             // монеты с его порогами; признак задачи остаётся ручным, итог кнопки — один, в конце.
             super::sell_unsent::Retry::Go { pause_ms } if why == BUTTON => {
@@ -449,6 +462,7 @@ pub(super) async fn sell(
                 super::sell_unsent::alert(core, deal, &e, &r).await;
                 super::manual_outcome::failed(core, &d, why, &e.message).await;
             }
-        },
+          }
+        }
     }
 }

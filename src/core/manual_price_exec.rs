@@ -216,6 +216,8 @@ pub(super) async fn execute(
     };
     deal.return_usdt = true;
     deal.unsent_retries = 0;
+    // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
+    deal.exit_misses = 0;
     deal.clear_range();
     deal.note(format!(
         "По запросу цены выбрана продажа {quoted_qty} {} на {}; выручка — на {}.",

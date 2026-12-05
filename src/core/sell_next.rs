@@ -7,6 +7,7 @@
 //! Функции не-async: будущее собирается сразу в куче, вне кадра вызывающего (как sell_range_run.rs stuck), и проверка
 //! Send идёт вне тела рекурсивных async-функций.
 //! Кто вызывает: core/sell.rs, core/sell_range_run.rs (через sell_loop::hop).
+//! Решение 496: queue_wait — ожидание остановленной очереди кошелька (queue_wait.rs).
 //! Решение 413: short_retry — «мало средств» на бирже (sell_fact.rs); rest_close — остаток зачисления (credit_rest.rs).
 //! От чего зависит: sell_loop.rs (Job), sell_fact.rs, stuck.rs (handle), sell_unsent.rs (retry, here), manual_sell.rs (retry,
 //! remainder, gas), risk_count.rs (auto), stuck_reason.rs, op_error.rs, deal.rs, engine.rs (Core).
@@ -40,6 +41,15 @@ pub fn unsent_retry(core: &Core, deal: Deal, e: &OpError, why: &str, pause_ms: u
         let job = super::sell_unsent::retry(&c, deal, &e, &why, pause_ms);
         super::risk_count::auto(job).await
     })
+}
+
+/// Решение 496: очередь кошелька остановлена — ожидание её освобождения и повтор продажи без счётчика повторов
+/// (queue_wait::sale; автоматика внутри сама идёт под risk_count::auto, кнопка остаётся кнопкой). Принимает: ядро,
+/// сделку, ошибку продажи, причину продажи. Возвращает: продолжение. Ошибок нет.
+#[inline(never)]
+pub fn queue_wait(core: &Core, deal: Deal, e: &OpError, why: &str) -> Job {
+    let (c, e, why) = (core.clone(), e.clone(), why.to_string());
+    Box::pin(async move { super::queue_wait::sale(&c, deal, &e, &why).await })
 }
 
 /// Повторы исчерпаны — продажа здесь по порогу (sell_unsent::here под risk_count::auto, решение 229). Принимает: ядро,

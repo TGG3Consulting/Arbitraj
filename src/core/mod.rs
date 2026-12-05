@@ -274,6 +274,7 @@ pub mod proceeds_ledger;
 pub mod profit;
 pub mod quarantine;
 pub mod queue_notify;
+pub mod queue_wait;
 pub mod quote_cache;
 pub mod quote_count_log;
 pub mod quote_unit;

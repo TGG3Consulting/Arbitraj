@@ -523,7 +523,10 @@ async fn go(
         deal_id: deal.to_string(),
     };
     // Решение 253: начало перевода — до ожидания доступности монеты: ожидание входит во время в пути (transit.rs).
-    let started = Utc::now();
+    let mut started = Utc::now();
+    // Решение 496 (К14): начало цепочки ожидания остановленной очереди кошелька этим переводом и отметка «один раз
+    // очередь уже оказалась не остановленной» — локальные переменные цикла отправки.
+    let mut queue_wait: (Option<std::time::Instant>, bool) = (None, false);
     super::withdraw_wait::before(core, deal, from, &gw_from, &on_from, qty).await;
     // Решение 151: только получатель — DEX и известен кошелёк сделки (credit_chain.rs).
     if chain {
@@ -608,6 +611,14 @@ async fn go(
         match result {
             Ok(t) => break t,
             Err(e) if super::transfer_locked::again(core, deal, from, &e, &mut locked).await => {}
+            // Решение 496: очередь кошелька DEX остановлена (перевод не подписывался) — автоматический перевод ждёт её
+            // освобождения до send.queue_max_wait_s; ручные «Перевести» / «Перегнать» не ждут. Время ожидания не
+            // входит в норму времени перевода.
+            Err(e)
+                if e.code == ErrorCode::QueueHalted
+                    && e.tx.is_none()
+                    && !super::risk_count::is_manual()
+                    && super::queue_wait::transfer(core, from, acc, &mut queue_wait, &mut started).await => {}
             Err(e) => match rules_apply::on_error_as(core, "Вывод", from, who, Some(deal), &e, attempt)
                 .await
             {

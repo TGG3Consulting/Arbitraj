@@ -73,7 +73,7 @@ pub async fn gas(core: &Core, deal: Deal, e: &OpError) {
 
 /// Снова продажа по рынку кнопкой: количество — по реальному балансу площадки (монеты с фонда — на торговый, решение
 /// 174), как у первого нажатия. Монет нет или баланс не получен — алерт с причиной. Принимает: ядро, сделку. Ошибок нет.
-async fn again(core: &Core, mut deal: Deal) {
+pub(super) async fn again(core: &Core, mut deal: Deal) {
     let (at, a) = (deal.at.clone(), deal.held_asset().clone());
     match super::manual_halted::on_hand_sell(core, &deal, &at, &a, deal.qty).await {
         Ok((qty, note)) => super::manual_halted::set_qty(&mut deal, qty, note),

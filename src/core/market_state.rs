@@ -58,6 +58,9 @@ pub struct MarketState {
     /// Очереди кошельков DEX по (площадка, счёт) — решение 132: у каждого кошелька своя.
     pub(super) queues:
         HashMap<(VenueId, Option<crate::core::types::DexAccountId>), WalletQueueState>,
+    /// Решение 496: кошельки, чья очередь занята сверх срока первой отмены (событие WalletQueue с overdue) — ворота
+    /// новых входов (wallet_queue_gate.rs). Только из последнего события очереди кошелька; только память.
+    pub(super) overdue: HashSet<(VenueId, Option<crate::core::types::DexAccountId>)>,
     /// Биржа → монеты с торгуемой спот-парой (MarketEvent::SpotPairs).
     pub(super) spot: HashMap<VenueId, HashSet<String>>,
     /// DEX → монеты, чьи пулы найдены, но ещё не прочитаны (MarketEvent::PoolsLoading, решение 61).
@@ -223,6 +226,12 @@ impl MarketState {
             }
             MarketEvent::WalletQueue(q) => {
                 let key = (q.venue.clone(), q.account.clone());
+                // Решение 496: флаг «занята сверх срока» — только из последнего события очереди этого кошелька.
+                if q.overdue && matches!(q.state, crate::core::types::WalletQueueState::Busy { .. }) {
+                    self.overdue.insert(key.clone());
+                } else {
+                    self.overdue.remove(&key);
+                }
                 let prev = self.queues.insert(key, q.state.clone());
                 Touched::WalletQueue { queue: q, prev }
             }

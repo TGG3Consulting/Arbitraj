@@ -302,6 +302,10 @@ pub(super) async fn sell(
     match res {
         Ok(r) => {
             deal.sale_unsure = false;
+            // Решение 496: продажа исполнена — цепочка ожидания очереди кошелька кончилась.
+            deal.queue_wait_since = None;
+            deal.queue_last_try = false;
+            deal.queue_not_halted = false;
             super::fills::trade(core, &mut deal, &r).await;
             deal.sells.push(r.clone());
             // Решение 177: продано — запись, с которой продавали, больше не нужна.
@@ -400,6 +404,11 @@ pub(super) async fn sell(
             let text = format!("исход продажи неизвестен: {e} — проверьте вручную");
             super::ledger::finish(core, &mut deal, Step::Halted, &text).await;
             super::manual_outcome::failed(core, &deal, why, &text).await;
+        }
+        // Решение 496: очередь кошелька DEX остановлена (транзакция не подписывалась) — продажа ждёт её освобождения
+        // до send.queue_max_wait_s и не тратит повторы stuck.unsent_retries_max (queue_wait.rs).
+        Err(e) if e.code == Some(ErrorCode::QueueHalted) && !e.sent => {
+            super::sell_loop::hop(super::sell_next::queue_wait(core, deal, &e, why)).await
         }
         // Решение 100: продажа не прошла (откат, не попала в блок, цена хуже допустимой, отказ площадки) — монеты на
         // месте; бот сам не повторяет (стартовое правило), а ставит алерт человеку: «Продать сейчас» (по реальному

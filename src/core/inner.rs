@@ -174,6 +174,9 @@ pub struct Inner {
     /// Монета могла освободиться (снята запись идущей сделки, замок монеты, сохранена сделка, отмена ожидания) — будит
     /// задачи ожидания ручных действий (manual_wait_run.rs).
     pub coin_wake: Notify,
+    /// Решение 496: пришло событие очереди кошелька DEX (tick.rs) — будит продажи и переводы, ждущие остановленную
+    /// очередь (queue_wait.rs).
+    pub queue_wake: Notify,
     /// Решение 174: монеты, которые сейчас продаются кнопкой «Продать» панели «Балансы» (повторное нажатие — отказ
     /// «уже продаётся»; метка Я-2 в active ставится вместе с этой, balance_sell.rs).
     pub balance_sells: Mutex<HashSet<super::coin_key::CoinKey>>,
@@ -327,6 +330,7 @@ impl Inner {
             manual_waits: Mutex::default(),
             manual_waits_live: Default::default(),
             coin_wake: Notify::new(),
+            queue_wake: Notify::new(),
             balance_sells: Mutex::default(),
             bal_cache: Default::default(),
             usdt_moves: Mutex::default(),

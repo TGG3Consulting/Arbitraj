@@ -139,11 +139,8 @@ pub async fn on_error_as(
     }
     // Решение 177: ручная команда и отказ до отправки — не «ошибка площадки подряд» (risk_count.rs).
     let manual = super::risk_count::is_manual();
-    // Решение 496 (дополнение решения 177): продажа выхода не попала в блок, а nonce занят нашей отменой — деньги не
-    // тронуты, это движение рынка: в «ошибки площадки подряд» не входит.
-    let exit_cancelled = who.exit && super::op_error::OpError::from(err).cancel_confirmed();
+    // Решение 497 (Q6): TxNotIncluded и OutcomeUnknown исключены общим правилом risk_count::counts.
     if !manual
-        && !exit_cancelled
         && super::risk_count::counts(err)
         && let Some(paused) = risk::on_error(core, venue)
     {

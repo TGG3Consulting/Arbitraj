@@ -18,9 +18,15 @@ const RULE_TEXTS: &[(&str, &str)] = &[
     // NodeReal -32000, crash1 id 26366481: nonce уже занят в блоке.
     ("nonce too low", "nonce уже занят"),
     // NodeReal -38000, crash2 id 24605533: голова билдера отстала от нашей.
-    ("maxblocknumber should not be", "предел блока бандла вне окна билдера"),
+    (
+        "maxblocknumber should not be",
+        "предел блока бандла вне окна билдера",
+    ),
     // NodeReal -32000, crash2 id 23485467.
-    ("bundle total profit is too low", "прибыль бандла мала для билдера"),
+    (
+        "bundle total profit is too low",
+        "прибыль бандла мала для билдера",
+    ),
     // NodeReal -32000, crash1 id 26442667: симуляция бандла без revertingTxHashes откатилась.
     ("non-reverting tx in bundle failed", "бандл откатился бы"),
     // BlockRazor RPC -32000, crash1 id 26400626: симуляция транзакции откатилась.
@@ -28,7 +34,10 @@ const RULE_TEXTS: &[(&str, &str)] = &[
     // 48 Club -48048, crash1 id 26403523: предел числа tx уровня 48SoulPoint.
     ("bundle too large", "бандл длиннее предела канала"),
     // JetBuilder -38000, crash1 id 26374276.
-    ("all txs in the bundle are from mempool", "все tx бандла уже в мемпуле"),
+    (
+        "all txs in the bundle are from mempool",
+        "все tx бандла уже в мемпуле",
+    ),
 ];
 
 /// Класс отказа канала.

@@ -164,8 +164,12 @@ pub async fn merge(
     usdt_dec: u8,
 ) -> Quote {
     match graph {
-        Ok(g) if ok => pick::pick(q, classic, g, side, usdt_dec).await,
+        Ok(g) if ok => {
+            super::graph_route::back(q, &classic).await;
+            pick::pick(q, classic, g, side, usdt_dec).await
+        }
         Ok(g) => {
+            super::graph_route::back(q, &classic).await;
             let mut out = classic;
             let best = pick::pick(q, out.clone(), g.clone(), side, usdt_dec).await;
             if best.route.as_ref().map(|r| r.mode) == Some(RouteMode::Graph) {

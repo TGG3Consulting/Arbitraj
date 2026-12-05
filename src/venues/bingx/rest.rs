@@ -175,10 +175,17 @@ async fn send(
 }
 
 /// Разбор ответа: {code, msg, data} или голый массив (истории ввода и вывода). Текст ответа — в сырой журнал
-/// (data/raw/bingx, соединение «rest <путь>»), кроме пути listenKey (user_key::PATH: ключ потока аккаунта — секрет сессии).
+/// (data/raw/bingx, соединение «rest <путь>»); у пути listenKey (user_key::PATH) — с маской ключа (listen_mask.rs).
 fn parse(ctx: &Ctx, path: &str, status: u16, text: String, op: Op) -> GatewayResult<Value> {
-    // Ответы пути ключа потока аккаунта (user_key.rs) содержат сам ключ — не пишутся.
-    if !path.contains(super::user_key::PATH) {
+    // Решение 497 (spec-T В.4, Р13.9(5)): ответы пути ключа потока аккаунта (user_key.rs) пишутся с маской ключа
+    // (listen_mask.rs), остальные — как есть. URL с подписью и заголовок X-BX-APIKEY в запись не идут (только тело ответа).
+    if path.contains(super::user_key::PATH) {
+        ctx.raw.write(
+            super::ctx::ID,
+            &format!("rest {path}"),
+            &super::listen_mask::mask(&text),
+        );
+    } else {
         ctx.raw
             .write(super::ctx::ID, &format!("rest {path}"), &text);
     }

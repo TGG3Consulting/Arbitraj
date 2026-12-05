@@ -684,9 +684,10 @@ async fn unpolled_unknown_outcome_waits_for_queue_free() {
     assert!(core.inner.risk.lock().unwrap().wallet_outcome.is_empty());
 }
 
-/// Решение 496 (дополнение решения 177): счёт «ошибок подряд» на трёх записях инцидента — вывод с отменой (id
-/// 26453770) считается, продажа выхода с подтверждённой отменой (id 26463282) — нет, истёкший пакет продажи (id
-/// 26465278) считается: счёт 2, паузы площадки нет (в инциденте счёт дошёл до 3 — пауза всей площадки).
+/// Решение 497 (Q6, меняет решение 177; прежде — дополнение 496): счёт «ошибок подряд» на трёх записях инцидента —
+/// вывод с отменой (id 26453770), продажа выхода с подтверждённой отменой (id 26463282) и истёкший пакет продажи (id
+/// 26465278) — все TxNotIncluded, ни одна не считается: счёта нет, паузы площадки нет (в инциденте счёт дошёл до 3 —
+/// пауза всей площадки).
 #[tokio::test]
 async fn confirmed_cancel_of_exit_sale_is_not_an_error_in_row() {
     use arb::core::rules_apply::{Who, on_error_as};
@@ -706,7 +707,7 @@ async fn confirmed_cancel_of_exit_sale_is_not_an_error_in_row() {
         on_error_as(&core, op, &v("bsc_dex"), who, Some(&deal), &err, 1).await;
     }
     let r = core.inner.risk.lock().unwrap();
-    assert_eq!(r.errors_in_row.get(&v("bsc_dex")), Some(&2));
+    assert_eq!(r.errors_in_row.get(&v("bsc_dex")).copied().unwrap_or(0), 0);
     assert!(!r.venue_paused.contains_key(&v("bsc_dex")));
 }
 

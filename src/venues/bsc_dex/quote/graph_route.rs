@@ -261,11 +261,13 @@ pub async fn merge(
 ) -> Quote {
     match graph {
         Ok(g) if g.route.as_ref().is_some_and(|r| r.executable) => {
+            back(q, &classic).await;
             pick::pick(q, classic, g, side, usdt_dec).await
         }
         // Неисполнимый как есть граф-маршрут: на сделку не берём. Если он ЛУЧШЕ классики — доносим его как signal_route
         // (лучший найденный сигнал для карточки, решение 84 вариант Б); на сделку остаётся классика.
         Ok(g) => {
+            back(q, &classic).await;
             let mut out = classic;
             let best = pick::pick(q, out.clone(), g.clone(), side, usdt_dec).await;
             if best.route.as_ref().map(|r| r.mode) == Some(RouteMode::Graph) {
@@ -291,6 +293,10 @@ pub async fn failed(q: &Quoting, e: &crate::gateway::errors::GatewayError, class
     if e.message.starts_with(graph_read::QUIET) {
         return;
     }
+    // Решение 497 (Q9): только при смене причины для монеты (quote/graph_log.rs).
+    if !super::graph_log::failure_is_new(&q.ctx.venue().0, &classic.asset.ticker, &e.message) {
+        return;
+    }
     q.ctx
         .log(
             Level::Warn,
@@ -308,6 +314,22 @@ pub async fn failed(q: &Quoting, e: &crate::gateway::errors::GatewayError, class
                 "classic_route_min_block": classic.route.as_ref().map(|r| r.block),
                 "classic_route_executable": classic.route.as_ref().map(|r| r.executable),
             })),
+        )
+        .await;
+}
+
+/// Решение 497 (Q9): граф дал маршрут после записанного отказа — одна запись «граф снова даёт маршрут» (Info
+/// dex.router_graph). Общая для merge и route_fit.rs merge. Принимает: расчёт, котировку классики (монета). Ошибок нет.
+pub async fn back(q: &Quoting, classic: &Quote) {
+    if !super::graph_log::recovered(&q.ctx.venue().0, &classic.asset.ticker) {
+        return;
+    }
+    q.ctx
+        .log(
+            Level::Info,
+            "dex.router_graph",
+            format!("граф-роутер снова даёт маршрут: {}", classic.asset.ticker),
+            Some(serde_json::json!({ "asset": classic.asset, "side": classic.side })),
         )
         .await;
 }

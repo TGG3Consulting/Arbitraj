@@ -80,7 +80,7 @@ pub async fn send_approvals(
             return Err(env
                 .ctx
                 .err(
-                    ErrorCode::SwapReverted,
+                    approve_fail_code(d.chain.outcome),
                     format!("Разрешение (approve) не прошло: {:?}", d.chain.outcome),
                 )
                 .with_tx(d.chain)
@@ -345,3 +345,18 @@ pub(super) fn rejection_state(
 #[cfg(test)]
 #[path = "router_budget_tests.rs"]
 mod router_budget_tests;
+
+/// Код ошибки разрешения (approve), не вошедшего успешно (решение 497, Q7). Принимает: исход транзакции разрешения.
+/// Возвращает: NotIncluded (nonce занят отменой, хеш — в tx.cancel_hash) — TxNotIncluded: повтор продажи безопасен
+/// (решение 229); прочее (откат в блоке) — SwapReverted, как раньше. Все сети (файл общий). Ошибок нет.
+fn approve_fail_code(outcome: TxOutcome) -> ErrorCode {
+    if outcome == TxOutcome::NotIncluded {
+        ErrorCode::TxNotIncluded
+    } else {
+        ErrorCode::SwapReverted
+    }
+}
+
+#[cfg(test)]
+#[path = "swap_send_q7_tests.rs"]
+mod q7_tests;

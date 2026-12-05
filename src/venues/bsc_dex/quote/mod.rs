@@ -109,6 +109,7 @@ pub mod graph_exec;
 pub mod graph_executor;
 pub mod graph_fit;
 pub mod graph_legs;
+pub mod graph_log;
 pub mod graph_reuse;
 pub mod graph_route;
 pub mod graph_seq;

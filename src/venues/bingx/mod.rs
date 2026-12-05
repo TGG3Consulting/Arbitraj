@@ -34,6 +34,7 @@ pub mod pairs_watch;
 pub mod rate_block;
 pub mod rate_pause;
 pub mod resolve;
+pub mod listen_mask;
 pub mod rest;
 pub mod settle;
 pub mod subs;

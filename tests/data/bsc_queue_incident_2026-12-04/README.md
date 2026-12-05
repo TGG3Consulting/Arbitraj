@@ -7,8 +7,10 @@
 | `channels.txt` | все записи журнала `send.*` за 22:38–22:50 (id записи, время, уровень, вид, текст) | выгрузка crash2/channels.txt, целиком |
 | `txs.jsonl` | 69 хешей из записей журнала и ответы узла по каждому (`eth_getTransactionByHash`, `eth_getTransactionReceipt`) | выгрузка crash2/txs.jsonl, целиком |
 | `send_settings.json` | значения `send.*` площадки bsc_dex и `channel.min_gas_price_gwei` каналов на момент инцидента | вырезка из crash2/settings.json («текущие_значения») |
-| `core_op_errors.jsonl` | семь записей журнала `core.op_error` (id 26405201, 26406171, 26406173, 26453770, 26463282, 26465278, 26544894): ошибка шлюза целиком — код, факт транзакции, «чем найти» | вырезка из выгрузки crash1/journal.jsonl по id |
+| `channel_rejects.jsonl` | 11 записей `send.channel_rejected` (id, вид, текст): crash1 id 26403523, 26403226, 26470048, 26444957, 26445064, 26366481, 26374276, 26442667, 26400626; crash2/journal_before id 24605533, 23485467 | вырезка из crash1/journal.jsonl и crash2/journal_before.jsonl (spec-K-v8 К-8) |
+| `core_op_errors.jsonl` | восемь записей журнала `core.op_error` (id 26405201, 26406171, 26406173, 26453770, 26463282, 26465278, 26544894, 26441904 — approve покупки NotIncluded, добавлена в проходе 2): ошибка шлюза целиком — код, факт транзакции, «чем найти» | вырезка из выгрузки crash1/journal.jsonl по id |
 | `bingx_100410.jsonl` | три записи журнала с текстом ответа BingX 100410 (id 26428040 и 26546103 — с меткой разблокировки, 26462316 — «rate limited» без метки); сырые тела ответов не записаны | вырезка из выгрузки crash1/journal.jsonl по id |
 | `f5_ladder.out.txt` | расчёт лестницы цены отмены финального аудита F-5 (раздел 3 — правило решения 496: ступени сверху вниз с округлением вниз) | scripts/audit5/f5_ladder.out.txt, целиком |
 
 Кто читает: `src/venues/bsc_dex/send/ladder_tests.rs`, `src/venues/bsc_dex/wallet/auto_release_hashes_tests.rs`, `tests/bsc_dex_queue.rs`, `tests/core_wallet_pause.rs`.
+| `router_graph.jsonl` | 600 записей `dex.router_graph` (id, площадка, тикер, текст) — первые по порядку в crash1/journal.jsonl с текстом не длиннее 600 символов (длинные пропущены ради размера) | вырезка из crash1/journal.jsonl (решение 497 Q9) |

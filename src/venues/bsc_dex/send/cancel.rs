@@ -11,7 +11,10 @@
 //! Решение 436: отмена уходит без условия eth_sendRawTransactionConditional (send/sequencer_cond.rs) — обычной отправкой.
 //! Решение 496: хеш отмены пишется в SQLite до отправки (wallet/queue_store.rs cancels_add; у обмена с вариантами —
 //! tip_variants before_cancel) — у всех сетей.
-//! Кто вызывает: send/track.rs.
+//! Решение 496, «быстрая платная отмена» (Watch::fast — только legacy без окна «выброшена», BSC): цену отмены решает
+//! лестница (send/ladder.rs, send/track_step.rs), подпись и подача разделены (sign / post — трекер запоминает
+//! подписанную отмену до подачи), перед подписью — сверка монеты газа кошелька.
+//! Кто вызывает: send/track.rs (send — прежний путь), send/track_step.rs (sign, post).
 //! От чего зависит: send/mod.rs (dispatch, gas_floor), send/tx.rs, send/tx_price.rs, send/track_util.rs (Watch).
 //! Настройки: send.cancel_gas_bump_pct, send.bundle_max_blocks, send.gas_limit_margin_pct (все — через SendCfg).
 //!
@@ -29,6 +32,7 @@ use super::super::ctx::Ctx;
 use super::ready::Ready;
 use super::track_util::Watch;
 use super::tx::{self, SendCfg};
+use super::super::wallet::signer::SignedTx;
 use super::tx_price::TxPrice;
 
 /// Цена газа отмены: прошлая × (1 + надбавка/100), вверх до wei, не ниже минимума каналов (тип 2 — обе цены,
@@ -73,11 +77,22 @@ fn strict(
     super::tx_price::floored(bumped, floor, base)
 }
 
-/// Отправляет отмену. Принимает: что отслеживается (каналы, счётчики, кошелёк, nonce, настройки, подписант — всё из
-/// Watch, прочитано до отправки исходной), цену газа, текущий блок.
-/// Возвращает: хеш отмены (принята хотя бы одним каналом или ответ канала не дошёл — она может быть в пуле).
-/// Ошибки: оценка газа, подпись, все каналы ответили отказом.
+/// Отправляет отмену (подпись и подача подряд — путь сетей без «быстрой платной отмены»). Принимает: что отслеживается
+/// (каналы, счётчики, кошелёк, nonce, настройки, подписант — всё из Watch, прочитано до отправки исходной), цену газа,
+/// текущий блок. Возвращает: хеш отмены (принята хотя бы одним каналом или ответ канала не дошёл — она может быть в
+/// пуле). Ошибки: оценка газа, подпись, запись хеша в SQLite, все каналы ответили отказом.
 pub async fn send(w: &Watch, price: TxPrice, head: u64) -> GatewayResult<B256> {
+    let signed = sign(w, price, head).await?;
+    post(w, &signed, head).await?;
+    Ok(signed.hash)
+}
+
+/// Что делает: собирает и подписывает отмену (перевод 0 монеты газа себе с тем же nonce). Решение 496: у «быстрой
+/// платной отмены» (Watch::fast, BSC) перед подписью — сверка монеты газа кошелька на «цена × лимит газа»
+/// (exec/gas_fund.rs; у OP Stack сверка была и раньше — с платой L1). Принимает: что отслеживается, цену газа, текущий
+/// блок. Возвращает: подписанную отмену. Ошибки: оценка газа, InsufficientBalance (монеты газа не хватает), узел,
+/// подпись.
+pub async fn sign(w: &Watch, price: TxPrice, head: u64) -> GatewayResult<SignedTx> {
     let ctx = &w.ctx;
     let margin = w.cfg.gas_margin_pct;
     let gas = tx::limit_by(ctx, margin, w.from, w.from, &Bytes::new(), U256::ZERO).await?;
@@ -90,8 +105,11 @@ pub async fn send(w: &Watch, price: TxPrice, head: u64) -> GatewayResult<B256> {
             .saturating_mul(U256::from(gas))
             .saturating_add(extra);
         super::super::exec::gas_fund::ensure(ctx, w.from, need).await?;
+    } else if w.fast() {
+        let need = price.cap().saturating_mul(U256::from(gas));
+        super::super::exec::gas_fund::ensure(ctx, w.from, need).await?;
     }
-    let signed = price.sign(
+    price.sign(
         ctx,
         &w.key,
         "Подпись отмены",
@@ -99,7 +117,14 @@ pub async fn send(w: &Watch, price: TxPrice, head: u64) -> GatewayResult<B256> {
         w.nonce,
         gas,
         call,
-    )?;
+    )
+}
+
+/// Что делает: записывает хеш подписанной отмены в SQLite и подаёт её в каналы исходной транзакции. Принимает: что
+/// отслеживается, подписанную отмену, текущий блок. Возвращает: итог по каналам (кто принял, время ответа). Ошибки:
+/// запись хеша (отмена не подана), все каналы ответили отказом и узел транзакцию не знает.
+pub async fn post(w: &Watch, signed: &SignedTx, head: u64) -> GatewayResult<super::Dispatched> {
+    let ctx = &w.ctx;
     let max_block = head + w.cfg.bundle_max;
     // Решение 436: отмена — без условия секвенсора (её дело занять nonce; время головы не нужно).
     let terms = super::sequencer_cond::Terms::default();
@@ -114,8 +139,7 @@ pub async fn send(w: &Watch, price: TxPrice, head: u64) -> GatewayResult<B256> {
                 ctx.err(crate::gateway::errors::ErrorCode::Internal, text)
             })?;
     }
-    super::dispatch(ctx, &w.stats, &w.ready, &signed.raw, None, max_block, terms).await?;
-    Ok(signed.hash)
+    super::dispatch(ctx, &w.stats, &w.ready, &signed.raw, None, max_block, terms).await
 }
 
 #[cfg(test)]

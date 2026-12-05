@@ -1,0 +1,231 @@
+//! Файл: venues/bsc_dex/send/track_step.rs
+//! Что делает: решение 496 — шаг «быстрой платной отмены» трекера (send/track.rs), только для legacy-транзакции сети
+//! без окна «выброшена» (Watch::fast, BSC). Транзакция не вошла в блок за send.max_wait_blocks, nonce не занят:
+//! 1. один раз — событие ядру «очередь занята сверх срока» (WalletQueue.overdue): ворота новых входов кошелька
+//!    закрываются. Шлётся по наступлению срока, до попытки отмены и независимо от её итога, и только если очередь
+//!    занята этой транзакцией (аудит F-5, К8);
+//! 2. решение по отмене — send/ladder.rs cancel_step: новая цена по лестнице к потолку send.exit_gas_cap_gwei (или
+//!    «прошлая + надбавка» без потолка), повторная подача последней подписанной отмены, остановка (потолок не задан и
+//!    цена упёрлась в send.cancel_max_gas_gwei — как до релиза). Лимит send.cancel_max_attempts очередь не
+//!    останавливает: после него та же отмена подаётся повторно во все каналы исходной транзакции;
+//! 3. монеты газа не хватает на цену ступени — попытка по наименьшей цене замены; не хватает и на неё: подписанная
+//!    отмена уже есть — её повторная подача; не подписана ни одна — остановка очереди с причиной (К7);
+//! 4. хеш новой отмены — в список слежения и журнал отмен («чем найти») ДО подачи в каналы (К3); «последняя
+//!    подписанная отмена» запоминается только после успешной подписи (К2).
+//!
+//! Предел по времени — send.queue_max_wait_s от запуска слежения (первая проверка цикла трекера, не меняется); по
+//! его истечении последняя подписанная отмена и каналы передаются остановленной очереди (leave → Follow.resend →
+//! wallet/auto_release.rs), которая продолжает её подавать.
+//! Кто вызывает: send/track.rs.
+//! От чего зависит: send/ladder.rs, send/cancel.rs (sign, post), send/mod.rs (resubmit, gas_floor), send/track_util.rs
+//! (Watch, Quiet, Resend), send/stats.rs (событие ядру), wallet/queue_ref.rs.
+//! Настройки: нет (всё — из SendCfg, прочитано до отправки исходной: решение 398).
+
+use alloy_primitives::{B256, Bytes, U256};
+use serde_json::json;
+
+use crate::core::types::{DexAccountId, WalletQueue, WalletQueueState};
+use crate::gateway::errors::ErrorCode;
+use crate::gateway::events::MarketEvent;
+use crate::storage::journal::Level;
+
+use super::cancel;
+use super::ladder::{self, CancelStep};
+use super::track_util::{Quiet, Resend, Watch};
+use super::tx_price::TxPrice;
+
+/// Состояние отмен одной транзакции.
+pub struct Fast {
+    /// Номер попытки отмены (растёт и на неушедших).
+    attempt: u64,
+    /// Наибольшая цена, уже подписанная с этим nonce (исходная или отмена), wei.
+    top: U256,
+    /// Последняя подписанная отмена: хеш, байты, цена.
+    last: Option<(B256, Bytes, U256)>,
+    /// Событие «занята сверх срока» уже отправлено.
+    overdue: bool,
+    /// Запись журнала о повторной подаче уже сделана (одна на транзакцию).
+    resent: bool,
+}
+
+impl Fast {
+    /// Состояние для транзакции; None — не «быстрая платная отмена» (другая сеть). Ошибок нет.
+    pub fn new(w: &Watch) -> Option<Self> {
+        w.fast().then(|| Self {
+            attempt: 0,
+            top: w.price.cap(),
+            last: None,
+            overdue: false,
+            resent: false,
+        })
+    }
+
+    /// Дополнение к причине остановки по сроку (К5): отмена подаётся дальше — вручную очередь лучше не снимать, пока
+    /// отмена может войти. Пусто — подписанной отмены нет. Ошибок нет.
+    pub fn note(&self) -> &'static str {
+        if self.last.is_some() {
+            "; отмена подаётся дальше, очередь снимется сама по квитанции; вручную не снимать, пока отмена может \
+             войти, — первая транзакция после снятия может быть вытеснена отменой"
+        } else {
+            ""
+        }
+    }
+
+    /// Что делает: слежение кончилось итогом «исход не установлен» — последняя подписанная отмена и каналы уходят
+    /// остановленной очереди (Follow.resend). Принимает: что отслеживалось (каналы забираются). Ошибок нет.
+    pub fn leave(self, w: &mut Watch) {
+        let Some((hash, raw, _)) = self.last else {
+            return;
+        };
+        let r = Resend {
+            hash,
+            raw,
+            ready: std::mem::take(&mut w.ready),
+            bundle_max: w.cfg.bundle_max,
+            every: w.cfg.max_wait,
+        };
+        *w.resend.lock().unwrap_or_else(|p| p.into_inner()) = Some(r);
+    }
+
+    /// Событие ядру «очередь занята сверх срока» — один раз и только пока очередь занята этой транзакцией. В SQLite не
+    /// пишется. Ошибок нет.
+    fn announce(&mut self, w: &Watch) {
+        if self.overdue {
+            return;
+        }
+        self.overdue = true;
+        let state = w.queue.state();
+        if !matches!(&state, WalletQueueState::Busy { hash, .. } if *hash == w.hash) {
+            return;
+        }
+        w.stats.emit(MarketEvent::WalletQueue(WalletQueue {
+            venue: w.ctx.venue(),
+            account: w.ctx.account.clone().map(DexAccountId),
+            state,
+            nonce_taken: None,
+            note: None,
+            overdue: true,
+        }));
+    }
+
+    /// Что делает: один шаг отмены (см. шапку). Принимает: что отслеживается, список наших хешей nonce (новая отмена
+    /// добавляется до подачи), журнал трекера, текущий блок. Возвращает: None — слежение продолжается; Some(причина) —
+    /// исход не установлен, очередь останавливается. Ошибок нет: сбои подписи и каналов — в журнал, повтор на
+    /// следующем сроке.
+    pub async fn step(&mut self, w: &Watch, ours: &mut Vec<B256>, quiet: &mut Quiet, head: u64) -> Option<String> {
+        self.announce(w);
+        self.attempt += 1;
+        let cfg = &w.cfg;
+        let Some(need) = ladder::need_of(self.top, cfg.bump_pct, super::gas_floor(&w.ready)) else {
+            let msg = format!("цена замены от {} wei не считается (блок {head})", self.top);
+            quiet.warn("cancel_price", msg).await;
+            return None;
+        };
+        let signed = self.last.is_some();
+        let step = ladder::cancel_step(
+            cfg.ladder.as_ref(),
+            cfg.cancel_max_wei,
+            cfg.cancel_max_attempts,
+            self.attempt,
+            need,
+            signed,
+        );
+        let price = match step {
+            CancelStep::Stop => {
+                return Some(format!(
+                    "цена газа следующей отмены {need} wei выше send.cancel_max_gas_gwei"
+                ));
+            }
+            CancelStep::Resend => return self.resend(w, quiet, head).await,
+            CancelStep::New(p) => p,
+        };
+        // К7: ступень → наименьшая цена замены → отказ.
+        let mut tx = cancel::sign(w, TxPrice::Legacy(price), head).await.map(|s| (s, price));
+        if need < price && matches!(&tx, Err(e) if e.code == ErrorCode::InsufficientBalance) {
+            tx = cancel::sign(w, TxPrice::Legacy(need), head).await.map(|s| (s, need));
+        }
+        let (tx, price) = match tx {
+            Ok(x) => x,
+            Err(e) if e.code == ErrorCode::InsufficientBalance && signed => {
+                return self.resend(w, quiet, head).await;
+            }
+            Err(e) if e.code == ErrorCode::InsufficientBalance => {
+                return Some(format!("нет монеты газа на отмену: {}", e.message));
+            }
+            Err(e) => {
+                let msg = format!("отмена (nonce {}, {price} wei) не подписана: {}", w.nonce, e.message);
+                quiet.warn("cancel", msg).await;
+                return None;
+            }
+        };
+        let before = (self.top, self.last.clone());
+        self.top = self.top.max(price);
+        self.last = Some((tx.hash, tx.raw.clone(), price));
+        // К3: хеш — в список слежения и «чем найти» до подачи (отмена, отклонённая сейчас и принятая на повторе, тоже
+        // может занять nonce).
+        ours.push(tx.hash);
+        match w.cancels.lock() {
+            Ok(mut v) => v.push(tx.hash),
+            Err(p) => p.into_inner().push(tx.hash),
+        }
+        match cancel::post(w, &tx, head).await {
+            Ok(d) => {
+                quiet.ok("cancel").await;
+                let msg = format!(
+                    "{} не попала за send.max_wait_blocks — отмена {} (nonce {}, {price} wei)",
+                    w.hash, tx.hash, w.nonce
+                );
+                let ms: serde_json::Map<String, serde_json::Value> =
+                    d.ms.iter().map(|(id, ms)| (id.clone(), json!(ms))).collect();
+                let data = json!({
+                    "hash": w.hash, "cancel": tx.hash, "nonce": w.nonce, "step": self.attempt,
+                    "price_wei": price.to_string(), "head": head, "resend": false, "channels_ms": ms,
+                });
+                w.ctx.log(Level::Warn, "send.tx_not_included", msg, Some(data)).await;
+            }
+            Err(e) => {
+                // Хеш не записан в SQLite (отмена в каналы не подавалась) — она не «последняя подписанная»: повторно
+                // подавать можно только отмену, чей хеш сохранён.
+                if matches!(e.code, ErrorCode::Internal | ErrorCode::OutcomeUnknown) {
+                    (self.top, self.last) = before;
+                }
+                let msg = format!("отмена (nonce {}, {price} wei) не ушла: {}", w.nonce, e.message);
+                quiet.warn("cancel", msg).await;
+            }
+        }
+        None
+    }
+
+    /// Повторная подача последней подписанной отмены во все каналы исходной транзакции с новым пределом блока; запись
+    /// журнала с ответами каналов — одна на транзакцию. Возвращает: None (слежение продолжается). Ошибок нет.
+    async fn resend(&mut self, w: &Watch, quiet: &mut Quiet, head: u64) -> Option<String> {
+        let Some((hash, raw, price)) = self.last.clone() else {
+            return None;
+        };
+        let lanes = super::resubmit(&w.ctx, &w.ready, &raw, head + w.cfg.bundle_max).await;
+        if lanes.iter().all(|(_, _, refused)| refused.is_some()) {
+            let msg = format!("повторная подача отмены {hash} (nonce {}): ни один канал не принял", w.nonce);
+            quiet.warn("cancel", msg).await;
+        } else {
+            quiet.ok("cancel").await;
+        }
+        if !self.resent {
+            self.resent = true;
+            let answers: serde_json::Map<String, serde_json::Value> = lanes
+                .iter()
+                .map(|(id, ms, refused)| (id.clone(), json!({ "ms": ms, "refused": refused })))
+                .collect();
+            let data = json!({
+                "hash": w.hash, "cancel": hash, "nonce": w.nonce, "step": self.attempt,
+                "price_wei": price.to_string(), "head": head, "resend": true, "channels": answers,
+            });
+            let msg = format!(
+                "{} не попала за send.max_wait_blocks — отмена {hash} подаётся повторно (nonce {}, {price} wei), дальше — \
+                 раз в send.max_wait_blocks без записей",
+                w.hash, w.nonce
+            );
+            w.ctx.log(Level::Warn, "send.tx_not_included", msg, Some(data)).await;
+        }
+        None
+    }
+}

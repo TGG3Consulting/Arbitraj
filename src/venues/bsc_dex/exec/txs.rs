@@ -459,6 +459,7 @@ async fn send_with_gas(
     let follow = Follow {
         cancels: cancel_log.clone(),
         sent_block: head.number,
+        resend: Default::default(),
     };
     let sent = send::sent_log::Sent {
         hash: signed.hash,
@@ -471,6 +472,7 @@ async fn send_with_gas(
         variants: manifest.as_ref().map(|m| m.hashes()).unwrap_or_default(),
     };
     send::sent_log::sent(ctx, sent, &d).await;
+    let hold = slot.hold();
     let watch = Watch {
         ctx: ctx.clone(),
         heads: env.heads.clone(),
@@ -488,8 +490,9 @@ async fn send_with_gas(
         key,
         chain_id: chain,
         op_oracle: oracle,
+        queue: hold.queue_ref(),
+        resend: follow.resend.clone(),
     };
-    let hold = slot.hold();
     let after = After {
         ctx,
         heads: &env.heads,

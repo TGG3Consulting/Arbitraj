@@ -19,6 +19,9 @@
 //! записанная до отправки отмены, и журнал отмен трекера в памяти — wallet/auto_release_hashes.rs); вошла отмена —
 //! пометка «отмена 0x… транзакции 0x… вошла в блок N». Nonce заняла транзакция, не совпавшая с намерением
 //! (preintent_recover Foreign), и это наша отмена — очередь снимается так же. Действует на всех сетях.
+//! Решение 496 (BSC, до перезапуска): пока nonce не занят, задача раз в send.max_wait_blocks подаёт последнюю
+//! подписанную отмену трекера во все каналы исходной транзакции (Watch.resend) — без предела по времени, пока очередь
+//! стоит с этой транзакцией; человек снял очередь — на следующем блоке задача кончается.
 //! Одна задача на транзакцию (по хешу): остановка в трекере и восстановление после запуска не запускают две.
 //! Кто вызывает: send/settle.rs (halt), resubscribe_wallets.rs (остановленная очередь после запуска).
 //! От чего зависит: wallet/queue_ref.rs (QueueRef), wallet/queue_store.rs, wallet/signer.rs, node/heads.rs, node/rpc.rs,
@@ -44,7 +47,7 @@ use super::super::ctx::Ctx;
 use super::super::node::heads::Heads;
 use super::super::node::rpc;
 use super::super::send::stats::Stats;
-use super::super::send::track_util::CancelLog;
+use super::super::send::track_util::{CancelLog, Resend};
 use super::auto_release_hashes::{self as hashes, Decision, Mined};
 use super::queue_ref::QueueRef;
 use super::queue_store;
@@ -67,6 +70,10 @@ pub struct Watch {
     /// Решение 496: журнал отмен трекера в памяти (send/track_util.rs CancelLog); None — после перезапуска (отмены
     /// тогда только из строки SQLite).
     pub cancels: Option<CancelLog>,
+    /// Решение 496: последняя подписанная отмена и каналы исходной транзакции (от трекера, send/settle.rs) — пока
+    /// nonce не занят, она подаётся повторно раз в send.max_wait_blocks. None — подавать нечего (другая сеть, отмен не
+    /// было, перезапуск: подписанная отмена и каналы в SQLite не хранятся — только слежение).
+    pub resend: Option<Resend>,
 }
 
 /// Что делает: запустить проверку на каждом блоке (если по этому хешу её ещё нет). Ошибок нет.
@@ -107,6 +114,9 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
     let mut said = false;
     let mut ordinary = false;
     let mut scan_after = None;
+    // Решение 496 (К4): блок прошлой подачи отмены; начальное значение — блок остановки (первая голова задачи).
+    let mut fed: Option<u64> = None;
+    let mut fed_said = false;
     while rx.changed().await.is_ok() {
         if !same(&w) {
             return;
@@ -130,6 +140,26 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
             continue;
         };
         if n.to::<u64>() <= w.nonce {
+            // Решение 496: nonce не занят — раз в срок та же подписанная отмена подаётся во все каналы исходной
+            // транзакции (ничего не подписывается, монета газа не проверяется). Отметка блока ставится ДО подачи при
+            // любом ответе каналов (К4); очередь уже сняли — подачи нет (проверка в начале витка и здесь).
+            let head = rx.borrow_and_update().as_ref().map(|h| h.number);
+            if let (Some(r), Some(head)) = (&w.resend, head) {
+                let last = *fed.get_or_insert(head);
+                if head >= last + r.every && same(&w) {
+                    if fed == Some(last) && !fed_said {
+                        fed_said = true;
+                        let t = format!(
+                            "Очередь кошелька: nonce {} не занят — отмена {:#x} подаётся дальше раз в {} блоков, пока \
+                             очередь стоит",
+                            w.nonce, r.hash, r.every
+                        );
+                        w.ctx.log(Level::Warn, "send.queue_halted", t, None).await;
+                    }
+                    fed = Some(head);
+                    super::super::send::resubmit(&w.ctx, &r.ready, &r.raw, head + r.bundle_max).await;
+                }
+            }
             continue;
         }
         if !ordinary {

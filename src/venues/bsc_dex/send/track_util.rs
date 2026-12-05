@@ -40,7 +40,26 @@ pub fn cancels_of(log: &CancelLog) -> Vec<B256> {
 pub struct Follow {
     pub cancels: CancelLog,
     pub sent_block: u64,
+    /// Последняя подписанная отмена и каналы — трекер кладёт их сюда, когда кончает слежение итогом «исход не
+    /// установлен»: остановленная очередь продолжает подавать эту отмену (wallet/auto_release.rs).
+    pub resend: ResendSlot,
 }
+
+/// Решение 496: последняя подписанная отмена для повторной подачи из остановленной очереди — уже подписанные байты
+/// (ключ и настройки не читаются) и то, что прочитано до отправки исходной (решение 398): каналы и числа блоков.
+pub struct Resend {
+    pub hash: B256,
+    pub raw: alloy_primitives::Bytes,
+    /// Каналы исходной транзакции.
+    pub ready: Vec<Ready>,
+    /// send.bundle_max_blocks — предел блока бандла = голова + это число.
+    pub bundle_max: u64,
+    /// send.max_wait_blocks — раз во сколько блоков подавать.
+    pub every: u64,
+}
+
+/// Место для Resend, общее у трекера и решения об очереди.
+pub type ResendSlot = std::sync::Arc<std::sync::Mutex<Option<Resend>>>;
 
 /// Итог ожидания.
 pub struct Tracked {
@@ -91,12 +110,23 @@ pub struct Watch {
     pub chain_id: u64,
     /// Подтверждённый GasPriceOracle Base для всех замен исходной транзакции.
     pub op_oracle: Option<super::super::node::op_fees::Oracle>,
+    /// Решение 496: состояние очереди кошелька без удержания — событие «занята сверх срока» шлётся, только пока
+    /// очередь занята этой транзакцией.
+    pub queue: super::super::wallet::queue_ref::QueueRef,
+    /// Решение 496: куда положить последнюю подписанную отмену при итоге «исход не установлен» (Follow.resend).
+    pub resend: ResendSlot,
 }
 
 impl Watch {
     /// Тариф и политика исходной транзакции закреплены до подписи, включая режим без отмен секвенсора.
     pub(super) fn strict_replacement(&self) -> bool {
         matches!(self.price, super::tx_price::TxPrice::Eip1559(..)) && self.cfg.drop_wait.is_none()
+    }
+
+    /// Решение 496: «быстрая платная отмена» — только legacy-транзакция сети без окна «выброшена» (BSC). Base и
+    /// Ethereum (тип 2) и Arbitrum (drop_wait) идут прежними ветками трекера.
+    pub(super) fn fast(&self) -> bool {
+        matches!(self.price, super::tx_price::TxPrice::Legacy(_)) && self.cfg.drop_wait.is_none()
     }
 }
 

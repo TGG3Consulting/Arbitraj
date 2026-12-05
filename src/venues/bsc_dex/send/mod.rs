@@ -60,6 +60,7 @@ pub mod tip_variants;
 pub mod track;
 pub mod track_l1;
 pub mod track_look;
+pub mod track_step;
 pub mod track_util;
 pub mod tx;
 pub mod tx_1559;
@@ -220,6 +221,26 @@ pub async fn dispatch(
     let mut all = vec![tx.clone()];
     all.extend(tip_tx.cloned());
     classify(ctx, stats, join_all(jobs).await, &all, max_block).await
+}
+
+/// Решение 496: итог повторной подачи уже подписанной транзакции по одному каналу: (канал, мс ответа, отказ — None,
+/// если канал принял).
+pub type Lane = (String, u64, Option<String>);
+
+/// Что делает: повторная подача уже подписанной транзакции (той же отмены, тот же хеш) во все каналы параллельно —
+/// без разбора classify: не пишет send.channel_rejected на каждый отказ, не трогает счётчики и состояние каналов и не
+/// спрашивает узел (каналы уже получали эту транзакцию; «already known» — успех, send/ready.rs). Принимает: окружение,
+/// каналы исходной транзакции, байты, предел блока бандла. Возвращает: итог по каждому каналу. Ошибок нет.
+pub async fn resubmit(ctx: &Ctx, ready: &[Ready], tx: &Bytes, max_block: u64) -> Vec<Lane> {
+    let txs = [tx.clone()];
+    let jobs = ready
+        .iter()
+        .map(|r| attempt(ctx, r, &txs, max_block, Terms::default(), false));
+    join_all(jobs)
+        .await
+        .into_iter()
+        .map(|a| (a.id.to_string(), a.ms, a.result.err().map(|e| e.message)))
+        .collect()
 }
 
 /// Publishes each channel's selected variant as soon as that channel is ready.

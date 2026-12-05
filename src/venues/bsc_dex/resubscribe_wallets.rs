@@ -67,6 +67,7 @@ impl Subs {
                             nonce: *n,
                             hash: *h,
                             cancels: None,
+                            resend: None,
                         },
                         b.clone(),
                     );

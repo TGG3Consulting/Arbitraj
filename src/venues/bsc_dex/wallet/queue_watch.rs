@@ -69,6 +69,7 @@ async fn announce(p: &Parts, st: WalletQueueState) {
                     nonce: *n,
                     hash: *h,
                     cancels: None,
+                    resend: None,
                 },
                 p.clone(),
             );

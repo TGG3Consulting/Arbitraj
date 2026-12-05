@@ -10,7 +10,7 @@
 //! найти» (exec/txs.rs, exec/bundle_send.rs), исход выясняет ядро (решения 231/233).
 //! Решение 437: «выброшена» без отмены (сеть eip1559_l1, send/track_l1.rs) — nonce свободен, очередь свободна сразу.
 //! Решение 496: остановленная очередь получает от трекера журнал отмен (After.follow) — самоснятие проверяет и их
-//! квитанции; «очередь свободна» одиночной транзакции — запись журнала send.final с данными (send/sent_log.rs).
+//! квитанции — и последнюю подписанную отмену с каналами (Follow.resend) — самоснятие продолжает её подавать; «очередь свободна» одиночной транзакции — запись журнала send.final с данными (send/sent_log.rs).
 //! Кто вызывает: exec/txs.rs (задача трекера одиночной), exec/bundle_send.rs (задача трекера бандла — settle_bundle);
 //! guarded / joined — те же два места.
 //! От чего зависит: wallet/nonce.rs (Hold), send/track_util.rs (Tracked, Quiet), send/stats.rs, send/tx.rs, node/rpc.rs,
@@ -215,6 +215,10 @@ async fn halt(a: &After<'_>, hold: &Hold, why: String) {
         nonce: a.nonce,
         hash: a.hash,
         cancels: a.follow.map(|f| f.cancels.clone()),
+        // Решение 496: последняя подписанная отмена и каналы от трекера — остановленная очередь подаёт её дальше.
+        resend: a
+            .follow
+            .and_then(|f| f.resend.lock().unwrap_or_else(|p| p.into_inner()).take()),
     });
 }
 

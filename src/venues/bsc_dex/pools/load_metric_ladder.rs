@@ -14,6 +14,8 @@
 //! Кто вызывает: pools/load_metric.rs, pools/load_izi.rs, pools/ladder_refine.rs (ask).
 //! От чего зависит: ctx.rs, node/rpc.rs, tokens.rs, registry.rs, quote/virtual_quoter.rs, ladder_counter.rs (amounts),
 //! ladder_refine.rs, core/types.
+//! Решение 497 (Р20): проход лесенки (ask с stop) шлёт сначала только первую сумму — у пустого направления пула один
+//! откат eth_call на блок вместо N; при полном ответе остальные суммы второй пачкой на том же блоке.
 //! Настройки: dex.pmm_ladder_usd, dex.pmm_ladder_counter, dex.pmm_ladder_refine_points [DEX] (не задана — лесенки нет,
 //! пул без котировки; без уплотнения — как раньше).
 
@@ -144,7 +146,45 @@ async fn pass(
 /// квотер, `stop` — прекратить разбор на первом крае (проход лесенки: ответы после края не смотрятся, как раньше).
 /// Возвращает: ответы по порядку сумм (при `stop` — до первого края включительно). Ошибки: узел (вся пачка или элемент
 /// — не откат пула), BadResponse (ответ не по ABI), Internal (код квотера).
+/// Решение 497 (Р20, ETHCALL-reverts вариант А): при `stop` сначала одна первая сумма лесенки; край — сразу итог (один
+/// откат вместо N, ответы после края всё равно отбрасывались); полный ответ — остальные суммы второй пачкой на том же
+/// теге (тот же блок). Итог (точки и край) тот же, что у одной пачки. Без `stop` (ladder_refine.rs) — одна пачка.
 pub(super) async fn ask(
+    ctx: &Ctx,
+    pool: Address,
+    zero_for_one: bool,
+    amounts: &[U256],
+    tag: &Value,
+    q: Quoter,
+    stop: bool,
+) -> GatewayResult<Vec<Answer>> {
+    if !stop || amounts.len() < 2 {
+        return ask_batch(ctx, pool, zero_for_one, amounts, tag, q, stop).await;
+    }
+    let mut first = ask_batch(ctx, pool, zero_for_one, &amounts[..1], tag, q, stop).await?;
+    if !need_rest(&first) {
+        return Ok(first);
+    }
+    first.extend(ask_batch(ctx, pool, zero_for_one, &amounts[1..], tag, q, stop).await?);
+    Ok(first)
+}
+
+/// Нужна ли вторая пачка после первой суммы: да — первая сумма дала полный выход. Ошибок нет.
+pub(super) fn need_rest(first: &[Answer]) -> bool {
+    matches!(first.first(), Some(Answer::Full(_)))
+}
+
+/// Разобранный ответ квотера на сумму → ответ лесенки: выход > 0 при полном входе — Full; ноль или неполный вход —
+/// Edge; не по ABI (None) — None. Ошибок нет.
+pub(super) fn classify(decoded: Option<Result<U256, &'static str>>) -> Option<Answer> {
+    match decoded? {
+        Ok(o) if !o.is_zero() => Some(Answer::Full(o)),
+        _ => Some(Answer::Edge),
+    }
+}
+
+/// Одна пачка eth_call по суммам (прежнее тело ask). Принимает и возвращает — как ask. Ошибки — как ask.
+async fn ask_batch(
     ctx: &Ctx,
     pool: Address,
     zero_for_one: bool,
@@ -184,10 +224,9 @@ pub(super) async fn ask(
                         format!("квотер {}: ответ не bytes: {e}", q.name),
                     )
                 })?;
-                match virtual_quoter::decode(&b, *a) {
-                    Some(Ok(o)) if !o.is_zero() => Answer::Full(o),
-                    // Ноль на выходе или пул взял не весь вход — ликвидность кончилась: край лесенки.
-                    Some(_) => Answer::Edge,
+                // Ноль на выходе или пул взял не весь вход — ликвидность кончилась: край лесенки (classify).
+                match classify(virtual_quoter::decode(&b, *a)) {
+                    Some(ans) => ans,
                     None => {
                         return Err(ctx.err(
                             ErrorCode::BadResponse,
@@ -205,3 +244,7 @@ pub(super) async fn ask(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+#[path = "load_metric_ladder_tests.rs"]
+mod tests;

@@ -213,6 +213,8 @@ struct Inner {
     conn: Arc<Mutex<Connection>>,
     /// Решение 353: учёт ядра — свой файл и свой писатель (storage/ledger_db.rs).
     ledger: LedgerDb,
+    /// Решение 497 (W1): состояние кошелька DEX и варианты чаевых — свой файл и свой писатель (storage/wallet_db.rs).
+    wallet: super::wallet_db::WalletDb,
     /// Решение 354: снимок правил шлюза (storage/rules.rs); None — ещё не прочитан или не прочитался.
     rules: Rules,
     /// Решение 341: очередь записи журнала этой базы (одна на все журналы базы).
@@ -235,6 +237,11 @@ impl Db {
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
         let ledger = LedgerDb::open(&ledger_db::path_near(path), &conn)?;
+        let wallet = super::wallet_db::WalletDb::open(
+            &super::wallet_db::path_near(path),
+            &ledger_db::path_near(path),
+            ledger.clone(),
+        )?;
         // Решение 354: снимок правил шлюза — сразу (не прочитались — прочитаются при первом list, с той же ошибкой).
         let rules = Arc::new(RwLock::new(super::rules::read_all(&conn).ok()));
         Ok(Self {
@@ -242,6 +249,7 @@ impl Db {
                 path: path.to_owned(),
                 conn: Arc::new(Mutex::new(conn)),
                 ledger,
+                wallet,
                 rules,
                 journal: Arc::default(),
             }),
@@ -282,11 +290,20 @@ impl Db {
         } else {
             LedgerDb::direct(conn.clone())
         };
+        // Решение 497 (W1): файл состояния кошелька — тем же режимом; его нет — чтение из основной базы, как раньше.
+        let wp = super::wallet_db::path_near(path);
+        let wallet = if wp.exists() {
+            let wc = Connection::open_with_flags(&wp, flags)?;
+            super::wallet_db::WalletDb::direct(Arc::new(Mutex::new(wc)))
+        } else {
+            super::wallet_db::WalletDb::direct(conn.clone())
+        };
         Ok(Self {
             inner: Arc::new(Inner {
                 path: path.to_owned(),
                 conn,
                 ledger,
+                wallet,
                 rules: Rules::default(),
                 journal: Arc::default(),
             }),
@@ -331,6 +348,11 @@ impl Db {
     /// адаптера на базу, а не на процесс (тесты с разными базами не делят её). Ошибок нет.
     pub fn id(&self) -> usize {
         Arc::as_ptr(&self.inner) as usize
+    }
+
+    /// Состояние кошелька DEX и варианты чаевых (решение 497, W1): свой файл wallet_state.sqlite. Ошибок нет.
+    pub fn wallet(&self) -> &super::wallet_db::WalletDb {
+        &self.inner.wallet
     }
 
     /// Что делает: выполняет функцию с соединением В ТЕКУЩЕМ потоке (замок соединения — тот же, что у call). Только для

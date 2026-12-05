@@ -27,6 +27,7 @@ pub mod rules;
 pub(crate) mod signals_archive;
 pub mod uncapped_db;
 pub mod venue_state;
+pub mod wallet_db;
 pub mod wallet_queue;
 pub mod windows_db;
 pub mod write_modes;

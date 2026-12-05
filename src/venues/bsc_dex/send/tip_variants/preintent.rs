@@ -45,7 +45,7 @@ pub async fn load(ctx: &Ctx, wallet: Address, nonce: u64) -> GatewayResult<Optio
     let body = ctx
         .journal
         .db()
-        .ledger()
+        .wallet()
         .read(move |c| store::body(c, KIND, &id))
         .await
         .map_err(|e| db_error(ctx, e))?;
@@ -59,7 +59,7 @@ pub async fn reserve(ctx: &Ctx, intent: &Intent) -> GatewayResult<()> {
     let accepted = ctx
         .journal
         .db()
-        .ledger()
+        .wallet()
         .write(move |c| {
             let tx = c.transaction()?;
             if store::body(&tx, KIND, &id)?.is_some()
@@ -104,7 +104,7 @@ pub async fn release(ctx: &Ctx, intent: &Intent) -> GatewayResult<bool> {
     let i = intent.clone();
     ctx.journal
         .db()
-        .ledger()
+        .wallet()
         .write(move |c| {
             let tx = c.transaction()?;
             let removed = remove(&tx, &i)?;
@@ -142,7 +142,7 @@ pub async fn adopt(
     let claimed = ctx
         .journal
         .db()
-        .ledger()
+        .wallet()
         .write(move |c| {
             let tx = c.transaction()?;
             if !remove(&tx, &i)? {

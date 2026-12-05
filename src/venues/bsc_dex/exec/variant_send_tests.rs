@@ -339,7 +339,7 @@ async fn loopback_channel_signature_and_latency() {
                             tip_variants::root_claim(&ctx,signed.hash,from,nonce).await.unwrap()
                         };
                         if broken {
-                            ctx.journal.db().ledger().write(|db| db.execute_batch(
+                            ctx.journal.db().wallet().write(|db| db.execute_batch(
                                 "CREATE TEMP TRIGGER reject_channel_alias BEFORE INSERT ON core_state WHEN NEW.kind='channel_swap_alias' BEGIN SELECT RAISE(ABORT,'forced alias write failure'); END;"
                             )).await.unwrap();
                         }
@@ -374,7 +374,7 @@ async fn loopback_channel_signature_and_latency() {
                         let (unlock,wait)=std::sync::mpsc::channel();
                         let (entered,started)=tokio::sync::oneshot::channel();
                         let db=ctx.journal.db().clone();
-                        let writer=tokio::spawn(async move{ db.ledger().write(move|_|{
+                        let writer=tokio::spawn(async move{ db.wallet().write(move|_|{
                             let _=entered.send(());
                             wait.recv_timeout(Duration::from_secs(5)).map_err(|_|rusqlite::Error::InvalidQuery)?;
                             Ok(())
@@ -416,7 +416,7 @@ async fn loopback_channel_signature_and_latency() {
                         .await.expect("stalled signer or ledger prevented completion");
                     let (d, manifest) = result.unwrap();
                     if broken {
-                        ctx.journal.db().ledger().write(|db|db.execute_batch("DROP TRIGGER reject_channel_alias")).await.unwrap();
+                        ctx.journal.db().wallet().write(|db|db.execute_batch("DROP TRIGGER reject_channel_alias")).await.unwrap();
                         assert!(tip_variants::load(&ctx,signed.hash).await.unwrap().unwrap().variants.is_empty());
                     }
                     assert_eq!(manifest.unwrap().variants.len(), if landed {0} else {expected.len()},

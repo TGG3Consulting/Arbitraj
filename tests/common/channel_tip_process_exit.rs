@@ -117,7 +117,7 @@ async fn process_exit_recovers_free_and_paid_winners_once() {
         );
         if stage == "aliases" {
             // Previous releases stored reverse aliases but had no partial index.
-            let old = rusqlite::Connection::open(dir.join("ledger.sqlite")).unwrap();
+            let old = rusqlite::Connection::open(dir.join("wallet_state.sqlite")).unwrap();
             old.execute_batch("DROP INDEX channel_swap_inline_pending")
                 .unwrap();
         }
@@ -176,7 +176,7 @@ async fn process_exit_recovers_free_and_paid_winners_once() {
             assert!(m.inline_pending);
             // Simulate an inconsistent prior reverse index for the exact same paid hash.
             let id = format!("56/bsc_dex/{paid_hash:#x}");
-            ctx.journal.db().ledger().write(move |conn| {
+            ctx.journal.db().wallet().write(move |conn| {
                 conn.execute("INSERT INTO core_state(kind,id,body,updated_at) VALUES('channel_swap_alias',?1,'foreign','0')", [id])
             }).await.unwrap();
             assert!(tip_variants::load(&ctx, paid_hash).await.is_err());
@@ -184,7 +184,7 @@ async fn process_exit_recovers_free_and_paid_winners_once() {
             assert!(tip_variants::recorded(&ctx, &m).await.unwrap().is_none());
             ctx.journal
                 .db()
-                .ledger()
+                .wallet()
                 .write(|conn| {
                     conn.execute(
                         "DELETE FROM core_state WHERE kind='channel_swap_alias' AND body='foreign'",
@@ -208,7 +208,7 @@ async fn process_exit_recovers_free_and_paid_winners_once() {
         let counts = ctx
             .journal
             .db()
-            .ledger()
+            .wallet()
             .read(|conn| {
                 let rows = "SELECT
                 (SELECT COUNT(*) FROM core_state WHERE kind='channel_swap_cost_fact'),

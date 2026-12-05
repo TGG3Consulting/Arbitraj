@@ -165,9 +165,10 @@ pub(in crate::venues::bsc_dex) async fn reserve(
     );
     let body =
         serde_json::to_string(&state).map_err(|e| ctx.err(ErrorCode::Internal, e.to_string()))?;
-    crate::storage::wallet_queue::save(ctx.journal.db(), &w.queue_key, body)
-        .await
-        .map_err(|e| ctx.err(ErrorCode::OutcomeUnknown, e.to_string()))
+    // Решение 497 (W1, место №5): остановка уже в памяти Nonces, запись — без ожидания коммита.
+    let done = wallet::persist::done(ctx, &w.queue_key);
+    crate::storage::wallet_queue::save(ctx.journal.db(), &w.queue_key, body, done);
+    Ok(())
 }
 
 /// Дебет или кредит токена кошелька из событий прямо этой транзакции, с возвратом излишка и без округления средней цены.

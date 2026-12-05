@@ -150,7 +150,14 @@ pub async fn trade(
                     prep.paths.iter().try_fold(Decimal::ZERO, |sum, (path, _)| sum.checked_add(expected(path, req.side)))
                 }),
             );
-            let outgoing = send_swap(env, &slot, plan, guard, (&req, &sc), admission, None);
+            // Решение 497 (R1, Р13.10): замещение умного маршрута — те же условия, что у прямого (exec/trade_direct.rs
+            // rebuild_of): продажа выхода, план не из пере-замера; тот же исполнитель/роутер (to), token_out и вид value
+            // сверяет swap_send.rs, пулы всех долей — здесь, без новых разрешений.
+            let rebuild = (req.side == Side::Sell
+                && crate::gateway::exit_scope::is_exit()
+                && measured_bound.is_none())
+                .then(|| rebuild_of(q, env, &req, route, verify_mins.is_some(), (coin, usdt, decs), (is_native, wallet), &prep));
+            let outgoing = send_swap(env, &slot, plan, guard, (&req, &sc), admission, rebuild);
             let d = super::settlement_swap::with_parse(&sc, outgoing)
                 .await
                 .map_err(|e| {
@@ -184,6 +191,63 @@ pub async fn trade(
     }
     .await;
     with_approve_gas(out, approved)
+}
+
+/// Пулы всех долей подготовки по порядку. Ошибок нет.
+fn pools_of(prep: &Prep) -> Vec<crate::core::types::PoolRef> {
+    prep.paths
+        .iter()
+        .flat_map(|(p, _)| p.hops.iter().map(|h| h.entry.pool.reference.clone()))
+        .collect()
+}
+
+/// Решение 497 (R1): пересборка умного маршрута на свежих состояниях — как после разрешений (верификация графа,
+/// prepare + build, без новых разрешений); пулы всех долей обязаны совпасть. Принимает: котировку, окружение, запрос,
+/// маршрут, графовая ли форма, (монета, USDT, точности), (нативная, кошелёк), исходную подготовку. Возвращает: сборщик.
+/// Ошибок нет (ошибки — в сборке → пустая отмена).
+#[allow(clippy::too_many_arguments)]
+fn rebuild_of(
+    q: &Quoting,
+    env: &Env,
+    req: &TradeRequest,
+    route: &DexRoute,
+    graph: bool,
+    (coin, usdt, decs): (alloy_primitives::Address, alloy_primitives::Address, (u8, u8)),
+    (is_native, wallet): (bool, alloy_primitives::Address),
+    prep: &Prep,
+) -> super::replace::PlanRebuild {
+    let pools0 = pools_of(prep);
+    let (q, env, req, route) = (q.clone(), env.clone(), req.clone(), route.clone());
+    std::sync::Arc::new(move || {
+        let (q, env, req, route, pools0) =
+            (q.clone(), env.clone(), req.clone(), route.clone(), pools0.clone());
+        Box::pin(async move {
+            let taxes = direct::taxes_at(&q, &req.asset, Some(req.qty))?;
+            let v = Via {
+                q: &q,
+                coin,
+                usdt,
+                side: req.side,
+                taxes: &taxes,
+                coin_dec: decs.0,
+                usdt_dec: decs.1,
+            };
+            let mins = match graph {
+                true => Some(verify_gate::gate(&q, &env, &req, &route).await?.amount_out_min),
+                false => None,
+            };
+            let prep = prepare(&v, &req, &route, mins.as_deref(), decs, is_native).await?;
+            if pools_of(&prep) != pools0 {
+                return Err(q.ctx.err(
+                    crate::gateway::errors::ErrorCode::NoRoute,
+                    "замещение: пути (пулы) изменились",
+                ));
+            }
+            let (p2, _) = build(&q, &prep, wallet).await?;
+            no_new_approvals(&q.ctx, &p2)?;
+            Ok(p2)
+        })
+    })
 }
 
 /// План execute на текущем блоке (exec/universal.rs): разрешения, которых не хватает сейчас. Принимает: котировку,

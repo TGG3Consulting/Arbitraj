@@ -130,7 +130,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, lib]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -139,10 +139,10 @@ jobs:
           shared-key: tests
           save-if: ${{ matrix.shard == 0 }}
       - name: РЎРёРЅС‚РµС‚РёС‡РµСЃРєРёР№ Р°СЂС…РёРІ СЃС‚Р°СЂРѕР№ СЃС…РµРјС‹ СѓС‡С‘С‚Р° РґРµРЅРµР¶РЅС‹С… РѕР±СЏР·Р°С‚РµР»СЊСЃС‚РІ
-        if: matrix.shard == 0
+        if: matrix.shard == 'lib'
         run: python3 scripts/measure_cash_index.py "$RUNNER_TEMP/cash-hold-index.json"
       - uses: actions/upload-artifact@v4
-        if: matrix.shard == 0
+        if: matrix.shard == 'lib'
         with:
           name: cash-hold-index
           path: ${{ runner.temp }}/cash-hold-index.json
@@ -152,7 +152,7 @@ jobs:
           args=""
           i=0
           for f in $(ls tests/*.rs | sort); do
-            if [ $((i % SHARDS)) -eq ${{ matrix.shard }} ]; then args="$args --test $(basename "$f" .rs)"; fi
+            if [ "${{ matrix.shard }}" != "lib" ] && [ $((i % SHARDS)) -eq ${{ matrix.shard }} ]; then args="$args --test $(basename "$f" .rs)"; fi
             i=$((i + 1))
           done
           echo "args=$args" >> "$GITHUB_OUTPUT"
@@ -166,15 +166,18 @@ jobs:
           ARB_CARBON_ALLOCATION_EXPORT: ${{ runner.temp }}/carbon-order-vectors.json
         run: |
           extra=""
-          if [ "${{ matrix.shard }}" = "0" ]; then extra="--lib --bins"; fi
+          if [ "${{ matrix.shard }}" = "lib" ]; then extra="--lib --bins"; fi
           # 30.11.2026: часть 0 с 00:29 UTC пять раз подряд гибла на компиляции («runner has received a shutdown
           # signal», exit 143), а тот же набор, собранный отдельно (--no-run, job shard-zero-diagnostic, run
           # 46336217952), проходил. Сначала только сборка, потом прогон — как в диагностике.
           # 30.11.2026 10:20 UTC (run 46395272575): гибнет и на --no-run. Гипотеза — нехватка памяти раннера при
           # параллельной сборке и линковке тестовых бинарников части 0 (--lib --bins + её наборы). Часть 0:
           # добавочный swap 8 ГБ и сборка в 2 потока.
+          # 05.12.2026 (решение 497): часть 0 и в 21:30 / 21:39 UTC гибла («hosted runner lost communication», прогоны
+          # 47571574060 база, 47571756841 ветка) — --lib --bins, doc-тесты и выгрузки тестов библиотеки вынесены в
+          # отдельную часть «lib» (своя машина, подкачка и 2 потока там); часть 0 гонит только свои наборы tests/.
           jobs=""
-          if [ "${{ matrix.shard }}" = "0" ]; then
+          if [ "${{ matrix.shard }}" = "lib" ]; then
             free -g
             sudo fallocate -l 8G /swapfile-arb && sudo chmod 600 /swapfile-arb && sudo mkswap /swapfile-arb >/dev/null && sudo swapon /swapfile-arb
             free -g
@@ -182,19 +185,19 @@ jobs:
           fi
           cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}
           cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}
-      - if: ${{ !cancelled() && matrix.shard == 0 }}
+      - if: ${{ !cancelled() && matrix.shard == 'lib' }}
         uses: actions/upload-artifact@v4
         with:
           name: pancakex-future-sizes
           path: ${{ runner.temp }}/pancakex-futures.json
           if-no-files-found: warn
-      - if: matrix.shard == 0
+      - if: matrix.shard == 'lib'
         uses: actions/upload-artifact@v4
         with:
           name: ammalgam-inverse-evaluations
           path: ${{ runner.temp }}/ammalgam-inverse.json
           if-no-files-found: error
-      - if: ${{ !cancelled() && matrix.shard == 0 }}
+      - if: ${{ !cancelled() && matrix.shard == 'lib' }}
         uses: actions/upload-artifact@v4
         with:
           name: mooniswap-inverse-evaluations
@@ -211,7 +214,7 @@ jobs:
           name: ranges-ethereum-debit-boundaries
           path: ${{ runner.temp }}/ranges-boundaries.json*
           if-no-files-found: error
-      - if: matrix.shard == 0 && inputs.ethereum_open_archive
+      - if: matrix.shard == 'lib' && inputs.ethereum_open_archive
         uses: actions/upload-artifact@v4
         with:
           name: carbon-order-vectors
@@ -219,10 +222,10 @@ jobs:
           if-no-files-found: error
       # t190: С‚Р°Р±Р»РёС†Р° В«Р±Р»РёР¶Р°Р№С€Р°СЏ Р±РѕР»СЊС€Р°СЏВ» РїСЂРѕС‚РёРІ РёРЅС‚РµСЂРїРѕР»СЏС†РёРё РЅР° Р·Р°РїРёСЃРё 18.11 вЂ” РІС‹РІРѕРґ С‚РµСЃС‚Р° РІРёРґРµРЅ С‚РѕР»СЊРєРѕ СЃ --nocapture.
       - name: РўР°Р±Р»РёС†Р° РєСЂРёРІС‹С… РєСЂСЋС‡РєРѕРІ (t190)
-        if: matrix.shard == 0
+        if: matrix.shard == 'lib'
         run: cargo test --locked --test bsc_dex_hook_curve_t190 -- --nocapture
       - name: Doc-С‚РµСЃС‚С‹
-        if: matrix.shard == 0
+        if: matrix.shard == 'lib'
         run: cargo test --locked --doc
   community-archive:
     if: inputs.community_archive_replay

@@ -186,4 +186,10 @@ pub struct WalletQueue {
     /// вошла в блок N» (venues/bsc_dex/wallet/auto_release.rs). None — без пометки (ручное снятие, обычные события).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Решение 496: очередь занята (Busy), срок первой отмены вышел, а nonce ещё не занят — идёт платная отмена.
+    /// Ставит трекер адаптера (venues/bsc_dex/send/track.rs, только модель газа legacy без окна «выброшена» — BSC);
+    /// любое следующее событие очереди (свободна, остановлена, новая транзакция) идёт без флага. Читают только ворота
+    /// новых входов ядра (core/wallet_queue_gate.rs). В SQLite не пишется; старые события без поля — false.
+    #[serde(default)]
+    pub overdue: bool,
 }

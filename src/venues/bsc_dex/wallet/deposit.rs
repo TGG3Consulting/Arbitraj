@@ -96,6 +96,7 @@ pub async fn queue(p: &Parts) -> WalletQueue {
         state,
         nonce_taken,
         note: None,
+        overdue: false,
     }
 }
 
@@ -147,6 +148,7 @@ pub async fn release(p: &Parts, by: &str, pending_ok: bool) -> GatewayResult<Wal
         state,
         nonce_taken: None,
         note: None,
+        overdue: false,
     };
     p.stats.emit(MarketEvent::WalletQueue(q.clone()));
     Ok(q)

@@ -220,5 +220,6 @@ async fn emit(a: &After<'_>, state: WalletQueueState) {
         state,
         nonce_taken: None,
         note: None,
+        overdue: false,
     }));
 }

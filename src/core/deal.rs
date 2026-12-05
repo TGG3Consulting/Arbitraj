@@ -93,6 +93,28 @@ pub struct Deal {
     /// stuck.relay_max_loss_pct (sell_unsent.rs → relay_here.rs), а не сразу к человеку.
     #[serde(default)]
     pub unsent_here: bool,
+    /// Решение 496: сколько раз продажа выхода этой сделки на площадке DEX не вошла в блок и была отменена
+    /// (подтверждённая отмена). Номер ступени цены газа повторной продажи (gateway/exit_scope.rs rung_scope). Растёт
+    /// только в sell.rs на исходе cancel_confirmed; обнуляется любой исполненной продажей (в том числе частичной) и
+    /// кнопками — там же, где unsent_retries. Старые записи без поля — 0; прежняя сборка поле не читает.
+    #[serde(default)]
+    pub exit_misses: u32,
+    /// Решение 496 (только память): начало цепочки ожидания остановленной очереди кошелька продажей (core/queue_wait.rs);
+    /// предел — send.queue_max_wait_s от первого отказа QueueHalted цепочки.
+    #[serde(skip)]
+    pub queue_wait_since: Option<std::time::Instant>,
+    /// Решение 496 (только память): ожидание очереди кончилось без события «свободна» — идёт последняя попытка
+    /// продажи; ещё один отказ QueueHalted — алерт человеку.
+    #[serde(skip)]
+    pub queue_last_try: bool,
+    /// Решение 496 (только память): ожидание очереди один раз увидело её не остановленной (К6: ошибка QueueHalted
+    /// приходит раньше события очереди) — попытка без отметки queue_last_try уже сделана.
+    #[serde(skip)]
+    pub queue_not_halted: bool,
+    /// Решение 496 (только память): пакет продажи не вошёл в блок по сроку — следующая сверка остатка строгая
+    /// (remain_fact.rs, remain_apply.rs): без прочитанного баланса и при остатке ниже учёта продажа не повторяется.
+    #[serde(skip)]
+    pub strict_fact: bool,
     /// Решение 268: отметки ветки «цена ордера вне диапазона биржи» по площадкам (RangeMarks). В коробке и None, пока
     /// отметок нет: сделка лежит по значению во всех задачах её пути — поле занимает один указатель (глубина стека).
     /// Читать и ставить — range_market / range_stuck / mark_range_* / clear_range.
@@ -249,6 +271,11 @@ impl Deal {
             return_usdt: false,
             unsent_retries: 0,
             unsent_here: false,
+            exit_misses: 0,
+            queue_wait_since: None,
+            queue_last_try: false,
+            queue_not_halted: false,
+            strict_fact: false,
             range: None,
             result_usd: None,
             return_cost_usd: None,

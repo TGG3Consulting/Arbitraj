@@ -228,5 +228,6 @@ async fn release(w: &Watch, block: u64) {
         state,
         nonce_taken: None,
         note: Some(note),
+        overdue: false,
     }));
 }

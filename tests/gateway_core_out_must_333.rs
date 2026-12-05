@@ -69,6 +69,7 @@ fn queue_free() -> MarketEvent {
         state: WalletQueueState::Free,
         nonce_taken: None,
         note: None,
+        overdue: false,
     })
 }
 

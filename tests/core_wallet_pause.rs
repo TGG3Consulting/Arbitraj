@@ -479,6 +479,7 @@ async fn halted_wallet_queue_blocks_cex_to_dex_only() {
             state,
             nonce_taken: None,
             note: None,
+            overdue: false,
         })
     };
     let halted = WalletQueueState::Halted {

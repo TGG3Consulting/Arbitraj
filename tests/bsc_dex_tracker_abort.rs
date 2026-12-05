@@ -141,6 +141,7 @@ fn cfg() -> SendCfg {
         queue_max_wait: Duration::from_secs(60),
         gas_margin_pct: Decimal::ZERO,
         drop_wait: None,
+        ladder: None,
     }
 }
 

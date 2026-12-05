@@ -8,7 +8,8 @@
 //! От чего зависит: node/rpc.rs, ctx.rs, send/drop_wait.rs.
 //! Настройки: send.gas_limit_margin_pct, send.max_wait_blocks, send.bundle_max_blocks, send.cancel_gas_bump_pct,
 //! send.replaced_confirm_blocks, send.cancel_max_gas_gwei, send.cancel_max_attempts, send.queue_max_wait_s,
-//! feed.stale_after_ms [bsc_dex]; решение 437 — send.drop_wait_ms и (ревью 439) feed.max_block_age_ms — только
+//! feed.stale_after_ms [bsc_dex]; решение 496 — send.exit_gas_cap_gwei (необязательная, только dex.gas_mode = legacy:
+//! лестница цены отмены и повторной продажи выхода, send/ladder.rs; не задана — цены как раньше); решение 437 — send.drop_wait_ms и (ревью 439) feed.max_block_age_ms — только
 //! dex.gas_mode = eip1559_l1, читает send/drop_wait.rs.
 //!
 //! eth_estimateGas — https://github.com/ethereum/execution-apis/blob/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth/execute.yaml#L43-L60 ;
@@ -28,6 +29,8 @@ use super::super::ctx::Ctx;
 use super::super::node::rpc;
 use super::super::num;
 use super::drop_wait::{self, DropWait};
+use super::gas_mode::{self, GasMode};
+use super::ladder::Ladder;
 
 /// Настройки ожидания и отмены — читаются до отправки: не задано — транзакция не уходит.
 #[derive(Debug, Clone, Copy)]
@@ -55,6 +58,9 @@ pub struct SendCfg {
     /// 439 (1) — с порогом возраста блока feed.max_block_age_ms (send/drop_wait.rs).
     /// None — legacy (BSC): трекер с отменами, как раньше.
     pub drop_wait: Option<DropWait>,
+    /// Решение 496: лестница цены отмены к потолку send.exit_gas_cap_gwei (send/ladder.rs). None — потолок не задан
+    /// или модель газа не legacy: цены отмены как раньше.
+    pub ladder: Option<Ladder>,
 }
 
 impl SendCfg {
@@ -83,6 +89,7 @@ impl SendCfg {
             gas_margin_pct: ctx.dec("send.gas_limit_margin_pct")?,
             // Читается ниже, после проверки блоков (send/drop_wait.rs).
             drop_wait: None,
+            ladder: None,
         };
         if cfg.max_wait < cfg.bundle_max {
             return Err(ctx.not_set(
@@ -95,8 +102,48 @@ impl SendCfg {
         }
         // Решение 437: окно eip1559_l1 и его проверки (ревью 437, п. 7; ревью 439 (1)) — send/drop_wait.rs.
         cfg.drop_wait = drop_wait::read(ctx, cfg.queue_max_wait)?;
+        cfg.ladder = ladder_of(ctx, cfg.bump_pct, cfg.cancel_max_attempts)?;
         Ok(cfg)
     }
+}
+
+/// Что делает: лестница из потолка send.exit_gas_cap_gwei и уже прочитанных шага и числа ступеней. Принимает: окружение,
+/// send.cancel_gas_bump_pct, send.cancel_max_attempts. Возвращает: None — потолок не задан или модель газа не legacy.
+/// Ошибки: NotConfigured — dex.gas_mode не задана, потолок не переводится в wei; Internal хранилища.
+fn ladder_of(ctx: &Ctx, bump_pct: Decimal, steps: u64) -> GatewayResult<Option<Ladder>> {
+    let cap = match ctx.dec("send.exit_gas_cap_gwei") {
+        Ok(c) => c,
+        Err(e) if e.code == ErrorCode::NotConfigured => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if gas_mode::read(ctx)? != GasMode::Legacy {
+        return Ok(None);
+    }
+    let cap_wei = num::to_units(cap * Decimal::from(1_000_000_000u64), 0).ok_or_else(|| {
+        ctx.not_set(
+            "send.exit_gas_cap_gwei",
+            "send.exit_gas_cap_gwei не переводится в wei",
+        )
+    })?;
+    Ok(Some(Ladder {
+        cap_wei,
+        bump_pct,
+        steps,
+    }))
+}
+
+/// Что делает: лестница для пути без SendCfg (котировка продажи выхода, «Газ сети») — те же настройки, прочитанные
+/// сейчас. Принимает: окружение. Возвращает: None — потолок не задан или модель газа не legacy.
+/// Ошибки: NotConfigured — потолок задан, а send.cancel_gas_bump_pct или send.cancel_max_attempts нет.
+pub fn ladder_cfg(ctx: &Ctx) -> GatewayResult<Option<Ladder>> {
+    if matches!(ctx.dec("send.exit_gas_cap_gwei"), Err(e) if e.code == ErrorCode::NotConfigured) {
+        return Ok(None);
+    }
+    ladder_of(
+        ctx,
+        ctx.dec("send.cancel_gas_bump_pct")?,
+        ctx.int("send.cancel_max_attempts")?,
+    )
 }
 
 /// Лимит газа: eth_estimateGas × (1 + send.gas_limit_margin_pct/100).

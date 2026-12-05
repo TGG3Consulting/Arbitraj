@@ -129,6 +129,8 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "outcome.resolved" => (OK, "Исход операции выяснен ботом"),
         "outcome.unresolved" => (STOP, "Исход операции бот не выяснил — нужна проверка"),
         "send.queue_halted" => (STOP, "Кошелёк DEX остановлен до проверки"),
+        "wallet.persist_failed" => (STOP, "Не записывается состояние кошелька"),
+        "wallet.persist_ok" => (OK, "Состояние кошелька снова записывается"),
         "venue.money_event_delayed" => (WARN, "Бот узнал о событии по деньгам с задержкой"),
         "dex.swap_waits_inflow" => (WARN, "Обмен на DEX ждёт поступления в кошелёк"),
         "dex.rfq_skipped" => (WARN, "Источник RFQ DEX не участвует в котировке"),

@@ -345,19 +345,11 @@ impl Quoting {
         // Цена газа — как при отправке: eth_gasPrice с надбавкой, не ниже минимума готовых каналов (exec/txs.rs).
         let t = tm.now();
         let fees = self.gas.for_quote(ctx, &self.heads).await?;
-        let floor = super::send::planned_floor(ctx)?;
-        let mut gas = fees.wei(ctx, &self.heads).await?.max(floor);
-        // Решение 496: котировка повторной продажи выхода (ступень > 0) считает газ по цене, с которой транзакция
-        // уйдёт (exec/tx_fee.rs) — лестница к send.exit_gas_cap_gwei; ladder_cfg — None, если потолок не задан или
-        // модель газа не legacy.
-        let rung = crate::gateway::exit_scope::rung();
-        if rung > 0
-            && side == Side::Sell
-            && crate::gateway::exit_scope::is_exit()
-            && let Some(l) = super::send::tx::ladder_cfg(ctx)?
-        {
-            gas = super::send::ladder::exit_price(&l, rung, gas, floor);
-        }
+        // Решение 496: ступень цены газа повторной продажи выхода — внутри fees.wei (quote/gas.rs).
+        let gas = fees
+            .wei(ctx, &self.heads)
+            .await?
+            .max(super::send::planned_floor(ctx)?);
         tm.add(Part::Gas, t);
         let usdt_ticker = ctx.text("venue.quote_asset")?;
         // Выбор маршрута — счёт CPU: вне рабочих потоков tokio (quote/cpu.rs, решение 129 часть 2), срок расчёта

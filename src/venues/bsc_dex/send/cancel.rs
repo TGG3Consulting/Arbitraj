@@ -45,7 +45,7 @@ pub fn price(ctx: &Ctx, prev: TxPrice, cfg: &SendCfg, ready: &[Ready]) -> Gatewa
 /// Свежая baseFee проверяется до установленного лимита send.cancel_max_gas_gwei.
 /// https://github.com/ethereum/go-ethereum/blob/master/core/txpool/legacypool/list.go
 pub async fn at(w: &Watch, previous: TxPrice, block: u64) -> GatewayResult<TxPrice> {
-    let candidate = price(&w.ctx, previous, &w.cfg, &w.ready)?;
+    let candidate = price(&w.ctx, previous, &w.cfg, &w.cancel_ready)?;
     if !w.strict_replacement() {
         return Ok(candidate);
     }
@@ -56,7 +56,7 @@ pub async fn at(w: &Watch, previous: TxPrice, block: u64) -> GatewayResult<TxPri
         ));
     };
     let base = super::super::quote::gas_base::fetch(&w.ctx, block).await?;
-    let f = strict(old, bumped, base, super::gas_floor(&w.ready)).ok_or_else(|| {
+    let f = strict(old, bumped, base, super::gas_floor(&w.cancel_ready)).ok_or_else(|| {
         w.ctx.err(
             crate::gateway::errors::ErrorCode::BadResponse,
             "невозможно повысить оба поля комиссии type-2 для замены",
@@ -139,7 +139,8 @@ pub async fn post(w: &Watch, signed: &SignedTx, head: u64) -> GatewayResult<supe
                 ctx.err(crate::gateway::errors::ErrorCode::Internal, text)
             })?;
     }
-    super::dispatch(ctx, &w.stats, &w.ready, &signed.raw, None, max_block, terms).await
+    // Решение 497 (R2): пустая отмена — в каналы отмены (частные и public), выбранные до отправки исходной.
+    super::dispatch(ctx, &w.stats, &w.cancel_ready, &signed.raw, None, max_block, terms).await
 }
 
 #[cfg(test)]

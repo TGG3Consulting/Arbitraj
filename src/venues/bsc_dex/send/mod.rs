@@ -79,9 +79,24 @@ use ready::Ready;
 use sequencer_cond::Terms;
 use stats::Stats;
 
-/// Готовые каналы с проверкой правил решения 33. Ошибки: NotConfigured — нет ни одного готового канала или
-/// открытый канал включён вместе с закрытыми / не один.
+/// Решение 497 (R2, spec-K К-9): цель отправки. Deal — сделка, замещение, approve, перевод: в public не идёт никогда,
+/// если в каталоге площадки есть частный канал. EmptyCancel — пустая отмена (перевод 0 себе): частные каналы и public.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    Deal,
+    EmptyCancel,
+}
+
+/// Готовые каналы для сделки (Purpose::Deal) — прежняя подпись для всех вызывающих сделок. Ошибки: как select_for.
 pub fn select(ctx: &Ctx, stats: &Stats) -> GatewayResult<Vec<Ready>> {
+    select_for(ctx, stats, Purpose::Deal)
+}
+
+/// Готовые каналы для цели (решения 33, 497 R2). Deal: площадка с частными каналами в каталоге — public исключён
+/// всегда, готовых частных нет — NotConfigured; площадка без частных (Base, Ethereum) — как раньше (открытый один).
+/// EmptyCancel: частные и готовый public вместе. Ошибки: NotConfigured — нет готового канала для цели или (Deal, без
+/// частных в каталоге) открытый включён не один.
+pub fn select_for(ctx: &Ctx, stats: &Stats, purpose: Purpose) -> GatewayResult<Vec<Ready>> {
     let mut ready = Vec::new();
     // Решение 435 (433-е): только каналы сети этой площадки DEX (send/channels.rs serves).
     for ch in channels::of(ctx) {
@@ -97,6 +112,21 @@ pub fn select(ctx: &Ctx, stats: &Stats) -> GatewayResult<Vec<Ready>> {
                 }
             }
         }
+    }
+    let has_private = channels::of(ctx).any(|c| c.private);
+    if has_private && purpose == Purpose::Deal {
+        ready.retain(|r| r.ch.private);
+        if ready.is_empty() {
+            return Err(ctx.err(ErrorCode::NotConfigured, "Нет готового частного канала: сделки в публичный пул не отправляются (решение 33; public — только для пустых отмен, решение 497)"));
+        }
+        return Ok(ready);
+    }
+    if has_private {
+        // Пустая отмена: частные и public вместе (решение 497 R2).
+        if ready.is_empty() {
+            return Err(ctx.err(ErrorCode::NotConfigured, "Нет ни одного готового канала для отмены (channel.enabled, адрес, способ, минимум газа, ключ)"));
+        }
+        return Ok(ready);
     }
     let public = ready.iter().filter(|r| !r.ch.private).count();
     if public > 0 && ready.len() > 1 {

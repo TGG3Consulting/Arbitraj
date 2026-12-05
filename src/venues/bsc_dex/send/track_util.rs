@@ -89,8 +89,10 @@ pub struct Watch {
     pub ctx: Ctx,
     pub heads: Heads,
     pub stats: Stats,
-    /// Каналы исходной транзакции — в них же уходит отмена.
+    /// Каналы исходной транзакции (сделка: только частные).
     pub ready: Vec<Ready>,
+    /// Решение 497 (R2, К-9): каналы пустой отмены — частные и public; выбраны до отправки исходной (решение 398).
+    pub cancel_ready: Vec<Ready>,
     pub cfg: SendCfg,
     pub hash: B256,
     pub variants: Option<super::tip_variants::Manifest>,

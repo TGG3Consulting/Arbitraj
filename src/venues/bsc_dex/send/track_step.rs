@@ -80,7 +80,7 @@ impl Fast {
         let r = Resend {
             hash,
             raw,
-            ready: std::mem::take(&mut w.ready),
+            ready: std::mem::take(&mut w.cancel_ready),
             bundle_max: w.cfg.bundle_max,
             every: w.cfg.max_wait,
         };
@@ -122,7 +122,7 @@ impl Fast {
         self.announce(w);
         self.attempt += 1;
         let cfg = &w.cfg;
-        let Some(need) = ladder::need_of(self.top, cfg.bump_pct, super::gas_floor(&w.ready)) else {
+        let Some(need) = ladder::need_of(self.top, cfg.bump_pct, super::gas_floor(&w.cancel_ready)) else {
             let msg = format!("цена замены от {} wei не считается (блок {head})", self.top);
             quiet.warn("cancel_price", msg).await;
             return None;
@@ -220,7 +220,7 @@ impl Fast {
     /// журнала с ответами каналов — одна на транзакцию. Возвращает: None (слежение продолжается). Ошибок нет.
     async fn resend(&mut self, w: &Watch, quiet: &mut Quiet, head: u64) -> Option<String> {
         let (hash, raw, price) = self.last.clone()?;
-        let lanes = super::resubmit(&w.ctx, &w.ready, &raw, head + w.cfg.bundle_max).await;
+        let lanes = super::resubmit(&w.ctx, &w.cancel_ready, &raw, head + w.cfg.bundle_max).await;
         if lanes.iter().all(|(_, _, refused)| refused.is_some()) {
             let msg = format!(
                 "повторная подача отмены {hash} (nonce {}): ни один канал не принял",

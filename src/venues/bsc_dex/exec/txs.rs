@@ -175,6 +175,9 @@ async fn send_with_gas(
     // рядом с SendCfg до nonce; им же подписывается отмена (Watch).
     let chain = super::super::node::chain_seen::ensure(ctx).await?;
     let ready = send::select(ctx, &env.stats)?;
+    // Решение 497 (R2, К-9): каналы пустой отмены (частные и public) — до отправки исходной (решение 398).
+    let cancel_ready = send::select_for(ctx, &env.stats, send::Purpose::EmptyCancel)
+        .or_else(|_| send::select(ctx, &env.stats))?;
     let price = super::tx_fee::price(env, &ready, gas_tip).await?;
     if let GasSource::Node(Some(c)) = gas_source
         && price.cap() > c
@@ -480,6 +483,7 @@ async fn send_with_gas(
         heads: env.heads.clone(),
         stats: env.stats.clone(),
         ready,
+        cancel_ready,
         cfg,
         hash: signed.hash,
         variants: manifest.clone(),

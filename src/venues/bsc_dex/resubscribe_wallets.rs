@@ -107,7 +107,7 @@ fn resend_of(
 ) -> Option<super::send::track_util::Resend> {
     let raw = row.raw.clone().filter(|r| row.nonce == nonce && r.first().is_some_and(|x| *x >= 0xc0))?;
     let hash = alloy_primitives::keccak256(&raw);
-    let ready = super::send::select(&b.ctx, &b.stats).ok()?;
+    let ready = super::send::select_for(&b.ctx, &b.stats, super::send::Purpose::EmptyCancel).ok()?;
     Some(super::send::track_util::Resend {
         hash,
         raw,

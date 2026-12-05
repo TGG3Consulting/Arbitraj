@@ -93,6 +93,14 @@ pub struct Hold {
     announced: Arc<StdMutex<Option<WalletQueueState>>>,
 }
 
+/// Причина остановки очереди (None — не остановлена). Ошибок нет.
+pub fn halted_reason(st: &WalletQueueState) -> Option<String> {
+    match st {
+        WalletQueueState::Halted { reason, .. } => Some(reason.clone()),
+        _ => None,
+    }
+}
+
 impl Nonces {
     /// Решение 408 (9б): ссылка на состояние без замка. Ошибок нет.
     pub fn queue_ref(&self) -> QueueRef {
@@ -107,14 +115,7 @@ impl Nonces {
         ctx.bound()?;
         let guard = self.lock.clone().lock_owned().await;
         self.restore(ctx).await;
-        if let WalletQueueState::Halted { reason, .. } = self.state() {
-            return Err(ctx.err(
-                ErrorCode::QueueHalted,
-                format!(
-                    "Не отправлено — очередь кошелька остановлена до ручной проверки: {reason}"
-                ),
-            ));
-        }
+        self.not_halted(ctx)?;
         let from = signer::address(ctx)?;
         Ok(Slot {
             guard: Arc::new(guard),
@@ -146,6 +147,19 @@ impl Nonces {
             },
         };
         *self.state.lock().unwrap_or_else(|p| p.into_inner()) = st;
+    }
+
+    /// Решение 500 (Р21 п. 1): очередь не остановлена — Ok; остановлена — ошибка QueueHalted (транзакция не подписана и
+    /// не отправлена). Зовут acquire и начало сделки (exec/trade.rs: попытка при остановленной очереди к узлу не ходит).
+    /// Принимает: окружение. Ошибки: QueueHalted с причиной остановки.
+    pub fn not_halted(&self, ctx: &Ctx) -> GatewayResult<()> {
+        match halted_reason(&self.state()) {
+            Some(reason) => Err(ctx.err(
+                ErrorCode::QueueHalted,
+                format!("Не отправлено — очередь кошелька остановлена до ручной проверки: {reason}"),
+            )),
+            None => Ok(()),
+        }
     }
 
     /// Состояние очереди. Ошибок нет.
@@ -271,3 +285,7 @@ impl Hold {
         *n = Some(n.map_or(next, |k| k.max(next)));
     }
 }
+
+#[cfg(test)]
+#[path = "nonce_halted_tests.rs"]
+mod halted_tests;

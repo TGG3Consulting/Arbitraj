@@ -20,6 +20,8 @@
 //! своп без брони), не собралось — пустая отмена по той же цене и дальше только отмены; финальный срок
 //! (ladder::final_term) — одна пустая отмена по need во все частные каналы и public, дальше её повтор. Повтор
 //! замещения — только в частные каналы.
+//! Решение 497 (E1): первая платная попытка открывает застревание, каждая новая подписанная — событие со stall
+//! (send/stall_emit.rs).
 //! Кто вызывает: send/track.rs.
 //! От чего зависит: send/ladder.rs, send/cancel.rs (sign, post), send/mod.rs (resubmit, gas_floor), send/track_util.rs
 //! (Watch, Quiet, Resend), send/stats.rs (событие ядру), wallet/queue_ref.rs.
@@ -28,9 +30,8 @@
 use alloy_primitives::{B256, Bytes, U256};
 use serde_json::json;
 
-use crate::core::types::{DexAccountId, WalletQueue, WalletQueueState};
+use crate::core::types::AttemptKind;
 use crate::gateway::errors::ErrorCode;
-use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
 use super::cancel;
@@ -104,25 +105,14 @@ impl Fast {
         *w.resend.lock().unwrap_or_else(|p| p.into_inner()) = Some(r);
     }
 
-    /// Событие ядру «очередь занята сверх срока» — один раз и только пока очередь занята этой транзакцией. В SQLite не
-    /// пишется. Ошибок нет.
-    fn announce(&mut self, w: &Watch) {
+    /// Событие ядру «очередь занята сверх срока» — один раз и только пока очередь занята этой транзакцией; решение 497
+    /// (E1): оно же открывает застревание (stall, send/stall_emit.rs). В SQLite не пишется. Ошибок нет.
+    fn announce(&mut self, w: &Watch, head: u64) {
         if self.overdue {
             return;
         }
         self.overdue = true;
-        let state = w.queue.state();
-        if !matches!(&state, WalletQueueState::Busy { hash, .. } if *hash == w.hash) {
-            return;
-        }
-        w.stats.emit(MarketEvent::WalletQueue(WalletQueue {
-            venue: w.ctx.venue(),
-            account: w.ctx.account.clone().map(DexAccountId),
-            state,
-            nonce_taken: None,
-            note: None,
-            overdue: true,
-        }));
+        super::stall_emit::open(w, head);
     }
 
     /// Что делает: один шаг отмены (см. шапку). Принимает: что отслеживается, список наших хешей nonce (новая отмена
@@ -136,7 +126,7 @@ impl Fast {
         quiet: &mut Quiet,
         head: u64,
     ) -> Option<String> {
-        self.announce(w);
+        self.announce(w, head);
         self.attempt += 1;
         let cfg = &w.cfg;
         let Some(need) = ladder::need_of(self.top, cfg.bump_pct, super::gas_floor(&w.cancel_ready)) else {
@@ -256,6 +246,10 @@ impl Fast {
                 quiet.warn("cancel", msg).await;
             }
         }
+        // Решение 497 (E1): поданная попытка (хеш записан, не откачена выше) — событие со stall.
+        if self.last.as_ref().is_some_and(|l| l.0 == tx.hash) {
+            super::stall_emit::attempt(w, tx.hash, AttemptKind::Cancel, price, head);
+        }
         None
     }
 
@@ -274,6 +268,7 @@ impl Fast {
         self.last = Some((tx.hash, tx.raw.clone(), price));
         ours.push(tx.hash);
         w.subs.lock().unwrap_or_else(|p| p.into_inner()).push(tx.hash);
+        super::stall_emit::attempt(w, tx.hash, AttemptKind::Replace, price, head);
         let msg = match super::replace_step::post(w, &tx, head).await {
             Ok(_) => {
                 quiet.ok("cancel").await;

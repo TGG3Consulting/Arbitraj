@@ -20,6 +20,8 @@ pub struct QueueRef {
     lock: Arc<AsyncMutex<()>>,
     next: Arc<Mutex<Option<u64>>>,
     state: Arc<Mutex<WalletQueueState>>,
+    /// Решение 497 (E1): память застревания кошелька.
+    stall: super::queue_stall::StallSlot,
 }
 
 impl QueueRef {
@@ -28,14 +30,20 @@ impl QueueRef {
         lock: Arc<AsyncMutex<()>>,
         next: Arc<Mutex<Option<u64>>>,
         state: Arc<Mutex<WalletQueueState>>,
+        stall: super::queue_stall::StallSlot,
     ) -> Self {
-        Self { lock, next, state }
+        Self { lock, next, state, stall }
     }
 
     /// Ревью t193 (М6): замок очереди — на время «снять и записать свободной» (новая транзакция не встанет между ними).
     /// Ошибок нет.
     pub async fn locked(&self) -> tokio::sync::OwnedMutexGuard<()> {
         self.lock.clone().lock_owned().await
+    }
+
+    /// Решение 497 (E1): память застревания кошелька (wallet/queue_stall.rs). Ошибок нет.
+    pub fn stall(&self) -> &super::queue_stall::StallSlot {
+        &self.stall
     }
 
     /// Состояние очереди. Ошибок нет.

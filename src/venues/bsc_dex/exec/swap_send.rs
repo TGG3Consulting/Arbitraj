@@ -56,7 +56,7 @@ pub async fn send_approvals(
         let d = super::settlement_approve::approval(
             &env.ctx,
             (*to, &data[..]),
-            txs::send(env, slot, *to, data.clone(), U256::ZERO, false, None),
+            super::op_label::approving(txs::send(env, slot, *to, data.clone(), U256::ZERO, false, None)),
         )
         .await
         .map_err(super::swap_ctx::approve)

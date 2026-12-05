@@ -97,6 +97,8 @@ pub async fn queue(p: &Parts) -> WalletQueue {
         nonce_taken,
         note: None,
         overdue: false,
+        stall: None,
+        resolved: None,
     }
 }
 
@@ -153,6 +155,12 @@ pub async fn release(p: &Parts, by: &str, pending_ok: bool) -> GatewayResult<Wal
         nonce_taken: None,
         note: None,
         overdue: false,
+        stall: None,
+        // Решение 497 (E1): снятие вручную закрывает застревание (если было) — «вручную (кто)».
+        resolved: super::queue_stall::resolve(
+            p.nonces.queue_ref().stall(),
+            super::queue_stall::End::Manual(by.to_string()),
+        ),
     };
     p.stats.emit(MarketEvent::WalletQueue(q.clone()));
     Ok(q)

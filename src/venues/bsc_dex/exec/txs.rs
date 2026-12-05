@@ -391,6 +391,8 @@ async fn send_with_gas(
         });
     }
     // Both claim.transport and Solidly can wrap this same dispatch. Move only its handle.
+    // Решение 497 (E1): первая отправка исходной и подпись операции — для алерта застревания (до подачи в каналы).
+    let (sent_at, op) = (chrono::Utc::now(), super::op_label::current());
     let outgoing = Box::pin(async {
         if let (Some(plan),Some(adoption))=(&plan,&promotion) {
             return plan.dispatch_family(ctx,&env.stats,&ready,&signed.raw,max_block,terms,adoption.clone()).await;
@@ -505,6 +507,8 @@ async fn send_with_gas(
         queue: hold.queue_ref(),
         resend: follow.resend.clone(),
         queue_key,
+        sent_at,
+        op,
     };
     let after = After {
         ctx,

@@ -220,4 +220,11 @@ pub struct WalletQueue {
     /// новых входов ядра (core/wallet_queue_gate.rs). В SQLite не пишется; старые события без поля — false.
     #[serde(default)]
     pub overdue: bool,
+    /// Решение 497 (E1): транзакция nonce не входит — данные алерта застревания (core/types/send_stall.rs). Шлётся при
+    /// первой платной попытке, каждой новой подписанной, Halted с этой причиной. None — не застревание.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stall: Option<super::send_stall::Stall>,
+    /// Решение 497 (E1): событие Free после события со stall — чем разрешилось. None — иначе.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved: Option<super::send_stall::Resolved>,
 }

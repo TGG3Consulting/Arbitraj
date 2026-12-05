@@ -171,6 +171,7 @@ pub mod live_hops;
 pub mod native;
 pub mod native_exec;
 pub(super) mod oasis_direct;
+pub mod op_label;
 pub mod order;
 pub mod permit2_err;
 pub mod plan;

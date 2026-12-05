@@ -54,6 +54,8 @@ pub struct Nonces {
     changed: Arc<Notify>,
     /// Решение 496: последнее состояние, о котором ядру сообщили событием WalletQueue.
     announced: Arc<StdMutex<Option<WalletQueueState>>>,
+    /// Решение 497 (E1): память застревания кошелька (wallet/queue_stall.rs).
+    stall: super::queue_stall::StallSlot,
 }
 
 impl Default for Nonces {
@@ -65,6 +67,7 @@ impl Default for Nonces {
             restored: Arc::default(),
             changed: Arc::default(),
             announced: Arc::default(),
+            stall: Arc::default(),
         }
     }
 }
@@ -78,6 +81,8 @@ pub struct Slot {
     state: Arc<StdMutex<WalletQueueState>>,
     changed: Arc<Notify>,
     announced: Arc<StdMutex<Option<WalletQueueState>>>,
+    /// Решение 497 (E1): память застревания кошелька (wallet/queue_stall.rs).
+    stall: super::queue_stall::StallSlot,
     /// Адрес кошелька.
     pub from: Address,
 }
@@ -91,6 +96,8 @@ pub struct Hold {
     state: Arc<StdMutex<WalletQueueState>>,
     changed: Arc<Notify>,
     announced: Arc<StdMutex<Option<WalletQueueState>>>,
+    /// Решение 497 (E1): память застревания кошелька (wallet/queue_stall.rs).
+    stall: super::queue_stall::StallSlot,
 }
 
 /// Причина остановки очереди (None — не остановлена). Ошибок нет.
@@ -104,7 +111,7 @@ pub fn halted_reason(st: &WalletQueueState) -> Option<String> {
 impl Nonces {
     /// Решение 408 (9б): ссылка на состояние без замка. Ошибок нет.
     pub fn queue_ref(&self) -> QueueRef {
-        QueueRef::new(self.lock.clone(), self.next.clone(), self.state.clone())
+        QueueRef::new(self.lock.clone(), self.next.clone(), self.state.clone(), self.stall.clone())
     }
 
     /// Встаёт в очередь (ждёт, пока прошлая транзакция кошелька займёт свой nonce в блоке).
@@ -124,6 +131,7 @@ impl Nonces {
             state: self.state.clone(),
             changed: self.changed.clone(),
             announced: self.announced.clone(),
+            stall: self.stall.clone(),
             from,
         })
     }
@@ -233,6 +241,7 @@ impl Slot {
             state: self.state.clone(),
             changed: self.changed.clone(),
             announced: self.announced.clone(),
+            stall: self.stall.clone(),
         }
     }
 }
@@ -240,7 +249,7 @@ impl Slot {
 impl Hold {
     /// Решение 408 (9б): ссылка на состояние без замка (удержание очереди не продлевает). Ошибок нет.
     pub fn queue_ref(&self) -> QueueRef {
-        QueueRef::new(self.lock.clone(), self.next.clone(), self.state.clone())
+        QueueRef::new(self.lock.clone(), self.next.clone(), self.state.clone(), self.stall.clone())
     }
 
     /// Очередь ждёт итога транзакции. Возвращает: новое состояние. Ошибок нет.

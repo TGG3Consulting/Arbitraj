@@ -70,6 +70,8 @@ fn queue_free() -> MarketEvent {
         nonce_taken: None,
         note: None,
         overdue: false,
+        stall: None,
+        resolved: None,
     })
 }
 

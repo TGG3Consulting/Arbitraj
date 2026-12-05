@@ -1,7 +1,7 @@
 //! Файл: core/types/mod.rs
 //! Что делает: общие типы ядра — единый язык данных между ядром, шлюзом, адаптерами и интерфейсом.
 //! Кто вызывает: весь проект.
-//! От чего зависит: account.rs (id счёта DEX, решение 132), chain.rs (id сети, решение 416), balance.rs, market.rs, pool.rs, trade.rs, fee.rs (часть комиссии ордера), cost.rs, transfer.rs, check.rs, send.rs, control.rs, directory.rs, dex_cycle.rs, dex_graph.rs (фоновый граф маршрутов DEX, решение 308), cycle_trade.rs, dry_swap.rs, executor.rs, hold.rs (удержания вывода, решение 150), presell.rs (симуляция продажи DEX до покупки, решение 234), delist.rs (делистинги, решение 175), manual_feed.rs (записи экрана «Ручное управление» с кнопками, решение 156), window.rs, pool_cond_stat.rs (статистика условия пулов, решение 439), pool_ekubo.rs (пул Ekubo, решение 447).
+//! От чего зависит: account.rs (id счёта DEX, решение 132), chain.rs (id сети, решение 416), balance.rs, market.rs, pool.rs, trade.rs, fee.rs (часть комиссии ордера), cost.rs, transfer.rs, check.rs, send.rs, send_stall.rs (застревание очереди, решение 497 E1), control.rs, directory.rs, dex_cycle.rs, dex_graph.rs (фоновый граф маршрутов DEX, решение 308), cycle_trade.rs, dry_swap.rs, executor.rs, hold.rs (удержания вывода, решение 150), presell.rs (симуляция продажи DEX до покупки, решение 234), delist.rs (делистинги, решение 175), manual_feed.rs (записи экрана «Ручное управление» с кнопками, решение 156), window.rs, pool_cond_stat.rs (статистика условия пулов, решение 439), pool_ekubo.rs (пул Ekubo, решение 447).
 //! Настройки: нет.
 //!
 //! Это стык: менять только через запрос на изменение стыка (docs/AGENTS.md).
@@ -52,6 +52,7 @@ pub mod pool_wombat;
 pub mod presell;
 pub mod rubicon;
 pub mod send;
+pub mod send_stall;
 pub mod surge;
 pub mod tip_share;
 pub mod trade;
@@ -102,6 +103,7 @@ pub use send::{
     ChainTx, ChannelState, SendChannelInfo, SendChannelStats, SendMethod, TxOutcome, WalletPersist, WalletQueue,
     WalletQueueState,
 };
+pub use send_stall::{AttemptKind, GasAsk, GasShort, Resolved, ResolvedBy, Stall};
 pub use tip_share::{TipLoss, TipOutcome, TipShare};
 pub use trade::{Fee, Quote, Remeasure, Side, TradeRequest, TradeResult, TradeStatus};
 pub use transfer::{

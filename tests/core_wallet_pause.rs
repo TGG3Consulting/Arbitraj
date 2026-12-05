@@ -480,6 +480,8 @@ async fn halted_or_overdue_wallet_queue_blocks_new_entries() {
             nonce_taken: None,
             note: None,
             overdue: false,
+            stall: None,
+            resolved: None,
         })
     };
     let halted = WalletQueueState::Halted {
@@ -519,6 +521,8 @@ async fn halted_or_overdue_wallet_queue_blocks_new_entries() {
         nonce_taken: None,
         note: None,
         overdue: true,
+        stall: None,
+        resolved: None,
     });
     core.inner.market.write().unwrap().apply(over);
     let why = can_open(&core, &dir_of("bingx", "bsc_dex")).unwrap_err();
@@ -635,6 +639,8 @@ async fn unpolled_unknown_outcome_waits_for_queue_free() {
         nonce_taken: None,
         note: None,
         overdue: false,
+        stall: None,
+        resolved: None,
     };
     let halted = WalletQueueState::Halted {
         reason: "исход транзакции неизвестен".into(),
@@ -732,6 +738,8 @@ async fn sale_waits_for_halted_queue_by_event() {
             nonce_taken: None,
             note: None,
             overdue: false,
+            stall: None,
+            resolved: None,
         })
     };
     let since = std::time::Instant::now();

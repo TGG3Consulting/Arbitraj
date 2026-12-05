@@ -56,6 +56,7 @@ pub mod sequencer;
 pub mod sent_log;
 pub mod sequencer_cond;
 pub mod settle;
+pub mod stall_emit;
 pub mod stats;
 pub mod tip_gas;
 pub mod tip_mode;

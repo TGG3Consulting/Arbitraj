@@ -93,14 +93,16 @@ fn start(w: Watch, p: Option<super::super::parts::Parts>) {
     {
         return;
     }
-    tokio::spawn(async move {
+    // Решение 497 (REGRESSION-batch.md §4б): автоснятие читает узел (квитанции, nonce) классом сделки Trade — как
+    // трекер (exec/txs.rs: priority::scope), а не фоном наравне с пачками котировок. Задача tokio класс не наследует.
+    tokio::spawn(crate::gateway::urgency::scope(crate::gateway::urgency::Urgency::Trade, async move {
         let hash = w.hash;
         run(w, p).await;
         RUNNING
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .remove(&hash);
-    });
+    }));
 }
 
 /// Остановка всё та же (Halted с этим хешем). Ошибок нет.

@@ -10,12 +10,15 @@
 //! правилом (bsc.node_verify_share_pct, Shares::verify): пока Verify ждёт, каждое место, отданное не ему, добавляет ему
 //! v / (100 − v) права. Права фона и сверки копятся независимо; набралось у обоих — первым фон. Доля сверки 0 —
 //! Verify получает место, только когда никто старше не ждёт.
+//! Решение 501 (Р22, меняет решение 61): задана bsc.node_starve_guard_ms (Shares.grace) — пока ждёт Trade, места по
+//! долям не отдаются; предохранитель от голодания: первый ждущий ниже Trade, ждущий не меньше grace, получает следующее
+//! место; права долей копятся только за места не Trade. Не задана — всё как выше.
 //! Без классов (reserve) — очередь индексатора (directory/limit.rs).
 //! Кто вызывает: node/pace.rs (take), directory/limit.rs (reserve, hold), tests/bsc_dex_node_priority.rs.
 //! От чего зависит: gateway/urgency.rs, tokio (Notify, время).
 //! Настройки: нет своих (доля и темп приходят от pace.rs).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -44,6 +47,8 @@ struct State {
     credit: f64,
     /// Накопленное право сверки (класс Verify) на место (доля сверки, settle-base-verify).
     credit_v: f64,
+    /// Решение 501: время прихода ждущего (по номеру) — для предохранителя от голодания.
+    arrived: HashMap<u64, Instant>,
 }
 
 /// Гарантированные доли мест, %: фона (bsc.node_background_share_pct) и сверки с квотером
@@ -52,6 +57,10 @@ struct State {
 pub struct Shares {
     pub background: f64,
     pub verify: f64,
+    /// Решение 501 (Р22): bsc.node_starve_guard_ms — Some: строгий приоритет Trade (доли при ждущем Trade не
+    /// отдаются) и предохранитель: первый ждущий ниже Trade, ждущий не меньше этого, получает следующее место.
+    /// None (не задана, 0) — как раньше (решение 61).
+    pub grace: Option<Duration>,
 }
 
 /// Прибавка права за одно место, отданное другому, при доле `share` %. Ошибок нет.
@@ -71,7 +80,24 @@ impl State {
 
     /// Кто получит следующее место: фон, если его право набралось и он ждёт; затем сверка (Verify) так же; иначе первый
     /// по порядку.
-    fn chosen(&self) -> Option<(Urgency, u64)> {
+    fn chosen(&self, grace: Option<Duration>, now: Instant) -> Option<(Urgency, u64)> {
+        if let Some(g) = grace {
+            // Решение 501: голодный ждущий ниже Trade (старший класс первым) — место ему даже при ждущем Trade.
+            let starved = self.waiting.iter().find(|(c, n)| {
+                *c != Urgency::Trade
+                    && self
+                        .arrived
+                        .get(n)
+                        .is_some_and(|t| now.saturating_duration_since(*t) >= g)
+            });
+            if let Some(k) = starved {
+                return Some(*k);
+            }
+            // Ждёт Trade — место ему, доли не применяются.
+            if let Some(k) = self.first_of(Urgency::Trade) {
+                return Some(k);
+            }
+        }
         if self.credit >= 1.0
             && let Some(k) = self.first_of(Urgency::Background)
         {
@@ -87,6 +113,11 @@ impl State {
 
     /// Учёт отданного места для долей фона и сверки. Принимает: кому отдано, доли (%). Ошибок нет.
     fn account(&mut self, given: Urgency, share: Shares) {
+        // Решение 501: при строгом приоритете Trade права копятся только за места, отданные не Trade (иначе после пачки
+        // мест сделки фон получил бы серию мест подряд).
+        if share.grace.is_some() && given == Urgency::Trade {
+            return;
+        }
         let waits = |c: Urgency| self.waiting.iter().any(|(k, _)| *k == c);
         let (bg, vf) = (waits(Urgency::Background), waits(Urgency::Verify));
         if given == Urgency::Background {
@@ -110,7 +141,11 @@ struct Ticket<'a> {
 
 impl Drop for Ticket<'_> {
     fn drop(&mut self) {
-        if self.pace.lock().waiting.remove(&self.key) {
+        let mut st = self.pace.lock();
+        st.arrived.remove(&self.key.1);
+        let removed = st.waiting.remove(&self.key);
+        drop(st);
+        if removed {
             self.pace.wake.notify_waiters();
         }
     }
@@ -146,6 +181,7 @@ impl Pace {
         let shares = Shares {
             background: share,
             verify: 0.0,
+            grace: None,
         };
         self.take_shares(class, step, shares).await;
     }
@@ -158,6 +194,7 @@ impl Pace {
             st.seq += 1;
             let key = (class, st.seq);
             st.waiting.insert(key);
+            st.arrived.insert(key.1, Instant::now());
             Ticket { pace: self, key }
         };
         loop {
@@ -166,10 +203,16 @@ impl Pace {
             let wait_until = {
                 let mut st = self.lock();
                 let now = Instant::now();
-                if st.chosen() != Some(ticket.key) {
-                    None
+                if st.chosen(share.grace, now) != Some(ticket.key) {
+                    // Решение 501: ждущий ниже Trade перепроверяет себя, когда станет голодным (будят и выдачи мест).
+                    share
+                        .grace
+                        .filter(|_| class != Urgency::Trade)
+                        .and_then(|g| st.arrived.get(&ticket.key.1).map(|t| *t + g))
+                        .filter(|t| *t > now)
                 } else if st.next.is_none_or(|n| n <= now) {
                     st.waiting.remove(&ticket.key);
+                    st.arrived.remove(&ticket.key.1);
                     st.account(class, share);
                     st.next = Some(now + step);
                     drop(st);

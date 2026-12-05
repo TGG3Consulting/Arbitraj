@@ -603,6 +603,18 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 
 ## Записи
 
+### `bsc.node_starve_guard_ms`
+
+- **Задача / решение:** решение 501 (Р21.3, Р22; PRIORITY-design.md §7.1).
+- **Появилась:** 2026-12-05, ветка claude/release-queue-1205.
+- **Кейс:** Р21.3 (Тигран, 05.12): идущая сделка (Trade) в очереди узла первая, места по долям при ждущем Trade не отдаются; владелец: зависшая или зациклившаяся сделка не должна занять очередь и создать затор (PRIORITY-design.md).
+- **Где задаётся:** «Настройки», группа «Узел BSC» и «Площадки» → карточка площадки DEX; область — вся система + площадка DEX (решение 435); каталог src/settings/catalog/dex.rs:389 (рядом с bsc.node_background_share_pct).
+- **Что ставить:** bsc_dex `200`, base_dex `100` (меньше половины интервала блока: BSC 0,45 с, Base 0,2 с — block_pace_by_hour.csv, base_blocks_*.jsonl), docs/FIRST_RUN.md.
+- **Если не задана:** строгий приоритет Trade не работает: очередь как раньше — строгий порядок классов с долями bsc.node_background_share_pct и bsc.node_verify_share_pct (node/queue.rs). 0 — так же.
+- **Влияет на торговлю:** да: меньше — фон и сверка чаще получают место перед сделкой; больше — дольше может стоять чтение пулов при заторе сделок (пропуск блока → пулы устаревают → «не торгуем вслепую»).
+- **Связанные ключи:** bsc.node_http_rps, bsc.node_background_share_pct, bsc.node_verify_share_pct, bsc.blocks_poll_ms, feed.stale_after_ms.
+- **Статус:** ещё не в релизе (ветка claude/release-queue-1205).
+
 ### `bsc.node_verify_share_pct`
 
 - **Задача / решение:** settle-base-verify (29.11.2026).

@@ -219,10 +219,16 @@ pub fn each_block(f: &Found, usdt: Option<Address>) -> bool {
 /// Fusion (fusion_head.rs: пересчёт без узла, у края горизонта — чтение оракула) — одновременно с чтениями остальных
 /// видов, а не перед ними. Ошибки: End — ядро закрыло канал (первая из частей).
 pub async fn on_head(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), End> {
-    let (fusion, rest) = tokio::join!(
-        super::fusion_head::on_head(p, pools, block),
-        others(p, pools, block)
-    );
+    // Решение 501 (Р22): чтения каждого блока рождают следующую сделку — класс Check очереди узла (выше котировок и
+    // фона, ниже идущей сделки), а не Background.
+    let both = async {
+        tokio::join!(
+            super::fusion_head::on_head(p, pools, block),
+            others(p, pools, block)
+        )
+    };
+    let (fusion, rest) =
+        crate::gateway::urgency::scope(crate::gateway::urgency::Urgency::Check, both).await;
     fusion?;
     rest
 }

@@ -12,7 +12,8 @@
 //! ожидание очереди и время запроса — в счётчик расчёта кандидата), node/req_trail.rs (решение 313: те же времена по
 //! каждому запросу — замеру перечитывания пула по событию), storage/rules.rs.
 //! Задача settle-base-verify: доля класса Verify (цикл сверки с квотером) — bsc.node_verify_share_pct (verify_class).
-//! Настройки: bsc.node_http_rps, bsc.node_verify_share_pct (необязательная), bsc.node_background_share_pct (вся система + площадка DEX — решение 435; не задана — строгий порядок без доли
+//! Решение 501 (Р22): bsc.node_starve_guard_ms — строгий приоритет Trade с предохранителем от голодания (node/queue.rs).
+//! Настройки: bsc.node_http_rps, bsc.node_verify_share_pct, bsc.node_starve_guard_ms (необязательные), bsc.node_background_share_pct (вся система + площадка DEX — решение 435; не задана — строгий порядок без доли
 //! фона); правила шлюза для RateLimited.
 //!
 //! HTTP 429 Too Many Requests — RFC 6585, раздел 4 (https://www.rfc-editor.org/rfc/rfc6585#section-4).
@@ -32,6 +33,8 @@ use super::queue::Shares;
 pub const BACKGROUND_SHARE: &str = "bsc.node_background_share_pct";
 /// Доля цикла сверки с квотером (класс Verify, задача settle-base-verify).
 pub const VERIFY_SHARE: &str = "bsc.node_verify_share_pct";
+/// Предохранитель строгого приоритета Trade, мс (решение 501, Р22).
+pub const STARVE_GUARD: &str = "bsc.node_starve_guard_ms";
 
 /// Ждёт своей очереди на `weight` вызовов с классом текущей задачи (gateway/urgency.rs) и долей фона
 /// bsc.node_background_share_pct (не задана — строгий порядок, node/queue.rs).
@@ -49,6 +52,7 @@ pub async fn wait(ctx: &Ctx, weight: usize) -> GatewayResult<()> {
     let share = Shares {
         background: share_pct(ctx, BACKGROUND_SHARE)?,
         verify: share_pct(ctx, VERIFY_SHARE)?,
+        grace: starve_guard(ctx)?,
     };
     ctx.pace.take_shares(urgency::current(), step, share).await;
     Ok(())
@@ -59,6 +63,17 @@ fn share_pct(ctx: &Ctx, name: &str) -> GatewayResult<f64> {
     match ctx.settings.decimal(name, ctx.at()).map_err(|e| ctx.tag(e)) {
         Ok(p) => Ok(rust_decimal::prelude::ToPrimitive::to_f64(&p).unwrap_or(0.0)),
         Err(e) if e.code == ErrorCode::NotConfigured => Ok(0.0),
+        Err(e) => Err(e),
+    }
+}
+
+/// Предохранитель строгого приоритета Trade (решение 501): bsc.node_starve_guard_ms; не задана или 0 — None (очередь как
+/// по решению 61). Ошибки: Internal — настройка не читается.
+fn starve_guard(ctx: &Ctx) -> GatewayResult<Option<Duration>> {
+    match ctx.settings.integer(STARVE_GUARD, ctx.at()).map_err(|e| ctx.tag(e)) {
+        Ok(0) => Ok(None),
+        Ok(ms) => Ok(Some(Duration::from_millis(ms))),
+        Err(e) if e.code == ErrorCode::NotConfigured => Ok(None),
         Err(e) => Err(e),
     }
 }

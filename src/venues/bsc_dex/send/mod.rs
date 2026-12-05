@@ -248,7 +248,12 @@ pub async fn dispatch(
     sequencer_cond::warn_multi(ctx, ready, terms);
     // Решение 497 (К-4): несколько каналов, без условия пулов — возврат после первого «принят», остальные полосы
     // дописываются фоном (send/dispatch_early.rs).
-    if ready.len() > 1 && terms.known.is_none() {
+    // Замер задержки отправки в тестах (MEASURE_POSTS, task-local) снимает все полосы в одной задаче — в нём прежний путь.
+    #[cfg(test)]
+    let measuring = MEASURE_POSTS.try_with(|_| ()).is_ok();
+    #[cfg(not(test))]
+    let measuring = false;
+    if ready.len() > 1 && terms.known.is_none() && !measuring {
         return dispatch_early::run(ctx, stats, ready, tx, tip_tx, max_block, terms.head_time).await;
     }
     let jobs = ready.iter().map(|r| {

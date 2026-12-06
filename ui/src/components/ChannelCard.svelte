@@ -70,6 +70,7 @@
         <td class="num">{stats.reverted}</td><td class="num">{stats.gas_wasted_bnb}</td><td class="num">{stats.rule_rejects_row ?? 0}</td>
       </tr></tbody>
     </table>
+    {#if stats.tip_state}<p class="muted">Чаевые: {stats.tip_state}</p>{/if}
     {#if stats.last_rule_reject}<p class="muted">Последний отказ по правилам канала: {stats.last_rule_reject}</p>{/if}
   {:else}
     <p class="nodata">Нет данных: состояние и статистику канала ведёт ядро по событиям адаптера — пока не отдаёт.</p>

@@ -60,6 +60,7 @@ pub mod settle;
 pub mod stall_emit;
 pub mod stats;
 pub mod tip_gas;
+pub mod tip_guard;
 pub mod tip_mode;
 pub mod tip_variants;
 pub mod track;
@@ -104,6 +105,10 @@ pub fn select_for(ctx: &Ctx, stats: &Stats, purpose: Purpose) -> GatewayResult<V
     let mut ready = Vec::new();
     // Решение 435 (433-е): только каналы сети этой площадки DEX (send/channels.rs serves).
     for ch in channels::of(ctx) {
+        // spec-K К-2: смена состояния чаевых канала — журнал, уведомление, экран (send/tip_guard.rs).
+        if ch.tips {
+            tip_guard::observe(ctx, stats, ch.id);
+        }
         match ready::prepare(ctx, ch) {
             Ok(r) => ready.push(r),
             Err(state) => {

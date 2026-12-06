@@ -76,7 +76,7 @@ impl Plan {
             let Some((policy, recipient)) = ctx.settings.channel_payment(&scope) else {
                 continue;
             };
-            if !super::atomic_tip::destination(channel.ch.id, recipient) {
+            if !super::atomic_tip::destination(ctx, channel.ch.id, recipient) {
                 continue;
             }
             let extra = if super::ur_tip::pinned_router(executor) {

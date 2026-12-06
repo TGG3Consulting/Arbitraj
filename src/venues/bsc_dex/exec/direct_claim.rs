@@ -138,7 +138,7 @@ pub(in crate::venues::bsc_dex) fn capture(ctx: &Ctx, plan: &Plan, block: u64, da
                 let Some((matrix, payee)) = ctx.settings.channel_payment(&scope) else {
                     return false;
                 };
-                if payee == s.wallet || !super::atomic_tip::destination(r.ch.id, payee) {
+                if payee == s.wallet || !super::atomic_tip::destination(ctx, r.ch.id, payee) {
                     return false;
                 }
                 let Some(gas) = super::atomic_tip::router_capability(ctx, plan.router, data, payee)

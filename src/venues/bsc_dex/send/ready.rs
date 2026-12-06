@@ -131,7 +131,9 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
     // A saved matrix owns this channel's payment policy, including an empty or
     // disabled matrix. A standalone signed EOA transfer cannot be bound to the
     // winning swap. Keep sending the swap without a legacy fallback payment.
+    // spec-K К-2: адрес чаевых совпадает с другим платящим каналом — без фиксированных чаевых (канал готов).
     let tip = if ch.tips
+        && !matches!(super::tip_guard::state(ctx, ch.id), super::tip_guard::TipState::Blocked(_))
         && !st.has_exact("channel.tip_matrix", &s)
         && st.flag_in("channel.tip_enabled", &s).map_err(nc)?
     {

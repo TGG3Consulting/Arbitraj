@@ -141,6 +141,8 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "gas.buy_needed" => (RED, "Нет газа на кошельке"),
         "gas.funded" => (GREEN, "Газ пришёл"),
         "deal.restart_summary" => (RED, "Сделки после перезапуска"),
+        "send.tip_blocked" => (WARN, "Чаевые канала заблокированы"),
+        "send.tip_unblocked" => (OK, "Чаевые канала снова платятся"),
         "manual.gas_reask" => (RED, "Продажа не входит — продать по цене сейчас?"),
         "executor.deployed" => (INFO, "Развёртывание исполнителя"),
         "bundle.assembled" => (INFO, "Бандл DEX собран"),

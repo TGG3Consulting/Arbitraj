@@ -29,6 +29,8 @@ use super::Fast;
 /// Состояние вопроса ручной продажи.
 pub struct Manual {
     pub deal: String,
+    /// Признак подтверждения команды (exit_scope::uncapped_handle): «Нет» ставит false — остаток команды с потолком.
+    flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Вопрос задан и ждёт знака.
     asked: bool,
     rx: Option<mpsc::UnboundedReceiver<bool>>,
@@ -36,8 +38,8 @@ pub struct Manual {
 
 impl Manual {
     /// Признак ручной продажи с подтверждённым газом. Ошибок нет.
-    pub fn new(deal: String) -> Self {
-        Self { deal, asked: false, rx: None }
+    pub fn new((deal, flag): (String, std::sync::Arc<std::sync::atomic::AtomicBool>)) -> Self {
+        Self { deal, flag, asked: false, rx: None }
     }
 }
 
@@ -88,6 +90,7 @@ impl Fast {
         m.rx = None;
         let stall = super::super::super::wallet::queue_stall::ask(w.queue.stall(), None, head);
         if !yes {
+            m.flag.store(false, std::sync::atomic::Ordering::Release);
             self.manual = None;
             emit(w, stall);
             w.ctx.log(Level::Info, "send.manual_gas_ask", format!("nonce {}: «Нет» — потолок газа снова действует", w.nonce), None).await;

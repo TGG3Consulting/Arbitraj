@@ -33,6 +33,12 @@ pub(super) struct Ticket {
     target: Option<super::recovery_route::Route>,
 }
 
+/// Доделка шага 10: сделка записи запроса цены (вопрос «Продать?», core/manual_gas.rs). Ошибок нет.
+pub(super) fn record_deal(core: &Core, key: &str) -> Option<Deal> {
+    record(core, key).ok().map(|(_, d)| d)
+}
+
+/// Запись запроса цены по ключу («a.<алерт>» / «d.<сделка>»). Ошибки: STALE — записи нет.
 pub(super) fn record(core: &Core, key: &str) -> Result<(RecordKind, Deal), String> {
     let (prefix, id) = key.split_once('.').ok_or(STALE)?;
     match prefix {
@@ -165,6 +171,12 @@ impl Core {
             }
             (&current.at, ticket.here_wallet.as_ref())
         };
+        // Доделка шага 10 (Р13.12, «любая ручная кнопка исполнения»): продажа на DEX при газе выше потолка — сначала
+        // вопрос «Продать?» (core/manual_gas.rs); запрос цены не тратится.
+        let action = crate::core::types::ManualAction::QuotedSale { record: key.into(), quote_id: id.into(), away };
+        if let Some(r) = super::manual_gas::probe(self, (to, wallet), current.held_asset(), qty, &current.id, &action).await {
+            return r;
+        }
         {
             let mut tickets = lk(&self.inner.sale_quotes);
             if !tickets

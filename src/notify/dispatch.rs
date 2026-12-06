@@ -206,7 +206,9 @@ impl Notifier {
             }
         };
         match sent {
-            Ok(_) => {
+            Ok(id) => {
+                // Решение 497 (M1): сообщение вопроса «Продать?» — запомнить для правки при закрытии.
+                super::gas_questions::remember(code, &kb, super::roles::Role::General, &ready.chat, id);
                 let _ = self
                     .journal
                     .write(

@@ -108,6 +108,10 @@ impl Notifier {
                 None => break r,
             }
         };
+        if let Ok(id) = &res {
+            // Решение 497 (M1): сообщение вопроса «Продать?» в чате роли — запомнить для правки при закрытии.
+            super::gas_questions::remember(code, &kb, role, &ready.chat, *id);
+        }
         let (level, line) = match res {
             Ok(_) => (
                 Level::Info,

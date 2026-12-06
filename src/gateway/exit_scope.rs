@@ -30,7 +30,8 @@ tokio::task_local! {
     /// Решение 497 (M1): ручная операция человека — адаптер пишет сюда (потолок, нужная цена) газа в wei, если нужная
     /// цена выше потолка send.exit_gas_cap_gwei (вопрос «Продать?»).
     static MANUAL: std::cell::Cell<Option<(u128, u128)>>;
-    /// Решение 497 (M1): человек подтвердил газ выше потолка — действует на ПЕРВУЮ отправку (берёт take_uncapped).
+    /// Решение 497 (M1): человек подтвердил газ выше потолка — действует на все отправки этой ручной команды (первая и
+    /// остаток — одна операция человека); «Нет» на повторный вопрос снимает признак для следующих (uncapped_handle).
     static UNCAPPED: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
@@ -65,9 +66,10 @@ pub fn uncapped_pending() -> bool {
     UNCAPPED.try_with(|a| a.load(std::sync::atomic::Ordering::Acquire)).unwrap_or(false)
 }
 
-/// Решение 497 (M1): забрать подтверждение (первая отправка) — дальше отправки снова с потолком. Ошибок нет.
-pub fn take_uncapped() -> bool {
-    UNCAPPED.try_with(|a| a.swap(false, std::sync::atomic::Ordering::AcqRel)).unwrap_or(false)
+/// Решение 497 (M1, доделка шага 10): признак подтверждения команды для трекера отправки — Some, пока подтверждение
+/// действует; трекер ставит false по «Нет» (следующие отправки команды — с потолком). Ошибок нет.
+pub fn uncapped_handle() -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+    UNCAPPED.try_with(|a| a.clone()).ok().filter(|a| a.load(std::sync::atomic::Ordering::Acquire))
 }
 
 /// Решение 497 (M1): перенести подтверждение в задачу tokio (задачи task-local не наследуют). Принимает: работу.

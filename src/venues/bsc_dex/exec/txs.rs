@@ -393,8 +393,10 @@ async fn send_with_gas(
     // Both claim.transport and Solidly can wrap this same dispatch. Move only its handle.
     // Решение 497 (E1): первая отправка исходной и подпись операции — для алерта застревания (до подачи в каналы).
     let (sent_at, op) = (chrono::Utc::now(), super::op_label::current());
-    // Решение 497 (M1): подтверждение газа выше потолка — только на эту (первую) отправку.
-    let manual = crate::gateway::exit_scope::take_uncapped().then(|| crate::gateway::exit_scope::deal().unwrap_or_default());
+    // Решение 497 (M1, доделка шага 10): подтверждение газа выше потолка — на все отправки ручной команды, пока
+    // человек не ответил «Нет» на повторный вопрос.
+    let manual = crate::gateway::exit_scope::uncapped_handle()
+        .map(|h| (crate::gateway::exit_scope::deal().unwrap_or_default(), h));
     let outgoing = Box::pin(async {
         if let (Some(plan),Some(adoption))=(&plan,&promotion) {
             return plan.dispatch_family(ctx,&env.stats,&ready,&signed.raw,max_block,terms,adoption.clone()).await;

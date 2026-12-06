@@ -48,6 +48,7 @@ pub mod press_event_exec;
 pub mod press_event_money;
 pub mod press_gas;
 pub mod press_gas_cap;
+pub mod gas_questions;
 pub mod press_event_ttl;
 mod price_query;
 pub mod press_record;

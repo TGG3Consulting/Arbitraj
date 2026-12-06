@@ -6,7 +6,7 @@
 //!    «нужно подтверждение газа» (поля: потолок и нужная цена в gwei, газ пробы в USDT по потолку и по нужной цене);
 //!    исходная команда запоминается по сделке (для [Да] и окна интерфейса); сделка остаётся в прежнем меню.
 //! 2. [Да] первого вопроса — ManualAction::GasConfirm{deal, nonce: None}: та же команда в области подтверждения
-//!    (uncapped_scope; действует на первую отправку — адаптер берёт take_uncapped, Watch.manual) — без вопроса.
+//!    (uncapped_scope; действует на все отправки команды, пока не «Нет» — адаптер: uncapped_handle, Watch.manual) — без вопроса.
 //!    [Нет] — GasConfirmNo{deal, None}: запомненная команда снимается, «Не продано: потолок газа сохранён.».
 //! 3. Повторный вопрос (продажа не вошла за срок) и ответы на него — GasConfirm/GasConfirmNo{deal, Some(nonce)} →
 //!    контракт шлюза Venue::manual_gas(nonce, yes) (адаптер DEX: трекер ждёт знак, venues/bsc_dex/send/track_manual.rs).
@@ -84,6 +84,8 @@ fn deal_of(core: &Core, a: &ManualAction) -> Option<super::deal::Deal> {
         ManualAction::SellHalted { deal_id } | ManualAction::SellHaltedReturn { deal_id } => {
             lk(&core.inner.deals).get(deal_id).cloned()
         }
+        // Доделка шага 10: запрос цены — сделка записи (алерт или остановленная сделка).
+        ManualAction::QuotedSale { record, .. } => super::sale_price::record_deal(core, record),
         _ => None,
     }
 }
@@ -101,18 +103,36 @@ pub async fn precheck(core: &Core, a: &ManualAction) -> Option<Result<String, St
         return None;
     }
     let d = deal_of(core, a)?;
-    let dex = rd(&core.inner.kinds).iter().any(|(v, k)| *v == d.at && *k == VenueKind::Dex);
+    let acc: Option<DexAccountId> = super::dex_account::of_deal(core, &d.id).ok().flatten();
+    probe(core, (&d.at, acc.as_ref()), d.held_asset(), d.qty, &d.id, a).await
+}
+
+/// Что делает: проба газа продажи на площадке `at` (только DEX; биржа — вопроса нет). Доделка шага 10: тем же
+/// правилом — QuotedSale (core/sale_price.rs, площадка продажи из запроса цены). Принимает: ядро, (площадка, кошелёк),
+/// монету, количество, id сделки, исходную команду. Возвращает: как precheck. Ошибок нет.
+pub async fn probe(
+    core: &Core,
+    (at, acc): (&VenueId, Option<&DexAccountId>),
+    asset: &crate::core::types::Asset,
+    qty: Decimal,
+    deal: &str,
+    a: &ManualAction,
+) -> Option<Result<String, String>> {
+    if crate::gateway::exit_scope::uncapped_pending() {
+        return None;
+    }
+    let dex = rd(&core.inner.kinds).iter().any(|(v, k)| v == at && *k == VenueKind::Dex);
     if !dex {
         return None;
     }
-    let acc: Option<DexAccountId> = super::dex_account::of_deal(core, &d.id).ok().flatten();
-    let probe = super::trade_ops::sell_quote_of(core, acc.as_ref(), &d.at, d.held_asset(), d.qty, Some(&d.id));
+    let d = (at.clone(), deal.to_string());
+    let probe = super::trade_ops::sell_quote_of(core, acc, at, asset, qty, Some(deal));
     let (res, over) = crate::gateway::exit_scope::manual_scope(probe).await;
     let (cap, need) = over?;
     let gas_coin: Option<Decimal> = res.ok().map(|(_, (_, q, _))| {
         q.costs.iter().filter(|c| matches!(c.kind, CostKind::Gas | CostKind::ApproveGas)).map(|c| c.amount).sum()
     });
-    let price = match (&gas_coin, super::gas_ticker::for_venue(core, &d.at)) {
+    let price = match (&gas_coin, super::gas_ticker::for_venue(core, &d.0)) {
         (Some(g), Ok(t)) => {
             let cex: Vec<VenueId> =
                 rd(&core.inner.kinds).iter().filter(|(_, k)| *k == VenueKind::Cex).map(|(v, _)| v.clone()).collect();
@@ -123,12 +143,12 @@ pub async fn precheck(core: &Core, a: &ManualAction) -> Option<Result<String, St
     let (cg, ng) = (gwei(cap), gwei(need));
     let need_usdt = gas_coin.zip(price).map(|(g, p)| (g * p).round_dp(4));
     let cap_usdt = need_usdt.filter(|_| !ng.is_zero()).map(|n| (n * cg / ng).round_dp(4));
-    let g = GasNeed { deal: d.id.clone(), cap_gwei: cg, need_gwei: ng, cap_usdt, need_usdt, action: a.clone() };
-    ASKED.lock().unwrap_or_else(|p| p.into_inner()).insert(d.id.clone(), g);
+    let g = GasNeed { deal: d.1.clone(), cap_gwei: cg, need_gwei: ng, cap_usdt, need_usdt, action: a.clone() };
+    ASKED.lock().unwrap_or_else(|p| p.into_inner()).insert(d.1.clone(), g);
     let usd = |x: Option<Decimal>| x.map_or_else(String::new, |v| format!(" (≈{v} USDT)"));
     Some(Err(format!(
         "{NEED}: сделка {} — потолок газа {cg} gwei{}, сейчас для продажи нужно {ng} gwei{}. Продать?",
-        d.id,
+        d.1,
         usd(cap_usdt),
         usd(need_usdt)
     )))
@@ -173,6 +193,18 @@ async fn again(core: &Core, deal: &str, nonce: u64, yes: bool) -> Result<String,
     gw.manual_gas(nonce, yes).await.map_err(|e| e.message)
 }
 
+/// Чем разрешилось — словами для закрытого вопроса. Ошибок нет.
+fn resolved_how(r: &crate::core::types::Resolved) -> &'static str {
+    use crate::core::types::ResolvedBy as B;
+    match r.by {
+        B::Original => "вошла продажа",
+        B::Replace => "вошло замещение продажи",
+        B::Cancel => "вошла отмена — продажа не исполнена",
+        B::Foreign => "nonce занят другой транзакцией",
+        B::Manual => "очередь снята вручную",
+    }
+}
+
 /// Что делает: повторный вопрос «Продать?» по событию очереди (stall.ask появился или сменилась цена) — уведомление
 /// manual.gas_reask с кнопками [Да] / [Нет] (e:gc.<сделка>.<nonce>.<y|n>, без срока — Р18.1); вопрос снят — память
 /// очищается. USDT — по газу пробы первого вопроса (RATIO) × нужная цена; нет — без USDT. Принимает: ядро, событие,
@@ -181,8 +213,16 @@ pub async fn on_queue(core: &Core, q: &crate::core::types::WalletQueue, name: &s
     let key = (q.venue.0.clone(), q.account.as_ref().map(|a| a.0.clone()).unwrap_or_default());
     let ask = q.stall.as_ref().and_then(|s| s.ask.clone());
     let Some(a) = ask else {
-        if q.stall.is_some() || q.resolved.is_some() {
-            REASK.lock().unwrap_or_else(|p| p.into_inner()).remove(&key);
+        if q.stall.is_some() || q.resolved.is_some() || matches!(q.state, crate::core::types::WalletQueueState::Free) {
+            let gone = REASK.lock().unwrap_or_else(|p| p.into_inner()).remove(&key);
+            // Доделка шага 10: вопрос закрыт — все его сообщения правятся на итог, кнопки снимаются.
+            if let Some((deal, nonce, _)) = gone {
+                let how = match &q.resolved {
+                    Some(r) => format!("Уже разрешилось: {}", resolved_how(r)),
+                    None => "Ответ принят — вопрос закрыт".to_string(),
+                };
+                core.inner.deps.notifier.close_gas(&deal, nonce, &format!("Вопрос «Продать?» сделки {deal} (nonce {nonce}): {how}")).await;
+            }
         }
         return;
     };

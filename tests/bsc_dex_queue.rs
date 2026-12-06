@@ -78,6 +78,8 @@ async fn busy_at_restart_becomes_halted_until_released() {
         since: Utc::now(),
     };
     queue_store::save(&c, &busy).await;
+    // Решение 497 (W1): запись очереди — без ожидания коммита; перед «перезапуском» (новое окружение) ждём коммит.
+    c.journal.db().wallet().flushed().await;
     // «Перезапуск»: новое окружение на той же базе, новая очередь.
     let c2 = ctx(&d).await;
     let q = Nonces::default();
@@ -92,6 +94,7 @@ async fn busy_at_restart_becomes_halted_until_released() {
     let free = q.release().unwrap();
     assert_eq!(free, WalletQueueState::Free);
     queue_store::save(&c2, &free).await;
+    c2.journal.db().wallet().flushed().await;
     let q3 = Nonces::default();
     q3.restore(&ctx(&d).await).await;
     assert_eq!(q3.state(), WalletQueueState::Free);
@@ -142,6 +145,8 @@ async fn cancel_hashes_survive_restart_and_bind_to_nonce() {
         since: Utc::now(),
     };
     queue_store::save(&c, &busy).await;
+    // Решение 497 (W1): запись очереди — без ожидания коммита; перед «перезапуском» (новое окружение) ждём коммит.
+    c.journal.db().wallet().flushed().await;
     for h in &a_cancels {
         queue_store::cancels_add(&c, 5473, a, *h).await.unwrap();
     }

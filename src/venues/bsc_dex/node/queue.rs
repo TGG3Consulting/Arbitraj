@@ -15,6 +15,12 @@
 //! место; права долей копятся только за места не Trade. Аудит С3: предохранитель отдаёт ниже Trade при ждущем Trade
 //! не больше одного места за grace (last_starve), иначе забитая очередь фона забирала бы каждое место. Не задана — всё
 //! как выше.
+//! Инцидент 06.12.2026 (живой бот, 11:11–11:41 UTC, bsc_dex = 200 мс): предохранитель брал первого голодного по порядку
+//! КЛАССА (BTreeSet (класс, номер)), а место ниже Trade при ждущем Trade — одно за grace на всех. Чтения каждого блока
+//! (Check) голодали всегда — фон и сверка не получали мест никогда. Теперь место предохранителя получает самый долго
+//! ждущий ниже Trade (меньший номер прихода — раньше пришёл): ни один класс не голодает бесконечно. Доли и grace —
+//! из последнего вызова take_shares (State::shares), а не снимок при входе: снятая или изменённая на лету настройка
+//! сразу действует и на уже ждущих (смена — будит всех), все ждущие видят одно правило.
 //! Без классов (reserve) — очередь индексатора (directory/limit.rs).
 //! Кто вызывает: node/pace.rs (take), directory/limit.rs (reserve, hold), tests/bsc_dex_node_priority.rs.
 //! От чего зависит: gateway/urgency.rs, tokio (Notify, время).
@@ -53,6 +59,8 @@ struct State {
     arrived: HashMap<u64, Instant>,
     /// Аудит С3: когда предохранитель последний раз отдал место ниже Trade при ждущем Trade — не чаще одного за grace.
     last_starve: Option<Instant>,
+    /// Инцидент 06.12: действующие доли и grace — из последнего take_shares (общие для всех ждущих).
+    shares: Shares,
 }
 
 /// Гарантированные доли мест, %: фона (bsc.node_background_share_pct) и сверки с квотером
@@ -84,20 +92,26 @@ impl State {
 
     /// Кто получит следующее место: фон, если его право набралось и он ждёт; затем сверка (Verify) так же; иначе первый
     /// по порядку.
-    fn chosen(&self, grace: Option<Duration>, now: Instant) -> Option<(Urgency, u64)> {
+    fn chosen(&self, now: Instant) -> Option<(Urgency, u64)> {
+        let grace = self.shares.grace;
         if let Some(g) = grace
             && self
                 .last_starve
                 .is_none_or(|t| now.saturating_duration_since(t) >= g)
         {
-            // Решение 501: голодный ждущий ниже Trade (старший класс первым) — место ему даже при ждущем Trade.
-            let starved = self.waiting.iter().find(|(c, n)| {
-                *c != Urgency::Trade
-                    && self
-                        .arrived
+            // Решение 501, инцидент 06.12: место предохранителя — самому долго ждущему ниже Trade (меньший номер —
+            // раньше пришёл), если он ждёт не меньше grace. Не по порядку класса: иначе постоянно голодный Check
+            // забирал каждое такое место, и фон со сверкой не получали ничего.
+            let starved = self
+                .waiting
+                .iter()
+                .filter(|(c, _)| *c != Urgency::Trade)
+                .min_by_key(|(_, n)| *n)
+                .filter(|(_, n)| {
+                    self.arrived
                         .get(n)
                         .is_some_and(|t| now.saturating_duration_since(*t) >= g)
-            });
+                });
             if let Some(k) = starved {
                 return Some(*k);
             }
@@ -122,7 +136,8 @@ impl State {
     }
 
     /// Учёт отданного места для долей фона и сверки. Принимает: кому отдано, доли (%). Ошибок нет.
-    fn account(&mut self, given: Urgency, share: Shares) {
+    fn account(&mut self, given: Urgency) {
+        let share = self.shares;
         // Решение 501: при строгом приоритете Trade права копятся только за места, отданные не Trade (иначе после пачки
         // мест сделки фон получил бы серию мест подряд).
         if share.grace.is_some() && given == Urgency::Trade {
@@ -205,6 +220,13 @@ impl Pace {
             let key = (class, st.seq);
             st.waiting.insert(key);
             st.arrived.insert(key.1, Instant::now());
+            // Инцидент 06.12: настройка изменилась (снята, задана, другое число) — новое правило всем ждущим сразу.
+            let changed = st.shares != share;
+            st.shares = share;
+            drop(st);
+            if changed {
+                self.wake.notify_waiters();
+            }
             Ticket { pace: self, key }
         };
         loop {
@@ -213,10 +235,10 @@ impl Pace {
             let wait_until = {
                 let mut st = self.lock();
                 let now = Instant::now();
-                if st.chosen(share.grace, now) != Some(ticket.key) {
+                let grace = st.shares.grace;
+                if st.chosen(now) != Some(ticket.key) {
                     // Решение 501: ждущий ниже Trade перепроверяет себя, когда станет голодным (будят и выдачи мест).
-                    share
-                        .grace
+                    grace
                         .filter(|_| class != Urgency::Trade)
                         .and_then(|g| {
                             // Голоден с arrived + g, но место ему — не раньше last_starve + g (аудит С3).
@@ -228,13 +250,13 @@ impl Pace {
                     st.waiting.remove(&ticket.key);
                     st.arrived.remove(&ticket.key.1);
                     // Аудит С3: место ниже Trade при ждущем Trade — это место предохранителя; следующее — через grace.
-                    if share.grace.is_some()
+                    if grace.is_some()
                         && class != Urgency::Trade
                         && st.first_of(Urgency::Trade).is_some()
                     {
                         st.last_starve = Some(now);
                     }
-                    st.account(class, share);
+                    st.account(class);
                     st.next = Some(now + step);
                     drop(st);
                     self.wake.notify_waiters();

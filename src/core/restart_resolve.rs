@@ -63,7 +63,8 @@ pub fn spawn(core: &Core, deals: Vec<String>) {
 
 /// В человека: «прервана перезапуском — проверьте вручную» с причиной. Ошибок нет.
 async fn to_human(core: &Core, id: &str, why: String) -> End {
-    if let Some(mut d) = lk(&core.inner.deals).get(id).cloned() {
+    let found = lk(&core.inner.deals).get(id).cloned();
+    if let Some(mut d) = found {
         d.step = Step::Selling;
         d.note(format!("Выяснение после перезапуска: {why}"));
         super::ledger_load::interrupt(core, &mut d).await;
@@ -73,7 +74,8 @@ async fn to_human(core: &Core, id: &str, why: String) -> End {
 
 /// Выяснение одной сделки. Ошибок нет: всё — в итог.
 async fn one(core: &Core, id: &str) -> End {
-    let Some(d) = lk(&core.inner.deals).get(id).cloned() else {
+    let found = lk(&core.inner.deals).get(id).cloned();
+    let Some(d) = found else {
         return End::Human("сделки нет в учёте".into());
     };
     let Some(cfg) = super::outcome_resolve::cfg(core, &d.at) else {

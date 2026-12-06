@@ -43,13 +43,25 @@ fn pays(ctx: &Ctx, id: &str) -> Option<Address> {
     (on && tips).then(|| st.address_in("channel.tip_address", &s).ok()).flatten()
 }
 
+/// Билдер канала — хост первой ссылки его официальной документации. Ошибок нет: ссылок нет — id канала.
+fn provider(c: &super::channel::Channel) -> &'static str {
+    c.docs
+        .first()
+        .and_then(|u| u.split("//").nth(1))
+        .and_then(|r| r.split('/').next())
+        .unwrap_or(c.id)
+}
+
 /// Что делает: состояние чаевых канала (см. шапку). Принимает: окружение, id канала. Ошибок нет.
 pub fn state(ctx: &Ctx, id: &str) -> TipState {
     let Some(addr) = pays(ctx, id) else {
         return TipState::Off;
     };
+    // Каналы одного билдера (у NodeReal — nodereal и nodereal_api: один адрес чаевых) дублем не считаются; билдер — по
+    // хосту официальной документации канала (Channel.docs).
+    let me = channels::of(ctx).find(|c| c.id == id).map(provider);
     let dup: Vec<&str> = channels::of(ctx)
-        .filter(|c| c.tips && c.id != id && pays(ctx, c.id) == Some(addr))
+        .filter(|c| c.tips && c.id != id && Some(provider(c)) != me && pays(ctx, c.id) == Some(addr))
         .map(|c| c.id)
         .collect();
     if dup.is_empty() {

@@ -147,12 +147,13 @@ async fn cancel_confirmed_and_button_presend_retry() {
         sell_unsent::decide(&core, &deal, &cancelled, "выгодно"),
         Retry::Go { pause_ms: 0 }
     );
-    // Без отмены в блоке — как раньше, человеку; «исход неизвестен» — тем более.
+    // Решение 497 (Q5, дополнение решения 229): не вошла без отмены (истёкший бандл, nonce не занят) — повтор после
+    // строгой сверки остатка (sell_unsent::retry); «исход неизвестен» — по-прежнему человеку.
     let bare = not_included(ErrorCode::TxNotIncluded, TxOutcome::NotIncluded, None);
     assert!(!bare.cancel_confirmed());
     assert_eq!(
         sell_unsent::decide(&core, &deal, &bare, "выгодно"),
-        Retry::No
+        Retry::Go { pause_ms: 0 }
     );
     let unknown = not_included(ErrorCode::OutcomeUnknown, TxOutcome::Replaced, None);
     assert_eq!(

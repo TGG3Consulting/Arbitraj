@@ -70,7 +70,11 @@ pub fn decide(core: &Core, deal: &Deal, e: &OpError, why: &str) -> Retry {
     if why == super::sell::BUTTON && !e.retry_safe() {
         return Retry::No;
     }
-    let pause_ms = if e.retry_safe() || not_filled_cex(core, deal, e) || e.cancel_confirmed() {
+    let pause_ms = if e.retry_safe()
+        || not_filled_cex(core, deal, e)
+        || e.cancel_confirmed()
+        || e.not_included_free()
+    {
         0
     } else if e.rejected_unsent() {
         match setting(core, "stuck.reject_retry_pause_ms") {
@@ -104,6 +108,24 @@ pub fn decide(core: &Core, deal: &Deal, e: &OpError, why: &str) -> Retry {
     Retry::Go { pause_ms }
 }
 
+/// Что делает: решение 497 (Q5, Р12.6) — строгая сверка остатка перед повтором продажи, не вошедшей без отмены: баланс
+/// площадки не прочитан, монеты нет (0 — бандл мог исполниться) или меньше учёта — человек; иначе повтор. Принимает:
+/// ядро, сделку. Ошибки: Err(причина) — человек.
+async fn strict(core: &Core, deal: &Deal) -> Result<(), String> {
+    let acc = super::dex_account::of(core, deal).ok().flatten();
+    let t = super::venue_ticker::ticker_on(core, deal.held_asset(), &deal.at);
+    let free = super::limits::free_now(core, &deal.at, acc.as_ref(), &t)
+        .await
+        .map_err(|e| format!("строгая сверка: баланс не прочитан ({e}) — проверьте вручную"))?;
+    if free <= rust_decimal::Decimal::ZERO {
+        return Err("строгая сверка: монеты на площадке нет — продажа могла исполниться, проверьте вручную".into());
+    }
+    if free < deal.qty {
+        return Err(format!("строгая сверка: на площадке {free} меньше учёта {} — проверьте вручную", deal.qty));
+    }
+    Ok(())
+}
+
 /// Решение 229: случай, с которого цепочка повторов при исчерпании идёт в продажу здесь по порогу — отмена
 /// подтверждена (cancel_confirmed) или отказ до отправки после кнопки человека. Принимает: ошибку, причину продажи.
 /// Ошибок нет.
@@ -135,6 +157,13 @@ pub async fn retry(core: &Core, mut deal: Deal, e: &OpError, why: &str, pause_ms
         && !super::sell_fresh::wait_new_worst(core, &deal, refused).await
     {
         return;
+    }
+    // Решение 497 (Q5): не вошла и nonce не занят без отмены — строгая сверка остатка до повтора.
+    if e.not_included_free()
+        && let Err(why_not) = strict(core, &deal).await
+    {
+        let off = format!("{e} — {why_not}");
+        return alert(core, deal, e, &Retry::Off(off)).await;
     }
     deal.unsent_retries += 1;
     deal.unsent_here |= case_229(e, why);

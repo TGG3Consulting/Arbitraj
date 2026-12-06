@@ -9,7 +9,8 @@
 //!   возвратом вызова, а событие очереди — через канал и цикл тика (запись: остановка 22:40:52.120623, ошибка
 //!   22:40:52.121973 — через 1,35 мс), поэтому первый раз это ещё не «остановки нет»: одна попытка БЕЗ отметки
 //!   последней (аудит F-5, К6); второй NotHalted подряд — последняя попытка;
-//! - Expired — срок вышел: одна последняя попытка, её отказ QueueHalted — алерт человеку;
+//! - Expired — срок вышел: одна последняя попытка, её отказ QueueHalted — у автоматики режим застрявшей монеты
+//!   (решение 497 Q11), у кнопки — алерт человеку;
 //! - NotSet — send.queue_max_wait_s не задана: алерт.
 //!
 //! Покупка на DEX и цикл не ждут (отказ сразу, как раньше); ручные «Перевести» / «Перегнать» не ждут.
@@ -150,6 +151,16 @@ pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str) {
         let off =
             "очередь кошелька остановлена дольше send.queue_max_wait_s — бот ждал и не дождался"
                 .to_string();
+        // Решение 497 (Q11, Р13.10.4): автоматика — не алерт, а режим застрявшей монеты (площадка, перегоны и порог
+        // убытка — существующие stuck.*); кнопка человека — алерт, как раньше.
+        if why != super::sell::BUTTON {
+            deal.queue_wait_since = None;
+            deal.queue_last_try = false;
+            deal.queue_not_halted = false;
+            deal.note(format!("{off} — режим застрявшей монеты"));
+            let reason = super::stuck_reason::StuckReason::Unsent(off);
+            return super::risk_count::auto(Box::pin(super::stuck::handle(core, deal, reason))).await;
+        }
         return give_up(core, deal, e, why, off).await;
     }
     if deal.queue_wait_since.is_none() {

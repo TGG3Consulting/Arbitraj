@@ -201,6 +201,7 @@ pub async fn send(
     // очереди не освобождается, пока итог не установлен, даже если вызывающий прерван.
     let (task_ctx, task_heads, task_stats) = (ctx.clone(), env.heads.clone(), env.stats.clone());
     let task_hashes = hashes.clone();
+    let first_nonce = bundle.first_nonce;
     // Удержание вызывающего: задача упала мимо своей защиты или отменена — очередь останавливает он (settle::joined).
     let hold_out = hold.clone();
     let class = priority::current();
@@ -217,7 +218,7 @@ pub async fn send(
         };
         // Паника внутри слежения — очередь остановлена здесь же, удержанием задачи (send/settle.rs guarded).
         settle::guarded(&a, &hold, async {
-            let tracked = confirm(&task_ctx, &task_heads, &cfg, &task_hashes, max_block).await;
+            let tracked = confirm(&task_ctx, &task_heads, &cfg, &task_hashes, (max_block, wallet, first_nonce)).await;
             // Уведомления жизненного цикла (только отображение, итог/очередь не меняем): включён / не попал в блок.
             match tracked.outcome {
                 TxOutcome::Included => {
@@ -277,7 +278,7 @@ async fn confirm(
     heads: &Heads,
     cfg: &SendCfg,
     hashes: &[B256],
-    max_block: u64,
+    (max_block, wallet, first_nonce): (u64, alloy_primitives::Address, u64),
 ) -> Tracked {
     let started = Instant::now();
     let mut rx = track_util::heads_rx(heads);
@@ -320,7 +321,25 @@ async fn confirm(
             }
         }
         if head > max_block {
-            return Tracked::bare(TxOutcome::NotIncluded, None);
+            // Решение 497 (Q5): срок бандла вышел — nonce кошелька на блоке «голова − send.replaced_confirm_blocks»:
+            // не занят — «не попал» (как раньше); занят — квитанции ещё раз, нашей нет — исход неизвестен (решение 233).
+            let tag = format!("{:#x}", head.saturating_sub(cfg.replaced_confirm));
+            match super::super::node::rpc::call::<alloy_primitives::U64>(ctx, "eth_getTransactionCount", serde_json::json!([wallet, tag])).await {
+                Ok(n) if n.to::<u64>() <= first_nonce => return Tracked::bare(TxOutcome::NotIncluded, None),
+                Ok(_) => {
+                    if let Ok(Some((_, r))) = receipt::find(ctx, hashes).await {
+                        let ok = r.status == alloy_primitives::U64::from(1u8);
+                        let outcome = if ok { TxOutcome::Included } else { TxOutcome::Reverted };
+                        return Tracked { outcome, receipt: Some(r), cancel: None, unresolved: None };
+                    }
+                    let why = format!("срок бандла вышел, nonce {first_nonce} кошелька занят, квитанций бандла нет");
+                    return Tracked::bare(TxOutcome::Pending, Some(why));
+                }
+                Err(e) => {
+                    quiet.warn("nonce", format!("nonce кошелька не прочитан: {}", e.message)).await;
+                    continue;
+                }
+            }
         }
     }
 }

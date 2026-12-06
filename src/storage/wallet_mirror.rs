@@ -25,10 +25,15 @@ pub const SYNCED: &str = "synced_at";
 const CORE_KINDS: &str = "(kind = 'wallet_queue_cancels' OR substr(kind, 1, 13) = 'channel_swap_')";
 
 /// Ключ строки: таблица и id → (тело, время изменения).
-pub type Seen = Arc<Mutex<HashMap<(String, String, String), (String, String)>>>;
+pub type Seen = Arc<Mutex<HashMap<Key, Val>>>;
+
+/// Ключ строки: (таблица «q» / «c», вид, id).
+pub type Key = (String, String, String);
+/// Тело и время изменения.
+pub type Val = (String, String);
 
 /// Строки обеих таблиц: ((таблица, вид, id), (тело, время)). Ошибки: SQLite.
-fn rows(c: &Connection) -> rusqlite::Result<Vec<((String, String, String), (String, String))>> {
+fn rows(c: &Connection) -> rusqlite::Result<Vec<(Key, Val)>> {
     let mut out = Vec::new();
     let mut st = c.prepare("SELECT venue, body, updated_at FROM wallet_queue")?;
     for r in st.query_map([], |r| {
@@ -136,10 +141,7 @@ pub fn mirror(c: &Connection, seen: &Seen, ledger: &super::ledger_db::LedgerDb) 
 /// Что делает: подхват при запуске (C2) — строки ledger.sqlite новее своих (или которых здесь нет) переносятся сюда,
 /// версия = прежняя + 1. Принимает: ledger.sqlite (только чтение), свой файл. Возвращает: число перенесённых строк.
 /// Ошибки: SQLite (откат транзакции).
-pub fn sync_from(
-    src: &Connection,
-    w: &mut Connection,
-) -> rusqlite::Result<(usize, Vec<(String, String, String)>)> {
+pub fn sync_from(src: &Connection, w: &mut Connection) -> rusqlite::Result<(usize, Vec<Key>)> {
     use rusqlite::OptionalExtension;
     let synced: Option<String> = w
         .query_row(
@@ -188,7 +190,7 @@ pub fn sync_from(
 
 /// Удаляет из ledger.sqlite строки, удалённые этой сборкой (sync_from stale). Принимает: писатель учёта, ключи.
 /// Ошибок нет (итог — лог писателя учёта).
-pub fn prune(ledger: &super::ledger_db::LedgerDb, stale: Vec<(String, String, String)>) {
+pub fn prune(ledger: &super::ledger_db::LedgerDb, stale: Vec<Key>) {
     for (tab, kind, id) in stale {
         ledger.write_nowait(
             "зеркало состояния кошелька (удалённые)",

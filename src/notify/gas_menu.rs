@@ -18,8 +18,10 @@ use super::press::Ctx;
 use super::tg_buttons::{CallbackQuery, CbMessage};
 
 /// Сделка → (чат, сообщение записи, ключ записи).
-static MENU: LazyLock<Mutex<HashMap<String, (String, i64, String)>>> =
-    LazyLock::new(Default::default);
+/// Чат, сообщение записи, ключ записи.
+type Menu = (String, i64, String);
+
+static MENU: LazyLock<Mutex<HashMap<String, Menu>>> = LazyLock::new(Default::default);
 
 /// Запоминает сообщение записи для сделки. Принимает: сделка, чат, сообщение, ключ записи (None — не запись). Ошибок нет.
 pub fn remember(deal: &str, chat: &str, msg: i64, key: Option<&String>) {

@@ -61,8 +61,10 @@ fn provider(c: &super::channel::Channel) -> &'static str {
 
 /// Аудит 3B B4: состояния чаевых, посчитанные при поколении настроек (settings.generation): (площадка, канал) →
 /// (поколение, состояние). Пересчёт — только после изменения любой настройки, не на каждой отправке.
-static CACHE: LazyLock<Mutex<HashMap<(String, String), (u64, TipState)>>> =
-    LazyLock::new(Default::default);
+/// (площадка, канал) → (поколение настроек, состояние).
+type Cache = HashMap<(String, String), (u64, TipState)>;
+
+static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Default::default);
 
 /// Что делает: состояние чаевых канала (см. шапку) — из кэша, пока настройки не менялись. Принимает: окружение, id
 /// канала. Ошибок нет.

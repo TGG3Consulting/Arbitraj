@@ -273,6 +273,7 @@ pub mod prices;
 pub mod proceeds_ledger;
 pub mod profit;
 pub mod quarantine;
+pub mod queue_gas;
 pub mod queue_notify;
 pub mod queue_wait;
 pub mod quote_cache;

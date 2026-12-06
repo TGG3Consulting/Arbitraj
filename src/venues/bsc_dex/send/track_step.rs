@@ -193,6 +193,12 @@ impl Fast {
                 return self.resend(w, quiet, head).await;
             }
             Err(e) if e.code == ErrorCode::InsufficientBalance => {
+                // Решение 497 (Q3): нехватка (есть / нужно) и подающий — в память застревания: событие остановки несёт
+                // gas_short (ядро: gas.buy_needed), остановленная очередь подпишет отмену, когда монета придёт.
+                if let Some(short) = super::gas_feed::shortage(w, need).await {
+                    let feed = super::gas_feed::make(w, self.top);
+                    super::super::wallet::queue_stall::set_short(w.queue.stall(), short, feed);
+                }
                 return Some(format!("нет монеты газа на отмену: {}", e.message));
             }
             Err(e) => {

@@ -47,6 +47,9 @@ pub static ROUTES: &[(&str, Tag, &[Role])] = &[
     // Решение 253, дополнение t85 (Тигран 11.11): «проблема в аккаунте» и «лимит вывода исчерпан» — в чат «Аккаунты».
     ("venue.account_problem", Tag::Plain, &[Role::Accounts]),
     ("venue.withdraw_limit", Tag::Plain, &[Role::Accounts]),
+    // Решение 497 (spec-T Б): нехватка газа на отмену и её пополнение — в «Неудачные».
+    ("gas.buy_needed", Tag::Plain, &[Role::Failures]),
+    ("gas.funded", Tag::Plain, &[Role::Failures]),
 ];
 
 /// Решение 251 (г): (код события, роль) — событие НЕ идёт в «Общий», если чат роли задан (roles::chat).
@@ -59,6 +62,9 @@ pub static NOT_GENERAL: &[(&str, Role)] = &[
     // Дополнение t85: алерты аккаунта — в «Аккаунты» вместо «Общего», если чат задан (как 251 (г)).
     ("venue.account_problem", Role::Accounts),
     ("venue.withdraw_limit", Role::Accounts),
+    // Решение 497 (spec-T Б): газ — в «Неудачные» вместо «Общего», если чат задан.
+    ("gas.buy_needed", Role::Failures),
+    ("gas.funded", Role::Failures),
 ];
 
 /// Не слать ли событие в «Общий»: оно в NOT_GENERAL и чат его роли задан. Принимает: настройки, код.

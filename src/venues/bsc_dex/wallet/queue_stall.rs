@@ -16,16 +16,32 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
 use crate::core::types::send_stall::wei_to_gwei;
-use crate::core::types::{AttemptKind, Resolved, ResolvedBy, Stall};
+use crate::core::types::{AttemptKind, GasShort, Resolved, ResolvedBy, Stall};
+
+use super::super::send::track_util::Resend;
 
 /// Поданная попытка nonce: хеш, вид, номер (0 — исходная), цена, gwei.
 type Attempt = (B256, AttemptKind, u32, Decimal);
 
+/// Будущее подающего: Some — отмена подписана и подана, дальше её подаёт остановленная очередь.
+pub type FeedFut = std::pin::Pin<Box<dyn std::future::Future<Output = Option<Resend>> + Send>>;
+
+/// Решение 497 (Q3): подающий отмену после поступления монеты газа (send/gas_feed.rs make).
+#[derive(Clone)]
+pub struct Feed {
+    /// send.max_wait_blocks — раз во сколько блоков пробовать.
+    pub every: u64,
+    /// Попытка на голове узла.
+    pub run: Arc<dyn Fn(u64) -> FeedFut + Send + Sync>,
+}
+
 /// Открытое застревание.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Mem {
     pub stall: Stall,
     attempts: Vec<Attempt>,
+    /// Решение 497 (Q3): подающий при нехватке газа (только вместе со stall.gas_short).
+    feed: Option<Feed>,
 }
 
 /// Память застревания одного кошелька (общая для Nonces, Slot, Hold, QueueRef).
@@ -64,6 +80,7 @@ pub fn open(slot: &StallSlot, o: Origin<'_>, block: u64) -> Stall {
                 .chain(o.aliases)
                 .map(|h| (h, AttemptKind::Original, 0, gwei))
                 .collect(),
+            feed: None,
         });
     }
     let mem = m.as_mut().expect("открыто выше");
@@ -85,6 +102,29 @@ pub fn push(slot: &StallSlot, hash: B256, kind: AttemptKind, price_wei: U256, bl
     mem.stall.block = block;
     mem.stall.gas_short = None;
     Some(mem.stall.clone())
+}
+
+/// Что делает: решение 497 (Q3) — нехватка газа на отмену и подающий. Принимает: память, нехватку, подающего.
+/// Ошибок нет; застревание не открыто — ничего.
+pub fn set_short(slot: &StallSlot, short: GasShort, feed: Feed) {
+    if let Some(m) = slot.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+        m.stall.gas_short = Some(short);
+        m.feed = Some(feed);
+    }
+}
+
+/// Подающий при нехватке газа (None — нехватки нет). Ошибок нет.
+pub fn feed(slot: &StallSlot) -> Option<Feed> {
+    slot.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.feed.clone())
+}
+
+/// Что делает: монета газа пришла, отмена подана — нехватка снята, попытка записана. Принимает: память, хеш и цену
+/// поданной отмены, голову. Возвращает: Stall для события (gas_short None). Ошибок нет.
+pub fn funded(slot: &StallSlot, hash: B256, price_wei: U256, block: u64) -> Option<Stall> {
+    if let Some(m) = slot.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+        m.feed = None;
+    }
+    push(slot, hash, AttemptKind::Cancel, price_wei, block)
 }
 
 /// Текущее застревание (для события Halted). Ошибок нет.

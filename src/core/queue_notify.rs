@@ -69,12 +69,10 @@ pub async fn wallet_queue(
             core.inner.deps.settings.accounts().wallet(&a.0).map(|w| w.name).unwrap_or_else(|| a.0.clone())
         });
         let ticker = super::gas_ticker::for_venue(core, &q.venue).unwrap_or_default();
-        crate::notify::queue_alert::on_event(
-            &core.inner.deps.notifier,
-            &q,
-            &name.unwrap_or_else(|| venue.clone()),
-            &ticker,
-        );
+        let name = name.unwrap_or_else(|| venue.clone());
+        crate::notify::queue_alert::on_event(&core.inner.deps.notifier, &q, &name, &ticker);
+        // Решение 497 (E2): смена нехватки газа — gas.buy_needed / gas.funded (core/queue_gas.rs).
+        super::queue_gas::on_event(core, &q, &name).await;
     }
     let (code, text) = match &q.state {
         S::Halted { reason, .. } if !was_halted => (

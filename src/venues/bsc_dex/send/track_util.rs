@@ -84,7 +84,8 @@ impl Tracked {
     }
 }
 
-/// Что отслеживать.
+/// Что отслеживать. Решение 497 (Q3): копируется подающим отмену после пополнения газа (send/gas_feed.rs).
+#[derive(Clone)]
 pub struct Watch {
     pub ctx: Ctx,
     pub heads: Heads,

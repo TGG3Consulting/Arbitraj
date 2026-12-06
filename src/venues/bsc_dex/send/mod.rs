@@ -35,6 +35,7 @@ pub mod check;
 pub mod club48;
 pub mod drop_wait;
 pub mod flashblock;
+pub mod gas_feed;
 pub mod gas_mode;
 pub mod jetbuilder;
 pub mod ladder;

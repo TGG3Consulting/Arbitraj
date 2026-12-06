@@ -23,6 +23,9 @@
 //! подписанную отмену трекера во все каналы исходной транзакции (Watch.resend) — без предела по времени, пока очередь
 //! стоит с этой транзакцией; человек снял очередь — на следующем блоке задача кончается.
 //! Одна задача на транзакцию (по хешу): остановка в трекере и восстановление после запуска не запускают две.
+//! Решение 497 (Q3): подписанной отмены нет из-за нехватки газа (память застревания: wallet/queue_stall.rs feed) —
+//! раз в send.max_wait_blocks попытка подписать её после пополнения (send/gas_feed.rs); удалась — событие без
+//! gas_short и обычная подача.
 //! Кто вызывает: send/settle.rs (halt), resubscribe_wallets.rs (остановленная очередь после запуска).
 //! От чего зависит: wallet/queue_ref.rs (QueueRef), wallet/queue_store.rs, wallet/signer.rs, node/heads.rs, node/rpc.rs,
 //! send/stats.rs, ctx.rs, settings/accounts (кошелёк есть).
@@ -161,6 +164,18 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
                     fed = Some(head);
                     super::super::send::resubmit(&w.ctx, &r.ready, &r.raw, head + r.bundle_max).await;
                 }
+            } else if let (None, Some(f), Some(head)) = (&w.resend, super::queue_stall::feed(w.queue.stall()), head) {
+                // Решение 497 (Q3): подписанной отмены нет из-за нехватки газа — раз в send.max_wait_blocks попытка
+                // подписать её (send/gas_feed.rs); удалась — событие (gas_short снят: ядро gas.funded), дальше обычная
+                // подача.
+                let last = *fed.get_or_insert(head);
+                if head >= last + f.every && same(&w) {
+                    fed = Some(head);
+                    if let Some(r) = (f.run)(head).await {
+                        w.resend = Some(r);
+                        emit_stall(&w);
+                    }
+                }
             }
             continue;
         }
@@ -249,6 +264,20 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
             }
         }
     }
+}
+
+/// Решение 497 (Q3): событие остановленной очереди с текущим застреванием (нехватка газа снята). Ошибок нет.
+fn emit_stall(w: &Watch) {
+    w.stats.emit(MarketEvent::WalletQueue(WalletQueue {
+        venue: w.ctx.venue(),
+        account: w.ctx.account.clone().map(DexAccountId),
+        state: w.queue.state(),
+        nonce_taken: None,
+        note: None,
+        overdue: false,
+        stall: super::queue_stall::current(w.queue.stall()).map(Box::new),
+        resolved: None,
+    }));
 }
 
 /// Снять очередь: под замком очереди (ревью t193 М6) — снова проверка «стоит эта транзакция», свободна, SQLite,

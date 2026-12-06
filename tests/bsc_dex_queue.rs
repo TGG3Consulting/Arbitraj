@@ -162,7 +162,10 @@ async fn cancel_hashes_survive_restart_and_bind_to_nonce() {
     let row = queue_store::cancels_load(&c2).await.unwrap();
     // Решение 497 (Q2): строка прежнего вида (cancels_add без подписанной отмены) — raw и prior пусты: подачи после
     // перезапуска нет, как до релиза. Записи RLP настоящей отмены в данных нет.
-    assert!(row.as_ref().is_some_and(|r| r.raw.is_none() && r.prior.is_empty()));
+    assert!(
+        row.as_ref()
+            .is_some_and(|r| r.raw.is_none() && r.prior.is_empty())
+    );
     assert_eq!(Cancels::of(row.clone(), 5473, a), a_cancels);
     assert!(
         Cancels::of(row, 5474, a).is_empty(),
@@ -198,14 +201,28 @@ async fn intent_row_survives_restart() {
     std::fs::create_dir_all(&d).unwrap();
     let c = ctx(&d).await;
     let key = c.wallet().unwrap().queue_key;
-    let sale: B256 = "0xa103fc1ffdf2738599c551e99c027a0037b39955e87800803cb494e5042cfe6f".parse().unwrap();
-    let cancel: B256 = "0x857881d937c15a8ef883daea1c5bc60e2b396ce7285aaad21765d8ea5466adab".parse().unwrap();
-    queue_store::intent_at(&c, &key, (5473, sale, 137460756), (Some("d1".into()), Some("{}".into()), Some("{}".into())));
-    queue_store::cancels_add(&c, 5473, sale, cancel).await.unwrap();
+    let sale: B256 = "0xa103fc1ffdf2738599c551e99c027a0037b39955e87800803cb494e5042cfe6f"
+        .parse()
+        .unwrap();
+    let cancel: B256 = "0x857881d937c15a8ef883daea1c5bc60e2b396ce7285aaad21765d8ea5466adab"
+        .parse()
+        .unwrap();
+    queue_store::intent_at(
+        &c,
+        &key,
+        (5473, sale, 137460756),
+        (Some("d1".into()), Some("{}".into()), Some("{}".into())),
+    );
+    queue_store::cancels_add(&c, 5473, sale, cancel)
+        .await
+        .unwrap();
     c.journal.db().wallet().flushed().await;
     let c2 = ctx(&d).await;
     let row = queue_store::cancels_load(&c2).await.unwrap().unwrap();
-    assert_eq!((row.nonce, row.hash, row.first_block), (5473, sale, Some(137460756)));
+    assert_eq!(
+        (row.nonce, row.hash, row.first_block),
+        (5473, sale, Some(137460756))
+    );
     assert_eq!(row.deal.as_deref(), Some("d1"));
     assert_eq!(row.cancels, vec![cancel]);
 }
@@ -263,4 +280,57 @@ async fn ledger_mirror_and_pickup_after_rollback() {
         (row.nonce, row.hash, row.cancels.clone()),
         (7851, b, vec![b_cancels[0]])
     );
+}
+
+/// Аудит 4 (N2, N6) на настоящей SQLite и записанных хешах (nonce 5473): строку, которую старая сборка после отката
+/// удалила из ledger.sqlite, новая сборка при запуске удаляет и у себя; строку, которую старая сборка создала с копией
+/// старого времени изменения (вид *_rejected, tip_variants/store.rs@238606c5) и формата «…Z», — переносит, а не
+/// удаляет. Тело строки *_rejected здесь — строка-метка, его содержимое не разбирается.
+#[tokio::test]
+async fn rollback_deletions_and_old_rows_are_picked_up() {
+    let d = std::env::temp_dir().join(format!("arb-dex-mirror-del-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let c = ctx(&d).await;
+    let key = c.wallet().unwrap().queue_key;
+    let (a, a_cancels) = recorded_cancels("0xa103fc1f", 5473);
+    queue_store::cancels_add(&c, 5473, a, a_cancels[0])
+        .await
+        .unwrap();
+    let db = c.journal.db().clone();
+    db.wallet().flushed().await;
+    db.ledger().write(|_| Ok(())).await.unwrap();
+    // Проход зеркала после подтверждения записывает отметку «записано».
+    db.wallet().flushed().await;
+    db.ledger().write(|_| Ok(())).await.unwrap();
+    let ledger = d.join("ledger.sqlite");
+    {
+        let l = rusqlite::Connection::open(&ledger).unwrap();
+        l.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+        l.execute(
+            "DELETE FROM core_state WHERE kind = 'wallet_queue_cancels' AND id = ?1",
+            [&key],
+        )
+        .unwrap();
+        l.execute(
+            "INSERT INTO core_state (kind, id, body, updated_at) VALUES ('channel_swap_preintent_rejected', 'n5473', 'метка', '2026-12-04T22:40:33.805Z')",
+            [],
+        )
+        .unwrap();
+    }
+    let c2 = ctx(&d).await;
+    assert_eq!(
+        queue_store::cancels_load(&c2).await.unwrap(),
+        None,
+        "удаление старой сборки подхвачено"
+    );
+    let w = rusqlite::Connection::open(d.join("wallet_state.sqlite")).unwrap();
+    let body: String = w
+        .query_row(
+            "SELECT body FROM core_state WHERE kind = 'channel_swap_preintent_rejected' AND id = 'n5473'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(body, "метка");
 }

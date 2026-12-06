@@ -43,7 +43,7 @@ async fn recorded_filled_sale_is_counted() {
 }
 
 /// Аудит 3A А1 на той же записи (DOS, nonce 7842): пока сделка выясняется, кнопки сделки отказывают «выясняется»;
-/// сделка, изменённая во время выяснения (уже не Halted), засчёту не подлежит (fresh = None).
+/// сделка, изменённая во время выяснения (уже не Halted — «Беру на себя»), засчёту не подлежит (fresh = None).
 #[tokio::test]
 async fn recorded_deal_resolving_blocks_buttons_and_rechecks() {
     let path = std::env::temp_dir().join(format!(

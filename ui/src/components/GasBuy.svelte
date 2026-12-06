@@ -22,12 +22,18 @@
   async function load() {
     try {
       rows = await get('/api/gas-buy');
+      // Поля формы (биржа и сумма USDT) заводятся здесь, а не в разметке: Svelte 5 не даёт менять состояние при отрисовке.
+      for (const r of rows) {
+        const k = key(r);
+        if (!form[k]) form[k] = { cex: r.venues[0] ?? '', usdt: '' };
+      }
       err = '';
     } catch (e) {
       err = String(e?.message ?? e);
     }
   }
   $effect(() => { load(); });
+
 
   const key = (r) => `${r.dex}/${r.wallet}`;
 
@@ -62,7 +68,7 @@
   {#if err}<p class="err">{err}</p>{/if}
   {#if !rows.length}<p class="muted">Кошельков без газа на отмену нет.</p>{/if}
   {#each rows as r (key(r))}
-    {@const f = (form[key(r)] ??= { cex: r.venues[0] ?? '', usdt: '' })}
+    {@const f = form[key(r)] ?? { cex: '', usdt: '' }}
     <article class="card">
       <header><strong>{r.name}</strong> ({r.dex}): на кошельке {r.have} {r.ticker}, нужно {r.need} {r.ticker}</header>
       {#if r.stage}<p class="row">Ход: {r.stage.cex} — {r.stage.text}{r.stage.busy ? ' (идёт)' : ''}</p>{/if}

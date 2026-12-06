@@ -181,6 +181,19 @@ pub struct SwapCtx {
 }
 
 impl SwapCtx {
+    /// Решение 497 (R1; аудит 3D 2.1): особое состояние рынка (модульные/подписанные поручения, RFQ, доказательства
+    /// рынка) — замещения нет, на сроке только пустая отмена. Ошибок нет.
+    pub(in crate::venues::bsc_dex) fn special(&self) -> bool {
+        self.registered_v3.is_some()
+            || self.module_order().is_some()
+            || self.tokenlon.is_some()
+            || self.native_rfq.is_some()
+            || self.shiba.is_some()
+            || self.ammalgam.is_some()
+            || self.empire.is_some()
+            || self.prop.is_some()
+    }
+
     pub(in crate::venues::bsc_dex) fn module_order(&self) -> Option<super::signed_call::Erc20Call> {
         self.native_rfq
             .as_deref()

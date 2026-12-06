@@ -179,7 +179,9 @@ pub async fn trade(
             // сверяет swap_send.rs, пулы всех долей — здесь, без новых разрешений.
             let rebuild = (req.side == Side::Sell
                 && crate::gateway::exit_scope::is_exit()
-                && measured_bound.is_none())
+                && measured_bound.is_none()
+                // Аудит 3D 2.1: особый рынок — только пустая отмена (как exec/trade_direct.rs).
+                && !sc.special())
             .then(|| {
                 rebuild_of(
                     q,

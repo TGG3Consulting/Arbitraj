@@ -41,6 +41,11 @@ pub async fn sign(w: &Watch, price: U256) -> Result<SignedTx, String> {
     super::super::exec::gas_fund::ensure(ctx, w.from, need)
         .await
         .map_err(|e| format!("монета газа замещения: {}", e.message))?;
+    // Аудит 3D 2.2: нативная продажа (value > 0) — резерв на газ risk.min_bnb_balance сверх суммы и газа замещения, как
+    // у исходной (exec/native.rs reserve_ok).
+    if !built.value.is_zero() {
+        reserve(w, need).await?;
+    }
     TxPrice::Legacy(price)
         .sign(
             ctx,
@@ -82,4 +87,22 @@ pub async fn post(
         terms,
     )
     .await
+}
+
+/// Что делает: резерв монеты газа у нативного замещения: баланс − (value + газ) ≥ risk.min_bnb_balance (как
+/// exec/native.rs reserve_ok). Принимает: что отслеживается, трата в wei. Ошибки: Err(причина) → пустая отмена.
+async fn reserve(w: &Watch, need: U256) -> Result<(), String> {
+    let ctx = &w.ctx;
+    let reserve = ctx.dec("risk.min_bnb_balance").map_err(|e| e.message)?;
+    let spend = super::super::num::to_decimal(need, super::super::num::BNB_DECIMALS)
+        .ok_or_else(|| format!("{need} wei не переводится в монету газа"))?;
+    let have = super::super::wallet::balances::bnb(ctx, w.from)
+        .await
+        .map_err(|e| format!("баланс монеты газа: {}", e.message))?;
+    if have - spend < reserve {
+        return Err(format!(
+            "резерв на газ (risk.min_bnb_balance = {reserve}): нужно {spend}, на кошельке {have}"
+        ));
+    }
+    Ok(())
 }

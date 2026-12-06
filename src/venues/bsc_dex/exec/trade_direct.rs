@@ -213,14 +213,7 @@ pub async fn trade(
             // Решение 497 (R1): замещение — только продажа выхода, план не из пере-замера (ограничение интегратора) и
             // без особого состояния рынка (модульные/подписанные поручения, RFQ, доказательства рынка) — иначе на сроке
             // только пустая отмена.
-            let special = sc.registered_v3.is_some()
-                || sc.module_order().is_some()
-                || sc.tokenlon.is_some()
-                || sc.native_rfq.is_some()
-                || sc.shiba.is_some()
-                || sc.ammalgam.is_some()
-                || sc.empire.is_some()
-                || sc.prop.is_some();
+            let special = sc.special();
             let rebuild = (req.side == Side::Sell
                 && crate::gateway::exit_scope::is_exit()
                 && measured_bound.is_none()

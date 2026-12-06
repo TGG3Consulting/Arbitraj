@@ -137,7 +137,12 @@ impl Fast {
             return true;
         }
         emit(w, stall);
-        let floor = super::super::ladder::need_of(self.top, w.cfg.bump_pct, U256::ZERO);
+        // Аудит 3D 2.3: нижняя граница — минимум каналов сделки (как автоматика, track_step.rs gas_floor).
+        let floor = super::super::ladder::need_of(
+            self.top,
+            w.cfg.bump_pct,
+            super::super::gas_floor(&w.ready),
+        );
         match (now(w).await, floor) {
             (Some(p), Some(f)) if p >= f => match super::super::replace_step::sign(w, p).await {
                 Ok(tx) => {

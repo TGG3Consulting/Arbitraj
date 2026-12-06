@@ -138,6 +138,11 @@ pub async fn send(
     let head = env.heads.fresh(ctx)?;
     let max_block = head.number + cfg.bundle_max;
     let raw: Vec<Bytes> = signed.iter().map(|t| t.raw.clone()).collect();
+    // spec-K К-1: каналы с пределом числа транзакций бандла меньше этого бандла — исключаются (журнал).
+    let (ready, over) = send::bundle_pick::fit(ctx, ready, raw.len())?;
+    if !over.is_empty() {
+        ctx.log(crate::storage::journal::Level::Info, "send.bundle_too_large", over.join("; "), None).await;
+    }
     let outgoing = send::dispatch_slice(ctx, &env.stats, &ready, &raw, max_block);
     let dispatched = if entries.iter().any(|e| e.family.direct_module()) {
         let last = signed

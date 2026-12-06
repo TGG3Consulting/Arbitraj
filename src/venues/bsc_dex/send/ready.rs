@@ -56,6 +56,9 @@ pub struct Ready {
     pub http_ms: Option<u64>,
     /// Чаевые: (адрес, сумма в wei); None — выключены.
     pub tip: Option<(Address, U256)>,
+    /// spec-K К-1: предел числа транзакций бандла в этот канал (channel.bundle_max_txs; 48 Club 48SoulPoint); None —
+    /// без предела. Только у бандлового канала.
+    pub bundle_max_txs: Option<u64>,
 }
 
 /// Готов ли канал. Возвращает: Ready или состояние, почему нет (Disabled, NoKey, NotConfigured с причиной).
@@ -152,6 +155,7 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
         submit,
         http_ms,
         tip,
+        bundle_max_txs: (method == SendMethod::Bundle).then(|| st.integer_in("channel.bundle_max_txs", &s).ok()).flatten(),
     })
 }
 

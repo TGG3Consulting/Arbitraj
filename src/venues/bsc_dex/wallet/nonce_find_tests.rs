@@ -5,6 +5,9 @@
 //! 10SET 573 — 137461459. Ответов eth_getTransactionCount по блокам в записи нет — счёт по блоку выводится из записанного
 //! блока входа (занят с этого блока); проверяется, что поиск от головы находит ровно его. Вид — на записанной пустой
 //! отмене 0x857881d9… (tests/data/bsc_queue_incident_2026-12-04/txs.jsonl: to = from, input 0x, nonce 5473).
+//! Запасной путь (тела блоков): тел блоков инцидента в записях нет; выбор транзакции из тела — на записанной транзакции
+//! Base (base_txs_nonce70_51.json, «nonce70_отмена3»: from = to = 0xa9c3…2817, nonce 0x46); hash и input в записи
+//! обрезаны — в тесте хеш нулевой, input пуст (по виду записи «отмена»), это допущение теста, а не данные.
 //! Кто вызывает: cargo test.
 //! От чего зависит: wallet/nonce_find.rs.
 
@@ -46,4 +49,14 @@ fn recorded_empty_cancel() {
     assert_eq!(kind(&tx), Kind::EmptyCancel);
     let other = BlockTx { to: Some(Address::ZERO), ..tx };
     assert!(matches!(kind(&other), Kind::Other(..)));
+}
+
+#[test]
+fn pick_from_block_body() {
+    let me: Address = "0xa9c3cacff416e644dec51986dfd0e17cc2132817".parse().unwrap();
+    let tx = |from: Address, nonce: u64| BlockTx { hash: B256::ZERO, from, to: Some(me), nonce: U64::from(nonce), input: Bytes::new() };
+    let body = vec![tx(Address::ZERO, 0x46), tx(me, 0x45), tx(me, 0x46)];
+    let got = pick(body.clone(), me, 0x46).unwrap();
+    assert_eq!((got.from, got.nonce.to::<u64>()), (me, 0x46));
+    assert!(pick(body, me, 0x47).is_none());
 }

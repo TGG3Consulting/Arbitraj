@@ -85,6 +85,10 @@ pub struct Cancels {
     /// транзакция публична (уходит в каналы), ключ не хранится.
     #[serde(default)]
     pub raw: Option<alloy_primitives::Bytes>,
+    /// Решение 497 (W2): блок отправки исходной (Watch.sent_block) — нижняя граница поиска транзакции на nonce по
+    /// телам блоков (wallet/nonce_find.rs), когда узел не отдаёт старое состояние. None — строка до этого поля.
+    #[serde(default)]
+    pub first_block: Option<u64>,
 }
 
 impl Cancels {
@@ -121,9 +125,9 @@ impl Cancels {
                         prior.push(h);
                     }
                 }
-                Self { nonce, hash, cancels: vec![], prior, subs: vec![], raw: None }
+                Self { nonce, hash, cancels: vec![], prior, subs: vec![], raw: None, first_block: None }
             }
-            _ => Self { nonce, hash, cancels: vec![], prior: vec![], subs: vec![], raw: None },
+            _ => Self { nonce, hash, cancels: vec![], prior: vec![], subs: vec![], raw: None, first_block: None },
         }
     }
 
@@ -155,7 +159,7 @@ impl Cancels {
 /// не отправляется: трекер повторит на следующем сроке).
 pub async fn cancels_add(ctx: &Ctx, nonce: u64, hash: B256, cancel: B256) -> Result<(), String> {
     let key = ctx.wallet().map_err(|e| e.message)?.queue_key;
-    cancels_add_at(ctx, &key, nonce, hash, cancel, None).await
+    cancels_add_at(ctx, &key, (nonce, hash, None), cancel, None).await
 }
 
 /// cancels_add с ключом очереди, прочитанным заранее (решение 398). Решение 497 (W1, место №1): хеш уже в памяти
@@ -165,8 +169,7 @@ pub async fn cancels_add(ctx: &Ctx, nonce: u64, hash: B256, cancel: B256) -> Res
 pub async fn cancels_add_at(
     ctx: &Ctx,
     key: &str,
-    nonce: u64,
-    hash: B256,
+    (nonce, hash, sent): (u64, B256, Option<u64>),
     cancel: B256,
     raw: Option<alloy_primitives::Bytes>,
 ) -> Result<(), String> {
@@ -176,7 +179,10 @@ pub async fn cancels_add_at(
         key,
         move |old| {
             let old = old.and_then(|b| serde_json::from_str::<Cancels>(&b).ok());
-            let row = Cancels::with(old, nonce, hash, cancel, raw);
+            let mut row = Cancels::with(old, nonce, hash, cancel, raw);
+            if row.first_block.is_none() {
+                row.first_block = sent;
+            }
             // Строка из чисел и хешей сериализуется всегда; пустая строка читается как «нет строки».
             serde_json::to_string(&row).unwrap_or_default()
         },
@@ -191,8 +197,7 @@ pub async fn cancels_add_at(
 pub async fn subs_add_at(
     ctx: &Ctx,
     key: &str,
-    nonce: u64,
-    hash: B256,
+    (nonce, hash, sent): (u64, B256, u64),
     sub: B256,
     raw: alloy_primitives::Bytes,
 ) -> Result<(), String> {
@@ -207,6 +212,7 @@ pub async fn subs_add_at(
                 row.subs.push(sub);
             }
             row.raw = Some(raw);
+            row.first_block.get_or_insert(sent);
             serde_json::to_string(&row).unwrap_or_default()
         },
         done,

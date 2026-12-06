@@ -3,7 +3,10 @@
 //! наших (не записан или чужой): только узел, без старого состояния где можно.
 //! 1. Блок, где nonce занят впервые: поиск по eth_getTransactionCount(кошелёк, блок) — сначала «галопом» от головы
 //!    назад (голова − 1, − 2, − 4, …) до блока, где nonce ещё свободен, затем двоичный поиск между ними (≈ 2·log₂
-//!    глубины запросов; нижняя граница не нужна). Узел не отдал состояние блока — поиск прекращается (человек).
+//!    глубины запросов; нижняя граница не нужна). Узел не отдал состояние блока (у неархивного узла его держит только
+//!    последние блоки) — запасной путь: тела блоков вперёд от блока отправки исходной (строка попыток first_block) до
+//!    головы, по одному eth_getBlockByNumber(блок, true) на блок с темпом bsc.receipts_node_rps (существующий предел
+//!    вызовов узла); блока отправки нет — человек.
 //! 2. Тело блока eth_getBlockByNumber(блок, true): транзакция from == кошелёк и nonce == n — хеш, to, input.
 //! 3. Вид: to == from и input пуст — пустая отмена (перевод себе: ничего не исполнено, монеты на месте; так подписывает
 //!    отмену send/cancel.rs); иное — «другая транзакция» (разбор — по контексту операции, иначе человек).
@@ -11,7 +14,7 @@
 //! Кто вызывает: resolve_single.rs (nonce занят ни нашей транзакцией, ни отменой — Verdict::Odd).
 //! От чего зависит: node/rpc.rs. Документация: execution-apis 16caee27 src/eth/state.yaml (eth_getTransactionCount с
 //! номером блока), src/eth/block.yaml (eth_getBlockByNumber, полные транзакции).
-//! Настройки: нет.
+//! Настройки: bsc.receipts_node_rps (темп запасного пути; не задана — запасного пути нет, человек).
 
 use alloy_primitives::{Address, B256, Bytes, U64};
 use serde::Deserialize;
@@ -101,10 +104,43 @@ struct Block {
     transactions: Vec<BlockTx>,
 }
 
-/// Что делает: транзакция, занявшая nonce `n` кошелька (см. шапку). Принимает: окружение, кошелёк, nonce, голову.
-/// Возвращает: Some((блок, транзакция)); None — nonce не занят, узел не отдал состояние или транзакции в теле блока
-/// нет. Ошибки: узел (связь, ответ).
-pub async fn find(ctx: &Ctx, wallet: Address, n: u64, head: u64) -> GatewayResult<Option<(u64, BlockTx)>> {
+/// Транзакция кошелька с nonce в теле блока. Ошибки: узел.
+async fn in_block(ctx: &Ctx, b: u64, wallet: Address, n: u64) -> GatewayResult<Option<BlockTx>> {
+    let body: Option<Block> = rpc::call(ctx, "eth_getBlockByNumber", json!([format!("{b:#x}"), true])).await?;
+    Ok(body.and_then(|x| pick(x.transactions, wallet, n)))
+}
+
+/// Транзакция кошелька с nonce среди транзакций тела блока. Ошибок нет.
+pub fn pick(txs: Vec<BlockTx>, wallet: Address, n: u64) -> Option<BlockTx> {
+    txs.into_iter().find(|t| t.from == wallet && t.nonce.to::<u64>() == n)
+}
+
+/// Что делает: запасной путь — тела блоков вперёд от `from` до головы с темпом bsc.receipts_node_rps. Принимает:
+/// окружение, (от, голова), кошелёк, nonce. Возвращает: Some((блок, транзакция)) или None (не найдено, темп не задан).
+/// Ошибки: узел.
+async fn scan(ctx: &Ctx, (from, head): (u64, u64), wallet: Address, n: u64) -> GatewayResult<Option<(u64, BlockTx)>> {
+    let Ok(rps) = ctx.settings.integer("bsc.receipts_node_rps", ctx.at()) else {
+        return Ok(None);
+    };
+    let pause = std::time::Duration::from_millis(1000 / rps.max(1));
+    for b in from..=head {
+        if let Some(t) = in_block(ctx, b, wallet, n).await? {
+            return Ok(Some((b, t)));
+        }
+        tokio::time::sleep(pause).await;
+    }
+    Ok(None)
+}
+
+/// Что делает: транзакция, занявшая nonce `n` кошелька (см. шапку). Принимает: окружение, кошелёк, nonce, голову,
+/// блок отправки исходной (None — нет записи: без запасного пути). Возвращает: Some((блок, транзакция)); None — nonce
+/// не занят, состояние недоступно и запасного пути нет, или транзакции не найдено. Ошибки: узел (связь, ответ).
+pub async fn find(
+    ctx: &Ctx,
+    wallet: Address,
+    n: u64,
+    (head, first): (u64, Option<u64>),
+) -> GatewayResult<Option<(u64, BlockTx)>> {
     let taken = |c: U64| c.to::<u64>() > n;
     let at_head: U64 = rpc::call(ctx, "eth_getTransactionCount", json!([wallet, format!("{head:#x}")])).await?;
     if !taken(at_head) {
@@ -114,13 +150,17 @@ pub async fn find(ctx: &Ctx, wallet: Address, n: u64, head: u64) -> GatewayResul
     while let Some(b) = s.next() {
         match rpc::call::<U64>(ctx, "eth_getTransactionCount", json!([wallet, format!("{b:#x}")])).await {
             Ok(c) => s.feed(b, taken(c)),
-            // Узел без состояния этого блока — дальше не искать (человек).
-            Err(_) => return Ok(None),
+            // Узел без состояния этого блока — запасной путь по телам блоков от блока отправки.
+            Err(_) => {
+                return match first {
+                    Some(f) => scan(ctx, (f, head), wallet, n).await,
+                    None => Ok(None),
+                };
+            }
         }
     }
     let b = s.first();
-    let body: Option<Block> = rpc::call(ctx, "eth_getBlockByNumber", json!([format!("{b:#x}"), true])).await?;
-    Ok(body.and_then(|x| x.transactions.into_iter().find(|t| t.from == wallet && t.nonce.to::<u64>() == n)).map(|t| (b, t)))
+    Ok(in_block(ctx, b, wallet, n).await?.map(|t| (b, t)))
 }
 
 #[cfg(test)]

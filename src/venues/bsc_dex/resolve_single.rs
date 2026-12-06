@@ -80,7 +80,9 @@ pub async fn trade(
             // пустая отмена кошелька (перевод себе без данных) — «не исполнено», как наша отмена.
             let wallet = match c.wallet { Some(w) => w, None => signer::address(ctx)? };
             let head = p.heads.fresh(ctx)?.number;
-            if let Some((_, tx)) = super::wallet::nonce_find::find(ctx, wallet, n, head).await?
+            let row = super::wallet::queue_store::cancels_load(ctx).await.ok().flatten();
+            let first = row.filter(|r| r.nonce == n).and_then(|r| r.first_block);
+            if let Some((_, tx)) = super::wallet::nonce_find::find(ctx, wallet, n, (head, first)).await?
                 && super::wallet::nonce_find::kind(&tx) == super::wallet::nonce_find::Kind::EmptyCancel
                 && let Some(r) = receipt::read(ctx, tx.hash).await?
             {

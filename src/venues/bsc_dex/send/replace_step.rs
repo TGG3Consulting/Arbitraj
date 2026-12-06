@@ -66,8 +66,7 @@ pub async fn post(
     let _ = super::super::wallet::queue_store::subs_add_at(
         ctx,
         &w.queue_key,
-        w.nonce,
-        w.hash,
+        (w.nonce, w.hash, w.sent_block),
         signed.hash,
         signed.raw.clone(),
     )

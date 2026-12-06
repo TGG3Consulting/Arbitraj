@@ -1,10 +1,20 @@
 //! Роли с проверенным байткодом и два обработчика обмена в хранилище CrocSwapDex на каноническом блоке.
-use super::{ICroc, bad, format::{FLAG_CROSS_CALLPATH, SWAP_CALLPATH, proxy_slot}};
+use super::{
+    ICroc, bad,
+    format::{FLAG_CROSS_CALLPATH, SWAP_CALLPATH, proxy_slot},
+};
 use crate::{
     gateway::errors::GatewayResult,
-    venues::bsc_dex::{ctx::Ctx, node::call, pools::{
-        balancer_v1::{data, views}, deployment_at_head::Cache, families::Family, solidly_classic_factory::plain,
-    }},
+    venues::bsc_dex::{
+        ctx::Ctx,
+        node::call,
+        pools::{
+            balancer_v1::{data, views},
+            deployment_at_head::Cache,
+            families::Family,
+            solidly_classic_factory::plain,
+        },
+    },
 };
 use alloy_primitives::{Address, B256, U256};
 use serde_json::Value;

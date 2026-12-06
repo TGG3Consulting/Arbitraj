@@ -50,7 +50,9 @@ pub fn mismatch_by_wallet(found: &[Found]) -> BTreeMap<(String, String), Vec<Str
 /// Круг кошелька на площадке чистый: кошелёк сверялся в этом круге и среди всех проблем круга нет ни одной его проблемы
 /// risk.reconcile_mismatch на этой площадке DEX.
 pub fn is_clean(wallet: &str, venue: &str, checked: &CheckedWallets, all: &[Found]) -> bool {
-    checked.get(venue).is_some_and(|wallets| wallets.contains(wallet))
+    checked
+        .get(venue)
+        .is_some_and(|wallets| wallets.contains(wallet))
         && !all.iter().any(|f| {
             f.0 == MISMATCH && f.4.as_deref() == Some(wallet) && f.1.as_deref() == Some(venue)
         })

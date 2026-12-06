@@ -9,7 +9,11 @@ use crate::{
     venues::bsc_dex::ctx::Ctx,
 };
 use alloy::sol_types::SolValue;
-use alloy_primitives::{Address, B256, aliases::{I24,U24}, keccak256};
+use alloy_primitives::{
+    Address, B256,
+    aliases::{I24, U24},
+    keccak256,
+};
 use serde_json::Value;
 
 pub(crate) fn address(
@@ -21,8 +25,13 @@ pub(crate) fn address(
     factory.create2(keccak256((tokens.0, tokens.1, fee).abi_encode()), init)
 }
 
-fn spacing_address(factory:Address,tokens:(Address,Address),spacing:I24,init:B256)->Address{
-    factory.create2(keccak256((tokens.0,tokens.1,spacing).abi_encode()),init)
+fn spacing_address(
+    factory: Address,
+    tokens: (Address, Address),
+    spacing: I24,
+    init: B256,
+) -> Address {
+    factory.create2(keccak256((tokens.0, tokens.1, spacing).abi_encode()), init)
 }
 
 pub(crate) async fn market(
@@ -72,10 +81,15 @@ pub(crate) async fn market(
     .await?;
     let fee = batch::decode(&r, rate)?;
     let space = batch::decode(&step, sp)?;
-    let deployer = if matches!(f.variant,super::family_variant::Variant::HelloV3 | super::family_variant::Variant::VvsV3) {
+    let deployer = if matches!(
+        f.variant,
+        super::family_variant::Variant::HelloV3 | super::family_variant::Variant::VvsV3
+    ) {
         super::hello_v3::creator(ctx, f, factory, quoter, pool, at).await?
-    } else { factory };
-    let by_spacing=f.variant.spacing_keyed();
+    } else {
+        factory
+    };
+    let by_spacing = f.variant.spacing_keyed();
     if a >= b
         || a.is_zero()
         || space.as_i32() <= 0
@@ -85,21 +99,42 @@ pub(crate) async fn market(
         || batch::decode(&origin, fa)? != factory
         || batch::decode(&first, t0)? != a
         || batch::decode(&second, t1)? != b
-        || !init
-            .iter()
-            .any(|h| (if by_spacing {spacing_address(deployer,(a,b),space,*h)} else {address(deployer,(a,b),fee,*h)}) == pool)
+        || !init.iter().any(|h| {
+            (if by_spacing {
+                spacing_address(deployer, (a, b), space, *h)
+            } else {
+                address(deployer, (a, b), fee, *h)
+            }) == pool
+        })
     {
         return Err(bad());
     }
     if by_spacing {
         use super::abi_slipstream::ICLFactory as F;
-        let one=F::getPoolCall{tokenA:a,tokenB:b,tickSpacing:space};
-        let two=F::getPoolCall{tokenA:b,tokenB:a,tickSpacing:space};
-        let [ab,ba]=batch::read(ctx,[batch::view(at,factory,one.clone()),batch::view(at,factory,two.clone())]).await?;
+        let one = F::getPoolCall {
+            tokenA: a,
+            tokenB: b,
+            tickSpacing: space,
+        };
+        let two = F::getPoolCall {
+            tokenA: b,
+            tokenB: a,
+            tickSpacing: space,
+        };
+        let [ab, ba] = batch::read(
+            ctx,
+            [
+                batch::view(at, factory, one.clone()),
+                batch::view(at, factory, two.clone()),
+            ],
+        )
+        .await?;
         // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
-        let refused = batch::decode(&ab,one)?!=pool || batch::decode(&ba,two)?!=pool;
+        let refused = batch::decode(&ab, one)? != pool || batch::decode(&ba, two)? != pool;
         crate::venues::bsc_dex::settings_epoch::check(ctx, gen_before)?;
-        if refused {return Err(bad());}
+        if refused {
+            return Err(bad());
+        }
         return Ok(());
     }
     let one = Factory::getPoolCall {
@@ -143,7 +178,11 @@ pub(crate) async fn fresh(ctx: &Ctx, e: &Entry, at: &Value) -> GatewayResult<()>
         at,
     )
     .await?;
-    if !e.family.variant.registered_module() || (e.family.variant.separate_v3_router() && !e.family.tradable) { return Ok(()); }
+    if !e.family.variant.registered_module()
+        || (e.family.variant.separate_v3_router() && !e.family.tradable)
+    {
+        return Ok(());
+    }
     super::direct_module::verify_factory(
         ctx,
         e.family,
@@ -271,27 +310,37 @@ mod tests {
     }
     #[test]
     fn built_in_callback_accepts_the_checked_factory_and_original_fee() {
-        for (raw,count) in [
-            (include_str!("../../../../tests/data/first_run_dex_2026-11-26/wagmi_ethereum_registry.json"),13),
-            (include_str!("../../../../tests/data/first_run_dex_2026-11-26/lif3_ethereum_registry.json"),6),
+        for (raw, count) in [
+            (
+                include_str!(
+                    "../../../../tests/data/first_run_dex_2026-11-26/wagmi_ethereum_registry.json"
+                ),
+                13,
+            ),
+            (
+                include_str!(
+                    "../../../../tests/data/first_run_dex_2026-11-26/lif3_ethereum_registry.json"
+                ),
+                6,
+            ),
         ] {
-            let registry: Value=serde_json::from_str(raw).unwrap();
-            let parse=|v:&Value|v.as_str().unwrap().parse::<Address>().unwrap();
-            let factory=parse(&registry["roles"]["factory"]["address"]);
-            let init=registry["init"].as_str().unwrap().parse().unwrap();
-            let markets=registry["markets"].as_array().unwrap();
-            assert_eq!(markets.len(),count);
+            let registry: Value = serde_json::from_str(raw).unwrap();
+            let parse = |v: &Value| v.as_str().unwrap().parse::<Address>().unwrap();
+            let factory = parse(&registry["roles"]["factory"]["address"]);
+            let init = registry["init"].as_str().unwrap().parse().unwrap();
+            let markets = registry["markets"].as_array().unwrap();
+            assert_eq!(markets.len(), count);
             for market in markets {
-                let pair=(parse(&market["tokens"][0]), parse(&market["tokens"][1]));
-                let fee=U24::from(market["fee"].as_u64().unwrap() as u32);
-                let pool=parse(&market["pool"]);
-                assert_eq!(address(factory,pair,fee,init),pool);
-                assert_ne!(address(factory,pair,fee+U24::ONE,init),pool);
+                let pair = (parse(&market["tokens"][0]), parse(&market["tokens"][1]));
+                let fee = U24::from(market["fee"].as_u64().unwrap() as u32);
+                let pool = parse(&market["pool"]);
+                assert_eq!(address(factory, pair, fee, init), pool);
+                assert_ne!(address(factory, pair, fee + U24::ONE, init), pool);
             }
         }
-        let f=families::make("test-registered-standard","registered_uni_v3").unwrap();
+        let f = families::make("test-registered-standard", "registered_uni_v3").unwrap();
         assert!(f.variant.factory_quoter() && !f.variant.wallet_module());
-        assert_eq!(f.executor_kind,Some(ExecKind::V3));
+        assert_eq!(f.executor_kind, Some(ExecKind::V3));
         assert!(!f.tradable && f.fork && f.graphable);
     }
 }

@@ -51,7 +51,10 @@ pub async fn rates(q: &Quoting, base: Address) -> GatewayResult<Rates> {
 
 /// Earliest observation among the actual pools determining both conversion rates.
 /// Separate cycle cash has its own replacement path and no pool witness here.
-pub(crate) async fn rates_observed(q: &Quoting, base: Address) -> GatewayResult<(Rates, Option<chrono::DateTime<chrono::Utc>>)> {
+pub(crate) async fn rates_observed(
+    q: &Quoting,
+    base: Address,
+) -> GatewayResult<(Rates, Option<chrono::DateTime<chrono::Utc>>)> {
     if q.ctx.settings.matrix_tips_enabled() {
         rates_inner::<true>(q, base).await
     } else {
@@ -60,20 +63,24 @@ pub(crate) async fn rates_observed(q: &Quoting, base: Address) -> GatewayResult<
 }
 
 async fn rates_inner<const OBSERVE: bool>(
-    q: &Quoting, base: Address,
+    q: &Quoting,
+    base: Address,
 ) -> GatewayResult<(Rates, Option<chrono::DateTime<chrono::Utc>>)> {
     let ctx = &q.ctx;
     let cash = q.tokens.usdt(ctx)?;
     if let Some(physical) = super::cycle_cash::checked(q, base).await?
         && physical != cash
     {
-        q.tokens.decimals(ctx,cash).await?;
+        q.tokens.decimals(ctx, cash).await?;
         let price = super::cycle_cash::native_usdt(q, physical, cash)?;
-        return Ok((Rates {
-            base_usdt: Decimal::ONE,
-            bnb_usdt: price,
-            bnb_in_base: price,
-        }, None));
+        return Ok((
+            Rates {
+                base_usdt: Decimal::ONE,
+                bnb_usdt: price,
+                bnb_in_base: price,
+            },
+            None,
+        ));
     }
     let usdt = cash;
     let wbnb = ctx.addr("dex.native_wrapped")?;
@@ -97,8 +104,7 @@ async fn rates_inner<const OBSERVE: bool>(
         let d = q.tokens.decimals(ctx, base).await?;
         let (units, at) = observe(base, one(d))?;
         observed = observed.zip(at).map(|(a, b)| a.min(b));
-        num::to_decimal(units, usdt_dec)
-            .ok_or_else(bad)?
+        num::to_decimal(units, usdt_dec).ok_or_else(bad)?
     };
     if base_usdt <= Decimal::ZERO || bnb_usdt <= Decimal::ZERO {
         return Err(ctx.err(ErrorCode::NoRoute, "курс базовой или BNB в USDT — 0"));
@@ -108,7 +114,14 @@ async fn rates_inner<const OBSERVE: bool>(
     } else {
         bnb_usdt / base_usdt
     };
-    Ok((Rates { base_usdt, bnb_usdt, bnb_in_base }, observed))
+    Ok((
+        Rates {
+            base_usdt,
+            bnb_usdt,
+            bnb_in_base,
+        },
+        observed,
+    ))
 }
 
 /// Для отдельной кассы оцениваем стоимость пополнения всего оплачиваемого газа на конкретный размер.

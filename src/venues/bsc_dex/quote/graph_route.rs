@@ -326,7 +326,11 @@ pub async fn failed(q: &Quoting, e: &crate::gateway::errors::GatewayError, class
 /// Решение 497 (Q9): граф дал маршрут после записанного отказа — одна запись «граф снова даёт маршрут» (Info
 /// dex.router_graph_back). Общая для merge и route_fit.rs merge. Принимает: расчёт, котировку классики (монета). Ошибок нет.
 pub async fn back(q: &Quoting, classic: &Quote) {
-    if !super::graph_log::recovered(q.ctx.journal.db().id(), &q.ctx.venue().0, &classic.asset.ticker) {
+    if !super::graph_log::recovered(
+        q.ctx.journal.db().id(),
+        &q.ctx.venue().0,
+        &classic.asset.ticker,
+    ) {
         return;
     }
     q.ctx

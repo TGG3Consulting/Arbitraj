@@ -90,12 +90,18 @@ impl FeeRule {
         let getter = ctx.dex_text("dex.v2_fee_method", family.id)?;
         let denominator = ctx.dex_int("dex.v2_fee_denominator", family.id)?;
         if family.variant == super::family_variant::Variant::DiamondV2
-            && (source!="factory" || getter!="swapFee()" || denominator!=10_000) {
-            return Err(miss("Вариант Diamond V2 требует swapFee() фабрики над 10000"));
+            && (source != "factory" || getter != "swapFee()" || denominator != 10_000)
+        {
+            return Err(miss(
+                "Вариант Diamond V2 требует swapFee() фабрики над 10000",
+            ));
         }
         if family.variant == super::family_variant::Variant::CandySwap
-            && (source!="pool" || getter!="swapFee()" || denominator!=10_000) {
-            return Err(miss("CandySwap: требуется swapFee() пары и знаменатель 10000"));
+            && (source != "pool" || getter != "swapFee()" || denominator != 10_000)
+        {
+            return Err(miss(
+                "CandySwap: требуется swapFee() пары и знаменатель 10000",
+            ));
         }
         let hashes = ctx.dex_list("dex.pool_code_hashes", family.id)?;
         let configured = ctx
@@ -156,8 +162,14 @@ impl Rate {
         (self.target, self.selector.clone())
     }
 
-    pub(in crate::venues::bsc_dex) fn flat(&self,bytes:&[u8])->Option<U256>{
-        if !self.mars_info || self.denominator!=10_000 || bytes.len()!=128 || bytes[..12]!=[0;12] {return None}
+    pub(in crate::venues::bsc_dex) fn flat(&self, bytes: &[u8]) -> Option<U256> {
+        if !self.mars_info
+            || self.denominator != 10_000
+            || bytes.len() != 128
+            || bytes[..12] != [0; 12]
+        {
+            return None;
+        }
         Some(U256::from_be_slice(&bytes[96..]))
     }
     pub fn decode(&self, bytes: &[u8]) -> GatewayResult<u32> {
@@ -170,9 +182,12 @@ impl Rate {
             U256::from_be_slice(bytes)
         };
         let value = if self.retained {
-            U256::from(self.denominator).checked_sub(value)
+            U256::from(self.denominator)
+                .checked_sub(value)
                 .ok_or_else(|| miss("Сохраняемая доля V2 превышает знаменатель"))?
-        } else { value };
+        } else {
+            value
+        };
         if value >= U256::from(self.denominator) {
             return Err(miss("Комиссия V2 должна быть меньше 100%"));
         }
@@ -188,12 +203,14 @@ impl Rate {
 /// Процентный обмен V5. Пара удерживает эту ставку также при flatFee()==0. lpInfo() отдаёт treasury, LP bps,
 /// Mars bps и стоимость фиксированной оплаты в wei. Адрес treasury не является ставкой.
 fn mars_percentage(bytes: &[u8], denominator: u64) -> GatewayResult<U256> {
-    if denominator != 10_000 || bytes.len() != 128 || bytes[..12] != [0;12] {
+    if denominator != 10_000 || bytes.len() != 128 || bytes[..12] != [0; 12] {
         return Err(miss("MarSwap: неверная структура lpInfo() или знаменатель"));
     }
     let lp = U256::from_be_slice(&bytes[32..64]);
     let platform = U256::from_be_slice(&bytes[64..96]);
-    let total = lp.checked_add(platform).filter(|x| *x < U256::from(denominator))
+    let total = lp
+        .checked_add(platform)
+        .filter(|x| *x < U256::from(denominator))
         .ok_or_else(|| miss("MarSwap: недопустимая сумма двух ставок"))?;
     Ok(total)
 }
@@ -271,12 +288,14 @@ pub(super) async fn many(
     };
     let mut reads = ReadPlan::default();
     let mut rules = std::collections::BTreeMap::new();
-    for (_,f,_) in pools {
-        if f.variant==super::family_variant::Variant::DiamondV2 && let std::collections::btree_map::Entry::Vacant(slot)=rules.entry(f.id) {
-            let at=serde_json::json!({"blockHash":hash,"requireCanonical":true});
-            let result=match super::diamond::check(ctx,f.id,false,&at).await {
-                Ok(())=>FeeRule::read(ctx,f),
-                Err(error)=>Err(error),
+    for (_, f, _) in pools {
+        if f.variant == super::family_variant::Variant::DiamondV2
+            && let std::collections::btree_map::Entry::Vacant(slot) = rules.entry(f.id)
+        {
+            let at = serde_json::json!({"blockHash":hash,"requireCanonical":true});
+            let result = match super::diamond::check(ctx, f.id, false, &at).await {
+                Ok(()) => FeeRule::read(ctx, f),
+                Err(error) => Err(error),
             };
             slot.insert(result);
         }
@@ -299,7 +318,10 @@ pub(super) async fn many(
                 use super::super::node::abi::IERC20;
                 let balance = Bytes::from(IERC20::balanceOfCall { owner: a.pool }.abi_encode());
                 [
-                    reads.index((a.pool, Bytes::from_static(&super::super::math::candy::PAYOUT_RATE_SELECTOR))),
+                    reads.index((
+                        a.pool,
+                        Bytes::from_static(&super::super::math::candy::PAYOUT_RATE_SELECTOR),
+                    )),
                     reads.index((a.tokens.0, balance.clone())),
                     reads.index((a.tokens.1, balance)),
                     reads.index((rule.factory, registry_key::selector("feeTo()"))),
@@ -328,28 +350,41 @@ pub(super) async fn many(
             let reserves = call::decode::<IV2Pair::getReservesCall>(
                 answers[ri].as_ref().map_err(|m| miss(m.clone()))?,
             )?;
-            let response=answers[fi].as_ref().map_err(|m|miss(m.clone()))?;
-            let fee=rate.decode(response)?;
-            if let Some(wei)=rate.flat(response) && let Some(chain)=ctx.chain_id() && let Ok(block)=u64::from_str_radix(tag.trim_start_matches("0x"),16){super::mars_fee::record(chain,rate.target,block,wei);}
+            let response = answers[fi].as_ref().map_err(|m| miss(m.clone()))?;
+            let fee = rate.decode(response)?;
+            if let Some(wei) = rate.flat(response)
+                && let Some(chain) = ctx.chain_id()
+                && let Ok(block) = u64::from_str_radix(tag.trim_start_matches("0x"), 16)
+            {
+                super::mars_fee::record(chain, rate.target, block, wei);
+            }
 
             let reserve0 = U256::from(reserves.reserve0);
             let reserve1 = U256::from(reserves.reserve1);
             let state = if let Some([payout, b0, b1, collector]) = candy {
                 let word = |index: usize| {
                     let bytes = answers[index].as_ref().map_err(|m| miss(m.clone()))?;
-                    if bytes.len()!=32 {return Err(miss("CandySwap: ответ чтения не равен слову ABI"));}
+                    if bytes.len() != 32 {
+                        return Err(miss("CandySwap: ответ чтения не равен слову ABI"));
+                    }
                     Ok(U256::from_be_slice(bytes))
                 };
-                let bps=word(payout)?;
-                let collector=word(collector)?.to_be_bytes::<32>();
-                if bps>U256::from(10_000) || collector[..12]!=[0;12] {
-                    return Err(miss("CandySwap: недействительная ставка выплаты или получатель"));
+                let bps = word(payout)?;
+                let collector = word(collector)?.to_be_bytes::<32>();
+                if bps > U256::from(10_000) || collector[..12] != [0; 12] {
+                    return Err(miss(
+                        "CandySwap: недействительная ставка выплаты или получатель",
+                    ));
                 }
                 PoolState::CandySwap(Box::new(crate::core::types::CandySwapState {
-                    reserves:[reserve0,reserve1], balances:[word(b0)?,word(b1)?],
-                    payout_bps:bps.to::<u16>(), receiver:Address::from_slice(&collector[12..]),
+                    reserves: [reserve0, reserve1],
+                    balances: [word(b0)?, word(b1)?],
+                    payout_bps: bps.to::<u16>(),
+                    receiver: Address::from_slice(&collector[12..]),
                 }))
-            } else {PoolState::V2 {reserve0,reserve1}};
+            } else {
+                PoolState::V2 { reserve0, reserve1 }
+            };
             Ok(Loaded {
                 state,
                 ticks: None,
@@ -375,43 +410,74 @@ pub(super) async fn load(
 /// Два изменяемых тарифа CandySwap должны соответствовать подписываемому маршруту.
 /// Для других семейств эта проверка не вызывается.
 pub(in crate::venues::bsc_dex) async fn candy_fresh(
-    ctx:&Ctx,e:&super::registry::Entry,at:&serde_json::Value
-)->GatewayResult<()> {
+    ctx: &Ctx,
+    e: &super::registry::Entry,
+    at: &serde_json::Value,
+) -> GatewayResult<()> {
     use super::nami_batch;
     use serde_json::json;
-    let bad=||miss("CandySwap: ставка пары, удержание выплаты или получатель изменились");
-    let PoolState::CandySwap(state)=&e.pool.state else {return Err(bad());};
-    let pool=e.pool.reference.own_contract().ok_or_else(bad)?;
-    let factory=ctx.dex_addr("dex.factory",e.family.id)?;
+    let bad = || miss("CandySwap: ставка пары, удержание выплаты или получатель изменились");
+    let PoolState::CandySwap(state) = &e.pool.state else {
+        return Err(bad());
+    };
+    let pool = e.pool.reference.own_contract().ok_or_else(bad)?;
+    let factory = ctx.dex_addr("dex.factory", e.family.id)?;
     use super::super::node::abi::IERC20;
-    let reserves=IV2Pair::getReservesCall{};
-    let balance=IERC20::balanceOfCall{owner:pool};
-    let [fee,rate,receiver,saved,physical0,physical1]=nami_batch::read(ctx,[
-        ("eth_call",json!([{"to":pool,"data":registry_key::selector("swapFee()")},at])),
-        ("eth_call",json!([{"to":pool,"data":"0xc3595a85"},at])),
-        ("eth_call",json!([{"to":factory,"data":registry_key::selector("feeTo()")},at])),
-        nami_batch::view(at,pool,reserves),
-        nami_batch::view(at,e.pool.token0,balance.clone()),
-        nami_batch::view(at,e.pool.token1,balance),
-    ]).await?;
-    let saved=call::decode::<IV2Pair::getReservesCall>(&saved)?;
-    if [physical0.len(),physical1.len()]!=[32,32]{return Err(bad());}
-    for (i,(actual,book)) in [(physical0,saved.reserve0),(physical1,saved.reserve1)].into_iter().enumerate() {
-        if U256::from_be_slice(&actual).cmp(&U256::from(book))!=state.balances[i].cmp(&state.reserves[i]){
-            return Err(miss("CandySwap: баланс относительно резерва изменился, требуется свежая котировка"));
+    let reserves = IV2Pair::getReservesCall {};
+    let balance = IERC20::balanceOfCall { owner: pool };
+    let [fee, rate, receiver, saved, physical0, physical1] = nami_batch::read(
+        ctx,
+        [
+            (
+                "eth_call",
+                json!([{"to":pool,"data":registry_key::selector("swapFee()")},at]),
+            ),
+            ("eth_call", json!([{"to":pool,"data":"0xc3595a85"},at])),
+            (
+                "eth_call",
+                json!([{"to":factory,"data":registry_key::selector("feeTo()")},at]),
+            ),
+            nami_batch::view(at, pool, reserves),
+            nami_batch::view(at, e.pool.token0, balance.clone()),
+            nami_batch::view(at, e.pool.token1, balance),
+        ],
+    )
+    .await?;
+    let saved = call::decode::<IV2Pair::getReservesCall>(&saved)?;
+    if [physical0.len(), physical1.len()] != [32, 32] {
+        return Err(bad());
+    }
+    for (i, (actual, book)) in [(physical0, saved.reserve0), (physical1, saved.reserve1)]
+        .into_iter()
+        .enumerate()
+    {
+        if U256::from_be_slice(&actual).cmp(&U256::from(book))
+            != state.balances[i].cmp(&state.reserves[i])
+        {
+            return Err(miss(
+                "CandySwap: баланс относительно резерва изменился, требуется свежая котировка",
+            ));
         }
     }
-    let pips=e.pool.fee_pips.ok_or_else(bad)?;
-    if fee.len()!=32 || rate.len()!=32 || receiver.len()!=32
-        || U256::from_be_slice(&fee).checked_mul(U256::from(100))!=Some(U256::from(pips))
-        || U256::from_be_slice(&rate)!=U256::from(state.payout_bps)
-        || receiver[..12]!=[0;12] || Address::from_slice(&receiver[12..])!=state.receiver {
+    let pips = e.pool.fee_pips.ok_or_else(bad)?;
+    if fee.len() != 32
+        || rate.len() != 32
+        || receiver.len() != 32
+        || U256::from_be_slice(&fee).checked_mul(U256::from(100)) != Some(U256::from(pips))
+        || U256::from_be_slice(&rate) != U256::from(state.payout_bps)
+        || receiver[..12] != [0; 12]
+        || Address::from_slice(&receiver[12..]) != state.receiver
+    {
         return Err(bad());
     }
     // Эти совпадения меняют прирост баланса конкретного получателя и повторное использование пары.
-    if state.receiver==pool || state.receiver==super::super::wallet::signer::address(ctx)?
-        || super::super::exec::executor::address(ctx)?==Some(state.receiver) {
-        return Err(miss("CandySwap: адрес сбора совпал с одним из участников маршрута; требуется повторная сверка его баланса"));
+    if state.receiver == pool
+        || state.receiver == super::super::wallet::signer::address(ctx)?
+        || super::super::exec::executor::address(ctx)? == Some(state.receiver)
+    {
+        return Err(miss(
+            "CandySwap: адрес сбора совпал с одним из участников маршрута; требуется повторная сверка его баланса",
+        ));
     }
     Ok(())
 }
@@ -460,13 +526,21 @@ mod tests {
             &fee_call("getFeeForPair(address)", market).unwrap()[4..],
             pool.abi_encode()
         );
-        let retained = Rate { retained:true, ..rate };
-        for (net, pips) in [(9970u64,3000),(9990,1000),(10000,0),(9700,30000)] {
-            assert_eq!(retained.decode(&U256::from(net).abi_encode()).unwrap(),pips);
+        let retained = Rate {
+            retained: true,
+            ..rate
+        };
+        for (net, pips) in [(9970u64, 3000), (9990, 1000), (10000, 0), (9700, 30000)] {
+            assert_eq!(
+                retained.decode(&U256::from(net).abi_encode()).unwrap(),
+                pips
+            );
         }
         assert!(retained.decode(&U256::from(10001).abi_encode()).is_err());
-        assert_ne!(rule_hash(1,factory,init,"pool",getter,10000),
-                   rule_hash(1,factory,init,"pool_retained",getter,10000));
+        assert_ne!(
+            rule_hash(1, factory, init, "pool", getter, 10000),
+            rule_hash(1, factory, init, "pool_retained", getter, 10000)
+        );
         let inexact = Rate {
             denominator: 3,
             retained: false,
@@ -479,42 +553,103 @@ mod tests {
     fn hopeswap_registered_fee_prices_the_actual_wallet_input() {
         use alloy::sol_types::SolValue;
         use serde_json::Value;
-        let proof:Value=serde_json::from_reader(flate2::read::GzDecoder::new(&include_bytes!("../../../../tests/data/first_run_dex_2026-11-26/hopeswap_ethereum_wallets.json.gz")[..])).unwrap();
-        let settings:Value=serde_json::from_str(include_str!("../../../../config/first_run_dex.json")).unwrap();
-        let cfg=&settings.as_array().unwrap().iter().find(|p|p["id"]=="hopeswap"&&p["chain_id"]==1).unwrap()["settings"];
-        let addr=|v:&Value|v.as_str().unwrap().parse::<Address>().unwrap();
-        let number=|v:&Value|v.as_str().unwrap().parse::<U256>().unwrap();
-        let factory=addr(&cfg["dex.factory"]);let init=proof["pair_init"].as_str().unwrap().parse::<B256>().unwrap();
-        let getter=cfg["dex.v2_fee_method"].as_str().unwrap();let source=cfg["dex.v2_fee_source"].as_str().unwrap();
-        assert_eq!(rule_hash(1,factory,init,source,getter,10000),cfg["dex.v2_fee_rule_hash"].as_str().unwrap().parse().ok());
-        let rules=FeeRule{factory,factory_source:false,retained:source=="pool_retained",init,getter:getter.to_owned(),denominator:10_000};
-        let rows=proof["markets"].as_array().unwrap();
-        assert_eq!(rows.len(),4);
+        let proof: Value = serde_json::from_reader(flate2::read::GzDecoder::new(
+            &include_bytes!(
+                "../../../../tests/data/first_run_dex_2026-11-26/hopeswap_ethereum_wallets.json.gz"
+            )[..],
+        ))
+        .unwrap();
+        let settings: Value =
+            serde_json::from_str(include_str!("../../../../config/first_run_dex.json")).unwrap();
+        let cfg = &settings
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == "hopeswap" && p["chain_id"] == 1)
+            .unwrap()["settings"];
+        let addr = |v: &Value| v.as_str().unwrap().parse::<Address>().unwrap();
+        let number = |v: &Value| v.as_str().unwrap().parse::<U256>().unwrap();
+        let factory = addr(&cfg["dex.factory"]);
+        let init = proof["pair_init"]
+            .as_str()
+            .unwrap()
+            .parse::<B256>()
+            .unwrap();
+        let getter = cfg["dex.v2_fee_method"].as_str().unwrap();
+        let source = cfg["dex.v2_fee_source"].as_str().unwrap();
+        assert_eq!(
+            rule_hash(1, factory, init, source, getter, 10000),
+            cfg["dex.v2_fee_rule_hash"].as_str().unwrap().parse().ok()
+        );
+        let rules = FeeRule {
+            factory,
+            factory_source: false,
+            retained: source == "pool_retained",
+            init,
+            getter: getter.to_owned(),
+            denominator: 10_000,
+        };
+        let rows = proof["markets"].as_array().unwrap();
+        assert_eq!(rows.len(), 4);
         for row in rows {
-            let [a,b]=[addr(&row["tokens"][0]),addr(&row["tokens"][1])];
-            let rate=rules.at(Market {pool:addr(&row["pool"]),tokens:(a,b)}).unwrap();
-            let retained=row["retained"].as_u64().unwrap();
-            assert_eq!(rate.decode(&U256::from(retained).abi_encode()).unwrap(),row["fee_bps"].as_u64().unwrap() as u32*100);
-            for case in proof["cases"].as_array().unwrap().iter().filter(|c|c["pool"]==row["pool"]) {
-                let i=usize::from(addr(&case["source"])==b);
-                let x=number(&case["spent"])*U256::from(retained);
-                let q=x*number(&case["reserves"][1-i])/(U256::from(10000)*number(&case["reserves"][i])+x);
-                assert_eq!(q,number(&case["received"]));
-                assert_eq!(number(&case["before"][0])-number(&case["after"][0]),number(&case["spent"]));
+            let [a, b] = [addr(&row["tokens"][0]), addr(&row["tokens"][1])];
+            let rate = rules
+                .at(Market {
+                    pool: addr(&row["pool"]),
+                    tokens: (a, b),
+                })
+                .unwrap();
+            let retained = row["retained"].as_u64().unwrap();
+            assert_eq!(
+                rate.decode(&U256::from(retained).abi_encode()).unwrap(),
+                row["fee_bps"].as_u64().unwrap() as u32 * 100
+            );
+            for case in proof["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|c| c["pool"] == row["pool"])
+            {
+                let i = usize::from(addr(&case["source"]) == b);
+                let x = number(&case["spent"]) * U256::from(retained);
+                let q = x * number(&case["reserves"][1 - i])
+                    / (U256::from(10000) * number(&case["reserves"][i]) + x);
+                assert_eq!(q, number(&case["received"]));
+                assert_eq!(
+                    number(&case["before"][0]) - number(&case["after"][0]),
+                    number(&case["spent"])
+                );
             }
         }
-        assert_eq!(proof["cases"].as_array().unwrap().len(),16);
+        assert_eq!(proof["cases"].as_array().unwrap().len(), 16);
     }
 
     #[test]
     fn mars_terms_sum_only_the_variable_components() {
         use alloy::sol_types::SolValue;
-        let t = |lp, fee, flat| (Address::repeat_byte(9), U256::from(lp), U256::from(fee), U256::from(flat)).abi_encode_params();
-        assert_eq!(mars_percentage(&t(10u64, 10u64, 180_000_000_000_000u64), 10_000).unwrap(), U256::from(20));
-        assert_eq!(mars_percentage(&t(999, 0, 1), 10_000).unwrap(), U256::from(999));
+        let t = |lp, fee, flat| {
+            (
+                Address::repeat_byte(9),
+                U256::from(lp),
+                U256::from(fee),
+                U256::from(flat),
+            )
+                .abi_encode_params()
+        };
+        assert_eq!(
+            mars_percentage(&t(10u64, 10u64, 180_000_000_000_000u64), 10_000).unwrap(),
+            U256::from(20)
+        );
+        assert_eq!(
+            mars_percentage(&t(999, 0, 1), 10_000).unwrap(),
+            U256::from(999)
+        );
         assert!(mars_percentage(&t(9999, 1, 1), 10_000).is_err());
-        assert_eq!(mars_percentage(&t(10, 10, 0), 10_000).unwrap(), U256::from(20));
-        assert!(mars_percentage(&[0;32], 10_000).is_err());
+        assert_eq!(
+            mars_percentage(&t(10, 10, 0), 10_000).unwrap(),
+            U256::from(20)
+        );
+        assert!(mars_percentage(&[0; 32], 10_000).is_err());
     }
 
     #[test]

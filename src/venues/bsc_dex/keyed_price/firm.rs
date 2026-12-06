@@ -127,7 +127,8 @@ impl Ticket {
             .await
             .map_err(|_| bad(ctx, "Нет полного ответа сервиса индивидуальных котировок"))?;
         if !status.is_success() {
-            if let Some((code, message)) = super::kipseli_key_error(used_kipseli_key, status, &body) {
+            if let Some((code, message)) = super::kipseli_key_error(used_kipseli_key, status, &body)
+            {
                 return Err(ctx.err(code, message));
             }
             return Err(bad(

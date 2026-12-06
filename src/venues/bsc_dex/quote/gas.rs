@@ -154,7 +154,12 @@ impl GasPrice {
             && mode == GasMode::Legacy
             && let Some(l) = super::super::send::tx::ladder_cfg(ctx)?
         {
-            return Ok(super::super::send::ladder::exit_price(&l, rung, now, U256::ZERO));
+            return Ok(super::super::send::ladder::exit_price(
+                &l,
+                rung,
+                now,
+                U256::ZERO,
+            ));
         }
         // Решение 497 (M1, Р13.12): ручная операция, legacy, потолок задан, нужная цена выше — записать (потолок, нужная)
         // для вопроса «Продать?» ядра; цена не меняется. Подтверждение уже дано — вопроса нет.

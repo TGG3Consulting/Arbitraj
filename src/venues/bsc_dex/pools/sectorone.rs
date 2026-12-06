@@ -80,7 +80,7 @@ pub(in crate::venues::bsc_dex) async fn check(
         return Err(invalid());
     }
     if f.variant.e3_lb() {
-        super::e3::roles(ctx,f,factory,implementation,at).await?;
+        super::e3::roles(ctx, f, factory, implementation, at).await?;
     } else if !legacy {
         let c = ILBPair22::getLBHooksParametersCall {};
         let [raw] = batch::read(ctx, [batch::view(at, pool, c.clone())]).await?;

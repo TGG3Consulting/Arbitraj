@@ -27,8 +27,8 @@ use rust_decimal::Decimal;
 use serde_json::json;
 
 use arb::core::types::PoolState;
-use arb::venues::bsc_dex::pools::load_v2v3::word_range;
 use arb::venues::bsc_dex::math::next_block::NextBlock;
+use arb::venues::bsc_dex::pools::load_v2v3::word_range;
 use arb::venues::bsc_dex::quote::depth_band::band_units;
 use arb::venues::bsc_dex::quote::pool_quote;
 

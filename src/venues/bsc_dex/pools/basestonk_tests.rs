@@ -60,9 +60,14 @@ fn watched_pair_and_cold_pool_id_restore_the_same_registered_key() {
             addr(&r["hook"]),
             r["key"][2].as_u64().unwrap() as u32,
         );
-        let PoolKey::Uniswap(k) = &expected else { panic!("ожидался ключ V4") };
+        let PoolKey::Uniswap(k) = &expected else {
+            panic!("ожидался ключ V4")
+        };
         assert!(basestonk::matches_key(k));
-        assert_eq!(r["key"][3].as_i64(), Some(i64::from(k.tick_spacing.as_i32())));
+        assert_eq!(
+            r["key"][3].as_i64(),
+            Some(i64::from(k.tick_spacing.as_i32()))
+        );
         zero_fee += usize::from(k.fee == 0);
         assert_eq!(expected.id(), id);
         assert_eq!(
@@ -82,7 +87,10 @@ fn watched_pair_and_cold_pool_id_restore_the_same_registered_key() {
         count += 1;
         liquid += usize::from(r["liquidity"].as_str().unwrap().parse::<u128>().unwrap() > 0);
     }
-    assert_eq!((count, liquid, zero_fee, count - zero_fee), (4781, 1580, 762, 4019));
+    assert_eq!(
+        (count, liquid, zero_fee, count - zero_fee),
+        (4781, 1580, 762, 4019)
+    );
     assert!(basestonk::config(&[0u8; 128]).is_none());
     assert!(basestonk::restore(&roles, (Address::ZERO, Address::ZERO), B256::ZERO).is_none());
 }

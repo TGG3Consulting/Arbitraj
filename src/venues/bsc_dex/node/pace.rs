@@ -70,7 +70,11 @@ fn share_pct(ctx: &Ctx, name: &str) -> GatewayResult<f64> {
 /// Предохранитель строгого приоритета Trade (решение 501): bsc.node_starve_guard_ms; не задана или 0 — None (очередь как
 /// по решению 61). Ошибки: Internal — настройка не читается.
 fn starve_guard(ctx: &Ctx) -> GatewayResult<Option<Duration>> {
-    match ctx.settings.integer(STARVE_GUARD, ctx.at()).map_err(|e| ctx.tag(e)) {
+    match ctx
+        .settings
+        .integer(STARVE_GUARD, ctx.at())
+        .map_err(|e| ctx.tag(e))
+    {
         Ok(0) => Ok(None),
         Ok(ms) => Ok(Some(Duration::from_millis(ms))),
         Err(e) if e.code == ErrorCode::NotConfigured => Ok(None),

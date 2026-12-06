@@ -2,7 +2,6 @@
 //! must resolve to an initialized market in the selected singleton on the current canonical head.
 #[path = "ambient_hints.rs"]
 mod graphcache;
-use graphcache::hints;
 use super::{
     ambient::{self, bad},
     balancer_v1::individual,
@@ -17,6 +16,7 @@ use crate::{
 };
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, B256, U256};
+use graphcache::hints;
 use std::collections::{HashMap, HashSet};
 
 pub(crate) type Keys = HashMap<(u64, Address, B256), Market>;
@@ -181,7 +181,10 @@ fn chain_id(ctx: &Ctx) -> crate::gateway::errors::GatewayResult<u64> {
         ctx.tag(crate::gateway::errors::GatewayError::not_set(
             None,
             name,
-            format!("Ambient: не задана настройка {name} — chainId площадки {}", ctx.place.id),
+            format!(
+                "Ambient: не задана настройка {name} — chainId площадки {}",
+                ctx.place.id
+            ),
         ))
     })
 }

@@ -2,7 +2,10 @@
 //! Загрузчик и планировщик запрашивают это состояние перед оценкой пары и подготовкой вызова.
 use super::{Ctx, Family, GatewayResult, IMoto, Pair, U256, Value, bad, batch, code, frame, role};
 use crate::core::types::MotoswapState;
-use crate::venues::bsc_dex::pools::{abi_v2v3::{IV2Factory as Factory, IV2Pair}, safeswap_trade, verify};
+use crate::venues::bsc_dex::pools::{
+    abi_v2v3::{IV2Factory as Factory, IV2Pair},
+    safeswap_trade, verify,
+};
 use alloy_primitives::{Address, B256};
 use serde_json::json;
 

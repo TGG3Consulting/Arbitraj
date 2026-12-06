@@ -40,12 +40,21 @@ fn limited(mut limits: Limits, cap: usize) -> Limits {
 }
 
 /// Каждый реальный POST занимает одно место окна Router до HTTP, включая уточнение размера BUY.
-pub async fn quote(ctx: &super::super::ctx::Ctx, url: &Url, body: &Value, limits: Limits) -> Option<Value> {
+pub async fn quote(
+    ctx: &super::super::ctx::Ctx,
+    url: &Url,
+    body: &Value,
+    limits: Limits,
+) -> Option<Value> {
     let request = client()?.post(url.clone()).json(body);
     super::budget::take_router(ctx, url).await?;
-    let reply = http::exchange_status::<true>(request, limited(limits, 131_072)).await.ok()?;
+    let reply = http::exchange_status::<true>(request, limited(limits, 131_072))
+        .await
+        .ok()?;
     if reply.status == StatusCode::TOO_MANY_REQUESTS {
-        super::budget::pause_router(ctx, url, reply.retry_after_s).await.ok()?;
+        super::budget::pause_router(ctx, url, reply.retry_after_s)
+            .await
+            .ok()?;
         return None;
     }
     if !reply.status.is_success() {

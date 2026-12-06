@@ -87,7 +87,13 @@ pub async fn set(
     }
     match st
         .settings
-        .set_checked(&b.name,b.scope,value,CHANGED_BY_UI,b.compare.map(|c|c.value))
+        .set_checked(
+            &b.name,
+            b.scope,
+            value,
+            CHANGED_BY_UI,
+            b.compare.map(|c| c.value),
+        )
         .await
     {
         Ok(c) => Ok(Json(c)),

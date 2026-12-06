@@ -214,11 +214,7 @@ type Seen = std::collections::HashMap<String, (String, String)>;
 /// Зеркало для отката (И6): строки wallet_queue, изменившиеся с прошлого раза (тело и время), ставятся в ledger.sqlite
 /// без ожидания. Принимает: соединение писателя, память прошлого, писатель учёта. Ошибок нет (сбой чтения — лог
 /// процесса, зеркало догонит на следующем задании).
-fn mirror_changed(
-    c: &Connection,
-    seen: &mut Seen,
-    ledger: &super::ledger_db::LedgerDb,
-) {
+fn mirror_changed(c: &Connection, seen: &mut Seen, ledger: &super::ledger_db::LedgerDb) {
     let rows: rusqlite::Result<Vec<(String, String, String)>> = c
         .prepare("SELECT venue, body, updated_at FROM wallet_queue")
         .and_then(|mut st| {

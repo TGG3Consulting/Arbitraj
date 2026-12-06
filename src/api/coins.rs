@@ -59,8 +59,9 @@ pub async fn one(
         .parse()
         .map_err(|e| ApiError::bad(format!("Адрес монеты «{address}» не разобран: {e}")))?;
     let tag = match query.chain.as_ref() {
-        Some(network) => chain::tag(&st.settings, &chain::dexes(&st.core), network)
-            .map_err(ApiError::no_data)?,
+        Some(network) => {
+            chain::tag(&st.settings, &chain::dexes(&st.core), network).map_err(ApiError::no_data)?
+        }
         None => None,
     };
     let mut row = st.core.coin_json_in(a, tag.as_ref()).ok_or_else(|| {
@@ -107,7 +108,10 @@ async fn with_depths<'a>(st: &AppState, rows: impl Iterator<Item = &'a mut serde
         .collect();
     let mut venues_by_tag: std::collections::HashMap<_, Vec<&str>> = Default::default();
     for (venue, tag) in &tags {
-        venues_by_tag.entry(tag.as_str()).or_default().push(&venue.0);
+        venues_by_tag
+            .entry(tag.as_str())
+            .or_default()
+            .push(&venue.0);
     }
     for venues in venues_by_tag.values_mut() {
         venues.sort_unstable();
@@ -128,8 +132,12 @@ async fn with_depths<'a>(st: &AppState, rows: impl Iterator<Item = &'a mut serde
     }
     for c in rows {
         let tag = c["asset"]["chain"].as_str().unwrap_or_default();
-        c["dex_venues"] =
-            serde_json::json!(venues_by_tag.get(tag).map(Vec::as_slice).unwrap_or_default());
+        c["dex_venues"] = serde_json::json!(
+            venues_by_tag
+                .get(tag)
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+        );
         let extra = unread
             .get(c["asset"]["chain"].as_str().unwrap_or_default())
             .and_then(|tokens| tokens.get(&json_key(&c["asset"]["bsc_contract"])));
@@ -272,4 +280,3 @@ pub async fn ticker_splits(State(st): State<AppState>) -> Json<serde_json::Value
 pub async fn presell_cuts(State(st): State<AppState>) -> Json<serde_json::Value> {
     Json(serde_json::to_value(st.core.presell_cuts()).unwrap_or_default())
 }
-

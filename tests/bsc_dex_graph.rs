@@ -233,8 +233,8 @@ async fn cached_graph_rebuilds_only_on_change() {
     assert_eq!(d.between(COIN, WBNB).len(), 2);
 }
 
-mod route_common;
 mod bsc_graph_policy;
+mod route_common;
 
 #[path = "aktionariat_graph_cases/mod.rs"]
 mod aktionariat_graph_cases;

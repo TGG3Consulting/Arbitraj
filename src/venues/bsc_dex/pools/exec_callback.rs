@@ -144,7 +144,11 @@ pub fn has_selector(runtime: &[u8], sel: &[u8]) -> bool {
 pub fn check(v: Version, sig: &str) -> Option<String> {
     let sel = registry_key::selector(sig);
     // Решение 488: v5 собрана (contracts/out/) — code::runtime_of даёт её код; артефакт не сверен по хешу — причина.
-    let rt = if v == Version::V6 { code::engine_v6() } else { code::runtime_of(v) };
+    let rt = if v == Version::V6 {
+        code::engine_v6()
+    } else {
+        code::runtime_of(v)
+    };
     let ver = v.label();
     match rt {
         Ok(rt) if has_selector(&rt, &sel) => None,
@@ -181,7 +185,8 @@ fn wallet_version(ctx: &Ctx, what: &str) -> Result<Option<Version>, String> {
 }
 
 fn profile_version(f: &Family, version: Option<Version>) -> bool {
-    f.variant != super::family_variant::Variant::IziModules || version.is_some_and(|v| v >= Version::V5)
+    f.variant != super::family_variant::Variant::IziModules
+        || version.is_some_and(|v| v >= Version::V5)
 }
 
 pub(in crate::venues::bsc_dex) fn profile_missing(ctx: &Ctx, f: &Family) -> Option<&'static str> {

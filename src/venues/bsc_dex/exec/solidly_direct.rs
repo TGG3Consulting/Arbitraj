@@ -14,28 +14,64 @@ tokio::task_local! { pub(super) static SENDING: (); }
 
 /// Build only the wallet form actually selected by the funded quotation.
 pub(super) async fn ammalgam(
-    ctx:&Ctx, step:&Step, wallet:Address, height:u64, selected:Option<Address>
-)->GatewayResult<Plan>{
-    let generation=ctx.settings.generation();
-    let bad=||ctx.err(ErrorCode::NoRoute,"Ammalgam: исходный модуль или параметры кошелька изменились");
-    let e=&step.entry;
-    let order=&step.order;
-    let module=super::super::pools::ammalgam::graph_target(ctx,e)
-        .filter(|target|selected==Some(*target) && e.family.tradable && step.from_wallet && step.to_wallet)
+    ctx: &Ctx,
+    step: &Step,
+    wallet: Address,
+    height: u64,
+    selected: Option<Address>,
+) -> GatewayResult<Plan> {
+    let generation = ctx.settings.generation();
+    let bad = || {
+        ctx.err(
+            ErrorCode::NoRoute,
+            "Ammalgam: исходный модуль или параметры кошелька изменились",
+        )
+    };
+    let e = &step.entry;
+    let order = &step.order;
+    let module = super::super::pools::ammalgam::graph_target(ctx, e)
+        .filter(|target| {
+            selected == Some(*target) && e.family.tradable && step.from_wallet && step.to_wallet
+        })
         .ok_or_else(bad)?;
-    let pool=direct_module::market(ctx,e)?;
-    let head=super::super::quote::white_state::head(ctx,&format!("{height:#x}")).await?;
-    let at=head.selector();
-    let ((),approvals)=tokio::try_join!(
-        super::super::pools::ammalgam::check_step(ctx,e,order.token_in,&at),
-        approve::fork_missing(ctx,order.token_in,wallet,module,order.amount_in)
+    let pool = direct_module::market(ctx, e)?;
+    let head = super::super::quote::white_state::head(ctx, &format!("{height:#x}")).await?;
+    let at = head.selector();
+    let ((), approvals) = tokio::try_join!(
+        super::super::pools::ammalgam::check_step(ctx, e, order.token_in, &at),
+        approve::fork_missing(ctx, order.token_in, wallet, module, order.amount_in)
     )?;
-    if ctx.settings.generation()!=generation {return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));}
-    let deadline=U256::from(head.timestamp.to::<u64>().checked_add(ctx.int("dex.deadline_s")?).ok_or_else(bad)?);
-    let proof=super::empire_wallet::Proof{chain:super::super::node::chain_id::chain_id(ctx)?,module,pool,payer:wallet,
-        input:order.token_in,output:order.token_out,amount:order.amount_in,minimum:order.min_out,deadline};
-    let mut plan=Plan::new(ctx,(approvals,module,wallet),order.token_out,Vec::new(),order.min_out,deadline)?;
-    plan.set_direct_market(super::plan::DirectCall::Ammalgam(std::sync::Arc::new(proof)));
+    if ctx.settings.generation() != generation {
+        return Err(crate::venues::bsc_dex::settings_epoch::moved(ctx));
+    }
+    let deadline = U256::from(
+        head.timestamp
+            .to::<u64>()
+            .checked_add(ctx.int("dex.deadline_s")?)
+            .ok_or_else(bad)?,
+    );
+    let proof = super::empire_wallet::Proof {
+        chain: super::super::node::chain_id::chain_id(ctx)?,
+        module,
+        pool,
+        payer: wallet,
+        input: order.token_in,
+        output: order.token_out,
+        amount: order.amount_in,
+        minimum: order.min_out,
+        deadline,
+    };
+    let mut plan = Plan::new(
+        ctx,
+        (approvals, module, wallet),
+        order.token_out,
+        Vec::new(),
+        order.min_out,
+        deadline,
+    )?;
+    plan.set_direct_market(super::plan::DirectCall::Ammalgam(std::sync::Arc::new(
+        proof,
+    )));
     Ok(plan)
 }
 
@@ -66,8 +102,7 @@ pub(super) async fn plan(
             super::super::pools::empire::fresh(ctx, &step.entry, &at),
             direct_module::verify_factory(ctx, step.entry.family, router, &at)
         )?;
-    } else if !step.entry.family.variant.shiba_v2()
-    {
+    } else if !step.entry.family.variant.shiba_v2() {
         direct_module::verify(ctx, step.entry.family, router, "latest").await?;
     }
     let order = &step.order;
@@ -88,7 +123,7 @@ pub(super) async fn plan(
     if step.entry.family.variant.empire_module() {
         plan.set_direct_market(super::plan::DirectCall::Empire(std::sync::Arc::new(
             super::empire_wallet::Proof {
-            chain: crate::venues::bsc_dex::node::chain_id::chain_id(ctx)?,
+                chain: crate::venues::bsc_dex::node::chain_id::chain_id(ctx)?,
                 module: router,
                 pool,
                 payer: wallet,

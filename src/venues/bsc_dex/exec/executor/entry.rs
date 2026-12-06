@@ -49,24 +49,54 @@ use super::super::super::pools::registry::Entry;
 use super::super::super::pools::stable_native;
 use super::super::super::quote::pool_quote;
 use super::code::Version;
-use crate::venues::bsc_dex::pools::euler_hook;
 use super::kind::{FluidStep, InfKey, Params, STABLE_NATIVE, ShellStep, V4Key};
+use crate::venues::bsc_dex::pools::euler_hook;
 
-fn pinned_module_target(ctx:&Ctx,e:&Entry)->Option<Address>{
-    let addr=ctx.dex_addr("dex.router",e.family.id).ok()?;
-    (!addr.is_zero() && super::super::super::pools::direct_module::configured(ctx,e.family.id).is_ok_and(|v|v.len()==1)).then_some(addr)
+fn pinned_module_target(ctx: &Ctx, e: &Entry) -> Option<Address> {
+    let addr = ctx.dex_addr("dex.router", e.family.id).ok()?;
+    (!addr.is_zero()
+        && super::super::super::pools::direct_module::configured(ctx, e.family.id)
+            .is_ok_and(|v| v.len() == 1))
+    .then_some(addr)
 }
 
 /// A stored route carries its market reference; market-specific steps also need
 /// the registered token pair, physical deployment and currently configured target.
-pub fn route_fits(ctx:&Ctx,reg:&super::super::super::pools::registry::Registry,f:&Family,r:&PoolRef)->bool{
-    if f.variant.euler(){return reg.entry(r).is_some_and(|e|e.family.id==f.id && e.family.variant==f.variant && fits_ok(ctx,&e));}
-    if f.variant.fluid_lite() || f.variant.ambient() || f.variant.motoswap() || f.variant.aqua() || f.variant.llamma() || f.variant.ammalgam() || f.variant.defiplaza() || matches!(f.variant,super::super::super::pools::family_variant::Variant::Mooniswap | super::super::super::pools::family_variant::Variant::YieldBasis | super::super::super::pools::family_variant::Variant::Brokerbot | super::super::super::pools::family_variant::Variant::BancorLegacy){
-        return reg.entry(r).is_some_and(|e|e.family.id==f.id && e.family.variant==f.variant && fits_ok(ctx,&e));
+pub fn route_fits(
+    ctx: &Ctx,
+    reg: &super::super::super::pools::registry::Registry,
+    f: &Family,
+    r: &PoolRef,
+) -> bool {
+    if f.variant.euler() {
+        return reg.entry(r).is_some_and(|e| {
+            e.family.id == f.id && e.family.variant == f.variant && fits_ok(ctx, &e)
+        });
     }
-    if f.executor_kind.is_some_and(|k|k.singleton()){
-        reg.entry(r).is_some_and(|e|fits_ok(ctx,&e))
-    }else{supported(f,r).is_ok()}
+    if f.variant.fluid_lite()
+        || f.variant.ambient()
+        || f.variant.motoswap()
+        || f.variant.aqua()
+        || f.variant.llamma()
+        || f.variant.ammalgam()
+        || f.variant.defiplaza()
+        || matches!(
+            f.variant,
+            super::super::super::pools::family_variant::Variant::Mooniswap
+                | super::super::super::pools::family_variant::Variant::YieldBasis
+                | super::super::super::pools::family_variant::Variant::Brokerbot
+                | super::super::super::pools::family_variant::Variant::BancorLegacy
+        )
+    {
+        return reg.entry(r).is_some_and(|e| {
+            e.family.id == f.id && e.family.variant == f.variant && fits_ok(ctx, &e)
+        });
+    }
+    if f.executor_kind.is_some_and(|k| k.singleton()) {
+        reg.entry(r).is_some_and(|e| fits_ok(ctx, &e))
+    } else {
+        supported(f, r).is_ok()
+    }
 }
 
 /// Может ли шаг через этот пул идти исполнителем: у семейства есть вид шага (Family.executor_kind) и у пула свой
@@ -78,28 +108,70 @@ pub fn supported(f: &Family, pool: &PoolRef) -> Result<(ExecKind, Address), Stri
     let k = f
         .executor_kind
         .ok_or_else(|| format!("{}: у вида пула нет шага исполнителя", f.id))?;
-    if f.variant.llamma(){
-        if k==ExecKind::StableU256 && let PoolRef::Singleton{manager,id}=pool && crate::venues::bsc_dex::pools::llamma::decode_key(*id).is_some_and(|(_,amm)|amm==*manager){return Ok((k,*manager));}
+    if f.variant.llamma() {
+        if k == ExecKind::StableU256
+            && let PoolRef::Singleton { manager, id } = pool
+            && crate::venues::bsc_dex::pools::llamma::decode_key(*id)
+                .is_some_and(|(_, amm)| amm == *manager)
+        {
+            return Ok((k, *manager));
+        }
         return Err("LLAMMA: неверный индекс или физический адрес".into());
     }
-    if f.variant.defiplaza(){
-        if k==ExecKind::Basin && let PoolRef::Multi{contract,token0,token1}=pool && !contract.is_zero() && token0<token1{return Ok((k,*contract));}
+    if f.variant.defiplaza() {
+        if k == ExecKind::Basin
+            && let PoolRef::Multi {
+                contract,
+                token0,
+                token1,
+            } = pool
+            && !contract.is_zero()
+            && token0 < token1
+        {
+            return Ok((k, *contract));
+        }
         return Err("DefiPlaza: нужен зарегистрированный рынок кассы".into());
     }
-    if f.variant.fluid_lite() || f.variant.ambient() || f.variant.aqua(){
-        if k==ExecKind::Balancer && let PoolRef::Singleton{manager,id}=pool && !manager.is_zero() && !id.is_zero(){return Ok((k,*manager));}
-        return Err(format!("{}: отсутствует физический ключ рынка в singleton",f.title));
+    if f.variant.fluid_lite() || f.variant.ambient() || f.variant.aqua() {
+        if k == ExecKind::Balancer
+            && let PoolRef::Singleton { manager, id } = pool
+            && !manager.is_zero()
+            && !id.is_zero()
+        {
+            return Ok((k, *manager));
+        }
+        return Err(format!(
+            "{}: отсутствует физический ключ рынка в singleton",
+            f.title
+        ));
     }
-    if f.variant.mooniswap() || f.variant.motoswap(){
-        if k==ExecKind::Balancer && let PoolRef::Contract(pool)=pool && !pool.is_zero(){return Ok((k,*pool));}
+    if f.variant.mooniswap() || f.variant.motoswap() {
+        if k == ExecKind::Balancer
+            && let PoolRef::Contract(pool) = pool
+            && !pool.is_zero()
+        {
+            return Ok((k, *pool));
+        }
         return Err("Mooniswap: неверный вид шага или адрес пула".into());
     }
-    if f.variant==crate::venues::bsc_dex::pools::family_variant::Variant::YieldBasis{
-        if k==ExecKind::Balancer && let PoolRef::Singleton{manager,id}=pool && !manager.is_zero() &&
-            let Some((_,role,venue))=crate::venues::bsc_dex::pools::yield_basis::key(*id) && (role==0)==(*manager==venue){return Ok((k,venue));}
+    if f.variant == crate::venues::bsc_dex::pools::family_variant::Variant::YieldBasis {
+        if k == ExecKind::Balancer
+            && let PoolRef::Singleton { manager, id } = pool
+            && !manager.is_zero()
+            && let Some((_, role, venue)) = crate::venues::bsc_dex::pools::yield_basis::key(*id)
+            && (role == 0) == (*manager == venue)
+        {
+            return Ok((k, venue));
+        }
         return Err("YieldBasis: неверный физический идентификатор рынка".into());
     }
-    if f.variant.euler() && k==ExecKind::UniV4 && let PoolRef::Contract(hook)=pool && !hook.is_zero(){return Ok((k,*hook));}
+    if f.variant.euler()
+        && k == ExecKind::UniV4
+        && let PoolRef::Contract(hook) = pool
+        && !hook.is_zero()
+    {
+        return Ok((k, *hook));
+    }
     if k.singleton() {
         return match pool {
             PoolRef::Singleton { manager, .. } => Ok((k, *manager)),
@@ -120,7 +192,12 @@ pub fn supported(f: &Family, pool: &PoolRef) -> Result<(ExecKind, Address), Stri
         // Решение 295: пара многомонетного пула — шаг по контракту пула (индексы/токены — из записи пары).
         PoolRef::Multi { contract, .. } => Ok((k, *contract)),
         // Решение 447: пул Ekubo — в ядре; шаг EKUBO открывает само ядро (lock), адрес шага — ядро.
-        PoolRef::Singleton { manager, .. } if k == ExecKind::Ekubo || f.variant.native_market_module() && k == ExecKind::Balancer => Ok((k, *manager)),
+        PoolRef::Singleton { manager, .. }
+            if k == ExecKind::Ekubo
+                || f.variant.native_market_module() && k == ExecKind::Balancer =>
+        {
+            Ok((k, *manager))
+        }
         PoolRef::Singleton { .. } => Err(format!(
             "{}: пул внутри менеджера исполнитель не вызывает",
             f.id
@@ -136,25 +213,58 @@ pub fn supported(f: &Family, pool: &PoolRef) -> Result<(ExecKind, Address), Stri
 /// Router), если он собирается, иначе сигнал. Принимает: окружение (кошелёк), запись реестра. Возвращает: как
 /// supported. Ошибок иных нет.
 pub fn fits(ctx: &Ctx, e: &Entry) -> Result<(ExecKind, Address), String> {
-    if e.family.variant.euler(){
-        if let Some((_,manager))=euler_hook::step(ctx,e){return Ok((ExecKind::UniV4,manager));}
-        return (e.family.executor_kind==Some(ExecKind::Balancer)).then(||pinned_module_target(ctx,e)).flatten()
-            .map(|a|(ExecKind::Balancer,a)).ok_or_else(||"EulerSwap: не подтверждены ключ V4 или модуль".into());
+    if e.family.variant.euler() {
+        if let Some((_, manager)) = euler_hook::step(ctx, e) {
+            return Ok((ExecKind::UniV4, manager));
+        }
+        return (e.family.executor_kind == Some(ExecKind::Balancer))
+            .then(|| pinned_module_target(ctx, e))
+            .flatten()
+            .map(|a| (ExecKind::Balancer, a))
+            .ok_or_else(|| "EulerSwap: не подтверждены ключ V4 или модуль".into());
     }
     let (k, a, hooks) = shape(e)?;
-    if e.family.variant.ammalgam(){return super::super::super::pools::ammalgam::graph_target(ctx,e).map(|a|(k,a)).ok_or_else(||"Ammalgam: не подтверждены рынок и модуль".into());}
-    if e.family.variant.defiplaza(){return super::super::defiplaza_plan::graph_target(ctx,e).map(|target|(k,target)).ok_or_else(||"DefiPlaza: касса и пара изменились".into());}
+    if e.family.variant.ammalgam() {
+        return super::super::super::pools::ammalgam::graph_target(ctx, e)
+            .map(|a| (k, a))
+            .ok_or_else(|| "Ammalgam: не подтверждены рынок и модуль".into());
+    }
+    if e.family.variant.defiplaza() {
+        return super::super::defiplaza_plan::graph_target(ctx, e)
+            .map(|target| (k, target))
+            .ok_or_else(|| "DefiPlaza: касса и пара изменились".into());
+    }
     if e.family.variant.issuer_shares() {
-        return super::super::aktionariat_plan::terms(ctx,e).map(|m|(k,m.module)).map_err(|e|e.message);
+        return super::super::aktionariat_plan::terms(ctx, e)
+            .map(|m| (k, m.module))
+            .map_err(|e| e.message);
     }
-    if e.family.variant.aqua(){return super::super::aqua_plan::graph(ctx,e).map(|(_,t)|(k,t)).ok_or_else(||"Aqua: модуль не настроен".into());}
-    if e.family.variant.motoswap() {return super::super::motoswap_plan::graph_target(ctx,e).map(|(_,target)|(k,target)).ok_or_else(||"Motoswap: отсутствует модуль".into());}
-    if e.family.variant.mooniswap(){
-        let target=super::super::mooniswap_plan::graph_target(ctx,e,e.pool.token0).ok_or_else(||"Mooniswap: не подтверждены пул, валюты или модуль".to_string())?;
-        return Ok((k,target.1));
+    if e.family.variant.aqua() {
+        return super::super::aqua_plan::graph(ctx, e)
+            .map(|(_, t)| (k, t))
+            .ok_or_else(|| "Aqua: модуль не настроен".into());
     }
-    if e.family.variant.fluid_lite() || e.family.variant.ambient() || matches!(e.family.variant,crate::venues::bsc_dex::pools::family_variant::Variant::YieldBasis | crate::venues::bsc_dex::pools::family_variant::Variant::BancorLegacy){
-        return pinned_module_target(ctx,e).map(|t|(k,t)).ok_or_else(||format!("{}: не настроен модуль исполнения", e.family.id));
+    if e.family.variant.motoswap() {
+        return super::super::motoswap_plan::graph_target(ctx, e)
+            .map(|(_, target)| (k, target))
+            .ok_or_else(|| "Motoswap: отсутствует модуль".into());
+    }
+    if e.family.variant.mooniswap() {
+        let target = super::super::mooniswap_plan::graph_target(ctx, e, e.pool.token0)
+            .ok_or_else(|| "Mooniswap: не подтверждены пул, валюты или модуль".to_string())?;
+        return Ok((k, target.1));
+    }
+    if e.family.variant.fluid_lite()
+        || e.family.variant.ambient()
+        || matches!(
+            e.family.variant,
+            crate::venues::bsc_dex::pools::family_variant::Variant::YieldBasis
+                | crate::venues::bsc_dex::pools::family_variant::Variant::BancorLegacy
+        )
+    {
+        return pinned_module_target(ctx, e)
+            .map(|t| (k, t))
+            .ok_or_else(|| format!("{}: не настроен модуль исполнения", e.family.id));
     }
 
     // Решение 441 (ревью, п. 2): шаг BALANCER_V3 — тоже только по записи о приёмке на живых пулах (pool_gate.rs).
@@ -175,25 +285,59 @@ pub fn fits(ctx: &Ctx, e: &Entry) -> Result<(ExecKind, Address), String> {
 /// pool_gate::admitted (снимки кошельков и итогов пробы). Равенство с fits — тест tests/bsc_dex_pool_pass_401.rs.
 /// Принимает: окружение (кошелёк), запись реестра. Ошибок нет.
 pub fn fits_ok(ctx: &Ctx, e: &Entry) -> bool {
-    if e.family.variant.euler(){return euler_hook::step(ctx,e).is_some() || (e.family.executor_kind==Some(ExecKind::Balancer) && pinned_module_target(ctx,e).is_some());}
-    if e.family.variant.llamma(){return e.family.executor_kind==Some(ExecKind::StableU256) && crate::venues::bsc_dex::pools::llamma::shape(e).is_some();}
-    if e.family.variant.ammalgam(){return super::super::super::pools::ammalgam::graph_target(ctx,e).is_some();}
-    if e.family.variant.defiplaza(){return e.family.executor_kind==Some(ExecKind::Basin) && super::super::defiplaza_plan::graph_target(ctx,e).is_some();}
+    if e.family.variant.euler() {
+        return euler_hook::step(ctx, e).is_some()
+            || (e.family.executor_kind == Some(ExecKind::Balancer)
+                && pinned_module_target(ctx, e).is_some());
+    }
+    if e.family.variant.llamma() {
+        return e.family.executor_kind == Some(ExecKind::StableU256)
+            && crate::venues::bsc_dex::pools::llamma::shape(e).is_some();
+    }
+    if e.family.variant.ammalgam() {
+        return super::super::super::pools::ammalgam::graph_target(ctx, e).is_some();
+    }
+    if e.family.variant.defiplaza() {
+        return e.family.executor_kind == Some(ExecKind::Basin)
+            && super::super::defiplaza_plan::graph_target(ctx, e).is_some();
+    }
     let Some(k) = e.family.executor_kind else {
         return false;
     };
     if e.family.variant.issuer_shares() {
-        return k==ExecKind::Balancer && super::super::aktionariat_plan::terms(ctx,e).is_ok();
+        return k == ExecKind::Balancer && super::super::aktionariat_plan::terms(ctx, e).is_ok();
     }
-    if e.family.variant==crate::venues::bsc_dex::pools::family_variant::Variant::BancorLegacy {
-        return k==ExecKind::Balancer && super::super::bancor_legacy_plan::state(e).is_some_and(|s|s.second.is_none()) && pinned_module_target(ctx,e).is_some();
+    if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::BancorLegacy {
+        return k == ExecKind::Balancer
+            && super::super::bancor_legacy_plan::state(e).is_some_and(|s| s.second.is_none())
+            && pinned_module_target(ctx, e).is_some();
     }
-    if e.family.variant.aqua(){return k==ExecKind::Balancer && super::super::aqua_plan::graph(ctx,e).is_some();}
-    if e.family.variant.motoswap(){return k==ExecKind::Balancer && super::super::motoswap_plan::graph_target(ctx,e).is_some();}
-    if e.family.variant.mooniswap(){return k==ExecKind::Balancer && super::super::mooniswap_plan::graph_target(ctx,e,e.pool.token0).is_some();}
-    if e.family.variant.fluid_lite(){return k==ExecKind::Balancer && super::super::super::pools::fluid_dex_lite::shape(e).is_some() && pinned_module_target(ctx,e).is_some();}
-    if e.family.variant.ambient(){return k==ExecKind::Balancer && super::super::super::pools::ambient::shape(e).is_some() && pinned_module_target(ctx,e).is_some();}
-    if e.family.variant==crate::venues::bsc_dex::pools::family_variant::Variant::YieldBasis{return k==ExecKind::Balancer && super::super::super::pools::yield_basis_quotes::shape(e).is_some() && pinned_module_target(ctx,e).is_some();}
+    if e.family.variant.aqua() {
+        return k == ExecKind::Balancer && super::super::aqua_plan::graph(ctx, e).is_some();
+    }
+    if e.family.variant.motoswap() {
+        return k == ExecKind::Balancer
+            && super::super::motoswap_plan::graph_target(ctx, e).is_some();
+    }
+    if e.family.variant.mooniswap() {
+        return k == ExecKind::Balancer
+            && super::super::mooniswap_plan::graph_target(ctx, e, e.pool.token0).is_some();
+    }
+    if e.family.variant.fluid_lite() {
+        return k == ExecKind::Balancer
+            && super::super::super::pools::fluid_dex_lite::shape(e).is_some()
+            && pinned_module_target(ctx, e).is_some();
+    }
+    if e.family.variant.ambient() {
+        return k == ExecKind::Balancer
+            && super::super::super::pools::ambient::shape(e).is_some()
+            && pinned_module_target(ctx, e).is_some();
+    }
+    if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::YieldBasis {
+        return k == ExecKind::Balancer
+            && super::super::super::pools::yield_basis_quotes::shape(e).is_some()
+            && pinned_module_target(ctx, e).is_some();
+    }
     if !k.singleton() {
         // Решение 441 (ревью, п. 2): BALANCER_V3 — то же правило, что в fits.
         if k == ExecKind::BalancerV3 && !super::pool_gate::admitted(ctx, e, k, Address::ZERO) {
@@ -204,7 +348,9 @@ pub fn fits_ok(ctx: &Ctx, e: &Entry) -> bool {
             return false;
         }
         // Решение 447: у шага EKUBO ссылка — пул в ядре (Singleton), у остальных — не Singleton.
-        return matches!(e.pool.reference, PoolRef::Singleton { .. }) == (k == ExecKind::Ekubo || (e.family.variant.native_market_module() && k == ExecKind::Balancer));
+        return matches!(e.pool.reference, PoolRef::Singleton { .. })
+            == (k == ExecKind::Ekubo
+                || (e.family.variant.native_market_module() && k == ExecKind::Balancer));
     }
     let reference = match &e.pool.reference {
         PoolRef::Singleton { .. } => true,
@@ -230,20 +376,40 @@ pub fn fits_ok(ctx: &Ctx, e: &Entry) -> bool {
 /// пула менеджера — ключ есть, валюты ключа ERC-20 = пара записи. Принимает: запись реестра. Возвращает: вид шага, адрес
 /// пула, крючок ключа (у шагов не менеджера — нулевой). Ошибок иных нет.
 pub fn shape(e: &Entry) -> Result<(ExecKind, Address, Address), String> {
-    if e.family.variant.euler() && let Some(k)=euler_hook::key(e){return Ok((ExecKind::UniV4,k.hooks,k.hooks));}
+    if e.family.variant.euler()
+        && let Some(k) = euler_hook::key(e)
+    {
+        return Ok((ExecKind::UniV4, k.hooks, k.hooks));
+    }
     let (k, a) = supported(e.family, &e.pool.reference)?;
-    if e.family.variant.llamma() && crate::venues::bsc_dex::pools::llamma::shape(e).is_none(){return Err("LLAMMA: физические валюты или адрес не совпадают с рынком".into());}
-    if e.family.variant.issuer_shares() &&
-        !matches!((&e.pool.reference,&e.pool.state),(PoolRef::Contract(a),PoolState::Brokerbot(s)) if *a==s.broker && k==ExecKind::Balancer) {
+    if e.family.variant.llamma() && crate::venues::bsc_dex::pools::llamma::shape(e).is_none() {
+        return Err("LLAMMA: физические валюты или адрес не совпадают с рынком".into());
+    }
+    if e.family.variant.issuer_shares()
+        && !matches!((&e.pool.reference,&e.pool.state),(PoolRef::Contract(a),PoolState::Brokerbot(s)) if *a==s.broker && k==ExecKind::Balancer)
+    {
         return Err("Aktionariat: неподтверждённый рынок или несовместимый вид шага".into());
     }
-    if e.family.variant==crate::venues::bsc_dex::pools::family_variant::Variant::BancorLegacy &&
-        (k!=ExecKind::Balancer || super::super::bancor_legacy_plan::state(e).is_none()) {
+    if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::BancorLegacy
+        && (k != ExecKind::Balancer || super::super::bancor_legacy_plan::state(e).is_none())
+    {
         return Err("Bancor V2.1: конвертер или валюты не совпадают с реестром".into());
     }
-    if e.family.variant.fluid_lite() && super::super::super::pools::fluid_dex_lite::shape(e).is_none(){return Err("Fluid DEX Lite: физический ключ или касса не совпадают".into());}
-    if e.family.variant.ambient() && super::super::super::pools::ambient::shape(e).is_none(){return Err("Ambient: физический ключ или касса не совпадают".into());}
-    if e.family.variant==crate::venues::bsc_dex::pools::family_variant::Variant::YieldBasis && super::super::super::pools::yield_basis_quotes::shape(e).is_none(){return Err("YieldBasis: состояние не соответствует зарегистрированному рынку и валютам".into());}
+    if e.family.variant.fluid_lite()
+        && super::super::super::pools::fluid_dex_lite::shape(e).is_none()
+    {
+        return Err("Fluid DEX Lite: физический ключ или касса не совпадают".into());
+    }
+    if e.family.variant.ambient() && super::super::super::pools::ambient::shape(e).is_none() {
+        return Err("Ambient: физический ключ или касса не совпадают".into());
+    }
+    if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::YieldBasis
+        && super::super::super::pools::yield_basis_quotes::shape(e).is_none()
+    {
+        return Err(
+            "YieldBasis: состояние не соответствует зарегистрированному рынку и валютам".into(),
+        );
+    }
     if !k.singleton() {
         return Ok((k, a, Address::ZERO));
     }
@@ -264,176 +430,403 @@ pub fn shape(e: &Entry) -> Result<(ExecKind, Address, Address), String> {
 /// менеджера-синглтона, у CURVE нет состояния StableSwap или токен входа не из пары пула; NotConfigured — комиссия V2
 /// не задана или не в целых долях 1e-6. `token_in` — токен входа шага (нужен виду CURVE для порядка i → j).
 pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params, Address)> {
-    if e.family.variant.euler() && let Some((key,manager))=euler_hook::step(ctx,e) && (token_in==key.currency0 || token_in==key.currency1){
-        return Ok((Params::UniV4{key},manager));
+    if e.family.variant.euler()
+        && let Some((key, manager)) = euler_hook::step(ctx, e)
+        && (token_in == key.currency0 || token_in == key.currency1)
+    {
+        return Ok((Params::UniV4 { key }, manager));
     }
-    if e.family.variant.llamma(){
-        let (k,amm)=supported(e.family,&e.pool.reference).map_err(|w|ctx.err(ErrorCode::NoRoute,w))?;
-        let i=crate::venues::bsc_dex::pools::llamma::shape(e).and_then(|s|s.side(token_in)).filter(|_|k==ExecKind::StableU256).ok_or_else(||ctx.err(ErrorCode::NoRoute,"LLAMMA: неизвестный актив или рынок"))? as u8;
-        return Ok((Params::StableU256{i,j:1-i},amm));
+    if e.family.variant.llamma() {
+        let (k, amm) =
+            supported(e.family, &e.pool.reference).map_err(|w| ctx.err(ErrorCode::NoRoute, w))?;
+        let i = crate::venues::bsc_dex::pools::llamma::shape(e)
+            .and_then(|s| s.side(token_in))
+            .filter(|_| k == ExecKind::StableU256)
+            .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "LLAMMA: неизвестный актив или рынок"))?
+            as u8;
+        return Ok((Params::StableU256 { i, j: 1 - i }, amm));
     }
-    if e.family.variant.ammalgam(){
-        let module=super::super::super::pools::ammalgam::graph_target(ctx,e).filter(|_|[e.pool.token0,e.pool.token1].contains(&token_in)).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Ammalgam: неверный рынок или валюта шага"))?;
-        return Ok((Params::Basin,module));
+    if e.family.variant.ammalgam() {
+        let module = super::super::super::pools::ammalgam::graph_target(ctx, e)
+            .filter(|_| [e.pool.token0, e.pool.token1].contains(&token_in))
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Ammalgam: неверный рынок или валюта шага",
+                )
+            })?;
+        return Ok((Params::Basin, module));
     }
-    if let Some(why) = exec_callback::profile_missing(ctx,e.family) {
-        return Err(ctx.err(ErrorCode::NoRoute,why));
+    if let Some(why) = exec_callback::profile_missing(ctx, e.family) {
+        return Err(ctx.err(ErrorCode::NoRoute, why));
     }
     let (k, pool) =
         supported(e.family, &e.pool.reference).map_err(|w| ctx.err(ErrorCode::NoRoute, w))?;
-    if e.family.variant==crate::venues::bsc_dex::pools::family_variant::Variant::BancorLegacy {
-        let pool_id=super::super::bancor_legacy_plan::step_id(e,token_in)
-            .ok_or_else(||ctx.err(ErrorCode::NoRoute,"Bancor V2.1: конвертер, якорь или вход изменились"))?;
-        let target=pinned_module_target(ctx,e).ok_or_else(||ctx.err(ErrorCode::NotConfigured,"Bancor V2.1: отсутствует модуль шага"))?;
-        return Ok((Params::Balancer{pool_id},target));
+    if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::BancorLegacy {
+        let pool_id = super::super::bancor_legacy_plan::step_id(e, token_in).ok_or_else(|| {
+            ctx.err(
+                ErrorCode::NoRoute,
+                "Bancor V2.1: конвертер, якорь или вход изменились",
+            )
+        })?;
+        let target = pinned_module_target(ctx, e).ok_or_else(|| {
+            ctx.err(
+                ErrorCode::NotConfigured,
+                "Bancor V2.1: отсутствует модуль шага",
+            )
+        })?;
+        return Ok((Params::Balancer { pool_id }, target));
     }
-    if e.family.variant.aqua(){
-        let (pool_id,target)=super::super::aqua_plan::graph(ctx,e).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Aqua: нет модуля или ключа программы"))?;
-        return Ok((Params::Balancer{pool_id},target));
+    if e.family.variant.aqua() {
+        let (pool_id, target) = super::super::aqua_plan::graph(ctx, e)
+            .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "Aqua: нет модуля или ключа программы"))?;
+        return Ok((Params::Balancer { pool_id }, target));
     }
-    if e.family.variant.motoswap(){let (pool_id,target)=super::super::motoswap_plan::graph_target(ctx,e).ok_or_else(||super::super::motoswap_plan::bad(ctx))?;return Ok((Params::Balancer{pool_id},target));}
-    if e.family.variant.mooniswap(){
-        let (pool_id,target)=super::super::mooniswap_plan::graph_target(ctx,e,token_in).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Mooniswap: не подтверждены пул, валюты или модуль"))?;
-        return Ok((Params::Balancer{pool_id},target));
+    if e.family.variant.motoswap() {
+        let (pool_id, target) = super::super::motoswap_plan::graph_target(ctx, e)
+            .ok_or_else(|| super::super::motoswap_plan::bad(ctx))?;
+        return Ok((Params::Balancer { pool_id }, target));
     }
-    if e.family.variant==crate::venues::bsc_dex::pools::family_variant::Variant::YieldBasis{
-        let (pool_id,_)=super::super::super::pools::yield_basis_quotes::shape(e)
-            .filter(|_|[e.pool.token0,e.pool.token1].contains(&token_in)).ok_or_else(||ctx.err(ErrorCode::NoRoute,"YieldBasis: ID, состояние или вход изменились"))?;
-        let target=pinned_module_target(ctx,e).ok_or_else(||ctx.err(ErrorCode::NotConfigured,"YieldBasis: отсутствует модуль шага"))?;
-        return Ok((Params::Balancer{pool_id},target));
+    if e.family.variant.mooniswap() {
+        let (pool_id, target) = super::super::mooniswap_plan::graph_target(ctx, e, token_in)
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Mooniswap: не подтверждены пул, валюты или модуль",
+                )
+            })?;
+        return Ok((Params::Balancer { pool_id }, target));
     }
-    if let PoolState::BalancerV1(state)=&e.pool.state {
-        if k!=ExecKind::Balancer || pool!=state.pool ||
-            !matches!(&e.pool.reference,PoolRef::Multi{token0,token1,..} if [*token0,*token1]==[e.pool.token0,e.pool.token1] && [*token0,*token1].contains(&token_in)) {
-            return Err(ctx.err(ErrorCode::NoRoute,"Balancer V1: пул или валюта шага изменились"));
+    if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::YieldBasis {
+        let (pool_id, _) = super::super::super::pools::yield_basis_quotes::shape(e)
+            .filter(|_| [e.pool.token0, e.pool.token1].contains(&token_in))
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "YieldBasis: ID, состояние или вход изменились",
+                )
+            })?;
+        let target = pinned_module_target(ctx, e).ok_or_else(|| {
+            ctx.err(
+                ErrorCode::NotConfigured,
+                "YieldBasis: отсутствует модуль шага",
+            )
+        })?;
+        return Ok((Params::Balancer { pool_id }, target));
+    }
+    if let PoolState::BalancerV1(state) = &e.pool.state {
+        if k != ExecKind::Balancer
+            || pool != state.pool
+            || !matches!(&e.pool.reference,PoolRef::Multi{token0,token1,..} if [*token0,*token1]==[e.pool.token0,e.pool.token1] && [*token0,*token1].contains(&token_in))
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "Balancer V1: пул или валюта шага изменились",
+            ));
         }
-        return Ok((Params::Balancer{pool_id:pool.into_word()},ctx.dex_addr("dex.router",e.family.id)?));
+        return Ok((
+            Params::Balancer {
+                pool_id: pool.into_word(),
+            },
+            ctx.dex_addr("dex.router", e.family.id)?,
+        ));
     }
     if let PoolState::BancorV3(state) = &e.pool.state {
         let native = ctx.dex_addr("dex.bancor_native_token", e.family.id)?;
-        let form = state.v5_form(&e.pool.reference, token_in, native)
+        let form = state
+            .v5_form(&e.pool.reference, token_in, native)
             .filter(|_| k == ExecKind::Balancer && pool == state.network)
-            .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "Bancor V3: сеть, пара или валюта шага изменились"))?;
-        let pool_id = alloy_primitives::B256::from(alloy_primitives::U256::from(form).to_be_bytes::<32>());
-        return Ok((Params::Balancer { pool_id }, ctx.dex_addr("dex.router", e.family.id)?));
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Bancor V3: сеть, пара или валюта шага изменились",
+                )
+            })?;
+        let pool_id =
+            alloy_primitives::B256::from(alloy_primitives::U256::from(form).to_be_bytes::<32>());
+        return Ok((
+            Params::Balancer { pool_id },
+            ctx.dex_addr("dex.router", e.family.id)?,
+        ));
     }
-    if let PoolState::UniswapV1(s)=&e.pool.state {
-        let valid=match &e.pool.reference{
-            PoolRef::Contract(a)=>s.markets.iter().flatten().count()==1 && s.markets.iter().flatten().any(|m|m.address==*a),
-            PoolRef::Multi{contract,token0,token1}=>s.dual() && *contract==s.factory && [*token0,*token1]==s.tokens,
-            _=>false
+    if let PoolState::UniswapV1(s) = &e.pool.state {
+        let valid = match &e.pool.reference {
+            PoolRef::Contract(a) => {
+                s.markets.iter().flatten().count() == 1
+                    && s.markets.iter().flatten().any(|m| m.address == *a)
+            }
+            PoolRef::Multi {
+                contract,
+                token0,
+                token1,
+            } => s.dual() && *contract == s.factory && [*token0, *token1] == s.tokens,
+            _ => false,
         };
-        if k!=ExecKind::Balancer || !valid || s.side(token_in).is_none(){return Err(ctx.err(ErrorCode::NoRoute,"Uniswap V1: исходный рынок не подтверждён"));}
-        return Ok((Params::Balancer{pool_id:pool.into_word()},ctx.dex_addr("dex.router",e.family.id)?));
-    }
-    if e.family.variant.fluid_lite(){
-        let market=super::super::super::pools::fluid_dex_lite::shape(e).filter(|s|k==ExecKind::Balancer && s.side(token_in).is_some()).and_then(|s|s.market.id()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Fluid DEX Lite: физический ключ, валюта или адрес модуля не совпали"))?;
-        return Ok((Params::Balancer{pool_id:market},ctx.dex_addr("dex.router",e.family.id)?));
-    }
-    if e.family.variant.ambient(){
-        let market=super::super::super::pools::ambient::shape(e).filter(|s|k==ExecKind::Balancer && s.side(token_in).is_some())
-            .ok_or_else(||ctx.err(ErrorCode::NoRoute,"Ambient: сумма относится к другой физической паре"))?;
-        return Ok((Params::Balancer{pool_id:market.market.id()},ctx.dex_addr("dex.router",e.family.id)?));
-    }
-    if let PoolState::Bundles(book)=&e.pool.state {
-        if k!=ExecKind::Balancer || pool!=book.market.pool || !book.market.tokens.contains(&token_in){return Err(ctx.err(ErrorCode::NoRoute,"Bundles Swap: форма шага не соответствует рынку"))}
-        return Ok((Params::Balancer{pool_id:pool.into_word()},ctx.dex_addr("dex.router",e.family.id)?));
-    }
-    if let PoolState::Surge(s)=&e.pool.state {
-        let module=ctx.dex_addr("dex.router",e.family.id)?;
-        if k!=ExecKind::Basin || module!=s.trader || s.token!=pool || (token_in!=s.token && token_in!=s.wrapped){
-            return Err(ctx.err(ErrorCode::NoRoute,"Surge: исполнитель, плательщик или валюта изменились"));
+        if k != ExecKind::Balancer || !valid || s.side(token_in).is_none() {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "Uniswap V1: исходный рынок не подтверждён",
+            ));
         }
-        return Ok((Params::Basin,module));
+        return Ok((
+            Params::Balancer {
+                pool_id: pool.into_word(),
+            },
+            ctx.dex_addr("dex.router", e.family.id)?,
+        ));
     }
-    if let PoolState::DefiPlaza(s)=&e.pool.state {
-        let module=ctx.dex_addr("dex.router",e.family.id)?;
-        if k!=ExecKind::Basin || module!=s.module || pool!=s.pool || !s.tokens.contains(&token_in){
-            return Err(ctx.err(ErrorCode::NoRoute,"DefiPlaza: сменились касса, токен или адрес модуля"));
-        }
-        return Ok((Params::Basin,module));
+    if e.family.variant.fluid_lite() {
+        let market = super::super::super::pools::fluid_dex_lite::shape(e)
+            .filter(|s| k == ExecKind::Balancer && s.side(token_in).is_some())
+            .and_then(|s| s.market.id())
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Fluid DEX Lite: физический ключ, валюта или адрес модуля не совпали",
+                )
+            })?;
+        return Ok((
+            Params::Balancer { pool_id: market },
+            ctx.dex_addr("dex.router", e.family.id)?,
+        ));
     }
-    if let PoolState::Dagrow(s)=&e.pool.state {
-        let module=ctx.dex_addr("dex.router",e.family.id)?;
-        if k!=ExecKind::Basin || pool!=s.pool || module!=s.payer || (token_in!=s.stable && token_in!=s.dagr){
-            return Err(ctx.err(ErrorCode::NoRoute,"DAGrow: плательщик или пара изменились"));
+    if e.family.variant.ambient() {
+        let market = super::super::super::pools::ambient::shape(e)
+            .filter(|s| k == ExecKind::Balancer && s.side(token_in).is_some())
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Ambient: сумма относится к другой физической паре",
+                )
+            })?;
+        return Ok((
+            Params::Balancer {
+                pool_id: market.market.id(),
+            },
+            ctx.dex_addr("dex.router", e.family.id)?,
+        ));
+    }
+    if let PoolState::Bundles(book) = &e.pool.state {
+        if k != ExecKind::Balancer
+            || pool != book.market.pool
+            || !book.market.tokens.contains(&token_in)
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "Bundles Swap: форма шага не соответствует рынку",
+            ));
         }
-        return Ok((Params::Basin,module));
+        return Ok((
+            Params::Balancer {
+                pool_id: pool.into_word(),
+            },
+            ctx.dex_addr("dex.router", e.family.id)?,
+        ));
+    }
+    if let PoolState::Surge(s) = &e.pool.state {
+        let module = ctx.dex_addr("dex.router", e.family.id)?;
+        if k != ExecKind::Basin
+            || module != s.trader
+            || s.token != pool
+            || (token_in != s.token && token_in != s.wrapped)
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "Surge: исполнитель, плательщик или валюта изменились",
+            ));
+        }
+        return Ok((Params::Basin, module));
+    }
+    if let PoolState::DefiPlaza(s) = &e.pool.state {
+        let module = ctx.dex_addr("dex.router", e.family.id)?;
+        if k != ExecKind::Basin
+            || module != s.module
+            || pool != s.pool
+            || !s.tokens.contains(&token_in)
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "DefiPlaza: сменились касса, токен или адрес модуля",
+            ));
+        }
+        return Ok((Params::Basin, module));
+    }
+    if let PoolState::Dagrow(s) = &e.pool.state {
+        let module = ctx.dex_addr("dex.router", e.family.id)?;
+        if k != ExecKind::Basin
+            || pool != s.pool
+            || module != s.payer
+            || (token_in != s.stable && token_in != s.dagr)
+        {
+            return Err(ctx.err(ErrorCode::NoRoute, "DAGrow: плательщик или пара изменились"));
+        }
+        return Ok((Params::Basin, module));
     }
     if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::Temple {
-        let PoolState::Temple(m)=&e.pool.state else{return Err(ctx.err(ErrorCode::NoRoute,"TempleDAO: состояние пары отсутствует"));};
-        if k!=ExecKind::Basin || m.pair!=pool || (token_in!=e.pool.token0 && token_in!=e.pool.token1) ||
-           (token_in!=m.temple && token_in!=m.stable) {
-            return Err(ctx.err(ErrorCode::NoRoute,"TempleDAO: для входа отсутствует зарегистрированный обмен"));
+        let PoolState::Temple(m) = &e.pool.state else {
+            return Err(ctx.err(ErrorCode::NoRoute, "TempleDAO: состояние пары отсутствует"));
+        };
+        if k != ExecKind::Basin
+            || m.pair != pool
+            || (token_in != e.pool.token0 && token_in != e.pool.token1)
+            || (token_in != m.temple && token_in != m.stable)
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "TempleDAO: для входа отсутствует зарегистрированный обмен",
+            ));
         }
-        return Ok((Params::Basin,ctx.dex_addr("dex.router",e.family.id)?));
+        return Ok((Params::Basin, ctx.dex_addr("dex.router", e.family.id)?));
     }
-    if let PoolState::Empire(s)=&e.pool.state {
-        let i=usize::from(token_in!=e.pool.token0);
-        if token_in!=e.pool.token0 && token_in!=e.pool.token1 {return Err(ctx.err(ErrorCode::NoRoute,"Empire: неизвестный вход"));}
-        if s.debt_aware && k==ExecKind::Basin {
-            return Ok((Params::Basin,ctx.dex_addr("dex.router",e.family.id)?));
+    if let PoolState::Empire(s) = &e.pool.state {
+        let i = usize::from(token_in != e.pool.token0);
+        if token_in != e.pool.token0 && token_in != e.pool.token1 {
+            return Err(ctx.err(ErrorCode::NoRoute, "Empire: неизвестный вход"));
         }
-        if k!=ExecKind::V2 || s.debt_aware || s.balances[i]>s.reserves[i] {
-            return Err(ctx.err(ErrorCode::NoRoute,"Empire: стандартный шаг не учитывает эти условия оплаты"));
+        if s.debt_aware && k == ExecKind::Basin {
+            return Ok((Params::Basin, ctx.dex_addr("dex.router", e.family.id)?));
+        }
+        if k != ExecKind::V2 || s.debt_aware || s.balances[i] > s.reserves[i] {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "Empire: стандартный шаг не учитывает эти условия оплаты",
+            ));
         }
     }
     if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::CandySwap {
-        let PoolState::CandySwap(s)=&e.pool.state else {return Err(ctx.err(ErrorCode::NoRoute,"CandySwap: состояние пары не установлено"));};
-        if token_in!=e.pool.token0 && token_in!=e.pool.token1 {return Err(ctx.err(ErrorCode::NoRoute,"CandySwap: неизвестный вход"));}
-        let i=usize::from(token_in!=e.pool.token0);
-        if k==ExecKind::Basin && e.family.tradable {
-            return Ok((Params::Basin,ctx.dex_addr("dex.router",e.family.id)?));
+        let PoolState::CandySwap(s) = &e.pool.state else {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "CandySwap: состояние пары не установлено",
+            ));
+        };
+        if token_in != e.pool.token0 && token_in != e.pool.token1 {
+            return Err(ctx.err(ErrorCode::NoRoute, "CandySwap: неизвестный вход"));
         }
-        if k!=ExecKind::V2 || s.balances[i]>s.reserves[i] {
+        let i = usize::from(token_in != e.pool.token0);
+        if k == ExecKind::Basin && e.family.tradable {
+            return Ok((Params::Basin, ctx.dex_addr("dex.router", e.family.id)?));
+        }
+        if k != ExecKind::V2 || s.balances[i] > s.reserves[i] {
             return Err(ctx.err(ErrorCode::NoRoute,"CandySwap: для избыточного входного остатка требуется модуль с учётом средств плательщика"));
         }
     }
-    if e.family.variant==super::super::super::pools::family_variant::Variant::IntegralSize || e.family.variant.protected_router_wallet() {
-        if k!=ExecKind::Basin || !matches!(&e.pool.state,PoolState::OraclePmm(_)) || (token_in!=e.pool.token0 && token_in!=e.pool.token1){
-            return Err(ctx.err(ErrorCode::NoRoute,"SafeSwap Trade: требуется подтверждённый рынок и его входной токен"));
+    if e.family.variant == super::super::super::pools::family_variant::Variant::IntegralSize
+        || e.family.variant.protected_router_wallet()
+    {
+        if k != ExecKind::Basin
+            || !matches!(&e.pool.state, PoolState::OraclePmm(_))
+            || (token_in != e.pool.token0 && token_in != e.pool.token1)
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "SafeSwap Trade: требуется подтверждённый рынок и его входной токен",
+            ));
         }
-        return Ok((Params::Basin,ctx.dex_addr("dex.router",e.family.id)?));
+        return Ok((Params::Basin, ctx.dex_addr("dex.router", e.family.id)?));
     }
-    if e.family.variant.euler() || matches!(e.family.variant,super::super::super::pools::family_variant::Variant::MaverickOne | super::super::super::pools::family_variant::Variant::Stabull | super::super::super::pools::family_variant::Variant::Pendle) {
-        if k!=ExecKind::Balancer || !matches!(e.pool.state,PoolState::OraclePmm(_)) || (token_in!=e.pool.token0 && token_in!=e.pool.token1){return Err(ctx.err(ErrorCode::NoRoute,"Для модуля требуется подтверждённая сторона рынка"));}
-        return Ok((Params::Balancer{pool_id:pool.into_word()},ctx.dex_addr("dex.router",e.family.id)?));
+    if e.family.variant.euler()
+        || matches!(
+            e.family.variant,
+            super::super::super::pools::family_variant::Variant::MaverickOne
+                | super::super::super::pools::family_variant::Variant::Stabull
+                | super::super::super::pools::family_variant::Variant::Pendle
+        )
+    {
+        if k != ExecKind::Balancer
+            || !matches!(e.pool.state, PoolState::OraclePmm(_))
+            || (token_in != e.pool.token0 && token_in != e.pool.token1)
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "Для модуля требуется подтверждённая сторона рынка",
+            ));
+        }
+        return Ok((
+            Params::Balancer {
+                pool_id: pool.into_word(),
+            },
+            ctx.dex_addr("dex.router", e.family.id)?,
+        ));
     }
     if e.family.variant.umbrae() {
-        if k!=ExecKind::Balancer || !matches!(&e.pool.state,PoolState::UmbraeDamm(_) | PoolState::OraclePmm(_)) || (token_in!=e.pool.token0 && token_in!=e.pool.token1) {return Err(ctx.err(ErrorCode::NoRoute,"Umbrae: неподтверждённый рынок или вход"));}
-        return Ok((Params::Balancer{pool_id:pool.into_word()},ctx.dex_addr("dex.router",e.family.id)?));
+        if k != ExecKind::Balancer
+            || !matches!(
+                &e.pool.state,
+                PoolState::UmbraeDamm(_) | PoolState::OraclePmm(_)
+            )
+            || (token_in != e.pool.token0 && token_in != e.pool.token1)
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "Umbrae: неподтверждённый рынок или вход",
+            ));
+        }
+        return Ok((
+            Params::Balancer {
+                pool_id: pool.into_word(),
+            },
+            ctx.dex_addr("dex.router", e.family.id)?,
+        ));
     }
     if e.family.variant.registered_module() {
         // Wire 17 takes a bytes32 poolId. Its destination is the factory-bound module and
         // its right-aligned id is the exact V3 pool. Balancer pool state is decoded below.
-        if k!=ExecKind::Balancer || !matches!(&e.pool.state,PoolState::V3{..})
-            || (token_in!=e.pool.token0 && token_in!=e.pool.token1) {
-            return Err(ctx.err(ErrorCode::NoRoute,"Прямой модуль V3: не подтверждены рынок и вход"));
+        if k != ExecKind::Balancer
+            || !matches!(&e.pool.state, PoolState::V3 { .. })
+            || (token_in != e.pool.token0 && token_in != e.pool.token1)
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "Прямой модуль V3: не подтверждены рынок и вход",
+            ));
         }
-        return Ok((Params::Balancer{pool_id:pool.into_word()},ctx.dex_addr("dex.router",e.family.id)?));
+        return Ok((
+            Params::Balancer {
+                pool_id: pool.into_word(),
+            },
+            ctx.dex_addr("dex.router", e.family.id)?,
+        ));
     }
     if e.family.variant.native_market_module() {
         let PoolRef::Singleton { id, .. } = e.pool.reference else {
             return Err(ctx.err(ErrorCode::NoRoute, "o1: требуется физический PoolId"));
         };
         let supported = match e.family.variant {
-            crate::venues::bsc_dex::pools::family_variant::Variant::FluxNativeCl => matches!(e.pool.state, PoolState::Cl { .. }),
-            crate::venues::bsc_dex::pools::family_variant::Variant::FluxNativeBin => matches!(e.pool.state, PoolState::Bin { .. }),
+            crate::venues::bsc_dex::pools::family_variant::Variant::FluxNativeCl => {
+                matches!(e.pool.state, PoolState::Cl { .. })
+            }
+            crate::venues::bsc_dex::pools::family_variant::Variant::FluxNativeBin => {
+                matches!(e.pool.state, PoolState::Bin { .. })
+            }
             _ => matches!(e.pool.state, PoolState::OraclePmm(_)),
         };
-        if k != ExecKind::Balancer || !supported
+        if k != ExecKind::Balancer
+            || !supported
             || e.key.as_ref().is_none_or(|key| key.id() != id)
-            || (token_in != e.pool.token0 && token_in != e.pool.token1) {
-            return Err(ctx.err(ErrorCode::NoRoute, "o1: не подтверждены ключ и направление WETH"));
+            || (token_in != e.pool.token0 && token_in != e.pool.token1)
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "o1: не подтверждены ключ и направление WETH",
+            ));
         }
-        return Ok((Params::Balancer { pool_id: id }, ctx.dex_addr("dex.router", e.family.id)?));
+        return Ok((
+            Params::Balancer { pool_id: id },
+            ctx.dex_addr("dex.router", e.family.id)?,
+        ));
     }
     if super::super::super::quote::vista_pricing::is_vista(e) {
-        if k != ExecKind::Basin || !matches!(&e.pool.state,PoolState::EtherVista(_))
-            || (token_in!=e.pool.token0 && token_in!=e.pool.token1) {
-            return Err(ctx.err(ErrorCode::NoRoute,"EtherVista: неверная пара или версия шага V5"));
+        if k != ExecKind::Basin
+            || !matches!(&e.pool.state, PoolState::EtherVista(_))
+            || (token_in != e.pool.token0 && token_in != e.pool.token1)
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "EtherVista: неверная пара или версия шага V5",
+            ));
         }
-        return Ok((Params::Basin,ctx.dex_addr("dex.router",e.family.id)?));
+        return Ok((Params::Basin, ctx.dex_addr("dex.router", e.family.id)?));
     }
     if super::super::super::quote::oasis_pricing::is_oasis(e) {
         if k != ExecKind::Basin
@@ -448,16 +841,25 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         return Ok((Params::Basin, ctx.dex_addr("dex.router", e.family.id)?));
     }
     if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::BunnySwap {
-        if k!=ExecKind::Basin || !matches!(e.pool.state,PoolState::V2{..}) || (token_in!=e.pool.token0 && token_in!=e.pool.token1) {
-            return Err(ctx.err(ErrorCode::NoRoute,"RabbitRouter: форма шага или актив не подтверждены"));
+        if k != ExecKind::Basin
+            || !matches!(e.pool.state, PoolState::V2 { .. })
+            || (token_in != e.pool.token0 && token_in != e.pool.token1)
+        {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "RabbitRouter: форма шага или актив не подтверждены",
+            ));
         }
-        return Ok((Params::Basin,ctx.dex_addr("dex.router",e.family.id)?));
+        return Ok((Params::Basin, ctx.dex_addr("dex.router", e.family.id)?));
     }
     if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::Memebox {
-        if k != ExecKind::Basin || !matches!(e.pool.state,PoolState::Memebox(_)) {
-            return Err(ctx.err(ErrorCode::NoRoute,"Memebox: отсутствует подтверждённый шаг модуля"));
+        if k != ExecKind::Basin || !matches!(e.pool.state, PoolState::Memebox(_)) {
+            return Err(ctx.err(
+                ErrorCode::NoRoute,
+                "Memebox: отсутствует подтверждённый шаг модуля",
+            ));
         }
-        return Ok((Params::Basin,ctx.dex_addr("dex.router",e.family.id)?));
+        return Ok((Params::Basin, ctx.dex_addr("dex.router", e.family.id)?));
     }
     if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::FraxTwamm {
         if k != ExecKind::Basin
@@ -653,7 +1055,15 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         // Решение 484: пул Wombat — шаг без данных (approve + swap пула); пул на паузе или актив монеты входа на паузе
         // (StableData.wombat.asset_paused) — обмен откатился бы, шаг не строится.
         ExecKind::Wombat => match &e.pool.state {
-            PoolState::OraclePmm(d) if e.family.variant==crate::venues::bsc_dex::pools::family_variant::Variant::WombatVolatile && d.feasible && !d.paused && [e.pool.token0,e.pool.token1].contains(&token_in) => Params::Wombat,
+            PoolState::OraclePmm(d)
+                if e.family.variant
+                    == crate::venues::bsc_dex::pools::family_variant::Variant::WombatVolatile
+                    && d.feasible
+                    && !d.paused
+                    && [e.pool.token0, e.pool.token1].contains(&token_in) =>
+            {
+                Params::Wombat
+            }
             PoolState::StableSwap(d) if !d.halted && wombat_open(d, e, token_in) => Params::Wombat,
             _ => {
                 let why = format!("{}: Wombat не прочитан или на паузе", e.family.id);

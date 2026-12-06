@@ -40,14 +40,24 @@ pub enum Applied {
 pub fn topics(f: &Family) -> Vec<B256> {
     use alloy::sol_types::SolEvent;
     match f.proto {
-        _ if f.variant.umbrae()=>super::umbrae::topics(f.variant),
-        _ if f.variant==super::family_variant::Variant::BalancerV1=>super::balancer_v1::topics(),
-        _ if f.variant==super::family_variant::Variant::BancorLegacy=>vec![super::bancor_legacy::ILegacy::Conversion::SIGNATURE_HASH],
-        _ if f.variant==super::family_variant::Variant::BancorV3=>vec![super::super::exec::bancor_v3_wallet::IBancorTrade::TokensTraded::SIGNATURE_HASH],
-        _ if f.variant==super::family_variant::Variant::UniswapV1=>super::uniswap_v1::topics(),
-        _ if f.variant==super::family_variant::Variant::RubiconClassic=>super::rubicon::topics(),
-        _ if f.variant==super::family_variant::Variant::Carbon=>super::carbon_events::topics(),
-        _ if f.variant==super::family_variant::Variant::MintClub => vec![super::mint_club::IBond::Transfer::SIGNATURE_HASH],
+        _ if f.variant.umbrae() => super::umbrae::topics(f.variant),
+        _ if f.variant == super::family_variant::Variant::BalancerV1 => {
+            super::balancer_v1::topics()
+        }
+        _ if f.variant == super::family_variant::Variant::BancorLegacy => {
+            vec![super::bancor_legacy::ILegacy::Conversion::SIGNATURE_HASH]
+        }
+        _ if f.variant == super::family_variant::Variant::BancorV3 => {
+            vec![super::super::exec::bancor_v3_wallet::IBancorTrade::TokensTraded::SIGNATURE_HASH]
+        }
+        _ if f.variant == super::family_variant::Variant::UniswapV1 => super::uniswap_v1::topics(),
+        _ if f.variant == super::family_variant::Variant::RubiconClassic => {
+            super::rubicon::topics()
+        }
+        _ if f.variant == super::family_variant::Variant::Carbon => super::carbon_events::topics(),
+        _ if f.variant == super::family_variant::Variant::MintClub => {
+            vec![super::mint_club::IBond::Transfer::SIGNATURE_HASH]
+        }
         _ if f.variant == super::family_variant::Variant::SolidlyCl => {
             let mut events = events_v3::topics(f.proto);
             events.push(super::solidly_v3::ISolidlyV3::SetFee::SIGNATURE_HASH);
@@ -90,7 +100,9 @@ pub fn topics(f: &Family) -> Vec<B256> {
         Proto::LbV20 => events_lb20::topics(),
         // Решение 446: LB V2.2 — те же события и HooksParametersSet (events_lb22.rs).
         Proto::LbV22 => events_lb22::topics(),
-        Proto::Ekubo if f.variant==super::family_variant::Variant::EkuboV2 => vec![super::ekubo_v2::position_topic(), events_ekubo::SWAP_MARK],
+        Proto::Ekubo if f.variant == super::family_variant::Variant::EkuboV2 => {
+            vec![super::ekubo_v2::position_topic(), events_ekubo::SWAP_MARK]
+        }
         Proto::Ekubo => events_ekubo::topics(),
         // PancakeSwap / Lista StableSwap, Saddle, WooFi — решение 122 F, 3; Infinity Stable (события крючка) —
         // решение «122 (Infinity Stable)» (events_stable_u.rs).
@@ -117,14 +129,24 @@ pub fn liquidity_topics(f: &Family) -> Vec<B256> {
     use super::abi_v4::{IInfinityBin, IInfinityCl, IUniswapV4};
     use alloy::sol_types::SolEvent;
     match f.proto {
-        _ if f.variant.umbrae()=>super::umbrae::topics(f.variant),
-        _ if f.variant==super::family_variant::Variant::BalancerV1=>super::balancer_v1::topics(),
-        _ if f.variant==super::family_variant::Variant::BancorLegacy=>vec![super::bancor_legacy::ILegacy::Conversion::SIGNATURE_HASH],
-        _ if f.variant==super::family_variant::Variant::BancorV3=>vec![super::super::exec::bancor_v3_wallet::IBancorTrade::TokensTraded::SIGNATURE_HASH],
-        _ if f.variant==super::family_variant::Variant::UniswapV1=>super::uniswap_v1::topics(),
-        _ if f.variant==super::family_variant::Variant::RubiconClassic=>super::rubicon::topics(),
-        _ if f.variant==super::family_variant::Variant::Carbon => super::carbon_events::topics(),
-        _ if f.variant==super::family_variant::Variant::MintClub => vec![super::mint_club::IBond::Transfer::SIGNATURE_HASH],
+        _ if f.variant.umbrae() => super::umbrae::topics(f.variant),
+        _ if f.variant == super::family_variant::Variant::BalancerV1 => {
+            super::balancer_v1::topics()
+        }
+        _ if f.variant == super::family_variant::Variant::BancorLegacy => {
+            vec![super::bancor_legacy::ILegacy::Conversion::SIGNATURE_HASH]
+        }
+        _ if f.variant == super::family_variant::Variant::BancorV3 => {
+            vec![super::super::exec::bancor_v3_wallet::IBancorTrade::TokensTraded::SIGNATURE_HASH]
+        }
+        _ if f.variant == super::family_variant::Variant::UniswapV1 => super::uniswap_v1::topics(),
+        _ if f.variant == super::family_variant::Variant::RubiconClassic => {
+            super::rubicon::topics()
+        }
+        _ if f.variant == super::family_variant::Variant::Carbon => super::carbon_events::topics(),
+        _ if f.variant == super::family_variant::Variant::MintClub => {
+            vec![super::mint_club::IBond::Transfer::SIGNATURE_HASH]
+        }
         _ if super::ramses::handles(f) => super::ramses::liquidity_topics(f),
         Proto::V2 => vec![IV2Pair::Mint::SIGNATURE_HASH],
         Proto::PancakeV3 | Proto::UniswapV3 | Proto::Slipstream => {
@@ -158,7 +180,9 @@ pub fn liquidity_topics(f: &Family) -> Vec<B256> {
         Proto::ShellProteus => events_shell::liquidity_topics(),
         Proto::CamelotV2 => events_camelot::liquidity_topics(),
         Proto::LbV20 => events_lb20::liquidity_topics(),
-        Proto::Ekubo if f.variant==super::family_variant::Variant::EkuboV2 => vec![super::ekubo_v2::position_topic()],
+        Proto::Ekubo if f.variant == super::family_variant::Variant::EkuboV2 => {
+            vec![super::ekubo_v2::position_topic()]
+        }
         Proto::Ekubo => events_ekubo::liquidity_topics(),
         Proto::PancakeStable
         | Proto::ListaStable
@@ -178,46 +202,138 @@ pub fn apply(e: &mut Entry, log: &Log) -> Applied {
     use super::solidly_v3::ISolidlyV3::SetFee;
     use alloy::sol_types::SolEvent;
     let r = match e.family.proto {
-        _ if e.family.variant.umbrae() => {e.valid=false;Applied::Refresh("Обновлено состояние рынка Umbrae".into())}
-        _ if e.family.variant.launch() => {e.valid=false;Applied::Refresh("Изменились условия обмена launchpad или состояние внешних контрактов".into())}
-        _ if e.family.variant.deli() => {e.valid=false;Applied::Refresh("Изменили состояние Deli и внешних контрактов".into())}
-        _ if e.family.variant==super::family_variant::Variant::Bundles => {e.valid=false;Applied::Refresh("Изменились резервы Bundles Swap".into())}
-        _ if e.family.variant==super::family_variant::Variant::Antfarm => {e.valid=false;Applied::Refresh("Изменилось состояние пары Antfarm".into())}
-        _ if e.family.variant.euler()=>{e.valid=false;Applied::Refresh("Обновился EulerSwap или счёт кредитного оператора".into())}
-        _ if e.family.variant==super::family_variant::Variant::Stabull=>{e.valid=false;Applied::Refresh("Обновилось состояние Curve Stabull".into())}
-        _ if e.family.variant==super::family_variant::Variant::MaverickOne=>{e.valid=false;Applied::Refresh("Изменилось состояние Maverick V1".into())}
-        _ if e.family.variant==super::family_variant::Variant::Surge=>{e.valid=false;Applied::Refresh("Обновилось состояние Surge".into())}
-        _ if e.family.variant.caller_algebra()=>{e.valid=false;Applied::Refresh("Изменились рынок Algebra или его плагин".into())}
-        _ if e.family.variant.protected_router_wallet()=>{e.valid=false;Applied::Refresh("Изменились условия защищённого обмена".into())}
-        _ if e.family.variant==super::family_variant::Variant::IntegralSize=>{e.valid=false;Applied::Refresh("Изменилось состояние пары Integral SIZE".into())}
-        _ if e.family.variant==super::family_variant::Variant::Pendle=>{e.valid=false;Applied::Refresh("Изменилось состояние рынка Pendle".into())}
-        _ if e.family.variant.defiplaza()=>{e.valid=false;Applied::Refresh("Обновление кассы DefiPlaza".into())}
-        _ if e.family.variant==super::family_variant::Variant::Dagrow=>{ e.valid=false;Applied::Refresh("Обновилось состояние DAGrow SSP".into()) }
-        _ if e.family.variant.issuer_shares() => {e.valid=false;Applied::Refresh("Изменились курс или обязательства Brokerbot".into())}
-        _ if e.family.variant==super::family_variant::Variant::Temple => {e.valid=false;Applied::Refresh("Изменились резервы TempleDAO".into())}
-        _ if e.family.variant==super::family_variant::Variant::BalancerV1=>{e.valid=false;Applied::Refresh("Balancer V1: изменились условия обмена или токены пула".into())}
-        _ if e.family.variant==super::family_variant::Variant::BancorLegacy=>{e.valid=false;Applied::Refresh("Bancor 2.1: состояние конвертера изменилось".into())}
-        _ if e.family.variant==super::family_variant::Variant::BancorV3=>{
-            let crate::core::types::PoolState::BancorV3(s)=&e.pool.state else{e.valid=false;return Applied::Refresh("Bancor V3: нужно полное состояние".into());};
-            let relevant=log.topics().get(1..4).is_none_or(|t|s.markets.iter().flatten().any(|m|t[1..].contains(&m.token.into_word())));
-            if relevant {e.valid=false;Applied::Refresh("Bancor V3: изменились резервы рынка".into())}else{Applied::Ignored}
+        _ if e.family.variant.umbrae() => {
+            e.valid = false;
+            Applied::Refresh("Обновлено состояние рынка Umbrae".into())
         }
-        _ if e.family.variant==super::family_variant::Variant::UniswapV1=>{
-            e.valid=false;Applied::Refresh("Uniswap V1: изменились физические резервы биржи".into())
+        _ if e.family.variant.launch() => {
+            e.valid = false;
+            Applied::Refresh(
+                "Изменились условия обмена launchpad или состояние внешних контрактов".into(),
+            )
         }
-        _ if e.family.variant==super::family_variant::Variant::RubiconClassic => {
-            let pair=log.topics().get(2);
-            let a=e.pool.token0;let b=e.pool.token1;
-            if [alloy_primitives::keccak256([a.as_slice(),b.as_slice()].concat()),alloy_primitives::keccak256([b.as_slice(),a.as_slice()].concat())].iter().any(|key|Some(key)==pair){
-                e.valid=false;Applied::Refresh("Изменились заявки Rubicon Classic".into())
-            } else {Applied::Ignored}
+        _ if e.family.variant.deli() => {
+            e.valid = false;
+            Applied::Refresh("Изменили состояние Deli и внешних контрактов".into())
         }
-        _ if e.family.variant==super::family_variant::Variant::Carbon => {e.valid=false;Applied::Refresh("Заявки или плата Carbon изменились".into())}
+        _ if e.family.variant == super::family_variant::Variant::Bundles => {
+            e.valid = false;
+            Applied::Refresh("Изменились резервы Bundles Swap".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::Antfarm => {
+            e.valid = false;
+            Applied::Refresh("Изменилось состояние пары Antfarm".into())
+        }
+        _ if e.family.variant.euler() => {
+            e.valid = false;
+            Applied::Refresh("Обновился EulerSwap или счёт кредитного оператора".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::Stabull => {
+            e.valid = false;
+            Applied::Refresh("Обновилось состояние Curve Stabull".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::MaverickOne => {
+            e.valid = false;
+            Applied::Refresh("Изменилось состояние Maverick V1".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::Surge => {
+            e.valid = false;
+            Applied::Refresh("Обновилось состояние Surge".into())
+        }
+        _ if e.family.variant.caller_algebra() => {
+            e.valid = false;
+            Applied::Refresh("Изменились рынок Algebra или его плагин".into())
+        }
+        _ if e.family.variant.protected_router_wallet() => {
+            e.valid = false;
+            Applied::Refresh("Изменились условия защищённого обмена".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::IntegralSize => {
+            e.valid = false;
+            Applied::Refresh("Изменилось состояние пары Integral SIZE".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::Pendle => {
+            e.valid = false;
+            Applied::Refresh("Изменилось состояние рынка Pendle".into())
+        }
+        _ if e.family.variant.defiplaza() => {
+            e.valid = false;
+            Applied::Refresh("Обновление кассы DefiPlaza".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::Dagrow => {
+            e.valid = false;
+            Applied::Refresh("Обновилось состояние DAGrow SSP".into())
+        }
+        _ if e.family.variant.issuer_shares() => {
+            e.valid = false;
+            Applied::Refresh("Изменились курс или обязательства Brokerbot".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::Temple => {
+            e.valid = false;
+            Applied::Refresh("Изменились резервы TempleDAO".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::BalancerV1 => {
+            e.valid = false;
+            Applied::Refresh("Balancer V1: изменились условия обмена или токены пула".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::BancorLegacy => {
+            e.valid = false;
+            Applied::Refresh("Bancor 2.1: состояние конвертера изменилось".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::BancorV3 => {
+            let crate::core::types::PoolState::BancorV3(s) = &e.pool.state else {
+                e.valid = false;
+                return Applied::Refresh("Bancor V3: нужно полное состояние".into());
+            };
+            let relevant = log.topics().get(1..4).is_none_or(|t| {
+                s.markets
+                    .iter()
+                    .flatten()
+                    .any(|m| t[1..].contains(&m.token.into_word()))
+            });
+            if relevant {
+                e.valid = false;
+                Applied::Refresh("Bancor V3: изменились резервы рынка".into())
+            } else {
+                Applied::Ignored
+            }
+        }
+        _ if e.family.variant == super::family_variant::Variant::UniswapV1 => {
+            e.valid = false;
+            Applied::Refresh("Uniswap V1: изменились физические резервы биржи".into())
+        }
+        _ if e.family.variant == super::family_variant::Variant::RubiconClassic => {
+            let pair = log.topics().get(2);
+            let a = e.pool.token0;
+            let b = e.pool.token1;
+            if [
+                alloy_primitives::keccak256([a.as_slice(), b.as_slice()].concat()),
+                alloy_primitives::keccak256([b.as_slice(), a.as_slice()].concat()),
+            ]
+            .iter()
+            .any(|key| Some(key) == pair)
+            {
+                e.valid = false;
+                Applied::Refresh("Изменились заявки Rubicon Classic".into())
+            } else {
+                Applied::Ignored
+            }
+        }
+        _ if e.family.variant == super::family_variant::Variant::Carbon => {
+            e.valid = false;
+            Applied::Refresh("Заявки или плата Carbon изменились".into())
+        }
 
-        _ if e.family.variant==super::family_variant::Variant::MintClub => {
+        _ if e.family.variant == super::family_variant::Variant::MintClub => {
             match super::mint_club::IBond::Transfer::decode_log_data(&log.inner.data) {
                 Ok(t) if !t.from.is_zero() && !t.to.is_zero() => Applied::Ignored,
-                _ => {e.valid=false;Applied::Refresh("Выпуск или погашение Mint Club требует актуальной кривой и обеспечения".into())}
+                _ => {
+                    e.valid = false;
+                    Applied::Refresh(
+                        "Выпуск или погашение Mint Club требует актуальной кривой и обеспечения"
+                            .into(),
+                    )
+                }
             }
         }
         // Sync содержит только резервы. Setter платы может пройти в том же блоке без события.
@@ -273,11 +389,18 @@ pub fn apply(e: &mut Entry, log: &Log) -> Applied {
         Proto::CamelotV2 => events_camelot::apply(e, log),
         Proto::LbV20 => events_lb20::apply(e, log),
         Proto::LbV22 => events_lb22::apply(e, log),
-        Proto::Ekubo if e.family.variant==super::family_variant::Variant::EkuboV2 => {
-            if super::ekubo_route::singleton(log)==Some(e.pool.reference.clone()) &&
-                (log.topics().is_empty() || log.topic0()==Some(&super::ekubo_v2::position_topic())) {
-                Applied::Refresh("Ekubo V2: изменились цена или позиция; перечитать каноническое состояние".into())
-            } else { Applied::Ignored }
+        Proto::Ekubo if e.family.variant == super::family_variant::Variant::EkuboV2 => {
+            if super::ekubo_route::singleton(log) == Some(e.pool.reference.clone())
+                && (log.topics().is_empty()
+                    || log.topic0() == Some(&super::ekubo_v2::position_topic()))
+            {
+                Applied::Refresh(
+                    "Ekubo V2: изменились цена или позиция; перечитать каноническое состояние"
+                        .into(),
+                )
+            } else {
+                Applied::Ignored
+            }
         }
         Proto::Ekubo => events_ekubo::apply(e, log),
         Proto::PancakeStable

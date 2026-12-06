@@ -83,7 +83,6 @@ pub fn path_costs(
     gas_wei: U256,
     names: &Names<'_>,
 ) -> GatewayResult<Vec<Cost>> {
-
     let coin = names.coin.0;
     let mut out = Vec::new();
     for (i, h) in p.hops.iter().enumerate() {
@@ -95,7 +94,8 @@ pub fn path_costs(
                 return Ok(product / Decimal::ONE_HUNDRED);
             }
             let result = wide_percent(amount, rate);
-            static REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            static REPORTED: std::sync::atomic::AtomicBool =
+                std::sync::atomic::AtomicBool::new(false);
             if !REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
                 tracing::warn!(venue = %ctx.place.id, pool = ?h.entry.pool.reference,
                     block = h.entry.pool.block, step = step.index, from = %from, to = %to, ?side,
@@ -114,103 +114,287 @@ pub fn path_costs(
             names.gas,
             false,
         );
-        if let PoolState::YieldBasisLev(s)=&h.entry.pool.state{
-            let fee=s.output_fee(h.token_in,h.swapped.amount_in).and_then(|raw|num::to_decimal(raw,h.dec_out))
-                .ok_or_else(||ctx.err(ErrorCode::BadResponse,"YieldBasis: комиссия LEVAMM в валюте выплаты недоступна"))?;
-            add(&mut out,CostKind::PoolFee,fee,&to,true);
-        } else if let PoolState::BancorV3(s)=&h.entry.pool.state{
-            let (paid,got)=(h.swapped.amount_in,h.swapped.amount_out);
-            let by_input=|by|s.swap(h.token_in,by,if by{paid}else{got},false).filter(|f|f.spent==paid && f.received==got);
-            let fee=by_input(side==Side::Sell).or_else(||by_input(side==Side::Buy)).ok_or_else(||ctx.err(ErrorCode::BadResponse,"Bancor V3: размеры не соответствуют способу расчёта"))?;
-            for (asset,n) in fee.fees.into_iter().flatten().filter(|(_,n)|!n.is_zero()){
-                let (decimals,symbol)=if asset==s.bnt{(s.bnt_decimals,if h.token_out==s.bnt{to.as_str()}else{"BNT"})}else{(h.dec_out,to.as_str())};
-                let v=num::to_decimal(n,decimals).ok_or_else(||ctx.err(ErrorCode::BadResponse,"Bancor V3: комиссия вне диапазона"))?;
-                add(&mut out,CostKind::PoolFee,v,symbol,true);
+        if let PoolState::YieldBasisLev(s) = &h.entry.pool.state {
+            let fee = s
+                .output_fee(h.token_in, h.swapped.amount_in)
+                .and_then(|raw| num::to_decimal(raw, h.dec_out))
+                .ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        "YieldBasis: комиссия LEVAMM в валюте выплаты недоступна",
+                    )
+                })?;
+            add(&mut out, CostKind::PoolFee, fee, &to, true);
+        } else if let PoolState::BancorV3(s) = &h.entry.pool.state {
+            let (paid, got) = (h.swapped.amount_in, h.swapped.amount_out);
+            let by_input = |by| {
+                s.swap(h.token_in, by, if by { paid } else { got }, false)
+                    .filter(|f| f.spent == paid && f.received == got)
+            };
+            let fee = by_input(side == Side::Sell)
+                .or_else(|| by_input(side == Side::Buy))
+                .ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        "Bancor V3: размеры не соответствуют способу расчёта",
+                    )
+                })?;
+            for (asset, n) in fee.fees.into_iter().flatten().filter(|(_, n)| !n.is_zero()) {
+                let (decimals, symbol) = if asset == s.bnt {
+                    (
+                        s.bnt_decimals,
+                        if h.token_out == s.bnt {
+                            to.as_str()
+                        } else {
+                            "BNT"
+                        },
+                    )
+                } else {
+                    (h.dec_out, to.as_str())
+                };
+                let v = num::to_decimal(n, decimals).ok_or_else(|| {
+                    ctx.err(ErrorCode::BadResponse, "Bancor V3: комиссия вне диапазона")
+                })?;
+                add(&mut out, CostKind::PoolFee, v, symbol, true);
             }
-        } else if let PoolState::UniswapV1(s)=&h.entry.pool.state{
+        } else if let PoolState::UniswapV1(s) = &h.entry.pool.state {
             // A normal BUY is priced backwards; sequential graph fills may instead already carry an exact-input quote.
-            let inputs = (h.swapped.amount_in,h.swapped.amount_out);
-            let by_input = |exact_in| s.swap(h.token_in,exact_in,if exact_in {inputs.0}else{inputs.1})
-                .filter(|f|(f.spent,f.received)==inputs);
-            let f=by_input(side==Side::Sell).or_else(||by_input(side!=Side::Sell))
-                .ok_or_else(||ctx.err(ErrorCode::BadResponse,"Uniswap V1: размер или промежуточная выплата изменились"))?;
+            let inputs = (h.swapped.amount_in, h.swapped.amount_out);
+            let by_input = |exact_in| {
+                s.swap(
+                    h.token_in,
+                    exact_in,
+                    if exact_in { inputs.0 } else { inputs.1 },
+                )
+                .filter(|f| (f.spent, f.received) == inputs)
+            };
+            let f = by_input(side == Side::Sell)
+                .or_else(|| by_input(side != Side::Sell))
+                .ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        "Uniswap V1: размер или промежуточная выплата изменились",
+                    )
+                })?;
             let fee = crate::core::types::uniswap_v1::UniswapV1State::fee_percent();
-            add(&mut out,CostKind::PoolFee,pct(CostKind::PoolFee, h.pool_in,fee)?,&from,true);
-            if s.dual(){
-                let eth=num::to_decimal(f.eth,num::BNB_DECIMALS).ok_or_else(||ctx.err(ErrorCode::BadResponse,"Uniswap V1: промежуточный ETH вне пределов"))?;
-                add(&mut out,CostKind::PoolFee,pct(CostKind::PoolFee, eth,fee)?,names.gas,true);
+            add(
+                &mut out,
+                CostKind::PoolFee,
+                pct(CostKind::PoolFee, h.pool_in, fee)?,
+                &from,
+                true,
+            );
+            if s.dual() {
+                let eth = num::to_decimal(f.eth, num::BNB_DECIMALS).ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        "Uniswap V1: промежуточный ETH вне пределов",
+                    )
+                })?;
+                add(
+                    &mut out,
+                    CostKind::PoolFee,
+                    pct(CostKind::PoolFee, eth, fee)?,
+                    names.gas,
+                    true,
+                );
             }
-        } else if let PoolState::Rubicon(book)=&h.entry.pool.state {
-            let exact_in=side==Side::Sell;
-            let p=book.plan(h.token_in,exact_in,if exact_in{h.swapped.amount_in}else{h.swapped.amount_out}).filter(|p|p.spent==h.swapped.amount_in && p.received==h.swapped.amount_out)
-                .ok_or_else(||ctx.err(ErrorCode::BadResponse,"Rubicon Classic: нет подтверждения комиссии выбранных заявок"))?;
-            let fee=num::to_decimal(p.fees,h.dec_in).ok_or_else(||ctx.err(ErrorCode::BadResponse,"Rubicon Classic: переполнение комиссии"))?;
-            add(&mut out,CostKind::PoolFee,fee,&from,true);
-        } else if let PoolState::Carbon(state)=&h.entry.pool.state {
-            let target=side==Side::Buy;
-            let size=if target {h.swapped.amount_out} else {h.swapped.amount_in};
-            let (decimals,symbol)=if target {(h.dec_in,&from)}else{(h.dec_out,&to)};
-            let fee=u128::try_from(size).ok().and_then(|n|super::super::math::carbon_match::plan(state,h.token_in,target,n))
-                .and_then(|p|num::to_decimal(U256::from(p.fee),decimals))
-                .ok_or_else(||ctx.err(ErrorCode::BadResponse,"Carbon: не подтверждена общая комиссия по заявкам"))?;
-            add(&mut out,CostKind::PoolFee,fee,symbol,true);
+        } else if let PoolState::Rubicon(book) = &h.entry.pool.state {
+            let exact_in = side == Side::Sell;
+            let p = book
+                .plan(
+                    h.token_in,
+                    exact_in,
+                    if exact_in {
+                        h.swapped.amount_in
+                    } else {
+                        h.swapped.amount_out
+                    },
+                )
+                .filter(|p| p.spent == h.swapped.amount_in && p.received == h.swapped.amount_out)
+                .ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        "Rubicon Classic: нет подтверждения комиссии выбранных заявок",
+                    )
+                })?;
+            let fee = num::to_decimal(p.fees, h.dec_in).ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::BadResponse,
+                    "Rubicon Classic: переполнение комиссии",
+                )
+            })?;
+            add(&mut out, CostKind::PoolFee, fee, &from, true);
+        } else if let PoolState::Carbon(state) = &h.entry.pool.state {
+            let target = side == Side::Buy;
+            let size = if target {
+                h.swapped.amount_out
+            } else {
+                h.swapped.amount_in
+            };
+            let (decimals, symbol) = if target {
+                (h.dec_in, &from)
+            } else {
+                (h.dec_out, &to)
+            };
+            let fee = u128::try_from(size)
+                .ok()
+                .and_then(|n| super::super::math::carbon_match::plan(state, h.token_in, target, n))
+                .and_then(|p| num::to_decimal(U256::from(p.fee), decimals))
+                .ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        "Carbon: не подтверждена общая комиссия по заявкам",
+                    )
+                })?;
+            add(&mut out, CostKind::PoolFee, fee, symbol, true);
         } else if let PoolState::UmbraeDamm(state) = &h.entry.pool.state {
-            let f = super::super::math::umbrae_damm::fill(state, h.token_in, true, h.swapped.amount_in)
-                .ok_or_else(||ctx.err(ErrorCode::BadResponse,"Umbrae DAMM: не подтверждена комиссия обмена"))?;
-            let (decimals,symbol) = if h.token_in == state.tokens[state.fee_side] {(h.dec_in,&from)} else {(h.dec_out,&to)};
-            let fee = num::to_decimal(f.fee,decimals).ok_or_else(||ctx.err(ErrorCode::BadResponse,"Umbrae DAMM: комиссия не представима"))?;
-            add(&mut out,CostKind::PoolFee,fee,symbol,true);
-        } else if let PoolState::MintClub(state)=&h.entry.pool.state {
-            let mint=h.token_in==state.reserve;
-            let n=if mint {h.swapped.amount_out} else {h.swapped.amount_in};
-            let (decimals,symbol)=if mint {(h.dec_in,&from)}else{(h.dec_out,&to)};
-            let fee=super::super::math::mint_club::fill(state,h.token_in,!mint,n)
-                .and_then(|f|num::to_decimal(f.royalty,decimals))
-                .ok_or_else(||ctx.err(ErrorCode::BadResponse,"Mint Club: не подтверждена комиссия в резервном активе"))?;
-            add(&mut out,CostKind::PoolFee,fee,symbol,true);
-        } else if let PoolState::Virtuals(state)=&h.entry.pool.state {
-            let (raw,asset)=super::super::math::virtuals::charge(state,h.token_in,&h.swapped)
-                .ok_or_else(||ctx.err(ErrorCode::BadResponse,"Virtuals: не удалось проверить налог на VIRTUAL"))?;
-            let (decimals,symbol)=if h.token_in==asset{(h.dec_in,&from)}else{(h.dec_out,&to)};
-            let value=num::to_decimal(raw,decimals).ok_or_else(||ctx.err(ErrorCode::BadResponse,"Virtuals: налог не помещается в Decimal"))?;
-            add(&mut out,CostKind::PoolFee,value,symbol,true);
+            let f =
+                super::super::math::umbrae_damm::fill(state, h.token_in, true, h.swapped.amount_in)
+                    .ok_or_else(|| {
+                        ctx.err(
+                            ErrorCode::BadResponse,
+                            "Umbrae DAMM: не подтверждена комиссия обмена",
+                        )
+                    })?;
+            let (decimals, symbol) = if h.token_in == state.tokens[state.fee_side] {
+                (h.dec_in, &from)
+            } else {
+                (h.dec_out, &to)
+            };
+            let fee = num::to_decimal(f.fee, decimals).ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::BadResponse,
+                    "Umbrae DAMM: комиссия не представима",
+                )
+            })?;
+            add(&mut out, CostKind::PoolFee, fee, symbol, true);
+        } else if let PoolState::MintClub(state) = &h.entry.pool.state {
+            let mint = h.token_in == state.reserve;
+            let n = if mint {
+                h.swapped.amount_out
+            } else {
+                h.swapped.amount_in
+            };
+            let (decimals, symbol) = if mint {
+                (h.dec_in, &from)
+            } else {
+                (h.dec_out, &to)
+            };
+            let fee = super::super::math::mint_club::fill(state, h.token_in, !mint, n)
+                .and_then(|f| num::to_decimal(f.royalty, decimals))
+                .ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        "Mint Club: не подтверждена комиссия в резервном активе",
+                    )
+                })?;
+            add(&mut out, CostKind::PoolFee, fee, symbol, true);
+        } else if let PoolState::Virtuals(state) = &h.entry.pool.state {
+            let (raw, asset) = super::super::math::virtuals::charge(state, h.token_in, &h.swapped)
+                .ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        "Virtuals: не удалось проверить налог на VIRTUAL",
+                    )
+                })?;
+            let (decimals, symbol) = if h.token_in == asset {
+                (h.dec_in, &from)
+            } else {
+                (h.dec_out, &to)
+            };
+            let value = num::to_decimal(raw, decimals).ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::BadResponse,
+                    "Virtuals: налог не помещается в Decimal",
+                )
+            })?;
+            add(&mut out, CostKind::PoolFee, value, symbol, true);
         } else if let PoolState::EtherVista(state) = &h.entry.pool.state {
-            let fee = if h.token_in == state.wrapped { state.buy_fee } else { state.sell_fee };
-            let amount = num::to_decimal(fee, num::BNB_DECIMALS)
-                .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "EtherVista: плата в ETH не помещается в Decimal"))?;
+            let fee = if h.token_in == state.wrapped {
+                state.buy_fee
+            } else {
+                state.sell_fee
+            };
+            let amount = num::to_decimal(fee, num::BNB_DECIMALS).ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::BadResponse,
+                    "EtherVista: плата в ETH не помещается в Decimal",
+                )
+            })?;
             add(&mut out, CostKind::PoolFee, amount, names.gas, true);
-        } else if let PoolState::Memebox(state)=&h.entry.pool.state {
-            let fee=super::super::math::memebox::charged(state,h.token_in==h.entry.pool.token0,h.swapped.amount_in)
-                .and_then(|raw|num::to_decimal(raw,h.dec_in))
-                .ok_or_else(||ctx.err(ErrorCode::BadResponse,"Memebox: не подтверждена комиссия собственного входа"))?;
-            add(&mut out,CostKind::PoolFee,fee,&from,true);
+        } else if let PoolState::Memebox(state) = &h.entry.pool.state {
+            let fee = super::super::math::memebox::charged(
+                state,
+                h.token_in == h.entry.pool.token0,
+                h.swapped.amount_in,
+            )
+            .and_then(|raw| num::to_decimal(raw, h.dec_in))
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::BadResponse,
+                    "Memebox: не подтверждена комиссия собственного входа",
+                )
+            })?;
+            add(&mut out, CostKind::PoolFee, fee, &from, true);
         } else {
             add(
                 &mut out,
                 CostKind::PoolFee,
-                pct(CostKind::PoolFee, h.pool_in, fee_for_input(ctx, &h.entry, h.token_in, h.swapped.amount_in)?)?,
+                pct(
+                    CostKind::PoolFee,
+                    h.pool_in,
+                    fee_for_input(ctx, &h.entry, h.token_in, h.swapped.amount_in)?,
+                )?,
                 &from,
                 true,
             );
         }
         if let PoolState::CandySwap(state) = &h.entry.pool.state {
-            let fee=super::super::math::v2::fee_ratio(super::pool_quote::v2_fee_pct(ctx,&h.entry)?)
-                .ok_or_else(||ctx.err(ErrorCode::BadResponse,"CandySwap: неверная комиссия пары"))?;
-            let (_,next)=super::super::math::candy::funded(state,h.token_in==h.entry.pool.token0,fee,true,h.swapped.amount_in)
-                .ok_or_else(||ctx.err(ErrorCode::NoRoute,"CandySwap: не восстановлен выход до удержания"))?;
-            let output=usize::from(h.token_in==h.entry.pool.token0);
-            let gross=state.balances[output]-next.balances[output];
-            let cut=gross-super::super::math::candy::net(gross,state.payout_bps)
-                .ok_or_else(||ctx.err(ErrorCode::BadResponse,"CandySwap: удержание не представимо"))?;
-            let cost=num::to_decimal(cut,h.dec_out)
-                .ok_or_else(||ctx.err(ErrorCode::BadResponse,"CandySwap: сумма комиссии не представима"))?;
-            add(&mut out,CostKind::PoolFee,cost,&to,true);
+            let fee =
+                super::super::math::v2::fee_ratio(super::pool_quote::v2_fee_pct(ctx, &h.entry)?)
+                    .ok_or_else(|| {
+                        ctx.err(ErrorCode::BadResponse, "CandySwap: неверная комиссия пары")
+                    })?;
+            let (_, next) = super::super::math::candy::funded(
+                state,
+                h.token_in == h.entry.pool.token0,
+                fee,
+                true,
+                h.swapped.amount_in,
+            )
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "CandySwap: не восстановлен выход до удержания",
+                )
+            })?;
+            let output = usize::from(h.token_in == h.entry.pool.token0);
+            let gross = state.balances[output] - next.balances[output];
+            let cut = gross
+                - super::super::math::candy::net(gross, state.payout_bps).ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        "CandySwap: удержание не представимо",
+                    )
+                })?;
+            let cost = num::to_decimal(cut, h.dec_out).ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::BadResponse,
+                    "CandySwap: сумма комиссии не представима",
+                )
+            })?;
+            add(&mut out, CostKind::PoolFee, cost, &to, true);
         }
         if side == Side::Buy && h.token_out == coin {
             add(
                 &mut out,
                 CostKind::BuyTax,
-                pct(CostKind::BuyTax, p.coins, step_pct(&h.entry, &h.usable, coin, side, t))?,
+                pct(
+                    CostKind::BuyTax,
+                    p.coins,
+                    step_pct(&h.entry, &h.usable, coin, side, t),
+                )?,
                 &from_coin(names),
                 true,
             );
@@ -219,7 +403,11 @@ pub fn path_costs(
             add(
                 &mut out,
                 CostKind::SellTax,
-                pct(CostKind::SellTax, p.coins, step_pct(&h.entry, &h.usable, coin, side, t))?,
+                pct(
+                    CostKind::SellTax,
+                    p.coins,
+                    step_pct(&h.entry, &h.usable, coin, side, t),
+                )?,
                 &from_coin(names),
                 true,
             );
@@ -240,7 +428,8 @@ pub fn path_costs(
 /// По достижении границы Decimal округляем один раз к ближайшему, середину — к чётному.
 #[cold]
 fn wide_percent(amount: Decimal, rate: Decimal) -> Option<Decimal> {
-    let product = U256::from(rate.mantissa().unsigned_abs()) * U256::from(amount.mantissa().unsigned_abs());
+    let product =
+        U256::from(rate.mantissa().unsigned_abs()) * U256::from(amount.mantissa().unsigned_abs());
     let scale = rate.scale() + amount.scale() + 2;
     let ten = super::super::math::ten::checked;
     let max = U256::from(Decimal::MAX.mantissa().unsigned_abs());
@@ -259,7 +448,11 @@ fn wide_percent(amount: Decimal, rate: Decimal) -> Option<Decimal> {
         if n <= max {
             let signed = n.to::<u128>() as i128;
             let negative = amount.is_sign_negative() != rate.is_sign_negative();
-            return Decimal::try_from_i128_with_scale(if negative { -signed } else { signed }, output_scale).ok();
+            return Decimal::try_from_i128_with_scale(
+                if negative { -signed } else { signed },
+                output_scale,
+            )
+            .ok();
         }
     }
     None
@@ -286,7 +479,9 @@ pub fn fee_for_input(
     token_in: Address,
     input: U256,
 ) -> GatewayResult<Decimal> {
-    if let Some(fee)=super::market_fees::by_volume(ctx,e,token_in,input){return fee;}
+    if let Some(fee) = super::market_fees::by_volume(ctx, e, token_in, input) {
+        return fee;
+    }
     if let PoolState::DeltaSwap {
         reserve0,
         reserve1,
@@ -310,7 +505,9 @@ pub fn fee_for_input(
 }
 
 pub fn fee_pct(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<Decimal> {
-    if let Some(fee)=super::market_fees::rate(ctx,e){return fee;}
+    if let Some(fee) = super::market_fees::rate(ctx, e) {
+        return fee;
+    }
     let pips = |p: u32| Decimal::from(p) / Decimal::from(10_000u32);
     let zero_for_one = token_in == e.pool.token0;
     match (&e.pool.state, e.pool.kind) {

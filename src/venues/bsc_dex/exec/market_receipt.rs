@@ -13,38 +13,38 @@ pub(super) fn capture(c: &mut SwapCtx, p: &Plan, wallet: Address) {
     c.ekubo = p.ekubo_proof();
     match p.direct_market() {
         Some(DirectCall::SolidlyRouter(a)) => c.solidly_router = Some(Box::new((*a).clone())),
-        Some(DirectCall::Ranges(a))=>c.ranges=Some(Box::new((*a).clone())),
+        Some(DirectCall::Ranges(a)) => c.ranges = Some(Box::new((*a).clone())),
         Some(DirectCall::RegisteredV3(a)) => c.registered_v3 = Some(Box::new((*a).clone())),
         Some(DirectCall::AntfarmOutput(a)) => c.antfarm_output = Some(Box::new((*a).clone())),
         Some(DirectCall::Antfarm(a)) => c.antfarm = Some(Box::new((*a).clone())),
-        Some(DirectCall::FluxEth(t))=>c.flux_eth=Some(Box::new((*t).clone())),
+        Some(DirectCall::FluxEth(t)) => c.flux_eth = Some(Box::new((*t).clone())),
         Some(DirectCall::O1(t)) => c.o1 = Some(Box::new((*t).clone())),
-        Some(DirectCall::Bundles(t))=>c.bundles=Some(Box::new((*t).clone())),
-        Some(DirectCall::Aktionariat(p))=>c.aktionariat=Some(Box::new((*p).clone())),
-        Some(DirectCall::BancorLegacy(t))=>c.bancor_legacy=Some(Box::new((*t).clone())),
-        Some(DirectCall::FluidDexLite(t))=>c.fluid_lite=Some(Box::new((*t).clone())),
-        Some(DirectCall::Ambient(t))=>c.ambient=Some(Box::new((*t).clone())),
-        Some(DirectCall::Llamma(t))=>c.llamma=Some(Box::new((*t).clone())),
-        Some(DirectCall::Motoswap(t))=>c.motoswap=Some(Box::new((*t).clone())),
-        Some(DirectCall::Mooniswap(t))=>c.mooniswap=Some(Box::new((*t).clone())),
-        Some(DirectCall::DefiPlaza(t))=>c.defiplaza=Some(Box::new((*t).clone())),
-        Some(DirectCall::YieldBasis(t))=>c.yield_basis=Some(Box::new((*t).clone())),
-        Some(DirectCall::BalancerV1(t))=>c.balancer_v1=Some(Box::new((*t).clone())),
-        Some(DirectCall::BancorV3(t))=>c.bancor_v3=Some(Box::new((*t).clone())),
-        Some(DirectCall::UniswapV1(t))=>c.uniswap_v1=Some(Box::new((*t).clone())),
-        Some(DirectCall::Rubicon(t))=>c.rubicon=Some(Box::new((*t).clone())),
-        Some(DirectCall::NativeFlat(t))=>c.native_flat=Some(Box::new((*t).clone())),
-        Some(DirectCall::Prop(t))=>c.prop=Some(Box::new((*t).clone())),
-        Some(DirectCall::Shiba(t))=>c.shiba=Some(Box::new((*t).clone())),
-        Some(DirectCall::Ammalgam(t))=>c.ammalgam=Some(Box::new((*t).clone())),
-        Some(DirectCall::Empire(t))=>c.empire=Some(Box::new((*t).clone())),
-        Some(DirectCall::Aqua(t))=>c.aqua=Some(Box::new((*t).clone())),
-        Some(DirectCall::BaseStonk(t))=>c.basestonk=Some(Box::new((*t).clone())),
-        Some(DirectCall::Angstrom(t))=>c.angstrom=Some(Box::new((*t).clone())),
-        Some(DirectCall::Stabull(t))=>c.stabull=Some(Box::new((*t).clone())),
-        Some(DirectCall::Integral(t))=>c.integral=Some(Box::new((*t).clone())),
-        Some(DirectCall::Dagrow(t)) => c.dagrow=Some(Box::new((*t).clone())),
-        Some(DirectCall::SafeSwap(t)) => c.safeswap=Some(Box::new((*t).clone())),
+        Some(DirectCall::Bundles(t)) => c.bundles = Some(Box::new((*t).clone())),
+        Some(DirectCall::Aktionariat(p)) => c.aktionariat = Some(Box::new((*p).clone())),
+        Some(DirectCall::BancorLegacy(t)) => c.bancor_legacy = Some(Box::new((*t).clone())),
+        Some(DirectCall::FluidDexLite(t)) => c.fluid_lite = Some(Box::new((*t).clone())),
+        Some(DirectCall::Ambient(t)) => c.ambient = Some(Box::new((*t).clone())),
+        Some(DirectCall::Llamma(t)) => c.llamma = Some(Box::new((*t).clone())),
+        Some(DirectCall::Motoswap(t)) => c.motoswap = Some(Box::new((*t).clone())),
+        Some(DirectCall::Mooniswap(t)) => c.mooniswap = Some(Box::new((*t).clone())),
+        Some(DirectCall::DefiPlaza(t)) => c.defiplaza = Some(Box::new((*t).clone())),
+        Some(DirectCall::YieldBasis(t)) => c.yield_basis = Some(Box::new((*t).clone())),
+        Some(DirectCall::BalancerV1(t)) => c.balancer_v1 = Some(Box::new((*t).clone())),
+        Some(DirectCall::BancorV3(t)) => c.bancor_v3 = Some(Box::new((*t).clone())),
+        Some(DirectCall::UniswapV1(t)) => c.uniswap_v1 = Some(Box::new((*t).clone())),
+        Some(DirectCall::Rubicon(t)) => c.rubicon = Some(Box::new((*t).clone())),
+        Some(DirectCall::NativeFlat(t)) => c.native_flat = Some(Box::new((*t).clone())),
+        Some(DirectCall::Prop(t)) => c.prop = Some(Box::new((*t).clone())),
+        Some(DirectCall::Shiba(t)) => c.shiba = Some(Box::new((*t).clone())),
+        Some(DirectCall::Ammalgam(t)) => c.ammalgam = Some(Box::new((*t).clone())),
+        Some(DirectCall::Empire(t)) => c.empire = Some(Box::new((*t).clone())),
+        Some(DirectCall::Aqua(t)) => c.aqua = Some(Box::new((*t).clone())),
+        Some(DirectCall::BaseStonk(t)) => c.basestonk = Some(Box::new((*t).clone())),
+        Some(DirectCall::Angstrom(t)) => c.angstrom = Some(Box::new((*t).clone())),
+        Some(DirectCall::Stabull(t)) => c.stabull = Some(Box::new((*t).clone())),
+        Some(DirectCall::Integral(t)) => c.integral = Some(Box::new((*t).clone())),
+        Some(DirectCall::Dagrow(t)) => c.dagrow = Some(Box::new((*t).clone())),
+        Some(DirectCall::SafeSwap(t)) => c.safeswap = Some(Box::new((*t).clone())),
         Some(DirectCall::Pendle(t)) => c.pendle = Some(Box::new((*t).clone())),
         Some(DirectCall::Temple(t)) => c.temple = Some(Box::new((*t).clone())),
         Some(DirectCall::Carbon(a)) => {
@@ -63,14 +63,25 @@ pub(super) fn capture(c: &mut SwapCtx, p: &Plan, wallet: Address) {
         _ => {}
     }
 }
-pub(in crate::venues::bsc_dex) async fn check_module_cancel(ctx: &Ctx, c: &SwapCtx, d: &super::txs::Done) -> GatewayResult<()> {
+pub(in crate::venues::bsc_dex) async fn check_module_cancel(
+    ctx: &Ctx,
+    c: &SwapCtx,
+    d: &super::txs::Done,
+) -> GatewayResult<()> {
     let (Some(cancel), Some(order)) = (d.chain.cancel_hash, c.module_order()) else {
         return Ok(());
     };
-    let receipt = super::super::send::receipt::read(ctx, cancel).await?.ok_or_else(|| {
-        ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown, "Нет квитанции отмены исходного поручения модуля")
-    })?;
-    order.cancelled(ctx, d.chain.hash, cancel, d.chain.nonce, &receipt).await
+    let receipt = super::super::send::receipt::read(ctx, cancel)
+        .await?
+        .ok_or_else(|| {
+            ctx.err(
+                crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                "Нет квитанции отмены исходного поручения модуля",
+            )
+        })?;
+    order
+        .cancelled(ctx, d.chain.hash, cancel, d.chain.nonce, &receipt)
+        .await
 }
 
 #[derive(Clone, Copy)]
@@ -186,128 +197,345 @@ pub(in crate::venues::bsc_dex) async fn included(
     nonce: Option<u64>,
     receipt: &Receipt,
 ) -> GatewayResult<()> {
-    if let Some(p)=c.aktionariat.as_deref() {
-        let bad=||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Aktionariat: нет исходного хеша или nonce");
-        let nonce=nonce.or_else(||c.chain.as_ref().map(|v|v.nonce)).ok_or_else(bad)?;
-        if c.chain.as_ref().is_some_and(|v|(v.hash,v.nonce)!=(hash,nonce)){return Err(bad());}
-        return p.included(ctx,hash,nonce,receipt).await;
+    if let Some(p) = c.aktionariat.as_deref() {
+        let bad = || {
+            ctx.err(
+                crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                "Aktionariat: нет исходного хеша или nonce",
+            )
+        };
+        let nonce = nonce
+            .or_else(|| c.chain.as_ref().map(|v| v.nonce))
+            .ok_or_else(bad)?;
+        if c.chain
+            .as_ref()
+            .is_some_and(|v| (v.hash, v.nonce) != (hash, nonce))
+        {
+            return Err(bad());
+        }
+        return p.included(ctx, hash, nonce, receipt).await;
     }
-    if let Some(p)=c.shiba.as_deref_mut() {
-        let bad=||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"ShibaSwap: нет исходного хеша или nonce");
-        let nonce=nonce.or_else(||c.chain.as_ref().map(|v|v.nonce)).ok_or_else(bad)?;
-        if c.chain.as_ref().is_some_and(|v|(v.hash,v.nonce)!=(hash,nonce)){return Err(bad());}
-        return p.included(ctx,hash,nonce,receipt).await;
+    if let Some(p) = c.shiba.as_deref_mut() {
+        let bad = || {
+            ctx.err(
+                crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                "ShibaSwap: нет исходного хеша или nonce",
+            )
+        };
+        let nonce = nonce
+            .or_else(|| c.chain.as_ref().map(|v| v.nonce))
+            .ok_or_else(bad)?;
+        if c.chain
+            .as_ref()
+            .is_some_and(|v| (v.hash, v.nonce) != (hash, nonce))
+        {
+            return Err(bad());
+        }
+        return p.included(ctx, hash, nonce, receipt).await;
     }
-    if let Some(p)=c.empire.as_deref().or(c.ammalgam.as_deref()) {
-        let bad=||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Модуль пула: нет исходного хеша или nonce");
-        let nonce=nonce.or_else(||c.chain.as_ref().map(|v|v.nonce)).ok_or_else(bad)?;
-        if c.chain.as_ref().is_some_and(|v|(v.hash,v.nonce)!=(hash,nonce)) {return Err(bad());}
-        return p.signed().included(ctx,hash,nonce,receipt).await;
+    if let Some(p) = c.empire.as_deref().or(c.ammalgam.as_deref()) {
+        let bad = || {
+            ctx.err(
+                crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                "Модуль пула: нет исходного хеша или nonce",
+            )
+        };
+        let nonce = nonce
+            .or_else(|| c.chain.as_ref().map(|v| v.nonce))
+            .ok_or_else(bad)?;
+        if c.chain
+            .as_ref()
+            .is_some_and(|v| (v.hash, v.nonce) != (hash, nonce))
+        {
+            return Err(bad());
+        }
+        return p.signed().included(ctx, hash, nonce, receipt).await;
     }
-    if let Some(p)=c.aqua.as_deref() {
-        let bad=||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Aqua: исходная транзакция или блок выплаты не подтверждены");
-        let nonce=nonce.or_else(||c.chain.as_ref().map(|prior|prior.nonce)).ok_or_else(bad)?;
-        if c.chain.as_ref().is_some_and(|prior| (prior.hash,prior.nonce)!=(hash,nonce)){return Err(bad());}
-        return p.signed().included(ctx,hash,nonce,receipt).await;
+    if let Some(p) = c.aqua.as_deref() {
+        let bad = || {
+            ctx.err(
+                crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                "Aqua: исходная транзакция или блок выплаты не подтверждены",
+            )
+        };
+        let nonce = nonce
+            .or_else(|| c.chain.as_ref().map(|prior| prior.nonce))
+            .ok_or_else(bad)?;
+        if c.chain
+            .as_ref()
+            .is_some_and(|prior| (prior.hash, prior.nonce) != (hash, nonce))
+        {
+            return Err(bad());
+        }
+        return p.signed().included(ctx, hash, nonce, receipt).await;
     }
-    if let Some(p)=c.basestonk.as_deref() {
-        let bad=||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"BaseStonk: нет исходного поручения или nonce");
-        let nonce=nonce.or_else(||c.chain.as_ref().map(|v|v.nonce)).ok_or_else(bad)?;
-        if c.chain.as_ref().is_some_and(|v|(v.hash,v.nonce)!=(hash,nonce)){return Err(bad());}
-        return p.signed().included(ctx,hash,nonce,receipt).await;
+    if let Some(p) = c.basestonk.as_deref() {
+        let bad = || {
+            ctx.err(
+                crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                "BaseStonk: нет исходного поручения или nonce",
+            )
+        };
+        let nonce = nonce
+            .or_else(|| c.chain.as_ref().map(|v| v.nonce))
+            .ok_or_else(bad)?;
+        if c.chain
+            .as_ref()
+            .is_some_and(|v| (v.hash, v.nonce) != (hash, nonce))
+        {
+            return Err(bad());
+        }
+        return p.signed().included(ctx, hash, nonce, receipt).await;
     }
-    if let Some(p)=c.angstrom.as_deref() {
-        let bad=||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Angstrom: исходная транзакция или блок выплаты не подтверждены");
-        let nonce=nonce.or_else(||c.chain.as_ref().map(|prior|prior.nonce)).ok_or_else(bad)?;
-        if c.chain.as_ref().is_some_and(|prior| (prior.hash,prior.nonce)!=(hash,nonce)) || (receipt.status.to::<u64>()==1 && receipt.block_number.to::<u64>()!=p.terms.height){return Err(bad());}
-        return p.signed().included(ctx,hash,nonce,receipt).await;
+    if let Some(p) = c.angstrom.as_deref() {
+        let bad = || {
+            ctx.err(
+                crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                "Angstrom: исходная транзакция или блок выплаты не подтверждены",
+            )
+        };
+        let nonce = nonce
+            .or_else(|| c.chain.as_ref().map(|prior| prior.nonce))
+            .ok_or_else(bad)?;
+        if c.chain
+            .as_ref()
+            .is_some_and(|prior| (prior.hash, prior.nonce) != (hash, nonce))
+            || (receipt.status.to::<u64>() == 1
+                && receipt.block_number.to::<u64>() != p.terms.height)
+        {
+            return Err(bad());
+        }
+        return p.signed().included(ctx, hash, nonce, receipt).await;
     }
     if let Some(p) = c.registered_v3.as_deref().filter(|p| p.market.maverick) {
-        let fail = || ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Maverick V2: нет подтверждения исходной сети, хеша или nonce");
-        let (signed, nonce)=super::maverick_two_wire::origin(p,c.chain.as_ref().map(|v|(v.hash,v.nonce)),hash,nonce).ok_or_else(fail)?;
-        return signed.included(ctx,hash,nonce,receipt).await;
+        let fail = || {
+            ctx.err(
+                crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                "Maverick V2: нет подтверждения исходной сети, хеша или nonce",
+            )
+        };
+        let (signed, nonce) = super::maverick_two_wire::origin(
+            p,
+            c.chain.as_ref().map(|v| (v.hash, v.nonce)),
+            hash,
+            nonce,
+        )
+        .ok_or_else(fail)?;
+        return signed.included(ctx, hash, nonce, receipt).await;
     }
-    if let Some(p)=&c.rfq{
-        let chain=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного хеша или nonce Hashflow"))?;
-        if chain.hash!=hash{return Err(ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Хеш Hashflow не совпал с исходным поручением"));}
-        p.included(ctx,hash,chain.nonce,receipt).await?;
+    if let Some(p) = &c.rfq {
+        let chain = c.chain.as_ref().ok_or_else(|| {
+            ctx.err(
+                crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                "Нет исходного хеша или nonce Hashflow",
+            )
+        })?;
+        if chain.hash != hash {
+            return Err(ctx.err(
+                crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                "Хеш Hashflow не совпал с исходным поручением",
+            ));
+        }
+        p.included(ctx, hash, chain.nonce, receipt).await?;
     }
-    if let Some(g)=&c.gladius{
-        let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce Gladius"))?.nonce;
-        g.included(ctx,hash,nonce,receipt).await?;
+    if let Some(g) = &c.gladius {
+        let nonce = c
+            .chain
+            .as_ref()
+            .ok_or_else(|| {
+                ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Нет исходного nonce Gladius",
+                )
+            })?
+            .nonce;
+        g.included(ctx, hash, nonce, receipt).await?;
     }
-    if let Some(g)=&c.zeroex {
-        let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce 0x"))?.nonce;
-        g.included(ctx,hash,nonce,receipt).await?;
+    if let Some(g) = &c.zeroex {
+        let nonce = c
+            .chain
+            .as_ref()
+            .ok_or_else(|| {
+                ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Нет исходного nonce 0x",
+                )
+            })?
+            .nonce;
+        g.included(ctx, hash, nonce, receipt).await?;
     }
-    if let Some(g)=&c.textile{
-        let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce Textile"))?.nonce;
-        g.included(ctx,hash,nonce,receipt).await?;
+    if let Some(g) = &c.textile {
+        let nonce = c
+            .chain
+            .as_ref()
+            .ok_or_else(|| {
+                ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Нет исходного nonce Textile",
+                )
+            })?
+            .nonce;
+        g.included(ctx, hash, nonce, receipt).await?;
     }
-    if let Some(g)=&c.dexalot{
-        let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce Dexalot"))?.nonce;
-        g.included(ctx,hash,nonce,receipt).await?;
+    if let Some(g) = &c.dexalot {
+        let nonce = c
+            .chain
+            .as_ref()
+            .ok_or_else(|| {
+                ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Нет исходного nonce Dexalot",
+                )
+            })?
+            .nonce;
+        g.included(ctx, hash, nonce, receipt).await?;
     }
-    if let Some(g)=&c.tokenlon{
-        let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет nonce Tokenlon"))?.nonce;
-        g.included(ctx,hash,nonce,receipt).await?;
+    if let Some(g) = &c.tokenlon {
+        let nonce = c
+            .chain
+            .as_ref()
+            .ok_or_else(|| {
+                ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Нет nonce Tokenlon",
+                )
+            })?
+            .nonce;
+        g.included(ctx, hash, nonce, receipt).await?;
     }
-    if let Some(g)=&c.airswap{
-        let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce AirSwap"))?.nonce;
-        g.included(ctx,hash,nonce,receipt).await?;
+    if let Some(g) = &c.airswap {
+        let nonce = c
+            .chain
+            .as_ref()
+            .ok_or_else(|| {
+                ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Нет исходного nonce AirSwap",
+                )
+            })?
+            .nonce;
+        g.included(ctx, hash, nonce, receipt).await?;
     }
-    if let Some(g)=&c.epsilon{
-        let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce Epsilon"))?.nonce;
-        g.included(ctx,hash,nonce,receipt).await?;
+    if let Some(g) = &c.epsilon {
+        let nonce = c
+            .chain
+            .as_ref()
+            .ok_or_else(|| {
+                ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Нет исходного nonce Epsilon",
+                )
+            })?
+            .nonce;
+        g.included(ctx, hash, nonce, receipt).await?;
     }
-    if let Some(g)=&c.raindex{
-        let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce Raindex"))?.nonce;
-        g.included(ctx,hash,nonce,receipt).await?;
+    if let Some(g) = &c.raindex {
+        let nonce = c
+            .chain
+            .as_ref()
+            .ok_or_else(|| {
+                ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Нет исходного nonce Raindex",
+                )
+            })?
+            .nonce;
+        g.included(ctx, hash, nonce, receipt).await?;
     }
-    if let Some(n)=&c.native_rfq{
-        let nonce=c.chain.as_ref().ok_or_else(||ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет исходного nonce Native RFQ"))?.nonce;
-        n.included(ctx,hash,nonce,receipt).await?;
+    if let Some(n) = &c.native_rfq {
+        let nonce = c
+            .chain
+            .as_ref()
+            .ok_or_else(|| {
+                ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Нет исходного nonce Native RFQ",
+                )
+            })?
+            .nonce;
+        n.included(ctx, hash, nonce, receipt).await?;
     }
     if receipt.status.to::<u64>() != 1 {
         return Ok(());
     }
     for saved in entries(c) {
         match saved {
-            Saved::Gladius(_) => {}, // в том числе проверено для revert выше
-            Saved::Tokenlon(_) | Saved::Dexalot(_) | Saved::AirSwap(_) | Saved::ZeroEx(_) | Saved::Textile(_) | Saved::Raindex(_) | Saved::Epsilon(_) => {}, // в том числе проверено для revert выше
+            Saved::Gladius(_) => {} // в том числе проверено для revert выше
+            Saved::Tokenlon(_)
+            | Saved::Dexalot(_)
+            | Saved::AirSwap(_)
+            | Saved::ZeroEx(_)
+            | Saved::Textile(_)
+            | Saved::Raindex(_)
+            | Saved::Epsilon(_) => {} // в том числе проверено для revert выше
             Saved::SolidlyRouter(p) => p.included(ctx, hash, receipt).await?,
-            Saved::Ranges(p)=>p.included(ctx,hash,receipt).await?,
+            Saved::Ranges(p) => p.included(ctx, hash, receipt).await?,
             Saved::RegisteredV3(p) => p.included(ctx, hash, receipt).await?,
             Saved::AntfarmOutput(p) => p.included(ctx, hash, receipt).await?,
             Saved::Antfarm(p) => p.included(ctx, hash, receipt).await?,
-            Saved::FluxEth(p)=>p.included(ctx,hash,receipt).await?,
+            Saved::FluxEth(p) => p.included(ctx, hash, receipt).await?,
             Saved::O1(p) => p.included(ctx, hash, receipt).await?,
-            Saved::Bundles(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::Aktionariat(_)=>return Err(ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Aktionariat: исходное поручение отсутствует")),
-            Saved::BancorLegacy(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::FluidDexLite(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::Ambient(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::Llamma(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::Motoswap(p)=>p.included(ctx,hash,receipt).await?,
-        Saved::Mooniswap(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::DefiPlaza(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::YieldBasis(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::BalancerV1(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::BancorV3(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::UniswapV1(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::Rubicon(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::NativeFlat(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::Prop(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::Shiba(_)=>return Err(ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"ShibaSwap: нет исходного подтверждённого поручения")),
-            Saved::Ammalgam(_)=>return Err(ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Ammalgam: нет подписанного поручения")),
-            Saved::Empire(_)=>return Err(ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Empire: нет исходного подтверждённого поручения")),
-            Saved::Aqua(_)=>return Err(ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Aqua: нет исходного хеша для сверки подписанта")),
-            Saved::BaseStonk(_)=>return Err(ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"BaseStonk: нет исходного хеша для сверки подписанта")),
-            Saved::Angstrom(_)=>return Err(ctx.err(crate::gateway::errors::ErrorCode::OutcomeUnknown,"Angstrom: нет исходного хеша для сверки подписанта")),
-            Saved::Stabull(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::Integral(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::Dagrow(p)=>p.included(ctx,hash,receipt).await?,
-            Saved::SafeSwap(p)=>p.included(ctx,hash,receipt).await?,
+            Saved::Bundles(p) => p.included(ctx, hash, receipt).await?,
+            Saved::Aktionariat(_) => {
+                return Err(ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Aktionariat: исходное поручение отсутствует",
+                ));
+            }
+            Saved::BancorLegacy(p) => p.included(ctx, hash, receipt).await?,
+            Saved::FluidDexLite(p) => p.included(ctx, hash, receipt).await?,
+            Saved::Ambient(p) => p.included(ctx, hash, receipt).await?,
+            Saved::Llamma(p) => p.included(ctx, hash, receipt).await?,
+            Saved::Motoswap(p) => p.included(ctx, hash, receipt).await?,
+            Saved::Mooniswap(p) => p.included(ctx, hash, receipt).await?,
+            Saved::DefiPlaza(p) => p.included(ctx, hash, receipt).await?,
+            Saved::YieldBasis(p) => p.included(ctx, hash, receipt).await?,
+            Saved::BalancerV1(p) => p.included(ctx, hash, receipt).await?,
+            Saved::BancorV3(p) => p.included(ctx, hash, receipt).await?,
+            Saved::UniswapV1(p) => p.included(ctx, hash, receipt).await?,
+            Saved::Rubicon(p) => p.included(ctx, hash, receipt).await?,
+            Saved::NativeFlat(p) => p.included(ctx, hash, receipt).await?,
+            Saved::Prop(p) => p.included(ctx, hash, receipt).await?,
+            Saved::Shiba(_) => {
+                return Err(ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "ShibaSwap: нет исходного подтверждённого поручения",
+                ));
+            }
+            Saved::Ammalgam(_) => {
+                return Err(ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Ammalgam: нет подписанного поручения",
+                ));
+            }
+            Saved::Empire(_) => {
+                return Err(ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Empire: нет исходного подтверждённого поручения",
+                ));
+            }
+            Saved::Aqua(_) => {
+                return Err(ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Aqua: нет исходного хеша для сверки подписанта",
+                ));
+            }
+            Saved::BaseStonk(_) => {
+                return Err(ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "BaseStonk: нет исходного хеша для сверки подписанта",
+                ));
+            }
+            Saved::Angstrom(_) => {
+                return Err(ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,
+                    "Angstrom: нет исходного хеша для сверки подписанта",
+                ));
+            }
+            Saved::Stabull(p) => p.included(ctx, hash, receipt).await?,
+            Saved::Integral(p) => p.included(ctx, hash, receipt).await?,
+            Saved::Dagrow(p) => p.included(ctx, hash, receipt).await?,
+            Saved::SafeSwap(p) => p.included(ctx, hash, receipt).await?,
             Saved::Pendle(p) => p.included(ctx, hash, receipt).await?,
             Saved::Temple(p) => p.included(ctx, hash, receipt).await?,
             Saved::Carbon(p) => p.included(ctx, hash, receipt).await?,

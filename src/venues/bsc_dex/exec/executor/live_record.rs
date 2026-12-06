@@ -52,10 +52,22 @@ const SOURCES: [Source; 7] = [
     Source {
         version: Version::V6,
         dir: "tests/data/executor_v6_bsc_live",
-        readme: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/README.md")),
-        summary: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/summary.json")),
-        reject: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/hooks_reject.json")),
-        chain_doc: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/README.md")),
+        readme: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v6_bsc_live/README.md"
+        )),
+        summary: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v6_bsc_live/summary.json"
+        )),
+        reject: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v6_bsc_live/hooks_reject.json"
+        )),
+        chain_doc: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v6_bsc_live/README.md"
+        )),
     },
     Source {
         version: Version::V3,
@@ -234,10 +246,19 @@ pub fn all() -> &'static [Judged] {
                 let chain = chain_in(s.chain_doc, s.summary);
                 let verdicts = match &chain {
                     Err(e) => Err(format!("сеть записи не прочитана — {e}")),
-                    Ok(_) if s.version == Version::V6 && !code::engine_sha256_v6().is_some_and(|expected| {
-                        let mut matches = s.readme.lines().filter_map(|line| line.split_once("SHA-256 runtime: ")).map(|(_, tail)| tail.split('.').next());
-                        matches.next() == Some(Some(expected)) && matches.next().is_none()
-                    }) => Err("SHA-256 движка V6 отличается от записи приёмки".into()),
+                    Ok(_)
+                        if s.version == Version::V6
+                            && !code::engine_sha256_v6().is_some_and(|expected| {
+                                let mut matches = s
+                                    .readme
+                                    .lines()
+                                    .filter_map(|line| line.split_once("SHA-256 runtime: "))
+                                    .map(|(_, tail)| tail.split('.').next());
+                                matches.next() == Some(Some(expected)) && matches.next().is_none()
+                            }) =>
+                    {
+                        Err("SHA-256 движка V6 отличается от записи приёмки".into())
+                    }
                     Ok(_) => live_rule::judge(
                         s.readme,
                         s.summary,

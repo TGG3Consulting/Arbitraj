@@ -38,27 +38,54 @@ fn cancel_landed_5473() {
     };
     let s = open(&slot, o, 137460750);
     assert_eq!((s.attempt, s.attempt_no), (AttemptKind::Original, 0));
-    let s = push(&slot, h(CANCEL), AttemptKind::Cancel, U256::from(140_492_800u64), 137460751).unwrap();
+    let s = push(
+        &slot,
+        h(CANCEL),
+        AttemptKind::Cancel,
+        U256::from(140_492_800u64),
+        137460751,
+    )
+    .unwrap();
     assert_eq!((s.attempt, s.attempt_no), (AttemptKind::Cancel, 1));
     assert_eq!(s.gwei, Decimal::from_str("0.1404928").unwrap());
     let mem = slot.lock().unwrap().clone().unwrap();
-    let r = resolved(&mem, End::Landed(h(CANCEL), 137460756), t("2026-12-04T22:40:52.122Z"));
+    let r = resolved(
+        &mem,
+        End::Landed(h(CANCEL), 137460756),
+        t("2026-12-04T22:40:52.122Z"),
+    );
     assert_eq!(r.by, ResolvedBy::Cancel);
     assert_eq!(r.landed_no, Some(1));
     assert_eq!(r.landed_gwei, Some(Decimal::from_str("0.1404928").unwrap()));
-    assert_eq!((r.block, r.nonce, r.attempt_no, r.after_s), (Some(137460756), 5473, 1, 20));
+    assert_eq!(
+        (r.block, r.nonce, r.attempt_no, r.after_s),
+        (Some(137460756), 5473, 1, 20)
+    );
 }
 
 /// Вошла не наша попытка — Foreign с хешем; снятие вручную — Manual с источником; повторное закрытие — None.
 #[test]
 fn foreign_and_manual() {
     let slot = StallSlot::default();
-    let o = |since| Origin { since, nonce: 5473, op: "продажа", hash: h(SELL), price_wei: U256::ZERO, aliases: vec![] };
+    let o = |since| Origin {
+        since,
+        nonce: 5473,
+        op: "продажа",
+        hash: h(SELL),
+        price_wei: U256::ZERO,
+        aliases: vec![],
+    };
     open(&slot, o(t("2026-12-04T22:40:31Z")), 1);
     let r = resolve(&slot, End::Landed(h(CANCEL), 137460756)).unwrap();
-    assert_eq!((r.by, r.hash, r.landed_no), (ResolvedBy::Foreign, Some(h(CANCEL)), None));
+    assert_eq!(
+        (r.by, r.hash, r.landed_no),
+        (ResolvedBy::Foreign, Some(h(CANCEL)), None)
+    );
     assert!(resolve(&slot, End::Manual("x".into())).is_none());
     open(&slot, o(t("2026-12-04T22:40:31Z")), 1);
     let r = resolve(&slot, End::Manual("Telegram".into())).unwrap();
-    assert_eq!((r.by, r.by_who.as_deref()), (ResolvedBy::Manual, Some("Telegram")));
+    assert_eq!(
+        (r.by, r.by_who.as_deref()),
+        (ResolvedBy::Manual, Some("Telegram"))
+    );
 }

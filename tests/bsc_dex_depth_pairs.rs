@@ -84,7 +84,8 @@ fn v2_band_depth_matches_pair_formula_both_orders() {
         let y = f(if coin0 { reserve1 } else { reserve0 });
         for pct in [1u32, 2, 10] {
             let b = pct as f64 / 100.0;
-            let (buy, sell, full) = band_units(&e, Decimal::from(pct), &Ok(NextBlock::BSC)).unwrap();
+            let (buy, sell, full) =
+                band_units(&e, Decimal::from(pct), &Ok(NextBlock::BSC)).unwrap();
             assert!(full);
             let want_sell = y * (1.0 - (1.0 - b).sqrt());
             // Без комиссии пары: чистый объём (решение Тиграна к решению 73).

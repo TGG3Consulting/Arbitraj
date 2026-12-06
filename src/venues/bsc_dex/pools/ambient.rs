@@ -1,13 +1,14 @@
 //! Deployed HotProxy, CrocQuery and CrocImpact. Pool/payee cash flows use signed int128.
 //! https://docs.ambient.finance/developers/dex-contract-interface/swaps/hot-path-swap-migration
-#[path = "ambient_format.rs"]
-mod format;
 #[path = "ambient_roles.rs"]
 mod deployment;
+#[path = "ambient_format.rs"]
+mod format;
 
-use super::{balancer_v1::{data, views}, registry::Entry};
-pub(crate) use deployment::{Roles, bind};
-use format::{MAX_LIMIT_PRICE, MIN_LIMIT_PRICE};
+use super::{
+    balancer_v1::{data, views},
+    registry::Entry,
+};
 use crate::{
     core::types::{
         LadderPoint, PoolRef, PoolState,
@@ -18,6 +19,8 @@ use crate::{
 };
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, Bytes, U256};
+pub(crate) use deployment::{Roles, bind};
+use format::{MAX_LIMIT_PRICE, MIN_LIMIT_PRICE};
 use serde_json::Value;
 #[allow(clippy::too_many_arguments)]
 mod abi {
@@ -118,7 +121,11 @@ pub(crate) fn source(
             inBase: buy == exact_in,
             qty,
             tip: 0,
-            limit: if buy { MAX_LIMIT_PRICE } else { MIN_LIMIT_PRICE },
+            limit: if buy {
+                MAX_LIMIT_PRICE
+            } else {
+                MIN_LIMIT_PRICE
+            },
         },
     ))
 }

@@ -9,24 +9,81 @@ use alloy_primitives::Address;
 
 pub(in crate::venues::bsc_dex) use super::super::exec::native::cash;
 /// Валюта расчёта определяется настройкой площадки, в том числе у токенов без прямого пула EtherVista.
-pub(in crate::venues::bsc_dex) fn cash_market(p: &super::super::parts::Parts)->bool {
-    let Ok(ticker)=p.ctx.text("venue.quote_asset") else {return false};
-    super::super::exec::native::cash_ticker(&p.ctx,&ticker)
+pub(in crate::venues::bsc_dex) fn cash_market(p: &super::super::parts::Parts) -> bool {
+    let Ok(ticker) = p.ctx.text("venue.quote_asset") else {
+        return false;
+    };
+    super::super::exec::native::cash_ticker(&p.ctx, &ticker)
 }
 pub(in crate::venues::bsc_dex) fn marked(mode: Option<crate::core::types::RouterFeeMode>) -> bool {
     use crate::core::types::RouterFeeMode::*;
-    matches!(mode, Some(NativeSettlement{..} | NativeWallet{native_cash:true,..}
-        | BancorLegacy{native_cash:true,..} | Mooniswap{native_cash:true,..}|DefiPlaza{native_cash:true,..}|YieldBasis{native_cash:true,..} | BalancerV1{native_cash:true,..} | BancorV3{native_cash:true,..} | UniswapV1{native_cash:true,..} | FluxEth{native_cash:true,..} | CarbonWallet{native_cash:true,..}))
+    matches!(
+        mode,
+        Some(
+            NativeSettlement { .. }
+                | NativeWallet {
+                    native_cash: true,
+                    ..
+                }
+                | BancorLegacy {
+                    native_cash: true,
+                    ..
+                }
+                | Mooniswap {
+                    native_cash: true,
+                    ..
+                }
+                | DefiPlaza {
+                    native_cash: true,
+                    ..
+                }
+                | YieldBasis {
+                    native_cash: true,
+                    ..
+                }
+                | BalancerV1 {
+                    native_cash: true,
+                    ..
+                }
+                | BancorV3 {
+                    native_cash: true,
+                    ..
+                }
+                | UniswapV1 {
+                    native_cash: true,
+                    ..
+                }
+                | FluxEth {
+                    native_cash: true,
+                    ..
+                }
+                | CarbonWallet {
+                    native_cash: true,
+                    ..
+                }
+        )
+    )
 }
 
 /// Native cash may use the graph executor only when its own quote pinned that exact recipient.
-pub(in crate::venues::bsc_dex) fn graph_target(route: &crate::core::types::DexRoute) -> Option<Address> {
-    if route.mode!=RouteMode::Graph {return None}
-    let [leg]=route.legs.as_slice() else{return None};
-    let [hop]=leg.hops.as_slice() else{return None};
+pub(in crate::venues::bsc_dex) fn graph_target(
+    route: &crate::core::types::DexRoute,
+) -> Option<Address> {
+    if route.mode != RouteMode::Graph {
+        return None;
+    }
+    let [leg] = route.legs.as_slice() else {
+        return None;
+    };
+    let [hop] = leg.hops.as_slice() else {
+        return None;
+    };
     match hop.fee_mode {
-        Some(crate::core::types::RouterFeeMode::NativeWallet{target,native_cash:true}) if !target.is_zero()=>Some(target),
-        _=>None
+        Some(crate::core::types::RouterFeeMode::NativeWallet {
+            target,
+            native_cash: true,
+        }) if !target.is_zero() => Some(target),
+        _ => None,
     }
 }
 /// Подтверждённый механизм перевода именно нативной расчётной валюты на одной или другой стороне сделки.
@@ -41,12 +98,27 @@ pub(in crate::venues::bsc_dex) fn terminal_cash(
     let [h] = leg.hops.as_slice() else {
         return false;
     };
-    let Some(e)=reg.entry(&h.pool) else{return false};
+    let Some(e) = reg.entry(&h.pool) else {
+        return false;
+    };
     if graph_target(r).is_some() {
-        return e.family.variant==super::super::pools::family_variant::Variant::PuzzleRanges;
+        return e.family.variant == super::super::pools::family_variant::Variant::PuzzleRanges;
     }
-    r.mode==RouteMode::Direct && marked(h.fee_mode) && (matches!(e.family.variant,super::super::pools::family_variant::Variant::BancorLegacy|super::super::pools::family_variant::Variant::Mooniswap|super::super::pools::family_variant::Variant::YieldBasis|super::super::pools::family_variant::Variant::BalancerV1|super::super::pools::family_variant::Variant::BancorV3|super::super::pools::family_variant::Variant::UniswapV1) || e.family.variant.defiplaza() || e.family.variant.flux_native()
-        || native_router(&e) || super::ekubo_v2_pricing::enabled(&e) || super::super::exec::carbon_direct::enabled(&e))
+    r.mode == RouteMode::Direct
+        && marked(h.fee_mode)
+        && (matches!(
+            e.family.variant,
+            super::super::pools::family_variant::Variant::BancorLegacy
+                | super::super::pools::family_variant::Variant::Mooniswap
+                | super::super::pools::family_variant::Variant::YieldBasis
+                | super::super::pools::family_variant::Variant::BalancerV1
+                | super::super::pools::family_variant::Variant::BancorV3
+                | super::super::pools::family_variant::Variant::UniswapV1
+        ) || e.family.variant.defiplaza()
+            || e.family.variant.flux_native()
+            || native_router(&e)
+            || super::ekubo_v2_pricing::enabled(&e)
+            || super::super::exec::carbon_direct::enabled(&e))
 }
 /// Проверяет аванс ETH, разрешения, газ и публикацию на балансе плательщика перед допуском.
 pub(super) async fn funded(

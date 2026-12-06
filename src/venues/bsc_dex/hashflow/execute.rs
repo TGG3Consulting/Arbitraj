@@ -1,10 +1,13 @@
 //! Исполнение RFQT через существующую очередь nonce и разбор квитанций DEX.
-#[path="proof_chain.rs"]
+#[path = "proof_chain.rs"]
 mod proof_chain;
 use super::super::{exec, num, parts::Parts, send, wallet};
-use super::{routing, sim, wire,dispatch::{Dispatch,Gate}};
-use crate::core::types::{RouteMode, Side, TradeRequest, TradeResult, TxOutcome};
 use super::model::Request;
+use super::{
+    dispatch::{Dispatch, Gate},
+    routing, sim, wire,
+};
+use crate::core::types::{RouteMode, Side, TradeRequest, TradeResult, TxOutcome};
 use crate::gateway::{
     errors::{ErrorCode, GatewayResult},
     events::MarketEvent,
@@ -18,8 +21,8 @@ use serde::{Deserialize, Serialize};
 /// Публичные поля, достаточные для подтверждения сделки по квитанции после перезапуска.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReceiptProof {
-    #[serde(default,skip_serializing_if="Option::is_none")]
-    original:Option<proof_chain::Original>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    original: Option<proof_chain::Original>,
     pool: Address,
     trader: Address,
     input: Address,
@@ -65,7 +68,10 @@ pub(in crate::venues::bsc_dex) async fn failed(
     r: &TradeRequest,
     e: crate::gateway::errors::GatewayError,
 ) -> crate::gateway::errors::GatewayError {
-    if !matches!(r.route.as_ref().map(|v| v.mode), Some(RouteMode::Rfq(_) | RouteMode::ZeroEx(_) | RouteMode::Raindex(Some(_)))) {
+    if !matches!(
+        r.route.as_ref().map(|v| v.mode),
+        Some(RouteMode::Rfq(_) | RouteMode::ZeroEx(_) | RouteMode::Raindex(Some(_)))
+    ) {
         return e;
     }
     let Some(tx) = e.tx.as_ref().filter(|t| {
@@ -81,82 +87,251 @@ pub(in crate::venues::bsc_dex) async fn failed(
     let Ok(Some(entry)) = intent::load(db, &k).await else {
         return e;
     };
-    let Some(c)=exec::swap_ctx::SwapCtx::of(&entry.lookup) else{return e;};
-    if [c.rfq.is_some(),c.dexalot.is_some(),c.tokenlon.is_some(),c.airswap.is_some(),c.zeroex.is_some(),c.textile.is_some(),c.gladius.is_some(),c.raindex.is_some(),c.epsilon.is_some(),c.native_rfq.is_some()].into_iter().filter(|v|*v).count()!=1{return e;}
-    if let Some(proof)=c.rfq{
-        let Some(original)=c.chain.as_ref() else{return e;};
-        if original.hash!=tx.hash || original.nonce!=tx.nonce || entry.lookup.nonce!=Some(tx.nonce) {return e;}
-        let verified=if tx.outcome==TxOutcome::Reverted{
-            let Ok(Some(r))=send::receipt::read(&p.ctx,tx.hash).await else{return e;};
-            r.status.to::<u64>()==0 && proof.included(&p.ctx,tx.hash,tx.nonce,&r).await.is_ok()
-        }else if let Some(cancel)=tx.cancel_hash{
-            proof.cancellation(&p.ctx,tx.hash,cancel,tx.nonce).await.is_ok()
-        }else{false};
-        if !verified{return e;}
+    let Some(c) = exec::swap_ctx::SwapCtx::of(&entry.lookup) else {
+        return e;
+    };
+    if [
+        c.rfq.is_some(),
+        c.dexalot.is_some(),
+        c.tokenlon.is_some(),
+        c.airswap.is_some(),
+        c.zeroex.is_some(),
+        c.textile.is_some(),
+        c.gladius.is_some(),
+        c.raindex.is_some(),
+        c.epsilon.is_some(),
+        c.native_rfq.is_some(),
+    ]
+    .into_iter()
+    .filter(|v| *v)
+    .count()
+        != 1
+    {
+        return e;
     }
-    if let Some(g)=c.gladius{
-        if tx.outcome!=TxOutcome::Reverted{return e;}
-        let Ok(Some(receipt))=send::receipt::read(&p.ctx,tx.hash).await else{return e;};
-        if receipt.status.to::<u64>()!=0 || g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_err(){return e;}
-    }
-    if let Some(g)=c.dexalot{
-        if tx.outcome!=TxOutcome::Reverted{return e;}
-        let Ok(Some(receipt))=send::receipt::read(&p.ctx,tx.hash).await else{return e;};
-        if receipt.status.to::<u64>()!=0 || g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_err(){return e;}
-    }
-    if let Some(g)=c.tokenlon{
-        if !super::super::tokenlon::recovery::expired_unspent(&p.ctx,&g).await {
-            return p.ctx.err(ErrorCode::OutcomeUnknown,"Личный ордер Tokenlon подлежит сверке по внутреннему хешу").pending(entry.lookup.clone());
-        }
-        let Some(original)=c.chain.as_ref() else {return e;};
-        if original.hash!=tx.hash || original.nonce!=tx.nonce || entry.lookup.nonce!=Some(tx.nonce){return e;}
-        if tx.outcome==TxOutcome::Reverted{
-            let Ok(Some(receipt))=send::receipt::read(&p.ctx,tx.hash).await else{return e;};
-            if receipt.status.to::<u64>()!=0 || g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_err(){return e;}
-        }else if let Some(cancel)=tx.cancel_hash{
-            let Ok(Some(r))=send::receipt::read(&p.ctx,cancel).await else{return e;};
-            if g.signed().cancelled(&p.ctx,tx.hash,cancel,tx.nonce,&r).await.is_err(){return e;}
-        }else{return e;}
-    }
-    if let Some(g)=c.airswap{
-        if tx.outcome!=TxOutcome::Reverted{return e;}
-        let Ok(Some(receipt))=send::receipt::read(&p.ctx,tx.hash).await else{return e;};
-        if receipt.status.to::<u64>()!=0 || g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_err(){return e;}
-    }
-    if let Some(proof)=c.zeroex.as_ref(){
-        if c.chain.as_ref().is_none_or(|v|v.hash!=tx.hash || v.nonce!=tx.nonce) || entry.lookup.nonce!=Some(tx.nonce){return e;}
-        let hash=tx.cancel_hash.filter(|_|tx.outcome==TxOutcome::NotIncluded).unwrap_or(tx.hash);
-        let Ok(Some(receipt))=send::receipt::read(&p.ctx,hash).await else{return e;};
-        let verified=if tx.outcome==TxOutcome::Reverted{
-            receipt.status.to::<u64>()==0 && proof.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_ok()
-        }else{proof.call.cancelled(&p.ctx,tx.hash,hash,tx.nonce,&receipt).await.is_ok()};
-        if !verified{return e;}
-    }
-    if let Some(g)=c.textile{
-        if tx.outcome!=TxOutcome::Reverted{return e;}
-        let Ok(Some(receipt))=send::receipt::read(&p.ctx,tx.hash).await else{return e;};
-        if receipt.status.to::<u64>()!=0 || g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_err(){return e;}
-    }
-    if let Some(g)=c.epsilon{
-        if tx.outcome!=TxOutcome::Reverted{return e;}
-        let Ok(Some(receipt))=send::receipt::read(&p.ctx,tx.hash).await else{return e;};
-        if receipt.status.to::<u64>()!=0 || g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_err(){return e;}
-    }
-    if let Some(g)=c.raindex{
-        if tx.outcome!=TxOutcome::Reverted{return e;}
-        let Ok(Some(receipt))=send::receipt::read(&p.ctx,tx.hash).await else{return e;};
-        if receipt.status.to::<u64>()!=0 || g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_err(){return e;}
-    }
-    if let Some(n)=c.native_rfq{
-        if !c.chain.is_some_and(|v|v.hash==tx.hash && v.nonce==tx.nonce) || entry.lookup.nonce!=Some(tx.nonce){return e;}
-        let hash=tx.cancel_hash.filter(|_|tx.outcome==TxOutcome::NotIncluded).unwrap_or(tx.hash);
-        let Ok(Some(receipt))=send::receipt::read(&p.ctx,hash).await else{return e};
-        let verified=if tx.outcome==TxOutcome::Reverted {
-            receipt.status.to::<u64>()==0 && n.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.is_ok()
-        } else {
-            n.signed().cancelled(&p.ctx,tx.hash,hash,tx.nonce,&receipt).await.is_ok()
+    if let Some(proof) = c.rfq {
+        let Some(original) = c.chain.as_ref() else {
+            return e;
         };
-        if !verified{return e}
+        if original.hash != tx.hash
+            || original.nonce != tx.nonce
+            || entry.lookup.nonce != Some(tx.nonce)
+        {
+            return e;
+        }
+        let verified = if tx.outcome == TxOutcome::Reverted {
+            let Ok(Some(r)) = send::receipt::read(&p.ctx, tx.hash).await else {
+                return e;
+            };
+            r.status.to::<u64>() == 0 && proof.included(&p.ctx, tx.hash, tx.nonce, &r).await.is_ok()
+        } else if let Some(cancel) = tx.cancel_hash {
+            proof
+                .cancellation(&p.ctx, tx.hash, cancel, tx.nonce)
+                .await
+                .is_ok()
+        } else {
+            false
+        };
+        if !verified {
+            return e;
+        }
+    }
+    if let Some(g) = c.gladius {
+        if tx.outcome != TxOutcome::Reverted {
+            return e;
+        }
+        let Ok(Some(receipt)) = send::receipt::read(&p.ctx, tx.hash).await else {
+            return e;
+        };
+        if receipt.status.to::<u64>() != 0
+            || g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .is_err()
+        {
+            return e;
+        }
+    }
+    if let Some(g) = c.dexalot {
+        if tx.outcome != TxOutcome::Reverted {
+            return e;
+        }
+        let Ok(Some(receipt)) = send::receipt::read(&p.ctx, tx.hash).await else {
+            return e;
+        };
+        if receipt.status.to::<u64>() != 0
+            || g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .is_err()
+        {
+            return e;
+        }
+    }
+    if let Some(g) = c.tokenlon {
+        if !super::super::tokenlon::recovery::expired_unspent(&p.ctx, &g).await {
+            return p
+                .ctx
+                .err(
+                    ErrorCode::OutcomeUnknown,
+                    "Личный ордер Tokenlon подлежит сверке по внутреннему хешу",
+                )
+                .pending(entry.lookup.clone());
+        }
+        let Some(original) = c.chain.as_ref() else {
+            return e;
+        };
+        if original.hash != tx.hash
+            || original.nonce != tx.nonce
+            || entry.lookup.nonce != Some(tx.nonce)
+        {
+            return e;
+        }
+        if tx.outcome == TxOutcome::Reverted {
+            let Ok(Some(receipt)) = send::receipt::read(&p.ctx, tx.hash).await else {
+                return e;
+            };
+            if receipt.status.to::<u64>() != 0
+                || g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                    .await
+                    .is_err()
+            {
+                return e;
+            }
+        } else if let Some(cancel) = tx.cancel_hash {
+            let Ok(Some(r)) = send::receipt::read(&p.ctx, cancel).await else {
+                return e;
+            };
+            if g.signed()
+                .cancelled(&p.ctx, tx.hash, cancel, tx.nonce, &r)
+                .await
+                .is_err()
+            {
+                return e;
+            }
+        } else {
+            return e;
+        }
+    }
+    if let Some(g) = c.airswap {
+        if tx.outcome != TxOutcome::Reverted {
+            return e;
+        }
+        let Ok(Some(receipt)) = send::receipt::read(&p.ctx, tx.hash).await else {
+            return e;
+        };
+        if receipt.status.to::<u64>() != 0
+            || g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .is_err()
+        {
+            return e;
+        }
+    }
+    if let Some(proof) = c.zeroex.as_ref() {
+        if c.chain
+            .as_ref()
+            .is_none_or(|v| v.hash != tx.hash || v.nonce != tx.nonce)
+            || entry.lookup.nonce != Some(tx.nonce)
+        {
+            return e;
+        }
+        let hash = tx
+            .cancel_hash
+            .filter(|_| tx.outcome == TxOutcome::NotIncluded)
+            .unwrap_or(tx.hash);
+        let Ok(Some(receipt)) = send::receipt::read(&p.ctx, hash).await else {
+            return e;
+        };
+        let verified = if tx.outcome == TxOutcome::Reverted {
+            receipt.status.to::<u64>() == 0
+                && proof
+                    .included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                    .await
+                    .is_ok()
+        } else {
+            proof
+                .call
+                .cancelled(&p.ctx, tx.hash, hash, tx.nonce, &receipt)
+                .await
+                .is_ok()
+        };
+        if !verified {
+            return e;
+        }
+    }
+    if let Some(g) = c.textile {
+        if tx.outcome != TxOutcome::Reverted {
+            return e;
+        }
+        let Ok(Some(receipt)) = send::receipt::read(&p.ctx, tx.hash).await else {
+            return e;
+        };
+        if receipt.status.to::<u64>() != 0
+            || g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .is_err()
+        {
+            return e;
+        }
+    }
+    if let Some(g) = c.epsilon {
+        if tx.outcome != TxOutcome::Reverted {
+            return e;
+        }
+        let Ok(Some(receipt)) = send::receipt::read(&p.ctx, tx.hash).await else {
+            return e;
+        };
+        if receipt.status.to::<u64>() != 0
+            || g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .is_err()
+        {
+            return e;
+        }
+    }
+    if let Some(g) = c.raindex {
+        if tx.outcome != TxOutcome::Reverted {
+            return e;
+        }
+        let Ok(Some(receipt)) = send::receipt::read(&p.ctx, tx.hash).await else {
+            return e;
+        };
+        if receipt.status.to::<u64>() != 0
+            || g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .is_err()
+        {
+            return e;
+        }
+    }
+    if let Some(n) = c.native_rfq {
+        if !c
+            .chain
+            .is_some_and(|v| v.hash == tx.hash && v.nonce == tx.nonce)
+            || entry.lookup.nonce != Some(tx.nonce)
+        {
+            return e;
+        }
+        let hash = tx
+            .cancel_hash
+            .filter(|_| tx.outcome == TxOutcome::NotIncluded)
+            .unwrap_or(tx.hash);
+        let Ok(Some(receipt)) = send::receipt::read(&p.ctx, hash).await else {
+            return e;
+        };
+        let verified = if tx.outcome == TxOutcome::Reverted {
+            receipt.status.to::<u64>() == 0
+                && n.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                    .await
+                    .is_ok()
+        } else {
+            n.signed()
+                .cancelled(&p.ctx, tx.hash, hash, tx.nonce, &receipt)
+                .await
+                .is_ok()
+        };
+        if !verified {
+            return e;
+        }
     }
     if entry.result.is_none() && entry.lookup.venue_ref.as_ref() == Some(&tx.hash.to_string()) {
         let _ = intent::archive_attempt(db, &k, &entry, "Квитанция подтверждает отсутствие обмена")
@@ -198,88 +373,244 @@ pub(super) async fn prior(p: &Parts, r: &TradeRequest) -> GatewayResult<Option<T
         return Ok(None);
     };
     let saved = exec::swap_ctx::SwapCtx::of(&entry.lookup);
-    if saved.as_ref().is_some_and(|c| c.dexalot.as_ref().is_some_and(|n|!n.wallet(&p.ctx)) || c.tokenlon.as_ref().is_some_and(|n|!n.wallet(&p.ctx)) || c.airswap.as_ref().is_some_and(|n|!n.wallet(&p.ctx)) || c.zeroex.as_ref().is_some_and(|n|!n.wallet(&p.ctx)) || c.textile.as_ref().is_some_and(|n|!n.wallet(&p.ctx)) || c.native_rfq.as_ref().is_some_and(|n|!n.wallet(&p.ctx)) || c.epsilon.as_ref().is_some_and(|g|!g.wallet(&p.ctx)) || c.raindex.as_ref().is_some_and(|g|!g.wallet(&p.ctx)) || c.gladius.as_ref().is_some_and(|g|!g.wallet(&p.ctx))){
-        return Err(p.ctx.err(ErrorCode::OutcomeUnknown,"Сначала требуется сверить первоначальный счёт и сеть Native RFQ").pending(entry.lookup));
+    if saved.as_ref().is_some_and(|c| {
+        c.dexalot.as_ref().is_some_and(|n| !n.wallet(&p.ctx))
+            || c.tokenlon.as_ref().is_some_and(|n| !n.wallet(&p.ctx))
+            || c.airswap.as_ref().is_some_and(|n| !n.wallet(&p.ctx))
+            || c.zeroex.as_ref().is_some_and(|n| !n.wallet(&p.ctx))
+            || c.textile.as_ref().is_some_and(|n| !n.wallet(&p.ctx))
+            || c.native_rfq.as_ref().is_some_and(|n| !n.wallet(&p.ctx))
+            || c.epsilon.as_ref().is_some_and(|g| !g.wallet(&p.ctx))
+            || c.raindex.as_ref().is_some_and(|g| !g.wallet(&p.ctx))
+            || c.gladius.as_ref().is_some_and(|g| !g.wallet(&p.ctx))
+    }) {
+        return Err(p
+            .ctx
+            .err(
+                ErrorCode::OutcomeUnknown,
+                "Сначала требуется сверить первоначальный счёт и сеть Native RFQ",
+            )
+            .pending(entry.lookup));
     }
     if let Some(intent::Outcome::Order(x)) = entry.result {
-        if let Some(proof)=saved.as_ref().and_then(|c|c.rfq.as_ref()){
-            let unknown=||p.ctx.err(ErrorCode::OutcomeUnknown,"Hashflow: требуется исходная сеть и первоначальный кошелёк завершённого поручения").pending(entry.lookup.clone());
-            if wallet::signer::address(&p.ctx).ok()!=Some(proof.trader){return Err(unknown());}
-            let tx=x.trade.chain.as_ref().ok_or_else(unknown)?;
-            let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|unknown())?.ok_or_else(unknown)?;
-            if !proof_chain::same_fill(tx,&receipt){return Err(unknown());}
-            proof.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|unknown())?;
+        if let Some(proof) = saved.as_ref().and_then(|c| c.rfq.as_ref()) {
+            let unknown = || {
+                p.ctx.err(ErrorCode::OutcomeUnknown,"Hashflow: требуется исходная сеть и первоначальный кошелёк завершённого поручения").pending(entry.lookup.clone())
+            };
+            if wallet::signer::address(&p.ctx).ok() != Some(proof.trader) {
+                return Err(unknown());
+            }
+            let tx = x.trade.chain.as_ref().ok_or_else(unknown)?;
+            let receipt = send::receipt::read(&p.ctx, tx.hash)
+                .await
+                .map_err(|_| unknown())?
+                .ok_or_else(unknown)?;
+            if !proof_chain::same_fill(tx, &receipt) {
+                return Err(unknown());
+            }
+            proof
+                .included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .map_err(|_| unknown())?;
         }
-        if let Some(proof)=saved.as_ref().and_then(|c|c.dexalot.as_ref()){
-            let unknown=||p.ctx.err(ErrorCode::OutcomeUnknown,"Dexalot: требуется каноническая квитанция исходного платежа").pending(entry.lookup.clone());
-            let tx=x.trade.chain.as_ref().ok_or_else(unknown)?;
-            let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|unknown())?.ok_or_else(unknown)?;
-            if !proof_chain::same_fill(tx,&receipt){return Err(unknown());}
-            proof.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|unknown())?;
-            let (d,c)=proof.amounts(&receipt.logs).ok_or_else(unknown)?;
-            let (asset_dec,cash_dec)=saved.as_ref().and_then(|s|s.decs).ok_or_else(unknown)?;
-            let (asset,cash)=if r.side==Side::Buy{(c,d)}else{(d,c)};
-            if num::to_decimal(asset,asset_dec)!=Some(x.trade.filled_qty)||num::to_decimal(cash,cash_dec)!=Some(x.gross_quote){return Err(unknown());}
+        if let Some(proof) = saved.as_ref().and_then(|c| c.dexalot.as_ref()) {
+            let unknown = || {
+                p.ctx
+                    .err(
+                        ErrorCode::OutcomeUnknown,
+                        "Dexalot: требуется каноническая квитанция исходного платежа",
+                    )
+                    .pending(entry.lookup.clone())
+            };
+            let tx = x.trade.chain.as_ref().ok_or_else(unknown)?;
+            let receipt = send::receipt::read(&p.ctx, tx.hash)
+                .await
+                .map_err(|_| unknown())?
+                .ok_or_else(unknown)?;
+            if !proof_chain::same_fill(tx, &receipt) {
+                return Err(unknown());
+            }
+            proof
+                .included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .map_err(|_| unknown())?;
+            let (d, c) = proof.amounts(&receipt.logs).ok_or_else(unknown)?;
+            let (asset_dec, cash_dec) = saved.as_ref().and_then(|s| s.decs).ok_or_else(unknown)?;
+            let (asset, cash) = if r.side == Side::Buy { (c, d) } else { (d, c) };
+            if num::to_decimal(asset, asset_dec) != Some(x.trade.filled_qty)
+                || num::to_decimal(cash, cash_dec) != Some(x.gross_quote)
+            {
+                return Err(unknown());
+            }
         }
-        if let Some(proof)=saved.as_ref().and_then(|c|c.zeroex.as_ref()){
-            let unknown=||p.ctx.err(ErrorCode::OutcomeUnknown,"0x: требуется каноническая квитанция исходного платежа").pending(entry.lookup.clone());
-            let tx=x.trade.chain.as_ref().ok_or_else(unknown)?;
-            let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|unknown())?.ok_or_else(unknown)?;
-            if !proof_chain::same_fill(tx,&receipt){return Err(unknown());}
-            proof.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|unknown())?;
-            let (d,c)=proof.amounts(&receipt.logs).ok_or_else(unknown)?;
-            let (asset_dec,cash_dec)=saved.as_ref().and_then(|s|s.decs).ok_or_else(unknown)?;
-            let (asset,cash)=if r.side==Side::Buy{(c,d)}else{(d,c)};
-            if num::to_decimal(asset,asset_dec)!=Some(x.trade.filled_qty)||num::to_decimal(cash,cash_dec)!=Some(x.gross_quote){return Err(unknown());}
+        if let Some(proof) = saved.as_ref().and_then(|c| c.zeroex.as_ref()) {
+            let unknown = || {
+                p.ctx
+                    .err(
+                        ErrorCode::OutcomeUnknown,
+                        "0x: требуется каноническая квитанция исходного платежа",
+                    )
+                    .pending(entry.lookup.clone())
+            };
+            let tx = x.trade.chain.as_ref().ok_or_else(unknown)?;
+            let receipt = send::receipt::read(&p.ctx, tx.hash)
+                .await
+                .map_err(|_| unknown())?
+                .ok_or_else(unknown)?;
+            if !proof_chain::same_fill(tx, &receipt) {
+                return Err(unknown());
+            }
+            proof
+                .included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .map_err(|_| unknown())?;
+            let (d, c) = proof.amounts(&receipt.logs).ok_or_else(unknown)?;
+            let (asset_dec, cash_dec) = saved.as_ref().and_then(|s| s.decs).ok_or_else(unknown)?;
+            let (asset, cash) = if r.side == Side::Buy { (c, d) } else { (d, c) };
+            if num::to_decimal(asset, asset_dec) != Some(x.trade.filled_qty)
+                || num::to_decimal(cash, cash_dec) != Some(x.gross_quote)
+            {
+                return Err(unknown());
+            }
         }
-        if let Some(proof)=saved.as_ref().and_then(|c|c.tokenlon.as_ref()){
-            let unknown=||p.ctx.err(ErrorCode::OutcomeUnknown,"Tokenlon: требуется каноническая квитанция исходного платежа").pending(entry.lookup.clone());
-            let tx=x.trade.chain.as_ref().ok_or_else(unknown)?;
-            let (d,c)=super::super::tokenlon::recovery::actual(&p.ctx,proof,tx,&x.trade.venue_ref).await.map_err(|_|unknown())?;
-            let (asset_dec,cash_dec)=saved.as_ref().and_then(|s|s.decs).ok_or_else(unknown)?;
-            let (asset,cash)=if r.side==Side::Buy{(c,d)}else{(d,c)};
-            if num::to_decimal(asset,asset_dec)!=Some(x.trade.filled_qty)||num::to_decimal(cash,cash_dec)!=Some(x.gross_quote){return Err(unknown());}
+        if let Some(proof) = saved.as_ref().and_then(|c| c.tokenlon.as_ref()) {
+            let unknown = || {
+                p.ctx
+                    .err(
+                        ErrorCode::OutcomeUnknown,
+                        "Tokenlon: требуется каноническая квитанция исходного платежа",
+                    )
+                    .pending(entry.lookup.clone())
+            };
+            let tx = x.trade.chain.as_ref().ok_or_else(unknown)?;
+            let (d, c) =
+                super::super::tokenlon::recovery::actual(&p.ctx, proof, tx, &x.trade.venue_ref)
+                    .await
+                    .map_err(|_| unknown())?;
+            let (asset_dec, cash_dec) = saved.as_ref().and_then(|s| s.decs).ok_or_else(unknown)?;
+            let (asset, cash) = if r.side == Side::Buy { (c, d) } else { (d, c) };
+            if num::to_decimal(asset, asset_dec) != Some(x.trade.filled_qty)
+                || num::to_decimal(cash, cash_dec) != Some(x.gross_quote)
+            {
+                return Err(unknown());
+            }
         }
-        if let Some(proof)=saved.as_ref().and_then(|c|c.airswap.as_ref()){
-            let unknown=||p.ctx.err(ErrorCode::OutcomeUnknown,"AirSwap: требуется каноническая квитанция исходного платежа").pending(entry.lookup.clone());
-            let tx=x.trade.chain.as_ref().ok_or_else(unknown)?;
-            let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|unknown())?.ok_or_else(unknown)?;
-            if !proof_chain::same_fill(tx,&receipt){return Err(unknown());}
-            proof.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|unknown())?;
-            let (d,c)=proof.amounts(&receipt.logs).ok_or_else(unknown)?;
-            let (asset_dec,cash_dec)=saved.as_ref().and_then(|s|s.decs).ok_or_else(unknown)?;
-            let (asset,cash)=if r.side==Side::Buy{(c,d)}else{(d,c)};
-            if num::to_decimal(asset,asset_dec)!=Some(x.trade.filled_qty)||num::to_decimal(cash,cash_dec)!=Some(x.gross_quote){return Err(unknown());}
+        if let Some(proof) = saved.as_ref().and_then(|c| c.airswap.as_ref()) {
+            let unknown = || {
+                p.ctx
+                    .err(
+                        ErrorCode::OutcomeUnknown,
+                        "AirSwap: требуется каноническая квитанция исходного платежа",
+                    )
+                    .pending(entry.lookup.clone())
+            };
+            let tx = x.trade.chain.as_ref().ok_or_else(unknown)?;
+            let receipt = send::receipt::read(&p.ctx, tx.hash)
+                .await
+                .map_err(|_| unknown())?
+                .ok_or_else(unknown)?;
+            if !proof_chain::same_fill(tx, &receipt) {
+                return Err(unknown());
+            }
+            proof
+                .included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .map_err(|_| unknown())?;
+            let (d, c) = proof.amounts(&receipt.logs).ok_or_else(unknown)?;
+            let (asset_dec, cash_dec) = saved.as_ref().and_then(|s| s.decs).ok_or_else(unknown)?;
+            let (asset, cash) = if r.side == Side::Buy { (c, d) } else { (d, c) };
+            if num::to_decimal(asset, asset_dec) != Some(x.trade.filled_qty)
+                || num::to_decimal(cash, cash_dec) != Some(x.gross_quote)
+            {
+                return Err(unknown());
+            }
         }
-        if let Some(proof)=saved.as_ref().and_then(|c|c.textile.as_ref()){
-            let unknown=||p.ctx.err(ErrorCode::OutcomeUnknown,"Textile: требуется каноническая квитанция исходного платежа").pending(entry.lookup.clone());
-            let tx=x.trade.chain.as_ref().ok_or_else(unknown)?;
-            let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|unknown())?.ok_or_else(unknown)?;
-            if !proof_chain::same_fill(tx,&receipt){return Err(unknown());}
-            proof.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|unknown())?;
-            let (d,c)=proof.amounts(&receipt.logs).ok_or_else(unknown)?;
-            let (_,dec)=saved.as_ref().and_then(|s|s.decs).ok_or_else(unknown)?;
-            if crate::venues::bsc_dex::num::to_decimal(if r.side==Side::Buy{d}else{c},dec)!=Some(x.gross_quote){return Err(unknown());}
+        if let Some(proof) = saved.as_ref().and_then(|c| c.textile.as_ref()) {
+            let unknown = || {
+                p.ctx
+                    .err(
+                        ErrorCode::OutcomeUnknown,
+                        "Textile: требуется каноническая квитанция исходного платежа",
+                    )
+                    .pending(entry.lookup.clone())
+            };
+            let tx = x.trade.chain.as_ref().ok_or_else(unknown)?;
+            let receipt = send::receipt::read(&p.ctx, tx.hash)
+                .await
+                .map_err(|_| unknown())?
+                .ok_or_else(unknown)?;
+            if !proof_chain::same_fill(tx, &receipt) {
+                return Err(unknown());
+            }
+            proof
+                .included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .map_err(|_| unknown())?;
+            let (d, c) = proof.amounts(&receipt.logs).ok_or_else(unknown)?;
+            let (_, dec) = saved.as_ref().and_then(|s| s.decs).ok_or_else(unknown)?;
+            if crate::venues::bsc_dex::num::to_decimal(if r.side == Side::Buy { d } else { c }, dec)
+                != Some(x.gross_quote)
+            {
+                return Err(unknown());
+            }
         }
-        if let Some(proof)=saved.as_ref().and_then(|c|c.epsilon.as_ref()){
-            let unknown=||p.ctx.err(ErrorCode::OutcomeUnknown,"Epsilon: требуется каноническая квитанция исходного платежа").pending(entry.lookup.clone());
-            let tx=x.trade.chain.as_ref().ok_or_else(unknown)?;
-            let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|unknown())?.ok_or_else(unknown)?;
-            if !proof_chain::same_fill(tx,&receipt){return Err(unknown());}
-            proof.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|unknown())?;
-            let (d,c)=proof.amounts(&receipt.logs).ok_or_else(unknown)?;
-            let (_,dec)=saved.as_ref().and_then(|s|s.decs).ok_or_else(unknown)?;
-            if crate::venues::bsc_dex::num::to_decimal(if r.side==Side::Buy{d}else{c},dec)!=Some(x.gross_quote){return Err(unknown());}
+        if let Some(proof) = saved.as_ref().and_then(|c| c.epsilon.as_ref()) {
+            let unknown = || {
+                p.ctx
+                    .err(
+                        ErrorCode::OutcomeUnknown,
+                        "Epsilon: требуется каноническая квитанция исходного платежа",
+                    )
+                    .pending(entry.lookup.clone())
+            };
+            let tx = x.trade.chain.as_ref().ok_or_else(unknown)?;
+            let receipt = send::receipt::read(&p.ctx, tx.hash)
+                .await
+                .map_err(|_| unknown())?
+                .ok_or_else(unknown)?;
+            if !proof_chain::same_fill(tx, &receipt) {
+                return Err(unknown());
+            }
+            proof
+                .included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .map_err(|_| unknown())?;
+            let (d, c) = proof.amounts(&receipt.logs).ok_or_else(unknown)?;
+            let (_, dec) = saved.as_ref().and_then(|s| s.decs).ok_or_else(unknown)?;
+            if crate::venues::bsc_dex::num::to_decimal(if r.side == Side::Buy { d } else { c }, dec)
+                != Some(x.gross_quote)
+            {
+                return Err(unknown());
+            }
         }
-        if let Some(proof)=saved.as_ref().and_then(|c|c.raindex.as_ref()){
-            let unknown=||p.ctx.err(ErrorCode::OutcomeUnknown,"Raindex: требуется каноническая квитанция исходного платежа").pending(entry.lookup.clone());
-            let tx=x.trade.chain.as_ref().ok_or_else(unknown)?;
-            let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|unknown())?.ok_or_else(unknown)?;
-            if !proof_chain::same_fill(tx,&receipt){return Err(unknown());}
-            proof.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|unknown())?;
-            let (d,c)=proof.amounts(&receipt.logs).ok_or_else(unknown)?;
-            let (_,dec)=saved.as_ref().and_then(|s|s.decs).ok_or_else(unknown)?;
-            if crate::venues::bsc_dex::num::to_decimal(if r.side==Side::Buy{d}else{c},dec)!=Some(x.gross_quote){return Err(unknown());}
+        if let Some(proof) = saved.as_ref().and_then(|c| c.raindex.as_ref()) {
+            let unknown = || {
+                p.ctx
+                    .err(
+                        ErrorCode::OutcomeUnknown,
+                        "Raindex: требуется каноническая квитанция исходного платежа",
+                    )
+                    .pending(entry.lookup.clone())
+            };
+            let tx = x.trade.chain.as_ref().ok_or_else(unknown)?;
+            let receipt = send::receipt::read(&p.ctx, tx.hash)
+                .await
+                .map_err(|_| unknown())?
+                .ok_or_else(unknown)?;
+            if !proof_chain::same_fill(tx, &receipt) {
+                return Err(unknown());
+            }
+            proof
+                .included(&p.ctx, tx.hash, tx.nonce, &receipt)
+                .await
+                .map_err(|_| unknown())?;
+            let (d, c) = proof.amounts(&receipt.logs).ok_or_else(unknown)?;
+            let (_, dec) = saved.as_ref().and_then(|s| s.decs).ok_or_else(unknown)?;
+            if crate::venues::bsc_dex::num::to_decimal(if r.side == Side::Buy { d } else { c }, dec)
+                != Some(x.gross_quote)
+            {
+                return Err(unknown());
+            }
         }
         if x.trade.request.qty == r.qty {
             return Ok(Some(x.trade));
@@ -289,11 +620,28 @@ pub(super) async fn prior(p: &Parts, r: &TradeRequest) -> GatewayResult<Option<T
             "Этот денежный шаг Hashflow уже завершён с другим объёмом",
         ));
     }
-    if saved.as_ref().is_some_and(|c|c.tokenlon.is_some())
-        && let Some(t)=super::super::tokenlon::recovery::recover(p,r,&entry.lookup).await? {
-        let gross=super::super::tokenlon::recovery::cash_for_record(p,&t,&entry.lookup).await?;
-        intent::confirm(db,&key(p,r)?,&entry,intent::Outcome::Order(Box::new(intent::SpotFill{trade:t.clone(),gross_quote:gross})))
-            .await.map_err(|_|p.ctx.err(ErrorCode::OutcomeUnknown,"Не сохранён исход внешней публикации Tokenlon").pending(entry.lookup.clone()))?;
+    if saved.as_ref().is_some_and(|c| c.tokenlon.is_some())
+        && let Some(t) = super::super::tokenlon::recovery::recover(p, r, &entry.lookup).await?
+    {
+        let gross = super::super::tokenlon::recovery::cash_for_record(p, &t, &entry.lookup).await?;
+        intent::confirm(
+            db,
+            &key(p, r)?,
+            &entry,
+            intent::Outcome::Order(Box::new(intent::SpotFill {
+                trade: t.clone(),
+                gross_quote: gross,
+            })),
+        )
+        .await
+        .map_err(|_| {
+            p.ctx
+                .err(
+                    ErrorCode::OutcomeUnknown,
+                    "Не сохранён исход внешней публикации Tokenlon",
+                )
+                .pending(entry.lookup.clone())
+        })?;
         return Ok(Some(t));
     }
     Err(p
@@ -335,7 +683,14 @@ pub(in crate::venues::bsc_dex) async fn record(
         .await
         .map_err(err)?
         .ok_or_else(|| err(String::new()))?;
-    let err = |_:String| p.ctx.err(ErrorCode::OutcomeUnknown,"Не удалось сверить первоначальную отправку RFQ").pending(entry.lookup.clone());
+    let err = |_: String| {
+        p.ctx
+            .err(
+                ErrorCode::OutcomeUnknown,
+                "Не удалось сверить первоначальную отправку RFQ",
+            )
+            .pending(entry.lookup.clone())
+    };
     if t.chain
         .as_ref()
         .is_none_or(|tx| entry.lookup.venue_ref.as_deref() != Some(tx.hash.to_string().as_str()))
@@ -348,71 +703,165 @@ pub(in crate::venues::bsc_dex) async fn record(
             )
             .pending(entry.lookup));
     }
-    if matches!(entry.result,Some(intent::Outcome::Order(_))) {
-        return prior(p,&t.request).await?.ok_or_else(||err(String::new()));
+    if matches!(entry.result, Some(intent::Outcome::Order(_))) {
+        return prior(p, &t.request)
+            .await?
+            .ok_or_else(|| err(String::new()));
     }
     let parse = exec::swap_ctx::SwapCtx::of(&entry.lookup).ok_or_else(|| err(String::new()))?;
-    let (_, qd)=parse.decs.ok_or_else(||err(String::new()))?;
-    let gross=if let Some(g)=parse.gladius{
-        let tx=t.chain.as_ref().ok_or_else(||err(String::new()))?;
-        let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|err(String::new()))?.ok_or_else(||err(String::new()))?;
-        g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|err(String::new()))?;
-        let (debit,credit)=g.amounts(&receipt.logs).ok_or_else(||err(String::new()))?;
-        if t.request.side==Side::Buy{debit}else{credit}
-    }else if let Some(g)=parse.dexalot{
-        let tx=t.chain.as_ref().ok_or_else(||err(String::new()))?;
-        let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|err(String::new()))?.ok_or_else(||err(String::new()))?;
-        g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|err(String::new()))?;
-        let (debit,credit)=g.amounts(&receipt.logs).ok_or_else(||err(String::new()))?;
-        if t.request.side==Side::Buy{debit}else{credit}
-    }else if let Some(g)=parse.tokenlon{
-        let tx=t.chain.as_ref().ok_or_else(||err(String::new()))?;
-        let (debit,credit)=super::super::tokenlon::recovery::actual(&p.ctx,&g,tx,&t.venue_ref).await.map_err(|_|err(String::new()))?;
-        if t.request.side==Side::Buy{debit}else{credit}
-    }else if let Some(g)=parse.airswap{
-        let tx=t.chain.as_ref().ok_or_else(||err(String::new()))?;
-        let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|err(String::new()))?.ok_or_else(||err(String::new()))?;
-        g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|err(String::new()))?;
-        let (debit,credit)=g.amounts(&receipt.logs).ok_or_else(||err(String::new()))?;
-        if t.request.side==Side::Buy{debit}else{credit}
-    }else if let Some(g)=parse.zeroex{
-        let tx=t.chain.as_ref().ok_or_else(||err(String::new()))?;
-        let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|err(String::new()))?.ok_or_else(||err(String::new()))?;
-        g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|err(String::new()))?;
-        let (debit,credit)=g.amounts(&receipt.logs).ok_or_else(||err(String::new()))?;
-        if t.request.side==Side::Buy{debit}else{credit}
-    }else if let Some(g)=parse.textile{
-        let tx=t.chain.as_ref().ok_or_else(||err(String::new()))?;
-        let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|err(String::new()))?.ok_or_else(||err(String::new()))?;
-        g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|err(String::new()))?;
-        let (debit,credit)=g.amounts(&receipt.logs).ok_or_else(||err(String::new()))?;
-        if t.request.side==Side::Buy{debit}else{credit}
-    }else if let Some(g)=parse.epsilon{
-        let tx=t.chain.as_ref().ok_or_else(||err(String::new()))?;
-        let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|err(String::new()))?.ok_or_else(||err(String::new()))?;
-        g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|err(String::new()))?;
-        let (debit,credit)=g.amounts(&receipt.logs).ok_or_else(||err(String::new()))?;
-        if t.request.side==Side::Buy{debit}else{credit}
-    }else if let Some(g)=parse.raindex{
-        let tx=t.chain.as_ref().ok_or_else(||err(String::new()))?;
-        let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|err(String::new()))?.ok_or_else(||err(String::new()))?;
-        g.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|err(String::new()))?;
-        let (debit,credit)=g.amounts(&receipt.logs).ok_or_else(||err(String::new()))?;
-        if t.request.side==Side::Buy{debit}else{credit}
-    }else if let Some(native)=parse.native_rfq{
-        let tx=t.chain.as_ref().ok_or_else(||err(String::new()))?;
-        let receipt=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|err(String::new()))?.ok_or_else(||err(String::new()))?;
-        native.included(&p.ctx,tx.hash,tx.nonce,&receipt).await.map_err(|_|err(String::new()))?;
-        if t.request.side==Side::Buy{native.sold()}else{native.matches(&receipt).ok_or_else(||err(String::new()))?}
-    }else{
-        let proof=parse.rfq.ok_or_else(||err(String::new()))?;
-        let tx=t.chain.as_ref().ok_or_else(||err(String::new()))?;
-        let r=send::receipt::read(&p.ctx,tx.hash).await.map_err(|_|err(String::new()))?.ok_or_else(||err(String::new()))?;
-        if !proof_chain::same_fill(tx,&r){return Err(err(String::new()));}
-        proof.included(&p.ctx,tx.hash,tx.nonce,&r).await.map_err(|_|err(String::new()))?;
-        if t.request.side==Side::Buy{proof.amount}else{proof.proceeds}
+    let (_, qd) = parse.decs.ok_or_else(|| err(String::new()))?;
+    let gross = if let Some(g) = parse.gladius {
+        let tx = t.chain.as_ref().ok_or_else(|| err(String::new()))?;
+        let receipt = send::receipt::read(&p.ctx, tx.hash)
+            .await
+            .map_err(|_| err(String::new()))?
+            .ok_or_else(|| err(String::new()))?;
+        g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+            .await
+            .map_err(|_| err(String::new()))?;
+        let (debit, credit) = g.amounts(&receipt.logs).ok_or_else(|| err(String::new()))?;
+        if t.request.side == Side::Buy {
+            debit
+        } else {
+            credit
+        }
+    } else if let Some(g) = parse.dexalot {
+        let tx = t.chain.as_ref().ok_or_else(|| err(String::new()))?;
+        let receipt = send::receipt::read(&p.ctx, tx.hash)
+            .await
+            .map_err(|_| err(String::new()))?
+            .ok_or_else(|| err(String::new()))?;
+        g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+            .await
+            .map_err(|_| err(String::new()))?;
+        let (debit, credit) = g.amounts(&receipt.logs).ok_or_else(|| err(String::new()))?;
+        if t.request.side == Side::Buy {
+            debit
+        } else {
+            credit
+        }
+    } else if let Some(g) = parse.tokenlon {
+        let tx = t.chain.as_ref().ok_or_else(|| err(String::new()))?;
+        let (debit, credit) =
+            super::super::tokenlon::recovery::actual(&p.ctx, &g, tx, &t.venue_ref)
+                .await
+                .map_err(|_| err(String::new()))?;
+        if t.request.side == Side::Buy {
+            debit
+        } else {
+            credit
+        }
+    } else if let Some(g) = parse.airswap {
+        let tx = t.chain.as_ref().ok_or_else(|| err(String::new()))?;
+        let receipt = send::receipt::read(&p.ctx, tx.hash)
+            .await
+            .map_err(|_| err(String::new()))?
+            .ok_or_else(|| err(String::new()))?;
+        g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+            .await
+            .map_err(|_| err(String::new()))?;
+        let (debit, credit) = g.amounts(&receipt.logs).ok_or_else(|| err(String::new()))?;
+        if t.request.side == Side::Buy {
+            debit
+        } else {
+            credit
+        }
+    } else if let Some(g) = parse.zeroex {
+        let tx = t.chain.as_ref().ok_or_else(|| err(String::new()))?;
+        let receipt = send::receipt::read(&p.ctx, tx.hash)
+            .await
+            .map_err(|_| err(String::new()))?
+            .ok_or_else(|| err(String::new()))?;
+        g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+            .await
+            .map_err(|_| err(String::new()))?;
+        let (debit, credit) = g.amounts(&receipt.logs).ok_or_else(|| err(String::new()))?;
+        if t.request.side == Side::Buy {
+            debit
+        } else {
+            credit
+        }
+    } else if let Some(g) = parse.textile {
+        let tx = t.chain.as_ref().ok_or_else(|| err(String::new()))?;
+        let receipt = send::receipt::read(&p.ctx, tx.hash)
+            .await
+            .map_err(|_| err(String::new()))?
+            .ok_or_else(|| err(String::new()))?;
+        g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+            .await
+            .map_err(|_| err(String::new()))?;
+        let (debit, credit) = g.amounts(&receipt.logs).ok_or_else(|| err(String::new()))?;
+        if t.request.side == Side::Buy {
+            debit
+        } else {
+            credit
+        }
+    } else if let Some(g) = parse.epsilon {
+        let tx = t.chain.as_ref().ok_or_else(|| err(String::new()))?;
+        let receipt = send::receipt::read(&p.ctx, tx.hash)
+            .await
+            .map_err(|_| err(String::new()))?
+            .ok_or_else(|| err(String::new()))?;
+        g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+            .await
+            .map_err(|_| err(String::new()))?;
+        let (debit, credit) = g.amounts(&receipt.logs).ok_or_else(|| err(String::new()))?;
+        if t.request.side == Side::Buy {
+            debit
+        } else {
+            credit
+        }
+    } else if let Some(g) = parse.raindex {
+        let tx = t.chain.as_ref().ok_or_else(|| err(String::new()))?;
+        let receipt = send::receipt::read(&p.ctx, tx.hash)
+            .await
+            .map_err(|_| err(String::new()))?
+            .ok_or_else(|| err(String::new()))?;
+        g.included(&p.ctx, tx.hash, tx.nonce, &receipt)
+            .await
+            .map_err(|_| err(String::new()))?;
+        let (debit, credit) = g.amounts(&receipt.logs).ok_or_else(|| err(String::new()))?;
+        if t.request.side == Side::Buy {
+            debit
+        } else {
+            credit
+        }
+    } else if let Some(native) = parse.native_rfq {
+        let tx = t.chain.as_ref().ok_or_else(|| err(String::new()))?;
+        let receipt = send::receipt::read(&p.ctx, tx.hash)
+            .await
+            .map_err(|_| err(String::new()))?
+            .ok_or_else(|| err(String::new()))?;
+        native
+            .included(&p.ctx, tx.hash, tx.nonce, &receipt)
+            .await
+            .map_err(|_| err(String::new()))?;
+        if t.request.side == Side::Buy {
+            native.sold()
+        } else {
+            native.matches(&receipt).ok_or_else(|| err(String::new()))?
+        }
+    } else {
+        let proof = parse.rfq.ok_or_else(|| err(String::new()))?;
+        let tx = t.chain.as_ref().ok_or_else(|| err(String::new()))?;
+        let r = send::receipt::read(&p.ctx, tx.hash)
+            .await
+            .map_err(|_| err(String::new()))?
+            .ok_or_else(|| err(String::new()))?;
+        if !proof_chain::same_fill(tx, &r) {
+            return Err(err(String::new()));
+        }
+        proof
+            .included(&p.ctx, tx.hash, tx.nonce, &r)
+            .await
+            .map_err(|_| err(String::new()))?;
+        if t.request.side == Side::Buy {
+            proof.amount
+        } else {
+            proof.proceeds
+        }
     };
-    let gross=super::super::num::to_decimal(gross,qd).ok_or_else(||err(String::new()))?;
+    let gross = super::super::num::to_decimal(gross, qd).ok_or_else(|| err(String::new()))?;
     let s = intent::SpotFill {
         trade: t.clone(),
         gross_quote: gross,
@@ -442,44 +891,83 @@ async fn send_selected(p: &Parts, req: TradeRequest, id: B256) -> GatewayResult<
     ctx.bound()?;
     let who = wallet::signer::address(ctx)?;
     let mode = req.route.as_ref().map(|r| r.mode);
-    let (result, fallback_fee) = if mode==Some(RouteMode::ZeroEx(id)) {
-        let ticket=p.zeroex.take(who,id).ok_or_else(||routing::no(p,"Нужна новая подтверждённая заявка 0x"))?;
-        return Box::pin(super::super::zeroex::trade(p,req,&ticket)).await;
-    }else if mode == Some(RouteMode::Raindex(Some(id))) {
-        let t = p.raindex.take(who, id).ok_or_else(|| routing::no(p, "Нужна новая котировка Raindex"))?;
-        let result = super::super::raindex::settlement::trade(p, req.clone(), &t).await;
-        (result, t.fallback_fee)
-    } else if mode == Some(RouteMode::Rfq(id)) {
-        if req.route.as_ref().and_then(|r|r.exec_note.as_deref())==Some(super::super::dexalot::LABEL) {
-            let ticket=p.dexalot.take(who,id).ok_or_else(||routing::no(p,"Требуется новая подтверждённая заявка Dexalot"))?;
-            return Box::pin(super::super::dexalot::trade(p,req,&ticket)).await;
-        }
-        if req.route.as_ref().and_then(|r|r.exec_note.as_deref())==Some(super::super::tokenlon::LABEL) {
-            let ticket=p.tokenlon.take(who,id).ok_or_else(||routing::no(p,"Требуется новая персональная заявка Tokenlon"))?;
-            return Box::pin(super::super::tokenlon::settlement::trade(p,req,&ticket)).await;
-        }
-        if req.route.as_ref().and_then(|r|r.exec_note.as_deref())==Some(super::super::airswap::LABEL) {
-            let ticket=p.airswap.take(who,id).ok_or_else(||routing::no(p,"Требуется новая подтверждённая заявка AirSwap"))?;
-            return Box::pin(super::super::airswap::trade(p,req,&ticket)).await;
-        }
-        if req.route.as_ref().and_then(|r|r.exec_note.as_deref())==Some(super::super::textile::LABEL) {
-            let ticket=p.textile.take(who,id).ok_or_else(||routing::no(p,"Требуется новая подтверждённая заявка Textile"))?;
-            return Box::pin(super::super::textile::trade(p,req,&ticket)).await;
-        }
-        let old=p.rfqs.take(who,id);
-        let native=p.native_quotes.take(who,id);
-        let gladius=p.gladius.take(who,id);
-        let epsilon=p.epsilon.take(who,id);
-        match (old,native,gladius,epsilon) {
-            (None,None,None,Some(t))=>(super::super::epsilon::trade::trade(p,req.clone(),&t).await,t.fallback_fee),
-            (None,None,Some(t),None)=>(super::super::gladius::settlement::trade(p,req.clone(),&t).await,t.fallback_fee),
-            (Some(q),None,None,None)=>(selected(p,req.clone(),id,who,&q).await,q.fallback_fee),
-            (None,Some(t),None,None)=>(super::super::native_rfq::routing::trade(p,req.clone(),&t).await,t.fallback_fee),
-            _=>return Err(routing::no(p,"Подписанная RFQ отсутствует или неоднозначна, нужна новая котировка")),
-        }
-    } else {
-        return Err(routing::no(p, "Билет не соответствует выбранному маршруту"));
-    };
+    let (result, fallback_fee) =
+        if mode == Some(RouteMode::ZeroEx(id)) {
+            let ticket = p
+                .zeroex
+                .take(who, id)
+                .ok_or_else(|| routing::no(p, "Нужна новая подтверждённая заявка 0x"))?;
+            return Box::pin(super::super::zeroex::trade(p, req, &ticket)).await;
+        } else if mode == Some(RouteMode::Raindex(Some(id))) {
+            let t = p
+                .raindex
+                .take(who, id)
+                .ok_or_else(|| routing::no(p, "Нужна новая котировка Raindex"))?;
+            let result = super::super::raindex::settlement::trade(p, req.clone(), &t).await;
+            (result, t.fallback_fee)
+        } else if mode == Some(RouteMode::Rfq(id)) {
+            if req.route.as_ref().and_then(|r| r.exec_note.as_deref())
+                == Some(super::super::dexalot::LABEL)
+            {
+                let ticket = p.dexalot.take(who, id).ok_or_else(|| {
+                    routing::no(p, "Требуется новая подтверждённая заявка Dexalot")
+                })?;
+                return Box::pin(super::super::dexalot::trade(p, req, &ticket)).await;
+            }
+            if req.route.as_ref().and_then(|r| r.exec_note.as_deref())
+                == Some(super::super::tokenlon::LABEL)
+            {
+                let ticket = p.tokenlon.take(who, id).ok_or_else(|| {
+                    routing::no(p, "Требуется новая персональная заявка Tokenlon")
+                })?;
+                return Box::pin(super::super::tokenlon::settlement::trade(p, req, &ticket)).await;
+            }
+            if req.route.as_ref().and_then(|r| r.exec_note.as_deref())
+                == Some(super::super::airswap::LABEL)
+            {
+                let ticket = p.airswap.take(who, id).ok_or_else(|| {
+                    routing::no(p, "Требуется новая подтверждённая заявка AirSwap")
+                })?;
+                return Box::pin(super::super::airswap::trade(p, req, &ticket)).await;
+            }
+            if req.route.as_ref().and_then(|r| r.exec_note.as_deref())
+                == Some(super::super::textile::LABEL)
+            {
+                let ticket = p.textile.take(who, id).ok_or_else(|| {
+                    routing::no(p, "Требуется новая подтверждённая заявка Textile")
+                })?;
+                return Box::pin(super::super::textile::trade(p, req, &ticket)).await;
+            }
+            let old = p.rfqs.take(who, id);
+            let native = p.native_quotes.take(who, id);
+            let gladius = p.gladius.take(who, id);
+            let epsilon = p.epsilon.take(who, id);
+            match (old, native, gladius, epsilon) {
+                (None, None, None, Some(t)) => (
+                    super::super::epsilon::trade::trade(p, req.clone(), &t).await,
+                    t.fallback_fee,
+                ),
+                (None, None, Some(t), None) => (
+                    super::super::gladius::settlement::trade(p, req.clone(), &t).await,
+                    t.fallback_fee,
+                ),
+                (Some(q), None, None, None) => {
+                    (selected(p, req.clone(), id, who, &q).await, q.fallback_fee)
+                }
+                (None, Some(t), None, None) => (
+                    super::super::native_rfq::routing::trade(p, req.clone(), &t).await,
+                    t.fallback_fee,
+                ),
+                _ => {
+                    return Err(routing::no(
+                        p,
+                        "Подписанная RFQ отсутствует или неоднозначна, нужна новая котировка",
+                    ));
+                }
+            }
+        } else {
+            return Err(routing::no(p, "Билет не соответствует выбранному маршруту"));
+        };
     let Err(e) = result else {
         return result;
     };
@@ -535,7 +1023,7 @@ async fn selected(
 ) -> GatewayResult<TradeResult> {
     let ctx = &p.ctx;
     if !super::enabled(ctx)
-        || !super::api_wallet(ctx,&q.source).is_ok_and(|w|super::allowed(w,who))
+        || !super::api_wallet(ctx, &q.source).is_ok_and(|w| super::allowed(w, who))
         || ctx.text("hashflow.source")? != q.source
         || !routing::timely(p, q)
         || req.remeasure.as_ref().is_some_and(|r| !r.any_executor)
@@ -619,7 +1107,11 @@ async fn selected(
         .map_err(|e| routing::no(p, &e))?;
     let mut parse = exec::swap_ctx::SwapCtx::swap(who, tokens, decs, &[], None, None);
     let proof = ReceiptProof {
-        original:Some(proof_chain::Original{chain,target:q.firm.target_contract,calldata:alloy_primitives::keccak256(&q.firm.calldata)}),
+        original: Some(proof_chain::Original {
+            chain,
+            target: q.firm.target_contract,
+            calldata: alloy_primitives::keccak256(&q.firm.calldata),
+        }),
         pool: q.firm.quote_data.pool,
         trader: who,
         input: tokens.0,
@@ -645,10 +1137,21 @@ async fn selected(
         false,
         Some(hold),
     );
-    let done=super::dispatch::submit(p,&req,dispatch,send).await?;
-    if matches!(done.chain.outcome,TxOutcome::Included|TxOutcome::Reverted){
-        let r=done.receipt.as_ref().ok_or_else(|| parse.attach(ctx.err(ErrorCode::OutcomeUnknown,"Отсутствует квитанция Hashflow").with_tx(done.chain.clone())))?;
-        proof.included(ctx,done.chain.hash,done.chain.nonce,r).await.map_err(|e|parse.attach(e.with_tx(done.chain.clone())))?;
+    let done = super::dispatch::submit(p, &req, dispatch, send).await?;
+    if matches!(
+        done.chain.outcome,
+        TxOutcome::Included | TxOutcome::Reverted
+    ) {
+        let r = done.receipt.as_ref().ok_or_else(|| {
+            parse.attach(
+                ctx.err(ErrorCode::OutcomeUnknown, "Отсутствует квитанция Hashflow")
+                    .with_tx(done.chain.clone()),
+            )
+        })?;
+        proof
+            .included(ctx, done.chain.hash, done.chain.nonce, r)
+            .await
+            .map_err(|e| parse.attach(e.with_tx(done.chain.clone())))?;
     }
     exec::result::by(
         exec::result::result(ctx, req, done, who, tokens, decs, &[]).map_err(|e| parse.attach(e)),

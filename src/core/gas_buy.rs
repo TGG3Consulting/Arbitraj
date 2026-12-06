@@ -103,7 +103,12 @@ pub fn current(wallet: &str) -> Option<Buy> {
 pub fn take_credited(wallet: &str) -> Option<(String, String, Decimal)> {
     let mut m = buys();
     match m.get(wallet) {
-        Some(Buy { stage: Stage::Credited(h), cex, usdt, busy: false }) => {
+        Some(Buy {
+            stage: Stage::Credited(h),
+            cex,
+            usdt,
+            busy: false,
+        }) => {
             let r = (cex.0.clone(), h.clone(), *usdt);
             m.remove(wallet);
             Some(r)
@@ -115,8 +120,15 @@ pub fn take_credited(wallet: &str) -> Option<(String, String, Decimal)> {
 /// Команды «Купить газ» / «Повторить вывод». Принимает: ядро, действие, кто. Возвращает: None — действие не отсюда.
 pub async fn command(core: &Core, a: &ManualAction, who: &str) -> Option<Result<String, String>> {
     match a {
-        ManualAction::BuyGas { dex, wallet, cex, usdt } => Some(buy(core, dex, wallet, cex, usdt, who).await),
-        ManualAction::RetryGasWithdraw { dex, wallet, cex } => Some(retry(core, dex, wallet, cex, who).await),
+        ManualAction::BuyGas {
+            dex,
+            wallet,
+            cex,
+            usdt,
+        } => Some(buy(core, dex, wallet, cex, usdt, who).await),
+        ManualAction::RetryGasWithdraw { dex, wallet, cex } => {
+            Some(retry(core, dex, wallet, cex, who).await)
+        }
         _ => None,
     }
 }
@@ -126,20 +138,37 @@ fn mark(wallet: &str, cex: &VenueId, usdt: Decimal, retry: bool) -> Result<Mark,
     let mut m = buys();
     if let Some(b) = m.get(wallet) {
         if b.busy {
-            return Err(format!("Купить газ уже идёт: {}, {}.", b.cex.0, stage_text(&b.stage)));
+            return Err(format!(
+                "Купить газ уже идёт: {}, {}.",
+                b.cex.0,
+                stage_text(&b.stage)
+            ));
         }
         if !retry && matches!(b.stage, Stage::WithdrawFailed(_)) {
-            return Err(format!("Купленный газ уже лежит на {} — сначала «Повторить вывод».", b.cex.0));
+            return Err(format!(
+                "Купленный газ уже лежит на {} — сначала «Повторить вывод».",
+                b.cex.0
+            ));
         }
         if retry && (b.cex != *cex || !matches!(b.stage, Stage::WithdrawFailed(_))) {
             return Err("Повторить вывод нечего: отклонённого вывода купленного газа нет".into());
         }
     }
     if retry {
-        let b = m.get_mut(wallet).ok_or("Повторить вывод нечего: покупки газа не было")?;
+        let b = m
+            .get_mut(wallet)
+            .ok_or("Повторить вывод нечего: покупки газа не было")?;
         b.busy = true;
     } else {
-        m.insert(wallet.to_string(), Buy { cex: cex.clone(), usdt, stage: Stage::Checking, busy: true });
+        m.insert(
+            wallet.to_string(),
+            Buy {
+                cex: cex.clone(),
+                usdt,
+                stage: Stage::Checking,
+                busy: true,
+            },
+        );
     }
     Ok(Mark(wallet.to_string()))
 }
@@ -147,51 +176,119 @@ fn mark(wallet: &str, cex: &VenueId, usdt: Decimal, retry: bool) -> Result<Mark,
 /// Адрес кошелька у адаптера DEX (из ключа). Ошибки: текст причины.
 async fn address(core: &Core, dex: &VenueId, wallet: &str) -> Result<String, String> {
     let acc = crate::core::types::DexAccountId(wallet.to_string());
-    let gw = core.inner.deps.gw.get_as(dex, Some(&acc)).await.map_err(|e| e.message)?;
-    gw.wallet_address().await.map_err(|e| format!("адрес кошелька: {}", e.message))
+    let gw = core
+        .inner
+        .deps
+        .gw
+        .get_as(dex, Some(&acc))
+        .await
+        .map_err(|e| e.message)?;
+    gw.wallet_address()
+        .await
+        .map_err(|e| format!("адрес кошелька: {}", e.message))
 }
 
 /// Покупка и вывод. Ошибки: текст причины для человека.
-async fn buy(core: &Core, dex: &str, wallet: &str, cex: &str, usdt: &str, who: &str) -> Result<String, String> {
-    let usdt: Decimal = usdt.trim().replace(',', ".").parse().map_err(|_| format!("сумма «{usdt}» — не число"))?;
+async fn buy(
+    core: &Core,
+    dex: &str,
+    wallet: &str,
+    cex: &str,
+    usdt: &str,
+    who: &str,
+) -> Result<String, String> {
+    let usdt: Decimal = usdt
+        .trim()
+        .replace(',', ".")
+        .parse()
+        .map_err(|_| format!("сумма «{usdt}» — не число"))?;
     let (dex, cex) = (VenueId(dex.into()), VenueId(cex.into()));
     let _mark = mark(wallet, &cex, usdt, false)?;
     let addr = address(core, &dex, wallet).await?;
     let p = plan::plan(core, &dex, wallet, &cex, usdt).await?;
     let id = format!("gb{}", Utc::now().format("%Y%m%d%H%M%S%3f"));
-    let line = format!("Купить газ {id}: {usdt} USDT на {} → {} {} кошелька «{}», нажал {who}", cex.0, p.qty, p.ticker, p.name);
-    core.inner.deps.log(Level::Info, "core.gas_buy", Some(&cex.0), line, None).await;
+    let line = format!(
+        "Купить газ {id}: {usdt} USDT на {} → {} {} кошелька «{}», нажал {who}",
+        cex.0, p.qty, p.ticker, p.name
+    );
+    core.inner
+        .deps
+        .log(Level::Info, "core.gas_buy", Some(&cex.0), line, None)
+        .await;
     set(wallet, Stage::Buying);
-    let r = super::trade_ops::trade(core, &id, &cex, &p.asset, Side::Buy, p.qty, None, p.avg, Some(p.worst), Some(usdt), None)
-        .await
-        .map_err(|e| {
-            if e.outcome_unknown() {
-                format!("Купить газ: исход ордера на {} неизвестен — проверьте баланс на бирже: {}", cex.0, e.message)
-            } else {
-                format!("Купить газ: покупка на {} не прошла — USDT на месте: {}", cex.0, e.message)
-            }
-        })?;
+    let r = super::trade_ops::trade(
+        core,
+        &id,
+        &cex,
+        &p.asset,
+        Side::Buy,
+        p.qty,
+        None,
+        p.avg,
+        Some(p.worst),
+        Some(usdt),
+        None,
+    )
+    .await
+    .map_err(|e| {
+        if e.outcome_unknown() {
+            format!(
+                "Купить газ: исход ордера на {} неизвестен — проверьте баланс на бирже: {}",
+                cex.0, e.message
+            )
+        } else {
+            format!(
+                "Купить газ: покупка на {} не прошла — USDT на месте: {}",
+                cex.0, e.message
+            )
+        }
+    })?;
     if r.filled_qty <= Decimal::ZERO {
-        return Err(format!("Купить газ: ордер на {} не исполнился и отменён — USDT на месте.", cex.0));
+        return Err(format!(
+            "Купить газ: ордер на {} не исполнился и отменён — USDT на месте.",
+            cex.0
+        ));
     }
-    let fee: Decimal = r.fees.iter().filter(|f| f.asset == p.ticker).map(|f| f.amount).sum();
+    let fee: Decimal = r
+        .fees
+        .iter()
+        .filter(|f| f.asset == p.ticker)
+        .map(|f| f.amount)
+        .sum();
     let qty = r.filled_qty - fee;
     set(wallet, Stage::Bought(qty));
     withdraw(core, (&dex, &cex), wallet, &addr, qty, &p, &id).await
 }
 
 /// «Повторить вывод» купленного газа (без новой покупки). Ошибки: текст причины.
-async fn retry(core: &Core, dex: &str, wallet: &str, cex: &str, who: &str) -> Result<String, String> {
+async fn retry(
+    core: &Core,
+    dex: &str,
+    wallet: &str,
+    cex: &str,
+    who: &str,
+) -> Result<String, String> {
     let (dex, cex) = (VenueId(dex.into()), VenueId(cex.into()));
     let _mark = mark(wallet, &cex, Decimal::ZERO, true)?;
-    let Some(Buy { stage: Stage::WithdrawFailed(qty), usdt, .. }) = current(wallet) else {
+    let Some(Buy {
+        stage: Stage::WithdrawFailed(qty),
+        usdt,
+        ..
+    }) = current(wallet)
+    else {
         return Err("Повторить вывод нечего".into());
     };
     let addr = address(core, &dex, wallet).await?;
     let p = plan::plan(core, &dex, wallet, &cex, usdt).await?;
     let id = format!("gb{}", Utc::now().format("%Y%m%d%H%M%S%3f"));
-    let line = format!("Купить газ {id}: повтор вывода {qty} {} с {}, нажал {who}", p.ticker, cex.0);
-    core.inner.deps.log(Level::Info, "core.gas_buy", Some(&cex.0), line, None).await;
+    let line = format!(
+        "Купить газ {id}: повтор вывода {qty} {} с {}, нажал {who}",
+        p.ticker, cex.0
+    );
+    core.inner
+        .deps
+        .log(Level::Info, "core.gas_buy", Some(&cex.0), line, None)
+        .await;
     withdraw(core, (&dex, &cex), wallet, &addr, qty, &p, &id).await
 }
 
@@ -207,13 +304,22 @@ async fn withdraw(
 ) -> Result<String, String> {
     if address(core, dex, wallet).await? != addr {
         set(wallet, Stage::WithdrawFailed(qty));
-        return Err(format!("Купить газ: адрес кошелька {} изменился — повторите.", p.name));
+        return Err(format!(
+            "Купить газ: адрес кошелька {} изменился — повторите.",
+            p.name
+        ));
     }
     set(wallet, Stage::Withdrawing);
     let mut gas = Vec::new();
-    match super::transfers::send_as(core, id, cex, dex, &p.asset, qty, Some(&p.wallet), &mut gas).await {
+    match super::transfers::send_as(core, id, cex, dex, &p.asset, qty, Some(&p.wallet), &mut gas)
+        .await
+    {
         Ok((sent, credited)) => {
-            let hash = sent.tx_hash.clone().or(credited.tx_hash.clone()).unwrap_or_else(|| sent.venue_ref.clone());
+            let hash = sent
+                .tx_hash
+                .clone()
+                .or(credited.tx_hash.clone())
+                .unwrap_or_else(|| sent.venue_ref.clone());
             set(wallet, Stage::Credited(hash.clone()));
             Ok(format!(
                 "Куплено {qty} {} на {} за {} USDT, выведено на кошелёк {} (вывод {hash}), зачислено {} {}; очередь подпишет отмену сама",
@@ -223,11 +329,17 @@ async fn withdraw(
         Err(e) => {
             set(wallet, Stage::WithdrawFailed(qty));
             let why = if e.code == Some(ErrorCode::InvalidAddress) {
-                format!("адрес не в белом списке вывода биржи — добавьте адрес кошелька {} в кабинете {} ({})", p.name, cex.0, e.message)
+                format!(
+                    "адрес не в белом списке вывода биржи — добавьте адрес кошелька {} в кабинете {} ({})",
+                    p.name, cex.0, e.message
+                )
             } else {
                 e.message
             };
-            Err(format!("Куплено {qty} {} на {}, вывод отклонён: {why}.", p.ticker, cex.0))
+            Err(format!(
+                "Куплено {qty} {} на {}, вывод отклонён: {why}.",
+                p.ticker, cex.0
+            ))
         }
     }
 }

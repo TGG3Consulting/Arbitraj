@@ -139,63 +139,187 @@ fn no_route(ctx: &Ctx, e: &Entry, why: &str) -> GatewayError {
 /// исключён (как раньше, check/probe.rs); NoRoute — через исполнитель событие пула не найдено (не настройка и не
 /// вердикт по монете: «не проверено», пул не исключается).
 pub async fn emitter(ctx: &Ctx, e: &Entry, logs: &[SimLog]) -> GatewayResult<()> {
-    if e.family.variant.prop_venue(){
+    if e.family.variant.prop_venue() {
         use super::super::exec::prop_abi::IProp::Swapped;
-        let r=super::super::pools::prop_venue::Roles::read(ctx,e.family.id)?;
-        let owner=super::super::wallet::signer::address(ctx)?;
-        let mut swaps=logs.iter().filter(|v|v.address==r.router()&&v.topics.first()==Some(&Swapped::SIGNATURE_HASH));
-        let observed=swaps.next().and_then(|v|Swapped::decode_raw_log(v.topics.iter().copied(),&v.data).ok());
-        let confirmed=swaps.next().is_none()&&observed.is_some_and(|v|{
-            let t=super::super::exec::prop_plan::probe_target(ctx,e,v.tokenIn).ok();
-            let sender=if t==Some(r.router()){Some(owner)}else{t};
-            (v.tokenIn.min(v.tokenOut),v.tokenIn.max(v.tokenOut))==(e.pool.token0,e.pool.token1)&&v.recipient==owner&&Some(v.sender)==sender&&!v.amountIn.is_zero()&&!v.amountOut.is_zero()&&[r.quoted_venue(),r.fallback()].contains(&v.marketMaker)
+        let r = super::super::pools::prop_venue::Roles::read(ctx, e.family.id)?;
+        let owner = super::super::wallet::signer::address(ctx)?;
+        let mut swaps = logs.iter().filter(|v| {
+            v.address == r.router() && v.topics.first() == Some(&Swapped::SIGNATURE_HASH)
         });
-        return confirmed.then_some(()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"LambdaClass: публичная заявка кошелька не подтвердила источник выплаты"));
+        let observed = swaps
+            .next()
+            .and_then(|v| Swapped::decode_raw_log(v.topics.iter().copied(), &v.data).ok());
+        let confirmed = swaps.next().is_none()
+            && observed.is_some_and(|v| {
+                let t = super::super::exec::prop_plan::probe_target(ctx, e, v.tokenIn).ok();
+                let sender = if t == Some(r.router()) {
+                    Some(owner)
+                } else {
+                    t
+                };
+                (v.tokenIn.min(v.tokenOut), v.tokenIn.max(v.tokenOut))
+                    == (e.pool.token0, e.pool.token1)
+                    && v.recipient == owner
+                    && Some(v.sender) == sender
+                    && !v.amountIn.is_zero()
+                    && !v.amountOut.is_zero()
+                    && [r.quoted_venue(), r.fallback()].contains(&v.marketMaker)
+            });
+        return confirmed.then_some(()).ok_or_else(|| {
+            ctx.err(
+                ErrorCode::NoRoute,
+                "LambdaClass: публичная заявка кошелька не подтвердила источник выплаты",
+            )
+        });
     }
-    if e.family.variant==super::super::pools::family_variant::Variant::IntegralSize{
+    if e.family.variant == super::super::pools::family_variant::Variant::IntegralSize {
         use super::super::exec::integral_wallet::IRelay::Sell;
-        let r=super::super::pools::integral_size::Roles::read(ctx,e.family.id)?;
-        let mut fills=logs.iter().filter(|log|log.address==r.relay&&log.topics.first()==Some(&Sell::SIGNATURE_HASH));
-        let (a,b)=(e.pool.token0,e.pool.token1);
-        let event=fills.next().and_then(|l|Sell::decode_raw_log(l.topics.iter().copied(),&l.data).ok());
-        return (fills.next().is_none()&&event.is_some_and(|v|v.orderContract==r.delay&&!v.orderId.is_zero()&&((v.tokenIn,v.tokenOut)==(a,b)||(v.tokenIn,v.tokenOut)==(b,a)))).then_some(()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Integral SIZE: мгновенная продажа не подтверждена"));
+        let r = super::super::pools::integral_size::Roles::read(ctx, e.family.id)?;
+        let mut fills = logs.iter().filter(|log| {
+            log.address == r.relay && log.topics.first() == Some(&Sell::SIGNATURE_HASH)
+        });
+        let (a, b) = (e.pool.token0, e.pool.token1);
+        let event = fills
+            .next()
+            .and_then(|l| Sell::decode_raw_log(l.topics.iter().copied(), &l.data).ok());
+        return (fills.next().is_none()
+            && event.is_some_and(|v| {
+                v.orderContract == r.delay
+                    && !v.orderId.is_zero()
+                    && ((v.tokenIn, v.tokenOut) == (a, b) || (v.tokenIn, v.tokenOut) == (b, a))
+            }))
+        .then_some(())
+        .ok_or_else(|| {
+            ctx.err(
+                ErrorCode::NoRoute,
+                "Integral SIZE: мгновенная продажа не подтверждена",
+            )
+        });
     }
-    if let PoolState::Brokerbot(s)=&e.pool.state {
+    if let PoolState::Brokerbot(s) = &e.pool.state {
         return (logs.iter().filter(|l|super::brokerbot_probe::traded(s,l)).count()==1).then_some(())
             .ok_or_else(||ctx.err(ErrorCode::NoRoute,"Aktionariat: отсутствует единственный обмен исходных акций на валюту этого брокера"));
     }
     if super::super::quote::uses_wallet_quoter(e.family.variant) {
-        let event=if e.family.variant==super::super::pools::family_variant::Variant::Pendle {
+        let event = if e.family.variant == super::super::pools::family_variant::Variant::Pendle {
             super::super::exec::pendle_wallet::IAdapter::Swap::SIGNATURE_HASH
-        } else { super::super::pools::abi_v2v3::IV2Pair::Swap::SIGNATURE_HASH };
-        let count=logs.iter().filter(|l|l.address==e.pool.reference.address() && l.topics.first()==Some(&event)).count();
-        return (count==1).then_some(()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Проба не подтвердила единственный обмен выбранной пары"));
+        } else {
+            super::super::pools::abi_v2v3::IV2Pair::Swap::SIGNATURE_HASH
+        };
+        let count = logs
+            .iter()
+            .filter(|l| l.address == e.pool.reference.address() && l.topics.first() == Some(&event))
+            .count();
+        return (count == 1).then_some(()).ok_or_else(|| {
+            ctx.err(
+                ErrorCode::NoRoute,
+                "Проба не подтвердила единственный обмен выбранной пары",
+            )
+        });
     }
-    if e.family.variant.umbrae(){
-        let topic=super::super::pools::umbrae::swap_topic(e.family.variant);
-        return logs.iter().any(|l|l.address==e.pool.reference.address() && l.topics.first()==Some(&topic)).then_some(()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"У проверенной пары Umbrae нет события Swap"));
+    if e.family.variant.umbrae() {
+        let topic = super::super::pools::umbrae::swap_topic(e.family.variant);
+        return logs
+            .iter()
+            .any(|l| l.address == e.pool.reference.address() && l.topics.first() == Some(&topic))
+            .then_some(())
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "У проверенной пары Umbrae нет события Swap",
+                )
+            });
     }
     if super::super::pools::sectorone::enabled(e) {
-        let swap=if e.family.proto==super::super::pools::families::Proto::LbV20 {
+        let swap = if e.family.proto == super::super::pools::families::Proto::LbV20 {
             super::super::pools::abi_lb20::ILBPairV20::Swap::SIGNATURE_HASH
-        }else{super::super::pools::abi_lb::ILBPair::Swap::SIGNATURE_HASH};
-        return logs.iter().any(|l| l.address==e.pool.reference.address() && l.topics.first()==Some(&swap))
-            .then_some(()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Рынок SectorOne не выпустил событие Swap"));
+        } else {
+            super::super::pools::abi_lb::ILBPair::Swap::SIGNATURE_HASH
+        };
+        return logs
+            .iter()
+            .any(|l| l.address == e.pool.reference.address() && l.topics.first() == Some(&swap))
+            .then_some(())
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Рынок SectorOne не выпустил событие Swap",
+                )
+            });
     }
     if e.family.variant.solidly_clone() {
-        let sig=alloy_primitives::keccak256("Swap(address,address,uint256,uint256,uint256,uint256)");
-        return (logs.iter().filter(|l|l.address==e.pool.reference.address() && l.topics.first()==Some(&sig)).count()==1)
-            .then_some(()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Нет однозначного Swap исходной пары Solidly"));
+        let sig =
+            alloy_primitives::keccak256("Swap(address,address,uint256,uint256,uint256,uint256)");
+        return (logs
+            .iter()
+            .filter(|l| l.address == e.pool.reference.address() && l.topics.first() == Some(&sig))
+            .count()
+            == 1)
+            .then_some(())
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Нет однозначного Swap исходной пары Solidly",
+                )
+            });
     }
-    if e.family.variant==super::super::pools::family_variant::Variant::VvsV3 {
-        return logs.iter().any(|l|l.address==e.pool.reference.address() && l.topics.first()==Some(&super::super::pools::abi_v2v3::IPancakeV3Pool::Swap::SIGNATURE_HASH))
-            .then_some(()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Пул VVS не выпустил зарегистрированное событие Swap"));
+    if e.family.variant == super::super::pools::family_variant::Variant::VvsV3 {
+        return logs
+            .iter()
+            .any(|l| {
+                l.address == e.pool.reference.address()
+                    && l.topics.first()
+                        == Some(
+                            &super::super::pools::abi_v2v3::IPancakeV3Pool::Swap::SIGNATURE_HASH,
+                        )
+            })
+            .then_some(())
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Пул VVS не выпустил зарегистрированное событие Swap",
+                )
+            });
     }
-    if matches!(e.family.variant,super::super::pools::family_variant::Variant::RegisteredUniV3 | super::super::pools::family_variant::Variant::ShibaswapV2) {
-        return logs.iter().any(|l|l.address==e.pool.reference.address() && l.topics.first()==Some(&super::super::pools::abi_v2v3::IUniswapV3Pool::Swap::SIGNATURE_HASH))
-            .then_some(()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Зарегистрированный V3 пул не выпустил событие Swap"));
+    if matches!(
+        e.family.variant,
+        super::super::pools::family_variant::Variant::RegisteredUniV3
+            | super::super::pools::family_variant::Variant::ShibaswapV2
+    ) {
+        return logs
+            .iter()
+            .any(|l| {
+                l.address == e.pool.reference.address()
+                    && l.topics.first()
+                        == Some(
+                            &super::super::pools::abi_v2v3::IUniswapV3Pool::Swap::SIGNATURE_HASH,
+                        )
+            })
+            .then_some(())
+            .ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Зарегистрированный V3 пул не выпустил событие Swap",
+                )
+            });
     }
-    if matches!(&e.pool.state,PoolState::Motoswap(_) | PoolState::Ammalgam(_) | PoolState::DefiPlaza(_) | PoolState::Mooniswap(_) | PoolState::BalancerV1(_) | PoolState::BancorV3(_) | PoolState::UniswapV1(_) | PoolState::Rubicon(_) | PoolState::Bundles(_) | PoolState::Dagrow(_) | PoolState::Antfarm(_) | PoolState::MintClub(_) | PoolState::Temple(_) | PoolState::Carbon(_)) || e.family.tradable
+    if matches!(
+        &e.pool.state,
+        PoolState::Motoswap(_)
+            | PoolState::Ammalgam(_)
+            | PoolState::DefiPlaza(_)
+            | PoolState::Mooniswap(_)
+            | PoolState::BalancerV1(_)
+            | PoolState::BancorV3(_)
+            | PoolState::UniswapV1(_)
+            | PoolState::Rubicon(_)
+            | PoolState::Bundles(_)
+            | PoolState::Dagrow(_)
+            | PoolState::Antfarm(_)
+            | PoolState::MintClub(_)
+            | PoolState::Temple(_)
+            | PoolState::Carbon(_)
+    ) || e.family.tradable
         || super::super::quote::frax_pricing::is_frax(e)
         || super::super::quote::oasis_pricing::is_oasis(e)
         || super::super::quote::vista_pricing::native_router(e)

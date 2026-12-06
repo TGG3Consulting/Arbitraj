@@ -1,7 +1,5 @@
 //! О-35: архив ответов Router и Relayer, разный смысл 429 отправки и статуса, восстановление без новой подписи.
-use super::{
-    budget, http, ledger::Marker, relay_tests::limits, wire::executeSwapIntentsCall,
-};
+use super::{budget, http, ledger::Marker, relay_tests::limits, wire::executeSwapIntentsCall};
 use crate::{
     core::types::{Asset, DexRoute, RouteMode, Side, TradeRequest, TradeStatus},
     gateway::settlement_intent as intent,

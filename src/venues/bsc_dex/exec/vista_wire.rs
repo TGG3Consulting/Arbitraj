@@ -42,9 +42,15 @@ pub struct Call {
 impl Call {
     pub fn value(self, amount: U256) -> U256 {
         match self.form {
-            Form::OfficialEthIn | Form::RabbitEthIn | Form::SurgeEthIn | Form::SurgeModuleEthIn => amount,
+            Form::OfficialEthIn | Form::RabbitEthIn | Form::SurgeEthIn | Form::SurgeModuleEthIn => {
+                amount
+            }
             Form::OfficialEthOut | Form::ModuleEthOut => self.fee,
-            Form::ModuleToken | Form::RabbitEthOut | Form::SurgeEthOut | Form::SurgeToken | Form::SurgeModuleEthOut => U256::ZERO,
+            Form::ModuleToken
+            | Form::RabbitEthOut
+            | Form::SurgeEthOut
+            | Form::SurgeToken
+            | Form::SurgeModuleEthOut => U256::ZERO,
         }
     }
     pub fn data(
@@ -89,19 +95,25 @@ impl Call {
                 deadline,
             }
             .abi_encode(),
-            Form::ModuleEthOut | Form::SurgeModuleEthIn | Form::SurgeModuleEthOut => IVistaFlow::swapNativeCall {
-                tokenIn: input,
-                tokenOut: output,
+            Form::ModuleEthOut | Form::SurgeModuleEthIn | Form::SurgeModuleEthOut => {
+                IVistaFlow::swapNativeCall {
+                    tokenIn: input,
+                    tokenOut: output,
+                    amount,
+                    minimum,
+                    recipient,
+                    deadline,
+                }
+                .abi_encode()
+            }
+            Form::SurgeEthIn => IVistaFlow::_buyCall { minimum, deadline }.abi_encode(),
+            Form::SurgeEthOut => IVistaFlow::_sellCall {
                 amount,
-                minimum,
-                recipient,
                 deadline,
+                grossMinimum: super::super::math::surge::gross_for_net(minimum, 90)
+                    .unwrap_or(U256::MAX),
             }
             .abi_encode(),
-            Form::SurgeEthIn => IVistaFlow::_buyCall{minimum,deadline}.abi_encode(),
-            Form::SurgeEthOut => IVistaFlow::_sellCall{
-                amount,deadline,grossMinimum:super::super::math::surge::gross_for_net(minimum,90).unwrap_or(U256::MAX)
-            }.abi_encode(),
             Form::ModuleToken | Form::SurgeToken => IVistaFlow::swapFromCall {
                 tokenIn: input,
                 tokenOut: output,

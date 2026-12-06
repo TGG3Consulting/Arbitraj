@@ -45,7 +45,15 @@ impl Incident {
 
     /// Решение 497 (spec-T Д): копия алерта «Неудачных» дежурному. Принимает: ключ, текст. Ошибок нет.
     pub fn relay(key: String, text: String) -> Self {
-        Self { key, deal: String::new(), order: Decimal::ZERO, loss_usdt: None, loss_pct: None, text, relay: true }
+        Self {
+            key,
+            deal: String::new(),
+            order: Decimal::ZERO,
+            loss_usdt: None,
+            loss_pct: None,
+            text,
+            relay: true,
+        }
     }
 
     pub fn alert(a: &StuckAlert, d: &Deal) -> Self {

@@ -218,7 +218,10 @@ async fn loopback_channel_signature_and_latency() {
     };
     let mut samples: BTreeMap<(&str, &str), Vec<i64>> = BTreeMap::new();
     for i in 0..2 * rounds + 9 {
-        let budget=ProfitBudget {expires:Instant::now()+Duration::from_secs(120),..budget};
+        let budget = ProfitBudget {
+            expires: Instant::now() + Duration::from_secs(120),
+            ..budget
+        };
         let slow = i == rounds * 2;
         let expired = i == rounds * 2 + 1;
         let stalled = i == rounds * 2 + 2;
@@ -229,8 +232,15 @@ async fn loopback_channel_signature_and_latency() {
         let committed = i == rounds * 2 + 6;
         let only_stalled_expires = i == rounds * 2 + 7;
         // Alternate baseline and candidate; identical inputs and writers on the same runner.
-        let matrix =
-            i % 2 == 1 || slow || toggle || stalled || only_stalled_expires || blocked || broken || landed || committed;
+        let matrix = i % 2 == 1
+            || slow
+            || toggle
+            || stalled
+            || only_stalled_expires
+            || blocked
+            || broken
+            || landed
+            || committed;
         let nonce = 1000 + i as u64;
         req.deal_id = format!("loopback-{nonce}");
         let start = Utc::now();

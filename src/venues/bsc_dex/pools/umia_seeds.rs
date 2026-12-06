@@ -18,7 +18,9 @@ pub(super) fn extend(
     quotes: &[Address],
     out: &mut Extra,
 ) {
-    extend_with(ctx, profiles, coins, quotes, out, |id| ctx.dex_list("dex.launch_pool_keys", id));
+    extend_with(ctx, profiles, coins, quotes, out, |id| {
+        ctx.dex_list("dex.launch_pool_keys", id)
+    });
 }
 
 fn extend_with(
@@ -49,15 +51,27 @@ fn extend_with(
             }
         };
         for text in keys {
-            let Some(key) = text.parse::<Bytes>().ok().and_then(|raw| launch_keys::decode(f, &raw)) else {
-                out.notes.push(format!("{}: некорректный PoolKey Umia", f.id));
+            let Some(key) = text
+                .parse::<Bytes>()
+                .ok()
+                .and_then(|raw| launch_keys::decode(f, &raw))
+            else {
+                out.notes
+                    .push(format!("{}: некорректный PoolKey Umia", f.id));
                 continue;
             };
-            let PoolKey::Uniswap(ref k) = key else { continue };
-            if !roles.iter().any(|r| r.kind == "hook" && r.address == k.hooks) {
+            let PoolKey::Uniswap(ref k) = key else {
+                continue;
+            };
+            if !roles
+                .iter()
+                .any(|r| r.kind == "hook" && r.address == k.hooks)
+            {
                 continue;
             }
-            for row in stable_list::candidates(f.id, key.id(), &[k.currency0, k.currency1], coins, quotes) {
+            for row in
+                stable_list::candidates(f.id, key.id(), &[k.currency0, k.currency1], coins, quotes)
+            {
                 out.found.entry(row.base).or_default().push(row);
             }
         }

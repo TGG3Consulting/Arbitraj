@@ -66,7 +66,9 @@ fn close(c: &mut rusqlite::Connection, i: &Intent, e: &Evidence) -> rusqlite::Re
     tx.commit()
 }
 pub(super) async fn reconcile(ctx: &Ctx, i: &Intent) -> GatewayResult<()> {
-    let Some(low) = super::super::mined_nonce::height(ctx, i.wallet, i.nonce, i.start_block).await? else {
+    let Some(low) =
+        super::super::mined_nonce::height(ctx, i.wallet, i.nonce, i.start_block).await?
+    else {
         return Ok(());
     };
     let b = rpc::call::<Block>(

@@ -1,19 +1,33 @@
 //! Успех /quote воспроизводит архив. HTTP 429 и Retry-After моделирует локальный сервер.
 use super::{budget, http, relay_tests::limits};
-use crate::{settings::scope::Scope, venues::bsc_dex::{hashflow::recovery_tests, parts::Parts}};
+use crate::{
+    settings::scope::Scope,
+    venues::bsc_dex::{hashflow::recovery_tests, parts::Parts},
+};
 use alloy::primitives::Address;
 use axum::{Json, Router, http::StatusCode, response::IntoResponse, routing::post};
 use reqwest::Url;
 use serde_json::{Value, json};
-use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 async fn configure(p: &Parts, chain: u64, max: u64) {
     for (name, scope, value) in [
-        ("dex.evm_chain_id", Scope::Venue(p.ctx.place.id.to_owned()), chain),
+        (
+            "dex.evm_chain_id",
+            Scope::Venue(p.ctx.place.id.to_owned()),
+            chain,
+        ),
         ("ryze.router_requests_per_minute", Scope::Global, max),
         ("ryze.relayer_requests_per_minute", Scope::Global, 1),
     ] {
-        p.ctx.settings.set(name, scope, Some(json!(value)), "test").await.unwrap();
+        p.ctx
+            .settings
+            .set(name, scope, Some(json!(value)), "test")
+            .await
+            .unwrap();
     }
 }
 pub(super) async fn parts(tag: &str, wallet: Address, max: u64) -> Parts {
@@ -26,7 +40,8 @@ pub(super) async fn parts(tag: &str, wallet: Address, max: u64) -> Parts {
 fn recorded() -> Value {
     let data: Value = serde_json::from_str(include_str!(
         "../../../../tests/data/first_run_dex_2026-11-26/ryze_service_responses.json"
-    )).unwrap();
+    ))
+    .unwrap();
     data["router_quotes"][1]["calls"][0].clone()
 }
 
@@ -40,14 +55,23 @@ async fn server(limited: bool) -> (Url, Arc<AtomicUsize>, tokio::task::JoinHandl
         async move {
             assert_eq!(body, row["request"]);
             if limited {
-                (StatusCode::TOO_MANY_REQUESTS, [("retry-after", "120")], vec![0xff]).into_response()
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [("retry-after", "120")],
+                    vec![0xff],
+                )
+                    .into_response()
             } else {
                 Json(row["body"].clone()).into_response()
             }
         }
     });
-    let app = Router::new().route("/quote", route.clone()).route("/another/quote", route);
-    let sock = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let app = Router::new()
+        .route("/quote", route.clone())
+        .route("/another/quote", route);
+    let sock = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
     let url = Url::parse(&format!("http://{}/quote", sock.local_addr().unwrap())).unwrap();
     let task = tokio::spawn(async move { axum::serve(sock, app).await.unwrap() });
     (url, count, task)
@@ -70,9 +94,24 @@ async fn two_wallets_share_a_single_origin_and_get_the_recorded_quote_once() {
     );
     assert_ne!(one.is_some(), two.is_some());
     assert_eq!(one.or(two), Some(row["body"].clone()));
-    assert!(!budget::router_ready(&b.ctx, &url.origin().ascii_serialization()));
-    b.ctx.settings.set("ryze.router_requests_per_minute", Scope::Global, Some(json!(2)), "test").await.unwrap();
-    assert!(budget::router_ready(&b.ctx, &url.origin().ascii_serialization()));
+    assert!(!budget::router_ready(
+        &b.ctx,
+        &url.origin().ascii_serialization()
+    ));
+    b.ctx
+        .settings
+        .set(
+            "ryze.router_requests_per_minute",
+            Scope::Global,
+            Some(json!(2)),
+            "test",
+        )
+        .await
+        .unwrap();
+    assert!(budget::router_ready(
+        &b.ctx,
+        &url.origin().ascii_serialization()
+    ));
     assert!(budget::take(&b.ctx).await.is_ok());
     assert_eq!(hits.load(Ordering::SeqCst), 1);
     server.abort();
@@ -108,11 +147,20 @@ async fn modeled_router_429_survives_restart_and_other_origin_and_relayer_stay_a
     }
     super::budget_window::forget_router(&url.origin().ascii_serialization());
     let p = recovery_tests::parts(&dir, chain, owner).await;
-    assert!(budget::router_ready(&p.ctx, &url.origin().ascii_serialization()));
+    assert!(budget::router_ready(
+        &p.ctx,
+        &url.origin().ascii_serialization()
+    ));
     assert!(http::quote(&p.ctx, &url, req, limits()).await.is_none());
     assert_eq!(hits.load(Ordering::SeqCst), 1);
-    assert!(!budget::router_ready(&p.ctx, &url.origin().ascii_serialization()));
-    assert_eq!(http::quote(&p.ctx, &other, req, limits()).await, Some(row["body"].clone()));
+    assert!(!budget::router_ready(
+        &p.ctx,
+        &url.origin().ascii_serialization()
+    ));
+    assert_eq!(
+        http::quote(&p.ctx, &other, req, limits()).await,
+        Some(row["body"].clone())
+    );
     assert_eq!(other_hits.load(Ordering::SeqCst), 1);
     assert!(budget::take(&p.ctx).await.is_ok());
     throttled.abort();

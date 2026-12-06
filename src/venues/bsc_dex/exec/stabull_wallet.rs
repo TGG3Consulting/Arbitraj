@@ -30,7 +30,11 @@ pub enum Form {
     Curve,
     Router,
     Module,
-    Euler{v2:bool,guarded:bool,vaults:[Address;2]},
+    Euler {
+        v2: bool,
+        guarded: bool,
+        vaults: [Address; 2],
+    },
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct Terms {
@@ -81,17 +85,19 @@ impl Proof {
         } = *self;
         let desired = t.desired.unwrap_or_default().max(minimum);
         match (t.form, t.desired.is_some()) {
-            (Form::Euler{guarded:false,..},_)=>return super::euler_wallet::calldata(self),
-            (Form::Module | Form::Euler{guarded:true,..}, true) => IModule::executeTargetCall {
-                pool: t.pool,
-                a,
-                b,
-                maximum,
-                desired,
-                deadline,
+            (Form::Euler { guarded: false, .. }, _) => return super::euler_wallet::calldata(self),
+            (Form::Module | Form::Euler { guarded: true, .. }, true) => {
+                IModule::executeTargetCall {
+                    pool: t.pool,
+                    a,
+                    b,
+                    maximum,
+                    desired,
+                    deadline,
+                }
+                .abi_encode()
             }
-            .abi_encode(),
-            (Form::Module | Form::Euler{guarded:true,..}, false) => IModule::executeCall {
+            (Form::Module | Form::Euler { guarded: true, .. }, false) => IModule::executeCall {
                 pool: t.pool,
                 a,
                 b,
@@ -178,27 +184,37 @@ impl Proof {
         {
             return None;
         }
-        if let Form::Euler{v2,guarded,vaults}=t.form{
-            super::euler_wallet::payment(self,logs,v2,guarded,vaults,spent,received)?;
-        }else{
-        let mut swaps = logs
-            .iter()
-            .filter(|l| l.address() == t.pool && l.topic0() == Some(&IPool::Trade::SIGNATURE_HASH));
-        let event = IPool::Trade::decode_log_data(&swaps.next()?.inner.data).ok()?;
-        let trader = if t.form == Form::Curve {
-            payer
-        } else {
-            t.target
-        };
-        if swaps.next().is_some()
-            || (event.trader, event.origin, event.target) != (trader, input, output)
+        if let Form::Euler {
+            v2,
+            guarded,
+            vaults,
+        } = t.form
         {
-            return None;
+            super::euler_wallet::payment(self, logs, v2, guarded, vaults, spent, received)?;
+        } else {
+            let mut swaps = logs.iter().filter(|l| {
+                l.address() == t.pool && l.topic0() == Some(&IPool::Trade::SIGNATURE_HASH)
+            });
+            let event = IPool::Trade::decode_log_data(&swaps.next()?.inner.data).ok()?;
+            let trader = if t.form == Form::Curve {
+                payer
+            } else {
+                t.target
+            };
+            if swaps.next().is_some()
+                || (event.trader, event.origin, event.target) != (trader, input, output)
+            {
+                return None;
+            }
+            if t.form != Form::Module
+                && ((event.originAmount, event.targetAmount) != (spent, received)
+                    || cash(input, Some(payer), Some(t.target)) != spent
+                    || cash(output, Some(t.target), Some(payer)) != received)
+            {
+                return None;
+            }
         }
-            if t.form!=Form::Module && ((event.originAmount,event.targetAmount)!=(spent,received)
-                || cash(input,Some(payer),Some(t.target))!=spent || cash(output,Some(t.target),Some(payer))!=received){return None;}
-        }
-        if matches!(t.form,Form::Module | Form::Euler{guarded:true,..}) {
+        if matches!(t.form, Form::Module | Form::Euler { guarded: true, .. }) {
             let mut events = logs.iter().filter(|l| {
                 l.address() == t.target && l.topic0() == Some(&IModule::Filled::SIGNATURE_HASH)
             });

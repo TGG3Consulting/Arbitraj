@@ -27,7 +27,11 @@ fn compare_catalog(
     let events = directory["events"].as_array().unwrap();
     let mut pools = BTreeMap::new();
     for event in events {
-        assert!(pools.insert(event["pool"].as_str().unwrap(), event).is_none());
+        assert!(
+            pools
+                .insert(event["pool"].as_str().unwrap(), event)
+                .is_none()
+        );
     }
     let registries = directory["registries"].as_array().unwrap();
     assert_eq!(registries.len(), 2);
@@ -36,10 +40,18 @@ fn compare_catalog(
         assert_eq!(registry["address"], snapshot["registries"][i]);
         let start = registry["from_block"].as_u64().unwrap();
         assert_eq!(registry["to_block"].as_u64(), Some(height));
-        assert!(registry["cache_ranges"].as_array().unwrap().iter().any(|range| {
-            range[0].as_u64().unwrap() <= start && range[1].as_u64().unwrap() >= height
-        }));
-        let observed = events.iter().filter(|e| e["registry"] == registry["address"]);
+        assert!(
+            registry["cache_ranges"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|range| {
+                    range[0].as_u64().unwrap() <= start && range[1].as_u64().unwrap() >= height
+                })
+        );
+        let observed = events
+            .iter()
+            .filter(|e| e["registry"] == registry["address"]);
         assert_eq!(observed.clone().count(), expected);
         for event in observed {
             assert!((start..=height).contains(&event["block"].as_u64().unwrap()));
@@ -51,7 +63,11 @@ fn compare_catalog(
         let pool = market["pool"].as_str().unwrap();
         let event = pools.remove(pool).unwrap();
         let registry = event["registry"].as_str().unwrap();
-        let plugin = market["active_plugin"].as_str().unwrap().parse::<Address>().unwrap();
+        let plugin = market["active_plugin"]
+            .as_str()
+            .unwrap()
+            .parse::<Address>()
+            .unwrap();
         assert_ne!(plugin, Address::ZERO);
         assert_eq!(market["registries"][registry], event["plugin"]);
         assert_eq!(market["active_plugin"], event["plugin"]);
@@ -69,11 +85,21 @@ fn compare_catalog(
         if parent == "quickswap-v4-base" {
             let plugin_check = &market["quickswap_plugin_check"];
             assert_eq!(plugin_check["matches_adapter_checks"], true);
-            assert_eq!(address_word(&plugin_check["embedded_word"]), pool.parse::<Address>().unwrap());
+            assert_eq!(
+                address_word(&plugin_check["embedded_word"]),
+                pool.parse::<Address>().unwrap()
+            );
         }
         let counts = coverage.entry(parent).or_insert((0, 0));
         if let Some(&(factory, active)) = paid.get(pool) {
-            assert_eq!(market["amm_factory"].as_str().unwrap().parse::<Address>().unwrap(), factory);
+            assert_eq!(
+                market["amm_factory"]
+                    .as_str()
+                    .unwrap()
+                    .parse::<Address>()
+                    .unwrap(),
+                factory
+            );
             assert_eq!(plugin, active);
             counts.0 += 1;
         } else {
@@ -82,7 +108,10 @@ fn compare_catalog(
         assert_eq!(market["previous_payment_fixture"], paid.contains_key(pool));
     }
     assert!(pools.is_empty());
-    assert_eq!(liquid, BTreeMap::from([("hydrex-integral", 11), ("quickswap-v4-base", 19)]));
+    assert_eq!(
+        liquid,
+        BTreeMap::from([("hydrex-integral", 11), ("quickswap-v4-base", 19)])
+    );
     assert_eq!(
         coverage,
         BTreeMap::from([("hydrex-integral", (3, 8)), ("quickswap-v4-base", (3, 29))])
@@ -136,13 +165,29 @@ fn registered_plugins_preserve_the_physical_pool_and_wallet_payout() {
                 .unwrap();
             assert_eq!(registry["requests"][2]["to"], pool);
             assert_eq!(registry["requests"][3]["to"], pool);
-            assert!(snapshot["registries"].as_array().unwrap().contains(&registry["registry"]));
+            assert!(
+                snapshot["registries"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&registry["registry"])
+            );
             let answers = &registry["responses"];
             let plugin = address_word(&answers[2]["result"]);
             assert_eq!(address_word(&answers[3]["result"]), factory);
-            assert_eq!(plugin, market["plugin"].as_str().unwrap().parse::<Address>().unwrap());
+            assert_eq!(
+                plugin,
+                market["plugin"]
+                    .as_str()
+                    .unwrap()
+                    .parse::<Address>()
+                    .unwrap()
+            );
             assert_ne!(plugin, Address::ZERO);
-            assert!(paid_pools.insert(pool.to_owned(), (factory, plugin)).is_none());
+            assert!(
+                paid_pools
+                    .insert(pool.to_owned(), (factory, plugin))
+                    .is_none()
+            );
             for i in 0..2 {
                 let request = &registry["requests"][i];
                 assert_eq!(request["to"], snapshot["registries"][i]);
@@ -191,6 +236,9 @@ fn registered_plugins_preserve_the_physical_pool_and_wallet_payout() {
         }
         assert_eq!((customer, internal), (12, expected_internal));
     }
-    assert_eq!(paid_pools.len(), snapshot["markets"].as_array().unwrap().len());
+    assert_eq!(
+        paid_pools.len(),
+        snapshot["markets"].as_array().unwrap().len()
+    );
     compare_catalog(&snapshot, &profiles, &paid_pools);
 }

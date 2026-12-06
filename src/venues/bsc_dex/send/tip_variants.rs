@@ -9,8 +9,8 @@ use crate::core::types::{ChainTx, TradeRequest};
 
 mod cancellation;
 mod outcome;
-mod queue;
 pub(in crate::venues::bsc_dex) mod preintent;
+mod queue;
 pub(in crate::venues::bsc_dex) use outcome::record_canonical;
 pub use outcome::{CostFact, record, recorded};
 mod store;
@@ -108,7 +108,8 @@ impl Variant {
             // The pinned router reverts the whole call if its mandatory transfer fails.
             if chain_id != 56
                 || !super::super::exec::ur_tip::pinned_router(self.executor)
-                || r.from != Some(wallet) || r.to != Some(self.executor)
+                || r.from != Some(wallet)
+                || r.to != Some(self.executor)
             {
                 return Err("direct tip receipt differs from signed BSC router payment".into());
             }
@@ -124,10 +125,13 @@ impl Variant {
             self.executor
         };
         let signature = keccak256(b"ChannelTipPaid(address,uint256)");
-        let mut events = r.logs.iter().filter(|l| {
-            l.address() == emitter && l.topics().first() == Some(&signature)
-        });
-        let log = events.next().ok_or("missing ChannelTipPaid from signed payment contract")?;
+        let mut events = r
+            .logs
+            .iter()
+            .filter(|l| l.address() == emitter && l.topics().first() == Some(&signature));
+        let log = events
+            .next()
+            .ok_or("missing ChannelTipPaid from signed payment contract")?;
         if events.next().is_some()
             || log.topics().len() != 2
             || log.topics()[1] != self.payee.into_word()

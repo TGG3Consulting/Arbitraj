@@ -99,8 +99,16 @@ impl Fast {
         let Some((hash, raw, _)) = self.last else {
             return;
         };
-        let sub = w.subs.lock().unwrap_or_else(|p| p.into_inner()).contains(&hash);
-        let ready = if sub { std::mem::take(&mut w.ready) } else { std::mem::take(&mut w.cancel_ready) };
+        let sub = w
+            .subs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(&hash);
+        let ready = if sub {
+            std::mem::take(&mut w.ready)
+        } else {
+            std::mem::take(&mut w.cancel_ready)
+        };
         let r = Resend {
             hash,
             raw,
@@ -140,7 +148,8 @@ impl Fast {
         }
         self.attempt += 1;
         let cfg = &w.cfg;
-        let Some(need) = ladder::need_of(self.top, cfg.bump_pct, super::gas_floor(&w.cancel_ready)) else {
+        let Some(need) = ladder::need_of(self.top, cfg.bump_pct, super::gas_floor(&w.cancel_ready))
+        else {
             let msg = format!("цена замены от {} wei не считается (блок {head})", self.top);
             quiet.warn("cancel_price", msg).await;
             return None;
@@ -150,7 +159,12 @@ impl Fast {
         // меряется, числа блока не зашито).
         let now = std::time::Instant::now();
         let at = |t: std::time::Instant| t.duration_since(self.started).as_secs_f64();
-        let last = ladder::final_term(0.0, self.prev.map(at), at(now), cfg.queue_max_wait.as_secs_f64());
+        let last = ladder::final_term(
+            0.0,
+            self.prev.map(at),
+            at(now),
+            cfg.queue_max_wait.as_secs_f64(),
+        );
         self.prev = Some(now);
         let step = ladder::cancel_step(
             cfg.ladder.as_ref(),
@@ -184,8 +198,13 @@ impl Fast {
                 Ok(tx) => return self.post_replace(w, ours, quiet, head, tx, price).await,
                 Err(why) => {
                     self.replace_ok = false;
-                    let msg = format!("{} (nonce {}): замещение не подано — {why}; дальше пустая отмена", w.hash, w.nonce);
-                    w.ctx.log(Level::Warn, "send.replace_skipped", msg, None).await;
+                    let msg = format!(
+                        "{} (nonce {}): замещение не подано — {why}; дальше пустая отмена",
+                        w.hash, w.nonce
+                    );
+                    w.ctx
+                        .log(Level::Warn, "send.replace_skipped", msg, None)
+                        .await;
                 }
             }
         }
@@ -284,18 +303,29 @@ impl Fast {
         self.top = self.top.max(price);
         self.last = Some((tx.hash, tx.raw.clone(), price));
         ours.push(tx.hash);
-        w.subs.lock().unwrap_or_else(|p| p.into_inner()).push(tx.hash);
+        w.subs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push(tx.hash);
         super::stall_emit::attempt(w, tx.hash, AttemptKind::Replace, price, head);
         let msg = match super::replace_step::post(w, &tx, head).await {
             Ok(_) => {
                 quiet.ok("cancel").await;
-                format!("{} не попала за send.max_wait_blocks — замещение {} (nonce {}, {price} wei)", w.hash, tx.hash, w.nonce)
+                format!(
+                    "{} не попала за send.max_wait_blocks — замещение {} (nonce {}, {price} wei)",
+                    w.hash, tx.hash, w.nonce
+                )
             }
-            Err(e) => format!("замещение {} (nonce {}) не ушло: {}", tx.hash, w.nonce, e.message),
+            Err(e) => format!(
+                "замещение {} (nonce {}) не ушло: {}",
+                tx.hash, w.nonce, e.message
+            ),
         };
         let data = json!({ "hash": w.hash, "replacement": tx.hash, "nonce": w.nonce, "step": self.attempt,
             "price_wei": price.to_string(), "head": head });
-        w.ctx.log(Level::Warn, "send.tx_not_included", msg, Some(data)).await;
+        w.ctx
+            .log(Level::Warn, "send.tx_not_included", msg, Some(data))
+            .await;
         None
     }
 
@@ -304,7 +334,11 @@ impl Fast {
     async fn resend(&mut self, w: &Watch, quiet: &mut Quiet, head: u64) -> Option<String> {
         let (hash, raw, price) = self.last.clone()?;
         // Решение 497 (R2): повтор замещения (сделка) — только частные каналы; пустой отмены — каналы отмены.
-        let sub = w.subs.lock().unwrap_or_else(|p| p.into_inner()).contains(&hash);
+        let sub = w
+            .subs
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains(&hash);
         let to = if sub { &w.ready } else { &w.cancel_ready };
         let lanes = super::resubmit(&w.ctx, to, &raw, head + w.cfg.bundle_max).await;
         if lanes.iter().all(|(_, _, refused)| refused.is_some()) {

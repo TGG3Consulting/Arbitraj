@@ -38,8 +38,20 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
     for e in entries {
         let pool = e.pool.reference.address();
         let classic = e.family.variant.classic_wallet();
-        let prepaid = e.family.variant != Variant::MaverickTwoRouter || ctx.addr("dex.native_wrapped").is_ok_and(|wrapped| input != wrapped);
-        let router = if prepaid && (((e.family.variant==Variant::SolidlyPairOverride || e.family.variant.solidly_clone()) && super::super::pools::exact_wallet_tokens::eligible_input(ctx,e.family.id,input)) || registered_router::eligible(ctx, e.family.id, input, output)) {
+        let prepaid = e.family.variant != Variant::MaverickTwoRouter
+            || ctx
+                .addr("dex.native_wrapped")
+                .is_ok_and(|wrapped| input != wrapped);
+        let router = if prepaid
+            && (((e.family.variant == Variant::SolidlyPairOverride
+                || e.family.variant.solidly_clone())
+                && super::super::pools::exact_wallet_tokens::eligible_input(
+                    ctx,
+                    e.family.id,
+                    input,
+                ))
+                || registered_router::eligible(ctx, e.family.id, input, output))
+        {
             match head {
                 Some(h) if classic => Box::pin(super::super::pools::solidly_proxy::router(
                     ctx,
@@ -53,16 +65,21 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
                 Some(h) => registered_router::checked(ctx, e, input, output, &h.selector())
                     .await
                     .ok(),
-                None => registered_router::target(ctx,e).ok(),
+                None => registered_router::target(ctx, e).ok(),
             }
         } else {
             None
         };
-        let plain=matches!(e.family.variant,Variant::V2ExactRouter|Variant::EmpireNominal);
+        let plain = matches!(
+            e.family.variant,
+            Variant::V2ExactRouter | Variant::EmpireNominal
+        );
         let wire = if plain || classic {
-            super::super::exec::solidly_router_wallet::Market::from_entry(ctx,e).ok().map(Wire::SolidlyRouter)
+            super::super::exec::solidly_router_wallet::Market::from_entry(ctx, e)
+                .ok()
+                .map(Wire::SolidlyRouter)
         } else {
-            Market::from_entry(ctx,e).map(Wire::RegisteredV3)
+            Market::from_entry(ctx, e).map(Wire::RegisteredV3)
         };
         if let (Some(target), Some(wire)) = (router, wire) {
             let order = Execution {
@@ -74,17 +91,46 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
                 options.push(option);
             }
         }
-        if registered_router::wallet_module(ctx,e).is_some() && let Ok((target,m))=
-            Box::pin(super::super::exec::registered_v3_wallet::module_market(ctx,e,head.map(|h|h.selector()).as_ref())).await {
-            let order=Execution{mode:RouteMode::Direct,target,wire:Wire::RegisteredV3(m)};
-            if let Ok(option)=v2_execution::option(q,i,e.clone(),payer,order,head).await{options.push(option)}
+        if registered_router::wallet_module(ctx, e).is_some()
+            && let Ok((target, m)) =
+                Box::pin(super::super::exec::registered_v3_wallet::module_market(
+                    ctx,
+                    e,
+                    head.map(|h| h.selector()).as_ref(),
+                ))
+                .await
+        {
+            let order = Execution {
+                mode: RouteMode::Direct,
+                target,
+                wire: Wire::RegisteredV3(m),
+            };
+            if let Ok(option) = v2_execution::option(q, i, e.clone(), payer, order, head).await {
+                options.push(option)
+            }
         }
-        if let Some(target) = executor && !e.family.variant.separate_v3_router() && !e.family.variant.empire_nominal() {
-            let (kind,data)=if plain {
+        if let Some(target) = executor
+            && !e.family.variant.separate_v3_router()
+            && !e.family.variant.empire_nominal()
+        {
+            let (kind, data) = if plain {
                 use alloy::sol_types::SolValue;
-                let Some(fee)=e.pool.fee_pips else {continue};
-                (0,Bytes::from(fee.abi_encode()))
-            } else {(if e.family.variant == Variant::MaverickTwoRouter {7} else if classic {3}else if e.family.variant.algebra_router(){2}else{1},Bytes::new())};
+                let Some(fee) = e.pool.fee_pips else { continue };
+                (0, Bytes::from(fee.abi_encode()))
+            } else {
+                (
+                    if e.family.variant == Variant::MaverickTwoRouter {
+                        7
+                    } else if classic {
+                        3
+                    } else if e.family.variant.algebra_router() {
+                        2
+                    } else {
+                        1
+                    },
+                    Bytes::new(),
+                )
+            };
             let wire = Wire::V5(V5Step {
                 kind,
                 pool,

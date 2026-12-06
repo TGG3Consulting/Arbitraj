@@ -106,9 +106,12 @@ impl Plan {
             ));
         }
         if let Some(call) = self.direct_market.as_deref_mut() {
-            call.set_remeasured_minimum(m).ok_or_else(|| ctx.err(
-                ErrorCode::NoRoute, "Поручение не обеспечивает пересчитанный минимум выхода",
-            ))?;
+            call.set_remeasured_minimum(m).ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::NoRoute,
+                    "Поручение не обеспечивает пересчитанный минимум выхода",
+                )
+            })?;
         }
         self.min_total = m;
         Ok(self)
@@ -128,7 +131,9 @@ impl Plan {
     }
 
     /// Сколько BNB (wei) уходит с транзакцией обмена: сумма WRAP_ETH или 0. Ошибок нет.
-    pub(super) fn ekubo_proof(&self)->Option<super::ekubo_v2_fact::Proof>{super::ekubo_v2_fact::Proof::of(self,self.deadline)}
+    pub(super) fn ekubo_proof(&self) -> Option<super::ekubo_v2_fact::Proof> {
+        super::ekubo_v2_fact::Proof::of(self, self.deadline)
+    }
     pub fn value(&self) -> U256 {
         if let Some(value) = self.direct_market().and_then(DirectCall::native_value) {
             return value;
@@ -192,14 +197,33 @@ pub async fn build(
         return Err(ctx.err(ErrorCode::Internal, "план без шагов"));
     };
     let e = &first.entry;
-    if let Some(market)=super::market_plan::Market::of(e){
-        return Err(ctx.err(ErrorCode::NoRoute,market.missing_selection()));
+    if let Some(market) = super::market_plan::Market::of(e) {
+        return Err(ctx.err(ErrorCode::NoRoute, market.missing_selection()));
     }
-    if super::super::quote::ekubo_v2_pricing::enabled(e) {return Box::pin(super::ekubo_v2_direct::plan(ctx,steps,wallet,now,all_approvals)).await;}
+    if super::super::quote::ekubo_v2_pricing::enabled(e) {
+        return Box::pin(super::ekubo_v2_direct::plan(
+            ctx,
+            steps,
+            wallet,
+            now,
+            all_approvals,
+        ))
+        .await;
+    }
     if super::vault_direct::enabled(e) {
-        return Box::pin(super::vault_direct::plan(ctx,steps,wallet,now,all_approvals)).await;
+        return Box::pin(super::vault_direct::plan(
+            ctx,
+            steps,
+            wallet,
+            now,
+            all_approvals,
+        ))
+        .await;
     }
-    if e.family.variant==super::super::pools::family_variant::Variant::Surge || super::super::quote::vista_pricing::is_vista(e) || (super::vista_direct::native() && super::super::quote::vista_pricing::native_router(e)) {
+    if e.family.variant == super::super::pools::family_variant::Variant::Surge
+        || super::super::quote::vista_pricing::is_vista(e)
+        || (super::vista_direct::native() && super::super::quote::vista_pricing::native_router(e))
+    {
         return Box::pin(super::vista_direct::plan(
             ctx,
             steps,
@@ -219,7 +243,16 @@ pub async fn build(
         ))
         .await;
     }
-    if super::super::pools::sectorone::enabled(e) {return Box::pin(super::sectorone::plan(ctx,steps,wallet,now,all_approvals)).await;}
+    if super::super::pools::sectorone::enabled(e) {
+        return Box::pin(super::sectorone::plan(
+            ctx,
+            steps,
+            wallet,
+            now,
+            all_approvals,
+        ))
+        .await;
+    }
     if super::super::quote::frax_pricing::is_frax(e) {
         return Box::pin(super::frax_direct::plan(
             ctx,

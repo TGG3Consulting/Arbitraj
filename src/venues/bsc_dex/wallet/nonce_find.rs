@@ -39,7 +39,12 @@ pub struct Search {
 impl Search {
     /// Поиск от головы (на голове nonce занят). Ошибок нет.
     pub fn new(head: u64) -> Self {
-        Self { head, taken: head, free: None, step: 1 }
+        Self {
+            head,
+            taken: head,
+            free: None,
+            step: 1,
+        }
     }
 
     /// Какой блок спросить следующим; None — ответ готов (first). Ошибок нет.
@@ -106,19 +111,30 @@ struct Block {
 
 /// Транзакция кошелька с nonce в теле блока. Ошибки: узел.
 async fn in_block(ctx: &Ctx, b: u64, wallet: Address, n: u64) -> GatewayResult<Option<BlockTx>> {
-    let body: Option<Block> = rpc::call(ctx, "eth_getBlockByNumber", json!([format!("{b:#x}"), true])).await?;
+    let body: Option<Block> = rpc::call(
+        ctx,
+        "eth_getBlockByNumber",
+        json!([format!("{b:#x}"), true]),
+    )
+    .await?;
     Ok(body.and_then(|x| pick(x.transactions, wallet, n)))
 }
 
 /// Транзакция кошелька с nonce среди транзакций тела блока. Ошибок нет.
 pub fn pick(txs: Vec<BlockTx>, wallet: Address, n: u64) -> Option<BlockTx> {
-    txs.into_iter().find(|t| t.from == wallet && t.nonce.to::<u64>() == n)
+    txs.into_iter()
+        .find(|t| t.from == wallet && t.nonce.to::<u64>() == n)
 }
 
 /// Что делает: запасной путь — тела блоков вперёд от `from` до головы с темпом bsc.receipts_node_rps. Принимает:
 /// окружение, (от, голова), кошелёк, nonce. Возвращает: Some((блок, транзакция)) или None (не найдено, темп не задан).
 /// Ошибки: узел.
-async fn scan(ctx: &Ctx, (from, head): (u64, u64), wallet: Address, n: u64) -> GatewayResult<Option<(u64, BlockTx)>> {
+async fn scan(
+    ctx: &Ctx,
+    (from, head): (u64, u64),
+    wallet: Address,
+    n: u64,
+) -> GatewayResult<Option<(u64, BlockTx)>> {
     let Ok(rps) = ctx.settings.integer("bsc.receipts_node_rps", ctx.at()) else {
         return Ok(None);
     };
@@ -142,13 +158,24 @@ pub async fn find(
     (head, first): (u64, Option<u64>),
 ) -> GatewayResult<Option<(u64, BlockTx)>> {
     let taken = |c: U64| c.to::<u64>() > n;
-    let at_head: U64 = rpc::call(ctx, "eth_getTransactionCount", json!([wallet, format!("{head:#x}")])).await?;
+    let at_head: U64 = rpc::call(
+        ctx,
+        "eth_getTransactionCount",
+        json!([wallet, format!("{head:#x}")]),
+    )
+    .await?;
     if !taken(at_head) {
         return Ok(None);
     }
     let mut s = Search::new(head);
     while let Some(b) = s.next() {
-        match rpc::call::<U64>(ctx, "eth_getTransactionCount", json!([wallet, format!("{b:#x}")])).await {
+        match rpc::call::<U64>(
+            ctx,
+            "eth_getTransactionCount",
+            json!([wallet, format!("{b:#x}")]),
+        )
+        .await
+        {
             Ok(c) => s.feed(b, taken(c)),
             // Узел без состояния этого блока — запасной путь по телам блоков от блока отправки.
             Err(_) => {

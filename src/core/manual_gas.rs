@@ -52,12 +52,21 @@ pub const NEED: &str = "Нужно подтверждение газа";
 
 /// Ждущий первый вопрос сделки (Telegram, окно интерфейса). Ошибок нет.
 pub fn asked(deal: &str) -> Option<GasNeed> {
-    ASKED.lock().unwrap_or_else(|p| p.into_inner()).get(deal).cloned()
+    ASKED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(deal)
+        .cloned()
 }
 
 /// Все ждущие первые вопросы (окно интерфейса «Ручное управление»). Ошибок нет.
 pub fn all() -> Vec<GasNeed> {
-    ASKED.lock().unwrap_or_else(|p| p.into_inner()).values().cloned().collect()
+    ASKED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .values()
+        .cloned()
+        .collect()
 }
 
 /// Ждущие повторные вопросы: (сделка, nonce, нужная цена gwei) — окно интерфейса. Ошибок нет.
@@ -66,7 +75,13 @@ pub fn reasks() -> Vec<(String, u64, Decimal)> {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .values()
-        .map(|(d, n, w)| (d.clone(), *n, crate::core::types::send_stall::wei_to_gwei(*w).unwrap_or_default()))
+        .map(|(d, n, w)| {
+            (
+                d.clone(),
+                *n,
+                crate::core::types::send_stall::wei_to_gwei(*w).unwrap_or_default(),
+            )
+        })
         .collect()
 }
 
@@ -121,7 +136,9 @@ pub async fn probe(
     if crate::gateway::exit_scope::uncapped_pending() {
         return None;
     }
-    let dex = rd(&core.inner.kinds).iter().any(|(v, k)| v == at && *k == VenueKind::Dex);
+    let dex = rd(&core.inner.kinds)
+        .iter()
+        .any(|(v, k)| v == at && *k == VenueKind::Dex);
     if !dex {
         return None;
     }
@@ -130,21 +147,42 @@ pub async fn probe(
     let (res, over) = crate::gateway::exit_scope::manual_scope(probe).await;
     let (cap, need) = over?;
     let gas_coin: Option<Decimal> = res.ok().map(|(_, (_, q, _))| {
-        q.costs.iter().filter(|c| matches!(c.kind, CostKind::Gas | CostKind::ApproveGas)).map(|c| c.amount).sum()
+        q.costs
+            .iter()
+            .filter(|c| matches!(c.kind, CostKind::Gas | CostKind::ApproveGas))
+            .map(|c| c.amount)
+            .sum()
     });
     let price = match (&gas_coin, super::gas_ticker::for_venue(core, &d.0)) {
         (Some(g), Ok(t)) => {
-            let cex: Vec<VenueId> =
-                rd(&core.inner.kinds).iter().filter(|(_, k)| *k == VenueKind::Cex).map(|(v, _)| v.clone()).collect();
-            super::convert::price_of(&core.inner.deps, &cex, &t, *g).await.ok()
+            let cex: Vec<VenueId> = rd(&core.inner.kinds)
+                .iter()
+                .filter(|(_, k)| *k == VenueKind::Cex)
+                .map(|(v, _)| v.clone())
+                .collect();
+            super::convert::price_of(&core.inner.deps, &cex, &t, *g)
+                .await
+                .ok()
         }
         _ => None,
     };
     let (cg, ng) = (gwei(cap), gwei(need));
     let need_usdt = gas_coin.zip(price).map(|(g, p)| (g * p).round_dp(4));
-    let cap_usdt = need_usdt.filter(|_| !ng.is_zero()).map(|n| (n * cg / ng).round_dp(4));
-    let g = GasNeed { deal: d.1.clone(), cap_gwei: cg, need_gwei: ng, cap_usdt, need_usdt, action: a.clone() };
-    ASKED.lock().unwrap_or_else(|p| p.into_inner()).insert(d.1.clone(), g);
+    let cap_usdt = need_usdt
+        .filter(|_| !ng.is_zero())
+        .map(|n| (n * cg / ng).round_dp(4));
+    let g = GasNeed {
+        deal: d.1.clone(),
+        cap_gwei: cg,
+        need_gwei: ng,
+        cap_usdt,
+        need_usdt,
+        action: a.clone(),
+    };
+    ASKED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(d.1.clone(), g);
     let usd = |x: Option<Decimal>| x.map_or_else(String::new, |v| format!(" (≈{v} USDT)"));
     Some(Err(format!(
         "{NEED}: сделка {} — потолок газа {cg} gwei{}, сейчас для продажи нужно {ng} gwei{}. Продать?",
@@ -169,12 +207,19 @@ pub async fn command(core: &Core, a: &ManualAction, who: &str) -> Option<Result<
 
 /// Ответ на первый вопрос. Ошибки: вопроса уже нет.
 async fn first(core: &Core, deal: &str, yes: bool, who: &str) -> Result<String, String> {
-    let g = ASKED.lock().unwrap_or_else(|p| p.into_inner()).remove(deal).ok_or("Уже разрешилось: вопроса о газе нет")?;
+    let g = ASKED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(deal)
+        .ok_or("Уже разрешилось: вопроса о газе нет")?;
     if !yes {
         return Ok("Не продано: потолок газа сохранён.".into());
     }
     if let Some(n) = g.need_usdt.filter(|_| !g.need_gwei.is_zero()) {
-        RATIO.lock().unwrap_or_else(|p| p.into_inner()).insert(deal.to_string(), n / g.need_gwei);
+        RATIO
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(deal.to_string(), n / g.need_gwei);
     }
     let cmd = crate::core::types::ManualCommand {
         action: g.action,
@@ -182,14 +227,26 @@ async fn first(core: &Core, deal: &str, yes: bool, who: &str) -> Result<String, 
         by: Some(format!("{who} (подтвердил газ {} gwei)", g.need_gwei)),
         at: chrono::Utc::now(),
     };
-    Box::pin(crate::gateway::exit_scope::uncapped_scope(core.run_command(&cmd))).await
+    Box::pin(crate::gateway::exit_scope::uncapped_scope(
+        core.run_command(&cmd),
+    ))
+    .await
 }
 
 /// Ответ на повторный вопрос (трекер держит nonce): контракт шлюза manual_gas. Ошибки: текст причины.
 async fn again(core: &Core, deal: &str, nonce: u64, yes: bool) -> Result<String, String> {
-    let d = lk(&core.inner.deals).get(deal).cloned().ok_or_else(|| format!("Уже разрешилось: сделки {deal} нет"))?;
+    let d = lk(&core.inner.deals)
+        .get(deal)
+        .cloned()
+        .ok_or_else(|| format!("Уже разрешилось: сделки {deal} нет"))?;
     let acc = super::dex_account::of_deal(core, deal)?;
-    let gw = core.inner.deps.gw.get_as(&d.at, acc.as_ref()).await.map_err(|e| e.message)?;
+    let gw = core
+        .inner
+        .deps
+        .gw
+        .get_as(&d.at, acc.as_ref())
+        .await
+        .map_err(|e| e.message)?;
     gw.manual_gas(nonce, yes).await.map_err(|e| e.message)
 }
 
@@ -210,10 +267,16 @@ fn resolved_how(r: &crate::core::types::Resolved) -> &'static str {
 /// очищается. USDT — по газу пробы первого вопроса (RATIO) × нужная цена; нет — без USDT. Принимает: ядро, событие,
 /// имя кошелька. Ошибок нет.
 pub async fn on_queue(core: &Core, q: &crate::core::types::WalletQueue, name: &str) {
-    let key = (q.venue.0.clone(), q.account.as_ref().map(|a| a.0.clone()).unwrap_or_default());
+    let key = (
+        q.venue.0.clone(),
+        q.account.as_ref().map(|a| a.0.clone()).unwrap_or_default(),
+    );
     let ask = q.stall.as_ref().and_then(|s| s.ask.clone());
     let Some(a) = ask else {
-        if q.stall.is_some() || q.resolved.is_some() || matches!(q.state, crate::core::types::WalletQueueState::Free) {
+        if q.stall.is_some()
+            || q.resolved.is_some()
+            || matches!(q.state, crate::core::types::WalletQueueState::Free)
+        {
             let gone = REASK.lock().unwrap_or_else(|p| p.into_inner()).remove(&key);
             // Доделка шага 10: вопрос закрыт — все его сообщения правятся на итог, кнопки снимаются.
             if let Some((deal, nonce, _)) = gone {
@@ -221,17 +284,34 @@ pub async fn on_queue(core: &Core, q: &crate::core::types::WalletQueue, name: &s
                     Some(r) => format!("Уже разрешилось: {}", resolved_how(r)),
                     None => "Ответ принят — вопрос закрыт".to_string(),
                 };
-                core.inner.deps.notifier.close_gas(&deal, nonce, &format!("Вопрос «Продать?» сделки {deal} (nonce {nonce}): {how}")).await;
+                core.inner
+                    .deps
+                    .notifier
+                    .close_gas(
+                        &deal,
+                        nonce,
+                        &format!("Вопрос «Продать?» сделки {deal} (nonce {nonce}): {how}"),
+                    )
+                    .await;
             }
         }
         return;
     };
     let now = (a.deal.clone(), a.nonce, a.need_wei);
-    if REASK.lock().unwrap_or_else(|p| p.into_inner()).insert(key, now.clone()) == Some(now) {
+    if REASK
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(key, now.clone())
+        == Some(now)
+    {
         return;
     }
     let need_gwei = crate::core::types::send_stall::wei_to_gwei(a.need_wei).unwrap_or_default();
-    let usdt = RATIO.lock().unwrap_or_else(|p| p.into_inner()).get(&a.deal).map(|r| (r * need_gwei).round_dp(4));
+    let usdt = RATIO
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&a.deal)
+        .map(|r| (r * need_gwei).round_dp(4));
     let op = q.stall.as_ref().map(|s| s.op.clone()).unwrap_or_default();
     let text = format!(
         "🔴 Продажа не входит — кошелёк {name}\n🔴 {op} (сделка {}, nonce {}): сейчас для продажи нужно {} gwei{}. Продать?\n\
@@ -246,6 +326,8 @@ pub async fn on_queue(core: &Core, q: &crate::core::types::WalletQueue, name: &s
         crate::notify::acts::act("Нет", format!("e:gc.{}.{}.n", a.deal, a.nonce)),
     ];
     let tag = crate::notify::routes::Tag::Plain;
-    core.inner.deps.notify_tagged_acts("manual.gas_reask", Some(&q.venue.0), &text, tag, acts).await;
+    core.inner
+        .deps
+        .notify_tagged_acts("manual.gas_reask", Some(&q.venue.0), &text, tag, acts)
+        .await;
 }
-

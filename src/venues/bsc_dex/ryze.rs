@@ -7,35 +7,35 @@ const CHAIN_ID: u64 = super::profile_chain::BASE;
 pub(crate) mod book;
 mod budget;
 mod budget_window;
-mod declined;
 pub(crate) mod chain;
+mod declined;
 pub(crate) mod deployment;
 pub(crate) mod execute;
 pub mod fill;
 pub mod http;
 pub mod ledger;
 pub(crate) mod market;
-pub mod price;
-mod preflight;
-pub(crate) mod recovery;
-pub(crate) mod routing;
-mod result;
 mod other;
-mod settled;
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod relay_tests;
+mod preflight;
+pub mod price;
 #[cfg(test)]
 mod price_tests;
 #[cfg(test)]
-mod service_tests;
-#[cfg(test)]
 mod quote_replay_tests;
+pub(crate) mod recovery;
+#[cfg(test)]
+mod relay_tests;
+mod result;
 #[cfg(test)]
 mod result_tests;
 #[cfg(test)]
 mod router_budget_tests;
+pub(crate) mod routing;
+#[cfg(test)]
+mod service_tests;
+mod settled;
+#[cfg(test)]
+mod tests;
 pub(crate) mod tokens;
 pub mod wire;
 

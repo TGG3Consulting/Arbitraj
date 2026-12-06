@@ -8,15 +8,20 @@ use std::collections::BTreeSet;
 fn value(record: &Value) -> U256 {
     let result = &record["result"];
     assert_eq!(result["status"], "0x1");
-    let raw = result["returnData"].as_str().unwrap().strip_prefix("0x").unwrap();
+    let raw = result["returnData"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("0x")
+        .unwrap();
     U256::from_str_radix(raw, 16).unwrap()
 }
 
 #[test]
 fn preheld_and_unlocked_shares_settle_both_directions_at_two_sizes() {
     let archive: Value = serde_json::from_reader(flate2::read::GzDecoder::new(
-        &include_bytes!("data/first_run_dex_2026-11-26/spectra_base_ipor_delayed.json.gz")[..]
-    )).unwrap();
+        &include_bytes!("data/first_run_dex_2026-11-26/spectra_base_ipor_delayed.json.gz")[..],
+    ))
+    .unwrap();
     let mut cases = BTreeSet::new();
     for s in archive["scenarios"].as_array().unwrap() {
         let r = &s["records"];
@@ -30,7 +35,13 @@ fn preheld_and_unlocked_shares_settle_both_directions_at_two_sizes() {
         if funding == "deposit" {
             assert_eq!(r["early_exchange"]["result"]["status"], "0x0");
             let unlock = value(&r["lock_after"]);
-            let time = |i: usize| U256::from_str_radix(h[i]["timestamp"].as_str().unwrap().trim_start_matches("0x"), 16).unwrap();
+            let time = |i: usize| {
+                U256::from_str_radix(
+                    h[i]["timestamp"].as_str().unwrap().trim_start_matches("0x"),
+                    16,
+                )
+                .unwrap()
+            };
             assert!(time(0) < unlock && time(1) >= unlock);
         } else {
             assert_eq!(funding, "owned_ibt");

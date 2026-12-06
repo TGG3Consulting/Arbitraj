@@ -51,8 +51,9 @@ async fn parts(name: &str, list: &[Address]) -> Parts {
 /// Есть запись журнала уровня Warn: symbol() не прочитан, подпись адресом.
 async fn warned(c: &Ctx, a: Address) -> bool {
     let head = format!("Промежуточная {a}: биржа не знает адрес; symbol() не прочитан: ");
-    let tail =
-        format!("— подпись адресом {a:#x}, цена — пулом с расчётной монетой площадки (dex.intermediate_dex_priced)");
+    let tail = format!(
+        "— подпись адресом {a:#x}, цена — пулом с расчётной монетой площадки (dex.intermediate_dex_priced)"
+    );
     let log = c.journal.list(100, None).await.unwrap();
     log.iter().any(|e| {
         matches!(e.level, Level::Warn) && e.message.starts_with(&head) && e.message.ends_with(&tail)

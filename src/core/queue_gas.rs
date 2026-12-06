@@ -25,7 +25,14 @@ static PREV: LazyLock<Mutex<HashMap<(String, String), GasShort>>> = LazyLock::ne
 
 /// wei → монета газа (/10^18). Ошибок нет: не помещается — «?».
 fn coin(wei: U256) -> String {
-    wei_to_gwei(wei).map_or_else(|| "?".into(), |g| (g / Decimal::from(1_000_000_000u64)).normalize().to_string())
+    wei_to_gwei(wei).map_or_else(
+        || "?".into(),
+        |g| {
+            (g / Decimal::from(1_000_000_000u64))
+                .normalize()
+                .to_string()
+        },
+    )
 }
 
 /// Решение 497 (spec-T Б, экран «Кошельки DEX»): кошельки с нехваткой газа сейчас — (площадка DEX, кошелёк, есть,
@@ -36,7 +43,8 @@ pub fn shortages(core: &Core) -> Vec<(String, String, Decimal, Decimal, String)>
     m.iter()
         .map(|((v, w), g)| {
             let c = |x| wei_to_gwei(x).map(|y| y / g9).unwrap_or_default();
-            let t = super::gas_ticker::for_venue(core, &crate::core::types::VenueId(v.clone())).unwrap_or_default();
+            let t = super::gas_ticker::for_venue(core, &crate::core::types::VenueId(v.clone()))
+                .unwrap_or_default();
             (v.clone(), w.clone(), c(g.have_wei), c(g.need_wei), t)
         })
         .collect()
@@ -44,7 +52,10 @@ pub fn shortages(core: &Core) -> Vec<(String, String, Decimal, Decimal, String)>
 
 /// Решение 497 (spec-T Б): биржи кнопки «Купить газ» кошелька (для экрана). Ошибок нет.
 pub fn buy_venues(core: &Core, wallet: &str) -> Vec<String> {
-    buttons(core, "", wallet).into_iter().filter_map(|a| a.data.split('.').nth(1).map(str::to_string)).collect()
+    buttons(core, "", wallet)
+        .into_iter()
+        .filter_map(|a| a.data.split('.').nth(1).map(str::to_string))
+        .collect()
 }
 
 /// Решение 497 (spec-T Б): сколько монеты газа нужно кошельку по последней нехватке (для предупреждения «придёт
@@ -57,7 +68,10 @@ pub fn need_of(dex: &str, wallet: &str) -> Option<Decimal> {
 
 /// Что делает: смена gas_short (см. шапку). Принимает: ядро, событие, имя кошелька. Ошибок нет.
 pub async fn on_event(core: &Core, q: &WalletQueue, name: &str) {
-    let key = (q.venue.0.clone(), q.account.as_ref().map(|a| a.0.clone()).unwrap_or_default());
+    let key = (
+        q.venue.0.clone(),
+        q.account.as_ref().map(|a| a.0.clone()).unwrap_or_default(),
+    );
     let now = q.stall.as_ref().and_then(|s| s.gas_short.clone());
     let free = matches!(q.state, WalletQueueState::Free);
     let prev = {
@@ -75,7 +89,11 @@ pub async fn on_event(core: &Core, q: &WalletQueue, name: &str) {
         // Доделка шага 9: нехватка появилась или изменились цифры (пришло меньше нужного) — снова gas.buy_needed с
         // новыми цифрами и кнопками; та же нехватка — без дубля.
         (p, Some(g), Some(s)) if p.as_ref() != Some(g) => {
-            let what = if g.for_attempt == AttemptKind::Replace { "замещение" } else { "отмену" };
+            let what = if g.for_attempt == AttemptKind::Replace {
+                "замещение"
+            } else {
+                "отмену"
+            };
             (
                 "gas.buy_needed",
                 format!(
@@ -87,7 +105,10 @@ pub async fn on_event(core: &Core, q: &WalletQueue, name: &str) {
                     g.nonce,
                     s.op
                 ),
-                wallet.as_deref().map(|w| buttons(core, &q.venue.0, w)).unwrap_or_default(),
+                wallet
+                    .as_deref()
+                    .map(|w| buttons(core, &q.venue.0, w))
+                    .unwrap_or_default(),
             )
         }
         (Some(_), None, _) if !free => (
@@ -97,7 +118,9 @@ pub async fn on_event(core: &Core, q: &WalletQueue, name: &str) {
                     "🟢 Газ пришёл\n🟢 кошелёк {name}: {ticker} с {cex} на {usdt} USDT (вывод {hash}); отмена подписана, \
                      очередь продолжает сама"
                 ),
-                None => format!("🟢 Газ пришёл\n🟢 кошелёк {name}: пополнено вручную; отмена подписана, очередь продолжает сама"),
+                None => format!(
+                    "🟢 Газ пришёл\n🟢 кошелёк {name}: пополнено вручную; отмена подписана, очередь продолжает сама"
+                ),
             },
             Vec::new(),
         ),
@@ -105,7 +128,10 @@ pub async fn on_event(core: &Core, q: &WalletQueue, name: &str) {
     };
     // ROUTES (notify/routes.rs): в «Неудачные»; в «Общий» — только если чат «Неудачные» не задан.
     let tag = crate::notify::routes::Tag::Plain;
-    core.inner.deps.notify_tagged_acts(code, Some(&q.venue.0), &text, tag, acts).await;
+    core.inner
+        .deps
+        .notify_tagged_acts(code, Some(&q.venue.0), &text, tag, acts)
+        .await;
 }
 
 /// Решение 497 (spec-T Б): кнопки «Купить газ: <биржа>» — биржи строк маппинга кошелька (решение 132); кошелёк
@@ -117,7 +143,9 @@ fn buttons(core: &Core, dex: &str, wallet: &str) -> Vec<crate::notify::acts::Act
         .map(|(v, _)| v.0.clone())
         .collect();
     let rows = core.inner.deps.settings.accounts().rows_of(wallet);
-    let all = rows.iter().any(|r| r == crate::settings::accounts::ROW_DEX_DEX);
+    let all = rows
+        .iter()
+        .any(|r| r == crate::settings::accounts::ROW_DEX_DEX);
     cex.into_iter()
         .filter(|c| all || rows.contains(c))
         .map(|c| crate::notify::acts::e::buy_gas(&c, wallet, dex))

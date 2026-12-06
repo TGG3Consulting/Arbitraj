@@ -14,8 +14,12 @@ fn lista_proxy_registry_pause_and_historical_execution() {
 
     let doc: Value = serde_json::from_str(include_str!(
         "data/first_run_dex_2026-11-26/lista_stable_ethereum.json"
-    )).unwrap();
-    assert_ne!(doc["pool_implementation"], doc["implementation_for_new_pools"]);
+    ))
+    .unwrap();
+    assert_ne!(
+        doc["pool_implementation"],
+        doc["implementation_for_new_pools"]
+    );
     let pools = doc["pools"].as_array().unwrap();
     assert_eq!(pools.len(), 8);
     for pool in pools {
@@ -31,18 +35,47 @@ fn lista_proxy_registry_pause_and_historical_execution() {
     let state = &past["state"];
     assert_eq!(state["paused"], false);
     assert_eq!(state["skipPriceDiff"], true);
-    let vector = |key: &str| state[key].as_array().unwrap().iter().map(integer).collect::<Vec<_>>();
+    let vector = |key: &str| {
+        state[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(integer)
+            .collect::<Vec<_>>()
+    };
     let balances = vector("balances");
     let rates = vector("RATES");
-    let amp = ramp(integer(&state["initial_A"]), integer(&state["future_A"]), integer(&state["initial_A_time"]),
-                   integer(&state["future_A_time"]), U256::from(past["timestamp"].as_u64().unwrap())).unwrap();
-    let t = Template { amp_precision: U256::from(100u8), max_rounds: 255, strict: false, pair_d: false };
+    let amp = ramp(
+        integer(&state["initial_A"]),
+        integer(&state["future_A"]),
+        integer(&state["initial_A_time"]),
+        integer(&state["future_A_time"]),
+        U256::from(past["timestamp"].as_u64().unwrap()),
+    )
+    .unwrap();
+    let t = Template {
+        amp_precision: U256::from(100u8),
+        max_rounds: 255,
+        strict: false,
+        pair_d: false,
+    };
     let mut rounded = 0;
     let samples = past["swaps"].as_array().unwrap();
     assert_eq!(samples.len(), 4);
     for row in samples {
-        let q = |fee| exchange_out_t(row["i"].as_u64().unwrap() as usize, row["j"].as_u64().unwrap() as usize,
-                                    integer(&row["dx"]), &balances, &rates, amp, fee, &t).unwrap();
+        let q = |fee| {
+            exchange_out_t(
+                row["i"].as_u64().unwrap() as usize,
+                row["j"].as_u64().unwrap() as usize,
+                integer(&row["dx"]),
+                &balances,
+                &rates,
+                amp,
+                fee,
+                &t,
+            )
+            .unwrap()
+        };
         let gross = q(U256::ZERO);
         let fee = integer(&state["fee"]);
         assert_eq!(gross - gross * fee / fee_denominator(), integer(&row["dy"]));
@@ -61,7 +94,8 @@ fn lista_proxy_registry_pause_and_historical_execution() {
 fn plain_factory_markets_match_dy() {
     let exchanges: Value = serde_json::from_str(include_str!(
         "data/first_run_dex_2026-11-26/pancake_stable_exchange_ethereum.json"
-    )).unwrap();
+    ))
+    .unwrap();
     for (src, plain) in [
         (
             include_str!("data/first_run_dex_2026-11-26/curve_plain_base.json"),
@@ -101,16 +135,18 @@ fn plain_factory_markets_match_dy() {
                 pair_d: plain && balances.len() == 2,
             };
             for q in p["quotes"].as_array().unwrap() {
-                let quote_with_fee = |fee| exchange_out_t(
-                    q["i"].as_u64().unwrap() as usize,
-                    q["j"].as_u64().unwrap() as usize,
-                    integer(&q["dx"]),
-                    &balances,
-                    &rates,
-                    integer(&p["a"]),
-                    fee,
-                    &t,
-                );
+                let quote_with_fee = |fee| {
+                    exchange_out_t(
+                        q["i"].as_u64().unwrap() as usize,
+                        q["j"].as_u64().unwrap() as usize,
+                        integer(&q["dx"]),
+                        &balances,
+                        &rates,
+                        integer(&p["a"]),
+                        fee,
+                        &t,
+                    )
+                };
                 let fee = integer(&p["fee"]);
                 let expected = if plain {
                     integer(&q["dy"])
@@ -119,9 +155,12 @@ fn plain_factory_markets_match_dy() {
                     let gross = quote_with_fee(U256::ZERO).unwrap();
                     assert_eq!(gross - gross * fee / fee_denominator(), integer(&q["dy"]));
                     // exchange: комиссия до перевода в единицы токена. Источник — дельта balanceOf.
-                    let case = exchanges["cases"].as_array().unwrap().iter().find(|c| {
-                        c["pool"] == p["pool"] && c["i"] == q["i"] && c["dx"] == q["dx"]
-                    }).unwrap();
+                    let case = exchanges["cases"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|c| c["pool"] == p["pool"] && c["i"] == q["i"] && c["dx"] == q["dx"])
+                        .unwrap();
                     assert_eq!(case["calls"][4]["status"], "0x0");
                     assert_eq!(case["calls"][5]["status"], "0x1");
                     let raw = |i: usize| integer(&case["calls"][i]["returnData"]);

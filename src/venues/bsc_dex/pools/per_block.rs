@@ -95,56 +95,83 @@ pub fn needs(f: &Family) -> bool {
     // Решение 472 (доделка): метапул — курс LP базового пула (get_virtual_price) меняется без событий метапула;
     // Plain*Balances — балансы по balanceOf (переводы на пул без события пула).
     // Решение 481: пул с курсом оракула (ETH/wstETH) — latestAnswer() оракула меняется без событий пула.
-    if f.variant.empire() || f.variant.base_plugin_v1() || f.variant.ambient() || f.variant.euler() || f.variant.fluid_lite() || f.variant.motoswap() || f.variant.prop_venue() || f.variant.basestonk() || matches!(
-        f.variant,
-        super::family_variant::Variant::SlipstreamDynamicFee | Variant::SlipstreamUniversal | Variant::TopazCl
-            | Variant::Angstrom | Variant::LaunchUmia | Variant::LaunchBaseline | Variant::LaunchDoppler | Variant::LaunchIndex | Variant::LaunchO1 | Variant::LaunchO1Wrapped
-            | Variant::DeliCl
-            | Variant::DeliConstant
-            | Variant::UmbraeDamm | Variant::UmbraeDlmm
-            | Variant::Bundles
-            | Variant::Antfarm
-            | Variant::Stabull
-            | Variant::MaverickOne
-            | Variant::Surge
-            | Variant::IntegralSize
-            | Variant::Pendle
-            | Variant::SafeSwapTrade | Variant::DegenSwap
-            | Variant::DefiPlazaMulti | Variant::DefiPlazaStable
-            | Variant::Dagrow
-            | Variant::Ammalgam
-            | Variant::Mooniswap
-            | Variant::Brokerbot
-            | Variant::Temple
-            | Variant::Llamma(_)
-            | Variant::YieldBasis
-            | Variant::BalancerV1
-            | Variant::BancorLegacy
-            | Variant::Aqua
-            | Variant::BancorV3
-            | Variant::UniswapV1
-            | Variant::RubiconClassic
-            | Variant::Carbon
-            | Variant::MintClub
-            | Variant::Virtuals
-            | Variant::Memebox
-            | Variant::ToonSwap
-            | Variant::CandySwap
-            | Variant::V2Create2LiveFee
-            | Variant::DiamondV2
-            | Variant::LeetSwap
-            | Variant::SolidlyClassic | Variant::SolidlyClone | Variant::SolidlyGenerator | Variant::SolidlyProxy | Variant::SolidlyPairOverride
-            | Variant::EtherVista
-            | Variant::Oasis
-            | Variant::DeltaSwap
-            | Variant::FraxTwamm
-            | Variant::FraxTwammRouter
-            | Variant::NamiIntegral | Variant::SupernovaIntegral | Variant::CypherIntegral | Variant::TheoremIntegral
-            | super::family_variant::Variant::QuickswapIntegral
-            | super::family_variant::Variant::CurvePlain
-            | super::family_variant::Variant::CurveMeta
-            | super::family_variant::Variant::CurveOracle
-    ) {
+    if f.variant.empire()
+        || f.variant.base_plugin_v1()
+        || f.variant.ambient()
+        || f.variant.euler()
+        || f.variant.fluid_lite()
+        || f.variant.motoswap()
+        || f.variant.prop_venue()
+        || f.variant.basestonk()
+        || matches!(
+            f.variant,
+            super::family_variant::Variant::SlipstreamDynamicFee
+                | Variant::SlipstreamUniversal
+                | Variant::TopazCl
+                | Variant::Angstrom
+                | Variant::LaunchUmia
+                | Variant::LaunchBaseline
+                | Variant::LaunchDoppler
+                | Variant::LaunchIndex
+                | Variant::LaunchO1
+                | Variant::LaunchO1Wrapped
+                | Variant::DeliCl
+                | Variant::DeliConstant
+                | Variant::UmbraeDamm
+                | Variant::UmbraeDlmm
+                | Variant::Bundles
+                | Variant::Antfarm
+                | Variant::Stabull
+                | Variant::MaverickOne
+                | Variant::Surge
+                | Variant::IntegralSize
+                | Variant::Pendle
+                | Variant::SafeSwapTrade
+                | Variant::DegenSwap
+                | Variant::DefiPlazaMulti
+                | Variant::DefiPlazaStable
+                | Variant::Dagrow
+                | Variant::Ammalgam
+                | Variant::Mooniswap
+                | Variant::Brokerbot
+                | Variant::Temple
+                | Variant::Llamma(_)
+                | Variant::YieldBasis
+                | Variant::BalancerV1
+                | Variant::BancorLegacy
+                | Variant::Aqua
+                | Variant::BancorV3
+                | Variant::UniswapV1
+                | Variant::RubiconClassic
+                | Variant::Carbon
+                | Variant::MintClub
+                | Variant::Virtuals
+                | Variant::Memebox
+                | Variant::ToonSwap
+                | Variant::CandySwap
+                | Variant::V2Create2LiveFee
+                | Variant::DiamondV2
+                | Variant::LeetSwap
+                | Variant::SolidlyClassic
+                | Variant::SolidlyClone
+                | Variant::SolidlyGenerator
+                | Variant::SolidlyProxy
+                | Variant::SolidlyPairOverride
+                | Variant::EtherVista
+                | Variant::Oasis
+                | Variant::DeltaSwap
+                | Variant::FraxTwamm
+                | Variant::FraxTwammRouter
+                | Variant::NamiIntegral
+                | Variant::SupernovaIntegral
+                | Variant::CypherIntegral
+                | Variant::TheoremIntegral
+                | super::family_variant::Variant::QuickswapIntegral
+                | super::family_variant::Variant::CurvePlain
+                | super::family_variant::Variant::CurveMeta
+                | super::family_variant::Variant::CurveOracle
+        )
+    {
         return true;
     }
     matches!(
@@ -178,7 +205,10 @@ pub fn needs(f: &Family) -> bool {
 pub fn light(f: &Family) -> bool {
     matches!(
         f.variant,
-        Variant::SlipstreamAero | Variant::SlipstreamAeroMetaquoter | Variant::RegisteredSpacingV3 | Variant::RegisteredSlipstream
+        Variant::SlipstreamAero
+            | Variant::SlipstreamAeroMetaquoter
+            | Variant::RegisteredSpacingV3
+            | Variant::RegisteredSlipstream
     )
 }
 
@@ -250,7 +280,9 @@ async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), 
         // Решение 500 (Р21 п. 2): iZiSwap / Biswap V3 с USDT и пустой лесенкой — по событию пула, не каждым блоком.
         let izi_idle = || {
             f.family.proto.is_izi()
-                && p.reg.get(&f.reference).is_some_and(|e| super::izi_idle::idle_entry(&e))
+                && p.reg
+                    .get(&f.reference)
+                    .is_some_and(|e| super::izi_idle::idle_entry(&e))
         };
         ((each_block(f, usdt) && !izi_idle())
             || ladder_counter::each_block(&p.ctx, f, usdt)

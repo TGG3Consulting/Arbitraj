@@ -149,9 +149,18 @@ impl Cancels {
                         prior.push(h);
                     }
                 }
-                Self { nonce, hash, prior, ..Self::empty() }
+                Self {
+                    nonce,
+                    hash,
+                    prior,
+                    ..Self::empty()
+                }
             }
-            _ => Self { nonce, hash, ..Self::empty() },
+            _ => Self {
+                nonce,
+                hash,
+                ..Self::empty()
+            },
         }
     }
 
@@ -162,7 +171,13 @@ impl Cancels {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for h in r.prior.iter().chain([&r.hash]).chain(&r.subs).chain(&r.cancels) {
+        for h in r
+            .prior
+            .iter()
+            .chain([&r.hash])
+            .chain(&r.subs)
+            .chain(&r.cancels)
+        {
             if !out.contains(h) {
                 out.push(*h);
             }

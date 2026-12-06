@@ -55,15 +55,47 @@ impl Dispatch {
                         .int("hashflow.min_validity_ms")
                         .is_ok_and(|m| routing::expiry_ok(self.expiry, m))
             }
-            Gate::Epsilon { generation, .. } => super::super::epsilon::enabled(ctx) && ctx.settings.generation()==*generation && super::super::raindex::timely(self.expiry),
-            Gate::Raindex { generation, .. } => super::super::raindex::enabled(ctx) && ctx.settings.generation()==*generation && super::super::raindex::timely(self.expiry),
-            Gate::Gladius(g) => super::super::gladius::enabled(ctx) && ctx.settings.generation()==*g && super::super::gladius::timely(ctx,self.expiry),
-            Gate::Dexalot(g) => super::super::dexalot::enabled(ctx) && ctx.settings.generation()==*g && super::super::dexalot::timely(ctx,self.expiry),
-            Gate::Tokenlon(g) => super::super::tokenlon::enabled(ctx) && ctx.settings.generation()==*g && super::super::tokenlon::timely(ctx,self.expiry),
-            Gate::AirSwap(g) => super::super::airswap::enabled(ctx) && ctx.settings.generation()==*g && super::super::airswap::timely(ctx,self.expiry),
-            Gate::ZeroEx(g) => super::super::zeroex::enabled(ctx) && ctx.settings.generation()==*g && super::super::zeroex::current(self.expiry),
-            Gate::Textile(g) => super::super::textile::enabled(ctx) && ctx.settings.generation()==*g && super::super::textile::current(self.expiry),
-            Gate::Native { generation:g, .. } => {
+            Gate::Epsilon { generation, .. } => {
+                super::super::epsilon::enabled(ctx)
+                    && ctx.settings.generation() == *generation
+                    && super::super::raindex::timely(self.expiry)
+            }
+            Gate::Raindex { generation, .. } => {
+                super::super::raindex::enabled(ctx)
+                    && ctx.settings.generation() == *generation
+                    && super::super::raindex::timely(self.expiry)
+            }
+            Gate::Gladius(g) => {
+                super::super::gladius::enabled(ctx)
+                    && ctx.settings.generation() == *g
+                    && super::super::gladius::timely(ctx, self.expiry)
+            }
+            Gate::Dexalot(g) => {
+                super::super::dexalot::enabled(ctx)
+                    && ctx.settings.generation() == *g
+                    && super::super::dexalot::timely(ctx, self.expiry)
+            }
+            Gate::Tokenlon(g) => {
+                super::super::tokenlon::enabled(ctx)
+                    && ctx.settings.generation() == *g
+                    && super::super::tokenlon::timely(ctx, self.expiry)
+            }
+            Gate::AirSwap(g) => {
+                super::super::airswap::enabled(ctx)
+                    && ctx.settings.generation() == *g
+                    && super::super::airswap::timely(ctx, self.expiry)
+            }
+            Gate::ZeroEx(g) => {
+                super::super::zeroex::enabled(ctx)
+                    && ctx.settings.generation() == *g
+                    && super::super::zeroex::current(self.expiry)
+            }
+            Gate::Textile(g) => {
+                super::super::textile::enabled(ctx)
+                    && ctx.settings.generation() == *g
+                    && super::super::textile::current(self.expiry)
+            }
+            Gate::Native { generation: g, .. } => {
                 super::super::native_rfq::enabled(ctx)
                     && ctx.settings.generation() == *g
                     && super::super::native_rfq::routing::timely(ctx, self.expiry)
@@ -84,13 +116,25 @@ pub(in crate::venues::bsc_dex) fn marker(
 ) -> GatewayResult<Option<PendingRef>> {
     DISPATCH
         .try_with(|d| {
-            if matches!(d.gate, Gate::Native { mixed: true, .. } | Gate::Raindex { mixed: true, .. } | Gate::Epsilon { mixed: true, .. }) && (
-                intent::current_key().as_deref() != Some(d.key.as_str()) ||
-                ready.is_empty() || ready.iter().any(|r| r.method != SendMethod::Single)
-            ) {
-                return Err(ctx.err(ErrorCode::NoRoute,"Ключ денежного шага или состав каналов источника изменились"));
+            if matches!(
+                d.gate,
+                Gate::Native { mixed: true, .. }
+                    | Gate::Raindex { mixed: true, .. }
+                    | Gate::Epsilon { mixed: true, .. }
+            ) && (intent::current_key().as_deref() != Some(d.key.as_str())
+                || ready.is_empty()
+                || ready.iter().any(|r| r.method != SendMethod::Single))
+            {
+                return Err(ctx.err(
+                    ErrorCode::NoRoute,
+                    "Ключ денежного шага или состав каналов источника изменились",
+                ));
             }
-            let capped=if matches!(d.gate,Gate::Tokenlon(_)){fee_only}else{need};
+            let capped = if matches!(d.gate, Gate::Tokenlon(_)) {
+                fee_only
+            } else {
+                need
+            };
             if capped > d.cap(ctx)? || !d.active(ctx) || send::tip(ready).is_some() {
                 return Err(ctx.err(
                     ErrorCode::NoRoute,
@@ -131,9 +175,18 @@ pub(in crate::venues::bsc_dex) async fn reserve(
     slot: &wallet::nonce::Slot,
     marker: &PendingRef,
 ) -> GatewayResult<()> {
-    let Some(parse) =
-        exec::swap_ctx::SwapCtx::of(marker).filter(|c| c.rfq.is_some() || c.dexalot.is_some() || c.tokenlon.is_some() || c.zeroex.is_some() || c.airswap.is_some() || c.textile.is_some() || c.native_rfq.is_some() || c.gladius.is_some() || c.raindex.is_some() || c.epsilon.is_some())
-    else {
+    let Some(parse) = exec::swap_ctx::SwapCtx::of(marker).filter(|c| {
+        c.rfq.is_some()
+            || c.dexalot.is_some()
+            || c.tokenlon.is_some()
+            || c.zeroex.is_some()
+            || c.airswap.is_some()
+            || c.textile.is_some()
+            || c.native_rfq.is_some()
+            || c.gladius.is_some()
+            || c.raindex.is_some()
+            || c.epsilon.is_some()
+    }) else {
         return Ok(());
     };
     let chain = parse
@@ -195,14 +248,27 @@ where
     let db = ctx.journal.db();
     let k = dispatch.key.clone();
     let parse = dispatch.parse.clone();
-    let mixed = matches!(dispatch.gate, Gate::Native { mixed: true, .. } | Gate::Raindex { mixed: true, .. } | Gate::Epsilon { mixed: true, .. });
+    let mixed = matches!(
+        dispatch.gate,
+        Gate::Native { mixed: true, .. }
+            | Gate::Raindex { mixed: true, .. }
+            | Gate::Epsilon { mixed: true, .. }
+    );
     let sent = if mixed {
-        if intent::current_key().as_deref() != Some(k.as_str()) || (parse.raindex.is_none() && parse.epsilon.is_none() && parse.native_rfq.is_none()) {
-            return Err(routing::no(p,"Нет исходного ключа денежного свопа"));
+        if intent::current_key().as_deref() != Some(k.as_str())
+            || (parse.raindex.is_none() && parse.epsilon.is_none() && parse.native_rfq.is_none())
+        {
+            return Err(routing::no(p, "Нет исходного ключа денежного свопа"));
         }
         DISPATCH.scope(dispatch, send).await
     } else {
-        intent::scope(db, &k, intent::Request::Order(Box::new(req.clone())), DISPATCH.scope(dispatch, send)).await
+        intent::scope(
+            db,
+            &k,
+            intent::Request::Order(Box::new(req.clone())),
+            DISPATCH.scope(dispatch, send),
+        )
+        .await
     };
     match sent {
         Ok(d) => Ok(d),
@@ -236,15 +302,40 @@ pub(in crate::venues::bsc_dex) async fn native_send<F>(
 where
     F: std::future::Future<Output = GatewayResult<exec::txs::Done>>,
 {
-    let mixed = req.route.as_ref().is_some_and(|r|matches!(r.mode,crate::core::types::RouteMode::NativeRfqSettlement(Some(_))) || super::super::raindex::routing::mixed_ticket(r).is_some() || super::super::epsilon::routing::mixed_ticket(r).is_some());
+    let mixed = req.route.as_ref().is_some_and(|r| {
+        matches!(
+            r.mode,
+            crate::core::types::RouteMode::NativeRfqSettlement(Some(_))
+        ) || super::super::raindex::routing::mixed_ticket(r).is_some()
+            || super::super::epsilon::routing::mixed_ticket(r).is_some()
+    });
     let dispatch = Dispatch {
         key: if mixed {
-            intent::current_key().ok_or_else(|| routing::no(p,"Денежный своп требует действующего ключа"))?
+            intent::current_key()
+                .ok_or_else(|| routing::no(p, "Денежный своп требует действующего ключа"))?
         } else {
             super::execute::key(p, req)?
         },
         expiry,
-        gate: if parse.zeroex.is_some(){Gate::ZeroEx(generation)}else if parse.dexalot.is_some(){Gate::Dexalot(generation)}else if parse.tokenlon.is_some(){Gate::Tokenlon(generation)}else if parse.airswap.is_some(){Gate::AirSwap(generation)}else if parse.textile.is_some(){Gate::Textile(generation)}else if parse.epsilon.is_some(){Gate::Epsilon {generation,mixed}}else if parse.raindex.is_some(){Gate::Raindex { generation, mixed }}else if parse.gladius.is_some(){Gate::Gladius(generation)}else{Gate::Native { generation, mixed }},
+        gate: if parse.zeroex.is_some() {
+            Gate::ZeroEx(generation)
+        } else if parse.dexalot.is_some() {
+            Gate::Dexalot(generation)
+        } else if parse.tokenlon.is_some() {
+            Gate::Tokenlon(generation)
+        } else if parse.airswap.is_some() {
+            Gate::AirSwap(generation)
+        } else if parse.textile.is_some() {
+            Gate::Textile(generation)
+        } else if parse.epsilon.is_some() {
+            Gate::Epsilon { generation, mixed }
+        } else if parse.raindex.is_some() {
+            Gate::Raindex { generation, mixed }
+        } else if parse.gladius.is_some() {
+            Gate::Gladius(generation)
+        } else {
+            Gate::Native { generation, mixed }
+        },
         parse: parse.clone(),
     };
     submit(p, req, dispatch, send).await

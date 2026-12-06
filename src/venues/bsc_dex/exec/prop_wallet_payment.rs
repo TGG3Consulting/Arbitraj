@@ -2,7 +2,12 @@
 //! Исполнитель и восстановление сверяют их с подписанным плательщиком, активами и источником выплаты.
 use super::Proof;
 use crate::venues::bsc_dex::{
-    check::simulate::SimLog, exec::{fill, prop_abi::{IProp, IStrict, IWrappedProp}, signed_call},
+    check::simulate::SimLog,
+    exec::{
+        fill,
+        prop_abi::{IProp, IStrict, IWrappedProp},
+        signed_call,
+    },
     node::abi::IERC20,
 };
 use alloy::{rpc::types::Log, sol_types::SolEvent};
@@ -43,7 +48,7 @@ impl Proof {
             return None;
         }
         if t.router == t.venue {
-            return super::stelaxis_payment::outcome(self,logs);
+            return super::stelaxis_payment::outcome(self, logs);
         }
         let sender = if protected { t.target } else { owner };
         let mut swaps = logs.iter().filter(|l| {

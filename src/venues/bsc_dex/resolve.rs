@@ -76,30 +76,86 @@ pub async fn trade(
     req: TradeRequest,
     pend: &PendingRef,
 ) -> GatewayResult<Option<TradeResult>> {
-    if pend.parse.as_ref().is_some_and(|v|v.get("tokenlon").is_some()) && let Some(t)=super::tokenlon::recovery::recover(p,&req,pend).await? {return Ok(Some(t));}
-    if pend.parse.as_ref().is_some_and(|v|v.get("pancakex").is_some()){return super::pancakex::recovery::reconcile(p,req,pend).await;}
-    if super::ryze::ledger::Marker::read(pend).is_some() {return super::ryze::recovery::reconcile(p,req,pend).await;}
-    if let Some(crate::core::types::RouteMode::NativeRfqSettlement(Some(id)))=req.route.as_ref().map(|r|r.mode)
-        && !SwapCtx::of(pend).is_some_and(|c| c.native_rfq.is_some_and(|s| s.wallet(&p.ctx) && s.digest()==id)) {
-        return Err(p.ctx.err(ErrorCode::OutcomeUnknown,"Исходная подпись Native RFQ не соответствует денежному шагу").pending(pend.clone()));
+    if pend
+        .parse
+        .as_ref()
+        .is_some_and(|v| v.get("tokenlon").is_some())
+        && let Some(t) = super::tokenlon::recovery::recover(p, &req, pend).await?
+    {
+        return Ok(Some(t));
     }
-    let rain = req.route.as_ref().is_some_and(|r| matches!(r.mode, crate::core::types::RouteMode::RaindexSettlement(_)))
-        || pend.parse.as_ref().is_some_and(|v| v.get("raindex").is_some_and(|saved| !saved.is_null()));
-    let epsilon=req.route.as_ref().and_then(super::epsilon::routing::mixed_ticket).is_some();
-    if epsilon && !SwapCtx::of(pend).is_some_and(|c| c.epsilon.is_some_and(|s|s.wallet(&p.ctx))){
-        return Err(p.ctx.err(ErrorCode::OutcomeUnknown,"Сохранённая подпись Epsilon не соответствует кошельку и сети").pending(pend.clone()));
+    if pend
+        .parse
+        .as_ref()
+        .is_some_and(|v| v.get("pancakex").is_some())
+    {
+        return super::pancakex::recovery::reconcile(p, req, pend).await;
+    }
+    if super::ryze::ledger::Marker::read(pend).is_some() {
+        return super::ryze::recovery::reconcile(p, req, pend).await;
+    }
+    if let Some(crate::core::types::RouteMode::NativeRfqSettlement(Some(id))) =
+        req.route.as_ref().map(|r| r.mode)
+        && !SwapCtx::of(pend).is_some_and(|c| {
+            c.native_rfq
+                .is_some_and(|s| s.wallet(&p.ctx) && s.digest() == id)
+        })
+    {
+        return Err(p
+            .ctx
+            .err(
+                ErrorCode::OutcomeUnknown,
+                "Исходная подпись Native RFQ не соответствует денежному шагу",
+            )
+            .pending(pend.clone()));
+    }
+    let rain = req
+        .route
+        .as_ref()
+        .is_some_and(|r| matches!(r.mode, crate::core::types::RouteMode::RaindexSettlement(_)))
+        || pend
+            .parse
+            .as_ref()
+            .is_some_and(|v| v.get("raindex").is_some_and(|saved| !saved.is_null()));
+    let epsilon = req
+        .route
+        .as_ref()
+        .and_then(super::epsilon::routing::mixed_ticket)
+        .is_some();
+    if epsilon && !SwapCtx::of(pend).is_some_and(|c| c.epsilon.is_some_and(|s| s.wallet(&p.ctx))) {
+        return Err(p
+            .ctx
+            .err(
+                ErrorCode::OutcomeUnknown,
+                "Сохранённая подпись Epsilon не соответствует кошельку и сети",
+            )
+            .pending(pend.clone()));
     }
     if rain && !SwapCtx::of(pend).is_some_and(|c| c.raindex.is_some_and(|s| s.wallet(&p.ctx))) {
-        return Err(p.ctx.err(ErrorCode::OutcomeUnknown,"Сохранённая подпись денежной книги не соответствует исходному кошельку и сети").pending(pend.clone()));
+        return Err(p
+            .ctx
+            .err(
+                ErrorCode::OutcomeUnknown,
+                "Сохранённая подпись денежной книги не соответствует исходному кошельку и сети",
+            )
+            .pending(pend.clone()));
     }
-    if !rain && !epsilon && matches!(
-        req.route.as_ref().map(|r| r.mode),
-        Some(crate::core::types::RouteMode::Orderbook(_))
-    ) {
+    if !rain
+        && !epsilon
+        && matches!(
+            req.route.as_ref().map(|r| r.mode),
+            Some(crate::core::types::RouteMode::Orderbook(_))
+        )
+    {
         return super::hanji::recovery::reconcile(p, req, pend).await;
     }
     // У старых поручений режим Slot. Подпись, внешний ключ, плательщика и nonce проверяет reconcile.
-    if req.route.as_ref().and_then(|r| r.mode.slot_ticket()).is_some() {
+    if req
+        .route
+        .as_ref()
+        .and_then(|r| r.mode.slot_ticket())
+        .is_some()
+    {
         return super::fermi::reconcile(p, req, pend).await;
     }
     // Решение 233: бандл — квитанции ВСЕХ его транзакций и nonce кошелька (resolve_bundle.rs), не одна по хешу.
@@ -108,15 +164,13 @@ pub async fn trade(
     }
     let (hash, nonce) = keys(p, pend)?;
     if let Some(m) = super::send::tip_variants::load(&p.ctx, hash).await? {
-        return variants::trade(p,req,pend,&m,nonce).await;
+        return variants::trade(p, req, pend, &m, nonce).await;
     }
     // Решение 497 (случай Base IMO 05.12, VERIFY-gpt-imo.md): одиночная транзакция с известным nonce — ВСЕГДА через
     // resolve_single.rs: квитанции всех наших хешей nonce (отмены из «чем найти», если есть, и строка попыток кошелька
     // — исходная, замещения, отмены, Q1) и nonce кошелька. Нет cancels в записи (запись денежного шага) — пустой
     // список, а не «проверять только исходную»: иначе после вошедшей отмены сверка ждала квитанцию исходной вечно.
-    if let Some(c) =
-        SwapCtx::of(pend).filter(|c| c.cancels.is_some() || nonce.is_some())
-    {
+    if let Some(c) = SwapCtx::of(pend).filter(|c| c.cancels.is_some() || nonce.is_some()) {
         return super::resolve_single::trade(p, req, pend, &c, (hash, nonce)).await;
     }
     let Some(r) = receipt(p, hash).await? else {
@@ -136,8 +190,21 @@ pub(super) async fn landed(
     r: Receipt,
 ) -> GatewayResult<TradeResult> {
     let saved = SwapCtx::of(pend).filter(SwapCtx::complete);
-    let verify_before_release=saved.as_ref().is_some_and(|c|c.tokenlon.is_some() || c.native_rfq.is_some() || c.shiba.is_some() || c.ammalgam.is_some() || c.empire.is_some() || c.registered_v3.as_deref().is_some_and(|proof|proof.market.maverick));
-    let queue = if verify_before_release {String::new()} else {release_if_ours(p, hash, nonce, false).await};
+    let verify_before_release = saved.as_ref().is_some_and(|c| {
+        c.tokenlon.is_some()
+            || c.native_rfq.is_some()
+            || c.shiba.is_some()
+            || c.ammalgam.is_some()
+            || c.empire.is_some()
+            || c.registered_v3
+                .as_deref()
+                .is_some_and(|proof| proof.market.maverick)
+    });
+    let queue = if verify_before_release {
+        String::new()
+    } else {
+        release_if_ours(p, hash, nonce, false).await
+    };
     match saved {
         Some(mut c) => {
             super::exec::market_receipt::included(&mut c,&p.ctx,hash,nonce,&r).await.map_err(|e|{

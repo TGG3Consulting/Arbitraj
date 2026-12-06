@@ -14,7 +14,8 @@ fn number(value: &Value) -> U256 {
 fn lista_v3_official_pool_outputs_and_partial_input() {
     let snapshot: Value = serde_json::from_str(include_str!(
         "data/first_run_dex_2026-11-26/lista_ethereum.json"
-    )).unwrap();
+    ))
+    .unwrap();
     let pools = snapshot["markets"].as_array().unwrap();
     assert_eq!(pools.len(), 3);
     let mut partial = 0;
@@ -48,7 +49,8 @@ fn lista_v3_official_pool_outputs_and_partial_input() {
         for c in cases {
             let dx = number(&c["dx"]);
             let out = number(&c["out"]);
-            let (swap, after) = swap_final(&state, c["source"] == p["tokens"][0], true, dx).unwrap();
+            let (swap, after) =
+                swap_final(&state, c["source"] == p["tokens"][0], true, dx).unwrap();
             assert!(swap.complete);
             assert_eq!((swap.amount_in, swap.amount_out), (dx, out));
             assert_eq!(after.sqrt_price, number(&c["quote"][1]));
@@ -62,8 +64,12 @@ fn lista_v3_official_pool_outputs_and_partial_input() {
         for probe in p["virtual"].as_array().unwrap() {
             let dx = number(&probe["dx"]);
             if number(&probe["used"]) < dx {
-                let raw = hex::decode(probe["response"].as_str().unwrap().trim_start_matches("0x")).unwrap();
-                assert_eq!(virtual_quoter::decode(&raw, dx), Some(Err(virtual_quoter::SHORT)));
+                let raw = hex::decode(probe["response"].as_str().unwrap().trim_start_matches("0x"))
+                    .unwrap();
+                assert_eq!(
+                    virtual_quoter::decode(&raw, dx),
+                    Some(Err(virtual_quoter::SHORT))
+                );
                 assert_eq!(probe["out"], probe["native"][0]);
                 partial += 1;
             }

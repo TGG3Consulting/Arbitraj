@@ -78,12 +78,23 @@ async fn once(
 ) -> GatewayResult<Prep> {
     let ctx = &v.q.ctx;
     // Тот же расчёт, что у котировки, но только по пулам маршрута и по состоянию на сейчас (с допуском пулов).
-    if super::super::quote::fluid_hop_pricing::selected(&leg.hops).is_some(){
-        if is_native{return Err(super::super::pools::fluid_dex_lite::bad(ctx));}
-        let path=Box::pin(super::super::quote::fluid_hop_pricing::reprice(v,&leg.hops,req.qty)).await?;
-        check_price(ctx,req,path.coins,path.usdt)?;
-        let (steps,wrap)=legs(ctx,req,&path,mins,decs,false)?;
-        return Ok(Prep{path,steps,wrap,note:None,favour:None});
+    if super::super::quote::fluid_hop_pricing::selected(&leg.hops).is_some() {
+        if is_native {
+            return Err(super::super::pools::fluid_dex_lite::bad(ctx));
+        }
+        let path = Box::pin(super::super::quote::fluid_hop_pricing::reprice(
+            v, &leg.hops, req.qty,
+        ))
+        .await?;
+        check_price(ctx, req, path.coins, path.usdt)?;
+        let (steps, wrap) = legs(ctx, req, &path, mins, decs, false)?;
+        return Ok(Prep {
+            path,
+            steps,
+            wrap,
+            note: None,
+            favour: None,
+        });
     }
     let (mut path, th) = live::path(v, &leg.hops, req.qty, true).await?;
     check_price(ctx, req, path.coins, path.usdt)?;
@@ -102,9 +113,13 @@ async fn once(
     };
     // getAmountsOut MarSwap рассчитывает процентный режим. Платная нога проверяется
     // фактическим исполнением с подписанным msg.value, minOut и балансами кошелька.
-    let native_flat=super::market_plan::Selection::for_leg(leg).native_flat.is_some();
-    let funded_yield=super::yield_basis_requote::selected(&leg.hops).is_some();
-    let pick = (exit_quote::exit_of(req), |h: &Hop| !funded_yield && !native_flat && !super::carbon_direct::enabled(&h.entry));
+    let native_flat = super::market_plan::Selection::for_leg(leg)
+        .native_flat
+        .is_some();
+    let funded_yield = super::yield_basis_requote::selected(&leg.hops).is_some();
+    let pick = (exit_quote::exit_of(req), |h: &Hop| {
+        !funded_yield && !native_flat && !super::carbon_direct::enabled(&h.entry)
+    });
     // Решение 382: пулы перечитаны на блоке H — квотер на том же H (выход пробы крючка — с другого блока, не берётся).
     let all = match quoter_refetch::block(v.q) {
         Some(b) => super::quoter_refetch_check::check_on(ctx, &path, pick, b).await?,
@@ -161,8 +176,9 @@ fn legs(
         };
     let ver = ver.as_ref().map(std::slice::from_ref);
     leg_min::set_leg_mins(ctx, req, [(path, req.qty)], &mut legs, ver, decs)?;
-    let vista =
-        path.hops.len() == 1 && (super::super::quote::vista_pricing::native_router(&path.hops[0].entry) || super::super::quote::ekubo_v2_pricing::enabled(&path.hops[0].entry));
+    let vista = path.hops.len() == 1
+        && (super::super::quote::vista_pricing::native_router(&path.hops[0].entry)
+            || super::super::quote::ekubo_v2_pricing::enabled(&path.hops[0].entry));
     let wrap = if is_native && !vista {
         native::adapt(ctx, req.side, &mut legs)?
     } else {

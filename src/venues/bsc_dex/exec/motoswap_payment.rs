@@ -1,8 +1,14 @@
 //! Проверка суммы списания и выплаты владельцу по событиям пар, FeeRouter и модуля Motoswap.
 //! Симулятор и обработчик квитанций сопоставляют переводы с плательщиком и путём из подписанного вызова.
 use super::{Proof, Route, abi};
-use crate::venues::bsc_dex::{check::simulate::SimLog, exec::{fill, signed_call}};
-use alloy::{rpc::types::Log, sol_types::{SolEvent, SolValue}};
+use crate::venues::bsc_dex::{
+    check::simulate::SimLog,
+    exec::{fill, signed_call},
+};
+use alloy::{
+    rpc::types::Log,
+    sol_types::{SolEvent, SolValue},
+};
 use alloy_primitives::{Address, U256};
 
 fn unique<E: SolEvent>(logs: &[Log], addr: Address) -> Option<E> {

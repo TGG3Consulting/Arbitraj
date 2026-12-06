@@ -66,12 +66,16 @@ async fn run(w: &Watch, fast: &mut Option<Fast>) -> Tracked {
     let started = Instant::now();
     let mut rx = heads_rx(&w.heads);
     let mut quiet = Quiet::new(ctx, w.hash);
-    let mut ours = w.variants.as_ref().map_or_else(||vec![w.hash], |m|m.hashes());
+    let mut ours = w
+        .variants
+        .as_ref()
+        .map_or_else(|| vec![w.hash], |m| m.hashes());
     let (mut price, mut since, mut cancels) = (w.price, w.sent_block, 0u64);
     let mut taken_at: Option<u64> = None;
     loop {
         // Решение 497 (M1, Р17.2): пока жив вопрос «Продать?», предел ожидания не действует.
-        if started.elapsed() > w.cfg.queue_max_wait && !fast.as_ref().is_some_and(|f| f.ask_alive()) {
+        if started.elapsed() > w.cfg.queue_max_wait && !fast.as_ref().is_some_and(|f| f.ask_alive())
+        {
             let why = format!(
                 "итог не установлен за send.queue_max_wait_s; последний сбой: {}{}",
                 quiet.reason(),

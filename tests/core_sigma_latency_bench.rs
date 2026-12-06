@@ -47,9 +47,21 @@ async fn benchmark_sigma_check() {
         .await
         .unwrap();
     let window = 120u64;
-    settings.set("profit.sigma_window_min", Scope::Global, Some(json!(window)), "bench").await.unwrap();
+    settings
+        .set(
+            "profit.sigma_window_min",
+            Scope::Global,
+            Some(json!(window)),
+            "bench",
+        )
+        .await
+        .unwrap();
     let direction = Direction {
-        asset: Asset { ticker: "BENCH".into(), chain: None, contract: None },
+        asset: Asset {
+            ticker: "BENCH".into(),
+            chain: None,
+            contract: None,
+        },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId("gate".into()),
     };
@@ -60,12 +72,23 @@ async fn benchmark_sigma_check() {
         for i in 0..=steps {
             let price = Decimal::new(1500 + ((i * 13 + i / 16) % 37), 6);
             let at = now - Duration::milliseconds((steps - i) * 750);
-            series.sample(&direction.sell_on, &direction.asset, Side::Sell, &direction.buy_on, price, at, Some(window));
+            series.sample(
+                &direction.sell_on,
+                &direction.asset,
+                Side::Sell,
+                &direction.buy_on,
+                price,
+                at,
+                Some(window),
+            );
         }
         let shared = Mutex::new(series);
         let copy = || {
             shared.lock().unwrap().copy_of(
-                &direction.sell_on, &direction.asset, Side::Sell, &direction.buy_on,
+                &direction.sell_on,
+                &direction.asset,
+                Side::Sell,
+                &direction.buy_on,
             )
         };
         let expected = compute(copy(), &settings, &direction, now);
@@ -88,29 +111,73 @@ async fn benchmark_sigma_check() {
         let mut capture_times = Vec::with_capacity(350);
         for run in 0..400 {
             let start = Instant::now();
-            let frozen = Input::freeze(copy(), &settings, &direction, now, Decimal::new(891475, 9), Decimal::new(959636, 4), Decimal::new(36, 1));
+            let frozen = Input::freeze(
+                copy(),
+                &settings,
+                &direction,
+                now,
+                Decimal::new(891475, 9),
+                Decimal::new(959636, 4),
+                Decimal::new(36, 1),
+            );
             let elapsed = start.elapsed();
             black_box(frozen);
-            if run >= 50 { capture_times.push(elapsed.as_nanos()); }
+            if run >= 50 {
+                capture_times.push(elapsed.as_nanos());
+            }
         }
         let frozen = Input::freeze(
-            copy(), &settings, &direction, now,
-            Decimal::new(891475, 9), Decimal::new(959636, 4), Decimal::new(36, 1),
+            copy(),
+            &settings,
+            &direction,
+            now,
+            Decimal::new(891475, 9),
+            Decimal::new(959636, 4),
+            Decimal::new(36, 1),
         );
         shared.lock().unwrap().sample(
-            &direction.sell_on, &direction.asset, Side::Sell, &direction.buy_on,
-            Decimal::new(1990, 6), now + Duration::seconds(1), Some(window),
+            &direction.sell_on,
+            &direction.asset,
+            Side::Sell,
+            &direction.buy_on,
+            Decimal::new(1990, 6),
+            now + Duration::seconds(1),
+            Some(window),
         );
-        settings.set("profit.sigma_window_min", Scope::Global, Some(json!(1)), "bench").await.unwrap();
-        let actual = tokio::task::spawn_blocking(move || frozen.calculate()).await.unwrap();
+        settings
+            .set(
+                "profit.sigma_window_min",
+                Scope::Global,
+                Some(json!(1)),
+                "bench",
+            )
+            .await
+            .unwrap();
+        let actual = tokio::task::spawn_blocking(move || frozen.calculate())
+            .await
+            .unwrap();
         assert_eq!(actual.keep_t, expected.keep_t);
-        assert_eq!(serde_json::to_value(actual).unwrap(), serde_json::to_value(expected).unwrap());
-        settings.set("profit.sigma_window_min", Scope::Global, Some(json!(window)), "bench").await.unwrap();
-        println!("SIGMA_BENCH {}", json!({
-            "steps": steps, "samples": 350, "copy_uncontended": summary(copy_times),
-            "frozen_input_uncontended": summary(capture_times),
-            "compute": summary(compute_times), "sync_total": summary(sync_times),
-            "frozen_snapshot_equal": true
-        }));
+        assert_eq!(
+            serde_json::to_value(actual).unwrap(),
+            serde_json::to_value(expected).unwrap()
+        );
+        settings
+            .set(
+                "profit.sigma_window_min",
+                Scope::Global,
+                Some(json!(window)),
+                "bench",
+            )
+            .await
+            .unwrap();
+        println!(
+            "SIGMA_BENCH {}",
+            json!({
+                "steps": steps, "samples": 350, "copy_uncontended": summary(copy_times),
+                "frozen_input_uncontended": summary(capture_times),
+                "compute": summary(compute_times), "sync_total": summary(sync_times),
+                "frozen_snapshot_equal": true
+            })
+        );
     }
 }

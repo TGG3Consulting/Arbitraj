@@ -46,7 +46,10 @@ pub(super) fn flags(variant: Variant) -> u8 {
 
 /// Отказ BasePluginV1 с названным условием (тот же код NotApplicable, что у bad в check). Ошибок нет.
 fn refused(ctx: &Ctx, why: &str) -> crate::gateway::errors::GatewayError {
-    ctx.err(ErrorCode::NotApplicable, format!("Algebra BasePluginV1: {why}"))
+    ctx.err(
+        ErrorCode::NotApplicable,
+        format!("Algebra BasePluginV1: {why}"),
+    )
 }
 
 macro_rules! views {
@@ -86,7 +89,15 @@ pub(in crate::venues::bsc_dex) async fn checked(
         .map(|h| h.parse::<B256>().map_err(|_| bad()))
         .collect::<GatewayResult<Vec<_>>>()?;
     if f.variant.treble_spot() {
-        let fee = Box::pin(super::treble_spot::fee(ctx,f,pool,tag,(factory,registry),&hashes)).await?;
+        let fee = Box::pin(super::treble_spot::fee(
+            ctx,
+            f,
+            pool,
+            tag,
+            (factory, registry),
+            &hashes,
+        ))
+        .await?;
         return fresh(ctx, generation).map(|()| fee);
     }
     let (expected, treble) = match (f.variant, hashes.as_slice()) {
@@ -111,7 +122,9 @@ pub(in crate::venues::bsc_dex) async fn checked(
     let why = if owner != factory || back != factory || current != registry {
         Some("фабрика пула, фабрика плагина или реестр не совпадают".to_string())
     } else if plugin.is_zero() || (!direct && listed != plugin) {
-        Some(format!("плагин пула {plugin:#x} не зарегистрирован фабрикой плагина"))
+        Some(format!(
+            "плагин пула {plugin:#x} не зарегистрирован фабрикой плагина"
+        ))
     } else if !direct && !state.unlocked {
         Some("пул заблокирован (globalState.unlocked = false)".to_string())
     } else if !direct && state.pluginConfig != flags(f.variant) {
@@ -147,7 +160,9 @@ pub(in crate::venues::bsc_dex) async fn checked(
     } else if !incentive.is_zero() {
         Some(format!("у плагина задан incentive {incentive:#x}"))
     } else if projected != actual {
-        Some(format!("fee: getCurrentFee() плагина {projected} ≠ fee() пула {actual}"))
+        Some(format!(
+            "fee: getCurrentFee() плагина {projected} ≠ fee() пула {actual}"
+        ))
     } else {
         None
     };

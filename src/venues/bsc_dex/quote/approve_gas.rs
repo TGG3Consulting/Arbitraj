@@ -73,21 +73,65 @@ pub async fn details(
         Side::Sell => (e.coin, num::to_units(quote.fillable_qty, coin_dec)),
     };
     let amount = amount.ok_or_else(bad)?;
-    if matches!(hop.fee_mode,Some(crate::core::types::RouterFeeMode::BancorLegacy{native:true,..}|crate::core::types::RouterFeeMode::Mooniswap{native:true,..}|crate::core::types::RouterFeeMode::DefiPlaza{native:true,..}|crate::core::types::RouterFeeMode::YieldBasis{native:true,..}|crate::core::types::RouterFeeMode::BalancerV1{native:true,..}|crate::core::types::RouterFeeMode::BancorV3{native:true,..}|crate::core::types::RouterFeeMode::UniswapV1{native:true,..})) && token==ctx.addr("dex.native_wrapped")?{return Ok(None);}
-    if let Some(crate::core::types::RouterFeeMode::FluxEth{target,..})=hop.fee_mode {
-        let m=super::super::exec::flux_eth::Market::read(ctx,&e,ctx.dex_addr("dex.universal_router",e.family.id)?!=target)?;
-        if target!=m.router{return Err(bad());}
-        if token==m.wrapped{return Ok(None);}
-        let owner=signer::address(ctx)?; let (_,now)=q.heads.at(ctx).await?;
-        if m.module {let current=q.allow.erc20(ctx,token,owner,target).await?;let n=approve::fork_known(ctx,token,target,current,amount)?.len();if n==0{return Ok(None);}return Ok(measured(q,&e.pool.reference,quote.side)?.map(|gas|(gas,n)));}
-        let r=q.allow.read(ctx,token,owner,m.permit,m.router).await?;
-        let count=approve::lacking(ctx,&r,(token,m.permit,m.router),amount,now)?.len();
-        if count==0{return Ok(None);} return Ok(measured(q,&e.pool.reference,quote.side)?.map(|gas|(gas,count)));
+    if matches!(
+        hop.fee_mode,
+        Some(
+            crate::core::types::RouterFeeMode::BancorLegacy { native: true, .. }
+                | crate::core::types::RouterFeeMode::Mooniswap { native: true, .. }
+                | crate::core::types::RouterFeeMode::DefiPlaza { native: true, .. }
+                | crate::core::types::RouterFeeMode::YieldBasis { native: true, .. }
+                | crate::core::types::RouterFeeMode::BalancerV1 { native: true, .. }
+                | crate::core::types::RouterFeeMode::BancorV3 { native: true, .. }
+                | crate::core::types::RouterFeeMode::UniswapV1 { native: true, .. }
+        )
+    ) && token == ctx.addr("dex.native_wrapped")?
+    {
+        return Ok(None);
     }
-    if matches!(&e.pool.state,crate::core::types::PoolState::Carbon(s) if s.native_side.and_then(|i|s.tokens.get(i)).copied()==Some(token)){return Ok(None);}
-    if super::ekubo_v2_pricing::enabled(&e) && matches!(&e.pool.state,crate::core::types::PoolState::Ekubo(d) if d.native==Some(token)) {return Ok(None);}
-    if route.mode==RouteMode::Direct && e.family.variant==super::super::pools::family_variant::Variant::Surge
-        && e.family.executor_kind.is_none(){return Ok(None);}
+    if let Some(crate::core::types::RouterFeeMode::FluxEth { target, .. }) = hop.fee_mode {
+        let m = super::super::exec::flux_eth::Market::read(
+            ctx,
+            &e,
+            ctx.dex_addr("dex.universal_router", e.family.id)? != target,
+        )?;
+        if target != m.router {
+            return Err(bad());
+        }
+        if token == m.wrapped {
+            return Ok(None);
+        }
+        let owner = signer::address(ctx)?;
+        let (_, now) = q.heads.at(ctx).await?;
+        if m.module {
+            let current = q.allow.erc20(ctx, token, owner, target).await?;
+            let n = approve::fork_known(ctx, token, target, current, amount)?.len();
+            if n == 0 {
+                return Ok(None);
+            }
+            return Ok(measured(q, &e.pool.reference, quote.side)?.map(|gas| (gas, n)));
+        }
+        let r = q.allow.read(ctx, token, owner, m.permit, m.router).await?;
+        let count = approve::lacking(ctx, &r, (token, m.permit, m.router), amount, now)?.len();
+        if count == 0 {
+            return Ok(None);
+        }
+        return Ok(measured(q, &e.pool.reference, quote.side)?.map(|gas| (gas, count)));
+    }
+    if matches!(&e.pool.state,crate::core::types::PoolState::Carbon(s) if s.native_side.and_then(|i|s.tokens.get(i)).copied()==Some(token))
+    {
+        return Ok(None);
+    }
+    if super::ekubo_v2_pricing::enabled(&e)
+        && matches!(&e.pool.state,crate::core::types::PoolState::Ekubo(d) if d.native==Some(token))
+    {
+        return Ok(None);
+    }
+    if route.mode == RouteMode::Direct
+        && e.family.variant == super::super::pools::family_variant::Variant::Surge
+        && e.family.executor_kind.is_none()
+    {
+        return Ok(None);
+    }
     if quote.side == Side::Buy
         && super::vista_pricing::native_router(&e)
         && ctx
@@ -118,8 +162,9 @@ pub async fn details(
     // форка на токен входа (exec/bundle.rs, wallet/approve.rs::fork_missing — тот же allowance(кошелёк, роутер)).
     // Решение 280: первый хоп — V2-форк без роутера (без исполнителя маршрут — сигнал): роутера нет, разрешение пошло
     // бы исполнителю — газ, измеренный пробой (dex.router не читается).
-    let permit_market = super::direct_allowance::permit_router(ctx,&e,route.mode,hop.fee_mode)?;
-    if permit_market.is_none() && route.mode == RouteMode::Direct
+    let permit_market = super::direct_allowance::permit_router(ctx, &e, route.mode, hop.fee_mode)?;
+    if permit_market.is_none()
+        && route.mode == RouteMode::Direct
         && let Some(router) = super::direct_allowance::spender(ctx, &e, hop.fee_mode, native)?
     {
         let wallet = signer::address(ctx)?;
@@ -141,7 +186,9 @@ pub async fn details(
         }
         return Ok(measured(q, &e.pool.reference, quote.side)?.map(|u| (u, 1)));
     }
-    let (ur, permit2) = if let Some(pair)=permit_market {pair} else if route.mode == RouteMode::Smart {
+    let (ur, permit2) = if let Some(pair) = permit_market {
+        pair
+    } else if route.mode == RouteMode::Smart {
         (
             ctx.addr("smart.universal_router")?,
             ctx.addr("smart.permit2")?,

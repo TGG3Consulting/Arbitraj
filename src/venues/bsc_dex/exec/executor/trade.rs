@@ -42,7 +42,6 @@ use super::super::super::quote::via::Via;
 use super::super::super::quote::{Quoting, direct, pool_tax};
 use super::super::super::wallet::nonce::Nonces;
 use super::super::chain::{self, Step};
-use super::super::{market_receipt, result, settlement_swap, shiba_executor};
 use super::super::dry_paths::live_paths;
 use super::super::leg_min;
 use super::super::native;
@@ -52,6 +51,7 @@ use super::super::swap_send::{rebuilt_notice, send_approvals, with_approve_gas};
 use super::super::trade::sides;
 use super::super::txs::{self, Env};
 use super::super::verify_gate::{self, Verified};
+use super::super::{market_receipt, result, settlement_swap, shiba_executor};
 use super::super::{quoter_refetch, quoter_refetch_check};
 use super::call::{self, ExecCall};
 use super::prep_refetch::{self, Prepared};
@@ -74,14 +74,19 @@ pub async fn trade(
     worst_positive(ctx, &req)?;
     let is_native = native::is_native(ctx, &req.asset);
     // Задача t114 (3а): причина — из native_block (не сверен / v1 / обёртка не та / настройка не задана).
-    let cash_target=super::super::super::quote::vista_pricing::native_cash_target(route);
+    let cash_target = super::super::super::quote::vista_pricing::native_cash_target(route);
     if let Some(target) = cash_target
         && (target != executor
             || !native::cash(ctx, &ctx.text("venue.quote_asset")?, q.tokens.usdt(ctx)?))
     {
-        return Err(ctx.err(ErrorCode::NoRoute, "Изменилась касса ETH или выбранный исполнитель"));
+        return Err(ctx.err(
+            ErrorCode::NoRoute,
+            "Изменилась касса ETH или выбранный исполнитель",
+        ));
     }
-    if (is_native || cash_target.is_some()) && let Some(why) = super::native_block(ctx) {
+    if (is_native || cash_target.is_some())
+        && let Some(why) = super::native_block(ctx)
+    {
         return Err(ctx.err(ErrorCode::NoRoute, super::native_refusal(&why)));
     }
     // Решение 272: (обёртка, продажа ли) для executeNative; обёртка — dex.native_wrapped (is_native её уже прочитал).
@@ -147,10 +152,19 @@ pub async fn trade(
         .iter()
         .flatten()
         .any(|s| {
-            s.entry.family.variant.issuer_shares() || matches!(s.entry.family.variant,crate::venues::bsc_dex::pools::family_variant::Variant::FraxTwamm | crate::venues::bsc_dex::pools::family_variant::Variant::Oasis | crate::venues::bsc_dex::pools::family_variant::Variant::Surge)
+            s.entry.family.variant.issuer_shares()
+                || matches!(
+                    s.entry.family.variant,
+                    crate::venues::bsc_dex::pools::family_variant::Variant::FraxTwamm
+                        | crate::venues::bsc_dex::pools::family_variant::Variant::Oasis
+                        | crate::venues::bsc_dex::pools::family_variant::Variant::Surge
+                )
         })
         .then(|| ctx.settings.generation());
-    let vista_generation = legs.iter().flatten().any(|s|super::super::vista_gate::needs(&s.entry))
+    let vista_generation = legs
+        .iter()
+        .flatten()
+        .any(|s| super::super::vista_gate::needs(&s.entry))
         .then(|| ctx.settings.generation());
     let (mut c, mut at) = build(q, &legs, executor, nat).await?;
     let need = super::approvals(ctx, &c, wallet, executor).await?;
@@ -159,8 +173,18 @@ pub async fn trade(
         super::super::solidly_gate::fresh_cap(q, &used).await?;
         crate::venues::bsc_dex::pools::fraxswap::unchanged(ctx, frax_generation)?;
     }
-    if let Some(generation)=vista_generation && !need.is_empty() {
-        Box::pin(super::super::vista_gate::check(ctx,legs.iter().flatten().map(|s|(&s.entry,s.order.token_in)).collect(),generation)).await?;
+    if let Some(generation) = vista_generation
+        && !need.is_empty()
+    {
+        Box::pin(super::super::vista_gate::check(
+            ctx,
+            legs.iter()
+                .flatten()
+                .map(|s| (&s.entry, s.order.token_in))
+                .collect(),
+            generation,
+        ))
+        .await?;
     }
     let approved = send_approvals(env, &slot, &need).await?;
     // Решение 236, дополнение (техлид 09.11): газ разрешений — в итог обмена и в любую ошибку после них (swap_send.rs).

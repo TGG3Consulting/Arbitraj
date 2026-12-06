@@ -60,7 +60,10 @@ use super::verify_solidly::registry_call;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Q {
     Mooniswap,
-    UniswapV1 {token:Address,registry:Option<Address>},
+    UniswapV1 {
+        token: Address,
+        registry: Option<Address>,
+    },
     Rubicon(Address, bool),
     /// V2 и форки V2: getPair(a, b).
     V2,
@@ -68,7 +71,10 @@ pub enum Q {
     EulerSwap,
     Stabull(bool),
     Antfarm(u16),
-    MintClub {token:Address,reserve:Address},
+    MintClub {
+        token: Address,
+        reserve: Address,
+    },
     /// V3 (ABI PancakeSwap / Uniswap, форки V3): getPool(a, b, fee).
     V3(u32),
     /// Solidly: v1 = false — getPool(a, b, stable) (Velodrome), v1 = true — getPair(a, b, stable) (THENA V1).
@@ -115,8 +121,8 @@ impl Q {
     /// Имя вызова для заметок прохода. Ошибок нет.
     pub fn name(self) -> &'static str {
         match self {
-            Q::MintClub{..} => "tokenBond",
-            Q::UniswapV1{..} => "getExchange",
+            Q::MintClub { .. } => "tokenBond",
+            Q::UniswapV1 { .. } => "getExchange",
             Q::Rubicon(..) => "getBestOffer",
             Q::Mooniswap => "pools",
             Q::V2 => "getPair",
@@ -150,18 +156,55 @@ impl Q {
 /// Данные вызова вопроса. Принимает: вид вопроса, монету, встречный токен. Ошибок нет.
 pub fn encode_q(q: Q, coin: Address, quote: Address) -> Bytes {
     match q {
-        Q::MintClub{token,..} => super::mint_club::IBond::tokenBondCall{token}.abi_encode().into(),
-        Q::Mooniswap=>super::mooniswap::IMoon::poolsCall{a:coin,b:quote}.abi_encode().into(),
-        Q::UniswapV1{token,..}=> super::uniswap_v1::IFactory::getExchangeCall{token}.abi_encode().into(),
-        Q::Rubicon(_,reverse) => {
-            let (sell_token,buy_token)=if reverse{(quote,coin)}else{(coin,quote)};
-            super::rubicon::IRubiconMarket::getBestOfferCall{sellToken:sell_token,buyToken:buy_token}.abi_encode().into()
-        },
+        Q::MintClub { token, .. } => super::mint_club::IBond::tokenBondCall { token }
+            .abi_encode()
+            .into(),
+        Q::Mooniswap => super::mooniswap::IMoon::poolsCall { a: coin, b: quote }
+            .abi_encode()
+            .into(),
+        Q::UniswapV1 { token, .. } => super::uniswap_v1::IFactory::getExchangeCall { token }
+            .abi_encode()
+            .into(),
+        Q::Rubicon(_, reverse) => {
+            let (sell_token, buy_token) = if reverse {
+                (quote, coin)
+            } else {
+                (coin, quote)
+            };
+            super::rubicon::IRubiconMarket::getBestOfferCall {
+                sellToken: sell_token,
+                buyToken: buy_token,
+            }
+            .abi_encode()
+            .into()
+        }
         Q::V2 => encode(coin, quote, None),
-        Q::UmbraeBins => super::umbrae::IMarket::getAllPairsCall{a:coin,b:quote}.abi_encode().into(),
-        Q::EulerSwap => super::euler_swap::IEuler::poolsByPairCall {a:coin.min(quote),b:coin.max(quote)}.abi_encode().into(),
-        Q::Stabull(reverse) => {let (base,quote)=if reverse{(quote,coin)}else{(coin,quote)};super::stabull::IStabull::getCurveCall{base,quote}.abi_encode().into()},
-        Q::Antfarm(fee) => super::antfarm::IFarm::getPairCall{a:coin,b:quote,fee}.abi_encode().into(),
+        Q::UmbraeBins => super::umbrae::IMarket::getAllPairsCall { a: coin, b: quote }
+            .abi_encode()
+            .into(),
+        Q::EulerSwap => super::euler_swap::IEuler::poolsByPairCall {
+            a: coin.min(quote),
+            b: coin.max(quote),
+        }
+        .abi_encode()
+        .into(),
+        Q::Stabull(reverse) => {
+            let (base, quote) = if reverse {
+                (quote, coin)
+            } else {
+                (coin, quote)
+            };
+            super::stabull::IStabull::getCurveCall { base, quote }
+                .abi_encode()
+                .into()
+        }
+        Q::Antfarm(fee) => super::antfarm::IFarm::getPairCall {
+            a: coin,
+            b: quote,
+            fee,
+        }
+        .abi_encode()
+        .into(),
         Q::V3(fee) => encode(coin, quote, Some(fee)),
         Q::Solidly { v1, stable } => registry_call(v1, coin, quote, stable),
         Q::Algebra => IAlgebraFactory::poolByPairCall {
@@ -266,18 +309,36 @@ pub fn encode_q(q: Q, coin: Address, quote: Address) -> Bytes {
 /// пула нет) или текст «ответ не по ABI». Ошибок нет.
 pub fn decode_q(q: Q, out: &[u8]) -> Result<Vec<Address>, String> {
     let list = match q {
-        Q::Mooniswap=>vec![super::mooniswap::IMoon::poolsCall::abi_decode_returns_validate(out).map_err(|e|e.to_string())?],
-        Q::UniswapV1{registry,..}=>{
-            let a=super::uniswap_v1::IFactory::getExchangeCall::abi_decode_returns_validate(out).map_err(|e|e.to_string())?;
-            if a.is_zero(){vec![]}else{vec![registry.unwrap_or(a)]}
+        Q::Mooniswap => vec![
+            super::mooniswap::IMoon::poolsCall::abi_decode_returns_validate(out)
+                .map_err(|e| e.to_string())?,
+        ],
+        Q::UniswapV1 { registry, .. } => {
+            let a = super::uniswap_v1::IFactory::getExchangeCall::abi_decode_returns_validate(out)
+                .map_err(|e| e.to_string())?;
+            if a.is_zero() {
+                vec![]
+            } else {
+                vec![registry.unwrap_or(a)]
+            }
         }
-        Q::Rubicon(market,_) => {
-            let id=super::rubicon::IRubiconMarket::getBestOfferCall::abi_decode_returns_validate(out).map_err(|e|e.to_string())?;
-            if id.is_zero(){Vec::new()}else{vec![market]}
+        Q::Rubicon(market, _) => {
+            let id =
+                super::rubicon::IRubiconMarket::getBestOfferCall::abi_decode_returns_validate(out)
+                    .map_err(|e| e.to_string())?;
+            if id.is_zero() {
+                Vec::new()
+            } else {
+                vec![market]
+            }
         }
-        Q::MintClub{token,reserve} => super::mint_club::listed(token,reserve,out)?,
-        Q::UmbraeBins => super::umbrae::IMarket::getAllPairsCall::abi_decode_returns(out).map_err(|err|err.to_string())?,
-        Q::EulerSwap => super::euler_swap::IEuler::poolsByPairCall::abi_decode_returns_validate(out).map_err(|e|e.to_string())?,
+        Q::MintClub { token, reserve } => super::mint_club::listed(token, reserve, out)?,
+        Q::UmbraeBins => super::umbrae::IMarket::getAllPairsCall::abi_decode_returns(out)
+            .map_err(|err| err.to_string())?,
+        Q::EulerSwap => {
+            super::euler_swap::IEuler::poolsByPairCall::abi_decode_returns_validate(out)
+                .map_err(|e| e.to_string())?
+        }
         Q::V2 | Q::Stabull(_) | Q::Antfarm(_) => vec![decode(None, out)?],
         Q::V3(fee) => vec![decode(Some(fee), out)?],
         // Ответ getPool и getPair(stable) — один address: разбор одинаков.

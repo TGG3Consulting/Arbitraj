@@ -45,7 +45,8 @@ pub async fn refresh(p: &Pools) {
         }
         // Решение 443: пары Camelot V2 (тоже PoolState::Solidly) — не Solidly: комиссии у них из события пары.
         if !e.family.proto.is_solidly()
-            || e.family.variant==super::family_variant::Variant::LeetSwap || e.family.variant.solidly_classic()
+            || e.family.variant == super::family_variant::Variant::LeetSwap
+            || e.family.variant.solidly_classic()
         {
             continue;
         }
@@ -133,7 +134,10 @@ fn value(
         return read::checked(ctx, raw, rule).map_err(|e| e.message);
     }
     let value = load_solidly::fee_u32(ctx, raw).map_err(|e| e.message)?;
-    Ok(SolidlyFee { value: u64::from(value), rule })
+    Ok(SolidlyFee {
+        value: u64::from(value),
+        rule,
+    })
 }
 
 /// Решение 470: пул Aero Basic — комиссия (getBaseFee + MEV-налог) и пауза фабрики на последнем блоке
@@ -144,7 +148,9 @@ fn value(
 async fn aero_basic(p: &Pools, r: &PoolRef, f: &'static Family) {
     let PoolRef::Contract(pool) = r else { return };
     match load_aero_basic::load(&p.ctx, f, *pool, "latest").await {
-        Ok(PoolState::Solidly { fee: nf, gate: ng, .. }) => {
+        Ok(PoolState::Solidly {
+            fee: nf, gate: ng, ..
+        }) => {
             p.reg.update(r, |x| {
                 if let PoolState::Solidly { fee, gate, .. } = &mut x.pool.state {
                     *fee = nf;

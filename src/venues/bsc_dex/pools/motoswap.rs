@@ -6,9 +6,8 @@ mod pool_state;
 pub(crate) use pool_state::state;
 
 use super::{
-    abi_check::IPoolImmutables as Pair,
-    families::Family,
-    nami_batch as batch, solidly_classic_factory as code,
+    abi_check::IPoolImmutables as Pair, families::Family, nami_batch as batch,
+    solidly_classic_factory as code,
 };
 use crate::{
     gateway::errors::{ErrorCode, GatewayResult},

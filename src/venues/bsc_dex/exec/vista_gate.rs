@@ -9,9 +9,23 @@ use crate::{
 };
 use alloy_primitives::Address;
 
-pub(super) fn needs(e:&Entry)->bool{
+pub(super) fn needs(e: &Entry) -> bool {
     use crate::venues::bsc_dex::pools::family_variant::Variant;
-    e.family.variant.aqua() || e.family.variant.llamma() || e.family.variant.ammalgam() || vista_pricing::is_vista(e) || e.family.variant.ambient() || e.family.variant.fluid_lite() || e.family.variant.motoswap() || matches!(e.family.variant,Variant::Pendle|Variant::Brokerbot|Variant::BancorLegacy|Variant::Mooniswap|Variant::YieldBasis)
+    e.family.variant.aqua()
+        || e.family.variant.llamma()
+        || e.family.variant.ammalgam()
+        || vista_pricing::is_vista(e)
+        || e.family.variant.ambient()
+        || e.family.variant.fluid_lite()
+        || e.family.variant.motoswap()
+        || matches!(
+            e.family.variant,
+            Variant::Pendle
+                | Variant::Brokerbot
+                | Variant::BancorLegacy
+                | Variant::Mooniswap
+                | Variant::YieldBasis
+        )
 }
 pub(super) async fn check(
     ctx: &Ctx,
@@ -28,43 +42,98 @@ pub(super) async fn check(
         crate::venues::bsc_dex::pools::ethervista::VistaMarket,
     )> = Vec::new();
     for (e, input) in steps {
-        if e.family.variant.fluid_lite(){Box::pin(super::fluid_lite_plan::graph(ctx,e,input,&head.selector())).await?;continue;}
-        if e.family.variant.ambient(){Box::pin(super::ambient_plan::graph(ctx,e,input,&head.selector())).await?;continue;}
-        if e.family.variant.llamma(){Box::pin(super::super::pools::llamma::check(ctx,e,&head.selector())).await?;continue;}
+        if e.family.variant.fluid_lite() {
+            Box::pin(super::fluid_lite_plan::graph(
+                ctx,
+                e,
+                input,
+                &head.selector(),
+            ))
+            .await?;
+            continue;
+        }
+        if e.family.variant.ambient() {
+            Box::pin(super::ambient_plan::graph(ctx, e, input, &head.selector())).await?;
+            continue;
+        }
+        if e.family.variant.llamma() {
+            Box::pin(super::super::pools::llamma::check(ctx, e, &head.selector())).await?;
+            continue;
+        }
         if e.family.variant.ammalgam() {
-            Box::pin(super::super::pools::ammalgam::check_step(ctx,e,input,&head.selector())).await?;
+            Box::pin(super::super::pools::ammalgam::check_step(
+                ctx,
+                e,
+                input,
+                &head.selector(),
+            ))
+            .await?;
             continue;
         }
         if e.family.variant.issuer_shares() {
-            let m=super::aktionariat_plan::terms(ctx,e)?;
-            Box::pin(super::aktionariat_plan::verify(ctx,e,m,&head.selector())).await?;
+            let m = super::aktionariat_plan::terms(ctx, e)?;
+            Box::pin(super::aktionariat_plan::verify(ctx, e, m, &head.selector())).await?;
             continue;
         }
-        if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::BancorLegacy {
-            Box::pin(super::bancor_legacy_plan::check_step(ctx,e,input,&head.selector())).await?;
+        if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::BancorLegacy
+        {
+            Box::pin(super::bancor_legacy_plan::check_step(
+                ctx,
+                e,
+                input,
+                &head.selector(),
+            ))
+            .await?;
             continue;
         }
-        if e.family.variant.aqua(){
-            let v5=super::executor::address(ctx)?.ok_or_else(||crate::venues::bsc_dex::pools::aqua::bad(ctx))?;
-            Box::pin(super::aqua_plan::cached(ctx,e,head,v5)).await?;continue;
+        if e.family.variant.aqua() {
+            let v5 = super::executor::address(ctx)?
+                .ok_or_else(|| crate::venues::bsc_dex::pools::aqua::bad(ctx))?;
+            Box::pin(super::aqua_plan::cached(ctx, e, head, v5)).await?;
+            continue;
         }
         if e.family.variant.motoswap() {
-            let (_,target)=super::motoswap_plan::graph_target(ctx,e).ok_or_else(||super::motoswap_plan::bad(ctx))?;
-            let at=head.selector();
-            tokio::try_join!(super::motoswap_plan::terms(ctx,e,input,target,Some(&at)),
-                super::super::pools::motoswap::state(ctx,e.family,e.pool.reference.address(),(e.pool.token0,e.pool.token1),&at))?;
+            let (_, target) = super::motoswap_plan::graph_target(ctx, e)
+                .ok_or_else(|| super::motoswap_plan::bad(ctx))?;
+            let at = head.selector();
+            tokio::try_join!(
+                super::motoswap_plan::terms(ctx, e, input, target, Some(&at)),
+                super::super::pools::motoswap::state(
+                    ctx,
+                    e.family,
+                    e.pool.reference.address(),
+                    (e.pool.token0, e.pool.token1),
+                    &at
+                )
+            )?;
             continue;
         }
         if e.family.variant.mooniswap() {
-            Box::pin(super::mooniswap_plan::check_step(ctx,e,input,&head.selector())).await?;
+            Box::pin(super::mooniswap_plan::check_step(
+                ctx,
+                e,
+                input,
+                &head.selector(),
+            ))
+            .await?;
             continue;
         }
         if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::YieldBasis {
-            Box::pin(super::yield_basis_plan::check_step(ctx,e,input,&head.selector())).await?;
+            Box::pin(super::yield_basis_plan::check_step(
+                ctx,
+                e,
+                input,
+                &head.selector(),
+            ))
+            .await?;
             continue;
         }
-        if e.family.variant==crate::venues::bsc_dex::pools::family_variant::Variant::Pendle {
-            Box::pin(crate::venues::bsc_dex::pools::pendle_module::checked(ctx,e,input,head)).await?;continue
+        if e.family.variant == crate::venues::bsc_dex::pools::family_variant::Variant::Pendle {
+            Box::pin(crate::venues::bsc_dex::pools::pendle_module::checked(
+                ctx, e, input, head,
+            ))
+            .await?;
+            continue;
         }
         if !vista_pricing::is_vista(e) {
             continue;

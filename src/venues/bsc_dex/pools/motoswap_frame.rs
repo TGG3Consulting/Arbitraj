@@ -2,7 +2,9 @@
 //! Загрузчик состояния пары вызывает read и path_module. Они проверяют контракты через
 //! EIP-1898 и используют кэш этой площадки и области DEX из motoswap_cache.rs.
 //! Адреса и тарифы FeeRouter: https://docs.motoswap.org/dev/guides/swap-via-fee-router
-use super::{Address, B256, Ctx, Family, GatewayResult, IMoto, Pair, Role, U256, Value, bad, batch};
+use super::{
+    Address, B256, Ctx, Family, GatewayResult, IMoto, Pair, Role, U256, Value, bad, batch,
+};
 
 #[path = "motoswap_cache.rs"]
 mod cache;
@@ -157,7 +159,10 @@ pub(super) async fn path_module(
 ) -> Option<Address> {
     let hash = at["blockHash"].as_str()?.parse::<B256>().ok()?;
     let allowed = crate::venues::bsc_dex::pools::direct_module::configured(ctx, f.id).ok()?;
-    let cell = ctx.evm_chain.motoswap().version(ctx, f.id, hash, module, allowed);
+    let cell = ctx
+        .evm_chain
+        .motoswap()
+        .version(ctx, f.id, hash, module, allowed);
     let supported = cell
         .get_or_try_init(|| async {
             crate::venues::bsc_dex::pools::direct_module::verified_hash(ctx, f.id, module, at)

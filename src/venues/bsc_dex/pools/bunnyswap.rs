@@ -243,9 +243,7 @@ pub(crate) async fn native_state(ctx: &Ctx, e: &Entry, at: &Value) -> GatewayRes
         ],
     )
     .await?;
-    if keccak256(&code) != token_hash
-        || !batch::decode(&admin, IRabbit::ownerCall {})?.is_zero()
-    {
+    if keccak256(&code) != token_hash || !batch::decode(&admin, IRabbit::ownerCall {})?.is_zero() {
         return Err(fail());
     }
     for (reply, call) in [t, tf, a].into_iter().zip(open) {

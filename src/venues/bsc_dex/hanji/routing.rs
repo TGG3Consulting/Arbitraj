@@ -1,11 +1,11 @@
 //! Сравнивает доступные книги и AMM в общей валюте. Торговый билет принадлежит одному кошельку.
-use crate::settings::evm_profiles::BASE_MAINNET;
 use super::{
     book::{Books, MarketBook},
     wire::Proof,
 };
 use crate::core::types::{Asset, Cost, CostKind, DexRoute, Quote, RouteMode, Side};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::settings::evm_profiles::BASE_MAINNET;
 use crate::venues::bsc_dex::{exec, gas_ticker, hashflow, num, parts::Parts};
 use alloy_primitives::{Address, B256, U256, keccak256};
 use chrono::Utc;
@@ -65,7 +65,11 @@ fn candidate(
 ) -> Result<(Quote, Ticket), String> {
     let mut why = String::new();
     candidate_in(p, book, m, asset, side, qty, &mut why).ok_or_else(|| {
-        let why = if why.is_empty() { "расчёт уровней не сошёлся" } else { why.as_str() };
+        let why = if why.is_empty() {
+            "расчёт уровней не сошёлся"
+        } else {
+            why.as_str()
+        };
         format!("книга {:#x}: {why}", m.market)
     })
 }
@@ -136,11 +140,13 @@ fn candidate_in(
             .try_into()
             .ok()?;
     }
-    let Some(who) = p
-        .hanji
-        .funds
-        .get(p, BASE_MAINNET, input, book.config.executor, book.config.age)
-    else {
+    let Some(who) = p.hanji.funds.get(
+        p,
+        BASE_MAINNET,
+        input,
+        book.config.executor,
+        book.config.age,
+    ) else {
         *why = "средства и разрешение кошелька не прочитаны".into();
         return None;
     };
@@ -261,7 +267,10 @@ pub(in crate::venues::bsc_dex) async fn consider(
         return baseline;
     }
     let Some(b) = p.hanji.current(p) else {
-        return noted(baseline, "нет свежей книги (уведомление dex.hanji_book_failed — причина)");
+        return noted(
+            baseline,
+            "нет свежей книги (уведомление dex.hanji_book_failed — причина)",
+        );
     };
     let Some(markets) = asset.contract.and_then(|a| b.by_coin.get(&a)) else {
         return baseline;
@@ -281,7 +290,10 @@ pub(in crate::venues::bsc_dex) async fn consider(
     {
         score = hashflow::routing::total(p, q).await;
         if score.is_none() && !mixed {
-            return noted(baseline, "полная стоимость исходной котировки не посчитана — сравнения нет");
+            return noted(
+                baseline,
+                "полная стоимость исходной котировки не посчитана — сравнения нет",
+            );
         }
     }
     let mut why = Vec::new();
@@ -303,7 +315,10 @@ pub(in crate::venues::bsc_dex) async fn consider(
         tokio::time::timeout(b.config.timeout, futures_util::future::join_all(tasks)).await
     else {
         let ms = b.config.timeout.as_millis();
-        return noted(baseline, &format!("проверка не уложилась в hanji.quote_budget_ms ({ms} мс)"));
+        return noted(
+            baseline,
+            &format!("проверка не уложилась в hanji.quote_budget_ms ({ms} мс)"),
+        );
     };
     for r in all {
         let (q, t) = match r {
@@ -331,7 +346,11 @@ pub(in crate::venues::bsc_dex) async fn consider(
         }
     }
     let Some((mut q, t)) = best else {
-        let text = if why.is_empty() { "ни одна книга не дала котировку".to_string() } else { why.join("; ") };
+        let text = if why.is_empty() {
+            "ни одна книга не дала котировку".to_string()
+        } else {
+            why.join("; ")
+        };
         return noted(baseline, &text);
     };
     if !p.hanji.current(p).is_some_and(|x| Arc::ptr_eq(&x, &b)) {
@@ -364,9 +383,15 @@ pub(in crate::venues::bsc_dex) fn breaks(
             let Some((dir, levels)) = m.direction(if buy { b.config.cash } else { coin }) else {
                 continue;
             };
-            let Some(raw) = num::to_units(max, m.decimals.0) else { continue };
+            let Some(raw) = num::to_units(max, m.decimals.0) else {
+                continue;
+            };
             if let Some(points) = m.units.quantity_points(levels, dir, raw, coin == m.x) {
-                result.extend(points.into_iter().filter_map(|q| num::to_decimal(q, m.decimals.0)));
+                result.extend(
+                    points
+                        .into_iter()
+                        .filter_map(|q| num::to_decimal(q, m.decimals.0)),
+                );
             }
         }
     }

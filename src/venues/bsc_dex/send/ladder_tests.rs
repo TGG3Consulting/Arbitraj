@@ -193,7 +193,16 @@ fn no_signed_cancel_never_resends() {
     };
     let need = need_of(floor, bump, floor).unwrap();
     assert_eq!(
-        cancel_step(Some(&l), old_cap, steps, steps + 1, need, false, false, false),
+        cancel_step(
+            Some(&l),
+            old_cap,
+            steps,
+            steps + 1,
+            need,
+            false,
+            false,
+            false
+        ),
         CancelStep::New(wei("15"))
     );
     assert_eq!(
@@ -246,7 +255,16 @@ fn every_recorded_cancel_chain_without_cap() {
         let (mut prev, mut last) = (prices[0], Some(prices[0]));
         for (i, want) in prices.iter().enumerate().skip(1) {
             let need = need_of(prev, bump, floor).unwrap();
-            let step = cancel_step(None, old_cap, steps, i as u64 + 1, need, last.is_some(), false, false);
+            let step = cancel_step(
+                None,
+                old_cap,
+                steps,
+                i as u64 + 1,
+                need,
+                last.is_some(),
+                false,
+                false,
+            );
             assert_eq!(
                 step,
                 CancelStep::New(*want),
@@ -257,7 +275,16 @@ fn every_recorded_cancel_chain_without_cap() {
             checked += 1;
         }
         let need = need_of(prev, bump, floor).unwrap();
-        let after = cancel_step(None, old_cap, steps, prices.len() as u64 + 1, need, true, false, false);
+        let after = cancel_step(
+            None,
+            old_cap,
+            steps,
+            prices.len() as u64 + 1,
+            need,
+            true,
+            false,
+            false,
+        );
         if prices.len() as u64 >= steps {
             assert_eq!(
                 after,

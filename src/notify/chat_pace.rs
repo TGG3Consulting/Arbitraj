@@ -50,7 +50,11 @@ pub fn paused() -> Vec<(String, u64)> {
     let now = Instant::now();
     let m = CHATS.lock().unwrap_or_else(|p| p.into_inner());
     m.iter()
-        .filter_map(|(c, p)| p.until.filter(|u| *u > now).map(|u| (c.clone(), (u - now).as_secs() + 1)))
+        .filter_map(|(c, p)| {
+            p.until
+                .filter(|u| *u > now)
+                .map(|u| (c.clone(), (u - now).as_secs() + 1))
+        })
         .collect()
 }
 

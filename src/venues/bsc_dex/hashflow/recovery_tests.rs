@@ -69,7 +69,7 @@ pub(in crate::venues::bsc_dex) async fn parts(dir: &Path, id: u64, wallet: Addre
     ctx.chains.note_gas(if id == 56 { "BNB" } else { "ETH" });
     Parts::new(ctx)
 }
-#[path="recovery_fixture.rs"]
+#[path = "recovery_fixture.rs"]
 mod recovery_fixture;
 #[derive(Deserialize)]
 struct Archive {
@@ -181,25 +181,52 @@ async fn four_networks_recover_a_prepared_transaction_before_accepting_another()
             r.receipt.clone(),
         )
         .unwrap();
-        let (canonical,server)=recovery_fixture::start(&restored,&r).await;
-        let replay=send::receipt::read(&restored.ctx,r.transaction_hash).await.unwrap().unwrap();
-        let proof=parse.rfq.as_ref().unwrap();
-        assert!(proof.matches(&replay),"{:?} payment",r.chain_id);
-        proof.included(&restored.ctx,r.transaction_hash,r.nonce,&replay).await.unwrap();
-        canonical.store(false,std::sync::atomic::Ordering::SeqCst);
-        assert_eq!(execute::record(&restored,result.clone()).await.unwrap_err().code,ErrorCode::OutcomeUnknown);
-        assert!(intent::load(restored.ctx.journal.db(),&key).await.unwrap().unwrap().result.is_none());
-        canonical.store(true,std::sync::atomic::Ordering::SeqCst);
-        let stored=execute::record(&restored,result).await.unwrap();
-        let settled=intent::load(restored.ctx.journal.db(),&key).await.unwrap().unwrap();
-        let Some(intent::Outcome::Order(fill))=settled.result else{panic!("missing confirmed fill");};
-        assert_eq!(fill.trade.venue_ref,r.transaction_hash.to_string());
-        assert_eq!((fill.trade.filled_qty,fill.trade.avg_price),(stored.filled_qty,stored.avg_price));
+        let (canonical, server) = recovery_fixture::start(&restored, &r).await;
+        let replay = send::receipt::read(&restored.ctx, r.transaction_hash)
+            .await
+            .unwrap()
+            .unwrap();
+        let proof = parse.rfq.as_ref().unwrap();
+        assert!(proof.matches(&replay), "{:?} payment", r.chain_id);
+        proof
+            .included(&restored.ctx, r.transaction_hash, r.nonce, &replay)
+            .await
+            .unwrap();
+        canonical.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            execute::record(&restored, result.clone())
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::OutcomeUnknown
+        );
+        assert!(
+            intent::load(restored.ctx.journal.db(), &key)
+                .await
+                .unwrap()
+                .unwrap()
+                .result
+                .is_none()
+        );
+        canonical.store(true, std::sync::atomic::Ordering::SeqCst);
+        let stored = execute::record(&restored, result).await.unwrap();
+        let settled = intent::load(restored.ctx.journal.db(), &key)
+            .await
+            .unwrap()
+            .unwrap();
+        let Some(intent::Outcome::Order(fill)) = settled.result else {
+            panic!("missing confirmed fill");
+        };
+        assert_eq!(fill.trade.venue_ref, r.transaction_hash.to_string());
+        assert_eq!(
+            (fill.trade.filled_qty, fill.trade.avg_price),
+            (stored.filled_qty, stored.avg_price)
+        );
         // Учётный профиль заблокирован. Результат читается из журнала, повторное исполнение
         // с неподтверждённым кошельком возвращает исходный идентификатор.
-        let retry=execute::trade(&restored,req,q.txid).await.unwrap_err();
-        assert_eq!(retry.code,ErrorCode::OutcomeUnknown);
-        assert_eq!(retry.pending.as_deref(),Some(&marker));
+        let retry = execute::trade(&restored, req, q.txid).await.unwrap_err();
+        assert_eq!(retry.code, ErrorCode::OutcomeUnknown);
+        assert_eq!(retry.pending.as_deref(), Some(&marker));
         server.abort();
     }
 }

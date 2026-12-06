@@ -239,5 +239,5 @@ pub(in crate::venues::bsc_dex) async fn permissions(
 }
 
 #[cfg(test)]
-#[path="ranges_wallet_tests.rs"]
+#[path = "ranges_wallet_tests.rs"]
 mod tests;

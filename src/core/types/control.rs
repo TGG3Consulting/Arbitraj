@@ -77,14 +77,23 @@ impl<'de> Deserialize<'de> for BalanceRecovery {
         #[derive(Deserialize)]
         #[serde(untagged)]
         enum Stored {
-            Current { announced: bool, funding_move_started: bool },
+            Current {
+                announced: bool,
+                funding_move_started: bool,
+            },
             PreviouslyVisible(bool),
         }
         let (announced, funding_move_started) = match Stored::deserialize(de)? {
-            Stored::Current { announced, funding_move_started } => (announced, funding_move_started),
+            Stored::Current {
+                announced,
+                funding_move_started,
+            } => (announced, funding_move_started),
             Stored::PreviouslyVisible(funding_move_started) => (true, funding_move_started),
         };
-        Ok(Self { announced, funding_move_started })
+        Ok(Self {
+            announced,
+            funding_move_started,
+        })
     }
 }
 
@@ -242,9 +251,18 @@ pub enum ManualAction {
     },
     /// Решение 497 (spec-T Б): «Купить газ» — купить монету газа площадки DEX `dex` на бирже `cex` на `usdt` (строка-
     /// число) и вывести по BSC на кошелёк `wallet` (core/gas_buy.rs).
-    BuyGas { dex: String, wallet: String, cex: String, usdt: String },
+    BuyGas {
+        dex: String,
+        wallet: String,
+        cex: String,
+        usdt: String,
+    },
     /// Решение 497 (spec-T Б): «Повторить вывод» купленного газа с `cex` на кошелёк `wallet` (без новой покупки).
-    RetryGasWithdraw { dex: String, wallet: String, cex: String },
+    RetryGasWithdraw {
+        dex: String,
+        wallet: String,
+        cex: String,
+    },
     /// Решение 497 (M1, Р13.12, Р16.1): [Да] на вопрос «Продать?» при газе выше потолка; nonce None — первый вопрос
     /// (итог команды продажи), Some — повторный (продажа не вошла за срок, трекер держит nonce). Срок
     /// notify.dialog_ttl_s на него не действует (Р18.1) — защиту даёт ядро: исполняется, только пока вопрос жив.

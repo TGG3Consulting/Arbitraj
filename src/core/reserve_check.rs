@@ -117,7 +117,13 @@ pub fn priced(
     rates: &Rates,
 ) -> SigmaCheck {
     price(
-        c, cx.closure_share, proceeds, buy_avg, sell_avg, reserve_usdt, profit,
+        c,
+        cx.closure_share,
+        proceeds,
+        buy_avg,
+        sell_avg,
+        reserve_usdt,
+        profit,
         exchange_rate(&cx.quote[0], rates),
     )
 }
@@ -138,14 +144,17 @@ fn price(
         return out;
     };
     let amount = super::reserve::amount(keep_t, proceeds, closure_share, buy_avg, sell_avg);
-    let converted = if amount.is_zero() { Some(Decimal::ZERO) } else { exchange_rate.map(|rate| amount * rate) };
+    let converted = if amount.is_zero() {
+        Some(Decimal::ZERO)
+    } else {
+        exchange_rate.map(|rate| amount * rate)
+    };
     if let Some(u) = converted {
         out.reserve_t_usdt = Some(u);
         out.profit_t_usd = Some(profit + reserve_usdt - u);
     }
     out
 }
-
 
 fn exchange_rate(quote: &str, rates: &Rates) -> Option<Decimal> {
     let unit = Cost::new(CostKind::PriceMoveReserve, Decimal::ONE, quote, false);
@@ -165,11 +174,20 @@ pub struct Input {
 
 impl std::fmt::Debug for Input {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Input").field("at", &self.at).finish_non_exhaustive()
+        f.debug_struct("Input")
+            .field("at", &self.at)
+            .finish_non_exhaustive()
     }
 }
 
-pub fn capture(core: &Core, s: &Store, d: &Direction, sigma: Decimal, horizon: Decimal, k: Decimal) -> Arc<Input> {
+pub fn capture(
+    core: &Core,
+    s: &Store,
+    d: &Direction,
+    sigma: Decimal,
+    horizon: Decimal,
+    k: Decimal,
+) -> Arc<Input> {
     let series = lk(&core.inner.vol).copy_of(&d.sell_on, &d.asset, Side::Sell, &d.buy_on);
     Arc::new(Input::freeze(series, s, d, Utc::now(), sigma, horizon, k))
 }
@@ -197,9 +215,20 @@ impl Input {
 
     pub fn calculate(&self) -> SigmaCheck {
         let d = &self.direction;
-        let mut series = self.series.copy_of(&d.sell_on, &d.asset, Side::Sell, &d.buy_on);
-        let mut check = of(&mut series, &self.settings, d, self.sigma_plan, self.horizon_s, self.at);
-        check.keep_t = check.sigma_t_plan.and_then(|s| super::reserve::keep_of(self.k, s, self.horizon_s));
+        let mut series = self
+            .series
+            .copy_of(&d.sell_on, &d.asset, Side::Sell, &d.buy_on);
+        let mut check = of(
+            &mut series,
+            &self.settings,
+            d,
+            self.sigma_plan,
+            self.horizon_s,
+            self.at,
+        );
+        check.keep_t = check
+            .sigma_t_plan
+            .and_then(|s| super::reserve::keep_of(self.k, s, self.horizon_s));
         check
     }
 
@@ -242,8 +271,11 @@ pub fn prepare(
             proceeds,
             buy_avg: cx.units_b_per_a.to_buy(qa.avg_price).ok()?,
             sell_avg: qb.avg_price,
-            reserve_usdt: costs.iter().find(|l| l.kind == CostKind::PriceMoveReserve)
-                .and_then(|l| l.usdt).unwrap_or_default(),
+            reserve_usdt: costs
+                .iter()
+                .find(|l| l.kind == CostKind::PriceMoveReserve)
+                .and_then(|l| l.usdt)
+                .unwrap_or_default(),
             profit,
             exchange_rate: exchange_rate(&cx.quote[0], rates),
         }),
@@ -253,21 +285,47 @@ pub fn prepare(
 impl Pending {
     /// A mixed-settlement model records the frozen series without a comparable single-currency reserve.
     pub(super) fn unpriced(input: &Arc<Input>) -> Box<Self> {
-        Box::new(Self { input: input.clone(), pricing: None })
+        Box::new(Self {
+            input: input.clone(),
+            pricing: None,
+        })
     }
 
     pub fn calculate(&self) -> SigmaCheck {
         let check = self.input.calculate();
         let Some(p) = &self.pricing else { return check };
-        price(&check, p.closure_share, p.proceeds, p.buy_avg, p.sell_avg, p.reserve_usdt, p.profit, p.exchange_rate)
+        price(
+            &check,
+            p.closure_share,
+            p.proceeds,
+            p.buy_avg,
+            p.sell_avg,
+            p.reserve_usdt,
+            p.profit,
+            p.exchange_rate,
+        )
     }
 
     pub fn enqueue(&self, core: &Core, plan_at: DateTime<Utc>, deal_id: &str, attempt: u64) {
-        enqueue(core, self.input.clone(), Some(Box::new(self.clone())), plan_at, Some((deal_id, attempt)), "buy_plan");
+        enqueue(
+            core,
+            self.input.clone(),
+            Some(Box::new(self.clone())),
+            plan_at,
+            Some((deal_id, attempt)),
+            "buy_plan",
+        );
     }
 
     pub fn enqueue_candidate(&self, core: &Core, plan_at: DateTime<Utc>, source: &'static str) {
-        enqueue(core, self.input.clone(), Some(Box::new(self.clone())), plan_at, None, source);
+        enqueue(
+            core,
+            self.input.clone(),
+            Some(Box::new(self.clone())),
+            plan_at,
+            None,
+            source,
+        );
     }
 }
 
@@ -285,7 +343,11 @@ fn enqueue(
     attempt: Option<(&str, u64)>,
     source: &'static str,
 ) {
-    let queue = if attempt.is_some() { &DEAL_QUEUE } else { &CANDIDATE_QUEUE };
+    let queue = if attempt.is_some() {
+        &DEAL_QUEUE
+    } else {
+        &CANDIDATE_QUEUE
+    };
     let Ok(queued) = queue.try_acquire() else {
         DROPPED.fetch_add(1, Ordering::Relaxed);
         return;
@@ -298,23 +360,34 @@ fn enqueue(
         if dropped != 0 {
             tracing::warn!(dropped, "очередь диагностики sigma была заполнена");
         }
-        let Ok(worker) = WORKER.acquire().await else { return };
+        let Ok(worker) = WORKER.acquire().await else {
+            return;
+        };
         let snapshot = input.clone();
         let result = tokio::task::spawn_blocking(move || match pricing {
             Some(p) => p.calculate(),
             None => snapshot.calculate(),
-        }).await;
+        })
+        .await;
         drop(worker);
         let d = &input.direction;
         match result {
             Ok(check) => {
-                deps.log(Level::Info, "core.sigma_check", Some(&d.buy_on.0),
-                    format!("{} {} → {}: диагностика резерва", d.asset.ticker, d.buy_on.0, d.sell_on.0),
+                deps.log(
+                    Level::Info,
+                    "core.sigma_check",
+                    Some(&d.buy_on.0),
+                    format!(
+                        "{} {} → {}: диагностика резерва",
+                        d.asset.ticker, d.buy_on.0, d.sell_on.0
+                    ),
                     Some(json!({
                         "source": source, "deal_id": attempt.as_ref().map(|a| &a.0),
                         "attempt": attempt.as_ref().map(|a| a.1), "plan_at": plan_at,
                         "snapshot_at": input.at, "direction": d, "sigma_check": check,
-                    }))).await;
+                    })),
+                )
+                .await;
             }
             Err(error) => tracing::warn!(%error, "фоновая диагностика sigma завершилась ошибкой"),
         }

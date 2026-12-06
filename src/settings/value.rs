@@ -46,7 +46,8 @@ pub fn validate(def: &SettingDef, scope: &Scope, value: &Value) -> Result<Value,
         }
         "telegram.daily_time_utc" => {
             let text = value.as_str().unwrap_or_default().trim();
-            super::outbound::utc_time(text).ok_or("Введите время UTC в формате ЧЧ:ММ (00:00–23:59)")?;
+            super::outbound::utc_time(text)
+                .ok_or("Введите время UTC в формате ЧЧ:ММ (00:00–23:59)")?;
             return Ok(Value::String(text.to_owned()));
         }
         "telegram.daily_chat_ids" | "telegram.duty_chat_ids" => {
@@ -132,9 +133,8 @@ pub fn validate(def: &SettingDef, scope: &Scope, value: &Value) -> Result<Value,
             }
             Ok(Value::Array(out))
         }
-        Kind::TipMatrix => super::tip_matrix::Matrix::parse(value).and_then(|matrix| {
-            serde_json::to_value(matrix).map_err(|e| e.to_string())
-        }),
+        Kind::TipMatrix => super::tip_matrix::Matrix::parse(value)
+            .and_then(|matrix| serde_json::to_value(matrix).map_err(|e| e.to_string())),
         Kind::TextList => {
             let arr = value.as_array().ok_or("Ожидается список")?;
             let items: Option<Vec<Value>> = arr

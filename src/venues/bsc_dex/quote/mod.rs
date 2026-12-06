@@ -25,9 +25,17 @@
 //! log.quote_timing, log.quote_timing_min_ms (вся система, решение 312).
 
 pub mod abandon;
+mod aktionariat_pricing;
+mod ambient_pricing;
+mod antfarm_pricing;
 pub mod approve_bundle;
-mod direct_allowance;
 pub mod approve_gas;
+mod aqua_pricing;
+mod aqua_sizing;
+mod balancer_v1_pricing;
+mod bancor_legacy_pricing;
+mod bancor_sequence;
+mod bancor_v3_pricing;
 pub mod basin_depth;
 pub mod bound;
 pub mod bound_cycle;
@@ -38,71 +46,46 @@ pub mod breaks;
 pub mod breaks_bins;
 pub mod breaks_hook;
 pub mod breaks_pool;
+mod bundles_pricing;
+mod bundles_route;
 pub mod camelot_quote;
+pub(super) mod carbon_pricing;
 pub mod classic_direct;
 pub mod costs;
 pub mod cpu;
 pub mod cpu_local;
 pub mod crypto_depth;
-mod spectra;
-mod spectra_points;
 pub mod cycle;
 pub mod cycle_audit;
 mod cycle_cash;
-mod cycle_reuse;
 pub mod cycle_cost;
 pub mod cycle_legs;
 pub mod cycle_opt;
 pub mod cycle_rank;
 pub mod cycle_rate;
+mod cycle_reuse;
 pub mod cycle_scan;
 pub mod cycle_tally;
 pub mod cycle_view;
+mod dagrow_pricing;
+mod defiplaza_pricing;
 mod delta_pricing;
-mod sectorone;
-mod umbrae;
 pub mod depth_band;
 pub mod depth_band_algebra;
 pub mod depth_ekubo;
 pub mod direct;
+mod direct_allowance;
 pub mod direct_route;
 pub mod ekubo_trade_state;
+pub(super) mod ekubo_v2_pricing;
 pub mod emptiness;
 pub mod fills;
 pub mod fluid_depth;
-pub(crate) mod frax_pricing;
-pub(super) mod ekubo_v2_pricing;
-pub(super) mod carbon_pricing;
-mod temple_budget;
-pub(super) mod mint_club_pricing;
-mod module_pricing;
-mod aktionariat_pricing;
-mod bancor_legacy_pricing;
-mod ambient_pricing;
-mod fluid_lite_pricing;
-pub(in crate::venues::bsc_dex) mod fluid_hop_pricing;
 mod fluid_hop_paths;
+pub(in crate::venues::bsc_dex) mod fluid_hop_pricing;
 mod fluid_hop_sizing;
-mod motoswap_path;
-mod llamma_pricing;
-mod aqua_sizing;
-mod aqua_pricing;
-mod mooniswap_pricing;
-mod motoswap_pricing;
-mod defiplaza_pricing;
-mod yield_basis_pricing;
-mod balancer_v1_pricing;
-mod bancor_v3_pricing;
-mod bancor_sequence;
-mod uniswap_v1_pricing;
-pub(in crate::venues::bsc_dex) mod surge_pricing;
-mod prop_pricing;
-mod stabull_pricing;
-mod integral_pricing;
-mod dagrow_pricing;
-mod bundles_pricing;
-mod bundles_route;
-mod antfarm_pricing;
+mod fluid_lite_pricing;
+pub(crate) mod frax_pricing;
 pub mod gas;
 pub mod gas_base;
 pub mod graph_exec;
@@ -117,8 +100,16 @@ pub mod graph_split;
 pub mod hook_curve;
 pub mod hook_rule;
 pub mod hook_settle;
+mod integral_pricing;
+mod llamma_pricing;
+mod market_selection;
+pub(super) mod mint_club_pricing;
 pub mod mixed_quoter;
 pub mod mixed_quoter_calls;
+mod module_pricing;
+mod mooniswap_pricing;
+mod motoswap_path;
+mod motoswap_pricing;
 mod nami_routes;
 pub mod native_gas;
 pub(super) mod oasis_pricing;
@@ -132,6 +123,7 @@ pub mod pool_after;
 pub mod pool_quote;
 pub mod pool_tax;
 pub mod probe_quote;
+mod prop_pricing;
 pub mod quote_timing;
 pub mod quote_timing_log;
 pub mod quote_timing_outer;
@@ -155,6 +147,7 @@ pub mod quoter_shell;
 pub mod quoter_wombat;
 pub mod rate;
 pub mod rate_memo;
+mod registered_v3_pricing;
 pub mod route_best;
 pub mod route_cache;
 pub mod route_calc;
@@ -165,6 +158,7 @@ pub mod route_hops;
 pub mod route_paths;
 pub(super) mod router_pricing;
 pub mod routing;
+mod sectorone;
 pub mod select;
 pub mod shallow_build;
 pub mod shallow_dirty;
@@ -177,29 +171,36 @@ pub mod smart;
 pub mod smart_quote;
 pub mod smart_ways;
 pub mod solidly_depth;
+mod spectra;
+mod spectra_points;
 pub mod spot;
 pub mod stable_depth;
+mod stabull_pricing;
 pub mod steps;
+pub(in crate::venues::bsc_dex) mod surge_pricing;
+mod temple_budget;
 pub mod tick_bin_spot;
+mod umbrae;
+mod uniswap_v1_pricing;
 pub mod usable_reuse;
 pub(super) mod v2_execution;
 mod v2_fallback;
+mod yield_basis_pricing;
 mod yield_basis_sizing;
-mod registered_v3_pricing;
-mod market_selection;
 pub(super) fn uses_wallet_quoter(variant: super::pools::family_variant::Variant) -> bool {
     market_selection::wallet_quoter(variant).is_some()
 }
-mod market_fees;
-pub(super) mod vault_pricing;
-pub mod v2_pair_calls;
 mod candy_probe;
+mod candy_wallet;
+mod market_fees;
+pub(in crate::venues::bsc_dex) mod rfq_feed;
+pub mod v2_pair_calls;
 pub mod v2_pair_probe;
 pub mod v2_pair_quote;
 pub mod v2_pair_sim;
-mod candy_wallet;
 pub(super) mod v2_wallet_sim;
 pub mod vault_depth;
+pub(super) mod vault_pricing;
 pub mod verify;
 pub mod verify_decide;
 pub mod via;
@@ -207,10 +208,9 @@ pub mod via_pools;
 pub mod virtual_quoter;
 mod vista_cash;
 pub(super) mod vista_pricing;
+pub(in crate::venues::bsc_dex) mod wallet_rfq;
 pub mod warm;
 mod white_pricing;
-pub(in crate::venues::bsc_dex) mod rfq_feed;
-pub(in crate::venues::bsc_dex) mod wallet_rfq;
 pub(super) mod white_state;
 pub mod wombat_depth;
 
@@ -320,7 +320,11 @@ impl Quoting {
         let coin = asset.contract.ok_or_else(|| {
             ctx.err(
                 ErrorCode::NoRoute,
-                format!("{}: нет адреса контракта на {}", asset.ticker, ctx.venue().0),
+                format!(
+                    "{}: нет адреса контракта на {}",
+                    asset.ticker,
+                    ctx.venue().0
+                ),
             )
         })?;
         let native = super::exec::native::is_native(ctx, asset);
@@ -355,7 +359,7 @@ impl Quoting {
         let usdt_ticker = ctx.text("venue.quote_asset")?;
         // Выбор маршрута — счёт CPU: вне рабочих потоков tokio (quote/cpu.rs, решение 129 часть 2), срок расчёта
         // ядра срабатывает вовремя. Логика выбора — quote/routing.rs (перенесена без изменений).
-        let ambient_stamp=self.heads.ambient_stamp();
+        let ambient_stamp = self.heads.ambient_stamp();
         let input = routing::Input {
             asset: asset.clone(),
             side,
@@ -382,9 +386,15 @@ impl Quoting {
         // Решение 301 (дополнение — стек): работа — в кучу здесь, состояние этого future держит указатель
         // (quote/cpu.rs run).
         // Решение 312: замер этапов работы — tm.run() = None (выключен): timed сразу ведёт работу без замера.
-        let q = self.market_routes(pick,input,&fees,native,tm).await?;
-        if q.route.as_ref().is_some_and(|r|!self.reg.route_was_current(r,ambient_stamp.as_ref())) {
-            return Err(ctx.err(ErrorCode::StaleData,"Ambient: каноническая голова сменилась за время расчёта"));
+        let q = self.market_routes(pick, input, &fees, native, tm).await?;
+        if q.route
+            .as_ref()
+            .is_some_and(|r| !self.reg.route_was_current(r, ambient_stamp.as_ref()))
+        {
+            return Err(ctx.err(
+                ErrorCode::StaleData,
+                "Ambient: каноническая голова сменилась за время расчёта",
+            ));
         }
         Ok(q)
     }

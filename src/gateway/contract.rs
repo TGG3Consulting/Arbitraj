@@ -864,7 +864,10 @@ pub trait Venue: Send + Sync {
     /// Решение 497 (S1, Р17.1): запрос и «чем найти» операции сделки, записанные адаптером до отправки (строка попыток
     /// кошелька) — для выяснения исхода после перезапуска. Принимает: id сделки. Возвращает: Some((запрос, «чем
     /// найти»)); None — записи нет (по умолчанию: площадка не пишет). Ошибки: чтение базы.
-    async fn pending_for(&self, deal: &str) -> GatewayResult<Option<(TradeRequest, super::pending::PendingRef)>> {
+    async fn pending_for(
+        &self,
+        deal: &str,
+    ) -> GatewayResult<Option<(TradeRequest, super::pending::PendingRef)>> {
         let _ = deal;
         Ok(None)
     }

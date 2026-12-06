@@ -48,30 +48,54 @@ pub(crate) struct AtomicAttestations(Mutex<VerifiedDeployments>);
 
 impl AtomicAttestations {
     fn get(&self, chain: u64, executor: Address) -> Option<(Address, Option<Address>)> {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).get(&(chain,executor)).copied()
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&(chain, executor))
+            .copied()
     }
     fn accept(&self, chain: u64, executor: Address, owner: Address, wrapped: Option<Address>) {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).insert((chain,executor),(owner,wrapped));
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert((chain, executor), (owner, wrapped));
     }
 }
 
 pub(crate) fn atomic_owner(ctx: &Ctx, executor: Address) -> Option<Address> {
-    ctx.evm_chain.atomic_executors().get(ctx.int("dex.evm_chain_id").ok()?, executor).map(|(owner,_)| owner)
+    ctx.evm_chain
+        .atomic_executors()
+        .get(ctx.int("dex.evm_chain_id").ok()?, executor)
+        .map(|(owner, _)| owner)
 }
 
-fn remember_atomic(ctx: &Ctx, executor: Address, wallet: Address, v: Version, wrapped: Option<Address>) {
-    if v == Version::V6 && let Ok(chain) = ctx.int("dex.evm_chain_id") {
-        ctx.evm_chain.atomic_executors().accept(chain, executor, wallet, wrapped);
+fn remember_atomic(
+    ctx: &Ctx,
+    executor: Address,
+    wallet: Address,
+    v: Version,
+    wrapped: Option<Address>,
+) {
+    if v == Version::V6
+        && let Ok(chain) = ctx.int("dex.evm_chain_id")
+    {
+        ctx.evm_chain
+            .atomic_executors()
+            .accept(chain, executor, wallet, wrapped);
     }
 }
 
 /// Eagerly inspect new V6 mappings, and retry after secrets become available.
 /// An unknown contract still goes through the ordinary full inspection.
 pub(crate) async fn warm(ctx: &Ctx) {
-    let Some((executor, version)) = ctx.exec_info() else { return };
-    if version.is_some_and(|v| v != Version::V6) || atomic_owner(ctx,executor).is_some() { return; }
+    let Some((executor, version)) = ctx.exec_info() else {
+        return;
+    };
+    if version.is_some_and(|v| v != Version::V6) || atomic_owner(ctx, executor).is_some() {
+        return;
+    }
     if let Ok(wallet) = signer::address(ctx) {
-        let _ = ensure(ctx,executor,wallet).await;
+        let _ = ensure(ctx, executor, wallet).await;
     }
 }
 
@@ -81,10 +105,15 @@ pub(crate) async fn warm(ctx: &Ctx) {
 /// Ревью 272 (Б2): память совпала, а запись кошелька — нет (версию сбросил откат «Записать после проверки» на тот же
 /// адрес) — запись восстанавливается из памяти (иначе нативный BNB молча выключен до перезапуска).
 pub async fn ensure(ctx: &Ctx, executor: Address, wallet: Address) -> GatewayResult<Version> {
-    let verified = ctx.int("dex.evm_chain_id").ok().and_then(|chain| ctx.evm_chain.atomic_executors().get(chain, executor))
-        .filter(|(owner,_)| *owner == wallet)
-        .map(|(_,wrapped)| (ctx.place.id, executor, wallet, Version::V6, wrapped));
-    let hit = verified.or_else(|| (*CHECKED.lock().unwrap_or_else(|p| p.into_inner())).filter(|x| x.3 != Version::V6));
+    let verified = ctx
+        .int("dex.evm_chain_id")
+        .ok()
+        .and_then(|chain| ctx.evm_chain.atomic_executors().get(chain, executor))
+        .filter(|(owner, _)| *owner == wallet)
+        .map(|(_, wrapped)| (ctx.place.id, executor, wallet, Version::V6, wrapped));
+    let hit = verified.or_else(|| {
+        (*CHECKED.lock().unwrap_or_else(|p| p.into_inner())).filter(|x| x.3 != Version::V6)
+    });
     if let Some((at, x, w, v, wrapped)) = hit
         && (at, x, w) == (ctx.place.id, executor, wallet)
     {
@@ -186,9 +215,18 @@ pub(super) async fn inspect(
         )));
     };
     if version == Version::V6 {
-        let engine = Address::from_word(word(ctx, executor, Ok(B256::from(alloy_primitives::U256::from(2)))).await?);
+        let engine = Address::from_word(
+            word(
+                ctx,
+                executor,
+                Ok(B256::from(alloy_primitives::U256::from(2))),
+            )
+            .await?,
+        );
         if engine != executor.create(1) {
-            return Ok(Err("адрес движка V6 отличается от адреса первого CREATE исполнителя".into()));
+            return Ok(Err(
+                "адрес движка V6 отличается от адреса первого CREATE исполнителя".into(),
+            ));
         }
         let runtime: Bytes = rpc::call(ctx, "eth_getCode", json!([engine, "latest"])).await?;
         if runtime != code::engine_v6().map_err(internal)? {
@@ -203,9 +241,9 @@ pub(super) async fn inspect(
     }
     // Слот wnative у v2 и v3 один и тот же (слот 1: хранилище v3 не менялось — решение 395).
     let wrapped = match version {
-        Version::V2 | Version::V3 | Version::V4 | Version::V5 | Version::V6 => Some(Address::from_word(
-            word(ctx, executor, code::wnative_slot()).await?,
-        )),
+        Version::V2 | Version::V3 | Version::V4 | Version::V5 | Version::V6 => Some(
+            Address::from_word(word(ctx, executor, code::wnative_slot()).await?),
+        ),
         Version::V1 => None,
     };
     Ok(Ok((
@@ -315,21 +353,37 @@ mod atomic_tests {
     #[tokio::test]
     async fn alternating_attested_v6_wallets_use_no_rpc() {
         let ctx = settings_epoch::tests::ctx("verified-v6-wallets").await;
-        ctx.settings.set("dex.evm_chain_id", Scope::Venue(ctx.place.id.into()), Some(json!(56)), "fixture").await.unwrap();
+        ctx.settings
+            .set(
+                "dex.evm_chain_id",
+                Scope::Venue(ctx.place.id.into()),
+                Some(json!(56)),
+                "fixture",
+            )
+            .await
+            .unwrap();
         let e1 = Address::repeat_byte(0x11);
         let e2 = Address::repeat_byte(0x22);
         let w1 = Address::repeat_byte(0x33);
         let w2 = Address::repeat_byte(0x44);
         let wrapped = Some(Address::repeat_byte(0x55));
-        remember_atomic(&ctx,e1,w1,Version::V6,wrapped);
-        remember_atomic(&ctx,e2,w2,Version::V6,wrapped);
+        remember_atomic(&ctx, e1, w1, Version::V6, wrapped);
+        remember_atomic(&ctx, e2, w2, Version::V6, wrapped);
         // No node URL exists. Any accidental call to inspect (including eth_getCode/storage) fails.
-        for (executor, wallet) in [(e1,w1),(e2,w2),(e1,w1),(e2,w2)] {
-            assert_eq!(ensure(&ctx,executor,wallet).await.unwrap(), Version::V6);
+        for (executor, wallet) in [(e1, w1), (e2, w2), (e1, w1), (e2, w2)] {
+            assert_eq!(ensure(&ctx, executor, wallet).await.unwrap(), Version::V6);
         }
-        assert!(ensure(&ctx,e1,w2).await.is_err());
-        assert!(ensure(&ctx,Address::repeat_byte(0xee),w1).await.is_err());
-        ctx.settings.set("dex.evm_chain_id", Scope::Venue(ctx.place.id.into()), Some(json!(1)), "fixture").await.unwrap();
-        assert!(ensure(&ctx,e1,w1).await.is_err());
+        assert!(ensure(&ctx, e1, w2).await.is_err());
+        assert!(ensure(&ctx, Address::repeat_byte(0xee), w1).await.is_err());
+        ctx.settings
+            .set(
+                "dex.evm_chain_id",
+                Scope::Venue(ctx.place.id.into()),
+                Some(json!(1)),
+                "fixture",
+            )
+            .await
+            .unwrap();
+        assert!(ensure(&ctx, e1, w1).await.is_err());
     }
 }

@@ -28,7 +28,11 @@ impl Units {
     /// Границы уровней и последний целый лот под потолком в монете ноги (X либо Y).
     /// Значение уровня — целые единицы Y до комиссии; порядок потребления тот же, что в fill.
     pub(super) fn quantity_points(
-        &self, levels: &[Level], side: Side, maximum: U256, coin_is_x: bool,
+        &self,
+        levels: &[Level],
+        side: Side,
+        maximum: U256,
+        coin_is_x: bool,
     ) -> Option<Vec<U256>> {
         let scale = U256::from(RATE_SCALE);
         let rate = U256::from(self.fee_rate);
@@ -36,19 +40,31 @@ impl Units {
             return None;
         }
         let abi_max = U256::from(u128::MAX);
-        let lot_limit = if coin_is_x { (maximum / self.x).min(abi_max) } else { abi_max };
-        let y_limit = if coin_is_x { abi_max } else { (maximum / self.y).min(abi_max) };
+        let lot_limit = if coin_is_x {
+            (maximum / self.x).min(abi_max)
+        } else {
+            abi_max
+        };
+        let y_limit = if coin_is_x {
+            abi_max
+        } else {
+            (maximum / self.y).min(abi_max)
+        };
         let value_limit = match side {
             Side::BuyX => y_limit * scale / (scale + rate),
             // floor(value * (scale-rate)/scale) <= y_limit.
-            Side::SellX if !coin_is_x => (((y_limit + U256::ONE) * scale).div_ceil(scale - rate) - U256::ONE).min(abi_max),
+            Side::SellX if !coin_is_x => {
+                (((y_limit + U256::ONE) * scale).div_ceil(scale - rate) - U256::ONE).min(abi_max)
+            }
             Side::SellX => abi_max,
         };
         let mut points = Vec::new();
         let (mut lots, mut value) = (U256::ZERO, U256::ZERO);
         let mut previous = None;
         for level in levels {
-            if level.price == 0 || level.price >= 1u128 << 72 || level.shares == 0
+            if level.price == 0
+                || level.price >= 1u128 << 72
+                || level.shares == 0
                 || previous.is_some_and(|last| match side {
                     Side::BuyX => level.price < last,
                     Side::SellX => level.price > last,
@@ -59,7 +75,9 @@ impl Units {
             previous = Some(level.price);
             let price = U256::from(level.price);
             let shares = U256::from(level.shares);
-            let take = shares.min(lot_limit - lots).min((value_limit - value) / price);
+            let take = shares
+                .min(lot_limit - lots)
+                .min((value_limit - value) / price);
             if take.is_zero() {
                 break;
             }
@@ -69,7 +87,11 @@ impl Units {
                 lots.checked_mul(self.x)?
             } else {
                 let fee = (value * rate).div_ceil(scale);
-                (match side { Side::BuyX => value + fee, Side::SellX => value - fee }).checked_mul(self.y)?
+                (match side {
+                    Side::BuyX => value + fee,
+                    Side::SellX => value - fee,
+                })
+                .checked_mul(self.y)?
             };
             if !quantity.is_zero() {
                 points.push(quantity);

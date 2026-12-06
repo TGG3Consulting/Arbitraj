@@ -6,9 +6,7 @@ use crate::{
         errors::{ErrorCode, GatewayResult},
         quote_stage,
     },
-    venues::bsc_dex::{
-        hashflow, num, parts::Parts, quote::white_state, send, wallet,
-    },
+    venues::bsc_dex::{hashflow, num, parts::Parts, quote::white_state, send, wallet},
 };
 use alloy_primitives::{Address, B256, Bytes, U256};
 use rust_decimal::Decimal;
@@ -164,8 +162,25 @@ async fn quote(p: &Parts, a: &Asset, s: Side, qty: Decimal, t: &Ticket) -> Optio
     } else {
         t.gas
     };
-    if !current(t.proof.expiry){return None;}
-    use crate::venues::bsc_dex::quote::wallet_rfq::{quote,Terms};
-    quote(p,a,s,qty,Terms{call:&t.proof.call,data:&t.data,cash,cash_dec:sd,block:head.number.to(),gas,
-        gas_setting:"textile.gas_budget_native",label:LABEL}).await
+    if !current(t.proof.expiry) {
+        return None;
+    }
+    use crate::venues::bsc_dex::quote::wallet_rfq::{Terms, quote};
+    quote(
+        p,
+        a,
+        s,
+        qty,
+        Terms {
+            call: &t.proof.call,
+            data: &t.data,
+            cash,
+            cash_dec: sd,
+            block: head.number.to(),
+            gas,
+            gas_setting: "textile.gas_budget_native",
+            label: LABEL,
+        },
+    )
+    .await
 }

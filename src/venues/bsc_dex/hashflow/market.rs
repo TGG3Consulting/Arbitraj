@@ -1,7 +1,7 @@
 //! Рынок Hashflow Taker API v3. Уровни каждого maker заданы порциями, первый объём задаёт минимум.
 //! https://docs.hashflow.com/hashflow/taker/getting-started-api-v3
-use super::{Ctx, wire::Chain};
 use super::model::Request;
+use super::{Ctx, wire::Chain};
 use crate::gateway::market_http;
 use alloy_primitives::Address;
 use reqwest::{
@@ -22,9 +22,10 @@ pub(super) async fn read<T: DeserializeOwned>(ctx: &Ctx, req: RequestBuilder) ->
         HeaderValue::from_str(key.as_str()).map_err(|_| "Неверный формат ключа Hashflow")?;
     header.set_sensitive(true);
     let limits = ctx.limits().map_err(|e| e.message)?;
-    let (status, body) = market_http::exchange("hashflow", req.header(AUTHORIZATION, header), limits)
-        .await
-        .map_err(|e| e.description(&limits))?;
+    let (status, body) =
+        market_http::exchange("hashflow", req.header(AUTHORIZATION, header), limits)
+            .await
+            .map_err(|e| e.description(&limits))?;
     if !status.is_success() {
         return Err(format!("Hashflow вернул HTTP {status}"));
     }
@@ -32,16 +33,30 @@ pub(super) async fn read<T: DeserializeOwned>(ctx: &Ctx, req: RequestBuilder) ->
 }
 
 /// Экранирует значения source, maker и chain в запросе к официальной конечной точке.
-fn market_url(path: &str, source: &str, chain: u64, wallet: Option<Address>) -> Result<reqwest::Url, String> {
-    if (source=="api")!=wallet.is_some() || wallet.is_some_and(|a|a.is_zero()){return Err("Hashflow: параметры авторизации противоречат режиму источника".into());}
-    let path=if wallet.is_some() && path=="market-makers"{"marketMakers"}else{path};
+fn market_url(
+    path: &str,
+    source: &str,
+    chain: u64,
+    wallet: Option<Address>,
+) -> Result<reqwest::Url, String> {
+    if (source == "api") != wallet.is_some() || wallet.is_some_and(|a| a.is_zero()) {
+        return Err("Hashflow: параметры авторизации противоречат режиму источника".into());
+    }
+    let path = if wallet.is_some() && path == "market-makers" {
+        "marketMakers"
+    } else {
+        path
+    };
     let mut url = reqwest::Url::parse(&format!("https://api.hashflow.com/taker/v3/{path}"))
         .map_err(|_| "Не удалось составить URL Hashflow")?;
     url.query_pairs_mut()
         .append_pair("source", source)
         .append_pair("baseChainType", "evm")
         .append_pair("baseChainId", &chain.to_string());
-    if let Some(w)=wallet {url.query_pairs_mut().append_pair("wallet",&format!("{w:#x}"));}
+    if let Some(w) = wallet {
+        url.query_pairs_mut()
+            .append_pair("wallet", &format!("{w:#x}"));
+    }
     Ok(url)
 }
 
@@ -55,9 +70,9 @@ pub(super) async fn makers(
     ctx: &Ctx,
     source: &str,
     chain: u64,
-    wallet:Option<Address>,
+    wallet: Option<Address>,
 ) -> Result<BTreeSet<String>, String> {
-    let url = market_url("market-makers", source, chain,wallet)?;
+    let url = market_url("market-makers", source, chain, wallet)?;
     let r: Makers = read(ctx, ctx.http.get(url)).await?;
     Ok(r.market_makers
         .into_iter()
@@ -127,13 +142,13 @@ pub(super) async fn book(
     source: &str,
     chain: u64,
     input: Option<Address>,
-    wallet:Option<Address>,
+    wallet: Option<Address>,
 ) -> Result<Book, String> {
-    let known = makers(ctx, source, chain,wallet).await?;
+    let known = makers(ctx, source, chain, wallet).await?;
     if known.is_empty() {
         return Err("Нет маркетмейкеров Hashflow на выбранной сети".into());
     }
-    let mut url = market_url("price-levels", source, chain,wallet)?;
+    let mut url = market_url("price-levels", source, chain, wallet)?;
     if let Some(token) = input {
         url.query_pairs_mut()
             .append_pair("baseToken", &format!("{token:#x}"));
@@ -285,23 +300,26 @@ mod tests {
 }
 
 #[cfg(test)]
-mod credential_tests{
+mod credential_tests {
     use super::*;
     #[test]
-    fn individual_and_multi_wallet_use_their_documented_identity(){
-        let a=Address::repeat_byte(9);
-        let maker=market_url("market-makers","api",1,Some(a)).unwrap();
-        let levels=market_url("price-levels","api",1,Some(a)).unwrap();
+    fn individual_and_multi_wallet_use_their_documented_identity() {
+        let a = Address::repeat_byte(9);
+        let maker = market_url("market-makers", "api", 1, Some(a)).unwrap();
+        let levels = market_url("price-levels", "api", 1, Some(a)).unwrap();
         assert!(maker.path().ends_with("/marketMakers"));
         assert!(levels.path().ends_with("/price-levels"));
-        for url in [&maker,&levels]{
-            assert!(url.query_pairs().any(|(k,v)|k=="wallet" && v==format!("{a:#x}")));
+        for url in [&maker, &levels] {
+            assert!(
+                url.query_pairs()
+                    .any(|(k, v)| k == "wallet" && v == format!("{a:#x}"))
+            );
         }
-        let named=market_url("market-makers","partner",8453,None).unwrap();
+        let named = market_url("market-makers", "partner", 8453, None).unwrap();
         assert!(named.path().ends_with("/market-makers"));
-        assert!(!named.query_pairs().any(|(k,_)|k=="wallet"));
-        assert!(market_url("market-makers","api",1,None).is_err());
-        assert!(market_url("market-makers","partner",1,Some(a)).is_err());
-        assert!(!super::super::allowed(Some(a),Address::repeat_byte(8)));
+        assert!(!named.query_pairs().any(|(k, _)| k == "wallet"));
+        assert!(market_url("market-makers", "api", 1, None).is_err());
+        assert!(market_url("market-makers", "partner", 1, Some(a)).is_err());
+        assert!(!super::super::allowed(Some(a), Address::repeat_byte(8)));
     }
 }

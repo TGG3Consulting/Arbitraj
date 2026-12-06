@@ -10,8 +10,14 @@ use std::collections::BTreeMap;
 /// ID строк решения 7 по сети (включая отложенные им Dexalot, Clipper, Hashflow и Kaliber на Base).
 /// Тот же список, что в tests/base_ethereum_catalog_coverage/decision_seven.rs.
 const DECISION_SEVEN: [(&str, &str); 2] = [
-    ("base", "5919 7984 8849 7945 8513 4725 5221 2803 8322 6675 2116 9146 7214 9153 534 4196 7626 7902 6049 8053 5181 2589 622 1447 7508"),
-    ("ethereum", "7979 9436 2803 6650 2116 405 1447 7982 3104 8823 6049 7626 8767"),
+    (
+        "base",
+        "5919 7984 8849 7945 8513 4725 5221 2803 8322 6675 2116 9146 7214 9153 534 4196 7626 7902 6049 8053 5181 2589 622 1447 7508",
+    ),
+    (
+        "ethereum",
+        "7979 9436 2803 6650 2116 405 1447 7982 3104 8823 6049 7626 8767",
+    ),
 ];
 
 /// Статус шага 4 по последней ячейке строки. Возвращает имя счётчика или None, если статуса нет.
@@ -26,7 +32,11 @@ fn status(decision: &str) -> Option<&'static str> {
     .iter()
     .find(|(prefix, _)| decision.starts_with(prefix))
     .map(|(_, name)| *name)
-    .or_else(|| decision.contains("вне решения 7 — вынесено владельцу").then_some("flag"))
+    .or_else(|| {
+        decision
+            .contains("вне решения 7 — вынесено владельцу")
+            .then_some("flag")
+    })
 }
 
 #[test]
@@ -38,9 +48,12 @@ fn every_row_outside_decision_seven_has_one_factual_status() {
     .unwrap();
     let profiles: Vec<Value> =
         serde_json::from_str(include_str!("../config/first_run_dex.json")).unwrap();
-    for ((key, heading), (_, chosen)) in [("base", "### Base · DEX"), ("ethereum", "### Ethereum · DEX")]
-        .into_iter()
-        .zip(DECISION_SEVEN)
+    for ((key, heading), (_, chosen)) in [
+        ("base", "### Base · DEX"),
+        ("ethereum", "### Ethereum · DEX"),
+    ]
+    .into_iter()
+    .zip(DECISION_SEVEN)
     {
         let chosen: Vec<&str> = chosen.split_whitespace().collect();
         let section = document.split_once(heading).unwrap().1;
@@ -66,9 +79,14 @@ fn every_row_outside_decision_seven_has_one_factual_status() {
             let name = status(decision).unwrap_or_else(|| panic!("{key} {id}: нет статуса шага 4"));
             match name {
                 "profile" => {
-                    let profile = decision["подключён · профиль `".len()..].split_once('`').unwrap().0;
+                    let profile = decision["подключён · профиль `".len()..]
+                        .split_once('`')
+                        .unwrap()
+                        .0;
                     assert!(
-                        profiles.iter().any(|p| p["network"] == key && p["id"] == profile),
+                        profiles
+                            .iter()
+                            .any(|p| p["network"] == key && p["id"] == profile),
                         "{key} {id}: профиля {profile} нет в первом запуске"
                     );
                 }
@@ -76,14 +94,24 @@ fn every_row_outside_decision_seven_has_one_factual_status() {
                     decision.contains("https://") && decision.contains("#L"),
                     "{key} {id}: нет ссылки на строку исходника"
                 ),
-                "low" => assert!(volume.is_some_and(|v| v < 5_000.0), "{key} {id}: {volume:?}"),
+                "low" => assert!(
+                    volume.is_some_and(|v| v < 5_000.0),
+                    "{key} {id}: {volume:?}"
+                ),
                 "nodata" => {
                     assert!(volume.is_none(), "{key} {id}: оборот есть в снимке");
-                    assert!(decision.contains("(../tests/data/first_run_dex_2026-11-26/catalog_recheck.json)"));
+                    assert!(
+                        decision.contains(
+                            "(../tests/data/first_run_dex_2026-11-26/catalog_recheck.json)"
+                        )
+                    );
                 }
                 _ => {
                     assert!(decision.starts_with("спот"), "{key} {id}");
-                    assert!(volume.is_some_and(|v| v >= 5_000.0), "{key} {id}: {volume:?}");
+                    assert!(
+                        volume.is_some_and(|v| v >= 5_000.0),
+                        "{key} {id}: {volume:?}"
+                    );
                 }
             }
             *counts.entry(name).or_default() += 1;

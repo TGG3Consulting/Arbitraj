@@ -8,7 +8,7 @@ use super::{
     white_state::Head,
 };
 use crate::{
-    core::types::{Side, PoolState},
+    core::types::{PoolState, Side},
     gateway::{
         errors::{ErrorCode, GatewayResult},
         quote_stage,
@@ -83,7 +83,7 @@ pub(super) async fn paid(
     }
     let at = h.selector();
     let native = match &execution.wire {
-        v2_wallet_sim::Wire::BancorLegacy(t) => !t.value(input,U256::ONE).is_zero(),
+        v2_wallet_sim::Wire::BancorLegacy(t) => !t.value(input, U256::ONE).is_zero(),
         v2_wallet_sim::Wire::YieldBasis(t) => !t.value(input, U256::ONE).is_zero(),
         v2_wallet_sim::Wire::V5(v)
         | v2_wallet_sim::Wire::AktionariatV5(v, _)
@@ -106,13 +106,14 @@ pub(super) async fn paid(
         return Err(fail());
     }
     let points = match &e.pool.state {
-        PoolState::FluidDexLite(s)=>s.points(input),
-        PoolState::Ambient(s)=>s.points(input),
-        PoolState::Llamma(s)=>s.points(input),
+        PoolState::FluidDexLite(s) => s.points(input),
+        PoolState::Ambient(s) => s.points(input),
+        PoolState::Llamma(s) => s.points(input),
         PoolState::YieldBasisPool(s) => s.points(input),
         PoolState::BancorLegacy(s) => s.points(input),
         _ => None,
-    }.ok_or_else(fail)?;
+    }
+    .ok_or_else(fail)?;
     // A larger request can use the last sample as an initial slope, but no
     // output beyond a measured amount enters a firm quote.
     let seed = points
@@ -126,10 +127,15 @@ pub(super) async fn paid(
             let unit = num::to_units(Decimal::ONE, i.usdt_dec)
                 .ok_or_else(fail)?
                 .min(cap);
-            let nominal = if matches!(e.pool.state,PoolState::BancorLegacy(_)) {
-                super::super::exec::bancor_legacy_plan::official(ctx,e,input,unit,&at).await?
-            } else if e.family.variant.llamma(){super::super::pools::llamma_quotes::official(ctx,e,input,unit,false,&at).await?.amount_out}
-            else {yield_basis_quotes::official(ctx, e, input, unit, &at).await?};
+            let nominal = if matches!(e.pool.state, PoolState::BancorLegacy(_)) {
+                super::super::exec::bancor_legacy_plan::official(ctx, e, input, unit, &at).await?
+            } else if e.family.variant.llamma() {
+                super::super::pools::llamma_quotes::official(ctx, e, input, unit, false, &at)
+                    .await?
+                    .amount_out
+            } else {
+                yield_basis_quotes::official(ctx, e, input, unit, &at).await?
+            };
             mul_div_up(unit, want, nominal).ok_or_else(fail)?.min(cap)
         }
     };
@@ -220,7 +226,7 @@ mod tests {
         let cap = U256::from(1560u64);
         let measure = |amount| {
             std::future::ready(Ok(Fill {
-                fluid_legs:None,
+                fluid_legs: None,
                 charged: amount,
                 received: amount * U256::from(40u64) / (U256::from(40u64) + amount),
                 swap_gas: 1,

@@ -40,7 +40,11 @@ pub fn write(ctx: &Ctx, key: &str, nonce: u64, hash: B256, block: u64) {
                 parse: serde_json::to_value(&sc).ok(),
                 ..PendingRef::default()
             };
-            (Some(r.deal_id.clone()), serde_json::to_string(&r).ok(), serde_json::to_string(&pend).ok())
+            (
+                Some(r.deal_id.clone()),
+                serde_json::to_string(&r).ok(),
+                serde_json::to_string(&pend).ok(),
+            )
         }
         Err(_) => (None, None, None),
     };

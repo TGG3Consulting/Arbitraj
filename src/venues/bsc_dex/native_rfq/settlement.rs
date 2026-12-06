@@ -7,13 +7,7 @@ use crate::{
         events::MarketEvent,
     },
     venues::bsc_dex::{
-        ctx::Ctx,
-        exec, hashflow,
-        num,
-        parts::Parts,
-        quote::direct,
-        send::receipt::Receipt,
-        wallet,
+        ctx::Ctx, exec, hashflow, num, parts::Parts, quote::direct, send::receipt::Receipt, wallet,
     },
 };
 use alloy_primitives::{Address, B256, U256, keccak256};
@@ -29,9 +23,16 @@ pub struct Saved {
 }
 impl Saved {
     pub(in crate::venues::bsc_dex) fn signed(&self) -> exec::signed_call::Erc20Call {
-        exec::signed_call::Erc20Call { chain: self.chain, payer: self.order.payer, module: self.module, calldata: self.calldata }
+        exec::signed_call::Erc20Call {
+            chain: self.chain,
+            payer: self.order.payer,
+            module: self.module,
+            calldata: self.calldata,
+        }
     }
-    pub(in crate::venues::bsc_dex) fn digest(&self) -> B256 { self.order.digest }
+    pub(in crate::venues::bsc_dex) fn digest(&self) -> B256 {
+        self.order.digest
+    }
     pub(in crate::venues::bsc_dex) fn matches(&self, r: &Receipt) -> Option<U256> {
         self.order
             .received(&r.logs, Some(self.module))
@@ -48,8 +49,13 @@ impl Saved {
         nonce: u64,
         r: &Receipt,
     ) -> GatewayResult<()> {
-        self.signed().included(ctx,hash,nonce,r).await?;
-        let fail=||ctx.err(ErrorCode::OutcomeUnknown,"Квитанция не подтвердила условия Native RFQ");
+        self.signed().included(ctx, hash, nonce, r).await?;
+        let fail = || {
+            ctx.err(
+                ErrorCode::OutcomeUnknown,
+                "Квитанция не подтвердила условия Native RFQ",
+            )
+        };
         if r.status.to::<u64>() == 1 && self.matches(r).is_none() {
             return Err(fail());
         }
@@ -74,8 +80,13 @@ pub(in crate::venues::bsc_dex) async fn trade(
     };
     let who = wallet::signer::address(ctx)?;
     let profile = Profile::read(ctx)?;
-    let mixed = matches!(req.route.as_ref().map(|r|r.mode), Some(crate::core::types::RouteMode::NativeRfqSettlement(_)));
-    if !profile.accepts_trade(mixed) { return Err(reject()); }
+    let mixed = matches!(
+        req.route.as_ref().map(|r| r.mode),
+        Some(crate::core::types::RouteMode::NativeRfqSettlement(_))
+    );
+    if !profile.accepts_trade(mixed) {
+        return Err(reject());
+    }
     let module = profile.module.ok_or_else(reject)?.address;
     let q = &t.checked.firm;
     let o = &q.proof;
@@ -142,7 +153,8 @@ pub(in crate::venues::bsc_dex) async fn trade(
     parse.who = Some(super::LABEL.into());
     let raw = exec::txs::send(&env, &slot, module, data, U256::ZERO, false, Some(hold));
     let d = hashflow::native_send(p, &req, q.expiry, t.generation, &parse, raw).await?;
-    exec::market_receipt::check_module_cancel(ctx, &parse, &d).await
+    exec::market_receipt::check_module_cancel(ctx, &parse, &d)
+        .await
         .map_err(|e| parse.attach(e.with_tx(d.chain.clone())))?;
     if matches!(d.chain.outcome, TxOutcome::Included | TxOutcome::Reverted) {
         let receipt = d.receipt.as_ref().ok_or_else(|| {
@@ -160,7 +172,8 @@ pub(in crate::venues::bsc_dex) async fn trade(
             .map_err(|e| parse.attach(e.with_tx(d.chain.clone())))?;
     }
     exec::result::by(
-        exec::result::with_native_fact(ctx, req, d, who, pair, t.decs, &[], Some(&parse)).map_err(|e| parse.attach(e)),
+        exec::result::with_native_fact(ctx, req, d, who, pair, t.decs, &[], Some(&parse))
+            .map_err(|e| parse.attach(e)),
         super::LABEL,
     )
 }

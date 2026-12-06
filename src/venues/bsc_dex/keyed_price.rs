@@ -39,7 +39,9 @@ fn endpoint(base: &str, official: &str, path: &str) -> Option<(reqwest::Url, boo
 
 /// Распознаёт сохранённую ошибку API-ключа официального Kipseli. Тело и заголовки в журнал не попадают.
 fn kipseli_key_error(
-    used_kipseli_key: bool, status: reqwest::StatusCode, body: &str,
+    used_kipseli_key: bool,
+    status: reqwest::StatusCode,
+    body: &str,
 ) -> Option<(ErrorCode, &'static str)> {
     if !used_kipseli_key || status != reqwest::StatusCode::UNAUTHORIZED {
         return None;
@@ -48,14 +50,22 @@ fn kipseli_key_error(
     let cause = &response["error"];
     (cause["code"].as_str() == Some("UNAUTHORIZED")
         && cause["message"].as_str() == Some("missing or invalid API key"))
-        .then_some((ErrorCode::InvalidCredentials, "Kipseli HTTP 401 (UNAUTHORIZED): сервис не принял API-ключ. Проверьте kipseli.api_key."))
+    .then_some((
+        ErrorCode::InvalidCredentials,
+        "Kipseli HTTP 401 (UNAUTHORIZED): сервис не принял API-ключ. Проверьте kipseli.api_key.",
+    ))
 }
 
 pub(super) async fn preview(ctx: &Ctx, source: &str, req: Request) -> GatewayResult<Preview> {
-    preview_for(ctx,source,req,None).await
+    preview_for(ctx, source, req, None).await
 }
 
-pub(super) async fn preview_for(ctx:&Ctx,source:&str,req:Request,book:Option<&super::parts::Parts>)->GatewayResult<Preview>{
+pub(super) async fn preview_for(
+    ctx: &Ctx,
+    source: &str,
+    req: Request,
+    book: Option<&super::parts::Parts>,
+) -> GatewayResult<Preview> {
     let invalid = |m: &str| ctx.err(ErrorCode::BadResponse, m);
     let chain = ctx
         .chain_id()
@@ -142,8 +152,8 @@ pub(super) async fn preview_for(ctx:&Ctx,source:&str,req:Request,book:Option<&su
             url,
             chain,
         };
-        if let Some(p)=book {
-            return firm::ethereum::admit(p,ticket,config,(dec_in,dec_out)).await;
+        if let Some(p) = book {
+            return firm::ethereum::admit(p, ticket, config, (dec_in, dec_out)).await;
         }
         return ticket.preview(ctx, config).await;
     } else {
@@ -173,7 +183,9 @@ pub(super) async fn preview_for(ctx:&Ctx,source:&str,req:Request,book:Option<&su
         .await
         .map_err(|_| invalid("Не получен полный ответ источника цены"))?;
     if !status.is_success() {
-        if let Some((code, message)) = kipseli_key_error(source == "kipseli" && official, status, &body) {
+        if let Some((code, message)) =
+            kipseli_key_error(source == "kipseli" && official, status, &body)
+        {
             return Err(ctx.err(code, message));
         }
         return Err(invalid(&format!("{source} HTTP {}", status.as_u16())));
@@ -303,9 +315,12 @@ mod tests {
     fn recorded_kipseli_access_denial_identifies_only_the_official_key() {
         let archive: Value = serde_json::from_str(include_str!(
             "../../../tests/data/first_run_dex_2026-11-26/kipseli_base.json"
-        )).unwrap();
+        ))
+        .unwrap();
         let reply = &archive["public_get"];
-        let status = reqwest::StatusCode::from_u16(reply["status"].as_u64().unwrap().try_into().unwrap()).unwrap();
+        let status =
+            reqwest::StatusCode::from_u16(reply["status"].as_u64().unwrap().try_into().unwrap())
+                .unwrap();
         let body = reply["body"].to_string();
         let (code, message) = kipseli_key_error(true, status, &body).unwrap();
         assert_eq!(code, ErrorCode::InvalidCredentials);

@@ -269,13 +269,24 @@ pub(crate) async fn official(
     let s = load(ctx, f, pool, at).await?;
     let q = request(ctx, &s, pair[0], pair[1], qty, exact_in)?;
     let g = views(ctx, &[q], at).await?;
-    checked_quote(&s,pair,qty,exact_in,&g[0]).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Balancer V1: расчёт BMath не допускает обмен этого размера"))
+    checked_quote(&s, pair, qty, exact_in, &g[0]).ok_or_else(|| {
+        ctx.err(
+            ErrorCode::NoRoute,
+            "Balancer V1: расчёт BMath не допускает обмен этого размера",
+        )
+    })
 }
-pub(crate) fn checked_quote(s:&State,pair:[Address;2],qty:U256,exact_in:bool,raw:&[u8])->Option<U256>{
-    let quoted=IBPool::calcOutGivenInCall::abi_decode_returns(raw).ok()?;
-    let fill=s.swap(pair[0],pair[1],qty,exact_in,U256::MAX)?;
-    let expected=if exact_in{fill.received}else{fill.spent};
-    (quoted==expected).then_some(quoted)
+pub(crate) fn checked_quote(
+    s: &State,
+    pair: [Address; 2],
+    qty: U256,
+    exact_in: bool,
+    raw: &[u8],
+) -> Option<U256> {
+    let quoted = IBPool::calcOutGivenInCall::abi_decode_returns(raw).ok()?;
+    let fill = s.swap(pair[0], pair[1], qty, exact_in, U256::MAX)?;
+    let expected = if exact_in { fill.received } else { fill.spent };
+    (quoted == expected).then_some(quoted)
 }
 pub(super) fn membership_topics() -> [B256; 3] {
     [

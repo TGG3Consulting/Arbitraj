@@ -89,7 +89,11 @@ async fn first_withdraw_waits_with_limit() {
     // времени: под нагрузкой CI 200 мс не хватало.
     while !arb::core::engine::lk(&core.inner.deals)
         .get(&b.id)
-        .is_some_and(|d| d.timeline.iter().any(|(_, t)| t.contains("перед выводом / продажей")))
+        .is_some_and(|d| {
+            d.timeline
+                .iter()
+                .any(|(_, t)| t.contains("перед выводом / продажей"))
+        })
     {
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }

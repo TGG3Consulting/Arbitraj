@@ -28,11 +28,11 @@ pub mod bloxroute_protect;
 pub mod bundle_pick;
 pub mod cancel;
 pub mod canonical_receipt;
-pub(in crate::venues::bsc_dex) mod mined_nonce;
 pub mod channel;
 pub mod channels;
 pub mod check;
 pub mod club48;
+pub mod dispatch_early;
 pub mod drop_wait;
 pub mod flashblock;
 pub mod gas_feed;
@@ -42,19 +42,19 @@ pub mod ladder;
 pub(crate) mod legacy_tip;
 pub mod matrix_plan;
 pub mod mev_guard;
+pub(in crate::venues::bsc_dex) mod mined_nonce;
 pub mod nodereal;
 pub mod nodereal_api;
 pub mod pool_cond_mode;
 pub mod public;
 pub mod ready;
 pub mod receipt;
-pub mod dispatch_early;
 pub mod reject_kind;
-pub mod replace_step;
 pub mod reject_log;
+pub mod replace_step;
+pub mod sent_log;
 pub mod seq_opts;
 pub mod sequencer;
-pub mod sent_log;
 pub mod sequencer_cond;
 pub mod settle;
 pub mod stall_emit;
@@ -262,7 +262,8 @@ pub async fn dispatch(
     #[cfg(not(test))]
     let measuring = false;
     if ready.len() > 1 && terms.known.is_none() && !measuring {
-        return dispatch_early::run(ctx, stats, ready, tx, tip_tx, max_block, terms.head_time).await;
+        return dispatch_early::run(ctx, stats, ready, tx, tip_tx, max_block, terms.head_time)
+            .await;
     }
     let jobs = ready.iter().map(|r| {
         let mut txs = vec![tx.clone()];
@@ -462,14 +463,18 @@ pub(super) async fn classify(
             // spec-K К-7: «уже есть в канале» — не отказ (для решения 154 — как неясный ответ), счётчик отказов не растёт.
             Err(e) if reject_kind::already_in_channel(&e.message) => {
                 let msg = format!("{id}: транзакция уже есть в канале — {}", e.message);
-                ctx.log(Level::Info, "send.channel_already", msg, None).await;
+                ctx.log(Level::Info, "send.channel_already", msg, None)
+                    .await;
                 out.uncertain.push(id.to_string());
             }
             Err(e) => {
                 // К-5 (решение 497): отказ по правилам билдера (nonce, предел блока, прибыль, откат симуляции, размер,
                 // мемпул — send/reject_kind.rs) канал не ломает, но виден счётом подряд и последним текстом;
                 // Failing — только сбой транспорта, HTTP или формата.
-                let rule = matches!(reject_kind::kind(&e.message), reject_kind::RejectKind::Rule(_));
+                let rule = matches!(
+                    reject_kind::kind(&e.message),
+                    reject_kind::RejectKind::Rule(_)
+                );
                 stats.update(id, |s| {
                     s.rejected += 1;
                     if rule {

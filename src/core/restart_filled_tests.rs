@@ -23,7 +23,8 @@ async fn recorded_filled_sale_is_counted() {
     ));
     std::fs::create_dir_all(&path).unwrap();
     let core = crate::core::test_core::open(&path).await;
-    let raw = std::fs::read_to_string("tests/data/restart_filled_2026-12-04/deal_DOS.json").unwrap();
+    let raw =
+        std::fs::read_to_string("tests/data/restart_filled_2026-12-04/deal_DOS.json").unwrap();
     let mut d: Deal = serde_json::from_str(&raw).unwrap();
     let r: TradeResult = d.sells[0].clone();
     d.step = Step::Selling;
@@ -31,7 +32,10 @@ async fn recorded_filled_sale_is_counted() {
     d.sells.clear();
     crate::core::ledger::save(&core, &d).await;
     crate::core::sell::filled(&core, d, r.clone(), super::AFTER).await;
-    let after = crate::core::engine::lk(&core.inner.deals).get("20261204224033805DOS").cloned().unwrap();
+    let after = crate::core::engine::lk(&core.inner.deals)
+        .get("20261204224033805DOS")
+        .cloned()
+        .unwrap();
     assert_eq!(after.sells.len(), 1);
     assert_eq!(after.sells[0].venue_ref, r.venue_ref);
     assert_eq!(after.qty, Decimal::ZERO);

@@ -10,8 +10,9 @@ fn address(row: &Value, field: &str) -> Address {
 }
 fn positive(row: &Value) -> bool {
     row["live"] == true
-        && ["cap", "ratio"].iter().all(|k|
-            Quantity::float(from_value(row[*k].clone()).unwrap()).is_some())
+        && ["cap", "ratio"]
+            .iter()
+            .all(|k| Quantity::float(from_value(row[*k].clone()).unwrap()).is_some())
 }
 
 #[test]
@@ -27,7 +28,9 @@ fn registered_reverse_io_and_funded_usdc_market_sales_at_the_same_block() {
     ));
     assert_eq!(quotes["anchor"], funded["selector"]);
     assert_eq!(quotes["book"], funded["book"]);
-    let usdc: Address = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913".parse().unwrap();
+    let usdc: Address = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+        .parse()
+        .unwrap();
     let mut pairs = HashMap::new();
     let mut registered = HashMap::new();
     for entry in orders.as_array().unwrap() {
@@ -35,8 +38,15 @@ fn registered_reverse_io_and_funded_usdc_market_sales_at_the_same_block() {
         let encoded: Bytes = from_value(entry["orderBytes"].clone()).unwrap();
         let order = wire::Order::decode(6, &encoded, hash).unwrap();
         // Нулевой vault V6 расходует внешний баланс maker. В этих 506 ордерах все выходы используют именные vault.
-        let wire::Order::Float(6, stored) = &order else { panic!("expected published V6 order") };
-        assert!(stored.validOutputs.iter().all(|io| io.vaultId != B256::ZERO));
+        let wire::Order::Float(6, stored) = &order else {
+            panic!("expected published V6 order")
+        };
+        assert!(
+            stored
+                .validOutputs
+                .iter()
+                .all(|io| io.vaultId != B256::ZERO)
+        );
         let (inputs, outputs) = order.pairs();
         for token in &inputs {
             for out in &outputs {
@@ -47,20 +57,33 @@ fn registered_reverse_io_and_funded_usdc_market_sales_at_the_same_block() {
         }
         assert!(pairs.insert(hash, (inputs, outputs)).is_none());
     }
-    assert_eq!((pairs.len(), registered.len(), registered.values().sum::<usize>()), (506, 58, 281));
+    assert_eq!(
+        (
+            pairs.len(),
+            registered.len(),
+            registered.values().sum::<usize>()
+        ),
+        (506, 58, 281)
+    );
     let mut probed = HashSet::new();
     for entry in quotes["entries"].as_array().unwrap() {
         for q in entry["quotes"].as_array().unwrap() {
             if address(q, "receive") == usdc {
-                assert!(probed.insert((entry["hash"].as_str().unwrap(),
-                    q["i"].as_u64().unwrap(), q["j"].as_u64().unwrap())));
+                assert!(probed.insert((
+                    entry["hash"].as_str().unwrap(),
+                    q["i"].as_u64().unwrap(),
+                    q["j"].as_u64().unwrap()
+                )));
             }
         }
     }
     let mut accepted = HashSet::new();
     let mut assets = HashSet::new();
     let mut outcomes = (0, 0);
-    for row in funded["census"].as_array().unwrap().iter()
+    for row in funded["census"]
+        .as_array()
+        .unwrap()
+        .iter()
         .filter(|r| address(r, "receive") == usdc)
     {
         let hash: B256 = from_value(row["order"].clone()).unwrap();
@@ -91,16 +114,29 @@ fn registered_reverse_io_and_funded_usdc_market_sales_at_the_same_block() {
         let tests = sale["tests"].as_array().unwrap();
         if tests.is_empty() {
             assert_eq!(sale["available"], "0");
-            assert!(purchases.iter().all(|r| r["status"] == "0x0" && r["before"] == r["after"]));
+            assert!(
+                purchases
+                    .iter()
+                    .all(|r| r["status"] == "0x0" && r["before"] == r["after"])
+            );
             counts.2 += 1;
         } else {
-            assert!(purchases.iter().any(|r| r["status"] == "0x1" && r["net"] == sale["available"]));
+            assert!(
+                purchases
+                    .iter()
+                    .any(|r| r["status"] == "0x1" && r["net"] == sale["available"])
+            );
             for attempt in tests {
                 assert_eq!(attempt["status"], "0x0");
                 assert_eq!(attempt["before"], attempt["after"]);
                 assert_eq!(attempt["fromBalance"], sale["available"]);
                 if attempt["protected"] == false {
-                    assert!(attempt["error"]["message"].as_str().unwrap().contains("Min trade amount."));
+                    assert!(
+                        attempt["error"]["message"]
+                            .as_str()
+                            .unwrap()
+                            .contains("Min trade amount.")
+                    );
                     counts.0 += 1;
                 } else {
                     counts.1 += 1;

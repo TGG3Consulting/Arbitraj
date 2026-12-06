@@ -23,7 +23,11 @@ struct Entries<K, T> {
 }
 impl<K, T> Default for Entries<K, T> {
     fn default() -> Self {
-        Self { kept: HashMap::new(), fifo: VecDeque::new(), pending: HashMap::new() }
+        Self {
+            kept: HashMap::new(),
+            fifo: VecDeque::new(),
+            pending: HashMap::new(),
+        }
     }
 }
 impl<K: Eq + Hash, T> Entries<K, T> {
@@ -31,7 +35,10 @@ impl<K: Eq + Hash, T> Entries<K, T> {
     fn trim(&mut self, limit: usize) {
         while self.fifo.len() > limit {
             let key = self.fifo.pop_front().expect("проверена длина очереди");
-            let cell = self.kept.remove(&key).expect("индекс и очередь изменяются вместе");
+            let cell = self
+                .kept
+                .remove(&key)
+                .expect("индекс и очередь изменяются вместе");
             if Arc::strong_count(&cell) > 1 {
                 self.pending.insert(key, Arc::downgrade(&cell));
             }
@@ -80,8 +87,11 @@ impl Caches {
     /// Создаёт пустые очереди для одной области DEX. Ошибок нет.
     fn new(id: &str) -> Self {
         Self {
-            scope: Scope::Dex(id.into()), last: None, limit: 0,
-            frames: Entries::default(), versions: Entries::default(),
+            scope: Scope::Dex(id.into()),
+            last: None,
+            limit: 0,
+            frames: Entries::default(),
+            versions: Entries::default(),
         }
     }
 
@@ -89,10 +99,17 @@ impl Caches {
     /// оставляет только объединение активных чтений. Задержки подписчика на события нет.
     fn refresh(&mut self, store: &Store) {
         let generation = store.generation();
-        if self.last.as_ref().is_some_and(|(last, seen)| *seen == generation && store.same(last)) {
+        if self
+            .last
+            .as_ref()
+            .is_some_and(|(last, seen)| *seen == generation && store.same(last))
+        {
             return;
         }
-        let value = store.get_exact(LIMIT, &self.scope).and_then(|v| v.as_u64()).unwrap_or_default();
+        let value = store
+            .get_exact(LIMIT, &self.scope)
+            .and_then(|v| v.as_u64())
+            .unwrap_or_default();
         self.last = Some((store.clone(), generation));
         let limit = usize::try_from(value).unwrap_or(usize::MAX);
         if limit < self.limit {
@@ -108,7 +125,12 @@ pub(crate) struct Book(Mutex<BTreeMap<&'static str, Caches>>);
 
 impl Book {
     /// Под коротким замком выбирает область и ячейку. Вызовы узла выполняются после выхода.
-    fn scoped<R>(&self, ctx: &Ctx, id: &'static str, select: impl FnOnce(&mut Caches, usize) -> R) -> R {
+    fn scoped<R>(
+        &self,
+        ctx: &Ctx,
+        id: &'static str,
+        select: impl FnOnce(&mut Caches, usize) -> R,
+    ) -> R {
         let mut scopes = self.0.lock().unwrap_or_else(|p| p.into_inner());
         let cache = scopes.entry(id).or_insert_with(|| Caches::new(id));
         cache.refresh(&ctx.settings);
@@ -117,13 +139,30 @@ impl Book {
     }
 
     /// Возвращает ячейку проверки ролей и ставки по хешу блока. Ошибок нет.
-    pub(super) fn frame(&self, ctx: &Ctx, id: &'static str, hash: B256, roles: Roles) -> Cell<Frame> {
-        self.scoped(ctx, id, |cache, limit| cache.frames.at((hash, roles), limit))
+    pub(super) fn frame(
+        &self,
+        ctx: &Ctx,
+        id: &'static str,
+        hash: B256,
+        roles: Roles,
+    ) -> Cell<Frame> {
+        self.scoped(ctx, id, |cache, limit| {
+            cache.frames.at((hash, roles), limit)
+        })
     }
 
     /// Возвращает ячейку версии модуля с учётом разрешённых хешей кода. Ошибок нет.
-    pub(super) fn version(&self, ctx: &Ctx, id: &'static str, hash: B256, module: Address, allowed: Vec<B256>) -> Cell<bool> {
-        self.scoped(ctx, id, |cache, limit| cache.versions.at((hash, module, allowed), limit))
+    pub(super) fn version(
+        &self,
+        ctx: &Ctx,
+        id: &'static str,
+        hash: B256,
+        module: Address,
+        allowed: Vec<B256>,
+    ) -> Cell<bool> {
+        self.scoped(ctx, id, |cache, limit| {
+            cache.versions.at((hash, module, allowed), limit)
+        })
     }
 }
 

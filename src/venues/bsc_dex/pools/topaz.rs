@@ -8,7 +8,7 @@ use crate::{
     gateway::errors::{ErrorCode, GatewayResult},
     venues::bsc_dex::{ctx::Ctx, node::rpc, wallet::signer},
 };
-use alloy::sol_types::{SolCall,SolValue};
+use alloy::sol_types::{SolCall, SolValue};
 use alloy_primitives::{Address, B256, Bytes};
 use serde_json::{Value, json};
 alloy::sol! { interface ITopaz{
@@ -56,8 +56,16 @@ pub(crate) async fn fee(
         ctx,
         [
             batch::view(at, factory, key.clone()),
-            batch::view(at, factory, ICLFactory::getPoolCall{ tokenA:pair.1, tokenB:pair.0, tickSpacing:key.tickSpacing }),
-            batch::view(at, pool, ITopaz::factoryCall{}),
+            batch::view(
+                at,
+                factory,
+                ICLFactory::getPoolCall {
+                    tokenA: pair.1,
+                    tokenB: pair.0,
+                    tickSpacing: key.tickSpacing,
+                },
+            ),
+            batch::view(at, pool, ITopaz::factoryCall {}),
             batch::view(at, factory, ITopaz::poolImplementationCall {}),
             batch::view(at, factory, ITopaz::swapFeeModuleCall {}),
             batch::view(at, module, ITopaz::factoryCall {}),
@@ -65,13 +73,11 @@ pub(crate) async fn fee(
             ("eth_getCode", json!([pool, at])),
         ],
     );
-    let mut request=json!({"to":pool,"data":Bytes::from(ICLPool::feeCall{}.abi_encode())});
-    if f.variant.origin_fee() { request["from"]=json!(sender(ctx)?); }
-    let fee = rpc::call::<Bytes>(
-        ctx,
-        "eth_call",
-        json!([request,at]),
-    );
+    let mut request = json!({"to":pool,"data":Bytes::from(ICLPool::feeCall{}.abi_encode())});
+    if f.variant.origin_fee() {
+        request["from"] = json!(sender(ctx)?);
+    }
+    let fee = rpc::call::<Bytes>(ctx, "eth_call", json!([request, at]));
     let (
         (),
         (),
@@ -97,13 +103,15 @@ pub(crate) async fn fee(
     let implementation = batch::decode(&impl_, ITopaz::poolImplementationCall {})?;
     if implementation.is_zero()
         || super::verify_crypto_v1::proxy_target(&code) != Some(implementation)
-        || batch::decode(&parent, ITopaz::factoryCall{})? != factory
-        || batch::decode(&reverse,key.clone())? !=pool
+        || batch::decode(&parent, ITopaz::factoryCall {})? != factory
+        || batch::decode(&reverse, key.clone())? != pool
         || (f.variant == super::family_variant::Variant::RegisteredSlipstream && {
-            let mut init=alloy_primitives::hex!("3d602d80600a3d3981f3").to_vec();
+            let mut init = alloy_primitives::hex!("3d602d80600a3d3981f3").to_vec();
             init.extend_from_slice(&code);
-            let salt=alloy_primitives::keccak256((pair.0.min(pair.1),pair.0.max(pair.1),key.tickSpacing).abi_encode());
-            factory.create2(salt,alloy_primitives::keccak256(init))!=pool
+            let salt = alloy_primitives::keccak256(
+                (pair.0.min(pair.1), pair.0.max(pair.1), key.tickSpacing).abi_encode(),
+            );
+            factory.create2(salt, alloy_primitives::keccak256(init)) != pool
         })
         || batch::decode(&market, key)? != pool
         || batch::decode(&fee_module, ITopaz::swapFeeModuleCall {})? != module

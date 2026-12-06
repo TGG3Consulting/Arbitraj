@@ -16,12 +16,17 @@ pub(super) fn install() {
     std::panic::set_hook(Box::new(move |info| {
         previous(info);
         if info.payload_as_str() == Some("Multiplication overflowed")
-            && info.location().is_some_and(|location| location.file().contains("rust_decimal"))
+            && info
+                .location()
+                .is_some_and(|location| location.file().contains("rust_decimal"))
             && !captured.swap(true, Ordering::Relaxed)
         {
             let frames = stack_addresses();
             let commit = option_env!("GITHUB_SHA").unwrap_or("unknown");
-            let _ = writeln!(std::io::stderr().lock(), "decimal.multiply_overflow git={commit} {frames}");
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "decimal.multiply_overflow git={commit} {frames}"
+            );
         }
     }));
 }
@@ -49,7 +54,9 @@ extern "C" fn collect(context: *mut c_void, data: *mut c_void) -> i32 {
     // SAFETY: только stack_addresses передаёт указатель на локальный Stack,
     // обход синхронный и держит единственную изменяемую ссылку в течение callback.
     let stack = unsafe { &mut *data.cast::<Stack>() };
-    let Some(slot) = stack.addresses.get_mut(stack.used) else { return 4 };
+    let Some(slot) = stack.addresses.get_mut(stack.used) else {
+        return 4;
+    };
     // SAFETY: context предоставлен действующим unwinder для этого вызова.
     let ip = unsafe { _Unwind_GetIP(context) };
     if let Some(call) = ip.checked_sub(1) {
@@ -68,7 +75,11 @@ fn stack_addresses() -> String {
     unsafe { _Unwind_Backtrace(collect, (&raw mut stack).cast()) };
     let bias = load_bias();
     let anchor = stack_addresses as *const () as usize;
-    let mut result = String::from(if bias.is_some() { "elf_pcs=" } else { "anchor_deltas=" });
+    let mut result = String::from(if bias.is_some() {
+        "elf_pcs="
+    } else {
+        "anchor_deltas="
+    });
     for (position, address) in stack.addresses[..stack.used].iter().enumerate() {
         if position != 0 {
             result.push(',');
@@ -128,22 +139,42 @@ mod tests {
             super::install();
             assert!(std::panic::catch_unwind(|| panic!("unrelated control")).is_err());
             for _ in 0..2 {
-                assert!(std::panic::catch_unwind(|| multiply_for_diagnostic(Decimal::MAX)).is_err());
+                assert!(
+                    std::panic::catch_unwind(|| multiply_for_diagnostic(Decimal::MAX)).is_err()
+                );
             }
             return;
         }
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "decimal_panic::tests::decimal_overflow_retains_caller_and_default_hook", "--nocapture"])
+            .args([
+                "--exact",
+                "decimal_panic::tests::decimal_overflow_retains_caller_and_default_hook",
+                "--nocapture",
+            ])
             .env(CHILD, "1")
             .env("RUST_BACKTRACE", "0")
-            .output().unwrap();
+            .output()
+            .unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{stderr}");
         assert!(stderr.contains("unrelated control"), "{stderr}");
-        assert_eq!(stderr.matches("Multiplication overflowed").count(), 2, "{stderr}");
-        let entries = stderr.lines().filter(|l| l.contains("decimal.multiply_overflow")).collect::<Vec<_>>();
+        assert_eq!(
+            stderr.matches("Multiplication overflowed").count(),
+            2,
+            "{stderr}"
+        );
+        let entries = stderr
+            .lines()
+            .filter(|l| l.contains("decimal.multiply_overflow"))
+            .collect::<Vec<_>>();
         assert_eq!(entries.len(), 1, "{stderr}");
         let (_, addresses) = entries[0].split_once(" elf_pcs=").expect("Linux ELF stack");
-        assert!(addresses.split(',').all(|pc| pc.strip_prefix("0x").and_then(|v| usize::from_str_radix(v, 16).ok()).is_some_and(|v| v != 0)), "{stderr}");
+        assert!(
+            addresses.split(',').all(|pc| pc
+                .strip_prefix("0x")
+                .and_then(|v| usize::from_str_radix(v, 16).ok())
+                .is_some_and(|v| v != 0)),
+            "{stderr}"
+        );
     }
 }

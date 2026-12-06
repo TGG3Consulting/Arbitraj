@@ -216,9 +216,16 @@ fn infinity_keys_from_manager() {
             assert!(r.is_ok(), "{}", p.pool);
             let with_usdt = Candidate { quote: USDT, ..c };
             assert!(
-                verify_v4::decide(&with_usdt, id, CL_MANAGER, key(&p.pool), Ok(Bytes::new()), None)
-                    .unwrap_err()
-                    .starts_with("валюты пула")
+                verify_v4::decide(
+                    &with_usdt,
+                    id,
+                    CL_MANAGER,
+                    key(&p.pool),
+                    Ok(Bytes::new()),
+                    None
+                )
+                .unwrap_err()
+                .starts_with("валюты пула")
             );
         }
         // Другой менеджер в настройках — отказ.
@@ -292,8 +299,15 @@ fn uniswap_v4_keys_from_position_manager() {
         coin: p.base,
         quote: p.quote,
     };
-    let why =
-        verify_v4::decide(&c, B256::from_str(&p.pool).unwrap(), CL_MANAGER, key, pm, None).unwrap_err();
+    let why = verify_v4::decide(
+        &c,
+        B256::from_str(&p.pool).unwrap(),
+        CL_MANAGER,
+        key,
+        pm,
+        None,
+    )
+    .unwrap_err();
     assert!(
         why.starts_with("PositionManager работает с менеджером"),
         "{why}"

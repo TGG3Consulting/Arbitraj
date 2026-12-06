@@ -90,7 +90,9 @@ async fn single_graph_sell_confirms_fractional_depth_against_a_whole_atom() {
     assert_eq!(route.legs.len(), 1);
     assert_eq!(route.legs[0].hops.len(), 2);
     // Экономический результат штатной котировки равен продаже того же числа полных атомов.
-    let native = full(&router, Side::Sell, required.trunc_with_scale(18)).await.unwrap();
+    let native = full(&router, Side::Sell, required.trunc_with_scale(18))
+        .await
+        .unwrap();
     assert_eq!(quoted.route, native.route);
     assert_eq!(quoted.costs, native.costs);
 
@@ -198,7 +200,11 @@ async fn graph_error_no_route_silent_other_logged() {
             assert_eq!(on.fillable_qty, fit(side));
             assert_eq!(on.route.as_ref().map(|r| r.mode), Some(RouteMode::Direct));
             // Решение 497 (Q9): запись только при смене причины монеты — у второй стороны та же причина, записи нет.
-            let want = if matches!(side, Side::Sell) { logged } else { 0 };
+            let want = if matches!(side, Side::Sell) {
+                logged
+            } else {
+                0
+            };
             assert_eq!(graph_warns(&p).await, w0 + want, "{code:?} {side:?}");
         }
         // Объём помещается — прежний merge: запись есть всегда (с настройкой и без одинаково).

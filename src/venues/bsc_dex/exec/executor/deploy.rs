@@ -40,8 +40,8 @@ use super::super::super::send::{self, tx};
 use super::super::super::wallet::nonce::Nonces;
 use super::super::super::wallet::signer;
 use super::super::txs::{self, Env};
-use super::{code, deploy_gate, live_proof};
 use super::code::Version;
+use super::{code, deploy_gate, live_proof};
 
 /// Nonce кошелька по последнему блоку. Ошибки: узел.
 pub async fn next_nonce(ctx: &Ctx, wallet: Address) -> GatewayResult<u64> {
@@ -59,7 +59,7 @@ fn bytecode(ctx: &Ctx, version: Version) -> GatewayResult<(Bytes, Address)> {
              при развёртывании (сеттера нет); задайте её («Настройки» → DEX) и запросите оценку заново",
         )
     })?;
-    let bin = code::creation_for(version,w).map_err(|m| ctx.err(ErrorCode::Internal, m))?;
+    let bin = code::creation_for(version, w).map_err(|m| ctx.err(ErrorCode::Internal, m))?;
     Ok((bin, w))
 }
 
@@ -67,7 +67,7 @@ fn bytecode(ctx: &Ctx, version: Version) -> GatewayResult<(Bytes, Address)> {
 pub async fn quote(q: &Quoting, env: &Env) -> GatewayResult<ExecutorDeployQuote> {
     let ctx = &q.ctx;
     let wallet = signer::address(ctx)?;
-    let version = code::deploy_version(ctx).map_err(|e| ctx.err(ErrorCode::NotConfigured,e))?;
+    let version = code::deploy_version(ctx).map_err(|e| ctx.err(ErrorCode::NotConfigured, e))?;
     let (bin, wnative) = bytecode(ctx, version)?;
     let nonce = next_nonce(ctx, wallet).await?;
     let gas = tx::limit(ctx, wallet, TxKind::Create, &bin, U256::ZERO).await?;
@@ -193,9 +193,10 @@ pub async fn deploy(
     let ctx = &q.ctx;
     let refused = deploy_gate::for_ctx(ctx);
     gate(refused).map_err(|why| ctx.err(ErrorCode::NotApplicable, why))?;
-    let version = code::deploy_version(ctx).map_err(|e| ctx.err(ErrorCode::NotConfigured,e))?;
+    let version = code::deploy_version(ctx).map_err(|e| ctx.err(ErrorCode::NotConfigured, e))?;
     let (bin, wnative) = bytecode(ctx, version)?;
-    confirm_for(confirmed, wnative, &code::deploy_sha256(version)).map_err(|why| ctx.err(ErrorCode::QuoteMismatch, why))?;
+    confirm_for(confirmed, wnative, &code::deploy_sha256(version))
+        .map_err(|why| ctx.err(ErrorCode::QuoteMismatch, why))?;
     // Решение 398: эталон кода в сети (ArbExecutor.bin-runtime, сверка по хешу) — до отправки: после неё сверка не
     // должна отказать на чтении артефакта, когда контракт уже развёрнут.
     let want = code::runtime_of(version).map_err(|w| ctx.err(ErrorCode::Internal, w))?;
@@ -204,8 +205,10 @@ pub async fn deploy(
     let address = slot.from.create(nonce);
     let d = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await?;
     drop(slot);
-    let code_ok = d.chain.outcome == TxOutcome::Included && on_chain_ok(ctx, address, &want).await?
-        && (version != Version::V6 || matches!(super::onchain::inspect(ctx, address, signer::address(ctx)?).await?, Ok((_, Version::V6, Some(w))) if w == wnative));
+    let code_ok = d.chain.outcome == TxOutcome::Included
+        && on_chain_ok(ctx, address, &want).await?
+        && (version != Version::V6
+            || matches!(super::onchain::inspect(ctx, address, signer::address(ctx)?).await?, Ok((_, Version::V6, Some(w))) if w == wnative));
     let text = match (d.chain.outcome, code_ok) {
         (TxOutcome::Included, true) => format!(
             "Исполнитель развёрнут: {address:#x} (tx {}). Код в сети совпал с репозиторием, обёртка в конструкторе \
@@ -285,14 +288,19 @@ mod tests {
     fn v6_gate_is_bound_to_both_bsc_runtimes_and_new_confirmation() {
         let v = Version::V6;
         let chain = Some(56);
-        assert!(deploy_gate::refusal_for(v, chain, live_proof::verdicts_of(v,chain)).is_none());
-        assert!(deploy_gate::refusal_for(v, Some(1), live_proof::verdicts_of(v,Some(1))).is_some());
+        assert!(deploy_gate::refusal_for(v, chain, live_proof::verdicts_of(v, chain)).is_none());
+        assert!(
+            deploy_gate::refusal_for(v, Some(1), live_proof::verdicts_of(v, Some(1))).is_some()
+        );
         let native = Address::repeat_byte(0x11);
         let v6_sha = code::deploy_sha256(v);
-        assert!(confirm_for((&code::creation_sha256(),native),native,&v6_sha).is_err());
-        assert!(confirm_for((&v6_sha,native),native,&v6_sha).is_ok());
-        assert_eq!(code::version_of(&code::runtime_of(v).unwrap()).unwrap(),Some(v));
-        assert_ne!(code::engine_v6().unwrap(),code::runtime_of(v).unwrap());
+        assert!(confirm_for((&code::creation_sha256(), native), native, &v6_sha).is_err());
+        assert!(confirm_for((&v6_sha, native), native, &v6_sha).is_ok());
+        assert_eq!(
+            code::version_of(&code::runtime_of(v).unwrap()).unwrap(),
+            Some(v)
+        );
+        assert_ne!(code::engine_v6().unwrap(), code::runtime_of(v).unwrap());
     }
 
     /// Решения 399 / 400 / 461: развёртывание запрещено, пока в записи пары (версия, сеть) не принят ни один класс шага;

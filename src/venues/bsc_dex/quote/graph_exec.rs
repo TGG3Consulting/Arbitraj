@@ -240,7 +240,8 @@ pub enum GraphForm {
 pub fn graph_form(ctx: &Ctx, route: &DexRoute) -> GraphForm {
     if let [leg] = route.legs.as_slice()
         && let [hop] = leg.hops.as_slice()
-        && families::classify(ctx, &hop.family).is_ok_and(|f| f.tradable && f.direct_module() && !f.variant.wallet_module())
+        && families::classify(ctx, &hop.family)
+            .is_ok_and(|f| f.tradable && f.direct_module() && !f.variant.wallet_module())
     {
         return GraphForm::Direct;
     }

@@ -69,63 +69,160 @@ pub fn swap(
             return Err(why("Spectra: на входе нужен IBT или PT этой пары"));
         }
         if !exact_in {
-            let payout = |paid| swap(ctx, e, token_in, true, paid).ok().map(|s| s.amount_out);
+            let payout = |paid| {
+                swap(ctx, e, token_in, true, paid)
+                    .ok()
+                    .map(|s| s.amount_out)
+            };
             return super::spectra::target(e, zero_for_one, amount, payout).ok_or_else(none);
         }
     }
     match (&e.pool.state, e.pool.kind) {
-        (PoolState::UmbraeDamm(s), PoolKind::V2) => super::super::math::umbrae_damm::fill(s, token_in, exact_in, amount)
-            .map(|f| f.swapped).ok_or_else(none),
-        (PoolState::Bundles(book),PoolKind::V2)=>book.swap(token_in,exact_in,amount).map(|(fill,_)|fill)
-            .ok_or_else(||why("Bundles Swap: чистая выплата, минимальная комиссия или обеспечение недоступны")),
-        (PoolState::Antfarm(book),PoolKind::V2) => book.swap(token_in,exact_in,amount)
-            .ok_or_else(||why("Antfarm: объём или комиссия ATF не обеспечены по прочитанным рынкам")),
-        (PoolState::Temple(s),PoolKind::V2) => {
-            let out=if zero_for_one {e.pool.token1} else {e.pool.token0};
+        (PoolState::UmbraeDamm(s), PoolKind::V2) => {
+            super::super::math::umbrae_damm::fill(s, token_in, exact_in, amount)
+                .map(|f| f.swapped)
+                .ok_or_else(none)
+        }
+        (PoolState::Bundles(book), PoolKind::V2) => book
+            .swap(token_in, exact_in, amount)
+            .map(|(fill, _)| fill)
+            .ok_or_else(|| {
+                why("Bundles Swap: чистая выплата, минимальная комиссия или обеспечение недоступны")
+            }),
+        (PoolState::Antfarm(book), PoolKind::V2) => {
+            book.swap(token_in, exact_in, amount).ok_or_else(|| {
+                why("Antfarm: объём или комиссия ATF не обеспечены по прочитанным рынкам")
+            })
+        }
+        (PoolState::Temple(s), PoolKind::V2) => {
+            let out = if zero_for_one {
+                e.pool.token1
+            } else {
+                e.pool.token0
+            };
             super::super::math::temple::quote(s,token_in,out,exact_in,amount)
                 .ok_or_else(||why("TempleDAO: объём, фактическая валюта выплаты или обеспечение не подходят для этой стороны"))
         }
-        (PoolState::YieldBasisLev(s),PoolKind::V2)=>(if exact_in{s.swap(token_in,amount)}else{s.forward_for_output(token_in,amount)})
-            .map(|f|Swapped{amount_in:f.spent,amount_out:f.received,complete:true}).ok_or_else(none),
-        (PoolState::BalancerV1(s),PoolKind::V2)=>{
-            let output=if zero_for_one{e.pool.token1}else{e.pool.token0};
-            let fill=if exact_in{s.swap(token_in,output,amount,true,U256::MAX)}else{s.forward_for_output(token_in,output,amount)};
-            fill.map(|f|Swapped{amount_in:f.spent,amount_out:f.received,complete:true}).ok_or_else(none)
+        (PoolState::YieldBasisLev(s), PoolKind::V2) => (if exact_in {
+            s.swap(token_in, amount)
+        } else {
+            s.forward_for_output(token_in, amount)
+        })
+        .map(|f| Swapped {
+            amount_in: f.spent,
+            amount_out: f.received,
+            complete: true,
+        })
+        .ok_or_else(none),
+        (PoolState::BalancerV1(s), PoolKind::V2) => {
+            let output = if zero_for_one {
+                e.pool.token1
+            } else {
+                e.pool.token0
+            };
+            let fill = if exact_in {
+                s.swap(token_in, output, amount, true, U256::MAX)
+            } else {
+                s.forward_for_output(token_in, output, amount)
+            };
+            fill.map(|f| Swapped {
+                amount_in: f.spent,
+                amount_out: f.received,
+                complete: true,
+            })
+            .ok_or_else(none)
         }
-        (PoolState::BancorV3(s),PoolKind::V2)=>(if exact_in{s.swap(token_in,true,amount,false)}else{s.input_for_forward(token_in,amount,false)})
-            .map(|f|Swapped{amount_in:f.spent,amount_out:f.received,complete:true}).ok_or_else(none),
-        (PoolState::UniswapV1(s),PoolKind::V2)=>s.swap(token_in,exact_in,amount)
-            .map(|f|Swapped{amount_in:f.spent,amount_out:f.received,complete:true}).ok_or_else(none),
-        (PoolState::Rubicon(book),PoolKind::V2) => {
-            let fill=book.plan(token_in,exact_in,amount).ok_or_else(none)?;
-            Ok(Swapped{amount_in:fill.spent,amount_out:fill.received,complete:fill.complete})
+        (PoolState::BancorV3(s), PoolKind::V2) => (if exact_in {
+            s.swap(token_in, true, amount, false)
+        } else {
+            s.input_for_forward(token_in, amount, false)
+        })
+        .map(|f| Swapped {
+            amount_in: f.spent,
+            amount_out: f.received,
+            complete: true,
+        })
+        .ok_or_else(none),
+        (PoolState::UniswapV1(s), PoolKind::V2) => s
+            .swap(token_in, exact_in, amount)
+            .map(|f| Swapped {
+                amount_in: f.spent,
+                amount_out: f.received,
+                complete: true,
+            })
+            .ok_or_else(none),
+        (PoolState::Rubicon(book), PoolKind::V2) => {
+            let fill = book.plan(token_in, exact_in, amount).ok_or_else(none)?;
+            Ok(Swapped {
+                amount_in: fill.spent,
+                amount_out: fill.received,
+                complete: fill.complete,
+            })
         }
-        (PoolState::Carbon(s),PoolKind::V2) => {
-            let size=u128::try_from(amount).map_err(|_|why("Carbon: размер превышает uint128"))?;
-            let p=super::super::math::carbon_match::plan(s,token_in,!exact_in,size).ok_or_else(none)?;
-            Ok(Swapped{amount_in:U256::from(p.spent),amount_out:U256::from(p.received),complete:true})
+        (PoolState::Carbon(s), PoolKind::V2) => {
+            let size =
+                u128::try_from(amount).map_err(|_| why("Carbon: размер превышает uint128"))?;
+            let p = super::super::math::carbon_match::plan(s, token_in, !exact_in, size)
+                .ok_or_else(none)?;
+            Ok(Swapped {
+                amount_in: U256::from(p.spent),
+                amount_out: U256::from(p.received),
+                complete: true,
+            })
         }
-        (PoolState::Surge(s),PoolKind::V2)=>s.swap(token_in,exact_in,amount).ok_or_else(none),
-        (PoolState::DefiPlaza(s),PoolKind::V2)=>s.swap(token_in,exact_in,amount).ok_or_else(none),
-        (PoolState::Dagrow(s),PoolKind::V2)=>s.fill(token_in,exact_in,amount).ok_or_else(none),
-        (PoolState::MintClub(s), PoolKind::V2) => super::super::math::mint_club::fill(s,token_in,exact_in,amount).map(|f| f.swapped).ok_or_else(none),
-        (PoolState::Virtuals(s), PoolKind::V2) => super::super::math::virtuals::quote(s,token_in,exact_in,amount).ok_or_else(none),
-        (PoolState::Memebox(s), PoolKind::V2) => super::super::math::memebox::quote(s,zero_for_one,exact_in,amount)
-            .map(|(fill,_)|fill).ok_or_else(none),
-        (PoolState::Ammalgam(s),PoolKind::V2)=>s.swap(zero_for_one,exact_in,amount).ok_or_else(none),
-        (PoolState::Motoswap(s),PoolKind::V2)=>s.swap(zero_for_one,exact_in,amount).ok_or_else(none),
-        (PoolState::Mooniswap(s),PoolKind::V2)=>s.swap(token_in,exact_in,amount).ok_or_else(none),
-        (PoolState::Brokerbot(s),PoolKind::V2)=>s.swap(token_in,exact_in,amount).ok_or_else(none),
-        (PoolState::Empire(s), PoolKind::V2) => s.quote(zero_for_one,exact_in,amount).ok_or_else(none),
+        (PoolState::Surge(s), PoolKind::V2) => s.swap(token_in, exact_in, amount).ok_or_else(none),
+        (PoolState::DefiPlaza(s), PoolKind::V2) => {
+            s.swap(token_in, exact_in, amount).ok_or_else(none)
+        }
+        (PoolState::Dagrow(s), PoolKind::V2) => s.fill(token_in, exact_in, amount).ok_or_else(none),
+        (PoolState::MintClub(s), PoolKind::V2) => {
+            super::super::math::mint_club::fill(s, token_in, exact_in, amount)
+                .map(|f| f.swapped)
+                .ok_or_else(none)
+        }
+        (PoolState::Virtuals(s), PoolKind::V2) => {
+            super::super::math::virtuals::quote(s, token_in, exact_in, amount).ok_or_else(none)
+        }
+        (PoolState::Memebox(s), PoolKind::V2) => {
+            super::super::math::memebox::quote(s, zero_for_one, exact_in, amount)
+                .map(|(fill, _)| fill)
+                .ok_or_else(none)
+        }
+        (PoolState::Ammalgam(s), PoolKind::V2) => {
+            s.swap(zero_for_one, exact_in, amount).ok_or_else(none)
+        }
+        (PoolState::Motoswap(s), PoolKind::V2) => {
+            s.swap(zero_for_one, exact_in, amount).ok_or_else(none)
+        }
+        (PoolState::Mooniswap(s), PoolKind::V2) => {
+            s.swap(token_in, exact_in, amount).ok_or_else(none)
+        }
+        (PoolState::Brokerbot(s), PoolKind::V2) => {
+            s.swap(token_in, exact_in, amount).ok_or_else(none)
+        }
+        (PoolState::Empire(s), PoolKind::V2) => {
+            s.quote(zero_for_one, exact_in, amount).ok_or_else(none)
+        }
         (PoolState::CandySwap(s), PoolKind::V2) => {
-            let fee=v2::fee_ratio(v2_fee_pct(ctx,e)?).ok_or_else(none)?;
-            super::super::math::candy::funded(s,zero_for_one,fee,exact_in,amount)
-                .map(|(fill,_)|fill).ok_or_else(none)
+            let fee = v2::fee_ratio(v2_fee_pct(ctx, e)?).ok_or_else(none)?;
+            super::super::math::candy::funded(s, zero_for_one, fee, exact_in, amount)
+                .map(|(fill, _)| fill)
+                .ok_or_else(none)
         }
-        (PoolState::ToonSwap(state), PoolKind::V2) => state.trade(zero_for_one,exact_in,amount).map(|(s,_)|s).ok_or_else(none),
-        (PoolState::EtherVista(state), PoolKind::V2) =>
-            super::super::math::ethervista::quote(state, token_in, zero_for_one, exact_in, amount)
-                .ok_or_else(|| why("EtherVista: объём не покрывает фиксированную плату или не помещается в резервы")) ,
+        (PoolState::ToonSwap(state), PoolKind::V2) => state
+            .trade(zero_for_one, exact_in, amount)
+            .map(|(s, _)| s)
+            .ok_or_else(none),
+        (PoolState::EtherVista(state), PoolKind::V2) => super::super::math::ethervista::quote(
+            state,
+            token_in,
+            zero_for_one,
+            exact_in,
+            amount,
+        )
+        .ok_or_else(|| {
+            why("EtherVista: объём не покрывает фиксированную плату или не помещается в резервы")
+        }),
         (
             PoolState::DeltaSwap {
                 reserve0,
@@ -143,11 +240,28 @@ pub fn swap(
         )
         .ok_or_else(none),
         (PoolState::V2 { reserve0, reserve1 }, PoolKind::Cl)
-            if e.family.variant == super::super::pools::family_variant::Variant::DeliConstant => {
-            let reserves=if zero_for_one {(*reserve0,*reserve1)} else {(*reserve1,*reserve0)};
-            super::super::math::deli::quote(reserves,e.pool.fee_pips.ok_or_else(none)?,exact_in,amount).ok_or_else(none)
+            if e.family.variant == super::super::pools::family_variant::Variant::DeliConstant =>
+        {
+            let reserves = if zero_for_one {
+                (*reserve0, *reserve1)
+            } else {
+                (*reserve1, *reserve0)
+            };
+            super::super::math::deli::quote(
+                reserves,
+                e.pool.fee_pips.ok_or_else(none)?,
+                exact_in,
+                amount,
+            )
+            .ok_or_else(none)
         }
-        (PoolState::V2 { reserve0, reserve1 } | PoolState::Oasis { reserve0, reserve1, .. }, PoolKind::V2) => {
+        (
+            PoolState::V2 { reserve0, reserve1 }
+            | PoolState::Oasis {
+                reserve0, reserve1, ..
+            },
+            PoolKind::V2,
+        ) => {
             let fee = v2::fee_ratio(v2_fee_pct(ctx, e)?)
                 .ok_or_else(|| ctx.not_set("dex.v2_fee_pct", "комиссия пары V2 вне 0–100%"))?;
             let (r_in, r_out) = if zero_for_one {
@@ -201,8 +315,8 @@ pub fn swap(
             PoolKind::Cl,
         ) => {
             let ticks = e.ticks.as_ref().ok_or_else(none)?;
-            let deli=e.family.variant==super::super::pools::family_variant::Variant::DeliCl;
-            let fee = swap_fee(*protocol_fee, if deli {0} else {*lp_fee}, zero_for_one);
+            let deli = e.family.variant == super::super::pools::family_variant::Variant::DeliCl;
+            let fee = swap_fee(*protocol_fee, if deli { 0 } else { *lp_fee }, zero_for_one);
             let s = ClState {
                 sqrt_price: *sqrt_price_x96,
                 tick: *tick,
@@ -212,8 +326,16 @@ pub fn swap(
                 version: Version::V4,
             };
             if deli {
-                let wblt=ctx.dex_addr("dex.deli_fee_currency",e.family.id)?;
-                return super::super::math::deli_cl::quote(&s,zero_for_one,token_in==wblt,*lp_fee,exact_in,amount).ok_or_else(none);
+                let wblt = ctx.dex_addr("dex.deli_fee_currency", e.family.id)?;
+                return super::super::math::deli_cl::quote(
+                    &s,
+                    zero_for_one,
+                    token_in == wblt,
+                    *lp_fee,
+                    exact_in,
+                    amount,
+                )
+                .ok_or_else(none);
             }
             swap_cl::swap(&s, zero_for_one, exact_in, amount).map_err(why)
         }
@@ -371,18 +493,37 @@ pub fn swap(
                 (*reserve1, *reserve0, *decimals1, *decimals0)
             };
             if e.family.variant.solidly_clone() {
-                let quote=|raw| {
-                    let net=solidly_fee::net_in(raw,fee)?;
-                    if *stable { swap_solidly::stable_net(net,[r_in,r_out],[dec_in,dec_out],Some([*decimals0,*decimals1])) }
-                    else {net.checked_mul(r_out)?.checked_div(r_in.checked_add(net)?)}
+                let quote = |raw| {
+                    let net = solidly_fee::net_in(raw, fee)?;
+                    if *stable {
+                        swap_solidly::stable_net(
+                            net,
+                            [r_in, r_out],
+                            [dec_in, dec_out],
+                            Some([*decimals0, *decimals1]),
+                        )
+                    } else {
+                        net.checked_mul(r_out)?.checked_div(r_in.checked_add(net)?)
+                    }
                 };
-                let (paid,out)=if exact_in {(amount,quote(amount).ok_or_else(none)?)} else {
-                    if amount>=r_out{return Err(none());}
-                    let initial=amount.checked_mul(r_in).and_then(|n|n.checked_div(r_out)).unwrap_or(U256::ONE);
-                    let paid=swap_solidly::input_for(initial,amount,quote).ok_or_else(none)?;
-                    (paid,amount)
+                let (paid, out) = if exact_in {
+                    (amount, quote(amount).ok_or_else(none)?)
+                } else {
+                    if amount >= r_out {
+                        return Err(none());
+                    }
+                    let initial = amount
+                        .checked_mul(r_in)
+                        .and_then(|n| n.checked_div(r_out))
+                        .unwrap_or(U256::ONE);
+                    let paid = swap_solidly::input_for(initial, amount, quote).ok_or_else(none)?;
+                    (paid, amount)
                 };
-                return Ok(Swapped{amount_in:paid,amount_out:out,complete:true});
+                return Ok(Swapped {
+                    amount_in: paid,
+                    amount_out: out,
+                    complete: true,
+                });
             }
             if *stable {
                 if !exact_in {
@@ -537,53 +678,129 @@ pub fn swap(
         // PMM от оракула (WooFi, решение 122 F, 3): своей математики нет (развёрнутый код закрыт) — выход по лесенке
         // ответов квотера контракта на блоке (quote/pmm_ladder.rs): точно в точках, между ними — средняя цена линейно,
         // выше последней точки — неисполнимо. Только точный вход.
-        (PoolState::BancorLegacy(s),PoolKind::V2)=>{
-            let points=s.points(token_in).ok_or_else(none)?;
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
-            Ok(Swapped{amount_in,amount_out,complete:true})
+        (PoolState::BancorLegacy(s), PoolKind::V2) => {
+            let points = s.points(token_in).ok_or_else(none)?;
+            let (amount_in, amount_out) =
+                super::pmm_ladder::wallet_amounts(points, exact_in, amount).ok_or_else(none)?;
+            Ok(Swapped {
+                amount_in,
+                amount_out,
+                complete: true,
+            })
         }
-        (PoolState::FluidDexLite(s),PoolKind::V2)=>{
-            let points=s.points(token_in).ok_or_else(none)?;
-            let first=points.first().ok_or_else(none)?;
-            if amount.is_zero() || (exact_in && amount<first.amount_in){return Err(none())}
-            let (amount_in,amount_out)=if !exact_in && amount<=first.amount_out{(first.amount_in,first.amount_out)}else{super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?};
-            Ok(Swapped{amount_in,amount_out,complete:true})
-        }
-        (PoolState::Ambient(s),PoolKind::V2)=>{
-            let side=s.side(token_in).ok_or_else(none)?;
-            let points=s.points(token_in).ok_or_else(none)?;
-            if exact_in && let Some(last)=points.last() && amount>last.amount_in && s.partial_cap[side].is_some_and(|cap|amount<=cap){
-                return Ok(Swapped{amount_in:last.amount_in,amount_out:last.amount_out,complete:false});
+        (PoolState::FluidDexLite(s), PoolKind::V2) => {
+            let points = s.points(token_in).ok_or_else(none)?;
+            let first = points.first().ok_or_else(none)?;
+            if amount.is_zero() || (exact_in && amount < first.amount_in) {
+                return Err(none());
             }
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
-            Ok(Swapped{amount_in,amount_out,complete:true})
+            let (amount_in, amount_out) = if !exact_in && amount <= first.amount_out {
+                (first.amount_in, first.amount_out)
+            } else {
+                super::pmm_ladder::wallet_amounts(points, exact_in, amount).ok_or_else(none)?
+            };
+            Ok(Swapped {
+                amount_in,
+                amount_out,
+                complete: true,
+            })
         }
-        (PoolState::Llamma(s),PoolKind::V2)=>{
-            let side=s.side(token_in).ok_or_else(none)?;
-            let points=&s.levels[side];
-            if exact_in && let Some(last)=points.last() && amount>last.amount_in && s.partial_cap[side].is_some_and(|cap|amount<=cap){
-                return Ok(Swapped{amount_in:last.amount_in,amount_out:last.amount_out,complete:false});
+        (PoolState::Ambient(s), PoolKind::V2) => {
+            let side = s.side(token_in).ok_or_else(none)?;
+            let points = s.points(token_in).ok_or_else(none)?;
+            if exact_in
+                && let Some(last) = points.last()
+                && amount > last.amount_in
+                && s.partial_cap[side].is_some_and(|cap| amount <= cap)
+            {
+                return Ok(Swapped {
+                    amount_in: last.amount_in,
+                    amount_out: last.amount_out,
+                    complete: false,
+                });
             }
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
-            Ok(Swapped{amount_in,amount_out,complete:true})
+            let (amount_in, amount_out) =
+                super::pmm_ladder::wallet_amounts(points, exact_in, amount).ok_or_else(none)?;
+            Ok(Swapped {
+                amount_in,
+                amount_out,
+                complete: true,
+            })
         }
-        (PoolState::YieldBasisPool(s),PoolKind::V2)=>{
-            let points=s.points(token_in).ok_or_else(none)?;
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
-            Ok(Swapped{amount_in,amount_out,complete:true})
+        (PoolState::Llamma(s), PoolKind::V2) => {
+            let side = s.side(token_in).ok_or_else(none)?;
+            let points = &s.levels[side];
+            if exact_in
+                && let Some(last) = points.last()
+                && amount > last.amount_in
+                && s.partial_cap[side].is_some_and(|cap| amount <= cap)
+            {
+                return Ok(Swapped {
+                    amount_in: last.amount_in,
+                    amount_out: last.amount_out,
+                    complete: false,
+                });
+            }
+            let (amount_in, amount_out) =
+                super::pmm_ladder::wallet_amounts(points, exact_in, amount).ok_or_else(none)?;
+            Ok(Swapped {
+                amount_in,
+                amount_out,
+                complete: true,
+            })
+        }
+        (PoolState::YieldBasisPool(s), PoolKind::V2) => {
+            let points = s.points(token_in).ok_or_else(none)?;
+            let (amount_in, amount_out) =
+                super::pmm_ladder::wallet_amounts(points, exact_in, amount).ok_or_else(none)?;
+            Ok(Swapped {
+                amount_in,
+                amount_out,
+                complete: true,
+            })
         }
         (PoolState::OraclePmm(d), PoolKind::OraclePmm) if e.family.variant.aqua() => {
-            let levels=if zero_for_one==d.base_is_token0{&d.ladder_base_in}else{&d.ladder_quote_in};
-            let point=if exact_in{levels.iter().find(|p|p.amount_in==amount)}
-                else{levels.iter().filter(|p|p.amount_out>=amount).min_by_key(|p|p.amount_in)}.ok_or_else(none)?;
-            Ok(Swapped{amount_in:point.amount_in,amount_out:point.amount_out,complete:true})
+            let levels = if zero_for_one == d.base_is_token0 {
+                &d.ladder_base_in
+            } else {
+                &d.ladder_quote_in
+            };
+            let point = if exact_in {
+                levels.iter().find(|p| p.amount_in == amount)
+            } else {
+                levels
+                    .iter()
+                    .filter(|p| p.amount_out >= amount)
+                    .min_by_key(|p| p.amount_in)
+            }
+            .ok_or_else(none)?;
+            Ok(Swapped {
+                amount_in: point.amount_in,
+                amount_out: point.amount_out,
+                complete: true,
+            })
         }
-        (PoolState::OraclePmm(d), kind) if (kind==PoolKind::Cl && e.family.variant.basestonk()) || (kind==PoolKind::OraclePmm && super::uses_wallet_quoter(e.family.variant)) => {
-            let points=if zero_for_one==d.base_is_token0 {&d.ladder_base_in} else {&d.ladder_quote_in};
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
-            Ok(Swapped{amount_in,amount_out,complete:true})
+        (PoolState::OraclePmm(d), kind)
+            if (kind == PoolKind::Cl && e.family.variant.basestonk())
+                || (kind == PoolKind::OraclePmm && super::uses_wallet_quoter(e.family.variant)) =>
+        {
+            let points = if zero_for_one == d.base_is_token0 {
+                &d.ladder_base_in
+            } else {
+                &d.ladder_quote_in
+            };
+            let (amount_in, amount_out) =
+                super::pmm_ladder::wallet_amounts(points, exact_in, amount).ok_or_else(none)?;
+            Ok(Swapped {
+                amount_in,
+                amount_out,
+                complete: true,
+            })
         }
-        (PoolState::OraclePmm(d), kind) if kind==PoolKind::OraclePmm || (kind==PoolKind::Cl && e.family.variant.launch()) => {
+        (PoolState::OraclePmm(d), kind)
+            if kind == PoolKind::OraclePmm
+                || (kind == PoolKind::Cl && e.family.variant.launch()) =>
+        {
             if !exact_in {
                 return Err(why(
                     "PMM от оракула (WooFi / Metric): точный выход по лесенке не поддерживается",
@@ -597,7 +814,12 @@ pub fn swap(
             };
             // Причина из встречного токена (pools/ladder_counter.rs refused: нужна настройка / нет курса) — точнее общей.
             if points.is_empty()
-                && let Some(w) = super::super::pools::ladder_counter::refused(ctx, e.family.id, e.pool.token0, e.pool.token1)
+                && let Some(w) = super::super::pools::ladder_counter::refused(
+                    ctx,
+                    e.family.id,
+                    e.pool.token0,
+                    e.pool.token1,
+                )
             {
                 return Err(why(&format!("лесенки цен пула нет: {w}")));
             }
@@ -861,9 +1083,13 @@ pub fn swap(
                 let r = ekubo_swap::exact_in(&s, is_token1, amount);
                 let r = r.ok_or_else(none)?;
                 let out = match &s.mev {
-                    Some(m) => {
-                        ekubo_mev::out_after(&s, m, (s.tick, r.tick_after), r.amount_out, same_second)
-                    }
+                    Some(m) => ekubo_mev::out_after(
+                        &s,
+                        m,
+                        (s.tick, r.tick_after),
+                        r.amount_out,
+                        same_second,
+                    ),
                     None => r.amount_out,
                 };
                 let one = Swapped {

@@ -82,10 +82,15 @@ async fn coin_waits_only_for_its_own_pools_and_abandoned_come_back() {
     // Застрявшие пулы (ждут незаданную настройку) отличаются от читающихся: монета «застряла», только когда
     // застряли все её ждущие пулы — тогда она не держит сводку первого прохода.
     assert!(!p.loading.stuck_only(&p, eth_addr), "пулы ETH читаются");
-    p.loading.stuck(&p, &eth[0].0.reference, Some("dex.pool_load_retries".into()));
+    p.loading.stuck(
+        &p,
+        &eth[0].0.reference,
+        Some("dex.pool_load_retries".into()),
+    );
     assert_eq!(eth.len() == 1, p.loading.stuck_only(&p, eth_addr));
     for (f, _) in &eth {
-        p.loading.stuck(&p, &f.reference, Some("dex.pool_load_retries".into()));
+        p.loading
+            .stuck(&p, &f.reference, Some("dex.pool_load_retries".into()));
     }
     assert!(p.loading.stuck_only(&p, eth_addr));
     p.loading.stuck(&p, &eth[0].0.reference, None);

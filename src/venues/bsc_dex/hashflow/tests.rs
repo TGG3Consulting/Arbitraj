@@ -1,6 +1,6 @@
 //! Контроль подписанной calldata и оплаченных сумм на четырёх реально проведённых прямых обменах.
-use super::{amount, router, sim, units, wire};
 use super::model::Request;
+use super::{amount, router, sim, units, wire};
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, B256, Bytes, U256};
 use serde::Deserialize;
@@ -38,7 +38,8 @@ fn mined_swaps_match_the_same_router_abi_and_amounts() {
     );
     let reverse: Row = serde_json::from_str(include_str!(
         "../../../../tests/data/hashflow_direct_2026-11-26/ethereum_reverse.json"
-    )).unwrap();
+    ))
+    .unwrap();
     for r in rows.into_iter().chain([reverse]) {
         assert_eq!(r.to, router(r.chain_id).unwrap());
         assert_eq!(r.status, U256::from(1u8));

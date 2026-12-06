@@ -173,8 +173,21 @@ impl Core {
         };
         // Доделка шага 10 (Р13.12, «любая ручная кнопка исполнения»): продажа на DEX при газе выше потолка — сначала
         // вопрос «Продать?» (core/manual_gas.rs); запрос цены не тратится.
-        let action = crate::core::types::ManualAction::QuotedSale { record: key.into(), quote_id: id.into(), away };
-        if let Some(r) = super::manual_gas::probe(self, (to, wallet), current.held_asset(), qty, &current.id, &action).await {
+        let action = crate::core::types::ManualAction::QuotedSale {
+            record: key.into(),
+            quote_id: id.into(),
+            away,
+        };
+        if let Some(r) = super::manual_gas::probe(
+            self,
+            (to, wallet),
+            current.held_asset(),
+            qty,
+            &current.id,
+            &action,
+        )
+        .await
+        {
             return r;
         }
         {

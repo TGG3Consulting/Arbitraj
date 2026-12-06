@@ -133,7 +133,10 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
     // winning swap. Keep sending the swap without a legacy fallback payment.
     // spec-K К-2: адрес чаевых совпадает с другим платящим каналом — без фиксированных чаевых (канал готов).
     let tip = if ch.tips
-        && !matches!(super::tip_guard::state(ctx, ch.id), super::tip_guard::TipState::Blocked(_))
+        && !matches!(
+            super::tip_guard::state(ctx, ch.id),
+            super::tip_guard::TipState::Blocked(_)
+        )
         && !st.has_exact("channel.tip_matrix", &s)
         && st.flag_in("channel.tip_enabled", &s).map_err(nc)?
     {
@@ -157,7 +160,9 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
         submit,
         http_ms,
         tip,
-        bundle_max_txs: (method == SendMethod::Bundle).then(|| st.integer_in("channel.bundle_max_txs", &s).ok()).flatten(),
+        bundle_max_txs: (method == SendMethod::Bundle)
+            .then(|| st.integer_in("channel.bundle_max_txs", &s).ok())
+            .flatten(),
     })
 }
 
@@ -280,6 +285,10 @@ impl Ready {
         if !probe {
             crate::gateway::cycle_guard::before_post()?;
         }
+        // spec-K К-10: ответ канала (принят и отказ) — в сырую запись (raw.*), асинхронно; без URL и ключей.
+        let t0 = std::time::Instant::now();
+        let mut reply: Option<String> = None;
+        let reply_slot = &mut reply;
         let result = async {
             let text = rpc::post_within(
                 ctx,
@@ -291,6 +300,7 @@ impl Ready {
                 started_at,
             )
             .await?;
+            *reply_slot = Some(text.clone());
             match jsonrpc::parse_text(&text, self.ch.title, Op::Send) {
                 Ok(raw) if self.endpoint_config.is_some() => {
                     let hash: alloy_primitives::B256 = jsonrpc::decode(&raw, self.ch.title)?;
@@ -305,13 +315,28 @@ impl Ready {
                 Ok(_) => Ok(()),
                 Err(e) if e.message.to_ascii_lowercase().contains("already known") => Ok(()),
                 // spec-K К-7: тот же бандл уже в канале (48 Club, NodeReal: -38000 «bundle already exist») — принято.
-                Err(e) if e.message.to_ascii_lowercase().contains("bundle already exist") => Ok(()),
+                Err(e)
+                    if e.message
+                        .to_ascii_lowercase()
+                        .contains("bundle already exist") =>
+                {
+                    Ok(())
+                }
                 Err(e) if conditional => Err(sequencer_cond::explain(&text, e)),
                 Err(e) if sync => Err(seq_opts::explain_sync(&text, e)),
                 Err(e) => Err(e),
             }
         }
         .await;
+        if !probe {
+            self.record(
+                ctx,
+                &body,
+                (txs, max_block),
+                (t0.elapsed().as_millis() as u64, reply.as_deref()),
+                &result,
+            );
+        }
         // Аудит settle-node п. 12: сбой отправки подтверждение сети точки не снимает (только ответ другой сети,
         // node/chain_seen.rs; «Проверить подключение» канала — invalidate в probe).
         result
@@ -354,5 +379,47 @@ impl Ready {
             ),
         };
         jsonrpc::request(1, method, &params)
+    }
+}
+
+impl Ready {
+    /// Что делает: spec-K К-10 (Р15.1–2) — ответ канала в сырую запись (storage/raw_log.rs, свой поток; raw.* не заданы —
+    /// не пишется) и короткая запись журнала send.channel_reply: канал, метод, принят/отказ, мс от старта, предел блока,
+    /// хеши транзакций, тело ответа (или текст ошибки). URL, заголовки и подписанные транзакции не пишутся (ключ может
+    /// быть в адресе; хеши публичны). Принимает: окружение, тело запроса, (транзакции, предел блока), (мс, ответ), итог.
+    /// Ошибок нет.
+    fn record(
+        &self,
+        ctx: &Ctx,
+        body: &Value,
+        (txs, max_block): (&[Bytes], u64),
+        (ms, reply): (u64, Option<&str>),
+        result: &GatewayResult<()>,
+    ) {
+        let hashes: Vec<String> = txs
+            .iter()
+            .map(|t| format!("{:#x}", alloy_primitives::keccak256(t)))
+            .collect();
+        let ok = result.is_ok();
+        let line = json!({
+            "channel": self.ch.id, "method": body.get("method"), "accepted": ok, "ms": ms, "max_block": max_block,
+            "hashes": hashes, "reply": reply, "error": result.as_ref().err().map(|e| e.message.clone()),
+        });
+        ctx.raw.write(
+            &ctx.venue().0,
+            &format!("send_{}", self.ch.id),
+            &line.to_string(),
+        );
+        let (c, id) = (ctx.clone(), self.ch.id);
+        let text = format!("{id}: {} за {ms} мс", if ok { "принят" } else { "отказ" });
+        tokio::spawn(async move {
+            c.log(
+                crate::storage::journal::Level::Info,
+                "send.channel_reply",
+                text,
+                None,
+            )
+            .await;
+        });
     }
 }

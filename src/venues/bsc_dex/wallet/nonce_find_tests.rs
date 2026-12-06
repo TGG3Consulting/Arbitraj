@@ -30,7 +30,15 @@ fn run(head: u64, landed: u64) -> (u64, u32) {
 fn finds_recorded_blocks() {
     // (nonce, блок входа) — записи 04.12; голова — блок с самым поздним входом из записи + 3 900 (глубина 5497, spec-Q
     // §2.19 п. 3).
-    let rec = [(7842u64, 137460773u64), (565, 137460861), (7844, 137461422), (7848, 137461459), (568, 137461406), (5493, 137461459), (573, 137461459)];
+    let rec = [
+        (7842u64, 137460773u64),
+        (565, 137460861),
+        (7844, 137461422),
+        (7848, 137461459),
+        (568, 137461406),
+        (5493, 137461459),
+        (573, 137461459),
+    ];
     let head = 137461459 + 3900;
     for (n, landed) in rec {
         let (b, asked) = run(head, landed);
@@ -43,18 +51,39 @@ fn finds_recorded_blocks() {
 
 #[test]
 fn recorded_empty_cancel() {
-    let from: Address = "0x1c8f435a7a86a47490e9c9e15cd1af573985d94d".parse().unwrap();
-    let hash: B256 = "0x857881d937c15a8ef883daea1c5bc60e2b396ce7285aaad21765d8ea5466adab".parse().unwrap();
-    let tx = BlockTx { hash, from, to: Some(from), nonce: U64::from(5473u64), input: Bytes::new() };
+    let from: Address = "0x1c8f435a7a86a47490e9c9e15cd1af573985d94d"
+        .parse()
+        .unwrap();
+    let hash: B256 = "0x857881d937c15a8ef883daea1c5bc60e2b396ce7285aaad21765d8ea5466adab"
+        .parse()
+        .unwrap();
+    let tx = BlockTx {
+        hash,
+        from,
+        to: Some(from),
+        nonce: U64::from(5473u64),
+        input: Bytes::new(),
+    };
     assert_eq!(kind(&tx), Kind::EmptyCancel);
-    let other = BlockTx { to: Some(Address::ZERO), ..tx };
+    let other = BlockTx {
+        to: Some(Address::ZERO),
+        ..tx
+    };
     assert!(matches!(kind(&other), Kind::Other(..)));
 }
 
 #[test]
 fn pick_from_block_body() {
-    let me: Address = "0xa9c3cacff416e644dec51986dfd0e17cc2132817".parse().unwrap();
-    let tx = |from: Address, nonce: u64| BlockTx { hash: B256::ZERO, from, to: Some(me), nonce: U64::from(nonce), input: Bytes::new() };
+    let me: Address = "0xa9c3cacff416e644dec51986dfd0e17cc2132817"
+        .parse()
+        .unwrap();
+    let tx = |from: Address, nonce: u64| BlockTx {
+        hash: B256::ZERO,
+        from,
+        to: Some(me),
+        nonce: U64::from(nonce),
+        input: Bytes::new(),
+    };
     let body = vec![tx(Address::ZERO, 0x46), tx(me, 0x45), tx(me, 0x46)];
     let got = pick(body.clone(), me, 0x46).unwrap();
     assert_eq!((got.from, got.nonce.to::<u64>()), (me, 0x46));

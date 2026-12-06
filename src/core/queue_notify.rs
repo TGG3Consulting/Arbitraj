@@ -66,7 +66,13 @@ pub async fn wallet_queue(
     // Решение 497 (spec-T А.1): алерт застревания — по stall / resolved события (notify/queue_alert.rs).
     if q.stall.is_some() || q.resolved.is_some() || matches!(q.state, S::Free) {
         let name = q.account.as_ref().map(|a| {
-            core.inner.deps.settings.accounts().wallet(&a.0).map(|w| w.name).unwrap_or_else(|| a.0.clone())
+            core.inner
+                .deps
+                .settings
+                .accounts()
+                .wallet(&a.0)
+                .map(|w| w.name)
+                .unwrap_or_else(|| a.0.clone())
         });
         let ticker = super::gas_ticker::for_venue(core, &q.venue).unwrap_or_default();
         let name = name.unwrap_or_else(|| venue.clone());
@@ -79,14 +85,18 @@ pub async fn wallet_queue(
     let (code, text) = match &q.state {
         S::Halted { reason, .. } if !was_halted => (
             "send.queue_halted",
-            format!("🔴 Кошелёк DEX остановлен до проверки\n🔴 {who}: отправки остановлены до ручной проверки — {reason}"),
+            format!(
+                "🔴 Кошелёк DEX остановлен до проверки\n🔴 {who}: отправки остановлены до ручной проверки — {reason}"
+            ),
         ),
         // Решение 408 (9б): снята адаптером по квитанции — его пометка («снята автоматически: транзакция … вошла в блок»).
         S::Free if was_halted => (
             "send.queue_released",
             match &q.note {
                 Some(n) => format!("🟢 Кошелёк DEX снова работает\n🟢 {who}: {n}"),
-                None => format!("🟢 Кошелёк DEX снова работает\n🟢 {who}: очередь кошелька снята после ручной проверки"),
+                None => format!(
+                    "🟢 Кошелёк DEX снова работает\n🟢 {who}: очередь кошелька снята после ручной проверки"
+                ),
             },
         ),
         _ => return,

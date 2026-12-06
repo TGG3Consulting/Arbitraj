@@ -211,14 +211,16 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
     // Решение 177: ручная команда — не «ошибка площадки подряд» (risk_count.rs); итог — manual_outcome.rs.
     // Решение 235: кнопка — без порогов убытка на всём пути (manual_sell.rs); «Продать и перегнать» — manual_relay.rs.
     // Решение 497 (M1): подтверждение газа выше потолка (если дано) — в задачу продажи (exit_scope::carry).
-    tokio::spawn(crate::gateway::exit_scope::carry(super::risk_count::manual(async move {
-        if ret {
-            super::manual_relay::run(&c, deal).await;
-        } else {
-            super::sell::market(&c, deal, super::sell::BUTTON).await;
-        }
-        super::coin_ride::free_active(&c, &key);
-    })));
+    tokio::spawn(crate::gateway::exit_scope::carry(
+        super::risk_count::manual(async move {
+            if ret {
+                super::manual_relay::run(&c, deal).await;
+            } else {
+                super::sell::market(&c, deal, super::sell::BUTTON).await;
+            }
+            super::coin_ride::free_active(&c, &key);
+        }),
+    ));
     Ok(text)
 }
 
@@ -232,9 +234,10 @@ pub async fn sold_manually(
     usdt: &str,
     who: &str,
 ) -> Result<String, String> {
-    if lk(&core.inner.alerts).values().any(|(alert, _)| {
-        alert.deal_id == deal_id && alert.balance_recovery.is_some()
-    }) {
+    if lk(&core.inner.alerts)
+        .values()
+        .any(|(alert, _)| alert.deal_id == deal_id && alert.balance_recovery.is_some())
+    {
         return Err("Сначала подтвердите баланс кнопкой проверки".into());
     }
     let got = Decimal::from_str(usdt.trim().replace(',', ".").as_str())

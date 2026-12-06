@@ -47,9 +47,11 @@ fn coverage_preserves_each_catalog_row_and_distinguishes_missing_from_zero_volum
                 provider += usize::from(class.starts_with("спот через провайдера"));
                 if let Some(suffix) = class.strip_prefix("спот · профиль `") {
                     let profile = suffix.split_once('`').unwrap().0;
-                    assert!(profiles
-                        .iter()
-                        .any(|p| p["network"] == key && p["id"] == profile));
+                    assert!(
+                        profiles
+                            .iter()
+                            .any(|p| p["network"] == key && p["id"] == profile)
+                    );
                     with_profile += 1;
                 } else if key == "base" && id == "1700" {
                     // Остановка работ по Wombat не отменяет прежнюю запись этой сети.
@@ -80,7 +82,11 @@ fn coverage_preserves_each_catalog_row_and_distinguishes_missing_from_zero_volum
                     | ("ethereum", "4703" | "1700")
             ) {
                 assert_eq!(decision, "спот · оборот < 5 000 USD, отложено");
-                assert!(volumes[id].as_f64().is_some_and(|v| (0.0..5000.0).contains(&v)));
+                assert!(
+                    volumes[id]
+                        .as_f64()
+                        .is_some_and(|v| (0.0..5000.0).contains(&v))
+                );
             }
             if decision.starts_with("нет спота") {
                 nonspot += 1;
@@ -126,8 +132,12 @@ fn source_class(decision: &str) -> String {
     if let Some(rest) = decision.strip_prefix("оборот < 5 000 USD, отложено · ") {
         return rest.to_string();
     }
-    if let Some(rest) = decision.strip_prefix("данных об обороте за сутки нет — отложено · ") {
-        return rest.split_once(") · ").map_or(rest, |(_, class)| class).to_string();
+    if let Some(rest) = decision.strip_prefix("данных об обороте за сутки нет — отложено · ")
+    {
+        return rest
+            .split_once(") · ")
+            .map_or(rest, |(_, class)| class)
+            .to_string();
     }
     decision.to_string()
 }
@@ -146,9 +156,11 @@ fn catalog_factory_sample_counts_only_confirmed_pairs_and_matching_profile_domai
         ("ethereum", "cypher-v2-ethereum"),
         ("ethereum", "cypher-v4-ethereum"),
     ] {
-        assert!(profiles
-            .iter()
-            .any(|p| p["network"] == network && p["id"] == id));
+        assert!(
+            profiles
+                .iter()
+                .any(|p| p["network"] == network && p["id"] == id)
+        );
     }
     for (net, count, matched_count) in [("base", 64, 64), ("ethereum", 28, 27)] {
         let mut total = 0;

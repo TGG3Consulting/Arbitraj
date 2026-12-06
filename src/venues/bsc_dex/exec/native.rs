@@ -64,8 +64,8 @@ pub fn wrapped(ctx: &Ctx) -> Option<(String, Address)> {
 
 /// Настроенный тикер денежной стороны. Даже при неполной настройке обёртки выплате
 /// потребуется доказательство перевода нативной валюты.
-pub fn cash_ticker(ctx:&Ctx,ticker:&str)->bool{
-    !ticker.trim().is_empty() && ctx.text("dex.native_ticker").is_ok_and(|t|t==ticker)
+pub fn cash_ticker(ctx: &Ctx, ticker: &str) -> bool {
+    !ticker.trim().is_empty() && ctx.text("dex.native_ticker").is_ok_and(|t| t == ticker)
 }
 /// Настроенная нативная денежная сторона должна совпасть по тикеру и контракту обёртки.
 pub fn cash(ctx: &Ctx, ticker: &str, token: Address) -> bool {

@@ -157,8 +157,7 @@ pub(super) async fn preview(ctx: &Ctx, r: Request) -> GatewayResult<Preview> {
             && rev == ctx.settings.generation()
     };
     if !current()
-        || offer.expires()
-            < super::check::simulate::Base::next_of(ctx, head.timestamp.to())?
+        || offer.expires() < super::check::simulate::Base::next_of(ctx, head.timestamp.to())?
         || !offer.valid(&q, checked.1)
     {
         return Err(bad(

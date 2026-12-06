@@ -268,15 +268,15 @@ pub(in crate::venues::bsc_dex) fn selected(leg: &crate::core::types::RouteLeg) -
     if let [h] = leg.hops.as_slice()
         && let Some(
             crate::core::types::RouterFeeMode::ProtectedWallet { target }
-            | crate::core::types::RouterFeeMode::NativeWallet {target, ..}
-            | crate::core::types::RouterFeeMode::BancorLegacy {target, ..}
-            | crate::core::types::RouterFeeMode::Mooniswap {target, ..}
-            | crate::core::types::RouterFeeMode::DefiPlaza {target, ..}
-            | crate::core::types::RouterFeeMode::YieldBasis {target, ..}
-            | crate::core::types::RouterFeeMode::BalancerV1 {target, ..}
-            | crate::core::types::RouterFeeMode::BancorV3 {target, ..}
-            | crate::core::types::RouterFeeMode::UniswapV1 {target, ..}
-            | crate::core::types::RouterFeeMode::FluxEth {target, ..}
+            | crate::core::types::RouterFeeMode::NativeWallet { target, .. }
+            | crate::core::types::RouterFeeMode::BancorLegacy { target, .. }
+            | crate::core::types::RouterFeeMode::Mooniswap { target, .. }
+            | crate::core::types::RouterFeeMode::DefiPlaza { target, .. }
+            | crate::core::types::RouterFeeMode::YieldBasis { target, .. }
+            | crate::core::types::RouterFeeMode::BalancerV1 { target, .. }
+            | crate::core::types::RouterFeeMode::BancorV3 { target, .. }
+            | crate::core::types::RouterFeeMode::UniswapV1 { target, .. }
+            | crate::core::types::RouterFeeMode::FluxEth { target, .. }
             | crate::core::types::RouterFeeMode::CarbonWallet {
                 module: Some(target),
                 ..

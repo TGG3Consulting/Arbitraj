@@ -11,10 +11,7 @@ use super::{
 };
 use crate::{
     gateway::errors::GatewayResult,
-    venues::bsc_dex::{
-        ctx::Ctx, quote::v2_wallet_sim::Order,
-        send::track::Receipt,
-    },
+    venues::bsc_dex::{ctx::Ctx, quote::v2_wallet_sim::Order, send::track::Receipt},
 };
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, B256, Bytes, U256};
@@ -152,7 +149,12 @@ impl Proof {
             return Ok(());
         }
         for (code, role) in [
-            (self.terms.venue_code.filter(|_| self.terms.router != self.terms.venue), self.terms.venue),
+            (
+                self.terms
+                    .venue_code
+                    .filter(|_| self.terms.router != self.terms.venue),
+                self.terms.venue,
+            ),
             (self.terms.vault_code, self.terms.vault),
         ] {
             if let Some(c) = code {
@@ -161,7 +163,6 @@ impl Proof {
         }
         Ok(())
     }
-
 }
 
 #[cfg(test)]

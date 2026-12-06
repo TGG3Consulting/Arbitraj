@@ -45,51 +45,137 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
     let mut out = Vec::new();
     for c in cands {
         if c.family.variant.flux_native() {
-            out.push(Box::pin(super::flux_native::verify(ctx,c)).await);
+            out.push(Box::pin(super::flux_native::verify(ctx, c)).await);
             continue;
         }
-        if c.family.variant.launch(){
-            out.push(match Box::pin(super::launch_market::verify(ctx,c)).await{
-                Ok(f)=>Verdict::Taken(Box::new(f)),
-                Err(e) if e.code==crate::gateway::errors::ErrorCode::QuoteMismatch=>Verdict::Rejected(e.message),
-                Err(e)=>Verdict::Failed(e.message),
-            });continue;
-        }
-        if c.family.variant==super::family_variant::Variant::DeliConstant {
-            out.push(match Box::pin(super::deli::verify(ctx,c)).await {
-                Ok(found)=>Verdict::Taken(Box::new(found)),
-                Err(e) if e.code==crate::gateway::errors::ErrorCode::QuoteMismatch=>Verdict::Rejected(e.message),
-                Err(e)=>Verdict::Failed(e.message),
+        if c.family.variant.launch() {
+            out.push(match Box::pin(super::launch_market::verify(ctx, c)).await {
+                Ok(f) => Verdict::Taken(Box::new(f)),
+                Err(e) if e.code == crate::gateway::errors::ErrorCode::QuoteMismatch => {
+                    Verdict::Rejected(e.message)
+                }
+                Err(e) => Verdict::Failed(e.message),
             });
             continue;
         }
-        if c.family.variant.euler(){out.push(Box::pin(super::euler_swap::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::Stabull {out.push(Box::pin(super::stabull::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::MaverickOne {out.push(Box::pin(super::maverick_one::verify(ctx,c)).await);continue;}
-        if c.family.variant.umbrae() {out.push(Box::pin(super::umbrae::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::Bundles {out.push(Box::pin(super::bundles::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::Antfarm {out.push(Box::pin(super::antfarm::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::Surge {out.push(Box::pin(super::surge::verify(ctx,c)).await);continue;}
-        if c.family.variant.prop_venue() {out.push(Box::pin(super::prop_venue::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::IntegralSize {out.push(Box::pin(super::integral_size::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::Pendle {out.push(Box::pin(super::pendle::verify(ctx,c)).await);continue;}
-        if c.family.variant.defiplaza(){out.push(Box::pin(super::defiplaza::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::Dagrow {out.push(Box::pin(super::dagrow::verify(ctx,c)).await);continue;}
-        if c.family.variant.ammalgam() {out.push(Box::pin(super::ammalgam::verify(ctx,c)).await);continue;}
-        if c.family.variant.aqua() {out.push(Box::pin(super::aqua_directory::verify(ctx,c)).await);continue;}
-        if c.family.variant.mooniswap() {out.push(Box::pin(super::mooniswap::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::Brokerbot {out.push(Box::pin(super::brokerbot_directory::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::Temple {out.push(Box::pin(super::temple_directory::verify(ctx,c)).await);continue;}
-        if c.family.variant.fluid_lite(){out.push(Box::pin(super::fluid_lite_directory::verify(ctx,c)).await);continue;}
-        if c.family.variant.ambient(){out.push(Box::pin(super::ambient_directory::verify(ctx,c)).await);continue;}
-        if c.family.variant.llamma(){out.push(Box::pin(super::llamma_directory::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::YieldBasis {out.push(Box::pin(super::yield_basis_directory::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::BalancerV1 {out.push(Box::pin(super::balancer_v1_directory::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::BancorLegacy {out.push(Box::pin(super::bancor_legacy_directory::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::BancorV3 {out.push(Box::pin(super::bancor_directory::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::UniswapV1 {out.push(Box::pin(super::uniswap_v1::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::RubiconClassic {out.push(Box::pin(super::rubicon::verify(ctx,c)).await);continue;}
-        if c.family.variant==super::family_variant::Variant::Carbon {out.push(Box::pin(super::carbon_directory::verify(ctx,c)).await);continue;}
+        if c.family.variant == super::family_variant::Variant::DeliConstant {
+            out.push(match Box::pin(super::deli::verify(ctx, c)).await {
+                Ok(found) => Verdict::Taken(Box::new(found)),
+                Err(e) if e.code == crate::gateway::errors::ErrorCode::QuoteMismatch => {
+                    Verdict::Rejected(e.message)
+                }
+                Err(e) => Verdict::Failed(e.message),
+            });
+            continue;
+        }
+        if c.family.variant.euler() {
+            out.push(Box::pin(super::euler_swap::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::Stabull {
+            out.push(Box::pin(super::stabull::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::MaverickOne {
+            out.push(Box::pin(super::maverick_one::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant.umbrae() {
+            out.push(Box::pin(super::umbrae::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::Bundles {
+            out.push(Box::pin(super::bundles::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::Antfarm {
+            out.push(Box::pin(super::antfarm::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::Surge {
+            out.push(Box::pin(super::surge::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant.prop_venue() {
+            out.push(Box::pin(super::prop_venue::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::IntegralSize {
+            out.push(Box::pin(super::integral_size::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::Pendle {
+            out.push(Box::pin(super::pendle::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant.defiplaza() {
+            out.push(Box::pin(super::defiplaza::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::Dagrow {
+            out.push(Box::pin(super::dagrow::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant.ammalgam() {
+            out.push(Box::pin(super::ammalgam::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant.aqua() {
+            out.push(Box::pin(super::aqua_directory::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant.mooniswap() {
+            out.push(Box::pin(super::mooniswap::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::Brokerbot {
+            out.push(Box::pin(super::brokerbot_directory::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::Temple {
+            out.push(Box::pin(super::temple_directory::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant.fluid_lite() {
+            out.push(Box::pin(super::fluid_lite_directory::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant.ambient() {
+            out.push(Box::pin(super::ambient_directory::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant.llamma() {
+            out.push(Box::pin(super::llamma_directory::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::YieldBasis {
+            out.push(Box::pin(super::yield_basis_directory::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::BalancerV1 {
+            out.push(Box::pin(super::balancer_v1_directory::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::BancorLegacy {
+            out.push(Box::pin(super::bancor_legacy_directory::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::BancorV3 {
+            out.push(Box::pin(super::bancor_directory::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::UniswapV1 {
+            out.push(Box::pin(super::uniswap_v1::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::RubiconClassic {
+            out.push(Box::pin(super::rubicon::verify(ctx, c)).await);
+            continue;
+        }
+        if c.family.variant == super::family_variant::Variant::Carbon {
+            out.push(Box::pin(super::carbon_directory::verify(ctx, c)).await);
+            continue;
+        }
         out.push(match one(ctx, c, size).await {
             Ok(Ok(f)) => Verdict::Taken(Box::new(f)),
             Ok(Err(why)) => Verdict::Rejected(why),
@@ -106,30 +192,58 @@ async fn one(ctx: &Ctx, c: &Candidate, size: usize) -> Result<Result<Found, Stri
         Err(_) => return Ok(Err(format!("«{}» — не адрес контракта пула", c.pool))),
     };
     if c.family.variant == super::family_variant::Variant::MintClub {
-        let at=super::nami::block(ctx,"latest").await.map_err(|e|e.message)?;
-        return match Box::pin(super::mint_club::market(ctx,c.family,pool,super::discover::sorted(c.coin,c.quote),&at)).await {
-            Ok(_) => Ok(Ok(super::verify_woo::found(c,PoolRef::Contract(pool)))),
-            Err(e) if e.code==crate::gateway::errors::ErrorCode::NotApplicable => Ok(Err(e.message)),
-            Err(e)=>Err(e.message),
+        let at = super::nami::block(ctx, "latest")
+            .await
+            .map_err(|e| e.message)?;
+        return match Box::pin(super::mint_club::market(
+            ctx,
+            c.family,
+            pool,
+            super::discover::sorted(c.coin, c.quote),
+            &at,
+        ))
+        .await
+        {
+            Ok(_) => Ok(Ok(super::verify_woo::found(c, PoolRef::Contract(pool)))),
+            Err(e) if e.code == crate::gateway::errors::ErrorCode::NotApplicable => {
+                Ok(Err(e.message))
+            }
+            Err(e) => Err(e.message),
         };
     }
     if c.family.variant == super::family_variant::Variant::Virtuals {
-        let at=super::nami::block(ctx,"latest").await.map_err(|e|e.message)?;
-        return match super::virtuals::market(ctx,c.family,pool,super::discover::sorted(c.coin,c.quote),&at).await {
-            Ok(_) => Ok(Ok(super::verify_woo::found(c,PoolRef::Contract(pool)))),
-            Err(e) if e.code==crate::gateway::errors::ErrorCode::NotApplicable => Ok(Err(e.message)),
-            Err(e)=>Err(e.message),
+        let at = super::nami::block(ctx, "latest")
+            .await
+            .map_err(|e| e.message)?;
+        return match super::virtuals::market(
+            ctx,
+            c.family,
+            pool,
+            super::discover::sorted(c.coin, c.quote),
+            &at,
+        )
+        .await
+        {
+            Ok(_) => Ok(Ok(super::verify_woo::found(c, PoolRef::Contract(pool)))),
+            Err(e) if e.code == crate::gateway::errors::ErrorCode::NotApplicable => {
+                Ok(Err(e.message))
+            }
+            Err(e) => Err(e.message),
         };
     }
     if c.family.variant == super::family_variant::Variant::Gemswap {
-        return match Box::pin(super::concave::verify(ctx,c,pool)).await {
+        return match Box::pin(super::concave::verify(ctx, c, pool)).await {
             Ok(found) => Ok(Ok(found)),
-            Err(e) if e.code==crate::gateway::errors::ErrorCode::NotApplicable => Ok(Err(e.message)),
+            Err(e) if e.code == crate::gateway::errors::ErrorCode::NotApplicable => {
+                Ok(Err(e.message))
+            }
             Err(e) => Err(e.message),
         };
     }
     if c.family.variant == super::family_variant::Variant::BunnySwap {
-        return Ok(super::bunnyswap::verify(ctx,c,pool).await.map_err(|e|e.message));
+        return Ok(super::bunnyswap::verify(ctx, c, pool)
+            .await
+            .map_err(|e| e.message));
     }
     if c.family.proto == Proto::BaiBai {
         return Ok(super::baibai::verify(ctx, c, pool)

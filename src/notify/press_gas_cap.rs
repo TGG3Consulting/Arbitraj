@@ -26,12 +26,27 @@ impl Ctx<'_> {
             return self.answer(&q.id, Some(BAD)).await;
         };
         let (deal, nonce) = (deal.to_string(), Some(nonce));
-        let action = if yn == "y" { ManualAction::GasConfirm { deal, nonce } } else { ManualAction::GasConfirmNo { deal, nonce } };
+        let action = if yn == "y" {
+            ManualAction::GasConfirm { deal, nonce }
+        } else {
+            ManualAction::GasConfirmNo { deal, nonce }
+        };
         self.answer(&q.id, Some("Выполняю…")).await;
         let p = pending(action, None, String::new());
-        let (text, _) = run_pending_full(self.core, self.journal, self.state, &p, &q.from, msg.chat.id).await;
+        let (text, _) = run_pending_full(
+            self.core,
+            self.journal,
+            self.state,
+            &p,
+            &q.from,
+            msg.chat.id,
+        )
+        .await;
         let base = msg.text.clone().unwrap_or_default();
         let chat = msg.chat.id.to_string();
-        let _ = self.tg.edit_text_markup(&chat, msg.message_id, &format!("{base}\n\n{text}"), None).await;
+        let _ = self
+            .tg
+            .edit_text_markup(&chat, msg.message_id, &format!("{base}\n\n{text}"), None)
+            .await;
     }
 }

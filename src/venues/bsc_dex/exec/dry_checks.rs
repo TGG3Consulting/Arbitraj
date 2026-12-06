@@ -40,7 +40,9 @@ pub async fn direct(
     let mut all = Vec::new();
     for (p, _) in paths.iter_mut() {
         // These single-market wallet plans repeat the signed call at the chosen block and test a stricter minimum.
-        let pick = |h: &Hop| !super::carbon_direct::enabled(&h.entry) && !super::antfarm_wallet::enabled(&h.entry);
+        let pick = |h: &Hop| {
+            !super::carbon_direct::enabled(&h.entry) && !super::antfarm_wallet::enabled(&h.entry)
+        };
         let got = match at {
             Some(b) => quoter_refetch_check::check_on(ctx, p, (exit, pick), b).await?,
             None => exit_quote::check(ctx, p, exit, pick).await?,

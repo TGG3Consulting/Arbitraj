@@ -129,12 +129,15 @@ async fn both_builders_recover_the_complete_wallet_payout_from_the_original_slot
                 proof.amount = -I256::ONE;
                 proof.limit = spent;
                 assert_eq!(fill(&proof, &r, router), Some((spent, received)));
-                if output == alloy_primitives::address!("c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2") {
+                if output == alloy_primitives::address!("c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2")
+                {
                     super::prop_fact_tests::checked_buy(&proof, &r, router, spent, received);
                 }
                 if builder == "Titan"
-                    && input == alloy_primitives::address!("a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48")
-                    && output == alloy_primitives::address!("dac17f958d2ee523a2206206994597c13d831ec7")
+                    && input
+                        == alloy_primitives::address!("a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48")
+                    && output
+                        == alloy_primitives::address!("dac17f958d2ee523a2206206994597c13d831ec7")
                 {
                     super::prop_fact_tests::through_core(&proof, &r, router, &row["logs"][0]).await;
                 }

@@ -21,7 +21,11 @@ async fn registered<E>(
     Ok(active == expected || previous.await? == expected)
 }
 
-pub(in crate::venues::bsc_dex) async fn verify(ctx: &Ctx, settler: Address, at: &Value) -> GatewayResult<()> {
+pub(in crate::venues::bsc_dex) async fn verify(
+    ctx: &Ctx,
+    settler: Address,
+    at: &Value,
+) -> GatewayResult<()> {
     let fail = || super::bad(ctx, "Реестр 0x не подтвердил действующий Settler");
     let data = ctx.text("zeroex.settler_registry")?;
     let fields = data.split_whitespace().collect::<Vec<_>>();
@@ -105,7 +109,10 @@ mod tests {
             assert_eq!(reads.get(), 0);
             if previous.is_err() {
                 let foreign: Address = raw["registry"].as_str().unwrap().parse().unwrap();
-                assert_eq!(registered(foreign, async { Ok(owner) }, prev()).await, Err(()));
+                assert_eq!(
+                    registered(foreign, async { Ok(owner) }, prev()).await,
+                    Err(())
+                );
                 assert_eq!(reads.get(), 1);
             }
             if let Ok(old) = previous {

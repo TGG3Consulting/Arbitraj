@@ -90,11 +90,23 @@ const SHA_V1: &str = include_str!(concat!(
     "/contracts/out/v1/ArbExecutor.sha256"
 ));
 
-const SHA_V6: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/out/v6/ArbExecutor.sha256"));
-const RUNTIME_V6: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/out/v6/ArbExecutor.bin-runtime"));
-const ENGINE_V6: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/out/v6/ArbExecutorV6Engine.bin-runtime"));
+const SHA_V6: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/contracts/out/v6/ArbExecutor.sha256"
+));
+const RUNTIME_V6: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/contracts/out/v6/ArbExecutor.bin-runtime"
+));
+const ENGINE_V6: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/contracts/out/v6/ArbExecutorV6Engine.bin-runtime"
+));
 
-const BIN_V6: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/contracts/out/v6/ArbExecutor.bin"));
+const BIN_V6: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/contracts/out/v6/ArbExecutor.bin"
+));
 
 pub fn deploy_version(ctx: &super::super::super::ctx::Ctx) -> Result<Version, String> {
     use crate::gateway::errors::ErrorCode;
@@ -108,11 +120,17 @@ pub fn deploy_version(ctx: &super::super::super::ctx::Ctx) -> Result<Version, St
 }
 
 pub fn deploy_sha256(v: Version) -> String {
-    if v == Version::V6 { hex::encode(Sha256::digest(BIN_V6.as_bytes())) } else { creation_sha256() }
+    if v == Version::V6 {
+        hex::encode(Sha256::digest(BIN_V6.as_bytes()))
+    } else {
+        creation_sha256()
+    }
 }
 
 pub fn creation_for(v: Version, wnative: alloy_primitives::Address) -> Result<Bytes, String> {
-    if v != Version::V6 { return creation_with(wnative); }
+    if v != Version::V6 {
+        return creation_with(wnative);
+    }
     let mut bytes = checked_in(SHA_V6, "v6/ArbExecutor.bin", "ArbExecutor.bin", BIN_V6)?.to_vec();
     bytes.extend_from_slice(wnative.into_word().as_slice());
     Ok(bytes.into())
@@ -120,7 +138,12 @@ pub fn creation_for(v: Version, wnative: alloy_primitives::Address) -> Result<By
 
 /// V6 shells delegate all pool calls to a fixed engine. Attest this bytecode separately.
 pub fn engine_v6() -> Result<Bytes, String> {
-    checked_in(SHA_V6, "v6/ArbExecutorV6Engine.bin-runtime", "ArbExecutorV6Engine.bin-runtime", ENGINE_V6)
+    checked_in(
+        SHA_V6,
+        "v6/ArbExecutorV6Engine.bin-runtime",
+        "ArbExecutorV6Engine.bin-runtime",
+        ENGINE_V6,
+    )
 }
 
 pub fn engine_sha256_v6() -> Option<&'static str> {
@@ -128,7 +151,12 @@ pub fn engine_sha256_v6() -> Option<&'static str> {
 }
 
 fn runtime_v6() -> Result<Bytes, String> {
-    checked_in(SHA_V6, "v6/ArbExecutor.bin-runtime", "ArbExecutor.bin-runtime", RUNTIME_V6)
+    checked_in(
+        SHA_V6,
+        "v6/ArbExecutor.bin-runtime",
+        "ArbExecutor.bin-runtime",
+        RUNTIME_V6,
+    )
 }
 
 /// Версия исполнителя по коду в сети (решение 272). Hash — ключ памяти pools/exec_callback.rs (версия, сигнатура).
@@ -207,7 +235,9 @@ pub fn version_of(have: &Bytes) -> Result<Option<Version>, String> {
     if *have == runtime()? {
         return Ok(Some(Version::V5));
     }
-    if *have == runtime_v6()? { return Ok(Some(Version::V6)); }
+    if *have == runtime_v6()? {
+        return Ok(Some(Version::V6));
+    }
     Ok(None)
 }
 

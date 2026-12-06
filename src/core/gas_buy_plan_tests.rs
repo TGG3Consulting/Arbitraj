@@ -16,15 +16,24 @@ fn d(s: &str) -> Decimal {
 }
 
 fn asks() -> Vec<PriceLevel> {
-    vec![PriceLevel { price: d("598.53"), qty: d("0.212") }]
+    vec![PriceLevel {
+        price: d("598.53"),
+        qty: d("0.212"),
+    }]
 }
 
 #[test]
 fn size_by_budget_and_depth() {
     // 5 USDT / 598.53 = 0.00835… → вниз до шага 0.001.
-    assert_eq!(size(&asks(), d("5"), d("0.001")), Some((d("0.008"), d("598.53"))));
+    assert_eq!(
+        size(&asks(), d("5"), d("0.001")),
+        Some((d("0.008"), d("598.53")))
+    );
     // 200 USDT больше глубины уровня — только 0.212.
-    assert_eq!(size(&asks(), d("200"), d("0.001")), Some((d("0.212"), d("598.53"))));
+    assert_eq!(
+        size(&asks(), d("200"), d("0.001")),
+        Some((d("0.212"), d("598.53")))
+    );
     // Меньше шага — нечего купить.
     assert_eq!(size(&asks(), d("0.5"), d("0.001")), None);
 }
@@ -32,7 +41,13 @@ fn size_by_budget_and_depth() {
 #[test]
 fn arrival_vs_withdraw_min() {
     // 0.008 BNB − 0.0005 комиссии = 0.0075 ≥ минимума 0.005.
-    assert_eq!(arrival(d("0.008"), d("0.0005"), d("0.005")), Ok(d("0.0075")));
+    assert_eq!(
+        arrival(d("0.008"), d("0.0005"), d("0.005")),
+        Ok(d("0.0075"))
+    );
     // 0.004 < минимума 0.005 — отказ, придёт 0.0035.
-    assert_eq!(arrival(d("0.004"), d("0.0005"), d("0.005")), Err(d("0.0035")));
+    assert_eq!(
+        arrival(d("0.004"), d("0.0005"), d("0.005")),
+        Err(d("0.0035"))
+    );
 }

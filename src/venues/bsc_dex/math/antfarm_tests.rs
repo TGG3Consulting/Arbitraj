@@ -13,7 +13,7 @@ fn from_row(d: &Value, row: &Value) -> Market {
     let tokens = [addr(&row["tokens"][0]), addr(&row["tokens"][1])];
     let oracle = &d["oracles"][row["oracle"].as_str().unwrap()];
     Market {
-        pool:addr(&row["pair"]),
+        pool: addr(&row["pair"]),
         tokens,
         atf: addr(&d["fee_token"]),
         tier: row["fee"].as_u64().unwrap() as u16,

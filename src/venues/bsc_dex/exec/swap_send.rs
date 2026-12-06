@@ -56,7 +56,15 @@ pub async fn send_approvals(
         let d = super::settlement_approve::approval(
             &env.ctx,
             (*to, &data[..]),
-            super::op_label::approving(txs::send(env, slot, *to, data.clone(), U256::ZERO, false, None)),
+            super::op_label::approving(txs::send(
+                env,
+                slot,
+                *to,
+                data.clone(),
+                U256::ZERO,
+                false,
+                None,
+            )),
         )
         .await
         .map_err(super::swap_ctx::approve)
@@ -208,23 +216,33 @@ impl RouterAdmission {
         if parse.wallet.is_none() || request.deal_id.is_empty() {
             return None;
         }
-        Some((self.ready_budget()?, plan.tip_output_floor(base, plan.min_total())?))
+        Some((
+            self.ready_budget()?,
+            plan.tip_output_floor(base, plan.min_total())?,
+        ))
     }
 
     fn ready_budget(mut self) -> Option<ProfitBudget> {
         if let Some(quote) = &mut self.reduced_buy {
             let (net, deadline) = quote.try_recv().ok()??;
             self.budget.expires = self.budget.expires.min(deadline);
-            if std::time::Instant::now() >= self.budget.expires { return None; }
+            if std::time::Instant::now() >= self.budget.expires {
+                return None;
+            }
             self.budget.profit_usdt = self.budget.profit_usdt.min(net);
         }
         (self.budget.profit_usdt > self.budget.min_usdt).then_some(self.budget)
     }
 }
 
-pub(super) fn wallet_input<'a>(steps: impl Iterator<Item = &'a super::chain::Step>) -> Option<U256> {
-    steps.filter(|step| step.from_wallet)
-        .try_fold(U256::ZERO, |sum, step| sum.checked_add(step.order.amount_in))
+pub(super) fn wallet_input<'a>(
+    steps: impl Iterator<Item = &'a super::chain::Step>,
+) -> Option<U256> {
+    steps
+        .filter(|step| step.from_wallet)
+        .try_fold(U256::ZERO, |sum, step| {
+            sum.checked_add(step.order.amount_in)
+        })
 }
 
 /// Evaluate the final prepared route (after approvals, re-quote, or measured output).
@@ -240,10 +258,19 @@ pub(super) fn router_budget(
     let budget = crate::gateway::tip_budget::current()?;
     if super::super::node::chain_id::chain_id(ctx).ok()? != 56
         || ctx.text("venue.quote_asset").ok()? != crate::settings::evm_profiles::LEDGER_QUOTE
-    { return None; }
+    {
+        return None;
+    }
     let expected = expected()?;
     let paid = || num::to_decimal(input()?, decimals.1);
-    final_budget(budget, req.side, req.qty, paid, expected, crate::core::tip_reprice::reduced_buy)
+    final_budget(
+        budget,
+        req.side,
+        req.qty,
+        paid,
+        expected,
+        crate::core::tip_reprice::reduced_buy,
+    )
 }
 
 fn final_budget(
@@ -256,12 +283,16 @@ fn final_budget(
 ) -> Option<RouterAdmission> {
     use crate::core::types::Side;
     use rust_decimal::Decimal;
-    if expected <= Decimal::ZERO { return None; }
+    if expected <= Decimal::ZERO {
+        return None;
+    }
     let mut reduced_buy = None;
     match (side, budget.planned_gross?) {
         (Side::Buy, Gross::Buy { .. }) => {
             let input = paid()?;
-            if input <= Decimal::ZERO { return None; }
+            if input <= Decimal::ZERO {
+                return None;
+            }
             budget = budget.after_buy(input)?;
             if expected < qty {
                 reduced_buy = Some(reprice(expected, input)?);
@@ -273,7 +304,10 @@ fn final_budget(
         }
         _ => return None,
     }
-    (budget.profit_usdt > budget.min_usdt).then_some(RouterAdmission { budget, reduced_buy })
+    (budget.profit_usdt > budget.min_usdt).then_some(RouterAdmission {
+        budget,
+        reduced_buy,
+    })
 }
 
 /// Обмен после разрешений: база проверки баланса — баланс выходного токена кошелька, прочитанный прямо перед подписью
@@ -318,7 +352,10 @@ pub(super) async fn send_swap(
             let (rp, ctx) = (rp.clone(), ctx.clone());
             Box::pin(async move {
                 let p2 = rp().await?;
-                if p2.router != router || p2.token_out != token_out || p2.value().is_zero() == native {
+                if p2.router != router
+                    || p2.token_out != token_out
+                    || p2.value().is_zero() == native
+                {
                     return Err(ctx.err(
                         ErrorCode::NoRoute,
                         "замещение: другой роутер, монета выхода или вид value",

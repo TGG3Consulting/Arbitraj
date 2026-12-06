@@ -30,7 +30,10 @@ pub(in crate::venues::bsc_dex) fn is_vista(e: &Entry) -> bool {
     e.family.variant == Variant::EtherVista
 }
 pub(in crate::venues::bsc_dex) fn native_router(e: &Entry) -> bool {
-    matches!(e.family.variant, Variant::EtherVista | Variant::BunnySwap | Variant::Surge)
+    matches!(
+        e.family.variant,
+        Variant::EtherVista | Variant::BunnySwap | Variant::Surge
+    )
 }
 pub(in crate::venues::bsc_dex) fn rabbit_wire(
     ctx: &Ctx,
@@ -54,7 +57,9 @@ pub(in crate::venues::bsc_dex) fn rabbit_wire(
         },
     ))
 }
-pub(in crate::venues::bsc_dex) use super::vista_cash::{cash, cash_market, graph_target as native_cash_target, marked as cash_marker, terminal_cash};
+pub(in crate::venues::bsc_dex) use super::vista_cash::{
+    cash, cash_market, graph_target as native_cash_target, marked as cash_marker, terminal_cash,
+};
 pub(in crate::venues::bsc_dex) fn form(native: bool, input: Address, wrapped: Address) -> Form {
     if !native {
         Form::ModuleToken
@@ -126,8 +131,13 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, h: Option<Head>) -> Vec<O
     let input = if i.side == Side::Buy { i.usdt } else { i.coin };
     let mut out = Vec::new();
     for entry in i.entries.iter().filter(|e| native_router(e)) {
-        if entry.family.variant==Variant::Surge{
-            out.extend(Box::pin(super::surge_pricing::options(q,i,entry,payer,input,is_native,h)).await);
+        if entry.family.variant == Variant::Surge {
+            out.extend(
+                Box::pin(super::surge_pricing::options(
+                    q, i, entry, payer, input, is_native, h,
+                ))
+                .await,
+            );
             continue;
         }
         if entry.family.variant == Variant::BunnySwap {

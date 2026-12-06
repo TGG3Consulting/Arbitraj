@@ -82,9 +82,16 @@ pub async fn read(
 }
 
 /// Профиль ERC20 → Permit2 → роутер на одном каноническом блоке измерения кошелька.
-pub(in crate::venues::bsc_dex) async fn at_block(ctx:&Ctx, token:Address, owner:Address, permit:Address, router:Address,
-    amount:U256, h:super::super::quote::white_state::Head) -> GatewayResult<Vec<Approval>> {
-    let at=h.selector();
+pub(in crate::venues::bsc_dex) async fn at_block(
+    ctx: &Ctx,
+    token: Address,
+    owner: Address,
+    permit: Address,
+    router: Address,
+    amount: U256,
+    h: super::super::quote::white_state::Head,
+) -> GatewayResult<Vec<Approval>> {
+    let at = h.selector();
     let (erc20, p) = tokio::try_join!(
         call::canonical(
             ctx,
@@ -111,13 +118,7 @@ pub(in crate::venues::bsc_dex) async fn at_block(ctx:&Ctx, token:Address, owner:
         permit2: U256::from(p.amount),
         expiration: p.expiration.to(),
     };
-    lacking(
-        ctx,
-        &r,
-        (token, permit, router),
-        amount,
-        h.timestamp.to(),
-    )
+    lacking(ctx, &r, (token, permit, router), amount, h.timestamp.to())
 }
 
 /// Каких разрешений не хватает для списания amount токена Universal Router'ом через Permit2 (читает с узла).
@@ -219,9 +220,17 @@ pub async fn fork_missing(
 }
 
 /// Для обновляемого SSP разрешение ограничено бюджетом именно этого поручения.
-pub(in crate::venues::bsc_dex) fn fork_exact(ctx:&Ctx,token:Address,target:Address,have:Option<U256>,amount:U256)->GatewayResult<Vec<Approval>>{
-    if have==Some(amount){return Ok(Vec::new())}
-    erc20_changes(ctx,token,target,have,amount,false)
+pub(in crate::venues::bsc_dex) fn fork_exact(
+    ctx: &Ctx,
+    token: Address,
+    target: Address,
+    have: Option<U256>,
+    amount: U256,
+) -> GatewayResult<Vec<Approval>> {
+    if have == Some(amount) {
+        return Ok(Vec::new());
+    }
+    erc20_changes(ctx, token, target, have, amount, false)
 }
 
 /// Те же разрешения при известном allowance зафиксированного блока.

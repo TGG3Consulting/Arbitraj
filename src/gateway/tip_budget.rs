@@ -24,10 +24,15 @@ pub struct ProfitBudget {
 impl ProfitBudget {
     /// Update both the numerator and the investment basis of the profit floor.
     pub fn after_buy(mut self, paid: Decimal) -> Option<Self> {
-        let Gross::Buy { cost, min_pct } = self.planned_gross? else { return None; };
+        let Gross::Buy { cost, min_pct } = self.planned_gross? else {
+            return None;
+        };
         let extra = paid.checked_sub(cost)?.max(Decimal::ZERO);
         self.profit_usdt = self.profit_usdt.checked_sub(extra)?;
-        self.min_usdt = self.min_usdt.max(paid.checked_mul(min_pct)?.checked_div(Decimal::ONE_HUNDRED)?);
+        self.min_usdt = self.min_usdt.max(
+            paid.checked_mul(min_pct)?
+                .checked_div(Decimal::ONE_HUNDRED)?,
+        );
         Some(self)
     }
 
@@ -58,13 +63,22 @@ mod tests {
     #[test]
     fn a_more_expensive_buy_must_still_cover_the_percentage_on_the_actual_spend() {
         let budget = ProfitBudget {
-            profit_usdt: Decimal::from(17), min_usdt: Decimal::from(10),
-            planned_gross: Some(Gross::Buy { cost: Decimal::from(100), min_pct: Decimal::TEN }),
-            native_usdt: None, rate_capacity_usdt: None, expires: Instant::now(),
+            profit_usdt: Decimal::from(17),
+            min_usdt: Decimal::from(10),
+            planned_gross: Some(Gross::Buy {
+                cost: Decimal::from(100),
+                min_pct: Decimal::TEN,
+            }),
+            native_usdt: None,
+            rate_capacity_usdt: None,
+            expires: Instant::now(),
         };
         let updated = budget.after_buy(Decimal::from(106)).unwrap();
         assert_eq!(updated.profit_usdt, Decimal::from(11));
         assert_eq!(updated.min_usdt, Decimal::new(106, 1));
-        assert_eq!(budget.after_buy(Decimal::from(99)).unwrap().profit_usdt, budget.profit_usdt);
+        assert_eq!(
+            budget.after_buy(Decimal::from(99)).unwrap().profit_usdt,
+            budget.profit_usdt
+        );
     }
 }

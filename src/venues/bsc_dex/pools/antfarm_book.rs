@@ -44,11 +44,18 @@ async fn projected(
     at: &Value,
     now: u32,
 ) -> GatewayResult<Option<U256>> {
-    let q=batch::view(at,pool,IFarm::antfarmOracleCall{});
-    projected_oracle(ctx,pool,market.reserves,q,at,now).await
+    let q = batch::view(at, pool, IFarm::antfarmOracleCall {});
+    projected_oracle(ctx, pool, market.reserves, q, at, now).await
 }
 
-pub(super) async fn projected_oracle(ctx:&Ctx,pool:Address,reserves:[U256;2],query:batch::Request,at:&Value,now:u32)->GatewayResult<Option<U256>>{
+pub(super) async fn projected_oracle(
+    ctx: &Ctx,
+    pool: Address,
+    reserves: [U256; 2],
+    query: batch::Request,
+    at: &Value,
+    now: u32,
+) -> GatewayResult<Option<U256>> {
     let [o, p, res] = batch::read(
         ctx,
         [

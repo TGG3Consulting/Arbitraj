@@ -138,7 +138,8 @@ pub(super) fn ordinary(
             "smart.split_step_pct должен быть в (0; 100], smart.max_splits — больше нуля",
         ));
     }
-    let unit = super::brokerbot_size::split_unit(cands,side,qty * step_pct / Decimal::ONE_HUNDRED,qty);
+    let unit =
+        super::brokerbot_size::split_unit(cands, side, qty * step_pct / Decimal::ONE_HUNDRED, qty);
     // Решение 336: потоков на шаг сплита (не задана — один, как раньше).
     let want = super::par::want(ctx, "dex.quote_threads");
     let mut left = qty;
@@ -220,7 +221,7 @@ pub(super) fn ordinary(
     if legs.is_empty() {
         return Err(ctx.err(ErrorCode::NoRoute, "граф: ни один путь не принял объём"));
     }
-    super::temple_budget::check(ctx,&legs)?;
+    super::temple_budget::check(ctx, &legs)?;
     Ok(legs)
 }
 
@@ -281,8 +282,13 @@ fn partners(cands: &[Cand], i: usize) -> bool {
             && c.got.is_some()
             && c.legs.iter().any(|a| {
                 // Решение 295: по физическому пулу (site) — пары одного многомонетного пула тоже «общий пул».
-                mine.iter()
-                    .any(|b| a.entry.shares_liquidity(&b.entry) || super::bundles_route::shares(a,b) || super::temple_budget::shared(a,b) || super::bancor_sequence::withdrawal(a).is_some_and(|v|super::bancor_sequence::withdrawal(b)==Some(v)))
+                mine.iter().any(|b| {
+                    a.entry.shares_liquidity(&b.entry)
+                        || super::bundles_route::shares(a, b)
+                        || super::temple_budget::shared(a, b)
+                        || super::bancor_sequence::withdrawal(a)
+                            .is_some_and(|v| super::bancor_sequence::withdrawal(b) == Some(v))
+                })
             })
     })
 }

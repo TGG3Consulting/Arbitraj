@@ -69,7 +69,10 @@ pub async fn resolve(w: Watch, wait: DropWait) -> Tracked {
     };
     let mut rx = heads_rx(&w.heads);
     let mut quiet = Quiet::new(ctx, w.hash);
-    let ours = w.variants.as_ref().map_or_else(||vec![w.hash], |m|m.hashes());
+    let ours = w
+        .variants
+        .as_ref()
+        .map_or_else(|| vec![w.hash], |m| m.hashes());
     let mut taken_at: Option<u64> = None;
     loop {
         if started.elapsed() > w.cfg.queue_max_wait {

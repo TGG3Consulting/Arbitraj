@@ -20,8 +20,13 @@ struct Credential<'a> {
 }
 fn https(raw: &str) -> Option<Url> {
     let url = Url::parse(raw).ok()?;
-    (url.scheme() == "https" && url.host().is_some() && url.username().is_empty()
-        && url.password().is_none() && url.query().is_none() && url.fragment().is_none()).then_some(url)
+    (url.scheme() == "https"
+        && url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none())
+    .then_some(url)
 }
 pub(super) fn scoped_key<'a>(raw_url: &str, raw_credential: &'a str) -> Option<(Url, &'a str)> {
     let credential: Credential<'a> = serde_json::from_str(raw_credential).ok()?;
@@ -68,8 +73,11 @@ impl Api {
         let mut url = self.base.clone();
         url.path_segments_mut()
             .map_err(|_| ctx.err(ErrorCode::NotConfigured, "Некорректный путь Blade API"))?
-            .pop_if_empty().push(method).push(&self.chain.to_string());
-        url.query_pairs_mut().extend_pairs(args.iter().map(|(k, v)| (*k, v.as_str())));
+            .pop_if_empty()
+            .push(method)
+            .push(&self.chain.to_string());
+        url.query_pairs_mut()
+            .extend_pairs(args.iter().map(|(k, v)| (*k, v.as_str())));
         let request = self.client.get(url).header("x-api-key", self.auth.clone());
         let lim = ctx.limits()?;
         let (status, body) = http::exchange(request, lim).await.map_err(|e| {

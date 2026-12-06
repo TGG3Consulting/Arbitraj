@@ -54,16 +54,29 @@ async fn pass(
     if sizes.is_empty() {
         return Ok(Vec::new());
     }
-    let (f,pool,module)=market;
-    let degen=f.variant==super::family_variant::Variant::DegenSwap;
-    let calls=sizes.iter().map(|&amount|{
-        if degen {
-            let (to,data)=super::degenswap_quotes::wire(ctx,f,pool,input,output,amount)?;
-            Ok(("eth_call",serde_json::json!([{"to":to,"data":data},at])))
-        } else {
-            Ok(batch::view(at,module,Market::quoteCall{input,output,amount,separate:false}))
-        }
-    }).collect::<GatewayResult<Vec<_>>>()?;
+    let (f, pool, module) = market;
+    let degen = f.variant == super::family_variant::Variant::DegenSwap;
+    let calls = sizes
+        .iter()
+        .map(|&amount| {
+            if degen {
+                let (to, data) =
+                    super::degenswap_quotes::wire(ctx, f, pool, input, output, amount)?;
+                Ok(("eth_call", serde_json::json!([{"to":to,"data":data},at])))
+            } else {
+                Ok(batch::view(
+                    at,
+                    module,
+                    Market::quoteCall {
+                        input,
+                        output,
+                        amount,
+                        separate: false,
+                    },
+                ))
+            }
+        })
+        .collect::<GatewayResult<Vec<_>>>()?;
     let replies = rpc::batch(ctx, &calls).await?;
     if replies.len() != sizes.len() {
         return Err(ctx.err(
@@ -80,7 +93,11 @@ async fn pass(
         };
         let bytes: Bytes = serde_json::from_str(raw.get())
             .map_err(|e| ctx.err(ErrorCode::BadResponse, e.to_string()))?;
-        let amount_out=if degen { super::degenswap_quotes::payout(&bytes) } else { payout(&bytes) };
+        let amount_out = if degen {
+            super::degenswap_quotes::payout(&bytes)
+        } else {
+            payout(&bytes)
+        };
         if let Some(amount_out) = amount_out {
             points.push(LadderPoint {
                 amount_in: amount,
@@ -101,19 +118,21 @@ pub(super) async fn load(
     counter: Address,
     at: &Value,
 ) -> GatewayResult<PoolState> {
-    let module = if f.variant==super::family_variant::Variant::DegenSwap {
-        Box::pin(super::degenswap::router(ctx,f,pool,pair,at)).await?
-    }else{Box::pin(safeswap_trade::market(ctx, f, pool, pair, at)).await?};
+    let module = if f.variant == super::family_variant::Variant::DegenSwap {
+        Box::pin(super::degenswap::router(ctx, f, pool, pair, at)).await?
+    } else {
+        Box::pin(safeswap_trade::market(ctx, f, pool, pair, at)).await?
+    };
     let coin = if pair.0 == counter { pair.1 } else { pair.0 };
     let (buy_sizes, mut sell_sizes) = tokio::try_join!(
         ladder_counter::amounts(ctx, tokens, reg, f.id, counter),
         ladder_counter::amounts(ctx, tokens, reg, f.id, coin)
     )?;
-    let bought = pass(ctx, (f,pool,module), (counter, coin), &buy_sizes, at).await?;
+    let bought = pass(ctx, (f, pool, module), (counter, coin), &buy_sizes, at).await?;
     sell_sizes.extend(bought.iter().map(|p| p.amount_out));
     sell_sizes.sort_unstable();
     sell_sizes.dedup();
-    let sold = pass(ctx, (f,pool,module), (coin, counter), &sell_sizes, at).await?;
+    let sold = pass(ctx, (f, pool, module), (coin, counter), &sell_sizes, at).await?;
     Ok(load_metric::state(
         pair,
         coin,

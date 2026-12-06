@@ -27,7 +27,8 @@ use super::engine::{Core, lk};
 use super::stuck_reason::StuckReason;
 
 /// Строка хронологии на время выяснения.
-pub const RESOLVING: &str = "Сделка прервана перезапуском — выясняется после перезапуска (бот проверяет исход продажи сам)";
+pub const RESOLVING: &str =
+    "Сделка прервана перезапуском — выясняется после перезапуска (бот проверяет исход продажи сам)";
 
 /// Причина продажи для хронологии и итога (sell::filled) — выяснено после перезапуска.
 pub const AFTER: &str = "выяснено после перезапуска";
@@ -43,25 +44,34 @@ enum End {
 /// Что делает: запустить выяснение (см. шапку) отдельной задачей класса Trade. Принимает: ядро, id сделок. Ошибок нет.
 pub fn spawn(core: &Core, deals: Vec<String>) {
     let c = core.clone();
-    tokio::spawn(crate::gateway::urgency::scope(crate::gateway::urgency::Urgency::Trade, async move {
-        let total = deals.len();
-        let (mut auto, mut human) = (Vec::new(), Vec::new());
-        for id in deals {
-            match one(&c, &id).await {
-                End::Auto(t) => auto.push(format!("{id}: {t}")),
-                End::Human(t) => human.push(format!("{id}: {t}")),
+    tokio::spawn(crate::gateway::urgency::scope(
+        crate::gateway::urgency::Urgency::Trade,
+        async move {
+            let total = deals.len();
+            let (mut auto, mut human) = (Vec::new(), Vec::new());
+            for id in deals {
+                match one(&c, &id).await {
+                    End::Auto(t) => auto.push(format!("{id}: {t}")),
+                    End::Human(t) => human.push(format!("{id}: {t}")),
+                }
             }
-        }
-        let mut text = format!("🔴 Сделки после перезапуска: {total}\nВыяснено ботом: {}", auto.len());
-        for a in &auto {
-            text.push_str(&format!("\n🟢 {a}"));
-        }
-        text.push_str(&format!("\nНужна проверка человеком: {}", human.len()));
-        for h in &human {
-            text.push_str(&format!("\n🔴 {h}"));
-        }
-        c.inner.deps.notify("deal.restart_summary", None, &text).await;
-    }));
+            let mut text = format!(
+                "🔴 Сделки после перезапуска: {total}\nВыяснено ботом: {}",
+                auto.len()
+            );
+            for a in &auto {
+                text.push_str(&format!("\n🟢 {a}"));
+            }
+            text.push_str(&format!("\nНужна проверка человеком: {}", human.len()));
+            for h in &human {
+                text.push_str(&format!("\n🔴 {h}"));
+            }
+            c.inner
+                .deps
+                .notify("deal.restart_summary", None, &text)
+                .await;
+        },
+    ));
 }
 
 /// В человека: «прервана перезапуском — проверьте вручную» с причиной. Ошибок нет.
@@ -82,7 +92,12 @@ async fn one(core: &Core, id: &str) -> End {
         return End::Human("сделки нет в учёте".into());
     };
     let Some(cfg) = super::outcome_resolve::cfg(core, &d.at) else {
-        return to_human(core, id, "не заданы risk.outcome_poll_s / risk.outcome_max_s".into()).await;
+        return to_human(
+            core,
+            id,
+            "не заданы risk.outcome_poll_s / risk.outcome_max_s".into(),
+        )
+        .await;
     };
     let started = Instant::now();
     let acc = super::dex_account::of_deal(core, id).ok().flatten();
@@ -90,15 +105,34 @@ async fn one(core: &Core, id: &str) -> End {
         match core.inner.deps.gw.get_as(&d.at, acc.as_ref()).await {
             Ok(g) => break g,
             Err(e) if started.elapsed() > cfg.max => {
-                return to_human(core, id, format!("площадка {} не готова: {}", d.at.0, e.message)).await;
+                return to_human(
+                    core,
+                    id,
+                    format!("площадка {} не готова: {}", d.at.0, e.message),
+                )
+                .await;
             }
             Err(_) => tokio::time::sleep(cfg.every).await,
         }
     };
     let (req, pend) = match gw.pending_for(id).await {
         Ok(Some(x)) => x,
-        Ok(None) => return to_human(core, id, "запроса и «чем найти» до отправки не записано".into()).await,
-        Err(e) => return to_human(core, id, format!("строка попыток не прочитана: {}", e.message)).await,
+        Ok(None) => {
+            return to_human(
+                core,
+                id,
+                "запроса и «чем найти» до отправки не записано".into(),
+            )
+            .await;
+        }
+        Err(e) => {
+            return to_human(
+                core,
+                id,
+                format!("строка попыток не прочитана: {}", e.message),
+            )
+            .await;
+        }
     };
     loop {
         match gw.resolve_trade(req.clone(), &pend).await {
@@ -114,15 +148,27 @@ async fn one(core: &Core, id: &str) -> End {
                 super::sell::filled(core, deal, r, AFTER).await;
                 return End::Auto(t);
             }
-            Ok(Some(_)) => return to_human(core, id, "продажа не исполнилась (выяснено после перезапуска)".into()).await,
-            Err(e) if e.code == ErrorCode::TxNotIncluded && e.tx.as_ref().is_some_and(|t| t.cancel_hash.is_some()) => {
+            Ok(Some(_)) => {
+                return to_human(
+                    core,
+                    id,
+                    "продажа не исполнилась (выяснено после перезапуска)".into(),
+                )
+                .await;
+            }
+            Err(e)
+                if e.code == ErrorCode::TxNotIncluded
+                    && e.tx.as_ref().is_some_and(|t| t.cancel_hash.is_some()) =>
+            {
                 let mut deal = d.clone();
                 deal.step = Step::Selling;
                 deal.note("Выяснено после перезапуска: продажа не вошла, nonce занят отменой — монета на кошельке");
                 super::stuck::handle(core, deal, StuckReason::Cancelled(e.message.clone())).await;
                 return End::Auto("отмена вошла — режим застрявшей монеты".into());
             }
-            Err(e) if e.code == ErrorCode::NotApplicable => return to_human(core, id, e.message).await,
+            Err(e) if e.code == ErrorCode::NotApplicable => {
+                return to_human(core, id, e.message).await;
+            }
             _ if started.elapsed() > cfg.max => {
                 return to_human(core, id, "исход не выяснен за risk.outcome_max_s".into()).await;
             }

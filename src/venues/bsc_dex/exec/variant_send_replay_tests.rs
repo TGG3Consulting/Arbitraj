@@ -144,7 +144,9 @@ fn final_admission_to_channel_post() {
         tokio::spawn(async {
             assert_eq!(std::thread::current().name(), Some("swap-replay"));
             replay_archived_swap().await;
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
     });
 }
 

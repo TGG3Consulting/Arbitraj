@@ -268,7 +268,10 @@ async fn state_why(
         module(ctx, f, pool, stable, dagr, at).await?
     } else {
         signer::address(ctx).unwrap_or_else(|e| {
-            why.push(format!("{}: комиссия SSP не прочитана — нет адреса кошелька: {}", f.id, e.message));
+            why.push(format!(
+                "{}: комиссия SSP не прочитана — нет адреса кошелька: {}",
+                f.id, e.message
+            ));
             Address::ZERO
         })
     };
@@ -300,7 +303,11 @@ async fn state_why(
                 Err(e) => why.push(format!(
                     "{}: verifySwap ({}) без ответа — комиссия стороны не известна: {}",
                     f.id,
-                    if side == 1 { "продажа" } else { "покупка" },
+                    if side == 1 {
+                        "продажа"
+                    } else {
+                        "покупка"
+                    },
                     e.message
                 )),
             }

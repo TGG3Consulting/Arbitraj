@@ -130,8 +130,13 @@ fn dfs<'g>(
         if out.len() >= max_paths {
             return;
         }
-        let multi = [edge.entry.shared_market(), edge.entry.second_liquidity_site()];
-        if multi.iter().flatten().any(|s| sites.contains(s)) || route_hops::physical_overlap(edge, steps, sites) {
+        let multi = [
+            edge.entry.shared_market(),
+            edge.entry.second_liquidity_site(),
+        ];
+        if multi.iter().flatten().any(|s| sites.contains(s))
+            || route_hops::physical_overlap(edge, steps, sites)
+        {
             continue;
         }
         let next = edge.other(node);
@@ -219,8 +224,11 @@ fn dfs_cycle<'g>(
         // Один и тот же пул в цикле не используем дважды (атомарный бандл свопа по пулу — один раз, решение 85/84).
         // Решение 295: по физическому пулу (site) — разные пары одного многомонетного пула тоже «тот же пул»; у прочих
         // ссылок site() = сама ссылка.
-        let sites = [Some(edge.entry.liquidity_site()), edge.entry.second_liquidity_site()];
-        if sites.iter().flatten().any(|s|used.contains(s)) {
+        let sites = [
+            Some(edge.entry.liquidity_site()),
+            edge.entry.second_liquidity_site(),
+        ];
+        if sites.iter().flatten().any(|s| used.contains(s)) {
             continue;
         }
         let next = edge.other(node);
@@ -248,7 +256,9 @@ fn dfs_cycle<'g>(
                 out,
             );
             steps.pop();
-            for site in sites.iter().flatten() {used.remove(site);}
+            for site in sites.iter().flatten() {
+                used.remove(site);
+            }
             visited.remove(&next);
         }
     }

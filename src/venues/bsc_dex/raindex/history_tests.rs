@@ -89,7 +89,9 @@ async fn old_history_reset_cannot_replace_newer_confirmed_orders() {
     drop(db);
     let reopened =
         crate::venues::bsc_dex::hashflow::recovery_tests::parts(&dir, 8453, Address::ZERO).await;
-    let saved = history_store::load(&reopened.ctx, ns, p.version).await.unwrap();
+    let saved = history_store::load(&reopened.ctx, ns, p.version)
+        .await
+        .unwrap();
     let (cursor, orders) = saved.valid.unwrap();
     assert_eq!(cursor, *cursors.last().unwrap());
     assert!(orders.contains_key(&active));
@@ -153,8 +155,8 @@ fn public_events_follow_each_book_abi_and_reject_a_forged_order_hash() {
         let hash: B256 = from_value(row["hash"].clone()).unwrap();
         let mut log: Log = from_value(row["log"].clone()).unwrap();
         let height = log.block_number.unwrap();
-        let delta = history_orders::changes(p, height, height, std::slice::from_mut(&mut log))
-            .unwrap();
+        let delta =
+            history_orders::changes(p, height, height, std::slice::from_mut(&mut log)).unwrap();
         assert_eq!(delta.len(), 1);
         assert_eq!(delta[&hash].is_some(), added);
         if let Some(bytes) = &delta[&hash] {
@@ -174,16 +176,25 @@ fn public_events_follow_each_book_abi_and_reject_a_forged_order_hash() {
     }
     for v in [3, 4, 6] {
         for add in [false, true] {
-            assert!(covered.iter().any(|&(_, version, added)| (version, added) == (v, add)));
+            assert!(
+                covered
+                    .iter()
+                    .any(|&(_, version, added)| (version, added) == (v, add))
+            );
         }
     }
     assert!(covered.iter().any(|&(chain, _, _)| chain == 8453));
-    assert!(covered.iter().any(|&(_, version, added)| version == 7 && added));
+    assert!(
+        covered
+            .iter()
+            .any(|&(_, version, added)| version == 7 && added)
+    );
 }
 
 #[tokio::test]
 async fn persisted_history_uses_the_book_order_encoding_after_reopen() {
-    let dir = crate::venues::bsc_dex::hashflow::recovery_tests::directory("raindex-generations", 8453);
+    let dir =
+        crate::venues::bsc_dex::hashflow::recovery_tests::directory("raindex-generations", 8453);
     let db = Db::open(&dir.join("state.sqlite")).unwrap();
     let mut saved = std::collections::HashMap::new();
     for row in multiversion_samples() {
@@ -200,15 +211,22 @@ async fn persisted_history_uses_the_book_order_encoding_after_reopen() {
         let delta = history_orders::changes(p, at, at, std::slice::from_mut(&mut log)).unwrap();
         let namespace = format!("history-sample-v{}", p.version);
         let hash: B256 = from_value(row["hash"].clone()).unwrap();
-        assert!(history_store::commit(&db, "base_dex", &namespace, None, cursor, true, delta)
-            .await.unwrap());
+        assert!(
+            history_store::commit(&db, "base_dex", &namespace, None, cursor, true, delta)
+                .await
+                .unwrap()
+        );
         slot.insert((cursor, hash, namespace));
     }
     drop(db);
-    let reopened = crate::venues::bsc_dex::hashflow::recovery_tests::parts(&dir, 8453, Address::ZERO).await;
+    let reopened =
+        crate::venues::bsc_dex::hashflow::recovery_tests::parts(&dir, 8453, Address::ZERO).await;
     for (version, (expected, hash, namespace)) in saved {
         let (cursor, rows) = history_store::load(&reopened.ctx, &namespace, version)
-            .await.unwrap().valid.unwrap();
+            .await
+            .unwrap()
+            .valid
+            .unwrap();
         assert_eq!(cursor, expected);
         assert!(rows.contains_key(&hash));
     }
@@ -220,14 +238,20 @@ async fn persisted_history_uses_the_book_order_encoding_after_reopen() {
 fn fixed_output_samples_apply_only_to_the_confirmed_base_v4_binary() {
     let fixture: Value = serde_json::from_slice(include_bytes!(
         "../../../../tests/data/first_run_dex_2026-11-26/raindex_base_v4_quote_interfaces.json"
-    )).unwrap();
+    ))
+    .unwrap();
     let rows = multiversion_samples();
     let ceiling = U256::from(42);
     for book in fixture["books"].as_array().unwrap() {
         let legacy_abi = !book["external_quote"].as_bool().unwrap();
-        let sample = rows.iter().find(|s| {
-            s["chain"] == 8453 && s["book"] == book["book"] && (!legacy_abi || s["added"] == true)
-        }).unwrap();
+        let sample = rows
+            .iter()
+            .find(|s| {
+                s["chain"] == 8453
+                    && s["book"] == book["book"]
+                    && (!legacy_abi || s["added"] == true)
+            })
+            .unwrap();
         let mut profile = sample_profile(sample);
         profile.book_hash = from_value(book["hash"].clone()).unwrap();
         assert_eq!(legacy::output_samples(profile), legacy_abi);
@@ -237,23 +261,40 @@ fn fixed_output_samples_apply_only_to_the_confirmed_base_v4_binary() {
         if !legacy_abi {
             continue;
         }
-        assert!(!legacy::output_samples(Profile { chain: 1, ..profile }));
-        assert!(!legacy::output_samples(Profile { book_hash: B256::ZERO, ..profile }));
+        assert!(!legacy::output_samples(Profile {
+            chain: 1,
+            ..profile
+        }));
+        assert!(!legacy::output_samples(Profile {
+            book_hash: B256::ZERO,
+            ..profile
+        }));
         assert!(legacy::budget_allowed(profile, Some(ceiling), ceiling));
-        assert!(!legacy::budget_allowed(profile, Some(ceiling), ceiling + U256::ONE));
+        assert!(!legacy::budget_allowed(
+            profile,
+            Some(ceiling),
+            ceiling + U256::ONE
+        ));
         assert!(!legacy::budget_allowed(profile, None, U256::ONE));
         let hash: B256 = from_value(sample["hash"].clone()).unwrap();
         let mut log: Log = from_value(sample["log"].clone()).unwrap();
         let at = log.block_number.unwrap();
-        let delta = history_orders::changes(profile, at, at, std::slice::from_mut(&mut log)).unwrap();
+        let delta =
+            history_orders::changes(profile, at, at, std::slice::from_mut(&mut log)).unwrap();
         let order = wire::Order::decode(4, delta[&hash].as_ref().unwrap(), hash).unwrap();
-        let action = order.take(0, 0, ceiling, 6, true, B256::repeat_byte(255)).unwrap();
+        let action = order
+            .take(0, 0, ceiling, 6, true, B256::repeat_byte(255))
+            .unwrap();
         let call = wire::takeOrders2Call::abi_decode_validate(&action).unwrap();
         assert_eq!(call.config.minimumInput, ceiling);
         assert_eq!(call.config.maximumInput, ceiling);
         assert_eq!(call.config.maximumIORatio, U256::MAX);
         assert_eq!(call.config.orders.len(), 1);
         assert_eq!(call.config.orders[0].order.owner, order.owner());
-        assert!(order.take(0, 0, ceiling, 6, false, B256::repeat_byte(255)).is_none());
+        assert!(
+            order
+                .take(0, 0, ceiling, 6, false, B256::repeat_byte(255))
+                .is_none()
+        );
     }
 }

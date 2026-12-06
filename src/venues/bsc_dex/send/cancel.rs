@@ -29,10 +29,10 @@ use alloy_primitives::{B256, Bytes, TxKind, U256};
 use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
+use super::super::wallet::signer::SignedTx;
 use super::ready::Ready;
 use super::track_util::Watch;
 use super::tx::{self, SendCfg};
-use super::super::wallet::signer::SignedTx;
 use super::tx_price::TxPrice;
 
 /// Цена газа отмены: прошлая × (1 + надбавка/100), вверх до wei, не ниже минимума каналов (тип 2 — обе цены,
@@ -128,19 +128,35 @@ pub async fn post(w: &Watch, signed: &SignedTx, head: u64) -> GatewayResult<supe
     let max_block = head + w.cfg.bundle_max;
     // Решение 436: отмена — без условия секвенсора (её дело занять nonce; время головы не нужно).
     let terms = super::sequencer_cond::Terms::default();
-    if let Some(m)=&w.variants { super::tip_variants::before_cancel(ctx,m,signed.hash).await?; }
-    else {
+    if let Some(m) = &w.variants {
+        super::tip_variants::before_cancel(ctx, m, signed.hash).await?;
+    } else {
         // Решение 496: хеш отмены — в SQLite ДО отправки (самоснятие и перезапуск видят все наши хеши nonce); у обмена
         // с вариантами хеши отмен пишет before_cancel выше.
-        super::super::wallet::queue_store::cancels_add_at(ctx, &w.queue_key, (w.nonce, w.hash, Some(w.sent_block)), signed.hash, Some(signed.raw.clone()))
-            .await
-            .map_err(|why| {
-                let text = format!("хеш отмены не записан в SQLite — отмена не отправлена: {why}");
-                ctx.err(crate::gateway::errors::ErrorCode::Internal, text)
-            })?;
+        super::super::wallet::queue_store::cancels_add_at(
+            ctx,
+            &w.queue_key,
+            (w.nonce, w.hash, Some(w.sent_block)),
+            signed.hash,
+            Some(signed.raw.clone()),
+        )
+        .await
+        .map_err(|why| {
+            let text = format!("хеш отмены не записан в SQLite — отмена не отправлена: {why}");
+            ctx.err(crate::gateway::errors::ErrorCode::Internal, text)
+        })?;
     }
     // Решение 497 (R2): пустая отмена — в каналы отмены (частные и public), выбранные до отправки исходной.
-    super::dispatch(ctx, &w.stats, &w.cancel_ready, &signed.raw, None, max_block, terms).await
+    super::dispatch(
+        ctx,
+        &w.stats,
+        &w.cancel_ready,
+        &signed.raw,
+        None,
+        max_block,
+        terms,
+    )
+    .await
 }
 
 #[cfg(test)]

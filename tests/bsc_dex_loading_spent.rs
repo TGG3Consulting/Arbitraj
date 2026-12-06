@@ -131,7 +131,8 @@ async fn spent_pool_is_not_loading_but_retry_goes_on() {
     assert!(!p.reg.fails().due(&r, t0));
     // «Застрял» (ждёт незаданную настройку, rest_15 29.11.2026): монету в pending не держит — у неё причина с именем
     // настройки и пулом (awaiting); сводку первого прохода не держит (stuck_only), как раньше.
-    p.loading.stuck(&p, &r, Some("dex.pool_load_retries".into()));
+    p.loading
+        .stuck(&p, &r, Some("dex.pool_load_retries".into()));
     assert_eq!(p.loading.pending(&p, e.coin), 0);
     assert_eq!(
         p.loading.awaiting(&p, e.coin),

@@ -155,9 +155,12 @@ impl Failure {
     }
 }
 /// Старые профили без отдельного предела ведут один последовательный монитор.
-pub(super) fn rate_parallelism(ctx:&Ctx)->usize {
-    ctx.int("tokenlon.rate_parallelism").ok().and_then(|n|usize::try_from(n).ok())
-        .filter(|n|*n>0).unwrap_or(std::num::NonZeroUsize::MIN.get())
+pub(super) fn rate_parallelism(ctx: &Ctx) -> usize {
+    ctx.int("tokenlon.rate_parallelism")
+        .ok()
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(std::num::NonZeroUsize::MIN.get())
 }
 
 pub(super) async fn rate(ctx: &Ctx, key: &PrivateKeySigner, q: &Query) -> GatewayResult<Rate> {

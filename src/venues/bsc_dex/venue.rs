@@ -64,7 +64,10 @@ impl Venue for BscDex {
 
     async fn check_source_key(&self, source: &str) -> GatewayResult<ConnectionCheck> {
         if source != "dexalot" {
-            return Err(self.p.ctx.err(ErrorCode::NotApplicable, "Неизвестный источник цен"));
+            return Err(self
+                .p
+                .ctx
+                .err(ErrorCode::NotApplicable, "Неизвестный источник цен"));
         }
         super::dexalot::check_key(&self.p.ctx).await
     }
@@ -78,19 +81,40 @@ impl Venue for BscDex {
         source: &str,
         req: crate::gateway::source_quote::Request,
     ) -> GatewayResult<crate::gateway::source_quote::Preview> {
-        if source == "dexalot" {return super::dexalot::preview(&self.p,req).await;}
-        if source == "tokenlon" {return super::tokenlon::preview(&self.p,req).await;}
-        if source == "airswap" {return super::airswap::request(&self.p,req).await;}
-        if source=="zeroex" && let Some(terms)=req.firm.as_ref().filter(|v|v.allow_trade) {
-            if req.buy_amount_raw.is_some() || terms.maximum_raw.is_some() {return Err(self.p.ctx.err(ErrorCode::NotApplicable,"0x ожидает точный вход"));}
-            let bound=self.p.bound(&terms.wallet);
-            return super::keyed_price::preview_for(&bound.ctx,source,req,Some(&bound)).await;
+        if source == "dexalot" {
+            return super::dexalot::preview(&self.p, req).await;
+        }
+        if source == "tokenlon" {
+            return super::tokenlon::preview(&self.p, req).await;
+        }
+        if source == "airswap" {
+            return super::airswap::request(&self.p, req).await;
+        }
+        if source == "zeroex"
+            && let Some(terms) = req.firm.as_ref().filter(|v| v.allow_trade)
+        {
+            if req.buy_amount_raw.is_some() || terms.maximum_raw.is_some() {
+                return Err(self
+                    .p
+                    .ctx
+                    .err(ErrorCode::NotApplicable, "0x ожидает точный вход"));
+            }
+            let bound = self.p.bound(&terms.wallet);
+            return super::keyed_price::preview_for(&bound.ctx, source, req, Some(&bound)).await;
         }
         if source == "textile" {
-            return super::textile::request(&self.p,req).await;
+            return super::textile::request(&self.p, req).await;
         }
-        if req.buy_amount_raw.is_some() || req.firm.as_ref().is_some_and(|t|t.allow_trade || t.maximum_raw.is_some()) {
-            return Err(self.p.ctx.err(ErrorCode::NotApplicable,"Этот источник не принимает условия заявки Textile"));
+        if req.buy_amount_raw.is_some()
+            || req
+                .firm
+                .as_ref()
+                .is_some_and(|t| t.allow_trade || t.maximum_raw.is_some())
+        {
+            return Err(self.p.ctx.err(
+                ErrorCode::NotApplicable,
+                "Этот источник не принимает условия заявки Textile",
+            ));
         }
         super::source_quote::preview(&self.p.ctx, source, req).await
     }
@@ -108,14 +132,15 @@ impl Venue for BscDex {
     /// Решение 352: эпоха котировки DEX (signal_epoch.rs). Ошибок нет.
     fn signal_epoch(&self, asset: &Asset) -> Option<String> {
         // Аудит 28.11.2026 (rest_18, E): тот же список источников книги / RFQ, что у rate_bound и quote_fills.
-        if super::rfq_active::active(&self.p, asset, None) { return None; }
+        if super::rfq_active::active(&self.p, asset, None) {
+            return None;
+        }
         super::signal_epoch::of(&self.p, asset)
     }
 
     /// Решение 372: строгий верх курса стороны DEX без котировок (quote/bound.rs). Ошибок нет.
     fn rate_bound(&self, asset: &Asset, side: Side) -> crate::gateway::rate_bound::RateBound {
-        if super::rfq_active::active(&self.p, asset, Some(side))
-        {
+        if super::rfq_active::active(&self.p, asset, Some(side)) {
             return crate::gateway::rate_bound::RateBound::na(
                 "rfq",
                 "Индикативные уровни RFQ не доказывают верх цены подписанной котировки",
@@ -216,12 +241,20 @@ impl Venue for BscDex {
         if crate::gateway::quote_stage::settlement() {
             let class = urgency::is_set().unwrap_or(Class::Quote);
             let baseline = scope(class, self.p.quoting().quote(asset, side, qty)).await;
-            let baseline=Box::pin(super::native_rfq::routing::consider(&self.p,asset,side,qty,baseline)).await;
-            let baseline=super::raindex::routing::consider(&self.p,asset,side,qty,baseline).await;
-        let baseline=super::epsilon::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::pancakex::market::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::ryze::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::fermi::routing::consider(&self.p,asset,side,qty,baseline).await;
+            let baseline = Box::pin(super::native_rfq::routing::consider(
+                &self.p, asset, side, qty, baseline,
+            ))
+            .await;
+            let baseline =
+                super::raindex::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::epsilon::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::pancakex::market::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::ryze::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::fermi::routing::consider(&self.p, asset, side, qty, baseline).await;
             return super::hanji::routing::consider(&self.p, asset, side, qty, baseline).await;
         }
         let ordinary = async {
@@ -234,10 +267,18 @@ impl Venue for BscDex {
                 {
                     // Решение 123: «лучший из двух» — KyberSwap и своя параллельно, берётся лучшая (best_of/quote.rs).
                     if super::best_of::enabled(&self.p.ctx) {
-                        return super::best_of::quote::quote(&self.p, &self.kyber, asset, side, qty)
-                            .await;
+                        return super::best_of::quote::quote(
+                            &self.p,
+                            &self.kyber,
+                            asset,
+                            side,
+                            qty,
+                        )
+                        .await;
                     }
-                    match crate::venues::kyberswap::quote::quote(&self.kyber, asset, side, qty).await {
+                    match crate::venues::kyberswap::quote::quote(&self.kyber, asset, side, qty)
+                        .await
+                    {
                         Err(e) if e.code == ErrorCode::NoRoute => {}
                         Err(e) => return Err(e),
                         Ok(mut q) => {
@@ -255,22 +296,44 @@ impl Venue for BscDex {
             .await;
             let baseline =
                 super::hashflow::routing::consider(&self.p, asset, side, qty, baseline).await;
-            let baseline=super::native_rfq::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::raindex::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::epsilon::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::dexalot::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::airswap::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=if self.p.zeroex.has(asset){
-                Box::pin(super::zeroex::routing::consider(&self.p,asset,side,qty,baseline)).await
-            }else{baseline};
-            let baseline=super::textile::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::gladius::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::pancakex::market::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::ryze::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline = super::fermi::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::native_rfq::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::raindex::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::epsilon::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::dexalot::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::airswap::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline = if self.p.zeroex.has(asset) {
+                Box::pin(super::zeroex::routing::consider(
+                    &self.p, asset, side, qty, baseline,
+                ))
+                .await
+            } else {
+                baseline
+            };
+            let baseline =
+                super::textile::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::gladius::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::pancakex::market::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::ryze::routing::consider(&self.p, asset, side, qty, baseline).await;
+            let baseline =
+                super::fermi::routing::consider(&self.p, asset, side, qty, baseline).await;
             super::hanji::routing::consider(&self.p, asset, side, qty, baseline).await
         };
-        Box::pin(super::tokenlon::routing::compete(&self.p, asset, side, qty, Box::pin(ordinary))).await
+        Box::pin(super::tokenlon::routing::compete(
+            &self.p,
+            asset,
+            side,
+            qty,
+            Box::pin(ordinary),
+        ))
+        .await
     }
 
     /// Решение 250: исполнимость объёма (проверка доли глубины h) — quote/fills.rs: прямой путь одного пула исполняет
@@ -306,20 +369,28 @@ impl Venue for BscDex {
     ) -> GatewayResult<Vec<Decimal>> {
         let q = self.p.quoting();
         let mut extra = super::hanji::routing::breaks(&self.p, asset, side, max_qty);
-        extra.extend(self.p.ryze.breaks(&self.p,asset,side,max_qty));
-        extra.extend(super::tokenlon::routing::breaks(&self.p, asset, side, max_qty));
-        extra.extend(super::native_rfq::routing::breaks(&self.p, asset, side, max_qty));
-        extra.extend(super::raindex::routing::breaks(&self.p,asset,side,max_qty));
+        extra.extend(self.p.ryze.breaks(&self.p, asset, side, max_qty));
+        extra.extend(super::tokenlon::routing::breaks(
+            &self.p, asset, side, max_qty,
+        ));
+        extra.extend(super::native_rfq::routing::breaks(
+            &self.p, asset, side, max_qty,
+        ));
+        extra.extend(super::raindex::routing::breaks(
+            &self.p, asset, side, max_qty,
+        ));
         extra.extend(super::fermi::routing::breaks(&self.p, asset, side, max_qty));
         if !crate::gateway::quote_stage::settlement() {
-            extra.extend(self.p.dexalot.breaks(&self.p,asset,side,max_qty));
-            extra.extend(self.p.airswap.breaks(&self.p,asset,side,max_qty));
-            extra.extend(self.p.zeroex.breaks(&self.p,asset,side,max_qty));
-            extra.extend(self.p.textile.breaks(&self.p,asset,side,max_qty));
+            extra.extend(self.p.dexalot.breaks(&self.p, asset, side, max_qty));
+            extra.extend(self.p.airswap.breaks(&self.p, asset, side, max_qty));
+            extra.extend(self.p.zeroex.breaks(&self.p, asset, side, max_qty));
+            extra.extend(self.p.textile.breaks(&self.p, asset, side, max_qty));
             extra.extend(super::hashflow::routing::breaks(
                 &self.p, asset, side, max_qty,
             ));
-            extra.extend(super::gladius::routing::breaks(&self.p, asset, side, max_qty));
+            extra.extend(super::gladius::routing::breaks(
+                &self.p, asset, side, max_qty,
+            ));
         }
         if extra.is_empty() {
             return super::quote::breaks::breaks(&q, asset, side, route, max_qty, limit).await;
@@ -329,7 +400,8 @@ impl Venue for BscDex {
             crate::core::types::RouteMode::RfqIndicative
                 | crate::core::types::RouteMode::ZeroEx(_)
                 | crate::core::types::RouteMode::Raindex(_)
-                | crate::core::types::RouteMode::NativeRfqSettlement(_) | crate::core::types::RouteMode::RaindexSettlement(_)
+                | crate::core::types::RouteMode::NativeRfqSettlement(_)
+                | crate::core::types::RouteMode::RaindexSettlement(_)
                 | crate::core::types::RouteMode::PancakeX(_)
                 | crate::core::types::RouteMode::Relay(_)
                 | crate::core::types::RouteMode::RelayIndicative
@@ -512,7 +584,10 @@ impl Venue for BscDex {
     /// «Снять очередь после ручной проверки» — wallet/deposit.rs. Ошибки: NotApplicable — очередь не остановлена.
     /// Решение 497 (S1): запрос и «чем найти» сделки из строки попыток кошелька (exec/restart_row.rs) — с хешами отмен,
     /// замещений и прежних операций nonce. Внутренний контракт (документации площадки нет).
-    async fn pending_for(&self, deal: &str) -> GatewayResult<Option<(TradeRequest, crate::gateway::pending::PendingRef)>> {
+    async fn pending_for(
+        &self,
+        deal: &str,
+    ) -> GatewayResult<Option<(TradeRequest, crate::gateway::pending::PendingRef)>> {
         self.p.ctx.bound()?;
         let row = wallet::queue_store::cancels_load(&self.p.ctx)
             .await
@@ -523,11 +598,17 @@ impl Venue for BscDex {
         let (Some(req), Some(pend)) = (r.req.as_deref(), r.pend.as_deref()) else {
             return Ok(None);
         };
-        let (Ok(req), Ok(pend)) = (serde_json::from_str::<TradeRequest>(req), serde_json::from_str(pend)) else {
+        let (Ok(req), Ok(pend)) = (
+            serde_json::from_str::<TradeRequest>(req),
+            serde_json::from_str(pend),
+        ) else {
             return Ok(None);
         };
         let cancels: Vec<_> = r.cancels.clone();
-        Ok(Some((req, super::exec::swap_ctx::with_cancels(pend, &cancels))))
+        Ok(Some((
+            req,
+            super::exec::swap_ctx::with_cancels(pend, &cancels),
+        )))
     }
 
     /// Решение 497 (M1, Р16.1): знак человека на повторный вопрос «Продать?» — трекеру транзакции с этим nonce
@@ -535,9 +616,16 @@ impl Venue for BscDex {
     async fn manual_gas(&self, nonce: u64, yes: bool) -> GatewayResult<String> {
         self.p.ctx.bound()?;
         if wallet::queue_stall::answer(self.p.nonces.queue_ref().stall(), nonce, yes) {
-            Ok(if yes { "Принято: продажа по цене газа на момент подачи".into() } else { "Не продано: потолок газа сохранён.".into() })
+            Ok(if yes {
+                "Принято: продажа по цене газа на момент подачи".into()
+            } else {
+                "Не продано: потолок газа сохранён.".into()
+            })
         } else {
-            Err(self.p.ctx.err(ErrorCode::NotApplicable, "Уже разрешилось: вопроса о газе по этому nonce нет"))
+            Err(self.p.ctx.err(
+                ErrorCode::NotApplicable,
+                "Уже разрешилось: вопроса о газе по этому nonce нет",
+            ))
         }
     }
 
@@ -761,7 +849,8 @@ impl Venue for BscDex {
                 crate::core::types::RouteMode::Rfq(_)
                     | crate::core::types::RouteMode::ZeroEx(_)
                     | crate::core::types::RouteMode::Raindex(Some(_))
-                    | crate::core::types::RouteMode::NativeRfqSettlement(Some(_)) | crate::core::types::RouteMode::RaindexSettlement(Some(_))
+                    | crate::core::types::RouteMode::NativeRfqSettlement(Some(_))
+                    | crate::core::types::RouteMode::RaindexSettlement(Some(_))
                     | crate::core::types::RouteMode::Orderbook(_)
                     | crate::core::types::RouteMode::Slot(_)
                     | crate::core::types::RouteMode::PropSettlementSlot(Some(_))
@@ -983,11 +1072,24 @@ impl BscDex {
         // Решение 132: сделка — только кошельком счёта (Ctx::bound).
         self.p.ctx.bound()?;
         let mut req = req;
-        if req.route.as_ref().is_some_and(|r| matches!(r.mode, crate::core::types::RouteMode::NativeRfqSettlement(_) | crate::core::types::RouteMode::RaindexSettlement(_)) || super::epsilon::routing::mixed_ticket(r).is_some()) {
-            return Err(self.p.ctx.err(ErrorCode::NoRoute,"Денежный билет требует исходного расчётного шага"));
+        if req.route.as_ref().is_some_and(|r| {
+            matches!(
+                r.mode,
+                crate::core::types::RouteMode::NativeRfqSettlement(_)
+                    | crate::core::types::RouteMode::RaindexSettlement(_)
+            ) || super::epsilon::routing::mixed_ticket(r).is_some()
+        }) {
+            return Err(self.p.ctx.err(
+                ErrorCode::NoRoute,
+                "Денежный билет требует исходного расчётного шага",
+            ));
         }
-        if let Some(done)=super::pancakex::recovery::prior(&self.p,&req).await? {return Ok(done);}
-        if let Some(done)=super::ryze::recovery::prior(&self.p,&req).await? {return Ok(done);}
+        if let Some(done) = super::pancakex::recovery::prior(&self.p, &req).await? {
+            return Ok(done);
+        }
+        if let Some(done) = super::ryze::recovery::prior(&self.p, &req).await? {
+            return Ok(done);
+        }
         if !matches!(
             req.route.as_ref().map(|r| r.mode),
             Some(crate::core::types::RouteMode::Orderbook(_))
@@ -1019,20 +1121,41 @@ impl BscDex {
             }
             req.route = firm.route;
         }
-        if matches!(req.route.as_ref().map(|r| r.mode), Some(crate::core::types::RouteMode::PropSettlementSlot(_) | crate::core::types::RouteMode::NativeRfqSettlement(_) | crate::core::types::RouteMode::RaindexSettlement(_))) {
-            return Err(self.p.ctx.err(ErrorCode::NotApplicable, "Для этого билета нужен исходный денежный шаг"));
+        if matches!(
+            req.route.as_ref().map(|r| r.mode),
+            Some(
+                crate::core::types::RouteMode::PropSettlementSlot(_)
+                    | crate::core::types::RouteMode::NativeRfqSettlement(_)
+                    | crate::core::types::RouteMode::RaindexSettlement(_)
+            )
+        ) {
+            return Err(self.p.ctx.err(
+                ErrorCode::NotApplicable,
+                "Для этого билета нужен исходный денежный шаг",
+            ));
         }
         if let Some(crate::core::types::RouteMode::Orderbook(id)) =
             req.route.as_ref().map(|r| r.mode)
         {
             return super::hanji::execute::trade(&self.p, req, id).await;
         }
-        if let Some(crate::core::types::RouteMode::PancakeX(Some(id)))=req.route.as_ref().map(|r|r.mode) {return super::pancakex::execute::trade(&self.p,req,id).await;}
-        if let Some(crate::core::types::RouteMode::Relay(id))=req.route.as_ref().map(|r|r.mode) {return super::ryze::execute::trade(&self.p,req,id).await;}
+        if let Some(crate::core::types::RouteMode::PancakeX(Some(id))) =
+            req.route.as_ref().map(|r| r.mode)
+        {
+            return super::pancakex::execute::trade(&self.p, req, id).await;
+        }
+        if let Some(crate::core::types::RouteMode::Relay(id)) = req.route.as_ref().map(|r| r.mode) {
+            return super::ryze::execute::trade(&self.p, req, id).await;
+        }
         if let Some(crate::core::types::RouteMode::Slot(id)) = req.route.as_ref().map(|r| r.mode) {
             return super::fermi::trade(&self.p, req, id).await;
         }
-        if let Some(crate::core::types::RouteMode::Rfq(id) | crate::core::types::RouteMode::ZeroEx(id) | crate::core::types::RouteMode::Raindex(Some(id))) = req.route.as_ref().map(|r| r.mode) {
+        if let Some(
+            crate::core::types::RouteMode::Rfq(id)
+            | crate::core::types::RouteMode::ZeroEx(id)
+            | crate::core::types::RouteMode::Raindex(Some(id)),
+        ) = req.route.as_ref().map(|r| r.mode)
+        {
             return super::hashflow::routing::trade(&self.p, req, id).await;
         }
         // Исполнение через агрегатор KyberSwap (exec.via_kyber, решение 91): маршрут и своп строит KyberSwap по
@@ -1043,8 +1166,12 @@ impl BscDex {
         // выхода при откате по minOut (exec/executor/remeasure.rs). t81 (Тигран 10.11: согласовано): пути t78 (признак
         // Remeasure.any_executor) — как до t78; у своего сборщика при этом пере-замер остаётся (trade_path.rs).
         let via_kyber = self.p.ctx.flag("exec.via_kyber").unwrap_or(false);
-        let marked = req.route.as_ref().is_some_and(|r| r.legs.iter().flat_map(|l| &l.hops)
-            .any(|h| super::quote::vista_pricing::cash_marker(h.fee_mode)));
+        let marked = req.route.as_ref().is_some_and(|r| {
+            r.legs
+                .iter()
+                .flat_map(|l| &l.hops)
+                .any(|h| super::quote::vista_pricing::cash_marker(h.fee_mode))
+        });
         let cash_market = super::quote::vista_pricing::cash_market(&self.p);
         let path = if cash_market || marked {
             let selected =

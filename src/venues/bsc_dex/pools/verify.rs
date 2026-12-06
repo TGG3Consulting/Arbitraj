@@ -24,7 +24,7 @@ use std::str::FromStr;
 use alloy_primitives::{Address, Bytes};
 
 use crate::core::types::PoolRef;
-use crate::gateway::errors::{GatewayResult,ErrorCode};
+use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::node::call::{self, Piece};
@@ -126,7 +126,48 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate]) -> GatewayResult<Vec<Verdict
     let mut v2v3 = Vec::new();
     for (i, c) in cands.iter().enumerate() {
         match c.family.proto {
-            _ if c.family.variant.fluid_lite() || c.family.variant.euler() || c.family.variant.aqua() || c.family.variant.llamma() || c.family.variant.launch() || c.family.variant.flux_native() || c.family.variant.ambient() || c.family.variant.prop_venue() || matches!(c.family.variant,Variant::YieldBasis | Variant::BalancerV1 | Variant::BancorLegacy | Variant::BancorV3 | Variant::UniswapV1 | Variant::RubiconClassic | Variant::IntegralSize | Variant::MaverickOne | Variant::Stabull | Variant::Pendle | Variant::UmbraeDamm | Variant::UmbraeDlmm | Variant::Bundles | Variant::Antfarm | Variant::Ammalgam | Variant::Mooniswap | Variant::Brokerbot | Variant::Temple | Variant::Surge | Variant::Dagrow | Variant::DefiPlazaMulti | Variant::DefiPlazaStable | Variant::Gemswap | Variant::BunnySwap | Variant::Virtuals | Variant::MintClub | Variant::Carbon | Variant::DeliConstant) => stable_u.push(i),
+            _ if c.family.variant.fluid_lite()
+                || c.family.variant.euler()
+                || c.family.variant.aqua()
+                || c.family.variant.llamma()
+                || c.family.variant.launch()
+                || c.family.variant.flux_native()
+                || c.family.variant.ambient()
+                || c.family.variant.prop_venue()
+                || matches!(
+                    c.family.variant,
+                    Variant::YieldBasis
+                        | Variant::BalancerV1
+                        | Variant::BancorLegacy
+                        | Variant::BancorV3
+                        | Variant::UniswapV1
+                        | Variant::RubiconClassic
+                        | Variant::IntegralSize
+                        | Variant::MaverickOne
+                        | Variant::Stabull
+                        | Variant::Pendle
+                        | Variant::UmbraeDamm
+                        | Variant::UmbraeDlmm
+                        | Variant::Bundles
+                        | Variant::Antfarm
+                        | Variant::Ammalgam
+                        | Variant::Mooniswap
+                        | Variant::Brokerbot
+                        | Variant::Temple
+                        | Variant::Surge
+                        | Variant::Dagrow
+                        | Variant::DefiPlazaMulti
+                        | Variant::DefiPlazaStable
+                        | Variant::Gemswap
+                        | Variant::BunnySwap
+                        | Variant::Virtuals
+                        | Variant::MintClub
+                        | Variant::Carbon
+                        | Variant::DeliConstant
+                ) =>
+            {
+                stable_u.push(i)
+            }
             _ if c.family.variant == Variant::RingFew => ring.push(i),
             Proto::InfinityCl | Proto::InfinityBin | Proto::UniswapV4 => v4.push(i),
             p if p.is_dodo() => dodo.push(i),
@@ -236,18 +277,38 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate]) -> GatewayResult<Vec<Verdict
     }
     // iZiSwap / Biswap V3 (решение 286): поля пула + реестр фабрики pool(x, y, fee) (verify_izi.rs).
     let list: Vec<Candidate> = izi.iter().map(|i| cands[*i].clone()).collect();
-    let mut izi_block=None;
+    let mut izi_block = None;
     for (i, mut r) in izi
         .into_iter()
         .zip(verify_izi::verify(ctx, &list, size).await)
     {
-        if let Verdict::Taken(f)=&r && f.family.variant==Variant::IziModules {
-            let head=match &izi_block{Some(h)=>h,None=>izi_block.insert(super::nami::block(ctx,"latest").await)};
-            let bound=match head{
-                Ok(at)=>Box::pin(super::izi_modules::at(ctx,f.family,f.reference.address(),(f.token0,f.token1),at)).await,
-                Err(e)=>Err(e.clone()),
+        if let Verdict::Taken(f) = &r
+            && f.family.variant == Variant::IziModules
+        {
+            let head = match &izi_block {
+                Some(h) => h,
+                None => izi_block.insert(super::nami::block(ctx, "latest").await),
             };
-            if let Err(e)=bound{r=if e.code==ErrorCode::NotApplicable{Verdict::Rejected(e.to_string())}else{Verdict::Failed(e.to_string())};}
+            let bound = match head {
+                Ok(at) => {
+                    Box::pin(super::izi_modules::at(
+                        ctx,
+                        f.family,
+                        f.reference.address(),
+                        (f.token0, f.token1),
+                        at,
+                    ))
+                    .await
+                }
+                Err(e) => Err(e.clone()),
+            };
+            if let Err(e) = bound {
+                r = if e.code == ErrorCode::NotApplicable {
+                    Verdict::Rejected(e.to_string())
+                } else {
+                    Verdict::Failed(e.to_string())
+                };
+            }
         }
         out[i] = Some(r);
     }
@@ -431,9 +492,9 @@ async fn contracts(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict> 
     probes.settle(&regs.split_off(n));
     let mut regs = regs.into_iter();
     let mut out = Vec::new();
-    let mut create_block=None;
+    let mut create_block = None;
     for (c, r) in cands.iter().zip(first) {
-        let mut verdict=match r {
+        let mut verdict = match r {
             Err(v) => v,
             Ok((a, read, key)) => match regs.next() {
                 None => Verdict::Failed("нет ответа реестра".into()),
@@ -450,22 +511,93 @@ async fn contracts(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict> 
                 },
             },
         };
-        if (c.family.variant.motoswap() || matches!(c.family.variant,Variant::KewlV2 | Variant::V2ExactRouter | Variant::SafeSwapV2 | Variant::SafeSwapProxy | Variant::DegenSwap | Variant::SafeSwapTrade | Variant::V2DualCreate2LiveFee)) && let Verdict::Taken(f)=&verdict {
-            let block=match &create_block {
-                Some(at)=>at,
-                None=>create_block.insert(super::nami::block(ctx,"latest").await),
+        if (c.family.variant.motoswap()
+            || matches!(
+                c.family.variant,
+                Variant::KewlV2
+                    | Variant::V2ExactRouter
+                    | Variant::SafeSwapV2
+                    | Variant::SafeSwapProxy
+                    | Variant::DegenSwap
+                    | Variant::SafeSwapTrade
+                    | Variant::V2DualCreate2LiveFee
+            ))
+            && let Verdict::Taken(f) = &verdict
+        {
+            let block = match &create_block {
+                Some(at) => at,
+                None => create_block.insert(super::nami::block(ctx, "latest").await),
             };
-            let checked=match block {
-                Ok(at) if c.family.variant.motoswap() => Box::pin(super::motoswap::state(ctx,c.family,f.reference.address(),(f.token0,f.token1),at)).await.map(|_|()),
-                Ok(at) if c.family.variant==Variant::DegenSwap => Box::pin(super::degenswap::router(ctx,c.family,f.reference.address(),(f.token0,f.token1),at)).await.map(|_|()),
-                Ok(at) if c.family.variant.protected_router_wallet() => Box::pin(super::safeswap_trade::market(ctx,c.family,f.reference.address(),(f.token0,f.token1),at)).await.map(|_|()),
-                Ok(at) if c.family.variant==Variant::SafeSwapProxy => Box::pin(super::safeswap::pair(ctx,c.family,f.reference.address(),(f.token0,f.token1),at)).await,
-                Ok(at) if matches!(c.family.variant,Variant::V2ExactRouter|Variant::SafeSwapV2|Variant::V2DualCreate2LiveFee) => super::v2_pair_binding::code(ctx,c.family.id,f.reference.address(),at).await,
-                Ok(at)=>super::kewl::pair(ctx,c.family.id,f.reference.address(),(f.token0,f.token1),at).await,
-                Err(e)=>Err(e.clone()),
+            let checked = match block {
+                Ok(at) if c.family.variant.motoswap() => Box::pin(super::motoswap::state(
+                    ctx,
+                    c.family,
+                    f.reference.address(),
+                    (f.token0, f.token1),
+                    at,
+                ))
+                .await
+                .map(|_| ()),
+                Ok(at) if c.family.variant == Variant::DegenSwap => {
+                    Box::pin(super::degenswap::router(
+                        ctx,
+                        c.family,
+                        f.reference.address(),
+                        (f.token0, f.token1),
+                        at,
+                    ))
+                    .await
+                    .map(|_| ())
+                }
+                Ok(at) if c.family.variant.protected_router_wallet() => {
+                    Box::pin(super::safeswap_trade::market(
+                        ctx,
+                        c.family,
+                        f.reference.address(),
+                        (f.token0, f.token1),
+                        at,
+                    ))
+                    .await
+                    .map(|_| ())
+                }
+                Ok(at) if c.family.variant == Variant::SafeSwapProxy => {
+                    Box::pin(super::safeswap::pair(
+                        ctx,
+                        c.family,
+                        f.reference.address(),
+                        (f.token0, f.token1),
+                        at,
+                    ))
+                    .await
+                }
+                Ok(at)
+                    if matches!(
+                        c.family.variant,
+                        Variant::V2ExactRouter
+                            | Variant::SafeSwapV2
+                            | Variant::V2DualCreate2LiveFee
+                    ) =>
+                {
+                    super::v2_pair_binding::code(ctx, c.family.id, f.reference.address(), at).await
+                }
+                Ok(at) => {
+                    super::kewl::pair(
+                        ctx,
+                        c.family.id,
+                        f.reference.address(),
+                        (f.token0, f.token1),
+                        at,
+                    )
+                    .await
+                }
+                Err(e) => Err(e.clone()),
             };
-            if let Err(e)=checked{
-                verdict=if e.code==ErrorCode::NotApplicable {Verdict::Rejected(e.message)} else {Verdict::Failed(e.message)};
+            if let Err(e) = checked {
+                verdict = if e.code == ErrorCode::NotApplicable {
+                    Verdict::Rejected(e.message)
+                } else {
+                    Verdict::Failed(e.message)
+                };
             }
         }
         out.push(verdict);
@@ -493,28 +625,33 @@ fn found(
     r: &Read,
     key: Option<u32>,
 ) -> Result<Found, String> {
-    if c.family.variant.motoswap() || matches!(
-        c.family.variant,
-        Variant::V2Create2
-            | Variant::OmniV2
-            | Variant::Memebox
-            | Variant::EmpireRaw | Variant::EmpireModule | Variant::EmpireNominal
-            | Variant::CandySwap
-            | Variant::V2Create2LiveFee
-            | Variant::DiamondV2
-            | Variant::EtherVista
-            | Variant::Oasis
-            | Variant::DeltaSwap
-            | Variant::V2RouterCreate2
-            | Variant::V2DualCreate2
-            | Variant::SafeSwapV2
-            | Variant::SafeSwapProxy
-            | Variant::DegenSwap | Variant::SafeSwapTrade
-            | Variant::ToonSwap
-            | Variant::V2ExactRouter
-            | Variant::V2DualCreate2LiveFee
-            | Variant::WhiteSwap
-    ) {
+    if c.family.variant.motoswap()
+        || matches!(
+            c.family.variant,
+            Variant::V2Create2
+                | Variant::OmniV2
+                | Variant::Memebox
+                | Variant::EmpireRaw
+                | Variant::EmpireModule
+                | Variant::EmpireNominal
+                | Variant::CandySwap
+                | Variant::V2Create2LiveFee
+                | Variant::DiamondV2
+                | Variant::EtherVista
+                | Variant::Oasis
+                | Variant::DeltaSwap
+                | Variant::V2RouterCreate2
+                | Variant::V2DualCreate2
+                | Variant::SafeSwapV2
+                | Variant::SafeSwapProxy
+                | Variant::DegenSwap
+                | Variant::SafeSwapTrade
+                | Variant::ToonSwap
+                | Variant::V2ExactRouter
+                | Variant::V2DualCreate2LiveFee
+                | Variant::WhiteSwap
+        )
+    {
         let hashes = super::verify_algebra_dir::hashes(ctx, c)?;
         if !hashes
             .into_iter()

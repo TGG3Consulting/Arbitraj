@@ -68,7 +68,12 @@ fn next_block_fee_is_max_of_block_and_plus_1() {
         let q = &p["quotes"][0];
         let f = |at: &str| word(&q[at]["quoter"]["result"], 1).to::<u32>();
         let want = f("at_block").max(f("at_plus_1"));
-        assert_eq!(next_block_fee(&o, ts, tick, NextBlock::BSC), Some(want), "{}", p["pool"]);
+        assert_eq!(
+            next_block_fee(&o, ts, tick, NextBlock::BSC),
+            Some(want),
+            "{}",
+            p["pool"]
+        );
     }
 }
 

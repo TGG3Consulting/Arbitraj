@@ -147,9 +147,9 @@ pub(super) async fn evaluate(
 }
 
 fn cex_pair(kinds: &[(VenueId, VenueKind)], sides: [&VenueId; 2]) -> bool {
-    sides.into_iter().all(|v| {
-        kinds.iter().find(|(id, _)| id == v).map(|(_, k)| *k) == Some(VenueKind::Cex)
-    })
+    sides
+        .into_iter()
+        .all(|v| kinds.iter().find(|(id, _)| id == v).map(|(_, k)| *k) == Some(VenueKind::Cex))
 }
 
 /// Сначала выполняется весь обычный финальный путь. При исчерпанных лимитах,

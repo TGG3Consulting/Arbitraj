@@ -5,7 +5,11 @@ use super::{addr, entry};
 use crate::core::types::{Asset, MotoswapState, PoolRef, PoolState, Side, TokenTaxes};
 use crate::venues::bsc_dex::{
     hashflow::recovery_tests,
-    pools::{families, registry::{Entry, Registry}, registry_frozen::Want},
+    pools::{
+        families,
+        registry::{Entry, Registry},
+        registry_frozen::Want,
+    },
     quote::{fluid_hop_pricing, routing::Input},
 };
 use alloy_primitives::{Address, B256, U256};
@@ -16,8 +20,11 @@ use std::{sync::mpsc, time::Duration};
 
 fn ambient(reg: &Registry) -> (Entry, B256) {
     let a: Value = serde_json::from_reader(GzDecoder::new(
-        &include_bytes!("../../../../tests/data/first_run_dex_2026-11-26/ambient_ethereum_silent_swap.json.gz")[..],
-    )).unwrap();
+        &include_bytes!(
+            "../../../../tests/data/first_run_dex_2026-11-26/ambient_ethereum_silent_swap.json.gz"
+        )[..],
+    ))
+    .unwrap();
     let n = 26_492_698;
     let hash: B256 = a["headers"][0]["hash"].as_str().unwrap().parse().unwrap();
     reg.ambient_head(Some((n, hash)));
@@ -31,17 +38,19 @@ fn recorded_goliath_and_pancake_keep_their_quote_and_refresh_paths() {
 
     let venue: Value = serde_json::from_str(include_str!(
         "../../../../tests/data/first_run_dex_2026-11-26/goliath_ethereum.json"
-    )).unwrap();
-    let profiles: Vec<Value> = serde_json::from_str(include_str!(
-        "../../../../config/first_run_dex.json"
-    )).unwrap();
-    let profile = profiles.iter().find(|p| {
-        p["chain_id"] == 1 && p["settings"]["dex.factory"] == venue["venue"]
-    }).unwrap();
+    ))
+    .unwrap();
+    let profiles: Vec<Value> =
+        serde_json::from_str(include_str!("../../../../config/first_run_dex.json")).unwrap();
+    let profile = profiles
+        .iter()
+        .find(|p| p["chain_id"] == 1 && p["settings"]["dex.factory"] == venue["venue"])
+        .unwrap();
     let family = families::make(
         profile["id"].as_str().unwrap(),
         profile["settings"]["dex.kind"].as_str().unwrap(),
-    ).unwrap();
+    )
+    .unwrap();
     assert!(family.variant.prop_venue());
     assert!(uses_wallet_quoter(family.variant));
     assert!(per_block::needs(family));
@@ -60,7 +69,10 @@ fn recorded_motoswap_uses_its_own_plan_and_block_refresh_on_ethereum() {
     let pancake = fixtures::pancake();
     assert!(moto.family.variant.motoswap());
     assert!(per_block::needs(moto.family));
-    assert_eq!(motoswap_plan::shape(&moto), Some(moto.pool.reference.address()));
+    assert_eq!(
+        motoswap_plan::shape(&moto),
+        Some(moto.pool.reference.address())
+    );
     assert!(!v2_pair_quote::on(&moto));
 
     assert!(!pancake.family.variant.motoswap());
@@ -89,17 +101,23 @@ fn path_and_head_indexes_follow_replacement_update_retain_and_snapshot() {
     assert!(!watch.watches_ambient());
     assert_eq!(watch.multi_market_edges().len(), 1);
     let snap = reg.freeze(&Want {
-        coin: moto.coin, usdt: moto.usdt, mids: &[], wbnb: None, paths: &[],
+        coin: moto.coin,
+        usdt: moto.usdt,
+        mids: &[],
+        wbnb: None,
+        paths: &[],
     });
     let frozen = Registry::frozen_from(&snap, None);
 
     // Исправление классификации одного ключа при прежних ключах пары.
     let mut replacement = moto.clone();
     replacement.pool.state = ambient.pool.state.clone();
-    reg.update(r, |e| e.pool.state = replacement.pool.state.clone()).unwrap();
+    reg.update(r, |e| e.pool.state = replacement.pool.state.clone())
+        .unwrap();
     assert!(watch.watches_ambient());
     assert!(watch.multi_market_edges().is_empty());
-    reg.update(r, |e| e.pool.state = moto.pool.state.clone()).unwrap();
+    reg.update(r, |e| e.pool.state = moto.pool.state.clone())
+        .unwrap();
     assert!(!watch.watches_ambient());
     assert_eq!(watch.multi_market_edges().len(), 1);
     // Стандартная замена через put, включая возврат последнего пути.
@@ -112,7 +130,11 @@ fn path_and_head_indexes_follow_replacement_update_retain_and_snapshot() {
     assert_eq!(watch.multi_market_edges().len(), 1);
     reg.retain(|_| false);
     assert!(watch.multi_market_edges().is_empty());
-    assert!(!watch.has_market_paths.load(std::sync::atomic::Ordering::Acquire));
+    assert!(
+        !watch
+            .has_market_paths
+            .load(std::sync::atomic::Ordering::Acquire)
+    );
     assert_eq!(frozen.multi_market_edges().len(), 1);
 }
 
@@ -126,12 +148,20 @@ async fn bsc_quote_checks_paths_while_pool_registry_is_write_locked() {
     assert!(crate::venues::bsc_dex::pools::fluid_dex_lite::shape(&pair).is_none());
     q.reg.put(pair.clone());
     let input = Input {
-        asset: Asset { chain: None, ticker: pair.ticker.clone(), contract: Some(pair.coin) },
+        asset: Asset {
+            chain: None,
+            ticker: pair.ticker.clone(),
+            contract: Some(pair.coin),
+        },
         side: Side::Buy,
         qty: Decimal::ONE,
         coin: pair.coin,
         usdt: pair.usdt,
-        taxes: TokenTaxes { buy_pct: Decimal::ZERO, sell_pct: Decimal::ZERO, transfer_pct: Decimal::ZERO },
+        taxes: TokenTaxes {
+            buy_pct: Decimal::ZERO,
+            sell_pct: Decimal::ZERO,
+            transfer_pct: Decimal::ZERO,
+        },
         coin_dec: 18,
         usdt_dec: 18,
         entries: vec![pair],

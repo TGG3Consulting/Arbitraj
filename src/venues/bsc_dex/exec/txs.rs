@@ -131,7 +131,16 @@ pub async fn send_tipped(
     fees: (Option<u128>, Option<&Map<String, Value>>),
 ) -> GatewayResult<Done> {
     // Keep the transport state machine out of every caller that wraps a swap in a task-local scope.
-    Box::pin(send_with_gas(env, slot, call, with_tip, keep, GasSource::Node(cap), fees)).await
+    Box::pin(send_with_gas(
+        env,
+        slot,
+        call,
+        with_tip,
+        keep,
+        GasSource::Node(cap),
+        fees,
+    ))
+    .await
 }
 
 use super::super::tokenlon::private_node::Measurement;
@@ -269,9 +278,12 @@ async fn send_with_gas(
     let base_need = need.saturating_add(extra);
     let need = super::gas_fund::add_native_reserve(ctx, value, base_need)?;
     let preclaimed = !reserved && super::direct_claim::pending();
-    let mut claim = plan.as_ref().filter(|_| !reserved && !preclaimed).map(|plan| {
-        early_root::Claim::start(ctx, slot, signed.hash, nonce, plan.inline_snapshot())
-    });
+    let mut claim = plan
+        .as_ref()
+        .filter(|_| !reserved && !preclaimed)
+        .map(|plan| {
+            early_root::Claim::start(ctx, slot, signed.hash, nonce, plan.inline_snapshot())
+        });
     #[cfg(test)]
     send::benchmark_phase("phase.balance_start");
     let have = super::gas_fund::checked_balance(ctx, from, need).await?;
@@ -316,11 +328,33 @@ async fn send_with_gas(
         None
     };
     let commitment = if preclaimed {
-        super::direct_claim::confirm(ctx,from,nonce,match to {TxKind::Call(a)=>Some(a),TxKind::Create=>None},value,&data,fixed.is_some()).await?
-    } else { None };
-    let promotion=commitment.map(|i|super::direct_claim::promote(ctx,i,signed.hash,
-        plan.as_ref().map(|p|p.inline_snapshot())));
-    if (reserved || (preclaimed && promotion.is_none())) && let Some(plan) = &plan {
+        super::direct_claim::confirm(
+            ctx,
+            from,
+            nonce,
+            match to {
+                TxKind::Call(a) => Some(a),
+                TxKind::Create => None,
+            },
+            value,
+            &data,
+            fixed.is_some(),
+        )
+        .await?
+    } else {
+        None
+    };
+    let promotion = commitment.map(|i| {
+        super::direct_claim::promote(
+            ctx,
+            i,
+            signed.hash,
+            plan.as_ref().map(|p| p.inline_snapshot()),
+        )
+    });
+    if (reserved || (preclaimed && promotion.is_none()))
+        && let Some(plan) = &plan
+    {
         claim = Some(early_root::Claim::start(
             ctx,
             slot,
@@ -400,8 +434,18 @@ async fn send_with_gas(
     let manual = crate::gateway::exit_scope::uncapped_handle()
         .map(|h| (crate::gateway::exit_scope::deal().unwrap_or_default(), h));
     let outgoing = Box::pin(async {
-        if let (Some(plan),Some(adoption))=(&plan,&promotion) {
-            return plan.dispatch_family(ctx,&env.stats,&ready,&signed.raw,max_block,terms,adoption.clone()).await;
+        if let (Some(plan), Some(adoption)) = (&plan, &promotion) {
+            return plan
+                .dispatch_family(
+                    ctx,
+                    &env.stats,
+                    &ready,
+                    &signed.raw,
+                    max_block,
+                    terms,
+                    adoption.clone(),
+                )
+                .await;
         }
         if let (Some(plan), Some(manifest)) = (&plan, family.as_ref()) {
             return plan
@@ -426,7 +470,10 @@ async fn send_with_gas(
             terms,
         )
         .await;
-        let family=match promotion {Some(adoption)=>Some(adoption.await?),None=>family};
+        let family = match promotion {
+            Some(adoption) => Some(adoption.await?),
+            None => family,
+        };
         if let (Some(m), Err(e)) = (&family, &result)
             && e.code == ErrorCode::ChannelRejected
         {
@@ -488,7 +535,8 @@ async fn send_with_gas(
     };
     send::sent_log::sent(ctx, sent, &d).await;
     let hold = slot.hold();
-    let subs_log: std::sync::Arc<std::sync::Mutex<Vec<alloy_primitives::B256>>> = Default::default();
+    let subs_log: std::sync::Arc<std::sync::Mutex<Vec<alloy_primitives::B256>>> =
+        Default::default();
     let watch = Watch {
         ctx: ctx.clone(),
         heads: env.heads.clone(),
@@ -505,7 +553,11 @@ async fn send_with_gas(
         channels: channels.clone(),
         lanes: d.lanes.clone(),
         cancels: cancel_log.clone(),
-        replace: if plain && manifest.is_none() { super::replace::current() } else { None },
+        replace: if plain && manifest.is_none() {
+            super::replace::current()
+        } else {
+            None
+        },
         subs: subs_log.clone(),
         key,
         chain_id: chain,
@@ -593,7 +645,12 @@ async fn send_with_gas(
         .receipt
         .as_ref()
         .and_then(|r| r.transaction_hash)
-        .filter(|h| subs_log.lock().unwrap_or_else(|p| p.into_inner()).contains(h))
+        .filter(|h| {
+            subs_log
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .contains(h)
+        })
         .unwrap_or(signed.hash);
     let mut chain = super::chain_tx::chain_tx(landed, nonce, channels, method, &t, tip_bnb);
     // Решение 236, дополнение п. 6: чаевые — отдельная транзакция (nonce + 1); её хеш — в факт (позднее выяснение).

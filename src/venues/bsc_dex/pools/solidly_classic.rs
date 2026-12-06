@@ -135,7 +135,7 @@ pub(crate) async fn state(
     }
     let factory = solidly_classic_factory::at(ctx, f, tag).await?;
     if f.variant.solidly_clone() {
-        return Box::pin(super::solidly_clone::state(ctx,f,pool,factory,tag)).await;
+        return Box::pin(super::solidly_clone::state(ctx, f, pool, factory, tag)).await;
     }
     let accepted = super::verify_algebra_dir::hashes_for(ctx, f.id)
         .map_err(|e| ctx.err(ErrorCode::NotApplicable, e))?;
@@ -183,8 +183,14 @@ pub(crate) async fn state(
         return Err(bad());
     }
     if f.variant == super::family_variant::Variant::SolidlyPairOverride
-        && (method!="factory_pair_override" || !matches!(rule,crate::core::types::FeeRule::Numerator{denominator:10000})
-            || fee::optional(ctx,"dex.solidly_pause_method",f.id)?.as_deref()!=Some("isPaused()")) {
+        && (method != "factory_pair_override"
+            || !matches!(
+                rule,
+                crate::core::types::FeeRule::Numerator { denominator: 10000 }
+            )
+            || fee::optional(ctx, "dex.solidly_pause_method", f.id)?.as_deref()
+                != Some("isPaused()"))
+    {
         return Err(bad());
     }
     let (target, wire) = fee::fee_call(ctx, f, Some(&method), (factory, pool, m.st))?;
@@ -195,7 +201,7 @@ pub(crate) async fn state(
     };
     let bal = IERC20::balanceOfCall { owner: pool };
     // У старых профилей getFee(bool) фактический вызывающий контракта — проверенная выше CREATE2-пара.
-    let read_fee=if method=="factory_stable" {
+    let read_fee = if method == "factory_stable" {
         json!([{"from":pool,"to":target,"data":wire},tag])
     } else {
         json!([{"to":target,"data":wire},tag])
@@ -206,7 +212,7 @@ pub(crate) async fn state(
             batch::view(tag, factory, pair.clone()),
             batch::view(tag, m.t0, bal.clone()),
             batch::view(tag, m.t1, bal.clone()),
-            ("eth_call",read_fee),
+            ("eth_call", read_fee),
         ],
     )
     .await?;

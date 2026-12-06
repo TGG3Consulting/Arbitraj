@@ -36,10 +36,20 @@ pub fn find(ctx: &Ctx, coins: &HashMap<Address, String>, mids: &[Mid]) -> (Vec<F
 
 /// Для графа с тремя шагами нужны также пары промежуточных валют с
 /// разрешённой нативной обёрткой. Храним единственную ориентацию (CHF как coin, WETH как quote).
-pub(super) fn wrapped_bridges(ctx:&Ctx,mids:&[Mid])->(HashMap<Address,String>,Vec<Mid>){
-    let Some((wrapped,allowed)) = super::super::quote::rate::bridge_settings(ctx) else{return Default::default();};
-    let Some(w)=mids.iter().find(|m|m.address==wrapped) else{return Default::default();};
-    (mids.iter().filter(|m|m.address!=wrapped && allowed.contains(&m.address)).map(|m|(m.address,m.ticker.clone())).collect(),vec![w.clone()])
+pub(super) fn wrapped_bridges(ctx: &Ctx, mids: &[Mid]) -> (HashMap<Address, String>, Vec<Mid>) {
+    let Some((wrapped, allowed)) = super::super::quote::rate::bridge_settings(ctx) else {
+        return Default::default();
+    };
+    let Some(w) = mids.iter().find(|m| m.address == wrapped) else {
+        return Default::default();
+    };
+    (
+        mids.iter()
+            .filter(|m| m.address != wrapped && allowed.contains(&m.address))
+            .map(|m| (m.address, m.ticker.clone()))
+            .collect(),
+        vec![w.clone()],
+    )
 }
 
 /// Монеты подписки вместе с промежуточными (для пулов «промежуточная — USDT» и проверок налогов). Ошибок нет.

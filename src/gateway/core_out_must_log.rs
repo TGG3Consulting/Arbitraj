@@ -70,7 +70,9 @@ pub fn describe(ev: &MarketEvent) -> String {
     match ev {
         MarketEvent::Notice { code, .. } => format!("уведомление {code}"),
         MarketEvent::WalletQueue(w) => format!("очередь кошелька {}: {:?}", w.venue.0, w.state),
-        MarketEvent::WalletPersist(w) => format!("запись состояния кошелька {}: ok={}", w.key, w.ok),
+        MarketEvent::WalletPersist(w) => {
+            format!("запись состояния кошелька {}: ok={}", w.key, w.ok)
+        }
         MarketEvent::ExitGap(g) => {
             format!("замер выхода {} (сделка {})", g.asset.ticker, g.deal_id)
         }

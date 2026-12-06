@@ -120,12 +120,24 @@ pub async fn build(
             let mut overrides = Vec::new();
             if version == code::Version::V6 {
                 let engine = at.create(1);
-                let have: Bytes = rpc::call(ctx, "eth_getCode", serde_json::json!([engine, "latest"])).await?;
+                let have: Bytes =
+                    rpc::call(ctx, "eth_getCode", serde_json::json!([engine, "latest"])).await?;
                 if !have.is_empty() {
-                    return Err(ctx.err(ErrorCode::NoRoute, format!("адрес движка V6 {engine:#x} занят")));
+                    return Err(ctx.err(
+                        ErrorCode::NoRoute,
+                        format!("адрес движка V6 {engine:#x} занят"),
+                    ));
                 }
-                state.push((B256::from(alloy_primitives::U256::from(2)), engine.into_word()));
-                overrides.push(Override { address: engine, code: code::engine_v6().map_err(internal)?, state: Vec::new(), diff: false });
+                state.push((
+                    B256::from(alloy_primitives::U256::from(2)),
+                    engine.into_word(),
+                ));
+                overrides.push(Override {
+                    address: engine,
+                    code: code::engine_v6().map_err(internal)?,
+                    state: Vec::new(),
+                    diff: false,
+                });
             }
             overrides.push(Override {
                 address: at,

@@ -152,8 +152,16 @@ impl Watch {
 
 /// Итог по найденной квитанции (индекс 0 — исходная, больше — отмена). Ошибок нет.
 pub fn landed(w: &Watch, ours: &[B256], i: usize, r: Receipt) -> Tracked {
-    let sub = w.subs.lock().unwrap_or_else(|p| p.into_inner()).contains(&ours[i]);
-    let swap = sub || ours[i] == w.hash || w.variants.as_ref().is_some_and(|m| m.variants.iter().any(|v|v.hash == ours[i]));
+    let sub = w
+        .subs
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains(&ours[i]);
+    let swap = sub
+        || ours[i] == w.hash
+        || w.variants
+            .as_ref()
+            .is_some_and(|m| m.variants.iter().any(|v| v.hash == ours[i]));
     if !swap {
         return Tracked {
             outcome: TxOutcome::NotIncluded,
@@ -163,7 +171,7 @@ pub fn landed(w: &Watch, ours: &[B256], i: usize, r: Receipt) -> Tracked {
         };
     }
     let ok = r.status == U64::from(1u8);
-    let actual = w.variants.as_ref().map(|m|m.channels(ours[i]));
+    let actual = w.variants.as_ref().map(|m| m.channels(ours[i]));
     // Решение 497 (К-4): полосы ещё ждут ответа — исход по каналам неизвестен, «в блоке» никому не засчитывается;
     // иначе — по снимку всех принявших (с поздними).
     let lanes = w.lanes.as_ref().map(super::dispatch_early::snapshot);

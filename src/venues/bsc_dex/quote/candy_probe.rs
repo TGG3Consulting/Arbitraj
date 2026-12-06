@@ -140,8 +140,7 @@ mod tests {
         );
         let dx = U256::from(400_000);
         let gross = dx * U256::from(9985) * U256::from(1_001_100_000u64)
-            / (U256::from(998_902_856u64) * U256::from(10_000)
-                + dx * U256::from(9985));
+            / (U256::from(998_902_856u64) * U256::from(10_000) + dx * U256::from(9985));
         assert_eq!(
             expected(&second, 1500, receiver, false, dx),
             Some(gross - gross * U256::from(30) / U256::from(10_000))

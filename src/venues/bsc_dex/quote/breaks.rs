@@ -52,8 +52,15 @@ pub async fn breaks(
             ),
         )
     })?;
-    if q.checks.coin(&coin).is_some_and(|c|matches!(c.taxes,crate::core::types::CheckState::OneShare(_))) {
-        return Ok(if limit>0 && max_qty>=Decimal::ONE {vec![Decimal::ONE]} else {Vec::new()});
+    if q.checks
+        .coin(&coin)
+        .is_some_and(|c| matches!(c.taxes, crate::core::types::CheckState::OneShare(_)))
+    {
+        return Ok(if limit > 0 && max_qty >= Decimal::ONE {
+            vec![Decimal::ONE]
+        } else {
+            Vec::new()
+        });
     }
     let dec = q.tokens.decimals(ctx, coin).await?;
     let usdt = q.tokens.usdt(ctx)?;

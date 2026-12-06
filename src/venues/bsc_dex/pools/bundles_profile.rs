@@ -146,8 +146,7 @@ async fn read(ctx: &Ctx, p: Profile, at: &Value) -> GatewayResult<Common> {
     if header.selector() != *at {
         return Err(bad());
     }
-    let now = super::super::check::sim_base::Base::next_of(ctx, header.timestamp.to())?
-        as u32;
+    let now = super::super::check::sim_base::Base::next_of(ctx, header.timestamp.to())? as u32;
     let fee_rate_after = super::antfarm_book::projected_oracle(
         ctx,
         oracle,

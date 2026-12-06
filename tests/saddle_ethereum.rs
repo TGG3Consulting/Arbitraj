@@ -12,18 +12,42 @@ fn amount(value: &Value) -> U256 {
 fn registry_pause_and_permissionless_pool_swaps() {
     let doc: Value = serde_json::from_str(include_str!(
         "data/first_run_dex_2026-11-26/saddle_ethereum.json"
-    )).unwrap();
+    ))
+    .unwrap();
     let pools = doc["pools"].as_object().unwrap();
     assert_eq!(pools.len(), 33);
-    assert_eq!(pools.values().filter(|p| p["verified_pause"] == true).count(), 28);
+    assert_eq!(
+        pools
+            .values()
+            .filter(|p| p["verified_pause"] == true)
+            .count(),
+        28
+    );
     let active = doc["active"].as_array().unwrap();
     assert_eq!(active.len(), 1);
     let p = &pools[active[0].as_str().unwrap()];
-    assert_eq!(p["clone_target"], doc["verified"]["PermissionlessSwap"]["address"]);
-    let balances: Vec<_> = p["balances"].as_array().unwrap().iter().map(amount).collect();
-    let rates: Vec<_> = p["decimals"].as_array().unwrap().iter()
-        .map(|d| rate_for_decimals(d.as_u64().unwrap() as u8).unwrap()).collect();
-    let template = Template { amp_precision: U256::from(100), max_rounds: 256, strict: true, pair_d: false };
+    assert_eq!(
+        p["clone_target"],
+        doc["verified"]["PermissionlessSwap"]["address"]
+    );
+    let balances: Vec<_> = p["balances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(amount)
+        .collect();
+    let rates: Vec<_> = p["decimals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| rate_for_decimals(d.as_u64().unwrap() as u8).unwrap())
+        .collect();
+    let template = Template {
+        amp_precision: U256::from(100),
+        max_rounds: 256,
+        strict: true,
+        pair_d: false,
+    };
     let swaps = p["swaps"].as_array().unwrap();
     assert_eq!(swaps.len(), 12);
     let mut coverage = [[0; 3]; 3];
@@ -40,8 +64,19 @@ fn registry_pause_and_permissionless_pool_swaps() {
         assert_eq!(returned(5), expected);
         assert_eq!(returned(2) - returned(6), input);
         assert_eq!(returned(7) - returned(3), expected);
-        assert_eq!(exchange_out_t(i, j, input, &balances, &rates, amount(&p["a_precise"]),
-                                 amount(&p["fee"]), &template), Some(expected));
+        assert_eq!(
+            exchange_out_t(
+                i,
+                j,
+                input,
+                &balances,
+                &rates,
+                amount(&p["a_precise"]),
+                amount(&p["fee"]),
+                &template
+            ),
+            Some(expected)
+        );
         coverage[i][j] += 1;
     }
     assert_eq!(coverage, [[0, 2, 2], [2, 0, 2], [2, 2, 0]]);

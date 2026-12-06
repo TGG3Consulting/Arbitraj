@@ -114,6 +114,10 @@ pub async fn on_event(core: &Core, q: &WalletQueue, name: &str) {
 /// Решение 497 (spec-T Б): кнопки «Купить газ: <биржа>» — биржи строк маппинга кошелька (решение 132); кошелёк
 /// «DEX ↔ DEX» — все подключённые биржи. Принимает: ядро, площадку DEX, кошелёк. Ошибок нет.
 fn buttons(core: &Core, dex: &str, wallet: &str) -> Vec<crate::notify::acts::Act> {
+    // Аудит 4 N1: покупка или вывод с неизвестным исходом — покупать нельзя, только «Проверено, снять».
+    if super::gas_buy::current(wallet).is_some_and(|b| super::gas_buy::unknown(&b.stage)) {
+        return vec![crate::notify::acts::e::gas_checked(wallet)];
+    }
     let cex: Vec<String> = super::engine::rd(&core.inner.kinds)
         .iter()
         .filter(|(_, k)| *k == crate::gateway::contract::VenueKind::Cex)

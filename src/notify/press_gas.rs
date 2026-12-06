@@ -57,6 +57,19 @@ impl Ctx<'_> {
         }
     }
 
+    /// Аудит 4 N1: «Проверено, снять» — вопрос «Да». Принимает: кошелёк. Ошибки: текст для нажавшего.
+    pub fn gas_checked(&self, wallet: &str) -> Result<Pending, String> {
+        let b = crate::core::gas_buy::current(wallet).ok_or("Снимать нечего: покупки газа нет")?;
+        let q = format!(
+            "Проверили на {} ордер и историю выводов для кошелька {}? Этап «{}» будет снят, новая покупка и повтор вывода \
+             снова возможны.",
+            super::human::venue(&b.cex.0),
+            self.settings.accounts().wallet(wallet).map_or_else(|| wallet.to_string(), |w| w.name),
+            crate::core::gas_buy::stage_text(&b.stage)
+        );
+        Ok(pending(ManualAction::GasBuyChecked { wallet: wallet.into() }, None, q))
+    }
+
     /// «Повторить вывод»: вопрос «Да». Ошибки: текст для нажавшего.
     pub fn gas_retry(&self, arg: &str) -> Result<Pending, String> {
         let (cex, wallet, dex) = parts(arg).ok_or(BAD)?;

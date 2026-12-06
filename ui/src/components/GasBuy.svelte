@@ -78,6 +78,11 @@
         <button disabled={busy === key(r)} onclick={() => run(r, { BuyGas: { dex: r.dex, wallet: r.wallet, cex: f.cex, usdt: String(f.usdt) } },
           `Купить ${p.ticker} на ${f.cex} на ${f.usdt} USDT и вывести по BSC на кошелёк ${r.name}?`)}>Купить газ</button>
       {:else if plans[key(r)]}<p class="err">{plans[key(r)].why}</p>{/if}
+      {#if r.stage?.text?.includes('неизвестен')}
+        <!-- Аудит 4 N1: этап с неизвестным исходом снимает только человек после проверки на бирже. -->
+        <button disabled={busy === key(r)} onclick={() => run(r, { GasBuyChecked: { wallet: r.wallet } },
+          `Проверили на ${r.stage.cex} ордер и историю выводов для кошелька ${r.name}? Этап «${r.stage.text}» будет снят.`)}>Проверено, снять</button>
+      {/if}
       {#if r.stage?.text?.includes('вывод отклонён')}
         <button disabled={busy === key(r)} onclick={() => run(r, { RetryGasWithdraw: { dex: r.dex, wallet: r.wallet, cex: r.stage.cex } },
           `Повторить вывод купленного газа с ${r.stage.cex} на кошелёк ${r.name}?`)}>Повторить вывод</button>

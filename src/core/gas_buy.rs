@@ -16,9 +16,11 @@
 //!    остановленная очередь подпишет отмену после поступления (venues/bsc_dex/send/gas_feed.rs).
 //!
 //! Аудит code-audit-2: С1 — исход ордера покупки неизвестен (после выяснения outcome_resolve в trade_ops) — этап
-//! BuyUnknown; С2 — вывод вернул OutcomeUnknown — этап WithdrawUnknown («ждём поступление», не «отклонён»). Пока у
-//! биржи открыто «исход неизвестен» (risk.outcome_open: снимает выяснение бота или человек паузой площадки), новая
-//! покупка и «Повторить вывод» по кошельку запрещены; газ пришёл на кошелёк — запись снимается (take_credited).
+//! BuyUnknown; С2 — вывод вернул OutcomeUnknown — этап WithdrawUnknown («ждём поступление», не «отклонён»).
+//! Аудит 4 N1/N7: этап с неизвестным исходом САМ запрещает новую покупку и «Повторить вывод» (и после перезапуска —
+//! этап читается из базы); снимает его только человек кнопкой «Проверено, снять» (ManualAction::GasBuyChecked) после
+//! проверки на бирже. Поступление газа на кошелёк этап не снимает (сумма не сверяется с выводом; купленное могло
+//! остаться на бирже).
 //! М2 — этапы пишутся в wallet_state.sqlite (core/gas_buy_store.rs) и читаются при запуске.
 //! Покупка газа nonce кошелька не трогает.
 //! Кто вызывает: core/commands.rs (run_command), core/queue_gas.rs (record), api/notify (ход — progress).
@@ -128,11 +130,48 @@ pub async fn restore(core: &Core) {
     }
 }
 
-/// Открыто ли у биржи «исход неизвестен» (выясняет бот или ждёт человека). Ошибок нет.
-fn unknown_open(core: &Core, cex: &VenueId) -> bool {
-    super::engine::lk(&core.inner.risk)
-        .outcome_open
-        .contains_key(cex)
+/// Этап с неизвестным исходом (С1, С2). Ошибок нет.
+pub fn unknown(s: &Stage) -> bool {
+    matches!(s, Stage::BuyUnknown | Stage::WithdrawUnknown(_))
+}
+
+/// Покупки с неизвестным исходом: кошелёк → покупка (экран — кошелёк виден и без нехватки газа). Ошибок нет.
+pub fn unknown_all() -> Vec<(String, Buy)> {
+    buys()
+        .iter()
+        .filter(|(_, b)| unknown(&b.stage))
+        .map(|(w, b)| (w.clone(), b.clone()))
+        .collect()
+}
+
+/// Что делает: «Проверено, снять» (аудит 4 N1) — снимает этап с неизвестным исходом. Принимает: ядро, кошелёк, кто.
+/// Возвращает: текст итога. Ошибки: этапа с неизвестным исходом нет или идёт команда.
+async fn checked(core: &Core, wallet: &str, who: &str) -> Result<String, String> {
+    let b = {
+        let mut m = buys();
+        if !m.get(wallet).is_some_and(|b| !b.busy && unknown(&b.stage)) {
+            return Err("Снимать нечего: покупки или вывода газа с неизвестным исходом нет".into());
+        }
+        super::gas_buy_store::save(core, wallet, None);
+        m.remove(wallet)
+    };
+    let b = b.ok_or("Снимать нечего")?;
+    let line = format!(
+        "Купить газ: «{}» на {} снято человеком ({who}) после проверки на бирже",
+        stage_text(&b.stage),
+        b.cex.0
+    );
+    core.inner
+        .deps
+        .log(
+            Level::Warn,
+            "core.gas_buy",
+            Some(&b.cex.0),
+            line.clone(),
+            None,
+        )
+        .await;
+    Ok(line)
 }
 
 /// Покупка газа кошелька сейчас (экран, Telegram). Ошибок нет.
@@ -144,13 +183,7 @@ pub fn current(wallet: &str) -> Option<Buy> {
 /// Возвращает: (биржа, хеш вывода, сумма USDT); None — покупки через бота не было. Ошибок нет.
 pub fn take_credited(core: &Core, wallet: &str) -> Option<(String, String, Decimal)> {
     let mut m = buys();
-    // Газ пришёл на кошелёк: запись «исход неизвестен» снимается (аудит С1, С2) — текст «пополнено» без хеша.
-    if matches!(m.get(wallet), Some(b) if !b.busy && matches!(b.stage, Stage::BuyUnknown | Stage::WithdrawUnknown(_)))
-    {
-        m.remove(wallet);
-        super::gas_buy_store::save(core, wallet, None);
-        return None;
-    }
+    // Аудит 4 N7: поступление газа этап «исход неизвестен» не снимает — только человек («Проверено, снять»).
     match m.get(wallet) {
         Some(Buy {
             stage: Stage::Credited(h),
@@ -176,6 +209,7 @@ pub async fn command(core: &Core, a: &ManualAction, who: &str) -> Option<Result<
             cex,
             usdt,
         } => Some(buy(core, dex, wallet, cex, usdt, who).await),
+        ManualAction::GasBuyChecked { wallet } => Some(checked(core, wallet, who).await),
         ManualAction::RetryGasWithdraw { dex, wallet, cex } => {
             Some(retry(core, dex, wallet, cex, who).await)
         }
@@ -191,25 +225,15 @@ fn mark(
     usdt: Decimal,
     retry: bool,
 ) -> Result<Mark, String> {
-    let open = |v: &VenueId| unknown_open(core, v);
     let mut m = buys();
     if let Some(b) = m.get_mut(wallet) {
-        // Аудит С1, С2: исход неизвестен и у биржи ещё открыто «исход неизвестен» — ни покупки, ни повтора вывода.
-        if !b.busy
-            && matches!(b.stage, Stage::BuyUnknown | Stage::WithdrawUnknown(_))
-            && open(&b.cex)
-        {
+        // Аудит 4 N1: этап с неизвестным исходом запрещает и покупку, и повтор вывода — до «Проверено, снять».
+        if !b.busy && unknown(&b.stage) {
             return Err(format!(
-                "Купить газ: {} на {} — дождитесь выяснения исхода (или проверьте на бирже и снимите паузу площадки).",
+                "Купить газ: {} на {} — проверьте на бирже (ордер, история выводов) и нажмите «Проверено, снять».",
                 stage_text(&b.stage),
                 b.cex.0
             ));
-        }
-        // Человек снял «исход неизвестен» площадки: покупка с неизвестным исходом — можно новую; вывод с неизвестным
-        // исходом — монета считается на бирже, доступен «Повторить вывод».
-        match b.stage {
-            Stage::WithdrawUnknown(q) if !b.busy => b.stage = Stage::WithdrawFailed(q),
-            _ => {}
         }
         if b.busy {
             return Err(format!(

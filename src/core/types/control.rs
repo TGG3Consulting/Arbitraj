@@ -245,6 +245,9 @@ pub enum ManualAction {
     BuyGas { dex: String, wallet: String, cex: String, usdt: String },
     /// Решение 497 (spec-T Б): «Повторить вывод» купленного газа с `cex` на кошелёк `wallet` (без новой покупки).
     RetryGasWithdraw { dex: String, wallet: String, cex: String },
+    /// Аудит 4 N1: «Проверено, снять» — человек проверил на бирже покупку или вывод газа с неизвестным исходом
+    /// кошелька `wallet`; этап снимается, новая покупка и повтор вывода снова возможны.
+    GasBuyChecked { wallet: String },
     /// Решение 497 (M1, Р13.12, Р16.1): [Да] на вопрос «Продать?» при газе выше потолка; nonce None — первый вопрос
     /// (итог команды продажи), Some — повторный (продажа не вошла за срок, трекер держит nonce). Срок
     /// notify.dialog_ttl_s на него не действует (Р18.1) — защиту даёт ядро: исполняется, только пока вопрос жив.
@@ -301,6 +304,7 @@ impl ManualAction {
             Self::DeployExecutor { .. } => "Развернуть исполнитель",
             Self::BuyGas { .. } => "Купить газ",
             Self::RetryGasWithdraw { .. } => "Повторить вывод газа",
+            Self::GasBuyChecked { .. } => "Проверено, снять",
             Self::GasConfirm { .. } => "Да, продать",
             Self::GasConfirmNo { .. } => "Нет",
         }

@@ -8,7 +8,8 @@
 //! От чего зависит: core/queue_gas.rs, core/gas_buy.rs, core/gas_buy_plan.rs.
 //! Настройки: нет.
 //!
-//! GET /api/gas-buy — [{dex, wallet, name, have, need, ticker, venues: [биржи], stage}]
+//! GET /api/gas-buy — [{dex, wallet, name, have, need, ticker, venues: [биржи], stage}]; кошельки с этапом «исход
+//! неизвестен» — и без нехватки (аудит 4 N1, кнопка «Проверено, снять» — GasBuyChecked)
 //! GET /api/gas-buy/plan?dex=&wallet=&cex=&usdt= — {qty, ticker, withdraw_fee, arrives} или 400 с причиной
 
 use axum::Json;
@@ -34,7 +35,19 @@ pub async fn list(State(st): State<AppState>) -> Json<Value> {
             json!({ "dex": dex, "venues": crate::core::queue_gas::buy_venues(core, &wallet), "wallet": wallet,
                 "name": name, "have": have.normalize(), "need": need.normalize(), "ticker": ticker, "stage": stage })
         })
-        .collect();
+        .collect::<Vec<Value>>();
+    // Аудит 4 N1: кошельки с покупкой или выводом газа с неизвестным исходом видны и без нехватки газа — для кнопки
+    // «Проверено, снять».
+    let mut rows = rows;
+    for (wallet, b) in crate::core::gas_buy::unknown_all() {
+        if rows.iter().any(|r| r["wallet"] == wallet.as_str()) {
+            continue;
+        }
+        let name = core.inner.deps.settings.accounts().wallet(&wallet).map_or_else(|| wallet.clone(), |w| w.name);
+        let stage = json!({ "cex": b.cex.0, "text": crate::core::gas_buy::stage_text(&b.stage), "busy": b.busy });
+        rows.push(json!({ "dex": "", "venues": [], "wallet": wallet, "name": name, "have": null, "need": null,
+            "ticker": "", "stage": stage }));
+    }
     Json(Value::Array(rows))
 }
 

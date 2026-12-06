@@ -9,8 +9,8 @@
 //!    («не найден» = «пока не найден», повторной постановки ордера нет никогда):
 //!    - отмена в блоке (TxNotIncluded с хешем отмены) — монета на кошельке: режим застрявшей монеты (stuck::handle,
 //!      как cancel_confirmed живого пути, решение 229);
-//!    - продажа вошла (исходная, замещение или вариант) — факт в хронологию, сделка ждёт человека («Продано вручную»
-//!      по факту): автоматического закрытия продажи с середины в коде нет;
+//!    - продажа вошла (исходная, замещение или вариант) — засчитывается ботом (Р17.1 вариант А): sell::filled — та же
+//!      функция закрытия исполненной продажи, что у живого пути (учёт, факт, остаток, закрытие и возврат USDT);
 //!    - не выяснено до предела / площадка не умеет / разбор не удался — человек (interrupt).
 //!
 //! По окончании — сводка deal.restart_summary (всего, выяснено ботом, человеку — с причинами).
@@ -28,6 +28,9 @@ use super::stuck_reason::StuckReason;
 
 /// Строка хронологии на время выяснения.
 pub const RESOLVING: &str = "Сделка прервана перезапуском — выясняется после перезапуска (бот проверяет исход продажи сам)";
+
+/// Причина продажи для хронологии и итога (sell::filled) — выяснено после перезапуска.
+pub const AFTER: &str = "выяснено после перезапуска";
 
 /// Итог выяснения сделки.
 enum End {
@@ -100,11 +103,16 @@ async fn one(core: &Core, id: &str) -> End {
     loop {
         match gw.resolve_trade(req.clone(), &pend).await {
             Ok(Some(r)) if r.filled_qty > rust_decimal::Decimal::ZERO => {
-                let why = format!(
-                    "продажа вошла (выяснено после перезапуска): {} по {} ({}) — закройте «Продано вручную» по факту",
+                // Р17.1 вариант А: вошедшая продажа засчитывается ботом — та же функция закрытия, что у живого пути.
+                let mut deal = d.clone();
+                deal.step = Step::Selling;
+                deal.note(format!(
+                    "Выяснено после перезапуска: продажа вошла — {} по {} ({})",
                     r.filled_qty, r.avg_price, r.venue_ref
-                );
-                return to_human(core, id, why).await;
+                ));
+                let t = format!("продажа вошла: {} по {}", r.filled_qty, r.avg_price);
+                super::sell::filled(core, deal, r, AFTER).await;
+                return End::Auto(t);
             }
             Ok(Some(_)) => return to_human(core, id, "продажа не исполнилась (выяснено после перезапуска)".into()).await,
             Err(e) if e.code == ErrorCode::TxNotIncluded && e.tx.as_ref().is_some_and(|t| t.cancel_hash.is_some()) => {
@@ -122,3 +130,7 @@ async fn one(core: &Core, id: &str) -> End {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "restart_filled_tests.rs"]
+mod filled_tests;

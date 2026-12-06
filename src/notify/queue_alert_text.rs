@@ -24,7 +24,7 @@ pub fn dur(s: u64) -> String {
 
 /// Цена газа, gwei — 2 знака (как в send/). Ошибок нет.
 pub fn gwei(d: Decimal) -> String {
-    format!("{:.2}", d)
+    format!("{:.2}", d.round_dp(2))
 }
 
 /// wei → монета газа (/10^18), без хвостовых нулей. Ошибок нет: не помещается — «?».

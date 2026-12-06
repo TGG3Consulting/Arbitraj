@@ -132,6 +132,10 @@ impl Core {
         if let Some(t) = deal_of(&cmd.action).and_then(super::restart_resolve::blocked) {
             return Err(t);
         }
+        // Аудит 4 N4: кнопки по алерту сделки и по кошельку сделки, которая выясняется, — тоже «выясняется».
+        if let Some(t) = self.resolving_by_ref(&cmd.action) {
+            return Err(t);
+        }
         if let ManualAction::QuotedSale {
             record,
             quote_id,
@@ -354,5 +358,35 @@ fn deal_of(a: &ManualAction) -> Option<&str> {
         }
         ManualAction::QuotedSale { record, .. } => Some(record),
         _ => None,
+    }
+}
+
+impl Core {
+    /// Что делает: аудит 4 N4 — кнопка по алерту (SellNow, SellNowReturn, TakeOver, CheckWithdrawalBalance) ведёт к
+    /// сделке, которая выясняется после перезапуска, или кнопка по кошельку (SellBalance, ReleaseWalletQueue) — к
+    /// кошельку такой сделки. Принимает: действие. Возвращает: текст отказа или None. Ошибок нет.
+    fn resolving_by_ref(&self, a: &ManualAction) -> Option<String> {
+        let now = super::restart_resolve::now_all();
+        if now.is_empty() {
+            return None;
+        }
+        match a {
+            ManualAction::SellNow { alert_id }
+            | ManualAction::SellNowReturn { alert_id }
+            | ManualAction::TakeOver { alert_id }
+            | ManualAction::CheckWithdrawalBalance { alert_id, .. } => {
+                let deal = lk(&self.inner.alerts).get(alert_id).map(|(a, _)| a.deal_id.clone())?;
+                super::restart_resolve::blocked(&deal)
+            }
+            ManualAction::SellBalance { account, .. } => now.iter().find_map(|d| {
+                let acc = super::dex_account::of_deal(self, d).ok().flatten()?;
+                (acc.0 == *account).then(|| super::restart_resolve::blocked(d)).flatten()
+            }),
+            ManualAction::ReleaseWalletQueue { wallet: Some(w), .. } => now.iter().find_map(|d| {
+                let acc = super::dex_account::of_deal(self, d).ok().flatten()?;
+                (acc.0 == *w).then(|| super::restart_resolve::blocked(d)).flatten()
+            }),
+            _ => None,
+        }
     }
 }

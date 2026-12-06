@@ -53,6 +53,11 @@ pub fn blocked(id: &str) -> Option<String> {
     })
 }
 
+/// Сделки, которые выясняются сейчас (аудит 4 N4 — кнопки по кошельку). Ошибок нет.
+pub fn now_all() -> Vec<String> {
+    NOW.lock().unwrap_or_else(|p| p.into_inner()).iter().cloned().collect()
+}
+
 /// Снимает отметку «выясняется». Ошибок нет.
 fn done(id: &str) {
     NOW.lock().unwrap_or_else(|p| p.into_inner()).remove(id);
@@ -77,13 +82,14 @@ enum End {
 
 /// Что делает: запустить выяснение (см. шапку) отдельной задачей класса Trade. Принимает: ядро, id сделок. Ошибок нет.
 pub fn spawn(core: &Core, deals: Vec<String>) {
+    // Аудит 4 N3: метка «выясняется» — синхронно, до старта задачи: кнопки заблокированы с первой секунды.
+    NOW.lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .extend(deals.iter().cloned());
     let c = core.clone();
     tokio::spawn(crate::gateway::urgency::scope(
         crate::gateway::urgency::Urgency::Trade,
         async move {
-            NOW.lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .extend(deals.iter().cloned());
             let total = deals.len();
             let (mut auto, mut human) = (Vec::new(), Vec::new());
             for id in deals {

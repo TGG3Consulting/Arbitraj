@@ -80,6 +80,8 @@ struct State {
     /// Решение 497 (А.2): заданий важной полосы ждут или выполняются; полоса повтора ждёт нуля.
     urgent: AtomicUsize,
     urgent_idle: Notify,
+    /// Заданий полосы «повтор алерта» (экран «Очередь Telegram»).
+    repeat: AtomicUsize,
 }
 
 /// Полоса очереди (решение 497, spec-T А.2).
@@ -113,6 +115,10 @@ impl Queue {
 static QUEUES: LazyLock<Mutex<HashMap<Id, Queue>>> = LazyLock::new(Default::default);
 /// Потеряно уведомлений с запуска (очередь полна, устарело или нет рантайма).
 static LOST: AtomicU64 = AtomicU64::new(0);
+/// Моменты потерь за последние сутки (блок «Очередь Telegram»).
+static LOST_AT: LazyLock<Mutex<std::collections::VecDeque<Instant>>> = LazyLock::new(Default::default);
+/// Сутки, секунды — окно счёта «потерь за сутки» на экране (определение величины, не настройка).
+const DAY_S: u64 = 86_400;
 
 /// Снимок карточки сделки для уведомления code с текстом text — сейчас, при постановке (тот же разбор, что у
 /// отправки: dispatch::body → «Сделка: <id>»). Неизвестный код — снимка нет. Ошибок нет.
@@ -209,7 +215,13 @@ fn count(st: &State, l: Lane, add: bool) {
         if l == Lane::Urgent {
             st.urgent.fetch_add(1, Ordering::AcqRel);
         }
+        if l == Lane::Repeat {
+            st.repeat.fetch_add(1, Ordering::AcqRel);
+        }
         return;
+    }
+    if l == Lane::Repeat {
+        st.repeat.fetch_sub(1, Ordering::AcqRel);
     }
     if l == Lane::Urgent && st.urgent.fetch_sub(1, Ordering::AcqRel) == 1 {
         st.urgent_idle.notify_waiters();
@@ -326,6 +338,11 @@ pub async fn idle() {
 /// задачей; нет рантайма — только лог процесса). Принимает: отправителя, код, площадку, причину. Ошибок нет.
 fn lost(n: &Notifier, code: &str, venue: Option<&str>, why: &str) {
     let total = LOST.fetch_add(1, Ordering::Relaxed) + 1;
+    {
+        let mut v = LOST_AT.lock().unwrap_or_else(|p| p.into_inner());
+        v.push_back(Instant::now());
+        trim_day(&mut v);
+    }
     tracing::warn!(
         code,
         venue,
@@ -348,6 +365,34 @@ fn lost(n: &Notifier, code: &str, venue: Option<&str>, why: &str) {
             .write(Level::Warn, LOST_KIND, venue.as_deref(), msg, Some(data))
             .await;
     });
+}
+
+/// Решение 497 (spec-T А, блок «Очередь Telegram»): длины полос своего рантайма — (важная, повтор алерта, обычная),
+/// ждущие и выполняемое. Ошибок нет; очереди нет — нули.
+pub fn depths() -> (usize, usize, usize) {
+    let Ok(rt) = Handle::try_current() else {
+        return (0, 0, 0);
+    };
+    let all = QUEUES.lock().unwrap_or_else(|p| p.into_inner());
+    all.get(&rt.id()).map_or((0, 0, 0), |q| {
+        let s = &q.state;
+        let (p, u, r) = (s.pending.load(Ordering::Acquire), s.urgent.load(Ordering::Acquire), s.repeat.load(Ordering::Acquire));
+        (u, r, p.saturating_sub(u + r))
+    })
+}
+
+/// Потерь за последние сутки (экран «Очередь Telegram»). Ошибок нет.
+pub fn lost_day() -> usize {
+    let mut v = LOST_AT.lock().unwrap_or_else(|p| p.into_inner());
+    trim_day(&mut v);
+    v.len()
+}
+
+/// Убирает отметки потерь старше суток. Ошибок нет.
+fn trim_day(v: &mut std::collections::VecDeque<Instant>) {
+    while v.front().is_some_and(|t| t.elapsed() > Duration::from_secs(DAY_S)) {
+        v.pop_front();
+    }
 }
 
 /// Сколько уведомлений потеряно с запуска (очередь полна или нет рантайма). Ошибок нет.

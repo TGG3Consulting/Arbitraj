@@ -168,6 +168,7 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/wallets/{id}/balances", get(wallets_dex::balances))
         .route("/api/wallets/{id}/executor", put(wallets_dex::set_executor))
         .route("/api/check/wallet/{id}", post(wallets_dex::check))
+        .route("/api/notify/queue", get(super::notify_queue::get))
         .route("/api/check/telegram", post(check::telegram))
         .route("/api/check/telegram/{role}", post(check::telegram_role))
         .route("/api/usdt-transfer/sources", get(usdt_transfer::sources))

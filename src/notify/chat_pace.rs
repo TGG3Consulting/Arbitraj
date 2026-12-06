@@ -2,10 +2,10 @@
 //! Что делает: темп отправки в один чат Telegram (spec-T-v9 А.2, решение 497): общая на процесс пауза чата после ответа
 //! 429 (поле parameters.retry_after, ResponseParameters, https://core.telegram.org/bots/api#responseparameters) и
 //! минимальный интервал между отправками в чат (notify.chat_min_interval_ms). Пауза одна на чат: её соблюдают все,
-//! кто шлёт в этот чат (очередь «Общего» обеими полосами, чаты ролей). Зеркало ручного управления (А.3) пока держит
-//! свою паузу (notify/mirror_send.rs) — техдолг решения 497.
+//! кто шлёт в этот чат (очередь «Общего» всеми полосами, чаты ролей, зеркало ручного управления — А.3:
+//! notify/mirror_send.rs tg_error ставит, mirror*.rs ждут перед отправкой).
 //! Повтор задания при 429 (сколько раз) — notify/queue.rs retry_allowed.
-//! Кто вызывает: notify/dispatch.rs (deliver), notify/dispatch_role.rs (to_role).
+//! Кто вызывает: notify/dispatch.rs (deliver), notify/dispatch_role.rs (to_role), notify/mirror*.rs (А.3).
 //! От чего зависит: tokio (time).
 //! Настройки: notify.chat_min_interval_ms — читает вызывающий и передаёт числом.
 
@@ -43,6 +43,15 @@ pub async fn wait(chat: &str, min_ms: Option<u64>) {
         };
         tokio::time::sleep_until(at.into()).await;
     }
+}
+
+/// Решение 497 (блок «Очередь Telegram»): чаты на паузе 429 сейчас — (id чата, секунд до конца). Ошибок нет.
+pub fn paused() -> Vec<(String, u64)> {
+    let now = Instant::now();
+    let m = CHATS.lock().unwrap_or_else(|p| p.into_inner());
+    m.iter()
+        .filter_map(|(c, p)| p.until.filter(|u| *u > now).map(|u| (c.clone(), (u - now).as_secs() + 1)))
+        .collect()
 }
 
 /// Telegram велел подождать secs секунд — пауза чата для всех отправителей. Принимает: id чата, секунды. Ошибок нет.

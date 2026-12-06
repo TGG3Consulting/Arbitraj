@@ -191,13 +191,14 @@ impl Mirror {
         };
         for r in &unsent {
             let (text, kb) = record_message_for(r, all);
+            super::chat_pace::wait(chat, None).await;
             match tg.send_html(chat, &telegram(&text), kb).await {
                 Ok(id) => {
                     lock(&self.state).mark_sent(&r.key, text, id, Instant::now());
                     // Решение 251: полный текст причины — в журнал (в сообщении — коротко, «полностью — в журнале»).
                     self.log_full(r).await;
                 }
-                Err(e) => return self.tg_error(e, "сообщение записи").await,
+                Err(e) => return self.tg_error(chat, e, "сообщение записи").await,
             }
         }
         self.remind(tg, (chat, all), &recs, &allowed).await;

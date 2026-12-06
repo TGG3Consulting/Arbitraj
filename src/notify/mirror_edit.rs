@@ -39,11 +39,12 @@ impl Mirror {
             };
             let (text, kb) = record_message_for(r, all);
             let html = telegram(&text);
+            super::chat_pace::wait(chat, None).await;
             match tg.edit_html(chat, id, &html, kb.clone()).await {
                 Ok(()) => lock(&self.state).set_text(&r.key, text),
                 // 429 — пауза retry_after (запись правится при следующем её изменении, как раньше).
                 Err(e) if tg_methods::retry_after(&e).is_some() => {
-                    self.tg_error(e, "правка сообщения записи").await
+                    self.tg_error(chat, e, "правка сообщения записи").await
                 }
                 // Решение 251 (б): Telegram отказал в правке (сообщение удалено, слишком старое и т. п.) — новое
                 // сообщение, запись теперь в нём. Тексты и коды отказов Bot API не перечисляет («error_code … subject to
@@ -84,7 +85,7 @@ impl Mirror {
                 self.log(Level::Info, line).await;
             }
             Err(e) => {
-                self.tg_error(e, "сообщение записи (вместо неправленного)")
+                self.tg_error(chat, e, "сообщение записи (вместо неправленного)")
                     .await
             }
         }

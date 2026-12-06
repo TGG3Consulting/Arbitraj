@@ -41,3 +41,32 @@ async fn recorded_filled_sale_is_counted() {
     assert_eq!(after.qty, Decimal::ZERO);
     assert_ne!(after.step, Step::Selling);
 }
+
+/// Аудит 3A А1 на той же записи (DOS, nonce 7842): пока сделка выясняется, кнопки сделки отказывают «выясняется»;
+/// сделка, изменённая во время выяснения (уже не Halted), засчёту не подлежит (fresh = None).
+#[tokio::test]
+async fn recorded_deal_resolving_blocks_buttons_and_rechecks() {
+    let path = std::env::temp_dir().join(format!(
+        "arb-restart-block-{}-{}",
+        std::process::id(),
+        Utc::now().timestamp_nanos_opt().unwrap()
+    ));
+    std::fs::create_dir_all(&path).unwrap();
+    let core = crate::core::test_core::open(&path).await;
+    let raw =
+        std::fs::read_to_string("tests/data/restart_filled_2026-12-04/deal_DOS.json").unwrap();
+    let mut d: Deal = serde_json::from_str(&raw).unwrap();
+    let id = d.id.clone();
+    d.step = Step::Halted;
+    crate::core::ledger::save(&core, &d).await;
+    super::NOW.lock().unwrap().insert(id.clone());
+    assert!(super::blocked(&id).unwrap().contains("выясняется"));
+    assert!(super::fresh(&core, &id).is_some());
+    crate::core::engine::lk(&core.inner.deals)
+        .get_mut(&id)
+        .unwrap()
+        .step = Step::Closed;
+    assert!(super::fresh(&core, &id).is_none());
+    super::done(&id);
+    assert!(super::blocked(&id).is_none());
+}

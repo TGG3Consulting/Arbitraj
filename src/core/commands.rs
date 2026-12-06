@@ -128,6 +128,10 @@ impl Core {
                 return Err(format!("чат {chat} — не настроенный чат уведомлений"));
             }
         }
+        // Аудит 3A А1 (T Ж): кнопки сделки, исход которой выясняется после перезапуска, — «выясняется».
+        if let Some(t) = deal_of(&cmd.action).and_then(super::restart_resolve::blocked) {
+            return Err(t);
+        }
         if let ManualAction::QuotedSale {
             record,
             quote_id,
@@ -330,5 +334,25 @@ pub fn who(cmd: &ManualCommand) -> String {
         (CommandSource::Ui, _) => "интерфейс".to_string(),
         (CommandSource::Telegram { chat }, Some(by)) => format!("Telegram {chat}, {by}"),
         (CommandSource::Telegram { chat }, None) => format!("Telegram {chat}"),
+    }
+}
+
+/// Сделка, к которой относится ручная кнопка (для отказа «выясняется после перезапуска»). Принимает: действие.
+/// Возвращает: id сделки или None. Ошибок нет.
+fn deal_of(a: &ManualAction) -> Option<&str> {
+    match a {
+        ManualAction::SellHalted { deal_id }
+        | ManualAction::SellHaltedReturn { deal_id }
+        | ManualAction::SoldManually { deal_id, .. }
+        | ManualAction::ConvertedManually { deal_id, .. }
+        | ManualAction::KeepUsdc { deal_id }
+        | ManualAction::ConvertMarket { deal_id }
+        | ManualAction::UsdtRetry { deal_id }
+        | ManualAction::UsdtReturnedManually { deal_id, .. } => Some(deal_id),
+        ManualAction::GasConfirm { deal, .. } | ManualAction::GasConfirmNo { deal, .. } => {
+            Some(deal)
+        }
+        ManualAction::QuotedSale { record, .. } => Some(record),
+        _ => None,
     }
 }

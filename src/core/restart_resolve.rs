@@ -13,11 +13,15 @@
 //!      функция закрытия исполненной продажи, что у живого пути (учёт, факт, остаток, закрытие и возврат USDT);
 //!    - не выяснено до предела / площадка не умеет / разбор не удался — человек (interrupt).
 //!
+//! Пока сделка выясняется (NOW), ручные кнопки сделки отказывают «выясняется» (blocked, core/commands.rs); перед
+//! засчётом сделка перечитывается под замком ядра (fresh) — аудит 3A А1.
 //! По окончании — сводка deal.restart_summary (всего, выяснено ботом, человеку — с причинами).
 //! Кто вызывает: core/ledger_load.rs (spawn).
 //! От чего зависит: ledger_load.rs (interrupt), outcome_resolve.rs (cfg), stuck.rs, dex_account.rs, ledger.rs (save).
 //! Настройки: risk.outcome_poll_s, risk.outcome_max_s (по площадке; не заданы — человек).
 
+use std::collections::HashSet;
+use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 
 use crate::gateway::errors::ErrorCode;
@@ -33,6 +37,36 @@ pub const RESOLVING: &str =
 /// Причина продажи для хронологии и итога (sell::filled) — выяснено после перезапуска.
 pub const AFTER: &str = "выяснено после перезапуска";
 
+/// Аудит 3A А1 (T Ж): сделки, исход которых выясняется сейчас. Ручные кнопки сделки по ним отказывают (blocked).
+static NOW: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// Выясняется ли сделка после перезапуска. Принимает: id сделки. Ошибок нет.
+pub fn resolving(id: &str) -> bool {
+    NOW.lock().unwrap_or_else(|p| p.into_inner()).contains(id)
+}
+
+/// Что делает: отказ ручной кнопки сделки, пока её исход выясняется после перезапуска (core/commands.rs).
+/// Принимает: id сделки. Возвращает: Some(текст отказа) — выясняется; None — можно. Ошибок нет.
+pub fn blocked(id: &str) -> Option<String> {
+    resolving(id).then(|| {
+        format!("Сделка {id} выясняется после перезапуска — бот проверяет исход продажи сам; дождитесь сводки")
+    })
+}
+
+/// Снимает отметку «выясняется». Ошибок нет.
+fn done(id: &str) {
+    NOW.lock().unwrap_or_else(|p| p.into_inner()).remove(id);
+}
+
+/// Что делает: аудит 3A А1 — сделка перечитывается под замком ядра перед засчётом: действуем, только если она всё ещё
+/// остановлена (Halted, «выясняется») и не закрыта. Принимает: ядро, id. Возвращает: свежая копия или None. Ошибок нет.
+fn fresh(core: &Core, id: &str) -> Option<super::deal::Deal> {
+    let m = lk(&core.inner.deals);
+    m.get(id)
+        .filter(|d| d.step == Step::Halted && resolving(id))
+        .cloned()
+}
+
 /// Итог выяснения сделки.
 enum End {
     /// Выяснено ботом: что.
@@ -47,10 +81,15 @@ pub fn spawn(core: &Core, deals: Vec<String>) {
     tokio::spawn(crate::gateway::urgency::scope(
         crate::gateway::urgency::Urgency::Trade,
         async move {
+            NOW.lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .extend(deals.iter().cloned());
             let total = deals.len();
             let (mut auto, mut human) = (Vec::new(), Vec::new());
             for id in deals {
-                match one(&c, &id).await {
+                let end = one(&c, &id).await;
+                done(&id);
+                match end {
                     End::Auto(t) => auto.push(format!("{id}: {t}")),
                     End::Human(t) => human.push(format!("{id}: {t}")),
                 }
@@ -76,7 +115,7 @@ pub fn spawn(core: &Core, deals: Vec<String>) {
 
 /// В человека: «прервана перезапуском — проверьте вручную» с причиной. Ошибок нет.
 async fn to_human(core: &Core, id: &str, why: String) -> End {
-    let found = lk(&core.inner.deals).get(id).cloned();
+    let found = fresh(core, id);
     if let Some(mut d) = found {
         d.step = Step::Selling;
         d.note(format!("Выяснение после перезапуска: {why}"));
@@ -138,7 +177,11 @@ async fn one(core: &Core, id: &str) -> End {
         match gw.resolve_trade(req.clone(), &pend).await {
             Ok(Some(r)) if r.filled_qty > rust_decimal::Decimal::ZERO => {
                 // Р17.1 вариант А: вошедшая продажа засчитывается ботом — та же функция закрытия, что у живого пути.
-                let mut deal = d.clone();
+                let Some(mut deal) = fresh(core, id) else {
+                    return End::Human(
+                        "сделка изменилась во время выяснения — засчёт не выполнен".into(),
+                    );
+                };
                 deal.step = Step::Selling;
                 deal.note(format!(
                     "Выяснено после перезапуска: продажа вошла — {} по {} ({})",
@@ -160,7 +203,12 @@ async fn one(core: &Core, id: &str) -> End {
                 if e.code == ErrorCode::TxNotIncluded
                     && e.tx.as_ref().is_some_and(|t| t.cancel_hash.is_some()) =>
             {
-                let mut deal = d.clone();
+                let Some(mut deal) = fresh(core, id) else {
+                    return End::Human(
+                        "сделка изменилась во время выяснения — режим застрявшей монеты не включён"
+                            .into(),
+                    );
+                };
                 deal.step = Step::Selling;
                 deal.note("Выяснено после перезапуска: продажа не вошла, nonce занят отменой — монета на кошельке");
                 super::stuck::handle(core, deal, StuckReason::Cancelled(e.message.clone())).await;

@@ -6,7 +6,8 @@
 //! Каждое событие пачки проходит свои фильтры (notify.event.enabled / venues / condition — Notifier::allows); одно
 //! прошедшее — обычным сообщением (Notifier::deliver), несколько — одним: заголовок «<площадка>: события связи — N»,
 //! дальше текст каждого (без технического хвоста «Подробно»; полный текст каждого — в журнал, data.texts).
-//! Ответ 429 — одна повторная попытка ровно через parameters.retry_after
+//! Ответ 429 (решение 497, spec-T А.2) — пауза чата parameters.retry_after (notify/chat_pace.rs) и повтор того же
+//! сообщения, пока queue::retry_allowed (не задан notify.retry_max — до доставки)
 //! (ResponseParameters, https://core.telegram.org/bots/api#responseparameters).
 //! Отправка идёт своей задачей: вызывающий (ядро, адаптер) Telegram не ждёт.
 //! Память очереди — на процесс (одна на бота), по id площадки.
@@ -19,7 +20,6 @@
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
 
 use serde_json::json;
 
@@ -194,11 +194,8 @@ impl Notifier {
             [one] => {
                 let v = one.venue.as_deref();
                 let acts = one.acts.clone();
-                let first = super::acts::scoped(acts.clone(), self.deliver(&one.code, v, &one.text, None)).await;
-                if let Some(s) = first {
-                    tokio::time::sleep(Duration::from_secs(s)).await;
-                    super::acts::scoped(acts, self.deliver(&one.code, v, &one.text, None)).await;
-                }
+                // Решение 497 (А.2): повтор при 429 до доставки делает сам deliver (chat_pace, retry_allowed).
+                super::acts::scoped(acts, self.deliver(&one.code, v, &one.text, None)).await;
             }
             many => self.send_many(many).await,
         }
@@ -224,11 +221,26 @@ impl Notifier {
                 return self.log(Level::Warn, venue.as_deref(), why).await;
             }
         };
-        let mut res = ready.tg.send_html(&ready.chat, &html, kb.clone()).await;
-        if let Some(s) = res.as_ref().err().and_then(tg_methods::retry_after) {
-            tokio::time::sleep(Duration::from_secs(s)).await;
-            res = ready.tg.send_html(&ready.chat, &html, kb).await;
-        }
+        // Решение 497 (spec-T А.2): 429 — пауза чата retry_after (общая, chat_pace.rs) и повтор того же сообщения, пока
+        // queue::retry_allowed (не задан notify.retry_max — до доставки); темп чата — notify.chat_min_interval_ms.
+        let gap = self.settings.integer(super::dispatch::CHAT_MIN_INTERVAL, crate::settings::read::At::default()).ok();
+        let mut tries = 0;
+        let res = loop {
+            super::chat_pace::wait(&ready.chat, gap).await;
+            let r = ready.tg.send_html(&ready.chat, &html, kb.clone()).await;
+            match r.as_ref().err().and_then(tg_methods::retry_after) {
+                Some(s) => {
+                    super::chat_pace::pause(&ready.chat, s);
+                    tries += 1;
+                    if !super::queue::retry_allowed(self, tries) {
+                        let code = items.first().map_or("", |i| i.code.as_str());
+                        super::queue::retry_lost(self, code, venue.as_deref(), tries);
+                        break r;
+                    }
+                }
+                None => break r,
+            }
+        };
         let codes: Vec<&str> = items.iter().map(|i| i.code.as_str()).collect();
         let texts: Vec<&str> = items.iter().map(|i| i.text.as_str()).collect();
         let (level, line) = match res {

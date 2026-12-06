@@ -1461,9 +1461,6 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `dex.curve_ng_versions` | DEX spectra-v2-base@base | `["v7.0.0"]` | tests/data/first_run_dex_2026-11-26/spectra_base_directory.json.gz |
 | `dex.deadline_s` | Venue base_dex | `6` | Аналог Снимок настроек 25.11.2026, tests/data/first_run_dex_2026-11-26/first_run_operating_evidence.json, области bsc_dex и arb_dex; docs/BASE_ETHEREUM_SETTINGS.md, dex.deadline_s |
 | `dex.deadline_s` | Venue eth_dex | `24` | https://ethereum.org/en/developers/docs/blocks/#block-time; docs/BASE_ETHEREUM_SETTINGS.md, dex.deadline_s |
-| `dex.logs_block_batch` | Venue base_dex | `1000` | Сервер: data/regress/r1/regress/settings_base_dex.json (не больше лимита eth_getLogs узла) |
-| `dex.position_manager` | DEX uniswap-v4-base@base | `0x7C5f5A4bBd8fD63184577525326123B519429bDc` | https://developers.uniswap.org/deployments.json (Uniswap/contracts@3b872969fff4f5d807db916564f79843d722af36); docs/BASE_ETHEREUM_SETTINGS.md:172; сервер data/regress/r1/regress/settings_base_dex.json |
-| `dex.state_view` | DEX uniswap-v4-base@base | `0xA3c0c9b65baD0b08107Aa264b0f3dB444b867A71` | https://developers.uniswap.org/deployments.json (Uniswap/contracts@3b872969fff4f5d807db916564f79843d722af36); docs/BASE_ETHEREUM_SETTINGS.md:172; сервер data/regress/r1/regress/settings_base_dex.json |
 | `dex.evm_chain_id` | Venue base_dex | `8453` | src/settings/evm_profiles.rs, PROFILES; docs/BASE_ETHEREUM_SETTINGS.md, сетевые области |
 | `dex.evm_chain_id` | Venue eth_dex | `1` | src/settings/evm_profiles.rs, PROFILES; docs/BASE_ETHEREUM_SETTINGS.md, сетевые области |
 | `dex.factory` | DEX ambient-ethereum@ethereum | `0xaaaaaaaaa24eeeb8d57d431224f73832bc34f688` | https://docs.ambient.finance/developers/deployed-contracts · https://docs.ambient.finance/developers/dex-contract-interface/swaps/hot-path-swap-migration/directly-calling-crocswapdex · tests/data/first_run_dex_2026-11-26/ambient_ethereum_wallet.json.gz |

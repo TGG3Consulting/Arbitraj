@@ -14,6 +14,7 @@
 //!    биржи (код InvalidAddress адаптера, решение 411) — ясная причина;
 //! 6. итог записывается (биржа, хеш вывода, сумма USDT, количество) — core/queue_gas.rs берёт его в gas.funded, когда
 //!    остановленная очередь подпишет отмену после поступления (venues/bsc_dex/send/gas_feed.rs).
+//!
 //! Покупка газа nonce кошелька не трогает. Память покупок — на процесс.
 //! Кто вызывает: core/commands.rs (run_command), core/queue_gas.rs (record), api/notify (ход — progress).
 //! От чего зависит: gas_buy_plan.rs, trade_ops.rs, transfers.rs, engine.rs, gateway (wallet_address).

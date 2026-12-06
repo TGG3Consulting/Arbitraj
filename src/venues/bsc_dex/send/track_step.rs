@@ -176,6 +176,7 @@ impl Fast {
             last,
             self.final_done,
         );
+        let is_final = matches!(step, CancelStep::Final(_));
         let price = match step {
             CancelStep::Stop => {
                 return Some(format!(
@@ -186,14 +187,12 @@ impl Fast {
             CancelStep::New(p) => p,
             // Решение 497 (R1, Р13.11 С2, Р14 Б3): финальная пустая отмена — один раз, в каналы отмены (частные и
             // public — Watch.cancel_ready, К-9).
-            CancelStep::Final(p) => {
-                self.final_done = true;
-                p
-            }
+            // Аудит 3D 1.1: final_done — только после успешной подписи и подачи (ниже); сбой — повтор на следующем сроке.
+            CancelStep::Final(p) => p,
         };
         // Решение 497 (R1): обычная ступень (не финальная) — сначала замещение того же свопа по этой цене; не собралось —
         // пустая отмена по той же цене, замещение больше не пробуется.
-        if self.replace_ok && !self.final_done {
+        if self.replace_ok && !is_final {
             match super::replace_step::sign(w, price).await {
                 Ok(tx) => return self.post_replace(w, ours, quiet, head, tx, price).await,
                 Err(why) => {
@@ -252,6 +251,9 @@ impl Fast {
         }
         match cancel::post(w, &tx, head).await {
             Ok(d) => {
+                if is_final {
+                    self.final_done = true;
+                }
                 quiet.ok("cancel").await;
                 let msg = format!(
                     "{} не попала за send.max_wait_blocks — отмена {} (nonce {}, {price} wei)",

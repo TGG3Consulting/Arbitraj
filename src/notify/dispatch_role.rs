@@ -56,7 +56,7 @@ impl Notifier {
             tokio::spawn(super::alert_card::scoped(super::alert_card::current(), job));
         }
         if super::glue::glued(code) {
-            return super::glue::push(self, code, venue, text);
+            return super::glue::push_acts(self, code, venue, text, super::acts::current());
         }
         self.deliver(code, venue, text, None).await;
     }

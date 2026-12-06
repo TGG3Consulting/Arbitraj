@@ -51,6 +51,8 @@ mod price_query;
 pub mod press_record;
 pub mod press_run;
 pub mod queue;
+pub mod queue_alert;
+pub mod queue_alert_text;
 pub mod reason;
 pub mod reason_codes;
 pub mod reason_codes_account;

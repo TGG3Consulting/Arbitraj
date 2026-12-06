@@ -169,6 +169,7 @@ fn venue_link_events_glue_per_venue() {
         code: code.into(),
         venue: Some("t251_bingx".into()),
         text: text.into(),
+        acts: Vec::new(),
     };
     assert!(glue::glued("venue.rate_limited") && glue::glued("dex.receipts_stuck"));
     assert!(!glue::glued("risk.stop"));

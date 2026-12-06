@@ -10,7 +10,9 @@
 //! (ResponseParameters, https://core.telegram.org/bots/api#responseparameters).
 //! Отправка идёт своей задачей: вызывающий (ядро, адаптер) Telegram не ждёт.
 //! Память очереди — на процесс (одна на бота), по id площадки.
-//! Кто вызывает: notify/dispatch.rs (Notifier::send).
+//! Решение 497 (spec-T А.6): send.queue_halted / send.queue_released — тоже пачкой, по (площадка, код), со своим
+//! заголовком («Кошельки DEX остановлены до проверки: N» / «снова работают: N») и кнопками всех строк.
+//! Кто вызывает: notify/dispatch.rs (Notifier::send), notify/acts_send.rs (send_acts — с кнопками).
 //! От чего зависит: notify/dispatch.rs (deliver, allows, body), notify/catalog.rs, notify/client.rs, notify/alert.rs,
 //! notify/human.rs (Msg, имя площадки), notify/tg_html.rs, notify/tg_methods.rs, storage/journal.
 //! Настройки: нет своих (фильтры событий — notify.event.*; чат «Общий» — notify.telegram_chat).
@@ -35,7 +37,13 @@ pub static GLUED: &[&str] = &[
     "venue.rate_limited",
     "dex.receipts_stuck",
     "venue.feed_conn_blocked",
+    // Решение 497 (spec-T А.6): остановка и снятие очереди кошелька DEX — пачкой со своим заголовком и кнопками строк.
+    "send.queue_halted",
+    "send.queue_released",
 ];
+
+/// Решение 497 (А.6): коды очереди кошелька — пачка по (площадка, код), свой заголовок, текст без первой строки.
+const QUEUE_CODES: &[&str] = &["send.queue_halted", "send.queue_released"];
 
 /// Событие в очереди площадки.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +51,8 @@ pub struct Item {
     pub code: String,
     pub venue: Option<String>,
     pub text: String,
+    /// Решение 497 (А.6): кнопки события (склейка собирает их в одну разметку, ряд на кнопку).
+    pub acts: Vec<super::acts::Act>,
 }
 
 /// Очередь одной площадки: идёт ли отправка и что накопилось за неё.
@@ -92,11 +102,20 @@ pub fn next(key: &str) -> Vec<Item> {
 /// Событие связи площадки: сразу в отправку или в очередь (см. шапку). Принимает: отправителя, код, площадку, текст.
 /// Ошибок нет.
 pub fn push(n: &Notifier, code: &str, venue: Option<&str>, text: &str) {
-    let key = venue.unwrap_or_default().to_string();
+    push_acts(n, code, venue, text, Vec::new());
+}
+
+/// push с кнопками события (решение 497, А.6). Ошибок нет.
+pub fn push_acts(n: &Notifier, code: &str, venue: Option<&str>, text: &str, acts: Vec<super::acts::Act>) {
+    let mut key = venue.unwrap_or_default().to_string();
+    if QUEUE_CODES.contains(&code) {
+        key = format!("{key}|{code}");
+    }
     let item = Item {
         code: code.to_string(),
         venue: venue.map(str::to_string),
         text: text.to_string(),
+        acts,
     };
     let Some(first) = enter(&key, item) else {
         return;
@@ -114,6 +133,9 @@ pub fn push(n: &Notifier, code: &str, venue: Option<&str>, text: &str) {
 /// Текст одного сообщения на пачку (≥ 2 событий): заголовок и текст каждого события без хвоста «Подробно».
 /// Принимает: ключ площадки, события. Возвращает: текст без разметки. Ошибок нет.
 pub fn batch_text(key: &str, items: &[Item]) -> String {
+    if let Some(code) = items.first().map(|i| i.code.as_str()).filter(|c| QUEUE_CODES.contains(c)) {
+        return queue_batch_text(code, items);
+    }
     let who = if key.is_empty() {
         "Площадки".to_string()
     } else {
@@ -130,6 +152,28 @@ pub fn batch_text(key: &str, items: &[Item]) -> String {
         parts.push(short.join("\n").trim_end().to_string());
     }
     parts.join("\n\n")
+}
+
+/// Решение 497 (А.6): пачка остановок / снятий очереди кошелька — «🔴 Кошельки DEX остановлены до проверки: N» или
+/// «🟢 Кошельки DEX снова работают: N», дальше строки событий без их первой строки (заголовка одного). Ошибок нет.
+pub fn queue_batch_text(code: &str, items: &[Item]) -> String {
+    let head = if code == "send.queue_halted" {
+        format!("🔴 Кошельки DEX остановлены до проверки: {}", items.len())
+    } else {
+        format!("🟢 Кошельки DEX снова работают: {}", items.len())
+    };
+    let mut lines = vec![head];
+    for i in items {
+        let mut it = i.text.lines();
+        let first = it.next().unwrap_or_default();
+        let rest: Vec<&str> = it.collect();
+        if rest.is_empty() {
+            lines.push(first.to_string());
+        } else {
+            lines.extend(rest.iter().map(|l| l.to_string()));
+        }
+    }
+    lines.join("\n")
 }
 
 impl Notifier {
@@ -149,9 +193,11 @@ impl Notifier {
             [] => {}
             [one] => {
                 let v = one.venue.as_deref();
-                if let Some(s) = self.deliver(&one.code, v, &one.text, None).await {
+                let acts = one.acts.clone();
+                let first = super::acts::scoped(acts.clone(), self.deliver(&one.code, v, &one.text, None)).await;
+                if let Some(s) = first {
                     tokio::time::sleep(Duration::from_secs(s)).await;
-                    self.deliver(&one.code, v, &one.text, None).await;
+                    super::acts::scoped(acts, self.deliver(&one.code, v, &one.text, None)).await;
                 }
             }
             many => self.send_many(many).await,
@@ -164,6 +210,9 @@ impl Notifier {
         let key = venue.clone().unwrap_or_default();
         let owned: Vec<Item> = items.iter().map(|i| (*i).clone()).collect();
         let html = telegram(&batch_text(&key, &owned));
+        // Решение 497 (А.6, И12): кнопки всех событий пачки — одна разметка, ряд на кнопку.
+        let all: Vec<super::acts::Act> = items.iter().flat_map(|i| i.acts.clone()).collect();
+        let (kb, _) = super::acts::keyboard(&all);
         let ready = match client::build(&self.http, &self.settings, &self.vault) {
             Ok(r) => r,
             Err(e) => {
@@ -175,10 +224,10 @@ impl Notifier {
                 return self.log(Level::Warn, venue.as_deref(), why).await;
             }
         };
-        let mut res = ready.tg.send_html(&ready.chat, &html, None).await;
+        let mut res = ready.tg.send_html(&ready.chat, &html, kb.clone()).await;
         if let Some(s) = res.as_ref().err().and_then(tg_methods::retry_after) {
             tokio::time::sleep(Duration::from_secs(s)).await;
-            res = ready.tg.send_html(&ready.chat, &html, None).await;
+            res = ready.tg.send_html(&ready.chat, &html, kb).await;
         }
         let codes: Vec<&str> = items.iter().map(|i| i.code.as_str()).collect();
         let texts: Vec<&str> = items.iter().map(|i| i.text.as_str()).collect();

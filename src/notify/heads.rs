@@ -7,7 +7,7 @@
 //! От чего зависит: notify/human.rs (значки, Msg), notify/reason.rs (tidy — для low_gas_text).
 //! Настройки: нет.
 
-use super::human::{INFO, OK, STOP, WARN};
+use super::human::{GREEN, INFO, OK, RED, STOP, WARN};
 
 /// Заголовок события. Принимает: код события. Возвращает: «значок заголовок»; нет в списке — ℹ️ и название из каталога.
 pub fn head(code: &str, title: &str) -> String {
@@ -128,7 +128,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "send.outcome_unknown" => (STOP, "Итог операции неизвестен — нужна проверка"),
         "outcome.resolved" => (OK, "Исход операции выяснен ботом"),
         "outcome.unresolved" => (STOP, "Исход операции бот не выяснил — нужна проверка"),
-        "send.queue_halted" => (STOP, "Кошелёк DEX остановлен до проверки"),
+        "send.queue_halted" => (RED, "Кошелёк DEX остановлен до проверки"),
         "wallet.persist_failed" => (STOP, "Не записывается состояние кошелька"),
         "wallet.persist_ok" => (OK, "Состояние кошелька снова записывается"),
         "venue.money_event_delayed" => (WARN, "Бот узнал о событии по деньгам с задержкой"),
@@ -136,7 +136,8 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "dex.rfq_skipped" => (WARN, "Источник RFQ DEX не участвует в котировке"),
         "dex.rebuilt_after_approve" => (INFO, "Обмен на DEX пересобран после разрешения"),
         "send.tip_share_max" => (WARN, "Доля чаевых DEX дошла до максимума"),
-        "send.queue_released" => (OK, "Кошелёк DEX снова работает"),
+        "send.queue_released" => (GREEN, "Кошелёк DEX снова работает"),
+        "send.queue_alert" => (RED, "Очередь кошелька занята"),
         "executor.deployed" => (INFO, "Развёртывание исполнителя"),
         "bundle.assembled" => (INFO, "Бандл DEX собран"),
         "bundle.simulated" => (OK, "Бандл DEX прошёл проверку"),

@@ -21,8 +21,12 @@ pub const INFO: &str = "ℹ️";
 /// Решение 230: пауза площадки или кошелька от сверки (короткое сообщение risk.reconcile_paused).
 pub const PAUSE: &str = "⏸";
 
+/// Решение 497 (spec-T А.1, А.6): кружки очереди кошелька — застряла/остановлена и снова свободна.
+pub const RED: &str = "🔴";
+pub const GREEN: &str = "🟢";
+
 /// Все значки уровня (для проверки «заголовок уже есть»).
-pub const ICONS: [&str; 6] = [STOP, WARN, OK, LOSS, INFO, PAUSE];
+pub const ICONS: [&str; 8] = [STOP, WARN, OK, LOSS, INFO, PAUSE, RED, GREEN];
 
 /// Знаков после запятой у денег и процентов.
 const MONEY_DP: u32 = 2;

@@ -16,6 +16,9 @@
 //! сообщения (повтор делает deliver/to_role, задание полосу не отпускает). Сколько раз — notify.retry_max; не задана —
 //! у важной полосы до доставки, у обычной — пока задание не старше notify.info_max_age_s (не задана — до доставки).
 //! Исчерпание — потеря notify.queue_lost, как у полной очереди. Важная полоса дополнена событием send.queue_halted.
+//! Решение 497 (spec-T-v9 А.1/А.2): третья полоса «повтор алерта» — повторы алерта застревания send.queue_alert
+//! (notify/queue_alert.rs, push_repeat); её задание берётся, только когда важная полоса пуста (ни одного ждущего или
+//! выполняемого задания); устаревший повтор (вышел новый) задание само пропускает (не потеря).
 //! Кто вызывает: notify/dispatch.rs, notify/dispatch_role.rs (постановка), core/deal_closed.rs (Notifier::later),
 //! core/shutdown.rs (idle, pending), тесты (idle).
 //! От чего зависит: tokio (mpsc, Notify, Handle), notify/alert_card.rs, notify/dispatch.rs (body), notify/catalog.rs,
@@ -74,13 +77,36 @@ struct Item {
 struct State {
     pending: AtomicUsize,
     idle: Notify,
+    /// Решение 497 (А.2): заданий важной полосы ждут или выполняются; полоса повтора ждёт нуля.
+    urgent: AtomicUsize,
+    urgent_idle: Notify,
+}
+
+/// Полоса очереди (решение 497, spec-T А.2).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lane {
+    Urgent,
+    Repeat,
+    Normal,
 }
 
 /// Очередь одного рантайма: две полосы (важная, обычная) и общий счёт.
 struct Queue {
     urgent: mpsc::UnboundedSender<Box<Item>>,
+    repeat: mpsc::UnboundedSender<Box<Item>>,
     normal: mpsc::UnboundedSender<Box<Item>>,
     state: Arc<State>,
+}
+
+impl Queue {
+    /// Отправитель полосы. Ошибок нет.
+    fn tx(&self, l: Lane) -> &mpsc::UnboundedSender<Box<Item>> {
+        match l {
+            Lane::Urgent => &self.urgent,
+            Lane::Repeat => &self.repeat,
+            Lane::Normal => &self.normal,
+        }
+    }
 }
 
 /// Очереди по рантаймам tokio (в работе бота рантайм один; у тестов — свой у каждого).
@@ -129,6 +155,18 @@ pub(super) fn retry_lost(n: &Notifier, code: &str, venue: Option<&str>, tries: u
 /// отправителя (настройки и журнал — для предела и счёта потерь), код события и площадку, снимок карточки, задание.
 /// Ошибок нет.
 pub(super) fn push(n: &Notifier, code: &str, venue: Option<&str>, snap: Snap, job: Job) {
+    let l = if urgent(code) { Lane::Urgent } else { Lane::Normal };
+    push_to(n, code, venue, snap, job, l);
+}
+
+/// Решение 497 (А.1/А.2): повтор алерта застревания — в полосу «повтор алерта». Принимает: как push (без снимка).
+/// Ошибок нет.
+pub(super) fn push_repeat(n: &Notifier, code: &str, venue: Option<&str>, job: Job) {
+    push_to(n, code, venue, Snap::default(), job, Lane::Repeat);
+}
+
+/// Общая постановка в полосу l. Ошибок нет.
+fn push_to(n: &Notifier, code: &str, venue: Option<&str>, snap: Snap, job: Job, l: Lane) {
     let Ok(rt) = Handle::try_current() else {
         return lost(n, code, venue, "нет рантайма tokio");
     };
@@ -144,7 +182,6 @@ pub(super) fn push(n: &Notifier, code: &str, venue: Option<&str>, snap: Snap, jo
         code: code.to_string(),
         venue: venue.map(str::to_string),
     });
-    let fast = urgent(code);
     let mut all = QUEUES.lock().unwrap_or_else(|p| p.into_inner());
     let q = all.entry(rt.id()).or_insert_with(|| start(&rt));
     if let Some(m) = max
@@ -153,46 +190,73 @@ pub(super) fn push(n: &Notifier, code: &str, venue: Option<&str>, snap: Snap, jo
         drop(all);
         return lost(n, code, venue, &format!("очередь полна ({MAX} = {m})"));
     }
-    q.state.pending.fetch_add(1, Ordering::AcqRel);
-    let sent = if fast {
-        q.urgent.send(item)
-    } else {
-        q.normal.send(item)
-    };
-    if let Err(back) = sent {
+    count(&q.state, l, true);
+    if let Err(back) = q.tx(l).send(item) {
         // Фоновые задачи завершились (рантайм останавливается) — новая очередь; задание — в неё.
-        q.state.pending.fetch_sub(1, Ordering::AcqRel);
+        count(&q.state, l, false);
         *q = start(&rt);
-        q.state.pending.fetch_add(1, Ordering::AcqRel);
-        let again = if fast {
-            q.urgent.send(back.0)
-        } else {
-            q.normal.send(back.0)
-        };
-        if again.is_err() {
-            q.state.pending.fetch_sub(1, Ordering::AcqRel);
+        count(&q.state, l, true);
+        if q.tx(l).send(back.0).is_err() {
+            count(&q.state, l, false);
         }
     }
 }
 
-/// Запускает обе полосы в рантайме. Принимает: рантайм. Возвращает: очередь. Ошибок нет.
+/// Счёт заданий: общий и важной полосы (с сигналом «важная пуста»). Принимает: счёт, полосу, плюс/минус. Ошибок нет.
+fn count(st: &State, l: Lane, add: bool) {
+    if add {
+        st.pending.fetch_add(1, Ordering::AcqRel);
+        if l == Lane::Urgent {
+            st.urgent.fetch_add(1, Ordering::AcqRel);
+        }
+        return;
+    }
+    if l == Lane::Urgent && st.urgent.fetch_sub(1, Ordering::AcqRel) == 1 {
+        st.urgent_idle.notify_waiters();
+    }
+    if st.pending.fetch_sub(1, Ordering::AcqRel) == 1 {
+        st.idle.notify_waiters();
+    }
+}
+
+/// Ждёт, пока важная полоса опустеет (полоса повтора). Ошибок нет.
+async fn urgent_empty(st: &State) {
+    loop {
+        let wake = st.urgent_idle.notified();
+        tokio::pin!(wake);
+        wake.as_mut().enable();
+        if st.urgent.load(Ordering::Acquire) == 0 {
+            return;
+        }
+        wake.await;
+    }
+}
+
+/// Запускает три полосы в рантайме. Принимает: рантайм. Возвращает: очередь. Ошибок нет.
 fn start(rt: &Handle) -> Queue {
     let state = Arc::new(State::default());
     let (urgent, rx_u) = mpsc::unbounded_channel::<Box<Item>>();
+    let (repeat, rx_r) = mpsc::unbounded_channel::<Box<Item>>();
     let (normal, rx_n) = mpsc::unbounded_channel::<Box<Item>>();
-    rt.spawn(lane(rx_u, state.clone(), false));
-    rt.spawn(lane(rx_n, state.clone(), true));
+    rt.spawn(lane(rx_u, state.clone(), Lane::Urgent));
+    rt.spawn(lane(rx_r, state.clone(), Lane::Repeat));
+    rt.spawn(lane(rx_n, state.clone(), Lane::Normal));
     Queue {
         urgent,
+        repeat,
         normal,
         state,
     }
 }
 
-/// Полоса: задания по порядку, каждое — своей задачей. aging — проверять notify.info_max_age_s (обычная полоса).
-/// Принимает: приёмник, счёт, признак. Ошибок нет.
-async fn lane(mut rx: mpsc::UnboundedReceiver<Box<Item>>, st: Arc<State>, aging: bool) {
+/// Полоса: задания по порядку, каждое — своей задачей. Обычная — проверка notify.info_max_age_s; повтор алерта —
+/// только при пустой важной. Принимает: приёмник, счёт, полосу. Ошибок нет.
+async fn lane(mut rx: mpsc::UnboundedReceiver<Box<Item>>, st: Arc<State>, l: Lane) {
+    let aging = l == Lane::Normal;
     while let Some(item) = rx.recv().await {
+        if l == Lane::Repeat {
+            urgent_empty(&st).await;
+        }
         let Item {
             job,
             at,
@@ -220,9 +284,7 @@ async fn lane(mut rx: mpsc::UnboundedReceiver<Box<Item>>, st: Arc<State>, aging:
                 }
             }
         }
-        if st.pending.fetch_sub(1, Ordering::AcqRel) == 1 {
-            st.idle.notify_waiters();
-        }
+        count(&st, l, false);
     }
 }
 

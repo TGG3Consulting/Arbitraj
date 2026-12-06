@@ -334,3 +334,76 @@ async fn rollback_deletions_and_old_rows_are_picked_up() {
         .unwrap();
     assert_eq!(body, "метка");
 }
+
+/// Аудит 5 (W1, W2) на настоящей SQLite: надгробие старше строки ledger.sqlite (строку пересоздала старая сборка после
+/// отката) строку не удаляет — она переносится; надгробие новее строки — строка удаляется из ledger.sqlite. Время —
+/// из записи инцидента 04.12 (сделка DOS 22:40:33.805), тела строк — строки-метки.
+#[tokio::test]
+async fn tombstone_older_than_row_keeps_live_row() {
+    let d = std::env::temp_dir().join(format!("arb-dex-tomb-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let c = ctx(&d).await;
+    c.journal.db().wallet().flushed().await;
+    c.journal.db().ledger().write(|_| Ok(())).await.unwrap();
+    let open = |p: std::path::PathBuf| {
+        let x = rusqlite::Connection::open(p).unwrap();
+        x.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+        x
+    };
+    {
+        let w = open(d.join("wallet_state.sqlite"));
+        w.execute(
+            "INSERT INTO meta (key, value) VALUES ('del:c:channel_swap_nonce_owner:n1', '2026-12-04T22:00:00Z'),
+             ('del:c:channel_swap_nonce_owner:n2', '2026-12-04T23:00:00+00:00')",
+            [],
+        )
+        .unwrap();
+        let l = open(d.join("ledger.sqlite"));
+        l.execute(
+            "INSERT INTO core_state (kind, id, body, updated_at) VALUES
+             ('channel_swap_nonce_owner', 'n1', 'живая', '2026-12-04T22:40:33.805Z'),
+             ('channel_swap_nonce_owner', 'n2', 'удалённая', '2026-12-04T22:40:33.805Z')",
+            [],
+        )
+        .unwrap();
+    }
+    let c2 = ctx(&d).await;
+    let db = c2.journal.db().clone();
+    db.wallet().flushed().await;
+    db.ledger().write(|_| Ok(())).await.unwrap();
+    let w = open(d.join("wallet_state.sqlite"));
+    let mine: Vec<String> = w
+        .prepare("SELECT id FROM core_state WHERE kind = 'channel_swap_nonce_owner' ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(mine, vec!["n1".to_string()]);
+    let l = open(d.join("ledger.sqlite"));
+    let left: Vec<String> = l
+        .prepare("SELECT id FROM core_state WHERE kind = 'channel_swap_nonce_owner' ORDER BY id")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(
+        left,
+        vec!["n1".to_string()],
+        "строка с надгробием новее неё удалена из ledger.sqlite"
+    );
+    // W2: надгробие n1 снято при переносе; n2 — после выполненного удаления (следующий проход зеркала).
+    db.wallet().flushed().await;
+    // Проход зеркала идёт после задания: второе ожидание — после прохода, снявшего надгробие.
+    db.wallet().flushed().await;
+    let tombs: i64 = w
+        .query_row(
+            "SELECT COUNT(*) FROM meta WHERE key LIKE 'del:c:channel_swap_nonce_owner:%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(tombs, 0);
+}

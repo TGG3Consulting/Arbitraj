@@ -110,7 +110,7 @@ impl WalletDb {
             .spawn(move || {
                 let mut w = w;
                 let seen = super::wallet_mirror::Seen::default();
-                super::wallet_mirror::prune(&mirror, stale);
+                super::wallet_mirror::prune(&mirror, &seen, stale);
                 super::wallet_mirror::mirror(&w, &seen, &mirror);
                 while let Ok(job) = rx.recv() {
                     // Паника функции записи ловится внутри задания (submit) — итог-ошибка уходит в done (аудит 3C C5).

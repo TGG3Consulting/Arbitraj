@@ -375,8 +375,14 @@ impl Core {
             | ManualAction::SellNowReturn { alert_id }
             | ManualAction::TakeOver { alert_id }
             | ManualAction::CheckWithdrawalBalance { alert_id, .. } => {
-                let deal = lk(&self.inner.alerts).get(alert_id).map(|(a, _)| a.deal_id.clone())?;
-                super::restart_resolve::blocked(&deal)
+                // Аудит 5 N4: алерт не найден — мог относиться к сделке в выяснении: отказ «выясняется».
+                match lk(&self.inner.alerts).get(alert_id).map(|(a, _)| a.deal_id.clone()) {
+                    Some(deal) => super::restart_resolve::blocked(&deal),
+                    None => Some(format!(
+                        "алерт {alert_id} не найден, а сделки выясняются после перезапуска ({}) — дождитесь сводки",
+                        now.join(", ")
+                    )),
+                }
             }
             ManualAction::SellBalance { account, .. } => now.iter().find_map(|d| {
                 let acc = super::dex_account::of_deal(self, d).ok().flatten()?;
@@ -385,6 +391,11 @@ impl Core {
             ManualAction::ReleaseWalletQueue { wallet: Some(w), .. } => now.iter().find_map(|d| {
                 let acc = super::dex_account::of_deal(self, d).ok().flatten()?;
                 (acc.0 == *w).then(|| super::restart_resolve::blocked(d)).flatten()
+            }),
+            // Аудит 5 N4: очередь без кошелька — площадка; сделка в выяснении на этой площадке — отказ.
+            ManualAction::ReleaseWalletQueue { venue, wallet: None, .. } => now.iter().find_map(|d| {
+                let on = lk(&self.inner.deals).get(d).is_some_and(|x| x.at.0 == *venue);
+                on.then(|| super::restart_resolve::blocked(d)).flatten()
             }),
             _ => None,
         }

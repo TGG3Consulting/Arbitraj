@@ -8,7 +8,8 @@
 //!   (del:<таблица>:<вид>:<id>), чтобы после остановки было видно, что строку удалила эта сборка;
 //! - подхват при каждом запуске (C2, N2, N6): время изменения сравнивается разобранным (chrono), а не строкой;
 //!   строка ledger.sqlite новее своей — переносится (версия + 1); строки нет у себя: есть надгробие — удаляется из
-//!   ledger.sqlite (удалила эта сборка), нет надгробия — переносится (создала старая сборка, в том числе *_rejected
+//!   ledger.sqlite (удалила эта сборка; только если надгробие новее строки — W1; надгробие снимается после выполненного
+//!   удаления — W2), нет надгробия или строка новее надгробия — переносится (создала старая сборка, в том числе *_rejected
 //!   с копией старого времени); строка есть у себя, а в ledger.sqlite нет и у себя она не новее отметки synced_at —
 //!   и эта сборка её туда записала (отметка ok:<ключ> с тем же временем) — её удалила старая сборка: удаляется у себя.
 //!
@@ -247,11 +248,20 @@ pub fn sync_from(src: &Connection, w: &mut Connection) -> rusqlite::Result<(usiz
                         |r| r.get(0),
                     )
                     .optional()?;
-                if buried.is_some() {
-                    stale.push(key.clone());
-                    continue;
+                match buried.as_deref().map(|b| (at(b), at(&val.1))) {
+                    // W1: надгробие новее строки — строку удалила эта сборка: удалить из ledger.sqlite.
+                    Some((Some(b), Some(t))) if b > t => {
+                        stale.push(key.clone());
+                        continue;
+                    }
+                    // Строка новее надгробия (пересоздана старой сборкой после отката) или время не разобрано —
+                    // строка живая: переносится, устаревшее надгробие снимается.
+                    Some(_) => {
+                        tx.execute("DELETE FROM meta WHERE key = ?1", params![tomb(key)])?;
+                        true
+                    }
+                    None => true,
                 }
-                true
             }
         };
         if !newer {
@@ -296,20 +306,25 @@ pub fn sync_from(src: &Connection, w: &mut Connection) -> rusqlite::Result<(usiz
             }
         }
     }
-    for k in &stale {
-        tx.execute("DELETE FROM meta WHERE key = ?1", params![tomb(k)])?;
-    }
+    // W2: надгробия ключей stale снимаются только после выполненного удаления в ledger.sqlite (prune → mirror).
     tx.commit()?;
     Ok((n, stale))
 }
 
-/// Удаляет из ledger.sqlite строки, удалённые этой сборкой (sync_from: надгробия). Принимает: писатель учёта, ключи.
-/// Ошибок нет (итог — лог писателя учёта).
-pub fn prune(ledger: &super::ledger_db::LedgerDb, stale: Vec<Key>) {
+/// Удаляет из ledger.sqlite строки, удалённые этой сборкой (sync_from: надгробия); надгробие снимается следующим
+/// проходом зеркала только после выполненного удаления (W2). Принимает: писатель учёта, память зеркала, ключи.
+/// Ошибок нет (не удалилось — надгробие остаётся, повтор при следующем запуске).
+pub fn prune(ledger: &super::ledger_db::LedgerDb, seen: &Seen, stale: Vec<Key>) {
     for key in stale {
-        ledger.write_nowait(
+        let (s, k2) = (seen.clone(), key.clone());
+        ledger.write_nowait_then(
             "зеркало состояния кошелька (удалённые)",
             move |l| del(l, &key),
+            move |ok| {
+                if ok {
+                    s.lock().unwrap_or_else(|p| p.into_inner()).buried.push(k2);
+                }
+            },
         );
     }
 }

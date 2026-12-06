@@ -195,6 +195,19 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
                 Ok(Some(m)) => {
                     // A bare-hash receipt alone cannot validate the winning variant or its monetary outcome.
                     let Some(parts) = p.as_ref() else {
+                        // Аудит 3C C8: без Parts (вызов после перезапуска) — не молча: запись журнала.
+                        let text = format!(
+                            "{} (nonce {}): варианты чаевых — автоснятие после перезапуска невозможно, очередь ждёт ручной сверки",
+                            w.hash, w.nonce
+                        );
+                        w.ctx
+                            .log(
+                                crate::storage::journal::Level::Warn,
+                                "wallet.auto_release_manual",
+                                text,
+                                None,
+                            )
+                            .await;
                         return;
                     };
                     if !super::atomic_release::recover(parts, &m, from, w.nonce).await && !said {

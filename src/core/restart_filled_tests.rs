@@ -25,7 +25,7 @@ async fn recorded_filled_sale_is_counted() {
     let core = crate::core::test_core::open(&path).await;
     let raw =
         std::fs::read_to_string("tests/data/restart_filled_2026-12-04/deal_DOS.json").unwrap();
-    let mut d: Deal = serde_json::from_str(&raw).unwrap();
+    let mut d: Deal = from_record(&raw);
     let r: TradeResult = d.sells[0].clone();
     d.step = Step::Selling;
     d.qty = r.filled_qty;
@@ -55,7 +55,7 @@ async fn recorded_deal_resolving_blocks_buttons_and_rechecks() {
     let core = crate::core::test_core::open(&path).await;
     let raw =
         std::fs::read_to_string("tests/data/restart_filled_2026-12-04/deal_DOS.json").unwrap();
-    let mut d: Deal = serde_json::from_str(&raw).unwrap();
+    let mut d: Deal = from_record(&raw);
     let id = d.id.clone();
     d.step = Step::Halted;
     crate::core::ledger::save(&core, &d).await;
@@ -69,4 +69,12 @@ async fn recorded_deal_resolving_blocks_buttons_and_rechecks() {
     assert!(super::fresh(&core, &id).is_none());
     super::done(&id);
     assert!(super::blocked(&id).is_none());
+}
+
+/// Сделка из записи. Сумм прибыли в записи нет (правило владельца): обязательное поле plan_profit_usd ставится нулём
+/// — тест на него не опирается. Ошибок нет (паника — запись не читается).
+fn from_record(raw: &str) -> Deal {
+    let mut v: serde_json::Value = serde_json::from_str(raw).unwrap();
+    v["plan_profit_usd"] = serde_json::json!("0");
+    serde_json::from_value(v).unwrap()
 }

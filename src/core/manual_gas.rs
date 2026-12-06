@@ -9,7 +9,7 @@
 //!    (uncapped_scope; действует на первую отправку — адаптер берёт take_uncapped, Watch.manual) — без вопроса.
 //!    [Нет] — GasConfirmNo{deal, None}: запомненная команда снимается, «Не продано: потолок газа сохранён.».
 //! 3. Повторный вопрос (продажа не вошла за срок) и ответы на него — GasConfirm/GasConfirmNo{deal, Some(nonce)} →
-//!    контракт шлюза Venue::manual_gas(nonce, yes) (адаптер DEX: трекер ждёт знак, venues/bsc_dex/send/manual_ask.rs).
+//!    контракт шлюза Venue::manual_gas(nonce, yes) (адаптер DEX: трекер ждёт знак, venues/bsc_dex/send/track_manual.rs).
 //!
 //! Потолок не задан — вопроса нет. Автоматика вопроса не задаёт (признак ставит только эта команда).
 //! Кто вызывает: core/commands.rs (precheck — до sell-команд; command — GasConfirm/GasConfirmNo).

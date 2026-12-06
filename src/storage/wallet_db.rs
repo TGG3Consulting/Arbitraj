@@ -86,10 +86,20 @@ impl WalletDb {
         let mut w = Connection::open(path)?;
         w.execute_batch("PRAGMA journal_mode=WAL;")?;
         w.execute_batch(SCHEMA)?;
+        let mut stale = Vec::new();
         if ledger.exists() {
             let src =
                 Connection::open_with_flags(ledger, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
             move_from(&src, &mut w)?;
+            // Аудит 3C C2: при каждом запуске — строки, изменённые старой сборкой после отката (wallet_mirror.rs).
+            let (n, s) = super::wallet_mirror::sync_from(&src, &mut w)?;
+            if n > 0 {
+                tracing::warn!(
+                    n,
+                    "wallet_state.sqlite: подхвачены строки, изменённые в ledger.sqlite после отката"
+                );
+            }
+            stale = s;
         }
         let ver = max_ver(&w)? + 1;
         let read = Connection::open(path)?;
@@ -99,15 +109,17 @@ impl WalletDb {
             .name("wallet-db".into())
             .spawn(move || {
                 let mut w = w;
-                let mut seen = std::collections::HashMap::new();
-                mirror_changed(&w, &mut seen, &mirror);
+                let seen = super::wallet_mirror::Seen::default();
+                super::wallet_mirror::prune(&mirror, stale);
+                super::wallet_mirror::mirror(&w, &seen, &mirror);
                 while let Ok(job) = rx.recv() {
+                    // Паника функции записи ловится внутри задания (submit) — итог-ошибка уходит в done (аудит 3C C5).
                     let run =
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&mut w)));
                     if run.is_err() {
                         tracing::error!("wallet_state.sqlite: сбой (паника) задания записи");
                     }
-                    mirror_changed(&w, &mut seen, &mirror);
+                    super::wallet_mirror::mirror(&w, &seen, &mirror);
                 }
             })
             .map_err(|e| DbError::Join(e.to_string()))?;
@@ -151,13 +163,26 @@ impl WalletDb {
                 .and_then(|mut c| f(&mut c));
             return done(r);
         };
-        let job: Job = Box::new(move |c| done(f(c)));
-        if let Err(back) = tx.send(job) {
-            // Поток писателя завершился: задание не выполнено.
-            drop(back);
+        // Аудит 3C C4/C5: итог доходит до done всегда — и при панике функции, и при завершённом потоке писателя
+        // (WalletPersist → ворота и тревога).
+        let slot = Arc::new(Mutex::new(Some(done)));
+        let back = slot.clone();
+        let job: Job = Box::new(move |c| {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(c)))
+                .unwrap_or_else(|_| Err(failure("сбой (паника) задания записи")));
+            if let Some(d) = slot.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                d(r);
+            }
+        });
+        if tx.send(job).is_err() {
             tracing::error!(
                 "wallet_state.sqlite: поток писателя завершился — запись не поставлена"
             );
+            if let Some(d) = back.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                d(Err(failure(
+                    "поток писателя завершился — запись не поставлена",
+                )));
+            }
         }
     }
 
@@ -201,47 +226,19 @@ impl WalletDb {
     }
 }
 
+/// Ошибка SQLite для итога задания, которое не выполнилось не по вине SQLite (паника, поток завершился). Ошибок нет.
+fn failure(text: &str) -> rusqlite::Error {
+    rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
+        Some(format!("wallet_state.sqlite: {text}")),
+    )
+}
+
 /// Ошибка «поток писателя состояния кошелька завершился». Ошибок нет.
 fn gone() -> DbError {
     DbError::Join(
         "запись состояния кошелька (wallet_state.sqlite) не выполнена: сбой потока записи".into(),
     )
-}
-
-/// Последние зеркалированные строки wallet_queue: ключ → (тело, время).
-type Seen = std::collections::HashMap<String, (String, String)>;
-
-/// Зеркало для отката (И6): строки wallet_queue, изменившиеся с прошлого раза (тело и время), ставятся в ledger.sqlite
-/// без ожидания. Принимает: соединение писателя, память прошлого, писатель учёта. Ошибок нет (сбой чтения — лог
-/// процесса, зеркало догонит на следующем задании).
-fn mirror_changed(c: &Connection, seen: &mut Seen, ledger: &super::ledger_db::LedgerDb) {
-    let rows: rusqlite::Result<Vec<(String, String, String)>> = c
-        .prepare("SELECT venue, body, updated_at FROM wallet_queue")
-        .and_then(|mut st| {
-            st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                .collect()
-        });
-    let rows = match rows {
-        Ok(r) => r,
-        Err(e) => {
-            tracing::error!(%e, "wallet_state.sqlite: зеркало wallet_queue не прочитано");
-            return;
-        }
-    };
-    for (venue, body, at) in rows {
-        if seen.get(&venue) == Some(&(body.clone(), at.clone())) {
-            continue;
-        }
-        seen.insert(venue.clone(), (body.clone(), at.clone()));
-        ledger.write_nowait("зеркало wallet_queue", move |l| {
-            l.execute(
-                "INSERT INTO wallet_queue (venue, body, updated_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(venue) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at",
-                params![venue, body, at],
-            )
-            .map(|_| ())
-        });
-    }
 }
 
 /// Наибольшая версия в файле. Ошибки: SQLite.

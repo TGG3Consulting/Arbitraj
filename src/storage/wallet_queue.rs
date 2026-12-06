@@ -4,7 +4,7 @@
 //! транзакции, которой занята очередь, — строка core_state вида wallet_queue_cancels.
 //! Решение 497 (W1, spec-Q-v12 §2.18): обе строки — в отдельном файле wallet_state.sqlite своим писателем
 //! (storage/wallet_db.rs) БЕЗ ожидания коммита: вызывающий ставит запись и идёт дальше, итог — в обратный вызов.
-//! Запись с версией: строка не перезаписывается более старой (WHERE excluded.ver > ver). Зеркало для отката на
+//! Запись с версией: версию назначает писатель в момент записи (прежняя + 1; аудит 3C C3). Зеркало для отката на
 //! 238606c5 — storage/wallet_db.rs. Чтения сначала ждут всё поставленное писателю (чтение после записи видит её).
 //! Кто вызывает: venues/bsc_dex/wallet/queue_store.rs.
 //! От чего зависит: storage/db.rs, storage/wallet_db.rs, storage/ledger_db.rs (write_nowait).
@@ -42,20 +42,32 @@ pub fn save(
 ) {
     let v = venue.to_string();
     let at = Utc::now().to_rfc3339();
-    let ver = db.wallet().next_ver() as i64;
     db.wallet().submit(
         move |c| {
-            c.execute(
-                "INSERT INTO wallet_queue (venue, body, updated_at, ver) VALUES (?1, ?2, ?3, ?4)
+            // Аудит 3C C3: версия назначается писателем в момент записи (прежняя + 1, монотонно по строке); задания идут
+            // по порядку постановки — запись не отбрасывается; не записалось — ошибка в done.
+            let n = c.execute(
+                "INSERT INTO wallet_queue (venue, body, updated_at, ver) VALUES (?1, ?2, ?3, 1)
                  ON CONFLICT(venue) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at,
-                 ver = excluded.ver WHERE excluded.ver > wallet_queue.ver",
-                params![v, body, at, ver],
-            )
-            .map(|_| ())
+                 ver = wallet_queue.ver + 1",
+                params![v, body, at],
+            )?;
+            written(n)
         },
         // Зеркало в ledger.sqlite ставит сам писатель после задания (storage/wallet_db.rs mirror_changed).
         done,
     );
+}
+
+/// Ровно одна строка записана — иначе ошибка (в done → WalletPersist). Ошибки: SQLite (не записано).
+fn written(n: usize) -> rusqlite::Result<()> {
+    if n == 1 {
+        return Ok(());
+    }
+    Err(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_ERROR),
+        Some(format!("wallet_state.sqlite: записано строк {n} вместо 1")),
+    ))
 }
 
 /// Вид строки core_state с хешами отмен (решение 496).
@@ -88,7 +100,6 @@ pub fn cancels_update(
 ) {
     let k = key.to_string();
     let at = Utc::now().to_rfc3339();
-    let ver = db.wallet().next_ver() as i64;
     db.wallet().submit(
         move |c| {
             let tx = c.transaction()?;
@@ -99,12 +110,14 @@ pub fn cancels_update(
                     |r| r.get(0),
                 )
                 .optional()?;
-            tx.execute(
-                "INSERT INTO core_state (kind, id, body, updated_at, ver) VALUES (?1, ?2, ?3, ?4, ?5)
+            // Аудит 3C C3: версия — писателем (прежняя + 1).
+            let n = tx.execute(
+                "INSERT INTO core_state (kind, id, body, updated_at, ver) VALUES (?1, ?2, ?3, ?4, 1)
                  ON CONFLICT(kind, id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at,
-                 ver = excluded.ver WHERE excluded.ver > core_state.ver",
-                params![CANCELS, k, next(old), at, ver],
+                 ver = core_state.ver + 1",
+                params![CANCELS, k, next(old), at],
             )?;
+            written(n)?;
             tx.commit()
         },
         done,

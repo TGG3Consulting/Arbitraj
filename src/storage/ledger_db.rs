@@ -258,6 +258,35 @@ impl LedgerDb {
         }
     }
 
+    /// Как write_nowait, но с итогом: done(true) — записано, done(false) — ошибка или писатель недоступен (аудит 3C C6:
+    /// зеркало помечает строку записанной только после успеха). Ошибок нет.
+    pub fn write_nowait_then<F, D>(&self, what: &'static str, f: F, done: D)
+    where
+        F: FnOnce(&mut Connection) -> Result<(), rusqlite::Error> + Send + 'static,
+        D: FnOnce(bool) + Send + 'static,
+    {
+        let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(done)));
+        let back = slot.clone();
+        let job: Job = Box::new(move |c| {
+            let r = f(c);
+            if let Err(e) = &r {
+                tracing::error!(%e, what, "ledger.sqlite: запись без ожидания не выполнена");
+            }
+            if let Some(d) = slot.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                d(r.is_ok());
+            }
+        });
+        if self.send(job).is_err() {
+            tracing::error!(
+                what,
+                "ledger.sqlite: писатель недоступен — запись без ожидания не поставлена"
+            );
+            if let Some(d) = back.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                d(false);
+            }
+        }
+    }
+
     /// Что делает: ставит задание в канал писателя. Принимает: задание. Ошибки: прямой режим или канал закрыт
     /// (поток писателя завершился) — gone.
     fn send(&self, job: Job) -> Result<(), DbError> {

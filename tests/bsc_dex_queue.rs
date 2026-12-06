@@ -226,3 +226,58 @@ async fn intent_row_survives_restart() {
     assert_eq!(row.deal.as_deref(), Some("d1"));
     assert_eq!(row.cancels, vec![cancel]);
 }
+
+/// Аудит 3C (C1, C2, C6) на настоящей SQLite и записанных хешах инцидента 04.12 (nonce 5473 и 7851): строка отмен
+/// зеркалируется в ledger.sqlite в прежнем месте и формате (для отката на 238606c5); строка, изменённая в ledger.sqlite
+/// позже (старой сборкой после отката), подхватывается новой сборкой при запуске.
+#[tokio::test]
+async fn ledger_mirror_and_pickup_after_rollback() {
+    let d = std::env::temp_dir().join(format!("arb-dex-mirror-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let c = ctx(&d).await;
+    let key = c.wallet().unwrap().queue_key;
+    let (a, a_cancels) = recorded_cancels("0xa103fc1f", 5473);
+    for h in &a_cancels {
+        queue_store::cancels_add(&c, 5473, a, *h).await.unwrap();
+    }
+    c.journal.db().wallet().flushed().await;
+    c.journal.db().ledger().write(|_| Ok(())).await.unwrap();
+    let ledger = d.join("ledger.sqlite");
+    let read = |p: &std::path::Path, k: &str| -> Option<String> {
+        let l = rusqlite::Connection::open(p).unwrap();
+        l.query_row(
+            "SELECT body FROM core_state WHERE kind = 'wallet_queue_cancels' AND id = ?1",
+            [k],
+            |r| r.get(0),
+        )
+        .ok()
+    };
+    let mine = queue_store::cancels_load(&c).await.unwrap().unwrap();
+    let mirrored = read(&ledger, &key).expect("строка отмен зеркалирована в ledger.sqlite");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&mirrored).unwrap(),
+        serde_json::to_value(&mine).unwrap()
+    );
+    // «Старая сборка после отката» меняет строку в ledger.sqlite: отмена другой транзакции (nonce 7851).
+    let (b, b_cancels) = recorded_cancels("0x70450e5d", 7851);
+    let mut v = serde_json::to_value(&mine).unwrap();
+    v["nonce"] = serde_json::json!(7851);
+    v["hash"] = serde_json::json!(b);
+    v["cancels"] = serde_json::json!([b_cancels[0]]);
+    {
+        let l = rusqlite::Connection::open(&ledger).unwrap();
+        l.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+        l.execute(
+            "UPDATE core_state SET body = ?1, updated_at = ?2 WHERE kind = 'wallet_queue_cancels' AND id = ?3",
+            rusqlite::params![v.to_string(), Utc::now().to_rfc3339(), key],
+        )
+        .unwrap();
+    }
+    let c2 = ctx(&d).await;
+    let row = queue_store::cancels_load(&c2).await.unwrap().unwrap();
+    assert_eq!(
+        (row.nonce, row.hash, row.cancels.clone()),
+        (7851, b, vec![b_cancels[0]])
+    );
+}

@@ -11,8 +11,8 @@
 use chrono::Utc;
 use rust_decimal::Decimal;
 
-use super::deal::{Deal, Step};
-use super::types::TradeResult;
+use crate::core::deal::{Deal, Step};
+use crate::core::types::TradeResult;
 
 #[tokio::test]
 async fn recorded_filled_sale_is_counted() {
@@ -29,9 +29,9 @@ async fn recorded_filled_sale_is_counted() {
     d.step = Step::Selling;
     d.qty = r.filled_qty;
     d.sells.clear();
-    super::ledger::save(&core, &d).await;
-    super::sell::filled(&core, d, r.clone(), super::restart_resolve::AFTER).await;
-    let after = super::engine::lk(&core.inner.deals).get("20261204224033805DOS").cloned().unwrap();
+    crate::core::ledger::save(&core, &d).await;
+    crate::core::sell::filled(&core, d, r.clone(), super::AFTER).await;
+    let after = crate::core::engine::lk(&core.inner.deals).get("20261204224033805DOS").cloned().unwrap();
     assert_eq!(after.sells.len(), 1);
     assert_eq!(after.sells[0].venue_ref, r.venue_ref);
     assert_eq!(after.qty, Decimal::ZERO);

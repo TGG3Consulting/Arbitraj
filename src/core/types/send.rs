@@ -223,8 +223,8 @@ pub struct WalletQueue {
     /// Решение 497 (E1): транзакция nonce не входит — данные алерта застревания (core/types/send_stall.rs). Шлётся при
     /// первой платной попытке, каждой новой подписанной, Halted с этой причиной. None — не застревание.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stall: Option<super::send_stall::Stall>,
+    pub stall: Option<Box<super::send_stall::Stall>>,
     /// Решение 497 (E1): событие Free после события со stall — чем разрешилось. None — иначе.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resolved: Option<super::send_stall::Resolved>,
+    pub resolved: Option<Box<super::send_stall::Resolved>>,
 }

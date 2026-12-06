@@ -242,9 +242,9 @@ async fn emit(a: &After<'_>, hold: &Hold, state: WalletQueueState, end: Option<E
     hold.announce(&state);
     let slot = hold.queue_ref();
     let (stall, resolved) = match &state {
-        WalletQueueState::Halted { .. } => (queue_stall::current(slot.stall()), None),
+        WalletQueueState::Halted { .. } => (queue_stall::current(slot.stall()).map(Box::new), None),
         WalletQueueState::Free => match end {
-            Some(e) => (None, queue_stall::resolve(slot.stall(), e)),
+            Some(e) => (None, queue_stall::resolve(slot.stall(), e).map(Box::new)),
             None => {
                 queue_stall::clear(slot.stall());
                 (None, None)

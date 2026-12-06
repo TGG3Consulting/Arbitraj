@@ -57,7 +57,7 @@ fn emit(w: &Watch, stall: Stall) {
         nonce_taken: None,
         note: None,
         overdue: true,
-        stall: Some(stall),
+        stall: Some(Box::new(stall)),
         resolved: None,
     }));
 }

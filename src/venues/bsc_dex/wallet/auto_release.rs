@@ -283,6 +283,7 @@ async fn release(w: &Watch, hit: B256, block: u64) {
         overdue: false,
         stall: None,
         // Решение 497 (E1): вошедшая (исходная, замещение или отмена) закрывает застревание.
-        resolved: super::queue_stall::resolve(w.queue.stall(), super::queue_stall::End::Landed(hit, block)),
+        resolved: super::queue_stall::resolve(w.queue.stall(), super::queue_stall::End::Landed(hit, block))
+            .map(Box::new),
     }));
 }

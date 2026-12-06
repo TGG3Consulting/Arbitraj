@@ -160,7 +160,8 @@ pub async fn release(p: &Parts, by: &str, pending_ok: bool) -> GatewayResult<Wal
         resolved: super::queue_stall::resolve(
             p.nonces.queue_ref().stall(),
             super::queue_stall::End::Manual(by.to_string()),
-        ),
+        )
+        .map(Box::new),
     };
     p.stats.emit(MarketEvent::WalletQueue(q.clone()));
     Ok(q)

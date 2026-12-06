@@ -71,7 +71,7 @@ pub fn on_event(n: &Notifier, q: &WalletQueue, name: &str, ticker: &str) {
     let mut s = st();
     if let Some(stall) = &q.stall {
         let new = !s.open.contains_key(&key);
-        let o = Open { name: name.into(), ticker: ticker.into(), venue: q.venue.0.clone(), stall: stall.clone() };
+        let o = Open { name: name.into(), ticker: ticker.into(), venue: q.venue.0.clone(), stall: (**stall).clone() };
         s.open.insert(key, o);
         if new {
             let body = red(&s);

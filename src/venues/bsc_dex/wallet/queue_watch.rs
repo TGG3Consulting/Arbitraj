@@ -95,7 +95,7 @@ async fn announce(p: &Parts, st: WalletQueueState) {
         note: None,
         overdue: false,
         // Решение 497 (E1): открытое застревание кошелька (если было) — в событие остановки.
-        stall: super::queue_stall::current(p.nonces.queue_ref().stall()),
+        stall: super::queue_stall::current(p.nonces.queue_ref().stall()).map(Box::new),
         resolved: None,
     }));
 }

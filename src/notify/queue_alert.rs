@@ -1,9 +1,10 @@
 //! Файл: notify/queue_alert.rs
 //! Что делает: решение 497 (spec-T-v9 А.1, Р13.1, Р13.9, Р15) — алерт застревания очереди кошелька DEX send.queue_alert
 //! в чат «Общий». Вход — каждое событие WalletQueue ядра (core/queue_notify.rs):
-//! - событие со stall — кошелёк открыт или его строка обновлена; новое открытие — сразу красное сообщение пачки со всеми
-//!   открытыми (важная полоса), таймер повтора — заново от этого момента;
-//! - событие с resolved — кошелёк закрыт: сразу отдельное зелёное (важная полоса); в ближайшем повторе его строка
+//! - событие со stall — кошелёк открыт или его строка обновлена; новое открытие — красное сообщение пачки со всеми
+//!   открытыми (важная полоса) после окна склейки notify.chat_min_interval_ms (И6: открытия окна — одним сообщением),
+//!   таймер повтора — заново от этого момента;
+//! - событие с resolved — кошелёк закрыт: зелёное (важная полоса), разрешения одного окна склейки — одним сообщением; в ближайшем повторе его строка
 //!   один раз с 🟢 в конце, затем удаляется; последний закрылся — повторов больше нет;
 //! - «свободна» без resolved (итог не установлен адаптером) — кошелёк убирается без сообщения; остановка без stall
 //!   алерт не открывает (её тревога — send.queue_halted, А.6);
@@ -40,7 +41,6 @@ pub const REPEAT: &str = "notify.queue_alert_repeat_s";
 struct Open {
     name: String,
     ticker: String,
-    venue: String,
     stall: Stall,
 }
 
@@ -54,6 +54,12 @@ struct St {
     timer: bool,
     /// Открытие сбрасывает отсчёт такта (таймер начинает ожидание заново).
     reset: u64,
+    /// И6 (Р13.9 п. 1): за окно склейки открылся новый кошелёк — одно красное пачкой со всеми открытыми.
+    red_due: bool,
+    /// И6: строки разрешившихся за окно склейки — одно зелёное пачкой.
+    green_now: Vec<String>,
+    /// Окно склейки идёт (задача flush запущена).
+    flushing: bool,
 }
 
 static ST: LazyLock<Mutex<St>> = LazyLock::new(Default::default);
@@ -72,15 +78,18 @@ pub fn on_event(n: &Notifier, q: &WalletQueue, name: &str, ticker: &str) {
     let mut s = st();
     if let Some(stall) = &q.stall {
         let new = !s.open.contains_key(&key);
-        let o = Open { name: name.into(), ticker: ticker.into(), venue: q.venue.0.clone(), stall: (**stall).clone() };
+        let o = Open { name: name.into(), ticker: ticker.into(), stall: (**stall).clone() };
         s.open.insert(key, o);
         if new {
-            let body = red(&s);
+            s.red_due = true;
             s.reset += 1;
             let start = !s.timer;
             s.timer = true;
+            let fl = begin_flush(&mut s);
             drop(s);
-            n.queued(EVENT, Some(&q.venue.0), &body, None);
+            if fl {
+                tokio::spawn(flush(n.clone()));
+            }
             if start {
                 tokio::spawn(timer(n.clone()));
             } else {
@@ -96,9 +105,12 @@ pub fn on_event(n: &Notifier, q: &WalletQueue, name: &str, ticker: &str) {
         if !s.open.is_empty() {
             s.greens.push(text::released_short(&o.name, r));
         }
+        s.green_now.push(text::resolved_line(&o.name, r));
+        let fl = begin_flush(&mut s);
         drop(s);
-        let body = format!("{}\n{}", text::green_head(1), text::resolved_line(&o.name, r));
-        n.queued(EVENT, Some(&o.venue), &body, None);
+        if fl {
+            tokio::spawn(flush(n.clone()));
+        }
         return;
     }
     if matches!(q.state, WalletQueueState::Free) {
@@ -106,6 +118,35 @@ pub fn on_event(n: &Notifier, q: &WalletQueue, name: &str, ticker: &str) {
         if s.open.get(&key).is_some_and(|o| o.stall.ask.is_none()) {
             s.open.remove(&key);
         }
+    }
+}
+
+/// Открывает окно склейки, если его нет. Возвращает: true — вызывающий запускает flush. Ошибок нет.
+fn begin_flush(s: &mut St) -> bool {
+    !std::mem::replace(&mut s.flushing, true)
+}
+
+/// Что делает: И6 (Р13.9 п. 1, spec-T А.1) — окно склейки: ждёт notify.chat_min_interval_ms (не задана — только
+/// уступает очередь задач tokio: события того же такта ядра попадают в одно сообщение), затем одно красное пачкой со
+/// всеми открытыми (если за окно был новый) и одно зелёное пачкой с разрешившимися — важная полоса. Принимает:
+/// отправителя. Ошибок нет.
+async fn flush(n: Notifier) {
+    match n.settings.integer(super::dispatch::CHAT_MIN_INTERVAL, At::default()).ok().filter(|m| *m > 0) {
+        Some(ms) => tokio::time::sleep(Duration::from_millis(ms)).await,
+        None => tokio::task::yield_now().await,
+    }
+    let (red_body, green) = {
+        let mut s = st();
+        s.flushing = false;
+        let r = (std::mem::take(&mut s.red_due) && !s.open.is_empty()).then(|| red(&s));
+        (r, std::mem::take(&mut s.green_now))
+    };
+    if let Some(b) = red_body {
+        n.queued(EVENT, None, &b, None);
+    }
+    if !green.is_empty() {
+        let body = format!("{}\n{}", text::green_head(green.len()), green.join("\n"));
+        n.queued(EVENT, None, &body, None);
     }
 }
 

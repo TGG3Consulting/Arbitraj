@@ -138,6 +138,8 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "send.tip_share_max" => (WARN, "Доля чаевых DEX дошла до максимума"),
         "send.queue_released" => (GREEN, "Кошелёк DEX снова работает"),
         "send.queue_alert" => (RED, "Очередь кошелька занята"),
+        "gas.buy_needed" => (RED, "Нет газа на кошельке"),
+        "gas.funded" => (GREEN, "Газ пришёл"),
         "executor.deployed" => (INFO, "Развёртывание исполнителя"),
         "bundle.assembled" => (INFO, "Бандл DEX собран"),
         "bundle.simulated" => (OK, "Бандл DEX прошёл проверку"),

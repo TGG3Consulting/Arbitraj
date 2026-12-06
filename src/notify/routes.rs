@@ -53,6 +53,11 @@ pub static ROUTES: &[(&str, Tag, &[Role])] = &[
     ("manual.gas_reask", Tag::Plain, &[Role::Failures]),
 ];
 
+/// Решение 497 (spec-T Д, Р13.8): новые алерты «Неудачных» этого релиза — копия дежурному (notify/duty.rs relay; тот же
+/// текст без кнопок). Правило: событие, добавленное в ROUTES с Role::Failures, в том же коммите вносится сюда.
+/// risk.reconcile_paused и stuck.loss_alert — нет (существующие, дежурному не добавляются).
+pub static DUTY_COPY: &[&str] = &["gas.buy_needed", "gas.funded", "manual.gas_reask"];
+
 /// Решение 251 (г): (код события, роль) — событие НЕ идёт в «Общий», если чат роли задан (roles::chat).
 #[rustfmt::skip]
 pub static NOT_GENERAL: &[(&str, Role)] = &[
@@ -85,4 +90,20 @@ pub fn extra(code: &str, tag: Tag) -> &'static [Role] {
         .find(|(c, t, _)| *c == code && *t == tag)
         .map(|(_, _, r)| *r)
         .unwrap_or(&[])
+}
+
+#[cfg(test)]
+mod duty_copy_guard {
+    use super::*;
+
+    /// Решение 497 (spec-T Д): каждый код DUTY_COPY есть в ROUTES с ролью «Неудачные»; существующие алерты «Неудачных»
+    /// (risk.reconcile_paused, stuck.loss_alert) дежурному не добавляются.
+    #[test]
+    fn duty_copy_is_failures_route() {
+        for c in DUTY_COPY {
+            assert!(ROUTES.iter().any(|(code, _, roles)| code == c && roles.contains(&Role::Failures)), "{c}");
+        }
+        assert!(!DUTY_COPY.contains(&"risk.reconcile_paused"));
+        assert!(!DUTY_COPY.contains(&"stuck.loss_alert"));
+    }
 }

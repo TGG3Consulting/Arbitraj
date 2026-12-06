@@ -60,6 +60,20 @@ impl Bus {
     }
 }
 
+/// Решение 497 (spec-T Д, Р13.8): копии новых алертов «Неудачных» (routes.rs DUTY_COPY) — ждут сбора задачей
+/// дежурного (на процесс).
+static RELAYED: std::sync::LazyLock<std::sync::Mutex<Vec<Incident>>> = std::sync::LazyLock::new(Default::default);
+static RELAY_WAKE: std::sync::LazyLock<Notify> = std::sync::LazyLock::new(Notify::new);
+
+/// Что делает: решение 497 (spec-T Д) — копия алерта «Неудачных» дежурному: тот же текст без кнопок, ключ
+/// «n.<код>.<время мс>»; пороги не применяются (нужен только непустой telegram.duty_chat_ids — проверка при отправке);
+/// дальше — существующие store::put / delivery::flush. Принимает: код события, текст. Ошибок нет.
+pub fn relay(code: &str, text: &str) {
+    let key = format!("n.{code}.{}", chrono::Utc::now().timestamp_millis());
+    RELAYED.lock().unwrap_or_else(|p| p.into_inner()).push(Incident::relay(key, text.to_string()));
+    RELAY_WAKE.notify_one();
+}
+
 /// Первый запуск и изменение конфигурации: только неурегулированные позиции.
 fn snapshot(core: &Core) -> Vec<Incident> {
     let mut open = lk(&core.inner.alerts)
@@ -122,6 +136,9 @@ async fn collect(core: &Core, n: &Notifier, added: &Notify) {
         for (_, i) in std::mem::take(&mut *lk(&core.inner.duty.pending)) {
             pending.entry(i.key.clone()).or_insert(i);
         }
+        for i in std::mem::take(&mut *RELAYED.lock().unwrap_or_else(|p| p.into_inner())) {
+            pending.entry(i.key.clone()).or_insert(i);
+        }
         if refresh {
             let limits = Thresholds::read(&n.settings);
             if limits.configured(&n.settings) {
@@ -149,6 +166,7 @@ async fn collect(core: &Core, n: &Notifier, added: &Notify) {
         refresh = false;
         tokio::select! {
             _ = core.inner.duty.dirty.notified() => {}
+            _ = RELAY_WAKE.notified() => {}
             _ = tokio::time::sleep(Duration::from_secs(30)), if !pending.is_empty() => {}
             changed = changes.recv() => match changed {
                 Ok(c) => refresh = c.name.starts_with("telegram.duty_"),
@@ -168,7 +186,11 @@ async fn send(core: &Core, n: &Notifier, added: &Notify) {
                 let limits = Thresholds::read(&n.settings);
                 let enabled = limits.configured(&n.settings);
                 let keys: Vec<_> = pending.keys().cloned().collect();
-                pending.retain(|_, i| enabled && limits.qualifies(i));
+                let chats = n
+                    .settings
+                    .list("telegram.duty_chat_ids", crate::settings::read::At::default())
+                    .is_ok_and(|c| !c.is_empty());
+                pending.retain(|_, i| (i.relay && chats) || (enabled && limits.qualifies(i)));
                 if !pending.is_empty() {
                     state.flush(&core.inner.deps.db, n, &mut pending).await;
                 }

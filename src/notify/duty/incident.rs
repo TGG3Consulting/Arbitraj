@@ -13,6 +13,10 @@ pub(super) struct Incident {
     pub loss_usdt: Option<Decimal>,
     pub loss_pct: Option<Decimal>,
     pub text: String,
+    /// Решение 497 (spec-T Д, Р13.8): копия нового алерта «Неудачных» (routes.rs DUTY_COPY) — тот же текст без кнопок;
+    /// пороги не применяются, нужен только непустой telegram.duty_chat_ids.
+    #[serde(default)]
+    pub relay: bool,
 }
 
 fn percent(amount: Decimal, invested: Decimal) -> Option<Decimal> {
@@ -35,7 +39,13 @@ impl Incident {
             loss_usdt: loss,
             loss_pct: loss.and_then(|v| percent(v, d.invested)),
             text,
+            relay: false,
         }
+    }
+
+    /// Решение 497 (spec-T Д): копия алерта «Неудачных» дежурному. Принимает: ключ, текст. Ошибок нет.
+    pub fn relay(key: String, text: String) -> Self {
+        Self { key, deal: String::new(), order: Decimal::ZERO, loss_usdt: None, loss_pct: None, text, relay: true }
     }
 
     pub fn alert(a: &StuckAlert, d: &Deal) -> Self {
@@ -103,6 +113,9 @@ impl Incident {
     }
 
     pub fn message(&self) -> String {
+        if self.relay {
+            return self.text.clone();
+        }
         let mut text = format!("{}\nРазмер ордера: {}", self.text, human::usd(self.order));
         let loss = self.loss_usdt.or_else(|| {
             self.loss_pct?

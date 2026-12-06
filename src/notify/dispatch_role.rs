@@ -64,6 +64,10 @@ impl Notifier {
     /// Одно сообщение в чат роли (решение 408: с кнопками события, если они есть — notify/acts.rs). Принимает: роль,
     /// код, площадку, текст. Ошибок нет: итог — в журнал.
     async fn to_role(&self, role: Role, code: &str, venue: Option<&str>, text: &str) {
+        // Решение 497 (spec-T Д): новый алерт «Неудачных» — копия дежурному (тот же текст, без кнопок).
+        if role == Role::Failures && super::routes::DUTY_COPY.contains(&code) {
+            super::duty::relay(code, text);
+        }
         let Some(def) = catalog::find(code) else {
             return;
         };

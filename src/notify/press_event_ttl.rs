@@ -10,7 +10,7 @@
 use super::press::Ctx;
 
 /// Кнопки тревог со сроком notify.dialog_ttl_s: очередь кошелька, продажа, перевод USDT (все шаги), развёртывание.
-pub const MONEY: &[&str] = &["qh", "sb", "tu", "tt", "tf", "tx", "xd"];
+pub const MONEY: &[&str] = &["qh", "sb", "tu", "tt", "tf", "tx", "xd", "gb", "rw"];
 
 /// Ревью t193 (М1): время тревоги и данные кнопки. tf, tx — «<время тревоги>.<данные>» (шаги перевода, кнопки ставит
 /// press_event_money.rs), остальные — время сообщения с кнопкой. Принимает: что, данные, время сообщения (Unix, с).
@@ -37,6 +37,8 @@ pub fn money_action(a: &crate::core::types::ManualAction) -> bool {
             | A::TransferUsdt { .. }
             | A::ReleaseWalletQueue { .. }
             | A::DeployExecutor { .. }
+            | A::BuyGas { .. }
+            | A::RetryGasWithdraw { .. }
     )
 }
 

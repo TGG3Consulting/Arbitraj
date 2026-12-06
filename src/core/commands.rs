@@ -140,6 +140,10 @@ impl Core {
         if let Some(r) = super::usdt_transfer::command(self, &cmd.action, &who(cmd)).await {
             return r;
         }
+        // Решение 497 (spec-T Б): «Купить газ» / «Повторить вывод газа» — gas_buy.rs.
+        if let Some(r) = super::gas_buy::command(self, &cmd.action, &who(cmd)).await {
+            return r;
+        }
         // Решение 174: «Продать» панели «Балансы» — balance_sell.rs.
         if let Some(r) = super::balance_sell::command(self, &cmd.action, &who(cmd)).await {
             return r;

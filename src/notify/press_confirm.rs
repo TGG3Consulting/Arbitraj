@@ -210,6 +210,11 @@ impl Ctx<'_> {
             .await;
         // Решение 176: перевод USDT идёт минуты — отдельной задачей с ходом в том же сообщении (ctl/progress.rs),
         // опрос Telegram не ждёт.
+        // Решение 497 (spec-T Б): «Купить газ» идёт минуты (покупка, вывод, зачисление) — тоже отдельной задачей.
+        if let ManualAction::BuyGas { wallet, .. } | ManualAction::RetryGasWithdraw { wallet, .. } = &p.action {
+            let key = format!("gb/{wallet}");
+            return super::ctl::progress::spawn(self, p, q.from.clone(), (msg.chat.id, msg.message_id), base, key).await;
+        }
         if let ManualAction::TransferUsdt {
             from, from_wallet, ..
         } = &p.action

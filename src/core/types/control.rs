@@ -240,6 +240,11 @@ pub enum ManualAction {
         #[serde(default)]
         executor: Option<String>,
     },
+    /// Решение 497 (spec-T Б): «Купить газ» — купить монету газа площадки DEX `dex` на бирже `cex` на `usdt` (строка-
+    /// число) и вывести по BSC на кошелёк `wallet` (core/gas_buy.rs).
+    BuyGas { dex: String, wallet: String, cex: String, usdt: String },
+    /// Решение 497 (spec-T Б): «Повторить вывод» купленного газа с `cex` на кошелёк `wallet` (без новой покупки).
+    RetryGasWithdraw { dex: String, wallet: String, cex: String },
 }
 
 impl ManualAction {
@@ -280,6 +285,8 @@ impl ManualAction {
             Self::OpenCoinEntry { .. } => "Открыть вход монеты",
             Self::Unblacklist { .. } => "Убрать из чёрного списка",
             Self::DeployExecutor { .. } => "Развернуть исполнитель",
+            Self::BuyGas { .. } => "Купить газ",
+            Self::RetryGasWithdraw { .. } => "Повторить вывод газа",
         }
     }
 }

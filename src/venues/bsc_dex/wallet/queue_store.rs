@@ -231,15 +231,15 @@ pub async fn cancels_add_at(
 }
 
 /// Решение 497 (R1): записывает хеш и RLP замещения ДО его подачи (писатель без ожидания коммита). Принимает:
-/// окружение, ключ очереди, nonce и хеш исходной, хеш замещения, RLP. Ошибок нет (итог — wallet/persist.rs); Result —
-/// для вызывающих.
-pub async fn subs_add_at(
+/// окружение, ключ очереди, nonce и хеш исходной, хеш замещения, RLP. Ошибок не возвращает: итог записи (и ошибка)
+/// идёт в wallet/persist.rs done → событие WalletPersist (ворота и тревога, core/wallet_persist.rs, Р16) — аудит М1.
+pub fn subs_add_at(
     ctx: &Ctx,
     key: &str,
     (nonce, hash, sent): (u64, B256, u64),
     sub: B256,
     raw: alloy_primitives::Bytes,
-) -> Result<(), String> {
+) {
     let done = super::persist::done(ctx, key);
     wallet_queue::cancels_update(
         ctx.journal.db(),
@@ -256,7 +256,6 @@ pub async fn subs_add_at(
         },
         done,
     );
-    Ok(())
 }
 
 /// Что делает: решение 497 (S1) — строка попыток исходной транзакции до её отправки: блок отправки, сделка, запрос и

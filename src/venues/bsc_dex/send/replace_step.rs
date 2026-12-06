@@ -63,14 +63,14 @@ pub async fn post(
     head: u64,
 ) -> crate::gateway::errors::GatewayResult<super::Dispatched> {
     let ctx = &w.ctx;
-    let _ = super::super::wallet::queue_store::subs_add_at(
+    // Ошибка записи не теряется: она идёт в WalletPersist (ворота и тревога, Р16) внутри subs_add_at (аудит М1).
+    super::super::wallet::queue_store::subs_add_at(
         ctx,
         &w.queue_key,
         (w.nonce, w.hash, w.sent_block),
         signed.hash,
         signed.raw.clone(),
-    )
-    .await;
+    );
     let terms = super::sequencer_cond::Terms::default();
     super::dispatch(
         ctx,

@@ -12,7 +12,9 @@
 //! Verify получает место, только когда никто старше не ждёт.
 //! Решение 501 (Р22, меняет решение 61): задана bsc.node_starve_guard_ms (Shares.grace) — пока ждёт Trade, места по
 //! долям не отдаются; предохранитель от голодания: первый ждущий ниже Trade, ждущий не меньше grace, получает следующее
-//! место; права долей копятся только за места не Trade. Не задана — всё как выше.
+//! место; права долей копятся только за места не Trade. Аудит С3: предохранитель отдаёт ниже Trade при ждущем Trade
+//! не больше одного места за grace (last_starve), иначе забитая очередь фона забирала бы каждое место. Не задана — всё
+//! как выше.
 //! Без классов (reserve) — очередь индексатора (directory/limit.rs).
 //! Кто вызывает: node/pace.rs (take), directory/limit.rs (reserve, hold), tests/bsc_dex_node_priority.rs.
 //! От чего зависит: gateway/urgency.rs, tokio (Notify, время).
@@ -49,6 +51,8 @@ struct State {
     credit_v: f64,
     /// Решение 501: время прихода ждущего (по номеру) — для предохранителя от голодания.
     arrived: HashMap<u64, Instant>,
+    /// Аудит С3: когда предохранитель последний раз отдал место ниже Trade при ждущем Trade — не чаще одного за grace.
+    last_starve: Option<Instant>,
 }
 
 /// Гарантированные доли мест, %: фона (bsc.node_background_share_pct) и сверки с квотером
@@ -81,7 +85,11 @@ impl State {
     /// Кто получит следующее место: фон, если его право набралось и он ждёт; затем сверка (Verify) так же; иначе первый
     /// по порядку.
     fn chosen(&self, grace: Option<Duration>, now: Instant) -> Option<(Urgency, u64)> {
-        if let Some(g) = grace {
+        if let Some(g) = grace
+            && self
+                .last_starve
+                .is_none_or(|t| now.saturating_duration_since(t) >= g)
+        {
             // Решение 501: голодный ждущий ниже Trade (старший класс первым) — место ему даже при ждущем Trade.
             let starved = self.waiting.iter().find(|(c, n)| {
                 *c != Urgency::Trade
@@ -93,6 +101,8 @@ impl State {
             if let Some(k) = starved {
                 return Some(*k);
             }
+        }
+        if grace.is_some() {
             // Ждёт Trade — место ему, доли не применяются.
             if let Some(k) = self.first_of(Urgency::Trade) {
                 return Some(k);
@@ -208,11 +218,22 @@ impl Pace {
                     share
                         .grace
                         .filter(|_| class != Urgency::Trade)
-                        .and_then(|g| st.arrived.get(&ticket.key.1).map(|t| *t + g))
+                        .and_then(|g| {
+                            // Голоден с arrived + g, но место ему — не раньше last_starve + g (аудит С3).
+                            let mine = st.arrived.get(&ticket.key.1).map(|t| *t + g)?;
+                            Some(st.last_starve.map_or(mine, |l| mine.max(l + g)))
+                        })
                         .filter(|t| *t > now)
                 } else if st.next.is_none_or(|n| n <= now) {
                     st.waiting.remove(&ticket.key);
                     st.arrived.remove(&ticket.key.1);
+                    // Аудит С3: место ниже Trade при ждущем Trade — это место предохранителя; следующее — через grace.
+                    if share.grace.is_some()
+                        && class != Urgency::Trade
+                        && st.first_of(Urgency::Trade).is_some()
+                    {
+                        st.last_starve = Some(now);
+                    }
                     st.account(class, share);
                     st.next = Some(now + step);
                     drop(st);

@@ -65,7 +65,7 @@ async fn recorded_deal_resolving_blocks_buttons_and_rechecks() {
     crate::core::engine::lk(&core.inner.deals)
         .get_mut(&id)
         .unwrap()
-        .step = Step::Closed;
+        .step = Step::TakenOver;
     assert!(super::fresh(&core, &id).is_none());
     super::done(&id);
     assert!(super::blocked(&id).is_none());

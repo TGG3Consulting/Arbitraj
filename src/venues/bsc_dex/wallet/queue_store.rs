@@ -55,7 +55,7 @@ pub async fn load(ctx: &Ctx) -> Result<Option<WalletQueueState>, String> {
     Ok(Some(match st {
         WalletQueueState::Busy { nonce, hash, .. } => WalletQueueState::Halted {
             reason: format!(
-                "перезапуск во время ожидания итога транзакции {hash} (nonce {nonce}) — исход неизвестен"
+                "перезапуск во время ожидания итога транзакции {hash} (nonce {nonce}) — исход неизвестен, выясняется после перезапуска"
             ),
             nonce: Some(nonce),
             hash: Some(hash),
@@ -89,6 +89,14 @@ pub struct Cancels {
     /// телам блоков (wallet/nonce_find.rs), когда узел не отдаёт старое состояние. None — строка до этого поля.
     #[serde(default)]
     pub first_block: Option<u64>,
+    /// Решение 497 (S1): id сделки, запрос сделки (TradeRequest JSON) и «чем найти» (PendingRef JSON) исходной — для
+    /// выяснения исхода после перезапуска (Venue::pending_for). None — не своп или строка до этих полей.
+    #[serde(default)]
+    pub deal: Option<String>,
+    #[serde(default)]
+    pub req: Option<String>,
+    #[serde(default)]
+    pub pend: Option<String>,
 }
 
 impl Cancels {
@@ -113,6 +121,22 @@ impl Cancels {
         row
     }
 
+    /// Пустая строка (поля по умолчанию). Ошибок нет.
+    fn empty() -> Self {
+        Self {
+            nonce: 0,
+            hash: B256::ZERO,
+            cancels: vec![],
+            prior: vec![],
+            subs: vec![],
+            raw: None,
+            first_block: None,
+            deal: None,
+            req: None,
+            pend: None,
+        }
+    }
+
     /// Решение 497 (Q1): строка для операции (nonce, hash): та же — как есть; тот же nonce, другая исходная — прежние
     /// исходная, замещения и отмены в prior; другой nonce или строки нет — новая. Ошибок нет.
     pub fn restart(old: Option<Self>, nonce: u64, hash: B256) -> Self {
@@ -125,9 +149,9 @@ impl Cancels {
                         prior.push(h);
                     }
                 }
-                Self { nonce, hash, cancels: vec![], prior, subs: vec![], raw: None, first_block: None }
+                Self { nonce, hash, prior, ..Self::empty() }
             }
-            _ => Self { nonce, hash, cancels: vec![], prior: vec![], subs: vec![], raw: None, first_block: None },
+            _ => Self { nonce, hash, ..Self::empty() },
         }
     }
 
@@ -218,6 +242,32 @@ pub async fn subs_add_at(
         done,
     );
     Ok(())
+}
+
+/// Что делает: решение 497 (S1) — строка попыток исходной транзакции до её отправки: блок отправки, сделка, запрос и
+/// «чем найти» (exec/restart_row.rs). Писатель кошелька без ожидания коммита. Принимает: окружение, ключ очереди,
+/// (nonce, хеш, блок), (сделка, запрос JSON, «чем найти» JSON). Ошибок нет (итог записи — wallet/persist.rs).
+pub fn intent_at(
+    ctx: &Ctx,
+    key: &str,
+    (nonce, hash, block): (u64, B256, u64),
+    (deal, req, pend): (Option<String>, Option<String>, Option<String>),
+) {
+    let done = super::persist::done(ctx, key);
+    wallet_queue::cancels_update(
+        ctx.journal.db(),
+        key,
+        move |old| {
+            let old = old.and_then(|b| serde_json::from_str::<Cancels>(&b).ok());
+            let mut row = Cancels::restart(old, nonce, hash);
+            row.first_block.get_or_insert(block);
+            if deal.is_some() {
+                (row.deal, row.req, row.pend) = (deal, req, pend);
+            }
+            serde_json::to_string(&row).unwrap_or_default()
+        },
+        done,
+    );
 }
 
 /// Строка хешей отмен кошелька. None — не сохранялась. Ошибки: Err(причина) — база не прочитана или строка не

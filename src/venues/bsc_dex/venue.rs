@@ -510,6 +510,26 @@ impl Venue for BscDex {
     }
 
     /// «Снять очередь после ручной проверки» — wallet/deposit.rs. Ошибки: NotApplicable — очередь не остановлена.
+    /// Решение 497 (S1): запрос и «чем найти» сделки из строки попыток кошелька (exec/restart_row.rs) — с хешами отмен,
+    /// замещений и прежних операций nonce. Внутренний контракт (документации площадки нет).
+    async fn pending_for(&self, deal: &str) -> GatewayResult<Option<(TradeRequest, crate::gateway::pending::PendingRef)>> {
+        self.p.ctx.bound()?;
+        let row = wallet::queue_store::cancels_load(&self.p.ctx)
+            .await
+            .map_err(|e| self.p.ctx.err(ErrorCode::Internal, e))?;
+        let Some(r) = row.filter(|r| r.deal.as_deref() == Some(deal)) else {
+            return Ok(None);
+        };
+        let (Some(req), Some(pend)) = (r.req.as_deref(), r.pend.as_deref()) else {
+            return Ok(None);
+        };
+        let (Ok(req), Ok(pend)) = (serde_json::from_str::<TradeRequest>(req), serde_json::from_str(pend)) else {
+            return Ok(None);
+        };
+        let cancels: Vec<_> = r.cancels.clone();
+        Ok(Some((req, super::exec::swap_ctx::with_cancels(pend, &cancels))))
+    }
+
     /// Решение 497 (M1, Р16.1): знак человека на повторный вопрос «Продать?» — трекеру транзакции с этим nonce
     /// (wallet/queue_stall.rs answer); вопроса нет — «уже разрешилось». Документации площадки нет: внутренний контракт.
     async fn manual_gas(&self, nonce: u64, yes: bool) -> GatewayResult<String> {

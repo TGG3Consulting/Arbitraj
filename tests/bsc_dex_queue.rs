@@ -185,3 +185,27 @@ async fn cancel_hashes_survive_restart_and_bind_to_nonce() {
         (7851, b, vec![b_cancels[0]])
     );
 }
+
+/// Решение 497 (S1, W2): строка попыток до отправки — блок отправки, сделка, запрос и «чем найти» — переживает
+/// «перезапуск» (настоящая SQLite). Хеш и nonce — продажа инцидента 04.12 (0xa103fc1f…, nonce 5473,
+/// tests/data/bsc_queue_incident_2026-12-04/txs.jsonl); блок 137460756 — блок отмены из той же записи (блока отправки в
+/// записи нет — в тесте это только число для проверки записи); запрос и «чем найти» — строки, их содержимое здесь не
+/// разбирается. Отмена, дописанная после, сохраняет поля.
+#[tokio::test]
+async fn intent_row_survives_restart() {
+    let d = std::env::temp_dir().join(format!("arb-dex-intent-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let c = ctx(&d).await;
+    let key = c.wallet().unwrap().queue_key;
+    let sale: B256 = "0xa103fc1ffdf2738599c551e99c027a0037b39955e87800803cb494e5042cfe6f".parse().unwrap();
+    let cancel: B256 = "0x857881d937c15a8ef883daea1c5bc60e2b396ce7285aaad21765d8ea5466adab".parse().unwrap();
+    queue_store::intent_at(&c, &key, (5473, sale, 137460756), (Some("d1".into()), Some("{}".into()), Some("{}".into())));
+    queue_store::cancels_add(&c, 5473, sale, cancel).await.unwrap();
+    c.journal.db().wallet().flushed().await;
+    let c2 = ctx(&d).await;
+    let row = queue_store::cancels_load(&c2).await.unwrap().unwrap();
+    assert_eq!((row.nonce, row.hash, row.first_block), (5473, sale, Some(137460756)));
+    assert_eq!(row.deal.as_deref(), Some("d1"));
+    assert_eq!(row.cancels, vec![cancel]);
+}

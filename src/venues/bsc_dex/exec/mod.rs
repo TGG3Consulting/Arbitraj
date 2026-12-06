@@ -172,6 +172,7 @@ pub mod native;
 pub mod native_exec;
 pub(super) mod oasis_direct;
 pub mod op_label;
+pub mod restart_row;
 pub mod order;
 pub mod permit2_err;
 pub mod plan;

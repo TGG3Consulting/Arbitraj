@@ -8,7 +8,9 @@
 //! вернулись» со страховкой (ожидание жило в памяти). Ревью 3, Н2: если её ID есть в GroupSum.deals сохранённого
 //! носителя общего возврата (процесс упал после сохранения носителя, до сохранения остальных — coin_group_flush.rs),
 //! её выручка — в общем возврате носителя: «общий возврат в сделке …», без «не вернулись» (носитель числит всю сумму).
-//! Кто вызывает: engine.rs (через ledger::load).
+//! Решение 497 (S1, Р17.1): сделка, чья продажа шла при остановке, — Halted «выясняется после перезапуска», исход
+//! выясняет core/restart_resolve.rs (не вышло — interrupt, как раньше).
+//! Кто вызывает: engine.rs (через ledger::load), core/restart_resolve.rs (interrupt).
 //! От чего зависит: ledger.rs (save, KIND), persist.rs, daily.rs, daily_value.rs, usdt_return_state.rs, deal.rs,
 //! deal_return_cost.rs, deal_closed.rs, group_notice.rs.
 //! Настройки: нет.
@@ -49,6 +51,7 @@ pub async fn load(core: &Core) {
         .filter_map(|(x, g)| g.sum.as_ref().map(|s| (x, s)))
         .flat_map(|(x, s)| s.deals.iter().map(move |id| (id.clone(), x.id.clone())))
         .collect();
+    let mut resolving: Vec<String> = Vec::new();
     for mut d in deals {
         if d.channel_costs
             .as_ref()
@@ -62,25 +65,16 @@ pub async fn load(core: &Core) {
             && d.step != Step::WaitingHuman
             && d.plan.get(super::settlement_cycle::FIELD).is_none()
         {
-            let text = format!(
-                "{INTERRUPTED} (шаг: {}, {}) — проверьте вручную",
-                super::deal_text::step_name(d.step),
-                super::deal_text::coins_at(&d)
-            );
-            let tg = super::deal_text::interrupted(&d);
-            d.step = Step::Halted;
-            d.note(text.clone());
-            // Решения 53, 152: остановленная сделка — оценка позиции в итог дня (цены ещё нет — худший случай).
-            // При запуске рыночных данных ещё нет (стаканы и пулы не загружены), а котировка DEX пошла бы на узел и
-            // задержала запуск — оценка сразу «цены нет».
-            let est =
-                super::daily_value::estimate(&d, Err("перезапуск: рыночных данных ещё нет".into()));
-            let trip = super::daily::record_stop(core, &mut d, est).await;
-            super::daily_commit::announce(core, &trip).await;
-            deps.log(Level::Warn, "core.ledger", Some(&d.at.0), &text, None)
-                .await;
-            deps.notify("risk.stop", Some(&d.at.0), &tg).await;
-            save(core, &d).await;
+            // Решение 497 (S1, Р17.1): продажа сделки шла при остановке — сначала бот сам выясняет её исход
+            // (core/restart_resolve.rs); «прервана перезапуском» — только если выяснить не удалось.
+            if d.step == Step::Selling {
+                d.step = Step::Halted;
+                d.note(super::restart_resolve::RESOLVING);
+                save(core, &d).await;
+                resolving.push(d.id.clone());
+                continue;
+            }
+            interrupt(core, &mut d).await;
         } else if super::usdt_return_state::on_restart(core, &mut d).await {
             // Решение 138: возврат USDT закрытой сделки прерван перезапуском — «не вернулись», страховка.
             super::deal_return_cost::apply(&mut d);
@@ -132,4 +126,34 @@ pub async fn load(core: &Core) {
         }
     }
     recompute_exposure(core);
+    if !resolving.is_empty() {
+        super::restart_resolve::spawn(core, resolving);
+    }
 }
+
+/// «Прервана перезапуском — проверьте вручную»: шаг Halted, оценка позиции в итог дня, журнал и risk.stop (как до
+/// решения 497 S1; restart_resolve.rs зовёт её, если исход выяснить не удалось). Принимает: ядро, сделку. Ошибок нет.
+pub(super) async fn interrupt(core: &Core, d: &mut Deal) {
+    let deps = &core.inner.deps;
+    let d = &mut *d;
+            let text = format!(
+                "{INTERRUPTED} (шаг: {}, {}) — проверьте вручную",
+                super::deal_text::step_name(d.step),
+                super::deal_text::coins_at(d)
+            );
+            let tg = super::deal_text::interrupted(d);
+            d.step = Step::Halted;
+            d.note(text.clone());
+            // Решения 53, 152: остановленная сделка — оценка позиции в итог дня (цены ещё нет — худший случай).
+            // При запуске рыночных данных ещё нет (стаканы и пулы не загружены), а котировка DEX пошла бы на узел и
+            // задержала запуск — оценка сразу «цены нет».
+            let est =
+                super::daily_value::estimate(d, Err("перезапуск: рыночных данных ещё нет".into()));
+            let trip = super::daily::record_stop(core, d, est).await;
+            super::daily_commit::announce(core, &trip).await;
+            deps.log(Level::Warn, "core.ledger", Some(&d.at.0), &text, None)
+                .await;
+            deps.notify("risk.stop", Some(&d.at.0), &tg).await;
+            save(core, d).await;
+}
+

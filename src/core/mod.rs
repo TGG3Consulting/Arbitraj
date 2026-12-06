@@ -277,6 +277,7 @@ pub mod gas_buy;
 pub mod manual_gas;
 pub mod gas_buy_plan;
 pub mod queue_gas;
+pub mod restart_resolve;
 pub mod queue_notify;
 pub mod queue_wait;
 pub mod quote_cache;

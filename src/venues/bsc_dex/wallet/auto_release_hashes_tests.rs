@@ -102,6 +102,9 @@ fn nonce_5473_released_by_third_cancel() {
                 subs: vec![],
                 raw: None,
             first_block: None,
+            deal: None,
+            req: None,
+            pend: None,
             }),
             5473,
             orig,
@@ -124,6 +127,9 @@ fn nonce_5473_released_by_third_cancel() {
         subs: vec![],
         raw: None,
             first_block: None,
+            deal: None,
+            req: None,
+            pend: None,
     });
     assert!(Cancels::of(stale, 5473, orig).is_empty());
     let other = Some(Cancels {
@@ -134,6 +140,9 @@ fn nonce_5473_released_by_third_cancel() {
         subs: vec![],
         raw: None,
             first_block: None,
+            deal: None,
+            req: None,
+            pend: None,
     });
     assert!(Cancels::of(other, 5473, orig).is_empty());
 }

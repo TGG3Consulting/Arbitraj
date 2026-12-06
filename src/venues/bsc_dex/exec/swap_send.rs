@@ -294,7 +294,12 @@ pub(super) async fn send_swap(
     if !p.value().is_zero() {
         native::reserve_ok(env, p.wallet, (p.router, &data), p.value()).await?;
     }
-    let outgoing = txs::send(env, slot, p.router, data, p.value(), true, Some(guard));
+    // Решение 497 (S1): запрос и контекст разбора — в строку попыток до отправки (exec/restart_row.rs).
+    let outgoing = super::restart_row::scope(
+        trade.0.clone(),
+        trade.1.clone(),
+        txs::send(env, slot, p.router, data, p.value(), true, Some(guard)),
+    );
     if p.direct_market().is_some() {
         super::solidly_direct::SENDING.scope((), outgoing).await
     } else if let Some((budget, floor)) = admission

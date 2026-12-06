@@ -285,6 +285,8 @@ async fn send_with_gas(
     let extra_payment = plan.as_ref().map_or(U256::ZERO, |p| p.extra_wei);
     let need = need.saturating_add(extra_payment);
     let head = env.heads.fresh(ctx)?;
+    // Решение 497 (S1, W2): блок отправки, сделка, запрос и «чем найти» — в строку попыток до отправки (exec/restart_row.rs).
+    super::restart_row::write(ctx, &queue_key, nonce, signed.hash, head.number);
     // Решение 436 (А): время головы для условия секвенсора Arbitrum — до отправки (решение 398); каналов с окном
     // channel.cond_time_window_s нет — None, узел не спрашивается.
     let head_time = send::sequencer_cond::head_time(ctx, &env.heads, &ready).await?;

@@ -173,6 +173,10 @@ impl Ctx<'_> {
                 .await;
             return;
         }
+        // Решение 497 (M1): «Отмена» первого вопроса «Продать?» — GasConfirmNo ядру и меню сделки обратно.
+        if !yes && self.gas_cancelled(q, msg, &p).await {
+            return;
+        }
         if !yes {
             self.answer(&q.id, Some("Отменено")).await;
             let _ = self
@@ -260,6 +264,7 @@ impl Ctx<'_> {
         if text.contains(crate::core::manual_gas::NEED)
             && let Some(deal) = crate::core::manual_gas::deal_of_action(self.core, &p.action)
         {
+            super::gas_menu::remember(&deal, &chat, msg.message_id, p.key.as_ref());
             let action = ManualAction::GasConfirm { deal, nonce: None };
             let gp = super::press_event::pending(action, Some("Да, продать"), text.clone());
             self.ask("", Some(msg.message_id), gp).await;

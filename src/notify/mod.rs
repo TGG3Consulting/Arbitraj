@@ -20,6 +20,7 @@ pub mod dispatch;
 pub mod dispatch_queue;
 pub mod dispatch_role;
 pub mod duty;
+pub mod gas_menu;
 pub mod gas_questions;
 pub mod glue;
 pub mod heads;

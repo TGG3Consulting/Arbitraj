@@ -582,6 +582,21 @@ pub fn planned_bundle_ok(ctx: &Ctx) -> Result<(), String> {
     ))
 }
 
+/// Что делает: spec-K К-1 на котировке — бандл не меньше чем из `n` транзакций (свопы маршрута; approve добавятся
+/// только при нехватке разрешения — здесь нижняя граница) примет хотя бы один готовый бандловый канал по тому же
+/// правилу channel.bundle_max_txs, что отправка (bundle_pick::fit). Принимает: окружение, число транзакций.
+/// Возвращает: Ok или причина. Ошибок нет.
+pub fn planned_bundle_fits(ctx: &Ctx, n: usize) -> Result<(), String> {
+    planned_bundle_ok(ctx)?;
+    let ready: Vec<Ready> = channels::of(ctx)
+        .filter_map(|c| ready::prepare(ctx, c).ok())
+        .filter(|r| r.method == SendMethod::Bundle)
+        .collect();
+    bundle_pick::fit(ctx, ready, n)
+        .map(|_| ())
+        .map_err(|e| e.message)
+}
+
 /// Нижняя граница цены газа по каналам, готовым сейчас (для расчёта затрат: газ в котировке не ниже того, с которым
 /// транзакция реально уйдёт). Ошибки: NotConfigured — нет ни одного готового канала.
 pub fn planned_floor(ctx: &Ctx) -> GatewayResult<U256> {

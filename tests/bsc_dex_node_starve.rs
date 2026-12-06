@@ -1,9 +1,9 @@
 //! Файл: tests/bsc_dex_node_starve.rs
-//! Что делает: сторож инцидента 06.12.2026 (живой бот, bsc.node_starve_guard_ms = 200 / 100 мс, 11:11–11:41 UTC):
-//! 1) при постоянном потоке Trade и постоянно голодных Check предохранитель решения 501 отдаёт место самому долго
-//!    ждущему ниже Trade — фон получает место за ограниченное время (до исправления — никогда: голодный искался по
-//!    порядку класса); 2) снятая на лету настройка действует на уже ждущих (до исправления ждущий держал снимок долей
-//!    при входе, и ждущие с разными снимками могли не выбрать никого).
+//! Что делает: сторож инцидента 06.12.2026 (живой бот, bsc.node_starve_guard_ms = 200 / 100 мс, 11:11–11:41 UTC).
+//! Первое: при постоянном потоке Trade и постоянно голодных Check предохранитель решения 501 отдаёт место самому
+//! долго ждущему ниже Trade — фон получает место за ограниченное время (до исправления — никогда: голодный искался по
+//! порядку класса). Второе: снятая на лету настройка действует на уже ждущих (до исправления ждущий держал снимок
+//! долей при входе, и ждущие с разными снимками могли не выбрать никого).
 //! Время — детерминированное время tokio (start_paused); данных площадок нет — только очередь.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::node::queue, arb::gateway::urgency.
@@ -28,7 +28,13 @@ fn guarded() -> Shares {
 }
 
 /// Запускает `n` задач, которые без перерыва занимают места классом `class` с долями `sh`, пока не поднят `stop`.
-fn stream(pace: &Pace, class: Class, sh: Shares, n: usize, stop: &Arc<AtomicBool>) -> Vec<tokio::task::JoinHandle<()>> {
+fn stream(
+    pace: &Pace,
+    class: Class,
+    sh: Shares,
+    n: usize,
+    stop: &Arc<AtomicBool>,
+) -> Vec<tokio::task::JoinHandle<()>> {
     (0..n)
         .map(|_| {
             let (pace, stop) = (pace.clone(), stop.clone());
@@ -61,7 +67,11 @@ async fn background_is_not_starved_by_constant_trade_and_check() {
     for t in all {
         t.abort();
     }
-    assert!(res.is_ok(), "фон голодает: места нет за {:?}", start.elapsed());
+    assert!(
+        res.is_ok(),
+        "фон голодает: места нет за {:?}",
+        start.elapsed()
+    );
 }
 
 /// Инцидент 06.12: настройка снята на лету (новые запросы — без grace, с долей фона) — уже ждущий фон, вошедший при
@@ -82,7 +92,10 @@ async fn removed_guard_applies_to_already_waiting() {
         tokio::spawn(async move { pace.take_shares(Class::Background, STEP, long).await })
     };
     tokio::time::sleep(STEP * 20).await;
-    assert!(!bg.is_finished(), "при строгом приоритете Trade фон не должен получить место раньше grace");
+    assert!(
+        !bg.is_finished(),
+        "при строгом приоритете Trade фон не должен получить место раньше grace"
+    );
     // Настройку сняли: новые запросы — без предохранителя, доля фона 50 %.
     let off = Shares {
         background: 50.0,
@@ -103,5 +116,8 @@ async fn removed_guard_applies_to_already_waiting() {
     for t in second {
         t.abort();
     }
-    assert!(res.is_ok(), "снятая настройка не действует на уже ждущий фон");
+    assert!(
+        res.is_ok(),
+        "снятая настройка не действует на уже ждущий фон"
+    );
 }

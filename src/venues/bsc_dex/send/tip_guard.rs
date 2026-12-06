@@ -12,6 +12,9 @@
 //! Настройки: channel.enabled, channel.tip_enabled, channel.tip_matrix, channel.tip_matrix_enabled, channel.tip_address
 //! (читаются, своих нет).
 
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
 use alloy_primitives::Address;
 
 use crate::gateway::events::MarketEvent;
@@ -46,7 +49,8 @@ fn pays(ctx: &Ctx, id: &str) -> Option<Address> {
         .flatten()
 }
 
-/// Билдер канала — хост первой ссылки его официальной документации. Ошибок нет: ссылок нет — id канала.
+/// Билдер канала — хост первой ссылки его официальной документации. ЭВРИСТИКА (аудит 3B B6): явного поля билдера в
+/// каталоге каналов (send/channel.rs Channel) нет; записано в DECISIONS. Ошибок нет: ссылок нет — id канала.
 fn provider(c: &super::channel::Channel) -> &'static str {
     c.docs
         .first()
@@ -55,8 +59,31 @@ fn provider(c: &super::channel::Channel) -> &'static str {
         .unwrap_or(c.id)
 }
 
-/// Что делает: состояние чаевых канала (см. шапку). Принимает: окружение, id канала. Ошибок нет.
+/// Аудит 3B B4: состояния чаевых, посчитанные при поколении настроек (settings.generation): (площадка, канал) →
+/// (поколение, состояние). Пересчёт — только после изменения любой настройки, не на каждой отправке.
+static CACHE: LazyLock<Mutex<HashMap<(String, String), (u64, TipState)>>> =
+    LazyLock::new(Default::default);
+
+/// Что делает: состояние чаевых канала (см. шапку) — из кэша, пока настройки не менялись. Принимает: окружение, id
+/// канала. Ошибок нет.
 pub fn state(ctx: &Ctx, id: &str) -> TipState {
+    let generation = ctx.settings.generation();
+    let key = (ctx.venue().0, id.to_string());
+    if let Some((g, st)) = CACHE.lock().unwrap_or_else(|p| p.into_inner()).get(&key)
+        && *g == generation
+    {
+        return st.clone();
+    }
+    let st = compute(ctx, id);
+    CACHE
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(key, (generation, st.clone()));
+    st
+}
+
+/// Состояние чаевых канала заново (перебор каналов). Принимает: окружение, id канала. Ошибок нет.
+fn compute(ctx: &Ctx, id: &str) -> TipState {
     let Some(addr) = pays(ctx, id) else {
         return TipState::Off;
     };

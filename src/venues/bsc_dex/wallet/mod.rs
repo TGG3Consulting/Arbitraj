@@ -25,6 +25,7 @@ pub mod native_status;
 pub mod nonce;
 pub mod queue_ref;
 pub mod queue_stall;
+pub mod queue_lock_wait;
 pub mod nonce_find;
 pub mod persist;
 pub mod queue_store;

@@ -67,12 +67,14 @@ pub fn start(core: &Core, d: &Direction, deal: &Deal, plan: &Calc) {
         return;
     }
     let (core, d, deal, plan) = (core.clone(), d.clone(), deal.clone(), plan.clone());
-    tokio::spawn(async move {
+    // Решение 502: класс сделки (Trade) — в задачу; без него approve шёл Background и держал замок nonce кошелька
+    // (preapprove.rs nonces.acquire) за чтениями блоков Check, а продажа ждала (инцидент KOR 06.12.2026).
+    tokio::spawn(crate::gateway::urgency::inherit(async move {
         let a = Box::pin(ahead(&core, &d, &deal, &plan)).await;
         if a.note.is_some() || !a.gas.is_empty() {
             super::engine::lk(&DONE).insert(deal.id.clone(), a);
         }
-    });
+    }));
 }
 
 /// Что делает: внести итог разрешений заранее в сделку (строка хронологии, газ — в затраты), если задача уже кончилась.

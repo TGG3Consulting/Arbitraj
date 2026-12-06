@@ -96,7 +96,7 @@ pub async fn trade(
         return Err(ctx.err(crate::gateway::errors::ErrorCode::NoRoute,"Mint Club: требуется прямая сделка ERC20 владельца"));
     }
     let mut prep = prepare(&v, &req, leg, graph_mins.as_deref(), decs, is_native).await?;
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "обмен", &req.deal_id).await?;
     let wallet = slot.from;
     let selected=super::market_plan::Selection::for_leg(leg);
     let (mut p, mut at) = build(q, &prep, wallet,selected).await?;

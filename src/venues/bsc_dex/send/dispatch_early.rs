@@ -97,14 +97,15 @@ async fn lanes(
     let (out_tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ChannelAttempt>();
     for (r, txs) in ready.iter().zip(per) {
         let (ctx, r, out_tx) = (ctx.clone(), r.clone(), out_tx.clone());
-        tokio::spawn(async move {
+        // Решение 502: класс срочности родителя (Trade на пути сделки) — в задачу (task_local не наследуется).
+        tokio::spawn(crate::gateway::urgency::inherit(async move {
             let terms = Terms {
                 head_time,
                 known: None,
             };
             let a = attempt(&ctx, &r, &txs, max_block, terms, false).await;
             let _ = out_tx.send(a);
-        });
+        }));
     }
     drop(out_tx);
     let mut got = Vec::new();
@@ -132,7 +133,8 @@ async fn lanes(
     }));
     out.lanes = Some(lanes.clone());
     let (ctx, stats) = (ctx.clone(), stats.clone());
-    tokio::spawn(async move {
+    // Решение 502: класс срочности родителя (Trade на пути сделки) — в задачу (task_local не наследуется).
+    tokio::spawn(crate::gateway::urgency::inherit(async move {
         while let Some(a) = rx.recv().await {
             let id = a.id.to_string();
             let late = a.result.is_ok();
@@ -152,6 +154,6 @@ async fn lanes(
                 ctx.log(Level::Info, "send.channel_late", text, None).await;
             }
         }
-    });
+    }));
     Ok(out)
 }

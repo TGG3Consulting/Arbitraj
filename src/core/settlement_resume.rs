@@ -19,7 +19,8 @@ pub(super) fn resume(core: &Core) {
         .collect();
     for d in list {
         let c = core.clone();
-        tokio::spawn(async move {
+        // Решение 502: продолжение денежного маршрута сделки — путь сделки, класс Trade (как restart_resolve.rs).
+        tokio::spawn(crate::gateway::urgency::scope(crate::gateway::urgency::Urgency::Trade, async move {
             let key = CoinKey::of(&d.direction.asset);
             if !super::coin_ride::take_settlement(&c, &key) {
                 return;
@@ -113,6 +114,6 @@ pub(super) fn resume(core: &Core) {
                     .log(Level::Error, "core.settlement_pending", None, e, None)
                     .await;
             }
-        });
+        }));
     }
 }

@@ -25,12 +25,13 @@ pub(crate) fn reduced_buy(expected: Decimal, paid: Decimal) -> Option<oneshot::R
         return None;
     }
     let (send, receive) = oneshot::channel();
-    tokio::spawn(async move {
+    // Решение 502: класс срочности родителя (Trade на пути сделки) — в задачу (task_local не наследуется).
+    tokio::spawn(crate::gateway::urgency::inherit(async move {
         if !send.is_closed() {
             let result = Box::pin(reprice(&core, &plan, frozen, band, expected, paid)).await;
             let _ = send.send(result);
         }
-    });
+    }));
     Some(receive)
 }
 

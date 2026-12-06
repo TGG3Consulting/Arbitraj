@@ -93,8 +93,8 @@ pub(super) async fn run(core: &Core, cycle: &Deal) {
     let Some(child) = child else { return };
     let why = super::stuck_reason::StuckReason::Partial(child.qty);
     let job = super::sell_next::stuck(core, child, why, true);
-    // Новая задача не наследует task_local круга; замок монеты держит вызывающий на всё время ожидания.
-    if let Err(e) = tokio::spawn(super::sell_loop::hop(job)).await {
+    // Новая задача не наследует task_local круга (класс срочности переносит inherit, решение 502); замок монеты держит вызывающий на всё время ожидания.
+    if let Err(e) = tokio::spawn(crate::gateway::urgency::inherit(super::sell_loop::hop(job))).await {
         core.inner
             .deps
             .log(

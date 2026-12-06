@@ -91,12 +91,13 @@ pub(super) async fn wait_with_units(
             };
             done(core, leg, &t, hit.at, &hit.source).await;
             to_trading(core, leg, &gw, &t).await;
-            tokio::spawn(super::credit_mismatch::confirm(
+            // Решение 502: класс сделки — в задачу (task_local не наследуется).
+            tokio::spawn(crate::gateway::urgency::inherit(super::credit_mismatch::confirm(
                 core.clone(),
                 super::credit_mismatch::owned(leg),
                 gw,
                 ticket,
-            ));
+            )));
             return t;
         }
         // Решение 211: площадке — её тикер монеты.
@@ -123,11 +124,11 @@ pub(super) async fn wait_with_units(
                 done(core, leg, &t, Utc::now(), "статус депозита").await;
                 to_trading(core, leg, &gw, &t).await;
                 if let Some(tk) = ticket {
-                    tokio::spawn(super::credit_mismatch::no_event(
+                    tokio::spawn(crate::gateway::urgency::inherit(super::credit_mismatch::no_event(
                         core.clone(),
                         super::credit_mismatch::owned(leg),
                         tk,
-                    ));
+                    )));
                 }
                 return t;
             }

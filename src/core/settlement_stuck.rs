@@ -178,16 +178,17 @@ async fn hand_off(core: &Core, deal: &mut Deal, reason: &str, at: Place) {
         .cloned();
     let Some(child) = child else { return };
     let text = format!("перевод не состоялся: {reason}");
-    // Новая задача не наследует task_local круга (как settlement_rest::run); замок монеты держит вызывающий.
+    // Новая задача не наследует task_local круга (как settlement_rest::run; класс срочности — inherit, решение 502);
+    // замок монеты держит вызывающий.
     // Монета на площадке продажи — первая продажа обычной сделки BSC: выгодно — продать, иначе режим застрявшей монеты
     // (sell::sell_or_stuck; решение владельца 30.11.2026 «как на BSC»).
     let c = core.clone();
-    let job = tokio::spawn(async move {
+    let job = tokio::spawn(crate::gateway::urgency::inherit(async move {
         match at {
             Place::Buy => super::relay_here::transfer_failed(&c, child, &text).await,
             Place::Sell => super::sell::sell_or_stuck(&c, child).await,
         }
-    });
+    }));
     if let Err(e) = job.await {
         core.inner
             .deps

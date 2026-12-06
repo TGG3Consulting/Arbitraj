@@ -13,7 +13,7 @@
 //! Кто вызывает: exec/trade.rs, exec/trade_smart.rs, wallet/transfer.rs (место в очереди), exec/txs.rs (nonce, удержание),
 //! mod.rs (wallet_queue, release_wallet_queue).
 //! От чего зависит: ctx.rs, node/rpc.rs, wallet/signer.rs.
-//! Настройки: узел — bsc.node_http_url.
+//! Настройки: узел — bsc.node_http_url; send.queue_max_wait_s — срок ожидания замка (решение 502, wallet/queue_lock_wait.rs).
 //!
 //! Почему так:
 //! - 48 Club просит не слать с одного адреса параллельно; nonce идут строго по порядку (решение 45).
@@ -56,6 +56,8 @@ pub struct Nonces {
     announced: Arc<StdMutex<Option<WalletQueueState>>>,
     /// Решение 497 (E1): память застревания кошелька (wallet/queue_stall.rs).
     stall: super::queue_stall::StallSlot,
+    /// Решение 502: кто последним взял место (операция, сделка, класс, время) — для строки ожидания замка.
+    holder: super::queue_lock_wait::Holder,
 }
 
 impl Default for Nonces {
@@ -68,6 +70,7 @@ impl Default for Nonces {
             changed: Arc::default(),
             announced: Arc::default(),
             stall: Arc::default(),
+            holder: Arc::default(),
         }
     }
 }
@@ -119,8 +122,18 @@ impl Nonces {
     /// подписана и не отправлена — решение 231, дополнение: не «исход неизвестен», а окончательно «не отправлено»);
     /// ключ кошелька (SecretsLocked, NotConfigured); NotConfigured — счёт не выбран (решение 132: без счёта не отправляем).
     pub async fn acquire(&self, ctx: &Ctx) -> GatewayResult<Slot> {
+        self.acquire_as(ctx, "", "").await
+    }
+
+    /// Решение 502: как acquire, с подписью операции и ID сделки (пусто — не указаны) для строки ожидания замка
+    /// (wallet/queue_lock_wait.rs). Ошибки: как acquire; QueueHalted — ждущий класса Trade не получил замок за
+    /// send.queue_max_wait_s (не подписано, не отправлено; кто держит — в тексте).
+    pub async fn acquire_as(&self, ctx: &Ctx, op: &str, deal: &str) -> GatewayResult<Slot> {
         ctx.bound()?;
-        let guard = self.lock.clone().lock_owned().await;
+        let me = super::queue_lock_wait::label(op, deal);
+        let lock = self.lock.clone().lock_owned();
+        let guard = super::queue_lock_wait::wait(ctx, lock, &me, &self.holder).await?;
+        *self.holder.lock().unwrap_or_else(|p| p.into_inner()) = Some((me, Utc::now()));
         self.restore(ctx).await;
         self.not_halted(ctx)?;
         let from = signer::address(ctx)?;

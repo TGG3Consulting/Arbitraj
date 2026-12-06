@@ -180,7 +180,8 @@ pub(in crate::venues::bsc_dex) fn capture(ctx: &Ctx, plan: &Plan, block: u64, da
             anchor: B256::from(token),
         };
         let s = s.clone();
-        let task = tokio::spawn(async move {
+        // Решение 502: класс срочности родителя (Trade на пути сделки) — в задачу (task_local не наследуется).
+        let task = tokio::spawn(crate::gateway::urgency::inherit(async move {
             if let Err(error) = preintent::reserve(&s.ctx, &i).await {
                 if error.code == ErrorCode::OutcomeUnknown {
                     // The writer may have committed after losing its acknowledgement.
@@ -195,7 +196,7 @@ pub(in crate::venues::bsc_dex) fn capture(ctx: &Ctx, plan: &Plan, block: u64, da
                 i.anchor,
             );
             Ok(i)
-        });
+        }));
         let ctx = ctx.clone();
         work.reserved = Some(
             async move {
@@ -266,11 +267,12 @@ pub(super) fn promote(
     let ctx = ctx.clone();
     let err_ctx = ctx.clone();
     let nonce = i.nonce;
-    let job = tokio::spawn(async move {
+    // Решение 502: класс срочности родителя (Trade на пути сделки) — в задачу (task_local не наследуется).
+    let job = tokio::spawn(crate::gateway::urgency::inherit(async move {
         let m = preintent::adopt(&ctx, &i, root, proof, snapshot).await?;
         hold.halt("Ожидается исход прямого свопа BSC".into(), m.nonce, m.root);
         Ok(m)
-    });
+    }));
     let family = async move {
         let outcome = job
             .await

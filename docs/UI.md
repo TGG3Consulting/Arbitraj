@@ -198,3 +198,5 @@
 
 
 - Решение 497 (spec-T Б): экран «Маппинг кошельков» — блок «Купить газ»: кошельки без газа на отмену (есть / нужно), биржа и сумма USDT, «Рассчитать» (данные биржи), «Купить газ» с подтверждением, ход покупки и «Повторить вывод».
+
+| Динамическая очередь узла (решение 503) | «Настройки» → «Узел BSC» и «Площадки» → карточка DEX (bsc_dex, base_dex — свои значения): bsc.node_rps_min, bsc.node_rps_max, bsc.node_rps_step, bsc.node_rps_adjust_ms, bsc.node_latency_norm_ms, bsc.node_head_age_norm_ms, bsc.node_demand_window_ms, bsc.node_queue_report_ms (описания — из каталога). «Журнал»: node.queue_load — раз в bsc.node_queue_report_ms одна запись на площадку: спрос и выдача по классам, ожидание (ср./макс.), темп, здоровье узла |

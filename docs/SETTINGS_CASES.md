@@ -603,6 +603,94 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 
 ## Записи
 
+### `bsc.node_rps_min`
+
+- **Задача / решение:** решение 503 (динамическая очередь узла, Тигран 06.12.2026).
+- **Появилась:** 2026-12-06, ветка claude/release-queue-1205.
+- **Кейс:** фиксированный bsc.node_http_rps не следует за узлом: при здоровом узле очередь ждёт зря, при больном — узел перегружается.
+- **Где задаётся:** «Настройки», группа «Узел BSC» и «Площадки» → карточка площадки DEX; область — вся система + площадка DEX (bsc_dex, base_dex — свои значения); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** не ниже темпа, при котором успевают чтения каждого блока (Check): смотреть спрос Check в node.queue_load; значение подбирает Тигран по сводке.
+- **Если не задана:** динамики нет — темп ровно bsc.node_http_rps (динамический темп работает только при всех пяти: bsc.node_rps_min, bsc.node_rps_max, bsc.node_rps_step, bsc.node_rps_adjust_ms, bsc.node_latency_norm_ms).
+- **Связанные ключи:** bsc.node_http_rps, bsc.node_background_share_pct, bsc.node_verify_share_pct, bsc.node_starve_guard_ms.
+- **Статус:** ещё не в релизе (ветка claude/release-queue-1205).
+
+### `bsc.node_rps_max`
+
+- **Задача / решение:** решение 503 (динамическая очередь узла, Тигран 06.12.2026).
+- **Появилась:** 2026-12-06, ветка claude/release-queue-1205.
+- **Кейс:** фиксированный bsc.node_http_rps не следует за узлом: при здоровом узле очередь ждёт зря, при больном — узел перегружается.
+- **Где задаётся:** «Настройки», группа «Узел BSC» и «Площадки» → карточка площадки DEX; область — вся система + площадка DEX (bsc_dex, base_dex — свои значения); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** предел тарифа/узла: для своего узла — наибольший темп, при котором время ответа ещё в норме (по node.queue_load).
+- **Если не задана:** динамики нет — темп ровно bsc.node_http_rps (динамический темп работает только при всех пяти: bsc.node_rps_min, bsc.node_rps_max, bsc.node_rps_step, bsc.node_rps_adjust_ms, bsc.node_latency_norm_ms).
+- **Связанные ключи:** bsc.node_http_rps, bsc.node_background_share_pct, bsc.node_verify_share_pct, bsc.node_starve_guard_ms.
+- **Статус:** ещё не в релизе (ветка claude/release-queue-1205).
+
+### `bsc.node_rps_step`
+
+- **Задача / решение:** решение 503 (динамическая очередь узла, Тигран 06.12.2026).
+- **Появилась:** 2026-12-06, ветка claude/release-queue-1205.
+- **Кейс:** фиксированный bsc.node_http_rps не следует за узлом: при здоровом узле очередь ждёт зря, при больном — узел перегружается.
+- **Где задаётся:** «Настройки», группа «Узел BSC» и «Площадки» → карточка площадки DEX; область — вся система + площадка DEX (bsc_dex, base_dex — свои значения); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** около 5–10 % от bsc.node_rps_max — плавно, без колебаний.
+- **Если не задана:** динамики нет — темп ровно bsc.node_http_rps (динамический темп работает только при всех пяти: bsc.node_rps_min, bsc.node_rps_max, bsc.node_rps_step, bsc.node_rps_adjust_ms, bsc.node_latency_norm_ms).
+- **Связанные ключи:** bsc.node_http_rps, bsc.node_background_share_pct, bsc.node_verify_share_pct, bsc.node_starve_guard_ms.
+- **Статус:** ещё не в релизе (ветка claude/release-queue-1205).
+
+### `bsc.node_rps_adjust_ms`
+
+- **Задача / решение:** решение 503 (динамическая очередь узла, Тигран 06.12.2026).
+- **Появилась:** 2026-12-06, ветка claude/release-queue-1205.
+- **Кейс:** фиксированный bsc.node_http_rps не следует за узлом: при здоровом узле очередь ждёт зря, при больном — узел перегружается.
+- **Где задаётся:** «Настройки», группа «Узел BSC» и «Площадки» → карточка площадки DEX; область — вся система + площадка DEX (bsc_dex, base_dex — свои значения); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** несколько интервалов блока (BSC ≈ 450 мс, Base ≈ 200 мс), чтобы в периоде набралось замеров.
+- **Если не задана:** динамики нет — темп ровно bsc.node_http_rps (динамический темп работает только при всех пяти: bsc.node_rps_min, bsc.node_rps_max, bsc.node_rps_step, bsc.node_rps_adjust_ms, bsc.node_latency_norm_ms).
+- **Связанные ключи:** bsc.node_http_rps, bsc.node_background_share_pct, bsc.node_verify_share_pct, bsc.node_starve_guard_ms.
+- **Статус:** ещё не в релизе (ветка claude/release-queue-1205).
+
+### `bsc.node_latency_norm_ms`
+
+- **Задача / решение:** решение 503 (динамическая очередь узла, Тигран 06.12.2026).
+- **Появилась:** 2026-12-06, ветка claude/release-queue-1205.
+- **Кейс:** фиксированный bsc.node_http_rps не следует за узлом: при здоровом узле очередь ждёт зря, при больном — узел перегружается.
+- **Где задаётся:** «Настройки», группа «Узел BSC» и «Площадки» → карточка площадки DEX; область — вся система + площадка DEX (bsc_dex, base_dex — свои значения); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** обычное среднее время ответа узла по node.queue_load при здоровом узле с запасом.
+- **Если не задана:** динамики нет — темп ровно bsc.node_http_rps (динамический темп работает только при всех пяти: bsc.node_rps_min, bsc.node_rps_max, bsc.node_rps_step, bsc.node_rps_adjust_ms, bsc.node_latency_norm_ms).
+- **Связанные ключи:** bsc.node_http_rps, bsc.node_background_share_pct, bsc.node_verify_share_pct, bsc.node_starve_guard_ms.
+- **Статус:** ещё не в релизе (ветка claude/release-queue-1205).
+
+### `bsc.node_head_age_norm_ms`
+
+- **Задача / решение:** решение 503 (динамическая очередь узла, Тигран 06.12.2026).
+- **Появилась:** 2026-12-06, ветка claude/release-queue-1205.
+- **Кейс:** узел не успевает импортировать блоки — голова стареет раньше, чем растёт время ответа.
+- **Где задаётся:** «Настройки», группа «Узел BSC» и «Площадки» → карточка площадки DEX; область — вся система + площадка DEX (bsc_dex, base_dex — свои значения); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** меньше feed.max_block_age_ms (иначе торговля встанет по StaleData раньше, чем темп снизится); замер есть только при заданной feed.max_block_age_ms.
+- **Если не задана:** возраст головы в здоровье не учитывается — только время ответа и 429.
+- **Связанные ключи:** bsc.node_http_rps, bsc.node_background_share_pct, bsc.node_verify_share_pct, bsc.node_starve_guard_ms.
+- **Статус:** ещё не в релизе (ветка claude/release-queue-1205).
+
+### `bsc.node_demand_window_ms`
+
+- **Задача / решение:** решение 503 (динамическая очередь узла, Тигран 06.12.2026).
+- **Появилась:** 2026-12-06, ветка claude/release-queue-1205.
+- **Кейс:** фиксированные доли (фон 25 %, сверка 20 %) отдают места классам без спроса и недодают нуждающимся.
+- **Где задаётся:** «Настройки», группа «Узел BSC» и «Площадки» → карточка площадки DEX; область — вся система + площадка DEX (bsc_dex, base_dex — свои значения); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** несколько интервалов блока (порядка 1000–2000 мс): окно должно сглаживать всплески, но быстро следовать за спросом.
+- **Если не задана:** делёж как раньше — строгий порядок классов с долями bsc.node_background_share_pct и bsc.node_verify_share_pct (и bsc.node_starve_guard_ms).
+- **Связанные ключи:** bsc.node_http_rps, bsc.node_background_share_pct, bsc.node_verify_share_pct, bsc.node_starve_guard_ms.
+- **Статус:** ещё не в релизе (ветка claude/release-queue-1205).
+
+### `bsc.node_queue_report_ms`
+
+- **Задача / решение:** решение 503 (динамическая очередь узла, Тигран 06.12.2026).
+- **Появилась:** 2026-12-06, ветка claude/release-queue-1205.
+- **Кейс:** нужно видеть спрос и ожидание каждого класса, темп и здоровье узла, чтобы подбирать пределы.
+- **Где задаётся:** «Настройки», группа «Узел BSC» и «Площадки» → карточка площадки DEX; область — вся система + площадка DEX (bsc_dex, base_dex — свои значения); каталог src/settings/catalog/dex.rs.
+- **Что ставить:** `60000` (раз в минуту, решение Тиграна).
+- **Если не задана:** сводки node.queue_load нет.
+- **Связанные ключи:** bsc.node_http_rps, bsc.node_background_share_pct, bsc.node_verify_share_pct, bsc.node_starve_guard_ms.
+- **Статус:** ещё не в релизе (ветка claude/release-queue-1205).
+
 ### `bsc.node_starve_guard_ms`
 
 - **Задача / решение:** решение 501 (Р21.3, Р22; PRIORITY-design.md §7.1).

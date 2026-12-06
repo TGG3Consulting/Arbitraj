@@ -13,6 +13,10 @@
 //! каждому запросу — замеру перечитывания пула по событию), storage/rules.rs.
 //! Задача settle-base-verify: доля класса Verify (цикл сверки с квотером) — bsc.node_verify_share_pct (verify_class).
 //! Решение 501 (Р22): bsc.node_starve_guard_ms — строгий приоритет Trade с предохранителем от голодания (node/queue.rs).
+//! Решение 503 (динамическая очередь узла): темп по здоровью узла и делёж мест по спросу — настройки читает
+//! node/pace_policy.rs, место — Pace::take_calls (время места по действующему темпу); время ответа узла и 429 —
+//! замеры темпа (note_latency, note_limited); сводка нагрузки в журнал node.queue_load раз в bsc.node_queue_report_ms.
+//! bsc.node_http_rps остаётся обязательной: темп без динамики и стартовый темп динамики.
 //! Настройки: bsc.node_http_rps, bsc.node_verify_share_pct, bsc.node_starve_guard_ms (необязательные), bsc.node_background_share_pct (вся система + площадка DEX — решение 435; не задана — строгий порядок без доли
 //! фона); правила шлюза для RateLimited.
 //!
@@ -24,6 +28,7 @@ use crate::gateway::calc_meter::{self, Source};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::rules::{RuleAction, pick_rule};
 use crate::gateway::urgency::{self, Urgency};
+use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
 pub use super::queue::Pace;
@@ -48,13 +53,23 @@ pub async fn wait(ctx: &Ctx, weight: usize) -> GatewayResult<()> {
         let m = "bsc.node_http_rps должна быть больше нуля";
         return Err(ctx.not_set("bsc.node_http_rps", m));
     }
-    let step = Duration::from_secs_f64(weight.max(1) as f64 / rps as f64);
+    let dynm = super::pace_policy::read(ctx, rps)?;
     let share = Shares {
         background: share_pct(ctx, BACKGROUND_SHARE)?,
         verify: share_pct(ctx, VERIFY_SHARE)?,
         grace: starve_guard(ctx)?,
     };
-    ctx.pace.take_shares(urgency::current(), step, share).await;
+    ctx.pace.take_calls(urgency::current(), weight, share, dynm).await;
+    // Решение 503: сводка нагрузки очереди — одна запись на площадку за период, без запросов к узлу.
+    if let Some(every) = super::pace_policy::report_every(ctx)?
+        && let Some((text, data)) = ctx.pace.report_due(every)
+    {
+        let venue = ctx.venue();
+        let _ = ctx
+            .journal
+            .write(Level::Info, "node.queue_load", Some(venue.0.as_str()), text, Some(data))
+            .await;
+    }
     Ok(())
 }
 
@@ -103,11 +118,16 @@ where
         let t1 = std::time::Instant::now();
         let res = send().await;
         let send_took = t1.elapsed();
+        // Решение 503: время ответа узла — замер здоровья для динамического темпа.
+        ctx.pace.note_latency(send_took);
         calc_meter::record(Source::Node, weight, t1 - t0, send_took);
         // Решение 313: тот же запрос отдельной строкой — замеру перечитывания пула по событию (node/req_trail.rs).
         super::req_trail::record(weight, t1 - t0, send_took);
         let err = match res {
-            Err(e) if e.code == ErrorCode::RateLimited => e,
+            Err(e) if e.code == ErrorCode::RateLimited => {
+                ctx.pace.note_limited();
+                e
+            }
             other => return other,
         };
         match retry_rule(ctx).await {

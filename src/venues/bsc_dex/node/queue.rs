@@ -21,10 +21,16 @@
 //! ждущий ниже Trade (меньший номер прихода — раньше пришёл): ни один класс не голодает бесконечно. Доли и grace —
 //! из последнего вызова take_shares (State::shares), а не снимок при входе: снятая или изменённая на лету настройка
 //! сразу действует и на уже ждущих (смена — будит всех), все ждущие видят одно правило.
+//! Решение 503 (динамическая очередь узла, Тигран 06.12.2026): take_calls — место считается в вызовах, его время
+//! (вызовов / темп) берётся из ДЕЙСТВУЮЩЕГО темпа в момент выдачи и в момент проверки «когда свободно» (State.prev),
+//! поэтому смена темпа (настройка или динамика node/pace_adapt.rs) сразу действует и на ждущих. Задано окно спроса
+//! (Dynamic.window) — выбор следующего ждущего по спросу (node/queue_demand.rs) вместо прав долей; предохранитель
+//! bsc.node_starve_guard_ms — поверх. Учёт для сводки в журнал — node/queue_report.rs.
 //! Без классов (reserve) — очередь индексатора (directory/limit.rs).
-//! Кто вызывает: node/pace.rs (take), directory/limit.rs (reserve, hold), tests/bsc_dex_node_priority.rs.
-//! От чего зависит: gateway/urgency.rs, tokio (Notify, время).
-//! Настройки: нет своих (доля и темп приходят от pace.rs).
+//! Кто вызывает: node/pace.rs (take_calls, замеры, report_due), directory/limit.rs (reserve, hold),
+//! tests/bsc_dex_node_priority.rs, tests/bsc_dex_node_starve.rs, tests/bsc_dex_node_dynamic.rs.
+//! От чего зависит: gateway/urgency.rs, node/queue_demand.rs, node/pace_adapt.rs, node/queue_report.rs, tokio.
+//! Настройки: нет своих (доли, темп, окно приходят от pace.rs).
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -33,7 +39,28 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
+use super::pace_adapt::{Adapt, Rate};
+use super::queue_demand::Window;
+use super::queue_report::Counters;
 use crate::gateway::urgency::Urgency;
+
+/// Решение 503: настройки динамической очереди на момент входа (node/pace.rs читает их при каждом запросе).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Dynamic {
+    /// bsc.node_http_rps — темп (стартовый при динамике), вызовов/с.
+    pub base_rps: f64,
+    /// Динамический темп (node/pace_adapt.rs); None — темп ровно base_rps.
+    pub adapt: Option<Adapt>,
+    /// bsc.node_demand_window_ms — окно спроса; None — выбор по правам долей, как раньше.
+    pub window: Option<Duration>,
+}
+
+/// Время места: фиксированное (take, take_shares) или вызовов по действующему темпу (take_calls).
+#[derive(Clone, Copy)]
+enum Cost {
+    Fixed(Duration),
+    Calls(f64),
+}
 
 /// Общая очередь запросов к узлу HTTP. Дешёво клонируется.
 #[derive(Clone, Default)]
@@ -61,6 +88,14 @@ struct State {
     last_starve: Option<Instant>,
     /// Инцидент 06.12: действующие доли и grace — из последнего take_shares (общие для всех ждущих).
     shares: Shares,
+    /// Решение 503: окно спроса по классам.
+    win: Window,
+    /// Решение 503: действующий темп и здоровье узла.
+    rate: Rate,
+    /// Решение 503: последняя выдача по вызовам (когда, вызовов) — свободно в when + вызовов / темп.
+    prev: Option<(Instant, f64)>,
+    /// Решение 503: счётчики сводки в журнал.
+    report: Counters,
 }
 
 /// Гарантированные доли мест, %: фона (bsc.node_background_share_pct) и сверки с квотером
@@ -93,6 +128,32 @@ impl State {
     /// Кто получит следующее место: фон, если его право набралось и он ждёт; затем сверка (Verify) так же; иначе первый
     /// по порядку.
     fn chosen(&self, now: Instant) -> Option<(Urgency, u64)> {
+        let guard = self.guarded(now);
+        if guard.is_some() {
+            return guard;
+        }
+        if self.win.span.is_some() {
+            // Решение 503: делёж по спросу (node/queue_demand.rs).
+            return self.win.pick(&self.waiting, &self.shares);
+        }
+        self.by_credit()
+    }
+
+    /// Решение 503: когда свободно следующее место: позже из паузы/фиксированного места и последней выдачи по
+    /// вызовам при ДЕЙСТВУЮЩЕМ темпе. None — сразу. Ошибок нет.
+    fn free_at(&self) -> Option<Instant> {
+        let by_calls = self
+            .prev
+            .filter(|_| self.rate.cur > 0.0)
+            .map(|(t, w)| t + Duration::from_secs_f64(w / self.rate.cur));
+        match (self.next, by_calls) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Предохранитель решения 501: самый долго ждущий ниже Trade, ждущий не меньше grace. Ошибок нет.
+    fn guarded(&self, now: Instant) -> Option<(Urgency, u64)> {
         let grace = self.shares.grace;
         if let Some(g) = grace
             && self
@@ -116,6 +177,12 @@ impl State {
                 return Some(*k);
             }
         }
+        None
+    }
+
+    /// Выбор по правам долей (решения 61, 501). Ошибок нет.
+    fn by_credit(&self) -> Option<(Urgency, u64)> {
+        let grace = self.shares.grace;
         if grace.is_some() {
             // Ждёт Trade — место ему, доли не применяются.
             if let Some(k) = self.first_of(Urgency::Trade) {
@@ -214,15 +281,67 @@ impl Pace {
     /// То же, что take, с долями фона и сверки (Shares; settle-base-verify). Принимает: класс, время места, доли.
     /// Ошибок нет.
     pub async fn take_shares(&self, class: Urgency, step: Duration, share: Shares) {
+        self.take_inner(class, Cost::Fixed(step), share, None).await;
+    }
+
+    /// Решение 503: ждёт места на `weight` вызовов с классом `class`; время места — вызовов / действующий темп.
+    /// Принимает: класс, вызовов, доли, настройки динамики (Dynamic). Ошибок нет.
+    pub async fn take_calls(&self, class: Urgency, weight: usize, share: Shares, dynm: Dynamic) {
+        self.take_inner(class, Cost::Calls(weight.max(1) as f64), share, Some(dynm)).await;
+    }
+
+    /// Замер времени ответа узла на один запрос (динамический темп). Ошибок нет.
+    pub fn note_latency(&self, d: Duration) {
+        self.lock().rate.latency(d);
+    }
+
+    /// Замер возраста головы, мс (динамический темп). Ошибок нет.
+    pub fn note_head_age(&self, ms: i64) {
+        self.lock().rate.head_age(ms);
+    }
+
+    /// Узел ответил «превышен лимит» (динамический темп). Ошибок нет.
+    pub fn note_limited(&self) {
+        self.lock().rate.limited();
+    }
+
+    /// Действующий темп, вызовов/с (0 — ещё не задан). Ошибок нет.
+    pub fn rate(&self) -> f64 {
+        self.lock().rate.cur
+    }
+
+    /// Сводка за истёкший период `every` (node/queue_report.rs). Возвращает: (текст, данные) или None. Ошибок нет.
+    pub fn report_due(&self, every: Duration) -> Option<(String, serde_json::Value)> {
+        let mut st = self.lock();
+        let st = &mut *st;
+        st.report.due(every, Instant::now(), &st.rate)
+    }
+
+    /// Общий путь take_shares и take_calls. Ошибок нет.
+    async fn take_inner(&self, class: Urgency, cost: Cost, share: Shares, dynm: Option<Dynamic>) {
+        let w = match cost {
+            Cost::Calls(w) => w,
+            Cost::Fixed(_) => 1.0,
+        };
         let ticket = {
             let mut st = self.lock();
+            let now = Instant::now();
             st.seq += 1;
             let key = (class, st.seq);
             st.waiting.insert(key);
-            st.arrived.insert(key.1, Instant::now());
+            st.arrived.insert(key.1, now);
             // Инцидент 06.12: настройка изменилась (снята, задана, другое число) — новое правило всем ждущим сразу.
-            let changed = st.shares != share;
+            let mut changed = st.shares != share;
             st.shares = share;
+            if let Some(d) = dynm {
+                // Решение 503: темп, его динамика и окно — тоже всем ждущим сразу.
+                changed |= st.rate.configure(d.base_rps, d.adapt, now);
+                changed |= st.rate.tick(now);
+                changed |= st.win.span != d.window;
+                st.win.set_span(d.window, now);
+            }
+            st.win.note(false, class, w, now);
+            st.report.arrive(class, w);
             drop(st);
             if changed {
                 self.wake.notify_waiters();
@@ -246,9 +365,15 @@ impl Pace {
                             Some(st.last_starve.map_or(mine, |l| mine.max(l + g)))
                         })
                         .filter(|t| *t > now)
-                } else if st.next.is_none_or(|n| n <= now) {
+                } else if st.free_at().is_none_or(|n| n <= now) {
                     st.waiting.remove(&ticket.key);
-                    st.arrived.remove(&ticket.key.1);
+                    let came = st.arrived.remove(&ticket.key.1).unwrap_or(now);
+                    st.report.grant(class, w, now.saturating_duration_since(came));
+                    st.win.note(true, class, w, now);
+                    if !st.waiting.is_empty() {
+                        // Решение 503: после выдачи ещё ждут — спрос выше темпа (повод поднять темп).
+                        st.rate.backlog();
+                    }
                     // Аудит С3: место ниже Trade при ждущем Trade — это место предохранителя; следующее — через grace.
                     if grace.is_some()
                         && class != Urgency::Trade
@@ -257,12 +382,18 @@ impl Pace {
                         st.last_starve = Some(now);
                     }
                     st.account(class);
-                    st.next = Some(now + step);
+                    match cost {
+                        Cost::Fixed(step) => {
+                            st.next = Some(now + step);
+                            st.prev = None;
+                        }
+                        Cost::Calls(w) => st.prev = Some((now, w)),
+                    }
                     drop(st);
                     self.wake.notify_waiters();
                     return;
                 } else {
-                    st.next
+                    st.free_at()
                 }
             };
             match wait_until {

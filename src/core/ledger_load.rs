@@ -65,9 +65,9 @@ pub async fn load(core: &Core) {
             && d.step != Step::WaitingHuman
             && d.plan.get(super::settlement_cycle::FIELD).is_none()
         {
-            // Решение 497 (S1, Р17.1): продажа сделки шла при остановке — сначала бот сам выясняет её исход
+            // Решение 497 (S1, Р17.1): продажа сделки на площадке DEX шла при остановке — сначала бот сам выясняет её исход
             // (core/restart_resolve.rs); «прервана перезапуском» — только если выяснить не удалось.
-            if d.step == Step::Selling {
+            if d.step == Step::Selling && super::chain::dexes(core).contains(&d.at) {
                 d.step = Step::Halted;
                 d.note(super::restart_resolve::RESOLVING);
                 save(core, &d).await;

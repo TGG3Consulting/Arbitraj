@@ -47,22 +47,22 @@ async fn run(inherit: bool) -> Vec<&'static str> {
     checks(&pace, 20, &done);
     tokio::task::yield_now().await;
     let (p, d) = (pace.clone(), done.clone());
-    let approve = urgency::scope(Urgency::Trade, async move {
+    // Родитель (задача сделки) запускает задачу и ждёт её итога в своём классе.
+    urgency::scope(Urgency::Trade, async move {
         let work = async move {
             p.take_shares(urgency::current(), STEP, SHARES).await;
             d.lock().unwrap().push("approve");
         };
-        if inherit {
+        let job = if inherit {
             tokio::spawn(urgency::inherit(work))
         } else {
             tokio::spawn(work)
-        }
+        };
+        job.await.unwrap();
     })
     .await;
-    approve.await.unwrap();
     bg.await.unwrap();
-    let out = done.lock().unwrap().clone();
-    out
+    std::mem::take(&mut *done.lock().unwrap())
 }
 
 #[tokio::test(start_paused = true)]

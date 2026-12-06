@@ -223,6 +223,16 @@ impl MirrorState {
             .iter()
             .filter(|(_, t)| t.elapsed() > ttl)
             .map(|(n, _)| *n)
+            // Решение 497 (M1, Р18.1): вопрос «Продать?» при газе выше потолка не истекает — защиту даёт ядро.
+            .filter(|n| {
+                !self.pending.get(n).is_some_and(|p| {
+                    matches!(
+                        p.action,
+                        crate::core::types::ManualAction::GasConfirm { .. }
+                            | crate::core::types::ManualAction::GasConfirmNo { .. }
+                    )
+                })
+            })
             .collect();
         for n in old {
             self.pending_born.remove(&n);

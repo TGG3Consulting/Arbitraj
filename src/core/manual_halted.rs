@@ -210,14 +210,15 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
     let c = core.clone();
     // Решение 177: ручная команда — не «ошибка площадки подряд» (risk_count.rs); итог — manual_outcome.rs.
     // Решение 235: кнопка — без порогов убытка на всём пути (manual_sell.rs); «Продать и перегнать» — manual_relay.rs.
-    tokio::spawn(super::risk_count::manual(async move {
+    // Решение 497 (M1): подтверждение газа выше потолка (если дано) — в задачу продажи (exit_scope::carry).
+    tokio::spawn(crate::gateway::exit_scope::carry(super::risk_count::manual(async move {
         if ret {
             super::manual_relay::run(&c, deal).await;
         } else {
             super::sell::market(&c, deal, super::sell::BUTTON).await;
         }
         super::coin_ride::free_active(&c, &key);
-    }));
+    })));
     Ok(text)
 }
 

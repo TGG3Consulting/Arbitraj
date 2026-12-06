@@ -510,6 +510,17 @@ impl Venue for BscDex {
     }
 
     /// «Снять очередь после ручной проверки» — wallet/deposit.rs. Ошибки: NotApplicable — очередь не остановлена.
+    /// Решение 497 (M1, Р16.1): знак человека на повторный вопрос «Продать?» — трекеру транзакции с этим nonce
+    /// (wallet/queue_stall.rs answer); вопроса нет — «уже разрешилось». Документации площадки нет: внутренний контракт.
+    async fn manual_gas(&self, nonce: u64, yes: bool) -> GatewayResult<String> {
+        self.p.ctx.bound()?;
+        if wallet::queue_stall::answer(self.p.nonces.queue_ref().stall(), nonce, yes) {
+            Ok(if yes { "Принято: продажа по цене газа на момент подачи".into() } else { "Не продано: потолок газа сохранён.".into() })
+        } else {
+            Err(self.p.ctx.err(ErrorCode::NotApplicable, "Уже разрешилось: вопроса о газе по этому nonce нет"))
+        }
+    }
+
     async fn release_wallet_queue(&self, by: &str, pending_ok: bool) -> GatewayResult<WalletQueue> {
         self.p.ctx.bound()?;
         scope(

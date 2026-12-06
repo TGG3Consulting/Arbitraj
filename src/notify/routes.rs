@@ -50,6 +50,7 @@ pub static ROUTES: &[(&str, Tag, &[Role])] = &[
     // Решение 497 (spec-T Б): нехватка газа на отмену и её пополнение — в «Неудачные».
     ("gas.buy_needed", Tag::Plain, &[Role::Failures]),
     ("gas.funded", Tag::Plain, &[Role::Failures]),
+    ("manual.gas_reask", Tag::Plain, &[Role::Failures]),
 ];
 
 /// Решение 251 (г): (код события, роль) — событие НЕ идёт в «Общий», если чат роли задан (roles::chat).
@@ -65,6 +66,7 @@ pub static NOT_GENERAL: &[(&str, Role)] = &[
     // Решение 497 (spec-T Б): газ — в «Неудачные» вместо «Общего», если чат задан.
     ("gas.buy_needed", Role::Failures),
     ("gas.funded", Role::Failures),
+    ("manual.gas_reask", Role::Failures),
 ];
 
 /// Не слать ли событие в «Общий»: оно в NOT_GENERAL и чат его роли задан. Принимает: настройки, код.

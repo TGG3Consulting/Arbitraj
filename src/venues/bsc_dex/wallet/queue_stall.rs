@@ -44,6 +44,8 @@ pub struct Mem {
     feed: Option<Feed>,
     /// Доделка шага 9: нехватка изменилась (пришло меньше нужного) — событие ещё не отправлено.
     short_changed: bool,
+    /// Решение 497 (M1): канал знака человека на вопрос «Продать?» (nonce вопроса) — трекер ждёт его.
+    ask_tx: Option<(u64, tokio::sync::mpsc::UnboundedSender<bool>)>,
 }
 
 /// Память застревания одного кошелька (общая для Nonces, Slot, Hold, QueueRef).
@@ -84,6 +86,7 @@ pub fn open(slot: &StallSlot, o: Origin<'_>, block: u64) -> Stall {
                 .collect(),
             feed: None,
             short_changed: false,
+            ask_tx: None,
         });
     }
     let mem = m.as_mut().expect("открыто выше");
@@ -130,6 +133,39 @@ pub fn update_short(slot: &StallSlot, short: GasShort) {
 /// Нехватка изменилась с прошлого события — снять пометку. Возвращает: true — слать событие. Ошибок нет.
 pub fn take_changed(slot: &StallSlot) -> bool {
     slot.lock().unwrap_or_else(|p| p.into_inner()).as_mut().is_some_and(|m| std::mem::take(&mut m.short_changed))
+}
+
+/// Что делает: решение 497 (M1) — вопрос «Продать?» задан (Some: вопрос и канал знака) или снят (None). Принимает:
+/// память, вопрос, голову. Возвращает: Stall для события. Ошибок нет.
+pub fn ask(
+    slot: &StallSlot,
+    q: Option<(crate::core::types::GasAsk, tokio::sync::mpsc::UnboundedSender<bool>)>,
+    block: u64,
+) -> Option<Stall> {
+    let mut g = slot.lock().unwrap_or_else(|p| p.into_inner());
+    let m = g.as_mut()?;
+    match q {
+        Some((a, tx)) => {
+            m.ask_tx = Some((a.nonce, tx));
+            m.stall.ask = Some(a);
+        }
+        None => {
+            m.ask_tx = None;
+            m.stall.ask = None;
+        }
+    }
+    m.stall.block = block;
+    Some(m.stall.clone())
+}
+
+/// Что делает: решение 497 (M1) — знак человека трекеру (контракт manual_gas). Принимает: память, nonce вопроса,
+/// да/нет. Возвращает: true — передан; false — вопроса по этому nonce нет. Ошибок нет.
+pub fn answer(slot: &StallSlot, nonce: u64, yes: bool) -> bool {
+    let g = slot.lock().unwrap_or_else(|p| p.into_inner());
+    match g.as_ref().and_then(|m| m.ask_tx.as_ref()) {
+        Some((n, tx)) if *n == nonce => tx.send(yes).is_ok(),
+        _ => false,
+    }
 }
 
 /// Подающий при нехватке газа (None — нехватки нет). Ошибок нет.

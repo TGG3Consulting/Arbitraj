@@ -62,6 +62,8 @@ impl Ctx<'_> {
             "od" => return self.ev_deal(q, msg, arg).await,
             "oe" => super::press_event_coin::ev_entry(self, arg),
             "ub" => super::press_event_coin::ev_unblock(self, arg),
+            // Решение 497 (M1, Р18.1): ответ на «Продать?» — сразу команда ядра, без срока (кода нет в MONEY).
+            "gc" => return self.gas_cap_answer(q, msg, arg).await,
             _ => return self.money_button(q, msg, op, arg, sent).await,
         };
         self.log(

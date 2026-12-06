@@ -119,7 +119,7 @@ impl Core {
     }
 
     /// Проверка источника и выполнение.
-    async fn run_command(&self, cmd: &ManualCommand) -> Result<String, String> {
+    pub(super) async fn run_command(&self, cmd: &ManualCommand) -> Result<String, String> {
         if let CommandSource::Telegram { chat } = &cmd.source {
             // Решение 176: чат — один из чатов ролей (notify/roles.rs); какая кнопка из какой роли — проверил notify.
             // Настройка может быть @username чата — тогда совпадение уже проверил notify (roles::chat_matches),
@@ -138,6 +138,10 @@ impl Core {
         }
         // Решение 176: «Перевести USDT» (Telegram «Управление» и интерфейс) — usdt_transfer.rs.
         if let Some(r) = super::usdt_transfer::command(self, &cmd.action, &who(cmd)).await {
+            return r;
+        }
+        // Решение 497 (M1): ответы на «Продать?» при газе выше потолка — manual_gas.rs.
+        if let Some(r) = super::manual_gas::command(self, &cmd.action, &who(cmd)).await {
             return r;
         }
         // Решение 497 (spec-T Б): «Купить газ» / «Повторить вывод газа» — gas_buy.rs.
@@ -189,6 +193,10 @@ impl Core {
             return Ok(format!(
                 "{what} уже закрыт(а) или не существует — команда проигнорирована"
             ));
+        }
+        // Решение 497 (M1, Р13.12): ручная продажа при газе выше потолка — сначала вопрос «Продать?» (manual_gas.rs).
+        if let Some(r) = super::manual_gas::precheck(self, &cmd.action).await {
+            return r;
         }
         let who = who(cmd);
         match &cmd.action {

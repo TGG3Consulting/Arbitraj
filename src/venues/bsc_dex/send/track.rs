@@ -70,7 +70,8 @@ async fn run(w: &Watch, fast: &mut Option<Fast>) -> Tracked {
     let (mut price, mut since, mut cancels) = (w.price, w.sent_block, 0u64);
     let mut taken_at: Option<u64> = None;
     loop {
-        if started.elapsed() > w.cfg.queue_max_wait {
+        // Решение 497 (M1, Р17.2): пока жив вопрос «Продать?», предел ожидания не действует.
+        if started.elapsed() > w.cfg.queue_max_wait && !fast.as_ref().is_some_and(|f| f.ask_alive()) {
             let why = format!(
                 "итог не установлен за send.queue_max_wait_s; последний сбой: {}{}",
                 quiet.reason(),
@@ -105,6 +106,13 @@ async fn run(w: &Watch, fast: &mut Option<Fast>) -> Tracked {
                     continue;
                 }
             }
+        }
+        // Решение 497 (M1): знак человека на вопрос «Продать?» — на ближайшей голове, отсчёт срока заново.
+        if let Some(f) = fast.as_mut()
+            && f.manual_sign(w, &mut ours, &mut quiet, head).await
+        {
+            since = head;
+            continue;
         }
         if head <= since + w.cfg.max_wait {
             continue;

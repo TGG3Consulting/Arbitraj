@@ -58,7 +58,12 @@ pub struct Fast {
     final_done: bool,
     /// Решение 497 (R1): замещение ещё возможно (раз «собрать нельзя» — дальше только отмены).
     replace_ok: bool,
+    /// Решение 497 (M1): ручная продажа с подтверждённым газом выше потолка — вопрос вместо лестницы (track_manual.rs).
+    manual: Option<manual::Manual>,
 }
+
+#[path = "track_manual.rs"]
+pub mod manual;
 
 impl Fast {
     /// Состояние для транзакции; None — не «быстрая платная отмена» (другая сеть). Ошибок нет.
@@ -73,6 +78,7 @@ impl Fast {
             prev: None,
             final_done: false,
             replace_ok: w.replace.is_some(),
+            manual: w.manual.clone().map(manual::Manual::new),
         })
     }
 
@@ -127,6 +133,11 @@ impl Fast {
         head: u64,
     ) -> Option<String> {
         self.announce(w, head);
+        // Решение 497 (M1): ручная продажа с подтверждённым газом — один вопрос вместо лестницы и отмен.
+        if self.is_manual() {
+            self.manual_deadline(w, quiet, head).await;
+            return None;
+        }
         self.attempt += 1;
         let cfg = &w.cfg;
         let Some(need) = ladder::need_of(self.top, cfg.bump_pct, super::gas_floor(&w.cancel_ready)) else {

@@ -156,6 +156,16 @@ impl GasPrice {
         {
             return Ok(super::super::send::ladder::exit_price(&l, rung, now, U256::ZERO));
         }
+        // Решение 497 (M1, Р13.12): ручная операция, legacy, потолок задан, нужная цена выше — записать (потолок, нужная)
+        // для вопроса «Продать?» ядра; цена не меняется. Подтверждение уже дано — вопроса нет.
+        if mode == GasMode::Legacy
+            && crate::gateway::exit_scope::manual_active()
+            && !crate::gateway::exit_scope::uncapped_pending()
+            && let Some(l) = super::super::send::tx::ladder_cfg(ctx)?
+            && manual_over(now, l.cap_wei)
+        {
+            crate::gateway::exit_scope::note_manual(l.cap_wei.saturating_to(), now.saturating_to());
+        }
         Ok(now)
     }
 
@@ -331,3 +341,13 @@ impl GasPrice {
         Ok(p)
     }
 }
+
+/// Решение 497 (M1): условие вопроса «Продать?» — нужная цена газа выше потолка (spec-Q §2.17 п. 1; потолок не задан —
+/// вызывающий сюда не приходит). Принимает: нужную цену и потолок, wei. Ошибок нет.
+pub fn manual_over(need: U256, cap: U256) -> bool {
+    need > cap
+}
+
+#[cfg(test)]
+#[path = "gas_manual_tests.rs"]
+mod manual_tests;

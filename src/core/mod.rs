@@ -274,6 +274,7 @@ pub mod proceeds_ledger;
 pub mod profit;
 pub mod quarantine;
 pub mod gas_buy;
+pub mod manual_gas;
 pub mod gas_buy_plan;
 pub mod queue_gas;
 pub mod queue_notify;

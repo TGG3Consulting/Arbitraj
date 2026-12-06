@@ -73,6 +73,8 @@ pub async fn wallet_queue(
         crate::notify::queue_alert::on_event(&core.inner.deps.notifier, &q, &name, &ticker);
         // Решение 497 (E2): смена нехватки газа — gas.buy_needed / gas.funded (core/queue_gas.rs).
         super::queue_gas::on_event(core, &q, &name).await;
+        // Решение 497 (M1): повторный вопрос «Продать?» (stall.ask) — manual.gas_reask (manual_gas.rs).
+        super::manual_gas::on_queue(core, &q, &name).await;
     }
     let (code, text) = match &q.state {
         S::Halted { reason, .. } if !was_halted => (

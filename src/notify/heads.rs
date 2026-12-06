@@ -140,6 +140,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "send.queue_alert" => (RED, "Очередь кошелька занята"),
         "gas.buy_needed" => (RED, "Нет газа на кошельке"),
         "gas.funded" => (GREEN, "Газ пришёл"),
+        "manual.gas_reask" => (RED, "Продажа не входит — продать по цене сейчас?"),
         "executor.deployed" => (INFO, "Развёртывание исполнителя"),
         "bundle.assembled" => (INFO, "Бандл DEX собран"),
         "bundle.simulated" => (OK, "Бандл DEX прошёл проверку"),

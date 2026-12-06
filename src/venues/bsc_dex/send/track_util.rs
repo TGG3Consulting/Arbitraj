@@ -131,6 +131,10 @@ pub struct Watch {
     pub sent_at: chrono::DateTime<chrono::Utc>,
     /// Решение 497 (E1): подпись операции «продажа EDEN» (exec/op_label.rs), прочитана до отправки.
     pub op: String,
+    /// Решение 497 (M1): ручная продажа с подтверждённым газом выше потолка — id сделки (вопрос вместо лестницы).
+    pub manual: Option<String>,
+    /// Решение 497 (M1): цена газа now для вопроса и замещения после «Да» (quote/gas.rs).
+    pub gas: super::super::quote::gas::GasPrice,
 }
 
 impl Watch {

@@ -10,6 +10,7 @@ pub mod coins;
 pub mod control;
 pub mod core_api;
 pub mod gas_buy;
+pub mod manual_gas;
 pub mod notify_queue;
 pub mod delist;
 pub mod deposit_hold;

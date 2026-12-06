@@ -13,6 +13,8 @@
 //! вошла в блок и была отменена (Deal.exit_misses). Ставит ядро вокруг котировки и ордера продажи сделки (rung_scope),
 //! читает адаптер DEX (rung: exec/tx_fee.rs, quote/mod.rs — лестница к send.exit_gas_cap_gwei). Что это за число и
 //! какая у ступени цена, шлюз не знает. Вне признака — 0 (обычная цена).
+//! Решение 497 (M1): ручная операция — manual_scope (адаптер DEX note_manual: нужная цена газа выше потолка), подтверждение
+//! газа — uncapped_scope / take_uncapped (первая отправка), carry — в задачу tokio.
 //! Кто вызывает: core/trade_ops.rs (scope, rung_scope), core/sell.rs (rung_scope), venues/bsc_dex/quote/* (is_exit,
 //! rung), venues/bsc_dex/exec/tx_fee.rs (rung), venues/bsc_dex/check/deal_taxes.rs (deal).
 //! От чего зависит: tokio (task_local).
@@ -25,6 +27,59 @@ tokio::task_local! {
     static EXIT: Option<String>;
     /// Решение 496: номер ступени цены газа повторной продажи выхода (0 — первая попытка, обычная цена).
     static RUNG: u32;
+    /// Решение 497 (M1): ручная операция человека — адаптер пишет сюда (потолок, нужная цена) газа в wei, если нужная
+    /// цена выше потолка send.exit_gas_cap_gwei (вопрос «Продать?»).
+    static MANUAL: std::cell::Cell<Option<(u128, u128)>>;
+    /// Решение 497 (M1): человек подтвердил газ выше потолка — действует на ПЕРВУЮ отправку (берёт take_uncapped).
+    static UNCAPPED: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+/// Решение 497 (M1): выполняет работу как ручную операцию (замер газа выше потолка). Возвращает: итог работы и
+/// (потолок, нужная цена) wei, если адаптер записал превышение. Ошибок нет.
+pub async fn manual_scope<F: Future>(work: F) -> (F::Output, Option<(u128, u128)>) {
+    MANUAL
+        .scope(std::cell::Cell::new(None), async move {
+            let out = work.await;
+            (out, MANUAL.with(|c| c.get()))
+        })
+        .await
+}
+
+/// Решение 497 (M1): ручная ли операция (идёт замер). Ошибок нет.
+pub fn manual_active() -> bool {
+    MANUAL.try_with(|_| ()).is_ok()
+}
+
+/// Решение 497 (M1): записать превышение потолка (потолок, нужная цена — wei). Вне ручной области — ничего. Ошибок нет.
+pub fn note_manual(cap: u128, need: u128) {
+    let _ = MANUAL.try_with(|c| c.set(Some((cap, need))));
+}
+
+/// Решение 497 (M1): выполняет работу с подтверждённым газом выше потолка — на первую отправку. Ошибок нет.
+pub async fn uncapped_scope<F: Future>(work: F) -> F::Output {
+    UNCAPPED.scope(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)), work).await
+}
+
+/// Решение 497 (M1): подтверждение ещё не использовано (для замера: вопроса нет). Ошибок нет.
+pub fn uncapped_pending() -> bool {
+    UNCAPPED.try_with(|a| a.load(std::sync::atomic::Ordering::Acquire)).unwrap_or(false)
+}
+
+/// Решение 497 (M1): забрать подтверждение (первая отправка) — дальше отправки снова с потолком. Ошибок нет.
+pub fn take_uncapped() -> bool {
+    UNCAPPED.try_with(|a| a.swap(false, std::sync::atomic::Ordering::AcqRel)).unwrap_or(false)
+}
+
+/// Решение 497 (M1): перенести подтверждение в задачу tokio (задачи task-local не наследуют). Принимает: работу.
+/// Возвращает: работу, которая выполнится в той же области подтверждения. Ошибок нет.
+pub fn carry<F: Future>(work: F) -> impl Future<Output = F::Output> {
+    let flag = UNCAPPED.try_with(|a| a.clone()).ok();
+    async move {
+        match flag {
+            Some(a) => UNCAPPED.scope(a, work).await,
+            None => work.await,
+        }
+    }
 }
 
 /// Выполняет работу как продажу выхода. Принимает: id сделки (None — не сделки или не известен), работу.

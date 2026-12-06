@@ -246,6 +246,14 @@ impl Ctx<'_> {
         // «Не выполнено: причина», кнопки записи снова доступны (notify/mirror_wait.rs).
         // Ревью t193 (М7): конец ожидания мог прийти раньше — тогда он уже в wait_ended и применяется здесь (под одним
         // замком с записью WaitMark — окна нет).
+        // Решение 497 (M1, Р13.12): итог «нужно подтверждение газа» — вопрос «Продать?» ответом (без срока, Р18.1).
+        if text.contains(crate::core::manual_gas::NEED)
+            && let Some(deal) = crate::core::manual_gas::deal_of_action(self.core, &p.action)
+        {
+            let action = ManualAction::GasConfirm { deal, nonce: None };
+            let gp = super::press_event::pending(action, Some("Да, продать"), text.clone());
+            self.ask("", Some(msg.message_id), gp).await;
+        }
         let mut shown = format!("{base}\n\n{text}");
         if let Some(id) = wait {
             let ended = {

@@ -113,7 +113,10 @@ pub async fn on_event(core: &Core, q: &WalletQueue, name: &str) {
         }
         (Some(_), None, _) if !free => (
             "gas.funded",
-            match wallet.as_deref().and_then(super::gas_buy::take_credited) {
+            match wallet
+                .as_deref()
+                .and_then(|w| super::gas_buy::take_credited(core, w))
+            {
                 Some((cex, hash, usdt)) => format!(
                     "🟢 Газ пришёл\n🟢 кошелёк {name}: {ticker} с {cex} на {usdt} USDT (вывод {hash}); отмена подписана, \
                      очередь продолжает сама"

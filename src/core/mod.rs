@@ -202,6 +202,7 @@ pub mod first_pass;
 pub mod frozen;
 pub mod gas_buy;
 pub mod gas_buy_plan;
+pub mod gas_buy_store;
 pub mod gas_stats;
 pub mod gas_ticker;
 pub mod group_notice;

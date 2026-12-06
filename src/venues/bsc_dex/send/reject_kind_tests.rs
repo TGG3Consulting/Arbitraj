@@ -36,3 +36,11 @@ fn recorded_rejects_split_into_rule_and_broken() {
     }
     assert_eq!(seen, 11);
 }
+
+/// spec-K К-7: записанный ответ JetBuilder (журнал инцидента 04.12, id 26374276) — «уже есть в канале», не отказ.
+#[test]
+fn recorded_from_mempool_is_already_in_channel() {
+    let msg = "JetBuilder, код -38000: all txs in the bundle are from mempool";
+    assert!(super::already_in_channel(msg));
+    assert!(!super::already_in_channel("JetBuilder, код -38000: nonce too low"));
+}

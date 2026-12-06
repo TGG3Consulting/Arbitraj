@@ -64,9 +64,9 @@
   {#if stats}
     <p>Состояние: <span class={state.ok ? 'ok' : 'err'}>{state.text}</span> <span class="muted">· {showTime(stats.updated_at)}</span></p>
     <table>
-      <thead><tr><th class="num">Отправлено</th><th class="num">Отклонено</th><th class="num">В блоке</th><th class="num">Откатов</th><th class="num">Газ впустую, {gasTicker(venue)}</th><th class="num">Отказов правилами подряд</th></tr></thead>
+      <thead><tr><th class="num">Отправлено</th><th class="num">Отклонено</th><th class="num">В блоке (принял один)</th><th class="num">В блоке (принимали несколько)</th><th class="num">Откатов</th><th class="num">Газ впустую, {gasTicker(venue)}</th><th class="num">Отказов правилами подряд</th></tr></thead>
       <tbody><tr>
-        <td class="num">{stats.sent}</td><td class="num">{stats.rejected}</td><td class="num">{stats.included}</td>
+        <td class="num">{stats.sent}</td><td class="num">{stats.rejected}</td><td class="num">{stats.included}</td><td class="num">{stats.included_shared ?? 0}</td>
         <td class="num">{stats.reverted}</td><td class="num">{stats.gas_wasted_bnb}</td><td class="num">{stats.rule_rejects_row ?? 0}</td>
       </tr></tbody>
     </table>

@@ -298,6 +298,8 @@ impl Ready {
                 }
                 Ok(_) => Ok(()),
                 Err(e) if e.message.to_ascii_lowercase().contains("already known") => Ok(()),
+                // spec-K К-7: тот же бандл уже в канале (48 Club, NodeReal: -38000 «bundle already exist») — принято.
+                Err(e) if e.message.to_ascii_lowercase().contains("bundle already exist") => Ok(()),
                 Err(e) if conditional => Err(sequencer_cond::explain(&text, e)),
                 Err(e) if sync => Err(seq_opts::explain_sync(&text, e)),
                 Err(e) => Err(e),

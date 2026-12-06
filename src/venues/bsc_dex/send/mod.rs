@@ -454,6 +454,12 @@ pub(super) async fn classify(
                 });
                 out.accepted.push(id.to_string());
             }
+            // spec-K К-7: «уже есть в канале» — не отказ (для решения 154 — как неясный ответ), счётчик отказов не растёт.
+            Err(e) if reject_kind::already_in_channel(&e.message) => {
+                let msg = format!("{id}: транзакция уже есть в канале — {}", e.message);
+                ctx.log(Level::Info, "send.channel_already", msg, None).await;
+                out.uncertain.push(id.to_string());
+            }
             Err(e) => {
                 // К-5 (решение 497): отказ по правилам билдера (nonce, предел блока, прибыль, откат симуляции, размер,
                 // мемпул — send/reject_kind.rs) канал не ломает, но виден счётом подряд и последним текстом;

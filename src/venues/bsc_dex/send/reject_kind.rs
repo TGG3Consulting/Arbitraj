@@ -63,3 +63,12 @@ pub fn kind(message: &str) -> RejectKind {
 #[cfg(test)]
 #[path = "reject_kind_tests.rs"]
 mod tests;
+
+/// spec-K К-7: ответ «эта транзакция уже есть в канале» — не принято, но и не «нет нигде» (повторная подача той же
+/// отмены): «all txs in the bundle are from mempool» (JetBuilder, запись журнала id 26374276) и «insufficient gasprice
+/// increasement» (48 Club F.A.Q.: подача того же отправителя считается попыткой замены). Принимает: текст ответа.
+/// Ошибок нет.
+pub fn already_in_channel(msg: &str) -> bool {
+    let m = msg.to_ascii_lowercase();
+    m.contains("all txs in the bundle are from mempool") || m.contains("insufficient gasprice increasement")
+}

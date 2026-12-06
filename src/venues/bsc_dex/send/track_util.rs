@@ -174,6 +174,11 @@ pub fn landed(w: &Watch, ours: &[B256], i: usize, r: Receipt) -> Tracked {
     };
     if open {
         // нет засчёта: исход по каналам неизвестен
+    } else if let ids @ [_, _, ..] = actual.as_deref().unwrap_or(&sent) {
+        // spec-K К-6: принимали несколько каналов — «в блоке, вместе с другими» каждому.
+        for id in ids {
+            w.stats.update(id, |s| s.included_shared += 1);
+        }
     } else if let [id] = actual.as_deref().unwrap_or(&sent) {
         let gas = r.gas_bnb();
         w.stats.update(id, |s| {

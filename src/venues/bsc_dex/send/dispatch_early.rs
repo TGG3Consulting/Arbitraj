@@ -5,7 +5,8 @@
 //! classify; send.channel_late — позднее «принят») и ручку полос Accepted (принявшие, неясные, ещё ждут). Все каналы
 //! отказали — ждём всех и прежняя проверка решения 154 (send/absent.rs). Таймаут полосы — channel.http_timeout_ms
 //! или http.timeout_ms (send/ready.rs).
-//! Кто вызывает: send/mod.rs dispatch (несколько каналов, без условия пулов секвенсора).
+//! Кто вызывает: send/mod.rs dispatch (несколько каналов, без условия пулов секвенсора) и dispatch_slice (бандл графа
+//! и цикла DEX ↔ DEX, аудит 3B B1 — slice).
 //! От чего зависит: send/mod.rs (attempt, classify, Dispatched), send/ready.rs (Ready: Clone), tokio.
 //! Настройки: нет своих.
 
@@ -53,12 +54,48 @@ pub(super) async fn run(
     max_block: u64,
     head_time: Option<u64>,
 ) -> GatewayResult<Dispatched> {
+    let per = ready
+        .iter()
+        .map(|r| {
+            let mut txs = vec![tx.clone()];
+            if let (SendMethod::Bundle, Some(t)) = (r.method, tip_tx) {
+                txs.push(t.clone());
+            }
+            txs
+        })
+        .collect();
+    let mut all = vec![tx.clone()];
+    all.extend(tip_tx.cloned());
+    lanes(ctx, stats, ready, per, all, max_block, head_time).await
+}
+
+/// Аудит 3B B1: весь бандл из нескольких транзакций (dispatch_slice — граф и цикл DEX ↔ DEX) тем же правилом К-4 —
+/// возврат после первого «принят». Принимает: окружение, счётчики, каналы, транзакции бандла, предел блока.
+/// Возвращает и ошибки — как run.
+pub(super) async fn slice(
+    ctx: &Ctx,
+    stats: &Stats,
+    ready: &[Ready],
+    txs: &[Bytes],
+    max_block: u64,
+) -> GatewayResult<Dispatched> {
+    let per = ready.iter().map(|_| txs.to_vec()).collect();
+    lanes(ctx, stats, ready, per, txs.to_vec(), max_block, None).await
+}
+
+/// Полосы каналов: per — транзакции каждого канала (по порядку ready), all — все отправленные (для classify).
+/// Возвращает и ошибки — как run.
+async fn lanes(
+    ctx: &Ctx,
+    stats: &Stats,
+    ready: &[Ready],
+    per: Vec<Vec<Bytes>>,
+    all: Vec<Bytes>,
+    max_block: u64,
+    head_time: Option<u64>,
+) -> GatewayResult<Dispatched> {
     let (out_tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ChannelAttempt>();
-    for r in ready {
-        let mut txs = vec![tx.clone()];
-        if let (SendMethod::Bundle, Some(t)) = (r.method, tip_tx) {
-            txs.push(t.clone());
-        }
+    for (r, txs) in ready.iter().zip(per) {
         let (ctx, r, out_tx) = (ctx.clone(), r.clone(), out_tx.clone());
         tokio::spawn(async move {
             let terms = Terms {
@@ -70,8 +107,6 @@ pub(super) async fn run(
         });
     }
     drop(out_tx);
-    let mut all = vec![tx.clone()];
-    all.extend(tip_tx.cloned());
     let mut got = Vec::new();
     let mut first_ok = false;
     while let Some(a) = rx.recv().await {

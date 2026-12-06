@@ -396,6 +396,14 @@ pub async fn dispatch_slice(
             ),
         ));
     }
+    // Аудит 3B B1: несколько каналов — возврат после первого «принят» (К-4, send/dispatch_early.rs slice).
+    #[cfg(test)]
+    let measuring = MEASURE_POSTS.try_with(|_| ()).is_ok();
+    #[cfg(not(test))]
+    let measuring = false;
+    if ready.len() > 1 && !measuring {
+        return dispatch_early::slice(ctx, stats, ready, txs, max_block).await;
+    }
     let jobs = ready
         .iter()
         .map(|r| attempt(ctx, r, txs, max_block, Terms::default(), false));

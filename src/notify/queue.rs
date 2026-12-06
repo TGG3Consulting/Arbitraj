@@ -116,8 +116,7 @@ static QUEUES: LazyLock<Mutex<HashMap<Id, Queue>>> = LazyLock::new(Default::defa
 /// Потеряно уведомлений с запуска (очередь полна, устарело или нет рантайма).
 static LOST: AtomicU64 = AtomicU64::new(0);
 /// Моменты потерь за последние сутки (блок «Очередь Telegram»).
-static LOST_AT: LazyLock<Mutex<std::collections::VecDeque<Instant>>> =
-    LazyLock::new(Default::default);
+static LOST_AT: LazyLock<Mutex<std::collections::VecDeque<Instant>>> = LazyLock::new(Default::default);
 /// Сутки, секунды — окно счёта «потерь за сутки» на экране (определение величины, не настройка).
 const DAY_S: u64 = 86_400;
 
@@ -155,23 +154,14 @@ pub(super) fn retry_allowed(n: &Notifier, tries: u64) -> bool {
 /// Сообщение не доставлено после повторов 429 — потеря (счёт и журнал notify.queue_lost). Принимает: отправителя, код,
 /// площадку, число повторов. Ошибок нет.
 pub(super) fn retry_lost(n: &Notifier, code: &str, venue: Option<&str>, tries: u64) {
-    lost(
-        n,
-        code,
-        venue,
-        &format!("Telegram отвечал 429, повторов {tries}"),
-    );
+    lost(n, code, venue, &format!("Telegram отвечал 429, повторов {tries}"));
 }
 
 /// Ставит задание в очередь своего рантайма (полоса — по группе события); возвращается сразу. Принимает:
 /// отправителя (настройки и журнал — для предела и счёта потерь), код события и площадку, снимок карточки, задание.
 /// Ошибок нет.
 pub(super) fn push(n: &Notifier, code: &str, venue: Option<&str>, snap: Snap, job: Job) {
-    let l = if urgent(code) {
-        Lane::Urgent
-    } else {
-        Lane::Normal
-    };
+    let l = if urgent(code) { Lane::Urgent } else { Lane::Normal };
     push_to(n, code, venue, snap, job, l);
 }
 
@@ -386,11 +376,7 @@ pub fn depths() -> (usize, usize, usize) {
     let all = QUEUES.lock().unwrap_or_else(|p| p.into_inner());
     all.get(&rt.id()).map_or((0, 0, 0), |q| {
         let s = &q.state;
-        let (p, u, r) = (
-            s.pending.load(Ordering::Acquire),
-            s.urgent.load(Ordering::Acquire),
-            s.repeat.load(Ordering::Acquire),
-        );
+        let (p, u, r) = (s.pending.load(Ordering::Acquire), s.urgent.load(Ordering::Acquire), s.repeat.load(Ordering::Acquire));
         (u, r, p.saturating_sub(u + r))
     })
 }
@@ -404,10 +390,7 @@ pub fn lost_day() -> usize {
 
 /// Убирает отметки потерь старше суток. Ошибок нет.
 fn trim_day(v: &mut std::collections::VecDeque<Instant>) {
-    while v
-        .front()
-        .is_some_and(|t| t.elapsed() > Duration::from_secs(DAY_S))
-    {
+    while v.front().is_some_and(|t| t.elapsed() > Duration::from_secs(DAY_S)) {
         v.pop_front();
     }
 }

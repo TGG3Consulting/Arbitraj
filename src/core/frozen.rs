@@ -89,9 +89,7 @@ pub async fn take(core: &Core, plan: &Calc) -> Result<Frozen, String> {
     let a = side(core, d, &d.buy_on, Side::Buy).await?;
     let b = side(core, d, &d.sell_on, Side::Sell).await?;
     Ok(Frozen {
-        a,
-        b,
-        at,
+        a, b, at,
         decided: Some(decision(core, plan, settings)?),
     })
 }
@@ -118,12 +116,7 @@ pub(super) fn decision(core: &Core, plan: &Calc, settings: Store) -> Result<Arc<
 
 /// Снимок одной стороны: площадка направления (DEX — кошельком строки маппинга, решение 132), монета — тикером
 /// площадки (решение 211). Ошибки: текст с площадкой.
-pub(super) async fn side(
-    core: &Core,
-    d: &Direction,
-    v: &VenueId,
-    s: Side,
-) -> Result<QuoteSnapshot, String> {
+pub(super) async fn side(core: &Core, d: &Direction, v: &VenueId, s: Side) -> Result<QuoteSnapshot, String> {
     let venue = super::dex_account::venue_dir(&core.inner.deps, d, v).await?;
     let on = super::venue_ticker::on_venue(core, &d.asset, v);
     venue

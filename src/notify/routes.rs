@@ -101,12 +101,7 @@ mod duty_copy_guard {
     #[test]
     fn duty_copy_is_failures_route() {
         for c in DUTY_COPY {
-            assert!(
-                ROUTES
-                    .iter()
-                    .any(|(code, _, roles)| code == c && roles.contains(&Role::Failures)),
-                "{c}"
-            );
+            assert!(ROUTES.iter().any(|(code, _, roles)| code == c && roles.contains(&Role::Failures)), "{c}");
         }
         assert!(!DUTY_COPY.contains(&"risk.reconcile_paused"));
         assert!(!DUTY_COPY.contains(&"stuck.loss_alert"));

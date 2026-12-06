@@ -37,7 +37,7 @@ use super::deal_taxes::{DealTax, Overlay};
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoolTaxes {
     /// Положительное измерение относится только к одной неделимой акции.
-    pub one_share_only: bool,
+    pub one_share_only:bool,
     /// Налог покупки, %: (ответ квотера − пришло монет) / ответ квотера.
     pub buy_pct: Decimal,
     /// Налог продажи, %: (ответ квотера на продажу − пришло встречного токена) / ответ квотера. None — НЕ ИЗМЕРЕН

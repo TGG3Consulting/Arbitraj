@@ -404,9 +404,7 @@ pub struct Family {
 
 impl Family {
     pub fn direct_module(&self) -> bool {
-        ((self.variant.wallet_module()
-            || matches!(self.variant, Variant::Virtuals | Variant::ElasticV5))
-            && self.tradable)
+        ((self.variant.wallet_module() || matches!(self.variant,Variant::Virtuals | Variant::ElasticV5)) && self.tradable)
             || matches!(self.variant, Variant::SolidlyCl | Variant::BaseNativeV3)
             || matches!(self.proto, Proto::Elfomo | Proto::Lunar | Proto::BaiBai)
     }
@@ -452,76 +450,27 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         "aqua_swapvm" => (PoolKind::OraclePmm, Proto::V2, true, false, true),
         "angstrom_l1" => (PoolKind::Cl, Proto::UniswapV4, true, false, false),
         "launch_o1_wrapped" => (PoolKind::Cl, Proto::UniswapV4, true, false, true),
-        "launch_basestonk" | "launch_umia" | "launch_baseline" | "launch_doppler"
-        | "launch_index" | "launch_o1" | "deli_v4_constant" | "deli_v4_cl" | "uniswap_v4" => {
-            (PoolKind::Cl, Proto::UniswapV4, true, true, false)
-        }
+        "launch_basestonk" | "launch_umia" | "launch_baseline" | "launch_doppler" | "launch_index" | "launch_o1" | "deli_v4_constant" | "deli_v4_cl" | "uniswap_v4" => (PoolKind::Cl, Proto::UniswapV4, true, true, false),
         // V2-форк (Biswap и пр.): в графе и ИСПОЛНИМ своим роутером бандлом (fork=true, tradable=true с 80.9b-ii).
-        "bundles_swap" | "bundles_swap_v5" | "antfarm" | "temple" | "temple_v5"
-        | "mooniswap_v1" | "mooniswap_v2" | "aktionariat" | "fluid_dex_lite"
-        | "ambient_ethereum" | "llamma_lending" | "llamma_mint" | "llamma_v2"
-        | "rubicon_classic" | "yield_basis" | "balancer_v1" | "bancor_legacy" | "bancor_v3"
-        | "uniswap_v1" | "carbon_v1" | "mint_club_v2" | "virtuals_bonding" | "virtuals_unicorn" => {
+        "bundles_swap" | "bundles_swap_v5" | "antfarm" | "temple" | "temple_v5" | "mooniswap_v1" | "mooniswap_v2" | "aktionariat" | "fluid_dex_lite" | "ambient_ethereum" | "llamma_lending" | "llamma_mint" | "llamma_v2" | "rubicon_classic" | "yield_basis" | "balancer_v1" | "bancor_legacy" | "bancor_v3" | "uniswap_v1" | "carbon_v1" | "mint_club_v2" | "virtuals_bonding" | "virtuals_unicorn" => (PoolKind::V2, Proto::V2, true, false, true),
+        "eulerswap_v1" | "eulerswap_v2" => (PoolKind::V2,Proto::V2,true,true,true),
+        "stabull" | "maverick_v1" => (PoolKind::V2,Proto::V2,true,false,true),
+        "eulerswap_v1_module" | "eulerswap_v2_module" | "ammalgam_dlex" | "empire_module" | "stabull_module" | "maverick_v1_module" | "candyswap_module" | "virtuals_bonding_module" | "virtuals_unicorn_module" | "memebox_v5" | "bunnyswap_module" => (PoolKind::V2, Proto::V2, true, true, true),
+        "lambda_propamm" | "integral_size" | "integral_size_v5" | "pendle_market_v5" => (PoolKind::OraclePmm, Proto::V2, true, true, true),
+        "degenswap_module" | "safeswap_trade_module" | "pendle_market" => (PoolKind::OraclePmm, Proto::V2, true, false, true),
+        "motoswap_v2" | "defiplaza_multi" | "defiplaza_stable" | "surge_native" | "surge_v5" | "dagrow" | "dagrow_v5" | "bunnyswap" | "memebox" | "ethervista_native" | "ethervista_v5" | "oasisswap_v2_router" | "oasisswap_v2_v5" | "fraxswap_twamm" | "fraxswap_twamm_v5" | "fraxswap_twamm_router" => {
             (PoolKind::V2, Proto::V2, true, false, true)
         }
-        "eulerswap_v1" | "eulerswap_v2" => (PoolKind::V2, Proto::V2, true, true, true),
-        "stabull" | "maverick_v1" => (PoolKind::V2, Proto::V2, true, false, true),
-        "eulerswap_v1_module"
-        | "eulerswap_v2_module"
-        | "ammalgam_dlex"
-        | "empire_module"
-        | "stabull_module"
-        | "maverick_v1_module"
-        | "candyswap_module"
-        | "virtuals_bonding_module"
-        | "virtuals_unicorn_module"
-        | "memebox_v5"
-        | "bunnyswap_module" => (PoolKind::V2, Proto::V2, true, true, true),
-        "lambda_propamm" | "integral_size" | "integral_size_v5" | "pendle_market_v5" => {
-            (PoolKind::OraclePmm, Proto::V2, true, true, true)
+        "empire_v2" | "empire_nominal" | "v2_fork" | "toonswap" | "gemswap_v2" | "v2_diamond_router" | "v2_diamond_create" | "v2_deltaswap_router" | "v2_fork_router_create2" | "v2_fork_dual_router01" | "v2_fork_dual_create2" | "safeswap_v2" | "v2_fork_dual_create2_live_fee" | "v2_whiteswap" => {
+            (PoolKind::V2, Proto::V2, true, true, true)
         }
-        "degenswap_module" | "safeswap_trade_module" | "pendle_market" => {
-            (PoolKind::OraclePmm, Proto::V2, true, false, true)
-        }
-        "motoswap_v2"
-        | "defiplaza_multi"
-        | "defiplaza_stable"
-        | "surge_native"
-        | "surge_v5"
-        | "dagrow"
-        | "dagrow_v5"
-        | "bunnyswap"
-        | "memebox"
-        | "ethervista_native"
-        | "ethervista_v5"
-        | "oasisswap_v2_router"
-        | "oasisswap_v2_v5"
-        | "fraxswap_twamm"
-        | "fraxswap_twamm_v5"
-        | "fraxswap_twamm_router" => (PoolKind::V2, Proto::V2, true, false, true),
-        "empire_v2"
-        | "empire_nominal"
-        | "v2_fork"
-        | "toonswap"
-        | "gemswap_v2"
-        | "v2_diamond_router"
-        | "v2_diamond_create"
-        | "v2_deltaswap_router"
-        | "v2_fork_router_create2"
-        | "v2_fork_dual_router01"
-        | "v2_fork_dual_create2"
-        | "safeswap_v2"
-        | "v2_fork_dual_create2_live_fee"
-        | "v2_whiteswap" => (PoolKind::V2, Proto::V2, true, true, true),
         // V2-форк без известного роутера (решение 280): в графе и сигналах как v2_fork (V2-математика, своя комиссия
         // dex.v2_fee_pct), но tradable=false — своего роутера нет; исполнение — шаг V2 контракта-исполнителя (обмен
         // прямо в паре, exec_kind::via_executor). fork=true — как у v3_fork: не в классический прямой путь и без UR.
         // Сверка расчёта — обмен через код исполнителя в симуляции (quote/v2_pair_quote.rs), а не getAmountsOut роутера.
-        "safeswap_proxy_v5"
-        | "v2_fork_executor"
-        | "v2_fork_executor_create2"
-        | "v2_fork_executor_create2_live_fee"
-        | "candyswap_v2" => (PoolKind::V2, Proto::V2, true, false, true),
+        "safeswap_proxy_v5" | "v2_fork_executor" | "v2_fork_executor_create2" | "v2_fork_executor_create2_live_fee" | "candyswap_v2" => {
+            (PoolKind::V2, Proto::V2, true, false, true)
+        }
         // V3-форк (решение 122 F): в графе и сигналах — чтение, события, проверка и математика как у V3 своего ABI
         // (Uniswap / PancakeSwap: фабрика getPool, TickLens, QuoterV2 — настройки этой DEX). tradable=false: своего
         // пути через Universal Router нет; исполнение — шаг V3 контракта-исполнителя (exec_kind::via_executor).
@@ -531,18 +480,14 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         "v3_fork" | "v3_fork_ramses" | "v3_fork_uniswap_lm" => {
             (PoolKind::V3, Proto::UniswapV3, true, false, true)
         }
-        "hello_v3" | "vvs_v3" => (PoolKind::V3, Proto::PancakeV3, true, false, true),
-        "vvs_v3_module" => (PoolKind::V3, Proto::PancakeV3, true, true, true),
-        "shibaswap_v2" | "registered_uni_v3" | "registered_v3" => {
-            (PoolKind::V3, Proto::UniswapV3, true, false, true)
-        }
-        "umbrae_dlmm" => (PoolKind::OraclePmm, Proto::V2, true, false, true),
-        "umbrae_dlmm_module" => (PoolKind::OraclePmm, Proto::V2, true, true, true),
-        "umbrae_damm" => (PoolKind::V2, Proto::V2, true, false, true),
-        "umbrae_damm_module" => (PoolKind::V2, Proto::V2, true, true, true),
-        "registered_v3_module" | "shibaswap_v2_module" => {
-            (PoolKind::V3, Proto::UniswapV3, true, true, true)
-        }
+        "hello_v3" | "vvs_v3" => (PoolKind::V3,Proto::PancakeV3,true,false,true),
+        "vvs_v3_module" => (PoolKind::V3,Proto::PancakeV3,true,true,true),
+        "shibaswap_v2" | "registered_uni_v3" | "registered_v3" => (PoolKind::V3,Proto::UniswapV3,true,false,true),
+        "umbrae_dlmm" => (PoolKind::OraclePmm,Proto::V2,true,false,true),
+        "umbrae_dlmm_module" => (PoolKind::OraclePmm,Proto::V2,true,true,true),
+        "umbrae_damm" => (PoolKind::V2,Proto::V2,true,false,true),
+        "umbrae_damm_module" => (PoolKind::V2,Proto::V2,true,true,true),
+        "registered_v3_module" | "shibaswap_v2_module" => (PoolKind::V3,Proto::UniswapV3,true,true,true),
         "base_native_v3" => (PoolKind::V3, Proto::PancakeV3, true, false, false),
         "base_native_v3_module" => (PoolKind::V3, Proto::PancakeV3, true, true, true),
         "v3_fork_pancake" => (PoolKind::V3, Proto::PancakeV3, true, false, true),
@@ -574,23 +519,14 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         "thena_fusion" | "algebra_v19_single" => (PoolKind::Cl, Proto::Algebra, true, false, false),
         // Algebra Integral (THENA V3, DexSwap; решение 188): как thena_fusion — в графе (математика swap_algebra),
         // исполнение — шаг ALGEBRA контракта-исполнителя (тот же swap + algebraSwapCallback, exec_kind.rs).
-        "algebra_integral_cypher" | "algebra_integral_theorem" => (
-            PoolKind::OraclePmm,
-            Proto::AlgebraIntegral,
-            true,
-            false,
-            false,
-        ),
+        "algebra_integral_cypher" | "algebra_integral_theorem" => (PoolKind::OraclePmm, Proto::AlgebraIntegral, true, false, false),
         "algebra_integral"
         | "algebra_integral_treble"
         | "algebra_integral_treble_spot"
         | "algebra_integral_base_plugin_v1"
         | "algebra_integral_hydrex"
         | "algebra_integral_quickswap"
-        | "algebra_integral_nami"
-        | "algebra_integral_supernova" => {
-            (PoolKind::Cl, Proto::AlgebraIntegral, true, false, false)
-        }
+        | "algebra_integral_nami" | "algebra_integral_supernova" => (PoolKind::Cl, Proto::AlgebraIntegral, true, false, false),
         // Решение 444: Algebra V1.9 с направленными комиссиями (Camelot V3) — как thena_fusion: в графе (математика
         // swap_algebra, комиссия стороны), исполнение — шаг ALGEBRA исполнителя (exec_kind.rs).
         "algebra_dir_fee" => (PoolKind::Cl, Proto::AlgebraDirFee, true, false, false),
@@ -598,19 +534,14 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         // stable math/swap_solidly), НО tradable=false — исполнения пока нет (роутер Solidly — следующая фаза).
         // graphable=true, tradable=false, fork=false (ни UR своей фабрики, ни свой роутер-форк пока не подключены): как
         // DODO 86b / THENA Algebra — в графе и для сигналов, но guard executable (exec/chain.rs) в авто-сделку не пускает.
-        "solidly_v2" | "solidly_v2_clone" => {
-            (PoolKind::Solidly, Proto::Solidly, true, false, false)
-        }
+        "solidly_v2" | "solidly_v2_clone" => (PoolKind::Solidly, Proto::Solidly, true, false, false),
         // Solidly V1 — THENA V1 (решение 122 F): тот же пул, своя фабрика и своя стабильная математика (Proto::SolidlyV1).
         // В графе и сигналах; исполнение — шаг SOLIDLY контракта-исполнителя (exec_kind::via_executor).
         // Решение 483: Ramses Legacy V2 — тот же вид (вариант RamsesLegacy: getAmountOut − 1, Sync uint112, PairCreated без
         // stable; pools/ramses.rs).
-        "solidly_v1"
-        | "solidly_v1_generator"
-        | "solidly_v1_pair_override"
-        | "solidly_v2_proxy"
-        | "solidly_v1_ramses"
-        | "leetswap_v2" => (PoolKind::Solidly, Proto::SolidlyV1, true, false, false),
+        "solidly_v1" | "solidly_v1_generator" | "solidly_v1_pair_override" | "solidly_v2_proxy" | "solidly_v1_ramses" | "leetswap_v2" => {
+            (PoolKind::Solidly, Proto::SolidlyV1, true, false, false)
+        }
         // StableSwap (Ellipsis; решение 122 F): в графе и сигналах; исполнение — шаг CURVE контракта-исполнителя.
         "curve_stableswap" => (PoolKind::StableSwap, Proto::CurveStable, true, false, false),
         // Решение 472: Curve StableSwap 2021 (2pool Arbitrum, plain-пулы старой фабрики) — тот же протокол, вариант
@@ -622,17 +553,13 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         // CURVE_ETH исполнителя v5.
         "curve_stableswap_oracle" => (PoolKind::StableSwap, Proto::CurveStable, true, false, false),
         // Curve StableSwap-NG (решение 275): в графе и сигналах; исполнение — шаг CURVE контракта-исполнителя.
-        "curve_stableswap_ng" | "spectra_stableswap_ng" => {
-            (PoolKind::StableSwap, Proto::CurveNg, true, false, false)
-        }
+        "curve_stableswap_ng" | "spectra_stableswap_ng" => (PoolKind::StableSwap, Proto::CurveNg, true, false, false),
         // Nomiswap Stable (решение 284): в графе и сигналах; исполнение — шаг NOMI_STABLE контракта-исполнителя (только v2).
         "nomiswap_stable" => (PoolKind::StableSwap, Proto::NomiStable, true, false, false),
         // Metric OMM (решение 285): в графе и сигналах по лесенке ответов пула; исполнение — шаг METRIC (только v2).
         "metric_omm" => (PoolKind::OraclePmm, Proto::MetricOmm, true, false, false),
         // iZiSwap и Biswap V3 (решение 286): в графе и сигналах по лесенке ответов пула; исполнение — шаг IZI (только v2).
-        "iziswap" | "izi_static_modules" => {
-            (PoolKind::OraclePmm, Proto::IziSwap, true, false, false)
-        }
+        "iziswap" | "izi_static_modules" => (PoolKind::OraclePmm, Proto::IziSwap, true, false, false),
         "biswap_v3" => (PoolKind::OraclePmm, Proto::BiswapV3, true, false, false),
         // KyberSwap Classic DMM (решение 287): в графе и сигналах (своя формула); исполнение — шаг KYBER_DMM (только v2).
         "kyber_dmm" => (PoolKind::AmpV2, Proto::KyberDmm, true, false, false),
@@ -641,13 +568,9 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
             (PoolKind::Fictive, Proto::Smardex, true, false, false)
         }
         // Balancer V2 (решение 289): в графе и сигналах (формулы пулов); исполнение — шаг BALANCER (только v2).
-        "balancer_v2" | "balancer_v2_wallet" => {
-            (PoolKind::VaultPool, Proto::BalancerV2, true, false, false)
-        }
+        "balancer_v2" | "balancer_v2_wallet" => (PoolKind::VaultPool, Proto::BalancerV2, true, false, false),
         // Balancer V3 (решение 441): в графе и сигналах (расчёт хранилища V3); исполнение — шаг BALANCER_V3 (с v4).
-        "balancer_v3" | "puzzle_ranges" => {
-            (PoolKind::VaultPool, Proto::BalancerV3, true, false, false)
-        }
+        "balancer_v3" | "puzzle_ranges" => (PoolKind::VaultPool, Proto::BalancerV3, true, false, false),
         // Liquidity Book V2.1 (решение 290): в графе и сигналах (порт getSwapOut); исполнение — шаг LB (только v2).
         "e3_lb" | "lb_v21" | "lb_v21_clone" => (PoolKind::LbBin, Proto::LbV21, true, false, false),
         // Curve Twocrypto-NG / Tricrypto-NG (решение 442): в графе и сигналах (порт get_y и комиссии пула); исполнение —
@@ -656,9 +579,7 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         "curve_tricrypto_ng" => (PoolKind::Crypto, Proto::CurveTricrypto, true, false, false),
         // Curve crypto v1 (решение 453): фабрика crypto v1 и tricrypto 2021 — в графе и сигналах; исполнение — шаг
         // STABLE_U256 исполнителя (exchange(uint256, uint256, dx, 0) у обоих есть).
-        "curve_crypto_v1" | "spectra_crypto_v1" => {
-            (PoolKind::Crypto, Proto::CurveCryptoV1, true, false, false)
-        }
+        "curve_crypto_v1" | "spectra_crypto_v1" => (PoolKind::Crypto, Proto::CurveCryptoV1, true, false, false),
         "curve_tricrypto_v1" => (
             PoolKind::Crypto,
             Proto::CurveTricryptoV1,
@@ -746,9 +667,7 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         "solidly_v3_module" => (PoolKind::V3, Proto::Slipstream, true, true, true),
         // Maverick V2 (решение 122 F): в графе и сигналах (порт расчёта команды Maverick); исполнение — шаг MAVERICK
         // контракта-исполнителя (exec_kind::via_executor), своего пути через Universal Router нет.
-        "maverick_v2" | "maverick_v2_router" => {
-            (PoolKind::TickBin, Proto::Maverick, true, false, false)
-        }
+        "maverick_v2" | "maverick_v2_router" => (PoolKind::TickBin, Proto::Maverick, true, false, false),
         // PancakeSwap Infinity Stable (решение «122 (Infinity Stable)»): в графе и исполним Universal Router своей DEX
         // (tradable, не форк) — пул живёт в синглтоне CLPoolManager; решение 395 — ещё шаг INF_CL исполнителя v3.
         "pancake_infinity_stable" => (
@@ -771,15 +690,14 @@ pub fn make(id: &str, kind: &str) -> Option<&'static Family> {
 
 fn configured(ctx: &Ctx, id: &str, kind: &str) -> Option<&'static Family> {
     // Keep the original ShibaSwap router and catalogue available before the optional module is installed.
-    if kind == "shibaswap_v2_module" && !ctx.dex_addr("dex.router", id).is_ok_and(|a| !a.is_zero())
-    {
-        return make(id, "shibaswap_v2");
+    if kind == "shibaswap_v2_module" && !ctx.dex_addr("dex.router",id).is_ok_and(|a| !a.is_zero()) {
+        return make(id,"shibaswap_v2");
     }
     // Пары solidly_v1 сети, где в справочнике есть классические реестры Solidly (kind_chain.rs; аудит f9c83908, п. 8).
     if kind == "solidly_v1" && super::kind_chain::listed(ctx, &["solidly_v1"]) {
         return with_variant(id, kind, Variant::SolidlyClassic);
     }
-    make(id, kind)
+    make(id,kind)
 }
 
 fn with_variant(id: &str, kind: &str, variant: Variant) -> Option<&'static Family> {
@@ -834,7 +752,7 @@ pub fn all_or_why(ctx: &Ctx) -> Result<Vec<&'static Family>, String> {
         .into_iter()
         .filter(|(name, _, _)| name == "dex.kind")
         .filter_map(|(_, scope, v)| match scope {
-            Scope::Dex(id) if own_dex(&id, suffix.as_deref()) => configured(ctx, &id, v.as_str()?),
+            Scope::Dex(id) if own_dex(&id, suffix.as_deref()) => configured(ctx,&id, v.as_str()?),
             _ => None,
         })
         .collect();
@@ -849,8 +767,7 @@ pub fn classify(ctx: &Ctx, id: &str) -> Result<&'static Family, String> {
     let kind = ctx
         .dex_text("dex.kind", id)
         .map_err(|_| no("нет в таблице сопоставления (dex.kind)".into()))?;
-    let f = configured(ctx, id, &kind)
-        .ok_or_else(|| no(format!("вид «{kind}» — не поддерживается")))?;
+    let f = configured(ctx,id, &kind).ok_or_else(|| no(format!("вид «{kind}» — не поддерживается")))?;
     // graphable=false — вид только в справочнике (например V3-форк): не отслеживается и не в графе. tradable отдельно
     // (решение 82): V2-форк graphable, но не исполняется — это не повод не подключать его к графу/сигналам; допуск к
     // сделке проверяет quote/graph_route::executable (маршрут через форк → сигнал, авто-сделкой не исполняется).
@@ -871,8 +788,7 @@ pub fn classify(ctx: &Ctx, id: &str) -> Result<&'static Family, String> {
         ));
     }
     if (f.direct_module() && f.fork)
-        || (f.variant == Variant::FraxTwamm && f.executor_kind.is_some())
-        || f.variant.defiplaza()
+        || (f.variant == Variant::FraxTwamm && f.executor_kind.is_some()) || f.variant.defiplaza()
     {
         super::direct_module::configured(ctx, id).map_err(|e| no(e.message))?;
     }
@@ -900,28 +816,11 @@ pub fn classify(ctx: &Ctx, id: &str) -> Result<&'static Family, String> {
 pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
     let mut list = Vec::new();
     if f.variant == super::family_variant::Variant::AlgebraSingleV19 {
-        list.extend([
-            "dex.factory_runtime_hash",
-            "dex.pool_code_hashes",
-            "dex.plugin_runtime_hashes",
-            "dex.fusion_next_block_s",
-        ]);
+        list.extend(["dex.factory_runtime_hash","dex.pool_code_hashes","dex.plugin_runtime_hashes","dex.fusion_next_block_s"]);
     }
     if f.variant == super::family_variant::Variant::ElasticV5 {
-        if f.tradable {
-            list.extend([
-                "dex.elastic_native_router",
-                "dex.router",
-                "dex.module_runtime_hashes",
-                "dex.pmm_module_bindings",
-            ]);
-        }
-        list.extend([
-            "dex.factory_runtime_hash",
-            "dex.router_runtime_hash",
-            "dex.quoter_runtime_hash",
-            "dex.tick_reader_runtime_hash",
-        ]);
+        if f.tradable {list.extend(["dex.elastic_native_router","dex.router","dex.module_runtime_hashes","dex.pmm_module_bindings"]);}
+        list.extend(["dex.factory_runtime_hash", "dex.router_runtime_hash", "dex.quoter_runtime_hash", "dex.tick_reader_runtime_hash"]);
     }
     // Universal Router и Permit2 — только у НЕ-форка (поддержанного DEX): форк исполняется своим роутером (dex.router)
     // с прямым ERC-20 approve, UR/Permit2 ему не нужны (решения 59, 82).
@@ -934,35 +833,17 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
     }
     match f.proto {
         Proto::V2 if f.variant == Variant::OmniV2 => {
-            list.extend([
-                "dex.factory",
-                "dex.pool_code_hashes",
-                "dex.v2_fee_source",
-                "dex.v2_fee_pct",
-                "dex.router_runtime_hash",
-                "dex.permit2_runtime_hash",
-            ]);
+            list.extend(["dex.factory","dex.pool_code_hashes","dex.v2_fee_source","dex.v2_fee_pct",
+                         "dex.router_runtime_hash","dex.permit2_runtime_hash"]);
         }
         Proto::V2 if f.variant == Variant::EtherVista => {
-            list.extend([
-                "dex.factory",
-                "dex.factory_runtime_hash",
-                "dex.quoter",
-                "dex.router_runtime_hash",
-                super::verify_algebra_dir::SETTING,
-            ]);
+            list.extend(["dex.factory","dex.factory_runtime_hash","dex.quoter","dex.router_runtime_hash",super::verify_algebra_dir::SETTING]);
         }
         Proto::V2 if f.variant == Variant::Oasis => {
-            list.extend([
-                "dex.factory",
-                "dex.factory_runtime_hash",
-                "dex.oasis_mev_slot",
-                super::verify_algebra_dir::SETTING,
-            ]);
-            if f.executor_kind.is_none() {
-                list.extend(["dex.quoter", "dex.router_runtime_hash"]);
-            }
+            list.extend(["dex.factory","dex.factory_runtime_hash","dex.oasis_mev_slot",super::verify_algebra_dir::SETTING]);
+            if f.executor_kind.is_none(){ list.extend(["dex.quoter","dex.router_runtime_hash"]); }
             // У dual-профиля два независимо проверяемых способа. load принимает хотя бы один.
+
         }
         Proto::V2 if f.variant == Variant::DeltaSwap => {
             list.extend([
@@ -982,325 +863,90 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
             }
         }
         Proto::V2 if f.variant.euler() => {
-            list.extend([
-                "dex.factory",
-                "dex.factory_runtime_hash",
-                "dex.quoter",
-                "dex.quoter_runtime_hash",
-                "dex.pmm_ladder_usd",
-            ]);
-            if f.variant.euler_v2() {
-                list.push("dex.euler_registry");
-            }
-            if f.executor_kind == Some(ExecKind::Balancer) {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
+            list.extend(["dex.factory","dex.factory_runtime_hash","dex.quoter","dex.quoter_runtime_hash","dex.pmm_ladder_usd"]);
+            if f.variant.euler_v2() {list.push("dex.euler_registry");}
+            if f.executor_kind==Some(ExecKind::Balancer) {list.extend(["dex.router","dex.module_runtime_hashes"]);}
         }
-        Proto::V2 if f.variant == Variant::Stabull => {
-            list.extend([
-                "dex.factory",
-                "dex.factory_runtime_hash",
-                "dex.pmm_ladder_usd",
-            ]);
-            if f.tradable {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
-        }
-        Proto::V2 if f.variant == Variant::MaverickOne => {
-            list.extend([
-                "dex.factory",
-                "dex.quoter",
-                "dex.factory_runtime_hash",
-                "dex.quoter_runtime_hash",
-                "dex.pmm_ladder_usd",
-            ]);
-            if f.tradable {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
-        }
+        Proto::V2 if f.variant==Variant::Stabull => {list.extend(["dex.factory","dex.factory_runtime_hash","dex.pmm_ladder_usd"]);if f.tradable{list.extend(["dex.router","dex.module_runtime_hashes"]);}}
+        Proto::V2 if f.variant==Variant::MaverickOne => {list.extend(["dex.factory","dex.quoter","dex.factory_runtime_hash","dex.quoter_runtime_hash","dex.pmm_ladder_usd"]);if f.tradable{list.extend(["dex.router","dex.module_runtime_hashes"]);}}
         Proto::V2 if f.variant.umbrae() => {
-            list.extend([
-                "dex.factory",
-                "dex.factory_runtime_hash",
-                "dex.pair_runtime_hash",
-                "dex.umbrae_roles",
-            ]);
-            if f.variant == Variant::UmbraeDlmm {
-                list.extend(["dex.quoter", "dex.pmm_ladder_usd"]);
-            } else {
-                list.extend(["dex.proxy_implementations", "dex.proxy_runtime_hashes"]);
-            }
-            if f.tradable {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
+            list.extend(["dex.factory","dex.factory_runtime_hash","dex.pair_runtime_hash","dex.umbrae_roles"]);
+            if f.variant==Variant::UmbraeDlmm {list.extend(["dex.quoter","dex.pmm_ladder_usd"]);}
+            else {list.extend(["dex.proxy_implementations","dex.proxy_runtime_hashes"]);}
+            if f.tradable {list.extend(["dex.router","dex.module_runtime_hashes"]);}
         }
         Proto::V2 if f.variant == Variant::Bundles => {
-            list.extend([
-                "dex.factory",
-                "dex.quoter",
-                "dex.factory_runtime_hash",
-                "dex.router_runtime_hash",
-                "dex.pool_code_hashes",
-                "dex.bundles_pair_runtime_hashes",
-            ]);
-            let direct = ctx
-                .dex_list("dex.router_exact_tokens", f.id)
-                .is_ok_and(|rows| rows.len() >= 2);
-            if !direct && f.executor_kind.is_some() {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
+            list.extend(["dex.factory","dex.quoter","dex.factory_runtime_hash","dex.router_runtime_hash","dex.pool_code_hashes","dex.bundles_pair_runtime_hashes"]);
+            let direct=ctx.dex_list("dex.router_exact_tokens",f.id).is_ok_and(|rows|rows.len()>=2);
+            if !direct && f.executor_kind.is_some(){list.extend(["dex.router","dex.module_runtime_hashes"]);}
         }
-        Proto::V2 if f.variant == Variant::Antfarm => list.extend([
-            "dex.factory",
-            "dex.quoter",
-            "dex.factory_runtime_hash",
-            "dex.router_runtime_hash",
-            "dex.antfarm_fee_token",
-            "dex.pool_code_hashes",
-            "dex.antfarm_pair_runtime_hashes",
+        Proto::V2 if f.variant == Variant::Antfarm => list.extend(["dex.factory","dex.quoter","dex.factory_runtime_hash","dex.router_runtime_hash","dex.antfarm_fee_token","dex.pool_code_hashes","dex.antfarm_pair_runtime_hashes"]),
+        Proto::V2 if f.variant==Variant::Surge=>{
+            list.extend(["dex.factory","dex.factory_runtime_hash"]);
+            if f.executor_kind.is_some(){list.extend(["dex.router","dex.module_runtime_hashes"]);}
+        }
+        Proto::V2 if f.variant==Variant::DegenSwap => list.extend([
+            "dex.factory","dex.factory_runtime_hash","dex.quoter","dex.quoter_runtime_hash","dex.pool_code_hashes",
+            "dex.pair_runtime_hash","dex.pmm_ladder_usd",
         ]),
-        Proto::V2 if f.variant == Variant::Surge => {
-            list.extend(["dex.factory", "dex.factory_runtime_hash"]);
-            if f.executor_kind.is_some() {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
-        }
-        Proto::V2 if f.variant == Variant::DegenSwap => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.quoter",
-            "dex.quoter_runtime_hash",
-            "dex.pool_code_hashes",
-            "dex.pair_runtime_hash",
-            "dex.pmm_ladder_usd",
+        Proto::V2 if f.variant==Variant::SafeSwapTrade => list.extend([
+            "dex.factory", "dex.factory_runtime_hash", "dex.quoter", "dex.quoter_runtime_hash",
+            "dex.safeswap_spender", "dex.router_runtime_hash", "dex.pool_code_hashes", "dex.pair_runtime_hash",
+            "dex.proxy_implementations", "dex.proxy_runtime_hashes", "dex.router", "dex.module_runtime_hashes", "dex.pmm_ladder_usd",
         ]),
-        Proto::V2 if f.variant == Variant::SafeSwapTrade => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.quoter",
-            "dex.quoter_runtime_hash",
-            "dex.safeswap_spender",
-            "dex.router_runtime_hash",
-            "dex.pool_code_hashes",
-            "dex.pair_runtime_hash",
-            "dex.proxy_implementations",
-            "dex.proxy_runtime_hashes",
-            "dex.router",
-            "dex.module_runtime_hashes",
-            "dex.pmm_ladder_usd",
-        ]),
-        Proto::V2 if f.variant.prop_venue() => {
-            list.extend([
-                "dex.factory",
-                "dex.quoter",
-                "dex.propamm_roles",
-                "dex.propamm_pairs",
-                "dex.pmm_ladder_usd",
-            ]);
-        }
-        Proto::V2 if f.variant == Variant::IntegralSize => {
-            list.extend([
-                "dex.factory",
-                "dex.quoter",
-                "dex.factory_runtime_hash",
-                "dex.quoter_runtime_hash",
-                "dex.proxy_implementations",
-                "dex.proxy_runtime_hashes",
-                "dex.integral_delay",
-                "dex.pmm_ladder_usd",
-            ]);
-        }
-        Proto::V2 if f.variant == Variant::Pendle => {
-            list.extend(["dex.pendle_roles", "dex.pendle_markets", "dex.quoter"]);
-            if f.tradable {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
-        }
-        Proto::V2 if f.variant.defiplaza() => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.router",
-            "dex.module_runtime_hashes",
-        ]),
-        Proto::V2 if f.variant == Variant::Dagrow => {
-            list.extend([
-                "dex.factory",
-                "dex.factory_runtime_hash",
-                "dex.quoter",
-                "dex.quoter_runtime_hash",
-                "dex.proxy_implementations",
-                "dex.proxy_runtime_hashes",
-            ]);
-            if f.executor_kind.is_some() {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
+        Proto::V2 if f.variant.prop_venue()=>{list.extend(["dex.factory","dex.quoter","dex.propamm_roles","dex.propamm_pairs","dex.pmm_ladder_usd"]);}
+        Proto::V2 if f.variant==Variant::IntegralSize=>{list.extend(["dex.factory","dex.quoter","dex.factory_runtime_hash","dex.quoter_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes","dex.integral_delay","dex.pmm_ladder_usd"]);}
+        Proto::V2 if f.variant==Variant::Pendle=>{list.extend(["dex.pendle_roles","dex.pendle_markets","dex.quoter"]);if f.tradable{list.extend(["dex.router","dex.module_runtime_hashes"]);}}
+        Proto::V2 if f.variant.defiplaza()=>list.extend(["dex.factory","dex.factory_runtime_hash","dex.router","dex.module_runtime_hashes"]),
+        Proto::V2 if f.variant==Variant::Dagrow=>{
+            list.extend(["dex.factory","dex.factory_runtime_hash","dex.quoter","dex.quoter_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes"]);
+            if f.executor_kind.is_some(){list.extend(["dex.router","dex.module_runtime_hashes"]);}
         }
         Proto::V2 if f.variant == Variant::Temple => {
-            list.extend([
-                "dex.quoter",
-                "dex.router_runtime_hash",
-                "dex.pair_runtime_hash",
-            ]);
-            if f.executor_kind.is_some() {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
+            list.extend(["dex.quoter","dex.router_runtime_hash","dex.pair_runtime_hash"]);
+            if f.executor_kind.is_some(){list.extend(["dex.router","dex.module_runtime_hashes"]);}
         }
-        Proto::V2 if f.variant.motoswap() => list.extend([
-            "dex.factory",
-            "dex.quoter",
-            "dex.motoswap_roles",
-            "dex.pool_code_hashes",
-            "dex.pair_runtime_hash",
-        ]),
-        Proto::V2 if f.variant.ammalgam() => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.pair_runtime_hash",
-            "dex.quoter",
-            "dex.quoter_runtime_hash",
-            "dex.proxy_implementations",
-            "dex.proxy_runtime_hashes",
-        ]),
-        Proto::V2 if f.variant.aqua() => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.quoter",
-            "dex.quoter_runtime_hash",
-        ]),
-        Proto::V2 if f.variant.mooniswap() => {
-            list.extend(["dex.factory", "dex.factory_runtime_hash"])
-        }
-        Proto::V2 if f.variant == Variant::Brokerbot => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.quoter",
-            "dex.broker_markets",
-        ]),
-        Proto::V2 if f.variant.fluid_lite() => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.quoter",
-            "dex.quoter_runtime_hash",
-            "dex.pmm_ladder_usd",
-        ]),
-        Proto::V2 if f.variant.ambient() => list.extend([
-            "dex.factory",
-            "dex.quoter",
-            "dex.ambient_query",
-            "dex.ambient_roles",
-            "dex.pmm_ladder_usd",
-        ]),
-        Proto::V2 if f.variant.llamma() => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.llamma_runtime_classes",
-        ]),
-        Proto::V2 if f.variant == Variant::YieldBasis => {
-            list.extend(["dex.factory", "dex.factory_runtime_hash"])
-        }
-        Proto::V2 if f.variant == Variant::BalancerV1 => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.pair_runtime_hash",
-        ]),
-        Proto::V2 if f.variant == Variant::BancorLegacy => list.extend([
-            "dex.factory",
-            "dex.quoter",
-            "dex.factory_runtime_hash",
-            "dex.quoter_runtime_hash",
-            "dex.bancor_native_token",
-            "dex.pmm_ladder_usd",
-        ]),
-        Proto::V2 if f.variant == Variant::BancorV3 => list.extend([
-            "dex.factory",
-            "dex.quoter",
-            "dex.vault",
-            "dex.bancor_native_token",
-            "dex.bancor_roles",
-            "dex.bancor_collections",
-        ]),
-        Proto::V2 if f.variant == Variant::UniswapV1 => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.v1_template",
-            "dex.v1_template_runtime_hash",
-            "dex.pair_runtime_hash",
-        ]),
-        Proto::V2 if f.variant == Variant::RubiconClassic => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.proxy_implementations",
-            "dex.proxy_runtime_hashes",
-        ]),
-        Proto::V2 if matches!(f.variant, Variant::MintClub | Variant::Carbon) => {
-            list.extend([
-                "dex.factory",
-                "dex.factory_runtime_hash",
-                "dex.proxy_implementations",
-                "dex.proxy_runtime_hashes",
-            ]);
+        Proto::V2 if f.variant.motoswap() => list.extend(["dex.factory","dex.quoter","dex.motoswap_roles","dex.pool_code_hashes","dex.pair_runtime_hash"]),
+        Proto::V2 if f.variant.ammalgam() => list.extend(["dex.factory","dex.factory_runtime_hash","dex.pair_runtime_hash","dex.quoter","dex.quoter_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes"]),
+        Proto::V2 if f.variant.aqua() => list.extend(["dex.factory","dex.factory_runtime_hash","dex.quoter","dex.quoter_runtime_hash"]),
+        Proto::V2 if f.variant.mooniswap() => list.extend(["dex.factory","dex.factory_runtime_hash"]),
+        Proto::V2 if f.variant==Variant::Brokerbot => list.extend(["dex.factory","dex.factory_runtime_hash","dex.quoter","dex.broker_markets"]),
+        Proto::V2 if f.variant.fluid_lite()=>list.extend(["dex.factory","dex.factory_runtime_hash","dex.quoter","dex.quoter_runtime_hash","dex.pmm_ladder_usd"]),
+        Proto::V2 if f.variant.ambient()=>list.extend(["dex.factory","dex.quoter","dex.ambient_query","dex.ambient_roles","dex.pmm_ladder_usd"]),
+        Proto::V2 if f.variant.llamma() => list.extend(["dex.factory","dex.factory_runtime_hash","dex.llamma_runtime_classes"]),
+        Proto::V2 if f.variant==Variant::YieldBasis => list.extend(["dex.factory","dex.factory_runtime_hash"]),
+        Proto::V2 if f.variant==Variant::BalancerV1 => list.extend(["dex.factory","dex.factory_runtime_hash","dex.pair_runtime_hash"]),
+        Proto::V2 if f.variant==Variant::BancorLegacy => list.extend(["dex.factory","dex.quoter","dex.factory_runtime_hash","dex.quoter_runtime_hash","dex.bancor_native_token","dex.pmm_ladder_usd"]),
+        Proto::V2 if f.variant==Variant::BancorV3 => list.extend(["dex.factory","dex.quoter","dex.vault","dex.bancor_native_token","dex.bancor_roles","dex.bancor_collections"]),
+        Proto::V2 if f.variant==Variant::UniswapV1 => list.extend(["dex.factory","dex.factory_runtime_hash","dex.v1_template","dex.v1_template_runtime_hash","dex.pair_runtime_hash"]),
+        Proto::V2 if f.variant==Variant::RubiconClassic => list.extend(["dex.factory","dex.factory_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes"]),
+        Proto::V2 if matches!(f.variant,Variant::MintClub | Variant::Carbon) => {
+            list.extend(["dex.factory","dex.factory_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes"]);
         }
         Proto::V2 if f.variant == Variant::Virtuals => {
-            list.extend([
-                "dex.factory",
-                "dex.factory_runtime_hash",
-                "dex.proxy_implementations",
-                "dex.proxy_runtime_hashes",
-                "dex.quoter",
-                "dex.bonding_roles",
-            ]);
-            if f.tradable {
-                list.extend([
-                    "dex.router",
-                    "dex.module_runtime_hashes",
-                    "dex.pmm_module_bindings",
-                ]);
-            }
+            list.extend(["dex.factory","dex.factory_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes","dex.quoter","dex.bonding_roles"]);
+            if f.tradable { list.extend(["dex.router","dex.module_runtime_hashes","dex.pmm_module_bindings"]); }
         }
         Proto::V2 if f.variant == Variant::Gemswap => {
-            list.extend([
-                "dex.factory",
-                "dex.factory_runtime_hash",
-                "dex.proxy_implementations",
-                "dex.proxy_runtime_hashes",
-            ]);
+            list.extend(["dex.factory","dex.factory_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes"]);
         }
         Proto::V2 if f.variant == Variant::BunnySwap => {
-            list.extend([
-                "dex.bunny_pair",
-                "dex.bunny_token",
-                "dex.bunny_token_runtime_hash",
-                "dex.quoter",
-                "dex.quoter_runtime_hash",
-                "dex.pair_runtime_hash",
-            ]);
-            if f.tradable {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
+            list.extend(["dex.bunny_pair","dex.bunny_token","dex.bunny_token_runtime_hash","dex.quoter","dex.quoter_runtime_hash","dex.pair_runtime_hash"]);
+            if f.tradable { list.extend(["dex.router","dex.module_runtime_hashes"]); }
         }
         Proto::V2 if f.variant == Variant::Memebox => {
-            list.extend([
-                "dex.factory",
-                "dex.factory_runtime_hash",
-                "dex.pool_code_hashes",
-                "dex.v2_fee_source",
-                "dex.v2_fee_method",
-                "dex.v2_fee_denominator",
-            ]);
-            if f.tradable {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
+            list.extend(["dex.factory", "dex.factory_runtime_hash", "dex.pool_code_hashes",
+                "dex.v2_fee_source", "dex.v2_fee_method", "dex.v2_fee_denominator"]);
+            if f.tradable { list.extend(["dex.router","dex.module_runtime_hashes"]); }
         }
         Proto::V2 => {
             list.push("dex.factory");
             if matches!(
                 f.variant,
                 Variant::V2Create2
-                    | Variant::EmpireRaw
-                    | Variant::EmpireModule
-                    | Variant::EmpireNominal
+                    | Variant::EmpireRaw | Variant::EmpireModule | Variant::EmpireNominal
                     | Variant::CandySwap
-                    | Variant::V2Create2LiveFee
+            | Variant::V2Create2LiveFee
                     | Variant::DiamondV2
                     | Variant::V2RouterCreate2
                     | Variant::V2DualCreate2
@@ -1313,47 +959,18 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
             ) {
                 list.push(super::verify_algebra_dir::SETTING);
             }
-            if f.variant == Variant::SafeSwapProxy {
-                list.extend([
-                    "dex.v2_fee_rule_hash",
-                    "dex.pair_runtime_hash",
-                    "dex.factory_runtime_hash",
-                    "dex.proxy_implementations",
-                    "dex.proxy_runtime_hashes",
-                ]);
-            }
+            if f.variant == Variant::SafeSwapProxy { list.extend(["dex.v2_fee_rule_hash","dex.pair_runtime_hash","dex.factory_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes"]); }
             if f.variant == Variant::WhiteSwap {
                 list.extend(["dex.proxy_implementations", "dex.proxy_runtime_hashes"]);
             }
-            if matches!(
-                f.variant,
-                Variant::V2ExactRouter | Variant::SafeSwapV2 | Variant::V2DualCreate2LiveFee
-            ) {
-                list.extend(["dex.pair_runtime_hash", "dex.factory_runtime_hash"]);
-            }
-            if f.variant.empire() {
-                list.push("dex.factory_runtime_hash");
-            }
-            if f.variant.empire_module() {
-                list.extend(["dex.quoter", "dex.module_runtime_hashes"]);
-            } else if f.variant.empire() {
-                list.push("dex.router_runtime_hash");
-            }
-            if f.variant == Variant::ToonSwap {
-                list.extend(["dex.factory_runtime_hash", "dex.pair_runtime_hash"]);
-            }
-            if f.variant == Variant::CandySwap && f.tradable {
-                list.push("dex.module_runtime_hashes");
-            }
-            if f.variant == Variant::KewlV2 {
-                list.push("dex.pair_runtime_hash");
-            }
+            if matches!(f.variant,Variant::V2ExactRouter|Variant::SafeSwapV2|Variant::V2DualCreate2LiveFee) { list.extend(["dex.pair_runtime_hash","dex.factory_runtime_hash"]); }
+            if f.variant.empire() { list.push("dex.factory_runtime_hash"); }
+            if f.variant.empire_module() {list.extend(["dex.quoter","dex.module_runtime_hashes"]);} else if f.variant.empire() {list.push("dex.router_runtime_hash");}
+            if f.variant == Variant::ToonSwap { list.extend(["dex.factory_runtime_hash","dex.pair_runtime_hash"]); }
+            if f.variant == Variant::CandySwap && f.tradable {list.push("dex.module_runtime_hashes");}
+            if f.variant == Variant::KewlV2 { list.push("dex.pair_runtime_hash"); }
             if f.variant.diamond_router() {
-                list.extend([
-                    "dex.factory_runtime_hash",
-                    "dex.proxy_implementations",
-                    "dex.proxy_runtime_hashes",
-                ]);
+                list.extend(["dex.factory_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes"]);
             }
             if f.variant.live_v2_fee() {
                 list.push("dex.v2_fee_rule_hash");
@@ -1361,19 +978,7 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
             // Роутер — только у вида со своим путём исполнения (PancakeSwap/Uniswap V2, v2_fork: сверка getAmountsOut и
             // обмен роутером форка). v2_fork_executor (решение 280, tradable=false) роутера не имеет: сверка и обмен —
             // через контракт-исполнитель (quote/v2_pair_quote.rs).
-            if f.tradable
-                && !matches!(
-                    f.variant,
-                    Variant::WhiteSwap
-                        | Variant::DiamondV2
-                        | Variant::KewlV2
-                        | Variant::V2ExactRouter
-                        | Variant::V2DualCreate2
-                        | Variant::SafeSwapV2
-                        | Variant::ToonSwap
-                        | Variant::V2DualCreate2LiveFee
-                )
-            {
+            if f.tradable && !matches!(f.variant, Variant::WhiteSwap | Variant::DiamondV2 | Variant::KewlV2 | Variant::V2ExactRouter | Variant::V2DualCreate2 | Variant::SafeSwapV2 | Variant::ToonSwap | Variant::V2DualCreate2LiveFee) {
                 list.push("dex.router");
             }
             match ctx.dex_text("dex.v2_fee_source", f.id).as_deref() {
@@ -1390,21 +995,9 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
             list.extend(["dex.factory", "dex.quoter", "dex.v3_swap_callback"])
         }
         Proto::UniswapV3 | Proto::PancakeV3 if f.variant.registered_v3() => {
-            list.extend([
-                "dex.factory",
-                "dex.factory_runtime_hash",
-                "dex.pool_code_hashes",
-                "dex.tick_lens",
-                "dex.quoter",
-                "dex.quoter_runtime_hash",
-                "dex.v3_quoter_method",
-            ]);
-            if matches!(f.variant, Variant::HelloV3 | Variant::RegisteredUniV3) {
-                list.push("dex.v3_swap_callback");
-            }
-            if f.tradable {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
+            list.extend(["dex.factory","dex.factory_runtime_hash","dex.pool_code_hashes","dex.tick_lens","dex.quoter","dex.quoter_runtime_hash","dex.v3_quoter_method"]);
+            if matches!(f.variant, Variant::HelloV3 | Variant::RegisteredUniV3) { list.push("dex.v3_swap_callback"); }
+            if f.tradable {list.extend(["dex.router","dex.module_runtime_hashes"]);}
         }
         Proto::PancakeV3 if f.variant == Variant::BaseNativeV3 => {
             list.extend([
@@ -1422,46 +1015,19 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         }
         Proto::InfinityCl | Proto::InfinityBin => {
             list.extend(["dex.pool_manager", "dex.vault", "dex.quoter"]);
-            if f.variant.flux_native() {
-                list.extend([
-                    "dex.universal_router",
-                    "dex.permit2",
-                    "dex.router_runtime_hash",
-                    "dex.permit2_runtime_hash",
-                    "dex.infinity_runtime_hashes",
-                ]);
-            }
+            if f.variant.flux_native() { list.extend(["dex.universal_router","dex.permit2","dex.router_runtime_hash","dex.permit2_runtime_hash","dex.infinity_runtime_hashes"]); }
         }
         Proto::UniswapV4 if f.variant.launch() => {
-            list.extend([
-                "dex.pool_manager",
-                "dex.quoter",
-                "dex.state_view",
-                "dex.launch_roles",
-            ]);
-            if !f.variant.basestonk() {
-                list.push("dex.launch_pool_keys");
-            }
-            if matches!(f.variant, Variant::LaunchBaseline | Variant::LaunchUmia) {
-                list.push("dex.factory");
-            }
-            if f.variant == Variant::LaunchO1Wrapped {
-                list.extend(["dex.router", "dex.module_runtime_hashes"]);
-            }
+            list.extend(["dex.pool_manager","dex.quoter","dex.state_view","dex.launch_roles"]);
+            if !f.variant.basestonk() { list.push("dex.launch_pool_keys"); }
+            if matches!(f.variant, Variant::LaunchBaseline | Variant::LaunchUmia) { list.push("dex.factory"); }
+            if f.variant == Variant::LaunchO1Wrapped { list.extend(["dex.router", "dex.module_runtime_hashes"]); }
         }
         Proto::UniswapV4 if f.variant == Variant::DeliCl => list.extend([
-            "dex.pool_manager",
-            "dex.state_view",
-            "dex.position_manager",
-            "dex.quoter",
-            "dex.deli_role_bindings",
-            "dex.deli_fee_currency",
+            "dex.pool_manager","dex.state_view","dex.position_manager","dex.quoter","dex.deli_role_bindings","dex.deli_fee_currency",
         ]),
         Proto::UniswapV4 if f.variant == Variant::DeliConstant => list.extend([
-            "dex.pool_manager",
-            "dex.state_view",
-            "dex.quoter",
-            "dex.deli_role_bindings",
+            "dex.pool_manager","dex.state_view","dex.quoter","dex.deli_role_bindings",
         ]),
         Proto::UniswapV4 => list.extend([
             "dex.pool_manager",
@@ -1493,29 +1059,11 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         // (dex.quoter_virtual = да убирает dex.quoter из списка, virtual_quoter.rs); без него пул не подключается.
         Proto::AlgebraIntegral => {
             list.extend(["dex.factory", "dex.quoter"]);
-            if f.variant == Variant::CypherIntegral {
-                list.push("dex.custom_deployers");
-            }
-            if f.variant.treble_spot() {
-                list.push("dex.algebra_pool_deployer");
-            }
-            if f.variant.caller_algebra() {
-                list.extend([
-                    "dex.algebra_pool_deployer",
-                    "dex.factory_runtime_hash",
-                    "dex.quoter_runtime_hash",
-                    "dex.plugin_runtime_hashes",
-                    "dex.pmm_ladder_usd",
-                    super::verify_algebra_dir::SETTING,
-                ]);
-            }
+            if f.variant==Variant::CypherIntegral {list.push("dex.custom_deployers");}
+            if f.variant.treble_spot() {list.push("dex.algebra_pool_deployer");}
+            if f.variant.caller_algebra(){list.extend(["dex.algebra_pool_deployer","dex.factory_runtime_hash","dex.quoter_runtime_hash","dex.plugin_runtime_hashes","dex.pmm_ladder_usd",super::verify_algebra_dir::SETTING]);}
             if f.variant.base_plugin_v1() || f.variant == Variant::SupernovaIntegral {
-                list.extend([
-                    "dex.factory_runtime_hash",
-                    "dex.plugin_factory",
-                    "dex.plugin_runtime_hashes",
-                    super::verify_algebra_dir::SETTING,
-                ]);
+                list.extend(["dex.factory_runtime_hash","dex.plugin_factory","dex.plugin_runtime_hashes",super::verify_algebra_dir::SETTING]);
             }
             if matches!(
                 f.variant,
@@ -1546,30 +1094,12 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         Proto::SolidlyV1 if f.variant == Variant::LeetSwap => list.push("dex.factory"),
         Proto::Solidly | Proto::SolidlyV1 => {
             list.push("dex.factory");
-            if f.variant.solidly_clone() {
-                list.extend(["dex.factory_runtime_hash", "dex.pair_runtime_hash"]);
-            }
-            if f.variant == Variant::SolidlyProxy {
-                list.extend([
-                    "dex.pair_runtime_hash",
-                    "dex.proxy_implementations",
-                    "dex.proxy_runtime_hashes",
-                ]);
-            }
-            if f.variant == Variant::SolidlyGenerator {
-                list.extend([
-                    "dex.solidly_generator_runtime_hash",
-                    "dex.solidly_pause_method",
-                ]);
-            }
-            if f.variant == Variant::SolidlyProxy {
-                list.extend(["dex.factory_runtime_hash", "dex.pool_code_hashes"]);
-            } else if f.variant.solidly_classic() && !f.variant.solidly_clone() {
-                list.extend([
-                    "dex.factory_runtime_hash",
-                    "dex.pool_code_hashes",
-                    "dex.solidly_fee_source",
-                ]);
+            if f.variant.solidly_clone() {list.extend(["dex.factory_runtime_hash","dex.pair_runtime_hash"]);}
+            if f.variant == Variant::SolidlyProxy {list.extend(["dex.pair_runtime_hash","dex.proxy_implementations","dex.proxy_runtime_hashes"]);}
+            if f.variant == Variant::SolidlyGenerator {list.extend(["dex.solidly_generator_runtime_hash","dex.solidly_pause_method"]);}
+            if f.variant == Variant::SolidlyProxy {list.extend(["dex.factory_runtime_hash", "dex.pool_code_hashes"]);}
+            else if f.variant.solidly_classic() && !f.variant.solidly_clone() {
+                list.extend(["dex.factory_runtime_hash","dex.pool_code_hashes","dex.solidly_fee_source"]);
             }
             if let Ok(src) = ctx.dex_text("dex.solidly_fee_source", f.id) {
                 list.push("dex.solidly_fee_rule");
@@ -1599,13 +1129,7 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         Proto::CurveStable => list.push("dex.stable_pools"),
         // Curve StableSwap-NG (решение 275): реестр фабрики NG (get_coins / is_meta) подтверждает пул; версии реализации
         // пула, с которыми сверена математика (version() пула — verify_curve_ng.rs).
-        Proto::CurveNg if f.variant == Variant::Spectra => list.extend([
-            "dex.factory",
-            "dex.spectra_registry",
-            "dex.curve_ng_versions",
-            "dex.curve_ng_templates",
-            "dex.pair_lookup_max",
-        ]),
+        Proto::CurveNg if f.variant==Variant::Spectra => list.extend(["dex.factory","dex.spectra_registry","dex.curve_ng_versions","dex.curve_ng_templates","dex.pair_lookup_max"]),
         Proto::CurveNg => list.extend(["dex.factory", "dex.curve_ng_versions"]),
         // Nomiswap Stable (решение 284): фабрика — реестр getPair (проверка пары), поиск по getPair и событие PairCreated.
         Proto::NomiStable => list.push("dex.factory"),
@@ -1614,14 +1138,7 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         Proto::MetricOmm => list.extend(["dex.factory", "dex.quoter"]),
         // iZiSwap / Biswap V3 (решение 286): фабрика (factory() пула и реестр pool(x, y, fee)); квотер — только
         // виртуальный (dex.quoter_virtual = да убирает dex.quoter): официальный квотер в код не подключён.
-        Proto::IziSwap if f.variant == Variant::IziModules => list.extend([
-            "dex.factory",
-            "dex.quoter",
-            "dex.factory_runtime_hash",
-            "dex.pair_runtime_hash",
-            "dex.pool_code_hashes",
-            "dex.izi_module_bindings",
-        ]),
+        Proto::IziSwap if f.variant==Variant::IziModules => list.extend(["dex.factory","dex.quoter","dex.factory_runtime_hash","dex.pair_runtime_hash","dex.pool_code_hashes","dex.izi_module_bindings"]),
         Proto::IziSwap | Proto::BiswapV3 => list.extend(["dex.factory", "dex.quoter"]),
         // KyberSwap Classic DMM (решение 287): фабрика (factory() пула, реестр getPools, PoolCreated) и квотер сверки —
         // DMMRouter02 (getAmountsOut по пути из одного пула; адрес — официальная документация KyberSwap).
@@ -1634,9 +1151,7 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         // весовые пулы).
         Proto::BalancerV2 => {
             list.extend(["dex.vault", "dex.factory"]);
-            if f.variant == Variant::BalancerVaultWallet {
-                list.push("dex.router_runtime_hash");
-            }
+            if f.variant == Variant::BalancerVaultWallet { list.push("dex.router_runtime_hash"); }
         }
         // Balancer V3 (решение 441): хранилище (состояние, обмен), роутер V3 — квотер сверки querySwapSingleTokenExactIn
         // (dex.quoter), списки фабрик по выпускам (пустой список — у DEX нет фабрик этого выпуска).
@@ -1654,13 +1169,8 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         Proto::LbV21 => {
             list.push("dex.factory");
             if f.variant.e3_lb() {
-                list.extend([
-                    "dex.factory_runtime_hash",
-                    "dex.router",
-                    "dex.router_runtime_hash",
-                    "dex.lb_implementations",
-                    "dex.proxy_runtime_hashes",
-                ]);
+                list.extend(["dex.factory_runtime_hash", "dex.router", "dex.router_runtime_hash",
+                    "dex.lb_implementations", "dex.proxy_runtime_hashes"]);
             }
             if f.variant == Variant::LbV21Clone {
                 list.push("dex.lb_implementations");
@@ -1681,12 +1191,7 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         ]),
         // Curve crypto v1 фабрики (решение 453): реестр фабрики (get_coins, find_pool_for_coins) и адреса шаблонов
         // пула, с исходником которых сверена формула (код прокси EIP-1167 пула).
-        Proto::CurveCryptoV1 if f.variant == Variant::Spectra => list.extend([
-            "dex.factory",
-            "dex.spectra_registry",
-            "dex.curve_crypto_v1_templates",
-            "dex.pair_lookup_max",
-        ]),
+        Proto::CurveCryptoV1 if f.variant==Variant::Spectra => list.extend(["dex.factory","dex.spectra_registry","dex.curve_crypto_v1_templates","dex.pair_lookup_max"]),
         Proto::CurveCryptoV1 => list.extend(["dex.factory", "dex.curve_crypto_v1_templates"]),
         // Tricrypto 2021 (решение 453): фабрики нет — список адресов пулов из журнала развёртывания curvefi.
         Proto::CurveTricryptoV1 => list.push("dex.stable_pools"),
@@ -1701,32 +1206,15 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         }
         // Liquidity Book v2.0 (решение 445): фабрика (factory() пула и реестр getLBPairInformation) и квотер сверки —
         // LBRouter v2.0 getSwapOut(пара, вход, swapForY): у пары v2.0 своего getSwapOut нет.
-        Proto::LbV20 if f.variant == Variant::SectorLb => list.extend([
-            "dex.factory",
-            "dex.quoter",
-            "dex.router",
-            "dex.router_runtime_hash",
-            "dex.lb_implementations",
-        ]),
-        Proto::LbV22 if f.variant == Variant::SectorLb => list.extend([
-            "dex.factory",
-            "dex.router",
-            "dex.router_runtime_hash",
-            "dex.lb_implementations",
-        ]),
+        Proto::LbV20 if f.variant == Variant::SectorLb => list.extend(["dex.factory","dex.quoter","dex.router","dex.router_runtime_hash","dex.lb_implementations"]),
+        Proto::LbV22 if f.variant == Variant::SectorLb => list.extend(["dex.factory","dex.router","dex.router_runtime_hash","dex.lb_implementations"]),
         Proto::LbV20 => list.extend(["dex.factory", "dex.quoter"]),
         // Liquidity Book V2.2 (решение 446): ещё реализации пула, сверенные с исходником (implementation() пула).
         Proto::LbV22 => list.extend(["dex.factory", "dex.lb_implementations"]),
         // Ekubo (решение 447): ядро (состояние, события, обмен), PoolKeyIndex (ключ пула по PoolId), слова битмапа и
         // квотер сверки (Router.quote — MEVCaptureRouter). Расширение MEVCapture — по желанию (не задано — пулы с ним
         // не берутся).
-        Proto::Ekubo if f.variant == Variant::EkuboV2 => list.extend([
-            "dex.ekubo_core",
-            "dex.ekubo_bitmap_words",
-            "dex.quoter",
-            "dex.factory_runtime_hash",
-            "dex.router_runtime_hash",
-        ]),
+        Proto::Ekubo if f.variant == Variant::EkuboV2 => list.extend(["dex.ekubo_core","dex.ekubo_bitmap_words","dex.quoter","dex.factory_runtime_hash","dex.router_runtime_hash"]),
         Proto::Ekubo => list.extend([
             "dex.ekubo_core",
             "dex.ekubo_key_index",
@@ -1746,12 +1234,7 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         // Решение 484: Wombat — фабрики нет: пулы — список dex.stable_pools (docs.wombat.exchange), реализации пула —
         // сверенные с исходником (dex.wombat_dynamic_implementations — необязательная: без неё динамические пулы не
         // читаются).
-        Proto::Wombat if f.variant == Variant::WombatVolatile => list.extend([
-            "dex.stable_pools",
-            "dex.pool_implementation",
-            "dex.proxy_runtime_hashes",
-            "dex.pmm_ladder_usd",
-        ]),
+        Proto::Wombat if f.variant == Variant::WombatVolatile => list.extend(["dex.stable_pools","dex.pool_implementation","dex.proxy_runtime_hashes","dex.pmm_ladder_usd"]),
         Proto::Wombat => list.extend(["dex.stable_pools", "dex.wombat_implementations"]),
         // WooFi: общий контракт, оракул и закреплённая реализация прокси (сменилась — семейство стоит до сверки).
         Proto::Lunar => {
@@ -1790,24 +1273,8 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         // решение 59; события создания PoolCreated) и квотер (сверка ISlipstreamQuoterV2.quoteExactInputSingle по
         // tickSpacing, решение 73). Своего читателя тиков нет — битмап читается прямо у пула (load_slipstream.rs),
         // dex.tick_lens не нужен. Роутера нет (tradable=false — исполнение отсечено выше, UR/Permit2 не добавлены).
-        Proto::Slipstream if f.variant.spacing_keyed() => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.quoter",
-            "dex.quoter_runtime_hash",
-            "dex.cl_tick_spacings",
-            "dex.v3_quoter_method",
-            super::verify_algebra_dir::SETTING,
-        ]),
-        Proto::Slipstream if f.variant.checked_slipstream_fee() => list.extend([
-            "dex.factory",
-            "dex.factory_runtime_hash",
-            "dex.quoter",
-            "dex.quoter_runtime_hash",
-            "dex.cl_fee_module",
-            "dex.cl_fee_module_hash",
-            "dex.pair_runtime_hash",
-        ]),
+        Proto::Slipstream if f.variant.spacing_keyed() => list.extend(["dex.factory","dex.factory_runtime_hash","dex.quoter","dex.quoter_runtime_hash","dex.cl_tick_spacings","dex.v3_quoter_method",super::verify_algebra_dir::SETTING]),
+        Proto::Slipstream if f.variant.checked_slipstream_fee()=>list.extend(["dex.factory","dex.factory_runtime_hash","dex.quoter","dex.quoter_runtime_hash","dex.cl_fee_module","dex.cl_fee_module_hash","dex.pair_runtime_hash"]),
         Proto::Slipstream if f.variant == Variant::SolidlyCl => {
             list.push("dex.factory");
             if f.fork {
@@ -1848,13 +1315,8 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
             "dex.quoter",
         ]),
     }
-    if f.variant == Variant::MaverickTwoRouter {
-        list.extend([
-            "dex.router",
-            "dex.router_exact_tokens",
-            "dex.factory_runtime_hash",
-            "dex.router_runtime_hash",
-        ]);
+    if f.variant==Variant::MaverickTwoRouter {
+        list.extend(["dex.router", "dex.router_exact_tokens", "dex.factory_runtime_hash", "dex.router_runtime_hash"]);
     }
     // Решение 186: виртуальный квотер — квотер DEX не нужен (quote/virtual_quoter.rs).
     if !f.variant.external_algebra_quoter()

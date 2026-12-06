@@ -213,14 +213,12 @@ async fn compare(
             super::signal_probe::qty(usd, Some(p), ref_price, floor)
         }
     };
-    let want = if let Some(qty) = super::signal_probe::measured_share(core, dir, units)? {
-        if qty > want || qty < super::signal_probe::floor_of(core, dir, ref_price, units)? {
+    let want = if let Some(qty)=super::signal_probe::measured_share(core,dir,units)? {
+        if qty>want || qty<super::signal_probe::floor_of(core,dir,ref_price,units)? {
             return Err("Одна измеренная акция выходит за бюджет или минимум направления".into());
         }
         qty
-    } else {
-        want
-    };
+    } else { want };
     // Решение 241: поколение пулов монеты — до котировки (событие пула во время котировки не потеряется).
     let generation = super::window_dex::generation(core, dir);
     // Решение 348: котировки сигнала помечены назначением (замер «кто вызвал»; на расчёт не влияет).
@@ -273,16 +271,9 @@ async fn compare(
     };
     super::window_dex::note(core, dir, &qa, &qb, generation);
     let mut fees = fee_usdt(deps, &qa)? + fee_usdt(deps, &qb)?;
-    for quote in [&qa, &qb] {
-        for fee in protocol_payments(quote) {
-            fees += super::fills::usdt(
-                core,
-                &quote.venue,
-                &quote.asset.ticker,
-                quote.avg_price,
-                fee,
-            )
-            .await?;
+    for quote in [&qa,&qb] {
+        for fee in protocol_payments(quote){
+            fees+=super::fills::usdt(core,&quote.venue,&quote.asset.ticker,quote.avg_price,fee).await?;
         }
     }
     quoted_prices(&qa, &qb, qty, fees, units)
@@ -324,10 +315,8 @@ fn quoted_prices(
     })
 }
 
-fn protocol_payments(q: &Quote) -> impl Iterator<Item = &crate::core::types::Cost> {
-    q.costs
-        .iter()
-        .filter(|c| c.kind == CostKind::ProtocolFee && !c.in_price)
+fn protocol_payments(q:&Quote)->impl Iterator<Item=&crate::core::types::Cost>{
+    q.costs.iter().filter(|c|c.kind==CostKind::ProtocolFee && !c.in_price)
 }
 
 /// Процентные комиссии котировки, которых нет в цене (торговая комиссия, комиссия пула), в USDT.

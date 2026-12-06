@@ -37,47 +37,20 @@ pub struct Market {
     pub stable: Option<bool>,
     #[serde(default)]
     pub supporting_fee: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub factory: Option<Address>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub factory:Option<Address>,
 }
 impl Market {
-    pub(in crate::venues::bsc_dex) fn from_entry(
-        ctx: &Ctx,
-        e: &crate::venues::bsc_dex::pools::registry::Entry,
-    ) -> GatewayResult<Self> {
+    pub(in crate::venues::bsc_dex) fn from_entry(ctx:&Ctx,e:&crate::venues::bsc_dex::pools::registry::Entry)->GatewayResult<Self> {
         use crate::venues::bsc_dex::pools::family_variant::Variant;
-        let stable = match &e.pool.state {
-            crate::core::types::PoolState::Solidly { stable, .. }
-                if e.family.variant.classic_wallet() =>
-            {
-                Some(*stable)
-            }
-            crate::core::types::PoolState::V2 { .. } | crate::core::types::PoolState::Empire(_)
-                if matches!(
-                    e.family.variant,
-                    Variant::EmpireNominal | Variant::V2ExactRouter
-                ) =>
-            {
-                None
-            }
-            _ => {
-                return Err(ctx.err(
-                    ErrorCode::NotApplicable,
-                    "Нет формы прямого обмена для этой пары",
-                ));
-            }
+        let stable=match &e.pool.state {
+            crate::core::types::PoolState::Solidly{stable,..} if e.family.variant.classic_wallet()=>Some(*stable),
+            crate::core::types::PoolState::V2{..}|crate::core::types::PoolState::Empire(_)
+                if matches!(e.family.variant,Variant::EmpireNominal|Variant::V2ExactRouter)=>None,
+            _=>return Err(ctx.err(ErrorCode::NotApplicable,"Нет формы прямого обмена для этой пары")),
         };
-        let factory = if e.family.variant.solidly_clone() {
-            Some(ctx.dex_addr("dex.factory", e.family.id)?)
-        } else {
-            None
-        };
-        Ok(Self {
-            pool: e.pool.reference.address(),
-            stable,
-            supporting_fee: e.family.variant == Variant::SolidlyPairOverride,
-            factory,
-        })
+        let factory=if e.family.variant.solidly_clone() {Some(ctx.dex_addr("dex.factory",e.family.id)?)}else{None};
+        Ok(Self{pool:e.pool.reference.address(),stable,supporting_fee:e.family.variant==Variant::SolidlyPairOverride,factory})
     }
 }
 impl RouterMarket for Market {
@@ -85,9 +58,7 @@ impl RouterMarket for Market {
         self.pool
     }
     fn event(self) -> (&'static str, usize) {
-        if self.factory.is_some() {
-            return ("Swap(address,address,uint256,uint256,uint256,uint256)", 128);
-        }
+        if self.factory.is_some(){return ("Swap(address,address,uint256,uint256,uint256,uint256)",128)}
         ("Swap(address,uint256,uint256,uint256,uint256,address)", 128)
     }
     fn matches(self, data: &[u8], i: usize, spent: U256, received: U256, budget: U256) -> bool {
@@ -96,7 +67,7 @@ impl RouterMarket for Market {
             && word(i) == spent
             && word(1 - i).is_zero()
             && word(2 + i).is_zero()
-            && (word(3 - i) == received || (self.factory.is_some() && word(3 - i) > received))
+            && (word(3 - i) == received || (self.factory.is_some() && word(3-i)>received))
     }
     fn order(
         self,
@@ -118,21 +89,9 @@ impl RouterMarket for Market {
             .abi_encode()
             .into();
         };
-        if let Some(factory) = self.factory {
-            return CloneRouter::swapExactTokensForTokensSupportingFeeOnTransferTokensCall {
-                amountIn: amount,
-                amountOutMin: minimum,
-                routes: vec![CloneRouter::Route {
-                    from: input,
-                    to: output,
-                    stable,
-                    factory,
-                }],
-                to: wallet,
-                deadline,
-            }
-            .abi_encode()
-            .into();
+        if let Some(factory)=self.factory {
+            return CloneRouter::swapExactTokensForTokensSupportingFeeOnTransferTokensCall{amountIn:amount,amountOutMin:minimum,
+                routes:vec![CloneRouter::Route{from:input,to:output,stable,factory}],to:wallet,deadline}.abi_encode().into();
         }
         if self.supporting_fee {
             return Router::swapExactTokensForTokensSupportingFeeOnTransferTokensCall {
@@ -181,11 +140,8 @@ pub(super) async fn plan(
     let e = &s.entry;
     let o = &s.order;
     let head = white_state::head(ctx, &format!("{height:#x}")).await?;
-    let plain = matches!(
-        e.family.variant,
-        crate::venues::bsc_dex::pools::family_variant::Variant::V2ExactRouter
-            | crate::venues::bsc_dex::pools::family_variant::Variant::EmpireNominal
-    );
+    let plain =
+        matches!(e.family.variant,crate::venues::bsc_dex::pools::family_variant::Variant::V2ExactRouter|crate::venues::bsc_dex::pools::family_variant::Variant::EmpireNominal);
     let target = if plain {
         crate::venues::bsc_dex::pools::registered_router::checked(
             ctx,
@@ -201,7 +157,7 @@ pub(super) async fn plan(
     if selected != Some(target) || !s.from_wallet || !s.to_wallet {
         return Err(fail());
     }
-    let market = Market::from_entry(ctx, e)?;
+    let market=Market::from_entry(ctx,e)?;
     let now = head.timestamp.to::<u64>();
     let proof = Proof {
         market,
@@ -271,7 +227,7 @@ mod tests {
                     market: Market {
                         pool,
                         stable: None,
-                        factory: None,
+                        factory:None,
                         supporting_fee: false,
                     },
                     target: addr(&d["roles"]["Router02"]["address"]),
@@ -324,7 +280,7 @@ mod tests {
                 market: Market {
                     pool: addr(&m["pool"]),
                     stable: m["stable"].as_bool(),
-                    factory: None,
+                    factory:None,
                     supporting_fee: true,
                 },
                 target: addr(&archive["roles"]["router"]["address"]),
@@ -363,7 +319,7 @@ mod tests {
             let market = Market {
                 pool: addr(&m["pool"]),
                 stable: m["stable"].as_bool(),
-                factory: None,
+                factory:None,
                 supporting_fee: false,
             };
             for c in m["cases"].as_array().unwrap() {

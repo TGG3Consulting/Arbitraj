@@ -133,12 +133,7 @@ mod tests {
             .iter()
             .find(|r| r["id"] == id)
             .unwrap()["settings"];
-        assert!(
-            settings["dex.module_runtime_hashes"]
-                .as_array()
-                .unwrap()
-                .contains(&wallet["module"]["runtime"])
-        );
+        assert!(settings["dex.module_runtime_hashes"].as_array().unwrap().contains(&wallet["module"]["runtime"]));
         let mut remaining = wallet["module"]["bindings"].as_object().unwrap().clone();
         for buy in [true, false] {
             for raw in [true, false] {

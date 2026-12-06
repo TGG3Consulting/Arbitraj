@@ -98,10 +98,7 @@ fn builders_drop_irrelevant_overrides_and_expire_at_target() {
         assert!(!parsed.current(parsed.target - 1, t - 12, t));
         parsed
     });
-    assert_eq!(
-        (titan.target, titan.slot),
-        (buildernet.target, buildernet.slot)
-    );
+    assert_eq!((titan.target, titan.slot), (buildernet.target, buildernet.slot));
     assert!(!slot_config::same_frame(&titan, &buildernet));
     assert_ne!(
         f["frames"]["Titan"]["stateDiff"],

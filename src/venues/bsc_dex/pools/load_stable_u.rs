@@ -40,12 +40,7 @@ pub async fn check_implementation(
 ) -> GatewayResult<()> {
     let expected = ctx.dex_addr("dex.pool_implementation", dex)?;
     let slot = super::abi_woo::implementation_slot();
-    let word: B256 = rpc::call(
-        ctx,
-        "eth_getStorageAt",
-        serde_json::json!([pool, slot, tag]),
-    )
-    .await?;
+    let word: B256 = rpc::call(ctx, "eth_getStorageAt", serde_json::json!([pool, slot, tag])).await?;
     let actual = Address::from_word(word);
     if actual != expected {
         return Err(ctx.err(

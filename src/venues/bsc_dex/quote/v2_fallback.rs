@@ -21,14 +21,12 @@ pub(super) async fn candidates(
     };
     let mut kinds = [false; 14];
     for e in &i.entries {
-        kinds[5] |= e.family.variant == super::super::pools::family_variant::Variant::Surge
-            || super::vista_pricing::is_vista(e)
-            || (native && super::vista_pricing::native_router(e));
+        kinds[5] |= e.family.variant==super::super::pools::family_variant::Variant::Surge || super::vista_pricing::is_vista(e) || (native && super::vista_pricing::native_router(e));
         kinds[10] |= super::super::exec::carbon_direct::enabled(e);
         kinds[9] |= super::super::exec::mint_club_direct::enabled(e);
         kinds[8] |= super::ekubo_v2_pricing::enabled(e);
         if native {
-            let (module, ranges) = native_markets(e.family.variant);
+            let (module,ranges)=native_markets(e.family.variant);
             kinds[7] |= module;
             kinds[6] |= ranges;
             continue;
@@ -55,22 +53,7 @@ pub(super) async fn candidates(
     } else {
         None
     };
-    let (
-        white,
-        frax,
-        delta,
-        router,
-        oasis,
-        vista,
-        vault,
-        memebox,
-        ekubo,
-        mint_club,
-        sector,
-        umbrae,
-        registered_v3,
-        carbon,
-    ) = tokio::join!(
+    let (white, frax, delta, router, oasis, vista, vault, memebox, ekubo, mint_club, sector, umbrae, registered_v3, carbon) = tokio::join!(
         async {
             if kinds[0] {
                 Box::pin(white_pricing::candidates(q, i, head)).await
@@ -114,61 +97,17 @@ pub(super) async fn candidates(
             }
         },
         async {
-            if kinds[6] {
-                Box::pin(super::vault_pricing::candidates(q, i, head)).await
-            } else {
-                Vec::new()
-            }
+            if kinds[6] { Box::pin(super::vault_pricing::candidates(q,i,head)).await } else { Vec::new() }
         },
         async {
-            if kinds[7] {
-                Box::pin(super::module_pricing::candidates(q, i, head)).await
-            } else {
-                Vec::new()
-            }
+            if kinds[7] { Box::pin(super::module_pricing::candidates(q,i,head)).await } else { Vec::new() }
         },
-        async {
-            if kinds[8] {
-                Box::pin(super::ekubo_v2_pricing::candidates(q, i, head)).await
-            } else {
-                Vec::new()
-            }
-        },
-        async {
-            if !native && kinds[9] {
-                Box::pin(super::mint_club_pricing::candidates(q, i, head)).await
-            } else {
-                Vec::new()
-            }
-        },
-        async {
-            if kinds[11] {
-                Box::pin(super::sectorone::candidates(q, i, head)).await
-            } else {
-                Vec::new()
-            }
-        },
-        async {
-            if kinds[12] {
-                Box::pin(super::umbrae::candidates(q, i, head)).await
-            } else {
-                Vec::new()
-            }
-        },
-        async {
-            if kinds[13] {
-                Box::pin(super::registered_v3_pricing::candidates(q, i, head)).await
-            } else {
-                Vec::new()
-            }
-        },
-        async {
-            if kinds[10] {
-                Box::pin(super::carbon_pricing::candidates(q, i, head)).await
-            } else {
-                Vec::new()
-            }
-        }
+        async { if kinds[8] { Box::pin(super::ekubo_v2_pricing::candidates(q,i,head)).await } else { Vec::new() } },
+        async { if !native && kinds[9] { Box::pin(super::mint_club_pricing::candidates(q,i,head)).await } else { Vec::new() } },
+        async { if kinds[11] {Box::pin(super::sectorone::candidates(q,i,head)).await} else {Vec::new()} },
+        async { if kinds[12] {Box::pin(super::umbrae::candidates(q,i,head)).await} else {Vec::new()} },
+        async { if kinds[13] {Box::pin(super::registered_v3_pricing::candidates(q,i,head)).await} else {Vec::new()} },
+        async { if kinds[10] { Box::pin(super::carbon_pricing::candidates(q,i,head)).await }else{Vec::new()} }
     );
     let mut all = white;
     all.extend(memebox);
@@ -188,48 +127,31 @@ pub(super) async fn candidates(
 }
 
 /// Families with a distinct physical ETH payment in their wallet comparison.
-fn native_markets(variant: super::super::pools::family_variant::Variant) -> (bool, bool) {
+fn native_markets(variant: super::super::pools::family_variant::Variant) -> (bool,bool) {
     use super::super::pools::family_variant::Variant;
-    (
-        super::module_pricing::native_module(variant),
-        variant == Variant::PuzzleRanges,
-    )
+    (super::module_pricing::native_module(variant), variant==Variant::PuzzleRanges)
 }
 
 fn individual(e: &Entry, native: bool) -> bool {
-    if super::super::exec::mint_club_direct::enabled(e)
-        || super::super::exec::carbon_direct::enabled(e)
-    {
-        return true;
-    }
-    if e.family.variant == super::super::pools::family_variant::Variant::Surge {
-        return true;
-    }
-    if native && super::ekubo_v2_pricing::enabled(e) {
-        return true;
-    }
+    if super::super::exec::mint_club_direct::enabled(e) || super::super::exec::carbon_direct::enabled(e) {return true;}
+    if e.family.variant==super::super::pools::family_variant::Variant::Surge {return true;}
+    if native && super::ekubo_v2_pricing::enabled(e) { return true; }
     if native {
-        return super::vista_pricing::native_router(e)
-            || super::module_pricing::native_module(e.family.variant);
+        return super::vista_pricing::native_router(e) || super::module_pricing::native_module(e.family.variant);
     }
-    super::ekubo_v2_pricing::enabled(e)
-        || super::module_pricing::enabled(e)
-        || super::super::exec::vault_direct::enabled(e)
-        || super::vista_pricing::is_vista(e)
+    super::ekubo_v2_pricing::enabled(e) || super::module_pricing::enabled(e) || super::super::exec::vault_direct::enabled(e) || super::vista_pricing::is_vista(e)
         || super::oasis_pricing::is_oasis(e)
         || super::white_pricing::is_white(e)
         || super::frax_pricing::is_frax(e)
         || super::router_pricing::is_native(e)
-        || e.family.variant.exact_router()
-        || e.family.variant.umbrae()
-        || super::super::pools::sectorone::enabled(e)
+        || e.family.variant.exact_router() || e.family.variant.umbrae() || super::super::pools::sectorone::enabled(e)
         || super::delta_pricing::is_delta(e)
 }
 
 pub(super) fn excluded(e: &Entry) -> bool {
     SINGLE
-        .try_with(|p| p.contains(&e.pool.reference))
-        .unwrap_or(false)
+            .try_with(|p| p.contains(&e.pool.reference))
+            .unwrap_or(false)
 }
 
 fn one_leg(legs: &[crate::core::types::RouteLeg]) -> Option<&PoolRef> {
@@ -273,13 +195,13 @@ pub(super) fn ordinary(
         let pools = i
             .entries
             .iter()
-            .filter(|e| individual(e, native))
+            .filter(|e| individual(e,native))
             .map(|e| e.pool.reference.clone())
             .collect::<Vec<_>>();
         // В графе одиночный пул мог занять место другой исполнимой площадки.
         // Для альтернативного расчёта составные пути сохраняются; общие кэши не меняются.
         let mut i = i;
-        i.entries.retain(|e| !individual(e, native));
+        i.entries.retain(|e| !individual(e,native));
         SINGLE
             .scope(pools, Box::pin(routing::allowed(q, i, settlement)))
             .await
@@ -305,32 +227,13 @@ pub(super) fn private(
         };
         // Фиксированная плата подписывается только для публичного Router02.
         // У V5 свои calldata и процентная ставка; его котировка уже измерена отдельно.
-        if r.mode != RouteMode::Direct
-            || r.legs.iter().flat_map(|l| &l.hops).any(|h| {
-                matches!(
-                    h.fee_mode,
-                    Some(crate::core::types::RouterFeeMode::NativeFlat { .. })
-                )
-            })
-        {
+        if r.mode != RouteMode::Direct || r.legs.iter().flat_map(|l|&l.hops).any(|h|matches!(h.fee_mode,Some(crate::core::types::RouterFeeMode::NativeFlat{..}))) {
             continue;
         }
         let Some(e) = one(quote).and_then(|p| q.reg.get(p)) else {
             continue;
         };
-        if matches!(
-            e.family.variant,
-            super::super::pools::family_variant::Variant::BancorV3
-                | super::super::pools::family_variant::Variant::UniswapV1
-                | super::super::pools::family_variant::Variant::RubiconClassic
-        ) || !e.family.fork
-            || !e.family.tradable
-            || super::super::exec::mint_club_direct::enabled(&e)
-            || super::super::exec::carbon_direct::enabled(&e)
-            || e.family.variant.wallet_module()
-            || super::ekubo_v2_pricing::enabled(&e)
-            || super::oasis_pricing::is_oasis(&e)
-        {
+        if matches!(e.family.variant,super::super::pools::family_variant::Variant::BancorV3|super::super::pools::family_variant::Variant::UniswapV1|super::super::pools::family_variant::Variant::RubiconClassic) || !e.family.fork || !e.family.tradable || super::super::exec::mint_club_direct::enabled(&e) || super::super::exec::carbon_direct::enabled(&e) || e.family.variant.wallet_module() || super::ekubo_v2_pricing::enabled(&e) || super::oasis_pricing::is_oasis(&e) {
             continue;
         }
         let white = super::white_pricing::is_white(&e);
@@ -370,19 +273,11 @@ mod tests {
     #[test]
     fn native_market_dispatch_reaches_each_wallet_without_another_protocol_in_the_book() {
         use super::super::super::pools::family_variant::Variant;
-        for kind in [
-            Variant::FluxNativeCl,
-            Variant::FluxNativeBin,
-            Variant::UniswapV1,
-            Variant::BancorV3,
-            Variant::BalancerV1,
-            Variant::BancorLegacy,
-            Variant::YieldBasis,
-        ] {
-            assert_eq!(super::native_markets(kind), (true, false));
+        for kind in [Variant::FluxNativeCl,Variant::FluxNativeBin,Variant::UniswapV1,Variant::BancorV3,Variant::BalancerV1,Variant::BancorLegacy,Variant::YieldBasis] {
+            assert_eq!(super::native_markets(kind),(true,false));
         }
-        assert_eq!(super::native_markets(Variant::PuzzleRanges), (false, true));
-        assert_eq!(super::native_markets(Variant::Pendle), (false, false));
+        assert_eq!(super::native_markets(Variant::PuzzleRanges),(false,true));
+        assert_eq!(super::native_markets(Variant::Pendle),(false,false));
     }
 
     use super::one_leg;

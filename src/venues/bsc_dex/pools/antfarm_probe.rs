@@ -17,15 +17,8 @@ pub(in crate::venues::bsc_dex) async fn anchor(
 ) -> GatewayResult<(white_state::Head, Box<Entry>)> {
     let h = white_state::head(ctx, &format!("{number:#x}")).await?;
     let mut entry = Box::new(e.clone());
-    let b = super::antfarm_book::read(
-        ctx,
-        e.family,
-        e.pool.reference.address(),
-        (e.coin, e.usdt),
-        h,
-    )
-    .await?;
-    entry.pool.state = PoolState::Antfarm(Box::new(b));
+    let b=super::antfarm_book::read(ctx,e.family,e.pool.reference.address(),(e.coin,e.usdt),h).await?;
+    entry.pool.state=PoolState::Antfarm(Box::new(b));
     entry.pool.block = number;
     Ok((h, entry))
 }
@@ -34,7 +27,11 @@ pub(in crate::venues::bsc_dex) fn uses_funding_pair(e: &Entry, address: Address)
     let PoolState::Antfarm(book) = &e.pool.state else {
         return false;
     };
-    e.pool.reference.address() == address || book.funding.iter().any(|(m, _)| m.pool == address)
+    e.pool.reference.address() == address
+        || book
+            .funding
+            .iter()
+            .any(|(m, _)| m.pool == address)
 }
 
 fn reads(m: &AntfarmMarket, calls: &mut Vec<(Address, Bytes)>, project: bool) {
@@ -114,15 +111,12 @@ fn observed(
     }
     let cumulative = read(rows, IFarm::price1CumulativeLastCall {})?;
     let base = read(rows, IFarm::price1CumulativeLastCall {})?;
-    let observation = super::antfarm_oracle::Observation {
-        pair_cumulative: cumulative,
-        oracle_cumulative: base,
-        pair_time: r.last,
-        oracle_time: read(rows, IFarm::blockTimestampLastCall {})?,
-        first: read(rows, IFarm::firstUpdateCallCall {})?,
-        average: avg,
+    let observation=super::antfarm_oracle::Observation{
+        pair_cumulative:cumulative, oracle_cumulative:base, pair_time:r.last,
+        oracle_time:read(rows,IFarm::blockTimestampLastCall {})?,
+        first:read(rows,IFarm::firstUpdateCallCall {})?, average:avg,
     };
-    Some(observation.rate(m.reserves, now))
+    Some(observation.rate(m.reserves,now))
 }
 fn snapshot(book: &AntfarmBook, raw: &[u8]) -> Option<AntfarmBook> {
     let count = |m: &AntfarmMarket, project: bool| {
@@ -153,7 +147,7 @@ pub(in crate::venues::bsc_dex) fn expected(
     source: Address,
     amount: U256,
 ) -> Option<U256> {
-    let fill = snapshot(book, raw)?.swap(source, true, amount)?;
+    let fill=snapshot(book,raw)?.swap(source,true,amount)?;
     fill.complete.then_some(fill.amount_out)
 }
 pub(in crate::venues::bsc_dex) fn after(

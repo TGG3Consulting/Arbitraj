@@ -218,10 +218,7 @@ fn base_ethereum_full_inputs_match_ekubo_router() {
         assert_eq!(pools.len(), 2);
         for pool in pools {
             let (token0, token1, config) = key(pool).unwrap();
-            assert_eq!(
-                abi_ekubo::pool_id(token0, token1, config),
-                word(&pool["pool_id"])
-            );
+            assert_eq!(abi_ekubo::pool_id(token0, token1, config), word(&pool["pool_id"]));
             assert_eq!(ekubo_config::extension(&config), Address::ZERO);
             let d = state(pool, config, record["timestamp"].as_u64().unwrap());
             let mut amounts = [Vec::new(), Vec::new()];

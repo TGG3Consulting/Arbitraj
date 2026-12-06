@@ -241,286 +241,84 @@ pub enum Variant {
 }
 
 impl Variant {
-    pub(crate) fn spectra(self) -> bool {
-        self == Self::Spectra
-    }
+    pub(crate) fn spectra(self) -> bool { self == Self::Spectra }
 
-    pub(crate) fn prop_venue(self) -> bool {
-        self == Self::PropVenue
-    }
+    pub(crate) fn prop_venue(self) -> bool { self == Self::PropVenue }
     /// Рынок BaseStonk с зафиксированным V4-хуком.
-    pub(crate) fn basestonk(self) -> bool {
-        self == Self::BaseStonk
-    }
-    pub(crate) fn motoswap(self) -> bool {
-        self == Self::Motoswap
-    }
-    pub(crate) fn e3_lb(self) -> bool {
-        self == Self::E3Lb
-    }
-    pub fn fluid_lite(self) -> bool {
-        self == Self::FluidDexLite
-    }
-    pub(crate) fn euler(self) -> bool {
-        self.euler_v1() || self.euler_v2()
-    }
-    pub(crate) fn euler_v1(self) -> bool {
-        self == Self::EulerV1
-    }
-    pub(crate) fn euler_v2(self) -> bool {
-        self == Self::EulerV2
-    }
-    pub(crate) fn llamma(self) -> bool {
-        matches!(self, Self::Llamma(_))
-    }
-    pub(crate) fn defiplaza_stable(self) -> bool {
-        self == Self::DefiPlazaStable
-    }
-    pub(crate) fn defiplaza(self) -> bool {
-        matches!(self, Self::DefiPlazaMulti | Self::DefiPlazaStable)
-    }
-    pub(crate) fn treble_spot(self) -> bool {
-        self == Self::TrebleSpot
-    }
-    pub(crate) fn base_plugin_v1(self) -> bool {
-        self.treble_spot() || matches!(self, Self::BasePluginV1 | Self::TrebleIntegral)
-    }
-    pub(crate) fn algebra_router(self) -> bool {
-        self.caller_algebra() || self.treble_spot()
-    }
-    pub(crate) fn caller_algebra(self) -> bool {
-        matches!(self, Self::CypherIntegral | Self::TheoremIntegral)
-    }
-    pub(crate) fn protected_router_wallet(self) -> bool {
-        matches!(self, Self::SafeSwapTrade | Self::DegenSwap)
-    }
-    pub fn launch(self) -> bool {
-        self.basestonk()
-            || matches!(
-                self,
-                Self::Angstrom
-                    | Self::LaunchUmia
-                    | Self::LaunchBaseline
-                    | Self::LaunchDoppler
-                    | Self::LaunchIndex
-                    | Self::LaunchO1
-                    | Self::LaunchO1Wrapped
-            )
-    }
-    pub fn flux_native(self) -> bool {
-        matches!(self, Self::FluxNativeCl | Self::FluxNativeBin)
-    }
-    pub fn native_market_module(self) -> bool {
-        self == Self::LaunchO1Wrapped || self.flux_native()
-    }
-    pub fn deli(self) -> bool {
-        matches!(self, Self::DeliConstant | Self::DeliCl)
-    }
+    pub(crate) fn basestonk(self) -> bool { self == Self::BaseStonk }
+    pub(crate) fn motoswap(self) -> bool { self == Self::Motoswap }
+    pub(crate) fn e3_lb(self) -> bool { self == Self::E3Lb }
+    pub fn fluid_lite(self)->bool{ self==Self::FluidDexLite }
+    pub(crate) fn euler(self)->bool { self.euler_v1() || self.euler_v2() }
+    pub(crate) fn euler_v1(self)->bool { self == Self::EulerV1 }
+    pub(crate) fn euler_v2(self)->bool { self == Self::EulerV2 }
+    pub(crate) fn llamma(self)->bool{matches!(self,Self::Llamma(_))}
+    pub(crate) fn defiplaza_stable(self)->bool {self==Self::DefiPlazaStable}
+    pub(crate) fn defiplaza(self)->bool { matches!(self,Self::DefiPlazaMulti|Self::DefiPlazaStable) }
+    pub(crate) fn treble_spot(self) -> bool { self == Self::TrebleSpot }
+    pub(crate) fn base_plugin_v1(self) -> bool { self.treble_spot() || matches!(self,Self::BasePluginV1|Self::TrebleIntegral) }
+    pub(crate) fn algebra_router(self) -> bool { self.caller_algebra() || self.treble_spot() }
+    pub(crate) fn caller_algebra(self) -> bool { matches!(self,Self::CypherIntegral | Self::TheoremIntegral) }
+    pub(crate) fn protected_router_wallet(self)->bool{matches!(self,Self::SafeSwapTrade|Self::DegenSwap)}
+    pub fn launch(self)->bool {self.basestonk() || matches!(self,Self::Angstrom|Self::LaunchUmia|Self::LaunchBaseline|Self::LaunchDoppler|Self::LaunchIndex|Self::LaunchO1|Self::LaunchO1Wrapped)}
+    pub fn flux_native(self) -> bool { matches!(self, Self::FluxNativeCl | Self::FluxNativeBin) }
+    pub fn native_market_module(self) -> bool { self == Self::LaunchO1Wrapped || self.flux_native() }
+    pub fn deli(self)->bool{matches!(self,Self::DeliConstant|Self::DeliCl)}
     /// У шага 17 адрес отдельного рынка закодирован как poolId, а назначение — модуль фабрики.
-    pub fn pool_address_step(self) -> bool {
-        self.euler()
-            || self.registered_module()
-            || matches!(self, Self::Stabull | Self::MaverickOne)
-    }
+    pub fn pool_address_step(self)->bool{self.euler() || self.registered_module() || matches!(self,Self::Stabull | Self::MaverickOne)}
     /// Величина платы меняется по tx.origin и может измениться между двумя шагами в одном пуле.
-    pub(crate) fn checked_slipstream_fee(self) -> bool {
-        matches!(self, Self::TopazCl | Self::RegisteredSlipstream)
-    }
+    pub(crate) fn checked_slipstream_fee(self) -> bool { matches!(self, Self::TopazCl | Self::RegisteredSlipstream) }
     /// Плоский ABI QuoterV1 и защита выплаты кошелька у модуля Shiba.
-    pub(crate) fn shiba_v2(self) -> bool {
-        matches!(self, Self::ShibaswapV2)
-    }
+    pub(crate) fn shiba_v2(self)->bool{matches!(self,Self::ShibaswapV2)}
     /// Классический router со spacing и индивидуальной комиссией проверенной пары.
-    pub(crate) fn registered_slipstream(self) -> bool {
-        matches!(self, Self::RegisteredSlipstream)
-    }
-    pub fn origin_fee(self) -> bool {
-        self == Self::TopazCl
-    }
+    pub(crate) fn registered_slipstream(self)->bool{matches!(self,Self::RegisteredSlipstream)}
+    pub fn origin_fee(self)->bool{self==Self::TopazCl}
     /// These native routers and their callback modules have separate configured addresses.
-    pub(crate) fn separate_v3_router(self) -> bool {
-        matches!(self, Self::VvsV3 | Self::ShibaswapV2)
-    }
-    pub fn registered_module(self) -> bool {
-        self == Self::RegisteredV3 || self.separate_v3_router()
-    }
-    pub(crate) fn spacing_keyed(self) -> bool {
-        self == Self::RegisteredSpacingV3
-    }
-    pub fn registered_v3(self) -> bool {
-        matches!(
-            self,
-            Self::RegisteredV3
-                | Self::RegisteredUniV3
-                | Self::HelloV3
-                | Self::VvsV3
-                | Self::ShibaswapV2
-        )
-    }
-    pub fn factory_quoter(self) -> bool {
-        self == Self::BaseNativeV3 || self.registered_v3()
-    }
-    pub fn umbrae(self) -> bool {
-        matches!(self, Self::UmbraeDamm | Self::UmbraeDlmm)
-    }
-    pub(crate) fn empire_module(self) -> bool {
-        matches!(self, Self::EmpireModule)
-    }
-    pub(crate) fn empire_nominal(self) -> bool {
-        matches!(self, Self::EmpireNominal)
-    }
-    pub(crate) fn empire(self) -> bool {
-        matches!(
-            self,
-            Self::EmpireRaw | Self::EmpireModule | Self::EmpireNominal
-        )
-    }
-    pub fn wallet_module(self) -> bool {
-        self.euler()
-            || matches!(
-                self,
-                Self::Ammalgam
-                    | Self::EmpireModule
-                    | Self::Stabull
-                    | Self::MaverickOne
-                    | Self::UmbraeDlmm
-                    | Self::UmbraeDamm
-                    | Self::Memebox
-                    | Self::RegisteredV3
-                    | Self::VvsV3
-                    | Self::ShibaswapV2
-                    | Self::BunnySwap
-                    | Self::CandySwap
-            )
-    }
-    pub(crate) fn exact_router(self) -> bool {
-        self.treble_spot()
-            || matches!(
-                self,
-                Self::RegisteredSlipstream
-                    | Self::RegisteredSpacingV3
-                    | Self::MaverickTwoRouter
-                    | Self::SlipstreamUniversal
-                    | Self::CypherIntegral
-                    | Self::TheoremIntegral
-                    | Self::RegisteredUniV3
-                    | Self::VvsV3
-                    | Self::ShibaswapV2
-                    | Self::SolidlyClone
-                    | Self::SolidlyProxy
-                    | Self::SolidlyPairOverride
-                    | Self::V2ExactRouter
-                    | Self::EmpireNominal
-            )
-    }
+    pub(crate) fn separate_v3_router(self) -> bool { matches!(self, Self::VvsV3 | Self::ShibaswapV2) }
+    pub fn registered_module(self) -> bool { self == Self::RegisteredV3 || self.separate_v3_router() }
+    pub(crate) fn spacing_keyed(self) -> bool { self == Self::RegisteredSpacingV3 }
+    pub fn registered_v3(self) -> bool { matches!(self, Self::RegisteredV3 | Self::RegisteredUniV3 | Self::HelloV3 | Self::VvsV3 | Self::ShibaswapV2) }
+    pub fn factory_quoter(self)->bool { self == Self::BaseNativeV3 || self.registered_v3() }
+    pub fn umbrae(self)->bool { matches!(self,Self::UmbraeDamm|Self::UmbraeDlmm) }
+    pub(crate) fn empire_module(self)->bool {matches!(self,Self::EmpireModule)}
+    pub(crate) fn empire_nominal(self)->bool {matches!(self,Self::EmpireNominal)}
+    pub(crate) fn empire(self)->bool {matches!(self,Self::EmpireRaw|Self::EmpireModule|Self::EmpireNominal)}
+    pub fn wallet_module(self)->bool { self.euler() || matches!(self,Self::Ammalgam|Self::EmpireModule|Self::Stabull|Self::MaverickOne|Self::UmbraeDlmm|Self::UmbraeDamm|Self::Memebox|Self::RegisteredV3|Self::VvsV3|Self::ShibaswapV2|Self::BunnySwap|Self::CandySwap) }
+    pub(crate) fn exact_router(self)->bool {self.treble_spot() || matches!(self,Self::RegisteredSlipstream|Self::RegisteredSpacingV3|Self::MaverickTwoRouter|Self::SlipstreamUniversal|Self::CypherIntegral|Self::TheoremIntegral|Self::RegisteredUniV3|Self::VvsV3|Self::ShibaswapV2|Self::SolidlyClone|Self::SolidlyProxy|Self::SolidlyPairOverride|Self::V2ExactRouter|Self::EmpireNominal)}
     /// Площадка торгует целыми акциями эмитента с отдельными правилами оплаты и выдачи.
-    pub(crate) fn issuer_shares(self) -> bool {
-        self == Self::Brokerbot
-    }
-    pub(crate) fn solidly_clone(self) -> bool {
-        self == Self::SolidlyClone
-    }
-    pub(crate) fn ambient(self) -> bool {
-        self == Self::Ambient
-    }
-    pub(crate) fn aqua(self) -> bool {
-        self == Self::Aqua
-    }
-    pub(crate) fn mooniswap(self) -> bool {
-        self == Self::Mooniswap
-    }
-    pub(crate) fn ammalgam(self) -> bool {
-        self == Self::Ammalgam
-    }
-    pub(crate) fn classic_wallet(self) -> bool {
-        matches!(
-            self,
-            Self::SolidlyClone | Self::SolidlyProxy | Self::SolidlyPairOverride
-        )
-    }
-    pub(crate) fn solidly_classic(self) -> bool {
-        matches!(
-            self,
-            Self::SolidlyClassic
-                | Self::SolidlyClone
-                | Self::SolidlyGenerator
-                | Self::SolidlyProxy
-                | Self::SolidlyPairOverride
-        )
-    }
-    pub(crate) fn external_algebra_quoter(self) -> bool {
-        self.external_algebra_swap() || self.caller_algebra()
-    }
-    pub(crate) fn external_algebra_swap(self) -> bool {
-        matches!(self, Self::NamiIntegral | Self::SupernovaIntegral)
-    }
+    pub(crate) fn issuer_shares(self)->bool { self==Self::Brokerbot }
+    pub(crate) fn solidly_clone(self)->bool { self==Self::SolidlyClone }
+    pub(crate) fn ambient(self)->bool { self == Self::Ambient }
+    pub(crate) fn aqua(self)->bool {self==Self::Aqua}
+    pub(crate) fn mooniswap(self)->bool {self==Self::Mooniswap}
+    pub(crate) fn ammalgam(self)->bool {self==Self::Ammalgam}
+    pub(crate) fn classic_wallet(self)->bool { matches!(self,Self::SolidlyClone|Self::SolidlyProxy|Self::SolidlyPairOverride) }
+    pub(crate) fn solidly_classic(self)->bool {matches!(self,Self::SolidlyClassic | Self::SolidlyClone | Self::SolidlyGenerator | Self::SolidlyProxy | Self::SolidlyPairOverride)}
+    pub(crate) fn external_algebra_quoter(self) -> bool { self.external_algebra_swap() || self.caller_algebra() }
+    pub(crate) fn external_algebra_swap(self)->bool {matches!(self, Self::NamiIntegral | Self::SupernovaIntegral)}
 
-    pub(crate) fn diamond_router(self) -> bool {
-        matches!(self, Self::DiamondV2 | Self::KewlV2)
-    }
+    pub(crate) fn diamond_router(self)->bool {matches!(self,Self::DiamondV2 | Self::KewlV2)}
 
     pub(crate) fn live_v2_fee(self) -> bool {
-        matches!(
-            self,
-            Self::V2Create2LiveFee | Self::V2DualCreate2LiveFee | Self::CandySwap | Self::DiamondV2
-        )
+        matches!(self, Self::V2Create2LiveFee | Self::V2DualCreate2LiveFee | Self::CandySwap | Self::DiamondV2)
     }
 
     pub fn frax_twamm(self) -> bool {
         matches!(self, Self::FraxTwamm | Self::FraxTwammRouter)
     }
     pub fn dual_v2_execution(self) -> bool {
-        matches!(
-            self,
-            Self::EmpireRaw
-                | Self::Gemswap
-                | Self::V2ExactRouter
-                | Self::V2DualCreate2
-                | Self::SafeSwapV2
-                | Self::ToonSwap
-                | Self::V2DualCreate2LiveFee
-        ) || self.diamond_router()
+        matches!(self,Self::EmpireRaw | Self::Gemswap | Self::V2ExactRouter | Self::V2DualCreate2 | Self::SafeSwapV2 | Self::ToonSwap | Self::V2DualCreate2LiveFee) || self.diamond_router()
     }
     pub fn registered_v2_router(self) -> bool {
-        matches!(
-            self,
-            Self::EmpireRaw
-                | Self::EmpireModule
-                | Self::EmpireNominal
-                | Self::V2RouterCreate2
-                | Self::V2ExactRouter
-                | Self::V2DualCreate2
-                | Self::SafeSwapV2
-                | Self::ToonSwap
-                | Self::V2DualCreate2LiveFee
-                | Self::DiamondV2
-                | Self::DeltaSwap
-        )
+        matches!(self, Self::EmpireRaw | Self::EmpireModule | Self::EmpireNominal | Self::V2RouterCreate2 | Self::V2ExactRouter | Self::V2DualCreate2 | Self::SafeSwapV2 | Self::ToonSwap | Self::V2DualCreate2LiveFee | Self::DiamondV2 | Self::DeltaSwap)
     }
 
     /// Резервы и комиссия этих V2-пар должны обновляться одним чтением состояния блока.
     pub fn v2_block_state(self) -> bool {
-        self.motoswap()
-            || matches!(
-                self,
-                Self::EmpireRaw
-                    | Self::EmpireModule
-                    | Self::EmpireNominal
-                    | Self::DegenSwap
-                    | Self::SafeSwapTrade
-                    | Self::Gemswap
-                    | Self::ToonSwap
-                    | Self::V2Create2LiveFee
-                    | Self::V2DualCreate2LiveFee
-                    | Self::CandySwap
-                    | Self::DiamondV2
-                    | Self::FraxTwamm
-                    | Self::FraxTwammRouter
-                    | Self::Memebox
-                    | Self::DeltaSwap
-                    | Self::Oasis
-                    | Self::EtherVista
-            )
+        self.motoswap() || matches!(
+            self,
+            Self::EmpireRaw | Self::EmpireModule | Self::EmpireNominal | Self::DegenSwap | Self::SafeSwapTrade | Self::Gemswap | Self::ToonSwap | Self::V2Create2LiveFee | Self::V2DualCreate2LiveFee | Self::CandySwap | Self::DiamondV2 | Self::FraxTwamm | Self::FraxTwammRouter | Self::Memebox | Self::DeltaSwap | Self::Oasis | Self::EtherVista
+        )
     }
 }
 
@@ -638,10 +436,7 @@ pub fn of(kind: &str) -> Variant {
         "temple" | "temple_v5" => Variant::Temple,
         "carbon_v1" => Variant::Carbon,
         "mint_club_v2" => Variant::MintClub,
-        "virtuals_bonding"
-        | "virtuals_bonding_module"
-        | "virtuals_unicorn"
-        | "virtuals_unicorn_module" => Variant::Virtuals,
+        "virtuals_bonding" | "virtuals_bonding_module" | "virtuals_unicorn" | "virtuals_unicorn_module" => Variant::Virtuals,
         "bunnyswap" | "bunnyswap_module" => Variant::BunnySwap,
         "memebox" | "memebox_v5" => Variant::Memebox,
         "empire_v2" => Variant::EmpireRaw,

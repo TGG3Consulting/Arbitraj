@@ -50,121 +50,77 @@ pub fn rate(ctx: &Ctx, e: &Entry, token_in: Address) -> Result<Ratio, String> {
     }
     match (&e.pool.state, e.pool.kind) {
         (PoolState::UmbraeDamm(s), PoolKind::V2) => {
-            let i = s
-                .tokens
-                .iter()
-                .position(|&t| t == token_in)
-                .ok_or("Umbrae DAMM: неизвестный токен входа")?;
-            pair(s.reserves[1 - i], U256::ONE, s.reserves[i], U256::ONE)
+            let i = s.tokens.iter().position(|&t| t == token_in).ok_or("Umbrae DAMM: неизвестный токен входа")?;
+            pair(s.reserves[1-i], U256::ONE, s.reserves[i], U256::ONE)
         }
-        (PoolState::Bundles(book), PoolKind::V2) => {
-            let s = &book.market;
-            let i = usize::from(token_in == s.tokens[1]);
-            pair(s.reserves[1 - i], U256::ONE, s.reserves[i], U256::ONE)
+        (PoolState::Bundles(book),PoolKind::V2) => {
+            let s=&book.market; let i=usize::from(token_in==s.tokens[1]);
+            pair(s.reserves[1-i],U256::ONE,s.reserves[i],U256::ONE)
         }
-        (PoolState::Antfarm(book), PoolKind::V2) => {
-            let s = &book.market;
-            let i = usize::from(token_in == s.tokens[1]);
-            if s.balances[i] > s.reserves[i] {
-                return Err("Antfarm: баланс требует отдельной оценки лучшего курса".into());
-            }
-            pair(s.reserves[1 - i], U256::ONE, s.reserves[i], U256::ONE)
+        (PoolState::Antfarm(book),PoolKind::V2) => {
+            let s=&book.market; let i=usize::from(token_in==s.tokens[1]);
+            if s.balances[i]>s.reserves[i] {return Err("Antfarm: баланс требует отдельной оценки лучшего курса".into());}
+            pair(s.reserves[1-i],U256::ONE,s.reserves[i],U256::ONE)
         }
-        (PoolState::Brokerbot(s), PoolKind::V2) => {
-            if token_in == s.cash && s.buying {
-                pair(U256::ONE, U256::ONE, s.price, U256::ONE)
-            } else if token_in == s.share && s.selling {
-                pair(s.price, U256::ONE, U256::ONE, U256::ONE)
-            } else {
-                Err("Aktionariat: это направление отключено".into())
-            }
+        (PoolState::Brokerbot(s),PoolKind::V2)=>{
+            if token_in==s.cash && s.buying{pair(U256::ONE,U256::ONE,s.price,U256::ONE)}
+            else if token_in==s.share && s.selling{pair(s.price,U256::ONE,U256::ONE,U256::ONE)}
+            else{Err("Aktionariat: это направление отключено".into())}
         }
-        (PoolState::Temple(s), PoolKind::V2) => {
-            let output = if zfo { e.pool.token1 } else { e.pool.token0 };
-            if token_in == s.stable && output == s.temple && s.amm_authorized {
-                return pair(s.reserves[0], U256::ONE, s.reserves[1], U256::ONE);
+        (PoolState::Temple(s),PoolKind::V2) => {
+            let output=if zfo {e.pool.token1} else {e.pool.token0};
+            if token_in==s.stable && output==s.temple && s.amm_authorized {
+                return pair(s.reserves[0],U256::ONE,s.reserves[1],U256::ONE);
             }
-            if token_in != s.temple {
-                return Err("TempleDAO: направление не существует".into());
+            if token_in!=s.temple {return Err("TempleDAO: направление не существует".into());}
+            let mut ratio=None;
+            if output==s.stable && s.amm_authorized{
+                ratio=Some(pair(s.reserves[1],U256::ONE,s.reserves[0],U256::ONE)?);
             }
-            let mut ratio = None;
-            if output == s.stable && s.amm_authorized {
-                ratio = Some(pair(s.reserves[1], U256::ONE, s.reserves[0], U256::ONE)?);
+            if output==s.defend && !s.defense_balance.is_zero() && let Some([n,d])=s.ratio && !n.is_zero() && !d.is_zero()
+                && ratio.as_ref().is_none_or(|r|alloy_primitives::U512::from(n)*alloy_primitives::U512::from(r.den)>alloy_primitives::U512::from(r.num)*alloy_primitives::U512::from(d)){
+                ratio=Some(pair(n,U256::ONE,d,U256::ONE)?);
             }
-            if output == s.defend
-                && !s.defense_balance.is_zero()
-                && let Some([n, d]) = s.ratio
-                && !n.is_zero()
-                && !d.is_zero()
-                && ratio.as_ref().is_none_or(|r| {
-                    alloy_primitives::U512::from(n) * alloy_primitives::U512::from(r.den)
-                        > alloy_primitives::U512::from(r.num) * alloy_primitives::U512::from(d)
-                })
-            {
-                ratio = Some(pair(n, U256::ONE, d, U256::ONE)?);
-            }
-            ratio.ok_or_else(|| "TempleDAO: нет обеспеченного курса для выбранной валюты".into())
+            ratio.ok_or_else(||"TempleDAO: нет обеспеченного курса для выбранной валюты".into())
         }
-        (PoolState::Rubicon(book), PoolKind::V2) => {
-            let i = usize::from(!zfo);
+        (PoolState::Rubicon(book),PoolKind::V2) => {
+            let i=usize::from(!zfo);
             // A nonzero taker debit costs at least one raw atom; floors can improve on the nominal maker rate.
-            let total = book.offers[i]
-                .iter()
-                .try_fold(U256::ZERO, |v, o| v.checked_add(U256::from(o.available)))
-                .ok_or("Rubicon Classic: переполнение суммарного объёма")?;
-            pair(total, U256::ONE, U256::ONE, U256::ONE)
+            let total=book.offers[i].iter().try_fold(U256::ZERO,|v,o|v.checked_add(U256::from(o.available))).ok_or("Rubicon Classic: переполнение суммарного объёма")?;
+            pair(total,U256::ONE,U256::ONE,U256::ONE)
         }
-        (PoolState::Carbon(s), PoolKind::V2) => {
-            let r = super::super::math::carbon_depth::best(s, token_in)
-                .ok_or("Carbon: нет обеспеченной заявки")?;
-            pair(r, r, U256::from(1u64 << 48), U256::from(1u64 << 48))
+        (PoolState::Carbon(s),PoolKind::V2) => {
+            let r=super::super::math::carbon_depth::best(s,token_in).ok_or("Carbon: нет обеспеченной заявки")?;
+            pair(r,r,U256::from(1u64<<48),U256::from(1u64<<48))
         }
         (PoolState::MintClub(s), PoolKind::V2) => {
             // Free initial mint steps make an ordinary spot-based upper bound unsound.
-            let output = if token_in == s.reserve {
-                s.steps.last().map_or(U256::ZERO, |&(end, _)| {
-                    U256::from(end).saturating_sub(s.supply)
-                })
-            } else {
-                s.bonded.min(s.available)
-            };
-            pair(output, U256::ONE, U256::ONE, U256::ONE)
+            let output=if token_in==s.reserve {
+                s.steps.last().map_or(U256::ZERO,|&(end,_)| U256::from(end).saturating_sub(s.supply))
+            } else {s.bonded.min(s.available)};
+            pair(output,U256::ONE,U256::ONE,U256::ONE)
         }
         (PoolState::Memebox(s), PoolKind::V2) => {
-            let i = usize::from(!zfo);
-            pair(s.reserves[1 - i], U256::ONE, s.reserves[i], U256::ONE)
+            let i=usize::from(!zfo);
+            pair(s.reserves[1-i],U256::ONE,s.reserves[i],U256::ONE)
         }
-        (PoolState::Ammalgam(s), PoolKind::V2) => {
-            let (x, y, input_slope, output_slope) = s
-                .marginal(usize::from(!zfo))
-                .ok_or("Ammalgam: нет доступного резерва")?;
-            pair(y, input_slope, x, output_slope)
+        (PoolState::Ammalgam(s),PoolKind::V2) => {
+            let (x,y,input_slope,output_slope)=s.marginal(usize::from(!zfo)).ok_or("Ammalgam: нет доступного резерва")?;
+            pair(y,input_slope,x,output_slope)
         }
-        (PoolState::Empire(s), PoolKind::V2) => {
-            let i = usize::from(!zfo);
-            pair(s.reserves[1 - i], U256::ONE, s.reserves[i], U256::ONE)
-        }
+        (PoolState::Empire(s), PoolKind::V2) => {let i=usize::from(!zfo);pair(s.reserves[1-i],U256::ONE,s.reserves[i],U256::ONE)}
         (PoolState::CandySwap(s), PoolKind::V2) => {
-            let i = usize::from(!zfo);
-            pair(s.reserves[1 - i], U256::ONE, s.reserves[i], U256::ONE)
+            let i=usize::from(!zfo);
+            pair(s.reserves[1-i],U256::ONE,s.reserves[i],U256::ONE)
         }
-        (PoolState::Virtuals(s), PoolKind::V2) => {
+        (PoolState::Virtuals(s),PoolKind::V2) => {
             // Один атом входа способен получить остаток округления. Физическая выплата всегда ограничена активами пары.
-            let output = if token_in == s.asset { 0 } else { 1 };
-            pair(
-                s.backing[output].min(s.reserves[output]),
-                U256::ONE,
-                U256::ONE,
-                U256::ONE,
-            )
+            let output=if token_in==s.asset {0}else{1};
+            pair(s.backing[output].min(s.reserves[output]),U256::ONE,U256::ONE,U256::ONE)
         }
         (PoolState::EtherVista(s), PoolKind::V2) => {
             // Без фиксированной платы это верх курса для любого размера; её точная величина входит в quote.
-            let (rin, rout) = if zfo {
-                (s.reserve0, s.reserve1)
-            } else {
-                (s.reserve1, s.reserve0)
-            };
+            let (rin, rout) = if zfo { (s.reserve0,s.reserve1) } else { (s.reserve1,s.reserve0) };
             let backing = if zfo { s.balance0 } else { s.balance1 };
             let floor_in = if backing > rin { U256::ONE } else { rin };
             pair(rout, U256::ONE, floor_in, U256::ONE)
@@ -182,37 +138,16 @@ pub fn rate(ctx: &Ctx, e: &Entry, token_in: Address) -> Result<Ratio, String> {
             };
             pair(rout, U256::ONE, rin, U256::ONE)
         }
-        (PoolState::Surge(s), PoolKind::V2) => {
-            let cap = if token_in == s.token {
-                s.cash
-            } else {
-                s.capacity.min(s.stock)
-            };
-            pair(cap, U256::ONE, U256::ONE, U256::ONE)
+        (PoolState::Surge(s),PoolKind::V2) => {
+            let cap=if token_in==s.token {s.cash}else{s.capacity.min(s.stock)};
+            pair(cap,U256::ONE,U256::ONE,U256::ONE)
         }
-        (PoolState::Dagrow(s), PoolKind::V2) => {
-            if token_in == s.stable {
-                pair(s.reserves[1], s.stable_scale, s.reserves[0], U256::ONE)
-            } else {
-                pair(s.reserves[0], U256::ONE, s.reserves[1], s.stable_scale)
-            }
+        (PoolState::Dagrow(s),PoolKind::V2) => {
+            if token_in==s.stable {pair(s.reserves[1],s.stable_scale,s.reserves[0],U256::ONE)}
+            else {pair(s.reserves[0],U256::ONE,s.reserves[1],s.stable_scale)}
         }
-        (PoolState::ToonSwap(s), PoolKind::V2) => {
-            let i = usize::from(!zfo);
-            let rin = if s.balances[i] > s.reserves[i] {
-                U256::ONE
-            } else {
-                s.reserves[i]
-            };
-            pair(s.reserves[1 - i], U256::ONE, rin, U256::ONE)
-        }
-        (
-            PoolState::V2 { reserve0, reserve1 }
-            | PoolState::Oasis {
-                reserve0, reserve1, ..
-            },
-            PoolKind::V2,
-        ) => {
+        (PoolState::ToonSwap(s),PoolKind::V2) => { let i=usize::from(!zfo); let rin=if s.balances[i]>s.reserves[i] {U256::ONE} else {s.reserves[i]}; pair(s.reserves[1-i],U256::ONE,rin,U256::ONE) }
+        (PoolState::V2 { reserve0, reserve1 } | PoolState::Oasis { reserve0, reserve1, .. }, PoolKind::V2) => {
             let (r_in, r_out) = if zfo {
                 (*reserve0, *reserve1)
             } else {

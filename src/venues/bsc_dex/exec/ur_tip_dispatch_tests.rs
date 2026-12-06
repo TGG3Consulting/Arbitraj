@@ -95,29 +95,13 @@ async fn direct_buy_and_sell_dispatch_bare_before_channel_signatures_and_recover
         };
         // With a 10 wei BNB reserve, a wallet with exactly base+reserve
         // cannot fund a native-sale payment. Existing type-2 reserves count once.
-        ctx.settings
-            .set(
-                "risk.min_bnb_balance",
-                Scope::Global,
-                Some(serde_json::json!("0.000000000000000010")),
-                "test",
-            )
-            .await
-            .unwrap();
+        ctx.settings.set("risk.min_bnb_balance", Scope::Global,
+            Some(serde_json::json!("0.000000000000000010")), "test").await.unwrap();
         let base_need = U256::from(100u8);
         let reserved = U256::from(110u8);
-        assert_eq!(
-            plan.funded_floor(&ctx, U256::ONE, base_need, base_need),
-            Some(reserved)
-        );
-        assert_eq!(
-            plan.funded_floor(&ctx, U256::ONE, base_need, reserved),
-            Some(reserved)
-        );
-        assert_eq!(
-            plan.funded_floor(&ctx, U256::ZERO, base_need, base_need),
-            Some(base_need)
-        );
+        assert_eq!(plan.funded_floor(&ctx, U256::ONE, base_need, base_need), Some(reserved));
+        assert_eq!(plan.funded_floor(&ctx, U256::ONE, base_need, reserved), Some(reserved));
+        assert_eq!(plan.funded_floor(&ctx, U256::ZERO, base_need, base_need), Some(base_need));
         for r in &ready {
             let id = r.ch.id;
             if id == "blockrazor" {
@@ -146,78 +130,35 @@ async fn direct_buy_and_sell_dispatch_bare_before_channel_signatures_and_recover
             releases.push((tx, std::mem::replace(rx, blocked)));
         }
         let intent = tip_variants::preintent::Intent {
-            chain: 56,
-            wallet,
-            nonce,
-            venue: ctx.venue().0,
-            account: ctx.account.clone(),
-            queue: ctx.wallet().unwrap().queue_key,
-            start_block: 1,
-            to: router,
-            value: U256::ZERO,
-            input_hash: alloy_primitives::keccak256(&data),
-            anchor: alloy_primitives::B256::from([round as u8 + 1; 32]),
-            proof: tip_variants::TradeProof {
-                request: req.clone(),
-                account: ctx.account.clone(),
-                native_usdt: budget.native_usdt,
-                parse: parse.clone(),
-            },
+            chain:56, wallet, nonce, venue:ctx.venue().0, account:ctx.account.clone(),
+            queue:ctx.wallet().unwrap().queue_key, start_block:1, to:router, value:U256::ZERO,
+            input_hash:alloy_primitives::keccak256(&data), anchor:alloy_primitives::B256::from([round as u8+1;32]),
+            proof:tip_variants::TradeProof{request:req.clone(), account:ctx.account.clone(),
+                native_usdt:budget.native_usdt,parse:parse.clone()},
         };
-        tip_variants::preintent::reserve(&ctx, &intent)
-            .await
-            .unwrap();
-        let duplicate = tip_variants::preintent::reserve(&ctx, &intent)
-            .await
-            .unwrap_err();
-        assert_eq!(
-            duplicate.code,
-            crate::gateway::errors::ErrorCode::NonceConflict
-        );
-        let mut stale = intent.clone();
-        stale.anchor = alloy_primitives::B256::repeat_byte(0x44);
-        assert!(
-            !tip_variants::preintent::release(&ctx, &stale)
-                .await
-                .unwrap()
-        );
-        assert!(
-            tip_variants::preintent::adopt_bare(&ctx, &stale, base.hash)
-                .await
-                .is_err()
-        );
-        assert_eq!(
-            tip_variants::preintent::load(&ctx, wallet, nonce)
-                .await
-                .unwrap()
-                .unwrap()
-                .anchor,
-            intent.anchor
-        );
+        tip_variants::preintent::reserve(&ctx,&intent).await.unwrap();
+        let duplicate=tip_variants::preintent::reserve(&ctx,&intent).await.unwrap_err();
+        assert_eq!(duplicate.code,crate::gateway::errors::ErrorCode::NonceConflict);
+        let mut stale=intent.clone();
+        stale.anchor=alloy_primitives::B256::repeat_byte(0x44);
+        assert!(!tip_variants::preintent::release(&ctx,&stale).await.unwrap());
+        assert!(tip_variants::preintent::adopt_bare(&ctx,&stale,base.hash).await.is_err());
+        assert_eq!(tip_variants::preintent::load(&ctx,wallet,nonce).await.unwrap().unwrap().anchor,intent.anchor);
         // A stopped real writer cannot promote the nonce to the signed hash or any alias.
-        let (unlock, wait) = std::sync::mpsc::channel::<()>();
-        let (entered, started) = tokio::sync::oneshot::channel();
-        let db = ctx.journal.db().clone();
-        let writer = tokio::spawn(async move {
-            db.wallet()
-                .write(move |_| {
-                    let _ = entered.send(());
-                    wait.recv_timeout(Duration::from_secs(8))
-                        .map_err(|_| rusqlite::Error::InvalidQuery)?;
-                    Ok(())
-                })
-                .await
-                .unwrap()
-        });
+        let (unlock,wait)=std::sync::mpsc::channel::<()>();
+        let (entered,started)=tokio::sync::oneshot::channel();
+        let db=ctx.journal.db().clone();
+        let writer=tokio::spawn(async move{db.wallet().write(move|_|{
+            let _=entered.send(());
+            wait.recv_timeout(Duration::from_secs(8)).map_err(|_|rusqlite::Error::InvalidQuery)?;
+            Ok(())
+        }).await.unwrap()});
         started.await.unwrap();
-        let public = ctx.clone();
-        let expected_hash = base.hash;
-        let stored = intent.clone();
-        let promotion = async move {
-            tip_variants::preintent::adopt_bare(&public, &stored, expected_hash).await
-        }
-        .boxed()
-        .shared();
+        let public=ctx.clone();
+        let expected_hash=base.hash;
+        let stored=intent.clone();
+        let promotion=async move{tip_variants::preintent::adopt_bare(&public,&stored,expected_hash).await}
+            .boxed().shared();
         let stats = Stats::default();
         let inspect = async {
             let bare = ready.iter().position(|r| r.ch.id == "blockrazor").unwrap();
@@ -234,15 +175,8 @@ async fn direct_buy_and_sell_dispatch_bare_before_channel_signatures_and_recover
                     .enumerate()
                     .all(|(i, w)| i == bare || w.lock().unwrap().is_empty())
             );
-            assert!(tip_variants::load(&ctx, base.hash).await.unwrap().is_none());
-            assert_eq!(
-                tip_variants::preintent::load(&ctx, wallet, nonce)
-                    .await
-                    .unwrap()
-                    .unwrap()
-                    .anchor,
-                intent.anchor
-            );
+            assert!(tip_variants::load(&ctx,base.hash).await.unwrap().is_none());
+            assert_eq!(tip_variants::preintent::load(&ctx,wallet,nonce).await.unwrap().unwrap().anchor,intent.anchor);
             unlock.send(()).unwrap();
             writer.await.unwrap();
             for (tx, mut signer) in releases {

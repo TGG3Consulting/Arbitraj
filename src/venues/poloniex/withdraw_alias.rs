@@ -96,11 +96,7 @@ fn resolve_or_lookup(created: &Transfer, sent: &mut Transfer) -> bool {
     if !same_withdrawal_fee(created, sent) {
         return false;
     }
-    if sent
-        .asset
-        .ticker
-        .eq_ignore_ascii_case(&created.asset.ticker)
-    {
+    if sent.asset.ticker.eq_ignore_ascii_case(&created.asset.ticker) {
         if created.asset.contract.is_some() {
             apply(created, sent);
         }

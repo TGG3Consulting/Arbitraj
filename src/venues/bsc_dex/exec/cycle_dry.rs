@@ -185,9 +185,8 @@ async fn fill(
         sim.approvals,
         sim.gas_approve,
     )?;
-    let (net, rates, _) = funded_net(
-        &fee_quote,
-        base,
+    let (net,rates,_) = funded_net(
+        &fee_quote,base,
         (out, req.input),
         &bill,
         rates,

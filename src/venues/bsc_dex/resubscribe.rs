@@ -147,21 +147,14 @@ impl Subs {
         let eth_books = p.ctx.chain_id() == Some(ETHEREUM_MAINNET);
         let base_books = p.ctx.chain_id() == Some(BASE_MAINNET);
         if eth_books {
-            new.push(tokio::spawn(super::tokenlon::book::run(
-                p.clone(),
-                out.clone(),
-            )));
+            new.push(tokio::spawn(super::tokenlon::book::run(p.clone(),out.clone())));
             new.push(tokio::spawn(super::fermi::markets::run(
                 p.clone(),
                 out.clone(),
             )));
         }
         if base_books {
-            new.push(tokio::spawn(super::ryze::book::run(
-                p.clone(),
-                assets.clone(),
-                out.clone(),
-            )));
+            new.push(tokio::spawn(super::ryze::book::run(p.clone(),assets.clone(),out.clone())));
             new.push(tokio::spawn(super::hanji::feed::run(
                 p.clone(),
                 out.clone(),

@@ -86,16 +86,10 @@ async fn check(
     let limits = ctx.limits()?;
     let (status, body) = market_http::exchange(HTTP_SERVICE, ctx.http.get(url), limits)
         .await
-        .map_err(|e| {
-            ctx.err(
-                if e.held() {
-                    ErrorCode::RateLimited
-                } else {
-                    ErrorCode::Unreachable
-                },
-                e.description(&limits),
-            )
-        })?;
+        .map_err(|e| ctx.err(
+            if e.held() { ErrorCode::RateLimited } else { ErrorCode::Unreachable },
+            e.description(&limits),
+        ))?;
     if !status.is_success() {
         return Err(bad(ctx, "Native RFQ отклонил запрос"));
     }

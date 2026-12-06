@@ -7,9 +7,7 @@ pub(super) fn fill(
     receipt: &send::receipt::Receipt,
     router: alloy::primitives::Address,
 ) -> Option<(U256, U256)> {
-    if proof.bop.is_some() {
-        return super::bop_receipt::fill(proof, receipt, router);
-    }
+    if proof.bop.is_some() { return super::bop_receipt::fill(proof,receipt,router); }
     let one = |who, topic| {
         let mut logs = receipt
             .logs

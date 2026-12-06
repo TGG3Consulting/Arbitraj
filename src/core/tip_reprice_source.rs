@@ -1,16 +1,11 @@
 //! Inputs for an exit-only reprice of a direct DEX buy. Every quote uses the
 //! same in-memory CEX book, including other group sales ahead of this order.
-use super::{
-    convert::Rates,
-    costs_source::Source,
-    dirctx::DirCtx,
-    engine::Core,
-    plan_costs::PlanCosts,
-    size::Fail,
-    types::{Cost, Direction, Quote, Side},
-};
-use crate::gateway::frozen::{QuoteSnapshot, deepest};
 use rust_decimal::Decimal;
+use crate::gateway::frozen::{QuoteSnapshot, deepest};
+use super::{
+    convert::Rates, costs_source::Source, dirctx::DirCtx, engine::Core,
+    plan_costs::PlanCosts, size::Fail, types::{Cost, Direction, Quote, Side},
+};
 
 pub(super) struct Exit<'a> {
     pub core: &'a Core,
@@ -21,50 +16,29 @@ pub(super) struct Exit<'a> {
 }
 
 pub(super) fn competition(core: &Core, d: &Direction) -> (Decimal, Option<String>) {
-    if super::ride_quote::idle(core, d) {
-        return (Decimal::ZERO, None);
-    }
-    (
-        super::ride_quote::sell_ahead(core, d),
-        super::coin_ride::group_running(core, d),
-    )
+    if super::ride_quote::idle(core, d) { return (Decimal::ZERO, None); }
+    (super::ride_quote::sell_ahead(core, d), super::coin_ride::group_running(core, d))
 }
 
 /// A group can have been created by this order after its initial precheck.
 /// Only continue a shared return when the accepted plan actually used it.
 pub(super) fn shared_return(cx: &DirCtx, calc: &super::costs::Calc, plan: &PlanCosts) -> bool {
-    let Some(info) = &cx.usdt_b else {
-        return false;
-    };
-    if !cx.return_per_trade || info.withdraw_fee.unwrap_or_default() <= Decimal::ZERO {
-        return false;
-    }
+    let Some(info) = &cx.usdt_b else { return false; };
+    if !cx.return_per_trade || info.withdraw_fee.unwrap_or_default() <= Decimal::ZERO { return false; }
     let asset = &info.asset.ticker;
-    let sale_fee: Decimal = calc
-        .sell_quote
-        .costs
-        .iter()
+    let sale_fee: Decimal = calc.sell_quote.costs.iter()
         .filter(|c| !c.in_price && c.paid_in.is_none() && &c.asset == asset)
-        .map(|c| c.amount)
-        .sum();
+        .map(|c| c.amount).sum();
     let net = calc.proceeds - sale_fee;
-    let Ok(shared) = super::costs_withdraw::return_b_top_up(cx, net) else {
-        return false;
-    };
-    let original: Decimal = plan
-        .returns
-        .iter()
-        .filter(|c| &c.asset == asset)
-        .map(|c| c.amount)
-        .sum();
+    let Ok(shared) = super::costs_withdraw::return_b_top_up(cx, net) else { return false; };
+    let original: Decimal = plan.returns.iter().filter(|c| &c.asset == asset).map(|c| c.amount).sum();
     !plan.returns.is_empty() && shared.iter().map(|c| c.amount).sum::<Decimal>() == original
 }
 
 impl Exit<'_> {
     fn total(&self, qty: Decimal) -> Result<Decimal, Fail> {
         let offset = self.ahead.as_ref().map_or(Decimal::ZERO, |q| q.qty);
-        qty.checked_add(offset)
-            .ok_or_else(|| Fail::Stop("group sell quantity overflow".into()))
+        qty.checked_add(offset).ok_or_else(|| Fail::Stop("group sell quantity overflow".into()))
     }
 }
 
@@ -77,30 +51,17 @@ fn group_quote(total: Quote, ahead: Option<&Quote>, qty: Decimal) -> Quote {
 
 impl Source for Exit<'_> {
     async fn quote(&self, d: &Direction, sell: bool, qty: Decimal) -> Result<Quote, Fail> {
-        if !sell {
-            return Err(Fail::Stop("exit source only quotes a sale".into()));
-        }
-        let quote = self
-            .book
-            .quote(self.total(qty)?)
-            .await
+        if !sell { return Err(Fail::Stop("exit source only quotes a sale".into())); }
+        let quote = self.book.quote(self.total(qty)?).await
             .map_err(|e| super::costs_quote::classify(&d.sell_on.0, &e))?;
         let quote = group_quote(quote, self.ahead.as_ref(), qty);
-        Ok(super::venue_ticker::quote_back(
-            self.core, &d.asset, &d.sell_on, quote,
-        ))
+        Ok(super::venue_ticker::quote_back(self.core, &d.asset, &d.sell_on, quote))
     }
 
     fn worst(&self, _: &Direction, sell: bool, qty: Decimal, _: Decimal) -> Result<Decimal, Fail> {
-        let book = self
-            .book
-            .book()
-            .ok_or_else(|| Fail::Stop("CEX book missing".into()))?;
-        if !sell {
-            return Err(Fail::Stop("exit source only quotes a sale".into()));
-        }
-        deepest(book, Side::Sell, self.total(qty)?)
-            .ok_or_else(|| Fail::TooLarge("CEX sell depth".into()))
+        let book = self.book.book().ok_or_else(|| Fail::Stop("CEX book missing".into()))?;
+        if !sell { return Err(Fail::Stop("exit source only quotes a sale".into())); }
+        deepest(book, Side::Sell, self.total(qty)?).ok_or_else(|| Fail::TooLarge("CEX sell depth".into()))
     }
 
     async fn withdraw(&self, cx: &DirCtx, qty: Decimal) -> Result<Vec<Cost>, Fail> {
@@ -108,86 +69,43 @@ impl Source for Exit<'_> {
     }
 
     async fn ret(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
-        if self.shared_return {
-            return super::costs_withdraw::return_b_top_up(cx, amount);
-        }
-        let info = cx
-            .usdt_b
-            .as_ref()
-            .ok_or_else(|| Fail::Stop("missing CEX return network".into()))?;
+        if self.shared_return { return super::costs_withdraw::return_b_top_up(cx, amount); }
+        let info = cx.usdt_b.as_ref().ok_or_else(|| Fail::Stop("missing CEX return network".into()))?;
         Ok(vec![super::costs_withdraw::cex_return_fee(info, amount)?])
     }
 
-    async fn rates(
-        &self,
-        cx: &DirCtx,
-        coin: &str,
-        price: Decimal,
-        costs: &[Cost],
-    ) -> Result<Rates, Fail> {
+    async fn rates(&self, cx: &DirCtx, coin: &str, price: Decimal, costs: &[Cost]) -> Result<Rates, Fail> {
         self.plan.rates(cx, coin, price, costs)
     }
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        core::types::{Asset, OrderBook, PriceLevel, VenueId},
-        gateway::frozen::{BookFee, FrozenBook},
-    };
+    use crate::{core::types::{Asset, OrderBook, VenueId, PriceLevel}, gateway::frozen::{BookFee, FrozenBook}};
     use serde_json::Value;
 
     #[test]
     fn another_group_order_ahead_uses_its_real_levels_and_leaves_only_marginal_fees() {
-        let v: Value = serde_json::from_str(include_str!(
-            "../../tests/data/bsc_ur_tip/beldex-admission.json"
-        ))
-        .unwrap();
-        let bids = v["bids"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|level| PriceLevel {
-                price: level[0].as_str().unwrap().parse().unwrap(),
-                qty: level[1].as_str().unwrap().parse().unwrap(),
-            })
-            .collect();
-        let received_at =
-            chrono::DateTime::from_timestamp_nanos(v["book_received_ns"].as_i64().unwrap());
-        let asset = Asset {
-            chain: None,
-            contract: None,
-            ticker: "BELDEX".into(),
-        };
+        let v: Value = serde_json::from_str(include_str!("../../tests/data/bsc_ur_tip/beldex-admission.json")).unwrap();
+        let bids = v["bids"].as_array().unwrap().iter().map(|level| PriceLevel {
+            price: level[0].as_str().unwrap().parse().unwrap(), qty: level[1].as_str().unwrap().parse().unwrap(),
+        }).collect();
+        let received_at = chrono::DateTime::from_timestamp_nanos(v["book_received_ns"].as_i64().unwrap());
+        let asset = Asset { chain: None, contract: None, ticker: "BELDEX".into() };
         let venue = VenueId("bingx".into());
         let book = FrozenBook {
-            book: OrderBook {
-                venue: venue.clone(),
-                asset: asset.clone(),
-                bids,
-                asks: vec![],
-                exchange_time: None,
-                received_at,
-            },
-            venue,
-            asset,
-            side: Side::Sell,
-            taken_at: received_at,
+            book: OrderBook { venue: venue.clone(), asset: asset.clone(), bids, asks: vec![], exchange_time: None, received_at },
+            venue, asset, side: Side::Sell, taken_at: received_at,
             fee: BookFee::in_received(Decimal::new(1, 3), Side::Sell, "BELDEX", "USDT"),
         };
         let qty = Decimal::from(873);
         let off = book.price(Decimal::new(2887, 1));
         let group = group_quote(book.price(qty + off.qty), Some(&off), qty);
         let single = group_quote(book.price(qty), None, qty);
-        assert_eq!(
-            (group.avg_price * qty).round_dp(6),
-            "60.205772".parse().unwrap()
-        );
-        assert_eq!(
-            (single.avg_price * qty).round_dp(6),
-            "60.500216".parse().unwrap()
-        );
+        assert_eq!((group.avg_price * qty).round_dp(6), "60.205772".parse().unwrap());
+        assert_eq!((single.avg_price * qty).round_dp(6), "60.500216".parse().unwrap());
         assert_eq!(group.costs[0].amount, "0.060205772".parse().unwrap());
     }
 }

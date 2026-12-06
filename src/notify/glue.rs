@@ -106,13 +106,7 @@ pub fn push(n: &Notifier, code: &str, venue: Option<&str>, text: &str) {
 }
 
 /// push с кнопками события (решение 497, А.6). Ошибок нет.
-pub fn push_acts(
-    n: &Notifier,
-    code: &str,
-    venue: Option<&str>,
-    text: &str,
-    acts: Vec<super::acts::Act>,
-) {
+pub fn push_acts(n: &Notifier, code: &str, venue: Option<&str>, text: &str, acts: Vec<super::acts::Act>) {
     let mut key = venue.unwrap_or_default().to_string();
     if QUEUE_CODES.contains(&code) {
         key = format!("{key}|{code}");
@@ -139,11 +133,7 @@ pub fn push_acts(
 /// Текст одного сообщения на пачку (≥ 2 событий): заголовок и текст каждого события без хвоста «Подробно».
 /// Принимает: ключ площадки, события. Возвращает: текст без разметки. Ошибок нет.
 pub fn batch_text(key: &str, items: &[Item]) -> String {
-    if let Some(code) = items
-        .first()
-        .map(|i| i.code.as_str())
-        .filter(|c| QUEUE_CODES.contains(c))
-    {
+    if let Some(code) = items.first().map(|i| i.code.as_str()).filter(|c| QUEUE_CODES.contains(c)) {
         return queue_batch_text(code, items);
     }
     let who = if key.is_empty() {
@@ -233,13 +223,7 @@ impl Notifier {
         };
         // Решение 497 (spec-T А.2): 429 — пауза чата retry_after (общая, chat_pace.rs) и повтор того же сообщения, пока
         // queue::retry_allowed (не задан notify.retry_max — до доставки); темп чата — notify.chat_min_interval_ms.
-        let gap = self
-            .settings
-            .integer(
-                super::dispatch::CHAT_MIN_INTERVAL,
-                crate::settings::read::At::default(),
-            )
-            .ok();
+        let gap = self.settings.integer(super::dispatch::CHAT_MIN_INTERVAL, crate::settings::read::At::default()).ok();
         let mut tries = 0;
         let res = loop {
             super::chat_pace::wait(&ready.chat, gap).await;

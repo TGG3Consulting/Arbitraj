@@ -118,29 +118,10 @@ async fn pass(
     no_answer += woo_no_answer;
     // Решение 292: пулы StableSwap из dex.stable_pools (Saddle, Curve 2020) — кандидаты по монетам самого пула.
     let mut extra = stable_list::scan(ctx, coins, &quote_list, size).await;
-    Box::pin(super::basestonk_directory::scan(
-        ctx,
-        coins,
-        &quote_list,
-        size,
-        &mut extra,
-    ))
-    .await;
-    Box::pin(super::fluid_lite_directory::scan(
-        ctx,
-        coins,
-        &quote_list,
-        &mut extra,
-    ))
-    .await;
-    Box::pin(super::ambient_directory::scan(
-        ctx,
-        coins,
-        &quote_list,
-        &mut extra,
-    ))
-    .await;
-    super::euler_directory::extend(ctx, coins, &quote_list, &mut extra);
+    Box::pin(super::basestonk_directory::scan(ctx,coins,&quote_list,size,&mut extra)).await;
+    Box::pin(super::fluid_lite_directory::scan(ctx,coins,&quote_list,&mut extra)).await;
+    Box::pin(super::ambient_directory::scan(ctx,coins,&quote_list,&mut extra)).await;
+    super::euler_directory::extend(ctx,coins,&quote_list,&mut extra);
     super::infinity_seeds::extend(ctx, coins, &quote_list, &mut extra);
     super::umia_seeds::extend(ctx, &plan.umia, coins, &quote_list, &mut extra);
     for (coin, list) in extra.found {
@@ -155,123 +136,59 @@ async fn pass(
     }
     notes.extend(metric.notes);
     no_answer += metric.no_answer;
-    let ll = Box::pin(super::llamma_directory::scan(ctx, coins, &quote_list)).await;
-    for (coin, rows) in ll.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(ll.notes);
-    no_answer += ll.no_answer;
-    let yb = Box::pin(super::yield_basis_directory::scan(ctx, coins, &quote_list)).await;
-    for (coin, rows) in yb.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(yb.notes);
-    no_answer += yb.no_answer;
-    let bv1 = Box::pin(super::balancer_v1_directory::scan(ctx, coins, &quote_list)).await;
-    for (coin, rows) in bv1.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(bv1.notes);
-    no_answer += bv1.no_answer;
+    let ll=Box::pin(super::llamma_directory::scan(ctx,coins,&quote_list)).await;
+    for (coin,rows) in ll.found {found.entry(coin).or_default().extend(rows);}
+    notes.extend(ll.notes);no_answer+=ll.no_answer;
+    let yb=Box::pin(super::yield_basis_directory::scan(ctx,coins,&quote_list)).await;
+    for (coin,rows) in yb.found {found.entry(coin).or_default().extend(rows);}
+    notes.extend(yb.notes);no_answer+=yb.no_answer;
+    let bv1=Box::pin(super::balancer_v1_directory::scan(ctx,coins,&quote_list)).await;
+    for (coin,rows) in bv1.found {found.entry(coin).or_default().extend(rows);}
+    notes.extend(bv1.notes);no_answer+=bv1.no_answer;
     // Реестр Balancer V1 не догнан за проход (balancer_v1_directory.rs) — повтор через dex.verify_retry_s.
-    let behind = bv1.behind;
-    let aqua = super::aqua_directory::scan(ctx, coins, &quote_list);
-    for (coin, rows) in aqua.found {
-        found.entry(coin).or_default().extend(rows);
-    }
+    let behind=bv1.behind;
+    let aqua=super::aqua_directory::scan(ctx,coins,&quote_list);
+    for (coin, rows) in aqua.found {found.entry(coin).or_default().extend(rows);}
     notes.extend(aqua.notes);
-    let legacy = Box::pin(super::bancor_legacy_directory::scan(
-        ctx,
-        coins,
-        &quote_list,
-    ))
-    .await;
-    for (coin, rows) in legacy.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(legacy.notes);
-    no_answer += legacy.no_answer;
-    let bancor = Box::pin(super::bancor_directory::scan(ctx, coins, &quote_list)).await;
-    for (coin, rows) in bancor.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(bancor.notes);
-    no_answer += bancor.no_answer;
-    let mav = Box::pin(super::maverick_one_directory::scan(ctx, coins, &quote_list)).await;
-    for (coin, rows) in mav.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(mav.notes);
-    no_answer += mav.no_answer;
-    let carbon = super::carbon_directory::scan(ctx, coins, &quote_list).await;
-    for (coin, rows) in carbon.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(carbon.notes);
-    no_answer += carbon.no_answer;
-    let brokers = super::brokerbot_directory::scan(ctx, coins, &quote_list);
-    for (coin, rows) in brokers.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    let temple = Box::pin(super::temple_directory::scan(ctx, coins, &quote_list)).await;
-    for (coin, rows) in temple.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(temple.notes);
-    no_answer += temple.no_answer;
-    let ranges = Box::pin(super::puzzle_ranges::scan(ctx, coins, &quote_list)).await;
-    for (coin, rows) in ranges.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(ranges.notes);
-    no_answer += ranges.no_answer;
-    let prop = super::prop_venue::directory(ctx, coins, &quote_list);
-    for (coin, rows) in prop.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(prop.notes);
-    no_answer += prop.no_answer;
-    let integral = Box::pin(super::integral_directory::scan(ctx, coins, &quote_list)).await;
-    for (coin, rows) in integral.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(integral.notes);
-    no_answer += integral.no_answer;
-    let pendle = super::pendle::scan(ctx, coins, &quote_list);
-    for (coin, rows) in pendle.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(pendle.notes);
-    no_answer += pendle.no_answer;
-    let surge = super::surge::scan(ctx, coins, &quote_list);
-    for (coin, rows) in surge.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(surge.notes);
-    no_answer += surge.no_answer;
-    let plaza = Box::pin(super::defiplaza::scan(ctx, coins, &quote_list)).await;
-    for (coin, rows) in plaza.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(plaza.notes);
-    no_answer += plaza.no_answer;
-    let dag = Box::pin(super::dagrow::scan(ctx, coins, &quote_list)).await;
-    for (coin, rows) in dag.found {
-        found.entry(coin).or_default().extend(rows);
-    }
-    notes.extend(dag.notes);
-    no_answer += dag.no_answer;
-    let n_calls = bv1.calls
-        + bancor.calls
-        + integral.calls
-        + plaza.calls
-        + dag.calls
-        + temple.calls
-        + carbon.calls
-        + plan.calls.len()
-        + extra.calls
-        + metric.calls
-        + woo_calls;
+    let legacy=Box::pin(super::bancor_legacy_directory::scan(ctx,coins,&quote_list)).await;
+    for (coin,rows) in legacy.found {found.entry(coin).or_default().extend(rows);}
+    notes.extend(legacy.notes); no_answer+=legacy.no_answer;
+    let bancor=Box::pin(super::bancor_directory::scan(ctx,coins,&quote_list)).await;
+    for (coin,rows) in bancor.found {found.entry(coin).or_default().extend(rows);}
+    notes.extend(bancor.notes);no_answer+=bancor.no_answer;
+    let mav=Box::pin(super::maverick_one_directory::scan(ctx,coins,&quote_list)).await;
+    for (coin,rows) in mav.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(mav.notes);no_answer+=mav.no_answer;
+    let carbon=super::carbon_directory::scan(ctx,coins,&quote_list).await;
+    for (coin,rows) in carbon.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(carbon.notes);no_answer+=carbon.no_answer;
+    let brokers=super::brokerbot_directory::scan(ctx,coins,&quote_list);
+    for (coin,rows) in brokers.found{found.entry(coin).or_default().extend(rows);}
+    let temple=Box::pin(super::temple_directory::scan(ctx,coins,&quote_list)).await;
+    for (coin,rows) in temple.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(temple.notes);no_answer+=temple.no_answer;
+    let ranges=Box::pin(super::puzzle_ranges::scan(ctx,coins,&quote_list)).await;
+    for (coin,rows) in ranges.found {found.entry(coin).or_default().extend(rows);}
+    notes.extend(ranges.notes); no_answer+=ranges.no_answer;
+    let prop=super::prop_venue::directory(ctx,coins,&quote_list);
+    for (coin,rows) in prop.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(prop.notes);no_answer+=prop.no_answer;
+    let integral=Box::pin(super::integral_directory::scan(ctx,coins,&quote_list)).await;
+    for (coin,rows) in integral.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(integral.notes);no_answer+=integral.no_answer;
+    let pendle=super::pendle::scan(ctx,coins,&quote_list);
+    for (coin,rows) in pendle.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(pendle.notes);no_answer+=pendle.no_answer;
+    let surge=super::surge::scan(ctx,coins,&quote_list);
+    for (coin,rows) in surge.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(surge.notes);no_answer+=surge.no_answer;
+    let plaza=Box::pin(super::defiplaza::scan(ctx,coins,&quote_list)).await;
+    for (coin,rows) in plaza.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(plaza.notes);no_answer+=plaza.no_answer;
+    let dag=Box::pin(super::dagrow::scan(ctx,coins,&quote_list)).await;
+    for (coin,rows) in dag.found{found.entry(coin).or_default().extend(rows);}
+    notes.extend(dag.notes);no_answer+=dag.no_answer;
+    let n_calls = bv1.calls + bancor.calls + integral.calls + plaza.calls + dag.calls + temple.calls + carbon.calls + plan.calls.len() + extra.calls + metric.calls + woo_calls;
     let total: usize = found.values().map(Vec::len).sum();
     let (fresh, keep) = ctx.index.with(|s| {
         let mut fresh = Vec::new();

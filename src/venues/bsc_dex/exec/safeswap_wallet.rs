@@ -358,53 +358,22 @@ mod tests {
     use super::*;
     use serde_json::Value;
     #[test]
-    fn degen_taxed_funding_is_measured_by_the_attested_contract() {
-        let archive: Value = serde_json::from_reader(flate2::read::GzDecoder::new(
-            include_bytes!(
-                "../../../../tests/data/first_run_dex_2026-11-26/degenswap_ethereum_funded.json.gz"
-            )
-            .as_slice(),
-        ))
-        .unwrap();
-        let addr = |v: &Value| v.as_str().unwrap().parse::<Address>().unwrap();
-        let mut count = 0;
-        for r in archive["cases"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|r| r["mode"] == "module" && r["sell"].is_object())
-        {
-            for side in ["buy", "sell"] {
-                let x = &r[side]["exact"];
-                let data = x["transaction"]["data"]
-                    .as_str()
-                    .unwrap()
-                    .parse::<Bytes>()
-                    .unwrap();
-                let call = IVistaFlow::swapFromCall::abi_decode(&data).unwrap();
-                let p = Proof {
-                    native_router: false,
-                    degen_module: true,
-                    pool: addr(&r["pool"]),
-                    module: addr(&r["module"]),
-                    payer: addr(&r["payer"]),
-                    input: call.tokenIn,
-                    output: call.tokenOut,
-                    budget: call.amount,
-                    minimum: call.minimum,
-                    deadline: call.deadline,
-                };
-                let logs: Vec<crate::venues::bsc_dex::check::simulate::SimLog> =
-                    serde_json::from_value(x["logs"].clone()).unwrap();
-                assert_eq!(p.data(), data);
-                assert_eq!(p.measured(&logs), Some((call.amount, call.minimum)));
-                let mut missing = logs.clone();
-                missing.retain(|l| l.address != p.module);
-                assert_eq!(p.measured(&missing), None);
-                count += 1;
+    fn degen_taxed_funding_is_measured_by_the_attested_contract(){
+        let archive:Value=serde_json::from_reader(flate2::read::GzDecoder::new(include_bytes!("../../../../tests/data/first_run_dex_2026-11-26/degenswap_ethereum_funded.json.gz").as_slice())).unwrap();
+        let addr=|v:&Value|v.as_str().unwrap().parse::<Address>().unwrap();
+        let mut count=0;
+        for r in archive["cases"].as_array().unwrap().iter().filter(|r|r["mode"]=="module" && r["sell"].is_object()){
+            for side in ["buy","sell"]{
+                let x=&r[side]["exact"];let data=x["transaction"]["data"].as_str().unwrap().parse::<Bytes>().unwrap();
+                let call=IVistaFlow::swapFromCall::abi_decode(&data).unwrap();
+                let p=Proof{native_router:false,degen_module:true,pool:addr(&r["pool"]),module:addr(&r["module"]),payer:addr(&r["payer"]),input:call.tokenIn,output:call.tokenOut,budget:call.amount,minimum:call.minimum,deadline:call.deadline};
+                let logs:Vec<crate::venues::bsc_dex::check::simulate::SimLog>=serde_json::from_value(x["logs"].clone()).unwrap();
+                assert_eq!(p.data(),data);assert_eq!(p.measured(&logs),Some((call.amount,call.minimum)));
+                let mut missing=logs.clone();missing.retain(|l|l.address!=p.module);
+                assert_eq!(p.measured(&missing),None);count+=1;
             }
         }
-        assert_eq!(count, 92);
+        assert_eq!(count,92);
     }
     #[test]
     fn signed_wallet_orders_rebuild_from_their_archived_debits_and_credits() {

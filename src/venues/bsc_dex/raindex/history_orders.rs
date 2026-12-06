@@ -1,6 +1,6 @@
 //! Проверенный снимок открытых ордеров и изменения одной книги в порядке EVM.
-use super::{source::Raw, wire, *};
 use crate::settings::evm_profiles::BASE_MAINNET;
+use super::{source::Raw, wire, *};
 use alloy::{
     rpc::types::Log,
     sol_types::{SolEvent, SolValue},
@@ -63,18 +63,9 @@ pub(super) fn seed(p: Profile, deployment: u64) -> Option<(Cursor, Arc<Raw>)> {
 
 pub(super) fn topics(version: u8) -> Option<[B256; 2]> {
     Some(match version {
-        3 => [
-            wire::AddOrder::SIGNATURE_HASH,
-            wire::RemoveOrder::SIGNATURE_HASH,
-        ],
-        4 => [
-            wire::AddOrderV2::SIGNATURE_HASH,
-            wire::RemoveOrderV2::SIGNATURE_HASH,
-        ],
-        5..=7 => [
-            wire::AddOrderV3::SIGNATURE_HASH,
-            wire::RemoveOrderV3::SIGNATURE_HASH,
-        ],
+        3 => [wire::AddOrder::SIGNATURE_HASH, wire::RemoveOrder::SIGNATURE_HASH],
+        4 => [wire::AddOrderV2::SIGNATURE_HASH, wire::RemoveOrderV2::SIGNATURE_HASH],
+        5..=7 => [wire::AddOrderV3::SIGNATURE_HASH, wire::RemoveOrderV3::SIGNATURE_HASH],
         _ => return None,
     })
 }

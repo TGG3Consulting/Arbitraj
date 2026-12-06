@@ -133,10 +133,7 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
     // winning swap. Keep sending the swap without a legacy fallback payment.
     // spec-K К-2: адрес чаевых совпадает с другим платящим каналом — без фиксированных чаевых (канал готов).
     let tip = if ch.tips
-        && !matches!(
-            super::tip_guard::state(ctx, ch.id),
-            super::tip_guard::TipState::Blocked(_)
-        )
+        && !matches!(super::tip_guard::state(ctx, ch.id), super::tip_guard::TipState::Blocked(_))
         && !st.has_exact("channel.tip_matrix", &s)
         && st.flag_in("channel.tip_enabled", &s).map_err(nc)?
     {
@@ -160,9 +157,7 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
         submit,
         http_ms,
         tip,
-        bundle_max_txs: (method == SendMethod::Bundle)
-            .then(|| st.integer_in("channel.bundle_max_txs", &s).ok())
-            .flatten(),
+        bundle_max_txs: (method == SendMethod::Bundle).then(|| st.integer_in("channel.bundle_max_txs", &s).ok()).flatten(),
     })
 }
 
@@ -315,13 +310,7 @@ impl Ready {
                 Ok(_) => Ok(()),
                 Err(e) if e.message.to_ascii_lowercase().contains("already known") => Ok(()),
                 // spec-K К-7: тот же бандл уже в канале (48 Club, NodeReal: -38000 «bundle already exist») — принято.
-                Err(e)
-                    if e.message
-                        .to_ascii_lowercase()
-                        .contains("bundle already exist") =>
-                {
-                    Ok(())
-                }
+                Err(e) if e.message.to_ascii_lowercase().contains("bundle already exist") => Ok(()),
                 Err(e) if conditional => Err(sequencer_cond::explain(&text, e)),
                 Err(e) if sync => Err(seq_opts::explain_sync(&text, e)),
                 Err(e) => Err(e),

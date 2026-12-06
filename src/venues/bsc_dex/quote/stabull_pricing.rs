@@ -32,33 +32,11 @@ pub(super) async fn debit(
 ) -> GatewayResult<U256> {
     let at = head.selector();
     let (nominal, balance) = tokio::try_join!(
-        async {
-            if matches!(terms.form, Form::Euler { .. }) {
-                call::canonical(
-                    ctx,
-                    &at,
-                    terms.pool,
-                    crate::venues::bsc_dex::pools::euler_swap::IEuler::computeQuoteCall {
-                        input,
-                        output,
-                        amount: want,
-                        exactIn: false,
-                    },
-                )
-                .await
-            } else {
-                call::canonical(
-                    ctx,
-                    &at,
-                    terms.pool,
-                    IStabull::viewTargetSwapCall {
-                        a: input,
-                        b: output,
-                        amount: want,
-                    },
-                )
-                .await
-            }
+        async{
+            if matches!(terms.form,Form::Euler{..}){
+                call::canonical(ctx,&at,terms.pool,crate::venues::bsc_dex::pools::euler_swap::IEuler::computeQuoteCall{
+                    input,output,amount:want,exactIn:false}).await
+            }else{call::canonical(ctx,&at,terms.pool,IStabull::viewTargetSwapCall{a:input,b:output,amount:want}).await}
         },
         dagrow::balance(ctx, input, payer, &at)
     )?;
@@ -116,49 +94,23 @@ pub(super) async fn options(
     let pool = e.pool.reference.address();
     let mut rows = Vec::new();
     let mut targets = Vec::new();
-    if graph
-        && e.family.variant.euler()
-        && let Ok(Some(executor)) = executor::address(ctx)
-        && let Some((key, manager)) = crate::venues::bsc_dex::pools::euler_hook::step(ctx, e)
-        && crate::venues::bsc_dex::pools::euler_hook::canonical(
-            ctx,
-            e.family,
-            pool,
-            (e.pool.token0, e.pool.token1),
-            &at,
-        )
-        .await
-        .ok()
-            == e.key
-    {
-        let step = V5Step {
-            native: None,
-            kind: 19,
-            pool: manager,
-            data: key.pool_key().abi().into(),
-        };
-        let route = Execution {
-            mode: RouteMode::Graph,
-            target: executor,
-            wire: Wire::funded(step, vec![pool], None),
-        };
-        if let Ok(option) = v2_execution::option(q, i, e.clone(), payer, route, Some(h)).await {
-            rows.push(option);
-        }
+    if graph && e.family.variant.euler() && let Ok(Some(executor))=executor::address(ctx)
+        && let Some((key,manager))=crate::venues::bsc_dex::pools::euler_hook::step(ctx,e)
+        && crate::venues::bsc_dex::pools::euler_hook::canonical(ctx,e.family,pool,(e.pool.token0,e.pool.token1),&at).await.ok()==e.key {
+        let step=V5Step{native:None,kind:19,pool:manager,data:key.pool_key().abi().into()};
+        let route=Execution{mode:RouteMode::Graph,target:executor,wire:Wire::funded(step,vec![pool],None)};
+        if let Ok(option)=v2_execution::option(q,i,e.clone(),payer,route,Some(h)).await {rows.push(option);}
     }
     if exact_wallet_tokens::eligible(ctx, e.family.id, input, output) {
-        if !e.family.variant.euler() {
-            targets.push(pool);
-        }
+        if !e.family.variant.euler(){targets.push(pool);}
         if let Ok(router) = ctx.dex_addr("dex.quoter", e.family.id) {
             targets.push(router);
         }
     }
-    let module = e.family.executor_kind.is_some_and(|k| {
-        !e.family.variant.euler()
-            || k == crate::venues::bsc_dex::pools::exec_kind::ExecKind::Balancer
-    });
-    if module && let Ok(module) = ctx.dex_addr("dex.router", e.family.id) {
+    let module=e.family.executor_kind.is_some_and(|k| !e.family.variant.euler() || k==crate::venues::bsc_dex::pools::exec_kind::ExecKind::Balancer);
+    if module
+        && let Ok(module) = ctx.dex_addr("dex.router", e.family.id)
+    {
         targets.push(module);
     }
     for target in targets {
@@ -178,7 +130,7 @@ pub(super) async fn options(
                 rows.push(qt);
             }
         }
-        if matches!(t.form, Form::Module | Form::Euler { guarded: true, .. })
+        if matches!(t.form,Form::Module | Form::Euler{guarded:true,..})
             && graph
             && let Ok(Some(executor)) = executor::address(ctx)
         {

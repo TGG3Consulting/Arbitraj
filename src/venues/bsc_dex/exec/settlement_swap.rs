@@ -40,14 +40,9 @@ pub async fn trade(p: &Parts, req: TradeRequest, quote: &Asset) -> GatewayResult
             r.executable
                 && matches!(
                     r.mode,
-                    RouteMode::Direct
-                        | RouteMode::Smart
-                        | RouteMode::Orderbook(_)
-                        | RouteMode::Relay(_)
-                        | RouteMode::PropSettlementSlot(Some(_))
-                        | RouteMode::PancakeX(Some(_))
-                        | RouteMode::NativeRfqSettlement(Some(_))
-                        | RouteMode::RaindexSettlement(Some(_))
+                    RouteMode::Direct | RouteMode::Smart | RouteMode::Orderbook(_)
+                        | RouteMode::Relay(_) | RouteMode::PropSettlementSlot(Some(_))
+                        | RouteMode::PancakeX(Some(_)) | RouteMode::NativeRfqSettlement(Some(_)) | RouteMode::RaindexSettlement(Some(_))
                 )
         })
     {
@@ -56,54 +51,27 @@ pub async fn trade(p: &Parts, req: TradeRequest, quote: &Asset) -> GatewayResult
     if let Some(RouteMode::PropSettlementSlot(Some(id))) = req.route.as_ref().map(|r| r.mode) {
         return super::super::fermi::trade_settlement(p, req, id, cash).await;
     }
-    if let Some(done) = super::super::pancakex::recovery::prior(p, &req).await? {
-        return Ok(done);
-    }
-    if let Some(done) = super::super::ryze::recovery::prior(p, &req).await? {
-        return Ok(done);
-    }
-    if let Some(RouteMode::PancakeX(Some(id))) = req.route.as_ref().map(|r| r.mode) {
-        return super::super::pancakex::execute::trade(p, req, id).await;
-    }
-    if let Some(RouteMode::Relay(id)) = req.route.as_ref().map(|r| r.mode) {
-        return super::super::ryze::execute::trade(p, req, id).await;
-    }
-    if let Some(RouteMode::NativeRfqSettlement(Some(id))) = req.route.as_ref().map(|r| r.mode) {
+    if let Some(done)=super::super::pancakex::recovery::prior(p,&req).await? {return Ok(done);}
+    if let Some(done)=super::super::ryze::recovery::prior(p,&req).await? {return Ok(done);}
+    if let Some(RouteMode::PancakeX(Some(id)))=req.route.as_ref().map(|r|r.mode){return super::super::pancakex::execute::trade(p,req,id).await;}
+    if let Some(RouteMode::Relay(id))=req.route.as_ref().map(|r|r.mode){return super::super::ryze::execute::trade(p,req,id).await;}
+    if let Some(RouteMode::NativeRfqSettlement(Some(id))) = req.route.as_ref().map(|r|r.mode) {
         let who = wallet::signer::address(ctx)?;
-        let ticket = p
-            .native_quotes
-            .take(who, id)
-            .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "Истекла исходная котировка Native RFQ"))?;
-        let result = super::super::native_rfq::routing::trade(p, req, &ticket).await;
-        return super::balance_fact::apply(ctx, &p.tokens, result).await;
+        let ticket = p.native_quotes.take(who,id).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Истекла исходная котировка Native RFQ"))?;
+        let result = super::super::native_rfq::routing::trade(p,req,&ticket).await;
+        return super::balance_fact::apply(ctx,&p.tokens,result).await;
     }
-    if let Some(id) = req
-        .route
-        .as_ref()
-        .and_then(super::super::epsilon::routing::mixed_ticket)
-    {
+    if let Some(id) = req.route.as_ref().and_then(super::super::epsilon::routing::mixed_ticket) {
         let who = wallet::signer::address(ctx)?;
-        let ticket = p
-            .epsilon
-            .take(who, id)
-            .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "Истёк проверенный расчёт Epsilon"))?;
-        let result = super::super::epsilon::trade::trade(p, req, &ticket).await;
-        return super::balance_fact::apply(ctx, &p.tokens, result).await;
+        let ticket = p.epsilon.take(who,id).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Истёк проверенный расчёт Epsilon"))?;
+        let result = super::super::epsilon::trade::trade(p,req,&ticket).await;
+        return super::balance_fact::apply(ctx,&p.tokens,result).await;
     }
-    if let Some(id) = req
-        .route
-        .as_ref()
-        .and_then(super::super::raindex::routing::mixed_ticket)
-    {
+    if let Some(id) = req.route.as_ref().and_then(super::super::raindex::routing::mixed_ticket) {
         let who = wallet::signer::address(ctx)?;
-        let ticket = p.raindex.take(who, id).ok_or_else(|| {
-            ctx.err(
-                ErrorCode::NoRoute,
-                "Истёк проверенный билет денежного ордера Raindex",
-            )
-        })?;
+        let ticket = p.raindex.take(who, id).ok_or_else(|| ctx.err(ErrorCode::NoRoute,"Истёк проверенный билет денежного ордера Raindex"))?;
         let result = super::super::raindex::settlement::trade(p, req, &ticket).await;
-        return super::balance_fact::apply(ctx, &p.tokens, result).await;
+        return super::balance_fact::apply(ctx,&p.tokens,result).await;
     }
     if let Some(RouteMode::Orderbook(id)) = req.route.as_ref().map(|r| r.mode) {
         return super::super::hanji::execute::trade(p, req, id).await;

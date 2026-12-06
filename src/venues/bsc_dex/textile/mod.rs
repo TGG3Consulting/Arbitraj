@@ -210,10 +210,7 @@ pub(super) async fn request(p: &Parts, r: Request) -> GatewayResult<Preview> {
         client::preview(ctx, &q).await?
     };
     // Цена за единицу из полного списания с комиссией и выдачи. Для неизвестной точности остаются исходные raw суммы.
-    let (di, dout) = tokio::join!(
-        p.tokens.decimals(ctx, q.input),
-        p.tokens.decimals(ctx, q.output)
-    );
+    let (di, dout) = tokio::join!(p.tokens.decimals(ctx, q.input), p.tokens.decimals(ctx, q.output));
     if let (Ok(di), Ok(dout)) = (di, dout)
         && let Some(rate) = wire::output_per_input(paid, di, got, dout)
     {

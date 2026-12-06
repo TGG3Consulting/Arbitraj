@@ -226,11 +226,7 @@ async fn halt(a: &After<'_>, hold: &Hold, why: String) {
 /// Решение 497 (E1): чем занят nonce по итогу трекера — вошедшая исходная (или замещение, вариант) либо отмена, и её
 /// блок. Ошибок нет: квитанции нет или в ней нет хеша — «неизвестно».
 fn landed_end(t: &Tracked) -> End {
-    let r = t
-        .cancel
-        .as_ref()
-        .map(|(h, r)| (Some(*h), r))
-        .or(t.receipt.as_ref().map(|r| (r.transaction_hash, r)));
+    let r = t.cancel.as_ref().map(|(h, r)| (Some(*h), r)).or(t.receipt.as_ref().map(|r| (r.transaction_hash, r)));
     match r {
         Some((Some(h), r)) => End::Landed(h, r.block_number.to()),
         Some((None, r)) => End::Unknown(Some(r.block_number.to())),

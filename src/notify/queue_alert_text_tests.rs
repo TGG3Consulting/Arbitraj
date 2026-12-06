@@ -53,39 +53,20 @@ fn durations() {
 #[test]
 fn stall_tails() {
     let s = stall(AttemptKind::Original, 0, "0.112");
-    assert_eq!(
-        stall_tail(&s, "BNB"),
-        "бот ждёт: подана только исходная по 0.11 gwei (nonce 5473)"
-    );
+    assert_eq!(stall_tail(&s, "BNB"), "бот ждёт: подана только исходная по 0.11 gwei (nonce 5473)");
     let s = stall(AttemptKind::Replace, 2, "0.12544");
-    assert_eq!(
-        stall_tail(&s, "BNB"),
-        "бот подаёт замещение по 0.13 gwei (nonce 5473, попытка 2)"
-    );
+    assert_eq!(stall_tail(&s, "BNB"), "бот подаёт замещение по 0.13 gwei (nonce 5473, попытка 2)");
     let mut s = stall(AttemptKind::Cancel, 3, "0.1404928");
-    assert_eq!(
-        stall_tail(&s, "BNB"),
-        "бот подаёт отмену по 0.14 gwei (nonce 5473, попытка 3)"
-    );
+    assert_eq!(stall_tail(&s, "BNB"), "бот подаёт отмену по 0.14 gwei (nonce 5473, попытка 3)");
     // Нехватка газа: нужно 140 492 800 × 21 000 (gasUsed квитанции 0x857881d9…), есть — половина (чистая проверка текста).
     let need = U256::from(140_492_800u64 * 21_000);
-    s.gas_short = Some(GasShort {
-        have_wei: need / U256::from(2),
-        need_wei: need,
-        nonce: 5473,
-        for_attempt: AttemptKind::Cancel,
-    });
+    s.gas_short = Some(GasShort { have_wei: need / U256::from(2), need_wei: need, nonce: 5473, for_attempt: AttemptKind::Cancel });
     assert_eq!(
         stall_tail(&s, "BNB"),
         "подать отмену нечем — нет BNB (на кошельке 0.0000014751744 BNB, нужно 0.0000029503488 BNB; «Купить газ» — в чате «Неудачные»)"
     );
     assert_eq!(
-        stall_line(
-            "Основной",
-            &stall(AttemptKind::Cancel, 3, "0.1404928"),
-            20,
-            "BNB"
-        ),
+        stall_line("Основной", &stall(AttemptKind::Cancel, 3, "0.1404928"), 20, "BNB"),
         "🔴 кошелёк Основной: продажа EDEN не входит уже 0м 20с, бот подаёт отмену по 0.14 gwei (nonce 5473, попытка 3)"
     );
 }
@@ -107,9 +88,7 @@ fn resolved_lines() {
     f.landed_gwei = None;
     assert_eq!(
         resolved_line(n, &f),
-        format!(
-            "🟢 кошелёк Основной: nonce 5473 занят транзакцией {CANCEL}, разобрать её не удалось (блок 137460756), через 0м 20с; продажа EDEN — проверьте кошелёк и карточку сделки"
-        )
+        format!("🟢 кошелёк Основной: nonce 5473 занят транзакцией {CANCEL}, разобрать её не удалось (блок 137460756), через 0м 20с; продажа EDEN — проверьте кошелёк и карточку сделки")
     );
     let mut m = res(ResolvedBy::Manual);
     m.by_who = Some("Telegram".into());

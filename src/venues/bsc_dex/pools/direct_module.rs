@@ -50,49 +50,16 @@ pub fn market(ctx: &Ctx, entry: &Entry) -> GatewayResult<Address> {
             Ok(*contract)
         }
         (PoolRef::Contract(address), super::families::Proto::PancakeV3)
-            if matches!(
-                entry.family.variant,
-                super::family_variant::Variant::BaseNativeV3
-                    | super::family_variant::Variant::VvsV3
-            ) =>
+            if matches!(entry.family.variant, super::family_variant::Variant::BaseNativeV3 | super::family_variant::Variant::VvsV3) =>
         {
             Ok(*address)
         }
         (PoolRef::Contract(address), super::families::Proto::UniswapV3)
-            if matches!(
-                entry.family.variant,
-                super::family_variant::Variant::RegisteredV3
-                    | super::family_variant::Variant::ShibaswapV2
-            ) =>
-        {
-            Ok(*address)
-        }
+            if matches!(entry.family.variant, super::family_variant::Variant::RegisteredV3 | super::family_variant::Variant::ShibaswapV2) => Ok(*address),
         (PoolRef::Contract(address), super::families::Proto::V2)
-            if entry.family.variant.euler()
-                || matches!(
-                    entry.family.variant,
-                    super::family_variant::Variant::Stabull
-                        | super::family_variant::Variant::MaverickOne
-                )
-                || entry.family.variant.ammalgam()
-                || entry.family.variant.umbrae()
-                || matches!(
-                    entry.family.variant,
-                    super::family_variant::Variant::Virtuals
-                        | super::family_variant::Variant::EmpireModule
-                        | super::family_variant::Variant::CandySwap
-                        | super::family_variant::Variant::Memebox
-                        | super::family_variant::Variant::BunnySwap
-                ) =>
-        {
-            Ok(*address)
-        }
-        (PoolRef::Contract(address), super::families::Proto::KyberElastic)
-            if entry.family.variant == super::family_variant::Variant::ElasticV5
-                && entry.family.tradable =>
-        {
-            Ok(*address)
-        }
+            if entry.family.variant.euler() || matches!(entry.family.variant,super::family_variant::Variant::Stabull | super::family_variant::Variant::MaverickOne) || entry.family.variant.ammalgam() || entry.family.variant.umbrae() || matches!(entry.family.variant,super::family_variant::Variant::Virtuals | super::family_variant::Variant::EmpireModule | super::family_variant::Variant::CandySwap | super::family_variant::Variant::Memebox | super::family_variant::Variant::BunnySwap) => Ok(*address),
+        (PoolRef::Contract(address),super::families::Proto::KyberElastic)
+            if entry.family.variant==super::family_variant::Variant::ElasticV5 && entry.family.tradable => Ok(*address),
         (PoolRef::Contract(address), super::families::Proto::Slipstream) => Ok(*address),
         _ => Err(ctx.err(
             ErrorCode::NoRoute,
@@ -111,15 +78,10 @@ pub fn matching_hash(hashes: &[B256], code: &[u8]) -> Option<B256> {
 }
 
 pub async fn verify_code(ctx: &Ctx, id: &str, addr: Address, tag: &Value) -> GatewayResult<()> {
-    verified_hash(ctx, id, addr, tag).await.map(|_| ())
+    verified_hash(ctx,id,addr,tag).await.map(|_| ())
 }
 
-pub(crate) async fn verified_hash(
-    ctx: &Ctx,
-    id: &str,
-    addr: Address,
-    tag: &Value,
-) -> GatewayResult<B256> {
+pub(crate) async fn verified_hash(ctx:&Ctx,id:&str,addr:Address,tag:&Value)->GatewayResult<B256> {
     let generation = ctx.settings.generation();
     let expected = configured(ctx, id)?;
     if ctx.dex_addr("dex.router", id)? != addr {
@@ -147,39 +109,25 @@ pub(crate) async fn verified_hash(
 
 /// Вход проверки V5 с уже выбранным каноническим блоком. Прямой кошелёк проходит сюда через verify().
 pub async fn verify_factory(ctx: &Ctx, f: &Family, addr: Address, at: &Value) -> GatewayResult<()> {
-    let generation = ctx.settings.generation();
-    let kind = ctx.dex_text("dex.kind", f.id)?;
-    if at["requireCanonical"] != true
-        || at["blockHash"]
-            .as_str()
-            .and_then(|s| s.parse::<B256>().ok())
-            .is_none()
-    {
-        return Err(ctx.err(
-            ErrorCode::BadResponse,
-            "Для сверки модуля требуется канонический хеш блока",
-        ));
+    let generation=ctx.settings.generation();
+    let kind=ctx.dex_text("dex.kind",f.id)?;
+    if at["requireCanonical"]!=true || at["blockHash"].as_str().and_then(|s|s.parse::<B256>().ok()).is_none() {
+        return Err(ctx.err(ErrorCode::BadResponse,"Для сверки модуля требуется канонический хеш блока"));
     }
     if f.variant == super::family_variant::Variant::BunnySwap {
-        if kind != "bunnyswap_module" || !f.tradable {
-            return Err(ctx.err(ErrorCode::NoRoute, "Не включён модуль RabbitRouter"));
-        }
-        verify_code(ctx, f.id, addr, at).await?;
-        let c = super::bunnyswap::IRabbit::routerCall {};
-        let [r] =
-            super::nami_batch::read(ctx, [super::nami_batch::view(at, addr, c.clone())]).await?;
+        if kind!="bunnyswap_module" || !f.tradable { return Err(ctx.err(ErrorCode::NoRoute,"Не включён модуль RabbitRouter")); }
+        verify_code(ctx,f.id,addr,at).await?;
+        let c=super::bunnyswap::IRabbit::routerCall{};
+        let [r]=super::nami_batch::read(ctx,[super::nami_batch::view(at,addr,c.clone())]).await?;
         // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
-        let refused = super::nami_batch::decode(&r, c)? != ctx.dex_addr("dex.quoter", f.id)?;
+        let refused = super::nami_batch::decode(&r,c)?!=ctx.dex_addr("dex.quoter",f.id)?;
         crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
         if refused {
-            return Err(ctx.err(
-                ErrorCode::QuoteMismatch,
-                "Модуль связан с другим RabbitRouter или настройки изменились",
-            ));
+            return Err(ctx.err(ErrorCode::QuoteMismatch,"Модуль связан с другим RabbitRouter или настройки изменились"));
         }
         return Ok(());
     }
-    let expected = match f.variant {
+    let expected=match f.variant {
         v if v.euler_v1() => "eulerswap_v1_module",
         v if v.euler_v2() => "eulerswap_v2_module",
         super::family_variant::Variant::Stabull => "stabull_module",
@@ -190,58 +138,29 @@ pub async fn verify_factory(ctx: &Ctx, f: &Family, addr: Address, at: &Value) ->
         super::family_variant::Variant::RegisteredV3 => "registered_v3_module",
         super::family_variant::Variant::VvsV3 => "vvs_v3_module",
         super::family_variant::Variant::ShibaswapV2 => "shibaswap_v2_module",
-        _ => {
-            return Err(ctx.err(
-                ErrorCode::NotApplicable,
-                "Для этого протокола нет модуля с привязкой к фабрике",
-            ));
-        }
+        _ => return Err(ctx.err(ErrorCode::NotApplicable,"Для этого протокола нет модуля с привязкой к фабрике")),
     };
-    if kind != expected || !f.tradable {
-        return Err(ctx.err(
-            ErrorCode::NotApplicable,
-            "Выбранный вид модуля не соответствует семейству пула",
-        ));
+    if kind!=expected || !f.tradable {
+        return Err(ctx.err(ErrorCode::NotApplicable,"Выбранный вид модуля не соответствует семейству пула"));
     }
     let factory = ctx.dex_addr("dex.factory", f.id)?;
     verify_code(ctx, f.id, addr, at).await?;
-    if f.variant.euler() {
-        let bound = if f.variant.euler_v2() {
-            super::super::node::call::canonical(
-                ctx,
-                at,
-                addr,
-                super::euler_swap::IEuler::currentCall {},
-            )
-            .await?
-        } else {
-            super::super::node::call::canonical(
-                ctx,
-                at,
-                addr,
-                super::euler_swap::IEuler::legacyCall {},
-            )
-            .await?
+    if f.variant.euler(){
+        let bound=if f.variant.euler_v2() {
+            super::super::node::call::canonical(ctx,at,addr,super::euler_swap::IEuler::currentCall{}).await?
+        }else{
+            super::super::node::call::canonical(ctx,at,addr,super::euler_swap::IEuler::legacyCall{}).await?
         };
         // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
-        let refused = bound != factory;
+        let refused = bound!=factory;
         crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
-        if refused {
-            return Err(ctx.err(
-                ErrorCode::NotApplicable,
-                "EulerSwap: модуль привязан к другой фабрике",
-            ));
-        }
+        if refused {return Err(ctx.err(ErrorCode::NotApplicable,"EulerSwap: модуль привязан к другой фабрике"));}
         return Ok(());
     }
     let call = super::abi_check::IPoolImmutables::factoryCall {};
-    let [raw] =
-        super::nami_batch::read(ctx, [super::nami_batch::view(at, addr, call.clone())]).await?;
-    if generation != ctx.settings.generation() {
-        return Err(ctx.err(
-            ErrorCode::StaleData,
-            "Настройки модуля изменились при сверке фабрики",
-        ));
+    let [raw] = super::nami_batch::read(ctx, [super::nami_batch::view(at, addr, call.clone())]).await?;
+    if generation!=ctx.settings.generation(){
+        return Err(ctx.err(ErrorCode::StaleData,"Настройки модуля изменились при сверке фабрики"));
     }
     if super::nami_batch::decode(&raw, call)? != factory {
         return Err(ctx.err(
@@ -253,22 +172,19 @@ pub async fn verify_factory(ctx: &Ctx, f: &Family, addr: Address, at: &Value) ->
 }
 
 pub async fn verify(ctx: &Ctx, f: &Family, addr: Address, at: &str) -> GatewayResult<()> {
-    if f.variant.umbrae() && f.tradable {
-        let tag = super::nami::block(ctx, at).await?;
-        return super::umbrae::module(ctx, f, addr, &tag).await;
-    }
+    if f.variant.umbrae() && f.tradable {let tag=super::nami::block(ctx,at).await?;return super::umbrae::module(ctx,f,addr,&tag).await;}
     if f.variant == super::family_variant::Variant::ElasticV5 && f.tradable {
-        let tag = super::nami::block(ctx, at).await?;
-        return verify_code(ctx, f.id, addr, &tag).await;
+        let tag=super::nami::block(ctx,at).await?;
+        return verify_code(ctx,f.id,addr,&tag).await;
     }
     if f.variant == super::family_variant::Variant::Virtuals {
-        let at = super::nami::block(ctx, at).await?;
-        super::virtuals_roles::at(ctx, f, &at).await?;
-        return verify_code(ctx, f.id, addr, &at).await;
+        let at=super::nami::block(ctx,at).await?;
+        super::virtuals_roles::at(ctx,f,&at).await?;
+        return verify_code(ctx,f.id,addr,&at).await;
     }
     if f.variant.wallet_module() {
-        let at = super::elfomo::block(ctx, at).await?;
-        return verify_factory(ctx, f, addr, &at).await;
+        let at = super::elfomo::block(ctx,at).await?;
+        return verify_factory(ctx,f,addr,&at).await;
     }
     if f.variant == super::family_variant::Variant::BaseNativeV3 {
         if !super::base_native_v3::valid(ctx, f) {

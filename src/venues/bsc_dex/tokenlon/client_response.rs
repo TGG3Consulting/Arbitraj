@@ -28,9 +28,7 @@ pub(super) fn rate_value(response: &Value, amount: Decimal) -> Result<Rate, Fail
     available(response)?;
     let min = decimal(&response["minAmount"]).ok_or(Failure::BadMessage)?;
     let max = decimal(&response["maxAmount"]).ok_or(Failure::BadMessage)?;
-    if min < Decimal::ZERO || min > max {
-        return Err(Failure::BadMessage);
-    }
+    if min < Decimal::ZERO || min > max { return Err(Failure::BadMessage); }
     if amount <= Decimal::ZERO || amount < min || amount > max {
         return Err(Failure::NoOffer);
     }

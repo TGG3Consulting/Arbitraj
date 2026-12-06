@@ -160,9 +160,7 @@ fn check_real_sale(stack_size: usize) {
             "../../../tests/data/bsc_real_sell_2026-12-03.json"
         ))
         .unwrap();
-        let ctx = settings_epoch::tests::ctx("real-sell-stack")
-            .await
-            .with_account(&recorded.account);
+        let ctx = settings_epoch::tests::ctx("real-sell-stack").await.with_account(&recorded.account);
         let req = TradeRequest {
             venue: ctx.venue(),
             deal_id: recorded.deal_id,
@@ -181,16 +179,9 @@ fn check_real_sale(stack_size: usize) {
         tokio::spawn(async move {
             assert_eq!(std::thread::current().name(), Some(WORKER));
             let venue = std::hint::black_box(adapter.as_ref());
-            let error = venue
-                .trade(req)
-                .await
-                .expect_err("injected BSC event-feed lag");
+            let error = venue.trade(req).await.expect_err("injected BSC event-feed lag");
             assert_eq!(error.code, ErrorCode::StaleData);
-            assert!(
-                error.message.contains("данные пулов отстают"),
-                "{}",
-                error.message
-            );
+            assert!(error.message.contains("данные пулов отстают"), "{}", error.message);
         })
         .await
         .unwrap();

@@ -186,9 +186,9 @@ async fn lost_ack_and_restart_keep_the_original_intent_and_nonce() {
 
 #[test]
 fn same_height_reorg_reopens_the_inclusive_deadline() {
+    use alloy_primitives::U64;
     use super::history::{Child, boundary};
     use crate::venues::bsc_dex::quote::white_state::Head;
-    use alloy_primitives::U64;
     let h = Head {
         number: U64::from(100u64),
         timestamp: U64::from(120u64),

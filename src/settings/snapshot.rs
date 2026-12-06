@@ -38,9 +38,7 @@ impl Values {
     /// Что делает: задаёт (Some) или убирает (None) значение. Принимает: имя, область, значение. Ошибок нет.
     pub fn put(&mut self, name: &str, scope: &Scope, value: Option<Value>) {
         if name == "channel.tip_matrix" {
-            let parsed = value
-                .as_ref()
-                .and_then(|raw| super::tip_matrix::Matrix::parse(raw).ok());
+            let parsed = value.as_ref().and_then(|raw| super::tip_matrix::Matrix::parse(raw).ok());
             let matrices = Arc::make_mut(&mut self.1);
             if let Some(matrix) = parsed {
                 matrices.insert(scope.clone(), Arc::new(matrix));

@@ -39,12 +39,7 @@ pub struct Manual {
 impl Manual {
     /// Признак ручной продажи с подтверждённым газом. Ошибок нет.
     pub fn new((deal, flag): (String, std::sync::Arc<std::sync::atomic::AtomicBool>)) -> Self {
-        Self {
-            deal,
-            flag,
-            asked: false,
-            rx: None,
-        }
+        Self { deal, flag, asked: false, rx: None }
     }
 }
 
@@ -67,58 +62,30 @@ impl Fast {
     /// Что делает: срок без входа у ручной продажи — один вопрос «Продать?» (см. шапку). Принимает: что отслеживается,
     /// голову. Ошибок нет.
     pub async fn manual_deadline(&mut self, w: &Watch, quiet: &mut Quiet, head: u64) {
-        let Some(m) = self.manual.as_mut() else {
-            return;
-        };
+        let Some(m) = self.manual.as_mut() else { return };
         if m.asked {
             return;
         }
         let Some(need) = now(w).await else {
-            quiet
-                .warn(
-                    "manual_now",
-                    format!("цена газа не прочитана (блок {head}) — вопрос на следующем сроке"),
-                )
-                .await;
+            quiet.warn("manual_now", format!("цена газа не прочитана (блок {head}) — вопрос на следующем сроке")).await;
             return;
         };
         let (tx, rx) = mpsc::unbounded_channel();
         m.rx = Some(rx);
         m.asked = true;
         // need_usdt пересчитывает ядро (core/queue_gas.rs) — у адаптера нет цены монеты газа.
-        let ask = GasAsk {
-            deal: m.deal.clone(),
-            nonce: w.nonce,
-            need_wei: need,
-            need_usdt: Default::default(),
-        };
-        let stall =
-            super::super::super::wallet::queue_stall::ask(w.queue.stall(), Some((ask, tx)), head);
+        let ask = GasAsk { deal: m.deal.clone(), nonce: w.nonce, need_wei: need, need_usdt: Default::default() };
+        let stall = super::super::super::wallet::queue_stall::ask(w.queue.stall(), Some((ask, tx)), head);
         emit(w, stall);
-        let msg = format!(
-            "{} (nonce {}) не вошла за срок — вопрос «Продать?» по {need} wei",
-            w.hash, w.nonce
-        );
-        w.ctx
-            .log(Level::Warn, "send.manual_gas_ask", msg, None)
-            .await;
+        let msg = format!("{} (nonce {}) не вошла за срок — вопрос «Продать?» по {need} wei", w.hash, w.nonce);
+        w.ctx.log(Level::Warn, "send.manual_gas_ask", msg, None).await;
     }
 
     /// Что делает: знак человека на ближайшей голове. Принимает: что отслеживается, список наших хешей, журнал,
     /// голову. Возвращает: true — знак обработан (отсчёт срока заново). Ошибок нет.
-    pub async fn manual_sign(
-        &mut self,
-        w: &Watch,
-        ours: &mut Vec<alloy_primitives::B256>,
-        quiet: &mut Quiet,
-        head: u64,
-    ) -> bool {
-        let Some(m) = self.manual.as_mut() else {
-            return false;
-        };
-        let Some(yes) = m.rx.as_mut().and_then(|r| r.try_recv().ok()) else {
-            return false;
-        };
+    pub async fn manual_sign(&mut self, w: &Watch, ours: &mut Vec<alloy_primitives::B256>, quiet: &mut Quiet, head: u64) -> bool {
+        let Some(m) = self.manual.as_mut() else { return false };
+        let Some(yes) = m.rx.as_mut().and_then(|r| r.try_recv().ok()) else { return false };
         m.asked = false;
         m.rx = None;
         let stall = super::super::super::wallet::queue_stall::ask(w.queue.stall(), None, head);
@@ -126,14 +93,7 @@ impl Fast {
             m.flag.store(false, std::sync::atomic::Ordering::Release);
             self.manual = None;
             emit(w, stall);
-            w.ctx
-                .log(
-                    Level::Info,
-                    "send.manual_gas_ask",
-                    format!("nonce {}: «Нет» — потолок газа снова действует", w.nonce),
-                    None,
-                )
-                .await;
+            w.ctx.log(Level::Info, "send.manual_gas_ask", format!("nonce {}: «Нет» — потолок газа снова действует", w.nonce), None).await;
             return true;
         }
         emit(w, stall);
@@ -149,14 +109,7 @@ impl Fast {
                     self.post_replace(w, ours, quiet, head, tx, p).await;
                 }
                 Err(why) => {
-                    w.ctx
-                        .log(
-                            Level::Warn,
-                            "send.replace_skipped",
-                            format!("nonce {}: «Да», замещение не подано — {why}", w.nonce),
-                            None,
-                        )
-                        .await;
+                    w.ctx.log(Level::Warn, "send.replace_skipped", format!("nonce {}: «Да», замещение не подано — {why}", w.nonce), None).await;
                     self.resend(w, quiet, head).await;
                 }
             },

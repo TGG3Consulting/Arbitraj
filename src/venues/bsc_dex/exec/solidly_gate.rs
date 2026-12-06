@@ -69,163 +69,56 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
     let mut role_block = None;
     for e in entries.iter().copied() {
         let f = e.family;
-        if f.variant == Variant::WombatVolatile {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            if !Box::pin(super::super::pools::wombat_volatile::market(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?
-            {
-                return Err(ctx.err(ErrorCode::NoRoute, "Wombat: пул на паузе"));
-            }
+        if f.variant==Variant::WombatVolatile {
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            if !Box::pin(super::super::pools::wombat_volatile::market(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await? {return Err(ctx.err(ErrorCode::NoRoute,"Wombat: пул на паузе"));}
             continue;
         }
         if f.variant.issuer_shares() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            let market = super::aktionariat_plan::terms(ctx, e)?;
-            Box::pin(super::aktionariat_plan::verify(ctx, e, market, at)).await?;
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            let market=super::aktionariat_plan::terms(ctx,e)?;
+            Box::pin(super::aktionariat_plan::verify(ctx,e,market,at)).await?;
             continue;
         }
-        if f.variant == Variant::IziModules {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::izi_modules::at(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
+        if f.variant==Variant::IziModules{
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::izi_modules::at(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
         }
-        if f.variant == Variant::AlgebraSingleV19 {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::synth_farming::check(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                at,
-            ))
-            .await?;
+        if f.variant==Variant::AlgebraSingleV19 {
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::synth_farming::check(ctx,f,e.pool.reference.address(),at)).await?;
             continue;
         }
         if f.variant.flux_native() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::o1_wallet::at(ctx, e, at)).await?;
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::o1_wallet::at(ctx,e,at)).await?;
             continue;
         }
-        if f.variant.launch()
-            && let PoolRef::Singleton { manager, id } = e.pool.reference
-        {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::launch_market::check(
-                ctx,
-                f,
-                manager,
-                id,
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
+        if f.variant.launch() && let PoolRef::Singleton{manager,id}=e.pool.reference {
+            let at=match &role_block{Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::launch_market::check(ctx,f,manager,id,(e.pool.token0,e.pool.token1),at)).await?;continue;
+        }
+        if f.variant==Variant::DeliCl && let PoolRef::Singleton{manager,id}=e.pool.reference {
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::deli_cl::check(ctx,f,manager,id,(e.pool.token0,e.pool.token1),at)).await?;
             continue;
         }
-        if f.variant == Variant::DeliCl
-            && let PoolRef::Singleton { manager, id } = e.pool.reference
-        {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::deli_cl::check(
-                ctx,
-                f,
-                manager,
-                id,
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
-            continue;
-        }
-        if f.variant == Variant::DeliConstant
-            && let PoolRef::Singleton { manager, id } = e.pool.reference
-        {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::deli::market(
-                ctx,
-                f,
-                manager,
-                id,
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
+        if f.variant==Variant::DeliConstant && let PoolRef::Singleton{manager,id}=e.pool.reference {
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::deli::market(ctx,f,manager,id,(e.pool.token0,e.pool.token1),at)).await?;
             continue;
         }
         if f.variant == Variant::ElasticV5 {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::elastic_binding::check(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                at,
-            ))
-            .await?;
-            if f.tradable {
-                super::super::pools::direct_module::verify_code(
-                    ctx,
-                    f.id,
-                    ctx.dex_addr("dex.router", f.id)?,
-                    at,
-                )
-                .await?;
-            }
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::elastic_binding::check(ctx,f,e.pool.reference.address(),at)).await?;
+            if f.tradable {super::super::pools::direct_module::verify_code(ctx,f.id,ctx.dex_addr("dex.router",f.id)?,at).await?;}
             continue;
         }
         if f.variant.base_plugin_v1() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            let fee = Box::pin(super::super::pools::base_plugin_v1::check(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                at,
-            ))
-            .await?;
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            let fee=Box::pin(super::super::pools::base_plugin_v1::check(ctx,f,e.pool.reference.address(),at)).await?;
             if !matches!(&e.pool.state,PoolState::Algebra{fee:old,..} if *old==u32::from(fee)) {
-                return Err(ctx.err(
-                    ErrorCode::NoRoute,
-                    "Algebra BasePluginV1: ставка изменилась после котировки",
-                ));
+                return Err(ctx.err(ErrorCode::NoRoute,"Algebra BasePluginV1: ставка изменилась после котировки"));
             }
             continue;
         }
@@ -234,280 +127,106 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
                 Some(at) => at,
                 None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
             };
-            let gate = super::super::pools::solidly_classic::fresh(ctx, e, at).await?;
+            let gate = super::super::pools::solidly_classic::fresh(ctx,e,at).await?;
             cap = merged_cap(ctx, f.id, gate, cap)?;
             continue;
         }
-        if f.variant == Variant::Bundles {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::bundles::book(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
-            if f.executor_kind.is_some()
-                && let Ok(target) = ctx.dex_addr("dex.router", f.id)
-            {
-                Box::pin(super::super::pools::bundles::module(ctx, e, target, at)).await?;
+        if f.variant==Variant::Bundles {
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::bundles::book(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
+            if f.executor_kind.is_some() && let Ok(target)=ctx.dex_addr("dex.router",f.id) {
+                Box::pin(super::super::pools::bundles::module(ctx,e,target,at)).await?;
             }
             continue;
         }
-        if f.variant == Variant::Surge {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            let current = Box::pin(super::super::pools::surge::market(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
-            if !matches!(&e.pool.state,PoolState::Surge(original) if original.trader==current.trader && original.token==current.token && original.wrapped==current.wrapped)
-            {
-                return Err(ctx.err(
-                    ErrorCode::QuoteMismatch,
-                    "Surge: изменились торговый модуль или расчётная валюта после котировки",
-                ));
+        if f.variant==Variant::Surge {
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            let current=Box::pin(super::super::pools::surge::market(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
+            if !matches!(&e.pool.state,PoolState::Surge(original) if original.trader==current.trader && original.token==current.token && original.wrapped==current.wrapped) {
+                return Err(ctx.err(ErrorCode::QuoteMismatch,"Surge: изменились торговый модуль или расчётная валюта после котировки"));
             }
             continue;
         }
-        if f.variant.defiplaza() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::defiplaza::state(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
+        if f.variant.defiplaza(){
+            let at=match &role_block{Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::defiplaza::state(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
             continue;
         }
-        if f.variant == Variant::Dagrow {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            let state = Box::pin(super::super::pools::dagrow::state(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                Some((e.pool.token0, e.pool.token1)),
-                at,
-            ))
-            .await?;
-            let original = match &e.pool.state {
-                crate::core::types::PoolState::Dagrow(s) => s,
-                _ => return Err(ctx.err(ErrorCode::NoRoute, "DAGrow: состояние отсутствует")),
-            };
-            if state.payer != original.payer || state.fees != original.fees {
-                return Err(ctx.err(
-                    ErrorCode::NoRoute,
-                    "DAGrow: изменились плательщик или доступный тариф",
-                ));
-            }
+        if f.variant==Variant::Dagrow {
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            let state=Box::pin(super::super::pools::dagrow::state(ctx,f,e.pool.reference.address(),Some((e.pool.token0,e.pool.token1)),at)).await?;
+            let original=match &e.pool.state{crate::core::types::PoolState::Dagrow(s)=>s,_=>return Err(ctx.err(ErrorCode::NoRoute,"DAGrow: состояние отсутствует"))};
+            if state.payer!=original.payer || state.fees!=original.fees {return Err(ctx.err(ErrorCode::NoRoute,"DAGrow: изменились плательщик или доступный тариф"))}
             continue;
         }
-        if f.variant == Variant::Temple {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::temple::market(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
+        if f.variant==Variant::Temple {
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::temple::market(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
             continue;
         }
-        if f.variant.euler() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            let backing = Box::pin(super::super::pools::euler_swap::market(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
-            if !backing.installed {
-                return Err(ctx.err(ErrorCode::NoRoute, "EulerSwap: LP отключил оператор пула"));
-            }
-            if let Some(saved) = &e.key {
-                let actual = super::super::pools::euler_hook::canonical(
-                    ctx,
-                    f,
-                    e.pool.reference.address(),
-                    (e.pool.token0, e.pool.token1),
-                    at,
-                )
-                .await?;
-                if actual != *saved {
-                    return Err(ctx.err(ErrorCode::NoRoute, "EulerSwap: изменился ключ хука"));
-                }
+        if f.variant.euler(){
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            let backing=Box::pin(super::super::pools::euler_swap::market(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
+            if !backing.installed{return Err(ctx.err(ErrorCode::NoRoute,"EulerSwap: LP отключил оператор пула"));}
+            if let Some(saved)=&e.key{
+                let actual=super::super::pools::euler_hook::canonical(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at).await?;
+                if actual!=*saved{return Err(ctx.err(ErrorCode::NoRoute,"EulerSwap: изменился ключ хука"));}
                 continue;
             }
-            Box::pin(super::super::pools::direct_module::verify_factory(
-                ctx,
-                f,
-                ctx.dex_addr("dex.router", f.id)?,
-                at,
-            ))
-            .await?;
+            Box::pin(super::super::pools::direct_module::verify_factory(ctx,f,ctx.dex_addr("dex.router",f.id)?,at)).await?;
             continue;
         }
-        if f.variant == Variant::Stabull {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::stabull::market(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
-            Box::pin(super::super::pools::direct_module::verify_factory(
-                ctx,
-                f,
-                ctx.dex_addr("dex.router", f.id)?,
-                at,
-            ))
-            .await?;
+        if f.variant==Variant::Stabull {
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::stabull::market(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
+            Box::pin(super::super::pools::direct_module::verify_factory(ctx,f,ctx.dex_addr("dex.router",f.id)?,at)).await?;
             continue;
         }
-        if f.variant == Variant::MaverickOne {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::maverick_one::market(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
-            Box::pin(super::super::pools::direct_module::verify_factory(
-                ctx,
-                f,
-                ctx.dex_addr("dex.router", f.id)?,
-                at,
-            ))
-            .await?;
+        if f.variant==Variant::MaverickOne {
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::maverick_one::market(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
+            Box::pin(super::super::pools::direct_module::verify_factory(ctx,f,ctx.dex_addr("dex.router",f.id)?,at)).await?;
             continue;
         }
         if f.variant.umbrae() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::umbrae::market(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
-            Box::pin(super::super::pools::umbrae::module(
-                ctx,
-                f,
-                ctx.dex_addr("dex.router", f.id)?,
-                at,
-            ))
-            .await?;
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::umbrae::market(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
+            Box::pin(super::super::pools::umbrae::module(ctx,f,ctx.dex_addr("dex.router",f.id)?,at)).await?;
             continue;
         }
         if f.variant.registered_v3() || f.variant.spacing_keyed() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::registered_v3::fresh(ctx, e, at)).await?;
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::registered_v3::fresh(ctx,e,at)).await?;
             if f.variant == Variant::HelloV3 {
-                Box::pin(super::super::pools::hello_v3::separate_fee(
-                    ctx, f, entries, at,
-                ))
-                .await?;
+                Box::pin(super::super::pools::hello_v3::separate_fee(ctx,f,entries,at)).await?;
             }
             continue;
         }
         if f.variant == Variant::Virtuals {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::virtuals::fresh(ctx, e, at)).await?;
-            if f.tradable {
-                super::super::pools::direct_module::verify_code(
-                    ctx,
-                    f.id,
-                    ctx.dex_addr("dex.router", f.id)?,
-                    at,
-                )
-                .await?;
-            }
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::virtuals::fresh(ctx,e,at)).await?;
+            if f.tradable {super::super::pools::direct_module::verify_code(ctx,f.id,ctx.dex_addr("dex.router",f.id)?,at).await?;}
             continue;
         }
         if f.variant == Variant::BunnySwap {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::bunnyswap::fresh(ctx, e, at)).await?;
-            Box::pin(super::super::pools::direct_module::verify_factory(
-                ctx,
-                f,
-                ctx.dex_addr("dex.router", f.id)?,
-                at,
-            ))
-            .await?;
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::bunnyswap::fresh(ctx,e,at)).await?;
+            Box::pin(super::super::pools::direct_module::verify_factory(ctx,f,ctx.dex_addr("dex.router",f.id)?,at)).await?;
             continue;
         }
         if f.variant == Variant::Memebox {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
+            let at=match &role_block {
+                Some(at)=>at,
+                None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?),
             };
-            Box::pin(super::super::pools::memebox::fresh(ctx, e, at)).await?;
+            Box::pin(super::super::pools::memebox::fresh(ctx,e,at)).await?;
             continue;
         }
         if f.variant.empire() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::empire::fresh(ctx, e, at)).await?;
+            let at=match &role_block{Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::empire::fresh(ctx,e,at)).await?;
             if f.variant.empire_module() {
-                Box::pin(super::super::pools::direct_module::verify_factory(
-                    ctx,
-                    f,
-                    ctx.dex_addr("dex.router", f.id)?,
-                    at,
-                ))
-                .await?;
+                Box::pin(super::super::pools::direct_module::verify_factory(ctx,f,ctx.dex_addr("dex.router",f.id)?,at)).await?;
             }
             continue;
         }
@@ -516,66 +235,28 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
                 Some(at) => at,
                 None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
             };
-            super::super::pools::v2_live_fee::candy_fresh(ctx, e, at).await?;
-            if f.tradable {
-                super::super::pools::direct_module::verify_factory(
-                    ctx,
-                    f,
-                    ctx.dex_addr("dex.router", f.id)?,
-                    at,
-                )
-                .await?;
-            }
+            super::super::pools::v2_live_fee::candy_fresh(ctx,e,at).await?;
+            if f.tradable { super::super::pools::direct_module::verify_factory(ctx,f,ctx.dex_addr("dex.router",f.id)?,at).await?; }
             continue;
         }
         if f.variant == Variant::Gemswap {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::concave::checked(ctx, e, false, at)).await?;
+            let at=match &role_block{Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::concave::checked(ctx,e,false,at)).await?;
             continue;
         }
-        if f.variant == Variant::IntegralSize
-            && let Some(target) = f
-                .executor_kind
-                .and_then(|_| ctx.dex_addr("dex.router", f.id).ok())
-        {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            super::integral_plan::checked(ctx, e, e.pool.token0, e.pool.token1, target, at).await?;
+        if f.variant==Variant::IntegralSize && let Some(target)=f.executor_kind.and_then(|_|ctx.dex_addr("dex.router",f.id).ok()) {
+            let at=match &role_block{Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            super::integral_plan::checked(ctx,e,e.pool.token0,e.pool.token1,target,at).await?;
             continue;
         }
         if f.variant.protected_router_wallet() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::safeswap_trade::market(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::safeswap_trade::market(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
             continue;
         }
         if f.variant == Variant::SafeSwapProxy {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::safeswap::pair(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
+            let at=match &role_block {Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::safeswap::pair(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
             continue;
         }
         if f.variant == Variant::V2DualCreate2LiveFee {
@@ -583,7 +264,7 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
                 Some(at) => at,
                 None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
             };
-            super::super::pools::v2_pair_binding::fresh(ctx, e, at).await?;
+            super::super::pools::v2_pair_binding::fresh(ctx,e,at).await?;
             continue;
         }
         if f.variant.diamond_router() {
@@ -591,10 +272,10 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
                 Some(at) => at,
                 None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
             };
-            if f.variant == Variant::KewlV2 {
-                super::super::pools::kewl::checked(ctx, e, false, at).await?;
+            if f.variant==Variant::KewlV2 {
+                super::super::pools::kewl::checked(ctx,e,false,at).await?;
             } else {
-                super::super::pools::diamond::fresh(ctx, e, at).await?;
+                super::super::pools::diamond::fresh(ctx,e,at).await?;
             }
             continue;
         }
@@ -639,38 +320,21 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
             super::super::pools::direct_module::verify(ctx, f, module, "latest").await?;
             continue;
         }
-        if f.variant.caller_algebra() {
-            let at = match &role_block {
-                Some(at) => at,
-                None => role_block.insert(super::super::pools::nami::block(ctx, "latest").await?),
-            };
-            Box::pin(super::super::pools::cypher::checked(
-                ctx,
-                f,
-                e.pool.reference.address(),
-                (e.pool.token0, e.pool.token1),
-                at,
-            ))
-            .await?;
-            continue;
+        if f.variant.caller_algebra(){
+            let at=match &role_block{Some(at)=>at,None=>role_block.insert(super::super::pools::nami::block(ctx,"latest").await?)};
+            Box::pin(super::super::pools::cypher::checked(ctx,f,e.pool.reference.address(),(e.pool.token0,e.pool.token1),at)).await?;
+            continue
         }
         if f.variant.external_algebra_swap()
             && let PoolRef::Contract(pool) = e.pool.reference
         {
             let hash = super::super::pools::nami::block(ctx, "latest").await?;
-            let fee = if f.variant == Variant::SupernovaIntegral {
-                Box::pin(super::super::pools::supernova::check(ctx, f, pool, &hash))
-                    .await?
-                    .0
-            } else {
-                Box::pin(super::super::pools::nami::check(ctx, f.id, pool, &hash)).await?
-            };
+            let fee = if f.variant==Variant::SupernovaIntegral {
+                Box::pin(super::super::pools::supernova::check(ctx,f,pool,&hash)).await?.0
+            } else { Box::pin(super::super::pools::nami::check(ctx, f.id, pool, &hash)).await? };
             if !matches!(&e.pool.state,crate::core::types::PoolState::Algebra {fee:quoted, ..} if *quoted==u32::from(fee))
             {
-                return Err(ctx.err(
-                    ErrorCode::StaleData,
-                    "Изменилась комиссия отправителя Algebra Integral",
-                ));
+                return Err(ctx.err(ErrorCode::StaleData, "Изменилась комиссия отправителя Algebra Integral"));
             }
             continue;
         }
@@ -678,14 +342,10 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
             && let PoolRef::Contract(pool) = e.pool.reference
         {
             // Плагин без реестра: комиссия ответа beforeSwap сейчас должна совпасть с котировкой.
-            if let Some((_, fee, _)) =
-                super::super::pools::quickswap_plugin::check(ctx, f.id, pool, "latest").await?
+            if let Some((_, fee, _)) = super::super::pools::quickswap_plugin::check(ctx, f.id, pool, "latest").await?
                 && !matches!(&e.pool.state, PoolState::Algebra { fee: quoted, .. } if *quoted == u32::from(fee))
             {
-                return Err(ctx.err(
-                    ErrorCode::StaleData,
-                    "QuickSwap: комиссия плагина без реестра изменилась после котировки",
-                ));
+                return Err(ctx.err(ErrorCode::StaleData, "QuickSwap: комиссия плагина без реестра изменилась после котировки"));
             }
             continue;
         }
@@ -694,10 +354,7 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
             f.variant,
             Variant::SlipstreamAero
                 | Variant::SlipstreamAeroMetaquoter
-                | Variant::SlipstreamDynamicFee
-                | Variant::SlipstreamUniversal
-                | Variant::TopazCl
-                | Variant::RegisteredSlipstream
+                | Variant::SlipstreamDynamicFee | Variant::SlipstreamUniversal | Variant::TopazCl | Variant::RegisteredSlipstream
         ) && let PoolRef::Contract(pool) = e.pool.reference
         {
             aero_fresh(q, e, pool).await?;
@@ -725,17 +382,9 @@ pub async fn fresh_cap(q: &Quoting, entries: &[&Entry]) -> GatewayResult<Option<
     Ok(cap)
 }
 
-fn merged_cap(
-    ctx: &Ctx,
-    id: &str,
-    gate: SolidlyGate,
-    cap: Option<U256>,
-) -> GatewayResult<Option<U256>> {
+fn merged_cap(ctx: &Ctx, id: &str, gate: SolidlyGate, cap: Option<U256>) -> GatewayResult<Option<U256>> {
     if let Some(why) = solidly_fee::blocked(&gate, None) {
-        return Err(ctx.err(
-            ErrorCode::NoRoute,
-            format!("{id}: {why} — своп не отправлен"),
-        ));
+        return Err(ctx.err(ErrorCode::NoRoute, format!("{id}: {why} — своп не отправлен")));
     }
     Ok(match gate.max_gas_price.map(U256::from) {
         Some(limit) => Some(cap.map_or(limit, |c| c.min(limit))),
@@ -758,21 +407,7 @@ async fn aero_fresh(q: &Quoting, e: &Entry, pool: Address) -> GatewayResult<()> 
         );
         return Err(ctx.err(ErrorCode::NoRoute, why));
     };
-    let now = if f.variant.checked_slipstream_fee() {
-        let at = super::super::pools::nami::block(ctx, "latest").await?;
-        Box::pin(super::super::pools::topaz::fee(
-            ctx,
-            f,
-            pool,
-            (e.pool.token0, e.pool.token1),
-            spacing,
-            &at,
-        ))
-        .await?
-    } else if matches!(
-        f.variant,
-        Variant::SlipstreamDynamicFee | Variant::SlipstreamUniversal
-    ) {
+    let now=if f.variant.checked_slipstream_fee() {let at=super::super::pools::nami::block(ctx,"latest").await?;Box::pin(super::super::pools::topaz::fee(ctx,f,pool,(e.pool.token0,e.pool.token1),spacing,&at)).await?} else if matches!(f.variant,Variant::SlipstreamDynamicFee | Variant::SlipstreamUniversal) {
         super::super::pools::fee_fresh::read(ctx, pool, "latest").await?
     } else {
         aero_cl::fee_latest(ctx, f, pool, spacing).await?

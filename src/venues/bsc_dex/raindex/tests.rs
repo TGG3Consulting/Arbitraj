@@ -7,18 +7,18 @@ use alloy::{
 use flate2::read::GzDecoder;
 use serde_json::{Value, from_value};
 
-#[path = "candidate_tests.rs"]
-mod candidates;
-#[path = "capacity_tests.rs"]
-mod capacity;
 #[path = "deployment_tests.rs"]
 mod deployments;
-#[path = "history_tests.rs"]
-mod history;
-#[path = "recent_tests.rs"]
-mod recent;
+#[path = "capacity_tests.rs"]
+mod capacity;
 #[path = "reverse_tests.rs"]
 mod reverse;
+#[path = "recent_tests.rs"]
+mod recent;
+#[path = "candidate_tests.rs"]
+mod candidates;
+#[path = "history_tests.rs"]
+mod history;
 
 fn amount(row: &Value, field: &str) -> U256 {
     row[field].as_str().unwrap().parse().unwrap()
@@ -397,13 +397,8 @@ async fn lost_response_keeps_the_original_outer_action_after_reopening_the_datab
     let restored = parts(&dir, 8453, owner).await;
     let db = restored.ctx.journal.db();
     let old = intent::load(db, outer).await.unwrap().unwrap();
-    let intent::Request::Order(original) = &old.operation else {
-        panic!("ожидается ордер")
-    };
-    assert_eq!(
-        original.route.as_ref().and_then(routing::mixed_ticket),
-        Some(id)
-    );
+    let intent::Request::Order(original) = &old.operation else { panic!("ожидается ордер") };
+    assert_eq!(original.route.as_ref().and_then(routing::mixed_ticket), Some(id));
     assert_eq!(
         (old.lookup.venue_ref, old.lookup.nonce, old.lookup.parse),
         (marker.venue_ref, marker.nonce, marker.parse)

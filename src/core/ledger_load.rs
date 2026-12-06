@@ -138,22 +138,24 @@ pub async fn load(core: &Core) {
 pub(super) async fn interrupt(core: &Core, d: &mut Deal) {
     let deps = &core.inner.deps;
     let d = &mut *d;
-    let text = format!(
-        "{INTERRUPTED} (шаг: {}, {}) — проверьте вручную",
-        super::deal_text::step_name(d.step),
-        super::deal_text::coins_at(d)
-    );
-    let tg = super::deal_text::interrupted(d);
-    d.step = Step::Halted;
-    d.note(text.clone());
-    // Решения 53, 152: остановленная сделка — оценка позиции в итог дня (цены ещё нет — худший случай).
-    // При запуске рыночных данных ещё нет (стаканы и пулы не загружены), а котировка DEX пошла бы на узел и
-    // задержала запуск — оценка сразу «цены нет».
-    let est = super::daily_value::estimate(d, Err("перезапуск: рыночных данных ещё нет".into()));
-    let trip = super::daily::record_stop(core, d, est).await;
-    super::daily_commit::announce(core, &trip).await;
-    deps.log(Level::Warn, "core.ledger", Some(&d.at.0), &text, None)
-        .await;
-    deps.notify("risk.stop", Some(&d.at.0), &tg).await;
-    save(core, d).await;
+            let text = format!(
+                "{INTERRUPTED} (шаг: {}, {}) — проверьте вручную",
+                super::deal_text::step_name(d.step),
+                super::deal_text::coins_at(d)
+            );
+            let tg = super::deal_text::interrupted(d);
+            d.step = Step::Halted;
+            d.note(text.clone());
+            // Решения 53, 152: остановленная сделка — оценка позиции в итог дня (цены ещё нет — худший случай).
+            // При запуске рыночных данных ещё нет (стаканы и пулы не загружены), а котировка DEX пошла бы на узел и
+            // задержала запуск — оценка сразу «цены нет».
+            let est =
+                super::daily_value::estimate(d, Err("перезапуск: рыночных данных ещё нет".into()));
+            let trip = super::daily::record_stop(core, d, est).await;
+            super::daily_commit::announce(core, &trip).await;
+            deps.log(Level::Warn, "core.ledger", Some(&d.at.0), &text, None)
+                .await;
+            deps.notify("risk.stop", Some(&d.at.0), &tg).await;
+            save(core, d).await;
 }
+

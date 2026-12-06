@@ -46,16 +46,9 @@ async fn nonce(ctx: &Ctx, factory: Address, at: &Value) -> GatewayResult<u64> {
 }
 /// Разбор строки одного пула: isBPool, getCurrentTokens, isFinalized. Ошибки: Internal (bad) — не BPool фабрики или
 /// монет больше 8; BadResponse — ответ не по ABI.
-fn row(
-    ctx: &Ctx,
-    pool: Address,
-    v: &[Result<alloy_primitives::Bytes, String>],
-) -> GatewayResult<Row> {
+fn row(ctx: &Ctx, pool: Address, v: &[Result<alloy_primitives::Bytes, String>]) -> GatewayResult<Row> {
     // Откат вызова у одного пула — его строка, не вся пачка.
-    let ok = |i: usize| {
-        v[i].as_ref()
-            .map_err(|e| ctx.err(ErrorCode::BadResponse, e.clone()))
-    };
+    let ok = |i: usize| v[i].as_ref().map_err(|e| ctx.err(ErrorCode::BadResponse, e.clone()));
     if !call::decode::<IBPool::isBPoolCall>(ok(0)?)? {
         return Err(b::bad(ctx));
     }
@@ -92,7 +85,9 @@ async fn rows(
     Ok(pools
         .iter()
         .zip(raw.chunks_exact(3))
-        .map(|(&pool, v)| row(ctx, pool, v).map_err(|e| format!("BPool {pool:#x}: {}", e.message)))
+        .map(|(&pool, v)| {
+            row(ctx, pool, v).map_err(|e| format!("BPool {pool:#x}: {}", e.message))
+        })
         .collect())
 }
 async fn family(
@@ -181,9 +176,7 @@ async fn family(
         for (&i, row) in revisit.iter().zip(updated) {
             match row {
                 Ok(row) => directory.pools[i] = row,
-                Err(why) => extra
-                    .notes
-                    .push(format!("{}: {why} — оставлена прежняя строка", f.id)),
+                Err(why) => extra.notes.push(format!("{}: {why} — оставлена прежняя строка", f.id)),
             }
         }
         if !mutable.is_empty() {

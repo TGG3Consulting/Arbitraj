@@ -18,8 +18,6 @@
 pub mod account;
 pub mod account_update;
 pub mod all_balances;
-#[cfg(test)]
-mod base_circle_tests;
 pub mod book;
 pub mod book_print;
 pub mod book_rest;
@@ -42,6 +40,8 @@ pub mod fills;
 pub mod futures_rest;
 mod history_coin;
 mod history_norm;
+#[cfg(test)]
+mod base_circle_tests;
 pub mod ip_weight;
 pub mod market;
 pub mod market_sell;

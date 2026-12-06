@@ -7,7 +7,8 @@ use super::{carbon_binding::Code, signed_call};
 use crate::{
     gateway::errors::{ErrorCode, GatewayResult},
     venues::bsc_dex::{
-        ctx::Ctx, pools::solidly_classic_factory, quote::v2_wallet_sim::Order, send::track::Receipt,
+        ctx::Ctx, pools::solidly_classic_factory,
+        quote::v2_wallet_sim::Order, send::track::Receipt,
     },
 };
 use alloy::sol_types::SolCall;

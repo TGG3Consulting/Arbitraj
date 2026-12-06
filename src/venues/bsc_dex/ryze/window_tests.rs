@@ -8,14 +8,8 @@ fn status_and_submit_consume_the_same_sliding_minute_and_backoff() {
     assert!(w.apply(&Action::Request(2), 20, "Ryze Relayer").is_ok());
     assert!(w.apply(&Action::Request(2), 60009, "Ryze Relayer").is_err());
     assert!(w.apply(&Action::Request(2), 60010, "Ryze Relayer").is_ok());
-    assert!(
-        w.apply(&Action::Pause(Some(90), None), 60010, "Ryze Relayer")
-            .is_ok()
-    );
-    assert!(
-        w.apply(&Action::Request(2), 150009, "Ryze Relayer")
-            .is_err()
-    );
+    assert!(w.apply(&Action::Pause(Some(90), None), 60010, "Ryze Relayer").is_ok());
+    assert!(w.apply(&Action::Request(2), 150009, "Ryze Relayer").is_err());
     assert!(w.apply(&Action::Request(2), 150010, "Ryze Relayer").is_ok());
 }
 #[test]

@@ -185,9 +185,7 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<&'static str> {
         None => output,
     };
     if below_atomic_unit(best, output_decimals) {
-        return Some(
-            "пыль DEX: полная котировка остатка даёт меньше минимальной единицы выходного токена",
-        );
+        return Some("пыль DEX: полная котировка остатка даёт меньше минимальной единицы выходного токена");
     }
     // Для одной единицы с подтверждённой ценой газа сравниваем с нижней границей, а не сметой маршрута.
     if Some(deal.qty) == atomic_unit(input_decimals)
@@ -195,9 +193,7 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<&'static str> {
         && cash_asset.ticker == crate::settings::evm_profiles::LEDGER_QUOTE
         && one_atom_gas_covers(core, &deal.at, &quote, best).await
     {
-        return Some(
-            "пыль DEX: полная котировка остатка даёт одну минимальную единицу, даже нижняя граница газа покрывает выручку",
-        );
+        return Some("пыль DEX: полная котировка остатка даёт одну минимальную единицу, даже нижняя граница газа покрывает выручку");
     }
     None
 }

@@ -39,38 +39,18 @@ const DIR: &str = "tests/data/cex_samples_2026_11_04";
 async fn one_contract_returns_the_requested_network() {
     let st = state("multi-network").await;
     for (venue, network) in [("bsc_dex", "bsc"), ("arb_dex", "arbitrum")] {
-        st.core
-            .inner
-            .kinds
-            .write()
-            .unwrap()
-            .push((v(venue), VenueKind::Dex));
+        st.core.inner.kinds.write().unwrap().push((v(venue), VenueKind::Dex));
         st.settings
-            .set(
-                "dex.chain",
-                Scope::Venue(venue.into()),
-                Some(network.into()),
-                "test",
-            )
+            .set("dex.chain", Scope::Venue(venue.into()), Some(network.into()), "test")
             .await
             .unwrap();
     }
     st.settings
-        .set(
-            "dex.default_chain",
-            Scope::Global,
-            Some("bsc".into()),
-            "test",
-        )
+        .set("dex.default_chain", Scope::Global, Some("bsc".into()), "test")
         .await
         .unwrap();
     let data = json("tests/data/mexc_2026-11-21/config_getall.json");
-    let mlk = data
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["coin"] == "MLK")
-        .unwrap();
+    let mlk = data.as_array().unwrap().iter().find(|c| c["coin"] == "MLK").unwrap();
     let networks = mlk["networkList"].as_array().unwrap();
     let mut book = book();
     let template = book.live.first().unwrap().clone();
@@ -90,29 +70,15 @@ async fn one_contract_returns_the_requested_network() {
         (Some("bsc"), None),
         (Some("arbitrum"), Some("arbitrum")),
     ] {
-        let query = coins::CoinQuery {
-            chain: requested.map(|s| ChainId(s.into())),
-        };
+        let query = coins::CoinQuery { chain: requested.map(|s| ChainId(s.into())) };
         let row = coins::one(State(st.clone()), Path(address.clone()), Query(query))
-            .await
-            .ok()
-            .unwrap()
-            .0;
+            .await.ok().unwrap().0;
         assert_eq!(row["asset"]["chain"].as_str(), expected);
-        let venue = if expected.is_some() {
-            "arb_dex"
-        } else {
-            "bsc_dex"
-        };
+        let venue = if expected.is_some() { "arb_dex" } else { "bsc_dex" };
         assert_eq!(row["dex_venues"], serde_json::json!([venue]));
     }
-    let other = coins::CoinQuery {
-        chain: Some(ChainId("unknown".into())),
-    };
-    let err = coins::one(State(st), Path(address), Query(other))
-        .await
-        .err()
-        .unwrap();
+    let other = coins::CoinQuery { chain: Some(ChainId("unknown".into())) };
+    let err = coins::one(State(st), Path(address), Query(other)).await.err().unwrap();
     assert_eq!(err.0, axum::http::StatusCode::NOT_FOUND);
 }
 
@@ -259,29 +225,21 @@ async fn row_equals_full_list_row() {
         let Some(addr) = full["asset"]["bsc_contract"].as_str() else {
             continue;
         };
-        let row = coins::one(
-            State(st.clone()),
-            Path(addr.to_string()),
-            Query(coins::CoinQuery::default()),
-        )
-        .await
-        .ok()
-        .expect("строка монеты")
-        .0;
+        let row = coins::one(State(st.clone()), Path(addr.to_string()), Query(coins::CoinQuery::default()))
+            .await
+            .ok()
+            .expect("строка монеты")
+            .0;
         assert_eq!(
             &row, full,
             "строка {addr} не совпадает со строкой полного списка"
         );
         // Адрес в нижнем регистре (как ключ строки в интерфейсе) — та же строка.
-        let low = coins::one(
-            State(st.clone()),
-            Path(addr.to_lowercase()),
-            Query(coins::CoinQuery::default()),
-        )
-        .await
-        .ok()
-        .unwrap()
-        .0;
+        let low = coins::one(State(st.clone()), Path(addr.to_lowercase()), Query(coins::CoinQuery::default()))
+            .await
+            .ok()
+            .unwrap()
+            .0;
         assert_eq!(&low, full);
         checked += 1;
     }
@@ -295,22 +253,14 @@ async fn row_equals_full_list_row() {
     );
     // Неизвестный адрес — 404; не адрес — 400.
     let none = "0x0000000000000000000000000000000000000001".to_string();
-    let e = coins::one(
-        State(st.clone()),
-        Path(none),
-        Query(coins::CoinQuery::default()),
-    )
-    .await
-    .err()
-    .unwrap();
+    let e = coins::one(State(st.clone()), Path(none), Query(coins::CoinQuery::default()))
+        .await
+        .err()
+        .unwrap();
     assert_eq!(e.0, axum::http::StatusCode::NOT_FOUND, "{}", e.1);
-    let e = coins::one(
-        State(st.clone()),
-        Path("names-x".into()),
-        Query(coins::CoinQuery::default()),
-    )
-    .await
-    .err()
-    .unwrap();
+    let e = coins::one(State(st.clone()), Path("names-x".into()), Query(coins::CoinQuery::default()))
+        .await
+        .err()
+        .unwrap();
     assert_eq!(e.0, axum::http::StatusCode::BAD_REQUEST, "{}", e.1);
 }

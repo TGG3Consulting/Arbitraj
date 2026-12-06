@@ -164,13 +164,7 @@ pub(crate) async fn refresh(
     let at = h.selector();
     let pool = super::direct_module::market(ctx, e)?;
     let s = state(ctx, e.family, pool, (e.pool.token0, e.pool.token1), &at).await?;
-    super::direct_module::verify_factory(
-        ctx,
-        e.family,
-        ctx.dex_addr("dex.router", e.family.id)?,
-        &at,
-    )
-    .await?;
+    super::direct_module::verify_factory(ctx, e.family, ctx.dex_addr("dex.router", e.family.id)?, &at).await?;
     e.pool.fee_pips = Some(u32::from(s.fee_bps) * 100);
     e.pool.state = PoolState::Memebox(Box::new(s));
     e.pool.block = h.number.to();
@@ -183,13 +177,7 @@ pub(crate) async fn fresh(ctx: &Ctx, e: &Entry, at: &Value) -> GatewayResult<()>
     if let PoolState::Memebox(s) = &e.pool.state
         && **s == expected
     {
-        return super::direct_module::verify_factory(
-            ctx,
-            e.family,
-            ctx.dex_addr("dex.router", e.family.id)?,
-            at,
-        )
-        .await;
+        return super::direct_module::verify_factory(ctx, e.family, ctx.dex_addr("dex.router", e.family.id)?, at).await;
     }
     Err(ctx.err(
         ErrorCode::StaleData,

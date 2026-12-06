@@ -116,55 +116,43 @@ pub fn alert_record(a: &StuckAlert, bot: Decimal, unit: &str) -> ManualRecord {
             [("check_auto", true), ("check_hand", false)]
                 .into_iter()
                 .map(|(code, auto)| {
-                    let action = A::CheckWithdrawalBalance {
-                        alert_id: id.clone(),
-                        auto,
-                    };
-                    btn(
-                        code,
-                        action.title(),
-                        action.clone(),
-                        action.title().into(),
-                        None,
-                        false,
-                    )
+                    let action = A::CheckWithdrawalBalance { alert_id: id.clone(), auto };
+                    btn(code, action.title(), action.clone(), action.title().into(), None, false)
                 })
                 .collect()
-        } else {
-            vec![
-                btn(
-                    "sell_now",
-                    "Продать сейчас",
-                    A::SellNow {
-                        alert_id: id.clone(),
-                    },
-                    format!("Продать {q} {t} на {v} по рынку сейчас? Порог убытка не проверяется."),
-                    None,
-                    false,
+        } else { vec![
+            btn(
+                "sell_now",
+                "Продать сейчас",
+                A::SellNow {
+                    alert_id: id.clone(),
+                },
+                format!("Продать {q} {t} на {v} по рынку сейчас? Порог убытка не проверяется."),
+                None,
+                false,
+            ),
+            btn(
+                "sell_ret",
+                "Продать и перегнать",
+                A::SellNowReturn {
+                    alert_id: id.clone(),
+                },
+                format!(
+                    "Найти площадку, где {t} даст больше всего USDT после всех затрат перевода (или продать здесь, на {v}), перегнать туда {q} {t}, продать по рынку и вернуть выручку на площадку покупки? Порог убытка не проверяется."
                 ),
-                btn(
-                    "sell_ret",
-                    "Продать и перегнать",
-                    A::SellNowReturn {
-                        alert_id: id.clone(),
-                    },
-                    format!(
-                        "Найти площадку, где {t} даст больше всего USDT после всех затрат перевода (или продать здесь, на {v}), перегнать туда {q} {t}, продать по рынку и вернуть выручку на площадку покупки? Порог убытка не проверяется."
-                    ),
-                    None,
-                    false,
-                ),
-                btn(
-                    "take_over",
-                    "Беру на себя",
-                    A::TakeOver { alert_id: id },
-                    format!("Забрать {q} {t} на себя? Бот спишет их из учёта."),
-                    None,
-                    true,
-                ),
-                sold(&a.deal_id, t, q, bot, unit),
-            ]
-        },
+                None,
+                false,
+            ),
+            btn(
+                "take_over",
+                "Беру на себя",
+                A::TakeOver { alert_id: id },
+                format!("Забрать {q} {t} на себя? Бот спишет их из учёта."),
+                None,
+                true,
+            ),
+            sold(&a.deal_id, t, q, bot, unit),
+        ] },
     }
 }
 

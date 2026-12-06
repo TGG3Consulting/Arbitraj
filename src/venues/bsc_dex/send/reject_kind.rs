@@ -70,6 +70,5 @@ mod tests;
 /// Ошибок нет.
 pub fn already_in_channel(msg: &str) -> bool {
     let m = msg.to_ascii_lowercase();
-    m.contains("all txs in the bundle are from mempool")
-        || m.contains("insufficient gasprice increasement")
+    m.contains("all txs in the bundle are from mempool") || m.contains("insufficient gasprice increasement")
 }

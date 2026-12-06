@@ -46,14 +46,13 @@ pub(super) async fn creator(
     let deployer = batch::decode(&origin, declared)?;
     let hook = batch::decode(&hook, lm)?;
     if family.variant == super::family_variant::Variant::VvsV3 && !hook.is_zero() {
-        super::vvs_rewards::check(ctx, family.id, pool, hook, at).await?;
+        super::vvs_rewards::check(ctx,family.id,pool,hook,at).await?;
     }
     if deployer.is_zero()
         || batch::decode(&source, bound)? != deployer
         || (family.variant == super::family_variant::Variant::HelloV3 && !hook.is_zero())
-        || (family.variant == super::family_variant::Variant::HelloV3
-            && ctx.dex_text("dex.v3_swap_callback", family.id)?
-                != "pancakeV3SwapCallback(int256,int256,bytes)")
+        || (family.variant == super::family_variant::Variant::HelloV3 && ctx.dex_text("dex.v3_swap_callback", family.id)?
+            != "pancakeV3SwapCallback(int256,int256,bytes)")
     {
         return Err(ctx.err(
             ErrorCode::NotApplicable,
@@ -87,10 +86,7 @@ pub(crate) async fn separate_fee(
             || Some(treasury) == crate::venues::bsc_dex::exec::executor::address(ctx)?
             || path.iter().any(|e| e.pool.reference.address() == treasury))
     {
-        return Err(ctx.err(
-            ErrorCode::NoRoute,
-            "V3: получатель сборов участвует в маршруте, чистая выплата отдельно не подтверждена",
-        ));
+        return Err(ctx.err(ErrorCode::NoRoute,"V3: получатель сборов участвует в маршруте, чистая выплата отдельно не подтверждена"));
     }
     Ok(())
 }

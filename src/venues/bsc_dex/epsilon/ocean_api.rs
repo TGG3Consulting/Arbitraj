@@ -71,13 +71,10 @@ impl<'a> Client<'a> {
             self.slippage,
             account,
         )?;
-        let (status, body) = crate::gateway::market_http::exchange(
-            "epsilon-openocean",
-            self.ctx.http.get(url),
-            self.ctx.limits().ok()?,
-        )
-        .await
-        .ok()?;
+        let (status, body) =
+            crate::gateway::market_http::exchange("epsilon-openocean", self.ctx.http.get(url), self.ctx.limits().ok()?)
+                .await
+                .ok()?;
         if !status.is_success() {
             return None;
         }

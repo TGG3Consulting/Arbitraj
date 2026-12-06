@@ -39,46 +39,20 @@ impl Ctx<'_> {
         let Some((cex, wallet, dex)) = parts(arg) else {
             return self.answer(&q.id, Some(BAD)).await;
         };
-        let name = self
-            .settings
-            .accounts()
-            .wallet(wallet)
-            .map_or_else(|| wallet.to_string(), |w| w.name);
-        let ticker =
-            crate::core::gas_ticker::for_venue(self.core, &VenueId(dex.into())).unwrap_or_default();
+        let name = self.settings.accounts().wallet(wallet).map_or_else(|| wallet.to_string(), |w| w.name);
+        let ticker = crate::core::gas_ticker::for_venue(self.core, &VenueId(dex.into())).unwrap_or_default();
         let text = format!(
             "Сколько USDT потратить на {ticker} на {} для кошелька {name}?\nОтветьте на это сообщение числом.",
             super::human::venue(cex)
         );
-        match self
-            .tg
-            .send_markup(
-                self.chat,
-                &text,
-                Some(force_reply("число")),
-                Some(msg.message_id),
-            )
-            .await
-        {
+        match self.tg.send_markup(self.chat, &text, Some(force_reply("число")), Some(msg.message_id)).await {
             Ok(id) => {
-                lock(self.state).prompts.insert(
-                    (msg.chat.id, id),
-                    Prompt {
-                        key: arg.to_string(),
-                        code: PROMPT.into(),
-                    },
-                );
-                self.answer(&q.id, Some("Введите сумму USDT ответом на сообщение бота"))
-                    .await;
+                lock(self.state).prompts.insert((msg.chat.id, id), Prompt { key: arg.to_string(), code: PROMPT.into() });
+                self.answer(&q.id, Some("Введите сумму USDT ответом на сообщение бота")).await;
             }
             Err(e) => {
-                self.answer(&q.id, Some("Не удалось спросить сумму — смотрите журнал"))
-                    .await;
-                self.log(
-                    Level::Error,
-                    format!("«Купить газ»: вопрос суммы не отправлен: {e}"),
-                )
-                .await;
+                self.answer(&q.id, Some("Не удалось спросить сумму — смотрите журнал")).await;
+                self.log(Level::Error, format!("«Купить газ»: вопрос суммы не отправлен: {e}")).await;
             }
         }
     }
@@ -86,22 +60,14 @@ impl Ctx<'_> {
     /// «Повторить вывод»: вопрос «Да». Ошибки: текст для нажавшего.
     pub fn gas_retry(&self, arg: &str) -> Result<Pending, String> {
         let (cex, wallet, dex) = parts(arg).ok_or(BAD)?;
-        let b = crate::core::gas_buy::current(wallet)
-            .ok_or("Повторить вывод нечего: покупки газа не было")?;
+        let b = crate::core::gas_buy::current(wallet).ok_or("Повторить вывод нечего: покупки газа не было")?;
         let q = format!(
             "Повторить вывод купленного газа ({}) с {} на кошелёк {}?",
             crate::core::gas_buy::stage_text(&b.stage),
             super::human::venue(cex),
-            self.settings
-                .accounts()
-                .wallet(wallet)
-                .map_or_else(|| wallet.to_string(), |w| w.name)
+            self.settings.accounts().wallet(wallet).map_or_else(|| wallet.to_string(), |w| w.name)
         );
-        let action = ManualAction::RetryGasWithdraw {
-            dex: dex.into(),
-            wallet: wallet.into(),
-            cex: cex.into(),
-        };
+        let action = ManualAction::RetryGasWithdraw { dex: dex.into(), wallet: wallet.into(), cex: cex.into() };
         Ok(pending(action, None, q))
     }
 
@@ -111,21 +77,9 @@ impl Ctx<'_> {
         let Some((cex, wallet, dex)) = parts(arg) else {
             return self.say(BAD, Some(reply_to)).await;
         };
-        self.log(
-            Level::Info,
-            format!(
-                "Telegram: {who} ввёл сумму «{}» для «Купить газ» ({arg})",
-                text.trim()
-            ),
-        )
-        .await;
+        self.log(Level::Info, format!("Telegram: {who} ввёл сумму «{}» для «Купить газ» ({arg})", text.trim())).await;
         let Ok(usdt) = text.trim().replace(',', ".").parse::<Decimal>() else {
-            return self
-                .say(
-                    &format!("Купить газ: «{}» — не число", text.trim()),
-                    Some(reply_to),
-                )
-                .await;
+            return self.say(&format!("Купить газ: «{}» — не число", text.trim()), Some(reply_to)).await;
         };
         let (dv, cv) = (VenueId(dex.into()), VenueId(cex.into()));
         let p = match crate::core::gas_buy_plan::plan(self.core, &dv, wallet, &cv, usdt).await {
@@ -145,22 +99,10 @@ impl Ctx<'_> {
         if let Some(need) = crate::core::queue_gas::need_of(dex, wallet)
             && p.arrives < need
         {
-            q.push_str(&format!(
-                "\nПридёт меньше нужного ({} {t}).",
-                need.normalize()
-            ));
+            q.push_str(&format!("\nПридёт меньше нужного ({} {t}).", need.normalize()));
         }
-        let action = ManualAction::BuyGas {
-            dex: dex.into(),
-            wallet: wallet.into(),
-            cex: cex.into(),
-            usdt: usdt.normalize().to_string(),
-        };
-        self.ask(
-            "",
-            Some(reply_to),
-            pending(action, Some("Да, купить газ"), q),
-        )
-        .await;
+        let action =
+            ManualAction::BuyGas { dex: dex.into(), wallet: wallet.into(), cex: cex.into(), usdt: usdt.normalize().to_string() };
+        self.ask("", Some(reply_to), pending(action, Some("Да, купить газ"), q)).await;
     }
 }

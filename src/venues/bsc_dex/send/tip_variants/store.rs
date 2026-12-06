@@ -219,14 +219,8 @@ fn claim_swap(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn claim_in(
-    tx: &Connection,
-    id: &str,
-    owner: &str,
-    mut m: Manifest,
-    proof: String,
-    venue: &str,
-    signed: Vec<Variant>,
-    inline: Option<InlineSnapshot>,
+    tx: &Connection, id: &str, owner: &str, mut m: Manifest, proof: String,
+    venue: &str, signed: Vec<Variant>, inline: Option<InlineSnapshot>,
 ) -> rusqlite::Result<Claim> {
     if let Some(old) = body(tx, KIND, id)?.map(decode).transpose()? {
         let rejected = body(tx, REJECTED, id)?;

@@ -70,31 +70,12 @@ pub fn state<'a>(
     // unused arms of one async function otherwise consume real stack in poll().
     if f.variant == Variant::WombatVolatile {
         return Box::pin(async move {
-            let at = super::nami::block(ctx, &block_tag(block)).await?;
-            let state = super::wombat_volatile::load(
-                ctx,
-                tokens,
-                reg,
-                f,
-                reference.address(),
-                pair,
-                usdt,
-                &at,
-            )
-            .await?;
-            Ok(Loaded {
-                state,
-                ticks: None,
-                bins: None,
-                fee_pips: None,
-            })
+            let at=super::nami::block(ctx,&block_tag(block)).await?;
+            let state=super::wombat_volatile::load(ctx,tokens,reg,f,reference.address(),pair,usdt,&at).await?;
+            Ok(Loaded {state,ticks:None,bins:None,fee_pips:None})
         });
     }
-    if f.variant.aqua() {
-        return Box::pin(super::aqua_ladder::load(
-            ctx, tokens, reg, f, reference, pair, usdt, block,
-        ));
-    }
+    if f.variant.aqua() {return Box::pin(super::aqua_ladder::load(ctx,tokens,reg,f,reference,pair,usdt,block));}
     if f.variant.launch()
         && let PoolRef::Singleton { manager, id } = reference
     {
@@ -132,50 +113,22 @@ pub fn state<'a>(
     }
     if f.variant.ammalgam() {
         return Box::pin(async move {
-            let state =
-                super::ammalgam::state(ctx, f, reference.address(), pair, &block_tag(block))
-                    .await?;
-            Ok(Loaded {
-                state: PoolState::Ammalgam(Box::new(state)),
-                ticks: None,
-                bins: None,
-                fee_pips: None,
-            })
+            let state = super::ammalgam::state(ctx,f,reference.address(),pair,&block_tag(block)).await?;
+            Ok(Loaded {state:PoolState::Ammalgam(Box::new(state)),ticks:None,bins:None,fee_pips:None})
         });
     }
     if f.variant.empire() {
         return Box::pin(async move {
             let at = super::nami::block(ctx, &block_tag(block)).await?;
-            let state =
-                Box::pin(super::empire::read(ctx, f, reference.address(), pair, &at)).await?;
-            Ok(Loaded {
-                state: PoolState::Empire(Box::new(state)),
-                ticks: None,
-                bins: None,
-                fee_pips: Some(super::super::math::empire::FEE_PIPS),
-            })
+            let state = Box::pin(super::empire::read(ctx, f, reference.address(), pair, &at)).await?;
+            Ok(Loaded {state: PoolState::Empire(Box::new(state)),ticks:None,bins:None,fee_pips:Some(super::super::math::empire::FEE_PIPS)})
         });
     }
     if f.variant.euler() {
         return Box::pin(async move {
-            let at = super::nami::block(ctx, &block_tag(block)).await?;
-            let state = Box::pin(super::euler_quotes::ladder(
-                ctx,
-                tokens,
-                reg,
-                f,
-                reference.address(),
-                pair,
-                usdt,
-                &at,
-            ))
-            .await?;
-            Ok(Loaded {
-                state,
-                ticks: None,
-                bins: None,
-                fee_pips: None,
-            })
+            let at=super::nami::block(ctx,&block_tag(block)).await?;
+            let state=Box::pin(super::euler_quotes::ladder(ctx,tokens,reg,f,reference.address(),pair,usdt,&at)).await?;
+            Ok(Loaded{state,ticks:None,bins:None,fee_pips:None})
         });
     }
     if f.variant == Variant::Stabull {
@@ -340,56 +293,17 @@ pub fn state<'a>(
             })
         });
     }
-    if f.variant.fluid_lite() || f.variant.ambient() {
-        return Box::pin(async move {
-            let head = super::super::quote::white_state::head(ctx, &block_tag(block)).await?;
-            let state = if f.variant.fluid_lite() {
-                Box::pin(super::fluid_dex_lite::load(
-                    ctx, tokens, reg, f, reference, pair, usdt, head,
-                ))
-                .await?
-            } else {
-                Box::pin(super::ambient_levels::load(
-                    ctx, tokens, reg, f, reference, pair, usdt, head,
-                ))
-                .await?
-            };
-            Ok(Loaded {
-                state,
-                ticks: None,
-                bins: None,
-                fee_pips: None,
-            })
-        });
-    }
-    if f.variant.llamma() {
-        return Box::pin(async move {
-            let at = super::nami::block(ctx, &block_tag(block)).await?;
-            let state = Box::pin(super::llamma_quotes::load(
-                ctx, tokens, reg, f, reference, pair, usdt, &at,
-            ))
-            .await?;
-            Ok(Loaded {
-                state,
-                ticks: None,
-                bins: None,
-                fee_pips: None,
-            })
-        });
-    }
+    if f.variant.fluid_lite() || f.variant.ambient(){return Box::pin(async move{let head=super::super::quote::white_state::head(ctx,&block_tag(block)).await?;
+        let state=if f.variant.fluid_lite(){Box::pin(super::fluid_dex_lite::load(ctx,tokens,reg,f,reference,pair,usdt,head)).await?}else{Box::pin(super::ambient_levels::load(ctx,tokens,reg,f,reference,pair,usdt,head)).await?};
+        Ok(Loaded{state,ticks:None,bins:None,fee_pips:None})});}
+    if f.variant.llamma(){return Box::pin(async move {let at=super::nami::block(ctx,&block_tag(block)).await?;
+        let state=Box::pin(super::llamma_quotes::load(ctx,tokens,reg,f,reference,pair,usdt,&at)).await?;
+        Ok(Loaded{state,ticks:None,bins:None,fee_pips:None}) });}
     if f.variant == Variant::YieldBasis {
         return Box::pin(async move {
-            let at = super::nami::block(ctx, &block_tag(block)).await?;
-            let state = Box::pin(super::yield_basis_quotes::load(
-                ctx, tokens, reg, f, reference, pair, usdt, &at,
-            ))
-            .await?;
-            Ok(Loaded {
-                state,
-                ticks: None,
-                bins: None,
-                fee_pips: None,
-            })
+            let at=super::nami::block(ctx,&block_tag(block)).await?;
+            let state=Box::pin(super::yield_basis_quotes::load(ctx,tokens,reg,f,reference,pair,usdt,&at)).await?;
+            Ok(Loaded{state,ticks:None,bins:None,fee_pips:None})
         });
     }
     if f.variant == Variant::BalancerV1 {
@@ -413,18 +327,9 @@ pub fn state<'a>(
     }
     if f.variant == Variant::BancorLegacy {
         return Box::pin(async move {
-            let tag = block_tag(block);
-            let at = super::nami::block(ctx, &tag).await?;
-            let state = Box::pin(super::bancor_legacy_quotes::load(
-                ctx, tokens, reg, f, reference, pair, usdt, &at,
-            ))
-            .await?;
-            Ok(Loaded {
-                state,
-                ticks: None,
-                bins: None,
-                fee_pips: None,
-            })
+            let tag=block_tag(block);let at=super::nami::block(ctx,&tag).await?;
+            let state=Box::pin(super::bancor_legacy_quotes::load(ctx,tokens,reg,f,reference,pair,usdt,&at)).await?;
+            Ok(Loaded{state,ticks:None,bins:None,fee_pips:None})
         });
     }
     if f.variant == Variant::BancorV3 {
@@ -551,21 +456,9 @@ pub fn state<'a>(
     }
     if f.variant.defiplaza() {
         return Box::pin(async move {
-            let at = super::nami::block(ctx, &block_tag(block)).await?;
-            let s = Box::pin(super::defiplaza::state(
-                ctx,
-                f,
-                reference.address(),
-                pair,
-                &at,
-            ))
-            .await?;
-            Ok(Loaded {
-                state: PoolState::DefiPlaza(Box::new(s)),
-                ticks: None,
-                bins: None,
-                fee_pips: None,
-            })
+            let at=super::nami::block(ctx,&block_tag(block)).await?;
+            let s=Box::pin(super::defiplaza::state(ctx,f,reference.address(),pair,&at)).await?;
+            Ok(Loaded{state:PoolState::DefiPlaza(Box::new(s)),ticks:None,bins:None,fee_pips:None})
         });
     }
     if f.variant == Variant::Dagrow {
@@ -590,26 +483,16 @@ pub fn state<'a>(
     }
     if f.variant.mooniswap() {
         return Box::pin(async move {
-            let at = super::nami::block(ctx, &block_tag(block)).await?;
-            let state = super::mooniswap::state(ctx, f, reference.address(), pair, &at).await?;
-            Ok(Loaded {
-                state: PoolState::Mooniswap(Box::new(state)),
-                ticks: None,
-                bins: None,
-                fee_pips: None,
-            })
+            let at = super::nami::block(ctx,&block_tag(block)).await?;
+            let state=super::mooniswap::state(ctx,f,reference.address(),pair,&at).await?;
+            Ok(Loaded{state:PoolState::Mooniswap(Box::new(state)),ticks:None,bins:None,fee_pips:None})
         });
     }
     if f.variant == Variant::Brokerbot {
         return Box::pin(async move {
-            let at = super::nami::block(ctx, &block_tag(block)).await?;
-            let state = super::brokerbot::market(ctx, f, reference.address(), pair, &at).await?;
-            Ok(Loaded {
-                state: PoolState::Brokerbot(Box::new(state)),
-                ticks: None,
-                bins: None,
-                fee_pips: None,
-            })
+            let at = super::nami::block(ctx,&block_tag(block)).await?;
+            let state=super::brokerbot::market(ctx,f,reference.address(),pair,&at).await?;
+            Ok(Loaded{state:PoolState::Brokerbot(Box::new(state)),ticks:None,bins:None,fee_pips:None})
         });
     }
     if f.variant == Variant::Temple {
@@ -677,18 +560,11 @@ pub fn state<'a>(
             })
         });
     }
-    if f.variant.motoswap()
-        && let PoolRef::Contract(pool) = reference
-    {
+    if f.variant.motoswap() && let PoolRef::Contract(pool)=reference {
         return Box::pin(async move {
-            let at = super::nami::block(ctx, &block_tag(block)).await?;
-            let state = Box::pin(super::motoswap::state(ctx, f, *pool, pair, &at)).await?;
-            Ok(Loaded {
-                state: PoolState::Motoswap(Box::new(state)),
-                fee_pips: None,
-                ticks: None,
-                bins: None,
-            })
+            let at=super::nami::block(ctx,&block_tag(block)).await?;
+            let state=Box::pin(super::motoswap::state(ctx,f,*pool,pair,&at)).await?;
+            Ok(Loaded{state:PoolState::Motoswap(Box::new(state)),fee_pips:None,ticks:None,bins:None})
         });
     }
     if f.variant == Variant::Gemswap
@@ -789,11 +665,9 @@ async fn read(
     if f.variant == Variant::Spectra {
         Box::pin(super::spectra::check(ctx, f, reference.address(), &tag)).await?;
     }
-    if (f.variant.registered_v3() || f.variant.spacing_keyed())
-        && let PoolRef::Contract(pool) = reference
-    {
-        let at = super::nami::block(ctx, &tag).await?;
-        Box::pin(super::registered_v3::market(ctx, f, *pool, pair, None, &at)).await?;
+    if (f.variant.registered_v3() || f.variant.spacing_keyed()) && let PoolRef::Contract(pool)=reference {
+        let at=super::nami::block(ctx,&tag).await?;
+        Box::pin(super::registered_v3::market(ctx,f,*pool,pair,None,&at)).await?;
     }
     let missing = |what: &str| {
         ctx.err(
@@ -1228,20 +1102,13 @@ async fn read(
         if let PoolRef::Contract(a) = reference {
             let sp = spacing.ok_or_else(|| missing("tickDistance"))?;
             let at = if f.variant == Variant::ElasticV5 {
-                let at = super::elfomo::block(ctx, &tag).await?;
-                Box::pin(super::elastic_binding::check(ctx, f, *a, &at)).await?;
+                let at = super::elfomo::block(ctx,&tag).await?;
+                Box::pin(super::elastic_binding::check(ctx,f,*a,&at)).await?;
                 Some(at)
-            } else {
-                None
-            };
+            } else { None };
             let (state, t) = load_elastic::load(ctx, f, *a, sp, &tag).await?;
-            if let Some(at) = at
-                && super::elfomo::block(ctx, &tag).await? != at
-            {
-                return Err(ctx.err(
-                    ErrorCode::StaleData,
-                    "Elastic: блок изменился при чтении тиков",
-                ));
+            if let Some(at)=at && super::elfomo::block(ctx,&tag).await? != at {
+                return Err(ctx.err(ErrorCode::StaleData,"Elastic: блок изменился при чтении тиков"));
             }
             return Ok(Loaded {
                 state,
@@ -1266,25 +1133,17 @@ async fn read(
             // Решение 188: у Integral тики — связным списком (load_algebra_integral.rs), состояние то же. Решение 444:
             // у направленных комиссий — свой globalState (load_algebra_dir.rs), карта — та же, что у V1.9.
             let (state, t) = if f.variant == Variant::SupernovaIntegral {
-                let hash = super::elfomo::block(ctx, &tag).await?;
-                let (fee, flags) = Box::pin(super::supernova::check(ctx, f, *a, &hash)).await?;
-                Box::pin(load_algebra_integral::canonical(ctx, *a, &hash, fee, flags)).await?
+                let hash=super::elfomo::block(ctx,&tag).await?;
+                let (fee,flags)=Box::pin(super::supernova::check(ctx,f,*a,&hash)).await?;
+                Box::pin(load_algebra_integral::canonical(ctx,*a,&hash,fee,flags)).await?
             } else if f.variant == Variant::NamiIntegral {
                 let hash = super::elfomo::block(ctx, &tag).await?;
                 let fee = Box::pin(super::nami::check(ctx, f.id, *a, &hash)).await?;
-                Box::pin(load_algebra_integral::canonical(
-                    ctx,
-                    *a,
-                    &hash,
-                    fee,
-                    super::nami::PLUGIN_FLAGS,
-                ))
-                .await?
+                Box::pin(load_algebra_integral::canonical(ctx, *a, &hash, fee, super::nami::PLUGIN_FLAGS)).await?
             } else if f.variant.base_plugin_v1() {
-                let hash = super::elfomo::block(ctx, &tag).await?;
-                let (fee, flags) =
-                    Box::pin(super::base_plugin_v1::checked(ctx, f, *a, &hash)).await?;
-                Box::pin(load_algebra_integral::canonical(ctx, *a, &hash, fee, flags)).await?
+                let hash=super::elfomo::block(ctx,&tag).await?;
+                let (fee,flags)=Box::pin(super::base_plugin_v1::checked(ctx,f,*a,&hash)).await?;
+                Box::pin(load_algebra_integral::canonical(ctx,*a,&hash,fee,flags)).await?
             } else if f.proto == Proto::AlgebraIntegral {
                 // QuickSwap V4: плагин без реестра — комиссия ответа beforeSwap на каноническом блоке проверки.
                 let direct = if f.variant == Variant::QuickswapIntegral {
@@ -1293,27 +1152,20 @@ async fn read(
                     None
                 };
                 match direct {
-                    Some((hash, fee, flags)) => {
-                        Box::pin(load_algebra_integral::canonical(ctx, *a, &hash, fee, flags))
-                            .await?
-                    }
+                    Some((hash, fee, flags)) => Box::pin(load_algebra_integral::canonical(ctx, *a, &hash, fee, flags)).await?,
                     None => load_algebra_integral::load(ctx, *a, &tag).await?,
                 }
             } else if f.proto == Proto::AlgebraDirFee {
                 load_algebra_dir::load(ctx, *a, &tag).await?
             } else {
-                let step = super::synth_farming::step(ctx, f)?;
+                let step=super::synth_farming::step(ctx,f)?;
                 if step.is_some() {
-                    let at = super::elfomo::block(ctx, &tag).await?;
-                    Box::pin(super::synth_farming::check(ctx, f, *a, &at)).await?;
-                    let loaded = load_algebra::load(ctx, *a, Some(1), &tag, step).await?;
-                    if super::elfomo::block(ctx, &tag).await? != at {
-                        return Err(ctx.err(ErrorCode::StaleData, "Algebra V1.9: блок заменён"));
-                    }
+                    let at=super::elfomo::block(ctx,&tag).await?;
+                    Box::pin(super::synth_farming::check(ctx,f,*a,&at)).await?;
+                    let loaded=load_algebra::load(ctx,*a,Some(1),&tag,step).await?;
+                    if super::elfomo::block(ctx,&tag).await?!=at {return Err(ctx.err(ErrorCode::StaleData,"Algebra V1.9: блок заменён"));}
                     loaded
-                } else {
-                    load_algebra::load(ctx, *a, spacing, &tag, None).await?
-                }
+                }else{load_algebra::load(ctx, *a, spacing, &tag,None).await?}
             };
             return Ok(Loaded {
                 state,
@@ -1355,10 +1207,8 @@ async fn read(
             let sp = spacing.ok_or_else(|| missing("tickSpacing"))?;
             let (state, t, fee) = load_ramses::load(ctx, f, *a, sp, &tag).await?;
             let fee = if f.variant.spacing_keyed() {
-                super::aero_fee_seen::newest(ctx.place.id, *a, block, fee)
-            } else {
-                fee
-            };
+                super::aero_fee_seen::newest(ctx.place.id,*a,block,fee)
+            } else { fee };
             return Ok(Loaded {
                 state,
                 ticks: Some(t),
@@ -1395,13 +1245,8 @@ async fn read(
                 }
                 // CLPool.fee() делегирует фабрике getSwapFee(pool), в том числе модулю комиссии.
                 // https://github.com/aerodrome-finance/slipstream/blob/main/contracts/core/CLPool.sol
-                v if v.checked_slipstream_fee() => {
-                    let at = super::nami::block(ctx, &tag).await?;
-                    Some(Box::pin(super::topaz::fee(ctx, f, *a, pair, sp, &at)).await?)
-                }
-                Variant::SlipstreamDynamicFee | Variant::SlipstreamUniversal => {
-                    Some(fee_fresh::read(ctx, *a, &tag).await?)
-                }
+                v if v.checked_slipstream_fee() => {let at=super::nami::block(ctx,&tag).await?;Some(Box::pin(super::topaz::fee(ctx,f,*a,pair,sp,&at)).await?)},
+                Variant::SlipstreamDynamicFee | Variant::SlipstreamUniversal => Some(fee_fresh::read(ctx, *a, &tag).await?),
                 _ => None,
             };
             return Ok(Loaded {
@@ -1418,10 +1263,10 @@ async fn read(
     }
     match (f.kind, reference) {
         (PoolKind::V2, PoolRef::Contract(a)) if f.variant == Variant::EtherVista => {
-            Box::pin(super::ethervista::load(ctx, f, *a, pair, &tag)).await
+            Box::pin(super::ethervista::load(ctx,f,*a,pair,&tag)).await
         }
         (PoolKind::V2, PoolRef::Contract(a)) if f.variant == Variant::Oasis => {
-            Box::pin(super::oasis::load(ctx, f, *a, pair, &tag)).await
+            Box::pin(super::oasis::load(ctx,f,*a,pair,&tag)).await
         }
         (PoolKind::V2, PoolRef::Contract(a)) if f.variant == Variant::DeltaSwap => {
             Box::pin(super::deltaswap::load(ctx, f, *a, pair, block)).await
@@ -1488,7 +1333,8 @@ async fn read(
             } else {
                 None
             };
-            let (state, b) = load_bin::load(ctx, *manager, *id, st, depth.as_ref(), &tag).await?;
+            let (state, b) =
+                load_bin::load(ctx, *manager, *id, st, depth.as_ref(), &tag).await?;
             Ok(Loaded {
                 state,
                 ticks: None,
@@ -1527,21 +1373,10 @@ pub async fn entry(
         block,
     )
     .await?;
-    let mut entry = built(ctx, p, ticker, usdt, block, l);
-    if p.family.variant.euler()
-        && entry.key.is_none()
-        && ctx.dex_addr("dex.pool_manager", p.family.id).is_ok()
-        && let Ok(at) = super::nami::block(ctx, &format!("0x{block:x}")).await
-    {
-        entry.key = super::euler_hook::canonical(
-            ctx,
-            p.family,
-            p.reference.address(),
-            (p.token0, p.token1),
-            &at,
-        )
-        .await
-        .ok();
+    let mut entry=built(ctx, p, ticker, usdt, block, l);
+    if p.family.variant.euler() && entry.key.is_none() && ctx.dex_addr("dex.pool_manager",p.family.id).is_ok()
+        && let Ok(at)=super::nami::block(ctx,&format!("0x{block:x}")).await {
+        entry.key=super::euler_hook::canonical(ctx,p.family,p.reference.address(),(p.token0,p.token1),&at).await.ok();
     }
     Ok(entry)
 }
@@ -1614,7 +1449,7 @@ pub async fn refresh(
 /// первого чтения (load_algebra.rs) он хранится в Pool.tick_spacing записи, и перечитывание его не запрашивает. Другие
 /// виды — прежнее значение. Принимает: вид, прежний tickSpacing, прочитанное. Возвращает: tickSpacing записи. Ошибок нет.
 fn known_spacing(f: &Family, old: Option<i32>, l: &Loaded) -> Option<i32> {
-    if f.proto != Proto::Algebra || f.variant == Variant::AlgebraSingleV19 {
+    if f.proto != Proto::Algebra || f.variant==Variant::AlgebraSingleV19 {
         return old;
     }
     let map = l.ticks.as_ref().map(|m| m.spacing);

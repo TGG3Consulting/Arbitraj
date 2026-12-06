@@ -24,8 +24,8 @@
 //! Настройки: risk.min_bnb_balance (add_native_reserve; по площадке, иначе система), dex.gas_mode (строгий тип 2),
 //! dex.gas_ticker (подпись).
 
-use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
+use alloy_primitives::{Address, U256};
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 

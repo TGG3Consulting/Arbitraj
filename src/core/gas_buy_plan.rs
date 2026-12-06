@@ -16,9 +16,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{
-    Asset, CoinNetworkInfo, CostKind, DexAccountId, PriceLevel, Side, VenueId,
-};
+use crate::core::types::{Asset, CoinNetworkInfo, CostKind, DexAccountId, PriceLevel, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 
 use super::engine::{Core, rd};
@@ -81,18 +79,12 @@ pub fn size(asks: &[PriceLevel], usdt: Decimal, step: Decimal) -> Option<(Decima
 /// вывода биржи. Возвращает: Ok(придёт); Err(придёт, не меньше нуля) — меньше минимума вывода или ничего. Ошибок нет.
 pub fn arrival(wire: Decimal, fee: Decimal, min: Decimal) -> Result<Decimal, Decimal> {
     let r = wire - fee;
-    if wire < min || r <= Decimal::ZERO {
-        Err(r.max(Decimal::ZERO).normalize())
-    } else {
-        Ok(r)
-    }
+    if wire < min || r <= Decimal::ZERO { Err(r.max(Decimal::ZERO).normalize()) } else { Ok(r) }
 }
 
 /// Площадка — биржа по реестру ядра. Ошибок нет.
 fn is_cex(core: &Core, v: &VenueId) -> bool {
-    rd(&core.inner.kinds)
-        .iter()
-        .any(|(id, k)| id == v && *k == VenueKind::Cex)
+    rd(&core.inner.kinds).iter().any(|(id, k)| id == v && *k == VenueKind::Cex)
 }
 
 /// Монета газа площадки DEX как монета ядра: тикер dex.gas_ticker, совпадающий с нативной монетой сети (адрес
@@ -100,41 +92,18 @@ fn is_cex(core: &Core, v: &VenueId) -> bool {
 pub fn gas_asset(core: &Core, dex: &VenueId) -> Result<Asset, String> {
     let ticker = super::gas_ticker::for_venue(core, dex)?;
     let chain = super::chain::tag_of_dex(core, dex)?;
-    let n = super::native::current_in(core, chain.as_ref()).ok_or_else(|| {
-        format!(
-            "{}: нативная монета сети не задана (dex.native_ticker, dex.native_wrapped)",
-            dex.0
-        )
-    })?;
+    let n = super::native::current_in(core, chain.as_ref())
+        .ok_or_else(|| format!("{}: нативная монета сети не задана (dex.native_ticker, dex.native_wrapped)", dex.0))?;
     if n.ticker != ticker {
-        return Err(format!(
-            "{}: монета газа {ticker} — не нативная монета сети {}",
-            dex.0, n.ticker
-        ));
+        return Err(format!("{}: монета газа {ticker} — не нативная монета сети {}", dex.0, n.ticker));
     }
-    Ok(Asset {
-        chain,
-        ticker,
-        contract: Some(n.wrapped),
-    })
+    Ok(Asset { chain, ticker, contract: Some(n.wrapped) })
 }
 
 /// Что делает: план (см. шапку). Принимает: ядро, площадку DEX, кошелёк, биржу, сумму USDT. Возвращает: Plan.
 /// Ошибки: текст причины для человека (с числами биржи).
-pub async fn plan(
-    core: &Core,
-    dex: &VenueId,
-    wallet: &str,
-    cex: &VenueId,
-    usdt: Decimal,
-) -> Result<Plan, String> {
-    let w = core
-        .inner
-        .deps
-        .settings
-        .accounts()
-        .wallet(wallet)
-        .ok_or_else(|| format!("кошелька {wallet} нет"))?;
+pub async fn plan(core: &Core, dex: &VenueId, wallet: &str, cex: &VenueId, usdt: Decimal) -> Result<Plan, String> {
+    let w = core.inner.deps.settings.accounts().wallet(wallet).ok_or_else(|| format!("кошелька {wallet} нет"))?;
     if !is_cex(core, cex) {
         return Err(format!("{} — не биржа", cex.0));
     }
@@ -144,76 +113,37 @@ pub async fn plan(
     let asset = gas_asset(core, dex)?;
     let on = super::venue_ticker::on_venue(core, &asset, cex);
     let t = on.ticker.clone();
-    let pair = super::dirctx_venue::pair_rules(core, cex, &t)?
-        .ok_or_else(|| format!("{}: пары {t} нет", cex.0))?;
-    let book = super::exec_book::book(core, cex, &asset, Side::Buy)
-        .await
-        .map_err(|e| e.message)?;
-    let asks = book
-        .snap
-        .book()
-        .map(|b| b.asks.clone())
-        .ok_or_else(|| format!("{}: в снимке нет стакана", cex.0))?;
-    let (qty, worst) = size(&asks, usdt, pair.step_size).ok_or_else(|| {
-        format!(
-            "Купить газ: {usdt} USDT меньше шага пары {t} на {} ({})",
-            cex.0, pair.step_size
-        )
-    })?;
+    let pair = super::dirctx_venue::pair_rules(core, cex, &t)?.ok_or_else(|| format!("{}: пары {t} нет", cex.0))?;
+    let book = super::exec_book::book(core, cex, &asset, Side::Buy).await.map_err(|e| e.message)?;
+    let asks = book.snap.book().map(|b| b.asks.clone()).ok_or_else(|| format!("{}: в снимке нет стакана", cex.0))?;
+    let (qty, worst) = size(&asks, usdt, pair.step_size)
+        .ok_or_else(|| format!("Купить газ: {usdt} USDT меньше шага пары {t} на {} ({})", cex.0, pair.step_size))?;
     let q = book.snap.quote(qty).await.map_err(|e| e.message)?;
     if super::dust::below_order(&pair, qty, q.avg_price) {
-        let m = pair.min_notional.map_or_else(
-            || format!("minQty {}", pair.min_qty.unwrap_or_default()),
-            |x| format!("{x} USDT"),
-        );
-        return Err(format!(
-            "Купить газ: {usdt} USDT меньше минимума ордера {} ({m}).",
-            cex.0
-        ));
+        let m = pair.min_notional.map_or_else(|| format!("minQty {}", pair.min_qty.unwrap_or_default()), |x| format!("{x} USDT"));
+        return Err(format!("Купить газ: {usdt} USDT меньше минимума ордера {} ({m}).", cex.0));
     }
     // Торговая комиссия в монете газа: в монете — как есть, в USDT — по средней цене.
     let trade_fee: Decimal = q
         .costs
         .iter()
         .filter(|c| c.kind == CostKind::TradeFee && !c.in_price && c.paid_in.is_none())
-        .map(|c| {
-            if c.asset == t {
-                c.amount
-            } else if q.avg_price > Decimal::ZERO {
-                c.amount / q.avg_price
-            } else {
-                Decimal::ZERO
-            }
-        })
+        .map(|c| if c.asset == t { c.amount } else if q.avg_price > Decimal::ZERO { c.amount / q.avg_price } else { Decimal::ZERO })
         .sum();
     let network = super::transfers::network(core, &asset, cex)?;
     let gw = core.inner.deps.gw.get(cex).await.map_err(|e| e.message)?;
-    let nets = gw
-        .coin_networks_of(&t)
-        .await
-        .map_err(|e| format!("{}: сети {t}: {}", cex.0, e.message))?;
+    let nets = gw.coin_networks_of(&t).await.map_err(|e| format!("{}: сети {t}: {}", cex.0, e.message))?;
     let net = nets
         .into_iter()
         .find(|i| i.asset.ticker == t && i.network == network)
         .ok_or_else(|| format!("Купить газ: у {} нет сети {network} для {t}", cex.0))?;
     if !net.withdraw_enabled {
-        return Err(format!(
-            "Купить газ: {} не выводит {t} по {network} сейчас.",
-            cex.0
-        ));
+        return Err(format!("Купить газ: {} не выводит {t} по {network} сейчас.", cex.0));
     }
     let wire = super::costs_withdraw::floor_precision(qty - trade_fee, Some(&net));
-    let withdraw_fee = net
-        .fee_for(wire)
-        .ok_or_else(|| format!("Купить газ: комиссия вывода {t} у {} неизвестна", cex.0))?;
-    let arrives =
-        arrival(wire, withdraw_fee, net.withdraw_min.unwrap_or_default()).map_err(|r| {
-            format!(
-                "Купить газ: после комиссий выйдет {r} {t} — меньше минимума вывода {} ({} {t}).",
-                cex.0,
-                net.withdraw_min.unwrap_or_default()
-            )
-        })?;
+    let withdraw_fee = net.fee_for(wire).ok_or_else(|| format!("Купить газ: комиссия вывода {t} у {} неизвестна", cex.0))?;
+    let arrives = arrival(wire, withdraw_fee, net.withdraw_min.unwrap_or_default())
+        .map_err(|r| format!("Купить газ: после комиссий выйдет {r} {t} — меньше минимума вывода {} ({} {t}).", cex.0, net.withdraw_min.unwrap_or_default()))?;
     Ok(Plan {
         cex: cex.clone(),
         dex: dex.clone(),

@@ -56,11 +56,7 @@ fn best(
 
 /// Amount and oldest observation on the rate's winning path. Cash itself needs no pool.
 pub fn to_usdt_observed(
-    ctx: &Ctx,
-    reg: &Registry,
-    cash: Address,
-    token: Address,
-    amount: U256,
+    ctx: &Ctx, reg: &Registry, cash: Address, token: Address, amount: U256,
 ) -> GatewayResult<(U256, Option<chrono::DateTime<chrono::Utc>>)> {
     observed(ctx, reg, cash, token, token, amount, |e| e.pool.received_at)
 }
@@ -68,72 +64,40 @@ pub fn to_usdt_observed(
 /// For a multi-hop rate carry the oldest observation on its winning path.
 /// Existing amount-only callers use a zero-sized witness.
 fn observed<W: Ord + Copy>(
-    ctx: &Ctx,
-    reg: &Registry,
-    cash: Address,
-    quote: Address,
-    token_in: Address,
-    amount: U256,
-    witness: impl Fn(&Entry) -> W + Copy,
+    ctx: &Ctx, reg: &Registry, cash: Address, quote: Address, token_in: Address,
+    amount: U256, witness: impl Fn(&Entry) -> W + Copy,
 ) -> GatewayResult<(U256, Option<W>)> {
-    if quote == cash {
-        return Ok((amount, None));
-    }
-    let direct = best_with(
-        ctx,
-        &reg.pair_arcs(quote, cash),
-        quote,
-        token_in,
-        amount,
-        witness,
-    );
-    let Some(w) = wrapped_bridge(ctx, cash, quote) else {
-        return direct.map(|(v, t)| (v, Some(t)));
-    };
+    if quote == cash { return Ok((amount, None)); }
+    let direct = best_with(ctx, &reg.pair_arcs(quote, cash), quote, token_in, amount, witness);
+    let Some(w) = wrapped_bridge(ctx, cash, quote) else { return direct.map(|(v,t)| (v,Some(t))); };
     let target = if token_in == quote { cash } else { quote };
-    let bridge = best_with(
-        ctx,
-        &bridge_pools(reg, token_in, w),
-        w,
-        token_in,
-        amount,
-        witness,
-    )
-    .and_then(|(mid, first)| {
-        let (out, second) = best_with(ctx, &bridge_pools(reg, w, target), target, w, mid, witness)?;
-        Ok((out, first.min(second)))
-    });
+    let bridge = best_with(ctx, &bridge_pools(reg,token_in,w), w, token_in, amount, witness)
+        .and_then(|(mid, first)| {
+            let (out, second) = best_with(ctx, &bridge_pools(reg,w,target), target,w,mid,witness)?;
+            Ok((out, first.min(second)))
+        });
     match (direct, bridge) {
         (Ok(a), Ok(b)) => Ok(a.max(b)),
         (Err(_), Ok(b)) => Ok(b),
         (a, _) => a,
-    }
-    .map(|(v, t)| (v, Some(t)))
+    }.map(|(v,t)| (v,Some(t)))
 }
 
 /// Две разрешённые промежуточные валюты и отдельное разрешение искать их общую пару.
-pub(crate) fn wrapped_bridge(ctx: &Ctx, usdt: Address, quote: Address) -> Option<Address> {
-    let (w, allowed) = bridge_settings(ctx)?;
-    (w != quote && w != usdt && quote != usdt && allowed.contains(&quote)).then_some(w)
+pub(crate) fn wrapped_bridge(ctx:&Ctx,usdt:Address,quote:Address)->Option<Address>{
+    let (w,allowed)=bridge_settings(ctx)?;
+    (w!=quote && w!=usdt && quote!=usdt && allowed.contains(&quote)).then_some(w)
 }
-pub(crate) fn bridge_settings(ctx: &Ctx) -> Option<(Address, Vec<Address>)> {
-    if !ctx.flag("dex.intermediate_wrapped_bridge").unwrap_or(false)
-        || !ctx.flag("dex.intermediate_enabled").unwrap_or(false)
-        || ctx.text("dex.router_mode").ok().as_deref() != Some("graph")
-        || ctx.int("dex.route_max_hops").ok()? < 3
-    {
-        return None;
-    }
-    let w = ctx.addr("dex.native_wrapped").ok()?;
-    let allowed = ctx
-        .settings
-        .addresses("dex.intermediate_tokens", ctx.at())
-        .ok()?;
-    allowed.contains(&w).then_some((w, allowed))
+pub(crate) fn bridge_settings(ctx:&Ctx)->Option<(Address,Vec<Address>)>{
+    if !ctx.flag("dex.intermediate_wrapped_bridge").unwrap_or(false) || !ctx.flag("dex.intermediate_enabled").unwrap_or(false) ||
+        ctx.text("dex.router_mode").ok().as_deref()!=Some("graph") || ctx.int("dex.route_max_hops").ok()?<3 {return None;}
+    let w=ctx.addr("dex.native_wrapped").ok()?;
+    let allowed=ctx.settings.addresses("dex.intermediate_tokens",ctx.at()).ok()?;
+    allowed.contains(&w).then_some((w,allowed))
 }
-pub(crate) fn bridge_pools(reg: &Registry, a: Address, b: Address) -> Vec<std::sync::Arc<Entry>> {
-    let mut pairs = reg.pair_arcs(a, b);
-    pairs.extend(reg.pair_arcs(b, a));
+pub(crate) fn bridge_pools(reg:&Registry,a:Address,b:Address)->Vec<std::sync::Arc<Entry>>{
+    let mut pairs=reg.pair_arcs(a,b);
+    pairs.extend(reg.pair_arcs(b,a));
     pairs
 }
 
@@ -151,11 +115,7 @@ pub fn best_in<E: Borrow<Entry>>(
 }
 
 fn best_with<E: Borrow<Entry>, W: Ord>(
-    ctx: &Ctx,
-    pools: &[E],
-    quote: Address,
-    token_in: Address,
-    amount: U256,
+    ctx: &Ctx, pools: &[E], quote: Address, token_in: Address, amount: U256,
     witness: impl Fn(&Entry) -> W,
 ) -> GatewayResult<(U256, W)> {
     pools

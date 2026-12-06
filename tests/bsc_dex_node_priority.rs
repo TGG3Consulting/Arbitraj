@@ -191,9 +191,7 @@ async fn starved_background_gets_slot_after_grace() {
     let mut trades = vec![];
     for _ in 0..200 {
         let pace = pace.clone();
-        trades.push(tokio::spawn(async move {
-            pace.take_shares(Class::Trade, step, sh).await
-        }));
+        trades.push(tokio::spawn(async move { pace.take_shares(Class::Trade, step, sh).await }));
     }
     let waited = bg.await.unwrap();
     assert!(waited <= grace + step * 2, "фон ждал {waited:?}");
@@ -242,16 +240,8 @@ async fn recorded_incident_window_keeps_trade_and_block_reads_bounded() {
     let mut orders: Vec<(f64, f64, usize, f64)> = Vec::new();
     for l in trades.lines().skip(1) {
         let c: Vec<&str> = l.split(',').collect();
-        let at = chrono::DateTime::parse_from_rfc3339(c[0])
-            .unwrap()
-            .timestamp_micros() as f64
-            / 1e6;
-        orders.push((
-            at - t0,
-            c[1].parse().unwrap(),
-            c[2].parse().unwrap(),
-            c[3].parse().unwrap(),
-        ));
+        let at = chrono::DateTime::parse_from_rfc3339(c[0]).unwrap().timestamp_micros() as f64 / 1e6;
+        orders.push((at - t0, c[1].parse().unwrap(), c[2].parse().unwrap(), c[3].parse().unwrap()));
     }
     let pace = Pace::default();
     let start = tokio::time::Instant::now();
@@ -293,13 +283,6 @@ async fn recorded_incident_window_keeps_trade_and_block_reads_bounded() {
         v[v.len() / 2]
     };
     let recorded = median(orders.iter().map(|o| o.3).collect());
-    assert!(
-        worst_block <= grace + step * 2,
-        "чтение блока ждало {worst_block:?}"
-    );
-    assert!(
-        median(sim.clone()) <= recorded,
-        "очередь ордера {} > записанной {recorded}",
-        median(sim)
-    );
+    assert!(worst_block <= grace + step * 2, "чтение блока ждало {worst_block:?}");
+    assert!(median(sim.clone()) <= recorded, "очередь ордера {} > записанной {recorded}", median(sim));
 }

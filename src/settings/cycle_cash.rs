@@ -33,9 +33,7 @@ pub fn read(s: &Store, venue: &str) -> Result<Option<Profile>, String> {
     let Some(value) = s.get_exact(KEY, &scope) else {
         return Ok(None);
     };
-    let chain = s
-        .get_exact("dex.evm_chain_id", &scope)
-        .and_then(|v| v.as_u64());
+    let chain = s.get_exact("dex.evm_chain_id", &scope).and_then(|v| v.as_u64());
     parse(value.as_str(), venue, chain)
 }
 
@@ -43,11 +41,7 @@ pub fn read(s: &Store, venue: &str) -> Result<Option<Profile>, String> {
 /// текста ошибки), dex.evm_chain_id площадки. Формат: 3–4 слова — свой токен (chainId, адрес, keccak256 runtime[,
 /// знаки]); 5–6 слов — мост (chainId, адрес, исходный L1 токен, мост, keccak256 runtime[, знаки]). Возвращает:
 /// профиль; None — пустая строка. Ошибки (текст): формат, нули, chainId ≠ сети площадки.
-pub fn parse(
-    value: Option<&str>,
-    venue: &str,
-    venue_chain: Option<u64>,
-) -> Result<Option<Profile>, String> {
+pub fn parse(value: Option<&str>, venue: &str, venue_chain: Option<u64>) -> Result<Option<Profile>, String> {
     let fail = || {
         format!(
             "{KEY} [{venue}]: нужны chainId, адрес USDT, [исходный L1 USDT и мост — режим моста], keccak256 runtime этой \
@@ -77,10 +71,7 @@ pub fn parse(
         remote: link.0,
         bridge: link.1,
         runtime: rest[0].parse().map_err(|_| fail())?,
-        decimals: rest
-            .get(1)
-            .map(|w| w.parse().map_err(|_| fail()))
-            .transpose()?,
+        decimals: rest.get(1).map(|w| w.parse().map_err(|_| fail())).transpose()?,
     };
     if p.chain == 0
         || p.token.is_zero()

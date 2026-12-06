@@ -22,22 +22,13 @@ use crate::gateway::errors::ErrorCode;
 use super::super::num;
 use super::super::wallet::balances;
 use super::super::wallet::queue_stall::Feed;
-use super::track_util::{Resend, Watch};
 use super::tx_price::TxPrice;
+use super::track_util::{Resend, Watch};
 
 /// Что делает: нехватка монеты газа на отмену по цене price. Принимает: что отслеживается, цену (wei). Возвращает:
 /// GasShort; None — оценка газа или баланс не прочитаны (нехватка тогда не показывается). Ошибок нет.
 pub async fn shortage(w: &Watch, price: U256) -> Option<GasShort> {
-    let gas = super::tx::limit_by(
-        &w.ctx,
-        w.cfg.gas_margin_pct,
-        w.from,
-        w.from,
-        &Bytes::new(),
-        U256::ZERO,
-    )
-    .await
-    .ok()?;
+    let gas = super::tx::limit_by(&w.ctx, w.cfg.gas_margin_pct, w.from, w.from, &Bytes::new(), U256::ZERO).await.ok()?;
     let have = balances::bnb(&w.ctx, w.from).await.ok()?;
     Some(GasShort {
         have_wei: num::to_units(have, num::BNB_DECIMALS)?,
@@ -54,8 +45,7 @@ pub fn make(w: &Watch, top: U256) -> Feed {
     let every = w.cfg.max_wait;
     let run = Arc::new(move |head: u64| {
         let w = w.clone();
-        Box::pin(async move { try_cancel(&w, top, head).await })
-            as super::super::wallet::queue_stall::FeedFut
+        Box::pin(async move { try_cancel(&w, top, head).await }) as super::super::wallet::queue_stall::FeedFut
     });
     Feed { every, run }
 }
@@ -74,25 +64,12 @@ async fn try_cancel(w: &Watch, top: U256, head: u64) -> Option<Resend> {
             return None;
         }
         Err(e) => {
-            let msg = format!(
-                "отмена nonce {} после пополнения не подписана: {}",
-                w.nonce, e.message
-            );
-            w.ctx
-                .log(
-                    crate::storage::journal::Level::Warn,
-                    "send.queue_halted",
-                    msg,
-                    None,
-                )
-                .await;
+            let msg = format!("отмена nonce {} после пополнения не подписана: {}", w.nonce, e.message);
+            w.ctx.log(crate::storage::journal::Level::Warn, "send.queue_halted", msg, None).await;
             return None;
         }
     };
-    w.cancels
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .push(tx.hash);
+    w.cancels.lock().unwrap_or_else(|p| p.into_inner()).push(tx.hash);
     if let Err(e) = super::cancel::post(w, &tx, head).await
         && matches!(e.code, ErrorCode::Internal | ErrorCode::OutcomeUnknown)
     {
@@ -101,23 +78,7 @@ async fn try_cancel(w: &Watch, top: U256, head: u64) -> Option<Resend> {
     }
     // Нехватка снята, поданная отмена — последняя попытка застревания (событие шлёт auto_release).
     super::super::wallet::queue_stall::funded(w.queue.stall(), tx.hash, need, head);
-    let msg = format!(
-        "монета газа пришла — отмена {} (nonce {}, {need} wei) подписана и подана",
-        tx.hash, w.nonce
-    );
-    w.ctx
-        .log(
-            crate::storage::journal::Level::Warn,
-            "send.tx_not_included",
-            msg,
-            None,
-        )
-        .await;
-    Some(Resend {
-        hash: tx.hash,
-        raw: tx.raw,
-        ready: w.cancel_ready.clone(),
-        bundle_max: w.cfg.bundle_max,
-        every: w.cfg.max_wait,
-    })
+    let msg = format!("монета газа пришла — отмена {} (nonce {}, {need} wei) подписана и подана", tx.hash, w.nonce);
+    w.ctx.log(crate::storage::journal::Level::Warn, "send.tx_not_included", msg, None).await;
+    Some(Resend { hash: tx.hash, raw: tx.raw, ready: w.cancel_ready.clone(), bundle_max: w.cfg.bundle_max, every: w.cfg.max_wait })
 }

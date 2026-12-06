@@ -56,3 +56,4 @@ pub fn shift_div(x: U256, offset: usize, d: U256, up: bool) -> Option<U256> {
     }
     narrow(r)
 }
+

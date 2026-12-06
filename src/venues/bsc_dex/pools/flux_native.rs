@@ -116,7 +116,9 @@ pub(in crate::venues::bsc_dex) async fn market(
         parameters: k.parameters,
     };
     // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
-    let refused = key.manager != manager || token != key.currency1 || !accepts(&key, wrapped);
+    let refused = key.manager != manager
+        || token != key.currency1
+        || !accepts(&key, wrapped);
     crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
     if refused {
         return Err(invalid(ctx));

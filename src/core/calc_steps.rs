@@ -36,12 +36,7 @@ fn row_calls(r: &Row) -> Vec<String> {
         format!("{who} {n} запр. (очередь {} мс, ответ {} мс)", ms(w), ms(s))
     };
     if r.node_calls > 0 {
-        out.push(one(
-            "узел сети DEX",
-            r.node_calls,
-            r.node_wait_ms,
-            r.node_ms,
-        ));
+        out.push(one("узел сети DEX", r.node_calls, r.node_wait_ms, r.node_ms));
     }
     if r.agg_calls > 0 {
         out.push(one("агрегатор", r.agg_calls, r.agg_wait_ms, r.agg_ms));

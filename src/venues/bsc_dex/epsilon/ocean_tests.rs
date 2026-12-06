@@ -95,13 +95,10 @@ fn check(raw: &[u8], counts: [usize; 2], missing: usize) {
             use alloy::sol_types::SolCall;
             let outer = super::ocean_wire::abi::swapCall::abi_decode_validate(
                 &raw.ocean.as_ref().unwrap().payload,
-            )
-            .unwrap();
-            let provider =
-                super::ocean_funding::abi::swapWithContractBalanceCall::abi_decode_validate(
-                    &outer.steps[0].data,
-                )
-                .unwrap();
+            ).unwrap();
+            let provider = super::ocean_funding::abi::swapWithContractBalanceCall::abi_decode_validate(
+                &outer.steps[0].data,
+            ).unwrap();
             assert!(provider.minimum.is_zero());
             assert_eq!(outer.trade.minimum, num(&row["firm"]["minimum"]));
             assert!(outer.trade.minimum > U256::ZERO && correct.1 >= outer.trade.minimum);

@@ -54,10 +54,7 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &Value) -> GatewayRe
     let wrong = || {
         ctx.err(ErrorCode::NotApplicable,"Nami: топология, код, режим комиссии или условия отправителя расходятся с проверенным ABI")
     };
-    let (factory, quoter) = (
-        ctx.dex_addr("dex.factory", id)?,
-        ctx.dex_addr("dex.quoter", id)?,
-    );
+    let (factory, quoter) = (ctx.dex_addr("dex.factory", id)?, ctx.dex_addr("dex.quoter", id)?);
     let hashes: Vec<B256> = ctx
         .dex_list("dex.plugin_runtime_hashes", id)?
         .iter()
@@ -131,9 +128,8 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &Value) -> GatewayRe
     {
         return Err(wrong());
     }
-    let (fee_override, expires_at, segment_fees) = super::nami_fee::parse(
-        &super::nami_batch::read(ctx, super::nami_fee::views(tag, plugin)).await?,
-    )?;
+    let (fee_override, expires_at, segment_fees) =
+        super::nami_fee::parse(&super::nami_batch::read(ctx, super::nami_fee::views(tag, plugin)).await?)?;
     let params = super::nami_fee::Params {
         base_fee: cfg.baseFee,
         source_enabled: source.enabled,
@@ -150,24 +146,13 @@ pub async fn check(ctx: &Ctx, id: &str, pool: Address, tag: &Value) -> GatewayRe
         views!(ctx,tag; guard:plugin=>super::nami_forms::INamiAntiSniper::antiSniperConfigCall{},
             start:plugin=>super::nami_forms::INamiAntiSniper::startTimestampCall{});
         let now = super::nami_fee::timestamp(ctx, tag).await?;
-        if !super::nami_forms::anti_sniper_off(
-            guard.startingFee.to::<u32>(),
-            guard.period,
-            start,
-            now,
-        ) {
-            return Err(ctx.err(
-                ErrorCode::NotApplicable,
-                "Nami: сбор AntiSniper пула активен — отдельное списание у отправителя",
-            ));
+        if !super::nami_forms::anti_sniper_off(guard.startingFee.to::<u32>(), guard.period, start, now) {
+            return Err(ctx.err(ErrorCode::NotApplicable, "Nami: сбор AntiSniper пула активен — отдельное списание у отправителя"));
         }
     }
     let fee = super::nami_fee::confirm(ctx, id, tag, &params, source.source, (zt, ot)).await?;
     if generation != ctx.settings.generation() {
-        return Err(ctx.err(
-            ErrorCode::StaleData,
-            "Nami: настройки изменились во время сверки",
-        ));
+        return Err(ctx.err(ErrorCode::StaleData, "Nami: настройки изменились во время сверки"));
     }
     Ok(fee)
 }
@@ -202,18 +187,8 @@ pub fn calldata(from: Address, to: Address, amount: U256) -> Bytes {
     single(from, to, amount).abi_encode().into()
 }
 
-pub(super) fn custom_calldata(
-    from: Address,
-    to: Address,
-    amount: U256,
-    deployer: Address,
-) -> Bytes {
-    INami::quoteExactInputSingleCall {
-        deployer,
-        ..single(from, to, amount)
-    }
-    .abi_encode()
-    .into()
+pub(super) fn custom_calldata(from:Address,to:Address,amount:U256,deployer:Address)->Bytes {
+    INami::quoteExactInputSingleCall{deployer,..single(from,to,amount)}.abi_encode().into()
 }
 
 pub fn decoded(raw: &[u8]) -> Option<U256> {
@@ -241,10 +216,6 @@ pub(in crate::venues::bsc_dex) fn path_ok<'a>(
 }
 
 /// Для Classic условное исполнение внешнего рынка определяется актуальными ролями налогового контракта.
-pub(in crate::venues::bsc_dex) fn external_swap(e: &super::registry::Entry) -> bool {
-    e.family.variant.aqua()
-        || e.family.variant.launch()
-        || e.family.variant.external_algebra_swap()
-        || e.family.variant.deli()
-        || matches!(&e.pool.state,crate::core::types::PoolState::Virtuals(s) if s.external_swap)
+pub(in crate::venues::bsc_dex) fn external_swap(e:&super::registry::Entry)->bool{
+    e.family.variant.aqua() || e.family.variant.launch() || e.family.variant.external_algebra_swap() || e.family.variant.deli() || matches!(&e.pool.state,crate::core::types::PoolState::Virtuals(s) if s.external_swap)
 }

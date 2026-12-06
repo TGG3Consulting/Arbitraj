@@ -111,12 +111,7 @@ pub fn halted_reason(st: &WalletQueueState) -> Option<String> {
 impl Nonces {
     /// Решение 408 (9б): ссылка на состояние без замка. Ошибок нет.
     pub fn queue_ref(&self) -> QueueRef {
-        QueueRef::new(
-            self.lock.clone(),
-            self.next.clone(),
-            self.state.clone(),
-            self.stall.clone(),
-        )
+        QueueRef::new(self.lock.clone(), self.next.clone(), self.state.clone(), self.stall.clone())
     }
 
     /// Встаёт в очередь (ждёт, пока прошлая транзакция кошелька займёт свой nonce в блоке).
@@ -169,9 +164,7 @@ impl Nonces {
         match halted_reason(&self.state()) {
             Some(reason) => Err(ctx.err(
                 ErrorCode::QueueHalted,
-                format!(
-                    "Не отправлено — очередь кошелька остановлена до ручной проверки: {reason}"
-                ),
+                format!("Не отправлено — очередь кошелька остановлена до ручной проверки: {reason}"),
             )),
             None => Ok(()),
         }
@@ -256,12 +249,7 @@ impl Slot {
 impl Hold {
     /// Решение 408 (9б): ссылка на состояние без замка (удержание очереди не продлевает). Ошибок нет.
     pub fn queue_ref(&self) -> QueueRef {
-        QueueRef::new(
-            self.lock.clone(),
-            self.next.clone(),
-            self.state.clone(),
-            self.stall.clone(),
-        )
+        QueueRef::new(self.lock.clone(), self.next.clone(), self.state.clone(), self.stall.clone())
     }
 
     /// Очередь ждёт итога транзакции. Возвращает: новое состояние. Ошибок нет.

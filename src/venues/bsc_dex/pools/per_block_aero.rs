@@ -43,7 +43,7 @@ pub async fn on_head(p: &Pools, pools: &[&(Found, String)], block: u64) -> Resul
     let tag = call::block_tag(block);
     for (fam, items) in by {
         if fam.variant.spacing_keyed() || fam.variant.registered_slipstream() {
-            pool_fees(p, &items, &tag, block).await?;
+            pool_fees(p,&items,&tag,block).await?;
             continue;
         }
         let asks: Vec<(Address, i32)> = items.iter().map(|(_, a, sp)| (*a, *sp)).collect();
@@ -83,10 +83,7 @@ async fn pool_fees(
     tag: &str,
     block: u64,
 ) -> Result<(), End> {
-    let calls = items
-        .iter()
-        .map(|(_, address, _)| super::fee_fresh::call(*address))
-        .collect::<Vec<_>>();
+    let calls = items.iter().map(|(_, address, _)| super::fee_fresh::call(*address)).collect::<Vec<_>>();
     let rows = match call::try_many(&p.ctx, &calls, tag).await {
         Ok(rows) => rows,
         Err(error) => {
@@ -97,23 +94,14 @@ async fn pool_fees(
         }
     };
     for (i, (found, address, _)) in items.iter().enumerate() {
-        let fee = rows
-            .get(i)
-            .and_then(|row| row.as_ref().ok())
+        let fee = rows.get(i).and_then(|row| row.as_ref().ok())
             .and_then(|raw| call::decode::<super::abi_check::IPoolImmutables::feeCall>(raw).ok())
-            .map(|value| value.to::<u32>())
-            .filter(|fee| *fee < super::super::math::swap_step::MAX_FEE);
+            .map(|value| value.to::<u32>()).filter(|fee| *fee < super::super::math::swap_step::MAX_FEE);
         if let Some(fee) = fee {
-            put(
-                p,
-                found,
-                aero_fee_seen::newest(p.ctx.place.id, *address, block, fee),
-            )?;
+            put(p, found, aero_fee_seen::newest(p.ctx.place.id, *address, block, fee))?;
         } else {
-            let why = p.ctx.err(
-                crate::gateway::errors::ErrorCode::BadResponse,
-                "Не получена фактическая комиссия зарегистрированного V3 пула",
-            );
+            let why = p.ctx.err(crate::gateway::errors::ErrorCode::BadResponse,
+                "Не получена фактическая комиссия зарегистрированного V3 пула");
             pool_fail::block_failed(p, found, &why).await;
         }
     }

@@ -256,15 +256,8 @@ async fn cancelled_equals_normal_path() {
     let (h, rc) = cancel_rc();
     let e = unknown(&c, hash, &[h]);
     let sc = ctx_of(&e);
-    let late = single_rebuild::cancelled(
-        &c,
-        &sc,
-        hash,
-        (h, rc.clone()),
-        "очередь кошелька снята",
-        true,
-    )
-    .expect_err("не исполнено");
+    let late = single_rebuild::cancelled(&c, &sc, hash, (h, rc.clone()), "очередь кошелька снята", true)
+        .expect_err("не исполнено");
     // Обычный путь: трекер нашёл квитанцию отмены (send/track_util.rs landed) → exec/result.rs → подпись.
     let t = Tracked {
         outcome: TxOutcome::NotIncluded,

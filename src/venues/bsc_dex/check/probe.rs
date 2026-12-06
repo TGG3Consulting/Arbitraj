@@ -103,51 +103,27 @@ pub(super) async fn run(
     heads: &Heads,
     min: Option<U256>,
 ) -> GatewayResult<Result<Measured, String>> {
-    let source = funding.source;
+    let source=funding.source;
     let (usdt, coin) = (e.usdt, e.coin);
     let empty = Address::from_slice(&keccak256(wallet.as_slice())[12..]);
     // Обе симуляции — поверх одного блока `at` (номер, не «latest»), срок транзакции — от его времени (решение 61);
     // симулированный блок — время головы + 1 с (решение 127, check/sim_base.rs): у пробы есть срок (deadline роутера),
     // с +12 с узла BSC проба падала бы при dex.deadline_s ≤ 12.
     let (at, now) = sim_base::head(ctx, heads).await?;
-    let market = Box::pin(super::market_probe::Market::load(
-        ctx,
-        e,
-        at.number,
-        wallet,
-        usdt_amount,
-        source,
-    ))
-    .await?;
-    if let Some(result) = Box::pin(market.following_block(ctx, e, wallet, usdt_amount, min)).await {
+    let market = Box::pin(super::market_probe::Market::load(ctx,e,at.number,wallet,usdt_amount,source)).await?;
+    if let Some(result) = Box::pin(market.following_block(ctx,e,wallet,usdt_amount,min)).await {
         return result;
     }
     let vista = &market.vista;
     let e = market.entry(e);
     let mut list = if e.family.variant.issuer_shares() {
-        let hash = market
-            .hash()
-            .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "Aktionariat: нет канонического блока"))?;
-        Box::pin(super::brokerbot_funding::calls(
-            ctx,
-            &funding,
-            (wallet, usdt, usdt_amount),
-            hash,
-            now,
-        ))
-        .await?
-    } else {
-        market.funding(e, source, wallet, usdt_amount)
-    };
-    let buy_order = Order {
-        token_in: usdt,
-        token_out: coin,
-        amount_in: usdt_amount,
-        min_out: U256::ONE,
-    };
-    let buy = Box::pin(market.leg(ctx, e, buy_order, wallet, now, &list)).await?;
-    let (buy_aps, buy_router, buy_data) = buy.call;
-    let e = buy.entry.as_deref().unwrap_or(e);
+        let hash=market.hash().ok_or_else(||ctx.err(ErrorCode::NoRoute,"Aktionariat: нет канонического блока"))?;
+        Box::pin(super::brokerbot_funding::calls(ctx,&funding,(wallet,usdt,usdt_amount),hash,now)).await?
+    } else {market.funding(e,source,wallet,usdt_amount)};
+    let buy_order=Order{token_in:usdt,token_out:coin,amount_in:usdt_amount,min_out:U256::ONE};
+    let buy=Box::pin(market.leg(ctx,e,buy_order,wallet,now,&list)).await?;
+    let (buy_aps,buy_router,buy_data)=buy.call;
+    let e=buy.entry.as_deref().unwrap_or(e);
     // Решение 388 (t174): «ожидалось без налога» — у DEX с виртуальным квотером его вызов с подменой кода в этих же
     // симуляциях (quote/probe_quote.rs); способ выбран один раз — вызов и разбор одного квотера.
     let way = probe_quote::Way::of(ctx, e);
@@ -182,12 +158,12 @@ pub(super) async fn run(
             list[h.after] = b;
         }
     }
-    let observed = market.observe(ctx, e, wallet, &mut list)?;
+    let observed = market.observe(ctx,e,wallet,&mut list)?;
     let hash = market.hash();
     let first = simulate::run_anchored(ctx, &list, &values, &over, at, hash).await?;
     let (q, x) = (h.quote, h.buy);
     if let Some((i, r)) = first.iter().enumerate().find(|(_, r)| !r.ok()) {
-        if let Some(error) = market.funding_error(ctx, e, source, (i, r), observed, q) {
+        if let Some(error)=market.funding_error(ctx,e,source,(i,r),observed,q) {
             return Err(error);
         }
         // Решение 280: V2-форк без роутера — откат покупки через исполнитель — свойство пула, не монеты.
@@ -216,10 +192,8 @@ pub(super) async fn run(
     ) else {
         return Ok(Err("ответ квотера или баланса не по ABI".into()));
     };
-    let one_share = buy_expected == U256::ONE
-        && bought == U256::ONE
-        && super::super::quote::brokerbot_size::trip(e, usdt_amount)
-            .is_some_and(|t| t.amount == usdt_amount);
+    let one_share=buy_expected==U256::ONE && bought==U256::ONE
+        && super::super::quote::brokerbot_size::trip(e,usdt_amount).is_some_and(|t|t.amount==usdt_amount);
     if let Some(min) = min
         && !one_share
         && let Some(err) = probe_tiny::buy(ctx, e, buy_expected, min)
@@ -231,24 +205,12 @@ pub(super) async fn run(
     // как balanceOf − резерв). Остаток — тот же, что раньше, газ продажи сравним с прежними замерами.
     let (half, quarter) = (bought / U256::from(2u8), bought / U256::from(4u8));
     let rest = bought - half - quarter;
-    let post = market.after(
-        ctx,
-        e,
-        wallet,
-        (usdt_amount, bought),
-        &first[x],
-        observed.and_then(|n| first.get(n)),
-    )?;
-    let e = post.as_deref().unwrap_or(e);
-    let sell_order = Order {
-        token_in: coin,
-        token_out: usdt,
-        amount_in: rest,
-        min_out: U256::ONE,
-    };
-    let sell = Box::pin(market.leg(ctx, e, sell_order, wallet, now, &list)).await?;
-    let (sell_aps, sell_router, sell_data) = sell.call;
-    let e = sell.entry.as_deref().unwrap_or(e);
+    let post=market.after(ctx,e,wallet,(usdt_amount,bought),&first[x],observed.and_then(|n|first.get(n)))?;
+    let e=post.as_deref().unwrap_or(e);
+    let sell_order=Order{token_in:coin,token_out:usdt,amount_in:rest,min_out:U256::ONE};
+    let sell=Box::pin(market.leg(ctx,e,sell_order,wallet,now,&list)).await?;
+    let (sell_aps,sell_router,sell_data)=sell.call;
+    let e=sell.entry.as_deref().unwrap_or(e);
     // Решение 252: продажа — СРАЗУ после покупки, пробный перевод четверти — ПОСЛЕ продажи (порядок — pc::sell_tail).
     // Настоящая продажа (Universal Router, исполнитель, роутер форка) идёт без перевода монеты перед ней в том же блоке;
     // у монеты с отражением (reflection, форк SafeMoon) перевод перед продажей поднял бы balanceOf пары выше резерва, и
@@ -278,31 +240,25 @@ pub(super) async fn run(
     // Целая акция может быть единственной купленной. Проверяем её перевод в независимой
     // ветви того же блока, чтобы и продавец, и отправитель располагали ею целиком.
     let separate = e.family.variant.issuer_shares() && quarter.is_zero() && !bought.is_zero();
-    let (all, transfer_sent) = if separate {
+    let (all,transfer_sent) = if separate {
         let mut transfer = list[..base].to_vec();
-        transfer.push(pc::balance(wallet, coin, wallet));
-        transfer.push(pc::balance(wallet, coin, empty));
-        transfer.push(pc::transfer(wallet, coin, empty, U256::ONE));
-        transfer.push(pc::balance(wallet, coin, empty));
-        transfer.push(pc::balance(wallet, coin, wallet));
-        let (mut sale, mut send) = tokio::try_join!(
-            simulate::run_anchored(ctx, &list[..t.transfer], &values, &over, at, hash),
-            simulate::run_anchored(ctx, &transfer, &values, &over, at, hash)
+        transfer.push(pc::balance(wallet,coin,wallet));
+        transfer.push(pc::balance(wallet,coin,empty));
+        transfer.push(pc::transfer(wallet,coin,empty,U256::ONE));
+        transfer.push(pc::balance(wallet,coin,empty));
+        transfer.push(pc::balance(wallet,coin,wallet));
+        let (mut sale,mut send) = tokio::try_join!(
+            simulate::run_anchored(ctx,&list[..t.transfer],&values,&over,at,hash),
+            simulate::run_anchored(ctx,&transfer,&values,&over,at,hash)
         )?;
-        let measured = send.split_off(base);
+        let measured=send.split_off(base);
         if !super::brokerbot_probe::transferred(&measured) {
-            return Err(ctx.err(
-                ErrorCode::NoRoute,
-                "Aktionariat: отдельный перевод целой акции не измерен",
-            ));
+            return Err(ctx.err(ErrorCode::NoRoute,"Aktionariat: отдельный перевод целой акции не измерен"));
         }
         sale.extend(measured.into_iter().skip(2).take(2));
-        (sale, U256::ONE)
+        (sale,U256::ONE)
     } else {
-        (
-            simulate::run_anchored(ctx, &list, &values, &over, at, hash).await?,
-            quarter,
-        )
+        (simulate::run_anchored(ctx,&list,&values,&over,at,hash).await?,quarter)
     };
     if let Some(r) = all.iter().find(|r| pc::late(r)) {
         let m = format!(
@@ -364,33 +320,21 @@ pub(super) async fn part(
     order: Order,
     wallet: Address,
     now: u64,
-    (vista, protection): (
-        Option<&super::vista_probe::Probe>,
-        Option<super::super::exec::mint_club_wire::Protection>,
-    ),
+    (vista,protection): (Option<&super::vista_probe::Probe>,Option<super::super::exec::mint_club_wire::Protection>),
 ) -> GatewayResult<(Vec<Approval>, Address, Bytes)> {
     if let Some(v) = vista {
-        if super::super::exec::carbon_direct::enabled(e) {
-            return Box::pin(super::carbon_probe::leg(ctx, e, &order, v.head, now)).await;
-        }
+        if super::super::exec::carbon_direct::enabled(e){return Box::pin(super::carbon_probe::leg(ctx,e,&order,v.head,now)).await;}
         return v.leg(ctx, e, &order, wallet, now);
     }
     // Решение 122 F/X: у вида без своего пути исполнения (family.tradable = false: DODO, THENA Fusion, Solidly,
     // Slipstream, форки V3, StableSwap, Maverick) пробу не собрать ни через Universal Router (чужой пул он не найдёт), ни
     // через classic V2 Router форка (у V3-форка его нет). Путь сделки для них — шаг контракта-исполнителя: тем же
     // вызовом execute идёт и проба (check/probe_exec.rs); нет шага / не задан адрес — точная причина оттуда.
-    if let Some(probe) =
-        super::super::exec::market_plan::probe(ctx, e, &order, wallet, now, protection)
-    {
+    if let Some(probe)=super::super::exec::market_plan::probe(ctx,e,&order,wallet,now,protection) {
         return probe;
     }
-    if super::super::exec::vault_direct::enabled(e)
-        && super::super::exec::executor::address(ctx)?.is_none()
-    {
-        return Box::pin(super::super::exec::vault_direct::probe(
-            ctx, e, order, wallet, now,
-        ))
-        .await;
+    if super::super::exec::vault_direct::enabled(e) && super::super::exec::executor::address(ctx)?.is_none() {
+        return Box::pin(super::super::exec::vault_direct::probe(ctx,e,order,wallet,now)).await;
     }
     if super::super::quote::vista_pricing::is_vista(e) {
         if e.family.executor_kind.is_some() && super::super::exec::executor::address(ctx)?.is_some()
@@ -418,34 +362,18 @@ pub(super) async fn part(
         .await;
     }
     if e.family.variant.umbrae() {
-        let h = super::super::quote::white_state::head(ctx, "latest").await?;
-        let target = super::super::pools::umbrae::native(ctx, e.family).or_else(|| {
-            e.family
-                .tradable
-                .then(|| ctx.dex_addr("dex.router", e.family.id).ok())
-                .flatten()
-        });
-        let steps = plan::single(e, order);
-        let p = Box::pin(super::super::exec::umbrae::plan(
-            ctx,
-            &steps[0],
-            wallet,
-            h.number.to::<u64>(),
-            target,
-            true,
-        ))
-        .await?;
-        let data = p.data(alloy_primitives::U256::ZERO);
-        return Ok((p.approvals, p.router, data));
+        let h=super::super::quote::white_state::head(ctx,"latest").await?;
+        let target=super::super::pools::umbrae::native(ctx,e.family).or_else(||e.family.tradable.then(||ctx.dex_addr("dex.router",e.family.id).ok()).flatten());
+        let steps=plan::single(e,order);
+        let p=Box::pin(super::super::exec::umbrae::plan(ctx,&steps[0],wallet,h.number.to::<u64>(),target,true)).await?;
+        let data=p.data(alloy_primitives::U256::ZERO);
+        return Ok((p.approvals,p.router,data));
     }
     if super::super::pools::sectorone::enabled(e) {
-        let steps = plan::single(e, order);
-        let plan = Box::pin(super::super::exec::sectorone::plan(
-            ctx, &steps, wallet, now, true,
-        ))
-        .await?;
-        let data = plan.data(alloy_primitives::U256::ZERO);
-        return Ok((plan.approvals, plan.router, data));
+        let steps=plan::single(e,order);
+        let plan=Box::pin(super::super::exec::sectorone::plan(ctx,&steps,wallet,now,true)).await?;
+        let data=plan.data(alloy_primitives::U256::ZERO);
+        return Ok((plan.approvals,plan.router,data));
     }
     if super::super::quote::frax_pricing::is_frax(e)
         && ctx

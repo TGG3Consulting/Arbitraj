@@ -36,8 +36,7 @@ pub fn failure_is_new(db: usize, venue: &str, asset: &str, message: &str) -> boo
 /// одна запись «граф снова даёт маршрут»; память отказа снята). Ошибок нет.
 pub fn recovered(db: usize, venue: &str, asset: &str) -> bool {
     let mut m = LAST.lock().unwrap_or_else(|p| p.into_inner());
-    m.remove(&(db, venue.to_string(), asset.to_string()))
-        .is_some()
+    m.remove(&(db, venue.to_string(), asset.to_string())).is_some()
 }
 
 #[cfg(test)]

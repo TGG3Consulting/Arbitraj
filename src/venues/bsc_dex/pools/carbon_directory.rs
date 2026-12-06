@@ -134,10 +134,7 @@ pub(super) fn created(
         Ok(w) => Some(w),
         // Пара с нативной монетой без обёртки — причина в журнал (created.rs), а не тихий пропуск.
         Err(e) if raw.contains(&carbon::NATIVE) => {
-            return Err(format!(
-                "{}: пара {} с нативной монетой — {}",
-                f.id, p.pairId, e.message
-            ));
+            return Err(format!("{}: пара {} с нативной монетой — {}", f.id, p.pairId, e.message));
         }
         Err(_) => None,
     };

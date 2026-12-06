@@ -81,57 +81,25 @@ pub async fn trade(
         usdt_dec: decs.1,
     };
     let is_native = native::is_native(ctx, &req.asset);
-    super::market_plan::router_shape(q, route, leg, is_native, usdt)?;
-    if leg.hops.iter().any(|h| {
-        q.reg
-            .entry(&h.pool)
-            .is_some_and(|e| super::temple_wallet::enabled(&e))
-    }) && (leg.hops.len() != 1
-        || route.legs.len() != 1
-        || route.mode != crate::core::types::RouteMode::Direct
-        || is_native
-        || native::cash(ctx, &ctx.text("venue.quote_asset")?, usdt))
-    {
-        return Err(ctx.err(
-            crate::gateway::errors::ErrorCode::NoRoute,
-            "TempleDAO: прямому модулю требуется один ERC20 шаг кошелька",
-        ));
+    super::market_plan::router_shape(q,route,leg,is_native,usdt)?;
+    if leg.hops.iter().any(|h|q.reg.entry(&h.pool).is_some_and(|e|super::temple_wallet::enabled(&e))) &&
+       (leg.hops.len()!=1 || route.legs.len()!=1 || route.mode!=crate::core::types::RouteMode::Direct || is_native || native::cash(ctx,&ctx.text("venue.quote_asset")?,usdt)){
+        return Err(ctx.err(crate::gateway::errors::ErrorCode::NoRoute,"TempleDAO: прямому модулю требуется один ERC20 шаг кошелька"));
     }
-    if let Some(e) = leg
-        .hops
-        .iter()
-        .filter_map(|h| q.reg.entry(&h.pool))
-        .find(|e| super::carbon_direct::enabled(e))
-        && (leg.hops.len() != 1
-            || route.legs.len() != 1
-            || route.mode != crate::core::types::RouteMode::Direct
-            || !matches!(&e.pool.state,crate::core::types::PoolState::Carbon(s) if s.native_side.is_some()==(is_native||native::cash(ctx,&ctx.text("venue.quote_asset")?,usdt))))
-    {
-        return Err(ctx.err(
-            crate::gateway::errors::ErrorCode::NoRoute,
-            "Carbon: требуется прямая сделка в выбранной физической валюте",
-        ));
+    if let Some(e)=leg.hops.iter().filter_map(|h|q.reg.entry(&h.pool)).find(|e|super::carbon_direct::enabled(e)) &&
+        (leg.hops.len()!=1||route.legs.len()!=1||route.mode!=crate::core::types::RouteMode::Direct||
+        !matches!(&e.pool.state,crate::core::types::PoolState::Carbon(s) if s.native_side.is_some()==(is_native||native::cash(ctx,&ctx.text("venue.quote_asset")?,usdt)))){
+        return Err(ctx.err(crate::gateway::errors::ErrorCode::NoRoute,"Carbon: требуется прямая сделка в выбранной физической валюте"));
     }
-    if leg.hops.iter().any(|h| {
-        q.reg
-            .entry(&h.pool)
-            .is_some_and(|e| super::mint_club_direct::enabled(&e))
-    }) && (leg.hops.len() != 1
-        || route.legs.len() != 1
-        || route.mode != crate::core::types::RouteMode::Direct
-        || is_native
-        || native::cash(ctx, &ctx.text("venue.quote_asset")?, usdt))
-    {
-        return Err(ctx.err(
-            crate::gateway::errors::ErrorCode::NoRoute,
-            "Mint Club: требуется прямая сделка ERC20 владельца",
-        ));
+    if leg.hops.iter().any(|h|q.reg.entry(&h.pool).is_some_and(|e|super::mint_club_direct::enabled(&e))) &&
+       (leg.hops.len()!=1 || route.legs.len()!=1 || route.mode!=crate::core::types::RouteMode::Direct || is_native || native::cash(ctx,&ctx.text("venue.quote_asset")?,usdt)) {
+        return Err(ctx.err(crate::gateway::errors::ErrorCode::NoRoute,"Mint Club: требуется прямая сделка ERC20 владельца"));
     }
     let mut prep = prepare(&v, &req, leg, graph_mins.as_deref(), decs, is_native).await?;
     let slot = nonces.acquire(ctx).await?;
     let wallet = slot.from;
-    let selected = super::market_plan::Selection::for_leg(leg);
-    let (mut p, mut at) = build(q, &prep, wallet, selected).await?;
+    let selected=super::market_plan::Selection::for_leg(leg);
+    let (mut p, mut at) = build(q, &prep, wallet,selected).await?;
     let approved = send_approvals(env, &slot, &p.approvals).await?;
     // Решение 236, дополнение (техлид 09.11): газ разрешений — в итог обмена и в любую ошибку после них (swap_send.rs).
     let out: GatewayResult<TradeResult> = async {
@@ -143,22 +111,13 @@ pub async fn trade(
                 None => None,
             };
             prep = prepare(&v, &req, leg, mins.as_deref(), decs, is_native).await?;
-            (p, at) = build(q, &prep, wallet, selected).await?;
+            (p, at) = build(q, &prep, wallet,selected).await?;
             no_new_approvals(ctx, &p)?;
             rebuilt_notice(env, &req, at.number);
         }
         let router = is_native.then_some(p.router);
         let tin = if req.side == Side::Buy { usdt } else { coin };
-        let early_parse = || {
-            SwapCtx::swap(
-                wallet,
-                (tin, out_token),
-                decs,
-                router.as_slice(),
-                None,
-                None,
-            )
-        };
+        let early_parse = || SwapCtx::swap(wallet, (tin, out_token), decs, router.as_slice(), None, None);
         let work = async {
             let entries: Vec<&Entry> = prep.path.hops.iter().map(|h| &h.entry).collect();
             // Решение 248 (кейс SMARS): откат продажи выхода «мало на выходе» — пере-замер реального выхода
@@ -168,19 +127,11 @@ pub async fn trade(
                 let exp = [(expected(&prep.path, req.side), coin_tax(&v, &prep.path))];
                 let old = p.min_total();
                 ur_remeasure::unit_mins(prep.steps.iter_mut());
-                let (probe, at2) = build(q, &prep, wallet, selected).await?;
+                let (probe, at2) = build(q, &prep, wallet,selected).await?;
                 no_new_approvals(ctx, &probe)?;
-                let (fixed, line, bound) = ur_remeasure::measure(
-                    env,
-                    &req,
-                    probe,
-                    &entries,
-                    at2,
-                    &exp,
-                    (old, decs.1),
-                    orig,
-                )
-                .await?;
+                let (fixed, line, bound) =
+                    ur_remeasure::measure(env, &req, probe, &entries, at2, &exp, (old, decs.1), orig)
+                        .await?;
                 measured_bound = Some(bound);
                 p = fixed;
                 at = at2;
@@ -201,12 +152,9 @@ pub async fn trade(
                 None,
                 prep.note.clone(),
             );
-            super::market_receipt::capture(&mut sc, &p, wallet);
+            super::market_receipt::capture(&mut sc,&p,wallet);
             let min_out = p.min_total();
-            let admission = super::swap_send::router_budget(
-                ctx,
-                &req,
-                decs,
+            let admission = super::swap_send::router_budget(ctx, &req, decs,
                 || super::swap_send::wallet_input(prep.steps.iter()),
                 || measured_bound.or_else(|| Some(expected(&prep.path, req.side))),
             );
@@ -218,19 +166,7 @@ pub async fn trade(
                 && crate::gateway::exit_scope::is_exit()
                 && measured_bound.is_none()
                 && !special)
-                .then(|| {
-                    rebuild_of(
-                        q,
-                        env,
-                        &req,
-                        route,
-                        leg,
-                        graph_mins.is_some(),
-                        (coin, usdt, decs),
-                        (is_native, wallet, selected),
-                        &prep,
-                    )
-                });
+                .then(|| rebuild_of(q, env, &req, route, leg, graph_mins.is_some(), (coin, usdt, decs), (is_native, wallet, selected), &prep));
             let outgoing = send_swap(env, &slot, p, guard, (&req, &sc), admission, rebuild);
             let d = super::settlement_swap::with_parse(&sc, outgoing)
                 .await
@@ -241,51 +177,26 @@ pub async fn trade(
                 })?;
             GatewayResult::Ok((d, sc))
         };
-        let (d, sc) =
-            super::direct_claim::scope(env, &slot, &req, early_parse, Box::pin(work)).await?;
+        let (d, sc) = super::direct_claim::scope(env, &slot, &req, early_parse, Box::pin(work)).await?;
         drop(slot);
         let mut sc = SwapCtx {
             tip_bnb: d.tip_bnb,
             ..sc
         };
         super::market_receipt::check_module_cancel(ctx, &sc, &d)
-            .await
-            .map_err(|e| sc.attach(e.with_tx(d.chain.clone())))?;
-        if let Some(cancel) = d.chain.cancel_hash
-            && let Some(proof) = sc.registered_v3.as_deref().filter(|p| p.market.maverick)
-        {
-            let inspect = async {
-                let receipt = super::super::send::receipt::read(ctx, cancel)
-                    .await?
-                    .ok_or_else(|| {
-                        ctx.err(
-                            crate::gateway::errors::ErrorCode::OutcomeUnknown,
-                            "Нет квитанции отмены Maverick V2",
-                        )
-                    })?;
-                super::maverick_two_wire::cancelled(
-                    ctx,
-                    proof,
-                    d.chain.hash,
-                    cancel,
-                    d.chain.nonce,
-                    &receipt,
-                )
-                .await
-            }
-            .await;
-            inspect.map_err(|e| sc.attach(e.with_tx(d.chain.clone())))?;
+            .await.map_err(|e| sc.attach(e.with_tx(d.chain.clone())))?;
+        if let Some(cancel)=d.chain.cancel_hash
+            && let Some(proof)=sc.registered_v3.as_deref().filter(|p|p.market.maverick) {
+            let inspect=async {
+                let receipt=super::super::send::receipt::read(ctx,cancel).await?.ok_or_else(||ctx.err(
+                    crate::gateway::errors::ErrorCode::OutcomeUnknown,"Нет квитанции отмены Maverick V2"))?;
+                super::maverick_two_wire::cancelled(ctx,proof,d.chain.hash,cancel,d.chain.nonce,&receipt).await
+            }.await;
+            inspect.map_err(|e|sc.attach(e.with_tx(d.chain.clone())))?;
         }
-        if let Some(receipt) = &d.receipt {
-            super::market_receipt::included(
-                &mut sc,
-                ctx,
-                d.chain.hash,
-                Some(d.chain.nonce),
-                receipt,
-            )
-            .await
-            .map_err(|e| sc.attach(e.with_tx(d.chain.clone())))?;
+        if let Some(receipt)=&d.receipt {
+            super::market_receipt::included(&mut sc,ctx,d.chain.hash,Some(d.chain.nonce),receipt).await
+                .map_err(|e|sc.attach(e.with_tx(d.chain.clone())))?;
         }
         let mut r = result::with_native_fact(
             ctx,
@@ -321,40 +232,15 @@ fn rebuild_of(
     route: &DexRoute,
     leg: &RouteLeg,
     graph: bool,
-    (coin, usdt, decs): (
-        alloy_primitives::Address,
-        alloy_primitives::Address,
-        (u8, u8),
-    ),
-    (is_native, wallet, selected): (
-        bool,
-        alloy_primitives::Address,
-        super::market_plan::Selection,
-    ),
+    (coin, usdt, decs): (alloy_primitives::Address, alloy_primitives::Address, (u8, u8)),
+    (is_native, wallet, selected): (bool, alloy_primitives::Address, super::market_plan::Selection),
     prep: &Prep,
 ) -> super::replace::PlanRebuild {
-    let pools0: Vec<_> = prep
-        .path
-        .hops
-        .iter()
-        .map(|h| h.entry.pool.reference.clone())
-        .collect();
-    let (q, env, req, route, leg) = (
-        q.clone(),
-        env.clone(),
-        req.clone(),
-        route.clone(),
-        leg.clone(),
-    );
+    let pools0: Vec<_> = prep.path.hops.iter().map(|h| h.entry.pool.reference.clone()).collect();
+    let (q, env, req, route, leg) = (q.clone(), env.clone(), req.clone(), route.clone(), leg.clone());
     std::sync::Arc::new(move || {
-        let (q, env, req, route, leg, pools0) = (
-            q.clone(),
-            env.clone(),
-            req.clone(),
-            route.clone(),
-            leg.clone(),
-            pools0.clone(),
-        );
+        let (q, env, req, route, leg, pools0) =
+            (q.clone(), env.clone(), req.clone(), route.clone(), leg.clone(), pools0.clone());
         Box::pin(async move {
             let taxes = direct::taxes_at(&q, &req.asset, Some(req.qty))?;
             let v = Via {
@@ -367,20 +253,11 @@ fn rebuild_of(
                 usdt_dec: decs.1,
             };
             let mins = match graph {
-                true => Some(
-                    verify_gate::gate(&q, &env, &req, &route)
-                        .await?
-                        .amount_out_min,
-                ),
+                true => Some(verify_gate::gate(&q, &env, &req, &route).await?.amount_out_min),
                 false => None,
             };
             let prep = prepare(&v, &req, &leg, mins.as_deref(), decs, is_native).await?;
-            let pools: Vec<_> = prep
-                .path
-                .hops
-                .iter()
-                .map(|h| h.entry.pool.reference.clone())
-                .collect();
+            let pools: Vec<_> = prep.path.hops.iter().map(|h| h.entry.pool.reference.clone()).collect();
             if pools != pools0 {
                 return Err(q.ctx.err(
                     crate::gateway::errors::ErrorCode::NoRoute,
@@ -401,38 +278,16 @@ async fn build(
     q: &Quoting,
     prep: &Prep,
     wallet: alloy_primitives::Address,
-    selected: super::market_plan::Selection,
+    selected:super::market_plan::Selection,
 ) -> GatewayResult<(Plan, Base)> {
     let (at, now) = sim_base::head(&q.ctx, &q.heads).await?;
-    if let Some(selected) = selected.fluid_hop {
-        return Ok((
-            Box::pin(super::fluid_lite_plan::hop_plan(
-                &q.ctx,
-                &prep.steps,
-                wallet,
-                at.number,
-                selected,
-            ))
-            .await?,
-            at,
-        ));
+    if let Some(selected)=selected.fluid_hop{
+        return Ok((Box::pin(super::fluid_lite_plan::hop_plan(&q.ctx,&prep.steps,wallet,at.number,selected)).await?,at));
     }
-    if let ([s], [h]) = (prep.steps.as_slice(), prep.path.hops.as_slice())
-        && let Some(market) = selected
-            .native_flat
-            .map(|_| super::market_plan::Market::NativeFlat)
-            .or_else(|| super::market_plan::Market::of(&s.entry))
-    {
-        let p = Box::pin(market.plan(
-            &q.ctx,
-            s,
-            h,
-            (wallet, at.number),
-            s.order.token_in == s.entry.usdt,
-            selected,
-        ))
-        .await?;
-        return Ok((p, at));
+    if let ([s],[h])=(prep.steps.as_slice(),prep.path.hops.as_slice())
+        && let Some(market)=selected.native_flat.map(|_|super::market_plan::Market::NativeFlat).or_else(||super::market_plan::Market::of(&s.entry)) {
+        let p=Box::pin(market.plan(&q.ctx,s,h,(wallet,at.number),s.order.token_in==s.entry.usdt,selected)).await?;
+        return Ok((p,at));
     }
     let p = plan::build(&q.ctx, &prep.steps, wallet, now, false)
         .await?

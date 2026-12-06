@@ -224,8 +224,7 @@ fn registry_requests<'a>(
     size: usize,
 ) -> impl Iterator<Item = (&'a [Address], Vec<batch::Request>)> {
     assets.chunks(size).map(move |group| {
-        let calls = group
-            .iter()
+        let calls = group.iter()
             .map(|&token| batch::view(at, pool, IPlaza::listedTokensCall { token }))
             .collect();
         (group, calls)
@@ -358,6 +357,7 @@ pub(crate) async fn out_at(
     Ok(quote)
 }
 
+
 #[cfg(test)]
 mod registry_tests {
     use super::*;
@@ -365,26 +365,14 @@ mod registry_tests {
 
     #[test]
     fn each_rpc_page_preserves_all_recorded_registrations_and_their_block() {
-        let bytes = include_bytes!(
-            "../../../../tests/data/first_run_dex_2026-11-26/defiplaza_multi_ethereum.json.gz"
-        );
-        let book: Value =
-            serde_json::from_reader(flate2::read::GzDecoder::new(bytes.as_slice())).unwrap();
+        let bytes = include_bytes!("../../../../tests/data/first_run_dex_2026-11-26/defiplaza_multi_ethereum.json.gz");
+        let book: Value = serde_json::from_reader(flate2::read::GzDecoder::new(bytes.as_slice())).unwrap();
         let pool = book["pool"].as_str().unwrap().parse().unwrap();
         let at = &book["selector"];
-        let assets: Vec<Address> = book["inventory"]["registration"]["states"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(|token| token.parse().unwrap())
-            .collect();
+        let assets: Vec<Address> = book["inventory"]["registration"]["states"].as_object().unwrap()
+            .keys().map(|token| token.parse().unwrap()).collect();
         assert_eq!(assets.len(), 15);
-        for (size, expected) in [
-            (4, vec![4, 4, 4, 3]),
-            (15, vec![15]),
-            (48, vec![15]),
-            (1, vec![1; 15]),
-        ] {
+        for (size, expected) in [(4, vec![4,4,4,3]), (15, vec![15]), (48, vec![15]), (1, vec![1;15])] {
             let mut lengths = Vec::new();
             let mut seen = Vec::new();
             for (tokens, calls) in registry_requests(pool, at, &assets, size) {
@@ -395,10 +383,7 @@ mod registry_tests {
                     assert_eq!(params[0]["to"], book["pool"]);
                     assert_eq!(&params[1], at);
                     let data: Bytes = serde_json::from_value(params[0]["data"].clone()).unwrap();
-                    assert_eq!(
-                        IPlaza::listedTokensCall::abi_decode(&data).unwrap().token,
-                        token
-                    );
+                    assert_eq!(IPlaza::listedTokensCall::abi_decode(&data).unwrap().token, token);
                     seen.push(token);
                 }
             }

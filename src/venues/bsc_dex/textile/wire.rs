@@ -78,12 +78,7 @@ fn time(v: &Value) -> Option<u64> {
 }
 
 /// Выдача в целых токенах за один проданный токен с учётом комиссии расчёта.
-pub(super) fn output_per_input(
-    paid: U256,
-    di: u8,
-    received: U256,
-    dout: u8,
-) -> Option<rust_decimal::Decimal> {
+pub(super) fn output_per_input(paid: U256, di: u8, received: U256, dout: u8) -> Option<rust_decimal::Decimal> {
     let units = crate::venues::bsc_dex::num::to_decimal;
     units(received, dout)?.checked_div(units(paid, di)?)
 }

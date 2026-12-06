@@ -1,9 +1,5 @@
 //! Источник только перечисляет orderBytes. Торговые поля подтверждает сама книга вызовом quote от модуля.
-use super::{
-    profile::{Origin, Source},
-    wire::Order,
-    *,
-};
+use super::{profile::{Origin, Source}, wire::Order, *};
 use crate::gateway::market_http;
 use alloy::sol_types::SolEvent;
 use serde_json::{Value, json};
@@ -78,12 +74,7 @@ impl Source {
             }
         }
     }
-    async fn history(
-        &self,
-        ctx: &Ctx,
-        h: white_state::Head,
-        endpoint: &reqwest::Url,
-    ) -> Option<Raw> {
+    async fn history(&self, ctx: &Ctx, h: white_state::Head, endpoint: &reqwest::Url) -> Option<Raw> {
         let event = match self.profile.version {
             3 => wire::AddOrder::SIGNATURE_HASH,
             4 => wire::AddOrderV2::SIGNATURE_HASH,
@@ -136,12 +127,8 @@ impl Source {
         self.profile.verify(&p.ctx, h).await.ok()?;
         let raw = match &self.origin {
             Origin::Rpc(_) => catalog?,
-            Origin::Graph(url) => {
-                history_candidates::View::complete(Arc::new(self.indexed(&p.ctx, h, url).await?))
-            }
-            Origin::Explorer(url) => {
-                history_candidates::View::complete(Arc::new(self.history(&p.ctx, h, url).await?))
-            }
+            Origin::Graph(url) => history_candidates::View::complete(Arc::new(self.indexed(&p.ctx, h, url).await?)),
+            Origin::Explorer(url) => history_candidates::View::complete(Arc::new(self.history(&p.ctx, h, url).await?)),
         };
         let known: HashSet<_> = p.tokens.all().into_iter().map(|v| v.address).collect();
         let bridges = cash::State::configured(&p.ctx, self.profile, h, quote).await;

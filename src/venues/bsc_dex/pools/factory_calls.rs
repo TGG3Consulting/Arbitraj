@@ -89,22 +89,7 @@ pub fn plan(
             out.umia.push(f);
             continue;
         }
-        if f.variant.defiplaza()
-            || f.variant.prop_venue()
-            || matches!(
-                f.variant,
-                super::family_variant::Variant::Brokerbot
-                    | super::family_variant::Variant::IntegralSize
-                    | super::family_variant::Variant::MaverickOne
-                    | super::family_variant::Variant::Carbon
-                    | super::family_variant::Variant::Pendle
-                    | super::family_variant::Variant::Surge
-                    | super::family_variant::Variant::Dagrow
-                    | super::family_variant::Variant::Temple
-            )
-        {
-            continue;
-        } // pairs() у Controller перечисляется в carbon_directory
+        if f.variant.defiplaza() || f.variant.prop_venue() || matches!(f.variant,super::family_variant::Variant::Brokerbot | super::family_variant::Variant::IntegralSize | super::family_variant::Variant::MaverickOne | super::family_variant::Variant::Carbon | super::family_variant::Variant::Pendle | super::family_variant::Variant::Surge | super::family_variant::Variant::Dagrow | super::family_variant::Variant::Temple){continue;} // pairs() у Controller перечисляется в carbon_directory
         // Решение 475 (T462-01): KyberSwap Elastic — getPool(a, b, swapFeeUnits) фабрики Elastic по уровням
         // dex.v3_fee_tiers: та же сигнатура getPool(address,address,uint24), что у V3, реестр — в обе стороны
         // (ks-elastic-sc 4ab08c0a contracts/Factory.sol L44, createPool L106-L109; фабрика v1 — Sourcify 42161
@@ -119,35 +104,15 @@ pub fn plan(
             // Nomiswap Stable (решение 284): реестр фабрики getPair(a, b) — как у V2.
             // SmarDex (решение 288): getPair(a, b) — как V2 (SmardexFactory.sol L20).
             // Camelot V2 (решение 443): getPair(a, b) — как V2 (CamelotFactory.sol L19).
-            Proto::V2 if f.variant.fluid_lite() || f.variant.llamma() || f.variant.ambient() => {
-                continue;
-            }
-            Proto::V2
-                if matches!(
-                    f.variant,
-                    super::family_variant::Variant::BancorLegacy
-                        | super::family_variant::Variant::BancorV3
-                ) =>
-            {
-                continue;
-            } // Dedicated Bancor registries enumerate these markets.
+            Proto::V2 if f.variant.fluid_lite() || f.variant.llamma() || f.variant.ambient() => continue,
+            Proto::V2 if matches!(f.variant, super::family_variant::Variant::BancorLegacy | super::family_variant::Variant::BancorV3) => continue, // Dedicated Bancor registries enumerate these markets.
             Proto::V2 if f.variant.mooniswap() => vec![Q::Mooniswap],
-            Proto::V2 if f.variant == super::family_variant::Variant::RubiconClassic => ctx
-                .dex_addr("dex.factory", f.id)
-                .map(|market| vec![Q::Rubicon(market, false), Q::Rubicon(market, true)])
-                .unwrap_or_default(),
-            Proto::V2 if f.variant == super::family_variant::Variant::UmbraeDlmm => {
-                vec![Q::UmbraeBins]
-            }
+            Proto::V2 if f.variant==super::family_variant::Variant::RubiconClassic => ctx.dex_addr("dex.factory",f.id)
+                .map(|market|vec![Q::Rubicon(market,false),Q::Rubicon(market,true)]).unwrap_or_default(),
+            Proto::V2 if f.variant==super::family_variant::Variant::UmbraeDlmm => vec![Q::UmbraeBins],
             // Аудит f9c83908 (п. 9): уровни комиссии getPair(a, b, fee) Bundles / Antfarm — dex.v3_fee_tiers этой DEX
             // (значения — справочник config/first_run_dex.json), а не зашитый список. Не задана — заметка, DEX не ищется.
-            Proto::V2
-                if matches!(
-                    f.variant,
-                    super::family_variant::Variant::Bundles
-                        | super::family_variant::Variant::Antfarm
-                ) =>
-            {
+            Proto::V2 if matches!(f.variant, super::family_variant::Variant::Bundles | super::family_variant::Variant::Antfarm) => {
                 match fee_tiers_u16(ctx, f.id) {
                     Ok(list) => list.into_iter().map(Q::Antfarm).collect(),
                     Err(why) => {
@@ -156,10 +121,8 @@ pub fn plan(
                     }
                 }
             }
-            Proto::V2 if f.variant.euler() => vec![Q::EulerSwap],
-            Proto::V2 if f.variant == super::family_variant::Variant::Stabull => {
-                vec![Q::Stabull(false), Q::Stabull(true)]
-            }
+            Proto::V2 if f.variant.euler()=>vec![Q::EulerSwap],
+            Proto::V2 if f.variant==super::family_variant::Variant::Stabull => vec![Q::Stabull(false),Q::Stabull(true)],
             Proto::V2 | Proto::NomiStable | Proto::Smardex | Proto::CamelotV2 => vec![Q::V2],
             // Решение 470: Aero Basic — getPool(a, b) фабрики своей кривой.
             Proto::AeroBasic => vec![Q::AeroBasic],
@@ -169,11 +132,7 @@ pub fn plan(
             // (indexer_gap.rs; Swapline V1 в сети arbitrum): у DEX из списка индексатора (LFJ BSC и др.) — как раньше,
             // без поиска. V2.2 / v2.0 — отдельные виды, их фабрики здесь не сверялись.
             Proto::LbV21 if f.variant.e3_lb() => vec![Q::Lb],
-            Proto::LbV20 | Proto::LbV22
-                if f.variant == super::family_variant::Variant::SectorLb =>
-            {
-                vec![Q::Lb]
-            }
+            Proto::LbV20 | Proto::LbV22 if f.variant == super::family_variant::Variant::SectorLb => vec![Q::Lb],
             Proto::LbV21 => match indexer_gap::outside(ctx, f.id) {
                 Some(true) => vec![Q::Lb],
                 Some(false) => {
@@ -233,32 +192,12 @@ pub fn plan(
         }
         if f.variant == super::family_variant::Variant::BunnySwap {
             // Ошибка одной DEX — заметка прохода, остальные DEX ищутся дальше (не `?` из всего плана).
-            let (token, wrapped) = match super::bunnyswap::tokens(ctx, f) {
-                Ok(x) => x,
-                Err(e) => {
-                    out.notes.push(skip(f, &e.message));
-                    continue;
-                }
-            };
-            let router = match ctx.dex_addr("dex.quoter", f.id) {
-                Ok(a) => a,
-                Err(e) => {
-                    out.notes.push(skip(f, &e.message));
-                    continue;
-                }
-            };
-            for (coin, quote) in [(token, wrapped), (wrapped, token)] {
+            let (token,wrapped)=match super::bunnyswap::tokens(ctx,f){Ok(x)=>x,Err(e)=>{out.notes.push(skip(f,&e.message));continue;}};
+            let router=match ctx.dex_addr("dex.quoter",f.id){Ok(a)=>a,Err(e)=>{out.notes.push(skip(f,&e.message));continue;}};
+            for (coin,quote) in [(token,wrapped),(wrapped,token)] {
                 if coins.contains(&coin) && quotes.contains(&quote) {
-                    out.asks.push(Ask {
-                        family: f,
-                        coin,
-                        quote,
-                        q: Q::V2,
-                    });
-                    out.calls.push((
-                        router,
-                        super::bunnyswap::IRabbit::pairCall {}.abi_encode().into(),
-                    ));
+                    out.asks.push(Ask{family:f,coin,quote,q:Q::V2});
+                    out.calls.push((router,super::bunnyswap::IRabbit::pairCall{}.abi_encode().into()));
                 }
             }
             continue;
@@ -302,8 +241,7 @@ pub fn plan(
         if matches!(
             f.proto,
             Proto::CurveTwocrypto | Proto::CurveTricrypto | Proto::CurveCryptoV1
-        ) || f.variant == super::family_variant::Variant::Spectra
-        {
+        ) || f.variant == super::family_variant::Variant::Spectra {
             match lookup_max(ctx, f.id) {
                 Ok(n) => qs = (0..n).map(Q::CurveCrypto).collect(),
                 Err(why) => {
@@ -381,40 +319,21 @@ pub fn plan(
                 let alt = stable_u
                     .then(|| stable_native::registry_pair(coin, quote, wrapped))
                     .flatten();
-                let native =
-                    if f.variant.mooniswap() && (wrapped == Some(coin) || wrapped == Some(quote)) {
-                        let unwrap = |a| if wrapped == Some(a) { Address::ZERO } else { a };
-                        Some((unwrap(coin), unwrap(quote)))
-                    } else {
-                        None
-                    };
+                let native = if f.variant.mooniswap() && (wrapped==Some(coin) || wrapped==Some(quote)) {
+                    let unwrap=|a| if wrapped==Some(a){Address::ZERO}else{a};
+                    Some((unwrap(coin),unwrap(quote)))
+                } else {None};
                 for (a, b) in std::iter::once((coin, quote)).chain(alt).chain(native) {
                     if f.variant == super::family_variant::Variant::UniswapV1 {
                         qs.clear();
-                        if wrapped == Some(a) || wrapped == Some(b) {
-                            let token = if wrapped == Some(a) { b } else { a };
-                            qs.push(Q::UniswapV1 {
-                                token,
-                                registry: None,
-                            });
+                        if wrapped==Some(a) || wrapped==Some(b){
+                            let token=if wrapped==Some(a){b}else{a};
+                            qs.push(Q::UniswapV1{token,registry:None});
                         }
-                        qs.push(Q::UniswapV1 {
-                            token: a,
-                            registry: Some(factory),
-                        });
+                        qs.push(Q::UniswapV1{token:a,registry:Some(factory)});
                     }
                     if f.variant == super::family_variant::Variant::MintClub {
-                        qs.clear();
-                        qs.extend([
-                            Q::MintClub {
-                                token: a,
-                                reserve: b,
-                            },
-                            Q::MintClub {
-                                token: b,
-                                reserve: a,
-                            },
-                        ]);
+                        qs.clear(); qs.extend([Q::MintClub{token:a,reserve:b},Q::MintClub{token:b,reserve:a}]);
                     }
                     if let Some(p) = &pmm {
                         if !p.pair(a, b) {
@@ -464,10 +383,7 @@ fn skip(f: &Family, why: &str) -> String {
 fn fee_tiers_u16(ctx: &Ctx, id: &str) -> Result<Vec<u16>, String> {
     tiers(ctx, id)?
         .into_iter()
-        .map(|v| {
-            u16::try_from(v)
-                .map_err(|_| format!("dex.v3_fee_tiers: {v} больше uint16 (fee в getPair)"))
-        })
+        .map(|v| u16::try_from(v).map_err(|_| format!("dex.v3_fee_tiers: {v} больше uint16 (fee в getPair)")))
         .collect()
 }
 

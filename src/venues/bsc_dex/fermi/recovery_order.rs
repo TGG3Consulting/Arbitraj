@@ -3,11 +3,9 @@
 //! Основание учёта — docs/DECISIONS.md, решения 222 и 413. В contracts/PropSlotVenueAdapter.sol
 //! executeAtSlot передаёт точный вход и минимум выплаты в PropVenueAdapter.execute.
 use super::{Marker, Parts, intent, resolve, unknown};
-use crate::{
-    core::types::{ChainTx, Fee, Side, TradeRequest, TradeResult, TradeStatus},
+use crate::{core::types::{ChainTx, Fee, Side, TradeRequest, TradeResult, TradeStatus},
     gateway::{errors::GatewayResult, pending::PendingRef},
-    venues::bsc_dex::{fermi::slot::Proof, num},
-};
+    venues::bsc_dex::{fermi::slot::Proof, num}};
 use alloy::primitives::U256;
 use chrono::Utc;
 use rust_decimal::Decimal;
@@ -15,16 +13,9 @@ use rust_decimal::Decimal;
 /// Для покупки PropAMM зачисляем весь подтверждённый выход при точном совпадении подписанного
 /// минимума с заявкой. У Fermi и при продаже требуется точное количество.
 pub(in crate::venues::bsc_dex::fermi) fn amounts(
-    o: &Proof,
-    req: &TradeRequest,
-    (coin_dec, cash_dec): (u8, u8),
-    (spent, received): (U256, U256),
+    o: &Proof, req: &TradeRequest, (coin_dec, cash_dec): (u8, u8), (spent, received): (U256, U256),
 ) -> Option<(Decimal, Decimal)> {
-    let (coins, cash) = if req.side == Side::Buy {
-        (received, spent)
-    } else {
-        (spent, received)
-    };
+    let (coins, cash) = if req.side == Side::Buy { (received, spent) } else { (spent, received) };
     let coins = num::to_decimal(coins, coin_dec)?;
     let gross = num::to_decimal(cash, cash_dec)?;
     let matched = if let (Some(minimum), Side::Buy) = (o.minimum(), req.side) {
@@ -41,13 +32,8 @@ pub(in crate::venues::bsc_dex::fermi) fn amounts(
 }
 
 pub(super) async fn finish(
-    p: &Parts,
-    req: TradeRequest,
-    marker: &PendingRef,
-    parse: &Marker,
-    entry: &intent::Entry,
-    chain: ChainTx,
-    (spent, received): (U256, U256),
+    p: &Parts, req: TradeRequest, marker: &PendingRef, parse: &Marker, entry: &intent::Entry,
+    chain: ChainTx, (spent, received): (U256, U256),
 ) -> GatewayResult<Option<TradeResult>> {
     let o = &parse.order;
     let (hash, nonce) = (chain.hash, chain.nonce);
@@ -104,12 +90,7 @@ pub(super) async fn finish(
 /// Возвращает денежный результат, сохраняемый перед дальнейшим движением монет.
 /// Без вычислимой цены результат остаётся на ручной сверке.
 pub(in crate::venues::bsc_dex::fermi) fn spot(
-    o: &Proof,
-    req: TradeRequest,
-    chain: ChainTx,
-    coins: Decimal,
-    gross: Decimal,
-    fee: Decimal,
+    o: &Proof, req: TradeRequest, chain: ChainTx, coins: Decimal, gross: Decimal, fee: Decimal,
     gas_ticker: &str,
 ) -> Option<intent::SpotFill> {
     let hash = chain.hash;

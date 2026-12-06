@@ -63,12 +63,7 @@ pub async fn trade(
     nonces: &Nonces,
     req: &CycleTradeRequest,
     legs: Vec<Leg>,
-    (executor, r, mut conds, rate_deadline): (
-        Address,
-        Rates,
-        Option<PoolConds>,
-        Option<std::time::Instant>,
-    ),
+    (executor, r, mut conds, rate_deadline): (Address, Rates, Option<PoolConds>, Option<std::time::Instant>),
 ) -> GatewayResult<CycleTradeResult> {
     let ctx = &q.ctx;
     let dec = legs[0].dec_in;
@@ -85,21 +80,12 @@ pub async fn trade(
     {
         return Err(ctx.err(ErrorCode::NoRoute, why));
     }
-    let vista_generation = legs
-        .iter()
-        .any(|s| super::vista_gate::needs(&s.entry))
+    let vista_generation=legs.iter().any(|s|super::vista_gate::needs(&s.entry))
         .then(|| ctx.settings.generation());
     let (mut c, mut at) = build(q, &legs, req, executor).await?;
     let need = approve_executor::missing(ctx, base, wallet, executor, c.amount_in).await?;
-    if let Some(generation) = vista_generation
-        && !need.is_empty()
-    {
-        Box::pin(super::vista_gate::check(
-            ctx,
-            legs.iter().map(|s| (&s.entry, s.token_in)).collect(),
-            generation,
-        ))
-        .await?;
+    if let Some(generation)=vista_generation && !need.is_empty() {
+        Box::pin(super::vista_gate::check(ctx,legs.iter().map(|s|(&s.entry,s.token_in)).collect(),generation)).await?;
     }
     let approved = send_approvals(env, &slot, &need).await?;
     // Решение 236, дополнение (техлид 09.11): газ разрешений — в итог цикла и в любую ошибку после них (swap_send.rs).

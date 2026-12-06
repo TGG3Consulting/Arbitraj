@@ -162,10 +162,7 @@ async fn cancel_hashes_survive_restart_and_bind_to_nonce() {
     let row = queue_store::cancels_load(&c2).await.unwrap();
     // Решение 497 (Q2): строка прежнего вида (cancels_add без подписанной отмены) — raw и prior пусты: подачи после
     // перезапуска нет, как до релиза. Записи RLP настоящей отмены в данных нет.
-    assert!(
-        row.as_ref()
-            .is_some_and(|r| r.raw.is_none() && r.prior.is_empty())
-    );
+    assert!(row.as_ref().is_some_and(|r| r.raw.is_none() && r.prior.is_empty()));
     assert_eq!(Cancels::of(row.clone(), 5473, a), a_cancels);
     assert!(
         Cancels::of(row, 5474, a).is_empty(),
@@ -201,28 +198,14 @@ async fn intent_row_survives_restart() {
     std::fs::create_dir_all(&d).unwrap();
     let c = ctx(&d).await;
     let key = c.wallet().unwrap().queue_key;
-    let sale: B256 = "0xa103fc1ffdf2738599c551e99c027a0037b39955e87800803cb494e5042cfe6f"
-        .parse()
-        .unwrap();
-    let cancel: B256 = "0x857881d937c15a8ef883daea1c5bc60e2b396ce7285aaad21765d8ea5466adab"
-        .parse()
-        .unwrap();
-    queue_store::intent_at(
-        &c,
-        &key,
-        (5473, sale, 137460756),
-        (Some("d1".into()), Some("{}".into()), Some("{}".into())),
-    );
-    queue_store::cancels_add(&c, 5473, sale, cancel)
-        .await
-        .unwrap();
+    let sale: B256 = "0xa103fc1ffdf2738599c551e99c027a0037b39955e87800803cb494e5042cfe6f".parse().unwrap();
+    let cancel: B256 = "0x857881d937c15a8ef883daea1c5bc60e2b396ce7285aaad21765d8ea5466adab".parse().unwrap();
+    queue_store::intent_at(&c, &key, (5473, sale, 137460756), (Some("d1".into()), Some("{}".into()), Some("{}".into())));
+    queue_store::cancels_add(&c, 5473, sale, cancel).await.unwrap();
     c.journal.db().wallet().flushed().await;
     let c2 = ctx(&d).await;
     let row = queue_store::cancels_load(&c2).await.unwrap().unwrap();
-    assert_eq!(
-        (row.nonce, row.hash, row.first_block),
-        (5473, sale, Some(137460756))
-    );
+    assert_eq!((row.nonce, row.hash, row.first_block), (5473, sale, Some(137460756)));
     assert_eq!(row.deal.as_deref(), Some("d1"));
     assert_eq!(row.cancels, vec![cancel]);
 }

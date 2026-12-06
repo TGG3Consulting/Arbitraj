@@ -41,7 +41,9 @@ use super::super::quote::graph_route::{self, GraphForm};
 use super::super::wallet::nonce::Nonces;
 pub use super::order::{check_price, order, worst_positive};
 pub(super) use super::swap_send::send_swap;
-pub use super::swap_send::{no_new_approvals, rebuilt_notice, send_approvals, with_approve_gas};
+pub use super::swap_send::{
+    no_new_approvals, rebuilt_notice, send_approvals, with_approve_gas,
+};
 use super::txs::Env;
 use super::{bundle_trade, executor, result, trade_direct, trade_smart, verify_gate};
 
@@ -116,16 +118,8 @@ fn by_whom(ctx: &Ctx, reg: &Registry, route: &DexRoute, native: bool) -> &'stati
         RouteMode::PancakeX(_) => super::super::pancakex::market::LABEL,
         RouteMode::Raindex(_) | RouteMode::RaindexSettlement(_) => super::super::raindex::LABEL,
         RouteMode::Relay(_) | RouteMode::RelayIndicative => "Ryze",
-        RouteMode::Orderbook(_) | RouteMode::OrderbookIndicative
-            if route.exec_note.as_deref() == Some(super::super::epsilon::DIRECT) =>
-        {
-            super::super::epsilon::DIRECT
-        }
-        RouteMode::Orderbook(_) | RouteMode::OrderbookIndicative
-            if route.exec_note.as_deref() == Some(super::super::epsilon::LABEL) =>
-        {
-            super::super::epsilon::LABEL
-        }
+        RouteMode::Orderbook(_) | RouteMode::OrderbookIndicative if route.exec_note.as_deref()==Some(super::super::epsilon::DIRECT) => super::super::epsilon::DIRECT,
+        RouteMode::Orderbook(_) | RouteMode::OrderbookIndicative if route.exec_note.as_deref()==Some(super::super::epsilon::LABEL) => super::super::epsilon::LABEL,
         RouteMode::Orderbook(_) | RouteMode::OrderbookIndicative => "Hanji",
         RouteMode::Smart => result::BY_SMART,
         RouteMode::Graph => match graph_route::graph_form(ctx, route) {
@@ -210,17 +204,12 @@ async fn run(
             }
             // Решение 122 (часть X): задан exec.executor_address — одной транзакцией через свой исполнитель.
             GraphForm::Bundle => {
-                let cash_target = super::super::quote::vista_pricing::native_cash_target(&route);
+                let cash_target=super::super::quote::vista_pricing::native_cash_target(&route);
                 let is_native = super::native::is_native(ctx, &req.asset) || cash_target.is_some();
                 if let Some(x) = executor::takes(ctx, &q.reg, &route, is_native)? {
                     return executor::trade::trade(q, env, nonces, req, &route, verified, x).await;
                 }
-                if cash_target.is_some() {
-                    return Err(ctx.err(
-                        ErrorCode::NoRoute,
-                        "Поручению оплаты ETH нужен выбранный исполнитель",
-                    ));
-                }
+                if cash_target.is_some() {return Err(ctx.err(ErrorCode::NoRoute,"Поручению оплаты ETH нужен выбранный исполнитель"));}
                 return bundle_trade::trade(q, env, nonces, req, &route, verified).await;
             }
         }
@@ -235,19 +224,9 @@ async fn run(
             return Err(ctx.err(ErrorCode::NoRoute, "Прямой маршрут должен быть одной долей"));
         }
     };
-    if route.mode == RouteMode::Direct
-        && let [h] = leg.hops.as_slice()
-        && q.reg
-            .entry(&h.pool)
-            .is_some_and(|e| super::super::quote::ekubo_v2_pricing::enabled(&e))
-    {
-        let native = super::native::is_native(ctx, &req.asset)
-            || super::native::cash(ctx, &ctx.text("venue.quote_asset")?, q.tokens.usdt(ctx)?);
-        return Box::pin(super::ekubo_v2_direct::NATIVE.scope(
-            native,
-            trade_direct::trade(q, env, nonces, req, &route, &leg, graph_mins),
-        ))
-        .await;
+    if route.mode==RouteMode::Direct && let [h]=leg.hops.as_slice() && q.reg.entry(&h.pool).is_some_and(|e|super::super::quote::ekubo_v2_pricing::enabled(&e)) {
+        let native=super::native::is_native(ctx,&req.asset) || super::native::cash(ctx,&ctx.text("venue.quote_asset")?,q.tokens.usdt(ctx)?);
+        return Box::pin(super::ekubo_v2_direct::NATIVE.scope(native,trade_direct::trade(q,env,nonces,req,&route,&leg,graph_mins))).await;
     }
     if route.mode == RouteMode::Direct
         && let [h] = leg.hops.as_slice()

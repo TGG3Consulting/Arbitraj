@@ -89,8 +89,7 @@ impl Market<'_> {
             initial,
             U256::from(10_000u32 + u32::from(self.slippage_bps)),
             U256::from(10_000),
-        )?
-        .min(self.buy_cap);
+        )?.min(self.buy_cap);
         if cap.is_zero() {
             return None;
         }

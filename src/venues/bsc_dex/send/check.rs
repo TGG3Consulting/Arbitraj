@@ -103,13 +103,7 @@ async fn tip_part(ctx: &Ctx, id: &str) -> String {
     let Ok(addr) = ctx.settings.address_in("channel.tip_address", &scope) else {
         return format!("; адрес чаевых не задан, чаевые: {state}");
     };
-    let eoa = match super::super::node::rpc::call::<alloy_primitives::Bytes>(
-        ctx,
-        "eth_getCode",
-        serde_json::json!([addr, "latest"]),
-    )
-    .await
-    {
+    let eoa = match super::super::node::rpc::call::<alloy_primitives::Bytes>(ctx, "eth_getCode", serde_json::json!([addr, "latest"])).await {
         Ok(code) if code.is_empty() => "да",
         Ok(_) => "нет",
         Err(_) => "не прочитано",

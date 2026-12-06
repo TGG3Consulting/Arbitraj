@@ -89,7 +89,7 @@ fn signed_native_order_and_recovered_wallet_amounts_match_every_recorded_positiv
                     }
                 }
             }
-            assert!(count >= if bin { 6 } else { 28 });
+            assert!(count >= if bin {6} else {28});
         }
     }
 }

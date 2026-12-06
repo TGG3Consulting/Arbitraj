@@ -203,13 +203,8 @@ pub struct AntfarmMarket {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AntfarmFunds {
-    Wallet {
-        atf: U256,
-    },
-    Vault {
-        output_balance: U256,
-        fee_per_1e18: U256,
-    },
+    Wallet { atf: U256 },
+    Vault { output_balance: U256, fee_per_1e18: U256 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,7 +212,7 @@ pub struct AntfarmLimits {
     pub payer: Address,
     pub module: Address,
     pub stock: Option<AntfarmFunds>,
-    pub loans: [Option<AntfarmFunds>; 2],
+    pub loans: [Option<AntfarmFunds>;2],
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AntfarmBook {
@@ -232,17 +227,17 @@ pub struct AntfarmBook {
 }
 
 /// DAGrow SSP. Резервы хранятся в 18-разрядных единицах контракта, балансы — в исходных ERC20.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug,Clone,PartialEq,Serialize,Deserialize)]
 pub struct DagrowState {
-    pub pool: Address,
-    pub stable: Address,
-    pub dagr: Address,
-    pub payer: Address,
-    pub reserves: [U256; 2],
-    pub balances: [U256; 2],
-    pub stable_scale: U256,
+    pub pool:Address,
+    pub stable:Address,
+    pub dagr:Address,
+    pub payer:Address,
+    pub reserves:[U256;2],
+    pub balances:[U256;2],
+    pub stable_scale:U256,
     /// Bps по результату verifySwap указанного payer отдельно для покупки и продажи.
-    pub fees: [Option<u16>; 2],
+    pub fees:[Option<u16>;2],
 }
 
 /// TempleStableAMMRouter. Порядок резервов — TEMPLE, зарегистрированный стейбл.
@@ -325,9 +320,9 @@ pub struct AmmalgamState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MotoswapState {
     /// Per side: active creator and optional quote rank, read at the reserve block.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sides: Option<[(bool, Option<U256>); 2]>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub sides: Option<[(bool,Option<U256>);2]>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
     pub path_module: Option<Address>,
     pub fee_router_frozen: bool,
     pub reserves: [U256; 2],
@@ -342,16 +337,16 @@ pub struct MotoswapState {
 /// Физические и виртуальные остатки Mooniswap в порядке getTokens. Метка блока общая для состояния и тарифов.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MooniswapState {
-    pub physical: [Address; 2],
-    pub tokens: [Address; 2],
-    pub balances: [U256; 2],
-    pub addition: [(U256, u64); 2],
-    pub removal: [(U256, u64); 2],
-    pub timestamp: u64,
-    pub decay: u64,
-    pub fee: U256,
-    pub slippage_fee: U256,
-    pub successor: bool,
+    pub physical: [Address;2],
+    pub tokens: [Address;2],
+    pub balances: [U256;2],
+    pub addition: [(U256,u64);2],
+    pub removal: [(U256,u64);2],
+    pub timestamp:u64,
+    pub decay:u64,
+    pub fee:U256,
+    pub slippage_fee:U256,
+    pub successor:bool,
 }
 
 /// Оба резерва и обе фиксированные платы EtherVista на одном состоянии сети.
@@ -446,10 +441,7 @@ pub struct DeltaFee {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum PoolState {
     /// V2: `getReserves()` / событие `Sync(uint112 reserve0, uint112 reserve1)` (bsc_dex.md, раздел 3).
-    V2 {
-        reserve0: U256,
-        reserve1: U256,
-    },
+    V2 { reserve0: U256, reserve1: U256 },
     /// V3: `slot0().sqrtPriceX96`, `slot0().tick`, `liquidity()`; событие `Swap` даёт их после обмена
     /// (bsc_dex.md, раздел 3).
     V3 {
@@ -586,12 +578,7 @@ pub enum PoolState {
         fee: Box<DeltaFee>,
     },
     /// Резервы Oasis исключают кэш протокольных сборов. Доля задана в bps от комиссии.
-    Oasis {
-        reserve0: U256,
-        reserve1: U256,
-        share: u32,
-        repeatable: bool,
-    },
+    Oasis { reserve0:U256,reserve1:U256,share:u32,repeatable:bool },
     /// Резервы пары и плата в ETH, уплачиваемая для каждого отдельного обмена.
     EtherVista(Box<EtherVistaState>),
     Mooniswap(Box<MooniswapState>),
@@ -655,7 +642,7 @@ pub struct OraclePmmData {
     #[serde(default)]
     pub pool_token0: Option<Address>,
     /// Счёт LP и кредитные хранилища, деньги которых доступны нескольким разным пулам.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
     pub shared_accounts: Vec<Address>,
 }
 

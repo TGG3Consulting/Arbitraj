@@ -12,11 +12,7 @@ async fn archive_old_route_uses_the_original_row_and_rejects_a_changed_attempt()
     // Форму прежнего журнала собираем для исходного ордера из архива unsigned quotes.
     for (key, mode, note) in [
         ("pcs", RouteMode::Relay(m.ticket.offer.hash), market::LABEL),
-        (
-            "generic",
-            RouteMode::Orderbook(m.ticket.offer.hash),
-            "Hanji",
-        ),
+        ("generic", RouteMode::Orderbook(m.ticket.offer.hash), "Hanji"),
     ] {
         let mut order = serde_json::to_value(&r).unwrap();
         order["route"]["mode"] = json!(mode);
@@ -28,14 +24,8 @@ async fn archive_old_route_uses_the_original_row_and_rejects_a_changed_attempt()
             rusqlite::params![key, bytes],
         )).await.unwrap();
         let previous = intent::load(db, key).await.unwrap().unwrap();
-        let intent::Request::Order(req) = &previous.operation else {
-            panic!("ожидается ордер")
-        };
-        let expected = if key == "pcs" {
-            RouteMode::PancakeX(Some(m.ticket.offer.hash))
-        } else {
-            mode
-        };
+        let intent::Request::Order(req) = &previous.operation else { panic!("ожидается ордер") };
+        let expected = if key == "pcs" { RouteMode::PancakeX(Some(m.ticket.offer.hash)) } else { mode };
         let mut loaded = req.route.clone().unwrap();
         assert_eq!(loaded.mode, expected);
         loaded.exec_note = Some(if key == "pcs" { "Ryze" } else { market::LABEL }.into());
@@ -44,59 +34,24 @@ async fn archive_old_route_uses_the_original_row_and_rejects_a_changed_attempt()
         let mut changed = body;
         changed["extra"] = json!({"opaque":17});
         let replacement = changed.to_string();
-        db.ledger()
-            .write(move |c| {
-                c.execute(
-                    "UPDATE core_state SET body=?1 WHERE id=?2",
-                    rusqlite::params![replacement, key],
-                )
-            })
-            .await
-            .unwrap();
-        assert!(
-            intent::archive_attempt(db, key, &previous, "test")
-                .await
-                .is_err()
-        );
+        db.ledger().write(move |c| c.execute("UPDATE core_state SET body=?1 WHERE id=?2", rusqlite::params![replacement,key])).await.unwrap();
+        assert!(intent::archive_attempt(db, key, &previous, "test").await.is_err());
         let fresh = intent::load(db, key).await.unwrap().unwrap();
         let mut altered = fresh.clone();
         altered.lookup.nonce = Some(99);
-        assert!(
-            intent::archive_attempt(db, key, &altered, "test")
-                .await
-                .is_err()
-        );
+        assert!(intent::archive_attempt(db, key, &altered, "test").await.is_err());
 
-        let outcome = || {
-            intent::Outcome::Order(Box::new(super::super::result::empty(
-                r.clone(),
-                m.ticket.offer.hash,
-            )))
-        };
-        assert!(
-            intent::confirm(db, key, &previous, outcome())
-                .await
-                .is_err()
-        );
+        let outcome = || intent::Outcome::Order(Box::new(super::super::result::empty(r.clone(), m.ticket.offer.hash)));
+        assert!(intent::confirm(db, key, &previous, outcome()).await.is_err());
         assert!(intent::confirm(db, key, &altered, outcome()).await.is_err());
         intent::confirm(db, key, &fresh, outcome()).await.unwrap();
         let confirmed = intent::load(db, key).await.unwrap().unwrap();
-        intent::archive_attempt(db, key, &confirmed, "test")
-            .await
-            .unwrap();
+        intent::archive_attempt(db, key, &confirmed, "test").await.unwrap();
         assert!(intent::load(db, key).await.unwrap().is_none());
         let closed = format!("{key}/closed/{}", m.ticket.offer.hash);
-        let archived = db
-            .ledger()
-            .read(move |c| {
-                c.query_row(
-                    "SELECT body FROM core_state WHERE kind='settlement_action' AND id=?1",
-                    [closed],
-                    |row| row.get::<_, String>(0),
-                )
-            })
-            .await
-            .unwrap();
+        let archived = db.ledger().read(move |c| c.query_row(
+            "SELECT body FROM core_state WHERE kind='settlement_action' AND id=?1", [closed], |row| row.get::<_, String>(0),
+        )).await.unwrap();
         let actual: Value = serde_json::from_str(&archived).unwrap();
         assert_eq!(actual["attempt"]["extra"], changed["extra"]);
         assert_eq!(actual["attempt"]["operation"], changed["operation"]);

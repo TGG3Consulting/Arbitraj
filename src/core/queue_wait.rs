@@ -159,8 +159,7 @@ pub async fn sale(core: &Core, mut deal: Deal, e: &OpError, why: &str) {
             deal.queue_not_halted = false;
             deal.note(format!("{off} — режим застрявшей монеты"));
             let reason = super::stuck_reason::StuckReason::Unsent(off);
-            return super::risk_count::auto(Box::pin(super::stuck::handle(core, deal, reason)))
-                .await;
+            return super::risk_count::auto(Box::pin(super::stuck::handle(core, deal, reason))).await;
         }
         return give_up(core, deal, e, why, off).await;
     }

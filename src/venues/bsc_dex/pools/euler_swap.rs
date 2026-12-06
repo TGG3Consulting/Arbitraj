@@ -184,22 +184,18 @@ pub(super) async fn verify(ctx: &Ctx, c: &Candidate) -> Verdict {
     let mut found = super::verify_woo::found(c, PoolRef::Contract(pool));
     let result = async {
         let at = super::nami::block(ctx, "latest").await?;
-        let pair = (found.token0, found.token1);
-        let backing = market(ctx, c.family, pool, pair, &at).await?;
+        let pair=(found.token0,found.token1);
+        let backing=market(ctx,c.family,pool,pair,&at).await?;
         // Ключ хука V4 необязателен (пул берётся и без него), но отказ не молчит: причина — в журнал.
         found.key = match super::euler_hook::canonical(ctx, c.family, pool, pair, &at).await {
             Ok(k) => Some(k),
             Err(e) => {
-                let msg = format!(
-                    "{} {pool:#x}: ключ хука V4 не взят — {}",
-                    c.family.id, e.message
-                );
-                ctx.log(crate::storage::journal::Level::Warn, "dex.pool", msg, None)
-                    .await;
+                let msg = format!("{} {pool:#x}: ключ хука V4 не взят — {}", c.family.id, e.message);
+                ctx.log(crate::storage::journal::Level::Warn, "dex.pool", msg, None).await;
                 None
             }
         };
-        Ok::<_, crate::gateway::errors::GatewayError>(backing)
+        Ok::<_,crate::gateway::errors::GatewayError>(backing)
     }
     .await;
     match result {

@@ -180,12 +180,7 @@ async fn deals_never_go_public_empty_cancel_does() {
     assert_eq!(cancel.len(), 5);
     for id in ["club48", "jetbuilder", "nodereal", "blockrazor"] {
         c.settings
-            .set(
-                "channel.enabled",
-                Scope::Channel(id.into()),
-                Some(json!(false)),
-                "тест",
-            )
+            .set("channel.enabled", Scope::Channel(id.into()), Some(json!(false)), "тест")
             .await
             .unwrap();
     }

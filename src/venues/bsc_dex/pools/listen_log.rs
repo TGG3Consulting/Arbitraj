@@ -92,13 +92,9 @@ pub async fn on_log(
 /// контракта лога. Ошибок нет.
 fn pool_of(p: &Pools, log: &Log) -> PoolRef {
     let single = super::carbon_events::singleton(log).or_else(|| {
-        log.topics().get(1).map(|id| PoolRef::Singleton {
-            manager: log.address(),
-            id: *id,
-        })
+        log.topics().get(1).map(|id| PoolRef::Singleton { manager: log.address(), id: *id })
     });
-    single
-        .filter(|r| p.reg.contains(r))
+    single.filter(|r| p.reg.contains(r))
         .or_else(|| super::ekubo_route::singleton(log).filter(|r| p.reg.contains(r)))
         .unwrap_or_else(|| PoolRef::Contract(log.address()))
 }

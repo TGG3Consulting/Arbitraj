@@ -1,4 +1,4 @@
-use super::{Gross, ProfitBudget, final_budget};
+use super::{final_budget, Gross, ProfitBudget};
 use crate::core::types::Side;
 use rust_decimal::Decimal;
 use std::time::Instant;
@@ -16,85 +16,38 @@ fn budget(gross: Gross) -> ProfitBudget {
 
 #[test]
 fn final_sell_quote_updates_the_expected_profit_in_both_directions() {
-    let original = budget(Gross::Sell {
-        proceeds: Decimal::from(100),
-    });
+    let original = budget(Gross::Sell { proceeds: Decimal::from(100) });
     let update = |expected| -> Option<ProfitBudget> {
-        final_budget(
-            original,
-            Side::Sell,
-            Decimal::ONE,
-            || panic!("sell input is not USDT"),
-            Decimal::from(expected),
-            |_, _| None,
-        )?
-        .ready_budget()
+        final_budget(original, Side::Sell, Decimal::ONE, || panic!("sell input is not USDT"), Decimal::from(expected), |_, _| None)?.ready_budget()
     };
     assert_eq!(update(98).unwrap().profit_usdt, Decimal::from(3));
-    assert_eq!(
-        update(98).unwrap().rate_capacity_usdt,
-        original.rate_capacity_usdt
-    );
+    assert_eq!(update(98).unwrap().rate_capacity_usdt, original.rate_capacity_usdt);
     assert_eq!(update(101).unwrap().profit_usdt, Decimal::from(6));
     assert!(update(96).is_none());
 }
 
 #[test]
 fn beldex_quantity_does_not_raise_the_original_router_minimum() {
-    let original = budget(Gross::Buy {
-        cost: Decimal::from(100),
-        min_pct: Decimal::ZERO,
-    });
+    let original = budget(Gross::Buy { cost: Decimal::from(100), min_pct: Decimal::ZERO });
     let qty = Decimal::new(8732, 1);
     let paid = || Some(Decimal::from(102));
     let parent_block_output = Decimal::new(873066893614, 9);
     let mined_output = Decimal::new(873290434185, 9);
-    assert!(
-        final_budget(
-            original,
-            Side::Buy,
-            qty,
-            paid,
-            parent_block_output,
-            |_, _| None
-        )
-        .is_none()
-    );
-    assert_eq!(
-        final_budget(original, Side::Buy, qty, paid, mined_output, |_, _| panic!(
-            "full quantity is already priced"
-        ))
-        .unwrap()
-        .ready_budget()
-        .unwrap()
-        .profit_usdt,
-        Decimal::from(3)
-    );
+    assert!(final_budget(original, Side::Buy, qty, paid, parent_block_output, |_, _| None).is_none());
+    assert_eq!(final_budget(original, Side::Buy, qty, paid, mined_output, |_, _| panic!("full quantity is already priced")).unwrap().ready_budget().unwrap().profit_usdt, Decimal::from(3));
 }
 
 #[test]
 fn reduced_buy_uses_the_ready_net_and_never_waits_for_pricing() {
     let check = |economics, deadline| {
-        let original = budget(Gross::Buy {
-            cost: Decimal::from(100),
-            min_pct: Decimal::ZERO,
-        });
+        let original = budget(Gross::Buy { cost: Decimal::from(100), min_pct: Decimal::ZERO });
         let (sender, receiver) = tokio::sync::oneshot::channel();
-        if let Some(net) = economics {
-            sender.send(Some((Decimal::from(net), deadline))).unwrap();
-        }
-        let admission = final_budget(
-            original,
-            Side::Buy,
-            Decimal::TEN,
-            || Some(Decimal::from(100)),
-            Decimal::from(9),
-            |qty, paid| {
+        if let Some(net) = economics { sender.send(Some((Decimal::from(net), deadline))).unwrap(); }
+        let admission = final_budget(original, Side::Buy, Decimal::TEN, || Some(Decimal::from(100)),
+            Decimal::from(9), |qty, paid| {
                 assert_eq!((qty, paid), (Decimal::from(9), Decimal::from(100)));
                 Some(receiver)
-            },
-        )
-        .unwrap();
+            }).unwrap();
         admission.ready_budget().map(|budget| budget.profit_usdt)
     };
     let fresh = Instant::now() + std::time::Duration::from_secs(10);

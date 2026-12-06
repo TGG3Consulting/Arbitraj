@@ -9,43 +9,25 @@ use serde_json::Value;
 
 fn payments() -> Value {
     serde_json::from_reader(GzDecoder::new(
-        &include_bytes!(
-            "../../../../tests/data/first_run_dex_2026-11-26/ambient_ethereum_payments.json.gz"
-        )[..],
-    ))
-    .unwrap()
+        &include_bytes!("../../../../tests/data/first_run_dex_2026-11-26/ambient_ethereum_payments.json.gz")[..],
+    )).unwrap()
 }
 
 #[test]
 fn hot_and_flag_cross_resolve_to_the_recorded_implementations() {
     let archive: Value = serde_json::from_str(include_str!(
         "../../../../tests/data/first_run_dex_2026-11-26/ambient_ethereum_proxy_slots.json"
-    ))
-    .unwrap();
+    )).unwrap();
     let evidence = payments();
     for (i, path) in [SWAP_CALLPATH, FLAG_CROSS_CALLPATH].into_iter().enumerate() {
         let params = &archive["queries"][i]["params"];
         assert_eq!(params[1], evidence["head"]);
         assert_eq!(params[0]["to"], evidence["roles"]["dex"]["address"]);
         let raw: Bytes = params[0]["data"].as_str().unwrap().parse().unwrap();
-        assert_eq!(
-            ICroc::readSlotCall {
-                slot: proxy_slot(path)
-            }
-            .abi_encode(),
-            raw.to_vec()
-        );
-        let reply: Bytes = archive["replies"][i]["result"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap();
+        assert_eq!(ICroc::readSlotCall { slot: proxy_slot(path) }.abi_encode(), raw.to_vec());
+        let reply: Bytes = archive["replies"][i]["result"].as_str().unwrap().parse().unwrap();
         let found = ICroc::readSlotCall::abi_decode_returns(&reply).unwrap();
-        let role: Address = evidence["roles"][path.to_string()]["address"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap();
+        let role: Address = evidence["roles"][path.to_string()]["address"].as_str().unwrap().parse().unwrap();
         assert_eq!(found, U256::from_be_slice(role.as_slice()));
     }
 }
@@ -53,11 +35,7 @@ fn hot_and_flag_cross_resolve_to_the_recorded_implementations() {
 #[test]
 fn impact_price_limits_match_the_original_paid_command_in_both_directions() {
     let evidence = payments();
-    let impact: Address = evidence["roles"]["impact"]["address"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap();
+    let impact: Address = evidence["roles"]["impact"]["address"].as_str().unwrap().parse().unwrap();
     let mut directions = [false; 2];
     for leg in evidence["payments"].as_array().unwrap() {
         let input: Address = leg["source"].as_str().unwrap().parse().unwrap();

@@ -39,14 +39,11 @@ fn pays(ctx: &Ctx, id: &str) -> Option<Address> {
     let on = st.flag_in("channel.enabled", &s).unwrap_or(false);
     let matrix = st.has_exact("channel.tip_matrix", &s);
     let tips = if matrix {
-        st.flag_in("channel.tip_matrix_enabled", &s)
-            .unwrap_or(false)
+        st.flag_in("channel.tip_matrix_enabled", &s).unwrap_or(false)
     } else {
         st.flag_in("channel.tip_enabled", &s).unwrap_or(false)
     };
-    (on && tips)
-        .then(|| st.address_in("channel.tip_address", &s).ok())
-        .flatten()
+    (on && tips).then(|| st.address_in("channel.tip_address", &s).ok()).flatten()
 }
 
 /// Билдер канала — хост первой ссылки его официальной документации. ЭВРИСТИКА (аудит 3B B6): явного поля билдера в
@@ -93,9 +90,7 @@ fn compute(ctx: &Ctx, id: &str) -> TipState {
     // хосту официальной документации канала (Channel.docs).
     let me = channels::of(ctx).find(|c| c.id == id).map(provider);
     let dup: Vec<&str> = channels::of(ctx)
-        .filter(|c| {
-            c.tips && c.id != id && Some(provider(c)) != me && pays(ctx, c.id) == Some(addr)
-        })
+        .filter(|c| c.tips && c.id != id && Some(provider(c)) != me && pays(ctx, c.id) == Some(addr))
         .map(|c| c.id)
         .collect();
     if dup.is_empty() {
@@ -117,26 +112,15 @@ pub fn observe(ctx: &Ctx, stats: &Stats, id: &str) {
         TipState::Off => "выкл".to_string(),
         TipState::Blocked(why) => format!("заблокировано: {why}"),
     };
-    let before = stats
-        .get(id, crate::core::types::ChannelState::Ready)
-        .tip_state;
+    let before = stats.get(id, crate::core::types::ChannelState::Ready).tip_state;
     if before.as_deref() == Some(text.as_str()) {
         return;
     }
     stats.update(id, |s| s.tip_state = Some(text.clone()));
-    let code = match (
-        &now,
-        before
-            .as_deref()
-            .is_some_and(|b| b.starts_with("заблокировано")),
-    ) {
+    let code = match (&now, before.as_deref().is_some_and(|b| b.starts_with("заблокировано"))) {
         (TipState::Blocked(_), _) => "send.tip_blocked",
         (_, true) => "send.tip_unblocked",
         _ => return,
     };
-    stats.emit(MarketEvent::Notice {
-        venue: ctx.venue(),
-        code: code.into(),
-        text: format!("Канал {id}: чаевые — {text}"),
-    });
+    stats.emit(MarketEvent::Notice { venue: ctx.venue(), code: code.into(), text: format!("Канал {id}: чаевые — {text}") });
 }

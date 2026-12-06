@@ -57,29 +57,13 @@ pub async fn trade(
             .await
             .map(Some),
         Verdict::Cancelled(h, r) => {
-            if let Some(call) = c.module_order() {
-                if c.chain
-                    .as_ref()
-                    .is_some_and(|v| v.hash != hash || v.nonce != n)
-                {
-                    return Err(ctx.err(
-                        ErrorCode::OutcomeUnknown,
-                        "Подписанное поручение модуля расходится с сохранённым nonce",
-                    ));
-                }
-                call.cancelled(ctx, hash, h, n, &r).await?;
+            if let Some(call)=c.module_order() {
+                if c.chain.as_ref().is_some_and(|v|v.hash!=hash || v.nonce!=n){return Err(ctx.err(ErrorCode::OutcomeUnknown,"Подписанное поручение модуля расходится с сохранённым nonce"));}
+                call.cancelled(ctx,hash,h,n,&r).await?;
             }
-            if let Some(proof) = c.registered_v3.as_deref().filter(|p| p.market.maverick) {
-                if c.chain
-                    .as_ref()
-                    .is_some_and(|v| v.hash != hash || v.nonce != n)
-                {
-                    return Err(ctx.err(
-                        ErrorCode::OutcomeUnknown,
-                        "Maverick V2: исходные nonce и хеш изменились",
-                    ));
-                }
-                super::exec::maverick_two_wire::cancelled(ctx, proof, hash, h, n, &r).await?;
+            if let Some(proof)=c.registered_v3.as_deref().filter(|p|p.market.maverick) {
+                if c.chain.as_ref().is_some_and(|v|v.hash!=hash || v.nonce!=n){return Err(ctx.err(ErrorCode::OutcomeUnknown,"Maverick V2: исходные nonce и хеш изменились"));}
+                super::exec::maverick_two_wire::cancelled(ctx,proof,hash,h,n,&r).await?;
             }
             let queue = super::resolve::release_if_ours(p, hash, Some(n), false).await;
             // Решение 497 (Q1): nonce занят не отменой ЭТОЙ транзакции (прежней операцией или её отменой) — газ той
@@ -89,32 +73,17 @@ pub async fn trade(
             super::resolve::tip_gas(p, c, out).await.map(Some)
         }
         Verdict::Odd(why) => {
-            if c.module_order().is_some()
-                || c.registered_v3
-                    .as_deref()
-                    .is_some_and(|p| p.market.maverick)
-            {
-                return Err(ctx.err(
-                    ErrorCode::OutcomeUnknown,
-                    format!("Конфликт исхода подписанного обмена {hash}: {why}"),
-                ));
+            if c.module_order().is_some() || c.registered_v3.as_deref().is_some_and(|p|p.market.maverick) {
+                return Err(ctx.err(ErrorCode::OutcomeUnknown,format!("Конфликт исхода подписанного обмена {hash}: {why}")));
             }
             // Решение 497 (W2): nonce занят транзакцией не из наших хешей — найти её в блоке (wallet/nonce_find.rs);
             // пустая отмена кошелька (перевод себе без данных) — «не исполнено», как наша отмена.
-            let wallet = match c.wallet {
-                Some(w) => w,
-                None => signer::address(ctx)?,
-            };
+            let wallet = match c.wallet { Some(w) => w, None => signer::address(ctx)? };
             let head = p.heads.fresh(ctx)?.number;
-            let row = super::wallet::queue_store::cancels_load(ctx)
-                .await
-                .ok()
-                .flatten();
+            let row = super::wallet::queue_store::cancels_load(ctx).await.ok().flatten();
             let first = row.filter(|r| r.nonce == n).and_then(|r| r.first_block);
-            if let Some((_, tx)) =
-                super::wallet::nonce_find::find(ctx, wallet, n, (head, first)).await?
-                && super::wallet::nonce_find::kind(&tx)
-                    == super::wallet::nonce_find::Kind::EmptyCancel
+            if let Some((_, tx)) = super::wallet::nonce_find::find(ctx, wallet, n, (head, first)).await?
+                && super::wallet::nonce_find::kind(&tx) == super::wallet::nonce_find::Kind::EmptyCancel
                 && let Some(r) = receipt::read(ctx, tx.hash).await?
             {
                 let queue = super::resolve::release_if_ours(p, hash, Some(n), false).await;
@@ -155,10 +124,7 @@ pub(super) async fn verdict(
     };
     // Решение 497 (Q1): к отменам из «чем найти» — все наши хеши этого nonce из строки попыток (прежние операции и их
     // отмены, замещения), кроме самой транзакции: квитанция любого = «не исполнена, nonce занят нашей транзакцией».
-    let row = super::wallet::queue_store::cancels_load(ctx)
-        .await
-        .ok()
-        .flatten();
+    let row = super::wallet::queue_store::cancels_load(ctx).await.ok().flatten();
     // Решение 497 (R1, шаг 11): замещения этого nonce — не «отмены»: вошедшее замещение — исполненный своп. Замещение —
     // тот же своп той же исходной (меняются только amountOutMin и цена газа, exec/replace.rs): контекст разбора — «чем
     // найти» исходной (subs_ctx = контекст строки, чья исходная = этот хеш). Замещения чужой исходной — человек.
@@ -181,9 +147,7 @@ pub(super) async fn verdict(
         }
         return Ok((
             n,
-            Verdict::Odd(format!(
-                "nonce {n} занят замещением другой исходной транзакции — исход проверяет человек"
-            )),
+            Verdict::Odd(format!("nonce {n} занят замещением другой исходной транзакции — исход проверяет человек")),
         ));
     }
     let confirm = ctx.int("send.replaced_confirm_blocks")?;

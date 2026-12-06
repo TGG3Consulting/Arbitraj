@@ -24,14 +24,12 @@ static SENT: LazyLock<Mutex<HashMap<(String, u64), Sent>>> = LazyLock::new(Defau
 /// (сделка, nonce) из разметки вопроса (кнопка e:gc.<сделка>.<nonce>.y). Ошибок нет.
 fn key_of(kb: &Option<Value>) -> Option<(String, u64)> {
     let rows = kb.as_ref()?.get("inline_keyboard")?.as_array()?;
-    rows.iter()
-        .flat_map(|r| r.as_array().into_iter().flatten())
-        .find_map(|b| {
-            let d = b.get("callback_data")?.as_str()?.strip_prefix("e:gc.")?;
-            let mut it = d.rsplitn(3, '.');
-            let (_, n, deal) = (it.next()?, it.next()?, it.next()?);
-            Some((deal.to_string(), n.parse().ok()?))
-        })
+    rows.iter().flat_map(|r| r.as_array().into_iter().flatten()).find_map(|b| {
+        let d = b.get("callback_data")?.as_str()?.strip_prefix("e:gc.")?;
+        let mut it = d.rsplitn(3, '.');
+        let (_, n, deal) = (it.next()?, it.next()?, it.next()?);
+        Some((deal.to_string(), n.parse().ok()?))
+    })
 }
 
 /// Запомнить отправленное сообщение вопроса. Принимает: код события, разметку, роль, чат, id. Ошибок нет.
@@ -40,11 +38,7 @@ pub fn remember(code: &str, kb: &Option<Value>, role: Role, chat: &str, id: i64)
         return;
     }
     if let Some(k) = key_of(kb) {
-        SENT.lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .entry(k)
-            .or_default()
-            .push((role, chat.to_string(), id));
+        SENT.lock().unwrap_or_else(|p| p.into_inner()).entry(k).or_default().push((role, chat.to_string(), id));
     }
 }
 
@@ -52,23 +46,14 @@ impl Notifier {
     /// Что делает: вопрос (сделка, nonce) закрыт — все его сообщения правятся на текст итога, кнопки снимаются.
     /// Принимает: сделку, nonce, текст итога. Ошибок нет: сбой правки — в журнал.
     pub async fn close_gas(&self, deal: &str, nonce: u64, text: &str) {
-        let list = SENT
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .remove(&(deal.to_string(), nonce))
-            .unwrap_or_default();
+        let list = SENT.lock().unwrap_or_else(|p| p.into_inner()).remove(&(deal.to_string(), nonce)).unwrap_or_default();
         for (role, chat, id) in list {
-            let Ok(ready) =
-                super::client::build_role(&self.http, &self.settings, &self.vault, role)
-            else {
+            let Ok(ready) = super::client::build_role(&self.http, &self.settings, &self.vault, role) else {
                 continue;
             };
             if let Err(e) = ready.tg.edit_text_markup(&chat, id, text, None).await {
-                let line = format!(
-                    "Вопрос «Продать?» сделки {deal} (nonce {nonce}): сообщение {id} не исправлено: {e}"
-                );
-                self.log(crate::storage::journal::Level::Warn, None, line)
-                    .await;
+                let line = format!("Вопрос «Продать?» сделки {deal} (nonce {nonce}): сообщение {id} не исправлено: {e}");
+                self.log(crate::storage::journal::Level::Warn, None, line).await;
             }
         }
     }

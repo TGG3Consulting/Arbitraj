@@ -101,10 +101,10 @@ fn nonce_5473_released_by_third_cancel() {
                 prior: vec![],
                 subs: vec![],
                 raw: None,
-                first_block: None,
-                deal: None,
-                req: None,
-                pend: None,
+            first_block: None,
+            deal: None,
+            req: None,
+            pend: None,
             }),
             5473,
             orig,
@@ -126,10 +126,10 @@ fn nonce_5473_released_by_third_cancel() {
         prior: vec![],
         subs: vec![],
         raw: None,
-        first_block: None,
-        deal: None,
-        req: None,
-        pend: None,
+            first_block: None,
+            deal: None,
+            req: None,
+            pend: None,
     });
     assert!(Cancels::of(stale, 5473, orig).is_empty());
     let other = Some(Cancels {
@@ -139,10 +139,10 @@ fn nonce_5473_released_by_third_cancel() {
         prior: vec![],
         subs: vec![],
         raw: None,
-        first_block: None,
-        deal: None,
-        req: None,
-        pend: None,
+            first_block: None,
+            deal: None,
+            req: None,
+            pend: None,
     });
     assert!(Cancels::of(other, 5473, orig).is_empty());
 }
@@ -190,8 +190,7 @@ fn prior_hashes_of_same_nonce_stay_ours() {
     for c in &list {
         row = Some(Cancels::with(row, 5497, old, *c, None));
     }
-    let line =
-        include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/our_txs_5497.jsonl");
+    let line = include_str!("../../../../tests/data/bsc_queue_incident_2026-12-04/our_txs_5497.jsonl");
     let v: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
     let next = B256::from_str(v["hash"].as_str().unwrap()).unwrap();
     let row = Cancels::restart(row, 5497, next);

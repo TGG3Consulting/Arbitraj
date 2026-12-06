@@ -3,10 +3,7 @@ use crate::storage::db::Db;
 use chrono::Utc;
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::HashMap,
-    sync::{LazyLock, RwLock},
-};
+use std::{collections::HashMap, sync::{LazyLock, RwLock}};
 
 const WINDOW_MS: i64 = 60_000;
 
@@ -46,21 +43,14 @@ static ROUTERS: LazyLock<RwLock<HashMap<String, Window>>> = LazyLock::new(Defaul
 /// Быстрый предварительный отказ до обращения в SQLite или к каноническому узлу. Окончательное разрешение даёт persist.
 pub(super) fn router_ready(origin: &str, max: u64) -> bool {
     let views = ROUTERS.read().unwrap_or_else(|e| e.into_inner());
-    let Some(window) = views.get(origin) else {
-        return true;
-    };
+    let Some(window) = views.get(origin) else { return true };
     let now = Utc::now().timestamp_millis();
-    let expired = window
-        .starts
-        .partition_point(|t| *t <= now.saturating_sub(WINDOW_MS));
+    let expired = window.starts.partition_point(|t| *t <= now.saturating_sub(WINDOW_MS));
     window.blocked_until <= now && ((window.starts.len() - expired) as u64) < max
 }
 
 pub(super) fn router_unpaused(origin: &str) -> bool {
-    ROUTERS
-        .read()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(origin)
+    ROUTERS.read().unwrap_or_else(|e| e.into_inner()).get(origin)
         .is_none_or(|w| w.blocked_until <= Utc::now().timestamp_millis())
 }
 
@@ -75,17 +65,12 @@ fn deadline(now: i64, seconds: Option<u64>) -> i64 {
 pub(super) fn block_router(origin: &str, seconds: Option<u64>) {
     let mut windows = ROUTERS.write().unwrap_or_else(|e| e.into_inner());
     let current = windows.entry(origin.to_owned()).or_default();
-    current.blocked_until = current
-        .blocked_until
-        .max(deadline(Utc::now().timestamp_millis(), seconds));
+    current.blocked_until = current.blocked_until.max(deadline(Utc::now().timestamp_millis(), seconds));
 }
 
 #[cfg(test)]
 pub(super) fn forget_router(origin: &str) {
-    ROUTERS
-        .write()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(origin);
+    ROUTERS.write().unwrap_or_else(|e| e.into_inner()).remove(origin);
 }
 
 fn remember(key: &Key, mut window: Window) {
@@ -97,12 +82,8 @@ fn remember(key: &Key, mut window: Window) {
         let mut views = ROUTERS.write().unwrap_or_else(|e| e.into_inner());
         if !views.contains_key(origin) {
             let now = Utc::now().timestamp_millis();
-            views.retain(|_, w| {
-                w.blocked_until > now
-                    || w.starts
-                        .last()
-                        .is_some_and(|t| *t > now.saturating_sub(WINDOW_MS))
-            });
+            views.retain(|_, w| w.blocked_until > now
+                || w.starts.last().is_some_and(|t| *t > now.saturating_sub(WINDOW_MS)));
         }
         let current = views.entry(origin.clone()).or_default();
         window.blocked_until = window.blocked_until.max(current.blocked_until);
@@ -165,9 +146,7 @@ fn persist(
     if let (Key::Router(origin), Action::Request(max)) = (key, &action)
         && !router_ready(origin, *max)
     {
-        return Ok(Err(
-            "Ryze Router: действует общее ограничение запросов".into()
-        ));
+        return Ok(Err("Ryze Router: действует общее ограничение запросов".into()));
     }
     let mut window = load(&tx, key)?;
     let now = Utc::now();
@@ -206,16 +185,9 @@ pub(super) async fn update(db: &Db, key: Key, action: Action) -> Result<(), Stri
 }
 
 pub(super) async fn available(db: &Db, key: Key, max: u64) -> Result<(), String> {
-    db.ledger()
-        .read(move |c| {
-            Ok(load(c, &key)?.apply(
-                &Action::Request(max),
-                Utc::now().timestamp_millis(),
-                key.service(),
-            ))
-        })
-        .await
-        .map_err(|e| e.to_string())?
+    db.ledger().read(move |c| {
+        Ok(load(c, &key)?.apply(&Action::Request(max), Utc::now().timestamp_millis(), key.service()))
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

@@ -32,12 +32,7 @@ impl QueueRef {
         state: Arc<Mutex<WalletQueueState>>,
         stall: super::queue_stall::StallSlot,
     ) -> Self {
-        Self {
-            lock,
-            next,
-            state,
-            stall,
-        }
+        Self { lock, next, state, stall }
     }
 
     /// Ревью t193 (М6): замок очереди — на время «снять и записать свободной» (новая транзакция не встанет между ними).
@@ -60,11 +55,7 @@ impl QueueRef {
     pub(super) fn replace_anchor(&self, anchor: B256, root: B256, nonce: u64) -> bool {
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
         match &mut *state {
-            WalletQueueState::Halted {
-                nonce: Some(n),
-                hash: Some(h),
-                ..
-            } if *n == nonce && *h == anchor => {
+            WalletQueueState::Halted { nonce: Some(n), hash: Some(h), .. } if *n == nonce && *h == anchor => {
                 *h = root;
                 true
             }

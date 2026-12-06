@@ -5,6 +5,7 @@
 //! Настройки: используются HTTP-лимиты и узел выбранной DEX-площадки.
 //! Сверка цены из интерфейса. Запрашивается официальный реестр, затем токены,
 //! масштабы лота, комиссия и уровни одной стороны книги на одном хеше Base.
+use crate::settings::evm_profiles::BASE_MAINNET;
 use super::{
     Level, Side, Units,
     model::{Preview, Request},
@@ -13,7 +14,6 @@ use crate::gateway::{
     errors::{ErrorCode, GatewayResult},
     market_http,
 };
-use crate::settings::evm_profiles::BASE_MAINNET;
 use crate::venues::bsc_dex::{ctx::Ctx, node::rpc};
 use alloy::{sol, sol_types::SolCall};
 use alloy_primitives::{Address, B256, Bytes, U64, U256, address};
@@ -73,16 +73,10 @@ pub(super) async fn registry(ctx: &Ctx) -> GatewayResult<Vec<Market>> {
     let limits = ctx.limits()?;
     let (status, body) = market_http::exchange("hanji", ctx.http.get(REGISTRY), limits)
         .await
-        .map_err(|e| {
-            ctx.err(
-                if e.held() {
-                    ErrorCode::RateLimited
-                } else {
-                    ErrorCode::Unreachable
-                },
-                e.description(&limits),
-            )
-        })?;
+        .map_err(|e| ctx.err(
+            if e.held() { ErrorCode::RateLimited } else { ErrorCode::Unreachable },
+            e.description(&limits),
+        ))?;
     if !status.is_success() {
         return Err(ctx.err(
             ErrorCode::BadResponse,

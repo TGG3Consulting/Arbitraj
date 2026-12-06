@@ -96,13 +96,7 @@ pub fn open(slot: &StallSlot, o: Origin<'_>, block: u64) -> Stall {
 
 /// Что делает: новая подписанная попытка — последняя поданная (номер = прошлый + 1). Принимает: память, хеш, вид, цену,
 /// голову. Возвращает: Stall для события; None — застревание не открыто. Ошибок нет.
-pub fn push(
-    slot: &StallSlot,
-    hash: B256,
-    kind: AttemptKind,
-    price_wei: U256,
-    block: u64,
-) -> Option<Stall> {
+pub fn push(slot: &StallSlot, hash: B256, kind: AttemptKind, price_wei: U256, block: u64) -> Option<Stall> {
     let mut m = slot.lock().unwrap_or_else(|p| p.into_inner());
     let mem = m.as_mut()?;
     let gwei = wei_to_gwei(price_wei).unwrap_or_default();
@@ -138,20 +132,14 @@ pub fn update_short(slot: &StallSlot, short: GasShort) {
 
 /// Нехватка изменилась с прошлого события — снять пометку. Возвращает: true — слать событие. Ошибок нет.
 pub fn take_changed(slot: &StallSlot) -> bool {
-    slot.lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .as_mut()
-        .is_some_and(|m| std::mem::take(&mut m.short_changed))
+    slot.lock().unwrap_or_else(|p| p.into_inner()).as_mut().is_some_and(|m| std::mem::take(&mut m.short_changed))
 }
 
 /// Что делает: решение 497 (M1) — вопрос «Продать?» задан (Some: вопрос и канал знака) или снят (None). Принимает:
 /// память, вопрос, голову. Возвращает: Stall для события. Ошибок нет.
 pub fn ask(
     slot: &StallSlot,
-    q: Option<(
-        crate::core::types::GasAsk,
-        tokio::sync::mpsc::UnboundedSender<bool>,
-    )>,
+    q: Option<(crate::core::types::GasAsk, tokio::sync::mpsc::UnboundedSender<bool>)>,
     block: u64,
 ) -> Option<Stall> {
     let mut g = slot.lock().unwrap_or_else(|p| p.into_inner());
@@ -182,10 +170,7 @@ pub fn answer(slot: &StallSlot, nonce: u64, yes: bool) -> bool {
 
 /// Подающий при нехватке газа (None — нехватки нет). Ошибок нет.
 pub fn feed(slot: &StallSlot) -> Option<Feed> {
-    slot.lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .as_ref()
-        .and_then(|m| m.feed.clone())
+    slot.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.feed.clone())
 }
 
 /// Что делает: монета газа пришла, отмена подана — нехватка снята, попытка записана. Принимает: память, хеш и цену
@@ -199,10 +184,7 @@ pub fn funded(slot: &StallSlot, hash: B256, price_wei: U256, block: u64) -> Opti
 
 /// Текущее застревание (для события Halted). Ошибок нет.
 pub fn current(slot: &StallSlot) -> Option<Stall> {
-    slot.lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .as_ref()
-        .map(|m| m.stall.clone())
+    slot.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map(|m| m.stall.clone())
 }
 
 /// Очередь свободна без известного итога — застревание забыто без события. Ошибок нет.

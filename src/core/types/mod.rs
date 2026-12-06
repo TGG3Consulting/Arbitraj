@@ -100,8 +100,8 @@ pub use pool_cond_stat::{PoolCondCounts, PoolCondStat};
 pub use pool_depth::{CrossCheck, PoolDepth, SideCheck, UnreadPool};
 pub use presell::{DexPresell, NoCredit, PresellOutcome, PresellShort};
 pub use send::{
-    ChainTx, ChannelState, SendChannelInfo, SendChannelStats, SendMethod, TxOutcome, WalletPersist,
-    WalletQueue, WalletQueueState,
+    ChainTx, ChannelState, SendChannelInfo, SendChannelStats, SendMethod, TxOutcome, WalletPersist, WalletQueue,
+    WalletQueueState,
 };
 pub use send_stall::{AttemptKind, GasAsk, GasShort, Resolved, ResolvedBy, Stall};
 pub use tip_share::{TipLoss, TipOutcome, TipShare};

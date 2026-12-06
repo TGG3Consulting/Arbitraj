@@ -419,15 +419,8 @@ async fn channel_variants_recover_signed_winner_from_durable_commitments() {
         direct_router: true,
         ..variant.clone()
     };
-    assert!(
-        tip_variants::append(&ctx, &m, &conflicting_proof)
-            .await
-            .is_err()
-    );
-    assert_eq!(
-        tip_variants::load(&ctx, hash).await.unwrap(),
-        Some(m.clone())
-    );
+    assert!(tip_variants::append(&ctx, &m, &conflicting_proof).await.is_err());
+    assert_eq!(tip_variants::load(&ctx, hash).await.unwrap(), Some(m.clone()));
     assert_eq!(
         tip_variants::proof(&ctx, &m).await.unwrap().request.deal_id,
         req.deal_id

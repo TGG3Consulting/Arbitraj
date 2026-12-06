@@ -87,9 +87,7 @@ pub(super) fn fill_size(
         (ratio.received(wanted, di, dout)?, wanted)
     };
     let mut fixed_receive = buy || version <= 5;
-    if let Some(cap) = capacity
-        && output > cap
-    {
+    if let Some(cap) = capacity && output > cap {
         if buy || version != 6 || ratio.paid(cap, di, dout)? != debit {
             return None;
         }

@@ -46,74 +46,32 @@ pub fn best(
     coin_dec: u8,
     usdt_dec: u8,
 ) -> GatewayResult<(Candidate, TokenTaxes)> {
-    best_with(
-        q,
-        asset,
-        side,
-        qty,
-        entries,
-        (coin_dec, usdt_dec),
-        BuyWire::Forward,
-    )
+    best_with(q,asset,side,qty,entries,(coin_dec,usdt_dec),BuyWire::Forward)
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum BuyWire {
-    Forward,
-    BancorTarget,
-    BalancerTarget,
-    Measured { spent: U256, received: U256 },
-}
-impl BuyWire {
-    fn swap(self, ctx: &Ctx, e: &Entry, amount: U256) -> GatewayResult<Swapped> {
-        if let Self::BalancerTarget = self
-            && let crate::core::types::PoolState::BalancerV1(s) = &e.pool.state
-        {
-            let f = s
-                .swap(e.usdt, e.coin, amount, false, U256::MAX)
-                .ok_or_else(|| {
-                    ctx.err(ErrorCode::NoRoute, "Balancer V1: точный выход недоступен")
-                })?;
-            return Ok(Swapped {
-                amount_in: f.spent,
-                amount_out: f.received,
-                complete: true,
-            });
+#[derive(Clone,Copy)]
+pub(super) enum BuyWire{Forward,BancorTarget,BalancerTarget,Measured{spent:U256,received:U256}}
+impl BuyWire{
+    fn swap(self,ctx:&Ctx,e:&Entry,amount:U256)->GatewayResult<Swapped>{
+        if let Self::BalancerTarget=self && let crate::core::types::PoolState::BalancerV1(s)=&e.pool.state {
+            let f=s.swap(e.usdt,e.coin,amount,false,U256::MAX).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Balancer V1: точный выход недоступен"))?;
+            return Ok(Swapped{amount_in:f.spent,amount_out:f.received,complete:true});
         }
-        if let Self::BancorTarget = self
-            && let crate::core::types::PoolState::BancorV3(s) = &e.pool.state
-        {
-            let f = s.swap(e.usdt, false, amount, false).ok_or_else(|| {
-                ctx.err(
-                    ErrorCode::NoRoute,
-                    "Bancor V3: заданный выход Vault недоступен",
-                )
-            })?;
-            return Ok(Swapped {
-                amount_in: f.spent,
-                amount_out: f.received,
-                complete: true,
-            });
+        if let Self::BancorTarget=self && let crate::core::types::PoolState::BancorV3(s)=&e.pool.state {
+            let f=s.swap(e.usdt,false,amount,false).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Bancor V3: заданный выход Vault недоступен"))?;
+            return Ok(Swapped{amount_in:f.spent,amount_out:f.received,complete:true});
         }
-        pool_quote::swap(ctx, e, e.usdt, false, amount)
+        pool_quote::swap(ctx,e,e.usdt,false,amount)
     }
 }
-pub(super) fn best_with(
-    q: &Quoting,
-    asset: &Asset,
-    side: Side,
-    qty: Decimal,
-    entries: Vec<Entry>,
-    decimals: (u8, u8),
-    buy: BuyWire,
-) -> GatewayResult<(Candidate, TokenTaxes)> {
+pub(super) fn best_with(q:&Quoting,asset:&Asset,side:Side,qty:Decimal,entries:Vec<Entry>,decimals:(u8,u8),buy:BuyWire)->GatewayResult<(Candidate,TokenTaxes)>{
     let ctx = &q.ctx;
     let taxes = taxes_at(q, asset, Some(qty))?;
     let mut best: Option<Candidate> = None;
     let mut reasons = Vec::new();
     for e in entries {
         let r = select::usable(q, &e, side, decimals.1).and_then(|u| {
-            calc_for(ctx, &e, &u, side, qty, decimals, buy).map_err(|err| err.message)
+            calc_for(ctx, &e, &u, side, qty, decimals,buy).map_err(|err| err.message)
         });
         match r {
             Ok((swapped, coins, usdt, u)) => {
@@ -146,21 +104,14 @@ pub(super) fn best_with(
 
 /// Налоги монеты из проверки. Ошибки: CoinNotChecked, CoinCheckFailed.
 pub fn taxes(q: &Quoting, asset: &Asset) -> GatewayResult<TokenTaxes> {
-    taxes_at(q, asset, None)
+    taxes_at(q,asset,None)
 }
-pub(crate) fn taxes_at(
-    q: &Quoting,
-    asset: &Asset,
-    qty: Option<Decimal>,
-) -> GatewayResult<TokenTaxes> {
+pub(crate) fn taxes_at(q:&Quoting,asset:&Asset,qty:Option<Decimal>) -> GatewayResult<TokenTaxes> {
     // Решение 211: налоги — по адресу контракта монеты.
     match q.checks.coin_of(asset).map(|c| c.taxes) {
         Some(CheckState::Known(t)) => Ok(t),
         Some(CheckState::OneShare(t)) if qty == Some(Decimal::ONE) => Ok(t),
-        Some(CheckState::OneShare(_)) => Err(q.ctx.err(
-            ErrorCode::CoinNotChecked,
-            "Aktionariat: измерен налог ровно одной акции",
-        )),
+        Some(CheckState::OneShare(_)) => Err(q.ctx.err(ErrorCode::CoinNotChecked,"Aktionariat: измерен налог ровно одной акции")),
         // Решение 247, п. В: продажа выхода (монета уже куплена) — проверка «не прошла» не закрывает продажу: модель
         // без налога, реальный выход меряет проба перед отправкой (откат — ошибка с числами; у исполнителя —
         // пере-замер). Честного отказа продажи (ханипот) проба не пропустит.
@@ -209,22 +160,11 @@ pub fn calc_u(
     qty: Decimal,
     (coin_dec, usdt_dec): (u8, u8),
 ) -> GatewayResult<(Swapped, Decimal, Decimal, Usable)> {
-    calc_for(ctx, e, u, side, qty, (coin_dec, usdt_dec), BuyWire::Forward)
+    calc_for(ctx,e,u,side,qty,(coin_dec,usdt_dec),BuyWire::Forward)
 }
-fn calc_for(
-    ctx: &Ctx,
-    e: &Entry,
-    u: &Usable,
-    side: Side,
-    qty: Decimal,
-    (coin_dec, usdt_dec): (u8, u8),
-    buy: BuyWire,
-) -> GatewayResult<(Swapped, Decimal, Decimal, Usable)> {
-    if u.one_share_only && qty != Decimal::ONE {
-        return Err(ctx.err(
-            ErrorCode::NoRoute,
-            "Aktionariat: в этом пуле измерена одна акция",
-        ));
+fn calc_for(ctx:&Ctx,e:&Entry,u:&Usable,side:Side,qty:Decimal,(coin_dec,usdt_dec):(u8,u8),buy:BuyWire)->GatewayResult<(Swapped,Decimal,Decimal,Usable)>{
+    if u.one_share_only && qty!=Decimal::ONE {
+        return Err(ctx.err(ErrorCode::NoRoute,"Aktionariat: в этом пуле измерена одна акция"));
     }
     let keep = |pct: Decimal| Decimal::ONE - pct / Decimal::ONE_HUNDRED;
     let bad = || {
@@ -235,49 +175,14 @@ fn calc_for(
     };
     let no = |why: String| ctx.err(ErrorCode::NoRoute, why);
     let mut applied = u.clone();
-    if let BuyWire::Measured { spent, received } = buy {
+    if let BuyWire::Measured{spent,received}=buy {
         // The pair has already measured both physical payer deltas, including
         // any pool hook or token fee. Selection still applies normal gates.
-        let coins = super::super::num::to_decimal(
-            if side == Side::Buy { received } else { spent },
-            coin_dec,
-        )
-        .ok_or_else(bad)?;
-        let cash = super::super::num::to_decimal(
-            if side == Side::Buy { spent } else { received },
-            usdt_dec,
-        )
-        .ok_or_else(bad)?;
-        if (e.family.variant.llamma() || e.family.variant.ambient())
-            && side == Side::Sell
-            && coins > Decimal::ZERO
-            && coins < qty
-            && cash > Decimal::ZERO
-        {
-            return Ok((
-                Swapped {
-                    amount_in: spent,
-                    amount_out: received,
-                    complete: false,
-                },
-                coins,
-                cash,
-                applied,
-            ));
-        }
-        if coins < qty || cash <= Decimal::ZERO {
-            return Err(no("Денежная проба не покрывает запрошенный объём".into()));
-        }
-        return Ok((
-            Swapped {
-                amount_in: spent,
-                amount_out: received,
-                complete: true,
-            },
-            qty,
-            cash,
-            applied,
-        ));
+        let coins=super::super::num::to_decimal(if side==Side::Buy{received}else{spent},coin_dec).ok_or_else(bad)?;
+        let cash=super::super::num::to_decimal(if side==Side::Buy{spent}else{received},usdt_dec).ok_or_else(bad)?;
+        if (e.family.variant.llamma() || e.family.variant.ambient()) && side==Side::Sell && coins>Decimal::ZERO && coins<qty && cash>Decimal::ZERO {return Ok((Swapped{amount_in:spent,amount_out:received,complete:false},coins,cash,applied));}
+        if coins<qty || cash<=Decimal::ZERO{return Err(no("Денежная проба не покрывает запрошенный объём".into()));}
+        return Ok((Swapped{amount_in:spent,amount_out:received,complete:true},qty,cash,applied));
     }
     match side {
         Side::Buy => {
@@ -289,7 +194,7 @@ fn calc_for(
                         return Err(no("налог покупки и крючок забирают всё".into()));
                     }
                     let pool_out = ceil_units(qty / k, coin_dec).ok_or_else(bad)?;
-                    let s = buy.swap(ctx, e, pool_out)?;
+                    let s = buy.swap(ctx,e,pool_out)?;
                     Ok((s.amount_in, (s, k)))
                 },
                 no,

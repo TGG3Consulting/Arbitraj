@@ -220,11 +220,7 @@ fn check_pools(pools: &Value, plain: &[Address], dynamic_impls: &[Address]) {
         for s in p["funded_swaps"].as_array().into_iter().flatten() {
             let (i, j, dx) = (idx(s, "i"), idx(s, "j"), num(&s["dx"]));
             let expected = s["ok"].as_bool().unwrap().then(|| num(&s["received"]));
-            assert_eq!(
-                swap_out(&state(i, j), i, j, dx),
-                expected,
-                "{pool:#x} funded swap"
-            );
+            assert_eq!(swap_out(&state(i, j), i, j, dx), expected, "{pool:#x} funded swap");
             swaps += 1;
         }
     }

@@ -18,8 +18,8 @@
 use serde_json::{Value, json};
 
 use crate::gateway::contract::VenueKind;
-use crate::settings::accounts::{ROW_DEX_DEX, ROW_PROBE};
 use crate::venues::bsc_dex::bopamm_configured;
+use crate::settings::accounts::{ROW_DEX_DEX, ROW_PROBE};
 
 use super::state::AppState;
 use super::wallets_dex::{dex_for, dex_id};
@@ -59,11 +59,7 @@ pub async fn view(st: &AppState) -> Value {
     // Решение 400: классы шага исполнителя v3 и их приёмка по записи симуляции (одни на все кошельки).
     let (deploy_refused, v3_classes, prop_builders) = match dex_id(st).await {
         Ok(id) => match st.registry.get(&id).await {
-            Ok(v) => (
-                v.dex_executor_refusal(),
-                v.dex_executor_classes(),
-                v.slot_quote_sources(),
-            ),
+            Ok(v) => (v.dex_executor_refusal(), v.dex_executor_classes(), v.slot_quote_sources()),
             Err(_) => (None, Vec::new(), Default::default()),
         },
         Err(_) => (None, Vec::new(), Default::default()),
@@ -76,22 +72,8 @@ pub async fn view(st: &AppState) -> Value {
             chain_props.insert(id.0.clone(), venue.slot_quote_sources());
         }
     }
-    let single_source = |key: &str| {
-        dex.as_deref().is_some_and(|v| {
-            st.settings
-                .text(
-                    key,
-                    crate::settings::read::At {
-                        venue: Some(v),
-                        coin: None,
-                    },
-                )
-                .is_ok_and(|s| !s.is_empty())
-        })
-    };
-    let bopamm = dex
-        .as_deref()
-        .is_some_and(|id| bopamm_configured(&st.settings, id));
+    let single_source=|key:&str|dex.as_deref().is_some_and(|v| st.settings.text(key,crate::settings::read::At {venue:Some(v),coin:None}).is_ok_and(|s|!s.is_empty()));
+    let bopamm = dex.as_deref().is_some_and(|id| bopamm_configured(&st.settings, id));
     let mut wallets = Vec::new();
     for w in a.wallets() {
         let (address, why) = if !unlocked {
@@ -174,10 +156,7 @@ async fn by_chain(
     st: &AppState,
     w: &crate::settings::accounts::Wallet,
     nets: &[(crate::core::types::VenueId, Option<String>)],
-    chain_props: &std::collections::BTreeMap<
-        String,
-        std::collections::BTreeMap<String, Vec<String>>,
-    >,
+    chain_props: &std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<String>>>,
 ) -> Vec<Value> {
     let mut out = Vec::with_capacity(nets.len());
     let empty = Default::default();
@@ -217,49 +196,22 @@ async fn by_chain(
     out
 }
 
-fn tokenlon_pairs(st: &AppState, venue: &str) -> Option<serde_json::Value> {
-    if !tokenlon_configured(st, venue) {
-        return None;
-    }
-    let chain = crate::settings::evm_profiles::ETHEREUM_MAINNET;
-    serde_json::to_value(crate::venues::bsc_dex::tokenlon::wallet_pairs(
-        &st.settings,
-        venue,
-        chain,
-    )?)
-    .ok()
+fn tokenlon_pairs(st:&AppState, venue:&str)->Option<serde_json::Value> {
+    if !tokenlon_configured(st,venue) {return None;}
+    let chain=crate::settings::evm_profiles::ETHEREUM_MAINNET;
+    serde_json::to_value(crate::venues::bsc_dex::tokenlon::wallet_pairs(&st.settings,venue,chain)?).ok()
 }
 
 fn tokenlon_configured(st: &AppState, venue: &str) -> bool {
-    let at = crate::settings::read::At {
-        venue: Some(venue),
-        coin: None,
-    };
-    crate::venues::bsc_dex::tokenlon::publisher_network(
-        st.settings.integer("dex.evm_chain_id", at).ok(),
-    ) && st
-        .settings
-        .text("tokenlon.publisher_url", at)
-        .is_ok_and(|url| url == "https://publisher.tokenlon.im/rpc")
+    let at = crate::settings::read::At { venue: Some(venue), coin: None };
+    crate::venues::bsc_dex::tokenlon::publisher_network(st.settings.integer("dex.evm_chain_id", at).ok())
+        && st.settings.text("tokenlon.publisher_url", at).is_ok_and(|url| url == "https://publisher.tokenlon.im/rpc")
 }
 
 fn clipper_configured(st: &AppState, venue: &str) -> bool {
-    let at = crate::settings::read::At {
-        venue: Some(venue),
-        coin: None,
-    };
-    st.settings
-        .integer("dex.evm_chain_id", at)
-        .is_ok_and(|chain| chain > 0)
-        && st
-            .settings
-            .text("clipper.base_url", at)
-            .is_ok_and(|url| !url.is_empty())
-        && st
-            .settings
-            .get_exact(
-                "clipper.pools",
-                &crate::settings::scope::Scope::Venue(venue.into()),
-            )
+    let at = crate::settings::read::At { venue: Some(venue), coin: None };
+    st.settings.integer("dex.evm_chain_id",at).is_ok_and(|chain| chain > 0)
+        && st.settings.text("clipper.base_url",at).is_ok_and(|url| !url.is_empty())
+        && st.settings.get_exact("clipper.pools", &crate::settings::scope::Scope::Venue(venue.into()))
             .is_some_and(|v| v.as_array().is_some_and(|rows| !rows.is_empty()))
 }

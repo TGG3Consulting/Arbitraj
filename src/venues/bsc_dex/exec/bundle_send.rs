@@ -141,13 +141,7 @@ pub async fn send(
     // spec-K К-1: каналы с пределом числа транзакций бандла меньше этого бандла — исключаются (журнал).
     let (ready, over) = send::bundle_pick::fit(ctx, ready, raw.len())?;
     if !over.is_empty() {
-        ctx.log(
-            crate::storage::journal::Level::Info,
-            "send.bundle_too_large",
-            over.join("; "),
-            None,
-        )
-        .await;
+        ctx.log(crate::storage::journal::Level::Info, "send.bundle_too_large", over.join("; "), None).await;
     }
     let outgoing = send::dispatch_slice(ctx, &env.stats, &ready, &raw, max_block);
     let dispatched = if entries.iter().any(|e| e.family.direct_module()) {
@@ -224,14 +218,7 @@ pub async fn send(
         };
         // Паника внутри слежения — очередь остановлена здесь же, удержанием задачи (send/settle.rs guarded).
         settle::guarded(&a, &hold, async {
-            let tracked = confirm(
-                &task_ctx,
-                &task_heads,
-                &cfg,
-                &task_hashes,
-                (max_block, wallet, first_nonce),
-            )
-            .await;
+            let tracked = confirm(&task_ctx, &task_heads, &cfg, &task_hashes, (max_block, wallet, first_nonce)).await;
             // Уведомления жизненного цикла (только отображение, итог/очередь не меняем): включён / не попал в блок.
             match tracked.outcome {
                 TxOutcome::Included => {
@@ -337,43 +324,19 @@ async fn confirm(
             // Решение 497 (Q5): срок бандла вышел — nonce кошелька на блоке «голова − send.replaced_confirm_blocks»:
             // не занят — «не попал» (как раньше); занят — квитанции ещё раз, нашей нет — исход неизвестен (решение 233).
             let tag = format!("{:#x}", head.saturating_sub(cfg.replaced_confirm));
-            match super::super::node::rpc::call::<alloy_primitives::U64>(
-                ctx,
-                "eth_getTransactionCount",
-                serde_json::json!([wallet, tag]),
-            )
-            .await
-            {
-                Ok(n) if n.to::<u64>() <= first_nonce => {
-                    return Tracked::bare(TxOutcome::NotIncluded, None);
-                }
+            match super::super::node::rpc::call::<alloy_primitives::U64>(ctx, "eth_getTransactionCount", serde_json::json!([wallet, tag])).await {
+                Ok(n) if n.to::<u64>() <= first_nonce => return Tracked::bare(TxOutcome::NotIncluded, None),
                 Ok(_) => {
                     if let Ok(Some((_, r))) = receipt::find(ctx, hashes).await {
                         let ok = r.status == alloy_primitives::U64::from(1u8);
-                        let outcome = if ok {
-                            TxOutcome::Included
-                        } else {
-                            TxOutcome::Reverted
-                        };
-                        return Tracked {
-                            outcome,
-                            receipt: Some(r),
-                            cancel: None,
-                            unresolved: None,
-                        };
+                        let outcome = if ok { TxOutcome::Included } else { TxOutcome::Reverted };
+                        return Tracked { outcome, receipt: Some(r), cancel: None, unresolved: None };
                     }
-                    let why = format!(
-                        "срок бандла вышел, nonce {first_nonce} кошелька занят, квитанций бандла нет"
-                    );
+                    let why = format!("срок бандла вышел, nonce {first_nonce} кошелька занят, квитанций бандла нет");
                     return Tracked::bare(TxOutcome::Pending, Some(why));
                 }
                 Err(e) => {
-                    quiet
-                        .warn(
-                            "nonce",
-                            format!("nonce кошелька не прочитан: {}", e.message),
-                        )
-                        .await;
+                    quiet.warn("nonce", format!("nonce кошелька не прочитан: {}", e.message)).await;
                     continue;
                 }
             }

@@ -169,7 +169,7 @@ pub(in crate::venues::bsc_dex) async fn router(
         )
     };
     if e.family.variant.solidly_clone() {
-        return Box::pin(super::solidly_clone::router(ctx, e, input, output, at)).await;
+        return Box::pin(super::solidly_clone::router(ctx,e,input,output,at)).await;
     }
     if e.family.variant == super::family_variant::Variant::SolidlyPairOverride {
         if !((input, output) == (e.pool.token0, e.pool.token1)
@@ -198,10 +198,8 @@ pub(in crate::venues::bsc_dex) async fn router(
         )?;
         // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
         let refused = gate.paused
-            || super::nami_batch::decode(
-                &owner,
-                super::abi_check::IPoolImmutables::factoryCall {},
-            )? != ctx.dex_addr("dex.factory", id)?;
+            || super::nami_batch::decode(&owner, super::abi_check::IPoolImmutables::factoryCall {})?
+                != ctx.dex_addr("dex.factory", id)?;
         crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
         if refused {
             return Err(bad());
@@ -256,8 +254,7 @@ pub(in crate::venues::bsc_dex) async fn router(
     )?;
     // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
     let refused = gate.paused
-        || batch::decode(&fac, ISolidlyProxy::factoryCall {})?
-            != ctx.dex_addr("dex.factory", id)?
+        || batch::decode(&fac, ISolidlyProxy::factoryCall {})? != ctx.dex_addr("dex.factory", id)?
         || batch::decode(&implementation, ISolidlyProxy::logicAddressCall {})? != logic
         || batch::decode(&pool, pair)? != e.pool.reference.address();
     crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;

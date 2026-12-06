@@ -58,28 +58,18 @@ pub fn note_manual(cap: u128, need: u128) {
 
 /// Решение 497 (M1): выполняет работу с подтверждённым газом выше потолка — на первую отправку. Ошибок нет.
 pub async fn uncapped_scope<F: Future>(work: F) -> F::Output {
-    UNCAPPED
-        .scope(
-            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
-            work,
-        )
-        .await
+    UNCAPPED.scope(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)), work).await
 }
 
 /// Решение 497 (M1): подтверждение ещё не использовано (для замера: вопроса нет). Ошибок нет.
 pub fn uncapped_pending() -> bool {
-    UNCAPPED
-        .try_with(|a| a.load(std::sync::atomic::Ordering::Acquire))
-        .unwrap_or(false)
+    UNCAPPED.try_with(|a| a.load(std::sync::atomic::Ordering::Acquire)).unwrap_or(false)
 }
 
 /// Решение 497 (M1, доделка шага 10): признак подтверждения команды для трекера отправки — Some, пока подтверждение
 /// действует; трекер ставит false по «Нет» (следующие отправки команды — с потолком). Ошибок нет.
 pub fn uncapped_handle() -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
-    UNCAPPED
-        .try_with(|a| a.clone())
-        .ok()
-        .filter(|a| a.load(std::sync::atomic::Ordering::Acquire))
+    UNCAPPED.try_with(|a| a.clone()).ok().filter(|a| a.load(std::sync::atomic::Ordering::Acquire))
 }
 
 /// Решение 497 (M1): перенести подтверждение в задачу tokio (задачи task-local не наследуют). Принимает: работу.

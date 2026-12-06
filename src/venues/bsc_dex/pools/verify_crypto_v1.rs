@@ -89,10 +89,7 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
                 continue;
             }
         };
-        out.push(Verdict::Failed(format!(
-            "код пула {:#x} не прочитан",
-            p.pool
-        )));
+        out.push(Verdict::Failed(format!("код пула {:#x} не прочитан", p.pool)));
         pending.push((out.len() - 1, c, p, coins));
     }
     let pools: Vec<Address> = pending.iter().map(|x| x.2.pool).collect();

@@ -39,36 +39,15 @@ impl Probe {
     ) -> GatewayResult<Option<Self>> {
         let head = white_state::head(ctx, &format!("{number:#x}")).await?;
         if super::super::exec::carbon_direct::enabled(e) {
-            let s = Box::pin(super::super::exec::carbon_direct::state(ctx, e, head)).await?;
-            let native = s.native_side.and_then(|i| s.tokens.get(i)).copied();
-            let multi = if native.is_some() {
-                ctx.addr("dex.multicall3")?
-            } else {
-                Address::ZERO
-            };
-            return Ok(Some(Self {
-                market: None,
-                state: crate::core::types::PoolState::Carbon(Box::new(s)),
-                wrapped: native.unwrap_or_default(),
-                head,
-                multi,
-            }));
+            let s=Box::pin(super::super::exec::carbon_direct::state(ctx,e,head)).await?;
+            let native=s.native_side.and_then(|i|s.tokens.get(i)).copied();
+            let multi=if native.is_some(){ctx.addr("dex.multicall3")?}else{Address::ZERO};
+            return Ok(Some(Self{market:None,state:crate::core::types::PoolState::Carbon(Box::new(s)),wrapped:native.unwrap_or_default(),head,multi}));
         }
         if super::super::quote::ekubo_v2_pricing::enabled(e) {
-            let crate::core::types::PoolRef::Singleton { manager, id } = e.pool.reference else {
-                return Ok(None);
-            };
-            let state = Box::pin(super::super::pools::ekubo_v2::load(
-                ctx, e.family, manager, id, number,
-            ))
-            .await?;
-            return Ok(Some(Self {
-                market: None,
-                state,
-                wrapped: ctx.addr("dex.native_wrapped")?,
-                head,
-                multi: ctx.addr("dex.multicall3")?,
-            }));
+            let crate::core::types::PoolRef::Singleton{manager,id}=e.pool.reference else{return Ok(None);};
+            let state=Box::pin(super::super::pools::ekubo_v2::load(ctx,e.family,manager,id,number)).await?;
+            return Ok(Some(Self{market:None,state,wrapped:ctx.addr("dex.native_wrapped")?,head,multi:ctx.addr("dex.multicall3")?}));
         }
         if e.family.variant == super::super::pools::family_variant::Variant::BunnySwap {
             let state =
@@ -105,9 +84,7 @@ impl Probe {
             multi: ctx.addr("dex.multicall3")?,
         }))
     }
-    pub fn market_state(&self) -> &crate::core::types::PoolState {
-        &self.state
-    }
+    pub fn market_state(&self)->&crate::core::types::PoolState{&self.state}
     pub fn state(&self) -> crate::core::types::PoolState {
         self.state.clone()
     }
@@ -119,9 +96,7 @@ impl Probe {
         wallet: Address,
         now: u64,
     ) -> GatewayResult<(Vec<Approval>, Address, Bytes)> {
-        if super::super::quote::ekubo_v2_pricing::enabled(e) {
-            return super::super::exec::ekubo_v2_direct::probe(ctx, e, o, now);
-        }
+        if super::super::quote::ekubo_v2_pricing::enabled(e){return super::super::exec::ekubo_v2_direct::probe(ctx,e,o,now);}
         let eth_in = o.token_in == self.wrapped;
         let form = if eth_in {
             Form::OfficialEthIn
@@ -168,9 +143,7 @@ impl Probe {
         .value(amount)
     }
     pub fn fund(&self, wallet: Address, token: Address, amount: U256) -> Option<Call> {
-        if matches!(self.state, crate::core::types::PoolState::Carbon(_)) {
-            return None;
-        }
+        if matches!(self.state,crate::core::types::PoolState::Carbon(_)){return None;}
         (token == self.wrapped).then(|| {
             pc::call(
                 wallet,

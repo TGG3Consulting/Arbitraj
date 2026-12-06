@@ -77,9 +77,7 @@ pub fn eval_from(
     if legs.is_empty() {
         return Err(ctx.err(ErrorCode::NoRoute, "маршрут без пулов"));
     }
-    if legs.len() > 1 && super::bundles_route::coupled(legs) {
-        return super::bundles_route::eval(ctx, legs, side, qty, tax_keep);
-    }
+    if legs.len()>1 && super::bundles_route::coupled(legs){return super::bundles_route::eval(ctx,legs,side,qty,tax_keep)}
     match side {
         Side::Buy => buy(ctx, legs, qty, tax_keep, first),
         Side::Sell => sell(ctx, legs, qty, tax_keep, first),
@@ -102,7 +100,7 @@ pub(super) fn buy_step(
     tax: Decimal,
 ) -> GatewayResult<First> {
     let no = |why: String| ctx.err(ErrorCode::NoRoute, why);
-    if leg.usable.one_share_only && leg.token_out == leg.entry.coin && need_out != Decimal::ONE {
+    if leg.usable.one_share_only && leg.token_out==leg.entry.coin && need_out!=Decimal::ONE {
         return Err(no("Aktionariat: в этом пуле измерена одна акция".into()));
     }
     leg.usable.hook.settle(
@@ -114,7 +112,7 @@ pub(super) fn buy_step(
             }
             let pool_out = ceil_units(need_out / k, leg.dec_out).ok_or_else(|| bad(ctx))?;
             let s = pool_quote::swap(ctx, &leg.entry, leg.token_in, false, pool_out)?;
-            super::brokerbot_size::check(ctx, leg, &s)?;
+            super::brokerbot_size::check(ctx,leg,&s)?;
             Ok((s.amount_in, s))
         },
         no,
@@ -134,9 +132,9 @@ pub(super) fn sell_step(
         .hook
         .pct_at(leg.usable.hook_pct, amount)
         .map_err(|why| ctx.err(ErrorCode::NoRoute, why))?;
-    let swapped = pool_quote::swap(ctx, &leg.entry, leg.token_in, true, amount)?;
-    super::brokerbot_size::check(ctx, leg, &swapped)?;
-    Ok((pct, swapped))
+    let swapped=pool_quote::swap(ctx,&leg.entry,leg.token_in,true,amount)?;
+    super::brokerbot_size::check(ctx,leg,&swapped)?;
+    Ok((pct,swapped))
 }
 
 /// Покупка «с конца»: от нужного количества монеты назад к USDT, каждый пул — точный выход; доля крючка шага — по его
@@ -250,8 +248,8 @@ pub(super) fn build(
             )
         })
         .collect::<GatewayResult<_>>()?;
-    let p = Path { hops, coins, usdt };
-    super::temple_budget::check(ctx, std::iter::once(&p))?;
+    let p=Path {hops,coins,usdt};
+    super::temple_budget::check(ctx,std::iter::once(&p))?;
     Ok(p)
 }
 

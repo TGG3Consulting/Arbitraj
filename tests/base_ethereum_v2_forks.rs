@@ -121,21 +121,20 @@ fn configured_v2_rates_match_the_pair_executor_and_wallet_balances() {
         ))
         .unwrap(),
     );
-    let archived: serde_json::Map<String, Value> =
-        serde_json::from_reader(flate2::read::GzDecoder::new(
-            include_bytes!("data/first_run_dex_2026-11-26/llama_eth_v2_wallets.json.gz").as_slice(),
-        ))
-        .unwrap();
+    let archived: serde_json::Map<String, Value> = serde_json::from_reader(
+        flate2::read::GzDecoder::new(include_bytes!(
+            "data/first_run_dex_2026-11-26/llama_eth_v2_wallets.json.gz"
+        ).as_slice()),
+    ).unwrap();
     assert_eq!(archived.len(), 8);
     for (slug, book) in archived {
         assert!(factories.insert(format!("{slug}-ethereum"), book).is_none());
     }
-    let base_archived: serde_json::Map<String, Value> =
-        serde_json::from_reader(flate2::read::GzDecoder::new(
-            include_bytes!("data/first_run_dex_2026-11-26/llama_base_v2_wallets.json.gz")
-                .as_slice(),
-        ))
-        .unwrap();
+    let base_archived: serde_json::Map<String, Value> = serde_json::from_reader(
+        flate2::read::GzDecoder::new(include_bytes!(
+            "data/first_run_dex_2026-11-26/llama_base_v2_wallets.json.gz"
+        ).as_slice()),
+    ).unwrap();
     assert_eq!(base_archived.len(), 3);
     for (slug, book) in base_archived {
         assert!(factories.insert(format!("{slug}-base"), book).is_none());
@@ -257,12 +256,7 @@ fn configured_v2_rates_match_the_pair_executor_and_wallet_balances() {
             .unwrap();
         assert_eq!(profile["settings"]["dex.factory"], capture["factory"]);
         let live = profile["settings"]["dex.kind"] == "v2_fork_executor_create2_live_fee";
-        if live
-            || matches!(
-                profile["settings"]["dex.kind"].as_str(),
-                Some("v2_fork_executor_create2" | "empire_v2")
-            )
-        {
+        if live || matches!(profile["settings"]["dex.kind"].as_str(),Some("v2_fork_executor_create2"|"empire_v2")) {
             use alloy_primitives::{Address, B256};
             use arb::venues::bsc_dex::pools::verify::v2_create2;
             let parse = |v: &Value| v.as_str().unwrap().parse::<Address>().unwrap();

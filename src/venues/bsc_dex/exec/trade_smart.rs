@@ -103,16 +103,7 @@ pub async fn trade(
         }
         let router = is_native.then_some(plan.router);
         let tin = if req.side == Side::Buy { usdt } else { coin };
-        let early_parse = || {
-            SwapCtx::swap(
-                wallet,
-                (tin, out_token),
-                decs,
-                router.as_slice(),
-                None,
-                None,
-            )
-        };
+        let early_parse = || SwapCtx::swap(wallet, (tin, out_token), decs, router.as_slice(), None, None);
         let work = async {
             let entries: Vec<&Entry> = prep
                 .paths
@@ -132,17 +123,9 @@ pub async fn trade(
                 ur_remeasure::unit_mins(prep.steps.iter_mut().flatten());
                 let (probe, at2) = build(q, &prep, wallet).await?;
                 no_new_approvals(ctx, &probe)?;
-                let (fixed, line, bound) = ur_remeasure::measure(
-                    env,
-                    &req,
-                    probe,
-                    &entries,
-                    at2,
-                    &exp,
-                    (old, decs.1),
-                    orig,
-                )
-                .await?;
+                let (fixed, line, bound) =
+                    ur_remeasure::measure(env, &req, probe, &entries, at2, &exp, (old, decs.1), orig)
+                        .await?;
                 measured_bound = Some(bound);
                 plan = fixed;
                 at = at2;
@@ -161,18 +144,11 @@ pub async fn trade(
                 note.clone(),
             );
             let min_out = plan.min_total();
-            let admission = super::swap_send::router_budget(
-                ctx,
-                &req,
-                decs,
+            let admission = super::swap_send::router_budget(ctx, &req, decs,
                 || super::swap_send::wallet_input(prep.steps.iter().flatten()),
-                || {
-                    measured_bound.or_else(|| {
-                        prep.paths.iter().try_fold(Decimal::ZERO, |sum, (path, _)| {
-                            sum.checked_add(expected(path, req.side))
-                        })
-                    })
-                },
+                || measured_bound.or_else(|| {
+                    prep.paths.iter().try_fold(Decimal::ZERO, |sum, (path, _)| sum.checked_add(expected(path, req.side)))
+                }),
             );
             // Решение 497 (R1, Р13.10): замещение умного маршрута — те же условия, что у прямого (exec/trade_direct.rs
             // rebuild_of): продажа выхода, план не из пере-замера; тот же исполнитель/роутер (to), token_out и вид value
@@ -182,18 +158,7 @@ pub async fn trade(
                 && measured_bound.is_none()
                 // Аудит 3D 2.1: особый рынок — только пустая отмена (как exec/trade_direct.rs).
                 && !sc.special())
-            .then(|| {
-                rebuild_of(
-                    q,
-                    env,
-                    &req,
-                    route,
-                    verify_mins.is_some(),
-                    (coin, usdt, decs),
-                    (is_native, wallet),
-                    &prep,
-                )
-            });
+                .then(|| rebuild_of(q, env, &req, route, verify_mins.is_some(), (coin, usdt, decs), (is_native, wallet), &prep));
             let outgoing = send_swap(env, &slot, plan, guard, (&req, &sc), admission, rebuild);
             let d = super::settlement_swap::with_parse(&sc, outgoing)
                 .await
@@ -204,8 +169,7 @@ pub async fn trade(
                 })?;
             GatewayResult::Ok((d, sc, note))
         };
-        let (d, sc, note) =
-            super::direct_claim::scope(env, &slot, &req, early_parse, Box::pin(work)).await?;
+        let (d, sc, note) = super::direct_claim::scope(env, &slot, &req, early_parse, Box::pin(work)).await?;
         drop(slot);
         let sc = SwapCtx {
             tip_bnb: d.tip_bnb,
@@ -250,24 +214,15 @@ fn rebuild_of(
     req: &TradeRequest,
     route: &DexRoute,
     graph: bool,
-    (coin, usdt, decs): (
-        alloy_primitives::Address,
-        alloy_primitives::Address,
-        (u8, u8),
-    ),
+    (coin, usdt, decs): (alloy_primitives::Address, alloy_primitives::Address, (u8, u8)),
     (is_native, wallet): (bool, alloy_primitives::Address),
     prep: &Prep,
 ) -> super::replace::PlanRebuild {
     let pools0 = pools_of(prep);
     let (q, env, req, route) = (q.clone(), env.clone(), req.clone(), route.clone());
     std::sync::Arc::new(move || {
-        let (q, env, req, route, pools0) = (
-            q.clone(),
-            env.clone(),
-            req.clone(),
-            route.clone(),
-            pools0.clone(),
-        );
+        let (q, env, req, route, pools0) =
+            (q.clone(), env.clone(), req.clone(), route.clone(), pools0.clone());
         Box::pin(async move {
             let taxes = direct::taxes_at(&q, &req.asset, Some(req.qty))?;
             let v = Via {
@@ -280,11 +235,7 @@ fn rebuild_of(
                 usdt_dec: decs.1,
             };
             let mins = match graph {
-                true => Some(
-                    verify_gate::gate(&q, &env, &req, &route)
-                        .await?
-                        .amount_out_min,
-                ),
+                true => Some(verify_gate::gate(&q, &env, &req, &route).await?.amount_out_min),
                 false => None,
             };
             let prep = prepare(&v, &req, &route, mins.as_deref(), decs, is_native).await?;

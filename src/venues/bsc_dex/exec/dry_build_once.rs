@@ -46,18 +46,13 @@ pub(super) async fn once(
         RouteMode::Smart => "умный".to_string(),
         RouteMode::Graph => String::new(),
         RouteMode::Rfq(_)
-        | RouteMode::ZeroEx(_)
-        | RouteMode::RfqIndicative
+        | RouteMode::ZeroEx(_) | RouteMode::RfqIndicative
         | RouteMode::Slot(_)
-        | RouteMode::Raindex(_)
-        | RouteMode::NativeRfqSettlement(_)
-        | RouteMode::RaindexSettlement(_)
-        | RouteMode::PancakeX(_)
+        | RouteMode::Raindex(_) | RouteMode::NativeRfqSettlement(_) | RouteMode::RaindexSettlement(_) | RouteMode::PancakeX(_)
         | RouteMode::PropSettlementSlot(_)
         | RouteMode::Orderbook(_)
         | RouteMode::OrderbookIndicative
-        | RouteMode::Relay(_)
-        | RouteMode::RelayIndicative
+        | RouteMode::Relay(_) | RouteMode::RelayIndicative
         | RouteMode::SlotIndicative => {
             return Err(ctx.err(
                 ErrorCode::NotApplicable,
@@ -126,85 +121,31 @@ pub(super) async fn once(
     let is_native = native::is_native(ctx, &req.asset);
     // Решение 122 (часть X): через исполнитель — режим «через исполнитель» (любой маршрут, код подставлен) или
     // графовый «бандл» при заданном exec.executor_address (как пойдёт сделка, exec/trade.rs).
-    let direct = mode == DryMode::AsTrade && route.mode == RouteMode::Direct;
-    let flat = direct
-        && route.legs.iter().any(|l| {
-            super::market_plan::Selection::for_leg(l)
-                .native_flat
-                .is_some()
-        });
-    if let Some(market) = flat
-        .then_some(super::market_plan::Market::NativeFlat)
-        .or_else(|| {
-            legs.iter()
-                .flatten()
-                .filter_map(|s| super::market_plan::Market::of(&s.entry))
-                .find(|m| m.dry(direct))
-        })
-    {
-        let unavailable =
-            |why: &str| ctx.err(ErrorCode::NoRoute, format!("{}: {why}", market.name()));
-        let ([steps], [(path, _)], [leg]) =
-            (legs.as_slice(), paths.as_slice(), route.legs.as_slice())
-        else {
-            return Err(unavailable("требуется одна доля"));
-        };
-        let ([s], [h]) = (steps.as_slice(), path.hops.as_slice()) else {
-            return Err(unavailable("требуется один рынок"));
-        };
-        if !direct
-            || !market.currency(
-                &s.entry,
-                is_native || native::cash(ctx, &ctx.text("venue.quote_asset")?, usdt),
-            )
-        {
-            return Err(unavailable(
-                "требуется прямая сделка в выбранной физической валюте",
-            ));
+    let direct=mode==DryMode::AsTrade && route.mode==RouteMode::Direct;
+    let flat=direct && route.legs.iter().any(|l|super::market_plan::Selection::for_leg(l).native_flat.is_some());
+    if let Some(market)=flat.then_some(super::market_plan::Market::NativeFlat).or_else(||legs.iter().flatten().filter_map(|s|super::market_plan::Market::of(&s.entry)).find(|m|m.dry(direct))){
+        let unavailable=|why:&str| ctx.err(ErrorCode::NoRoute,format!("{}: {why}",market.name()));
+        let ([steps],[(path,_)],[leg])=(legs.as_slice(),paths.as_slice(),route.legs.as_slice())
+            else{return Err(unavailable("требуется одна доля"));};
+        let ([s],[h])=(steps.as_slice(),path.hops.as_slice())else{return Err(unavailable("требуется один рынок"));};
+        if !direct || !market.currency(&s.entry,is_native || native::cash(ctx,&ctx.text("venue.quote_asset")?,usdt)) {
+            return Err(unavailable("требуется прямая сделка в выбранной физической валюте"));
         }
-        if s.entry.family.variant.flux_native() {
-            super::market_plan::router_shape(q, route, leg, is_native, usdt)?;
-        }
-        let selected = super::market_plan::Selection::for_leg(leg);
-        let (height, time) = q.heads.at(ctx).await?;
-        let p = Box::pin(market.plan(
-            ctx,
-            s,
-            h,
-            (wallet, height),
-            req.side == crate::core::types::Side::Buy,
-            selected,
-        ))
-        .await?;
-        return Ok(Ready {
-            built: Built::One(p),
-            legs,
-            coins,
-            usdt: paid,
-            form,
-            by_quoter,
-            at: Base::for_ctx(ctx, height, time)?,
-        });
+        if s.entry.family.variant.flux_native(){super::market_plan::router_shape(q,route,leg,is_native,usdt)?;}
+        let selected=super::market_plan::Selection::for_leg(leg);
+        let (height,time)=q.heads.at(ctx).await?;
+        let p=Box::pin(market.plan(ctx,s,h,(wallet,height),req.side==crate::core::types::Side::Buy,selected)).await?;
+        return Ok(Ready{built:Built::One(p),legs,coins,usdt:paid,form,by_quoter,at:Base::for_ctx(ctx, height,time)?});
     }
     let deployed = executor::address(ctx)?;
-    let cash_target = super::super::quote::vista_pricing::native_cash_target(route);
-    if cash_target.is_some()
-        && (deployed != cash_target || !native::cash(ctx, &ctx.text("venue.quote_asset")?, usdt))
-    {
-        return Err(ctx.err(
-            ErrorCode::NoRoute,
-            "Выбранный исполнитель или валюта ETH изменились",
-        ));
+    let cash_target=super::super::quote::vista_pricing::native_cash_target(route);
+    if cash_target.is_some() && (deployed!=cash_target || !native::cash(ctx,&ctx.text("venue.quote_asset")?,usdt)) {
+        return Err(ctx.err(ErrorCode::NoRoute,"Выбранный исполнитель или валюта ETH изменились"));
     }
-    let takes = shape == RouteMode::Graph
-        && executor::takes(ctx, &q.reg, route, is_native || cash_target.is_some())?.is_some();
+    let takes =
+        shape == RouteMode::Graph && executor::takes(ctx, &q.reg, route, is_native || cash_target.is_some())?.is_some();
     let via_exec = mode == DryMode::Executor || takes;
-    if cash_target.is_some() && !via_exec {
-        return Err(ctx.err(
-            ErrorCode::NoRoute,
-            "Поручению оплаты ETH нужен выбранный исполнитель",
-        ));
-    }
+    if cash_target.is_some() && !via_exec {return Err(ctx.err(ErrorCode::NoRoute,"Поручению оплаты ETH нужен выбранный исполнитель"));}
     if via_exec {
         // Решение 272: нативный BNB — executeNative: в режиме «через исполнитель» (код v2 подставлен) или у
         // развёрнутого исполнителя v2; иначе отказ. Задача t122 (п. 4): причина — native_block, как в сделке
@@ -251,18 +192,13 @@ pub(super) async fn once(
     let (at, now) = q.heads.at(ctx).await?;
     let built = match shape {
         RouteMode::Rfq(_)
-        | RouteMode::ZeroEx(_)
-        | RouteMode::RfqIndicative
+        | RouteMode::ZeroEx(_) | RouteMode::RfqIndicative
         | RouteMode::Slot(_)
-        | RouteMode::Raindex(_)
-        | RouteMode::NativeRfqSettlement(_)
-        | RouteMode::RaindexSettlement(_)
-        | RouteMode::PancakeX(_)
+        | RouteMode::Raindex(_) | RouteMode::NativeRfqSettlement(_) | RouteMode::RaindexSettlement(_) | RouteMode::PancakeX(_)
         | RouteMode::PropSettlementSlot(_)
         | RouteMode::Orderbook(_)
         | RouteMode::OrderbookIndicative
-        | RouteMode::Relay(_)
-        | RouteMode::RelayIndicative
+        | RouteMode::Relay(_) | RouteMode::RelayIndicative
         | RouteMode::SlotIndicative => {
             return Err(ctx.err(ErrorCode::NotApplicable, "RFQ не является маршрутом пула"));
         }

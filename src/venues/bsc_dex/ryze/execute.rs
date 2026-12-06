@@ -62,8 +62,7 @@ fn bounds(r: &TradeRequest, old: &Ticket, new: &Ticket, cash: Decimal) -> Option
             return None;
         }
     }
-    o.accepts_payment(new.measured.0, new.measured.1)
-        .then_some(o)
+    o.accepts_payment(new.measured.0, new.measured.1).then_some(o)
 }
 
 pub(in crate::venues::bsc_dex) async fn trade(
@@ -96,11 +95,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
         .ok_or_else(bad)?;
     let cap = if r.side == Side::Buy {
         let worst_cash = r.qty.checked_mul(r.worst_price).ok_or_else(bad)?;
-        Some(
-            old.order
-                .amountIn
-                .min(num::to_units(worst_cash, old.decimals.1).ok_or_else(bad)?),
-        )
+        Some(old.order.amountIn.min(num::to_units(worst_cash, old.decimals.1).ok_or_else(bad)?))
     } else {
         None
     };

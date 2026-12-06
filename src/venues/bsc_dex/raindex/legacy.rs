@@ -1,7 +1,7 @@
 //! У V3 и ранней книги V4 Base отсутствует внешний quote. Измеряем настоящие разрешённые размеры своего кошелька.
 //! Оценка между точками проверяется полной симуляцией конкретной выплаты перед созданием билета.
-use super::*;
 use crate::settings::evm_profiles::BASE_MAINNET;
+use super::*;
 use crate::{
     settings::scope::Scope,
     venues::bsc_dex::{math::full_math::mul_div_up, wallet},
@@ -16,13 +16,9 @@ pub(super) fn output_samples(p: Profile) -> bool {
 }
 
 fn early_base_v4(p: Profile) -> bool {
-    p.chain == BASE_MAINNET
-        && p.version == 4
-        && p.book == alloy_primitives::address!("a2f56f8f74b7d04d61f281be6576b6155581dcba")
-        && p.book_hash
-            == alloy_primitives::b256!(
-                "457d9d27a8653616f06cf389b80b4dbce756cd37cb06f50391e119d0fbe21557"
-            )
+    p.chain == BASE_MAINNET && p.version == 4 &&
+        p.book == alloy_primitives::address!("a2f56f8f74b7d04d61f281be6576b6155581dcba") &&
+        p.book_hash == alloy_primitives::b256!("457d9d27a8653616f06cf389b80b4dbce756cd37cb06f50391e119d0fbe21557")
 }
 
 pub(super) fn budget_allowed(p: Profile, maximum: Option<U256>, wanted: U256) -> bool {
@@ -83,10 +79,7 @@ fn price(debit: U256, credit: U256, di: u8, dout: u8) -> Option<Quantity> {
     Quantity::v4(coefficient)
 }
 pub(super) fn registered(response: &[u8]) -> bool {
-    matches!(
-        wire::orderExistsCall::abi_decode_returns_validate(response),
-        Ok(true)
-    )
+    matches!(wire::orderExistsCall::abi_decode_returns_validate(response), Ok(true))
 }
 
 pub(super) async fn read(p: &Parts, leg: Leg, h: white_state::Head) -> Vec<Live> {

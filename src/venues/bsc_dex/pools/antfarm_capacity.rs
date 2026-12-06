@@ -4,8 +4,8 @@ use super::super::{
     ctx::Ctx, exec::antfarm_output_wallet as output, quote::white_state::Head, wallet::signer,
 };
 use super::{antfarm_profile, families::Family, why_once};
-use crate::core::types::{AntfarmBook, AntfarmFunds, AntfarmLimits};
 use crate::gateway::errors::GatewayResult;
+use crate::core::types::{AntfarmBook, AntfarmFunds, AntfarmLimits};
 use alloy_primitives::{Address, B256};
 use std::{
     collections::VecDeque,
@@ -38,11 +38,7 @@ async fn observed(
     h: Head,
     loan: bool,
 ) -> Option<AntfarmFunds> {
-    let place = if loan {
-        "заём Antfarm"
-    } else {
-        "запас Antfarm"
-    };
+    let place = if loan { "заём Antfarm" } else { "запас Antfarm" };
     match funds(ctx, id, payer, asset, h, loan).await {
         Ok(v) => {
             why_once::clear(ctx, id, place);
@@ -104,7 +100,9 @@ pub(in crate::venues::bsc_dex) async fn available(
         why_once::warn(ctx, f.id, "лимиты Antfarm", why).await;
         return None;
     }
-    if book.market.tokens.contains(&book.market.atf) || book.funding.is_empty() {
+    if book.market.tokens.contains(&book.market.atf)
+        || book.funding.is_empty()
+    {
         return None;
     }
     let generation = ctx.settings.generation();

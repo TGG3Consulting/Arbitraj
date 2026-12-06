@@ -1,7 +1,7 @@
 //! Общий скользящий бюджет POST и GET Ryze Relayer для всех кошельков одной базы бота.
 //! Router /quote использует другой сервис. Окно и Retry-After переживают перезапуск.
-use super::budget_window::{self as window, Action, Key};
 use crate::{storage::db::Db, venues::bsc_dex::ctx::Ctx};
+use super::budget_window::{self as window, Action, Key};
 
 // Опубликованный потолок на IP за минуту: https://documentation.ryze.pro/relayer/overview
 const IP_MAX: u64 = 100;
@@ -48,14 +48,13 @@ pub(super) async fn submit_rejected(db: &Db, claim: String) -> Result<bool, Stri
         .map_err(|e| e.to_string())
 }
 
+
 /// Для Router владелец задаёт самостоятельный предел. Origin объединяет пути и кошельки одного сервера.
 fn router_limit(ctx: &Ctx) -> Option<u64> {
     if ctx.chain_id() != Some(super::CHAIN_ID) {
         return None;
     }
-    ctx.int("ryze.router_requests_per_minute")
-        .ok()
-        .filter(|n| *n > 0)
+    ctx.int("ryze.router_requests_per_minute").ok().filter(|n| *n > 0)
 }
 
 pub(super) fn router_ready(ctx: &Ctx, origin: &str) -> bool {
@@ -68,28 +67,13 @@ pub(super) async fn take_router(ctx: &Ctx, url: &reqwest::Url) -> Option<()> {
     if !window::router_ready(&origin, max) {
         return None;
     }
-    window::update(
-        ctx.journal.db(),
-        Key::Router(origin.clone()),
-        Action::Request(max),
-    )
-    .await
-    .ok()?;
+    window::update(ctx.journal.db(), Key::Router(origin.clone()), Action::Request(max)).await.ok()?;
     // Другая задача могла получить 429, пока наша заявка ждала SQLite. Последнее место окна уже наше.
     window::router_unpaused(&origin).then_some(())
 }
 
-pub(super) async fn pause_router(
-    ctx: &Ctx,
-    url: &reqwest::Url,
-    seconds: Option<u64>,
-) -> Result<(), String> {
+pub(super) async fn pause_router(ctx: &Ctx, url: &reqwest::Url, seconds: Option<u64>) -> Result<(), String> {
     let origin = url.origin().ascii_serialization();
     window::block_router(&origin, seconds);
-    window::update(
-        ctx.journal.db(),
-        Key::Router(origin),
-        Action::Pause(seconds, None),
-    )
-    .await
+    window::update(ctx.journal.db(), Key::Router(origin), Action::Pause(seconds, None)).await
 }

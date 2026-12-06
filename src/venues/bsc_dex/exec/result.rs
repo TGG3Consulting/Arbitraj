@@ -127,11 +127,8 @@ pub(in crate::venues::bsc_dex) fn with_native_fact(
                 .with_tx(d.chain));
         }
     };
-    let (spent, got) = if let Some(saved) = proofs.and_then(super::market_receipt::first) {
-        saved.amounts(&r, wallet, tin, tout).map_err(|why| {
-            ctx.err(ErrorCode::OutcomeUnknown, why)
-                .with_tx(d.chain.clone())
-        })?
+    let (spent,got)=if let Some(saved)=proofs.and_then(super::market_receipt::first) {
+        saved.amounts(&r,wallet,tin,tout).map_err(|why|ctx.err(ErrorCode::OutcomeUnknown,why).with_tx(d.chain.clone()))?
     } else {
         (
             fill::moved(&r, tin, Some(wallet), None),
@@ -144,9 +141,7 @@ pub(in crate::venues::bsc_dex) fn with_native_fact(
         (spent, got)
     };
     // Нативная BNB: на кошелёк приходит (или уходит с value) нативный BNB — событий Transfer кошелька нет.
-    let coins_u = if native_routers.is_empty()
-        || proofs.is_some_and(|p| p.vista.is_some() || p.ekubo.is_some() || p.carbon.is_some())
-    {
+    let coins_u = if native_routers.is_empty() || proofs.is_some_and(|p|p.vista.is_some() || p.ekubo.is_some() || p.carbon.is_some()) {
         coins_u
     } else {
         let wbnb = if req.side == Side::Buy { tout } else { tin };
@@ -171,12 +166,10 @@ pub(in crate::venues::bsc_dex) fn with_native_fact(
     };
     if crate::gateway::settlement_intent::capturing() {
         let quote_token = if req.side == Side::Buy { tin } else { tout };
-        let cash = if proofs.is_some_and(|p| p.carbon.is_some()) {
+        let cash=if proofs.is_some_and(|p|p.carbon.is_some()){
             // Подтверждённая сумма Carbon берётся из подписанного поручения и фактического расчёта, включая нативный ETH.
             Some(usdt)
-        } else {
-            super::settlement_swap::amount(&r, wallet, quote_token, req.side, usdt_dec)
-        };
+        }else{super::settlement_swap::amount(&r,wallet,quote_token,req.side,usdt_dec)};
         crate::gateway::settlement_intent::note_gross(cash);
     }
     let status = if coins.is_zero() {
@@ -189,16 +182,10 @@ pub(in crate::venues::bsc_dex) fn with_native_fact(
     // Решение 416: тикер газа — прочитанный перед отправкой (gas_ticker.rs sent; после отправки настройки не читаются,
     // решение 398).
     let gas_t = super::super::gas_ticker::sent(ctx)?;
-    let mut fees = Fee::single(fee, &gas_t);
-    if let Some(p) = proofs.and_then(|c| c.native_flat.as_deref()) {
-        let cost = num::to_decimal(p.market.wei, 18).ok_or_else(|| {
-            ctx.err(
-                ErrorCode::OutcomeUnknown,
-                "MarSwap: подписанная плата не представима в ETH",
-            )
-            .with_tx(d.chain.clone())
-        })?;
-        Fee::add_protocol(&mut fees, &gas_t, cost);
+    let mut fees=Fee::single(fee,&gas_t);
+    if let Some(p)=proofs.and_then(|c|c.native_flat.as_deref()){
+        let cost=num::to_decimal(p.market.wei,18).ok_or_else(||ctx.err(ErrorCode::OutcomeUnknown,"MarSwap: подписанная плата не представима в ETH").with_tx(d.chain.clone()))?;
+        Fee::add_protocol(&mut fees,&gas_t,cost);
     }
     Ok(TradeResult {
         status,
@@ -212,15 +199,9 @@ pub(in crate::venues::bsc_dex) fn with_native_fact(
         venue_ref: d.chain.hash.to_string(),
         chain: Some(d.chain),
         finished_at: Utc::now(),
-        executor: proofs.and_then(|p| p.prop.as_ref()).and_then(|p| {
-            p.outcome(&r.logs).map(|(source, _, _)| {
-                if source == p.terms.fallback {
-                    format!("LambdaClass / Uniswap V3 ({source:#x})")
-                } else {
-                    format!("LambdaClass / {source:#x}")
-                }
-            })
-        }),
+        executor: proofs.and_then(|p|p.prop.as_ref()).and_then(|p|p.outcome(&r.logs).map(|(source,_,_)| {
+            if source==p.terms.fallback {format!("LambdaClass / Uniswap V3 ({source:#x})")} else {format!("LambdaClass / {source:#x}")}
+        })),
         request: req,
     })
 }

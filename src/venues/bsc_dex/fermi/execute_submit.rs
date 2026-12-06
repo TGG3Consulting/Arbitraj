@@ -1,17 +1,10 @@
 //! Отправка ордера Fermi или PropAMM по выбранному билету. Вызывается после проверки типа денежного шага.
 //! Перед передачей строителю сохраняет хеш и nonce; повтор со старым ключом направляется на восстановление.
-use super::super::{dispatch, recovery::reconcile, slot_config};
 use super::{Marker, check, identity, same_request, timely};
-use crate::{
-    core::types::{Side, TradeRequest, TradeResult},
-    gateway::{
-        errors::{ErrorCode, GatewayResult},
-        events::MarketEvent,
-        pending::PendingRef,
-        settlement_intent as intent,
-    },
-    venues::bsc_dex::{exec, parts::Parts, resolve, send, wallet},
-};
+use super::super::{dispatch, recovery::reconcile, slot_config};
+use crate::{core::types::{Side, TradeRequest, TradeResult}, gateway::{
+    errors::{ErrorCode, GatewayResult}, events::MarketEvent, pending::PendingRef, settlement_intent as intent,
+}, venues::bsc_dex::{exec, parts::Parts, resolve, send, wallet}};
 use alloy::primitives::{Address, B256, TxKind, U256, keccak256};
 use chrono::Utc;
 use std::time::Duration;
@@ -71,33 +64,22 @@ pub(super) async fn submit(
     }
     let signer = wallet::signer::signer(ctx)?;
     let who = signer.address();
-    let q = p
-        .slot_markets
-        .tickets
-        .take(who, id, outer_cash.is_some(), |q| {
-            if outer_cash.is_some_and(|cash| {
-                !q.proof.observed()
-                    || cash != q.book.config.cash
-                    || cash
-                        != (if req.side == Side::Buy {
-                            q.proof.input
-                        } else {
-                            q.proof.output
-                        })
-            }) {
-                return Err(ctx.err(
-                    ErrorCode::QuoteMismatch,
-                    "Контракт расчётной валюты расходится с билетом строителя",
-                ));
-            }
-            check(p, &req, q, who)
-        })?
-        .ok_or_else(|| {
-            ctx.err(
-                ErrorCode::NoRoute,
-                "В памяти нет выбранного билета Fermi этого кошелька и назначения",
-            )
-        })?;
+    let q = p.slot_markets.tickets.take(who, id, outer_cash.is_some(), |q| {
+        if outer_cash.is_some_and(|cash| {
+            !q.proof.observed()
+                || cash != q.book.config.cash
+                || cash != (if req.side == Side::Buy { q.proof.input } else { q.proof.output })
+        }) {
+            return Err(ctx.err(
+                ErrorCode::QuoteMismatch,
+                "Контракт расчётной валюты расходится с билетом строителя",
+            ));
+        }
+        check(p, &req, q, who)
+    })?.ok_or_else(|| ctx.err(
+        ErrorCode::NoRoute,
+        "В памяти нет выбранного билета Fermi этого кошелька и назначения",
+    ))?;
     let notice = |text| {
         p.stats.emit(MarketEvent::Notice {
             venue: ctx.venue(),
@@ -164,14 +146,7 @@ pub(super) async fn submit(
         .await
         .map_err(|_| pending(&marker))?;
     if !timely(p, &q) {
-        unsent(
-            p,
-            &key,
-            &marker,
-            &nonce_slot,
-            "Слот Fermi закрыт до сетевой отправки",
-        )
-        .await?;
+        unsent(p, &key, &marker, &nonce_slot, "Слот Fermi закрыт до сетевой отправки").await?;
         return Err(ctx.err(ErrorCode::StaleData, "Слот Fermi закрыт перед отправкой"));
     }
     let sent = dispatch::send(
@@ -188,14 +163,7 @@ pub(super) async fn submit(
     // строителю не передан, подпись точно не ушла) — резерв очереди снимается, как у закрытого слота выше.
     let sent = match sent {
         Err(e) if e.code != ErrorCode::OutcomeUnknown => {
-            unsent(
-                p,
-                &key,
-                &marker,
-                &nonce_slot,
-                "Бандл Fermi не передан строителю",
-            )
-            .await?;
+            unsent(p, &key, &marker, &nonce_slot, "Бандл Fermi не передан строителю").await?;
             return Err(e);
         }
         other => other,
@@ -247,12 +215,7 @@ async fn unsent(
         .await
         .map_err(|_| pending())?;
     let msg = format!("Очередь кошелька снова свободна: {reason}");
-    ctx.log(
-        crate::storage::journal::Level::Warn,
-        "send.queue_released_unsent",
-        msg,
-        None,
-    )
-    .await;
+    ctx.log(crate::storage::journal::Level::Warn, "send.queue_released_unsent", msg, None)
+        .await;
     Ok(())
 }

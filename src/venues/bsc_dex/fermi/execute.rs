@@ -2,6 +2,7 @@
 //! Вход из торгового или расчётного шага, зависящий от идентичности счёта, билета и кадра сборщика.
 #[path = "execute_submit.rs"]
 mod submission;
+use submission::submit;
 use super::super::{num, parts::Parts};
 use super::{routing::Prepared, slot::Proof};
 use crate::{
@@ -15,7 +16,6 @@ use alloy::primitives::{Address, B256, keccak256};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use submission::submit;
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Marker {

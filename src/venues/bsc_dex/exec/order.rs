@@ -103,18 +103,16 @@ pub fn order(
         },
     };
     if o.min_out.is_zero() {
-        let code = zero_min_code(
-            req.side,
-            req.exit_position,
-            o.amount_in,
-            num::to_units(usdt, usdt_dec),
-        );
+        let code = zero_min_code(req.side, req.exit_position, o.amount_in, num::to_units(usdt, usdt_dec));
         let reason = if code == ErrorCode::NotApplicable {
             "выход оценивается в одну минимальную единицу, защитный минимум округляется до нуля; остаток сохранён"
         } else {
             "минимум выхода 0 — обмен без минимума не отправляется"
         };
-        return Err(ctx.err(code, format!("{}: {reason}", e.family.title)));
+        return Err(ctx.err(
+            code,
+            format!("{}: {reason}", e.family.title),
+        ));
     }
     Ok(o)
 }

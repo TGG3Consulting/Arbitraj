@@ -4,8 +4,9 @@ use super::*;
 use std::io::Read;
 #[test]
 fn both_directions_use_actual_post_purchase_reserves_and_creator_floors() {
-    let archive =
-        include_bytes!("../../../../tests/data/first_run_dex_2026-11-26/motoswap_ethereum.json.gz");
+    let archive = include_bytes!(
+        "../../../../tests/data/first_run_dex_2026-11-26/motoswap_ethereum.json.gz"
+    );
     let mut body = String::new();
     flate2::read::GzDecoder::new(&archive[..])
         .read_to_string(&mut body)
@@ -26,7 +27,7 @@ fn both_directions_use_actual_post_purchase_reserves_and_creator_floors() {
         let reserves = [num(&pool["reserves"][0]), num(&pool["reserves"][1])];
         let mut state = MotoswapState {
             sides: None,
-            path_module: None,
+            path_module:None,
             fee_router_frozen: false,
             reserves,
             balances: reserves,

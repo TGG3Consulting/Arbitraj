@@ -28,16 +28,8 @@ pub async fn dexalot_check_key(
     State(st): State<AppState>,
     Path(id): Path<String>,
 ) -> Result<Json<crate::gateway::contract::ConnectionCheck>, ApiError> {
-    let venue = st
-        .registry
-        .get(&VenueId(id))
-        .await
-        .map_err(ApiError::gateway)?;
-    venue
-        .check_source_key("dexalot")
-        .await
-        .map(Json)
-        .map_err(ApiError::gateway)
+    let venue = st.registry.get(&VenueId(id)).await.map_err(ApiError::gateway)?;
+    venue.check_source_key("dexalot").await.map(Json).map_err(ApiError::gateway)
 }
 
 /// Ручная диагностика источника через общий контракт площадки.
@@ -67,15 +59,10 @@ pub async fn tokenlon_quote(
     if let Some(terms) = &req.firm
         && (terms.wallet != wallet || terms.allow_trade)
     {
-        return Err(ApiError::bad(
-            "Для просмотра выберите тот же кошелёк и запросите только расчёт",
-        ));
+        return Err(ApiError::bad("Для просмотра выберите тот же кошелёк и запросите только расчёт"));
     }
     let dex = super::wallets_dex::dex_for_at(&st, &wallet, Some(&venue)).await?;
-    dex.source_quote("tokenlon", req)
-        .await
-        .map(Json)
-        .map_err(ApiError::gateway)
+    dex.source_quote("tokenlon", req).await.map(Json).map_err(ApiError::gateway)
 }
 
 /// Совместимость с прежними адресами ручной проверки в этой ветке.

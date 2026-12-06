@@ -74,18 +74,11 @@ fn st() -> MutexGuard<'static, St> {
 /// Что делает: событие очереди кошелька (см. шапку). Принимает: отправителя, событие, имя кошелька, тикер газа
 /// площадки (dex.gas_ticker). Ошибок нет.
 pub fn on_event(n: &Notifier, q: &WalletQueue, name: &str, ticker: &str) {
-    let key = (
-        q.venue.0.clone(),
-        q.account.as_ref().map(|a| a.0.clone()).unwrap_or_default(),
-    );
+    let key = (q.venue.0.clone(), q.account.as_ref().map(|a| a.0.clone()).unwrap_or_default());
     let mut s = st();
     if let Some(stall) = &q.stall {
         let new = !s.open.contains_key(&key);
-        let o = Open {
-            name: name.into(),
-            ticker: ticker.into(),
-            stall: (**stall).clone(),
-        };
+        let o = Open { name: name.into(), ticker: ticker.into(), stall: (**stall).clone() };
         s.open.insert(key, o);
         if new {
             s.red_due = true;
@@ -138,12 +131,7 @@ fn begin_flush(s: &mut St) -> bool {
 /// всеми открытыми (если за окно был новый) и одно зелёное пачкой с разрешившимися — важная полоса. Принимает:
 /// отправителя. Ошибок нет.
 async fn flush(n: Notifier) {
-    match n
-        .settings
-        .integer(super::dispatch::CHAT_MIN_INTERVAL, At::default())
-        .ok()
-        .filter(|m| *m > 0)
-    {
+    match n.settings.integer(super::dispatch::CHAT_MIN_INTERVAL, At::default()).ok().filter(|m| *m > 0) {
         Some(ms) => tokio::time::sleep(Duration::from_millis(ms)).await,
         None => tokio::task::yield_now().await,
     }
@@ -180,11 +168,7 @@ fn red(s: &St) -> String {
 async fn timer(n: Notifier) {
     loop {
         let reset = st().reset;
-        let every = n
-            .settings
-            .integer(REPEAT, At::default())
-            .ok()
-            .filter(|s| *s > 0);
+        let every = n.settings.integer(REPEAT, At::default()).ok().filter(|s| *s > 0);
         let wake = WAKE.notified();
         match every {
             Some(secs) => {

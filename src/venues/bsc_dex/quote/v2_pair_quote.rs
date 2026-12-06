@@ -38,44 +38,8 @@ use super::v2_pair_sim::{Sim, judge};
 
 /// Вид без своего роутера: протокол V2 и нет своего пути исполнения (v2_fork_executor). Ошибок нет.
 pub fn kind_on(f: &Family) -> bool {
-    !f.variant.motoswap()
-        && !f.variant.fluid_lite()
-        && !f.variant.euler()
-        && !f.variant.ambient()
-        && !f.variant.llamma()
-        && !f.variant.empire()
-        && !super::uses_wallet_quoter(f.variant)
-        && !f.variant.umbrae()
-        && f.proto == Proto::V2
-        && (!f.tradable
-            || f.variant.dual_v2_execution()
-            || f.variant == super::super::pools::family_variant::Variant::OmniV2)
-        && !f.variant.frax_twamm()
-        && !matches!(
-            f.variant,
-            super::super::pools::family_variant::Variant::YieldBasis
-                | super::super::pools::family_variant::Variant::BancorLegacy
-                | super::super::pools::family_variant::Variant::BalancerV1
-                | super::super::pools::family_variant::Variant::MaverickOne
-                | super::super::pools::family_variant::Variant::Stabull
-                | super::super::pools::family_variant::Variant::Antfarm
-                | super::super::pools::family_variant::Variant::Surge
-                | super::super::pools::family_variant::Variant::Dagrow
-                | super::super::pools::family_variant::Variant::Temple
-                | super::super::pools::family_variant::Variant::Mooniswap
-                | super::super::pools::family_variant::Variant::DefiPlazaMulti
-                | super::super::pools::family_variant::Variant::DefiPlazaStable
-                | super::super::pools::family_variant::Variant::Brokerbot
-                | super::super::pools::family_variant::Variant::UniswapV1
-                | super::super::pools::family_variant::Variant::RubiconClassic
-                | super::super::pools::family_variant::Variant::Carbon
-                | super::super::pools::family_variant::Variant::MintClub
-                | super::super::pools::family_variant::Variant::Virtuals
-                | super::super::pools::family_variant::Variant::BunnySwap
-                | super::super::pools::family_variant::Variant::Memebox
-                | super::super::pools::family_variant::Variant::Oasis
-                | super::super::pools::family_variant::Variant::EtherVista
-        )
+    !f.variant.motoswap() && !f.variant.fluid_lite() && !f.variant.euler() && !f.variant.ambient() && !f.variant.llamma() && !f.variant.empire() && !super::uses_wallet_quoter(f.variant) && !f.variant.umbrae() && f.proto == Proto::V2 && (!f.tradable || f.variant.dual_v2_execution() || f.variant == super::super::pools::family_variant::Variant::OmniV2) && !f.variant.frax_twamm()
+        && !matches!(f.variant,super::super::pools::family_variant::Variant::YieldBasis | super::super::pools::family_variant::Variant::BancorLegacy | super::super::pools::family_variant::Variant::BalancerV1 | super::super::pools::family_variant::Variant::MaverickOne | super::super::pools::family_variant::Variant::Stabull | super::super::pools::family_variant::Variant::Antfarm | super::super::pools::family_variant::Variant::Surge | super::super::pools::family_variant::Variant::Dagrow | super::super::pools::family_variant::Variant::Temple | super::super::pools::family_variant::Variant::Mooniswap | super::super::pools::family_variant::Variant::DefiPlazaMulti | super::super::pools::family_variant::Variant::DefiPlazaStable | super::super::pools::family_variant::Variant::Brokerbot | super::super::pools::family_variant::Variant::UniswapV1 | super::super::pools::family_variant::Variant::RubiconClassic | super::super::pools::family_variant::Variant::Carbon | super::super::pools::family_variant::Variant::MintClub | super::super::pools::family_variant::Variant::Virtuals | super::super::pools::family_variant::Variant::BunnySwap | super::super::pools::family_variant::Variant::Memebox | super::super::pools::family_variant::Variant::Oasis | super::super::pools::family_variant::Variant::EtherVista)
 }
 
 /// Пул такого вида. Ошибок нет.
@@ -159,13 +123,9 @@ pub async fn out_at(
     amount: U256,
     block: &str,
 ) -> GatewayResult<U256> {
-    if let crate::core::types::PoolState::CandySwap(state) = &e.pool.state
-        && state.reserves != state.balances
-    {
-        return Box::pin(super::candy_wallet::quote(
-            ctx, e, state, token_in, amount, block,
-        ))
-        .await;
+    if let crate::core::types::PoolState::CandySwap(state)=&e.pool.state
+        && state.reserves!=state.balances {
+        return Box::pin(super::candy_wallet::quote(ctx,e,state,token_in,amount,block)).await;
     }
     let limit = ctx.dec("dex.quoter_max_diff_pct")?;
     let number = match block.strip_prefix("0x") {
@@ -175,22 +135,22 @@ pub async fn out_at(
             .await?
             .to::<u64>(),
     };
-    let (r, ratio) = if e.family.variant.live_v2_fee() {
-        current_rate_simulation(ctx, e, token_in, amount, number).await?
-    } else {
-        let (list, over, ratio) = calls(ctx, e, token_in, amount)?;
-        (
-            simulate::run_with(ctx, &list, &[], &[over], number).await?,
-            ratio,
-        )
-    };
+    let (r, ratio) =
+        if e.family.variant.live_v2_fee() {
+            current_rate_simulation(ctx, e, token_in, amount, number).await?
+        } else {
+            let (list, over, ratio) = calls(ctx, e, token_in, amount)?;
+            (
+                simulate::run_with(ctx, &list, &[], &[over], number).await?,
+                ratio,
+            )
+        };
     let t = e.family.title;
     let (code, why) = match judge(&r, token_in == e.pool.token0, amount, ratio, limit) {
         Sim::Ok { remote, .. } => {
-            if let crate::core::types::PoolState::CandySwap(state) = &e.pool.state {
-                return super::super::math::candy::net(remote, state.payout_bps)
-                    .filter(|v| !v.is_zero())
-                    .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "CandySwap: вся выплата удержана"));
+            if let crate::core::types::PoolState::CandySwap(state)=&e.pool.state {
+                return super::super::math::candy::net(remote,state.payout_bps)
+                    .filter(|v|!v.is_zero()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"CandySwap: вся выплата удержана"));
             }
             return Ok(remote);
         }
@@ -244,9 +204,9 @@ async fn current_rate_simulation(
     if parent.number != U64::from(number) {
         return Err(ctx.err(ErrorCode::BadResponse, "Неверная высота блока V2"));
     }
-    if e.family.variant == super::super::pools::family_variant::Variant::DiamondV2 {
-        let at = json!({"blockHash":parent.hash,"requireCanonical":true});
-        super::super::pools::diamond::check(ctx, e.family.id, false, &at).await?;
+    if e.family.variant==super::super::pools::family_variant::Variant::DiamondV2 {
+        let at=json!({"blockHash":parent.hash,"requireCanonical":true});
+        super::super::pools::diamond::check(ctx,e.family.id,false,&at).await?;
     }
     let rate = Rate::configured(
         ctx,
@@ -269,31 +229,16 @@ async fn current_rate_simulation(
             },
         );
         let candy = if let crate::core::types::PoolState::CandySwap(state) = &e.pool.state {
-            list.insert(
-                0,
-                Call {
-                    from: owner(),
-                    to: pair(ctx, e)?,
-                    input: Bytes::from_static(&super::super::math::candy::PAYOUT_RATE_SELECTOR),
-                },
-            );
+            list.insert(0,Call {from:owner(),to:pair(ctx,e)?,input:Bytes::from_static(&super::super::math::candy::PAYOUT_RATE_SELECTOR)});
             Some(state.payout_bps)
-        } else {
-            None
-        };
+        } else {None};
         let mut results =
             simulate::run_anchored(ctx, &list, &[], &[over], number.into(), Some(parent.hash))
                 .await?;
-        if let Some(expected) = candy {
-            let payout = results.remove(0);
-            if !payout.ok()
-                || payout.return_data.len() != 32
-                || U256::from_be_slice(&payout.return_data) != U256::from(expected)
-            {
-                return Err(ctx.err(
-                    ErrorCode::StaleData,
-                    "CandySwap: ставка выплаты изменилась к блоку сверки",
-                ));
+        if let Some(expected)=candy {
+            let payout=results.remove(0);
+            if !payout.ok() || payout.return_data.len()!=32 || U256::from_be_slice(&payout.return_data)!=U256::from(expected) {
+                return Err(ctx.err(ErrorCode::StaleData,"CandySwap: ставка выплаты изменилась к блоку сверки"));
             }
         }
         let observed = results.remove(0);

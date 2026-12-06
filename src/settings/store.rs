@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension,params};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, broadcast};
 
@@ -136,28 +136,16 @@ impl Store {
     }
 
     /// Read amount bands, activation and payment destination from one immutable settings snapshot.
-    pub fn channel_payment(
-        &self,
-        scope: &Scope,
-    ) -> Option<(Arc<super::tip_matrix::Matrix>, alloy_primitives::Address)> {
+    pub fn channel_payment(&self, scope: &Scope) -> Option<(Arc<super::tip_matrix::Matrix>, alloy_primitives::Address)> {
         let values = self.cache.load();
-        if !values.get("channel.tip_matrix_enabled", scope)?.as_bool()? {
-            return None;
-        }
-        let address = values
-            .get("channel.tip_address", scope)?
-            .as_str()?
-            .parse()
-            .ok()?;
+        if !values.get("channel.tip_matrix_enabled", scope)?.as_bool()? { return None; }
+        let address = values.get("channel.tip_address", scope)?.as_str()?.parse().ok()?;
         Some((values.tip_matrix(scope)?, address))
     }
 
     /// True when any channel has explicitly enabled its matrix.
     pub fn matrix_tips_enabled(&self) -> bool {
-        self.cache
-            .load()
-            .named("channel.tip_matrix_enabled")
-            .any(|(_, v)| v.as_bool() == Some(true))
+        self.cache.load().named("channel.tip_matrix_enabled").any(|(_, v)| v.as_bool() == Some(true))
     }
 
     /// Проверяет наличие настройки без копирования сохранённой таблицы.
@@ -235,7 +223,7 @@ impl Store {
         value: Option<Value>,
         by: &str,
     ) -> Result<Option<Change>, SetError> {
-        self.set_checked(name, scope, value, by, None).await
+        self.set_checked(name,scope,value,by,None).await
     }
 
     /// Что делает: меняет настройку в точной области. Перед изменением сверяет ожидаемое значение
@@ -247,11 +235,7 @@ impl Store {
     /// ядро сменило значение либо expected не совпало. При конфликте expected ключ и история сохраняются
     /// без изменений. Db — ошибка базы.
     pub async fn set_checked(
-        &self,
-        name: &str,
-        scope: Scope,
-        value: Option<Value>,
-        by: &str,
+        &self, name: &str, scope: Scope, value: Option<Value>, by: &str,
         expected: Option<Option<Value>>,
     ) -> Result<Option<Change>, SetError> {
         // Имени нет в каталоге (настройку удалили из кода, например dex.enabled) — разрешено только очистить
@@ -319,14 +303,8 @@ impl Store {
             }
         }
         let old = self.get_exact(name, &scope);
-        let conflict = || {
-            SetError::Invalid(format!(
-                "«{name}»: значение изменилось, обновите список перед сохранением"
-            ))
-        };
-        if expected.as_ref().is_some_and(|value| value != &old) {
-            return Err(conflict());
-        }
+        let conflict = ||SetError::Invalid(format!("«{name}»: значение изменилось, обновите список перед сохранением"));
+        if expected.as_ref().is_some_and(|value|value!=&old){return Err(conflict());}
         if old == new {
             return Ok(None);
         }
@@ -341,7 +319,7 @@ impl Store {
             old.as_ref().map(Value::to_string),
             new.as_ref().map(Value::to_string),
         );
-        let expected = expected.map(|v| v.map(|value| value.to_string()));
+        let expected=expected.map(|v|v.map(|value|value.to_string()));
         let written=self.db
             .call(move |c| {
                 let tx = c.transaction()?;
@@ -367,9 +345,7 @@ impl Store {
                 Ok(true)
             })
             .await?;
-        if !written {
-            return Err(conflict());
-        }
+        if !written{return Err(conflict());}
         // Решение 409: новый снимок значений под замком писателя кэша (settings/snapshot.rs); читатели видят старый
         // или новый снимок целиком.
         let applied = self.cache.update(

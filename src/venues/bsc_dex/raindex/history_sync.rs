@@ -7,11 +7,7 @@ pub(super) async fn hash_at(ctx: &Ctx, height: u64) -> GatewayResult<B256> {
 }
 
 pub(super) async fn range(
-    ctx: &Ctx,
-    profile: Profile,
-    prior: Cursor,
-    end: u64,
-    generation: u64,
+    ctx: &Ctx, profile: Profile, prior: Cursor, end: u64, generation: u64,
 ) -> GatewayResult<(Cursor, history_orders::Delta)> {
     let (last, hash) = prior;
     let head = hash_at(ctx, end).await?;
@@ -40,7 +36,8 @@ pub(super) async fn range(
         }
     }
     // Сдвиг поколения настроек — повтор (settings_epoch.rs), проверяется после всех чтений условия.
-    let refused = hash_at(ctx, last).await? != hash || hash_at(ctx, end).await? != head;
+    let refused = hash_at(ctx, last).await? != hash
+        || hash_at(ctx, end).await? != head;
     crate::venues::bsc_dex::settings_epoch::check(ctx, generation)?;
     if refused {
         return Err(no(
@@ -59,17 +56,11 @@ impl Worker {
         let mut replaced = None;
         if let Some((cursor, orders)) = saved.valid {
             if tip < cursor.0 {
-                self.tx.send_replace(Indexed {
-                    cursor: None,
-                    rows: orders,
-                });
+                self.tx.send_replace(Indexed { cursor: None, rows: orders });
                 return Err(no(ctx, "Raindex: узел ещё не достиг сохранённого блока"));
             }
             if hash_at(ctx, cursor.0).await? == cursor.1 {
-                self.tx.send_replace(Indexed {
-                    cursor: Some(cursor),
-                    rows: orders,
-                });
+                self.tx.send_replace(Indexed { cursor: Some(cursor), rows: orders });
                 self.cursor = Some(cursor);
                 return Ok(());
             }
@@ -117,10 +108,7 @@ impl Worker {
             return Err(no(ctx, "Raindex: другой читатель уже обновил позицию"));
         }
         self.cursor = Some(cursor);
-        self.tx.send_replace(Indexed {
-            cursor: Some(cursor),
-            rows: orders,
-        });
+        self.tx.send_replace(Indexed { cursor: Some(cursor), rows: orders });
         Ok(())
     }
 
@@ -135,12 +123,7 @@ impl Worker {
         full
     }
 
-    async fn advance(
-        &mut self,
-        ctx: &Ctx,
-        head: Cursor,
-        batch: u64,
-    ) -> GatewayResult<Option<(u64, u64)>> {
+    async fn advance(&mut self, ctx: &Ctx, head: Cursor, batch: u64) -> GatewayResult<Option<(u64,u64)>> {
         let tip = head.0;
         let generation = ctx.settings.generation();
         if self.cursor.is_none() {
@@ -152,11 +135,7 @@ impl Worker {
         if tip < last {
             return Err(no(ctx, "Raindex: узел отстаёт от позиции"));
         }
-        let canonical = if tip == last {
-            head.1
-        } else {
-            hash_at(ctx, last).await?
-        };
+        let canonical = if tip == last { head.1 } else { hash_at(ctx, last).await? };
         if canonical != hash {
             self.cursor = None;
             self.tx.send_modify(|s| s.cursor = None);

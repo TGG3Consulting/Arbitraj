@@ -109,34 +109,14 @@ pub struct Registry {
 impl Entry {
     /// Разные монеты ElfomoFi используют общий vault и меняют состояние одного pricing-контракта.
     pub fn shared_market(&self) -> Option<PoolRef> {
-        if let crate::core::types::PoolState::DefiPlaza(s) = &self.pool.state {
-            return Some(PoolRef::Member {
-                contract: s.pool,
-                coin: s.physical[0],
-            });
-        }
-        if (self.family.variant.llamma()
-            || self.family.variant == super::family_variant::Variant::YieldBasis)
-            && let PoolRef::Singleton { manager, .. } = &self.pool.reference
-        {
-            return Some(PoolRef::Contract(*manager));
-        }
-        if let crate::core::types::PoolState::BancorLegacy(s) = &self.pool.state {
-            return Some(PoolRef::Contract(s.converter));
-        }
-        if let crate::core::types::PoolState::BancorV3(s) = &self.pool.state {
-            return s.markets.iter().flatten().next().map(|m| PoolRef::Member {
-                contract: s.network,
-                coin: m.token,
-            });
+        if let crate::core::types::PoolState::DefiPlaza(s)=&self.pool.state{return Some(PoolRef::Member{contract:s.pool,coin:s.physical[0]});}
+        if (self.family.variant.llamma() || self.family.variant==super::family_variant::Variant::YieldBasis) && let PoolRef::Singleton{manager,..}=&self.pool.reference{return Some(PoolRef::Contract(*manager));}
+        if let crate::core::types::PoolState::BancorLegacy(s)=&self.pool.state {return Some(PoolRef::Contract(s.converter));}
+        if let crate::core::types::PoolState::BancorV3(s)=&self.pool.state {
+            return s.markets.iter().flatten().next().map(|m|PoolRef::Member{contract:s.network,coin:m.token});
         }
         if let crate::core::types::PoolState::UniswapV1(s) = &self.pool.state {
-            return s
-                .markets
-                .iter()
-                .flatten()
-                .next()
-                .map(|m| PoolRef::Contract(m.address));
+            return s.markets.iter().flatten().next().map(|m| PoolRef::Contract(m.address));
         }
         match &self.pool.reference {
             PoolRef::Member { contract, .. }
@@ -157,58 +137,30 @@ impl Entry {
 
     /// A V1 token-to-token edge draws from two independently registered ETH exchanges.
     pub fn second_liquidity_site(&self) -> Option<PoolRef> {
-        if let crate::core::types::PoolState::DefiPlaza(s) = &self.pool.state {
-            return Some(PoolRef::Member {
-                contract: s.pool,
-                coin: s.physical[1],
-            });
-        }
-        if let crate::core::types::PoolState::YieldBasisLev(s) = &self.pool.state {
-            return Some(PoolRef::Contract(s.amm));
-        }
-        if let crate::core::types::PoolState::YieldBasisPool(s) = &self.pool.state
-            && super::yield_basis::key(s.id).is_some_and(|(_, role, _)| role == 2)
-        {
-            return Some(PoolRef::Contract(s.amm));
-        }
-        if let crate::core::types::PoolState::BancorLegacy(s) = &self.pool.state {
-            return s.second.as_ref().map(|v| PoolRef::Contract(v.converter));
-        }
-        if let crate::core::types::PoolState::BancorV3(s) = &self.pool.state {
-            return s.markets.iter().flatten().nth(1).map(|m| PoolRef::Member {
-                contract: s.network,
-                coin: m.token,
-            });
+        if let crate::core::types::PoolState::DefiPlaza(s)=&self.pool.state{return Some(PoolRef::Member{contract:s.pool,coin:s.physical[1]});}
+        if let crate::core::types::PoolState::YieldBasisLev(s)=&self.pool.state{return Some(PoolRef::Contract(s.amm));}
+        if let crate::core::types::PoolState::YieldBasisPool(s)=&self.pool.state && super::yield_basis::key(s.id).is_some_and(|(_,role,_)|role==2){return Some(PoolRef::Contract(s.amm));}
+        if let crate::core::types::PoolState::BancorLegacy(s)=&self.pool.state {return s.second.as_ref().map(|v|PoolRef::Contract(v.converter));}
+        if let crate::core::types::PoolState::BancorV3(s)=&self.pool.state {
+            return s.markets.iter().flatten().nth(1).map(|m|PoolRef::Member{contract:s.network,coin:m.token});
         }
         if let crate::core::types::PoolState::UniswapV1(s) = &self.pool.state
-            && s.dual()
-        {
-            return s.markets[1].as_ref().map(|m| PoolRef::Contract(m.address));
+            && s.dual() {
+            return s.markets[1].as_ref().map(|m|PoolRef::Contract(m.address));
         }
         None
     }
 
     pub fn shares_liquidity(&self, other: &Entry) -> bool {
-        if self.family.variant.euler()
-            && other.family.variant.euler()
-            && let (
-                crate::core::types::PoolState::OraclePmm(a),
-                crate::core::types::PoolState::OraclePmm(b),
-            ) = (&self.pool.state, &other.pool.state)
-            && a.shared_accounts
-                .iter()
-                .any(|x| b.shared_accounts.contains(x))
-        {
-            return true;
-        }
+        if self.family.variant.euler() && other.family.variant.euler()
+            && let (crate::core::types::PoolState::OraclePmm(a),crate::core::types::PoolState::OraclePmm(b))=(&self.pool.state,&other.pool.state)
+            && a.shared_accounts.iter().any(|x|b.shared_accounts.contains(x)){return true;}
         let left = self.liquidity_site();
         let right = other.liquidity_site();
-        if left == right {
-            return true;
-        }
+        if left == right {return true;}
         let a = self.second_liquidity_site();
         let b = other.second_liquidity_site();
-        a.as_ref() == Some(&right) || b.as_ref() == Some(&left) || (a.is_some() && a == b)
+        a.as_ref()==Some(&right) || b.as_ref()==Some(&left) || (a.is_some() && a==b)
     }
 
     pub fn liquidity_site(&self) -> PoolRef {
@@ -281,13 +233,11 @@ impl Registry {
 
     /// Добавляет или заменяет запись. Поколение (решение 301 е2): прежнее, если состояние фактически то же, иначе новое.
     /// Ошибок нет.
-    pub fn put(&self, e: Entry) {
-        self.put_observed(e);
-    }
-    pub(super) fn put_observed(&self, mut e: Entry) -> bool {
+    pub fn put(&self, e: Entry) {self.put_observed(e);}
+    pub(super) fn put_observed(&self, mut e: Entry)->bool {
         // Решение 339: достоверная запись — пул прочитан, отметка неудачи (pool_fail.rs) снимается; ревью t153 (Н5):
         // отметок нет (339 выключено) — без замка карты отметок (атомарный счётчик в Fails::clear).
-        let ambient = e.pool.state.singleton_stamp().is_some();
+        let ambient=e.pool.state.singleton_stamp().is_some();
         if e.valid && !ambient {
             self.fails.clear(&e.pool.reference);
             // Решение 357 (ревью слияния, Б1): достоверная запись кладётся только полным чтением (lb_head.rs и
@@ -297,15 +247,13 @@ impl Registry {
         // Пул записан в реестр — экран видит его записью; отметка «ни разу не прочитан» (pool_unread.rs) долой.
         self.unread.clear(&e.pool.reference);
         let mut m = self.inner.write().unwrap_or_else(|p| p.into_inner());
-        if e.pool.state.singleton_stamp().is_some_and(|s| !s.current()) {
-            if m.contains(&e.pool.reference) {
-                return false;
-            }
+        if e.pool.state.singleton_stamp().is_some_and(|s|!s.current()) {
+            if m.contains(&e.pool.reference) {return false;}
             // Первое чтение до первой наблюдаемой головы нужно для следующей подписки.
-            e.valid = false;
+            e.valid=false;
         }
         let usable = e.valid || !ambient;
-        let accepted_ambient = (e.valid && ambient).then(|| e.pool.reference.clone());
+        let accepted_ambient=(e.valid && ambient).then(||e.pool.reference.clone());
         e.state_gen = match m.get(&e.pool.reference) {
             Some(old) if old.state_gen != 0 && super::state_gen::same(old, &e) => old.state_gen,
             _ => self.next_gen(),
@@ -317,10 +265,7 @@ impl Registry {
         self.publish_market_indexes(&m);
         self.version.fetch_add(1, Ordering::AcqRel);
         drop(m);
-        if let Some(r) = accepted_ambient {
-            self.fails.clear(&r);
-            self.holds.forget(&r);
-        }
+        if let Some(r)=accepted_ambient{self.fails.clear(&r);self.holds.forget(&r);}
         // Решение 403: отметка пары построителю отбора мелких пулов (quote/shallow_build.rs) — после записи; предел не
         // задан — одно атомарное чтение.
         self.shallow.wrote(&[pair]);

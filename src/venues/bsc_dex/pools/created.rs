@@ -76,8 +76,7 @@ pub async fn run(p: Pools, w: Watch) {
             .await;
         // Не задана — ждём её на лету (как fee_watch.rs, listen.rs: settings_wait), а не завершаемся навсегда молча.
         let read = || p.ctx.int("venue.ws_reconnect_pause_ms");
-        let Some(ms) =
-            super::super::settings_wait::until_ok(&p.ctx, "Новые пулы", "venue.ws", read).await
+        let Some(ms) = super::super::settings_wait::until_ok(&p.ctx, "Новые пулы", "venue.ws", read).await
         else {
             return;
         };
@@ -100,7 +99,7 @@ async fn session(p: &Pools, w: &Watch, list: Vec<Value>) -> String {
             .map(|a| B256::left_padding_from(a.as_slice()))
             .collect(),
     );
-    let quote_topic = B256::left_padding_from(w.usdt.as_slice());
+    let quote_topic=B256::left_padding_from(w.usdt.as_slice());
     for filter in list {
         match conn.subscribe(json!(["logs", filter])).await {
             Ok(mut sub) => {
@@ -108,7 +107,7 @@ async fn session(p: &Pools, w: &Watch, list: Vec<Value>) -> String {
                 let mine = mine.clone();
                 tokio::spawn(async move {
                     while let Some(raw) = sub.rx.recv().await {
-                        if relevant_for_quote(raw.get(), &mine, quote_topic) {
+                        if relevant_for_quote(raw.get(),&mine,quote_topic) {
                             let _ = tx.send(raw.get().to_string());
                         }
                     }
@@ -133,16 +132,15 @@ async fn session(p: &Pools, w: &Watch, list: Vec<Value>) -> String {
 /// Принимает: сырой лог, адреса монет (32 байта). Возвращает: да/нет; лог не разобран — да (поиск безопасен,
 /// пропуск — нет). Ошибок нет.
 pub fn relevant(raw: &str, mine: &HashSet<B256>) -> bool {
-    relevant_for_quote(raw, mine, B256::ZERO)
+    relevant_for_quote(raw,mine,B256::ZERO)
 }
 
 /// То же, что relevant, плюс NewExchange Uniswap V1 со встречным токеном quote в topics[1]. Принимает: сырой лог,
 /// адреса монет, встречный токен (32 байта; ноль — без Uniswap V1). Возвращает: да/нет. Ошибок нет.
-fn relevant_for_quote(raw: &str, mine: &HashSet<B256>, quote: B256) -> bool {
+fn relevant_for_quote(raw:&str,mine:&HashSet<B256>,quote:B256)->bool {
     use alloy::sol_types::SolEvent;
     match serde_json::from_str::<alloy::rpc::types::Log>(raw) {
-        Ok(log) => {
-            log.topics().iter().skip(1).any(|t| mine.contains(t))
+        Ok(log) => log.topics().iter().skip(1).any(|t| mine.contains(t))
             || log.topics().first().is_some_and(|t|super::balancer_v1::membership_topics().contains(t) || *t==super::balancer_v1::IBPool::LOG_NEW_POOL::SIGNATURE_HASH)
             || log.topic0().is_some_and(|h|super::aqua::topics().contains(h))
             // Токенов в topics нет (created_wide.rs): монету отбирает created_log.rs.
@@ -150,8 +148,7 @@ fn relevant_for_quote(raw: &str, mine: &HashSet<B256>, quote: B256) -> bool {
             || log.topics().first()==Some(&super::bancor_legacy::ILegacy::LiquidityPoolAdded::SIGNATURE_HASH)
             || log.topics().first()==Some(&super::bancor_v3::IBancor::PoolAdded::SIGNATURE_HASH)
             || (log.topics().first()==Some(&super::uniswap_v1::IFactory::NewExchange::SIGNATURE_HASH)
-            && !quote.is_zero() && log.topics().get(1)==Some(&quote))
-        }
+            && !quote.is_zero() && log.topics().get(1)==Some(&quote)),
         Err(_) => true,
     }
 }
@@ -169,25 +166,14 @@ async fn filters(p: &Pools, usdt: Address) -> Vec<Value> {
             continue;
         }
         // V2/V3: токены — topics[1], topics[2]; V4: PoolId — topics[1], валюты — topics[2], topics[3].
-        if family.variant == super::family_variant::Variant::BalancerV1 {
+        if family.variant==super::family_variant::Variant::BalancerV1 {
             out.push(json!({"address":addr,"topics":[t0]}));
-            let topics = super::balancer_v1::membership_topics();
-            let filter = json!({"topics":[topics]});
-            if !out.contains(&filter) {
-                out.push(filter);
-            }
+            let topics=super::balancer_v1::membership_topics();
+            let filter=json!({"topics":[topics]});
+            if !out.contains(&filter){out.push(filter);}
             continue;
         }
-        if family.variant.aqua()
-            || family.variant.llamma()
-            || matches!(
-                family.variant,
-                super::family_variant::Variant::YieldBasis
-                    | super::family_variant::Variant::UniswapV1
-                    | super::family_variant::Variant::BancorLegacy
-                    | super::family_variant::Variant::BancorV3
-            )
-        {
+        if family.variant.aqua() || family.variant.llamma() || matches!(family.variant,super::family_variant::Variant::YieldBasis | super::family_variant::Variant::UniswapV1 | super::family_variant::Variant::BancorLegacy | super::family_variant::Variant::BancorV3) {
             out.push(json!({"address":addr,"topics":[t0]}));
             continue;
         }

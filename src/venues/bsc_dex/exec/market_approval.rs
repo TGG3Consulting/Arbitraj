@@ -17,34 +17,21 @@ enum Spender {
 fn selected(mode: Option<RouterFeeMode>) -> Spender {
     use RouterFeeMode::*;
     match mode {
-        Some(
-            EulerModuleV5 { executor, .. }
-            | Llamma {
-                v5: Some(executor), ..
-            }
-            | YieldBasis {
-                v5: Some(executor), ..
-            }
-            | BancorLegacy {
-                v5: Some(executor), ..
-            },
-        ) => Spender::Selected(executor),
+        Some(EulerModuleV5{executor,..}|Llamma{v5:Some(executor),..}|YieldBasis{v5:Some(executor),..}|BancorLegacy{v5:Some(executor),..})=>Spender::Selected(executor),
         Some(
             NativeWallet { target, .. }
             | ProtectedWallet { target }
-            | NativeFlat { target, .. }
-            | BancorLegacy { target, .. }
-            | Mooniswap { target, .. }
-            | DefiPlaza { target, .. }
-            | YieldBasis { target, .. }
-            | BalancerV1 { target, .. }
-            | BancorV3 { target, .. }
-            | UniswapV1 { target, .. }
-            | Llamma {
-                target, v5: None, ..
-            }
-            | MotoswapPath { target, .. }
-            | FluidHop { target, .. }
+            | NativeFlat {target,..}
+            | BancorLegacy {target,..}
+            | Mooniswap {target,..}
+            | DefiPlaza {target,..}
+            | YieldBasis {target,..}
+            | BalancerV1 {target,..}
+            | BancorV3 {target,..}
+            | UniswapV1 {target,..}
+            | Llamma { target,v5:None,.. }
+            | MotoswapPath {target,..}
+            | FluidHop {target,..}
             | WalletBounds { target, .. }
             | Dagrow { target, .. }
             | AntfarmProceeds { target, .. },
@@ -58,10 +45,8 @@ impl Market {
         use RouterFeeMode::*;
         match self {
             Market::Ambient | Market::FluidDexLite => match mode {
-                Some(FluidHop { target, .. }) if matches!(self, Market::FluidDexLite) => {
-                    Spender::Selected(target)
-                }
-                Some(WalletBounds { target, .. }) => Spender::Selected(target),
+                Some(FluidHop{target,..}) if matches!(self, Market::FluidDexLite)=>Spender::Selected(target),
+                Some(WalletBounds {target,..}) => Spender::Selected(target),
                 _ => Spender::Missing,
             },
             Market::Carbon => match mode {
@@ -75,31 +60,10 @@ impl Market {
                 Some(ProtectedWallet { target }) => Spender::Selected(target),
                 _ => Spender::Factory,
             },
-            Market::BancorLegacy
-            | Market::Mooniswap
-            | Market::DefiPlaza
-            | Market::YieldBasis
-            | Market::BalancerV1
-            | Market::BancorV3
-            | Market::UniswapV1
-            | Market::Rubicon
-            | Market::NativeFlat => selected(mode),
-            Market::Prop => match mode {
-                Some(VenueFallback { target, .. }) => Spender::Selected(target),
-                _ => Spender::Missing,
-            },
-            Market::Motoswap => match mode {
-                Some(MotoswapPath { target, .. } | ProtectedWallet { target }) => {
-                    Spender::Selected(target)
-                }
-                _ => Spender::Missing,
-            },
-            Market::Aqua
-            | Market::Ammalgam
-            | Market::Aktionariat
-            | Market::Ranges
-            | Market::SafeSwap
-            | Market::Pendle => match mode {
+            Market::BancorLegacy | Market::Mooniswap | Market::DefiPlaza | Market::YieldBasis | Market::BalancerV1 | Market::BancorV3 | Market::UniswapV1 | Market::Rubicon | Market::NativeFlat=>selected(mode),
+            Market::Prop=>match mode {Some(VenueFallback{target,..})=>Spender::Selected(target),_=>Spender::Missing},
+            Market::Motoswap=>match mode{Some(MotoswapPath{target,..}|ProtectedWallet{target})=>Spender::Selected(target),_=>Spender::Missing},
+            Market::Aqua | Market::Ammalgam | Market::Aktionariat | Market::Ranges | Market::SafeSwap | Market::Pendle => match mode {
                 Some(ProtectedWallet { target }) => Spender::Selected(target),
                 _ => Spender::Missing,
             },
@@ -110,8 +74,7 @@ impl Market {
             | Market::Antfarm
             | Market::BaseStonk
             | Market::Angstrom
-            | Market::EulerSwap
-            | Market::Stabull
+            | Market::EulerSwap | Market::Stabull
             | Market::Integral
             | Market::Llamma
             | Market::Dagrow
@@ -135,10 +98,7 @@ pub(in crate::venues::bsc_dex) fn spender(
     e: &Entry,
     mode: Option<RouterFeeMode>,
 ) -> Option<GatewayResult<Address>> {
-    (matches!(mode, Some(RouterFeeMode::NativeFlat { .. }))
-        .then_some(Market::NativeFlat)
-        .or_else(|| Market::of(e)))
-    .map(|market| resolve(ctx, e, market.approval(mode)))
+    (matches!(mode,Some(RouterFeeMode::NativeFlat{..})).then_some(Market::NativeFlat).or_else(||Market::of(e))).map(|market| resolve(ctx, e, market.approval(mode)))
 }
 pub(in crate::venues::bsc_dex) fn signed(
     ctx: &Ctx,

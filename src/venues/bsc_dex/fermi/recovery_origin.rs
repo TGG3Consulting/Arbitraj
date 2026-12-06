@@ -1,12 +1,6 @@
 //! Поля исходной транзакции и канонического блока для восстановления Fermi и PropAMM.
 //! Сверка внешнего денежного шага привязывает сохранённый ключ к кошельку и подписанной ноге.
-use crate::{
-    gateway::{
-        errors::{ErrorCode, GatewayError},
-        pending::PendingRef,
-    },
-    venues::bsc_dex::{parts::Parts, send},
-};
+use crate::{gateway::{errors::{ErrorCode, GatewayError}, pending::PendingRef}, venues::bsc_dex::{parts::Parts, send}};
 use alloy::primitives::{Address, B256, Bytes, U64, U256};
 use serde::Deserialize;
 
@@ -54,10 +48,6 @@ pub(super) fn outer_matches(
 
 /// Возвращает ошибку ручной сверки с реквизитами первоначальной передачи.
 pub(super) fn unknown(p: &Parts, marker: &PendingRef) -> GatewayError {
-    p.ctx
-        .err(
-            ErrorCode::OutcomeUnknown,
-            "Fermi: исход по сохранённой подписи ещё не подтверждён",
-        )
+    p.ctx.err(ErrorCode::OutcomeUnknown, "Fermi: исход по сохранённой подписи ещё не подтверждён")
         .pending(marker.clone())
 }

@@ -251,10 +251,7 @@ impl LedgerDb {
             }
         });
         if self.send(job).is_err() {
-            tracing::error!(
-                what,
-                "ledger.sqlite: писатель недоступен — запись без ожидания не поставлена"
-            );
+            tracing::error!(what, "ledger.sqlite: писатель недоступен — запись без ожидания не поставлена");
         }
     }
 

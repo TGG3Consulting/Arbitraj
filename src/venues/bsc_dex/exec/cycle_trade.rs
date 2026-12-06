@@ -62,14 +62,10 @@ pub async fn trade(
     cycle_exec::below(ctx, expected, req.min_out)?;
     let (rates, source_at) = cycle_cost::rates_observed(q, req.cycle.base).await?;
     let rate_deadline = (|| {
-        if !ctx.settings.matrix_tips_enabled() || q.lag.check(ctx).is_err() {
-            return None;
-        }
+        if !ctx.settings.matrix_tips_enabled() || q.lag.check(ctx).is_err() { return None; }
         let head = env.heads.fresh(ctx).ok()?;
         cycle_rate_deadline(
-            &ctx.text("venue.quote_asset").ok()?,
-            source_at,
-            head.received_at,
+            &ctx.text("venue.quote_asset").ok()?, source_at, head.received_at,
             ctx.int("feed.stale_after_ms").ok()?,
         )
     })();
@@ -122,21 +118,17 @@ pub fn open(legs: &mut [super::super::quote::route_calc::Leg]) {
 }
 
 fn cycle_rate_deadline(
-    cash: &str,
-    source_at: Option<chrono::DateTime<chrono::Utc>>,
-    head_at: chrono::DateTime<chrono::Utc>,
-    max_age_ms: u64,
+    cash: &str, source_at: Option<chrono::DateTime<chrono::Utc>>,
+    head_at: chrono::DateTime<chrono::Utc>, max_age_ms: u64,
 ) -> Option<std::time::Instant> {
-    if cash != crate::settings::evm_profiles::LEDGER_QUOTE {
-        return None;
-    }
+    if cash != crate::settings::evm_profiles::LEDGER_QUOTE { return None; }
     crate::gateway::tip_budget::ProfitBudget::deadline(source_at?.min(head_at), max_age_ms)
 }
 
 #[cfg(test)]
 mod cycle_rate_tests {
     use super::cycle_rate_deadline;
-    use chrono::{Duration, Utc};
+    use chrono::{Duration,Utc};
 
     #[test]
     fn fresh_head_cannot_renew_an_old_rate_or_relabel_cash() {

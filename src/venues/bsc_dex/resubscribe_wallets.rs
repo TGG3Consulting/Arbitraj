@@ -61,10 +61,7 @@ impl Subs {
                 {
                     // Решение 497 (Q2): подписанная отмена этого nonce, записанная до подачи, — подаётся дальше и после
                     // перезапуска (каналы — текущие готовые; только legacy-транзакция — BSC).
-                    let row = super::wallet::queue_store::cancels_load(&b.ctx)
-                        .await
-                        .ok()
-                        .flatten();
+                    let row = super::wallet::queue_store::cancels_load(&b.ctx).await.ok().flatten();
                     let resend = row.as_ref().and_then(|r| resend_of(&b, r, *n));
                     super::wallet::auto_release::resume(
                         super::wallet::auto_release::Watch {
@@ -110,10 +107,7 @@ fn resend_of(
     row: &super::wallet::queue_store::Cancels,
     nonce: u64,
 ) -> Option<super::send::track_util::Resend> {
-    let raw = row
-        .raw
-        .clone()
-        .filter(|r| row.nonce == nonce && r.first().is_some_and(|x| *x >= 0xc0))?;
+    let raw = row.raw.clone().filter(|r| row.nonce == nonce && r.first().is_some_and(|x| *x >= 0xc0))?;
     let hash = alloy_primitives::keccak256(&raw);
     // Решение 497 (R2): записанная попытка — замещение (сделка) — только частные каналы; пустая отмена — и public.
     let purpose = if row.subs.contains(&hash) {

@@ -16,8 +16,7 @@ struct Pause {
 }
 impl Pause {
     fn left(self, now: Instant) -> Duration {
-        self.duration
-            .saturating_sub(now.saturating_duration_since(self.since))
+        self.duration.saturating_sub(now.saturating_duration_since(self.since))
     }
 }
 static PAUSES: LazyLock<Mutex<HashMap<Key, Pause>>> = LazyLock::new(Default::default);
@@ -34,10 +33,7 @@ impl Error {
     pub(crate) fn description(&self, limits: &Limits) -> String {
         match self {
             Self::Http(f) => f.text(limits),
-            Self::Held(left) => format!(
-                "запрос не отправлен: пауза сервиса, осталось {} мс",
-                left.as_millis()
-            ),
+            Self::Held(left) => format!("запрос не отправлен: пауза сервиса, осталось {} мс", left.as_millis()),
         }
     }
 }
@@ -63,20 +59,12 @@ fn pause(key: Key, status: StatusCode, retry_after_s: Option<u64>, limits: Limit
     {
         return;
     }
-    let duration = retry_after_s
-        .map(Duration::from_secs)
-        .unwrap_or(limits.head);
+    let duration = retry_after_s.map(Duration::from_secs).unwrap_or(limits.head);
     let mut pauses = PAUSES.lock().unwrap_or_else(|e| e.into_inner());
     let now = Instant::now();
     pauses.retain(|_, p| !p.left(now).is_zero());
     if !duration.is_zero() && pauses.get(&key).is_none_or(|p| p.left(now) < duration) {
-        pauses.insert(
-            key,
-            Pause {
-                since: now,
-                duration,
-            },
-        );
+        pauses.insert(key, Pause { since: now, duration });
     }
 }
 
@@ -86,9 +74,7 @@ pub(crate) async fn exchange(
     limits: Limits,
 ) -> Result<(StatusCode, String), Error> {
     let (key, req) = ready(service, req)?;
-    let reply = http::exchange_status::<true>(req, limits)
-        .await
-        .map_err(Error::Http)?;
+    let reply = http::exchange_status::<true>(req, limits).await.map_err(Error::Http)?;
     pause(key, reply.status, reply.retry_after_s, limits);
     Ok((reply.status, reply.text))
 }
@@ -101,11 +87,8 @@ pub(crate) async fn exchange_unmetered(
     limits: Limits,
 ) -> Result<(StatusCode, String), Error> {
     let (key, req) = ready(service, req)?;
-    let reply = http::full::<false>(req, limits, |status, retry| {
-        pause(key, status, retry, limits)
-    })
-    .await
-    .map_err(Error::Http)?;
+    let reply = http::full::<false>(req, limits, |status, retry| pause(key, status, retry, limits))
+        .await.map_err(Error::Http)?;
     Ok((reply.status, reply.text))
 }
 

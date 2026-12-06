@@ -177,8 +177,8 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
                 let rule = super::sell_range::rule_of(why, g);
                 // Unconditional sale uses the executable quote even when returning its
                 // proceeds is unpriced. Only a fully costed sale can fund a tip.
-                let tip_proceeds =
-                    (!super::manual_price::needs_individual_return(core, &deal)).then_some(v);
+                let tip_proceeds = (!super::manual_price::needs_individual_return(core, &deal))
+                    .then_some(v);
                 sell(core, deal, (q, b, turn, tip_proceeds), why, f, rule).await
             }
             Err(e) => {
@@ -250,12 +250,7 @@ pub(super) async fn sell(
     // пока ордер в полёте; проданное сразу в учёте памяти.
     let budget = proceeds.and_then(|value| {
         super::tip_budget::admitted(
-            core,
-            &v,
-            &deal.direction,
-            deal.invested,
-            deal.result_if(value),
-            q.at,
+            core, &v, &deal.direction, deal.invested, deal.result_if(value), q.at,
             deal.qty.checked_mul(q.avg_price).map(|v| (Side::Sell, v)),
         )
     });
@@ -280,10 +275,7 @@ pub(super) async fn sell(
     // Решение 496: ордер продажи — под номером ступени цены газа (число подтверждённых отмен продажи выхода этой
     // сделки; 0 — обычная цена): адаптер DEX берёт по нему цену транзакции и разрешения перед обменом.
     let rung = deal.exit_misses;
-    let trade = crate::gateway::exit_scope::rung_scope(
-        rung,
-        crate::gateway::tip_budget::scope(budget, trade),
-    );
+    let trade = crate::gateway::exit_scope::rung_scope(rung, crate::gateway::tip_budget::scope(budget, trade));
     // Ревью CI t198 (переполнение стека): продажа под замком — в куче.
     let (mut res, order) = super::step_timing::measure_if(
         on,
@@ -364,47 +356,47 @@ pub(super) async fn sell(
         // отправки после кнопки человека; исчерпание такой цепочки — продажа здесь по порогу (relay_here.rs). Повтор
         // после кнопки — уже автоматика (risk_count::auto), итог кнопки — «не продано, бот повторит сам».
         Err(e) => {
-            // Решение 496: продажа выхода на DEX не вошла в блок и отменена (подтверждённая отмена) — промах: следующая
-            // попытка пойдёт по ступени цены газа. Считается до решения «повтор / алерт / кнопка» — и когда сделка уходит
-            // человеку; сохраняется ближайшей записью сделки (повтор, алерт).
-            if e.cancel_confirmed() {
-                deal.exit_misses = deal.exit_misses.saturating_add(1);
+          // Решение 496: продажа выхода на DEX не вошла в блок и отменена (подтверждённая отмена) — промах: следующая
+          // попытка пойдёт по ступени цены газа. Считается до решения «повтор / алерт / кнопка» — и когда сделка уходит
+          // человеку; сохраняется ближайшей записью сделки (повтор, алерт).
+          if e.cancel_confirmed() {
+              deal.exit_misses = deal.exit_misses.saturating_add(1);
+          }
+          // Решение 497 Q4: отказ предпроверки до отправки — худшая цена этой попытки запоминается; повтор с той же
+          // ценой не уходит (sell_unsent::retry ждёт котировки с другой худшей ценой).
+          deal.refused_worst = (e.code == Some(ErrorCode::QuoteMismatch) && !e.sent)
+              .then(|| seen.as_ref().map(|w| w.price))
+              .flatten();
+          match super::sell_unsent::decide(core, &deal, &e, why) {
+            // Решение 235: повтор кнопки — снова продажа по рынку кнопкой (manual_sell.rs), не режим застрявшей
+            // монеты с его порогами; признак задачи остаётся ручным, итог кнопки — один, в конце.
+            super::sell_unsent::Retry::Go { pause_ms } if why == BUTTON => {
+                let job = super::sell_next::button_retry(core, deal, &e, pause_ms);
+                super::sell_loop::hop(job).await
             }
-            // Решение 497 Q4: отказ предпроверки до отправки — худшая цена этой попытки запоминается; повтор с той же
-            // ценой не уходит (sell_unsent::retry ждёт котировки с другой худшей ценой).
-            deal.refused_worst = (e.code == Some(ErrorCode::QuoteMismatch) && !e.sent)
-                .then(|| seen.as_ref().map(|w| w.price))
-                .flatten();
-            match super::sell_unsent::decide(core, &deal, &e, why) {
-                // Решение 235: повтор кнопки — снова продажа по рынку кнопкой (manual_sell.rs), не режим застрявшей
-                // монеты с его порогами; признак задачи остаётся ручным, итог кнопки — один, в конце.
-                super::sell_unsent::Retry::Go { pause_ms } if why == BUTTON => {
-                    let job = super::sell_next::button_retry(core, deal, &e, pause_ms);
-                    super::sell_loop::hop(job).await
-                }
-                super::sell_unsent::Retry::Go { pause_ms } => {
-                    super::manual_outcome::failed(
-                        core,
-                        &deal,
-                        why,
-                        &format!("{e} — бот повторит продажу сам"),
-                    )
-                    .await;
-                    let job = super::sell_next::unsent_retry(core, deal, &e, why, pause_ms);
-                    super::sell_loop::hop(job).await
-                }
-                super::sell_unsent::Retry::Here { max } => {
-                    let text = format!("{e} — повторы исчерпаны, бот продаёт здесь по порогу");
-                    super::manual_outcome::failed(core, &deal, why, &text).await;
-                    super::sell_loop::hop(super::sell_next::unsent_here(core, deal, &e, max)).await
-                }
-                r => {
-                    // Решение 177: итог кнопки — после алерта (запись уже обновлена или поставлена).
-                    let d = deal.clone();
-                    super::sell_unsent::alert(core, deal, &e, &r).await;
-                    super::manual_outcome::failed(core, &d, why, &e.message).await;
-                }
+            super::sell_unsent::Retry::Go { pause_ms } => {
+                super::manual_outcome::failed(
+                    core,
+                    &deal,
+                    why,
+                    &format!("{e} — бот повторит продажу сам"),
+                )
+                .await;
+                let job = super::sell_next::unsent_retry(core, deal, &e, why, pause_ms);
+                super::sell_loop::hop(job).await
             }
+            super::sell_unsent::Retry::Here { max } => {
+                let text = format!("{e} — повторы исчерпаны, бот продаёт здесь по порогу");
+                super::manual_outcome::failed(core, &deal, why, &text).await;
+                super::sell_loop::hop(super::sell_next::unsent_here(core, deal, &e, max)).await
+            }
+            r => {
+                // Решение 177: итог кнопки — после алерта (запись уже обновлена или поставлена).
+                let d = deal.clone();
+                super::sell_unsent::alert(core, deal, &e, &r).await;
+                super::manual_outcome::failed(core, &d, why, &e.message).await;
+            }
+          }
         }
     }
 }
@@ -415,12 +407,7 @@ pub(super) async fn sell(
 /// кнопки и факт против плана. Та же логика, что была в sell() после исполненного ордера (вынесена без изменений):
 /// живой путь и выяснение после перезапуска (core/restart_resolve.rs) зовут её. Принимает: ядро, сделку, итог продажи,
 /// причину продажи. Ошибок нет: всё — в учёт, журнал и уведомления.
-pub(super) async fn filled(
-    core: &Core,
-    mut deal: Deal,
-    r: crate::core::types::TradeResult,
-    why: &str,
-) {
+pub(super) async fn filled(core: &Core, mut deal: Deal, r: crate::core::types::TradeResult, why: &str) {
     let (v, a) = (deal.at.clone(), deal.held_asset().clone());
     deal.sale_unsure = false;
     // Решение 496: продажа исполнена — цепочка ожидания очереди кошелька кончилась.

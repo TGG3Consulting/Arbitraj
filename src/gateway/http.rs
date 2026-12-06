@@ -120,9 +120,7 @@ pub struct Reply {
 /// Отправляет запрос и дочитывает ответ. Принимает: запрос (без общего срока reqwest), сроки и пределы.
 /// Возвращает: (HTTP-код, текст тела). Ошибки: Fail.
 pub async fn exchange(req: RequestBuilder, lim: Limits) -> Result<(StatusCode, String), Fail> {
-    full::<false>(req, lim, |_, _| {})
-        .await
-        .map(|r| (r.status, r.text))
+    full::<false>(req, lim, |_, _| {}).await.map(|r| (r.status, r.text))
 }
 
 /// То же, что exchange, но отдаёт и заголовок Retry-After (MEXC: «Responses with 418 or 429 include a Retry-After

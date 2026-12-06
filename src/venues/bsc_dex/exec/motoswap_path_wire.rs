@@ -1,16 +1,10 @@
 //! Проверка нескольких пар Motoswap и подготовка единого вызова FeeRouter или модуля.
 //! Планировщик маршрута передаёт последовательность валют и пар; роли и версию модуля проверяем на одном блоке.
 use super::{bad, shape, terms};
-use crate::{
-    gateway::errors::GatewayResult,
-    venues::bsc_dex::{
-        ctx::Ctx,
-        exec::motoswap_wallet::{Route, abi::IModule},
-        node::call::canonical,
-        pools::{motoswap, registry::Entry},
-        quote::v2_wallet_sim as sim,
-    },
-};
+use crate::{gateway::errors::GatewayResult, venues::bsc_dex::{
+    ctx::Ctx, exec::motoswap_wallet::{Route, abi::IModule}, node::call::canonical,
+    pools::{motoswap, registry::Entry}, quote::v2_wallet_sim as sim,
+}};
 use alloy_primitives::{Address, U256};
 use serde_json::Value;
 
@@ -58,7 +52,10 @@ pub(in crate::venues::bsc_dex) async fn path_wire(
         return Err(bad(ctx));
     }
     Ok((
-        sim::Wire::MotoswapPath(t, std::sync::Arc::new(Route { pools, path })),
+        sim::Wire::MotoswapPath(
+            t,
+            std::sync::Arc::new(Route { pools, path }),
+        ),
         states,
     ))
 }

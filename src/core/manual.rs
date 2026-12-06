@@ -350,15 +350,13 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, 
     // событием (manual_outcome.rs: правка сообщения записи в Telegram).
     // Решение 235: кнопка — без порогов убытка на всём пути (manual_sell.rs); «Продать и перегнать» — manual_relay.rs.
     // Решение 497 (M1): подтверждение газа выше потолка (если дано) — в задачу продажи (exit_scope::carry).
-    tokio::spawn(crate::gateway::exit_scope::carry(
-        super::risk_count::manual(async move {
-            if ret {
-                super::manual_relay::run(&c, deal).await
-            } else {
-                super::sell::market(&c, deal, super::sell::BUTTON).await
-            }
-        }),
-    ));
+    tokio::spawn(crate::gateway::exit_scope::carry(super::risk_count::manual(async move {
+        if ret {
+            super::manual_relay::run(&c, deal).await
+        } else {
+            super::sell::market(&c, deal, super::sell::BUTTON).await
+        }
+    })));
     Ok(if ret {
         format!("Сделка {id}: оценка площадок и продажа по рынку запущены — итог придёт отдельно")
     } else {

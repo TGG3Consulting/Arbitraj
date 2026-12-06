@@ -23,27 +23,15 @@ pub(super) struct WalletQuoter {
 
 pub(super) fn wallet_quoter(variant: Variant) -> Option<WalletQuoter> {
     match variant {
-        v if v.euler() => Some(WalletQuoter {
-            request: super::super::pools::euler_quotes::request,
-            payout: super::super::pools::integral_quotes::payout,
+        v if v.euler() => Some(WalletQuoter{request:super::super::pools::euler_quotes::request,payout:super::super::pools::integral_quotes::payout}),
+        Variant::Stabull => Some(WalletQuoter{request:super::super::pools::stabull_quotes::request,payout:super::super::pools::integral_quotes::payout}),
+        Variant::MaverickOne => Some(WalletQuoter{
+            request:super::super::pools::maverick_one_quotes::request,
+            payout:super::super::pools::maverick_one_quotes::payout,
         }),
-        Variant::Stabull => Some(WalletQuoter {
-            request: super::super::pools::stabull_quotes::request,
-            payout: super::super::pools::integral_quotes::payout,
-        }),
-        Variant::MaverickOne => Some(WalletQuoter {
-            request: super::super::pools::maverick_one_quotes::request,
-            payout: super::super::pools::maverick_one_quotes::payout,
-        }),
-        v if v.prop_venue() => Some(WalletQuoter {
-            request: super::super::pools::prop_quotes::request,
-            payout: super::super::pools::prop_quotes::payout,
-        }),
-        Variant::IntegralSize => Some(WalletQuoter {
-            request: super::super::pools::integral_quotes::request,
-            payout: super::super::pools::integral_quotes::payout,
-        }),
-        Variant::DegenSwap => Some(WalletQuoter {
+        v if v.prop_venue()=>Some(WalletQuoter{request:super::super::pools::prop_quotes::request,payout:super::super::pools::prop_quotes::payout}),
+        Variant::IntegralSize=>Some(WalletQuoter{request:super::super::pools::integral_quotes::request,payout:super::super::pools::integral_quotes::payout}),
+        Variant::DegenSwap => Some(WalletQuoter{
             request: super::super::pools::degenswap_quotes::request,
             payout: super::super::pools::degenswap_quotes::payout,
         }),
@@ -64,42 +52,18 @@ pub(super) struct BookQuoter {
     pub request: QuoteRequest,
     pub payout: fn(&Entry, Address, U256, &[u8]) -> Option<U256>,
 }
-pub(super) fn order_book_quoter(variant: Variant) -> Option<BookQuoter> {
-    use super::super::pools::{carbon_quote, rubicon};
+pub(super) fn order_book_quoter(variant:Variant)->Option<BookQuoter>{
+    use super::super::pools::{carbon_quote,rubicon};
     match variant {
-        Variant::Ammalgam => Some(BookQuoter {
-            request: super::super::pools::ammalgam::request,
-            payout: super::super::pools::ammalgam::payout,
-        }),
-        _ if variant.fluid_lite() => Some(BookQuoter {
-            request: super::super::pools::fluid_dex_lite::request,
-            payout: super::super::pools::fluid_dex_lite::payout,
-        }),
-        _ if variant.ambient() => Some(BookQuoter {
-            request: super::super::pools::ambient::request,
-            payout: super::super::pools::ambient::payout,
-        }),
-        Variant::Llamma(_) => Some(BookQuoter {
-            request: super::super::pools::llamma_quotes::request,
-            payout: super::super::pools::llamma_quotes::payout,
-        }),
-        Variant::Mooniswap => Some(BookQuoter {
-            request: super::super::pools::mooniswap::request,
-            payout: super::super::pools::mooniswap::payout,
-        }),
-        Variant::Brokerbot => Some(BookQuoter {
-            request: super::super::pools::brokerbot_quotes::request,
-            payout: super::super::pools::brokerbot_quotes::payout,
-        }),
-        Variant::RubiconClassic => Some(BookQuoter {
-            request: rubicon::request,
-            payout: rubicon::payout,
-        }),
-        Variant::Carbon => Some(BookQuoter {
-            request: carbon_quote::request,
-            payout: carbon_quote::payout,
-        }),
-        _ => None,
+        Variant::Ammalgam=>Some(BookQuoter{request:super::super::pools::ammalgam::request,payout:super::super::pools::ammalgam::payout}),
+        _ if variant.fluid_lite()=>Some(BookQuoter{request:super::super::pools::fluid_dex_lite::request,payout:super::super::pools::fluid_dex_lite::payout}),
+        _ if variant.ambient()=>Some(BookQuoter{request:super::super::pools::ambient::request,payout:super::super::pools::ambient::payout}),
+        Variant::Llamma(_)=>Some(BookQuoter{request:super::super::pools::llamma_quotes::request,payout:super::super::pools::llamma_quotes::payout}),
+        Variant::Mooniswap=>Some(BookQuoter{request:super::super::pools::mooniswap::request,payout:super::super::pools::mooniswap::payout}),
+        Variant::Brokerbot=>Some(BookQuoter{request:super::super::pools::brokerbot_quotes::request,payout:super::super::pools::brokerbot_quotes::payout}),
+        Variant::RubiconClassic=>Some(BookQuoter{request:rubicon::request,payout:rubicon::payout}),
+        Variant::Carbon=>Some(BookQuoter{request:carbon_quote::request,payout:carbon_quote::payout}),
+        _=>None,
     }
 }
 
@@ -127,14 +91,7 @@ impl Quoting {
             native || native_cash,
         ))
         .await;
-        alternatives.extend(
-            Box::pin(super::fluid_hop_pricing::candidates(
-                &pick,
-                &input,
-                native || native_cash,
-            ))
-            .await,
-        );
+        alternatives.extend(Box::pin(super::fluid_hop_pricing::candidates(&pick,&input,native||native_cash)).await);
         if compare_single && !native_cash && !alternatives.is_empty() {
             v2_fallback::private(&pick, &input, &mut alternatives);
         }
@@ -158,9 +115,7 @@ impl Quoting {
             Err(e) => Err(e),
         };
         for (quote, approval) in alternatives {
-            if native_cash && !vista_pricing::terminal_cash(&self.reg, quote.route.as_ref()) {
-                continue;
-            }
+            if native_cash && !vista_pricing::terminal_cash(&self.reg,quote.route.as_ref()) {continue;}
 
             let Ok(other) = self
                 .finish(quote, (coin_dec, usdt_dec), gas, fees, native, approval, tm)
@@ -203,11 +158,8 @@ mod tests {
 
     #[test]
     fn recorded_fluid_market_uses_the_original_resolver() {
-        let raw = include_bytes!(
-            "../../../../tests/data/first_run_dex_2026-11-26/fluid_dex_lite_wallet.json.gz"
-        );
-        let wallet: serde_json::Value =
-            serde_json::from_reader(flate2::read::GzDecoder::new(&raw[..])).unwrap();
+        let raw = include_bytes!("../../../../tests/data/first_run_dex_2026-11-26/fluid_dex_lite_wallet.json.gz");
+        let wallet: serde_json::Value = serde_json::from_reader(flate2::read::GzDecoder::new(&raw[..])).unwrap();
         let kind = wallet["manifest"]["kind"].as_str().unwrap();
         let family = families::make(kind, kind).unwrap();
         assert!(family.variant.fluid_lite());
@@ -230,15 +182,15 @@ mod tests {
             assert_eq!((quoter.payout)(&reply), Some(U256::ONE));
             assert_eq!((quoter.payout)(&reply[..32]), None);
         }
-        for kind in ["maverick_v1", "maverick_v1_module"] {
-            let f = families::make("maverick", kind).unwrap();
+        for kind in ["maverick_v1","maverick_v1_module"] {
+            let f=families::make("maverick",kind).unwrap();
             assert!(!super::super::v2_pair_quote::kind_on(f));
-            let quoter = wallet_quoter(f.variant).unwrap();
-            let mut reply = [0u8; 32];
-            assert_eq!((quoter.payout)(&reply), None);
-            reply[31] = 7;
-            assert_eq!((quoter.payout)(&reply), Some(U256::from(7)));
-            assert_eq!((quoter.payout)(&reply[..31]), None);
+            let quoter=wallet_quoter(f.variant).unwrap();
+            let mut reply=[0u8;32];
+            assert_eq!((quoter.payout)(&reply),None);
+            reply[31]=7;
+            assert_eq!((quoter.payout)(&reply),Some(U256::from(7)));
+            assert_eq!((quoter.payout)(&reply[..31]),None);
         }
         let fork = families::make("pair", "v2_fork_executor").unwrap();
         assert!(wallet_quoter(fork.variant).is_none());

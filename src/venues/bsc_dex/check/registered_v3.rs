@@ -16,10 +16,9 @@ use alloy_primitives::{Address, Bytes, U256};
 use serde_json::json;
 
 pub(super) fn configured(ctx: &Ctx, e: &Entry) -> bool {
-    registered_router::wallet_module(ctx, e).is_some()
-        || (e.family.variant.exact_router()
-            && registered_router::eligible(ctx, e.family.id, e.coin, e.usdt)
-            && registered_router::target(ctx, e).is_ok())
+    registered_router::wallet_module(ctx,e).is_some() || (e.family.variant.exact_router()
+        && registered_router::eligible(ctx,e.family.id,e.coin,e.usdt)
+        && registered_router::target(ctx,e).is_ok())
 }
 pub(super) async fn funded(
     ctx: &Ctx,
@@ -42,18 +41,10 @@ pub(super) async fn funded(
 pub(super) async fn router(ctx: &Ctx, e: &Entry, head: Head) -> GatewayResult<Address> {
     let at = head.selector();
     if e.family.variant == Variant::MaverickTwoRouter
-        && [e.coin, e.usdt].contains(&ctx.addr("dex.native_wrapped")?)
-    {
-        return Err(ctx.err(
-            ErrorCode::NotApplicable,
-            "Двусторонней пробе Maverick с оплатой WETH требуется V5",
-        ));
+        && [e.coin, e.usdt].contains(&ctx.addr("dex.native_wrapped")?) {
+        return Err(ctx.err(ErrorCode::NotApplicable, "Двусторонней пробе Maverick с оплатой WETH требуется V5"));
     }
-    if registered_router::wallet_module(ctx, e).is_some()
-        && let Ok(m) = registered_router::checked_module(ctx, e, &at).await
-    {
-        return Ok(m);
-    }
+    if registered_router::wallet_module(ctx,e).is_some() && let Ok(m)=registered_router::checked_module(ctx,e,&at).await{return Ok(m)}
     if e.family.variant.classic_wallet() {
         Box::pin(super::super::pools::solidly_proxy::router(
             ctx, e, e.usdt, e.coin, &at,
@@ -81,22 +72,12 @@ pub(super) fn leg(
         now.checked_add(ctx.int("dex.deadline_s")?)
             .ok_or_else(fail)?,
     );
-    let d = if e.family.variant.classic_wallet()
-        || matches!(
-            e.family.variant,
-            Variant::V2ExactRouter | Variant::EmpireNominal
-        ) {
-        super::super::exec::solidly_router_wallet::Market::from_entry(ctx, e)?.order(
-            order.token_in,
-            order.token_out,
-            order.amount_in,
-            order.min_out,
-            wallet,
-            end,
-        )
+    let d=if e.family.variant.classic_wallet() || matches!(e.family.variant,Variant::V2ExactRouter|Variant::EmpireNominal) {
+        super::super::exec::solidly_router_wallet::Market::from_entry(ctx,e)?.order(
+            order.token_in,order.token_out,order.amount_in,order.min_out,wallet,end)
     } else {
-        let mut m = Market::from_entry(ctx, e).ok_or_else(fail)?;
-        m.wallet_module = registered_router::wallet_module(ctx, e) == Some(router);
+        let mut m=Market::from_entry(ctx,e).ok_or_else(fail)?;
+        m.wallet_module=registered_router::wallet_module(ctx,e)==Some(router);
         m.order(
             order.token_in,
             order.token_out,
@@ -107,18 +88,9 @@ pub(super) fn leg(
         )
     };
     Ok((
-        if e.family.variant == Variant::SlipstreamUniversal {
-            approve::all(
-                ctx,
-                order.token_in,
-                ctx.dex_addr("dex.permit2", e.family.id)?,
-                router,
-                order.amount_in,
-                now,
-            )?
-        } else {
-            approve::fork_all(ctx, order.token_in, router, order.amount_in)?
-        },
+        if e.family.variant==Variant::SlipstreamUniversal {
+            approve::all(ctx,order.token_in,ctx.dex_addr("dex.permit2",e.family.id)?,router,order.amount_in,now)?
+        }else{approve::fork_all(ctx, order.token_in, router, order.amount_in)?},
         router,
         d,
     ))

@@ -141,7 +141,8 @@ fn recovers_both_physical_pools_and_the_signed_terminal_minimum() {
             deadline,
             route: Some(Route { pools, path }),
         };
-        let mut saved: Proof = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        let mut saved: Proof =
+            serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
         let logs: Vec<SimLog> = serde_json::from_value(r["logs"].clone()).unwrap();
         assert_eq!(saved.data(), raw);
         assert_eq!(

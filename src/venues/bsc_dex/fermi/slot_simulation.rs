@@ -1,9 +1,7 @@
 //! Котировщик и исполнитель Fermi запрашивают состояние, цену и симуляцию исполнения.
 //! Проверяются хеш родителя, номер блока, время кадра и подписанные пределы кошелька.
-use super::super::{
-    Ctx, Deployment, Frame, Head, SimBlock, SimCall, deployment, quoteAmountsCall, rpc,
-};
 use super::{Proof, executeCall};
+use super::super::{Ctx, Deployment, Frame, Head, SimBlock, SimCall, deployment, quoteAmountsCall, rpc};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, B256, Bytes, I256, U64, U256};

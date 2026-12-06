@@ -149,11 +149,7 @@ impl Journal {
         self.db
             .call(move |c| {
                 // Отдельный диапазон даёт SQLite прямой поиск rowid даже у глубокой страницы.
-                let range = if before_id.is_some() {
-                    "WHERE id < ?2"
-                } else {
-                    ""
-                };
+                let range = if before_id.is_some() { "WHERE id < ?2" } else { "" };
                 let mut st = c.prepare(&format!(
                     "SELECT {COLUMNS} FROM journal {range} ORDER BY id DESC LIMIT ?1"
                 ))?;

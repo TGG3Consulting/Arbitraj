@@ -62,8 +62,7 @@ impl Bus {
 
 /// Решение 497 (spec-T Д, Р13.8): копии новых алертов «Неудачных» (routes.rs DUTY_COPY) — ждут сбора задачей
 /// дежурного (на процесс).
-static RELAYED: std::sync::LazyLock<std::sync::Mutex<Vec<Incident>>> =
-    std::sync::LazyLock::new(Default::default);
+static RELAYED: std::sync::LazyLock<std::sync::Mutex<Vec<Incident>>> = std::sync::LazyLock::new(Default::default);
 static RELAY_WAKE: std::sync::LazyLock<Notify> = std::sync::LazyLock::new(Notify::new);
 
 /// Что делает: решение 497 (spec-T Д) — копия алерта «Неудачных» дежурному: тот же текст без кнопок, ключ
@@ -71,10 +70,7 @@ static RELAY_WAKE: std::sync::LazyLock<Notify> = std::sync::LazyLock::new(Notify
 /// дальше — существующие store::put / delivery::flush. Принимает: код события, текст. Ошибок нет.
 pub fn relay(code: &str, text: &str) {
     let key = format!("n.{code}.{}", chrono::Utc::now().timestamp_millis());
-    RELAYED
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .push(Incident::relay(key, text.to_string()));
+    RELAYED.lock().unwrap_or_else(|p| p.into_inner()).push(Incident::relay(key, text.to_string()));
     RELAY_WAKE.notify_one();
 }
 
@@ -192,10 +188,7 @@ async fn send(core: &Core, n: &Notifier, added: &Notify) {
                 let keys: Vec<_> = pending.keys().cloned().collect();
                 let chats = n
                     .settings
-                    .list(
-                        "telegram.duty_chat_ids",
-                        crate::settings::read::At::default(),
-                    )
+                    .list("telegram.duty_chat_ids", crate::settings::read::At::default())
                     .is_ok_and(|c| !c.is_empty());
                 pending.retain(|_, i| (i.relay && chats) || (enabled && limits.qualifies(i)));
                 if !pending.is_empty() {

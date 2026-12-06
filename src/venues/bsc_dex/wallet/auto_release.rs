@@ -98,17 +98,14 @@ fn start(w: Watch, p: Option<super::super::parts::Parts>) {
     }
     // Решение 497 (REGRESSION-batch.md §4б): автоснятие читает узел (квитанции, nonce) классом сделки Trade — как
     // трекер (exec/txs.rs: priority::scope), а не фоном наравне с пачками котировок. Задача tokio класс не наследует.
-    tokio::spawn(crate::gateway::urgency::scope(
-        crate::gateway::urgency::Urgency::Trade,
-        async move {
-            let hash = w.hash;
-            run(w, p).await;
-            RUNNING
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .remove(&hash);
-        },
-    ));
+    tokio::spawn(crate::gateway::urgency::scope(crate::gateway::urgency::Urgency::Trade, async move {
+        let hash = w.hash;
+        run(w, p).await;
+        RUNNING
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&hash);
+    }));
 }
 
 /// Остановка всё та же (Halted с этим хешем). Ошибок нет.
@@ -141,9 +138,7 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
         let Some(from) = w.from.or_else(|| signer::address(&w.ctx).ok()) else {
             continue;
         };
-        if scan_after.is_some_and(|at| std::time::Instant::now() < at) {
-            continue;
-        }
+        if scan_after.is_some_and(|at| std::time::Instant::now() < at) { continue; }
         let Ok(n) =
             rpc::call::<U64>(&w.ctx, "eth_getTransactionCount", json!([from, "latest"])).await
         else {
@@ -167,12 +162,9 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
                         w.ctx.log(Level::Warn, "send.queue_halted", t, None).await;
                     }
                     fed = Some(head);
-                    super::super::send::resubmit(&w.ctx, &r.ready, &r.raw, head + r.bundle_max)
-                        .await;
+                    super::super::send::resubmit(&w.ctx, &r.ready, &r.raw, head + r.bundle_max).await;
                 }
-            } else if let (None, Some(f), Some(head)) =
-                (&w.resend, super::queue_stall::feed(w.queue.stall()), head)
-            {
+            } else if let (None, Some(f), Some(head)) = (&w.resend, super::queue_stall::feed(w.queue.stall()), head) {
                 // Решение 497 (Q3): подписанной отмены нет из-за нехватки газа — раз в send.max_wait_blocks попытка
                 // подписать её (send/gas_feed.rs); удалась — событие (gas_short снят: ядро gas.funded), дальше обычная
                 // подача.
@@ -218,8 +210,7 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
                 }
                 Ok(None) => {
                     use super::preintent_recover::{self, Recovery};
-                    match preintent_recover::recover(&w.ctx, &w.queue, from, w.nonce, w.hash).await
-                    {
+                    match preintent_recover::recover(&w.ctx, &w.queue, from, w.nonce, w.hash).await {
                         Ok(Recovery::Ordinary) => ordinary = true,
                         Ok(Recovery::Adopted(m)) => {
                             w.hash = m.root;
@@ -232,8 +223,7 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
                             // Решение 496: nonce могла занять наша же отмена — тогда очередь снимается.
                             let held = (w.nonce, w.hash);
                             if let Some(block) =
-                                hashes::cancel_block(&w.ctx, from, held, w.cancels.as_ref(), hash)
-                                    .await
+                                hashes::cancel_block(&w.ctx, from, held, w.cancels.as_ref(), hash).await
                             {
                                 return release(&w, hash, block).await;
                             }
@@ -243,9 +233,7 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
                         }
                         Ok(Recovery::Waiting) | Err(_) => {
                             // Historical nonce reads are significantly heavier than watching the latest count.
-                            scan_after = Some(
-                                std::time::Instant::now() + std::time::Duration::from_secs(10),
-                            );
+                            scan_after = Some(std::time::Instant::now() + std::time::Duration::from_secs(10));
                             continue;
                         }
                     }
@@ -257,8 +245,7 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
         let mut found = Vec::new();
         let mut failed = false;
         for h in hashes::hashes(&w.ctx, w.nonce, w.hash, w.cancels.as_ref()).await {
-            match rpc::call::<Option<Mined>>(&w.ctx, "eth_getTransactionReceipt", json!([h])).await
-            {
+            match rpc::call::<Option<Mined>>(&w.ctx, "eth_getTransactionReceipt", json!([h])).await {
                 Ok(Some(m)) => found.push((h, m)),
                 Ok(None) => {}
                 Err(_) => failed = true,
@@ -341,10 +328,7 @@ async fn release(w: &Watch, hit: B256, block: u64) {
         overdue: false,
         stall: None,
         // Решение 497 (E1): вошедшая (исходная, замещение или отмена) закрывает застревание.
-        resolved: super::queue_stall::resolve(
-            w.queue.stall(),
-            super::queue_stall::End::Landed(hit, block),
-        )
-        .map(Box::new),
+        resolved: super::queue_stall::resolve(w.queue.stall(), super::queue_stall::End::Landed(hit, block))
+            .map(Box::new),
     }));
 }

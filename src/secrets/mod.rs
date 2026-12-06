@@ -32,47 +32,15 @@ pub const TELEGRAM_DAILY_TOKEN: &str = "telegram.daily_bot_token";
 /// Известные секреты: имя, к чему относится (площадка или «система»), описание — для интерфейса.
 /// Новая площадка или сервис добавляет сюда свои секреты.
 pub static KNOWN: &[(&str, &str, &str)] = &[
-    (
-        "textile.api_key",
-        "textile",
-        "Партнёрский ключ Textile trades:write. Для маршрута через свой модуль укажите согласованный доступ rfq:aggregator",
-    ),
-    (
-        "kipseli.api_key",
-        "kipseli",
-        "Ключ официального Kipseli PropAMM API для Base",
-    ),
-    (
-        "zeroex.api_key",
-        "zeroex",
-        "Ключ 0x Swap API v2 для Base и Ethereum",
-    ),
-    (
-        "clipper.api_key",
-        "clipper",
-        "Blade RFQ: JSON с полями origin и key для доступа владельца к поставщику",
-    ),
-    (
-        "fynd.api_key",
-        "fynd",
-        "Ключ Fynd Hosted API для ручной проверки цены Base и Ethereum",
-    ),
-    (
-        "dexalot.api_key",
-        "dexalot",
-        "Ключ канала Dexalot RFQ x-apikey для цен и подписанных условий",
-    ),
-    (
-        "hashflow.taker_key",
-        "hashflow",
-        "Ключ доступа Hashflow Taker API v3 для нескольких кошельков",
-    ),
+    ("textile.api_key", "textile", "Партнёрский ключ Textile trades:write. Для маршрута через свой модуль укажите согласованный доступ rfq:aggregator"),
+    ("kipseli.api_key", "kipseli", "Ключ официального Kipseli PropAMM API для Base"),
+    ("zeroex.api_key", "zeroex", "Ключ 0x Swap API v2 для Base и Ethereum"),
+    ("clipper.api_key", "clipper", "Blade RFQ: JSON с полями origin и key для доступа владельца к поставщику"),
+    ("fynd.api_key", "fynd", "Ключ Fynd Hosted API для ручной проверки цены Base и Ethereum"),
+    ("dexalot.api_key", "dexalot", "Ключ канала Dexalot RFQ x-apikey для цен и подписанных условий"),
+    ("hashflow.taker_key", "hashflow", "Ключ доступа Hashflow Taker API v3 для нескольких кошельков"),
     (TELEGRAM_DUTY_TOKEN, "telegram", "Токен бота для дежурного"),
-    (
-        TELEGRAM_DAILY_TOKEN,
-        "telegram",
-        "Токен бота суточных автоотчётов",
-    ),
+    (TELEGRAM_DAILY_TOKEN, "telegram", "Токен бота суточных автоотчётов"),
     (
         TELEGRAM_BOT_TOKEN,
         "telegram",

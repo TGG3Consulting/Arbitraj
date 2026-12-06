@@ -54,11 +54,8 @@ pub(super) async fn market(
 ) -> GatewayResult<Market> {
     let generation = ctx.settings.generation();
     let key = if f.variant.basestonk() {
-        super::basestonk::restore(&launch_keys::roles(ctx, f)?, pair, id)
-            .ok_or_else(|| invalid(ctx))?
-    } else {
-        launch_keys::configured(ctx, f, id)?
-    };
+        super::basestonk::restore(&launch_keys::roles(ctx,f)?,pair,id).ok_or_else(||invalid(ctx))?
+    }else{launch_keys::configured(ctx, f, id)?};
     let PoolKey::Uniswap(k) = &key else {
         return Err(invalid(ctx));
     };
@@ -81,11 +78,7 @@ pub(super) async fn market(
     let view = ctx.dex_addr("dex.state_view", f.id)?;
     let quoter = ctx.dex_addr("dex.quoter", f.id)?;
     let hook_manager = async {
-        if !matches!(
-            f.variant,
-            super::family_variant::Variant::LaunchBaseline
-                | super::family_variant::Variant::Angstrom
-        ) {
+        if !matches!(f.variant, super::family_variant::Variant::LaunchBaseline | super::family_variant::Variant::Angstrom) {
             let [raw] = batch::read(ctx, [batch::view(at, hook, mgr.clone())]).await?;
             if batch::decode(&raw, mgr.clone())? != manager {
                 return Err(invalid(ctx));

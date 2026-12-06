@@ -80,9 +80,7 @@ impl Plan {
                 continue;
             }
             let extra = if super::ur_tip::pinned_router(executor) {
-                if recipient == wallet {
-                    continue;
-                }
+                if recipient == wallet { continue; }
                 super::atomic_tip::router_capability(ctx, executor, data, recipient)
             } else {
                 super::atomic_tip::capability(ctx, to, data, recipient)
@@ -156,17 +154,8 @@ impl Plan {
                 let wrapped = if let Some(floor) = router_floor {
                     let recipient = if p.recipient == super::atomic_tip::BLOXROUTE {
                         super::ur_tip::FORWARDER
-                    } else {
-                        p.recipient
-                    };
-                    let Some(input) = super::ur_tip::with_payment(
-                        &input,
-                        wallet_for_check,
-                        value,
-                        floor,
-                        recipient,
-                        p.amount_wei,
-                    ) else {
+                    } else { p.recipient };
+                    let Some(input) = super::ur_tip::with_payment(&input, wallet_for_check, value, floor, recipient, p.amount_wei) else {
                         return;
                     };
                     input
@@ -175,8 +164,7 @@ impl Plan {
                         swapCall: input,
                         recipient: p.recipient,
                         tipWei: p.amount_wei,
-                    }
-                    .abi_encode()
+                    }.abi_encode()
                 };
                 if let Ok(sig) = price.sign(
                     &ctx,
@@ -205,13 +193,7 @@ impl Plan {
     /// A native sale already reserves BNB for the untipped swap. For the paid
     /// alternative apply the same reserve to the post-tip balance; never double
     /// count a reserve already included in the standard transaction requirement.
-    pub fn funded_floor(
-        &self,
-        ctx: &Ctx,
-        value: U256,
-        base_need: U256,
-        checked_need: U256,
-    ) -> Option<U256> {
+    pub fn funded_floor(&self, ctx: &Ctx, value: U256, base_need: U256, checked_need: U256) -> Option<U256> {
         if self.router_floor.is_none() || value.is_zero() {
             return Some(checked_need);
         }
@@ -290,47 +272,31 @@ impl Plan {
         terms: Terms<'_>,
         manifest: Manifest,
     ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
-        let family = futures_util::future::ready(Ok(manifest)).boxed().shared();
-        self.dispatch_family(ctx, stats, ready, base, max_block, terms, family)
-            .await
+        let family=futures_util::future::ready(Ok(manifest)).boxed().shared();
+        self.dispatch_family(ctx,stats,ready,base,max_block,terms,family).await
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn dispatch_family(
-        &self,
-        ctx: &Ctx,
-        stats: &Stats,
-        ready: &[Ready],
-        base: &Bytes,
-        max_block: u64,
-        terms: Terms<'_>,
-        family: super::direct_claim::Family,
+        &self, ctx:&Ctx, stats:&Stats, ready:&[Ready], base:&Bytes,
+        max_block:u64, terms:Terms<'_>, family:super::direct_claim::Family,
     ) -> GatewayResult<(send::Dispatched, Option<Manifest>)> {
         let attempt = {
             let signed = self.finished();
             let batch = &signed;
             // Only paying channels poll the shared SQLite write. Every bare channel can POST
             // immediately after the root is durable, including while the alias writer is blocked.
-            let confirmed = family.clone();
+            let confirmed=family.clone();
             let commit = async move {
-                let Ok(pending) = confirmed.await else {
-                    return false;
-                };
-                let additional: Vec<_> = batch
-                    .iter()
-                    .filter(|v| !pending.variants.contains(v))
-                    .cloned()
-                    .collect();
-                additional.is_empty()
-                    || tip_variants::append_batch(ctx, &pending, &additional)
-                        .await
-                        .is_ok()
+                let Ok(pending)=confirmed.await else{return false};
+                let additional:Vec<_>=batch.iter().filter(|v| !pending.variants.contains(v)).cloned().collect();
+                additional.is_empty() || tip_variants::append_batch(ctx, &pending, &additional).await.is_ok()
             }
             .shared();
             send::dispatch_variants(ctx, stats, ready, base, max_block, terms, |r| {
                 let channel = r.ch.id;
                 let commit = commit.clone();
-                let confirmed = family.clone();
+                let confirmed=family.clone();
                 let payment = self.payments.get(channel).copied();
                 async move {
                     let payload = async {
@@ -356,7 +322,7 @@ impl Plan {
                         .ok()?
                         .as_ref()?
                         .clone();
-                        let pending = confirmed.clone().await.ok()?;
+                        let pending=confirmed.clone().await.ok()?;
                         if !pending.variants.contains(&record) {
                             let registered = async {
                                 if batch.contains(&record) {
@@ -387,7 +353,7 @@ impl Plan {
             })
             .await
         };
-        let mut manifest = family.await?;
+        let mut manifest=family.await?;
         let (dispatched, records) = match attempt {
             Ok(result) => result,
             Err(e) if e.code == crate::gateway::errors::ErrorCode::ChannelRejected => {

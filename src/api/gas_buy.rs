@@ -48,21 +48,10 @@ pub struct PlanQuery {
 }
 
 /// План покупки до «Да». Ошибки: 400 — причина плана (данные биржи).
-pub async fn plan(
-    State(st): State<AppState>,
-    Query(q): Query<PlanQuery>,
-) -> Result<Json<Value>, ApiError> {
-    let p = crate::core::gas_buy_plan::plan(
-        &st.core,
-        &VenueId(q.dex),
-        &q.wallet,
-        &VenueId(q.cex),
-        q.usdt,
-    )
-    .await
-    .map_err(ApiError::bad)?;
-    Ok(Json(
-        json!({ "qty": p.qty.normalize(), "ticker": p.ticker, "withdraw_fee": p.withdraw_fee.normalize(),
-        "arrives": p.arrives.normalize(), "name": p.name }),
-    ))
+pub async fn plan(State(st): State<AppState>, Query(q): Query<PlanQuery>) -> Result<Json<Value>, ApiError> {
+    let p = crate::core::gas_buy_plan::plan(&st.core, &VenueId(q.dex), &q.wallet, &VenueId(q.cex), q.usdt)
+        .await
+        .map_err(ApiError::bad)?;
+    Ok(Json(json!({ "qty": p.qty.normalize(), "ticker": p.ticker, "withdraw_fee": p.withdraw_fee.normalize(),
+        "arrives": p.arrives.normalize(), "name": p.name })))
 }

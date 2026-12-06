@@ -51,51 +51,32 @@ pub fn chain_tx(
 
 /// Receipt for the signed payment is the monetary fact. A swap receipt or a
 /// builder acknowledgement cannot establish whether this separate transfer was paid.
-pub fn set_tip_receipt(
-    chain: &mut ChainTx,
-    signed: Decimal,
-    receipt: Option<&Receipt>,
-) -> Option<String> {
+pub fn set_tip_receipt(chain: &mut ChainTx, signed: Decimal, receipt: Option<&Receipt>) -> Option<String> {
     chain.tip_bnb = None;
     chain.tip_gas_bnb = None;
     let hash = chain.tip_hash?;
     let Some(r) = receipt else {
-        return Some(format!(
-            "газ перевода чаевых tx {hash} не прочитан: квитанции нет; в итог сделки не вошёл"
-        ));
+        return Some(format!("газ перевода чаевых tx {hash} не прочитан: квитанции нет; в итог сделки не вошёл"));
     };
     if r.transaction_hash != Some(hash) || r.status > alloy_primitives::U64::from(1u8) {
-        return Some(format!(
-            "квитанция перевода чаевых tx {hash}: другой хеш или неизвестный статус"
-        ));
+        return Some(format!("квитанция перевода чаевых tx {hash}: другой хеш или неизвестный статус"));
     }
     if r.status == alloy_primitives::U64::from(1u8) {
         chain.tip_bnb = Some(signed);
     }
     chain.tip_gas_bnb = r.gas_bnb();
-    chain
-        .tip_gas_bnb
-        .is_none()
-        .then(|| format!("газ перевода чаевых tx {hash} не переводится в Decimal"))
+    chain.tip_gas_bnb.is_none().then(|| format!("газ перевода чаевых tx {hash} не переводится в Decimal"))
 }
 
 pub async fn tip_gas(ctx: &Ctx, mut chain: ChainTx, signed: Option<Decimal>) -> ChainTx {
-    let (Some(amount), Some(h)) = (signed, chain.tip_hash) else {
-        return chain;
-    };
+    let (Some(amount), Some(h)) = (signed, chain.tip_hash) else { return chain };
     let why = match super::super::send::receipt::read(ctx, h).await {
         Ok(Some(r)) => match super::super::send::canonical_receipt::verify(ctx, h, &r).await {
             Ok(()) => set_tip_receipt(&mut chain, amount, Some(&r)),
-            Err(e) => Some(format!(
-                "fixed tip {h} awaits canonical receipt: {}",
-                e.message
-            )),
+            Err(e) => Some(format!("fixed tip {h} awaits canonical receipt: {}", e.message)),
         },
-        Ok(None) => set_tip_receipt(&mut chain, amount, None),
-        Err(e) => Some(format!(
-            "квитанция перевода чаевых {h} к свопу {}: {}",
-            chain.hash, e.message
-        )),
+        Ok(None) => set_tip_receipt(&mut chain,amount,None),
+        Err(e) => Some(format!("квитанция перевода чаевых {h} к свопу {}: {}", chain.hash, e.message)),
     };
     if let Some(why) = why {
         ctx.log(Level::Warn, "send.tip_gas", why, None).await;

@@ -84,13 +84,7 @@ pub(in crate::venues::bsc_dex) async fn plan(
     let router = ctx.dex_addr("dex.router", s.entry.family.id)?;
     sectorone::check(ctx, &s.entry, &h.selector(), true).await?;
     if s.entry.family.variant.e3_lb() {
-        crate::venues::bsc_dex::pools::e3::input(
-            ctx,
-            s.entry.pool.reference.address(),
-            s.order.token_in,
-            &h.selector(),
-        )
-        .await?;
+        crate::venues::bsc_dex::pools::e3::input(ctx,s.entry.pool.reference.address(),s.order.token_in,&h.selector()).await?;
     }
     let mut plan = white_direct::build(ctx, s, wallet, router, now, all, generation).await?;
     plan.set_direct_market(DirectCall::SectorLb {

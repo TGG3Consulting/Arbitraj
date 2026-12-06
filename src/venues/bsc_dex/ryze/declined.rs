@@ -3,10 +3,7 @@ use super::super::parts::Parts;
 use super::ledger::Marker;
 use crate::{
     core::types::{TradeRequest, TradeResult},
-    gateway::{
-        errors::{ErrorCode, GatewayResult},
-        settlement_intent as intent,
-    },
+    gateway::{errors::{ErrorCode, GatewayResult}, settlement_intent as intent},
 };
 
 /// Сохраняет нулевой результат для однозначного отказа первого POST или до сетевого вызова.

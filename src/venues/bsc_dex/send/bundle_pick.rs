@@ -91,22 +91,10 @@ pub fn fit(ctx: &Ctx, ready: Vec<Ready>, n: usize) -> GatewayResult<(Vec<Ready>,
         .partition(|r| r.bundle_max_txs.is_none_or(|m| n as u64 <= m));
     let skipped: Vec<String> = over
         .iter()
-        .map(|r| {
-            format!(
-                "{}: бандл {n} tx больше channel.bundle_max_txs = {}",
-                r.ch.title,
-                r.bundle_max_txs.unwrap_or_default()
-            )
-        })
+        .map(|r| format!("{}: бандл {n} tx больше channel.bundle_max_txs = {}", r.ch.title, r.bundle_max_txs.unwrap_or_default()))
         .collect();
     if ok.is_empty() {
-        return Err(ctx.err(
-            ErrorCode::NotConfigured,
-            format!(
-                "нет канала для бандла из {n} транзакций: {}",
-                skipped.join("; ")
-            ),
-        ));
+        return Err(ctx.err(ErrorCode::NotConfigured, format!("нет канала для бандла из {n} транзакций: {}", skipped.join("; "))));
     }
     Ok((ok, skipped))
 }

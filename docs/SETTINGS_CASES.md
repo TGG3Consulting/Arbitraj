@@ -8170,3 +8170,58 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Связанные ключи:** нет.
 - **Статус:** ещё не в релизе (ветка claude/release-queue-1205).
 
+
+### `dex.deadline_s`
+
+- **Появилась:** до t165 (была в долге tests/data/settings_cases_legacy.txt; запись — 06.12.2026, ветка claude/release-queue-1205).
+- **Кейс:** срок жизни транзакции обмена: deadline роутера (Universal Router, форки V2, Balancer V1 и др.) и исполнителя = время головы сети + это число (src/venues/bsc_dex/exec/universal.rs:47, fork_swap.rs:92, balancer_v1_plan.rs:56/72 и остальные *_plan.rs). Защищает от исполнения устаревшей транзакции по худшей цене.
+- **Где задаётся:** каталог src/settings/catalog/dex.rs:481, группа «DEX»; область — площадка DEX (bsc_dex, base_dex, eth_dex…); целое > 0, секунды.
+- **Что ставить:** не меньше feed.max_block_age_ms в секундах + 1–2 с на попадание в блок. BSC — совет 3–6 с (проба +1 с, решение 127; docs/SETTINGS.md). Base — `6` (значение на сервере, data/regress/r1/regress/settings_base_dex.json). Ethereum — `24` (два слота по 12 с, https://ethereum.org/en/developers/docs/blocks/#block-time). Значение bsc_dex в выгрузках сервера не найдено — подтвердить у Тиграна.
+- **Если не задана:** ctx.int возвращает ошибку «не задана» — план свопа не строится, сделка через DEX этой площадки не исполняется (значения по умолчанию в коде нет).
+- **Влияет на торговлю:** да — меньше: откат в блоке при отставшей голове (одиночная — газ потерян); больше: позднее исполнение по худшей цене (защищает только минимум выхода).
+- **Связанные ключи:** feed.max_block_age_ms.
+- **Статус:** в релизе.
+
+### `dex.logs_block_batch`
+
+- **Появилась:** до t165 (была в долге; запись — 06.12.2026).
+- **Кейс:** размер куска блоков в одном eth_getLogs: история Initialize пулов V4 (src/venues/bsc_dex/pools/scan.rs:57) и поиск событий восстановления Tokenlon (src/venues/bsc_dex/tokenlon/recovery.rs:35). Только чтение узла, на деньги напрямую не влияет; влияет на скорость первичного сканирования и нагрузку на узел.
+- **Где задаётся:** каталог src/settings/catalog/dex.rs:464, группа «DEX»; область — площадка DEX; целое > 0, блоков.
+- **Что ставить:** не больше лимита диапазона eth_getLogs своего узла/провайдера. Base — `1000` (сервер, settings_base_dex.json); Ethereum — `64` (docs/FIRST_RUN.md, tokenlon_ethereum_roles.json). Для bsc_dex значения в выгрузках нет и лимита своего узла в фактах нет — спросить Тиграна.
+- **Если не задана:** ошибка «не задана» (0 — тоже NotConfigured, scan.rs:58-61): история V4 не читается (пулы V4 без позиций не находятся), восстановление Tokenlon не идёт.
+- **Влияет на торговлю:** косвенно — без неё часть пулов V4 не попадает в справочник.
+- **Связанные ключи:** dex.history_scan.
+- **Статус:** в релизе.
+
+### `dex.position_manager`
+
+- **Появилась:** до t165 (была в долге; запись — 06.12.2026).
+- **Кейс:** адрес PositionManager Uniswap V4 (и Deli CL): проверка пула справочника вызовом poolKeys(первые 25 байт PoolId) (src/venues/bsc_dex/pools/verify_v4.rs:46, deli_cl.rs:28). Обязательна для семейства (families.rs:1027, 1034).
+- **Где задаётся:** каталог src/settings/catalog/dex.rs:613, группа «Контракты DEX»; область — семейство DEX (dex:<id>@<сеть>); адрес.
+- **Что ставить:** официальный адрес Uniswap V4 PositionManager сети. Base — `0x7C5f5A4bBd8fD63184577525326123B519429bDc` (сервер; https://developers.uniswap.org/deployments.json, docs/BASE_ETHEREUM_SETTINGS.md:172). BSC — адрес в выгрузках не найден, официальная страница https://docs.uniswap.org/contracts/v4/deployments в этой задаче не открылась — спросить Тиграна.
+- **Если не задана:** семейство не готово (в списке обязательных ключей), кандидаты V4 не проверяются — пулы этого DEX не торгуются.
+- **Влияет на торговлю:** да — без неё DEX выключен.
+- **Связанные ключи:** dex.pool_manager, dex.state_view, dex.history_scan.
+- **Статус:** в релизе.
+
+### `dex.state_view`
+
+- **Появилась:** до t165 (была в долге; запись — 06.12.2026).
+- **Кейс:** адрес StateView Uniswap V4 — чтение состояния пула (getSlot0, ликвидность, тики) для расчёта цены: src/venues/bsc_dex/pools/load_cl.rs:47, load_batch_cl.rs:38, launch_market.rs:78, deli.rs:85, basestonk_directory.rs:33. Обязательна для V4, Deli и launch-семейств (families.rs:1021-1035).
+- **Где задаётся:** каталог src/settings/catalog/dex.rs:636, группа «Контракты DEX»; область — семейство DEX; адрес.
+- **Что ставить:** официальный StateView сети. Base — `0xA3c0c9b65baD0b08107Aa264b0f3dB444b867A71`, Ethereum — `0x7fFE42C4a5DEeA5b0feC41C94C136Cf115597227` (сервер; https://developers.uniswap.org/deployments.json, docs/BASE_ETHEREUM_SETTINGS.md). BSC — в выгрузках нет, официальная страница не открылась — спросить Тиграна.
+- **Если не задана:** семейство не готово, состояние пулов V4 не читается — нет цены, нет сделки.
+- **Влияет на торговлю:** да — без неё DEX выключен.
+- **Связанные ключи:** dex.pool_manager, dex.position_manager, dex.quoter.
+- **Статус:** в релизе.
+
+### `send.gas_limit_margin_pct`
+
+- **Появилась:** до t165 (была в долге; запись — 06.12.2026).
+- **Кейс:** запас к оценке eth_estimateGas: лимит газа = оценка × (1 + запас/100), вверх (src/venues/bsc_dex/send/tx.rs:160, 193). Читается при отправке (tx.rs:89), бандлах (exec/bundle_send.rs:109, cycle_bundle_trade.rs:109), Tokenlon (routing.rs:119, private_node.rs:79), Vista (quote/vista_cash.rs:74), Fermi (fermi/firm.rs:58).
+- **Где задаётся:** каталог src/settings/catalog/send.rs:31, группа «Отправка»; область — площадка DEX; десятичное ≥ 0, %.
+- **Что ставить:** `20` — значение на сервере для bsc_dex, arb_dex, base_dex, eth_dex (data/crash2/settings.json). Мало — откат «out of gas» (газ потерян); много — больше резерв газа (max_fee × лимит), но платится только израсходованный газ.
+- **Если не задана:** ошибка «не задана» — транзакция не отправляется, сделка не исполняется; в Fermi (firm.rs:58) котировка просто отбрасывается (`.ok()?`).
+- **Влияет на торговлю:** да.
+- **Связанные ключи:** нет.
+- **Статус:** в релизе.

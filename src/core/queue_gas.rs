@@ -72,7 +72,9 @@ pub async fn on_event(core: &Core, q: &WalletQueue, name: &str) {
     let ticker = super::gas_ticker::for_venue(core, &q.venue).unwrap_or_default();
     let wallet = q.account.as_ref().map(|a| a.0.clone());
     let (code, text, acts) = match (&prev, &now, &q.stall) {
-        (None, Some(g), Some(s)) => {
+        // Доделка шага 9: нехватка появилась или изменились цифры (пришло меньше нужного) — снова gas.buy_needed с
+        // новыми цифрами и кнопками; та же нехватка — без дубля.
+        (p, Some(g), Some(s)) if p.as_ref() != Some(g) => {
             let what = if g.for_attempt == AttemptKind::Replace { "замещение" } else { "отмену" };
             (
                 "gas.buy_needed",

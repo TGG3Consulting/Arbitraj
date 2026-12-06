@@ -42,6 +42,8 @@ pub struct Mem {
     attempts: Vec<Attempt>,
     /// Решение 497 (Q3): подающий при нехватке газа (только вместе со stall.gas_short).
     feed: Option<Feed>,
+    /// Доделка шага 9: нехватка изменилась (пришло меньше нужного) — событие ещё не отправлено.
+    short_changed: bool,
 }
 
 /// Память застревания одного кошелька (общая для Nonces, Slot, Hold, QueueRef).
@@ -81,6 +83,7 @@ pub fn open(slot: &StallSlot, o: Origin<'_>, block: u64) -> Stall {
                 .map(|h| (h, AttemptKind::Original, 0, gwei))
                 .collect(),
             feed: None,
+            short_changed: false,
         });
     }
     let mem = m.as_mut().expect("открыто выше");
@@ -111,6 +114,22 @@ pub fn set_short(slot: &StallSlot, short: GasShort, feed: Feed) {
         m.stall.gas_short = Some(short);
         m.feed = Some(feed);
     }
+}
+
+/// Что делает: доделка шага 9 — после попытки подающего нехватка пересчитана: изменилась (есть / нужно) — запомнить и
+/// пометить для события. Принимает: память, новую нехватку. Ошибок нет.
+pub fn update_short(slot: &StallSlot, short: GasShort) {
+    if let Some(m) = slot.lock().unwrap_or_else(|p| p.into_inner()).as_mut()
+        && m.stall.gas_short.as_ref() != Some(&short)
+    {
+        m.stall.gas_short = Some(short);
+        m.short_changed = true;
+    }
+}
+
+/// Нехватка изменилась с прошлого события — снять пометку. Возвращает: true — слать событие. Ошибок нет.
+pub fn take_changed(slot: &StallSlot) -> bool {
+    slot.lock().unwrap_or_else(|p| p.into_inner()).as_mut().is_some_and(|m| std::mem::take(&mut m.short_changed))
 }
 
 /// Подающий при нехватке газа (None — нехватки нет). Ошибок нет.

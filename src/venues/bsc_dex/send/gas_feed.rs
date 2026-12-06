@@ -55,7 +55,14 @@ async fn try_cancel(w: &Watch, top: U256, head: u64) -> Option<Resend> {
     let need = super::ladder::need_of(top, w.cfg.bump_pct, super::gas_floor(&w.cancel_ready))?;
     let tx = match super::cancel::sign(w, TxPrice::Legacy(need), head).await {
         Ok(t) => t,
-        Err(e) if e.code == ErrorCode::InsufficientBalance => return None,
+        Err(e) if e.code == ErrorCode::InsufficientBalance => {
+            // Доделка шага 9: пришло меньше нужного — новые цифры нехватки (событие шлёт auto_release, ядро —
+            // повторный gas.buy_needed).
+            if let Some(g) = shortage(w, need).await {
+                super::super::wallet::queue_stall::update_short(w.queue.stall(), g);
+            }
+            return None;
+        }
         Err(e) => {
             let msg = format!("отмена nonce {} после пополнения не подписана: {}", w.nonce, e.message);
             w.ctx.log(crate::storage::journal::Level::Warn, "send.queue_halted", msg, None).await;

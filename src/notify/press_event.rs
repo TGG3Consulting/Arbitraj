@@ -51,6 +51,7 @@ impl Ctx<'_> {
         // Ответ Тиграна 18.11: кнопки тревог, которые двигают деньги, продают, разворачивают или снимают очередь, —
         // не старше notify.dialog_ttl_s по времени тревоги.
         if super::press_event_ttl::MONEY.contains(&op)
+            && !super::press_event_ttl::gas_held(op, arg)
             && let Err(why) = self.fresh_at(sent)
         {
             return self.answer(&q.id, Some(&why)).await;

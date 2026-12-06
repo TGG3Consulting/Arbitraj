@@ -174,6 +174,9 @@ async fn run(mut w: Watch, p: Option<super::super::parts::Parts>) {
                     if let Some(r) = (f.run)(head).await {
                         w.resend = Some(r);
                         emit_stall(&w);
+                    } else if super::queue_stall::take_changed(w.queue.stall()) {
+                        // Доделка шага 9: нехватка изменилась (пришло меньше нужного) — событие с новыми цифрами.
+                        emit_stall(&w);
                     }
                 }
             }

@@ -55,6 +55,8 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "deal.sell_filled" => (OK, "Продано"),
         "deal.dust" => (INFO, "После продажи остался остаток монеты"),
         "deal.closed" => (OK, "Сделка закрыта"),
+        "settle.convert_auto" => (OK, "Конверсия USDC → USDT сделана ботом"),
+        "settle.convert_refused" => (WARN, "Конверсия USDC → USDT — потеря выше допуска, решает человек"),
         "cycle.dry" => (INFO, "Сухая проверка цикла DEX ↔ DEX"),
         "exec.verified" => (INFO, "Маршрут DEX проверен перед сделкой"),
         "exec.order_not_filled" => (WARN, "Ордер не исполнился"),

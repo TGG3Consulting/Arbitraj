@@ -1224,3 +1224,14 @@ SQLite и очередь кошелька получают исходные nonc
 (2) Делёж по спросу (node/queue_demand.rs, окно bsc.node_demand_window_ms): Trade сразу; bsc.node_background_share_pct и bsc.node_verify_share_pct — НИЖНЯЯ граница выдачи фону и сверке в окне (не фиксированная доля); Check (чтения каждого блока, лента квитанций) — сколько просит (спрос конечен на блок); остаток — Quote/Background/Verify пропорционально спросу (наименьшее «выдано/спрос»); внутри класса — самый долго ждущий. bsc.node_starve_guard_ms (решение 501) работает поверх — гарантия «никто не ноль». Окно не задано — выбор по правам долей, как раньше. Старые настройки не удалены.
 (3) Сводка node.queue_load раз в bsc.node_queue_report_ms (node/queue_report.rs): спрос/выдача по классам, ожидание ср./макс., темп, здоровье. Тест — tests/bsc_dex_node_dynamic.rs (время tokio).
 Путь денежного круга (settlement; сделка KOR шла по нему): продажа круга — core/settlement_cycle.rs advance → settlement_target.rs order → Venue::trade_settlement_swap (venues/bsc_dex/venue.rs, класс Trade ставится явно) → exec/settlement_swap.rs → exec/trade.rs → trade_direct.rs / trade_smart.rs → wallet/nonce.rs acquire. Ожидание замка очереди кошелька здесь было без срока и без строки — правка (2) покрывает его тем же acquire_as: строка wallet.queue_lock_wait и отказ QueueHalted до подписи; запись намерения шага (gateway/settlement_intent.rs before_send) не создаётся, settlement_target::settled = да → settlement_cycle_gate::sell_failed ставит отметку, монета уходит в обычную продажу (settlement_stuck.rs; её задача теперь с классом родителя — inherit). Двойной продажи нет: продажа круга ничего не подписала.
+
+### 07.12.2026. Решение 503: автоконвертация USDC → USDT денежного круга по допуску (Тигран)
+Основание: Тигран 07.12 — почти каждая сделка Base упирается в ручную конвертацию USDC ↔ USDT по рынку.
+Там, где обратная конверсия круга уходила человеку (settlement_convert_miss.rs returned: PRICE_MISS до ордера,
+FREE_MISS по исчерпании повторов, остаток после IOC не пыль) — сначала core/settlement_convert_auto.rs: свежая котировка
+продажи остатка по стакану биржи круга на реальную сумму (settlement::sell_within), потеря % = (отдаём USDC − получаем
+USDT нетто) / отдаём × 100. Потеря ≤ settle.convert_max_loss_pct — продажа тем же путём, что «Конвертировать по рынку»
+(settlement_cash::convert_market, ключ «<путь>a<номер>», после перезапуска сверяется тот же ордер); остаток после
+частичного — новая попытка тем же правилом; больше допуска, нет котировки, ошибка API, исполнено 0 — человеку, как
+раньше, с причиной и цифрами. Не задана — как раньше. Уведомления settle.convert_auto, settle.convert_refused.
+Прежняя логика конверсии, кнопки и учёт не менялись.

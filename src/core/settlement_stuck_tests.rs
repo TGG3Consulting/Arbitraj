@@ -34,7 +34,9 @@ async fn bought(core: &super::Core, p: &Mandate) -> Deal {
 async fn coin_on_buy_venue_goes_to_stuck_position() {
     let core = core().await;
     let p = mandate();
-    let deal = bought(&core, &p).await;
+    let mut deal = bought(&core, &p).await;
+    // План круга — как у живого LINGO 07.12.2026 (+0.79): переходит в позицию, круг без выручки карточку не шлёт.
+    deal.plan_profit_usd = dec("0.79");
     let id = deal.id.clone();
     // Повторы не заданы (как «исчерпаны»): отказ прохода — передача монеты.
     super::settlement_run::follow(&core, deal, &p)
@@ -44,11 +46,16 @@ async fn coin_on_buy_venue_goes_to_stuck_position() {
     assert_eq!(d.step, Step::Closed);
     assert_eq!((d.qty, d.invested), (dec("0"), dec("0")));
     assert_eq!(d.result_usd, Some(dec("0")));
+    // Решение 505: одна сделка — одна карточка (карточку даёт позиция).
+    assert!(super::settlement_rest::card_in_child(&d));
+    assert_eq!(d.plan_profit_usd, dec("0"));
     let c = lk(&core.inner.deals)
         .get(&format!("{id}s"))
         .cloned()
         .unwrap();
     assert_eq!((c.qty, c.invested), (dec("10"), dec("20")));
+    assert_eq!(c.plan_profit_usd, dec("0.79"));
+    assert!(!super::settlement_rest::card_in_child(&c));
     assert_eq!(c.at, p.direction.buy_on);
     assert!(c.plan.get(FIELD).is_none());
     // Продажа здесь отработала (в тестовом реестре площадок нет — баланс не прочитан: остановка, решает человек).

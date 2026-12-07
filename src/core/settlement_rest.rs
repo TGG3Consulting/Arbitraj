@@ -52,6 +52,8 @@ pub(super) async fn split(
     c.decided_at = deal.decided_at;
     c.qty = rest;
     c.invested = deal.invested * share;
+    // План позиции — доля плана круга (было: 0 — карточка позиции «план +0.00», живой LINGOs 07.12.2026).
+    c.plan_profit_usd = deal.plan_profit_usd * share;
     c.spent = deal.spent * share;
     c.cost_items = super::deal_book::share(&deal.cost_items, share);
     c.step = Step::Selling;
@@ -70,6 +72,7 @@ pub(super) async fn split(
     deal.spent -= c.spent;
     if first {
         deal.cost_items = super::deal_book::share(&deal.cost_items, Decimal::ONE - share);
+        deal.plan_profit_usd -= c.plan_profit_usd;
     }
     deal.qty = Decimal::ZERO;
     deal.plan[CHILD] = serde_json::Value::String(id.clone());
@@ -77,6 +80,14 @@ pub(super) async fn split(
         "остаток {rest} передан в продажу застрявшей монеты (сделка {id})"
     ));
     Ok(())
+}
+
+/// Что делает: решение 505 — сделка круга, вся монета которой передана в позицию id+«s» (выручки у круга нет), карточку
+/// deal.closed не шлёт: её деньги и итог — в карточке позиции (живой LINGO 07.12.2026: две карточки «Сделка плюсовая» —
+/// пустая круга и полная позиции). Частичная продажа (выручка у круга есть) — карточка круга остаётся.
+/// Принимает: сделку. Возвращает: true — не слать. Ошибок нет.
+pub(super) fn card_in_child(deal: &Deal) -> bool {
+    deal.plan.get(CHILD).is_some() && deal.proceeds.is_zero()
 }
 
 /// Что делает: после закрытия круга запускает продажу выделенной позиции режимом застрявшей монеты BSC в отдельной

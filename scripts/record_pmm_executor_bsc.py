@@ -94,6 +94,12 @@ def main(url, compiled_path):
                      for who in ("market", "module") for a, b, n in ((wbnb, usdt, amount), (usdt, wbnb, 10**20))]
             if name == "lunarbase":
                 probe = [p for p in probe if p[0].startswith("module")]
+            else:
+                # ElfomoFi: все монеты getSupportedPairs против встречной, оба направления, два объёма.
+                probe += [(f"market:{a}>{b}:{n}", market, data("getAmountOut(address,address,uint256)",
+                           ["address"] * 2 + ["uint256"], [a, b, n]), 0)
+                          for base in plan["bases"] for a, b, ns in ((base, usdt, (10**15, 10**18)), (usdt, base, (10**18, 10**20)))
+                          for n in ns]
             seen = run(url, block, plan, prefix + probe)
             record["markets"][name] = dict(market=market, zero_quote={k: dict(status=v["status"], returnData=v["returnData"],
                                            error=v.get("error")) for k, v in seen.items()})

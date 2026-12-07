@@ -49,6 +49,12 @@
     "510",
     "2479",
     "3093"
+   ],
+   "dex.module_runtime_hashes": [
+    "0xb7b385697634d63763eeae743f73b0b5d0d0a7233e02203243c439e558186573"
+   ],
+   "dex.pmm_module_bindings": [
+    "0xb7b385697634d63763eeae743f73b0b5d0d0a7233e02203243c439e558186573 370 3611"
    ]
   },
   "lunarbase-bsc": {
@@ -63,6 +69,12 @@
    "dex.pmm_runtime_hashes": [
     "0x9510e68e70b5471ac9c213e4e52af03d0057af324ec362fe00932a1b80ab4715",
     "0x8207936e11f141e03313cfb2c031ec32b563e4098c45210ff71a6edf57c71e06"
+   ],
+   "dex.module_runtime_hashes": [
+    "0xb7b385697634d63763eeae743f73b0b5d0d0a7233e02203243c439e558186573"
+   ],
+   "dex.pmm_module_bindings": [
+    "0xb7b385697634d63763eeae743f73b0b5d0d0a7233e02203243c439e558186573 114"
    ]
   }
  }

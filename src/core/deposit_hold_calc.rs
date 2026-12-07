@@ -58,7 +58,7 @@ fn token_tax(core: &Core, a: &Asset) -> Option<Decimal> {
     let t = a.contract?;
     // Решение 430: проверки площадок DEX сети монеты.
     let kinds = super::chain::kinds_in(core, a.chain.as_ref());
-    super::transfer_tax::measured(&crate::market_rd!(core.inner.market), &kinds, t)
+    super::transfer_tax::measured(&*crate::market_rd!(core.inner.market), &kinds, t)
 }
 
 /// Что делает: строка затрат «удержание биржи при зачислении» на приход. Принимает: процент, приход в монете (вывод

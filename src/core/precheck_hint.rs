@@ -3,7 +3,7 @@
 use super::{
     costs::Calc,
     dirctx::DirCtx,
-    engine::{Core, lk, rd},
+    engine::{Core, lk},
     size::{Curve, Found},
     size_memo::Memo,
 };

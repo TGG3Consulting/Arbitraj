@@ -9,7 +9,7 @@ use super::{
     costs::Calc,
     dirctx::DirCtx,
     dry::Mode,
-    engine::{Core, rd},
+    engine::Core,
     settlement_model::{self, Model},
     size::{Curve, Fail, Point},
     types::{Direction, Side},

@@ -1,6 +1,6 @@
 //! Optional builder budget from a final trade decision and an already received market book.
 use super::{
-    engine::{Core, rd},
+    engine::Core,
     types::{Direction, VenueId},
 };
 use crate::{

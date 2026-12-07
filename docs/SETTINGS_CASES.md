@@ -7319,7 +7319,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 
 - **Кейс:** Некоторые ERC-20 отклоняют повторный approve ненулевой суммы.
 - **Что ставить:** Список underlying с проверенным прямым разрешением; остальные используют условное разрешение. Неподходящий режим может откатить обмен. Терминальная проверка суммы действует в обоих режимах.
-- **Если не задана:** Профиль Ring не проходит проверку. Остальные DEX работают со своими настройками.
+- **Если не задана:** Профиль Ring не проходит проверку (у `dex.universal_router_version = ring_few_bsc` не читается: в BSC каждый вход идёт через WRAP_FEW_TOKEN). Остальные DEX работают со своими настройками.
 
 
 ### `dex.whiteswap_reward_token`
@@ -8313,4 +8313,15 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Если не задана:** ошибка «не задана» — транзакция не отправляется, сделка не исполняется; в Fermi (firm.rs:58) котировка просто отбрасывается (`.ok()?`).
 - **Влияет на торговлю:** да.
 - **Связанные ключи:** нет.
+- **Статус:** в релизе.
+
+### `dex.universal_router_version`
+
+- **Появилась:** до t165 (была в долге; запись — 07.12.2026, значение `ring_few_bsc`).
+- **Кейс:** формат команд Universal Router DEX (src/venues/bsc_dex/exec/ur.rs format). Значение `ring_few_bsc` — Universal Router Ring в BSC `0x1Fb6ef969D925f0B81245cE28F2cAD95b638CfCC` (Sourcify chain 56 exact_match): FEW_V2_SWAP_EXACT_IN читает пять слов без флага isOriginalOutput, платит Few-обёрткой и выдаёт Few-обёртку; underlying возвращает UNWRAP_FEW_TOKEN 0x28 (src/venues/bsc_dex/pools/ring.rs bsc_plan). `ring_few` — Universal Router Ring Ethereum `0xEff87A51…` (флаг 0xa0).
+- **Где задаётся:** каталог src/settings/catalog/dex.rs, группа «Контракты DEX»; область — семейство DEX; выбор из UR_FORMATS.
+- **Что ставить:** PancakeSwap Infinity — `pancakeswap_infinity`; PancakeSwap v3 UR — `pancakeswap_v3`; Uniswap — версия развёрнутого UR (`2.0`, `2.1.1`, `2.1.2`); Ring Ethereum — `ring_few`; Ring BSC — `ring_few_bsc` (при нём dex.ring_direct_assets не нужна).
+- **Если не задана:** ошибка «не задана» — команда Universal Router не собирается, DEX не исполняется; у Ring профиль не проходит проверку.
+- **Влияет на торговлю:** да — без неё сделки через Universal Router этой DEX нет.
+- **Связанные ключи:** dex.universal_router, dex.permit2, dex.ring_direct_assets.
 - **Статус:** в релизе.

@@ -39,6 +39,9 @@ impl Layout {
         payer_user: bool,
     ) -> Option<(u8, Bytes)> {
         let path = self.path(token_in, token_out)?.to_vec();
+        if self.unwrap_command {
+            return self.bsc_plan(token_in, path, recipient, amount, minimum, payer_user);
+        }
         if !self.direct.contains(&token_in) {
             // У остальных входов используем условное разрешение. USDT запрещает
             // approve(nonzero) поверх прежнего разрешения. Команда 0x27
@@ -68,6 +71,45 @@ impl Layout {
         Some((
             0x23,
             Bytes::from((recipient, amount, minimum, path, payer_user, true).abi_encode_params()),
+        ))
+    }
+
+    /// Universal Router Ring BSC (Sourcify 56/0x1Fb6ef96…, Dispatcher.sol, Payments.sol, fewV2/V2SwapRouter.sol):
+    /// EXECUTE_SUB_PLAN из [PERMIT2_TRANSFER_FROM 0x02 — если платит кошелёк], WRAP_FEW_TOKEN 0x27 (token, recipient,
+    /// amount: обёртка из собственного underlying роутера сразу в пару), FEW_V2_SWAP_EXACT_IN 0x23 (recipient,
+    /// amountIn = ALREADY_PAID 0, amountOutMin, path, payerIsUser — пять слов, флага 0xa0 нет; выход — обёртка на
+    /// роутер) и UNWRAP_FEW_TOKEN 0x28 (wrappedToken, recipient, amountMin: разворачивает весь остаток обёртки роутера).
+    /// Принимает: вход underlying, путь обёрток, получателя, сумму, минимум, платит ли кошелёк. Возвращает: (0x21, входы)
+    /// или None — сумма Permit2 шире uint160.
+    fn bsc_plan(
+        &self,
+        token_in: Address,
+        path: Vec<Address>,
+        recipient: Address,
+        amount: U256,
+        minimum: U256,
+        payer_user: bool,
+    ) -> Option<(u8, Bytes)> {
+        let this = Address::with_last_byte(2);
+        let (mut commands, mut inputs) = (Vec::new(), Vec::new());
+        if payer_user {
+            if amount.bit_len() > 160 {
+                return None;
+            }
+            commands.push(0x02u8);
+            inputs.push(Bytes::from((token_in, this, amount).abi_encode_params()));
+        }
+        let pool = super::verify::v2_create2(self.factory, path[0], path[1], self.pair_init);
+        let out = path[1];
+        commands.extend([0x27, 0x23, 0x28]);
+        inputs.push(Bytes::from((token_in, pool, amount).abi_encode_params()));
+        inputs.push(Bytes::from(
+            (this, U256::ZERO, minimum, path, false).abi_encode_params(),
+        ));
+        inputs.push(Bytes::from((out, recipient, minimum).abi_encode_params()));
+        Some((
+            0x21,
+            Bytes::from((Bytes::from(commands), inputs).abi_encode_params()),
         ))
     }
 }
@@ -157,7 +199,8 @@ mod tests {
         let (commands, inputs) = <(Bytes, Vec<Bytes>)>::abi_decode_params(&bytes).unwrap();
         assert_eq!(nested, 0x21);
         assert_eq!(commands.as_ref(), &[0x02, 0x27, 0x23]);
-        let (asset, pool, amount) = <(Address, Address, U256)>::abi_decode_params(&inputs[1]).unwrap();
+        let (asset, pool, amount) =
+            <(Address, Address, U256)>::abi_decode_params(&inputs[1]).unwrap();
         assert_eq!(
             (asset, pool, amount),
             (
@@ -184,6 +227,47 @@ mod tests {
             )
         );
         assert_eq!(super::super::exec_kind::of("ring_few_v2"), None);
+    }
+    /// ring_few_bsc: путь Ethereum-архива, кодирование команд Universal Router BSC (без флага isOriginalOutput).
+    #[test]
+    fn bsc_router_wraps_swaps_to_itself_and_unwraps_to_recipient() {
+        let (mut layout, assets, raw) = inputs();
+        layout.unwrap_command = true;
+        let [(eth, w_eth), (usdt, w_usdt), ..] = assets;
+        let pool: Address = raw["pools"][0]["pool"].as_str().unwrap().parse().unwrap();
+        let this = Address::with_last_byte(2);
+        for payer in [true, false] {
+            let (nested, bytes) = layout
+                .exact_input(usdt, eth, eth, U256::from(7), U256::from(4), payer)
+                .unwrap();
+            assert_eq!(nested, 0x21);
+            let (commands, inputs) = <(Bytes, Vec<Bytes>)>::abi_decode_params(&bytes).unwrap();
+            let tail: &[u8] = &[0x27, 0x23, 0x28];
+            let skip = usize::from(payer);
+            assert_eq!(&commands[skip..], tail);
+            if payer {
+                assert_eq!(commands[0], 0x02);
+                let p = <(Address, Address, U256)>::abi_decode_params(&inputs[0]).unwrap();
+                assert_eq!(p, (usdt, this, U256::from(7)));
+            }
+            let wrap = <(Address, Address, U256)>::abi_decode_params(&inputs[skip]).unwrap();
+            assert_eq!(wrap, (usdt, pool, U256::from(7)));
+            assert_eq!(inputs[skip + 1].len(), 32 * 8);
+            let swap =
+                <(Address, U256, U256, Vec<Address>, bool)>::abi_decode_params(&inputs[skip + 1])
+                    .unwrap();
+            assert_eq!(
+                swap,
+                (this, U256::ZERO, U256::from(4), vec![w_usdt, w_eth], false)
+            );
+            let unwrap = <(Address, Address, U256)>::abi_decode_params(&inputs[skip + 2]).unwrap();
+            assert_eq!(unwrap, (w_eth, eth, U256::from(4)));
+        }
+        assert!(layout.direct.contains(&eth));
+        let (nested, _) = layout
+            .exact_input(eth, usdt, eth, U256::from(7), U256::from(4), true)
+            .unwrap();
+        assert_eq!(nested, 0x21);
     }
     #[test]
     fn archived_underlying_and_native_roundtrips_match_both_reserve_directions() {

@@ -16,11 +16,15 @@ fn code_matches(code: &[u8], expected: B256, immutables: &[(usize, Address)]) ->
         })
 }
 
+/// Что делает: сверяет код ролей PMM (keccak256 + PUSH32 immutable) и слоты реализации EIP-1967 на одном блоке.
+/// Принимает: профиль, окружение, EIP-1898 тег. Ошибки: узел; NotApplicable с фактическим и ожидаемым значением —
+/// текст уходит в журнал пула и в уведомление dex.pool_unread (pool_fail_note.rs), так смена реализации владельцем
+/// видна сразу с новым адресом и хешем для сверки.
 pub(super) async fn verify(p: &Profile, ctx: &Ctx, tag: &Value) -> GatewayResult<()> {
-    let wrong = || {
+    let wrong = |what: String| {
         ctx.err(
             ErrorCode::NotApplicable,
-            "Код, immutable или слот реализации PMM расходится с настройками на каноническом блоке",
+            format!("PMM: {what} — расходится с настройками на каноническом блоке, торговля по DEX остановлена"),
         )
     };
     let codes = p.code.iter().copied().map(|(addr, expected)| async move {
@@ -31,7 +35,11 @@ pub(super) async fn verify(p: &Profile, ctx: &Ctx, tag: &Value) -> GatewayResult
             &[]
         };
         if !code_matches(&code, expected, immutables) {
-            return Err(wrong());
+            return Err(wrong(format!(
+                "код {addr:#x}: keccak256 {:#x} ({} байт), ожидался {expected:#x} (dex.pmm_runtime_hashes)",
+                keccak256(&code),
+                code.len()
+            )));
         }
         Ok(())
     });
@@ -47,7 +55,11 @@ pub(super) async fn verify(p: &Profile, ctx: &Ctx, tag: &Value) -> GatewayResult
             )
             .await?;
             if word != implementation.into_word() {
-                return Err(wrong());
+                return Err(wrong(format!(
+                    "прокси {proxy:#x}: реализация EIP-1967 {:#x}, ожидалась {implementation:#x} — владелец сменил \
+                     реализацию, сверить исходник и обновить dex.pool_implementation / dex.pmm_runtime_hashes",
+                    Address::from_word(word)
+                )));
             }
             Ok(())
         });

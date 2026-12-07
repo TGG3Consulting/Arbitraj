@@ -80,7 +80,7 @@ pub async fn evaluate(
         // Налоги не проверены — цены не считаются (котировки по таким монетам на каждом тике забивали бы очередь
         // узла): сразу строка с причиной ожидания.
         let prices = match &waiting {
-            Some(w) => Err(w.clone()),
+            Some(w) => Err(w.clone().into()),
             None => super::prices::for_books(core, &dir, &reference_books).await,
         };
         if let Ok(p) = &prices {

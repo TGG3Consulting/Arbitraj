@@ -29,6 +29,22 @@ const STEP = {
 /** Шаг сделки. */
 export const stepLabel = (s) => STEP[s] ?? s;
 
+/** Решение 510: подписи сторон причины «нет цены». */
+const SIDE = { Buy: 'покупка', Sell: 'продажа' };
+
+/** Текст причины «нет цены» (решение 510: объект {kind, side, venue, text}; старый вид — строка). */
+export const noPriceText = (r) => (typeof r === 'string' ? r : r?.text ?? '');
+
+/** Вид причины «нет цены» (код шлюза или свой вид ядра); null — нет «нет цены». Принимает: State. */
+export const noPriceKind = (s) => (s?.NoPrice && typeof s.NoPrice === 'object' ? s.NoPrice.kind : null);
+
+/** Полная причина «нет цены»: текст ядра и строка «вид · сторона · площадка» (решение 510). */
+export function noPriceFull(r) {
+  if (typeof r === 'string') return r;
+  const tag = [r.kind, SIDE[r.side] ?? null, r.venue].filter(Boolean).join(' · ');
+  return `${r.text}\nвид: ${tag}`;
+}
+
 /**
  * Состояние направления (signal.rs State). Принимает: строку или {вариант: данные}.
  * Возвращает: {text, cls} — подпись и класс цвета.
@@ -38,7 +54,7 @@ export function spreadState(s) {
   if (s === 'Holding') return { text: 'держится — ждём фильтр шума', cls: 'warn-text' };
   if (s === 'Candidate') return { text: 'кандидат — в расчёт', cls: 'ok' };
   if (s === 'Anomaly') return { text: 'аномалия — перепроверка статусов', cls: 'err' };
-  if (s?.NoPrice !== undefined) return { text: `нет цены: ${s.NoPrice}`, cls: 'muted' };
+  if (s?.NoPrice !== undefined) return { text: `нет цены: ${noPriceText(s.NoPrice)}`, cls: 'muted' };
   if (s?.NotConfigured !== undefined) return { text: `не задано: ${s.NotConfigured}`, cls: 'unset' };
   if (s?.Cooldown) return { text: `пауза до ${showTime(s.Cooldown.until)}`, cls: 'muted' };
   // Решение 61: налоги монеты ещё не проверены — строка видна, торговли нет (текст ядра уже с причиной).
@@ -67,7 +83,7 @@ export function spreadShort(s) {
  * «до <время>» у Cooldown. Принимает: State. Возвращает: строку или null — причины нет.
  */
 export function spreadReason(s) {
-  if (s?.NoPrice !== undefined) return s.NoPrice;
+  if (s?.NoPrice !== undefined) return noPriceFull(s.NoPrice);
   if (s?.NotConfigured !== undefined) return s.NotConfigured;
   if (s?.Cooldown) return `пауза до ${showTime(s.Cooldown.until)}`;
   if (s?.TaxesNotChecked !== undefined) return s.TaxesNotChecked;

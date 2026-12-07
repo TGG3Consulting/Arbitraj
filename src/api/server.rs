@@ -114,6 +114,7 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/manual/sale-preview", post(control::sale_preview))
         .route("/api/gas-stats", get(control::gas_stats))
         .route("/api/spreads", get(core_api::spreads))
+        .route("/api/spreads/no_price", get(core_api::no_price_summary))
         .route("/api/candidates", get(core_api::candidates))
         .route("/api/report/results.xlsx", get(report::results))
         .route("/api/report/missed.xlsx", get(report::missed))

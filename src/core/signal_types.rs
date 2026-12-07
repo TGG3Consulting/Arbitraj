@@ -44,8 +44,8 @@ pub struct Prices {
 /// Состояние направления на «Живом экране».
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum State {
-    /// Нет цены на одной из сторон — причина как есть.
-    NoPrice(String),
+    /// Нет цены на одной из сторон — причина: вид, сторона, площадка и прежний текст (решение 510, core/no_price.rs).
+    NoPrice(super::no_price::NoPriceReason),
     /// Не заданы пороги фильтра шума.
     NotConfigured(String),
     /// Спред не покрывает комиссии.

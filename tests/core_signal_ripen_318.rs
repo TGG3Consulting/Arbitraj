@@ -142,7 +142,7 @@ fn timer_pass_spread_gone_or_stale_no_candidate() {
         t0,
         &ctx(Trigger::Pool),
     );
-    let stale = Err("bingx: данные устарели".to_string());
+    let stale = Err(arb::core::no_price::NoPriceReason::from("bingx: данные устарели"));
     let v = s.update_with(&dir("X"), stale, &p, at(t0, 500), &ctx(Trigger::Timer));
     assert!(matches!(v.state, State::NoPrice(_)));
     assert_eq!(v.ripen_at, None);

@@ -145,24 +145,30 @@ pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
             (*a, list.join("; "))
         })
         .collect();
-    let fresh: Vec<(Address, String)> = {
+    // Решение 504: старые карты вынимаются под замком (mem::replace — O(1)) и освобождаются ПОСЛЕ его отпускания:
+    // освобождение карт на тысячи монет не держит wr(tickers), который читает поток тика (schedule_book).
+    let (fresh, old): (Vec<(Address, String)>, _) = {
+        use std::mem::replace;
         let mut idx = wr(&core.inner.tickers);
-        idx.settlement_books = settlement_books;
-        idx.map = map;
-        idx.book_networks = book_networks;
-        idx.venue_ticker = venue_ticker;
-        idx.unit_venues = unit_venues;
-        idx.by_token = by_token;
-        idx.pos = pos;
-        idx.splits = splits;
+        let old = (
+            replace(&mut idx.settlement_books, settlement_books),
+            replace(&mut idx.map, map),
+            replace(&mut idx.book_networks, book_networks),
+            replace(&mut idx.venue_ticker, venue_ticker),
+            replace(&mut idx.unit_venues, unit_venues),
+            replace(&mut idx.by_token, by_token),
+            replace(&mut idx.pos, pos),
+            replace(&mut idx.splits, splits),
+        );
         let new = conflicts
             .iter()
             .filter(|(a, t)| idx.told.get(*a) != Some(*t))
             .map(|(a, t)| (*a, t.clone()))
             .collect();
-        idx.told = conflicts;
-        new
+        let told = replace(&mut idx.told, conflicts);
+        (new, (old, told))
     };
+    drop(old);
     for (a, t) in fresh {
         let text = format!(
             "У адреса {a} на бирже несколько тикеров, выбрать нельзя ({t}) — монета на этой бирже не торгуется (решение 211)"

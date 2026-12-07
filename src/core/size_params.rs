@@ -20,7 +20,7 @@ use crate::settings::read::At;
 use crate::settings::store::Store;
 
 use super::dirctx::DirCtx;
-use super::engine::{Core, rd};
+use super::engine::Core;
 use super::frozen::Frozen;
 use super::size::Params;
 
@@ -58,7 +58,7 @@ pub fn params(
             .unwrap_or_default()
     };
     let (buy_breaks, sell_breaks, sell_regions) = {
-        let market = rd(&core.inner.market);
+        let market = crate::market_rd!(core.inner.market);
         match src {
             Some(f) => (
                 cum(f.book(false), true),
@@ -84,7 +84,7 @@ pub fn params(
         && cx.units_b_per_a.is_identity()
         && cx.a.info.is_none()
         && let Some(token) = d.asset.contract
-        && let Some(check) = rd(&core.inner.market).coin_check(&d.buy_on, token)
+        && let Some(check) = crate::market_rd!(core.inner.market).coin_check(&d.buy_on, token)
         && let crate::core::types::CheckState::Known(taxes) = &check.taxes
     {
         p.ext.plateau = super::size_plateau::Arrival::new(Decimal::ZERO, taxes.transfer_pct);

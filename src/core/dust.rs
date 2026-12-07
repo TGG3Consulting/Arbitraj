@@ -26,7 +26,7 @@ use super::engine::{Core, rd};
 /// Пыль ли остаток. Принимает: ядро, площадку, тикер, остаток, цену продажи. Возвращает: true — продать нельзя.
 /// Ошибок нет: правил пары нет — не пыль.
 pub fn is_dust(core: &Core, v: &VenueId, ticker: &str, qty: Decimal, price: Decimal) -> bool {
-    let m = rd(&core.inner.market);
+    let m = crate::market_rd!(core.inner.market);
     m.pair(v, ticker)
         .is_some_and(|p| below_order(p, qty, price))
 }
@@ -34,7 +34,7 @@ pub fn is_dust(core: &Core, v: &VenueId, ticker: &str, qty: Decimal, price: Deci
 /// Пыль не меньше шага количества пары (не продана из-за minQty / minNotional) — о ней уведомление deal.dust.
 /// Ошибок нет: правил пары нет — false.
 pub fn above_step(core: &Core, v: &VenueId, ticker: &str, qty: Decimal) -> bool {
-    rd(&core.inner.market)
+    crate::market_rd!(core.inner.market)
         .pair(v, ticker)
         .is_some_and(|p| qty >= p.step_size)
 }

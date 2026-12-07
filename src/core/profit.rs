@@ -153,7 +153,7 @@ pub async fn decide_capped(
         Ok(b) => cap.map_or(b, |c| b.min(c)),
         Err(e) => return reject(e, None),
     };
-    let price = rd(&core.inner.market).best(&d.buy_on, &cx.a.ticker, Side::Buy);
+    let price = crate::market_rd!(core.inner.market).best(&d.buy_on, &cx.a.ticker, Side::Buy);
     let price = match price.or(rd(&core.inner.spreads)
         .get(d)
         .and_then(|v| v.prices.as_ref().map(|p| p.buy)))
@@ -474,7 +474,7 @@ pub(super) fn final_external(core: &Core, d: &Direction) -> bool {
 /// Для RFQ внешний вызов возможен только при уже полученных действующих уровнях.
 pub(super) fn external_at(core: &Core, v: &VenueId) -> bool {
     crate::gateway::quote_stage::kyber_final(&core.inner.deps.settings, v)
-        || rd(&core.inner.market).has_source(v, chrono::Utc::now().timestamp_millis())
+        || crate::market_rd!(core.inner.market).has_source(v, chrono::Utc::now().timestamp_millis())
 }
 
 /// Сколько исполнитель реально исполнит на обеих сторонах (финальная котировка; меньшее из двух). Решение 111.

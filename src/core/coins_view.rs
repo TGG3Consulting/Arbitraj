@@ -9,6 +9,7 @@
 //! От чего зависит: engine.rs, registry.rs, market_state.rs, blacklist.rs, intermediate.rs, deposit_hold.rs.
 //! Решение 432: пулы монеты с USDT — USDT её сети. К1 (арбитр 28.11.2026): с расчётной монетой площадки DEX
 //! (settlement_pool::current — на Base USDC, как mid_wake.rs), подпись пары — venue.quote_asset площадки.
+//! Решение 504: замок рынка — только на вырезке (coins_view_cut.rs); строки собираются без замков ядра.
 //! Настройки: venue.quote_asset [DEX] (читается — подпись пары).
 
 use alloy_primitives::Address;
@@ -27,17 +28,37 @@ use super::market_state::MarketState;
 use super::registry::CoinEntry;
 use super::registry_build::Networks;
 
-/// Снимки ядра для строк монет — берутся один раз на весь список (или на одну строку).
-struct Ctx<'a> {
-    market: &'a MarketState,
+/// Входы строк монет — берутся один раз на весь список (или на одну строку). Решение 504: `market` — вырезка рынка
+/// (coins_view_cut.rs), взятая под одним чтением замка; сами строки собираются без замков ядра.
+pub struct RowCtx<'a> {
+    pub market: &'a MarketState,
     /// К1 (арбитр 28.11.2026): расчётная монета каждой площадки DEX (settlement_pool::current — на Base USDC, на BSC
     /// USDT её сети, как в mid_wake.rs) и подпись пары из venue.quote_asset площадки.
-    settle: HashMap<VenueId, (Address, String)>,
-    s: &'a Store,
-    nets: &'a Networks,
+    pub settle: HashMap<VenueId, (Address, String)>,
+    /// Решение 504: промежуточные монеты площадки DEX (intermediate::read; выключено/не задано — нет записи) —
+    /// прочитаны один раз до замка, ими же строится вырезка рынка.
+    pub mids: HashMap<VenueId, Vec<Address>>,
+    pub s: &'a Store,
+    pub nets: &'a Networks,
     /// Аудит Base/Ethereum: сеть каждой площадки DEX (канонический вид, chain::tag_of_dex) — тикер промежуточной монеты
     /// ищется в справочнике её сети (intermediate::label).
-    chains: HashMap<VenueId, Option<ChainId>>,
+    pub chains: HashMap<VenueId, Option<ChainId>>,
+}
+
+/// Решение 504: вторые токены пар по площадке DEX — расчётная монета, затем промежуточные (порядок как в row).
+/// Принимает: расчётные монеты и промежуточные площадок. Возвращает: карту площадка → адреса. Ошибок нет.
+pub fn others(
+    settle: &HashMap<VenueId, (Address, String)>,
+    mids: &HashMap<VenueId, Vec<Address>>,
+) -> HashMap<VenueId, Vec<Address>> {
+    settle
+        .iter()
+        .map(|(v, (u, _))| {
+            let mut l = vec![*u];
+            l.extend(mids.get(v).into_iter().flatten().copied());
+            (v.clone(), l)
+        })
+        .collect()
 }
 
 /// Сеть каждой площадки DEX в каноническом виде — до блокировок строк. Площадка, чью сеть не прочитать, — без записи
@@ -46,6 +67,18 @@ fn chain_map(core: &Core) -> HashMap<VenueId, Option<ChainId>> {
     super::chain::dexes(core)
         .into_iter()
         .filter_map(|v| super::chain::tag_of_dex(core, &v).ok().map(|t| (v, t)))
+        .collect()
+}
+
+/// Решение 504: промежуточные монеты каждой площадки DEX (только включённые) — до замков. Ошибок нет.
+fn mids_map(core: &Core) -> HashMap<VenueId, Vec<Address>> {
+    let s = &core.inner.deps.settings;
+    super::chain::dexes(core)
+        .into_iter()
+        .filter_map(|v| match intermediate::read(s, &v) {
+            Intermediate::On(l) => Some((v, l)),
+            _ => None,
+        })
         .collect()
 }
 
@@ -73,21 +106,9 @@ fn settle_map(core: &Core) -> HashMap<VenueId, (Address, String)> {
 impl Core {
     /// Список монет для экрана. Возвращает: JSON-массив. Ошибок нет.
     /// Налоги — с первой DEX, где у монеты есть проверка (все проверки — в поле checks).
+    /// Решение 504: замок рынка держится только на вырезке; настройки, pool_admission и json! — без замков.
     pub fn coins_json(&self) -> Value {
-        let settle = settle_map(self);
-        let chains = chain_map(self);
-        let coins = rd(&self.inner.coins);
-        let market = rd(&self.inner.market);
-        let nets = rd(&self.inner.networks);
-        let x = Ctx {
-            market: &market,
-            settle,
-            s: &self.inner.deps.settings,
-            nets: &nets,
-            chains,
-        };
-        // Экран — все монеты: рабочие и неподвижные (решение 131, coin_book.rs).
-        Value::Array(coins.all().map(|c| row(c, &x)).collect())
+        self.rows(|_| true, false)
     }
 
     /// Строка одной монеты по адресу контракта (t84, GET /api/coins/{address}) — та же функция строки, что у
@@ -99,28 +120,54 @@ impl Core {
 
     /// Строка по контракту и каноническому тегу сети (None для сети по умолчанию).
     pub fn coin_json_in(&self, address: Address, chain: Option<&ChainId>) -> Option<Value> {
+        // Первая монета с адресом и сетью — как прежний find.
+        let v = self.rows(
+            |c| c.asset.chain.as_ref() == chain && c.asset.contract == Some(address),
+            true,
+        );
+        v.as_array().and_then(|a| a.first().cloned())
+    }
+
+    /// Решение 504: строки выбранных монет над снимком. Справочник монет — клоны Arc (монеты не копируются), сети — карта
+    /// Arc; рынок — вырезка под ОДНИМ rd(market) (coins_view_cut.rs); все замки отпущены до сборки строк.
+    /// Принимает: выбор монет (рабочие, затем неподвижные), только первую ли. Возвращает: JSON-массив. Ошибок нет.
+    fn rows(&self, pick: impl Fn(&CoinEntry) -> bool, first: bool) -> Value {
         let settle = settle_map(self);
+        let mids = mids_map(self);
         let chains = chain_map(self);
-        let coins = rd(&self.inner.coins);
-        let c = coins
-            .all()
-            .find(|c| c.asset.chain.as_ref() == chain && c.asset.contract == Some(address))?;
-        let market = rd(&self.inner.market);
-        let nets = rd(&self.inner.networks);
-        let x = Ctx {
-            market: &market,
+        let s = &self.inner.deps.settings;
+        let pairs = others(&settle, &mids);
+        let (live, inert) = {
+            let c = rd(&self.inner.coins);
+            (c.live.clone(), c.inert.clone())
+        };
+        let nets = rd(&self.inner.networks).clone();
+        let all = live.iter().chain(inert.iter()).filter(|c| pick(c));
+        let coins: Vec<&CoinEntry> = if first {
+            all.take(1).collect()
+        } else {
+            all.collect()
+        };
+        let cut = {
+            let m = crate::market_rd!(self.inner.market);
+            super::coins_view_cut::cut(&m, coins.iter().copied(), &pairs)
+        };
+        let x = RowCtx {
+            market: &cut,
             settle,
-            s: &self.inner.deps.settings,
+            mids,
+            s,
             nets: &nets,
             chains,
         };
-        Some(row(c, &x))
+        // Экран — все монеты: рабочие и неподвижные (решение 131, coin_book.rs).
+        Value::Array(coins.into_iter().map(|c| row(c, &x)).collect())
     }
 }
 
 /// Строка монеты экрана (формат — src/api/README.md, «Экран Монеты»). Принимает: запись справочника, снимки ядра.
-/// Возвращает: JSON-объект. Ошибок нет.
-fn row(c: &CoinEntry, x: &Ctx) -> Value {
+/// Возвращает: JSON-объект. Ошибок нет. Решение 504: pub — тест равенства строк над вырезкой и полным рынком.
+pub fn row(c: &CoinEntry, x: &RowCtx) -> Value {
     let (market, s, nets) = (x.market, x.s, x.nets);
     let dex: Vec<_> = c.presence.iter().filter(|p| p.info.is_none()).collect();
     let checks: Vec<_> = match c.asset.contract {
@@ -141,7 +188,7 @@ fn row(c: &CoinEntry, x: &Ctx) -> Value {
                 continue;
             };
             let mut others = vec![(*u, label.clone())];
-            if let Intermediate::On(list) = intermediate::read(s, &p.venue) {
+            if let Some(list) = x.mids.get(&p.venue) {
                 let chain = x.chains.get(&p.venue).cloned().flatten();
                 others.extend(
                     list.iter()

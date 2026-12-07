@@ -22,7 +22,7 @@ use crate::settings::read::At;
 
 use super::costs::Calc;
 use super::dirctx::DirCtx;
-use super::engine::{Core, rd};
+use super::engine::Core;
 use super::settlement_model::{self, Model};
 use super::size::{Curve, Fail, Point};
 use super::size_max::{MaxVolume, max_volume};
@@ -82,7 +82,7 @@ pub(super) fn guess_price(core: &Core, d: &Direction, fallback: Decimal) -> Opti
         .ok()
         .and_then(|m| {
             let t = super::venue_ticker::ticker_on(core, &d.asset, &m.cex);
-            rd(&core.inner.market).best(&m.cex, &t, Side::Buy)
+            crate::market_rd!(core.inner.market).best(&m.cex, &t, Side::Buy)
         });
     book.filter(|p| *p > Decimal::ZERO)
         .or(Some(fallback))

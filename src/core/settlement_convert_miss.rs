@@ -23,7 +23,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::deal::{Deal, Step};
-use super::engine::{Core, rd};
+use super::engine::Core;
 use super::settlement_cash::CashFill;
 use super::settlement_market::Market;
 use super::settlement_path::{Plan, Progress};
@@ -249,7 +249,7 @@ pub(super) async fn mark(
 
 /// Лучшие уровни покупателей стакана конверсии (до 5) — «что было в стакане». Ошибок нет.
 pub(super) fn book_text(core: &Core, m: &Market) -> String {
-    let mk = rd(&core.inner.market);
+    let mk = crate::market_rd!(core.inner.market);
     let Some(b) = mk.book(&m.cex, m.cex_symbol()) else {
         return format!("{}/{} не получен", m.cex_symbol(), m.quote);
     };

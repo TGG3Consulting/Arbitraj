@@ -24,7 +24,7 @@ use tokio::sync::mpsc;
 use crate::core::types::{Asset, VenueId};
 use crate::gateway::events::MarketEvent;
 
-use super::engine::{Core, lk, rd, wr};
+use super::engine::{Core, lk, rd};
 use super::market_state::Touched;
 use super::view::CoreEvent;
 
@@ -70,7 +70,7 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
         }
     });
     while let Some(ev) = rx.recv().await {
-        let touched = wr(&core.inner.market).apply(ev);
+        let touched = crate::market_wr!(core.inner.market).apply(ev);
         match touched {
             Touched::Book {
                 venue,
@@ -159,7 +159,7 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
                     .or_else(|| asset_by_ticker(&core, &venue, &ticker).and_then(|a| a.contract));
                 if let Some(token) = token {
                     lk(&core.inner.quote_cache).bump(&venue, token);
-                    wr(&core.inner.market).drop_pools_of(&venue, token);
+                    crate::market_wr!(core.inner.market).drop_pools_of(&venue, token);
                     // Пулы сняты до перечитывания, а не исчезли: решение по чёрному списку держится (решение 71).
                     super::engine::lk(&core.inner.held).insert((venue.clone(), token));
                 }
@@ -281,7 +281,8 @@ async fn expire_rfq(
         .saturating_sub(chrono::Utc::now().timestamp_millis())
         .max(0) as u64;
     tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-    let Some(tokens) = wr(&core.inner.market).expire_source(&venue, source, expiry) else {
+    let Some(tokens) = crate::market_wr!(core.inner.market).expire_source(&venue, source, expiry)
+    else {
         return;
     };
     for token in tokens.keys() {

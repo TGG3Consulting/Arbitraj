@@ -101,7 +101,7 @@ pub(super) fn floor_of(
     };
     let withdraw_min = a.as_ref().and_then(info).and_then(|i| i.withdraw_min);
     let deposit_min = b.as_ref().and_then(info).and_then(|i| i.deposit_min);
-    let market = rd(&core.inner.market);
+    let market = crate::market_rd!(core.inner.market);
     let pair = |p: &Option<super::registry::Presence>| {
         p.as_ref()
             .and_then(|p| market.pair(&p.venue, &p.ticker).cloned())
@@ -130,7 +130,7 @@ pub(super) fn floor_of(
 /// Количество на стороне покупки, соответствующее единственной измеренной целой акции.
 pub(super) fn measured_share(core:&Core, dir:&Direction, units:UnitRatio)->Result<Option<Decimal>,String>{
     let Some(token)=dir.asset.contract else{return Ok(None)};
-    let market=rd(&core.inner.market);
+    let market=crate::market_rd!(core.inner.market);
     let limited=|v| market.coin_check(v,token).is_some_and(|c| matches!(c.taxes,crate::core::types::CheckState::OneShare(_)));
     let buy=limited(&dir.buy_on);
     if limited(&dir.sell_on) {

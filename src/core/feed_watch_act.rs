@@ -146,7 +146,7 @@ async fn act_quiet(
             v.book_confirmed(&ticker, until_ms);
             // Решение 227: то же подтверждение — худшей цене ордера ядра (worst.rs: стакан не старше venue.book_stale_ms
             // или подтверждён), иначе ордер тихой пары отказывал бы при котировке, которая прошла.
-            super::engine::wr(&core.inner.market).set_quiet(venue, &ticker, until_ms);
+            crate::market_wr!(core.inner.market).set_quiet(venue, &ticker, until_ms);
             if !lg.pair(&conn, &ticker, "quiet", log, now) {
                 return;
             }
@@ -239,5 +239,5 @@ async fn act_quiet(
 /// Ошибок нет.
 fn unconfirm(core: &Core, venue: &VenueId, v: &dyn Venue, ticker: &str) {
     v.book_unconfirmed(ticker);
-    super::engine::wr(&core.inner.market).set_quiet(venue, ticker, 0);
+    crate::market_wr!(core.inner.market).set_quiet(venue, ticker, 0);
 }

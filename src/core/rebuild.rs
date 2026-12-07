@@ -111,7 +111,7 @@ pub async fn rebuild(core: &Core) {
     // Решение 129: снимки рынка и сетей — блокировки держатся только на копию (сети — указатели за Arc, рынок — без
     // уровней стаканов); сборка справочника идёт без них, тик пишет в рынок не дожидаясь пересборки.
     let nets: Networks = rd(&inner.networks).clone();
-    let market = rd(&inner.market).registry_view();
+    let market = crate::market_rd!(inner.market).registry_view();
     let usdt = registry::usdt_address(&nets, &quote);
     let usdt_at = usdt.as_ref().ok().copied();
     let prev = rd(&inner.coins).clone();
@@ -193,11 +193,16 @@ pub async fn rebuild(core: &Core) {
     super::coin_account_fill::fill(core, &coins);
     // Карта (площадка, тикер) → монета для тика (решение 118, Я-9) и журнал разных тикеров одного адреса (Я-8).
     super::ticker_index::rebuild(core, &coins).await;
-    *wr(&inner.coins) = CoinBook {
-        live: Arc::new(coins),
-        inert,
-        inert_key: Some(key),
-    };
+    // Решение 504: старый справочник освобождается после отпускания wr(coins) (его читает путь тика).
+    let old = std::mem::replace(
+        &mut *wr(&inner.coins),
+        CoinBook {
+            live: Arc::new(coins),
+            inert,
+            inert_key: Some(key),
+        },
+    );
+    drop(old);
     // Эпизоды направлений, которых больше нет, закрываются (решение 74) — только память и сообщения.
     super::episode_run::sweep(core);
     inner.live.send(CoreEvent::Coins {

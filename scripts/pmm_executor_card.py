@@ -29,7 +29,7 @@ def roles(cfg):
                 lunar=l["dex.pmm_pool"], counter=e["dex.pmm_counter"], wrapped=cfg["wrapped"])
 
 
-def card(compiled, cfg):
+def card(compiled, cfg, check=True):
     """Принимает сборку solc и config/pmm_bsc.json. Возвращает карточку. Ошибки: ValueError при расхождении."""
     r = roles(cfg)
     args = encode(["uint256", "address", "address", "address[]", "address", "address", "address"],
@@ -54,7 +54,7 @@ def card(compiled, cfg):
     bindings = {"elfomofi-bsc": f"{runtime} {first['ELFOMO']} {first['VAULT']}", "lunarbase-bsc": f"{runtime} {first['LUNAR']}"}
     for dex, row in bindings.items():
         p = cfg["profiles"][dex]
-        if "dex.module_runtime_hashes" in p and (runtime not in p["dex.module_runtime_hashes"] or row not in p["dex.pmm_module_bindings"]):
+        if check and "dex.module_runtime_hashes" in p and (runtime not in p["dex.module_runtime_hashes"] or row not in p["dex.pmm_module_bindings"]):
             raise ValueError(f"{dex}: runtime или привязка сборки не совпали с config/pmm_bsc.json")
     return dict(kind="pmm_executor", chainId=r["chain"], elfomo=r["elfomo"], vault=r["vault"], lunar=r["lunar"],
                 counter=r["counter"], wrapped=r["wrapped"], bases=r["bases"],
@@ -71,9 +71,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiled", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--fresh", action="store_true", help="не сверять с записанными в config/pmm_bsc.json хешем и привязками")
     a = parser.parse_args()
     cfg = json.loads((ROOT / "config/pmm_bsc.json").read_text("utf8"))
-    result = card(json.loads(a.compiled.read_bytes()), cfg)
+    result = card(json.loads(a.compiled.read_bytes()), cfg, check=not a.fresh)
     result.pop("runtime")
     a.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
     print(result["runtimeKeccak"], result["bindings"])

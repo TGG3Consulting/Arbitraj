@@ -58,7 +58,7 @@ def run(url, block, plan, steps):
 
 def main(url, compiled_path):
     cfg = json.loads((ROOT / "config/pmm_bsc.json").read_text("utf8"))
-    plan = card(json.loads(Path(compiled_path).read_bytes()), cfg)
+    plan = card(json.loads(Path(compiled_path).read_bytes()), cfg, check=False)  # сверку делает tests/bsc_pmm_executor.rs
     if int(rpc(url, "eth_chainId", []), 16) != cfg["chain_id"]:
         raise ValueError("узел другой сети")
     head = rpc(url, "eth_getBlockByNumber", ["latest", False])

@@ -24,7 +24,7 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix contracts --no-audit --no-fund
       - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/pmm" PmmExecutor
-      - run: python scripts/pmm_executor_card.py "$RUNNER_TEMP/pmm/PmmExecutor.json" "$RUNNER_TEMP/pmm/pmm-bsc.json"
+      - run: python scripts/pmm_executor_card.py "$RUNNER_TEMP/pmm/PmmExecutor.json" "$RUNNER_TEMP/pmm/pmm-bsc.json" --fresh
       - run: python scripts/record_pmm_executor_bsc.py https://bsc-rpc.publicnode.com "$RUNNER_TEMP/pmm/PmmExecutor.json"
       # Артефакт виден и в журнале задания (base64 tar.gz) — для переноса в репозиторий без доступа к хранилищу артефактов.
       - if: always()

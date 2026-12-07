@@ -16,13 +16,13 @@ use crate::core::types::{DexAccountId, VenueId, WalletQueueState};
 use crate::gateway::errors::GatewayError;
 use crate::notify::human::{self as h, Msg};
 
-use super::engine::{Core, lk, rd};
+use super::engine::{Core, lk};
 use super::wallet_outcome::{self, How};
 use super::wallet_pause::{self, WalletPause};
 
 /// Свободна ли очередь кошелька по карте очередей ядра (нет записи — не «свободна»). Ошибок нет.
 fn queue_is_free(core: &Core, venue: &VenueId, acc: &DexAccountId) -> bool {
-    let m = rd(&core.inner.market);
+    let m = crate::market_rd!(core.inner.market);
     matches!(
         m.queues.get(&(venue.clone(), Some(acc.clone()))),
         Some(WalletQueueState::Free)

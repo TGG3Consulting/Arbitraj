@@ -82,7 +82,7 @@ pub(super) fn stamp(core: &Core, cx: &DirCtx) -> Option<Stamp> {
     } else {
         (&cx.dir.sell_on, &cx.b.ticker, &cx.dir.buy_on)
     };
-    let book = rd(&core.inner.market).book(cex, ticker)?.received_at;
+    let book = crate::market_rd!(core.inner.market).book(cex, ticker)?.received_at;
     let pools = lk(&core.inner.quote_cache).generation(dex, token);
     Some(Stamp { book, pools })
 }
@@ -212,7 +212,7 @@ pub(super) async fn alternative(
     let bids = if samples.risk_only {
         Vec::new()
     } else {
-        rd(&core.inner.market)
+        crate::market_rd!(core.inner.market)
             .book(&cx.dir.sell_on, &cx.b.ticker)?
             .bids
             .iter()

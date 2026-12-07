@@ -26,7 +26,7 @@ use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::deal::Deal;
-use super::engine::{Core, rd};
+use super::engine::Core;
 use super::op_error::OpError;
 use super::sell_unsent::Retry;
 
@@ -72,7 +72,7 @@ pub async fn wait_free(
         tokio::pin!(wake);
         wake.as_mut().enable();
         let halted = matches!(
-            rd(&core.inner.market).queues.get(&key),
+            crate::market_rd!(core.inner.market).queues.get(&key),
             Some(WalletQueueState::Halted { .. })
         );
         if !halted {

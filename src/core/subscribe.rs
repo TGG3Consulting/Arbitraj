@@ -51,7 +51,7 @@ fn wanted(core: &Core, venue: &VenueId, kind: VenueKind) -> Vec<Asset> {
         VenueKind::Dex => match super::chain::tag_of_dex(core, venue) {
             Ok(tag) => {
                 let kinds = rd(&core.inner.kinds);
-                let market = rd(&core.inner.market);
+                let market = crate::market_rd!(core.inner.market);
                 coins
                     .iter()
                     .filter(|c| c.asset.chain == tag && dex_tradable(c, &kinds, &market))

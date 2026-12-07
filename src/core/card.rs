@@ -23,7 +23,7 @@ use crate::settings::read::At;
 use super::card_book::{self, BookSide};
 use super::card_links::{self, Link};
 use super::costs::Calc;
-use super::engine::{Core, rd};
+use super::engine::Core;
 use super::size_max::MaxVolume;
 
 /// Пул маршрута DEX в карточке.
@@ -152,7 +152,7 @@ pub async fn build(core: &Core, calc: &Calc, dry: bool) -> Card {
             Some(VenueKind::Cex) => {
                 // Решение 211: стакан и ссылка на пару — по тикеру площадки.
                 let t = super::venue_ticker::ticker_on(core, &d.asset, v);
-                let book = rd(&core.inner.market).book(v, &t).cloned();
+                let book = crate::market_rd!(core.inner.market).book(v, &t).cloned();
                 let levels = book.as_ref().map(|b| match side {
                     Side::Buy => b.asks.as_slice(),
                     Side::Sell => b.bids.as_slice(),

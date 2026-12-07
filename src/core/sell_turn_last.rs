@@ -28,7 +28,7 @@ use chrono::{DateTime, Utc};
 use crate::core::types::{DexRoute, PoolRef, Quote, TradeResult, VenueId};
 use crate::gateway::contract::VenueKind;
 
-use super::engine::{Core, rd};
+use super::engine::Core;
 
 /// След прошлой исполненной продажи на ключе очереди.
 #[derive(Debug, Clone, PartialEq)]
@@ -95,7 +95,7 @@ pub fn pools_fresh(core: &Core, v: &VenueId, last: &Last) -> bool {
     if !last.known || last.pools.is_empty() {
         return false;
     }
-    let m = rd(&core.inner.market);
+    let m = crate::market_rd!(core.inner.market);
     last.pools.iter().all(|p| {
         m.pools
             .get(&(v.clone(), p.clone()))
@@ -137,7 +137,7 @@ pub fn after(core: &Core, v: &VenueId, last: &Last, early: bool, q: &Quote) -> b
 /// Что делает: первый блок, пришедший после `t`: наименьший Pool.block среди пулов площадки в памяти ядра, полученных
 /// позже `t`. Принимает: ядро, площадку, время. Возвращает: блок; None — ничего не пришло. Ошибок нет.
 pub fn first_after(core: &Core, v: &VenueId, t: DateTime<Utc>) -> Option<u64> {
-    let m = rd(&core.inner.market);
+    let m = crate::market_rd!(core.inner.market);
     m.pools
         .iter()
         .filter(|((pv, _), p)| pv == v && p.received_at > t)

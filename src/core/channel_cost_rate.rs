@@ -66,7 +66,7 @@ fn legacy_rate(core: &Core, charge: &Charge) -> Option<rust_decimal::Decimal> {
         ) else {
             continue;
         };
-        let market = crate::core::engine::rd(&core.inner.market);
+        let market = crate::market_rd!(core.inner.market);
         let Some(book) = market.book(&venue, &gas) else {
             continue;
         };

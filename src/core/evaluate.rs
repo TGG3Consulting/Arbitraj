@@ -43,7 +43,7 @@ pub async fn evaluate(
         let Some(entry) = super::ticker_index::find(core, &coins, asset) else {
             return;
         };
-        let market = rd(&core.inner.market);
+        let market = crate::market_rd!(core.inner.market);
         // Решение 317 (ревью 16.11): отметки стакана включены (book_marks_on.rs) — иначе «сколько стоит» не считается.
         let marks_on = market.book_marks_on();
         let reference_books: Vec<_> = entry

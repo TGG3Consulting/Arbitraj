@@ -19,7 +19,7 @@
 use crate::core::types::{DexAccountId, Direction, WalletQueueState};
 use crate::gateway::contract::VenueKind;
 
-use super::engine::{Core, rd};
+use super::engine::Core;
 
 /// Почему направление не начинается из-за очереди кошелька. Принимает: ядро, направление, кошелёк направления по
 /// маппингу (dex_account::of_direction_now; None — без счёта). Возвращает: None — можно; Some(причина) — очередь
@@ -34,7 +34,7 @@ pub fn halted_for(core: &Core, d: &Direction, wallet: Option<&DexAccountId>) -> 
         return Some(why);
     }
     let key = (dex.clone(), wallet.cloned());
-    let m = rd(&core.inner.market);
+    let m = crate::market_rd!(core.inner.market);
     if let Some(WalletQueueState::Halted { reason, .. }) = m.queues.get(&key) {
         return Some(format!(
             "очередь транзакций кошелька {} на {} остановлена ({reason}) — новые сделки этим кошельком не начинаются",

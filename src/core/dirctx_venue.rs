@@ -28,7 +28,7 @@ pub fn pair_rules(core: &Core, v: &VenueId, ticker: &str) -> Result<Option<SpotP
     if !cex {
         return Ok(None);
     }
-    match rd(&core.inner.market).pair(v, ticker) {
+    match crate::market_rd!(core.inner.market).pair(v, ticker) {
         Some(p) if p.step_size > Decimal::ZERO => Ok(Some(p.clone())),
         Some(p) => Err(format!(
             "{}: шаг количества пары {ticker} = {}",

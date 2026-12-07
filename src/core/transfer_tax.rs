@@ -126,7 +126,7 @@ pub fn pct(core: &Core, to: &VenueId, asset: &Asset, carry: Carry) -> Result<Dec
     // Решение 277 (ревью): замер налога USDT при перегоне денег — только получателю-DEX; получателю-биржи — как до
     // решения 277 (зачисление биржи сопоставляется только по сумме). Решение 495: монета сделки — замер всегда.
     let use_measured = to_dex || carry == Carry::Deal || !quote_token(core, token);
-    if use_measured && let Some(p) = measured(&rd(&core.inner.market), &kinds, token) {
+    if use_measured && let Some(p) = measured(&crate::market_rd!(core.inner.market), &kinds, token) {
         return Ok(p);
     }
     if to_dex {

@@ -20,7 +20,12 @@ fn lingo() -> Deal {
         buy_on: VenueId("gate".into()),
         sell_on: VenueId("base_dex".into()),
     };
-    let mut deal = Deal::new("20261207194356963LINGO".into(), d, serde_json::json!({}), dec("0.79"));
+    let mut deal = Deal::new(
+        "20261207194356963LINGO".into(),
+        d,
+        serde_json::json!({}),
+        dec("0.79"),
+    );
     deal.at = VenueId("base_dex".into());
     deal.qty = dec("5521.52864");
     deal.invested = dec("50.695248");
@@ -60,7 +65,11 @@ fn sell_has_no_entry_snapshot_compare() {
     let fund = code(include_str!("settlement_cycle_fund.rs"));
     assert!(!fund.contains("sell_limit<p.sell_limit"));
     let cycle = code(include_str!("settlement_cycle.rs"));
-    let gate = cycle.find("settlement_cycle_gate::sell_gate(core,deal)").unwrap();
-    let sell = cycle.find("settlement_request::request(core,&deal.id,p,Side::Sell,").unwrap();
+    let gate = cycle
+        .find("settlement_cycle_gate::sell_gate(core,deal)")
+        .unwrap();
+    let sell = cycle
+        .find("settlement_request::request(core,&deal.id,p,Side::Sell,")
+        .unwrap();
     assert!(gate < sell);
 }

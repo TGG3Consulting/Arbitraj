@@ -78,7 +78,11 @@ pub(super) async fn sell_gate(core: &Core, deal: &mut Deal) -> Result<(), String
     use super::stuck_reason::StuckReason;
     let why = match super::sell_turn_fresh::value(core, deal).await {
         Ok((v, _)) if super::sell::profitable(deal, v) => return Ok(()),
-        Ok((v, _)) => format!("{} (итог {})", StuckReason::Unprofitable.title(), deal.result_if(v)),
+        Ok((v, _)) => format!(
+            "{} (итог {})",
+            StuckReason::Unprofitable.title(),
+            deal.result_if(v)
+        ),
         Err(e) => StuckReason::NoQuote(e).text(),
     };
     Err(marked(core, deal, format!("продажа круга не состоялась: {why}")).await)

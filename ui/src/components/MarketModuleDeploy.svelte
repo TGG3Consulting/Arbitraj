@@ -9,6 +9,7 @@
   import {store, setValue} from '../lib/settings.svelte.js';
   import {loadPlan, unsigned, estimate, send, deployed} from '../lib/walletDeployment.js';
   import {usesOriginalAktionariat} from '../lib/aktionariatDeploy.js';
+  import {pmmKind} from '../lib/pmmDeploy.js';
   import ErrorText from './ErrorText.svelte';
   let {id, kind, venue} = $props();
   const aquaByChain = {
@@ -55,6 +56,10 @@
     '1':{file:'carbon-ethereum',key:'carbon-create:1',name:'CarbonWallet в Ethereum',load:()=>import('../assets/carbon-ethereum.json')},
     '8453':{file:'alien-carbon-base',key:'carbon-create:8453',name:'CarbonWallet на Base',load:()=>import('../assets/alien-carbon-base.json')},
   };
+  // PmmExecutor (решение 503): один модуль на ElfomoFi и LunarBase сети; карточка — scripts/pmm_executor_card.py.
+  const pmmByChain = {
+    '56':{file:'pmm-bsc',key:'pmm-executor-create:56',name:'PmmExecutor (ElfomoFi и LunarBase) в BSC',load:()=>import('../assets/pmm-bsc.json')},
+  };
   const communityPlans = {
     'goblins-base':{file:'goblins-community-base',key:'goblins-community-create:8453',name:'CommunityV3Adapter для Goblins',load:()=>import('../assets/goblins-community-base.json')},
     'wagmi-base':{file:'wagmi-community-base',key:'wagmi-community-create:8453',name:'CommunityV3Adapter для WAGMI',load:()=>import('../assets/wagmi-community-base.json')},
@@ -70,6 +75,7 @@
       ? stabullByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])]
       : kind==='aqua_swapvm' ? aquaByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])]
       : kind==='carbon_v1' ? carbonByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])]
+      : pmmKind(kind) ? pmmByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])]
       : ['memebox','memebox_v5'].includes(kind) ? memeboxByChain[String(store.values['dex.evm_chain_id|Venue|'+venue])] : deployments[kind]);
   const recoverable = $derived(!!deployment?.load);
   const file = $derived(deployment?.file);
@@ -85,7 +91,7 @@
     motoRoles:value('dex.motoswap_roles'),propRoles:value('dex.propamm_roles'),ambientRoles:value('dex.ambient_roles'),ambientQuery:value('dex.ambient_query'),
     brokerMarkets:value('dex.broker_markets'),poolManager:value('dex.pool_manager'),launchRoles:value('dex.launch_roles'),
     quoter:value('dex.quoter'), quoterHash:value('dex.quoter_runtime_hash'), vault:value('dex.vault'), native:value('dex.bancor_native_token'), roles:value('dex.bancor_roles'),
-    hashes:value('dex.module_runtime_hashes'), implementations:value('dex.proxy_implementations'),implementationHashes:value('dex.proxy_runtime_hashes')});
+    hashes:value('dex.module_runtime_hashes'), pmmPool:value('dex.pmm_pool'), pmmCounter:value('dex.pmm_counter'), pmmBases:value('dex.pmm_base_tokens'), implementations:value('dex.proxy_implementations'),implementationHashes:value('dex.proxy_runtime_hashes')});
   let mounted = true;
   onDestroy(() => { mounted = false; });
   function scope() {
@@ -293,6 +299,8 @@
       <p>Фабрика Ethereum <code>{manifest.roles.factory.address}</code>. После финализации адрес модуля сохраняется в <code>dex.router</code>.</p>
     {:else if kind==='defiplaza_multi' || kind==='defiplaza_stable'}
       <p>Касса <code>{manifest.roles.factory.address}</code>, WETH <code>{manifest.roles.wrapped.address}</code>. Сумма CREATE составляет 0 ETH.</p>
+      {:else if pmmKind(kind)}
+      <p>Роутер ElfomoFi <code>{manifest.elfomo}</code>, хранилище <code>{manifest.vault}</code>, пул LunarBase <code>{manifest.lunar}</code>, встречная монета <code>{manifest.counter}</code>, обёртка <code>{manifest.wrapped}</code>, монет ElfomoFi: {manifest.bases.length}. Один модуль на оба рынка: после сохранения здесь впишите тот же адрес в <code>dex.router</code> второго DEX и выберите вид <code>elfomofi_module</code> / <code>lunarbase_module</code>. Перевод BNB при создании — 0.</p>
       {:else if kind === 'uniswap_v1'}
       <p>Фабрика <code>{manifest.roles.factory.address}</code>, WETH <code>{manifest.roles.wrapped.address}</code>. Конструктор принимает оба адреса. Перевод ETH контракту — 0.</p>
     {:else}
@@ -303,7 +311,7 @@
     {#if !pending && !value(target)}
       <button class="quiet" disabled={busy} onclick={() => run(price)}>Оценить газ в кошельке</button>
       {#if estimateSeen}
-        <p>Плательщик <code>{estimateSeen.from}</code>. Оценка {manifest.chainId === 1 ? "Ethereum" : "L2"} — {estimateSeen.gas} ед. газа, {estimateSeen.fee} wei. Кошелёк покажет условия отправки и сетевую комиссию.</p>
+        <p>Плательщик <code>{estimateSeen.from}</code>. Оценка {manifest.chainId === 1 ? "Ethereum" : manifest.chainId === 56 ? "BSC" : "L2"} — {estimateSeen.gas} ед. газа, {estimateSeen.fee} wei. Кошелёк покажет условия отправки и сетевую комиссию.</p>
         <button disabled={busy} onclick={() => run(submit)}>Подтвердить создание контракта в кошельке</button>
       {/if}
     {/if}

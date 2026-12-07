@@ -28,10 +28,11 @@ import {loadFluidLite,checkFluidLite} from './fluidLiteDeploy.js';
 import {eulerSwap,loadEulerSwap,checkEulerSwap} from './eulerSwapDeploy.js';
 import {loadStabull, checkStabull} from './stabullDeploy.js';
 import {loadBancor, checkBancor} from "./bancorDeploy.js";
+import {pmmKind, loadPmm, checkPmm} from "./pmmDeploy.js";
 const implementationSlot = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
 const ownedModule = kind => isAirSwap(kind) || kind==='dexalot_rfq' || kind==='textile_wallet';
 const selectedPayer = kind => ownedModule(kind) || ['hanji','raindex','native_rfq','fermi','bopamm','zeroex'].includes(kind);
-const bindsWallet = kind => kind==='motoswap_v2' || kind==='lambda_propamm' || kind==='fluid_dex_lite' || kind==='eulerswap' || kind==='aqua_swapvm' || selectedPayer(kind) || isLlamma(kind) || kind==='ambient_ethereum' || kind==='ammalgam_dlex' || defiPlaza(kind) || mooniswap(kind) || singleFactory(kind) || supportsFactoryWallet(kind) || ['aktionariat','algebra_integral_theorem','angstrom_l1','uniswap_v1','bancor_v3','stabull','carbon_v1'].includes(kind);
+const bindsWallet = kind => kind==='motoswap_v2' || kind==='lambda_propamm' || kind==='fluid_dex_lite' || kind==='eulerswap' || kind==='aqua_swapvm' || selectedPayer(kind) || isLlamma(kind) || kind==='ambient_ethereum' || kind==='ammalgam_dlex' || defiPlaza(kind) || mooniswap(kind) || singleFactory(kind) || supportsFactoryWallet(kind) || ['aktionariat','algebra_integral_theorem','angstrom_l1','uniswap_v1','bancor_v3','stabull','carbon_v1','pmm_executor'].includes(kind);
 const address = /^0x[\da-f]{40}$/i;
 const digest = /^0x[\da-f]{64}$/i;
 
@@ -75,6 +76,7 @@ export async function loadPlan(settings, plan) {
   if (['stabull','stabull_module'].includes(settings.kind) || plan.kind === 'stabull') return loadStabull(settings, plan, hashCode);
   if (settings.kind === "bancor_v3" || plan.kind === "bancor_v3") return loadBancor(settings,plan,hashCode);
   if (settings.kind === "uniswap_v1" || plan.kind === "uniswap_v1") return loadV1(settings,plan,hashCode);
+  if (pmmKind(settings.kind) || plan.kind === "pmm_executor") return loadPmm(settings,plan,hashCode);
   requireFact(plan.chainId === 8453 && address.test(plan.market) && address.test(plan.implementation)
     && digest.test(plan.runtimeKeccak), 'Формат архивного размещения не распознан.');
   requireFact(settings.kind === 'rubicon_classic' && settings.market?.toLowerCase() === plan.market
@@ -89,7 +91,7 @@ export async function loadPlan(settings, plan) {
 const call = (provider, method, params = []) => provider.request({method, params});
 
 async function checkChain(provider, p) {
-  requireFact(BigInt(await call(provider, 'eth_chainId')) === BigInt(p.chainId), 'Выберите '+(p.chainId === 1 ? 'Ethereum' : 'Base')+' в кошельке.');
+  requireFact(BigInt(await call(provider, 'eth_chainId')) === BigInt(p.chainId), 'Выберите '+({1:'Ethereum',56:'BSC'}[p.chainId] ?? 'Base')+' в кошельке.');
 }
 
 export async function checkMarket(provider, p, at) {
@@ -121,6 +123,7 @@ export async function checkMarket(provider, p, at) {
   if (p.kind === 'stabull') return checkStabull(provider, p, at);
   if (p.kind === "bancor_v3") return checkBancor(provider,p,at);
   if (p.kind === "uniswap_v1") return checkV1(provider,p,at,hashCode);
+  if (p.kind === "pmm_executor") return checkPmm(provider,p,at);
   const [proxy, slot, code] = await Promise.all([
     call(provider, 'eth_getCode', [p.market, at]),
     call(provider, 'eth_getStorageAt', [p.market, implementationSlot, at]),

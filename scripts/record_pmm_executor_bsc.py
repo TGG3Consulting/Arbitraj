@@ -73,7 +73,8 @@ def main(url, compiled_path):
     prefix = [("create", None, plan["data"], 0), ("wrap", wbnb, data("deposit()"), 10**18)]
     record = dict(chain_id=cfg["chain_id"], block=dict(number=int(head["number"], 16), hash=head["hash"]),
                   endpoint=url, owner=OWNER, module=module, runtime_keccak=plan["runtimeKeccak"],
-                  creation_sha256=plan["creationSha256"], compiler=plan["compiler"], markets={})
+                  creation_sha256=plan["creationSha256"], compiler=plan["compiler"], bindings=plan["bindings"],
+                  runtime=plan["runtime"], markets={})
     first = run(url, block, plan, prefix + [("code_probe", module, data("quoteLunar(address,address,uint256)",
                 ["address"] * 2 + ["uint256"], [wbnb, usdt, amount]), 0)])
     if first["create"]["status"] != "0x1":
@@ -85,7 +86,18 @@ def main(url, compiled_path):
         got = run(url, block, plan, steps)
         sell = int(got["quote_sell"]["returnData"], 16)
         if got["quote_sell"]["status"] != "0x1" or not sell:
-            raise ValueError(f"{name}: нет котировки продажи {got['quote_sell']}")
+            # Нет котировки — записываем факт: ответы самого рынка на тот же объём (обе стороны, плательщик — модуль и
+            # кошелёк), без исполнения. Проверка записи — tests/bsc_pmm_executor.rs.
+            probe = [(f"{who}:{a[:6]}>{b[:6]}:{n}", market if who == "market" else module,
+                      data(("getAmountOut" if name == "elfomofi" else "quoteExactIn") + "(address,address,uint256)",
+                           ["address"] * 2 + ["uint256"], [a, b, n]) if who == "market" else q(a, b, n), 0)
+                     for who in ("market", "module") for a, b, n in ((wbnb, usdt, amount), (usdt, wbnb, 10**20))]
+            if name == "lunarbase":
+                probe = [p for p in probe if p[0].startswith("module")]
+            seen = run(url, block, plan, prefix + probe)
+            record["markets"][name] = dict(market=market, zero_quote={k: dict(status=v["status"], returnData=v["returnData"],
+                                           error=v.get("error")) for k, v in seen.items()})
+            continue
         steps += [bal(wbnb, OWNER), bal(usdt, OWNER),
                   ("wrong_market", module, order(wbnb, wbnb, usdt, amount, sell, deadline), 0),
                   ("wrong_token", module, order(market, wbnb, wbnb, amount, sell, deadline), 0),

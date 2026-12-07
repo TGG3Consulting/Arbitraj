@@ -13,6 +13,7 @@
 //!   продажей круга решение ровно как BSC sell.rs sell_or_stuck_guarded: свежая котировка сделки
 //!   (sell_turn_fresh::value), порог sell::profitable (итог ≥ 0, решение 47); невыгодно или нет котировки — отметка
 //!   сразу, без повторов (обычная позиция и sell::sell_or_stuck — режим застрявшей монеты, StuckReason как BSC).
+//!
 //! Кто вызывает: settlement_cycle.rs (advance).
 //! От чего зависит: settlement_effect.rs (refused_withdrawal), settlement_target.rs (settled), settlement_stuck.rs
 //! (mark), settlement_cycle.rs (save), sell_turn_fresh.rs (value), sell.rs (profitable), stuck_reason.rs.

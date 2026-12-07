@@ -6,7 +6,7 @@
 //! (их глубина в USD зависит от курса X; кривая — из памяти, решение 307). publish собирает новый Graph: топ
 //! пересчитывается только у помеченных пар, остальное — клоны Arc готовых рёбер (O(E), без обхода N пулов реестра).
 //! Тот же тип — у сборки с нуля (graph_full.rs): карта, где каждый пул оценён по снимку реестра.
-//! Порядок топа: допущенная глубина (Rec.usable — глубина сверенных с квотером сторон, pools/quoter_marks.rs), затем ранг по убыванию, ничья — по ссылке пула (depth_book::label) — детерминированно (у build ничья — в порядке
+//! Решение 509: отбор топа пары — по каждой стороне отдельно (graph_top.rs pick). Прежний порядок топа (порядок объединения): допущенная глубина (Rec.usable — глубина сверенных с квотером сторон, pools/quoter_marks.rs), затем ранг по убыванию, ничья — по ссылке пула (depth_book::label) — детерминированно (у build ничья — в порядке
 //! обхода HashMap; в новом режиме сравнение карт множествами требует детерминизма).
 //! picture — картина «пара → [(пул, ранг)]» для сверки (graph_diff.rs).
 //! Кто вызывает: graph_round.rs, graph_full.rs, graph_owner.rs.
@@ -128,7 +128,8 @@ impl Work {
     pub fn refresh(&mut self, per_edge: usize) -> usize {
         let dirty: Vec<Pair> = self.dirty.drain().collect();
         for pair in &dirty {
-            let mut list: Vec<(Decimal, Decimal, String, Arc<Edge>)> = self
+            // Решение 509: отбор по каждой стороне (graph_top.rs) — пустая сторона места пары не занимает.
+            let cands: Vec<super::graph_top::Cand<Arc<Edge>>> = self
                 .pairs
                 .get(pair)
                 .into_iter()
@@ -136,21 +137,15 @@ impl Work {
                 .filter_map(|r| {
                     let rec = self.recs.get(r)?;
                     let (rank, edge) = rec.cand.clone()?;
-                    Some((rec.usable, rank, label(r), edge))
+                    Some(super::graph_top::Cand { sides: rec.sides, rank, tie: label(r), item: edge })
                 })
                 .collect();
-            // Глубже по сверенным с квотером сторонам — раньше (pools/quoter_marks.rs usable), затем ранг, затем ссылка.
-            list.sort_by(|x, y| {
-                y.0.cmp(&x.0)
-                    .then_with(|| y.1.cmp(&x.1))
-                    .then_with(|| x.2.cmp(&y.2))
-            });
-            list.truncate(per_edge);
+            let list = super::graph_top::pick(cands, per_edge);
             if list.is_empty() {
                 self.top.remove(pair);
             } else {
                 self.top
-                    .insert(*pair, list.into_iter().map(|x| x.3).collect());
+                    .insert(*pair, list);
             }
         }
         dirty.len()

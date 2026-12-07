@@ -111,7 +111,8 @@ pub(super) fn buy_step(
                 return Err(no("налог покупки и крючки забирают всё".into()));
             }
             let pool_out = ceil_units(need_out / k, leg.dec_out).ok_or_else(|| bad(ctx))?;
-            let s = pool_quote::swap(ctx, &leg.entry, leg.token_in, false, pool_out)?;
+            // Решение 509: пул без обратной формулы — подбор входа по прямой (exact_out_fit.rs); остальные — как было.
+            let s = super::exact_out_fit::swap_out(ctx, &leg.entry, leg.token_in, pool_out)?;
             super::brokerbot_size::check(ctx,leg,&s)?;
             Ok((s.amount_in, s))
         },

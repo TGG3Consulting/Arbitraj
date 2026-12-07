@@ -40,6 +40,8 @@ pub struct Rec {
     /// кандидат — 0) — первая часть порядка топа пары (graph_work.rs refresh, как graph.rs build): смена отметки
     /// отмечает пул изменённым, оценка повторяется.
     pub usable: Decimal,
+    /// Решение 509: оценки сторон [покупка, продажа] для отбора по сторонам (graph_top.rs).
+    pub sides: [super::graph_top::SideScore; 2],
 }
 
 /// Оценка пула. Принимает: окружение, реестр, токены, знаки USDT, подготовку глубины, запись. Возвращает: Rec
@@ -58,6 +60,7 @@ pub fn eval(
         counter: e.usdt,
         cand: None,
         usable: Decimal::ZERO,
+        sides: Default::default(),
     };
     if !e.valid || e.asleep || !e.family.graphable {
         return rec;
@@ -67,7 +70,8 @@ pub fn eval(
     };
     // Решение 393: мелкий пул — кандидат, если хотя бы одну сторону пропускает сумма пробы (как pools/graph.rs build).
     // Решение 403: допуск — из опубликованного снимка отбора (quote/shallow_memo.rs), без замка и чтения настроек.
-    if !(d.deep_buy || d.deep_sell) && !shallow_pick::admitted_snap(reg, e) {
+    let shallow = shallow_pick::admitted_snap(reg, e);
+    if !(d.deep_buy || d.deep_sell) && !shallow {
         return rec;
     }
     let edge = Edge {
@@ -77,6 +81,7 @@ pub fn eval(
     };
     let mask = reg.verified().get(&e.pool.reference);
     rec.usable = super::quoter_marks::usable(mask, d.band.buy, d.band.sell);
+    rec.sides = super::graph_top::sides(&d, shallow, mask);
     rec.cand = Some((d.band.buy.max(d.band.sell), Arc::new(edge)));
     rec
 }

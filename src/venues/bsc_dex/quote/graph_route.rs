@@ -318,6 +318,10 @@ pub async fn failed(q: &Quoting, e: &crate::gateway::errors::GatewayError, class
                 "classic_avg_price": classic.avg_price,
                 "classic_route_min_block": classic.route.as_ref().map(|r| r.block),
                 "classic_route_executable": classic.route.as_ref().map(|r| r.executable),
+                // Решение 509 (п. 1): маршрут классики — режим и доли с пулами (семейство, вид, адрес/ссылка пула),
+                // чтобы по записи было видно, через какие пулы классика берёт объём, а граф — нет.
+                "classic_route_mode": classic.route.as_ref().map(|r| format!("{:?}", r.mode)),
+                "classic_route_legs": classic.route.as_ref().map(|r| &r.legs),
             })),
         )
         .await;

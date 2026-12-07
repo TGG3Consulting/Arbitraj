@@ -217,6 +217,7 @@ pub mod graph_diff;
 pub mod graph_eval;
 pub mod graph_finish;
 pub mod graph_full;
+pub mod graph_top;
 pub mod graph_guard;
 pub mod graph_owner;
 pub mod graph_publish;

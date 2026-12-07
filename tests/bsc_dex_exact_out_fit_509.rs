@@ -5,7 +5,7 @@
 //! - StableSwap Nomiswap (tests/data/nomiswap_stable_2026-11-15/probe.json — пары и getAmountOut цепи).
 //!
 //! Нужный выход — getAmountOut цепи на записанном входе. Проверка: прямой расчёт на подобранном входе x даёт выход
-//! ≥ нужного, на x − 1 — меньше (вход точен до 1 единицы), x не больше записанного входа; число прямых расчётов не
+//! ≥ нужного и не больше нужного + выход одной единицы входа (±1 ед.), x не больше записанного входа; число прямых расчётов не
 //! больше предела.
 //! От чего зависит: arb::venues::bsc_dex::quote::exact_out_fit, math::stableswap_nomi, pools::load_nomi, solidly273_common.
 
@@ -37,7 +37,10 @@ fn check(label: &str, recorded_in: U256, want: U256, f: &dyn Fn(U256) -> Option<
     assert!(calls.get() <= ITERS, "{label}: {} расчётов", calls.get());
     assert_eq!(f(x), Some(y), "{label}: выход — факт прямого расчёта");
     assert!(y >= want, "{label}: выход {y} < {want}");
-    assert!(f(x - U256::ONE).is_none_or(|v| v < want), "{label}: вход {x} не наименьший");
+    // Выход на подобранном входе — нужный ±1 единица шага входа: перебор не больше, чем даёт одна единица входа (у
+    // стабильных кривых выход по входу немонотонен на 1–2 wei — решение 304, поэтому «x − 1 мало» не требуется).
+    let unit = f(x).zip(f(x - U256::ONE)).map_or(U256::ZERO, |(a, b)| a.saturating_sub(b));
+    assert!(y - want <= unit.max(U256::ONE), "{label}: выход {y} больше нужного {want} больше чем на шаг {unit}");
     assert!(x <= recorded_in, "{label}: вход {x} больше записанного {recorded_in}");
     calls.get()
 }

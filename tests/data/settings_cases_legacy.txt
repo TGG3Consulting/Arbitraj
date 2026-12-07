@@ -69,7 +69,6 @@ dex.tick_lens
 dex.tick_reader
 dex.tick_words
 dex.universal_router
-dex.universal_router_version
 dex.vault
 dex.verify_batch
 dex.verify_retry_s

@@ -1,0 +1,22 @@
+# Сверка реализаций DEX 07.12.2026 (ветка claude/dex-impl-verify)
+
+Данные узлов — ответ серверного ИИ (BSC 138008502, Base 67401426). Исходники — GitHub, Sourcify (через WebFetch). RPC из облака недоступен, байткод не читался.
+
+## LunarBase
+- Base: прокси 0x0000eFC4…1b99 → реализация 0x2ef81a04…f7ab, keccak 0x9b95ee10…1116 (24423 байт). Прокси keccak 0x0281e85a…9936 — тот же, что в настройках.
+- BSC: прокси 0x00007904…1b99 (keccak 0x9510e68e…4715) → 0x68f84351…3cb5 (keccak 0x8207936e…1e06, 24569 байт). X()=0, Y()=USDT, paused()=false.
+- Исходник: обе новые реализации НЕ верифицированы (Basescan: Unverified; BscScan не открылся). Официальный Lunarbase-Lab/LunarBaseIntegrations (последний коммит 2adec12, 11.09.2026, v0.4.1) называет Base 0x4e87177c…, BSC 0xef700199… — ни одна не совпадает с цепочкой. Совместимость ABI/формул по исходнику не подтверждена.
+- Исполнение на BSC: BasePmmExecutor.sol зашивает chainid 8453 и прокси Base — режим lunarbase_module на BSC не работает; вид lunarbase в exec_kind — без исполнения (сигнал).
+- Сделано: отказ pmm_attest пишет фактическую реализацию/хеш и ожидаемые — уходит в уведомление dex.pool_unread.
+
+## Lista StableSwap, пул 5 0x1a071f39…1225
+- Реализация 0x212b836d…a126 (21400 байт, keccak 0xd1150994…38f7) vs основная 0xec090e37…7c57 (21357 байт, 0x55a0456d…0950).
+- lista-dao/moolah: StableSwapPool.sol не менялся с 1095974 (08.04.2026, skipPriceDiff) до HEAD d335e69; в broadcast нет ни одного из двух адресов. Верифицированный исходник 0x212b… получить не удалось. Совместимость не подтверждена — список dex.pool_implementation не делался.
+
+## ElfomoFi BSC
+- Роутер 0xf0f0F0F0…5f73 на BSC: 4647 байт, keccak 0xb52703fa…0d64 (Base 5977 байт, 0xea303843…eb59). docs.elfomo.fi: один адрес на всех сетях.
+- В коде роутера BSC нет адресов pricing 0xffffffbb…d038 и vault 0xbb1b19f1…0c99 ни как PUSH32, ни как 20 байт (на Base — 10 и 3 совпадения). Профиль pmm_profile требует dex.pmm_pricing_offsets / dex.pmm_vault_offsets — на BSC их нет. Исходник роутера закрыт. Нужен байткод для поиска фактических pricing/vault BSC.
+
+## Ring BSC
+- Sourcify chain 56 exact_match: UniversalRouter 0x1Fb6ef96…, RingRouter 0x20504f37…. RingRouter — тот же ABI, что Ethereum (WETH, fwWETH, factory, fewFactory, getAmountsOut).
+- UniversalRouter BSC: 0x23 читает recipient/amountIn/amountOutMin/payerIsUser, path = toAddressArray(3), платит path[0] (обёртку), выход — обёртка получателю; флага isOriginalOutput (0xa0 на Ethereum) нет. 0x27 (token, recipient, amount) из баланса роутера; 0x28 (wrappedToken, recipient, amountMin) разворачивает весь остаток. Прежнее кодирование на BSC выдало бы обёртку вместо underlying. Исправлено значением ring_few_bsc.

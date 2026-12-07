@@ -145,7 +145,7 @@ pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
             (*a, list.join("; "))
         })
         .collect();
-    // Решение 504: старые карты вынимаются под замком (mem::replace — O(1)) и освобождаются ПОСЛЕ его отпускания:
+    // Решение 507: старые карты вынимаются под замком (mem::replace — O(1)) и освобождаются ПОСЛЕ его отпускания:
     // освобождение карт на тысячи монет не держит wr(tickers), который читает поток тика (schedule_book).
     let (fresh, old): (Vec<(Address, String)>, _) = {
         use std::mem::replace;

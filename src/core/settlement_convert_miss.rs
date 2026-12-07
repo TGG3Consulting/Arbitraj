@@ -15,7 +15,7 @@
 //! manual_feed.rs (marked), settlement_convert_manual.rs.
 //! От чего зависит: settlement_path.rs (get, Progress), settlement_cash.rs (price_miss), dust.rs, ledger_rate.rs,
 //! settlement_close.rs (coin_rest), ledger.rs (finish).
-//! Решение 503 (Тигран 07.12.2026): перед уходом человеку — автоконвертация по допуску settle.convert_max_loss_pct
+//! Решение 508 (Тигран 07.12.2026): перед уходом человеку — автоконвертация по допуску settle.convert_max_loss_pct
 //! (settlement_convert_auto.rs); не задана — как раньше.
 //! Настройки: нет своих (settle.convert_max_loss_pct — через settlement_convert_auto.rs).
 
@@ -111,7 +111,7 @@ pub(super) async fn returned(
             } else {
                 why
             };
-            // Решение 503 (Тигран 07.12.2026): сначала автоконвертация по допуску; не задана — как раньше.
+            // Решение 508 (Тигран 07.12.2026): сначала автоконвертация по допуску; не задана — как раньше.
             if let Some(a) = super::settlement_convert_auto::run(core, m, plan, usdc, limit).await {
                 let rest = !a.held.is_zero()
                     && !super::dust::is_dust(core, &m.cex, m.cex_symbol(), a.held, limit);
@@ -144,7 +144,7 @@ pub(super) async fn returned(
         let why = ioc_why(m, path.conversion.as_ref(), held_cex_amount);
         miss(m, held_cex_amount, limit, why)
     });
-    // Решение 503 (Тигран 07.12.2026): остаток после IOC — автоконвертация по допуску; не задана — как раньше.
+    // Решение 508 (Тигран 07.12.2026): остаток после IOC — автоконвертация по допуску; не задана — как раньше.
     let (mut credited_quote, mut held_cex_amount) = (credited_quote, held_cex_amount);
     if let Some(x) = miss.take() {
         match super::settlement_convert_auto::run(core, m, plan, x.usdc, limit).await {

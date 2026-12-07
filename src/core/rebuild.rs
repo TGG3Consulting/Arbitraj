@@ -193,7 +193,7 @@ pub async fn rebuild(core: &Core) {
     super::coin_account_fill::fill(core, &coins);
     // Карта (площадка, тикер) → монета для тика (решение 118, Я-9) и журнал разных тикеров одного адреса (Я-8).
     super::ticker_index::rebuild(core, &coins).await;
-    // Решение 504: старый справочник освобождается после отпускания wr(coins) (его читает путь тика).
+    // Решение 507: старый справочник освобождается после отпускания wr(coins) (его читает путь тика).
     let old = std::mem::replace(
         &mut *wr(&inner.coins),
         CoinBook {

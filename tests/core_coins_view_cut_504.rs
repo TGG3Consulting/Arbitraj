@@ -1,5 +1,5 @@
 //! Файл: tests/core_coins_view_cut_504.rs
-//! Что делает: решение 504 — строка монеты экрана «Монеты» (core/coins_view.rs row) над вырезкой рынка
+//! Что делает: решение 507 — строка монеты экрана «Монеты» (core/coins_view.rs row) над вырезкой рынка
 //! (core/coins_view_cut.rs cut, берётся под одним rd(market)) равна строке над полным рынком — для каждой монеты.
 //! Рынок — шесть пулов записи tests/data/routes_2026-10-29 (route_common: CAKE-USDT ×2, CAKE-WBNB, WBNB-USDT, CAKE-BTCB,
 //! BTCB-WBNB), поданные событиями MarketEvent::Pool, как поток тика. Площадка DEX bsc_dex: расчётная монета USDT,

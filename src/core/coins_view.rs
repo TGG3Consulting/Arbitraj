@@ -9,7 +9,7 @@
 //! От чего зависит: engine.rs, registry.rs, market_state.rs, blacklist.rs, intermediate.rs, deposit_hold.rs.
 //! Решение 432: пулы монеты с USDT — USDT её сети. К1 (арбитр 28.11.2026): с расчётной монетой площадки DEX
 //! (settlement_pool::current — на Base USDC, как mid_wake.rs), подпись пары — venue.quote_asset площадки.
-//! Решение 504: замок рынка — только на вырезке (coins_view_cut.rs); строки собираются без замков ядра.
+//! Решение 507: замок рынка — только на вырезке (coins_view_cut.rs); строки собираются без замков ядра.
 //! Настройки: venue.quote_asset [DEX] (читается — подпись пары).
 
 use alloy_primitives::Address;
@@ -28,14 +28,14 @@ use super::market_state::MarketState;
 use super::registry::CoinEntry;
 use super::registry_build::Networks;
 
-/// Входы строк монет — берутся один раз на весь список (или на одну строку). Решение 504: `market` — вырезка рынка
+/// Входы строк монет — берутся один раз на весь список (или на одну строку). Решение 507: `market` — вырезка рынка
 /// (coins_view_cut.rs), взятая под одним чтением замка; сами строки собираются без замков ядра.
 pub struct RowCtx<'a> {
     pub market: &'a MarketState,
     /// К1 (арбитр 28.11.2026): расчётная монета каждой площадки DEX (settlement_pool::current — на Base USDC, на BSC
     /// USDT её сети, как в mid_wake.rs) и подпись пары из venue.quote_asset площадки.
     pub settle: HashMap<VenueId, (Address, String)>,
-    /// Решение 504: промежуточные монеты площадки DEX (intermediate::read; выключено/не задано — нет записи) —
+    /// Решение 507: промежуточные монеты площадки DEX (intermediate::read; выключено/не задано — нет записи) —
     /// прочитаны один раз до замка, ими же строится вырезка рынка.
     pub mids: HashMap<VenueId, Vec<Address>>,
     pub s: &'a Store,
@@ -45,7 +45,7 @@ pub struct RowCtx<'a> {
     pub chains: HashMap<VenueId, Option<ChainId>>,
 }
 
-/// Решение 504: вторые токены пар по площадке DEX — расчётная монета, затем промежуточные (порядок как в row).
+/// Решение 507: вторые токены пар по площадке DEX — расчётная монета, затем промежуточные (порядок как в row).
 /// Принимает: расчётные монеты и промежуточные площадок. Возвращает: карту площадка → адреса. Ошибок нет.
 pub fn others(
     settle: &HashMap<VenueId, (Address, String)>,
@@ -70,7 +70,7 @@ fn chain_map(core: &Core) -> HashMap<VenueId, Option<ChainId>> {
         .collect()
 }
 
-/// Решение 504: промежуточные монеты каждой площадки DEX (только включённые) — до замков. Ошибок нет.
+/// Решение 507: промежуточные монеты каждой площадки DEX (только включённые) — до замков. Ошибок нет.
 fn mids_map(core: &Core) -> HashMap<VenueId, Vec<Address>> {
     let s = &core.inner.deps.settings;
     super::chain::dexes(core)
@@ -106,7 +106,7 @@ fn settle_map(core: &Core) -> HashMap<VenueId, (Address, String)> {
 impl Core {
     /// Список монет для экрана. Возвращает: JSON-массив. Ошибок нет.
     /// Налоги — с первой DEX, где у монеты есть проверка (все проверки — в поле checks).
-    /// Решение 504: замок рынка держится только на вырезке; настройки, pool_admission и json! — без замков.
+    /// Решение 507: замок рынка держится только на вырезке; настройки, pool_admission и json! — без замков.
     pub fn coins_json(&self) -> Value {
         self.rows(|_| true, false)
     }
@@ -128,7 +128,7 @@ impl Core {
         v.as_array().and_then(|a| a.first().cloned())
     }
 
-    /// Решение 504: строки выбранных монет над снимком. Справочник монет — клоны Arc (монеты не копируются), сети — карта
+    /// Решение 507: строки выбранных монет над снимком. Справочник монет — клоны Arc (монеты не копируются), сети — карта
     /// Arc; рынок — вырезка под ОДНИМ rd(market) (coins_view_cut.rs); все замки отпущены до сборки строк.
     /// Принимает: выбор монет (рабочие, затем неподвижные), только первую ли. Возвращает: JSON-массив. Ошибок нет.
     fn rows(&self, pick: impl Fn(&CoinEntry) -> bool, first: bool) -> Value {
@@ -166,7 +166,7 @@ impl Core {
 }
 
 /// Строка монеты экрана (формат — src/api/README.md, «Экран Монеты»). Принимает: запись справочника, снимки ядра.
-/// Возвращает: JSON-объект. Ошибок нет. Решение 504: pub — тест равенства строк над вырезкой и полным рынком.
+/// Возвращает: JSON-объект. Ошибок нет. Решение 507: pub — тест равенства строк над вырезкой и полным рынком.
 pub fn row(c: &CoinEntry, x: &RowCtx) -> Value {
     let (market, s, nets) = (x.market, x.s, x.nets);
     let dex: Vec<_> = c.presence.iter().filter(|p| p.info.is_none()).collect();

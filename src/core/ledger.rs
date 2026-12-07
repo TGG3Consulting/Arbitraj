@@ -28,14 +28,20 @@ use super::limits::Exposure;
 use super::view::CoreEvent;
 
 /// Вид записи в учёте ядра.
-pub(super) const KIND: &str = "deal";
+pub(crate) const KIND: &str = "deal";
 
 /// Пересчитывает деньги в открытых сделках по всем сделкам в памяти.
 pub(super) fn recompute_exposure(core: &Core) {
     let deals = lk(&core.inner.deals);
     let mut ex = Exposure::default();
     for d in deals.values().filter(|d| d.is_open()) {
-        let left = (d.invested - d.proceeds).max(Decimal::ZERO);
+        let reserved = d
+            .plan
+            .get(super::settlement_cycle::FIELD)
+            .and_then(|v| v.get("quote_cap"))
+            .and_then(|v| serde_json::from_value::<Decimal>(v.clone()).ok())
+            .unwrap_or_default();
+        let left = (d.invested - d.proceeds).max(reserved).max(Decimal::ZERO);
         *ex.per_coin.entry(d.direction.asset.clone()).or_default() += left;
         if d.step == Step::Transfer {
             ex.in_transit += left;
@@ -54,6 +60,7 @@ pub async fn save(core: &Core, deal: &Deal) {
         None
     };
     let rec: &Deal = marked.as_deref().unwrap_or(deal);
+    super::settlement_unit::observe(core, rec);
     // Решение 125: сделка изменилась — задача окон проверяет, не пора ли закрыть окно монеты.
     core.inner.window_kick.notify_one();
     super::window_deal::saved(core, rec); // Решение 245: цена DEX на объём сделки в окне — кто под наблюдением.
@@ -64,7 +71,16 @@ pub async fn save(core: &Core, deal: &Deal) {
     let mut stored = rec.clone();
     stored.fact_fresh = None;
     stored.fact_unread = false;
-    lk(&core.inner.deals).insert(rec.id.clone(), stored);
+    let updated = {
+        let mut deals = lk(&core.inner.deals);
+        let merged = deals
+            .get(&rec.id)
+            .is_some_and(|old| super::channel_cost_recovery::merge(&mut stored, old));
+        let updated = merged.then(|| stored.clone());
+        deals.insert(rec.id.clone(), stored);
+        updated
+    };
+    let rec = updated.as_ref().unwrap_or(rec);
     // Решение 405 (М2): набор сделок, которые ещё что-то держат (unsettled.rs) — после записи учёта.
     super::unsettled::track(core, rec);
     // Решение 464 (t238, ревью): набор «исход продажи неизвестен» по (площадка, монета) — sale_marks.rs.
@@ -72,7 +88,7 @@ pub async fn save(core: &Core, deal: &Deal) {
     // Решение 405 (ревью Н3): сделка сохранена (могла уйти с пути) — ожидания ручных действий проверяют монету.
     core.inner.coin_wake.notify_waiters();
     recompute_exposure(core);
-    if let Err(e) = super::persist::save(&core.inner.deps.db, KIND, &rec.id, rec).await {
+    if let Err(e) = super::persist::save_deal(&core.inner.deps.db, rec).await {
         core.inner
             .deps
             .log(
@@ -87,6 +103,7 @@ pub async fn save(core: &Core, deal: &Deal) {
     if let Ok(v) = serde_json::to_value(rec) {
         core.inner.live.send(CoreEvent::Deal(v));
     }
+    core.inner.duty.saved(core, rec);
     super::feed_hold::on_saved(core, rec); // Решение 196: сделка закрылась — снять поток выключенной площадки.
     // Решение 489: сеть выключенной площадки DEX захвачена этой сделкой или отпущена — один толчок (net_hold.rs).
     super::net_hold::on_saved(core, rec);
@@ -114,6 +131,20 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     if step == Step::Closed && super::credit_fact::rest(deal).is_some() {
         let why = format!("закрытие ({why}) при нерешённом остатке зачисления");
         return Box::pin(super::credit_rest_park::park(core, deal, &why)).await;
+    }
+    // Решение арбитра 29.11.2026 (аудит USDT/USDC): выручка в монете площадки, ждущая курса, — ещё одна попытка курса;
+    // нет — итог вслепую не подводится: сделка остановлена с причиной (proceeds_ledger.rs).
+    let mut step = step;
+    let unpriced_why;
+    let mut why = why;
+    if step == Step::Closed
+        && super::proceeds_ledger::has_unpriced(deal)
+        && let Err(e) = Box::pin(super::proceeds_ledger::price_pending(core, deal)).await
+    {
+        unpriced_why =
+            format!("{why}; итог не подведён: курс выручки к единице учёта неизвестен ({e})");
+        why = &unpriced_why;
+        step = Step::Halted;
     }
     // Шестое ревью (М-7): закрыта или взята человеком — её «исход продажи неизвестен» счёт больше не путает.
     if matches!(step, Step::Closed | Step::TakenOver) {

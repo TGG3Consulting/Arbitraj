@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TARGET: x86_64-unknown-linux-musl
+      ROOT_LINES: 'profile.release.package.arb.debug="line-tables-only"'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -24,7 +25,37 @@ jobs:
       - name: Установить musl-tools
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked --target "$TARGET"
+      - run: cargo --config "$ROOT_LINES" build --release --locked --target "$TARGET"
+      - name: Check DEX callbacks on a 2 MiB Linux worker stack
+        run: |
+          cargo --config "$ROOT_LINES" test --release --locked --target "$TARGET" --lib venue_stack_tests
+          cargo --config "$ROOT_LINES" test --release --locked --target "$TARGET" --lib venues::bsc_dex::exec::variant_send::tests::replay::final_admission_to_channel_post -- --exact
+      - name: Resolve a real Decimal overflow from a stripped musl test binary to its exact inline source line
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          cargo --config "$ROOT_LINES" test --release --locked --target "$TARGET" --bin arb --no-run --message-format=json > "$tmp/build.jsonl"
+          testbin=$(jq -r 'select(.reason=="compiler-artifact" and .target.name=="arb" and .target.kind==["bin"] and .profile.test) | .executable' "$tmp/build.jsonl")
+          objcopy --only-keep-debug "$testbin" "$tmp/test.debug"
+          objcopy --strip-debug "$testbin" "$tmp/arb-test"
+          test_name=decimal_panic::tests::decimal_overflow_retains_caller_and_default_hook
+          RUST_BACKTRACE=0 "$tmp/arb-test" --exact "$test_name"
+          ARB_TEST_DECIMAL_PANIC_CHILD=1 RUST_BACKTRACE=0 "$tmp/arb-test" --exact "$test_name" --nocapture > "$tmp/stderr" 2>&1
+          pcs=$(sed -nE 's/^decimal\.multiply_overflow .* elf_pcs=((0x[[:xdigit:]]+,)*0x[[:xdigit:]]+)$/\1/p' "$tmp/stderr")
+          test -n "$pcs"
+          expected=$(awk '/^        input \* std::hint::black_box\(Decimal::TWO\)$/ {print NR}' src/decimal_panic.rs)
+          test -n "$expected"
+          IFS=, read -ra addresses <<< "$pcs"
+          matched=false
+          for pc in "${addresses[@]}"; do
+            addr2line -ifC -e "$tmp/test.debug" "$pc" > "$tmp/resolved"
+            if grep -Eq "src/decimal_panic.rs:${expected}([^0-9]|$)" "$tmp/resolved" &&
+               grep -Fq inline_multiply "$tmp/resolved" && grep -Fq multiply_for_diagnostic "$tmp/resolved"; then
+              matched=true
+              break
+            fi
+          done
+          test "$matched" = true || { echo "::error::No single emitted stack PC resolves to the expected Decimal multiplication line and inline chain"; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -37,11 +68,23 @@ jobs:
       - name: Собрать папку для запуска
         run: |
           mkdir -p out/arb
-          cp "target/$TARGET/release/arb" out/arb/
+          mkdir -p out/debug
+          bin="target/$TARGET/release/arb"
+          objcopy --only-keep-debug "$bin" "$RUNNER_TEMP/arb.debug"
+          objcopy --strip-debug "$bin" out/arb/arb
+          # Проверяем обе половины именно запускаемого артефакта: символ остаётся в поставке,
+          # sidecar различает его исходную строку даже после удаления DWARF из поставки.
+          pc=$(nm --defined-only out/arb/arb | awk '$3=="arb_decimal_panic_anchor" {print $1}')
+          test -n "$pc"
+          addr2line -ifC -e "$RUNNER_TEMP/arb.debug" "$pc" | grep -F 'src/decimal_panic.rs:' > /dev/null
+          zstd -q "$RUNNER_TEMP/arb.debug" -o out/debug/arb.debug.zst
+          (cd out/arb && sha256sum arb) > out/debug/arb.sha256
+          (cd out/debug && sha256sum arb.debug.zst > arb.debug.zst.sha256)
+          echo "$GITHUB_SHA" > out/debug/git-sha.txt
           # Решение 218: программа пересчёта старых записей «без потолка» по окнам (src/bin/uncapped_recompute.rs).
-          cp "target/$TARGET/release/uncapped_recompute" out/arb/
+          objcopy --strip-debug "target/$TARGET/release/uncapped_recompute" out/arb/uncapped_recompute
           # Решение 236, дополнение п. 5: разовая запись «ушло» в старые возвраты USDT (src/bin/usdt_sent_backfill.rs).
-          cp "target/$TARGET/release/usdt_sent_backfill" out/arb/
+          objcopy --strip-debug "target/$TARGET/release/usdt_sent_backfill" out/arb/usdt_sent_backfill
           cp -r ui/dist out/arb/ui
           cp dist-linux/* out/arb/
           chmod +x out/arb/arb out/arb/uncapped_recompute out/arb/usdt_sent_backfill out/arb/start.sh
@@ -49,4 +92,10 @@ jobs:
         with:
           name: arb-linux
           path: out/arb
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arb-linux-debug-${{ github.sha }}
+          path: out/debug
+          compression-level: 0
           retention-days: 30

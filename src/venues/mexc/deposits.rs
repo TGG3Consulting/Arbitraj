@@ -44,10 +44,9 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, tx_hash: &str) -> GatewayR
             format!("Депозит {tx_hash} пока не виден MEXC"),
         ))
     })?;
-    let status = match num::int(rec, "status")? {
-        5 | 12 => TransferStatus::Credited,
-        1..=4 | 6 | 9 | 11 => TransferStatus::Sent,
-        s @ (7 | 8 | 10) => {
+    let status = match deposit_state(num::int(rec, "status")?) {
+        Ok(st) => st,
+        Err(s @ (7 | 8 | 10)) => {
             return Err(ctx.tag(
                 GatewayError::new(
                     ErrorCode::DepositNotCredited,
@@ -57,7 +56,7 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, tx_hash: &str) -> GatewayR
                 .with_raw(rec.to_string()),
             ));
         }
-        other => {
+        Err(other) => {
             return Err(errors::bad(
                 &format!("неизвестный статус депозита {other}"),
                 &rec.to_string(),
@@ -65,4 +64,15 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, tx_hash: &str) -> GatewayR
         }
     };
     transfer(ctx, rec, tx_hash, status)
+}
+
+/// Что делает: статус записи истории депозитов в статус ядра (решение 107): 5 SUCCESS, 12 COMPLETED → Credited;
+/// 1–4, 6, 9 PRE_SUCCESS, 11 → Sent (ещё не зачислено, ждём). Принимает: код. Возвращает: статус или код (7, 8, 10 —
+/// не зачислен; прочие — неизвестный; разбирает вызывающий). Ошибок нет.
+pub(super) fn deposit_state(code: i64) -> Result<TransferStatus, i64> {
+    match code {
+        5 | 12 => Ok(TransferStatus::Credited),
+        1..=4 | 6 | 9 | 11 => Ok(TransferStatus::Sent),
+        other => Err(other),
+    }
 }

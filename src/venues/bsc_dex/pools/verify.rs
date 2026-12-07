@@ -9,9 +9,11 @@
 //! V3: во второй проход — проба swapFee фабрики (решение 274, fee_probe.rs): фабрика берёт комиссию обмена, а
 //! dex.v3_fee_source не задана — пулы DEX не берутся с причиной. V3 с dex.v3_registry_fee_method (решение 281,
 //! SquadSwap V3): реестр спрашивается по значению её метода, ключ — в память (registry_key.rs), fee_pips — fee().
+//! Сдвиг поколения настроек за время проверки пачки — отказы пачки становятся повтором (settings_epoch.rs settle):
+//! отказ, причиной которого могли быть настройки, сменившиеся во время чтения, не запирает пул.
 //! Кто вызывает: pools/index.rs, pools/created_log.rs.
 //! От чего зависит: ctx.rs, node/call.rs (try_chunks), abi_check.rs, abi_v2v3.rs, discover.rs (Found), verify_rules.rs,
-//! verify_calls.rs, verify_v4.rs, fee_probe.rs, registry_key.rs.
+//! verify_calls.rs, verify_v4.rs, fee_probe.rs, registry_key.rs, settings_epoch.rs.
 //! Настройки: dex.verify_batch, dex.multicall3 [bsc_dex]; dex.factory, dex.v2_fee_source, dex.v2_fee_method,
 //! dex.v2_fee_denominator, dex.v3_fee_source, dex.v3_registry_fee_method [DEX].
 //!
@@ -22,7 +24,7 @@ use std::str::FromStr;
 use alloy_primitives::{Address, Bytes};
 
 use crate::core::types::PoolRef;
-use crate::gateway::errors::GatewayResult;
+use crate::gateway::errors::{GatewayResult,ErrorCode};
 
 use super::super::ctx::Ctx;
 use super::super::node::call::{self, Piece};
@@ -60,6 +62,21 @@ pub enum Verdict {
     Rejected(String),
     /// Узел не ответил (связь, 429) — «не проверен», повтор.
     Failed(String),
+    /// Аудит pools g–o, п. 4: DEX не настроена (NotConfigured — нет нужной настройки) — «не подключена» с причиной,
+    /// без повтора до смены настроек (полный проход справочника).
+    NotConnected(String),
+}
+
+/// Аудит pools g–o, п. 4: итог проверки по ошибке её чтения. Принимает: ошибку. Возвращает: NotApplicable и BadResponse
+/// (форма ответа не та, откат) — Rejected; NotConfigured — NotConnected; прочее (связь, тайм-аут, 429, устаревшие
+/// данные узла) — Failed (повтор по dex.verify_retry_s). Раньше любая ошибка, кроме NotApplicable, давала Failed →
+/// DirectoryStatus::Unchecked → вечный повтор. Ошибок нет.
+pub fn of_error(e: crate::gateway::errors::GatewayError) -> Verdict {
+    match e.code {
+        ErrorCode::NotApplicable | ErrorCode::BadResponse => Verdict::Rejected(e.message),
+        ErrorCode::NotConfigured => Verdict::NotConnected(e.message),
+        _ => Verdict::Failed(e.message),
+    }
 }
 
 /// Размер части проверки: dex.verify_batch. Ошибки: NotConfigured (не задана или 0).
@@ -74,8 +91,10 @@ pub fn batch(ctx: &Ctx) -> GatewayResult<usize> {
 }
 
 /// Проверка пачки кандидатов. Возвращает: итог по каждому в том же порядке. Ошибки: NotConfigured (dex.verify_batch).
+/// Сдвиг поколения настроек за время проверки пачки: Rejected → Failed и повтор (settings_epoch.rs settle).
 pub async fn verify(ctx: &Ctx, cands: &[Candidate]) -> GatewayResult<Vec<Verdict>> {
     let size = batch(ctx)?;
+    let before = ctx.settings.generation();
     let mut out: Vec<Option<Verdict>> = vec![None; cands.len()];
     // Пути проверки: V4/Infinity (ключ у менеджера), DODO PMM (реестр фабрики), Algebra (фабрика poolByPair),
     // остальные V2/V3 и KyberSwap Elastic (поля пула + реестр фабрики).
@@ -103,9 +122,12 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate]) -> GatewayResult<Vec<Verdict
     let mut shell = Vec::new();
     let mut ekubo = Vec::new();
     let mut wombat = Vec::new();
+    let mut ring = Vec::new();
     let mut v2v3 = Vec::new();
     for (i, c) in cands.iter().enumerate() {
         match c.family.proto {
+            _ if c.family.variant.fluid_lite() || c.family.variant.euler() || c.family.variant.aqua() || c.family.variant.llamma() || c.family.variant.launch() || c.family.variant.flux_native() || c.family.variant.ambient() || c.family.variant.prop_venue() || matches!(c.family.variant,Variant::YieldBasis | Variant::BalancerV1 | Variant::BancorLegacy | Variant::BancorV3 | Variant::UniswapV1 | Variant::RubiconClassic | Variant::IntegralSize | Variant::MaverickOne | Variant::Stabull | Variant::Pendle | Variant::UmbraeDamm | Variant::UmbraeDlmm | Variant::Bundles | Variant::Antfarm | Variant::Ammalgam | Variant::Mooniswap | Variant::Brokerbot | Variant::Temple | Variant::Surge | Variant::Dagrow | Variant::DefiPlazaMulti | Variant::DefiPlazaStable | Variant::Gemswap | Variant::BunnySwap | Variant::Virtuals | Variant::MintClub | Variant::Carbon | Variant::DeliConstant) => stable_u.push(i),
+            _ if c.family.variant == Variant::RingFew => ring.push(i),
             Proto::InfinityCl | Proto::InfinityBin | Proto::UniswapV4 => v4.push(i),
             p if p.is_dodo() => dodo.push(i),
             Proto::Algebra | Proto::AlgebraIntegral | Proto::AlgebraDirFee => algebra.push(i),
@@ -134,9 +156,13 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate]) -> GatewayResult<Vec<Verdict
             Proto::LbV20 => lb20.push(i),
             // Решение 446: LB V2.2 — проверка V2.1 и ещё реализация и крючки пула (verify_lb22.rs).
             Proto::LbV22 => lb22.push(i),
-            Proto::PancakeStable | Proto::ListaStable | Proto::SaddleStable | Proto::WooPP => {
-                stable_u.push(i)
-            }
+            Proto::PancakeStable
+            | Proto::ListaStable
+            | Proto::SaddleStable
+            | Proto::WooPP
+            | Proto::Elfomo
+            | Proto::BaiBai
+            | Proto::Lunar => stable_u.push(i),
             Proto::Maverick => mav.push(i),
             Proto::InfinityStable => inf_stable.push(i),
             Proto::FluidT1 => fluid.push(i),
@@ -210,10 +236,19 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate]) -> GatewayResult<Vec<Verdict
     }
     // iZiSwap / Biswap V3 (решение 286): поля пула + реестр фабрики pool(x, y, fee) (verify_izi.rs).
     let list: Vec<Candidate> = izi.iter().map(|i| cands[*i].clone()).collect();
-    for (i, r) in izi
+    let mut izi_block=None;
+    for (i, mut r) in izi
         .into_iter()
         .zip(verify_izi::verify(ctx, &list, size).await)
     {
+        if let Verdict::Taken(f)=&r && f.family.variant==Variant::IziModules {
+            let head=match &izi_block{Some(h)=>h,None=>izi_block.insert(super::nami::block(ctx,"latest").await)};
+            let bound=match head{
+                Ok(at)=>Box::pin(super::izi_modules::at(ctx,f.family,f.reference.address(),(f.token0,f.token1),at)).await,
+                Err(e)=>Err(e.clone()),
+            };
+            if let Err(e)=bound{r=if e.code==ErrorCode::NotApplicable{Verdict::Rejected(e.to_string())}else{Verdict::Failed(e.to_string())};}
+        }
         out[i] = Some(r);
     }
     // Balancer V2 (решение 289): хранилище getPool(id) + фабрики isPoolFromFactory + токены пула (verify_balancer.rs).
@@ -336,11 +371,16 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate]) -> GatewayResult<Vec<Verdict
     {
         out[i] = Some(r);
     }
+    super::ring_proof::verify(ctx, cands, &ring, &mut out).await;
     let list: Vec<Candidate> = v2v3.iter().map(|i| cands[*i].clone()).collect();
     for (i, r) in v2v3.into_iter().zip(contracts(ctx, &list, size).await) {
         out[i] = Some(r);
     }
-    Ok(out.into_iter().flatten().collect())
+    let moved = ctx.settings.generation() != before;
+    Ok(super::super::settings_epoch::settle(
+        out.into_iter().flatten().collect(),
+        moved,
+    ))
 }
 
 /// Итог по ответам части вызовов: сбой узла хоть на одном — Failed. Иначе — ответы как есть. Ошибок нет.
@@ -391,8 +431,9 @@ async fn contracts(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict> 
     probes.settle(&regs.split_off(n));
     let mut regs = regs.into_iter();
     let mut out = Vec::new();
+    let mut create_block=None;
     for (c, r) in cands.iter().zip(first) {
-        out.push(match r {
+        let mut verdict=match r {
             Err(v) => v,
             Ok((a, read, key)) => match regs.next() {
                 None => Verdict::Failed("нет ответа реестра".into()),
@@ -408,7 +449,26 @@ async fn contracts(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict> 
                     },
                 },
             },
-        });
+        };
+        if (c.family.variant.motoswap() || matches!(c.family.variant,Variant::KewlV2 | Variant::V2ExactRouter | Variant::SafeSwapV2 | Variant::SafeSwapProxy | Variant::DegenSwap | Variant::SafeSwapTrade | Variant::V2DualCreate2LiveFee)) && let Verdict::Taken(f)=&verdict {
+            let block=match &create_block {
+                Some(at)=>at,
+                None=>create_block.insert(super::nami::block(ctx,"latest").await),
+            };
+            let checked=match block {
+                Ok(at) if c.family.variant.motoswap() => Box::pin(super::motoswap::state(ctx,c.family,f.reference.address(),(f.token0,f.token1),at)).await.map(|_|()),
+                Ok(at) if c.family.variant==Variant::DegenSwap => Box::pin(super::degenswap::router(ctx,c.family,f.reference.address(),(f.token0,f.token1),at)).await.map(|_|()),
+                Ok(at) if c.family.variant.protected_router_wallet() => Box::pin(super::safeswap_trade::market(ctx,c.family,f.reference.address(),(f.token0,f.token1),at)).await.map(|_|()),
+                Ok(at) if c.family.variant==Variant::SafeSwapProxy => Box::pin(super::safeswap::pair(ctx,c.family,f.reference.address(),(f.token0,f.token1),at)).await,
+                Ok(at) if matches!(c.family.variant,Variant::V2ExactRouter|Variant::SafeSwapV2|Variant::V2DualCreate2LiveFee) => super::v2_pair_binding::code(ctx,c.family.id,f.reference.address(),at).await,
+                Ok(at)=>super::kewl::pair(ctx,c.family.id,f.reference.address(),(f.token0,f.token1),at).await,
+                Err(e)=>Err(e.clone()),
+            };
+            if let Err(e)=checked{
+                verdict=if e.code==ErrorCode::NotApplicable {Verdict::Rejected(e.message)} else {Verdict::Failed(e.message)};
+            }
+        }
+        out.push(verdict);
     }
     out
 }
@@ -433,6 +493,39 @@ fn found(
     r: &Read,
     key: Option<u32>,
 ) -> Result<Found, String> {
+    if c.family.variant.motoswap() || matches!(
+        c.family.variant,
+        Variant::V2Create2
+            | Variant::OmniV2
+            | Variant::Memebox
+            | Variant::EmpireRaw | Variant::EmpireModule | Variant::EmpireNominal
+            | Variant::CandySwap
+            | Variant::V2Create2LiveFee
+            | Variant::DiamondV2
+            | Variant::EtherVista
+            | Variant::Oasis
+            | Variant::DeltaSwap
+            | Variant::V2RouterCreate2
+            | Variant::V2DualCreate2
+            | Variant::SafeSwapV2
+            | Variant::SafeSwapProxy
+            | Variant::DegenSwap | Variant::SafeSwapTrade
+            | Variant::ToonSwap
+            | Variant::V2ExactRouter
+            | Variant::V2DualCreate2LiveFee
+            | Variant::WhiteSwap
+    ) {
+        let hashes = super::verify_algebra_dir::hashes(ctx, c)?;
+        if !hashes
+            .into_iter()
+            .any(|hash| v2_create2(r.factory, r.token0, r.token1, hash) == pool)
+        {
+            return Err(format!(
+                "DEX {}: адрес пары {pool} не совпал с проверенным кодом CREATE2",
+                c.family.id
+            ));
+        }
+    }
     let fee_pips = match (c.family.proto, r.v2_fee) {
         (Proto::V2, Some(v)) => {
             let den = ctx
@@ -459,4 +552,19 @@ fn found(
         key: None,
         hooks: None,
     })
+}
+
+/// Принимает фабрику, два токена и хеш байткода создания. Возвращает адрес пары CREATE2.
+/// Соль Uniswap V2 — хеш двух отсортированных 20-байтовых адресов без дополнения. Ошибок нет.
+pub fn v2_create2(
+    factory: Address,
+    a: Address,
+    b: Address,
+    hash: alloy_primitives::B256,
+) -> Address {
+    let (t0, t1) = super::discover::sorted(a, b);
+    let mut packed = [0; 40];
+    packed[..20].copy_from_slice(t0.as_slice());
+    packed[20..].copy_from_slice(t1.as_slice());
+    factory.create2(alloy_primitives::keccak256(packed), hash)
 }

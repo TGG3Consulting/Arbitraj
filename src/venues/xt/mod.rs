@@ -107,6 +107,59 @@ impl Xt {
 
 #[async_trait]
 impl Venue for Xt {
+    /// Счёт зачисления депозита в документации XT не назван (GetDepositHistory, xt4-api: счета SPOT, LEVER, FINANCE,
+    /// FUTURES_U, FUTURES_C). Основание — решение 370 (слово Тиграна 17.11: депозит на XT приходит на торговый счёт),
+    /// не факт документации: подтверждается первой живой сделкой «→ XT».
+    fn supports_settlement_credit(&self) -> bool {
+        true
+    }
+    /// clientOrderId вывода и поиск записи по нему — POST/GET /v4/withdraw
+    /// (https://doc.xt.com/docs/spot/Deposit&Withdrawal/Withdraw, …/WithdrawDetail); сохранение до POST — transfers.rs.
+    fn supports_settlement_withdrawal(&self) -> bool {
+        true
+    }
+
+    /// GET сверяет окончательный ордер по ID из заявки. Открытый ордер остаётся на сверке.
+    async fn inspect_settlement_order(
+        &self,
+        req: TradeRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<TradeResult>> {
+        order_state::inspect(&self.ctx, req, p).await
+    }
+    fn settlement_account(&self) -> GatewayResult<String> {
+        crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
+    }
+    fn supports_settlement_order(&self) -> bool {
+        true
+    }
+    /// Подготовленный символ проверяется по контракту спотового ордера. https://doc.xt.com/docs/spot/
+    fn matches_settlement_order(
+        &self,
+        p: &crate::gateway::pending::PendingRef,
+        asset: &str,
+        quote: &str,
+    ) -> bool {
+        p.symbol
+            .as_deref()
+            .is_some_and(|s| s == format!("{asset}_{quote}").to_lowercase())
+    }
+
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар XT (symbols.rs, range.rs: tickSize или 10^−pricePrecision / quantityPrecision; цена
+    /// и количество — «min + целое число шагов», поэтому учитывается и минимум). Настройки не читает. None — пары нет.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        let grid = |g: &range::Range| -> Option<Vec<rust_decimal::Decimal>> {
+            let step = g.step()?;
+            Some(match (g.tick, g.min) {
+                (Some(_), Some(min)) => vec![step, min],
+                _ => vec![step],
+            })
+        };
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &grid(&r.price)?, &grid(&r.qty)?)
+    }
+
     fn id(&self) -> VenueId {
         self.ctx.venue()
     }
@@ -190,6 +243,19 @@ impl Venue for Xt {
         transfers::withdrawal_status(&self.ctx, venue_ref).await
     }
 
+    /// Запись вывода по ID заявки — в виде заявки: сеть и тикер заявки, сырые значения — в журнал
+    /// (venues/record_view.rs, аудит круга Base 29.11.2026).
+    async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
+        let found = self.withdrawal_status(&created.venue_ref).await?;
+        let (sent, note) = crate::venues::record_view::withdrawal_as_request(created, found);
+        if let Some(n) = note {
+            self.ctx
+                .log(crate::storage::journal::Level::Info, "venue.transfer", n)
+                .await;
+        }
+        Ok(sent)
+    }
+
     /// Решение 231: итог ордера с неизвестным исходом — resolve.rs.
     async fn resolve_trade(
         &self,
@@ -269,8 +335,11 @@ impl Venue for Xt {
     ///   https://doc.xt.com/docs/spot/WebSocket%20Public/RequestMessageFormat), см. ws_conn.rs;
     /// - confirm = true (решение 213): depth_update — по номеру (lastUpdateId REST ↔ номер локального стакана,
     ///   «Orderbook manage»), depth — по содержимому (связи updateId снимка с REST нет) — book_version.rs.
-    fn feed_health(&self) -> Option<crate::gateway::feed_health::FeedHealth> {
-        Some(self.books.feed.health(false, true, true))
+    fn feed_health_for(
+        &self,
+        pair: Option<(&str, &str)>,
+    ) -> Option<crate::gateway::feed_health::FeedHealth> {
+        Some(self.books.feed.health_for(false, true, true, pair))
     }
 
     /// Решение 213: версия стакана пары по REST GET /v4/public/depth — номер или отпечатки (book_version.rs).

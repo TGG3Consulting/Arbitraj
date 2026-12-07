@@ -12,7 +12,7 @@
 //! Кто вызывает: core/commands.rs (команды SellHalted, SellHaltedReturn, SoldManually), manual.rs (sell_now), manual_return.rs.
 //! От чего зависит: deal.rs, ledger.rs, sell.rs, manual.rs, manual_wait.rs (решение 405: ожидание окончания сделок монеты), native.rs, to_trading.rs, deps.rs (шлюз — балансы),
 //! manual_sold_check.rs (проверка ввода «Продано вручную», решение 236, дополнение п. 3).
-//! Настройки: risk.min_bnb_balance — через native.rs (BNB на DEX — сверх резерва на газ, решение 62);
+//! Настройки: risk.min_bnb_balance — через native.rs (газовая монета на DEX — сверх резерва на газ, решение 62);
 //! manual.sold_max_over_pct — через manual_sold_check.rs.
 
 use std::str::FromStr;
@@ -124,6 +124,14 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
                 d.step
             ));
         }
+        if let Some(route) = &d.relay_route
+            && d.transit_to.as_ref() == Some(&route.to)
+        {
+            return Err(format!(
+                "Исход перевода {} → {} в сети {} не подтверждён. Сверьте вывод и зачисление.",
+                route.from.0, route.to.0, route.source_network
+            ));
+        }
         if d.qty <= Decimal::ZERO && super::credit_fact::rest(d).is_none() {
             return Err(format!(
                 "в сделке {deal_id} монет нет — закройте её «Продано вручную»"
@@ -133,7 +141,7 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
         d.clone()
     };
     // Решение 118 (Я-2): одна сделка на монету — пока по монете идёт другая, продажа не запускается.
-    let key = super::coin_key::CoinKey::of(&deal.direction.asset);
+    let key = super::coin_key::CoinKey::of(deal.held_asset());
     if !super::coin_ride::take(core, &key) {
         if let Some(d) = lk(&core.inner.deals).get_mut(deal_id) {
             d.step = Step::Halted;
@@ -161,7 +169,7 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
             return Err(e);
         }
     }
-    match on_hand_sell(core, &deal, &deal.at, &deal.direction.asset, deal.qty).await {
+    match on_hand_sell(core, &deal, &deal.at, deal.held_asset(), deal.qty).await {
         Ok((qty, note)) => set_qty(&mut deal, qty, note),
         Err(e) => {
             deal.step = Step::Halted;
@@ -174,6 +182,8 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
     // Решение 247, п. А (Тигран 10.11: согласовано): нажатие — новая цепочка повторов кнопки: счётчик автоматики
     // (Deal.unsent_retries) не наследуется, иначе после исчерпания автоматики кнопка давала одну попытку и Exhausted.
     deal.unsent_retries = 0;
+    // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
+    deal.exit_misses = 0;
     // Решение 268: и отметки «рыночный ордер отправлен» / «по коридору уходили в режим» — нажатие даёт кнопке свой
     // один рыночный повтор.
     deal.clear_range();
@@ -200,14 +210,15 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
     let c = core.clone();
     // Решение 177: ручная команда — не «ошибка площадки подряд» (risk_count.rs); итог — manual_outcome.rs.
     // Решение 235: кнопка — без порогов убытка на всём пути (manual_sell.rs); «Продать и перегнать» — manual_relay.rs.
-    tokio::spawn(super::risk_count::manual(async move {
+    // Решение 497 (M1): подтверждение газа выше потолка (если дано) — в задачу продажи (exit_scope::carry).
+    tokio::spawn(crate::gateway::exit_scope::carry(super::risk_count::manual(async move {
         if ret {
             super::manual_relay::run(&c, deal).await;
         } else {
             super::sell::market(&c, deal, super::sell::BUTTON).await;
         }
         super::coin_ride::free_active(&c, &key);
-    }));
+    })));
     Ok(text)
 }
 
@@ -221,6 +232,11 @@ pub async fn sold_manually(
     usdt: &str,
     who: &str,
 ) -> Result<String, String> {
+    if lk(&core.inner.alerts).values().any(|(alert, _)| {
+        alert.deal_id == deal_id && alert.balance_recovery.is_some()
+    }) {
+        return Err("Сначала подтвердите баланс кнопкой проверки".into());
+    }
     let got = Decimal::from_str(usdt.trim().replace(',', ".").as_str())
         .map_err(|_| format!("выручка «{usdt}» — не число"))?;
     if got < Decimal::ZERO {
@@ -253,7 +269,7 @@ pub async fn sold_manually(
         d.clone()
     };
     // Решение 118 (Я-2): одна сделка на монету — пока по монете идёт другая, продажа не запускается.
-    let key = super::coin_key::CoinKey::of(&deal.direction.asset);
+    let key = super::coin_key::CoinKey::of(deal.held_asset());
     if !super::coin_ride::take(core, &key) {
         if let Some(d) = lk(&core.inner.deals).get_mut(deal_id) {
             d.step = Step::Halted;
@@ -276,9 +292,13 @@ pub async fn sold_manually(
     let rest = super::credit_fact::rest(&deal).unwrap_or_default();
     deal.qty += rest;
     super::credit_fact::set_rest(&mut deal, Decimal::ZERO);
-    deal.proceeds += got;
+    // Решение арбитра 29.11.2026: ввод в монете площадки — в учёт по курсу конверсии (proceeds_ledger.rs).
+    let at = deal.at.clone();
+    Box::pin(super::proceeds_ledger::add(core, &mut deal, &at, got)).await;
+    // Аудит Base/Ethereum: ввод человека — в монете площадки, где были монеты (вопрос кнопки — manual_rows::sold).
+    let unit = super::quote_unit::of(core, &deal.at);
     deal.note(format!(
-        "Продано вручную ({who}): {} {ticker}, выручка человека {got} USDT (ввод) + выручка продаж бота {bot} USDT = {} USDT; газ и комиссия ручной продажи в итог не входят",
+        "Продано вручную ({who}): {} {ticker}, выручка человека {got} {unit} (ввод) + выручка продаж бота {bot} USDT = {} USDT; газ и комиссия ручной продажи в итог не входят",
         deal.qty, deal.proceeds
     ));
     if let Some(c) = &checked {
@@ -297,16 +317,21 @@ pub async fn sold_manually(
     // Шестое ревью (С-2): ответ — по фактическому шагу сделки.
     if deal.step != Step::Closed {
         return Ok(format!(
-            "Сделка {deal_id}: выручка {got} USDT записана, сделка не закрыта (шаг {:?}) — см. хронологию{tail}",
+            "Сделка {deal_id}: выручка {got} {unit} записана, сделка не закрыта (шаг {:?}) — см. хронологию{tail}",
             deal.step
         ));
     }
     Ok(format!(
-        "Сделка {deal_id} закрыта: ваша выручка {got} USDT + выручка бота {bot} USDT − вложено {} − затраты {} = итог {} USDT{tail}",
+        "Сделка {deal_id} закрыта: ваша выручка {got} {unit} + выручка бота {bot} USDT − вложено {} − затраты {} = итог {} USDT{tail}",
         deal.invested.round_dp(4),
         deal.spent.round_dp(4),
         deal.result_usd.unwrap_or_default().round_dp(4)
     ))
+}
+
+/// Критерий остановленной записи, которая ещё требует действий владельца.
+pub(crate) fn needs_review(d: &Deal) -> bool {
+    d.step == Step::Halted && (d.qty > Decimal::ZERO || d.provisional_usd.is_some())
 }
 
 impl Core {
@@ -315,9 +340,7 @@ impl Core {
     pub fn halted(&self) -> Vec<Deal> {
         let mut v: Vec<Deal> = lk(&self.inner.deals)
             .values()
-            .filter(|d| {
-                d.step == Step::Halted && (d.qty > Decimal::ZERO || d.provisional_usd.is_some())
-            })
+            .filter(|d| needs_review(d))
             .cloned()
             .collect();
         v.sort_by_key(|d| std::cmp::Reverse(d.updated_at));

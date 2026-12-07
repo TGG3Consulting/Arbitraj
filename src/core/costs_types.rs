@@ -18,7 +18,8 @@ use crate::core::types::{CostKind, Direction, Quote, RouteStep};
 use super::size::SizeChoice;
 
 /// Этап строк «возврат USDT» расчёта (costs.rs; читают plan_costs.rs, precheck.rs, uncapped_replay_plan.rs, отчёт
-/// «Итоги сделок» report/rows_text.rs — решение 257: одна строка на всех).
+/// «Итоги сделок» report/rows_text.rs — решение 257: одна строка на всех). Значение — ключ этапа в сохранённых планах
+/// сделок: не меняется (возврат выручки идёт только в валюте учёта USDT — settlement::direct_return).
 pub const RETURN_STAGE: &str = "возврат USDT";
 
 /// Одна строка затрат расчёта.
@@ -44,6 +45,12 @@ pub struct CostLine {
 #[derive(Debug, Clone, Serialize)]
 pub struct Calc {
     pub direction: Direction,
+    /// Единицы площадок на момент входа. Архивный пересчёт использует тот же коэффициент.
+    #[serde(skip_serializing_if = "ordinary_units")]
+    pub units_b_per_a: super::settlement_unit::UnitRatio,
+    /// Количество вывода A до удержания комиссии вывода и до округления в атомы контракта.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transfer_sent_a: Option<Decimal>,
     /// Сколько покупаем на A.
     pub qty: Decimal,
     /// Сколько дойдёт до B.
@@ -63,11 +70,9 @@ pub struct Calc {
     pub profit_pct: Decimal,
     pub transit_s: Decimal,
     pub sigma: Decimal,
-    /// Решения 358, 364 (только журнал): σ на горизонте T рядом со σ плана, запас и прибыль с ней.
-    /// None — не план входа (сделка идёт, план момента решения); в JSON тогда поля нет.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    /// Box — Calc живёт в будущих пути расчёта и предпроверки, значение по месту растило бы их стек.
-    pub sigma_check: Option<Box<super::reserve_check::SigmaCheck>>,
+    /// Входы отдельной записи core.sigma_check. В план сделки не сериализуются.
+    #[serde(skip)]
+    pub sigma_check: Option<Box<super::reserve_check::Pending>>,
     /// Котировки — для худшей цены ордеров и маршрута DEX при исполнении.
     pub buy_quote: Quote,
     pub sell_quote: Quote,
@@ -117,6 +122,10 @@ pub fn order_cap(cap: Decimal, spend_max: Decimal, spend_fee: Decimal) -> Decima
         return cap;
     }
     cap * (spend_max - spend_fee) / spend_max
+}
+
+fn ordinary_units(units: &super::settlement_unit::UnitRatio) -> bool {
+    *units == super::settlement_unit::UnitRatio::IDENTITY
 }
 
 impl Calc {

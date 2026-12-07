@@ -43,7 +43,7 @@ use super::pool_tax;
 use super::quote_timing::{self, Count};
 use super::route_calc;
 use super::route_hops::{self, Hop};
-use super::route_paths::{RoutePath, multi_site};
+use super::route_paths::RoutePath;
 
 /// Предел перебора путей (dex.route_search_max_paths). None — не задана: поведение как раньше.
 /// Ошибки: NotConfigured — задана, но не больше нуля.
@@ -122,8 +122,13 @@ impl<'a> Walk<'a> {
             if out.len() >= self.cap {
                 return;
             }
-            let multi = multi_site(&edge.entry.pool.reference);
-            if multi.as_ref().is_some_and(|s| sites.contains(s)) {
+            let multi = [
+                edge.entry.shared_market(),
+                edge.entry.second_liquidity_site(),
+            ];
+            if multi.iter().flatten().any(|s| sites.contains(s))
+                || route_hops::physical_overlap(edge, steps, sites)
+            {
                 continue;
             }
             let next = edge.other(node);
@@ -137,13 +142,13 @@ impl<'a> Walk<'a> {
                 }
             } else if next != self.to && self.allowed.contains(&next) && !visited.contains(&next) {
                 visited.insert(next);
-                if let Some(s) = &multi {
+                for s in multi.iter().flatten() {
                     sites.insert(s.clone());
                 }
                 steps.push(step);
                 self.dfs(next, visited, sites, steps, out);
                 steps.pop();
-                if let Some(s) = &multi {
+                for s in multi.iter().flatten() {
                     sites.remove(s);
                 }
                 visited.remove(&next);
@@ -174,6 +179,21 @@ pub fn best(
     t: &TokenTaxes,
     keep: usize,
 ) -> GatewayResult<Vec<Cand>> {
+    best_why(ctx, cands, side, qty, t, keep).map(|(v, _)| v)
+}
+
+/// То же, что best, и причины, по которым пути не взяли первую долю объёма (без повторов, в порядке путей) —
+/// для отказа «ни один путь не взял первую долю объёма» (quote/graph_route.rs; задача settle-base-quoter: живой бот
+/// Base 29.11.2026 — 369 таких отказов без причины, расчёт пути её отбрасывал). Отбор тот же.
+/// Принимает и ошибки: как best. Возвращает: (кандидаты, причины).
+pub fn best_why(
+    ctx: &Ctx,
+    cands: Vec<Cand>,
+    side: Side,
+    qty: Decimal,
+    t: &TokenTaxes,
+    keep: usize,
+) -> GatewayResult<(Vec<Cand>, Vec<String>)> {
     let step_pct = ctx.dec("smart.split_step_pct")?;
     if step_pct <= Decimal::ZERO || step_pct > Decimal::ONE_HUNDRED {
         return Err(ctx.not_set(
@@ -181,18 +201,19 @@ pub fn best(
             "smart.split_step_pct должен быть в (0; 100]",
         ));
     }
-    let unit = qty * step_pct / Decimal::ONE_HUNDRED;
+    let unit =
+        super::brokerbot_size::split_unit(&cands, side, qty * step_pct / Decimal::ONE_HUNDRED, qty);
     // Чистый результат пути на объём: USDT пути ± газ пути (газ = 0, если учёт газа выключен).
-    let net = |c: &Cand, q: Decimal| -> Option<Decimal> {
+    let net = |c: &Cand, q: Decimal| -> Result<Decimal, String> {
         let tax_keep = pool_tax::coin_keep(&c.legs, side, t);
-        let p = route_calc::eval(ctx, &c.legs, side, q, tax_keep).ok()?;
-        Some(score(side, p.usdt, true, c.gas_usdt))
+        let p = route_calc::eval(ctx, &c.legs, side, q, tax_keep).map_err(|e| e.message)?;
+        Ok(score(side, p.usdt, true, c.gas_usdt))
     };
-    // Путь: на первую долю, и только если она взята, — на весь объём (как раньше).
-    let both = |c: &Cand| -> (Option<Decimal>, Option<Decimal>) {
+    // Путь: на первую долю, и только если она взята, — на весь объём (как раньше). Не взял — причина.
+    let both = |c: &Cand| -> (Result<Decimal, String>, Option<Decimal>) {
         match net(c, unit) {
-            None => (None, None),
-            Some(u) => (Some(u), net(c, qty)),
+            Err(why) => (Err(why), None),
+            Ok(u) => (Ok(u), net(c, qty).ok()),
         }
     };
     // Решение 336: пути считаются независимо — на dex.quote_threads потоках (quote/par.rs; итоги по порядку путей,
@@ -209,9 +230,18 @@ pub fn best(
     let mut deep: Vec<(usize, Decimal)> = Vec::new();
     // Решение 312: счёт расчётов — как раньше: первая доля у каждого пути, весь объём — у взявших первую долю.
     let mut evals = 0u64;
+    let mut why: Vec<String> = Vec::new();
     for (i, (u, f)) in res.into_iter().enumerate() {
         evals += 1;
-        let Some(u) = u else { continue };
+        let u = match u {
+            Ok(u) => u,
+            Err(w) => {
+                if !why.contains(&w) {
+                    why.push(w);
+                }
+                continue;
+            }
+        };
         evals += 1;
         top.push((i, u));
         if let Some(f) = f {
@@ -224,10 +254,11 @@ pub fn best(
     quote_timing::count(Count::BestEvals, evals);
     let picked = interleave(&top, &deep, keep);
     let mut slots: Vec<Option<Cand>> = cands.into_iter().map(Some).collect();
-    Ok(picked
+    let out = picked
         .into_iter()
         .filter_map(|i| slots.get_mut(i).and_then(Option::take))
-        .collect())
+        .collect();
+    Ok((out, why))
 }
 
 /// По очереди из двух рейтингов, без повторов, не больше `keep`. Возвращает индексы. Ошибок нет.

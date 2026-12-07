@@ -24,8 +24,15 @@ pub struct TickerIndex {
     /// (площадка, ТИКЕР ПЛОЩАДКИ) → монета ядра (решение 211; у монеты есть адрес контракта; монеты без адреса не
     /// торгуются и не ищутся).
     pub map: HashMap<(VenueId, String), Asset>,
-    /// Решение 211: (площадка, адрес) → тикер этой площадки (core/venue_ticker.rs).
-    pub venue_ticker: HashMap<(VenueId, Address), String>,
+    /// Другие сети той же биржевой пары. Только для доставки тика стакана: один баланс
+    /// или вывод площадки по-прежнему разрешается отдельно через get.
+    book_networks: HashMap<(VenueId, String), Vec<Asset>>,
+    /// Направления других монет зависят от живой книги конверсии исходной биржи.
+    pub(super) settlement_books: HashMap<(VenueId, String), Vec<Asset>>,
+    /// Решение 211: (площадка, сеть и адрес) → тикер этой площадки (core/venue_ticker.rs).
+    pub(super) venue_ticker: HashMap<(VenueId, Asset), (String, Option<String>)>,
+    /// Адаптеры для проверки лота уже на первом сигнале. Публикуются вместе с тикерами и сетями.
+    unit_venues: HashMap<VenueId, std::sync::Arc<dyn crate::gateway::contract::Venue>>,
     /// Адрес контракта → монеты справочника с этим адресом (решение 129: событие пула находит монеты своих токенов
     /// без прохода всего справочника — у MEXC тысячи монет на каждое событие пула).
     pub by_token: HashMap<Address, Vec<Asset>>,
@@ -69,6 +76,38 @@ impl TickerIndex {
         self.map.get(&(venue.clone(), ticker.to_string())).cloned()
     }
 
+    pub(super) fn declared_unit(
+        &self,
+        id: &VenueId,
+        asset: &Asset,
+        withdraw: bool,
+    ) -> Result<Option<rust_decimal::Decimal>, String> {
+        let Some((ticker, Some(network))) = self.venue_ticker.get(&(id.clone(), asset.clone()))
+        else {
+            return Ok(None);
+        };
+        let Some(venue) = self.unit_venues.get(id) else {
+            return Ok(None);
+        };
+        let named = Asset {
+            ticker: ticker.clone(),
+            ..asset.clone()
+        };
+        venue.market_units_per_raw(&named, network, withdraw)
+    }
+
+    /// Получатели изменения одного стакана. Для односетевой пары Vec не выделяется.
+    pub fn book_assets(
+        &self,
+        venue: &VenueId,
+        ticker: &str,
+    ) -> impl Iterator<Item = Asset> + use<> {
+        let key = (venue.clone(), ticker.to_owned());
+        let first = self.map.get(&key).cloned();
+        let others = self.book_networks.get(&key).cloned().unwrap_or_default();
+        first.into_iter().chain(others)
+    }
+
     /// Монеты справочника, чей адрес контракта — один из двух токенов пула. Ошибок нет.
     pub fn by_tokens(&self, t: (Address, Address)) -> Vec<Asset> {
         let mut out: Vec<Asset> = self.by_token.get(&t.0).cloned().unwrap_or_default();
@@ -85,12 +124,20 @@ impl TickerIndex {
 pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
     let TickerIndex {
         map,
+        book_networks,
         venue_ticker,
         by_token,
         pos,
         splits,
         ..
     } = index_of(coins);
+    let mut unit_venues = HashMap::new();
+    for id in core.inner.deps.gw.ids().await {
+        if let Ok(venue) = core.inner.deps.gw.get(&id).await {
+            unit_venues.insert(id, venue);
+        }
+    }
+    let settlement_books = super::settlement_signals::books(core, coins);
     let conflicts: HashMap<Address, String> = splits
         .iter()
         .map(|(a, v)| {
@@ -100,8 +147,11 @@ pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
         .collect();
     let fresh: Vec<(Address, String)> = {
         let mut idx = wr(&core.inner.tickers);
+        idx.settlement_books = settlement_books;
         idx.map = map;
+        idx.book_networks = book_networks;
         idx.venue_ticker = venue_ticker;
+        idx.unit_venues = unit_venues;
         idx.by_token = by_token;
         idx.pos = pos;
         idx.splits = splits;
@@ -150,12 +200,23 @@ pub fn index_of(coins: &[CoinEntry]) -> TickerIndex {
                 continue;
             }
             // Тикер ЭТОЙ площадки → монета ядра (у DEX — показное имя, его и передаёт подписка).
-            idx.map
+            let first = idx
+                .map
                 .entry((p.venue.clone(), p.ticker.clone()))
                 .or_insert_with(|| c.asset.clone());
+            if first.chain != c.asset.chain && p.excluded.is_empty() {
+                // Одно имя на двух адресах внутри одной сети не разрешаем по тикеру.
+                let others = idx
+                    .book_networks
+                    .entry((p.venue.clone(), p.ticker.clone()))
+                    .or_default();
+                if !others.iter().any(|a| a.chain == c.asset.chain) {
+                    others.push(c.asset.clone());
+                }
+            }
             idx.venue_ticker
-                .entry((p.venue.clone(), addr))
-                .or_insert_with(|| p.ticker.clone());
+                .entry((p.venue.clone(), c.asset.clone()))
+                .or_insert_with(|| (p.ticker.clone(), p.network.clone()));
             for e in &p.excluded {
                 if let super::registry::Exclusion::TickerConflict(t) = e {
                     idx.splits
@@ -180,20 +241,4 @@ pub fn find<'a>(core: &Core, coins: &'a [CoinEntry], asset: &Asset) -> Option<&'
     at.and_then(|i| coins.get(i))
         .filter(|c| &c.asset == asset)
         .or_else(|| coins.iter().find(|c| &c.asset == asset))
-}
-
-/// Первая монета справочника с этим адресом контракта (порядок справочника) — по карте адрес → монеты. Ошибок нет.
-pub fn find_by_token<'a>(
-    core: &Core,
-    coins: &'a [CoinEntry],
-    token: Address,
-) -> Option<&'a CoinEntry> {
-    let first = super::engine::rd(&core.inner.tickers)
-        .by_token
-        .get(&token)
-        .and_then(|v| v.first().cloned());
-    match first {
-        Some(a) => find(core, coins, &a),
-        None => coins.iter().find(|c| c.asset.contract == Some(token)),
-    }
 }

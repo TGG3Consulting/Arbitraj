@@ -1,6 +1,7 @@
 //! Файл: core/balances_cache.rs
 //! Что делает: память панели «Балансы» (решение 144) — последний ответ каждой биржи (все счета с кнопкой «Продать»,
-//! решение 174) и каждого кошелька DEX (BNB, USDT). Решение 176: Telegram (чат «Управление») берёт балансы отсюда, а
+//! решение 174) и каждого кошелька DEX на каждой площадке DEX (газ сети — dex.gas_ticker, расчётная монета —
+//! venue.quote_asset площадки). Решение 176: Telegram (чат «Управление») берёт балансы отсюда, а
 //! не новым запросом к бирже на каждое обновление экрана: запрос — только если ответу больше ui.balances_refresh_ms
 //! (интервал панели, который задал Тигран); панель интерфейса (⟳ и своё автообновление) по-прежнему спрашивает сразу и
 //! кладёт ответ сюда. Только чтение: на торговлю не влияет.
@@ -8,7 +9,8 @@
 //! Типы ответа — core/balances_view.rs.
 //! От чего зависит: gateway (контракт account_balances, account_role, balance), balance_sell_check.rs (кнопка
 //! «Продать»), engine.rs, settings (accounts — кошельки DEX).
-//! Настройки: ui.balances_refresh_ms (через balances_age), venue.quote_asset [DEX] (тикер USDT кошелька).
+//! Настройки: ui.balances_refresh_ms (через balances_age), venue.quote_asset [DEX] (расчётная монета кошелька),
+//! dex.gas_ticker [DEX] (через gas_ticker.rs).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -56,6 +58,21 @@ impl Core {
         s.integer("ui.balances_refresh_ms", At::default())
             .ok()
             .map(Duration::from_millis)
+    }
+
+    /// Последний ответ панели без обновления и обращения к бирже.
+    pub(crate) fn cached_venue_balances(&self, venue: &VenueId) -> Option<VenueView> {
+        lk(&self.inner.bal_cache.venues).get(&venue.0).cloned()
+    }
+
+    pub(crate) fn cached_wallet_balances(
+        &self,
+        venue: &VenueId,
+        wallet: &str,
+    ) -> Option<WalletView> {
+        lk(&self.inner.bal_cache.wallets)
+            .get(&(venue.clone(), wallet.to_owned()))
+            .cloned()
     }
 
     /// Балансы всех счетов биржи: из памяти, если ответу не больше max_age, иначе — запрос к бирже (и в память).
@@ -121,23 +138,30 @@ impl Core {
         Ok(v)
     }
 
-    /// Балансы кошелька DEX (BNB и USDT) на площадке DEX сети по умолчанию (решение 430: бывшая «первая DEX» —
-    /// core/chain.rs default_dex; одна DEX — она). Принимает: id кошелька, допустимый возраст.
-    /// Ошибки: кошелька нет, DEX не подключена.
+    /// Балансы кошелька DEX на КАЖДОЙ площадке DEX реестра (решение 430: кошелёк один на все сети, баланс — по сети;
+    /// аудит rest_02, п. 3 — раньше только площадка сети по умолчанию, и экран Telegram показывал кошелёк одной сети).
+    /// Порядок — реестр площадок (chain::dexes). Принимает: id кошелька, допустимый возраст.
+    /// Возвращает: (площадка, ответ или причина сбоя этой площадки). Ошибки: кошелька нет, DEX не подключена.
     pub async fn wallet_balances(
         &self,
         wallet: &str,
         max_age: Option<Duration>,
-    ) -> Result<WalletView, String> {
+    ) -> Result<Vec<(VenueId, Result<WalletView, String>)>, String> {
         // Решение 430 (ревью): DEX нет — причины в прежнем порядке (до 430: сначала «кошелька нет», потом «DEX не
         // подключена»), чтобы при пустом реестре площадок ответ был тот же.
-        let Some(dex) = super::chain::default_dex(self) else {
+        let dexes = super::chain::dexes(self);
+        if dexes.is_empty() {
             if self.inner.deps.settings.accounts().wallet(wallet).is_none() {
                 return Err(format!("кошелька {wallet} нет"));
             }
             return Err("площадка DEX не подключена".into());
-        };
-        self.wallet_balances_on(&dex, wallet, max_age).await
+        }
+        let mut out = Vec::with_capacity(dexes.len());
+        for dex in dexes {
+            let r = self.wallet_balances_on(&dex, wallet, max_age).await;
+            out.push((dex, r));
+        }
+        Ok(out)
     }
 
     /// Балансы кошелька DEX на площадке DEX `dex` (решение 430: кошелёк один на все сети, баланс — по сети):
@@ -149,10 +173,15 @@ impl Core {
         wallet: &str,
         max_age: Option<Duration>,
     ) -> Result<WalletView, String> {
+        let at = At {
+            venue: Some(&dex.0),
+            coin: None,
+        };
+        let quote = self.inner.deps.settings.text("venue.quote_asset", at).ok();
         let key = (dex.clone(), wallet.to_string());
         if let Some(w) = lk(&self.inner.bal_cache.wallets)
             .get(&key)
-            .filter(|w| fresh(w.got, max_age))
+            .filter(|w| fresh(w.got, max_age) && w.quote == quote)
         {
             return Ok(w.clone());
         }
@@ -168,19 +197,18 @@ impl Core {
             .get_as(&dex, Some(&acc))
             .await
             .map_err(|e| e.message)?;
-        let at = At {
-            venue: Some(&dex.0),
-            coin: None,
-        };
-        let quote = self.inner.deps.settings.text("venue.quote_asset", at).ok();
         let mut errs = Vec::new();
         // Решение 416: тикер газа — dex.gas_ticker площадки DEX; не задана — причина в ошибке кошелька.
-        let bnb = match super::gas_ticker::at(&self.inner.deps.settings, &dex) {
-            Ok(g) => read_one(gw.as_ref(), &g, &mut errs).await,
+        let gas = match super::gas_ticker::at(&self.inner.deps.settings, &dex) {
+            Ok(g) => Some(g),
             Err(e) => {
                 errs.push(e);
                 None
             }
+        };
+        let bnb = match &gas {
+            Some(g) => read_one(gw.as_ref(), g, &mut errs).await,
+            None => None,
         };
         let usdt = match &quote {
             Some(q) => read_one(gw.as_ref(), q, &mut errs).await,
@@ -189,6 +217,8 @@ impl Core {
         let error = (!errs.is_empty()).then(|| errs.join("; "));
         let w = WalletView {
             wallet: wallet.into(),
+            venue: dex.0.clone(),
+            gas,
             at: Utc::now(),
             got: Instant::now(),
             bnb,

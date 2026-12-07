@@ -12,13 +12,11 @@
 
 use alloy_primitives::B256;
 use rust_decimal::Decimal;
-use serde_json::json;
 
-use crate::core::types::{ChainTx, SendMethod, TxOutcome};
+use crate::core::types::{ChainTx, SendMethod};
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
-use super::super::node::rpc;
 use super::super::send::receipt::Receipt;
 use super::super::send::track::Tracked;
 
@@ -30,7 +28,7 @@ pub fn chain_tx(
     channels: Vec<String>,
     method: SendMethod,
     t: &Tracked,
-    tip_bnb: Option<Decimal>,
+    _signed_tip: Option<Decimal>,
 ) -> ChainTx {
     let own = t.receipt.as_ref();
     ChainTx {
@@ -42,11 +40,7 @@ pub fn chain_tx(
         block: own.map(|r| r.block_number.to()),
         gas_used: own.map(|r| r.gas_used.to()),
         gas_bnb: own.and_then(|r| r.gas_bnb()),
-        tip_bnb: if t.outcome == TxOutcome::Included || t.outcome == TxOutcome::Reverted {
-            tip_bnb
-        } else {
-            None
-        },
+        tip_bnb: None,
         cancel_hash: t.cancel.as_ref().map(|c| c.0),
         cancel_gas_bnb: t.cancel.as_ref().and_then(|c| c.1.gas_bnb()),
         approve_gas_bnb: None,
@@ -55,46 +49,34 @@ pub fn chain_tx(
     }
 }
 
-/// Что делает: газ транзакции перевода чаевых по её квитанции — в chain.tip_gas_bnb. Нужен только когда чаевые
-/// в блоке (chain.tip_bnb есть — chain_tx ставит его при «в блоке» / «откат») и хеш перевода известен (chain.tip_hash).
-/// Принимает: факт транзакции, квитанцию перевода чаевых (None — не найдена). Возвращает: None — газ поставлен или не
-/// нужен; Some(текст) — нужен, а квитанции нет или газ не в Decimal (для журнала: в итог сделки не вошёл). Ошибок нет.
-pub fn set_tip_gas(chain: &mut ChainTx, r: Option<&Receipt>) -> Option<String> {
-    let (Some(_), Some(h)) = (chain.tip_bnb, chain.tip_hash) else {
-        return None;
+/// Receipt for the signed payment is the monetary fact. A swap receipt or a
+/// builder acknowledgement cannot establish whether this separate transfer was paid.
+pub fn set_tip_receipt(chain: &mut ChainTx, signed: Decimal, receipt: Option<&Receipt>) -> Option<String> {
+    chain.tip_bnb = None;
+    chain.tip_gas_bnb = None;
+    let hash = chain.tip_hash?;
+    let Some(r) = receipt else {
+        return Some(format!("газ перевода чаевых tx {hash} не прочитан: квитанции нет; в итог сделки не вошёл"));
     };
-    match r.and_then(Receipt::gas_bnb) {
-        Some(g) => {
-            chain.tip_gas_bnb = Some(g);
-            None
-        }
-        None => Some(format!(
-            "газ перевода чаевых tx {h} (к tx {}) не прочитан: квитанции {} — в итог сделки не вошёл",
-            chain.hash,
-            if r.is_some() {
-                "газ не в Decimal"
-            } else {
-                "нет"
-            }
-        )),
+    if r.transaction_hash != Some(hash) || r.status > alloy_primitives::U64::from(1u8) {
+        return Some(format!("квитанция перевода чаевых tx {hash}: другой хеш или неизвестный статус"));
     }
+    if r.status == alloy_primitives::U64::from(1u8) {
+        chain.tip_bnb = Some(signed);
+    }
+    chain.tip_gas_bnb = r.gas_bnb();
+    chain.tip_gas_bnb.is_none().then(|| format!("газ перевода чаевых tx {hash} не переводится в Decimal"))
 }
 
-/// Что делает: читает квитанцию перевода чаевых своим узлом (eth_getTransactionReceipt) и ставит её газ (set_tip_gas);
-/// не нужен — без запроса. Квитанции нет / ошибка узла — газ не ставится, запись Warn в журнал (send.tip_gas).
-/// Принимает: окружение, факт транзакции. Возвращает: тот же факт. Ошибок нет.
-pub async fn tip_gas(ctx: &Ctx, mut chain: ChainTx) -> ChainTx {
-    let (Some(_), Some(h)) = (chain.tip_bnb, chain.tip_hash) else {
-        return chain;
-    };
-    let read: Result<Option<Receipt>, _> =
-        rpc::call(ctx, "eth_getTransactionReceipt", json!([h])).await;
-    let why = match read {
-        Ok(r) => set_tip_gas(&mut chain, r.as_ref()),
-        Err(e) => Some(format!(
-            "газ перевода чаевых tx {h} (к tx {}) не прочитан: {} — в итог сделки не вошёл",
-            chain.hash, e.message
-        )),
+pub async fn tip_gas(ctx: &Ctx, mut chain: ChainTx, signed: Option<Decimal>) -> ChainTx {
+    let (Some(amount), Some(h)) = (signed, chain.tip_hash) else { return chain };
+    let why = match super::super::send::receipt::read(ctx, h).await {
+        Ok(Some(r)) => match super::super::send::canonical_receipt::verify(ctx, h, &r).await {
+            Ok(()) => set_tip_receipt(&mut chain, amount, Some(&r)),
+            Err(e) => Some(format!("fixed tip {h} awaits canonical receipt: {}", e.message)),
+        },
+        Ok(None) => set_tip_receipt(&mut chain,amount,None),
+        Err(e) => Some(format!("квитанция перевода чаевых {h} к свопу {}: {}", chain.hash, e.message)),
     };
     if let Some(why) = why {
         ctx.log(Level::Warn, "send.tip_gas", why, None).await;

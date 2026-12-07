@@ -32,6 +32,12 @@ pub type Verifier =
         &'a [Candidate],
     ) -> Pin<Box<dyn Future<Output = GatewayResult<Vec<Verdict>>> + Send + 'a>>;
 
+/// Количество строк «не проверен» и монеты, которым потребуется повтор прохода.
+struct Failed {
+    rows: usize,
+    coins: HashSet<Address>,
+}
+
 /// Проверка на своём узле (verify::verify). Ошибки: NotConfigured (dex.verify_batch).
 pub fn on_node<'a>(
     ctx: &'a Ctx,
@@ -48,7 +54,11 @@ pub async fn take_with(
     check: Verifier,
 ) -> GatewayResult<Took> {
     let multi = multi_pair::multi_dex(ctx);
-    ctx.index.with(|s| multi_pair::retune(s, &multi));
+    let bindings = crate::settings::indexer_id::Bindings::read(&ctx.settings);
+    ctx.index.with(|s| {
+        s.indexer_ids = bindings;
+        multi_pair::retune(s, &multi);
+    });
     let (mut failed, unconnected) = pass(ctx, only, None, check).await?;
     if only.is_none() {
         summary(ctx, unconnected).await;
@@ -73,7 +83,9 @@ pub async fn take_with(
                 .map(|(a, _)| *a)
                 .collect()
         });
-        failed += pass(ctx, None, Some(&added), check).await?.0;
+        let (expanded, _) = pass(ctx, None, Some(&added), check).await?;
+        failed.rows += expanded.rows;
+        failed.coins.extend(expanded.coins);
     }
     let found = ctx.index.with(|s| {
         s.taken
@@ -84,7 +96,8 @@ pub async fn take_with(
     });
     Ok(Took {
         found: order::order(ctx, found),
-        failed,
+        failed: failed.rows,
+        retry_coins: failed.coins,
     })
 }
 
@@ -96,16 +109,23 @@ async fn pass(
     only: Option<&HashSet<Address>>,
     keys: Option<&HashSet<String>>,
     check: Verifier,
-) -> GatewayResult<(usize, BTreeSet<String>)> {
+) -> GatewayResult<(Failed, BTreeSet<String>)> {
     let multi = ctx.index.with(|s| s.multi_dex.clone());
     let mut cands = Vec::new();
     let mut rows: Vec<(String, Range<usize>)> = Vec::new();
     let mut unconnected = BTreeSet::new();
     let mut seen = HashSet::new();
     let mut status = Vec::new();
-    for (token, p) in ctx.index.relevant() {
+    for (token, p, binding_error) in ctx.index.bound_rows() {
         let quote = if p.base == token { p.quote } else { p.base };
         let key = multi_pair::dir_key(&multi, &p.dex_id, &p.pool, token, quote);
+        if let Some(why) = binding_error {
+            if !seen.contains(&key) {
+                status.push((key, DirectoryStatus::NotConnected(why)));
+                unconnected.insert(p.dex_id);
+            }
+            continue;
+        }
         if only.is_some_and(|o| !o.contains(&token))
             || keys.is_some_and(|k| !k.contains(&key))
             || !seen.insert(key.clone())
@@ -136,8 +156,14 @@ async fn pass(
         }
     });
     let (picked, ids, verdicts) = combine(&cands, rows, verdicts);
-    let failed = record_with(ctx, &picked, Some(&ids), verdicts).await;
-    Ok((failed, unconnected))
+    let coins = picked
+        .iter()
+        .zip(&verdicts)
+        .filter(|(_, v)| matches!(v, Verdict::Failed(_)))
+        .map(|(c, _)| c.coin)
+        .collect();
+    let rows = record_with(ctx, &picked, Some(&ids), verdicts).await;
+    Ok((Failed { rows, coins }, unconnected))
 }
 
 /// Решение 450: итог строки справочника по итогам её видов (sub_dex::pick). Принимает: кандидатов, строки (id строки,

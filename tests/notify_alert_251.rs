@@ -108,13 +108,15 @@ fn stuck_after_sell_refusal() {
         asset: pig().direction.asset,
         qty: d("7065220091"),
         loss_pct: Some(d("-2.03")),
+        loss_usdt: None,
         reason: Some(format!("продажа не прошла: {PIG_ERR}")),
         at: Utc.with_ymd_and_hms(2026, 11, 9, 20, 40, 0).unwrap(),
         error: Some(PIG_ERR.into()),
         attempts: 2,
         holders: Vec::new(),
+        balance_recovery: None,
     };
-    let rec = arb::core::manual_rows::alert_record(&a, Decimal::ZERO);
+    let rec = arb::core::manual_rows::alert_record(&a, Decimal::ZERO, "USDT");
     let tg = telegram(&rec.text);
     println!("--- 1. застряла монета (запись «Неудачные») ---\n{tg}\n");
     let lines: Vec<&str> = rec.text.lines().collect();
@@ -201,7 +203,7 @@ fn closed_with_relay() {
         "{text}"
     );
     assert!(
-        text.contains("Где сейчас: монет нет; USDT в пути: DEX (кошелёк w7) → BingX"),
+        text.contains("Где сейчас: монет нет; выручка в пути: DEX (кошелёк w7) → BingX"),
         "{text}"
     );
     assert!(

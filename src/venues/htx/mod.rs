@@ -56,6 +56,8 @@ pub mod transfers;
 pub mod user_stream;
 pub mod user_stream_conn;
 pub mod wallet;
+mod withdraw_address;
+mod withdraw_record;
 pub mod ws;
 pub mod ws_conn;
 
@@ -120,6 +122,66 @@ impl Htx {
 
 #[async_trait]
 impl Venue for Htx {
+    /// Зачисление депозита на spot account. Документация (https://huobiapi.github.io/docs/spot/v1/en/): состояние
+    /// депозита confirmed — «the user can transfer and trade» (#search-for-existed-withdraws-and-deposits); тип deposit
+    /// есть в истории счёта по account-id (#get-account-history); фондового счёта среди типов счетов нет (Glossary).
+    /// Прямой фразы «депозит зачисляется на spot» в документации нет — открытый вопрос Тиграну (README.md). Возвращает
+    /// true, ошибок нет.
+    fn supports_settlement_credit(&self) -> bool {
+        true
+    }
+    /// Вывод со своим client-order-id («idempotent verification will be performed», POST /v1/dw/withdraw/api/create),
+    /// сохранённым до POST вместе с условиями (transfers.rs), и поиском GET /v1/query/withdraw/client-order-id
+    /// (https://huobiapi.github.io/docs/spot/v1/en/#create-a-withdraw-request). Возвращает true, ошибок нет.
+    fn supports_settlement_withdrawal(&self) -> bool {
+        true
+    }
+    async fn resolve_withdraw(
+        &self,
+        req: WithdrawRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<Transfer>> {
+        transfers::recover_settlement(&self.ctx, req, p).await
+    }
+
+    /// GET сверяет окончательный ордер по ID из заявки. Открытый ордер остаётся на сверке.
+    async fn inspect_settlement_order(
+        &self,
+        req: TradeRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<TradeResult>> {
+        order_state::inspect(&self.ctx, req, p).await
+    }
+    fn settlement_account(&self) -> GatewayResult<String> {
+        crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
+    }
+    /// Ордер конверсии: buy-ioc / sell-ioc со своим client-order-id (trade.rs, before_send до POST); сверка — только
+    /// GET /v1/order/orders/getClientOrder (order_state::inspect; «within 8 hours», отменённый — 2 часа); сумма
+    /// котируемой — filled-cash-amount «The filled total in quote currency»
+    /// (https://huobiapi.github.io/docs/spot/v1/en/#get-the-order-detail-of-an-order-based-on-client-order-id).
+    fn supports_settlement_order(&self) -> bool {
+        true
+    }
+    /// Подготовленный символ проверяется по контракту спотового ордера. https://huobiapi.github.io/docs/spot/v1/en/#get-the-order-detail-of-an-order-based-on-client-order-id
+    fn matches_settlement_order(
+        &self,
+        p: &crate::gateway::pending::PendingRef,
+        asset: &str,
+        quote: &str,
+    ) -> bool {
+        p.symbol
+            .as_deref()
+            .is_some_and(|s| s == format!("{asset}{quote}").to_lowercase())
+    }
+
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар этой биржи (symbols.rs: tick_size, step_size — по официальной документации, ссылка в
+    /// шапке symbols.rs). Настройки не читает. None — пары asset-quote нет в справочнике.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &[r.tick_size], &[r.step_size])
+    }
+
     fn id(&self) -> VenueId {
         self.ctx.venue()
     }
@@ -202,11 +264,55 @@ impl Venue for Htx {
     }
 
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {
-        transfers::withdraw(&self.ctx, req).await
+        let info = wallet::withdraw_network(&self.ctx, &req.asset.ticker, &req.network).await?;
+        transfers::withdraw(&self.ctx, req, &info).await
     }
 
+    fn use_net_withdrawal_budget(&self) -> bool {
+        true
+    }
+
+    async fn withdraw_with_network(
+        &self,
+        req: WithdrawRequest,
+        info: &CoinNetworkInfo,
+    ) -> GatewayResult<Transfer> {
+        transfers::withdraw(&self.ctx, req, info).await
+    }
+
+    fn requires_withdraw_destination_check(&self) -> bool {
+        true
+    }
+
+    /// Та же адресная книга ключа и те же идентификаторы сетей, что перед POST вывода.
+    /// GET /v2/account/withdraw/address: https://www.htx.com/en-us/opend/newApiPages/?id=7ec50654-7773-11ed-9966-0242ac110003
+    async fn check_withdraw_destination(
+        &self,
+        asset: &Asset,
+        network: &str,
+        address: &str,
+    ) -> GatewayResult<()> {
+        let chain =
+            wallet::address_check_chain(&self.ctx, &self.nets, &asset.ticker, network).await?;
+        withdraw_address::check(&self.ctx, &asset.ticker, &chain, address).await
+    }
+
+    /// Сеть записи — сетью ядра (records::core_net, аудит круга Base 29.11.2026).
     async fn withdrawal_status(&self, venue_ref: &str) -> GatewayResult<Transfer> {
-        transfers::withdrawal_status(&self.ctx, venue_ref).await
+        let t = transfers::withdrawal_status(&self.ctx, venue_ref).await?;
+        records::core_net(&self.ctx, &self.nets, t).await
+    }
+
+    /// Заявка с условиями («id/cid/условия») — тикер и сеть заявки; иначе сеть записи сетью ядра.
+    async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
+        let mut found = self.withdrawal_status(&created.venue_ref).await?;
+        if created.venue_ref.splitn(3, '/').count() == 3
+            && found.asset.ticker == created.asset.ticker
+        {
+            found.asset = created.asset.clone();
+            found.network = created.network.clone();
+        }
+        Ok(found)
     }
 
     async fn deposit_address(&self, asset: &Asset, network: &str) -> GatewayResult<String> {
@@ -214,7 +320,7 @@ impl Venue for Htx {
     }
 
     async fn deposit_status(&self, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer> {
-        deposits::deposit_status(&self.ctx, asset, tx_hash).await
+        deposits::deposit_status(&self.ctx, &self.nets, asset, tx_hash).await
     }
 
     /// Решение 144: все счета HTX для панели «Балансы» — all_balances.rs (только чтение).
@@ -268,8 +374,11 @@ impl Venue for Htx {
     /// - confirm = true (решение 213, по содержимому): seqNum снимка и version ответа GET /market/depth («Internal data»)
     ///   документация не связывает — сравниваются первые venue.depth_levels уровней ответа и стакана в памяти
     ///   (book_print.rs, core/feed_print.rs).
-    fn feed_health(&self) -> Option<crate::gateway::feed_health::FeedHealth> {
-        Some(self.books.feed.health(false, true, true))
+    fn feed_health_for(
+        &self,
+        pair: Option<(&str, &str)>,
+    ) -> Option<crate::gateway::feed_health::FeedHealth> {
+        Some(self.books.feed.health_for(false, true, true, pair))
     }
 
     /// Решение 213: отпечатки стакана пары для подтверждения тихой пары по содержимому (book_print.rs). Символ — из

@@ -19,7 +19,7 @@
 //! От чего зависит: graph_owner.rs (Owner, St, FullJob), graph_publish.rs, graph_full.rs, graph_snap.rs, graph_alarm.rs,
 //! graph_read.rs, graph_basis.rs, ctx.rs.
 //! Настройки: dex.graph_background, dex.graph_verify_s, dex.graph_retry_pause_s, dex.route_max_pools_per_edge [bsc_dex]; через книгу глубины —
-//! dex.depth_band_pct, dex.min_pool_liquidity_usd, dex.depth_hysteresis_pct; venue.quote_asset (USDT).
+//! dex.depth_band_pct, dex.min_pool_liquidity_usd, dex.depth_hysteresis_pct; venue.quote_asset (расчётная монета).
 
 use std::collections::HashSet;
 use std::sync::Arc;

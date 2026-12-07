@@ -256,7 +256,7 @@ async fn cancelled_equals_normal_path() {
     let (h, rc) = cancel_rc();
     let e = unknown(&c, hash, &[h]);
     let sc = ctx_of(&e);
-    let late = single_rebuild::cancelled(&c, &sc, hash, (h, rc.clone()), "очередь кошелька снята")
+    let late = single_rebuild::cancelled(&c, &sc, hash, (h, rc.clone()), "очередь кошелька снята", true)
         .expect_err("не исполнено");
     // Обычный путь: трекер нашёл квитанцию отмены (send/track_util.rs landed) → exec/result.rs → подпись.
     let t = Tracked {
@@ -279,7 +279,7 @@ async fn cancelled_equals_normal_path() {
         tip_bnb: None,
         cancels: vec![h],
     };
-    let tr = cycle_steps::trade_request(&req());
+    let tr = cycle_steps::trade_request(&c, &req());
     let normal = result::by(
         result::result(&c, tr, d, W1, (B1, B1), (DEC, DEC), &[]),
         BY_CYCLE_EXECUTOR,
@@ -383,12 +383,12 @@ async fn core_closes_cycle_with_cancel_gas() {
     let (h, rc) = cancel_rc();
     let e = unknown(&c, hash, &[h]);
     let sc = ctx_of(&e);
-    let found = single_rebuild::cancelled(&c, &sc, hash, (h, rc), "очередь кошелька снята")
+    let found = single_rebuild::cancelled(&c, &sc, hash, (h, rc), "очередь кошелька снята", true)
         .expect_err("не исполнено");
     let gas = found.tx.as_deref().unwrap().cancel_gas_bnb.unwrap();
     assert!(gas > Decimal::ZERO);
     let rq = req();
-    let d = cycle_plan::direction(&rq.cycle);
+    let d = cycle_plan::direction(&core, &rq.cycle).unwrap();
     let bnb = rates().bnb_usdt;
     let mut deal = ledger::open(&core, &d, json!({}), Decimal::ZERO, None);
     cycle_deal::settle_unknown(&core, &mut deal, bnb, &e, Some(Err(found))).await;

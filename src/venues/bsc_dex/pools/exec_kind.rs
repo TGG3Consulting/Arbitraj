@@ -3,19 +3,19 @@
 //! шагов — docs/notes/smart-router-design-2026-11-03.md, часть X). Это пометка на стороне данных/котировки: каким
 //! кодировщиком шага (exec/executor/*, часть X) исполнитель вызовет пул этого вида. Сами кодировщики и контракт —
 //! часть X; здесь только соответствие «dex.kind → вид шага» и правило «исполнимо через исполнитель»: вид шага есть И
-//! задан адрес исполнителя exec.executor_address [bsc_dex]. Пока адрес не задан — семейство остаётся сигналом (как
+//! задан адрес исполнителя exec.executor_address [площадка DEX]. Пока адрес не задан — семейство остаётся сигналом (как
 //! раньше, по family.tradable). Списка DEX в коде нет: соответствие — по перечню модулей адаптера (dex.kind).
 //! Кто вызывает: pools/families.rs (make — поле Family.executor_kind), quote/* и exec/* (via_executor — части R и X).
 //! От чего зависит: ctx.rs, pools/families.rs (Family), exec/executor/live_proof.rs (describe — решение 400).
-//! Настройки: exec.executor_address [bsc_dex] (заводит часть X; не задана — исполнителя нет); через exec_callback.rs —
+//! Настройки: exec.executor_address [площадка DEX] (заводит часть X; не задана — исполнителя нет); через exec_callback.rs —
 //! dex.v3_swap_callback [DEX] (ревью 281: обратного вызова пула нет в коде исполнителя — пулы DEX без пути исполнения).
 //!
 //! PancakeSwap Infinity (CL, Bin и Infinity Stable — пул в крючке CL, решение «122 (Infinity Stable)») и Uniswap V4
 //! (общий PoolManager) исполняются своим Universal Router (часть R2); решение 395 (t181): у них есть и шаг исполнителя
 //! v3 — UNI_V4 / INF_CL / INF_BIN (пул внутри менеджера: unlock / lock + обратный вызов, contracts/ArbExecutor.sol), чтобы
 //! маршрут, где они смешаны с пулами других DEX (сплит, хопы), шёл одной транзакцией; одиночный путь своего Universal
-//! Router не меняется (graph_executor.rs ur_form). Шаг на хопе стороны BNB, когда BNB — монета сделки, не
-//! берётся (singleton; хоп, не касающийся BNB, — берётся: executeNative с шагом менеджера). KyberSwap Elastic вида шага пока не получает: его `swap(recipient, swapQty, isToken0,
+//! Router не меняется (graph_executor.rs ur_form). Шаг на хопе стороны нативной монеты сети, когда она — монета
+//! сделки, не берётся (singleton; хоп, не касающийся её, — берётся: executeNative с шагом менеджера). KyberSwap Elastic вида шага пока не получает: его `swap(recipient, swapQty, isToken0,
 //! limitSqrtP, data)` (ks-elastic-sc IPoolActions.sol) не совпадает с V3 `swap(recipient, zeroForOne,
 //! amountSpecified, sqrtPriceLimitX96, data)` — вопрос Тиграну (отчёт части F).
 
@@ -34,6 +34,8 @@ pub enum ExecKind {
     V3,
     /// Algebra (THENA Fusion): `pool.swap(...)` + `algebraSwapCallback`.
     Algebra,
+    /// Kyber Elastic V2 с прямым swapCallback и выплатой V5.
+    Elastic,
     /// Solidly (THENA V1, Topaz v2; volatile и stable): `pair.getAmountOut` в контракте, перевод, `pair.swap`.
     Solidly,
     /// Curve StableSwap — только Ellipsis (плоский пул Curve): `approve` пулу + `exchange(int128 i, int128 j, dx, 0)`.
@@ -137,6 +139,7 @@ impl ExecKind {
             ExecKind::V2 => "V2",
             ExecKind::V3 => "V3",
             ExecKind::Algebra => "ALGEBRA",
+            ExecKind::Elastic => "ELASTIC",
             ExecKind::Solidly => "SOLIDLY",
             ExecKind::Curve => "CURVE",
             ExecKind::Dodo => "DODO",
@@ -183,23 +186,60 @@ impl ExecKind {
 /// deadline)) — SADDLE (решение 122 X, стейблсвапы). V2-форк без роутера (v2_fork_executor, решение 280) — V2. Ошибок нет.
 pub fn of(kind: &str) -> Option<ExecKind> {
     Some(match kind {
-        "pancakeswap_v2" | "uniswap_v2" | "v2_fork" | "v2_fork_executor" => ExecKind::V2,
+        "pancakeswap_v2"
+        | "uniswap_v2"
+        | "v2_omni_universal"
+        | "v2_fork"
+        | "v2_whiteswap"
+        | "v2_fork_executor"
+        | "v2_fork_executor_create2"
+        | "v2_fork_dual_router01"
+        | "toonswap"
+        | "v2_fork_dual_create2"
+        | "empire_v2"
+        | "safeswap_proxy_v5"
+        | "safeswap_v2"
+        | "v2_fork_dual_create2_live_fee"
+        | "v2_diamond_router" | "v2_diamond_create" | "gemswap_v2"
+        | "v2_fork_executor_create2_live_fee" | "candyswap_v2" => ExecKind::V2,
         // Решение 483: Ramses CL — swap(recipient, zeroForOne, amountSpecified, sqrtPriceLimitX96, data) как у V3
         // (RamsesV2Pool.sol L944), обратный вызов ramsesV2SwapCallback (L1238) — проверка dex.v3_swap_callback
         // (exec_callback.rs); Ramses CL V2 — тот же swap и uniswapV3SwapCallback (RamsesV3Pool.sol L436-L442, L662).
-        "pancakeswap_v3" | "uniswap_v3" | "v3_fork" | "v3_fork_pancake" | "slipstream"
-        | "slipstream_aero" | "v3_fork_ramses" | "slipstream_ramses" => ExecKind::V3,
-        "thena_fusion" => ExecKind::Algebra,
+        "hello_v3"
+        | "registered_spacing_v3"
+        | "registered_uni_v3"
+        | "pancakeswap_v3"
+        | "uniswap_v3"
+        | "v3_fork"
+        | "v3_fork_pancake"
+        | "slipstream"
+        | "slipstream_aero"
+        | "slipstream_aero_metaquoter"
+        | "topaz_cl"
+        | "registered_slipstream"
+        | "slipstream_dynamic_fee"
+        | "slipstream_dynamic_ur"
+        | "v3_fork_ramses"
+        | "slipstream_ramses"
+        | "v3_fork_uniswap_lm" => ExecKind::V3,
+        "kyber_elastic_v5" => ExecKind::Elastic,
+        "thena_fusion" | "algebra_v19_single" => ExecKind::Algebra,
         // Решение 188: swap(recipient, zeroToOne, amountRequired, limitSqrtPrice, data) и algebraSwapCallback у
         // Integral — те же (integral-core 1.2.10 AlgebraPool.sol L246-L252, IAlgebraSwapCallback).
-        "algebra_integral" => ExecKind::Algebra,
+        "algebra_integral"
+        | "algebra_integral_treble"
+        | "algebra_integral_treble_spot"
+        | "algebra_integral_base_plugin_v1"
+        | "algebra_integral_hydrex"
+        | "algebra_integral_quickswap"
+        | "algebra_integral_nami" | "algebra_integral_supernova" | "algebra_integral_cypher" | "algebra_integral_theorem" => ExecKind::Algebra,
         // Решение 444: Algebra V1.9 с направленными комиссиями (Camelot V3) — swap(recipient, zeroToOne,
         // amountRequired, limitSqrtPrice, data) и algebraSwapCallback(int256, int256, bytes) те же (cryptoalgebra/
         // AlgebraV1.9 a45417ed AlgebraPool.sol:604-610, IAlgebraSwapCallback.sol:18-22) — шаг ALGEBRA, исполнитель тот же.
         "algebra_dir_fee" => ExecKind::Algebra,
         // Решение 483: пара Ramses Legacy — getReserves (uint112, Pair.sol L125), getAmountOut(uint256, address) L452 (уже
         // с −1) и swap(uint256, uint256, address, bytes) L308; вход = баланс − резерв (L339-L340) — шаг SOLIDLY.
-        "solidly_v2" | "solidly_v1" | "solidly_v1_ramses" => ExecKind::Solidly,
+        "solidly_v2" | "solidly_v2_clone" | "solidly_v1" | "solidly_v1_generator" | "solidly_v1_pair_override" | "solidly_v2_proxy" | "solidly_v1_ramses" | "leetswap_v2" => ExecKind::Solidly,
         // Решение 443: пара Camelot V2 — тот же шаг SOLIDLY: getReserves (первые два слова — резервы), getAmountOut(uint256,
         // address) и swap(uint256, uint256, address, bytes) есть у CamelotPair (Pair.sol L46, L372, L228 — verified-исходник
         // фабрики Arbitrum 0x6EcC…A652, math/camelot_v2.rs); вход = баланс − резерв — так и считает swap пары (L276-L277).
@@ -220,23 +260,26 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         // (docs/sources/curve_arbitrum/0x6eB2…7d80.vy L444); монета пары — всегда нативный ETH пула, поэтому шаг —
         // CURVE_ETH (exec/executor/entry.rs stable → curve_eth, только исполнитель v5).
         "curve_stableswap"
+        | "spectra_stableswap_ng"
         | "curve_stableswap_ng"
         | "curve_stableswap_plain"
         | "curve_stableswap_meta"
         | "curve_stableswap_oracle" => ExecKind::Curve,
-        "maverick_v2" => ExecKind::Maverick,
-        "pancake_stableswap" | "lista_stableswap" => ExecKind::StableU256,
+        "maverick_v2" | "maverick_v2_router" => ExecKind::Maverick,
+        "pancake_stableswap" | "lista_stableswap" | "lista_stableswap_proxy" => {
+            ExecKind::StableU256
+        }
         // Решение 442: Curve Twocrypto-NG / Tricrypto-NG — exchange(uint256 i, uint256 j, dx, min_dy) с receiver =
         // msg.sender по умолчанию; вход — transferFrom(msg.sender) (twocrypto-ng 89c8dfb CurveTwocryptoOptimized.vy
         // L364-L404, L286-L335; tricrypto-ng ecaa816 CurveTricryptoOptimizedWETH.vy L410-L442, L313-L379 — use_eth =
         // False: монета ERC-20, у WETH-монеты пул отдаёт WETH): тот же шаг STABLE_U256 (без нового кода исполнителя).
-        "curve_twocrypto_ng" | "curve_tricrypto_ng" => ExecKind::StableU256,
+        "llamma_lending" | "llamma_mint" | "llamma_v2" | "curve_twocrypto_ng" | "curve_tricrypto_ng" => ExecKind::StableU256,
         // Решение 453: crypto v1 — exchange(uint256 i, uint256 j, dx, min_dy) с умолчаниями use_eth = False и (у
         // фабрики v1) receiver = msg.sender — тот же селектор (curve-factory-crypto 7ed1011 CurveCryptoSwap2ETH.vy
         // L859-L866: вход transferFrom(sender) L709-L716, выход transfer(receiver) L733-L738; curve-crypto-contract
         // a0f8401 «2021-09-13. Arbitrum/CryptoSwap.vy» L591-L686: transferFrom(msg.sender) L614, transfer(msg.sender)
         // L669) — шаг STABLE_U256, без нового кода исполнителя.
-        "curve_crypto_v1" | "curve_tricrypto_v1" | "curve_crypto2_v1" => ExecKind::StableU256,
+        "spectra_crypto_v1" | "curve_crypto_v1" | "curve_tricrypto_v1" | "curve_crypto2_v1" => ExecKind::StableU256,
         "saddle_stableswap" => ExecKind::Saddle,
         // Решение 284: swap пары — подпись V2, выход — getAmountOut(address, uint256) самой пары (шаг 12, только v2).
         "nomiswap_stable" => ExecKind::NomiStable,
@@ -244,34 +287,35 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         // пулов; пул с белым списком откатит и квотер — лесенки и котировки у него не будет). Шаг 13, только v2.
         "metric_omm" => ExecKind::Metric,
         // Решение 286: swap любым контрактом (проба на цепи — три фабрики, tests/data/izi_2026-11-15). Шаг 14, только v2.
-        "iziswap" | "biswap_v3" => ExecKind::Izi,
+        "iziswap" | "izi_static_modules" | "biswap_v3" => ExecKind::Izi,
         // Решение 287: swap пула — подпись V2 без белого списка (DMMPool.sol L162-L210: проверок вызывающего нет); шаг 15, только v2.
         "kyber_dmm" => ExecKind::KyberDmm,
         // Решение 288: swap пары без белого списка (SmardexPair.sol L155-L319: только lock и «to» не токен пары); шаг 16, v2.
-        "smardex" => ExecKind::Smardex,
+        "smardex" | "smardex_exact_equality" => ExecKind::Smardex,
         // Решение 289: Vault.swap — вызывающий = sender, без relayer и белого списка (Swaps.sol L56-L104: whenNotPaused,
         // authenticateFor(funds.sender)); проба на цепи — tests/data/balancer_acsi_2026-11-15/exec_sim.json; шаг 17, v2.
-        "balancer_v2" => ExecKind::Balancer,
+        "aqua_swapvm" |
+        "motoswap_v2" | "fluid_dex_lite" | "ambient_ethereum" | "mooniswap_v1" | "mooniswap_v2" | "aktionariat" | "yield_basis" | "balancer_v1" | "bancor_legacy" | "bancor_v3" | "uniswap_v1" | "eulerswap_v1_module" | "eulerswap_v2_module" | "stabull_module" | "maverick_v1_module" | "pendle_market_v5" | "balancer_v2" | "omni_flux_native_cl" | "omni_flux_native_bin" | "bundles_swap_v5" | "launch_o1_wrapped" | "umbrae_dlmm_module" | "umbrae_damm_module" | "registered_v3_module" | "vvs_v3_module" | "shibaswap_v2_module" => ExecKind::Balancer,
         // Решение 290: LBPair.swap(swapForY, to) — вызывающий не ограничен (nonReentrant), вход = баланс − резерв
         // (LBPair.sol L483-L490, BinHelper.sol L290-L306); проба на цепи — tests/data/lb_v21_2026-11-15/exec_state.json;
         // шаг 18, v2.
-        "lb_v21" => ExecKind::Lb,
+        "lb_v21" | "lb_v21_clone" | "e3_lb" => ExecKind::Lb,
         // Решение 441: Vault V3 — unlock / swap / settle / sendTo любым контрактом (Vault.sol 20241204-v3-vault L133-L163,
         // L197-L291: onlyWhenUnlocked, без белого списка); шаг 23, только исполнитель v4 (EVM-проба — после записи с узла).
-        "balancer_v3" => ExecKind::BalancerV3,
+        "balancer_v3" | "puzzle_ranges" => ExecKind::BalancerV3,
         // Решение 445: LBPair v2.0 swap(swapForY, to) — вызывающий не ограничен (nonReentrant), вход = баланс − резерв −
         // накопленные комиссии (lfj-gg/joe-v2@v2.0.0 src/LBPair.sol L335-L347, TokenHelper.sol L61-L71); шаг 24 (LB20).
-        "lb_v20" => ExecKind::Lb20,
+        "lb_v20" | "sectorone_lb_v20" => ExecKind::Lb20,
         // Решение 446: LB V2.2 — тот же swap(swapForY, to) и getTokenX() (lfj-gg/joe-v2@v2.2.0 src/LBPair.sol L134,
         // L493-L579; вызывающий не ограничен), шаг 18 без изменений исполнителя.
-        "lb_v22" => ExecKind::Lb,
+        "lb_v22" | "sectorone_lb_v22" => ExecKind::Lb,
         // Решение 395 (t181): пулы внутри менеджеров — шаги v3. Uniswap V4: PoolManager.unlock / swap / sync / settle /
         // take (Uniswap/v4-core@bea7f6d1 src/PoolManager.sol L104-L114, L187-L227, L279-L302); Infinity CL и Bin:
         // Vault.lock / sync / settle / take + CLPoolManager.swap / BinPoolManager.swap (pancakeswap/infinity-core@3c5ef1be
         // src/Vault.sol L74-L86, L143-L175, src/pool-cl/CLPoolManager.sol L162-L212, src/pool-bin/BinPoolManager.sol
         // L133-L177). Infinity Stable — пул в крючке пула CL, обмен — тот же CL_SWAP с ключом пула (как у Universal
         // Router, решение «122 (Infinity Stable)»). EVM-тест с официальным кодом менеджеров — contracts/evmtest/singleton.mjs.
-        "uniswap_v4" => ExecKind::UniV4,
+        "eulerswap_v1" | "eulerswap_v2" | "launch_basestonk" | "launch_umia" | "launch_baseline" | "launch_doppler" | "launch_index" | "launch_o1" | "uniswap_v4" | "deli_v4_constant" | "deli_v4_cl" => ExecKind::UniV4,
         "pancakeswap_infinity_cl" | "pancake_infinity_stable" => ExecKind::InfCl,
         "pancakeswap_infinity_bin" => ExecKind::InfBin,
         // Решение 440: swapIn пула без белого списка вызывающих (poolT1 main.sol L51-L58, L689-L700: пауза и
@@ -282,9 +326,10 @@ pub fn of(kind: &str) -> Option<ExecKind> {
         "ekubo" => ExecKind::Ekubo,
         // Решение 484: PoolV2.swap — вызывающий не ограничен (nonReentrant, whenNotPaused, срок, пауза актива входа;
         // PoolV2.sol L843-L876), вход — safeTransferFrom(msg.sender) по разрешению пулу; шаг 30, только v5.
-        "wombat" => ExecKind::Wombat,
+        "wombat" | "wombat_volatile" => ExecKind::Wombat,
         // Решение 485: swapFrom скважины без белого списка вызывающих (Well.sol L207-L217: nonReentrant и срок — общие).
-        "basin_well" => ExecKind::Basin,
+        // Адаптер Fraxswap реализует тот же wire ABI swapFrom. Адрес шага выбирает executor/entry.
+        "ammalgam_dlex" | "empire_module" | "integral_size_v5" | "degenswap_module" | "safeswap_trade_module" | "surge_v5" | "dagrow_v5" | "defiplaza_multi" | "defiplaza_stable" | "temple_v5" | "candyswap_module" | "bunnyswap_module" | "memebox_v5" | "basin_well" | "fraxswap_twamm_v5" | "oasisswap_v2_v5" | "ethervista_v5" => ExecKind::Basin,
         // Решение 486: Ocean.doMultipleInteractions — вызывающий = пользователь, без белого списка (Ocean.sol aaa0ccf
         // L271-L297, v3 Sourcify 0x96B4f4E4… L190-L201); computeOutputAmount пула — только от Ocean (onlyOcean), учёт
         // передаёт адрес пользователя (LiquidityPool.sol L135). Шаг 31, только исполнитель v5.
@@ -391,9 +436,47 @@ mod tests {
     #[test]
     fn every_kind_is_decided() {
         let none = [
+            "bundles_swap",
+            "antfarm", // Signed router and separate ATF budget.
+            "surge_native",
+            "angstrom_l1",
+            "empire_nominal",
+            "stabull",
+            "maverick_v1",
+            "lambda_propamm",
+            "integral_size",
+            "pendle_market", // котировки до задания защищённого модуля
+            "dagrow", // SSP с кошелька
+            "temple", // официальный view, без шага V5
+            "rubicon_classic", // адресованные заявки через кошелёк
+            "carbon_v1", // официальный Controller, без шага в ArbExecutor
+            "mint_club_v2", // native Bond mint/burn
+            "ekubo_v2_router", // официальный multicall, ABI V2
+            "registered_v3", "vvs_v3", "shibaswap_v2", "umbrae_damm", "umbrae_dlmm",
+            "balancer_v2_wallet",
+            "bunnyswap",
+            "memebox",
+            "ring_few_v2",
+            "fraxswap_twamm",
+            "fraxswap_twamm_router",
+            "v2_fork_router_create2",
+            "v2_deltaswap_router",
+            "oasisswap_v2_router",
+            "ethervista_native",
+            "base_native_v3",
+            "base_native_v3_module",
+            "solidly_v3_module",
+            "solidly_v3", // отдельный модуль исполнения, без шага в ArbExecutor V5
             "kyber_elastic",
             "kyber_elastic_v1",
             "woofi_v2",
+            "lunarbase",
+            "baibai",
+            "baibai_module",
+            "lunarbase_module",
+            "elfomofi",
+            "elfomofi_module",
+            "kyber_elastic_module", "virtuals_bonding", "virtuals_unicorn", "virtuals_bonding_module", "virtuals_unicorn_module",
             "unsupported",
         ];
         for k in DEX_KINDS {

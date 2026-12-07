@@ -34,12 +34,13 @@ pub fn params(
     price: Decimal,
     src: Option<&Frozen>,
 ) -> Result<Params, String> {
-    let step = cx
-        .pair_a
-        .as_ref()
-        .or(cx.pair_b.as_ref())
-        .map(|p| p.step_size)
-        .ok_or("шаг количества неизвестен: ни одна сторона сделки не биржа")?;
+    let (step, sell_grid) = match (&cx.pair_a, &cx.pair_b) {
+        (Some(a), _) => (a.step_size, None),
+        (None, Some(b)) => {
+            super::size_unit_grid::SellGrid::for_dex_buy(cx.units_b_per_a, b.step_size)?
+        }
+        _ => return Err("шаг количества неизвестен: ни одна сторона сделки не биржа".into()),
+    };
     let d = &cx.dir;
     // Решение 211: стаканы — по тикеру площадки (Presence::ticker стороны направления).
     let (ta, tb) = (&cx.a.ticker, &cx.b.ticker);
@@ -72,6 +73,22 @@ pub fn params(
         }
     };
     let mut p = search_params(s, step, budget, price, buy_breaks, sell_breaks)?;
+    if src.is_none() && let Some(qty)=super::signal_probe::measured_share(core,d,cx.units_b_per_a)? {
+        p.guess=qty;
+        p.buy_breaks.push(qty);
+    }
+    p.ext.sell_grid = sell_grid;
+    if src.is_none()
+        && cx.pair_a.is_none()
+        && cx.pair_b.is_some()
+        && cx.units_b_per_a.is_identity()
+        && cx.a.info.is_none()
+        && let Some(token) = d.asset.contract
+        && let Some(check) = rd(&core.inner.market).coin_check(&d.buy_on, token)
+        && let crate::core::types::CheckState::Known(taxes) = &check.taxes
+    {
+        p.ext.plateau = super::size_plateau::Arrival::new(Decimal::ZERO, taxes.transfer_pct);
+    }
     // Решения 336, 363 (в логику): повторное использование в подборе — у направления с DEX (сторона без правил пары
     // биржи, dirctx_venue.rs pair_rules: None — не биржа). Биржа ↔ биржа — короба ради reuse нет (DEX нет, ревью t157
     // Б1); цикл DEX ↔ DEX строит свои Params без reuse (cycle_plan.rs).

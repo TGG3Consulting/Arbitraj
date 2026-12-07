@@ -8,8 +8,9 @@
 //!
 //! Официальная документация: «Query Symbol Commission» GET /api/v3/tradeFee?symbol=
 //! https://www.mexc.com/api-docs/spot-v3/spot-account-trade/query-symbol-commission (подписанный, SPOT_ACCOUNT_READ,
-//! «Weight: 20 (IP)» из корзины IP 300 за 10 с — решение 118, А-🟠1: 1 запрос/с — уже 200 из 300, а в той же корзине
-//! опрос ордера, истории переводов, getall, exchangeInfo; поэтому venue.fee_requests_per_sec держать низким, а
+//! «Weight: 20 (IP)»; лимит — на эндпоинт: «Each endpoint with IP limits has an independent 300 every 10 second
+//! limit.» (https://www.mexc.com/api-docs/spot-v3/general-info) — решение 118, А-🟠1: 1 запрос/с — уже 200 из 300
+//! лимита tradeFee; поэтому venue.fee_requests_per_sec держать низким, а
 //! venue.fee_cache_s — большим). Ответ: data.makerCommission,
 //! data.takerCommission (числа: «0E-18», «0.000500000000000000» — читаются через текст JSON, без f64).
 
@@ -80,6 +81,9 @@ impl Fees {
             let gap = Duration::from_secs_f64(1.0 / rate.max(1) as f64);
             // Решение 149: круг со сбоями (например, секреты ещё не разблокированы при старте) — повтор через
             // venue.fee_retry_s, а не через полный venue.fee_cache_s (пары без ставки иначе стоят без котировки весь срок).
+            // Решения 149, 449 (общее правило): номер изменения секретов на начало круга — круг со сбоями
+            // повторяется сразу после разблокировки / смены секретов, а не через venue.fee_retry_s.
+            let secrets_gen = crate::secrets::vault::generation();
             let mut failed = false;
             for s in &symbols {
                 match fetch(&ctx, s).await {
@@ -101,7 +105,11 @@ impl Fees {
                 tokio::time::sleep(gap).await;
             }
             let retry = failed.then(|| ctx.int("venue.fee_retry_s").ok()).flatten();
-            tokio::time::sleep(Duration::from_secs(retry.unwrap_or(period))).await;
+            crate::secrets::wait::sleep_or_change(
+                Duration::from_secs(retry.unwrap_or(period)),
+                failed.then_some(secrets_gen),
+            )
+            .await;
         }
     }
 }

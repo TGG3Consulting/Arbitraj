@@ -65,6 +65,29 @@ pub fn result(
     (coin_dec, usdt_dec): (u8, u8),
     native_routers: &[Address],
 ) -> GatewayResult<TradeResult> {
+    with_native_fact(
+        ctx,
+        req,
+        d,
+        wallet,
+        (tin, tout),
+        (coin_dec, usdt_dec),
+        native_routers,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::venues::bsc_dex) fn with_native_fact(
+    ctx: &Ctx,
+    req: TradeRequest,
+    d: txs::Done,
+    wallet: Address,
+    (tin, tout): (Address, Address),
+    (coin_dec, usdt_dec): (u8, u8),
+    native_routers: &[Address],
+    proofs: Option<&super::swap_ctx::SwapCtx>,
+) -> GatewayResult<TradeResult> {
     let r = match (d.chain.outcome, &d.receipt) {
         (TxOutcome::Included, Some(r)) => r.clone(),
         (TxOutcome::Reverted, _) => {
@@ -104,15 +127,21 @@ pub fn result(
                 .with_tx(d.chain));
         }
     };
-    let spent = fill::moved(&r, tin, Some(wallet), None);
-    let got = fill::moved(&r, tout, None, Some(wallet));
+    let (spent,got)=if let Some(saved)=proofs.and_then(super::market_receipt::first) {
+        saved.amounts(&r,wallet,tin,tout).map_err(|why|ctx.err(ErrorCode::OutcomeUnknown,why).with_tx(d.chain.clone()))?
+    } else {
+        (
+            fill::moved(&r, tin, Some(wallet), None),
+            fill::moved(&r, tout, None, Some(wallet)),
+        )
+    };
     let (coins_u, usdt_u) = if req.side == Side::Buy {
         (got, spent)
     } else {
         (spent, got)
     };
     // Нативная BNB: на кошелёк приходит (или уходит с value) нативный BNB — событий Transfer кошелька нет.
-    let coins_u = if native_routers.is_empty() {
+    let coins_u = if native_routers.is_empty() || proofs.is_some_and(|p|p.vista.is_some() || p.ekubo.is_some() || p.carbon.is_some()) {
         coins_u
     } else {
         let wbnb = if req.side == Side::Buy { tout } else { tin };
@@ -129,12 +158,20 @@ pub fn result(
             .err(
                 ErrorCode::OutcomeUnknown,
                 format!(
-                    "Обмен в блоке, tx {}, но суммы не переводятся в числа: монет {coins_u} (decimals {coin_dec}), USDT {usdt_u} (decimals {usdt_dec}), газ {:?}",
-                    d.chain.hash, d.chain.gas_bnb
+                    "Обмен в блоке, tx {}, но суммы не переводятся в числа: монет {coins_u} (decimals {coin_dec}), расчётной монеты {:#x} {usdt_u} (decimals {usdt_dec}), газ {:?}",
+                    d.chain.hash, if req.side == Side::Buy { tin } else { tout }, d.chain.gas_bnb
                 ),
             )
             .with_tx(d.chain));
     };
+    if crate::gateway::settlement_intent::capturing() {
+        let quote_token = if req.side == Side::Buy { tin } else { tout };
+        let cash=if proofs.is_some_and(|p|p.carbon.is_some()){
+            // Подтверждённая сумма Carbon берётся из подписанного поручения и фактического расчёта, включая нативный ETH.
+            Some(usdt)
+        }else{super::settlement_swap::amount(&r,wallet,quote_token,req.side,usdt_dec)};
+        crate::gateway::settlement_intent::note_gross(cash);
+    }
     let status = if coins.is_zero() {
         TradeStatus::NotFilled
     } else if coins < req.qty {
@@ -145,6 +182,11 @@ pub fn result(
     // Решение 416: тикер газа — прочитанный перед отправкой (gas_ticker.rs sent; после отправки настройки не читаются,
     // решение 398).
     let gas_t = super::super::gas_ticker::sent(ctx)?;
+    let mut fees=Fee::single(fee,&gas_t);
+    if let Some(p)=proofs.and_then(|c|c.native_flat.as_deref()){
+        let cost=num::to_decimal(p.market.wei,18).ok_or_else(||ctx.err(ErrorCode::OutcomeUnknown,"MarSwap: подписанная плата не представима в ETH").with_tx(d.chain.clone()))?;
+        Fee::add_protocol(&mut fees,&gas_t,cost);
+    }
     Ok(TradeResult {
         status,
         filled_qty: coins,
@@ -153,11 +195,13 @@ pub fn result(
         } else {
             usdt / coins
         },
-        fees: Fee::single(fee, &gas_t),
+        fees,
         venue_ref: d.chain.hash.to_string(),
         chain: Some(d.chain),
         finished_at: Utc::now(),
-        executor: None,
+        executor: proofs.and_then(|p|p.prop.as_ref()).and_then(|p|p.outcome(&r.logs).map(|(source,_,_)| {
+            if source==p.terms.fallback {format!("LambdaClass / Uniswap V3 ({source:#x})")} else {format!("LambdaClass / {source:#x}")}
+        })),
         request: req,
     })
 }

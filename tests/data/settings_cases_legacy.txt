@@ -35,9 +35,7 @@ channel.url
 coin.blocked
 coin.blocked_note
 dex.approve_unlimited
-dex.bin_depth_usd
 dex.bundle_max_routers
-dex.deadline_s
 dex.depth_band_pct
 dex.depth_hysteresis_pct
 dex.depth_log_min_s
@@ -48,7 +46,6 @@ dex.intermediate_enabled
 dex.intermediate_tokens
 dex.kind
 dex.load_batch
-dex.logs_block_batch
 dex.multicall3
 dex.native_ticker
 dex.native_wrapped
@@ -59,7 +56,6 @@ dex.pool_load_retries
 dex.pool_manager
 dex.pool_url_template
 dex.pools_per_sub
-dex.position_manager
 dex.quoter
 dex.quoter_check_s
 dex.route_max_hops
@@ -68,17 +64,12 @@ dex.route_max_pools_per_edge
 dex.router
 dex.router_mode
 dex.scan_progress_s
-dex.state_view
 dex.swap_mode
 dex.tick_lens
 dex.tick_reader
 dex.tick_words
 dex.universal_router
 dex.universal_router_version
-dex.v2_fee_denominator
-dex.v2_fee_method
-dex.v2_fee_pct
-dex.v2_fee_source
 dex.vault
 dex.verify_batch
 dex.verify_retry_s
@@ -123,7 +114,6 @@ raw.rotate_s
 raw.zstd_level
 risk.max_daily_loss_usd
 risk.max_errors_in_row
-risk.min_bnb_balance
 security.kdf_iterations
 security.kdf_memory_kib
 security.kdf_parallelism
@@ -133,13 +123,10 @@ send.cancel_gas_bump_pct
 send.cancel_max_attempts
 send.cancel_max_gas_gwei
 send.deposit_confirmations
-send.gas_limit_margin_pct
 send.gas_price_markup_pct
 send.max_wait_blocks
 send.queue_max_wait_s
 send.replaced_confirm_blocks
-signal.min_hold_ms
-signal.min_hold_updates
 signal.route_cooldown_s
 smart.max_splits
 smart.mixed_quoter
@@ -191,5 +178,4 @@ venue.ws_subs_per_sec
 venue.ws_symbols_per_conn
 venue.ws_url
 verify.max_price_drift_pct
-verify.max_staleness_blocks
 verify.timeout_ms

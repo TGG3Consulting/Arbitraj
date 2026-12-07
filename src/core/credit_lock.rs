@@ -54,7 +54,7 @@ pub fn unsure(core: &Core, v: &VenueId, a: &Asset, except: &str) -> bool {
             && d.sale_unsure
             && &d.at == v
             && !matches!(d.step, Step::Closed | Step::TakenOver)
-            && coin_account::key(v, &d.direction.asset) == key
+            && coin_account::key(v, d.asset_at(v)) == key
     })
 }
 
@@ -108,10 +108,10 @@ pub async fn selling<F>(core: &Core, deal: &Deal, f: F) -> Result<TradeResult, O
 where
     F: Future<Output = Result<TradeResult, OpError>>,
 {
-    let g = sale(&deal.at, &deal.direction.asset).await;
+    let g = sale(&deal.at, deal.held_asset()).await;
     // Решение 464 (t238, ревью): ордер продажи в полёте — до его итога (sale_marks.rs; котировки-решения без ордера
     // отметки не ставят).
-    let mark = super::sale_marks::order(core, &deal.at, &deal.direction.asset);
+    let mark = super::sale_marks::order(core, &deal.at, deal.held_asset());
     let r = f.await;
     if let Some(d) = lk(&core.inner.deals).get_mut(&deal.id) {
         match &r {

@@ -176,7 +176,7 @@ pub async fn unread(core: &Core, deal: &mut Deal, why: &str, mode: Unread) -> bo
 /// Что делает: (интервал мс, предел с) ожидания тихого момента остатка (credit_rest_park.rs) — venue.status_poll_ms и
 /// transfer.max_time_s по площадке и монете. Принимает: ядро, сделку. Возвращает: None — не задано. Ошибок нет.
 pub fn pace(core: &Core, deal: &Deal) -> Option<(u64, u64)> {
-    let a = &deal.direction.asset;
+    let a = deal.held_asset();
     let coin = super::coin_key::scope_id(a);
     let at = crate::settings::read::At {
         venue: Some(&deal.at.0),

@@ -44,7 +44,7 @@ pub const WITHDRAW: &str = "вывод";
 pub fn need(core: &Core, deal: &Deal) -> bool {
     deal.qty > Decimal::ZERO
         && super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex)
-        && !super::native::is_native(core, &deal.direction.asset)
+        && !super::native::is_native(core, deal.held_asset())
 }
 
 /// Что делает: факт перед продажей или выводом монеты сделки с биржи (шапка). Принимает: ядро, сделку, причину
@@ -118,7 +118,7 @@ pub fn wanted(core: &Core, deal: &Deal, e: &OpError) -> bool {
     e.code == Some(ErrorCode::InsufficientBalance)
         && !e.sent
         && super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex)
-        && !super::native::is_native(core, &deal.direction.asset)
+        && !super::native::is_native(core, deal.held_asset())
         && super::credit_fact::here(deal)
             .and_then(|c| c.reread)
             .is_none()
@@ -167,8 +167,8 @@ pub async fn retry(core: &Core, mut deal: Deal, e: &OpError, why: &str, rule: Ru
                     super::sell_here_ok::HereOk::NotNow(d, v) => (*d, v.map(|x| x.0)),
                     _ => return,
                 };
-            let (loss, w) = super::stuck::over_max(&d, v, m);
-            Box::pin(super::manual::raise_alert(core, d, loss, w, None)).await
+            let (_, w) = super::stuck::over_max(&d, v, m);
+            Box::pin(super::manual::raise_quoted(core, d, v, w, None)).await
         }
         Rule::NoThreshold => {
             Box::pin(super::sell::market_guarded(core, deal, why, Guard::Off)).await

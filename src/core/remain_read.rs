@@ -44,9 +44,9 @@ pub async fn with_fact<R>(
     let mut attempt = 0;
     loop {
         attempt += 1;
-        let g = super::credit_lock::fact(&deal.at, &deal.direction.asset).await;
+        let g = super::credit_lock::fact(&deal.at, deal.held_asset()).await;
         let (c, d) = (core.clone(), deal.clone());
-        let r = match tokio::spawn(async move { fact_try(&c, &d, &d.at).await }).await {
+        let r = match tokio::spawn(crate::gateway::urgency::inherit(async move { fact_try(&c, &d, &d.at).await })).await {
             Ok(r) => r,
             Err(e) => Err((format!("{}: чтение баланса прервано: {e}", deal.at.0), None)),
         };
@@ -71,7 +71,7 @@ pub async fn with_fact<R>(
             tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
             continue;
         }
-        let g = super::credit_lock::fact(&deal.at, &deal.direction.asset).await;
+        let g = super::credit_lock::fact(&deal.at, deal.held_asset()).await;
         let o = super::remain_others::on_account(core, deal, &deal.at);
         let out = f(Err(text.clone()), o);
         drop(g);
@@ -90,11 +90,11 @@ pub async fn read_with(core: &Core, deal: &Deal, warn: bool) -> (Result<Decimal,
     let mut attempt = 0;
     loop {
         attempt += 1;
-        let g = super::credit_lock::fact(&deal.at, &deal.direction.asset).await;
+        let g = super::credit_lock::fact(&deal.at, deal.held_asset()).await;
         // Чтение — своей задачей tokio (CI 3f1905ce, переполнение стека): HTTP-будущие адаптера (у части бирж — несколько
         // счетов параллельно) опрашиваются на стеке своей задачи, а не в глубине пути продажи (решение 389).
         let (c, d) = (core.clone(), deal.clone());
-        let r = match tokio::spawn(async move { fact_try(&c, &d, &d.at).await }).await {
+        let r = match tokio::spawn(crate::gateway::urgency::inherit(async move { fact_try(&c, &d, &d.at).await })).await {
             Ok(r) => r,
             Err(e) => Err((format!("{}: чтение баланса прервано: {e}", deal.at.0), None)),
         };
@@ -163,13 +163,25 @@ async fn fact_try(
     deal: &Deal,
     v: &VenueId,
 ) -> Result<Decimal, (String, Option<Box<GatewayError>>)> {
-    let a = &deal.direction.asset;
+    fact_parts(core, deal, v)
+        .await
+        .map(|(free, locked)| free + locked)
+}
+
+/// Снимок того же торгового счёта с отдельной блокировкой. На DEX весь остаток свободен.
+pub(super) async fn fact_parts(
+    core: &Core,
+    deal: &Deal,
+    v: &VenueId,
+) -> Result<(Decimal, Decimal), (String, Option<Box<GatewayError>>)> {
+    let a = deal.asset_at(v);
     let gw = super::dex_account::venue_of(core, deal, v)
         .await
         .map_err(|e| (e, None))?;
     if gw.kind() != VenueKind::Cex {
         return super::manual_halted::free_of(core, gw.as_ref(), v, a)
             .await
+            .map(|free| (free, Decimal::ZERO))
             .map_err(|e| (e, None));
     }
     let on = super::venue_ticker::ticker_on(core, a, v);
@@ -177,7 +189,7 @@ async fn fact_try(
         let t = format!("{}: балансы счетов: {}", v.0, e.message);
         (t, Some(Box::new(e)))
     })?;
-    let mut sum = Decimal::ZERO;
+    let (mut free, mut locked) = (Decimal::ZERO, Decimal::ZERO);
     // Решение Тиграна 21.11.2026: только торговый счёт (спот). Фонд (Funding) и прочие счета не читаем и не считаем —
     // ошибка чтения Фонда не должна рушить факт сделки и ставить паузу бирже (везде используется спот).
     for acc in accs
@@ -188,12 +200,10 @@ async fn fact_try(
             let t = format!("{}: счёт «{}» не прочитан: {e}", v.0, acc.account);
             return Err((t, None));
         }
-        sum += acc
-            .balances
-            .iter()
-            .filter(|b| b.asset == on)
-            .map(|b| b.free + b.locked)
-            .sum::<Decimal>();
+        for balance in acc.balances.iter().filter(|b| b.asset == on) {
+            free += balance.free;
+            locked += balance.locked;
+        }
     }
-    Ok(sum)
+    Ok((free, locked))
 }

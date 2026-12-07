@@ -1,7 +1,7 @@
 //! Файл: core/partial.rs
 //! Что делает: частичная покупка (решение 48) — обычным полным расчётом со всеми затратами сравниваются
 //! два итога сделки: «довезти и продать, как задумано» (costs.rs на фактический объём, с фактической
-//! ценой покупки вместо котировки) и «продать обратно на площадке покупки» (trade_ops::sell_value).
+//! ценой покупки вместо котировки) и «продать обратно на площадке покупки» (trade_ops::sell_quote).
 //! Выбирается больший итог (оба в минусе — меньший убыток). Режим застрявшей монеты здесь не включается.
 //! Решение 240: контекст — DirCtx::build_held (сделка уже идёт): как до решения 240, без доли закрытия разницы, границы
 //! σ и проверки profit.sigma_min_changes.
@@ -14,36 +14,26 @@
 //! От чего зависит: dirctx.rs, costs.rs, trade_ops.rs, deal.rs, sale_marks.rs.
 //! Настройки: через costs.rs и dirctx.rs.
 //!
-//! Осторожность расчёта: затраты покупки в монете из котировки уже вычтены из факта (deal.qty),
-//! а расчёт «довезти» вычитает их ещё раз — итог «довезти» слегка занижен, но не завышен.
+//! Довоз начинается с остатка deal.qty после комиссий исполнения. У обоих путей уже понесённые расходы
+//! и выручка берутся из одного денежного учёта (deal.result_if).
 
 use rust_decimal::Decimal;
 
-use super::costs::Calc;
+use crate::core::types::Side;
+use crate::gateway::contract::{LocalSellOrder, LocalSellRules};
+
 use super::deal::Deal;
 use super::engine::Core;
 
 /// Что делать с купленным частично.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Choice {
-    /// Довезти до B и продать — ожидаемый итог сделки, USDT.
+    /// Довезти до B и продать — ожидаемый итог сделки в котируемой монете сделки (USDT в BSC).
     Deliver(Decimal),
-    /// Продать на A — ожидаемый итог сделки, USDT.
+    /// Продать на A — ожидаемый итог сделки в котируемой монете сделки (USDT в BSC).
     SellBack(Decimal),
     /// Ни один путь не считается — причины обоих.
     Neither(String),
-}
-
-/// Итог «довезти»: выручка расчёта минус затраты расчёта без затрат покупки (их заменяет факт),
-/// минус фактически вложенное и потраченное. Принимает: расчёт, сделку.
-fn deliver_result(c: &Calc, deal: &Deal) -> Decimal {
-    let buy_costs: Decimal = c
-        .costs
-        .iter()
-        .filter(|l| l.stage == "A" && !l.in_price && !l.in_qty)
-        .filter_map(|l| l.usdt)
-        .sum();
-    c.proceeds - (c.costs_usdt - buy_costs) - deal.invested - deal.spent
 }
 
 /// Итог «довезти» (расчёт на фактический объём). Решение 464 (t238, ревью): отказ ИЗ-ЗА НАШЕЙ продажи этой монеты на
@@ -52,15 +42,17 @@ fn deliver_result(c: &Calc, deal: &Deal) -> Decimal {
 /// сделки неизвестен — ждём разбора той сделки (строка «ждём разбора сделки Z» — в хронологию). Другой отказ — прежний
 /// выбор. Принимает: ядро, сделку. Ошибки: текст причины.
 async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Decimal, String> {
+    let buy_avg = deal.buy.as_ref().ok_or("нет факта покупки")?.avg_price;
+    let src = super::costs::Live { core, src: None };
     let (v, a) = (deal.direction.sell_on.clone(), deal.direction.asset.clone());
     let mut noted: Option<String> = None;
     loop {
         // Будильник — до расчёта: конец ордера или снятие блокировки во время расчёта не теряются.
         let wake = core.inner.sales.done.notified();
         let r = match super::dirctx::DirCtx::build_held(core, &deal.direction) {
-            Ok(cx) => super::costs::evaluate(core, &cx, deal.qty)
+            Ok(cx) => super::costs::held_value(&cx, deal.qty, buy_avg, &src)
                 .await
-                .map(|c| deliver_result(&c, deal))
+                .map(|value| deal.result_if(value))
                 .map_err(|e| e.to_string()),
             Err(e) => Err(e),
         };
@@ -113,22 +105,71 @@ pub async fn choose(core: &Core, deal: &mut Deal) -> Choice {
     let deal = &*deal;
     // Решение 220: котировка продажи на A — кошельком сделки (им пойдёт продажа).
     let back = match super::dex_account::of(core, deal) {
-        Ok(acc) => super::trade_ops::sell_value(
+        Ok(acc) => super::trade_ops::sell_quote_of(
             core,
             acc.as_ref(),
             &deal.direction.buy_on,
             &deal.direction.asset,
             deal.qty,
+            None,
         )
         .await
-        .map(|(v, _)| deal.result_if(v)),
+        .map(|(adapter, (v, _, book))| {
+            let rules =
+                move || adapter.local_sell_rules(&|| local_sell_order(core, deal, book.as_ref()));
+            (deal.result_if(v), rules)
+        })
+        .map_err(|e| e.message),
         Err(e) => Err(e),
     };
-    match (deliver, back) {
-        (Ok(d), Ok(b)) if d >= b => Choice::Deliver(d),
-        (Ok(_), Ok(b)) => Choice::SellBack(b),
-        (Ok(d), Err(_)) => Choice::Deliver(d),
-        (Err(_), Ok(b)) => Choice::SellBack(b),
-        (Err(d), Err(b)) => Choice::Neither(format!("довезти: {d}; продать на A: {b}")),
+    choose_quoted(deliver, back)
+}
+
+/// Выбор по чистым итогам двух котировок. Правила проверяются только если исходный выбор — продажа на A.
+pub fn choose_quoted(
+    deliver: Result<Decimal, String>,
+    back: Result<(Decimal, impl FnOnce() -> LocalSellRules), String>,
+) -> Choice {
+    let reason = match back {
+        Ok((b, rules)) => {
+            if let Ok(d) = &deliver
+                && *d >= b
+            {
+                return Choice::Deliver(*d);
+            }
+            match rules() {
+                LocalSellRules::Rejected(reason) => reason,
+                LocalSellRules::Passed | LocalSellRules::Unknown => return Choice::SellBack(b),
+            }
+        }
+        Err(reason) => reason,
+    };
+    match deliver {
+        Ok(d) => Choice::Deliver(d),
+        Err(d) => Choice::Neither(format!("довезти: {d}; продать на A: {reason}")),
     }
+}
+
+/// Проверка выбранной продажи по тому же снимку. Котировка уже потребовала глубину на весь deal.qty.
+/// Худший уровень берётся до округления количества, как в trade_seen. Дополнительных котировок нет.
+fn local_sell_order(
+    core: &Core,
+    deal: &Deal,
+    book: Option<&super::exec_book::Book>,
+) -> Option<LocalSellOrder> {
+    let venue = &deal.direction.buy_on;
+    let book = book?;
+    let snapshot = book.snap.book()?;
+    let on = super::venue_ticker::on_venue(core, &deal.direction.asset, venue);
+    if snapshot.asset.ticker != on.ticker {
+        return None;
+    }
+    let best_bid = snapshot.bids.first()?.price;
+    let worst = super::worst::worst_of(venue, book, Side::Sell, deal.qty).ok()?;
+    Some(LocalSellOrder {
+        asset: on,
+        qty: deal.qty,
+        worst: worst.price,
+        best_bid,
+    })
 }

@@ -15,7 +15,8 @@
 //! Класс срочности (urgency), счётчик запросов расчёта (calc_meter) и признак финальной
 //! котировки (quote_stage) — признаки задачи tokio — переносятся в поток счёта; решение 348 — и назначение котировки
 //! (gateway/quote_purpose.rs scope_opt).
-//! Предел одновременных счётов — dex.quote_cpu_max (необязательная; 0 или не задана — без предела): сверх него счёт
+//! Предел одновременных счётов — dex.quote_cpu_max площадки (необязательная; 0 или не задана — без предела; свой
+//! семафор у каждой площадки — ctx.place.id): сверх него счёт
 //! ждёт места (ожидание — внутри срока расчёта и видно в замере этапов как время котировки без запросов к узлу).
 //! Решение 338 (задача t157): задана cpu.threads_max — вместо места dex.quote_cpu_max берётся место общего предела
 //! потоков счёта (gateway/cpu_budget.rs) ярусом задачи: финальная котировка, котировка исполнения или задача сделки —
@@ -31,10 +32,11 @@
 //! Настройки: dex.quote_cpu_max [bsc_dex] (только без cpu.threads_max); cpu.threads_max, cpu.reserve_deal, cpu.reserve_calc
 //! (вся система).
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -49,20 +51,26 @@ use crate::gateway::{
 use super::super::ctx::Ctx;
 use super::{abandon, cpu_local};
 
-/// Предел одновременных счётов: (значение настройки, семафор). Один на процесс (адаптер DEX один).
-static LIMIT: Mutex<Option<(u64, Arc<Semaphore>)>> = Mutex::new(None);
+/// Пределы одновременных счётов по площадке (ctx.place.id): (значение настройки, семафор). dex.quote_cpu_max задаётся
+/// на площадке (BSC, Base, Ethereum — каждая со своим значением), поэтому у каждой площадки свой семафор — как итоги
+/// прохода в quote/cycle_tally.rs. Замок держится только на выдачу семафора, не на счёт.
+static LIMIT: LazyLock<Mutex<Limits>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Место под счёт по dex.quote_cpu_max. None — предела нет (не задана или 0). Смена значения на лету — новый
-/// семафор: идущие счёты доживают на старом (кратко возможно старый предел + новый). Ошибок нет.
+/// Семафоры площадок: id площадки → (значение dex.quote_cpu_max, семафор).
+type Limits = HashMap<&'static str, (u64, Arc<Semaphore>)>;
+
+/// Место под счёт по dex.quote_cpu_max площадки окружения. None — предела нет (не задана или 0). Смена значения на
+/// лету — новый семафор этой площадки: идущие счёты доживают на старом (кратко возможно старый предел + новый).
+/// Ошибок нет.
 async fn permit(ctx: &Ctx) -> Option<OwnedSemaphorePermit> {
     let n = ctx.int("dex.quote_cpu_max").ok().filter(|n| *n > 0)?;
     let sem = {
         let mut g = LIMIT.lock().unwrap_or_else(|p| p.into_inner());
-        match g.as_ref() {
+        match g.get(ctx.place.id) {
             Some((k, s)) if *k == n => s.clone(),
             _ => {
                 let s = Arc::new(Semaphore::new(usize::try_from(n).unwrap_or(usize::MAX)));
-                *g = Some((n, s.clone()));
+                g.insert(ctx.place.id, (n, s.clone()));
                 s
             }
         }
@@ -94,8 +102,20 @@ where
     // Решение 348 (слияние t157 + t160): назначение «кто вызвал котировку» — в поток счёта, как класс срочности.
     let purpose = quote_purpose::current();
     // Решение 338: задан общий предел — место по ярусу (без dex.quote_cpu_max, ревью Н1); не задан — как до 336.
-    let (held, budget, tier) = match cpu_budget::limits(&ctx.settings) {
-        Some(lim) => {
+    let (held, budget, tier) = match (
+        cpu_budget::is_optional_quote(),
+        cpu_budget::limits(&ctx.settings),
+    ) {
+        (true, limits) => {
+            let p = cpu_budget::try_optional(limits).ok_or_else(|| {
+                ctx.err(
+                    ErrorCode::Internal,
+                    "нет свободного фонового места для необязательной котировки".to_owned(),
+                )
+            })?;
+            (None, Some(p), Some(Tier::Background))
+        }
+        (false, Some(lim)) => {
             let tier = cpu_budget::tier_of(class, fin || patience::is_exec());
             // Ожидание места — из кучи: будущее run не растёт (сторож стека tests/bsc_dex_quote_cpu_stack.rs).
             (
@@ -104,7 +124,7 @@ where
                 Some(tier),
             )
         }
-        None => (permit(ctx).await, None, None),
+        (false, None) => (permit(ctx).await, None, None),
     };
     let share = calc_share::current();
     let rt = tokio::runtime::Handle::current();

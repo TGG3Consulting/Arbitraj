@@ -1,16 +1,17 @@
 //! Файл: core/usdt_transfer_plan.rs
 //! Что делает: решение 176 — проверка и сводка ручного перевода USDT «с X на Y» до отправки: концы перевода (биржа или
-//! кошелёк DEX по маппингу, решение 132), сеть BSC, комиссия и минимум вывода из справочника сетей биржи (данные биржи
+//! кошелёк DEX по маппингу, решение 132), сеть перевода (transfers::network: сеть монеты), комиссия и минимум вывода из справочника сетей биржи (данные биржи
 //! из её API), минимум депозита получателя, свободно на отправителе (один запрос баланса — как перед покупкой, limits.rs
 //! free_now) и «можно вывести» (решение 166: удержания биржи, precheck_withdraw::held). Та же проверка — у сводки в
 //! Telegram и в интерфейсе и у самой команды перед отправкой (usdt_transfer.rs): одна логика.
 //! Кошелёк ↔ кошелёк не переводится: у ядра нет такого пути (перевод ядра — биржа ↔ биржа и биржа ↔ кошелёк).
 //! Типы и чистая проверка суммы — usdt_transfer_check.rs.
 //! Кто вызывает: core/usdt_transfer.rs (команда), api/usdt_transfer.rs (сводка интерфейса), notify/ctl/transfer*.rs.
-//! От чего зависит: usdt_return.rs (USDT как актив), transfers.rs (сеть BSC), costs_withdraw.rs (точность вывода),
+//! От чего зависит: usdt_return.rs (USDT как актив), transfers.rs (сеть перевода), costs_withdraw.rs (точность вывода),
 //! limits.rs (free_now), usdt_hold.rs (резерв возвратов, решение 405), precheck_withdraw.rs (held), engine.rs (справочник сетей, виды площадок), settings (accounts).
 //! Ревью t163 Н5: минимум депозита получателя неизвестен — перевода нет (как у расчёта сделки, решение 35).
-//! Настройки: venue.quote_asset, venue.bsc_network (читаются, своих нет).
+//! Настройки: venue.quote_asset, venue.bsc_network и имена сетей других площадок DEX (gateway/own_nets.rs; читаются,
+//! своих нет).
 
 use rust_decimal::Decimal;
 
@@ -83,7 +84,7 @@ pub async fn quote(
     amount: Option<Decimal>,
 ) -> Result<Quote, String> {
     let acc = account(from, to)?;
-    let asset = super::usdt_return::usdt(core, &from.venue)?;
+    let asset = super::usdt_return::route_asset(core, &from.venue, &to.venue)?;
     let t = asset.ticker.clone();
     let network = super::transfers::network(core, &asset, &from.venue)?;
     let cex_from = from.wallet.is_none();
@@ -152,8 +153,12 @@ pub async fn quote(
         (Some(n), r) => Some(format!("{n}{r}")),
         (None, r) => Some(r.trim_start_matches(" — ").to_string()),
     };
-    let amount =
-        super::costs_withdraw::floor_precision(amount.unwrap_or(withdrawable), fi.as_ref());
+    let budget = amount.unwrap_or(withdrawable);
+    let sizes =
+        super::withdraw_amount::for_network(budget, fi.as_ref()).map_err(|e| e.to_string())?;
+    let amount = sizes
+        .map(|s| s.debit)
+        .unwrap_or_else(|| super::costs_withdraw::floor_precision(budget, fi.as_ref()));
     // Решение 199: процентная часть комиссии — от суммы этого перевода (фиксированная проверена выше).
     let fee = fee.and(fi.as_ref().and_then(|i| i.fee_for(amount)));
     let lim = Limits {

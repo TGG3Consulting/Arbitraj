@@ -4,6 +4,7 @@
 //! по флагам считается группа крючка. Читаются все Initialize менеджера одним проходом (фильтр только topic0):
 //! встречный токен (USDT или промежуточная монета) выбирается уже из прочитанного (discover.rs) — так история
 //! не читается заново на каждый встречный токен.
+//! Нативная currency0 обычного Uniswap V4 — обёртка dex.native_wrapped в паре (parse_opt → pools/v4_native.rs).
 //! Кто вызывает: pools/discover.rs, pools/history_v4.rs, pools/history_store.rs, pools/created.rs, pools/verify_v4.rs (from_key).
 //! Infinity Stable (решение «122 (Infinity Stable)»): тот же Initialize CLPoolManager — пул берётся, если hooks ключа
 //! из dex.stable_hooks (parse_opt → verify_inf_stable::found; hooks в событии не индексирован — фильтр у нас).
@@ -73,6 +74,31 @@ pub fn parse_all(ctx: &Ctx, f: &'static Family, logs: &[Log]) -> GatewayResult<V
 pub fn parse_opt(ctx: &Ctx, f: &'static Family, log: &Log) -> GatewayResult<Option<Found>> {
     if f.proto != Proto::InfinityStable {
         let found = parse(ctx, f, log)?;
+        if f.variant.flux_native() {
+            return super::flux_native::economic(ctx, found);
+        }
+        if f.proto == Proto::UniswapV4
+            && let Some(key) = &found.key
+        {
+            if f.variant.launch() {
+                if !super::launch_keys::observed(ctx, f, log.inner.address, key)? { return Ok(None); }
+                return Ok(Some(super::launch_market::currencies(ctx, found)?));
+            }
+            if f.variant.deli() {
+                return Ok(
+                    super::deli_keys::observed(ctx, f, log.inner.address, key)?.then_some(found)
+                );
+            }
+            if super::deli_keys::claimed(ctx, key.hooks()) {
+                return Ok(None);
+            }
+        }
+        // Нативная currency0 обычного Uniswap V4 (адрес 0) → обёртка dex.native_wrapped в паре, ключ как есть
+        // (pools/v4_native.rs). Без обёртки или пара «нативная / обёртка» — пул не берётся.
+        if super::v4_native::applies(f) && found.token0.is_zero() {
+            let wrapped = ctx.addr("dex.native_wrapped").ok();
+            return Ok(super::v4_native::substitute(found, wrapped).ok());
+        }
         // Решение «122 (Infinity Stable, ответы)»: пул с крючком из dex.stable_hooks — только вид Infinity Stable.
         let taken = f.proto == Proto::InfinityCl
             && found

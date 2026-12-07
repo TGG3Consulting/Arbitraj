@@ -154,17 +154,19 @@ impl Stall {
             return;
         };
         let msg = text(&c, limit, block_time, poll_err, fresh_err);
+        // Аудит settle-node п. 7: сеть площадки в заголовке (у bsc_dex — «Узел BSC», как раньше).
+        let net = ctx.net_label();
         let (level, code, head, n) = match &c {
             Change::Stalled { head, .. } => (
                 Level::Warn,
                 CODE_STALLED,
-                "Узел BSC: блок не растёт",
+                format!("Узел {net}: блок не растёт"),
                 head.number,
             ),
             Change::Resumed { was, .. } => (
                 Level::Info,
                 CODE_RESUMED,
-                "Узел BSC: блоки снова идут",
+                format!("Узел {net}: блоки снова идут"),
                 was.number,
             ),
         };

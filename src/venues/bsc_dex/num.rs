@@ -15,6 +15,10 @@ use rust_decimal::Decimal;
 /// Знаков после запятой у BNB (wei) — единица протокола, см. шапку файла.
 pub const BNB_DECIMALS: u8 = 18;
 
+/// Знаков после запятой у нативной монеты любой EVM-сети площадки (ETH в Ethereum и Base, BNB в BSC): wei = 10⁻¹⁸
+/// монеты — Ethereum Yellow Paper, приложение «Ether» (то же число, что BNB_DECIMALS; имя — без сети).
+pub const NATIVE_DECIMALS: u8 = BNB_DECIMALS;
+
 /// Целое в минимальных единицах → Decimal.
 /// Мантисса Decimal — 96 бит (до ~7,9·10^28). Не помещается с полными decimals (огромный выпуск токена) — младшие
 /// знаки дробной части отбрасываются вниз, пока число не поместится: точность — 28 значащих цифр, переполнения нет.
@@ -53,6 +57,32 @@ pub fn to_units(v: Decimal, decimals: u8) -> Option<U256> {
     } else {
         Some(mantissa / super::math::ten::checked(scale - d)?)
     }
+}
+
+/// Точная сумма по одному из двух представлений, без округления долей минимальной единицы токена.
+pub(super) fn exact_amount(raw: Option<&str>, tokens: Option<&str>, precision: u8) -> Option<U256> {
+    let digits = match (raw, tokens) {
+        (Some(v), None) => v.to_owned(),
+        (None, Some(v)) => {
+            let (whole, fraction) = v.split_once('.').unwrap_or((v, ""));
+            if whole.is_empty()
+                || !whole.bytes().all(|b| b.is_ascii_digit())
+                || !fraction.bytes().all(|b| b.is_ascii_digit())
+            {
+                return None;
+            }
+            let fraction = fraction.trim_end_matches('0');
+            let pad = usize::from(precision).checked_sub(fraction.len())?;
+            format!("{whole}{fraction}{}", "0".repeat(pad))
+        }
+        _ => return None,
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    U256::from_str_radix(&digits, 10)
+        .ok()
+        .filter(|v| !v.is_zero())
 }
 
 #[cfg(test)]

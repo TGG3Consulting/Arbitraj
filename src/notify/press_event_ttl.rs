@@ -10,7 +10,7 @@
 use super::press::Ctx;
 
 /// Кнопки тревог со сроком notify.dialog_ttl_s: очередь кошелька, продажа, перевод USDT (все шаги), развёртывание.
-pub const MONEY: &[&str] = &["qh", "sb", "tu", "tt", "tf", "tx", "xd"];
+pub const MONEY: &[&str] = &["qh", "sb", "tu", "tt", "tf", "tx", "xd", "gb", "rw"];
 
 /// Ревью t193 (М1): время тревоги и данные кнопки. tf, tx — «<время тревоги>.<данные>» (шаги перевода, кнопки ставит
 /// press_event_money.rs), остальные — время сообщения с кнопкой. Принимает: что, данные, время сообщения (Unix, с).
@@ -33,10 +33,24 @@ pub fn money_action(a: &crate::core::types::ManualAction) -> bool {
     matches!(
         a,
         A::SellBalance { .. }
+            | A::QuotedSale { .. }
             | A::TransferUsdt { .. }
             | A::ReleaseWalletQueue { .. }
             | A::DeployExecutor { .. }
+            | A::BuyGas { .. }
+            | A::RetryGasWithdraw { .. }
     )
+}
+
+/// Решение 497 (доделка шага 9, как Р18.1): кнопка «Купить газ» (e:gb.<биржа>.<кошелёк>.<DEX>) не истекает, пока у
+/// кошелька есть нехватка газа (core/queue_gas.rs need_of) — кошелёк держится, кнопки живы; нехватки нет — обычный срок
+/// notify.dialog_ttl_s. Принимает: что, данные кнопки. Возвращает: true — срок не проверять. Ошибок нет.
+pub fn gas_held(op: &str, arg: &str) -> bool {
+    let mut it = arg.splitn(3, '.');
+    let (Some(_), Some(wallet), Some(dex)) = (it.next(), it.next(), it.next()) else {
+        return false;
+    };
+    op == "gb" && crate::core::queue_gas::need_of(dex, wallet).is_some()
 }
 
 /// Не старше ли сообщение тревоги срока. Принимает: время сообщения (Unix, с), срок, сейчас (Unix, с). Ошибок нет.

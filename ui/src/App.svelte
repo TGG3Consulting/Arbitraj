@@ -38,6 +38,7 @@
   import FirstRun from './pages/FirstRun.svelte';
   import SettingsIO from './pages/SettingsIO.svelte';
   import Wallets from './pages/Wallets.svelte';
+  import Tips from './pages/Tips.svelte';
 
   /**
    * Экраны в меню: адрес, название, компонент. Первый — открывается, если адрес пустой.
@@ -52,9 +53,10 @@
     { id: 'coins', title: 'Монеты', page: Coins, wide: true },
     { id: 'episodes', title: 'Эпизоды', page: Episodes, wide: true },
     { id: 'windows', title: 'Окна', page: Windows, wide: true },
-    { id: 'uncapped', title: 'Упущено из-за потолка', page: Uncapped, wide: true },
+    { id: 'uncapped', title: 'Прибыль по модели при разных лимитах', page: Uncapped, wide: true },
     { id: 'manual', title: 'Ручное управление', page: Manual },
     { id: 'wallets', title: 'Маппинг кошельков', page: Wallets },
+    { id: 'tips', title: 'Чаевые', page: Tips },
     { id: 'channels', title: 'Каналы отправки', page: Channels, more: true },
     { id: 'gas', title: 'Статистика газа', page: GasStats, more: true },
     { id: 'settings', title: 'Настройки', page: Settings, menu: 'settings' },

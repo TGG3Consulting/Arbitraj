@@ -21,7 +21,11 @@ use super::super::quote::{Quoting, spot};
 pub async fn sized(q: &Quoting, r: &mut DexDrySwap) -> GatewayResult<Quote> {
     let ctx = &q.ctx;
     let coin = r.asset.contract.ok_or_else(|| {
-        let why = format!("{}: нет адреса контракта в BSC", r.asset.ticker);
+        let why = format!(
+            "{}: нет адреса контракта в {}",
+            r.asset.ticker,
+            super::super::place_label::network(ctx)
+        );
         ctx.err(ErrorCode::NoRoute, why)
     })?;
     let usdt = q.tokens.usdt(ctx)?;
@@ -37,7 +41,10 @@ pub async fn sized(q: &Quoting, r: &mut DexDrySwap) -> GatewayResult<Quote> {
     };
     let units = num::to_units(r.usdt, ud).ok_or_else(bad)?;
     let spot = spot_coins(q, coin, usdt, units).ok_or_else(|| {
-        let why = "нет прочитанного пула монета–USDT (или через промежуточную) для спот-цены — количество не подобрать";
+        let why = format!(
+            "нет прочитанного пула монета–{} (или через промежуточную) для спот-цены — количество не подобрать",
+            super::super::place_label::quote(ctx)
+        );
         ctx.err(ErrorCode::NoRoute, why)
     })?;
     let qty0 = num::to_decimal(spot, cd).ok_or_else(bad)?;

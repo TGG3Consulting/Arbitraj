@@ -42,6 +42,8 @@ use super::hook_curve::HookCurve;
 /// Что известно о допущенном пуле для котировки.
 #[derive(Debug, Clone)]
 pub struct Usable {
+    /// Ограничение налога объёмом отдельной пробы акции.
+    pub one_share_only:bool,
     /// Газ обмена этой стороны (единиц).
     pub gas: u64,
     /// Влияние крючка на эту сторону, % (0 — крючка B/C нет). Решение «335 (лесенка влияния)»: у Usable из select —
@@ -110,8 +112,11 @@ pub fn usable_with(
     // Ревью t178 (Б2): dex.shallow_pools_per_pair не задана или 0 — мелкая сторона не котируется, как до решения 393.
     // Задана — допуск мелкой стороны даёт её сверка с квотером (ниже): сверяются только пулы в пределе пары.
     // Решение 403: предел — из опубликованного снимка отбора (quote/shallow_memo.rs), настройка здесь не читается.
+    // Аудит 28.11.2026, п. 8: мелкая сторона пула вне отбора своей пары с квотером не сверяется (check/quoter_side.rs
+    // shallow_skip) — её причина мелкости, а не «ещё не сверена» навсегда (пул, глубокий в другую сторону, идёт в граф
+    // pools/graph.rs и упирался здесь в сторону без итога сверки).
     if let Some(why) = shallow
-        && !super::shallow_pick::on_snap(&q.reg)
+        && !(super::shallow_pick::on_snap(&q.reg) && super::shallow_pick::admitted_snap(&q.reg, e))
     {
         return Err(why);
     }
@@ -136,7 +141,14 @@ pub fn usable_with(
     match facts.quoter.side(side) {
         Some(Ok(())) => {}
         Some(Err(why)) => return Err(why.clone()),
-        None => return Err("сторона пула ещё не сверена с квотером".into()),
+        // Аудит 28.11.2026, п. 8: без итога — с причиной из заметки стороны («не сверено (блок)», мелкая сторона без
+        // сверки — check/quoter_one.rs), если она есть.
+        None => {
+            return Err(match facts.quoter.note(side) {
+                Some(n) => format!("{NOT_YET}: {n}"),
+                None => NOT_YET.into(),
+            });
+        }
     }
     let gas = match side {
         Side::Buy => facts.gas_buy,
@@ -145,6 +157,7 @@ pub fn usable_with(
     .ok_or("газ обмена не измерен пробным обменом")?;
     let tax_pct = super::pool_tax::usable(ctx, &facts, side)?;
     Ok(Usable {
+        one_share_only:facts.taxes.as_ref().is_some_and(|t|t.one_share_only),
         gas,
         hook_pct,
         tax_pct,
@@ -247,6 +260,9 @@ pub enum Need {
     Any,
 }
 
+/// Причина «сторона пула ещё не сверена с квотером» (начало; дальше — заметка стороны, если она есть).
+pub const NOT_YET: &str = "сторона пула ещё не сверена с квотером";
+
 /// Причина «пул спит»: мелкий пул слушается только по добавлению ликвидности (pools/depth.rs).
 pub const ASLEEP: &str = "пул пуст или ни одна его сторона не пропускает сумму пробы (решение 393) — слушается только добавление ликвидности";
 
@@ -300,9 +316,10 @@ pub fn deep_side_with(
     if short.is_empty() {
         return Ok(None);
     }
+    let cash = super::super::place_label::quote(ctx);
     let parts: Vec<String> = short
         .iter()
-        .map(|(_, what, v)| format!("глубина {what} {} USDT", v.round_dp(2)))
+        .map(|(_, what, v)| format!("глубина {what} {} {cash}", v.round_dp(2)))
         .collect();
     Ok(Some(format!(
         "{} в полосе ±{}% ниже dex.min_pool_liquidity_usd ({}){}",

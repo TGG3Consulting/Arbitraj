@@ -88,9 +88,21 @@ pub fn probe_swap(
     wallet: Address,
     now: u64,
 ) -> GatewayResult<(Vec<Approval>, Address, Bytes)> {
-    let router = ctx.dex_addr("dex.router", e.family.id)?;
+    let router = super::super::pools::deltaswap::router(ctx, e)?;
     let deadline = U256::from(now + ctx.int("dex.deadline_s")?);
     let approvals = approve::fork_all(ctx, token_in, router, amount_in)?;
+    if e.family.direct_module() {
+        let pool = super::super::pools::direct_module::market(ctx, e)?;
+        let data = super::super::pools::solidly_v3::execution_data(
+            pool,
+            token_in,
+            token_out,
+            amount_in,
+            U256::ONE,
+            deadline,
+        );
+        return Ok((approvals, router, data));
+    }
     let data = swap_data(
         amount_in,
         U256::from(1u8),

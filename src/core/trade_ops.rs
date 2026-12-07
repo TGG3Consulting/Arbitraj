@@ -28,6 +28,7 @@
 //! Настройки: exec.dex_slippage_pct (по площадке DEX), venue.quote_asset; risk.outcome_poll_s, risk.outcome_max_s
 //! (через outcome_resolve.rs).
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use rust_decimal::Decimal;
@@ -36,7 +37,7 @@ use crate::core::types::{
     Asset, CostKind, DexAccountId, DexRoute, Quote, Side, TradeRequest, TradeResult, TradeStatus,
     VenueId,
 };
-use crate::gateway::contract::VenueKind;
+use crate::gateway::contract::{Venue, VenueKind};
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::settings::read::At;
 
@@ -213,7 +214,14 @@ pub async fn trade_seen(
                             };
                             crate::gateway::exit_scope::scope(Some(deal), job).await
                         } else {
-                            x.trade(req.clone()).await
+                            super::cash_order::order(
+                                core,
+                                x.clone(),
+                                req.clone(),
+                                u64::from(attempt),
+                                false,
+                            )
+                            .await
                         };
                         // Решение 238 (ревью, п. 1): ордер биржи ушёл — снимок REST стакана пары и стороны больше не
                         // факт (IOC не исполнился или съел уровни снимка): следующая попытка — по свежему стакану.
@@ -271,7 +279,14 @@ pub async fn trade_seen(
         };
         // Решение 268 (ревью 2): ошибка рыночного ордера код PriceOutOfRange не несёт никогда — и у найденного исхода.
         let err = market_code(market, err);
-        match rules_apply::on_error(core, op, v, Some(deal), &err, attempt).await {
+        // Решение 496: кошелёк сделки и «продажа выхода» — для паузы кошелька (не площадки) и счёта ошибок подряд.
+        let acc = super::dex_account::of_deal(core, deal).ok().flatten();
+        let who = rules_apply::Who {
+            acc: acc.as_ref(),
+            exit: side == Side::Sell,
+            polled: true,
+        };
+        match rules_apply::on_error_as(core, op, v, who, Some(deal), &err, attempt).await {
             // Решение 268: рыночная продажа — строго один раз, правило «Повторить» на неё не действует (ниже — как Stop).
             Next::Retry { pause_ms } if !market => {
                 // Повтор после «исход неизвестен» (если так задано правилом): газ уже в факте — потрачен.
@@ -345,12 +360,18 @@ pub async fn deal_quote(
     deal: &super::deal::Deal,
 ) -> Result<(Decimal, Quote, Option<super::exec_book::Book>), OpError> {
     let acc = super::dex_account::of(core, deal).map_err(OpError::not_configured)?;
-    let (v, a) = (&deal.at, &deal.direction.asset);
+    let (v, a) = (&deal.at, deal.held_asset());
     // t78: продажа ЭТОЙ сделки — адаптер DEX берёт её налоги, перепроверенные кошельком сделки (gateway/exit_scope.rs).
-    sell_quote_of(core, acc.as_ref(), v, a, deal.qty, Some(&deal.id)).await
+    // Решение 496: котировка продажи сделки — под номером ступени цены газа повторной продажи (план = факт: газ
+    // считается по цене, с которой уйдёт транзакция).
+    let quote = sell_quote_of(core, acc.as_ref(), v, a, deal.qty, Some(&deal.id));
+    crate::gateway::exit_scope::rung_scope(deal.exit_misses, quote)
+        .await
+        .map(|(_, quote)| quote)
 }
 
-/// Сколько получим чистыми (USDT), если продать qty сейчас: котировка × количество минус затраты
+/// Сколько получим чистыми в единице учёта (USDT, LEDGER_QUOTE — ledger_rate.rs; у площадки в другой монете — по живому
+/// курсу конверсии, курса нет — ошибка), если продать qty сейчас: котировка × количество минус затраты
 /// продажи вне цены. Решение 220: котировка DEX — контекстом кошелька `acc`, которым пойдёт продажа (его исполнитель
 /// решает, исполним ли межроутерный маршрут; без счёта котировал кошелёк строки «Пробы» — живые HOLO, PORTO, ATA:
 /// маршрут выбран под исполнитель «Проб», а продажа кошельком сделки без исполнителя ушла в бандл и отказала).
@@ -383,19 +404,36 @@ pub async fn sell_quote(
     a: &Asset,
     qty: Decimal,
 ) -> Result<(Decimal, Quote, Option<super::exec_book::Book>), OpError> {
-    sell_quote_of(core, acc, v, a, qty, None).await
+    sell_quote_of(core, acc, v, a, qty, None)
+        .await
+        .map(|(_, quote)| quote)
 }
 
+type SellQuote = (Decimal, Quote, Option<super::exec_book::Book>);
+
 /// Как sell_quote; `deal` — id сделки, чьи монеты продаются (t78: признак продажи выхода несёт его адаптеру —
-/// gateway/exit_scope.rs; None — оценка не продажи сделки). Принимает и возвращает: как sell_quote.
-async fn sell_quote_of(
+/// gateway/exit_scope.rs; None — оценка не продажи сделки). Возвращает также адаптер для локальной проверки правил.
+pub(super) async fn sell_quote_of(
     core: &Core,
     acc: Option<&DexAccountId>,
     v: &VenueId,
     a: &Asset,
     qty: Decimal,
     deal: Option<&str>,
-) -> Result<(Decimal, Quote, Option<super::exec_book::Book>), OpError> {
+) -> Result<(Arc<dyn Venue>, SellQuote), OpError> {
+    sell_quote_source(core, acc, v, a, qty, deal, None).await
+}
+
+/// A manual preview can request a new CEX book directly without replacing the live execution cache.
+pub(super) async fn sell_quote_source(
+    core: &Core,
+    acc: Option<&DexAccountId>,
+    v: &VenueId,
+    a: &Asset,
+    qty: Decimal,
+    deal: Option<&str>,
+    preview_book: Option<super::exec_book::Book>,
+) -> Result<(Arc<dyn Venue>, SellQuote), OpError> {
     let x = core
         .inner
         .deps
@@ -408,7 +446,10 @@ async fn sell_quote_of(
     // исполнения (gateway/patience.rs exec_scope), как раньше.
     // Решение 211: площадке — её тикер монеты; ответ — обратно в монету ядра.
     let (q, book) = if kind(core, v)? == VenueKind::Cex {
-        let b = super::exec_book::book(core, v, a, Side::Sell).await?;
+        let b = match preview_book {
+            Some(book) => book,
+            None => super::exec_book::book(core, v, a, Side::Sell).await?,
+        };
         let q = b
             .snap
             .quote(qty)
@@ -426,10 +467,29 @@ async fn sell_quote_of(
     };
     let q = super::venue_ticker::quote_back(core, a, v, q);
     if q.fillable_qty < qty {
-        return Err(OpError::from(format!(
-            "{}: глубины хватает на {} из {qty}",
-            v.0, q.fillable_qty
-        )));
+        let mut reason = format!("{}: глубины хватает на {} из {qty}", v.0, q.fillable_qty);
+        if let Some(b) = &book {
+            let source = if b.rest {
+                "REST"
+            } else {
+                "кэш адаптера"
+            };
+            let last_bid = b
+                .snap
+                .book()
+                .filter(|_| q.fillable_qty > Decimal::ZERO)
+                .and_then(|snapshot| {
+                    crate::gateway::frozen::deepest(snapshot, Side::Sell, q.fillable_qty)
+                });
+            let price = last_bid.map_or_else(|| "нет".to_owned(), |p| p.to_string());
+            reason.push_str(&format!(
+                " {}; источник: {source}, крайняя цена доступной части: {price}; \
+                 для {} монет глубины нет, лимитная цена полной продажи не определена",
+                a.ticker,
+                qty - q.fillable_qty
+            ));
+        }
+        return Err(OpError::from(reason));
     }
     let quote = core
         .inner
@@ -458,9 +518,20 @@ async fn sell_quote_of(
         &priced,
     )
     .await?;
-    let mut net = qty * q.avg_price;
+    // Аудит Base/Ethereum (28.11.2026): выручка в монете площадки (у base_dex — USDC) идёт в решения рядом с
+    // деньгами в USDT — пересчёт в единицу учёта по живому курсу конверсии (ledger_rate.rs). В монете площадки —
+    // выручка и затраты в её монете и в монете сделки (по цене котировки); прочие валюты convert уже дал в USDT.
+    // Монета площадки = единица учёта (BSC) — курс 1, итог тот же, что раньше.
+    let mut here = qty * q.avg_price;
+    let mut other = Decimal::ZERO;
     for c in q.costs.iter().filter(|c| !c.in_price) {
-        net -= convert::to_usdt(c, &rates)?;
+        let amount = convert::to_usdt(c, &rates)?;
+        if rates.prices.contains_key(&c.asset) {
+            other += amount;
+        } else {
+            here -= amount;
+        }
     }
-    Ok((net, q, book))
+    let net = super::ledger_rate::to_ledger(core, v, here).await? - other;
+    Ok((x, (net, q, book)))
 }

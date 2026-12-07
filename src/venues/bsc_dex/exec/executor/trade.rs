@@ -42,6 +42,7 @@ use super::super::super::quote::via::Via;
 use super::super::super::quote::{Quoting, direct, pool_tax};
 use super::super::super::wallet::nonce::Nonces;
 use super::super::chain::{self, Step};
+use super::super::{market_receipt, result, settlement_swap, shiba_executor};
 use super::super::dry_paths::live_paths;
 use super::super::leg_min;
 use super::super::native;
@@ -73,16 +74,24 @@ pub async fn trade(
     worst_positive(ctx, &req)?;
     let is_native = native::is_native(ctx, &req.asset);
     // Задача t114 (3а): причина — из native_block (не сверен / v1 / обёртка не та / настройка не задана).
-    if is_native && let Some(why) = super::native_block(ctx) {
+    let cash_target=super::super::super::quote::vista_pricing::native_cash_target(route);
+    if let Some(target) = cash_target
+        && (target != executor
+            || !native::cash(ctx, &ctx.text("venue.quote_asset")?, q.tokens.usdt(ctx)?))
+    {
+        return Err(ctx.err(ErrorCode::NoRoute, "Изменилась касса ETH или выбранный исполнитель"));
+    }
+    if (is_native || cash_target.is_some()) && let Some(why) = super::native_block(ctx) {
         return Err(ctx.err(ErrorCode::NoRoute, super::native_refusal(&why)));
     }
     // Решение 272: (обёртка, продажа ли) для executeNative; обёртка — dex.native_wrapped (is_native её уже прочитал).
     let nat = match native::wrapped(ctx) {
         Some((_, w)) if is_native => Some((w, req.side == Side::Sell)),
+        Some((_, w)) if cash_target.is_some() => Some((w, req.side == Side::Buy)),
         _ => None,
     };
     let (coin, usdt, decs) = sides(q, &req).await?;
-    let taxes = direct::taxes(q, &req.asset)?;
+    let taxes = direct::taxes_at(q, &req.asset, Some(req.qty))?;
     let v = Via {
         q,
         coin,
@@ -92,10 +101,20 @@ pub async fn trade(
         coin_dec: decs.0,
         usdt_dec: decs.1,
     };
-    let (legs, mut note, exp, mut favour) =
+    let (mut legs, mut note, exp, mut favour) =
         prep_refetch::prepare(&v, &req, route, &verified.amount_out_min, decs).await?;
+    if !super::super::super::pools::nami::path_ok(legs.iter().flatten().map(|s| &s.entry)) {
+        return Err(ctx.err(
+            ErrorCode::NoRoute,
+            "Сохранённый маршрут Nami содержит другие шаги",
+        ));
+    }
     // Решение 234 (п. 4): minOut, ожидаемое и модельный налог каждой доли — в текст отката пробы (хронология сделки).
-    let mut diag = sim::legs_text(&legs, &exp, &req, decs);
+    // Аудит 28.11.2026: подпись расчётной монеты — venue.quote_asset площадки (не задана — «расчётная монета»).
+    let qa = ctx
+        .text("venue.quote_asset")
+        .unwrap_or_else(|_| "расчётная монета".into());
+    let mut diag = sim::legs_text(&legs, &exp, &req, decs, &qa);
     let mut model = exp;
     let slot = nonces.acquire(ctx).await?;
     let wallet = slot.from;
@@ -113,8 +132,9 @@ pub async fn trade(
     }
     if nat.is_some() && !version.native() {
         let why = format!(
-            "исполнитель {executor:#x}: код в сети — версия {}, executeNative нет — нативный BNB не исполняется",
-            version.label()
+            "исполнитель {executor:#x}: код в сети — версия {}, executeNative нет — нативная монета {} не исполняется",
+            version.label(),
+            super::super::super::gas_ticker::label(ctx)
         );
         return Err(ctx.err(ErrorCode::NoRoute, why));
     }
@@ -122,18 +142,37 @@ pub async fn trade(
     if let (Some(_), Some(why)) = (nat, super::native_block(ctx)) {
         return Err(ctx.err(ErrorCode::NoRoute, why));
     }
+    // Для Frax адрес шага есть в самой инструкции V5. Не смешиваем её со сменившейся настройкой адаптера.
+    let frax_generation = legs
+        .iter()
+        .flatten()
+        .any(|s| {
+            s.entry.family.variant.issuer_shares() || matches!(s.entry.family.variant,crate::venues::bsc_dex::pools::family_variant::Variant::FraxTwamm | crate::venues::bsc_dex::pools::family_variant::Variant::Oasis | crate::venues::bsc_dex::pools::family_variant::Variant::Surge)
+        })
+        .then(|| ctx.settings.generation());
+    let vista_generation = legs.iter().flatten().any(|s|super::super::vista_gate::needs(&s.entry))
+        .then(|| ctx.settings.generation());
     let (mut c, mut at) = build(q, &legs, executor, nat).await?;
     let need = super::approvals(ctx, &c, wallet, executor).await?;
+    if frax_generation.is_some() && !need.is_empty() {
+        let used: Vec<_> = legs.iter().flatten().map(|s| &s.entry).collect();
+        super::super::solidly_gate::fresh_cap(q, &used).await?;
+        crate::venues::bsc_dex::pools::fraxswap::unchanged(ctx, frax_generation)?;
+    }
+    if let Some(generation)=vista_generation && !need.is_empty() {
+        Box::pin(super::super::vista_gate::check(ctx,legs.iter().flatten().map(|s|(&s.entry,s.order.token_in)).collect(),generation)).await?;
+    }
     let approved = send_approvals(env, &slot, &need).await?;
     // Решение 236, дополнение (техлид 09.11): газ разрешений — в итог обмена и в любую ошибку после них (swap_send.rs).
     let out: GatewayResult<TradeResult> = async {
     if approved.is_some() {
         // Решение 121 B1: разрешение ждало блока — доли, минимумы и вызов устарели: свежая верификация и сборка.
         let mins = verify_gate::gate(q, env, &req, route).await?.amount_out_min;
-        let (legs, fresh, exp, fav) = prep_refetch::prepare(&v, &req, route, &mins, decs).await?;
+        let (fresh_legs, fresh, exp, fav) = prep_refetch::prepare(&v, &req, route, &mins, decs).await?;
+        legs = fresh_legs;
         note = fresh;
         favour = fav;
-        diag = sim::legs_text(&legs, &exp, &req, decs);
+        diag = sim::legs_text(&legs, &exp, &req, decs, &qa);
         model = exp;
         (c, at) = build(q, &legs, executor, nat).await?;
         if !super::approvals(ctx, &c, wallet, executor).await?.is_empty()
@@ -146,7 +185,7 @@ pub async fn trade(
     // Решение 261: «в нашу сторону» — в журнал один раз, по последней подготовке (ревью: после approve — второй раз).
     super::super::quoter_favour::log(ctx, &req, &favour).await;
     // Решение 247: откат пробы по minOut у продажи выхода — пере-замер реального выхода (remeasure.rs).
-    let fix = remeasure::probe(ctx, &req, &mut c, wallet, at, decs, &diag, &model, env).await?;
+    let (fix, observed) = remeasure::probe(ctx, &req, &mut c, wallet, at, decs, &diag, &model, env).await?;
     if let Some(line) = fix {
         note = Some(note.map_or(line.clone(), |n| format!("{n}; {line}")));
     }
@@ -155,6 +194,9 @@ pub async fn trade(
     let mut sc = SwapCtx::swap(wallet, tokens, decs, &[], Some(executor), note.clone());
     // Ревью 272 (Б4): вызов executeNative — признаком в контексте (позднее выяснение не гадает по событию).
     sc.executor_native = c.native.is_some();
+    sc.aqua = super::super::aqua_graph::capture(ctx,&legs,&c,wallet)?;
+    sc.shiba = Box::pin(shiba_executor::capture(ctx, &legs, &c, wallet)).await?;
+    sc.aktionariat = super::super::aktionariat_plan::capture(ctx,&legs,&c,wallet)?;
     // Решение 272: продажа нативного BNB — value = вход, только сверх резерва на газ (как прямой путь, swap_send.rs).
     let value = c.value();
     if !value.is_zero() {
@@ -163,17 +205,52 @@ pub async fn trade(
     // Решение 273: пары Solidly с паузой/пределом газа фабрики — заново с фабрики; предел проверяет send_capped.
     let used: Vec<_> = legs.iter().flatten().map(|s| &s.entry).collect();
     let cap = super::super::solidly_gate::fresh_cap(q, &used).await?;
-    let d = txs::send_capped(env, &slot, (executor, c.data(), value), true, None, cap)
-        .await
-        .map_err(|e| sc.attach(e))?;
+    Box::pin(crate::venues::bsc_dex::pools::e3::presend(ctx, &legs)).await?;
+    crate::venues::bsc_dex::pools::fraxswap::unchanged(ctx,frax_generation)?;
+    if let Some(generation)=vista_generation {
+        Box::pin(super::super::vista_gate::check(ctx,legs.iter().flatten().map(|s|(&s.entry,s.order.token_in)).collect(),generation)).await?;
+    }
+    let submit = txs::send_capped(env, &slot, (executor, c.data(), value), true, None, cap);
+    // A native payout cannot use the old admission after a worse final simulation.
+    // A smaller buy can change the CEX sale lot and fees discontinuously.
+    let budget = crate::gateway::tip_budget::current().and_then(|mut budget| {
+        let got = observed?;
+        if qa != crate::settings::evm_profiles::LEDGER_QUOTE { return None; }
+
+        match req.side {
+            Side::Buy => {
+                let cost = super::super::super::num::to_decimal(c.amount_in,decs.1)?;
+                if got < req.qty {return None;}
+                budget = budget.after_buy(cost)?;
+            }
+            Side::Sell => {
+                let crate::gateway::tip_budget::Gross::Sell { proceeds } = budget.planned_gross? else { return None; };
+                let shortfall = proceeds.checked_sub(got)?.max(Decimal::ZERO);
+                budget.profit_usdt = budget.profit_usdt.checked_sub(shortfall)?;
+            }
+        }
+        Some(budget)
+    });
+    let submit = crate::gateway::tip_budget::scope(budget,submit);
+    let submit = crate::venues::bsc_dex::send::tip_variants::with_trade(&req,&sc,submit);
+    let d = if sc.shiba.is_some() || sc.aktionariat.is_some() || sc.aqua.is_some() {
+        settlement_swap::with_parse(&sc, submit).await
+    } else {
+        submit.await
+    }.map_err(|e| sc.attach(e))?;
     drop(slot);
-    let sc = SwapCtx {
-        tip_bnb: d.tip_bnb,
-        ..sc
-    };
-    let mut r =
+    let mut sc = SwapCtx { tip_bnb: d.tip_bnb, ..sc };
+    let mut r = if sc.shiba.is_some() || sc.aktionariat.is_some() || sc.aqua.is_some() {
+        market_receipt::check_module_cancel(ctx, &sc, &d)
+            .await.map_err(|e| sc.attach(e.with_tx(d.chain.clone())))?;
+        if let Some(receipt) = &d.receipt {
+            Box::pin(market_receipt::included(&mut sc, ctx, d.chain.hash, Some(d.chain.nonce), receipt))
+                .await.map_err(|e| sc.attach(e.with_tx(d.chain.clone())))?;
+        }
+        result::with_native_fact(ctx, req, d, wallet, tokens, decs, &[], Some(&sc))
+    } else {
         fact::result(ctx, req, d, (wallet, executor), tokens, decs, c.native.is_some())
-            .map_err(|e| sc.attach(e))?;
+    }.map_err(|e| sc.attach(e))?;
     // Решение 177: «продажа по квотеру» — в хронологию сделки (exec/result.rs by допишет её к исполнителю).
     if note.is_some() {
         r.executor = note;

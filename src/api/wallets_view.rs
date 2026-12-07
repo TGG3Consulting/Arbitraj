@@ -18,6 +18,7 @@
 use serde_json::{Value, json};
 
 use crate::gateway::contract::VenueKind;
+use crate::venues::bsc_dex::bopamm_configured;
 use crate::settings::accounts::{ROW_DEX_DEX, ROW_PROBE};
 
 use super::state::AppState;
@@ -56,15 +57,23 @@ pub async fn view(st: &AppState) -> Value {
     // Решение 399: причина запрета развёртывания исполнителя (шлюз dex_executor_refusal, без сети) — кнопка
     // «Развернуть исполнитель» недоступна с этой причиной, подсказки «переразверните» не показываются. null — разрешено.
     // Решение 400: классы шага исполнителя v3 и их приёмка по записи симуляции (одни на все кошельки).
-    let (deploy_refused, v3_classes) = match dex_id(st).await {
+    let (deploy_refused, v3_classes, prop_builders) = match dex_id(st).await {
         Ok(id) => match st.registry.get(&id).await {
-            Ok(v) => (v.dex_executor_refusal(), v.dex_executor_classes()),
-            Err(_) => (None, Vec::new()),
+            Ok(v) => (v.dex_executor_refusal(), v.dex_executor_classes(), v.slot_quote_sources()),
+            Err(_) => (None, Vec::new(), Default::default()),
         },
-        Err(_) => (None, Vec::new()),
+        Err(_) => (None, Vec::new(), Default::default()),
     };
     // Решение 432: площадки DEX сетей (две и больше; одна — пусто, экран прежний) — исполнитель кошелька по сети.
     let nets = super::wallets_chain::chains(st).await;
+    let mut chain_props = std::collections::BTreeMap::new();
+    for (id, _) in &nets {
+        if let Ok(venue) = st.registry.get(id).await {
+            chain_props.insert(id.0.clone(), venue.slot_quote_sources());
+        }
+    }
+    let single_source=|key:&str|dex.as_deref().is_some_and(|v| st.settings.text(key,crate::settings::read::At {venue:Some(v),coin:None}).is_ok_and(|s|!s.is_empty()));
+    let bopamm = dex.as_deref().is_some_and(|id| bopamm_configured(&st.settings, id));
     let mut wallets = Vec::new();
     for w in a.wallets() {
         let (address, why) = if !unlocked {
@@ -90,6 +99,16 @@ pub async fn view(st: &AppState) -> Value {
         };
         wallets.push(json!({
             "id": w.id,
+            "fynd": single_source("fynd.network"),
+            "clipper": dex.as_deref().is_some_and(|id| clipper_configured(st, id)),
+            "bopamm": bopamm,
+            "prop_sources": prop_builders.keys().collect::<Vec<_>>(),
+            "prop_builders": prop_builders,
+            "textile": single_source("textile.base_url"),
+            "kipseli": single_source("kipseli.base_url"),
+            "tokenlon": dex.as_deref().is_some_and(|v| tokenlon_configured(st, v)),
+            "tokenlon_pairs": dex.as_deref().and_then(|v|tokenlon_pairs(st,v)),
+            "zeroex": single_source("zeroex.base_url"),
             "name": w.name,
             "secret": w.secret,
             "executor": w.executor,
@@ -105,7 +124,7 @@ pub async fn view(st: &AppState) -> Value {
             "rows": a.rows_of(&w.id),
             "open_deals": busy,
             "legacy": a.legacy().as_deref() == Some(w.id.as_str()),
-            "chains": by_chain(st, &w, &nets).await,
+            "chains": by_chain(st, &w, &nets, &chain_props).await,
         }));
     }
     let rows: Vec<Value> = rows(st)
@@ -137,9 +156,12 @@ async fn by_chain(
     st: &AppState,
     w: &crate::settings::accounts::Wallet,
     nets: &[(crate::core::types::VenueId, Option<String>)],
+    chain_props: &std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<String>>>,
 ) -> Vec<Value> {
     let mut out = Vec::with_capacity(nets.len());
+    let empty = Default::default();
     for (v, chain) in nets {
+        let builders = chain_props.get(&v.0).unwrap_or(&empty);
         let x = w.at(&v.0);
         let at = crate::settings::read::At {
             venue: Some(&v.0),
@@ -152,6 +174,16 @@ async fn by_chain(
         out.push(json!({
             "venue": v.0,
             "chain": chain,
+            "fynd": st.settings.text("fynd.network",at).is_ok_and(|s|!s.is_empty()),
+            "clipper": clipper_configured(st, &v.0),
+            "bopamm": bopamm_configured(&st.settings, &v.0),
+            "prop_sources": builders.keys().collect::<Vec<_>>(),
+            "prop_builders": builders,
+            "textile": st.settings.text("textile.base_url",at).is_ok_and(|s|!s.is_empty()),
+            "kipseli": st.settings.text("kipseli.base_url",at).is_ok_and(|s|!s.is_empty()),
+            "tokenlon": tokenlon_configured(st, &v.0),
+            "tokenlon_pairs": tokenlon_pairs(st,&v.0),
+            "zeroex": st.settings.text("zeroex.base_url",at).is_ok_and(|s|!s.is_empty()),
             "home": w.home() == v.0,
             "executor": x.executor,
             "executor_version": x.executor_version,
@@ -162,4 +194,24 @@ async fn by_chain(
         }));
     }
     out
+}
+
+fn tokenlon_pairs(st:&AppState, venue:&str)->Option<serde_json::Value> {
+    if !tokenlon_configured(st,venue) {return None;}
+    let chain=crate::settings::evm_profiles::ETHEREUM_MAINNET;
+    serde_json::to_value(crate::venues::bsc_dex::tokenlon::wallet_pairs(&st.settings,venue,chain)?).ok()
+}
+
+fn tokenlon_configured(st: &AppState, venue: &str) -> bool {
+    let at = crate::settings::read::At { venue: Some(venue), coin: None };
+    crate::venues::bsc_dex::tokenlon::publisher_network(st.settings.integer("dex.evm_chain_id", at).ok())
+        && st.settings.text("tokenlon.publisher_url", at).is_ok_and(|url| url == "https://publisher.tokenlon.im/rpc")
+}
+
+fn clipper_configured(st: &AppState, venue: &str) -> bool {
+    let at = crate::settings::read::At { venue: Some(venue), coin: None };
+    st.settings.integer("dex.evm_chain_id",at).is_ok_and(|chain| chain > 0)
+        && st.settings.text("clipper.base_url",at).is_ok_and(|url| !url.is_empty())
+        && st.settings.get_exact("clipper.pools", &crate::settings::scope::Scope::Venue(venue.into()))
+            .is_some_and(|v| v.as_array().is_some_and(|rows| !rows.is_empty()))
 }

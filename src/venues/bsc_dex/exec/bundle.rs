@@ -36,6 +36,14 @@ use super::plan::Plan;
 use super::ur;
 use super::{bundle_native, fork_swap};
 
+struct ForkLeg {
+    router: Address,
+    path: Vec<Address>,
+    amount: U256,
+    minimum: U256,
+    module_call: Option<Bytes>,
+}
+
 /// Одна транзакция бандла с присвоенным nonce.
 #[derive(Debug, Clone)]
 pub enum BundleTx {
@@ -65,6 +73,12 @@ pub enum BundleTx {
         deadline: U256,
         nonce: u64,
     },
+    /// Однопуловый модуль. В calldata закреплены адрес пула, предел выплаты и срок.
+    PoolSwap {
+        router: Address,
+        data: Bytes,
+        nonce: u64,
+    },
 }
 
 impl BundleTx {
@@ -73,13 +87,14 @@ impl BundleTx {
         match self {
             BundleTx::Approve { nonce, .. }
             | BundleTx::Swap { nonce, .. }
+            | BundleTx::PoolSwap { nonce, .. }
             | BundleTx::ForkSwap { nonce, .. } => *nonce,
         }
     }
 
     /// Это своп (true) или разрешение (false). Ошибок нет.
     pub fn is_swap(&self) -> bool {
-        matches!(self, BundleTx::Swap { .. } | BundleTx::ForkSwap { .. })
+        !matches!(self, BundleTx::Approve { .. })
     }
 }
 
@@ -115,6 +130,9 @@ pub async fn build(
     now: u64,
     all_approvals: bool,
 ) -> GatewayResult<Bundle> {
+    if !super::super::pools::nami::path_ok(legs.iter().flatten().map(|s| &s.entry)) {
+        return Err(ctx.err(ErrorCode::NoRoute, "Бандл Nami содержит другие шаги"));
+    }
     if legs.is_empty() {
         return Err(ctx.err(ErrorCode::NoRoute, "бандл без ног"));
     }
@@ -162,35 +180,97 @@ pub async fn build(
     let deadline = U256::from(now + ctx.int("dex.deadline_s")?);
     // Данные ног форка — проверки по ногам в прежнем порядке (обёртка, роутер, путь, вход, минимум).
     let mut forks = Vec::with_capacity(fork_legs.len());
+    let special = fork_legs.iter().flat_map(|l| l.iter()).any(|s| {
+        super::super::quote::router_pricing::is_native(&s.entry)
+            || s.entry.family.variant == super::super::pools::family_variant::Variant::WhiteSwap
+    });
+    let gate = if special {
+        Some((
+            ctx.settings.generation(),
+            super::super::quote::white_state::head(ctx, "latest").await?,
+        ))
+    } else {
+        None
+    };
     for &leg in &fork_legs {
         // R3 (решение 122): у роутера форка обёртки WBNB нет — нога форка с BNB не собирается (защитно).
         if bundle_native::group_wrap(ctx, &[leg])? != super::native::Wrap::None {
             return Err(ctx.err(
                 ErrorCode::NoRoute,
-                "нога форка с нативной монетой BNB — обёртки WBNB у роутера форка нет, бандл не собирается",
+                format!(
+                    "нога форка с нативной монетой {} — обёртки dex.native_wrapped у роутера форка нет, бандл не собирается",
+                    super::super::place_label::native(ctx)
+                ),
             ));
         }
-        let (router, _family) = fork_router(ctx, leg)?;
+        let (router, _) = fork_router(ctx, leg)?;
+        if let Some((generation, h)) = gate {
+            for s in leg {
+                if super::super::quote::router_pricing::is_native(&s.entry) {
+                    Box::pin(super::super::quote::router_pricing::registered(
+                        ctx, &s.entry, h,
+                    ))
+                    .await?;
+                } else if s.entry.family.variant
+                    == super::super::pools::family_variant::Variant::WhiteSwap
+                {
+                    Box::pin(super::super::pools::whiteswap::check_router(
+                        ctx,
+                        s.entry.family,
+                        s.entry.pool.reference.address(),
+                        &h.selector(),
+                    ))
+                    .await?;
+                }
+            }
+            if generation != ctx.settings.generation() {
+                return Err(ctx.err(
+                    ErrorCode::StaleData,
+                    "При подготовке бандла изменились настройки роутера",
+                ));
+            }
+        }
         let path = fork_swap::token_path(ctx, leg)?;
         let amount = fork_swap::amount_in(ctx, leg)?;
         let min = fork_swap::min_out(ctx, leg)?;
-        forks.push((router, path, amount, min));
+        let module_call = if leg.iter().any(|s| s.entry.family.direct_module()) {
+            let [step] = leg else {
+                return Err(ctx.err(
+                    ErrorCode::NoRoute,
+                    "Прямой модуль исполняет один конкретный рынок за вызов",
+                ));
+            };
+            super::super::pools::direct_module::verify(ctx, step.entry.family, router, "latest")
+                .await?;
+            let pool = super::super::pools::direct_module::market(ctx, &step.entry)?;
+            Some(super::super::pools::solidly_v3::execution_data(
+                pool, path[0], path[1], amount, min, deadline,
+            ))
+        } else {
+            None
+        };
+        forks.push(ForkLeg {
+            router,
+            path,
+            amount,
+            minimum: min,
+            module_call,
+        });
     }
-    for (i, (router, path, amount, min)) in forks.iter().enumerate() {
-        let (router, token_in) = (*router, path[0]);
+    for (i, leg) in forks.iter().enumerate() {
+        let (router, token_in) = (leg.router, leg.path[0]);
         // Решение 271 (дополнение): одно разрешение на пару (токен входа, роутер форка) в бандле — перед ПЕРВОЙ ногой
         // пары, на СУММУ входов всех её ног (ERC-20 approve задаёт allowance, а не прибавляет; каждая нога списывает свой
         // вход). Раньше вторая нога пары слала свой approve по allowance до бандла — лишняя транзакция. Одна нога на
         // пару — как раньше (сумма = её вход). Котировка считает так же (quote/approve_bundle.rs).
-        let pair =
-            |(r, p, ..): &(Address, Vec<Address>, U256, U256)| (*r, p[0]) == (router, token_in);
+        let pair = |other: &ForkLeg| (other.router, other.path[0]) == (router, token_in);
         let approvals = if forks[..i].iter().any(pair) {
             Vec::new()
         } else {
             let total = forks[i..]
                 .iter()
                 .filter(|f| pair(f))
-                .fold(U256::ZERO, |a, f| a.saturating_add(f.2));
+                .fold(U256::ZERO, |a, f| a.saturating_add(f.amount));
             if all_approvals {
                 approve::fork_all(ctx, token_in, router, total)?
             } else {
@@ -201,14 +281,21 @@ pub async fn build(
             txs.push(BundleTx::Approve { to, data, nonce });
             nonce += 1;
         }
-        txs.push(BundleTx::ForkSwap {
-            router,
-            path: path.clone(),
-            amount_in: *amount,
-            min_out: *min,
-            to: wallet,
-            deadline,
-            nonce,
+        txs.push(match &leg.module_call {
+            Some(data) => BundleTx::PoolSwap {
+                router,
+                data: data.clone(),
+                nonce,
+            },
+            None => BundleTx::ForkSwap {
+                router,
+                path: leg.path.clone(),
+                amount_in: leg.amount,
+                min_out: leg.minimum,
+                to: wallet,
+                deadline,
+                nonce,
+            },
         });
         nonce += 1;
     }
@@ -239,7 +326,7 @@ fn fork_router(ctx: &Ctx, leg: &[Step]) -> GatewayResult<(Address, &'static Fami
             ),
         ));
     }
-    let router = ctx.dex_addr("dex.router", family.id)?;
+    let router = super::super::pools::deltaswap::router(ctx, &first.entry)?;
     for s in leg {
         if !s.entry.family.fork {
             return Err(ctx.err(
@@ -247,7 +334,7 @@ fn fork_router(ctx: &Ctx, leg: &[Step]) -> GatewayResult<(Address, &'static Fami
                 "нога смешивает форк и не-форк — бандл такую ногу одним вызовом не собирает",
             ));
         }
-        if ctx.dex_addr("dex.router", s.entry.family.id)? != router {
+        if super::super::pools::deltaswap::router(ctx, &s.entry)? != router {
             return Err(ctx.err(
                 ErrorCode::NoRoute,
                 "нога форка пересекает роутеры — один вызов swapExactTokens… её не исполнит",
@@ -334,7 +421,7 @@ async fn router_execute(
                     "минимум выхода шага 0 — обмен без минимума в бандл не ставится",
                 ));
             }
-            commands.push(chain::command(ctx, s, fmt, wallet)?);
+            commands.push(chain::routed_command(ctx, s, fmt, wallet, (router, permit2)).await?);
         }
         total_min = total_min.saturating_add(last.order.min_out);
         legs_min.push(last.order.min_out);

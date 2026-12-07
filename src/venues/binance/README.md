@@ -40,6 +40,7 @@
 | `transfers.rs` | Вывод withdraw/apply (свой withdrawOrderId, walletType), статус по idList, поиск по withdrawOrderId; не чаще `venue.withdraw_history_min_ms` |
 | `deposits.rs` | Депозит по хешу (txId), удержание вывода — статус 6 (решение 150); отказ вывода −4060 CAPITAL_WITHDRAW_USER_ASSET_LOCK_DEPOSIT → WithdrawLocked (решение 166, errors.rs) |
 | `fund_move.rs` | Funding → Spot после зачисления (`venue.deposit_to_spot`) |
+| `settle.rs` | Расчётный круг Base USDC ↔ USDT (контракт `supports_settlement_*`): ордер — свой `newClientOrderId` сохраняется до отправки (trade.rs → `settlement_intent::before_send`), сверка только чтением `GET /api/v3/order` по `origClientOrderId` (символ, сторона, origQty), оборот `cummulativeQuoteQty` → `note_gross` (order_state.rs; `< 0` — «данные недоступны» по доке → итог не подтверждён); вывод — свой `withdrawOrderId` до отправки (transfers.rs), сверка по нему в истории выводов (последние 7 дней, запись с тем же `withdrawOrderId`, монета и сеть). Прямое зачисление на спот (`supports_settlement_credit`) — true по решению Тиграна 28.11.2026: «selected wallet» депозита в аккаунте бота — Spot (дока Withdraw, walletType: «Default walletType is the current "selected wallet" under wallet->Fiat and Spot/Funding->Deposit»; по API не читается); выбрать Funding — флаг вернуть в false. Факт бота: `venue.withdraw_wallet` [binance] = `spot` |
 | `account.rs`, `all_balances.rs`, `key_check.rs` | Баланс спота; панель «Балансы» (Спот, Фонд, Все кошельки); «Проверить подключение» (apiRestrictions, canTrade/…, travel rule) |
 | `user_stream.rs`, `user_stream_conn.rs`, `account_update.rs` | Поток аккаунта WebSocket API (`userDataStream.subscribe.signature`), balanceUpdate → MarketEvent::Balance |
 | `withdraw_ready.rs` | Решение 253: остатки монет из outboundAccountPosition, ожидание доступности вывода (контракт withdraw_ready: событие, по сроку — GET /api/v3/account), своя покупка монеты — окно «ещё не доступна для вывода» (−4026/−4024 → WithdrawLocked в transfers.rs по venue.withdraw_unready_window_ms). Дополнение t89: отметка — у любой своей сделки (покупки и продажи) по монете и котируемой монете (USDT выручки), событие остатков — только после своего ордера, контракт since_own_trade (пауза ядра) |
@@ -72,3 +73,7 @@
 6. Множитель `discount` (0.75 или 0.25 в примерах документации); монета комиссии в fills при скидке BNB.
 7. Ответ `questionnaire-requirements` (значение "NIL"), get-funding-asset — видна ли крипта на Фонде.
 8. Формат событий потока аккаунта WebSocket API (обёртка `subscriptionId` + `event`).
+
+## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
+
+- `withdraw_address.rs` — белый список адресов вывода до покупки (GET /sapi/v1/capital/withdraw/address/list), только при `venue.withdraw_address_book` = да. Статус вывода вне перечня Withdraw History (0, 2, 3, 4, 6) — явная ошибка «неописанный статус N в Withdraw History» и строка журнала venue.transfer (не отказ, не тихое ожидание). Владелец 29.11: белый список на Binance выключен — настройку не ставит. `withdrawal_status_for` — сеть и тикер заявки (../record_view.rs), затем привязка контракта по факту суммы.

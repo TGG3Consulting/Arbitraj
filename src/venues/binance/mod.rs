@@ -5,6 +5,8 @@
 //! От чего зависит: файлы этой папки, gateway, settings, secrets, storage.
 //! Настройки: venue.* с областью «binance», feed.stale_after_ms; секреты binance.api_key, binance.api_secret,
 //! binance.sbe_api_key (решение 425: быстрый стакан SBE — sbe_*.rs, fast.rs).
+//! Расчётный круг Base (USDC ↔ USDT): ордер и вывод с сохранением своего ID до отправки и сверкой — settle.rs,
+//! trade.rs, transfers.rs; прямое зачисление на спот — по решению Тиграна 28.11.2026: «selected wallet» депозита — Spot (supports_settlement_credit = true).
 //!
 //! Только по официальной документации Binance (https://developers.binance.com/legacy-docs/binance-spot-api-docs/ и
 //! Wallet SAPI https://developers.binance.com/docs/wallet/). Ссылки — в шапке каждого файла и в README.md папки.
@@ -17,6 +19,8 @@ pub mod book;
 pub mod book_print;
 pub mod ctx;
 pub mod delist;
+mod denomination;
+mod denomination_store;
 pub mod deposit_addr;
 pub mod deposits;
 pub mod depth;
@@ -49,6 +53,7 @@ pub mod sbe_conn;
 pub mod sbe_pair;
 pub mod sbe_run;
 pub mod sbe_snap;
+pub mod settle;
 pub mod sign;
 pub mod subs;
 pub mod symbols;
@@ -60,6 +65,8 @@ pub mod transfers;
 pub mod user_stream;
 pub mod user_stream_conn;
 pub mod wallet;
+mod withdraw_address;
+mod withdraw_diag;
 pub mod withdraw_ready;
 pub mod ws;
 pub mod ws_conn;
@@ -130,6 +137,99 @@ impl Venue for Binance {
         self.ctx.venue()
     }
 
+    /// Расчётный круг Base: отпечаток публичного ключа API торгового счёта (gateway/settlement_intent.rs account).
+    fn settlement_account(&self) -> GatewayResult<String> {
+        crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
+    }
+
+    /// Ордер конверсии USDC ↔ USDT: лимитный IOC/FOK (trade.rs) со своим newClientOrderId, сохранённым до отправки,
+    /// сверка только чтением GET /api/v3/order (settle.rs inspect), оборот cummulativeQuoteQty → note_gross
+    /// (order_state.rs result).
+    fn supports_settlement_order(&self) -> bool {
+        true
+    }
+
+    /// Сохранённая заявка — ордер расчётной пары по справочнику exchangeInfo (settle.rs matches).
+    fn matches_settlement_order(
+        &self,
+        p: &crate::gateway::pending::PendingRef,
+        asset: &str,
+        quote: &str,
+    ) -> bool {
+        settle::matches(&self.ctx, &self.symbols, p, asset, quote)
+    }
+
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар этой биржи (symbols.rs: tick_size, step_size — по официальной документации, ссылка в
+    /// шапке symbols.rs). Настройки не читает. None — пары asset-quote нет в справочнике.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &[r.tick_size], &[r.step_size])
+    }
+
+    /// Только GET: окончательный итог сохранённого ордера конверсии (settle.rs inspect).
+    async fn inspect_settlement_order(
+        &self,
+        req: TradeRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<TradeResult>> {
+        settle::inspect(&self.ctx, req, p).await
+    }
+
+    /// Вывод со своим withdrawOrderId, сохранённым до отправки (transfers.rs), сверка после потери ответа — по нему в
+    /// истории выводов (settle.rs withdraw; Withdraw History: «can be used here for query»).
+    fn supports_settlement_withdrawal(&self) -> bool {
+        true
+    }
+
+    /// Белый список адресов вывода Binance (−4035) — проверка до покупки, если в кабинете он включён
+    /// (venue.withdraw_address_book; withdraw_address.rs). Аудит круга Base 29.11.2026.
+    fn requires_withdraw_destination_check(&self) -> bool {
+        true
+    }
+
+    /// Нужен ли адрес для проверки: только при venue.withdraw_address_book = да (иначе — как раньше, без проверки).
+    async fn needs_withdraw_destination_address(
+        &self,
+        _asset: &Asset,
+        _network: &str,
+    ) -> GatewayResult<bool> {
+        Ok(withdraw_address::enabled(&self.ctx))
+    }
+
+    /// Только чтение: GET /sapi/v1/capital/withdraw/address/list (withdraw_address.rs). Принимает: монету тикером
+    /// Binance, сеть Binance, адрес. Ошибки: WithdrawRejected — записи нет; коды Binance, связь.
+    async fn check_withdraw_destination(
+        &self,
+        asset: &Asset,
+        network: &str,
+        address: &str,
+    ) -> GatewayResult<()> {
+        if !withdraw_address::enabled(&self.ctx) {
+            return Ok(());
+        }
+        withdraw_address::check(&self.ctx, &asset.ticker, network, address).await
+    }
+
+    /// Зачисление депозита сразу на спот (торговый счёт), без второго перевода. Решение Тиграна 28.11.2026 (через
+    /// арбитра): «выбранный кошелёк» депозита в аккаунте бота — Spot. Дока (Withdraw, параметр walletType,
+    /// https://developers.binance.com/docs/wallet/capital/withdraw): «Default walletType is the current "selected
+    /// wallet" under wallet->Fiat and Spot/Funding->Deposit». Прочитать этот выбор по API документация не даёт, поэтому
+    /// флаг держится на решении Тиграна. УСЛОВИЕ: если в кабинете выбрать Funding — флаг вернуть в false (депозит на
+    /// Funding требует второго перевода, fund_move.rs, что контракт расчётного круга запрещает).
+    fn supports_settlement_credit(&self) -> bool {
+        true
+    }
+
+    /// Расчётный круг Base: создан ли вывод с потерянным ответом — по своему withdrawOrderId (settle.rs withdraw).
+    async fn resolve_withdraw(
+        &self,
+        req: WithdrawRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<Transfer>> {
+        settle::withdraw(&self.ctx, req, p).await
+    }
+
     fn kind(&self) -> VenueKind {
         VenueKind::Cex
     }
@@ -149,6 +249,16 @@ impl Venue for Binance {
 
     async fn coin_networks_of(&self, ticker: &str) -> GatewayResult<Vec<CoinNetworkInfo>> {
         wallet::coin_networks_of(&self.ctx, &self.nets, ticker).await
+    }
+
+    fn market_units_per_raw(
+        &self,
+        asset: &Asset,
+        network: &str,
+        withdrawing: bool,
+    ) -> Result<Option<Decimal>, String> {
+        self.nets
+            .units_per_raw(&self.ctx, asset, network, withdrawing)
     }
 
     async fn subscribe_market(
@@ -259,6 +369,20 @@ impl Venue for Binance {
         transfers::withdrawal_status(&self.ctx, venue_ref).await
     }
 
+    /// Запись по ID заявки — сеть и тикер заявки (venues/record_view.rs, аудит круга Base 29.11.2026), затем привязка
+    /// контракта по факту суммы (bind_net_withdrawal).
+    async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
+        let found = self.withdrawal_status(&created.venue_ref).await?;
+        let (mut sent, note) = crate::venues::record_view::withdrawal_as_request(created, found);
+        if let Some(n) = note {
+            self.ctx
+                .log(crate::storage::journal::Level::Info, "venue.transfer", n)
+                .await;
+        }
+        transfers::bind_net_withdrawal(created, &mut sent);
+        Ok(sent)
+    }
+
     async fn deposit_address(&self, asset: &Asset, network: &str) -> GatewayResult<String> {
         deposit_addr::deposit_address(&self.ctx, &self.addrs, asset, network).await
     }
@@ -361,8 +485,11 @@ impl Venue for Binance {
     /// - confirm = true (решение 213, по содержимому): lastUpdateId кадра частичного стакана описан только как «Last
     ///   update ID», связь с lastUpdateId GET /api/v3/depth документация даёт лишь для потока изменений (U, u — «How to
     ///   manage a local order book correctly»); сравниваются первые venue.depth_levels уровней (book_print.rs).
-    fn feed_health(&self) -> Option<crate::gateway::feed_health::FeedHealth> {
-        Some(self.books.feed.health(false, true, true))
+    fn feed_health_for(
+        &self,
+        pair: Option<(&str, &str)>,
+    ) -> Option<crate::gateway::feed_health::FeedHealth> {
+        Some(self.books.feed.health_for(false, true, true, pair))
     }
 
     /// Решение 213: отпечатки стакана пары для подтверждения тихой пары по содержимому (book_print.rs).

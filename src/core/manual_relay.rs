@@ -74,13 +74,42 @@ pub async fn run(core: &Core, deal: Deal) {
         deal.note("Продать и перегнать: остаток зачисления на этой бирже не решён — перегона нет, продажа здесь");
         return Box::pin(super::sell::market(core, deal, BUTTON)).await;
     }
-    let a = deal.direction.asset.clone();
-    let here = super::trade_ops::deal_value(core, &deal).await.map(|x| x.0);
+    let a = deal.held_asset().clone();
+    let raw = super::trade_ops::deal_quote(core, &deal).await;
+    let upper_here = raw.as_ref().ok().map(|(amount, _, _)| *amount);
+    let here = super::sell_turn_fresh::settled(core, &deal, raw)
+        .await
+        .map(|x| x.0)
+        .map_err(|e| e.message);
     let (list, skipped) = super::manual_relay_targets::targets(core, &deal);
     let (d, a) = (&deal, &a);
     let vals = join_all(list.iter().map(|to| async move {
         let acc = super::dex_account::for_relay(core, d, to).ok().flatten();
-        let r = super::relay_value::value_at(core, &d.at, to, a, d.qty, acc.as_ref()).await;
+        let r = if super::manual_price::needs_individual_return(core, d) {
+            match super::relay_value::value_parts(core, &d.at, to, a, d.qty, acc.as_ref()).await {
+                Ok(p) if p.net > Decimal::ZERO => {
+                    super::manual_price::individual_value(core, d, to, p.net, p.cash).await
+                }
+                Ok(p) => Ok(p.net),
+                Err(e) => Err(e),
+            }
+        } else {
+            // Решение арбитра 29.11.2026: возврат выручки с цели в другой монете — путём денежного круга, его затраты
+            // в оценке (usdt_return_circle.rs; цель в USDT — 0, как раньше).
+            match super::relay_value::value_parts(core, &d.at, to, a, d.qty, acc.as_ref()).await {
+                Ok(p) => {
+                    let back = super::usdt_return_circle_cost::relay_cost(
+                        core,
+                        d,
+                        to,
+                        acc.as_ref(),
+                        p.cash,
+                    );
+                    Box::pin(back).await.map(|c| p.net - c)
+                }
+                Err(e) => Err(e),
+            }
+        };
         (to.clone(), r)
     }))
     .await;
@@ -107,7 +136,7 @@ pub async fn run(core: &Core, deal: Deal) {
         .into_iter()
         .filter_map(|(t, r)| r.ok().map(|v| (t, v)))
         .collect();
-    let choice = pick(here.as_ref().ok().copied(), &ok);
+    let choice = pick(here.as_ref().ok().copied().or(upper_here), &ok);
     let text = format!(
         "«Продать и перегнать»: оценка площадок — {}; выбор — {}",
         lines.join("; "),
@@ -130,13 +159,20 @@ pub async fn run(core: &Core, deal: Deal) {
         .await;
     match choice {
         Pick::Here => super::sell::market(core, deal, BUTTON).await,
-        Pick::There(to, _) => relay_to(core, deal, to).await,
+        Pick::There(to, _) => relay_to(core, deal, to, true).await,
     }
 }
 
 /// Перегон на выбранную площадку и сразу продажа там по рынку кнопкой. Принимает: ядро, сделку, цель. Ошибок нет.
-async fn relay_to(core: &Core, mut deal: Deal, to: VenueId) {
-    let (from, a) = (deal.at.clone(), deal.direction.asset.clone());
+pub(super) async fn relay_to(core: &Core, mut deal: Deal, to: VenueId, sell_here_on_refusal: bool) {
+    let (from, a) = (
+        deal.at.clone(),
+        deal.relay_route
+            .as_ref()
+            .map(|r| &r.asset)
+            .unwrap_or_else(|| deal.held_asset())
+            .clone(),
+    );
     // Решение 185: сделка без счёта DEX перегоняется на DEX кошельком строки биржи, где монета, — счёт до перевода.
     if deal.dex_account.is_none()
         && let Ok(Some(acc)) = super::dex_account::for_relay(core, &deal, &to)
@@ -150,23 +186,59 @@ async fn relay_to(core: &Core, mut deal: Deal, to: VenueId) {
     deal.step = Step::Transfer;
     // Решение 413 (повторное ревью, С-1): получатель перегона — для распределения долей на его счёте.
     deal.transit_to = Some(to.clone());
+    if deal.relay_route.is_some()
+        && let Err(e) = super::persist::save_deal(&core.inner.deps.db, &deal).await
+    {
+        deal.transit_to = None;
+        deal.relay_route = None;
+        return super::manual_price_exec::stop(core, deal, &format!("Маршрут не сохранён: {e}"))
+            .await;
+    }
     super::ledger::save(core, &deal).await;
     let price = deal.buy.as_ref().map(|b| b.avg_price).unwrap_or_default();
     let mut gas = Vec::new();
-    let res =
-        super::transfers::send_trade(core, &deal.id, (&from, &to), &a, deal.qty, &mut gas).await;
+    let res = match &deal.relay_route {
+        Some(r) => {
+            super::transfers::send_route(
+                core,
+                &deal.id,
+                r,
+                super::recovery_route::Policy::Manual,
+                deal.qty,
+                &mut gas,
+            )
+            .await
+        }
+        None => {
+            super::transfers::send_trade(core, &deal.id, (&from, &to), &a, deal.qty, &mut gas).await
+        }
+    };
     // Решение 236, дополнение: газ неудачных переводов из кошелька DEX (откат, отмена) — в затраты сделки.
     super::deal_gas::charge(core, &mut deal, &from, &mut gas).await;
     // Решение 413 (третье ревью, М-2): вывода не было (исход известен) — сделка не в пути.
     if matches!(&res, Err(e) if !e.outcome_unknown()) {
         deal.transit_to = None;
+        deal.relay_route = None;
     }
     match res {
         Ok((sent, credited, chain)) => {
             if let Some(line) = chain {
                 deal.note(line);
             }
+            if deal.relay_route.take().is_some() && a != *deal.held_asset() {
+                deal.position_asset = Some(Box::new(a.clone()));
+            }
             super::fills::transfer(core, &mut deal, &sent, &credited, &to, price).await;
+            if deal.position_asset.is_some()
+                && let Err(e) = super::persist::save_deal(&core.inner.deps.db, &deal).await
+            {
+                return super::manual_price_exec::stop(
+                    core,
+                    deal,
+                    &format!("Зачисление подтверждено, запись позиции: {e}"),
+                )
+                .await;
+            }
             deal.relays += 1;
             let tg = hu::Msg::new(hu::INFO, "Монета перегнана кнопкой «Продать и перегнать»")
                 .line(format!(
@@ -197,10 +269,14 @@ async fn relay_to(core: &Core, mut deal: Deal, to: VenueId) {
         Err(e) => {
             super::withdraw_refused::mark_at(core, &mut deal, &from, &e);
             // Решение 253 (г): отказ запоминается по паре «монета + биржа» — новые входы с неё закрыты.
-            let asset = deal.direction.asset.clone();
+            let asset = a.clone();
             super::withdraw_block::close(core, &deal.id, &asset, &from, &e).await;
             let why = format!("перегон на {} не состоялся: {e}", to.0);
-            here_after(core, deal, &why).await
+            if sell_here_on_refusal {
+                here_after(core, deal, &why).await
+            } else {
+                super::manual_price_exec::stop(core, deal, &why).await
+            }
         }
     }
 }
@@ -208,7 +284,7 @@ async fn relay_to(core: &Core, mut deal: Deal, to: VenueId) {
 /// Перевод не состоялся (исход известен): монеты на месте — продажа здесь кнопкой; нет — сделка остановлена.
 /// Принимает: ядро, сделку, причину. Ошибок нет.
 async fn here_after(core: &Core, mut deal: Deal, why: &str) {
-    let (at, a) = (deal.at.clone(), deal.direction.asset.clone());
+    let (at, a) = (deal.at.clone(), deal.held_asset().clone());
     let hand = super::manual_halted::on_hand(core, &deal, &at, &a, deal.qty).await;
     match super::relay_here::place(why, hand) {
         super::relay_here::Place::SellHere(q, note) => {

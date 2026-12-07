@@ -38,8 +38,23 @@ pub fn window(ctx: &Ctx) -> GatewayResult<(i64, i64)> {
 
 /// Что делает: записи истории в окне. Принимает: путь (deposit-records / withdrawal-records), доп. параметры.
 /// Возвращает: массив записей. Ошибки: NotConfigured (окно), ключи, связь, коды Bitget, data не массив.
-pub async fn fetch(ctx: &Ctx, path: &str, mut q: Params) -> GatewayResult<Vec<Value>> {
+pub async fn fetch(ctx: &Ctx, path: &str, q: Params) -> GatewayResult<Vec<Value>> {
+    fetch_from(ctx, path, q, None).await
+}
+
+/// Что делает: то же, но начало окна не позже since_ms (время заявки вывода): заявка старше venue.history_window_s
+/// остаётся в запросе (аудит круга Base 29.11.2026 — иначе опрос не находил её вечно). Принимает: путь, параметры,
+/// since_ms (None — окно как есть). Возвращает и ошибки — как fetch (наибольший промежуток в документации не указан:
+/// отказ Bitget по промежутку — ошибка с кодом Bitget, не «не найден»).
+pub async fn fetch_from(
+    ctx: &Ctx,
+    path: &str,
+    mut q: Params,
+    since_ms: Option<i64>,
+) -> GatewayResult<Vec<Value>> {
     let (start, end) = window(ctx)?;
+    let span = end.saturating_sub(start);
+    let start = since_ms.map_or(start, |s| start.min(s.saturating_sub(span)));
     q.push(("startTime", start.to_string()));
     q.push(("endTime", end.to_string()));
     let data = rest::signed(ctx, Method::GET, path, q, None, Op::Other).await?;

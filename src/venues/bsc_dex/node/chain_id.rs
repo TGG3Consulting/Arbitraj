@@ -5,8 +5,9 @@
 //! нет). Id сети в боте (dex.chain) при подписке тоже обязателен: не задан — подписки нет.
 //! Кто вызывает: send/tx.rs (chain_id — до отправки, решение 398), exec/txs.rs, exec/bundle_sim.rs, connection*.rs,
 //! venue.rs.
-//! От чего зависит: ctx.rs, node/rpc.rs.
-//! Настройки: dex.evm_chain_id, dex.chain [bsc_dex].
+//! От чего зависит: ctx.rs, node/rpc.rs, node/failover.rs (switchable), send/gas_mode.rs (endpoint_chain).
+//! Настройки: dex.evm_chain_id, dex.chain [bsc_dex]; dex.verify_retry_s [площадка DEX] — пауза повтора сверки при
+//! подписке (сеть с профилем, сбой связи; аудит settle-node п. 1).
 //!
 //! eth_chainId — https://github.com/ethereum/execution-apis/tree/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth ;
 //! chainId в подписи — https://eips.ethereum.org/EIPS/eip-155 .
@@ -24,7 +25,20 @@ use super::rpc;
 
 /// Что делает: номер цепи EVM площадки. Возвращает: chainId. Ошибки: NotConfigured — dex.evm_chain_id не задана.
 pub fn chain_id(ctx: &Ctx) -> GatewayResult<u64> {
-    ctx.int("dex.evm_chain_id")
+    let id = ctx.int("dex.evm_chain_id")?;
+    if let Some(p) = crate::settings::evm_profiles::profile(ctx.place.id)
+        .or_else(|| crate::settings::evm_profiles::by_chain_id(id))
+        && (p.evm_chain_id != id || ctx.text("dex.chain")? != p.chain)
+    {
+        return Err(ctx.not_set(
+            "dex.evm_chain_id",
+            format!(
+                "{}: ожидается {} (chainId {})",
+                p.venue, p.chain, p.evm_chain_id
+            ),
+        ));
+    }
+    Ok(id)
 }
 
 /// Что делает: сверка ответа eth_chainId узла с dex.evm_chain_id. Принимает: окружение, chainId узла.
@@ -52,8 +66,15 @@ pub fn describe(ctx: &Ctx) -> Result<String, String> {
 }
 
 /// Что делает: проверка сети перед подпиской на рынок — dex.chain и dex.evm_chain_id заданы, eth_chainId узла равен
-/// dex.evm_chain_id. Узел не ответил — подписка идёт как раньше (её собственные запросы покажут сбой связи), в журнал
-/// venue.chain_check — предупреждение; узел другой сети — подписки нет.
+/// dex.evm_chain_id. Узел другой сети — подписки нет. Узел не ответил:
+/// - BSC (сеть без профиля) — подписка идёт как раньше (её собственные запросы покажут сбой связи), в журнал
+///   venue.chain_check — предупреждение;
+/// - сеть с профилем (Base, Ethereum: gas_mode::endpoint_chain задан) — аудит settle-node п. 1: при сбое связи
+///   (failover::switchable — связь, таймаут, 5xx, 429) подписка не обрывается, а ждёт: сверка повторяется через
+///   dex.verify_retry_s (та же пауза «узел не ответил — повтор», что у проверки пулов), пока узел не ответит; в журнал
+///   venue.chain_check — предупреждение одной записью на причину. dex.verify_retry_s не задана — прежний отказ с
+///   причиной (повтор — при пересборке или изменении настроек). Прочие ошибки (настройка, ключ, ответ) — отказ.
+///
 /// Принимает: окружение. Ошибки: NotConfigured — настройка не задана; BadResponse — узел другой сети.
 pub async fn check_start(ctx: &Ctx) -> GatewayResult<()> {
     if ctx.text("dex.chain")?.trim().is_empty() {
@@ -63,16 +84,19 @@ pub async fn check_start(ctx: &Ctx) -> GatewayResult<()> {
         ));
     }
     let want = chain_id(ctx)?;
-    match rpc::call::<U64>(ctx, "eth_chainId", json!([])).await {
-        Ok(got) if got.to::<u64>() == want => {
-            warn_once(ctx.place.id, None);
-            Ok(())
-        }
-        Ok(got) => Err(ctx.err(
-            ErrorCode::BadResponse,
-            format!("узел другой сети: chainId {got}, у площадки {want} (dex.evm_chain_id) — подписки на рынок нет"),
-        )),
-        Err(e) => {
+    loop {
+        let e = match rpc::call::<U64>(ctx, "eth_chainId", json!([])).await {
+            Ok(got) if got.to::<u64>() == want => {
+                warn_once(ctx.place.id, None);
+                return Ok(());
+            }
+            Ok(got) => return Err(ctx.err(
+                ErrorCode::BadResponse,
+                format!("узел другой сети: chainId {got}, у площадки {want} (dex.evm_chain_id) — подписки на рынок нет"),
+            )),
+            Err(e) => e,
+        };
+        if super::super::send::gas_mode::endpoint_chain(ctx).is_none() {
             let m = format!(
                 "сеть узла не сверена перед подпиской (eth_chainId): {} — подписка идёт, сверка — в «Проверить подключение»",
                 e.message
@@ -81,8 +105,28 @@ pub async fn check_start(ctx: &Ctx) -> GatewayResult<()> {
             if warn_once(ctx.place.id, Some(&e.message)) {
                 ctx.log(Level::Warn, "venue.chain_check", m, None).await;
             }
-            Ok(())
+            return Ok(());
         }
+        if !super::failover::switchable(&e) {
+            return Err(e);
+        }
+        let pause = ctx.int("dex.verify_retry_s").map_err(|n| {
+            ctx.err(
+                e.code,
+                format!(
+                    "{} — повтор сверки сети невозможен: {}",
+                    e.message, n.message
+                ),
+            )
+        })?;
+        if warn_once(ctx.place.id, Some(&e.message)) {
+            let m = format!(
+                "сеть узла не сверена перед подпиской (eth_chainId): {} — подписка ждёт, повтор через {pause} с (dex.verify_retry_s)",
+                e.message
+            );
+            ctx.log(Level::Warn, "venue.chain_check", m, None).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(pause)).await;
     }
 }
 

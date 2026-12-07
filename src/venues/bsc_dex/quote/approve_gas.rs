@@ -31,6 +31,16 @@ pub async fn units(
     coin_dec: u8,
     usdt_dec: u8,
 ) -> GatewayResult<Option<u64>> {
+    Ok(details(q, quote, coin_dec, usdt_dec).await?.map(|(u, _)| u))
+}
+
+/// Суммарный замер газа и количество отдельных транзакций разрешений (плата за публикацию Base начисляется каждой).
+pub async fn details(
+    q: &Quoting,
+    quote: &Quote,
+    coin_dec: u8,
+    usdt_dec: u8,
+) -> GatewayResult<Option<(u64, usize)>> {
     let ctx = &q.ctx;
     // Продажа нативной BNB (решение 62): платит роутер из WRAP_ETH — разрешений кошелька нет (exec/native.rs).
     if quote.side == Side::Sell && super::super::exec::native::is_native(ctx, &quote.asset) {
@@ -63,6 +73,29 @@ pub async fn units(
         Side::Sell => (e.coin, num::to_units(quote.fillable_qty, coin_dec)),
     };
     let amount = amount.ok_or_else(bad)?;
+    if matches!(hop.fee_mode,Some(crate::core::types::RouterFeeMode::BancorLegacy{native:true,..}|crate::core::types::RouterFeeMode::Mooniswap{native:true,..}|crate::core::types::RouterFeeMode::DefiPlaza{native:true,..}|crate::core::types::RouterFeeMode::YieldBasis{native:true,..}|crate::core::types::RouterFeeMode::BalancerV1{native:true,..}|crate::core::types::RouterFeeMode::BancorV3{native:true,..}|crate::core::types::RouterFeeMode::UniswapV1{native:true,..})) && token==ctx.addr("dex.native_wrapped")?{return Ok(None);}
+    if let Some(crate::core::types::RouterFeeMode::FluxEth{target,..})=hop.fee_mode {
+        let m=super::super::exec::flux_eth::Market::read(ctx,&e,ctx.dex_addr("dex.universal_router",e.family.id)?!=target)?;
+        if target!=m.router{return Err(bad());}
+        if token==m.wrapped{return Ok(None);}
+        let owner=signer::address(ctx)?; let (_,now)=q.heads.at(ctx).await?;
+        if m.module {let current=q.allow.erc20(ctx,token,owner,target).await?;let n=approve::fork_known(ctx,token,target,current,amount)?.len();if n==0{return Ok(None);}return Ok(measured(q,&e.pool.reference,quote.side)?.map(|gas|(gas,n)));}
+        let r=q.allow.read(ctx,token,owner,m.permit,m.router).await?;
+        let count=approve::lacking(ctx,&r,(token,m.permit,m.router),amount,now)?.len();
+        if count==0{return Ok(None);} return Ok(measured(q,&e.pool.reference,quote.side)?.map(|gas|(gas,count)));
+    }
+    if matches!(&e.pool.state,crate::core::types::PoolState::Carbon(s) if s.native_side.and_then(|i|s.tokens.get(i)).copied()==Some(token)){return Ok(None);}
+    if super::ekubo_v2_pricing::enabled(&e) && matches!(&e.pool.state,crate::core::types::PoolState::Ekubo(d) if d.native==Some(token)) {return Ok(None);}
+    if route.mode==RouteMode::Direct && e.family.variant==super::super::pools::family_variant::Variant::Surge
+        && e.family.executor_kind.is_none(){return Ok(None);}
+    if quote.side == Side::Buy
+        && super::vista_pricing::native_router(&e)
+        && ctx
+            .text("venue.quote_asset")
+            .is_ok_and(|t| super::vista_pricing::cash(ctx, &t, token))
+    {
+        return Ok(None);
+    }
     // Решение 122 (часть X): маршрут через исполнитель ArbExecutor — одно разрешение ERC-20 исполнителю, без Permit2
     // (память — wallet/allow_cache.rs::erc20). Газ — тот же измеренный пробным обменом (верхняя оценка).
     let native = super::super::exec::native::is_native(ctx, &quote.asset);
@@ -71,7 +104,7 @@ pub async fn units(
         if q.allow.erc20(ctx, token, wallet, x).await? >= amount {
             return Ok(None);
         }
-        return measured(q, &e.pool.reference, quote.side);
+        return Ok(measured(q, &e.pool.reference, quote.side)?.map(|u| (u, 1)));
     }
     // Решение 271 (дополнение): исполнимый граф формы «бандл» без исполнителя (exec/trade.rs → exec/bundle_trade.rs) —
     // разрешения по всем группам бандла, а не только по первому хопу первой доли (quote/approve_bundle.rs).
@@ -79,14 +112,26 @@ pub async fn units(
         && route.executable
         && super::graph_exec::graph_form(ctx, route) == super::graph_exec::GraphForm::Bundle
     {
-        return super::approve_bundle::units(q, quote, route, (coin_dec, usdt_dec)).await;
+        return super::approve_bundle::details(q, quote, route, (coin_dec, usdt_dec)).await;
     }
     // Решение 271 (ревью): первый хоп — форк (граф, без исполнителя) — нога форка в бандле: одно ERC-20 approve роутеру
     // форка на токен входа (exec/bundle.rs, wallet/approve.rs::fork_missing — тот же allowance(кошелёк, роутер)).
     // Решение 280: первый хоп — V2-форк без роутера (без исполнителя маршрут — сигнал): роутера нет, разрешение пошло
     // бы исполнителю — газ, измеренный пробой (dex.router не читается).
+    let permit_market = super::direct_allowance::permit_router(ctx,&e,route.mode,hop.fee_mode)?;
+    if permit_market.is_none() && route.mode == RouteMode::Direct
+        && let Some(router) = super::direct_allowance::spender(ctx, &e, hop.fee_mode, native)?
+    {
+        let wallet = signer::address(ctx)?;
+        let current = q.allow.erc20(ctx, token, wallet, router).await?;
+        let count = approve::fork_known(ctx, token, router, current, amount)?.len();
+        if count == 0 {
+            return Ok(None);
+        }
+        return Ok(measured(q, &e.pool.reference, quote.side)?.map(|units| (units, count)));
+    }
     if super::v2_pair_quote::on(&e) {
-        return measured(q, &e.pool.reference, quote.side);
+        return Ok(measured(q, &e.pool.reference, quote.side)?.map(|u| (u, 1)));
     }
     if route.mode == RouteMode::Graph && e.family.fork {
         let router = ctx.dex_addr("dex.router", e.family.id)?;
@@ -94,9 +139,9 @@ pub async fn units(
         if q.allow.erc20(ctx, token, wallet, router).await? >= amount {
             return Ok(None);
         }
-        return measured(q, &e.pool.reference, quote.side);
+        return Ok(measured(q, &e.pool.reference, quote.side)?.map(|u| (u, 1)));
     }
-    let (ur, permit2) = if route.mode == RouteMode::Smart {
+    let (ur, permit2) = if let Some(pair)=permit_market {pair} else if route.mode == RouteMode::Smart {
         (
             ctx.addr("smart.universal_router")?,
             ctx.addr("smart.permit2")?,
@@ -111,10 +156,11 @@ pub async fn units(
     let (_, now) = q.heads.at(ctx).await?;
     // Разрешения — из памяти до транзакции кошелька (wallet/allow_cache.rs, решение 61), не с узла на каждый тик.
     let r = q.allow.read(ctx, token, wallet, permit2, ur).await?;
-    if approve::lacking(ctx, &r, (token, permit2, ur), amount, now)?.is_empty() {
+    let approvals = approve::lacking(ctx, &r, (token, permit2, ur), amount, now)?;
+    if approvals.is_empty() {
         return Ok(None);
     }
-    measured(q, &e.pool.reference, quote.side)
+    Ok(measured(q, &e.pool.reference, quote.side)?.map(|u| (u, approvals.len())))
 }
 
 /// Газ разрешений, измеренный пробным обменом в пуле (сторона покупки или продажи). Ошибки: CoinNotChecked — не измерен.

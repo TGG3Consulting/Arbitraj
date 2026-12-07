@@ -27,8 +27,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::core::Core;
-use crate::core::types::ManualRecord;
-use crate::core::view::CoreEvent;
+use crate::core::types::{ManualAction, ManualRecord};
 use crate::settings::live::Watch;
 use crate::settings::read::At;
 use crate::storage::db::Db;
@@ -55,7 +54,7 @@ pub struct Mirror {
 /// Работает, пока система запущена. Принимает: дубль и подписку на настройки (notify.*, http.timeout_ms).
 /// Ошибок не возвращает: всё пишется в журнал.
 pub async fn run(m: Mirror, mut watch: Watch) {
-    let mut rx = m.core.subscribe();
+    let (mut commands, dirty) = m.core.inner.live.subscribe_mirror();
     // Решение 251 (б): сообщения записей прошлого запуска — в память до первой сверки (правятся, не шлются заново).
     m.restore().await;
     loop {
@@ -70,16 +69,16 @@ pub async fn run(m: Mirror, mut watch: Watch) {
             }
         };
         tokio::select! {
-            ev = rx.recv() => match ev {
-                Ok(CoreEvent::Command(v)) => {
+            outcome = commands.recv() => match outcome {
+                Ok(v) => {
                     m.reconcile().await;
                     m.outcome(&v).await;
                 }
-                Ok(_) => {}
-                // Решение 334: отстали от событий ядра — итог команды (CoreEvent::Command) мог пропасть: не молча.
+                // Отставание возможно только при переполнении самого кольца итогов кнопок.
                 Err(RecvError::Lagged(n)) => super::mirror_lag::lagged(&m.notifier, n),
                 Err(RecvError::Closed) => return,
             },
+            _ = dirty.notified() => {}
             _ = sleep_until(wake) => {}
             c = watch.next() => if c.is_none() { return },
         }
@@ -153,8 +152,15 @@ impl Mirror {
             )
             .await;
         }
-        for (_, sent) in &diff.gone {
+        for (record, sent) in &diff.gone {
+            let recovered = record
+                .buttons
+                .iter()
+                .any(|button| matches!(button.action, ManualAction::CheckWithdrawalBalance { .. }));
             for id in &sent.msgs {
+                if recovered && tg.delete_message(chat, *id).await.is_ok() {
+                    continue;
+                }
                 let t = telegram(&closed_text(&sent.text, None));
                 if let Err(e) = tg.edit_html(chat, *id, &t, None).await {
                     self.log(
@@ -185,13 +191,14 @@ impl Mirror {
         };
         for r in &unsent {
             let (text, kb) = record_message_for(r, all);
+            super::chat_pace::wait(chat, None).await;
             match tg.send_html(chat, &telegram(&text), kb).await {
                 Ok(id) => {
                     lock(&self.state).mark_sent(&r.key, text, id, Instant::now());
                     // Решение 251: полный текст причины — в журнал (в сообщении — коротко, «полностью — в журнале»).
                     self.log_full(r).await;
                 }
-                Err(e) => return self.tg_error(e, "сообщение записи").await,
+                Err(e) => return self.tg_error(chat, e, "сообщение записи").await,
             }
         }
         self.remind(tg, (chat, all), &recs, &allowed).await;

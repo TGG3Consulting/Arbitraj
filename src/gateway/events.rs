@@ -18,6 +18,21 @@ use crate::core::types::{
 
 use super::errors::GatewayError;
 
+/// Непрозрачное имя источника внутри одной площадки. Имена назначает адаптер.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SourceId(String);
+impl SourceId {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self(name.into())
+    }
+}
+
+/// Формат прежних событий единственного поставщика, до появления поля source.
+fn legacy_rfq_source() -> SourceId {
+    SourceId::new("Hashflow")
+}
+
 /// Событие от адаптера в канал, переданный в subscribe_market: рынок (стакан, пул) и то,
 /// что решает, можно ли торговать монетой (проверка налогов, крючков, состояние каналов отправки).
 /// Ядро обновляет своё состояние и передаёт всё в интерфейс (api/ws.rs).
@@ -25,6 +40,15 @@ use super::errors::GatewayError;
 pub enum MarketEvent {
     /// Полный актуальный стакан монеты (адаптер сам собирает его из снимка и обновлений).
     Book(OrderBook),
+    /// Снимок односетевых индикативных рынков RFQ. Адрес исходной котируемой валюты и направления подтверждены API.
+    RfqMarkets {
+        #[serde(default = "legacy_rfq_source")]
+        source: SourceId,
+        venue: VenueId,
+        quote: alloy_primitives::Address,
+        markets: std::collections::BTreeMap<alloy_primitives::Address, (bool, bool)>,
+        expires_ms: i64,
+    },
     /// Актуальное состояние пула DEX.
     Pool(Pool),
     /// Площадка сообщила, что данные по монете больше недостоверны
@@ -45,6 +69,8 @@ pub enum MarketEvent {
     SendChannel(SendChannelStats),
     /// DEX: состояние очереди транзакций кошелька изменилось (остановлена до ручной проверки, снята, занята).
     WalletQueue(WalletQueue),
+    /// DEX: итог асинхронной записи состояния кошелька (решение 497, W1) — тревога и ворота ядра.
+    WalletPersist(crate::core::types::WalletPersist),
     /// Биржа: монеты подписки, у которых есть торгуемая спот-пара (статус пары — из API биржи, и через API можно
     /// купить или продать хотя бы в одну сторону). Ядро подписывает DEX только на монеты с такой парой
     /// (core/subscribe.rs): пулы монет, которыми нельзя торговать на бирже, не слушаются.

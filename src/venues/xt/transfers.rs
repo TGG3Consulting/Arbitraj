@@ -79,6 +79,12 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         "clientOrderId": client_id,
     });
     turn().await;
+    if crate::gateway::settlement_intent::active() {
+        crate::gateway::settlement_intent::before_send(
+            &crate::gateway::pending::PendingRef::withdraw(&client_id),
+        )
+        .await?;
+    }
     let sent = rest::signed(
         ctx,
         Method::POST,
@@ -100,12 +106,17 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
             // Решение 231: «чем найти» — свой clientOrderId (ядро поищет ещё, outcome_resolve.rs).
             let e = e.pending(PendingRef::withdraw(&client_id));
-            match detail(ctx, ("clientOrderId", client_id.clone())).await {
-                Ok(r) => match num::text_opt(&r, "id") {
-                    Some(id) => id,
+            // Найден — итог по его status: FAIL / CANCEL — отказ (вывод не выполнен), не «принят» (аудит круга Base).
+            match detail_opt(ctx, ("clientOrderId", client_id.clone())).await {
+                Ok(Some(r)) => match num::text_opt(&r, "id") {
+                    Some(id) => match status_of(ctx, &id, &r) {
+                        Err(x) if x.code == ErrorCode::WithdrawRejected => return Err(x),
+                        Err(_) => return Err(e),
+                        Ok(_) => id,
+                    },
                     None => return Err(e),
                 },
-                Err(_) => return Err(e),
+                _ => return Err(e),
             }
         }
         Err(e) => return Err(e),
@@ -123,34 +134,43 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     })
 }
 
-/// Запись вывода по recordId или clientOrderId (в очереди 1/с). Ошибки: связь, коды XT, пусто — не найден.
-pub(super) async fn detail(ctx: &Ctx, by: (&'static str, String)) -> GatewayResult<Value> {
+/// Запись вывода по recordId или clientOrderId (в очереди 1/с). Ok(None) — записи нет (пусто или без id). Ошибки:
+/// связь, коды XT — сбой остаётся сбоем.
+pub(super) async fn detail_opt(
+    ctx: &Ctx,
+    by: (&'static str, String),
+) -> GatewayResult<Option<Value>> {
     turn().await;
-    let rec = rest::signed(
-        ctx,
-        Method::GET,
-        "/v4/withdraw",
-        vec![by.clone()],
-        None,
-        Op::Other,
-    )
-    .await?;
-    if rec.is_null() || num::text_opt(&rec, "id").is_none() {
-        return Err(ctx.tag(GatewayError::new(
+    let rec = rest::signed(ctx, Method::GET, "/v4/withdraw", vec![by], None, Op::Other).await?;
+    Ok((!rec.is_null() && num::text_opt(&rec, "id").is_some()).then_some(rec))
+}
+
+/// Запись вывода по recordId или clientOrderId. Ошибки: связь, коды XT, пусто — не найден (BadResponse).
+pub(super) async fn detail(ctx: &Ctx, by: (&'static str, String)) -> GatewayResult<Value> {
+    let what = format!("{}={}", by.0, by.1);
+    detail_opt(ctx, by).await?.ok_or_else(|| {
+        ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("Вывод {}={} не найден на XT", by.0, by.1),
-        )));
-    }
-    Ok(rec)
+            format!("Вывод {what} не найден на XT"),
+        ))
+    })
 }
 
 /// Статус вывода по id XT. SUBMIT, REVIEW, AUDITED, AUDITED_AGAIN → Pending; PENDING → Sent (если есть хеш) или
 /// Pending; SUCCESS → Sent; FAIL, CANCEL → отказ. Ошибки: не найден, связь, неописанный статус.
 pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
     let rec = detail(ctx, ("recordId", id.to_string())).await?;
-    let st = num::text(&rec, "status")?;
-    let has_hash = num::text_opt(&rec, "transactionId").is_some();
+    let status = status_of(ctx, id, &rec)?;
+    transfer(ctx, &rec, id, status)
+}
+
+/// Что делает: статус записи вывода (publicModule.md, перечень в шапке) → статус ядра. Принимает: id, запись.
+/// Возвращает: Pending / Sent. Ошибки: WithdrawRejected — FAIL / CANCEL (вывод не выполнен, с записью); BadResponse —
+/// статус вне перечня документации или нет поля.
+pub(super) fn status_of(ctx: &Ctx, id: &str, rec: &Value) -> GatewayResult<TransferStatus> {
+    let st = num::text(rec, "status")?;
+    let has_hash = num::text_opt(rec, "transactionId").is_some();
     let status = match st.as_str() {
         "SUBMIT" | "REVIEW" | "AUDITED" | "AUDITED_AGAIN" => TransferStatus::Pending,
         "PENDING" if has_hash => TransferStatus::Sent,
@@ -173,7 +193,7 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
             ));
         }
     };
-    transfer(ctx, &rec, id, status)
+    Ok(status)
 }
 
 /// Перевод формата ядра из записи вывода или депозита. Ошибки: нет currency/amount.

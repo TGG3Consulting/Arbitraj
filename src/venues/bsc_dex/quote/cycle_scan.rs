@@ -106,7 +106,7 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
     let min_profit = ctx.dec("dex_dex.min_profit_base").unwrap_or(Decimal::ZERO);
     let usdt = q.tokens.usdt(ctx)?;
     let usdt_dec = q.tokens.decimals(ctx, usdt).await?;
-    let bases = ctx
+    let mut bases = ctx
         .settings
         .addresses("dex_dex.base_tokens", ctx.at())
         .map_err(|e| ctx.tag(e))?;
@@ -115,6 +115,37 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
             "dex_dex.base_tokens",
             "dex_dex.enabled = да, а список dex_dex.base_tokens пуст",
         ));
+    }
+    // Аудит 28.11.2026 (rest_18, G): отказ профиля / проверки физической расчётной монеты — не тихий: причина уходит в
+    // итог прохода по расчётной монете (Tally::note, журнал core/cycle_scan_log.rs).
+    let mut cash_why: Option<String> = None;
+    let cash = match super::cycle_cash::configured(q) {
+        Ok(Some(p)) if p.token != usdt => match super::cycle_cash::checked(q, p.token).await {
+            Ok(Some(_)) => Some(p),
+            Ok(None) => None,
+            Err(e) => {
+                cash_why = Some(format!(
+                    "физическая расчётная монета {:#x} не подтверждена — циклы через неё не ищутся: {}",
+                    p.token, e.message
+                ));
+                None
+            }
+        },
+        Ok(_) => None,
+        Err(e) => {
+            cash_why = Some(format!(
+                "профиль физической расчётной монеты не прочитан — циклы через неё не ищутся: {}",
+                e.message
+            ));
+            None
+        }
+    };
+    if let Some(c) = cash
+        && c.token != usdt
+        && bases.contains(&usdt)
+        && !bases.contains(&c.token)
+    {
+        bases.push(c.token);
     }
     // Решение 131: граф — тот же кэш на состояние реестра, что у котировки (pools/graph.rs cached), а не новое
     // построение на каждый толчок поиска (каждое событие пула). Решение 301 (е): блок в ключ графа не входит.
@@ -137,14 +168,36 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
     let mut tallies: Vec<Tally> = Vec::new();
     for base in bases {
         let started = std::time::Instant::now();
-        let ranked = cycle_rank::top(ctx, &g, &mut rates, base, max_len, max_cycles, cap);
+        let physical = cash.is_some_and(|p| p.token == base) && usdt != base;
+        let ranked = if physical {
+            cycle_rank::top_settlement(
+                ctx,
+                &g,
+                &mut rates,
+                base,
+                max_len,
+                max_cycles,
+                cap,
+                Some(usdt),
+            )
+        } else {
+            cycle_rank::top(ctx, &g, &mut rates, base, max_len, max_cycles, cap)
+        };
         let rank_ms = started.elapsed().as_millis() as u64;
+        // Аудит 28.11.2026 (rest_18, G): тикер базовой — из её токена (реестр, иначе память токенов), и у физической
+        // расчётной монеты тоже: venue.quote_asset — тикер монеты площадки (USDT), а физическая база — другой токен.
         let base_ticker = tickers
             .get(&base)
             .cloned()
+            .or_else(|| q.tokens.ticker_of(base))
             .unwrap_or_else(|| base.to_string());
         let ti = tallies.len();
         tallies.push(Tally::new(&base_ticker, &ranked, rank_ms));
+        if base == usdt
+            && let Some(why) = cash_why.take()
+        {
+            tallies[ti].note(why);
+        }
         let cycles = ranked.paths;
         // Решение 308: в режиме «граф без ожидания» состояние пулов цикла — свежее из реестра (снимок — топология).
         let cycles = if hydrated {
@@ -156,7 +209,11 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
         } else {
             cycles
         };
-        let rate_to_base = bnb_in_base(ctx, &q.reg, base, usdt, wbnb, usdt_dec);
+        let rate_to_base = if physical {
+            None
+        } else {
+            bnb_in_base(ctx, &q.reg, base, usdt, wbnb, usdt_dec)
+        };
         for path in cycles {
             // Через налоговые токены цикл не строим (quote/via.rs): все НЕбазовые токены должны быть без налогов.
             if let Err(why) = tax_free(q, &tickers, &base, usdt, &path) {
@@ -171,7 +228,12 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
                 }
             };
             if want <= 1 {
-                let b = (base, base_ticker.as_str(), rate_to_base);
+                let b = (
+                    base,
+                    base_ticker.as_str(),
+                    rate_to_base,
+                    physical.then_some(usdt),
+                );
                 let r = signal(q, &audit, b, &path, &dec, usdt_dec, input, gas, tip);
                 take(&mut tallies[ti], &mut out, r);
                 continue;
@@ -181,6 +243,7 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
                 base,
                 base_ticker: base_ticker.clone(),
                 rate_to_base,
+                physical_cash: physical.then_some(usdt),
                 path,
                 dec,
             });
@@ -188,7 +251,12 @@ pub async fn scan(q: &Quoting, gas: U256) -> GatewayResult<Vec<CycleSignal>> {
     }
     if want > 1 {
         let one = |j: &Job| {
-            let b = (j.base, j.base_ticker.as_str(), j.rate_to_base);
+            let b = (
+                j.base,
+                j.base_ticker.as_str(),
+                j.rate_to_base,
+                j.physical_cash,
+            );
             signal(q, &audit, b, &j.path, &j.dec, usdt_dec, input, gas, tip)
         };
         let alive = || !super::abandon::is_set();
@@ -230,6 +298,7 @@ struct Job {
     base: Address,
     base_ticker: String,
     rate_to_base: Option<Decimal>,
+    physical_cash: Option<Address>,
     path: route_paths::RoutePath,
     dec: HashMap<Address, u8>,
 }
@@ -243,7 +312,7 @@ struct Job {
 fn signal(
     q: &Quoting,
     audit: &Audit,
-    (base, base_ticker, rate_to_base): (Address, &str, Option<Decimal>),
+    (base, base_ticker, rate_to_base, working): (Address, &str, Option<Decimal>, Option<Address>),
     path: &route_paths::RoutePath,
     dec: &HashMap<Address, u8>,
     usdt_dec: u8,
@@ -269,8 +338,44 @@ fn signal(
         Ok(Form::Bundle) => Decimal::ZERO,
         _ => tip,
     };
-    let sig = cycle::build_signal(ctx, base, base_ticker, &p, &legs, gas, tip, rate_to_base)
+    let units = p.hops.iter().map(|h| h.usable.gas).sum();
+    let extra = q
+        .gas
+        .extra(ctx, units, 1)
         .map_err(|e| Lost::Build(e.message))?;
+    let mut sig = cycle::build_signal_with_fees(
+        ctx,
+        base,
+        base_ticker,
+        &p,
+        &legs,
+        gas,
+        extra,
+        tip,
+        rate_to_base,
+    )
+    .map_err(|e| Lost::Build(e.message))?;
+    if let Some(working) = working {
+        let wei = super::direct::ceil_units(sig.bnb_cost, super::super::num::BNB_DECIMALS);
+        // Аудит 28.11.2026 (rest_18, G): стоимость восполнения газа не посчиталась — причина в exec_note сигнала.
+        sig.bnb_cost_in_base =
+            match wei.map(|w| super::cycle_cash::replacement(q, base, working, w)) {
+                Some(Ok(v)) => Some(v),
+                Some(Err(e)) => {
+                    let why = format!(
+                        "стоимость газа в физической расчётной монете не посчитана: {}",
+                        e.message
+                    );
+                    sig.exec_note = Some(match sig.exec_note.take() {
+                        Some(old) => format!("{old}; {why}"),
+                        None => why,
+                    });
+                    None
+                }
+                None => None,
+            };
+        sig.net_profit = sig.bnb_cost_in_base.map(|cost| sig.gross_profit - cost);
+    }
     if let Some(r) = rho {
         audit.verify(r, &sig, &legs);
     }

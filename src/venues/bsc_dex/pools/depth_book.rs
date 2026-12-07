@@ -44,6 +44,7 @@ use crate::core::types::PoolRef;
 use super::super::ctx::Ctx;
 use super::super::fast_hash::FastMap;
 use super::super::quote::depth_band::{self, Band};
+use super::super::quote::rate_memo::{RateMemo, Work as RateWork};
 use super::super::tokens::Tokens;
 use super::depth_fail::{Fails, UnitsKey};
 use super::depth_key::Prep;
@@ -71,6 +72,9 @@ pub(super) struct Slot {
     /// Решение 307: band_units пула и на чём посчитаны (поколение состояния, полоса) — при смене только курса
     /// встречного токена кривая не пересчитывается (depth_units.rs).
     units: Option<(UnitsKey, Units)>,
+    /// Решение арбитра 29.11.2026 (пункт C): выходы пулов курса на суммы последнего перевода (quote/rate_memo.rs) —
+    /// при смене одного пула курса своп повторяется только по нему.
+    rate_memo: Option<RateMemo>,
     /// Журнал смен (depth_log.rs).
     pub(super) said: Said,
     /// Для текстов журнала: вид, тикер, адрес пула.
@@ -92,6 +96,8 @@ pub struct Book {
     pub(super) fails: Fails,
     /// Решение 301 (б): сколько раз считалась глубина по состоянию пула (band_units) — замер.
     pub(super) calcs: Arc<AtomicU64>,
+    /// Решение арбитра 29.11.2026 (пункт C): сколько свопов по пулам курса посчитано заново (не из памяти) — замер.
+    rate_swaps: Arc<AtomicU64>,
 }
 
 /// Решение 217: прошлые вердикты гистерезиса пулов снимка (глубока ли покупка, продажа) на момент снимка.
@@ -150,6 +156,12 @@ impl Book {
     /// Решение 301 (б): сколько раз книга считала глубину по состоянию пула. Ошибок нет.
     pub fn calcs(&self) -> u64 {
         self.calcs.load(Ordering::Relaxed)
+    }
+
+    /// Решение арбитра 29.11.2026 (пункт C): сколько свопов по пулам курса книга посчитала заново (замер круга графа —
+    /// pools/graph_publish.rs, тесты). Ошибок нет.
+    pub fn rate_swaps(&self) -> u64 {
+        self.rate_swaps.load(Ordering::Relaxed)
     }
 
     /// Последняя посчитанная глубина пула (без пересчёта). Ошибок нет.
@@ -240,7 +252,7 @@ impl Book {
             band: band_pct,
         };
         // Решение 336: поиск — под чтением (тот же поиск и копия, что раньше под Mutex).
-        let (prev, memo) = match self.read().get(r) {
+        let (prev, memo, rate_memo) = match self.read().get(r) {
             Some(s) if s.key == key => return Ok(s.depth.clone()),
             Some(s) => (
                 Some((s.depth.deep_buy, s.depth.deep_sell)),
@@ -248,21 +260,38 @@ impl Book {
                     .as_ref()
                     .filter(|(k, _)| k.same(&uk))
                     .map(|(_, u)| *u),
+                s.rate_memo.clone(),
             ),
-            None => (self.seed.as_ref().and_then(|v| v.get(r).copied()), None),
+            None => (
+                self.seed.as_ref().and_then(|v| v.get(r).copied()),
+                None,
+                None,
+            ),
         };
         // Решение 307: кривая пула (band_units) — из памяти по (поколение, полоса), если сменился только курс встречного
         // токена или порог/гистерезис; иначе — расчёт (решение 301 б: неудача на том же UnitsKey — та же причина).
         let units = match memo {
             Some(u) => u,
-            None => self.units(e, uk, recomputed)?,
+            None => self.units(e, uk, recomputed, &ctx.next_block().map_err(|e| e.message))?,
         };
         // Ревью №1: признак `recomputed` (R замера 301 д) — как до решения 307: только расчёт кривой (depth_units.rs);
         // перевод в USD по новому курсу при кривой из памяти пересчётом не считается.
         // Решение 307: пулы «встречный — USDT» — из подготовки (одно чтение реестра на встречный токен).
         let rate = p.rate(reg, e);
-        let pools = rate.as_ref().map(|x| x.pools.as_slice());
-        let band = depth_band::band_from_rate(ctx, reg, tokens, e, usdt_dec, units, pools)?;
+        // Решение арбитра 29.11.2026 (пункт C): память выходов пулов курса слота (rate_memo.rs; итог тот же).
+        let mut work = RateWork::new(ctx, rate_memo);
+        let band = depth_band::band_from_rate(
+            ctx,
+            reg,
+            tokens,
+            e,
+            usdt_dec,
+            units,
+            rate.as_ref(),
+            &mut work,
+        );
+        self.rate_swaps.fetch_add(work.swaps, Ordering::Relaxed);
+        let band = band?;
         let deep_buy = next_deep(prev.map(|p| p.0), band.buy, min, hyst);
         let deep_sell = next_deep(prev.map(|p| p.1), band.sell, min, hyst);
         let depth = Depth {
@@ -299,6 +328,7 @@ impl Book {
                     depth: depth.clone(),
                     key,
                     units: Some((uk, units)),
+                    rate_memo: Some(work.next),
                     said,
                     label,
                 },
@@ -319,6 +349,9 @@ impl Book {
     pub fn invalidate(&self) {
         for s in self.lock().values_mut() {
             s.key.invalidate();
+            // Пункт C: выходы пулов курса зависят от той же комиссии — память курса долой (поколение настроек тоже
+            // сменилось, rate_memo.rs; здесь — явно).
+            s.rate_memo = None;
         }
     }
 

@@ -41,10 +41,15 @@ pub struct VenueView {
     pub error: Option<String>,
 }
 
-/// Кошелёк DEX: BNB и USDT (тикер — venue.quote_asset площадки DEX).
+/// Кошелёк DEX на одной площадке DEX: монета газа сети (поле bnb — исторически; тикер — gas) и расчётная монета
+/// площадки (поле usdt; тикер — quote, venue.quote_asset площадки DEX).
 #[derive(Debug, Clone)]
 pub struct WalletView {
     pub wallet: String,
+    /// Площадка DEX (сеть) этого ответа (аудит rest_02, п. 3).
+    pub venue: String,
+    /// Тикер газа сети (dex.gas_ticker площадки); None — не задан (причина — в error).
+    pub gas: Option<String>,
     pub at: DateTime<Utc>,
     pub got: Instant,
     pub bnb: Option<Decimal>,

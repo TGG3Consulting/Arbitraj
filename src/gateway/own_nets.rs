@@ -21,7 +21,11 @@ pub const BSC: &str = "venue.bsc_network";
 
 /// Имена сетей других сетей ядра у биржи — по правилу `venue.<id сети>_network` (setting_of). Каждое имя — запись
 /// каталога настроек (тест в этом файле). Новая сеть = новая строка здесь и в каталоге.
-pub const OTHER: [&str; 1] = ["venue.arbitrum_network"];
+pub const OTHER: [&str; 3] = [
+    "venue.arbitrum_network",
+    "venue.base_network",
+    "venue.ethereum_network",
+];
 
 /// Что делает: имя настройки «имя сети у биржи» для сети ядра. Принимает: сеть в каноническом виде (None — сеть по
 /// умолчанию). Возвращает: venue.bsc_network или venue.<id>_network. Ошибок нет.
@@ -111,7 +115,20 @@ pub fn read(s: &Store, at: At) -> GatewayResult<OwnNets> {
 /// Что делает: имя сети биржи для сети монеты запроса. Принимает: хранилище, область площадки, сеть монеты
 /// (Asset.chain; None — сеть по умолчанию). Возвращает: имя. Ошибки: NotConfigured — настройка не задана.
 pub fn name_of(s: &Store, at: At, chain: Option<&ChainId>) -> GatewayResult<String> {
-    s.text(&setting_of(chain), at)
+    let key = setting_of(chain);
+    let name = s.text(&key, at)?;
+    if name.trim().is_empty()
+        || std::iter::once(BSC)
+            .chain(OTHER)
+            .any(|other| other != key && s.text(other, at).is_ok_and(|n| n == name))
+    {
+        return Err(super::errors::GatewayError::not_set(
+            at.venue.map(|v| crate::core::types::VenueId(v.into())),
+            &key,
+            format!("Имя сети {name:?} должно однозначно определять одну сеть этой биржи"),
+        ));
+    }
+    Ok(name)
 }
 
 #[cfg(test)]

@@ -43,6 +43,7 @@ use crate::core::types::{DexRoute, RouteMode};
 use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
+use super::super::gas_ticker;
 use super::super::pools::registry::Registry;
 use super::super::pools::{exec_kind, families};
 use super::super::quote::graph_route::{self, GraphForm};
@@ -73,7 +74,7 @@ pub fn native_block(ctx: &Ctx) -> Option<String> {
     };
     match w.executor_version.as_deref().and_then(code::Version::parse) {
         // Решение 395: v3 — надмножество v2 (executeNative тот же).
-        Some(code::Version::V2 | code::Version::V3 | code::Version::V4 | code::Version::V5) => {}
+        Some(code::Version::V2 | code::Version::V3 | code::Version::V4 | code::Version::V5 | code::Version::V6) => {}
         Some(code::Version::V1) => {
             return Some(format!(
                 "у кошелька «{}» исполнитель {x} версии v1 (executeNative нет) — переразверните исполнитель",
@@ -88,16 +89,19 @@ pub fn native_block(ctx: &Ctx) -> Option<String> {
         }
     }
     let Ok(want) = ctx.addr("dex.native_wrapped") else {
-        return Some(
-            "не задана dex.native_wrapped — нативный BNB через исполнитель не идёт".into(),
-        );
+        // Аудит rest_10 (28.11.2026): подпись нативной монеты — тикер газа сети (gas_ticker::label), у BSC — «BNB».
+        return Some(format!(
+            "не задана dex.native_wrapped — нативная монета {} через исполнитель не идёт",
+            gas_ticker::label(ctx)
+        ));
     };
     match w.executor_wrapped.as_deref().map(str::parse::<Address>) {
         Some(Ok(have)) if have == want => None,
         Some(Ok(have)) => Some(format!(
-            "обёртка в исполнителе {x} кошелька «{}» — {have:#x}, а dex.native_wrapped — {want:#x}: нативный BNB через \
-             этот исполнитель не идёт (переразверните исполнитель при верной dex.native_wrapped)",
-            w.name
+            "обёртка в исполнителе {x} кошелька «{}» — {have:#x}, а dex.native_wrapped — {want:#x}: нативная монета {} \
+             через этот исполнитель не идёт (переразверните исполнитель при верной dex.native_wrapped)",
+            w.name,
+            gas_ticker::label(ctx)
         )),
         _ => Some(format!(
             "обёртка исполнителя {x} кошелька «{}» не прочитана — нажмите «Проверить подключение» исполнителя",
@@ -148,17 +152,9 @@ pub fn takes(
     }
     // Ревью 2 t181: та же проверка шага, что котировка (graph_executor.rs all_via — entry::fits): у пула менеджера
     // (V4 / Infinity) — ещё ключ записи реестра (нативная валюта, пара записи); у прочих видов fits = supported.
-    let fits = |f: &families::Family, h: &crate::core::types::RouteHop| {
-        let singleton = f.executor_kind.is_some_and(|k| k.singleton());
-        if singleton {
-            reg.entry(&h.pool).is_some_and(|e| entry::fits_ok(ctx, &e))
-        } else {
-            entry::supported(f, &h.pool).is_ok()
-        }
-    };
     let all = route.legs.iter().flat_map(|l| l.hops.iter()).all(|h| {
         families::classify(ctx, &h.family)
-            .is_ok_and(|f| exec_kind::via_executor(ctx, f) && fits(f, h))
+            .is_ok_and(|f| exec_kind::via_executor(ctx, f) && entry::route_fits(ctx,reg,f,&h.pool))
     });
     if !all {
         return Ok(None);

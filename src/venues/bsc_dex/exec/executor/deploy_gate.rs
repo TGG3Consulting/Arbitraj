@@ -37,6 +37,14 @@ pub fn refusal_at(chain: Option<u64>) -> Option<String> {
     }
 }
 
+pub fn for_ctx(ctx: &super::super::super::ctx::Ctx) -> Option<String> {
+    let chain = live_proof::chain_of(ctx);
+    match code::deploy_version(ctx) {
+        Ok(v) => refusal_for(v, chain, live_proof::verdicts_of(v, chain)),
+        Err(reason) => Some(reason),
+    }
+}
+
 /// То же для данных вердиктов (проверяемо тестом). Возвращает: None — принят хотя бы один класс; иначе текст отказа.
 /// Ошибок нет.
 pub fn refusal_for(v: Version, chain: Option<u64>, list: &Verdicts) -> Option<String> {

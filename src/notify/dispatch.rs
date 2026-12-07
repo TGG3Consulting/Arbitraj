@@ -19,7 +19,8 @@
 //! От чего зависит: notify/client.rs, notify/catalog.rs, notify/callback.rs, notify/alert.rs, notify/tg_html.rs,
 //! notify/routes.rs, notify/glue.rs, notify/journal_off.rs, notify/queue.rs, notify/alert_card.rs (Snap),
 //! settings, secrets, storage/journal.
-//! Настройки: notify.event.enabled / venues / condition (область «событие»), notify.telegram_*, notify.queue_max.
+//! Настройки: notify.event.enabled / venues / condition (область «событие»), notify.telegram_*, notify.queue_max,
+//! notify.chat_min_interval_ms, notify.retry_max (через queue.rs).
 //!
 //! notify.event.condition пока не проверяется: формат условия утверждается на этапе 5.
 //! Если условие задано, событие НЕ отправляется, а в журнал пишется причина — чтобы не слать
@@ -28,10 +29,14 @@
 use serde_json::json;
 
 use crate::secrets::Vault;
+use crate::settings::read::At;
 use crate::settings::store::Store;
 use crate::storage::journal::{Journal, Level};
 
 use super::{callback, catalog, client};
+
+/// Минимальный интервал отправок в один чат, мс (решение 497, spec-T А.2).
+pub const CHAT_MIN_INTERVAL: &str = "notify.chat_min_interval_ms";
 
 /// Текст сообщения события (без разметки). Решение 164: первая строка — значок и что случилось (notify/heads.rs);
 /// текст со своим заголовком (собран notify/human.rs Msg) уходит как есть; текст ядра «<id сделки>: …» — по шаблону
@@ -79,11 +84,9 @@ impl Notifier {
     /// Как send, но ответ 429 — одна повторная попытка ровно через parameters.retry_after (ResponseParameters,
     /// https://core.telegram.org/bots/api#responseparameters). Решение 251: склейка изменений настроек
     /// (notify/settings_watch.rs) — 09.11 19:12 пачка изменений получила 429. Ошибок нет: всё — в журнал.
+    /// Решение 497 (spec-T А.2): обёртка над общей очередью — повтор при 429 делает deliver.
     pub async fn send_retry(&self, code: &str, venue: Option<&str>, text: &str) {
-        if let Some(s) = self.deliver(code, venue, text, None).await {
-            tokio::time::sleep(std::time::Duration::from_secs(s)).await;
-            self.deliver(code, venue, text, None).await;
-        }
+        self.queued(code, venue, text, None);
     }
 
     /// Отправляет событие с кнопками из каталога (решение 37), если оно включено.
@@ -182,12 +185,30 @@ impl Notifier {
         };
         // Решение 251: шаблон алерта в HTML (notify/alert.rs); полный исходный текст — в журнал (data.text), туда
         // же ведёт строка «Подробно (полностью — в журнале)».
-        let sent = ready
-            .tg
-            .send_html(&ready.chat, &super::alert::telegram(&plain), kb)
-            .await;
+        // Решение 497 (spec-T А.2): 429 — пауза чата retry_after (chat_pace.rs) и повтор того же сообщения, пока
+        // queue::retry_allowed; темп чата — notify.chat_min_interval_ms.
+        let html = super::alert::telegram(&plain);
+        let gap = self.settings.integer(CHAT_MIN_INTERVAL, At::default()).ok();
+        let mut tries = 0;
+        let sent = loop {
+            super::chat_pace::wait(&ready.chat, gap).await;
+            let r = ready.tg.send_html(&ready.chat, &html, kb.clone()).await;
+            match r.as_ref().err().and_then(super::tg_methods::retry_after) {
+                Some(s) => {
+                    super::chat_pace::pause(&ready.chat, s);
+                    tries += 1;
+                    if !super::queue::retry_allowed(self, tries) {
+                        super::queue::retry_lost(self, code, venue, tries);
+                        break r;
+                    }
+                }
+                None => break r,
+            }
+        };
         match sent {
-            Ok(_) => {
+            Ok(id) => {
+                // Решение 497 (M1): сообщение вопроса «Продать?» — запомнить для правки при закрытии.
+                super::gas_questions::remember(code, &kb, super::roles::Role::General, &ready.chat, id);
                 let _ = self
                     .journal
                     .write(
@@ -207,7 +228,7 @@ impl Notifier {
                     format!("«{}» не отправлено: {e}", def.title),
                 )
                 .await;
-                super::tg_methods::retry_after(&e)
+                None
             }
         }
     }

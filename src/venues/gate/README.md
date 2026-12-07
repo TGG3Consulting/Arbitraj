@@ -66,3 +66,7 @@
 - Решение 421: при venue.obu_level у пары две подписки (spot.order_book — страховка, spot.obu — быстрый стакан). Номера
   spot.obu со шкалой lastUpdateId / id REST в документации не связаны — сторож пар (решение 213) работает по снимкам,
   смена потока у ядра — только на стакан с t биржи строго больше отданного.
+
+## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
+
+- `withdrawal_status_for` — сеть и тикер заявки (../record_view.rs). Проверка адреса до первой траты по /wallet/saved_address не сделана: ADDRESS_NOT_USED разрешает «used OR verified» — вопрос в docs/TASKS.md.

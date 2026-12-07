@@ -12,7 +12,8 @@
 //! таблице полей нет — не используется (проверить на живом ответе). Точность → шаг 10^−n (документация называет поля
 //! precision, шага нет — сверить с живым ордером, урок 2).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use rust_decimal::Decimal;
 use serde_json::Value;
@@ -28,6 +29,91 @@ use super::symbols::{
 const USDT: &str = "USDT";
 /// Наибольшая точность Decimal (28 знаков).
 const MAX_SCALE: u32 = 28;
+
+use super::classic_catalog::{Catalog, Missing};
+
+/// Ключом связи служит symbol биржи. isReality берётся из публичного справочника SPOT
+/// (https://www.bitget.com/docs/catalog/market-market-data/market-instruments).
+/// https://www.bitget.com/docs/uta/reality-trading-guide описывает отдельную торговлю rToken.
+pub(super) fn classic_list(
+    data: &Value,
+    instruments: &Value,
+    quote: &str,
+) -> GatewayResult<(Catalog, Vec<String>)> {
+    let symbols = data
+        .as_array()
+        .ok_or_else(|| super::errors::bad("symbols: data не массив", ""))?;
+    if !symbols
+        .iter()
+        .any(|row| row["symbol"].is_string() && row["quoteCoin"].is_string())
+    {
+        return Err(super::errors::bad(
+            "symbols: нет ни одной распознаваемой пары",
+            "",
+        ));
+    }
+    let rows = instruments
+        .as_array()
+        .ok_or_else(|| super::errors::bad("instruments SPOT: data не массив", ""))?;
+    let mut classes = HashMap::new();
+    let mut ambiguous = HashSet::new();
+    for row in rows {
+        if row["category"] != "SPOT" {
+            continue;
+        }
+        if let Some(symbol) = row["symbol"].as_str().filter(|s| !s.is_empty()) {
+            if row.get("isReality").is_some_and(|v| !v.is_string()) {
+                ambiguous.insert(symbol);
+            }
+            // Даже одинаковый дубль нарушает однозначность ключа; он закрывает только свою пару.
+            classes
+                .entry(symbol)
+                .and_modify(|class| {
+                    *class = None;
+                    ambiguous.insert(symbol);
+                })
+                .or_insert(row["isReality"].as_str());
+        }
+    }
+    if !classes
+        .values()
+        .any(|class| matches!(class, Some("yes" | "no")))
+    {
+        return Err(super::errors::bad(
+            "instruments SPOT: ни у одной пары не подтверждён класс",
+            "",
+        ));
+    }
+    let (map, mut skipped) = parse_list(data, quote)?;
+    let mut classic = HashMap::new();
+    let mut reality_bases = HashSet::new();
+    let mut missing_class = HashMap::new();
+    for (base, rules) in map {
+        match classes.get(rules.symbol.as_str()) {
+            Some(Some("no")) => {
+                classic.insert(base, rules);
+            }
+            Some(Some("yes")) => {
+                reality_bases.insert(base);
+            }
+            class => {
+                skipped.push(format!("{}: класс isReality не подтверждён", rules.symbol));
+                let omitted = !ambiguous.contains(rules.symbol.as_str())
+                    && matches!(class, None | Some(None));
+                missing_class.insert(base, Missing::new(rules, omitted));
+            }
+        }
+    }
+    skipped.sort();
+    Ok((
+        Catalog {
+            classic: Arc::new(classic),
+            reality: reality_bases,
+            missing_class,
+        },
+        skipped,
+    ))
+}
 
 /// Разбор списка: пары с котируемой монетой quote (ключ — тикер монеты, baseCoin). Пара с неразборчивым полем
 /// не валит весь справочник, а попадает в skipped («символ: причина»). Ошибка BadResponse — data не массив.
@@ -94,3 +180,7 @@ fn step(s: &Value, field: &str) -> GatewayResult<Decimal> {
         .ok_or_else(|| super::errors::bad(&format!("{field} = {n} вне 0…28"), &s.to_string()))?;
     Ok(Decimal::new(1, n))
 }
+
+#[cfg(test)]
+#[path = "classic_catalog_tests.rs"]
+mod tests;

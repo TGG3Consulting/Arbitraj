@@ -49,6 +49,120 @@ pub async fn out_at(
     amount: U256,
     block: &str,
 ) -> GatewayResult<U256> {
+    if e.family.variant.fluid_lite(){let at=super::super::pools::nami::block(ctx,block).await?;return Ok(Box::pin(super::super::pools::fluid_dex_lite::official(ctx,e,token_in,amount,true,&at)).await?.amount_out)}
+    if e.family.variant.ambient(){let at=super::super::pools::nami::block(ctx,block).await?;
+        let p=Box::pin(super::super::pools::ambient::official(ctx,e,token_in,amount,true,&at)).await?;
+        if p.amount_in!=amount{return Err(ctx.err(crate::gateway::errors::ErrorCode::NoRoute,"Ambient: частичный расход для полного шага"))}
+        return Ok(p.amount_out);}
+    if e.family.variant.llamma(){let at=super::super::pools::nami::block(ctx,block).await?;return Ok(Box::pin(super::super::pools::llamma_quotes::official(ctx,e,token_in,amount,false,&at)).await?.amount_out);}
+    if e.family.variant.defiplaza(){let at=super::super::pools::nami::block(ctx,block).await?;return Box::pin(super::super::pools::defiplaza::out_at(ctx,e,token_in,amount,&at)).await;}
+    if e.family.variant.motoswap(){let at=super::super::pools::nami::block(ctx,block).await?;return Box::pin(super::super::pools::motoswap::official(ctx,e,token_in,amount,&at)).await;}
+    if e.family.variant.mooniswap() {
+        let at=super::super::pools::nami::block(ctx,block).await?;
+        return Box::pin(super::super::pools::mooniswap::out_at(ctx,e,token_in,amount,&at)).await;
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::Brokerbot {
+        let at=super::super::pools::nami::block(ctx,block).await?;
+        return Box::pin(super::super::pools::brokerbot_quotes::out_at(ctx,e,token_in,amount,&at)).await;
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::BancorLegacy {
+        let at=super::super::pools::nami::block(ctx,block).await?;
+        return Box::pin(super::super::exec::bancor_legacy_plan::official(ctx,e,token_in,amount,&at)).await;
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::YieldBasis {
+        let at=super::super::pools::nami::block(ctx,block).await?;
+        return Box::pin(super::super::pools::yield_basis_quotes::official(ctx,e,token_in,amount,&at)).await;
+    }
+    if let crate::core::types::PoolState::BalancerV1(s)=&e.pool.state {
+        let at=super::super::pools::nami::block(ctx,block).await?;
+        let output=if token_in==e.pool.token0{e.pool.token1}else{e.pool.token0};
+        return Box::pin(super::super::pools::balancer_v1::official(ctx,e.family,s.pool,[token_in,output],amount,true,&at)).await;
+    }
+    if let crate::core::types::PoolState::BancorV3(s)=&e.pool.state{
+        let at=super::super::pools::nami::block(ctx,block).await?;
+        return Box::pin(super::super::pools::bancor_v3::official(ctx,s,token_in,true,amount,&at)).await;
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::UniswapV1{
+        return Box::pin(super::super::pools::uniswap_v1_quotes::out(ctx,e,token_in,amount,block)).await;
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::Surge {
+        return Box::pin(super::surge_pricing::observed(ctx,e,token_in,amount,block)).await;
+    }
+    if e.family.variant == super::super::pools::family_variant::Variant::Memebox {
+        return super::super::pools::memebox::quote(ctx,e,token_in,amount,block).await;
+    }
+    if super::super::exec::white_direct::selected()
+        && e.family.variant == super::super::pools::family_variant::Variant::WhiteSwap
+    {
+        let mut entry = e.clone();
+        Box::pin(super::white_state::refresh(ctx, &mut entry, block)).await?;
+        return super::pool_quote::swap(ctx, &entry, token_in, true, amount).map(|x| x.amount_out);
+    }
+    if e.family.variant.external_algebra_quoter() {
+        let to = if token_in == e.pool.token0 {
+            e.pool.token1
+        } else if token_in == e.pool.token1 {
+            e.pool.token0
+        } else {
+            return Err(ctx.err(
+                ErrorCode::InvalidAddress,
+                "Пара Algebra не содержит входной токен",
+            ));
+        };
+        if e.family.variant.caller_algebra() {
+            return Box::pin(super::super::pools::cypher_quotes::out(ctx,e,token_in,to,amount,block)).await;
+        }
+        if e.family.variant == super::super::pools::family_variant::Variant::SupernovaIntegral {
+            return super::super::pools::supernova::quote(ctx,e,token_in,to,amount,block).await;
+        }
+        return super::super::pools::nami::quote(ctx, e.family.id, token_in, to, amount, block)
+            .await;
+    }
+    if e.family.variant == super::super::pools::family_variant::Variant::RingFew {
+        return super::super::pools::ring_proof::backed_quote(ctx, e, token_in, amount, block)
+            .await;
+    }
+    if matches!(
+        e.family.proto,
+        super::super::pools::families::Proto::Elfomo
+            | super::super::pools::families::Proto::Lunar
+            | super::super::pools::families::Proto::BaiBai
+    ) {
+        let out = if token_in == e.pool.token0 {
+            e.pool.token1
+        } else if token_in == e.pool.token1 {
+            e.pool.token0
+        } else {
+            return Err(ctx.err(
+                ErrorCode::InvalidAddress,
+                "Входной токен не принадлежит паре котировки",
+            ));
+        };
+        if e.family.proto == super::super::pools::families::Proto::BaiBai {
+            return super::super::pools::baibai::quote(
+                ctx,
+                e.family.id,
+                token_in,
+                out,
+                amount,
+                block,
+            )
+            .await;
+        }
+        if e.family.proto == super::super::pools::families::Proto::Lunar {
+            return super::super::pools::lunar::quote(
+                ctx,
+                e.family.id,
+                token_in,
+                out,
+                amount,
+                block,
+            )
+            .await;
+        }
+        return super::super::pools::elfomo::quote(ctx, e.family.id, token_in, out, amount, block)
+            .await;
+    }
     // Решение 186: DEX без своего квотера — выход по коду самого пула (quote/virtual_quoter.rs).
     if super::virtual_quoter::on(ctx, e.family.id, e.family.proto) {
         return super::virtual_quoter::out_at(ctx, e, token_in, amount, block).await;
@@ -58,9 +172,16 @@ pub async fn out_at(
         return super::v2_pair_quote::out_at(ctx, e, token_in, amount, block).await;
     }
     let (to, data) = quoter_calls::request(ctx, e, token_in, amount)?;
-    let raw: Bytes =
-        rpc::call(ctx, "eth_call", json!([{ "to": to, "input": data }, block])).await?;
-    quoter_calls::decode(e, &raw).ok_or_else(|| {
+    let mut tx=json!({"to":to,"input":data});
+    if e.family.variant.origin_fee(){tx["from"]=json!(super::super::pools::topaz::sender(ctx)?);}
+    let raw:Bytes=rpc::call(ctx,"eth_call",json!([tx,block])).await?;
+    if e.family.variant.factory_quoter()
+        && let crate::core::types::PoolRef::Contract(pool) = e.pool.reference
+    {
+        return super::super::pools::base_native_v3::checked(pool, &raw)
+            .map_err(|why| ctx.err(ErrorCode::BadResponse, why));
+    }
+    quoter_calls::decode_input(e, &raw, token_in, amount).ok_or_else(|| {
         ctx.err(
             ErrorCode::BadResponse,
             format!("{}: ответ квотера не по ABI", e.family.title),

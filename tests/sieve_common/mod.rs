@@ -97,6 +97,7 @@ pub fn cx_with(
 ) -> DirCtx {
     let (a_cex, b_cex) = (w != Way::DexCex, w != Way::CexDex);
     DirCtx {
+        units_b_per_a: Default::default(),
         dir: dir(w),
         a: presence(net, a_cex),
         b: presence(net, b_cex),
@@ -159,6 +160,7 @@ pub fn usdt_net() -> CoinNetworkInfo {
         deposit_enabled: true,
         withdraw_enabled: true,
         withdraw_fee: num("withdrawFee"),
+        use_net_withdrawal_budget: false,
         withdraw_fee_pct: None,
         withdraw_min: num("withdrawMin"),
         withdraw_max: num("withdrawMax"),

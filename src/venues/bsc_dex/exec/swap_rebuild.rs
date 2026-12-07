@@ -75,6 +75,14 @@ pub fn rebuild(
     // Решение 272, ревью Б4: executeNative — по признаку контекста (executor/trade.rs); транзакция в блоке без события
     // NativeSettled даёт OutcomeUnknown (fact.rs), а не «0 монет по пути ERC-20». Контекст без признака (записан до
     // ревью) — по событию, как раньше.
+    if outcome == TxOutcome::Included && c.rfq.as_ref().is_some_and(|proof| !proof.matches(&r)) {
+        return Err(ctx
+            .err(
+                ErrorCode::OutcomeUnknown,
+                "Квитанция не подтверждает подписанный объём Hashflow",
+            )
+            .with_tx(chain));
+    }
     let native = c.executor_native || c.executor.is_some_and(|x| fact::settled(&r, x).is_some());
     let d = txs::Done {
         chain,
@@ -84,12 +92,22 @@ pub fn rebuild(
         cancels: Vec::new(),
     };
     let out = match c.executor {
+        Some(_) if c.shiba.is_some() || c.aktionariat.is_some() || c.aqua.is_some() => result::with_native_fact(ctx,req,d,wallet,tokens,decs,&[],Some(c)),
         Some(x) => fact::result(ctx, req, d, (wallet, x), tokens, decs, native),
-        None => result::result(ctx, req, d, wallet, tokens, decs, &c.native_routers),
+        None => result::with_native_fact(
+            ctx,
+            req,
+            d,
+            wallet,
+            tokens,
+            decs,
+            &c.native_routers,
+            Some(c),
+        ),
     };
     // Решение 177: пометка «по квотеру» — как в пути (trade_direct.rs, executor/trade.rs: r.executor = note).
     let out = out.map(|mut t| {
-        if c.note.is_some() {
+        if c.note.is_some() && c.prop.is_none() {
             t.executor = c.note.clone();
         }
         t

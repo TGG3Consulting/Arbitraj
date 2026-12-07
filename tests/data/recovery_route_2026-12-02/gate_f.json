@@ -1,0 +1,37 @@
+{
+  "currency": "F",
+  "name": "SynFutures",
+  "delisted": false,
+  "withdraw_disabled": false,
+  "withdraw_delayed": false,
+  "deposit_disabled": false,
+  "trade_disabled": false,
+  "fixed_rate": "",
+  "chain": "ETH",
+  "chains": [
+    {
+      "name": "ETH",
+      "addr": "0x6e15a54b5ecac17e58dadeddbe8506a7560252f9",
+      "withdraw_disabled": false,
+      "withdraw_delayed": false,
+      "deposit_disabled": false
+    },
+    {
+      "name": "BASEEVM",
+      "addr": "0x2c24497d4086490e7ead87cc12597fb50c2e6ed6",
+      "withdraw_disabled": false,
+      "withdraw_delayed": false,
+      "deposit_disabled": false
+    },
+    {
+      "name": "BSC",
+      "addr": "0xc9ccbd76c2353e593cc975f13295e8289d04d3bb",
+      "withdraw_disabled": false,
+      "withdraw_delayed": false,
+      "deposit_disabled": false
+    }
+  ],
+  "category": [],
+  "total_supply": "10000000000",
+  "market_cap": "3238800.0"
+}

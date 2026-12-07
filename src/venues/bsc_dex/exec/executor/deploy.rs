@@ -41,6 +41,7 @@ use super::super::super::wallet::nonce::Nonces;
 use super::super::super::wallet::signer;
 use super::super::txs::{self, Env};
 use super::{code, deploy_gate, live_proof};
+use super::code::Version;
 
 /// Nonce кошелька по последнему блоку. Ошибки: узел.
 pub async fn next_nonce(ctx: &Ctx, wallet: Address) -> GatewayResult<u64> {
@@ -50,15 +51,15 @@ pub async fn next_nonce(ctx: &Ctx, wallet: Address) -> GatewayResult<u64> {
 
 /// Код транзакции создания после сверки хеша: код создания + адрес обёртки (конструктор v2, ревью 272 А1).
 /// Возвращает: (код, адрес обёртки). Ошибки: NotConfigured (dex.native_wrapped не задана), Internal (артефакт не сверен).
-fn bytecode(ctx: &Ctx) -> GatewayResult<(Bytes, Address)> {
+fn bytecode(ctx: &Ctx, version: Version) -> GatewayResult<(Bytes, Address)> {
     let w = ctx.addr("dex.native_wrapped").map_err(|_| {
         ctx.not_set(
             "dex.native_wrapped",
-            "развёртывание исполнителя: не задана dex.native_wrapped — адрес обёртки WBNB навсегда пишется в исполнитель \
+            "развёртывание исполнителя: не задана dex.native_wrapped — адрес обёртки нативной монеты навсегда пишется в исполнитель \
              при развёртывании (сеттера нет); задайте её («Настройки» → DEX) и запросите оценку заново",
         )
     })?;
-    let bin = code::creation_with(w).map_err(|m| ctx.err(ErrorCode::Internal, m))?;
+    let bin = code::creation_for(version,w).map_err(|m| ctx.err(ErrorCode::Internal, m))?;
     Ok((bin, w))
 }
 
@@ -66,7 +67,8 @@ fn bytecode(ctx: &Ctx) -> GatewayResult<(Bytes, Address)> {
 pub async fn quote(q: &Quoting, env: &Env) -> GatewayResult<ExecutorDeployQuote> {
     let ctx = &q.ctx;
     let wallet = signer::address(ctx)?;
-    let (bin, wnative) = bytecode(ctx)?;
+    let version = code::deploy_version(ctx).map_err(|e| ctx.err(ErrorCode::NotConfigured,e))?;
+    let (bin, wnative) = bytecode(ctx, version)?;
     let nonce = next_nonce(ctx, wallet).await?;
     let gas = tx::limit(ctx, wallet, TxKind::Create, &bin, U256::ZERO).await?;
     let ready = send::select(ctx, &env.stats)?;
@@ -75,18 +77,46 @@ pub async fn quote(q: &Quoting, env: &Env) -> GatewayResult<ExecutorDeployQuote>
         .wei(ctx, &env.heads)
         .await?
         .max(send::gas_floor(&ready));
-    let wei = price.saturating_mul(U256::from(gas));
+    let extra = if crate::venues::bsc_dex::send::gas_mode::read(ctx)?
+        == crate::venues::bsc_dex::send::gas_mode::GasMode::OpStack
+    {
+        let oracle = super::super::super::node::op_fees::Oracle::read(ctx)?;
+        let p = super::super::tx_fee::price(env, &ready, None).await?;
+        let chain = super::super::super::node::chain_seen::ensure(ctx).await?;
+        let raw = p.unsigned(
+            ctx,
+            chain,
+            nonce,
+            gas,
+            (TxKind::Create, U256::ZERO, bin.clone()),
+        )?;
+        oracle
+            .for_tx(ctx, env.heads.fresh(ctx)?.number, gas, raw, true)
+            .await?
+    } else {
+        U256::ZERO
+    };
+    let wei = price.saturating_mul(U256::from(gas)).saturating_add(extra);
     let cost_bnb = num::to_decimal(wei, num::BNB_DECIMALS).ok_or_else(|| {
         ctx.err(
             ErrorCode::BadResponse,
-            format!("газ {wei} wei не переводится в BNB"),
+            format!(
+                "газ {wei} wei не переводится в {}",
+                super::super::super::gas_ticker::label(ctx)
+            ),
         )
     })?;
     let (cost_usdt, note) = match usdt_of(q, wei).await {
         Ok(v) => (Some(v), None),
         Err(e) => (
             None,
-            Some(format!("цена в USDT не посчитана: {}", e.message)),
+            // Аудит 28.11.2026: подпись — расчётная монета площадки (venue.quote_asset), не зашитое «USDT».
+            Some(format!(
+                "цена в {} не посчитана: {}",
+                ctx.text("venue.quote_asset")
+                    .unwrap_or_else(|_| "расчётной монете".into()),
+                e.message
+            )),
         ),
     };
     Ok(ExecutorDeployQuote {
@@ -98,13 +128,13 @@ pub async fn quote(q: &Quoting, env: &Env) -> GatewayResult<ExecutorDeployQuote>
         gas_price_wei: price.to_string(),
         cost_bnb,
         cost_usdt,
-        bytecode_sha256: code::creation_sha256(),
+        bytecode_sha256: code::deploy_sha256(version),
         solc: code::solc().to_string(),
         bytecode_len: bin.len(),
         wnative,
         note,
         // Решение 399: причина запрета развёртывания (None — разрешено); интерфейс не даёт отправить при Some.
-        warning: deploy_gate::refusal_at(live_proof::chain_of(ctx)),
+        warning: deploy_gate::for_ctx(ctx),
         // Решение 400: принятые и непринятые классы шага текущей сборки в сети кошелька (решение 461) — окно
         // развёртывания показывает их таблицей.
         classes: current_proofs(ctx),
@@ -118,20 +148,31 @@ async fn usdt_of(q: &Quoting, wei: U256) -> GatewayResult<rust_decimal::Decimal>
     let usdt = q.tokens.usdt(ctx)?;
     let units = rate::to_usdt(ctx, &q.reg, usdt, ctx.addr("dex.native_wrapped")?, wei)?;
     let dec = q.tokens.decimals(ctx, usdt).await?;
-    num::to_decimal(units, dec)
-        .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "сумма USDT не переводится в число"))
+    num::to_decimal(units, dec).ok_or_else(|| {
+        ctx.err(
+            ErrorCode::BadResponse,
+            format!(
+                "сумма {} не переводится в число",
+                super::super::super::place_label::quote(ctx)
+            ),
+        )
+    })
 }
 
 /// Задача t114 (3в): совпадает ли то, что подтвердил человек, с тем, что уйдёт в транзакцию создания. Принимает:
 /// подтверждённые (SHA-256 кода создания, адрес обёртки), текущий адрес обёртки (dex.native_wrapped). Возвращает: Ok
 /// или причину (хеш не тот / обёртка не та). Ошибок иных нет.
 pub fn confirm(confirmed: (&str, Address), wnative: Address) -> Result<(), String> {
-    if !confirmed.0.eq_ignore_ascii_case(&code::creation_sha256()) {
+    confirm_for(confirmed, wnative, &code::creation_sha256())
+}
+
+fn confirm_for(confirmed: (&str, Address), wnative: Address, sha: &str) -> Result<(), String> {
+    if !confirmed.0.eq_ignore_ascii_case(sha) {
         return Err("байткод исполнителя не тот, что подтверждён (SHA-256 не совпал) — запросите оценку заново".into());
     }
     if confirmed.1 != wnative {
         return Err(format!(
-            "обёртка BNB для конструктора сейчас {wnative:#x} (dex.native_wrapped), а подтверждена {:#x} — настройку \
+            "обёртка нативной монеты для конструктора сейчас {wnative:#x} (dex.native_wrapped), а подтверждена {:#x} — настройку \
              сменили после оценки; запросите оценку заново",
             confirmed.1
         ));
@@ -150,20 +191,21 @@ pub async fn deploy(
     confirmed: (&str, Address),
 ) -> GatewayResult<ExecutorDeployed> {
     let ctx = &q.ctx;
-    let refused = deploy_gate::refusal_at(live_proof::chain_of(ctx));
+    let refused = deploy_gate::for_ctx(ctx);
     gate(refused).map_err(|why| ctx.err(ErrorCode::NotApplicable, why))?;
-    let (bin, wnative) = bytecode(ctx)?;
-    confirm(confirmed, wnative).map_err(|why| ctx.err(ErrorCode::QuoteMismatch, why))?;
+    let version = code::deploy_version(ctx).map_err(|e| ctx.err(ErrorCode::NotConfigured,e))?;
+    let (bin, wnative) = bytecode(ctx, version)?;
+    confirm_for(confirmed, wnative, &code::deploy_sha256(version)).map_err(|why| ctx.err(ErrorCode::QuoteMismatch, why))?;
     // Решение 398: эталон кода в сети (ArbExecutor.bin-runtime, сверка по хешу) — до отправки: после неё сверка не
     // должна отказать на чтении артефакта, когда контракт уже развёрнут.
-    let want = code::runtime().map_err(|w| ctx.err(ErrorCode::Internal, w))?;
+    let want = code::runtime_of(version).map_err(|w| ctx.err(ErrorCode::Internal, w))?;
     let slot = nonces.acquire(ctx).await?;
     let nonce = slot.nonce(ctx).await?;
     let address = slot.from.create(nonce);
     let d = txs::send(env, &slot, TxKind::Create, bin, U256::ZERO, false, None).await?;
     drop(slot);
-    let code_ok =
-        d.chain.outcome == TxOutcome::Included && on_chain_ok(ctx, address, &want).await?;
+    let code_ok = d.chain.outcome == TxOutcome::Included && on_chain_ok(ctx, address, &want).await?
+        && (version != Version::V6 || matches!(super::onchain::inspect(ctx, address, signer::address(ctx)?).await?, Ok((_, Version::V6, Some(w))) if w == wnative));
     let text = match (d.chain.outcome, code_ok) {
         (TxOutcome::Included, true) => format!(
             "Исполнитель развёрнут: {address:#x} (tx {}). Код в сети совпал с репозиторием, обёртка в конструкторе \
@@ -201,7 +243,7 @@ pub async fn deploy(
 /// Ошибок нет.
 fn current_proofs(ctx: &Ctx) -> Vec<ExecutorClassProof> {
     let chain = live_proof::chain_of(ctx);
-    match code::current_version() {
+    match code::deploy_version(ctx) {
         Ok(v) => live_proof::proofs(v, chain),
         Err(_) => Vec::new(),
     }
@@ -237,6 +279,20 @@ mod tests {
         assert!(confirm((&sha.to_uppercase(), a), a).is_ok());
         assert!(confirm((&sha, a), b).is_err_and(|w| w.contains("обёртка")));
         assert!(confirm(("00", a), a).is_err_and(|w| w.contains("SHA-256")));
+    }
+
+    #[test]
+    fn v6_gate_is_bound_to_both_bsc_runtimes_and_new_confirmation() {
+        let v = Version::V6;
+        let chain = Some(56);
+        assert!(deploy_gate::refusal_for(v, chain, live_proof::verdicts_of(v,chain)).is_none());
+        assert!(deploy_gate::refusal_for(v, Some(1), live_proof::verdicts_of(v,Some(1))).is_some());
+        let native = Address::repeat_byte(0x11);
+        let v6_sha = code::deploy_sha256(v);
+        assert!(confirm_for((&code::creation_sha256(),native),native,&v6_sha).is_err());
+        assert!(confirm_for((&v6_sha,native),native,&v6_sha).is_ok());
+        assert_eq!(code::version_of(&code::runtime_of(v).unwrap()).unwrap(),Some(v));
+        assert_ne!(code::engine_v6().unwrap(),code::runtime_of(v).unwrap());
     }
 
     /// Решения 399 / 400 / 461: развёртывание запрещено, пока в записи пары (версия, сеть) не принят ни один класс шага;

@@ -13,6 +13,8 @@
 //!   ChangeLiquidityState не слушается — перечитывание на каждом блоке (и на события пула, events_izi.rs). Ревью t118:
 //!   только пулы с USDT в паре (each_block) — у остальных лесенки нет никогда, перечитывать нечего. Решение 306: при
 //!   dex.pmm_ladder_counter = да у DEX лесенка есть и у пар не с USDT — они тоже каждым блоком (ladder_counter.rs).
+//!   Решение 500 (Р21 п. 2): пул с USDT и пустой лесенкой (обе стороны; одна — только в полной подписке) каждым
+//!   блоком не перечитывается — ждёт события пула (izi_idle.rs).
 //! • Nomiswap Stable (решение 284): setSwapFee пары события не шлёт, A — рампа по времени блока (getA).
 //! • KyberSwap Classic DMM (решение 287): комиссия getTradeInfo считается по номеру блока (EMA объёма) — меняется
 //!   каждым блоком без событий пула; котировку получает каждый пул (своя формула), поэтому перечитываются все.
@@ -52,6 +54,10 @@
 //!   setCovRatioFeeParam — без события, цены активов динамического пула (getRelativePrice) — внешние: перечитываются все.
 //! • Решение 470 (T470-07): пулы Aero Slipstream V3 — ЛЁГКОЕ чтение (light): только комиссия крючка пачкой
 //!   (per_block_aero.rs); цена, ликвидность и тики — по событиям пула полным чтением.
+//! • Живой бот base_dex 29.11.2026: Algebra Integral, чьё состояние ведут события (основной вид, Hydrex, THENA V3), —
+//!   лёгкое чтение только комиссии следующего обмена (fee() плагина с DYNAMIC_FEE меняется со временем без события
+//!   пула) ОДНОЙ задачей площадки (per_block_integral.rs run), не здесь: сессия пачки его не делает и не ждёт
+//!   (задача settle-bsc-regress, 29.11.2026).
 //! Кто вызывает: pools/session.rs, session_lanes.rs (ramping), check/memory_proof_rules.rs (unevented).
 //! От чего зависит: listen.rs (Pools, End), reload.rs (load_one, load_one_block), reload_many.rs (load_group_block,
 //! load_group_with),
@@ -89,9 +95,53 @@ pub fn needs(f: &Family) -> bool {
     // Решение 472 (доделка): метапул — курс LP базового пула (get_virtual_price) меняется без событий метапула;
     // Plain*Balances — балансы по balanceOf (переводы на пул без события пула).
     // Решение 481: пул с курсом оракула (ETH/wstETH) — latestAnswer() оракула меняется без событий пула.
-    if matches!(
+    if f.variant.empire() || f.variant.base_plugin_v1() || f.variant.ambient() || f.variant.euler() || f.variant.fluid_lite() || f.variant.motoswap() || f.variant.prop_venue() || f.variant.basestonk() || matches!(
         f.variant,
-        super::family_variant::Variant::CurvePlain
+        super::family_variant::Variant::SlipstreamDynamicFee | Variant::SlipstreamUniversal | Variant::TopazCl
+            | Variant::Angstrom | Variant::LaunchUmia | Variant::LaunchBaseline | Variant::LaunchDoppler | Variant::LaunchIndex | Variant::LaunchO1 | Variant::LaunchO1Wrapped
+            | Variant::DeliCl
+            | Variant::DeliConstant
+            | Variant::UmbraeDamm | Variant::UmbraeDlmm
+            | Variant::Bundles
+            | Variant::Antfarm
+            | Variant::Stabull
+            | Variant::MaverickOne
+            | Variant::Surge
+            | Variant::IntegralSize
+            | Variant::Pendle
+            | Variant::SafeSwapTrade | Variant::DegenSwap
+            | Variant::DefiPlazaMulti | Variant::DefiPlazaStable
+            | Variant::Dagrow
+            | Variant::Ammalgam
+            | Variant::Mooniswap
+            | Variant::Brokerbot
+            | Variant::Temple
+            | Variant::Llamma(_)
+            | Variant::YieldBasis
+            | Variant::BalancerV1
+            | Variant::BancorLegacy
+            | Variant::Aqua
+            | Variant::BancorV3
+            | Variant::UniswapV1
+            | Variant::RubiconClassic
+            | Variant::Carbon
+            | Variant::MintClub
+            | Variant::Virtuals
+            | Variant::Memebox
+            | Variant::ToonSwap
+            | Variant::CandySwap
+            | Variant::V2Create2LiveFee
+            | Variant::DiamondV2
+            | Variant::LeetSwap
+            | Variant::SolidlyClassic | Variant::SolidlyClone | Variant::SolidlyGenerator | Variant::SolidlyProxy | Variant::SolidlyPairOverride
+            | Variant::EtherVista
+            | Variant::Oasis
+            | Variant::DeltaSwap
+            | Variant::FraxTwamm
+            | Variant::FraxTwammRouter
+            | Variant::NamiIntegral | Variant::SupernovaIntegral | Variant::CypherIntegral | Variant::TheoremIntegral
+            | super::family_variant::Variant::QuickswapIntegral
+            | super::family_variant::Variant::CurvePlain
             | super::family_variant::Variant::CurveMeta
             | super::family_variant::Variant::CurveOracle
     ) {
@@ -101,6 +151,9 @@ pub fn needs(f: &Family) -> bool {
         f.proto,
         Proto::ListaStable
             | Proto::WooPP
+            | Proto::Elfomo
+            | Proto::BaiBai
+            | Proto::Lunar
             | Proto::InfinityStable
             | Proto::CurveNg
             | Proto::NomiStable
@@ -123,7 +176,18 @@ pub fn needs(f: &Family) -> bool {
 /// Решение 470 (T470-07): лёгкое чтение каждым блоком — только комиссия крючка (Aero Slipstream V3, вариант
 /// SlipstreamAero: per_block_aero.rs); состояние пула — по событиям. Ошибок нет.
 pub fn light(f: &Family) -> bool {
-    f.variant == Variant::SlipstreamAero
+    matches!(
+        f.variant,
+        Variant::SlipstreamAero | Variant::SlipstreamAeroMetaquoter | Variant::RegisteredSpacingV3 | Variant::RegisteredSlipstream
+    )
+}
+
+/// Живой бот base_dex 29.11.2026 (hydrex-integral: комиссия 2919 → 2918 без события пула): Algebra Integral, чьё
+/// состояние ведут события (не needs), — лёгкое чтение комиссии каждым блоком ОДНОЙ задачей площадки
+/// (per_block_integral.rs run), не сессией пачки: в light / touched / any не входит (задача settle-bsc-regress — ветка
+/// «новый блок» и ожидание полос в каждой пачке с таким пулом держали события остальных пулов). Ошибок нет.
+pub fn integral_light(f: &Family) -> bool {
+    f.proto == Proto::AlgebraIntegral && !needs(f)
 }
 
 /// Чтение каждым блоком — полное (needs) или лёгкое (light). Ошибок нет.
@@ -155,17 +219,27 @@ pub fn each_block(f: &Found, usdt: Option<Address>) -> bool {
 /// Fusion (fusion_head.rs: пересчёт без узла, у края горизонта — чтение оракула) — одновременно с чтениями остальных
 /// видов, а не перед ними. Ошибки: End — ядро закрыло канал (первая из частей).
 pub async fn on_head(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), End> {
-    let (fusion, rest) = tokio::join!(
-        super::fusion_head::on_head(p, pools, block),
-        others(p, pools, block)
-    );
+    // Решение 501 (Р22): чтения каждого блока рождают следующую сделку — класс Check очереди узла (выше котировок и
+    // фона, ниже идущей сделки), а не Background.
+    let both = async {
+        tokio::join!(
+            super::fusion_head::on_head(p, pools, block),
+            others(p, pools, block)
+        )
+    };
+    let (fusion, rest) =
+        crate::gateway::urgency::scope(crate::gateway::urgency::Urgency::Check, both).await;
     fusion?;
     rest
 }
 
+/// Пулы пачки, отобранные для чтения блока (пул и тикер).
+type Picked<'a> = Vec<&'a (Found, String)>;
+
 /// Виды «каждым блоком» без THENA Fusion (см. on_head). Ошибки: End — ядро закрыло канал.
 async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), End> {
     let usdt = p.tokens.usdt(&p.ctx).ok();
+    let mut variable_v2 = Vec::new();
     let mut balancer = Vec::new();
     let mut lb = Vec::new();
     // Решение 295: пары многомонетного пула (PoolRef::Multi) прочих видов — одно чтение на контракт (sites).
@@ -173,14 +247,20 @@ async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), 
     // Решение 306: при dex.pmm_ladder_counter = да — и пулы iZiSwap / Biswap V3 без USDT в паре (ladder_counter.rs).
     // Решение 339: пул на паузе после неудач чтения (pool_fail.rs) в этот блок не читается.
     let per = |f: &Found| {
-        (each_block(f, usdt)
+        // Решение 500 (Р21 п. 2): iZiSwap / Biswap V3 с USDT и пустой лесенкой — по событию пула, не каждым блоком.
+        let izi_idle = || {
+            f.family.proto.is_izi()
+                && p.reg.get(&f.reference).is_some_and(|e| super::izi_idle::idle_entry(&e))
+        };
+        ((each_block(f, usdt) && !izi_idle())
             || ladder_counter::each_block(&p.ctx, f, usdt)
             || ramping(p, f)
             || super::transfer_in::due(p, f))
             && !pool_fail::paused(p, &f.reference)
     };
-    // Решение 470 (T470-07): пулы Aero Slipstream V3 — лёгкое чтение комиссии пачкой (per_block_aero.rs).
-    let aero: Vec<&(Found, String)> = pools
+    // Решение 470 (T470-07): пулы Aero Slipstream V3 — лёгкое чтение комиссии пачкой (per_block_aero.rs). Algebra
+    // Integral по событиям — не здесь: одна задача площадки (per_block_integral.rs run).
+    let aero: Picked = pools
         .iter()
         .filter(|(f, _)| light(f.family) && !pool_fail::paused(p, &f.reference))
         .collect();
@@ -193,6 +273,12 @@ async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), 
     for x in pools.iter().filter(|(f, _)| per(f)) {
         let (f, t) = x;
         if p.reg.get(&f.reference).is_none() {
+            continue;
+        }
+        if f.family.variant.live_v2_fee() {
+            if !p.holds.pending(&f.reference) {
+                variable_v2.push((f, t.as_str()));
+            }
             continue;
         }
         if matches!(f.reference, PoolRef::Multi { .. }) && f.family.proto != Proto::BalancerV2 {
@@ -221,6 +307,14 @@ async fn others(p: &Pools, pools: &[(Found, String)], block: u64) -> Result<(), 
         }
         if let Err(why) = reload::load_one_block(p, f, t, block).await? {
             pool_fail::block_failed(p, f, &why).await;
+        }
+    }
+    if !variable_v2.is_empty() {
+        let results = reload_many::load_group_block(p, &variable_v2, block, par).await?;
+        for ((found, _), result) in variable_v2.into_iter().zip(results) {
+            if let Err(why) = result {
+                pool_fail::block_failed(p, found, &why).await;
+            }
         }
     }
     if let Some(n) = par {
@@ -265,6 +359,14 @@ pub async fn on_member_log(p: &Pools, pools: &[(Found, String)], log: &Log) -> R
         .filter(|(f, _)| !pool_fail::paused(p, &f.reference))
         .collect();
     let Some(block) = log.block_number else {
+        // Лог без номера блока — пары контракта не перечитать на блоке события: причина в журнал.
+        let msg = format!(
+            "Лог общего контракта {addr:#x} без blockNumber — пары ({}) по нему не перечитаны",
+            members.len()
+        );
+        p.ctx
+            .log(crate::storage::journal::Level::Warn, "dex.pool", msg, None)
+            .await;
         return Ok(true);
     };
     // Решение 314 (ревью): класс dex.event_refresh_urgency — только когда есть пары и блок (есть работа узлу).

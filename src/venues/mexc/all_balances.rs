@@ -14,8 +14,8 @@
 //!   «Required permissions: Trade reading permission», «Rate limit: 20 times/2 seconds») — data[]: currency,
 //!   positionMargin, frozenBalance, availableBalance, cashBalance, equity, unrealized. Подпись — futures_rest.rs.
 //!
-//! Лимиты при опросе раз в 3 с: спот — 1 запрос /api/v3/account = вес 10 за 3 с ≈ 33 веса за 10 с из корзины IP
-//! (README: 300/10 с → ~11 %; исходник документации: 500/10 с на эндпоинт → ~7 %) и 0,33 запроса/с при пределе
+//! Лимиты при опросе раз в 3 с: спот — 1 запрос /api/v3/account = вес 10 за 3 с ≈ 33 веса за 10 с из лимита эндпоинта
+//! (general-info: «independent 300 every 10 second limit» на эндпоинт → ~11 %; исходник github.io: 500 → ~7 %) и 0,33 запроса/с при пределе
 //! эндпоинта 2/с. Фьючерсы — 1 запрос за 3 с ≈ 0,67 из 20 за 2 с (~3 %), другой домен — спот-лимит не трогает.
 
 use rust_decimal::Decimal;

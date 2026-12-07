@@ -46,13 +46,48 @@ pub struct Rates {
 /// Курсы по пулам реестра. Принимает: базовую монету. Ошибки: NotConfigured (dex.native_wrapped, адрес USDT), NoRoute
 /// (нет пула базовая–USDT или WBNB–USDT), BadResponse (числа), узел (decimals).
 pub async fn rates(q: &Quoting, base: Address) -> GatewayResult<Rates> {
+    rates_inner::<false>(q, base).await.map(|v| v.0)
+}
+
+/// Earliest observation among the actual pools determining both conversion rates.
+/// Separate cycle cash has its own replacement path and no pool witness here.
+pub(crate) async fn rates_observed(q: &Quoting, base: Address) -> GatewayResult<(Rates, Option<chrono::DateTime<chrono::Utc>>)> {
+    if q.ctx.settings.matrix_tips_enabled() {
+        rates_inner::<true>(q, base).await
+    } else {
+        rates_inner::<false>(q, base).await
+    }
+}
+
+async fn rates_inner<const OBSERVE: bool>(
+    q: &Quoting, base: Address,
+) -> GatewayResult<(Rates, Option<chrono::DateTime<chrono::Utc>>)> {
     let ctx = &q.ctx;
-    let usdt = q.tokens.usdt(ctx)?;
+    let cash = q.tokens.usdt(ctx)?;
+    if let Some(physical) = super::cycle_cash::checked(q, base).await?
+        && physical != cash
+    {
+        q.tokens.decimals(ctx,cash).await?;
+        let price = super::cycle_cash::native_usdt(q, physical, cash)?;
+        return Ok((Rates {
+            base_usdt: Decimal::ONE,
+            bnb_usdt: price,
+            bnb_in_base: price,
+        }, None));
+    }
+    let usdt = cash;
     let wbnb = ctx.addr("dex.native_wrapped")?;
     let usdt_dec = q.tokens.decimals(ctx, usdt).await?;
     let bad = || ctx.err(ErrorCode::BadResponse, "курс цикла не переводится в число");
     let one = |d: u8| super::super::math::ten::pow(u64::from(d));
-    let bnb_units = rate::to_usdt(ctx, &q.reg, usdt, wbnb, one(num::BNB_DECIMALS))?;
+    let observe = |token, units| {
+        if OBSERVE {
+            rate::to_usdt_observed(ctx, &q.reg, usdt, token, units)
+        } else {
+            rate::to_usdt(ctx, &q.reg, usdt, token, units).map(|amount| (amount, None))
+        }
+    };
+    let (bnb_units, mut observed) = observe(wbnb, one(num::BNB_DECIMALS))?;
     let bnb_usdt = num::to_decimal(bnb_units, usdt_dec).ok_or_else(bad)?;
     let base_usdt = if base == usdt {
         Decimal::ONE
@@ -60,7 +95,9 @@ pub async fn rates(q: &Quoting, base: Address) -> GatewayResult<Rates> {
         bnb_usdt
     } else {
         let d = q.tokens.decimals(ctx, base).await?;
-        num::to_decimal(rate::to_usdt(ctx, &q.reg, usdt, base, one(d))?, usdt_dec)
+        let (units, at) = observe(base, one(d))?;
+        observed = observed.zip(at).map(|(a, b)| a.min(b));
+        num::to_decimal(units, usdt_dec)
             .ok_or_else(bad)?
     };
     if base_usdt <= Decimal::ZERO || bnb_usdt <= Decimal::ZERO {
@@ -71,10 +108,42 @@ pub async fn rates(q: &Quoting, base: Address) -> GatewayResult<Rates> {
     } else {
         bnb_usdt / base_usdt
     };
+    Ok((Rates { base_usdt, bnb_usdt, bnb_in_base }, observed))
+}
+
+/// Для отдельной кассы оцениваем стоимость пополнения всего оплачиваемого газа на конкретный размер.
+pub(crate) fn paid_rates(
+    q: &Quoting,
+    base: Address,
+    native: Decimal,
+    r: Rates,
+) -> GatewayResult<Rates> {
+    if native <= Decimal::ZERO
+        || !super::cycle_cash::configured(q)?.is_some_and(|p| p.token == base)
+    {
+        return Ok(r);
+    }
+    let cash = q.tokens.usdt(&q.ctx)?;
+    if base == cash {
+        return Ok(r);
+    }
+    let wei = super::direct::ceil_units(native, num::BNB_DECIMALS).ok_or_else(|| {
+        q.ctx.err(
+            ErrorCode::BadResponse,
+            "Стоимость газа цикла вне пределов wei",
+        )
+    })?;
+    let total = super::cycle_cash::replacement(q, base, cash, wei)?;
+    let rate = total.checked_div(native).ok_or_else(|| {
+        q.ctx.err(
+            ErrorCode::BadResponse,
+            "Стоимость ETH для цикла вне пределов Decimal",
+        )
+    })?;
     Ok(Rates {
-        base_usdt,
-        bnb_usdt,
-        bnb_in_base,
+        base_usdt: Decimal::ONE,
+        bnb_usdt: rate,
+        bnb_in_base: rate,
     })
 }
 
@@ -91,8 +160,8 @@ pub async fn quote(
     let ctx = &q.ctx;
     let form = cycle_gate::form(ctx, legs)?;
     let path = cycle::eval(ctx, legs, input)?;
-    let wei = q
-        .gas
+    let fees = q.gas.for_quote(ctx, &q.heads).await?;
+    let wei = fees
         .wei(ctx, &q.heads)
         .await?
         .max(send::planned_floor(ctx)?);
@@ -100,13 +169,19 @@ pub async fn quote(
     super::super::exec::solidly_gate::planned(ctx, legs.iter().map(|l| &l.entry), wei)?;
     let swap_units: u64 = path.hops.iter().map(|h| h.usable.gas).sum();
     let approve_units = approve_units(q, legs, form, base, input).await?;
-    let gas = wei.saturating_mul(U256::from(swap_units.saturating_add(approve_units)));
+    let all_units = swap_units.saturating_add(approve_units);
+    let extra = fees.extra(ctx, all_units, 1 + usize::from(approve_units != 0))?;
+    let gas = wei
+        .saturating_mul(U256::from(all_units))
+        .saturating_add(extra);
     let bad = || ctx.err(ErrorCode::BadResponse, "газ цикла не помещается в Decimal");
     // Тигран 09.11 (согласовано): газ отдельной транзакции перевода чаевых (send/tip_gas.rs, та же цена газа). Чаевые и
     // их газ — только у формы, которая их шлёт: исполнитель (одна транзакция); бандл свопов — нет (план = факт).
     let with_tip = matches!(form, Form::Executor(_));
-    let (tip, tip_gas) = cycle_steps::plan_tip(ctx, wei, with_tip).await?;
+    // Аудит 28.11.2026 (F): газ перевода чаевых — с надбавкой OP Stack его транзакции (у BSC — 0).
+    let (tip, tip_gas) = cycle_steps::plan_tip_extra(ctx, &fees, wei, with_tip).await?;
     let cost_bnb = num::to_decimal(gas, num::BNB_DECIMALS).ok_or_else(bad)? + tip + tip_gas;
+    let r = paid_rates(q, base, cost_bnb, r)?;
     let cost_base = cost_bnb * r.bnb_in_base;
     let wallet_base = if with_wallet {
         let w = signer::address(ctx)?;

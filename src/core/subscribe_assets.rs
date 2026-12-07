@@ -33,27 +33,60 @@ pub(super) fn price_assets(core: &Core, venue: &VenueId) -> Vec<Asset> {
         .collect()
 }
 
-/// Котируемая монета площадки DEX: тикер — venue.quote_asset этой площадки, адрес — USDT в BSC из справочника бирж.
-/// None — тикер не задан или адрес USDT ещё неизвестен (причина видна на экране «Монеты» и в журнале). Ошибок нет.
-pub(super) fn dex_quote(core: &Core, venue: &VenueId) -> Option<Asset> {
-    let at = crate::settings::read::At {
-        venue: Some(&venue.0),
-        coin: None,
-    };
-    let ticker = core
-        .inner
-        .deps
-        .settings
-        .text("venue.quote_asset", at)
-        .ok()?;
-    // Решение 430: USDT сети этой площадки DEX (сеть по умолчанию — адрес из справочника бирж, как раньше).
-    let tag = super::chain::tag_of_dex(core, venue).ok()?;
-    let addr = super::registry_chains::usdt_of(core, tag.as_ref()).ok()?;
-    Some(Asset {
-        chain: tag,
-        ticker,
-        contract: Some(addr),
-    })
+/// Для явно заданного контракта выбирает подтверждённый адрес в сети площадки. Для прежней
+/// расчётной валюты загружает адрес из штатного сетевого справочника.
+pub(super) fn add_dex_quote(core: &Core, venue: &VenueId, out: &mut Vec<Asset>) -> bool {
+    match super::settlement_pool::pinned(core, venue, &rd(&core.inner.networks)) {
+        Err(_) => false,
+        Ok(Some(quote)) => select_quote(out, Some(quote), true, true),
+        Ok(None) => {
+            let quote = (|| {
+                let ticker = super::settlement_market::ticker(core, venue).ok()?;
+                let chain = super::chain::tag_of_dex(core, venue).ok()?;
+                let addr = super::registry_chains::usdt_of(core, chain.as_ref()).ok()?;
+                Some(Asset {
+                    chain,
+                    ticker,
+                    contract: Some(addr),
+                })
+            })();
+            select_quote(out, quote, false, true)
+        }
+    }
+}
+
+/// Для закреплённого адреса одноимённые токены отсекаются до передачи подписки адаптеру.
+fn select_quote(out: &mut Vec<Asset>, quote: Option<Asset>, pinned: bool, confirmed: bool) -> bool {
+    if pinned && !confirmed {
+        return false;
+    }
+    if let Some(q) = quote {
+        if pinned {
+            out.retain(|a| a.ticker != q.ticker && a.contract != q.contract);
+        }
+        out.push(q);
+    }
+    true
+}
+
+/// Подписывает исходную биржу на книгу конверсии, даже если расчётный токен отсутствует среди
+/// целевых кандидатов. Имя и контракт берутся из её собственного справочника сети.
+pub(super) fn settlement_books(core: &Core, venue: &VenueId) -> Vec<Asset> {
+    super::chain_play::active_dexes(core)
+        .into_iter()
+        .filter_map(|dex| {
+            let m = super::settlement_market::Market::new(core, &dex, venue).ok()?;
+            let row = m
+                .network(core, false)
+                .or_else(|_| m.network(core, true))
+                .ok()?;
+            Some(Asset {
+                ticker: row.asset.ticker,
+                chain: None,
+                contract: None,
+            })
+        })
+        .collect()
 }
 
 /// Промежуточные монеты площадок DEX, которые биржи знают по адресу (тикер для стакана). Принимает: ядро, биржу
@@ -118,4 +151,49 @@ pub(super) fn one_book(out: &mut Vec<Asset>) {
         .map(|a| a.ticker.clone())
         .collect();
     out.retain(|a| a.chain.is_none() || seen.insert(a.ticker.clone()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pinned_quote_selection_is_independent_of_the_chain_label() {
+        // Публичный адрес из зафиксированной строки Gate. Здесь меняем только тег маршрутизации,
+        // проверяя равное поведение подписки при произвольном имени сети.
+        let snapshot: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/data/base_usdc_gate_market.json"))
+                .unwrap();
+        let address = snapshot["network"]["chains"][0]["addr"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        for network in [
+            None,
+            Some("arbitrum"),
+            Some("base"),
+            Some("ethereum"),
+            Some("additional_registry_chain"),
+        ] {
+            let quote = Asset {
+                chain: network.map(|v| ChainId(v.to_owned())),
+                ticker: "USDC".into(),
+                contract: Some(address),
+            };
+            let conflicting = Asset {
+                contract: None,
+                ..quote.clone()
+            };
+            let mut subs = vec![conflicting.clone()];
+            assert!(!select_quote(&mut subs, Some(quote.clone()), true, false));
+            assert!(select_quote(&mut subs, Some(quote.clone()), true, true));
+            assert_eq!(subs.as_slice(), std::slice::from_ref(&quote));
+            let mut legacy = vec![conflicting.clone()];
+            assert!(select_quote(&mut legacy, None, false, true));
+            assert_eq!(legacy, [conflicting]);
+            assert!(select_quote(&mut legacy, Some(quote.clone()), false, true));
+            assert_eq!(legacy.last(), Some(&quote));
+        }
+    }
 }

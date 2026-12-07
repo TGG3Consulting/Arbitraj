@@ -51,7 +51,7 @@ pub async fn check(
         None if token_transfer => return Ok(None),
         None => match native::wrapped(ctx) {
             Some((ticker, w)) => Asset {
-                chain: None,
+                chain: ctx.asset_chain(),
                 ticker,
                 contract: Some(w),
             },

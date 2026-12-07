@@ -44,8 +44,12 @@ impl Stats {
             sent: 0,
             rejected: 0,
             included: 0,
+            included_shared: 0,
+            tip_state: None,
             reverted: 0,
             gas_wasted_bnb: Decimal::ZERO,
+            rule_rejects_row: 0,
+            last_rule_reject: None,
             updated_at: Utc::now(),
         })
     }
@@ -60,8 +64,12 @@ impl Stats {
                 sent: 0,
                 rejected: 0,
                 included: 0,
+                included_shared: 0,
+                tip_state: None,
                 reverted: 0,
                 gas_wasted_bnb: Decimal::ZERO,
+                rule_rejects_row: 0,
+                last_rule_reject: None,
                 updated_at: Utc::now(),
             });
             f(s);

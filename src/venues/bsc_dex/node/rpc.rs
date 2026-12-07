@@ -28,7 +28,8 @@ use super::failover::{self, Link, Node};
 use super::{jsonrpc, pace};
 use crate::gateway::http;
 
-/// Источник ошибок для текста причины.
+/// Источник ошибок для текста причины. Аудит settle-node п. 7: у площадки другой сети «узел BSC» в тексте ошибки
+/// заменяет её сетью Ctx::tag (ctx.rs; ctx_place.rs net_label) — у bsc_dex текст прежний.
 pub const SOURCE: &str = "узел BSC (HTTP)";
 /// Имя секрета ключа провайдера для адреса HTTP.
 pub const SECRET_HTTP_KEY: &str = "bsc.node_http_key";
@@ -113,7 +114,8 @@ async fn to_node(ctx: &Ctx, body: &Value) -> GatewayResult<String> {
     let n = urls.len();
     let mut last = None;
     for (i, (node, url)) in urls.into_iter().enumerate() {
-        match post(ctx, &url, body, &[], SOURCE).await {
+        let response = super::chain_seen::node_post(ctx, &url, body, SOURCE).await;
+        match response {
             Ok(t) => {
                 if node == Node::Main {
                     ctx.failover.main_ok(ctx, Link::Http).await;
@@ -142,7 +144,7 @@ pub async fn post(
     headers: &[(&str, &str)],
     source: &str,
 ) -> GatewayResult<String> {
-    post_within(ctx, url, body, headers, source, None).await
+    post_within(ctx, url, body, headers, source, None, None).await
 }
 
 /// post со своим сроком (решение 437: канал секвенсора Arbitrum — channel.http_timeout_ms, ответ ждёт постановки в
@@ -155,6 +157,7 @@ pub async fn post_within(
     headers: &[(&str, &str)],
     source: &str,
     within_ms: Option<u64>,
+    started_at: Option<&mut Option<chrono::DateTime<chrono::Utc>>>,
 ) -> GatewayResult<String> {
     // Два срока (gateway/http.rs): до заголовков — http.timeout_ms, тело (пачка Multicall3 — до ~1 МБ) дочитывается,
     // пока данные идут чаще http.body_idle_ms.
@@ -171,6 +174,10 @@ pub async fn post_within(
         .json(body);
     for (k, v) in headers {
         req = req.header(*k, *v);
+    }
+    if let Some(started_at) = started_at {
+        super::super::exec::txs::before_post(ctx)?;
+        *started_at = Some(chrono::Utc::now());
     }
     let (status, text) = http::exchange(req, lim)
         .await

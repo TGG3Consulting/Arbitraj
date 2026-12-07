@@ -83,6 +83,31 @@ pub async fn states(
         Err(e) => return wants.iter().map(|_| Err(e.clone())).collect(),
     };
     let mut out: Out = wants.iter().map(|_| None).collect();
+    let mut live = Vec::new();
+    for (index, w) in wants.iter().enumerate() {
+        if !w.family.variant.live_v2_fee() {
+            continue;
+        }
+        match w.reference {
+            PoolRef::Contract(pool) => live.push((
+                index,
+                w.family,
+                super::v2_live_fee::Market {
+                    pool: *pool,
+                    tokens: (w.token0, w.token1),
+                },
+            )),
+            _ => out[index] = Some(Err(miss("Нет адреса пары V2"))),
+        }
+    }
+    if !live.is_empty() {
+        for ((index, _, _), result) in live
+            .iter()
+            .zip(super::v2_live_fee::many(ctx, &live, &tag, size).await)
+        {
+            out[*index] = Some(result);
+        }
+    }
     // Решение 295: пары многомонетного пула (PoolRef::Multi) — одно чтение на контракт для всех его пар в пачке
     // (load_site.rs); остальные ссылки сюда не попадают (группы пусты — чтение прежнее).
     for (contract, idx) in load_site::groups(wants) {
@@ -236,7 +261,7 @@ pub async fn states(
 /// причины см. в states. Ещё — reload_many.rs (решение 298: такому пулу — свой свежий блок).
 /// Принимает: вид пула. Возвращает: true — по одному. Ошибок нет.
 pub fn one_by_one(f: &Family) -> bool {
-    f.kind == PoolKind::Bin
+    f.variant.motoswap() || f.variant.fluid_lite() || f.variant.euler() || f.variant.llamma() || f.variant.defiplaza() || f.variant.ambient() || matches!(f.variant,super::family_variant::Variant::Ammalgam | super::family_variant::Variant::Brokerbot | super::family_variant::Variant::Mooniswap) || f.variant.empire() || f.variant.caller_algebra() || f.variant==super::family_variant::Variant::MaverickOne || f.variant.launch() || f.variant.umbrae() || f.variant.registered_v3() || f.variant.prop_venue() || matches!(f.variant, super::family_variant::Variant::Stabull | super::family_variant::Variant::YieldBasis | super::family_variant::Variant::BalancerV1 | super::family_variant::Variant::BancorLegacy | super::family_variant::Variant::BancorV3 | super::family_variant::Variant::UniswapV1 | super::family_variant::Variant::RubiconClassic | super::family_variant::Variant::IntegralSize | super::family_variant::Variant::DeliCl | super::family_variant::Variant::DeliConstant | super::family_variant::Variant::Bundles | super::family_variant::Variant::Antfarm | super::family_variant::Variant::Surge | super::family_variant::Variant::SafeSwapTrade | super::family_variant::Variant::DegenSwap | super::family_variant::Variant::Pendle | super::family_variant::Variant::Dagrow | super::family_variant::Variant::Temple | super::family_variant::Variant::Carbon | super::family_variant::Variant::MintClub | super::family_variant::Variant::Virtuals | super::family_variant::Variant::Gemswap | super::family_variant::Variant::BunnySwap | super::family_variant::Variant::Memebox | super::family_variant::Variant::FraxTwamm | super::family_variant::Variant::WhiteSwap | super::family_variant::Variant::DeltaSwap | super::family_variant::Variant::Oasis | super::family_variant::Variant::ToonSwap | super::family_variant::Variant::EtherVista) || f.kind == PoolKind::Bin
         || f.proto == Proto::KyberElastic
         || f.proto.is_dodo()
         || f.proto == Proto::Algebra
@@ -247,7 +272,7 @@ pub fn one_by_one(f: &Family) -> bool {
         // Решение 483: Ramses CL (v3_fork_ramses) — свои ABI и тики без TickLens (load_ramses.rs).
         || super::ramses::is_cl(f)
         || f.proto.is_stable()
-        || f.proto == Proto::WooPP
+        || matches!(f.proto, Proto::WooPP | Proto::Elfomo | Proto::BaiBai | Proto::Lunar)
         || f.proto == Proto::Maverick
         || f.proto == Proto::MetricOmm
         || matches!(f.proto, Proto::IziSwap | Proto::BiswapV3)

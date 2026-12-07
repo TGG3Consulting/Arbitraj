@@ -20,6 +20,21 @@ use super::super::ctx::Ctx;
 use super::super::errors;
 use super::rpc::{self, SOURCE};
 
+/// Read a typed call on an EIP-1898 block shared with the other participant checks.
+pub(crate) async fn canonical<C: SolCall>(
+    ctx: &Ctx,
+    at: &serde_json::Value,
+    target: Address,
+    c: C,
+) -> GatewayResult<C::Return> {
+    let bytes: Bytes = rpc::call(
+        ctx,
+        "eth_call",
+        json!([{"to":target,"data":Bytes::from(c.abi_encode())},at]),
+    )
+    .await?;
+    decode::<C>(&bytes).map_err(|e| ctx.tag(e))
+}
 /// Вызов view-функции контракта.
 /// Принимает: адрес контракта, вызов (тип sol!), блок («latest» или номер в hex).
 /// Возвращает: разобранный ответ функции.
@@ -33,11 +48,11 @@ pub async fn view<C: SolCall>(
     let data = Bytes::from(call.abi_encode());
     // Решение 325: ответ, прочитанный заранее на этом блоке (node/prefetch.rs), — без обращения к узлу; нет — как раньше.
     if let Some(out) = super::prefetch::hit(to, &data, block) {
-        return decode::<C>(&out);
+        return decode::<C>(&out).map_err(|e| ctx.tag(e));
     }
     let out: Bytes =
         rpc::call(ctx, "eth_call", json!([{ "to": to, "input": data }, block])).await?;
-    decode::<C>(&out)
+    decode::<C>(&out).map_err(|e| ctx.tag(e))
 }
 
 /// Несколько вызовов одного вида на одном блоке: при заданном dex.multicall3 — одним eth_call через Multicall3
@@ -63,14 +78,15 @@ pub async fn view_many<C: SolCall>(
             .into_iter()
             .enumerate()
         {
+            // Аудит settle-node п. 6: ошибка — с площадкой окружения (ctx.tag), а не bsc_dex.
             let bytes = r.map_err(|why| {
-                errors::bad(
+                ctx.tag(errors::bad(
                     &format!("{} №{i} через Multicall3: {why}", C::SIGNATURE),
                     SOURCE,
                     "",
-                )
+                ))
             })?;
-            out.push(decode::<C>(&bytes)?);
+            out.push(decode::<C>(&bytes).map_err(|e| ctx.tag(e))?);
         }
         return Ok(out);
     }
@@ -82,8 +98,8 @@ pub async fn view_many<C: SolCall>(
         })
         .collect();
     for r in rpc::batch(ctx, &params).await? {
-        let bytes: Bytes = super::jsonrpc::decode(&r?, SOURCE)?;
-        out.push(decode::<C>(&bytes)?);
+        let bytes: Bytes = super::jsonrpc::decode(&r?, SOURCE).map_err(|e| ctx.tag(e))?;
+        out.push(decode::<C>(&bytes).map_err(|e| ctx.tag(e))?);
     }
     Ok(out)
 }
@@ -121,6 +137,18 @@ pub async fn try_many(
     }
     if let Some(mc) = super::multicall::address(ctx) {
         return super::multicall::aggregate(ctx, mc, calls, block).await;
+    }
+    independent(ctx, calls, block).await
+}
+
+/// A single JSON-RPC batch with a fresh EVM state for each request.
+pub(crate) async fn independent(
+    ctx: &Ctx,
+    calls: &[(Address, Bytes)],
+    block: &str,
+) -> GatewayResult<Vec<Result<Bytes, String>>> {
+    if calls.is_empty() {
+        return Ok(Vec::new());
     }
     let params: Vec<(&str, serde_json::Value)> = calls
         .iter()
@@ -165,7 +193,8 @@ pub async fn try_chunks(
 }
 
 /// Разбор ответа функции из байт.
-/// Принимает: байты ответа. Возвращает: значение. Ошибка BadResponse — байты не по ABI функции.
+/// Принимает: байты ответа. Возвращает: значение. Ошибка BadResponse — байты не по ABI функции; площадка ошибки —
+/// bsc_dex (окружения здесь нет): вызывающий с окружением перепомечает её ctx.tag (аудит settle-node п. 6).
 pub fn decode<C: SolCall>(out: &[u8]) -> GatewayResult<C::Return> {
     C::abi_decode_returns(out).map_err(|e| {
         errors::bad(

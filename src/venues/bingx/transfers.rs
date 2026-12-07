@@ -6,7 +6,9 @@
 //!
 //! Официальная документация (docs-v3 и api-ai-skills/spot-wallet):
 //! - POST /openApi/wallets/v1/capital/withdraw/apply — coin, network, address, amount, walletType
-//!   (1 фондовый, 2 стандартные фьючерсы, 3 бессрочные фьючерсы, 4 спот), withdrawOrderId; ответ data.id.
+//!   (1 фондовый, 2 стандартные фьючерсы, 3 бессрочные фьючерсы, 4 спот — так в английском тексте docs-v3; в китайском
+//!   тексте той же страницы спот — 15; «When the funding account balance is insufficient, the system will automatically
+//!   replenish funds from the spot account»), withdrawOrderId (свой ID, «less than 100 characters»); ответ data.id.
 //! - GET /openApi/api/v3/capital/withdraw/history — голый массив; status 4 на проверке, 5 ошибка, 6 выполнен; info — причина.
 //! - GET /openApi/api/v3/capital/deposit/hisrec — голый массив; status по docs-v3: 0 в процессе,
 //!   6 есть в сети, 1 зачислен (в api-ai-skills значения иные — см. README адаптера).
@@ -59,6 +61,12 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         ("walletType", wallet_type.to_string()),
         ("withdrawOrderId", order_id.clone()),
     ];
+    let lookup = PendingRef::withdraw(&order_id);
+    // Расчётный круг (gateway/settlement_intent.rs): свой withdrawOrderId — в журнал ДО POST; после потери ответа
+    // вывод ищется по нему в истории выводов (resolve.rs). Вне круга — как раньше.
+    if crate::gateway::settlement_intent::active() {
+        crate::gateway::settlement_intent::before_send(&lookup).await?;
+    }
     let data = rest::signed(
         ctx,
         Method::POST,
@@ -67,14 +75,22 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         Op::Withdraw,
     )
     .await
-    .map_err(|e| e.pending(PendingRef::withdraw(&order_id)))?;
+    .map_err(|e| e.pending(lookup.clone()))?;
+    // HTTP успешен, а data.id нет — вывод мог быть создан: итог неизвестен с «чем найти» (повтор дал бы второй вывод).
+    // Раньше здесь была BadResponse (num::text), по которой правила шлюза могли повторить вывод.
+    let venue_ref = num::text_opt(&data, "id").ok_or_else(|| {
+        let m = format!("Вывод {order_id}: ответ без id — итог неизвестен");
+        ctx.tag(GatewayError::new(ErrorCode::OutcomeUnknown, None, m))
+            .with_raw(data.to_string())
+            .pending(lookup.clone())
+    })?;
     Ok(Transfer {
         venue: ctx.venue(),
         asset: req.asset,
         network: req.network,
         amount: req.amount,
         status: TransferStatus::Pending,
-        venue_ref: num::text(&data, "id")?,
+        venue_ref,
         tx_hash: None,
         fee: None, // станет известна из истории выводов (transactionFee)
         updated_at: Utc::now(),
@@ -84,6 +100,8 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
 /// Статус вывода по ID BingX. 4 → Pending, 5 → Rejected (причина в журнале шлюза), 6 → Sent.
 /// Ошибки: вывод не найден, неизвестный статус, связь.
 pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
+    // Решение 496: история выводов — общий на процесс интервал запросов (rate_block.rs).
+    super::rate_block::spaced(ctx).await;
     let data = rest::signed(
         ctx,
         Method::GET,
@@ -128,7 +146,7 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
 }
 
 /// Статус депозита по хешу транзакции (сравнение — gateway::tx_hash::same: регистр, «0x», «:индекс» не важны;
-/// решение 118, Я-16). По docs-v3: 0 → Sent, 6 → Sent (в сети), 1 → Credited.
+/// решение 118, Я-16). По docs-v3: 0 → Sent, 6 → Sent (в сети), 1 → Credited (при confirmTimes — только полном).
 /// Ошибки: депозит не найден (ещё не виден бирже), неизвестный статус, связь.
 pub async fn deposit_status(ctx: &Ctx, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer> {
     let data = rest::signed(
@@ -152,11 +170,14 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, tx_hash: &str) -> GatewayR
     })?;
     let status = match num::int(rec, "status")? {
         0 | 6 => TransferStatus::Sent,
-        // Официальные источники расходятся в значении 1 (docs-v3: «зачислен», api-ai-skills: «не зачислен»),
-        // поэтому «зачислен» — только если вдобавок набраны все подтверждения сети (confirmTimes «x/y», x ≥ y).
-        // Проверяется на первом реальном депозите (README адаптера).
-        1 if confirmations_complete(rec) => TransferStatus::Credited,
-        1 => TransferStatus::Sent,
+        // Официальные источники расходятся в значении 1 (docs-v3: «зачислен», api-ai-skills: «не зачислен»). Принято по
+        // docs-v3 (README адаптера: новее, реальный пример status 1 при confirmTimes 2/2). Есть confirmTimes «x/y» —
+        // зачислено только при x ≥ y; поля нет — итог по status документации docs-v3: 1 = зачислен (аудит круга Base
+        // 29.11.2026: без поля зачисления не было бы никогда). Поле есть, но не вида «x/y» — ещё не зачислено.
+        1 => match confirmations_complete(rec) {
+            Some(false) => TransferStatus::Sent,
+            Some(true) | None => TransferStatus::Credited,
+        },
         other => {
             return Err(errors::bad(
                 &format!("неизвестный статус депозита {other}"),
@@ -195,16 +216,41 @@ fn transfer(
     })
 }
 
-/// Набраны ли все подтверждения: поле confirmTimes вида «x/y» и x ≥ y. Нет поля или другой вид — нет.
-fn confirmations_complete(rec: &Value) -> bool {
-    let Some(ct) = num::text_opt(rec, "confirmTimes") else {
-        return false;
-    };
+/// Набраны ли все подтверждения (docs-v3 deposit/hisrec, поле confirmTimes «x/y»). Принимает: запись. Возвращает:
+/// None — поля нет; Some(true) — x ≥ y; Some(false) — меньше или не вида «x/y». Ошибок нет.
+fn confirmations_complete(rec: &Value) -> Option<bool> {
+    let ct = num::text_opt(rec, "confirmTimes")?;
     let Some((done, need)) = ct.split_once('/') else {
-        return false;
+        return Some(false);
     };
-    match (done.trim().parse::<u64>(), need.trim().parse::<u64>()) {
-        (Ok(d), Ok(n)) => n > 0 && d >= n,
-        _ => false,
+    Some(
+        match (done.trim().parse::<u64>(), need.trim().parse::<u64>()) {
+            (Ok(d), Ok(n)) => n > 0 && d >= n,
+            _ => false,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::confirmations_complete;
+    use serde_json::json;
+
+    /// Форма записи — пример docs-v3 deposit/hisrec (status 1, confirmTimes «2/2»).
+    #[test]
+    fn confirm_times_or_status_decides() {
+        assert_eq!(
+            confirmations_complete(&json!({"status":1,"confirmTimes":"2/2"})),
+            Some(true)
+        );
+        assert_eq!(
+            confirmations_complete(&json!({"status":1,"confirmTimes":"1/12"})),
+            Some(false)
+        );
+        assert_eq!(
+            confirmations_complete(&json!({"status":1,"confirmTimes":"x"})),
+            Some(false)
+        );
+        assert_eq!(confirmations_complete(&json!({"status":1})), None);
     }
 }

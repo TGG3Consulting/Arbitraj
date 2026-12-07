@@ -64,7 +64,11 @@ pub async fn to_trade(
 /// прошлой попытки, второй перевод не нужен (иначе — отказ «не хватает» на trade).
 /// Принимает: тикер, сумму. Возвращает: None — выключено или на main уже хватает; Some(текст) — переведено.
 /// Ошибки: баланс main, как move_funds.
-pub async fn to_main(ctx: &Ctx, ticker: &str, amount: Decimal) -> GatewayResult<Option<String>> {
+pub async fn to_main(
+    ctx: &Ctx,
+    ticker: &str,
+    amount: Decimal,
+) -> GatewayResult<Option<(Decimal, String, Option<String>)>> {
     if !ctx.flag("venue.withdraw_from_trade").unwrap_or(false) {
         return Ok(None);
     }
@@ -72,12 +76,14 @@ pub async fn to_main(ctx: &Ctx, ticker: &str, amount: Decimal) -> GatewayResult<
     if need <= Decimal::ZERO {
         return Ok(None);
     }
-    move_funds(ctx, ticker, need, TRADE, MAIN).await.map(Some)
+    move_funds_with_receipt(ctx, ticker, need, TRADE, MAIN)
+        .await
+        .map(|(message, order_id)| Some((need, message, order_id)))
 }
 
 /// Доступно на main по монете — Get Account List - Spot GET /api/v1/accounts?currency=&type=main
 /// (https://www.kucoin.com/docs-new/api-3470125, поле available). Нет записи — 0. Ошибки: ключи, связь, ответ KuCoin.
-async fn main_available(ctx: &Ctx, ticker: &str) -> GatewayResult<Decimal> {
+pub(super) async fn main_available(ctx: &Ctx, ticker: &str) -> GatewayResult<Decimal> {
     let q = vec![
         ("currency", ticker.to_string()),
         ("type", MAIN.to_lowercase()),
@@ -111,6 +117,18 @@ pub async fn move_funds(
     from: &str,
     to: &str,
 ) -> GatewayResult<String> {
+    move_funds_with_receipt(ctx, ticker, amount, from, to)
+        .await
+        .map(|(message, _)| message)
+}
+
+async fn move_funds_with_receipt(
+    ctx: &Ctx,
+    ticker: &str,
+    amount: Decimal,
+    from: &str,
+    to: &str,
+) -> GatewayResult<(String, Option<String>)> {
     if amount <= Decimal::ZERO {
         return Err(ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
@@ -137,11 +155,13 @@ pub async fn move_funds(
         Pool::Management,
     )
     .await?;
-    let id = num::text_opt(&data, "orderId").unwrap_or_else(|| "—".into());
-    Ok(format!(
-        "KuCoin: {} {ticker} переведено {from} → {to} (orderId {id})",
+    let id = num::text_opt(&data, "orderId").filter(|v| !v.is_empty());
+    let display_id = id.as_deref().unwrap_or("—");
+    let message = format!(
+        "KuCoin: {} {ticker} переведено {from} → {to} (orderId {display_id})",
         amount.normalize()
-    ))
+    );
+    Ok((message, id))
 }
 
 /// clientOid — 128 случайных бит в hex (32 знака): «e.g. UUID, with a maximum length of 128 bits». Ошибка Internal —

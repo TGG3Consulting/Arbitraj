@@ -8,7 +8,9 @@
 //! вернулись» со страховкой (ожидание жило в памяти). Ревью 3, Н2: если её ID есть в GroupSum.deals сохранённого
 //! носителя общего возврата (процесс упал после сохранения носителя, до сохранения остальных — coin_group_flush.rs),
 //! её выручка — в общем возврате носителя: «общий возврат в сделке …», без «не вернулись» (носитель числит всю сумму).
-//! Кто вызывает: engine.rs (через ledger::load).
+//! Решение 497 (S1, Р17.1): сделка, чья продажа шла при остановке, — Halted «выясняется после перезапуска», исход
+//! выясняет core/restart_resolve.rs (не вышло — interrupt, как раньше).
+//! Кто вызывает: engine.rs (через ledger::load), core/restart_resolve.rs (interrupt).
 //! От чего зависит: ledger.rs (save, KIND), persist.rs, daily.rs, daily_value.rs, usdt_return_state.rs, deal.rs,
 //! deal_return_cost.rs, deal_closed.rs, group_notice.rs.
 //! Настройки: нет.
@@ -26,7 +28,9 @@ pub const INTERRUPTED: &str = "Сделка прервана перезапус�
 /// Загружает сделки при запуске. Незакрытые — «прервана перезапуском», шаг Halted, уведомление.
 pub async fn load(core: &Core) {
     let deps = &core.inner.deps;
-    let deals = match super::persist::load::<Deal>(&deps.db, KIND).await {
+    // Аудит code-audit-2 М2: этапы «Купить газ» из wallet_state.sqlite.
+    super::gas_buy::restore(core).await;
+    let mut deals = match super::persist::load::<Deal>(&deps.db, KIND).await {
         Ok(d) => d,
         Err(e) => {
             deps.log(
@@ -40,6 +44,7 @@ pub async fn load(core: &Core) {
             return;
         }
     };
+    super::settlement_part_checkpoint::apply_saved(core, &mut deals).await;
     // Ревью 3, Н2: сделки, чья выручка вошла в общий возврат сохранённого носителя: ID → носитель.
     let shared: std::collections::HashMap<String, String> = deals
         .iter()
@@ -48,28 +53,30 @@ pub async fn load(core: &Core) {
         .filter_map(|(x, g)| g.sum.as_ref().map(|s| (x, s)))
         .flat_map(|(x, s)| s.deals.iter().map(move |id| (id.clone(), x.id.clone())))
         .collect();
+    let mut resolving: Vec<String> = Vec::new();
     for mut d in deals {
+        if d.channel_costs
+            .as_ref()
+            .is_some_and(|v| !v.recovered.is_empty())
+        {
+            super::channel_cost_recovery::watch(&d.id);
+        }
+        super::cycle_plan::restore_chain(&mut d);
         // Ждущие решения человека остаются ждать (алерты загружает manual.rs).
-        if d.is_open() && d.step != Step::WaitingHuman {
-            let text = format!(
-                "{INTERRUPTED} (шаг: {}, {}) — проверьте вручную",
-                super::deal_text::step_name(d.step),
-                super::deal_text::coins_at(&d)
-            );
-            let tg = super::deal_text::interrupted(&d);
-            d.step = Step::Halted;
-            d.note(text.clone());
-            // Решения 53, 152: остановленная сделка — оценка позиции в итог дня (цены ещё нет — худший случай).
-            // При запуске рыночных данных ещё нет (стаканы и пулы не загружены), а котировка DEX пошла бы на узел и
-            // задержала запуск — оценка сразу «цены нет».
-            let est =
-                super::daily_value::estimate(&d, Err("перезапуск: рыночных данных ещё нет".into()));
-            let trip = super::daily::record(core, &mut d, est).await;
-            super::daily_commit::announce(core, &trip).await;
-            deps.log(Level::Warn, "core.ledger", Some(&d.at.0), &text, None)
-                .await;
-            deps.notify("risk.stop", Some(&d.at.0), &tg).await;
-            save(core, &d).await;
+        if d.is_open()
+            && d.step != Step::WaitingHuman
+            && d.plan.get(super::settlement_cycle::FIELD).is_none()
+        {
+            // Решение 497 (S1, Р17.1): продажа сделки на площадке DEX шла при остановке — сначала бот сам выясняет её исход
+            // (core/restart_resolve.rs); «прервана перезапуском» — только если выяснить не удалось.
+            if d.step == Step::Selling && super::chain::dexes(core).contains(&d.at) {
+                d.step = Step::Halted;
+                d.note(super::restart_resolve::RESOLVING);
+                save(core, &d).await;
+                resolving.push(d.id.clone());
+                continue;
+            }
+            interrupt(core, &mut d).await;
         } else if super::usdt_return_state::on_restart(core, &mut d).await {
             // Решение 138: возврат USDT закрытой сделки прерван перезапуском — «не вернулись», страховка.
             super::deal_return_cost::apply(&mut d);
@@ -121,4 +128,34 @@ pub async fn load(core: &Core) {
         }
     }
     recompute_exposure(core);
+    if !resolving.is_empty() {
+        super::restart_resolve::spawn(core, resolving);
+    }
 }
+
+/// «Прервана перезапуском — проверьте вручную»: шаг Halted, оценка позиции в итог дня, журнал и risk.stop (как до
+/// решения 497 S1; restart_resolve.rs зовёт её, если исход выяснить не удалось). Принимает: ядро, сделку. Ошибок нет.
+pub(super) async fn interrupt(core: &Core, d: &mut Deal) {
+    let deps = &core.inner.deps;
+    let d = &mut *d;
+            let text = format!(
+                "{INTERRUPTED} (шаг: {}, {}) — проверьте вручную",
+                super::deal_text::step_name(d.step),
+                super::deal_text::coins_at(d)
+            );
+            let tg = super::deal_text::interrupted(d);
+            d.step = Step::Halted;
+            d.note(text.clone());
+            // Решения 53, 152: остановленная сделка — оценка позиции в итог дня (цены ещё нет — худший случай).
+            // При запуске рыночных данных ещё нет (стаканы и пулы не загружены), а котировка DEX пошла бы на узел и
+            // задержала запуск — оценка сразу «цены нет».
+            let est =
+                super::daily_value::estimate(d, Err("перезапуск: рыночных данных ещё нет".into()));
+            let trip = super::daily::record_stop(core, d, est).await;
+            super::daily_commit::announce(core, &trip).await;
+            deps.log(Level::Warn, "core.ledger", Some(&d.at.0), &text, None)
+                .await;
+            deps.notify("risk.stop", Some(&d.at.0), &tg).await;
+            save(core, d).await;
+}
+

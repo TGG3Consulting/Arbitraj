@@ -49,6 +49,10 @@ impl Ctx<'_> {
             "sb" => self.ev_sell(arg).await,
             "tu" | "tx" => self.ev_transfer(arg).await,
             "xd" => self.ev_deploy(arg).await,
+            // Решение 497 (spec-T Б): «Купить газ» — вопрос суммы (press_gas.rs); «Повторить вывод» — вопрос «Да».
+            "gb" => return self.gas_button(q, msg, arg).await,
+            "rw" => self.gas_retry(arg),
+            "gk" => self.gas_checked(arg),
             "tt" | "tf" => {
                 let s = if op == "tt" {
                     self.ev_from(arg, sent).await

@@ -7,6 +7,9 @@
 //! От чего зависит: rusqlite.
 //! Настройки: нет.
 
+pub mod cex_funds;
+pub mod cex_funds_original;
+pub mod cex_funds_watch;
 pub mod db;
 pub mod episode_files;
 pub mod episodes_db;
@@ -18,10 +21,14 @@ mod journal_writer;
 pub mod ledger_db;
 mod ledger_move;
 pub mod notify_mirror;
+pub(crate) mod pancakex_orders;
 pub mod raw_log;
 pub mod rules;
+pub(crate) mod signals_archive;
 pub mod uncapped_db;
 pub mod venue_state;
+pub mod wallet_db;
+pub mod wallet_mirror;
 pub mod wallet_queue;
 pub mod windows_db;
 pub mod write_modes;

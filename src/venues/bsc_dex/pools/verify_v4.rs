@@ -7,7 +7,8 @@
 //! в dex.stable_hooks (это пул Infinity Stable — решение «122 (Infinity Stable, ответы)»).
 //! Кто вызывает: pools/verify.rs.
 //! От чего зависит: ctx.rs, node/call.rs (try_chunks), abi_check.rs, key.rs, discover_v4.rs (from_key), discover.rs.
-//! Настройки: dex.pool_manager, dex.position_manager [DEX].
+//! Настройки: dex.pool_manager, dex.position_manager [DEX]; dex.native_wrapped [площадка] — пулы Uniswap V4 с нативной
+//! currency0 (pools/v4_native.rs).
 //!
 //! ABI и ссылки — abi_check.rs; PoolKey и PoolId — key.rs (research/flow/bsc_v4.md, раздел 2).
 
@@ -73,6 +74,8 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
         }
     }
     let got = call::try_chunks(ctx, &calls, "latest", size).await;
+    // Нативная currency0 обычного Uniswap V4 — обёртка (pools/v4_native.rs); не задана — отказ с причиной в decide.
+    let wrapped = ctx.addr("dex.native_wrapped").ok();
     let mut got = got.into_iter();
     let mut out = Vec::new();
     let none = || Err("нет ответа".to_string());
@@ -88,7 +91,7 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
         };
         out.push(match (key, pm) {
             (Err(node), _) | (_, Err(node)) => Verdict::Failed(node),
-            (Ok(key), Ok(pm)) => match decide(c, id, manager, key, pm) {
+            (Ok(key), Ok(pm)) => match decide(c, id, manager, key, pm, wrapped) {
                 // Решение «122 (Infinity Stable, ответы)»: крючок из dex.stable_hooks — пул Infinity Stable, не CL.
                 Ok(f)
                     if c.family.proto == Proto::InfinityCl
@@ -98,6 +101,12 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
                         f.key.as_ref().map_or_else(Default::default, |k| k.hooks()),
                     ))
                 }
+                Ok(f) if c.family.variant==super::family_variant::Variant::DeliCl =>
+                    if super::deli_keys::bindings(ctx,c.family).is_ok_and(|r|f.key.as_ref().is_some_and(|k|k.hooks()==r[0].0 && k.fee()==0x800000)){
+                        Verdict::Taken(Box::new(f))
+                    }else{Verdict::Rejected("Deli CL: иной хук или статический PoolKey".into())},
+                Ok(f) if c.family.proto==Proto::UniswapV4 && f.key.as_ref().is_some_and(|k|super::deli_keys::claimed(ctx,k.hooks())) =>
+                    Verdict::Rejected("Deli: резервы принадлежат constant-product хуку".into()),
                 Ok(f) => Verdict::Taken(Box::new(f)),
                 Err(w) => Verdict::Rejected(w),
             },
@@ -107,13 +116,15 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
 }
 
 /// Решение по ответам (без сети). Принимает: кандидата, PoolId, менеджер из настроек, ответ ключа, ответ poolManager()
-/// (нужен только Uniswap V4). Возвращает: найденный пул или причину отказа.
+/// (нужен только Uniswap V4), обёртку нативной монеты (dex.native_wrapped; нужна пулу обычного Uniswap V4 с нативной
+/// currency0 — pools/v4_native.rs). Возвращает: найденный пул или причину отказа.
 pub fn decide(
     c: &Candidate,
     id: B256,
     manager: Address,
     key: Result<Bytes, String>,
     pm: Result<Bytes, String>,
+    wrapped: Option<Address>,
 ) -> Result<Found, String> {
     let f = c.family;
     let key = key.map_err(|w| format!("ключ пула не прочитан: {w}"))?;
@@ -168,8 +179,12 @@ pub fn decide(
     if pk.id() != id {
         return Err(format!("ключ пула даёт PoolId {}, а не {id}", pk.id()));
     }
-    let found = from_key(f, manager, id, pk, spacing, step);
-    if (found.token0, found.token1) != sorted(c.coin, c.quote) {
+    let mut found = from_key(f, manager, id, pk, spacing, step);
+    if super::v4_native::applies(f) {
+        found = super::v4_native::substitute(found, wrapped)?;
+    }
+    // Пара — как множество: у нативного пула token0 — обёртка на месте currency0 (порядок ключа, не по адресу).
+    if sorted(found.token0, found.token1) != sorted(c.coin, c.quote) {
         return Err(format!(
             "валюты пула {} / {} ≠ монета {} и встречный {} (адрес монеты — от биржи)",
             found.token0, found.token1, c.coin, c.quote

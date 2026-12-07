@@ -14,6 +14,8 @@
 //! size.grid_points, size.refine_steps, size.tolerance_pct, size.max_evals; size.parallel_points, size.bisect_probes
 //! (решение 336, необязательные); size.early_exit_margin_usd (решение 337, необязательная); size.pool_breaks_max
 //! (решение 344, необязательная).
+//! Решение арбитра 29.11.2026 (аудит USDT/USDC): курсы адаптера в монете кассы сети переводятся в USDT (cycle_ledger.rs);
+//! курса нет — плана нет, цикл остаётся сигналом с причиной.
 
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -30,6 +32,9 @@ use super::size::{Params, SizeChoice};
 #[derive(Debug, Clone, Serialize)]
 pub struct CyclePlan {
     pub cycle: DexCycle,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub physical_cash: Option<crate::settings::cycle_cash::Profile>,
+    pub account: crate::core::types::DexAccountId,
     /// Вход (базовая) и расчёт на нём.
     pub input: Decimal,
     pub quote: CycleQuote,
@@ -37,6 +42,9 @@ pub struct CyclePlan {
     pub min_out: Decimal,
     /// Чистая прибыль в USDT (по курсу базовой).
     pub profit_usd: Decimal,
+    /// Решение арбитра 29.11.2026: курс монеты кассы площадки к USDT, которым переведены курсы quote (cycle_ledger.rs;
+    /// BSC — 1). Учёт факта сделки берёт его же (cycle_fact.rs).
+    pub ledger_rate: Decimal,
     /// Бюджет USDT и свободная базовая у кошелька.
     pub budget_usd: Decimal,
     pub wallet_base: Decimal,
@@ -44,15 +52,39 @@ pub struct CyclePlan {
 }
 
 /// Направление сделки цикла в учёте ядра: базовая монета, покупка и продажа — на одной площадке DEX. Ошибок нет.
-pub fn direction(c: &DexCycle) -> Direction {
-    Direction {
+pub fn direction(core: &Core, c: &DexCycle) -> Result<Direction, String> {
+    Ok(Direction {
         asset: Asset {
-            chain: None,
+            chain: super::chain::tag_of_dex(core, &c.venue)?,
             ticker: c.base_ticker.clone(),
             contract: Some(c.base),
         },
         buy_on: c.venue.clone(),
         sell_on: c.venue.clone(),
+    })
+}
+
+/// Восстанавливает сеть незакрытого цикла из двух совпадающих площадок направления и плана.
+pub(super) fn restore_chain(d: &mut super::deal::Deal) {
+    use super::deal::Step;
+    if d.direction.asset.chain.is_some()
+        || matches!(d.step, Step::Closed | Step::TakenOver)
+        || d.direction.buy_on != d.direction.sell_on
+    {
+        return;
+    }
+    let Some(p) = crate::settings::evm_profiles::profile(&d.direction.buy_on.0) else {
+        return;
+    };
+    let Some(c) = d.plan.get("cycle") else { return };
+    if c.get("venue").and_then(serde_json::Value::as_str) == Some(p.venue)
+        && let Some(token) = c
+            .get("base")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|s| s.parse::<alloy_primitives::Address>().ok())
+        && d.direction.asset.contract == Some(token)
+    {
+        d.direction.asset.chain = Some(crate::core::types::ChainId(p.chain.into()));
     }
 }
 
@@ -66,6 +98,11 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
         coin: None,
     };
     let dec = |n: &str, a: At| s.decimal(n, a).map_err(|e| e.message);
+    let physical_cash = crate::settings::cycle_cash::read(s, &v.0)?.filter(|p| p.token == c.base);
+    // Аудит Base/Ethereum (решение арбитра 28.11.2026, по решению 85): цикл DEX ↔ DEX — замкнутый круг в базовой монете
+    // кошелька, биржа и денежный круг конверсии в нём не участвуют. Требование «расчётная монета сети = USDT»
+    // (settlement_market::configured + require_same) к циклу не применяется: прибыль — через курс base_usdt адаптера
+    // от монеты кассы сети (venues/bsc_dex/quote/cycle_cost.rs rates), как на BSC.
     let min_usd = dec("dex_dex.min_profit_usd", at)?;
     let step = dec("dex_dex.size_step_base", at)?;
     let slip = dec("exec.dex_slippage_pct", at)?;
@@ -74,12 +111,26 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
         None => limits(core, c, v)?,
     };
     // Решение 132: кошелёк — строки «DEX ↔ DEX» маппинга; нет строки — цикл не исполняется (NO_WALLET).
-    let venue = super::dex_account::venue_dir(&core.inner.deps, &direction(c), v).await?;
+    let d = direction(core, c)?;
+    let account = super::dex_account::of_direction(&core.inner.deps, &d)
+        .await?
+        .ok_or_else(|| super::dex_account::NO_WALLET.to_string())?;
+    let venue = core
+        .inner
+        .deps
+        .gw
+        .get_as(v, Some(&account))
+        .await
+        .map_err(|e| e.message)?;
     // Один запрос с кошельком: курсы, форма исполнения, свободная базовая (потолок входа).
-    let probe = venue
+    let mut probe = venue
         .dex_cycle_quote(c, c.input, true)
         .await
         .map_err(|e| e.message)?;
+    // Решение арбитра 29.11.2026 (аудит USDT/USDC): курсы адаптера — в монете кассы сети (на Base — USDC); бюджет,
+    // порог и учёт — в USDT по курсу конверсии денежного круга (cycle_ledger.rs). Касса в USDT (BSC) — курс 1.
+    let ledger_rate = Box::pin(super::cycle_ledger::rate(core, v, budget)).await?;
+    super::cycle_ledger::apply(&mut probe, ledger_rate);
     let wallet = probe.wallet_base.unwrap_or_default();
     if wallet <= Decimal::ZERO {
         return Err(format!("у кошелька нет {} — вход цикла 0", c.base_ticker));
@@ -127,6 +178,8 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
     let mut curve = CycleCurve {
         venue,
         cycle: c.clone(),
+        chain: d.asset.chain.clone(),
+        rate: ledger_rate,
     };
     // Решение 338 (ревью t157 Н1): план цикла — ярус счёта «кандидат» (котировки цикла в потоке счёта при параллельных
     // точках — venue.rs; без яруса они шли бы «фоном»).
@@ -146,9 +199,11 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
     let q = found.best.data;
     // Порог в USDT (решение 124): одна настройка для базовых USDT и WBNB; в базовую — по курсу пулов адаптера.
     let profit_usd = q.net_base * q.base_usdt;
+    // Решение арбитра 29.11.2026: курс base_usdt уже в единице учёта (cycle_ledger.rs) — подпись USDT.
+    let cash = crate::settings::evm_profiles::LEDGER_QUOTE;
     if profit_usd < min_usd {
         return Err(format!(
-            "лучший вход {} {}: чистая прибыль {} (≈ {} USDT) ниже порога dex_dex.min_profit_usd {min_usd}",
+            "лучший вход {} {}: чистая прибыль {} (≈ {} {cash}) ниже порога dex_dex.min_profit_usd {min_usd}",
             q.input,
             c.base_ticker,
             q.net_base,
@@ -159,13 +214,16 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
     let by_slip = q.output * (Decimal::ONE - slip / Decimal::ONE_HUNDRED);
     let mut size = found.choice;
     size.why = format!(
-        "наибольшая чистая прибыль цикла {} {} на входе {} (бюджет {cap} USDT)",
+        "наибольшая чистая прибыль цикла {} {} на входе {} (бюджет {cap} {cash})",
         q.net_base, c.base_ticker, q.input
     );
     Ok(CyclePlan {
+        physical_cash,
+        account,
         cycle: c.clone(),
         input: q.input,
         min_out: by_profit.max(by_slip),
+        ledger_rate,
         profit_usd,
         budget_usd: cap,
         wallet_base: wallet,
@@ -183,7 +241,7 @@ fn limits(core: &Core, c: &DexCycle, v: &VenueId) -> Result<Decimal, String> {
         s.decimal_dir(n, vd, At { venue, coin: None })
             .map_err(|e| e.message)
     };
-    let dir = direction(c);
+    let dir = direction(core, c)?;
     let per_trade = g(
         "money.max_per_trade_usd",
         Some(&v.0),
@@ -209,3 +267,7 @@ fn limits(core: &Core, c: &DexCycle, v: &VenueId) -> Result<Decimal, String> {
     }
     Ok(cap)
 }
+
+#[cfg(test)]
+#[path = "cycle_plan_tests.rs"]
+mod tests;

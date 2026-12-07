@@ -54,6 +54,12 @@ pub fn need_v4() -> &'static str {
     need_v4_for(deploy_gate::closed_everywhere())
 }
 
+/// То же по сети кошелька (fix3): запрет развёртывания текущей сборки именно в сети `chain` (deploy_gate::refusal_at),
+/// а не «закрыто во всех сетях записей». Принимает: chainId площадки кошелька (ctx.chain_id()). Ошибок нет.
+pub fn need_v4_at(chain: Option<u64>) -> &'static str {
+    need_v4_for(deploy_gate::refusal_at(chain).is_some())
+}
+
 /// То же при известном запрете развёртывания (проверяемо тестом). Принимает: запрещено ли. Ошибок нет.
 pub fn need_v4_for(refused: bool) -> &'static str {
     if refused {
@@ -72,6 +78,11 @@ pub fn need_v4_for(refused: bool) -> &'static str {
 /// (слияние t247: в ветке t242 было `NEED_V5`). Возвращает: текст «что делать». Ошибок нет.
 pub fn need_v5() -> &'static str {
     need_v5_for(deploy_gate::closed_everywhere())
+}
+
+/// То же по сети кошелька (fix3; как need_v4_at). Принимает: chainId площадки кошелька. Ошибок нет.
+pub fn need_v5_at(chain: Option<u64>) -> &'static str {
+    need_v5_for(deploy_gate::refusal_at(chain).is_some())
 }
 
 /// То же при известном запрете развёртывания (проверяемо тестом). Принимает: запрещено ли. Ошибок нет.
@@ -133,7 +144,7 @@ pub fn has_selector(runtime: &[u8], sel: &[u8]) -> bool {
 pub fn check(v: Version, sig: &str) -> Option<String> {
     let sel = registry_key::selector(sig);
     // Решение 488: v5 собрана (contracts/out/) — code::runtime_of даёт её код; артефакт не сверен по хешу — причина.
-    let rt = code::runtime_of(v);
+    let rt = if v == Version::V6 { code::engine_v6() } else { code::runtime_of(v) };
     let ver = v.label();
     match rt {
         Ok(rt) if has_selector(&rt, &sel) => None,
@@ -169,11 +180,27 @@ fn wallet_version(ctx: &Ctx, what: &str) -> Result<Option<Version>, String> {
     })
 }
 
+fn profile_version(f: &Family, version: Option<Version>) -> bool {
+    f.variant != super::family_variant::Variant::IziModules || version.is_some_and(|v| v >= Version::V5)
+}
+
+pub(in crate::venues::bsc_dex) fn profile_missing(ctx: &Ctx, f: &Family) -> Option<&'static str> {
+    if f.variant != super::family_variant::Variant::IziModules {
+        return None;
+    }
+    (!profile_version(f, ctx.exec_info().and_then(|(_, version)| version))).then_some(
+        "Для этого профиля iZiSwap нужен привязанный к кошельку и сверенный ArbExecutor V5",
+    )
+}
+
 /// Решение 401 (ревью t186, Н1): то же, что `missing(ctx, f).is_none()` при заданном исполнителе, — для горячего пути
 /// котировки (exec_kind.rs via_executor): без чтения записи кошелька и без строк; версия — из снимка (Ctx::exec_info).
 /// Вид шага с v2 / v3 — нужна сверенная версия не ниже since(вид); задана dex.v3_swap_callback — её селектор в коде
 /// сверенной версии (память SEEN). Принимает: окружение, вид, сверенную версию (None — не сверена). Ошибок нет.
 pub fn usable(ctx: &Ctx, f: &Family, ver: Option<Version>) -> bool {
+    if !profile_version(f, ver) {
+        return false;
+    }
     if let Some(k) = f.executor_kind.filter(|k| since(*k) > Version::V1)
         && !ver.is_some_and(|v| v >= since(k))
     {
@@ -221,6 +248,9 @@ fn seen_with<R>(v: Version, sig: &str, f: impl FnOnce(&Option<String>) -> R) -> 
 /// Возвращает: None — настройка не задана, у кошелька нет исполнителя или вызов есть в коде сверенной версии;
 /// Some — причина (вызова нет в этой версии / версия не сверена). Ошибок нет.
 pub fn missing(ctx: &Ctx, f: &Family) -> Option<String> {
+    if let Some(why) = profile_missing(ctx, f) {
+        return Some(why.into());
+    }
     // Решение 284: вид шага, которого нет у исполнителя v1, — та же причина «без пути исполнения».
     if let Some(why) = step_missing(ctx, f) {
         return Some(why);
@@ -267,7 +297,7 @@ pub fn since(k: ExecKind) -> Version {
         // Решение 456: EKUBO = 25 — с v4 (в ветке t230 — с v3 по EKUBO_MARK; метка кода остаётся второй проверкой).
         ExecKind::Ekubo => Version::V4,
         // Решение 470 (T470-06): AERO_BASIC = 26 — только v5 (сборка v5 — contracts/out/, решение 488; развёртывание и запись приёмки — T488-02).
-        ExecKind::AeroBasic => Version::V5,
+        ExecKind::AeroBasic | ExecKind::Elastic => Version::V5,
         // Решение 472 (T472-08): CURVE_ETH = 28 — только v5 (сборка v5 — contracts/out/, решение 488; развёртывание и запись приёмки — T488-02).
         ExecKind::CurveEth => Version::V5,
         // Решение 484: WOMBAT = 30 — только v5 (сборка v5 — contracts/out/, решение 488; развёртывание и запись приёмки — T488-02).
@@ -303,7 +333,7 @@ fn ekubo_absent(ctx: &Ctx) -> Option<String> {
     seen_with(v, EKUBO_MARK, |r| r.clone()).map(|why| {
         format!(
             "шаг EKUBO: {why}; шаг EKUBO есть с исполнителя v4 — {}",
-            need_v4()
+            need_v4_at(ctx.chain_id())
         )
     })
 }
@@ -315,16 +345,28 @@ pub fn v2_only(k: ExecKind) -> bool {
 
 /// Причина «у исполнителя версии v нет вида шага k» (решения 284, 395): None — есть. Решение 399 (Н2): вид с v3 —
 /// «что делать» по deploy_gate::need_v3 (пока v3 не принят на живых пулах — без призыва переразвернуть). Принимает:
-/// вид, версию. Ошибок нет.
+/// вид, версию. Подсказка «что делать» — по всем сетям записей (deploy_gate::closed_everywhere); в рабочем коде —
+/// step_absent_at по сети кошелька. Ошибок нет.
 pub fn step_absent(k: ExecKind, v: Version) -> Option<String> {
+    step_absent_with(k, v, deploy_gate::closed_everywhere)
+}
+
+/// То же, подсказка — по сети кошелька `chain` (deploy_gate::refusal_at). Принимает: вид, версию, chainId площадки
+/// кошелька. Ошибок нет.
+pub fn step_absent_at(k: ExecKind, v: Version, chain: Option<u64>) -> Option<String> {
+    step_absent_with(k, v, || deploy_gate::refusal_at(chain).is_some())
+}
+
+/// Тело step_absent: `refused` — закрыто ли развёртывание (считается только при отказе). Ошибок нет.
+fn step_absent_with(k: ExecKind, v: Version, refused: impl Fn() -> bool) -> Option<String> {
     let need = since(k);
     (v < need).then(|| {
         let todo = if need >= Version::V5 {
-            need_v5()
+            need_v5_for(refused())
         } else if need >= Version::V4 {
-            need_v4()
+            need_v4_for(refused())
         } else if need >= Version::V3 {
-            deploy_gate::need_v3()
+            deploy_gate::need_v3_for(refused())
         } else {
             "переразверните исполнитель кошелька (экран «Маппинг кошельков»)"
         };
@@ -344,7 +386,7 @@ pub fn step_missing(ctx: &Ctx, f: &Family) -> Option<String> {
     let k = f.executor_kind.filter(|k| since(*k) > Version::V1)?;
     let what = format!("шаг исполнителя {}", k.name());
     match wallet_version(ctx, &what) {
-        Ok(Some(v)) => step_absent(k, v),
+        Ok(Some(v)) => step_absent_at(k, v, ctx.chain_id()),
         Ok(None) => None,
         Err(why) => Some(why),
     }
@@ -353,6 +395,26 @@ pub fn step_missing(ctx: &Ctx, f: &Family) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bitswap_requires_the_measured_executor_for_this_wallet() {
+        let bitswap =
+            super::super::families::make("test-measured-izi", "izi_static_modules").unwrap();
+        let classic = super::super::families::make("test-ordinary-izi", "iziswap").unwrap();
+        assert_eq!(bitswap.executor_kind, Some(ExecKind::Izi));
+        assert!(!bitswap.tradable);
+        for version in [
+            None,
+            Some(Version::V1),
+            Some(Version::V2),
+            Some(Version::V3),
+            Some(Version::V4),
+        ] {
+            assert!(!profile_version(bitswap, version));
+        }
+        assert!(profile_version(bitswap, Some(Version::V5)));
+        assert!(profile_version(classic, Some(Version::V2)));
+    }
 
     /// Решение 472 (T472-08): шаг CURVE_ETH — только v5; у v1–v4 — причина «нужен исполнитель v5» (need_v5); у v5
     /// шаг есть. Решение 488: v5 собрана (contracts/out/) — check сверяет селектор по её коду (v5 ⊇ v4: селектор

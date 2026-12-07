@@ -26,6 +26,8 @@
 <script>
   import { uniq, uniqBy } from '../lib/uniq.js';
   import { store, venueScopeLabel, shownAtVenue } from '../lib/settings.svelte.js';
+  import {baseNetwork} from '../lib/baseNetwork.js';
+  import {ryzeBookBudget,ryzeBookSetting} from '../lib/ryzeBookBudget.js';
   import { dex, dexIdsFor, allChannels, whyNoDex } from '../lib/dex.svelte.js';
   import { kindLabel, limitLabel, scopeLabel } from '../lib/labels.js';
   import { href } from '../lib/router.svelte.js';
@@ -47,6 +49,12 @@
   /** Почему введённую монету нельзя добавить (ревью М2: тикер без единственного адреса); '' — можно. */
   let coinError = $state('');
   let eventInput = $state('');
+
+  // Профили доступны для настройки до первой регистрации адаптера.
+  const venueSettings = $derived(uniq([
+    ...store.venues,
+    ...(store.schema?.dex_profiles ?? []).map((p) => p.venue),
+  ]));
 
   /** Идентификаторы областей вида kind, для которых значение уже задано, плюс добавленные вручную. */
   function idsOf(kind) {
@@ -104,6 +112,26 @@
   const eventTitle = (code) => store.schema.events.find((e) => e.code === code)?.title ?? code;
 </script>
 
+{#snippet ryzeBudget(venue)}
+  {@const b = ryzeBookBudget(store.values,venue)}
+  {#if b.cap===null}
+    <p class="err">Задайте положительный общий бюджет <code>ryze.router_requests_per_minute</code>. До этого бот не отправит POST /quote.</p>
+  {:else if b.perMinute!==null}
+    <p class="muted">Ryze Router /quote · <code>{venue}</code>. Строк размеров в настройках: {b.sizes}.
+      На проход одного кошелька — до {b.buy} запросов покупки и {b.sell} продажи, всего {b.total}.
+      При заданной паузе расчётный темп одного опроса — около {b.perMinute.toLocaleString('ru-RU',{maximumFractionDigits:1})} запросов/мин.
+      Оценка учитывает все строки размеров. Бот пропускает некорректные строки и недоступные рынки. Ранний ответ снижает расход.</p>
+  {:else}
+    <p class="muted">Для оценки фонового опроса <code>{venue}</code> задайте размеры и положительную паузу между проходами.</p>
+  {/if}
+  {#if b.cap!==null}
+    <p class="muted">Предел — {b.cap} запросов за скользящую минуту на сервер Router. Этот бюджет делят фоновые опросы всех кошельков, финальные цены и сверка перед подписью.</p>
+    {#if b.mayExhaust}
+      <p class="warn-text">При полной нагрузке фоновые котировки могут исчерпать бюджет до финальной проверки.</p>
+    {/if}
+  {/if}
+{/snippet}
+
 <article class="card">
   <header>
     <code>{def.name}</code>
@@ -113,17 +141,33 @@
     </span>
   </header>
   <p>{def.description}</p>
+  {#if def.name === 'dex.venues' && store.schema?.dex_profiles?.length}
+    <ul>
+      {#each store.schema.dex_profiles as p (p.venue)}
+        <li><code>{p.venue}</code> · {p.chain}, chain ID {p.evm_chain_id}, <code>{p.gas_mode}</code>
+          · {store.venues.includes(p.venue) ? 'зарегистрирована' : 'доступна для настройки до перезапуска'}</li>
+      {/each}
+    </ul>
+  {/if}
 
   {#if def.scopes.includes('Global')}
     <SettingEditor {def} scope={{ kind: 'Global' }} label="вся система" />
+    {#if def.name==='ryze.router_requests_per_minute'}
+      {#each venueSettings.filter(v=>store.venueKinds.find(x=>x.id===v)?.kind!=='Cex' && baseNetwork(v,store.schema?.dex_profiles,store.values)) as v (v)}
+        {@render ryzeBudget(v)}
+      {/each}
+    {/if}
   {/if}
   {#if def.name === 'venue.cex_cex_deny'}
     <!-- Решение 249: список задаётся окном «Настроить список» у venue.cex_cex (выбор бирж, не текст). -->
     <p class="muted">Задаётся кнопкой «Настроить список» в карточке venue.cex_cex (у каждой биржи).</p>
   {:else if def.scopes.includes('Venue')}
     <!-- Решение 283: у настройки venue_for «Dex» строки бирж не показываются (shownAtVenue); значения не трогаются. -->
-    {#each uniq(store.venues).filter((v) => shownAtVenue(def, v)) as v (v)}
+    {#each venueSettings.filter((v) => shownAtVenue(def, v)) as v (v)}
       <SettingEditor {def} scope={{ kind: 'Venue', id: v }} label={venueScopeLabel(def, v)} />
+      {#if ryzeBookSetting(def.name)}
+        {@render ryzeBudget(v)}
+      {/if}
       {#if def.name === 'venue.cex_cex' && store.venueKinds.find((x) => x.id === v)?.kind === 'Cex'}
         <CexCexDeny venue={v} />
       {/if}
@@ -162,7 +206,10 @@
     </div>
   {/if}
 
-  {#each ['Dex', 'Channel'].filter((k) => def.scopes.includes(k)) as kind (kind)}
+  {#if def.name === 'channel.tip_matrix' || def.name === 'channel.tip_matrix_enabled'}
+    <p>Откройте вкладку «Чаевые», чтобы настроить каналы и диапазоны прибыли.</p>
+  {/if}
+  {#each ['Dex', 'Channel'].filter((k) => def.scopes.includes(k) && def.name !== 'channel.tip_matrix' && def.name !== 'channel.tip_matrix_enabled') as kind (kind)}
     {#each uniqBy(adapterScopes(kind), (sc) => sc.id) as sc (sc.id)}
       <SettingEditor {def} scope={{ kind, id: sc.id }} label={scopeTitle(kind, sc)} />
     {:else}

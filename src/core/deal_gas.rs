@@ -18,12 +18,13 @@
 //! чаевых цикла).
 //! От чего зависит: deal.rs, fills.rs (usdt), convert.rs (GAS_TICKER), ledger.rs, daily.rs, daily_commit.rs,
 //! gas_stats.rs, core/types (ChainTx, TradeResult, Cost), deal_book.rs (статьи затрат и начисления дня, решение 257).
-//! Настройки: нет (venue.quote_asset — через fills::usdt).
+//! Настройки: venue.quote_asset (подпись расчётной монеты; пересчёт — через fills::usdt), dex.gas_ticker (подпись газа).
 
 use rust_decimal::Decimal;
 
 use crate::core::types::{ChainId, ChainTx, Cost, CostKind, TradeResult, TxOutcome, VenueId};
 use crate::gateway::errors::GatewayError;
+use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::deal::Deal;
@@ -33,6 +34,7 @@ use super::engine::{Core, lk};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wasted {
     /// Для хронологии: «approve», «чаевые канала», «откат обмена», «отмена обмена» и т. п.
+    pub tx_hash: Option<alloy_primitives::B256>,
     pub what: String,
     /// Вид затраты (Gas, ApproveGas, ChannelTip, TransferGas) — все платятся из резерва BNB (convert::is_gas).
     pub kind: CostKind,
@@ -42,6 +44,7 @@ pub struct Wasted {
 /// Что делает: статья, если сумма есть и не ноль. Принимает: что, вид, сумму. Возвращает: 0 или 1 статью. Ошибок нет.
 fn item(what: &str, kind: CostKind, bnb: Option<Decimal>) -> Option<Wasted> {
     bnb.filter(|b| !b.is_zero()).map(|bnb| Wasted {
+        tx_hash: None,
         what: what.to_string(),
         kind,
         bnb,
@@ -54,14 +57,20 @@ pub fn of_filled(r: &TradeResult) -> Vec<Wasted> {
     let Some(c) = &r.chain else {
         return vec![];
     };
-    [
+    let mut list: Vec<_> = [
         item("approve", CostKind::ApproveGas, c.approve_gas_bnb),
         item("чаевые канала", CostKind::ChannelTip, c.tip_bnb),
         item(TIP_GAS, CostKind::ChannelTip, c.tip_gas_bnb),
     ]
     .into_iter()
     .flatten()
-    .collect()
+    .collect();
+    for w in &mut list {
+        if w.kind == CostKind::ChannelTip {
+            w.tx_hash = Some(c.tip_hash.unwrap_or(c.hash));
+        }
+    }
+    list
 }
 
 /// Статья «газ перевода чаевых» (решение 236, дополнение п. 6): чаевые идут отдельной транзакцией (nonce + 1 в том же
@@ -76,7 +85,7 @@ pub fn of_failed_tx(tx: &ChainTx, op: &str, kind: CostKind) -> Vec<Wasted> {
         TxOutcome::Reverted => format!("откат {op}"),
         _ => format!("{op} без исполнения"),
     };
-    [
+    let mut list: Vec<_> = [
         item(&own, kind, tx.gas_bnb),
         item(&format!("отмена {op}"), kind, tx.cancel_gas_bnb),
         item("чаевые канала", CostKind::ChannelTip, tx.tip_bnb),
@@ -85,7 +94,19 @@ pub fn of_failed_tx(tx: &ChainTx, op: &str, kind: CostKind) -> Vec<Wasted> {
     ]
     .into_iter()
     .flatten()
-    .collect()
+    .collect();
+    for w in &mut list {
+        w.tx_hash = if w.what == own {
+            Some(tx.hash)
+        } else if w.what.starts_with("отмена ") {
+            tx.cancel_hash
+        } else if w.kind == CostKind::ChannelTip {
+            Some(tx.tip_hash.unwrap_or(tx.hash))
+        } else {
+            None
+        };
+    }
+    list
 }
 
 /// Что делает: газ разрешений, отправленных до ошибки обмена (GatewayError::approve_gas_bnb). Ошибок нет.
@@ -97,37 +118,63 @@ pub fn of_err_approve(e: &GatewayError) -> Vec<Wasted> {
 
 /// Что делает: сумма статей в USDT живой ценой BNB (fills::usdt; монета сделки не участвует — у сделки с BNB газ тоже по
 /// живой цене BNB). Принимает: ядро, площадку (котируемая монета venue.quote_asset), статьи. Возвращает: (BNB, USDT).
-/// Ошибки: текст — нет живой цены BNB или не задана venue.quote_asset.
+/// Ошибки: текст — нет живой цены BNB или не задана venue.quote_asset. Аудит 28.11.2026: третьим — подписи
+/// (Units: тикер газа и расчётная монета площадки) для текстов хронологии и журнала.
 async fn usd(
     core: &Core,
     venue: &VenueId,
     chain: Option<&ChainId>,
     list: &[Wasted],
-) -> (Decimal, Result<Decimal, String>) {
+) -> (Decimal, Result<Decimal, String>, Units) {
     let bnb: Decimal = list.iter().map(|w| w.bnb).sum();
+    let quote = core
+        .inner
+        .deps
+        .settings
+        .text(
+            "venue.quote_asset",
+            At {
+                venue: Some(&venue.0),
+                coin: None,
+            },
+        )
+        .unwrap_or_else(|_| "расчётную монету (venue.quote_asset не задана)".to_string());
     // Решение 416: тикер газа — dex.gas_ticker площадки (core/gas_ticker.rs); не задана — пересчёта нет, причина.
     // Решение 430: у биржи — газ сети сделки (chain; None — сеть по умолчанию).
     let gas = match super::gas_ticker::for_venue_in(core, venue, chain) {
         Ok(g) => g,
-        Err(e) => return (bnb, Err(e)),
+        Err(e) => {
+            let u = Units {
+                gas: "монеты газа".to_string(),
+                quote,
+            };
+            return (bnb, Err(e), u);
+        }
     };
     let c = Cost::new(CostKind::Gas, bnb, &gas, false);
-    (
-        bnb,
-        super::fills::usdt(core, venue, "", Decimal::ONE, &c).await,
-    )
+    let r = super::fills::usdt(core, venue, "", Decimal::ONE, &c).await;
+    (bnb, r, Units { gas, quote })
 }
 
-/// Что делает: строка хронологии «Газ вне обмена в затратах сделки: approve 0.0001 BNB, … = 0.06 USDT». Ошибок нет.
-fn line(list: &[Wasted], bnb: Decimal, usd: &Result<Decimal, String>) -> String {
+/// Подписи монет в текстах (аудит 28.11.2026): тикер газа площадки (dex.gas_ticker: BNB у BSC, ETH у Base/Ethereum)
+/// и расчётная монета (venue.quote_asset площадки). У BSC тексты прежние — BNB и USDT.
+struct Units {
+    gas: String,
+    quote: String,
+}
+
+/// Что делает: строка хронологии «Газ вне обмена в затратах сделки: approve 0.0001 BNB, … = 0.06 USDT» (монеты —
+/// Units площадки). Ошибок нет.
+fn line(list: &[Wasted], bnb: Decimal, usd: &Result<Decimal, String>, n: &Units) -> String {
+    let (g, q) = (&n.gas, &n.quote);
     let parts: Vec<String> = list
         .iter()
-        .map(|w| format!("{} {} BNB", w.what, w.bnb))
+        .map(|w| format!("{} {} {g}", w.what, w.bnb))
         .collect();
     let tail = match usd {
-        Ok(u) => format!("= {} USDT — в затратах сделки", u.round_dp(6)),
+        Ok(u) => format!("= {} {q} — в затратах сделки", u.round_dp(6)),
         Err(_) => {
-            format!("= {bnb} BNB — не пересчитан в USDT (нет живой цены BNB), итог сделки без него")
+            format!("= {bnb} {g} — не пересчитан в {q} (нет живой цены {g}), итог сделки без него")
         }
     };
     format!("Газ вне итога обмена: {} {tail}", parts.join(", "))
@@ -141,11 +188,24 @@ pub async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, list: &mut Ve
         return;
     }
     let chain = deal.direction.asset.chain.clone();
-    let (bnb, u) = usd(core, venue, chain.as_ref(), &list).await;
-    deal.note(line(&list, bnb, &u));
+    let (bnb, u, n) = usd(core, venue, chain.as_ref(), &list).await;
+    deal.note(line(&list, bnb, &u, &n));
     match u {
-        Ok(u) => super::deal_book::spend_wasted(deal, &list, u),
-        Err(e) => warn(core, venue, &deal.id, bnb, &e).await,
+        Ok(u) => {
+            super::deal_book::spend_wasted(deal, &list, u);
+            for w in &list {
+                if let Some(h) = w.tx_hash {
+                    super::channel_cost_recovery::charged(
+                        deal,
+                        h,
+                        w.what != "чаевые канала",
+                        w.bnb,
+                    );
+                    super::channel_cost_recovery::remember_rate(deal, h, u.checked_div(bnb));
+                }
+            }
+        }
+        Err(e) => warn(core, venue, &deal.id, bnb, &e, &n).await,
     }
 }
 
@@ -166,8 +226,8 @@ pub async fn charge_closed(core: &Core, id: &str, venue: &VenueId, list: &mut Ve
             .and_then(|k| deals.get(&k))
             .and_then(|d| d.direction.asset.chain.clone())
     };
-    let (bnb, u) = usd(core, venue, chain.as_ref(), &list).await;
-    let text = line(&list, bnb, &u);
+    let (bnb, u, n) = usd(core, venue, chain.as_ref(), &list).await;
+    let text = line(&list, bnb, &u, &n);
     let found = {
         let mut deals = lk(&core.inner.deals);
         // Решение 394 (ревью 4 t179): ID перегона — ID сделки с суффиксом перегона (relay_owner.rs).
@@ -176,6 +236,17 @@ pub async fn charge_closed(core: &Core, id: &str, venue: &VenueId, list: &mut Ve
             d.note(text.clone());
             if let Ok(u) = &u {
                 super::deal_book::spend_wasted(d, &list, *u);
+                for w in &list {
+                    if let Some(h) = w.tx_hash {
+                        super::channel_cost_recovery::charged(
+                            d,
+                            h,
+                            w.what != "чаевые канала",
+                            w.bnb,
+                        );
+                        super::channel_cost_recovery::remember_rate(d, h, u.checked_div(bnb));
+                    }
+                }
                 if let Some(r) = d.result_usd.as_mut() {
                     *r -= *u;
                 }
@@ -194,8 +265,9 @@ pub async fn charge_closed(core: &Core, id: &str, venue: &VenueId, list: &mut Ve
             let mut x = d.clone();
             let trip = super::deal_book::settle_closed(core, &mut x, -u).await;
             super::gas_stats::record_result(core, &d.direction.asset, -u).await;
+            let (g, q) = (&n.gas, &n.quote);
             let t = format!(
-                "Сделка {id}: газ {} BNB = {} USDT вычтен из итога, итог {} USDT",
+                "Сделка {id}: газ {} {g} = {} {q} вычтен из итога, итог {} {q}",
                 bnb,
                 u.round_dp(6),
                 d.result_usd.unwrap_or_default().round_dp(4)
@@ -204,13 +276,14 @@ pub async fn charge_closed(core: &Core, id: &str, venue: &VenueId, list: &mut Ve
             super::daily_commit::announce(core, &trip).await;
         }
         Ok(_) => {}
-        Err(e) => warn(core, venue, id, bnb, &e).await,
+        Err(e) => warn(core, venue, id, bnb, &e, &n).await,
     }
 }
 
-/// Журнал «газ не пересчитан в USDT». Ошибок нет.
-async fn warn(core: &Core, venue: &VenueId, id: &str, bnb: Decimal, e: &str) {
-    let t = format!("{id}: газ {bnb} BNB не переведён в USDT ({e}) — итог сделки без него");
+/// Журнал «газ не пересчитан в USDT» (монеты — Units площадки). Ошибок нет.
+async fn warn(core: &Core, venue: &VenueId, id: &str, bnb: Decimal, e: &str, n: &Units) {
+    let (g, q) = (&n.gas, &n.quote);
+    let t = format!("{id}: газ {bnb} {g} не переведён в {q} ({e}) — итог сделки без него");
     log(core, Level::Warn, venue, t).await;
 }
 

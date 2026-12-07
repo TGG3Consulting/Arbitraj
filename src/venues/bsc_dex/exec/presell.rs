@@ -103,31 +103,39 @@ pub async fn run(q: &Quoting, req: TradeRequest) -> GatewayResult<PresellOutcome
         let have = balances::bnb(ctx, wallet).await?;
         let need = num::to_decimal(p.value(), num::BNB_DECIMALS).ok_or_else(bad)?;
         if have < need {
+            // Аудит 28.11.2026: подпись — тикер газа площадки (dex.gas_ticker), не зашитое «BNB».
+            let unit = super::super::gas_ticker::label(ctx);
             let why = format!(
-                "продажа BNB: у кошелька {have} BNB, нужно {need} — нативная монета в симуляции не пополняется \
+                "продажа {unit}: у кошелька {have} {unit}, нужно {need} — нативная монета в симуляции не пополняется \
                  (налога токена у неё нет)"
             );
             return Err(ctx.err(ErrorCode::NotApplicable, why));
         }
     }
     // Пополнение входа — с наибольшим налогом покупки среди пулов монеты (как сухая сделка, решение 146).
-    let taxes = direct::taxes(q, &req.asset).ok().map(|mut t| {
-        t.buy_pct = t.buy_pct.max(pool_tax::max_buy(q, &coin));
-        t
-    });
+    let taxes = direct::taxes_at(q, &req.asset, Some(req.qty))
+        .ok()
+        .map(|mut t| {
+            t.buy_pct = t.buy_pct.max(pool_tax::max_buy(q, &coin));
+            t
+        });
     let io = Io {
         taxes_in: taxes.as_ref(),
         ..dry_swap::io(&ready, Side::Sell, is_native, (coin, usdt))
     };
     // Решение 407: баланс входа подменой слота (exec/presell_credit.rs); не вышло — путь как раньше, с пометкой.
-    let sim = presell_credit::run(q, &ready, wallet, &io).await?;
+    let (sim, miss) = presell_credit::run(q, &ready, wallet, &io).await?;
     // Решение 252, вариант «б»: выход уже уменьшен на излишек пары от пополнения — строка в журнал и в причину отказа.
+    // Аудит 28.11.2026: подпись — расчётная монета площадки (venue.quote_asset), не зашитое «USDT».
+    let qa = ctx
+        .text("venue.quote_asset")
+        .unwrap_or_else(|_| "расчётная монета".into());
     let surplus = sim
         .surplus
-        .map(|s| dry_surplus_cut::line(&s, decs.0, decs.1, "USDT"));
+        .map(|s| dry_surplus_cut::line(&s, decs.0, decs.1, &qa));
     let tail = || {
         format!(
-            "кошелёк {wallet:#x}, форма {}, ожидалось {} USDT (живой пересчёт, модельный налог), минимум {} USDT \
+            "кошелёк {wallet:#x}, форма {}, ожидалось {} {qa} (живой пересчёт, модельный налог), минимум {} {qa} \
              (по долям: {}), блок {}{}{}",
             ready.form,
             ready.usdt.round_dp(6),
@@ -149,22 +157,30 @@ pub async fn run(q: &Quoting, req: TradeRequest) -> GatewayResult<PresellOutcome
             .fundable
             .and_then(|f| dry_fund_gather::qty_share(req.qty, f, io.need, decs.0))
         {
+            let (no_credit, credit_why) = miss.map_or((None, String::new()), |(k, w)| (Some(k), w));
             return Ok(PresellOutcome::Short(PresellShort {
                 need: req.qty,
                 fundable,
                 why,
+                no_credit,
+                credit_why,
             }));
         }
         return Err(ctx.err(ErrorCode::NoRoute, why));
     }
-    let got = sim
-        .out
-        .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "выход USDT симуляции не прочитан"))?;
+    let got = sim.out.ok_or_else(|| {
+        let unit = super::super::place_label::quote(ctx);
+        ctx.err(
+            ErrorCode::BadResponse,
+            format!("выход {unit} симуляции не прочитан"),
+        )
+    })?;
     let out = dec(got)?;
     if out < min_sum {
         let why = format!(
-            "симуляция продажи до покупки: выход {} USDT меньше минимума; {}",
+            "симуляция продажи до покупки: выход {} {} меньше минимума; {}",
             out.round_dp(6),
+            super::super::place_label::quote(ctx),
             tail()
         );
         return Err(ctx.err(ErrorCode::NoRoute, why));

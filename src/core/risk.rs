@@ -101,6 +101,14 @@ pub struct Risk {
     /// сделки этим кошельком (маппинг, решение 132) не начинаются, остальные кошельки торгуют. Ставит и сама снимает
     /// сверка (reconcile_wallet.rs), вручную — «Снять паузу» кошелька.
     pub wallet_paused: BTreeMap<String, super::wallet_pause::WalletPause>,
+    /// Решение 496: кошельки DEX на паузе «исход транзакции неизвестен» (ключ — wallet_pause::key; учёт —
+    /// wallet_outcome.rs). Хранится отдельно от паузы сверки; в снимке для интерфейса показывается в wallet_paused
+    /// поверх неё (snapshot). Только память.
+    #[serde(skip)]
+    pub wallet_outcome: BTreeMap<String, super::wallet_outcome::WalletOpen>,
+    /// Решение 497 (W1): ошибок записи состояния кошелька подряд (ключ — wallet_pause::key; core/wallet_persist.rs).
+    /// Показывается на экране «Управление» (снимок риска).
+    pub wallet_persist: BTreeMap<String, u64>,
     /// Решение 432: сети, остановленные человеком (id сети → причина; chain_run.rs) — новые сделки направлений этой сети
     /// не начинаются, идущие доводятся. Одна сеть площадок DEX — всегда пусто (как раньше).
     pub chain_off: BTreeMap<String, String>,
@@ -128,6 +136,8 @@ impl Default for Risk {
             mode_auto: None,
             outcome_open: HashMap::new(),
             wallet_paused: BTreeMap::new(),
+            wallet_outcome: BTreeMap::new(),
+            wallet_persist: BTreeMap::new(),
             chain_off: BTreeMap::new(),
             chains: Vec::new(),
         }
@@ -150,6 +160,14 @@ pub fn can_open(core: &Core, d: &Direction) -> Result<(), String> {
     super::cex_link::direction_ok(core, d)?;
     // Решение 230: кошелёк направления по текущему маппингу — до блокировки риска (свои замки видов и маппинга).
     let wallet = super::dex_account::of_direction_now(core, d);
+    // Аудит Base/Ethereum: пауза кошелька — по паре (площадка DEX направления, кошелёк), wallet_pause::key; у DEX ↔ DEX —
+    // площадка цикла. Ключ — до блокировки риска (замок видов площадок).
+    let wallet_key = wallet.as_ref().and_then(|w| {
+        [&d.buy_on, &d.sell_on]
+            .into_iter()
+            .find(|v| super::daily_venue::is_dex(core, &v.0))
+            .map(|v| super::wallet_pause::key(core, v, &w.0))
+    });
     // Решение 258: пара сделки (площадка × тип направления) — до блокировки риска (замок видов площадок).
     let pair = super::day_pair::of_direction(core, d);
     // Решение 231 (дополнение, п. 4): очередь кошелька остановлена — «биржа → DEX» не начинается (до замка риска).
@@ -179,8 +197,12 @@ pub fn can_open(core: &Core, d: &Direction) -> Result<(), String> {
             return Err(format!("площадка {} на паузе: {why}", v.0));
         }
     }
+    // Решение 496: пауза кошелька «исход транзакции неизвестен» — старше паузы сверки.
+    if let Some(o) = wallet_key.as_ref().and_then(|k| r.wallet_outcome.get(k)) {
+        return Err(o.pause.refusal());
+    }
     // Решение 230: пауза кошелька DEX от сверки — только направлениям, которые пойдут этим кошельком.
-    if let Some(p) = wallet.and_then(|w| r.wallet_paused.get(&w.0)) {
+    if let Some(p) = wallet_key.and_then(|k| r.wallet_paused.get(&k)) {
         return Err(p.refusal());
     }
     if let Some(why) = queue_halt {
@@ -189,7 +211,7 @@ pub fn can_open(core: &Core, d: &Direction) -> Result<(), String> {
     // Решение 258: пауза по убытку дня — только у пары этой сделки (у «DEX ↔ DEX» — пауза циклов, как раньше).
     if let Some(why) = r.pair_paused.get(&pair) {
         return Err(if super::day_pair::venue_of(&pair).is_none() {
-            format!("циклы DEX ↔ DEX на паузе: {why}")
+            format!("циклы {} на паузе: {why}", super::day_pair::label(&pair))
         } else {
             format!(
                 "направление {} на паузе: {why}",
@@ -320,6 +342,13 @@ pub fn forget_reconcile(r: &mut Risk, venue: &VenueId) -> bool {
 /// Состояние для экрана «Управление»; лимиты дня — по текущим настройкам (daily_limit::view, daily_venue_limit::view).
 pub fn snapshot(core: &Core) -> Risk {
     let mut r = lk(&core.inner.risk).clone();
+    // Решение 496: пауза кошелька «исход неизвестен» — в копии для интерфейса поверх паузы сверки (старший вид).
+    let outcome: Vec<_> = r
+        .wallet_outcome
+        .iter()
+        .map(|(k, o)| (k.clone(), o.pause.clone()))
+        .collect();
+    r.wallet_paused.extend(outcome);
     r.day.limit = super::daily_limit::view(core, &r.day);
     let date = r.day.date;
     let mut draw = BTreeMap::new();

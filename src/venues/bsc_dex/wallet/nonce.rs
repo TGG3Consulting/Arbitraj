@@ -6,10 +6,14 @@
 //! Исход не установлен (лимиты отмены, время ожидания send.queue_max_wait_s, nonce не перечитан) — очередь
 //! «остановлена до ручной проверки»: новые транзакции не берутся, пока человек не снимет её (release, кнопка
 //! «Снять очередь после ручной проверки»). Состояние — WalletQueueState (экран, уведомления).
+//! Решение 496: смена состояния удержанием (Hold: занята, свободна, остановлена — в том числе бронь без события) будит
+//! задачу кошелька wallet/queue_watch.rs (Nonces::changed); состояние, о котором ядру уже сообщили событием
+//! (send/settle.rs, resubscribe_wallets.rs), запоминается (announce / announced) — бронь, пережившая свою операцию,
+//! объявляется ядру один раз.
 //! Кто вызывает: exec/trade.rs, exec/trade_smart.rs, wallet/transfer.rs (место в очереди), exec/txs.rs (nonce, удержание),
 //! mod.rs (wallet_queue, release_wallet_queue).
 //! От чего зависит: ctx.rs, node/rpc.rs, wallet/signer.rs.
-//! Настройки: узел — bsc.node_http_url.
+//! Настройки: узел — bsc.node_http_url; send.queue_max_wait_s — срок ожидания замка (решение 502, wallet/queue_lock_wait.rs).
 //!
 //! Почему так:
 //! - 48 Club просит не слать с одного адреса параллельно; nonce идут строго по порядку (решение 45).
@@ -26,7 +30,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use alloy_primitives::{Address, B256, U64};
 use chrono::Utc;
 use serde_json::json;
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::{Mutex, Notify, OwnedMutexGuard};
 
 use crate::core::types::WalletQueueState;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
@@ -46,6 +50,14 @@ pub struct Nonces {
     state: Arc<StdMutex<WalletQueueState>>,
     /// Прочитано ли состояние из SQLite после запуска (wallet/queue_store.rs).
     restored: Arc<Mutex<bool>>,
+    /// Решение 496: смена состояния удержанием — будит wallet/queue_watch.rs.
+    changed: Arc<Notify>,
+    /// Решение 496: последнее состояние, о котором ядру сообщили событием WalletQueue.
+    announced: Arc<StdMutex<Option<WalletQueueState>>>,
+    /// Решение 497 (E1): память застревания кошелька (wallet/queue_stall.rs).
+    stall: super::queue_stall::StallSlot,
+    /// Решение 502: кто последним взял место (операция, сделка, класс, время) — для строки ожидания замка.
+    holder: super::queue_lock_wait::Holder,
 }
 
 impl Default for Nonces {
@@ -55,6 +67,10 @@ impl Default for Nonces {
             next: Arc::default(),
             state: Arc::new(StdMutex::new(WalletQueueState::Free)),
             restored: Arc::default(),
+            changed: Arc::default(),
+            announced: Arc::default(),
+            stall: Arc::default(),
+            holder: Arc::default(),
         }
     }
 }
@@ -66,6 +82,10 @@ pub struct Slot {
     lock: Arc<Mutex<()>>,
     next: Arc<StdMutex<Option<u64>>>,
     state: Arc<StdMutex<WalletQueueState>>,
+    changed: Arc<Notify>,
+    announced: Arc<StdMutex<Option<WalletQueueState>>>,
+    /// Решение 497 (E1): память застревания кошелька (wallet/queue_stall.rs).
+    stall: super::queue_stall::StallSlot,
     /// Адрес кошелька.
     pub from: Address,
 }
@@ -77,12 +97,24 @@ pub struct Hold {
     lock: Arc<Mutex<()>>,
     next: Arc<StdMutex<Option<u64>>>,
     state: Arc<StdMutex<WalletQueueState>>,
+    changed: Arc<Notify>,
+    announced: Arc<StdMutex<Option<WalletQueueState>>>,
+    /// Решение 497 (E1): память застревания кошелька (wallet/queue_stall.rs).
+    stall: super::queue_stall::StallSlot,
+}
+
+/// Причина остановки очереди (None — не остановлена). Ошибок нет.
+pub fn halted_reason(st: &WalletQueueState) -> Option<String> {
+    match st {
+        WalletQueueState::Halted { reason, .. } => Some(reason.clone()),
+        _ => None,
+    }
 }
 
 impl Nonces {
     /// Решение 408 (9б): ссылка на состояние без замка. Ошибок нет.
     pub fn queue_ref(&self) -> QueueRef {
-        QueueRef::new(self.lock.clone(), self.next.clone(), self.state.clone())
+        QueueRef::new(self.lock.clone(), self.next.clone(), self.state.clone(), self.stall.clone())
     }
 
     /// Встаёт в очередь (ждёт, пока прошлая транзакция кошелька займёт свой nonce в блоке).
@@ -90,23 +122,29 @@ impl Nonces {
     /// подписана и не отправлена — решение 231, дополнение: не «исход неизвестен», а окончательно «не отправлено»);
     /// ключ кошелька (SecretsLocked, NotConfigured); NotConfigured — счёт не выбран (решение 132: без счёта не отправляем).
     pub async fn acquire(&self, ctx: &Ctx) -> GatewayResult<Slot> {
+        self.acquire_as(ctx, "", "").await
+    }
+
+    /// Решение 502: как acquire, с подписью операции и ID сделки (пусто — не указаны) для строки ожидания замка
+    /// (wallet/queue_lock_wait.rs). Ошибки: как acquire; QueueHalted — ждущий класса Trade не получил замок за
+    /// send.queue_max_wait_s (не подписано, не отправлено; кто держит — в тексте).
+    pub async fn acquire_as(&self, ctx: &Ctx, op: &str, deal: &str) -> GatewayResult<Slot> {
         ctx.bound()?;
-        let guard = self.lock.clone().lock_owned().await;
+        let me = super::queue_lock_wait::label(op, deal);
+        let lock = self.lock.clone().lock_owned();
+        let guard = super::queue_lock_wait::wait(ctx, lock, &me, &self.holder).await?;
+        *self.holder.lock().unwrap_or_else(|p| p.into_inner()) = Some((me, Utc::now()));
         self.restore(ctx).await;
-        if let WalletQueueState::Halted { reason, .. } = self.state() {
-            return Err(ctx.err(
-                ErrorCode::QueueHalted,
-                format!(
-                    "Не отправлено — очередь кошелька остановлена до ручной проверки: {reason}"
-                ),
-            ));
-        }
+        self.not_halted(ctx)?;
         let from = signer::address(ctx)?;
         Ok(Slot {
             guard: Arc::new(guard),
             lock: self.lock.clone(),
             next: self.next.clone(),
             state: self.state.clone(),
+            changed: self.changed.clone(),
+            announced: self.announced.clone(),
+            stall: self.stall.clone(),
             from,
         })
     }
@@ -132,6 +170,19 @@ impl Nonces {
         *self.state.lock().unwrap_or_else(|p| p.into_inner()) = st;
     }
 
+    /// Решение 500 (Р21 п. 1): очередь не остановлена — Ok; остановлена — ошибка QueueHalted (транзакция не подписана и
+    /// не отправлена). Зовут acquire и начало сделки (exec/trade.rs: попытка при остановленной очереди к узлу не ходит).
+    /// Принимает: окружение. Ошибки: QueueHalted с причиной остановки.
+    pub fn not_halted(&self, ctx: &Ctx) -> GatewayResult<()> {
+        match halted_reason(&self.state()) {
+            Some(reason) => Err(ctx.err(
+                ErrorCode::QueueHalted,
+                format!("Не отправлено — очередь кошелька остановлена до ручной проверки: {reason}"),
+            )),
+            None => Ok(()),
+        }
+    }
+
     /// Состояние очереди. Ошибок нет.
     pub fn state(&self) -> WalletQueueState {
         self.state.lock().unwrap_or_else(|p| p.into_inner()).clone()
@@ -149,6 +200,24 @@ impl Nonces {
         Ok(st.clone())
     }
 
+    /// Решение 496: уведомление о смене состояния удержанием (для wallet/queue_watch.rs). Ошибок нет.
+    pub fn changed(&self) -> Arc<Notify> {
+        self.changed.clone()
+    }
+
+    /// Решение 496: ядру сообщили это состояние событием WalletQueue. Ошибок нет.
+    pub fn announce(&self, s: &WalletQueueState) {
+        *self.announced.lock().unwrap_or_else(|p| p.into_inner()) = Some(s.clone());
+    }
+
+    /// Решение 496: последнее состояние, о котором ядру сообщили событием (None — ещё ни о каком). Ошибок нет.
+    pub fn announced(&self) -> Option<WalletQueueState> {
+        self.announced
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
     /// Занята ли очередь сейчас (для интерфейса и журнала). Ошибок нет.
     pub fn busy(&self) -> bool {
         self.lock.try_lock().is_err()
@@ -162,6 +231,11 @@ impl Nonces {
 }
 
 impl Slot {
+    /// Last confirmed local next nonce, only a prediction until the normal node check.
+    pub(in crate::venues::bsc_dex) fn next_hint(&self) -> Option<u64> {
+        *self.next.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     /// Nonce для следующей транзакции: eth_getTransactionCount(кошелёк, "latest"), но не меньше запомненного.
     /// Ошибки: узел (связь, ответ).
     pub async fn nonce(&self, ctx: &Ctx) -> GatewayResult<u64> {
@@ -178,6 +252,9 @@ impl Slot {
             lock: self.lock.clone(),
             next: self.next.clone(),
             state: self.state.clone(),
+            changed: self.changed.clone(),
+            announced: self.announced.clone(),
+            stall: self.stall.clone(),
         }
     }
 }
@@ -185,7 +262,7 @@ impl Slot {
 impl Hold {
     /// Решение 408 (9б): ссылка на состояние без замка (удержание очереди не продлевает). Ошибок нет.
     pub fn queue_ref(&self) -> QueueRef {
-        QueueRef::new(self.lock.clone(), self.next.clone(), self.state.clone())
+        QueueRef::new(self.lock.clone(), self.next.clone(), self.state.clone(), self.stall.clone())
     }
 
     /// Очередь ждёт итога транзакции. Возвращает: новое состояние. Ошибок нет.
@@ -212,10 +289,16 @@ impl Hold {
         })
     }
 
-    /// Ставит состояние. Ошибок нет.
+    /// Ставит состояние и будит задачу кошелька wallet/queue_watch.rs (решение 496). Ошибок нет.
     fn set(&self, s: WalletQueueState) -> WalletQueueState {
         *self.state.lock().unwrap_or_else(|p| p.into_inner()) = s.clone();
+        self.changed.notify_waiters();
         s
+    }
+
+    /// Решение 496: ядру сообщили это состояние событием WalletQueue (send/settle.rs). Ошибок нет.
+    pub fn announce(&self, s: &WalletQueueState) {
+        *self.announced.lock().unwrap_or_else(|p| p.into_inner()) = Some(s.clone());
     }
 
     /// Nonce занят в блоке: следующий — не меньше `next`. Ошибок нет.
@@ -224,3 +307,7 @@ impl Hold {
         *n = Some(n.map_or(next, |k| k.max(next)));
     }
 }
+
+#[cfg(test)]
+#[path = "nonce_halted_tests.rs"]
+mod halted_tests;

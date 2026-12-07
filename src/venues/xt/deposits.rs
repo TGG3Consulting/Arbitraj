@@ -38,7 +38,7 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, hash: &str) -> GatewayResu
     let from = now.saturating_sub(i64::try_from(window.saturating_mul(1000)).unwrap_or(i64::MAX));
     let p = vec![
         ("currency", currency(&asset.ticker)),
-        ("chain", chain),
+        ("chain", chain.clone()),
         ("limit", PAGE.to_string()),
         ("startTime", from.to_string()),
         ("endTime", now.to_string()),
@@ -78,5 +78,14 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, hash: &str) -> GatewayResu
             ));
         }
     };
-    transfer(ctx, rec, hash, status)
+    // Запрос шёл по сети ядра (chain) — запись отдаётся в виде запроса: сеть запроса, тикер запроса
+    // (venues/record_view.rs, аудит круга Base 29.11.2026); сырые значения — в журнал.
+    let found = transfer(ctx, rec, hash, status)?;
+    let (t, note) =
+        crate::venues::record_view::deposit_as_asked(asset, found, Some(chain.as_str()));
+    if let Some(n) = note {
+        ctx.log(crate::storage::journal::Level::Info, "venue.transfer", n)
+            .await;
+    }
+    Ok(t)
 }

@@ -34,13 +34,16 @@ pub type TransitKey = (Asset, VenueId, VenueId);
 /// Общее состояние ядра.
 pub struct Inner {
     pub deps: Deps,
+    pub settlement: super::settlement_unit::Book,
     pub live: Live,
+    pub(crate) duty: crate::notify::duty::Bus,
     pub market: RwLock<MarketState>,
     /// Справочник сетей каждой биржи (последний успешный coin_networks).
     pub networks: RwLock<super::registry_build::Networks>,
     /// Решение 266 (ревью): смены статуса ввода/вывода, ждущие подтверждения сглаживателя (status_debounce.rs), по
     /// биржам — пока смена монеты ждёт, предпроверка справочнику сетей из памяти не верит (precheck_nets.rs).
     pub status_pending: RwLock<super::status_debounce::Pending>,
+    pub withdraw_fee_refresh: Mutex<HashSet<(VenueId, String, String)>>,
     /// Площадки реестра шлюза и их вид (заполняется при старте).
     pub kinds: RwLock<Vec<(VenueId, VenueKind)>>,
     /// Справочник монет и направлений.
@@ -66,7 +69,8 @@ pub struct Inner {
     pub not_checked: Mutex<usize>,
     /// Первый проход проверки налогов после запуска: пока он идёт, вход и выход из чёрного списка не уведомляются по
     /// монетам — копятся причины для одного сводного coin.check_done (core/first_pass.rs).
-    pub first_pass: Mutex<super::first_pass::FirstPass>,
+    /// Аудит Base/Ethereum: свой у каждой площадки DEX.
+    pub first_pass: Mutex<HashMap<VenueId, super::first_pass::FirstPass>>,
     pub signals: Mutex<Signals>,
     /// Волатильность цен по замерам сигнала (vol.rs).
     pub vol: Mutex<Volatility>,
@@ -85,6 +89,10 @@ pub struct Inner {
     pub ripen: Mutex<super::signal_ripen::Plan>,
     /// Память котировок DEX для тика (решение 109, quote_cache.rs).
     pub quote_cache: Mutex<super::quote_cache::QuoteCache>,
+    pub(super) precheck_hints: Mutex<super::precheck_hint::Cache>,
+    pub(super) hint_slot: std::sync::Arc<tokio::sync::Semaphore>,
+    /// 29.11.2026: случаи «монеты в симуляции не нарисованы — объём урезан до чужих балансов» (presell_seen.rs).
+    pub(super) presell_seen: super::presell_seen::Seen,
     /// Решение 352: котировки стороны DEX сигнала по отпечатку входов (signal_dex.rs; signal.book_same_skip).
     pub signal_dex: super::signal_dex::Memo,
     /// Решение 349: пробуждение монет событием промежуточного пула — ждущие пары, отметки (mid_wake.rs).
@@ -126,6 +134,8 @@ pub struct Inner {
     pub coin_ticks: broadcast::Sender<Asset>,
     /// Стоп-условия и режим системы (risk.rs).
     pub risk: Mutex<Risk>,
+    /// Ordinary daily writers share the lock; a delayed receipt is applied exclusively.
+    pub(super) channel_day: tokio::sync::RwLock<()>,
     /// Сделки по id (ledger.rs).
     pub deals: Mutex<HashMap<String, Deal>>,
     /// Монеты, по которым сейчас идёт сделка (решение 118, Я-2: одна сделка на монету — ключ по адресу контракта).
@@ -164,6 +174,9 @@ pub struct Inner {
     /// Монета могла освободиться (снята запись идущей сделки, замок монеты, сохранена сделка, отмена ожидания) — будит
     /// задачи ожидания ручных действий (manual_wait_run.rs).
     pub coin_wake: Notify,
+    /// Решение 496: пришло событие очереди кошелька DEX (tick.rs) — будит продажи и переводы, ждущие остановленную
+    /// очередь (queue_wait.rs).
+    pub queue_wake: Notify,
     /// Решение 174: монеты, которые сейчас продаются кнопкой «Продать» панели «Балансы» (повторное нажатие — отказ
     /// «уже продаётся»; метка Я-2 в active ставится вместе с этой, balance_sell.rs).
     pub balance_sells: Mutex<HashSet<super::coin_key::CoinKey>>,
@@ -175,6 +188,7 @@ pub struct Inner {
     pub gas: Mutex<HashMap<Asset, CoinGasStats>>,
     /// Алерты «убыток выше порога» и их сделки (manual.rs).
     pub alerts: Mutex<HashMap<String, (StuckAlert, Deal)>>,
+    pub(super) sale_quotes: Mutex<HashMap<String, super::sale_price::Ticket>>,
     /// Алерт «мало USDT» (low_usdt.rs): площадка → ниже порога; площадки, о которых уже записано «не задано».
     pub usdt_below: Mutex<HashMap<VenueId, bool>>,
     pub usdt_alert_unset: Mutex<HashSet<VenueId>>,
@@ -196,6 +210,7 @@ pub struct Inner {
     /// Приёмник канала — забирает задача эпизодов при запуске ядра (engine.rs).
     pub episode_rx: Mutex<Option<mpsc::Receiver<super::episode_run::EpMsg>>>,
     /// Открытые окна (решение 125, window.rs).
+    pub queue_trace_coins: arc_swap::ArcSwap<std::collections::HashSet<super::coin_key::CoinKey>>,
     pub windows: Mutex<super::window::Windows>,
     /// Файлы окон (storage/episode_files.rs, свой экземпляр): <data-dir>/windows.
     pub window_files: crate::storage::episode_files::EpisodeFiles,
@@ -247,14 +262,18 @@ impl Inner {
             deps.data_dir.join("windows"),
             "windows",
         );
+        let cycles = super::cycle_state::CycleState::registered(&kinds);
         Inner {
+            settlement: Default::default(),
             live: Live::new(deps.buffer),
+            duty: Default::default(),
             busy_calc: super::busy_calc::State::new(deps.buffer),
             cand_wait: Default::default(),
             deps,
             market: RwLock::default(),
             networks: RwLock::default(),
             status_pending: RwLock::default(),
+            withdraw_fee_refresh: Mutex::default(),
             kinds: RwLock::new(kinds),
             coins: RwLock::default(),
             tickers: RwLock::default(),
@@ -275,6 +294,9 @@ impl Inner {
             ticking: Mutex::default(),
             ripen: Mutex::default(),
             quote_cache: Mutex::default(),
+            precheck_hints: Mutex::default(),
+            hint_slot: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
+            presell_seen: Default::default(),
             signal_dex: Default::default(),
             mid_wake: Default::default(),
             spread_sent: Mutex::default(),
@@ -294,6 +316,7 @@ impl Inner {
             kick_rebuild: Notify::new(),
             coin_ticks,
             risk: Mutex::default(),
+            channel_day: Default::default(),
             deals: Mutex::default(),
             active: Mutex::default(),
             rides: Mutex::default(),
@@ -307,11 +330,13 @@ impl Inner {
             manual_waits: Mutex::default(),
             manual_waits_live: Default::default(),
             coin_wake: Notify::new(),
+            queue_wake: Notify::new(),
             balance_sells: Mutex::default(),
             bal_cache: Default::default(),
             usdt_moves: Mutex::default(),
             gas: Mutex::default(),
             alerts: Mutex::default(),
+            sale_quotes: Mutex::default(),
             holdings: Mutex::default(),
             usdt_below: Mutex::default(),
             usdt_alert_unset: Mutex::default(),
@@ -322,6 +347,7 @@ impl Inner {
             episode_tx,
             episode_lost: Default::default(),
             episode_rx: Mutex::new(Some(episode_rx)),
+            queue_trace_coins: Default::default(),
             windows: Mutex::default(),
             window_files,
             window_off: Mutex::default(),
@@ -331,7 +357,7 @@ impl Inner {
             window_kick: Notify::new(),
             window_deals: Default::default(),
             card_jobs: Mutex::default(),
-            cycles: Default::default(),
+            cycles,
             uncapped: Default::default(),
             delist: Default::default(),
             withdraw_limit: Default::default(),

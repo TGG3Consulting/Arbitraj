@@ -21,8 +21,12 @@ pub const INFO: &str = "ℹ️";
 /// Решение 230: пауза площадки или кошелька от сверки (короткое сообщение risk.reconcile_paused).
 pub const PAUSE: &str = "⏸";
 
+/// Решение 497 (spec-T А.1, А.6): кружки очереди кошелька — застряла/остановлена и снова свободна.
+pub const RED: &str = "🔴";
+pub const GREEN: &str = "🟢";
+
 /// Все значки уровня (для проверки «заголовок уже есть»).
-pub const ICONS: [&str; 6] = [STOP, WARN, OK, LOSS, INFO, PAUSE];
+pub const ICONS: [&str; 8] = [STOP, WARN, OK, LOSS, INFO, PAUSE, RED, GREEN];
 
 /// Знаков после запятой у денег и процентов.
 const MONEY_DP: u32 = 2;
@@ -87,6 +91,22 @@ pub fn signed_usd(d: Decimal) -> String {
         "+"
     };
     format!("{sign}{} USDT", money(d.abs()))
+}
+
+/// Деньги по модулю в монете площадки: «44.98 USDC» (аудит Base/Ethereum: сумма в монете площадки — venue.quote_asset
+/// или тикер газа — с её именем, а не всегда « USDT»). Принимает: сумму, единицу. Ошибок нет.
+pub fn amount(d: Decimal, unit: &str) -> String {
+    format!("{} {unit}", money(d.abs()))
+}
+
+/// Деньги со знаком в монете площадки: «+0.09 USDC», «−0.15 USDC». Принимает: сумму, единицу. Ошибок нет.
+pub fn signed_amount(d: Decimal, unit: &str) -> String {
+    let sign = if d.is_sign_negative() && !d.is_zero() {
+        "−"
+    } else {
+        "+"
+    };
+    format!("{sign}{} {unit}", money(d.abs()))
 }
 
 /// Число денег: 2 знака, по модулю меньше 0.01 (и не ноль) — 4 знака. Принимает: сумму. Возвращает: строку.

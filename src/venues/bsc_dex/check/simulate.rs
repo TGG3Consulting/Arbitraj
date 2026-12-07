@@ -54,6 +54,8 @@ pub struct CallResult {
 pub struct SimLog {
     pub address: Address,
     #[serde(default)]
+    pub data: alloy_primitives::Bytes,
+    #[serde(default)]
     pub topics: Vec<alloy_primitives::B256>,
 }
 
@@ -62,10 +64,23 @@ pub struct SimLog {
 pub struct CallError {
     pub code: i64,
     pub message: String,
+    /// Данные отката (execute.yaml CallResult.error.data): op-geth (Base) и geth (Ethereum) кладут откат сюда, returnData
+    /// пуст (запись tests/data/first_run_dex_2026-11-26/elfomo_executor_base.json); у узла BSC поля нет — None.
+    /// Не hex — None (поле не данные отката, разбор ответа не падает). Читать через check/revert_data.rs.
+    #[serde(default, deserialize_with = "hex_or_none")]
+    pub data: Option<Bytes>,
+}
+
+/// Поле error.data: hex-строка → байты; нет поля, null или не hex — None. Ошибок нет.
+fn hex_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Bytes>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.and_then(|v| v.as_str().and_then(|s| s.parse().ok())))
 }
 
 #[derive(Deserialize)]
 struct BlockResult {
+    #[serde(default, rename = "parentHash")]
+    parent_hash: Option<B256>,
     calls: Vec<CallResult>,
 }
 
@@ -135,7 +150,18 @@ pub async fn run_with(
     overrides: &[Override],
     base: impl Into<Base>,
 ) -> GatewayResult<Vec<CallResult>> {
-    let base = base.into();
+    run_anchored(ctx, calls, values, overrides, base.into(), None).await
+}
+
+/// Верификация, которая сравнивает несколько вычислений на неизменном состоянии родителя.
+pub async fn run_anchored(
+    ctx: &Ctx,
+    calls: &[Call],
+    values: &[(usize, U256)],
+    overrides: &[Override],
+    base: Base,
+    canonical: Option<B256>,
+) -> GatewayResult<Vec<CallResult>> {
     if let Some(d) = overrides
         .iter()
         .enumerate()
@@ -149,17 +175,24 @@ pub async fn run_with(
             ),
         ));
     }
-    let blocks: Vec<BlockResult> = rpc::call(
-        ctx,
-        "eth_simulateV1",
-        params(calls, values, overrides, base),
-    )
-    .await?;
-    let out = blocks
-        .into_iter()
-        .next()
-        .map(|b| b.calls)
-        .unwrap_or_default();
+    let mut request = params(calls, values, overrides, base);
+    if let Some(hash) = canonical {
+        request[1] = json!({"blockHash":hash,"requireCanonical":true});
+    }
+    let blocks: Vec<BlockResult> = rpc::call(ctx, "eth_simulateV1", request).await?;
+    let [block]: [BlockResult; 1] = blocks.try_into().map_err(|_| {
+        ctx.err(
+            ErrorCode::BadResponse,
+            "eth_simulateV1: ожидался ровно один блок",
+        )
+    })?;
+    if canonical.is_some() && canonical != block.parent_hash {
+        return Err(ctx.err(
+            ErrorCode::StaleData,
+            "eth_simulateV1: узел вернул другой родительский блок",
+        ));
+    }
+    let out = block.calls;
     if out.len() != calls.len() {
         return Err(ctx.err(
             ErrorCode::BadResponse,

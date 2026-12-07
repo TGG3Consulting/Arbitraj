@@ -42,7 +42,7 @@ pub fn input(core: &Core, deal: &Deal, fact: Decimal, o: &Others) -> Input {
         }),
         None => confirmed += deal.qty,
     }
-    let a = &deal.direction.asset;
+    let a = deal.held_asset();
     let coin = super::coin_key::scope_id(a);
     let at = At {
         venue: Some(&deal.at.0),
@@ -62,7 +62,7 @@ pub fn input(core: &Core, deal: &Deal, fact: Decimal, o: &Others) -> Input {
         // Четвёртое ревью (С-7): на счёте продажа с неизвестным исходом — тоже неоднозначно.
         unclear: !o.unclear.is_empty()
             || !o.leaving.is_empty()
-            || super::credit_lock::unsure(core, &deal.at, &deal.direction.asset, &deal.id),
+            || super::credit_lock::unsure(core, &deal.at, deal.held_asset(), &deal.id),
         hold_pct: super::deposit_hold::expected_pct(core, &deal.at, a),
         tol_pct: tol,
     }
@@ -97,10 +97,10 @@ pub async fn own(core: &Core, deal: &mut Deal, fact: Decimal, o: &Others, sp: &S
     // продажа с неизвестным исходом — до записи × (1 − ожидаемое удержание) (верхняя граница = количество + остаток).
     let unclear = !o.unclear.is_empty()
         || !o.leaving.is_empty()
-        || super::credit_lock::unsure(core, &deal.at, &deal.direction.asset, &deal.id);
+        || super::credit_lock::unsure(core, &deal.at, deal.held_asset(), &deal.id);
     // Шестое ревью (Б-1): верхняя граница — запись × (1 − ожидаемое удержание), не запись: удержанное биржей в остаток
     // не входит (иначе — фантом).
-    let hold = super::deposit_hold::expected_pct(core, &deal.at, &deal.direction.asset);
+    let hold = super::deposit_hold::expected_pct(core, &deal.at, deal.held_asset());
     let cap = record * (Decimal::ONE - hold / Decimal::ONE_HUNDRED);
     let rest = if measured {
         Decimal::ZERO
@@ -136,7 +136,7 @@ pub async fn own(core: &Core, deal: &mut Deal, fact: Decimal, o: &Others, sp: &S
         at: chrono::Utc::now(),
         deals: sp.shares.iter().map(|(id, _)| id.clone()).collect(),
     });
-    let (v, a) = (deal.at.clone(), deal.direction.asset.clone());
+    let (v, a) = (deal.at.clone(), deal.held_asset().clone());
     if let Some(h) = &hold {
         super::deposit_hold::put(core, &v, &a, h.clone());
     }
@@ -173,6 +173,6 @@ fn measurable(core: &Core, deal: &Deal, sp: &Split, share: Decimal) -> bool {
     let Some(price) = deal.buy.as_ref().map(|b| b.avg_price) else {
         return false;
     };
-    let on = super::venue_ticker::ticker_on(core, &deal.direction.asset, &deal.at);
+    let on = super::venue_ticker::ticker_on(core, deal.held_asset(), &deal.at);
     !super::dust::is_dust(core, &deal.at, &on, share, price)
 }

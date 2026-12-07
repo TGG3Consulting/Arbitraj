@@ -95,6 +95,7 @@ async fn once(core: &Core, p: &str) -> Result<Snap, String> {
 /// Принимает: ядро, id пары, площадку покупки, котируемую монету, факт USDT. Возвращает: слепок. Ошибок нет.
 pub async fn apply(core: &Core, p: &str, pl: &Place, quote: &str, fact: Decimal) -> Snap {
     let c = super::drawdown_ledger::count(core, p, pl, quote);
+    let _receipt_lock = core.inner.channel_day.read().await;
     let (today, mut book) = super::daily::today_book(core);
     let want = book.draw_want.remove(p);
     let snap = Snap {
@@ -136,6 +137,7 @@ pub async fn apply(core: &Core, p: &str, pl: &Place, quote: &str, fact: Decimal)
         }
     };
     let trip = super::daily::commit(core, today, book).await;
+    drop(_receipt_lock);
     let human = want.is_some_and(|w| w.human);
     super::drawdown_note::report(core, p, &snap, lifted, human).await;
     super::daily_commit::announce(core, &trip).await;

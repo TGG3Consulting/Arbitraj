@@ -31,15 +31,21 @@ pub fn yes_title(title: &str) -> String {
     }
 }
 
-impl Ctx<'_> {
-    /// Отправляет вопрос подтверждения. Принимает: id нажатия (ответить; «» — не нажатие), ответ на сообщение,
-    /// ожидание. Ошибок нет: сбой — в журнал и нажавшему.
-    pub async fn ask(&self, query: &str, reply_to: Option<i64>, p: Pending) {
+struct Question {
+    tg: super::telegram::Telegram,
+    chat: String,
+    state: super::mirror_state::Shared,
+    journal: crate::storage::journal::Journal,
+    ttl: Option<std::time::Duration>,
+}
+
+impl Question {
+    async fn send(&self, reply_to: Option<i64>, p: Pending) -> String {
         let (q, title) = (p.question.clone(), p.title.clone());
         let n = {
-            let mut st = lock(self.state);
+            let mut st = lock(&self.state);
             // Ревью t193 (Н1): вопросы без ответа старше notify.dialog_ttl_s — убираются (не задана — как раньше).
-            if let Ok(ttl) = self.ttl() {
+            if let Some(ttl) = self.ttl {
                 st.purge_pending(ttl);
             }
             st.add_pending(p)
@@ -48,7 +54,10 @@ impl Ctx<'_> {
             { "text": yes_title(&title), "callback_data": format!("y:{n}") },
             { "text": "Отмена", "callback_data": format!("n:{n}") },
         ]] });
-        let sent = self.tg.send_markup(self.chat, &q, Some(kb), reply_to).await;
+        let sent = self
+            .tg
+            .send_markup(&self.chat, &q, Some(kb), reply_to)
+            .await;
         let reply = match &sent {
             Ok(_) => "Подтвердите кнопкой «Да» ниже".to_string(),
             Err(e) => format!("Вопрос подтверждения не отправлен: {e}"),
@@ -56,23 +65,61 @@ impl Ctx<'_> {
         match sent {
             // Ревью t193 (Н5): «Да» — только с этого сообщения этого чата.
             Ok(id) => {
-                lock(self.state)
+                lock(&self.state)
                     .pending_at
                     .insert(n, (self.chat.to_string(), id));
             }
             Err(e) => {
                 {
-                    let mut st = lock(self.state);
+                    let mut st = lock(&self.state);
                     st.pending.remove(&n);
                     st.pending_born.remove(&n);
                 }
-                self.log(
-                    Level::Error,
-                    format!("«{title}»: вопрос подтверждения не отправлен: {e}"),
-                )
-                .await;
+                let _ = self
+                    .journal
+                    .write(
+                        Level::Error,
+                        "notify",
+                        None,
+                        format!("«{title}»: вопрос подтверждения не отправлен: {e}"),
+                        None,
+                    )
+                    .await;
             }
         }
+        reply
+    }
+}
+
+impl Ctx<'_> {
+    /// Отправляет вопрос подтверждения. Принимает: id нажатия (ответить; «» — не нажатие), ответ на сообщение,
+    /// ожидание. Ошибок нет: сбой — в журнал и нажавшему.
+    pub async fn ask(&self, query: &str, reply_to: Option<i64>, p: Pending) {
+        let question = Question {
+            tg: self.tg.clone(),
+            chat: self.chat.into(),
+            state: self.state.clone(),
+            journal: self.journal.clone(),
+            ttl: self.ttl().ok(),
+        };
+        if let Some((key, with_return)) = p.action.sale_preview_record() {
+            let core = self.core.clone();
+            if !query.is_empty() {
+                self.answer(query, Some("Получаю оценку продажи")).await;
+            }
+            tokio::spawn(async move {
+                let mut p = p;
+                let value = core
+                    .manual_sale_preview(&key, with_return)
+                    .await
+                    .unwrap_or_else(|e| format!("Оценка недоступна: {e}"));
+                p.question.push_str("\n\n");
+                p.question.push_str(&value);
+                question.send(reply_to, p).await;
+            });
+            return;
+        }
+        let reply = question.send(reply_to, p).await;
         if !query.is_empty() {
             self.answer(query, Some(&reply)).await;
         }
@@ -88,6 +135,14 @@ impl Ctx<'_> {
                 *m == msg.message_id && super::roles::chat_matches(c, &msg.chat)
             });
             if ok {
+                if st.pending.get(&n).is_some_and(|p| {
+                    matches!(
+                        p.action,
+                        crate::core::types::ManualAction::QuotedSale { .. }
+                    )
+                }) {
+                    super::price_query::clear_other_choices(&mut st, n);
+                }
                 st.pending_at.remove(&n);
                 st.pending_born.remove(&n);
                 st.pending.remove(&n)
@@ -116,6 +171,10 @@ impl Ctx<'_> {
                     None,
                 )
                 .await;
+            return;
+        }
+        // Решение 497 (M1): «Отмена» первого вопроса «Продать?» — GasConfirmNo ядру и меню сделки обратно.
+        if !yes && self.gas_cancelled(q, msg, &p).await {
             return;
         }
         if !yes {
@@ -155,6 +214,11 @@ impl Ctx<'_> {
             .await;
         // Решение 176: перевод USDT идёт минуты — отдельной задачей с ходом в том же сообщении (ctl/progress.rs),
         // опрос Telegram не ждёт.
+        // Решение 497 (spec-T Б): «Купить газ» идёт минуты (покупка, вывод, зачисление) — тоже отдельной задачей.
+        if let ManualAction::BuyGas { wallet, .. } | ManualAction::RetryGasWithdraw { wallet, .. } = &p.action {
+            let key = format!("gb/{wallet}");
+            return super::ctl::progress::spawn(self, p, q.from.clone(), (msg.chat.id, msg.message_id), base, key).await;
+        }
         if let ManualAction::TransferUsdt {
             from, from_wallet, ..
         } = &p.action
@@ -186,6 +250,15 @@ impl Ctx<'_> {
         // «Не выполнено: причина», кнопки записи снова доступны (notify/mirror_wait.rs).
         // Ревью t193 (М7): конец ожидания мог прийти раньше — тогда он уже в wait_ended и применяется здесь (под одним
         // замком с записью WaitMark — окна нет).
+        // Решение 497 (M1, Р13.12): итог «нужно подтверждение газа» — вопрос «Продать?» ответом (без срока, Р18.1).
+        if text.contains(crate::core::manual_gas::NEED)
+            && let Some(deal) = crate::core::manual_gas::deal_of_action(self.core, &p.action)
+        {
+            super::gas_menu::remember(&deal, &chat, msg.message_id, p.key.as_ref());
+            let action = ManualAction::GasConfirm { deal, nonce: None };
+            let gp = super::press_event::pending(action, Some("Да, продать"), text.clone());
+            self.ask("", Some(msg.message_id), gp).await;
+        }
         let mut shown = format!("{base}\n\n{text}");
         if let Some(id) = wait {
             let ended = {

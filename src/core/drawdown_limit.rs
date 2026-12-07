@@ -163,7 +163,9 @@ pub fn persist(core: &Core) {
 /// Что делает: пересчёт итога дня с записью в учёт (паузы по просадке, замеченная просадка) и объявлением того, что
 /// сработало. Принимает: ядро. Ошибок нет.
 pub async fn save(core: &Core) {
+    let _receipt_lock = core.inner.channel_day.read().await;
     let (today, book) = super::daily::today_book(core);
     let trip = super::daily::commit(core, today, book).await;
+    drop(_receipt_lock);
     super::daily_commit::announce(core, &trip).await;
 }

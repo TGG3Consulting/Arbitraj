@@ -46,9 +46,17 @@ pub async fn subscribe(
     p.tokens.set(&assets);
     let quote = p.ctx.text("venue.quote_asset")?;
     let usdt = p.tokens.usdt(&p.ctx)?;
+    // Монеты своей сети: сеть монеты = dex.chain площадки; без сети (None) — только у площадки сети по умолчанию
+    // (ctx.default_chain: ключ области «DEX» без суффикса), иначе адрес другой сети попал бы в поиск пулов этой.
+    let net = p.ctx.text("dex.chain").ok();
+    let default_net = p.ctx.default_chain().unwrap_or(false);
     let coins: HashMap<Address, String> = assets
         .iter()
         .filter(|a| a.ticker != quote)
+        .filter(|a| match &a.chain {
+            Some(c) => net.as_deref() == Some(c.as_str()),
+            None => default_net,
+        })
         .filter_map(|a| a.contract.map(|c| (c, a.ticker.clone())))
         .collect();
     let per = subs::per_sub(&p.ctx)?;
@@ -77,16 +85,23 @@ pub async fn subscribe(
     let all = market_mids::with_mids(&coins, &mid_list);
     // Справочник пулов от индексатора (решение 58): сохранённый — проверка на узле до первого поиска, обновления — задачей.
     // Поиск по фабрикам на своём узле (решение 121, C3) — вторая задача справочника, тот же канал «монета обновлена».
-    let (refresh, dir_rx) = index::begin(&p.ctx, &all, usdt, &mid_list).await;
+    // С2 (арбитр 28.11.2026): первый проход справочника этой подписки — заново; окончен — «пул готов» (directory/boot.rs).
+    super::super::directory::boot::start(&p.ctx, p.signals.ready.clone());
+    let (refresh, dir_rx, retry_coins) = index::begin(&p.ctx, &all, usdt, &mid_list).await;
+    let mut retry = super::index_retry::Retry::default();
+    retry.checked(&p.ctx, None, retry_coins);
     tasks.extend(refresh);
     // Решение 305 (ревью В1): режим справочника — по текущим настройкам и тогда, когда проверка при старте (begin → take)
     // не выполнялась: взятые с ключом не того вида (смена dex.multi_pair) не попадут в найденное. retune идемпотентен.
     let mode = multi_pair::multi_dex(&p.ctx);
     p.ctx.index.with(|s| multi_pair::retune(s, &mode));
     let mut found = discover::find_all(&p.ctx, &all, usdt);
+    let bridges=market_mids::wrapped_bridges(&p.ctx,&mid_list);
     let (via, watches) = market_mids::find(&p.ctx, &coins, &mid_list);
+    let (bridge_pools, bridge_watches)=market_mids::find(&p.ctx,&bridges.0,&bridges.1);
+    let watches=watches.into_iter().chain(bridge_watches).collect::<Vec<_>>();
     let mut seen: HashSet<PoolRef> = found.iter().map(|f| f.reference.clone()).collect();
-    found.extend(via.into_iter().filter(|f| seen.insert(f.reference.clone())));
+    found.extend(via.into_iter().chain(bridge_pools).filter(|f| seen.insert(f.reference.clone())));
     let is_mid = |a: &Address| mid_list.iter().any(|m| m.address == *a);
     let known: HashSet<PoolRef> = found.iter().map(|f| f.reference.clone()).collect();
     // Решение 295: запись многомонетного вида, чья ссылка не совпадает с режимом dex.multi_pair (сменили на лету),
@@ -94,7 +109,7 @@ pub async fn subscribe(
     // (после «да → нет»); у прочих видов — всегда да.
     p.reg.retain(|e| {
         ((e.usdt == usdt && all.contains_key(&e.coin))
-            || (is_mid(&e.usdt) && coins.contains_key(&e.coin) && e.coin != e.usdt))
+            || (is_mid(&e.usdt) && (coins.contains_key(&e.coin) || bridges.0.contains_key(&e.coin) && bridges.1.iter().any(|m|m.address==e.usdt)) && e.coin != e.usdt))
             && multi_pair::entry_fits(&p.ctx, e, &known)
     });
     // Ревью t153 (Н6, решение 339): отметки неудач чтения пулов, которых больше нет среди найденных (и тех, что так
@@ -131,7 +146,7 @@ pub async fn subscribe(
         (wake.taxes.clone(), wake.pass.clone()),
     );
     tasks.push(tokio::spawn(scope(Class::Check, taxes)));
-    // Налоги служебной монеты USDT — для стоимости его возврата на биржу (решение 67, check/service_tax.rs).
+    // Налоги служебной (расчётной) монеты площадки — для стоимости её возврата на биржу (решение 67, check/service_tax.rs).
     tasks.push(tokio::spawn(scope(
         Class::Check,
         service_tax::run(p.clone()),
@@ -161,15 +176,27 @@ pub async fn subscribe(
             late: late.clone(),
         })
         .collect();
+    for family in super::families::all(&p.ctx).into_iter().filter(|f|f.variant.aqua()){
+        tasks.push(tokio::spawn(scope(Class::Background, super::aqua_history::run(p.clone(), watches.clone(),family))));
+    }
     for w in &watches {
         tasks.push(tokio::spawn(created::run(p.clone(), w.clone())));
     }
     // Комиссия пулов V3-форка от менеджера (решение 281, SquadSwap V3): события смены — перечтение fee() в реестр.
     tasks.push(tokio::spawn(fee_watch::run(p.clone())));
+    // Комиссия Algebra Integral по событиям (fee() плагина меняется со временем) — одна задача площадки на голове, не
+    // сессии пачек (per_block_integral.rs; задача settle-bsc-regress).
+    tasks.push(tokio::spawn(scope(
+        Class::Background,
+        super::per_block_integral::run(p.clone()),
+    )));
+    // Аудит pools g–o, п. 6: лесенки, ждавшие курса «X — расчётная монета», перечитываются, когда пул курса готов.
+    tasks.push(tokio::spawn(super::ladder_wake::run(p.clone())));
     // Справочник обновил монеты — проверка их пулов и подключение новых (решение 58).
     tasks.push(tokio::spawn(index_watch::watch(
         p.clone(),
         dir_rx,
+        retry,
         watches.clone(),
         wake.clone(),
     )));

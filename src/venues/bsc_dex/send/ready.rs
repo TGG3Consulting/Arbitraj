@@ -37,9 +37,11 @@ use super::channel::{Auth, Bundle, Channel, Single};
 use super::seq_opts::{self, Submit};
 use super::sequencer_cond::{self, Cond, Terms};
 
-/// Канал, готовый к отправке.
+/// Канал, готовый к отправке. Решение 497 (К-4): клонируется для фоновой полосы канала.
+#[derive(Clone)]
 pub struct Ready {
     pub ch: &'static Channel,
+    endpoint_config: Option<(u64, u64)>,
     url: Zeroizing<String>,
     key: Option<Zeroizing<String>>,
     pub method: SendMethod,
@@ -54,11 +56,32 @@ pub struct Ready {
     pub http_ms: Option<u64>,
     /// Чаевые: (адрес, сумма в wei); None — выключены.
     pub tip: Option<(Address, U256)>,
+    /// spec-K К-1: предел числа транзакций бандла в этот канал (channel.bundle_max_txs; 48 Club 48SoulPoint); None —
+    /// без предела. Только у бандлового канала.
+    pub bundle_max_txs: Option<u64>,
 }
 
 /// Готов ли канал. Возвращает: Ready или состояние, почему нет (Disabled, NoKey, NotConfigured с причиной).
 pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
+    let endpoint_config = super::gas_mode::endpoint_chain(ctx).map(|_| {
+        (
+            ctx.settings.generation(),
+            crate::secrets::vault::generation(),
+        )
+    });
+    if !super::channels::compatible_ctx(ctx, ch) {
+        return Err(ChannelState::NotConfigured {
+            reason: format!("Канал {} не принадлежит площадке {}", ch.id, ctx.place.id),
+        });
+    }
     let s = Scope::Channel(ch.id.to_string());
+    if endpoint_config.is_some()
+        && !matches!((ctx.text("dex.chain"),ctx.settings.text_in("channel.chain",&s)),(Ok(network),Ok(channel)) if !network.is_empty() && network==channel)
+    {
+        return Err(ChannelState::NotConfigured {
+            reason: format!("Задайте сеть площадки в channel.chain у {}", ch.id),
+        });
+    }
     let st = &ctx.settings;
     let nc = |e: GatewayError| ChannelState::NotConfigured { reason: e.message };
     if !st.flag_in("channel.enabled", &s).map_err(nc)? {
@@ -97,9 +120,23 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
             let o = seq_opts::read(ctx, &s).map_err(nc)?;
             (o.cond, o.submit, Some(o.http_ms))
         }
-        _ => (None, Submit::Raw, None),
+        // Решение 497 (spec-K К-3): таймаут HTTP — channel.http_timeout_ms у ЛЮБОГО канала, если задана; не задана —
+        // общий http.timeout_ms (node/rpc.rs), как раньше.
+        _ => (
+            None,
+            Submit::Raw,
+            st.integer_in("channel.http_timeout_ms", &s).ok(),
+        ),
     };
-    let tip = if ch.tips && st.flag_in("channel.tip_enabled", &s).map_err(nc)? {
+    // A saved matrix owns this channel's payment policy, including an empty or
+    // disabled matrix. A standalone signed EOA transfer cannot be bound to the
+    // winning swap. Keep sending the swap without a legacy fallback payment.
+    // spec-K К-2: адрес чаевых совпадает с другим платящим каналом — без фиксированных чаевых (канал готов).
+    let tip = if ch.tips
+        && !matches!(super::tip_guard::state(ctx, ch.id), super::tip_guard::TipState::Blocked(_))
+        && !st.has_exact("channel.tip_matrix", &s)
+        && st.flag_in("channel.tip_enabled", &s).map_err(nc)?
+    {
         let bnb = st.decimal_in("channel.tip_bnb", &s).map_err(nc)?;
         let wei =
             num::to_units(bnb, num::BNB_DECIMALS).ok_or_else(|| ChannelState::NotConfigured {
@@ -111,6 +148,7 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
     };
     Ok(Ready {
         ch,
+        endpoint_config,
         url,
         key,
         method,
@@ -119,6 +157,7 @@ pub fn prepare(ctx: &Ctx, ch: &'static Channel) -> Result<Ready, ChannelState> {
         submit,
         http_ms,
         tip,
+        bundle_max_txs: (method == SendMethod::Bundle).then(|| st.integer_in("channel.bundle_max_txs", &s).ok()).flatten(),
     })
 }
 
@@ -152,12 +191,34 @@ impl Ready {
         txs: &[Bytes],
         max_block: u64,
         terms: Terms<'_>,
+        started_at: &mut Option<chrono::DateTime<chrono::Utc>>,
+    ) -> GatewayResult<()> {
+        self.send_variant(ctx, txs, max_block, terms, false, started_at)
+            .await
+    }
+
+    pub(super) async fn send_variant(
+        &self,
+        ctx: &Ctx,
+        txs: &[Bytes],
+        max_block: u64,
+        terms: Terms<'_>,
+        atomic_payment: bool,
+        started_at: &mut Option<chrono::DateTime<chrono::Utc>>,
     ) -> GatewayResult<()> {
         let cond = match (self.cond, terms.head_time) {
             (Some(w), Some(t)) => Cond::Until(t.saturating_add(w)),
             _ => Cond::Plain,
         };
-        self.post(ctx, txs, max_block, (cond, terms.known)).await
+        self.post(
+            ctx,
+            txs,
+            max_block,
+            (cond, terms.known),
+            atomic_payment,
+            Some(started_at),
+        )
+        .await
     }
 
     /// «Проверить подключение» (send/check.rs): пустая транзакция тем методом, которым канал отправляет; у канала с
@@ -168,7 +229,9 @@ impl Ready {
         } else {
             Cond::Plain
         };
-        self.post(ctx, &[Bytes::new()], 0, (cond, None)).await
+        super::super::node::chain_seen::invalidate(ctx, &self.url);
+        self.post(ctx, &[Bytes::new()], 0, (cond, None), false, None)
+            .await
     }
 
     /// Запрос в канал и разбор ответа. Принимает: транзакции, предел блока, условие и knownAccounts пулов (решение
@@ -179,11 +242,33 @@ impl Ready {
         txs: &[Bytes],
         max_block: u64,
         (cond, known): (Cond, Option<&Map<String, Value>>),
+        atomic_payment: bool,
+        started_at: Option<&mut Option<chrono::DateTime<chrono::Utc>>>,
     ) -> GatewayResult<()> {
+        // Проверяется именно endpoint отправки: channel.url может отличаться от узла рыночных данных.
+        super::super::node::chain_seen::verify_http(ctx, &self.url).await?;
+        if self.endpoint_config.is_some_and(|v| {
+            v != (
+                ctx.settings.generation(),
+                crate::secrets::vault::generation(),
+            )
+        }) {
+            return Err(ctx.err(
+                crate::gateway::errors::ErrorCode::NotConfigured,
+                "Настройки или ключ изменились после подготовки канала отправки",
+            ));
+        }
         let seq = self.ch.single == Some(Single::Sequencer);
         let conditional = seq && cond != Cond::Plain;
         let sync = seq && !conditional && matches!(self.submit, Submit::Sync(_));
-        let body = self.body(txs, max_block, cond, known);
+        let mut body = self.body(txs, max_block, cond, known);
+        // bloXroute Dynamic Fees are routed to all participating builders only for a scoped bundle.
+        if atomic_payment
+            && self.ch.bundle == Some(Bundle::Bloxroute)
+            && self.method == SendMethod::Bundle
+        {
+            body["params"]["mev_builders"] = json!({"all":""});
+        }
         let auth;
         let mut headers: Vec<(&str, &str)> = Vec::new();
         if let (Auth::Header, Some(k)) = (self.ch.auth, &self.key) {
@@ -191,14 +276,59 @@ impl Ready {
             headers.push(("Authorization", auth.as_str()));
         }
         let lim = self.http_ms;
-        let text = rpc::post_within(ctx, &self.url, &body, &headers, self.ch.title, lim).await?;
-        match jsonrpc::parse_text(&text, self.ch.title, Op::Send) {
-            Ok(_) => Ok(()),
-            Err(e) if e.message.to_ascii_lowercase().contains("already known") => Ok(()),
-            Err(e) if conditional => Err(sequencer_cond::explain(&text, e)),
-            Err(e) if sync => Err(seq_opts::explain_sync(&text, e)),
-            Err(e) => Err(e),
+        let probe = started_at.is_none();
+        if !probe {
+            crate::gateway::cycle_guard::before_post()?;
         }
+        // spec-K К-10: ответ канала (принят и отказ) — в сырую запись (raw.*), асинхронно; без URL и ключей.
+        let t0 = std::time::Instant::now();
+        let mut reply: Option<String> = None;
+        let reply_slot = &mut reply;
+        let result = async {
+            let text = rpc::post_within(
+                ctx,
+                &self.url,
+                &body,
+                &headers,
+                self.ch.title,
+                lim,
+                started_at,
+            )
+            .await?;
+            *reply_slot = Some(text.clone());
+            match jsonrpc::parse_text(&text, self.ch.title, Op::Send) {
+                Ok(raw) if self.endpoint_config.is_some() => {
+                    let hash: alloy_primitives::B256 = jsonrpc::decode(&raw, self.ch.title)?;
+                    if hash != alloy_primitives::keccak256(&txs[0]) {
+                        return Err(ctx.err(
+                            crate::gateway::errors::ErrorCode::BadResponse,
+                            "eth_sendRawTransaction вернул хеш другой транзакции",
+                        ));
+                    }
+                    Ok(())
+                }
+                Ok(_) => Ok(()),
+                Err(e) if e.message.to_ascii_lowercase().contains("already known") => Ok(()),
+                // spec-K К-7: тот же бандл уже в канале (48 Club, NodeReal: -38000 «bundle already exist») — принято.
+                Err(e) if e.message.to_ascii_lowercase().contains("bundle already exist") => Ok(()),
+                Err(e) if conditional => Err(sequencer_cond::explain(&text, e)),
+                Err(e) if sync => Err(seq_opts::explain_sync(&text, e)),
+                Err(e) => Err(e),
+            }
+        }
+        .await;
+        if !probe {
+            self.record(
+                ctx,
+                &body,
+                (txs, max_block),
+                (t0.elapsed().as_millis() as u64, reply.as_deref()),
+                &result,
+            );
+        }
+        // Аудит settle-node п. 12: сбой отправки подтверждение сети точки не снимает (только ответ другой сети,
+        // node/chain_seen.rs; «Проверить подключение» канала — invalidate в probe).
+        result
     }
 
     /// Тело запроса в формате канала (условие и eth_sendRawTransactionSync — только у Single::Sequencer).
@@ -238,5 +368,47 @@ impl Ready {
             ),
         };
         jsonrpc::request(1, method, &params)
+    }
+}
+
+impl Ready {
+    /// Что делает: spec-K К-10 (Р15.1–2) — ответ канала в сырую запись (storage/raw_log.rs, свой поток; raw.* не заданы —
+    /// не пишется) и короткая запись журнала send.channel_reply: канал, метод, принят/отказ, мс от старта, предел блока,
+    /// хеши транзакций, тело ответа (или текст ошибки). URL, заголовки и подписанные транзакции не пишутся (ключ может
+    /// быть в адресе; хеши публичны). Принимает: окружение, тело запроса, (транзакции, предел блока), (мс, ответ), итог.
+    /// Ошибок нет.
+    fn record(
+        &self,
+        ctx: &Ctx,
+        body: &Value,
+        (txs, max_block): (&[Bytes], u64),
+        (ms, reply): (u64, Option<&str>),
+        result: &GatewayResult<()>,
+    ) {
+        let hashes: Vec<String> = txs
+            .iter()
+            .map(|t| format!("{:#x}", alloy_primitives::keccak256(t)))
+            .collect();
+        let ok = result.is_ok();
+        let line = json!({
+            "channel": self.ch.id, "method": body.get("method"), "accepted": ok, "ms": ms, "max_block": max_block,
+            "hashes": hashes, "reply": reply, "error": result.as_ref().err().map(|e| e.message.clone()),
+        });
+        ctx.raw.write(
+            &ctx.venue().0,
+            &format!("send_{}", self.ch.id),
+            &line.to_string(),
+        );
+        let (c, id) = (ctx.clone(), self.ch.id);
+        let text = format!("{id}: {} за {ms} мс", if ok { "принят" } else { "отказ" });
+        tokio::spawn(async move {
+            c.log(
+                crate::storage::journal::Level::Info,
+                "send.channel_reply",
+                text,
+                None,
+            )
+            .await;
+        });
     }
 }

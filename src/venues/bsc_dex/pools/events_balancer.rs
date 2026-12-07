@@ -6,7 +6,8 @@
 //! ликвидности — PoolBalanceChanged хранилища).
 //! Решение 473: у ключа с dex.balancer_pool (вид запомнен при чтении пула — balancer_pool_type.rs seen) — ещё события
 //! своего вида (кеш курсов, поставщики, веса по времени, swapEnabled, комиссия по времени, пределы цены BPT, токены
-//! managed, цели linear — abi_balancer_more.rs topics) → перечитать пул. Ключ без вида (BSC) — прежние четыре.
+//! managed, цели linear — abi_balancer_more.rs topics) → перечитать пул. Ключ без вида (вид не запомнен; сеть не важна) —
+//! прежние четыре.
 //! Кто вызывает: pools/events.rs.
 //! От чего зависит: abi_balancer.rs (topic0 и ссылки на исходник), events.rs, registry.rs.
 //! Настройки: нет.
@@ -41,7 +42,7 @@ pub fn apply(e: &mut Entry, log: &Log) -> Applied {
     // Решение 473: managed добавил / убрал токен — неизменяемое пула (токены, decimals, BPT) сбросить до перечитывания.
     let tokens = super::abi_balancer_more::token_set_changed();
     if log.topic0().is_some_and(|t| tokens.contains(t)) {
-        super::load_balancer_fixed::forget(log.address());
+        super::load_balancer_fixed::forget(&e.pool.venue.0, log.address());
     }
     match log.topic0() {
         Some(t) if topics(e.family).contains(t) => Applied::Refresh(format!(

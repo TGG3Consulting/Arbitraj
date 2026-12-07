@@ -106,15 +106,22 @@ pub async fn try_sell_if(core: &Core, deal: Deal, why: &str, how: How) -> HereOk
         return HereOk::Gone;
     };
     // Решение 415: котировка и ордер — под одним ходом очереди продажи счёта.
-    let mut turn = Box::pin(super::sell_turn::take(&deal.at, &deal.direction.asset)).await;
-    match Box::pin(super::sell_turn_fresh::quote(core, &deal, &mut turn)).await {
+    let mut turn = Box::pin(super::sell_turn::take(&deal.at, deal.held_asset())).await;
+    match Box::pin(super::sell_turn_fresh::guarded(core, &deal, &mut turn)).await {
         Ok((v, q, b)) if how.cond.ok(&deal, v) => {
             Box::pin(notify(core, &deal, why, how.note)).await;
-            let f = super::remeasure::of(&deal, v, deal.qty * q.avg_price, how.guard);
+            let f = Box::pin(super::remeasure::of_at(
+                core,
+                &deal,
+                v,
+                deal.qty * q.avg_price,
+                how.guard,
+            ))
+            .await;
             Box::pin(super::sell::sell(
                 core,
                 deal,
-                (q, b, turn),
+                (q, b, turn, Some(v)),
                 why,
                 f,
                 how.rule,

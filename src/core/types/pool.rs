@@ -158,6 +158,285 @@ impl PoolRef {
     }
 }
 
+/// Две заявки одного владельца Carbon. Поля A и B хранятся в исходном сжатом формате.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CarbonOrder {
+    pub y: u128,
+    pub z: u128,
+    pub a: u64,
+    pub b: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CarbonStrategy {
+    pub id: U256,
+    pub orders: [CarbonOrder; 2],
+}
+
+/// Заявки приведены к порядку tokens. Нативный ETH и WETH имеют разные ID пар.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CarbonState {
+    pub controller: Address,
+    pub tokens: [Address; 2],
+    pub native_side: Option<usize>,
+    pub fee_ppm: u32,
+    pub strategies: Vec<CarbonStrategy>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AntfarmMarket {
+    #[serde(default)]
+    pub pool: Address,
+    pub tokens: [Address; 2],
+    pub atf: Address,
+    pub tier: u16,
+    pub reserves: [U256; 2],
+    /// Actual token0, token1 and ATF balances at the pair.
+    pub balances: [U256; 3],
+    pub dividends: U256,
+    pub lp_supply: U256,
+    /// Index of the asset priced in ATF and oracle rate in UQ112x112.
+    pub oracle: Option<(usize, U256)>,
+    #[serde(default)]
+    pub oracle_address: Option<Address>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AntfarmFunds {
+    Wallet { atf: U256 },
+    Vault { output_balance: U256, fee_per_1e18: U256 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AntfarmLimits {
+    pub payer: Address,
+    pub module: Address,
+    pub stock: Option<AntfarmFunds>,
+    pub loans: [Option<AntfarmFunds>;2],
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AntfarmBook {
+    pub market: AntfarmMarket,
+    /// ATF can be acquired with either token. A linked hourly oracle can reprice the primary fee in the same transaction.
+    pub funding: Vec<(AntfarmMarket, Option<U256>)>,
+    /// One candidate for one payer at one block. Shared market snapshots never persist a wallet's funding limit.
+    #[serde(skip)]
+    pub proceeds: Option<(u16, AntfarmFunds)>,
+    #[serde(skip)]
+    pub limits: Option<AntfarmLimits>,
+}
+
+/// DAGrow SSP. Резервы хранятся в 18-разрядных единицах контракта, балансы — в исходных ERC20.
+#[derive(Debug,Clone,PartialEq,Serialize,Deserialize)]
+pub struct DagrowState {
+    pub pool:Address,
+    pub stable:Address,
+    pub dagr:Address,
+    pub payer:Address,
+    pub reserves:[U256;2],
+    pub balances:[U256;2],
+    pub stable_scale:U256,
+    /// Bps по результату verifySwap указанного payer отдельно для покупки и продажи.
+    pub fees:[Option<u16>;2],
+}
+
+/// TempleStableAMMRouter. Порядок резервов — TEMPLE, зарегистрированный стейбл.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TempleState {
+    pub pair: Address,
+    pub router: Address,
+    pub temple: Address,
+    pub stable: Address,
+    pub defend: Address,
+    pub reserves: [U256; 2],
+    pub balances: [U256; 2],
+    pub ratio: Option<[U256; 2]>,
+    pub defense_balance: U256,
+    pub amm_authorized: bool,
+}
+
+/// Umbrae DAMM, снимок в порядке tokenX/tokenY самой пары.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UmbraeDammState {
+    pub tokens: [Address; 2],
+    pub reserves: [U256; 2],
+    /// Физические остатки до вычета накопленных комиссий.
+    pub balances: [U256; 2],
+    pub fee_side: usize,
+    pub base_fee: u16,
+    pub max_fee: u16,
+    pub protocol_share: u16,
+    pub volatility: u16,
+    pub last_price: U256,
+    pub protocol_fees: U256,
+    pub lp_fees: U256,
+    pub lp_supply: U256,
+    pub lp_index: U256,
+}
+
+/// Один ERC20 Mint Club V2 и его собственное обеспечение в общем контракте Bond.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MintClubState {
+    /// Канонически проверенный эмитент выпуска и погашения этого ERC20.
+    #[serde(default)]
+    pub bond: Address,
+    pub token: Address,
+    pub reserve: Address,
+    pub supply: U256,
+    pub steps: Vec<(u128, u128)>,
+    pub mint_bps: u16,
+    pub burn_bps: u16,
+    /// Бухгалтерский остаток этого рынка до выплаты royalty за burn.
+    pub bonded: U256,
+    /// Фактический баланс резервного ERC20 у Bond, общий для рынков.
+    pub available: U256,
+}
+
+/// Виртуальные запасы кривой запуска и реальные средства, которыми пара может рассчитаться.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VirtualsState {
+    pub agent: Address,
+    pub asset: Address,
+    pub reserves: [U256; 2],
+    pub backing: [U256; 2],
+    pub invariant: U256,
+    pub graduation: Option<U256>,
+    pub buy_tax: u8,
+    pub sell_tax: u8,
+    pub launch_tax: u8,
+    pub external_swap: bool,
+}
+
+/// Spot reserves, start-of-observation reference, uncovered borrows and actual ERC20 in each direction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AmmalgamState {
+    pub reserves: [U256; 2],
+    pub reference: [U256; 2],
+    pub missing: [U256; 2],
+    pub cash: [U256; 2],
+}
+
+/// Ethereum MotoSwap FeeRouter charges protocol and creator cuts separately on one side.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MotoswapState {
+    /// Per side: active creator and optional quote rank, read at the reserve block.
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub sides: Option<[(bool,Option<U256>);2]>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub path_module: Option<Address>,
+    pub fee_router_frozen: bool,
+    pub reserves: [U256; 2],
+    pub balances: [U256; 2],
+    pub lp_bps: u16,
+    pub protocol_bps: u16,
+    pub creator_bps: u16,
+    pub creators: u8,
+    pub fee_on_output: [bool; 2],
+}
+
+/// Физические и виртуальные остатки Mooniswap в порядке getTokens. Метка блока общая для состояния и тарифов.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MooniswapState {
+    pub physical: [Address;2],
+    pub tokens: [Address;2],
+    pub balances: [U256;2],
+    pub addition: [(U256,u64);2],
+    pub removal: [(U256,u64);2],
+    pub timestamp:u64,
+    pub decay:u64,
+    pub fee:U256,
+    pub slippage_fee:U256,
+    pub successor:bool,
+}
+
+/// Оба резерва и обе фиксированные платы EtherVista на одном состоянии сети.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EtherVistaState {
+    pub reserve0: U256,
+    pub reserve1: U256,
+    pub balance0: U256,
+    pub balance1: U256,
+    pub wrapped: Address,
+    pub buy_fee: U256,
+    pub sell_fee: U256,
+}
+
+/// Состояние пары Memebox. Резервы и доступный остаток исключают начисленные, но ещё не выведенные комиссии.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemeboxState {
+    pub reserves: [U256; 2],
+    pub available: [U256; 2],
+    pub physical: [U256; 2],
+    pub fee_bps: u16,
+    pub protocol_bps: u16,
+}
+
+/// Цена за одну неделимую акцию в атомах расчётного токена на каноническом блоке.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrokerbotState {
+    pub broker: Address,
+    pub cash: Address,
+    pub share: Address,
+    pub hub: Address,
+    pub registered: bool,
+    pub buying: bool,
+    pub selling: bool,
+    pub price: U256,
+    pub increment: U256,
+    pub cash_balance: U256,
+    pub share_balance: U256,
+    pub base_price: U256,
+    pub supply: U256,
+    pub average_first: bool,
+    pub license_bps: u16,
+    pub drift: bool,
+}
+
+/// Логические резервы EmpirePair включают долг одного токена. Балансы ERC20 — физическая выплата.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EmpireState {
+    pub reserves: [U256; 2],
+    pub balances: [U256; 2],
+    pub debt: [U256; 2],
+    /// Модуль учитывает возмещаемый долг. У стандартного шага V5 и Router02 FOT формула опирается на balanceOf.
+    pub debt_aware: bool,
+    #[serde(default)]
+    pub exact_tokens: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CandySwapState {
+    pub reserves: [U256; 2],
+    pub balances: [U256; 2],
+    pub payout_bps: u16,
+    pub receiver: Address,
+}
+
+/// ToonSwap transfers the floored referral and treasury portions independently before Sync.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToonState {
+    pub reserves: [U256; 2],
+    pub balances: [U256; 2],
+    pub rates: [U256; 2],
+    pub recipients: [Address; 2],
+    pub pool: Address,
+}
+
+/// Состояние DeltaSwapPair для ordinary caller. У gammaPool отдельная ставка.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeltaFee {
+    pub router: Address,
+    pub generation: u64,
+    pub block: u64,
+    pub liquidity: U256,
+    pub liquidity_block: u32,
+    pub traded: U256,
+    pub sum: U256,
+    pub trade_block: u32,
+    pub rate: u8,
+    pub threshold: u8,
+}
+
 /// Верхнее состояние пула: то, что меняется событиями и нужно, чтобы видеть цену и комиссию.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum PoolState {
@@ -292,6 +571,45 @@ pub enum PoolState {
     /// формула полезности, делитель комиссии вывода. Боксируется, как Pmm. Поля — в ProteusData
     /// (core/types/pool_proteus.rs).
     Proteus(Box<ProteusData>),
+    /// Резервы DeltaSwap и входы формулы комиссии протокола на одном блоке.
+    DeltaSwap {
+        reserve0: U256,
+        reserve1: U256,
+        fee: Box<DeltaFee>,
+    },
+    /// Резервы Oasis исключают кэш протокольных сборов. Доля задана в bps от комиссии.
+    Oasis { reserve0:U256,reserve1:U256,share:u32,repeatable:bool },
+    /// Резервы пары и плата в ETH, уплачиваемая для каждого отдельного обмена.
+    EtherVista(Box<EtherVistaState>),
+    Mooniswap(Box<MooniswapState>),
+    Motoswap(Box<MotoswapState>),
+    Ammalgam(Box<AmmalgamState>),
+    Virtuals(Box<VirtualsState>),
+    MintClub(Box<MintClubState>),
+    UmbraeDamm(Box<UmbraeDammState>),
+    Carbon(Box<CarbonState>),
+    Rubicon(Box<super::rubicon::Book>),
+    YieldBasisLev(Box<super::yield_basis::LevState>),
+    YieldBasisPool(Box<super::yield_basis::Preview>),
+    Llamma(Box<super::llamma::State>),
+    Ambient(Box<super::ambient::State>),
+    FluidDexLite(Box<super::fluid_dex_lite::State>),
+    BalancerV1(Box<super::balancer_v1::State>),
+    BancorLegacy(Box<super::bancor_legacy::BancorLegacyState>),
+    BancorV3(Box<super::bancor_v3::BancorState>),
+    UniswapV1(Box<super::uniswap_v1::UniswapV1State>),
+    Temple(Box<TempleState>),
+    DefiPlaza(Box<super::defiplaza::DefiPlazaState>),
+    Dagrow(Box<DagrowState>),
+    Surge(Box<super::surge::SurgeState>),
+    Antfarm(Box<AntfarmBook>),
+    Bundles(Box<super::bundles::Book>),
+    /// Сумма, списанная с CandySwap, включает независимое удержание из выплаты получателю.
+    CandySwap(Box<CandySwapState>),
+    ToonSwap(Box<ToonState>),
+    Memebox(Box<MemeboxState>),
+    Empire(Box<EmpireState>),
+    Brokerbot(Box<BrokerbotState>),
 }
 
 /// Состояние пары PMM от оракула (решение 122 F, 3) — боксируется в `PoolState::OraclePmm`. Только то, что читается
@@ -323,6 +641,9 @@ pub struct OraclePmmData {
     /// zeroForOne). None — у вида порядок не нужен (WooFi). `#[serde(default)]` — старые записи эпизодов.
     #[serde(default)]
     pub pool_token0: Option<Address>,
+    /// Счёт LP и кредитные хранилища, деньги которых доступны нескольким разным пулам.
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub shared_accounts: Vec<Address>,
 }
 
 /// Точка лесенки цен пула: точный вход и ответ квотера контракта (выход) на нём.

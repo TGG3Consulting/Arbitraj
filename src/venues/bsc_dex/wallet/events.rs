@@ -22,7 +22,6 @@ use alloy_primitives::Address;
 use serde_json::json;
 
 use crate::gateway::events::MarketEvent;
-use crate::settings::live::Watch as Changes;
 use crate::storage::journal::Level;
 
 use super::super::node::source::Link;
@@ -41,12 +40,12 @@ pub async fn run(p: Pools, inflows: Inflows) {
         "send.deposit_confirmations",
         "dex.native_",
     ];
-    let mut changes = Changes::new(
-        p.ctx.settings.subscribe(),
-        names.iter().map(|n| n.to_string()).collect(),
-    );
+    let mut changes = p.ctx.watch(names.iter().map(|n| n.to_string()).collect());
     let mut told = String::new();
     loop {
+        // Решение 449 (общее правило): номер изменения секретов до попытки — ключ кошелька закрыт, подписка заново сразу
+        // при разблокировке, а не после venue.ws_reconnect_pause_ms.
+        let mut secrets = super::super::secrets_wait::now();
         let why = match p.ctx.flag("venue.balance_events") {
             Ok(true) => match signer::address(&p.ctx) {
                 Ok(wallet) => {
@@ -82,6 +81,7 @@ pub async fn run(p: Pools, inflows: Inflows) {
         tokio::select! {
             _ = wait => {}
             c = changes.next_batch() => if c.is_none() { return },
+            _ = super::super::secrets_wait::next(&mut secrets) => {}
         }
     }
 }
@@ -137,9 +137,9 @@ async fn session(p: &Pools, inflows: &Inflows, wallet: Address) -> String {
                     tracing::debug!(token = %mv.token, skipped, "событие кошелька: токен не из справочника — пропущено");
                     continue;
                 }
-                // Своя ли транзакция — по отправителю (eth_getTransactionByHash.from). Не узнали — гадать нельзя:
+                // Своя ли транзакция — по отправителю (eth_getTransactionReceipt.from). Не узнали — гадать нельзя:
                 // ошибка в журнал, лог пропускается (решает опрос статуса).
-                match senders.own(&p.ctx, mv.tx, wallet).await {
+                match senders.own(&p.ctx, &mv, wallet).await {
                     Ok(own) => pending.push((mv, own)),
                     Err(e) => {
                         let msg = format!("Отправитель транзакции {} не прочитан: {} — событие пропущено, решает опрос", mv.tx, e.message);
@@ -159,7 +159,12 @@ async fn session(p: &Pools, inflows: &Inflows, wallet: Address) -> String {
                 pending = rest;
                 for (mv, own) in ready {
                     match super::events_tx::change(&p.ctx, &p.tokens, &mv, own).await {
-                        Ok(b) => { let _ = p.out.send(MarketEvent::Balance(b)).await; }
+                        Ok(b) => {
+                            if mv.inbound && !own && inflows.waiting(mv.token) && let (Some(chain), Some(receipt))=(p.ctx.chain_id(),senders.receipt(&mv,wallet)) {
+                                inflows.remember(mv.token,chain,wallet,mv.tx,receipt,head.number - mv.block);
+                            }
+                            let _ = p.out.send(MarketEvent::Balance(b)).await;
+                        }
                         Err(e) => {
                             // Один раз на токен за сессию: дальше его события пропускаются, decimals не запрашиваются.
                             if bad.insert(mv.token) {
@@ -174,7 +179,7 @@ async fn session(p: &Pools, inflows: &Inflows, wallet: Address) -> String {
                 match native.step(&p.ctx, inflows, wallet, done).await {
                     Ok(Some(b)) => { let _ = p.out.send(MarketEvent::Balance(b)).await; }
                     Ok(None) => {}
-                    Err(e) => p.ctx.log(Level::Warn, "dex.balance_event", format!("Баланс BNB: {}", e.message), None).await,
+                    Err(e) => p.ctx.log(Level::Warn, "dex.balance_event", format!("Баланс {}: {}", super::super::gas_ticker::label(&p.ctx), e.message), None).await,
                 }
             }
         }

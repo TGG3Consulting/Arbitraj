@@ -49,12 +49,14 @@ pub struct Notes {
 /// Площадка события (None — у события её нет). Ошибок нет.
 pub fn venue_of(ev: &MarketEvent) -> Option<&VenueId> {
     match ev {
-        MarketEvent::Notice { venue, .. }
+        MarketEvent::RfqMarkets { venue, .. }
+        | MarketEvent::Notice { venue, .. }
         | MarketEvent::Invalidated { venue, .. }
         | MarketEvent::SpotPairs { venue, .. }
         | MarketEvent::CheckPass { venue, .. }
         | MarketEvent::PoolsLoading { venue, .. } => Some(venue),
         MarketEvent::WalletQueue(w) => Some(&w.venue),
+        MarketEvent::WalletPersist(w) => Some(&w.venue),
         MarketEvent::ExitGap(g) => Some(&g.venue),
         MarketEvent::CoinCheck(c) => Some(&c.venue),
         MarketEvent::PoolCheck(c) => Some(&c.venue),
@@ -68,6 +70,7 @@ pub fn describe(ev: &MarketEvent) -> String {
     match ev {
         MarketEvent::Notice { code, .. } => format!("уведомление {code}"),
         MarketEvent::WalletQueue(w) => format!("очередь кошелька {}: {:?}", w.venue.0, w.state),
+        MarketEvent::WalletPersist(w) => format!("запись состояния кошелька {}: ok={}", w.key, w.ok),
         MarketEvent::ExitGap(g) => {
             format!("замер выхода {} (сделка {})", g.asset.ticker, g.deal_id)
         }

@@ -72,7 +72,7 @@ const READS: [&str; 31] = [
 ];
 
 /// (файл от корня, функция или «*» — весь файл, метка отправки; пусто — вся функция после отправки).
-const AFTER: [(&str, &str, &str); 39] = [
+const AFTER: [(&str, &str, &str); 42] = [
     ("src/venues/kyberswap/tx.rs", "send", "node::send_raw("),
     ("src/venues/kyberswap/tx.rs", "track", ""),
     (
@@ -85,8 +85,8 @@ const AFTER: [(&str, &str, &str); 39] = [
     ("src/venues/kyberswap/trade_fact.rs", "*", ""),
     (
         "src/venues/bsc_dex/exec/txs.rs",
-        // Решение 437 (3): тело отправки — send_tipped (send_capped зовёт её).
-        "send_tipped",
+        // Обычные отправки и измеренная Tokenlon проходят через одно тело перед dispatch.
+        "send_with_gas",
         "send::dispatch(",
     ),
     (
@@ -103,6 +103,10 @@ const AFTER: [(&str, &str, &str); 39] = [
     ("src/venues/bsc_dex/send/settle.rs", "*", ""),
     ("src/venues/bsc_dex/send/receipt.rs", "*", ""),
     ("src/venues/bsc_dex/send/cancel.rs", "send", ""),
+    // Решение 496: подпись и подача отмены раздельно, шаг «быстрой платной отмены» — всё после отправки исходной.
+    ("src/venues/bsc_dex/send/cancel.rs", "sign", ""),
+    ("src/venues/bsc_dex/send/cancel.rs", "post", ""),
+    ("src/venues/bsc_dex/send/track_step.rs", "*", ""),
     // Решение 435 (433-д): цена и подпись отмены по модели газа — без чтения настроек (всё из Watch).
     ("src/venues/bsc_dex/send/tx_price.rs", "*", ""),
     ("src/venues/bsc_dex/exec/chain_tx.rs", "*", ""),

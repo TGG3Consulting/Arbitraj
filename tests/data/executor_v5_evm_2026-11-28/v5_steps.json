@@ -1,0 +1,237 @@
+{
+  "aero_basic": {
+    "note": "EVM ethereumjs Cancun, contracts/out v5, официальный Aerodrome Basic (Dromos-Labs/metadex-public@79c8d5b6) — contracts/evmtest/aero_basic.mjs",
+    "cases": [
+      {
+        "kind": 26,
+        "pool_kind": "Volatile",
+        "pool": "0x22c867532D070c2fB03A337388E6Aee8847C4008",
+        "token_in": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "token_out": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "amount_in": "100000000000000000000",
+        "gas_price": "1000000000",
+        "base_fee": "1000000000",
+        "got": "98715803439706129885",
+        "gas": "134177"
+      },
+      {
+        "kind": 26,
+        "pool_kind": "Volatile",
+        "pool": "0x22c867532D070c2fB03A337388E6Aee8847C4008",
+        "token_in": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "token_out": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "amount_in": "100000000000000000000",
+        "gas_price": "1000000000",
+        "base_fee": "1000000000",
+        "got": "100684099705539352310",
+        "gas": "130250"
+      },
+      {
+        "kind": 26,
+        "pool_kind": "Stable",
+        "pool": "0xeC1d53d139313A6f2fD54Cdfbe65C69c9Ba76580",
+        "token_in": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "token_out": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "amount_in": "100000000000000000000",
+        "gas_price": "1000000000",
+        "base_fee": "1000000000",
+        "got": "99949950099975036941",
+        "gas": "151307"
+      },
+      {
+        "kind": 26,
+        "pool_kind": "Stable",
+        "pool": "0xeC1d53d139313A6f2fD54Cdfbe65C69c9Ba76580",
+        "token_in": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "token_out": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "amount_in": "100000000000000000000",
+        "gas_price": "1000000000",
+        "base_fee": "1000000000",
+        "got": "99950049900024963058",
+        "gas": "151401"
+      },
+      {
+        "kind": 26,
+        "pool_kind": "Volatile",
+        "pool": "0x22c867532D070c2fB03A337388E6Aee8847C4008",
+        "token_in": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "token_out": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "amount_in": "100000000000000000000",
+        "gas_price": "2000000000",
+        "base_fee": "1000000000",
+        "got": "98244842662737277375",
+        "gas": "95756"
+      },
+      {
+        "kind": 26,
+        "pool_kind": "Volatile",
+        "pool": "0x22c867532D070c2fB03A337388E6Aee8847C4008",
+        "token_in": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "token_out": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "amount_in": "100000000000000000000",
+        "gas_price": "2000000000",
+        "base_fee": "1000000000",
+        "got": "100154878155590014710",
+        "gas": "95829"
+      }
+    ]
+  },
+  "balancer_v3_buf": {
+    "note": "EVM ethereumjs Cancun, contracts/out v5, официальный Vault V3 (balancer-deployments@b55dc2b8) + ERC4626 OZ 5.0.2 — contracts/evmtest/balancerv3_buf.mjs",
+    "cases": [
+      {
+        "kind": 27,
+        "vault": "0xD6CB56601c8CE30d32a0C068E6D145aC056DAA98",
+        "pool": "0xF312Fa903e272DE87b58bAC3348ae7d1Dd0d32a8",
+        "token_in": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "token_out": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "data": "0x000000000000000000000000f312fa903e272de87b58bac3348ae7d1dd0d32a80000000000000000000000005724fd9e87599f8d0305488dd03a42a646172b6f0000000000000000000000000000000000000000000000000000000000000000",
+        "amount_in": "100000000000000000000",
+        "got": "89197224975222990000",
+        "gas": "139534"
+      },
+      {
+        "kind": 27,
+        "vault": "0xD6CB56601c8CE30d32a0C068E6D145aC056DAA98",
+        "pool": "0xF312Fa903e272DE87b58bAC3348ae7d1Dd0d32a8",
+        "token_in": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "token_out": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "data": "0x000000000000000000000000f312fa903e272de87b58bac3348ae7d1dd0d32a800000000000000000000000000000000000000000000000000000000000000000000000000000000000000005724fd9e87599f8d0305488dd03a42a646172b6f",
+        "amount_in": "100000000000000000000",
+        "got": "109782382799972785497",
+        "gas": "135542"
+      },
+      {
+        "kind": 27,
+        "vault": "0xD6CB56601c8CE30d32a0C068E6D145aC056DAA98",
+        "pool": "0x7bc3148efBd84E8D089a36eDfD112Be0186553e6",
+        "token_in": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "token_out": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "data": "0x0000000000000000000000007bc3148efbd84e8d089a36edfd112be0186553e60000000000000000000000005724fd9e87599f8d0305488dd03a42a646172b6f000000000000000000000000f69911942029156758f91ada759c51f88f85a91d",
+        "amount_in": "100000000000000000000",
+        "got": "93657086223984139497",
+        "gas": "150249"
+      }
+    ]
+  },
+  "curve_eth": {
+    "note": "EVM ethereumjs Cancun, contracts/out v5, официальный Curve Plain2ETH (curvefi/curve-factory@f389123, Vyper 0.2.15) — contracts/evmtest/curve_eth.mjs",
+    "cases": [
+      {
+        "kind": 28,
+        "pool": "0x50B8f4b5BcF3194BB32d350c198164fAd0FA818d",
+        "token_in": "0x0e44fe1cf5e0485d4f22f6c9bebad85b679af201",
+        "token_out": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "data": "0x000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000001",
+        "amount_in": "10000000000000000000",
+        "got": "9995502662072658771",
+        "gas": "145252"
+      },
+      {
+        "kind": 28,
+        "pool": "0x50B8f4b5BcF3194BB32d350c198164fAd0FA818d",
+        "token_in": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "token_out": "0x0e44fe1cf5e0485d4f22f6c9bebad85b679af201",
+        "data": "0x000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "amount_in": "10000000000000000000",
+        "got": "9996497237948869789",
+        "gas": "167148"
+      }
+    ]
+  },
+  "basin": {
+    "note": "EVM ethereumjs Cancun, contracts/out v5, официальный Basin Well (BeanstalkFarms/Basin@ecf69233) — contracts/evmtest/basin.mjs",
+    "cases": [
+      {
+        "kind": 29,
+        "well": "0x50B8f4b5BcF3194BB32d350c198164fAd0FA818d",
+        "token_in": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "token_out": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "amount_in": "100000000000000000000",
+        "got": "99009900990099009900",
+        "gas": "111849"
+      },
+      {
+        "kind": 29,
+        "well": "0x50B8f4b5BcF3194BB32d350c198164fAd0FA818d",
+        "token_in": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "token_out": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "amount_in": "100000000000000000000",
+        "got": "100990000990000990001",
+        "gas": "107849"
+      }
+    ]
+  },
+  "wombat": {
+    "note": "EVM ethereumjs Cancun, contracts/out v5, официальный Wombat PoolV2 (wombat-exchange/v1-core@2ac067b8) — contracts/evmtest/wombat.mjs",
+    "cases": [
+      {
+        "kind": 30,
+        "pool": "0x63bc8264b2b82feb24f8fc8bb74acd03ca5198a2",
+        "token_in": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "token_out": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "amount_in": "100000000000000000000",
+        "got": "99986008145806731861",
+        "gas": "152745"
+      },
+      {
+        "kind": 30,
+        "pool": "0x63bc8264b2b82feb24f8fc8bb74acd03ca5198a2",
+        "token_in": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "token_out": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "amount_in": "100000000000000000000",
+        "got": "99993991854186918774",
+        "gas": "148745"
+      }
+    ]
+  },
+  "shell": {
+    "note": "EVM ethereumjs Cancun, contracts/out v5, официальный Shell v2 Ocean + Proteus (Shell-Protocol/Shell-Protocol@bfbba01) — contracts/evmtest/shell.mjs",
+    "cases": [
+      {
+        "kind": 31,
+        "ocean": "0x63bc8264b2b82feb24f8fc8bb74acd03ca5198a2",
+        "primitive": "0x733d7d7628ed597c08b20910df08aa06438eb650",
+        "token_in": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "token_out": "0x3e86fd8ee1eb197b670ee19de39e224815c16abc",
+        "data": "0x000000000000000000000000733d7d7628ed597c08b20910df08aa06438eb65000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000012",
+        "amount_in": "100000000000000000000",
+        "got": "100015821",
+        "gas": "225602"
+      },
+      {
+        "kind": 31,
+        "ocean": "0x63bc8264b2b82feb24f8fc8bb74acd03ca5198a2",
+        "primitive": "0x733d7d7628ed597c08b20910df08aa06438eb650",
+        "token_in": "0x3e86fd8ee1eb197b670ee19de39e224815c16abc",
+        "token_out": "0x3806fc578c5452986a08380399e0004e236254eb",
+        "data": "0x000000000000000000000000733d7d7628ed597c08b20910df08aa06438eb65000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006",
+        "amount_in": "100000000",
+        "got": "99884235104140710892",
+        "gas": "200215"
+      },
+      {
+        "kind": 31,
+        "ocean": "0x63bc8264b2b82feb24f8fc8bb74acd03ca5198a2",
+        "primitive": "0x4e76d866abfbfa6e0053fe6ae3c86ff3d7f1762f",
+        "token_in": "0x0e44fe1cf5e0485d4f22f6c9bebad85b679af201",
+        "token_out": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "data": "0x0000000000000000000000004e76d866abfbfa6e0053fe6ae3c86ff3d7f1762f00000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000012",
+        "amount_in": "10000000000000000000",
+        "got": "10001644065429960588",
+        "gas": "172509"
+      },
+      {
+        "kind": 31,
+        "ocean": "0x63bc8264b2b82feb24f8fc8bb74acd03ca5198a2",
+        "primitive": "0x4e76d866abfbfa6e0053fe6ae3c86ff3d7f1762f",
+        "token_in": "0x9c1d531622dbe0cdc7cda6268fcd3bf43c1a0b7e",
+        "token_out": "0x0e44fe1cf5e0485d4f22f6c9bebad85b679af201",
+        "data": "0x0000000000000000000000004e76d866abfbfa6e0053fe6ae3c86ff3d7f1762f00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000012",
+        "amount_in": "10000000000000000000",
+        "got": "9988361597943227103",
+        "gas": "203369"
+      }
+    ]
+  }
+}

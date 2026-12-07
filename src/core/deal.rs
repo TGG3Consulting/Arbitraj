@@ -51,6 +51,10 @@ pub struct RangeMarks {
 pub struct Deal {
     pub id: String,
     pub direction: Direction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position_asset: Option<Box<crate::core::types::Asset>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_route: Option<Box<super::recovery_route::Route>>,
     /// План — расчёт кандидата (costs::Calc в JSON), как он был в момент решения.
     pub plan: Value,
     pub plan_profit_usd: Decimal,
@@ -60,10 +64,13 @@ pub struct Deal {
     pub qty: Decimal,
     /// Вложено USDT (покупка + затраты, уже оплаченные в USDT).
     pub invested: Decimal,
-    /// Получено USDT от продаж.
+    /// Получено USDT от продаж (в единице учёта; продажа в другой монете — по курсу конверсии, proceeds_ledger.rs).
     pub proceeds: Decimal,
     /// Затраты в USDT вне цены (комиссии продажи, газ, вывод) — по факту, сколько известно.
     pub spent: Decimal,
+    /// Confirmed costs recovered independently of the interrupted trade task; bound to the signed transaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_costs: Option<Box<super::channel_cost_recovery::Applied>>,
     pub buy: Option<TradeResult>,
     pub transfers: Vec<Transfer>,
     pub sells: Vec<TradeResult>,
@@ -86,6 +93,28 @@ pub struct Deal {
     /// stuck.relay_max_loss_pct (sell_unsent.rs → relay_here.rs), а не сразу к человеку.
     #[serde(default)]
     pub unsent_here: bool,
+    /// Решение 496: сколько раз продажа выхода этой сделки на площадке DEX не вошла в блок и была отменена
+    /// (подтверждённая отмена). Номер ступени цены газа повторной продажи (gateway/exit_scope.rs rung_scope). Растёт
+    /// только в sell.rs на исходе cancel_confirmed; обнуляется любой исполненной продажей (в том числе частичной) и
+    /// кнопками — там же, где unsent_retries. Старые записи без поля — 0; прежняя сборка поле не читает.
+    #[serde(default)]
+    pub exit_misses: u32,
+    /// Решение 496 (только память): начало цепочки ожидания остановленной очереди кошелька продажей (core/queue_wait.rs);
+    /// предел — send.queue_max_wait_s от первого отказа QueueHalted цепочки.
+    #[serde(skip)]
+    pub queue_wait_since: Option<std::time::Instant>,
+    /// Решение 497 Q4 (только память): худшая цена продажи, отказанной предпроверкой (QuoteMismatch, не отправлено);
+    /// повтор ждёт котировки с другой худшей ценой (sell_unsent.rs), счётчик повторов при ожидании не растёт.
+    #[serde(skip)]
+    pub refused_worst: Option<rust_decimal::Decimal>,
+    /// Решение 496 (только память): ожидание очереди кончилось без события «свободна» — идёт последняя попытка
+    /// продажи; ещё один отказ QueueHalted — алерт человеку.
+    #[serde(skip)]
+    pub queue_last_try: bool,
+    /// Решение 496 (только память): ожидание очереди один раз увидело её не остановленной (К6: ошибка QueueHalted
+    /// приходит раньше события очереди) — попытка без отметки queue_last_try уже сделана.
+    #[serde(skip)]
+    pub queue_not_halted: bool,
     /// Решение 268: отметки ветки «цена ордера вне диапазона биржи» по площадкам (RangeMarks). В коробке и None, пока
     /// отметок нет: сделка лежит по значению во всех задачах её пути — поле занимает один указатель (глубина стека).
     /// Читать и ставить — range_market / range_stuck / mark_range_* / clear_range.
@@ -106,6 +135,10 @@ pub struct Deal {
     /// None — не учитывался или уже заменён фактом.
     #[serde(default)]
     pub provisional_usd: Option<Decimal>,
+    /// Подтверждённый котировкой PnL при остановке. Повторная оценка дневного риска его не меняет.
+    /// None — исходная цена неизвестна или это запись до введения снимка.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duty_halted_pnl_usdt: Option<Decimal>,
     /// Решение 132: счёт (кошелёк) DEX сделки — по маппингу на момент открытия; все шаги сделки идут им, даже если
     /// маппинг потом поменяли. None — без DEX (биржа ↔ биржа) или сделка до решения 132 (тогда — кошелёк переноса).
     #[serde(default)]
@@ -132,6 +165,9 @@ pub struct Deal {
     /// WithdrawLocked, withdraw_refused.rs) — «Перегон» с них больше не выбирается. Пусто — отказов не было.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub withdraw_refused: Vec<VenueId>,
+    /// Спотовый и фондовый остатки актива до покупки, для сверки после временного отказа BingX.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) withdrawal_balance_before: Option<super::withdraw_recovery::Balances>,
     /// Решение 177: алерт, с которого человек запустил продажу («Продать сейчас», «Продать и перегнать»); тот же отказ —
     /// эта запись обновляется (core/manual_repeat.rs), а не ставится новая. None — продажа не с алерта.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -183,11 +219,33 @@ pub struct Deal {
     /// перезапуск).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sale_unsure: bool,
+    /// Решение арбитра 29.11.2026 (аудит USDT/USDC): выручка на площадках, чья котируемая монета не единица учёта
+    /// (base_dex — USDC), — сырые суммы по площадке; в proceeds — их USDT по курсу конверсии (proceeds_ledger.rs).
+    /// Пусто — все продажи в единице учёта (BSC), запись как раньше.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cash_parts: Vec<super::proceeds_ledger::CashPart>,
     pub started_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
 impl Deal {
+    /// For attribution at the destination, an in-flight transfer uses the selected network.
+    pub fn asset_at(&self, venue: &VenueId) -> &crate::core::types::Asset {
+        if let Some(route) = &self.relay_route
+            && &route.to == venue
+            && self.transit_to.as_ref() == Some(venue)
+        {
+            return &route.asset;
+        }
+        self.held_asset()
+    }
+
+    pub fn held_asset(&self) -> &crate::core::types::Asset {
+        self.position_asset
+            .as_deref()
+            .unwrap_or(&self.direction.asset)
+    }
+
     /// Новая сделка по плану. Принимает: id, направление, план, плановую прибыль. Ошибок нет.
     pub fn new(id: String, direction: Direction, plan: Value, plan_profit_usd: Decimal) -> Self {
         let now = Utc::now();
@@ -195,6 +253,8 @@ impl Deal {
             id,
             at: direction.buy_on.clone(),
             direction,
+            position_asset: None,
+            relay_route: None,
             plan,
             plan_profit_usd,
             step: Step::Buying,
@@ -203,6 +263,7 @@ impl Deal {
             proceeds: Decimal::ZERO,
             spent: Decimal::ZERO,
             buy: None,
+            channel_costs: None,
             transfers: vec![],
             sells: vec![],
             dust: Decimal::ZERO,
@@ -210,17 +271,24 @@ impl Deal {
             return_usdt: false,
             unsent_retries: 0,
             unsent_here: false,
+            exit_misses: 0,
+            queue_wait_since: None,
+            refused_worst: None,
+            queue_last_try: false,
+            queue_not_halted: false,
             range: None,
             result_usd: None,
             return_cost_usd: None,
             closed_notice: None,
             provisional_usd: None,
+            duty_halted_pnl_usdt: None,
             dex_account: None,
             usdt_return: None,
             usdt_return_parts: vec![],
             usdt_accepted: vec![],
             usdt_return_skip: None,
             withdraw_refused: vec![],
+            withdrawal_balance_before: None,
             alert_was: None,
             cost_items: vec![],
             day_book: vec![],
@@ -233,6 +301,7 @@ impl Deal {
             fact_fresh: None,
             step_timing: false,
             sale_unsure: false,
+            cash_parts: vec![],
             started_at: now,
             updated_at: now,
         }

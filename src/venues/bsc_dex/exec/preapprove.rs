@@ -63,7 +63,7 @@ pub async fn run(
     let approvals = match &ready.built {
         Built::One(p) => p.approvals.clone(),
         // Режим AsTrade — развёрнутый исполнитель (подмены кода нет).
-        Built::Exec(x) if x.over.is_none() => x.approvals.clone(),
+        Built::Exec(x) if x.over.is_empty() => x.approvals.clone(),
         Built::Exec(_) | Built::Many(_) => return Ok(None),
     };
     if approvals.is_empty() {
@@ -85,6 +85,6 @@ pub async fn run(
             ));
         }
     }
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "approve заранее", &req.deal_id).await?;
     super::swap_send::send_approvals(env, &slot, &approvals).await
 }

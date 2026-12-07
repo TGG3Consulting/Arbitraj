@@ -44,11 +44,13 @@ fn alert() -> StuckAlert {
         asset: cake().asset,
         qty: Decimal::new(1234, 2),
         loss_pct: Some(Decimal::new(-35, 1)),
+        loss_usdt: None,
         reason: Some("убыток 3.5% выше порога 2%".into()),
         at: Utc::now(),
         error: None,
         attempts: 1,
         holders: Vec::new(),
+        balance_recovery: None,
     }
 }
 
@@ -98,7 +100,28 @@ fn kb_buttons(kb: &Option<Value>) -> Vec<(String, String)> {
 /// Кнопки Telegram = доступные кнопки записи экрана (надписи и коды), недоступные — в тексте с причиной.
 fn same_as_screen(r: &ManualRecord) {
     let (text, kb) = record_message(r);
-    let tg: BTreeSet<(String, String)> = kb_buttons(&kb).into_iter().collect();
+    let buttons = kb_buttons(&kb);
+    let quotes: Vec<_> = buttons
+        .iter()
+        .filter(|(_, data)| data.starts_with("pq:"))
+        .collect();
+    let can_quote = r.button("sell_ret").is_some_and(|b| b.disabled.is_none());
+    assert_eq!(quotes.len(), usize::from(can_quote));
+    if can_quote {
+        assert_eq!(quotes[0].0, "Запрос цены");
+        assert!(quotes[0].1.len() <= 64);
+        let red = kb.as_ref().unwrap()["inline_keyboard"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|row| row.as_array().unwrap())
+            .any(|b| b["text"] == "Запрос цены" && b["style"] == "danger");
+        assert!(red);
+    }
+    let tg: BTreeSet<(String, String)> = buttons
+        .into_iter()
+        .filter(|(_, data)| !data.starts_with("pq:"))
+        .collect();
     let screen: BTreeSet<(String, String)> = r
         .buttons
         .iter()
@@ -116,7 +139,7 @@ fn same_as_screen(r: &ManualRecord) {
 
 #[test]
 fn alert_buttons_match_screen() {
-    let r = alert_record(&alert(), Decimal::ZERO);
+    let r = alert_record(&alert(), Decimal::ZERO, "USDT");
     let titles: Vec<&str> = r.buttons.iter().map(|b| b.title.as_str()).collect();
     assert_eq!(
         titles,
@@ -162,7 +185,7 @@ fn alert_buttons_match_screen() {
 
 #[test]
 fn holding_buttons_match_screen() {
-    let r = holding_record(&holding(), Decimal::ZERO);
+    let r = holding_record(&holding(), Decimal::ZERO, "USDT");
     let titles: Vec<&str> = r.buttons.iter().map(|b| b.title.as_str()).collect();
     assert_eq!(titles, ["Вернуть боту", "Продано вручную"]);
     assert_eq!(
@@ -176,7 +199,7 @@ fn holding_buttons_match_screen() {
 
 #[test]
 fn halted_buttons_match_screen_and_disabled() {
-    let r = halted_record(&halted("bsc_dex", Decimal::TEN));
+    let r = halted_record(&halted("bsc_dex", Decimal::TEN), "USDT");
     let titles: Vec<&str> = r.buttons.iter().map(|b| b.title.as_str()).collect();
     assert_eq!(
         titles,
@@ -185,12 +208,12 @@ fn halted_buttons_match_screen_and_disabled() {
     assert!(r.buttons.iter().all(|b| b.disabled.is_none()));
     same_as_screen(&r);
     // Решение 235: монеты на площадке покупки — «Продать и перегнать» доступна (лучшая площадка может быть другой).
-    let r = halted_record(&halted("bingx", Decimal::TEN));
+    let r = halted_record(&halted("bingx", Decimal::TEN), "USDT");
     assert!(r.button("sell_ret").unwrap().disabled.is_none());
     assert!(r.button("sell_now").unwrap().disabled.is_none());
     same_as_screen(&r);
     // Монет нет — обе продажи недоступны, остаётся «Продано вручную».
-    let r = halted_record(&halted("bsc_dex", Decimal::ZERO));
+    let r = halted_record(&halted("bsc_dex", Decimal::ZERO), "USDT");
     let (_, kb) = record_message(&r);
     assert_eq!(kb_buttons(&kb).len(), 1);
     same_as_screen(&r);
@@ -199,23 +222,46 @@ fn halted_buttons_match_screen_and_disabled() {
 #[test]
 fn batch_has_buttons_of_every_record() {
     let recs = [
-        alert_record(&alert(), Decimal::ZERO),
-        holding_record(&holding(), Decimal::ZERO),
+        alert_record(&alert(), Decimal::ZERO, "USDT"),
+        holding_record(&holding(), Decimal::ZERO, "USDT"),
     ];
     let refs: Vec<&ManualRecord> = recs.iter().collect();
     let (text, kb) = batch_message(&refs, "Напоминание");
     let b = kb_buttons(&kb);
-    assert_eq!(b.len(), 6);
+    assert_eq!(b.len(), 7);
     assert!(b[0].0.starts_with("1 · ") && b[5].0.starts_with("2 · "));
     assert!(text.contains("1. ") && text.contains("2. "));
+}
+
+#[test]
+fn restored_card_gains_price_button_once() {
+    let r = alert_record(&alert(), Decimal::ZERO, "USDT");
+    let now = Instant::now();
+    let legacy = json!({ "chat": "-123", "rec": &r, "text": &r.text, "msgs": [42] });
+    let mut state = MirrorState::default();
+    let rows = vec![(r.key.clone(), legacy.to_string())];
+    assert!(state.restore(rows, "-123", now).is_empty());
+    assert_eq!(
+        state.apply(std::slice::from_ref(&r)).changed,
+        vec![r.clone()]
+    );
+    state.set_text(&r.key, r.text.clone());
+    assert!(state.apply(std::slice::from_ref(&r)).changed.is_empty());
+    let mut again = MirrorState::default();
+    assert!(
+        again
+            .restore(state.rows().into_iter().collect(), "-123", now)
+            .is_empty()
+    );
+    assert!(again.apply(&[r]).changed.is_empty());
 }
 
 #[test]
 fn repeat_every_n_and_stop_after_action() {
     let every = Some(Duration::from_secs(10));
     let recs = vec![
-        alert_record(&alert(), Decimal::ZERO),
-        halted_record(&halted("bsc_dex", Decimal::TEN)),
+        alert_record(&alert(), Decimal::ZERO, "USDT"),
+        halted_record(&halted("bsc_dex", Decimal::TEN), "USDT"),
     ];
     let mut st = MirrorState::default();
     assert!(st.apply(&recs).gone.is_empty());
@@ -252,7 +298,7 @@ fn repeat_every_n_and_stop_after_action() {
 
 #[test]
 fn second_confirm_does_not_repeat() {
-    let recs = vec![alert_record(&alert(), Decimal::ZERO)];
+    let recs = vec![alert_record(&alert(), Decimal::ZERO, "USDT")];
     let mut st = MirrorState::default();
     st.apply(&recs);
     let b = recs[0].button("sell_now").unwrap();
@@ -275,4 +321,44 @@ fn second_confirm_does_not_repeat() {
     st.apply(&[]);
     st.apply(&recs);
     assert_eq!(st.waiting(&recs).len(), 1);
+}
+
+/// Реальный broadcast с маленьким буфером: пока Telegram отправляет карточку, рыночные
+/// события будят одну сверку, а два разных итога остаются в порядке отправки ядра.
+#[tokio::test]
+async fn market_burst_preserves_command_outcomes() {
+    use arb::core::view::{CoreEvent, Live};
+    use futures_util::FutureExt;
+    let live = Live::new(2);
+    let (mut commands, dirty) = live.subscribe_mirror();
+    for n in 0..16 {
+        if n == 2 || n == 6 {
+            live.send(CoreEvent::Command(json!({"text": n})));
+        }
+        live.send(CoreEvent::Candidate(json!({"sequence": n})));
+    }
+    assert_eq!(commands.try_recv().unwrap()["text"], 2);
+    assert_eq!(commands.try_recv().unwrap()["text"], 6);
+    assert!(commands.try_recv().is_err());
+    assert!(dirty.notified().now_or_never().is_some());
+    assert!(dirty.notified().now_or_never().is_none());
+    live.send(CoreEvent::Deal(json!({})));
+    assert!(dirty.notified().now_or_never().is_some());
+}
+
+/// Переполнение самого кольца результатов сообщает точное число вытесненных итогов;
+/// новые итоги всё ещё доступны по порядку.
+#[test]
+fn mirror_reports_only_evicted_commands() {
+    use arb::core::view::{CoreEvent, Live};
+    use tokio::sync::broadcast::error::TryRecvError;
+    let live = Live::new(2);
+    let (mut commands, _) = live.subscribe_mirror();
+    for n in 0..5 {
+        live.send(CoreEvent::Command(json!({"text": n})));
+        live.send(CoreEvent::Balances(json!({})));
+    }
+    assert_eq!(commands.try_recv(), Err(TryRecvError::Lagged(3)));
+    assert_eq!(commands.try_recv().unwrap()["text"], 3);
+    assert_eq!(commands.try_recv().unwrap()["text"], 4);
 }

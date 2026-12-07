@@ -241,7 +241,7 @@ async fn same_refusal_updates_one_record_without_new_alert() {
     assert_eq!(second[0].id, first[0].id);
     assert_eq!(second[0].attempts, 2);
     assert_eq!(second[0].at, first[0].at);
-    let rec = alert_record(&second[0], Decimal::ZERO);
+    let rec = alert_record(&second[0], Decimal::ZERO, "USDT");
     assert!(rec.text.contains("Попыток с этим отказом: 2"));
     // Событие алерта (всплывающее «новый алерт») — только у первого.
     let mut fresh = 0;
@@ -272,13 +272,15 @@ fn telegram_edits_returned_record_and_final_outcome() {
         },
         qty: Decimal::from_str("2434.66").unwrap(),
         loss_pct: None,
+        loss_usdt: None,
         reason: Some(format!("продажа не прошла: {MISMATCH_1}")),
         at: chrono::Utc::now(),
         error: Some(MISMATCH_1.into()),
         attempts: 1,
         holders: Vec::new(),
+        balance_recovery: None,
     };
-    let rec = alert_record(&a, Decimal::ZERO);
+    let rec = alert_record(&a, Decimal::ZERO, "USDT");
     let mut st = MirrorState::default();
     st.apply(std::slice::from_ref(&rec));
     st.mark_sent(&rec.key, rec.text.clone(), 501, Instant::now());
@@ -295,7 +297,7 @@ fn telegram_edits_returned_record_and_final_outcome() {
     let mut again = a.clone();
     again.attempts = 2;
     again.reason = Some(format!("продажа не прошла: {MISMATCH_2}"));
-    let rec2 = alert_record(&again, Decimal::ZERO);
+    let rec2 = alert_record(&again, Decimal::ZERO, "USDT");
     let diff = st.apply(std::slice::from_ref(&rec2));
     assert_eq!(diff.changed.len(), 1);
     assert_eq!(st.sent[&rec2.key].msgs, vec![501]);

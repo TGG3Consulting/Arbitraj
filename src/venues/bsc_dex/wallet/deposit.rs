@@ -22,9 +22,39 @@ use super::{signer, transfer_status};
 /// Статус зачисления по хешу; завершение снимает ожидание поступления (один раз на хеш).
 /// Ошибки: узел, NotConfigured, BadResponse.
 pub async fn status(p: &Parts, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer> {
+    status_for(p, asset, tx_hash, None, None).await
+}
+
+pub(in crate::venues::bsc_dex) async fn status_for(
+    p: &Parts,
+    asset: &Asset,
+    tx_hash: &str,
+    claim: Option<&crate::gateway::contract::DepositClaim>,
+    event_amount: Option<rust_decimal::Decimal>,
+) -> GatewayResult<Transfer> {
     let ctx = &p.ctx;
     let w = signer::address(ctx)?;
-    let res = transfer_status::deposit_status(ctx, &p.tokens, asset, tx_hash, w).await;
+    // Только событие, прошедшее confirmations в events.rs. Чистый опрос читает актуальный RPC.
+    let confirmed = event_amount
+        .filter(|_| !crate::gateway::settlement_proofs::active())
+        .and_then(|_| {
+            p.inflows.confirmed(
+                asset.contract?,
+                ctx.chain_id()?,
+                w,
+                tx_hash.parse().ok()?,
+                (
+                    ctx.int("send.deposit_confirmations").ok()?,
+                    std::time::Duration::from_secs(ctx.int("transfer.max_time_s").ok()?),
+                ),
+            )
+        });
+    let proof = transfer_status::Proof {
+        claim,
+        event_amount,
+        confirmed: confirmed.as_deref(),
+    };
+    let res = transfer_status::deposit_for(ctx, &p.tokens, asset, tx_hash, w, proof).await;
     let finished = match &res {
         Ok(t) => matches!(
             t.status,
@@ -33,7 +63,12 @@ pub async fn status(p: &Parts, asset: &Asset, tx_hash: &str) -> GatewayResult<Tr
         Err(e) => e.code == ErrorCode::BadResponse,
     };
     if finished && let Some(token) = asset.contract {
-        p.inflows.done(token, tx_hash);
+        let key = res
+            .as_ref()
+            .ok()
+            .filter(|t| t.status == TransferStatus::Credited)
+            .map_or(tx_hash, |t| t.venue_ref.as_str());
+        p.inflows.done(token, key);
     }
     res
 }
@@ -61,6 +96,9 @@ pub async fn queue(p: &Parts) -> WalletQueue {
         state,
         nonce_taken,
         note: None,
+        overdue: false,
+        stall: None,
+        resolved: None,
     }
 }
 
@@ -91,7 +129,11 @@ pub async fn release(p: &Parts, by: &str, pending_ok: bool) -> GatewayResult<Wal
         };
         return Err(ctx.err(
             ErrorCode::NonceConflict,
-            format!("nonce {n} ещё не занят — висящая транзакция может пройти позже; снимать только с подтверждением"),
+            format!(
+                "nonce {n} ещё не занят — висящая транзакция может пройти позже; если бот подаёт её отмену, очередь \
+                 снимется сама по квитанции, а первая транзакция после ручного снятия может быть вытеснена отменой; \
+                 снимать только с подтверждением"
+            ),
         ));
     }
     let state = p
@@ -112,6 +154,14 @@ pub async fn release(p: &Parts, by: &str, pending_ok: bool) -> GatewayResult<Wal
         state,
         nonce_taken: None,
         note: None,
+        overdue: false,
+        stall: None,
+        // Решение 497 (E1): снятие вручную закрывает застревание (если было) — «вручную (кто)».
+        resolved: super::queue_stall::resolve(
+            p.nonces.queue_ref().stall(),
+            super::queue_stall::End::Manual(by.to_string()),
+        )
+        .map(Box::new),
     };
     p.stats.emit(MarketEvent::WalletQueue(q.clone()));
     Ok(q)

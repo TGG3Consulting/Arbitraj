@@ -28,7 +28,35 @@ use super::engine::{Core, lk, rd, wr};
 use super::market_state::Touched;
 use super::view::CoreEvent;
 
-pub(super) use super::tick_sched::{schedule, schedule_set};
+pub(super) use super::tick_sched::schedule_set;
+
+/// Один общий стакан биржи обновляет каждую его сеть. Берём получателей одним чтением
+/// индекса и отпускаем его до отправки тиков и планирования пересчётов.
+pub(super) fn schedule_book(
+    core: &Core,
+    venue: &VenueId,
+    ticker: &str,
+    received_at: chrono::DateTime<chrono::Utc>,
+    exchange_time: Option<chrono::DateTime<chrono::Utc>>,
+) {
+    let (assets, settlement) = {
+        let idx = rd(&core.inner.tickers);
+        (
+            idx.book_assets(venue, ticker),
+            idx.settlement_books
+                .get(&(venue.clone(), ticker.to_owned()))
+                .cloned()
+                .unwrap_or_default(),
+        )
+    };
+    for asset in settlement {
+        super::tick_sched::schedule(core, asset, venue.clone());
+    }
+    for asset in assets {
+        super::window_queue_trace::book(core, &asset, venue, received_at, exchange_time);
+        super::tick_sched::schedule(core, asset, venue.clone());
+    }
+}
 
 /// Задача приёма событий адаптеров. Работает, пока жив канал.
 pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
@@ -48,13 +76,34 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
                 venue,
                 ticker,
                 first,
+                received_at,
+                exchange_time,
             } => {
                 core.inner.feed_seen.mark(&venue);
                 if first {
                     core.request_rebuild();
                 }
-                if let Some(a) = asset_by_ticker(&core, &venue, &ticker) {
-                    schedule(&core, a, venue);
+                schedule_book(&core, &venue, &ticker, received_at, exchange_time);
+            }
+            Touched::RfqMarkets {
+                source,
+                venue,
+                tokens,
+                changed,
+                expires_ms,
+            } => {
+                if let Some(expiry) = expires_ms {
+                    tokio::spawn(expire_rfq(core.clone(), venue.clone(), source, expiry));
+                }
+                core.inner.feed_seen.mark(&venue);
+                if changed {
+                    core.request_rebuild();
+                }
+                for token in tokens {
+                    lk(&core.inner.quote_cache).bump(&venue, token);
+                    for asset in assets_by_tokens(&core, &venue, (token, token)) {
+                        super::tick_sched::schedule(&core, asset, venue.clone());
+                    }
                 }
             }
             Touched::Pool {
@@ -88,8 +137,9 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
                     core.request_rebuild();
                 }
                 // Решение 124: новые состояния пулов — толчок поиска циклов DEX ↔ DEX для исполнения (cycle_watch.rs).
-                core.inner.cycles.kick.notify_one();
+                core.inner.cycles.changed(&venue);
                 for a in assets_by_tokens(&core, &venue, tokens) {
+                    super::window_queue_trace::pool(&core, &a, &venue, (mark.at, mark.block));
                     super::tick_sched::schedule_pool(&core, a, venue.clone(), mark);
                 }
                 // Решение 349: соседи токенов (первый пул пары) и отметка пары — O(1); рассылка — задача mid_wake.rs.
@@ -116,6 +166,7 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
                 core.request_rebuild();
             }
             // Решение 277: проверка USDT — только для налога перевода (уже в market_state); экрану и пересборке не нужна.
+            // Решение 495: служебная монета, которая есть в справочнике монет (USDC Base), — как любая монета (ниже).
             Touched::CoinCheck(c) if super::transfer_tax::is_quote(&core, &c) => {}
             Touched::CoinCheck(c) => {
                 // Решение 248: свежие налоги — сверка с замером продажи (снятие авто-закрытия, core/exit_gap.rs).
@@ -132,7 +183,12 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
             | Touched::CheckPass { .. }
             | Touched::Balance(_)
             | Touched::Notice { .. }
-            | Touched::ExitGap(_)) => {
+            | Touched::ExitGap(_)
+            | Touched::WalletPersist(_)) => {
+                // Решение 496: карта очередей уже обновлена — будим ждущих остановленную очередь (queue_wait.rs).
+                if matches!(slow, Touched::WalletQueue { .. }) {
+                    core.inner.queue_wake.notify_waiters();
+                }
                 let _ = slow_tx.send(slow);
             }
             Touched::SpotPairs => core.request_rebuild(),
@@ -167,6 +223,69 @@ fn assets_by_tokens(
     }
     match super::chain::tag_of_dex(core, venue) {
         Ok(tag) => all.into_iter().filter(|a| a.chain == tag).collect(),
-        Err(_) => all,
+        // Аудит Base/Ethereum: сеть площадки события не прочитать — монеты не будятся (не все сети подряд: адрес в
+        // другой сети — другая монета); причина — в журнал, один раз на площадку и текст причины.
+        Err(why) => {
+            unknown_chain(core, venue, why);
+            vec![]
+        }
     }
+}
+
+/// Причины «сеть площадки DEX события не прочитана», уже записанные в журнал (площадка, текст) — без повтора на каждое
+/// событие пула.
+static TOLD: std::sync::Mutex<Option<std::collections::HashSet<(String, String)>>> =
+    std::sync::Mutex::new(None);
+
+/// Что делает: запись core.tick в журнал (Warn) о событии пула без сети площадки — один раз на (площадку, причину).
+/// Принимает: ядро, площадку, причину. Ошибок нет.
+fn unknown_chain(core: &Core, venue: &VenueId, why: String) {
+    let fresh = TOLD
+        .lock()
+        .map(|mut g| {
+            g.get_or_insert_with(Default::default)
+                .insert((venue.0.clone(), why.clone()))
+        })
+        .unwrap_or(false);
+    if !fresh {
+        return;
+    }
+    let core = core.clone();
+    let venue = venue.clone();
+    tokio::spawn(async move {
+        let t = format!(
+            "событие пула {}: сеть площадки не прочитана ({why}) — монеты по событию не пересчитываются",
+            venue.0
+        );
+        core.inner
+            .deps
+            .log(
+                crate::storage::journal::Level::Warn,
+                "core.tick",
+                Some(&venue.0),
+                &t,
+                None,
+            )
+            .await;
+    });
+}
+
+/// Снимает устаревшую индикацию и запрашивает пересборку даже при остановке адаптера. Последующий снимок заменяет его таймер по expires_ms.
+async fn expire_rfq(
+    core: Core,
+    venue: VenueId,
+    source: crate::gateway::events::SourceId,
+    expiry: i64,
+) {
+    let ms = expiry
+        .saturating_sub(chrono::Utc::now().timestamp_millis())
+        .max(0) as u64;
+    tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+    let Some(tokens) = wr(&core.inner.market).expire_source(&venue, source, expiry) else {
+        return;
+    };
+    for token in tokens.keys() {
+        lk(&core.inner.quote_cache).bump(&venue, *token);
+    }
+    core.request_rebuild();
 }

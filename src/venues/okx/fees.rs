@@ -83,6 +83,9 @@ impl Fees {
             };
             let rate = rate.clamp(1, MAX_REQUESTS_PER_SEC);
             let gap = Duration::from_secs_f64(1.0 / rate as f64);
+            // Решения 149, 449 (общее правило): номер изменения секретов на начало круга — круг со сбоями
+            // повторяется сразу после разблокировки / смены секретов, а не через venue.fee_retry_s.
+            let secrets_gen = crate::secrets::vault::generation();
             let mut failed = false;
             for sym in &list {
                 match fetch(&ctx, sym).await {
@@ -99,7 +102,11 @@ impl Fees {
                 tokio::time::sleep(gap).await;
             }
             let retry = failed.then(|| ctx.int("venue.fee_retry_s").ok()).flatten();
-            tokio::time::sleep(Duration::from_secs(retry.unwrap_or(period))).await;
+            crate::secrets::wait::sleep_or_change(
+                Duration::from_secs(retry.unwrap_or(period)),
+                failed.then_some(secrets_gen),
+            )
+            .await;
         }
     }
 }

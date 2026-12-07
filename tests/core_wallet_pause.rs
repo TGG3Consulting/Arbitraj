@@ -25,7 +25,9 @@ use arb::core::deps::Deps;
 use arb::core::reconcile::Found;
 use arb::core::reconcile_confirm::UNAVAILABLE;
 use arb::core::reconcile_pause::{self, Lift};
-use arb::core::reconcile_wallet::{is_clean, maybe_lift, mismatch_by_wallet, pause, paused_text};
+use arb::core::reconcile_wallet::{
+    CheckedWallets, is_clean, maybe_lift, mismatch_by_wallet, pause, paused_text,
+};
 use arb::core::risk::{Mode, can_open};
 use arb::core::types::{Asset, DexAccountId, Direction, VenueId};
 use arb::gateway::contract::VenueKind;
@@ -186,6 +188,10 @@ fn set(xs: &[&str]) -> HashSet<String> {
     xs.iter().map(|x| x.to_string()).collect()
 }
 
+fn checked_at(venue: &str, wallets: &[&str]) -> CheckedWallets {
+    CheckedWallets::from([(venue.to_owned(), set(wallets))])
+}
+
 #[tokio::test]
 async fn wallet_mismatch_pauses_only_this_wallet() {
     let core = start("only").await;
@@ -241,7 +247,7 @@ async fn wallet_pause_lifts_by_own_rounds() {
     let core = start("lift").await;
     pause(&core, &[wallet_coin("w1", "Основной")]).await;
     let mut lift = Lift::default();
-    let checked = set(&["w1", "w2"]);
+    let checked = checked_at("bsc_dex", &["w1", "w2"]);
     // Круг 1: w1 чистый, у w2 проблема — чужая проблема не мешает.
     maybe_lift(&core, &mut lift, &checked, &[wallet_coin("w2", "Второй")]).await;
     assert_eq!(lift.clean("w1"), 1);
@@ -255,7 +261,7 @@ async fn wallet_pause_lifts_by_own_rounds() {
     .await;
     assert_eq!(lift.clean("w1"), 0);
     // Кошелёк не сверялся (удалён из списка) — не чистый.
-    maybe_lift(&core, &mut lift, &set(&["w2"]), &[]).await;
+    maybe_lift(&core, &mut lift, &checked_at("bsc_dex", &["w2"]), &[]).await;
     assert_eq!(lift.clean("w1"), 0);
     // Проблема биржи — не проблема кошелька.
     maybe_lift(&core, &mut lift, &checked, &[venue_coin("mexc")]).await;
@@ -269,6 +275,26 @@ async fn wallet_pause_lifts_by_own_rounds() {
 }
 
 #[tokio::test]
+async fn other_network_rounds_cannot_lift_wallet_pause() {
+    let core = start("network_lift").await;
+    pause(&core, &[wallet_unavailable("w1", "Основной")]).await;
+    let mut lift = Lift::default();
+    let bsc = checked_at("bsc_dex", &["w1"]);
+    let base = checked_at("base_dex", &["w1"]);
+    maybe_lift(&core, &mut lift, &bsc, &[]).await;
+    assert_eq!(lift.clean("w1"), 1);
+    for _ in 0..2 {
+        maybe_lift(&core, &mut lift, &base, &[]).await;
+        assert!(core.control().wallet_paused.contains_key("w1"));
+        assert_eq!(lift.clean("w1"), 0);
+    }
+    maybe_lift(&core, &mut lift, &bsc, &[]).await;
+    assert!(core.control().wallet_paused.contains_key("w1"));
+    maybe_lift(&core, &mut lift, &bsc, &[]).await;
+    assert!(!core.control().wallet_paused.contains_key("w1"));
+}
+
+#[tokio::test]
 async fn manual_resume_wallet() {
     let core = start("manual").await;
     pause(&core, &[wallet_coin("w2", "Второй")]).await;
@@ -278,7 +304,7 @@ async fn manual_resume_wallet() {
     assert_eq!(can_open(&core, &dir_of("mexc", "bsc_dex")), Ok(()));
     // Счётчик кругов снятого вручную кошелька забывается.
     let mut lift = Lift::default();
-    maybe_lift(&core, &mut lift, &set(&["w2"]), &[]).await;
+    maybe_lift(&core, &mut lift, &checked_at("bsc_dex", &["w2"]), &[]).await;
     assert_eq!(lift.clean("w2"), 0);
 }
 
@@ -367,8 +393,7 @@ fn pure_wallet_logic() {
     ];
     let m = mismatch_by_wallet(&found);
     assert_eq!(m.len(), 1);
-    assert_eq!(m["w1"].0, "bsc_dex");
-    assert_eq!(m["w1"].1.len(), 2);
+    assert_eq!(m[&("bsc_dex".to_string(), "w1".to_string())].len(), 2);
     // Проблемы кошельков — не проблемы площадки DEX (её пауза и её чистый круг).
     let by_venue = reconcile_pause::mismatch_by_venue(&found);
     assert_eq!(by_venue.keys().collect::<Vec<_>>(), vec!["mexc"]);
@@ -377,10 +402,17 @@ fn pure_wallet_logic() {
         &set(&["bsc_dex"]),
         &found
     ));
-    let checked = set(&["w1", "w2"]);
-    assert!(!is_clean("w1", &checked, &found));
-    assert!(is_clean("w2", &checked, &found));
-    assert!(!is_clean("w3", &checked, &[]), "не сверялся — не чистый");
+    let mut checked = checked_at("bsc_dex", &["w1", "w2"]);
+    assert!(!is_clean("w1", "bsc_dex", &checked, &found));
+    assert!(!is_clean("w1", "base_dex", &checked, &found));
+    checked.insert("base_dex".into(), set(&["w1"]));
+    // Аудит Base/Ethereum: расхождение кошелька на bsc_dex не делает грязным его круг на base_dex.
+    assert!(is_clean("w1", "base_dex", &checked, &found));
+    assert!(is_clean("w2", "bsc_dex", &checked, &found));
+    assert!(
+        !is_clean("w3", "bsc_dex", &checked, &[]),
+        "не сверялся — не чистый"
+    );
     let bnb: Found = (
         "risk.low_bnb",
         Some("bsc_dex".into()),
@@ -389,7 +421,7 @@ fn pure_wallet_logic() {
         Some("w2".into()),
     );
     assert!(
-        is_clean("w2", &checked, &[bnb]),
+        is_clean("w2", "bsc_dex", &checked, &[bnb]),
         "мало BNB — не расхождение"
     );
 }
@@ -436,7 +468,7 @@ fn paused_event_in_catalog_and_routed_to_failures() {
 /// Решение 231 (дополнение, п. 4; Тигран 08.11): очередь транзакций кошелька остановлена — сделка «биржа → DEX» этим
 /// кошельком не начинается; «DEX → биржа», другие кошельки и снятая очередь — как обычно.
 #[tokio::test]
-async fn halted_wallet_queue_blocks_cex_to_dex_only() {
+async fn halted_or_overdue_wallet_queue_blocks_new_entries() {
     use arb::core::types::{WalletQueue, WalletQueueState};
     use arb::gateway::events::MarketEvent;
     let core = start("queue").await;
@@ -447,6 +479,9 @@ async fn halted_wallet_queue_blocks_cex_to_dex_only() {
             state,
             nonce_taken: None,
             note: None,
+            overdue: false,
+            stall: None,
+            resolved: None,
         })
     };
     let halted = WalletQueueState::Halted {
@@ -459,8 +494,8 @@ async fn halted_wallet_queue_blocks_cex_to_dex_only() {
     let why = can_open(&core, &dir_of("bingx", "bsc_dex")).unwrap_err();
     assert!(why.contains("очередь транзакций кошелька w1"), "{why}");
     assert!(why.contains("исход транзакции 0x1 неизвестен"), "{why}");
-    // «DEX → биржа» тем же кошельком — не трогаем (упрётся в очередь на первом шаге, ничего не потратив).
-    assert_eq!(can_open(&core, &dir_of("bsc_dex", "bingx")), Ok(()));
+    // Решение 496: «DEX → биржа» тем же кошельком тоже не начинается (раньше — только биржа → DEX).
+    assert!(can_open(&core, &dir_of("bsc_dex", "bingx")).is_err());
     // Другой кошелёк (w2, строка mexc) — торгует.
     assert_eq!(can_open(&core, &dir_of("mexc", "bsc_dex")), Ok(()));
     // Очередь снята — снова можно.
@@ -470,4 +505,280 @@ async fn halted_wallet_queue_blocks_cex_to_dex_only() {
         .unwrap()
         .apply(q(WalletQueueState::Free));
     assert_eq!(can_open(&core, &dir_of("bingx", "bsc_dex")), Ok(()));
+    // Решение 496: очередь занята сверх срока первой отмены (флаг overdue; nonce 5497 и хеш продажи 0x92de6d92… —
+    // из журнала инцидента 04.12.2026: первая отмена 22:48:05.8) — новые входы этим кошельком закрыты.
+    let busy = WalletQueueState::Busy {
+        nonce: 5497,
+        hash: "0x92de6d92692a500d0da35566d5edfb5786ff311b9063f35042565cc0156e45be"
+            .parse()
+            .unwrap(),
+        since: chrono::Utc::now(),
+    };
+    let over = MarketEvent::WalletQueue(WalletQueue {
+        venue: v("bsc_dex"),
+        account: Some(DexAccountId("w1".into())),
+        state: busy.clone(),
+        nonce_taken: None,
+        note: None,
+        overdue: true,
+        stall: None,
+        resolved: None,
+    });
+    core.inner.market.write().unwrap().apply(over);
+    let why = can_open(&core, &dir_of("bingx", "bsc_dex")).unwrap_err();
+    assert!(why.contains("идёт отмена"), "{why}");
+    assert!(why.contains("Основной"), "{why}");
+    assert!(can_open(&core, &dir_of("bsc_dex", "bingx")).is_err());
+    assert_eq!(can_open(&core, &dir_of("mexc", "bsc_dex")), Ok(()));
+    // Любое следующее событие очереди без флага его снимает: занята новой транзакцией — входы открыты.
+    core.inner.market.write().unwrap().apply(q(busy));
+    assert_eq!(can_open(&core, &dir_of("bingx", "bsc_dex")), Ok(()));
+    // Событие без поля overdue (прежний адаптер) читается как «нет».
+    let old: WalletQueue =
+        serde_json::from_value(json!({ "venue": "bsc_dex", "state": "Free" })).unwrap();
+    assert!(!old.overdue);
+}
+
+/// Запись core.op_error журнала инцидента 04.12.2026 по id: (сделка, ошибка шлюза как её записал бот).
+fn recorded_error(id: u64) -> (String, arb::gateway::errors::GatewayError) {
+    let text = include_str!("data/bsc_queue_incident_2026-12-04/core_op_errors.jsonl");
+    let row = text
+        .lines()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+        .find(|r| r["id"] == id)
+        .unwrap();
+    let data: serde_json::Value = serde_json::from_str(row["data"].as_str().unwrap()).unwrap();
+    let err = serde_json::from_value(data["error"].clone()).unwrap();
+    (data["deal"].as_str().unwrap().to_string(), err)
+}
+
+/// Решение 496 (меняет 64 и 231): неясный исход продажи кошельком w1 (запись id 26406173: EDEN, OutcomeUnknown, nonce
+/// 5473) ставит на паузу только кошелёк w1 — площадка bsc_dex торгует остальными кошельками; пауза сверки того же
+/// кошелька хранится отдельно; «Снять паузу» снимает показанный (старший) вид, сверка остаётся.
+#[tokio::test]
+async fn unknown_outcome_pauses_wallet_not_venue() {
+    use arb::core::rules_apply::{Next, Who, on_error_as};
+    use arb::core::wallet_pause::WalletPause;
+    let core = start("outcome-wallet").await;
+    let (deal, err) = recorded_error(26406173);
+    let w1 = DexAccountId("w1".into());
+    let who = Who {
+        acc: Some(&w1),
+        exit: true,
+        polled: true,
+    };
+    let next = on_error_as(&core, "Продажа", &v("bsc_dex"), who, Some(&deal), &err, 1).await;
+    assert_eq!(next, Next::Stop);
+    let r = core.control();
+    assert!(
+        !r.venue_paused.contains_key(&v("bsc_dex")),
+        "площадка не на паузе"
+    );
+    let shown = r.wallet_paused.get("w1").expect("пауза кошелька в снимке");
+    assert!(
+        shown.why.contains("исход транзакции неизвестен"),
+        "{}",
+        shown.why
+    );
+    let why = can_open(&core, &dir_of("bingx", "bsc_dex")).unwrap_err();
+    assert!(why.contains("исход транзакции неизвестен"), "{why}");
+    assert!(
+        can_open(&core, &dir_of("bsc_dex", "bingx")).is_err(),
+        "DEX → биржа тем же кошельком"
+    );
+    assert_eq!(
+        can_open(&core, &dir_of("mexc", "bsc_dex")),
+        Ok(()),
+        "другой кошелёк торгует"
+    );
+    // Пауза сверки того же кошелька — отдельная запись.
+    core.inner.risk.lock().unwrap().wallet_paused.insert(
+        "w1".into(),
+        WalletPause {
+            name: "Основной".into(),
+            venue: "bsc_dex".into(),
+            why: "сверка".into(),
+            wallet: "w1".into(),
+        },
+    );
+    assert!(core.resume_wallet("w1").await);
+    {
+        let r = core.inner.risk.lock().unwrap();
+        assert!(r.wallet_outcome.is_empty(), "«исход неизвестен» снят");
+        assert!(r.wallet_paused.contains_key("w1"), "сверка осталась");
+    }
+    assert!(
+        can_open(&core, &dir_of("bingx", "bsc_dex"))
+            .unwrap_err()
+            .contains("сверка")
+    );
+    assert!(core.resume_wallet("w1").await);
+    assert_eq!(can_open(&core, &dir_of("bingx", "bsc_dex")), Ok(()));
+}
+
+/// Решение 496: операция без опроса исхода (разрешение заранее) ставит паузу кошелька «ждём очередь» — её снимает
+/// событие очереди «свободна». Ошибки разрешения заранее в записях инцидента нет (ядро её тогда не получало) —
+/// берётся записанная ошибка того же вида (id 26406173). Очередь уже свободна к приходу ошибки — пауза не ставится.
+#[tokio::test]
+async fn unpolled_unknown_outcome_waits_for_queue_free() {
+    use arb::core::rules_apply::{Who, on_error_as};
+    use arb::core::types::{WalletQueue, WalletQueueState};
+    use arb::gateway::events::MarketEvent;
+    let core = start("outcome-await").await;
+    let (deal, err) = recorded_error(26406173);
+    let w1 = DexAccountId("w1".into());
+    let who = Who {
+        acc: Some(&w1),
+        exit: false,
+        polled: false,
+    };
+    let queue = |state| WalletQueue {
+        venue: v("bsc_dex"),
+        account: Some(w1.clone()),
+        state,
+        nonce_taken: None,
+        note: None,
+        overdue: false,
+        stall: None,
+        resolved: None,
+    };
+    let halted = WalletQueueState::Halted {
+        reason: "исход транзакции неизвестен".into(),
+        nonce: Some(7851),
+        hash: None,
+        since: chrono::Utc::now(),
+    };
+    core.inner
+        .market
+        .write()
+        .unwrap()
+        .apply(MarketEvent::WalletQueue(queue(halted.clone())));
+    on_error_as(
+        &core,
+        "Разрешение заранее",
+        &v("bsc_dex"),
+        who,
+        Some(&deal),
+        &err,
+        1,
+    )
+    .await;
+    assert!(core.inner.risk.lock().unwrap().wallet_outcome["w1"].await_queue);
+    assert!(
+        can_open(&core, &dir_of("mexc", "bsc_dex")).is_ok(),
+        "другой кошелёк торгует"
+    );
+    // Очередь освободилась (адаптер установил судьбу nonce или человек снял очередь) — пауза снята.
+    core.inner
+        .market
+        .write()
+        .unwrap()
+        .apply(MarketEvent::WalletQueue(queue(WalletQueueState::Free)));
+    arb::core::queue_notify::wallet_queue(&core, queue(WalletQueueState::Free), Some(halted)).await;
+    assert!(core.inner.risk.lock().unwrap().wallet_outcome.is_empty());
+    // Событие «свободна» прошло раньше ошибки: пауза «ждём очередь» не ставится.
+    on_error_as(
+        &core,
+        "Разрешение заранее",
+        &v("bsc_dex"),
+        who,
+        Some(&deal),
+        &err,
+        1,
+    )
+    .await;
+    assert!(core.inner.risk.lock().unwrap().wallet_outcome.is_empty());
+}
+
+/// Решение 497 (Q6, меняет решение 177; прежде — дополнение 496): счёт «ошибок подряд» на трёх записях инцидента —
+/// вывод с отменой (id 26453770), продажа выхода с подтверждённой отменой (id 26463282) и истёкший пакет продажи (id
+/// 26465278) — все TxNotIncluded, ни одна не считается: счёта нет, паузы площадки нет (в инциденте счёт дошёл до 3 —
+/// пауза всей площадки).
+#[tokio::test]
+async fn confirmed_cancel_of_exit_sale_is_not_an_error_in_row() {
+    use arb::core::rules_apply::{Who, on_error_as};
+    let core = start("errors-row").await;
+    let w1 = DexAccountId("w1".into());
+    for (id, op, exit) in [
+        (26453770, "Вывод", false),
+        (26463282, "Продажа", true),
+        (26465278, "Продажа", true),
+    ] {
+        let (deal, err) = recorded_error(id);
+        let who = Who {
+            acc: Some(&w1),
+            exit,
+            polled: true,
+        };
+        on_error_as(&core, op, &v("bsc_dex"), who, Some(&deal), &err, 1).await;
+    }
+    let r = core.inner.risk.lock().unwrap();
+    assert_eq!(r.errors_in_row.get(&v("bsc_dex")).copied().unwrap_or(0), 0);
+    assert!(!r.venue_paused.contains_key(&v("bsc_dex")));
+}
+
+/// Решение 496: ожидание остановленной очереди кошелька (core/queue_wait.rs) на состояниях инцидента 04.12.2026 —
+/// очередь w1 остановлена в 22:40:52.120 (причина — из записи журнала send.queue_halted, nonce 5473) и снята в
+/// 22:41:22.181: ждавшая продажа получает Free по событию, а не тратит повторы. Сами события очереди в выгрузке не
+/// записаны — состояния собраны из полей записей журнала. Очередь не остановлена при первом чтении — NotHalted;
+/// send.queue_max_wait_s не задана — NotSet.
+#[tokio::test]
+async fn sale_waits_for_halted_queue_by_event() {
+    use arb::core::queue_wait::{Waited, wait_free};
+    use arb::core::types::{WalletQueue, WalletQueueState};
+    use arb::gateway::events::MarketEvent;
+    let core = start("queue-wait").await;
+    let w1 = DexAccountId("w1".into());
+    let dex = v("bsc_dex");
+    let ev = |state| {
+        MarketEvent::WalletQueue(WalletQueue {
+            venue: v("bsc_dex"),
+            account: Some(DexAccountId("w1".into())),
+            state,
+            nonce_taken: None,
+            note: None,
+            overdue: false,
+            stall: None,
+            resolved: None,
+        })
+    };
+    let since = std::time::Instant::now();
+    assert_eq!(
+        wait_free(&core, &dex, Some(&w1), since).await,
+        Waited::NotSet
+    );
+    let scope = Scope::Venue("bsc_dex".into());
+    core.inner
+        .deps
+        .settings
+        .set("send.queue_max_wait_s", scope, Some(json!(120)), "тест")
+        .await
+        .unwrap();
+    assert_eq!(
+        wait_free(&core, &dex, Some(&w1), since).await,
+        Waited::NotHalted
+    );
+    let halted = WalletQueueState::Halted {
+        reason: "исход транзакции 0xa103fc1ffdf2738599c551e99c027a0037b39955e87800803cb494e5042cfe6f неизвестен: \
+                 отмен уже 3 (send.cancel_max_attempts), nonce 5473 не занят"
+            .into(),
+        nonce: Some(5473),
+        hash: None,
+        since: chrono::Utc::now(),
+    };
+    core.inner.market.write().unwrap().apply(ev(halted));
+    let waiter = {
+        let (core, dex, w1) = (core.clone(), dex.clone(), w1.clone());
+        tokio::spawn(async move { wait_free(&core, &dex, Some(&w1), since).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(!waiter.is_finished(), "очередь стоит — продажа ждёт");
+    // Событие «свободна»: карта обновлена, ожидающие разбужены (как core/tick.rs).
+    core.inner
+        .market
+        .write()
+        .unwrap()
+        .apply(ev(WalletQueueState::Free));
+    core.inner.queue_wake.notify_waiters();
+    assert_eq!(waiter.await.unwrap(), Waited::Free);
 }

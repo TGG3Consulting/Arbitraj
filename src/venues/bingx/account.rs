@@ -19,7 +19,7 @@ use crate::gateway::errors::GatewayResult;
 
 use super::ctx::Ctx;
 use super::errors::Op;
-use super::{num, rest};
+use super::rest;
 
 /// Права, без которых бот не работает: спот-торговля, чтение, вывод (коды из документации).
 const REQUIRED: [(i64, &str); 3] = [(1, "спот-торговля"), (2, "чтение"), (5, "вывод")];
@@ -34,17 +34,7 @@ pub async fn balances(ctx: &Ctx) -> GatewayResult<Vec<Balance>> {
         Op::Other,
     )
     .await?;
-    num::arr(&data, "balances")?
-        .iter()
-        .map(|b| {
-            Ok(Balance {
-                venue: ctx.venue(),
-                asset: num::text(b, "asset")?,
-                free: num::dec(b, "free")?,
-                locked: num::dec(b, "locked")?,
-            })
-        })
-        .collect()
+    super::all_balances_parse::spot_balances(&ctx.venue(), &data)
 }
 
 /// Проверка подключения. Не падает: любая проблема — в details с ok=false.

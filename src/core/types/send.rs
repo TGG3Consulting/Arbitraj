@@ -83,12 +83,26 @@ pub struct SendChannelStats {
     pub sent: u64,
     /// Сколько канал отклонил (ответ-ошибка).
     pub rejected: u64,
-    /// Сколько из отправленных попало в блок (по своему узлу).
+    /// Сколько из отправленных попало в блок (по своему узлу), когда транзакцию принял только этот канал.
     pub included: u64,
+    /// spec-K К-2: состояние чаевых канала словами («платит», «выкл», «заблокировано: причина»); None — не считалось.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip_state: Option<String>,
+    /// spec-K К-6: попало в блок, а принимали несколько каналов — засчитывается каждому принявшему (какой билдер
+    /// собрал блок, по документации не определить).
+    #[serde(default)]
+    pub included_shared: u64,
     /// Сколько попало в блок с откатом.
     pub reverted: u64,
-    /// Газ, сгоревший на откатах, в BNB.
+    /// Газ, сгоревший на откатах, в нативной монете сети (dex.gas_ticker; BNB на BSC).
     pub gas_wasted_bnb: Decimal,
+    /// Отказов по правилам канала подряд (spec-K К-5: nonce, предел блока, прибыль бандла, откат симуляции, размер,
+    /// мемпул); обнуляется любым «принят». Канал при этом не Failing.
+    #[serde(default)]
+    pub rule_rejects_row: u64,
+    /// Текст последнего отказа по правилам канала.
+    #[serde(default)]
+    pub last_rule_reject: Option<String>,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -121,18 +135,18 @@ pub struct ChainTx {
     pub block: Option<u64>,
     /// `gasUsed` из квитанции.
     pub gas_used: Option<u64>,
-    /// `gasUsed × effectiveGasPrice` в BNB; None — квитанции нет.
+    /// `gasUsed × effectiveGasPrice` в нативной монете сети (dex.gas_ticker; BNB на BSC); None — квитанции нет.
     pub gas_bnb: Option<Decimal>,
-    /// Чаевые билдеру в BNB (если были).
+    /// Чаевые билдеру в нативной монете сети (dex.gas_ticker; BNB на BSC) (если были).
     pub tip_bnb: Option<Decimal>,
     /// Отмена (0 BNB себе с тем же nonce), занявшая nonce вместо этой транзакции; None — отмены не было.
     #[serde(default)]
     pub cancel_hash: Option<B256>,
-    /// Газ отмены в BNB — потрачен; отдельно от газа самой транзакции (gas_bnb). None — отмены не было.
+    /// Газ отмены в нативной монете сети (dex.gas_ticker; BNB на BSC) — потрачен; отдельно от газа самой транзакции (gas_bnb). None — отмены не было.
     #[serde(default)]
     pub cancel_gas_bnb: Option<Decimal>,
     /// Решение 236, дополнение (техлид 09.11): газ разрешений (approve), отправленных в блок перед этой транзакцией
-    /// обмена, BNB (сумма их квитанций). Ставит адаптер DEX у успешного обмена (у ошибки — GatewayError::approve_gas_bnb);
+    /// обмена, нативная монета сети (BNB на BSC) (сумма их квитанций). Ставит адаптер DEX у успешного обмена (у ошибки — GatewayError::approve_gas_bnb);
     /// ядро берёт его в затраты сделки (core/deal_gas.rs). None — разрешений не было. Старые записи — None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approve_gas_bnb: Option<Decimal>,
@@ -141,7 +155,7 @@ pub struct ChainTx {
     /// квитанцию. None — чаевых не было. Старые записи — None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tip_hash: Option<B256>,
-    /// Газ транзакции перевода чаевых, BNB (`gasUsed × effectiveGasPrice` её квитанции) — ставит адаптер DEX, когда
+    /// Газ транзакции перевода чаевых, нативная монета сети (BNB на BSC) (`gasUsed × effectiveGasPrice` её квитанции) — ставит адаптер DEX, когда
     /// чаевые в блоке (tip_bnb есть); ядро берёт его в затраты сделки (core/deal_gas.rs). None — чаевых не было или
     /// квитанция не прочитана (журнал адаптера). Старые записи — None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,6 +183,27 @@ pub enum WalletQueueState {
     },
 }
 
+/// Решение 497 (W1, Р16.3): итог асинхронной записи состояния кошелька DEX (venues/bsc_dex/wallet/persist.rs) —
+/// ядру для тревоги и ворот новых входов (wallet.persist_errors_max). Шлётся на каждой ошибке записи и на первой удаче
+/// после серии ошибок. В SQLite не пишется.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WalletPersist {
+    pub venue: super::market::VenueId,
+    /// Кошелёк (счёт DEX); None — без счёта.
+    pub account: Option<super::account::DexAccountId>,
+    /// Ключ очереди кошелька (строка wallet_queue).
+    pub key: String,
+    /// true — запись снова удалась (серия кончилась).
+    pub ok: bool,
+    /// Причина по коду SQLite: «нет места на диске», «база занята», «нет прав на файл», «диск или файл повреждён»,
+    /// «другое»; None — при ok.
+    pub reason: Option<String>,
+    /// Текст ошибки SQLite (при ok — пусто).
+    pub text: String,
+    /// Ошибок подряд: при ошибке — номер в серии; при ok — длина закончившейся серии.
+    pub streak: u64,
+}
+
 /// Очередь кошелька площадки DEX — для экрана и уведомлений.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WalletQueue {
@@ -186,4 +221,17 @@ pub struct WalletQueue {
     /// вошла в блок N» (venues/bsc_dex/wallet/auto_release.rs). None — без пометки (ручное снятие, обычные события).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Решение 496: очередь занята (Busy), срок первой отмены вышел, а nonce ещё не занят — идёт платная отмена.
+    /// Ставит трекер адаптера (venues/bsc_dex/send/track.rs, только модель газа legacy без окна «выброшена» — BSC);
+    /// любое следующее событие очереди (свободна, остановлена, новая транзакция) идёт без флага. Читают только ворота
+    /// новых входов ядра (core/wallet_queue_gate.rs). В SQLite не пишется; старые события без поля — false.
+    #[serde(default)]
+    pub overdue: bool,
+    /// Решение 497 (E1): транзакция nonce не входит — данные алерта застревания (core/types/send_stall.rs). Шлётся при
+    /// первой платной попытке, каждой новой подписанной, Halted с этой причиной. None — не застревание.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stall: Option<Box<super::send_stall::Stall>>,
+    /// Решение 497 (E1): событие Free после события со stall — чем разрешилось. None — иначе.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved: Option<Box<super::send_stall::Resolved>>,
 }

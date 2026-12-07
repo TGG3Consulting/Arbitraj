@@ -134,7 +134,60 @@ async fn pct_band_narrower_than_grid() {
     assert!(new.choice.evals <= p.max_evals);
 }
 
-/// Кривая записей с процентом прибыли от вложенного (DEX → биржа: база — USDT покупки в пуле = выручка − прибыль).
+/// На двух соседних объёмах меняется маршрут покупки и база расчёта процента.
+struct RouteSwitch;
+
+#[async_trait]
+impl Curve for RouteSwitch {
+    type Data = (Decimal, Decimal);
+
+    async fn at(&mut self, qty: Decimal) -> Result<Point<Self::Data>, Fail> {
+        let (invested, profit) = if qty < d("10") {
+            return Err(Fail::TooSmall("минимум 10".into()));
+        } else if qty == d("10") {
+            (d("100"), d("10"))
+        } else if qty == d("11") {
+            (d("75"), d("9"))
+        } else {
+            return Err(Fail::TooLarge("глубина 11".into()));
+        };
+        Ok(Point {
+            qty,
+            invested,
+            arrive: qty,
+            profit,
+            data: (profit / invested * Decimal::ONE_HUNDRED, invested),
+        })
+    }
+
+    fn pct(data: &Self::Data) -> Option<Decimal> {
+        Some(data.0)
+    }
+
+    fn pct_base(data: &Self::Data) -> Option<Decimal> {
+        Some(data.1)
+    }
+}
+
+#[tokio::test]
+async fn pct_keeps_cached_passing_size_above_profit_peak() {
+    let mut p = quad_params();
+    p.guess = d("11");
+    p.budget = d("100");
+    p.ext.min_usd = Some(d("5"));
+    let peak = search(&mut RouteSwitch, &p).await.unwrap();
+    assert_eq!(peak.best.qty, d("10"));
+
+    p.ext.min_pct = Some(d("11"));
+    let passing = search(&mut RouteSwitch, &p).await.unwrap();
+    assert!(passing.pct_moved);
+    assert_eq!(passing.best.qty, d("11"));
+    assert_eq!(passing.best.profit, d("9"));
+    assert!(passing.fallback.is_none());
+    assert_eq!(passing.choice.evals, peak.choice.evals);
+}
+
+/// Процент от стоимости покупки: сумма по asks биржи или USDT в пуле (выручка − прибыль).
 struct Pct<'a> {
     inner: RecCurve<'a>,
 }
@@ -146,8 +199,13 @@ impl Curve for Pct<'_> {
     async fn at(&mut self, q: Decimal) -> Result<Point<(Decimal, Decimal)>, Fail> {
         let p = self.inner.at(q).await?;
         let rec = self.inner.rec;
-        let (_, proceeds) = walk(&rec.bids, floor_step(q, Some(&rec.pair)));
-        let base = proceeds - p.profit;
+        let base = match self.inner.dir {
+            Dir::DexToBingx => {
+                let (_, proceeds) = walk(&rec.bids, floor_step(q, Some(&rec.pair)));
+                proceeds - p.profit
+            }
+            Dir::BingxToDex => walk(&rec.asks, q).1,
+        };
         Ok(Point {
             qty: p.qty,
             invested: p.invested,
@@ -174,6 +232,16 @@ fn pct_curve(rec: &Rec) -> Pct<'_> {
             slip: Decimal::ONE,
         },
     }
+}
+
+#[path = "size_common/replay.rs"]
+mod replay;
+
+/// Сравнение на одном фиксированном рынке; строки SIZE_REPLAY сохраняет CI.
+#[tokio::test]
+#[ignore = "полный перебор запускает workflow Recorded size replay"]
+async fn recorded_size_replay() {
+    replay::measure().await;
 }
 
 /// 342 на записанных данных: итог у границы «% ≥ порога» со стороны оптимума по USDT.
@@ -307,6 +375,13 @@ async fn regions_find_volume_above_bisection() {
         old.best.profit
     );
     assert!(new.best.qty * rec.bids[5].price <= max_n);
+    let why = arb::core::profit::why(&new.choice, "CAKE");
+    assert!(why.contains(&format!("подбор выбрал {} CAKE", new.best.qty.normalize())));
+    assert!(why.contains(&format!(
+        "границе участка поиска {} CAKE",
+        new.choice.max_qty.normalize()
+    )));
+    assert!(why.contains("Общий максимум объёма не установлен"));
 }
 
 /// Кривая записей, которая сама отдаёт изломы стороны B (накопленные уровни записанных bids) — как DEX отдаёт изломы
@@ -391,6 +466,8 @@ async fn soft_deadline_keeps_bounds_and_passing() {
     let late = search(&mut c, &p2).await.expect("срок не обрывает границы");
     assert!(late.late && late.best.profit >= low.profit);
     assert!(late.choice.evals < old.choice.evals);
+    assert!(late.choice.capped && late.choice.evals < p2.max_evals);
+    assert!(!arb::core::profit::why(&late.choice, "CAKE").contains("size.max_evals"));
     // Порог выше любой посчитанной прибыли — проходящего нет: подбор как без срока.
     let mut p3 = p.clone();
     p3.ext.min_usd = Some(old.best.profit + Decimal::ONE);

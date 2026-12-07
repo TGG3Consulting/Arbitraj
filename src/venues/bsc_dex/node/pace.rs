@@ -11,7 +11,13 @@
 //! От чего зависит: ctx.rs, node/queue.rs, gateway/urgency.rs, gateway/rules.rs, gateway/calc_meter.rs (решение 129:
 //! ожидание очереди и время запроса — в счётчик расчёта кандидата), node/req_trail.rs (решение 313: те же времена по
 //! каждому запросу — замеру перечитывания пула по событию), storage/rules.rs.
-//! Настройки: bsc.node_http_rps, bsc.node_background_share_pct (вся система + площадка DEX — решение 435; не задана — строгий порядок без доли
+//! Задача settle-base-verify: доля класса Verify (цикл сверки с квотером) — bsc.node_verify_share_pct (verify_class).
+//! Решение 501 (Р22): bsc.node_starve_guard_ms — строгий приоритет Trade с предохранителем от голодания (node/queue.rs).
+//! Решение 503 (динамическая очередь узла): темп по здоровью узла и делёж мест по спросу — настройки читает
+//! node/pace_policy.rs, место — Pace::take_calls (время места по действующему темпу); время ответа узла и 429 —
+//! замеры темпа (note_latency, note_limited); сводка нагрузки в журнал node.queue_load раз в bsc.node_queue_report_ms.
+//! bsc.node_http_rps остаётся обязательной: темп без динамики и стартовый темп динамики.
+//! Настройки: bsc.node_http_rps, bsc.node_verify_share_pct, bsc.node_starve_guard_ms (необязательные), bsc.node_background_share_pct (вся система + площадка DEX — решение 435; не задана — строгий порядок без доли
 //! фона); правила шлюза для RateLimited.
 //!
 //! HTTP 429 Too Many Requests — RFC 6585, раздел 4 (https://www.rfc-editor.org/rfc/rfc6585#section-4).
@@ -21,10 +27,19 @@ use std::time::Duration;
 use crate::gateway::calc_meter::{self, Source};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::rules::{RuleAction, pick_rule};
-use crate::gateway::urgency;
+use crate::gateway::urgency::{self, Urgency};
+use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
 pub use super::queue::Pace;
+use super::queue::Shares;
+
+/// Доля фона в очереди узла (решение 61).
+pub const BACKGROUND_SHARE: &str = "bsc.node_background_share_pct";
+/// Доля цикла сверки с квотером (класс Verify, задача settle-base-verify).
+pub const VERIFY_SHARE: &str = "bsc.node_verify_share_pct";
+/// Предохранитель строгого приоритета Trade, мс (решение 501, Р22).
+pub const STARVE_GUARD: &str = "bsc.node_starve_guard_ms";
 
 /// Ждёт своей очереди на `weight` вызовов с классом текущей задачи (gateway/urgency.rs) и долей фона
 /// bsc.node_background_share_pct (не задана — строгий порядок, node/queue.rs).
@@ -38,18 +53,54 @@ pub async fn wait(ctx: &Ctx, weight: usize) -> GatewayResult<()> {
         let m = "bsc.node_http_rps должна быть больше нуля";
         return Err(ctx.not_set("bsc.node_http_rps", m));
     }
-    let step = Duration::from_secs_f64(weight.max(1) as f64 / rps as f64);
-    let share = match ctx
-        .settings
-        .decimal("bsc.node_background_share_pct", ctx.at())
-        .map_err(|e| ctx.tag(e))
-    {
-        Ok(p) => rust_decimal::prelude::ToPrimitive::to_f64(&p).unwrap_or(0.0),
-        Err(e) if e.code == ErrorCode::NotConfigured => 0.0,
-        Err(e) => return Err(e),
+    let dynm = super::pace_policy::read(ctx, rps)?;
+    let share = Shares {
+        background: share_pct(ctx, BACKGROUND_SHARE)?,
+        verify: share_pct(ctx, VERIFY_SHARE)?,
+        grace: starve_guard(ctx)?,
     };
-    ctx.pace.take(urgency::current(), step, share).await;
+    ctx.pace.take_calls(urgency::current(), weight, share, dynm).await;
+    // Решение 503: сводка нагрузки очереди — одна запись на площадку за период, без запросов к узлу.
+    if let Some(every) = super::pace_policy::report_every(ctx)?
+        && let Some((text, data)) = ctx.pace.report_due(every)
+    {
+        let venue = ctx.venue();
+        let _ = ctx
+            .journal
+            .write(Level::Info, "node.queue_load", Some(venue.0.as_str()), text, Some(data))
+            .await;
+    }
     Ok(())
+}
+
+/// Доля мест очереди, % (не задана — 0). Ошибки: Internal — настройка не читается.
+fn share_pct(ctx: &Ctx, name: &str) -> GatewayResult<f64> {
+    match ctx.settings.decimal(name, ctx.at()).map_err(|e| ctx.tag(e)) {
+        Ok(p) => Ok(rust_decimal::prelude::ToPrimitive::to_f64(&p).unwrap_or(0.0)),
+        Err(e) if e.code == ErrorCode::NotConfigured => Ok(0.0),
+        Err(e) => Err(e),
+    }
+}
+
+/// Предохранитель строгого приоритета Trade (решение 501): bsc.node_starve_guard_ms; не задана или 0 — None (очередь как
+/// по решению 61). Ошибки: Internal — настройка не читается.
+fn starve_guard(ctx: &Ctx) -> GatewayResult<Option<Duration>> {
+    match ctx.settings.integer(STARVE_GUARD, ctx.at()).map_err(|e| ctx.tag(e)) {
+        Ok(0) => Ok(None),
+        Ok(ms) => Ok(Some(Duration::from_millis(ms))),
+        Err(e) if e.code == ErrorCode::NotConfigured => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Класс срочности цикла сверки с квотером (задача settle-base-verify): задана bsc.node_verify_share_pct больше 0 —
+/// Verify (ниже фона, своя гарантированная доля, node/queue.rs); не задана, 0 или не читается — Background, как
+/// раньше. Ошибок нет.
+pub fn verify_class(ctx: &Ctx) -> Urgency {
+    match share_pct(ctx, VERIFY_SHARE) {
+        Ok(v) if v > 0.0 => Urgency::Verify,
+        _ => Urgency::Background,
+    }
 }
 
 /// Запрос к узлу с темпом и правилом шлюза на RateLimited. Принимает: число вызовов в запросе, сам запрос.
@@ -67,11 +118,16 @@ where
         let t1 = std::time::Instant::now();
         let res = send().await;
         let send_took = t1.elapsed();
+        // Решение 503: время ответа узла — замер здоровья для динамического темпа.
+        ctx.pace.note_latency(send_took);
         calc_meter::record(Source::Node, weight, t1 - t0, send_took);
         // Решение 313: тот же запрос отдельной строкой — замеру перечитывания пула по событию (node/req_trail.rs).
         super::req_trail::record(weight, t1 - t0, send_took);
         let err = match res {
-            Err(e) if e.code == ErrorCode::RateLimited => e,
+            Err(e) if e.code == ErrorCode::RateLimited => {
+                ctx.pace.note_limited();
+                e
+            }
             other => return other,
         };
         match retry_rule(ctx).await {

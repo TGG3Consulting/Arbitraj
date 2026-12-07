@@ -25,6 +25,7 @@ pub mod deposit_min;
 pub mod deposit_plan;
 pub mod deposits;
 pub mod depth;
+mod destinations;
 pub mod errors;
 pub mod fast_book;
 pub mod fast_io;
@@ -87,6 +88,7 @@ use withdraw_notice::Notices;
 /// Адаптер Gate.
 pub struct Gate {
     ctx: Ctx,
+    destinations: destinations::Destinations,
     /// Текущая подписка: задачи соединений и обновление справочника пар (subs.rs).
     subs: Subs,
     symbols: Symbols,
@@ -105,6 +107,7 @@ impl Gate {
     pub fn new(ctx: Ctx) -> Self {
         Self {
             ctx,
+            destinations: destinations::Destinations::default(),
             subs: Subs::default(),
             symbols: Symbols::default(),
             books: Books::default(),
@@ -125,6 +128,62 @@ impl Gate {
 
 #[async_trait]
 impl Venue for Gate {
+    /// Зачисление депозита сразу на спот: DepositRecord.status DONE — «Funds Credited to Spot Account», TRACK — «Pending
+    /// Spot Account Credit» (GET /wallet/deposits, https://www.gate.com/docs/developers/apiv4/en/#retrieve-deposit-records;
+    /// SDK docs/DepositRecord.md). Второго перевода нет (deposit_to_trading). Возвращает true, ошибок нет.
+    fn supports_settlement_credit(&self) -> bool {
+        true
+    }
+
+    /// GET сверяет окончательный ордер по ID из заявки. Открытый ордер остаётся на сверке.
+    async fn inspect_settlement_order(
+        &self,
+        req: TradeRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<TradeResult>> {
+        order_state::inspect(&self.ctx, req, p).await
+    }
+
+    fn settlement_account(&self) -> GatewayResult<String> {
+        crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
+    }
+    /// Ордер конверсии: POST /spot/orders с time_in_force ioc/fok и своим text (trade.rs, before_send до POST); сверка —
+    /// только GET /spot/orders/{order_id} и GET /spot/orders?status=finished (order_state::inspect); сумма котируемой —
+    /// filled_total «Total filled in quote currency» (https://www.gate.com/docs/developers/apiv4/en/#create-an-order,
+    /// SDK docs/Order.md). Возвращает true, ошибок нет.
+    fn supports_settlement_order(&self) -> bool {
+        true
+    }
+    /// Gate возвращает запись currency_pair с id, base и quote; id использует BASE_QUOTE.
+    /// https://www.gate.com/docs/developers/apiv4/en/spot/#list-currency-pairs
+    fn matches_settlement_order(
+        &self,
+        pending: &crate::gateway::pending::PendingRef,
+        asset: &str,
+        quote: &str,
+    ) -> bool {
+        pending.symbol.as_deref().is_some_and(|s| {
+            s.strip_prefix(asset)
+                .and_then(|part| part.strip_prefix('_'))
+                == Some(quote)
+        })
+    }
+
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар этой биржи (symbols.rs: tick_size, step_size — по официальной документации, ссылка в
+    /// шапке symbols.rs). Настройки не читает. None — пары asset-quote нет в справочнике.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &[r.tick_size], &[r.step_size])
+    }
+
+    /// Вывод со своим withdraw_order_id («User-defined order number for withdrawal», POST /withdrawals), сохранённым до
+    /// POST (transfers.rs), и поиском по нему в GET /wallet/withdrawals?withdraw_order_id= (resolve.rs)
+    /// (https://www.gate.com/docs/developers/apiv4/en/#withdraw, #retrieve-withdrawal-records). Возвращает true.
+    fn supports_settlement_withdrawal(&self) -> bool {
+        true
+    }
+
     fn id(&self) -> VenueId {
         self.ctx.venue()
     }
@@ -134,11 +193,40 @@ impl Venue for Gate {
     }
 
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> {
-        Ok(account::check(&self.ctx).await)
+        let mut result = account::check(&self.ctx).await;
+        if result.ok {
+            match self.destinations.reconcile(&self.ctx).await {
+                Ok(0) => {}
+                Ok(count) => result.details.push_str(&format!(
+                    ". Gate подтвердила возможность вывода на {count} ранее отклонённых адресов."
+                )),
+                Err(e) => result.details.push_str(&format!(
+                    ". Сверка ранее отклонённых адресов: {}",
+                    e.message
+                )),
+            }
+        }
+        Ok(result)
     }
 
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> {
         wallet::coin_networks(&self.ctx, &self.nets, &self.symbols).await
+    }
+
+    async fn refresh_withdraw_tariff(
+        &self,
+        ticker: &str,
+        network: &str,
+    ) -> GatewayResult<Vec<CoinNetworkInfo>> {
+        let before = self.nets.cached_tariff(ticker, network);
+        let fresh = self.coin_networks_of(ticker).await?;
+        if let Some(row) = fresh
+            .iter()
+            .find(|row| row.asset.ticker == ticker && row.network == network)
+        {
+            self.nets.refresh_tariff(before, row);
+        }
+        Ok(fresh)
     }
 
     /// Решение 113: у Gate есть запросы одной монеты (/spot/currencies/{c}, withdraw_status?currency=, currency_chains).
@@ -184,11 +272,30 @@ impl Venue for Gate {
         Ok(std::sync::Arc::new(f))
     }
 
+    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
+        self.fees.get(&self.ctx, &self.ctx.symbol(&asset.ticker)?)?;
+        Ok(())
+    }
+
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — book_version.rs snapshot (GET
     /// /spot/order_book), комиссия — тот же план, что у стакана потока (book.rs frozen).
     async fn quote_rest(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
-        let book = book_version::snapshot(&self.ctx, asset).await?;
-        let f = book::frozen(&self.ctx, &self.fees, asset, side, book)?;
+        let book = book_version::snapshot(&self.ctx, asset)
+            .await
+            .map_err(|mut e| {
+                e.message = format!(
+                    "REST-стакан {} не получен или не разобран: {}",
+                    asset.ticker, e.message
+                );
+                e
+            })?;
+        let f = book::frozen(&self.ctx, &self.fees, asset, side, book).map_err(|mut e| {
+            e.message = format!(
+                "REST-стакан {} получен и разобран, ошибка подготовки котировки: {}",
+                asset.ticker, e.message
+            );
+            e
+        })?;
         Ok(std::sync::Arc::new(f))
     }
 
@@ -212,11 +319,91 @@ impl Venue for Gate {
     }
 
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {
-        transfers::withdraw(&self.ctx, req).await
+        transfers::validate(&self.ctx, &req)?;
+        let attempt =
+            self.destinations
+                .attempt(&self.ctx, &req.asset.ticker, &req.network, &req.address)?;
+        let mut res = attempt
+            .signed(transfers::submit(&self.ctx, req.clone()))
+            .await;
+        let denied = res.as_ref().err().is_some_and(|e| {
+            e.code == ErrorCode::InvalidAddress
+                && e.raw
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                    .is_some_and(|v| v["label"] == "ADDRESS_NOT_USED")
+        });
+        if (denied || res.is_ok())
+            && let Err(e) = self.destinations.record(&self.ctx, &attempt, denied).await
+        {
+            let _ = self
+                .ctx
+                .journal
+                .write(
+                    crate::storage::journal::Level::Error,
+                    "venue.withdraw_destination",
+                    Some(ctx::ID),
+                    e.message,
+                    None,
+                )
+                .await;
+        }
+        if let Err(e) = &mut res {
+            e.message = format!(
+                "POST /withdrawals, {} {} в сети {}: {}",
+                req.amount.normalize(),
+                req.asset.ticker,
+                req.network,
+                e.message
+            );
+        }
+        res
+    }
+
+    fn requires_withdraw_destination_check(&self) -> bool {
+        true
+    }
+
+    async fn needs_withdraw_destination_address(
+        &self,
+        asset: &Asset,
+        network: &str,
+    ) -> GatewayResult<bool> {
+        self.destinations
+            .relevant(&self.ctx, &asset.ticker, network)
+            .await
+    }
+
+    fn checks_cex_withdraw_destination(&self) -> bool {
+        true
+    }
+
+    async fn check_withdraw_destination(
+        &self,
+        asset: &Asset,
+        network: &str,
+        address: &str,
+    ) -> GatewayResult<()> {
+        self.destinations
+            .check(&self.ctx, &asset.ticker, network, address)
+            .await
     }
 
     async fn withdrawal_status(&self, venue_ref: &str) -> GatewayResult<Transfer> {
         transfers::withdrawal_status(&self.ctx, &self.notices, venue_ref).await
+    }
+
+    /// Запись вывода по ID заявки — в виде заявки: сеть и тикер заявки, сырые значения — в журнал
+    /// (venues/record_view.rs, аудит круга Base 29.11.2026).
+    async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
+        let found = self.withdrawal_status(&created.venue_ref).await?;
+        let (sent, note) = crate::venues::record_view::withdrawal_as_request(created, found);
+        if let Some(n) = note {
+            self.ctx
+                .log(crate::storage::journal::Level::Info, "venue.transfer", n)
+                .await;
+        }
+        Ok(sent)
     }
 
     /// Решение 231: итог ордера с неизвестным исходом — resolve.rs.
@@ -335,8 +522,11 @@ impl Venue for Gate {
     /// обновлений), а живые данные 07.11 это опровергли: у неликвидных пар (AIL, KILO, PELL, U, XCV) поле update ответа
     /// GET /spot/order_book старше 1,5–6,5 ч, кадров нет при подписке со status success. Тишина пары подтверждается
     /// по REST (confirm = true, book_version.rs), вслепую не переподписывается.
-    fn feed_health(&self) -> Option<crate::gateway::feed_health::FeedHealth> {
-        Some(self.books.feed.health(false, true, true))
+    fn feed_health_for(
+        &self,
+        pair: Option<(&str, &str)>,
+    ) -> Option<crate::gateway::feed_health::FeedHealth> {
+        Some(self.books.feed.health_for(false, true, true, pair))
     }
 
     /// Решение 213: версия стакана пары по REST (book_version.rs).

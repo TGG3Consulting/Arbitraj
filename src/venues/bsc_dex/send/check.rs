@@ -42,7 +42,11 @@ pub async fn check(ctx: &Ctx, id: &str) -> GatewayResult<ConnectionCheck> {
             });
         }
     };
-    let extra = node_part(ctx, &r);
+    let mut extra = node_part(ctx, &r);
+    // spec-K К-2: адрес чаевых, EOA ли он (eth_getCode пуст) и состояние чаевых.
+    if r.ch.tips {
+        extra.push_str(&tip_part(ctx, id).await);
+    }
     let out = match r.probe(ctx).await {
         Ok(()) => ConnectionCheck {
             ok: true,
@@ -85,6 +89,26 @@ fn node_part(ctx: &Ctx, r: &ready::Ready) -> String {
         out.push_str(&format!("; таймаут HTTP отправки {ms} мс"));
     }
     out
+}
+
+/// spec-K К-2: «Адрес чаевых: 0x… — EOA да/нет, чаевые: платит / выкл / заблокировано (причина)». Ошибок нет: адрес
+/// не задан — «адрес чаевых не задан»; код не прочитан — «EOA: не прочитано».
+async fn tip_part(ctx: &Ctx, id: &str) -> String {
+    let state = match super::tip_guard::state(ctx, id) {
+        super::tip_guard::TipState::Pays => "платит".to_string(),
+        super::tip_guard::TipState::Off => "выкл".to_string(),
+        super::tip_guard::TipState::Blocked(why) => format!("заблокировано ({why})"),
+    };
+    let scope = crate::settings::scope::Scope::Channel(id.into());
+    let Ok(addr) = ctx.settings.address_in("channel.tip_address", &scope) else {
+        return format!("; адрес чаевых не задан, чаевые: {state}");
+    };
+    let eoa = match super::super::node::rpc::call::<alloy_primitives::Bytes>(ctx, "eth_getCode", serde_json::json!([addr, "latest"])).await {
+        Ok(code) if code.is_empty() => "да",
+        Ok(_) => "нет",
+        Err(_) => "не прочитано",
+    };
+    format!("; адрес чаевых {addr:#x} — EOA: {eoa}, чаевые: {state}")
 }
 
 /// Ошибка пришла от самого канала по JSON-RPC (а не от сети или HTTP).

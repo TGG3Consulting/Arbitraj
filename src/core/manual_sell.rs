@@ -62,17 +62,19 @@ pub async fn remainder(core: &Core, mut deal: Deal) {
     again(core, deal).await
 }
 
-/// BNB на DEX: газ продажи кнопкой не помещается сверх резерва — алерт с точной причиной. Принимает: ядро, сделку,
-/// ошибку. Ошибок нет.
+/// Газовая монета на DEX: газ продажи кнопкой не помещается сверх резерва — алерт с точной причиной. Принимает: ядро,
+/// сделку, ошибку. Ошибок нет.
 pub async fn gas(core: &Core, deal: Deal, e: &OpError) {
-    let why = format!("продажа не прошла: {e} — газ продажи не помещается сверх резерва BNB");
+    // Аудит Base/Ethereum: тикер газа площадки (dex.gas_ticker), а не всегда BNB.
+    let gas = super::quote_unit::gas(core, &deal.at).unwrap_or_else(|| "газовой монеты".into());
+    let why = format!("продажа не прошла: {e} — газ продажи не помещается сверх резерва {gas}");
     alert(core, deal, &why, &e.message).await
 }
 
 /// Снова продажа по рынку кнопкой: количество — по реальному балансу площадки (монеты с фонда — на торговый, решение
 /// 174), как у первого нажатия. Монет нет или баланс не получен — алерт с причиной. Принимает: ядро, сделку. Ошибок нет.
-async fn again(core: &Core, mut deal: Deal) {
-    let (at, a) = (deal.at.clone(), deal.direction.asset.clone());
+pub(super) async fn again(core: &Core, mut deal: Deal) {
+    let (at, a) = (deal.at.clone(), deal.held_asset().clone());
     match super::manual_halted::on_hand_sell(core, &deal, &at, &a, deal.qty).await {
         Ok((qty, note)) => super::manual_halted::set_qty(&mut deal, qty, note),
         Err(e) => {
@@ -88,11 +90,12 @@ async fn again(core: &Core, mut deal: Deal) {
 /// котировке сейчас; нет котировки — неизвестен). Принимает: ядро, сделку, причину, текст отказа (решение 177: тот же
 /// отказ — та же запись). Ошибок нет.
 async fn alert(core: &Core, deal: Deal, why: &str, error: &str) {
-    let loss = super::trade_ops::deal_value(core, &deal)
+    let quote = super::trade_ops::deal_quote(core, &deal).await;
+    let net = Box::pin(super::sell_turn_fresh::settled(core, &deal, quote))
         .await
         .ok()
-        .map(|(v, _)| deal.loss_pct_if(v));
+        .map(|(v, _, _)| v);
     let d = deal.clone();
-    super::manual::raise_alert(core, deal, loss, why.to_string(), Some(error.to_string())).await;
+    super::manual::raise_quoted(core, deal, net, why.to_string(), Some(error.to_string())).await;
     super::manual_outcome::failed(core, &d, BUTTON, why).await;
 }

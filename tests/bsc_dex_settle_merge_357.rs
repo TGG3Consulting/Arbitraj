@@ -73,7 +73,11 @@ async fn loaded(c: &Ctx, t: &Tokens, r: &Rec) -> Entry {
     let p = &r.pools[&a];
     let (x, y) = (addr(&p["tokenX"]), addr(&p["tokenY"]));
     let pair = (x.min(y), x.max(y));
-    let (state, bins) = load_lb::load(c, t, a, pair, y, r.block).await.unwrap();
+    lb_node::settle_as(c, t, y).await;
+    let reg = arb::venues::bsc_dex::pools::registry::Registry::default();
+    let (state, bins) = load_lb::load(c, t, &reg, a, pair, y, r.block)
+        .await
+        .unwrap();
     let mut e = native_common::entry("lb_v21", None);
     e.pool.reference = PoolRef::Contract(a);
     e.pool.token0 = pair.0;
@@ -152,7 +156,8 @@ async fn head_fail_then_pause_only_full_read_restores() {
     // Полное чтение (per_block_lb.rs при needs_full → reload::load_one_block → load::refresh → registry put).
     let p = &time.pools[&a_addr];
     let (x, y) = (addr(&p["tokenX"]), addr(&p["tokenY"]));
-    let (state, bins) = load_lb::load(&c, &t, a_addr, (x.min(y), x.max(y)), y, time.block)
+    lb_node::settle_as(&c, &t, y).await;
+    let (state, bins) = load_lb::load(&c, &t, &reg, a_addr, (x.min(y), x.max(y)), y, time.block)
         .await
         .unwrap();
     let full = load::renewed(

@@ -8,9 +8,15 @@
 //! - «Перепроверить» — только переданные монеты (check/recheck.rs), кошельком строки «Пробы»; монета из отката продажи
 //!   выхода (решения 247/248) — ещё и кошельком сделки (дополнение 10.11, check/tax_wallet.rs; t78 — его итог только
 //!   для продажи этой сделки, check/deal_taxes.rs);
-//! - «пул готов» — ждущие монеты, у которых появился достоверный пул или дочитались свои пулы;
-//! - ждущие из-за сбоя узла (429, нет связи — не вердикт) — повтор через tax.retry_s;
-//! - ждущие «не задана настройка» — сразу при изменении настроек (settings_wait.rs), без перезапуска и без часа ожидания.
+//! - «пул готов» — ждущие монеты, у которых появился достоверный пул или дочитались свои пулы; то же — на каждом шаге
+//!   цикла (tax_wait::due_now): сигнал, пришедший во время проверки, теряется, а пулы от поиска по фабрикам и новые пулы
+//!   приходят после первого прохода (живой бот 28.11.2026, base_dex) — ждущие, включая промежуточные, их не пропускают;
+//!   подписка на «пул готов» взводится (enable) до проверки, как в quoter_cycle.rs, — сигнал во время проверки не теряется;
+//! - ждущие из-за сбоя узла (429, нет связи — не вердикт) и ждущие глубокого пула, у которых глубина не считается
+//!   (Deep::Unknown, Б3) — повтор через tax.retry_s (tax_wait::due_retry);
+//! - ждущие «не задана настройка» — сразу при изменении настроек (settings_wait.rs), без перезапуска и без часа ожидания;
+//! - ждущие разблокировки секретов (ключ кошелька проб, ключ узла — secrets_wait::KEY) — сразу при разблокировке (решение
+//!   449, общее правило; раньше — только полным проходом tax.recheck_interval_s).
 //!
 //! Все запросы к узлу — в общем темпе node/pace.rs (bsc.node_http_rps): проход идёт ровно, а не залпом.
 //! Кто вызывает: pools/market.rs (запуск при подписке).
@@ -32,10 +38,11 @@ use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::super::pools::listen::Pools;
+use super::super::secrets_wait;
 use super::super::settings_wait;
 use super::recheck::{By, Queue};
-use super::tax_deep::has_deep;
-use super::tax_pass::{self, Pass, Why};
+use super::tax_deep::{Deep, deep, has_deep};
+use super::tax_pass::{self, Pass};
 use super::tax_wait::{self, First};
 use super::tax_wallet;
 use super::taxes;
@@ -62,7 +69,7 @@ pub async fn taxes(
         let c = CoinCheck {
             venue: p.ctx.venue(),
             asset: Asset {
-                chain: None,
+                chain: super::asset_chain::of(&p.ctx),
                 ticker: ticker.clone(),
                 contract: Some(*addr),
             },
@@ -84,10 +91,18 @@ pub async fn taxes(
     let mut sum = First::new(all.iter().map(|(a, _)| *a));
     // Изменение настроек — ждущие «не задана настройка» проверяются сразу (tax_wait::due_config).
     let mut changes = settings_wait::watch(&p.ctx);
+    // Решение 449 (общее правило): номер изменения секретов на старте цикла — монеты, ждавшие разблокировки
+    // (secrets_wait::KEY в именах ожидания), проверяются сразу при разблокировке.
+    let mut secrets = secrets_wait::now();
     // Имена незаданных настроек ждущих монет (из ошибки хранилища) — по ним due_config.
     let mut cfg: HashMap<Address, Vec<String>> = HashMap::new();
     // Дополнение 10.11 к 247/252: монеты на перепроверке кошельком сделки → его счёт и id сделки (до итога проверки).
     let mut acc: HashMap<Address, By> = HashMap::new();
+    // «Пул готов» — подписка взведена (enable) ДО проверки, как в check/quoter_cycle.rs: сигнал (notify_waiters), пришедший
+    // во время проверки монет, не теряется — select ниже его увидит; сработала — взводится заново сразу.
+    let ready = p.signals.ready.notified();
+    tokio::pin!(ready);
+    ready.as_mut().enable();
     loop {
         let was_sent = sum.sent;
         let pass = tax_pass::check(&p, &all, usdt, &mut seen, &sum.left, &acc).await;
@@ -123,15 +138,23 @@ pub async fn taxes(
         // t78: проверка кошельком сделки ждёт (сбой узла) — повтор, даже если общая дала итог.
         tax_wallet::wait_more(&mut waiting, &pass.deal_done, &all);
         loop {
-            let node_wait = waiting.iter().any(|(_, _, w)| *w == Why::Node);
+            // Б3 (арбитр 28.11.2026): глубина пула не считается (Deep::Unknown) — помеха, как сбой узла: повтор через
+            // tax.retry_s, а не полный проход.
+            let unknown = |a: Address| deep(&p, &a) == Deep::Unknown;
+            let node_wait = !tax_wait::due_retry(&waiting, unknown).is_empty();
             let retry = if node_wait {
                 secs(&p, "tax.retry_s").await
             } else {
                 None
             };
-            // Свои пулы дочитались, пока шла прошлая проверка (сигнал мог прийти без ждущего) — сразу.
+            // Свои пулы дочитались или появился глубокий пул, пока шла прошлая проверка (сигнал «пул готов» пришёл без
+            // ждущего и потерян — notify_waiters) — сразу. Живой бот 28.11.2026 (base_dex): пулы от поиска по фабрикам
+            // дочитывались во время проверки, промежуточные WETH и cbBTC в Why::NoPool ждали до ручного «Перепроверить».
+            // С2: первый проход справочника мог окончиться без новой проверки (поиск по фабрикам ничего не нашёл) —
+            // сводка первого прохода не ждёт следующего итога монеты.
+            settle(&p, &Pass::default(), &mut sum).await;
             let pending = |a: Address| p.loading.pending(&p, a);
-            let mut now = tax_wait::due(&waiting, false, pending, |a| has_deep(&p, &a));
+            let mut now = tax_wait::due_now(&waiting, pending, |a| has_deep(&p, &a));
             // Отметка «отстают» уже снята — ждавшие её сразу (сигнал мог прийти до постановки в ожидание).
             now.extend(tax_wait::due_lag(&waiting, p.lag.busy()));
             let list: Vec<(Address, String)> = if !now.is_empty() {
@@ -146,7 +169,9 @@ pub async fn taxes(
                         all.iter().filter(|(a, _)| coins.contains(a)).cloned().collect()
                     }
                     // «Пул готов»: свои пулы прочитаны или появился достоверный пул — проверка сразу (решение 63).
-                    _ = p.signals.ready.notified() => {
+                    _ = &mut ready => {
+                        ready.set(p.signals.ready.notified());
+                        ready.as_mut().enable();
                         let mut list = tax_wait::due(&waiting, true, pending, |a| has_deep(&p, &a));
                         list.extend(tax_wait::due_lag(&waiting, p.lag.busy()));
                         list
@@ -157,11 +182,9 @@ pub async fn taxes(
                         let changed = settings_wait::drain(c, &mut changes);
                         tax_wait::due_config(&waiting, &cfg, &changed)
                     }
-                    _ = sleep_opt(retry) => waiting
-                        .iter()
-                        .filter(|(_, _, w)| *w == Why::Node)
-                        .map(|(a, t, _)| (*a, t.clone()))
-                        .collect(),
+                    // Секреты разблокировали или изменили — ждавшие их монеты сразу (решение 449, общее правило).
+                    changed = secrets_wait::next(&mut secrets) => tax_wait::due_config(&waiting, &cfg, &changed),
+                    _ = sleep_opt(retry) => tax_wait::due_retry(&waiting, unknown),
                 }
             };
             if list.is_empty() {
@@ -202,8 +225,10 @@ async fn sleep_opt(d: Option<Duration>) {
 /// Учитывает проход в сводке первого прохода; пора — одна сводка в журнал и CheckPass ядру (core/first_pass.rs — одно
 /// сводное уведомление). Ошибок нет.
 async fn settle(p: &Pools, pass: &Pass, sum: &mut First) {
+    // С2: не раньше конца первого прохода справочника подписки (directory/boot.rs).
+    let ready = super::super::directory::boot::complete(&p.ctx);
     let Some([ok, failed, waiting, not_configured, loading]) =
-        sum.tally(pass, |a| p.loading.stuck_only(p, a))
+        sum.tally_when(pass, |a| p.loading.stuck_only(p, a), ready)
     else {
         return;
     };

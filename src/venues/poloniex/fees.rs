@@ -94,6 +94,9 @@ impl Fees {
             else {
                 return;
             };
+            // Решения 149, 449 (общее правило): номер изменения секретов на начало круга — круг со сбоями
+            // повторяется сразу после разблокировки / смены секретов, а не через venue.fee_retry_s.
+            let secrets_gen = crate::secrets::vault::generation();
             let failed = match fetch(&ctx).await {
                 Ok(info) => {
                     {
@@ -112,7 +115,11 @@ impl Fees {
                 }
             };
             let retry = failed.then(|| ctx.int("venue.fee_retry_s").ok()).flatten();
-            tokio::time::sleep(Duration::from_secs(retry.unwrap_or(period))).await;
+            crate::secrets::wait::sleep_or_change(
+                Duration::from_secs(retry.unwrap_or(period)),
+                failed.then_some(secrets_gen),
+            )
+            .await;
         }
     }
 

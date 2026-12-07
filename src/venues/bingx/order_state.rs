@@ -3,8 +3,9 @@
 //! FILLED / CANCELED / FAILED; сбой запроса — повтор до срока (решение 263, как у Binance); не дождался за
 //! venue.order_final_wait_ms — отменяет остаток (правило Тиграна: не исполнился — отменяем, больше не пробуем) и
 //! опрашивает ещё раз до того же срока.
-//! Затем переводит ответ BingX в результат ядра (исполнено, средняя цена, комиссия).
-//! Кто вызывает: trade.rs.
+//! Затем переводит ответ BingX в результат ядра (исполнено, средняя цена, комиссия); сумма cummulativeQuoteQty — в
+//! точности пары (gateway/pair_amount.rs, единица — Symbols::quote_unit), без шума float биржи.
+//! Кто вызывает: trade.rs, resolve.rs, settle.rs (только result и is_final — чтение без отмены).
 //! От чего зависит: rest.rs, num.rs, ctx.rs.
 //! Настройки: venue.order_poll_ms, venue.order_final_wait_ms — решение 398: читает вызывающий ДО постановки ордера
 //! (times) и передаёт значением; после постановки настройки не читаются (сторож tests/settings_before_send_guard.rs).
@@ -103,17 +104,25 @@ async fn poll_final(
     }
 }
 
-/// Результат ядра по окончательному состоянию.
+/// Результат ядра по окончательному состоянию. `unit` — единица суммы пары по справочнику (Symbols::quote_unit:
+/// tickSize × stepSize, docs-v3 «Spot trading symbols»): общее правило gateway/pair_amount.rs — cummulativeQuoteQty
+/// отдаётся ядру в точности пары. Живой факт 30.11.2026 (сделка 20261130124614370TOSHI, USDC-USDT): BingX вернул
+/// "268.87543800000003" при executedQty 268.58 и цене 1.0011 — шум float биржи (точно 268.875438); 22.11.2026 (TRADOOR)
+/// — "4.680083999999999" при 8.04 × 0.5821. None — пары нет в справочнике: сумма как ответил BingX.
 /// Ошибка BadResponse — комиссия без валюты или нет нужных полей.
 pub fn result(
     ctx: &Ctx,
     req: TradeRequest,
     s: &Value,
     order_id: String,
+    unit: Option<Decimal>,
 ) -> GatewayResult<TradeResult> {
     let orig = num::dec(s, "origQty")?;
     let filled = num::dec(s, "executedQty")?;
-    let quote = num::dec(s, "cummulativeQuoteQty")?;
+    let quote = crate::gateway::pair_amount::to_unit(num::dec(s, "cummulativeQuoteQty")?, unit);
+    // Расчётный круг (gateway/settlement_intent.rs): точная сумма котируемой валюты — cummulativeQuoteQty того же
+    // ответа («Cumulative quote asset transacted quantity», docs-v3 «Query Order details»). Вне круга — ничего.
+    crate::gateway::settlement_intent::note_gross(Some(quote));
     let status = if filled.is_zero() {
         TradeStatus::NotFilled
     } else if filled < orig {
@@ -164,8 +173,8 @@ async fn query(ctx: &Ctx, symbol: &str, order_id: &str) -> GatewayResult<Value> 
     .await
 }
 
-/// Состояние окончательное.
-fn is_final(s: &Value) -> bool {
+/// Состояние окончательное (FILLED / CANCELED / FAILED). Вызывают: poll_final, settle.rs (сверка расчётного ордера).
+pub fn is_final(s: &Value) -> bool {
     num::text_opt(s, "status").is_some_and(|st| FINAL.contains(&st.as_str()))
 }
 

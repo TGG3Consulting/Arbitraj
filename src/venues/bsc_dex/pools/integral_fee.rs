@@ -101,7 +101,7 @@ pub async fn read(ctx: &Ctx, pool: Address, tag: &str) -> GatewayResult<u32> {
 pub async fn apply(
     p: &Pools,
     r: &PoolRef,
-    proto: Proto,
+    family: &super::families::Family,
     block: u64,
     index: Option<u64>,
 ) -> GatewayResult<()> {
@@ -113,8 +113,9 @@ pub async fn apply(
     };
     let tag = block_tag(block);
     // Решение 463: THENA Fusion — комиссия следующего блока по оракулу пула (fusion_fee.rs); Integral — как раньше.
-    let fee = if proto == Proto::Algebra {
-        super::fusion_fee::read_fee(&p.ctx, *pool, &tag).await?
+    let fee = if family.proto == Proto::Algebra {
+        let step = super::synth_farming::step(&p.ctx, family)?;
+        super::fusion_fee::read_fee(&p.ctx, *pool, &tag, step).await?
     } else {
         read(&p.ctx, *pool, &tag).await?
     };
@@ -126,8 +127,14 @@ pub async fn apply(
         )),
         _ => {
             // Решение 463 (повторное ревью t236): комиссия следующего блока записана — «в обновлении» снято.
-            if proto == Proto::Algebra {
+            if family.proto == Proto::Algebra {
+                let was = p.reg.entry(r).map(|e| e.valid);
                 p.holds.fee_written(&p.reg, r);
+                // Аудит f9c83908 (п. 6): снятие отметки вернуло достоверность — «пул готов» (progress.rs restored).
+                if was == Some(false) {
+                    p.signals
+                        .restored(was, p.reg.entry(r).is_some_and(|e| e.valid));
+                }
             }
             Ok(())
         }

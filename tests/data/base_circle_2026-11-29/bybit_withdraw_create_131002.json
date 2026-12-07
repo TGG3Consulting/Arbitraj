@@ -1,0 +1,7 @@
+[
+ {
+  "c": "rest /v5/asset/withdraw/create",
+  "m": "{\"retCode\":131002,\"retMsg\":\"Withdraw address chain or destination tag are not equal\",\"result\":{},\"retExtInfo\":{},\"time\":1795983141249}",
+  "t": 1795983141330
+ }
+]

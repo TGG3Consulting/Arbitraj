@@ -5,6 +5,9 @@
 //! минимум каналов — по цене, которую транзакция заплатит (send/tx_price.rs floored).
 //! Решение 437 (2): здесь только цены транзакции (потолок и чаевые за газ); затраты с разбиением газа L2/L1 —
 //! exec/cycle_gas.rs.
+//! Решение 496: legacy, повторная продажа выхода (gateway/exit_scope.rs rung > 0) — цена по лестнице к потолку
+//! send.exit_gas_cap_gwei; применяется в quote/gas.rs GasPrice::wei (одно место для котировки и отправки); через эту
+//! точку идут обмен, разрешение перед обменом и бандл свопов. Потолок не задан или ступень 0 — как было.
 //! Кто вызывает: exec/txs.rs (send_capped), exec/bundle_send.rs (только legacy — бандлы у сети типа 2 не отправляются).
 //! От чего зависит: exec/txs.rs (Env), quote/gas.rs, send/gas_mode.rs, send/tx_price.rs, send/mod.rs (gas_floor).
 //! Настройки: dex.gas_mode, send.gas_price_markup_pct, send.max_fee_margin_pct, send.priority_fee_gwei [площадка DEX].
@@ -25,10 +28,12 @@ pub async fn price(env: &Env, ready: &[Ready], tip: Option<u128>) -> GatewayResu
     let ctx = &env.ctx;
     let floor = send::gas_floor(ready);
     match gas_mode::read(ctx)? {
+        // Решение 496: ступень цены газа повторной продажи выхода уже в env.gas.wei (quote/gas.rs — одно место для
+        // котировки и отправки).
         GasMode::Legacy => Ok(TxPrice::Legacy(
             env.gas.wei(ctx, &env.heads).await?.max(floor),
         )),
-        GasMode::Eip1559L1 => {
+        GasMode::Eip1559L1 | GasMode::Ethereum | GasMode::OpStack => {
             let (f, base) = env.gas.fees(ctx, &env.heads).await?;
             let f = match tip {
                 Some(t) => gas_base::fees_with(ctx, base, t)?,

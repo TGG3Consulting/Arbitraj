@@ -16,6 +16,7 @@ pub mod all_balances;
 pub mod book;
 pub mod book_decided;
 pub mod book_print;
+mod classic_catalog;
 pub mod ctx;
 pub mod delist;
 pub mod delist_ann;
@@ -107,6 +108,54 @@ impl Bitget {
 
 #[async_trait]
 impl Venue for Bitget {
+    /// GET сверяет окончательный ордер по ID из заявки. Открытый ордер остаётся на сверке.
+    async fn inspect_settlement_order(
+        &self,
+        req: TradeRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<TradeResult>> {
+        order_state::inspect(&self.ctx, req, p).await
+    }
+    fn settlement_account(&self) -> GatewayResult<String> {
+        crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
+    }
+    fn supports_settlement_order(&self) -> bool {
+        true
+    }
+    /// Вывод USDC по Base: свой clientOid сохраняется до перевода и POST (transfers.rs), сверка после потери ответа —
+    /// по clientOid в GET /api/v2/spot/wallet/withdrawal-records (resolve.rs). Ошибок нет.
+    /// https://www.bitget.com/docs/catalog/classic-spot-account/classic-spot-account (Withdraw, Get Withdrawal Records)
+    fn supports_settlement_withdrawal(&self) -> bool {
+        true
+    }
+    /// true — решение Тиграна 28.11.2026. Документация Classic счёт зачисления депозита не называет (ни Get Deposit
+    /// Address, ни Get Deposit Records поля счёта не содержат; Modify Deposit Account — только запись). Поэтому в круге
+    /// Base, как в BSC, ядро после зачисления вызывает deposit_to_trading, а Bitget переводит p2p → spot по
+    /// venue.deposit_to_spot (решение 102, fund_move::to_spot). Ошибок нет.
+    /// https://www.bitget.com/docs/catalog/classic-spot-account/classic-spot-account (Deposit Address/Records, Transfer)
+    fn supports_settlement_credit(&self) -> bool {
+        true
+    }
+    /// Подготовленный символ проверяется по контракту спотового ордера. https://www.bitget.com/api-doc/spot/trade/Get-Order-Info
+    fn matches_settlement_order(
+        &self,
+        p: &crate::gateway::pending::PendingRef,
+        asset: &str,
+        quote: &str,
+    ) -> bool {
+        p.symbol
+            .as_deref()
+            .is_some_and(|s| s == format!("{asset}{quote}"))
+    }
+
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар этой биржи (symbols.rs: tick_size, step_size — по официальной документации, ссылка в
+    /// шапке symbols.rs). Настройки не читает. None — пары asset-quote нет в справочнике.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &[r.tick_size], &[r.step_size])
+    }
+
     fn id(&self) -> VenueId {
         self.ctx.venue()
     }
@@ -243,6 +292,21 @@ impl Venue for Bitget {
         transfers::withdrawal_status(&self.ctx, venue_ref).await
     }
 
+    /// Запись вывода по orderId заявки — в виде заявки: тикер и сеть заявки (запись привязана к её orderId), окно
+    /// поиска — от времени заявки (аудит круга Base 29.11.2026). Сырые chain/coin записи, если отличаются, — в журнал.
+    async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
+        let since = Some(created.updated_at.timestamp_millis());
+        let found =
+            transfers::withdrawal_status_since(&self.ctx, &created.venue_ref, since).await?;
+        let (t, note) = crate::venues::record_view::withdrawal_as_request(created, found);
+        if let Some(n) = note {
+            self.ctx
+                .log(crate::storage::journal::Level::Info, "venue.transfer", n)
+                .await;
+        }
+        Ok(t)
+    }
+
     /// Решение 231: итог ордера с неизвестным исходом — resolve.rs.
     async fn resolve_trade(
         &self,
@@ -357,8 +421,23 @@ impl Venue for Bitget {
     ///   в документации нет; в выписке ответа (rest_book.rs, docs/notes/bitget-analysis-2026-11-05.md §5) — asks, bids,
     ///   ts, номера книги нет; сравниваются первые venue.depth_levels уровней ответа REST и стакана в памяти
     ///   (book_print.rs, core/feed_print.rs).
-    fn feed_health(&self) -> Option<crate::gateway::feed_health::FeedHealth> {
-        Some(self.books.feed.health(false, true, true))
+    fn feed_health_for(
+        &self,
+        pair: Option<(&str, &str)>,
+    ) -> Option<crate::gateway::feed_health::FeedHealth> {
+        let catalog = self.symbols.dated_catalog();
+        let now = std::time::Instant::now();
+        let mut health = self.books.feed.health_for(false, true, true, pair);
+        health.conns.retain_mut(|conn| {
+            conn.pairs.retain(|pair| {
+                catalog
+                    .as_ref()
+                    .and_then(|(c, _)| c.rule(&pair.ticker, now))
+                    .is_some_and(|r| r.tradable())
+            });
+            !conn.pairs.is_empty()
+        });
+        Some(health)
     }
 
     /// Решение 213: отпечатки стакана пары для подтверждения тихой пары по содержимому (book_print.rs). Символ — из
@@ -384,6 +463,9 @@ impl Venue for Bitget {
     /// Решение 202: переподписать одну пару в её соединении (unsubscribe + subscribe, ws_conn.rs).
     async fn resubscribe_pair(&self, conn: &str, ticker: &str) -> GatewayResult<()> {
         use crate::gateway::feed_health::Cmd;
+        if self.symbols.loaded_at().is_some() {
+            self.symbols.get(&self.ctx, ticker)?;
+        }
         self.books
             .feed
             .command(self.id(), conn, Cmd::Resub(ticker.to_string()))

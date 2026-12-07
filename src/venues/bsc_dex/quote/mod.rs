@@ -26,6 +26,7 @@
 
 pub mod abandon;
 pub mod approve_bundle;
+mod direct_allowance;
 pub mod approve_gas;
 pub mod basin_depth;
 pub mod bound;
@@ -43,8 +44,12 @@ pub mod costs;
 pub mod cpu;
 pub mod cpu_local;
 pub mod crypto_depth;
+mod spectra;
+mod spectra_points;
 pub mod cycle;
 pub mod cycle_audit;
+mod cycle_cash;
+mod cycle_reuse;
 pub mod cycle_cost;
 pub mod cycle_legs;
 pub mod cycle_opt;
@@ -53,6 +58,9 @@ pub mod cycle_rate;
 pub mod cycle_scan;
 pub mod cycle_tally;
 pub mod cycle_view;
+mod delta_pricing;
+mod sectorone;
+mod umbrae;
 pub mod depth_band;
 pub mod depth_band_algebra;
 pub mod depth_ekubo;
@@ -62,12 +70,46 @@ pub mod ekubo_trade_state;
 pub mod emptiness;
 pub mod fills;
 pub mod fluid_depth;
+pub(crate) mod frax_pricing;
+pub(super) mod ekubo_v2_pricing;
+pub(super) mod carbon_pricing;
+mod temple_budget;
+pub(super) mod mint_club_pricing;
+mod module_pricing;
+mod aktionariat_pricing;
+mod bancor_legacy_pricing;
+mod ambient_pricing;
+mod fluid_lite_pricing;
+pub(in crate::venues::bsc_dex) mod fluid_hop_pricing;
+mod fluid_hop_paths;
+mod fluid_hop_sizing;
+mod motoswap_path;
+mod llamma_pricing;
+mod aqua_sizing;
+mod aqua_pricing;
+mod mooniswap_pricing;
+mod motoswap_pricing;
+mod defiplaza_pricing;
+mod yield_basis_pricing;
+mod balancer_v1_pricing;
+mod bancor_v3_pricing;
+mod bancor_sequence;
+mod uniswap_v1_pricing;
+pub(in crate::venues::bsc_dex) mod surge_pricing;
+mod prop_pricing;
+mod stabull_pricing;
+mod integral_pricing;
+mod dagrow_pricing;
+mod bundles_pricing;
+mod bundles_route;
+mod antfarm_pricing;
 pub mod gas;
 pub mod gas_base;
 pub mod graph_exec;
 pub mod graph_executor;
 pub mod graph_fit;
 pub mod graph_legs;
+pub mod graph_log;
 pub mod graph_reuse;
 pub mod graph_route;
 pub mod graph_seq;
@@ -77,7 +119,9 @@ pub mod hook_rule;
 pub mod hook_settle;
 pub mod mixed_quoter;
 pub mod mixed_quoter_calls;
+mod nami_routes;
 pub mod native_gas;
+pub(super) mod oasis_pricing;
 pub mod par;
 pub mod par_pool;
 pub mod path;
@@ -110,6 +154,7 @@ pub mod quoter_revert;
 pub mod quoter_shell;
 pub mod quoter_wombat;
 pub mod rate;
+pub mod rate_memo;
 pub mod route_best;
 pub mod route_cache;
 pub mod route_calc;
@@ -118,6 +163,7 @@ pub mod route_fit;
 pub mod route_gas;
 pub mod route_hops;
 pub mod route_paths;
+pub(super) mod router_pricing;
 pub mod routing;
 pub mod select;
 pub mod shallow_build;
@@ -136,17 +182,36 @@ pub mod stable_depth;
 pub mod steps;
 pub mod tick_bin_spot;
 pub mod usable_reuse;
+pub(super) mod v2_execution;
+mod v2_fallback;
+mod yield_basis_sizing;
+mod registered_v3_pricing;
+mod market_selection;
+pub(super) fn uses_wallet_quoter(variant: super::pools::family_variant::Variant) -> bool {
+    market_selection::wallet_quoter(variant).is_some()
+}
+mod market_fees;
+pub(super) mod vault_pricing;
 pub mod v2_pair_calls;
+mod candy_probe;
 pub mod v2_pair_probe;
 pub mod v2_pair_quote;
 pub mod v2_pair_sim;
+mod candy_wallet;
+pub(super) mod v2_wallet_sim;
 pub mod vault_depth;
 pub mod verify;
 pub mod verify_decide;
 pub mod via;
 pub mod via_pools;
 pub mod virtual_quoter;
+mod vista_cash;
+pub(super) mod vista_pricing;
 pub mod warm;
+mod white_pricing;
+pub(in crate::venues::bsc_dex) mod rfq_feed;
+pub(in crate::venues::bsc_dex) mod wallet_rfq;
+pub(super) mod white_state;
 pub mod wombat_depth;
 
 use rust_decimal::Decimal;
@@ -250,12 +315,12 @@ impl Quoting {
         let ctx = &self.ctx;
         let mode = self.swap_mode()?;
         // Налоги — до любого запроса к узлу (decimals, цена газа, разрешения): не проверены — сразу отказ.
-        let taxes = direct::taxes(self, asset)?;
+        let taxes = direct::taxes_at(self, asset, Some(qty))?;
         let usdt = self.tokens.usdt(ctx)?;
         let coin = asset.contract.ok_or_else(|| {
             ctx.err(
                 ErrorCode::NoRoute,
-                format!("{}: нет адреса контракта в BSC", asset.ticker),
+                format!("{}: нет адреса контракта на {}", asset.ticker, ctx.venue().0),
             )
         })?;
         let native = super::exec::native::is_native(ctx, asset);
@@ -280,8 +345,9 @@ impl Quoting {
         tm.add(Part::Decimals, t);
         // Цена газа — как при отправке: eth_gasPrice с надбавкой, не ниже минимума готовых каналов (exec/txs.rs).
         let t = tm.now();
-        let gas = self
-            .gas
+        let fees = self.gas.for_quote(ctx, &self.heads).await?;
+        // Решение 496: ступень цены газа повторной продажи выхода — внутри fees.wei (quote/gas.rs).
+        let gas = fees
             .wei(ctx, &self.heads)
             .await?
             .max(super::send::planned_floor(ctx)?);
@@ -289,6 +355,7 @@ impl Quoting {
         let usdt_ticker = ctx.text("venue.quote_asset")?;
         // Выбор маршрута — счёт CPU: вне рабочих потоков tokio (quote/cpu.rs, решение 129 часть 2), срок расчёта
         // ядра срабатывает вовремя. Логика выбора — quote/routing.rs (перенесена без изменений).
+        let ambient_stamp=self.heads.ambient_stamp();
         let input = routing::Input {
             asset: asset.clone(),
             side,
@@ -307,6 +374,7 @@ impl Quoting {
         // Ревью 273: пулы Solidly с пределом цены газа фабрики ниже этой цены газа исключаются при выборе пулов
         // (quote/select.rs по plan_gas) — маршрут считается без них.
         let mut pick = self.clone();
+        pick.gas = fees.clone();
         pick.plan_gas = Some(gas);
         // Решение 300: признаки задачи tokio — здесь (счёт маршрута уходит в другой поток, quote/cpu.rs их не переносит).
         pick.exec_quote =
@@ -314,10 +382,25 @@ impl Quoting {
         // Решение 301 (дополнение — стек): работа — в кучу здесь, состояние этого future держит указатель
         // (quote/cpu.rs run).
         // Решение 312: замер этапов работы — tm.run() = None (выключен): timed сразу ведёт работу без замера.
-        let work = quote_timing::timed(tm.run(), routing::run(pick, input));
-        let q = cpu::run(ctx, Box::pin(work)).await;
-        tm.back();
-        let mut q = q?;
+        let q = self.market_routes(pick,input,&fees,native,tm).await?;
+        if q.route.as_ref().is_some_and(|r|!self.reg.route_was_current(r,ambient_stamp.as_ref())) {
+            return Err(ctx.err(ErrorCode::StaleData,"Ambient: каноническая голова сменилась за время расчёта"));
+        }
+        Ok(q)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn finish(
+        &self,
+        mut q: Quote,
+        (coin_dec, usdt_dec): (u8, u8),
+        gas: U256,
+        fees: &GasPrice,
+        native: bool,
+        measured_approval: Option<(u64, usize)>,
+        tm: &mut Outer,
+    ) -> GatewayResult<Quote> {
+        let ctx = &self.ctx;
         // Решение 273: пул Solidly маршрута на паузе фабрики или цена газа выше его maxGasPrice — маршрут неисполним
         // (сигнал с причиной; exec/trade.rs не исполняет executable = нет). После отбора по plan_gas — страховка.
         if let Some(r) = q.route.as_mut() {
@@ -341,12 +424,19 @@ impl Quoting {
             None => c,
         };
         let t = tm.now();
-        if let Some(units) = approve_gas::units(self, &q, coin_dec, usdt_dec).await? {
-            let wei = gas.saturating_mul(U256::from(units));
+        let approvals = match measured_approval {
+            Some((0, 0)) => None,
+            Some(v) => Some(v),
+            None => approve_gas::details(self, &q, coin_dec, usdt_dec).await?,
+        };
+        if let Some((units, count)) = approvals {
+            let wei = gas
+                .saturating_mul(U256::from(units))
+                .saturating_add(fees.extra(ctx, units, count)?);
             let bnb = num::to_decimal(wei, num::BNB_DECIMALS).ok_or_else(|| {
                 ctx.err(
                     ErrorCode::BadResponse,
-                    format!("Газ разрешений {wei} wei не переводится в BNB"),
+                    format!("Газ разрешений {wei} wei не переводится в {gas_t}"),
                 )
             })?;
             q.costs.push(with_step(Cost::new(
@@ -363,6 +453,23 @@ impl Quoting {
             q.costs.push(with_step(c));
             if let Some(r) = q.route.as_mut() {
                 r.gas_units += units;
+            }
+        }
+        if let Some(r) = &q.route {
+            let extra = fees.extra(ctx, r.gas_units, 1)?;
+            if !extra.is_zero() {
+                let native_fee = num::to_decimal(extra, num::BNB_DECIMALS).ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        "комиссия публикации и оператора Base слишком велика",
+                    )
+                })?;
+                q.costs.push(with_step(Cost::new(
+                    CostKind::Gas,
+                    native_fee,
+                    &gas_t,
+                    false,
+                )));
             }
         }
         tm.add(Part::Native, t);
@@ -382,7 +489,18 @@ impl Quoting {
             )));
             // Тигран 09.11 (согласовано): газ отдельной транзакции перевода чаевых (exec/txs.rs, nonce + 1, та же цена
             // газа) — та же статья, что в факте (core/deal_gas.rs «газ перевода чаевых», вид ChannelTip).
-            if let Some(g) = super::send::tip_gas::planned_bnb(ctx, gas).await? {
+            // Аудит 28.11.2026 (rest_18, F): у транзакции перевода чаевых своя надбавка OP Stack (Base: L1 data fee и
+            // operator fee) — fees.extra(газ перевода, 1), как quote/vista_cash.rs; у BSC — 0 (итог как planned_bnb).
+            if let Some(units) = super::send::tip_gas::planned_units(ctx).await? {
+                let wei = gas
+                    .saturating_mul(U256::from(units))
+                    .saturating_add(fees.extra(ctx, units, 1)?);
+                let g = num::to_decimal(wei, num::BNB_DECIMALS).ok_or_else(|| {
+                    ctx.err(
+                        ErrorCode::BadResponse,
+                        format!("Газ перевода чаевых {wei} wei не переводится в {gas_t}"),
+                    )
+                })?;
                 q.costs
                     .push(with_step(Cost::new(CostKind::ChannelTip, g, &gas_t, false)));
             }
@@ -391,3 +509,6 @@ impl Quoting {
         Ok(q)
     }
 }
+
+mod brokerbot_depth;
+pub(crate) mod brokerbot_size;

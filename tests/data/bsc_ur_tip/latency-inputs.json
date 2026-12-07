@@ -1,0 +1,28 @@
+[
+  {
+    "input": "beldex-call.json",
+    "hash": "0xc32a73fa327104b7aca30f667c6b75d87815dadef98593f4776a03686a3348c4",
+    "deal": "20261203165413037BELDEX",
+    "side": "Buy",
+    "requestQty": "873.2",
+    "entryForecast": "0.8783349245608470903889956755",
+    "initialGross": "57.176770679384455890999999959",
+    "expectedForTiming": "873.290434185",
+    "walletInputUnits": "57176770679384455891",
+    "outputBalanceBefore": "0",
+    "decimals": 9
+  },
+  {
+    "input": "mnsry-sell-call.json",
+    "hash": "0x82b1c52ca32a83f8bd7f5fa82b286b00b3272b317ed1870b72d68963a696eb60",
+    "deal": "20261203161809910MNSRY",
+    "side": "Sell",
+    "requestQty": "30241.637000000000000000",
+    "entryForecast": "0.8579024275111370263230764685",
+    "initialGross": "174.8296099868150778421350003",
+    "expectedForTiming": "175.7081507405176661730000001",
+    "walletInputUnits": "30241637000000000000000",
+    "outputBalanceBefore": "801162935492134156064",
+    "decimals": 18
+  }
+]

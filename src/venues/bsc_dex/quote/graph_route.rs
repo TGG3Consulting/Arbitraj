@@ -122,7 +122,11 @@ pub async fn quote_fit(
             if paths.is_empty() {
                 return Err(ctx.err(
                     ErrorCode::NoRoute,
-                    format!("{}: граф не нашёл путей USDT ↔ монета", asset.ticker),
+                    format!(
+                        "{}: граф не нашёл путей {} ↔ монета",
+                        asset.ticker,
+                        super::super::place_label::quote(ctx)
+                    ),
                 ));
             }
             let t = quote_timing::now_if(on);
@@ -152,8 +156,17 @@ pub async fn quote_fit(
     for legs in admitted {
         match legs {
             Ok(legs) => {
+                if let [leg] = legs.as_slice()
+                    && super::v2_fallback::excluded(&leg.entry)
+                {
+                    continue;
+                }
+                if legs.len() > 1 && super::nami_routes::contains(&legs) {
+                    why.push("Составной путь включает внешний callback Nami".into());
+                    continue;
+                }
                 let g = match &conv {
-                    Some(c) => stage(Stage::GasUsdt, on, || c.path(&legs))?,
+                    Some(c) => stage(Stage::GasUsdt, on, || c.path_with(&legs, Some(&v.q.gas)))?,
                     None => Decimal::ZERO,
                 };
                 cands.push(Cand::new(legs, g));
@@ -177,15 +190,18 @@ pub async fn quote_fit(
     // Решение 300: снимок путей до отбора — только когда повтор возможен (иначе без затрат).
     let pool = fit.then(|| stage(Stage::Snapshot, on, || graph_fit::snapshot(&cands)));
     if cap.is_some() {
-        cands = stage(Stage::Best, on, || {
-            route_best::best(ctx, cands, v.side, qty, v.taxes, max_paths)
+        let (kept, miss) = stage(Stage::Best, on, || {
+            route_best::best_why(ctx, cands, v.side, qty, v.taxes, max_paths)
         })?;
+        cands = kept;
         if cands.is_empty() {
+            // Причины расчёта путей (без повторов) — в тот же отказ: раньше их не было (живой бот Base 29.11.2026).
             return Err(ctx.err(
                 ErrorCode::NoRoute,
                 format!(
-                    "{}: граф — ни один путь не взял первую долю объёма",
-                    asset.ticker
+                    "{}: граф — ни один путь не взял первую долю объёма ({})",
+                    asset.ticker,
+                    miss.join("; ")
                 ),
             ));
         }
@@ -245,11 +261,13 @@ pub async fn merge(
 ) -> Quote {
     match graph {
         Ok(g) if g.route.as_ref().is_some_and(|r| r.executable) => {
+            back(q, &classic).await;
             pick::pick(q, classic, g, side, usdt_dec).await
         }
         // Неисполнимый как есть граф-маршрут: на сделку не берём. Если он ЛУЧШЕ классики — доносим его как signal_route
         // (лучший найденный сигнал для карточки, решение 84 вариант Б); на сделку остаётся классика.
         Ok(g) => {
+            back(q, &classic).await;
             let mut out = classic;
             let best = pick::pick(q, out.clone(), g.clone(), side, usdt_dec).await;
             if best.route.as_ref().map(|r| r.mode) == Some(RouteMode::Graph) {
@@ -258,7 +276,7 @@ pub async fn merge(
             out
         }
         Err(e) => {
-            failed(q, &e).await;
+            failed(q, &e, &classic).await;
             classic
         }
     }
@@ -266,13 +284,22 @@ pub async fn merge(
 
 /// Запись в журнал «граф-роутер не дал маршрут — котировка по классике» (Warn dex.router_graph). Общая для merge и
 /// route_fit.rs merge (решение 294). Принимает: расчёт, ошибку графа. Ошибок нет.
-pub async fn failed(q: &Quoting, e: &crate::gateway::errors::GatewayError) {
+pub async fn failed(q: &Quoting, e: &crate::gateway::errors::GatewayError, classic: &Quote) {
     // Решение 301 (в): брошенный расчёт (срок вышел) — его итог никто не читает, запись журнала не нужна.
     if abandon::is_set() {
         return;
     }
     // Решение 308: «снимка графа нет / отстал» журналирует без спама pools/graph_alarm.rs — не на каждую котировку.
     if e.message.starts_with(graph_read::QUIET) {
+        return;
+    }
+    // Решение 497 (Q9): только при смене причины для монеты (quote/graph_log.rs).
+    if !super::graph_log::failure_is_new(
+        q.ctx.journal.db().id(),
+        &q.ctx.venue().0,
+        &classic.asset.ticker,
+        &e.message,
+    ) {
         return;
     }
     q.ctx
@@ -283,7 +310,31 @@ pub async fn failed(q: &Quoting, e: &crate::gateway::errors::GatewayError) {
                 "граф-роутер не дал маршрут — котировка по классике: {}",
                 e.message
             ),
-            None,
+            Some(serde_json::json!({
+                "asset": classic.asset,
+                "side": classic.side,
+                "qty": classic.qty,
+                "classic_fillable_qty": classic.fillable_qty,
+                "classic_avg_price": classic.avg_price,
+                "classic_route_min_block": classic.route.as_ref().map(|r| r.block),
+                "classic_route_executable": classic.route.as_ref().map(|r| r.executable),
+            })),
+        )
+        .await;
+}
+
+/// Решение 497 (Q9): граф дал маршрут после записанного отказа — одна запись «граф снова даёт маршрут» (Info
+/// dex.router_graph_back). Общая для merge и route_fit.rs merge. Принимает: расчёт, котировку классики (монета). Ошибок нет.
+pub async fn back(q: &Quoting, classic: &Quote) {
+    if !super::graph_log::recovered(q.ctx.journal.db().id(), &q.ctx.venue().0, &classic.asset.ticker) {
+        return;
+    }
+    q.ctx
+        .log(
+            Level::Info,
+            "dex.router_graph_back",
+            format!("граф-роутер снова даёт маршрут: {}", classic.asset.ticker),
+            Some(serde_json::json!({ "asset": classic.asset, "side": classic.side })),
         )
         .await;
 }

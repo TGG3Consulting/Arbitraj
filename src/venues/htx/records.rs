@@ -1,8 +1,10 @@
 //! Файл: venues/htx/records.rs
 //! Что делает: общее у истории депозитов и выводов HTX — запрос последних записей (одна страница наибольшего размера,
 //! новые первыми) и перевод записи в формат ядра (Transfer).
-//! Кто вызывает: deposits.rs, transfers.rs.
-//! От чего зависит: rest.rs, num.rs, ctx.rs, core/types.
+//! Сеть записи (chain монеты, «baseusdc») приводится к сети ядра (baseChainProtocol, «BASEERC20») по справочнику —
+//! core_net; сырое значение — в журнал (аудит круга Base 29.11.2026: сверка зачисления рвалась на сети).
+//! Кто вызывает: deposits.rs, transfers.rs, mod.rs.
+//! От чего зависит: rest.rs, num.rs, ctx.rs, wallet.rs (справочник сетей), core/types.
 //! Настройки: нет.
 //!
 //! Официально — Search for Existed Withdraws and Deposits GET /v1/query/deposit-withdraw («20times/2s», право Read)
@@ -18,8 +20,10 @@ use serde_json::Value;
 
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus};
 use crate::gateway::errors::GatewayResult;
+use crate::storage::journal::Level;
 
 use super::ctx::{Ctx, currency, ticker};
+use super::wallet::{Networks, core_network_of};
 use super::{num, rest};
 
 /// Наибольший размер страницы — официально «[1-500]».
@@ -72,4 +76,35 @@ pub fn transfer(
         fee,
         updated_at: Utc::now(),
     })
+}
+
+/// Что делает: сеть перевода из записи истории (chain монеты) → сеть ядра по справочнику HTX (wallet::core_network_of).
+/// Сырое chain и итог — в журнал venue.transfer (при зачислении/отправке, когда отличаются; не найдено — всегда).
+/// Принимает: окружение, справочник, перевод из записи. Возвращает: перевод с сетью ядра (не найдено — сырое chain,
+/// ядро тогда назовёт несовпадение сети). Ошибки: справочник (связь, формат) — сбой остаётся сбоем.
+pub async fn core_net(ctx: &Ctx, nets: &Networks, mut t: Transfer) -> GatewayResult<Transfer> {
+    if t.network.is_empty() {
+        return Ok(t);
+    }
+    let raw = t.network.clone();
+    match core_network_of(ctx, nets, &t.asset.ticker, &raw).await? {
+        Some(net) => {
+            if net != raw && matches!(t.status, TransferStatus::Credited | TransferStatus::Sent) {
+                let m = format!(
+                    "HTX {}: chain записи «{raw}» → сеть «{net}» ({})",
+                    t.asset.ticker, t.venue_ref
+                );
+                ctx.log(Level::Info, "venue.transfer", m).await;
+            }
+            t.network = net;
+        }
+        None => {
+            let m = format!(
+                "HTX {}: chain записи «{raw}» нет в справочнике сетей монеты ({}) — сеть оставлена как есть",
+                t.asset.ticker, t.venue_ref
+            );
+            ctx.log(Level::Warn, "venue.transfer", m).await;
+        }
+    }
+    Ok(t)
 }

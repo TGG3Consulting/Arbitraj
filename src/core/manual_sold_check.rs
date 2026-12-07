@@ -34,6 +34,8 @@ pub async fn check(core: &Core, deal: &Deal, got: Decimal) -> Result<Option<Stri
         return Ok(None);
     }
     let (ticker, qty, at) = (&deal.direction.asset.ticker, deal.qty, &deal.at.0);
+    // Аудит Base/Ethereum: ввод и котировка — в монете площадки, где монеты (quote_unit.rs).
+    let unit = super::quote_unit::of(core, &deal.at);
     let value = match super::trade_ops::deal_value(core, deal).await {
         Ok((_, q)) => qty * q.avg_price,
         Err(e) => {
@@ -45,12 +47,12 @@ pub async fn check(core: &Core, deal: &Deal, got: Decimal) -> Result<Option<Stri
     let max = value * (Decimal::ONE + pct / Decimal::ONE_HUNDRED);
     if got > max {
         return Err(format!(
-            "введено {got} USDT за {qty} {ticker}, а по рынку остаток стоит {} USDT (котировка продажи на {at}) — больше чем на {pct} % (manual.sold_max_over_pct). Проверьте сумму: только ваша выручка за эти монеты, без выручки бота. Если сумма верна (цена выросла), повторите позже или временно очистите manual.sold_max_over_pct",
+            "введено {got} {unit} за {qty} {ticker}, а по рынку остаток стоит {} {unit} (котировка продажи на {at}) — больше чем на {pct} % (manual.sold_max_over_pct). Проверьте сумму: только ваша выручка за эти монеты, без выручки бота. Если сумма верна (цена выросла), повторите позже или временно очистите manual.sold_max_over_pct",
             value.round_dp(4)
         ));
     }
     Ok(Some(format!(
-        "проверка ввода: остаток по рынку {} USDT, ввод {got} USDT — в пределах {pct} %",
+        "проверка ввода: остаток по рынку {} {unit}, ввод {got} {unit} — в пределах {pct} %",
         value.round_dp(4)
     )))
 }

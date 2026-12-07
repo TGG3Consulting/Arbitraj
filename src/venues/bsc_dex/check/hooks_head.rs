@@ -37,6 +37,7 @@ use crate::storage::journal::Level;
 use super::super::node::call;
 use super::super::pools::listen::Pools;
 use super::super::pools::registry::Entry;
+use super::super::secrets_wait;
 use super::hook_points;
 use super::hook_store;
 use super::hooks_probe;
@@ -99,7 +100,10 @@ pub async fn probe(p: &Pools, e: &Entry) -> Probe {
     let plan = match hooks_probe::ladder(&p.ctx, &p.tokens, &p.reg, &fresh, (buy, sell)).await {
         Ok(Ok(plan)) => plan,
         Ok(Err(why)) => return failed(why, None, Some(block)),
-        Err(err) => return failed(err.message, err.setting, None),
+        Err(err) => {
+            let (why, wait) = secrets_wait::split(err);
+            return failed(why, wait, None);
+        }
     };
     // Ревью 3 (Б4): отказ квотера на точке — эта точка и большие суммы стороны; пул «не прошла» — только обе стороны.
     let got = hooks_probe::measure_plan(&p.ctx, &fresh, &plan, &tag).await;
@@ -111,7 +115,10 @@ pub async fn probe(p: &Pools, e: &Entry) -> Probe {
         }
         Ok(Err(reason)) => failed(reason, None, Some(block)),
         Err(err) if node_fault(&err) => keep(p, e, group, format!("блок {block}: {}", err.message)),
-        Err(err) => failed(err.message, err.setting, Some(block)),
+        Err(err) => {
+            let (why, wait) = secrets_wait::split(err);
+            failed(why, wait, Some(block))
+        }
     }
 }
 

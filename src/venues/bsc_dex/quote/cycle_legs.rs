@@ -9,7 +9,8 @@
 //!   verify.read_parallel_max, одновременно с пределом и со ступенями (pools/load_batch_par.rs), тот же блок и итог;
 //!   состояние кладётся на КЛОНЫ записей (реестр не трогаем). «Не торгуем вслепую»: не перечитался пул — сделки нет.
 //!
-//! Нативный BNB (адрес 0 у пулов V4/Infinity с нативной валютой) внутри цикла в v1 не исполняется — отказ.
+//! Нативная монета сети (адрес 0 у пулов V4/Infinity с нативной валютой; BNB на BSC, ETH на Base и Ethereum) внутри
+//! цикла в v1 не исполняется — отказ.
 //! Решение 438: fresh_at — перечтение на заданном блоке (exec/pool_cond_read.rs читает на нём же условие пулов).
 //! Кто вызывает: quote/cycle_cost.rs, exec/cycle_trade.rs, exec/cycle_dry.rs, exec/pool_cond_read.rs.
 //! От чего зависит: quote/{route_calc, select, graph_legs, verify}.rs, pools/{registry, load, load_batch,
@@ -137,9 +138,10 @@ pub fn entries(q: &Quoting, c: &DexCycle) -> GatewayResult<Vec<Entry>> {
             )));
         }
         if h.token_in == Address::ZERO || h.token_out == Address::ZERO {
-            return Err(no(
-                "нативный BNB внутри цикла в v1 не исполняется (базовая — WBNB, ERC-20)".into(),
-            ));
+            let native = super::super::place_label::native(ctx);
+            return Err(no(format!(
+                "нативная монета {native} внутри цикла в v1 не исполняется (базовая — обёртка dex.native_wrapped, ERC-20)"
+            )));
         }
         prev = h.token_out;
         out.push(
@@ -158,6 +160,10 @@ async fn legs(q: &Quoting, c: &DexCycle, entries: Vec<Entry>) -> GatewayResult<V
     let usdt_dec = q.tokens.decimals(ctx, usdt).await?;
     let mut out = Vec::with_capacity(entries.len());
     for (h, entry) in c.hops.iter().zip(entries) {
+        if !((entry.pool.token0==h.token_in && entry.pool.token1==h.token_out) ||
+             (entry.pool.token1==h.token_in && entry.pool.token0==h.token_out)) {
+            return Err(ctx.err(ErrorCode::NoRoute,"Реальные валюты пула отличаются от поручения цикла"));
+        }
         let side = hop_side(&entry, h.token_in)
             .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "пул шага не соединяет токены шага"))?;
         let usable = select::usable(q, &entry, side, usdt_dec).map_err(|w| {

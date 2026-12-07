@@ -78,6 +78,7 @@ pub(super) async fn report(core: &Core, p: &str, s: &Snap, lifted: Option<&str>,
 
 /// Слепок не снят: причина в запросе (экран) и журнал (только при смене причины). Ошибок нет.
 pub(super) async fn note(core: &Core, p: &str, why: &str) {
+    let _receipt_lock = core.inner.channel_day.read().await;
     let (today, mut book) = super::daily::today_book(core);
     let Some(w) = book.draw_want.get_mut(p) else {
         return;
@@ -87,6 +88,7 @@ pub(super) async fn note(core: &Core, p: &str, why: &str) {
     }
     w.note = Some(why.to_string());
     let trip = super::daily::commit(core, today, book).await;
+    drop(_receipt_lock);
     super::daily_commit::announce(core, &trip).await;
     let text = format!(
         "Слепок баланса направления {} не снят: {why} — действует прежний пик; повтор через 2 минуты (решение 414)",

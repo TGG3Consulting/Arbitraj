@@ -4,7 +4,7 @@
 //! в пул «BNB — USDT» реестра (монета или промежуточная с тикером BNB); нет такого пула — сравнение без газа.
 //! Кто вызывает: quote/mod.rs (прямой пул против пути через промежуточную), quote/smart_quote.rs (умный против Uniswap);
 //! gas_usdt — ещё best_of/extra.rs (решение 123).
-//! От чего зависит: quote/pool_quote.rs, pools/registry.rs, tokens.rs, num.rs.
+//! От чего зависит: quote/rate.rs (best_in), pools/registry.rs (pair_arcs), tokens.rs, num.rs.
 //! Настройки: нет своих.
 //!
 //! Газ BSC на сделку — доли цента; сравнение без газа, когда пула BNB нет, — вопрос Тиграну в Issue #7 (шаг 1e).
@@ -14,7 +14,7 @@ use rust_decimal::Decimal;
 use crate::core::types::{Quote, Side};
 
 use super::super::num;
-use super::{Quoting, pool_quote};
+use super::Quoting;
 
 /// Больший итог из двух котировок. Ошибок нет.
 pub async fn pick(q: &Quoting, a: Quote, b: Quote, side: Side, usdt_dec: u8) -> Quote {
@@ -55,21 +55,17 @@ pub async fn gas_usdt(q: &Quoting, x: &Quote, usdt_dec: u8) -> Option<Decimal> {
         .sum();
     // Решение 211: пулы BNB — по адресу обёртки нативной монеты (dex.native_wrapped, решение 62), не по тикеру.
     let wbnb = super::super::exec::native::wrapped(ctx)?.1;
-    for e in q
-        .reg
-        .by_coin(&wbnb)
-        .into_iter()
-        .filter(|e| e.valid && e.usdt == usdt)
+    if usdt == wbnb
+        && ctx
+            .text("venue.quote_asset")
+            .is_ok_and(|quote| super::vista_pricing::cash(ctx, &quote, usdt))
     {
-        let Ok(dec) = q.tokens.decimals(ctx, e.coin).await else {
-            continue;
-        };
-        let Some(units) = num::to_units(bnb, dec) else {
-            continue;
-        };
-        if let Ok(s) = pool_quote::swap(ctx, &e, e.coin, true, units) {
-            return num::to_decimal(s.amount_out, usdt_dec);
-        }
+        return Some(bnb);
     }
-    None
+    // Аудит 28.11.2026 (rest_18, J): пулы «обёртка — расчётная» — индексом пары (pair_arcs), лучший выход среди
+    // достоверных (rate::best_in), как route_gas.rs; знаки обёртки нативной монеты — num::BNB_DECIMALS (18).
+    let units = num::to_units(bnb, num::BNB_DECIMALS)?;
+    let pools = q.reg.pair_arcs(wbnb, usdt);
+    let out = super::rate::best_in(ctx, &pools, wbnb, wbnb, units).ok()?;
+    num::to_decimal(out, usdt_dec)
 }

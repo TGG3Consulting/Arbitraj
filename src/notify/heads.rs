@@ -3,11 +3,11 @@
 //! случилось, по-русски, без внутренних слов и номеров решений. Описание события для экрана «Уведомления» остаётся
 //! в notify/catalog.rs (title); здесь — только то, что видит человек в телефоне. Если текст события уже начинается
 //! со значка (собран notify/human.rs Msg), заголовок отсюда не добавляется.
-//! Кто вызывает: notify/dispatch.rs.
-//! От чего зависит: notify/human.rs (значки).
+//! Кто вызывает: notify/dispatch.rs; low_gas_text — core/gas_ticker.rs (уведомление risk.low_bnb).
+//! От чего зависит: notify/human.rs (значки, Msg), notify/reason.rs (tidy — для low_gas_text).
 //! Настройки: нет.
 
-use super::human::{INFO, OK, STOP, WARN};
+use super::human::{GREEN, INFO, OK, RED, STOP, WARN};
 
 /// Заголовок события. Принимает: код события. Возвращает: «значок заголовок»; нет в списке — ℹ️ и название из каталога.
 pub fn head(code: &str, title: &str) -> String {
@@ -15,6 +15,22 @@ pub fn head(code: &str, title: &str) -> String {
         Some((icon, h)) => format!("{icon} {h}"),
         None => format!("{INFO} {title}"),
     }
+}
+
+/// Что делает: текст события risk.low_bnb (ключ прежний) с заголовком по тикеру газа площадки — «⚠️ Мало <тикер> на
+/// газ» (аудит 28.11.2026: у BSC — прежний «Мало BNB на газ», у Base/Ethereum — «Мало ETH на газ»). Строки — как у
+/// dispatch::body (тот же шаблон Msg); текст уже со своим заголовком — как есть. Принимает: тикер газа (dex.gas_ticker
+/// площадки), текст причины. Возвращает: текст со своим заголовком (dispatch::body отдаёт его как есть). Ошибок нет.
+pub fn low_gas_text(gas: &str, text: &str) -> String {
+    if super::human::has_head(text) {
+        return text.to_string();
+    }
+    let (id, rest) = super::human::split_deal(text);
+    let mut m = super::human::Msg::new(WARN, format!("Мало {gas} на газ"));
+    for l in super::reason::tidy(rest).lines() {
+        m = m.line(l);
+    }
+    m.id(id.unwrap_or_default()).render()
 }
 
 /// Значок и заголовок события. Возвращает: None — события нет в списке.
@@ -60,13 +76,16 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "risk.reconcile_paused" => (WARN, "Пауза от сверки балансов"),
         "risk.reconcile_resumed" => (OK, "Балансы сошлись — пауза от сверки снята"),
         "risk.auto_resumed" => (OK, "Пауза снята сама — причина ушла"),
-        "risk.low_bnb" => (WARN, "Мало BNB на газ"),
+        // Аудит 28.11.2026: заголовок с тикером газа площадки собирает low_gas_text (BNB у BSC, ETH у Base/Ethereum);
+        // этот — только когда тикер не прочитан (dex.gas_ticker не задана).
+        "risk.low_bnb" => (WARN, "Мало монеты газа"),
         "risk.low_usdt" => (WARN, "Мало USDT для покупок"),
         "venue.disconnected" => (WARN, "Связь с площадкой потеряна"),
         "venue.reconnected" => (OK, "Связь с площадкой восстановлена"),
         "venue.rate_limited" => (WARN, "Слишком частые запросы к площадке"),
         "dex.receipts_stuck" => (WARN, "Данные блоков BSC отстают — пулы перечитаны"),
         "dex.node_stalled" => (STOP, "Узел BSC: блок не растёт"),
+        "dex.hanji_book_failed" => (WARN, "Книга Hanji не опубликована"),
         "dex.node_resumed" => (OK, "Узел BSC: блоки снова идут"),
         "dex.pool_unread" => (WARN, "Пул DEX не читается"),
         "dex.graph_stale" => (WARN, "Граф маршрутов DEX отстал — котировки по классике"),
@@ -83,6 +102,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "coin.blacklisted" => (WARN, "Монета в чёрном списке"),
         "coin.credit_shortfall" => (WARN, "Пришло меньше монет, чем ожидали — монета в чёрном списке"),
         "coin.sell_slip" => (WARN, "Продажи хуже плана подряд — монета в чёрном списке"),
+        "coin.presell_cut" => (WARN, "Монеты в симуляции не нарисованы — объём урезан до чужих балансов"),
         "coin.exit_gap" => (WARN, "Реальный выход продажи ниже модели — монета закрыта для входа"),
         "venue.account_problem" => (WARN, "Проблема в аккаунте биржи — исправьте"),
         "venue.withdraw_limit" => (STOP, "Лимит вывода биржи исчерпан — биржа на паузе"),
@@ -108,12 +128,22 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "send.outcome_unknown" => (STOP, "Итог операции неизвестен — нужна проверка"),
         "outcome.resolved" => (OK, "Исход операции выяснен ботом"),
         "outcome.unresolved" => (STOP, "Исход операции бот не выяснил — нужна проверка"),
-        "send.queue_halted" => (STOP, "Кошелёк DEX остановлен до проверки"),
+        "send.queue_halted" => (RED, "Кошелёк DEX остановлен до проверки"),
+        "wallet.persist_failed" => (STOP, "Не записывается состояние кошелька"),
+        "wallet.persist_ok" => (OK, "Состояние кошелька снова записывается"),
         "venue.money_event_delayed" => (WARN, "Бот узнал о событии по деньгам с задержкой"),
         "dex.swap_waits_inflow" => (WARN, "Обмен на DEX ждёт поступления в кошелёк"),
+        "dex.rfq_skipped" => (WARN, "Источник RFQ DEX не участвует в котировке"),
         "dex.rebuilt_after_approve" => (INFO, "Обмен на DEX пересобран после разрешения"),
         "send.tip_share_max" => (WARN, "Доля чаевых DEX дошла до максимума"),
-        "send.queue_released" => (OK, "Кошелёк DEX снова работает"),
+        "send.queue_released" => (GREEN, "Кошелёк DEX снова работает"),
+        "send.queue_alert" => (RED, "Очередь кошелька занята"),
+        "gas.buy_needed" => (RED, "Нет газа на кошельке"),
+        "gas.funded" => (GREEN, "Газ пришёл"),
+        "deal.restart_summary" => (RED, "Сделки после перезапуска"),
+        "send.tip_blocked" => (WARN, "Чаевые канала заблокированы"),
+        "send.tip_unblocked" => (OK, "Чаевые канала снова платятся"),
+        "manual.gas_reask" => (RED, "Продажа не входит — продать по цене сейчас?"),
         "executor.deployed" => (INFO, "Развёртывание исполнителя"),
         "bundle.assembled" => (INFO, "Бандл DEX собран"),
         "bundle.simulated" => (OK, "Бандл DEX прошёл проверку"),
@@ -123,7 +153,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "bundle.not_included" => (WARN, "Бандл DEX не попал в блок — газ не потрачен"),
         "usdt.relayed" => (OK, "USDT перегнаны"),
         "usdt.relay_failed" => (STOP, "Перегон USDT не состоялся"),
-        "usdt.not_returned" => (WARN, "USDT не вернулись на площадку покупки"),
+        "usdt.not_returned" => (WARN, "Выручка не вернулась на площадку покупки"),
         "wallet.added" => (INFO, "Кошелёк DEX добавлен"),
         "wallet.mapping_changed" => (INFO, "Привязка кошельков изменена"),
         "wallet.executor_deployed" => (OK, "Исполнитель кошелька развёрнут"),

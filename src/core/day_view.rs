@@ -63,6 +63,8 @@ impl LimitView {
 /// Итог дня для экрана «Управление».
 #[derive(Debug, Clone, Serialize)]
 pub struct DayView {
+    #[serde(skip)]
+    pub(super) channel_cost_entries: BTreeMap<String, super::channel_cost_recovery::DayCost>,
     pub date: NaiveDate,
     /// Всего за день: факт + оценки позиций (остановленных и «Беру на себя»), учтённых сегодня.
     pub result_usd: Decimal,
@@ -133,6 +135,7 @@ pub struct PairDay {
 impl Default for DayView {
     fn default() -> Self {
         DayView {
+            channel_cost_entries: Default::default(),
             date: Utc::now().date_naive(),
             result_usd: Decimal::ZERO,
             final_usd: Decimal::ZERO,

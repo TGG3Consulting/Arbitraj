@@ -14,7 +14,7 @@
 //! источник). Ошибка в настройке узлов списка (receipts_nodes.rs) — один обрыв с причиной, лента ждёт её исправления.
 //! Полный сброс держит запрет котировок («сброс», events_lag.rs), пока пачки старой ленты не сделали пулы
 //! недостоверными. Бюджет узла: когда окно заполнилось и при смене bsc.node_http_rps — в журнал, сколько вызовов в секунду
-//! берёт лента (2 × блоков в секунду по факту, receipts_budget.rs).
+//! берёт лента (3 × блоков в секунду по факту, receipts_budget.rs).
 //! Кто вызывает: node/receipts.rs (Feed::open запускает).
 //! От чего зависит: receipts.rs (Feed), receipts_chain.rs, receipts_io.rs, receipts_budget.rs, heads.rs, ctx.rs.
 //! Настройки: bsc.pool_events_source, bsc.receipts_max_lag_blocks, bsc.receipts_reorg_depth, bsc.receipts_retry_ms,
@@ -23,7 +23,6 @@
 use std::sync::Weak;
 use std::time::Duration;
 
-use crate::settings::live::Watch;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
@@ -62,10 +61,10 @@ pub(super) async fn run(weak: Weak<Inner>, ctx: Ctx, heads: Heads) {
         }
         // Ошибка в настройке узлов (не https, темп 0, список не читается) — один обрыв с причиной, дальше лента ждёт
         // её исправления: без повторов и сбросов по кругу (ревью #62). Подписка на изменения — до проверки.
-        let mut fix = Watch::new(
-            ctx.settings.subscribe(),
-            vec!["bsc.receipts_node".into(), "bsc.pool_events_source".into()],
-        );
+        let mut fix = ctx.watch(vec![
+            "bsc.receipts_node".into(),
+            "bsc.pool_events_source".into(),
+        ]);
         if let Err(e) = super::receipts_nodes::list(&ctx) {
             let why = format!("{} — лента стоит до исправления настройки", e.message);
             if why != said {

@@ -29,6 +29,8 @@ use super::chain::{self, Step};
 use super::native::Wrap;
 use super::ur;
 
+pub(super) use super::market_call::DirectCall;
+
 /// План обмена.
 #[derive(Debug, Clone)]
 pub struct Plan {
@@ -41,6 +43,8 @@ pub struct Plan {
     pub token_out: Address,
     /// Команды обмена (без проверки баланса).
     steps: Vec<(u8, Bytes)>,
+    /// Аргументы прямого модуля; он сам измеряет выход на кошельке в том же вызове.
+    direct_market: Option<Box<DirectCall>>,
     /// Сумма минимумов выхода (не 0).
     min_total: U256,
     deadline: U256,
@@ -49,6 +53,13 @@ pub struct Plan {
 }
 
 impl Plan {
+    pub(super) fn direct_market(&self) -> Option<DirectCall> {
+        self.direct_market.as_deref().cloned()
+    }
+    pub(super) fn set_direct_market(&mut self, call: DirectCall) {
+        self.direct_market = Some(Box::new(call));
+    }
+
     /// Собирает план. Принимает: разрешения, роутер, кошелёк, выходной токен, команды, сумму минимумов, срок.
     /// Ошибки: Internal — сумма минимумов 0 (обмен без минимума не отправляется).
     pub fn new(
@@ -71,6 +82,7 @@ impl Plan {
             wallet,
             token_out,
             steps,
+            direct_market: None,
             min_total,
             deadline,
             native: Wrap::None,
@@ -93,6 +105,11 @@ impl Plan {
                 "минимум выхода 0 — обмен без минимума не отправляется",
             ));
         }
+        if let Some(call) = self.direct_market.as_deref_mut() {
+            call.set_remeasured_minimum(m).ok_or_else(|| ctx.err(
+                ErrorCode::NoRoute, "Поручение не обеспечивает пересчитанный минимум выхода",
+            ))?;
+        }
         self.min_total = m;
         Ok(self)
     }
@@ -102,8 +119,20 @@ impl Plan {
         self.min_total
     }
 
+    /// UNWRAP checks the WBNB the router can unwrap, not the wallet's existing balance.
+    pub(super) fn tip_output_floor(&self, base: U256, minimum: U256) -> Option<U256> {
+        match self.native {
+            Wrap::Unwrap => Some(minimum),
+            _ => base.checked_add(minimum),
+        }
+    }
+
     /// Сколько BNB (wei) уходит с транзакцией обмена: сумма WRAP_ETH или 0. Ошибок нет.
+    pub(super) fn ekubo_proof(&self)->Option<super::ekubo_v2_fact::Proof>{super::ekubo_v2_fact::Proof::of(self,self.deadline)}
     pub fn value(&self) -> U256 {
+        if let Some(value) = self.direct_market().and_then(DirectCall::native_value) {
+            return value;
+        }
         match self.native {
             Wrap::Wrap(v) => v,
             _ => U256::ZERO,
@@ -115,6 +144,9 @@ impl Plan {
     /// Нативная монета: WRAP_ETH(роутер, сумма) первой командой; покупка — UNWRAP_WETH(кошелёк, сумма минимумов)
     /// последней вместо BALANCE_CHECK_ERC20 (база тогда не нужна).
     pub fn data(&self, base: U256) -> Bytes {
+        if let Some(direct) = self.direct_market() {
+            return direct.data(self.token_out, self.min_total, self.wallet, self.deadline);
+        }
         let mut steps = Vec::with_capacity(self.steps.len() + 2);
         if let Wrap::Wrap(v) = self.native {
             steps.push((ur::WRAP_ETH, ur::native(ur::ADDRESS_THIS, v)));
@@ -160,6 +192,69 @@ pub async fn build(
         return Err(ctx.err(ErrorCode::Internal, "план без шагов"));
     };
     let e = &first.entry;
+    if let Some(market)=super::market_plan::Market::of(e){
+        return Err(ctx.err(ErrorCode::NoRoute,market.missing_selection()));
+    }
+    if super::super::quote::ekubo_v2_pricing::enabled(e) {return Box::pin(super::ekubo_v2_direct::plan(ctx,steps,wallet,now,all_approvals)).await;}
+    if super::vault_direct::enabled(e) {
+        return Box::pin(super::vault_direct::plan(ctx,steps,wallet,now,all_approvals)).await;
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::Surge || super::super::quote::vista_pricing::is_vista(e) || (super::vista_direct::native() && super::super::quote::vista_pricing::native_router(e)) {
+        return Box::pin(super::vista_direct::plan(
+            ctx,
+            steps,
+            wallet,
+            now,
+            all_approvals,
+        ))
+        .await;
+    }
+    if super::super::quote::oasis_pricing::is_oasis(e) {
+        return Box::pin(super::oasis_direct::plan(
+            ctx,
+            steps,
+            wallet,
+            now,
+            all_approvals,
+        ))
+        .await;
+    }
+    if super::super::pools::sectorone::enabled(e) {return Box::pin(super::sectorone::plan(ctx,steps,wallet,now,all_approvals)).await;}
+    if super::super::quote::frax_pricing::is_frax(e) {
+        return Box::pin(super::frax_direct::plan(
+            ctx,
+            steps,
+            wallet,
+            now,
+            all_approvals,
+        ))
+        .await;
+    }
+    if e.family.variant == super::super::pools::family_variant::Variant::DeltaSwap {
+        return Box::pin(super::delta_direct::plan(
+            ctx,
+            steps,
+            wallet,
+            now,
+            all_approvals,
+        ))
+        .await;
+    }
+    if e.family.variant == super::super::pools::family_variant::Variant::WhiteSwap
+        || super::super::quote::router_pricing::is_native(e)
+    {
+        return Box::pin(super::white_direct::plan(
+            ctx,
+            steps,
+            wallet,
+            now,
+            all_approvals,
+        ))
+        .await;
+    }
+    if e.family.direct_module() {
+        return super::solidly_direct::plan(ctx, steps, wallet, now, all_approvals).await;
+    }
     let router = ctx.dex_addr("dex.universal_router", e.family.id)?;
     let permit2 = ctx.dex_addr("dex.permit2", e.family.id)?;
     let deadline = U256::from(now + ctx.int("dex.deadline_s")?);
@@ -181,7 +276,7 @@ pub async fn build(
                 "минимум шага 0 — обмен без минимума не отправляется",
             ));
         }
-        commands.push(chain::command(ctx, s, fmt, wallet)?);
+        commands.push(chain::routed_command(ctx, s, fmt, wallet, (router, permit2)).await?);
     }
     Plan::new(
         ctx,

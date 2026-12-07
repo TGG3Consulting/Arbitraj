@@ -37,6 +37,7 @@ use super::wait::{Pacer, Unit};
 
 /// Что известно о переводе к моменту зачисления по блокчейну.
 pub struct Chain<'a> {
+    pub units: Option<super::settlement_unit::UnitRatio>,
     pub deal: &'a str,
     pub from: &'a VenueId,
     pub to: &'a VenueId,
@@ -86,12 +87,16 @@ pub async fn finish(
     let by = format!("по блокчейну, не дожидаясь API {}", c.from.0);
     super::transfer_credit::done(core, &leg, &credited, hit.at, &by).await;
     super::transfer_credit::to_trading(core, &leg, &c.gw_to, &credited).await;
-    tokio::spawn(super::credit_mismatch::confirm(
-        core.clone(),
-        super::credit_mismatch::owned(&leg),
-        c.gw_to.clone(),
-        ticket,
-    ));
+    // Для адресного ERC-20 зачисления квитанция и её подтверждения уже проверены перед finish.
+    if !c.gw_to.needs_deposit_claim(c.asset) {
+        // Решение 502: класс сделки — в задачу (task_local не наследуется).
+        tokio::spawn(crate::gateway::urgency::inherit(super::credit_mismatch::confirm(
+            core.clone(),
+            super::credit_mismatch::owned(&leg),
+            c.gw_to.clone(),
+            ticket,
+        )));
+    }
     let mut sent = c.created.clone();
     sent.tx_hash = Some(hash.clone());
     sent.status = TransferStatus::Sent;
@@ -100,7 +105,14 @@ pub async fn finish(
     let (d, f, t, a) = (c.deal, c.from, c.to, c.asset);
     let fee = c.created.fee.as_ref();
     let later = match fee {
-        Some(_) => {
+        Some(fee_from_create)
+            if c.qty - fee_from_create.amount == credited.amount
+                || (c.created.status == TransferStatus::Sent
+                    && c.created
+                        .tx_hash
+                        .as_deref()
+                        .is_some_and(|h| confirmed_hash(h, &hash))) =>
+        {
             super::credit_shortfall::check(
                 core,
                 d,
@@ -111,18 +123,30 @@ pub async fn finish(
                 c.qty,
                 credited.amount,
                 fee,
+                Some(super::credit_shortfall::CreditProof {
+                    accepted_id: &c.created.venue_ref,
+                    sender: &c.created,
+                    receiver: &credited,
+                    wallet: &c.gw_to,
+                }),
+                c.units,
+                // Решение 495: зачисление по блокчейну — только перевод сделки (transfers.rs go, chain = да).
+                super::transfer_tax::Carry::Deal,
             )
             .await;
             None
         }
-        None => Some(Later {
+        _ => Some(Later {
             asset: a.clone(),
             net_from: c.net_from.to_string(),
             qty: c.qty,
-            credited: credited.amount,
+            credited: credited.clone(),
+            wallet: c.gw_to.clone(),
+            units: c.units,
         }),
     };
-    tokio::spawn(sender_hash(
+    // Решение 502: класс сделки — в задачу (task_local не наследуется).
+    tokio::spawn(crate::gateway::urgency::inherit(sender_hash(
         core.clone(),
         Check {
             deal: c.deal.to_string(),
@@ -130,13 +154,13 @@ pub async fn finish(
             to: c.to.clone(),
             ticker: c.asset.ticker.clone(),
             coin: super::coin_key::scope_id(c.asset),
-            venue_ref: c.created.venue_ref.clone(),
+            created: c.created,
             hash: hash.clone(),
             started: c.started,
             gw: c.gw_from.clone(),
             later,
         },
-    ));
+    )));
     let note = super::credit_chain::note(c.from, credited.amount, &c.asset.ticker, &hash);
     (sent, credited, note)
 }
@@ -149,7 +173,7 @@ struct Check {
     ticker: String,
     /// Решение 211: id области «монета» настроек (адрес; без адреса — тикер).
     coin: String,
-    venue_ref: String,
+    created: Transfer,
     /// Хеш пришедшей транзакции.
     hash: String,
     started: DateTime<Utc>,
@@ -160,15 +184,17 @@ struct Check {
 
 /// Решение 253 (д): что нужно отложенной проверке зачисления (credit_shortfall.rs).
 struct Later {
+    units: Option<super::settlement_unit::UnitRatio>,
     asset: Asset,
     net_from: String,
     qty: Decimal,
-    credited: Decimal,
+    credited: Transfer,
+    wallet: Arc<dyn Venue>,
 }
 
 /// Что делает: отложенная проверка зачисления с фактической комиссией из статуса вывода (решение 253 (д)); комиссии нет
 /// (статус не получен) — как раньше, по справочнику сетей. Принимает: ядро, сверку, комиссию. Ошибок нет.
-async fn shortfall(core: &Core, c: &Check, fee: Option<&crate::core::types::Cost>) {
+async fn shortfall(core: &Core, c: &Check, sender: Option<&Transfer>) {
     if let Some(l) = &c.later {
         let (d, f, t) = (c.deal.as_str(), &c.from, &c.to);
         super::credit_shortfall::check(
@@ -178,12 +204,31 @@ async fn shortfall(core: &Core, c: &Check, fee: Option<&crate::core::types::Cost
             t,
             &l.asset,
             &l.net_from,
-            l.qty,
-            l.credited,
-            fee,
+            sender
+                .filter(|_| c.gw.use_net_withdrawal_budget())
+                .map_or(l.qty, |s| s.amount),
+            l.credited.amount,
+            sender
+                .and_then(|s| s.fee.as_ref())
+                .or(c.created.fee.as_ref()),
+            sender.map(|s| super::credit_shortfall::CreditProof {
+                accepted_id: &c.created.venue_ref,
+                sender: s,
+                receiver: &l.credited,
+                wallet: &l.wallet,
+            }),
+            l.units,
+            // Решение 495: только перевод сделки (зачисление по блокчейну, transfers.rs go, chain = да).
+            super::transfer_tax::Carry::Deal,
         )
         .await;
     }
+}
+
+/// Пустые хеши не подтверждают транзакцию. Для непустых — та же нормализация, что у ожидания в сети.
+fn confirmed_hash(sender: &str, received: &str) -> bool {
+    let sender = norm(sender);
+    !sender.is_empty() && sender == norm(received)
 }
 
 /// Фоном: хеш вывода от биржи и сверка с пришедшей транзакцией (опрос withdrawal_status, не дольше
@@ -224,12 +269,12 @@ async fn sender_hash(core: Core, c: Check) {
     let quiet = Notify::new();
     let mut pacer = Pacer::new("venue.status_poll_ms", Unit::Ms, Some(c.from.0.clone()));
     while tokio::time::Instant::now() < end {
-        match c.gw.withdrawal_status(&c.venue_ref).await {
+        match c.gw.withdrawal_status_for(&c.created).await {
             Ok(t) if t.tx_hash.is_some() && t.status != TransferStatus::Pending => {
                 // Решение 253 (д): фактическая комиссия вывода (у Binance — transactionFee истории выводов).
-                shortfall(&core, &c, t.fee.as_ref()).await;
-                let tx = t.tx_hash.unwrap_or_default();
-                if norm(&tx) == norm(&c.hash) {
+                let tx = t.tx_hash.as_deref().unwrap_or_default();
+                if confirmed_hash(tx, &c.hash) {
+                    shortfall(&core, &c, Some(&t)).await;
                     let text = format!("{head}; хеш вывода от {} совпал", c.from.0);
                     deps.log(
                         Level::Info,
@@ -245,6 +290,9 @@ async fn sender_hash(core: Core, c: Check) {
                         c.from.0
                     );
                     report(&core, &c.from, Level::Error, text).await;
+                    if c.created.fee.is_some() {
+                        shortfall(&core, &c, None).await;
+                    }
                 }
                 return;
             }
@@ -280,4 +328,26 @@ async fn report(core: &Core, from: &VenueId, level: Level, text: String) {
     let tg = crate::notify::human::from_core("exec.chain_hash_mismatch", Some(&from.0), &text);
     deps.notify("exec.chain_hash_mismatch", Some(&from.0), &tg)
         .await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::confirmed_hash;
+    use serde_json::Value;
+
+    #[test]
+    fn a_different_or_empty_hash_cannot_confirm_the_deferred_withdrawal_fee() {
+        let record: Value = serde_json::from_str(include_str!(
+            "../../tests/data/poloniex_withdraw_alias_2026-11-23/ledger.json"
+        ))
+        .unwrap();
+        let sender = record["sent"]["tx_hash"].as_str().unwrap();
+        let credited = record["credited"]["tx_hash"].as_str().unwrap();
+        assert!(confirmed_hash(sender, credited));
+        assert!(!confirmed_hash(
+            sender,
+            record["sent"]["venue_ref"].as_str().unwrap()
+        ));
+        assert!(!confirmed_hash("", ""));
+    }
 }

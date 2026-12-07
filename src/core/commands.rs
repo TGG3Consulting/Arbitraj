@@ -119,7 +119,7 @@ impl Core {
     }
 
     /// Проверка источника и выполнение.
-    async fn run_command(&self, cmd: &ManualCommand) -> Result<String, String> {
+    pub(super) async fn run_command(&self, cmd: &ManualCommand) -> Result<String, String> {
         if let CommandSource::Telegram { chat } = &cmd.source {
             // Решение 176: чат — один из чатов ролей (notify/roles.rs); какая кнопка из какой роли — проверил notify.
             // Настройка может быть @username чата — тогда совпадение уже проверил notify (roles::chat_matches),
@@ -128,8 +128,32 @@ impl Core {
                 return Err(format!("чат {chat} — не настроенный чат уведомлений"));
             }
         }
+        // Аудит 3A А1 (T Ж): кнопки сделки, исход которой выясняется после перезапуска, — «выясняется».
+        if let Some(t) = deal_of(&cmd.action).and_then(super::restart_resolve::blocked) {
+            return Err(t);
+        }
+        // Аудит 4 N4: кнопки по алерту сделки и по кошельку сделки, которая выясняется, — тоже «выясняется».
+        if let Some(t) = self.resolving_by_ref(&cmd.action) {
+            return Err(t);
+        }
+        if let ManualAction::QuotedSale {
+            record,
+            quote_id,
+            away,
+        } = &cmd.action
+        {
+            return self.execute_sale_price(record, quote_id, *away).await;
+        }
         // Решение 176: «Перевести USDT» (Telegram «Управление» и интерфейс) — usdt_transfer.rs.
         if let Some(r) = super::usdt_transfer::command(self, &cmd.action, &who(cmd)).await {
+            return r;
+        }
+        // Решение 497 (M1): ответы на «Продать?» при газе выше потолка — manual_gas.rs.
+        if let Some(r) = super::manual_gas::command(self, &cmd.action, &who(cmd)).await {
+            return r;
+        }
+        // Решение 497 (spec-T Б): «Купить газ» / «Повторить вывод газа» — gas_buy.rs.
+        if let Some(r) = super::gas_buy::command(self, &cmd.action, &who(cmd)).await {
             return r;
         }
         // Решение 174: «Продать» панели «Балансы» — balance_sell.rs.
@@ -138,6 +162,12 @@ impl Core {
         }
         // Решение 405: «Отменить ожидание» ручного действия, ждущего окончания сделок монеты — manual_wait.rs.
         if let Some(r) = super::manual_wait::command(self, &cmd.action) {
+            return r;
+        }
+        // Решение владельца 30.11.2026 (T-SETTLE-IOC): кнопки записи «конверсия не прошла» — settlement_convert_manual.rs.
+        if let Some(r) =
+            super::settlement_convert_manual::command(self, &cmd.action, &who(cmd)).await
+        {
             return r;
         }
         // Решение 163: «Перегнать» / «Перегнано вручную» записи «USDT не вернулись» — manual_usdt.rs.
@@ -153,6 +183,7 @@ impl Core {
         let gone = match &cmd.action {
             ManualAction::SellNow { alert_id }
             | ManualAction::SellNowReturn { alert_id }
+            | ManualAction::CheckWithdrawalBalance { alert_id, .. }
             | ManualAction::TakeOver { alert_id } => (!lk(&self.inner.alerts)
                 .contains_key(alert_id))
             .then(|| format!("алерт {alert_id}")),
@@ -171,6 +202,10 @@ impl Core {
                 "{what} уже закрыт(а) или не существует — команда проигнорирована"
             ));
         }
+        // Решение 497 (M1, Р13.12): ручная продажа при газе выше потолка — сначала вопрос «Продать?» (manual_gas.rs).
+        if let Some(r) = super::manual_gas::precheck(self, &cmd.action).await {
+            return r;
+        }
         let who = who(cmd);
         match &cmd.action {
             ManualAction::SellNow { alert_id } => {
@@ -178,6 +213,9 @@ impl Core {
             }
             ManualAction::SellNowReturn { alert_id } => {
                 super::manual::sell_now(self, alert_id, true).await
+            }
+            ManualAction::CheckWithdrawalBalance { alert_id, auto } => {
+                super::withdraw_recovery::check(self, alert_id, *auto).await
             }
             ManualAction::TakeOver { alert_id } => {
                 super::manual::take_over(self, alert_id, &who).await
@@ -300,5 +338,66 @@ pub fn who(cmd: &ManualCommand) -> String {
         (CommandSource::Ui, _) => "интерфейс".to_string(),
         (CommandSource::Telegram { chat }, Some(by)) => format!("Telegram {chat}, {by}"),
         (CommandSource::Telegram { chat }, None) => format!("Telegram {chat}"),
+    }
+}
+
+/// Сделка, к которой относится ручная кнопка (для отказа «выясняется после перезапуска»). Принимает: действие.
+/// Возвращает: id сделки или None. Ошибок нет.
+fn deal_of(a: &ManualAction) -> Option<&str> {
+    match a {
+        ManualAction::SellHalted { deal_id }
+        | ManualAction::SellHaltedReturn { deal_id }
+        | ManualAction::SoldManually { deal_id, .. }
+        | ManualAction::ConvertedManually { deal_id, .. }
+        | ManualAction::KeepUsdc { deal_id }
+        | ManualAction::ConvertMarket { deal_id }
+        | ManualAction::UsdtRetry { deal_id }
+        | ManualAction::UsdtReturnedManually { deal_id, .. } => Some(deal_id),
+        ManualAction::GasConfirm { deal, .. } | ManualAction::GasConfirmNo { deal, .. } => {
+            Some(deal)
+        }
+        ManualAction::QuotedSale { record, .. } => Some(record),
+        _ => None,
+    }
+}
+
+impl Core {
+    /// Что делает: аудит 4 N4 — кнопка по алерту (SellNow, SellNowReturn, TakeOver, CheckWithdrawalBalance) ведёт к
+    /// сделке, которая выясняется после перезапуска, или кнопка по кошельку (SellBalance, ReleaseWalletQueue) — к
+    /// кошельку такой сделки. Принимает: действие. Возвращает: текст отказа или None. Ошибок нет.
+    fn resolving_by_ref(&self, a: &ManualAction) -> Option<String> {
+        let now = super::restart_resolve::now_all();
+        if now.is_empty() {
+            return None;
+        }
+        match a {
+            ManualAction::SellNow { alert_id }
+            | ManualAction::SellNowReturn { alert_id }
+            | ManualAction::TakeOver { alert_id }
+            | ManualAction::CheckWithdrawalBalance { alert_id, .. } => {
+                // Аудит 5 N4: алерт не найден — мог относиться к сделке в выяснении: отказ «выясняется».
+                match lk(&self.inner.alerts).get(alert_id).map(|(a, _)| a.deal_id.clone()) {
+                    Some(deal) => super::restart_resolve::blocked(&deal),
+                    None => Some(format!(
+                        "алерт {alert_id} не найден, а сделки выясняются после перезапуска ({}) — дождитесь сводки",
+                        now.join(", ")
+                    )),
+                }
+            }
+            ManualAction::SellBalance { account, .. } => now.iter().find_map(|d| {
+                let acc = super::dex_account::of_deal(self, d).ok().flatten()?;
+                (acc.0 == *account).then(|| super::restart_resolve::blocked(d)).flatten()
+            }),
+            ManualAction::ReleaseWalletQueue { wallet: Some(w), .. } => now.iter().find_map(|d| {
+                let acc = super::dex_account::of_deal(self, d).ok().flatten()?;
+                (acc.0 == *w).then(|| super::restart_resolve::blocked(d)).flatten()
+            }),
+            // Аудит 5 N4: очередь без кошелька — площадка; сделка в выяснении на этой площадке — отказ.
+            ManualAction::ReleaseWalletQueue { venue, wallet: None, .. } => now.iter().find_map(|d| {
+                let on = lk(&self.inner.deals).get(d).is_some_and(|x| x.at.0 == *venue);
+                on.then(|| super::restart_resolve::blocked(d)).flatten()
+            }),
+            _ => None,
+        }
     }
 }

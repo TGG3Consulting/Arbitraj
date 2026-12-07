@@ -40,8 +40,9 @@ use super::super::quote::Quoting;
 use super::super::quote::graph_route::{self, GraphForm};
 use super::super::wallet::nonce::Nonces;
 pub use super::order::{check_price, order, worst_positive};
+pub(super) use super::swap_send::send_swap;
 pub use super::swap_send::{
-    no_new_approvals, rebuilt_notice, send_approvals, send_swap, with_approve_gas,
+    no_new_approvals, rebuilt_notice, send_approvals, with_approve_gas,
 };
 use super::txs::Env;
 use super::{bundle_trade, executor, result, trade_direct, trade_smart, verify_gate};
@@ -55,6 +56,9 @@ pub async fn trade(
     nonces: &Nonces,
     req: TradeRequest,
 ) -> GatewayResult<TradeResult> {
+    // Решение 500 (Р21 п. 1): очередь кошелька остановлена — попытка сделки к узлу не ходит (ни верификации, ни сборки,
+    // ни approve): та же ошибка QueueHalted «не отправлено», что дал бы acquire после всех запросов.
+    nonces.not_halted(&q.ctx)?;
     let who = req.route.as_ref().map_or(result::BY_DIRECT, |r| {
         by_whom(
             &q.ctx,
@@ -64,7 +68,27 @@ pub async fn trade(
         )
     });
     // Решение 231 (дополнение): подпись — и в «чем найти» ошибки «исход неизвестен» (позднее выяснение подпишет так же).
-    result::by(run(q, env, nonces, req).await, who).map_err(|e| super::swap_ctx::who(e, who))
+    let oasis_route = req
+        .route
+        .as_ref()
+        .filter(|r| {
+            r.legs.iter().flat_map(|l| &l.hops).any(|hop| {
+                q.reg
+                    .entry(&hop.pool)
+                    .is_some_and(|e| super::super::quote::oasis_pricing::is_oasis(&e))
+            })
+        })
+        .cloned();
+    // The same route future is polled in its current task, with the Oasis context when needed.
+    // Решение 497 (E1): подпись операции для алерта застревания (exec/op_label.rs).
+    let (side, coin) = (req.side, req.asset.ticker.clone());
+    let trade = Box::pin(super::op_label::scope(side, coin, run(q, env, nonces, req)));
+    let result = if let Some(route) = oasis_route {
+        super::oasis_direct::scope(q, &route, trade).await
+    } else {
+        trade.await
+    };
+    result::by(result, who).map_err(|e| super::swap_ctx::who(e, who))
 }
 
 /// Кто исполнит маршрут — по тем же правилам, что выбор пути в run: умный режим — умный; граф — по форме
@@ -72,6 +96,31 @@ pub async fn trade(
 /// иначе прямой. Ошибок нет (адрес не читается — подпись бандла, сама сделка вернёт ошибку настройки).
 fn by_whom(ctx: &Ctx, reg: &Registry, route: &DexRoute, native: bool) -> &'static str {
     match route.mode {
+        RouteMode::NativeRfqSettlement(_) => super::super::native_rfq::LABEL,
+        RouteMode::Rfq(_) | RouteMode::RfqIndicative => {
+            // У первых маршрутов Hashflow отсутствовал маркер источника. Для отправленного
+            // обмена восстановление берёт первоначальное имя исполнителя из SwapCtx.who.
+            match route.exec_note.as_deref() {
+                Some(super::super::dexalot::LABEL) => super::super::dexalot::LABEL,
+                Some(super::super::tokenlon::LABEL) => super::super::tokenlon::LABEL,
+                Some(super::super::airswap::LABEL) => super::super::airswap::LABEL,
+                Some(super::super::textile::LABEL) => super::super::textile::LABEL,
+                Some(super::super::epsilon::DIRECT) => super::super::epsilon::DIRECT,
+                Some(super::super::epsilon::LABEL) => super::super::epsilon::LABEL,
+                Some(super::super::gladius::LABEL) => super::super::gladius::LABEL,
+                Some(super::super::native_rfq::LABEL) => super::super::native_rfq::LABEL,
+                _ => "Hashflow RFQT",
+            }
+        }
+        RouteMode::ZeroEx(_) => super::super::zeroex::LABEL,
+        RouteMode::PropSettlementSlot(_) => "PropAMM",
+        RouteMode::Slot(_) | RouteMode::SlotIndicative => "FermiSwap",
+        RouteMode::PancakeX(_) => super::super::pancakex::market::LABEL,
+        RouteMode::Raindex(_) | RouteMode::RaindexSettlement(_) => super::super::raindex::LABEL,
+        RouteMode::Relay(_) | RouteMode::RelayIndicative => "Ryze",
+        RouteMode::Orderbook(_) | RouteMode::OrderbookIndicative if route.exec_note.as_deref()==Some(super::super::epsilon::DIRECT) => super::super::epsilon::DIRECT,
+        RouteMode::Orderbook(_) | RouteMode::OrderbookIndicative if route.exec_note.as_deref()==Some(super::super::epsilon::LABEL) => super::super::epsilon::LABEL,
+        RouteMode::Orderbook(_) | RouteMode::OrderbookIndicative => "Hanji",
         RouteMode::Smart => result::BY_SMART,
         RouteMode::Graph => match graph_route::graph_form(ctx, route) {
             GraphForm::Direct => result::BY_DIRECT,
@@ -155,10 +204,12 @@ async fn run(
             }
             // Решение 122 (часть X): задан exec.executor_address — одной транзакцией через свой исполнитель.
             GraphForm::Bundle => {
-                let is_native = super::native::is_native(ctx, &req.asset);
+                let cash_target=super::super::quote::vista_pricing::native_cash_target(&route);
+                let is_native = super::native::is_native(ctx, &req.asset) || cash_target.is_some();
                 if let Some(x) = executor::takes(ctx, &q.reg, &route, is_native)? {
                     return executor::trade::trade(q, env, nonces, req, &route, verified, x).await;
                 }
+                if cash_target.is_some() {return Err(ctx.err(ErrorCode::NoRoute,"Поручению оплаты ETH нужен выбранный исполнитель"));}
                 return bundle_trade::trade(q, env, nonces, req, &route, verified).await;
             }
         }
@@ -173,16 +224,78 @@ async fn run(
             return Err(ctx.err(ErrorCode::NoRoute, "Прямой маршрут должен быть одной долей"));
         }
     };
+    if route.mode==RouteMode::Direct && let [h]=leg.hops.as_slice() && q.reg.entry(&h.pool).is_some_and(|e|super::super::quote::ekubo_v2_pricing::enabled(&e)) {
+        let native=super::native::is_native(ctx,&req.asset) || super::native::cash(ctx,&ctx.text("venue.quote_asset")?,q.tokens.usdt(ctx)?);
+        return Box::pin(super::ekubo_v2_direct::NATIVE.scope(native,trade_direct::trade(q,env,nonces,req,&route,&leg,graph_mins))).await;
+    }
+    if route.mode == RouteMode::Direct
+        && let [h] = leg.hops.as_slice()
+        && q.reg
+            .entry(&h.pool)
+            .is_some_and(|e| super::super::quote::vista_pricing::native_router(&e))
+    {
+        let native = super::native::is_native(ctx, &req.asset)
+            || super::super::quote::vista_pricing::cash(
+                ctx,
+                &ctx.text("venue.quote_asset")?,
+                q.tokens.usdt(ctx)?,
+            );
+        return Box::pin(super::vista_direct::NATIVE.scope(
+            (
+                native,
+                matches!(
+                    h.fee_mode,
+                    Some(
+                        crate::core::types::RouterFeeMode::NativeGrossMinimum
+                            | crate::core::types::RouterFeeMode::NativeSettlement {
+                                gross_minimum: true
+                            }
+                    )
+                ),
+                super::mint_club_direct::selected(&leg),
+            ),
+            trade_direct::trade(q, env, nonces, req, &route, &leg, graph_mins),
+        ))
+        .await;
+    }
+    if route.mode == RouteMode::Direct
+        && let [hop] = leg.hops.as_slice()
+        && q.reg
+            .get(&hop.pool)
+            .is_some_and(|e| super::super::quote::frax_pricing::is_frax(&e))
+    {
+        return Box::pin(super::frax_direct::SCOPE.scope(
+            (),
+            trade_direct::trade(q, env, nonces, req, &route, &leg, graph_mins),
+        ))
+        .await;
+    }
+    if route.mode == RouteMode::Direct
+        && let [h] = leg.hops.as_slice()
+        && q.reg.get(&h.pool).is_some_and(|e| {
+            e.family.variant == super::super::pools::family_variant::Variant::WhiteSwap
+        })
+    {
+        return Box::pin(super::white_direct::SCOPE.scope(
+            (),
+            trade_direct::trade(q, env, nonces, req, &route, &leg, graph_mins),
+        ))
+        .await;
+    }
     trade_direct::trade(q, env, nonces, req, &route, &leg, graph_mins).await
 }
 
-/// Адреса монеты и USDT и их decimals. Ошибки: NoRoute (у монеты нет адреса в BSC), NotConfigured, узел.
+/// Адреса монеты и расчётной монеты и их decimals. Ошибки: NoRoute (у монеты нет адреса в сети площадки), NotConfigured, узел.
 pub async fn sides(q: &Quoting, req: &TradeRequest) -> GatewayResult<(Address, Address, (u8, u8))> {
     let ctx = &q.ctx;
     let coin = req.asset.contract.ok_or_else(|| {
         ctx.err(
             ErrorCode::NoRoute,
-            format!("{}: нет адреса контракта в BSC", req.asset.ticker),
+            format!(
+                "{}: нет адреса контракта в {}",
+                req.asset.ticker,
+                super::super::place_label::network(ctx)
+            ),
         )
     })?;
     let usdt = q.tokens.usdt(ctx)?;

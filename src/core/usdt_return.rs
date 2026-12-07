@@ -11,7 +11,7 @@
 //! перегон (relay) и режим «отдельно». Решение 236: перегон возвращает итог (Relayed: ушло, зачислено, газ в USDT) —
 //! затраты возврата входят в итог сделки (deal_return_cost.rs).
 //! Кто вызывает: usdt_return_job.rs (relay, relay_try), usdt_return_retry.rs (relay_try, решение 163), reconcile.rs (separate).
-//! От чего зависит: transfers.rs, net_ready.rs (решение 489: USDT сети, «перечитывается»), engine.rs (адрес USDT), dry.rs, deal_return_cost.rs (Relayed, газ в USDT), settings.
+//! От чего зависит: usdt_chain.rs (сеть возврата — то же правило, что у dirctx.rs), transfers.rs, net_ready.rs (решение 489: USDT сети, «перечитывается»), engine.rs (адрес USDT), dry.rs, deal_return_cost.rs (Relayed, газ в USDT), settings.
 //! Решение 249: «отдельно» биржа → биржа — только если разрешено venue.cex_cex обеих и списком venue.cex_cex_deny
 //! донора (cex_link::pair); иначе этот донор не берётся.
 //! Настройки: usdt_return.mode, usdt_return.low_balance_usd, usdt_return.amount_usd (по площадке), venue.quote_asset;
@@ -32,8 +32,21 @@ use super::op_error::OpError;
 /// Держатель USDT в сверке: площадка и счёт DEX (None — биржа).
 pub type Holder = (VenueId, Option<DexAccountId>);
 
-/// USDT в BSC как актив (тикер — котируемая монета площадки, адрес — из справочника бирж).
-pub(super) fn usdt(core: &Core, venue: &VenueId) -> Result<Asset, String> {
+/// The DEX end determines the on-chain USDT contract in both directions.
+/// CEX-to-CEX keeps the configured default settlement network.
+pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId) -> Result<Asset, String> {
+    let from_dex = super::daily_venue::is_dex(core, &venue.0);
+    let to_dex = super::daily_venue::is_dex(core, &to.0);
+    if from_dex
+        && to_dex
+        && venue != to
+        && super::chain::tag_of_dex(core, venue)? != super::chain::tag_of_dex(core, to)?
+    {
+        return Err(format!(
+            "{} → {}: для возврата USDT нужен межсетевой перевод",
+            venue.0, to.0
+        ));
+    }
     let ticker = core
         .inner
         .deps
@@ -46,19 +59,35 @@ pub(super) fn usdt(core: &Core, venue: &VenueId) -> Result<Asset, String> {
             },
         )
         .map_err(|e| e.message)?;
-    // Решение 430: у площадки DEX — USDT её сети; у биржи — сети по умолчанию (монета биржи без сети), как раньше.
-    let tag = if super::daily_venue::is_dex(core, &venue.0) {
-        super::chain::tag_of_dex(core, venue)?
-    } else {
-        None
-    };
-    // Решение 489: сеть захвачена, справочник ещё не перечитан — причина «перечитывается» (net_ready.rs).
-    let addr = super::net_ready::usdt_of(core, venue, tag.as_ref())?;
-    Ok(Asset {
+    // Живой бот 29.11.2026: одно правило сети возврата для перегона и расчёта направления (usdt_chain.rs, dirctx.rs).
+    let (network, tag) = super::usdt_chain::route(core, venue, to)?;
+    let network = &network;
+    // Этот путь проводит USDT. Вернуть USDC можно лишь с отдельным подтверждённым обменом.
+    let other = core.inner.deps.settings.get_exact(
+        "venue.quote_asset",
+        &crate::settings::scope::Scope::Venue(to.0.clone()),
+    );
+    super::settlement::direct_return(&ticker, other.as_ref().and_then(|v| v.as_str()))?;
+    let addr = super::net_ready::usdt_of(core, network, tag.as_ref())?;
+    if (from_dex || to_dex)
+        && let Some(bound) = super::settlement_market::configured(core, network)?
+        && bound.contract != Some(addr)
+    {
+        return Err(
+            "Адрес расчётного токена DEX отличается от подтверждённого адреса прямого возврата"
+                .into(),
+        );
+    }
+    let asset = Asset {
         chain: tag,
         ticker,
         contract: Some(addr),
-    })
+    };
+    if from_dex != to_dex {
+        let cex = if from_dex { to } else { venue };
+        super::net_ready::direct_cash(core, cex, &asset, !from_dex)?;
+    }
+    Ok(asset)
 }
 
 /// Перегон USDT с from на to. Принимает: …, счёт DEX перегона (решение 132; None — DEX не участвует).
@@ -129,30 +158,63 @@ pub(super) async fn relay_try(
 ) -> Result<Relayed, OpError> {
     let deps = &core.inner.deps;
     // Решение 108: ожидание баланса у отправителя и повтор при откате (usdt_relay_retry.rs).
-    let a = usdt(core, from)?;
+    let a = route_asset(core, from, to)?;
     let sent_q = super::transfers::floored(core, from, &a, amount);
     let (sent, t) = super::usdt_relay_retry::send(core, id, from, to, acc, &a, amount).await?;
+    let sent_q = if deps
+        .gw
+        .get(from)
+        .await
+        .is_ok_and(|g| g.use_net_withdrawal_budget())
+    {
+        sent.amount
+    } else {
+        sent_q
+    };
     // Решение 236: газ кошелька DEX (BNB) — в USDT по живой цене; комиссия в USDT уже в «ушло − зачислено».
-    let (fee_usd, fee_note) =
-        match super::deal_return_cost::fee_usd(core, from, &a.ticker, sent.fee.as_ref()).await {
-            Ok(v) => (v, None),
-            Err(e) => {
-                let n = format!("газ возврата не пересчитан в USDT ({e}) — в итог не вошёл");
-                deps.log(
-                    Level::Warn,
-                    "core.usdt_return",
-                    Some(&from.0),
-                    format!("{id}: {n}"),
-                    None,
-                )
-                .await;
-                (None, Some(n))
-            }
-        };
-    let text = format!(
-        "USDT {amount}: {} → {}, зачислено {}",
+    let (fee_usd, fee_note) = match super::deal_return_cost::fee_usd(
+        core,
+        from,
+        &a.ticker,
+        sent.fee.as_ref(),
+    )
+    .await
+    {
+        Ok(v) => (v, None),
+        Err(e) => {
+            let n = format!(
+                "отдельную затрату возврата не удалось оценить ({e}); удержание из отправленной суммы уже учтено по зачислению"
+            );
+            deps.log(
+                Level::Warn,
+                "core.usdt_return",
+                Some(&from.0),
+                format!("{id}: {n}"),
+                None,
+            )
+            .await;
+            (None, Some(n))
+        }
+    };
+    let mut text = format!(
+        "{id}: USDT {amount}: {} → {}, зачислено {}",
         from.0, to.0, t.amount
     );
+    if let Some(fee) = &sent.fee {
+        text.push_str(&format!(
+            "; вывод {}, история {} (сеть {}), затрата {:?} {} {}",
+            sent.venue_ref,
+            sent.asset.ticker,
+            if sent.network.is_empty() {
+                "не указана"
+            } else {
+                &sent.network
+            },
+            fee.kind,
+            fee.amount.normalize(),
+            fee.asset
+        ));
+    }
     deps.log(Level::Info, "core.usdt_return", Some(&from.0), &text, None)
         .await;
     // Решение 164: текст Telegram — человеческий.

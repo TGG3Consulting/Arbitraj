@@ -5,7 +5,8 @@
 //! менеджера по eth_getCode — pools/deploy_block.rs; без архивного узла пулы V4 не найти), кошелёк (ключ → адрес,
 //! баланс BNB), резервный узел HTTP и WebSocket и Multicall3 (connection_extra.rs), синхронизация узла и возраст
 //! головы (connection_sync.rs, решение 121), модель газа сети (connection_gas.rs, решение 433), подписка logs по
-//! WebSocket (connection_events.rs, решение 435). Ответ — «Подключено»
+//! WebSocket (connection_events.rs, решение 435), сброс разрешения расчётной монеты Ethereum (connection_approve.rs),
+//! значения из общей области (connection_inherit.rs, аудит settle-node п. 8 — сведение). Ответ — «Подключено»
 //! или точная причина по каждой части.
 //! Кто вызывает: mod.rs (контракт: check_connection) ← api (кнопка на экране «Площадки»).
 //! От чего зависит: ctx.rs, node/rpc.rs, node/ws.rs, wallet/signer.rs, wallet/balances.rs, pools/deploy_block.rs, pools/families.rs,
@@ -30,7 +31,7 @@ use super::node::chain_id::same_chain;
 use super::node::rpc;
 use super::node::ws::Conn;
 use super::pools::deploy_block;
-use super::pools::families::{self, Proto};
+use super::pools::families;
 use super::wallet::{balances, signer};
 
 /// Полная проверка. Возвращает: ConnectionCheck (ok — только если все части в порядке). Ошибок нет.
@@ -71,9 +72,16 @@ pub async fn check(ctx: &Ctx) -> ConnectionCheck {
         ("Симуляция", simulate(ctx).await),
         ("История состояния", history(ctx).await),
         ("Кошелёк", wallet(ctx).await),
+        // Ethereum: USDT требует approve(0) перед сменой ненулевого разрешения (connection_approve.rs).
+        ("Сброс разрешения", super::connection_approve::check(ctx)),
+        // Аудит settle-node п. 8: какие значения площадка берёт из общей области (сведение, на итог не влияет).
+        (
+            "Значения из общей области",
+            super::connection_inherit::check(ctx),
+        ),
     ];
     let ok = parts.iter().all(|(_, r)| r.is_ok());
-    let details = parts
+    let mut details = parts
         .iter()
         .map(|(name, r)| match r {
             Ok(s) => format!("{name}: {s}"),
@@ -81,6 +89,24 @@ pub async fn check(ctx: &Ctx) -> ConnectionCheck {
         })
         .collect::<Vec<_>>()
         .join("; ");
+    if let Some(result) = super::hashflow::connection(ctx).await {
+        details.push_str("; Hashflow RFQ: ");
+        details.push_str(&result.unwrap_or_else(|e| e));
+    }
+    // Angstrom: тишина и свой Ping потока аттестаций против времени блока сети (pools/angstrom_check.rs).
+    for status in super::pools::angstrom_check::connection(ctx).await {
+        details.push_str("; ");
+        details.push_str(&status);
+    }
+    // Аудит RFQ п.18: Ryze — интервал книги против срока уровней (предупреждение текстом).
+    if let Some(status) = super::ryze::connection(ctx) {
+        details.push_str("; Ryze: ");
+        details.push_str(&status);
+    }
+    for status in super::pools::ethervista_reserve::connection(ctx).await {
+        details.push_str("; ");
+        details.push_str(&status);
+    }
     ConnectionCheck {
         ok,
         details: if ok {
@@ -146,29 +172,31 @@ async fn simulate(ctx: &Ctx) -> Result<String, String> {
     }
 }
 
-/// Доступ к истории состояния для каждого включённого вида пула V4: блок развёртывания менеджера уже найден — код
-/// на этом блоке должен читаться; не найден — поиск (и запись в SQLite). Видов V4 нет — проверка не нужна.
+/// Доступ к истории состояния для каждого включённого вида с историей по блоку развёртывания (pools/deploy_block.rs
+/// origin: V4 — dex.pool_manager, Ekubo — dex.ekubo_core, Aqua — dex.factory; прочим видам истории нет и их адрес
+/// не требуется): блок уже найден — код на нём должен читаться; не найден — поиск (и запись в SQLite).
 /// Возвращает: описание или текст причины (в том числе «нужен архивный узел»).
 async fn history(ctx: &Ctx) -> Result<String, String> {
     let mut parts = Vec::new();
     // История V4 необязательна (решение 58): пулы V4 — из справочника; узел с историей нужен, только если она включена.
     if !ctx.flag("dex.history_scan").unwrap_or(false) {
-        return Ok("не нужна: история V4 не читается (dex.history_scan)".into());
+        return Ok("не нужна: история пулов не читается (dex.history_scan)".into());
     }
-    for f in families::all(ctx).into_iter().filter(|f| {
-        // Slipstream (Topaz v3) — пул отдельным контрактом (как V3), без менеджера и истории V4: исключается наравне
-        // с V2/V3 (его пулы — из справочника, dex.pool_manager ему не нужен).
-        !matches!(
-            f.proto,
-            Proto::V2 | Proto::PancakeV3 | Proto::UniswapV3 | Proto::Slipstream
-        ) && ctx.dex_flag("dex.pool_enabled", f.id).unwrap_or(false)
-    }) {
+    for f in families::all(ctx)
+        .into_iter()
+        .filter(|f| ctx.dex_flag("dex.pool_enabled", f.id).unwrap_or(false))
+    {
+        // Решение арбитра 29.11.2026: адрес истории — своей настройкой вида; у видов без истории — не требуется
+        // (раньше dex.pool_manager требовался у всех, кроме V2/V3/Slipstream, — ложная ошибка у Aqua и прочих).
+        let Some(origin) = deploy_block::origin(f) else {
+            continue;
+        };
         let manager = ctx
-            .dex_addr("dex.pool_manager", f.id)
+            .dex_addr(origin.setting, f.id)
             .map_err(|e| format!("{}: {}", f.title, e.message))?;
         let block = match deploy_block::stored(ctx, f, manager).await {
             Some(b) => {
-                let has = deploy_block::has_code(ctx, manager, b).await;
+                let has = deploy_block::has_code(ctx, manager, b, origin).await;
                 match has.map_err(|e| format!("{}: {}", f.title, e.message))? {
                     true => b,
                     false => {
@@ -176,19 +204,19 @@ async fn history(ctx: &Ctx) -> Result<String, String> {
                         return Err(format!(
                             "{}: {}",
                             f.title,
-                            deploy_block::no_history(b, node)
+                            deploy_block::no_history(b, node, origin)
                         ));
                     }
                 }
             }
-            None => deploy_block::get(ctx, f, manager)
+            None => deploy_block::get(ctx, f, manager, origin)
                 .await
                 .map_err(|e| format!("{}: {}", f.title, e.message))?,
         };
         parts.push(format!("{} — с блока {block}", f.title));
     }
     if parts.is_empty() {
-        return Ok("не нужна: виды пулов V4 выключены".into());
+        return Ok("не нужна: видов с историей (V4, Ekubo, Aqua) не включено".into());
     }
     Ok(format!(
         "узел отдаёт старое состояние; история V4: {}",
@@ -197,13 +225,15 @@ async fn history(ctx: &Ctx) -> Result<String, String> {
 }
 
 /// Кошелёк окружения (решение 132: у вида на счёт — кошелёк счёта; без привязки — кошелёк строки «пробы»): ключ из
-/// секретов → адрес, баланс BNB.
+/// секретов → адрес, баланс монеты газа (dex.gas_ticker).
 async fn wallet(ctx: &Ctx) -> Result<String, String> {
     let run = async {
         let name = ctx.wallet()?.name;
         let addr = signer::address(ctx)?;
         let bnb = balances::bnb(ctx, addr).await?;
-        GatewayResult::Ok(format!("«{name}»: адрес {addr}, BNB {bnb}"))
+        // Аудит 28.11.2026: подпись — тикер газа площадки (dex.gas_ticker), не зашитое «BNB».
+        let unit = super::gas_ticker::label(ctx);
+        GatewayResult::Ok(format!("«{name}»: адрес {addr}, {unit} {bnb}"))
     };
     run.await.map_err(|e| e.message)
 }

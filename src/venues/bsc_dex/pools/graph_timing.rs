@@ -114,6 +114,9 @@ pub struct BgMeasure {
     pub pools: Option<usize>,
     /// Отличий сверки (полная пересборка; None — сравнивать было не с чем).
     pub differences: Option<usize>,
+    /// Решение арбитра 29.11.2026 (пункт C): свопов по пулам курса, посчитанных заново за круг (остальные — из памяти,
+    /// quote/rate_memo.rs); None — не мерилось.
+    pub rate_swaps: Option<u64>,
 }
 
 /// Запись замера круга фонового владельца (dex.graph_build), если замер включён и длительность не меньше порога. Вне
@@ -130,7 +133,7 @@ pub fn report_bg(ctx: &Ctx, m: &BgMeasure) {
     };
     let msg = format!(
         "граф (фон, {}): {:.1} мс; пулов оценено {}{}, пар пересобрано {}, рёбер {}; отставание при публикации {} мс, \
-         ждут следующего круга {}{}{}{}{}{}",
+         ждут следующего круга {}{}{}{}{}{}{}",
         m.kind,
         m.ms,
         m.evaluated,
@@ -161,6 +164,9 @@ pub fn report_bg(ctx: &Ctx, m: &BgMeasure) {
         m.stage_b_ms
             .map(|v| format!("; ступень Б (снимок без накопительного обновления) {v:.1} мс"))
             .unwrap_or_default(),
+        m.rate_swaps
+            .map(|n| format!("; свопов курса посчитано заново {n}"))
+            .unwrap_or_default(),
     );
     let data = json!({
         "kind": m.kind,
@@ -177,6 +183,7 @@ pub fn report_bg(ctx: &Ctx, m: &BgMeasure) {
         "pending": m.pending,
         "pools": m.pools,
         "differences": m.differences,
+        "rate_swaps": m.rate_swaps,
     });
     let ctx = ctx.clone();
     rt.spawn(async move {

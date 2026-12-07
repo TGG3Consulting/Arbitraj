@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use rusqlite::params;
+use rusqlite::{OptionalExtension,params};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, broadcast};
 
@@ -135,6 +135,24 @@ impl Store {
         self.cache.load().get(name, scope).cloned()
     }
 
+    /// Read amount bands, activation and payment destination from one immutable settings snapshot.
+    pub fn channel_payment(&self, scope: &Scope) -> Option<(Arc<super::tip_matrix::Matrix>, alloy_primitives::Address)> {
+        let values = self.cache.load();
+        if !values.get("channel.tip_matrix_enabled", scope)?.as_bool()? { return None; }
+        let address = values.get("channel.tip_address", scope)?.as_str()?.parse().ok()?;
+        Some((values.tip_matrix(scope)?, address))
+    }
+
+    /// True when any channel has explicitly enabled its matrix.
+    pub fn matrix_tips_enabled(&self) -> bool {
+        self.cache.load().named("channel.tip_matrix_enabled").any(|(_, v)| v.as_bool() == Some(true))
+    }
+
+    /// Проверяет наличие настройки без копирования сохранённой таблицы.
+    pub fn has_exact(&self, name: &str, scope: &Scope) -> bool {
+        self.cache.load().get(name, scope).is_some()
+    }
+
     /// Тикеры монет по адресу для запасного чтения области «монета» (решение 211, ревью В9; coin_alias.rs).
     pub fn coin_aliases(&self) -> &super::coin_alias::CoinAliases {
         &self.aliases
@@ -152,6 +170,12 @@ impl Store {
     /// тикеру неоднозначно и НЕ применяется — дальше площадка и вся система, одна запись в журнал на настройку и тикер.
     /// Принимает: имя, площадку и монету (если применимо). Возвращает: значение или None.
     pub fn resolve(&self, name: &str, venue: Option<&str>, coin: Option<&str>) -> Option<Value> {
+        if let Some(id) = venue
+            && super::evm_profiles::local_only(name)
+            && super::evm_profiles::isolated_transport(self, id)
+        {
+            return self.get_exact(name, &Scope::Venue(id.to_string()));
+        }
         if let Some(c) = coin {
             if let Some(v) = self.get_exact(name, &Scope::Coin(c.to_string())) {
                 return Some(v);
@@ -199,6 +223,21 @@ impl Store {
         value: Option<Value>,
         by: &str,
     ) -> Result<Option<Change>, SetError> {
+        self.set_checked(name,scope,value,by,None).await
+    }
+
+    /// Что делает: меняет настройку в точной области. Перед изменением сверяет ожидаемое значение
+    /// с кэшем, а при записи — с текстом JSON в базе в той же транзакции SQLite, что и изменение с историей.
+    /// Принимает: имя, область, новое значение (None очищает ключ), автора и условие expected.
+    /// None отключает сравнение, Some(None) требует отсутствия ключа, Some(Some(v)) — прежнего значения v.
+    /// Возвращает: Some(Change) с изменением либо None, если значение в кэше уже равно новому и условие выполнено.
+    /// Ошибки: Unknown — неизвестное имя. Invalid — значение или область недопустимы, снимок закрыт для записи,
+    /// ядро сменило значение либо expected не совпало. При конфликте expected ключ и история сохраняются
+    /// без изменений. Db — ошибка базы.
+    pub async fn set_checked(
+        &self, name: &str, scope: Scope, value: Option<Value>, by: &str,
+        expected: Option<Option<Value>>,
+    ) -> Result<Option<Change>, SetError> {
         // Имени нет в каталоге (настройку удалили из кода, например dex.enabled) — разрешено только очистить
         // оставшееся значение: задать его нельзя (решение 59: устаревшие настройки удаляет человек из интерфейса).
         // Решение 239: копия настроек на момент входа — только для чтения.
@@ -230,7 +269,42 @@ impl Store {
             let known = self.cache.load().has_scope(&scope);
             check_new_dex_id_len(id, max, known).map_err(SetError::Invalid)?;
         }
+        if let Scope::Venue(id) = &scope
+            && let Some(p) = super::evm_profiles::profile(id).or_else(|| {
+                self.venue_kinds
+                    .has_dex(id)
+                    .then(|| super::evm_profiles::configured(self, id))
+                    .flatten()
+            })
+            && (new.is_some() || self.venue_kinds.has_dex(id))
+        {
+            p.check(name, new.as_ref()).map_err(SetError::Invalid)?;
+        }
+        for p in super::evm_profiles::PROFILES
+            .iter()
+            .filter(|p| self.venue_kinds.has_dex(p.venue))
+        {
+            if let Scope::Venue(id) = &scope
+                && id != p.venue
+                && self.venue_kinds.has_dex(id)
+                && p.overlaps(name, new.as_ref())
+            {
+                return Err(SetError::Invalid(format!(
+                    "Сеть {} уже зарегистрирована у {}",
+                    p.chain, p.venue
+                )));
+            }
+            let legacy_default = name == "dex.default_chain" && scope == Scope::Global
+                || name == "dex.chain" && scope == Scope::Venue("bsc_dex".into());
+            if legacy_default && new.as_ref().and_then(Value::as_str) != Some("bsc") {
+                return Err(SetError::Invalid(
+                    "Исторические записи без сети принадлежат bsc".into(),
+                ));
+            }
+        }
         let old = self.get_exact(name, &scope);
+        let conflict = ||SetError::Invalid(format!("«{name}»: значение изменилось, обновите список перед сохранением"));
+        if expected.as_ref().is_some_and(|value|value!=&old){return Err(conflict());}
         if old == new {
             return Ok(None);
         }
@@ -245,9 +319,15 @@ impl Store {
             old.as_ref().map(Value::to_string),
             new.as_ref().map(Value::to_string),
         );
-        self.db
+        let expected=expected.map(|v|v.map(|value|value.to_string()));
+        let written=self.db
             .call(move |c| {
                 let tx = c.transaction()?;
+                if let Some(expected)=expected {
+                    let saved:Option<String>=tx.query_row("SELECT value FROM settings WHERE name=?1 AND scope=?2",
+                        params![n,sk], |row|row.get(0)).optional()?;
+                    if saved!=expected{return Ok(false);}
+                }
                 match &new_t {
                     Some(v) => tx.execute(
                         "INSERT INTO settings (name, scope, value, updated_at) VALUES (?1, ?2, ?3, ?4)
@@ -261,9 +341,11 @@ impl Store {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                     params![n, sk, old_t, new_t, by_s, at_s],
                 )?;
-                tx.commit()
+                tx.commit()?;
+                Ok(true)
             })
             .await?;
+        if !written{return Err(conflict());}
         // Решение 409: новый снимок значений под замком писателя кэша (settings/snapshot.rs); читатели видят старый
         // или новый снимок целиком.
         let applied = self.cache.update(

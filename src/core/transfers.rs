@@ -143,7 +143,45 @@ pub async fn send_trade(
     gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer, Option<String>), OpError> {
     let acc = super::dex_account::of_deal(core, deal)?;
-    go(core, deal, (from, to), asset, qty, acc.as_ref(), true, gas).await
+    Box::pin(go(
+        core,
+        deal,
+        (from, to),
+        asset,
+        qty,
+        acc.as_ref(),
+        true,
+        gas,
+        None,
+        None,
+    ))
+    .await
+}
+
+/// Executes the route confirmed in the recovery quote. Endpoint identity is
+/// compared to the prepared gateway request before each withdrawal attempt.
+pub(super) async fn send_route(
+    core: &Core,
+    deal: &str,
+    route: &super::recovery_route::Route,
+    policy: super::recovery_route::Policy,
+    qty: Decimal,
+    gas: &mut Vec<Wasted>,
+) -> Result<(Transfer, Transfer, Option<String>), OpError> {
+    let acc = super::dex_account::of_deal(core, deal)?;
+    Box::pin(go(
+        core,
+        deal,
+        (&route.from, &route.to),
+        &route.asset,
+        qty,
+        acc.as_ref(),
+        true,
+        gas,
+        None,
+        Some((route, policy)),
+    ))
+    .await
 }
 
 /// Перевод со счётом DEX, заданным явно (перегон USDT — кошелёк сделки или строка маппинга биржи, решение 132).
@@ -160,8 +198,49 @@ pub async fn send_as(
     acc: Option<&crate::core::types::DexAccountId>,
     gas: &mut Vec<Wasted>,
 ) -> Result<(Transfer, Transfer), OpError> {
-    let (sent, credited, _) = go(core, deal, (from, to), asset, qty, acc, false, gas).await?;
+    let (sent, credited, _) = Box::pin(go(
+        core,
+        deal,
+        (from, to),
+        asset,
+        qty,
+        acc,
+        false,
+        gas,
+        None,
+        None,
+    ))
+    .await?;
     Ok((sent, credited))
+}
+
+/// Перевод по подтверждённому рынку конверсии. Контракт и сеть передаются подготовщику реального ID.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn send_settlement(
+    core: &Core,
+    id: &str,
+    from: &VenueId,
+    to: &VenueId,
+    (market, token): (&super::settlement_market::Market, &Asset),
+    amount: Decimal,
+    wallet: &crate::core::types::DexAccountId,
+    gas: &mut Vec<Wasted>,
+) -> Result<(Transfer, Transfer), OpError> {
+    // Газ неудачных попыток вывода из кошелька — вызывающему (deal_gas::charge), как у обычной сделки.
+    let (sent, credit, _) = Box::pin(go(
+        core,
+        id,
+        (from, to),
+        token,
+        amount,
+        Some(wallet),
+        false,
+        gas,
+        Some(market),
+        None,
+    ))
+    .await?;
+    Ok((sent, credit))
 }
 
 /// Решение 236, дополнение (техлид 09.11): газ неудачного перевода из кошелька DEX (откат, отмена, занявшая nonce) —
@@ -305,28 +384,55 @@ async fn go(
     acc: Option<&crate::core::types::DexAccountId>,
     chain: bool,
     gas: &mut Vec<Wasted>,
+    settlement: Option<&super::settlement_market::Market>,
+    confirmed: Option<(&super::recovery_route::Route, super::recovery_route::Policy)>,
 ) -> Result<(Transfer, Transfer, Option<String>), OpError> {
     let deps = &core.inner.deps;
     // Решение 413 (t198, ревью С1): посторонние монеты на бирже-получателе (credit_base.rs) — чтение параллельно
     // выводу, вывод его не ждёт; сорванный перевод снимает ячейку (Snap::drop). Только перевод монеты сделки на биржу.
-    let base = if chain {
+    let previous = chain
+        .then(|| super::credit_base::returning(core, deal, from, to, asset))
+        .flatten();
+    let mut base = if chain && previous.is_none() {
         super::credit_base::start(core, deal, to, asset)
     } else {
         None
     };
     let gw_from = deps.gw.get_as(from, acc).await.map_err(|e| e.message)?;
+    // Решение 496: кошелёк перевода — для паузы кошелька (не площадки) при неясном исходе (у перегона USDT id
+    // операции — не id сделки, поэтому кошелёк передаётся явно).
+    let who = rules_apply::Who {
+        acc,
+        exit: false,
+        polled: true,
+    };
     let gw_to = deps.gw.get_as(to, acc).await.map_err(|e| e.message)?;
-    let net_from = network(core, asset, from)?;
+    let on_from = settlement.map_or_else(
+        || super::venue_ticker::on_venue(core, asset, from),
+        |m| m.asset_on(core, asset, from),
+    );
+    let net_from = if let Some(m) = settlement {
+        m.transfer_network(core, &on_from, from)?
+    } else {
+        network(core, asset, from)?
+    };
     // Решение 489: монета другой сети — без записи справочника сетей отправителя (точность, шаг) вывода нет.
-    super::net_ready::withdraw(core, from, asset, &net_from)?;
+    super::net_ready::withdraw(core, from, &on_from, &net_from)?;
     // Решение 316: монета и сеть адреса получателя — тот же target_on, что у предпроверки и прогрева адресов
     // (precheck_deposit.rs): ключ кэша адаптера один по построению.
     let super::precheck_deposit::Target {
         on: on_to,
         net: net_to,
-    } = super::precheck_deposit::target_on(core, asset, to)?;
+    } = if let Some(m) = settlement {
+        let on = m.asset_on(core, asset, to);
+        super::precheck_deposit::Target {
+            net: m.transfer_network(core, &on, to)?,
+            on,
+        }
+    } else {
+        super::precheck_deposit::target_on(core, asset, to)?
+    };
     // Решение 211: каждой площадке — её тикер монеты (адрес тот же).
-    let on_from = super::venue_ticker::on_venue(core, asset, from);
     // Решение 411 (переделка «по триггеру»): адрес биржи-получателя — из памяти адаптера под текущим ключом API; запрос
     // к бирже — только по триггеру (нет в памяти, пометка «спросить заново»; deposit_proof.rs address). Ошибка запроса
     // — повтор только по правилу «повторить», на выходе — без кода (to_address). DEX-получатель — как раньше.
@@ -347,14 +453,64 @@ async fn go(
     // Решение 104: сумма вывода — вниз до точности вывода биржи (withdrawPrecision из справочника сетей; так же считает
     // расчёт, costs_withdraw::floor_precision). Без этого хвост вида 14.425559999999999999 (комиссия покупки в монете
     // пришла числом с плавающей точкой) — отказ BingX 100400 «decimal precision … Precision: 8».
-    let qty = floored_on(core, from, asset, &net_from, qty);
+    // Match the credit ticket to the same wire amount that will be submitted.
+    let (qty, wire, prepared_network) = if gw_from.use_net_withdrawal_budget() {
+        let networks = gw_from
+            .coin_networks_of(&on_from.ticker)
+            .await
+            .map_err(|e| e.message)?;
+        let info = networks
+            .into_iter()
+            .find(|i| {
+                i.venue == *from
+                    && i.asset.ticker == on_from.ticker
+                    && i.network == net_from
+                    && i.use_net_withdrawal_budget
+            })
+            .ok_or_else(|| {
+                format!(
+                    "{}: нет условий вывода {} в сети {net_from}",
+                    from.0, on_from.ticker
+                )
+            })?;
+        let amounts = super::withdraw_amount::amounts(qty, &info).map_err(|e| e.to_string())?;
+        (amounts.debit, Some(amounts.wire), Some(info))
+    } else {
+        (floored_on(core, from, &on_from, &net_from, qty), None, None)
+    };
     if qty <= Decimal::ZERO {
         return Err(OpError::from(format!(
             "{}: сумма вывода {} после округления до точности вывода — ноль",
             from.0, asset.ticker
         )));
     }
-    let ticket = super::credit_expect::ticket(core, deal, from, to, asset, &net_from, qty).await;
+    let units = super::credit_expect::units(core, from, to, asset);
+    use super::credit_expect::WithdrawalAmount;
+    // Решение 495: что переводится — монета сделки (send_trade: сделка, перегон застрявшей монеты; chain = да) или
+    // перегон денег (send_as — возврат USDT, send_settlement — расчётная монета круга; chain = нет). От этого — налог
+    // перевода котируемой монеты получателю-бирже (решение 277 — только у перегона денег) и сверка недостачи.
+    let carry = if chain {
+        super::transfer_tax::Carry::Deal
+    } else {
+        super::transfer_tax::Carry::Cash
+    };
+    let credit_amount = match wire {
+        Some(amount) => WithdrawalAmount::Wire(amount),
+        None => WithdrawalAmount::Budget {
+            network: &net_from,
+            qty,
+        },
+    };
+    let ticket = super::credit_expect::ticket_with_units(
+        core,
+        deal,
+        (from, to),
+        (asset, carry),
+        credit_amount,
+        units.as_ref(),
+    )
+    .await;
+    let units = units.ok();
     if let Some(t) = &ticket {
         t.set_account(acc.cloned());
     }
@@ -367,23 +523,103 @@ async fn go(
         deal_id: deal.to_string(),
     };
     // Решение 253: начало перевода — до ожидания доступности монеты: ожидание входит во время в пути (transit.rs).
-    let started = Utc::now();
+    let mut started = Utc::now();
+    // Решение 496 (К14): начало цепочки ожидания остановленной очереди кошелька этим переводом и отметка «один раз
+    // очередь уже оказалась не остановленной» — локальные переменные цикла отправки.
+    let mut queue_wait: (Option<std::time::Instant>, bool) = (None, false);
     super::withdraw_wait::before(core, deal, from, &gw_from, &on_from, qty).await;
     // Решение 151: только получатель — DEX и известен кошелёк сделки (credit_chain.rs).
     if chain {
         super::credit_chain::arm(core, ticket.as_ref(), to, acc.is_some(), started);
     }
+    let fee_before = super::withdraw_fee_audit::expected(core, from, asset, &net_from, qty);
     let mut attempt = 0;
     // Решение 166: повторы после «средства временно заблокированы для вывода» (transfer_locked.rs).
     let mut locked = 0;
+    let protected = from.0 == "gate" && to.0 == "poloniex" && chain && settlement.is_none();
+    let mut receipt_state = None;
     let created = loop {
         attempt += 1;
-        // Решение 180: лимит выводов биржи-отправителя (withdraw_limit.rs; не задан — сразу, как раньше).
-        super::withdraw_limit::take(core, deal, from, &on_from.ticker).await;
-        match gw_from.withdraw(req.clone()).await {
+        if let Some(id) = &previous {
+            base = Some(
+                Box::pin(super::withdraw_limit::take_fresh(
+                    core,
+                    deal,
+                    from,
+                    &on_from.ticker,
+                    || async {
+                        if super::credit_base::returning(core, deal, from, to, asset).as_ref()
+                            != Some(id)
+                        {
+                            return Err(format!(
+                                "{deal}: владелец или путь возврата изменился до отправки"
+                            ));
+                        }
+                        Box::pin(super::credit_base::before_return(core, deal, to, asset, id)).await
+                    },
+                ))
+                .await?,
+            );
+        } else {
+            super::withdraw_limit::take(core, deal, from, &on_from.ticker).await;
+        }
+        if let Some((route, policy)) = confirmed {
+            let current = super::engine::lk(&core.inner.deals)
+                .get(deal)
+                .cloned()
+                .ok_or_else(|| OpError::from("Сделка перегона не найдена".to_string()))?;
+            if current.step != super::deal::Step::Transfer
+                || current.transit_to.as_ref() != Some(to)
+                || !policy.allows(core, &current, route)
+                || current.relay_route.as_deref() != Some(route)
+                || !super::recovery_route::assets(core, &current).contains(asset)
+                || &super::recovery_route::Route::resolve(core, &current, to, asset)? != route
+                || route.source_network != req.network
+                || route.target_network != net_to
+                || route.source_ticker != req.asset.ticker
+                || route.target_ticker != on_to.ticker
+                || route.wallet.as_ref() != acc
+            {
+                return Err(OpError::from(
+                    "Подтверждённый маршрут изменился до вывода".to_string(),
+                ));
+            }
+        }
+        if protected {
+            receipt_state = Some(Box::new(cex_receipt::State::capture(&gw_from, &gw_to)));
+        }
+        let result = if let Some(market) = settlement {
+            crate::gateway::settlement_intent::checked(
+                market.guard(core, asset, from == &market.cex),
+                super::settlement_effect::withdraw(
+                    &deps.db,
+                    (market, &on_from),
+                    gw_from.as_ref(),
+                    &req,
+                    to,
+                    acc,
+                    prepared_network.as_ref(),
+                ),
+            )
+            .await
+        } else {
+            match &prepared_network {
+                Some(info) => gw_from.withdraw_with_network(req.clone(), info).await,
+                None => gw_from.withdraw(req.clone()).await,
+            }
+        };
+        match result {
             Ok(t) => break t,
             Err(e) if super::transfer_locked::again(core, deal, from, &e, &mut locked).await => {}
-            Err(e) => match rules_apply::on_error(core, "Вывод", from, Some(deal), &e, attempt)
+            // Решение 496: очередь кошелька DEX остановлена (перевод не подписывался) — автоматический перевод ждёт её
+            // освобождения до send.queue_max_wait_s; ручные «Перевести» / «Перегнать» не ждут. Время ожидания не
+            // входит в норму времени перевода.
+            Err(e)
+                if e.code == ErrorCode::QueueHalted
+                    && e.tx.is_none()
+                    && !super::risk_count::is_manual()
+                    && super::queue_wait::transfer(core, from, acc, &mut queue_wait, &mut started).await => {}
+            Err(e) => match rules_apply::on_error_as(core, "Вывод", from, who, Some(deal), &e, attempt)
                 .await
             {
                 Next::Retry { pause_ms } => {
@@ -394,7 +630,7 @@ async fn go(
                     // Решение 231: исход неизвестен — бот ищет вывод по своему ID (или по хешу у DEX); создан — дальше
                     // обычный опрос статуса и зачисление (ожидание поступления уже стоит).
                     // Найден и отклонён (или перевод DEX откатился) — вывода нет: дальше как при обычном отказе.
-                    let e = match e.code {
+                    let mut e = match e.code {
                         ErrorCode::OutcomeUnknown => {
                             match super::outcome_resolve::withdraw(
                                 core, deal, from, &gw_from, &req, &e,
@@ -410,6 +646,10 @@ async fn go(
                     };
                     // Решение 411 (триггер в): биржа отклонила адрес — следующий раз адрес получателя запрашивается.
                     if e.code == ErrorCode::InvalidAddress {
+                        e.message.push_str(&format!(
+                            ". Получатель: {}, сеть вывода: {}",
+                            to.0, req.network
+                        ));
                         let why = format!(
                             "вывод с {} отклонён: адрес не принят ({})",
                             from.0, e.message
@@ -444,11 +684,31 @@ async fn go(
     // 1. Ждём хеш транзакции вывода.
     let mut pacer = Pacer::new("venue.status_poll_ms", Unit::Ms, Some(from.0.clone()));
     let mut last = String::new();
+    let mut claim = crate::gateway::contract::DepositClaim {
+        sender: from.clone(),
+        withdrawal_id: created.venue_ref.clone(),
+        deal: deal.to_owned(),
+        expected: None,
+    };
+    let indexed = gw_to.needs_deposit_claim(&on_to);
+
+    let mut claimed = None;
     let sent = loop {
         // Решение 151: приход в блокчейне уже засчитан зачислением — к продаже, хеш биржи сверяется фоном.
-        if let Some(hit) = ticket
-            .as_ref()
-            .and_then(super::credit_watch::Ticket::chain_hit)
+        if settlement.is_none()
+            && let Some(hit) = ticket
+                .as_ref()
+                .and_then(super::credit_watch::Ticket::chain_hit)
+            && super::credit_expect::units(core, from, to, asset).ok() == units
+            && (!indexed
+                || Box::pin(super::transfer_credit::claim_chain_event(
+                    &gw_to,
+                    &on_to,
+                    &claim,
+                    &hit,
+                    ticket.as_ref(),
+                ))
+                .await)
         {
             let c = super::transfer_chain::Chain {
                 deal,
@@ -459,6 +719,7 @@ async fn go(
                 net_to: net_to.clone(),
                 qty,
                 started,
+                units,
                 created: created.clone(),
                 gw_from: gw_from.clone(),
                 gw_to: gw_to.clone(),
@@ -467,7 +728,7 @@ async fn go(
             return Ok((sent, credited, Some(note)));
         }
         // Событие зачисления только будит опрос: хеш вывода — только от отправителя (решение 76).
-        match gw_from.withdrawal_status(&created.venue_ref).await {
+        match gw_from.withdrawal_status_for(&created).await {
             // Решение 405 (ревью 6, Н1; факт кода адаптеров): отмена / отказ после принятия приходят не только ошибкой
             // WithdrawRejected — Phemex «Cancelled» (phemex/transfers.rs), kyberswap (transfer.rs rejected) и DEX
             // «транзакция откатилась» (bsc_dex/wallet/transfer_status.rs: receipt status ≠ 1 → Rejected, с хешем)
@@ -501,10 +762,11 @@ async fn go(
                     ),
                 );
                 Box::pin(super::usdt_accepted::unmark(core, deal)).await;
-                Box::pin(rules_apply::on_error(
+                Box::pin(rules_apply::on_error_as(
                     core,
                     "Вывод",
                     from,
+                    who,
                     Some(deal),
                     &e,
                     1,
@@ -513,13 +775,37 @@ async fn go(
                 let _ = gw_to.deposit_abandoned(&on_to).await;
                 return Err(OpError::from(&e));
             }
-            Ok(t) if t.tx_hash.is_some() && t.status != TransferStatus::Pending => break t,
-            Ok(_) => {}
+            Ok(t) => {
+                if let Some(state) = &mut receipt_state {
+                    let leg = cex_receipt::Source {
+                        core,
+                        request: &req,
+                        created: &created,
+                        sender: &gw_from,
+                        recipient: &gw_to,
+                        asset: &on_to,
+                        network: &net_to,
+                        ticket: ticket.as_ref(),
+                    };
+                    match Box::pin(state.inspect(&leg, &t)).await {
+                        Some(cex_receipt::Evidence::Ordinary) => break t,
+                        Some(cex_receipt::Evidence::Receipt(receipt)) => {
+                            claimed = Some(receipt);
+                            let mut sent = t;
+                            sent.status = TransferStatus::Sent;
+                            break sent;
+                        }
+                        None => {}
+                    }
+                } else if t.tx_hash.is_some() && t.status != TransferStatus::Pending {
+                    break t;
+                }
+            }
             Err(e) if e.code == ErrorCode::WithdrawRejected => {
                 // Решение 405 (ревью 4, Б2): отклонён после принятия — деньги снова на площадке, резерв части целиком.
                 Box::pin(super::usdt_accepted::unmark(core, deal)).await;
                 failed_gas(&e, gas);
-                rules_apply::on_error(core, "Вывод", from, Some(deal), &e, 1).await;
+                rules_apply::on_error_as(core, "Вывод", from, who, Some(deal), &e, 1).await;
                 let _ = gw_to.deposit_abandoned(&on_to).await;
                 return Err(OpError::from(&e));
             }
@@ -540,6 +826,7 @@ async fn go(
         let kick = ticket.as_ref().map(|t| t.wake.as_ref()).unwrap_or(&quiet);
         pacer.pause(deps, kick).await;
     };
+    super::withdraw_fee_audit::finished(core, &req, &created.venue_ref, &sent, fee_before);
     let tx = sent.tx_hash.clone().unwrap_or_default();
     super::usdt_transfer::stage(
         core,
@@ -585,13 +872,87 @@ async fn go(
         tx,
         started,
     };
-    let credited = super::transfer_credit::wait(core, &leg, gw_to, ticket).await;
+    if indexed && let Some(wire) = gw_from.withdrawal_wire(&created, &sent) {
+        claim.expected = super::credit_expect::wire_without_tax(
+            wire,
+            super::transfer_tax::pct(core, to, asset, carry).ok(),
+            units,
+        );
+    }
+    if settlement.is_some() {
+        if created.venue_ref != sent.venue_ref {
+            return Err(OpError::from(
+                "Статус вывода относится к другому идентификатору".to_string(),
+            ));
+        }
+        // Уточнение Тиграна 28.11.2026: круг ждёт зачисления так же, как обычный перевод (опрос записи депозита,
+        // событие будит, карантин), но засчитывает только запись депозита (settlement_credit_wait.rs).
+        let credited = Box::pin(super::settlement_credit_wait::wait(
+            core,
+            &leg,
+            &gw_to,
+            &on_to,
+            &claim,
+            ticket.as_ref(),
+        ))
+        .await;
+        return Ok((sent, credited, None));
+    }
+    let credited = if let Some(receipt) = claimed {
+        super::transfer_credit::done(
+            core,
+            &leg,
+            &receipt,
+            Utc::now(),
+            "подтверждённая запись Poloniex по хешу Gate",
+        )
+        .await;
+        super::transfer_credit::to_trading(core, &leg, &gw_to, &receipt).await;
+        *receipt
+    } else {
+        Box::pin(super::transfer_credit::wait_with_units(
+            core,
+            &leg,
+            gw_to.clone(),
+            ticket,
+            units,
+            Some(&claim),
+        ))
+        .await
+    };
     // Решение 413: снимок посторонних (если чтение кончилось) — к хешу вывода, для записи зачисления сделки.
-    super::credit_base::bind(base, sent.tx_hash.as_deref());
+    super::credit_base::bind(base, deal, to, sent.tx_hash.as_deref());
     // Решение 118 (Я-3): дошло меньше ожидаемого больше допуска — монета в ручной чёрный список.
     let (f, a) = (&net_from, credited.amount);
     // Решение 247, п. Ж: комиссия вывода — из ответа площадки (статус вывода, иначе ответ на создание).
     let fee = sent.fee.as_ref().or(created.fee.as_ref());
-    super::credit_shortfall::check(core, deal, from, to, asset, f, qty, a, fee).await;
+    let proof = super::credit_shortfall::CreditProof {
+        accepted_id: &created.venue_ref,
+        sender: &sent,
+        receiver: &credited,
+        wallet: &gw_to,
+    };
+    super::credit_shortfall::check(
+        core,
+        deal,
+        from,
+        to,
+        asset,
+        f,
+        if prepared_network.is_some() {
+            sent.amount
+        } else {
+            qty
+        },
+        a,
+        fee,
+        Some(proof),
+        units,
+        carry,
+    )
+    .await;
     Ok((sent, credited, None))
 }
+
+#[path = "cex_receipt.rs"]
+mod cex_receipt;

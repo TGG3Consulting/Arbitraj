@@ -73,7 +73,9 @@ pub fn html(plain: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut tail: Vec<String> = Vec::new();
     let mut in_tail = false;
-    for (n, l) in plain.lines().enumerate() {
+    let deal_card = alert_card::deal_id(plain).is_some();
+    let mut lines = plain.lines().enumerate().peekable();
+    while let Some((n, l)) = lines.next() {
         if in_tail {
             tail.push(escape(l));
             continue;
@@ -82,6 +84,12 @@ pub fn html(plain: &str) -> String {
             in_tail = true;
             out.push(format!("<b>{}</b>", escape(l)));
             continue;
+        }
+        if deal_card
+            && l.starts_with("• План: ")
+            && let Some((_, fact)) = lines.next_if(|(_, next)| next.starts_with("• Факт: "))
+        {
+            out.push(line(fact, false));
         }
         out.push(line(l, n == 0));
     }

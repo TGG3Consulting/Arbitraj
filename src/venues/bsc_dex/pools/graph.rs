@@ -7,7 +7,9 @@
 //! а не гарантию актуальности к исполнению. Отсекает заведомо непригодные рёбра: недостоверные, спящие, не входящие
 //! в граф (family.graphable=false — например V3-форк) и мелкие по обеим сторонам (не глубокие ни по одной — решение
 //! 73, стороны независимы), если ни одну сторону не пропускает сумма пробы (решение 393, quote/side_fit.rs). V2-форк (graphable, но не tradable, решение 82) в граф входит. На пару токенов
-//! оставляет не больше dex.route_max_pools_per_edge самых глубоких рёбер, чтобы держать ширину перебора путей.
+//! оставляет не больше dex.route_max_pools_per_edge рёбер — сначала глубже по сверенным с квотером сторонам
+//! (pools/quoter_marks.rs usable, задачи settle-base-quoter2 и settle-bsc-regress), затем самые глубокие, чтобы держать
+//! ширину перебора путей.
 //! Допуск ребра к КОТИРОВКЕ/СДЕЛКЕ (сверка с квотером, крючок, газ) проверяет quote/select.rs при оценке пути —
 //! граф даёт только достижимость и ликвидность.
 //! Решение 129: `cached` — граф строится один раз на состояние реестра (версия реестра) и настройки графа (решение
@@ -123,7 +125,8 @@ impl Graph {
 /// Построение графа из реестра (решение 80). Берёт достоверные, не спящие пулы торгуемых DEX, глубокие хотя бы по
 /// одной стороне (решение 73), и оставляет на пару токенов не больше dex.route_max_pools_per_edge самых глубоких.
 /// Принимает: окружение, реестр, токены, знаки USDT. Возвращает: граф (может быть пустым — путей нет).
-/// Ошибки: NotConfigured (не задана настройка глубины или dex.route_max_pools_per_edge).
+/// Ошибки: NotConfigured (не задана настройка глубины или dex.route_max_pools_per_edge; гистерезис глубины вне 0..100 —
+/// причина Book::prep, аудит pools g–o, п. 10).
 pub fn build(ctx: &Ctx, reg: &Registry, tokens: &Tokens, usdt_dec: u8) -> GatewayResult<Graph> {
     build_measured(ctx, reg, tokens, usdt_dec).map(|(g, _)| g)
 }
@@ -158,9 +161,14 @@ pub fn build_measured(
     // Решение 129: снимок записей без копирования (Arc); запись копируется только в оставленное ребро.
     let mut by_pair: HashMap<(Address, Address), Vec<Ranked>> = HashMap::new();
     // Решение 131: настройки глубины, USDT и отметки пулов «встречный — USDT» — один раз на построение, а не на пул.
-    let Ok(prep) = depth_book::Book::prep(ctx, tokens) else {
-        return Ok((Graph::default(), stats));
-    };
+    // Аудит pools g–o, п. 10: настройки глубины не годятся — ошибка с причиной (как graph_basis.rs checks), а не
+    // пустой граф без причины.
+    let prep = depth_book::Book::prep(ctx, tokens).map_err(|why| {
+        ctx.err(
+            crate::gateway::errors::ErrorCode::NotConfigured,
+            format!("граф маршрутов: {why}"),
+        )
+    })?;
     let snap = reg.snapshot();
     stats.pools = snap.len();
     for e in snap {
@@ -186,16 +194,20 @@ pub fn build_measured(
             continue;
         }
         let rank = d.band.buy.max(d.band.sell);
+        // Допущенная глубина — глубина сверенных с квотером сторон (quoter_marks.rs usable).
+        let mask = reg.verified().get(&e.pool.reference);
+        let usable = super::quoter_marks::usable(mask, d.band.buy, d.band.sell);
         by_pair
             .entry(pair_key(e.coin, e.usdt))
             .or_default()
-            .push((rank, e));
+            .push((usable, rank, e));
     }
     let mut g = Graph::default();
     for (_, mut list) in by_pair {
-        list.sort_by_key(|x| std::cmp::Reverse(x.0)); // по убыванию глубины — оставить самые глубокие
+        // Глубже по сверенным сторонам — раньше (quoter_marks.rs usable), затем по убыванию полной глубины.
+        list.sort_by_key(|x| (std::cmp::Reverse(x.0), std::cmp::Reverse(x.1)));
         list.truncate(max_per_edge);
-        for (_, e) in list {
+        for (_, _, e) in list {
             let (a, b) = (e.coin, e.usdt);
             let i = g.edges.len();
             g.edges.push(Arc::new(Edge {
@@ -210,8 +222,8 @@ pub fn build_measured(
     Ok((g, stats))
 }
 
-/// Пул-кандидат ребра: глубина для ранжирования и запись.
-type Ranked = (Decimal, Arc<Entry>);
+/// Пул-кандидат ребра: допущенная глубина (quoter_marks.rs usable), глубина для ранжирования и запись.
+type Ranked = (Decimal, Decimal, Arc<Entry>);
 
 /// Ключ неориентированной пары: концы по возрастанию адреса. Ошибок нет.
 pub(super) fn pair_key(x: Address, y: Address) -> (Address, Address) {

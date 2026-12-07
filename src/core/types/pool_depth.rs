@@ -42,9 +42,9 @@ pub struct SideCheck {
 pub struct PoolDepth {
     pub venue: VenueId,
     pub pool: PoolRef,
-    /// Покупка монеты: сколько USDT пул примет до цены +полоса. None — не посчитана (причина — depth_error).
+    /// Покупка монеты: сколько расчётной монеты (USDT на BSC) пул примет до цены +полоса. None — не посчитана (причина — depth_error).
     pub buy_usd: Option<Decimal>,
-    /// Продажа монеты: сколько USDT пул отдаст до цены −полоса.
+    /// Продажа монеты: сколько расчётной монеты пул отдаст до цены −полоса.
     pub sell_usd: Option<Decimal>,
     /// Полоса, % (dex.depth_band_pct на момент расчёта).
     pub band_pct: Option<Decimal>,

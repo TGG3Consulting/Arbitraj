@@ -43,6 +43,9 @@ pub struct StuckAlert {
     pub qty: Decimal,
     /// Убыток при продаже по рынку сейчас, %; None — котировки продажи нет (решение 100: продажа не прошла).
     pub loss_pct: Option<Decimal>,
+    /// Тот же снимок продажи, убыток в USDT до округления процента. Старые записи хранят только процент.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loss_usdt: Option<Decimal>,
     /// Почему ждём человека: «убыток выше порога» или «продажа не прошла: …» (решение 100).
     #[serde(default)]
     pub reason: Option<String>,
@@ -58,6 +61,47 @@ pub struct StuckAlert {
     /// core/remain_fact.rs all_foreign) — кнопки «Открыть сделку <ID>» у записи в Telegram. Пусто — у прочих алертов.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holders: Vec<String>,
+    /// Не подтверждён доступный остаток после отказа вывода.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub balance_recovery: Option<BalanceRecovery>,
+}
+
+#[derive(Debug, Default, Clone, Copy, Serialize)]
+pub struct BalanceRecovery {
+    pub announced: bool,
+    pub funding_move_started: bool,
+}
+
+impl<'de> Deserialize<'de> for BalanceRecovery {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Stored {
+            Current { announced: bool, funding_move_started: bool },
+            PreviouslyVisible(bool),
+        }
+        let (announced, funding_move_started) = match Stored::deserialize(de)? {
+            Stored::Current { announced, funding_move_started } => (announced, funding_move_started),
+            Stored::PreviouslyVisible(funding_move_started) => (true, funding_move_started),
+        };
+        Ok(Self { announced, funding_move_started })
+    }
+}
+
+impl BalanceRecovery {
+    pub(crate) fn announce(&mut self) -> bool {
+        if self.announced {
+            return false;
+        }
+        self.announced = true;
+        true
+    }
+}
+
+impl StuckAlert {
+    pub fn visible(&self) -> bool {
+        self.balance_recovery.is_none_or(|state| state.announced)
+    }
 }
 
 /// Монеты, которые человек забрал себе («Беру на себя»): списаны из учёта бота, бот работает дальше.
@@ -88,6 +132,8 @@ pub enum CommandSource {
 pub enum ManualAction {
     /// «Продать сейчас» по алерту.
     SellNow { alert_id: String },
+    /// Сверить остаток и либо запустить обычную продажу, либо вернуть обычную карточку.
+    CheckWithdrawalBalance { alert_id: String, auto: bool },
     /// «Беру на себя» по алерту.
     TakeOver { alert_id: String },
     /// «Вернуть боту» — возврат по реальному балансу площадки.
@@ -98,12 +144,26 @@ pub enum ManualAction {
     SellNowReturn { alert_id: String },
     /// «Продать и перегнать» для остановленной сделки (решение 101).
     SellHaltedReturn { deal_id: String },
-    /// «Продано вручную»: человек продал сам; usdt — полученная выручка (строка-число) — сделка закрывается фактом.
+    /// One of the two choices in a Telegram quote. The core owns the actual destination.
+    QuotedSale {
+        record: String,
+        quote_id: String,
+        away: bool,
+    },
+    /// «Продано вручную»: человек продал сам; usdt — полученная выручка в монете площадки (venue.quote_asset; имя поля —
+    /// прежнее), строка-число — сделка закрывается фактом.
     SoldManually { deal_id: String, usdt: String },
-    /// Решение 163: «Перегнать» — ещё одна попытка возврата выручки USDT закрытой сделки («USDT не вернулись»).
+    /// Решение владельца 30.11.2026 (T-SETTLE-IOC): «Сконвертировано вручную» — конверсия круга USDC → USDT не прошла,
+    /// человек сконвертировал остаток сам; usdt — сколько USDT получено (строка-число), сделка закрывается этой суммой.
+    ConvertedManually { deal_id: String, usdt: String },
+    /// «Оставить как USDC» — сделка закрывается, остаток USDC остаётся на бирже, в итог — по курсу учёта (ledger_rate).
+    KeepUsdc { deal_id: String },
+    /// «Конвертировать по рынку» — конверсия остатка USDC → USDT без нашего лимита, итог — по факту.
+    ConvertMarket { deal_id: String },
+    /// Решение 163: «Перегнать» — ещё одна попытка возврата выручки закрытой сделки («выручка не вернулась»).
     UsdtRetry { deal_id: String },
-    /// Решение 163: «Перегнано вручную» — человек перевёл USDT сам; запись закрывается, возврат — «вручную».
-    /// Решение 236, дополнение п. 2 (техлид 09.11): usdt — сколько USDT зачислено на площадке покупки (ответ человека
+    /// Решение 163: «Перегнано вручную» — человек перевёл выручку сам; запись закрывается, возврат — «вручную».
+    /// Решение 236, дополнение п. 2 (техлид 09.11): usdt — сколько зачислено на площадке покупки в монете части (ответ человека
     /// числом, как в «Продано вручную»); None или «-» — человек не знает: затраты возврата в итог не входят, пометка.
     UsdtReturnedManually {
         deal_id: String,
@@ -133,7 +193,7 @@ pub enum ManualAction {
     /// Решение 405 (ответ Тиграна на ревью Н3): «Отменить ожидание» ручного действия, ждущего окончания идущих сделок
     /// монеты (core/manual_wait.rs); id — ID ожидания (GET /api/manual — waits).
     CancelManualWait { id: String },
-    /// Решение 176: «Перевести USDT» — с площадки `from` (у DEX — кошелёк `from_wallet`) на `to` (`to_wallet`) сумму
+    /// Решение 176: «Перевести USDT» (котируемую монету площадки, venue.quote_asset) — с площадки `from` (у DEX — кошелёк `from_wallet`) на `to` (`to_wallet`) сумму
     /// `amount` (строка-число) тем же перегоном USDT ядра, что возврат выручки (core/usdt_transfer.rs).
     TransferUsdt {
         from: String,
@@ -180,6 +240,28 @@ pub enum ManualAction {
         #[serde(default)]
         executor: Option<String>,
     },
+    /// Решение 497 (spec-T Б): «Купить газ» — купить монету газа площадки DEX `dex` на бирже `cex` на `usdt` (строка-
+    /// число) и вывести по BSC на кошелёк `wallet` (core/gas_buy.rs).
+    BuyGas { dex: String, wallet: String, cex: String, usdt: String },
+    /// Решение 497 (spec-T Б): «Повторить вывод» купленного газа с `cex` на кошелёк `wallet` (без новой покупки).
+    RetryGasWithdraw { dex: String, wallet: String, cex: String },
+    /// Аудит 4 N1: «Проверено, снять» — человек проверил на бирже покупку или вывод газа с неизвестным исходом
+    /// кошелька `wallet`; этап снимается, новая покупка и повтор вывода снова возможны.
+    GasBuyChecked { wallet: String },
+    /// Решение 497 (M1, Р13.12, Р16.1): [Да] на вопрос «Продать?» при газе выше потолка; nonce None — первый вопрос
+    /// (итог команды продажи), Some — повторный (продажа не вошла за срок, трекер держит nonce). Срок
+    /// notify.dialog_ttl_s на него не действует (Р18.1) — защиту даёт ядро: исполняется, только пока вопрос жив.
+    GasConfirm {
+        deal: String,
+        #[serde(default)]
+        nonce: Option<u64>,
+    },
+    /// Решение 497 (M1): [Нет] на вопрос «Продать?» — потолок сохранён, сделка в прежнем меню.
+    GasConfirmNo {
+        deal: String,
+        #[serde(default)]
+        nonce: Option<u64>,
+    },
 }
 
 impl ManualAction {
@@ -189,12 +271,19 @@ impl ManualAction {
         use crate::core::risk::Mode;
         match self {
             Self::SellNow { .. } | Self::SellHalted { .. } => "Продать сейчас",
+            Self::CheckWithdrawalBalance { auto: true, .. } => "Проверить и продать автоматически",
+            Self::CheckWithdrawalBalance { auto: false, .. } => "Проверить ещё раз (вручную)",
             Self::SellNowReturn { .. } | Self::SellHaltedReturn { .. } => "Продать и перегнать",
+            Self::QuotedSale { away: true, .. } => "Перегнать и продать",
+            Self::QuotedSale { away: false, .. } => "Продать на текущем месте",
             Self::TakeOver { .. } => "Беру на себя",
             Self::ReturnToBot { .. } => "Вернуть боту",
             Self::SoldManually { .. } => "Продано вручную",
             Self::UsdtRetry { .. } => "Перегнать",
             Self::UsdtReturnedManually { .. } => "Перегнано вручную",
+            Self::ConvertedManually { .. } => "Сконвертировано вручную",
+            Self::KeepUsdc { .. } => "Оставить как USDC",
+            Self::ConvertMarket { .. } => "Конвертировать по рынку",
             Self::SetMode {
                 mode: Mode::Running,
             } => "Старт",
@@ -213,6 +302,11 @@ impl ManualAction {
             Self::OpenCoinEntry { .. } => "Открыть вход монеты",
             Self::Unblacklist { .. } => "Убрать из чёрного списка",
             Self::DeployExecutor { .. } => "Развернуть исполнитель",
+            Self::BuyGas { .. } => "Купить газ",
+            Self::RetryGasWithdraw { .. } => "Повторить вывод газа",
+            Self::GasBuyChecked { .. } => "Проверено, снять",
+            Self::GasConfirm { .. } => "Да, продать",
+            Self::GasConfirmNo { .. } => "Нет",
         }
     }
 }

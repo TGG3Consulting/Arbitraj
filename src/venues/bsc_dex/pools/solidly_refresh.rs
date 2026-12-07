@@ -8,7 +8,8 @@
 //! пулов — пачкой (node/call.rs try_chunks: Multicall3 при dex.multicall3, иначе пачка JSON-RPC) частями по
 //! dex.verify_batch — как проверка и перечитывание комиссии пар V2 (pools/verify.rs batch). Сбой узла на части —
 //! только пулы этой части остаются с прежним состоянием (запись в журнал).
-//! Решение 470: пулы Aero Basic — состояние заново (load_aero_basic.rs) тем же проходом.
+//! Решение 470: пулы Aero Basic — комиссия и пауза заново (load_aero_basic.rs) тем же проходом; резервы не трогаются
+//! (их ведут события на synced_block — аудит f9c83908, п. 5).
 //! Кто вызывает: check/quoter_cycle.rs.
 //! От чего зависит: pools/{listen, registry, load_solidly, solidly_fee_read, verify}.rs, node/call.rs (try_chunks),
 //! core/types (PoolState, PoolRef).
@@ -43,7 +44,9 @@ pub async fn refresh(p: &Pools) {
             continue;
         }
         // Решение 443: пары Camelot V2 (тоже PoolState::Solidly) — не Solidly: комиссии у них из события пары.
-        if !e.family.proto.is_solidly() {
+        if !e.family.proto.is_solidly()
+            || e.family.variant==super::family_variant::Variant::LeetSwap || e.family.variant.solidly_classic()
+        {
             continue;
         }
         let (PoolState::Solidly { stable, .. }, PoolRef::Contract(pool)) = (&e.pool.state, &r)
@@ -130,18 +133,26 @@ fn value(
         return read::checked(ctx, raw, rule).map_err(|e| e.message);
     }
     let value = load_solidly::fee_u32(ctx, raw).map_err(|e| e.message)?;
-    Ok(SolidlyFee { value, rule })
+    Ok(SolidlyFee { value: u64::from(value), rule })
 }
 
-/// Решение 470: пул Aero Basic — состояние заново на последнем блоке (load_aero_basic.rs: комиссия, пауза, правило
-/// MEV-налога) в реестр. Ошибок нет: сбой — в журнал, состояние прежнее (перед отправкой пауза и налог проверяются
-/// заново — exec/solidly_gate.rs fresh_cap).
+/// Решение 470: пул Aero Basic — комиссия (getBaseFee + MEV-налог) и пауза фабрики на последнем блоке
+/// (load_aero_basic.rs) в реестр. Резервы и прочее состояние — НЕ трогаются: они ведутся событиями пула на блоке
+/// synced_block, а чтение на «latest» могло бы подменить их состоянием другого блока без сдвига synced_block (аудит
+/// f9c83908, п. 5) — как family(): меняются только комиссия и ограничения. Ошибок нет: сбой — в журнал, состояние
+/// прежнее (перед отправкой пауза и налог проверяются заново — exec/solidly_gate.rs fresh_cap).
 async fn aero_basic(p: &Pools, r: &PoolRef, f: &'static Family) {
     let PoolRef::Contract(pool) = r else { return };
     match load_aero_basic::load(&p.ctx, f, *pool, "latest").await {
-        Ok(st) => {
-            p.reg.update(r, |x| x.pool.state = st);
+        Ok(PoolState::Solidly { fee: nf, gate: ng, .. }) => {
+            p.reg.update(r, |x| {
+                if let PoolState::Solidly { fee, gate, .. } = &mut x.pool.state {
+                    *fee = nf;
+                    *gate = ng;
+                }
+            });
         }
+        Ok(_) => {}
         Err(err) => {
             let msg = format!(
                 "{} {pool:#x}: пул Aero Basic не перечитан: {}",

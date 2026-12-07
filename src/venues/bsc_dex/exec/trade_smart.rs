@@ -61,7 +61,7 @@ pub async fn trade(
 ) -> GatewayResult<TradeResult> {
     let ctx = &q.ctx;
     worst_positive(ctx, &req)?;
-    let taxes = direct::taxes(q, &req.asset)?;
+    let taxes = direct::taxes_at(q, &req.asset, Some(req.qty))?;
     let (coin, usdt, decs) = sides(q, &req).await?;
     let out_token = if req.side == Side::Buy { coin } else { usdt };
     let notice = |text: String| {
@@ -102,45 +102,74 @@ pub async fn trade(
             rebuilt_notice(env, &req, at.number);
         }
         let router = is_native.then_some(plan.router);
-        let entries: Vec<&Entry> = prep
-            .paths
-            .iter()
-            .flat_map(|(p, _)| p.hops.iter().map(|h| &h.entry))
-            .collect();
-        // Решение 248 (кейс SMARS): откат продажи выхода «мало на выходе» — пере-замер (exec/ur_remeasure.rs).
-        let mut note = None;
-        if let Some(orig) = ur_remeasure::check(env, &req, &plan, &entries, at).await? {
-            let exp: Vec<_> = prep
+        let tin = if req.side == Side::Buy { usdt } else { coin };
+        let early_parse = || SwapCtx::swap(wallet, (tin, out_token), decs, router.as_slice(), None, None);
+        let work = async {
+            let entries: Vec<&Entry> = prep
                 .paths
                 .iter()
-                .map(|(p, _)| (expected(p, req.side), coin_tax(&v, p)))
+                .flat_map(|(p, _)| p.hops.iter().map(|h| &h.entry))
                 .collect();
-            let old = plan.min_total();
-            ur_remeasure::unit_mins(prep.steps.iter_mut().flatten());
-            let (probe, at2) = build(q, &prep, wallet).await?;
-            no_new_approvals(ctx, &probe)?;
-            let (fixed, line) =
-                ur_remeasure::measure(env, &req, probe, &entries, at2, &exp, (old, decs.1), orig)
-                    .await?;
-            plan = fixed;
-            note = Some(line);
-        }
-        // Решение 261: строка «в нашу сторону» сверки с MixedQuoter — к пометке исполнения (хронология сделки).
-        super::quoter_favour::log(ctx, &req, &prep.favour).await;
-        let note = super::quoter_favour::join(prep.favour.clone(), note);
-        let tin = if req.side == Side::Buy { usdt } else { coin };
-        // Решение 231 (дополнение): контекст разбора — в «чем найти» любой ошибки «исход неизвестен» ниже (exec/swap_ctx.rs).
-        let sc = SwapCtx::swap(
-            wallet,
-            (tin, out_token),
-            decs,
-            router.as_slice(),
-            None,
-            note.clone(),
-        );
-        let d = send_swap(env, &slot, plan, guard)
-            .await
-            .map_err(|e| sc.attach(e))?;
+            // Решение 248 (кейс SMARS): откат продажи выхода «мало на выходе» — пере-замер (exec/ur_remeasure.rs).
+            let mut note = None;
+            let mut measured_bound = None;
+            if let Some(orig) = ur_remeasure::check(env, &req, &plan, &entries, at).await? {
+                let exp: Vec<_> = prep
+                    .paths
+                    .iter()
+                    .map(|(p, _)| (expected(p, req.side), coin_tax(&v, p)))
+                    .collect();
+                let old = plan.min_total();
+                ur_remeasure::unit_mins(prep.steps.iter_mut().flatten());
+                let (probe, at2) = build(q, &prep, wallet).await?;
+                no_new_approvals(ctx, &probe)?;
+                let (fixed, line, bound) =
+                    ur_remeasure::measure(env, &req, probe, &entries, at2, &exp, (old, decs.1), orig)
+                        .await?;
+                measured_bound = Some(bound);
+                plan = fixed;
+                at = at2;
+                note = Some(line);
+            }
+            // Решение 261: строка «в нашу сторону» сверки с MixedQuoter — к пометке исполнения (хронология сделки).
+            super::quoter_favour::log(ctx, &req, &prep.favour).await;
+            let note = super::quoter_favour::join(prep.favour.clone(), note);
+            // Решение 231 (дополнение): контекст разбора — в «чем найти» любой ошибки «исход неизвестен» ниже (exec/swap_ctx.rs).
+            let sc = SwapCtx::swap(
+                wallet,
+                (tin, out_token),
+                decs,
+                router.as_slice(),
+                None,
+                note.clone(),
+            );
+            let min_out = plan.min_total();
+            let admission = super::swap_send::router_budget(ctx, &req, decs,
+                || super::swap_send::wallet_input(prep.steps.iter().flatten()),
+                || measured_bound.or_else(|| {
+                    prep.paths.iter().try_fold(Decimal::ZERO, |sum, (path, _)| sum.checked_add(expected(path, req.side)))
+                }),
+            );
+            // Решение 497 (R1, Р13.10): замещение умного маршрута — те же условия, что у прямого (exec/trade_direct.rs
+            // rebuild_of): продажа выхода, план не из пере-замера; тот же исполнитель/роутер (to), token_out и вид value
+            // сверяет swap_send.rs, пулы всех долей — здесь, без новых разрешений.
+            let rebuild = (req.side == Side::Sell
+                && crate::gateway::exit_scope::is_exit()
+                && measured_bound.is_none()
+                // Аудит 3D 2.1: особый рынок — только пустая отмена (как exec/trade_direct.rs).
+                && !sc.special())
+                .then(|| rebuild_of(q, env, &req, route, verify_mins.is_some(), (coin, usdt, decs), (is_native, wallet), &prep));
+            let outgoing = send_swap(env, &slot, plan, guard, (&req, &sc), admission, rebuild);
+            let d = super::settlement_swap::with_parse(&sc, outgoing)
+                .await
+                .map_err(|e| {
+                    sc.attach(super::swap_send::rejection_state(
+                        e, &entries, at.number, min_out,
+                    ))
+                })?;
+            GatewayResult::Ok((d, sc, note))
+        };
+        let (d, sc, note) = super::direct_claim::scope(env, &slot, &req, early_parse, Box::pin(work)).await?;
         drop(slot);
         let sc = SwapCtx {
             tip_bnb: d.tip_bnb,
@@ -164,6 +193,63 @@ pub async fn trade(
     }
     .await;
     with_approve_gas(out, approved)
+}
+
+/// Пулы всех долей подготовки по порядку. Ошибок нет.
+fn pools_of(prep: &Prep) -> Vec<crate::core::types::PoolRef> {
+    prep.paths
+        .iter()
+        .flat_map(|(p, _)| p.hops.iter().map(|h| h.entry.pool.reference.clone()))
+        .collect()
+}
+
+/// Решение 497 (R1): пересборка умного маршрута на свежих состояниях — как после разрешений (верификация графа,
+/// prepare + build, без новых разрешений); пулы всех долей обязаны совпасть. Принимает: котировку, окружение, запрос,
+/// маршрут, графовая ли форма, (монета, USDT, точности), (нативная, кошелёк), исходную подготовку. Возвращает: сборщик.
+/// Ошибок нет (ошибки — в сборке → пустая отмена).
+#[allow(clippy::too_many_arguments)]
+fn rebuild_of(
+    q: &Quoting,
+    env: &Env,
+    req: &TradeRequest,
+    route: &DexRoute,
+    graph: bool,
+    (coin, usdt, decs): (alloy_primitives::Address, alloy_primitives::Address, (u8, u8)),
+    (is_native, wallet): (bool, alloy_primitives::Address),
+    prep: &Prep,
+) -> super::replace::PlanRebuild {
+    let pools0 = pools_of(prep);
+    let (q, env, req, route) = (q.clone(), env.clone(), req.clone(), route.clone());
+    std::sync::Arc::new(move || {
+        let (q, env, req, route, pools0) =
+            (q.clone(), env.clone(), req.clone(), route.clone(), pools0.clone());
+        Box::pin(async move {
+            let taxes = direct::taxes_at(&q, &req.asset, Some(req.qty))?;
+            let v = Via {
+                q: &q,
+                coin,
+                usdt,
+                side: req.side,
+                taxes: &taxes,
+                coin_dec: decs.0,
+                usdt_dec: decs.1,
+            };
+            let mins = match graph {
+                true => Some(verify_gate::gate(&q, &env, &req, &route).await?.amount_out_min),
+                false => None,
+            };
+            let prep = prepare(&v, &req, &route, mins.as_deref(), decs, is_native).await?;
+            if pools_of(&prep) != pools0 {
+                return Err(q.ctx.err(
+                    crate::gateway::errors::ErrorCode::NoRoute,
+                    "замещение: пути (пулы) изменились",
+                ));
+            }
+            let (p2, _) = build(&q, &prep, wallet).await?;
+            no_new_approvals(&q.ctx, &p2)?;
+            Ok(p2)
+        })
+    })
 }
 
 /// План execute на текущем блоке (exec/universal.rs): разрешения, которых не хватает сейчас. Принимает: котировку,

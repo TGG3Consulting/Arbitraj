@@ -40,6 +40,12 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
+    if crate::gateway::settlement_intent::active() {
+        crate::gateway::settlement_intent::before_send(
+            &crate::gateway::pending::PendingRef::order(&p.symbol, &p.client_id, p.qty),
+        )
+        .await?;
+    }
     let placed = rest::signed(
         ctx,
         Method::POST,
@@ -74,6 +80,9 @@ pub async fn trade(
     };
     let state = order_state::settle(ctx, &order_id).await?;
     if let Some((level, m)) = cancel_note(&p.symbol, &order_id, &state) {
+        if crate::gateway::step_meter::active() {
+            crate::gateway::step_meter::annotate_response(&format!("GET /orders/{order_id}"), &m);
+        }
         ctx.log(level, "venue.order", m).await;
     }
     order_state::result(ctx, req, &state, order_id).await

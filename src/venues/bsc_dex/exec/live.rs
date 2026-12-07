@@ -60,11 +60,38 @@ pub async fn share(
         .iter()
         .map(|h| {
             // Решение 382: перечитанная после расхождения с квотером запись (Quoting.pinned), иначе из памяти.
-            super::quoter_refetch::entry(q, &h.pool)
-                .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "Пул маршрута больше не в реестре"))
+            let mut e=super::quoter_refetch::entry(q,&h.pool)
+                .ok_or_else(||ctx.err(ErrorCode::NoRoute,"Пул маршрута больше не в реестре"))?;
+            if let Some(crate::core::types::RouterFeeMode::EulerModuleV5{module,executor})=h.fee_mode {
+                if direct_mode || !e.family.variant.euler() || e.family.executor_kind!=Some(super::super::pools::exec_kind::ExecKind::Balancer)
+                    || ctx.dex_addr("dex.router",e.family.id)?!=module || super::executor::address(ctx)?!=Some(executor){
+                    return Err(ctx.err(ErrorCode::NoRoute,"EulerSwap: выбранный модуль или исполнитель изменился"));
+                }
+                e.key=None;
+            }
+            Ok(e)
         })
         .collect::<GatewayResult<Vec<Entry>>>()?;
-    eval(v, &found, qty, direct_mode, th).await
+    // Родной MarSwap при положительной оплате ETH считает эту ногу без процента.
+    // Для проверки кода и пары в плане остаётся исходная ставка LP по тому же реестру.
+    if let ([h],[e])=(hops,found.as_slice())
+        && let Some(crate::core::types::RouterFeeMode::NativeFlat{target,wei})=h.fee_mode {
+        if !direct_mode || wei.is_zero() || !super::mars_plan::applicable(ctx,e) || ctx.dex_addr("dex.router",e.family.id)?!=target {
+            return Err(ctx.err(ErrorCode::NoRoute,"MarSwap: недействительные параметры фиксированной оплаты"));
+        }
+        let mut paid=e.clone();paid.pool.fee_pips=Some(0);
+        let mut p=eval(v,&[paid],qty,true,th).await?;
+        let [hop]=p.hops.as_mut_slice() else{return Err(ctx.err(ErrorCode::NoRoute,"MarSwap: ожидался прямой путь"))};
+        hop.entry=e.clone();return Ok(p);
+    }
+    if let [e]=found.as_slice() && let Some(order)=super::yield_basis_requote::selected(hops){
+        return Box::pin(super::yield_basis_requote::path(v,e,qty,direct_mode,order,None)).await;
+    }
+    let mut p=eval(v, &found, qty, direct_mode, th).await?;
+    if let [e]=found.as_slice() && super::carbon_direct::enabled(e){
+        Box::pin(super::carbon_direct::adjust(ctx,&mut p,hops,v.side==crate::core::types::Side::Buy)).await?;
+    }
+    Ok(p)
 }
 
 /// Путь доли по текущим проверкам пулов (допуск, лесенка влияния крючка с фактами сделки — TradeHooks::apply).
@@ -79,7 +106,72 @@ async fn eval(
 ) -> GatewayResult<Path> {
     let (q, ctx) = (v.q, &v.q.ctx);
     let mut entries = Vec::with_capacity(found.len());
-    for e in found.iter().cloned() {
+    for mut e in found.iter().cloned() {
+        if super::super::pools::sectorone::enabled(&e) {
+            let tag=super::quoter_refetch::block(q).map(|b|format!("{b:#x}")).unwrap_or_else(||"latest".into());
+            let head=super::super::quote::white_state::head(ctx,&tag).await?;
+            Box::pin(super::super::pools::sectorone::check(ctx,&e,&head.selector(),direct_mode)).await?;
+        }
+        if e.family.variant.defiplaza(){
+            let tag=super::quoter_refetch::block(q).map(|b|format!("{b:#x}")).unwrap_or_else(||"latest".into());
+            let at=super::super::pools::nami::block(ctx,&tag).await?;
+            let fresh=Box::pin(super::super::pools::defiplaza::state(ctx,e.family,e.pool.reference.address(),(e.pool.token0,e.pool.token1),&at)).await?;
+            e.pool.state=crate::core::types::PoolState::DefiPlaza(Box::new(fresh));
+        }
+        if e.family.variant == super::super::pools::family_variant::Variant::Memebox {
+            let at=super::quoter_refetch::block(q).map(|b|format!("{b:#x}")).unwrap_or_else(||"latest".into());
+            let head=super::super::quote::white_state::head(ctx,&at).await?;
+            Box::pin(super::super::pools::memebox::refresh(ctx,&mut e,head)).await?;
+        }
+        if let Some((wallet, rebate, adapter)) = super::oasis_direct::chosen(&e) {
+            let at = super::quoter_refetch::block(q)
+                .map(|b| format!("{b:#x}"))
+                .unwrap_or_else(|| "latest".into());
+            let head = super::super::quote::white_state::head(ctx, &at).await?;
+            let m = Box::pin(super::super::quote::oasis_pricing::state(
+                ctx, &e, wallet, head, adapter,
+            ))
+            .await?;
+            if (adapter || rebate)
+                && super::super::quote::oasis_pricing::use_rebate(&m, adapter) != rebate
+            {
+                return Err(ctx.err(
+                    ErrorCode::StaleData,
+                    "OasisSwap: изменилась ставка кошелька",
+                ));
+            }
+            super::super::quote::oasis_pricing::apply(&mut e, &m, head, rebate);
+        }
+        if direct_mode
+            && found.len() == 1
+            && super::white_direct::selected()
+            && e.family.variant == super::super::pools::family_variant::Variant::WhiteSwap
+        {
+            let at = super::quoter_refetch::block(q)
+                .map(|b| format!("{b:#x}"))
+                .unwrap_or_else(|| "latest".into());
+            Box::pin(super::super::quote::white_state::refresh(ctx, &mut e, &at)).await?;
+        }
+        if direct_mode
+            && found.len() == 1
+            && e.family.variant == super::super::pools::family_variant::Variant::DeltaSwap
+        {
+            let at = super::quoter_refetch::block(q)
+                .map(|b| format!("{b:#x}"))
+                .unwrap_or_else(|| "latest".into());
+            let head = super::super::quote::white_state::head(ctx, &at).await?;
+            Box::pin(super::super::pools::deltaswap::refresh(ctx, &mut e, head)).await?;
+        }
+        if found.len() == 1
+            && super::frax_direct::selected()
+            && super::super::quote::frax_pricing::is_frax(&e)
+        {
+            let at = super::quoter_refetch::block(q)
+                .map(|b| format!("{b:#x}"))
+                .unwrap_or_else(|| "latest".into());
+            let h = super::super::quote::white_state::head(ctx, &at).await?;
+            Box::pin(super::super::quote::frax_pricing::refresh(ctx, &mut e, h)).await?;
+        }
         let mut u = select::usable(q, &e, v.side, v.usdt_dec)
             .map_err(|why| ctx.err(ErrorCode::NoRoute, format!("{}: {why}", e.family.title)))?;
         th.apply(&e.pool.reference, v.side, quoter_amount::hooked(&e), &mut u);

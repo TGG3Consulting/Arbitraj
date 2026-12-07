@@ -31,6 +31,25 @@ pub enum VenueKind {
     Dex,
 }
 
+/// Локальная проверка правил первой лимитной продажи при выборе выхода из частичной покупки.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LocalSellRules {
+    /// Параметры проходят проверенные правила. Перед отправкой адаптер проверит их снова.
+    Passed,
+    /// Свежие правила однозначно отклоняют ордер с этими количеством и лимитной ценой.
+    Rejected(String),
+    /// Нет пригодного локального ответа. Сравнение путей сделки продолжается штатно.
+    Unknown,
+}
+
+/// Параметры первой лимитной продажи до округления адаптером, по одному снимку стакана.
+pub struct LocalSellOrder {
+    pub asset: Asset,
+    pub qty: Decimal,
+    pub worst: Decimal,
+    pub best_bid: Decimal,
+}
+
 /// Решение 174: роль счёта биржи из account_balances для кнопки «Продать» панели «Балансы».
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AccountRole {
@@ -40,6 +59,27 @@ pub enum AccountRole {
     ToTrading,
     /// Перевода с этого счёта на торговый в адаптере нет (фьючерсы, earn, сводные строки и т.п.).
     Other,
+}
+
+/// Идентификатор заявки отправителя и её подтверждённый приход в единицах получателя.
+#[derive(Debug, Clone)]
+pub struct DepositClaim {
+    pub sender: VenueId,
+    pub withdrawal_id: String,
+    pub deal: String,
+    /// Только из подтверждённого ответа и известных единиц, для выбора из нескольких логов.
+    pub expected: Option<Decimal>,
+}
+
+/// Данные уже принятого вывода для поиска независимого сетевого депозита.
+/// Поля поступления берутся только из приватной записи получателя.
+#[derive(Clone)]
+pub struct DepositSearch {
+    pub tx: String,
+    pub network: String,
+    pub address: String,
+    pub expected: Decimal,
+    pub started: chrono::DateTime<chrono::Utc>,
 }
 
 /// Результат кнопки «Проверить подключение».
@@ -78,6 +118,127 @@ pub trait Venue: Send + Sync {
     /// Идентификатор площадки. Не может ошибиться.
     fn id(&self) -> VenueId;
 
+    /// Идентичность текущего торгового счёта, пригодная для сравнения после рестарта.
+    fn settlement_account(&self) -> GatewayResult<String> {
+        Err(GatewayError::new(
+            ErrorCode::NotConfigured,
+            Some(self.id()),
+            "Не определена привязка расчётного счёта",
+        ))
+    }
+    /// Сохраняет реальный ID ордера конверсии до отправки и умеет сверить его после потери ответа.
+    /// Биржа выдаёт native ID торгового счёта вместе со снимком. Для остальных площадок охват прежний.
+    fn supports_cash_reservation(&self) -> bool {
+        false
+    }
+
+    /// Проверка оригинального торгового accountId при восстановлении не зависит от текущих такс и стакана.
+    /// Верхний предел подготовленной покупки вместе с таксой. Использует параметры из памяти.
+    fn cash_opening_cap(
+        &self,
+        _ticker: &str,
+        _currency: &str,
+        _qty: Decimal,
+        _worst: Decimal,
+    ) -> Option<Decimal> {
+        None
+    }
+    fn cash_order_cap(
+        &self,
+        _req: &TradeRequest,
+        _p: &super::pending::PendingRef,
+        _currency: &str,
+    ) -> GatewayResult<Decimal> {
+        Err(super::errors::GatewayError::new(
+            super::errors::ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Нет проверенного предела покупки",
+        ))
+    }
+    async fn cash_identity(
+        &self,
+        _currency: &str,
+    ) -> GatewayResult<crate::storage::cex_funds::Bucket> {
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Нет нативной идентичности торгового счёта",
+        ))
+    }
+    /// Предел дебета включает комиссию. Только нативный ответ счёта может связывать проведённый ордер с free.
+    async fn cash_balance(
+        &self,
+        _req: &TradeRequest,
+        _lookup: &super::pending::PendingRef,
+        _currency: &str,
+    ) -> GatewayResult<(crate::storage::cex_funds::Balance, rust_decimal::Decimal)> {
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Нет источника баланса резерва для этого счёта",
+        ))
+    }
+
+    fn supports_settlement_order(&self) -> bool {
+        false
+    }
+
+    /// Сверяет сохранённый символ реальной заявки с реквизитами расчётной пары.
+    fn matches_settlement_order(
+        &self,
+        _pending: &super::pending::PendingRef,
+        _asset: &str,
+        _quote: &str,
+    ) -> bool {
+        false
+    }
+
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs, живая сделка
+    /// 20261130124614370TOSHI): единица суммы исполнения пары asset-quote в котируемой валюте по справочнику пар площадки
+    /// (шаг цены × шаг количества). Принимает: тикер монеты на площадке, котируемую валюту. Возвращает: единицу; None —
+    /// площадка её не знает (DEX, пары нет в справочнике) — сумма остаётся как ответила площадка. Ошибок нет; настройки
+    /// не читает (вызывается и после ордера, решение 398).
+    fn quote_unit(&self, _asset: &str, _quote: &str) -> Option<Decimal> {
+        None
+    }
+
+    /// Только GET: окончательное исполнение сохранённого ордера по своему ID и фактическому символу.
+    async fn inspect_settlement_order(
+        &self,
+        _req: TradeRequest,
+        _pending: &super::pending::PendingRef,
+    ) -> GatewayResult<Option<TradeResult>> {
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Нет чтения окончательного исполнения по своему ID",
+        ))
+    }
+
+    /// Исполняет подготовленную сделку DEX с сохранением контекста квитанции до передачи в сеть.
+    async fn trade_settlement_swap(
+        &self,
+        _req: TradeRequest,
+        _quote: &Asset,
+    ) -> GatewayResult<TradeResult> {
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Нет подтверждаемого обмена DEX для расчётного маршрута",
+        ))
+    }
+
+    /// Зачисление на биржу доводится до торгового счёта: прямо или переводом deposit_to_trading, который ядро вызывает
+    /// в круге Base после зачисления (core/settlement_to_trading.rs, решение Тиграна 28.11.2026).
+    fn supports_settlement_credit(&self) -> bool {
+        false
+    }
+
+    /// Сохраняет реальный ID вывода Base USDC до отправки и умеет сверить его после потери ответа.
+    fn supports_settlement_withdrawal(&self) -> bool {
+        false
+    }
+
     /// Вид площадки. Не может ошибиться.
     fn kind(&self) -> VenueKind;
 
@@ -88,6 +249,77 @@ pub trait Venue: Send + Sync {
     /// Справочник: монеты площадки и их сети (ввод/вывод, комиссия вывода, адрес контракта).
     /// Возвращает: список по всем монетам и сетям. Ошибки: связь, ключ, разбор ответа.
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>>;
+
+    /// Биржевых единиц спотового рынка на один токен контракта по правилам площадки.
+    /// `asset.ticker` и `network` — имена этой биржи. Только память, без запроса в пути расчёта.
+    /// None — площадка не задаёт самостоятельного коэффициента. Ошибка — её данные нельзя применять.
+    fn market_units_per_raw(
+        &self,
+        _asset: &Asset,
+        _network: &str,
+        _withdrawing: bool,
+    ) -> Result<Option<Decimal>, String> {
+        Ok(None)
+    }
+
+    /// Единицы отображения на один токен контракта на свежем блоке сети (ERC-8056).
+    /// Some(1) — масштабируемый токен с текущим коэффициентом 1; None — обычный ERC-20.
+    /// Ошибка проверки метаданных не подтверждает единицу. Способ учёта монеты биржей проверяется отдельно.
+    async fn scaled_token_unit(
+        &self,
+        _token: alloy_primitives::Address,
+    ) -> GatewayResult<Option<Decimal>> {
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Площадка не читает единицу токена из контракта сети",
+        ))
+    }
+
+    /// Блок, число знаков ERC-20 и активный множитель ERC-8056 из одного состояния сети.
+    async fn settlement_profile(
+        &self,
+        _token: alloy_primitives::Address,
+    ) -> GatewayResult<(u64, u8, Option<Decimal>)> {
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Площадка не читает единицы в сети",
+        ))
+    }
+
+    /// UI-количество из подтверждённой квитанции зачисления raw_credited на выбранный кошелёк.
+    /// None — площадка не располагает парным доказательством Transfer и TransferWithUIAmount.
+    async fn confirmed_ui_credit(
+        &self,
+        _asset: &Asset,
+        _tx_hash: &str,
+        _raw_credited: Decimal,
+    ) -> GatewayResult<Option<Decimal>> {
+        Ok(None)
+    }
+
+    /// Две единицы одного перевода в сети привязанного кошелька и множитель
+    /// на блоке операции. Для исходящего перевода допускается один получатель.
+    async fn transfer_display_unit(
+        &self,
+        _asset: &Asset,
+        _hash: &str,
+        _raw: Decimal,
+        _incoming: bool,
+    ) -> GatewayResult<Option<(Decimal, Decimal)>> {
+        Ok(None)
+    }
+
+    /// Refresh rates after a withdrawal's final fee disagrees with the announced tariff.
+    /// Adapters that cache the complete directory update the affected network in their local copy too.
+    async fn refresh_withdraw_tariff(
+        &self,
+        ticker: &str,
+        _network: &str,
+    ) -> GatewayResult<Vec<CoinNetworkInfo>> {
+        self.coin_networks_of(ticker).await
+    }
 
     /// Справочник одной монеты (решение 113): предпроверке сделки нужен свежий статус ввода/вывода одной монеты, а не
     /// всех монет биржи. По умолчанию — coin_networks() с фильтром по тикеру (у API нет запроса одной монеты — так
@@ -178,6 +410,12 @@ pub trait Venue: Send + Sync {
         ))
     }
 
+    /// Проверяет локальные данные, необходимые для исполнимой REST-котировки.
+    /// Только память, без обращения к площадке. У Gate это ставка комиссии конкретной пары.
+    fn rest_book_prerequisite(&self, _asset: &Asset) -> GatewayResult<()> {
+        Ok(())
+    }
+
     /// Решение 238 (Тигран 09.11, живой случай XTER 08.11: стакан MEXC 32 с, котировка прошла, ордер отказал «стакан
     /// устарел» и 3 пустых повтора): снимок стакана пары ПО REST — один публичный запрос стакана по официальной
     /// документации биржи (ссылка на раздел и лимит — в комментарии функции адаптера), комиссия — тот же план, что у
@@ -224,6 +462,11 @@ pub trait Venue: Send + Sync {
         ))
     }
 
+    /// Параметры со снимка вычисляются по запросу адаптера. Без локальных правил стакан не обходится.
+    fn local_sell_rules(&self, _order: &dyn Fn() -> Option<LocalSellOrder>) -> LocalSellRules {
+        LocalSellRules::Unknown
+    }
+
     /// Проверка ордера без исполнения (решение 134): примет ли площадка ордер `req` (сторона, монета, количество,
     /// худшая цена) — по ТЕМ ЖЕ правилам, что адаптер применяет к настоящему ордеру (одна функция у обоих), и пробным
     /// ордером площадки, если он есть и включён настройкой. Ядро зовёт перед покупкой для стороны продажи биржи B.
@@ -254,6 +497,12 @@ pub trait Venue: Send + Sync {
             Some(self.id()),
             "у площадки ценовой коридор ордера не читается",
         ))
+    }
+
+    /// Фоновая read-only подготовка только на время предпроверки выбранного направления.
+    /// Освобождение возвращённого объекта завершает интерес к этому кошельку и активу.
+    fn warm_presell(&self, _asset: &Asset) -> Option<Box<dyn Send + Sync>> {
+        None
     }
 
     /// Решение 234: симуляция продажи DEX ДО покупки — продажа `req` (сторона Sell, количество — ожидаемый приход, худшая
@@ -299,6 +548,56 @@ pub trait Venue: Send + Sync {
     /// Возвращает: созданный перевод. Ошибки: адрес, права, баланс, вывод закрыт.
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer>;
 
+    /// Использует общий расчёт перечисляемой суммы из бюджета с фиксированной комиссией.
+    /// Для такого адаптера перед выводом нужны свежие условия даже после загрузки старого справочника.
+    fn use_net_withdrawal_budget(&self) -> bool {
+        false
+    }
+
+    /// Вывод по тем же сетевым условиям, по которым было зарегистрировано ожидание зачисления.
+    /// Остальные адаптеры сохраняют свой действующий порядок подготовки вывода.
+    async fn withdraw_with_network(
+        &self,
+        req: WithdrawRequest,
+        _network: &CoinNetworkInfo,
+    ) -> GatewayResult<Transfer> {
+        self.withdraw(req).await
+    }
+
+    /// Требуется ли до покупки проверить адрес получателя в адресной книге отправителя.
+    fn requires_withdraw_destination_check(&self) -> bool {
+        false
+    }
+
+    /// Can this sender need the actual DEX address for this coin/network? Most address books always do.
+    /// A sender that only remembers past rejections can skip looking up unrelated wallets.
+    async fn needs_withdraw_destination_address(
+        &self,
+        _asset: &Asset,
+        _network: &str,
+    ) -> GatewayResult<bool> {
+        Ok(self.requires_withdraw_destination_check())
+    }
+
+    /// Local address rejection known to this sender also applies to CEX deposit addresses.
+    fn checks_cex_withdraw_destination(&self) -> bool {
+        false
+    }
+
+    /// Только чтение: разрешает ли площадка вывод данной монеты на адрес в указанной сети.
+    async fn check_withdraw_destination(
+        &self,
+        _asset: &Asset,
+        _network: &str,
+        _address: &str,
+    ) -> GatewayResult<()> {
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "проверка адреса вывода не поддерживается",
+        ))
+    }
+
     /// Решение 253: дождаться, пока купленная монета станет доступна для вывода (свободно на счёте вывода ≥ amount), но не
     /// дольше wait; ядро зовёт перед выводом, только если задана venue.withdraw_ready_wait_ms площадки. По умолчанию —
     /// площадка доступность не сообщает: сразу ready = None (ядро выводит сразу, как раньше). Binance — событие
@@ -326,6 +625,12 @@ pub trait Venue: Send + Sync {
     /// Текущий статус вывода по идентификатору площадки.
     /// Возвращает: перевод с актуальным статусом. Ошибки: не найден, связь.
     async fn withdrawal_status(&self, venue_ref: &str) -> GatewayResult<Transfer>;
+
+    /// Статус принятого вывода. Исходный ответ связывает id, монету и сеть с запросом.
+    /// У площадок без сетевых имён монеты — обычный опрос по id, с теми же ошибками.
+    async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
+        self.withdrawal_status(&created.venue_ref).await
+    }
 
     /// Решение 231: окончательный итог ордера (свопа), чей исход был неизвестен, — по «чем найти» из ошибки
     /// (gateway/pending.rs), официальным запросом ордера площадки. Найден не окончательным — адаптер доводит его как
@@ -371,6 +676,37 @@ pub trait Venue: Send + Sync {
     /// Возвращает: перевод с актуальным статусом. Ошибки: не найден, связь.
     async fn deposit_status(&self, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer>;
 
+    /// Поиск единственной завершённой сетевой записи по адресу, активу, сети,
+    /// сумме и окну времени. Само совпадение не связывает депозит с отправителем.
+    async fn recent_deposits(
+        &self,
+        _asset: &Asset,
+        _search: &DepositSearch,
+    ) -> GatewayResult<Vec<Transfer>> {
+        Ok(Vec::new())
+    }
+
+    /// Реальный получатель ведёт привязку ERC-20 лога к конкретному выводу.
+    fn needs_deposit_claim(&self, _asset: &Asset) -> bool {
+        false
+    }
+
+    /// Индивидуальный факт только из подтверждённого статуса вывода, в единицах отправителя.
+    /// None оставляет нормальный перевод доступным, неоднозначную пакетную квитанцию — на сверке.
+    fn withdrawal_wire(&self, _created: &Transfer, _sent: &Transfer) -> Option<Decimal> {
+        None
+    }
+
+    async fn deposit_status_for(
+        &self,
+        asset: &Asset,
+        tx: &str,
+        _claim: &DepositClaim,
+        _event_amount: Option<Decimal>,
+    ) -> GatewayResult<Transfer> {
+        self.deposit_status(asset, tx).await
+    }
+
     /// Балансы всех активов на площадке (или в кошельке для DEX).
     /// Ошибки: ключ, связь.
     async fn balances(&self) -> GatewayResult<Vec<Balance>>;
@@ -379,6 +715,11 @@ pub trait Venue: Send + Sync {
     /// «Балансы» интерфейса. Только чтение, на торговлю не влияет. Ошибка одного счёта — в его AccountBalances::error,
     /// остальные счета показываются. По умолчанию — один счёт «Спот» из balances().
     /// Возвращает: счета со строками. Ошибки: как balances (только если не прочитан ни один счёт).
+    /// Счета, между которыми монету можно переместить для продажи.
+    async fn tradable_account_balances(&self) -> GatewayResult<Vec<AccountBalances>> {
+        self.account_balances().await
+    }
+
     async fn account_balances(&self) -> GatewayResult<Vec<AccountBalances>> {
         let b = self.balances().await?;
         Ok(vec![AccountBalances {
@@ -520,6 +861,26 @@ pub trait Venue: Send + Sync {
         ))
     }
 
+    /// Решение 497 (S1, Р17.1): запрос и «чем найти» операции сделки, записанные адаптером до отправки (строка попыток
+    /// кошелька) — для выяснения исхода после перезапуска. Принимает: id сделки. Возвращает: Some((запрос, «чем
+    /// найти»)); None — записи нет (по умолчанию: площадка не пишет). Ошибки: чтение базы.
+    async fn pending_for(&self, deal: &str) -> GatewayResult<Option<(TradeRequest, super::pending::PendingRef)>> {
+        let _ = deal;
+        Ok(None)
+    }
+
+    /// Решение 497 (M1, Р16.1): ответ человека на повторный вопрос «Продать?» (ручная продажа не вошла за срок, цена газа
+    /// выше потолка) — трекер транзакции с этим nonce ждёт знак. Принимает: nonce, да/нет. Возвращает: текст итога.
+    /// Ошибки: NotApplicable — биржа или вопроса по этому nonce нет («уже разрешилось»).
+    async fn manual_gas(&self, nonce: u64, yes: bool) -> GatewayResult<String> {
+        let _ = (nonce, yes);
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Уже разрешилось: вопроса о газе нет",
+        ))
+    }
+
     /// Решение 437 (3): доля прибыли на чаевые сделок DEX ↔ DEX (сеть dex.gas_mode = eip1559_l1) — текущая доля,
     /// последние чаевые, счётчики, последний проигрыш (экран «Каналы отправки»). Ошибки: NotApplicable — не DEX.
     async fn tip_share(&self) -> GatewayResult<crate::core::types::TipShare> {
@@ -637,6 +998,33 @@ pub trait Venue: Send + Sync {
     /// со свёрткой повторов (core/cycle_scan_log.rs). Не DEX или проходов не было — пусто. Ошибок нет.
     fn dex_cycle_tally(&self) -> Vec<(String, serde_json::Value)> {
         Vec::new()
+    }
+
+    /// Проверяет сохранённый ключ источника чтением данных канала по запросу оператора.
+    async fn check_source_key(&self, _source: &str) -> GatewayResult<ConnectionCheck> {
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "У площадки нет такой проверки ключа источника",
+        ))
+    }
+
+    /// Настроенные рынки слотов и разрешённые владельцем строители в порядке настройки.
+    fn slot_quote_sources(&self) -> std::collections::BTreeMap<String, Vec<String>> {
+        Default::default()
+    }
+
+    /// Ручная котировка источника ликвидности. Дополнительные параметры проверяет адаптер.
+    async fn source_quote(
+        &self,
+        _source: &str,
+        _req: crate::gateway::source_quote::Request,
+    ) -> GatewayResult<crate::gateway::source_quote::Preview> {
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "У площадки нет такого источника котировки",
+        ))
     }
 
     /// «Сухая сделка DEX» (решение 121, C4): маршрут и транзакция собираются своим сборщиком КАК ДЛЯ СДЕЛКИ и
@@ -887,7 +1275,26 @@ pub trait Venue: Send + Sync {
     /// Решение 202: свежесть потока стаканов по соединениям (пачкам пар) для сторожа ядра (core/feed_watch.rs).
     /// None — адаптер сторожа не поддерживает (сторож для площадки выключен). Ошибок нет.
     fn feed_health(&self) -> Option<super::feed_health::FeedHealth> {
-        None
+        self.feed_health_for(None)
+    }
+
+    /// Состояние конкретной подписки при обработке ответа REST. Без селектора — вся площадка.
+    /// Старые адаптеры реализуют только feed_health: их полный снимок ограничивается здесь.
+    /// Если ни один метод не реализован, запрос полного снимка (None) сразу завершается.
+    fn feed_health_for(
+        &self,
+        pair: Option<(&str, &str)>,
+    ) -> Option<super::feed_health::FeedHealth> {
+        let (conn, ticker) = pair?;
+        let mut health = self.feed_health()?;
+        health.conns.retain_mut(|candidate| {
+            if candidate.conn != conn {
+                return false;
+            }
+            candidate.pairs.retain(|p| p.ticker == ticker);
+            !candidate.pairs.is_empty()
+        });
+        Some(health)
     }
 
     /// Решение 202: переподписать одну пару соединения (отписка + подписка), соседей не трогая.

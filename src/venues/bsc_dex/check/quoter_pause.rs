@@ -80,8 +80,16 @@ pub fn side_name(s: Side) -> &'static str {
 }
 
 /// Текст алерта (чистая, тестируется). Принимает: запись, сторону, вердикт, смену, знаки токена выхода (None — не
-/// известны: только минимальные единицы). Возвращает: текст. Ошибок нет.
-pub fn text(e: &Entry, side: Side, v: &Verdict, c: Change, out_dec: Option<u8>) -> String {
+/// известны: только минимальные единицы), тикер расчётной монеты площадки (venue.quote_asset; аудит settle-node п. 7 —
+/// раньше в тексте всегда «USDT»). Возвращает: текст. Ошибок нет.
+pub fn text(
+    e: &Entry,
+    side: Side,
+    v: &Verdict,
+    c: Change,
+    out_dec: Option<u8>,
+    quote: &str,
+) -> String {
     let pool = format!(
         "Пул: {}\nDEX: {}\nМонета: {}\nСторона: {}",
         label(&e.pool.reference),
@@ -100,7 +108,7 @@ pub fn text(e: &Entry, side: Side, v: &Verdict, c: Change, out_dec: Option<u8>) 
             },
         ) => {
             let mut t = format!(
-                "🚨🚨🚨 ПАУЗА ПУЛА!!! Расчёт пула разошёлся с квотером НА ОДНОМ БЛОКЕ!!!\n{pool}\nСумма сверки: {} USDT",
+                "🚨🚨🚨 ПАУЗА ПУЛА!!! Расчёт пула разошёлся с квотером НА ОДНОМ БЛОКЕ!!!\n{pool}\nСумма сверки: {} {quote}",
                 usd.round_dp(2)
             );
             if let Some(n) = nums {
@@ -142,7 +150,11 @@ fn out_token(e: &Entry, side: Side) -> Address {
 /// Алерт и запись в журнал о смене паузы (одно сообщение на событие). Ошибок нет: канал ядра закрыт — молча.
 pub async fn alert(p: &Pools, e: &Entry, side: Side, v: &Verdict, c: Change) {
     let dec = p.tokens.decimals_known(out_token(e, side));
-    let msg = text(e, side, v, c, dec);
+    let quote = p
+        .ctx
+        .text("venue.quote_asset")
+        .unwrap_or_else(|_| "(venue.quote_asset не задана)".into());
+    let msg = text(e, side, v, c, dec, &quote);
     let (level, code) = match c {
         Change::Paused => (Level::Error, CODE_PAUSED),
         Change::Resumed => (Level::Info, CODE_RESUMED),

@@ -13,6 +13,7 @@
   import CostLines from './CostLines.svelte';
   import UncappedLine from './UncappedLine.svelte';
   import { money, verdictLabel, basisLabel } from '../lib/uncappedLabels.js';
+  import { explainSize } from '../lib/sizeExplanation.js';
 
   /** rec — Record ядра (core/uncapped_types.rs) как JSON. */
   let { rec } = $props();
@@ -22,7 +23,7 @@
 <UncappedLine u={rec} />
 <p class="muted">Данные: {basisLabel(rec.basis)}{#if rec.snapshot} — {rec.snapshot}{/if}</p>
 <p>
-  На нашем бюджете: {verdictLabel(rec.battle.verdict)}{#if rec.battle.reason} — {rec.battle.reason}{/if}{#if rec.battle.dry} <span class="tag">сухой</span>{/if};
+  На нашем бюджете: {verdictLabel(rec.battle.verdict)}{#if rec.battle.reason} — {explainSize(rec.battle.reason)}{/if}{#if rec.battle.dry} <span class="tag">сухой</span>{/if};
   бюджет {money(rec.budget)}{#if p} (на сделку {money(p.per_trade)}, остаток на монету {money(p.coin_left)}, в пути {money(p.transit_left)}{#if p.dry != null}, сухой {money(p.dry)}{/if}){:else if rec.limits_error} <span class="muted">({rec.limits_error})</span>{/if}
   {#if rec.battle.free != null}; перед покупкой предел {money(rec.battle.free)} при бюджете плана {money(rec.battle.plan_budget)}{/if}
 </p>
@@ -39,7 +40,7 @@
 {#if rec.plan_gap}<p class="warn-text">{rec.plan_gap}</p>{/if}
 {#if rec.levels?.length}
   <table>
-    <thead><tr><th>потолок</th><th>объём</th><th>вложение</th><th>прибыль</th><th>проходит пороги</th></tr></thead>
+    <thead><tr><th>лимит вложения, USDT</th><th>объём, монет</th><th>вложение модели, USDT</th><th>прибыль модели, USDT</th><th>проходит пороги</th></tr></thead>
     <tbody>
       {#each rec.levels as l, li (`${l.cap}|${li}`)}
         <tr><td>{l.cap}</td><td>{l.at?.qty ?? '—'}</td><td>{money(l.at?.invested)}</td><td>{money(l.at?.profit)}</td><td>{l.passes ? 'да' : 'нет'}</td></tr>

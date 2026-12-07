@@ -14,14 +14,15 @@
 //! От чего зависит: math/fee_algebra_v1.rs, fusion_book.rs (with, Held), fusion_head_read.rs, fusion_clock.rs (lost),
 //! listen.rs (Pools), emit_pool.rs, registry.rs, settle.rs (pending, hold, Need::Fee), settle_fusion.rs (on_clock,
 //! clock_back), pool_fail.rs (paused), node/heads.rs, depth_book.rs (label).
-//! Настройки: через fusion_fee.rs — dex.fusion_fee_horizon_s [bsc_dex].
+//! Настройки: через fusion_fee.rs — dex.fusion_fee_horizon_s, dex.block_interval_ms [площадка DEX]; dex.fusion_next_block_s
+//! [DEX] (Algebra V1.9).
 
 use alloy_primitives::Address;
 
 use crate::core::types::{Pool, PoolRef, PoolState};
 use crate::storage::journal::Level;
 
-use super::super::math::fee_algebra_v1;
+use super::super::math::next_block::NextBlock;
 use super::discover::Found;
 use super::families::Proto;
 use super::fusion_book::Held;
@@ -76,7 +77,14 @@ pub async fn on_head(p: &Pools, pools: &[(Found, String)], block: u64) -> Result
         let Some(e) = p.reg.entry(r) else {
             continue;
         };
-        match step(&e, (p.ctx.place.id, addr), ts, clock) {
+        // Сдвиги следующего блока: V1.9 — dex.fusion_next_block_s, остальные — интервал блока сети (fusion_fee::ahead).
+        let next = super::synth_farming::step(&p.ctx, e.family)
+            .and_then(|s| super::fusion_fee::ahead(&p.ctx, s));
+        let result = match next {
+            Ok(delay) => step(&e, (p.ctx.place.id, addr), ts, clock, delay),
+            Err(err) => Step::Dark(err.message),
+        };
+        match result {
             Step::Fee(new, edge) => {
                 // Третье ревью t236 (пп. 2, 3): комиссия, затем (Need::Clock: время снова есть, книга покрывает)
                 // достоверность до отметки — ОДНИМ изменением реестра и только если запись не новее посчитанной.
@@ -88,6 +96,10 @@ pub async fn on_head(p: &Pools, pools: &[(Found, String)], block: u64) -> Result
                 let done = p.reg.update(r, |x| set(x, new, stamp(&e), was));
                 if clock && matches!(done, Some(Some(_))) {
                     p.holds.clock_back(r);
+                    // Аудит f9c83908 (п. 6): достоверность вернулась (была снята отметкой Clock) — «пул готов».
+                    if !e.valid && was == Some(true) {
+                        p.signals.restored(Some(false), true);
+                    }
                 }
                 if let Some(Some(Some(pool))) = done {
                     super::emit_pool::emit(p, pool)?;
@@ -106,8 +118,15 @@ pub async fn on_head(p: &Pools, pools: &[(Found, String)], block: u64) -> Result
 /// Пересчёт комиссии записи по книге на время головы. Данные книги — не старее состояния записи (synced_block).
 /// Недостоверная запись — только с отметкой Need::Clock (`clock`: недостоверна ею); спящая (asleep: обмены не
 /// приходят, не котируется; при пробуждении — полное чтение) — пропуск, её оракул не читается.
-/// Принимает: запись, (площадка DEX, адрес), время головы, стоит ли Need::Clock. Возвращает: итог шага. Ошибок нет.
-fn step(e: &Entry, (venue, addr): (&'static str, Address), ts: u32, clock: bool) -> Step {
+/// Принимает: запись, (площадка DEX, адрес), время головы, стоит ли Need::Clock, сдвиги следующего блока
+/// (fusion_fee::ahead). Возвращает: итог шага. Ошибок нет.
+fn step(
+    e: &Entry,
+    (venue, addr): (&'static str, Address),
+    ts: u32,
+    clock: bool,
+    delay: NextBlock,
+) -> Step {
     if (!e.valid && !clock) || e.asleep {
         return Step::Skip;
     }
@@ -115,12 +134,19 @@ fn step(e: &Entry, (venue, addr): (&'static str, Address), ts: u32, clock: bool)
     let PoolState::Algebra { tick, fee, .. } = &e.pool.state else {
         return Step::Skip;
     };
-    super::fusion_book::with(venue, addr, |h| judge(h, (synced, ts), (*tick, *fee)))
+    super::fusion_book::with(venue, addr, |h| {
+        judge(h, (synced, ts), (*tick, *fee), delay)
+    })
 }
 
 /// Комиссия по данным книги `h` на время головы. Принимает: данные книги, (synced_block записи, время головы),
-/// (тик, комиссия записи). Возвращает: итог шага. Ошибок нет.
-fn judge(h: Option<&Held>, (synced, ts): (u64, u32), (tick, fee): (i32, u32)) -> Step {
+/// (тик, комиссия записи), сдвиги следующего блока. Возвращает: итог шага. Ошибок нет.
+fn judge(
+    h: Option<&Held>,
+    (synced, ts): (u64, u32),
+    (tick, fee): (i32, u32),
+    delay: NextBlock,
+) -> Step {
     let Some(h) = h else {
         return Step::Dark("данных оракула нет".into());
     };
@@ -137,15 +163,17 @@ fn judge(h: Option<&Held>, (synced, ts): (u64, u32), (tick, fee): (i32, u32)) ->
             o.last.ts
         ));
     }
-    let Some(n) = fee_algebra_v1::next_block_fee(o, ts, tick) else {
+    let Some(n) = super::fusion_fee::project(o, ts, tick, delay) else {
         return Step::Dark(format!(
-            "нет начала окна оракула на время {ts} и + 1 с (прочитано на блоке {}, время {read_ts}, горизонт \
+            "нет начала окна оракула на время {ts} и {} (прочитано на блоке {}, время {read_ts}, горизонт \
              dex.fusion_fee_horizon_s){}",
+            delay.text(),
             h.block,
             super::fusion_fee::gaps(&h.got.gaps)
         ));
     };
-    let edge = fee_algebra_v1::next_block_fee(o, ts.saturating_add(1), tick).is_none();
+    // Край горизонта: на следующей голове (не позже наибольшего сдвига) комиссия уже не посчитается.
+    let edge = super::fusion_fee::project(o, ts.saturating_add(delay.max_s), tick, delay).is_none();
     Step::Fee((n != fee).then_some(n), edge)
 }
 

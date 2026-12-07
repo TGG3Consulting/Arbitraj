@@ -21,8 +21,8 @@ use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::node::abi_dex::{
-    IAlgebraQuoterV2, IElasticQuoterV2, IInfinityQuoter, IQuoterV2, ISlipstreamQuoterV2, IV2Router,
-    IV4Quoter,
+    IAeroMetaquoter, IAlgebraQuoterV2, IElasticQuoterV2, IInfinityQuoter, IQuoterV2,
+    ISlipstreamQuoterV2, IV2Router, IV4Quoter,
 };
 use super::super::pools::abi_curve::IStableSwapV1;
 use super::super::pools::abi_dodo::IDodoPool;
@@ -44,12 +44,110 @@ pub fn request(
     token_in: Address,
     amount: U256,
 ) -> GatewayResult<(Address, Bytes)> {
+    if e.family.variant==super::super::pools::family_variant::Variant::BancorLegacy {
+        return super::super::exec::bancor_legacy_plan::request(ctx,e,token_in,amount);
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::YieldBasis {return super::super::pools::yield_basis_quotes::request(ctx,e,token_in,amount);}
+    if let PoolState::BalancerV1(s)=&e.pool.state {let output=if token_in==e.pool.token0{e.pool.token1}else{e.pool.token0};return super::super::pools::balancer_v1::request(ctx,s,token_in,output,amount,true);}
+    if let PoolState::BancorV3(s)=&e.pool.state{return super::super::pools::bancor_v3::request(ctx,s,token_in,true,amount);}
+    if e.family.variant==super::super::pools::family_variant::Variant::UniswapV1{return super::super::pools::uniswap_v1_quotes::request(ctx,e,token_in,amount);}
+    if let Some(quoter) = super::market_selection::wallet_quoter(e.family.variant) {
+        return (quoter.request)(ctx, e, token_in, amount);
+    }
+    if e.family.variant.umbrae(){return super::super::pools::umbrae_quotes::request(ctx,e,token_in,amount);}
+    if let PoolState::DefiPlaza(s)=&e.pool.state{return super::super::pools::defiplaza::request(ctx,s,token_in,amount);}
+    if let PoolState::Dagrow(s)=&e.pool.state {
+        let output=if token_in==s.stable{s.dagr}else if token_in==s.dagr{s.stable}else{return Err(ctx.err(ErrorCode::NoRoute,"DAGrow: неизвестная валюта"))};
+        return Ok((s.pool,super::super::pools::dagrow::ISsp::getAmountsOutCall{n:amount,path:vec![token_in,output],payer:s.payer}.abi_encode().into()));
+    }
+    if let PoolState::Bundles(book)=&e.pool.state{return super::super::pools::bundles::quote_request(ctx,e,book,token_in,amount);}
+    if matches!(e.pool.state, PoolState::Antfarm(_)) {return super::super::pools::antfarm_probe::request(ctx,e);}
+    if e.family.variant==super::super::pools::family_variant::Variant::Temple {return super::super::pools::temple::request(ctx,e,token_in,amount);}
+    if let Some(book)=super::market_selection::order_book_quoter(e.family.variant) {return (book.request)(ctx,e,token_in,amount);}
+    if e.family.variant==super::super::pools::family_variant::Variant::MintClub {
+        return super::super::pools::mint_club::quote(ctx,e,token_in,amount);
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::Virtuals {
+        return super::super::pools::virtuals::quote(ctx,e,token_in,amount);
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::BunnySwap {
+        return super::super::pools::bunnyswap::quote(ctx,e,token_in,amount);
+    }
     let token_out = if token_in == e.pool.token0 {
         e.pool.token1
     } else {
         e.pool.token0
     };
+    if e.family.variant == super::super::pools::family_variant::Variant::Memebox || (e.family.variant==super::super::pools::family_variant::Variant::CandySwap && e.family.tradable) {
+        if token_in!=e.pool.token0 && token_in!=e.pool.token1 {
+            return Err(ctx.err(ErrorCode::InvalidAddress,"Вход в модуль отсутствует в паре"));
+        }
+        return Ok((ctx.dex_addr("dex.router",e.family.id)?,super::super::pools::memebox::calldata(token_in,token_out,amount)));
+    }
+    if matches!(e.family.variant,super::super::pools::family_variant::Variant::SupernovaIntegral|super::super::pools::family_variant::Variant::CypherIntegral|super::super::pools::family_variant::Variant::TheoremIntegral) {
+        return Err(ctx.err(ErrorCode::NotApplicable,"Supernova: требуется канонический customDeployer и отправитель котировки"));
+    }
+    if e.family.variant.external_algebra_swap() {
+        if token_in != e.pool.token0 && token_in != e.pool.token1 {
+            return Err(ctx.err(ErrorCode::InvalidAddress, "Вход не входит в пару Nami"));
+        }
+        return Ok((
+            ctx.dex_addr("dex.quoter", e.family.id)?,
+            super::super::pools::nami::calldata(token_in, token_out, amount),
+        ));
+    }
     let zero_for_one = token_in == e.pool.token0;
+    if let PoolState::EtherVista(state) = &e.pool.state {
+        let debit = super::super::math::ethervista::credited(state, token_in, zero_for_one, amount)
+            .ok_or_else(|| ctx.err(ErrorCode::NoRoute,"EtherVista: вход не покрывает плату покупки"))?;
+        let quote = IV2Router::getAmountsOutCall { amountIn: debit, path: vec![token_in,token_out] };
+        let pair = super::super::pools::abi_v2v3::IV2Factory::getPairCall {
+            tokenA: e.pool.token0, tokenB: e.pool.token1,
+        };
+        return super::super::pools::base_native_v3::bound(ctx,e,ctx.dex_addr("dex.quoter",e.family.id)?,
+            pair.abi_encode().into(),quote.abi_encode().into());
+    }
+    if super::oasis_pricing::is_oasis(e) {
+        use super::super::exec::oasis_direct::{IOasisRouter, chosen};
+        let (user, rebate, _) = chosen(e).unwrap_or((Address::ZERO, false, false));
+        let call = IOasisRouter::getAmountsOutCall {
+            amountIn: amount,
+            path: vec![token_in, token_out],
+            useRebate: rebate,
+            user,
+        };
+        let registry = super::super::pools::abi_v2v3::IV2Factory::getPairCall {
+            tokenA: e.pool.token0,
+            tokenB: e.pool.token1,
+        };
+        return super::super::pools::base_native_v3::bound(
+            ctx,
+            e,
+            ctx.dex_addr("dex.quoter", e.family.id)?,
+            registry.abi_encode().into(),
+            call.abi_encode().into(),
+        );
+    }
+    if e.family.variant.frax_twamm() {
+        let q = super::super::pools::fraxswap::IFrax::getAmountsOutWithTwammCall {
+            amountIn: amount,
+            path: vec![token_in, token_out],
+        };
+        return Ok((
+            ctx.dex_addr("dex.quoter", e.family.id)?,
+            Bytes::from(q.abi_encode()),
+        ));
+    }
+    if e.family.variant == super::super::pools::family_variant::Variant::SolidlyCl {
+        let pool = e
+            .pool
+            .reference
+            .own_contract()
+            .ok_or_else(|| ctx.err(ErrorCode::Internal, "Solidly V3: нет адреса пула"))?;
+        let data = super::super::pools::solidly_v3::quote_data(zero_for_one, amount)
+            .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "Solidly V3: сумма вне диапазона int256"))?;
+        return Ok((pool, data));
+    }
     // Maverick V2 (решение 122 F): MaverickV2Quoter.calculateSwap (quote/quoter_maverick.rs).
     if e.family.proto == Proto::Maverick {
         return super::quoter_maverick::request(ctx, e, token_in, amount);
@@ -103,6 +201,10 @@ pub fn request(
         return super::quoter_lb20::request(ctx, e, token_in, amount);
     }
     // Ekubo (решение 447): квотер — Router.quote MEVCaptureRouter (dex.quoter), quoter_ekubo.rs.
+    if e.family.variant == super::super::pools::family_variant::Variant::EkuboV2 {
+        let order=super::super::pools::ekubo_v2::order(e,token_in,amount).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Неполный ключ или размер Ekubo V2"))?;
+        return Ok((ctx.dex_addr("dex.quoter",e.family.id)?, order.quote()));
+    }
     if e.family.proto == Proto::Ekubo {
         return super::quoter_ekubo::request(ctx, e, token_in, amount);
     }
@@ -293,6 +395,21 @@ pub fn request(
     // Slipstream (Topaz v3; решения 80, 85): свой QuoterV2.quoteExactInputSingle(tokenIn, tokenOut, amountIn,
     // int24 tickSpacing, sqrtPriceLimitX96) — ключ пула tickSpacing (а не uint24 fee как у Uniswap V3 QuoterV2); сам
     // квотер читает комиссию fee() пула (решение 73; velodrome-finance/slipstream). Вид ядра — V3, ветка по протоколу.
+    if e.family.variant == super::super::pools::family_variant::Variant::SlipstreamAeroMetaquoter {
+        let PoolRef::Contract(pool) = e.pool.reference else {
+            return Err(ctx.err(ErrorCode::Internal, "У пула Aero Slipstream нет адреса"));
+        };
+        let query = IAeroMetaquoter::quoteExactInputSingleV3Call {
+            pool,
+            tokenIn: token_in,
+            amountIn: amount,
+            sqrtPriceLimitX96: U160::ZERO,
+        };
+        return Ok((
+            ctx.dex_addr("dex.quoter", e.family.id)?,
+            Bytes::from(query.abi_encode()),
+        ));
+    }
     if e.family.proto == Proto::Slipstream {
         let spacing = e
             .pool
@@ -313,14 +430,38 @@ pub fn request(
     }
     let data = match (e.pool.kind, &e.key) {
         (PoolKind::V2, _) => {
-            let c = IV2Router::getAmountsOutCall {
-                amountIn: amount,
-                path: vec![token_in, token_out],
+            let path = if e.family.variant == super::super::pools::family_variant::Variant::RingFew
+            {
+                super::super::pools::ring::active(ctx, e.family.id)?
+                    .path(token_in, token_out)
+                    .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "Ring: отсутствует путь Few"))?
+                    .to_vec()
+            } else {
+                vec![token_in, token_out]
             };
-            return Ok((
-                ctx.dex_addr("dex.router", e.family.id)?,
-                Bytes::from(c.abi_encode()),
-            ));
+            let priced=if let PoolState::Empire(state)=&e.pool.state {
+                state.credit(token_in==e.pool.token0,amount).filter(|v|!v.is_zero())
+                    .ok_or_else(||ctx.err(ErrorCode::NoRoute,"Empire: собственный вход не покрывает дефицит"))?
+            }else{amount};
+            let c = IV2Router::getAmountsOutCall {
+                amountIn: priced,
+                path,
+            };
+            let router = super::super::pools::deltaswap::router(ctx, e)?;
+            if e.family.variant.registered_v2_router() {
+                let registry = super::super::pools::abi_v2v3::IV2Factory::getPairCall {
+                    tokenA: e.pool.token0,
+                    tokenB: e.pool.token1,
+                };
+                return super::super::pools::base_native_v3::bound(
+                    ctx,
+                    e,
+                    router,
+                    registry.abi_encode().into(),
+                    c.abi_encode().into(),
+                );
+            }
+            return Ok((router, c.abi_encode().into()));
         }
         (PoolKind::V3, _) => {
             // QuoterV2 ищет пул через фабрику по параметру fee: обычно это fee_pips пула; у DEX с
@@ -341,6 +482,29 @@ pub fn request(
                 fee,
                 sqrtPriceLimitX96: U160::ZERO,
             };
+            if e.family.variant.factory_quoter() {
+                let (target, mixed) =
+                    super::super::pools::base_native_v3::mixed_quoter(ctx, e.family)?;
+                let call = if e.family.variant.shiba_v2() {
+                    super::super::node::abi_dex::IQuoterV1::quoteExactInputSingleCall {
+                        tokenIn: token_in, tokenOut: token_out, fee, amountIn: amount, sqrtPriceLimitX96: U160::ZERO,
+                    }.abi_encode()
+                } else if mixed {
+                    super::super::node::abi_dex::IThroneQuoter::quoteExactInputSingleV3Call {
+                        params: p,
+                    }
+                    .abi_encode()
+                } else {
+                    IQuoterV2::quoteExactInputSingleCall { params: p }.abi_encode()
+                };
+                return super::super::pools::base_native_v3::request(
+                    ctx,
+                    e,
+                    target,
+                    fee,
+                    Bytes::from(call),
+                );
+            }
             IQuoterV2::quoteExactInputSingleCall { params: p }.abi_encode()
         }
         (_, Some(PoolKey::Infinity(k))) => {
@@ -388,7 +552,119 @@ pub fn request(
 }
 
 /// Выход из ответа квотера. None — ответ не по ABI.
+pub fn decode_input(e: &Entry, out: &[u8], token_in: Address, amount: U256) -> Option<U256> {
+    if e.family.variant==super::super::pools::family_variant::Variant::MaverickTwoRouter {return super::quoter_maverick::full(out,amount);}
+    if matches!(e.family.variant,super::super::pools::family_variant::Variant::BancorLegacy | super::super::pools::family_variant::Variant::YieldBasis) {return (out.len()==32).then(||U256::from_be_slice(out)).filter(|q|!q.is_zero());}
+    if let PoolState::BalancerV1(s)=&e.pool.state {let output=if token_in==e.pool.token0{e.pool.token1}else{e.pool.token0};return super::super::pools::balancer_v1::checked_quote(s,[token_in,output],amount,true,out);}
+    if matches!(e.pool.state,PoolState::BancorV3(_)){return super::super::pools::bancor_v3::decode(out);}
+    if e.family.variant==super::super::pools::family_variant::Variant::UniswapV1{return super::super::pools::uniswap_v1_quotes::decode(e,out,token_in,amount);}
+    if e.family.variant.umbrae(){return super::super::pools::umbrae_quotes::payout(e.family.variant,out,amount);}
+    if let PoolState::DefiPlaza(s)=&e.pool.state{return (out.len()==32).then(||U256::from_be_slice(out)).filter(|q|s.swap(token_in,true,amount).is_some_and(|v|v.amount_out==*q));}
+    if let PoolState::Dagrow(_)=&e.pool.state {
+        let values=super::super::pools::dagrow::ISsp::getAmountsOutCall::abi_decode_returns(out).ok()?;
+        let [paid,got]=values.as_slice() else{return None};
+        return (*paid==amount && !got.is_zero()).then_some(*got);
+    }
+    if let PoolState::Bundles(book)=&e.pool.state{return super::super::pools::bundles::quote_result(book,out,amount);}
+    if let PoolState::Antfarm(book)=&e.pool.state {return super::super::pools::antfarm_probe::expected(book,out,token_in,amount);}
+    if e.family.variant==super::super::pools::family_variant::Variant::Temple {return super::super::pools::temple::payout(e,token_in,amount,out);}
+    if let Some(book)=super::market_selection::order_book_quoter(e.family.variant) {return (book.payout)(e,token_in,amount,out);}
+    if e.family.variant==super::super::pools::family_variant::Variant::MintClub {
+        return super::super::pools::mint_club::payout(e,token_in,amount,out);
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::Virtuals {
+        return super::super::pools::virtuals::decode(e,out,token_in);
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::EkuboV2 {
+        return super::super::pools::ekubo_v2::order(e,token_in,amount)?.payout(out);
+    }
+    if e.family.variant == super::super::pools::family_variant::Variant::ElasticV5 {
+        let r=IElasticQuoterV2::quoteExactInputSingleCall::abi_decode_returns(out).ok()?;
+        return (r.usedAmount==amount).then_some(r.returnedAmount);
+    }
+    if matches!(e.family.variant, super::super::pools::family_variant::Variant::KewlV2 | super::super::pools::family_variant::Variant::Gemswap) {
+        let values=IV2Router::getAmountsOutCall::abi_decode_returns(out).ok()?;
+        return match values.as_slice() {
+            [input,output] if *input==amount=>Some(*output),
+            _=>None,
+        };
+    }
+    if let PoolState::EtherVista(state) = &e.pool.state {
+        let expected_input = super::super::math::ethervista::credited(state,token_in,token_in==e.pool.token0,amount)?;
+        let data = super::super::pools::base_native_v3::checked_data(e.pool.reference.own_contract()?,out).ok()?;
+        let amounts = IV2Router::getAmountsOutCall::abi_decode_returns(&data).ok()?;
+        return match amounts.as_slice() {
+            [input, gross] if *input == expected_input =>
+                super::super::math::ethervista::wallet_output(state,token_in,*gross),
+            _ => None,
+        };
+    }
+    if e.family.variant.registered_v2_router() || super::oasis_pricing::is_oasis(e) {
+        let PoolRef::Contract(pool) = e.pool.reference else {
+            return None;
+        };
+        let data = super::super::pools::base_native_v3::checked_data(pool, out).ok()?;
+        let amounts = IV2Router::getAmountsOutCall::abi_decode_returns(&data).ok()?;
+        let priced=if let PoolState::Empire(state)=&e.pool.state {state.credit(token_in==e.pool.token0,amount)?}else{amount};
+        return match amounts.as_slice() {
+            [input, output] if *input == priced => Some(*output),
+            _ => None,
+        };
+    }
+    if e.family.variant == super::super::pools::family_variant::Variant::SolidlyCl {
+        return super::super::pools::solidly_v3::quote_output(
+            out,
+            token_in == e.pool.token0,
+            amount,
+        );
+    }
+    decode(e, out)
+}
+
 pub fn decode(e: &Entry, out: &[u8]) -> Option<U256> {
+    if let Some(quoter) = super::market_selection::wallet_quoter(e.family.variant) {
+        return (quoter.payout)(out);
+    }
+    if e.family.variant.umbrae(){return None;}
+    if e.family.variant==super::super::pools::family_variant::Variant::BunnySwap {
+        return super::super::pools::bunnyswap::decode(e,out);
+    }
+    if e.family.variant == super::super::pools::family_variant::Variant::Memebox || (e.family.variant==super::super::pools::family_variant::Variant::CandySwap && e.family.tradable) {
+        return super::super::pools::memebox::decode(out);
+    }
+    if matches!(&e.pool.state, PoolState::EtherVista(_)) {
+        // Без направления нельзя определить, с какой стороны фиксированная плата в ETH.
+        return None;
+    }
+    if e.family.variant.registered_v2_router() || super::oasis_pricing::is_oasis(e) {
+        let PoolRef::Contract(pool) = e.pool.reference else {
+            return None;
+        };
+        let data = super::super::pools::base_native_v3::checked_data(pool, out).ok()?;
+        let amounts = IV2Router::getAmountsOutCall::abi_decode_returns(&data).ok()?;
+        return match amounts.as_slice() {
+            [_, output] => Some(*output),
+            _ => None,
+        };
+    }
+    if e.family.variant.external_algebra_swap() {
+        return super::super::pools::nami::decoded(out);
+    }
+    if e.family.variant.factory_quoter() {
+        let PoolRef::Contract(pool) = e.pool.reference else {
+            return None;
+        };
+        if e.family.variant.shiba_v2() {
+            let answer = super::super::pools::base_native_v3::checked_data(pool,out).ok()?;
+            if answer.len() != 32 { return None; }
+            return super::super::node::abi_dex::IQuoterV1::quoteExactInputSingleCall::abi_decode_returns(&answer).ok();
+        }
+        return super::super::pools::base_native_v3::checked(pool, out).ok();
+    }
+    if e.family.variant == super::super::pools::family_variant::Variant::SolidlyCl {
+        // Для quoteSwap обязательны направление и заявленный вход. См. decode_input.
+        return None;
+    }
     // DODO PMM (решение 86b): querySellBase/querySellQuote возвращают первым словом выход после комиссий
     // (DVM — 2 значения, DPP/DSP — 4; первое всегда receive*Amount). Читаем первое слово, число значений не важно.
     if e.family.proto.is_dodo() {
@@ -443,6 +719,7 @@ pub fn decode(e: &Entry, out: &[u8]) -> Option<U256> {
     if e.family.proto == Proto::LbV20 {
         return super::quoter_lb20::decode(out);
     }
+    if e.family.variant == super::super::pools::family_variant::Variant::EkuboV2 { return None; }
     if e.family.proto == Proto::Ekubo {
         return super::quoter_ekubo::decode(out);
     }
@@ -454,6 +731,11 @@ pub fn decode(e: &Entry, out: &[u8]) -> Option<U256> {
         return IStableSwapV1::get_dyCall::abi_decode_returns(out).ok();
     }
     // Slipstream (Topaz v3): первое возвращаемое значение — amountOut (как Uni V3 QuoterV2).
+    if e.family.variant == super::super::pools::family_variant::Variant::SlipstreamAeroMetaquoter {
+        return IAeroMetaquoter::quoteExactInputSingleV3Call::abi_decode_returns(out)
+            .ok()
+            .map(|r| r.amountOut);
+    }
     if e.family.proto == Proto::Slipstream {
         return ISlipstreamQuoterV2::quoteExactInputSingleCall::abi_decode_returns(out)
             .ok()

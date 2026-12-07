@@ -21,7 +21,10 @@
 //!
 //! Факты своего узла BSC 12.11.2026 (tests/data/node_limits_2026-11-12): состояние на номер блока — только H … H−127;
 //! eth_getLogs — не больше 5000 блоков (больше не используется: eth_getLogs из сверки убран).
-//! Кто вызывает: check/quoter_verify.rs (at_head — лениво, один раз на пул), check/quoter_one.rs (memory_note).
+//! Задача settle-base-verify: при сверке пачкой голова H — одна на пачку (check/quoter_batch.rs), пул читается на ней
+//! read_at без своего eth_blockNumber.
+//! Кто вызывает: check/quoter_verify.rs (at_head / read_at — лениво, один раз на пул), check/quoter_one.rs
+//! (memory_note).
 //! От чего зависит: node/rpc.rs, node/jsonrpc.rs, pools/load.rs (refresh), pools/fusion_book.rs (own_read, same_block —
 //! решение 463: комиссия THENA Fusion того же блока H по данным оракула этого же чтения), pools/registry.rs, tokens.rs.
 //! Настройки: dex.quoter_memory_lag_blocks [bsc_dex] (необязательна); через pools/load.rs — настройки чтения пула.
@@ -73,8 +76,19 @@ pub async fn at_head(p: &Pools, e: &Entry) -> Head {
             Ok(b) => b,
             Err(why) => return no_block(format!("eth_blockNumber: {why}")),
         },
+        // Решение 449 (общее правило): ключ узла закрыт — ожидание разблокировки (secrets_wait::KEY), не «блок не определён».
+        Err(err) if err.code == ErrorCode::SecretsLocked => {
+            let wait = super::super::secrets_wait::waits(&err);
+            return Head::Fail((err.message, wait));
+        }
         Err(err) => return no_block(format!("eth_blockNumber: {}", err.message)),
     };
+    read_at(p, e, block).await
+}
+
+/// Пул, прочитанный на известном блоке `block` (голова пачки сверки, check/quoter_batch.rs — без своего
+/// eth_blockNumber; задача settle-base-verify). Принимает: пулы, запись из памяти, блок. Ошибок нет: итог — Head.
+pub async fn read_at(p: &Pools, e: &Entry, block: u64) -> Head {
     // Решение 463 (ревью t236): данные оракула THENA Fusion этого же чтения, не общая книга (fusion_book::own_read).
     let (read, own) =
         fusion_book::own_read(load::refresh(&p.ctx, &p.tokens, &p.reg, e, block)).await;
@@ -90,7 +104,17 @@ pub async fn at_head(p: &Pools, e: &Entry) -> Head {
                 entry: Box::new(entry),
             }
         }
-        Err(err) if err.code == ErrorCode::NotConfigured => Head::Fail((err.message, err.setting)),
+        // Решение 449 (общее правило): закрытые секреты (ключ узла {key}) — не «блок не определён» (итог прежний и
+        // перепроверка только полным проходом), а ожидание secrets_wait::KEY: сторона сверяется сразу при разблокировке.
+        Err(err)
+            if matches!(
+                err.code,
+                ErrorCode::NotConfigured | ErrorCode::SecretsLocked
+            ) =>
+        {
+            let wait = super::super::secrets_wait::waits(&err);
+            Head::Fail((err.message, wait))
+        }
         Err(err) => no_block(format!("чтение пула на блоке {block}: {}", err.message)),
     }
 }

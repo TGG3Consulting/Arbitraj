@@ -1,5 +1,6 @@
 <!--
   Файл: ui/src/pages/Manual.svelte
+  Решение 497 (M1): вверху — вопрос «Продать?» при газе выше потолка (components/GasConfirm.svelte).
   Что делает: экран «Ручное управление» (решение 37): алерты застрявших монет (сделка, площадка, монета,
     количество, итог при продаже сейчас % — решение 247: плюс прибыль, минус убыток, красный только при убытке, время) с кнопками «Продать сейчас» и «Беру на себя»; монеты «Беру на себя»
     (сделка, площадка, монета, количество, причина, когда взяты) с кнопкой «Вернуть боту» (возврат по реальному
@@ -66,6 +67,7 @@
   import NoData from '../components/NoData.svelte';
   import ErrorText from '../components/ErrorText.svelte';
   import DexDrySwap from '../components/DexDrySwap.svelte';
+  import GasConfirm from '../components/GasConfirm.svelte';
 
   const manual = remote('/api/manual', ['stuck_alert', 'manual', 'deal']);
   let busy = $state(false);
@@ -76,15 +78,26 @@
    * Результат или причина отказа — над таблицами; после ответа данные перечитываются.
    */
   async function command(action, question) {
-    if (!confirm(question)) return;
+    if (busy) return;
     busy = true;
     try {
+      if (['SellNow', 'SellNowReturn', 'SellHalted', 'SellHaltedReturn'].includes(Object.keys(action)[0])) {
+        let preview;
+        try {
+          preview = await post('/api/manual/sale-preview', { action });
+        } catch (e) {
+          preview = { ok: false, details: e.message };
+        }
+        question += '\n\n' + (preview.ok ? preview.details : 'Оценка недоступна: ' + preview.details);
+      }
+      if (!confirm(question)) return;
       result = await post('/api/manual/command', { action });
+      manual.reload();
     } catch (e) {
       result = { ok: false, details: e.message };
+    } finally {
+      busy = false;
     }
-    busy = false;
-    manual.reload();
   }
 
   /** Кнопки записи экрана по ключу («a.<id>», «h.<id>», «d.<id>», «u.<id>») — из records (решения 156, 163). */
@@ -122,6 +135,8 @@
 {/snippet}
 
 <h1>Ручное управление</h1>
+<!-- Решение 497 (M1): вопрос «Продать?» при газе выше потолка (components/GasConfirm.svelte). -->
+<GasConfirm />
 <NoData text={manual.noData} />
 <ErrorText text={manual.error} />
 {#if result}<p class={result.ok ? 'ok' : 'err'} role="status">{result.details}</p>{/if}
@@ -210,7 +225,7 @@
     </tbody>
   </table>
 
-  <h2>USDT не вернулись — ждут перегона</h2>
+  <h2>Выручка не вернулась — ждёт перегона</h2>
   <p class="muted">Сделка закрыта, а выручка USDT не вернулась на площадку покупки и бот сам больше не вернёт (повторы кончились, исход неизвестен или повторов нет). «Перегнать» — ещё одна попытка: свободные USDT площадки, не больше суммы. «Перегнано вручную» — вы перевели сами, запись закроется.</p>
   <table>
     <thead><tr><th>Сделка</th><th class="num">Сумма, USDT</th><th>Где лежат</th><th>Куда должны</th><th>Причина</th><th></th></tr></thead>

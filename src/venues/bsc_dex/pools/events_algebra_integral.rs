@@ -52,6 +52,14 @@ pub fn apply(e: &mut Entry, log: &Log) -> Applied {
     let Some(t0) = log.topic0().copied() else {
         return Applied::Ignored;
     };
+    if e.family.variant.external_algebra_swap()
+        && (t0 == P::Fee::SIGNATURE_HASH
+            || t0 == P::SwapFee::SIGNATURE_HASH
+            || t0 == super::abi_algebra::IAlgebraPool::Swap::SIGNATURE_HASH)
+    {
+        e.valid = false;
+        return Applied::Refresh("Algebra Integral: перечитать итоговое состояние после вызовов hook и комиссию обычного отправителя".into());
+    }
     if t0 == P::Fee::SIGNATURE_HASH {
         return Applied::Fee("Algebra Integral Fee: перечитать комиссию пула".into());
     }
@@ -61,6 +69,18 @@ pub fn apply(e: &mut Entry, log: &Log) -> Applied {
         );
     }
     if t0 == P12::Swap::SIGNATURE_HASH {
+        if matches!(
+            e.family.variant,
+            super::family_variant::Variant::HydrexIntegral
+                | super::family_variant::Variant::QuickswapIntegral
+        ) {
+            // Hydrex может исполнить вслед за пользовательским Swap дополнительный Swap по льготной комиссии.
+            // Конечную цену, карту и fee() следующего обмена читаем на блоке. Полная запись поглотит остальные логи.
+            e.valid = false;
+            return Applied::Refresh(
+                "Hydrex Integral Swap: перечитать конечное состояние и комиссию".into(),
+            );
+        }
         return match P12::Swap::decode_log_data(&log.inner.data) {
             Ok(s) => swap12(
                 e,

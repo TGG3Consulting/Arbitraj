@@ -48,13 +48,15 @@ fn rec(id: &str, reason: &str) -> ManualRecord {
         },
         qty: Decimal::new(1234, 2),
         loss_pct: Some(Decimal::new(-35, 1)),
+        loss_usdt: None,
         reason: Some(reason.into()),
         at: Utc::now(),
         error: None,
         attempts: 1,
         holders: Vec::new(),
+        balance_recovery: None,
     };
-    alert_record(&a, Decimal::ZERO)
+    alert_record(&a, Decimal::ZERO, "USDT")
 }
 
 /// Память после первой отправки записей в чат chat.
@@ -167,6 +169,7 @@ fn venue_link_events_glue_per_venue() {
         code: code.into(),
         venue: Some("t251_bingx".into()),
         text: text.into(),
+        acts: Vec::new(),
     };
     assert!(glue::glued("venue.rate_limited") && glue::glued("dex.receipts_stuck"));
     assert!(!glue::glued("risk.stop"));

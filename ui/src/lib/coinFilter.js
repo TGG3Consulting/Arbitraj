@@ -47,7 +47,7 @@ function exclusionCode(e) {
   if (e?.OrderTypeNotAccepted !== undefined) return 'order_type';
   if (e?.PairNotTrading !== undefined) return 'pair_off';
   if (e?.PairsStale !== undefined) return 'pairs_stale';
-  if (e === 'NoUsdtPool' || e === 'NoUsdtAddress' || e?.IntermediateNotConfigured !== undefined) return 'no_usdt_pool';
+  if (e === 'NoUsdtPool' || e === 'NoUsdtAddress' || e?.IntermediateNotConfigured !== undefined || e?.NoSettlementToken !== undefined) return 'no_usdt_pool';
   if (e === 'PoolsLoading') return 'pools_loading';
   // «Крючок» — только когда исключены ВСЕ пулы монеты (PoolsExcluded); исключённый пул при допущенных — не причина.
   if (e?.PoolsExcluded) return 'hook';
@@ -88,7 +88,7 @@ export function reasons(c) {
 }
 
 /** Состояние налогов коротко: 'known' | 'not_checked' | 'failed'. Принимает: CheckState. */
-export const taxState = (t) => (t?.Known !== undefined ? 'known' : t?.Failed ? 'failed' : 'not_checked');
+export const taxState = (t) => (t?.Known !== undefined ? 'known' : t?.OneShare !== undefined ? 'one_share' : t?.Failed ? 'failed' : 'not_checked');
 
 /**
  * Значения для списков фильтров — только из данных. Принимает: монеты.
@@ -131,10 +131,28 @@ export function matches(c, f) {
  * с each_key_duplicate, экран «Монеты» не открывался.
  * Принимает: монету из GET /api/coins. Возвращает: строку.
  */
-export const coinRowKey = (c) =>
-  c.asset.bsc_contract
+export const coinRowKey = (c) => {
+  const key = c.asset.bsc_contract
     ? c.asset.bsc_contract.toLowerCase()
     : `${c.asset.ticker}@${(c.presence ?? []).map((p) => p.venue).join(',')}`;
+  return c.asset.chain ? JSON.stringify([c.asset.chain, key]) : key;
+};
+
+/** События адаптера могут содержать адрес без тега сети. Тогда сеть задаёт площадка проверки. */
+export function checkedRows(list, { type, data }) {
+  const address = data?.asset?.bsc_contract?.toLowerCase();
+  if (!address) return [];
+  const ref = type === 'pool_check' ? JSON.stringify(data.pool) : undefined;
+  const primary = list.filter((c) => c.asset.bsc_contract?.toLowerCase() === address && (
+    data.asset.chain || !data.venue
+      ? (c.asset.chain ?? null) === (data.asset.chain ?? null)
+      : (c.dex_venues ?? c.presence?.map((p) => p.venue) ?? []).includes(data.venue)
+  ));
+  if (!ref || !primary.length) return primary;
+  const related = list.filter((c) => c.asset.bsc_contract && c.pools?.some((p) =>
+    p.venue === data.venue && JSON.stringify(p.pool) === ref));
+  return [...new Set([...primary, ...related])];
+}
 
 /**
  * Решение 211: тикеры монеты — показной первым, затем уникальные тикеры площадок (Presence.ticker).

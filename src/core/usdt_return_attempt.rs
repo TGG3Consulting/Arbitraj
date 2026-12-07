@@ -43,35 +43,59 @@ pub async fn attempt(
         .get(deal)
         .cloned()
         .ok_or_else(|| OpError::from(format!("сделки {deal} нет в учёте")))?;
+    if let Some(result) = super::usdt_return_circle::prior(core, deal, (from, to)).await? {
+        return Ok((cap, result));
+    }
     // Решение 249, дополнение 10.11 (п. 4): правило перепроверяется на каждой попытке — запрещённое не отправляется.
     if let Some(w) = super::usdt_return_deal::return_block(core, &d, from, to) {
         return Err(OpError::from(format!("{RULE}{w}")));
     }
     let acc = super::dex_account::of(core, &d)?;
-    let usdt = super::usdt_return::usdt(core, from)?;
-    let free = super::limits::free_now(core, from, acc.as_ref(), &usdt.ticker)
-        .await
-        .map_err(|e| OpError::from(format!("{}: свободные {}: {e}", from.0, usdt.ticker)))?;
-    // Решение 405 (ревью 3, Н3): резерв возвратов ДРУГИХ сделок не трогаем — свободное без него; свой резерв — наш.
-    let others = super::usdt_hold::held_except(core, from, acc.as_ref(), Some(&d.id));
-    let free = super::usdt_hold::spendable(free, &others);
-    // Решение 227: никогда не больше части — остальное на площадке чужое (другие части, оборотные деньги кошелька).
-    let amount = amount_for(core, from, free, cap).map_err(|e| {
-        // Требование Тиграна 18.11: какая сделка, сколько хотели перегнать и откуда куда, что в резерве у других.
-        OpError::from(format!(
-            "перегон выручки сделки {deal} {cap} {} с {} на {}: {e}{}",
-            usdt.ticker,
-            crate::notify::human::venue(&from.0),
-            crate::notify::human::venue(&to.0),
-            super::usdt_hold::suffix(&others, &usdt.ticker)
+    // Решение арбитра 29.11.2026: выручка в монете DEX, не единице учёта, — путём возврата денежного круга; повтор
+    // продолжает сохранённое поручение пути (вывод второй раз не уходит), сумма — ровно часть (usdt_return_circle.rs).
+    if super::usdt_return_circle::applies(core, from, to) {
+        let r = Box::pin(super::usdt_return_circle::relay(
+            core,
+            &d,
+            (from, to),
+            acc.as_ref(),
+            cap,
         ))
-    })?;
+        .await?;
+        return Ok((cap, r));
+    }
+    let usdt = super::usdt_return::route_asset(core, from, to)?;
+    // Keep the other deal reservations even when our own withdrawal is already staged.
+    let others = super::usdt_hold::held_except(core, from, acc.as_ref(), Some(&d.id));
+    let funding = Box::pin(super::usdt_return_funding::ready(
+        core, &d.id, from, &usdt, cap, &others,
+    ))
+    .await?;
+    let amount = if funding {
+        cap
+    } else {
+        let free = super::limits::free_now(core, from, acc.as_ref(), &usdt.ticker)
+            .await
+            .map_err(|e| OpError::from(format!("{}: свободные {}: {e}", from.0, usdt.ticker)))?;
+        let free = super::usdt_hold::spendable(free, &others);
+        amount_for(core, from, free, cap).map_err(|e| {
+            OpError::from(format!(
+                "перегон выручки сделки {deal} {cap} {} с {} на {}: {e}{}",
+                usdt.ticker,
+                crate::notify::human::venue(&from.0),
+                crate::notify::human::venue(&to.0),
+                super::usdt_hold::suffix(&others, &usdt.ticker)
+            ))
+        })?
+    };
     let id = format!("{deal}{tag}");
     let r = super::usdt_return::relay_try(core, &id, from, to, acc.as_ref(), amount).await?;
     if amount < cap {
+        // Аудит Base/Ethereum: монета маршрута возврата (route_asset), а не всегда USDT.
         let t = format!(
-            "отправлено {amount} вместо {cap}: на площадке меньше на {} USDT — в пределах допуска usdt.return_tolerance_usd",
-            cap - amount
+            "отправлено {amount} вместо {cap}: на площадке меньше на {} {} — в пределах допуска usdt.return_tolerance_usd",
+            cap - amount,
+            usdt.ticker
         );
         note(core, deal, &t).await;
     }

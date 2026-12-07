@@ -2,13 +2,13 @@
 //! Что делает: решение 452 — часть пачки чтения пула Balancer V3 на блоке, своя у выпуска и крючка (общая часть —
 //! load_balancer_v3.rs): A стейблсвапа; веса на блоке и окно продажи LBP / QuantAMM; времена интерполяции весов
 //! QuantAMM (lastInteropTime < lastUpdateTime — onSwap откатывается, котировки нет); виртуальные балансы ReClamm;
-//! параметры крючков StableSurge и MEV Capture; у MEV Capture — собирает ли ArbOS чаевые (ArbSys.arbOSVersion,
-//! ArbOwnerPublic.getCollectTips). Разбор — в кривую, правило и крючок части V3. Без сети (вызовы и разбор зовут и тесты).
+//! параметры крючков StableSurge и MEV Capture; у MEV Capture на Arbitrum (MevTip::Arb) — собирает ли ArbOS чаевые
+//! (ArbSys.arbOSVersion, ArbOwnerPublic.getCollectTips); на Ethereum и OP Stack прекомпайлы не читаются. Разбор — в кривую, правило и крючок части V3. Без сети (вызовы и разбор зовут и тесты).
 //! Кто вызывает: pools/load_balancer_v3.rs, тесты.
 //! От чего зависит: abi_balancer_v3.rs, abi_balancer_v3_kinds.rs, balancer_v3_factories.rs, balancer_v3_hooks.rs,
 //! load_balancer_v3_extra.rs, load_balancer_v3_fixed.rs, load_balancer_v3_hook_read.rs,
 //! load_balancer_v3_reclamm.rs (виртуальные балансы ReClamm), core/types.
-//! Настройки: нет (адреса прекомпайлов dex.arb_sys / dex.arb_owner_public передаёт load_balancer_v3.rs).
+//! Настройки: нет (адреса прекомпайлов и чаевые — Fixed.mev, ставит load_balancer_v3.rs).
 //!
 //! Источник: шапки abi_balancer_v3*.rs. Чаевые: OffchainLabs/nitro@ccc5c828 arbos/tx_processor.go L995-L1035
 //! (GASPRICE = GetPaidGasPrice: чаевые не собираются — базовая цена, т. е. tx.gasprice − block.basefee = 0 у крючка
@@ -29,15 +29,21 @@ use super::balancer_v3_factories::Release;
 use super::balancer_v3_hooks::HookKind;
 use super::load_balancer_v3_extra::Extra;
 use super::load_balancer_v3_fixed::Fixed;
-use super::load_balancer_v3_hook_read::{Cursor, hook};
+use super::load_balancer_v3_hook_read::{Cursor, MevTip, hook};
 use super::load_balancer_v3_reclamm::reclamm;
 
-/// Вызовы выпуска и крючка (после общих шести). Принимает: пул, неизменяемое, адреса ArbSys и ArbOwnerPublic (нужны
-/// только крючку MEV Capture). Ошибок нет.
-pub fn calls(pool: Address, fx: &Fixed, pre: Option<(Address, Address)>) -> Vec<(Address, Bytes)> {
+/// Вызовы выпуска и крючка (после общих шести). Принимает: пул, неизменяемое (с fx.mev — у крючка MEV Capture на
+/// Arbitrum ещё прекомпайлы ArbSys / ArbOwnerPublic). Ошибок нет.
+pub fn calls(pool: Address, fx: &Fixed) -> Vec<(Address, Bytes)> {
     let c = |to: Address, d: Vec<u8>| (to, Bytes::from(d));
     let mut l = Vec::new();
     let r = fx.release;
+    if matches!(r, Release::PuzzleRanges(_)) {
+        l.push(c(
+            pool,
+            super::puzzle_ranges::IRanges::getRangePoolDynamicDataCall {}.abi_encode(),
+        ));
+    }
     if r.stable() {
         l.push(c(pool, P::getAmplificationParameterCall {}.abi_encode()));
     }
@@ -84,7 +90,7 @@ pub fn calls(pool: Address, fx: &Fixed, pre: Option<(Address, Address)>) -> Vec<
             l.push(c(h, M::getMaxMevSwapFeePercentageCall {}.abi_encode()));
             l.push(c(h, M::getPoolMevTaxMultiplierCall { pool }.abi_encode()));
             l.push(c(h, M::getPoolMevTaxThresholdCall { pool }.abi_encode()));
-            if let Some((sys, owner)) = pre {
+            if let MevTip::Arb { sys, owner, .. } = fx.mev {
                 l.push(c(sys, IArbSys::arbOSVersionCall {}.abi_encode()));
                 l.push(c(
                     owner,
@@ -152,7 +158,9 @@ pub fn decode(
     };
     let (curve, rule) = match (&fx.extra, r) {
         (Extra::Weighted { weights, min }, _) => {
-            let rule = if r == Release::WeightedMin {
+            let rule = if matches!(r, Release::PuzzleRanges(_)) {
+                super::puzzle_ranges::state(cur.take()?, live, weights)?
+            } else if r == Release::WeightedMin {
                 VaultV3Rule::WeightedMin { min: min.clone() }
             } else {
                 VaultV3Rule::Weighted
@@ -233,6 +241,6 @@ pub fn decode(
         }
         (x, r) => return Err(format!("неизменяемое {x:?} не того выпуска {r:?}")),
     };
-    let hook = hook(fx.hook, &mut cur)?;
+    let hook = hook(fx.hook, fx.mev, &mut cur)?;
     Ok((curve, rule, hook))
 }

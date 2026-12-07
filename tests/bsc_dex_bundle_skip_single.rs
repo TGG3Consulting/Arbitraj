@@ -161,3 +161,34 @@ async fn on_without_bundle_channel_refuses() {
         e.message
     );
 }
+
+/// Решение 497 (R2, spec-K К-9): каналы живого бота (club48, jetbuilder, nodereal — бандл; blockrazor — одиночная) и
+/// public. Сделка (select / Purpose::Deal) — только частные; пустая отмена (Purpose::EmptyCancel) — частные и public;
+/// частные выключены — сделка NotConfigured, отмена — только public.
+#[tokio::test]
+async fn deals_never_go_public_empty_cancel_does() {
+    use arb::venues::bsc_dex::send::Purpose;
+    let c = ctx("purpose").await;
+    live_channels(&c).await;
+    channel(&c, "public", "single", "0.05").await;
+    let ids = |r: &[send::ready::Ready]| r.iter().map(|x| x.ch.id).collect::<Vec<_>>();
+    let deal = send::select(&c, &Stats::default()).unwrap();
+    assert!(!ids(&deal).contains(&"public"), "{:?}", ids(&deal));
+    assert_eq!(deal.len(), 4);
+    let cancel = send::select_for(&c, &Stats::default(), Purpose::EmptyCancel).unwrap();
+    assert!(ids(&cancel).contains(&"public"));
+    assert_eq!(cancel.len(), 5);
+    for id in ["club48", "jetbuilder", "nodereal", "blockrazor"] {
+        c.settings
+            .set("channel.enabled", Scope::Channel(id.into()), Some(json!(false)), "тест")
+            .await
+            .unwrap();
+    }
+    let Err(e) = send::select(&c, &Stats::default()) else {
+        panic!("сделка без частных каналов должна получить отказ");
+    };
+    assert_eq!(e.code, ErrorCode::NotConfigured);
+    assert!(e.message.contains("частного канала"), "{}", e.message);
+    let only = send::select_for(&c, &Stats::default(), Purpose::EmptyCancel).unwrap();
+    assert_eq!(ids(&only), vec!["public"]);
+}

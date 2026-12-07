@@ -9,6 +9,9 @@
     события из схемы (schema.events) по группам: по каждому вкл/выкл
     (notify.event.enabled; «нет» — только «Журнал», решение 251), площадки (notify.event.venues, пусто — все),
     условие (notify.event.condition).
+  Решение 497 (spec-T А): блок «Очередь Telegram» — длина каждой полосы, чаты на паузе 429, потери за сутки
+    (GET /api/notify/queue, кнопка «Обновить»), поля notify.queue_alert_repeat_s, notify.retry_max,
+    notify.chat_min_interval_ms.
   Кто вызывает: App.svelte.
   От чего зависит: lib/settings.svelte.js, lib/secrets.svelte.js, lib/router.svelte.js,
     components/SettingEditor.svelte, CheckConnection.svelte.
@@ -20,11 +23,47 @@
   import { href } from '../lib/router.svelte.js';
   import SettingEditor from '../components/SettingEditor.svelte';
   import CheckConnection from '../components/CheckConnection.svelte';
+  import { get } from '../lib/api.js';
 
   // Имена настроек и секрета — из каталога бэкенда (src/settings/catalog.rs, src/secrets/mod.rs).
   const CONNECTION = ['notify.telegram_api_url', 'notify.telegram_chat', 'http.timeout_ms'];
   const CONTROL = ['notify.live_refresh_s', 'notify.live_idle_s', 'notify.dialog_ttl_s', 'notify.transfer_pct'];
+  // Решение 497 (spec-T А): очередь Telegram — повтор алерта застревания, повторы и темп при 429.
+  const QUEUE = ['notify.queue_alert_repeat_s', 'notify.retry_max', 'notify.chat_min_interval_ms'];
+  let tgQueue = $state(null);
+  let tgQueueErr = $state('');
+  /** Состояние очереди уведомлений (GET /api/notify/queue). */
+  async function loadQueue() {
+    try {
+      tgQueue = await get('/api/notify/queue');
+      tgQueueErr = '';
+    } catch (e) {
+      tgQueueErr = String(e?.message ?? e);
+    }
+  }
+  $effect(() => { loadQueue(); });
   const PER_EVENT = { enabled: 'notify.event.enabled', venues: 'notify.event.venues', condition: 'notify.event.condition' };
+
+  const outbound = [
+    {
+      code: 'duty', title: 'Дежурный', token: 'telegram.duty_bot_token',
+      info: 'Алерт приходит по проблемной сделке, когда достигнут хотя бы один заданный порог. Размер ордера проверяется и при отсутствии оценки убытка.',
+      fields: [
+        ['telegram.duty_chat_ids', 'ID чатов через запятую'],
+        ['telegram.duty_loss_pct', 'Порог убытка для дежурного, %'],
+        ['telegram.duty_loss_usdt', 'Порог убытка для дежурного, USDT'],
+        ['telegram.duty_order_size_usdt', 'Размер сделки для дежурного, USDT'],
+      ],
+    },
+    {
+      code: 'daily', title: 'Суточные автоотчёты', token: 'telegram.daily_bot_token',
+      info: 'В каждый выбранный чат приходят все четыре Excel-отчёта за 24 часа до указанного времени.',
+      fields: [
+        ['telegram.daily_chat_ids', 'ID чатов через запятую'],
+        ['telegram.daily_time_utc', 'Время отправки автоотчётов в UTC (ЧЧ:ММ)'],
+      ],
+    },
+  ];
 
   const groups = $derived.by(() => {
     const out = new Map();
@@ -94,6 +133,41 @@
     {/each}
     <h3>Чат «Управление»</h3>
     {#each CONTROL as name (name)}
+      <p class="muted">{defOf(name)?.description}</p>
+      {@render setting(name, { kind: 'Global' }, name)}
+    {/each}
+  </section>
+
+  {#each outbound as channel (channel.code)}
+    <section class="card">
+      <h2>{channel.title}</h2>
+      <p>{channel.info}</p>
+      {#each channel.fields as field (field[0])}
+        {@render setting(field[0], { kind: 'Global' }, field[1])}
+      {/each}
+      <p class="row">
+        Токен бота
+        {#if entered(channel.token) === true}<span class="ok">введён</span>
+        {:else if entered(channel.token) === false}<span class="unset">не введён</span>{/if}
+        <a href={href('unlock', channel.token)}>Ввести или заменить</a>
+      </p>
+      <p class="muted">Проверка отправит {channel.code === 'daily' ? 'небольшой тестовый файл' : 'тестовое сообщение'} в каждый указанный чат.</p>
+      <CheckConnection url={`/api/check/telegram/${channel.code}`} />
+    </section>
+  {/each}
+
+  <section class="card">
+    <h2>Очередь Telegram (решение 497)</h2>
+    {#if tgQueueErr}<p class="err">Состояние очереди не получено: {tgQueueErr}</p>{/if}
+    {#if tgQueue}
+      <p class="row">Важная: <strong>{tgQueue.urgent}</strong> · повтор алерта: <strong>{tgQueue.repeat}</strong> · обычная: <strong>{tgQueue.normal}</strong></p>
+      <p class="row">Потеряно за сутки: <strong>{tgQueue.lost_day}</strong> (с запуска {tgQueue.lost_total}) · застрявших кошельков в алерте: <strong>{tgQueue.stalled}</strong></p>
+      {#if tgQueue.paused.length}
+        {#each tgQueue.paused as p (p.chat)}<p class="row">Чат <code>{p.chat}</code> на паузе ещё {p.secs} с (ответ 429)</p>{/each}
+      {:else}<p class="muted">Чатов на паузе нет.</p>{/if}
+    {/if}
+    <button onclick={loadQueue}>Обновить</button>
+    {#each QUEUE as name (name)}
       <p class="muted">{defOf(name)?.description}</p>
       {@render setting(name, { kind: 'Global' }, name)}
     {/each}

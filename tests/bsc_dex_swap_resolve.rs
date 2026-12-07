@@ -59,6 +59,10 @@ async fn ctx(tag: &str) -> Ctx {
     let d = std::env::temp_dir().join(format!("arb-swap-resolve-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
+    open_ctx(&d).await
+}
+
+async fn open_ctx(d: &std::path::Path) -> Ctx {
     let db = Db::open(&d.join("t.sqlite")).unwrap();
     let (changes, _) = broadcast::channel(64);
     let (jtx, _) = broadcast::channel(64);
@@ -211,7 +215,10 @@ async fn rebuilt_equals_normal_path() {
         serde_json::to_value(&w).unwrap()
     );
     assert_eq!(g.outcome, TxOutcome::Included);
-    assert_eq!(g.tip_bnb, tip);
+    assert_eq!(
+        g.tip_bnb, None,
+        "the swap receipt cannot prove a separate payment"
+    );
     assert_eq!(g.block, Some(129702236));
 }
 
@@ -282,7 +289,10 @@ fn attach_only_outcome_unknown_with_tx() {
     assert_eq!(p.venue_ref.as_deref(), Some(hash.to_string().as_str()));
     assert_eq!(p.nonce, Some(41));
     let got = SwapCtx::of(p).unwrap();
-    assert_eq!(got.tip_bnb, tip);
+    assert_eq!(
+        got.tip_bnb, tip,
+        "pending stores the signed amount for receipt reconciliation"
+    );
     assert_eq!(got.wallet, Some(WALLET));
     assert!(got.complete());
 }
@@ -303,3 +313,312 @@ fn no_wallet_context_is_incomplete() {
     };
     assert!(SwapCtx::of(&old).is_none());
 }
+
+#[tokio::test]
+async fn channel_variants_recover_signed_winner_from_durable_commitments() {
+    use alloy_primitives::U256;
+    use arb::gateway::tip_budget::{self, ProfitBudget};
+    use arb::venues::bsc_dex::send::tip_variants::{self, Variant};
+    use serde_json::json;
+    let ctx = ctx("channel-variants").await;
+    ctx.settings
+        .set(
+            "dex.evm_chain_id",
+            arb::settings::scope::Scope::Venue("bsc_dex".into()),
+            Some(json!(56)),
+            "test",
+        )
+        .await
+        .unwrap();
+    let account = ctx
+        .settings
+        .accounts()
+        .add("w99", "test", "wallet.w99.key", "bsc_dex:w99", "test")
+        .await
+        .unwrap();
+    let ctx = ctx.with_account(&account.id);
+    let root = B256::repeat_byte(1);
+    let (hash, mut receipt) = receipt();
+    let payee = Address::repeat_byte(4);
+    let executor = Address::repeat_byte(5);
+    let req = req();
+    let proof = SwapCtx::swap(WALLET, (COIN, COIN), (18, 18), &[], Some(executor), None);
+    let budget = ProfitBudget {
+        planned_gross: None,
+        rate_capacity_usdt: None,
+        profit_usdt: Decimal::new(10, 0),
+        min_usdt: Decimal::ONE,
+        native_usdt: Some(Decimal::from(600)),
+        expires: std::time::Instant::now() + std::time::Duration::from_secs(10),
+    };
+    let mut variant = Variant {
+        hash,
+        channel: "first".into(),
+        executor,
+        payee,
+        value: U256::from(123u64),
+        direct_router: false,
+        planned_cost_usdt: None,
+    };
+    let mut invalid = variant.clone();
+    invalid.value = U256::ZERO;
+    let failed = tip_budget::scope(
+        Some(budget),
+        tip_variants::with_trade(
+            &req,
+            &proof,
+            tip_variants::begin_reserved_with(
+                &ctx,
+                root,
+                WALLET,
+                41,
+                vec![variant.clone(), invalid],
+            ),
+        ),
+    )
+    .await;
+    assert!(failed.is_err());
+    assert!(
+        tip_variants::owner_root(&ctx, WALLET, 41)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(tip_variants::load(&ctx, root).await.unwrap().is_none());
+    assert!(tip_variants::load(&ctx, hash).await.unwrap().is_none());
+    let m = tip_budget::scope(
+        Some(budget),
+        tip_variants::with_trade(
+            &req,
+            &proof,
+            tip_variants::begin_reserved_with(&ctx, root, WALLET, 41, vec![variant.clone()]),
+        ),
+    )
+    .await
+    .unwrap();
+    let queue_key = ctx.wallet().unwrap().queue_key;
+    let queue = || arb::storage::wallet_queue::load(ctx.journal.db(), &queue_key);
+    let stored: arb::core::types::WalletQueueState =
+        serde_json::from_str(&queue().await.unwrap().unwrap()).unwrap();
+    assert!(
+        matches!(stored, arb::core::types::WalletQueueState::Halted{nonce:Some(41),hash:Some(h),..} if h==root)
+    );
+    assert!(m.variants.contains(&variant));
+    variant.channel = "second".into();
+    tip_variants::append(&ctx, &m, &variant).await.unwrap();
+    let m = tip_variants::load(&ctx, hash).await.unwrap().unwrap();
+    assert_eq!(
+        tip_variants::load(&ctx, root).await.unwrap(),
+        Some(m.clone())
+    );
+    assert_eq!(m.hashes(), vec![root, hash]);
+    assert_eq!(m.channels(hash), vec!["first", "second"]);
+    // Equal signed bytes cannot be persisted with two different proof mechanisms.
+    let conflicting_proof = Variant {
+        channel: "third".into(),
+        direct_router: true,
+        ..variant.clone()
+    };
+    assert!(tip_variants::append(&ctx, &m, &conflicting_proof).await.is_err());
+    assert_eq!(tip_variants::load(&ctx, hash).await.unwrap(), Some(m.clone()));
+    assert_eq!(
+        tip_variants::proof(&ctx, &m).await.unwrap().request.deal_id,
+        req.deal_id
+    );
+    let mut fact = unknown_chain(root);
+    assert!(m.apply(&receipt, &mut fact).is_err());
+    let mut log = serde_json::to_value(&receipt.logs[0]).unwrap();
+    let payment = json!({"address":executor,"topics":[alloy_primitives::keccak256(b"ChannelTipPaid(address,uint256)"),payee.into_word()],"data":format!("0x{:064x}",123)});
+    log.as_object_mut()
+        .unwrap()
+        .extend(payment.as_object().unwrap().clone());
+    receipt.logs.push(serde_json::from_value(log).unwrap());
+    m.apply(&receipt, &mut fact).unwrap();
+    assert_eq!(fact.hash, hash);
+    assert_eq!(fact.tip_bnb, Some(Decimal::new(123, 18)));
+    assert_eq!(fact.tip_gas_bnb, None);
+    let paid_receipt = receipt.clone();
+    let duplicate = receipt.logs.last().unwrap().clone();
+    receipt.logs.push(duplicate);
+    assert!(m.apply(&receipt, &mut fact).is_err());
+    receipt.logs.pop();
+    receipt.status = alloy_primitives::U64::from(0u8);
+    m.apply(&receipt, &mut fact).unwrap();
+    assert_eq!(fact.tip_bnb, None);
+    receipt.status = alloy_primitives::U64::from(1u8);
+    receipt.transaction_hash = Some(root);
+    receipt.logs.clear();
+    m.apply(&receipt, &mut fact).unwrap();
+    assert_eq!((fact.hash, fact.tip_bnb), (root, None));
+    assert_eq!(
+        tip_variants::owner_root(&ctx, WALLET, 41).await.unwrap(),
+        Some(root)
+    );
+    assert_eq!(
+        tip_budget::scope(
+            Some(budget),
+            tip_variants::with_trade(
+                &req,
+                &proof,
+                tip_variants::begin_reserved(&ctx, root, WALLET, 41)
+            )
+        )
+        .await
+        .unwrap_err()
+        .code,
+        ErrorCode::OutcomeUnknown
+    );
+    let another_root = B256::repeat_byte(88);
+    let conflict = tip_budget::scope(
+        Some(budget),
+        tip_variants::with_trade(
+            &req,
+            &proof,
+            tip_variants::begin_reserved(&ctx, another_root, WALLET, 41),
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(conflict.code, ErrorCode::NonceConflict);
+    let foreign_req = TradeRequest {
+        deal_id: "other-deal".into(),
+        ..req.clone()
+    };
+    let conflict = tip_budget::scope(
+        Some(budget),
+        tip_variants::with_trade(
+            &foreign_req,
+            &proof,
+            tip_variants::begin_reserved(&ctx, root, WALLET, 41),
+        ),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(conflict.code, ErrorCode::NonceConflict);
+    assert!(tip_variants::release_owned_unsent(&ctx, &m).await.unwrap());
+    assert_eq!(
+        serde_json::from_str::<arb::core::types::WalletQueueState>(
+            &queue().await.unwrap().unwrap()
+        )
+        .unwrap(),
+        arb::core::types::WalletQueueState::Free
+    );
+    let next = tip_budget::scope(
+        Some(budget),
+        tip_variants::with_trade(
+            &foreign_req,
+            &proof,
+            tip_variants::begin_reserved(&ctx, another_root, WALLET, 41),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(!tip_variants::release_owned_unsent(&ctx, &m).await.unwrap());
+    assert_eq!(
+        tip_budget::scope(
+            Some(budget),
+            tip_variants::with_trade(
+                &req,
+                &proof,
+                tip_variants::begin_reserved(&ctx, root, WALLET, 41)
+            )
+        )
+        .await
+        .unwrap_err()
+        .code,
+        ErrorCode::NonceConflict
+    );
+    assert_eq!(next.root, another_root);
+    tip_variants::release_unsent(&ctx, &next).await.unwrap();
+    let reused = tip_budget::scope(
+        Some(budget),
+        tip_variants::with_trade(
+            &foreign_req,
+            &proof,
+            tip_variants::begin_reserved(&ctx, root, WALLET, 41),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(reused.generation > m.generation);
+    assert!(!tip_variants::release_owned_unsent(&ctx, &m).await.unwrap());
+    assert!(
+        tip_budget::scope(
+            Some(budget),
+            tip_variants::with_trade(
+                &req,
+                &proof,
+                tip_variants::begin_reserved(&ctx, another_root, WALLET, 41)
+            )
+        )
+        .await
+        .is_err()
+    );
+    let clean = Variant {
+        hash: B256::repeat_byte(202),
+        channel: "clean".into(),
+        ..variant.clone()
+    };
+    let invalid = Variant {
+        hash: B256::repeat_byte(203),
+        payee: Address::ZERO,
+        ..variant.clone()
+    };
+    assert!(
+        tip_variants::append_batch(&ctx, &reused, &[clean.clone(), invalid])
+            .await
+            .is_err()
+    );
+    assert!(
+        tip_variants::load(&ctx, clean.hash)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        tip_variants::load(&ctx, root)
+            .await
+            .unwrap()
+            .unwrap()
+            .variants
+            .is_empty()
+    );
+    assert!(
+        tip_variants::append_batch(&ctx, &m, std::slice::from_ref(&clean))
+            .await
+            .is_err()
+    );
+    tip_variants::append(&ctx, &reused, &variant).await.unwrap();
+    let winner = tip_variants::load(&ctx, root).await.unwrap().unwrap();
+    tip_variants::record(&ctx, &winner, &paid_receipt, None)
+        .await
+        .unwrap();
+    tip_variants::record(&ctx, &winner, &paid_receipt, None)
+        .await
+        .unwrap();
+    let saved = tip_variants::recorded(&ctx, &winner)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.included_hash, hash);
+    assert_eq!(saved.tip_native, Decimal::new(123, 18));
+    assert_eq!(saved.gas_native, paid_receipt.gas_bnb().unwrap());
+    let mut reorg = paid_receipt.clone();
+    reorg.block_hash = Some(B256::repeat_byte(98));
+    assert_eq!(
+        tip_variants::record(&ctx, &winner, &reorg, None)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::OutcomeUnknown
+    );
+    assert!(tip_variants::release_unsent(&ctx, &winner).await.is_err());
+    let foreign = Variant {
+        payee: Address::ZERO,
+        ..variant
+    };
+    assert!(tip_variants::append(&ctx, &m, &foreign).await.is_err());
+}
+
+#[path = "common/channel_tip_process_exit.rs"]
+mod channel_tip_process_exit;

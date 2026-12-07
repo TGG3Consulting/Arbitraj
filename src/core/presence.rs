@@ -98,14 +98,30 @@ pub fn dex(venue: &VenueId, token: Address, ticker: &str, inp: &Inputs) -> Prese
             },
         },
     };
+    let rfq = inp.market.source_sides(
+        venue,
+        inp.usdt,
+        token,
+        chrono::Utc::now().timestamp_millis(),
+    );
+    let (can_buy, can_sell) = if excluded.is_empty() {
+        (true, true)
+    } else {
+        rfq.unwrap_or((true, true))
+    };
+    let excluded = if rfq.is_some_and(|(buy, sell)| buy || sell) {
+        vec![]
+    } else {
+        excluded
+    };
     Presence {
         venue: venue.clone(),
         ticker: ticker.to_string(),
         network: None,
         can_receive: true,
         can_send: true,
-        can_buy: true,
-        can_sell: true,
+        can_buy,
+        can_sell,
         excluded,
         info: None,
         via,

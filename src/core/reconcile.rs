@@ -40,6 +40,7 @@ use crate::storage::journal::Level;
 
 use super::engine::{Core, lk, rd};
 use super::reconcile_confirm::{Streak, UNAVAILABLE, expected, stable};
+use super::reconcile_wallet::CheckedWallets;
 use super::view::CoreEvent;
 use super::wait::{Pacer, Unit};
 
@@ -101,7 +102,17 @@ pub async fn run(core: Core) {
                     .deps
                     .log(Level::Warn, "core.reconcile", venue.as_deref(), text, None)
                     .await;
-                core.inner.deps.notify(code, venue.as_deref(), text).await;
+                // Аудит 28.11.2026: «мало газа» — заголовок по тикеру газа площадки (core/gas_ticker.rs low_gas_text);
+                // в журнал — текст как был.
+                let note = match (*code, venue) {
+                    ("risk.low_bnb", Some(id)) => super::gas_ticker::low_gas_text(
+                        &core.inner.deps.settings,
+                        &VenueId(id.clone()),
+                        text,
+                    ),
+                    _ => text.clone(),
+                };
+                core.inner.deps.notify(code, venue.as_deref(), &note).await;
             }
         }
         active.retain(|k| found.iter().any(|(c, _, t, _, _)| &format!("{c}{t}") == k));
@@ -111,7 +122,7 @@ pub async fn run(core: Core) {
 /// Один круг сверки. Возвращает: найденные проблемы (Found), площадки, которые сверялись в круге (решение 221: круг
 /// чистый только у сверенной площадки), и кошельки DEX, которые сверялись (решение 230). Пауза — в run (после
 /// подтверждения).
-async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, HashSet<String>) {
+async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, CheckedWallets) {
     let deps = &core.inner.deps;
     let venues: Vec<(VenueId, VenueKind)> = rd(&core.inner.kinds)
         .iter()
@@ -120,7 +131,7 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, HashSet<String>) {
         .collect();
     let mut out = vec![];
     let mut checked = HashSet::new();
-    let mut wallets = HashSet::new();
+    let mut wallets = CheckedWallets::new();
     let mut all = serde_json::Map::new();
     let mut free_usdt = HashMap::new();
     // Решение 132: у DEX — каждый кошелёк отдельно (свои балансы, учёт, «мало USDT/BNB»); подпись — «площадка «кошелёк»».
@@ -129,7 +140,7 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, HashSet<String>) {
         // Решение 230: проблема кошелька DEX несёт его id — пауза ставится кошельку.
         let w = acc.as_ref().map(|a| a.0.clone());
         if let Some(id) = &w {
-            wallets.insert(id.clone());
+            wallets.entry(v.0.clone()).or_default().insert(id.clone());
         }
         let at = At {
             venue: Some(&v.0),
@@ -168,7 +179,11 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, HashSet<String>) {
         if let Ok(q) = deps.settings.text("venue.quote_asset", at)
             && let Some(f) = super::low_usdt::free_of(kind, &b, &q)
         {
-            free_usdt.insert((v.clone(), acc.clone()), f);
+            // Аудит 28.11.2026 (Base/Ethereum): в перегон USDT «отдельно» — только площадки с расчётной валютой USDT
+            // (как accepts в usdt_sources.rs); USDC кошелька base_dex — не USDT, тревога «мало» — ниже, по своей монете.
+            if q == crate::settings::evm_profiles::LEDGER_QUOTE {
+                free_usdt.insert((v.clone(), acc.clone()), f);
+            }
             // Решение 54: свой порог алерта по площадке, один раз на пересечение (low_usdt.rs); у DEX — по кошельку.
             super::low_usdt::check(core, &v, acc.as_ref(), &label, f, &q).await;
         }
@@ -178,10 +193,13 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, HashSet<String>) {
             // Решение 416: тикер газа — dex.gas_ticker площадки DEX; не задана — та же тревога с точной причиной.
             let r = super::gas_ticker::at(&deps.settings, &v).and_then(|gas| {
                 let have: Decimal = b.iter().filter(|x| x.asset == gas).map(|x| x.free).sum();
+                // Аудит 28.11.2026: резерв — по площадке DEX (значение площадки, иначе вся система).
                 deps.settings
-                    .decimal("risk.min_bnb_balance", At::default())
+                    .decimal("risk.min_bnb_balance", at)
                     .map_err(|e| e.message)
-                    .and_then(|min| super::precheck::bnb_enough(&label, have, min, Decimal::ZERO))
+                    .and_then(|min| {
+                        super::precheck::bnb_enough(&label, &gas, have, min, Decimal::ZERO)
+                    })
             });
             if let Err(e) = r {
                 out.push(("risk.low_bnb", Some(v.0.clone()), e, None, w.clone()));

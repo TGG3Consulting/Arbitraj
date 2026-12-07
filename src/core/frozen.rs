@@ -88,25 +88,35 @@ pub async fn take(core: &Core, plan: &Calc) -> Result<Frozen, String> {
     let settings = core.inner.deps.settings.pinned();
     let a = side(core, d, &d.buy_on, Side::Buy).await?;
     let b = side(core, d, &d.sell_on, Side::Sell).await?;
-    let cx = DirCtx::build_decided(core, d, plan.sigma, plan.transit_s, &settings)
-        .map_err(|e| format!("контекст направления на момент решения: {e}"))?;
-    let lines = PlanCosts::lines_of(&plan.costs);
-    let decided = Decided {
-        cx,
-        plan: PlanCosts::new(&d.asset.ticker, &lines, plan.arrive),
-        settings,
-    };
     Ok(Frozen {
-        a,
-        b,
-        at,
-        decided: Some(Arc::new(decided)),
+        a, b, at,
+        decided: Some(decision(core, plan, settings)?),
     })
+}
+
+/// The accepted plan and its settings, shared with an exit-only CEX reprice.
+pub(super) fn decision(core: &Core, plan: &Calc, settings: Store) -> Result<Arc<Decided>, String> {
+    let d = &plan.direction;
+    let cx = DirCtx::build_decided(
+        core,
+        d,
+        plan.sigma,
+        plan.transit_s,
+        plan.units_b_per_a,
+        &settings,
+    )
+    .map_err(|e| format!("контекст направления на момент решения: {e}"))?;
+    let lines = PlanCosts::lines_of(&plan.costs);
+    Ok(Arc::new(Decided {
+        cx,
+        plan: PlanCosts::new(&d.asset.ticker, &lines, plan.arrive, plan.transfer_sent_a),
+        settings,
+    }))
 }
 
 /// Снимок одной стороны: площадка направления (DEX — кошельком строки маппинга, решение 132), монета — тикером
 /// площадки (решение 211). Ошибки: текст с площадкой.
-async fn side(core: &Core, d: &Direction, v: &VenueId, s: Side) -> Result<QuoteSnapshot, String> {
+pub(super) async fn side(core: &Core, d: &Direction, v: &VenueId, s: Side) -> Result<QuoteSnapshot, String> {
     let venue = super::dex_account::venue_dir(&core.inner.deps, d, v).await?;
     let on = super::venue_ticker::on_venue(core, &d.asset, v);
     venue

@@ -20,7 +20,7 @@
 //! От чего зависит: check/simulate.rs, exec/executor/{code, entry, kind}.rs, quote/{v2_pair_calls, v2_pair_sim}.rs.
 //! Настройки: через entry.rs — dex.v2_fee_pct [DEX] (процент × 10000 — целое); dex.quoter_max_diff_pct [bsc_dex].
 
-use alloy_primitives::{Address, B256, U64, U256, keccak256};
+use alloy_primitives::{Address, B256, Bytes, U64, U256, keccak256};
 use serde_json::json;
 
 use crate::core::types::PoolRef;
@@ -38,7 +38,8 @@ use super::v2_pair_sim::{Sim, judge};
 
 /// Вид без своего роутера: протокол V2 и нет своего пути исполнения (v2_fork_executor). Ошибок нет.
 pub fn kind_on(f: &Family) -> bool {
-    f.proto == Proto::V2 && !f.tradable
+    !f.variant.motoswap() && !f.variant.fluid_lite() && !f.variant.euler() && !f.variant.ambient() && !f.variant.llamma() && !f.variant.empire() && !super::uses_wallet_quoter(f.variant) && !f.variant.umbrae() && f.proto == Proto::V2 && (!f.tradable || f.variant.dual_v2_execution() || f.variant == super::super::pools::family_variant::Variant::OmniV2) && !f.variant.frax_twamm()
+        && !matches!(f.variant,super::super::pools::family_variant::Variant::YieldBasis | super::super::pools::family_variant::Variant::BancorLegacy | super::super::pools::family_variant::Variant::BalancerV1 | super::super::pools::family_variant::Variant::MaverickOne | super::super::pools::family_variant::Variant::Stabull | super::super::pools::family_variant::Variant::Antfarm | super::super::pools::family_variant::Variant::Surge | super::super::pools::family_variant::Variant::Dagrow | super::super::pools::family_variant::Variant::Temple | super::super::pools::family_variant::Variant::Mooniswap | super::super::pools::family_variant::Variant::DefiPlazaMulti | super::super::pools::family_variant::Variant::DefiPlazaStable | super::super::pools::family_variant::Variant::Brokerbot | super::super::pools::family_variant::Variant::UniswapV1 | super::super::pools::family_variant::Variant::RubiconClassic | super::super::pools::family_variant::Variant::Carbon | super::super::pools::family_variant::Variant::MintClub | super::super::pools::family_variant::Variant::Virtuals | super::super::pools::family_variant::Variant::BunnySwap | super::super::pools::family_variant::Variant::Memebox | super::super::pools::family_variant::Variant::Oasis | super::super::pools::family_variant::Variant::EtherVista)
 }
 
 /// Пул такого вида. Ошибок нет.
@@ -122,8 +123,11 @@ pub async fn out_at(
     amount: U256,
     block: &str,
 ) -> GatewayResult<U256> {
+    if let crate::core::types::PoolState::CandySwap(state)=&e.pool.state
+        && state.reserves!=state.balances {
+        return Box::pin(super::candy_wallet::quote(ctx,e,state,token_in,amount,block)).await;
+    }
     let limit = ctx.dec("dex.quoter_max_diff_pct")?;
-    let (list, over, ratio) = calls(ctx, e, token_in, amount)?;
     let number = match block.strip_prefix("0x") {
         Some(h) => u64::from_str_radix(h, 16)
             .map_err(|_| ctx.err(ErrorCode::Internal, "номер блока не hex"))?,
@@ -131,10 +135,25 @@ pub async fn out_at(
             .await?
             .to::<u64>(),
     };
-    let r = simulate::run_with(ctx, &list, &[], &[over], number).await?;
+    let (r, ratio) =
+        if e.family.variant.live_v2_fee() {
+            current_rate_simulation(ctx, e, token_in, amount, number).await?
+        } else {
+            let (list, over, ratio) = calls(ctx, e, token_in, amount)?;
+            (
+                simulate::run_with(ctx, &list, &[], &[over], number).await?,
+                ratio,
+            )
+        };
     let t = e.family.title;
     let (code, why) = match judge(&r, token_in == e.pool.token0, amount, ratio, limit) {
-        Sim::Ok { remote, .. } => return Ok(remote),
+        Sim::Ok { remote, .. } => {
+            if let crate::core::types::PoolState::CandySwap(state)=&e.pool.state {
+                return super::super::math::candy::net(remote,state.payout_bps)
+                    .filter(|v|!v.is_zero()).ok_or_else(||ctx.err(ErrorCode::NoRoute,"CandySwap: вся выплата удержана"));
+            }
+            return Ok(remote);
+        }
         Sim::Prep(w) => (
             ErrorCode::NoRoute,
             format!(
@@ -159,4 +178,81 @@ pub async fn out_at(
         ),
     };
     Err(ctx.err(code, format!("{t}: {why} (решение 280)")))
+}
+
+/// Fee и getReserves фиксируются внутри одного запуска EVM. При изменении ставки
+/// повторяем только этот пул, сохраняя канонический хеш и штатную проверку исполнения.
+async fn current_rate_simulation(
+    ctx: &Ctx,
+    e: &Entry,
+    token_in: Address,
+    amount: U256,
+    number: u64,
+) -> GatewayResult<(Vec<simulate::CallResult>, (U256, U256))> {
+    use super::super::pools::v2_live_fee::{Market, Rate};
+    #[derive(serde::Deserialize)]
+    struct Parent {
+        hash: B256,
+        number: U64,
+    }
+    let parent: Parent = rpc::call(
+        ctx,
+        "eth_getBlockByNumber",
+        json!([U64::from(number), false]),
+    )
+    .await?;
+    if parent.number != U64::from(number) {
+        return Err(ctx.err(ErrorCode::BadResponse, "Неверная высота блока V2"));
+    }
+    if e.family.variant==super::super::pools::family_variant::Variant::DiamondV2 {
+        let at=json!({"blockHash":parent.hash,"requireCanonical":true});
+        super::super::pools::diamond::check(ctx,e.family.id,false,&at).await?;
+    }
+    let rate = Rate::configured(
+        ctx,
+        e.family,
+        Market {
+            pool: pair(ctx, e)?,
+            tokens: (e.pool.token0, e.pool.token1),
+        },
+    )?;
+    let (to, input) = rate.call();
+    let mut fresh = e.clone();
+    for _ in 0..2 {
+        let (mut list, over, ratio) = calls(ctx, &fresh, token_in, amount)?;
+        list.insert(
+            0,
+            Call {
+                from: owner(),
+                to,
+                input: input.clone(),
+            },
+        );
+        let candy = if let crate::core::types::PoolState::CandySwap(state) = &e.pool.state {
+            list.insert(0,Call {from:owner(),to:pair(ctx,e)?,input:Bytes::from_static(&super::super::math::candy::PAYOUT_RATE_SELECTOR)});
+            Some(state.payout_bps)
+        } else {None};
+        let mut results =
+            simulate::run_anchored(ctx, &list, &[], &[over], number.into(), Some(parent.hash))
+                .await?;
+        if let Some(expected)=candy {
+            let payout=results.remove(0);
+            if !payout.ok() || payout.return_data.len()!=32 || U256::from_be_slice(&payout.return_data)!=U256::from(expected) {
+                return Err(ctx.err(ErrorCode::StaleData,"CandySwap: ставка выплаты изменилась к блоку сверки"));
+            }
+        }
+        let observed = results.remove(0);
+        if observed.status != U64::from(1) {
+            return Err(ctx.err(ErrorCode::BadResponse, "Вызов ставки V2 отклонён"));
+        }
+        let pips = rate.decode(&observed.return_data)?;
+        if fresh.pool.fee_pips == Some(pips) {
+            return Ok((results, ratio));
+        }
+        fresh.pool.fee_pips = Some(pips);
+    }
+    Err(ctx.err(
+        ErrorCode::BadResponse,
+        "Ставка V2 не воспроизвелась на одном каноническом блоке",
+    ))
 }

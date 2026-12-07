@@ -23,7 +23,6 @@
 
 use std::time::Duration;
 
-use crate::settings::live::Watch;
 use crate::storage::journal::Level;
 
 use super::super::ctx::Ctx;
@@ -70,14 +69,11 @@ pub async fn keep(ctx: Ctx, reg: Registry, tokens: Tokens) {
 /// Цикл сторожа (см. шапку). Принимает: окружение, реестр, токены. Работает до остановки системы. Ошибок нет.
 pub async fn supervise(ctx: Ctx, reg: Registry, tokens: Tokens) {
     let bg = reg.graph_cache().bg().clone();
-    let mut watch = Watch::new(
-        ctx.settings.subscribe(),
-        vec![
-            "dex.graph_hang_ms".into(),
-            "dex.graph_retry_pause_s".into(),
-            "dex.graph_stage_b_max_ms".into(),
-        ],
-    );
+    let mut watch = ctx.watch(vec![
+        "dex.graph_hang_ms".into(),
+        "dex.graph_retry_pause_s".into(),
+        "dex.graph_stage_b_max_ms".into(),
+    ]);
     loop {
         // Третье ревью п. 1а: отсчёт ступени Б нового владельца — с начала его работы (пауза перезапуска не входит).
         bg.restart_stage_b_clock();

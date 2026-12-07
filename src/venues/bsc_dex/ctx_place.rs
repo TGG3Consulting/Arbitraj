@@ -9,15 +9,21 @@
 //! есть (все живые настройки BSC прежние), у площадки другой сети — «id@сеть» (camelot@arbitrum): id GeckoTerminal у
 //! сетей пересекаются. Перевод — на входе id от индексатора (directory/fetch.rs dex_key); вид пула Family.id — уже ключ,
 //! все чтения области «DEX» идут по нему; свои ключи площадки — own_dex (families::all, dex_ids::extra).
-//! Кто вызывает: ctx.rs (venue, at, log), main.rs (создание окружений), send/channels.rs (serves), directory/fetch.rs
-//! (dex_key), pools/families.rs и pools/dex_ids.rs (dex_suffix, own_dex), тесты (Place::BSC — одна площадка bsc_dex).
+//! asset_chain — сеть монеты в событиях площадки (None у сети по умолчанию, иначе dex.chain).
+//! Подписка на изменения настроек площадки (watch): отбор по имени и по области — своя площадка, свои ключи DEX,
+//! общие области (settings/dex_key.rs place_filter): правка dex.* другой сети не будит наблюдателей этой.
+//! Кто вызывает: ctx.rs (venue, at, log), wallet/* (asset_chain), main.rs (создание окружений), send/channels.rs
+//! (serves), directory/fetch.rs (dex_key), pools/families.rs и pools/dex_ids.rs (dex_suffix, own_dex), наблюдатели
+//! настроек адаптера (watch: pools/index_watch.rs, graph_owner.rs, fee_watch.rs и др.), тесты (Place::BSC — одна
+//! площадка bsc_dex).
 //! От чего зависит: ctx.rs (чтение настроек), settings/dex_key.rs (правило суффикса сети — одно на площадку, интерфейс и
-//! проверку ключа при записи, решение 490).
+//! проверку ключа при записи, решение 490; свои ключи и отбор по области — owns, place_filter), settings/live.rs (Watch).
 //! Настройки: dex.chain [площадка DEX], dex.default_chain (вся система; только при нескольких площадках DEX); список
 //! площадок DEX — dex.venues (читает main.rs).
 
 use crate::gateway::errors::GatewayResult;
 use crate::settings::dex_key;
+use crate::settings::live::{ScopeFilter, Watch};
 use crate::settings::read::At;
 
 use super::ctx::Ctx;
@@ -57,6 +63,30 @@ impl Ctx {
         Ok(self.dex_suffix()?.is_none())
     }
 
+    /// Сеть монеты в событиях и статусах площадки (Asset.chain): сеть по умолчанию — None (как раньше; ядро понимает
+    /// None как сеть по умолчанию, core/transfers.rs, core/venue_ticker.rs asset_back); другая сеть — Some(dex.chain)
+    /// (аудит исполнения Base/Ethereum 28.11.2026, п. 5). Сеть не определить (не заданы dex.chain / dex.default_chain
+    /// при нескольких площадках) — dex.chain площадки, если задана, иначе None. Ошибок нет.
+    pub fn asset_chain(&self) -> Option<crate::core::types::ChainId> {
+        if self.default_chain().unwrap_or(false) {
+            return None;
+        }
+        self.text("dex.chain").ok().map(crate::core::types::ChainId)
+    }
+
+    /// Что делает: имя сети площадки в подписях («узел …», «сети …»; аудит settle-node п. 7): bsc_dex — «BSC», как
+    /// раньше; другая площадка — dex.chain (не задана или пуста — id площадки). Чтение без tag (tag сам зовёт эту
+    /// функцию). Ошибок нет.
+    pub fn net_label(&self) -> String {
+        if self.place.id == BSC_ID {
+            return "BSC".into();
+        }
+        match self.settings.text("dex.chain", self.at()) {
+            Ok(c) if !c.trim().is_empty() => c.trim().to_string(),
+            _ => self.place.id.to_string(),
+        }
+    }
+
     /// Суффикс ключа области «DEX» этой площадки (433-з): None — сеть по умолчанию (ключ = id индексатора, как раньше);
     /// Some(«@сеть») — другая сеть (dex.chain). Решение 490: правило — settings/dex_key.rs suffix (то же отдаёт
     /// интерфейсу GET /api/venues/{id}/dex-key-suffix). Принимает: окружение.
@@ -92,10 +122,31 @@ impl Ctx {
         }
     }
 
+    /// Что делает: подписка на изменения настроек этой площадки — имена по префиксам и отбор по области (своя площадка,
+    /// свои ключи DEX, общие области; settings/dex_key.rs place_filter). Принимает: префиксы имён (пустой — все имена).
+    /// Возвращает: подписку. Ошибок нет.
+    pub fn watch(&self, prefixes: Vec<String>) -> Watch {
+        Watch::new(self.settings.subscribe(), prefixes).scoped(self.scope_filter())
+    }
+
+    /// Что делает: отбор изменений по области для этой площадки (для подписки, открытой заранее: Watch::new(rx, …)
+    /// .scoped(…)). Возвращает: фильтр settings/dex_key.rs place_filter. Ошибок нет.
+    pub fn scope_filter(&self) -> ScopeFilter {
+        dex_key::place_filter(
+            self.settings.clone(),
+            self.place.id.to_string(),
+            self.place.alone(),
+        )
+    }
+
     /// Ключ области «DEX» для id DEX индексатора (433-з): «id» у сети по умолчанию, «id@сеть» у другой.
     /// Принимает: id индексатора. Ошибки: как dex_suffix.
     pub fn dex_key(&self, raw: &str) -> GatewayResult<String> {
-        Ok(key_of(raw, self.dex_suffix()?.as_deref()))
+        let raw = key_of(raw, self.dex_suffix()?.as_deref());
+        crate::settings::indexer_id::Bindings::read(&self.settings)
+            .scope(&raw)
+            .map(str::to_owned)
+            .map_err(|why| self.err(crate::gateway::errors::ErrorCode::NotApplicable, why))
     }
 }
 
@@ -109,11 +160,9 @@ pub fn key_of(raw: &str, suffix: Option<&str>) -> String {
 
 /// Ключ области «DEX» принадлежит площадке с этим суффиксом (433-з): сети по умолчанию — ключи без «@» (id индексатора
 /// «@» не содержат), другой сети — ключи, оканчивающиеся на «@сеть». Принимает: ключ, суффикс. Ошибок нет.
+/// Правило одно — settings/dex_key.rs owns (им же отбирает изменения подписка watch).
 pub fn own_dex(key: &str, suffix: Option<&str>) -> bool {
-    match suffix {
-        None => !key.contains('@'),
-        Some(s) => key.len() > s.len() && key.ends_with(s),
-    }
+    dex_key::owns(key, suffix)
 }
 
 #[cfg(test)]

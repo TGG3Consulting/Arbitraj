@@ -1,0 +1,46 @@
+[
+ {
+  "c": "rest /wallet/deposit_address",
+  "t": 1795822449500,
+  "m": {
+   "currency": "ALLO",
+   "address": "allo1sty0luvemy30ezezuwdrq9u3ksaxkquy8sxl9l",
+   "multichain_addresses": [
+    {
+     "chain": "ALLO",
+     "address": "allo1sty0luvemy30ezezuwdrq9u3ksaxkquy8sxl9l",
+     "payment_id": "",
+     "payment_name": "",
+     "obtain_failed": 0,
+     "min_confirms": 30
+    },
+    {
+     "chain": "BASEEVM",
+     "address": "0x4Dacf771eA1C94326D141849851d109B50669Dda",
+     "payment_id": "",
+     "payment_name": "",
+     "obtain_failed": 0,
+     "min_confirms": 5
+    },
+    {
+     "chain": "BSC",
+     "address": "0x4Dacf771eA1C94326D141849851d109B50669Dda",
+     "payment_id": "",
+     "payment_name": "",
+     "obtain_failed": 0,
+     "min_confirms": 20
+    },
+    {
+     "chain": "ETH",
+     "address": "0x4Dacf771eA1C94326D141849851d109B50669Dda",
+     "payment_id": "",
+     "payment_name": "",
+     "obtain_failed": 0,
+     "min_confirms": 10
+    }
+   ],
+   "min_deposit_amount": "0.08510638",
+   "min_confirms": null
+  }
+ }
+]

@@ -15,7 +15,12 @@
 //!   (вопрос Тиграну, проверить малым выводом).
 //! - Get Withdrawal Records GET /api/v2/spot/wallet/withdrawal-records — orderId / clientOid («when passed, other
 //!   parameters are ignored»; startTime и endTime всё равно обязательны); status «pending: Pending preliminary
-//!   examination», «fail», «success»; tradeId — хеш при dest = on_chain; fee.
+//!   examination», «fail», «success»; tradeId — хеш при dest = on_chain; fee. Поле chain записи — в формате chain
+//!   GET /api/v2/spot/public/coins (Classic changelog 16.06.2026) — то же имя сети, что venue.base_network.
+//! - Явный отказ POST после spot → p2p — возврат p2p → spot (fund_move::undo_funding); статус для заявки — окно от
+//!   времени заявки (withdrawal_status_since), сеть и тикер заявки (mod.rs withdrawal_status_for).
+//! - Расчётный круг Base: clientOid («Client-defined unique ID») сохраняется до отправки через settlement_intent;
+//!   сверка после потери ответа — тот же поиск по clientOid в истории выводов (resolve.rs).
 
 use chrono::Utc;
 use reqwest::Method;
@@ -48,10 +53,17 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     }
     // Урок 7: поиск вывода после отправки нужен окну — проверяется до денег.
     records::window(ctx)?;
-    if let Some(m) = fund_move::to_funding(ctx, &req.asset.ticker, req.amount).await? {
-        ctx.log(Level::Info, "venue.transfer", m).await;
-    }
     let client_oid = order_rules::client_oid('w', &req.deal_id);
+    // Расчётный круг Base (gateway/settlement_intent.rs): свой clientOid сохраняется ДО любых действий с деньгами —
+    // и до перевода spot → p2p, и до POST. Только выигравший запись идёт дальше; повтор шага ядро ведёт сверкой по
+    // этому clientOid (resolve.rs), а не новым выводом и не вторым переводом. Вне круга порядок прежний.
+    if crate::gateway::settlement_intent::active() {
+        crate::gateway::settlement_intent::before_send(&PendingRef::withdraw(&client_oid)).await?;
+    }
+    let moved = fund_move::to_funding(ctx, &req.asset.ticker, req.amount).await?;
+    if let Some(m) = &moved {
+        ctx.log(Level::Info, "venue.transfer", m.clone()).await;
+    }
     let body = json!({
         "coin": req.asset.ticker,
         "transferType": "on_chain",
@@ -75,9 +87,13 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             // Решение 231: «чем найти» — свой clientOid (ядро поищет ещё, outcome_resolve.rs).
             let e = e.pending(PendingRef::withdraw(&client_oid));
             match find(ctx, ("clientOid", client_oid.clone())).await {
-                Some(r) => num::text_opt(&r, "orderId").ok_or(e)?,
-                None => return Err(e),
+                Ok(Some(r)) => num::text_opt(&r, "orderId").ok_or(e)?,
+                _ => return Err(e),
             }
+        }
+        // Явный отказ: вывод не создан — сумма, переведённая на p2p, возвращается на spot (аудит круга Base 29.11.2026).
+        Err(e) if moved.is_some() => {
+            return Err(fund_move::undo_funding(ctx, &req.asset.ticker, req.amount, e).await);
         }
         Err(e) => return Err(e),
     };
@@ -94,27 +110,46 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     })
 }
 
-/// Запись вывода по orderId или clientOid в окне. None — не найдена или сбой.
-pub(super) async fn find(ctx: &Ctx, by: (&'static str, String)) -> Option<Value> {
-    records::fetch(ctx, RECORDS, vec![by])
-        .await
-        .ok()?
+/// Запись вывода по orderId или clientOid в окне. Ok(None) — не найдена. Ошибки: сбой запроса остаётся сбоем (аудит
+/// круга Base 29.11.2026: раньше сбой читался как «не найден»).
+pub(super) async fn find(ctx: &Ctx, by: (&'static str, String)) -> GatewayResult<Option<Value>> {
+    let key = by.0;
+    let want = by.1.clone();
+    let list = records::fetch(ctx, RECORDS, vec![by]).await?;
+    // Запрос уже отфильтрован по ключу («when passed, other parameters are ignored»); поле в записи может не прийти
+    // (clientOid в перечне полей записи не назван) — тогда берётся запись ответа, иначе поле должно совпасть.
+    Ok(list
         .into_iter()
-        .next()
+        .find(|r| num::text_opt(r, key).is_none_or(|v| v == want)))
 }
 
 /// Статус вывода по orderId. pending → Pending; success → Sent (хеш tradeId); fail → отказ.
 /// Ошибки: не найден, неизвестный статус, окно не задано, связь.
 pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
-    let list = records::fetch(ctx, RECORDS, vec![("orderId", id.to_string())]).await?;
+    withdrawal_status_since(ctx, id, None).await
+}
+
+/// Что делает: статус вывода по orderId; since_ms — время заявки (окно запроса начинается не позже неё, records::
+/// fetch_from). Не найден — явный итог с промежутком поиска (BadResponse, ядро пишет его в хронологию).
+/// Принимает: orderId, since_ms. Возвращает и ошибки — как withdrawal_status.
+pub async fn withdrawal_status_since(
+    ctx: &Ctx,
+    id: &str,
+    since_ms: Option<i64>,
+) -> GatewayResult<Transfer> {
+    let q = vec![("orderId", id.to_string())];
+    let list = records::fetch_from(ctx, RECORDS, q, since_ms).await?;
     let rec = list
         .iter()
         .find(|r| num::text_opt(r, "orderId").as_deref() == Some(id))
         .ok_or_else(|| {
+            let from = since_ms.map_or("окно venue.history_window_s".to_string(), |s| {
+                format!("с заявки {s} мс и окно venue.history_window_s")
+            });
             ctx.tag(GatewayError::new(
                 ErrorCode::BadResponse,
                 None,
-                format!("Bitget: вывод {id} не найден в истории (окно venue.history_window_s)"),
+                format!("Bitget: вывод {id} не найден в истории выводов ({from}) — сверка вручную"),
             ))
         })?;
     let status = match num::text(rec, "status")?.as_str() {

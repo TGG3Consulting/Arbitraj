@@ -48,8 +48,9 @@ pub struct Entry {
     pub ticker: String,
     /// Адрес монеты пула.
     pub coin: Address,
-    /// Встречный токен пула: USDT или промежуточная монета (решение 52) — пулы «монета — промежуточная»
-    /// и «промежуточная — USDT» (у второй монета — промежуточная, встречный — USDT).
+    /// Встречный токен: расчётная монета площадки (USDT на BSC, USDC на Base) или промежуточная монета (решение 52) —
+    /// пулы «монета — промежуточная» и «промежуточная — расчётная» (у второй монета — промежуточная, встречный —
+    /// расчётная). Имя поля историческое (не переименовывается).
     pub usdt: Address,
     /// Ключ V4 (CL, Bin); у V2/V3 — None.
     pub key: Option<PoolKey>,
@@ -75,8 +76,13 @@ pub struct Entry {
 /// Реестр пулов. Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Registry {
+    /// Площадка живого реестра для очистки сетевых кэшей. У снимка отсутствует.
+    pub(super) venue: Option<&'static str>,
     /// Записи за `Arc` и индексы по паре и тикеру (registry_index.rs, решение 129).
     pub(super) inner: Arc<RwLock<Pools>>,
+    /// Наличие записей в path_refs, опубликованное под блокировкой записи до увеличения версии.
+    pub(super) has_market_paths: Arc<std::sync::atomic::AtomicBool>,
+    pub(super) has_ambient: Arc<std::sync::atomic::AtomicBool>,
     /// Глубина пулов по направлениям (решение 73, depth_book.rs).
     pub(super) depth: super::depth_book::Book,
     /// Версия: растёт при любой записи (решение 129).
@@ -96,9 +102,72 @@ pub struct Registry {
     pub(super) proofs: super::proof_memo::Memo,
     /// Решение 393 (повторное ревью t178, Н-B1/Н-B2): память отбора мелких пулов пары (quote/shallow_memo.rs).
     pub(super) shallow: super::super::quote::shallow_memo::Memo,
+    /// Сверенные стороны пулов для отбора рёбер графа (quoter_marks.rs; задача settle-base-quoter2).
+    pub(super) verified: super::quoter_marks::Marks,
 }
 
 impl Entry {
+    /// Разные монеты ElfomoFi используют общий vault и меняют состояние одного pricing-контракта.
+    pub fn shared_market(&self) -> Option<PoolRef> {
+        if let crate::core::types::PoolState::DefiPlaza(s)=&self.pool.state{return Some(PoolRef::Member{contract:s.pool,coin:s.physical[0]});}
+        if (self.family.variant.llamma() || self.family.variant==super::family_variant::Variant::YieldBasis) && let PoolRef::Singleton{manager,..}=&self.pool.reference{return Some(PoolRef::Contract(*manager));}
+        if let crate::core::types::PoolState::BancorLegacy(s)=&self.pool.state {return Some(PoolRef::Contract(s.converter));}
+        if let crate::core::types::PoolState::BancorV3(s)=&self.pool.state {
+            return s.markets.iter().flatten().next().map(|m|PoolRef::Member{contract:s.network,coin:m.token});
+        }
+        if let crate::core::types::PoolState::UniswapV1(s) = &self.pool.state {
+            return s.markets.iter().flatten().next().map(|m| PoolRef::Contract(m.address));
+        }
+        match &self.pool.reference {
+            PoolRef::Member { contract, .. }
+                if matches!(
+                    self.family.proto,
+                    super::families::Proto::Elfomo | super::families::Proto::BaiBai
+                ) =>
+            {
+                Some(PoolRef::Contract(*contract))
+            }
+            PoolRef::Contract(addr) if self.family.proto == super::families::Proto::BaiBai => {
+                Some(PoolRef::Contract(*addr))
+            }
+            PoolRef::Multi { .. } => Some(self.pool.reference.site()),
+            _ => None,
+        }
+    }
+
+    /// A V1 token-to-token edge draws from two independently registered ETH exchanges.
+    pub fn second_liquidity_site(&self) -> Option<PoolRef> {
+        if let crate::core::types::PoolState::DefiPlaza(s)=&self.pool.state{return Some(PoolRef::Member{contract:s.pool,coin:s.physical[1]});}
+        if let crate::core::types::PoolState::YieldBasisLev(s)=&self.pool.state{return Some(PoolRef::Contract(s.amm));}
+        if let crate::core::types::PoolState::YieldBasisPool(s)=&self.pool.state && super::yield_basis::key(s.id).is_some_and(|(_,role,_)|role==2){return Some(PoolRef::Contract(s.amm));}
+        if let crate::core::types::PoolState::BancorLegacy(s)=&self.pool.state {return s.second.as_ref().map(|v|PoolRef::Contract(v.converter));}
+        if let crate::core::types::PoolState::BancorV3(s)=&self.pool.state {
+            return s.markets.iter().flatten().nth(1).map(|m|PoolRef::Member{contract:s.network,coin:m.token});
+        }
+        if let crate::core::types::PoolState::UniswapV1(s) = &self.pool.state
+            && s.dual() {
+            return s.markets[1].as_ref().map(|m|PoolRef::Contract(m.address));
+        }
+        None
+    }
+
+    pub fn shares_liquidity(&self, other: &Entry) -> bool {
+        if self.family.variant.euler() && other.family.variant.euler()
+            && let (crate::core::types::PoolState::OraclePmm(a),crate::core::types::PoolState::OraclePmm(b))=(&self.pool.state,&other.pool.state)
+            && a.shared_accounts.iter().any(|x|b.shared_accounts.contains(x)){return true;}
+        let left = self.liquidity_site();
+        let right = other.liquidity_site();
+        if left == right {return true;}
+        let a = self.second_liquidity_site();
+        let b = other.second_liquidity_site();
+        a.as_ref()==Some(&right) || b.as_ref()==Some(&left) || (a.is_some() && a==b)
+    }
+
+    pub fn liquidity_site(&self) -> PoolRef {
+        self.shared_market()
+            .unwrap_or_else(|| self.pool.reference.clone())
+    }
+
     /// Учтено ли уже событие с позицией (блок, logIndex). Порядок событий — (blockNumber, logIndex)
     /// (execution-apis src/schemas/receipt.yaml, Log.logIndex — «index of the log in the block»).
     /// Ошибок нет.
@@ -109,6 +178,14 @@ impl Entry {
 }
 
 impl Registry {
+    /// Живой реестр нового адаптера. Кэши других сетей при отписке сохраняются.
+    pub fn for_venue(venue: &'static str) -> Self {
+        Self {
+            venue: Some(venue),
+            ..Self::default()
+        }
+    }
+
     /// Глубина пулов по направлениям (решение 73). Ошибок нет.
     pub fn depth(&self) -> &super::depth_book::Book {
         &self.depth
@@ -156,10 +233,12 @@ impl Registry {
 
     /// Добавляет или заменяет запись. Поколение (решение 301 е2): прежнее, если состояние фактически то же, иначе новое.
     /// Ошибок нет.
-    pub fn put(&self, mut e: Entry) {
+    pub fn put(&self, e: Entry) {self.put_observed(e);}
+    pub(super) fn put_observed(&self, mut e: Entry)->bool {
         // Решение 339: достоверная запись — пул прочитан, отметка неудачи (pool_fail.rs) снимается; ревью t153 (Н5):
         // отметок нет (339 выключено) — без замка карты отметок (атомарный счётчик в Fails::clear).
-        if e.valid {
+        let ambient=e.pool.state.singleton_stamp().is_some();
+        if e.valid && !ambient {
             self.fails.clear(&e.pool.reference);
             // Решение 357 (ревью слияния, Б1): достоверная запись кладётся только полным чтением (lb_head.rs и
             // settle.rs достоверность так не поднимают) — отметки «в обновлении» / «нужно полное чтение» долой.
@@ -168,6 +247,13 @@ impl Registry {
         // Пул записан в реестр — экран видит его записью; отметка «ни разу не прочитан» (pool_unread.rs) долой.
         self.unread.clear(&e.pool.reference);
         let mut m = self.inner.write().unwrap_or_else(|p| p.into_inner());
+        if e.pool.state.singleton_stamp().is_some_and(|s|!s.current()) {
+            if m.contains(&e.pool.reference) {return false;}
+            // Первое чтение до первой наблюдаемой головы нужно для следующей подписки.
+            e.valid=false;
+        }
+        let usable = e.valid || !ambient;
+        let accepted_ambient=(e.valid && ambient).then(||e.pool.reference.clone());
         e.state_gen = match m.get(&e.pool.reference) {
             Some(old) if old.state_gen != 0 && super::state_gen::same(old, &e) => old.state_gen,
             _ => self.next_gen(),
@@ -176,11 +262,14 @@ impl Registry {
         self.graph.bg().changes.mark(&e.pool.reference);
         let pair = (e.coin, e.usdt);
         m.insert(e);
+        self.publish_market_indexes(&m);
         self.version.fetch_add(1, Ordering::AcqRel);
         drop(m);
+        if let Some(r)=accepted_ambient{self.fails.clear(&r);self.holds.forget(&r);}
         // Решение 403: отметка пары построителю отбора мелких пулов (quote/shallow_build.rs) — после записи; предел не
         // задан — одно атомарное чтение.
         self.shallow.wrote(&[pair]);
+        usable
     }
 
     /// Копия записи. None — пула нет.
@@ -214,6 +303,7 @@ impl Registry {
         // Версия — до снятия блокировки: читатель, увидевший новое состояние, увидит и новую версию. Решение 301 (е3):
         // пула нет — реестр не изменился, версия прежняя.
         if out.is_some() {
+            self.publish_market_indexes(&m);
             // Решение 308: отметка для фонового графа — под замком записи и до роста версии (И4).
             self.graph.bg().changes.mark(r);
             self.version.fetch_add(1, Ordering::AcqRel);
@@ -229,7 +319,7 @@ impl Registry {
     }
 
     /// Новое поколение состояния (решение 301 е2): не 0, растёт. Ошибок нет.
-    fn next_gen(&self) -> u64 {
+    pub(super) fn next_gen(&self) -> u64 {
         self.gens.fetch_add(1, Ordering::AcqRel) + 1
     }
 
@@ -287,6 +377,12 @@ impl Registry {
         self.read().values().cloned().collect()
     }
 
+    /// Записи, для которых `keep` — да, без копирования (Arc); проход под чтением реестра, копируются только отобранные
+    /// (per_block_integral.rs — пулы лёгкого чтения комиссии на голове). Ошибок нет.
+    pub fn matching(&self, keep: impl Fn(&Entry) -> bool) -> Vec<Arc<Entry>> {
+        self.read().values().filter(|e| keep(e)).cloned().collect()
+    }
+
     /// Ссылки на все пулы. Ошибок нет.
     pub fn refs(&self) -> Vec<PoolRef> {
         self.read().refs().cloned().collect()
@@ -296,16 +392,18 @@ impl Registry {
     pub fn retain(&self, keep: impl Fn(&Entry) -> bool) {
         let mut m = self.inner.write().unwrap_or_else(|p| p.into_inner());
         let gone = m.retain(keep);
+        self.publish_market_indexes(&m);
         // Решение 308: удалённые пулы — отметка для фонового графа под замком записи и до роста версии (И4).
         self.graph.bg().changes.mark_all(&gone);
         self.version.fetch_add(1, Ordering::AcqRel);
         drop(m);
         // Ревью 325 (Н8): вызовы прошлого чтения снятых пулов не держатся в памяти (prefetch_memo.rs).
-        super::prefetch_memo::forget(&gone);
+        if let Some(venue) = self.venue {
+            super::prefetch_memo::forget(venue, &gone);
+            super::fusion_book::forget(venue, &gone);
+        }
         // Ревью t153 (Н6): отметки неудач чтения удалённых пулов (pool_fail.rs) — тоже долой.
         self.fails.forget(&gone);
-        // Решение 463 (ревью t236): и данные оракула THENA Fusion (fusion_book.rs).
-        super::fusion_book::forget(&gone);
         // Решение 357 (ревью слияния, Н4): и отметки «в обновлении» удалённых пулов.
         self.holds.forget_all(&gone);
         // Решение 403: пулы удалены — построителю отбора мелких пулов полный проход (quote/shallow_build.rs).

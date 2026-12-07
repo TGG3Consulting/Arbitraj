@@ -70,6 +70,10 @@ pub fn read(s: &Store, cand: &Calc) -> Opts {
 pub enum Path {
     /// Объём кандидата пересчитан и прошёл пороги — подбора не было.
     Used,
+    Compared {
+        original: Decimal,
+        chosen: Decimal,
+    },
     /// Пересчёт объёма кандидата не прошёл (причина) — дальше полный подбор.
     Full(String),
     /// Быстрый путь не применяется (причина) — сразу полный подбор.
@@ -103,6 +107,9 @@ impl Want {
             Path::Used => {
                 "План: объём кандидата пересчитан на свежих данных (без повторного подбора)".into()
             }
+            Path::Compared { original, chosen } => format!(
+                "План: свежие расчёты двух объёмов, выбран {chosen} вместо {original} по чистой прибыли и списанию"
+            ),
             Path::Full(why) => {
                 format!(
                     "План: пересчёт объёма кандидата не прошёл ({why}) — выполнен полный подбор"
@@ -161,21 +168,69 @@ pub async fn recalc(
         )));
         return None;
     }
-    let qty = match floor_qty(w.qty, step) {
+    let aligned = if cx.pair_a.is_none() && !cx.units_b_per_a.is_identity() && step > Decimal::ZERO
+    {
+        super::size_unit_grid::floor_buy(cx, w.qty, step).and_then(|q| {
+            (q > Decimal::ZERO)
+                .then_some(q)
+                .ok_or_else(|| "объём кандидата меньше шага".into())
+        })
+    } else {
+        floor_qty(w.qty, step)
+    };
+    let qty = match aligned {
         Ok(q) => q,
         Err(e) => {
             w.path = Some(Path::Full(e));
             return None;
         }
     };
-    let fin = super::profit::final_calc(core, cx, qty, budget, step);
-    let done = match stage(|| STAGE.into(), fin).await {
-        Ok(c) => accept(c, qty, budget, &d.asset.ticker, (min_usd, min_pct)),
-        Err(e) => Err(e),
+    let calculate = |q| checked_boxed(core, cx, q, budget, step, (min_usd, min_pct));
+    let work = async {
+        let Ok(slot) = core.inner.hint_slot.clone().try_acquire_owned() else {
+            return (calculate(qty).await, false);
+        };
+        let warm = super::precheck_hint::ready(core, cx, qty, budget, step, (min_usd, min_pct));
+        let prepared = warm.is_some();
+        let other = async {
+            let (q, mark, _slot) = match warm {
+                Some((q, mark)) => (q, mark, slot),
+                None => super::precheck_hint::alternative(
+                    core,
+                    cx,
+                    qty,
+                    budget,
+                    step,
+                    (min_usd, min_pct),
+                    slot,
+                )
+                .await
+                .ok_or_else(String::new)?,
+            };
+            Ok((
+                crate::gateway::cpu_budget::optional_quote(calculate(q)).await?,
+                Some(mark),
+            ))
+        };
+        let original = async { Ok((calculate(qty).await?, None)) };
+        let (result, moved) =
+            compare_checked(Box::pin(original), Box::pin(other), prepared, |mark| {
+                super::precheck_hint::stamp(core, cx) == *mark
+            })
+            .await;
+        (result.map(|(c, _)| c), moved)
     };
-    match done {
+    let (result, changed) = stage(|| STAGE.into(), work).await;
+    match result {
         Ok(c) => {
-            w.path = Some(Path::Used);
+            w.path = Some(if !changed {
+                Path::Used
+            } else {
+                Path::Compared {
+                    original: qty,
+                    chosen: c.qty,
+                }
+            });
             Some(c)
         }
         Err(e) => {
@@ -202,20 +257,81 @@ pub fn floor_qty(qty: Decimal, step: Decimal) -> Result<Decimal, String> {
     Ok(q)
 }
 
+/// Construct the large final quote in its own frame. The two contenders
+/// (and all callers of recalc) hold only pointers to these independent quotes.
+#[inline(never)]
+fn checked_boxed<'a>(
+    core: &'a Core,
+    cx: &'a DirCtx,
+    qty: Decimal,
+    budget: Decimal,
+    step: Decimal,
+    min: (Decimal, Decimal),
+) -> Pin<Box<dyn Future<Output = Result<Calc, String>> + Send + 'a>> {
+    Box::pin(async move {
+        let c = super::profit::final_calc(core, cx, qty, budget, step).await?;
+        // Аудит 28.11.2026: подпись прибыли — котируемая монета A (USDC на Base), а не всегда USDT.
+        let unit = cx.quote.first().map_or(LEDGER, String::as_str);
+        accept_in(c, qty, budget, &cx.dir.asset.ticker, min, unit)
+    })
+}
+
+/// Compare executable plans under the incumbent deadline and recheck market identity.
+pub async fn compare_checked<M, A, B>(
+    original: A,
+    alternative: B,
+    prepared: bool,
+    current: impl FnOnce(&M) -> bool,
+) -> (Result<(Calc, M), String>, bool)
+where
+    A: Future<Output = Result<(Calc, M), String>>,
+    B: Future<Output = Result<(Calc, M), String>>,
+{
+    super::precheck_hint::compare(original, alternative, prepared, |(a, mark), old| {
+        if !current(mark) {
+            return false;
+        }
+        let (b, _) = old;
+        {
+            let block = |q: &crate::core::types::Quote| q.route.as_ref().map(|r| r.block);
+            block(&a.buy_quote) == block(&b.buy_quote)
+                && block(&a.sell_quote) == block(&b.sell_quote)
+                && (a.profit_usd, std::cmp::Reverse((a.spend_max, a.qty)))
+                    > (b.profit_usd, std::cmp::Reverse((b.spend_max, b.qty)))
+        }
+    })
+    .await
+}
+
 /// Решение быстрого пути по готовому финальному расчёту: те же сравнения с порогами, что в конце profit.rs
 /// decide_capped (прибыль не ниже money.min_profit_usd и money.min_profit_pct); прошёл — расчёт с объяснением выбора
 /// (choice). Принимает: расчёт, запрошенный объём (после шага), бюджет пересчёта, тикер, пороги (USDT, %).
 /// Возвращает: план. Ошибки: текст — прибыль ниже порога (дальше — полный подбор).
 pub fn accept(
+    c: Calc,
+    asked: Decimal,
+    budget: Decimal,
+    ticker: &str,
+    min: (Decimal, Decimal),
+) -> Result<Calc, String> {
+    accept_in(c, asked, budget, ticker, min, LEDGER)
+}
+
+/// Валюта учёта — подпись прибыли, когда котируемая монета не известна (как до аудита 28.11.2026).
+const LEDGER: &str = crate::settings::evm_profiles::LEDGER_QUOTE;
+
+/// Что делает: как accept, с подписью прибыли `unit` (котируемая монета A; аудит 28.11.2026). Ошибки: как у accept.
+pub fn accept_in(
     mut c: Calc,
     asked: Decimal,
     budget: Decimal,
     ticker: &str,
     (min_usd, min_pct): (Decimal, Decimal),
+    unit: &str,
 ) -> Result<Calc, String> {
     if c.profit_usd < min_usd {
         return Err(format!(
-            "прибыль {} USDT ниже порога {min_usd}",
+            "прибыль {} {unit} ниже порога {min_usd}",
             c.profit_usd.round_dp(4)
         ));
     }
@@ -248,6 +364,7 @@ pub fn choice(c: &Calc, asked: Decimal, budget: Decimal, ticker: &str) -> SizeCh
         );
     }
     SizeChoice {
+        settlement: None,
         qty: c.qty,
         profit: c.profit_usd,
         min_qty: c.qty,

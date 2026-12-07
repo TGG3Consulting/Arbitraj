@@ -39,8 +39,18 @@ struct Tok {
     expected: Vec<Instant>,
     /// Идёт обмен с этим токеном на выходе.
     swapping: bool,
+    /// Последняя квитанция подтверждённого события токена. При вытеснении используется штатный RPC.
+    confirmed: Option<Confirmed>,
     /// Уже учтённые завершения (хеш → когда): повторный запрос статуса не снимает чужое ожидание. Чистятся по сроку.
     finished: HashMap<String, Instant>,
+}
+
+struct Confirmed {
+    depth: u64,
+    chain: u64,
+    wallet: Address,
+    tx: alloy_primitives::B256,
+    receipt: Arc<super::super::send::track::Receipt>,
 }
 
 /// Ожидаемые поступления и идущие обмены. Дешёво клонируется.
@@ -147,6 +157,55 @@ impl Inflows {
         m.get(&token).is_some_and(|t| !t.expected.is_empty())
     }
 
+    pub(super) fn remember(
+        &self,
+        token: Address,
+        chain: u64,
+        wallet: Address,
+        tx: alloy_primitives::B256,
+        receipt: Arc<super::super::send::track::Receipt>,
+        depth: u64,
+    ) {
+        if let Some(t) = self
+            .m
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get_mut(&token)
+            && !t.expected.is_empty()
+        {
+            t.confirmed = Some(Confirmed {
+                depth,
+                chain,
+                wallet,
+                tx,
+                receipt,
+            });
+        }
+    }
+
+    pub(super) fn confirmed(
+        &self,
+        token: Address,
+        chain: u64,
+        wallet: Address,
+        tx: alloy_primitives::B256,
+        policy: (u64, Duration),
+    ) -> Option<Arc<super::super::send::track::Receipt>> {
+        let (required_depth, ttl) = policy;
+        let mut m = self.m.lock().unwrap_or_else(|p| p.into_inner());
+        let t = m.get_mut(&token)?;
+        if !t.expected.iter().any(|at| at.elapsed() < ttl) {
+            t.confirmed = None;
+            return None;
+        }
+        let cached = t.confirmed.as_ref()?;
+        (cached.depth >= required_depth
+            && cached.chain == chain
+            && cached.wallet == wallet
+            && cached.tx == tx)
+            .then(|| cached.receipt.clone())
+    }
+
     /// Поступление с ключом `key` (хеш вывода) закончилось — зачислено, отклонено или не разбирается: снимает самое
     /// раннее ожидание токена, один раз на ключ. Ошибок нет.
     pub fn done(&self, token: Address, key: &str) {
@@ -182,12 +241,18 @@ fn remove_first(t: &mut Tok) {
     {
         t.expected.remove(i);
     }
+    if t.expected.is_empty() {
+        t.confirmed = None;
+    }
 }
 
 /// Снимает ожидания и учтённые завершения старше срока. Возвращает: сколько ожиданий снято. Ошибок нет.
 fn purge(t: &mut Tok, ttl: Duration) -> usize {
     let before = t.expected.len();
     t.expected.retain(|at| at.elapsed() < ttl);
+    if t.expected.is_empty() {
+        t.confirmed = None;
+    }
     t.finished.retain(|_, at| at.elapsed() < ttl);
     before - t.expected.len()
 }

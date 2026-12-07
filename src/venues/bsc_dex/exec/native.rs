@@ -14,7 +14,7 @@
 //!
 //! Кто вызывает: exec/trade.rs, exec/trade_smart.rs, exec/result.rs, check/native_probe.rs, quote/*, wallet/*.
 //! От чего зависит: exec/chain.rs (Step), pools/families.rs (Family), ctx.rs, wallet/balances.rs, num.rs.
-//! Настройки: dex.native_ticker, dex.native_wrapped [bsc_dex]; risk.min_bnb_balance (система).
+//! Настройки: dex.native_ticker, dex.native_wrapped [bsc_dex]; risk.min_bnb_balance (по площадке, иначе система).
 //!
 //! WETH9: deposit() → Deposit(dst, wad), withdraw(wad) → Withdrawal(src, wad) —
 //! https://github.com/gnosis/canonical-weth/blob/0dd1ea3e295eef916d0c6223ec63141137d22d67/contracts/WETH9.sol#L25-L42 ;
@@ -26,7 +26,6 @@ use rust_decimal::Decimal;
 
 use crate::core::types::{Asset, PoolKind, Side};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
-use crate::settings::read::At;
 
 use super::super::ctx::Ctx;
 use super::super::num;
@@ -63,15 +62,27 @@ pub fn wrapped(ctx: &Ctx) -> Option<(String, Address)> {
     ))
 }
 
+/// Настроенный тикер денежной стороны. Даже при неполной настройке обёртки выплате
+/// потребуется доказательство перевода нативной валюты.
+pub fn cash_ticker(ctx:&Ctx,ticker:&str)->bool{
+    !ticker.trim().is_empty() && ctx.text("dex.native_ticker").is_ok_and(|t|t==ticker)
+}
+/// Настроенная нативная денежная сторона должна совпасть по тикеру и контракту обёртки.
+pub fn cash(ctx: &Ctx, ticker: &str, token: Address) -> bool {
+    !token.is_zero() && wrapped(ctx).is_some_and(|(t, w)| t == ticker && w == token)
+}
 /// Нативная ли монета: адрес = dex.native_wrapped и тикер = dex.native_ticker (монета биржи без адреса, которой ядро
 /// дало адрес обёртки). Токен WBNB, который биржа сама перечисляет с адресом под другим тикером, — обычный токен.
 pub fn is_native(ctx: &Ctx, a: &Asset) -> bool {
     wrapped(ctx).is_some_and(|(t, w)| a.ticker == t && a.contract == Some(w))
 }
 
-/// Виды пулов, через которые путь BNB проверен живой записью узла (решение 62): V2 и V3 (UR PancakeSwap и Uniswap,
-/// tests/data/native_2026-10-25). V4 (Infinity CL/Bin, Uniswap V4) закрыты: пулов WBNB/USDT Infinity в справочнике
-/// индексатора нет (пулы Infinity с BNB — с нативной валютой 0x0, их Тигран пока не берёт), проверить не на чем.
+/// Виды пулов, через которые путь нативной монеты сети (dex.native_ticker) проверен живой записью узла (решение 62,
+/// принято по BSC): V2 и V3 (UR PancakeSwap и Uniswap, tests/data/native_2026-10-25). V4 (Infinity CL/Bin, Uniswap V4)
+/// закрыты на всех сетях: на BSC пулов WBNB/USDT Infinity в справочнике индексатора нет (пулы Infinity с BNB — с нативной
+/// валютой 0x0, их Тигран пока не берёт), проверить не на чем; на Base и Ethereum исполнения нативной монеты через пул V4
+/// тоже нет — adapt ниже (Universal Router) отказывает не-V2/V3, исполнитель v2 шаг менеджера (singleton) на стороне
+/// нативной монеты не берёт (exec/native_exec.rs::exec_ok).
 pub fn pool_ok(kind: PoolKind) -> bool {
     matches!(kind, PoolKind::V2 | PoolKind::V3)
 }
@@ -103,7 +114,7 @@ pub fn trade_path(f: &Family) -> Result<(), String> {
 
 /// Переделывает шаги долей под нативную монету. Продажа — первый шаг каждой доли платит роутер своей точной суммой
 /// (после WRAP_ETH на сумму всех долей); покупка — последний шаг отдаёт роутеру (дальше UNWRAP_WETH).
-/// Принимает: сторону, доли. Возвращает: режим плана. Ошибки: NoRoute — пул на стороне BNB не V2/V3 (pool_ok).
+/// Принимает: сторону, доли. Возвращает: режим плана. Ошибки: NoRoute — пул на стороне нативной монеты не V2/V3 (pool_ok).
 pub fn adapt(ctx: &Ctx, side: Side, legs: &mut [Vec<Step>]) -> GatewayResult<Wrap> {
     let mut total = U256::ZERO;
     for leg in legs.iter_mut() {
@@ -113,10 +124,11 @@ pub fn adapt(ctx: &Ctx, side: Side, legs: &mut [Vec<Step>]) -> GatewayResult<Wra
         }
         .ok_or_else(|| ctx.err(ErrorCode::Internal, "доля без шагов"))?;
         if !pool_ok(s.entry.pool.kind) {
+            let native_t = super::super::place_label::native(ctx);
             return Err(ctx.err(
                 ErrorCode::NoRoute,
                 format!(
-                    "{}: BNB через пул V4 / Infinity не поддержан — нет живой проверки WRAP/UNWRAP (решение 62)",
+                    "{}: {native_t} через пул V4 не поддержан — нет живой проверки WRAP/UNWRAP (решение 62)",
                     s.entry.family.title
                 ),
             ));
@@ -146,21 +158,26 @@ pub async fn reserve_ok(
     value: U256,
 ) -> GatewayResult<()> {
     let ctx = &env.ctx;
-    let reserve = ctx
-        .settings
-        .decimal("risk.min_bnb_balance", At::default())
-        .map_err(|e| ctx.tag(e))?;
-    let price = env
-        .gas
-        .wei(ctx, &env.heads)
-        .await?
-        .max(send::planned_floor(ctx)?);
-    let gas = U256::from(tx::limit(ctx, wallet, to, data, value).await?);
-    let wei = value.saturating_add(price.saturating_mul(gas));
+    // Аудит 28.11.2026: резерв — по площадке (значение площадки, иначе вся система), в монете газа площадки.
+    let reserve = ctx.dec("risk.min_bnb_balance")?;
+    let unit = super::super::gas_ticker::read(ctx)?;
+    let price = if super::super::send::gas_mode::read(ctx)?.strict_type2() {
+        let ready = send::select(ctx, &env.stats)?;
+        super::tx_fee::price(env, &ready, None).await?.cap()
+    } else {
+        env.gas
+            .wei(ctx, &env.heads)
+            .await?
+            .max(send::planned_floor(ctx)?)
+    };
+    let gas = tx::limit(ctx, wallet, to, data, value).await?;
+    let wei = value
+        .saturating_add(price.saturating_mul(U256::from(gas)))
+        .saturating_add(env.gas.extra(ctx, gas, 1)?);
     let spend = num::to_decimal(wei, num::BNB_DECIMALS).ok_or_else(|| {
         ctx.err(
             ErrorCode::BadResponse,
-            format!("{wei} wei не переводится в BNB"),
+            format!("{wei} wei не переводится в {unit}"),
         )
     })?;
     let have = balances::bnb(ctx, wallet).await?;
@@ -168,7 +185,7 @@ pub async fn reserve_ok(
         return Err(ctx.err(
             ErrorCode::InsufficientBalance,
             format!(
-                "BNB: нужно {spend} (сумма + газ), а сверх резерва на газ {reserve} (risk.min_bnb_balance) на кошельке только {}",
+                "{unit}: нужно {spend} (сумма + газ), а сверх резерва на газ {reserve} (risk.min_bnb_balance) на кошельке только {}",
                 (have - reserve).max(Decimal::ZERO)
             ),
         ));
@@ -179,8 +196,17 @@ pub async fn reserve_ok(
 /// Сколько WBNB роутер обернул (Deposit, продажа) или развернул (Withdrawal, покупка) по квитанции — столько монет BNB
 /// реально ушло из сделки или пришло на кошелёк. Принимает: квитанцию, WBNB, роутер, сторону. Ошибок нет.
 pub fn moved(r: &Receipt, wbnb: Address, router: Address, side: Side) -> U256 {
-    r.logs
-        .iter()
+    moved_logs(&r.logs, wbnb, router, side)
+}
+
+/// Суммирует только события проверенной обёртки и роутера в квитанции или архивном кадре.
+pub(super) fn moved_logs(
+    logs: &[alloy::rpc::types::Log],
+    wbnb: Address,
+    router: Address,
+    side: Side,
+) -> U256 {
+    logs.iter()
         .filter(|l| l.address() == wbnb)
         .filter_map(|l| match side {
             Side::Sell => IWETH9::Deposit::decode_log_data(&l.inner.data)

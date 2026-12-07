@@ -36,7 +36,7 @@ pub async fn evaluate(
     started: chrono::DateTime<Utc>,
 ) {
     let venues = &run.venues;
-    let (dirs, ref_price, waiting, marks_on) = {
+    let (dirs, reference_books, waiting, marks_on) = {
         // Решение 131: место монеты — из карты пересборки (ticker_index.rs), проход справочника — только если
         // карта ещё от прежнего справочника.
         let coins = rd(&core.inner.coins);
@@ -46,12 +46,17 @@ pub async fn evaluate(
         let market = rd(&core.inner.market);
         // Решение 317 (ревью 16.11): отметки стакана включены (book_marks_on.rs) — иначе «сколько стоит» не считается.
         let marks_on = market.book_marks_on();
-        let ref_price = entry
+        let reference_books: Vec<_> = entry
             .presence
             .iter()
             .filter(|p| p.info.is_some())
             // Решение 211 (ревью В5): стакан биржи — по её тикеру монеты (Presence::ticker).
-            .find_map(|p| market.best(&p.venue, &p.ticker, Side::Buy));
+            .filter_map(|p| {
+                market
+                    .best(&p.venue, &p.ticker, Side::Buy)
+                    .map(|price| (p.venue.clone(), price))
+            })
+            .collect();
         let mut dirs: Vec<_> = entry
             .shown_directions()
             .into_iter()
@@ -67,9 +72,8 @@ pub async fn evaluate(
                 .unwrap_or_else(|| "проверка ещё не выполнена".into());
             format!("налоги не проверены: {why}")
         });
-        (dirs, ref_price, waiting, marks_on)
+        (dirs, reference_books, waiting, marks_on)
     };
-    let params = Params::read(&core.inner.deps.settings);
     // Решение 349: отметка «разбужена промежуточным пулом» — один раз на пересчёт монеты.
     let mid = super::mid_wake::take_marked(core, asset);
     for dir in dirs {
@@ -77,17 +81,10 @@ pub async fn evaluate(
         // узла): сразу строка с причиной ожидания.
         let prices = match &waiting {
             Some(w) => Err(w.clone()),
-            None => super::prices::for_direction(core, &dir, ref_price).await,
+            None => super::prices::for_books(core, &dir, &reference_books).await,
         };
         if let Ok(p) = &prices {
-            // Замеры цен для σ (vol.rs): покупка на A и продажа на B — отдельные ряды, у каждого направления свои
-            // (решение 118: ключ — со площадкой-напарником).
-            let now = Utc::now();
-            let w = window_min(core);
-            let (a, b) = (&dir.buy_on, &dir.sell_on);
-            let mut vol = lk(&core.inner.vol);
-            vol.sample(a, &dir.asset, Side::Buy, b, p.buy, now, w);
-            vol.sample(b, &dir.asset, Side::Sell, a, p.sell, now, w);
+            sample(core, &dir, p, Utc::now());
         }
         let timer = lk(&core.inner.ripen).take_fired(&dir);
         let now = Utc::now();
@@ -107,6 +104,14 @@ pub async fn evaluate(
         if let (Ok(p), true) = (&prices, marks_on) {
             ctx.cex_still_ms = super::signal_ctx::cex_still_ms(core, &dir, &ctx, p, now);
         }
+        // Аудит Base/Ethereum: пороги шума — по площадке DEX-стороны направления (у DEX ↔ DEX — площадка цикла), с
+        // откатом на всю систему; направление биржа ↔ биржа — вся система (Params::read_at).
+        let dex = match ctx.dex_side {
+            Some(crate::core::types::Side::Buy) => Some(&dir.buy_on),
+            Some(crate::core::types::Side::Sell) => Some(&dir.sell_on),
+            None => Some(&dir.buy_on).filter(|v| super::daily_venue::is_dex(core, &v.0)),
+        };
+        let params = Params::read_at(&core.inner.deps.settings, dex);
         let mut view = lk(&core.inner.signals).update_with(&dir, prices, &params, now, &ctx);
         if let Some(w) = &waiting {
             view.state = State::TaxesNotChecked(w.clone());
@@ -147,6 +152,25 @@ pub async fn evaluate(
             core.inner.live.send(CoreEvent::Spread(view));
         }
     }
+}
+
+/// Замеры цен сигнала для σ (vol.rs) — единственная запись рядов σ направления: покупка на A и продажа на B — отдельные
+/// ряды, у каждого направления свои (решение 118: ключ — со площадкой-напарником). Продажа — в единицах B
+/// (Prices.venue_sale), иначе Prices.sell. У денежного круга (найдено в живом боте 28.11.2026) цены сигнала считаются
+/// без σ (settlement_model::signal), поэтому ряд копится с первого тика. Принимает: ядро, направление, цены, время.
+/// Ошибок нет.
+pub(super) fn sample(
+    core: &Core,
+    dir: &Direction,
+    p: &super::signal::Prices,
+    now: chrono::DateTime<Utc>,
+) {
+    let w = window_min(core);
+    let (a, b) = (&dir.buy_on, &dir.sell_on);
+    let mut vol = lk(&core.inner.vol);
+    vol.sample(a, &dir.asset, Side::Buy, b, p.buy, now, w);
+    let sell_price = p.venue_sale.as_ref().map_or(p.sell, |s| s.price);
+    vol.sample(b, &dir.asset, Side::Sell, a, sell_price, now, w);
 }
 
 /// Решение 322: направления с площадкой события пула — первыми; сортировка устойчивая (остальные в прежнем порядке);

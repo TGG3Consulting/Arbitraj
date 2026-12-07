@@ -11,7 +11,7 @@
 //! done и to_trading.
 //!
 //! Решение 413: перевод зачисленного на торговый получил «мало средств» — один повтор с фактом счёта (to_trading_fact.rs).
-//! Кто вызывает: core/transfers.rs, core/transfer_chain.rs.
+//! Кто вызывает: core/transfers.rs, core/transfer_chain.rs; to_trading — ещё круг Base (settlement_to_trading.rs).
 //! От чего зависит: credit_watch.rs, credit_mismatch.rs, transit.rs, transfer_watch.rs, wait.rs, deps.rs (шлюз).
 //! После зачисления — перевод на торговый счёт площадки (решение 102, Venue::deposit_to_trading; у BingX — фондовый → спот).
 //! Настройки: venue.status_poll_ms (по площадке получателя); venue.deposit_to_spot — у адаптера BingX.
@@ -51,12 +51,31 @@ pub async fn wait(
     gw: Arc<dyn Venue>,
     ticket: Option<Ticket>,
 ) -> Transfer {
+    wait_with_units(core, leg, gw, ticket, None, None).await
+}
+
+pub(super) async fn wait_with_units(
+    core: &Core,
+    leg: &Leg<'_>,
+    gw: Arc<dyn Venue>,
+    ticket: Option<Ticket>,
+    pinned: Option<super::settlement_unit::UnitRatio>,
+    claim: Option<&crate::gateway::contract::DepositClaim>,
+) -> Transfer {
     let deps = &core.inner.deps;
     let quiet = Notify::new();
     let mut pacer = Pacer::new("venue.status_poll_ms", Unit::Ms, Some(leg.to.0.clone()));
     let mut last = String::new();
+    let on = super::venue_ticker::on_venue(core, leg.asset, leg.to);
+    let bound = claim.filter(|_| gw.needs_deposit_claim(&on));
     loop {
-        if let Some(hit) = by_event(ticket.as_ref()) {
+        let event = by_event(ticket.as_ref());
+        if let Some(hit) = event.as_ref()
+            && bound.is_none()
+            && (pinned.is_none()
+                || hit.tx_hash.is_some()
+                || super::credit_expect::units(core, leg.from, leg.to, leg.asset).ok() == pinned)
+        {
             let t = Transfer {
                 venue: leg.to.clone(),
                 asset: leg.asset.clone(),
@@ -64,32 +83,52 @@ pub async fn wait(
                 amount: hit.delta,
                 status: TransferStatus::Credited,
                 venue_ref: String::new(),
-                tx_hash: Some(leg.tx.clone()),
+                // Только хеш, сообщённый получателем, служит независимым
+                // подтверждением для сверки единиц и восстановления истории.
+                tx_hash: hit.tx_hash.clone(),
                 fee: None,
                 updated_at: hit.at,
             };
             done(core, leg, &t, hit.at, &hit.source).await;
             to_trading(core, leg, &gw, &t).await;
-            tokio::spawn(super::credit_mismatch::confirm(
+            // Решение 502: класс сделки — в задачу (task_local не наследуется).
+            tokio::spawn(crate::gateway::urgency::inherit(super::credit_mismatch::confirm(
                 core.clone(),
                 super::credit_mismatch::owned(leg),
                 gw,
                 ticket,
-            ));
+            )));
             return t;
         }
         // Решение 211: площадке — её тикер монеты.
-        let on = super::venue_ticker::on_venue(core, leg.asset, leg.to);
-        match gw.deposit_status(&on, &leg.tx).await {
+        let result = if let Some(claim) = bound {
+            let mut claim = claim.clone();
+            let delta = event
+                .as_ref()
+                .filter(|ev| {
+                    ev.tx_hash.as_ref().is_some_and(|h| {
+                        super::credit_watch::norm(h) == super::credit_watch::norm(&leg.tx)
+                    })
+                })
+                .map(|ev| ev.delta);
+            // Опрос сам по себе никогда не подставляет модельную комиссию.
+            if claim.expected.is_none() {
+                claim.expected = ticket.as_ref().and_then(|t| t.amount_observed(&leg.tx));
+            }
+            gw.deposit_status_for(&on, &leg.tx, &claim, delta).await
+        } else {
+            gw.deposit_status(&on, &leg.tx).await
+        };
+        match result {
             Ok(t) if t.status == TransferStatus::Credited => {
                 done(core, leg, &t, Utc::now(), "статус депозита").await;
                 to_trading(core, leg, &gw, &t).await;
                 if let Some(tk) = ticket {
-                    tokio::spawn(super::credit_mismatch::no_event(
+                    tokio::spawn(crate::gateway::urgency::inherit(super::credit_mismatch::no_event(
                         core.clone(),
                         super::credit_mismatch::owned(leg),
                         tk,
-                    ));
+                    )));
                 }
                 return t;
             }
@@ -106,6 +145,27 @@ pub async fn wait(
         let kick = ticket.as_ref().map(|t| t.wake.as_ref()).unwrap_or(&quiet);
         pacer.pause(deps, kick).await;
     }
+}
+
+/// Быстрое зачисление до ответа API отправителя сохраняет проверку единственного ожидания.
+/// Полная квитанция и запись в учёте обязательны и для этого входа.
+pub(super) async fn claim_chain_event(
+    gw: &Arc<dyn Venue>,
+    asset: &Asset,
+    claim: &crate::gateway::contract::DepositClaim,
+    hit: &crate::core::types::BalanceChange,
+    ticket: Option<&Ticket>,
+) -> bool {
+    let Some(tx) = hit.tx_hash.as_deref() else {
+        return false;
+    };
+    let mut claim = claim.clone();
+    claim.expected = ticket
+        .and_then(Ticket::expected)
+        .filter(|v| *v == hit.delta);
+    gw.deposit_status_for(asset, tx, &claim, Some(hit.delta))
+        .await
+        .is_ok_and(|t| t.status == TransferStatus::Credited && t.amount == hit.delta)
 }
 
 /// Зачислено: время в пути, снятие карантина, журнал и уведомление. Принимает: перевод, зачисление, момент, откуда
@@ -145,8 +205,16 @@ pub(super) async fn done(core: &Core, leg: &Leg<'_>, t: &Transfer, at: DateTime<
 /// Решение 102: зачисленное — на счёт, где площадка торгует (у BingX — с фондового на спот, venue.deposit_to_spot).
 /// Сбой — по правилам шлюза (повтор или стоп, core/rules_apply.rs; «итог неизвестен» не повторяется), журнал и
 /// уведомление transfer.to_trading_failed: монеты или USDT остаются на фондовом счёте — продажа сделки там не пройдёт и
-/// уйдёт в «Ручное управление» (решение 100). Принимает: перевод, шлюз получателя, зачисление. Ошибок нет.
-pub(super) async fn to_trading(core: &Core, leg: &Leg<'_>, gw: &Arc<dyn Venue>, t: &Transfer) {
+/// уйдёт в «Ручное управление» (решение 100). Принимает: перевод, шлюз получателя, зачисление.
+/// Возвращает: true — переложено или перекладывать нечего (Ok(None)); false — не переложено (журнал и уведомление уже
+/// ушли). Обычная сделка итог не читает; круг Base (settlement_to_trading.rs) по false не ставит ордер вслепую.
+/// Ошибок нет.
+pub(super) async fn to_trading(
+    core: &Core,
+    leg: &Leg<'_>,
+    gw: &Arc<dyn Venue>,
+    t: &Transfer,
+) -> bool {
     let deps = &core.inner.deps;
     let mut attempt = 0;
     // Решение 413: сумма перевода на торговый — запись депозита; «мало средств» — один раз по факту счёта.
@@ -155,7 +223,7 @@ pub(super) async fn to_trading(core: &Core, leg: &Leg<'_>, gw: &Arc<dyn Venue>, 
         attempt += 1;
         let on = super::venue_ticker::on_venue(core, leg.asset, leg.to);
         match gw.deposit_to_trading(&on, amount).await {
-            Ok(None) => return,
+            Ok(None) => return true,
             Ok(Some(text)) => {
                 let text = format!("{}: {text}", leg.deal);
                 deps.log(
@@ -166,7 +234,7 @@ pub(super) async fn to_trading(core: &Core, leg: &Leg<'_>, gw: &Arc<dyn Venue>, 
                     None,
                 )
                 .await;
-                return;
+                return true;
             }
             Err(e) => {
                 // Решение 413 (t198): биржа зачислила меньше записи (удержание при зачислении) — перевести то, что
@@ -223,7 +291,7 @@ pub(super) async fn to_trading(core: &Core, leg: &Leg<'_>, gw: &Arc<dyn Venue>, 
                         .render();
                         deps.notify("transfer.to_trading_failed", Some(&leg.to.0), &tg)
                             .await;
-                        return;
+                        return false;
                     }
                 }
             }

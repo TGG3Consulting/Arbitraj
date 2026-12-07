@@ -17,7 +17,8 @@
 //! Кто вызывает: core/sell.rs (после закрытия сделки продажей).
 //! От чего зависит: deal.rs, coin_key.rs, blacklist.rs (ручная отметка), engine.rs, deps.rs, settings.
 //! Настройки: guard.sell_slip_pct, guard.sell_slip_count (вся система; не задана любая — защита выключена, одна запись в
-//! журнал на смену причины); пишет coin.blocked и coin.blocked_note (по монете — тикер, как ручной список).
+//! журнал на смену причины); пишет coin.blocked и coin.blocked_note (по монете — id области монеты coin_key::scope_id:
+//! адрес или тикер, у монеты не сети по умолчанию — «…@сеть», как ручной список).
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -119,10 +120,10 @@ pub async fn after_close(core: &Core, deal: &Deal) {
     let Some((max, count)) = limits(core).await else {
         return;
     };
-    let key = CoinKey::of(&deal.direction.asset);
+    let key = CoinKey::of(deal.held_asset());
     let mut obs: Vec<Obs> = lk(&core.inner.deals)
         .values()
-        .filter(|x| CoinKey::of(&x.direction.asset) == key)
+        .filter(|x| CoinKey::of(x.held_asset()) == key)
         .filter_map(observe)
         .collect();
     obs.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.deal.cmp(&b.deal)));
@@ -166,7 +167,7 @@ async fn limits(core: &Core) -> Option<(Decimal, usize)> {
 /// Монета — в ручной чёрный список (если ещё не там), журнал Error и уведомление coin.sell_slip. Ошибок нет.
 async fn block(core: &Core, deal: &Deal, run: &[Obs]) {
     let deps = &core.inner.deps;
-    let a = &deal.direction.asset;
+    let a = deal.held_asset();
     let note = note(run);
     let s = &deps.settings;
     let label = super::coin_key::label(a);

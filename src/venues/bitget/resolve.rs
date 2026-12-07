@@ -49,7 +49,7 @@ pub async fn trade(
 }
 
 /// Что делает: создан ли вывод. Принимает: окружение, исходный запрос, «чем найти». Возвращает: Some(перевод Pending
-/// с orderId Bitget); None — пока не найден. Ошибки: нет своего ID (BadResponse).
+/// с orderId Bitget); None — пока не найден. Ошибки: нет своего ID (BadResponse); сбой запроса истории.
 pub async fn withdraw(
     ctx: &Ctx,
     req: WithdrawRequest,
@@ -58,7 +58,8 @@ pub async fn withdraw(
     let Some(client) = p.client_id.as_deref() else {
         return Err(errors::bad("нет своего ID вывода", &format!("{p:?}")));
     };
-    let rec = transfers::find(ctx, ("clientOid", client.to_string())).await;
+    // Сбой запроса — ошибка (ядро спросит ещё), не «не найден» (аудит круга Base 29.11.2026).
+    let rec = transfers::find(ctx, ("clientOid", client.to_string())).await?;
     Ok(rec
         .and_then(|r| num::text_opt(&r, "orderId"))
         .map(|id| pending::created(ctx.venue(), req, id)))

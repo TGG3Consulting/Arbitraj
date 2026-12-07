@@ -54,7 +54,13 @@ pub fn deals(core: &Core, st: &mut HashMap<String, Run>) {
 
 /// Закрывает окно: запись на биржах выключена, последний кадр дописан, строка закрытия, сводка. Ошибок нет.
 pub async fn close(core: &Core, st: &mut HashMap<String, Run>, k: &CoinKey, why: &str) {
-    let Some(mut info) = lk(&core.inner.windows).close(k, why, Utc::now()) else {
+    let closed = {
+        let mut windows = lk(&core.inner.windows);
+        let info = windows.close(k, why, Utc::now());
+        super::window_queue_trace::forget(core, k);
+        info
+    };
+    let Some(mut info) = closed else {
         return;
     };
     if let Some(r) = st.remove(&info.id) {
@@ -170,8 +176,13 @@ pub async fn save_row(core: &Core, info: &WindowInfo) {
         id: info.id.clone(),
         started_at: info.started_at.to_rfc3339(),
         ticker: info.asset.ticker.clone(),
-        // Решение 211: адрес монеты — для фильтра окон по адресу.
-        address: info.asset.contract.map(|a| format!("{a:#x}")),
+        // Решение 211: адрес монеты — для фильтра окон по адресу. Аудит Base/Ethereum: у монеты не сети по умолчанию —
+        // «адрес@сеть» (как coin_key::rid, строчными): тот же адрес в другой сети — другая монета; сеть по умолчанию —
+        // как раньше.
+        address: info.asset.contract.map(|a| match &info.asset.chain {
+            Some(c) => format!("{a:#x}@{}", c.0),
+            None => format!("{a:#x}"),
+        }),
         deal: !info.deals.is_empty(),
         outcome: info.outcome.clone(),
         body,

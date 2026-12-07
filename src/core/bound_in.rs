@@ -33,6 +33,9 @@ use super::bound::{Bound, Buy, Sell};
 use super::bound_in_parts::{arrive, fixed, levels, positive, split_fee};
 use super::dirctx::DirCtx;
 
+pub(super) const UNIT_BOUND_UNAVAILABLE: &str =
+    "разные торговые единицы площадок: требуется полный подбор объёма";
+
 /// Вход одной стороны.
 pub enum SideIn<'a> {
     /// Биржа: стакан снимка, котировка снимка (для ставки комиссии), тикер монеты на площадке.
@@ -57,6 +60,24 @@ pub struct Seen {
 /// (комиссия вывода неизвестна, фикс вывода < 0 без поправки по фактам, доля ≥ 1, налог > 100 %, ставка < 0 в иной
 /// валюте или у продажи в монете, уровень с ценой ≤ 0, обе стороны DEX).
 pub fn assemble(cx: &DirCtx, a: &SideIn, b: &SideIn, seen: Option<&Seen>) -> Result<Bound, String> {
+    assemble_for_return(cx, a, b, seen, false)
+}
+
+/// Собирает верх прибыли, допускающий общий возврат USDT, если включены докупки.
+/// Группа может появиться или завершиться за время расчёта. Ошибки входов — как у assemble.
+pub fn assemble_for_return(
+    cx: &DirCtx,
+    a: &SideIn,
+    b: &SideIn,
+    seen: Option<&Seen>,
+    may_share_return: bool,
+) -> Result<Bound, String> {
+    // Доказательство верхней границы ниже использует единую сетку Decimal обеих
+    // сторон. При преобразовании с округлением максимум может сместиться через излом.
+    // Такой кандидат проходит в полный подбор в нативных единицах каждой площадки.
+    if !cx.units_b_per_a.is_identity() {
+        return Err(UNIT_BOUND_UNAVAILABLE.into());
+    }
     let buy = match a {
         SideIn::Book {
             book,
@@ -109,6 +130,6 @@ pub fn assemble(cx: &DirCtx, a: &SideIn, b: &SideIn, seen: Option<&Seen>) -> Res
         sell,
         arrive: arrive(cx, seen)?,
         kappa,
-        fixed: fixed(cx)?,
+        fixed: fixed(cx, may_share_return)?,
     })
 }

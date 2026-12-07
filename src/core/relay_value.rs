@@ -12,6 +12,8 @@
 //! transfer.seen_cost), как в расчёте сделки. Решение 413: удержание биржи-цели при зачислении (deposit_hold.rs).
 //! Решение 417: value_parts — та же оценка и выручка цели до затрат с её средней (для запаса на движение цены за
 //! перевод, relay_reserve.rs); value_at — как раньше (кнопка «Продать и перегнать», manual_relay.rs).
+//! Аудит Base/Ethereum (28.11.2026): net, proceeds и avg — в единице учёта (ledger_rate.rs, живой курс конверсии);
+//! cash — в монете цели. Курса нет — оценки нет.
 //! Настройки: venue.quote_asset, venue.networks_stale_s (через dirctx_venue.rs), cex_cex.untaxed_ok (через transfer_tax.rs).
 
 use rust_decimal::Decimal;
@@ -33,7 +35,7 @@ fn cex_costs(
     a: &Asset,
     net: &str,
     qty: Decimal,
-) -> Result<Vec<Cost>, String> {
+) -> Result<(Decimal, Vec<Cost>), String> {
     let info = venue::network(core, from, a, net).ok_or_else(|| {
         format!(
             "{}: сети {net} у {} нет в справочнике сетей",
@@ -41,15 +43,21 @@ fn cex_costs(
         )
     })?;
     venue::fresh(core, &info)?;
-    let qty = super::costs_withdraw::floor_precision(qty, Some(&info));
+    let amounts =
+        super::withdraw_amount::for_network(qty, Some(&info)).map_err(|e| e.to_string())?;
+    let qty = amounts
+        .as_ref()
+        .map(|a| a.debit)
+        .unwrap_or_else(|| super::costs_withdraw::floor_precision(qty, Some(&info)));
+    let wire = amounts.map_or(qty, |a| a.wire);
     if let Some(min) = info.withdraw_min
-        && qty < min
+        && wire < min
     {
         return Err(format!("вывод {qty} меньше минимума {min}"));
     }
     if let Some(max) = info.withdraw_max
         && !max.is_zero()
-        && qty > max
+        && wire > max
     {
         return Err(format!("вывод {qty} больше максимума {max}"));
     }
@@ -60,15 +68,17 @@ fn cex_costs(
             from.0, a.ticker
         )
     })?;
-    let pct = super::transfer_tax::pct(core, to, a)?;
+    // Решение 495: перегон застрявшей монеты — монета сделки (transfers::send_trade), налог по замеру.
+    let pct = super::transfer_tax::pct(core, to, a, super::transfer_tax::Carry::Deal)?;
     let tax = (qty - fee).max(Decimal::ZERO) * pct / Decimal::ONE_HUNDRED;
     let dir = vec![
         Cost::new(CostKind::WithdrawFee, fee, a.ticker.clone(), false),
         Cost::new(CostKind::TransferTax, tax, a.ticker.clone(), false),
     ];
     // Решение 253 (д), дополнение: та же поправка по факту прошлого перевода, что в расчёте сделки (withdraw_seen.rs).
-    Ok(super::withdraw_seen::adjust_at(
-        core, from, a, &info, pct, qty, dir,
+    Ok((
+        qty,
+        super::withdraw_seen::adjust_route(core, (from, Some(to)), a, &info, pct, qty, dir),
     ))
 }
 
@@ -126,9 +136,11 @@ pub async fn value_at(
 pub struct Parts {
     /// Чистая выручка (USDT) — то же, что value_at.
     pub net: Decimal,
-    /// Выручка продажи на цели до затрат: приход × средняя котировки цели (приход-пыль — 0).
+    /// Выручка продажи на цели до затрат: приход × средняя котировки цели (приход-пыль — 0), в единице учёта.
     pub proceeds: Decimal,
-    /// Средняя котировки продажи на цели.
+    /// Quote-currency cash available on the target after its sale fee (в монете цели — бюджет возврата).
+    pub cash: Decimal,
+    /// Средняя котировки продажи на цели в USDT за единицу отправителя (для сравнения с продажей здесь).
     pub avg: Decimal,
 }
 
@@ -141,28 +153,7 @@ pub async fn value_parts(
     qty: Decimal,
     acc_to: Option<&DexAccountId>,
 ) -> Result<Parts, String> {
-    let net = super::transfers::network(core, a, from)?;
-    let costs = if is_dex(core, from) {
-        let gw = core.inner.deps.gw.get(from).await.map_err(|e| e.message)?;
-        // Решение 211: площадке — её тикер монеты; затраты — обратно в имя ядра.
-        let on = super::venue_ticker::on_venue(core, a, from);
-        let c = gw
-            .withdraw_cost(&on, &net, qty)
-            .await
-            .map_err(|e| e.message)?;
-        super::venue_ticker::costs_back(core, a, from, c)
-    } else {
-        cex_costs(core, from, to, a, &net, qty)?
-    };
-    // Решение 413 (t198): удержание биржи-цели при зачислении — как в расчёте сделки (deposit_hold.rs).
-    let costs = super::deposit_hold::add(core, to, a, qty, costs);
-    let coin: Decimal = costs
-        .iter()
-        .filter(|c| c.asset == a.ticker)
-        .map(|c| c.amount)
-        .sum();
-    let arrive = qty - coin;
-    deposit_ok(core, to, a, arrive)?;
+    let (arrive, costs, units) = arrival(core, from, to, a, qty, None).await?;
     let (v, q) = super::trade_ops::sell_value(core, acc_to, to, a, arrive).await?;
     // Решение 222: приход меньше шага / minQty / minNotional пары цели (dust.rs, решение 66) — продать там нельзя,
     // выручка 0 (остаются только затраты перевода — перегон не окупается).
@@ -194,17 +185,87 @@ pub async fn value_parts(
         &cex,
         vec![quote],
         &a.ticker,
-        q.avg_price,
+        units.to_sell(q.avg_price)?,
         &costs,
     )
     .await?;
-    let mut out = v;
-    for c in costs.iter().filter(|c| c.asset != a.ticker) {
-        out -= convert::to_usdt(c, &rates)?;
+    // Аудит Base/Ethereum (28.11.2026): «здесь против цели» — в единице учёта (ledger_rate.rs). v (sell_value) уже в
+    // ней; затраты в монете отправителя — по курсу from, в монете сделки (по цене цели) — по курсу to, прочие валюты
+    // convert дал в USDT. Монета площадок = единица учёта (BSC) — курс 1, итог как раньше.
+    let (mut at_from, mut at_to, mut other) = (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO);
+    for c in costs
+        .iter()
+        .filter(|c| !c.in_price && !convert::in_coin(c, &a.ticker))
+    {
+        let amount = convert::to_usdt(c, &rates)?;
+        if rates.prices.contains_key(&c.asset) {
+            other += amount;
+        } else if c.asset == a.ticker {
+            at_to += amount;
+        } else {
+            at_from += amount;
+        }
     }
+    let out = v
+        - super::ledger_rate::to_ledger(core, from, at_from).await?
+        - super::ledger_rate::to_ledger(core, to, at_to).await?
+        - other;
+    // Курс цели — для выручки и средней (relay_reserve сравнивает их с продажей здесь, тоже в единице учёта).
+    let to_rate = if proceeds > Decimal::ZERO {
+        super::ledger_rate::rate(core, to, proceeds).await?
+    } else {
+        Decimal::ONE
+    };
     Ok(Parts {
         net: out,
-        proceeds,
-        avg: q.avg_price,
+        proceeds: proceeds * to_rate,
+        cash: if proceeds > Decimal::ZERO {
+            super::manual_price::sale_cash(core, to, proceeds, &q.costs)?
+        } else {
+            Decimal::ZERO
+        },
+        // relay_reserve сравнивает цену цели с ценой продажи здесь: обе за единицу from, в единице учёта.
+        avg: units.to_sell(q.avg_price)? * to_rate,
     })
+}
+
+/// Token quantity after both sides' deductions, together with costs paid outside the token.
+pub(super) async fn arrival(
+    core: &Core,
+    from: &VenueId,
+    to: &VenueId,
+    a: &Asset,
+    qty: Decimal,
+    wallet: Option<&DexAccountId>,
+) -> Result<(Decimal, Vec<Cost>, super::settlement_unit::UnitRatio), String> {
+    let units = super::credit_expect::units(core, from, to, a)?;
+    let net = super::transfers::network(core, a, from)?;
+    let (send_qty, costs) = if is_dex(core, from) {
+        let gw = core
+            .inner
+            .deps
+            .gw
+            .get_as(from, wallet)
+            .await
+            .map_err(|e| e.message)?;
+        // Решение 211: площадке — её тикер монеты; затраты — обратно в имя ядра.
+        let on = super::venue_ticker::on_venue(core, a, from);
+        let c = gw
+            .withdraw_cost(&on, &net, qty)
+            .await
+            .map_err(|e| e.message)?;
+        (qty, super::venue_ticker::costs_back(core, a, from, c))
+    } else {
+        cex_costs(core, from, to, a, &net, qty)?
+    };
+    // Решение 413 (t198): удержание биржи-цели при зачислении — как в расчёте сделки (deposit_hold.rs).
+    let costs = super::deposit_hold::add(core, to, a, send_qty, costs);
+    let coin: Decimal = costs
+        .iter()
+        .filter(|c| !c.in_price && convert::in_coin(c, &a.ticker))
+        .map(|c| c.amount)
+        .sum();
+    let arrive = units.to_sell(send_qty - coin)?;
+    deposit_ok(core, to, a, arrive)?;
+    Ok((arrive, costs, units))
 }

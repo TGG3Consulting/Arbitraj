@@ -33,7 +33,16 @@ use usdt277_common::*;
 /// Ожидаемый приход возврата bingx → bsc_dex суммы `qty`.
 async fn arrival(core: &arb::core::Core, qty: Decimal) -> Result<Decimal, String> {
     let (_, net) = bingx_usdt();
-    credit_expect::arrival(core, &v("bingx"), &v("bsc_dex"), &usdt(), &net.network, qty).await
+    credit_expect::arrival(
+        core,
+        &v("bingx"),
+        &v("bsc_dex"),
+        &usdt(),
+        &net.network,
+        qty,
+        arb::core::transfer_tax::Carry::Cash,
+    )
+    .await
 }
 
 /// Ожидание зачисления возврата bingx → bsc_dex суммы `qty`.
@@ -47,6 +56,7 @@ async fn ticket(core: &arb::core::Core, qty: Decimal) -> Option<arb::core::credi
         &usdt(),
         &net.network,
         qty,
+        arb::core::transfer_tax::Carry::Cash,
     )
     .await
 }

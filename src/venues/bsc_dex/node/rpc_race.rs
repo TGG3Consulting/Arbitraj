@@ -146,7 +146,17 @@ pub(super) async fn one(
     lim: Limits,
 ) -> GatewayResult<Capped<String>> {
     // Ошибка называет узел (только хост): 429 одного из публичных узлов ленты — видно, какого.
-    let source = host_source(url);
+    exchange(ctx, url, body, lim, &host_source(url)).await
+}
+pub(super) async fn exchange(
+    ctx: &Ctx,
+    url: &str,
+    body: &Value,
+    lim: Limits,
+    source: &str,
+) -> GatewayResult<Capped<String>> {
+    super::chain_seen::verify_http(ctx, url).await?;
+    // Аудит settle-node п. 12: сбой обмена подтверждение сети не снимает (только ответ другой сети).
     match http::exchange(
         ctx.http
             .post(url)
@@ -156,8 +166,8 @@ pub(super) async fn one(
     )
     .await
     {
-        Ok((status, text)) => status_ok(status, text, &source).map(Capped::Got),
+        Ok((status, text)) => status_ok(status, text, source).map(Capped::Got),
         Err(f @ (Fail::TooBig { .. } | Fail::Total { .. })) => Ok(Capped::Over(f)),
-        Err(f) => Err(errors::from_fail(&f, &lim, &source)),
+        Err(f) => Err(errors::from_fail(&f, &lim, source)),
     }
 }

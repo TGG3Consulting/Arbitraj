@@ -12,7 +12,7 @@
 -->
 <script>
   import { uniq } from '../lib/uniq.js';
-  import { store } from '../lib/settings.svelte.js';
+  import { store, gasTicker } from '../lib/settings.svelte.js';
   import { secrets } from '../lib/secrets.svelte.js';
   import { methodLabel, channelState, showTime } from '../lib/labels.js';
   import SettingEditor from './SettingEditor.svelte';
@@ -29,10 +29,10 @@
   const TIP_PREFIX = 'channel.tip_';
   // Решение 436 (ревью): настройки, которые читает только канал вида «секвенсор Arbitrum» (send/ready.rs,
   // send/sequencer_cond.rs); у него же не читается минимум газа канала — он с узла (node/arb_min_gas.rs).
-  // Решение 437 (1): метод отправки, срок sync и таймаут HTTP — тоже только у секвенсора (send/seq_opts.rs).
+  // Решение 437 (1): метод отправки и срок sync — тоже только у секвенсора (send/seq_opts.rs). Решение 497 (К-3):
+  // таймаут HTTP channel.http_timeout_ms читается у любого канала — показывается всем.
   const SEQUENCER_ONLY = [
     'channel.cond_time_window_s',
-    'channel.http_timeout_ms',
     'channel.submit_method',
     'channel.sync_timeout_ms',
   ];
@@ -43,6 +43,7 @@
     (store.schema?.settings ?? []).filter(
       (d) =>
         d.scopes.includes('Channel') &&
+        !d.name.startsWith('channel.tip_matrix') &&
         (info.tips || !d.name.startsWith(TIP_PREFIX)) &&
         byKind(d.name),
     ),
@@ -63,12 +64,14 @@
   {#if stats}
     <p>Состояние: <span class={state.ok ? 'ok' : 'err'}>{state.text}</span> <span class="muted">· {showTime(stats.updated_at)}</span></p>
     <table>
-      <thead><tr><th class="num">Отправлено</th><th class="num">Отклонено</th><th class="num">В блоке</th><th class="num">Откатов</th><th class="num">Газ впустую, BNB</th></tr></thead>
+      <thead><tr><th class="num">Отправлено</th><th class="num">Отклонено</th><th class="num">В блоке (принял один)</th><th class="num">В блоке (принимали несколько)</th><th class="num">Откатов</th><th class="num">Газ впустую, {gasTicker(venue)}</th><th class="num">Отказов правилами подряд</th></tr></thead>
       <tbody><tr>
-        <td class="num">{stats.sent}</td><td class="num">{stats.rejected}</td><td class="num">{stats.included}</td>
-        <td class="num">{stats.reverted}</td><td class="num">{stats.gas_wasted_bnb}</td>
+        <td class="num">{stats.sent}</td><td class="num">{stats.rejected}</td><td class="num">{stats.included}</td><td class="num">{stats.included_shared ?? 0}</td>
+        <td class="num">{stats.reverted}</td><td class="num">{stats.gas_wasted_bnb}</td><td class="num">{stats.rule_rejects_row ?? 0}</td>
       </tr></tbody>
     </table>
+    {#if stats.tip_state}<p class="muted">Чаевые: {stats.tip_state}</p>{/if}
+    {#if stats.last_rule_reject}<p class="muted">Последний отказ по правилам канала: {stats.last_rule_reject}</p>{/if}
   {:else}
     <p class="nodata">Нет данных: состояние и статистику канала ведёт ядро по событиям адаптера — пока не отдаёт.</p>
   {/if}

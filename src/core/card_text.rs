@@ -1,6 +1,6 @@
 //! Файл: core/card_text.rs
-//! Что делает: текст карточки сигнала (решение 74) для журнала и Telegram (deal.candidate, episode.opened): монета и
-//! контракт, где купить и продать, количество и средние цены, стакан и пулы с ликвидностью в полосе, прибыль на бюджете,
+//! Что делает: текст карточки сигнала (решение 74) для журнала и Telegram (deal.candidate, episode.opened): монета,
+//! контракт и сеть монеты (суммы стакана и пула — в расчётной монете своей площадки), где купить и продать, количество и средние цены, стакан и пулы с ликвидностью в полосе, прибыль на бюджете,
 //! максимальный объём и прибыль без бюджета с причиной края поиска, ссылки (или «шаблон ссылки не задан»).
 //! Кто вызывает: core/candidates.rs, core/episode_run.rs.
 //! От чего зависит: card.rs, card_book.rs, card_links.rs, size_max.rs.
@@ -50,22 +50,37 @@ fn route_line(title: &str, r: &RouteView) -> String {
     format!("{title} ({:?}, {exec}): {legs}", r.mode)
 }
 
+/// Расчётная монета площадки для подписи суммы (Card.quotes, venue.quote_asset); не задана — так и сказано.
+/// Ошибок нет.
+fn quote(c: &Card, venue: &str) -> String {
+    c.quotes
+        .get(venue)
+        .cloned()
+        .unwrap_or_else(|| "(venue.quote_asset не задана)".into())
+}
+
 /// Что делает: текст карточки. Принимает: карточку. Возвращает: многострочный текст. Ошибок нет.
 pub fn text(c: &Card) -> String {
     let mut l = Vec::new();
     let mark = if c.dry { "[СУХОЙ] " } else { "" };
+    // Аудит rest_02, п. 5: сеть монеты рядом с адресом — один адрес в разных сетях — разные монеты.
+    let net = match &c.chain {
+        Some(ch) => format!(" (сеть {ch})"),
+        None => " (сеть не определена)".into(),
+    };
     l.push(format!(
-        "{mark}Сигнал: {} {}",
+        "{mark}Сигнал: {} {}{net}",
         c.ticker,
         c.contract.as_deref().unwrap_or("(контракт неизвестен)")
     ));
     l.push(format!("Купить на {} → продать на {}", c.buy_on, c.sell_on));
     l.push(format!(
-        "Купить {} {} по {} (средняя), продать {} по {}",
+        "Купить {} {} по {} (средняя), продать {} {} по {}",
         n(c.qty),
-        c.ticker,
+        c.buy_ticker,
         n(c.buy_avg),
         n(c.sell_qty),
+        c.sell_ticker,
         n(c.sell_avg)
     ));
     for b in &c.books {
@@ -73,10 +88,11 @@ pub fn text(c: &Card) -> String {
         let body = match (&b.error, b.usd_in_band, b.band_pct) {
             (Some(e), _, _) => e.clone(),
             (None, Some(usd), Some(band)) => format!(
-                "лучшая {}, в полосе ±{}% — {} USDT ({} уровней{})",
+                "лучшая {}, в полосе ±{}% — {} {} ({} уровней{})",
                 b.best.map(n).unwrap_or_default(),
                 n(band),
                 n(usd),
+                quote(c, &b.venue),
                 b.levels,
                 if b.beyond {
                     "; полоса шире загруженных уровней venue.depth_levels"
@@ -96,8 +112,9 @@ pub fn text(c: &Card) -> String {
         };
         let body = match (p.depth_usd, &p.error) {
             (Some(d), _) => format!(
-                "глубина {side} {} USDT в полосе ±{}%{}{}",
+                "глубина {side} {} {} в полосе ±{}%{}{}",
                 n(d),
+                quote(c, &p.venue),
                 p.band_pct.map(n).unwrap_or_default(),
                 if p.deep { "" } else { " (мелкий)" },
                 if p.full {
@@ -124,14 +141,17 @@ pub fn text(c: &Card) -> String {
         ));
     }
     let budget = c.budget.map(n).unwrap_or_else(|| "—".into());
+    // Бюджет и прибыль — в валюте учёта (evm_profiles::LEDGER_QUOTE): круг через другую расчётную монету пересчитан
+    // в неё конверсией исходной биржи (settlement_cycle).
+    let lq = crate::settings::evm_profiles::LEDGER_QUOTE;
     l.push(format!(
-        "Прибыль на бюджете {budget} USDT: {} USDT ({}%)",
+        "Прибыль на бюджете {budget} {lq}: {} {lq} ({}%)",
         n(c.profit_usd),
         c.profit_pct.round_dp(4).normalize()
     ));
     l.push(match &c.max {
         Ok(m) => format!(
-            "Без бюджета: наибольший найденный объём {} (прибыль {}; поиск бисекцией — при нескольких участках прибыльности дальний может быть пропущен), макс. прибыль {} USDT на {}; край поиска — {}",
+            "Без бюджета: наибольший проверенный объём {} (прибыль {}; поиск бисекцией — при нескольких участках прибыльности дальний может быть пропущен), макс. прибыль {} USDT на {}; локальная граница поиска — {}",
             m.max_qty.map(n).unwrap_or_else(|| "—".into()),
             m.max_profit.map(n).unwrap_or_else(|| "—".into()),
             n(m.opt_profit),

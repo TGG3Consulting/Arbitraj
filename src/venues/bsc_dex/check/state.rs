@@ -36,6 +36,8 @@ use super::deal_taxes::{DealTax, Overlay};
 /// хуже плана при налоге монеты 0) налог зависит от пула.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PoolTaxes {
+    /// Положительное измерение относится только к одной неделимой акции.
+    pub one_share_only:bool,
     /// Налог покупки, %: (ответ квотера − пришло монет) / ответ квотера.
     pub buy_pct: Decimal,
     /// Налог продажи, %: (ответ квотера на продажу − пришло встречного токена) / ответ квотера. None — НЕ ИЗМЕРЕН
@@ -58,11 +60,11 @@ impl PoolTaxes {
 /// Факты о пуле из проверок.
 #[derive(Debug, Clone, Default)]
 pub struct PoolFacts {
-    /// Газ обмена USDT → монета (gasUsed пробного обмена).
+    /// Газ обмена расчётная монета площадки (venue.quote_asset) → монета (gasUsed пробного обмена).
     pub gas_buy: Option<u64>,
-    /// Газ обмена монета → USDT.
+    /// Газ обмена монета → расчётная монета площадки.
     pub gas_sell: Option<u64>,
-    /// Газ разрешений (ERC-20 approve на Permit2 + Permit2.approve) для покупки (USDT) и продажи (монета) —
+    /// Газ разрешений (ERC-20 approve на Permit2 + Permit2.approve) для покупки (расчётная монета) и продажи (монета) —
     /// тратится, только если разрешения ещё нет (решение 35: «газ approve, первый раз на монету»).
     pub gas_approve_buy: Option<u64>,
     pub gas_approve_sell: Option<u64>,
@@ -97,7 +99,8 @@ pub struct Checks {
     pools: Arc<super::pool_facts_store::PoolFactsStore>,
     /// Газ перевода монеты из кошелька (gasUsed пробного перевода) — для стоимости вывода.
     transfer_gas: Arc<RwLock<HashMap<Address, u64>>>,
-    /// Газ нативного перевода BNB из кошелька (решение 62) — пробный перевод с value, check/native_probe.rs.
+    /// Газ нативного перевода нативной монеты сети площадки (dex.native_ticker; у BSC — BNB) из кошелька (решение 62) —
+    /// пробный перевод с value, check/native_probe.rs.
     native_transfer_gas: Arc<RwLock<HashMap<Address, u64>>>,
     /// t78: итоги перепроверки налогов кошельком сделки — по (id сделки, адрес монеты) (check/deal_taxes.rs).
     pub(super) deals: Arc<RwLock<HashMap<(String, Address), DealTax>>>,

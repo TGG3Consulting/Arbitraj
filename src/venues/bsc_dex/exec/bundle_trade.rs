@@ -73,7 +73,7 @@ pub async fn trade(
     }
     let (coin, usdt, decs) = sides(q, &req).await?;
     let out_token = if req.side == Side::Buy { coin } else { usdt };
-    let taxes = direct::taxes(q, &req.asset)?;
+    let taxes = direct::taxes_at(q, &req.asset, Some(req.qty))?;
     let v = Via {
         q,
         coin,
@@ -201,8 +201,13 @@ pub fn bundle_result(
     let receipt = (outcome == crate::core::types::TxOutcome::Included).then(|| Receipt {
         status: U64::from(1u8),
         block_number: U64::from(block.unwrap_or_default()),
+        block_hash: None,
+        transaction_hash: None,
+        from: None,
+        to: None,
         gas_used: U64::from(gas_used),
         effective_gas_price: U256::ZERO,
+        rollup: Default::default(),
         logs,
         transaction_index: None,
     });

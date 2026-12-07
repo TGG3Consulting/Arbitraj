@@ -2,7 +2,8 @@
 //! Что делает: проверка налогов списка монет (один проход или его часть). Итог Known / Failed — в состояние и событие
 //! ядру; «ждёт» (нет достоверного пула, сбой узла — 429, нет связи) и «не задана настройка» — прошлый итог не
 //! меняется (у монеты без итога — NotChecked с причиной ожидания для экранов), монета — в список ждущих (не вердикт,
-//! не чёрный список). Монета, чьи пулы ещё загружаются, ждёт только их (Why::Loading). Журнал по монете — только при смене состояния
+//! не чёрный список). Монета, чьи пулы ещё загружаются, ждёт только их (Why::Loading) и только пока у неё нет
+//! прочитанного пула для пробы (уточнение решения 63, живой бот 29.11.2026: tax_wait.rs loading_holds). Журнал по монете — только при смене состояния
 //! (прошла ↔ не прошла, сменилась причина без учёта цифр) и не в первом проходе (там — одна сводка, tax_cycle.rs).
 //! Ошибка настройки — одна запись в журнал и одно событие dex.check_not_configured на каждую разную причину.
 //! Кто вызывает: check/tax_cycle.rs.
@@ -24,7 +25,7 @@ use crate::storage::journal::Level;
 
 use super::super::pools::listen::Pools;
 use super::super::pools::progress::reason_key;
-use super::tax_deep::{Deep, deep, has_valid};
+use super::tax_deep::{Deep, deep, has_deep, has_valid};
 use super::taxes::{self, Outcome};
 use super::taxes_util::Sources;
 
@@ -79,7 +80,8 @@ pub enum Res {
 }
 
 /// Проверяет монеты списка (см. шапку). Монета, чьи пулы ещё загружаются (pools/loading.rs), не проверяется — ждёт
-/// своих пулов, а не пулов всех монет (решение 61). Принимает: окружение, монеты, USDT, уже записанные ошибки
+/// своих пулов, а не пулов всех монет (решение 61), — если у неё ещё нет прочитанного пула для пробы (уточнение
+/// решения 63 от 29.11.2026, tax_wait.rs loading_holds); окончательно не прочитанные пулы не ждутся (pools/load_spent.rs). Принимает: окружение, монеты, USDT, уже записанные ошибки
 /// настроек, монеты, у которых ещё не было первой проверки (журнал по ним — только сводкой), кошельки сделок у монет на
 /// перепроверке ещё и кошельком сделки (check/tax_wallet.rs; пусто — только кошельком строки «Пробы»). Ошибок нет.
 pub async fn check(
@@ -96,7 +98,9 @@ pub async fn check(
     for (i, (addr, ticker)) in list.iter().enumerate() {
         let first = firsts.contains(addr);
         let left = p.loading.pending(p, *addr);
-        if left > 0 {
+        // Уточнение решения 63 (живой бот 29.11.2026): есть прочитанный пул для пробы — проверка сразу через него,
+        // недочитанные пулы монету не держат (tax_wait.rs loading_holds).
+        if super::tax_wait::loading_holds(left, || has_deep(p, addr)) {
             pass.loading += 1;
             let why = format!("пулы монеты ещё загружаются ({left})");
             super::taxes_util::note_wait(
@@ -106,6 +110,27 @@ pub async fn check(
             )
             .await;
             pass.waiting.push((*addr, ticker.clone(), Why::Loading));
+            continue;
+        }
+        // Живой бот 29.11.2026 (rest_15): «застрявшие» пулы (ждут незаданную настройку) в pending не считаются; монета без
+        // пула для пробы получает их причину с именем настройки, а не вечное «загружаются». Перепроверка — при задании
+        // этой настройки (Why::Config, tax_wait::due_config); сводка первого прохода — как раньше (loading, stuck_only).
+        if let Some((r, setting)) = p.loading.awaiting(p, *addr)
+            && !has_deep(p, addr)
+        {
+            pass.loading += 1;
+            let why = format!(
+                "ждёт настройку {setting} у пула {}",
+                crate::venues::bsc_dex::pools::depth_book::label(&r)
+            );
+            super::taxes_util::note_wait(
+                p,
+                &p.checks.coin(addr).map(|c| c.taxes),
+                super::taxes_util::loading_check(p, ticker, *addr, why),
+            )
+            .await;
+            pass.config_names.push((*addr, vec![setting]));
+            pass.waiting.push((*addr, ticker.clone(), Why::Config));
             continue;
         }
         // Данные пулов отстают (лента догоняет, решение 72) — вердикта нет: известный итог не меняется, проверка — по
@@ -151,7 +176,7 @@ pub async fn check(
         .await;
         let prev = p.checks.coin(addr).map(|c| c.taxes);
         match out {
-            Outcome::Known(_) => {
+            Outcome::Known(_) | Outcome::OneShare(_) => {
                 pass.ok += 1;
                 pass.done.push((*addr, Res::Ok));
                 if !first && matches!(prev, Some(CheckState::Failed { .. })) {

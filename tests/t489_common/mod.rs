@@ -7,7 +7,7 @@
 //! SpotPairs, как его шлёт адаптер; адреса, которые BingX даёт только в сети ARBITRUM; идущая сделка через arb_dex
 //! (решение 196: держит площадку), её закрытие и возврат USDT — deals.rs; справочник монет и наборы подписки — book.rs.
 //! Кто вызывает: tests/core_net_chain_489.rs, tests/core_net_chain_489_bsc.rs, tests/core_net_chain_489_held.rs,
-//! tests/core_net_chain_489_mexc.rs, tests/core_net_chain_489_recap.rs.
+//! tests/core_net_chain_489_mexc.rs, tests/core_net_chain_489_recap.rs, tests/core_usdt_chain_cexcex_base.rs.
 //! От чего зависит: arb::core::net_chain, arb::venues::bingx, arb::gateway::own_nets, t198_common. Моков нет.
 
 #![allow(dead_code)]

@@ -69,7 +69,14 @@ fn account_position_doc_example() {
     let t = std::fs::read_to_string(format!("{DIR}/outbound_account_position.json")).unwrap();
     match parse(&t, &venue()) {
         Event::Position(list, at) => {
-            assert_eq!(list, vec![("ETH".to_string(), Decimal::new(10_000, 0))]);
+            assert_eq!(
+                list,
+                vec![(
+                    "ETH".to_string(),
+                    Decimal::new(10_000, 0),
+                    Some(Decimal::ZERO)
+                )]
+            );
             assert_eq!(at, 1_564_034_571_105);
         }
         other => panic!("ожидался Position: {other:?}"),
@@ -343,6 +350,7 @@ fn net(fee: Option<Decimal>, pct: Option<Decimal>) -> arb::core::types::CoinNetw
         deposit_enabled: true,
         withdraw_enabled: true,
         withdraw_fee: fee,
+        use_net_withdrawal_budget: false,
         withdraw_fee_pct: pct,
         withdraw_min: None,
         withdraw_max: None,

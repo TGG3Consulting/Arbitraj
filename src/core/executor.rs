@@ -74,7 +74,7 @@ pub enum Start {
     /// Сухой режим (решение 74): ничего не делается — причина.
     Dry(String),
     /// Направление больше не торгуемо (чёрный список, налоги не проверены, монеты нет в справочнике, площадка
-    /// исключена) — точная причина (решение 147, start_reason::not_tradable).
+    /// исключена) — точная причина (решение 147, start_reason::not_tradable_in — слова сети направления).
     NotTradable(String),
     /// По монете уже идёт сделка или действие (решение 118; решение 394 — к идущим нельзя присоединиться) — какое
     /// (решение 147).
@@ -86,17 +86,30 @@ pub enum Start {
 /// по этой монете сейчас нет другой сделки (решение 118, Я-2: замок по монете, а не по направлению). Вся сделка — класс срочности Trade (gateway/urgency.rs, решение 61).
 /// Возвращает: Start — что вышло. Ошибок нет.
 pub async fn accepted(core: &Core, calc: Calc) -> Start {
+    accepted_with_depth(core, calc, None).await
+}
+
+/// Принятый торговый сигнал передаёт исполнителю остаток права на уменьшение при потере глубины.
+pub(super) async fn accepted_with_depth(
+    core: &Core,
+    calc: Calc,
+    remaining_depth: Option<Instant>,
+) -> Start {
     // Сухой режим проверяется первым: до справочника, учёта и шлюза — ни одного действия.
     if let Some(why) = super::dry::blocks(&core.inner.deps.settings) {
         return Start::Dry(why);
     }
     let d = calc.direction.clone();
+    let settlement = calc.size.as_ref().and_then(|s| s.settlement.clone());
+    if settlement.is_some() != super::settlement_market::mixed(core, &d) {
+        return Start::NotTradable("Валюты кандидата изменились до предпроверки".into());
+    }
     let refused = {
         let coins = rd(&core.inner.coins);
         let c = super::ticker_index::find(core, &coins, &d.asset);
         let ok = c.is_some_and(|c| c.directions().contains(&d));
         // Решение 147: причина — по той же записи справочника, по которой решено.
-        (!ok).then(|| super::start_reason::not_tradable(c, &d))
+        (!ok).then(|| super::start_reason::not_tradable_in(core, c, &d))
     };
     if let Some(why) = refused {
         return Start::NotTradable(why);
@@ -118,8 +131,13 @@ pub async fn accepted(core: &Core, calc: Calc) -> Start {
     let on = super::step_timing::enabled(&core.inner.deps.settings);
     let handed = on.then(Instant::now);
     // Решение 266: включатели быстрой предпроверки — один раз на сделку (здесь); объём кандидата — Calc.qty.
-    let fast = super::precheck_fast::read(&core.inner.deps.settings, &calc);
+    let mut fast = super::precheck_fast::read(&core.inner.deps.settings, &calc);
+    if settlement.as_ref().is_some_and(|m| m.dex == d.buy_on) {
+        // До финансирования на кошельке находится другая валюта. Свободное читается на исходной бирже.
+        fast.balance = None;
+    }
     // Решение 338 (ревью t157 Н1): вся задача сделки (предпроверка, пересчёт, котировки) — ярус счёта «сделка».
+    let mixed = settlement.is_some();
     let work = async move {
         // Решение 394: место сделки (группа докупки) и ID сделки, перешедшей в «идущие» (coin_ride::board) — снимается
         // её запись, а не замок целиком. Ревью 3, Н5: снятие — в Drop (ride_guard.rs), в том числе при панике в run.
@@ -131,11 +149,23 @@ pub async fn accepted(core: &Core, calc: Calc) -> Start {
                 boarded: None,
             },
         };
-        run(&g.core, d.clone(), decided, (on, handed), fast, &mut g.slot).await;
+        run(
+            &g.core,
+            d.clone(),
+            decided,
+            (on, handed),
+            fast,
+            (remaining_depth, settlement),
+            &mut g.slot,
+        )
+        .await;
     };
     tokio::spawn(urgency::scope(
         Urgency::Trade,
-        cpu_budget::scope(Tier::Deal, work),
+        cpu_budget::scope(
+            Tier::Deal,
+            crate::gateway::quote_stage::settlement_if(mixed, work),
+        ),
     ));
     Start::Started
 }
@@ -192,6 +222,10 @@ async fn run(
     decided: chrono::DateTime<chrono::Utc>,
     (on, handed): (bool, Option<Instant>),
     fast: super::precheck_fast::Opts,
+    (remaining_depth, settlement): (
+        Option<Instant>,
+        Option<Box<super::settlement_market::Market>>,
+    ),
     ride: &mut Slot,
 ) {
     let deps = &core.inner.deps;
@@ -206,6 +240,8 @@ async fn run(
     });
     ts.mark(handed, || "от передачи исполнителю до старта задачи".into());
     // Решение 132: счёт DEX сделки — по маппингу сейчас; нет строки — сделки нет (биржа без кошелька с DEX не торгует).
+    let mut tip_sell_band = None;
+    let mut withdrawal_snapshot = None;
     let pre = async {
         // Решение 180: лимит выводов биржи A — место занимается в момент решения; окно занято — сигнал пропускается.
         // Решение 211: ключ лимита «биржа и монета» — тикер этой биржи (так же, как в transfers.rs take).
@@ -213,11 +249,12 @@ async fn run(
         let tick = super::venue_ticker::ticker_on(core, &d.asset, &d.buy_on);
         let slot = super::withdraw_limit::reserve(core, &d.buy_on, &tick)?;
         ts.mark(at, || "место в лимите выводов".into());
+        withdrawal_snapshot = super::withdraw_recovery::start_snapshot(core, &d.buy_on, &d.asset);
         let at = ts.at();
         let acc = super::dex_account::of_direction(deps, &d).await?;
         ts.mark(at, || "кошелёк DEX по маппингу".into());
         let at = ts.at();
-        let plan = super::precheck::run(core, &d, on, fast, acc.as_ref()).await?;
+        let plan = super::precheck::run_for_order(core, &d, on, fast, acc.as_ref(), Some(&mut tip_sell_band)).await?;
         ts.mark(at, || "предпроверка".into());
         // Решение 398: интервал опроса статуса вывода (A) и зачисления (B) — до покупки: не задан — ни одного ордера
         // (раньше вывод вставал после покупки, позже — отказ вывода и продажа на A).
@@ -236,7 +273,8 @@ async fn run(
     // Решение 155: отказ предпроверки повторяется на каждый прошедший расчёт (в тексте — новые миллисекунды) — одна
     // строка журнала на вид причины со счётчиком, как у core.candidate_rejected; прошла — строка закрывается.
     let key = format!("precheck|{}", super::candidates::reject_key(&d));
-    let (acc, plan, slot) = match pre.await {
+    let (pre, remaining_depth) = super::final_depth::before_order(remaining_depth, pre).await;
+    let (acc, plan, slot) = match pre {
         Ok(x) => {
             // Решения 341, 354: закрытие строки отказов — постановка в очередь журнала, покупка базу не ждёт.
             core.inner.last_reject.close(&deps.journal, &key).await;
@@ -271,6 +309,46 @@ async fn run(
     // Решение 141: составляющие бюджета — до открытия сделки (своя сделка ещё не в учёте лимитов).
     let at = ts.at();
     let (plan, lines, bal) = plan;
+    let current = plan.size.as_ref().and_then(|s| s.settlement.as_deref());
+    if settlement.is_some() || current.is_some() || super::settlement_market::mixed(core, &d) {
+        let outcome = match (settlement.as_deref(), current, acc.as_ref()) {
+            (Some(a), Some(b), Some(wallet))
+                if a.identical(b) && !matches!(ride.seat, super::coin_ride::Seat::Join(_)) =>
+            {
+                Box::pin(super::settlement_run::begin(
+                    core, a, &plan, wallet, decided, slot,
+                ))
+                .await
+            }
+            _ => Err("Состав расчётного маршрута изменился либо монета занята группой".into()),
+        };
+        // П.4 аудита круга Base: отказ круга повторяется на каждого кандидата — одна строка журнала на вид причины
+        // со счётчиком (как отказ предпроверки выше); прошёл — строка закрывается.
+        let key = format!("settlement|{}", super::candidates::reject_key(&d));
+        match outcome {
+            Ok(()) => core.inner.last_reject.close(&deps.journal, &key).await,
+            Err(e) => {
+                let note = super::reject_log::Note {
+                    level: Level::Warn,
+                    kind: "core.settlement_pending",
+                    venue: Some(&d.buy_on.0),
+                    shape: super::reject_shape::shape(&e),
+                    exact: e.clone(),
+                    message: format!(
+                        "{} {} → {}: отказ денежного круга — {e}",
+                        d.asset.ticker, d.buy_on.0, d.sell_on.0
+                    ),
+                    data: None,
+                };
+                let every = super::candidates::flush_every(core);
+                core.inner
+                    .last_reject
+                    .note(&deps.journal, &key, note, every)
+                    .await;
+            }
+        }
+        return;
+    }
     let parts = super::limits_parts::parts(core, &d, &super::dry::Mode::Live).ok();
     // Решение 118 (Я-17): ID сделки выдаётся и занимается в учёте под одним замком — повтор невозможен.
     let mut deal = super::ledger::open(
@@ -299,9 +377,11 @@ async fn run(
     }
     // Решение 123: выбор исполнителя DEX по финальной котировке («лучший из двух») — в хронологию.
     deal.note(format!(
-        "План: объём {}, прибыль {} USDT{}",
+        "План: объём {}, прибыль {} {}{}",
         plan.qty,
         plan.profit_usd.round_dp(4),
+        // Аудит Base/Ethereum: прибыль плана — в единице учёта.
+        crate::settings::evm_profiles::LEDGER_QUOTE,
         plan.pick_note()
     ));
     // Решение 464: время в пути плана (T плана) и его источник (настройки, статистика монеты или пары площадок).
@@ -315,6 +395,7 @@ async fn run(
     for l in lines {
         deal.note(l);
     }
+    super::cash_order::opening(core, &mut deal, plan.qty, plan.buy_worst, plan.spend_max).await;
     super::ledger::save(core, &deal).await;
     ts.mark(at, || "открытие сделки в учёте".into());
     // Решение 66: покупка только с бюджетом подбора объёма — без него предела списания нет, сделки нет.
@@ -342,8 +423,9 @@ async fn run(
     };
     let refit_note = |cap: Decimal, qty: Decimal, was: Decimal, profit: Decimal, old: Decimal| {
         format!(
-            "Объём под свободный остаток {cap}: {qty} вместо {was}, прибыль {} USDT (было {})",
+            "Объём под свободный остаток {cap}: {qty} вместо {was}, прибыль {} {} (было {})",
             profit.round_dp(4),
+            crate::settings::evm_profiles::LEDGER_QUOTE,
             old.round_dp(4)
         )
     };
@@ -389,11 +471,12 @@ async fn run(
     }
     // Решение 103: свободного меньше списания плана — объём подбирается заново под свободный остаток (все затраты,
     // финальная котировка, пороги). Не выгодно — отказ до ордера. Часть 4 решения 266: подбор уже сделан предпроверкой.
-    let mut plan = if bal.is_none() && super::refit::needed(&plan, cap) {
+    let plan = if bal.is_none() && super::refit::needed(&plan, cap) {
         // Решение 265: подбор под остаток — шаг и свои этапы пересчёта.
         let at = ts.at();
         let refit = Box::pin(super::refit::plan(core, &d, cap, &plan));
-        let (r, m) = super::step_timing::measure_if(on, refit).await;
+        let refit = super::final_depth::before_order(remaining_depth, refit);
+        let ((r, _), m) = super::step_timing::measure_if(on, refit).await;
         ts.mark(at, || "подбор объёма под свободный остаток".into());
         note(
             &mut deal,
@@ -401,6 +484,7 @@ async fn run(
         );
         match r {
             Ok(p) => {
+                tip_sell_band = None;
                 deal.note(refit_note(
                     cap,
                     p.qty,
@@ -409,6 +493,7 @@ async fn run(
                     plan.profit_usd,
                 ));
                 deal.plan = serde_json::to_value(&p).unwrap_or_default();
+                super::cash_order::opening(core, &mut deal, p.qty, p.buy_worst, p.spend_max).await;
                 deal.plan_profit_usd = p.profit_usd;
                 super::ledger::save(core, &deal).await;
                 p
@@ -426,6 +511,7 @@ async fn run(
     };
     // Решение 217: рынок на момент решения — до ордера покупки (копии из памяти адаптеров; расчёт выключен — пропуск).
     let at = ts.at();
+    let mut plan = std::sync::Arc::new(plan);
     let mut frozen = super::uncapped_entry::freeze(core, &plan).await;
     ts.mark(at, || "снимок рынка момента решения".into());
     // Покупка на A. Решение 262 (ТЗ «Покупка на A»): у биржи лимит IOC — худший уровень стакана плана (после refit —
@@ -436,6 +522,16 @@ async fn run(
             plan.buy_worst, plan.buy_quote.avg_price
         ));
     }
+    if deal.at.0 == "bingx"
+        && let Err(why) = buy_gate(core)
+    {
+        note(&mut deal, ts.text(STAGE));
+        return super::ledger::finish(core, &mut deal, Step::Closed, &why).await;
+    }
+    // Purchase never awaits the optional reads. A response that is still
+    // pending here cannot be used as evidence of the pre-buy balance.
+    deal.withdrawal_balance_before = withdrawal_snapshot
+        .and_then(|snapshot| super::withdraw_recovery::take_snapshot(core, &deal, snapshot));
     let mut gas = Vec::new();
     // Решение 381: покупка DEX сорвалась до отправки («цена ушла», пометка адаптера) — план заново на свежих данных под
     // тот же предел (buy_replan.rs), не больше exec.dex_buy_replan_max раз; у биржи A — 0. Перед повторной покупкой —
@@ -444,26 +540,39 @@ async fn run(
     let mut tries = 0u64;
     let mut stop: Option<String> = None;
     let (bought, order) = loop {
+        if let Some(diagnostic) = &plan.sigma_check {
+            diagnostic.enqueue(core, plan.at, &deal.id, tries);
+        }
         let at = ts.at();
         // Будущее ордера — в куче (как в precheck.rs: обёртки замера не копируют его на стек).
+        let budget = super::tip_budget::admitted(
+            core,
+            &d.buy_on,
+            &d,
+            plan.invested,
+            plan.profit_usd,
+            plan.buy_quote.at,
+            Some((Side::Buy, plan.invested)),
+        );
+        let trade = super::trade_ops::trade(
+            core,
+            &deal.id,
+            &d.buy_on,
+            &d.asset,
+            Side::Buy,
+            plan.qty,
+            plan.buy_quote.route.clone(),
+            plan.buy_quote.avg_price,
+            Some(plan.buy_worst),
+            // Решение 219: предел «количество × худшая цена» — за вычетом доли комиссии в котируемой монете.
+            Some(plan.order_cap(cap)),
+            Some(&mut gas),
+        );
+        let evidence = budget.map(|_| (core.clone(), plan.clone(), frozen.as_ref().and_then(|f| f.as_ref().ok()).cloned(), tip_sell_band.clone()));
+        let trade = crate::gateway::tip_budget::scope(budget, trade);
         let (bought, order) = super::step_timing::measure_if(
-            on,
-            Box::pin(super::trade_ops::trade(
-                core,
-                &deal.id,
-                &d.buy_on,
-                &d.asset,
-                Side::Buy,
-                plan.qty,
-                plan.buy_quote.route.clone(),
-                plan.buy_quote.avg_price,
-                Some(plan.buy_worst),
-                // Решение 219: предел «количество × худшая цена» — за вычетом доли комиссии в котируемой монете.
-                Some(plan.order_cap(cap)),
-                Some(&mut gas),
-            )),
-        )
-        .await;
+            on, Box::pin(super::tip_reprice::scope(evidence, Box::pin(trade))),
+        ).await;
         ts.mark(at, || format!("ордер покупки {}", d.buy_on.0));
         let e = match bought {
             Err(e) if tries < replans && super::buy_replan::replannable(&e) => e,
@@ -485,8 +594,10 @@ async fn run(
                 // Будущие уведомления и снимка — в куче (стек будущего сделки, tests/core_dry_mode.rs).
                 Box::pin(super::buy_replan::notify(core, &d, &deal.id, &e, &plan, &p)).await;
                 deal.plan = serde_json::to_value(&*p).unwrap_or_default();
+                super::cash_order::opening(core, &mut deal, p.qty, p.buy_worst, p.spend_max).await;
                 deal.plan_profit_usd = p.profit_usd;
-                plan = *p;
+                plan = std::sync::Arc::from(p);
+                tip_sell_band = None;
                 super::ledger::save(core, &deal).await;
             }
             Err(why) => {
@@ -520,6 +631,7 @@ async fn run(
     if let Some(why) = stop {
         return super::ledger::finish(core, &mut deal, Step::Closed, &why).await;
     }
+    super::cash_order::remember(core, &mut deal);
     let r = match bought {
         Ok(r) => r,
         Err(e) if e.outcome_unknown() => return unknown(core, &mut deal, "покупка", &e).await,
@@ -582,14 +694,16 @@ async fn run(
         match super::partial::choose(core, &mut deal).await {
             super::partial::Choice::Deliver(x) => {
                 deal.note(format!(
-                    "Частичная покупка: довезти и продать (итог {} USDT)",
-                    x.round_dp(4)
+                    "Частичная покупка: довезти и продать (итог {} {})",
+                    x.round_dp(4),
+                    crate::settings::evm_profiles::LEDGER_QUOTE
                 ));
             }
             super::partial::Choice::SellBack(x) => {
                 let why = format!(
-                    "частичная покупка: продать на A выгоднее (итог {} USDT)",
-                    x.round_dp(4)
+                    "частичная покупка: продать на A выгоднее (итог {} {})",
+                    x.round_dp(4),
+                    crate::settings::evm_profiles::LEDGER_QUOTE
                 );
                 deal.note(why.clone());
                 // Решение 247, дополнение 10.11 (t78, Тигран: согласовано): пере-замер продажи DEX при откате «мало на
@@ -674,10 +788,15 @@ async fn run(
         Err(e) => {
             deal.step = Step::Stuck;
             deal.note(format!("Перевод не состоялся: {e}"));
-            // Решение 227: отказ вывода площадкой — метка, перегон с неё больше не выбирается (relay.rs).
+            let recovery = super::withdraw_recovery::applies(&deal, &e);
             super::withdraw_refused::mark_at(core, &mut deal, &d.buy_on, &e);
-            // Решение 253 (г): отказ запоминается по паре «монета + биржа» — новые входы с неё закрыты.
-            super::withdraw_block::close(core, &deal.id, &d.asset, &d.buy_on, &e).await;
+            // Временное удержание BingX относится к аккаунту, а не к монете.
+            if !recovery || e.code != Some(crate::gateway::errors::ErrorCode::WithdrawLocked) {
+                super::withdraw_block::close(core, &deal.id, &d.asset, &d.buy_on, &e).await;
+            }
+            if recovery {
+                return super::withdraw_recovery::start(core, deal, &e.to_string()).await;
+            }
             // Решение 220 (Тигран 08.11, п. 2): монеты на A — продажа здесь по порогу stuck.relay_max_loss_pct
             // (relay_here.rs), без повтора вывода; монет на A нет — остановка, решает человек.
             let why = format!("перевод не состоялся: {e}");

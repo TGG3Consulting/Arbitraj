@@ -601,6 +601,7 @@ async fn started_returns_reserved_until_done() {
     n.usdt_return = Some(UsdtReturn::NotReturned {
         amount: d("7"),
         at: bingx.clone(),
+        result_at_failure: None,
         why: "тест".into(),
     });
     arb::core::ledger::save(&core, &n).await;
@@ -924,6 +925,7 @@ async fn accepted_withdrawal_survives_restart() {
     n.usdt_return = Some(UsdtReturn::NotReturned {
         amount: d("70"),
         at: bingx.clone(),
+        result_at_failure: None,
         why: "тест".into(),
     });
     arb::core::ledger::save(&core, &n).await;
@@ -1174,6 +1176,7 @@ fn route(pool: Address, block: u64) -> DexRoute {
         legs: vec![RouteLeg {
             share: Decimal::ONE,
             hops: vec![RouteHop {
+                fee_mode: None,
                 family: "pancakeswap_v2".into(),
                 kind: PoolKind::V2,
                 pool: PoolRef::Contract(pool),
@@ -1686,6 +1689,7 @@ fn group_return_middle_piece_fails_exact_rest() {
         Some(UsdtReturn::NotReturned {
             amount: total - p1,
             at: from.clone(),
+            result_at_failure: Some(d("1") - fee),
             why: "кусок 2 из 3 не дошёл".into()
         })
     );
@@ -1881,7 +1885,9 @@ async fn stuck_then_sold_on_plan_venue_returns_own() {
     assert!(x.usdt_return.is_some(), "своя часть возврата");
     let lines = g.lines("D2", x.result_usd);
     assert!(
-        lines.iter().any(|(_, v)| v.contains("свой возврат USDT")),
+        lines
+            .iter()
+            .any(|(_, v)| v.contains("свой возврат выручки")),
         "{lines:?}"
     );
 }
@@ -1988,6 +1994,7 @@ async fn failed_relay_gas_goes_to_deal() {
     arb::core::ledger::save(&core, &x).await;
     // Газ неудачного перегона USDT куска общего возврата: сделка находится по ID перегона (п. 14).
     let mut gas = vec![arb::core::deal_gas::Wasted {
+        tx_hash: None,
         what: "откат перевода".into(),
         kind: CostKind::TransferGas,
         bnb: d("0.0001"),

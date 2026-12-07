@@ -41,6 +41,9 @@ pub struct Fixed {
     /// Решение 474: опорная сумма превью буферов ERC4626 (dex.bv3_buffer_preview_raw) — не неизменяемое пула: ставит
     /// load_balancer_v3::read у копии на каждое чтение; в памяти — None. None — буферы не читаются.
     pub buffer: Option<U256>,
+    /// Чаевые, которые увидит крючок MEV Capture (load_balancer_v3_hook_read::MevTip) — не неизменяемое пула: ставит
+    /// load_balancer_v3::read у копии на каждое чтение по модели газа площадки; в памяти — Unset.
+    pub mev: super::load_balancer_v3_hook_read::MevTip,
 }
 
 /// Память неизменяемого по (площадка DEX, адрес пула) — пул с тем же адресом в другой сети — другой (решение 435).
@@ -61,8 +64,7 @@ pub async fn fixed(
     }
     let bad = |w: String| ctx.err(ErrorCode::BadResponse, format!("Balancer V3 {pool}: {w}"));
     let conf = |w: String| ctx.err(ErrorCode::NotConfigured, w);
-    let list = fac::all(ctx, f.id).map_err(conf)?;
-    let hooks = balancer_v3_hooks::lists(ctx, f.id).map_err(conf)?;
+    let (list, hooks) = super::puzzle_ranges::bindings(ctx, f).map_err(conf)?;
     let got = call::try_many(ctx, &first_calls(vault, pool, &list), tag).await?;
     let (release, tokens, min_trade, hook) = first(&list, &hooks, &got).map_err(bad)?;
     let more = call::try_many(ctx, &extra::calls(pool, release), tag).await?;
@@ -73,6 +75,7 @@ pub async fn fixed(
         hook,
         extra: extra::decode(release, &more).map_err(bad)?,
         buffer: None,
+        mev: Default::default(),
     };
     FIXED
         .lock()

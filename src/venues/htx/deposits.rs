@@ -28,7 +28,13 @@ use super::{num, records};
 pub const CONFIRMED: &str = "confirmed";
 
 /// Статус депозита по хешу транзакции. Ошибки: депозит не виден HTX, неизвестное состояние, связь.
-pub async fn deposit_status(ctx: &Ctx, asset: &Asset, tx: &str) -> GatewayResult<Transfer> {
+/// Сеть записи — сетью ядра (records::core_net). Принимает: окружение, справочник сетей, монету, хеш.
+pub async fn deposit_status(
+    ctx: &Ctx,
+    nets: &super::wallet::Networks,
+    asset: &Asset,
+    tx: &str,
+) -> GatewayResult<Transfer> {
     let list = records::fetch(ctx, "deposit", Some(&asset.ticker)).await?;
     let rec = list
         .iter()
@@ -41,7 +47,8 @@ pub async fn deposit_status(ctx: &Ctx, asset: &Asset, tx: &str) -> GatewayResult
             ))
         })?;
     let status = state(rec)?;
-    records::transfer(ctx, rec, tx, status)
+    let t = records::transfer(ctx, rec, tx, status)?;
+    records::core_net(ctx, nets, t).await
 }
 
 /// Состояние записи депозита → статус ядра. Ошибка BadResponse — состояние вне перечня документации.

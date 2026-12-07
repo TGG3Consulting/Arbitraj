@@ -16,7 +16,8 @@
 //! (coin_group.rs — по ID группы). Деньги монеты общие (money.max_per_coin_usd — по монете, всех направлений), котировки
 //! — после идущих сделок всех групп монеты на той же площадке (ride_quote.rs: продажа — sell_on, покупка — buy_on).
 //! Встречная сделка на общем счёте (площадка покупки одной = площадка продажи другой, тот же кошелёк DEX или та же
-//! биржа; ответ Тиграна на Н1) — не входит, пока идёт (coin_counter.rs).
+//! биржа; ответ Тиграна на Н1) — не входит, пока идёт (coin_counter.rs); встречная той же монеты биржи из другой сети
+//! (один счёт биржи на все сети, решение 416) — тоже, при любом exec.top_up (coin_counter_net.rs, аудит rest_02 п. 0б).
 //! Сделка, ушедшая с пути (шаг не Transfer / Selling), новых сделок монеты не пускает — ни в одном направлении. Общий
 //! возврат группы уже ушёл (ревью 3, Н3) — новая сделка того же направления начинает новую группу.
 //! Начата ли идущая сделка с докупкой, видно по её записи (Ride.group: None — без докупки, ставится при board из
@@ -28,7 +29,8 @@
 //! balance_sell.rs, cycle_deal.rs (take), balance_sell_check.rs, busy_note.rs, uncapped_watch.rs,
 //! deposit_warm_busy.rs (held, keys), ride_quote.rs (Ride, top_up_on), costs_source.rs (group_running), coin_group.rs
 //! (inner.rides — по ID группы).
-//! От чего зависит: engine.rs, coin_key.rs, deal.rs, start_reason.rs, coin_counter.rs (встречные, решение 405), settings.
+//! От чего зависит: engine.rs, coin_key.rs, deal.rs, start_reason.rs, coin_counter.rs (встречные, решение 405),
+//! coin_counter_net.rs (встречные другой сети на одном счёте биржи), settings.
 //! Настройки: exec.top_up.
 
 use std::sync::atomic::Ordering;
@@ -99,6 +101,12 @@ pub fn held(core: &Core, key: &CoinKey) -> bool {
 /// действие — новых действий с ней нет, кроме повтора самой ждавшей команды: он берёт монету и этим снимает паузу
 /// (manual_wait::claim, ревью 4 Н3 — пауза держится до take). Ошибок нет. Замки: active, затем manual_waits.
 pub fn take(core: &Core, key: &CoinKey) -> bool {
+    if super::settlement_run::pending(core, key) {
+        return false;
+    }
+    take_settlement(core, key)
+}
+pub(super) fn take_settlement(core: &Core, key: &CoinKey) -> bool {
     let mut a = lk(&core.inner.active);
     if a.contains(key)
         || lk(&core.inner.rides)
@@ -116,7 +124,14 @@ pub fn take(core: &Core, key: &CoinKey) -> bool {
 /// Что делает: снять замок монеты целиком, взятый take (ручное действие, цикл, продажа «Балансов»), и разбудить
 /// ожидания ручных действий (решение 405, manual_wait_run.rs). Принимает: ядро, ключ. Ошибок нет.
 pub fn free_active(core: &Core, key: &CoinKey) {
-    lk(&core.inner.active).remove(key);
+    let mut active = lk(&core.inner.active);
+    if active.remove(key)
+        && core.inner.queue_trace_coins.load().contains(key)
+        && !lk(&core.inner.rides).contains_key(key)
+    {
+        super::window_queue_trace::released(core, key);
+    }
+    drop(active);
     core.inner.coin_wake.notify_waiters();
 }
 
@@ -171,14 +186,25 @@ fn joinable(core: &Core, d: &Direction, rides: &[Ride]) -> Option<Seat> {
 /// Ошибки: текст причины отказа (прежний).
 pub fn admit(core: &Core, d: &Direction) -> Result<Seat, String> {
     let key = CoinKey::of(&d.asset);
+    if super::settlement_run::pending(core, &key) {
+        return Err("Есть незавершённое расчётное поручение по монете".into());
+    }
     let mut a = lk(&core.inner.active);
-    let busy = || super::start_reason::busy(lk(&core.inner.deals).values(), d);
+    let busy = || {
+        super::window_queue_trace::blocked(core, d);
+        super::start_reason::busy(lk(&core.inner.deals).values(), d)
+    };
     if a.contains(&key) {
+        let why = busy();
         drop(a);
-        return Err(busy());
+        return Err(why);
     }
     // Решение 405 (ответ Тиграна на ревью Н3): ручное действие ждёт окончания сделок монеты — новых сделок нет.
     if let Some(why) = super::manual_wait::paused_why(core, &key) {
+        return Err(why);
+    }
+    // Аудит rest_02, п. 0б: встречная сделка той же монеты биржи из другой сети (один счёт биржи) — отказ своей причиной.
+    if let Some(why) = super::coin_counter_net::check(core, d) {
         return Err(why);
     }
     let rides = of_coin(core, &key);
@@ -236,6 +262,7 @@ pub fn release(core: &Core, key: &CoinKey, boarded: Option<&str>) {
         return;
     };
     let mut r = lk(&core.inner.rides);
+    let mut last = false;
     if let Some(v) = r.get_mut(key) {
         let grouped = v
             .iter()
@@ -251,9 +278,16 @@ pub fn release(core: &Core, key: &CoinKey, boarded: Option<&str>) {
             .fetch_sub(before - v.len(), Ordering::AcqRel);
         if v.is_empty() {
             r.remove(key);
+            last = true;
         }
     }
     drop(r);
+    if last && core.inner.queue_trace_coins.load().contains(key) {
+        let active = lk(&core.inner.active);
+        if !active.contains(key) && !lk(&core.inner.rides).contains_key(key) {
+            super::window_queue_trace::released(core, key);
+        }
+    }
     // Решение 405: запись снята — ожидания ручных действий проверяют монету (manual_wait_run.rs).
     core.inner.coin_wake.notify_waiters();
 }

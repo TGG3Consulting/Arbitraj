@@ -5,8 +5,8 @@
 //! Time·1000 + milliseconds; «Ensure Milliseconds is less than 1000 when verifying the block header»).
 //! Без миллисекунд возраст блока был завышен на 0–999 мс (head_age.rs). Время для deadline и симуляции (секунды —
 //! block.timestamp в EVM) этим не меняется: оно по-прежнему в секундах (heads.rs at, block_time).
-//! Кто вызывает: node/head_age.rs (fetch), connection_sync.rs (check).
-//! От чего зависит: ничего, кроме alloy_primitives.
+//! Кто вызывает: node/head_age.rs (fetch), connection_sync.rs (check) — через millis_for (BEP-520 только у BSC).
+//! От чего зависит: alloy_primitives, ctx.rs (dex.evm_chain_id), settings/evm_profiles.rs (legacy_network_mode).
 //! Настройки: нет.
 //!
 //! Источник: BEP-520 — https://github.com/bnb-chain/BEPs/blob/master/BEPs/BEP-520.md (раздел Specification). Живой
@@ -25,4 +25,20 @@ pub fn millis(secs: u64, mix: Option<B256>) -> u64 {
         .filter(|v| *v < U256::from(1000u64))
         .map_or(0, |v| v.to::<u64>());
     secs.saturating_mul(1000).saturating_add(part)
+}
+
+/// Что делает: аудит settle-node п. 15 — время блока в миллисекундах с BEP-520 только у сети BSC (по профилю сетей:
+/// settings/evm_profiles.rs legacy_network_mode(dex.evm_chain_id) = «legacy» — chainId 56). У других сетей (Base,
+/// Ethereum: mixHash — prevRandao, не миллисекунды) — по одним секундам. Принимает: окружение, секунды, mixHash.
+/// Возвращает: миллисекунды Unix. Ошибок нет.
+pub fn millis_for(ctx: &super::super::ctx::Ctx, secs: u64, mix: Option<B256>) -> u64 {
+    let bep520 = ctx
+        .chain_id()
+        .and_then(crate::settings::evm_profiles::legacy_network_mode)
+        == Some("legacy");
+    if bep520 {
+        millis(secs, mix)
+    } else {
+        secs.saturating_mul(1000)
+    }
 }

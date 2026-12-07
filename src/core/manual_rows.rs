@@ -43,24 +43,25 @@ pub fn btn(
 /// Решение 236 (живой случай 20261108142947740PIT): вопрос «…Сделка закроется этой выручкой» читался как выручка всей
 /// сделки — человек ввёл 44.88 (вся сделка), а ядро прибавляет ввод к выручке продаж бота (44.86): итог +44.78 вместо
 /// −0.10. Теперь вопрос и подтверждение называют выручку бота, уже учтённую в сделке, и просят только свою.
-/// Принимает: id сделки, тикер, количество у человека, выручку продаж бота в сделке (0 — бот не продавал).
-pub fn sold(deal_id: &str, ticker: &str, qty: Decimal, bot: Decimal) -> ManualButton {
+/// Принимает: id сделки, тикер, количество у человека, выручку продаж бота в сделке (0 — бот не продавал), монету
+/// площадки, где лежат монеты (аудит Base/Ethereum: выручка человека — в её монете, quote_unit::of).
+pub fn sold(deal_id: &str, ticker: &str, qty: Decimal, bot: Decimal, unit: &str) -> ManualButton {
     let (input, confirm) = if bot > Decimal::ZERO {
         let b = hu::usd(bot);
         (
             format!(
-                "Сколько USDT вы сами получили за {qty} {ticker}? Бот уже продал часть монет сделки {deal_id} на {b} — они уже в итоге, их не вводите: только ваша выручка за эти {qty} {ticker}."
+                "Сколько {unit} вы сами получили за {qty} {ticker}? Бот уже продал часть монет сделки {deal_id} на {b} — они уже в итоге, их не вводите: только ваша выручка за эти {qty} {ticker}."
             ),
             format!(
-                "Закрыть сделку {deal_id}: ваша выручка {{usdt}} USDT за {qty} {ticker} плюс выручка бота {b} (уже в учёте)?"
+                "Закрыть сделку {deal_id}: ваша выручка {{usdt}} {unit} за {qty} {ticker} плюс выручка бота {b} (уже в учёте)?"
             ),
         )
     } else {
         (
             format!(
-                "Сколько USDT вы получили за {qty} {ticker}? Сделка {deal_id} закроется этой выручкой."
+                "Сколько {unit} вы получили за {qty} {ticker}? Сделка {deal_id} закроется этой выручкой."
             ),
-            format!("Закрыть сделку {deal_id}: выручка {{usdt}} USDT?"),
+            format!("Закрыть сделку {deal_id}: выручка {{usdt}} {unit}?"),
         )
     };
     ManualButton {
@@ -79,7 +80,8 @@ pub fn sold(deal_id: &str, ticker: &str, qty: Decimal, bot: Decimal) -> ManualBu
 
 /// Запись алерта: «Продать сейчас», «Продать и перегнать», «Беру на себя», «Продано вручную». bot — выручка продаж
 /// бота в сделке алерта (решение 236, для вопроса «Продано вручную»; 0 — не продавал или сделки нет).
-pub fn alert_record(a: &StuckAlert, bot: Decimal) -> ManualRecord {
+/// unit — монета площадки алерта (quote_unit::of), для вопроса «Продано вручную».
+pub fn alert_record(a: &StuckAlert, bot: Decimal, unit: &str) -> ManualRecord {
     let (t, v, q) = (&a.asset.ticker, &a.venue.0, a.qty);
     let id = a.id.clone();
     // Решение 247, п. Е: подпись по знаку, пометка «по модели» и подсказка после отката minOut.
@@ -110,7 +112,15 @@ pub fn alert_record(a: &StuckAlert, bot: Decimal) -> ManualRecord {
         reason: crate::notify::reason::short(&full),
         reason_full: full.clone(),
         holders: a.holders.clone(),
-        buttons: vec![
+        buttons: if a.balance_recovery.is_some() {
+            [("check_auto", true), ("check_hand", false)]
+                .into_iter()
+                .map(|(code, auto)| {
+                    let action = A::CheckWithdrawalBalance { alert_id: id.clone(), auto };
+                    btn(code, action.title(), action.clone(), action.title().into(), None, false)
+                })
+                .collect()
+        } else { vec![
             btn(
                 "sell_now",
                 "Продать сейчас",
@@ -128,7 +138,7 @@ pub fn alert_record(a: &StuckAlert, bot: Decimal) -> ManualRecord {
                     alert_id: id.clone(),
                 },
                 format!(
-                    "Найти площадку, где {t} даст больше всего USDT после всех затрат перевода (или продать здесь, на {v}), перегнать туда {q} {t}, продать по рынку и вернуть USDT на площадку покупки? Порог убытка не проверяется."
+                    "Найти площадку, где {t} даст больше всего USDT после всех затрат перевода (или продать здесь, на {v}), перегнать туда {q} {t}, продать по рынку и вернуть выручку на площадку покупки? Порог убытка не проверяется."
                 ),
                 None,
                 false,
@@ -141,13 +151,14 @@ pub fn alert_record(a: &StuckAlert, bot: Decimal) -> ManualRecord {
                 None,
                 true,
             ),
-            sold(&a.deal_id, t, q, bot),
-        ],
+            sold(&a.deal_id, t, q, bot, unit),
+        ] },
     }
 }
 
 /// Запись «Беру на себя»: «Вернуть боту», «Продано вручную». bot — выручка продаж бота в сделке (решение 236).
-pub fn holding_record(h: &ManualHolding, bot: Decimal) -> ManualRecord {
+/// unit — монета площадки, где монеты (quote_unit::of), для вопроса «Продано вручную».
+pub fn holding_record(h: &ManualHolding, bot: Decimal, unit: &str) -> ManualRecord {
     let (t, v) = (&h.asset.ticker, &h.venue.0);
     ManualRecord {
         key: ManualRecord::key_of(RecordKind::Holding, &h.id),
@@ -178,7 +189,7 @@ pub fn holding_record(h: &ManualHolding, bot: Decimal) -> ManualRecord {
                 None,
                 false,
             ),
-            sold(&h.deal_id, t, h.qty, bot),
+            sold(&h.deal_id, t, h.qty, bot, unit),
         ],
     }
 }

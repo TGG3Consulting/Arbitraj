@@ -1,5 +1,5 @@
 //! Файл: core/card.rs
-//! Что делает: полная карточка сигнала (решение 74) для «Живого экрана» и Telegram: монета (тикер и контракт BSC),
+//! Что делает: полная карточка сигнала (решение 74) для «Живого экрана» и Telegram: монета (тикер, контракт и сеть монеты),
 //! где покупать и где продавать, количество и средние цены, стакан биржи (лучшая цена и USDT в полосе — card_book.rs),
 //! пулы маршрута DEX (средняя цена обмена и глубина по стороне сделки — из Venue::pool_depths_of — только пулы маршрута, решение 73, заново
 //! не считается), максимальный объём и прибыль без бюджета (card_max.rs) и прибыль на бюджете, ссылки (card_links.rs).
@@ -8,7 +8,8 @@
 //! От чего зависит: card_book.rs, card_links.rs, card_max.rs, size_max.rs, costs.rs, engine.rs, trade_ops.rs (вид площадки),
 //! шлюз (pool_depths), settings.
 //! Настройки: dex.depth_band_pct (полоса стакана — площадки-DEX направления), card.max_search_usdt (через card_max.rs),
-//! venue.pair_url_template, dex.pool_url_template (область «DEX»), venue.quote_asset (через card_links.rs).
+//! venue.pair_url_template, dex.pool_url_template (область «DEX»), venue.quote_asset (подписи сумм; и через card_links.rs),
+//! dex.chain / dex.default_chain (сеть монеты, через chain.rs).
 
 use std::collections::BTreeMap;
 
@@ -86,8 +87,16 @@ pub struct Card {
     /// Сухой режим (решение 74): денег нет, исполнитель не вызывался.
     pub dry: bool,
     pub ticker: String,
-    /// Адрес контракта монеты в BSC (0x…).
+    pub buy_ticker: String,
+    pub sell_ticker: String,
+    /// Адрес контракта монеты в сети монеты `chain` (0x…).
     pub contract: Option<String>,
+    /// Аудит rest_02, п. 5: сеть монеты (id сети в боте — dex.chain площадки DEX сети; монета без сети — сеть по
+    /// умолчанию, chain::of_core). None — сеть не определить (площадок DEX нет или сети не настроены).
+    pub chain: Option<String>,
+    /// Аудит rest_02, п. 10: расчётная монета каждой площадки направления (venue.quote_asset) — подпись сумм стакана
+    /// биржи и глубины пула (у DEX Base — своя, не USDT). Площадки без настройки здесь нет.
+    pub quotes: BTreeMap<String, String>,
     pub buy_on: String,
     pub sell_on: String,
     /// Сколько купить на A, средняя цена; сколько продать на B, средняя цена.
@@ -191,7 +200,24 @@ pub async fn build(core: &Core, calc: &Calc, dry: bool) -> Card {
     Card {
         dry,
         ticker: d.asset.ticker.clone(),
+        buy_ticker: super::venue_ticker::ticker_on(core, &d.asset, &d.buy_on),
+        sell_ticker: super::venue_ticker::ticker_on(core, &d.asset, &d.sell_on),
         contract: d.asset.contract.map(|a| format!("{a:#x}")),
+        chain: super::chain::of_core(core, &d.asset)
+            .ok()
+            .map(|c| c.to_string()),
+        quotes: [&d.buy_on, &d.sell_on]
+            .into_iter()
+            .filter_map(|v| {
+                let at = At {
+                    venue: Some(&v.0),
+                    coin: None,
+                };
+                s.text("venue.quote_asset", at)
+                    .ok()
+                    .map(|q| (v.0.clone(), q))
+            })
+            .collect(),
         buy_on: d.buy_on.0.clone(),
         sell_on: d.sell_on.0.clone(),
         qty: calc.qty,

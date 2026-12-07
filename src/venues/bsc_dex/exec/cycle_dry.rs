@@ -26,7 +26,7 @@ use super::super::quote::{Quoting, cycle_cost, cycle_legs};
 use super::super::wallet::signer;
 use super::cycle_gas;
 use super::cycle_gate::{self, Form};
-use super::cycle_steps::{exec_steps, net_check, units};
+use super::cycle_steps::{exec_steps, funded_net, units};
 use super::dry_build::{Built, Ready};
 use super::dry_sim::{self, Io};
 use super::dry_surplus_cut;
@@ -36,8 +36,14 @@ use super::{cycle_bundle, cycle_exec};
 /// Сухая сделка цикла. Принимает: котировку, запрос (вход и граница ядра), режим. Возвращает: итог (отказ — reason).
 /// Ошибок нет.
 pub async fn run(q: &Quoting, req: CycleTradeRequest, mode: DryMode) -> DexDrySwap {
+    // Аудит 28.11.2026: сеть монеты цикла — dex.chain площадки (как exec/cycle_steps.rs trade_request).
     let asset = Asset {
-        chain: None,
+        chain: q
+            .ctx
+            .text("dex.chain")
+            .ok()
+            .filter(|c| !c.trim().is_empty())
+            .map(crate::core::types::chain::ChainId),
         ticker: req.cycle.base_ticker.clone(),
         contract: Some(req.cycle.base),
     };
@@ -104,7 +110,7 @@ async fn fill(
             // Решение 127: бандл — тоже голова + 1 с, как исполнитель (раньше +12 с узла BSC).
             (
                 Built::Many(a.bundle),
-                Base::timed(at, now),
+                Base::for_ctx(ctx, at, now)?,
                 Form::Bundle.text(),
                 None,
             )
@@ -122,7 +128,7 @@ async fn fill(
             .await?;
             let t = format!("цикл: {}", x.form);
             let call = Some((x.call.executor, x.call.data()));
-            (Built::Exec(x), Base::timed(at, now), t, call)
+            (Built::Exec(x), Base::for_ctx(ctx, at, now)?, t, call)
         }
     };
     r.form = Some(form_text.clone());
@@ -166,23 +172,33 @@ async fn fill(
     // Решение 437 (2): у eip1559_l1 газ симуляции (обмен и разрешения) — газ L2, часть L1 — по данным вызова
     // исполнителя (gasEstimateComponents); часть L1 транзакций разрешений отдельно не считается (docs/TASKS.md,
     // «Решение 437»). Бандл и legacy — без разбиения.
+    let mut fee_quote = q.clone();
+    fee_quote.gas = q.gas.for_quote(ctx, &q.heads).await?;
     let bill = match call {
-        Some(c) => cycle_gas::priced(q, wallet, c).await?,
+        Some(c) => cycle_gas::priced(&fee_quote, wallet, c).await?,
         None => cycle_gas::flat(q, 0).await?,
     };
-    let net = net_check(
-        ctx,
+    let bill = cycle_gas::simulated(
+        &fee_quote,
+        bill,
+        sim.gas_swap,
+        sim.approvals,
+        sim.gas_approve,
+    )?;
+    let (net,rates,_) = funded_net(
+        &fee_quote,base,
         (out, req.input),
-        &bill.with_units(gas),
-        &rates,
+        &bill,
+        rates,
         // Как у сделки: исполнитель шлёт чаевые, бандл — нет (Тигран 09.11: согласовано, план = факт).
         !matches!(form, Some(Form::Bundle)),
     )
     .await?;
     r.notes.push(format!(
-        "чистая прибыль по симуляции {net} {} (≈ {} USDT), газ {gas} ед. вместе с разрешениями",
+        "чистая прибыль по симуляции {net} {} (≈ {} {}), газ {gas} ед. вместе с разрешениями",
         req.cycle.base_ticker,
-        (net * rates.base_usdt).round_dp(6)
+        (net * rates.base_usdt).round_dp(6),
+        super::super::place_label::quote(ctx)
     ));
     r.ok = out >= req.min_out;
     if !r.ok {

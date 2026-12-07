@@ -41,7 +41,7 @@ use super::balancer_v3_pool::on_swap;
 use super::balancer_v3_weighted::{complement, mul_div_up};
 
 /// Курс с округлением вверх (computeRateRoundUp, ScalingHelpers.sol L212-L220). Ошибок нет.
-fn rate_up(r: U256) -> U256 {
+pub(super) fn rate_up(r: U256) -> U256 {
     if (r / one()) * one() == r {
         r
     } else {
@@ -77,6 +77,26 @@ pub fn amount_out(
         Some(b) => balancer_v3_buffer::unwrap(b, out),
         None => Some(out),
     }
+}
+
+/// Причина отказа amount_out, если она в буфере (решение 474; ревью: отказ — с причиной, а не молча). Принимает: как
+/// amount_out. Возвращает: причину буфера входа или выхода; None — буфера нет или отказ не в буфере. Ошибок нет.
+pub fn buffer_refusal(
+    d: &VaultPoolData,
+    v3: &VaultV3,
+    i: usize,
+    j: usize,
+    amount_in: U256,
+) -> Option<&'static str> {
+    let amount_in = match via(v3, i) {
+        Some(b) => match balancer_v3_buffer::wrap_why(b, amount_in) {
+            Ok(v) => v,
+            Err(why) => return Some(why),
+        },
+        None => amount_in,
+    };
+    let out = pool_out(d, v3, i, j, amount_in)?;
+    balancer_v3_buffer::unwrap_why(via(v3, j)?, out).err()
 }
 
 /// Выход обмена в самом пуле (токены пула). Принимает и возвращает — как amount_out, в единицах токенов пула.

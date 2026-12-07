@@ -1,6 +1,7 @@
 //! Файл: venues/mexc/transfers.rs
 //! Что делает: вывод с MEXC (новый эндпоинт) и его статус; поиск вывода по своему withdrawOrderId при неизвестном
-//! итоге (решение 118, А-🟠5). Статус депозита — deposits.rs.
+//! итоге (решение 118, А-🟠5). Статус депозита — deposits.rs. Расчётный круг USDC Base: в его шаге свой
+//! withdrawOrderId сохраняется до POST (settlement_intent::before_send), сверка — resolve.rs по истории выводов.
 //! Кто вызывает: mod.rs (функции контракта), deposits.rs (hash, transfer).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, errors.rs, core/types.
 //! Настройки: нет своих.
@@ -17,10 +18,12 @@
 use chrono::Utc;
 use reqwest::Method;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::pending::PendingRef;
+use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
 use super::errors::{self, Op};
@@ -32,7 +35,7 @@ const MAX_WITHDRAW_ORDER_ID: usize = 32;
 const HISTORY_LIMIT: &str = "1000";
 
 /// Вывод (новый эндпоинт). Принимает: запрос ядра (сеть — код netWork). Возвращает: перевод Pending с ID MEXC.
-/// Ошибки: ключи, отказ MEXC (WithdrawRejected; InvalidAddress — 10212 адреса нет в списке разрешённых;
+/// Ошибки: ключи, отказ MEXC (WithdrawRejected; InvalidAddress — 10212 адрес не в списке или недействителен;
 /// AccountRestricted — аккаунт, errors.rs),
 /// «итог неизвестен» (нет ответа или ответ без id, и вывод не найден в истории по withdrawOrderId).
 pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer> {
@@ -54,13 +57,18 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             ),
         )));
     }
+    let amount = req.amount.normalize().to_string();
     let params = vec![
         ("coin", req.asset.ticker.clone()),
         ("withdrawOrderId", order_id.clone()),
         ("netWork", req.network.clone()),
         ("address", req.address.clone()),
-        ("amount", req.amount.normalize().to_string()),
+        ("amount", amount.clone()),
     ];
+    // Расчётный круг USDC Base: свой withdrawOrderId сохраняется ядром ДО отправки (вне круга — ничего не делает).
+    if crate::gateway::settlement_intent::active() {
+        crate::gateway::settlement_intent::before_send(&PendingRef::withdraw(&order_id)).await?;
+    }
     let sent = rest::signed(
         ctx,
         Method::POST,
@@ -77,6 +85,27 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
                 .with_raw(d.to_string())
         })
     });
+    // Результат первичной заявки, до сверки истории при неизвестном исходе.
+    // Кошелёк DEX записан в карточке сделки. Сравниваем точную строку address из этой заявки.
+    let fingerprint = hex::encode(Sha256::digest(req.address.as_bytes()));
+    let outcome = match &sent {
+        Ok(_) => "получен ID вывода".to_owned(),
+        Err(e) => format!("{:?}", e.code),
+    };
+    let note = format!(
+        "{}: заявка вывода {} {}, netWork={}, withdrawOrderId={}, SHA-256 адреса={fingerprint}; результат адаптера: {outcome}",
+        req.deal_id, amount, req.asset.ticker, req.network, order_id
+    );
+    let _ = ctx
+        .journal
+        .write(
+            Level::Info,
+            "mexc.withdraw_attempt",
+            Some(super::ctx::ID),
+            note,
+            None,
+        )
+        .await;
     let venue_ref = match sent {
         Ok(id) => id,
         // А-🟠5: итог неизвестен — поиск в истории по своему withdrawOrderId.
@@ -138,10 +167,9 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
             format!("Вывод {id} не найден в истории MEXC"),
         ))
     })?;
-    let status = match num::int(rec, "status")? {
-        1..=6 | 10 => TransferStatus::Pending,
-        7 => TransferStatus::Sent,
-        s @ (8 | 9) => {
+    let status = match withdraw_state(num::int(rec, "status")?) {
+        Ok(st) => st,
+        Err(s @ (8 | 9)) => {
             let why = if s == 8 { "FAILED" } else { "CANCEL" };
             let remark = num::text_opt(rec, "remark").unwrap_or_default();
             return Err(ctx.tag(
@@ -153,7 +181,7 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
                 .with_raw(rec.to_string()),
             ));
         }
-        other => {
+        Err(other) => {
             return Err(errors::bad(
                 &format!("неизвестный статус вывода {other}"),
                 &rec.to_string(),
@@ -161,6 +189,17 @@ pub async fn withdrawal_status(ctx: &Ctx, id: &str) -> GatewayResult<Transfer> {
         }
     };
     transfer(ctx, rec, id, status)
+}
+
+/// Что делает: статус записи истории вывода (Withdraw History, status: 1 APPLY … 7 SUCCESS, 8 FAILED, 9 CANCEL) в
+/// статус ядра: 1–6, 10 → Pending (ждём), 7 → Sent. Принимает: код. Возвращает: статус или код (отказ / неизвестный —
+/// разбирает вызывающий). Ошибок нет.
+pub(super) fn withdraw_state(code: i64) -> Result<TransferStatus, i64> {
+    match code {
+        1..=6 | 10 => Ok(TransferStatus::Pending),
+        7 => Ok(TransferStatus::Sent),
+        other => Err(other),
+    }
 }
 
 /// Хеш транзакции записи: txId или transHash (что непустое). Ошибок нет.
@@ -175,17 +214,33 @@ pub(super) fn transfer(
     venue_ref: &str,
     status: TransferStatus,
 ) -> GatewayResult<Transfer> {
+    transfer_of(ctx.venue(), rec, venue_ref, status)
+}
+
+/// Что делает: перевод формата ядра из записи истории (без окружения — для тестов на записях). Сеть — код netWork
+/// записи, если он есть (живая запись deposit/hisrec 29.11.2026, tests/data/mexc_2026-11-29: «netWork»:«BASE» рядом с
+/// «network»), иначе поле network (отображаемое имя; к коду — history_norm.rs). Принимает: площадку, запись, ID, статус.
+/// Возвращает: перевод. Ошибки: BadResponse — нет coin или amount.
+pub(super) fn transfer_of(
+    venue: crate::core::types::VenueId,
+    rec: &Value,
+    venue_ref: &str,
+    status: TransferStatus,
+) -> GatewayResult<Transfer> {
     let ticker = num::text(rec, "coin")?;
     let fee = num::dec_opt(rec, "transactionFee")?
         .map(|f| Cost::new(CostKind::WithdrawFee, f, ticker.clone(), false));
+    let network = num::text_opt(rec, "netWork")
+        .or_else(|| num::text_opt(rec, "network"))
+        .unwrap_or_default();
     Ok(Transfer {
-        venue: ctx.venue(),
+        venue,
         asset: Asset {
             chain: None,
             ticker,
             contract: None,
         },
-        network: num::text_opt(rec, "network").unwrap_or_default(),
+        network,
         amount: num::dec(rec, "amount")?,
         status,
         venue_ref: venue_ref.to_string(),

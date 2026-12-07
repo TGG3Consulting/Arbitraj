@@ -24,6 +24,8 @@
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core::{reserve, vol, costs, uncapped_replay}, tests/size_common. Моков нет.
 
+#[path = "size_common/settlement_replay.rs"]
+mod settlement_replay;
 mod size_common;
 
 use arb::core::Core;
@@ -169,6 +171,7 @@ fn cx(rec: &Rec, d_: Direction, sigma: Decimal, share: Option<Decimal>) -> DirCt
     let dex_a = d_.buy_on.0 == "bsc_dex";
     let dex_b = d_.sell_on.0 == "bsc_dex";
     DirCtx {
+        units_b_per_a: Default::default(),
         a: p(&d_.buy_on, dex_a),
         b: p(&d_.sell_on, dex_b),
         dir: d_,
@@ -220,7 +223,7 @@ impl<'a> PoolToBook<'a> {
                 taken_at: b.received_at,
                 book: b,
             },
-            plan: PlanCosts::new("CAKE", &[], Decimal::ZERO),
+            plan: PlanCosts::new("CAKE", &[], Decimal::ZERO, None),
         }
     }
 }
@@ -597,4 +600,34 @@ async fn pinned_at_entry() {
         Some(d("0.9"))
     );
     assert!(reserve::sigma_now(&mut vol, &s, &gd, now).is_err());
+}
+
+#[tokio::test]
+async fn background_reserve_preserves_token_units_and_zero_cost_without_fx() {
+    use arb::core::reserve_check::{self, Input};
+    let (_core, settings) = core("sigma-units-fx").await;
+    set(&settings, "profit.sigma_window_min", Scope::Global, json!(60)).await;
+    let rec = Rec::load("sigma-units-fx").await;
+    let frames = gate_bids();
+    let at = frames.last().unwrap().0;
+    let mut cx = cx(&rec, dir("bsc_dex", "gate"), Decimal::ZERO, Some(Decimal::ONE));
+    cx.sigma_check = Some(std::sync::Arc::new(Input::freeze(series(&frames), &settings,
+        &cx.dir, at, cx.sigma, Decimal::from(2), Decimal::ZERO)));
+    let mut calc = size_common::calc::calc(&rec, d("10"));
+    cx.units_b_per_a.buy_per_raw = Decimal::from(1000);
+    // A is priced per one thousandth of B. 0.001 USDT on A is 1 USDT per B.
+    calc.buy_quote.avg_price = d("0.001");
+    calc.sell_quote.avg_price = d("2");
+    let mut rates = Rates { quote:vec!["USDT".into()], coin:"CAKE".into(), coin_price:d("2"), prices:Default::default() };
+    let run = |cx: &DirCtx, rates: &Rates| reserve_check::prepare(cx, &[], d("20"), &calc.buy_quote,
+        &calc.sell_quote, d("12"), rates).unwrap().calculate();
+    let priced = run(&cx, &rates);
+    assert_eq!(priced.reserve_t_usdt, Some(d("10")));
+    assert_eq!(priced.profit_t_usd, Some(d("2")));
+    rates.quote.clear();
+    assert_eq!(run(&cx, &rates).reserve_t_usdt, None);
+    cx.closure_share = None;
+    let free = run(&cx, &rates);
+    assert_eq!(free.reserve_t_usdt, Some(Decimal::ZERO));
+    assert_eq!(free.profit_t_usd, Some(d("12")));
 }

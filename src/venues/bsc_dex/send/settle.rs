@@ -9,6 +9,8 @@
 //! guarded или отменена). Никогда не освобождаем очередь, не зная исхода; вызывающий отдаёт «исход неизвестен» с «чем
 //! найти» (exec/txs.rs, exec/bundle_send.rs), исход выясняет ядро (решения 231/233).
 //! Решение 437: «выброшена» без отмены (сеть eip1559_l1, send/track_l1.rs) — nonce свободен, очередь свободна сразу.
+//! Решение 496: остановленная очередь получает от трекера журнал отмен (After.follow) — самоснятие проверяет и их
+//! квитанции — и последнюю подписанную отмену с каналами (Follow.resend) — самоснятие продолжает её подавать; «очередь свободна» одиночной транзакции — запись журнала send.final с данными (send/sent_log.rs).
 //! Кто вызывает: exec/txs.rs (задача трекера одиночной), exec/bundle_send.rs (задача трекера бандла — settle_bundle);
 //! guarded / joined — те же два места.
 //! От чего зависит: wallet/nonce.rs (Hold), send/track_util.rs (Tracked, Quiet), send/stats.rs, send/tx.rs, node/rpc.rs,
@@ -35,6 +37,7 @@ use super::super::ctx::Ctx;
 use super::super::node::heads::Heads;
 use super::super::node::rpc;
 use super::super::wallet::nonce::Hold;
+use super::super::wallet::queue_stall::{self, End};
 use super::super::wallet::queue_store;
 use super::stats::Stats;
 use super::track_util::{Quiet, Tracked, next_head};
@@ -49,11 +52,13 @@ pub struct After<'a> {
     pub from: Address,
     pub nonce: u64,
     pub hash: B256,
+    /// Решение 496: данные трекера одиночной транзакции (журнал отмен, блок отправки). None — бандл.
+    pub follow: Option<&'a super::track_util::Follow>,
 }
 
 /// Транзакция ушла: очередь ждёт её итога (SQLite, событие ядру). Ошибок нет.
 pub async fn busy(a: &After<'_>, hold: &Hold) {
-    emit(a, hold.busy(a.nonce, a.hash)).await;
+    emit(a, hold, hold.busy(a.nonce, a.hash), None).await;
 }
 
 /// Итог есть: очередь свободна (nonce перечитан) или остановлена до ручной проверки. Ошибок нет.
@@ -70,7 +75,8 @@ pub async fn settle(a: &After<'_>, hold: &Hold, t: &Tracked) {
     // занят, как у истёкшего бандла: очередь свободна сразу, рост nonce не ждём (он не вырастет). У BSC «не попала»
     // всегда с отменой, занявшей nonce (send/track_util.rs landed), — сюда не попадает.
     if t.outcome == TxOutcome::NotIncluded && t.cancel.is_none() {
-        emit(a, hold.free()).await;
+        emit(a, hold, hold.free(), None).await;
+        super::sent_log::done(a.ctx, a.hash, a.nonce, t, a.follow).await;
         return;
     }
     let started = Instant::now();
@@ -80,7 +86,8 @@ pub async fn settle(a: &After<'_>, hold: &Hold, t: &Tracked) {
         match rpc::call::<U64>(a.ctx, "eth_getTransactionCount", json!([a.from, "latest"])).await {
             Ok(n) if n.to::<u64>() > a.nonce => {
                 hold.consumed(n.to());
-                emit(a, hold.free()).await;
+                emit(a, hold, hold.free(), Some(landed_end(t))).await;
+                super::sent_log::done(a.ctx, a.hash, a.nonce, t, a.follow).await;
                 return;
             }
             Ok(_) => {
@@ -118,7 +125,7 @@ pub async fn settle(a: &After<'_>, hold: &Hold, t: &Tracked) {
 pub async fn settle_bundle(a: &After<'_>, hold: &Hold, t: &Tracked) {
     if t.unresolved.is_none() && t.outcome == TxOutcome::NotIncluded {
         // nonce не заняты — ничего не «consumed», очередь просто свободна.
-        emit(a, hold.free()).await;
+        emit(a, hold, hold.free(), None).await;
         return;
     }
     settle(a, hold, t).await;
@@ -197,7 +204,7 @@ async fn halt(a: &After<'_>, hold: &Hold, why: String) {
             None,
         )
         .await;
-    emit(a, hold.halt(why, a.nonce, a.hash)).await;
+    emit(a, hold, hold.halt(why, a.nonce, a.hash), None).await;
     // Решение 408 (ответ Тиграна 9б): пока очередь стоит — на каждом блоке проверка «nonce занят и квитанция наша»,
     // да — снять самой (wallet/auto_release.rs).
     super::super::wallet::auto_release::spawn(super::super::wallet::auto_release::Watch {
@@ -208,17 +215,51 @@ async fn halt(a: &After<'_>, hold: &Hold, why: String) {
         from: Some(a.from),
         nonce: a.nonce,
         hash: a.hash,
+        cancels: a.follow.map(|f| f.cancels.clone()),
+        // Решение 496: последняя подписанная отмена и каналы от трекера — остановленная очередь подаёт её дальше.
+        resend: a
+            .follow
+            .and_then(|f| f.resend.lock().unwrap_or_else(|p| p.into_inner()).take()),
     });
 }
 
-/// Сохраняет состояние в SQLite (переживает перезапуск) и шлёт событие WalletQueue ядру. Ошибок нет.
-async fn emit(a: &After<'_>, state: WalletQueueState) {
+/// Решение 497 (E1): чем занят nonce по итогу трекера — вошедшая исходная (или замещение, вариант) либо отмена, и её
+/// блок. Ошибок нет: квитанции нет или в ней нет хеша — «неизвестно».
+fn landed_end(t: &Tracked) -> End {
+    let r = t.cancel.as_ref().map(|(h, r)| (Some(*h), r)).or(t.receipt.as_ref().map(|r| (r.transaction_hash, r)));
+    match r {
+        Some((Some(h), r)) => End::Landed(h, r.block_number.to()),
+        Some((None, r)) => End::Unknown(Some(r.block_number.to())),
+        None => End::Unknown(None),
+    }
+}
+
+/// Сохраняет состояние в SQLite (переживает перезапуск) и шлёт событие WalletQueue ядру; состояние запоминается как
+/// объявленное ядру (решение 496: wallet/queue_watch.rs не объявит его второй раз). Решение 497 (E1): остановка несёт
+/// открытое застревание (stall), свобода закрывает его (resolved — по end; без end память просто очищается). Ошибок нет.
+async fn emit(a: &After<'_>, hold: &Hold, state: WalletQueueState, end: Option<End>) {
     queue_store::save(a.ctx, &state).await;
+    hold.announce(&state);
+    let slot = hold.queue_ref();
+    let (stall, resolved) = match &state {
+        WalletQueueState::Halted { .. } => (queue_stall::current(slot.stall()).map(Box::new), None),
+        WalletQueueState::Free => match end {
+            Some(e) => (None, queue_stall::resolve(slot.stall(), e).map(Box::new)),
+            None => {
+                queue_stall::clear(slot.stall());
+                (None, None)
+            }
+        },
+        _ => (None, None),
+    };
     a.stats.emit(MarketEvent::WalletQueue(WalletQueue {
         venue: a.ctx.venue(),
         account: a.ctx.account.clone().map(crate::core::types::DexAccountId),
         state,
         nonce_taken: None,
         note: None,
+        overdue: false,
+        stall,
+        resolved,
     }));
 }

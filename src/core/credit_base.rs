@@ -50,7 +50,7 @@ enum Slot {
 static READS: LazyLock<Mutex<HashMap<u64, Slot>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Хеш вывода → (посторонние, момент снимка).
-type Bound = HashMap<String, (Decimal, DateTime<Utc>)>;
+type Bound = HashMap<(String, VenueId, String), (Decimal, DateTime<Utc>)>;
 
 /// Снимки, привязанные к хешу вывода (нижний регистр, без 0x) — до записи зачисления в сделку.
 static BOUND: LazyLock<Mutex<Bound>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -91,10 +91,11 @@ pub fn start(core: &Core, deal: &str, to: &VenueId, a: &Asset) -> Option<Snap> {
         .unwrap_or_else(|p| p.into_inner())
         .insert(key, Slot::Reading);
     let (c, id, to, a) = (core.clone(), deal.to_string(), to.clone(), a.clone());
-    tokio::spawn(async move {
+    // Решение 502: класс срочности родителя (Trade на пути сделки) — в задачу (task_local не наследуется).
+    tokio::spawn(crate::gateway::urgency::inherit(async move {
         let v = Box::pin(read(&c, &id, &to, &a))
             .await
-            .map(|x| (x, Utc::now()));
+            .map(|(outsiders, _)| (outsiders, Utc::now()));
         let mut m = READS.lock().unwrap_or_else(|p| p.into_inner());
         // Хеш уже вернулся (Late) или перевод сорван (ячейки нет) — ответ не нужен.
         if let Some(slot) = m.get_mut(&key)
@@ -102,7 +103,7 @@ pub fn start(core: &Core, deal: &str, to: &VenueId, a: &Asset) -> Option<Snap> {
         {
             *slot = Slot::Done(v);
         }
-    });
+    }));
     Some(Snap { key })
 }
 
@@ -121,7 +122,7 @@ pub fn seal(snap: Option<&Snap>) {
 
 /// Что делает: зачисление получено — снимок, готовый до хеша (seal), привязывается к хешу вывода; иначе ничего
 /// (правило Б3). Принимает: снимок перевода, хеш вывода. Ошибок нет.
-pub fn bind(snap: Option<Snap>, tx: Option<&str>) {
+pub fn bind(snap: Option<Snap>, deal: &str, to: &VenueId, tx: Option<&str>) {
     let (Some(s), Some(tx)) = (snap, tx) else {
         return;
     };
@@ -134,19 +135,19 @@ pub fn bind(snap: Option<Snap>, tx: Option<&str>) {
         BOUND
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .insert(norm(tx), v);
+            .insert((deal.to_owned(), to.clone(), norm(tx)), v);
     }
 }
 
 /// Что делает: забирает снимок по хешу вывода (credit_fact::on_credit — сразу после зачисления в той же задаче
 /// перевода: bind и take идут подряд, запись без take не остаётся). Принимает: хеш вывода (None — снимка нет).
 /// Возвращает: (посторонние, момент снимка) или None — снимка нет. Ошибок нет.
-pub fn take(tx: Option<&str>) -> Option<(Decimal, DateTime<Utc>)> {
+pub fn take(deal: &str, to: &VenueId, tx: Option<&str>) -> Option<(Decimal, DateTime<Utc>)> {
     let tx = tx?;
     BOUND
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .remove(&norm(tx))
+        .remove(&(deal.to_owned(), to.clone(), norm(tx)))
 }
 
 /// Что делает: посторонние по учёту других (чистая функция): сделка в пути через счёт — None (ревью Б1); иначе
@@ -167,7 +168,7 @@ pub fn outsider_of(
 
 /// Что делает: чтение снимка: учёт других до и после чтения баланса одинаков — outsider_of, иначе None.
 /// Принимает: ядро, ID сделки, получателя, монету. Возвращает: посторонние или None. Ошибок нет.
-async fn read(core: &Core, deal: &str, to: &VenueId, a: &Asset) -> Option<Decimal> {
+async fn read(core: &Core, deal: &str, to: &VenueId, a: &Asset) -> Option<(Decimal, Decimal)> {
     let own = lk(&core.inner.deals).get(deal).cloned()?;
     // Третье ревью (С-Ж): замок не ждём — занято продажей, снимка нет (баланс не читаем).
     let _g = super::credit_lock::fact_try(to, a)?;
@@ -176,13 +177,25 @@ async fn read(core: &Core, deal: &str, to: &VenueId, a: &Asset) -> Option<Decima
         return None;
     }
     let before = super::remain_others::on_account(core, &own, to);
-    let fact = Box::pin(super::remain_read::fact_at(core, &own, to))
+    let (free, locked) = Box::pin(super::remain_read::fact_parts(core, &own, to))
         .await
         .ok()?;
     let after = super::remain_others::on_account(core, &own, to);
-    if before.qty != after.qty || before.pending != after.pending || before.unclear != after.unclear
+    if before.qty != after.qty
+        || before.pending != after.pending
+        || before.unclear != after.unclear
+        || before.leaving != after.leaving
     {
         return None;
     }
-    outsider_of(fact, &after, super::deposit_hold::expected_pct(core, to, a))
+    let outsiders = outsider_of(
+        free + locked,
+        &after,
+        super::deposit_hold::expected_pct(core, to, a),
+    )?;
+    Some((outsiders, locked))
 }
+
+#[path = "credit_return_base.rs"]
+mod return_base;
+pub(super) use return_base::{before_return, returning};

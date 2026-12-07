@@ -101,6 +101,9 @@ pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip
             r.loss_seen.clear();
         }
         r.day.date = date;
+        r.day
+            .channel_cost_entries
+            .clone_from(&book.channel_cost_entries);
         r.day.final_usd = book.final_usd;
         r.day.provisional_usd = prov;
         r.day.result_usd = book.final_usd + prov;
@@ -130,16 +133,25 @@ pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip
         book.draw_seen = r.draw_seen.clone();
         book.draw_seen_limit = r.draw_seen_limit.clone();
     }
+    let outbox = book.channel_outbox.take();
+    let persisted_receipts = !book.channel_cost_entries.is_empty();
     let body = serde_json::to_string(&book).unwrap_or_default();
     let day = date.to_string();
     // Будущее записи — в куче (Box::pin): будущее закрытия сделки не растёт на его размер.
     let res = Box::pin(core.inner.deps.db.ledger().write(move |c| {
-            c.execute(
+            let tx=c.transaction()?;
+            tx.execute(
                 "INSERT INTO daily_result (day, body, updated_at) VALUES (?1, ?2, ?3)
                  ON CONFLICT(day) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at",
                 params![day, body, Utc::now().to_rfc3339()],
-            )
-            .map(|_| ())
+            )?;
+            if let Some(id)=outbox {tx.execute("DELETE FROM core_state WHERE kind='channel_cost_day_pending' AND id=?1",[id])?;}
+            else if persisted_receipts {
+                // A prior disk failure can leave its receipt applied in memory. This snapshot
+                // persists that same daily amount, so acknowledge its exact receipt atomically.
+                tx.execute("DELETE FROM core_state WHERE kind='channel_cost_day_pending' AND id IN (SELECT key FROM json_each(?1,'$.channel_cost_entries'))",[&body])?;
+            }
+            tx.commit()
         }))
         .await;
     let deps = &core.inner.deps;

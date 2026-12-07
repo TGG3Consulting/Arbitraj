@@ -134,6 +134,10 @@ pub fn legs_for_cycle(
 /// монеты, tax_keep = 1 (через налоговые токены цикл не строим — quote/cycle_scan.rs). Возвращает путь: hops в порядке
 /// исполнения, coins = вход базовой, usdt = выход базовой. Ошибки: NoRoute (пусто, шаг не исполним целиком), BadResponse.
 pub fn eval(ctx: &Ctx, legs: &[Leg], input: Decimal) -> GatewayResult<Path> {
+    if super::cycle_reuse::repeated(legs){
+        let updated=super::cycle_reuse::after(ctx,legs,input)?;
+        return route_calc::eval(ctx,&updated,Side::Sell,input,Decimal::ONE);
+    }
     route_calc::eval(ctx, legs, Side::Sell, input, Decimal::ONE)
 }
 
@@ -166,6 +170,32 @@ pub fn build_signal(
     tip_bnb: Decimal,
     bnb_in_base: Option<Decimal>,
 ) -> GatewayResult<CycleSignal> {
+    build_signal_with_fees(
+        ctx,
+        base,
+        base_ticker,
+        path,
+        legs,
+        gas_wei,
+        U256::ZERO,
+        tip_bnb,
+        bnb_in_base,
+    )
+}
+
+/// Сигнал с комиссией OP Stack в wei за одну транзакцию исполнения цикла.
+#[allow(clippy::too_many_arguments)]
+pub fn build_signal_with_fees(
+    ctx: &Ctx,
+    base: Address,
+    base_ticker: &str,
+    path: &Path,
+    legs: &[Leg],
+    gas_wei: U256,
+    extra: U256,
+    tip_bnb: Decimal,
+    bnb_in_base: Option<Decimal>,
+) -> GatewayResult<CycleSignal> {
     let mut hops = Vec::with_capacity(path.hops.len());
     let mut block = u64::MAX;
     let mut gas_units = 0u64;
@@ -179,13 +209,15 @@ pub fn build_signal(
             pool: h.entry.pool.reference.clone(),
             token_in: h.token_in,
             token_out: h.token_out,
-            fee_pct: steps::fee_pct(ctx, &h.entry, h.token_in)?,
+            fee_pct: steps::fee_for_input(ctx, &h.entry, h.token_in, h.swapped.amount_in)?,
             hook_pct: h.usable.hook_pct,
             gas_units: h.usable.gas,
         });
     }
     let gas_bnb = num::to_decimal(
-        gas_wei.saturating_mul(U256::from(gas_units)),
+        gas_wei
+            .saturating_mul(U256::from(gas_units))
+            .saturating_add(extra),
         num::BNB_DECIMALS,
     )
     .ok_or_else(|| {

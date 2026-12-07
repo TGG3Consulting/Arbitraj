@@ -20,12 +20,12 @@ use serde_json::Value;
 use serde_json::value::RawValue;
 
 use crate::gateway::errors::GatewayResult;
-use crate::gateway::http::{self, Fail, Limits};
+use crate::gateway::http::{Fail, Limits};
 
 use super::super::ctx::Ctx;
 use super::super::errors::{self, Op};
 use super::failover::{self, Link, Node};
-use super::rpc::{SOURCE, status_ok};
+use super::rpc::SOURCE;
 use super::{jsonrpc, pace};
 
 /// Итог запроса с пределом: ответ или превышение предела (TooBig / Total — сколько получено).
@@ -46,8 +46,11 @@ pub async fn call<T: DeserializeOwned>(
     match pace::run(ctx, 1, || to_node(ctx, &body, lim)).await? {
         Capped::Over(f) => Ok(Capped::Over(f)),
         Capped::Got(text) => {
-            let raw = jsonrpc::parse_text(&text, SOURCE, Op::Read)?;
-            Ok(Capped::Got(jsonrpc::decode(&raw, SOURCE)?))
+            // Аудит settle-node п. 6: ошибка — с площадкой окружения.
+            let raw = jsonrpc::parse_text(&text, SOURCE, Op::Read).map_err(|e| ctx.tag(e))?;
+            Ok(Capped::Got(
+                jsonrpc::decode(&raw, SOURCE).map_err(|e| ctx.tag(e))?,
+            ))
         }
     }
 }
@@ -69,7 +72,14 @@ pub async fn batch(
     );
     match pace::run(ctx, calls.len(), || to_node(ctx, &body, lim)).await? {
         Capped::Over(f) => Ok(Capped::Over(f)),
-        Capped::Got(text) => Ok(Capped::Got(split(&text, calls.len())?)),
+        // Аудит settle-node п. 6: ошибки пачки и её частей — с площадкой окружения.
+        Capped::Got(text) => Ok(Capped::Got(
+            split(&text, calls.len())
+                .map_err(|e| ctx.tag(e))?
+                .into_iter()
+                .map(|r| r.map_err(|e| ctx.tag(e)))
+                .collect(),
+        )),
     }
 }
 
@@ -115,19 +125,7 @@ async fn to_node(ctx: &Ctx, body: &Value, lim: Limits) -> GatewayResult<Capped<S
     let n = urls.len();
     let mut last = None;
     for (i, (node, url)) in urls.into_iter().enumerate() {
-        let res = match http::exchange(
-            ctx.http
-                .post(url.as_str())
-                .header(reqwest::header::ACCEPT_ENCODING, "identity")
-                .json(body),
-            lim,
-        )
-        .await
-        {
-            Ok((status, text)) => status_ok(status, text, SOURCE).map(Capped::Got),
-            Err(f @ (Fail::TooBig { .. } | Fail::Total { .. })) => return Ok(Capped::Over(f)),
-            Err(f) => Err(errors::from_fail(&f, &lim, SOURCE)),
-        };
+        let res = super::rpc_race::exchange(ctx, &url, body, lim, SOURCE).await;
         match res {
             Ok(t) => {
                 if node == Node::Main {

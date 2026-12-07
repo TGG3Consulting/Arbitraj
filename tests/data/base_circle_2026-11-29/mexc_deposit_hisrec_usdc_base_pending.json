@@ -1,0 +1,44 @@
+[
+ {
+  "c": "rest /api/v3/capital/deposit/hisrec",
+  "t": 1795976265239,
+  "m": [
+   {
+    "amount": "107.373892",
+    "coin": "USDC-BASE",
+    "network": "BASE",
+    "status": 4,
+    "address": "0x9929682cb3ef4fd7e2705ed5ce53133ea51c8860",
+    "txId": "0x2f679edfc4cb41263707700e337867b55bcc8acbefae84227cad9db131551161:96",
+    "insertTime": 1795976264000,
+    "unlockConfirm": "1000",
+    "confirmTimes": "1",
+    "memo": null,
+    "transHash": "0x2f679edfc4cb41263707700e337867b55bcc8acbefae84227cad9db131551161",
+    "updateTime": 1795976265000,
+    "netWork": "BASE"
+   }
+  ]
+ },
+ {
+  "c": "rest /api/v3/capital/deposit/hisrec",
+  "t": 1795976288216,
+  "m": [
+   {
+    "amount": "107.373892",
+    "coin": "USDC-BASE",
+    "network": "BASE",
+    "status": 9,
+    "address": "0x9929682cb3ef4fd7e2705ed5ce53133ea51c8860",
+    "txId": "0x2f679edfc4cb41263707700e337867b55bcc8acbefae84227cad9db131551161:96",
+    "insertTime": 1795976264000,
+    "unlockConfirm": "1000",
+    "confirmTimes": "104",
+    "memo": null,
+    "transHash": "0x2f679edfc4cb41263707700e337867b55bcc8acbefae84227cad9db131551161",
+    "updateTime": 1795976282000,
+    "netWork": "BASE"
+   }
+  ]
+ }
+]

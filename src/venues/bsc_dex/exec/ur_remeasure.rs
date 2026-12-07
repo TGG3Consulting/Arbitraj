@@ -36,7 +36,7 @@ use super::super::check::sim_base::Base;
 use super::super::num;
 use super::super::pools::registry::Entry;
 use super::chain::Step;
-use super::executor::remeasure::{bound_text, min_out_of};
+use super::executor::remeasure::{bound_text_in, min_out_of};
 use super::plan::Plan;
 use super::txs::Env;
 use super::{exit_gap, precheck_sim, ur_short};
@@ -114,7 +114,7 @@ pub async fn measure(
     exp: &[(Decimal, Decimal)],
     (old, usdt_dec): (U256, u8),
     orig: GatewayError,
-) -> GatewayResult<(Plan, String)> {
+) -> GatewayResult<(Plan, String, Decimal)> {
     let ctx = &env.ctx;
     let bal = pc::balance(probe.wallet, probe.token_out, probe.wallet);
     let res = match precheck_sim::run(ctx, &probe, at, Some(bal)).await {
@@ -154,7 +154,8 @@ pub async fn measure(
         return Err(add(orig, "пере-замер: выход не число"));
     };
     let seen = req.remeasure.as_ref().and_then(|r| r.tax_seen_pct);
-    let (bound, head) = bound_text(exp, real, seen);
+    let unit = super::super::place_label::quote(ctx);
+    let (bound, head) = bound_text_in(exp, real, seen, &unit);
     // Решение 248, п. 2: граница по замеру — ядру (закрыть монету для входа, если ниже модели больше допуска).
     exit_gap::report(ctx, &env.stats, req, exp, bound);
     let Some(rm) = req.remeasure.as_ref() else {
@@ -165,7 +166,7 @@ pub async fn measure(
     };
     if bound < rm.floor {
         let why = format!(
-            "{head} — граница ниже {} USDT (порог убытка, по которому решено продать), повтор не сделан",
+            "{head} — граница ниже {} {unit} (порог убытка, по которому решено продать), повтор не сделан",
             rm.floor.round_dp(6).normalize()
         );
         return Err(add(orig, &why));
@@ -180,7 +181,7 @@ pub async fn measure(
     let plan = probe.with_min_total(ctx, m)?;
     let d = |u: U256| num::to_decimal(u, usdt_dec).unwrap_or_default().normalize();
     let line = format!(
-        "{head}, новый минимум выхода {} USDT (проверка баланса Universal Router; был {}; минимумы шагов 1 ед.; допуск {slip}%)",
+        "{head}, новый минимум выхода {} {unit} (проверка баланса Universal Router; был {}; минимумы шагов 1 ед.; допуск {slip}%)",
         d(m),
         d(old)
     );
@@ -189,7 +190,7 @@ pub async fn measure(
         req.deal_id, req.qty, req.asset.ticker
     );
     ctx.log(Level::Warn, "dex.remeasure", msg, None).await;
-    Ok((plan, line))
+    Ok((plan, line, bound))
 }
 
 /// Дописывает к ошибке строку пере-замера. Ошибок нет.

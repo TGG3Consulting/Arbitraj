@@ -78,7 +78,14 @@ pub async fn trade(
     e: &GatewayError,
 ) -> Option<GatewayResult<TradeResult>> {
     let p = e.pending.as_deref()?.clone();
-    let found = poll(core, op, deal, v, e, || x.resolve_trade(req.clone(), &p)).await?;
+    let found = poll(core, op, deal, v, e, || async {
+        if let Some(action) = p.cash_action.as_deref() {
+            super::cash_order::resolve(core, x.as_ref(), req, &p, action).await
+        } else {
+            x.resolve_trade(req.clone(), &p).await
+        }
+    })
+    .await?;
     let line = match &found {
         Ok(r) => format!(
             "{:?}: исполнено {} по {}, ID {}",
@@ -150,7 +157,7 @@ where
     Fut: Future<Output = GatewayResult<Option<T>>>,
 {
     let key = key_of(e)?;
-    if !open::resolving(&lk(&core.inner.risk), v, &key) {
+    if !resolving(core, v, &key) {
         return None;
     }
     let deps = &core.inner.deps;
@@ -169,7 +176,7 @@ where
         }
         tokio::time::sleep(c.every.min(c.max.saturating_sub(started.elapsed()))).await;
         // Человек снял паузу сам (учёт снят) — бот больше не выясняет.
-        if !open::resolving(&lk(&core.inner.risk), v, &key) {
+        if !resolving(core, v, &key) {
             return None;
         }
         match ask().await {
@@ -195,7 +202,25 @@ where
             Err(_) => {}
         }
     };
-    open::unresolved(&mut lk(&core.inner.risk), v, &key);
+    // Решение 496: операция кошелька DEX — на учёте кошельков; иначе — учёт по площадке, как раньше.
+    let wallet = {
+        let mut r = lk(&core.inner.risk);
+        let w = super::wallet_outcome::unresolved(&mut r, &key);
+        if w.is_none() {
+            open::unresolved(&mut r, v, &key);
+        }
+        w
+    };
+    let (whose, act) = match &wallet {
+        Some((k, p)) => (
+            format!("кошелька «{}»", p.name),
+            crate::notify::acts::resume_wallet(k, &p.name),
+        ),
+        None => (
+            "площадки".to_string(),
+            crate::notify::acts::resume_venue(&v.0),
+        ),
+    };
     let text = format!(
         "{op} {key} на {}: исход не выяснен ботом — {why}; нужна ручная проверка",
         v.0
@@ -212,20 +237,22 @@ where
         .line(format!("{op} на {}", h::venue(&v.0)))
         .reason(&why)
         .todo(format!(
-            "проверить на {}, прошла ли операция, затем «Снять паузу» площадки",
+            "проверить на {}, прошла ли операция, затем «Снять паузу» {whose}",
             h::venue(&v.0)
         ))
         .id(deal)
         .render();
-    // Решение 408: «Снять паузу» площадки на тревоге.
-    deps.notify_acts(
-        "outcome.unresolved",
-        Some(&v.0),
-        &tg,
-        vec![crate::notify::acts::resume_venue(&v.0)],
-    )
-    .await;
+    // Решение 408: «Снять паузу» на тревоге (решение 496: кошелька — если на паузе кошелёк).
+    deps.notify_acts("outcome.unresolved", Some(&v.0), &tg, vec![act])
+        .await;
     None
+}
+
+/// Решение 496: выясняет ли бот исход операции — по учёту кошельков DEX (wallet_outcome.rs) или по учёту площадки
+/// (outcome_open.rs). Принимает: ядро, площадку, ключ операции. Ошибок нет.
+fn resolving(core: &Core, v: &VenueId, key: &str) -> bool {
+    let r = lk(&core.inner.risk);
+    super::wallet_outcome::resolving(&r, key) || open::resolving(&r, v, key)
 }
 
 /// Исход найден: операция снята с учёта, пауза снята, если открытых больше нет; журнал и уведомление. Принимает: ядро,
@@ -239,19 +266,26 @@ pub(super) async fn done(
     line: &str,
 ) {
     let key = key_of(e).unwrap_or_default();
-    let lift = open::resolved(&mut lk(&core.inner.risk), v, &key);
+    // Решение 496: операция кошелька DEX — на учёте кошельков; иначе — учёт по площадке, как раньше.
+    let (lift, whose) = {
+        let mut r = lk(&core.inner.risk);
+        match super::wallet_outcome::resolved(&mut r, &key) {
+            Some((_, p, lift)) => (lift, format!("кошелька «{}»", p.name)),
+            None => (open::resolved(&mut r, v, &key), "площадки".to_string()),
+        }
+    };
     super::risk::publish(core);
     let pause = match &lift {
-        Lift::Lifted => "пауза площадки «исход неизвестен» снята".to_string(),
+        Lift::Lifted => format!("пауза {whose} «исход неизвестен» снята"),
         Lift::Kept { left, manual } => format!(
-            "пауза площадки остаётся: ещё выясняется {left}{}",
+            "пауза {whose} остаётся: ещё выясняется {left}{}",
             if *manual {
                 ", есть операция для ручной проверки"
             } else {
                 ""
             }
         ),
-        Lift::Gone => "паузу площадки уже снял человек".to_string(),
+        Lift::Gone => format!("паузу {whose} уже снял человек"),
     };
     let deps = &core.inner.deps;
     let text = format!(
@@ -271,7 +305,7 @@ pub(super) async fn done(
             Level::Info,
             "core.control",
             Some(&v.0),
-            format!("Пауза {} снята: {text}", v.0),
+            format!("Пауза {whose} {} снята: {text}", v.0),
             None,
         )
         .await;

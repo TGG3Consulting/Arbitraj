@@ -46,6 +46,14 @@ pub fn chain_at(s: &Store, v: &VenueId) -> Result<ChainId, String> {
 /// Ошибки: текст — площадок DEX нет; dex.chain не задана; площадки в разных сетях, а dex.default_chain не задана или
 /// не сеть ни одной площадки DEX.
 pub fn dex_chain(s: &Store, dex: &[VenueId]) -> Result<ChainId, String> {
+    // Явно заданная домашняя сеть подтверждается собственной площадкой. Неподготовленная
+    // соседняя площадка не меняет сеть старых записей и не останавливает профили с известной сетью.
+    if dex.len() > 1
+        && let Ok(d) = s.text(DEFAULT, At::default())
+        && dex.iter().any(|v| chain_at(s, v).is_ok_and(|c| c.0 == d))
+    {
+        return Ok(ChainId(d));
+    }
     let mut found: Vec<(VenueId, ChainId)> = vec![];
     for v in dex {
         found.push((v.clone(), chain_at(s, v)?));
@@ -159,6 +167,15 @@ pub fn tag_of_dex(core: &Core, v: &VenueId) -> Result<Option<ChainId>, String> {
 /// Что делает: сеть направления (решение 430) — сеть его монеты: биржа ↔ DEX — сеть DEX, биржа ↔ биржа — сеть перевода.
 /// Принимает: ядро, направление. Возвращает: id сети. Ошибки: как у dex_chain.
 pub fn of_dir(core: &Core, d: &Direction) -> Result<ChainId, String> {
+    // До раздельных задач циклы сохраняли None даже у другой сети.
+    if d.buy_on == d.sell_on && d.asset.chain.is_none() {
+        if let Some(p) = crate::settings::evm_profiles::profile(&d.buy_on.0) {
+            return Ok(ChainId(p.chain.to_owned()));
+        }
+        if dexes(core).contains(&d.buy_on) {
+            return chain_at(&core.inner.deps.settings, &d.buy_on);
+        }
+    }
     of_core(core, &d.asset)
 }
 

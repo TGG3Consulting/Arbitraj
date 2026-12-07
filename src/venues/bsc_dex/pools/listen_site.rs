@@ -159,9 +159,11 @@ pub async fn on_log(p: &Pools, g: &mut Group, m: &mut Members, log: &Log) -> Res
     // Решение 339: при dex.pool_fail_pause_ms — нет: каждая упавшая пара отдельно (ниже), сессия идёт дальше.
     let isolate = pool_fail::base(&p.ctx).is_some();
     if !isolate
-        && let Some(e) = res
-            .iter()
-            .find_map(|r| r.as_ref().err().filter(|e| !stale_read::is_stale(e)))
+        && let Some(e) = res.iter().find_map(|r| {
+            r.as_ref()
+                .err()
+                .filter(|e| !stale_read::is_stale(e) && !stale_read::is_setting(e))
+        })
     {
         for (f, t) in &items {
             p.reg.update(&f.reference, |x| x.valid = false);
@@ -177,7 +179,9 @@ pub async fn on_log(p: &Pools, g: &mut Group, m: &mut Members, log: &Log) -> Res
         p.reg.update(&f.reference, |x| x.valid = false);
         super::invalidated::send(p, f.coin, t.to_string());
         if !stale_read::is_stale(&e) {
-            pool_fail::note(p, &f.reference, f.family.title, t, &e).await;
+            if !pool_fail::note(p, &f.reference, f.family.title, t, &e).await {
+                stale_read::note_setting(p, f.family.title, t, &e).await;
+            }
         } else if let Some(entry) = p.reg.get(&f.reference) {
             stale_read::note(p, &entry, at, &e).await;
         }

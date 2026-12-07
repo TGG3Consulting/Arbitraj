@@ -20,6 +20,7 @@ use super::engine::Core;
 /// «Вернуть боту»: доля оценки переходит к новой сделке (по доле вернувшихся монет), остаток остаётся у старой
 /// (монеты, которых нет на балансе, — потеряны). День учёта и пометка «цены нет» сохраняются. Ошибок нет.
 pub async fn transfer(core: &Core, from: &mut Deal, to: &mut Deal, share: Decimal) {
+    let _receipt_lock = core.inner.channel_day.read().await;
     let (today, mut book) = today_book(core);
     let Some((amount, day)) = book.provisional.remove(&from.id) else {
         return;
@@ -57,6 +58,7 @@ pub async fn transfer(core: &Core, from: &mut Deal, to: &mut Deal, share: Decima
     from.provisional_usd = Some(amount - moved);
     to.provisional_usd = Some(moved);
     let trip = commit(core, today, book).await;
+    drop(_receipt_lock);
     super::daily_commit::announce(core, &trip).await;
 }
 

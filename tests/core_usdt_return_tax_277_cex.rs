@@ -15,6 +15,7 @@ use rust_decimal::Decimal;
 use serde_json::json;
 
 use arb::core::Core;
+use arb::core::transfer_tax::Carry;
 use arb::core::{credit_expect, transfer_tax};
 use usdt277_common::*;
 
@@ -23,9 +24,18 @@ use usdt277_common::*;
 async fn both(core: &Core, to: &str) -> (Result<Decimal, String>, bool) {
     let (_, net) = bingx_usdt();
     let qty = Decimal::new(100, 0);
-    let pct = transfer_tax::pct(core, &v(to), &usdt());
-    let t =
-        credit_expect::ticket(core, "d1", &v("bingx"), &v(to), &usdt(), &net.network, qty).await;
+    let pct = transfer_tax::pct(core, &v(to), &usdt(), Carry::Cash);
+    let t = credit_expect::ticket(
+        core,
+        "d1",
+        &v("bingx"),
+        &v(to),
+        &usdt(),
+        &net.network,
+        qty,
+        Carry::Cash,
+    )
+    .await;
     (pct, t.is_some())
 }
 
@@ -44,7 +54,7 @@ async fn cex_receiver_unchanged_without_untaxed_ok() {
     assert!(!after.1, "только опрос, как до решения 277");
     // Получателю-DEX тот же замер виден.
     assert_eq!(
-        transfer_tax::pct(&core, &v("bsc_dex"), &usdt()),
+        transfer_tax::pct(&core, &v("bsc_dex"), &usdt(), Carry::Cash),
         Ok(Decimal::new(5, 1))
     );
 }

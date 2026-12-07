@@ -12,12 +12,14 @@
 //!     журнал core.control и risk.reconcile_resumed с именем кошелька (как 221б у площадки);
 //! (3) «Снять паузу» человеком — Core::resume_wallet (wallet_pause.rs): пауза снята, счёт кругов забывается.
 //! Здесь же — текст короткого сообщения о паузе (paused_text), его берёт и пауза площадки (reconcile_pause.rs).
+//! Аудит Base/Ethereum (28.11.2026): пауза, проверка и автоснятие — по паре (площадка DEX, кошелёк), ключ —
+//! wallet_pause::key; сверенные кошельки reconcile.rs группирует по той же площадке.
 //! Кто вызывает: core/reconcile.rs (run), reconcile_pause.rs (paused_text), тесты.
 //! От чего зависит: engine.rs, risk.rs, wallet_pause.rs, reconcile_pause.rs (Lift, need, MISMATCH, PAUSED),
 //! reconcile.rs (Found), settings/accounts (имя кошелька), notify/human.rs (значок PAUSE), notify/routes.rs (Tag).
 //! Настройки: ledger.reconcile_confirm_rounds (через reconcile_pause::need).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::notify::human::PAUSE;
 use crate::notify::routes::Tag;
@@ -28,27 +30,30 @@ use super::reconcile::Found;
 use super::reconcile_pause::{Lift, MISMATCH, PAUSED, need};
 use super::wallet_pause::WalletPause;
 
-/// Подтверждённые проблемы сверки по кошелькам DEX: id кошелька → (площадка DEX, тексты проблем). Принимает:
-/// подтверждённые проблемы круга. Ошибок нет.
-pub fn mismatch_by_wallet(found: &[Found]) -> BTreeMap<String, (String, Vec<String>)> {
-    let mut out: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
+/// Площадка DEX → кошельки, для которых в этом круге запрашивался баланс.
+pub type CheckedWallets = HashMap<String, HashSet<String>>;
+
+/// Подтверждённые проблемы сверки по кошелькам DEX: (площадка DEX, id кошелька) → тексты проблем. Аудит Base/Ethereum:
+/// кошелёк один на все сети (решение 432) — проблемы разных площадок не сливаются (раньше площадка перезаписывалась
+/// последней). Принимает: подтверждённые проблемы круга. Ошибок нет.
+pub fn mismatch_by_wallet(found: &[Found]) -> BTreeMap<(String, String), Vec<String>> {
+    let mut out: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
     for f in found.iter().filter(|f| f.0 == MISMATCH) {
         if let Some(w) = &f.4 {
-            let e = out.entry(w.clone()).or_default();
-            e.0 = f.1.clone().unwrap_or_default();
-            e.1.push(f.2.clone());
+            let venue = f.1.clone().unwrap_or_default();
+            out.entry((venue, w.clone())).or_default().push(f.2.clone());
         }
     }
     out
 }
 
-/// Круг кошелька чистый: кошелёк сверялся в этом круге и среди всех проблем круга нет ни одной его проблемы
-/// risk.reconcile_mismatch. Принимает: id кошелька, сверенные кошельки, все проблемы круга. Ошибок нет.
-pub fn is_clean(wallet: &str, checked: &HashSet<String>, all: &[Found]) -> bool {
-    checked.contains(wallet)
-        && !all
-            .iter()
-            .any(|f| f.0 == MISMATCH && f.4.as_deref() == Some(wallet))
+/// Круг кошелька на площадке чистый: кошелёк сверялся в этом круге и среди всех проблем круга нет ни одной его проблемы
+/// risk.reconcile_mismatch на этой площадке DEX.
+pub fn is_clean(wallet: &str, venue: &str, checked: &CheckedWallets, all: &[Found]) -> bool {
+    checked.get(venue).is_some_and(|wallets| wallets.contains(wallet))
+        && !all.iter().any(|f| {
+            f.0 == MISMATCH && f.4.as_deref() == Some(wallet) && f.1.as_deref() == Some(venue)
+        })
 }
 
 /// Короткое сообщение о паузе от сверки: «⏸ Пауза <кто>: расхождение сверки — <монета> по учёту X, на площадке Y.
@@ -71,19 +76,23 @@ pub fn paused_text(who: &str, label: &str, texts: &[&str]) -> String {
 /// сообщение risk.reconcile_paused. Принимает: ядро, подтверждённые проблемы круга. Ошибок нет.
 pub async fn pause(core: &Core, found: &[Found]) {
     let n = need(core);
-    for (id, (venue, texts)) in mismatch_by_wallet(found) {
+    for ((venue, wallet), texts) in mismatch_by_wallet(found) {
         let name = core
             .inner
             .deps
             .settings
             .accounts()
-            .wallet(&id)
-            .map_or_else(|| id.clone(), |w| w.name);
+            .wallet(&wallet)
+            .map_or_else(|| wallet.clone(), |w| w.name);
         let p = WalletPause {
             name,
             venue: venue.clone(),
             why: format!("сверка балансов: {}", texts.join("; ")),
+            wallet: wallet.clone(),
         };
+        // Аудит Base/Ethereum: ключ паузы — пара (площадка DEX, кошелёк), wallet_pause::key.
+        let id =
+            super::wallet_pause::key(core, &crate::core::types::VenueId(venue.clone()), &wallet);
         let fresh = {
             let mut r = lk(&core.inner.risk);
             // Уже на паузе — прежняя запись остаётся (причина первой постановки).
@@ -122,12 +131,18 @@ pub async fn pause(core: &Core, found: &[Found]) {
 /// Круг сверки для автоснятия пауз кошельков: чистый круг кошелька считается; набралось кругов подряд — пауза
 /// снимается, журнал core.control и risk.reconcile_resumed. Принимает: ядро, счётчик, сверенные кошельки, все проблемы
 /// круга. Ошибок нет.
-pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &HashSet<String>, all: &[Found]) {
-    let marked: HashSet<String> = lk(&core.inner.risk).wallet_paused.keys().cloned().collect();
-    lift.retain(&marked);
+pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &CheckedWallets, all: &[Found]) {
+    // Аудит Base/Ethereum: пауза — по паре (площадка DEX, кошелёк); чистый круг считается по этой паре.
+    let marked: Vec<(String, String, String)> = lk(&core.inner.risk)
+        .wallet_paused
+        .iter()
+        .map(|(k, p)| (k.clone(), p.wallet.clone(), p.venue.clone()))
+        .collect();
+    let keys: HashSet<String> = marked.iter().map(|(k, _, _)| k.clone()).collect();
+    lift.retain(&keys);
     let n = need(core);
-    for id in marked {
-        if !lift.round(&id, true, is_clean(&id, checked, all), n) {
+    for (id, wallet, venue) in marked {
+        if !lift.round(&id, true, is_clean(&wallet, &venue, checked, all), n) {
             continue;
         }
         let Some(p) = lk(&core.inner.risk).wallet_paused.remove(&id) else {

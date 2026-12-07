@@ -7,6 +7,9 @@
 
 use std::process::ExitCode;
 
+#[cfg(target_os = "linux")]
+mod decimal_panic;
+
 use tokio::sync::broadcast;
 
 use arb::api::state::AppState;
@@ -31,6 +34,8 @@ const DB_FILE: &str = "arb.sqlite";
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    decimal_panic::install();
     tracing_subscriber::fmt::init();
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
@@ -278,16 +283,13 @@ async fn run() -> Result<(), String> {
     // математики пулов. Исполнение свопа по настройке exec.via_kyber [bsc_dex] делегируется агрегатору KyberSwap
     // (внутри bsc_dex), иначе — собственный сборщик. Код исполнения kyberswap как площадка-цены не регистрируется.
     // Решение 435 (433-к): площадки DEX процесса — bsc_dex и dex.venues (например arb_dex — сеть Arbitrum тем же кодом
-    // адаптера); не задана — только bsc_dex, как раньше. Список неверен — запись в журнал, только bsc_dex.
-    let dex_extra = match arb::venues::bsc_dex::dex_venues::extra(&settings) {
-        Ok(extra) => extra,
-        Err(why) => {
-            let _ = journal
-                .write(Level::Error, "venue.dex_venues", None, why, None)
-                .await;
-            Vec::new()
-        }
-    };
+    // адаптера); не задана — только bsc_dex, как раньше. Ошибочная запись пропускается с отдельной причиной в журнале.
+    let (dex_extra, rejected) = arb::venues::bsc_dex::dex_venues::extra(&settings);
+    for why in rejected {
+        let _ = journal
+            .write(Level::Error, "venue.dex_venues", None, why, None)
+            .await;
+    }
     // Решение 435 (ревью, правки): id, уже занятый площадкой шлюза (биржи зарегистрированы выше), — не площадка DEX:
     // запись в журнал и в Place.all не входит. Иначе у bsc_dex alone() = false и каналы, виды DEX и справочник BSC
     // читали бы dex.default_chain (ctx_place.rs default_chain).
@@ -302,6 +304,11 @@ async fn run() -> Result<(), String> {
             continue;
         }
         dex_free.push(id);
+    }
+    for why in arb::venues::bsc_dex::dex_venues::unique_profiles(&settings, &mut dex_free) {
+        let _ = journal
+            .write(Level::Error, "venue.dex_venues", None, why, None)
+            .await;
     }
     let dex_ids = arb::venues::bsc_dex::dex_venues::all(dex_free);
     let dex_ctx = arb::venues::bsc_dex::ctx::Ctx {
@@ -412,6 +419,12 @@ async fn run() -> Result<(), String> {
                 .collect(),
         ),
     ));
+    tokio::spawn(arb::notify::duty::run(core.clone(), notifier.clone()));
+    tokio::spawn(arb::notify::daily::run(
+        core.clone(),
+        http.clone(),
+        vault.clone(),
+    ));
     tokio::spawn(arb::notify::updates::run(
         arb::notify::updates::Updates {
             http: http.clone(),
@@ -450,13 +463,17 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|e| format!("Не удалось занять адрес {}: {e}", args.listen))?;
 
-    let started = match &args.ui_dir {
+    let mut started = match &args.ui_dir {
         Some(_) => format!("Система запущена, интерфейс: http://{}", args.listen),
         None => format!(
             "Система запущена без раздачи интерфейса (--ui-dir не задан), API: http://{}",
             args.listen
         ),
     };
+    if let Some(commit) = option_env!("GITHUB_SHA") {
+        started.push_str(" · Git ");
+        started.push_str(commit);
+    }
     tracing::info!("{started}");
     let _ = journal
         .write(Level::Info, "system.started", None, started.clone(), None)

@@ -44,6 +44,22 @@ fn docs_demo_is_snapshot() {
 }
 
 #[test]
+fn account_transfer_with_zero_delta_still_wakes_balance_verification() {
+    let venue = VenueId("bingx".into());
+    // Use the official row layout and documented transfer reason. This is a
+    // constructed frame, not a capture of the historical CAT transfer.
+    let frame = DOCS_DEMO.replace("INIT", "ASSET_TRANSFER");
+    let Frame::Update { changes, .. } = parse(&frame, &venue) else {
+        panic!("expected an account update");
+    };
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].delta, Decimal::ZERO);
+    assert_eq!(changes[0].kind, BalanceKind::Other);
+    assert!(changes[0].tx_hash.is_none());
+    assert!(changes[0].account.is_none());
+}
+
+#[test]
 fn reasons_from_docs() {
     assert_eq!(kind("INIT"), None);
     assert_eq!(kind("DEPOSIT"), Some((BalanceKind::Deposit, false)));
@@ -75,4 +91,15 @@ fn bingx_withdraw_arrives_amount_minus_fee() {
     let expected: Decimal =
         "0.01998".parse::<Decimal>().unwrap() - "0.0005".parse::<Decimal>().unwrap();
     assert!(fits(expected, got, Decimal::ZERO), "{expected} vs {got}");
+}
+
+/// Решение 497 (spec-T В.3): записанный кадр потока BingX без причины a.m и с пустым a.B
+/// (crash1/journal.jsonl id 26362278, поле data.raw, 04.12.2026 22:12:42) — пустое обновление, а не «не разобран».
+#[test]
+fn recorded_frame_without_reason_and_empty_list_is_empty_update() {
+    let raw = r#"{"e":"ACCOUNT_UPDATE","a":{"B":[]},"E":1796422362363}"#;
+    match parse(raw, &arb::core::types::VenueId("bingx".into())) {
+        Frame::Update { changes, .. } => assert!(changes.is_empty()),
+        _ => panic!("кадр 26362278 должен разбираться как пустое обновление"),
+    }
 }

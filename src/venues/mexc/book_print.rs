@@ -19,7 +19,7 @@
 //! Уровни разбираются так же, как кадр частичного стакана (depth.rs levels): строка → Decimal, нулевое количество —
 //! уровня нет; стороны сортируются от лучшей цены (покупатели по убыванию, продавцы по возрастанию). Порядок уровней
 //! в ответе в документации не описан — сортировка его не меняет, если он уже от лучшей цены.
-//! Лимит: вес 3 из корзины IP (README.md папки: «IP 300 веса / 10 с»); темп подтверждений задаёт ядро
+//! Лимит: вес 3 из лимита эндпоинта /api/v3/depth («Each endpoint with IP limits has an independent 300 every 10 second limit.» (https://www.mexc.com/api-docs/spot-v3/general-info)); темп подтверждений задаёт ядро
 //! (venue.quiet_confirm_max_per_s, venue.quiet_confirm_min_ms; совет — docs/FIRST_RUN.md).
 
 use std::str::FromStr;

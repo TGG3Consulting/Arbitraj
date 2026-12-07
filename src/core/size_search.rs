@@ -59,6 +59,18 @@ pub const PCT: &str = "порог %";
 /// Поиск. Принимает: кривую, параметры. Возвращает: лучшую точку и сводку (why пустой — текст пишет profit.rs).
 /// Ошибки: Stop — расчёт невозможен; TooSmall / TooLarge — ни один объём в пределах бюджета не подходит.
 pub async fn search<C: Curve>(curve: &mut C, p: &Params) -> Result<Found<C::Data>, Fail> {
+    search_observed(curve, p, |_, _| ()).await
+}
+
+pub(super) async fn search_observed<C, F>(
+    curve: &mut C,
+    p: &Params,
+    observed: F,
+) -> Result<Found<C::Data>, Fail>
+where
+    C: Curve,
+    F: FnOnce(&Memo<'_, C>, &Found<C::Data>) + Send,
+{
     if p.step <= Decimal::ZERO {
         return Err(Fail::Stop(format!(
             "шаг количества {} не больше нуля",
@@ -68,7 +80,10 @@ pub async fn search<C: Curve>(curve: &mut C, p: &Params) -> Result<Found<C::Data
     let mut m = Memo::new(curve, p.step, p.budget, p.max_evals)
         .with_share(p.par_points, p.reuse)
         .with_gate(p.ext.min_usd, p.ext.min_pct);
-    search_in(&mut m, p).await
+    m.sell_grid = p.ext.sell_grid;
+    let found = search_in(&mut m, p).await?;
+    observed(&m, &found);
+    Ok(found)
 }
 
 /// Тот же поиск на готовых расчётах (решение 74: поиск без бюджета продолжает на них бисекцию, не считая точки
@@ -172,9 +187,16 @@ pub async fn search_in<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<Foun
             (best, fallback, pct_moved) = (b, fb, true);
         }
     }
+    if !early
+        && !m.capped()
+        && let Some(arrival) = p.ext.plateau
+    {
+        Box::pin(super::size_plateau::probe(m, arrival, (lo, hi), &mut best)).await;
+    }
     // Точка hi посчитана при поиске границы (в памяти) — предел расчётов её не трогает.
     let top = Box::pin(m.at(hi)).await?;
     let choice = SizeChoice {
+        settlement: None,
         qty: best.qty,
         profit: best.profit,
         // Решение 343: допустимый объём ниже границы бисекции — наименьший допустимый.

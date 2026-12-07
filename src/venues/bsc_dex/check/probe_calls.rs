@@ -3,7 +3,7 @@
 //! Кто вызывает: check/probe.rs.
 //! Там же: хвост второй симуляции пробы — продажа, затем пробный перевод (sell_tail, решение 252); итог пробной продажи — пара «квотер / пришло» или почему налог продажи не измерен (sell_result, решение 146),
 //! откат шага пробной покупки — вердикт по монете или помеха (buy_revert; срок транзакции вышел — помеха, у Universal Router и у исполнителя).
-//! От чего зависит: check/simulate.rs (Call), check/probe.rs (SellMiss), node/abi.rs, quote/probe_quote.rs (квотер, виртуальный квотер
+//! От чего зависит: check/simulate.rs (Call), check/revert_data.rs (данные отката), check/probe.rs (SellMiss), node/abi.rs, quote/probe_quote.rs (квотер, виртуальный квотер
 //! или резервы пары — решения 280, 388), quote/quoter_revert.rs.
 //! Настройки: нет.
 //!
@@ -66,12 +66,15 @@ pub fn buy_revert(ctx: &Ctx, i: usize, r: &CallResult, quoter: usize) -> Gateway
     // Срок транзакции вышел (TransactionDeadlinePassed) — не свойство монеты: не проверено, повтор (не чёрный список).
     if late(r) {
         let m = format!(
-            "{why} — TransactionDeadlinePassed: срок транзакции вышел к симулированному блоку (время головы + 1 с, check/sim_base.rs) — проверьте dex.deadline_s и свежесть узла"
+            "{why} — TransactionDeadlinePassed: срок транзакции вышел к симулированному блоку (время симуляции по сети, check/sim_base.rs) — проверьте dex.deadline_s и свежесть узла"
         );
         return Err(ctx.err(ErrorCode::NoRoute, m));
     }
-    let env =
-        i < quoter || (i == quoter && quoter_revert::classify(msg, Some(&r.return_data)).is_some());
+    // Данные отката — общая функция (error.data у Base/Ethereum, hex в тексте у BSC, иначе returnData).
+    let data = super::revert_data::of(r);
+    let env = i < quoter
+        || (i == quoter
+            && quoter_revert::classify(msg, data.as_ref().map(|d| d.as_ref())).is_some());
     if env {
         return Err(ctx.err(ErrorCode::NoRoute, why));
     }
@@ -88,9 +91,11 @@ pub fn late(r: &CallResult) -> bool {
         .as_ref()
         .map(|e| e.message.as_str())
         .unwrap_or_default();
+    // Данные отката — общая функция (error.data у Base/Ethereum, hex в тексте у BSC, иначе returnData).
+    let data = super::revert_data::of(r).unwrap_or_default();
     // Откат исполнителя — Error(string) «deadline» (Solidity require; разбор — alloy Revert): ровно эта строка.
-    let exec_late = Revert::abi_decode(&r.return_data).is_ok_and(|e| e.reason == "deadline");
-    !r.ok() && (ur::deadline_passed(&r.return_data, msg) || exec_late)
+    let exec_late = Revert::abi_decode(&data).is_ok_and(|e| e.reason == "deadline");
+    !r.ok() && (ur::deadline_passed(&data, msg) || exec_late)
 }
 
 /// uint256 из ответа balanceOf. None — не по ABI.

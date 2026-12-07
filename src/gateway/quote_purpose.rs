@@ -155,6 +155,7 @@ pub fn class_name() -> &'static str {
         Some(Urgency::Check) => "check",
         Some(Urgency::Quote) => "quote",
         Some(Urgency::Background) => "background",
+        Some(Urgency::Verify) => "verify",
         None => "-",
     }
 }

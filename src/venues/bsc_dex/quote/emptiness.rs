@@ -13,6 +13,7 @@
 //! (PCS V3 ADA/USDT fee 100/500/10000 и др.; Issue #7).
 
 use crate::core::types::PoolState;
+use alloy_primitives::U256;
 
 use super::super::pools::registry::Entry;
 
@@ -40,7 +41,37 @@ pub fn has_ticks(e: &Entry) -> bool {
 /// Пуст ли пул (см. шапку). Bin без прочитанных бинов — не пуст (не прочитан — это решает достоверность). Ошибок нет.
 pub fn empty(e: &Entry) -> bool {
     match &e.pool.state {
-        PoolState::V2 { reserve0, reserve1 } => reserve0.is_zero() || reserve1.is_zero(),
+        PoolState::Surge(s) => s.liquidity.is_zero() || s.stock.is_zero() || s.invariant.is_zero(),
+        PoolState::DefiPlaza(s) => s.reserves.iter().all(U256::is_zero) || s.balances.iter().all(U256::is_zero),
+        PoolState::Dagrow(s) => s.reserves.contains(&U256::ZERO) || s.fees.iter().all(Option::is_none),
+        PoolState::UmbraeDamm(s) => s.reserves.contains(&U256::ZERO),
+        PoolState::Bundles(s) => s.market.supply<=U256::from(1000) || s.market.reserves.contains(&U256::ZERO),
+        PoolState::Antfarm(s) => s.market.lp_supply<=U256::from(1000) || s.market.reserves.contains(&U256::ZERO),
+        PoolState::Ammalgam(s) => s.reserves.contains(&U256::ZERO) || s.reference.contains(&U256::ZERO) || s.cash == [U256::ZERO;2],
+        PoolState::Motoswap(s)=>s.reserves.contains(&U256::ZERO),
+        PoolState::Mooniswap(s) => s.decay==0 || s.balances.iter().any(U256::is_zero),
+        PoolState::Brokerbot(s) => s.price.is_zero() || s.max_units(true).unwrap_or_default().is_zero() && s.max_units(false).unwrap_or_default().is_zero(),
+        PoolState::Temple(s) => s.reserves.contains(&U256::ZERO) || ((!s.amm_authorized || (e.coin!=s.stable && e.usdt!=s.stable))
+            && (s.defense_balance.is_zero() || s.ratio.is_none_or(|r|r.contains(&U256::ZERO)))),
+        PoolState::BancorLegacy(s)=>s.levels.iter().all(Vec::is_empty),
+        PoolState::FluidDexLite(s)=>!s.stamp.current() || s.levels.iter().all(Vec::is_empty),
+        PoolState::Ambient(s)=>!s.stamp.current() || s.levels.iter().all(Vec::is_empty),
+        PoolState::Llamma(s)=>s.levels.iter().all(Vec::is_empty),
+        PoolState::YieldBasisPool(s)=>s.levels.iter().all(Vec::is_empty),
+        PoolState::YieldBasisLev(s)=>s.killed || s.collateral.is_zero() || s.cash.iter().all(U256::is_zero),
+        PoolState::BalancerV1(s)=>!s.public_swap || s.assets.iter().filter(|a|!a.recorded.is_zero() && !a.physical.is_zero()).count()<2,
+        PoolState::BancorV3(s)=>s.markets.iter().flatten().any(|m|!m.enabled || m.base.is_zero() || m.bnt.is_zero()) || s.vault_balances.iter().all(U256::is_zero),
+        PoolState::UniswapV1(s)=>s.markets.iter().flatten().any(|e|e.erc20.is_zero()||e.eth.is_zero()),
+        PoolState::Rubicon(s) => s.offers.iter().all(Vec::is_empty),
+        PoolState::Carbon(s) => s.strategies.iter().flat_map(|st|&st.orders).all(|o|o.y==0 || (o.a==0 && o.b==0)),
+        PoolState::MintClub(s) => s.steps.last().is_none_or(|&(end,_)| alloy_primitives::U256::from(end)<=s.supply && (s.bonded.is_zero() || s.available.is_zero())),
+        PoolState::Memebox(s) => s.reserves.iter().any(|r|r.is_zero()),
+        PoolState::Empire(s) => s.reserves.contains(&U256::ZERO) || s.balances.iter().all(|b|b.is_zero()),
+        PoolState::CandySwap(s) => s.reserves.iter().any(|r|r.is_zero()),
+        PoolState::Virtuals(s) => s.invariant.is_zero() || s.backing.iter().all(|v|v.is_zero()),
+        PoolState::EtherVista(s) => s.reserve0.is_zero() || s.reserve1.is_zero(),
+        PoolState::ToonSwap(s) => s.reserves.contains(&U256::ZERO),
+        PoolState::V2 { reserve0, reserve1 } | PoolState::Oasis { reserve0, reserve1, .. } | PoolState::DeltaSwap { reserve0, reserve1, .. } => reserve0.is_zero() || reserve1.is_zero(),
         // Решение 393 (t178): ликвидность 0 на ТЕКУЩЕМ тике — ещё не пустой пул, если в прочитанной карте есть
         // установленный тик: цена в «дыре» между позициями, обмен в сторону позиции проходит дыру даром (шаг обмена
         // при L = 0 — вход 0, цена до следующего тика: math/swap_step.rs, как SwapMath.computeSwapStep). Какая сторона
@@ -71,6 +102,9 @@ pub fn empty(e: &Entry) -> bool {
             .iter()
             .any(|i| d.balances.get(*i as usize).is_none_or(|b| b.is_zero())),
         // PMM от оракула (WooFi, решение 122 F, 3): пуст, когда контракт на паузе или оракул не признаёт цену.
+        PoolState::OraclePmm(d) if e.family.variant.basestonk() || e.family.variant.aqua() || super::uses_wallet_quoter(e.family.variant) || e.family.proto == super::super::pools::families::Proto::Elfomo => {
+            d.paused || !d.feasible || (d.ladder_quote_in.is_empty() && d.ladder_base_in.is_empty())
+        }
         PoolState::OraclePmm(d) => d.paused || !d.feasible || d.price.is_zero(),
         // TickBin (Maverick V2, решение 122 F): пуст при нулевом любом резерве пула (обмен в одну из сторон невозможен).
         PoolState::TickBin(d) => d.reserve0.is_zero() || d.reserve1.is_zero(),

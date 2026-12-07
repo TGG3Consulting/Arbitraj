@@ -3,7 +3,7 @@
 //! (exec/bundle_trade.rs) с местом в очереди кошелька Slot. Шаги: (1) симуляция всего упорядоченного бандла
 //! eth_simulateV1 на своём узле (check/simulate.rs; время блока — голова + 1 с, решение 127) — видит эффект ноги N на ногу N+1 (межтранзакционная передача) и
 //! валидирует порядок; откат любого шага → не отправляем; попутно газ и кумулятивные базы BALANCE_CHECK (exec/bundle_sim.rs);
-//! (1б) продажа BNB (решение 122 R3) — резерв на газ не тратится (exec/bundle_native.rs::reserve_ok);
+//! (1б) продажа нативной монеты сети (решение 122 R3) — резерв на газ не тратится (exec/bundle_native.rs::reserve_ok);
 //! (2) проверка «кто меняет» (решение 59) по событиям симуляции — чужой пул исключается; (3) цена газа — как у одиночной;
 //! (4) подпись по очереди (exec/bundle_sim.rs); (5) отправка одним бандлом через бандл-каналы (send/mod.rs dispatch_slice →
 //! eth_sendBundle, revertingTxHashes пуст = всё-или-ничего, maxBlockNumber = голова + send.bundle_max_blocks);
@@ -97,8 +97,10 @@ pub async fn send(
     let price = match super::tx_fee::price(env, &ready, None).await? {
         TxPrice::Legacy(p) => p,
         TxPrice::Eip1559(..) => {
-            let why = "бандл не отправляется: у сети площадки модель газа eip1559_l1 (тип 2) — бандлов нет, \
-                       исполнение только одной транзакцией через исполнитель";
+            // Аудит 28.11.2026: в тексте — фактическая dex.gas_mode (та же причина — quote/graph_exec.rs bundle_gas_ok).
+            let why = super::super::quote::graph_exec::bundle_gas_ok(ctx)
+                .err()
+                .unwrap_or_else(|| "бандл не отправляется: цена газа не legacy".to_string());
             return Err(ctx.err(ErrorCode::NotApplicable, why));
         }
     };
@@ -122,7 +124,7 @@ pub async fn send(
             return Err(e);
         }
     };
-    // Решение 122 R3: продажа BNB — value свопов + газ всех транзакций только сверх резерва risk.min_bnb_balance.
+    // Решение 122 R3: продажа нативной монеты — value свопов + газ всех транзакций только сверх резерва risk.min_bnb_balance.
     super::bundle_native::reserve_ok(ctx, wallet, bundle, &limits, price).await?;
     // Решение 59 («кто меняет»): событие обмена — только от пулов маршрута; чужой пул исключается, сделки нет.
     let logs: Vec<SimLog> = res.iter().flat_map(|r| r.logs.clone()).collect();
@@ -136,7 +138,27 @@ pub async fn send(
     let head = env.heads.fresh(ctx)?;
     let max_block = head.number + cfg.bundle_max;
     let raw: Vec<Bytes> = signed.iter().map(|t| t.raw.clone()).collect();
-    let dispatched = send::dispatch_slice(ctx, &env.stats, &ready, &raw, max_block).await?;
+    // spec-K К-1: каналы с пределом числа транзакций бандла меньше этого бандла — исключаются (журнал).
+    let (ready, over) = send::bundle_pick::fit(ctx, ready, raw.len())?;
+    if !over.is_empty() {
+        ctx.log(crate::storage::journal::Level::Info, "send.bundle_too_large", over.join("; "), None).await;
+    }
+    let outgoing = send::dispatch_slice(ctx, &env.stats, &ready, &raw, max_block);
+    let dispatched = if entries.iter().any(|e| e.family.direct_module()) {
+        let last = signed
+            .last()
+            .ok_or_else(|| ctx.err(ErrorCode::Internal, "Пустой подписанный бандл"))?;
+        super::solidly_direct::dispatch(
+            ctx,
+            slot,
+            last.hash,
+            bundle.first_nonce + signed.len() as u64 - 1,
+            outgoing,
+        )
+        .await?
+    } else {
+        outgoing.await?
+    };
     if !picked.skipped.is_empty() {
         let text = format!(
             "бандл отправлен только в бандловые каналы ({}); одиночные исключены (send.bundle_skip_single): {}",
@@ -154,6 +176,9 @@ pub async fn send(
         max_block,
     );
     let hashes: Vec<B256> = signed.iter().map(|t| t.hash).collect();
+    // Решение 496: запись журнала send.sent с данными (время и блок отправки бандла).
+    let blocks = (head.number, max_block);
+    send::sent_log::sent_bundle(ctx, &hashes, bundle.first_nonce, price, blocks, &dispatched).await;
     // Очередь кошелька: ждёт итога по последнему nonce бандла (решение 45). Отмен нет — приватный бандл истекает.
     let last_nonce = bundle.first_nonce + (signed.len() as u64) - 1;
     let repr = *hashes.last().unwrap_or(&B256::ZERO);
@@ -166,6 +191,7 @@ pub async fn send(
         from: wallet,
         nonce: last_nonce,
         hash: repr,
+        follow: None,
     };
     settle::busy(&after, &hold).await;
     // Решение 271 (дополнение): бандл ушёл — разрешения кошелька могли измениться (approve в бандле, обмен списывает
@@ -175,6 +201,7 @@ pub async fn send(
     // очереди не освобождается, пока итог не установлен, даже если вызывающий прерван.
     let (task_ctx, task_heads, task_stats) = (ctx.clone(), env.heads.clone(), env.stats.clone());
     let task_hashes = hashes.clone();
+    let first_nonce = bundle.first_nonce;
     // Удержание вызывающего: задача упала мимо своей защиты или отменена — очередь останавливает он (settle::joined).
     let hold_out = hold.clone();
     let class = priority::current();
@@ -187,10 +214,11 @@ pub async fn send(
             from: wallet,
             nonce: last_nonce,
             hash: repr,
+            follow: None,
         };
         // Паника внутри слежения — очередь остановлена здесь же, удержанием задачи (send/settle.rs guarded).
         settle::guarded(&a, &hold, async {
-            let tracked = confirm(&task_ctx, &task_heads, &cfg, &task_hashes, max_block).await;
+            let tracked = confirm(&task_ctx, &task_heads, &cfg, &task_hashes, (max_block, wallet, first_nonce)).await;
             // Уведомления жизненного цикла (только отображение, итог/очередь не меняем): включён / не попал в блок.
             match tracked.outcome {
                 TxOutcome::Included => {
@@ -250,7 +278,7 @@ async fn confirm(
     heads: &Heads,
     cfg: &SendCfg,
     hashes: &[B256],
-    max_block: u64,
+    (max_block, wallet, first_nonce): (u64, alloy_primitives::Address, u64),
 ) -> Tracked {
     let started = Instant::now();
     let mut rx = track_util::heads_rx(heads);
@@ -293,7 +321,25 @@ async fn confirm(
             }
         }
         if head > max_block {
-            return Tracked::bare(TxOutcome::NotIncluded, None);
+            // Решение 497 (Q5): срок бандла вышел — nonce кошелька на блоке «голова − send.replaced_confirm_blocks»:
+            // не занят — «не попал» (как раньше); занят — квитанции ещё раз, нашей нет — исход неизвестен (решение 233).
+            let tag = format!("{:#x}", head.saturating_sub(cfg.replaced_confirm));
+            match super::super::node::rpc::call::<alloy_primitives::U64>(ctx, "eth_getTransactionCount", serde_json::json!([wallet, tag])).await {
+                Ok(n) if n.to::<u64>() <= first_nonce => return Tracked::bare(TxOutcome::NotIncluded, None),
+                Ok(_) => {
+                    if let Ok(Some((_, r))) = receipt::find(ctx, hashes).await {
+                        let ok = r.status == alloy_primitives::U64::from(1u8);
+                        let outcome = if ok { TxOutcome::Included } else { TxOutcome::Reverted };
+                        return Tracked { outcome, receipt: Some(r), cancel: None, unresolved: None };
+                    }
+                    let why = format!("срок бандла вышел, nonce {first_nonce} кошелька занят, квитанций бандла нет");
+                    return Tracked::bare(TxOutcome::Pending, Some(why));
+                }
+                Err(e) => {
+                    quiet.warn("nonce", format!("nonce кошелька не прочитан: {}", e.message)).await;
+                    continue;
+                }
+            }
         }
     }
 }

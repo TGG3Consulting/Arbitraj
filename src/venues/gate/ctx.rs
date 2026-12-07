@@ -144,3 +144,11 @@ impl Ctx {
         crate::gateway::http_bind::client(&self.http, &self.settings, ID).map_err(|e| self.tag(e))
     }
 }
+
+impl Ctx {
+    /// Запись в журнал от имени площадки. Принимает: уровень, код записи, текст. Ошибок нет (сбой записи журнала не
+    /// останавливает работу адаптера).
+    pub async fn log(&self, level: crate::storage::journal::Level, code: &str, msg: String) {
+        let _ = self.journal.write(level, code, Some(ID), msg, None).await;
+    }
+}

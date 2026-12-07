@@ -99,12 +99,14 @@ pub fn failed(d: &mut Deal, from: &VenueId, total: Decimal, why: &str) -> Decima
         .and_then(|g| g.pieces.as_ref())
         .map_or(Decimal::ZERO, |p| p.amount);
     let rest = total - done;
-    d.note(st::not_returned_text(&d.id, rest, from, why));
+    let u = super::proceeds_ledger::unit_of(d, from);
+    d.note(st::not_returned_text(&d.id, rest, from, why, &u));
     super::usdt_return_parts::put(
         d,
         UsdtReturn::NotReturned {
             amount: rest,
             at: from.clone(),
+            result_at_failure: None,
             why: why.to_string(),
         },
     );
@@ -164,7 +166,7 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
                     job.from.0,
                     job.to.0,
                     r.credited,
-                    r.tail()
+                    r.tail(&super::quote_unit::of(core, &job.from))
                 );
                 commit(core, &job.deal, |d| {
                     d.note(note);
@@ -215,11 +217,7 @@ pub(super) fn start_manual(
     if super::usdt_return_deal::return_block(core, &d, from, to).is_some() {
         return false;
     }
-    let split = super::coin_group_flush::pieces(
-        from,
-        amount,
-        super::coin_group_flush::max_withdraw(core, from),
-    );
+    let (_, split) = super::coin_group_flush::return_parts(core, from, to, amount);
     let Ok(acc) = super::dex_account::of(core, &d) else {
         return false;
     };

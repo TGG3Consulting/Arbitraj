@@ -42,6 +42,30 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/balances", get(balances::list))
         .route("/api/balances/{id}", get(balances::venue))
         .route("/api/venues/kinds", get(venues::kinds))
+        .route(
+            "/api/venues/{id}/base-usdc-conversion",
+            get(super::settlement::quote),
+        )
+        .route(
+            "/api/venues/{id}/base-usdc-order",
+            get(super::settlement::order),
+        )
+        .route(
+            "/api/deals/{id}/base-settlement",
+            get(super::settlement::paths),
+        )
+        .route(
+            "/api/venues/{id}/base-usdc-circle",
+            get(super::settlement::circle),
+        )
+        .route(
+            "/api/venues/{id}/settlement/{dex}/conversion",
+            get(super::settlement::market_quote),
+        )
+        .route(
+            "/api/deals/{id}/settlement-intents",
+            get(super::settlement::intents),
+        )
         .route("/api/venues/{id}/dex-families", get(dex::families))
         .route("/api/venues/{id}/pool-directory", get(dex::directory))
         .route("/api/venues/{id}/dex-cycles", get(dex::cycles))
@@ -61,6 +85,10 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
             "/api/venues/{id}/pool-cond-stat/reset",
             post(pool_cond_stat::reset),
         )
+        .route("/api/venues/{id}/dexalot/check-key", post(dex::dexalot_check_key))
+        .route("/api/venues/{id}/sources/{source}/quote", post(dex::source_quote))
+        .route("/api/wallets/{wallet}/tokenlon/{venue}/quote", post(dex::tokenlon_quote))
+        .route("/api/venues/{id}/{source}/quote", post(dex::legacy_source_quote))
         .route("/api/dex/dry-swap", post(dex_dry::dry_swap))
         .route("/api/dex/dry-cycle", post(dex_dry::dry_cycle))
         .route("/api/venues/{id}/executor/quote", get(dex_executor::quote))
@@ -78,10 +106,12 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/coins/recheck", post(coins::recheck))
         .route("/api/coins/deposit-hold/reset", post(deposit_hold::reset))
         .route("/api/coins/ticker-splits", get(coins::ticker_splits))
+        .route("/api/coins/presell-cuts", get(coins::presell_cuts))
         .route("/api/coins/names", get(coins::names))
         .route("/api/coins/{address}", get(coins::one))
         .route("/api/manual", get(control::manual))
         .route("/api/manual/command", post(control::command))
+        .route("/api/manual/sale-preview", post(control::sale_preview))
         .route("/api/gas-stats", get(control::gas_stats))
         .route("/api/spreads", get(core_api::spreads))
         .route("/api/candidates", get(core_api::candidates))
@@ -138,6 +168,10 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/wallets/{id}/balances", get(wallets_dex::balances))
         .route("/api/wallets/{id}/executor", put(wallets_dex::set_executor))
         .route("/api/check/wallet/{id}", post(wallets_dex::check))
+        .route("/api/notify/queue", get(super::notify_queue::get))
+        .route("/api/gas-buy", get(super::gas_buy::list))
+        .route("/api/manual/gas", get(super::manual_gas::get))
+        .route("/api/gas-buy/plan", get(super::gas_buy::plan))
         .route("/api/check/telegram", post(check::telegram))
         .route("/api/check/telegram/{role}", post(check::telegram_role))
         .route("/api/usdt-transfer/sources", get(usdt_transfer::sources))

@@ -19,9 +19,18 @@ pub enum Touched {
         venue: VenueId,
         ticker: String,
         first: bool,
+        received_at: chrono::DateTime<chrono::Utc>,
+        exchange_time: Option<chrono::DateTime<chrono::Utc>>,
     },
     /// Новое состояние пула. `first` — пул встречен впервые. `pool` — какой пул (решение 245: пулы маршрута сделки).
     /// `block` — номер блока состояния (Pool.block; решение 322 — в запись core.signal_hold).
+    RfqMarkets {
+        source: crate::gateway::events::SourceId,
+        venue: VenueId,
+        tokens: Vec<Address>,
+        changed: bool,
+        expires_ms: Option<i64>,
+    },
     Pool {
         venue: VenueId,
         tokens: (Address, Address),
@@ -66,4 +75,6 @@ pub enum Touched {
     },
     /// Решение 248: замер реального выхода продажи ниже модели — закрыть монету для входа (core/exit_gap.rs).
     ExitGap(ExitGap),
+    /// Решение 497 (W1): итог записи состояния кошелька DEX (core/wallet_persist.rs).
+    WalletPersist(crate::core::types::WalletPersist),
 }

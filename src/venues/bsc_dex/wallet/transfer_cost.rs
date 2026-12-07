@@ -38,6 +38,7 @@ pub async fn cost(
     })?;
     let pct = match checks.coin(&token).map(|c| c.taxes) {
         Some(CheckState::Known(t)) => t.transfer_pct,
+        Some(CheckState::OneShare(t)) if amount == Decimal::ONE => t.transfer_pct,
         Some(CheckState::Failed { reason }) => {
             return Err(ctx.err(ErrorCode::CoinCheckFailed, reason));
         }
@@ -60,12 +61,18 @@ pub async fn cost(
             format!("{}: газ перевода не измерен", asset.ticker),
         )
     })?;
-    let price = env.gas.wei(ctx, &env.heads).await?;
-    let wei = price.saturating_mul(U256::from(gas));
+    let fees = env.gas.for_quote(ctx, &env.heads).await?;
+    let price = fees.wei(ctx, &env.heads).await?;
+    let wei = price
+        .saturating_mul(U256::from(gas))
+        .saturating_add(fees.extra(ctx, gas, 1)?);
     let bnb = num::to_decimal(wei, num::BNB_DECIMALS).ok_or_else(|| {
         ctx.err(
             ErrorCode::BadResponse,
-            format!("Газ перевода {wei} wei не переводится в BNB"),
+            format!(
+                "Газ перевода {wei} wei не переводится в {}",
+                super::super::gas_ticker::label(ctx)
+            ),
         )
     })?;
     // Решение 416: тикер газа — dex.gas_ticker площадки (gas_ticker.rs).

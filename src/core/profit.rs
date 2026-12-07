@@ -32,7 +32,7 @@
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-use crate::core::types::{Direction, Side};
+use crate::core::types::{Direction, Side, VenueId};
 use crate::settings::read::At;
 
 use super::calc_detail::{stage_detail, stage_sync_detail};
@@ -119,6 +119,21 @@ pub async fn decide_capped(
     ) {
         return reject(e, None);
     }
+    if super::settlement_market::mixed(core, d) {
+        // Дополнение к аудиту 28.11.2026: контекст предпроверки (коридор цены, предел продажи) — в модель круга.
+        return match Box::pin(super::settlement_entry::decide(
+            core, d, mode, cap, outer_from, pre,
+        ))
+        .await
+        {
+            Ok(c) => Verdict::Accept(c),
+            Err(e) => reject(e, None),
+        };
+    }
+    // Найдено арбитром 28.11.2026: равные имена USDT без денежного круга — адрес USDT сети подтверждён (cash_same.rs).
+    if let Err(e) = super::cash_same::check(core, d) {
+        return reject(e, None);
+    }
     let cx = match pre {
         Some(c) => *c,
         None => match stage_sync(|| "контекст направления".into(), || DirCtx::build(core, d))
@@ -157,6 +172,7 @@ pub async fn decide_capped(
     // Решение 266: объём кандидата на свежих данных — один финальный расчёт; прошёл пороги — план без подбора, иначе
     // (ошибка, ниже порога, внешний исполнитель) — полный подбор ниже, как раньше. Будущее — в куче и собирается не
     // здесь (recalc_boxed): кадр расчёта кандидата не растёт; объём задан только у пересчёта предпроверки.
+    let capture = want.is_none() && cap.is_none() && super::precheck_hint::enabled(core, &cx);
     if let Some(w) = want {
         let min = (min_usd, min_pct);
         let fast = super::precheck_fast::recalc_boxed(core, &cx, w, budget, p.step, min);
@@ -171,11 +187,22 @@ pub async fn decide_capped(
         src: None,
         budget: Some(p.budget),
     };
+    let stamp = capture
+        .then(|| super::precheck_hint::stamp(core, &cx))
+        .flatten();
     let found = match stage(
         || "подбор объёма".into(),
         // Предел стека (tests/core_dry_mode.rs precheck_replans_live): будущее подбора — в куче, не в кадре
         // decide_capped (в нём части t159: участки, изломы, порог %, мягкий срок).
-        Box::pin(super::size_search::search(&mut curve, &p)),
+        Box::pin(super::size_search::search_observed(
+            &mut curve,
+            &p,
+            |memo, found| {
+                if let Some(stamp) = stamp {
+                    super::precheck_hint::remember(core, &cx, stamp, memo, found);
+                }
+            },
+        )),
     )
     .await
     {
@@ -184,6 +211,11 @@ pub async fn decide_capped(
     };
     let mut choice = found.choice;
     choice.why = why(&choice, &d.asset.ticker);
+    if choice.capped && choice.evals >= p.max_evals {
+        choice
+            .why
+            .push_str("; достигнут предел числа расчётов size.max_evals");
+    }
     // Ревью t157 Н3: size.parallel_points задана без cpu.threads_max — точки по одной; причина — в пояснении.
     if p.par_blocked {
         choice.why.push_str(super::size_par::PAR_BLOCKED);
@@ -217,8 +249,20 @@ pub async fn decide_capped(
     }
     // Решение 95: объём найден дешёвыми котировками; оптимум пересчитывается ФИНАЛЬНОЙ котировкой (quote_stage) —
     // площадка отдаёт цену того, кто исполнит (у DEX при exec.via_kyber — KyberSwap). Вердикт — по ней.
-    let fin = final_calc(core, &cx, choice.qty, budget, p.step);
-    let mut c = match stage(|| "финальная котировка".into(), fin).await {
+    let remaining = super::final_depth::before_buy()
+        .filter(|_| !found.late && choice.evals < p.max_evals)
+        .map(|hard| p.ext.deadline.map_or(hard, |soft| soft.min(hard)));
+    let fin = super::final_depth::after_search(
+        core,
+        &cx,
+        choice.qty,
+        budget,
+        p.step,
+        (min_usd, min_pct),
+        remaining,
+    );
+    let (mut c, recovered) = match stage(|| "финальная котировка".into(), Box::pin(fin)).await
+    {
         Ok(f) => f,
         Err(e) => {
             return reject(
@@ -227,6 +271,12 @@ pub async fn decide_capped(
             );
         }
     };
+    if recovered {
+        choice.why.push_str(
+            "; после отказа по измеренной глубине меньший объём прошёл полный финальный расчёт",
+        );
+        choice.profit = c.profit_usd;
+    }
     // Финальная цена хуже — объём мог быть ужат до бюджета (final_calc): объём сделки — фактический.
     if c.qty != choice.qty {
         choice.why = format!(
@@ -291,12 +341,46 @@ pub(super) async fn final_calc(
     budget: Decimal,
     step: Decimal,
 ) -> Result<Calc, String> {
-    let eval =
-        |q: Decimal| crate::gateway::quote_stage::final_scope(super::costs::evaluate(core, cx, q));
+    final_standard(core, cx, qty, budget, step, None).await
+}
+
+pub(super) async fn final_standard(
+    core: &Core,
+    cx: &DirCtx,
+    qty: Decimal,
+    budget: Decimal,
+    step: Decimal,
+    depth: Option<&mut super::final_depth::Observation>,
+) -> Result<Calc, String> {
+    // Standard trade budgets are in physical USDT. Mixed settlement accounts
+    // for its conversion principal separately.
+    // Аудит 28.11.2026: бюджет (limits::budget, money.*_usd) — в валюте учёта, поэтому сравнение — с LEDGER_QUOTE, а не
+    // с литералом; расчётная монета площадки (USDC на Base) в валюте бюджета не выражена — предела нет.
+    let cash = (cx.usdt.ticker == crate::settings::evm_profiles::LEDGER_QUOTE
+        && cx.quote.first() == Some(&cx.usdt.ticker))
+    .then_some(cx.usdt.contract)
+    .flatten();
+    crate::gateway::quote_stage::with_buy_budget(
+        &cx.dir.buy_on,
+        cash,
+        budget,
+        final_budgeted(core, cx, qty, budget, step, depth),
+    )
+    .await
+}
+async fn final_budgeted(
+    core: &Core,
+    cx: &DirCtx,
+    qty: Decimal,
+    budget: Decimal,
+    step: Decimal,
+    mut depth: Option<&mut super::final_depth::Observation>,
+) -> Result<Calc, String> {
+    use super::final_depth::evaluate;
     // Решение 111: исполнитель (KyberSwap) даёт маршрут не на весь объём — пересчёт на то, что он реально исполнит
     // (вниз до шага), а не отказ. Живой случай 02.11: RVV — 359317.97 из 360732.6 (99.6%), прибыль почти та же,
     // а кандидат отброшен. Пороги прибыли проверяются как обычно — уже на меньшем объёме.
-    let (c, qty) = match eval(qty).await {
+    let (c, qty) = match evaluate(core, cx, qty, depth.as_deref_mut()).await {
         Ok(c) => (c, qty),
         Err(super::size::Fail::TooLarge(t)) => {
             let fill = stage_detail(
@@ -304,16 +388,31 @@ pub(super) async fn final_calc(
                 final_fillable(core, cx, qty),
             )
             .await
-            .map_err(|e| format!("{t}; {e}"))?;
+            .map_err(|e| {
+                if let Some(o) = depth.as_deref_mut() {
+                    o.clear();
+                }
+                format!("{t}; {e}")
+            })?;
             let q = if step > Decimal::ZERO {
-                (fill / step).floor() * step
+                super::size_unit_grid::floor_buy(cx, fill, step)?
             } else {
                 fill
             };
             if q <= Decimal::ZERO || q >= qty {
+                if fill != qty
+                    && let Some(o) = depth.as_deref_mut()
+                {
+                    o.clear();
+                }
                 return Err(t);
             }
-            (eval(q).await.map_err(|f| f.to_string())?, q)
+            (
+                evaluate(core, cx, q, depth.as_deref_mut())
+                    .await
+                    .map_err(|f| f.to_string())?,
+                q,
+            )
         }
         Err(f) => return Err(f.to_string()),
     };
@@ -329,11 +428,13 @@ pub(super) async fn final_calc(
     if step <= Decimal::ZERO || c.spend_max <= Decimal::ZERO {
         return Err(over(&c));
     }
-    let q = (qty * budget / c.spend_max / step).floor() * step;
+    let q = super::size_unit_grid::floor_buy(cx, qty * budget / c.spend_max, step)?;
     if q <= Decimal::ZERO || q >= qty {
         return Err(over(&c));
     }
-    let c2 = eval(q).await.map_err(|f| f.to_string())?;
+    let c2 = evaluate(core, cx, q, depth)
+        .await
+        .map_err(|f| f.to_string())?;
     if c2.spend_max > budget {
         return Err(over(&c2));
     }
@@ -345,7 +446,12 @@ pub(super) async fn final_calc(
 /// ядро адаптеры не знает). Свой сборщик — запросов к агрегатору нет, фильтр не нужен. None — 0, не задан, DEX нет
 /// или внешнего исполнителя нет. Ошибок нет.
 fn final_gate(core: &Core, d: &Direction) -> Option<Decimal> {
-    if !final_external(core, d) {
+    let settings = &core.inner.deps.settings;
+    if !rd(&core.inner.kinds).iter().any(|(v, k)| {
+        (v == &d.buy_on || v == &d.sell_on)
+            && *k == crate::gateway::contract::VenueKind::Dex
+            && crate::gateway::quote_stage::kyber_final(settings, v)
+    }) {
         return None;
     }
     core.inner
@@ -359,12 +465,16 @@ fn final_gate(core: &Core, d: &Direction) -> Option<Decimal> {
 /// Есть ли в направлении DEX, чья финальная котировка — у внешнего исполнителя (exec.via_kyber = да; признак фильтра
 /// final_gate). Решение 266: при нём быстрый пересчёт объёма кандидата не применяется (precheck_fast.rs). Ошибок нет.
 pub(super) fn final_external(core: &Core, d: &Direction) -> bool {
-    let settings = &core.inner.deps.settings;
-    rd(&core.inner.kinds).iter().any(|(v, k)| {
-        (v == &d.buy_on || v == &d.sell_on)
-            && *k == crate::gateway::contract::VenueKind::Dex
-            && crate::gateway::quote_stage::final_external(settings, v)
-    })
+    let kinds = core.inner.deps.settings.venue_kinds();
+    [&d.buy_on, &d.sell_on]
+        .into_iter()
+        .any(|v| kinds.has_dex(&v.0) && external_at(core, v))
+}
+
+/// Для RFQ внешний вызов возможен только при уже полученных действующих уровнях.
+pub(super) fn external_at(core: &Core, v: &VenueId) -> bool {
+    crate::gateway::quote_stage::kyber_final(&core.inner.deps.settings, v)
+        || rd(&core.inner.market).has_source(v, chrono::Utc::now().timestamp_millis())
 }
 
 /// Сколько исполнитель реально исполнит на обеих сторонах (финальная котировка; меньшее из двух). Решение 111.
@@ -392,35 +502,24 @@ async fn final_fillable(core: &Core, cx: &DirCtx, qty: Decimal) -> Result<Decima
 /// Почему объём лучший — текст для журнала и «Кандидатов». Принимает: итог подбора, тикер. Ошибок нет.
 pub fn why(c: &SizeChoice, ticker: &str) -> String {
     let r = |v: Decimal| v.round_dp(4).normalize();
-    let head = format!(
-        "оптимум {} {ticker}: прибыль {}",
-        c.qty.normalize(),
-        r(c.profit)
-    );
-    let budget = if c.qty == c.max_qty {
-        format!(
-            "это и есть наибольший объём в пределах бюджета {}",
-            r(c.budget)
-        )
-    } else {
-        format!(
-            "на бюджете {} ({} {ticker}) — {}",
-            r(c.budget),
-            c.max_qty.normalize(),
-            r(c.at_budget_profit)
-        )
-    };
     let mut exact = String::new();
     if !c.max_exact {
-        exact.push_str("; граница бюджета не уточнена до шага (мало size.bisect_steps)");
+        exact.push_str("; граница участка не уточнена до шага");
     }
     if c.capped {
-        exact.push_str("; поиск остановлен пределом size.max_evals — лучший из посчитанных");
+        exact.push_str("; поиск ограничен, выбран лучший из посчитанных объёмов");
     }
     format!(
-        "{head}; {budget}; допустимо {}–{} {ticker}, посчитано объёмов {}, пиков {}{exact}",
-        c.min_qty.normalize(),
+        "подбор выбрал {} {ticker}, прибыль {} USDT при бюджете {} USDT. \
+         На границе участка поиска {} {ticker}, прибыль {} USDT. \
+         Нижняя найденная точка {} {ticker}. Общий максимум объёма не установлен. \
+         Посчитано объёмов {}, пиков {}{exact}",
+        c.qty.normalize(),
+        r(c.profit),
+        r(c.budget),
         c.max_qty.normalize(),
+        r(c.at_budget_profit),
+        c.min_qty.normalize(),
         c.evals,
         c.peaks
     )

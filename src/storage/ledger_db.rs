@@ -51,6 +51,31 @@ CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS gate_withdraw_denial (
+ account TEXT NOT NULL, asset TEXT NOT NULL, network TEXT NOT NULL, address TEXT NOT NULL, rejected_at INTEGER NOT NULL,
+ PRIMARY KEY(account,asset,network,address)
+);
+CREATE TABLE IF NOT EXISTS cex_funds (
+    action TEXT PRIMARY KEY, bucket TEXT NOT NULL, client TEXT NOT NULL, deal TEXT NOT NULL,
+    funding INTEGER NOT NULL, cap TEXT NOT NULL, order_id TEXT, debit TEXT,
+    UNIQUE(bucket,client), UNIQUE(bucket,order_id)
+);
+CREATE INDEX IF NOT EXISTS cex_funds_bucket ON cex_funds(bucket);
+CREATE INDEX IF NOT EXISTS cex_funds_venue ON cex_funds(json_extract(bucket,'$[0]'));
+CREATE TABLE IF NOT EXISTS cex_funds_seen (
+    action TEXT PRIMARY KEY, evidence TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cex_funds_original (
+    action TEXT PRIMARY KEY REFERENCES cex_funds(action), body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cex_funds_epoch (bucket TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS deposit_log_claim (
+    chain TEXT NOT NULL, token TEXT NOT NULL, wallet TEXT NOT NULL, tx TEXT NOT NULL,
+    log_index INTEGER NOT NULL, sender TEXT NOT NULL, withdrawal_id TEXT NOT NULL,
+    deal TEXT NOT NULL, raw_amount TEXT NOT NULL,
+    PRIMARY KEY (chain, token, wallet, tx, log_index),
+    UNIQUE (sender, withdrawal_id, chain, wallet)
+);
 CREATE TABLE IF NOT EXISTS core_state (
     kind TEXT NOT NULL,
     id   TEXT NOT NULL,
@@ -58,6 +83,8 @@ CREATE TABLE IF NOT EXISTS core_state (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (kind, id)
 );
+CREATE INDEX IF NOT EXISTS channel_swap_inline_pending ON core_state(id)
+WHERE kind='channel_swap_manifest' AND json_valid(body) AND json_extract(body,'$.inline_pending')=1;
 ";
 
 /// Задание писателю: функция над его соединением (ответ — внутри, через oneshot).
@@ -94,6 +121,8 @@ impl Drop for Writer {
 /// ждёт (решение 397, Writer::drop).
 #[derive(Clone)]
 pub struct LedgerDb {
+    pub(crate) pancakex_orders: Arc<super::pancakex_orders::Index>,
+    pub cash_watch: super::cex_funds_watch::Watch,
     /// Поток писателя (бот); None — прямой режим: запись тем же соединением, что чтение.
     writer: Option<Arc<Writer>>,
     /// Соединение чтения (в прямом режиме — единственное).
@@ -104,6 +133,17 @@ pub struct LedgerDb {
     moved: usize,
 }
 
+#[cfg(test)]
+tokio::task_local! {static TEST_CASH_IO:std::cell::Cell<(usize,usize)>;}
+#[cfg(test)]
+pub(crate) async fn count_io<T>(job: impl std::future::Future<Output = T>) -> (T, (usize, usize)) {
+    TEST_CASH_IO
+        .scope(std::cell::Cell::new((0, 0)), async {
+            let value = job.await;
+            (value, TEST_CASH_IO.with(|v| v.get()))
+        })
+        .await
+}
 impl LedgerDb {
     /// Что делает: открывает (создаёт) файл учёта: WAL, таблицы, перенос недостающего из основной базы, поток писателя
     /// и соединение чтения. Принимает: путь файла учёта, соединение основной базы (только чтение для переноса).
@@ -112,8 +152,12 @@ impl LedgerDb {
         let mut w = Connection::open(path)?;
         w.execute_batch("PRAGMA journal_mode=WAL;")?;
         w.execute_batch(SCHEMA)?;
+        super::cex_funds::index_holds(&w)?;
+        w.execute_batch("CREATE INDEX IF NOT EXISTS cash_legacy_orders ON core_state(json_extract(body,'$.direction.buy_on')) WHERE kind='deal' AND json_valid(body) AND json_extract(body,'$.plan.cash_legacy_ioc') IS NOT NULL")?;
         let sync0: i64 = w.pragma_query_value(None, "synchronous", |r| r.get(0))?;
         let moved = super::ledger_move::from_main(main, &mut w)?;
+        let pancakex_orders = Arc::new(super::pancakex_orders::Index::restore(&w)?);
+        let cash_watch = super::cex_funds_watch::Watch::restore(&w)?;
         let read = Connection::open(path)?;
         read.execute_batch("PRAGMA query_only=ON;")?;
         let (tx, rx) = channel::<Job>();
@@ -138,6 +182,8 @@ impl LedgerDb {
                 thread: Some(thread),
             })),
             read: Arc::new(Mutex::new(read)),
+            cash_watch,
+            pancakex_orders,
             sync0: Some(sync0),
             moved,
         })
@@ -147,8 +193,15 @@ impl LedgerDb {
     /// учёта, открытый как основная база, или сама основная база, если файла учёта ещё нет). Принимает: соединение.
     /// Ошибок нет.
     pub fn direct(conn: Arc<Mutex<Connection>>) -> Self {
+        let pancakex_orders = conn
+            .lock()
+            .ok()
+            .and_then(|c| super::pancakex_orders::Index::restore(&c).ok())
+            .unwrap_or_else(super::pancakex_orders::Index::unavailable);
         Self {
             writer: None,
+            pancakex_orders: Arc::new(pancakex_orders),
+            cash_watch: Default::default(), // автономные CLI не отправляют ордера
             read: conn,
             sync0: None,
             moved: 0,
@@ -168,6 +221,11 @@ impl LedgerDb {
         T: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<T, rusqlite::Error> + Send + 'static,
     {
+        #[cfg(test)]
+        let _ = TEST_CASH_IO.try_with(|v| {
+            let (r, w) = v.get();
+            v.set((r, w + 1))
+        });
         if self.writer.is_none() {
             return self.read(f).await;
         }
@@ -179,6 +237,51 @@ impl LedgerDb {
         // Отправка — синхронной функцией: ссылка на канал не держится через await (сторожа стека будущих сделки).
         self.send(job)?;
         rx.await.map_err(|_| gone())?
+    }
+
+    /// Решение 497 (W1, зеркало для отката): запись без ожидания коммита — задание в канал писателя, итог в лог
+    /// процесса. Принимает: функцию записи. Ошибок нет (канал закрыт / прямой режим — запись не делается, лог).
+    pub fn write_nowait<F>(&self, what: &'static str, f: F)
+    where
+        F: FnOnce(&mut Connection) -> Result<(), rusqlite::Error> + Send + 'static,
+    {
+        let job: Job = Box::new(move |c| {
+            if let Err(e) = f(c) {
+                tracing::error!(%e, what, "ledger.sqlite: запись без ожидания не выполнена");
+            }
+        });
+        if self.send(job).is_err() {
+            tracing::error!(what, "ledger.sqlite: писатель недоступен — запись без ожидания не поставлена");
+        }
+    }
+
+    /// Как write_nowait, но с итогом: done(true) — записано, done(false) — ошибка или писатель недоступен (аудит 3C C6:
+    /// зеркало помечает строку записанной только после успеха). Ошибок нет.
+    pub fn write_nowait_then<F, D>(&self, what: &'static str, f: F, done: D)
+    where
+        F: FnOnce(&mut Connection) -> Result<(), rusqlite::Error> + Send + 'static,
+        D: FnOnce(bool) + Send + 'static,
+    {
+        let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(done)));
+        let back = slot.clone();
+        let job: Job = Box::new(move |c| {
+            let r = f(c);
+            if let Err(e) = &r {
+                tracing::error!(%e, what, "ledger.sqlite: запись без ожидания не выполнена");
+            }
+            if let Some(d) = slot.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                d(r.is_ok());
+            }
+        });
+        if self.send(job).is_err() {
+            tracing::error!(
+                what,
+                "ledger.sqlite: писатель недоступен — запись без ожидания не поставлена"
+            );
+            if let Some(d) = back.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                d(false);
+            }
+        }
     }
 
     /// Что делает: ставит задание в канал писателя. Принимает: задание. Ошибки: прямой режим или канал закрыт
@@ -195,6 +298,11 @@ impl LedgerDb {
         T: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<T, rusqlite::Error> + Send + 'static,
     {
+        #[cfg(test)]
+        let _ = TEST_CASH_IO.try_with(|v| {
+            let (r, w) = v.get();
+            v.set((r + 1, w))
+        });
         let conn = self.read.clone();
         tokio::task::spawn_blocking(move || {
             let mut guard = conn.lock().map_err(|_| DbError::Poisoned)?;

@@ -32,6 +32,7 @@ use super::{num, order_state, rest};
 /// ответ BingX на запрос (ядро спросит ещё), итог не получен (OutcomeUnknown — ядро спросит ещё).
 pub async fn trade(
     ctx: &Ctx,
+    symbols: &super::symbols::Symbols,
     req: TradeRequest,
     p: &PendingRef,
 ) -> GatewayResult<Option<TradeResult>> {
@@ -66,7 +67,7 @@ pub async fn trade(
     // отмена остатка); «ордера нет» (Ok(None) выше) выясняется и без них, как до решения 398.
     let times = order_state::times(ctx)?;
     let state = order_state::settle(ctx, symbol, &order_id, times).await?;
-    order_state::result(ctx, req, &state, order_id).map(Some)
+    order_state::result(ctx, req, &state, order_id, symbols.quote_unit(symbol)).map(Some)
 }
 
 /// Что делает: создан ли вывод. Принимает: окружение, исходный запрос, «чем найти». Возвращает: Some(перевод Pending
@@ -84,6 +85,8 @@ pub async fn withdraw(
         ("withdrawOrderId", client.to_string()),
     ];
     let path = "/openApi/api/v3/capital/withdraw/history";
+    // Решение 496: история выводов — общий на процесс интервал запросов (rate_block.rs).
+    super::rate_block::spaced(ctx).await;
     let data = rest::signed(ctx, Method::GET, path, q, Op::Other).await?;
     Ok(withdraw_of(&data, client).map(|id| pending::created(ctx.venue(), req, id)))
 }

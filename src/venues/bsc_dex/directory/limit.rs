@@ -4,7 +4,7 @@
 //! ErrorCode::RateLimited) — по правилу шлюза «Превышен лимит запросов» площадки bsc_dex (то же правило, что у узла
 //! BSC, node/pace.rs; отдельной области правил для индексатора в модели правил нет — gateway/rules.rs: область —
 //! только площадка), нет его — общее: Retry { attempts, pause_ms } — очередь ждёт pause_ms, запрос повторяется;
-//! иначе — ошибка.
+//! иначе — ошибка. Исчерпан счёт вызовов поставщика (due::calls_spent) — без повтора по правилу: ошибка сразу.
 //! Кто вызывает: directory/gt_http.rs.
 //! От чего зависит: ctx.rs, node/pace.rs (Pace, retry_rule).
 //! Настройки: index.requests_per_min [bsc_dex]; правила шлюза для RateLimited.
@@ -45,6 +45,11 @@ where
             Err(e) if e.code == ErrorCode::RateLimited => e,
             other => return other,
         };
+        // settle-base-discovery п. 1: исчерпан счёт вызовов поставщика — повтор через pause_ms получит тот же отказ
+        // (due::calls_spent); решает проход справочника (refresh.rs: остановка, повтор через index.error_retry_s).
+        if super::due::calls_spent(&err) {
+            return Err(err);
+        }
         match pace::retry_rule(ctx).await {
             Some((attempts, pause_ms)) if tries < attempts => {
                 tries += 1;

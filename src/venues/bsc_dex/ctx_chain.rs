@@ -31,20 +31,58 @@ struct Slot {
 
 /// Ячейка chainId площадки (поле Ctx.evm_chain). Пустая — создаётся при первом вопросе. Дешёво клонируется.
 #[derive(Clone, Default)]
-pub struct ChainCell(Arc<OnceLock<Slot>>);
+pub struct ChainCell(Arc<Local>);
+
+#[derive(Default)]
+struct Local {
+    id: OnceLock<Slot>,
+    presell: super::exec::presell_warm::Cache,
+    atomic_executors: super::exec::executor::onchain::AtomicAttestations,
+    ekubo_v2: super::pools::deployment_at_head::Cache,
+    mint_club: super::pools::deployment_at_head::Cache,
+    ring: super::pools::ring_acceptance::Book,
+    motoswap: OnceLock<super::pools::motoswap::Cache>,
+    white: super::quote::white_state::Cache,
+}
+impl ChainCell {
+    pub(super) fn atomic_executors(&self) -> &super::exec::executor::onchain::AtomicAttestations {
+        &self.0.atomic_executors
+    }
+
+    /// Кэш Motoswap создаётся по первому запросу этой площадки. Ошибок нет.
+    pub(super) fn motoswap(&self) -> &super::pools::motoswap::Cache {
+        self.0.motoswap.get_or_init(Default::default)
+    }
+
+    pub(super) fn presell(&self) -> &super::exec::presell_warm::Cache {
+        &self.0.presell
+    }
+    pub(super) fn mint_club(&self) -> &super::pools::deployment_at_head::Cache {
+        &self.0.mint_club
+    }
+    pub(super) fn ekubo_v2(&self) -> &super::pools::deployment_at_head::Cache {
+        &self.0.ekubo_v2
+    }
+    pub(super) fn white(&self) -> &super::quote::white_state::Cache {
+        &self.0.white
+    }
+    pub(super) fn ring_proofs(&self) -> &super::pools::ring_acceptance::Book {
+        &self.0.ring
+    }
+}
 
 impl Ctx {
     /// chainId сети площадки DEX окружения (dex.evm_chain_id). Горячий путь: без строк и замков (см. шапку).
     /// Возвращает: None — не задана (или не целое). Ошибок нет.
     pub fn chain_id(&self) -> Option<u64> {
-        if let Some(s) = self.evm_chain.0.get() {
+        if let Some(s) = self.evm_chain.0.id.get() {
             return self.chain_from(s);
         }
         // Ячейку некому обновлять без рантайма — прямое чтение, ячейка не создаётся.
         if tokio::runtime::Handle::try_current().is_err() {
             return self.int(NAME).ok();
         }
-        let s = self.evm_chain.0.get_or_init(|| Slot {
+        let s = self.evm_chain.0.id.get_or_init(|| Slot {
             store: self.settings.clone(),
             cell: setting_cell::watch(
                 &self.settings,

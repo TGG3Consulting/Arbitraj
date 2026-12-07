@@ -25,6 +25,7 @@ use crate::storage::journal::Level;
 
 use super::super::pools::listen::Pools;
 use super::super::pools::progress::reason_key;
+use super::super::secrets_wait;
 use super::super::settings_wait;
 use super::fresh::Fresh;
 use super::hook_store;
@@ -39,6 +40,8 @@ pub async fn hooks(p: Pools, queue: Queue) {
     let mut first: Option<HashMap<PoolRef, bool>> = Some(HashMap::new());
     let mut full = false;
     let mut changes = settings_wait::watch(&p.ctx);
+    // Решение 449 (общее правило): крючки, ждавшие разблокировки секретов (secrets_wait::KEY), — сразу при ней.
+    let mut secrets = secrets_wait::now();
     loop {
         // Полный проход — раз в hooks.recheck_interval_s; при старте все пулы и так новые для цикла.
         if full {
@@ -91,11 +94,14 @@ pub async fn hooks(p: Pools, queue: Queue) {
                 Some(c) = changes.next() => {
                     // Пачка изменений — один проход; только крючки, ждущие именно изменённой настройки.
                     let changed = settings_wait::drain(c, &mut changes);
-                    for r in p.reg.refs() {
-                        let waits = p.checks.pool(&r).hook_wait.is_some_and(|n| changed.contains(&n));
-                        if waits {
-                            fresh.check(&r, one(&p, &r, &mut first)).await;
-                        }
+                    for r in waiting(&p, &changed) {
+                        fresh.check(&r, one(&p, &r, &mut first)).await;
+                    }
+                }
+                // Секреты разблокировали или изменили — крючки, ждавшие их, сразу (решение 449, общее правило).
+                changed = secrets_wait::next(&mut secrets) => {
+                    for r in waiting(&p, &changed) {
+                        fresh.check(&r, one(&p, &r, &mut first)).await;
                     }
                 }
                 _ = queue.notified() => {
@@ -111,6 +117,18 @@ pub async fn hooks(p: Pools, queue: Queue) {
             }
         }
     }
+}
+
+/// Что делает: пулы, чей крючок ждёт одного из `changed` (имена настроек или secrets_wait::KEY). Ошибок нет.
+fn waiting(p: &Pools, changed: &std::collections::HashSet<String>) -> Vec<PoolRef> {
+    let waits = |r: &PoolRef| {
+        p.checks
+            .pool(r)
+            .hook_wait
+            .as_ref()
+            .is_some_and(|n| changed.contains(n))
+    };
+    p.reg.refs().into_iter().filter(waits).collect()
 }
 
 /// Проверка крючка одного пула (нет крючка B/C — проверять нечего). До сводки первого прохода итог идёт в неё

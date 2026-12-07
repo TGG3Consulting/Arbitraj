@@ -51,6 +51,7 @@ static DONE: LazyLock<Mutex<Done>> = LazyLock::new(|| Mutex::new(HashMap::new())
 fn wasted(bnb: Option<Decimal>) -> Vec<Wasted> {
     bnb.filter(|b| !b.is_zero())
         .map(|bnb| Wasted {
+            tx_hash: None,
             what: "approve заранее".into(),
             kind: CostKind::ApproveGas,
             bnb,
@@ -66,12 +67,14 @@ pub fn start(core: &Core, d: &Direction, deal: &Deal, plan: &Calc) {
         return;
     }
     let (core, d, deal, plan) = (core.clone(), d.clone(), deal.clone(), plan.clone());
-    tokio::spawn(async move {
+    // Решение 502: класс сделки (Trade) — в задачу; без него approve шёл Background и держал замок nonce кошелька
+    // (preapprove.rs nonces.acquire) за чтениями блоков Check, а продажа ждала (инцидент KOR 06.12.2026).
+    tokio::spawn(crate::gateway::urgency::inherit(async move {
         let a = Box::pin(ahead(&core, &d, &deal, &plan)).await;
         if a.note.is_some() || !a.gas.is_empty() {
             super::engine::lk(&DONE).insert(deal.id.clone(), a);
         }
-    });
+    }));
 }
 
 /// Что делает: внести итог разрешений заранее в сделку (строка хронологии, газ — в затраты), если задача уже кончилась.
@@ -133,18 +136,48 @@ pub async fn ahead(core: &Core, d: &Direction, deal: &Deal, plan: &Calc) -> Ahea
         },
         Ok(Some(bnb)) => Ahead {
             gas: wasted(Some(bnb)),
+            // Аудит Base/Ethereum: тикер газа площадки DEX (gas_ticker::at), а не всегда BNB.
             note: Some(format!(
-                "approve заранее отправлен и в блоке, пока монета в пути: {} BNB газа (решение 476)",
-                bnb.normalize()
+                "approve заранее отправлен и в блоке, пока монета в пути: {} {} газа (решение 476)",
+                bnb.normalize(),
+                super::gas_ticker::at(&core.inner.deps.settings, &d.sell_on)
+                    .unwrap_or_else(|_| "газовой монеты".into())
             )),
         },
         Err(e) if e.code == ErrorCode::NotApplicable => fail(e.message),
-        Err(e) => Ahead {
-            gas: wasted(e.approve_gas()),
-            note: Some(format!(
-                "approve заранее не прошёл: {} — продажа сделает его перед обменом, как раньше (решение 476)",
-                e.message
-            )),
-        },
+        Err(e) => {
+            // Решение 496: исход разрешения заранее неизвестен — опрашивать его некому: пауза кошелька «ждём
+            // очередь» (снимется событием очереди «свободна»), не площадки.
+            // Кошелёк сделки не определён — как до решения 496: только строка хронологии (пауза площадки без опроса
+            // исхода стояла бы до человека — аудит кода, С2).
+            let acc = super::dex_account::of(core, deal).ok().flatten();
+            if e.code == ErrorCode::OutcomeUnknown && acc.is_some() {
+                let who = super::rules_apply::Who {
+                    acc: acc.as_ref(),
+                    exit: false,
+                    polled: false,
+                };
+                let op = "Разрешение заранее";
+                super::rules_apply::on_error_as(core, op, &d.sell_on, who, Some(&deal.id), &e, 1)
+                    .await;
+            }
+            // Решение 496: газ отмены, занявшей nonce разрешения, — тоже в затраты сделки (с потолком цены отмены он
+            // перестал быть ничтожным).
+            let mut gas = wasted(e.approve_gas());
+            let cancel = e.tx.as_ref().and_then(|t| t.cancel_gas_bnb);
+            gas.extend(cancel.filter(|b| !b.is_zero()).map(|bnb| Wasted {
+                tx_hash: None,
+                what: "отмена approve заранее".into(),
+                kind: CostKind::ApproveGas,
+                bnb,
+            }));
+            Ahead {
+                gas,
+                note: Some(format!(
+                    "approve заранее не прошёл: {} — продажа сделает его перед обменом, как раньше (решение 476)",
+                    e.message
+                )),
+            }
+        }
     }
 }

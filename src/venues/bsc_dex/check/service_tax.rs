@@ -14,7 +14,7 @@
 //! это событие не передаётся (core/tick.rs). Пока налог не измерен ни разу — «не проверено» (возврат USDT отклоняется
 //! с причиной); сбой перепроверки прошлый измеренный налог не стирает (outcome), меняется только причина ожидания.
 //! Нет пула-источника — повтор по «пул готов»; сбой узла, не задана настройка — через tax.retry_s; известен —
-//! перепроверка раз в tax.recheck_interval_s.
+//! перепроверка раз в tax.recheck_interval_s; сбой — и сразу при разблокировке секретов (решение 449, общее правило). Паузы не заданы — ожидание настройки (settings_wait.rs until_ok).
 //! Кто вызывает: pools/market.rs (задача подписки, класс Check очереди узла); outcome, deliver — и тесты.
 //! От чего зависит: check/service_tax_calls.rs (вызовы, разбор), check/simulate.rs, check/sim_base.rs (время блока), check/taxes_util.rs, check/state.rs,
 //! quote/select.rs, wallet/signer.rs, tokens.rs, node/heads.rs, pools/listen.rs (Pools), num.rs.
@@ -38,6 +38,7 @@ use super::super::num;
 use super::super::pools::listen::Pools;
 use super::super::pools::progress::reason_key;
 use super::super::quote::select;
+use super::super::settings_wait;
 use super::super::wallet::signer;
 pub use super::service_tax_calls::{calls, read};
 use super::simulate;
@@ -53,6 +54,9 @@ pub async fn run(p: Pools) {
         let ready = p.signals.ready.notified();
         tokio::pin!(ready);
         ready.as_mut().enable();
+        // Решение 449 (общее правило): номер изменения секретов до пробы — проба, упёршаяся в закрытый ключ кошелька,
+        // повторяется сразу при разблокировке, а не через tax.retry_s.
+        let mut secrets = super::super::secrets_wait::now();
         let (ticker, res) = match p.ctx.text("venue.quote_asset") {
             Ok(t) => {
                 let r = measure(&p).await.map_err(|e| e.message);
@@ -90,23 +94,30 @@ pub async fn run(p: Pools) {
         if !ticker.is_empty() {
             remember(&p, &ticker, &res).await;
         }
+        let failed = res.is_err();
         let wait = if res.is_ok() {
             "tax.recheck_interval_s"
         } else {
             "tax.retry_s"
         };
-        let pause = match p.ctx.settings.integer(wait, At::default()) {
-            Ok(s) => Some(Duration::from_secs(s)),
-            Err(e) => {
-                let msg = format!("Налоги {ticker}: {}", e.message);
-                p.signals.once(&p.ctx, Level::Error, "dex.check", msg).await;
-                None
-            }
+        // Не задана — цикл ждёт настройку и продолжает сам (settings_wait.rs, как check/quoter_cycle.rs и
+        // pass_cycle.rs), а не засыпает навсегда.
+        let pause_s = || {
+            p.ctx
+                .settings
+                .integer(wait, At::default())
+                .map(Duration::from_secs)
+        };
+        let what = format!("Налоги {ticker}");
+        let Some(pause) = settings_wait::until_ok(&p.ctx, &what, "dex.check", pause_s).await else {
+            return;
         };
         tokio::select! {
-            _ = async { match pause { Some(d) => tokio::time::sleep(d).await, None => std::future::pending().await } } => {}
+            _ = tokio::time::sleep(pause) => {}
             // Нет пула-источника — снова, как только прочитан пул (мог появиться источник USDT).
             _ = &mut ready, if no_source => {}
+            // Сбой пробы — снова сразу после разблокировки / изменения секретов (решение 449, общее правило).
+            _ = super::super::secrets_wait::next(&mut secrets), if failed => {}
         }
         if p.out.is_closed() {
             return;
@@ -120,7 +131,10 @@ async fn remember(p: &Pools, ticker: &str, res: &Result<TokenTaxes, String>) {
     let Ok(usdt) = p.tokens.usdt(&p.ctx) else {
         return;
     };
-    let c = outcome(&p.checks, p.ctx.venue(), ticker, usdt, res);
+    let mut c = outcome(&p.checks, p.ctx.venue(), ticker, usdt, res);
+    // Сеть монеты — по правилу core/chain.rs (check/asset_chain.rs): у Base / Ethereum — dex.chain, у сети по умолчанию
+    // — None, как раньше (outcome чистая и сети не знает).
+    c.asset.chain = super::asset_chain::of(&p.ctx);
     deliver(&p.checks, &p.out, c).await;
 }
 
@@ -175,7 +189,7 @@ async fn measure(p: &Pools) -> GatewayResult<Option<TokenTaxes>> {
     let amount = num::to_units(ctx.dec("check.probe_usdt")?, dec).ok_or_else(|| {
         ctx.not_set(
             "check.probe_usdt",
-            "check.probe_usdt не переводится в единицы USDT",
+            format!("check.probe_usdt не переводится в единицы {ticker}"),
         )
     })?;
     let deep = |x: &_| {

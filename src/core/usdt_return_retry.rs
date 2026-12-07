@@ -75,6 +75,12 @@ pub async fn fail(
     tries: u64,
     e: &OpError,
 ) -> bool {
+    // Решение владельца 30.11.2026: конверсия возврата путём круга не прошла по нашей цене — без повторов сразу «не
+    // вернулись» с отметкой части: запись «Ручного управления» с кнопками конверсии (settlement_convert_part.rs).
+    if super::settlement_convert_part::is_miss(e) {
+        st::mark_not_returned(core, deal, amount, from, &e.to_string()).await;
+        return false;
+    }
     let plan = plan(core, from);
     if tries > 0 {
         let of = plan.map(|p| format!(" из {}", p.max)).unwrap_or_default();
@@ -211,7 +217,7 @@ async fn run(core: &Core, deal: &str, at: &VenueId) {
                     from.0,
                     to.0,
                     r.credited,
-                    r.tail()
+                    r.tail(&super::quote_unit::of(core, &from))
                 );
                 log(core, Level::Info, &from, format!("Сделка {deal}: {t}")).await;
                 // Решение 236: затраты возврата — в итог сделки (usdt_return_state::set).

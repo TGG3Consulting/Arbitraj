@@ -140,10 +140,7 @@ fn wake_venue(core: &Core, venue: &VenueId, pools: &[(Address, Address)]) -> usi
         return 0;
     };
     // Решение 430: USDT сети этой площадки DEX (одна DEX — сеть по умолчанию, как раньше).
-    let Ok(tag) = super::chain::tag_of_dex(core, venue) else {
-        return 0;
-    };
-    let Ok(usdt) = super::registry_chains::usdt_of(core, tag.as_ref()) else {
+    let Some(usdt) = super::settlement_pool::current(core, venue) else {
         return 0;
     };
     let depth = extra_hops(core, venue, mids.len());
@@ -162,11 +159,16 @@ fn wake_venue(core: &Core, venue: &VenueId, pools: &[(Address, Address)]) -> usi
     if tokens.is_empty() {
         return 0;
     }
+    // Аудит Base/Ethereum: тот же адрес в другой сети — другая монета; будятся только монеты сети площадки события.
+    let Ok(chain) = super::chain::tag_of_dex(core, venue) else {
+        return 0;
+    };
     let coins: HashSet<Asset> = {
         let tickers = rd(&core.inner.tickers);
         tokens
             .into_iter()
             .flat_map(|p| tickers.by_tokens((p, p)))
+            .filter(|a| a.chain == chain)
             .collect()
     };
     EVENTS.fetch_add(1, Ordering::Relaxed);

@@ -13,16 +13,23 @@
 //! (pool_fail::note: журнал на первую неудачу эпизода и смену кода причины), число повторов — из отметки.
 //! Решение 473: набор topic0 вида изменился за чтение (Balancer V2 с dex.balancer_pool) — постоянная подписка
 //! собирается заново (g.set), временная не остаётся постоянной.
-//! Кто вызывает: pools/session.rs.
+//! Живой бот 29.11.2026: после приёма — список «загружается» ядру (loading.rs publish): исчерпавший
+//! dex.pool_load_retries по отметке 339 пул из него уже выпал (load_spent.rs), монету он не держит.
+//! Живой бот base_dex 29.11.2026: приём разбит на begin / load / finish (admit — они подряд, как раньше), чтобы идущая
+//! сессия разбирала события уже принятых пулов, пока читаются новые (session_admit.rs).
+//! Кто вызывает: pools/session.rs, pools/session_admit.rs.
 //! От чего зависит: group.rs, depth.rs, depth_book.rs (label), reload.rs, pool_fail.rs (paused, отметки), http_wait.rs,
-//! listen.rs (Pools, End).
+//! listen.rs (Pools, End), loading.rs.
 //! Настройки: через вызываемые (feed.stale_after_ms, dex.min_pool_liquidity_usd, dex.pool_load_retries).
 
+use alloy_primitives::B256;
+
+use crate::gateway::errors::GatewayError;
 use crate::storage::journal::Level;
 
 use super::depth_book::label;
 use super::discover::Found;
-use super::group::{Group, Topics};
+use super::group::{Group, Held, Topics};
 use super::listen::{End, Pools};
 use super::reload::{self, Missing};
 use super::{depth, http_wait};
@@ -62,16 +69,53 @@ pub fn unread(p: &Pools, found: &Found, why: &crate::gateway::errors::GatewayErr
     }
 }
 
-/// Принимает в пачку пулы с индексами `new` (см. шапку). Ошибки: End — обрыв, сбой узла или ядро закрыло канал.
+/// Принимает в пачку пулы с индексами `new` (см. шапку): begin → load → finish подряд. Ошибки: End — обрыв, сбой узла
+/// или ядро закрыло канал.
 pub async fn admit(p: &Pools, g: &mut Group, m: &mut Members, new: Vec<usize>) -> Result<(), End> {
-    if new.is_empty() {
+    let Some(plan) = begin(p, g, m, new).await? else {
         return Ok(());
+    };
+    let results = load(p, &plan).await?;
+    finish(p, g, m, plan, results).await
+}
+
+/// Приём, разбитый на части (живой бот base_dex 29.11.2026, session_admit.rs): между begin и finish идёт только чтение
+/// новых пулов (load) — сессия в это время разбирает события уже принятых пулов. Поля — что нужно finish.
+pub struct Plan {
+    /// Индексы новых пулов.
+    new: Vec<usize>,
+    /// Из них читаются сейчас (не на паузе 339) — в порядке items.
+    read: Vec<usize>,
+    /// Копии (пул, тикер) читаемых — чтение не держит заём пачки (Members).
+    items: Vec<(Found, String)>,
+    /// Блок B чтения.
+    block: u64,
+    /// Временная подписка «все события» на новые пулы.
+    tmp: Held,
+    /// Решение 473: набор topic0 вида до чтения.
+    before: Option<Vec<B256>>,
+}
+
+/// topic0 вида первого из пулов (решение 473). Ошибок нет.
+fn topics_of(l: &[&Found]) -> Option<Vec<B256>> {
+    l.first().map(|f| super::events::topics(f.family))
+}
+
+/// Начало приёма: временная подписка, блок B, ожидание HTTP до B, пулы на паузе 339 — в очередь повтора. Возвращает:
+/// план (None — новых пулов нет). Ошибки: End — обрыв, сбой узла.
+pub async fn begin(
+    p: &Pools,
+    g: &mut Group,
+    m: &mut Members,
+    new: Vec<usize>,
+) -> Result<Option<Plan>, End> {
+    if new.is_empty() {
+        return Ok(None);
     }
     m.deep.resize(m.pools.len(), true);
     let list: Vec<&Found> = new.iter().map(|i| &m.pools[*i].0).collect();
     // Решение 473: события вида Balancer V2 (dex.balancer_pool) известны только после чтения пула — набор topic0 до и
-    // после чтения; изменился — временная подписка не становится постоянной (ниже). У прочих видов набор не меняется.
-    let topics_of = |l: &[&Found]| l.first().map(|f| super::events::topics(f.family));
+    // после чтения; изменился — временная подписка не становится постоянной (finish). У прочих видов набор не меняется.
     let before = topics_of(&list);
     let tmp = g.subscribe(&list, Topics::Full).await.map_err(broken)?;
     let block = g.block().await.map_err(broken)?;
@@ -95,16 +139,43 @@ pub async fn admit(p: &Pools, g: &mut Group, m: &mut Members, new: Vec<usize>) -
         m.deep[i] = true;
         depth::mark(p, r, false);
     }
-    // Состояние всех новых пулов — пачками на одном блоке (решение 61), а не по одному.
-    let items: Vec<(&super::discover::Found, &str)> = read
-        .iter()
-        .map(|&i| (&m.pools[i].0, m.pools[i].1.as_str()))
-        .collect();
-    let results = if items.is_empty() {
-        Vec::new()
-    } else {
-        reload::load_many(p, &items, block).await?
-    };
+    let items = read.iter().map(|&i| m.pools[i].clone()).collect();
+    Ok(Some(Plan {
+        new,
+        read,
+        items,
+        block,
+        tmp,
+        before,
+    }))
+}
+
+/// Чтение новых пулов плана — пачками на одном блоке B (решение 61), а не по одному. Возвращает: итог по каждому
+/// читаемому (порядок plan.read). Ошибки: End — ядро закрыло канал.
+pub async fn load(p: &Pools, plan: &Plan) -> Result<Vec<Result<(), GatewayError>>, End> {
+    let items: Vec<(&Found, &str)> = plan.items.iter().map(|(f, t)| (f, t.as_str())).collect();
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    reload::load_many(p, &items, plan.block).await
+}
+
+/// Конец приёма: итоги чтения → глубокие и мелкие, очередь повтора, составы постоянных подписок, отписка от временной.
+/// Ошибки: End — обрыв, сбой узла или ядро закрыло канал.
+pub async fn finish(
+    p: &Pools,
+    g: &mut Group,
+    m: &mut Members,
+    plan: Plan,
+    results: Vec<Result<(), GatewayError>>,
+) -> Result<(), End> {
+    let Plan {
+        new,
+        read,
+        tmp,
+        before,
+        ..
+    } = plan;
     for (&i, res) in read.iter().zip(results) {
         let (found, ticker) = &m.pools[i];
         if let Err(why) = res {
@@ -126,7 +197,7 @@ pub async fn admit(p: &Pools, g: &mut Group, m: &mut Members, new: Vec<usize>) -
                 p.ctx.log(Level::Warn, "dex.pool", msg, None).await;
             }
             // Ждёт незаданную настройку — «застрял»: сводку первого прохода не держит (loading.rs).
-            p.loading.stuck(p, r, why.setting.is_some());
+            p.loading.stuck(p, r, why.setting.clone());
             m.missing.push(Missing {
                 i,
                 tries: done_tries(p, r),
@@ -139,9 +210,15 @@ pub async fn admit(p: &Pools, g: &mut Group, m: &mut Members, new: Vec<usize>) -
         m.deep[i] = depth::deep(p, r).await;
         depth::mark(p, r, !m.deep[i]);
     }
+    // Живой бот 29.11.2026 (base_dex, f9c83908): пул, исчерпавший dex.pool_load_retries по отметке 339 (на паузе —
+    // `later`, или только что снова не прочитался), «загружается» больше не считается (load_spent.rs, loading.rs) —
+    // список ядру и сигнал «пул готов» сразу, а не после следующего чтения через паузу до dex.pool_fail_pause_max_ms
+    // (раньше из загрузки его убирал только reload.rs retry после чтения, и монета ждала «пулы ещё загружаются»).
+    p.loading.publish(p).await;
     let full: Vec<usize> = (0..m.pools.len()).filter(|i| m.deep[*i]).collect();
     let thin: Vec<usize> = (0..m.pools.len()).filter(|i| !m.deep[*i]).collect();
     // Начало сессии без мелких пулов: временная подписка и есть постоянная — без второй подписки.
+    let list: Vec<&Found> = new.iter().map(|i| &m.pools[*i].0).collect();
     let same = topics_of(&list) == before;
     if g.full.is_none() && full == new && same {
         g.full = Some((tmp, new));

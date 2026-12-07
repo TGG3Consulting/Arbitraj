@@ -28,12 +28,13 @@ pub fn gas_asset(gas: &str) -> Asset {
     }
 }
 
-/// Газ сети и чаевые канала: платятся с BNB кошелька (резерв на газ, risk.min_bnb_balance), а не из монеты сделки —
-/// даже когда монета сделки сама BNB (решение 62). Ошибок нет.
+/// Газ сети и чаевые канала: платятся монетой газа сети с кошелька (dex.gas_ticker; резерв на газ, risk.min_bnb_balance),
+/// а не из монеты сделки — даже когда монета сделки сама монета газа (BNB на BSC, решение 62). Ошибок нет.
 pub fn is_gas(k: CostKind) -> bool {
     matches!(
         k,
         CostKind::Gas
+            | CostKind::ProtocolFee
             | CostKind::ApproveGas
             | CostKind::TransferGas
             | CostKind::WrapGas
@@ -42,13 +43,13 @@ pub fn is_gas(k: CostKind) -> bool {
 }
 
 /// Затрата в монете сделки — уменьшает количество (комиссия биржи в монете, налог): та же валюта и не газ.
-/// Газ в BNB у сделки с BNB — не в количестве, а в затратах (решение 62). Ошибок нет.
+/// Газ в монете газа у сделки с этой же монетой — не в количестве, а в затратах (решение 62). Ошибок нет.
 pub fn in_coin(c: &Cost, coin: &str) -> bool {
     c.asset == coin && !is_gas(c.kind)
 }
 
 /// Затрата перегона USDT (решение 34) в расчёте: вид UsdtReturn — кроме газа: газ перевода остаётся газом (платится из
-/// резерва BNB кошелька, в количество монет не идёт — in_coin; предпроверка резерва его видит — решение 62).
+/// резерва монеты газа кошелька, в количество монет не идёт — in_coin; предпроверка резерва его видит — решение 62).
 /// Принимает: затрату стоимости вывода USDT. Возвращает: затрату для строки «возврат USDT». Ошибок нет.
 pub fn usdt_return(mut c: Cost) -> Cost {
     if !is_gas(c.kind) {
@@ -59,18 +60,21 @@ pub fn usdt_return(mut c: Cost) -> Cost {
 
 /// Курсы для перевода затрат одной сделки.
 pub struct Rates {
-    /// Котируемые монеты площадок сделки (venue.quote_asset) — считаются равными USDT.
+    /// Котируемые монеты площадок сделки (venue.quote_asset) — считаются равными валюте учёта (evm_profiles::LEDGER_QUOTE).
     pub quote: Vec<String>,
-    /// Тикер монеты сделки и её цена в USDT.
+    /// Тикер монеты сделки и её цена в валюте учёта.
     pub coin: String,
     pub coin_price: Decimal,
-    /// Живые цены остальных валют затрат (BNB, промежуточные монеты), USDT за единицу.
+    /// Живые цены остальных валют затрат (монета газа сети, промежуточные монеты), в валюте учёта за единицу.
     pub prices: HashMap<String, Decimal>,
 }
 
-/// Затрата в USDT. Принимает: затрату, курсы. Ошибки: нет курса валюты затраты («не торгуем вслепую»).
+/// Затрата в валюте учёта. Принимает: затрату, курсы. Ошибки: нет курса валюты затраты («не торгуем вслепую»).
 pub fn to_usdt(c: &Cost, r: &Rates) -> Result<Decimal, String> {
-    if r.quote.iter().any(|q| q == &c.asset) {
+    // rates и PlanCosts::rates намеренно не запрашивают курс для нулевой суммы.
+    if c.amount.is_zero() {
+        Ok(Decimal::ZERO)
+    } else if r.quote.iter().any(|q| q == &c.asset) {
         Ok(c.amount)
     } else if c.asset == r.coin {
         Ok(c.amount * r.coin_price)
@@ -78,8 +82,10 @@ pub fn to_usdt(c: &Cost, r: &Rates) -> Result<Decimal, String> {
         Ok(c.amount * p)
     } else {
         Err(format!(
-            "затрата {:?} в {} — нет живой цены для пересчёта в USDT",
-            c.kind, c.asset
+            "затрата {:?} в {} — нет живой цены для пересчёта в {}",
+            c.kind,
+            c.asset,
+            crate::settings::evm_profiles::LEDGER_QUOTE
         ))
     }
 }
@@ -171,7 +177,17 @@ pub async fn rates(
     }
     let mut prices = HashMap::new();
     for (ticker, qty) in need.into_iter().filter(|(_, q)| !q.is_zero()) {
-        prices.insert(ticker.clone(), price_of(deps, cex, &ticker, qty).await?);
+        let price = price_of(deps, cex, &ticker, qty).await.map_err(|e| {
+            let sources = costs
+                .iter()
+                .filter(|c| c.asset == ticker && !c.amount.is_zero())
+                .take(4)
+                .map(|c| format!("{:?} {}", c.kind, c.amount.normalize()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("валюта затрат {ticker}, строки расчёта (до 4): {sources}; {e}")
+        })?;
+        prices.insert(ticker, price);
     }
     Ok(Rates {
         quote,

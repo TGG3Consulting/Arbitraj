@@ -12,9 +12,9 @@
 //! оракул пула, math/fee_algebra_v1.rs), не globalState.fee.
 //! От чего зависит: ctx.rs, node/call.rs (view/view_many, Multicall3 — решение 83), pools/abi_algebra.rs, fusion_fee.rs, load_cl.rs
 //! (i24), load_v2v3.rs (band_words, read_band_words), ticks.rs, core/types (PoolState).
-//! Настройки: dex.tick_words [bsc_dex] (сколько слов битмапа читать в каждую сторону от текущего);
-//! dex.tick_read_band_pct [bsc_dex] (необязательная, решение 296: не меньше слов полосы чтения при шаге пула);
-//! dex.tick_read_band_algebra_pct [bsc_dex] (необязательная, решение 319: задана — полоса чтения Algebra берётся из неё
+//! Настройки: dex.tick_words [площадка DEX] (сколько слов битмапа читать в каждую сторону от текущего);
+//! dex.tick_read_band_pct [площадка DEX] (необязательная, решение 296: не меньше слов полосы чтения при шаге пула);
+//! dex.tick_read_band_algebra_pct [площадка DEX] (необязательная, решение 319: задана — полоса чтения Algebra берётся из неё
 //! вместо dex.tick_read_band_pct).
 //!
 //! ФАКТ кода (решение 463): исходник пула THENA Fusion на Sourcify (chain 56, пул 0x1b9a…ef7d и деплоер 0xc89F…7358 —
@@ -55,6 +55,7 @@ pub async fn load(
     pool: Address,
     known: Option<i32>,
     tag: &str,
+    step: Option<u32>,
 ) -> GatewayResult<(PoolState, TickMap)> {
     let gs = call::view(ctx, pool, &IAlgebraPool::globalStateCall {}, tag).await?;
     let liquidity = call::view(ctx, pool, &IAlgebraPool::liquidityCall {}, tag).await?;
@@ -73,7 +74,7 @@ pub async fn load(
         index: gs.timepointIndex,
         fee: u32::from(gs.fee),
     };
-    let fee = fusion_fee::next_fee(ctx, pool, head, tag).await?;
+    let fee = fusion_fee::next_fee(ctx, pool, head, tag,step).await?;
     let state = PoolState::Algebra {
         sqrt_price_x96: U256::from(gs.price),
         tick,

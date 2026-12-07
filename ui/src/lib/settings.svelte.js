@@ -4,11 +4,14 @@
 //   Значения обновляются на лету из живого потока ({"type":"settings"}), при «lagged» — перечитываются.
 //   Значений по умолчанию нет: не задано — значит в values нет записи.
 // Кто вызывает: App.svelte (start), экраны «Настройки», «Уведомления», «Площадки», components/SettingEditor.svelte,
-//   components/SettingCard.svelte и pages/Venues.svelte (shownAtVenue, решение 283).
+//   components/SettingCard.svelte и pages/Venues.svelte (shownAtVenue, решение 283); components/ChannelCard.svelte,
+//   DexCycles.svelte, ExecutorDeploy.svelte (gasTicker, quoteAsset — подписи монет площадки, аудит 28.11.2026).
 // От чего зависит: lib/api.js, lib/live.svelte.js, lib/flight.js (один запрос в полёте).
 // Настройки: читает и показывает любые.
 
 import { get, put } from './api.js';
+import {baseNetwork} from './baseNetwork.js';
+import {ryzeBookSetting} from './ryzeBookBudget.js';
 import { onLive, lagFor } from './live.svelte.js';
 import { flight } from './flight.js';
 
@@ -63,8 +66,9 @@ export function start() {
  * Принимает: имя, область {kind, id?}, значение (null — очистить). Возвращает: ничего.
  * Ошибки: Error с текстом бэкенда как есть.
  */
-export async function setValue(name, scope, value) {
+export async function setValue(name, scope, value, compare) {
   const body = { name, scope: scope.kind === 'Global' ? { kind: 'Global' } : scope, value };
+  if (compare !== undefined) body.compare = {value:compare};
   const change = await put('/api/settings', body);
   if (change) {
     const key = valueKey(name, scope);
@@ -84,8 +88,22 @@ export const defOf = (name) => store.schema?.settings.find((d) => d.name === nam
  */
 export function shownAtVenue(def, v) {
   if (def.venue_for !== 'Dex') return true;
+  if (ryzeBookSetting(def.name) && !baseNetwork(v,store.schema?.dex_profiles,store.values,true)) return false;
   return store.venueKinds.find((x) => x.id === v)?.kind !== 'Cex';
 }
+
+/**
+ * Аудит 28.11.2026: тикер монеты газа площадки DEX — значение dex.gas_ticker этой площадки (GET /api/settings, уже в
+ * store.values): BNB у BSC, ETH у Base и Ethereum. Принимает: id площадки. Возвращает: тикер или подпись «монета газа»,
+ * если настройка не задана (тогда площадка и не торгует).
+ */
+export const gasTicker = (v) => store.values[valueKey('dex.gas_ticker', { kind: 'Venue', id: v })] || 'монета газа';
+
+/**
+ * Аудит 28.11.2026: расчётная монета площадки — значение venue.quote_asset этой площадки (USDT у BSC). Принимает: id
+ * площадки. Возвращает: тикер или подпись «расчётная монета», если не задана.
+ */
+export const quoteAsset = (v) => store.values[valueKey('venue.quote_asset', { kind: 'Venue', id: v })] || 'расчётная монета';
 
 /**
  * Подпись области «площадка» у настройки. Решение 118 (Я-4, Я-23): время в пути = отправка у источника + зачисление у

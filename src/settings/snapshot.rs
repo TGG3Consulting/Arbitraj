@@ -24,7 +24,10 @@ use super::value::Scope;
 /// всё на каждую запись. Пустых внутренних карт нет (put убирает их) — обход и «есть ли область» те же, что у плоской
 /// карты.
 #[derive(Clone, Default)]
-pub struct Values(HashMap<String, Arc<HashMap<Scope, Value>>>);
+pub struct Values(
+    HashMap<String, Arc<HashMap<Scope, Value>>>,
+    Arc<HashMap<Scope, Arc<super::tip_matrix::Matrix>>>,
+);
 
 impl Values {
     /// Что делает: значение ровно в этой области. Принимает: имя, область. Возвращает: ссылку или None. Ошибок нет.
@@ -34,6 +37,15 @@ impl Values {
 
     /// Что делает: задаёт (Some) или убирает (None) значение. Принимает: имя, область, значение. Ошибок нет.
     pub fn put(&mut self, name: &str, scope: &Scope, value: Option<Value>) {
+        if name == "channel.tip_matrix" {
+            let parsed = value.as_ref().and_then(|raw| super::tip_matrix::Matrix::parse(raw).ok());
+            let matrices = Arc::make_mut(&mut self.1);
+            if let Some(matrix) = parsed {
+                matrices.insert(scope.clone(), Arc::new(matrix));
+            } else {
+                matrices.remove(scope);
+            }
+        }
         match value {
             Some(v) => {
                 if !self.0.contains_key(name) {
@@ -64,6 +76,17 @@ impl Values {
         self.0
             .iter()
             .flat_map(|(n, m)| m.iter().map(move |(s, v)| (n.as_str(), s, v)))
+    }
+
+    pub(super) fn tip_matrix(&self, scope: &Scope) -> Option<Arc<super::tip_matrix::Matrix>> {
+        self.1.get(scope).cloned()
+    }
+
+    pub(super) fn named(&self, name: &str) -> impl Iterator<Item = (&Scope, &Value)> {
+        self.0
+            .get(name)
+            .into_iter()
+            .flat_map(|values| values.iter())
     }
 
     /// Что делает: есть ли хоть одно значение в этой области. Ошибок нет.

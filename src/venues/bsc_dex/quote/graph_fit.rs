@@ -90,12 +90,20 @@ type Rule<'a> = Box<dyn Fn(&[Leg]) -> bool + Send + Sync + 'a>;
 /// Подмножества, исполнимые по построению: имя и правило пути. Неприменимые (нет бандла, исполнителя для BNB) — нет.
 fn subsets(ctx: &Ctx, native: bool) -> Vec<(&'static str, Rule<'_>)> {
     let mut out: Vec<(&'static str, Rule<'_>)> = vec![(
-        "S1 — один Universal Router PancakeSwap (одна транзакция)",
+        "S1 — один Universal Router умного роутера (одна транзакция)",
         Box::new(move |l: &[Leg]| {
             l.iter()
                 .all(|h| !h.entry.family.fork && smart_ok(ctx, h.entry.family))
         }),
     )];
+    if !native {
+        out.push((
+            "Прямой вызов модуля одного рынка",
+            Box::new(|leg: &[Leg]| {
+                matches!(leg, [hop] if hop.entry.family.tradable && hop.entry.family.direct_module() && !hop.entry.family.variant.wallet_module())
+            }),
+        ));
+    }
     if !native || executor::native_capable(ctx) {
         out.push((
             "S2 — через исполнитель кошелька (одна транзакция)",
@@ -112,12 +120,17 @@ fn subsets(ctx: &Ctx, native: bool) -> Vec<(&'static str, Rule<'_>)> {
         out.push((
             "S3 — бандл свопов, каждая доля внутри одного роутера",
             Box::new(move |l: &[Leg]| {
+                if l.len() != 1 && l.iter().any(|h| h.entry.family.direct_module()) {
+                    return false;
+                }
                 let r: Vec<_> = l
                     .iter()
                     .map(|h| graph_exec::exec_router(ctx, h.entry.family).ok())
                     .collect();
-                l.iter()
-                    .all(|h| h.entry.family.tradable && !(native && h.entry.family.fork))
+                // spec-K К-1: свопов не больше, чем примет бандловый канал (channel.bundle_max_txs).
+                super::super::send::planned_bundle_fits(ctx, l.len()).is_ok()
+                    && l.iter()
+                        .all(|h| h.entry.family.tradable && !(native && h.entry.family.fork))
                     && r.first()
                         .is_some_and(|f| f.is_some() && r.iter().all(|x| x == f))
             }),

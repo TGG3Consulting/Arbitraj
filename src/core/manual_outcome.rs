@@ -41,7 +41,7 @@ pub async fn sold(core: &Core, deal: &Deal, why: &str, r: &TradeResult, left: De
             hu::qty(left)
         ));
     }
-    if let Some(ret) = return_text(deal) {
+    if let Some(ret) = return_text(core, deal) {
         text.push_str(&format!("; {ret}"));
     }
     if let Some(res) = deal.result_usd {
@@ -56,39 +56,42 @@ pub async fn sold(core: &Core, deal: &Deal, why: &str, r: &TradeResult, left: De
 
 /// Решение 235: возврат USDT закрытой сделки словами — по частям возврата (usdt_return_parts.rs): начат (сумма, откуда,
 /// куда; зачисление придёт уведомлением usdt.relayed), вернулись, ждёт повтора, не вернётся сам (причина); частей нет, а
-/// «Продать и перегнать» продала на площадке покупки — «не нужен». Принимает: сделку. Возвращает: None — возврата нет.
-/// Ошибок нет.
-pub fn return_text(deal: &Deal) -> Option<String> {
+/// «Продать и перегнать» продала на площадке покупки — «не нужен». Аудит Base/Ethereum: суммы — в монете площадки части
+/// (quote_unit.rs): сумма — монетой площадки, откуда, зачислено — монетой площадки, куда. Принимает: ядро, сделку.
+/// Возвращает: None — возврата нет. Ошибок нет.
+pub fn return_text(core: &Core, deal: &Deal) -> Option<String> {
+    let am = |v: &crate::core::types::VenueId, d: &Decimal| super::quote_unit::amount(core, v, *d);
     use super::usdt_return_state::UsdtReturn as U;
     let parts: Vec<String> = super::usdt_return_parts::all(deal)
         .into_iter()
         .map(|p| match p {
             U::Pending { amount, from, to } => format!(
                 "возврат {} {} начат (зачисление — отдельным сообщением)",
-                hu::usd(*amount),
+                am(from, amount),
                 hu::route(&from.0, &to.0)
             ),
             U::Done {
                 credited, from, to, ..
             } => format!(
-                "USDT вернулись {}: зачислено {}",
+                "выручка вернулась {}: зачислено {}",
                 hu::route(&from.0, &to.0),
-                hu::usd(*credited)
+                am(to, credited)
             ),
             U::Retrying {
                 amount, from, why, ..
             } => format!(
                 "возврат {} с {} ждёт повтора: {why}",
-                hu::usd(*amount),
+                am(from, amount),
                 hu::venue(&from.0)
             ),
-            U::NotReturned { amount, at, why } => format!(
-                "USDT {} на {} сами не вернутся: {why}",
-                hu::usd(*amount),
+            U::NotReturned { amount, at, why, .. } => format!(
+                "{} на {} сами не вернутся: {why}",
+                am(at, amount),
                 hu::venue(&at.0)
             ),
             U::Manual {
                 amount,
+                at,
                 to,
                 credited,
                 ..
@@ -96,13 +99,13 @@ pub fn return_text(deal: &Deal) -> Option<String> {
                 // Решение 236, дополнение п. 2: зачислено — ответ человека.
                 Some(c) => format!(
                     "{} перегнаны на {} вручную, зачислено {}",
-                    hu::usd(*amount),
+                    am(at, amount),
                     hu::venue(&to.0),
-                    hu::usd(*c)
+                    am(at, c)
                 ),
                 None => format!(
                     "{} перегнаны на {} вручную (зачисление не указано — затраты возврата неизвестны)",
-                    hu::usd(*amount),
+                    am(at, amount),
                     hu::venue(&to.0)
                 ),
             },
@@ -113,7 +116,7 @@ pub fn return_text(deal: &Deal) -> Option<String> {
     }
     (deal.return_usdt && deal.at == deal.direction.buy_on).then(|| {
         format!(
-            "перегон USDT не нужен — выручка уже на площадке покупки {}",
+            "перегон выручки не нужен — она уже на площадке покупки {}",
             hu::venue(&deal.at.0)
         )
     })

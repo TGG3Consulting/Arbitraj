@@ -22,6 +22,14 @@ use super::engine::{Core, lk, rd};
 /// Цели перегона по настройкам и справочнику. Принимает: ядро, сделку. Возвращает: (цели; причины, почему площадки
 /// не цели или перегона нет вовсе — для хронологии). Ошибок нет.
 pub fn targets(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
+    targets_for(core, deal, deal.held_asset())
+}
+
+pub(super) fn targets_for(
+    core: &Core,
+    deal: &Deal,
+    asset: &crate::core::types::Asset,
+) -> (Vec<VenueId>, Vec<String>) {
     let from = &deal.at;
     let mut skip = vec![];
     if let Some(p) = lk(&core.inner.risk).venue_paused.get(from).cloned() {
@@ -41,12 +49,15 @@ pub fn targets(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
         ));
     }
     let coins = rd(&core.inner.coins);
-    let Some(e) = super::ticker_index::find(core, &coins, &deal.direction.asset) else {
+    let Some(e) = super::ticker_index::find(core, &coins, asset) else {
         skip.push("монеты нет в справочнике — перегона нет".into());
         return (vec![], skip);
     };
     if !e.at(from).is_some_and(|p| p.can_send) {
-        skip.push(format!("вывод с {} по BSC закрыт — перегона нет", from.0));
+        skip.push(format!(
+            "вывод с {} по сети сделки закрыт — перегона нет",
+            from.0
+        ));
     }
     if !skip.is_empty() {
         return (vec![], skip);
@@ -62,7 +73,10 @@ pub fn targets(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
         // Решение 249: правила биржа ↔ биржа относительно пути монеты сделки (cex_link.rs).
         let link = super::cex_link::relay_block(core, deal, to);
         let why = if !p.can_receive || !p.can_sell {
-            Some("приём по BSC или продажа через API закрыты".to_string())
+            // Аудит Base/Ethereum: сеть — сеть монеты сделки, а не всегда BSC.
+            let net = super::chain::of_core(core, asset)
+                .map_or_else(|_| "сети монеты".to_string(), |c| c.0);
+            Some(format!("приём по {net} или продажа через API закрыты"))
         } else if !super::registry_sync::enabled(core, to) {
             Some("площадка выключена (venue.enabled)".into())
         } else if let Some(x) = paused.get(to) {
@@ -72,7 +86,7 @@ pub fn targets(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
         } else {
             match super::dex_account::for_relay(core, deal, to) {
                 Err(e) => Some(e),
-                Ok(acc) => super::wallet_pause::paused(core, acc.as_ref())
+                Ok(acc) => super::wallet_pause::paused_target(core, to, acc.as_ref())
                     .map(|w| format!("{} на паузе ({})", w.who(), w.why)),
             }
         };

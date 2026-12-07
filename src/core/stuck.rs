@@ -75,15 +75,14 @@ pub async fn handle_as_is(core: &Core, mut deal: Deal, why: StuckReason) {
         }
     };
     deal.step = Step::Stuck;
-    deal.note(format!("Застрявшая монета ({}): режим {mode}", why.text()));
+    // Аудит 28.11.2026: заголовок GasReserve — тикером газа сети монеты (dex.gas_ticker), а не «BNB».
+    let gas = super::gas_ticker::of_asset(core, &deal.direction.asset).ok();
+    let why_text = why.text_gas(gas.as_deref());
+    deal.note(format!("Застрявшая монета ({why_text}): режим {mode}"));
     super::ledger::save(core, &deal).await;
     let text = format!(
         "{}: {} {} на {} — {}, режим {mode}",
-        deal.id,
-        deal.qty,
-        deal.direction.asset.ticker,
-        deal.at.0,
-        why.text()
+        deal.id, deal.qty, deal.direction.asset.ticker, deal.at.0, why_text
     );
     core.inner
         .deps
@@ -91,10 +90,13 @@ pub async fn handle_as_is(core: &Core, mut deal: Deal, why: StuckReason) {
         .await;
     // Решение 164: в Telegram — по-человечески (режим — словами, числа округлены).
     // Решение 220: заголовок и причина — настоящие (не всегда «невыгодно»).
-    let mut tg = Msg::new(h::WARN, format!("Монета застряла: {}", why.title()))
-        .card(super::deal_card::card(&deal));
+    let mut tg = Msg::new(
+        h::WARN,
+        format!("Монета застряла: {}", why.title_gas(gas.as_deref())),
+    )
+    .card(super::deal_card::card(&deal));
     if why != StuckReason::Unprofitable {
-        tg = tg.reason(&why.text());
+        tg = tg.reason(&why_text);
     }
     let tg = tg
         .kv("Что бот делает", mode_name(&mode))
@@ -107,7 +109,7 @@ pub async fn handle_as_is(core: &Core, mut deal: Deal, why: StuckReason) {
     // Варианты настройки — wait / loss_limit / relay (settings/catalog/trade.rs).
     // Решение 417 (CI t201, как 580e950f ветки feat/arbitrum): ветки режима — в куче (Box::pin): их будущие (продажа,
     // перегон, алерт) крупные и вложены в будущее handle_as_is целиком — тест core_exec_book_238 переполнял стек.
-    // Ревью t201 (М-3): GasReserve (BNB на DEX, газ продажи не помещается сверх резерва) — «Перегон» без продажи здесь
+    // Ревью t201 (М-3): GasReserve (монета газа на DEX — BNB в BSC, газ продажи не помещается сверх резерва) — «Перегон» без продажи здесь
     // при итоге ≥ 0 (иначе быстрый круг «режим → продажа → газ не помещается → режим»), прежнее поведение.
     let profit_first = !matches!(why, StuckReason::GasReserve(_));
     match mode.as_str() {
@@ -142,7 +144,8 @@ async fn wait(core: &Core, mut deal: Deal) {
     let until = Instant::now() + Duration::from_millis(ms);
     let mut first = true;
     while ticks.next(core, &deal, Some(until)).await {
-        match Box::pin(super::sell_turn_fresh::once(core, &deal)).await {
+        let raw = Box::pin(super::sell_turn_fresh::once(core, &deal)).await;
+        match Box::pin(super::sell_turn_fresh::settled(core, &deal, raw)).await {
             // Решение 47: выгодно — итог сделки не ниже нуля.
             Ok((v, _, _)) if super::sell::profitable(&deal, v) => {
                 // Решение 247: пере-замер — по тому же условию «выгодно» (итог ≥ 0 — порог убытка 0).
@@ -208,7 +211,8 @@ async fn loss_limit(core: &Core, mut deal: Deal) {
     // Ревью 2 t201 (М-1): под ходом котировки нет — снова цикл котировки (ждём тика монеты), а не сразу алерт.
     loop {
         let value = loop {
-            match Box::pin(super::sell_turn_fresh::once(core, &deal)).await {
+            let raw = Box::pin(super::sell_turn_fresh::once(core, &deal)).await;
+            match Box::pin(super::sell_turn_fresh::settled(core, &deal, raw)).await {
                 Ok((v, _, _)) => break v,
                 Err(e) if q::not_configured(&e) => {
                     return q::halt_not_configured(core, deal, &e).await;
@@ -248,14 +252,14 @@ async fn loss_limit(core: &Core, mut deal: Deal) {
                     }
                     HereOk::Sold | HereOk::Gone => return,
                 };
-            let (loss, why) = over_max(&d, Some(v), max);
-            return Box::pin(super::manual::raise_alert(core, d, loss, why, None)).await;
+            let (_, why) = over_max(&d, Some(v), max);
+            return Box::pin(super::manual::raise_quoted(core, d, Some(v), why, None)).await;
         }
         let why = h::loss_vs_max(loss, max, false);
-        return Box::pin(super::manual::raise_alert(
+        return Box::pin(super::manual::raise_quoted(
             core,
             deal,
-            Some(loss),
+            Some(value),
             why,
             None,
         ))

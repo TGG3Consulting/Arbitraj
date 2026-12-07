@@ -35,8 +35,14 @@ pub async fn cycle(
     req: CycleTradeRequest,
     pend: &PendingRef,
 ) -> GatewayResult<Option<CycleTradeResult>> {
-    let c = SwapCtx::of(pend);
-    let tr = cycle_steps::trade_request(&req);
+    let mut c = SwapCtx::of(pend);
+    if c.as_ref().and_then(|v| v.cycle.as_ref()).is_none()
+        && let Ok((hash, _)) = super::resolve::keys(p, pend)
+        && let Some(m) = super::send::tip_variants::load(&p.ctx, hash).await?
+    {
+        c = Some(super::send::tip_variants::proof(&p.ctx, &m).await?.parse);
+    }
+    let tr = cycle_steps::trade_request(&p.ctx, &req);
     match super::resolve::trade(p, tr, pend).await? {
         None => Ok(None),
         Some(t) => cycle_ref::finish(&p.ctx, t, c.as_ref()).map(Some),

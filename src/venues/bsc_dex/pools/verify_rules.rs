@@ -61,6 +61,20 @@ pub fn fill(f: &Family, r: &mut Read, got: &[Result<Bytes, String>]) -> Result<(
         Proto::CamelotV2 => {}
         // Решение 470: Aero Basic — полей сверх factory/token0/token1 нет (verify_calls.rs).
         Proto::AeroBasic => {}
+        Proto::Slipstream if f.variant == super::family_variant::Variant::SolidlyCl => {
+            let head = super::solidly_v3::ISolidlyV3::slot0Call::abi_decode_returns_validate(
+                bytes(3, "slot0()")?,
+            )
+            .map_err(dec)?;
+            let spacing =
+                P::tickSpacingCall::abi_decode_returns_validate(bytes(4, "tickSpacing()")?)
+                    .map_err(dec)?;
+            if !head.unlocked || head.fee.to::<u32>() > 100_000 || spacing.as_i32() <= 0 {
+                return Err("Solidly V3: некорректные значения в заголовке пула".into());
+            }
+            r.fee = Some(head.fee.to());
+            r.spacing = Some(spacing.as_i32());
+        }
         // KyberSwap Elastic (решение 81): swapFeeUnits → fee (feeUnits), tickDistance → spacing. Нет lmPool (не V3).
         Proto::KyberElastic => {
             r.fee = Some(
@@ -91,6 +105,21 @@ pub fn fill(f: &Family, r: &mut Read, got: &[Result<Bytes, String>]) -> Result<(
 /// у Uniswap V3 его нет (UniswapV3Pool.sol без fallback — вызов откатывается). Вид DEX должен совпасть с пулом:
 /// разбор событий и slot0 у них разный. Принимает: вид, ответ lmPool(). Ошибка — причина отказа.
 pub fn v3_abi(f: &Family, lm: Option<&Result<Bytes, String>>) -> Result<(), String> {
+    // UNXwapV3Pool имеет lmPool(), но испускает семиполевой Uniswap Swap. Фабрику и реестр
+    // проверяем обычным путём. У других видов V3 требования к LM остаются прежними.
+    if f.variant == super::family_variant::Variant::UniswapV3Lm {
+        return match lm {
+            Some(Ok(data))
+                if data.len() == 32 && P::lmPoolCall::abi_decode_returns_validate(data).is_ok() =>
+            {
+                Ok(())
+            }
+            _ => Err(format!(
+                "{}: для форка Uniswap V3 с LM нужен ответ lmPool() по ABI адреса",
+                f.id
+            )),
+        };
+    }
     let has = matches!(lm, Some(Ok(b)) if b.len() >= 32);
     match (f.proto, has) {
         (Proto::PancakeV3, false) => Err(format!(
@@ -98,7 +127,7 @@ pub fn v3_abi(f: &Family, lm: Option<&Result<Bytes, String>>) -> Result<(), Stri
             f.id
         )),
         (Proto::UniswapV3, true) => Err(format!(
-            "пул отвечает lmPool() — это пул PancakeSwap V3, а вид DEX {} — Uniswap V3",
+            "пул отвечает lmPool() — обычный вид Uniswap V3 для DEX {} не подходит",
             f.id
         )),
         _ => Ok(()),
@@ -113,6 +142,9 @@ pub fn check(c: &Candidate, expected_factory: Address, r: &Read) -> Result<(), S
             "factory() пула = {}, у DEX {} фабрика {expected_factory} (dex.factory)",
             r.factory, c.family.id
         ));
+    }
+    if c.family.variant == super::family_variant::Variant::RingFew {
+        return Err("Ring: нужна проверка обеих обёрток через ring_proof".into());
     }
     let want = sorted(c.coin, c.quote);
     if (r.token0, r.token1) != want {

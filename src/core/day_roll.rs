@@ -91,11 +91,13 @@ pub async fn run(core: Core) {
 
 /// Смена дня: снятие пауз, журнал и уведомление, пересчёт итога дня на новую дату. Ошибок нет.
 async fn roll(core: &Core) {
+    let _receipt_lock = core.inner.channel_day.read().await;
     let lift = new_day(&mut lk(&core.inner.risk));
     super::risk::publish(core);
-    report(core, &lift).await;
     let (today, book) = super::daily::today_book(core);
     let trip = super::daily::commit(core, today, book).await;
+    drop(_receipt_lock);
+    report(core, &lift).await;
     super::daily_commit::announce(core, &trip).await;
     // Решение 414: новый день — новый слепок баланса направлений с лимитом просадки.
     let pairs = super::day_pair::all(core);

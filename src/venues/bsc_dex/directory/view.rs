@@ -14,7 +14,7 @@ use crate::core::types::{
 use super::super::ctx::Ctx;
 use super::super::pools::multi_pair::dir_key;
 use super::gt_parse::IndexedPool;
-use super::{Directory, NATIVE, is_native, is_relevant};
+use super::{Directory, is_native, is_relevant};
 
 impl Directory {
     /// Справочник для интерфейса: источник, DEX, монеты, пулы с итогом. Принимает: источник, сеть, подпись
@@ -25,6 +25,26 @@ impl Directory {
         network: Option<String>,
         attr: (Option<String>, Option<String>),
     ) -> PoolDirectory {
+        self.view_with_native(source, network, attr, None)
+    }
+
+    /// Принимает источник, сеть, подпись и тикер нативной монеты. Возвращает справочник с причинами статуса.
+    /// При отсутствии тикера использует общее название валюты сети. Ошибок нет.
+    pub fn view_with_native(
+        &self,
+        source: Option<String>,
+        network: Option<String>,
+        attr: (Option<String>, Option<String>),
+        native: Option<&str>,
+    ) -> PoolDirectory {
+        let unit = native.map(str::trim).filter(|s| !s.is_empty());
+        let why = match unit {
+            Some(ticker) => format!(
+                "валюта пула — нативный {ticker} (адрес 0x0): такие пулы пока не поддержаны"
+            ),
+            None => "валюта пула — нативная монета сети (адрес 0x0): такие пулы пока не поддержаны"
+                .into(),
+        };
         let s = self.snap.read().unwrap_or_else(|p| p.into_inner());
         let mut tokens = Vec::new();
         let mut pools = Vec::new();
@@ -32,6 +52,7 @@ impl Directory {
             tokens.push(DirectoryToken {
                 token: *addr,
                 ticker: t.ticker.clone(),
+                tried_at: t.tried_at,
                 fetched_at: t.fetched_at,
                 pages: t.pages,
                 total: t.pools.len(),
@@ -48,26 +69,37 @@ impl Directory {
             // Решение 295: развёрнутые пары многомонетных пулов; ключ строки — с парой у DEX в режиме dex.multi_pair
             // (multi_pair::dir_key), у прочих — строка пула, как до решения.
             let from_multi = s.multi.get(addr).map(|v| v.as_slice()).unwrap_or_default();
-            let key = |p: &IndexedPool| dir_key(&s.multi_dex, &p.dex_id, &p.pool, p.base, p.quote);
             let mut seen = std::collections::HashSet::new();
+            let internal = from_events.iter().chain(from_factory).chain(from_multi);
             let all = t
                 .pools
                 .iter()
-                .chain(from_events)
-                .chain(from_factory)
-                .chain(from_multi);
-            for p in all.filter(shown).filter(|p| seen.insert(key(p))) {
-                let status = if is_native(*addr, p) {
-                    DirectoryStatus::Unsupported(NATIVE.into())
+                .map(|p| (p, true))
+                .chain(internal.map(|p| (p, false)));
+            for (p, external) in all.filter(|(p, _)| shown(p)) {
+                let bound = if external {
+                    s.indexer_ids.scope(&p.dex_id)
+                } else {
+                    Ok(p.dex_id.as_str())
+                };
+                let id = bound.as_ref().copied().unwrap_or(&p.dex_id);
+                let key = dir_key(&s.multi_dex, id, &p.pool, p.base, p.quote);
+                if !seen.insert((key.clone(), bound.is_err().then_some(id))) {
+                    continue;
+                }
+                let status = if let Err(why) = bound {
+                    DirectoryStatus::NotConnected(why)
+                } else if is_native(*addr, p) {
+                    DirectoryStatus::Unsupported(why.clone())
                 } else {
                     s.status
-                        .get(&key(p))
+                        .get(&key)
                         .cloned()
                         .unwrap_or(DirectoryStatus::Unchecked)
                 };
                 pools.push(DirectoryPool {
                     token: *addr,
-                    dex_id: p.dex_id.clone(),
+                    dex_id: id.to_string(),
                     pool: p.pool.clone(),
                     base: p.base,
                     quote: p.quote,
@@ -117,5 +149,10 @@ pub fn snapshot(ctx: &Ctx) -> PoolDirectory {
         ctx.text("index.attribution_url").ok(),
     );
     let source = ctx.text("index.api_url").ok();
-    ctx.index.view(source, ctx.text("index.network").ok(), attr)
+    ctx.index.view_with_native(
+        source,
+        ctx.text("index.network").ok(),
+        attr,
+        ctx.text("dex.native_ticker").ok().as_deref(),
+    )
 }

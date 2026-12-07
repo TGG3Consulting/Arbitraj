@@ -47,6 +47,16 @@ pub type Measured = GatewayResult<Result<HookImpact, String>>;
 /// Ответ квотера по точке: выход или причина «не хватает ликвидности»; ошибка — откат или узел.
 pub type Quoted = GatewayResult<Result<U256, String>>;
 
+fn classify_point(result: GatewayResult<U256>) -> Quoted {
+    match result {
+        Ok(value) => Ok(Ok(value)),
+        Err(error) => match quoter_revert::short_pool(&error) {
+            Some(id) => Ok(Err(short(id))),
+            None => Err(error),
+        },
+    }
+}
+
 /// Точка плана: вход в пул (минимальные единицы токена входа стороны) и сумма в USDT (0 — не считалась).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Point {
@@ -74,7 +84,7 @@ pub fn pool_check(
         family: e.family.id.to_string(),
         pool: e.pool.reference.clone(),
         asset: Asset {
-            chain: None,
+            chain: super::asset_chain::of(ctx),
             ticker: e.ticker.clone(),
             contract: Some(e.coin),
         },
@@ -107,8 +117,12 @@ pub async fn ladder(
     let usdt = tokens.usdt(ctx)?;
     let dec = tokens.decimals(ctx, usdt).await?;
     let counter = |usd: Decimal| -> Result<U256, String> {
-        let units = num::to_units(usd, dec)
-            .ok_or_else(|| format!("{usd} USDT не переводится в единицы"))?;
+        let units = num::to_units(usd, dec).ok_or_else(|| {
+            format!(
+                "{usd} {} не переводится в единицы",
+                super::quote_label::of(ctx)
+            )
+        })?;
         rate::from_usdt(ctx, reg, usdt, e.usdt, units).map_err(|err| err.message)
     };
     let mut plan = Plan::default();
@@ -154,21 +168,44 @@ pub fn requests(ctx: &Ctx, e: &Entry, plan: &Plan) -> GatewayResult<Vec<(Address
     buy.chain(sell).collect()
 }
 
+pub(super) fn individual(ctx: &Ctx, e: &Entry) -> bool {
+    matches!(
+        e.family.variant,
+        super::super::pools::family_variant::Variant::UniswapV1
+            | super::super::pools::family_variant::Variant::SupernovaIntegral
+            | super::super::pools::family_variant::Variant::CypherIntegral
+            | super::super::pools::family_variant::Variant::TheoremIntegral
+            | super::super::pools::family_variant::Variant::PuzzleRanges
+    ) || virtual_quoter::on(ctx, e.family.id, e.family.proto)
+}
+
 /// Что делает: проба плана на блоке `tag` по состоянию `e` на этом блоке (см. шапку). Возвращает: Measured.
 /// Ошибки: узел, настройки, откат квотера (кроме «не хватает ликвидности»).
 pub async fn measure_plan(ctx: &Ctx, e: &Entry, plan: &Plan, tag: &str) -> Measured {
     let n = plan.buy.len() + plan.sell.len();
     let mut remote = Vec::with_capacity(n);
-    if virtual_quoter::on(ctx, e.family.id, e.family.proto) {
+    if e.family.variant == super::super::pools::family_variant::Variant::PuzzleRanges {
+        let calls = requests(ctx, e, plan)?;
+        let answers = call::independent(ctx, &calls, tag).await?;
+        remote.extend((0..n).map(|i| quoted(ctx, e, answers.get(i))));
+    } else if e.family.variant.caller_algebra() {
+        let points: Vec<_> = plan
+            .buy
+            .iter()
+            .map(|p| (e.usdt, e.coin, p.amount_in))
+            .chain(plan.sell.iter().map(|p| (e.coin, e.usdt, p.amount_in)))
+            .collect();
+        let results = Box::pin(super::super::pools::cypher_quotes::probes(
+            ctx, e, &points, tag,
+        ))
+        .await?;
+        remote.extend(results.into_iter().map(classify_point));
+    } else if individual(ctx, e) {
         let ins = plan.buy.iter().map(|p| (e.usdt, p.amount_in));
         for (token_in, amount) in ins.chain(plan.sell.iter().map(|p| (e.coin, p.amount_in))) {
-            remote.push(match quoter::out_at(ctx, e, token_in, amount, tag).await {
-                Ok(v) => Ok(Ok(v)),
-                Err(err) => match quoter_revert::short_pool(&err) {
-                    Some(id) => Ok(Err(short(id))),
-                    None => Err(err),
-                },
-            });
+            remote.push(classify_point(
+                quoter::out_at(ctx, e, token_in, amount, tag).await,
+            ));
         }
     } else {
         let calls = requests(ctx, e, plan)?;

@@ -8,6 +8,7 @@
 //! Настройки: index.* [bsc_dex] — docs/SETTINGS.md, раздел «Справочник пулов».
 
 pub mod banned_now;
+pub mod boot;
 pub mod check;
 pub mod due;
 pub mod fetch;
@@ -15,7 +16,9 @@ pub mod gt_http;
 pub mod gt_parse;
 pub mod limit;
 pub mod refresh;
+pub mod restore;
 pub mod store;
+pub mod store_factory;
 pub mod view;
 
 pub use view::snapshot;
@@ -50,10 +53,15 @@ pub struct TokenEntry {
 /// Состояние справочника (под замком).
 #[derive(Debug, Default)]
 pub struct Snap {
+    pub(crate) ambient: super::pools::ambient_directory::Keys,
+    pub(crate) indexer_ids: crate::settings::indexer_id::Bindings,
     pub dexes: Vec<IndexerDex>,
     pub dexes_at: Option<DateTime<Utc>>,
     /// Когда список DEX спрашивали последний раз (и при ошибке).
     pub dexes_tried: Option<DateTime<Utc>>,
+    /// Последний запрос списка DEX не удался (лимит, 404, сбой, разбор): следующий — через index.error_retry_s, а не
+    /// через index.refresh_s (due.rs next_due; settle-base-discovery п. 1).
+    pub dexes_failed: bool,
     pub tokens: HashMap<Address, TokenEntry>,
     /// Встречные токены подписки: USDT и промежуточные монеты — показываются только пулы с ними.
     pub quotes: HashSet<Address>,
@@ -86,6 +94,8 @@ pub struct Snap {
     pub pool_twins: HashMap<String, Vec<(Address, Address)>>,
     /// Решение 295: развёрнутые пары многомонетных пулов по монете (multi_pair::expand) — источник справочника.
     pub multi: HashMap<Address, Vec<IndexedPool>>,
+    /// С2 (арбитр 28.11.2026): первый проход справочника подписки — индексатор и поиск по фабрикам (boot.rs).
+    pub boot: boot::Boot,
 }
 
 /// Справочник пулов. Дешёво клонируется.
@@ -153,10 +163,33 @@ impl Directory {
         })
     }
 
+    /// Снять запрет пула (аудит settle-node п. 9): то же условие, по которому он ставится, — пересверка «кто меняет»
+    /// (check/emitter.rs) прошла: своё событие обмена у пула есть; или следующий проход проверки справочника взял пул
+    /// (pools/index.rs record_with) — он снова читается и пересверяется пробой (запрет поставит та же проверка, если
+    /// причина осталась; сделка без симуляции с этой проверкой не уходит — exec/precheck_sim.rs). Принимает: пул.
+    /// Возвращает: true — запрет был и снят (для одной записи журнала). Ошибок нет.
+    pub fn unban(&self, r: &PoolRef) -> bool {
+        self.with(|s| {
+            let site = r.site();
+            let was = s.banned.remove(&site).is_some();
+            if was {
+                self.banned_now.remove(&site);
+            }
+            was
+        })
+    }
+
     /// Пулы, которые нужны подписке: пара «монета — USDT / промежуточная» по данным индексатора, событий создания,
     /// поиска по фабрикам (решение 121, C3) и развёртки многомонетных пулов (решение 295).
     /// Возвращает: (монета, по которой спрашивали, пул). Ошибок нет.
     pub fn relevant(&self) -> Vec<(Address, IndexedPool)> {
+        self.bound_rows()
+            .into_iter()
+            .map(|(a, p, _)| (a, p))
+            .collect()
+    }
+
+    pub(crate) fn bound_rows(&self) -> Vec<(Address, IndexedPool, Option<String>)> {
         let s = self.snap.read().unwrap_or_else(|p| p.into_inner());
         let mut out = Vec::new();
         let events = s.events.iter().map(|(a, l)| (a, l.as_slice()));
@@ -164,10 +197,25 @@ impl Directory {
         // Решение 295: развёрнутые пары многомонетных пулов (multi_pair::expand) — после прочих источников.
         let multi = s.multi.iter().map(|(a, l)| (a, l.as_slice()));
         let lists = s.tokens.iter().map(|(a, t)| (a, t.pools.as_slice()));
-        for (token, list) in lists.chain(events).chain(factory).chain(multi) {
+        for ((token, list), external) in lists
+            .map(|l| (l, true))
+            .chain(events.chain(factory).chain(multi).map(|l| (l, false)))
+        {
             for p in list {
                 if is_relevant(*token, p, &s.quotes) {
-                    out.push((*token, p.clone()));
+                    let mut row = p.clone();
+                    let why = if external {
+                        match s.indexer_ids.scope(&p.dex_id) {
+                            Ok(key) => {
+                                row.dex_id = key.to_string();
+                                None
+                            }
+                            Err(why) => Some(why),
+                        }
+                    } else {
+                        None
+                    };
+                    out.push((*token, row, why));
                 }
             }
         }
@@ -191,9 +239,6 @@ pub fn pool_key(r: &PoolRef) -> String {
         } => format!("{contract:#x}|{token0:#x}|{token1:#x}"),
     }
 }
-
-/// Причина для пулов с нативным BNB.
-pub const NATIVE: &str = "валюта пула — нативный BNB (адрес 0x0): такие пулы пока не поддержаны";
 
 /// Пул монеты с нативным BNB (валюта 0x0 — так её отдаёт индексатор у пулов V4/Infinity): показывается со статусом
 /// «не поддержан», не прячется. Ошибок нет.

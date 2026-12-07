@@ -30,6 +30,9 @@ use super::path::{Hop, Path, hop};
 use super::pool_quote;
 use super::select::Usable;
 
+#[path = "route_buy_forward.rs"]
+mod buy_forward;
+
 /// Один пул маршрута в порядке исполнения: пул, его допуск (крючок, газ) и токены/decimals входа и выхода.
 #[derive(Clone)]
 pub struct Leg {
@@ -74,6 +77,7 @@ pub fn eval_from(
     if legs.is_empty() {
         return Err(ctx.err(ErrorCode::NoRoute, "маршрут без пулов"));
     }
+    if legs.len()>1 && super::bundles_route::coupled(legs){return super::bundles_route::eval(ctx,legs,side,qty,tax_keep)}
     match side {
         Side::Buy => buy(ctx, legs, qty, tax_keep, first),
         Side::Sell => sell(ctx, legs, qty, tax_keep, first),
@@ -96,6 +100,9 @@ pub(super) fn buy_step(
     tax: Decimal,
 ) -> GatewayResult<First> {
     let no = |why: String| ctx.err(ErrorCode::NoRoute, why);
+    if leg.usable.one_share_only && leg.token_out==leg.entry.coin && need_out!=Decimal::ONE {
+        return Err(no("Aktionariat: в этом пуле измерена одна акция".into()));
+    }
     leg.usable.hook.settle(
         leg.usable.hook_pct,
         |pct| {
@@ -105,6 +112,7 @@ pub(super) fn buy_step(
             }
             let pool_out = ceil_units(need_out / k, leg.dec_out).ok_or_else(|| bad(ctx))?;
             let s = pool_quote::swap(ctx, &leg.entry, leg.token_in, false, pool_out)?;
+            super::brokerbot_size::check(ctx,leg,&s)?;
             Ok((s.amount_in, s))
         },
         no,
@@ -124,15 +132,14 @@ pub(super) fn sell_step(
         .hook
         .pct_at(leg.usable.hook_pct, amount)
         .map_err(|why| ctx.err(ErrorCode::NoRoute, why))?;
-    Ok((
-        pct,
-        pool_quote::swap(ctx, &leg.entry, leg.token_in, true, amount)?,
-    ))
+    let swapped=pool_quote::swap(ctx,&leg.entry,leg.token_in,true,amount)?;
+    super::brokerbot_size::check(ctx,leg,&swapped)?;
+    Ok((pct,swapped))
 }
 
 /// Покупка «с конца»: от нужного количества монеты назад к USDT, каждый пул — точный выход; доля крючка шага — по его
 /// входу (buy_step). Решение 336: обмен последнего хопа (считается первым) — готовый, если дан. Ошибки: см. eval.
-fn buy(
+pub(super) fn buy(
     ctx: &Ctx,
     legs: &[Leg],
     qty: Decimal,
@@ -144,8 +151,10 @@ fn buy(
     let mut pcts = vec![Decimal::ZERO; n];
     // Нужный ВЫХОД текущего хопа (в его токене выхода): у последнего (отдаёт монету) — qty, иначе — вход следующего.
     let mut need_out = qty;
+    let mut check_forward = false;
     for i in (0..n).rev() {
         let leg = &legs[i];
+        check_forward |= i > 0 && buy_forward::legacy_spectra(leg);
         // keep выхода хопа: крючок пула всегда; у последнего хопа (монета) — ещё налог покупки монеты.
         let tax = if i == n - 1 { tax_keep } else { Decimal::ONE };
         let (pct, s) = match first.filter(|_| i == n - 1) {
@@ -156,13 +165,17 @@ fn buy(
         pcts[i] = pct;
         swaps[i] = Some(s);
     }
-    let swaps = complete(ctx, swaps)?;
+    let mut swaps = complete(ctx, swaps)?;
+    let budget = swaps[0].amount_in;
+    if check_forward {
+        buy_forward::reconcile(ctx, legs, &mut swaps, &mut pcts)?;
+    }
     let last = &swaps[n - 1];
     let k_last = tax_keep * keep(pcts[n - 1]);
     let coins = (num::to_decimal(last.amount_out, legs[n - 1].dec_out).ok_or_else(|| bad(ctx))?
         * k_last)
         .min(qty);
-    let usdt = num::to_decimal(swaps[0].amount_in, legs[0].dec_in).ok_or_else(|| bad(ctx))?;
+    let usdt = num::to_decimal(budget, legs[0].dec_in).ok_or_else(|| bad(ctx))?;
     build(ctx, legs, swaps, &pcts, (coins, usdt))
 }
 
@@ -211,7 +224,7 @@ fn complete(ctx: &Ctx, swaps: Vec<Option<Swapped>>) -> GatewayResult<Vec<Swapped
 
 /// Путь из хопов в порядке исполнения и итога; у шага — допуск с влиянием крючка, применённым на его входе (решение
 /// «335 (лесенка влияния)»). Ошибки: BadResponse (суммы обмена не переводятся в число).
-fn build(
+pub(super) fn build(
     ctx: &Ctx,
     legs: &[Leg],
     swaps: Vec<Swapped>,
@@ -235,7 +248,9 @@ fn build(
             )
         })
         .collect::<GatewayResult<_>>()?;
-    Ok(Path { hops, coins, usdt })
+    let p=Path {hops,coins,usdt};
+    super::temple_budget::check(ctx,std::iter::once(&p))?;
+    Ok(p)
 }
 
 /// Ошибка перевода суммы в единицы токена. Ошибок нет.

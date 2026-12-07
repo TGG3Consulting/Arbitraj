@@ -47,6 +47,8 @@ pub(super) struct Expect {
     pub(super) from: VenueId,
     pub(super) to: VenueId,
     pub(super) asset: Asset,
+    /// Имя актива у получателя на момент перевода. Баланс биржи может сообщить только это имя.
+    pub(super) recipient_ticker: String,
     pub(super) amount: Decimal,
     /// Хеш вывода от отправителя (нормализован — norm); None — ещё не известен.
     pub(super) tx: Option<String>,
@@ -126,6 +128,47 @@ impl Ticket {
             .map(|(b, _)| b.clone())
     }
 
+    /// Точный ожидаемый приход регистрации, до допуска сверки событий.
+    pub(super) fn expected(&self) -> Option<Decimal> {
+        lock(&self.core).list.get(&self.id).map(|e| e.amount)
+    }
+
+    /// Индивидуальное событие подтверждает выбор лога при опросе и при выключенном закрытии по WS.
+    pub(super) fn amount_observed(&self, tx: &str) -> Option<Decimal> {
+        let state = lock(&self.core);
+        let expected = state.list.get(&self.id)?;
+        let hit = expected.hits.iter().find(|(hit, _)| {
+            hit.delta == expected.amount
+                && hit.tx_hash.as_deref().is_some_and(|h| norm(h) == norm(tx))
+        })?;
+        Some(hit.0.delta)
+    }
+
+    /// Ранний сигнал нужен только для опроса записи депозита. При двух
+    /// ожиданиях одного актива на бирже даже одинаковая сумма не различает их.
+    pub(super) fn unique_deposit_hint(&self) -> Option<Decimal> {
+        let state = lock(&self.core);
+        let expected = state.list.get(&self.id)?;
+        if state
+            .list
+            .values()
+            .filter(|e| e.to == expected.to && e.recipient_ticker == expected.recipient_ticker)
+            .count()
+            != 1
+        {
+            return None;
+        }
+        expected
+            .hits
+            .iter()
+            .find(|(hit, _)| {
+                hit.kind == crate::core::types::BalanceKind::Deposit
+                    && hit.delta == expected.amount
+                    && expected.ours(hit)
+            })
+            .map(|(hit, _)| hit.delta)
+    }
+
     /// Пришло ли своё событие (закрывает оно или нет). Ошибок нет.
     pub fn has_event(&self) -> bool {
         let st = lock(&self.core);
@@ -166,6 +209,7 @@ pub fn register(
     amount: Decimal,
 ) -> Ticket {
     let wake = Arc::new(Notify::new());
+    let recipient_ticker = super::venue_ticker::ticker_on(core, asset, to);
     let mut st = lock(core);
     st.next += 1;
     let id = st.next;
@@ -174,6 +218,7 @@ pub fn register(
         from: from.clone(),
         to: to.clone(),
         asset: asset.clone(),
+        recipient_ticker,
         amount,
         tx: None,
         hits: Vec::new(),
@@ -194,9 +239,29 @@ pub fn register(
 /// адрес только у одного — разные активы (событие площадки без адреса уже переведено в монету ядра —
 /// credit_event::on_change, venue_ticker::asset_back). Ошибок нет.
 pub fn same_asset(a: &Asset, b: &Asset) -> bool {
-    match (a.contract, b.contract) {
-        (Some(x), Some(y)) => x == y,
-        (None, None) => a.ticker == b.ticker,
-        _ => false,
+    a == b
+}
+
+#[cfg(test)]
+mod chain_identity_tests {
+    use super::*;
+    use crate::core::types::ChainId;
+
+    /// Coinbase publishes this identical address on Base, Ethereum and Arbitrum:
+    /// https://www.coinbase.com/cbbtc . Each network has its own transfers.
+    #[test]
+    fn same_cbbtc_address_does_not_credit_another_network() {
+        let asset = |network: &str| Asset {
+            chain: Some(ChainId(network.into())),
+            ticker: "cbBTC".into(),
+            contract: Some(alloy_primitives::address!(
+                "cbB7C0000aB88B473b1f5aFd9ef808440eed33Bf"
+            )),
+        };
+        for chain in ["base", "ethereum", "arbitrum"] {
+            for other in ["base", "ethereum", "arbitrum"] {
+                assert_eq!(same_asset(&asset(chain), &asset(other)), chain == other);
+            }
+        }
     }
 }

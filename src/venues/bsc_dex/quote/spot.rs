@@ -32,7 +32,67 @@ fn q96() -> U256 {
 pub fn coins_for(e: &Entry, amount: U256) -> Option<U256> {
     let coin0 = e.coin == e.pool.token0;
     match &e.pool.state {
-        PoolState::V2 { reserve0, reserve1 } => {
+        // На пробе продажи нужен вход монет для обеспеченного выхода встречной валюты.
+        PoolState::Ammalgam(s) => s.swap(e.coin == e.pool.token0,false,amount).map(|v|v.amount_in),
+        PoolState::Motoswap(s)=>s.swap(coin0,false,amount).map(|f|f.amount_in),
+        PoolState::Mooniswap(s) => s.swap(e.coin,false,amount).map(|v|v.amount_in),
+        PoolState::Brokerbot(s) => s.swap(e.coin,false,amount).map(|f| f.amount_in),
+        PoolState::Empire(s) => s.quote(coin0, false, amount).map(|swap| swap.amount_in),
+        PoolState::UmbraeDamm(s) => {
+            let i = s.tokens.iter().position(|&t| t == e.coin)?;
+            mul_div(amount, s.reserves[i], s.reserves[1-i])
+        }
+        PoolState::Bundles(book) => { let s=&book.market; let i=usize::from(e.coin==s.tokens[1]); mul_div(amount,s.reserves[i],s.reserves[1-i]) }
+        PoolState::Antfarm(book) => { let s=&book.market; let i=usize::from(e.coin==s.tokens[1]); mul_div(amount,s.reserves[i],s.reserves[1-i]) }
+        PoolState::Surge(s) => {
+            if e.coin==s.token {mul_div(amount,s.stock,s.liquidity)} else {mul_div(amount,s.liquidity,s.stock)}
+        }
+        PoolState::DefiPlaza(s)=>s.swap(e.coin,false,amount).map(|f|f.amount_in),
+        PoolState::Dagrow(s) => {
+            let stable=s.reserves[0].checked_div(s.stable_scale)?;
+            let balances=if e.coin==s.stable{[stable,s.reserves[1]]}else{[s.reserves[1],stable]};
+            mul_div(amount,balances[0],balances[1])
+        }
+        PoolState::Temple(s) => {
+            if e.coin==s.stable || e.usdt==s.stable {
+                let i=usize::from(e.coin==s.stable);
+                mul_div(amount,s.reserves[i],s.reserves[1-i])
+            } else {
+                let [n,d]=s.ratio?;
+                if e.coin==s.temple {mul_div(amount,d,n)} else {mul_div(amount,n,d)}
+            }
+        }
+        PoolState::BancorLegacy(s)=>{let p=s.points(e.usdt)?.first()?;mul_div(amount,p.amount_out,p.amount_in)},
+        PoolState::FluidDexLite(s)=>{let p=s.points(e.usdt)?.first()?;mul_div(amount,p.amount_out,p.amount_in)},
+        PoolState::Ambient(s)=>{let p=s.points(e.usdt)?.first()?;mul_div(amount,p.amount_out,p.amount_in)},
+        PoolState::Llamma(s)=>{let p=s.points(e.usdt)?.first()?;mul_div(amount,p.amount_out,p.amount_in)},
+        PoolState::YieldBasisPool(s)=>{let p=s.points(e.usdt)?.first()?;mul_div(amount,p.amount_out,p.amount_in)},
+        PoolState::YieldBasisLev(s)=>{let (x,y)=s.reserves(e.usdt)?;mul_div(amount,y,x)},
+        PoolState::BalancerV1(s)=>mul_div(amount,U256::from(1_000_000_000_000_000_000u64),s.spot_price(e.usdt,e.coin)?),
+        PoolState::BancorV3(s)=>s.spot(e.usdt,amount),
+        PoolState::UniswapV1(s)=>s.spot(e.usdt,amount),
+        PoolState::Rubicon(book) => {
+            let i = book.tokens.iter().position(|&token| token == e.coin)?;
+            let best = book.offers[i].first()?;
+            mul_div(amount, U256::from(best.requested), U256::from(best.available))
+        }
+        PoolState::Carbon(s) => super::super::math::carbon_depth::coins(s,e.coin,amount),
+        PoolState::MintClub(s) => super::super::math::mint_club_depth::spot(s,e.coin,amount),
+        PoolState::Virtuals(s) => {let c=usize::from(e.coin==s.asset); mul_div(amount,s.reserves[c],s.reserves[1-c])}
+        PoolState::Memebox(s) => {
+            let i=usize::from(!coin0);
+            mul_div(amount,s.reserves[i],s.reserves[1-i])
+        }
+        PoolState::ToonSwap(s) => { let i=usize::from(!coin0); mul_div(amount,s.reserves[i],s.reserves[1-i]) }
+        PoolState::CandySwap(s) => {
+            let i=usize::from(!coin0);
+            mul_div(amount,s.reserves[i],s.reserves[1-i])
+        }
+        PoolState::EtherVista(s) => {
+            let (rc, ru) = if coin0 { (s.reserve0,s.reserve1) } else { (s.reserve1,s.reserve0) };
+            mul_div(amount, rc, ru)
+        }
+        PoolState::V2 { reserve0, reserve1 } | PoolState::Oasis { reserve0, reserve1, .. } | PoolState::DeltaSwap { reserve0, reserve1, .. } => {
             let (rc, ru) = if coin0 {
                 (*reserve0, *reserve1)
             } else {
@@ -64,6 +124,13 @@ pub fn coins_for(e: &Entry, amount: U256) -> Option<U256> {
             (!rc.is_zero()).then(|| mul_div(amount, ru, rc)).flatten()
         }
         // PMM от оракула (WooFi, решение 122 F, 3): своей математики нет (развёрнутый код закрыт). Лесенка цен пула: монет за `amount` встречного — по средней цене первой точки «котируемая → базовая».
+        PoolState::OraclePmm(d) if e.family.variant.basestonk() || e.family.variant.aqua() || matches!(e.family.proto,super::super::pools::families::Proto::Elfomo|super::super::pools::families::Proto::Lunar|super::super::pools::families::Proto::BaiBai) => {
+            if let Some(p) = d.ladder_base_in.first() {
+                return mul_div(amount, p.amount_in, p.amount_out);
+            }
+            let p = d.ladder_quote_in.first()?;
+            mul_div(amount, p.amount_out, p.amount_in)
+        }
         PoolState::OraclePmm(d) => {
             let p = d.ladder_quote_in.first()?;
             (!p.amount_in.is_zero())
@@ -87,7 +154,9 @@ pub fn coins_for(e: &Entry, amount: U256) -> Option<U256> {
             let mut nf = (**d).clone();
             nf.fee = U256::ZERO;
             let probe = *d.balances.get(iu as usize)? / U256::from(super::vault_depth::PROBE_DIV);
-            let out = super::super::math::balancer_math::amount_out(&nf, iu.into(), ic.into(), probe)?;
+            let (probe,out)=if super::super::math::puzzle_ranges::active(&nf) {
+                super::super::math::puzzle_ranges::probe(&nf,iu.into(),ic.into(),probe)?
+            }else{(probe,super::super::math::balancer_math::amount_out(&nf,iu.into(),ic.into(),probe)?)};
             (!probe.is_zero()).then(|| mul_div(amount, out, probe)).flatten()
         }
         // Бины с изменчивой комиссией (Liquidity Book V2.1, решение 290): цена активного бина — сколько Y за 1 X, ·2^128

@@ -25,6 +25,8 @@ pub struct Snapshot {
     pub books: Vec<(Asset, String)>,
     /// Монеты без пары со статусом 1 (для журнала).
     pub missing: Vec<String>,
+    /// Число записей подписки, где Bitget подтвердил Reality. Classic их не обслуживает.
+    pub reality: usize,
     /// Монеты, которыми можно торговать через API хотя бы в одну сторону (онлайн и разрешена ключу в одну из сторон).
     pub tickers: Vec<String>,
     /// Состояние пары каждой монеты, у которой пара есть в справочнике.
@@ -34,22 +36,37 @@ pub struct Snapshot {
 impl Snapshot {
     /// Строит снимок по справочнику пар. Принимает: справочник, монеты подписки. Ошибок нет: монета без пары
     /// попадает в missing и в pairs не входит.
-    pub fn build(symbols: &Symbols, assets: &[Asset]) -> Self {
+    pub fn build(symbols: &Symbols, assets: &[Asset]) -> Option<(Self, DateTime<Utc>)> {
+        let (catalog, at) = symbols.dated_catalog()?;
+        Some((Self::at(&catalog, assets, std::time::Instant::now()), at))
+    }
+
+    pub(super) fn at(
+        catalog: &super::classic_catalog::Catalog,
+        assets: &[Asset],
+        now: std::time::Instant,
+    ) -> Self {
         let mut s = Snapshot {
             books: vec![],
             missing: vec![],
+            reality: 0,
             tickers: vec![],
             pairs: vec![],
         };
         for a in assets {
-            let Some(p) = symbols.state(&a.ticker) else {
-                s.missing.push(a.ticker.clone());
+            let Some(rules) = catalog.rule(&a.ticker, now) else {
+                if catalog.reality.contains(&a.ticker) {
+                    s.reality += 1;
+                } else if let Some(state) = catalog.state(&a.ticker, now) {
+                    s.pairs.push(state);
+                } else {
+                    s.missing.push(a.ticker.clone());
+                }
                 continue;
             };
+            let p = rules.state(&a.ticker);
             if p.online {
-                if let Some(sym) = symbols.symbol_of(&a.ticker) {
-                    s.books.push((a.clone(), sym));
-                }
+                s.books.push((a.clone(), rules.symbol.clone()));
                 if p.api_buy || p.api_sell {
                     s.tickers.push(a.ticker.clone());
                 }
@@ -109,6 +126,7 @@ fn describe(p: Option<&SpotPairState>) -> String {
     let yn = |b: bool| if b { "да" } else { "нет" };
     match p {
         None => "нет пары".into(),
+        Some(p) if p.order_block.is_some() => p.order_block.clone().unwrap_or_default(),
         Some(p) if !p.online => format!("status {}", p.status),
         Some(p) => format!("API: покупка {}, продажа {}", yn(p.api_buy), yn(p.api_sell)),
     }

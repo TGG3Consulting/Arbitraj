@@ -41,8 +41,17 @@ struct Conn {
     name: String,
     alive: AtomicI64,
     started: AtomicI64,
+    session: RwLock<Session>,
     pairs: Vec<Pair>,
+    idx: HashMap<String, usize>,
     tx: mpsc::UnboundedSender<Cmd>,
+}
+
+#[derive(Default)]
+struct Session {
+    active: bool,
+    /// Метка и вид завершения последней попытки. Сохраняются при новом подключении.
+    last_end: Option<(i64, &'static str)>,
 }
 
 /// Учёт свежести соединений адаптера. Дешёво клонируется.
@@ -55,7 +64,6 @@ pub struct FeedReg {
 #[derive(Clone)]
 pub struct ConnHandle {
     conn: Arc<Conn>,
-    idx: Arc<HashMap<String, usize>>,
 }
 
 impl FeedReg {
@@ -78,6 +86,13 @@ impl FeedReg {
             name: name.to_string(),
             alive: AtomicI64::new(0),
             started: AtomicI64::new(0),
+            session: RwLock::new(Session::default()),
+            idx: tickers
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, t)| (t, i))
+                .collect(),
             pairs: tickers
                 .iter()
                 .map(|t| Pair {
@@ -90,27 +105,56 @@ impl FeedReg {
                 .collect(),
             tx,
         });
-        let idx = tickers
-            .iter()
-            .enumerate()
-            .map(|(i, t)| (t.clone(), i))
-            .collect();
         self.conns
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .push(conn.clone());
-        (
-            ConnHandle {
-                conn,
-                idx: Arc::new(idx),
-            },
-            rx,
-        )
+        (ConnHandle { conn }, rx)
+    }
+
+    /// Причина отсутствия локальной книги на пути отказа котировки. Реестр отражает
+    /// назначение пары основной WS-сессии, а не подтверждение подписки биржей.
+    pub fn missing_book(&self, ticker: &str) -> String {
+        let conns = self.conns.read().unwrap_or_else(|e| e.into_inner());
+        let Some((conn, pair)) = conns
+            .iter()
+            .find_map(|c| c.idx.get(ticker).map(|i| (c, &c.pairs[*i])))
+        else {
+            return "стакана нет: пары нет в текущем реестре подписок WS".into();
+        };
+        let session = conn.session.read().unwrap_or_else(|p| p.into_inner());
+        let state = if !session.active && session.last_end.is_some() {
+            "сессия не активна".to_owned()
+        } else if !session.active {
+            "сессия ещё не запущена".into()
+        } else if pair.last.load(Ordering::Relaxed) == 0 {
+            "первый кадр пары в текущей сессии ещё не наблюдался".into()
+        } else {
+            "кадр пары уже наблюдался, пригодная книга в памяти отсутствует".into()
+        };
+        match session.last_end {
+            Some((ms, why)) => format!(
+                "стакана нет: основной WS {}, {state}; предыдущее завершение: {why}, Unix мс {ms}",
+                conn.name
+            ),
+            None => format!("стакана нет: основной WS {}, {state}", conn.name),
+        }
     }
 
     /// Снимок свежести. Принимает: признаки площадки (по расписанию, переподписка пары, подтверждение по REST —
     /// решение 213). Ошибок нет.
     pub fn health(&self, scheduled: bool, per_pair: bool, confirm: bool) -> FeedHealth {
+        self.health_for(scheduled, per_pair, confirm, None)
+    }
+
+    /// Для ответа REST копируются только данные его подписки; реестр читается в момент обработки.
+    pub fn health_for(
+        &self,
+        scheduled: bool,
+        per_pair: bool,
+        confirm: bool,
+        pair: Option<(&str, &str)>,
+    ) -> FeedHealth {
         let opt = |v: i64| (v > 0).then_some(v);
         let ver = |a: &AtomicI64| Some(a.load(Ordering::Relaxed)).filter(|&v| v != NO_VER);
         let conns = self
@@ -118,6 +162,7 @@ impl FeedReg {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
+            .filter(|c| pair.is_none_or(|(conn, _)| c.name == conn))
             .map(|c| ConnHealth {
                 conn: c.name.clone(),
                 alive_ms: opt(c.alive.load(Ordering::Relaxed)),
@@ -125,6 +170,7 @@ impl FeedReg {
                 pairs: c
                     .pairs
                     .iter()
+                    .filter(|p| pair.is_none_or(|(_, ticker)| p.ticker == ticker))
                     .map(|p| PairHealth {
                         ticker: p.ticker.clone(),
                         last_ms: opt(p.last.load(Ordering::Relaxed)),
@@ -181,6 +227,18 @@ impl ConnHandle {
             p.id.store(NO_VER, Ordering::Relaxed);
             p.changed.store(NO_VER, Ordering::Relaxed);
         }
+        self.conn
+            .session
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .active = true;
+    }
+
+    /// Попытка подключения завершилась; текст сбоя уже пишет цикл соединения.
+    pub fn session_ended(&self, why: &'static str) {
+        let mut state = self.conn.session.write().unwrap_or_else(|p| p.into_inner());
+        state.last_end = Some((now_ms(), why));
+        state.active = false;
     }
 
     /// Кадр соединения любого вида. Ошибок нет.
@@ -201,7 +259,7 @@ impl ConnHandle {
     pub fn frame_ver(&self, ticker: &str, id: Option<i64>, changed_ms: Option<i64>) {
         let now = now_ms();
         self.conn.alive.store(now, Ordering::Relaxed);
-        if let Some(&i) = self.idx.get(ticker) {
+        if let Some(&i) = self.conn.idx.get(ticker) {
             let p = &self.conn.pairs[i];
             p.last.store(now, Ordering::Relaxed);
             p.id.store(id.unwrap_or(NO_VER), Ordering::Relaxed);
@@ -212,8 +270,43 @@ impl ConnHandle {
 
     /// Пара переподписана: прогрев пары — с этого момента. Ошибок нет.
     pub fn resubscribed(&self, ticker: &str) {
-        if let Some(&i) = self.idx.get(ticker) {
+        if let Some(&i) = self.conn.idx.get(ticker) {
             self.conn.pairs[i].since.store(now_ms(), Ordering::Relaxed);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FeedReg;
+
+    #[test]
+    fn absent_book_reports_current_subscription_session_and_first_frame() {
+        let reg = FeedReg::default();
+        let (ws, _commands) = reg.register("market-2", &["ACE".into()]);
+        assert!(
+            reg.missing_book("BTC")
+                .contains("нет в текущем реестре подписок")
+        );
+        assert!(reg.missing_book("ACE").contains("сессия ещё не запущена"));
+        ws.session_started();
+        assert!(reg.missing_book("ACE").contains("первый кадр"));
+        ws.frame("ACE");
+        assert!(reg.missing_book("ACE").contains("кадр пары уже наблюдался"));
+        assert!(!reg.missing_book("ACE").contains("предыдущее завершение"));
+        ws.session_ended("сбой соединения WS (venue.ws)");
+        let missing = reg.missing_book("ACE");
+        assert!(missing.contains("market-2") && missing.contains("сессия не активна"));
+        ws.session_started();
+        let warming = reg.missing_book("ACE");
+        assert!(
+            warming.contains("первый кадр")
+                && warming.contains("сбой соединения WS (venue.ws), Unix мс")
+        );
+        reg.clear();
+        assert!(
+            reg.missing_book("ACE")
+                .contains("нет в текущем реестре подписок")
+        );
     }
 }

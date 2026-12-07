@@ -55,6 +55,7 @@ fn net(venue: &str, ticker: &str, fix: Decimal) -> CoinNetworkInfo {
         deposit_enabled: true,
         withdraw_enabled: true,
         withdraw_fee: Some(fix),
+        use_net_withdrawal_budget: false,
         withdraw_fee_pct: None,
         withdraw_min: None,
         withdraw_max: None,
@@ -186,6 +187,7 @@ fn one(c: &Value) -> (String, bool) {
     let k = -(Decimal::ONE - sum("PriceMoveReserve") / pro).ln() / (sigma * sqrt_t);
     let ret = sum("UsdtReturn");
     let cx = DirCtx {
+        units_b_per_a: Default::default(),
         dir: Direction {
             asset: asset.clone(),
             buy_on: VenueId(buy_on.into()),

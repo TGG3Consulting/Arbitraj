@@ -33,6 +33,105 @@ pub struct SwapCtx {
     /// Транзакция — разрешение (approve): обмен после неё не отправлялся.
     #[serde(default)]
     pub approve: bool,
+    /// Публичные параметры подписанной RFQT для повторного разбора квитанции.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rfq: Option<super::super::hashflow::ReceiptProof>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub native_rfq: Option<Box<super::super::native_rfq::settlement::Saved>>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub gladius: Option<Box<super::super::gladius::settlement::Saved>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub raindex: Option<Box<super::super::raindex::settlement::Saved>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) zeroex: Option<Box<super::super::zeroex::receipt::Saved>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) textile: Option<Box<super::super::textile::receipt::Saved>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) dexalot: Option<Box<super::super::dexalot::receipt::Saved>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) tokenlon: Option<Box<super::super::tokenlon::settlement::Saved>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) airswap: Option<Box<super::super::airswap::receipt::Saved>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) epsilon: Option<Box<super::super::epsilon::wire::Saved>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vista: Option<super::vista_fact::Proof>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub ekubo:Option<super::ekubo_v2_fact::Proof>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub mint_club:Option<super::mint_club_fact::Proof>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub carbon:Option<super::carbon_fact::Proof>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub bundles:Option<Box<super::bundles_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) shiba:Option<Box<super::shiba_payment::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub empire:Option<Box<super::empire_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub ammalgam:Option<Box<super::empire_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub aqua:Option<Box<super::aqua_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub angstrom:Option<Box<super::angstrom_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub basestonk:Option<Box<super::basestonk_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub stabull:Option<Box<super::stabull_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub integral:Option<Box<super::integral_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub prop:Option<Box<super::prop_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) aktionariat:Option<Box<super::aktionariat_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) bancor_legacy:Option<Box<super::bancor_legacy_wallet::Proof>>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub llamma:Option<Box<super::llamma_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) fluid_lite:Option<Box<super::fluid_lite_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub(in crate::venues::bsc_dex) ambient:Option<Box<super::ambient_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub motoswap:Option<Box<super::motoswap_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub mooniswap:Option<Box<super::mooniswap_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub defiplaza:Option<Box<super::defiplaza_wallet::Proof>>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub yield_basis:Option<Box<super::yield_basis_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub balancer_v1:Option<Box<super::balancer_v1_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub bancor_v3:Option<Box<super::bancor_v3_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub uniswap_v1:Option<Box<super::uniswap_v1_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub rubicon:Option<Box<super::rubicon_wallet::Proof>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_flat:Option<Box<super::mars_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub dagrow:Option<Box<super::dagrow_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub temple:Option<Box<super::temple_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub pendle:Option<Box<super::pendle_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub safeswap:Option<Box<super::safeswap_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub o1:Option<Box<super::o1_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub flux_eth:Option<Box<super::flux_eth::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub antfarm:Option<Box<super::antfarm_wallet::Proof>>,
+    #[serde(default)]
+    pub antfarm_output:Option<Box<super::antfarm_output_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub ranges:Option<Box<super::ranges_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub registered_v3:Option<Box<super::registered_v3_wallet::Proof>>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub solidly_router:Option<Box<super::solidly_router_wallet::Proof>>,
     /// Кошелёк сделки. None — контекста свопа нет.
     #[serde(default)]
     pub wallet: Option<Address>,
@@ -82,6 +181,28 @@ pub struct SwapCtx {
 }
 
 impl SwapCtx {
+    /// Решение 497 (R1; аудит 3D 2.1): особое состояние рынка (модульные/подписанные поручения, RFQ, доказательства
+    /// рынка) — замещения нет, на сроке только пустая отмена. Ошибок нет.
+    pub(in crate::venues::bsc_dex) fn special(&self) -> bool {
+        self.registered_v3.is_some()
+            || self.module_order().is_some()
+            || self.tokenlon.is_some()
+            || self.native_rfq.is_some()
+            || self.shiba.is_some()
+            || self.ammalgam.is_some()
+            || self.empire.is_some()
+            || self.prop.is_some()
+    }
+
+    pub(in crate::venues::bsc_dex) fn module_order(&self)->Option<super::signed_call::Erc20Call> {
+        self.native_rfq.as_deref().map(super::super::native_rfq::settlement::Saved::signed)
+            .or_else(|| self.zeroex.as_deref().map(|p|p.call))
+            .or_else(||self.tokenlon.as_deref().map(super::super::tokenlon::settlement::Saved::signed))
+            .or_else(|| self.shiba.as_deref().map(super::shiba_payment::Proof::signed))
+            .or_else(|| self.aqua.as_deref().map(super::aqua_wallet::Proof::signed))
+            .or_else(|| self.aktionariat.as_deref().map(super::aktionariat_wallet::Proof::signed))
+            .or_else(|| self.empire.as_deref().or(self.ammalgam.as_deref()).map(super::empire_wallet::Proof::signed))
+    }
     /// Контекст из «чем найти». Принимает: PendingRef. Возвращает: None — parse нет или не разобран. Ошибок нет.
     pub fn of(p: &PendingRef) -> Option<Self> {
         serde_json::from_value(p.parse.clone()?).ok()

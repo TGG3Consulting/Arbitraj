@@ -56,10 +56,43 @@ pub fn sources(ctx: &Ctx) -> Vec<(Address, B256, bool, &'static Family)> {
         if families::classify(ctx, f.id).is_err() {
             continue;
         }
+        if let Some(topic) = super::llamma_registry::creation_topic(f.variant)
+            .or_else(|| super::euler_swap::creation_topic(f))
+        {
+            if let Ok(address) = ctx.dex_addr("dex.factory", f.id) {
+                out.push((address, topic, false, f));
+            }
+            continue;
+        }
+        if f.variant.aqua(){
+            use super::aqua::IAqua;
+            for (setting,topic) in [("dex.factory",IAqua::Shipped::SIGNATURE_HASH),("dex.factory",IAqua::Docked::SIGNATURE_HASH),("dex.factory",IAqua::Pushed::SIGNATURE_HASH),("dex.quoter",IAqua::Swapped::SIGNATURE_HASH)]{
+                if let Ok(addr)=ctx.dex_addr(setting,f.id){out.push((addr,topic,false,f));}
+            }
+            continue;
+        }
         let (setting, t0, v4) = match f.proto {
+            _ if f.variant.spacing_keyed() => ("dex.factory",IV3Factory::PoolCreated::SIGNATURE_HASH,false),
+            _ if f.variant == super::family_variant::Variant::SolidlyCl => (
+                "dex.factory",
+                super::solidly_v3::ISolidlyV3::PoolCreated::SIGNATURE_HASH,
+                false,
+            ),
             // Nomiswap Stable (решение 284): PairCreated фабрики — та же подпись, что у UniswapV2Factory (L1216).
             // SmarDex (решение 288): PairCreated(token0, token1, pair, uint) — та же подпись (ISmardexFactory.sol L12).
             // Camelot V2 (решение 443): PairCreated(token0 indexed, token1 indexed, pair, uint) — CamelotFactory.sol L23.
+            Proto::V2 if f.variant==super::family_variant::Variant::Stabull => ("dex.factory",super::stabull::IStabull::NewCurve::SIGNATURE_HASH,false),
+            Proto::V2 if f.variant==super::family_variant::Variant::MaverickOne => ("dex.factory",super::maverick_one::IMaverickOne::PoolCreated::SIGNATURE_HASH,false),
+            Proto::V2 if f.variant==super::family_variant::Variant::UmbraeDlmm => ("dex.factory",super::umbrae::IMarket::PairCreated::SIGNATURE_HASH,false),
+            Proto::V2 if f.variant==super::family_variant::Variant::Carbon => ("dex.factory",super::carbon::ICarbon::PairCreated::SIGNATURE_HASH,false),
+            Proto::V2 if f.variant.ambient()=>continue, // Governed singleton has no general pool-created or swap log.
+            Proto::V2 if f.variant==super::family_variant::Variant::YieldBasis => ("dex.factory",super::yield_basis::IYieldBasis::MarketParameters::SIGNATURE_HASH,false),
+            Proto::V2 if f.variant==super::family_variant::Variant::BalancerV1 => ("dex.factory",super::balancer_v1::IBPool::LOG_NEW_POOL::SIGNATURE_HASH,false),
+            Proto::V2 if f.variant==super::family_variant::Variant::BancorLegacy => ("dex.factory",super::bancor_legacy::ILegacy::LiquidityPoolAdded::SIGNATURE_HASH,false),
+            Proto::V2 if f.variant==super::family_variant::Variant::BancorV3 => ("dex.factory",super::bancor_v3::IBancor::PoolAdded::SIGNATURE_HASH,false),
+            Proto::V2 if f.variant == super::family_variant::Variant::UniswapV1 => ("dex.factory",super::uniswap_v1::IFactory::NewExchange::SIGNATURE_HASH,false),
+            Proto::V2 if f.variant == super::family_variant::Variant::MintClub => ("dex.factory",super::mint_club::IBond::TokenCreated::SIGNATURE_HASH,false),
+            Proto::V2 if f.variant == super::family_variant::Variant::BunnySwap => continue,
             Proto::V2 | Proto::NomiStable | Proto::Smardex | Proto::CamelotV2 => (
                 "dex.factory",
                 IV2Factory::PairCreated::SIGNATURE_HASH,
@@ -162,6 +195,11 @@ pub fn sources(ctx: &Ctx) -> Vec<(Address, B256, bool, &'static Family)> {
             Proto::MetricOmm => continue,
             // iZiSwap / Biswap V3 (решение 286): подписка на NewPool фабрики не подключена (техдолг, docs/ROADMAP.md) —
             // новые пулы приходят из справочника индексатора.
+            Proto::IziSwap if f.variant == super::family_variant::Variant::IziModules => (
+                "dex.factory",
+                super::abi_izi::IIziFactory::NewPool::SIGNATURE_HASH,
+                false,
+            ),
             Proto::IziSwap | Proto::BiswapV3 => continue,
             // Balancer V2 (решение 289): пул регистрирует хранилище (PoolRegistered — от адреса Vault, токены — отдельным
             // TokensRegistered, IVault.sol L235, L273); подписка на них не подключена (техдолг, docs/ROADMAP.md) — новые
@@ -174,6 +212,7 @@ pub fn sources(ctx: &Ctx) -> Vec<(Address, B256, bool, &'static Family)> {
             // LBPair, pid) (ILBFactory.sol L49-L51). Решение 482: подписка у lb_v21 (Swapline V1 на Arbitrum нет у
             // индексатора); у lb_v22 — не подключена (фабрика V2.2 в этом решении не сверялась).
             // Ревью t251: только у DEX без справочника индексатора (LFJ BSC и др. — как раньше, без подписки).
+            Proto::LbV20 | Proto::LbV22 if f.variant == super::family_variant::Variant::SectorLb => ("dex.factory", ILBFactory::LBPairCreated::SIGNATURE_HASH, false),
             Proto::LbV21 if indexer_gap::outside(ctx, f.id) == Some(true) => (
                 "dex.factory",
                 ILBFactory::LBPairCreated::SIGNATURE_HASH,
@@ -215,7 +254,13 @@ pub fn sources(ctx: &Ctx) -> Vec<(Address, B256, bool, &'static Family)> {
             // Решение 122 F, 3: PancakeSwap / Lista StableSwap — новые пулы из справочника и поиска по реестру фабрики
             // (getPairInfo / getPairInfos, factory_ask.rs); подписка на NewStableSwapPair — техдолг (docs/ROADMAP.md).
             // Saddle (Nerve) — фабрики нет; WooFi — общий контракт, новые базовые монеты — через поиск по оракулу.
-            Proto::PancakeStable | Proto::ListaStable | Proto::SaddleStable | Proto::WooPP => {
+            Proto::PancakeStable
+            | Proto::ListaStable
+            | Proto::SaddleStable
+            | Proto::WooPP
+            | Proto::Elfomo
+            | Proto::BaiBai
+            | Proto::Lunar => {
                 continue;
             }
             // Решение 484: Wombat — фабрики нет; пулы — справочник и список dex.stable_pools.
@@ -260,6 +305,12 @@ pub async fn on_log(p: &Pools, w: &Watch, raw: &str) -> Result<(), String> {
     let t0 = log.topics().first().copied().unwrap_or_default();
     // У одного менеджера CL может быть два вида (Infinity CL и Infinity Stable — решение «122 (Infinity Stable)»):
     // событие разбирается каждым подключённым видом этого источника. Нет ни одного — DEX выключили на лету.
+    if super::balancer_v1::membership_topics().contains(&t0) {
+        for (_,_,_,f) in sources(&p.ctx).into_iter().filter(|(_,_,_,f)|f.variant==super::family_variant::Variant::BalancerV1){
+            balancer_created(p,w,f,log.inner.address).await?;
+        }
+        return Ok(());
+    }
     let all: Vec<_> = sources(&p.ctx)
         .into_iter()
         .filter(|(a, t, _, _)| *a == log.inner.address && *t == t0)
@@ -272,7 +323,52 @@ pub async fn on_log(p: &Pools, w: &Watch, raw: &str) -> Result<(), String> {
 
 /// Событие одного вида DEX → проверка → подписка. Ошибка — текст (как у on_log).
 async fn one(p: &Pools, w: &Watch, log: &Log, v4: bool, f: &'static Family) -> Result<(), String> {
+    if f.variant.aqua(){
+        let ctx=&p.ctx;
+        let roles=super::aqua::Roles{registry:ctx.dex_addr("dex.factory",f.id).map_err(|e|e.message)?,engine:ctx.dex_addr("dex.quoter",f.id).map_err(|e|e.message)?};
+        let chain=ctx.chain_id().ok_or_else(||super::aqua::bad(ctx).message)?;
+        if let Some(h)=super::aqua_book::observed(chain,roles,log){aqua_attach(p,w,f,roles,&super::aqua_book::current(chain,roles),h).await?;}
+        return Ok(());
+    }
     // Решение 453: событие фабрики crypto-пулов Curve — до двух пар пула (Tricrypto) или поиск по фабрике (v1).
+    if f.variant.llamma(){
+        if let Some(c)=Box::pin(super::llamma_directory::created(&p.ctx,f,log,w.usdt)).await.map_err(|e|e.message)? && w.coins.contains_key(&c.coin){take(p,w,f,c).await?;}
+        return Ok(());
+    }
+    if f.variant == super::family_variant::Variant::YieldBasis {
+        for candidate in Box::pin(super::yield_basis_directory::created(&p.ctx,f,log,w.usdt)).await.map_err(|e|e.message)? {
+            if w.coins.contains_key(&candidate.coin){take(p,w,f,candidate).await?;}
+        }
+        return Ok(());
+    }
+    if f.variant == super::family_variant::Variant::BalancerV1 {
+        let made=super::balancer_v1::IBPool::LOG_NEW_POOL::decode_log_data(&log.inner.data).map_err(|e|e.to_string())?;
+        return Box::pin(balancer_created(p,w,f,made.pool)).await;
+    }
+    if f.variant == super::family_variant::Variant::BancorLegacy {
+        let e=super::bancor_legacy::ILegacy::LiquidityPoolAdded::decode_log_data(&log.inner.data).map_err(|e|e.to_string())?;
+        let candidates=Box::pin(super::bancor_legacy_directory::created(&p.ctx,f,e.liquidityPool,&w.coins,&[w.usdt])).await.map_err(|e|e.message)?;
+        for c in candidates{take(p,w,f,c).await?;}
+        return Ok(());
+    }
+    if f.variant == super::family_variant::Variant::BancorV3 {
+        let registered=super::bancor_v3::IBancor::PoolAdded::decode_log_data(&log.inner.data).map_err(|e|e.to_string())?;
+        for candidate in super::bancor_directory::created(&p.ctx,f,registered.pool,w.coins.keys().copied(),w.usdt).map_err(|e|e.message)? {
+            take(p,w,f,candidate).await?;
+        }
+        return Ok(());
+    }
+    if f.variant == super::family_variant::Variant::UniswapV1 {
+        let registered=super::uniswap_v1::IFactory::NewExchange::decode_log_data(&log.inner.data).map_err(|e|e.to_string())?;
+        let wrapped=p.ctx.addr("dex.native_wrapped").map_err(|e|e.message)?;
+        let candidates=super::uniswap_v1::created(f,log.inner.address,registered.token,registered.exchange,
+            wrapped,w.usdt,w.coins.keys().copied());
+        let mut errors=Vec::new();
+        for candidate in candidates {
+            if let Err(e)=take(p,w,f,candidate).await{errors.push(e);}
+        }
+        return if errors.is_empty(){Ok(())}else{Err(errors.join("; "))};
+    }
     if f.proto.is_curve_crypto() {
         let mut errs = Vec::new();
         for c in created_crypto::candidates(&p.ctx, f, log, w.usdt).await? {
@@ -304,6 +400,33 @@ async fn one(p: &Pools, w: &Watch, log: &Log, v4: bool, f: &'static Family) -> R
             coin: x.coin,
             quote: w.usdt,
         }
+    } else if f.variant.euler() {
+        let Some(candidate)=super::euler_swap::created(f,log,w.usdt)? else{return Ok(())};candidate
+    } else if f.variant==super::family_variant::Variant::Stabull {
+        let Some(candidate)=super::stabull::created(&p.ctx,f,log,w.usdt).await? else{return Ok(())};candidate
+    } else if f.variant==super::family_variant::Variant::Carbon {
+        let Some(candidate)=super::carbon_directory::created(&p.ctx,f,log,w.usdt)? else{return Ok(())};candidate
+    } else if f.variant == super::family_variant::Variant::RingFew {
+        let event =
+            IV2Factory::PairCreated::decode_log_data(&log.inner.data).map_err(|e| e.to_string())?;
+        let layout = super::ring::active(&p.ctx, f.id).map_err(|e| e.message)?;
+        let wq = layout.wrapped(w.usdt);
+        let other = if event.token0 == wq {
+            event.token1
+        } else if event.token1 == wq {
+            event.token0
+        } else {
+            return Ok(());
+        };
+        let Some(&coin) = w.coins.keys().find(|a| layout.wrapped(**a) == other) else {
+            return Ok(());
+        };
+        Candidate {
+            family: f,
+            pool: format!("{:#x}", event.pair),
+            coin,
+            quote: w.usdt,
+        }
     } else if f.proto == Proto::BalancerV3 {
         // Решение 452: токены пула Balancer V3 — в tokenConfig события (пул может быть многотокенным).
         match events_balancer_v3::registered(f, log, w.usdt, &w.coins)? {
@@ -311,12 +434,46 @@ async fn one(p: &Pools, w: &Watch, log: &Log, v4: bool, f: &'static Family) -> R
             None => return Ok(()),
         }
     } else {
-        candidate(f, log, w.usdt)?
+        // Подписка на все события источника (created_wide.rs Shape::Wide) — пул без встречного токена не наш, молча.
+        match candidate_opt(f, log, w.usdt)? {
+            Some(c) => c,
+            None if super::created_wide::shape(f) == super::created_wide::Shape::Wide => return Ok(()),
+            None => return Err(format!("в событии нет встречного токена {}", w.usdt)),
+        }
     };
     take(p, w, f, c).await
 }
 
-/// Кандидат из события → проверка → подписка (монета не из подписки — пропуск). Ошибка — текст (как у on_log).
+/// New BPool or a mutable pool whose token binding or public-swap flag changed.
+async fn balancer_created(p:&Pools,w:&Watch,f:&'static Family,pool:Address)->Result<(),String>{
+    let at=super::nami::block(&p.ctx,"latest").await.map_err(|e|e.message)?;
+    let s=match Box::pin(super::balancer_v1::load(&p.ctx,f,pool,&at)).await {
+        Ok(s)=>s,Err(e) if e.code==crate::gateway::errors::ErrorCode::NotApplicable=>return Ok(()),
+        Err(e)=>return Err(e.message),
+    };
+    let tokens:Vec<_>=s.assets.iter().map(|a|a.token).collect();
+    for row in super::stable_list::candidates(f.id,pool,&tokens,&w.coins,&[w.usdt]){
+        let c=Candidate{family:f,pool:row.pool,coin:row.base,quote:row.quote};
+        take(p,w,f,c).await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn aqua_attach(p:&Pools,w:&Watch,f:&'static Family,roles:super::aqua::Roles,book:&super::aqua_book::Book,h:B256)->Result<(),String>{
+    let Some(assets)=book.assets(h).filter(|assets|assets.contains(&w.usdt)) else{return Ok(())};
+    for coin in assets.iter().filter(|coin|**coin!=w.usdt && w.coins.contains_key(*coin)){
+        let pair=super::discover::sorted(*coin,w.usdt);
+        for first in [false,true]{
+            let id=super::aqua::edge(h,pair,first);
+            let reference=crate::core::types::PoolRef::Singleton{manager:roles.engine,id};
+            if w.known.lock().unwrap_or_else(|e|e.into_inner()).contains(&reference){continue;}
+            let c=Candidate{family:f,pool:format!("{id:#x}"),coin:*coin,quote:w.usdt};
+            take(p,w,f,c).await?;
+        }
+    }
+    Ok(())
+}
+
 async fn take(p: &Pools, w: &Watch, f: &'static Family, c: Candidate) -> Result<(), String> {
     if !w.coins.contains_key(&c.coin) {
         return Ok(());
@@ -334,6 +491,9 @@ async fn take(p: &Pools, w: &Watch, f: &'static Family, c: Candidate) -> Result<
         }
         Some(Verdict::Failed(why)) => {
             return Err(format!("{} {}: не проверен (узел) — {why}", f.id, c.pool));
+        }
+        Some(Verdict::NotConnected(why)) => {
+            return Err(format!("{} {}: DEX не подключена — {why}", f.id, c.pool));
         }
         None => Vec::new(),
     };
@@ -378,7 +538,38 @@ fn remember(p: &Pools, w: &Watch, c: &Candidate) {
 /// Кандидат из события V2/V3: пул, монета (не встречный токен), встречный токен. Ошибка — лог не по ABI или во
 /// встречном поле не тот токен.
 pub fn candidate(f: &'static Family, log: &Log, quote: Address) -> Result<Candidate, String> {
+    candidate_opt(f, log, quote)?.ok_or_else(|| format!("в событии нет встречного токена {quote}"))
+}
+
+/// Как candidate, но событие без встречного токена — None (подписка на все события источника, created_wide.rs:
+/// чужие пулы фабрики — не ошибка). Ошибка — лог не по ABI.
+pub fn candidate_opt(
+    f: &'static Family,
+    log: &Log,
+    quote: Address,
+) -> Result<Option<Candidate>, String> {
     let (t0, t1, pool) = match f.proto {
+        _ if f.variant.spacing_keyed() => {let x=IV3Factory::PoolCreated::decode_log_data(&log.inner.data).map_err(|e|e.to_string())?;(x.token0,x.token1,x.pool)},
+        Proto::V2 if f.variant==super::family_variant::Variant::MaverickOne=>{let c=super::maverick_one::IMaverickOne::PoolCreated::decode_log_data(&log.inner.data).map_err(|e|e.to_string())?;(c.tokenA,c.tokenB,c.poolAddress)}
+        Proto::V2 if f.variant==super::family_variant::Variant::UmbraeDlmm=>{
+            let c=super::umbrae::IMarket::PairCreated::decode_log_data(&log.inner.data).map_err(|e|e.to_string())?;
+            (c.x,c.y,c.pair)
+        }
+        Proto::IziSwap if f.variant == super::family_variant::Variant::IziModules => {
+            let event = super::abi_izi::IIziFactory::NewPool::decode_log_data(&log.inner.data)
+                .map_err(|err| format!("iZiSwap NewPool не по ABI: {err}"))?;
+            (event.tokenX, event.tokenY, event.pool)
+        }
+        _ if f.variant == super::family_variant::Variant::MintClub => {
+            let e=super::mint_club::IBond::TokenCreated::decode_log_data(&log.inner.data).map_err(|e|e.to_string())?;
+            (e.token,e.reserveToken,e.token)
+        }
+        _ if f.variant == super::family_variant::Variant::SolidlyCl => {
+            let event =
+                super::solidly_v3::ISolidlyV3::PoolCreated::decode_log_data(&log.inner.data)
+                    .map_err(|err| format!("Solidly V3 PoolCreated не по ABI: {err}"))?;
+            (event.token0, event.token1, event.pool)
+        }
         // Решение 483: Ramses CL V2 (PoolCreated Uniswap V3) и Ramses Legacy (PairCreated без stable) — ramses.rs.
         _ if super::ramses::created_topic(f).is_some() => super::ramses::created(f, log)?,
         Proto::V2 | Proto::NomiStable | Proto::Smardex | Proto::CamelotV2 => {
@@ -459,7 +650,7 @@ pub fn candidate(f: &'static Family, log: &Log, quote: Address) -> Result<Candid
             (e.tokenA, e.tokenB, e.poolAddress)
         }
         // Решение 482: Liquidity Book V2.1 — пул и токены из LBPairCreated (tokenX, tokenY — indexed).
-        Proto::LbV21 => {
+        Proto::LbV21 | Proto::LbV20 | Proto::LbV22 => {
             let e = ILBFactory::LBPairCreated::decode_log_data(&log.inner.data)
                 .map_err(|e| format!("LBPairCreated не по ABI: {e}"))?;
             (e.tokenX, e.tokenY, e.LBPair)
@@ -482,12 +673,12 @@ pub fn candidate(f: &'static Family, log: &Log, quote: Address) -> Result<Candid
     } else if t1 == quote {
         t0
     } else {
-        return Err(format!("в событии нет встречного токена {quote}"));
+        return Ok(None);
     };
-    Ok(Candidate {
+    Ok(Some(Candidate {
         family: f,
         pool: format!("{pool:#x}"),
         coin,
         quote,
-    })
+    }))
 }

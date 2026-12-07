@@ -10,6 +10,8 @@
 //! github.com/Kucoin/kucoin-universal-sdk, spec/). Classic API — для классического счёта: «Continue using the Classic API
 //! for Classic Account trading» (объявление KuCoin API Upgrade 2026-06-03). Счета: депозит — на main (funding), торговля —
 //! на trade, вывод — только с main; переводы main ↔ trade — fund_move.rs. Ссылки — README.md этой папки.
+//! Расчётный круг Base (USDT ↔ USDC): ордер — order_state.rs (inspect), вывод с меткой remark до POST и сверкой —
+//! settle_withdraw.rs, зачисление — адрес депозита как в BSC (deposit_addr.rs), при MAIN — main → trade (решение 102).
 
 pub mod account;
 pub mod account_update;
@@ -19,6 +21,10 @@ pub mod book;
 pub mod book_print;
 pub mod book_rest;
 pub mod bullet;
+mod cash_balance;
+#[cfg(test)]
+pub(crate) use cash_balance::upper as test_cash_upper;
+pub mod cash_receipt;
 pub mod ctx;
 pub mod delist;
 pub mod delist_ann;
@@ -46,6 +52,7 @@ pub mod pairs_watch;
 pub mod reply;
 pub mod resolve;
 pub mod rest;
+pub mod settle_withdraw;
 pub mod sign;
 pub mod subs;
 pub mod symbols;
@@ -95,6 +102,7 @@ pub struct Kucoin {
     fees: Fees,
     nets: Networks,
     addrs: DepositAddrs,
+    cash_feed: cash_balance::Feed,
 }
 
 impl Kucoin {
@@ -108,6 +116,7 @@ impl Kucoin {
             fees: Fees::default(),
             nets: Networks::default(),
             addrs: DepositAddrs::default(),
+            cash_feed: Default::default(),
         }
     }
 
@@ -123,6 +132,105 @@ impl Kucoin {
 
 #[async_trait]
 impl Venue for Kucoin {
+    /// GET сверяет окончательный ордер по ID из заявки. Открытый ордер остаётся на сверке.
+    async fn inspect_settlement_order(
+        &self,
+        req: TradeRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<TradeResult>> {
+        order_state::inspect(&self.ctx, req, p).await
+    }
+    fn settlement_account(&self) -> GatewayResult<String> {
+        crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
+    }
+    fn supports_cash_reservation(&self) -> bool {
+        true
+    }
+    fn cash_opening_cap(
+        &self,
+        ticker: &str,
+        currency: &str,
+        qty: Decimal,
+        worst: Decimal,
+    ) -> Option<Decimal> {
+        cash_balance::projected(
+            &self.ctx,
+            &self.fees,
+            &format!("{ticker}-{currency}"),
+            qty,
+            worst,
+        )
+        .ok()
+    }
+    fn cash_order_cap(
+        &self,
+        req: &TradeRequest,
+        p: &crate::gateway::pending::PendingRef,
+        currency: &str,
+    ) -> GatewayResult<Decimal> {
+        cash_balance::cap(&self.ctx, &self.fees, req, p, currency)
+    }
+    async fn cash_identity(
+        &self,
+        currency: &str,
+    ) -> GatewayResult<crate::storage::cex_funds::Bucket> {
+        cash_balance::account_snapshot(&self.ctx, currency)
+            .await
+            .map(|(bucket, _, _)| bucket)
+    }
+    async fn cash_balance(
+        &self,
+        req: &TradeRequest,
+        p: &crate::gateway::pending::PendingRef,
+        currency: &str,
+    ) -> GatewayResult<(crate::storage::cex_funds::Balance, rust_decimal::Decimal)> {
+        cash_balance::read(&self.ctx, &self.fees, &self.cash_feed, req, p, currency).await
+    }
+    fn supports_settlement_order(&self) -> bool {
+        true
+    }
+    /// Расчётный круг Base: метка попытки вывода (remark) сохраняется до POST, после потери ответа вывод ищется в
+    /// истории выводов по ней (settle_withdraw.rs). У Withdraw (V3) нет клиентского ID — только remark, который
+    /// возвращает Get Withdrawal History: https://www.kucoin.com/docs-new/api-3470146, https://www.kucoin.com/docs-new/api-3470145
+    fn supports_settlement_withdrawal(&self) -> bool {
+        true
+    }
+    /// Расчётный круг Base, решение Тиграна 28.11.2026: зачисление поддерживается безусловно. Адрес депозита —
+    /// как в BSC (deposit_addr::for_deposit: TRADE — «TRADE (spot trading account)», Get Deposit Address V3
+    /// https://www.kucoin.com/docs-new/api-3470140; MAIN — только при venue.deposit_to_spot = да). После зачисления
+    /// ядро зовёт deposit_to_trading так же, как в BSC (core/transfer_credit.rs to_trading), и при адресе MAIN KuCoin
+    /// переводит main → trade (решение 102, fund_move::to_trade, Flex Transfer https://www.kucoin.com/docs-new/api-3470147).
+    fn supports_settlement_credit(&self) -> bool {
+        true
+    }
+    /// Расчётный круг Base: создан ли вывод с потерянным ответом — по метке remark в истории выводов (settle_withdraw.rs).
+    async fn resolve_withdraw(
+        &self,
+        req: WithdrawRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<Transfer>> {
+        settle_withdraw::resolve(&self.ctx, req, p).await
+    }
+    /// Подготовленный символ проверяется по контракту спотового ордера. https://www.kucoin.com/docs-new/api-3470182
+    fn matches_settlement_order(
+        &self,
+        p: &crate::gateway::pending::PendingRef,
+        asset: &str,
+        quote: &str,
+    ) -> bool {
+        p.symbol
+            .as_deref()
+            .is_some_and(|s| s == format!("{asset}-{quote}"))
+    }
+
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар этой биржи (symbols.rs: tick_size, step_size — по официальной документации, ссылка в
+    /// шапке symbols.rs). Настройки не читает. None — пары asset-quote нет в справочнике.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &[r.tick_size], &[r.step_size])
+    }
+
     fn id(&self) -> VenueId {
         self.ctx.venue()
     }
@@ -151,6 +259,7 @@ impl Venue for Kucoin {
     ) -> GatewayResult<()> {
         let parts = Parts {
             ctx: self.ctx.clone(),
+            cash_feed: self.cash_feed.clone(),
             symbols: self.symbols.clone(),
             books: self.books.clone(),
             fees: self.fees.clone(),
@@ -210,6 +319,19 @@ impl Venue for Kucoin {
         transfers::withdrawal_status(&self.ctx, venue_ref).await
     }
 
+    /// Запись вывода по ID заявки — в виде заявки: сеть и тикер заявки, сырые значения — в журнал
+    /// (venues/record_view.rs, аудит круга Base 29.11.2026).
+    async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
+        let found = self.withdrawal_status(&created.venue_ref).await?;
+        let (sent, note) = crate::venues::record_view::withdrawal_as_request(created, found);
+        if let Some(n) = note {
+            self.ctx
+                .log(crate::storage::journal::Level::Info, "venue.transfer", n)
+                .await;
+        }
+        Ok(sent)
+    }
+
     /// Решение 231: итог ордера с неизвестным исходом — resolve.rs.
     async fn resolve_trade(
         &self,
@@ -221,6 +343,30 @@ impl Venue for Kucoin {
 
     async fn deposit_address(&self, asset: &Asset, network: &str) -> GatewayResult<String> {
         deposit_addr::for_deposit(&self.addrs, &self.ctx, asset, network).await
+    }
+
+    fn withdrawal_wire(
+        &self,
+        created: &Transfer,
+        sent: &Transfer,
+    ) -> Option<rust_decimal::Decimal> {
+        // Запрос отправлен с feeDeductType INTERNAL. HTTP-запрос статуса привязан к withdrawalId.
+        let fee = sent.fee.as_ref()?;
+        (sent.status == crate::core::types::TransferStatus::Sent
+            && !created.venue_ref.is_empty()
+            && created.venue_ref == sent.venue_ref
+            && created
+                .asset
+                .ticker
+                .eq_ignore_ascii_case(&sent.asset.ticker)
+            && fee.kind == crate::core::types::CostKind::WithdrawFee
+            && fee.asset.eq_ignore_ascii_case(&created.asset.ticker)
+            && fee.paid_in.is_none()
+            && !fee.in_price
+            && !fee.amount.is_sign_negative())
+        .then(|| created.amount.checked_sub(fee.amount))
+        .flatten()
+        .filter(|n| *n > rust_decimal::Decimal::ZERO)
     }
 
     async fn deposit_status(&self, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer> {
@@ -338,8 +484,11 @@ impl Venue for Kucoin {
     /// - confirm = true (решение 213, по содержимому): у кадра Level5/Level50 номера нет (data — asks, bids, timestamp);
     ///   сравниваются первые venue.depth_levels уровней ответа Get Part OrderBook (level2_20 / level2_100) и стакана в
     ///   памяти (book_print.rs, core/feed_print.rs).
-    fn feed_health(&self) -> Option<crate::gateway::feed_health::FeedHealth> {
-        Some(self.books.feed.health(false, true, true))
+    fn feed_health_for(
+        &self,
+        pair: Option<(&str, &str)>,
+    ) -> Option<crate::gateway::feed_health::FeedHealth> {
+        Some(self.books.feed.health_for(false, true, true, pair))
     }
 
     /// Решение 213: отпечатки стакана пары для подтверждения тихой пары по содержимому (book_print.rs). Символ — из

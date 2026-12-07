@@ -18,9 +18,12 @@
 //! settle_block (полосы этих пулов дождались), «в пути» — канал пачки плюс события полосы пула.
 //! Решение 455: лог ERC-20 Transfer на адрес crypto-пула Curve пачки (вторая подписка «все события», group.rs) —
 //! отметка transfer_in.rs; голова читает такие пулы, если перевод не учтён чтением (per_block.rs).
+//! Живой бот base_dex 29.11.2026: логи, уже лежащие в канале, разбираются до чтения нового блока (session_take.rs
+//! drain_queued), а пока читаются новые пулы пачки — события уже принятых пулов разбираются сразу (session_admit.rs):
+//! раньше и то и другое держало канал, события копились минутами и память пулов отставала на сотни блоков.
 //! Кто вызывает: pools/listen.rs.
 //! От чего зависит: group.rs, admit.rs, reload.rs, listen_log.rs, events.rs, node/heads.rs, link.rs, settings (рассылка),
-//! session_lanes.rs (решение 330), stale_read.rs.
+//! session_lanes.rs (решение 330), stale_read.rs, session_take.rs, session_admit.rs.
 //! Настройки: через вызываемые (feed.stale_after_ms, dex.pool_load_retries, dex.min_pool_liquidity_usd,
 //! dex.event_lanes_max).
 //!
@@ -39,11 +42,12 @@ use crate::core::types::PoolRef;
 use super::admit::{self, Members};
 use super::discover::Found;
 use super::events;
-use super::group::{self, Group, Msg};
+use super::group::{self, Group};
 use super::listen::{End, Pools};
 use super::revive;
 use super::session_lanes::EventLanes;
-use super::{link, listen_log, listen_site, per_block, reload};
+use super::session_take::{self, Took};
+use super::{link, listen_log, listen_site, per_block, reload, session_admit};
 
 /// Канал пулов, найденных после старта пачки.
 pub type Adds = mpsc::UnboundedReceiver<Vec<(Found, String)>>;
@@ -119,8 +123,9 @@ async fn events(
 ) -> (End, bool) {
     // Источник могли сменить, пока шёл приём пулов (admit) — сразу переподключение через новый (решение 68).
     if g.conn.stale(&p.ctx) {
+        let name = super::super::place_label::setting(&p.ctx, "bsc.pool_events_source");
         return (
-            End::Broken("источник событий пулов сменён (bsc.pool_events_source)".into()),
+            End::Broken(format!("источник событий пулов сменён ({name})")),
             true,
         );
     }
@@ -147,21 +152,11 @@ async fn events(
                 }
             }
             msg = g.rx.recv() => {
-                let raw = match msg {
-                    Some(Msg::Log(raw)) => raw,
-                    Some(Msg::Closed) | None => break,
-                };
-                let log: Log = match serde_json::from_str(raw.get()) {
-                    Ok(l) => l,
-                    Err(e) => return (End::Broken(format!("лог не разобран: {e}")), true),
-                };
-                if let Some(b) = log.block_number
-                    && deep_log(m, &idx, &log)
-                {
-                    seen = seen.max(b);
-                }
-                if let Err(end) = on_log(p, g, m, (&idx, &sites), &log, (&mut *lanes, raw)).await {
-                    return (end, true);
+                // Разбор, seen (решение 357) и обработка — одним путём (session_take.rs).
+                match session_take::take(p, (&mut *g, &mut *m), (&idx, &sites), (&mut *lanes, &mut seen), msg).await {
+                    Ok(Took::Go) => {}
+                    Ok(Took::Closed) => break,
+                    Err(end) => return (end, true),
                 }
             }
             more = next_add(adds) => {
@@ -172,11 +167,24 @@ async fn events(
                 let start = m.pools.len();
                 extend(&mut m.pools, more);
                 let new: Vec<usize> = (start..m.pools.len()).collect();
-                if let Err(end) = admit::admit(p, g, m, new).await {
-                    return (end, true);
-                }
+                // Живой бот base_dex 29.11.2026: пока новые пулы читаются, события уже принятых пулов пачки разбираются,
+                // а не ждут конца приёма (session_admit.rs); события новых пулов — после приёма, по порядку.
+                let (backlog, closed) =
+                    match session_admit::admit_live(p, (&mut *g, &mut *m), new, (&idx, &sites), (&mut *lanes, &mut seen)).await {
+                        Ok(x) => x,
+                        Err(end) => return (end, true),
+                    };
                 idx = group::index(&m.pools);
                 sites = group::multi_sites(&m.pools);
+                for (log, raw) in backlog {
+                    let keys = (&idx, &sites);
+                    if let Err(end) = session_take::take_log(p, (&mut *g, &mut *m), keys, (&mut *lanes, &mut seen), &log, raw).await {
+                        return (end, true);
+                    }
+                }
+                if closed {
+                    break;
+                }
             }
             changed = resync.changed() => {
                 if changed.is_err() {
@@ -204,6 +212,13 @@ async fn events(
                     return (End::Broken("поток новых блоков остановлен".into()), true);
                 }
                 let at = heads.borrow_and_update().as_ref().map(|h| h.number);
+                // Живой бот base_dex 29.11.2026: логи, уже лежащие в канале, — до чтения блока (session_take.rs
+                // drain_queued): иначе за одно чтение блока разбирался в среднем один лог и события копились минутами.
+                match session_take::drain_queued(p, (&mut *g, &mut *m), (&idx, &sites), (&mut *lanes, &mut seen)).await {
+                    Ok(Took::Go) => {}
+                    Ok(Took::Closed) => break,
+                    Err(end) => return (end, true),
+                }
                 // Решение 330: повтор и чтения каждым блоком не идут одновременно с полосой СВОЕГО пула (одна запись
                 // реестра — один читатель); полосы остальных пулов идут дальше. Решение 357: и полосы пулов «в обновлении».
                 if let Err(end) = lanes.settle_block(p, m).await {
@@ -241,7 +256,8 @@ async fn events(
             changed = settings.recv(), if open => {
                 // Сменили источник событий пулов (ws ↔ receipts, решение 68) — переподключение через новый.
                 if g.conn.stale(&p.ctx) {
-                    return (End::Broken("источник событий пулов сменён (bsc.pool_events_source)".into()), true);
+                    let name = super::super::place_label::setting(&p.ctx, "bsc.pool_events_source");
+                    return (End::Broken(format!("источник событий пулов сменён ({name})")), true);
                 }
                 // Решение 330: возврат брошенных и пересчёт глубины — после всего принятого полосами.
                 if let Err(end) = lanes.drain(p, m).await {
@@ -249,7 +265,8 @@ async fn events(
                 }
                 // Брошенные из-за настройки — revive.rs (рассылка закрыта — open = false); порог или полоса глубины —
                 // пересчёт вердикта пулов пачки сразу (depth_sync.rs, решение 73).
-                let depth_changed = super::depth_sync::touches(&changed);
+                let tickers = m.pools.iter().map(|(_, t)| t.as_str());
+                let depth_changed = super::depth_sync::touches(&changed, p.ctx.place.id, tickers);
                 match revive::on_recv(p, &m.pools, &mut m.missing, &mut m.abandoned, changed).await {
                     Ok(still) => open = still,
                     Err(end) => return (end, true),
@@ -269,7 +286,7 @@ async fn events(
 
 /// Один лог: глубокий пул — событие его состояния (решение 330: при полосах — в полосу пула, session_lanes.rs);
 /// мелкий — пробуждение. Принимает ещё полосы и сырой лог (для полосы). Ошибки: End — как у on_log и admit::wake.
-async fn on_log(
+pub(super) async fn on_log(
     p: &Pools,
     g: &mut Group,
     m: &mut Members,
@@ -278,12 +295,16 @@ async fn on_log(
     (lanes, raw): (&mut EventLanes, Box<RawValue>),
 ) -> Result<(), End> {
     // Решение 455: ERC-20 Transfer на адрес crypto-пула Curve пачки — отметка, чтение пула на голове (transfer_in.rs).
-    if super::transfer_in::on_log(p, &m.pools, log) {
+    if super::carbon_events::invalidated(p, &m.pools, log)
+        || super::transfer_in::on_log(p, &m.pools, log)
+    {
         return Ok(());
     }
-    let single = log.topics().get(1).map(|id| PoolRef::Singleton {
-        manager: log.address(),
-        id: *id,
+    let single = super::carbon_events::singleton(log).or_else(|| {
+        log.topics().get(1).map(|id| PoolRef::Singleton {
+            manager: log.address(),
+            id: *id,
+        })
     });
     // Решение 447: пул Ekubo — PoolId в данных лога ядра (ekubo_route.rs), не в topics[1].
     let ekubo = super::ekubo_route::singleton(log);
@@ -342,13 +363,18 @@ async fn on_log(
 }
 
 /// Решение 357 (ревью слияния, Н3): лог глубокого пула пачки (подписка «все события»), не отменённый реоргом. Ошибок нет.
-fn deep_log(m: &Members, index: &HashMap<PoolRef, usize>, log: &Log) -> bool {
-    if log.removed {
-        return false;
-    }
-    let single = log.topics().get(1).map(|id| PoolRef::Singleton {
-        manager: log.address(),
-        id: *id,
+pub(super) fn deep_log(m: &Members, index: &HashMap<PoolRef, usize>, log: &Log) -> bool {
+    !log.removed && deep_pool(m, index, log)
+}
+
+/// Лог относится к глубокому пулу пачки (по индексу), в том числе отменённый реоргом (session_admit.rs: признак
+/// «разобрать сразу» не должен зависеть от removed — иначе события одного пула разошлись бы по порядку). Ошибок нет.
+pub(super) fn deep_pool(m: &Members, index: &HashMap<PoolRef, usize>, log: &Log) -> bool {
+    let single = super::carbon_events::singleton(log).or_else(|| {
+        log.topics().get(1).map(|id| PoolRef::Singleton {
+            manager: log.address(),
+            id: *id,
+        })
     });
     let ekubo = super::ekubo_route::singleton(log);
     single

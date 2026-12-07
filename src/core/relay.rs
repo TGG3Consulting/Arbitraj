@@ -14,7 +14,7 @@
 //! Решение 185: сделка биржа ↔ биржа без счёта DEX перегоняется на DEX только кошельком строки биржи, где лежит монета
 //! (dex_account::for_relay; строки нет — DEX не цель), счёт записывается в сделку до перевода.
 //! Решение 222: цель, выручка перегона на которую после затрат ≤ 0 (у relay_value приход-пыль на цели = 0 выручки), —
-//! не цель; целей нет, а продажа здесь не считается или ≤ 0 — остаток списывается в пыль (dust::write_off), сделка
+//! не цель; целей нет, а проверенная выручка продажи здесь ≤ 0 — остаток списывается в пыль (dust::write_off), сделка
 //! закрывается (живой случай PIT 08.11: «Перегон на MEXC (ожидается 0.0039 USDT)» остатка 770 PIT).
 //! Решение 230: кошелёк DEX на паузе от сверки (wallet_pause.rs) — не цель перегона; монета на нём — продажа на месте.
 //! Решение 227 (дополнение): площадка уже отказала в выводе в этой сделке (Deal.withdraw_refused) — перегона с неё нет,
@@ -63,9 +63,17 @@ pub fn targets(core: &Core, deal: &Deal) -> Vec<VenueId> {
 /// Как targets, плюс биржи, отсеянные правилом биржа ↔ биржа (решение 249, дополнение 10.11, п. 5), — «биржа: причина».
 /// Открыта для тестов. Принимает: ядро, сделку. Возвращает: (цели, отсеянные правилом). Ошибок нет.
 pub fn targets_why(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
+    targets_for(core, deal, deal.held_asset())
+}
+
+pub(super) fn targets_for(
+    core: &Core,
+    deal: &Deal,
+    asset: &crate::core::types::Asset,
+) -> (Vec<VenueId>, Vec<String>) {
     let coins = rd(&core.inner.coins);
     // Решение 131: по карте места, без прохода справочника.
-    let Some(e) = super::ticker_index::find(core, &coins, &deal.direction.asset) else {
+    let Some(e) = super::ticker_index::find(core, &coins, asset) else {
         return (vec![], vec![]);
     };
     let can_send = e.at(&deal.at).is_some_and(|p| p.can_send);
@@ -94,7 +102,9 @@ pub fn targets_why(core: &Core, deal: &Deal) -> (Vec<VenueId>, Vec<String>) {
         // кошелёк не на паузе от сверки.
         .filter(
             |p| match super::dex_account::for_relay(core, deal, &p.venue) {
-                Ok(acc) => super::wallet_pause::paused(core, acc.as_ref()).is_none(),
+                Ok(acc) => {
+                    super::wallet_pause::paused_target(core, &p.venue, acc.as_ref()).is_none()
+                }
                 Err(_) => false,
             },
         )
@@ -211,7 +221,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         ))
         .await;
     }
-    let a = deal.direction.asset.clone();
+    let a = deal.held_asset().clone();
     // Решение 220: котировка — кошельком сделки. Котировка до факта — только если количество то же и с неё прошло
     // меньше venue.book_stale_ms (шестое ревью, С-4: факт мог ждать замок или повторы); иначе — новая.
     let at = At {
@@ -233,12 +243,47 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         Box::pin(super::sell_turn_fresh::once(core, &deal)).await
     };
     // Решение 417: средняя котировки здесь — «цена здесь» для доли закрытия разницы в запасе цели (relay_reserve.rs).
+    // Dust requires evidence about physical sale proceeds. Lack of a return quote
+    // or an uneconomic stablecoin transfer must never write tradable tokens off.
+    let physical_here = quote.as_ref().ok().map(|(v, _, _)| *v);
+    let physical_avg = quote.as_ref().ok().map(|(_, q, _)| q.avg_price);
+    let physical_gross = quote
+        .as_ref()
+        .ok()
+        .and_then(|(_, q, _)| q.fillable_qty.checked_mul(q.avg_price));
+    let had_quote = quote.is_ok();
+    let quote = Box::pin(super::sell_turn_fresh::settled(core, &deal, quote)).await;
+    let return_unknown_here = had_quote && quote.is_err();
     let (mut here, mut here_avg) = match quote {
         Ok((v, q, _)) => (Some(v), Some(q.avg_price)),
         Err(e) if super::stuck_quote::not_configured(&e) => {
             return super::stuck_quote::halt_not_configured(core, deal, &e).await;
         }
-        Err(_) => (None, None),
+        Err(e) => {
+            let stage = if return_unknown_here {
+                "возврат выручки после продажи"
+            } else {
+                "котировка полной продажи"
+            };
+            let reason: String = e.message.chars().take(400).collect();
+            let note = format!(
+                "Продажа здесь: {stage}, {} {} на {}: {reason}",
+                deal.qty, a.ticker, deal.at.0
+            );
+            core.inner
+                .deps
+                .log(
+                    Level::Info,
+                    "core.relay",
+                    Some(&deal.at.0),
+                    format!("{}: {note}", deal.id),
+                    None,
+                )
+                .await;
+            deal.note(note);
+            super::ledger::save(core, &deal).await;
+            (None, physical_avg)
+        }
     };
     // Решение 417 (правило Тиграна 19.11): продать здесь выгодно (итог сделки ≥ 0) — другие площадки не ищем.
     // Ревью t201 (С-1): продажа — с проверкой «выгодно» под ходом очереди (relay_here → sell_here_ok.rs); под ходом
@@ -260,14 +305,51 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             }
         }
     }
-    let mut best: Option<(VenueId, super::relay_reserve::Est)> = None;
+    // Аудит Base/Ethereum (28.11.2026): средняя здесь — в монете площадки сделки, средняя цели (relay_value::Parts.avg)
+    // — в единице учёта: здесь тоже пересчитывается (ledger_rate.rs; BSC — курс 1, без запросов). Курса нет — средней
+    // здесь нет (как без котировки здесь).
+    let here_avg = match here_avg {
+        Some(avg) => super::ledger_rate::rate(core, &deal.at, deal.qty * avg)
+            .await
+            .ok()
+            .map(|r| avg * r),
+        None => None,
+    };
+    let mut best: Option<(
+        VenueId,
+        super::relay_reserve::Est,
+        Option<super::recovery_route::Route>,
+    )> = None;
     // Решение 222: лучшая оценка без запаса — для признака пыли, как до решения 417.
     let mut raw_best: Option<Decimal> = None;
     // Ревью t201 (М-1): цели, не оценённые из-за запаса (σ / настройки), — «площадка: причина».
     let mut no_reserve: Vec<String> = Vec::new();
     // Решение 222: перегон, выручка которого после затрат ≤ 0 (или приход — пыль на площадке-цели), не делается.
     let mut tiny = false;
-    let (list, ruled) = targets_why(core, &deal);
+    let mut target_quote_unknown = false;
+    let mut list = Vec::new();
+    let mut ruled = Vec::new();
+    for asset in super::recovery_route::assets(core, &deal) {
+        let (targets, reasons) = targets_for(core, &deal, &asset);
+        ruled.extend(reasons);
+        for target in targets {
+            let route = if asset == a {
+                None
+            } else {
+                if !super::registry_sync::enabled(core, &target) {
+                    continue;
+                }
+                match super::recovery_route::Route::resolve(core, &deal, &target, &asset) {
+                    Ok(route) => Some(route),
+                    Err(e) => {
+                        ruled.push(format!("{}: {e}", target.0));
+                        continue;
+                    }
+                }
+            };
+            list.push((target, asset.clone(), route));
+        }
+    }
     // Решение 249, дополнение 10.11 (п. 5): отсеянные правилом биржи — одной строкой в хронологию сделки.
     if !ruled.is_empty() {
         deal.note(format!(
@@ -276,7 +358,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         ));
         super::ledger::save(core, &deal).await;
     }
-    for to in list {
+    for (to, a, route) in list {
         // Решение 220: продажа на цели котируется кошельком, которым пойдёт (решение 185: for_relay).
         let acc = super::dex_account::for_relay(core, &deal, &to)
             .ok()
@@ -295,7 +377,39 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                     .await
             }
             Ok((v, p)) => {
+                // Решение арбитра 29.11.2026: возврат выручки с цели в другой монете (base_dex — USDC) — путём денежного
+                // круга, его затраты в оценке цели; путь не собирается — цель не годится (usdt_return_circle.rs).
+                let back = super::usdt_return_circle_cost::relay_cost(
+                    core,
+                    &deal,
+                    &to,
+                    acc.as_ref(),
+                    p.cash,
+                );
+                let v = match Box::pin(back).await {
+                    Ok(c) => v - c,
+                    Err(why) => {
+                        target_quote_unknown = true;
+                        deal.note(format!("Перегон на {}: {why}", to.0));
+                        continue;
+                    }
+                };
                 raw_best = Some(raw_best.map_or(v, |b| b.max(v)));
+                let v = if super::manual_price::needs_individual_return(core, &deal) {
+                    match Box::pin(super::manual_price::individual_value(
+                        core, &deal, &to, v, p.cash,
+                    ))
+                    .await
+                    {
+                        Ok(net) => net,
+                        Err(why) => {
+                            deal.note(format!("Перегон на {}: {why}", to.0));
+                            continue;
+                        }
+                    }
+                } else {
+                    v
+                };
                 // Решение 417: оценка цели — с запасом на движение цены за перевод, как у плана входа.
                 match super::relay_reserve::params_at(core, &deal.at, &to, &a, chrono::Utc::now()) {
                     Ok(rp) => {
@@ -316,8 +430,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                             .deps
                             .log(Level::Info, "core.relay", Some(&to.0), t, None)
                             .await;
-                        if best.as_ref().is_none_or(|(_, b)| e.net() > b.net()) {
-                            best = Some((to, e));
+                        if best.as_ref().is_none_or(|(_, b, _)| e.net() > b.net()) {
+                            best = Some((to, e, route));
                         }
                     }
                     Err(err) => {
@@ -334,6 +448,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                 }
             }
             Err(e) => {
+                target_quote_unknown = true;
                 core.inner
                     .deps
                     .log(
@@ -347,17 +462,25 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             }
         }
     }
-    // Решение 222: перегонять не во что, а продажа здесь не считается или не окупается — остаток пыль.
-    if super::dust::relay_dust(raw_best, tiny, here) {
+    // Решение 222: Перегон не окупается, и есть проверенная оценка продажи здесь без выручки.
+    if !target_quote_unknown && super::dust::relay_dust(raw_best, tiny, physical_gross) {
         let why =
             "остаток — пыль: перегон не окупается, продажа здесь не даёт выручки (решение 222)";
         super::dust::write_off(core, &mut deal, why).await;
         return super::ledger::finish(core, &mut deal, Step::Closed, why).await;
     }
     // Решение 417: перегон — только если оценка цели с запасом больше выручки здесь (чистыми).
-    let (to, e) = match best {
-        Some((to, e)) if super::relay_reserve::better(here, &e) => (to, e),
-        Some((to, e)) => {
+    // When local settlement cannot be priced, only a target beating even the local
+    // cash before any return fees is provably better. Otherwise the normal local
+    // decision reports the missing quote, retaining the operator's manual sale.
+    let comparison_here = if return_unknown_here {
+        physical_here
+    } else {
+        here
+    };
+    let (to, e, route) = match best {
+        Some((to, e, route)) if super::relay_reserve::better(comparison_here, &e) => (to, e, route),
+        Some((to, e, _)) => {
             let why = format!(
                 "перегон не выгоднее продажи здесь: лучшая цель {} — {} (решение 417)",
                 to.0,
@@ -397,6 +520,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             .await;
         }
     };
+    let a = route.as_ref().map(|r| r.asset.clone()).unwrap_or(a);
+    deal.relay_route = route.map(Box::new);
     let from = deal.at.clone();
     // Решение 185: сделка биржа ↔ биржа перегоняется на DEX — дальше она ведётся кошельком строки биржи, где монета
     // (перевод, продажа на DEX, возврат USDT): счёт записывается в сделку до перевода.
@@ -418,26 +543,68 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         crate::notify::human::venue(&to.0),
         super::relay_reserve::text(&e)
     ));
+    if deal.relay_route.is_some()
+        && let Err(err) = super::persist::save_deal(&core.inner.deps.db, &deal).await
+    {
+        deal.relay_route = None;
+        deal.transit_to = None;
+        return super::ledger::finish(
+            core,
+            &mut deal,
+            Step::Halted,
+            &format!("Маршрут не сохранён: {err}"),
+        )
+        .await;
+    }
     super::ledger::save(core, &deal).await;
     let price = deal.buy.as_ref().map(|b| b.avg_price).unwrap_or_default();
     // Решение 227 (п. 4): перегон на кошелёк DEX засчитывается по приходу монеты в блокчейне, как перевод сделки
     // (решение 151: send_trade → credit_chain; кошелёк — счёт сделки, записанный выше, решение 185), а не по хешу от
     // биржи-отправителя (живой случай JCT: +18 с). На биржу — как раньше (send_trade без DEX = send).
     let mut gas = Vec::new();
-    let res =
-        super::transfers::send_trade(core, &deal.id, (&from, &to), &a, deal.qty, &mut gas).await;
+    let res = match &deal.relay_route {
+        Some(r) => {
+            super::transfers::send_route(
+                core,
+                &deal.id,
+                r,
+                super::recovery_route::Policy::Automatic,
+                deal.qty,
+                &mut gas,
+            )
+            .await
+        }
+        None => {
+            super::transfers::send_trade(core, &deal.id, (&from, &to), &a, deal.qty, &mut gas).await
+        }
+    };
     // Решение 236, дополнение: газ неудачных переводов из кошелька DEX (откат, отмена) — в затраты сделки.
     super::deal_gas::charge(core, &mut deal, &from, &mut gas).await;
     // Решение 413 (третье ревью, М-2): вывода не было (исход известен) — сделка не в пути.
     if matches!(&res, Err(e) if !e.outcome_unknown()) {
         deal.transit_to = None;
+        deal.relay_route = None;
     }
     match res {
         Ok((sent, credited, chain)) => {
             if let Some(line) = chain {
                 deal.note(line);
             }
+            if deal.relay_route.take().is_some() {
+                deal.position_asset = Some(Box::new(a.clone()));
+            }
             super::fills::transfer(core, &mut deal, &sent, &credited, &to, price).await;
+            if deal.position_asset.is_some()
+                && let Err(err) = super::persist::save_deal(&core.inner.deps.db, &deal).await
+            {
+                return super::ledger::finish(
+                    core,
+                    &mut deal,
+                    Step::Halted,
+                    &format!("Зачисление подтверждено, запись позиции: {err}"),
+                )
+                .await;
+            }
             deal.relays += 1;
             let text = crate::notify::human::Msg::new(
                 crate::notify::human::INFO,
@@ -478,7 +645,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             // Решение 227: отказ вывода площадкой — метка, следующий «Перегон» с неё не пойдёт.
             super::withdraw_refused::mark_at(core, &mut deal, &from, &e);
             // Решение 253 (г): отказ запоминается по паре «монета + биржа» — новые входы с неё закрыты.
-            let asset = deal.direction.asset.clone();
+            let asset = a.clone();
             super::withdraw_block::close(core, &deal.id, &asset, &from, &e).await;
             let why = format!("перегон не состоялся: {e}");
             deal.note(format!("{why} — продажа здесь, вывод не повторяем"));

@@ -34,6 +34,8 @@ pub struct ExecCall {
     pub min_out: U256,
     pub deadline: U256,
     pub steps: Vec<ArbExecutor::Step>,
+    /// Семейство первой ноги из реестра. Не входит в calldata исполнителя.
+    pub first_step_llamma: bool,
     /// Решение 272: Some((обёртка, wrapIn)) — вызов executeNative исполнителя v2 (монета сделки — нативный BNB);
     /// None — execute, как раньше. Обёртка (dex.native_wrapped) в данные не идёт (ревью 272 А1: у контракта она из
     /// конструктора) — по ней with_native сверяет край маршрута.
@@ -60,7 +62,8 @@ impl ExecCall {
         };
         if edge != wnative {
             let why = format!(
-                "исполнитель: нативный BNB — край маршрута {edge:#x} не обёртка dex.native_wrapped {wnative:#x}"
+                "исполнитель: нативная монета {} — край маршрута {edge:#x} не обёртка dex.native_wrapped {wnative:#x}",
+                super::super::super::place_label::native(ctx)
             );
             return Err(ctx.err(ErrorCode::NoRoute, why));
         }
@@ -168,7 +171,15 @@ pub fn build(
         };
         left = left.saturating_sub(first_in);
         for (i, s) in leg.iter().enumerate() {
-            let (params, pool) = entry::params(ctx, &s.entry, s.order.token_in)?;
+            let (params, pool) = if s.entry.family.variant.issuer_shares() {
+                let m=super::super::aktionariat_plan::terms(ctx,&s.entry)?;
+                let cap=(i==0).then_some(s.order.amount_in);
+                let id=super::super::aktionariat_wallet::step_id(m.broker,cap)
+                    .ok_or_else(||ctx.err(ErrorCode::NoRoute,"Aktionariat: предел входа не помещается в шаг V5"))?;
+                (super::kind::Params::Balancer{pool_id:id},m.module)
+            } else {
+                entry::params(ctx, &s.entry, s.order.token_in)?
+            };
             let spec = StepSpec {
                 params,
                 pool,
@@ -188,6 +199,7 @@ pub fn build(
         min_out,
         deadline: U256::from(now + ctx.int("dex.deadline_s")?),
         steps,
+        first_step_llamma: first.entry.family.variant.llamma(),
         native: None,
         gated,
     })

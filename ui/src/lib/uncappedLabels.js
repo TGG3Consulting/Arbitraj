@@ -15,14 +15,17 @@ const LIMITED = {
   dry: 'виртуальный бюджет dry.budget_usdt',
   free: 'свободный остаток на площадке покупки',
   budget: 'бюджет (составляющие не прочитаны)',
-  optimum: 'ничего: оптимум внутри бюджета',
+  optimum: 'лучший проверенный объём укладывается в бюджет',
   liquidity: 'ликвидность площадок',
   search_cap: 'предел поиска card.max_search_usdt',
   presell_sim: 'симуляция продажи до покупки (решение 380): проверен меньший объём',
 };
 
 /** Что ограничило — по коду. */
-export const limitedLabel = (k) => LIMITED[k] ?? k;
+export function limitedLabel(k, capped = false) {
+  const label = LIMITED[k] ?? k;
+  return k === 'optimum' && capped ? label + ' (достигнут предел расчёта)' : label;
+}
 
 /** Бюджет срезал оптимум (как core budget_bound). */
 export const budgetBound = (k) => !['optimum', 'liquidity', 'search_cap', 'presell_sim'].includes(k);
@@ -86,9 +89,6 @@ const BASIS = {
 
 /** Решение 237: запись сделки по снимку стаканов, но σ и курсы — на момент расчёта (до решения 237): несравнимо. */
 export const lateInputs = (b) => b?.battle?.verdict === 'deal' && b?.basis === 'decision_snapshot';
-
-/** Решение 237: «заработали бы» / «потеряли бы» по знаку расчёта. */
-export const wouldText = (profit) => (Number(profit) < 0 ? 'потеряли бы' : 'заработали бы');
 
 /** Решение 218: запись — пересчёт старой записи сделки по окну. */
 export const recomputed = (b) => (b?.basis ?? '').startsWith('recomputed_window');

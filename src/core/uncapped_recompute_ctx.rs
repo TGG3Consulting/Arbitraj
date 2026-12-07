@@ -12,7 +12,7 @@
 //! (количества кратны шагу биржи, поиск не грубее него).
 //! Кто вызывает: core/uncapped_recompute.rs.
 //! От чего зависит: uncapped_recompute_cfg.rs (старая запись, настройки, шаг), uncapped_replay.rs, window_at.rs,
-//! dirctx.rs, size_curve.rs, storage/episode_files.rs, settings.
+//! dirctx.rs, usdt_chain.rs (сеть денег — by_kinds), size_curve.rs, storage/episode_files.rs, settings.
 //! Настройки: card.max_search_usdt, money.min_profit_usd, money.min_profit_pct, uncapped.max_evals,
 //! uncapped.ladder_usdt, size.*, venue.quote_asset [A, B], profit.price_move_k [монета], profit.liquidity_share_h [B],
 //! profit.closure_share [B] (решение 240, core/reserve.rs). Решение 242: пороги прибыли, k и доля — сначала площадка + тип
@@ -119,6 +119,21 @@ pub fn prepare(
         text("venue.quote_asset", &dir.buy_on)?,
         text("venue.quote_asset", &dir.sell_on)?,
     );
+    // Аудит Base/Ethereum: расчётная монета DEX-стороны (её venue.quote_asset; у base_dex — USDC) другая, чем у биржи —
+    // нужен денежный круг конверсии, которого в пересчёте нет: честный отказ, а не расчёт с USDT 1:1.
+    if qa != qb {
+        return Err(format!(
+            "не пересчитано: другая расчётная монета ({} у {}, {} у {})",
+            qb, dir.sell_on.0, qa, dir.buy_on.0
+        ));
+    }
+    // Как dirctx.rs: сеть — сеть монеты, адрес расчётной монеты — dex.settlement_contract DEX-стороны (если задан;
+    // справочника USDT сети в пересчёте без ядра нет — тогда без адреса, как раньше).
+    let settle_contract = if dex {
+        crate::settings::evm_profiles::settlement_contract(s, &dir.sell_on.0, "", &qb)?
+    } else {
+        None
+    };
     let coin = super::coin_key::scope_id(&dir.asset);
     let coin_at = SAt {
         venue: None,
@@ -179,15 +194,17 @@ pub fn prepare(
     );
     let cx = DirCtx {
         dir: dir.clone(),
+        units_b_per_a: plan.units_b_per_a,
         a: presence(&dir.buy_on, &dir.asset),
         b: presence(&dir.sell_on, &dir.asset),
         net_a: String::new(),
         net_b: String::new(),
         quote: vec![qa.clone(), qb],
         usdt: Asset {
-            chain: None,
+            // Как dirctx.rs (core/usdt_chain.rs): продажа на DEX — сеть монеты, биржа ↔ биржа — сеть по умолчанию.
+            chain: super::usdt_chain::by_kinds(dex, dir.asset.chain.as_ref()),
             ticker: qa,
-            contract: None,
+            contract: settle_contract,
         },
         cex: vec![],
         sigma: plan.sigma,

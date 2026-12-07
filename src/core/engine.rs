@@ -75,8 +75,12 @@ impl Core {
         // Решение 416 (ревью С-3): монеты бирж по сетям и сеть по умолчанию — до сделок (ключ счёта не меняется).
         super::coin_account::load(&core).await;
         super::ledger::load(&core).await;
+        super::channel_cost_recovery::start(&core);
+        super::settlement_unit::start(&core);
         // Решение 163: возвраты USDT «ждёт повтора» продолжают повторы после перезапуска.
         super::usdt_return_retry::resume(&core);
+        super::settlement_path::resume(&core).await;
+        super::settlement_resume::resume(&core);
         super::gas_stats::load(&core).await;
         super::manual::load(&core).await;
         // Решение 408 (ответ Тиграна 9а): ожидания ручных кнопок прошлого запуска — «потеряно при перезапуске».
@@ -113,8 +117,6 @@ impl Core {
         tokio::spawn(super::quote_count_log::run(core.clone()));
         // Решение 349 (ревью Б2): рассылка пробуждений промежуточным пулом — своя задача, поток тика только отмечает.
         tokio::spawn(super::mid_wake::run(core.clone()));
-        // Решение 124: исполнение циклов DEX ↔ DEX — одна задача, толчки событий пулов сливаются.
-        tokio::spawn(super::cycle_watch::run(core.clone()));
         // Решение 316: прогрев адресов депозита бирж (venue.deposit_warm) — первая сделка после перезапуска без запроса.
         tokio::spawn(super::deposit_warm::run(core.clone()));
         for (id, kind) in kinds {
@@ -124,8 +126,11 @@ impl Core {
                 tokio::spawn(super::feed_watch::run(core.clone(), id.clone()));
                 // Решение 175: делистинги биржи — фоном, delist.refresh_s.
                 tokio::spawn(super::delist::run(core.clone(), id));
+            } else if kind == VenueKind::Dex {
+                tokio::spawn(super::cycle_watch::run(core.clone(), id));
             }
         }
+        super::withdraw_recovery::resume(&core);
         core
     }
 

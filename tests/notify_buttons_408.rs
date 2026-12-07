@@ -157,11 +157,13 @@ fn foreign(holders: Vec<String>) -> StuckAlert {
         },
         qty: Decimal::new(1234, 2),
         loss_pct: None,
+        loss_usdt: None,
         reason: Some("Своих монет на счёте не видно".into()),
         at: Utc::now(),
         error: None,
         attempts: 1,
         holders,
+        balance_recovery: None,
     }
 }
 
@@ -171,7 +173,7 @@ fn foreign_record_opens_holder_deals() {
         "20261104115900001CAKE".to_string(),
         "20261104115800002CAKE".to_string(),
     ];
-    let rec = alert_record(&foreign(ids.clone()), Decimal::ZERO);
+    let rec = alert_record(&foreign(ids.clone()), Decimal::ZERO, "USDT");
     assert_eq!(rec.holders, ids);
     let (_, kb) = record_message_for(&rec, true);
     let kb = kb.unwrap();
@@ -186,7 +188,7 @@ fn foreign_record_opens_holder_deals() {
         assert!(all.contains(&format!("e:od.{id}")), "{all:?}");
     }
     // Обычный алерт — без «Открыть сделку».
-    let (_, kb) = record_message_for(&alert_record(&foreign(vec![]), Decimal::ZERO), true);
+    let (_, kb) = record_message_for(&alert_record(&foreign(vec![]), Decimal::ZERO, "USDT"), true);
     let s = kb.map(|k| k.to_string()).unwrap_or_default();
     assert!(!s.contains("e:od."), "{s}");
 }

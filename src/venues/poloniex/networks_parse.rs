@@ -33,6 +33,7 @@ pub const PAYMENT_ID: &str = "address-payment-id";
 #[derive(Default)]
 pub struct Parsed {
     pub list: Vec<CoinNetworkInfo>,
+    pub(super) aliases: super::withdraw_alias::Book,
     /// Сети BSC, которым нужен memo (currencyType = address-payment-id): «монета».
     pub need_memo: Vec<String>,
     /// Пропущенные сети: «монета/сеть: причина».
@@ -71,6 +72,7 @@ pub fn parse(
         let Some(nets) = c.get("networkList").and_then(Value::as_array) else {
             continue;
         };
+        p.aliases.insert(&ticker, nets);
         for n in nets {
             let Some(chain) = num::text_opt(n, "blockchain") else {
                 p.skipped.push(format!("{ticker}: сеть без blockchain"));
@@ -117,6 +119,7 @@ fn network(
         deposit_enabled: !delisted && num::flag(n, "depositEnable")?,
         withdraw_enabled: !delisted && num::flag(n, "withdrawalEnable")?,
         withdraw_fee: num::dec_opt(n, "withdrawFee")?,
+        use_net_withdrawal_budget: false,
         withdraw_fee_pct: None,
         withdraw_min: num::dec_opt(n, "withdrawMin")?.filter(|m| *m > Decimal::ZERO),
         withdraw_max: None,

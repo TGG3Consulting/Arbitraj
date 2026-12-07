@@ -156,7 +156,7 @@ pub fn track(core: &Core, d: &Deal) {
     let new = {
         let mut g = lk(&m.unsure);
         let new = if on {
-            let at = (d.at.clone(), CoinKey::of(&d.direction.asset));
+            let at = (d.at.clone(), CoinKey::of(d.held_asset()));
             g.insert(d.id.clone(), at).is_none()
         } else {
             // Снята — ждущие «довезти» (partial.rs) проверяют снова.

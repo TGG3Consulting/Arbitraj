@@ -42,7 +42,7 @@ use super::super::wallet::approve_executor;
 use super::super::wallet::nonce::Nonces;
 use super::cycle_gas;
 use super::cycle_ref;
-use super::cycle_steps::{self, exec_steps, net_check};
+use super::cycle_steps::{self, exec_steps};
 use super::executor::call::{self, ExecCall};
 use super::executor::{onchain, pool_pass, sim};
 use super::pool_cond_read;
@@ -63,12 +63,12 @@ pub async fn trade(
     nonces: &Nonces,
     req: &CycleTradeRequest,
     legs: Vec<Leg>,
-    (executor, r, mut conds): (Address, Rates, Option<PoolConds>),
+    (executor, r, mut conds, rate_deadline): (Address, Rates, Option<PoolConds>, Option<std::time::Instant>),
 ) -> GatewayResult<CycleTradeResult> {
     let ctx = &q.ctx;
     let dec = legs[0].dec_in;
     let base = req.cycle.base;
-    let tr = cycle_steps::trade_request(req);
+    let tr = cycle_steps::trade_request(ctx, req);
     let slot = nonces.acquire(ctx).await?;
     let wallet = slot.from;
     let version = onchain::ensure(ctx, executor, wallet).await?;
@@ -80,8 +80,13 @@ pub async fn trade(
     {
         return Err(ctx.err(ErrorCode::NoRoute, why));
     }
+    let vista_generation=legs.iter().any(|s|super::vista_gate::needs(&s.entry))
+        .then(|| ctx.settings.generation());
     let (mut c, mut at) = build(q, &legs, req, executor).await?;
     let need = approve_executor::missing(ctx, base, wallet, executor, c.amount_in).await?;
+    if let Some(generation)=vista_generation && !need.is_empty() {
+        Box::pin(super::vista_gate::check(ctx,legs.iter().map(|s|(&s.entry,s.token_in)).collect(),generation)).await?;
+    }
     let approved = send_approvals(env, &slot, &need).await?;
     // Решение 236, дополнение (техлид 09.11): газ разрешений — в итог цикла и в любую ошибку после них (swap_send.rs).
     let out: GatewayResult<CycleTradeResult> = async {
@@ -101,20 +106,33 @@ pub async fn trade(
         rebuilt_notice(env, &tr, at.0);
     }
     // Решение 437 (2): цена газа (у eip1559_l1 — с частью L1 этой транзакции, NodeInterface) — одновременно с пробой.
+    let mut fee_quote = q.clone();
+    fee_quote.gas = q.gas.for_quote(ctx,&q.heads).await?;
     let call = (executor, c.data());
     let ((got, gas), bill) = tokio::try_join!(
         probe(ctx, &c, wallet, at),
-        cycle_gas::priced(q, wallet, call)
+        cycle_gas::priced(&fee_quote, wallet, call)
     )?;
     let out = super::super::num::to_decimal(got, dec)
         .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "выход пробы не в Decimal"))?;
     // Решение 437 (3): profit_share — чаевые сделки от прибыли цикла (exec/tip_cycle.rs), до проверки порога.
-    let bill = bill.with_units(gas);
+    // Аудит 28.11.2026 (Base и Ethereum против BSC): газ уже отправленных и подтверждённых approve в проверку прибыли
+    // свопа не входит ни у одной модели газа — как у BSC (legacy, эталон): approve оплачен до этой точки, решение «слать
+    // своп или нет» от него не зависит; в итог цикла он входит отдельно (решение 236, дополнение — swap_send.rs). Раньше
+    // у типа 2 (Base, Ethereum, Arbitrum) оплаченный approve прибавлялся к extra, у legacy — нет.
+    let bill = cycle_gas::simulated(&fee_quote, bill, gas, 0, 0)?;
     // Решение 438: knownAccounts — только непустые; ревью 439 (4) — по ним же фильтр разбора проигрыша (tip_cycle).
     let known = conds.as_ref().map(|k| &k.known).filter(|k| !k.is_empty());
     let (bill, tips) = tip_cycle::choose(q, bill, (out, req.input), &r, &legs, known).await?;
     // Исполнитель — одна транзакция с чаевыми (txs::send ниже): чаевые и газ их перевода — в проверке.
-    net_check(ctx, (out, req.input), &bill, &r, true).await?;
+    // Аудит 28.11.2026 (F): тот же снимок цены газа (fee_quote), что у счёта обмена, — и для надбавки перевода чаевых.
+    let (net,r,floor)=cycle_steps::funded_net(&fee_quote,base,(out,req.input),&bill,r,true).await?;
+    if crate::settings::cycle_cash::read(&ctx.settings,ctx.place.id).map_err(|why|ctx.err(ErrorCode::NotConfigured,why))?
+        .is_some_and(|p|p.token==base && Some(base)!=q.tokens.usdt(ctx).ok()) {
+        let minimum=super::super::quote::direct::ceil_units(floor,dec).ok_or_else(||ctx.err(ErrorCode::BadResponse,format!("Минимальная выплата {} вне пределов",super::super::place_label::quote(ctx))))?;
+        c.min_out=c.min_out.max(minimum);
+        if got<c.min_out{return Err(ctx.err(ErrorCode::QuoteMismatch,"Результат симуляции ниже окончательного minOut с газом"));}
+    }
     // Решение 233 (дополнение, п. 4): исход неизвестен — «чем найти» цикла (контекст свопа «базовая → базовая» и курсы
     // сделки), позднее выяснение своим узлом теми же функциями (resolve_cycle.rs). Разрешения выше — без него: их
     // «исход неизвестен» несёт отметку approve (exec/swap_send.rs), обмен после них не отправлялся.
@@ -122,22 +140,34 @@ pub async fn trade(
     // Решение 273: пары Solidly с паузой/пределом газа фабрики — заново с фабрики; предел проверяет send_capped.
     let used: Vec<_> = legs.iter().map(|l| &l.entry).collect();
     let cap = super::solidly_gate::fresh_cap(q, &used).await?;
+    if let Some(generation)=vista_generation {
+        Box::pin(super::vista_gate::check(ctx,legs.iter().map(|s|(&s.entry,s.token_in)).collect(),generation)).await?;
+    }
     let gas_tip = tips.as_ref().map(|t| t.tip);
     // Решение 438: какие пулы в условии — в журнал до отправки (в фоне).
     let note = conds.as_ref().map(|k| pool_cond_row::log(ctx, &req.deal_id, k));
     // Решение 439: режим для статистики — до отправки (решение 398); итог — в фоне после неё. Ревью 439 (5): пустое
     // условие (ни один пул не попал) — отправка без условия пулов, в статистике off.
     let stat = pool_cond_stat::begin(ctx, known.is_some());
-    let res = txs::send_tipped(
-        env,
-        &slot,
-        (executor, c.data(), U256::ZERO),
-        true,
-        None,
-        cap,
-        (gas_tip, known),
-    )
-    .await;
+    let budget = (|| {
+        use crate::gateway::tip_budget::ProfitBudget;
+        if !ctx.settings.matrix_tips_enabled() {
+            return None;
+        }
+        Some(ProfitBudget {
+            planned_gross: None,
+            rate_capacity_usdt: None,
+            profit_usdt: net.checked_mul(r.base_usdt)?,
+            min_usdt: ctx.dec("dex_dex.min_profit_usd").ok()?,
+            native_usdt: Some(r.bnb_usdt),
+            expires: rate_deadline?,
+        })
+    })();
+    let submit = txs::send_tipped(
+        env, &slot, (executor, c.data(), U256::ZERO), true, None, cap, (gas_tip, known),
+    );
+    let submit = super::super::send::tip_variants::with_trade(&tr, &sc, submit);
+    let res = crate::gateway::tip_budget::scope(budget, submit).await;
     // Решение 437 (3): итог — для доли чаевых, в фоне (сделка не ждёт разбора); решение 438 — с блоком плана.
     let plan_block = conds.as_ref().filter(|k| !k.known.is_empty()).map(|k| k.block);
     tip_cycle::after(env, tips, &res, plan_block);
@@ -204,7 +234,7 @@ async fn probe(
         to: c.executor,
         input: c.data(),
     };
-    let res = simulate::run(ctx, &[call], Base::timed(at, now)).await?;
+    let res = simulate::run(ctx, &[call], Base::for_ctx(ctx, at, now)?).await?;
     let r = res
         .first()
         .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "eth_simulateV1: нет итога вызова"))?;

@@ -7,13 +7,15 @@
 //! Решение 236, дополнение п. 8: газ обмена DEX (TradeResult.chain есть) — вид Gas, всегда в затраты, и у сделки с BNB
 //! (решение 62, как в плане costs.rs); комиссия биржи в монете сделки — в количество, как раньше.
 //! Решение 413 (t198): зачисление перевода на биржу — запись зачисления сделки (credit_fact.rs on_credit).
+//! Решение арбитра 29.11.2026: выручка продажи в монете площадки, не единице учёта, — через proceeds_ledger.rs (USDT по
+//! курсу конверсии, сырая сумма — для возврата).
 //! Кто вызывает: executor.rs, stuck.rs, manual.rs, relay.rs, manual_relay.rs.
 //! От чего зависит: deal.rs, convert.rs, settings, deal_book.rs (статьи затрат, решение 257), credit_fact.rs.
 //! Настройки: venue.quote_asset.
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cost, CostKind, Side, TradeResult, Transfer, VenueId};
+use crate::core::types::{Asset, Cost, CostKind, Side, TradeResult, Transfer, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
@@ -62,18 +64,27 @@ pub(super) async fn usdt(
 
 /// Добавляет затрату: в монете — уменьшает количество; иначе — в spent (USDT). Газ — всегда в spent, даже у сделки
 /// с BNB: он платится из резерва на газ, а не из монет сделки (решение 62, convert::in_coin) — так же, как в плане.
-async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, price: Decimal, c: Cost) {
+async fn charge(
+    core: &Core,
+    deal: &mut Deal,
+    venue: &VenueId,
+    price: Decimal,
+    c: Cost,
+) -> Option<Decimal> {
     if c.amount.is_zero() {
-        return;
+        return None;
     }
     let coin = deal.direction.asset.ticker.clone();
     if convert::in_coin(&c, &coin) {
         deal.qty -= c.amount;
-        return;
+        return None;
     }
     match usdt(core, venue, &coin, price, &c).await {
         // Решение 257: статья затрат — с видом затраты.
-        Ok(u) => super::deal_book::spend(deal, c.kind, u),
+        Ok(u) => {
+            super::deal_book::spend(deal, c.kind, u);
+            Some(u)
+        }
         Err(e) => {
             let t = format!(
                 "{}: затрата {} {} не переведена в USDT ({e}) — итог сделки без неё",
@@ -90,6 +101,7 @@ async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, price: Decimal, c
                 .deps
                 .log(Level::Warn, "core.ledger", Some(&venue.0), t, None)
                 .await;
+            None
         }
     }
 }
@@ -101,8 +113,10 @@ async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, price: Decimal, c
 /// Решение 236, дополнение п. 8 (техлид 09.11 по поручению Тиграна): раньше газ шёл видом TradeFee — у сделки с BNB
 /// convert::in_coin принимал его за комиссию в монете: количество уменьшалось, в spent газа не было (продажа BNB на DEX —
 /// количество уходило в −газ, газ пропадал из итога). Принимает: итог. Возвращает: вид. Ошибок нет.
-fn fee_kind(r: &TradeResult) -> CostKind {
-    if r.chain.is_some() {
+pub(super) fn fee_kind(chain: bool, f: &crate::core::types::Fee) -> CostKind {
+    if f.protocol {
+        CostKind::ProtocolFee
+    } else if chain {
         CostKind::Gas
     } else {
         CostKind::TradeFee
@@ -119,7 +133,15 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
         }
         Side::Sell => {
             deal.qty -= r.filled_qty;
-            deal.proceeds += r.filled_qty * r.avg_price;
+            // Решение арбитра 29.11.2026: выручка в монете площадки (base_dex — USDC) — в учёт по курсу конверсии,
+            // сырая сумма — для возврата (proceeds_ledger.rs). Площадка в USDT (BSC) — как раньше.
+            Box::pin(super::proceeds_ledger::add(
+                core,
+                deal,
+                &v,
+                r.filled_qty * r.avg_price,
+            ))
+            .await;
             // Решение 413: продажа прошла — отметка отказа «мало средств» снята (sell_fact.rs).
             super::credit_fact::clear_reread(deal);
         }
@@ -127,13 +149,22 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
     // Решение 219: комиссия — по каждой монете отдельно (монета сделки уменьшает количество, остальное — в spent).
     // Газ обмена DEX — всегда в spent, и у сделки с BNB (fee_kind, решение 236, дополнение п. 8).
     for f in &r.fees {
+        let kind = fee_kind(r.chain.is_some(), f);
         // Стоимость в USDT задана документацией площадки (Fee.usd: баллы HTX, рынка нет) — в затраты как есть.
-        if let Some(u) = f.usd {
-            super::deal_book::spend(deal, fee_kind(r), u);
-            continue;
+        let paid = if let Some(u) = f.usd {
+            super::deal_book::spend(deal, kind, u);
+            Some(u)
+        } else {
+            let fee = Cost::new(kind, f.amount, f.asset.clone(), false);
+            charge(core, deal, &v, r.avg_price, fee).await
+        };
+        if let Some(usd) = paid
+            && kind == CostKind::Gas
+            && let Some(tx) = &r.chain
+        {
+            super::channel_cost_recovery::charged(deal, tx.hash, true, f.amount);
+            super::channel_cost_recovery::remember_rate(deal, tx.hash, usd.checked_div(f.amount));
         }
-        let fee = Cost::new(fee_kind(r), f.amount, f.asset.clone(), false);
-        charge(core, deal, &v, r.avg_price, fee).await;
     }
     // Решение 121 B7: кто исполнил своп DEX (свой сборщик: прямой / умный / бандл или KyberSwap) — в хронологию сделки.
     let by = r
@@ -149,6 +180,16 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
         r.avg_price,
         crate::core::types::Fee::text(&r.fees)
     ));
+}
+
+/// Комиссия в пришедших монетах уже вошла в количество зачисления. Для разных тикеров
+/// требует прикреплённую отправителем монету той же сети и с тем же непустым контрактом.
+fn withdrawal_in_received(c: &Cost, sent: &Asset, received: &Asset) -> bool {
+    convert::in_coin(c, &received.ticker)
+        || (c.kind == CostKind::WithdrawFee
+            && sent.contract.is_some()
+            && sent == received
+            && c.asset == sent.ticker)
 }
 
 /// Факт перевода → учёт: монеты теперь на получателе в количестве «сколько дошло»; затраты вывода
@@ -170,10 +211,10 @@ pub async fn transfer(
     // перед продажей и выводом (credit_fact.rs, sell_fact.rs); снимок посторонних — по хешу вывода. На DEX — по
     // событию Transfer, как раньше.
     super::credit_fact::on_credit(core, deal, to, sent.tx_hash.as_deref());
-    if let Some(c) = sent.fee.clone()
-        && !convert::in_coin(&c, &deal.direction.asset.ticker)
+    if let Some(c) = sent.fee.as_ref()
+        && !withdrawal_in_received(c, &sent.asset, deal.held_asset())
     {
-        charge(core, deal, &sent.venue, price, c).await;
+        charge(core, deal, &sent.venue, price, c.clone()).await;
     }
     deal.transfers.push(sent.clone());
     deal.transfers.push(t.clone());
@@ -181,4 +222,40 @@ pub async fn transfer(
         "Перевод зачислен на {}: {} {}",
         to.0, t.amount, t.asset.ticker
     ));
+}
+
+#[cfg(test)]
+mod fee_identity_tests {
+    use super::withdrawal_in_received;
+    use crate::core::types::{Asset, ChainId, CostKind, Transfer};
+    use serde_json::Value;
+
+    #[test]
+    fn confirmed_contract_and_network_allow_the_exchange_ticker_only_for_withdrawal_fees() {
+        let record: Value = serde_json::from_str(include_str!(
+            "../../tests/data/poloniex_withdraw_alias_2026-11-23/ledger.json"
+        ))
+        .unwrap();
+        let sent: Transfer = serde_json::from_value(record["sent"].clone()).unwrap();
+        let credited: Transfer = serde_json::from_value(record["credited"].clone()).unwrap();
+        let mut fee = sent.fee.unwrap();
+        let underlying = &credited.asset;
+        let same = Asset {
+            ticker: fee.asset.clone(),
+            ..underlying.clone()
+        };
+        // От получателя уже получено ровно sent.amount - fee.amount. По подтверждённой монете
+        // расход снова добавлять нельзя, хотя у отправителя она записана под другим тикером.
+        assert_eq!(sent.amount - fee.amount, credited.amount);
+        assert!(withdrawal_in_received(&fee, &same, underlying));
+        assert!(!withdrawal_in_received(&fee, &sent.asset, underlying));
+        let mut other = same.clone();
+        other.chain = Some(ChainId("arbitrum".into()));
+        assert!(!withdrawal_in_received(&fee, &other, underlying));
+        fee.kind = CostKind::TransferGas;
+        assert!(!withdrawal_in_received(&fee, &same, underlying));
+        fee.kind = CostKind::WithdrawFee;
+        fee.asset = "USDT".into();
+        assert!(!withdrawal_in_received(&fee, &same, underlying));
+    }
 }

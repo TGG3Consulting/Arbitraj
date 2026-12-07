@@ -83,7 +83,7 @@ pub async fn round(core: &Core, v: &VenueId) {
     let mut done = std::collections::HashSet::new();
     for mut d in list {
         // Решение 416: монета на счёте биржи (одна на все сети) — coin_account.rs.
-        let key = super::coin_account::key(v, &d.direction.asset);
+        let key = super::coin_account::key(v, d.asset_at(v));
         if done.contains(&key) {
             continue;
         }

@@ -31,6 +31,14 @@ use super::super::num;
 use super::path::Path;
 use super::route_calc::{self, Leg, keep};
 use super::{pool_after, pool_quote, pool_tax};
+use super::super::math::bundles_sequence::Sequence;
+use super::{bundles_route,bancor_sequence};
+#[derive(Default)]
+struct Markets{
+    legacy:HashMap<PoolRef,PoolState>,
+    bundles:Sequence,
+    bancor:bancor_sequence::Sequence,
+}
 
 /// Пулы, через которые идут две доли и больше. Решение 295: по физическому пулу (`PoolRef::site`) — разные пары одного
 /// многомонетного пула в двух долях — общий пул; у прочих ссылок site() = сама ссылка. Принимает: ноги долей.
@@ -40,7 +48,17 @@ pub fn shared(shares: &[&[Leg]]) -> HashSet<PoolRef> {
     let mut out = HashSet::new();
     for legs in shares {
         // Пул внутри одной доли не повторяется (путь без повторов токенов и площадок), но берём множество — на всякий случай.
-        let mine: HashSet<PoolRef> = legs.iter().map(|l| l.entry.pool.reference.site()).collect();
+        let mut mine=HashSet::new();
+        for l in *legs {
+            if let Some(v)=bancor_sequence::withdrawal(l){mine.insert(v);}
+            let primary=l.entry.liquidity_site();
+            if let Some(second)=l.entry.second_liquidity_site(){mine.insert(second);}
+            if let PoolState::Bundles(b)=&l.entry.pool.state{
+                let fee=PoolRef::Contract(b.fee_pair.pool);
+                if !mine.insert(fee.clone()){out.insert(fee.clone());}
+                if primary!=fee {mine.insert(primary);}
+            }else{mine.insert(primary);}
+        }
         for r in mine {
             if !seen.insert(r.clone()) {
                 out.insert(r);
@@ -53,8 +71,19 @@ pub fn shared(shares: &[&[Leg]]) -> HashSet<PoolRef> {
 /// Общий пул, для вида которого состояние после обмена не считается (pool_after::appliable). Возвращает: текст причины
 /// или None. Ошибок нет.
 pub fn unsupported(shares: &[&[Leg]], common: &HashSet<PoolRef>) -> Option<String> {
+    if shares.iter().flat_map(|legs| legs.iter()).any(|leg|leg.usable.one_share_only && common.contains(&leg.entry.pool.reference)) {
+        return Some("Aktionariat: повтор той же пробы одной акции не подтверждает суммарный размер".into());
+    }
+    if shares.iter().any(|legs| super::nami_routes::contains(legs))
+        && !(shares.len() == 1 && shares[0].len() == 1)
+    {
+        return Some(
+            "Рынок может обменивать на внешних пулах: составная последовательность требует полной симуляции"
+                .into(),
+        );
+    }
     shares.iter().flat_map(|l| l.iter()).find_map(|l| {
-        (common.contains(&l.entry.pool.reference.site()) && !pool_after::appliable(&l.entry)).then(|| {
+        (!matches!(&l.entry.pool.state,PoolState::Bundles(_)) && (common.contains(&l.entry.liquidity_site()) || l.entry.second_liquidity_site().is_some_and(|s| common.contains(&s))) && !pool_after::appliable(&l.entry)).then(|| {
             format!(
                 "через пул {} {:?} идут две доли и больше, а состояние этого вида пула после обмена не считается — \
                  доли общего пула не считаются как независимые (решение 223)",
@@ -79,23 +108,24 @@ pub fn eval(
     if let Some(w) = unsupported(&legs, &common) {
         return Err(ctx.err(ErrorCode::NoRoute, w));
     }
-    let mut after: HashMap<PoolRef, PoolState> = HashMap::new();
+    let mut markets=Markets::default();
     let mut out = Vec::with_capacity(shares.len());
     for (legs, qty) in shares {
         if !legs
             .iter()
-            .any(|l| common.contains(&l.entry.pool.reference.site()))
+            .any(|l| bundles_route::affected(l,&common))
         {
             let tax_keep = pool_tax::coin_keep(legs, side, t);
             out.push(route_calc::eval(ctx, legs, side, *qty, tax_keep)?);
             continue;
         }
-        let cur = on_state(legs, &after);
+        let cur = on_state(legs,&markets);
         let tax_keep = pool_tax::coin_keep(&cur, side, t);
         let p = route_calc::eval(ctx, &cur, side, *qty, tax_keep)?;
-        advance(ctx, &cur, &p, &common, &mut after)?;
+        advance(ctx, &cur, &p, &common,&mut markets)?;
         out.push(p);
     }
+    super::temple_budget::check(ctx,&out)?;
     Ok(out)
 }
 
@@ -112,7 +142,7 @@ pub fn resequence(
     let refs: Vec<&[Leg]> = legs.iter().map(Vec::as_slice).collect();
     let common = shared(&refs);
     if common.is_empty() {
-        return Ok(());
+        return super::temple_budget::check(ctx,shares.iter().map(|s|&s.0));
     }
     // Только доли с общими пулами, в исходном порядке: прочие с ними не пересекаются и остаются как посчитаны (их расчёт
     // мог идти не через route_calc — exec/live.rs, один пул).
@@ -120,7 +150,7 @@ pub fn resequence(
         .filter(|&i| {
             refs[i]
                 .iter()
-                .any(|l| common.contains(&l.entry.pool.reference.site()))
+                .any(|l| bundles_route::affected(l,&common))
         })
         .collect();
     let input: Vec<(&[Leg], Decimal)> = idx.iter().map(|&i| (refs[i], shares[i].1)).collect();
@@ -128,7 +158,7 @@ pub fn resequence(
     for (i, p) in idx.into_iter().zip(fresh) {
         shares[i].0 = p;
     }
-    Ok(())
+    super::temple_budget::check(ctx,shares.iter().map(|s|&s.0))
 }
 
 /// Ноги пути (пул, допуск, токены и decimals каждого хопа) — для пересчёта. Ошибок нет.
@@ -147,12 +177,19 @@ pub fn legs_of(p: &Path) -> Vec<Leg> {
 }
 
 /// Ноги доли на текущих состояниях общих пулов (после прошлых долей). Ошибок нет.
-fn on_state(legs: &[Leg], after: &HashMap<PoolRef, PoolState>) -> Vec<Leg> {
+fn on_state(legs: &[Leg], markets:&Markets) -> Vec<Leg> {
     legs.iter()
         .map(|l| {
             let mut l = l.clone();
-            if let Some(s) = after.get(&l.entry.pool.reference.site()) {
-                l.entry.pool.state = s.clone();
+            if let PoolState::Bundles(b)=&l.entry.pool.state {l.entry.pool.state=PoolState::Bundles(Box::new(markets.bundles.current(b)));}
+            else if let PoolState::BancorV3(s)=&l.entry.pool.state{l.entry.pool.state=PoolState::BancorV3(Box::new(markets.bancor.current(s)));}
+            else if let Some(s) = markets.legacy.get(&l.entry.liquidity_site()) {
+                let mut state=s.clone();
+                // Разные ребра графа одного многомонетного Vault имеют собственные индексы пары.
+                if let (PoolState::VaultPool(prior),PoolState::VaultPool(next))=(&l.entry.pool.state,&mut state) {
+                    next.i0=prior.i0;next.i1=prior.i1;
+                }
+                l.entry.pool.state = state;
             }
             l
         })
@@ -167,7 +204,7 @@ fn advance(
     legs: &[Leg],
     p: &Path,
     common: &HashSet<PoolRef>,
-    after: &mut HashMap<PoolRef, PoolState>,
+    markets:&mut Markets,
 ) -> GatewayResult<()> {
     let bad = || {
         ctx.err(
@@ -183,16 +220,22 @@ fn advance(
         .amount_in;
     for (i, leg) in legs.iter().enumerate() {
         // Решение 295: ключ состояния после обмена — физический пул (site; у парных — сама ссылка).
-        let r = leg.entry.pool.reference.site();
+        let r = leg.entry.liquidity_site();
         // Решение «335 (лесенка влияния)»: доля крючка — по входу этого шага.
         let pct = leg
             .usable
             .hook
             .pct_at(leg.usable.hook_pct, amount)
             .map_err(|why| ctx.err(ErrorCode::NoRoute, why))?;
-        let s = if common.contains(&r) {
+        let s = if let PoolState::Bundles(b)=&leg.entry.pool.state {
+            let fill=markets.bundles.advance(b,leg.token_in,amount).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Bundles Swap: общая комиссия в порядке исполнения не покрыта"))?;
+            super::super::math::swap_cl::Swapped{amount_in:amount,amount_out:fill.credit,complete:true}
+        }else if let PoolState::BancorV3(b)=&leg.entry.pool.state{
+            let f=markets.bancor.advance(b,leg.token_in,amount).ok_or_else(||ctx.err(ErrorCode::NoRoute,"Bancor V3: следующая доля превышает виртуальные резервы или остаток Vault"))?;
+            super::super::math::swap_cl::Swapped{amount_in:f.spent,amount_out:f.received,complete:true}
+        }else if common.contains(&r) {
             let (s, st) = pool_after::apply(ctx, &leg.entry, leg.token_in, amount)?;
-            after.insert(r, st);
+            markets.legacy.insert(r, st);
             s
         } else {
             pool_quote::swap(ctx, &leg.entry, leg.token_in, true, amount)?

@@ -1,5 +1,5 @@
 //! Файл: venues/bsc_dex/pools/refresh_urgency.rs
-//! Что делает: решение 314 — класс срочности очереди узла BSC (gateway/urgency.rs: trade → check → quote → background)
+//! Что делает: решение 314 — класс срочности очереди узла сети площадки (gateway/urgency.rs: trade → check → quote → background)
 //! для перечитываний пула, вызванных событием пула в сессии пачки. У сессии пачки класс не задан — её обращения к узлу
 //! идут классом Background (низший; доля фона bsc.node_background_share_pct) после Trade/Check/Quote. Задана
 //! dex.event_refresh_urgency — перечитывание по событию идёт заданным классом. Класс ставится ТОЛЬКО на время одного
@@ -11,7 +11,7 @@
 //! на блоке события); listen_site.rs — одна перечитка пар многомонетного пула (и eth_blockNumber реорга);
 //! per_block.rs — пары общего контракта WooFi по логу (on_member_log; ревью 314: только если пары у контракта есть). Не покрыто: пробуждение мелкого пула
 //! по событию ликвидности (admit::wake — пул не глубокий, в котировки не идёт), повтор чтения на новых блоках
-//! (reload.rs), чтения каждого блока (per_block::on_head).
+//! (reload.rs). Чтения каждого блока (per_block::on_head) — свой класс Check (решение 501).
 //! Кто вызывает: pools/refresh_event.rs, pools/listen_log.rs, pools/listen_site.rs, pools/per_block.rs.
 //! От чего зависит: ctx.rs (настройка), gateway/urgency.rs.
 //! Настройки: dex.event_refresh_urgency [bsc_dex] (trade / check / quote / background; необязательная).

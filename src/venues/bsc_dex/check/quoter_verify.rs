@@ -49,7 +49,9 @@ fn plain(why: impl Into<String>) -> Fail {
 
 /// Ошибка шлюза → отказ с именем настройки, если оно есть. Ошибок нет.
 fn from_err(e: crate::gateway::errors::GatewayError) -> Fail {
-    (e.message, e.setting)
+    // Решение 449 (общее правило): закрытые секреты (ключ узла {key}) — ожидание secrets_wait::KEY, сторона сверяется
+    // сразу при разблокировке (quoter_cycle.rs), а не через dex.quoter_check_s.
+    super::super::secrets_wait::split(e)
 }
 
 /// Итог сверки стороны (решение 261).
@@ -73,12 +75,17 @@ pub enum Verdict {
 /// Сверка стороны пула (после фильтра глубины этой стороны; решение 73 — стороны независимо): покупка — сумма стороны
 /// во встречном токене в пул; продажа — монеты на эту сумму по цене пула на H (quote/spot.rs, без обмена). Настройки
 /// (влияние крючка, сумма, допуск) — до обращения к узлу (ревью #65); голова и свежее чтение — в `head` (одно на пул:
-/// None — ещё не читали); перемер влияния на блоке (решение 335) — в `cache` (один на пул). Принимает: пулы, запись
-/// из памяти, голову пула, перемер, знаки USDT, сторону. Возвращает: итог. Ошибок нет.
+/// None — ещё не читали); перемер влияния на блоке (решение 335) — в `cache` (один на пул); `at` — голова пачки сверки
+/// (check/quoter_batch.rs; None — своя голова). Принимает: пулы, запись из памяти, (голову пула, перемер, голову
+/// пачки), знаки USDT, сторону. Возвращает: итог. Ошибок нет.
 pub async fn verify(
     p: &Pools,
     e: &Entry,
-    (head, cache): (&mut Option<Head>, &mut Option<(u64, HookImpact)>),
+    (head, cache, at): (
+        &mut Option<Head>,
+        &mut Option<(u64, HookImpact)>,
+        Option<u64>,
+    ),
     usdt_dec: u8,
     side: Side,
 ) -> Verdict {
@@ -114,16 +121,23 @@ pub async fn verify(
     let a = match &top {
         Some(t) => quoter_amount::Amount {
             usd: t.usd,
-            source: format!("верхняя точка лесенки влияния крючка ({} USDT)", t.usd),
+            physical_input: None,
+            shallow: false,
+            source: format!(
+                "верхняя точка лесенки влияния крючка ({} {})",
+                t.usd,
+                super::quote_label::of(&p.ctx)
+            ),
         },
         None => match quoter_amount::side_usd(p, e, usdt_dec, side) {
             Ok(a) => a,
             Err(f) => return Verdict::Fail(f),
         },
     };
-    let amount = match &top {
-        Some(t) => t.amount_in,
-        None => match counter(p, e, usdt_dec, a.usd) {
+    let amount = match (&top, a.physical_input) {
+        (Some(t), _) => t.amount_in,
+        (None, Some(input)) => input,
+        (None, None) => match counter(p, e, usdt_dec, a.usd) {
             Ok(v) => v,
             Err(f) => return Verdict::Fail(f),
         },
@@ -131,8 +145,12 @@ pub async fn verify(
     if let Err(err) = p.ctx.dec("dex.quoter_max_diff_pct") {
         return Verdict::Fail(from_err(err));
     }
+    // Задача settle-base-verify: голова пачки известна (`at`) — пул читается на ней без своего eth_blockNumber.
     if head.is_none() {
-        *head = Some(quoter_block::at_head(p, e).await);
+        *head = Some(match at {
+            Some(b) => quoter_block::read_at(p, e, b).await,
+            None => quoter_block::at_head(p, e).await,
+        });
     }
     let (block, fresh): (u64, &Entry) = match head.as_ref() {
         Some(Head::Ready { block, entry }) => (*block, &**entry),
@@ -143,10 +161,16 @@ pub async fn verify(
     if emptiness::empty(fresh) {
         return Verdict::Fail(plain(emptiness::EMPTY));
     }
+    // Аудит 28.11.2026, п. 3: мелкая сторона — доля суммы, которую сторона пропускает целиком, заново по состоянию на H
+    // (check/quoter_shallow.rs): сумма по памяти у края карты тиков после сдвига цены к H выходила за карту.
+    let (amount, a) = match super::quoter_shallow::at_head(&p.ctx, fresh, side, amount, a) {
+        Ok(v) => v,
+        Err(why) => return Verdict::Fail(plain(why)),
+    };
     let (token_in, amount) = match side {
         Side::Buy => (fresh.usdt, amount),
         // Верхняя точка лесенки продажи — уже монеты (вход пула продажи).
-        Side::Sell if top.is_some() => (fresh.coin, amount),
+        Side::Sell if top.is_some() || a.physical_input.is_some() => (fresh.coin, amount),
         // Продажа — монеты на ту же сумму по цене пула на H, без обмена на стороне покупки (решение 73): у пула с
         // ликвидностью только с одной стороны цены покупка невозможна, а продажа глубокая — стороны независимы.
         Side::Sell => match super::super::quote::spot::coins_for(fresh, amount) {
@@ -158,7 +182,12 @@ pub async fn verify(
             }
         },
     };
-    let sum = format!("сумма сверки {} USDT — {}", a.usd.round_dp(2), a.source);
+    let sum = format!(
+        "сумма сверки {} {} — {}",
+        a.usd.round_dp(2),
+        super::quote_label::of(&p.ctx),
+        a.source
+    );
     let got = quoter_compare::compare(&p.ctx, fresh, token_in, amount, pct, block).await;
     // Решение 335 (а): пауза у пула с крючком B/C — перемер влияния на том же H и повтор (hooks.reprobe_before_pause).
     let t = Try {
@@ -222,7 +251,8 @@ fn counter(p: &Pools, e: &Entry, usdt_dec: u8, usd: Decimal) -> Result<U256, Fai
     let usdt = p.tokens.usdt(&p.ctx).map_err(from_err)?;
     let amount = num::to_units(usd, usdt_dec).ok_or_else(|| {
         plain(format!(
-            "сумма сверки {usd} USDT не переводится в единицы USDT"
+            "сумма сверки {usd} {q} не переводится в единицы {q}",
+            q = super::quote_label::of(&p.ctx)
         ))
     })?;
     rate::from_usdt(&p.ctx, &p.reg, usdt, e.usdt, amount).map_err(from_err)

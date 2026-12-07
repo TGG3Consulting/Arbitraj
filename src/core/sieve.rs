@@ -7,7 +7,8 @@
 //! max(U − порог%·вложение) < 0). Метод не действует (кандидат идёт в расчёт как сейчас): внешний исполнитель
 //! (exec.via_kyber), проверки до расчёта не пройдены (делистинг, закрытые входы, свежесть налогов — ревью t162, Н9:
 //! полный расчёт откажет с НАСТОЯЩЕЙ причиной, отсев её не подменяет), сторона DEX без строгого верха, нет снимка
-//! стакана, вход вне допустимого, любой сбой счёта.
+//! стакана, вход вне допустимого, любой сбой счёта; аудит 28.11.2026 — денежный круг (settlement_market::mixed) и
+//! разные котируемые монеты сторон (класс «settlement», не «no_data»).
 //! Ревью t162, Н7: построенный контекст направления (DirCtx — с замером σ) отдаётся дальше (Checked.cx) — полный расчёт
 //! прошедшего кандидата не строит его второй раз.
 //! Не в потоке тика: вызывается задачей расчёта кандидата (sieve_gate.rs из candidates.rs calc_one); замки рынка не
@@ -23,10 +24,13 @@ use serde_json::{Value, json};
 
 use crate::core::types::{Direction, Side};
 
-use super::bound_in::assemble;
+use super::bound_in::assemble_for_return;
 use super::dirctx::DirCtx;
 use super::engine::Core;
 use super::sieve_side::{seen, side};
+
+/// Класс счётчика «метод не действует» для денежного круга и разных котируемых монет сторон (аудит 28.11.2026).
+pub const SETTLEMENT: &str = "settlement";
 
 /// Итог отсева.
 #[derive(Debug, Clone)]
@@ -66,6 +70,14 @@ pub async fn check(core: &Core, d: &Direction) -> Checked {
     if let Err(e) = pre {
         return na("checks", e);
     }
+    // Аудит 28.11.2026 (Base/Ethereum): денежный круг (конверсия на бирже) считается своей моделью
+    // (settlement_entry.rs), контекст обычного направления у него не строится — отдельный класс, не «no_data».
+    if super::settlement_market::mixed(core, d) {
+        return na(
+            SETTLEMENT,
+            "денежный круг с конверсией на бирже — граница отсева не считается, расчёт своей моделью".into(),
+        );
+    }
     let cx = match DirCtx::build(core, d) {
         Ok(c) => Box::new(c),
         Err(e) => return na("no_data", e),
@@ -81,6 +93,23 @@ pub async fn check(core: &Core, d: &Direction) -> Checked {
 /// Возвращает: Sieve. Ошибок нет.
 async fn verdict(core: &Core, d: &Direction, cx: &DirCtx) -> Sieve {
     let na = |class: &'static str, why: String| Sieve::Na { class, why };
+    if !cx.units_b_per_a.is_identity() {
+        return na(
+            "settlement_units",
+            super::bound_in::UNIT_BOUND_UNAVAILABLE.into(),
+        );
+    }
+    // Аудит 28.11.2026: верх курса DEX выражен в его расчётной монете, стакан биржи — в её котируемой; разные монеты —
+    // сравнения нет (не смешиваем валюты), класс тот же, что у денежного круга.
+    if cx.quote.first() != cx.quote.get(1) {
+        return na(
+            SETTLEMENT,
+            format!(
+                "котируемые монеты сторон разные ({}) — граница отсева в одной валюте не строится",
+                cx.quote.join(" / ")
+            ),
+        );
+    }
     let s = &core.inner.deps.settings;
     let (min_usd, min_pct) = match super::venue_dir::thresholds(s, super::venue_dir::of(core, d)) {
         Ok(t) => t,
@@ -98,7 +127,9 @@ async fn verdict(core: &Core, d: &Direction, cx: &DirCtx) -> Sieve {
         return na("no_data", "снимок без стакана".into());
     };
     let seen = seen(core, cx);
-    let bound = match assemble(cx, &ai, &bi, seen.as_ref()) {
+    let may_share_return =
+        cx.return_per_trade && cx.b.info.is_some() && super::coin_ride::top_up_on(core);
+    let bound = match assemble_for_return(cx, &ai, &bi, seen.as_ref(), may_share_return) {
         Ok(x) => x,
         Err(e) => return na("inputs", e),
     };

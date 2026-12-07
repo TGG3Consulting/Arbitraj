@@ -112,7 +112,12 @@ async fn gas_ok(core: &Core, d: &Direction, c: &Calc) -> Result<(), String> {
         let gas = super::gas_ticker::at(&core.inner.deps.settings, v)?;
         let need = super::precheck::gas_need(&c.costs, &stages, &gas);
         if let Err(e) = super::precheck::bnb_ok(core, d, v, need).await {
-            core.inner.deps.notify("risk.low_bnb", Some(&v.0), &e).await;
+            // Аудит 28.11.2026: заголовок — по тикеру газа площадки (core/gas_ticker.rs low_gas_text).
+            let note = super::gas_ticker::low_gas_text(&core.inner.deps.settings, v, &e);
+            core.inner
+                .deps
+                .notify("risk.low_bnb", Some(&v.0), &note)
+                .await;
             return Err(e);
         }
     }
@@ -137,12 +142,14 @@ pub fn accept(v: Verdict, cap: Decimal) -> Result<Calc, String> {
 pub fn accepted_note(n: u64, e: &OpError, old: &Calc, new: &Calc) -> String {
     format!(
         "Пересчёт плана после срыва покупки ({n}): {e} — на свежих данных объём {} вместо {}, средняя цена {} вместо {}, \
-         прибыль {} USDT (было {}) выше порогов — покупка по новому плану",
+         прибыль {} {} (было {}) выше порогов — покупка по новому плану",
         new.qty,
         old.qty,
         new.buy_quote.avg_price.round_dp(10).normalize(),
         old.buy_quote.avg_price.round_dp(10).normalize(),
         new.profit_usd.round_dp(4),
+        // Аудит rest_02, п. 10: прибыль плана — в валюте учёта.
+        crate::settings::evm_profiles::LEDGER_QUOTE,
         old.profit_usd.round_dp(4)
     )
 }

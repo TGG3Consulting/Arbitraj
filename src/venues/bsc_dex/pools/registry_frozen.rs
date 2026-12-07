@@ -5,8 +5,8 @@
 //! расчёте (frozen_from), путь сделки платит только за копию `Arc` нужных записей (десятки, одна короткая блокировка на
 //! чтение) и вердиктов глубины этих пулов. Снимаются (исправления по проверке 217 — без полного реестра в любом режиме):
 //! - пулы монеты (с USDT и с промежуточными монетами) и пулы «промежуточная — USDT» — как прямой режим;
-//! - пулы «WBNB — USDT» (dex.native_wrapped): цена газа в USDT при выборе маршрута (quote/pick.rs, route_gas.rs) — как
-//!   у живой котировки, даже если WBNB не среди промежуточных;
+//! - пулы «обёртка нативной монеты — расчётная монета» (dex.native_wrapped: WBNB, WETH): цена газа в расчётной монете
+//!   при выборе маршрута (quote/pick.rs, route_gas.rs) — как у живой котировки, даже если обёртка не среди промежуточных;
 //! - при dex.router_mode = graph — пулы путей, которые живой кэш графа уже нашёл для монеты (quote/route_cache.rs
 //!   lookup); сами пути закрепляются в замороженном реестре (graph_cache.rs pinned) — граф заново не строится.
 //!
@@ -36,9 +36,10 @@ pub struct Want<'a> {
     pub coin: Address,
     /// Промежуточные монеты (решение 52).
     pub mids: &'a [Address],
-    /// Встречный токен (USDT).
+    /// Встречный токен — расчётная монета площадки (USDT, USDC).
     pub usdt: Address,
-    /// Обёртка нативной монеты (WBNB) — пулы «WBNB — USDT» для цены газа; None — не задана.
+    /// Обёртка нативной монеты (dex.native_wrapped: WBNB, WETH) — её пулы с расчётной монетой для цены газа; None — не
+    /// задана.
     pub wbnb: Option<Address>,
     /// Скелеты путей графа монеты на этот момент (пусто — прямой режим или в кэше графа путей нет).
     pub paths: &'a [Skeleton],
@@ -50,6 +51,8 @@ pub struct Snap {
     pub verdicts: Verdicts,
     /// Решение 403: опубликованный снимок отбора мелких пулов живого реестра на момент снимка (quote/shallow_memo.rs).
     pub shallow: Arc<super::super::quote::shallow_memo::Snap>,
+    /// Сверенные стороны пулов снимка на момент снимка (quoter_marks.rs — отбор рёбер графа).
+    pub verified: super::quoter_marks::Marks,
 }
 
 impl Registry {
@@ -77,9 +80,12 @@ impl Registry {
         }
         // Блокировка реестра уже снята: вердикты — под своей короткой блокировкой книги глубины.
         let verdicts = self.depth.verdicts(seen.iter());
+        // Сверенные стороны — значения на момент снимка (quoter_marks.rs), не общая карта живого реестра.
+        let verified = self.verified.subset(seen.iter());
         Snap {
             entries,
             verdicts,
+            verified,
             shallow: self.shallow.load(),
         }
     }
@@ -88,10 +94,16 @@ impl Registry {
     /// и сигналов), кэш графа — с закреплённым набором путей монеты (если он был). Версия — 0 и не меняется.
     /// Принимает: снимок, закреплённые пути (ключ кэша и скелеты) или None. Возвращает: реестр. Ошибок нет.
     pub fn frozen_from(snap: &Snap, pinned: Option<(PathsKey, Arc<Vec<Skeleton>>)>) -> Registry {
+        let pools = Pools::from_arcs(snap.entries.clone());
         Registry {
-            inner: Arc::new(std::sync::RwLock::new(Pools::from_arcs(
-                snap.entries.clone(),
-            ))),
+            venue: None,
+            has_ambient: Arc::new(std::sync::atomic::AtomicBool::new(
+                !pools.ambient_refs.is_empty(),
+            )),
+            has_market_paths: Arc::new(std::sync::atomic::AtomicBool::new(
+                !pools.path_refs.is_empty(),
+            )),
+            inner: Arc::new(std::sync::RwLock::new(pools)),
             depth: Book::seeded(snap.verdicts.clone()),
             version: Arc::new(AtomicU64::new(0)),
             graph: pinned.map_or_else(Cache::default, |(k, v)| Cache::pinned(k, v)),
@@ -109,6 +121,7 @@ impl Registry {
             // Решение 403: у снимка — отбор мелких пулов живого реестра на момент снимка, без построителя
             // (решение 393: раньше — своя пустая память).
             shallow: super::super::quote::shallow_memo::Memo::fixed(snap.shallow.clone()),
+            verified: snap.verified.clone(),
         }
     }
 }

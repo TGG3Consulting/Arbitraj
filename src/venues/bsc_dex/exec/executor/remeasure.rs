@@ -103,12 +103,12 @@ pub async fn probe(
     diag: &str,
     exp: &[(Decimal, Decimal)],
     env: &Env,
-) -> GatewayResult<Option<String>> {
+) -> GatewayResult<(Option<String>, Option<Decimal>)> {
     let r = sim::run(ctx, c, wallet, at).await?;
     let exit = req.side == Side::Sell && req.exit_position;
     if !(exit && is_min_out(&r)) {
-        return sim::judge(ctx, req, c, &r, decs)
-            .map(|_| None)
+        return sim::judge(ctx, req, c, &r, wallet,decs)
+            .map(|(got,_)| (None, num::to_decimal(got, if req.side == Side::Buy {decs.0} else {decs.1})))
             .map_err(|e| sim::explain(e, diag));
     }
     let orig = sim::explain(no_route(ctx, &r), diag);
@@ -153,7 +153,8 @@ pub async fn probe(
     let real = num::to_decimal(got, usdt_dec)
         .ok_or_else(|| add(orig.clone(), "пере-замер: выход не число"))?;
     let seen = req.remeasure.as_ref().and_then(|r| r.tax_seen_pct);
-    let (bound, head) = bound_text(exp, real, seen);
+    let unit = super::super::super::place_label::quote(ctx);
+    let (bound, head) = bound_text_in(exp, real, seen, &unit);
     // Решение 248: граница по замеру — ядру (закрыть монету для входа, если ниже модели больше guard.exit_gap_pct).
     exit_gap::report(ctx, &env.stats, req, exp, bound);
     let Some(rm) = req.remeasure.as_ref() else {
@@ -165,7 +166,7 @@ pub async fn probe(
     let slip = ctx.dec("exec.dex_slippage_pct")?;
     if bound < rm.floor {
         let why = format!(
-            "{head} — граница ниже {} USDT (порог убытка, по которому решено продать), повтор не сделан",
+            "{head} — граница ниже {} {unit} (порог убытка, по которому решено продать), повтор не сделан",
             rm.floor.round_dp(6).normalize()
         );
         return Err(add(orig, &why));
@@ -177,7 +178,7 @@ pub async fn probe(
     c.min_out = m;
     let new = num::to_decimal(m, usdt_dec).unwrap_or_default();
     let line = format!(
-        "{head}, новый minOut {} USDT (был {}; допуск {slip}%)",
+        "{head}, новый minOut {} {unit} (был {}; допуск {slip}%)",
         new.normalize(),
         old.normalize()
     );
@@ -186,16 +187,28 @@ pub async fn probe(
         req.deal_id, req.qty, req.asset.ticker
     );
     ctx.log(Level::Warn, "dex.remeasure", msg, None).await;
-    Ok(Some(line))
+    Ok((Some(line),Some(bound)))
 }
 
 /// Граница выхода пере-замера и её текст: наименьшее из замера `real` и выхода при налоге в сети (seen_out). Текст —
 /// «пере-замер: модель X USDT (налог t%), реально R USDT[, в сети налог Z% → W USDT][; симуляция занижает налог: …]».
 /// Принимает: по долям (ожидаемый, налог %), замер, налог в сети %. Возвращает: (граница, текст). Ошибок нет.
+/// Подпись монеты — «USDT» (записанные тесты BSC); рабочий путь — bound_text_in с монетой площадки.
 pub fn bound_text(
     exp: &[(Decimal, Decimal)],
     real: Decimal,
     seen: Option<Decimal>,
+) -> (Decimal, String) {
+    bound_text_in(exp, real, seen, "USDT")
+}
+
+/// Что делает: то же, что bound_text, с подписью расчётной монеты площадки (place_label::quote; аудит 28.11.2026,
+/// п. 7). Принимает: как bound_text и подпись монеты. Возвращает: (граница, текст). Ошибок нет.
+pub fn bound_text_in(
+    exp: &[(Decimal, Decimal)],
+    real: Decimal,
+    seen: Option<Decimal>,
+    unit: &str,
 ) -> (Decimal, String) {
     let model: Decimal = exp.iter().map(|(e, _)| *e).sum();
     let t_model = exp
@@ -204,7 +217,7 @@ pub fn bound_text(
         .fold(Decimal::ZERO, Decimal::max);
     let r6 = |d: Decimal| d.round_dp(6).normalize();
     let mut head = format!(
-        "пере-замер: модель {} USDT (налог {}%), реально {} USDT",
+        "пере-замер: модель {} {unit} (налог {}%), реально {} {unit}",
         r6(model),
         t_model.round_dp(4).normalize(),
         r6(real)
@@ -212,13 +225,13 @@ pub fn bound_text(
     let mut bound = real;
     if let (Some(w), Some(t)) = (seen_out(exp, seen), seen) {
         head.push_str(&format!(
-            ", в сети налог {}% → не больше {} USDT",
+            ", в сети налог {}% → не больше {} {unit}",
             t.round_dp(4).normalize(),
             r6(w)
         ));
         if w < real {
             head.push_str(&format!(
-                "; симуляция занижает налог: модель {} USDT, симуляция {} USDT, в сети налог {}% — граница по сети",
+                "; симуляция занижает налог: модель {} {unit}, симуляция {} {unit}, в сети налог {}% — граница по сети",
                 r6(model),
                 r6(real),
                 t.round_dp(4).normalize()

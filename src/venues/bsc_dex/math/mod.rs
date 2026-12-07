@@ -5,6 +5,19 @@
 //! От чего зависит: alloy-primitives.
 //! Настройки: нет.
 
+pub mod deli;
+pub mod deli_cl;
+#[cfg(test)]
+mod deli_cl_tests;
+pub mod temple;
+pub mod dagrow;
+pub mod surge;
+pub mod antfarm;
+pub mod bundles;
+pub mod bundles_sequence;
+mod bundles_inverse;
+pub mod antfarm_route;
+pub mod antfarm_output;
 pub mod adaptive_fee;
 pub mod algebra_fee;
 pub mod balancer_linear;
@@ -15,6 +28,8 @@ pub mod balancer_rated;
 pub mod balancer_stable;
 pub mod balancer_v2_more;
 pub mod balancer_v3;
+pub(crate) mod puzzle_ranges;
+pub mod ranges_sequence;
 pub mod balancer_v3_buffer;
 pub mod balancer_v3_hook;
 pub mod balancer_v3_lbp;
@@ -44,6 +59,7 @@ pub mod crypto_v1_3;
 pub mod crypto_y2;
 pub mod crypto_y3;
 pub mod curve_math;
+pub mod deltaswap;
 pub mod dmm;
 pub mod dodo_math;
 pub mod ekubo_bitmap;
@@ -62,6 +78,8 @@ pub mod fee_algebra_v1;
 pub mod fluid_check;
 pub mod fluid_swap;
 pub mod full_math;
+pub mod ammalgam;
+pub mod mooniswap;
 pub mod gyro_2clp;
 pub mod gyro_eclp;
 pub mod gyro_eclp_inv;
@@ -102,6 +120,26 @@ pub mod swap_solidly;
 pub mod swap_step;
 pub mod ten;
 pub mod tick_math;
+pub(crate) mod candy;
+pub(crate) mod empire;
+#[cfg(test)]
+mod empire_tests;
+pub(crate) mod memebox;
+pub(crate) mod ethervista;
 pub mod v2;
+pub mod toonswap;
+pub mod virtuals;
+pub mod mint_club;
+pub mod umbrae_damm;
+pub mod mint_club_depth;
+pub mod next_block;
+pub mod carbon;
+pub mod carbon_match;
+pub mod carbon_depth;
 pub mod wombat;
 pub mod wombat_core;
+
+pub(crate) mod brokerbot;
+pub(super) mod defiplaza;
+
+mod motoswap;

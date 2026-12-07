@@ -32,8 +32,23 @@ use super::wallet::nonce::Nonces;
 #[derive(Clone)]
 pub struct Parts {
     pub ctx: Ctx,
+    pub(super) hanji: super::hanji::feed::Cache,
+    pub(super) pancakex: super::pancakex::market::Book,
+    pub(super) ryze: super::ryze::book::Cache,
+    pub(super) slot_markets: super::fermi::markets::Cache,
+    pub(super) rfqs: super::hashflow::routing::Book,
+    pub(super) dexalot: super::dexalot::Book,
+    pub(super) airswap: super::airswap::Book,
+    pub(super) zeroex: super::zeroex::Book,
+    pub(super) textile: super::textile::Book,
+    pub(super) epsilon: super::epsilon::Cache,
+    pub(super) raindex: super::raindex::book::Cache,
+    pub(super) gladius: super::gladius::book::Cache,
+    pub(super) tokenlon: super::tokenlon::book::Cache,
+    pub(super) native_quotes: super::native_rfq::book::Cache,
     pub heads: Heads,
     pub tokens: Tokens,
+    pub(super) scaled_units: super::scaled_token::Units,
     pub nonces: Nonces,
     pub inflows: Inflows,
     pub registry: Registry,
@@ -57,13 +72,29 @@ pub struct Parts {
 impl Parts {
     /// Пустое состояние. Ошибок нет.
     pub fn new(ctx: Ctx) -> Self {
+        let registry = Registry::for_venue(ctx.place.id);
         Self {
             ctx,
-            heads: Heads::default(),
+            rfqs: Default::default(),
+            native_quotes: Default::default(),
+            tokenlon: Default::default(),
+            gladius: Default::default(),
+            dexalot: Default::default(),
+            airswap: Default::default(),
+            zeroex: Default::default(),
+            textile: Default::default(),
+            epsilon: Default::default(),
+            raindex: Default::default(),
+            ryze: Default::default(),
+            pancakex: Default::default(),
+            slot_markets: Default::default(),
+            hanji: Default::default(),
+            heads: Heads::with_registry(registry.clone()),
             tokens: Tokens::default(),
+            scaled_units: Default::default(),
             nonces: Nonces::default(),
             inflows: Inflows::default(),
-            registry: Registry::default(),
+            registry,
             mids: Mids::default(),
             scanned: Scanned::default(),
             checks: Checks::default(),
@@ -120,6 +151,8 @@ impl Parts {
                 &self.ctx.settings,
                 &self.ctx.journal,
             ));
+        // Решение 497 (W1): итог асинхронной записи состояния кошелька — ядру тем же каналом (wallet/persist.rs).
+        super::wallet::persist::set_stats(&self.ctx.venue().0, self.stats.clone());
         // Решение 282: уведомление «блок узла не растёт» шлёт ядру опрос блоков (node/head_stall.rs).
         self.heads.stall.set_out(out.clone());
         let signals = super::pools::progress::Signals::default();

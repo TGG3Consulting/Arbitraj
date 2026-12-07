@@ -6,6 +6,8 @@
 
 ## Официальные источники
 
+Индивидуальный срок прежнего подтверждения при пропуске метки V3 хранит `classic_catalog.rs`. После его истечения публикуется причина запрета на ордер по известной паре V2. Пары Classic определяются при обновлении справочника. Статус `online` из v2 встречается и у Reality. Адаптер сверяет биржевой `symbol` с публичным `isReality` в каталоге SPOT v3 до подписки на стаканы Classic. Связь тикера с контрактом сети проверяется отдельно по справочнику монет.
+
 | Источник | Что там |
 | --- | --- |
 | https://www.bitget.com/docs/classic/catalog | Каталог Classic v2 (старые адреса `/api-doc/...` молча ведут на обзор UTA) |
@@ -64,6 +66,18 @@
 | `depth.rs`, `ws.rs`, `ws_conn.rs`, `book.rs` | Стаканы books1/5/15 снимками, отсев по seq (решение 109), ping, котировка; решение 202 — учёт свежести для сторожа ядра (gateway/feed_reg.rs), переподписка одной пары (unsubscribe + subscribe) и переподключение одного соединения по команде сторожа |
 | `book_decided.rs` | Решение 217: снимок стакана для `quote_snapshot` — тот же, по которому котировали (поток или снимок REST котировки исполнения у пары без потока, решение 201; не старше feed.stale_after_ms), без запросов |
 
+## Расчётный круг USDC Base (gateway/contract.rs)
+
+- `supports_settlement_order` = true (Codex): IOC-ордер USDT↔USDC, точный оборот — `quoteVolume` Get Order Info
+  (`settlement_intent::note_gross`), сверка — только GET по clientOid (`order_state::inspect`).
+- `supports_settlement_withdrawal` = true: свой clientOid сохраняется через `settlement_intent::before_send` ДО перевода
+  spot → p2p (`venue.withdraw_from_trade`) и до POST вывода — повтор шага ведёт сверка по clientOid в истории выводов
+  (`resolve.rs`), а не второй перевод и второй вывод. Сеть — `venue.base_network` (у Bitget `BASE`).
+- `supports_settlement_credit` = **true** — решение Тиграна 28.11.2026. На какой счёт зачисляется депозит, документация
+  Classic не говорит (поля счёта нет ни в Get Deposit Address, ни в Get Deposit Records; Modify Deposit Account —
+  только запись). Поэтому в круге Base, как в BSC, ядро после зачисления вызывает `deposit_to_trading`, и Bitget
+  переводит p2p → spot по `venue.deposit_to_spot` (решение 102, `fund_move::to_spot`).
+
 ## Чего нет и почему (вопросы Тиграну)
 
 - **Поток аккаунта (баланс по WS, решение 76)** — страница приватного канала баланса спота Classic не читается
@@ -89,3 +103,7 @@
   ответа (type step0, limit = `venue.depth_levels`) и стакана в памяти: равны — тихая пара подтверждена
   (`book_confirmed`, book.rs), нет — переподписка пары. Запрос делит «20 times/1s (IP)» с котировкой исполнения
   (решение 201). Каждая переподписка пары — 1 из 240 запросов подписки в час на соединение.
+
+## Круг Base: аудит адаптеров (29.11.2026, ветка claude/settle-circle-venues)
+
+- Отказ POST вывода после spot → p2p — возврат p2p → spot (`fund_move::undo_funding`). Статус для заявки — окно от времени заявки (`withdrawal_status_since`), сеть и тикер заявки (../record_view.rs). Сбой поиска вывода по clientOid — сбой, не «не найден». Депозит — по всем страницам окна (idLessThan).

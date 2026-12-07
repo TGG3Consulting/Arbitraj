@@ -12,13 +12,14 @@
 //!    глубокими, — одной переподпиской и одним пакетным чтением на её блоке; затем пачка снова достоверна (thaw), не
 //!    прочитавшиеся — недостоверны и перечитываются на новых блоках (reload.rs).
 //!
-//! Кто вызывает: pools/session.rs (ветка изменения настроек).
+//! Кто вызывает: pools/session.rs (ветка изменения настроек; touches — с id площадки и тикерами пачки).
 //! От чего зависит: depth.rs (deep, mark, off_map, touch), reload_many.rs, reload.rs (Missing), group.rs, registry.rs.
 //! Настройки: dex.min_pool_liquidity_usd, dex.depth_band_pct, dex.depth_hysteresis_pct; решение 393 —
 //! dex.shallow_pools_per_pair, check.probe_usdt, dex.quoter_max_diff_pct [bsc_dex].
 
 use crate::core::types::PoolRef;
 use crate::settings::live::Change;
+use crate::settings::scope::Scope;
 use crate::storage::journal::Level;
 
 use super::admit::Members;
@@ -38,12 +39,22 @@ const DEPTH: [&str; 6] = [
     "dex.quoter_max_diff_pct",
 ];
 
-/// Касается ли изменение глубины (рассылка отстала — неизвестно, считаем, что да). Ошибок нет.
-pub fn touches<E>(changed: &Result<Change, E>) -> bool {
-    match changed {
-        Ok(c) => DEPTH.contains(&c.name.as_str()),
-        Err(_) => true,
-    }
+/// Касается ли изменение глубины этой пачки (рассылка отстала — неизвестно, считаем, что да). Область: общая, своя
+/// площадка (`venue` — ctx.place.id) или монета пачки (`tickers` — тикеры Members.pools); смена той же настройки
+/// у другой площадки (bsc_dex ↔ base_dex) или другой монеты пачку не замораживает. Ошибок нет.
+pub fn touches<'a, E>(
+    changed: &Result<Change, E>,
+    venue: &str,
+    mut tickers: impl Iterator<Item = &'a str>,
+) -> bool {
+    let Ok(c) = changed else { return true };
+    DEPTH.contains(&c.name.as_str())
+        && match &c.scope {
+            Scope::Global => true,
+            Scope::Venue(v) => v == venue,
+            Scope::Coin(t) => tickers.any(|x| x == t),
+            _ => false,
+        }
 }
 
 /// Пачка «застыла»: её достоверные пулы помечаются недостоверными (котировка и проверки их не берут). Возвращает: какие
@@ -59,9 +70,13 @@ pub fn freeze<'a>(p: &Pools, refs: impl Iterator<Item = &'a PoolRef>) -> Vec<Poo
 }
 
 /// Пачка снова достоверна: пулы `frozen`, кроме не прочитавшихся `failed`. Ошибок нет.
+/// Аудит f9c83908 (п. 6): пул снова достоверен — сигнал «пул готов» (progress.rs restored).
 pub fn thaw(p: &Pools, frozen: &[PoolRef], failed: &[PoolRef]) {
     for r in frozen.iter().filter(|r| !failed.contains(r)) {
-        p.reg.update(r, |e| e.valid = true);
+        let was = p.reg.update(r, |e| std::mem::replace(&mut e.valid, true));
+        if was == Some(false) {
+            p.signals.restored(was, true);
+        }
     }
 }
 

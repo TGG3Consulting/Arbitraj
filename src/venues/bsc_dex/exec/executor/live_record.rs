@@ -9,6 +9,18 @@
 //! - v5, chainId из строки README «- chainId: 42161» — tests/data/executor_v5_live_2026-11-21 (свой узел Arbitrum One,
 //!   H = 526309916; tools/arbitrum_record/exec_v5_live.py — копия exec_v4_live.py под сборку v5, решение 488; docs/notes/arbitrum/
 //!   v5-record-integration.md);
+//! - v5, chainId 56 — tests/data/executor_v5_bsc_live_2026-11-23, BSC, H = 135328859: Uniswap V4 и Infinity CL
+//!   без крючков. Остальные классы в этой сети остаются без доказательства.
+//! - v5, chainId 8453 — tests/data/executor_v5_base_live_2026-11-29 (свой узел Base, H = 63809354,
+//!   scripts/record_v5_chain_live.py, T488-02): вид 19 Uniswap V4 без крючка — 3 пула, вид 23 Balancer V3 — 4 пула
+//!   (3 без крючка, 1 StableSurge; виды крючка static / mev — «нет пулов»). Заменила executor_v5_base_2026-11-26
+//!   (публичный RPC, только вид 19; папка осталась — её читает тест tests/executor_v5_base_eth). Шаг BALANCER_V3 бот
+//!   судит одним классом 23 «без крючка» для любого пула, который он берёт (entry.rs shape: не singleton → крючок 0).
+//! - v5, chainId 1 — tests/data/executor_v5_ethereum_2026-11-26 (Ethereum, блок 26494988, RPC eth.drpc.org;
+//!   scripts/record_v4_chain_executor.py): только Uniswap V4 без крючка (вид 19, 2 пула USDT/USDC). Вида 23 в ней нет —
+//!   класс 23 в Ethereum не принят до записи scripts/record_v5_chain_live.py ethereum.
+//!
+//! Одна запись на пару (версия, сеть): find берёт первую подходящую — новая запись заменяет строку своей сети.
 //!
 //! Вердикты — правило live_rule.rs (SHA-256 bin-runtime той версии — code::runtime_sha256_of), один разбор за запуск.
 //! Записи для пары нет — missing: все классы «не проверен» (текст с парой — pair).
@@ -36,7 +48,15 @@ struct Source {
     chain_doc: &'static str,
 }
 
-const SOURCES: [Source; 3] = [
+const SOURCES: [Source; 7] = [
+    Source {
+        version: Version::V6,
+        dir: "tests/data/executor_v6_bsc_live",
+        readme: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/README.md")),
+        summary: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/summary.json")),
+        reject: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/hooks_reject.json")),
+        chain_doc: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/executor_v6_bsc_live/README.md")),
+    },
     Source {
         version: Version::V3,
         dir: "tests/data/executor_v3_live_2026-11-17",
@@ -97,6 +117,66 @@ const SOURCES: [Source; 3] = [
             "/tests/data/executor_v5_live_2026-11-21/README.md"
         )),
     },
+    Source {
+        version: Version::V5,
+        dir: "tests/data/executor_v5_bsc_live_2026-11-23",
+        readme: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_bsc_live_2026-11-23/README.md"
+        )),
+        summary: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_bsc_live_2026-11-23/summary.json"
+        )),
+        reject: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_bsc_live_2026-11-23/hooks_reject.json"
+        )),
+        chain_doc: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_bsc_live_2026-11-23/README.md"
+        )),
+    },
+    Source {
+        version: Version::V5,
+        dir: "tests/data/executor_v5_base_live_2026-11-29",
+        readme: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_base_live_2026-11-29/README.md"
+        )),
+        summary: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_base_live_2026-11-29/summary.json"
+        )),
+        reject: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_base_live_2026-11-29/hooks_reject.json"
+        )),
+        chain_doc: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_base_live_2026-11-29/README.md"
+        )),
+    },
+    Source {
+        version: Version::V5,
+        dir: "tests/data/executor_v5_ethereum_2026-11-26",
+        readme: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_ethereum_2026-11-26/README.md"
+        )),
+        summary: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_ethereum_2026-11-26/summary.json"
+        )),
+        reject: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_ethereum_2026-11-26/hooks_reject.json"
+        )),
+        chain_doc: include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/data/executor_v5_ethereum_2026-11-26/README.md"
+        )),
+    },
 ];
 
 /// Вердикты записи по классам (порядок live_rule::CLASSES); Err — запись не разобрана.
@@ -154,6 +234,10 @@ pub fn all() -> &'static [Judged] {
                 let chain = chain_in(s.chain_doc, s.summary);
                 let verdicts = match &chain {
                     Err(e) => Err(format!("сеть записи не прочитана — {e}")),
+                    Ok(_) if s.version == Version::V6 && !code::engine_sha256_v6().is_some_and(|expected| {
+                        let mut matches = s.readme.lines().filter_map(|line| line.split_once("SHA-256 runtime: ")).map(|(_, tail)| tail.split('.').next());
+                        matches.next() == Some(Some(expected)) && matches.next().is_none()
+                    }) => Err("SHA-256 движка V6 отличается от записи приёмки".into()),
                     Ok(_) => live_rule::judge(
                         s.readme,
                         s.summary,

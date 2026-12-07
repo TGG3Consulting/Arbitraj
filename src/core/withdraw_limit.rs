@@ -159,8 +159,38 @@ pub fn release(core: &Core, deal: &str) {
 /// Перед каждым запросом вывода: место сделки или (вывод без места) ожидание свободного; время места — «сейчас».
 /// Принимает: ядро, id сделки (пусто — не сделка), биржу, монету. Ошибок нет (лимита нет — сразу).
 pub async fn take(core: &Core, deal: &str, venue: &VenueId, coin: &str) {
+    while let Err(wait) = take_now(core, deal, venue, coin) {
+        tokio::time::sleep(wait).await;
+    }
+}
+
+/// Never keep an ownership snapshot across a wait for another withdrawal.
+pub(super) async fn take_fresh<T, F>(
+    core: &Core,
+    deal: &str,
+    venue: &VenueId,
+    coin: &str,
+    mut snapshot: impl FnMut() -> F + Send,
+) -> Result<T, String>
+where
+    F: std::future::Future<Output = Result<T, String>> + Send,
+    T: Send,
+{
+    loop {
+        let value = snapshot().await?;
+        match take_now(core, deal, venue, coin) {
+            Ok(()) => return Ok(value),
+            Err(wait) => {
+                drop(value);
+                tokio::time::sleep(wait).await;
+            }
+        }
+    }
+}
+
+fn take_now(core: &Core, deal: &str, venue: &VenueId, coin: &str) -> Result<(), Duration> {
     let Some(l) = limit(core, venue) else {
-        return;
+        return Ok(());
     };
     let st = &core.inner.withdraw_limit;
     let k = key(venue, coin, l);
@@ -170,21 +200,19 @@ pub async fn take(core: &Core, deal: &str, venue: &VenueId, coin: &str) {
         .map(|s| s.id);
     let id = match mine {
         Some(id) => id,
-        None => loop {
-            match reserve(core, venue, coin) {
-                Ok(Some(mut s)) => {
-                    s.used = true;
-                    break s.id;
-                }
-                Ok(None) => return,
-                Err(_) => {
-                    let wait = {
-                        let mut w = lock(&st.windows);
-                        let q = w.entry(k.clone()).or_default();
-                        busy(q, l, Instant::now()).unwrap_or_default()
-                    };
-                    tokio::time::sleep(wait.max(Duration::from_millis(1))).await;
-                }
+        None => match reserve(core, venue, coin) {
+            Ok(Some(mut s)) => {
+                s.used = true;
+                s.id
+            }
+            Ok(None) => return Ok(()),
+            Err(_) => {
+                let wait = {
+                    let mut w = lock(&st.windows);
+                    let q = w.entry(k.clone()).or_default();
+                    busy(q, l, Instant::now()).unwrap_or_default()
+                };
+                return Err(wait.max(Duration::from_millis(1)));
             }
         },
     };
@@ -201,5 +229,69 @@ pub async fn take(core: &Core, deal: &str, venue: &VenueId, coin: &str) {
         Some(e) => e.1 = now,
         // Место выпало из окна, пока сделка покупала, — вывод всё равно идёт (страховка — повтор вывода).
         None => q.push_back((id, now)),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod return_snapshot_tests {
+    use super::*;
+    use crate::settings::scope::Scope;
+    use serde_json::{Value, json};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn inx_return_discards_snapshot_after_wait_and_respects_owner_change() {
+        let raw: Value = serde_json::from_str(include_str!(
+            "../../tests/data/return_credit_2026-11-30/inx-journal.json"
+        ))
+        .unwrap();
+        let sent = raw
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["kind"] == "core.transfer_sent")
+            .unwrap();
+        let venue = VenueId(sent["venue"].as_str().unwrap().into());
+        let deal = sent["message"]
+            .as_str()
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap();
+        let root = std::env::temp_dir().join(super::super::ids::uuid_v4().unwrap());
+        std::fs::create_dir(&root).unwrap();
+        let core = super::super::test_core::open(&root).await;
+        let s = &core.inner.deps.settings;
+        for (name, value) in [
+            ("transfer.withdraw_window_ms", json!(300)),
+            ("transfer.withdraw_max_in_window", json!(1)),
+            ("transfer.withdraw_limit_scope", json!("venue")),
+        ] {
+            s.set(name, Scope::Venue(venue.0.clone()), Some(value), "test")
+                .await
+                .unwrap();
+        }
+        for changed in [false, true] {
+            take(&core, "competing", &venue, "INX").await;
+            let reads = AtomicUsize::new(0);
+            let value = take_fresh(&core, deal, &venue, "INX", || async {
+                let n = reads.fetch_add(1, Ordering::Relaxed);
+                if changed && n > 0 {
+                    Err("owner changed".to_string())
+                } else {
+                    Ok(n)
+                }
+            })
+            .await;
+            assert!(reads.load(Ordering::Relaxed) >= 2);
+            if changed {
+                assert_eq!(value, Err("owner changed".to_string()));
+            } else {
+                assert!(value.unwrap() > 0);
+            }
+        }
+        drop(core);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

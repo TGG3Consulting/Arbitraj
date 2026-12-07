@@ -232,3 +232,170 @@ async fn via_skips_infinity_on_native_side() {
         assert!(why.contains("не поддержан"), "{why}");
     }
 }
+
+/// Те же публичные WETH-контракты в разных сетях остаются ERC-20 при выборе тикера WETH.
+#[tokio::test]
+async fn native_settlement_requires_operator_ticker_and_matching_chain_wrapper() {
+    use arb::settings::scope::Scope;
+    use arb::venues::bsc_dex::ctx::Place;
+    let mut c = ctx("native-settlement-ethervista").await;
+    for (venue, raw) in [
+        (
+            "base_dex",
+            include_str!("data/first_run_dex_2026-11-26/ethervista_base.json"),
+        ),
+        (
+            "eth_dex",
+            include_str!("data/first_run_dex_2026-11-26/ethervista_ethereum.json"),
+        ),
+    ] {
+        let proof: Value = serde_json::from_str(raw).unwrap();
+        let wrapped: Address = serde_json::from_value(proof["weth"].clone()).unwrap();
+        let other: Address =
+            serde_json::from_value(proof["observations"][0]["token"].clone()).unwrap();
+        c.place = Place {
+            id: venue,
+            all: &["bsc_dex", "arb_dex", "base_dex", "eth_dex"],
+        };
+        let scope = Scope::Venue(venue.into());
+        for (key, value) in [
+            ("dex.native_ticker", serde_json::json!("ETH")),
+            ("dex.native_wrapped", serde_json::json!(wrapped)),
+        ] {
+            c.settings
+                .set(key, scope.clone(), Some(value), "тест")
+                .await
+                .unwrap();
+        }
+        for (ticker, expected) in [("ETH", true), ("WETH", false), ("USDT", false)] {
+            c.settings
+                .set(
+                    "venue.quote_asset",
+                    scope.clone(),
+                    Some(serde_json::json!(ticker)),
+                    "тест",
+                )
+                .await
+                .unwrap();
+            let configured = c.text("venue.quote_asset").unwrap();
+            assert_eq!(native::cash_ticker(&c,&configured),expected);
+            assert_eq!(native::cash(&c, &configured, wrapped), expected);
+            assert!(!native::cash(&c,&configured,Address::ZERO));
+            assert!(!native::cash(&c, &configured, other));
+        }
+    }
+}
+
+/// USDT остаётся ERC-20 на прежних сетях даже до настройки обёртки.
+#[tokio::test]
+async fn stable_cash_keeps_its_original_path_on_bsc_and_arbitrum() {
+    use arb::settings::scope::Scope;
+    use arb::venues::bsc_dex::ctx::Place;
+    let mut c = ctx("stable-cash-old-networks").await;
+    for (venue, native_symbol) in [("bsc_dex", "BNB"), ("arb_dex", "ETH")] {
+        c.place = Place { id: venue, all: &["bsc_dex", "arb_dex", "base_dex", "eth_dex"] };
+        let scope = Scope::Venue(venue.into());
+        for (key, value) in [("dex.native_ticker", native_symbol), ("venue.quote_asset", "USDT")] {
+            c.settings.set(key, scope.clone(), Some(serde_json::json!(value)), "test").await.unwrap();
+        }
+        assert!(!native::cash_ticker(&c, &c.text("venue.quote_asset").unwrap()));
+    }
+}
+
+/// Публичные идентификаторы сетей из снимков. У переименованных узлов выбор канала, тарифа и RPC остаётся привязан к сети.
+#[tokio::test]
+async fn network_fees_and_transports_follow_physical_network() {
+    use arb::settings::scope::Scope;
+    use arb::venues::bsc_dex::{
+        ctx::Place,
+        send::{
+            channels,
+            gas_mode::{self, GasMode},
+        },
+    };
+    let mut c = ctx("network-properties").await;
+    c.settings
+        .set(
+            "bsc.node_http_url",
+            Scope::Global,
+            Some(serde_json::json!("https://bsc-rpc.publicnode.com")),
+            "тест",
+        )
+        .await
+        .unwrap();
+    for (venue, network, id, mode, public, isolated) in [
+        ("bsc_dex", "bsc", 56, GasMode::Legacy, "public", false),
+        (
+            "arb_dex",
+            "arbitrum",
+            42161,
+            GasMode::Eip1559L1,
+            "sequencer",
+            false,
+        ),
+        (
+            "op_archive",
+            "base",
+            8453,
+            GasMode::OpStack,
+            "base_public",
+            true,
+        ),
+        (
+            "l1_archive",
+            "ethereum",
+            1,
+            GasMode::Ethereum,
+            "ethereum_public",
+            true,
+        ),
+    ] {
+        c.place = Place {
+            id: venue,
+            all: &["bsc_dex", "arb_dex", "op_archive", "l1_archive"],
+        };
+        let scope = Scope::Venue(venue.into());
+        for (name, value) in [
+            ("dex.chain", serde_json::json!(network)),
+            ("dex.evm_chain_id", serde_json::json!(id)),
+            ("dex.gas_mode", serde_json::json!(mode.as_str())),
+        ] {
+            c.settings
+                .set(name, scope.clone(), Some(value), "тест")
+                .await
+                .unwrap();
+        }
+        assert_eq!(gas_mode::read(&c).unwrap(), mode);
+        assert_eq!(
+            c.settings
+                .resolve("bsc.node_http_url", Some(venue), None)
+                .is_none(),
+            isolated
+        );
+        assert!(channels::compatible_ctx(
+            &c,
+            channels::find(public).unwrap()
+        ));
+        if isolated {
+            assert!(!channels::compatible_ctx(
+                &c,
+                channels::find("public").unwrap()
+            ));
+        }
+        let wrong = if matches!(mode, GasMode::Legacy | GasMode::Eip1559L1) {
+            GasMode::Ethereum
+        } else {
+            GasMode::Legacy
+        };
+        c.settings
+            .set(
+                "dex.gas_mode",
+                scope,
+                Some(serde_json::json!(wrong.as_str())),
+                "тест",
+            )
+            .await
+            .unwrap();
+        assert!(gas_mode::read(&c).is_err());
+    }
+}

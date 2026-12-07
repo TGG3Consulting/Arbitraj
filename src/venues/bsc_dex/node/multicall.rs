@@ -7,7 +7,7 @@
 //! кода чтения пула при dex.event_refresh_batch) — сразу aggregate_raw, без выделений и поиска по вызовам (ревью 325,
 //! Н1); книга есть — ответы из неё, к узлу только остальные (merge — по порядку). Само чтение заранее
 //! (pools/prefetch_read.rs) идёт через try_chunks → try_many → aggregate ВНЕ книги (книга ставится только на код чтения).
-//! От чего зависит: node/rpc.rs, errors.rs, alloy::sol!.
+//! От чего зависит: node/rpc.rs, errors.rs, alloy::sol!, node/multicall_split.rs (деление пачки по отказу «out of gas»).
 //! Настройки: dex.multicall3 [bsc_dex] — адрес Multicall3. Не задан — view_many идёт пачкой JSON-RPC, как раньше.
 //!
 //! Multicall3, aggregate3, структуры Call3 и Result — https://github.com/mds1/multicall3/blob/main/src/Multicall3.sol#L19-L35
@@ -140,10 +140,22 @@ pub fn merge(
         .collect()
 }
 
-/// Пачка вызовов одним eth_call к Multicall3 на блоке, без книги заранее прочитанных ответов (книги нет — aggregate
-/// идёт сюда сразу). Принимает: адрес Multicall3, вызовы, блок.
+/// Пачка вызовов к Multicall3 на блоке, без книги заранее прочитанных ответов (книги нет — aggregate идёт сюда сразу).
+/// Узел отказал «out of gas» (предел газа eth_call, живой Base 28.11.2026) — пачка делится пополам до частей, которые
+/// влезают (node/multicall_split.rs); иначе — один eth_call, как раньше. Принимает: адрес Multicall3, вызовы, блок.
 /// Возвращает: ответ каждого вызова отдельно. Ошибки: узел, BadResponse.
 pub async fn aggregate_raw(
+    ctx: &Ctx,
+    multicall: Address,
+    calls: &[(Address, Bytes)],
+    block: &str,
+) -> GatewayResult<Vec<Result<Bytes, String>>> {
+    super::multicall_split::aggregate(ctx, multicall, calls, block).await
+}
+
+/// Один eth_call aggregate3 на блоке (без деления). Принимает: адрес Multicall3, вызовы, блок.
+/// Возвращает: ответ каждого вызова отдельно. Ошибки: узел, BadResponse.
+pub async fn aggregate_once(
     ctx: &Ctx,
     multicall: Address,
     calls: &[(Address, Bytes)],
@@ -156,5 +168,6 @@ pub async fn aggregate_raw(
         json!([{ "to": multicall, "input": input }, block]),
     )
     .await?;
-    decode(&out, calls.len())
+    // Аудит settle-node п. 6: ошибка разбора — с площадкой окружения.
+    decode(&out, calls.len()).map_err(|e| ctx.tag(e))
 }

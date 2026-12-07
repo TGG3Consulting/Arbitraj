@@ -4,7 +4,9 @@
 //! включены настройкой: на какой счёт Bitget зачисляет депозит и с какого выводит, в документации Classic не сказано
 //! (вопрос Тиграну; проверить первым депозитом и малым выводом). Деньги внутри Bitget; без ответа — «итог неизвестен»,
 //! без повторов.
-//! Кто вызывает: mod.rs (deposit_to_trading), transfers.rs (перед выводом).
+//! Отказ вывода после перевода spot → p2p (аудит круга Base 29.11.2026): сумма возвращается p2p → spot по факту отказа
+//! (undo_funding) — иначе деньги оставались на фонде, а ядро считало их на споте.
+//! Кто вызывает: mod.rs (deposit_to_trading), transfers.rs (перед выводом и после его отказа).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, getrandom.
 //! Настройки: venue.deposit_to_spot [bitget] (да — зачисленное переводить p2p → spot), venue.withdraw_from_trade
 //! [bitget] (да — перед выводом переводить сумму spot → p2p).
@@ -51,6 +53,35 @@ pub async fn to_funding(ctx: &Ctx, ticker: &str, amount: Decimal) -> GatewayResu
     move_funds(ctx, ticker, amount, SPOT, FUNDING)
         .await
         .map(Some)
+}
+
+/// Что делает: явный отказ POST вывода после to_funding — та же сумма обратно p2p → spot (тот же Transfer документации).
+/// Принимает: тикер, сумму, ошибку отказа вывода. Возвращает: ту же ошибку (код не меняется — ядро видит отказ вывода);
+/// возврат не прошёл — в тексте ошибки «деньги на p2p, верните вручную» и запись в журнал (Error). Ошибок своих нет.
+pub async fn undo_funding(
+    ctx: &Ctx,
+    ticker: &str,
+    amount: Decimal,
+    mut refused: GatewayError,
+) -> GatewayError {
+    use crate::storage::journal::Level;
+    match move_funds(ctx, ticker, amount, FUNDING, SPOT).await {
+        Ok(m) => {
+            let line = format!("Отказ вывода Bitget ({}) — {m}", refused.message);
+            ctx.log(Level::Info, "venue.transfer", line).await;
+        }
+        Err(e) => {
+            let line = format!(
+                "возврат {} {ticker} p2p → spot после отказа вывода не прошёл: {} — деньги на p2p, верните вручную",
+                amount.normalize(),
+                e.message
+            );
+            ctx.log(Level::Error, "venue.transfer", format!("Bitget: {line}"))
+                .await;
+            refused.message = format!("{}; {line}", refused.message);
+        }
+    }
+    refused
 }
 
 /// Что делает: один перевод между счетами.

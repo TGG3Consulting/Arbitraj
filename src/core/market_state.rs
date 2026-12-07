@@ -25,9 +25,16 @@ use crate::gateway::events::{MarketEvent, SpotPairState};
 
 pub use super::touched::Touched;
 
+type RfqSnapshot = (
+    Address,
+    std::collections::BTreeMap<Address, (bool, bool)>,
+    i64,
+);
+
 /// Рыночное состояние в памяти.
 #[derive(Default)]
 pub struct MarketState {
+    pub(super) rfq: HashMap<VenueId, HashMap<crate::gateway::events::SourceId, RfqSnapshot>>,
     pub(super) books: HashMap<(VenueId, String), OrderBook>,
     /// Решение 317 (доработка): когда последний раз менялось СОДЕРЖИМОЕ стакана (по префиксам уровней, book_still.rs);
     /// кадр с тем же содержимым отметки не двигает. Ключ — как у books.
@@ -51,6 +58,9 @@ pub struct MarketState {
     /// Очереди кошельков DEX по (площадка, счёт) — решение 132: у каждого кошелька своя.
     pub(super) queues:
         HashMap<(VenueId, Option<crate::core::types::DexAccountId>), WalletQueueState>,
+    /// Решение 496: кошельки, чья очередь занята сверх срока первой отмены (событие WalletQueue с overdue) — ворота
+    /// новых входов (wallet_queue_gate.rs). Только из последнего события очереди кошелька; только память.
+    pub(super) overdue: HashSet<(VenueId, Option<crate::core::types::DexAccountId>)>,
     /// Биржа → монеты с торгуемой спот-парой (MarketEvent::SpotPairs).
     pub(super) spot: HashMap<VenueId, HashSet<String>>,
     /// DEX → монеты, чьи пулы найдены, но ещё не прочитаны (MarketEvent::PoolsLoading, решение 61).
@@ -74,10 +84,85 @@ pub(super) fn pair_key(venue: &VenueId, a: Address, b: Address) -> (VenueId, Add
 }
 
 impl MarketState {
+    pub(super) fn has_source(&self, venue: &VenueId, now: i64) -> bool {
+        self.rfq.get(venue).is_some_and(|sources| {
+            sources
+                .values()
+                .any(|(_, markets, expiry)| !markets.is_empty() && *expiry > now)
+        })
+    }
+    pub(super) fn source_sides(
+        &self,
+        v: &VenueId,
+        quote: Option<Address>,
+        token: Address,
+        now: i64,
+    ) -> Option<(bool, bool)> {
+        self.rfq
+            .get(v)?
+            .values()
+            .filter_map(|(cash, markets, expires)| {
+                (Some(*cash) == quote && *expires > now)
+                    .then(|| markets.get(&token).copied())
+                    .flatten()
+            })
+            .reduce(|a, b| (a.0 || b.0, a.1 || b.1))
+    }
+    pub(super) fn expire_source(
+        &mut self,
+        venue: &VenueId,
+        source: crate::gateway::events::SourceId,
+        expiry: i64,
+    ) -> Option<std::collections::BTreeMap<Address, (bool, bool)>> {
+        let group = self.rfq.get_mut(venue)?;
+        if group.get(&source)?.2 != expiry {
+            return None;
+        }
+        let (_, rows, _) = group.remove(&source)?;
+        if group.is_empty() {
+            self.rfq.remove(venue);
+        }
+        Some(rows)
+    }
+
     /// Применяет событие адаптера. Принимает: событие. Возвращает: что изменилось. Ошибок нет.
     pub fn apply(&mut self, ev: MarketEvent) -> Touched {
         match ev {
             // Стакан и пул — market_apply.rs.
+            MarketEvent::RfqMarkets {
+                source,
+                venue,
+                quote,
+                markets,
+                expires_ms,
+            } => {
+                let group = self.rfq.entry(venue.clone()).or_default();
+                let mut tokens = markets.keys().copied().collect::<Vec<_>>();
+                let changed = group
+                    .get(&source)
+                    .map_or(!markets.is_empty(), |(q, prev, _)| {
+                        q != &quote || prev != &markets
+                    });
+                if changed && let Some((_, old, _)) = group.get(&source) {
+                    tokens.extend(old.keys().filter(|t| !markets.contains_key(*t)).copied());
+                }
+                let expiration = (!markets.is_empty()).then_some(expires_ms);
+                if markets.is_empty() {
+                    group.remove(&source);
+                    if group.is_empty() {
+                        self.rfq.remove(&venue);
+                    }
+                } else {
+                    group.insert(source.clone(), (quote, markets, expires_ms));
+                }
+                Touched::RfqMarkets {
+                    source,
+                    venue,
+                    tokens,
+                    changed,
+                    expires_ms: expiration,
+                }
+            }
             MarketEvent::Book(b) => self.apply_book(b),
             MarketEvent::Pool(p) => self.apply_pool(p),
             MarketEvent::Invalidated {
@@ -110,6 +195,7 @@ impl MarketState {
             }
             MarketEvent::Notice { venue, code, text } => Touched::Notice { venue, code, text },
             MarketEvent::ExitGap(g) => Touched::ExitGap(g),
+            MarketEvent::WalletPersist(p) => Touched::WalletPersist(p),
             MarketEvent::SpotPairs {
                 venue,
                 tickers,
@@ -141,10 +227,81 @@ impl MarketState {
             }
             MarketEvent::WalletQueue(q) => {
                 let key = (q.venue.clone(), q.account.clone());
+                // Решение 496: флаг «занята сверх срока» — только из последнего события очереди этого кошелька.
+                if q.overdue && matches!(q.state, crate::core::types::WalletQueueState::Busy { .. })
+                {
+                    self.overdue.insert(key.clone());
+                } else {
+                    self.overdue.remove(&key);
+                }
                 let prev = self.queues.insert(key, q.state.clone());
                 Touched::WalletQueue { queue: q, prev }
             }
             MarketEvent::Balance(b) => Touched::Balance(b),
         }
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+    use crate::gateway::events::SourceId;
+    #[test]
+    fn refreshing_or_expiring_one_source_preserves_the_other_side() {
+        let mut state = MarketState::default();
+        let venue = VenueId("eth_dex".into());
+        let token = Address::repeat_byte(1);
+        let quote = Address::repeat_byte(2);
+        let event = |source, side, expires_ms| MarketEvent::RfqMarkets {
+            source,
+            venue: venue.clone(),
+            quote,
+            markets: std::collections::BTreeMap::from([(token, side)]),
+            expires_ms,
+        };
+        state.apply(event(SourceId::new("Hashflow"), (true, false), 100));
+        state.apply(event(SourceId::new("future-provider"), (false, true), 90));
+        assert_eq!(
+            state.source_sides(&venue, Some(quote), token, 80),
+            Some((true, true))
+        );
+        assert_eq!(
+            state.source_sides(&venue, Some(quote), token, 95),
+            Some((true, false))
+        );
+        state.apply(event(SourceId::new("future-provider"), (false, true), 105));
+        assert!(
+            state
+                .expire_source(&venue, SourceId::new("future-provider"), 90)
+                .is_none()
+        );
+        assert!(
+            state
+                .expire_source(&venue, SourceId::new("Hashflow"), 100)
+                .is_some()
+        );
+        assert_eq!(
+            state.source_sides(&venue, Some(quote), token, 101),
+            Some((false, true))
+        );
+        assert_eq!(state.source_sides(&venue, Some(token), token, 101), None);
+        let legacy = serde_json::json!({"RfqMarkets":{"venue":"eth_dex","quote":quote,"markets":{},"expires_ms":0}});
+        state.apply(event(SourceId::new("Hashflow"), (true, false), 109));
+        state.apply(serde_json::from_value(legacy).unwrap());
+        assert!(state.has_source(&venue, 101));
+        assert!(!state.has_source(&VenueId("other-net".into()), 101));
+        assert!(!state.has_source(&venue, 105));
+        assert_eq!(
+            state.source_sides(&venue, Some(quote), token, 101),
+            Some((false, true))
+        );
+        state.apply(MarketEvent::RfqMarkets {
+            source: SourceId::new("future-provider"),
+            venue: venue.clone(),
+            quote,
+            markets: Default::default(),
+            expires_ms: 0,
+        });
+        assert!(!state.rfq.contains_key(&venue));
     }
 }

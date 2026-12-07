@@ -36,12 +36,46 @@ use super::num;
 /// Адреса контракта: (тикер ядра, chain HTX) → адрес (строкой, как в ответе).
 pub type Contracts = HashMap<(String, String), String>;
 
+/// Два идентификатора одной сети HTX. Для самого перевода используется chain конкретной монеты.
+#[derive(Clone)]
+pub struct TransferChain {
+    pub coin: String,
+    /// chain общей адресной книги (currency=t247117) или None — общая книга этой сети не читается.
+    pub universal: Option<String>,
+}
+
+/// Имя сети общей адресной книги из displayName той же записи справочника HTX. Неизвестная сеть — None.
+/// https://www.htx.com/en-us/opend/newApiPages/?id=7ec50654-7773-11ed-9966-0242ac110003
+pub(super) fn universal_chain(row: &Value) -> Option<&'static str> {
+    let name = row.get("displayName")?.as_str()?;
+    ["bep20", "ARBITRUM"]
+        .into_iter()
+        .find(|known| known.eq_ignore_ascii_case(name))
+}
+
+/// Что делает: chain общей книги для своей сети (BSC, Arbitrum, Base, Ethereum — gateway/own_nets.rs). Проверенные
+/// живым ответом значения (bep20, ARBITRUM — docs/notes/htx-universal-addresses.md) — как раньше; для другой своей сети
+/// — её displayName как есть (в обоих живых случаях chain общей записи равен displayName без учёта регистра: BEP20 →
+/// bep20, ARBITRUM → arbitrum; сравнение записи — без регистра, withdraw_address.rs matches). Аудит круга Base
+/// 29.11.2026: общий адрес Base не признавался — ложный отказ до покупки. Значение для Base («BASE» из справочника
+/// USDC) живым ответом книги ещё не подтверждено — запрос серверному ИИ. Не своя сеть — None (книга не читается).
+/// Принимает: запись сети справочника, своя ли сеть. Возвращает: chain общей книги или None. Ошибок нет.
+pub(super) fn universal_chain_own(row: &Value, own: bool) -> Option<String> {
+    if let Some(known) = universal_chain(row) {
+        return Some(known.to_string());
+    }
+    if !own {
+        return None;
+    }
+    num::text_opt(row, "displayName").filter(|n| !n.is_empty())
+}
+
 /// Результат разбора.
 #[derive(Default)]
 pub struct Parsed {
     pub list: Vec<CoinNetworkInfo>,
     /// (тикер, сеть ядра, chain HTX) — для вывода и адреса депозита.
-    pub chains: Vec<(String, String, String)>,
+    pub chains: Vec<(String, String, TransferChain)>,
     /// Пропущенные сети: «монета/сеть: причина».
     pub skipped: Vec<String>,
     /// Сети BSC с комиссией вывода не fixed: «монета=тип» (комиссия неизвестна).
@@ -126,7 +160,11 @@ pub fn parse(
                             raw("maxTransactFeeWithdraw")
                         ));
                     }
-                    p.chains.push((t.clone(), net, chain));
+                    let transfer_chain = TransferChain {
+                        coin: chain,
+                        universal: universal_chain_own(n, own.has(&net)),
+                    };
+                    p.chains.push((t.clone(), net, transfer_chain));
                     p.list.push(info);
                 }
                 Err(e) => p.skipped.push(format!("{t}/{chain}: {}", e.message)),
@@ -168,6 +206,7 @@ fn network(
         deposit_enabled: allowed("depositStatus"),
         withdraw_enabled: allowed("withdrawStatus"),
         withdraw_fee: fee,
+        use_net_withdrawal_budget: true,
         withdraw_fee_pct: None,
         withdraw_min: num::dec_opt(n, "minWithdrawAmt")?,
         withdraw_max: num::dec_opt(n, "maxWithdrawAmt")?,

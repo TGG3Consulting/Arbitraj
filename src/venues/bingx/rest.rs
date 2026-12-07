@@ -175,10 +175,17 @@ async fn send(
 }
 
 /// Разбор ответа: {code, msg, data} или голый массив (истории ввода и вывода). Текст ответа — в сырой журнал
-/// (data/raw/bingx, соединение «rest <путь>»), кроме пути listenKey (user_key::PATH: ключ потока аккаунта — секрет сессии).
+/// (data/raw/bingx, соединение «rest <путь>»); у пути listenKey (user_key::PATH) — с маской ключа (listen_mask.rs).
 fn parse(ctx: &Ctx, path: &str, status: u16, text: String, op: Op) -> GatewayResult<Value> {
-    // Ответы пути ключа потока аккаунта (user_key.rs) содержат сам ключ — не пишутся.
-    if !path.contains(super::user_key::PATH) {
+    // Решение 497 (spec-T В.4, Р13.9(5)): ответы пути ключа потока аккаунта (user_key.rs) пишутся с маской ключа
+    // (listen_mask.rs), остальные — как есть. URL с подписью и заголовок X-BX-APIKEY в запись не идут (только тело ответа).
+    if path.contains(super::user_key::PATH) {
+        ctx.raw.write(
+            super::ctx::ID,
+            &format!("rest {path}"),
+            &super::listen_mask::mask(&text),
+        );
+    } else {
         ctx.raw
             .write(super::ctx::ID, &format!("rest {path}"), &text);
     }
@@ -192,6 +199,8 @@ fn parse(ctx: &Ctx, path: &str, status: u16, text: String, op: Op) -> GatewayRes
         Some(0) => Ok(v.get("data").cloned().unwrap_or(v)),
         Some(code) => {
             let msg = v.get("msg").and_then(Value::as_str).unwrap_or_default();
+            // Решение 496: 100410 с меткой разблокировки — до неё этот путь не запрашивается (rate_block.rs).
+            super::rate_block::on_code(path, code, msg);
             // Дополнение 268 (ревью 2): при HTTP 5XX код PriceOutOfRange не присваивается (как до решения 268 — OrderRejected):
             // по ответу с ошибкой сервера рыночный ордер не ставится.
             let e = errors::from_code(code, msg, op, &text);

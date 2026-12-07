@@ -185,6 +185,7 @@ async fn group(
                 reference: &f.reference,
                 spacing: f.tick_spacing,
                 step: f.bin_step,
+                // Встречный токен пула: порог бинов — в нём, по курсу к расчётной монете (bin_depth.rs, аудит g–o, п. 3).
                 usdt: listen_log::found_usdt(f),
                 token0: f.token0,
                 token1: f.token1,
@@ -205,6 +206,11 @@ async fn group(
             Some(e) => load::renewed(e, block, l),
             None => load::built(&p.ctx, f, ticker, listen_log::found_usdt(f), block, l),
         };
+        // Устаревшая запись общего контракта — не «прочитан»: причина в журнал и в итог (stale_singleton.rs).
+        if let Some(why) = super::stale_singleton::why(p, &entry) {
+            out.push(Err(super::stale_singleton::note(p, why).await));
+            continue;
+        }
         listen_log::note_refill(p, &entry);
         let pool = entry.pool.clone();
         let fresh = super::reload::put_new(p, entry, skip);

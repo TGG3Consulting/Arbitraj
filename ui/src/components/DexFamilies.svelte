@@ -13,14 +13,16 @@
     с областью Dex.
 -->
 <script>
+  import { eulerSwap } from '../lib/eulerSwapDeploy.js';
   import { uniqBy } from '../lib/uniq.js';
   import { store, setValue, defOf } from '../lib/settings.svelte.js';
   import { dirStatus } from '../lib/directory.js';
   import SettingEditor from './SettingEditor.svelte';
+  import MarketModuleDeploy from './MarketModuleDeploy.svelte';
   import ErrorText from './ErrorText.svelte';
 
   /** families — [DexFamily] (DEX с заданным видом); dir — PoolDirectory или null (справочник не получен). */
-  let { families, dir } = $props();
+  let { families, dir, venue } = $props();
   let showAll = $state(false);
   let copyFrom = $state({});
   let copyError = $state('');
@@ -128,11 +130,18 @@
         <td>
           <details>
             <summary>Адреса и настройки DEX</summary>
+            {#if eulerSwap(store.values['dex.kind|Dex|'+r.id]) || ['motoswap_v2','lambda_propamm','aqua_swapvm','registered_uni_v3','algebra_integral_theorem','shibaswap_v2_module','ammalgam_dlex','fluid_dex_lite','ambient_ethereum','defiplaza_multi','defiplaza_stable','llamma_lending','llamma_mint','llamma_v2','mooniswap_v1','mooniswap_v2','aktionariat','empire_module','angstrom_l1','rubicon_classic','uniswap_v1','bancor_legacy','bancor_v3','balancer_v1','yield_basis','carbon_v1','stabull','stabull_module','memebox','memebox_v5'].includes(store.values['dex.kind|Dex|'+r.id])}
+              {#key JSON.stringify([venue, r.id, store.values['dex.evm_chain_id|Venue|'+venue], store.values['dex.kind|Dex|'+r.id]])}
+                <MarketModuleDeploy id={r.id} {venue} kind={store.values['dex.kind|Dex|'+r.id]}/>
+              {/key}
+            {/if}
             {#each rest as def (def.name)}
-              <div class="setting-line">
-                <code>{def.name}</code> <span class="muted">{def.description}</span>
-                <SettingEditor {def} scope={{ kind: 'Dex', id: r.id }} />
-              </div>
+              {#if def.name !== 'dex.motoswap_cache_entries' || store.values['dex.kind|Dex|'+r.id] === 'motoswap_v2'}
+                <div class="setting-line">
+                  <code>{def.name}</code> <span class="muted">{def.description}</span>
+                  <SettingEditor {def} scope={{ kind: 'Dex', id: r.id }} />
+                </div>
+              {/if}
             {/each}
             <div class="setting-line">
               Скопировать незаданные настройки из

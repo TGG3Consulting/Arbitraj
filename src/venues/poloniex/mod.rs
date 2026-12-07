@@ -18,6 +18,7 @@ pub mod book_print;
 pub mod ctx;
 pub mod deposit_addr;
 pub mod deposit_addr_new;
+pub mod deposit_net;
 pub mod deposits;
 pub mod depth;
 pub mod errors;
@@ -44,6 +45,8 @@ pub mod trade;
 pub mod transfers;
 pub mod user_stream;
 pub mod wallet;
+mod withdraw_alias;
+pub mod withdraw_recover;
 pub mod ws;
 pub mod ws_book;
 pub mod ws_book_sync;
@@ -57,7 +60,9 @@ use crate::core::types::{
     AccountBalances, Asset, Balance, CoinNetworkInfo, Cost, Quote, SendChannelInfo, Side,
     TradeRequest, TradeResult, Transfer, VenueId, WithdrawRequest,
 };
-use crate::gateway::contract::{ConnectionCheck, DexFamily, Venue, VenueKind};
+use crate::gateway::contract::{
+    ConnectionCheck, DexFamily, LocalSellOrder, LocalSellRules, Venue, VenueKind,
+};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
@@ -107,6 +112,61 @@ impl Poloniex {
 
 #[async_trait]
 impl Venue for Poloniex {
+    /// Счёт у Poloniex один — спот: «account type. Currently only SPOT is supported» (GET /accounts,
+    /// https://api-docs.poloniex.com/spot/api/private/account) — депозит зачисляется на торговый счёт.
+    fn supports_settlement_credit(&self) -> bool {
+        true
+    }
+    /// withdrawOrderId — уникальный ключ вывода, повтор идемпотентен; история выводов возвращает его
+    /// (https://api-docs.poloniex.com/spot/api/private/wallet). Закрытый вывод (withdrawalEnable = false) ядро видит в
+    /// справочнике сетей (networks_parse.rs) и в круг не пускает.
+    fn supports_settlement_withdrawal(&self) -> bool {
+        true
+    }
+    /// Решение 231: вывод с неизвестным итогом — по своему withdrawOrderId в истории (withdraw_recover.rs). Принимает:
+    /// исходный запрос, «чем найти». Возвращает: Some(перевод) или None — не подтверждён. Ошибки: разбор записи.
+    async fn resolve_withdraw(
+        &self,
+        req: WithdrawRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<Transfer>> {
+        withdraw_recover::settlement(&self.ctx, &self.nets, req, p).await
+    }
+
+    /// GET сверяет окончательный ордер по ID из заявки. Открытый ордер остаётся на сверке.
+    async fn inspect_settlement_order(
+        &self,
+        req: TradeRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<TradeResult>> {
+        order_state::inspect(&self.ctx, req, p).await
+    }
+    fn settlement_account(&self) -> GatewayResult<String> {
+        crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
+    }
+    fn supports_settlement_order(&self) -> bool {
+        true
+    }
+    /// Подготовленный символ проверяется по контракту спотового ордера. https://api-docs.poloniex.com/spot/api/private/order
+    fn matches_settlement_order(
+        &self,
+        p: &crate::gateway::pending::PendingRef,
+        asset: &str,
+        quote: &str,
+    ) -> bool {
+        p.symbol
+            .as_deref()
+            .is_some_and(|s| s == format!("{asset}_{quote}"))
+    }
+
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар этой биржи (symbols.rs: tick_size, step_size — по официальной документации, ссылка в
+    /// шапке symbols.rs). Настройки не читает. None — пары asset-quote нет в справочнике.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &[r.tick_size], &[r.step_size])
+    }
+
     fn id(&self) -> VenueId {
         self.ctx.venue()
     }
@@ -168,6 +228,20 @@ impl Venue for Poloniex {
         Ok(std::sync::Arc::new(f))
     }
 
+    fn local_sell_rules(&self, order: &dyn Fn() -> Option<LocalSellOrder>) -> LocalSellRules {
+        let Some(order) = order() else {
+            return LocalSellRules::Unknown;
+        };
+        order_rules::local_sell(
+            &self.ctx,
+            &self.symbols,
+            &order.asset,
+            order.qty,
+            order.worst,
+            order.best_bid,
+        )
+    }
+
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         trade::trade(&self.ctx, &self.symbols, req, None).await
@@ -210,12 +284,33 @@ impl Venue for Poloniex {
         transfers::withdrawal_status(&self.ctx, venue_ref).await
     }
 
+    async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
+        let mut sent = self.withdrawal_status(&created.venue_ref).await?;
+        withdraw_alias::normalize(&self.ctx, &self.nets, created, &mut sent).await;
+        // Аудит круга Base 29.11.2026: сеть записи "" (transfers.rs) — сетью заявки, тикер — заявки (venues/record_view.rs).
+        let (sent, note) = crate::venues::record_view::withdrawal_as_request(created, sent);
+        if let Some(n) = note {
+            self.ctx
+                .log(crate::storage::journal::Level::Info, "venue.transfer", n)
+                .await;
+        }
+        Ok(sent)
+    }
+
     async fn deposit_address(&self, asset: &Asset, network: &str) -> GatewayResult<String> {
         self.addrs.get(&self.ctx, asset, network).await
     }
 
     async fn deposit_status(&self, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer> {
         deposits::deposit_status(&self.ctx, asset, tx_hash).await
+    }
+
+    async fn recent_deposits(
+        &self,
+        asset: &Asset,
+        search: &crate::gateway::contract::DepositSearch,
+    ) -> GatewayResult<Vec<Transfer>> {
+        deposits::recent(&self.ctx, asset, search).await
     }
 
     /// Решение 144: все счета Poloniex для панели «Балансы» — all_balances.rs (только чтение).
@@ -285,8 +380,11 @@ impl Venue for Poloniex {
     /// - confirm = true (решение 213, по содержимому): у кадра book id — «id of the record (SeqId)», в ответе GET
     ///   /markets/{symbol}/orderBook номера нет — сравниваются первые venue.depth_levels уровней ответа и стакана в
     ///   памяти (book_print.rs, core/feed_print.rs).
-    fn feed_health(&self) -> Option<crate::gateway::feed_health::FeedHealth> {
-        Some(self.books.feed.health(false, true, true))
+    fn feed_health_for(
+        &self,
+        pair: Option<(&str, &str)>,
+    ) -> Option<crate::gateway::feed_health::FeedHealth> {
+        Some(self.books.feed.health_for(false, true, true, pair))
     }
 
     /// Решение 213: отпечатки стакана пары для подтверждения тихой пары по содержимому (book_print.rs). Символ — из

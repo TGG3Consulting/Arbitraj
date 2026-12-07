@@ -205,7 +205,7 @@ fn infinity_keys_from_manager() {
             coin: CAKE,
             quote: if p.quote == CAKE { p.base } else { p.quote },
         };
-        let r = verify_v4::decide(&c, id, CL_MANAGER, key(&p.pool), Ok(Bytes::new()));
+        let r = verify_v4::decide(&c, id, CL_MANAGER, key(&p.pool), Ok(Bytes::new()), None);
         if c.quote == USDT {
             let found = r.unwrap_or_else(|w| panic!("{}: {w}", p.pool));
             assert_eq!(found.coin, CAKE);
@@ -216,7 +216,7 @@ fn infinity_keys_from_manager() {
             assert!(r.is_ok(), "{}", p.pool);
             let with_usdt = Candidate { quote: USDT, ..c };
             assert!(
-                verify_v4::decide(&with_usdt, id, CL_MANAGER, key(&p.pool), Ok(Bytes::new()))
+                verify_v4::decide(&with_usdt, id, CL_MANAGER, key(&p.pool), Ok(Bytes::new()), None)
                     .unwrap_err()
                     .starts_with("валюты пула")
             );
@@ -228,6 +228,7 @@ fn infinity_keys_from_manager() {
             UNI_POOL_MANAGER,
             key(&p.pool),
             Ok(Bytes::new()),
+            None,
         );
         assert!(
             other
@@ -268,12 +269,12 @@ fn uniswap_v4_keys_from_position_manager() {
                 coin: coin_addr,
                 quote: other,
             };
-            let found = verify_v4::decide(&c, id, UNI_POOL_MANAGER, key.clone(), pm.clone())
+            let found = verify_v4::decide(&c, id, UNI_POOL_MANAGER, key.clone(), pm.clone(), None)
                 .unwrap_or_else(|w| panic!("{}: {w}", p.pool));
             assert_eq!(found.coin, coin_addr);
             let usdt = Candidate { quote: USDT, ..c };
             assert!(
-                verify_v4::decide(&usdt, id, UNI_POOL_MANAGER, key, pm.clone())
+                verify_v4::decide(&usdt, id, UNI_POOL_MANAGER, key, pm.clone(), None)
                     .unwrap_err()
                     .starts_with("валюты пула")
             );
@@ -292,7 +293,7 @@ fn uniswap_v4_keys_from_position_manager() {
         quote: p.quote,
     };
     let why =
-        verify_v4::decide(&c, B256::from_str(&p.pool).unwrap(), CL_MANAGER, key, pm).unwrap_err();
+        verify_v4::decide(&c, B256::from_str(&p.pool).unwrap(), CL_MANAGER, key, pm, None).unwrap_err();
     assert!(
         why.starts_with("PositionManager работает с менеджером"),
         "{why}"

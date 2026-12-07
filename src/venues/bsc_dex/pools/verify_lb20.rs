@@ -62,6 +62,8 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
     let second = call::try_chunks(ctx, &calls, "latest", size).await;
     let mut second = second.into_iter();
     let mut out = Vec::new();
+    // Коды клонов — одним пакетом после цикла (verify_codes.rs), не по запросу на пул.
+    let mut clones = super::verify_codes::Clones::default();
     for ((c, p), f) in cands.iter().zip(plans).zip(fields) {
         out.push(match (p, f) {
             (Err(w), _) => Verdict::Rejected(w),
@@ -70,12 +72,18 @@ pub async fn verify(ctx: &Ctx, cands: &[Candidate], size: usize) -> Vec<Verdict>
                 None => Verdict::Failed("нет ответа фабрики".into()),
                 Some(Err(node)) => Verdict::Failed(node),
                 Some(Ok(a)) => match verify_lb::decide(c, p, f, &a) {
+                    Ok(found)
+                        if found.family.variant == super::family_variant::Variant::SectorLb =>
+                    {
+                        clones.wait(out.len(), found, p.0)
+                    }
                     Ok(found) => Verdict::Taken(Box::new(found)),
                     Err(w) => Verdict::Rejected(w),
                 },
             },
         });
     }
+    clones.settle(ctx, &mut out, size).await;
     out
 }
 

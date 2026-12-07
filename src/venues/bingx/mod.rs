@@ -31,9 +31,12 @@ pub mod order_rules;
 pub mod order_state;
 pub mod pairs;
 pub mod pairs_watch;
+pub mod rate_block;
 pub mod rate_pause;
 pub mod resolve;
+pub mod listen_mask;
 pub mod rest;
+pub mod settle;
 pub mod subs;
 pub mod symbols;
 pub mod symbols_qty;
@@ -56,7 +59,9 @@ use crate::core::types::{
     AccountBalances, Asset, Balance, CoinNetworkInfo, Cost, Quote, SendChannelInfo, Side,
     TradeRequest, TradeResult, Transfer, VenueId, WithdrawRequest,
 };
-use crate::gateway::contract::{AccountRole, ConnectionCheck, DexFamily, Venue, VenueKind};
+use crate::gateway::contract::{
+    AccountRole, ConnectionCheck, DexFamily, LocalSellOrder, LocalSellRules, Venue, VenueKind,
+};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
@@ -114,6 +119,64 @@ impl Bingx {
 impl Venue for Bingx {
     fn id(&self) -> VenueId {
         self.ctx.venue()
+    }
+
+    /// Расчётный круг: отпечаток публичного ключа API (bingx.api_key) — идентичность торгового счёта после рестарта
+    /// (gateway/settlement_intent.rs::account). Ошибки: ключ не задан (NotConfigured), хранилище секретов закрыто.
+    fn settlement_account(&self) -> GatewayResult<String> {
+        crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
+    }
+
+    /// Расчётный ордер USDC-USDT: свой newClientOrderId сохраняется до POST (trade.rs), сверка — только GET «Query
+    /// Order details» по orderId / clientOrderID (settle.rs), точная сумма котируемой — cummulativeQuoteQty
+    /// (order_state::result). Документация — шапка settle.rs.
+    fn supports_settlement_order(&self) -> bool {
+        true
+    }
+
+    /// Символ сохранённой заявки = «asset-quote» (settle.rs::matches).
+    fn matches_settlement_order(
+        &self,
+        p: &crate::gateway::pending::PendingRef,
+        asset: &str,
+        quote: &str,
+    ) -> bool {
+        settle::matches(p, asset, quote)
+    }
+
+    /// Общее правило «сумма исполнения в точности пары» (gateway/pair_amount.rs): единица — шаг цены × шаг количества
+    /// пары из справочника пар этой биржи (symbols.rs: tick_size, step_size — по официальной документации, ссылка в
+    /// шапке symbols.rs). Настройки не читает. None — пары asset-quote нет в справочнике.
+    fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
+        crate::gateway::pair_amount::unit_for(&r.symbol, quote, &[r.tick_size], &[r.step_size])
+    }
+
+    /// Только GET: окончательный ордер по своему ID; открытый — None (остаётся на сверке). settle.rs::inspect.
+    async fn inspect_settlement_order(
+        &self,
+        req: TradeRequest,
+        p: &crate::gateway::pending::PendingRef,
+    ) -> GatewayResult<Option<TradeResult>> {
+        settle::inspect(&self.ctx, &self.symbols, req, p).await
+    }
+
+    /// Вывод USDC по Base: свой withdrawOrderId («Customer-defined withdrawal ID», POST
+    /// /openApi/wallets/v1/capital/withdraw/apply) сохраняется до POST (transfers.rs); после потери ответа — поиск в
+    /// GET /openApi/api/v3/capital/withdraw/history по withdrawOrderId (resolve.rs), статус — по id (transfers.rs).
+    /// https://github.com/BingX-API/api-ai-skills/blob/main/skills/spot-wallet/api-reference.md (разделы 2 и 4),
+    /// docs-v3 Account and Wallet → «Withdraw», «Withdraw records».
+    fn supports_settlement_withdrawal(&self) -> bool {
+        true
+    }
+
+    /// Зачисление расчётного круга Base доводится до спота: в круге Base после каждого зачисления на биржу ядро само
+    /// вызывает Venue::deposit_to_trading (решение 102, решение Тиграна 28.11.2026), а перевод фонд → спот у BingX
+    /// выполняет fund_move.rs по venue.deposit_to_spot [bingx] (POST /openApi/api/asset/v1/transfer, fromAccount=fund,
+    /// toAccount=spot — docs-v3 «Asset Transfer New», https://bingx-api.github.io/docs-v3/; api-ai-skills
+    /// https://github.com/BingX-API/api-ai-skills/blob/main/skills/fund-account/api-reference.md).
+    fn supports_settlement_credit(&self) -> bool {
+        true
     }
 
     fn kind(&self) -> VenueKind {
@@ -175,6 +238,20 @@ impl Venue for Bingx {
         Ok(std::sync::Arc::new(f))
     }
 
+    fn local_sell_rules(&self, order: &dyn Fn() -> Option<LocalSellOrder>) -> LocalSellRules {
+        let Some(order) = order() else {
+            return LocalSellRules::Unknown;
+        };
+        order_rules::local_sell(
+            &self.ctx,
+            &self.symbols,
+            &order.asset,
+            order.qty,
+            order.worst,
+            order.best_bid,
+        )
+    }
+
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         trade::trade(&self.ctx, &self.symbols, req, None).await
@@ -200,13 +277,26 @@ impl Venue for Bingx {
         transfers::withdrawal_status(&self.ctx, venue_ref).await
     }
 
+    /// Запись вывода по ID заявки — в виде заявки: сеть и тикер заявки, сырые значения — в журнал
+    /// (venues/record_view.rs, аудит круга Base 29.11.2026).
+    async fn withdrawal_status_for(&self, created: &Transfer) -> GatewayResult<Transfer> {
+        let found = self.withdrawal_status(&created.venue_ref).await?;
+        let (sent, note) = crate::venues::record_view::withdrawal_as_request(created, found);
+        if let Some(n) = note {
+            self.ctx
+                .log(crate::storage::journal::Level::Info, "venue.transfer", n)
+                .await;
+        }
+        Ok(sent)
+    }
+
     /// Решение 231: итог ордера с неизвестным исходом — resolve.rs.
     async fn resolve_trade(
         &self,
         req: TradeRequest,
         p: &crate::gateway::pending::PendingRef,
     ) -> GatewayResult<Option<TradeResult>> {
-        resolve::trade(&self.ctx, req, p).await
+        resolve::trade(&self.ctx, &self.symbols, req, p).await
     }
 
     /// Решение 231: создан ли вывод с неизвестным исходом — resolve.rs.
@@ -228,6 +318,10 @@ impl Venue for Bingx {
 
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         account::balances(&self.ctx).await
+    }
+
+    async fn tradable_account_balances(&self) -> GatewayResult<Vec<AccountBalances>> {
+        all_balances::tradable(&self.ctx).await
     }
 
     /// Решение 144: все счета BingX (спот, фонд, фьючерсы USDT-M / COIN-M / стандартные, обзор) — all_balances.rs.
@@ -312,8 +406,11 @@ impl Venue for Bingx {
     /// - confirm = true (решение 213, по содержимому): data.lastUpdateId кадра в ответе REST GET
     ///   /openApi/spot/v1/market/depth не имеет пары (там bids, asks, ts); сравниваются первые venue.depth_levels уровней
     ///   ответа и стакана в памяти (book_print.rs, core/feed_print.rs).
-    fn feed_health(&self) -> Option<crate::gateway::feed_health::FeedHealth> {
-        Some(self.books.feed.health(false, true, true))
+    fn feed_health_for(
+        &self,
+        pair: Option<(&str, &str)>,
+    ) -> Option<crate::gateway::feed_health::FeedHealth> {
+        Some(self.books.feed.health_for(false, true, true, pair))
     }
 
     /// Решение 213: отпечатки стакана пары для подтверждения тихой пары по содержимому (book_print.rs).

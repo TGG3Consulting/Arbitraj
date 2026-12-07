@@ -1,0 +1,1668 @@
+{
+ "block": 63548359,
+ "block_hash": "0xa3dc0d31d90038e960133ea323d2897710db9f5dcbeca0d559aebee294031bf7",
+ "chain_id": 8453,
+ "pancake_v3_gas": {
+  "pool": "0x72ab388e2e2f6facef59e3c3fa2c4e29011c2d38",
+  "fee": 100,
+  "tickSpacing": 1,
+  "tick": -202267,
+  "band_pct": 70,
+  "words_each_side": 49,
+  "words": 99,
+  "full": {
+   "calls": 99,
+   "estimateGas": null,
+   "estimate_error": {
+    "code": -32003,
+    "message": "out of gas: gas required exceeds: 16777216"
+   },
+   "call_50m_error": {
+    "code": -32003,
+    "message": "out of gas: gas required exceeds: 50000000"
+   },
+   "call_50m_ok": false
+  },
+  "first_half": {
+   "calls": 49,
+   "estimateGas": 15001596,
+   "estimate_error": null,
+   "call_50m_error": null,
+   "call_50m_ok": true
+  },
+  "second_half": {
+   "calls": 50,
+   "estimateGas": null,
+   "estimate_error": {
+    "code": -32003,
+    "message": "out of gas: gas required exceeds: 16777216"
+   },
+   "call_50m_error": {
+    "code": -32003,
+    "message": "out of gas: gas required exceeds: 50000000"
+   },
+   "call_50m_ok": false
+  },
+  "split_parts": [
+   {
+    "from": 0,
+    "to": 49,
+    "ok": true,
+    "estimateGas": 15001596,
+    "error": null
+   },
+   {
+    "from": 49,
+    "to": 61,
+    "ok": true,
+    "estimateGas": null,
+    "error": null
+   },
+   {
+    "from": 61,
+    "to": 74,
+    "ok": true,
+    "estimateGas": null,
+    "error": null
+   },
+   {
+    "from": 74,
+    "to": 86,
+    "ok": true,
+    "estimateGas": null,
+    "error": null
+   },
+   {
+    "from": 86,
+    "to": 99,
+    "ok": true,
+    "estimateGas": 16777216,
+    "error": null
+   }
+  ]
+ },
+ "nami": {
+  "profile": {
+   "factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+   "quoter": "0x5ed0c723cd5680f0f6a4c8f334876e9cd92f3bcb",
+   "registry": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+   "beacon": "0x82e097c1cef63090c84c134563150705a8b84a74",
+   "implementation": "0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642",
+   "extension": "0x1ba180dba695cf489a111f1d4cb71d262ce44d8b",
+   "offset": 75,
+   "hashes": [
+    "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54"
+   ]
+  },
+  "pools": [
+   {
+    "pool": "0x0e8af367dba0c9cb4674d38539ef3465a25a7237",
+    "name": "WETH / USDC 0.05%",
+    "plugin": "0x3ea93f3747d20f8e055e4c38af24548966d7d6e5",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0x3ea93f3747d20f8e055e4c38af24548966d7d6e5",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     3212829650580064336420466,
+     -202269,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x00000000000000000000000082e097c1cef63090c84c134563150705a8b84a74",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0x0e8af367dba0c9cb4674d38539ef3465a25a7237",
+    "plugin.pluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "plugin.extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     500
+    ],
+    "plugin.feeSource": [
+     "0x0000000000000000000000000000000000000000",
+     false
+    ],
+    "plugin.feeBounds": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "plugin.swapFee(true)": 500,
+    "plugin.swapFee(false)": 500,
+    "factory.poolByPair": "0x0e8af367dba0c9cb4674d38539ef3465a25a7237",
+    "mismatch": [
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin.extension = 0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)"
+    ]
+   },
+   {
+    "pool": "0x0b32f738a582126d395c796332b51e534e04c7d0",
+    "name": "cbBTC / USDC 0.05%",
+    "plugin": "0x6a713eef0d9a9c2e345c925ce1146b9f825aeb1d",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0x6a713eef0d9a9c2e345c925ce1146b9f825aeb1d",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     3254912383134669202364908559,
+     -63847,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x00000000000000000000000082e097c1cef63090c84c134563150705a8b84a74",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0x0b32f738a582126d395c796332b51e534e04c7d0",
+    "plugin.pluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "plugin.extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     500
+    ],
+    "plugin.feeSource": [
+     "0x0000000000000000000000000000000000000000",
+     false
+    ],
+    "plugin.feeBounds": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "plugin.swapFee(true)": 500,
+    "plugin.swapFee(false)": 500,
+    "factory.poolByPair": "0x0b32f738a582126d395c796332b51e534e04c7d0",
+    "mismatch": [
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin.extension = 0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)"
+    ]
+   },
+   {
+    "pool": "0x337bea70489cd71a8c3951c1aa49c637b4b9b122",
+    "name": "NVDAc / USDC 0.05%",
+    "plugin": "0x5077fb92ca8c9a4f210a1ab62520a9fceb7a77fe",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0x5077fb92ca8c9a4f210a1ab62520a9fceb7a77fe",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     65121676301635356975037094197,
+     -3922,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x00000000000000000000000082e097c1cef63090c84c134563150705a8b84a74",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0x337bea70489cd71a8c3951c1aa49c637b4b9b122",
+    "plugin.pluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "plugin.extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     500
+    ],
+    "plugin.feeSource": [
+     "0x146669e5670c08730599ed8182ac979c5d04e5d2",
+     true
+    ],
+    "plugin.feeBounds": [
+     300,
+     50000,
+     0,
+     0,
+     14400,
+     0
+    ],
+    "plugin.swapFee(true)": 500,
+    "plugin.swapFee(false)": 500,
+    "factory.poolByPair": "0x337bea70489cd71a8c3951c1aa49c637b4b9b122",
+    "mismatch": [
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin.extension = 0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)",
+     "feeSource.enabled = true",
+     "feeBounds.cap = 50000 (форма 0)"
+    ]
+   },
+   {
+    "pool": "0x4ebfc9d7e194c7829d2046b6deb6f6db3cbedfdf",
+    "name": "cbBTC / WETH 0.05%",
+    "plugin": "0xc666c1b64638f40b6390ee5a4171ed1504e883f2",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0xc666c1b64638f40b6390ee5a4171ed1504e883f2",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     131980695105507417616862,
+     -266118,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x00000000000000000000000082e097c1cef63090c84c134563150705a8b84a74",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0x4ebfc9d7e194c7829d2046b6deb6f6db3cbedfdf",
+    "plugin.pluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "plugin.extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     500
+    ],
+    "plugin.feeSource": [
+     "0x0000000000000000000000000000000000000000",
+     false
+    ],
+    "plugin.feeBounds": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "plugin.swapFee(true)": 500,
+    "plugin.swapFee(false)": 500,
+    "factory.poolByPair": "0x4ebfc9d7e194c7829d2046b6deb6f6db3cbedfdf",
+    "mismatch": [
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin.extension = 0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)"
+    ]
+   },
+   {
+    "pool": "0xb5f9f443f3022ff6af6f73e00bf7c668ab32d111",
+    "name": "VVV / WETH 0.05%",
+    "plugin": "0xb913663ebffe164c14f7f3996164b8b281c3513f",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0xb913663ebffe164c14f7f3996164b8b281c3513f",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     624901252284754553422605911161,
+     41307,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x00000000000000000000000082e097c1cef63090c84c134563150705a8b84a74",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0xb5f9f443f3022ff6af6f73e00bf7c668ab32d111",
+    "plugin.pluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "plugin.extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     3000
+    ],
+    "plugin.feeSource": [
+     "0x0000000000000000000000000000000000000000",
+     false
+    ],
+    "plugin.feeBounds": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "plugin.swapFee(true)": 3000,
+    "plugin.swapFee(false)": 3000,
+    "factory.poolByPair": "0xb5f9f443f3022ff6af6f73e00bf7c668ab32d111",
+    "mismatch": [
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin.extension = 0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)"
+    ]
+   },
+   {
+    "pool": "0x46a365ffdbd4247d12f77b0b6b8f354131f91055",
+    "name": "ANTc / USDC 0.05%",
+    "plugin": "0x7925cb290ec8e1a1f1274d611c76c12b339dbcc1",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0x7925cb290ec8e1a1f1274d611c76c12b339dbcc1",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     82667145294624455582988241725,
+     849,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x00000000000000000000000082e097c1cef63090c84c134563150705a8b84a74",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0x46a365ffdbd4247d12f77b0b6b8f354131f91055",
+    "plugin.pluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "plugin.extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     60000,
+     200000,
+     10000,
+     30000,
+     10000
+    ],
+    "plugin.feeSource": [
+     "0x146669e5670c08730599ed8182ac979c5d04e5d2",
+     true
+    ],
+    "plugin.feeBounds": [
+     1100,
+     50000,
+     0,
+     0,
+     14400,
+     0
+    ],
+    "plugin.swapFee(true)": 1800,
+    "plugin.swapFee(false)": 1800,
+    "factory.poolByPair": "0x46a365ffdbd4247d12f77b0b6b8f354131f91055",
+    "mismatch": [
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin.extension = 0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)",
+     "feeSource.enabled = true",
+     "feeBounds.cap = 50000 (форма 0)",
+     "swapFee 1800/1800, baseFee 10000"
+    ]
+   },
+   {
+    "pool": "0x00baeedb7f9e7c990af09fc882cf92778f652444",
+    "name": "GOOGLc / USDC 0.05%",
+    "plugin": "0xb2fd49d9aaa32f589b37778ac078ccd8d7e2924a",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0xb2fd49d9aaa32f589b37778ac078ccd8d7e2924a",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     47805340420800501725935728499,
+     -10105,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x00000000000000000000000082e097c1cef63090c84c134563150705a8b84a74",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0x00baeedb7f9e7c990af09fc882cf92778f652444",
+    "plugin.pluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "plugin.extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     500
+    ],
+    "plugin.feeSource": [
+     "0x146669e5670c08730599ed8182ac979c5d04e5d2",
+     true
+    ],
+    "plugin.feeBounds": [
+     300,
+     50000,
+     0,
+     0,
+     14400,
+     0
+    ],
+    "plugin.swapFee(true)": 500,
+    "plugin.swapFee(false)": 500,
+    "factory.poolByPair": "0x00baeedb7f9e7c990af09fc882cf92778f652444",
+    "mismatch": [
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin.extension = 0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)",
+     "feeSource.enabled = true",
+     "feeBounds.cap = 50000 (форма 0)"
+    ]
+   },
+   {
+    "pool": "0x60b36e1f414f9fa1052c68ab4791fa4640e6c8a6",
+    "name": "MSTRc / USDC 0.05%",
+    "plugin": "0x5fb70ce47d88cc5551ea01fdf4d64fbaf7c3c967",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0x5fb70ce47d88cc5551ea01fdf4d64fbaf7c3c967",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     88356365257508621135944079569,
+     2181,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x00000000000000000000000082e097c1cef63090c84c134563150705a8b84a74",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0x60b36e1f414f9fa1052c68ab4791fa4640e6c8a6",
+    "plugin.pluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "plugin.extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     1000
+    ],
+    "plugin.feeSource": [
+     "0x146669e5670c08730599ed8182ac979c5d04e5d2",
+     true
+    ],
+    "plugin.feeBounds": [
+     800,
+     50000,
+     0,
+     0,
+     14400,
+     0
+    ],
+    "plugin.swapFee(true)": 1400,
+    "plugin.swapFee(false)": 1400,
+    "factory.poolByPair": "0x60b36e1f414f9fa1052c68ab4791fa4640e6c8a6",
+    "mismatch": [
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin.extension = 0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)",
+     "feeSource.enabled = true",
+     "feeBounds.cap = 50000 (форма 0)",
+     "swapFee 1400/1400, baseFee 1000"
+    ]
+   },
+   {
+    "pool": "0xb6fc5795b39c192f624503b6fe1b39c49cc9544e",
+    "name": "WETH / USDT 0.05%",
+    "plugin": "0x6dc3a63970653af36e53d0c1daabd36b3d57ba2e",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0x6dc3a63970653af36e53d0c1daabd36b3d57ba2e",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     3220216471153227671066420,
+     -202223,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x00000000000000000000000082e097c1cef63090c84c134563150705a8b84a74",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0xb6fc5795b39c192f624503b6fe1b39c49cc9544e",
+    "plugin.pluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "plugin.extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     500
+    ],
+    "plugin.feeSource": [
+     "0x0000000000000000000000000000000000000000",
+     false
+    ],
+    "plugin.feeBounds": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "plugin.swapFee(true)": 500,
+    "plugin.swapFee(false)": 500,
+    "factory.poolByPair": "0xb6fc5795b39c192f624503b6fe1b39c49cc9544e",
+    "mismatch": [
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin.extension = 0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)"
+    ]
+   },
+   {
+    "pool": "0x22c96e2873ac34462addf0160e1b69d3373c64ae",
+    "name": "NAMI / WETH 0.05%",
+    "plugin": "0x64fc0e1b9872bcb1786064c18aeef94a97f90b88",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0x039ff62977b622436074aa36f2fc1bf593453c4a",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     1307040804133559129048885182783,
+     56066,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x000000000000000000000000abb28b3e327c64956ba71511813ce2bcba5c359e",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0x22c96e2873ac34462addf0160e1b69d3373c64ae",
+    "plugin.pluginFactory": "0xa9d6b74684c699081b893c5744d8a8f9a51f1650",
+    "plugin.extension": "0x3a4ed61b122ee7a33bb754fa71095ad92a857f71",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     15000
+    ],
+    "plugin.feeSource": [
+     "0x0000000000000000000000000000000000000000",
+     false
+    ],
+    "plugin.feeBounds": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "plugin.swapFee(true)": 15000,
+    "plugin.swapFee(false)": 15000,
+    "factory.poolByPair": "0x22c96e2873ac34462addf0160e1b69d3373c64ae",
+    "mismatch": [
+     "registry.pluginByPool = 0x039ff62977b622436074aa36f2fc1bf593453c4a (форма 0x64fc0e1b9872bcb1786064c18aeef94a97f90b88)",
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin beacon slot = 0x000000000000000000000000abb28b3e327c64956ba71511813ce2bcba5c359e",
+     "plugin.pluginFactory = 0xa9d6b74684c699081b893c5744d8a8f9a51f1650 (форма 0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e)",
+     "plugin.extension = 0x3a4ed61b122ee7a33bb754fa71095ad92a857f71 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)"
+    ]
+   },
+   {
+    "pool": "0x6dbf1772aee6f453c6dafe705bb388685d5df1ea",
+    "name": "METAc / USDC 0.05%",
+    "plugin": "0xb12a70b5b16babebfb6e6e4ea0be106615640fac",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0xb12a70b5b16babebfb6e6e4ea0be106615640fac",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     31703477572788280481835106594,
+     -18320,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x00000000000000000000000082e097c1cef63090c84c134563150705a8b84a74",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0x6dbf1772aee6f453c6dafe705bb388685d5df1ea",
+    "plugin.pluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "plugin.extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     500
+    ],
+    "plugin.feeSource": [
+     "0x146669e5670c08730599ed8182ac979c5d04e5d2",
+     true
+    ],
+    "plugin.feeBounds": [
+     400,
+     50000,
+     0,
+     0,
+     14400,
+     0
+    ],
+    "plugin.swapFee(true)": 700,
+    "plugin.swapFee(false)": 700,
+    "factory.poolByPair": "0x6dbf1772aee6f453c6dafe705bb388685d5df1ea",
+    "mismatch": [
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin.extension = 0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)",
+     "feeSource.enabled = true",
+     "feeBounds.cap = 50000 (форма 0)",
+     "swapFee 700/700, baseFee 500"
+    ]
+   },
+   {
+    "pool": "0xca52071738a8e9e0ec820f80ca4b7e709cf9cc46",
+    "name": "AMZNc / USDC 0.05%",
+    "plugin": "0xaa35985f1ff168099fd953563abcb5e6a0ce77a7",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0xaa35985f1ff168099fd953563abcb5e6a0ce77a7",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     49722344899104596427495142463,
+     -9319,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x00000000000000000000000082e097c1cef63090c84c134563150705a8b84a74",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0xca52071738a8e9e0ec820f80ca4b7e709cf9cc46",
+    "plugin.pluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "plugin.extension": "0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     500
+    ],
+    "plugin.feeSource": [
+     "0x146669e5670c08730599ed8182ac979c5d04e5d2",
+     true
+    ],
+    "plugin.feeBounds": [
+     300,
+     50000,
+     0,
+     0,
+     14400,
+     0
+    ],
+    "plugin.swapFee(true)": 500,
+    "plugin.swapFee(false)": 500,
+    "factory.poolByPair": "0xca52071738a8e9e0ec820f80ca4b7e709cf9cc46",
+    "mismatch": [
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin.extension = 0x3c39da2fa3c0319e7bef3b556a2e2bf3bd1c33b1 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)",
+     "feeSource.enabled = true",
+     "feeBounds.cap = 50000 (форма 0)"
+    ]
+   },
+   {
+    "pool": "0xdbc10ef6ea573f11849096330a76459c789ecb67",
+    "name": "ogNAMI / WETH 0.05%",
+    "plugin": "0x53ce1d109b8ffe35010baaac91a3d839f4b05fea",
+    "factory.defaultPluginFactory": "0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e",
+    "registry.pluginByPool": "0x600c4ca7ebccc85abfd494f2192bbd04f71d2e6e",
+    "beacon.implementation": "0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e",
+    "pool.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "quoter.factory": "0xf4502a98a15e82d66d28d2381e2f3a407ea45b83",
+    "globalState": [
+     5982618705522697252198874293,
+     -51673,
+     500,
+     195,
+     110,
+     true
+    ],
+    "plugin.beacon_slot": "0x000000000000000000000000abb28b3e327c64956ba71511813ce2bcba5c359e",
+    "plugin.proxy_hash": "0x9171a518741190c2e0100942b1e175a8d96031d6e780be4d90c21beb884f9982",
+    "plugin.proxy_has_pool": true,
+    "implementation.code_hash": "0x685472f2b18e0e6f258e13a255c097d584fccd0ca2b83b4081e31ddf20439b70",
+    "extension.code_hash": "0x8931a92885135b5ffcfda8b35a928b9a1d70dcc6425a3154ebcab015112a1c54",
+    "plugin.pool": "0xdbc10ef6ea573f11849096330a76459c789ecb67",
+    "plugin.pluginFactory": "0xa9d6b74684c699081b893c5744d8a8f9a51f1650",
+    "plugin.extension": "0x3a4ed61b122ee7a33bb754fa71095ad92a857f71",
+    "plugin.getMevxExecutor": "0x754bf5354a12ee650bf38e6d4464b7c6c64018d9",
+    "plugin.feeConfig": [
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     15000
+    ],
+    "plugin.feeSource": [
+     "0x0000000000000000000000000000000000000000",
+     false
+    ],
+    "plugin.feeBounds": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "plugin.swapFee(true)": 15000,
+    "plugin.swapFee(false)": 15000,
+    "factory.poolByPair": "0xdbc10ef6ea573f11849096330a76459c789ecb67",
+    "mismatch": [
+     "registry.pluginByPool = 0x600c4ca7ebccc85abfd494f2192bbd04f71d2e6e (форма 0x53ce1d109b8ffe35010baaac91a3d839f4b05fea)",
+     "beacon.implementation = 0x1dec404fd7431b2a05b9c57600e44f2969a8cf2e (форма 0xd1dfa0aede1dd17153457d8d8c7c042b8e37a642)",
+     "plugin beacon slot = 0x000000000000000000000000abb28b3e327c64956ba71511813ce2bcba5c359e",
+     "plugin.pluginFactory = 0xa9d6b74684c699081b893c5744d8a8f9a51f1650 (форма 0x8b7e4b0eb40ecc9db79b84d354fb54f48c7f8d3e)",
+     "plugin.extension = 0x3a4ed61b122ee7a33bb754fa71095ad92a857f71 (форма 0x1ba180dba695cf489a111f1d4cb71d262ce44d8b)"
+    ]
+   }
+  ]
+ },
+ "quickswap_v4_base": {
+  "profile": {
+   "factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+   "registry": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+   "beacon": "0x4d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+   "implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+   "template": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+   "offset": 75
+  },
+  "pools": [
+   {
+    "pool": "0xa0b3a0c83b7a887d7c95355d0e7962ebd36983c3",
+    "name": "SYMM / WETH 0.05%",
+    "plugin": "0x2dcdf0c94abc3e953ad3ed3e7a1a5de823e6a471",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x2b3a2bb826c6d6c7da3586c6ad3eb2d86cbb1b290adde451e0f45d0e8790a41f",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0xa0b3a0c83b7a887d7c95355d0e7962ebd36983c3",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x2dcdf0c94abc3e953ad3ed3e7a1a5de823e6a471)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x2b3a2bb826c6d6c7da3586c6ad3eb2d86cbb1b290adde451e0f45d0e8790a41f pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x5a9ad2bb92b0b3e5c571fdd5125114e04e02be1a",
+    "name": "WETH / USDC 0.05%",
+    "plugin": "0xa6ef2fea1347e6380f0e5c0d5eab41486abee1ae",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0xa6ef2fea1347e6380f0e5c0d5eab41486abee1ae",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0x5a9ad2bb92b0b3e5c571fdd5125114e04e02be1a",
+    "mismatch": []
+   },
+   {
+    "pool": "0xe792f43acfd41dbc77e65725b5f75fa7ef6b323e",
+    "name": "SYMM / USDC 0.05%",
+    "plugin": "0xe9931297be94faf83ffc4ba056141383945194a7",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x90fecd9739ac378131e3e59134f955338e77878249452865dc806dab7c206409",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0xe792f43acfd41dbc77e65725b5f75fa7ef6b323e",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0xe9931297be94faf83ffc4ba056141383945194a7)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x90fecd9739ac378131e3e59134f955338e77878249452865dc806dab7c206409 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0xacc2874ed22e811afdc47979c7b7985cced53b29",
+    "name": "USDC / cbBTC 0.05%",
+    "plugin": "0x596aa5258eed1ae17f8c578b4ec80a215edad9f5",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x596aa5258eed1ae17f8c578b4ec80a215edad9f5",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0xacc2874ed22e811afdc47979c7b7985cced53b29",
+    "mismatch": []
+   },
+   {
+    "pool": "0xd800b7e8c0949dffbd59e3df9527a22e311c0e7b",
+    "name": "WETH / cbBTC 0.05%",
+    "plugin": "0xba2175732dd459e994b902c5718b34a8edcb3be2",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0xba2175732dd459e994b902c5718b34a8edcb3be2",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0xd800b7e8c0949dffbd59e3df9527a22e311c0e7b",
+    "mismatch": []
+   },
+   {
+    "pool": "0xd30b9fa98713425c0302593d7f8f094be31e9710",
+    "name": "USDT / USDC 0.05%",
+    "plugin": "0x5a41d2f58a6a3a7ff7d6d52d10a93bf65aa35a1e",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x5a41d2f58a6a3a7ff7d6d52d10a93bf65aa35a1e",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0xd30b9fa98713425c0302593d7f8f094be31e9710",
+    "mismatch": []
+   },
+   {
+    "pool": "0x846e89cffc54160a7e4acbeecc4f99c2528d1ca8",
+    "name": "AAVE / WETH 0.05%",
+    "plugin": "0xede35ae6393e5a04e5019171d345725d61f59e72",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0xc511854b29b93f5ecacb3042f70e4682632310411e96f991cdb6768a78169949",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x846e89cffc54160a7e4acbeecc4f99c2528d1ca8",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0xede35ae6393e5a04e5019171d345725d61f59e72)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0xc511854b29b93f5ecacb3042f70e4682632310411e96f991cdb6768a78169949 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x5d0bc342178c8fe2c2f9a9fcc9d52555c99936db",
+    "name": "USDbC / USDC 0.05%",
+    "plugin": "0xb60132dd53cff5d2b7bf7ae211893c9aa99494ab",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x72b0fd00b7715dd36b51b63649ddeee07abe19267bd3b32f7944012fc4c8655f",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x5d0bc342178c8fe2c2f9a9fcc9d52555c99936db",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0xb60132dd53cff5d2b7bf7ae211893c9aa99494ab)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x72b0fd00b7715dd36b51b63649ddeee07abe19267bd3b32f7944012fc4c8655f pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x9e1ce9c6dafc6c2290c48a38a604f08f76658da9",
+    "name": "USDT / USDbC 0.05%",
+    "plugin": "0x549fe8197e778ad06ac70094ef41620a6931950b",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x5713712aaec9fae437ecb1ff22e17067f47dae7e78594809eee52ed1b279aa16",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x9e1ce9c6dafc6c2290c48a38a604f08f76658da9",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x549fe8197e778ad06ac70094ef41620a6931950b)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x5713712aaec9fae437ecb1ff22e17067f47dae7e78594809eee52ed1b279aa16 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x603f3fd0247e5a444a561d7da081c3b00fcf7de9",
+    "name": "LINK / WETH 0.05%",
+    "plugin": "0x6a94d51ec429c81612c799ade863f8085d0785ce",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0xe89fae862409c852223d2b38ed09821bca40edaa77b81762923115a77411d542",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x603f3fd0247e5a444a561d7da081c3b00fcf7de9",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x6a94d51ec429c81612c799ade863f8085d0785ce)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0xe89fae862409c852223d2b38ed09821bca40edaa77b81762923115a77411d542 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x0e7c44658fb8dcf8f9cbce5dcee9fce924d3d8a3",
+    "name": "cbETH / cbBTC 0.05%",
+    "plugin": "0x6d460ad45efb329a536999d857fdf4c9d4a1a253",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x0cb434482e5f3efd089e93ffd05e95beed04c70efc27aa68028e6cc5604ae26e",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x0e7c44658fb8dcf8f9cbce5dcee9fce924d3d8a3",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x6d460ad45efb329a536999d857fdf4c9d4a1a253)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x0cb434482e5f3efd089e93ffd05e95beed04c70efc27aa68028e6cc5604ae26e pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0xc07fcce40b3afd2f795a5cb451a3f80737539983",
+    "name": "EURC / USDC 0.05%",
+    "plugin": "0xe0de597ea1d7fccfe935336e453ba97c91e642ec",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0xe0de597ea1d7fccfe935336e453ba97c91e642ec",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0xc07fcce40b3afd2f795a5cb451a3f80737539983",
+    "mismatch": []
+   },
+   {
+    "pool": "0x61d460db2951624ff1ea66cb45601db8e26a7c48",
+    "name": "VIRTUAL / WETH 0.05%",
+    "plugin": "0x87a80d3efb222e4f6ceb8022e7f4f04b91393456",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x03ab42636bf913d49051672c1a3f9a0e239c559b1abf0eae6dea33ad18f98cc3",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x61d460db2951624ff1ea66cb45601db8e26a7c48",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x87a80d3efb222e4f6ceb8022e7f4f04b91393456)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x03ab42636bf913d49051672c1a3f9a0e239c559b1abf0eae6dea33ad18f98cc3 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x8f49706beb729c40846fd1a253b7943a071d79c1",
+    "name": "AVAIL.W / USDC 0.05%",
+    "plugin": "0xd9f9bddaa96ca5a886aa2ba9486c23b34e24405e",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0xd9f9bddaa96ca5a886aa2ba9486c23b34e24405e",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0x8f49706beb729c40846fd1a253b7943a071d79c1",
+    "mismatch": []
+   },
+   {
+    "pool": "0x829ea8fef9f8777f1c8b88512e0066ff518c310c",
+    "name": "weETH.base / WETH 0.05%",
+    "plugin": "0x699810da446f2c03c1cfa24d61eb4da5fc34de92",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0xe1529dcd19912c1cfd7ff41fc4941cbd940047ce9d6a27c75c468983848d9277",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x829ea8fef9f8777f1c8b88512e0066ff518c310c",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x699810da446f2c03c1cfa24d61eb4da5fc34de92)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0xe1529dcd19912c1cfd7ff41fc4941cbd940047ce9d6a27c75c468983848d9277 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x03122fc0c902d6fe9cf019e16a406eac8efa7fdd",
+    "name": "wstETH / WETH 0.05%",
+    "plugin": "0xd7a3b3c6b19a545deb804e072792f960b77b71e3",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0xd7a3b3c6b19a545deb804e072792f960b77b71e3",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0x03122fc0c902d6fe9cf019e16a406eac8efa7fdd",
+    "mismatch": []
+   },
+   {
+    "pool": "0xf76b2ba2dac24244b9cd3c05da75cfd834f08259",
+    "name": "MORPHO / WETH 0.05%",
+    "plugin": "0x27535ce4c080e7ee8c23dd413f5b911fc43c2848",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x65366468748c1ff65d58e790199c87a9dbb9d6f378876e13855a7b68eea5b95c",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0xf76b2ba2dac24244b9cd3c05da75cfd834f08259",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x27535ce4c080e7ee8c23dd413f5b911fc43c2848)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x65366468748c1ff65d58e790199c87a9dbb9d6f378876e13855a7b68eea5b95c pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x4e7b4b8f4aae334bd5b6c8e00f030a84610198a1",
+    "name": "PEPE / WETH 0.05%",
+    "plugin": "0xa5b8b72339ec6ec623ee929c37370ad35d25ac37",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x4bc273236af1a21d55e708dec266b1c738481403debf555fe07603f909db9113",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x4e7b4b8f4aae334bd5b6c8e00f030a84610198a1",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0xa5b8b72339ec6ec623ee929c37370ad35d25ac37)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x4bc273236af1a21d55e708dec266b1c738481403debf555fe07603f909db9113 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0xbe50cc9cf0905cac4f8f8453bb6c9798898658bd",
+    "name": "QUICK / WETH 0.05%",
+    "plugin": "0xd13a160df5fb8dd915e00432ee0cf0b734c25efa",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0xd13a160df5fb8dd915e00432ee0cf0b734c25efa",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0xbe50cc9cf0905cac4f8f8453bb6c9798898658bd",
+    "mismatch": []
+   },
+   {
+    "pool": "0x74a4bf2cad1b172cdc82a5da7130c7a59eb5460b",
+    "name": "cbETH / WETH 0.05%",
+    "plugin": "0xa921d5e43606ce696ae6db74c450e77881b2a641",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0xa921d5e43606ce696ae6db74c450e77881b2a641",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0x74a4bf2cad1b172cdc82a5da7130c7a59eb5460b",
+    "mismatch": []
+   },
+   {
+    "pool": "0x6387c5b29d9a4b320bb202611fc6628702d5106d",
+    "name": "QUICK / TOWER 0.05%",
+    "plugin": "0x3b56b751b458b308c2f1c4b69aa72e5dc1da2a47",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x4e019f17d0cd6c7deb8147d6b97261a53a7309bb5db3db204b3c060a7ca0a322",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x6387c5b29d9a4b320bb202611fc6628702d5106d",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x3b56b751b458b308c2f1c4b69aa72e5dc1da2a47)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x4e019f17d0cd6c7deb8147d6b97261a53a7309bb5db3db204b3c060a7ca0a322 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0xeb58703922961813c19fa755e83f1396ff9c99b0",
+    "name": "tBTC / cbBTC 0.05%",
+    "plugin": "0xd4675c0583ac53c7255d5a300e650c9b650db72b",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0xd4675c0583ac53c7255d5a300e650c9b650db72b",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0xeb58703922961813c19fa755e83f1396ff9c99b0",
+    "mismatch": []
+   },
+   {
+    "pool": "0xf2408ecf94a691998983204e3efbac2a7cd39c14",
+    "name": "CERE / USDC 0.05%",
+    "plugin": "0x72836f1290d3823000f185ea4d2b92b6ad9a9dcf",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x45378025e99449e8380fcdad7e2bed5abda3bb045bf9890cc48cdb6549a9a468",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0xf2408ecf94a691998983204e3efbac2a7cd39c14",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x72836f1290d3823000f185ea4d2b92b6ad9a9dcf)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x45378025e99449e8380fcdad7e2bed5abda3bb045bf9890cc48cdb6549a9a468 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x15d305bda397ad63164a0c2fe79f35ebf56c00d0",
+    "name": "RYFT / WETH 0.05%",
+    "plugin": "0xc9fd877a04641de2dfdca4fe1a18596a19bc5afb",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0xed01f4f41403bee4d5f17f981379c1181f4937699e8e680037591d9f181d2d6d",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x15d305bda397ad63164a0c2fe79f35ebf56c00d0",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0xc9fd877a04641de2dfdca4fe1a18596a19bc5afb)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0xed01f4f41403bee4d5f17f981379c1181f4937699e8e680037591d9f181d2d6d pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x9ce5ad1d477052a0af73b2641cb49b553a6367c2",
+    "name": "AITV / USDC 0.05%",
+    "plugin": "0x79d141ec51e123b7c25e90cab1b8a71383da283b",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0xcd6b66c39d4af602e516178067fabf9b89b73cdc4fb88b548223fa63fcfc17df",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x9ce5ad1d477052a0af73b2641cb49b553a6367c2",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x79d141ec51e123b7c25e90cab1b8a71383da283b)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0xcd6b66c39d4af602e516178067fabf9b89b73cdc4fb88b548223fa63fcfc17df pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x361899a2e6aab89a8153a13cd6396740938602d8",
+    "name": "BBNMN / USDC 0.05%",
+    "plugin": "0x732189956793399cae167604010d1271ad3a5c6f",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x732189956793399cae167604010d1271ad3a5c6f",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0x361899a2e6aab89a8153a13cd6396740938602d8",
+    "mismatch": []
+   },
+   {
+    "pool": "0x871945147dba4d8fd1e3fb7bb2372e9137643ee2",
+    "name": "bAP3X / cbBTC 0.05%",
+    "plugin": "0xfcc67c357f7d7b0796da8edf2b4c2f2db1795310",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0xc1815861de0b5c20270abe6b51516145469917781cf7691f84b3ca9a0895f192",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x871945147dba4d8fd1e3fb7bb2372e9137643ee2",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0xfcc67c357f7d7b0796da8edf2b4c2f2db1795310)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0xc1815861de0b5c20270abe6b51516145469917781cf7691f84b3ca9a0895f192 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x8bc201bcaf0717af33df3359d3e366492643e6aa",
+    "name": "GHST / WETH 0.05%",
+    "plugin": "0x438476bcab000c6781547fb0822c4f0821c2fb39",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x438476bcab000c6781547fb0822c4f0821c2fb39",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0x8bc201bcaf0717af33df3359d3e366492643e6aa",
+    "mismatch": []
+   },
+   {
+    "pool": "0x82ebc4d4b10c72423f200b84eb9fea5444042e59",
+    "name": "SMB / VIRTUAL 0.05%",
+    "plugin": "0x11acad3499521004c8feae973b5271bf2bb3e1cf",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x11acad3499521004c8feae973b5271bf2bb3e1cf",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0x82ebc4d4b10c72423f200b84eb9fea5444042e59",
+    "mismatch": []
+   },
+   {
+    "pool": "0xf52fa13e8eaa457aa48229d0617f59d39c4f0be8",
+    "name": "AIX / WETH 0.05%",
+    "plugin": "0xafa01257aedf76d6f5562912d7163a4913eb23ec",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0xafa01257aedf76d6f5562912d7163a4913eb23ec",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000004d46d3f1afaab2901bc0d0b955a79f1184aee0b9",
+    "plugin.proxy_hash": "0xb98e9ecd492a849a01a727b796337558e32dd5ae038cecadc494f9b0f919b08a",
+    "plugin.proxy_has_pool": true,
+    "plugin.code_len": 405,
+    "plugin.pluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "plugin.pool": "0xf52fa13e8eaa457aa48229d0617f59d39c4f0be8",
+    "mismatch": []
+   },
+   {
+    "pool": "0x310f3740088bb925c309a0376a6ec529df0f9a68",
+    "name": "KIBBLE / QUICK 0.05%",
+    "plugin": "0x4aa3359894e9decb3a4a32f1e92dd0327671e26e",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x38c1066363f14ac0b009a589e7bf9ad405b59bbf5a3ffa56081edfc65cc89935",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x310f3740088bb925c309a0376a6ec529df0f9a68",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x4aa3359894e9decb3a4a32f1e92dd0327671e26e)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x38c1066363f14ac0b009a589e7bf9ad405b59bbf5a3ffa56081edfc65cc89935 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0xdd2110a56f04e3ab7cba79437f3a3d7551ba6400",
+    "name": "PENMT / USDC 0.05%",
+    "plugin": "0x1fbc27969a7b15d1200ab89de3eb7cc0e379138b",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0xfee81e040b9ae6a38bcb6ea0d363ac43c96b06812792488a7b3cbd450b7bbb18",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0xdd2110a56f04e3ab7cba79437f3a3d7551ba6400",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x1fbc27969a7b15d1200ab89de3eb7cc0e379138b)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0xfee81e040b9ae6a38bcb6ea0d363ac43c96b06812792488a7b3cbd450b7bbb18 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x2bfc41ff070b3accac6534327cdf66f5d54fc27c",
+    "name": "wstETH / USDC 0.05%",
+    "plugin": "0x5b01b3de4bc7436712b24dec82e764258c04ef3e",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0xb2cc9f4602077ebb2599b31e8eef4824a8740b0b861bfa8c66f44371e172c8bb",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x2bfc41ff070b3accac6534327cdf66f5d54fc27c",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x5b01b3de4bc7436712b24dec82e764258c04ef3e)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0xb2cc9f4602077ebb2599b31e8eef4824a8740b0b861bfa8c66f44371e172c8bb pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0xae7b9f8d0e164e099f4794a7441c72620e291815",
+    "name": "USDT / WETH 0.05%",
+    "plugin": "0x46199eca10e5c1f8c69d53aa711e43f32efc214b",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0xf6e24639390b9fe6285e13d0c5a3626cb049eeed1a3972460644ee8ff3c46014",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0xae7b9f8d0e164e099f4794a7441c72620e291815",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x46199eca10e5c1f8c69d53aa711e43f32efc214b)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0xf6e24639390b9fe6285e13d0c5a3626cb049eeed1a3972460644ee8ff3c46014 pool_at_offset=False"
+    ]
+   },
+   {
+    "pool": "0x0b11f87b4c0a7c4066a2551adc136b4f871582f1",
+    "name": "USDS / WETH 0.05%",
+    "plugin": "0x026f1d192c5e64d53402b84125a1f45e9975b4d6",
+    "factory.defaultPluginFactory": "0xc3f2be91360d9ffc874e35b111780ccfb1a3ebce",
+    "registry.pluginByPool": "0x0000000000000000000000000000000000000000",
+    "beacon.implementation": "0x7a937e89018298c03b3343c7d3228f64856ea697",
+    "pool.factory": "0xc5396866754799b9720125b104ae01d935ab9c7b",
+    "plugin.beacon_slot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "plugin.proxy_hash": "0x4e92ae8a4184c9af7da6fa89a59b1d9f9dcab63569408c073f9febe7a8b23b14",
+    "plugin.proxy_has_pool": false,
+    "plugin.code_len": 16215,
+    "plugin.pluginFactory": {
+     "error": {
+      "code": 3,
+      "message": "execution reverted"
+     }
+    },
+    "plugin.pool": "0x0b11f87b4c0a7c4066a2551adc136b4f871582f1",
+    "mismatch": [
+     "registry.pluginByPool = 0x0000000000000000000000000000000000000000 (форма 0x026f1d192c5e64d53402b84125a1f45e9975b4d6)",
+     "plugin beacon slot = 0x0000000000000000000000000000000000000000000000000000000000000000",
+     "proxy hash = 0x4e92ae8a4184c9af7da6fa89a59b1d9f9dcab63569408c073f9febe7a8b23b14 pool_at_offset=False"
+    ]
+   }
+  ]
+ },
+ "treble_spot": {
+  "profile": {
+   "factory": "0xac900f12fb25d514e3ccfe8572b153a9991ca4e7",
+   "deployer": "0x19652b0d7ccddd35e9cc4acf418556c3dd0fd31f",
+   "registry": "0xb9e9447885e1a432c1b99c0e8f81e4dd86370e77",
+   "hashes": [
+    "0x66b364a53ce71b3773749cbb7071d369103c6c7c22da7c159036bc5d634920ef",
+    "0x8cb73b7cc9740bb34873e5878914a8c922f6277e130748a092c14a8a58615cf7",
+    "0xcaf3819254743349ee04bf30a38a19cbd7b42eba19c0672efbdeeb3d055ce1d7",
+    "0x2af8a21d7e1c13861b2b0b9f6572aef9006ec196b44abbfba4e3b75f7faf442d",
+    "0x1127d09e4edd5c03cb784f157986e30db2420c6c796a8c14aeea0491cf51b5d5"
+   ],
+   "flags": 215
+  },
+  "pools": [
+   {
+    "pool": "0x82e4c6da2d953f074329481ca3c770ba74a8961a",
+    "pool.factory": "0xac900f12fb25d514e3ccfe8572b153a9991ca4e7",
+    "token0": "0x4200000000000000000000000000000000000006",
+    "token1": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "plugin": "0x9a9214930c6c4fcfc5df70a9c83d2bfa6a2bf69d",
+    "registry.algebraFactory": "0xac900f12fb25d514e3ccfe8572b153a9991ca4e7",
+    "registry.pluginByPool": "0x9a9214930c6c4fcfc5df70a9c83d2bfa6a2bf69d",
+    "factory.poolDeployer": "0x19652b0d7ccddd35e9cc4acf418556c3dd0fd31f",
+    "registry.code_hash": "0x66b364a53ce71b3773749cbb7071d369103c6c7c22da7c159036bc5d634920ef",
+    "globalState": [
+     3213207205512397656069077,
+     -202267,
+     250,
+     215,
+     100,
+     true
+    ],
+    "factory.poolByPair": "0x82e4c6da2d953f074329481ca3c770ba74a8961a",
+    "plugin.pool": "0x82e4c6da2d953f074329481ca3c770ba74a8961a",
+    "pool.fee": 800,
+    "plugin.getCurrentFee": 800,
+    "plugin.limitOrderManager": "0xf05bd4f8d61a3c0ba2b1ee6ed47f2d9b0e4edee1",
+    "plugin.getSecurityRegistry": "0xe718fd975ef9a3d90ce7f5182108f6a9be331083",
+    "plugin.incentive": "0x156233ea65a221d50e400af240d976b86652df18",
+    "plugin.limitOrderManager.code_hash": "0x8cb73b7cc9740bb34873e5878914a8c922f6277e130748a092c14a8a58615cf7",
+    "plugin.limitOrderManager.hash_ok": true,
+    "plugin.getSecurityRegistry.code_hash": "0xcaf3819254743349ee04bf30a38a19cbd7b42eba19c0672efbdeeb3d055ce1d7",
+    "plugin.getSecurityRegistry.hash_ok": true,
+    "security.algebraFactory": "0xac900f12fb25d514e3ccfe8572b153a9991ca4e7",
+    "security.getPoolStatus": 0,
+    "limit.factory": "0xac900f12fb25d514e3ccfe8572b153a9991ca4e7",
+    "limit.poolDeployer": "0x19652b0d7ccddd35e9cc4acf418556c3dd0fd31f",
+    "limit.basePluginFactory": "0xb9e9447885e1a432c1b99c0e8f81e4dd86370e77",
+    "vp.farmingAddress": "0x06d634c0edfc6787ec71acb99191225d5b4fe7b4",
+    "vp.plugin": "0x9a9214930c6c4fcfc5df70a9c83d2bfa6a2bf69d",
+    "farm.code_hash": "0x2af8a21d7e1c13861b2b0b9f6572aef9006ec196b44abbfba4e3b75f7faf442d",
+    "farm.farmingCenter": "0xa95ba79ed0c7eb5834486e78a3819ec8688fc17e",
+    "center.code_hash": "0x1127d09e4edd5c03cb784f157986e30db2420c6c796a8c14aeea0491cf51b5d5",
+    "center.eternalFarming": "0x06d634c0edfc6787ec71acb99191225d5b4fe7b4",
+    "center.virtualPoolAddresses": "0x156233ea65a221d50e400af240d976b86652df18",
+    "center.algebraPoolDeployer": "0x19652b0d7ccddd35e9cc4acf418556c3dd0fd31f",
+    "mismatch": []
+   }
+  ],
+  "logs_error": {
+   "error": {
+    "code": null,
+    "message": "сеть: HTTP 400: {\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"Under the Free tier plan, you can make eth_getLogs requests with up to a 10 block range. Based on your parameters, this block range should work: [0x17f4773, 0x17f477c]. Upgrade to PAYG for expanded block range.\"}}"
+   },
+   "from": 25118579,
+   "step": 293
+  }
+ }
+}

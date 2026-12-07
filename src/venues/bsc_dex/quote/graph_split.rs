@@ -32,6 +32,8 @@ use crate::core::types::{Side, TokenTaxes};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
+use super::super::num;
+use super::direct::ceil_units;
 use super::path::Path;
 use super::quote_timing::{self, Count};
 use super::route_calc;
@@ -41,6 +43,7 @@ use super::{graph_seq, pool_tax};
 /// (0 — учёт газа выключен).
 pub struct Cand {
     pub legs: Vec<route_calc::Leg>,
+    pub(super) external_swap: bool,
     pub qty: Decimal,
     pub got: Option<Path>,
     pub gas_usdt: Decimal,
@@ -50,6 +53,7 @@ impl Cand {
     /// Кандидат без отданного объёма. Ошибок нет.
     pub fn new(legs: Vec<route_calc::Leg>, gas_usdt: Decimal) -> Self {
         Self {
+            external_swap: super::nami_routes::contains(&legs),
             legs,
             qty: Decimal::ZERO,
             got: None,
@@ -112,6 +116,20 @@ pub fn split(
     t: &TokenTaxes,
     gas_aware: bool,
 ) -> GatewayResult<Vec<Path>> {
+    if cands.iter().any(|c| c.external_swap) {
+        return super::nami_routes::choose(ctx, cands, side, qty, t, gas_aware);
+    }
+    ordinary(ctx, cands, side, qty, t, gas_aware)
+}
+
+pub(super) fn ordinary(
+    ctx: &Ctx,
+    cands: &mut [Cand],
+    side: Side,
+    qty: Decimal,
+    t: &TokenTaxes,
+    gas_aware: bool,
+) -> GatewayResult<Vec<Path>> {
     let max_splits = usize::try_from(ctx.int("smart.max_splits")?).unwrap_or(usize::MAX);
     let step_pct = ctx.dec("smart.split_step_pct")?;
     if step_pct <= Decimal::ZERO || step_pct > Decimal::ONE_HUNDRED || max_splits == 0 {
@@ -120,7 +138,7 @@ pub fn split(
             "smart.split_step_pct должен быть в (0; 100], smart.max_splits — больше нуля",
         ));
     }
-    let unit = qty * step_pct / Decimal::ONE_HUNDRED;
+    let unit = super::brokerbot_size::split_unit(cands,side,qty * step_pct / Decimal::ONE_HUNDRED,qty);
     // Решение 336: потоков на шаг сплита (не задана — один, как раньше).
     let want = super::par::want(ctx, "dex.quote_threads");
     let mut left = qty;
@@ -162,8 +180,23 @@ pub fn split(
         let pick = choose(side, gas_aware, open, new);
         // Ни один путь шаг не принял — остаток не отдан: доли меньше qty. Это не теряется молча: costs::quote ставит
         // fillable_qty = сумма монет долей (< qty), ядро такую котировку отвергает (core/costs_quote.rs, trade_ops.rs).
-        let Some((i, paths, _)) = pick else { break };
-        cands[i].qty += step;
+        let Some((i, mut paths, _)) = pick else { break };
+        let mut assigned = cands[i].qty + step;
+        // Два накопителя Decimal (left и доля) иногда расходятся на последнем шаге. Если весь
+        // объём ушёл одному пути продажи, проверяем его исходный запрос на фактических атомах.
+        if side == Side::Sell
+            && step == left
+            && used == 1
+            && cands[i].got.is_some()
+            && assigned < qty
+            && let [(j, path)] = paths.as_mut_slice()
+            && *j == i
+            && let Some(exact) = exact_single_sell(ctx, &cands[i], assigned, qty, t)
+        {
+            *path = exact;
+            assigned = qty;
+        }
+        cands[i].qty = assigned;
         for (j, p) in paths {
             cands[j].got = Some(p);
         }
@@ -187,7 +220,35 @@ pub fn split(
     if legs.is_empty() {
         return Err(ctx.err(ErrorCode::NoRoute, "граф: ни один путь не принял объём"));
     }
+    super::temple_budget::check(ctx,&legs)?;
     Ok(legs)
+}
+
+/// Балл шага остаётся верным только при том же фактическом входе после налога. Дробный
+/// запрос глубины должен помещаться и при округлении вверх до атома, а денежная котировка
+/// строится по исходному количеству. При отказе сохраняется уже проверенная частичная доля.
+fn exact_single_sell(
+    ctx: &Ctx,
+    c: &Cand,
+    assigned: Decimal,
+    qty: Decimal,
+    t: &TokenTaxes,
+) -> Option<Path> {
+    let decimals = c.legs.first()?.dec_in;
+    let keep = pool_tax::coin_keep(&c.legs, Side::Sell, t);
+    if num::to_units(assigned * keep, decimals)? != num::to_units(qty * keep, decimals)? {
+        return None;
+    }
+    let upper = num::to_decimal(ceil_units(qty, decimals)?, decimals)?;
+    let sell = |q| route_calc::eval(ctx, &c.legs, Side::Sell, q, keep).ok();
+    match upper.cmp(&qty) {
+        std::cmp::Ordering::Less => return None,
+        std::cmp::Ordering::Greater => {
+            sell(upper)?;
+        }
+        std::cmp::Ordering::Equal => {}
+    }
+    sell(qty)
 }
 
 /// Шаг пути `i`: новые пути затронутых долей и прирост их USDT (решение 223: общий пул с открытой долей — совместно,
@@ -221,7 +282,7 @@ fn partners(cands: &[Cand], i: usize) -> bool {
             && c.legs.iter().any(|a| {
                 // Решение 295: по физическому пулу (site) — пары одного многомонетного пула тоже «общий пул».
                 mine.iter()
-                    .any(|b| a.entry.pool.reference.site() == b.entry.pool.reference.site())
+                    .any(|b| a.entry.shares_liquidity(&b.entry) || super::bundles_route::shares(a,b) || super::temple_budget::shared(a,b) || super::bancor_sequence::withdrawal(a).is_some_and(|v|super::bancor_sequence::withdrawal(b)==Some(v)))
             })
     })
 }

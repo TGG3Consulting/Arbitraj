@@ -31,18 +31,20 @@ impl Core {
             .inner
             .deps
             .gw
-            .get(&cycle.venue)
+            .get_as(&cycle.venue, Some(&plan.account))
             .await
             .map_err(|e| e.message)?;
         let mut r = v
             .dex_dry_cycle(req, executor)
             .await
             .map_err(|e| e.message)?;
+        // Решение арбитра 29.11.2026: бюджет и прибыль плана — в единице учёта (cycle_ledger.rs).
+        let cash = crate::settings::evm_profiles::LEDGER_QUOTE;
         r.notes.insert(
             0,
             format!(
-                "план ядра: бюджет {} USDT, у кошелька {} {}, вход {}, ожидаемо {}, затраты {} (в базовой), граница {}, \
-                 чистая {} ≈ {} USDT",
+                "план ядра: бюджет {} {cash}, у кошелька {} {}, вход {}, ожидаемо {}, затраты {} (в базовой), граница {}, \
+                 чистая {} ≈ {} {cash}",
                 plan.budget_usd.round_dp(4),
                 plan.wallet_base,
                 cycle.base_ticker,

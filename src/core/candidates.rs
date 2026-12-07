@@ -88,6 +88,7 @@ pub fn enqueue(core: &Core, d: &Direction) {
         return;
     }
     let now = Instant::now();
+    super::window_queue_trace::queued(core, d);
     match core.inner.cand_tx.try_send((d.clone(), now)) {
         Ok(()) => {}
         // Решение 334: очередь полна — ждать места (profit.calc_wait_ms) или потеря со счётом; не молча.
@@ -204,12 +205,18 @@ fn start(
 /// решение 129. Принимает: ядро, направление, момент постановки в очередь. Ошибок нет — итог в «Кандидаты» и журнал.
 async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
     // Режим — один раз на расчёт: бюджет считается в нём же, решение по исполнителю — тоже (решение 74).
+    let observed = super::window_queue_trace::started(core, d);
     let mode = super::dry::mode(&core.inner.deps.settings);
     // Решения 372, 377: отсев по доказанной границе прибыли (sieve_gate.rs) — до тяжёлого расчёта, только память.
     // Отсечён — журнал; строка и эпизод — при записи журнала (решение 386), расчёта нет; доля sieve.audit_share отсечённых —
     // контрольный обычный расчёт ниже (класс Background, метка audit); иначе расчёт как раньше, с готовым контекстом.
     let (pre, audit) = match Box::pin(super::sieve_gate::run(core, d, &mode)).await {
-        super::sieve_gate::Gate::Done => return,
+        super::sieve_gate::Gate::Done => {
+            if observed.is_some() {
+                super::window_queue_trace::result(core, d, observed, "sieve", None);
+            }
+            return;
+        }
         super::sieve_gate::Gate::Calc { cx, audit } => (cx, audit),
     };
     let (class, purpose) = if audit {
@@ -240,21 +247,28 @@ async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
     );
     // Ключ повтора причины в журнале: у отказа по сроку — без чисел замера (иначе каждый повтор — новая строка).
     let mut key = None;
-    let verdict = match core
+    let limit = core
         .inner
         .deps
         .settings
         .integer("profit.calc_timeout_ms", At::default())
         .ok()
-        .filter(|ms| *ms > 0)
-    {
+        .filter(|ms| *ms > 0);
+    // Общий срок V3 отсчитывается один раз от начала расчёта торгового сигнала.
+    let deadline = limit
+        .filter(|_| !audit && matches!(mode, Mode::Live))
+        .and_then(|ms| from.checked_add(Duration::from_millis(ms)));
+    let work = super::final_depth::before_order(deadline, Box::pin(work));
+    let end = limit.and_then(|ms| from.checked_add(Duration::from_millis(ms))).map(Into::into);
+    let work = crate::gateway::quote_stage::with_calc_deadline(end, work);
+    let (verdict, remaining_depth) = match limit {
         Some(ms) => match timeout(Duration::from_millis(ms), work).await {
             Ok(v) => v,
             Err(_) => {
                 // Решение 129: причина называет этап, на котором расчёт стоит, и сколько длились прошедшие.
                 let (reason, k) = calc_report::timeout_reason(ms, &calc_report::report(&t));
                 key = Some(k);
-                Verdict::Reject { reason, best: None }
+                (Verdict::Reject { reason, best: None }, None)
             }
         },
         None => work.await,
@@ -262,14 +276,32 @@ async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
     let timing = serde_json::to_value(calc_report::report(&t)).unwrap_or_default();
     match verdict {
         Verdict::Accept(calc) => {
+            if observed.is_some() {
+                super::window_queue_trace::result(
+                    core,
+                    d,
+                    observed,
+                    "accept",
+                    Some(calc.profit_usd),
+                );
+            }
             // Решение 377: контроль отсева принял отсечённого — сверка границы и запись (sieve_audit.rs); сам кандидат —
             // обычным путём принятого.
             if audit {
                 Box::pin(super::sieve_audit::accepted(core, d, &calc)).await;
             }
-            accepted_timed(core, d, calc, &mode, timing).await
+            accepted_timed(core, d, calc, &mode, timing, remaining_depth).await
         }
         Verdict::Reject { reason, best } => {
+            if observed.is_some() {
+                super::window_queue_trace::result(
+                    core,
+                    d,
+                    observed,
+                    &reason,
+                    best.as_ref().map(|c| c.profit_usd),
+                );
+            }
             let row = json!({ "direction": d, "verdict": Verdict::Reject { reason: reason.clone(), best: best.clone() }, "at": chrono::Utc::now(), "timing": timing });
             publish(core, d, row);
             // Решение 141: отказ с расчётом — фоновый расчёт «без потолка» (путь не ждёт).
@@ -291,10 +323,16 @@ async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
                 data: super::cand_signal_note::data(best.as_ref(), &sig),
             };
             let deps = &core.inner.deps;
-            core.inner
+            let noted = core.inner
                 .last_reject
                 .note(&deps.journal, &reject_key(d), note, flush_every(core))
                 .await;
+            if !matches!(noted, super::reject_log::Noted::Held)
+                && let Some(plan) = &best
+                && let Some(check) = &plan.sigma_check
+            {
+                check.enqueue_candidate(core, plan.at, "candidate_rejected");
+            }
         }
     }
 }
@@ -303,7 +341,7 @@ async fn calc_one(core: &Core, d: &Direction, queued_at: Instant) {
 /// не вызывается. Затем строка «Кандидатов», эпизод (память и сообщение), карточка — отдельной задачей.
 /// Принимает: ядро, направление, расчёт, режим, в котором он посчитан. Ошибок нет. Без замера этапов (тесты).
 pub async fn accepted(core: &Core, d: &Direction, calc: Calc, mode: &Mode) {
-    accepted_timed(core, d, calc, mode, serde_json::Value::Null).await
+    accepted_timed(core, d, calc, mode, serde_json::Value::Null, None).await
 }
 
 /// То же с замером этапов расчёта (решение 129) — поле `timing` строки. Ошибок нет.
@@ -313,6 +351,7 @@ async fn accepted_timed(
     calc: Calc,
     mode: &Mode,
     timing: serde_json::Value,
+    remaining_depth: Option<Instant>,
 ) {
     // Решение 155: кандидат прошёл — строка отказа закрывается итоговым счётчиком.
     core.inner
@@ -325,7 +364,9 @@ async fn accepted_timed(
         Mode::Dry(_) => {
             Start::Dry("сухой режим (dry.enabled): ордера и переводы не выполняются".into())
         }
-        Mode::Live => super::executor::accepted(core, calc.clone()).await,
+        Mode::Live => {
+            super::executor::accepted_with_depth(core, calc.clone(), remaining_depth).await
+        }
     };
     let dry = matches!(start, Start::Dry(_));
     // Решение 147: отказ исполнителя на входе — причина в строку, журнал (повторы — счётчиком, t165) и текст карточки.
@@ -333,6 +374,9 @@ async fn accepted_timed(
     refused_log(core, d, &start, refused.as_deref()).await;
     // Решение 141: сделка не запущена — расчёт «без потолка» кандидата; запущена — его ставит исполнитель после покупки.
     if start != Start::Started {
+        if let Some(check) = &calc.sigma_check {
+            check.enqueue_candidate(core, calc.at, "candidate_not_started");
+        }
         super::uncapped_entry::cand(core, d, &calc, None, mode);
     }
     // Прежняя карточка остаётся видна, пока card_job.rs не построит новую.

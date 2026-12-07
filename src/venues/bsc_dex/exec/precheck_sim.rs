@@ -50,11 +50,15 @@ pub async fn run(
             input: d.clone(),
         })
         .collect();
+    let data = p.data(base);
+    if around.is_none() {
+        super::direct_claim::capture(ctx, p, at.number, &data);
+    }
     calls.extend(around.clone());
     calls.push(Call {
         from: p.wallet,
         to: p.router,
-        input: p.data(base),
+        input: data,
     });
     // Нативная продажа (решение 62): BNB уходит с вызовом роутера (WRAP_ETH) — та же сумма и в пробе.
     let n = calls.len() - 1;
@@ -76,7 +80,7 @@ pub async fn judge(ctx: &Ctx, res: &[CallResult], entries: &[&Entry]) -> Gateway
         // (сделки нет, пулы не исключаются, монета не в чёрный список).
         if ur::deadline_passed(&r.return_data, text) {
             let msg = format!(
-                "проба сделки перед отправкой: шаг {i} — TransactionDeadlinePassed: срок транзакции вышел к симулированному блоку (время головы + 1 с, check/sim_base.rs) — проверьте dex.deadline_s и свежесть узла: {}",
+                "проба сделки перед отправкой: шаг {i} — TransactionDeadlinePassed: срок транзакции вышел к симулированному блоку (время симуляции по сети, check/sim_base.rs) — проверьте dex.deadline_s и свежесть узла: {}",
                 r.why()
             );
             return Err(ctx.err(ErrorCode::StaleData, msg));

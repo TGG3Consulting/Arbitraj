@@ -116,6 +116,37 @@ fn get(core: &Core, id: &str) -> Deal {
     core.deals().into_iter().find(|d| d.id == id).unwrap()
 }
 
+/// Чтение цены при недоступной площадке и старая кнопка после перезапуска
+/// оставляют ту же остановленную позицию для ручного решения.
+#[tokio::test]
+async fn failed_price_read_and_old_choice_preserve_the_position() {
+    use arb::core::types::{CommandSource, ManualAction, ManualCommand};
+    let (core, settings) = start("quote-read-only").await;
+    set(&settings, "notify.dialog_ttl_s", json!(60)).await;
+    let mut d = deal("position");
+    d.step = Step::Halted;
+    arb::core::ledger::save(&core, &d).await;
+    assert!(core.sale_price_query("d.position").await.is_err());
+    let result = core
+        .command(ManualCommand {
+            action: ManualAction::QuotedSale {
+                record: "d.position".into(),
+                quote_id: "old-message".into(),
+                away: true,
+            },
+            source: CommandSource::Ui,
+            by: None,
+            at: chrono::Utc::now(),
+        })
+        .await;
+    assert!(result.unwrap_err().contains("устарел"));
+    let after = get(&core, "position");
+    assert_eq!(after.step, Step::Halted);
+    assert_eq!(after.qty, d.qty);
+    assert_eq!(after.timeline, d.timeline);
+    assert_eq!(after.return_usdt, d.return_usdt);
+}
+
 /// Итоги кнопки (manual_outcome.rs) из событий ядра: (ok, текст).
 fn finals(rx: &mut broadcast::Receiver<CoreEvent>) -> Vec<(bool, String)> {
     let mut out = vec![];
@@ -257,8 +288,9 @@ async fn sell_return_evaluates_then_sells_by_button() {
     assert!(!f[0].0, "{f:?}");
 }
 
-#[test]
-fn outcome_names_usdt_return() {
+#[tokio::test]
+async fn outcome_names_usdt_return() {
+    let (core, _) = start("outcome-text").await;
     let mut x = deal("234E");
     x.return_usdt = true;
     x.usdt_return = Some(UsdtReturn::Pending {
@@ -266,16 +298,16 @@ fn outcome_names_usdt_return() {
         from: v("bsc_dex"),
         to: v("mexc"),
     });
-    let t = return_text(&x).unwrap();
+    let t = return_text(&core, &x).unwrap();
     assert!(t.starts_with("возврат") && t.contains("начат"), "{t}");
     // Продано на площадке покупки — перегон не нужен.
     let mut y = deal("234F");
     y.return_usdt = true;
     y.at = v("mexc");
-    assert!(return_text(&y).unwrap().contains("не нужен"));
+    assert!(return_text(&core, &y).unwrap().contains("не нужен"));
     // Без «Продать и перегнать» и без частей — ничего.
     y.return_usdt = false;
-    assert!(return_text(&y).is_none());
+    assert!(return_text(&core, &y).is_none());
 }
 
 /// Решение 214 «у одной из сторон» для «Продать и перегнать»: монета лежит на mexc; у mexc venue.cex_cex = нет — перегон на

@@ -1,4 +1,4 @@
-//! Файл: tests/bsc_pmm_executor.rs (решение 503).
+//! Файл: tests/bsc_pmm_executor.rs (решение 504).
 //! Что делает: проверяет на записанных данных BSC профили ElfomoFi / LunarBase (config/pmm_bsc.json), карточку CREATE
 //! PmmExecutor (ui/src/assets/pmm-bsc.json) и запись исполнения модуля на живом блоке BSC
 //! (tests/data/bsc_pmm_2026-12-07/pmm_executor_bsc.json — scripts/record_pmm_executor_bsc.py в GitHub Actions):
@@ -99,5 +99,20 @@ fn lunar_round_trip_through_module_is_exact_and_clean() {
     for (k, err) in [("wrong_market", "InvalidOrder()"), ("wrong_token", "UnsupportedToken()"), ("expired", "InvalidOrder()"),
                      ("above", "InsufficientOutput()"), ("repeat", "UnsupportedToken()")] {
         assert_eq!((r[k]["status"].as_str(), r[k]["returnData"].as_str()), (Some("0x0"), Some(selector(err).as_str())), "{k}");
+    }
+}
+
+/// ElfomoFi в BSC на записанном блоке: модуль размещён (CREATE вернул проверенный runtime), но роутер отвечает нулём
+/// getAmountOut на все 14 пар в обе стороны и два объёма — и напрямую, и через модуль. Нулевая котировка = нет
+/// маршрута (pools/elfomo/market.rs), бот ElfomoFi в BSC не торгует, пока роутер не котирует (открытый вопрос T504-01).
+#[test]
+fn elfomo_bsc_recorded_quotes_are_zero_for_every_pair() {
+    let record = read(include_str!("data/bsc_pmm_2026-12-07/pmm_executor_bsc.json"));
+    let z = record["markets"]["elfomofi"]["zero_quote"].as_object().unwrap();
+    assert_eq!(z["create"]["status"], "0x1");
+    let probes: Vec<_> = z.iter().filter(|(k, _)| k.starts_with("market") || k.starts_with("module")).collect();
+    assert_eq!(probes.len(), 4 + 14 * 4);
+    for (k, v) in probes {
+        assert_eq!((v["status"].as_str(), word(&v["returnData"])), (Some("0x1"), U256::ZERO), "{k}");
     }
 }

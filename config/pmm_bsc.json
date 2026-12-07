@@ -1,5 +1,5 @@
 {
- "_comment": "Решение 503: профили ElfomoFi и LunarBase в BSC (chainId 56) и параметры конструктора PmmExecutor. Источник — tests/data/bsc_pmm_2026-12-07/chaincheck_bsc.json. Модульные поля (module_runtime_hashes, pmm_module_bindings) — из сборки CI (scripts/pmm_executor_card.py).",
+ "_comment": "Решение 504: профили ElfomoFi и LunarBase в BSC (chainId 56) и параметры конструктора PmmExecutor. Источник — tests/data/bsc_pmm_2026-12-07/chaincheck_bsc.json. Модульные поля (module_runtime_hashes, pmm_module_bindings) — из сборки CI (scripts/pmm_executor_card.py).",
  "chain_id": 56,
  "wrapped": "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",
  "profiles": {

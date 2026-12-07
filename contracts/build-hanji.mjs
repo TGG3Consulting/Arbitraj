@@ -26,7 +26,7 @@ for (const error of (result.errors ?? [])) {
 const contract = result.contracts[file][name];
 if (!contract.evm.deployedBytecode.object || contract.evm.deployedBytecode.object.length / 2 > 24576)
   throw new Error(name + ' exceeds the EVM contract size limit or is empty');
-// PmmExecutor (решение 503): имена immutable по AST — карточка размещения подставляет значение каждой роли по имени.
+// PmmExecutor (решение 504): имена immutable по AST — карточка размещения подставляет значение каждой роли по имени.
 const immutableNames = {};
 const walk = (node) => {
   if (!node || typeof node !== 'object') return;

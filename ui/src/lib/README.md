@@ -27,3 +27,4 @@
 | `uncappedLabels.js` | «Упущено из-за потолка» (решение 141): что ограничило, деньги, период |
 | `venueDir.js` | Решение 242: рубрики подпункта «по биржам и направлениям», id области VenueDir, текст «что действует» при незаданной паре (решение 258: у risk.max_daily_loss_usd, venue_role PairVenue, — значение биржи рубрики, у DEX ↔ DEX — DEX) |
 | `singleFactoryDeploy.js` | Карточки CREATE модулей с одним аргументом конструктора — адресом фабрики (EmpireWallet, ShibaswapV2Adapter, CommunityV3Adapter, MemeboxAdapter на Base — `ui/src/assets/memebox-base.json`): сверка с профилем, код фабрики, `factory()` размещённого MemeboxAdapter |
+| `pmmDeploy.js` | Решение 504: карточка CREATE PmmExecutor в BSC (`ui/src/assets/pmm-bsc.json`) — сверка с настройками DEX elfomofi*/lunarbase* (сеть, обёртка, рынок, хранилище, встречная монета, монеты, допустимый runtime), код роутера ElfomoFi и прокси/реализации LunarBase на каноническом блоке |

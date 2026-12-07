@@ -1,4 +1,4 @@
-# Решение 503: сборка PmmExecutor, карточка CREATE для BSC и запись исполнения ElfomoFi / LunarBase на живом блоке BSC
+# Решение 504: сборка PmmExecutor, карточка CREATE для BSC и запись исполнения ElfomoFi / LunarBase на живом блоке BSC
 # (eth_simulateV1, только чтение). Артефакты скачиваются и коммитятся: ui/src/assets/pmm-bsc.json,
 # tests/data/bsc_pmm_2026-12-07/pmm_executor_bsc.json (проверка — tests/bsc_pmm_executor.rs).
 name: Record PmmExecutor on BSC

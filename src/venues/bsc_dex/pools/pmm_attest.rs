@@ -90,7 +90,7 @@ mod tests {
             assert!(!code_matches(&[], keccak256([]), &[]));
         }
     }
-    /// Решение 503: записанный код роутера ElfomoFi в BSC (4647 байт) — хеш и PUSH32 оракула / хранилища по смещениям
+    /// Решение 504: записанный код роутера ElfomoFi в BSC (4647 байт) — хеш и PUSH32 оракула / хранилища по смещениям
     /// профиля elfomofi-bsc (config/pmm_bsc.json); смещения Base на этом коде не проходят.
     #[test]
     fn bsc_router_code_matches_profile_offsets() {

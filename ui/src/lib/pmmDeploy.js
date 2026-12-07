@@ -1,4 +1,4 @@
-// Файл: ui/src/lib/pmmDeploy.js (решение 503).
+// Файл: ui/src/lib/pmmDeploy.js (решение 504).
 // Что делает: сверяет карточку CREATE PmmExecutor (ui/src/assets/pmm-bsc.json — ElfomoFi и LunarBase одним модулем)
 //   с настройками выбранного DEX и проверяет рынки в сети перед отправкой и после размещения.
 // Кто вызывает: lib/walletDeployment.js (loadPlan / checkMarket), components/MarketModuleDeploy.svelte.

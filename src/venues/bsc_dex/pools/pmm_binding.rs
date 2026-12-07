@@ -157,7 +157,7 @@ mod tests {
             }
         }
     }
-    /// Решение 503: PmmExecutor в BSC — runtime из записи исполнения (CREATE на живом блоке) связан PUSH32 immutable
+    /// Решение 504: PmmExecutor в BSC — runtime из записи исполнения (CREATE на живом блоке) связан PUSH32 immutable
     /// с рынком и хранилищем ElfomoFi и с пулом LunarBase из config/pmm_bsc.json; подмена любой роли — отказ.
     #[test]
     fn bsc_pmm_executor_runtime_is_bound_to_both_markets() {

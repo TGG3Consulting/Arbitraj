@@ -1,4 +1,4 @@
-"""Карточка неподписанного CREATE PmmExecutor в BSC (ui/src/assets/pmm-bsc.json, решение 503).
+"""Карточка неподписанного CREATE PmmExecutor в BSC (ui/src/assets/pmm-bsc.json, решение 504).
 
 Что делает: берёт сборку contracts/PmmExecutor.sol (contracts/build-hanji.mjs, с immutableNames по AST), кодирует
 аргументы конструктора из config/pmm_bsc.json (chainId, роутер и хранилище ElfomoFi, монеты ElfomoFi, пул LunarBase,

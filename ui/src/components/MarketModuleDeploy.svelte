@@ -56,7 +56,7 @@
     '1':{file:'carbon-ethereum',key:'carbon-create:1',name:'CarbonWallet в Ethereum',load:()=>import('../assets/carbon-ethereum.json')},
     '8453':{file:'alien-carbon-base',key:'carbon-create:8453',name:'CarbonWallet на Base',load:()=>import('../assets/alien-carbon-base.json')},
   };
-  // PmmExecutor (решение 503): один модуль на ElfomoFi и LunarBase сети; карточка — scripts/pmm_executor_card.py.
+  // PmmExecutor (решение 504): один модуль на ElfomoFi и LunarBase сети; карточка — scripts/pmm_executor_card.py.
   const pmmByChain = {
     '56':{file:'pmm-bsc',key:'pmm-executor-create:56',name:'PmmExecutor (ElfomoFi и LunarBase) в BSC',load:()=>import('../assets/pmm-bsc.json')},
   };

@@ -124,6 +124,22 @@ jobs:
       - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/memebox-module" MemeboxAdapter
       - run: python scripts/memebox_deployment_manifest.py "$RUNNER_TEMP/memebox-module/MemeboxAdapter.json" "$RUNNER_TEMP/memebox-base.json"
       - run: diff "$RUNNER_TEMP/memebox-base.json" ui/src/assets/memebox-base.json
+  # Карточка CREATE PmmExecutor в BSC (ui/src/assets/pmm-bsc.json, решение 504) совпадает со сборкой solc и config/pmm_bsc.json.
+  pmm-bsc-card:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet eth-abi==5.2.0 eth-utils==5.3.1 pycryptodome==3.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix contracts --no-audit --no-fund
+      - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/pmm" PmmExecutor
+      - run: python scripts/pmm_executor_card.py "$RUNNER_TEMP/pmm/PmmExecutor.json" "$RUNNER_TEMP/pmm-bsc.json"
+      - run: diff "$RUNNER_TEMP/pmm-bsc.json" ui/src/assets/pmm-bsc.json
   tests:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
     runs-on: ubuntu-latest

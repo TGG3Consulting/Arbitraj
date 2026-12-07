@@ -8,9 +8,15 @@
 //!
 //! Проверки выгодности после покупки нет (решение владельца 30.11.2026 «как на BSC»): монета после покупки всегда
 //! выводится, решение — на площадке продажи.
+//! - решение 506 (Тигран 07.12.2026, живая LINGO 20261207194356963LINGO: продажа круга срывалась сравнением свежей
+//!   цены со снимком входа «Целевой ордер вышел за подтверждённую глубину или цену», монета уходила в «…s») — перед
+//!   продажей круга решение ровно как BSC sell.rs sell_or_stuck_guarded: свежая котировка сделки
+//!   (sell_turn_fresh::value), порог sell::profitable (итог ≥ 0, решение 47); невыгодно или нет котировки — отметка
+//!   сразу, без повторов (обычная позиция и sell::sell_or_stuck — режим застрявшей монеты, StuckReason как BSC).
+//!
 //! Кто вызывает: settlement_cycle.rs (advance).
 //! От чего зависит: settlement_effect.rs (refused_withdrawal), settlement_target.rs (settled), settlement_stuck.rs
-//! (mark), settlement_cycle.rs (save).
+//! (mark), settlement_cycle.rs (save), sell_turn_fresh.rs (value), sell.rs (profitable), stuck_reason.rs.
 //! Настройки: нет.
 use super::{deal::Deal, engine::Core, settlement_cycle::Mandate, types::Side};
 
@@ -64,4 +70,21 @@ pub(super) async fn sell_failed(core: &Core, deal: &mut Deal, p: &Mandate, e: St
 pub(super) async fn sell_empty(core: &Core, deal: &mut Deal) -> String {
     let why = "ордер продажи круга не исполнился (продано 0)".to_string();
     marked(core, deal, why).await
+}
+
+/// Что делает: решение 506 — выгодна ли продажа круга сейчас, как BSC (шапка). Принимает: ядро, сделку на площадке
+/// продажи (deal.at, deal.qty — зачисленное). Возвращает: Ok — продавать; Err — причина, сделка отмечена (обычная
+/// продажа монеты, settlement_stuck.rs). Ошибки: только эта причина.
+pub(super) async fn sell_gate(core: &Core, deal: &mut Deal) -> Result<(), String> {
+    use super::stuck_reason::StuckReason;
+    let why = match super::sell_turn_fresh::value(core, deal).await {
+        Ok((v, _)) if super::sell::profitable(deal, v) => return Ok(()),
+        Ok((v, _)) => format!(
+            "{} (итог {})",
+            StuckReason::Unprofitable.title(),
+            deal.result_if(v)
+        ),
+        Err(e) => StuckReason::NoQuote(e).text(),
+    };
+    Err(marked(core, deal, format!("продажа круга не состоялась: {why}")).await)
 }

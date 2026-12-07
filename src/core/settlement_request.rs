@@ -2,7 +2,8 @@
 //! Что делает: выбирает исходное поручение либо проверяет свежую книгу и лимит нового ордера.
 //! Кто вызывает: исполнитель полного денежного маршрута.
 //! От чего зависит: точные реквизиты сохранённого ордера, глубина, правила пары.
-//! Настройки: пределы покупки и продажи из решения о входе.
+//! Настройки: предел покупки из решения о входе; у продажи предел входа — только для пределов пары биржи (sell_qty),
+//! цена продажи — от свежей котировки (решение 506).
 use super::{
     engine::Core,
     settlement_cycle::Mandate,
@@ -63,9 +64,13 @@ pub(super) async fn request(
     {
         return Err("Нет подтверждённого однотранзакционного маршрута для этого ордера".into());
     }
+    // Худшая цена — от свежей котировки (DEX: × (1 ∓ exec.dex_slippage_pct), worst.rs).
     let worst = super::costs_quote::worst(core, venue, &d.asset, side, qty, q.avg_price, None)
         .map_err(|e| e.to_string())?;
-    if q.fillable_qty < qty || (sell && worst < limit) || (!sell && worst > limit) {
+    // Решение 506 (Тигран 07.12.2026, живая LINGO): у продажи нет сравнения с ценой снимка входа (p.sell_limit) — как
+    // BSC (sell.rs sell_or_stuck_guarded), выгодность решена свежей котировкой (settlement_cycle_gate.rs sell_gate).
+    // Покупка держит предел снимка входа, как BSC (executor.rs plan.buy_worst, решение 262).
+    if q.fillable_qty < qty || (!sell && worst > limit) {
         return Err("Целевой ордер вышел за подтверждённую глубину или цену".into());
     }
     let request = TradeRequest {

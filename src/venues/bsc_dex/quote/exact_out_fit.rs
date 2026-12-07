@@ -148,7 +148,21 @@ impl<F: Fn(U256) -> Option<U256>> Probe<F> {
             y0 = self.at(x0)?;
         }
         let mut y0 = y0.unwrap_or_default();
-        // Пропорция от первой точки.
+        // Старт может быть далеко за ответом (выход упёрся в запас пула — плато): вход уменьшается в 1024 раза, пока выход
+        // не станет меньше нужного; нижняя точка — опора пропорции.
+        let k = U256::from(1024);
+        while y0 >= want && x0 > U256::ONE {
+            let t = (x0 / k).max(U256::ONE);
+            match self.at(t)? {
+                Some(v) if v >= want => (x0, y0) = (t, v),
+                Some(v) if !v.is_zero() => {
+                    (x0, y0) = (t, v);
+                    break;
+                }
+                _ => break,
+            }
+        }
+        // Пропорция от опорной точки.
         let mut x1 = x0.saturating_mul(want).div_ceil(y0).max(U256::ONE);
         let mut y1 = self.at(x1)?;
         while let Some(v1) = y1 {

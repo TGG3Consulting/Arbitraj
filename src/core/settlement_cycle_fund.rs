@@ -41,7 +41,8 @@ pub(super) async fn prepare(
             super::risk::can_open(core, d)?;
             let fresh = super::settlement_model::evaluate(core, d, p.qty).await?;
             super::settlement_entry::thresholds(core, &fresh, p.quote_cap)?;
-            if fresh.sell_limit < p.sell_limit || fresh.buy_limit > p.buy_limit {
+            // Решение 506: как BSC — свежий расчёт и пороги прибыли (выше) решают; снимок входа держит только покупка.
+            if fresh.buy_limit > p.buy_limit {
                 return Err("Цена или спрос изменились до финансирования".into());
             }
         }
@@ -107,8 +108,8 @@ pub(super) async fn prepare(
         let bound = if funding { wallet_cash } else { p.quote_cap };
         if required > bound
             || required > free
+            // Решение 506: цена продажи снимка входа не сравнивается (как BSC; пороги свежего расчёта — выше).
             || fresh.buy_limit > p.buy_limit
-            || fresh.sell_limit < p.sell_limit
         {
             return Err("Средств или текущего спроса недостаточно для целевой покупки".into());
         }

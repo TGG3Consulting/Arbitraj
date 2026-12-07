@@ -126,7 +126,7 @@ def main(url, compiled_path):
                                                         gasUsed=v["gasUsed"], error=v.get("error"),
                                                         logs=len(v.get("logs", []))) for k, v in got.items()})
     OUT.write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf8")
-    print(OUT, {k: (v["results"]["sell"]["status"], v["results"]["buy"]["status"]) for k, v in record["markets"].items()})
+    print(OUT, {k: ("zero_quote" in v) for k, v in record["markets"].items()})
 
 
 if __name__ == "__main__":

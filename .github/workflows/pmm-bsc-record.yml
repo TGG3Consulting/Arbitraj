@@ -26,6 +26,9 @@ jobs:
       - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/pmm" PmmExecutor
       - run: python scripts/pmm_executor_card.py "$RUNNER_TEMP/pmm/PmmExecutor.json" "$RUNNER_TEMP/pmm/pmm-bsc.json"
       - run: python scripts/record_pmm_executor_bsc.py https://bsc-rpc.publicnode.com "$RUNNER_TEMP/pmm/PmmExecutor.json"
+      # Артефакт виден и в журнале задания (base64 tar.gz) — для переноса в репозиторий без доступа к хранилищу артефактов.
+      - if: always()
+        run: tar czf - -C "$RUNNER_TEMP" pmm -C "$GITHUB_WORKSPACE" tests/data/bsc_pmm_2026-12-07/pmm_executor_bsc.json 2>/dev/null | base64 -w0; echo
       - if: always()
         uses: actions/upload-artifact@v4
         with:

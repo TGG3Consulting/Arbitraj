@@ -90,4 +90,25 @@ mod tests {
             assert!(!code_matches(&[], keccak256([]), &[]));
         }
     }
+    /// Решение 511: записанный код роутера ElfomoFi в BSC (4647 байт) — хеш и PUSH32 оракула / хранилища по смещениям
+    /// профиля elfomofi-bsc (config/pmm_bsc.json); смещения Base на этом коде не проходят.
+    #[test]
+    fn bsc_router_code_matches_profile_offsets() {
+        let cfg: serde_json::Value = serde_json::from_str(include_str!("../../../../config/pmm_bsc.json")).unwrap();
+        let p = &cfg["profiles"]["elfomofi-bsc"];
+        let code = alloy_primitives::hex::decode(
+            include_str!("../../../../tests/data/bsc_pmm_2026-12-07/elfomofi_router_bsc.hex").trim().trim_start_matches("0x"),
+        )
+        .unwrap();
+        let at = |k: &str, role: &str| -> Vec<(usize, Address)> {
+            let role: Address = p[role].as_str().unwrap().parse().unwrap();
+            p[k].as_array().unwrap().iter().map(|v| (v.as_str().unwrap().parse().unwrap(), role)).collect()
+        };
+        let mut immutables = at("dex.pmm_pricing_offsets", "dex.oracle");
+        immutables.extend(at("dex.pmm_vault_offsets", "dex.vault"));
+        let hash: B256 = p["dex.pmm_runtime_hashes"][0].as_str().unwrap().parse().unwrap();
+        assert!(code_matches(&code, hash, &immutables));
+        let oracle: Address = p["dex.oracle"].as_str().unwrap().parse().unwrap();
+        assert!(!code_matches(&code, hash, &[(401, oracle)]));
+    }
 }

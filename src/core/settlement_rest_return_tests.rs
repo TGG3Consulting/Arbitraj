@@ -4,7 +4,8 @@
 //! осталась в кошельке Base, GLMRs — на Bybit). Сделка самого круга возврата не получает (деньги круга на своих счетах).
 //! Кто вызывает: cargo test.
 //! От чего зависит: settlement_close_tests.rs (фикстуры core, sold, pair), settlement_close.rs (settle),
-//! usdt_return_deal.rs (prepare), usdt_return_parts.rs (get). Моков нет: ядро на временной базе, пустой реестр.
+//! ledger.rs (finish — общий шаг возврата, страж tests/core_close_guard.rs), usdt_return_parts.rs (get). Моков нет: ядро на временной базе, пустой реестр.
+use super::deal::Step;
 use super::engine::lk;
 use super::settlement_close::{Residuals, settle};
 use super::settlement_close_tests::{core, dec, pair, sold};
@@ -41,7 +42,7 @@ async fn rest_position_returns_proceeds_like_bsc() {
         .await
         .unwrap();
     // Сделка круга — возврата нет, как раньше.
-    assert!(super::usdt_return_deal::prepare(&core, &mut d).await.is_empty());
+    super::ledger::finish(&core, &mut d, Step::Closed, "тест: круг закрыт").await;
     assert!(d.usdt_return.is_none());
     let id = format!("{}s", d.id);
     let mut c = lk(&core.inner.deals).get(&id).cloned().unwrap();
@@ -50,6 +51,6 @@ async fn rest_position_returns_proceeds_like_bsc() {
     // площадок пуст), а не пропускается.
     c.proceeds = dec("31");
     c.qty = Decimal::ZERO;
-    let _ = super::usdt_return_deal::prepare(&core, &mut c).await;
+    super::ledger::finish(&core, &mut c, Step::Closed, "тест: остаток продан").await;
     assert!(super::usdt_return_parts::get(&c, Some(&VenueId("bingx".into()))).is_some());
 }

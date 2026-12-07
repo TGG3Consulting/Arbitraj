@@ -134,7 +134,7 @@ pub fn summary(views: &[SpreadView]) -> Summary {
             .count += 1;
     }
     let mut rows: Vec<_> = rows.into_values().collect();
-    rows.sort_by(|a, b| b.count.cmp(&a.count));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.count));
     Summary { total, by_kind, rows }
 }
 

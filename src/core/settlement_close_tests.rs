@@ -40,7 +40,7 @@ fn asset() -> Asset {
 }
 
 /// Сделка после продажи: монеты на площадке продажи, выручка подтверждена.
-fn sold(buy: &str, sell: &str, qty: &str) -> Deal {
+pub(super) fn sold(buy: &str, sell: &str, qty: &str) -> Deal {
     let d = Direction {
         asset: asset(),
         buy_on: VenueId(buy.into()),
@@ -55,7 +55,7 @@ fn sold(buy: &str, sell: &str, qty: &str) -> Deal {
 }
 
 /// Правила пары биржи: шаг 1, без минимумов (справочник SpotPairs).
-fn pair(core: &super::Core, venue: &str) {
+pub(super) fn pair(core: &super::Core, venue: &str) {
     let p: crate::gateway::events::SpotPairState = serde_json::from_value(serde_json::json!({
         "ticker": "X", "status": 1, "online": true, "api_buy": true, "api_sell": true,
         "step_size": "1", "min_notional": null, "max_notional": null, "min_qty": null, "max_qty": null

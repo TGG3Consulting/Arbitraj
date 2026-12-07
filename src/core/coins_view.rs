@@ -143,12 +143,23 @@ impl Core {
         };
         let nets = rd(&self.inner.networks).clone();
         let all = live.iter().chain(inert.iter()).filter(|c| pick(c));
-        let coins: Vec<&CoinEntry> = if first { all.take(1).collect() } else { all.collect() };
+        let coins: Vec<&CoinEntry> = if first {
+            all.take(1).collect()
+        } else {
+            all.collect()
+        };
         let cut = {
             let m = crate::market_rd!(self.inner.market);
             super::coins_view_cut::cut(&m, coins.iter().copied(), &pairs)
         };
-        let x = RowCtx { market: &cut, settle, mids, s, nets: &nets, chains };
+        let x = RowCtx {
+            market: &cut,
+            settle,
+            mids,
+            s,
+            nets: &nets,
+            chains,
+        };
         // Экран — все монеты: рабочие и неподвижные (решение 131, coin_book.rs).
         Value::Array(coins.into_iter().map(|c| row(c, &x)).collect())
     }

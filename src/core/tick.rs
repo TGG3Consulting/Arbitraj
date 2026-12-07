@@ -281,7 +281,8 @@ async fn expire_rfq(
         .saturating_sub(chrono::Utc::now().timestamp_millis())
         .max(0) as u64;
     tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
-    let Some(tokens) = crate::market_wr!(core.inner.market).expire_source(&venue, source, expiry) else {
+    let Some(tokens) = crate::market_wr!(core.inner.market).expire_source(&venue, source, expiry)
+    else {
         return;
     };
     for token in tokens.keys() {

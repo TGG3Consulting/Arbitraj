@@ -104,11 +104,17 @@ pub fn read<'a, T>(l: &'a RwLock<T>, s: &'static Site) -> Timed<std::sync::RwLoc
     let g = rd(l);
     let t1 = Instant::now();
     s.waited(t1 - t0);
-    Timed { g, at: Some((s, t1)) }
+    Timed {
+        g,
+        at: Some((s, t1)),
+    }
 }
 
 /// Запись с замером (через `market_wr!`). Принимает: замок, место. Возвращает: обёртку записи. Ошибок нет.
-pub fn write<'a, T>(l: &'a RwLock<T>, s: &'static Site) -> Timed<std::sync::RwLockWriteGuard<'a, T>> {
+pub fn write<'a, T>(
+    l: &'a RwLock<T>,
+    s: &'static Site,
+) -> Timed<std::sync::RwLockWriteGuard<'a, T>> {
     if !ON.load(Relaxed) {
         return Timed { g: wr(l), at: None };
     }
@@ -116,7 +122,10 @@ pub fn write<'a, T>(l: &'a RwLock<T>, s: &'static Site) -> Timed<std::sync::RwLo
     let g = wr(l);
     let t1 = Instant::now();
     s.waited(t1 - t0);
-    Timed { g, at: Some((s, t1)) }
+    Timed {
+        g,
+        at: Some((s, t1)),
+    }
 }
 
 /// Взятие рынка на чтение с замером места вызова. Аргумент — замок (`core.inner.market`).

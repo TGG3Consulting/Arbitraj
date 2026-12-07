@@ -83,11 +83,7 @@ async fn row_over_cut_equals_row_over_full_market() {
     let settle = HashMap::from([(dex(), (USDT, "USDT".to_string()))]);
     let mids = HashMap::from([(dex(), vec![WBNB, BTCB])]);
     let pairs = others(&settle, &mids);
-    let coins = [
-        coin("CAKE", CAKE),
-        coin("WBNB", WBNB),
-        coin("BTCB", BTCB),
-    ];
+    let coins = [coin("CAKE", CAKE), coin("WBNB", WBNB), coin("BTCB", BTCB)];
     let part = cut(&market, coins.iter(), &pairs);
     let ctx = |m| RowCtx {
         market: m,

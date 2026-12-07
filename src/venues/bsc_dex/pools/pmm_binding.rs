@@ -157,4 +157,27 @@ mod tests {
             }
         }
     }
+    /// Решение 503: PmmExecutor в BSC — runtime из записи исполнения (CREATE на живом блоке) связан PUSH32 immutable
+    /// с рынком и хранилищем ElfomoFi и с пулом LunarBase из config/pmm_bsc.json; подмена любой роли — отказ.
+    #[test]
+    fn bsc_pmm_executor_runtime_is_bound_to_both_markets() {
+        let cfg: Value = serde_json::from_str(include_str!("../../../../config/pmm_bsc.json")).unwrap();
+        let rec: Value = serde_json::from_str(include_str!("../../../../tests/data/bsc_pmm_2026-12-07/pmm_executor_bsc.json")).unwrap();
+        let code = hex::decode(rec["runtime"].as_str().unwrap().trim_start_matches("0x")).unwrap();
+        let hash = keccak256(&code);
+        for (id, with_vault) in [("elfomofi-bsc", true), ("lunarbase-bsc", false)] {
+            let p = &cfg["profiles"][id];
+            let mut roles = vec![p["dex.pmm_pool"].as_str().unwrap().parse::<Address>().unwrap()];
+            if with_vault {
+                roles.push(p["dex.vault"].as_str().unwrap().parse().unwrap());
+            }
+            let rows: Vec<String> = serde_json::from_value(p["dex.pmm_module_bindings"].clone()).unwrap();
+            assert!(bound(&code, hash, &rows, &roles), "{id}");
+            for n in 0..roles.len() {
+                let mut changed = roles.clone();
+                changed[n] = Address::with_last_byte(17);
+                assert!(!bound(&code, hash, &rows, &changed), "{id}");
+            }
+        }
+    }
 }

@@ -100,7 +100,9 @@ def main(url, compiled_path):
                            ["address"] * 2 + ["uint256"], [a, b, n]), 0)
                           for base in plan["bases"] for a, b, ns in ((base, usdt, (10**15, 10**18)), (usdt, base, (10**18, 10**20)))
                           for n in ns]
-            seen = run(url, block, plan, prefix + probe)
+            seen = {}
+            for i in range(0, len(probe), 16):  # предел газа блока на одну симуляцию
+                seen.update(run(url, block, plan, prefix + probe[i:i + 16]))
             record["markets"][name] = dict(market=market, zero_quote={k: dict(status=v["status"], returnData=v["returnData"],
                                            error=v.get("error")) for k, v in seen.items()})
             continue

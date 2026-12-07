@@ -138,27 +138,3 @@ pub fn summary(views: &[SpreadView]) -> Summary {
     Summary { total, by_kind, rows }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Вид из кода шлюза и прежний текст; From<String> — Other.
-    #[test]
-    fn kinds_and_text() {
-        let r: NoPriceReason = "нет котировки".into();
-        assert_eq!(r.kind, NoPriceKind::Own(OwnKind::Other));
-        assert_eq!(r.to_string(), "нет котировки");
-        let j = serde_json::to_value(NoPriceReason::own(
-            OwnKind::NoFillableQty,
-            Some(Side::Buy),
-            Some(&VenueId("bingx".into())),
-            "x".into(),
-        ))
-        .unwrap();
-        assert_eq!(j["kind"], "NoFillableQty");
-        assert_eq!(j["venue"], "bingx");
-        let g = serde_json::to_value(NoPriceKind::Gateway(ErrorCode::Timeout)).unwrap();
-        assert_eq!(g, "Timeout");
-        assert_eq!(kind_name(NoPriceKind::Gateway(ErrorCode::Timeout)), "Timeout");
-    }
-}

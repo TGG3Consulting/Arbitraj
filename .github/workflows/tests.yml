@@ -107,7 +107,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: clippy
-      - run: cargo clippy --all-targets --locked -- -D warnings
+      # Раннер исчезал посреди clippy (код 143, лог работы не сохраняется — BlobNotFound; 07.12): нехватка памяти на
+      # --all-targets. Своп 8 ГБ и не больше 2 параллельных компиляций.
+      - run: |
+          sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+          free -h
+      - run: cargo clippy --all-targets --locked -j 2 -- -D warnings
   # Карточка CREATE MemeboxAdapter на Base (ui/src/assets/memebox-base.json) совпадает со сборкой solc и принятой записью.
   memebox-card:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}

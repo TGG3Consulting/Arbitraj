@@ -44,7 +44,7 @@ fn params(ripen: bool, updates: u64) -> Result<Params, String> {
     })
 }
 
-fn prices(buy: &str, sell: &str) -> Result<Prices, String> {
+fn prices(buy: &str, sell: &str) -> Result<Prices, arb::core::no_price::NoPriceReason> {
     Ok(Prices {
         buy: d(buy),
         sell: d(sell),

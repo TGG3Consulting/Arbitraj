@@ -15,5 +15,5 @@
 - ElfomoFi роутер 0xf0f0…5f73: 4647 байт, keccak 0xb527…0d64; PUSH32 оракула 0xffffffbb… — 317, 406, 1324, 1534, 1989, 2281, 2862, 2947, 3372, 3579; хранилища 0xbb1b… — 510, 2479, 3093. Оракул (прокси) 0x4d9b…, реализация 0xd503…f649 (0x366d…) — те же хеши, что Base. getSupportedPairs — 14 пар, встречная USDT.
 - LunarBase прокси 0x0000…1b99 (0x9510…4715), реализация 0x68f8…3cb5 (0x8207…1e06), X()=0, Y()=USDT. Селекторы swapExactIn 25d2e751, swapExactInNative 611b1c30, quoteExactIn 12be4fe0, isFresh, paused — есть в коде реализации.
 
-## Запись исполнения (scripts/record_pmm_executor_bsc.py, блок 138023127)
-CREATE модуля из карточки → runtime 0xb7b3…6573. LunarBase: 0.1 WBNB → 44.52 USDT → WBNB; дельты = котировки модуля, у модуля 0 монет и 0 разрешений; отказы: чужой рынок / срок — InvalidOrder, чужая монета / повтор — UnsupportedToken, минимум выше — InsufficientOutput. ElfomoFi: все 56 котировок = 0 (T504-01).
+## Запись исполнения (scripts/record_pmm_executor_bsc.py, блок 138023675)
+CREATE модуля из карточки → runtime 0xbba9…0e6c. LunarBase: 0.1 WBNB → 44.66 USDT → WBNB; дельты = котировки модуля, у модуля 0 монет и 0 разрешений; отказы: чужой рынок / срок — InvalidOrder, чужая монета / повтор — UnsupportedToken, минимум выше — InsufficientOutput. ElfomoFi: все 56 котировок = 0 (T504-01).

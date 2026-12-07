@@ -33,7 +33,8 @@
   import { flight } from '../lib/flight.js';
   import { onLive, lagFor } from '../lib/live.svelte.js';
   import { store, valueKey } from '../lib/settings.svelte.js';
-  import { dirText, dirKey, pickLines } from '../lib/coreLabels.js';
+  import { dirText, dirKey, pickLines, noPriceKind } from '../lib/coreLabels.js';
+  import NoPriceSummary from '../components/NoPriceSummary.svelte';
   import { assetMatches } from '../lib/coinNames.svelte.js';
   import { showTime } from '../lib/labels.js';
   import ErrorText from '../components/ErrorText.svelte';
@@ -61,6 +62,8 @@
   let error = $state('');
   let filter = $state('');
   let onlyActive = $state(false);
+  /** Решение 510: вид причины «нет цены» для фильтра строк ('' — все). */
+  let npKind = $state('');
 
   /** Перечитывает оба списка (signal — отмена). Ошибка — в error; отмена — ничего. */
   async function load(signal) {
@@ -123,7 +126,9 @@
   // Решение 211: фильтр — по любому тикеру площадок монеты и по адресу контракта.
   const matchAsset = (a) => assetMatches(a, filter);
   const match = (d) => matchAsset(d.asset);
-  const views = $derived(Object.values(spreads));
+  const views = $derived(
+    npKind ? Object.values(spreads).filter((v) => noPriceKind(v.state) === npKind) : Object.values(spreads)
+  );
   const candRows = $derived(Object.values(cands).filter((c) => match(c.direction)).sort((a, b) => (b.at > a.at ? 1 : -1)));
 </script>
 
@@ -134,6 +139,7 @@
   <input placeholder="монета" bind:value={filter} />
   <label class="inline"><input type="checkbox" bind:checked={onlyActive} /> только выше порога</label>
 </div>
+<NoPriceSummary bind:kind={npKind} />
 
 <h2>Спреды по монетам: лучшее направление (щелчок — все направления)</h2>
 <LiveCoins {views} match={matchAsset} {onlyActive} />

@@ -16,6 +16,7 @@
 //! Решение 317 (страховка): в Prices — время котировки каждой стороны (Quote.at; у биржи — кадр стакана адаптера).
 //! Решение 348: котировки сигнала — с назначением «сигнал» (gateway/quote_purpose.rs, только замер).
 //! Решение 352: при signal.book_same_skip = да сторона DEX — из памяти по отпечатку входов (signal_dex.rs).
+//! Решение 510: ошибки сигнала — NoPriceReason (core/no_price.rs): код шлюза / свой вид, сторона, площадка, прежний текст.
 //! Кто вызывает: core/evaluate.rs на каждый тик монеты.
 //! От чего зависит: gateway (реестр, котировка), market_state.rs, quote_cache.rs, signal_probe.rs, settings.
 //! Настройки: money.max_per_trade_usd (по площадке A; решение 242 — площадка + тип направления, venue_dir.rs), venue.quote_asset (по площадке), signal.dex_quote_cache_ms,
@@ -29,6 +30,7 @@ use crate::settings::read::At;
 use super::deps::Deps;
 use super::engine::{Core, lk, rd};
 use super::settlement_unit::{self, UnitRatio};
+use super::no_price::{NoPriceReason, OwnKind};
 use super::signal::Prices;
 use crate::gateway::contract::VenueKind;
 use crate::gateway::quote_purpose::Purpose::Signal;
@@ -61,7 +63,7 @@ async fn tick_quotes(
     dir: &Direction,
     qty: Decimal,
     units: UnitRatio,
-) -> Result<(Quote, Quote), String> {
+) -> Result<(Quote, Quote), NoPriceReason> {
     let sell_qty = units.to_sell(qty)?;
     let (qa, qb) = tokio::join!(
         side_quote(core, dir, Side::Buy, qty),
@@ -76,7 +78,7 @@ async fn side_quote(
     dir: &Direction,
     side: Side,
     qty: Decimal,
-) -> Result<Quote, String> {
+) -> Result<Quote, NoPriceReason> {
     let deps = &core.inner.deps;
     let venue = if side == Side::Buy {
         &dir.buy_on
@@ -92,7 +94,7 @@ async fn side_quote(
         && super::signal_dex::on(core)
         && let Some(q) = super::signal_dex::quote(core, dir, venue, token, side, qty).await
     {
-        return q;
+        return q.map_err(Into::into);
     }
     let ttl = deps
         .settings
@@ -119,7 +121,7 @@ async fn side_quote(
     let q = a
         .quote(&on, side, qty)
         .await
-        .map_err(|e| format!("{}: {}", venue.0, e.message))?;
+        .map_err(|e| NoPriceReason::gateway(side, venue, &e))?;
     let q = super::venue_ticker::quote_back(core, &dir.asset, venue, q);
     if let Some((key, generation, ttl)) = cached {
         lk(&core.inner.quote_cache).put(key, qty, q.clone(), generation, ttl);
@@ -136,7 +138,7 @@ pub async fn for_direction(
     core: &Core,
     dir: &Direction,
     ref_price: Option<Decimal>,
-) -> Result<Prices, String> {
+) -> Result<Prices, NoPriceReason> {
     let units = settlement_unit::ratio(core, dir)?;
     let ref_price = ref_price
         .filter(|p| *p > Decimal::ZERO)
@@ -149,7 +151,7 @@ pub(super) async fn for_books(
     core: &Core,
     dir: &Direction,
     books: &[(VenueId, Decimal)],
-) -> Result<Prices, String> {
+) -> Result<Prices, NoPriceReason> {
     let units = settlement_unit::ratio(core, dir)?;
     let price_at = |v: &VenueId| {
         books
@@ -184,10 +186,15 @@ async fn compare(
     dir: &Direction,
     ref_price: Decimal,
     units: UnitRatio,
-) -> Result<Prices, String> {
+) -> Result<Prices, NoPriceReason> {
     let deps = &core.inner.deps;
     if ref_price <= Decimal::ZERO {
-        return Err("опорная цена в единицах покупки округлена до нуля".into());
+        return Err(NoPriceReason::own(
+            OwnKind::RefPriceZero,
+            Some(Side::Buy),
+            Some(&dir.buy_on),
+            "опорная цена в единицах покупки округлена до нуля".into(),
+        ));
     }
     // Найдено арбитром 28.11.2026: равные имена USDT без денежного круга — адрес USDT сети подтверждён (cash_same.rs),
     // иначе явная причина до котировок.
@@ -215,7 +222,12 @@ async fn compare(
     };
     let want = if let Some(qty)=super::signal_probe::measured_share(core,dir,units)? {
         if qty>want || qty<super::signal_probe::floor_of(core,dir,ref_price,units)? {
-            return Err("Одна измеренная акция выходит за бюджет или минимум направления".into());
+            return Err(NoPriceReason::own(
+                OwnKind::ShareOutOfRange,
+                None,
+                None,
+                "Одна измеренная акция выходит за бюджет или минимум направления".into(),
+            ));
         }
         qty
     } else { want };
@@ -229,9 +241,20 @@ async fn compare(
     // полного заполнения потолка нельзя: тонкие пулы тогда умирают здесь и не доходят до подбора объёма (66).
     let qty = common_depth(qa.fillable_qty, qb.fillable_qty, units)?;
     if qty <= Decimal::ZERO {
-        return Err(format!(
-            "нет исполнимого объёма: покупка {} / продажа {}",
-            qa.fillable_qty, qb.fillable_qty
+        // Решение 510: сторона — та, где глубина 0; обе или округление — без стороны.
+        let (side, venue) = match (qa.fillable_qty <= Decimal::ZERO, qb.fillable_qty <= Decimal::ZERO) {
+            (true, false) => (Some(Side::Buy), Some(&dir.buy_on)),
+            (false, true) => (Some(Side::Sell), Some(&dir.sell_on)),
+            _ => (None, None),
+        };
+        return Err(NoPriceReason::own(
+            OwnKind::NoFillableQty,
+            side,
+            venue,
+            format!(
+                "нет исполнимого объёма: покупка {} / продажа {}",
+                qa.fillable_qty, qb.fillable_qty
+            ),
         ));
     }
     if mixed {
@@ -270,7 +293,7 @@ async fn compare(
         (qa, qb)
     };
     super::window_dex::note(core, dir, &qa, &qb, generation);
-    let mut fees = fee_usdt(deps, &qa)? + fee_usdt(deps, &qb)?;
+    let mut fees = fee_usdt(deps, &qa, Side::Buy)? + fee_usdt(deps, &qb, Side::Sell)?;
     for quote in [&qa,&qb] {
         for fee in protocol_payments(quote){
             fees+=super::fills::usdt(core,&quote.venue,&quote.asset.ticker,quote.avg_price,fee).await?;
@@ -295,7 +318,7 @@ fn quoted_prices(
     qty: Decimal,
     fees: Decimal,
     units: UnitRatio,
-) -> Result<Prices, String> {
+) -> Result<Prices, NoPriceReason> {
     let notional = qa.avg_price * qty;
     Ok(Prices {
         buy: qa.avg_price,
@@ -322,7 +345,8 @@ fn protocol_payments(q:&Quote)->impl Iterator<Item=&crate::core::types::Cost>{
 /// Процентные комиссии котировки, которых нет в цене (торговая комиссия, комиссия пула), в USDT.
 /// Комиссия в монете переводится по средней цене котировки.
 /// Ошибки: не задана котируемая монета площадки; комиссия в другой валюте (её переводит convert.rs).
-fn fee_usdt(deps: &Deps, q: &Quote) -> Result<Decimal, String> {
+/// Решение 510: валюта комиссии не пересчитывается — вид FeeCurrency со стороной и площадкой котировки.
+fn fee_usdt(deps: &Deps, q: &Quote, side: Side) -> Result<Decimal, NoPriceReason> {
     let quote_ticker = deps
         .settings
         .text(
@@ -344,9 +368,14 @@ fn fee_usdt(deps: &Deps, q: &Quote) -> Result<Decimal, String> {
         } else if c.asset == q.asset.ticker {
             c.amount * q.avg_price
         } else {
-            return Err(format!(
-                "{}: комиссия в {} — в грубом спреде не пересчитывается",
-                q.venue.0, c.asset
+            return Err(NoPriceReason::own(
+                OwnKind::FeeCurrency,
+                Some(side),
+                Some(&q.venue),
+                format!(
+                    "{}: комиссия в {} — в грубом спреде не пересчитывается",
+                    q.venue.0, c.asset
+                ),
             ));
         };
     }

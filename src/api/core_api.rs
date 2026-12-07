@@ -6,6 +6,7 @@
 //! Настройки: нет.
 //!
 //! GET  /api/spreads                               — [SpreadView]: спред направления, состояние, причина
+//! GET  /api/spreads/no_price                      — решение 510: счётчики «нет цены» по видам (core/no_price.rs)
 //! GET  /api/candidates                            — последние расчёты кандидатов: [{direction, verdict, at}]
 //! GET  /api/deals                                 — [Deal]: идущие и закрытые сделки, план и факт
 //! GET  /api/transits                              — история времени в пути по монете и направлению
@@ -33,6 +34,11 @@ use super::state::{ApiError, AppState};
 /// Строки «Живого экрана». Ошибок нет.
 pub async fn spreads(State(st): State<AppState>) -> Json<Vec<SpreadView>> {
     Json(st.core.spreads())
+}
+
+/// Решение 510: сводка «нет цены» по видам / сторонам / площадкам — считается при запросе из строк экрана. Ошибок нет.
+pub async fn no_price_summary(State(st): State<AppState>) -> Json<crate::core::no_price::Summary> {
+    Json(crate::core::no_price::summary(&st.core.spreads()))
 }
 
 /// Последние расчёты кандидатов (с причиной отказа). Ошибок нет.

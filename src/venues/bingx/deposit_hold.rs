@@ -6,10 +6,9 @@
 //! Правило (по документации, api-ai-skills skills/spot-wallet/api-reference.md, «Query Deposit History»):
 //! «unlockConfirm — Required confirmations to unlock the deposit», «confirmTimes — Current confirmation count / required
 //! confirmations (e.g., "3/12")», «status: 0=In progress». Удержание — запись, у которой:
-//!   - status 0 («In progress» / docs-v3 «в процессе»), или
-//!   - confirmTimes есть и подтверждений меньше нужного (x < y) или поле не вида «x/y» (transfers.rs, тот же разбор), или
-//!   - status 6 без confirmTimes (docs-v3: «есть в сети», ещё не зачислен; api-ai-skills: «Chain confirmed» — источники
-//!     расходятся, принято строже: без числа подтверждений полным не считается).
+//! (1) status 0 («In progress» / docs-v3 «в процессе»); (2) confirmTimes есть и подтверждений меньше нужного (x < y) или
+//! поле не вида «x/y» (transfers.rs, тот же разбор); (3) status 6 без полного confirmTimes (docs-v3: «есть в сети», ещё
+//! не зачислен; api-ai-skills: «Chain confirmed» — источники расходятся, принято строже).
 //! status 1 (docs-v3 — зачислен) и 6 с полным confirmTimes — не удержание; status 2 («Wrong amount») — не удержание
 //! (депозит не будет разблокирован). Другой status — BadResponse (не торгуем вслепую).
 //! Как BingX считает сумму, которую держит (вся сумма вывода или только монета депозита), в документации НЕТ —

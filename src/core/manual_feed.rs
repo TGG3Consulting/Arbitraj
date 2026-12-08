@@ -111,6 +111,13 @@ impl Core {
     /// вернулись» — в порядке
     /// таблиц экрана; внутри вида — по времени (старые сверху), остановленные — как Core::halted. Ошибок нет.
     pub fn manual_records(&self) -> Vec<ManualRecord> {
+        // Решение 514: сделка алерта — из той же записи (alerts хранит (алерт, сделка)); в inner.deals застрявшей сделки
+        // может не быть — тогда «Вложено» и «В итоге дня» пропали бы (живой случай 08.12, Poloniex, «Попыток: 3»).
+        let alert_deal: std::collections::HashMap<String, (Decimal, Option<Decimal>)> =
+            lk(&self.inner.alerts)
+                .values()
+                .map(|(a, d)| (a.id.clone(), (d.invested, d.provisional_usd)))
+                .collect();
         let mut alerts: Vec<StuckAlert> = lk(&self.inner.alerts)
             .values()
             .filter(|(a, _)| a.visible())
@@ -136,7 +143,8 @@ impl Core {
                 // Решение 514: «Вложено», «В итоге дня», «Прибыль/убыток сейчас» — из сделки алерта.
                 let inv = lk(&self.inner.deals)
                     .get(&a.deal_id)
-                    .map(|d| (d.invested, d.provisional_usd));
+                    .map(|d| (d.invested, d.provisional_usd))
+                    .or_else(|| alert_deal.get(&a.id).copied());
                 alert_record_sized(a, bot(&a.deal_id), &unit(&a.venue), inv)
             })
             .collect();

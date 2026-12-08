@@ -16,7 +16,7 @@ use crate::notify::human::{Msg, STOP, usd};
 
 use super::deal::Deal;
 use super::engine::{Core, lk};
-use super::manual_rows::{alert_record, btn, holding_record, sold};
+use super::manual_rows::{alert_record_sized, btn, holding_record, sold};
 use super::usdt_return_state::UsdtReturn;
 
 /// Последняя запись хронологии сделки без «Предварительный убыток» и «В итог дня» — причина остановки.
@@ -138,7 +138,11 @@ impl Core {
         let unit = |v: &crate::core::types::VenueId| super::quote_unit::of(self, v);
         let mut v: Vec<ManualRecord> = alerts
             .iter()
-            .map(|a| alert_record(a, bot(&a.deal_id), &unit(&a.venue)))
+            .map(|a| {
+                // Решение 514: вложено в сделку — «Размер ордера» и «Прибыль/убыток сейчас» в карточке.
+                let inv = lk(&self.inner.deals).get(&a.deal_id).map(|d| d.invested);
+                alert_record_sized(a, bot(&a.deal_id), &unit(&a.venue), inv)
+            })
             .collect();
         v.extend(
             holdings

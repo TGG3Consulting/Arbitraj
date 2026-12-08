@@ -218,7 +218,7 @@ fn transfer(
 
 /// Набраны ли все подтверждения (docs-v3 deposit/hisrec, поле confirmTimes «x/y»). Принимает: запись. Возвращает:
 /// None — поля нет; Some(true) — x ≥ y; Some(false) — меньше или не вида «x/y». Ошибок нет.
-fn confirmations_complete(rec: &Value) -> Option<bool> {
+pub(super) fn confirmations_complete(rec: &Value) -> Option<bool> {
     let ct = num::text_opt(rec, "confirmTimes")?;
     let Some((done, need)) = ct.split_once('/') else {
         return Some(false);

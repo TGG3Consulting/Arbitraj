@@ -1010,6 +1010,7 @@ Funding: есть ли сеть BSC и contract_address. Перед торгов
 | transfer.withdraw_window_ms | площадка Bitget | `1000` | Лимит выводов биржи | Документация Bitget Withdraw: «5 req/sec/UID» |
 | transfer.withdraw_max_in_window | площадка Bitget | `5` | Лимит выводов биржи | Документация Bitget Withdraw: «5 req/sec/UID» |
 | transfer.withdraw_limit_scope | площадка Bitget | `venue` | Лимит выводов биржи | Документация Bitget Withdraw: «5 req/sec/UID» |
+| venue.withdraw_hold_mode | площадка BingX | `any` | Удержания вывода (решение 514) | Живой случай 08.12.2026: 7 входящих депозитов CP на BingX — любой вывод (DEOD, SHOPINX) отклонён кодом 100437 «withdrawals will only be allowed after the deposit is fully confirmed»; держит весь вывод, а не сумму |
 | transfer.withdraw_window_ms | площадка OKX | `1000` | Лимит выводов биржи | Документация OKX Withdrawal: 6 запросов/с (User ID) |
 | transfer.withdraw_max_in_window | площадка OKX | `6` | Лимит выводов биржи | Документация OKX Withdrawal: 6 запросов/с (User ID) |
 | transfer.withdraw_limit_scope | площадка OKX | `venue` | Лимит выводов биржи | Документация OKX Withdrawal: 6 запросов/с (User ID) |

@@ -18,6 +18,7 @@ pub mod book_rest;
 pub mod ctx;
 pub mod delist;
 pub mod deposit_addr;
+pub mod deposit_hold;
 pub mod depth;
 pub mod errors;
 pub mod feed;
@@ -321,6 +322,11 @@ impl Venue for Bingx {
 
     async fn deposit_status(&self, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer> {
         transfers::deposit_status(&self.ctx, asset, tx_hash).await
+    }
+
+    /// Решение 514: незавершённые депозиты держат любой вывод BingX (код 100437) — deposit_hold.rs.
+    async fn withdraw_hold(&self, _quote: &str) -> GatewayResult<crate::core::types::WithdrawHold> {
+        deposit_hold::withdraw_hold(&self.ctx).await
     }
 
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {

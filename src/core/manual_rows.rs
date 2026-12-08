@@ -82,6 +82,19 @@ pub fn sold(deal_id: &str, ticker: &str, qty: Decimal, bot: Decimal, unit: &str)
 /// бота в сделке алерта (решение 236, для вопроса «Продано вручную»; 0 — не продавал или сделки нет).
 /// unit — монета площадки алерта (quote_unit::of), для вопроса «Продано вручную».
 pub fn alert_record(a: &StuckAlert, bot: Decimal, unit: &str) -> ManualRecord {
+    alert_record_sized(a, bot, unit, None)
+}
+
+/// Как alert_record; решение 514 (трейдеры, 08.12.2026): invested — вложено в сделку алерта (Deal::invested, в единице
+/// учёта; None — сделки нет в памяти, строк нет). Добавляет в «Цифры» «Размер ордера» (как в карточке сделки,
+/// core/deal_text.rs) и «Прибыль/убыток сейчас» в USDT: −убыток% × вложено / 100 (то же, что Deal::result_if по
+/// котировке продажи остатка; Deal::loss_pct_if — обратная формула); котировки нет — «не известна (нет котировки)».
+pub fn alert_record_sized(
+    a: &StuckAlert,
+    bot: Decimal,
+    unit: &str,
+    invested: Option<Decimal>,
+) -> ManualRecord {
     let (t, v, q) = (&a.asset.ticker, &a.venue.0, a.qty);
     let id = a.id.clone();
     // Решение 247, п. Е: подпись по знаку, пометка «по модели» и подсказка после отката minOut.
@@ -95,20 +108,23 @@ pub fn alert_record(a: &StuckAlert, bot: Decimal, unit: &str) -> ManualRecord {
         object_id: a.id.clone(),
         deal_id: a.deal_id.clone(),
         venue: v.clone(),
-        text: Msg::new(hu::STOP, "Застрявшая монета — нужно решение")
-            .kv("Монеты", &coins)
-            .kv(loss_k, &loss)
-            .reason(&full)
-            .bot(hint)
-            // Решение 177: тот же отказ по этой записи — счётчик попыток вместо нового алерта (manual_repeat.rs).
-            .line(if a.attempts > 1 {
-                format!("Попыток с этим отказом: {}", a.attempts)
-            } else {
-                String::new()
-            })
-            .kv("Когда", when(a.at))
-            .id(&a.deal_id)
-            .render(),
+        text: sized(
+            Msg::new(hu::STOP, "Застрявшая монета — нужно решение").kv("Монеты", &coins),
+            invested,
+            a.loss_pct,
+        )
+        .kv(loss_k, &loss)
+        .reason(&full)
+        .bot(hint)
+        // Решение 177: тот же отказ по этой записи — счётчик попыток вместо нового алерта (manual_repeat.rs).
+        .line(if a.attempts > 1 {
+            format!("Попыток с этим отказом: {}", a.attempts)
+        } else {
+            String::new()
+        })
+        .kv("Когда", when(a.at))
+        .id(&a.deal_id)
+        .render(),
         reason: crate::notify::reason::short(&full),
         reason_full: full.clone(),
         holders: a.holders.clone(),
@@ -116,43 +132,55 @@ pub fn alert_record(a: &StuckAlert, bot: Decimal, unit: &str) -> ManualRecord {
             [("check_auto", true), ("check_hand", false)]
                 .into_iter()
                 .map(|(code, auto)| {
-                    let action = A::CheckWithdrawalBalance { alert_id: id.clone(), auto };
-                    btn(code, action.title(), action.clone(), action.title().into(), None, false)
+                    let action = A::CheckWithdrawalBalance {
+                        alert_id: id.clone(),
+                        auto,
+                    };
+                    btn(
+                        code,
+                        action.title(),
+                        action.clone(),
+                        action.title().into(),
+                        None,
+                        false,
+                    )
                 })
                 .collect()
-        } else { vec![
-            btn(
-                "sell_now",
-                "Продать сейчас",
-                A::SellNow {
-                    alert_id: id.clone(),
-                },
-                format!("Продать {q} {t} на {v} по рынку сейчас? Порог убытка не проверяется."),
-                None,
-                false,
-            ),
-            btn(
-                "sell_ret",
-                "Продать и перегнать",
-                A::SellNowReturn {
-                    alert_id: id.clone(),
-                },
-                format!(
-                    "Найти площадку, где {t} даст больше всего USDT после всех затрат перевода (или продать здесь, на {v}), перегнать туда {q} {t}, продать по рынку и вернуть выручку на площадку покупки? Порог убытка не проверяется."
+        } else {
+            vec![
+                btn(
+                    "sell_now",
+                    "Продать сейчас",
+                    A::SellNow {
+                        alert_id: id.clone(),
+                    },
+                    format!("Продать {q} {t} на {v} по рынку сейчас? Порог убытка не проверяется."),
+                    None,
+                    false,
                 ),
-                None,
-                false,
-            ),
-            btn(
-                "take_over",
-                "Беру на себя",
-                A::TakeOver { alert_id: id },
-                format!("Забрать {q} {t} на себя? Бот спишет их из учёта."),
-                None,
-                true,
-            ),
-            sold(&a.deal_id, t, q, bot, unit),
-        ] },
+                btn(
+                    "sell_ret",
+                    "Продать и перегнать",
+                    A::SellNowReturn {
+                        alert_id: id.clone(),
+                    },
+                    format!(
+                        "Найти площадку, где {t} даст больше всего USDT после всех затрат перевода (или продать здесь, на {v}), перегнать туда {q} {t}, продать по рынку и вернуть выручку на площадку покупки? Порог убытка не проверяется."
+                    ),
+                    None,
+                    false,
+                ),
+                btn(
+                    "take_over",
+                    "Беру на себя",
+                    A::TakeOver { alert_id: id },
+                    format!("Забрать {q} {t} на себя? Бот спишет их из учёта."),
+                    None,
+                    true,
+                ),
+                sold(&a.deal_id, t, q, bot, unit),
+            ]
+        },
     }
 }
 
@@ -192,4 +220,17 @@ pub fn holding_record(h: &ManualHolding, bot: Decimal, unit: &str) -> ManualReco
             sold(&h.deal_id, t, h.qty, bot, unit),
         ],
     }
+}
+
+/// Решение 514: «Размер ордера» и «Прибыль/убыток сейчас» в «Цифры» карточки застрявшей монеты. Принимает: сообщение,
+/// вложено (None — сделки нет, сообщение без изменений), убыток % при продаже сейчас (None — нет котировки).
+/// Возвращает: сообщение. Ошибок нет.
+fn sized(m: Msg, invested: Option<Decimal>, loss_pct: Option<Decimal>) -> Msg {
+    let Some(i) = invested else { return m };
+    let pnl = match loss_pct {
+        Some(l) if !i.is_zero() => hu::signed_usd(-l * i / Decimal::ONE_HUNDRED),
+        _ => "не известна (нет котировки)".to_string(),
+    };
+    m.kv("Размер ордера", hu::usd(i))
+        .kv("Прибыль/убыток сейчас", pnl)
 }

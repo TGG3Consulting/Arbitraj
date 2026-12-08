@@ -8366,3 +8366,15 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** да — маршруты покупки через стейбл/PMM-пулы появляются в графе.
 - **Связанные ключи:** dex.route_max_pools_per_edge, smart.split_step_pct.
 - **Статус:** ещё не в релизе.
+
+### `venue.withdraw_hold_mode`
+
+- **Задача / решение:** решение 514 (ветка claude/bingx-hold-cards).
+- **Появилась:** 2026-12-08.
+- **Кейс:** живой случай 08.12.2026 DEOD/SHOPINX: с 12:45 на BingX шли 7 наших входящих депозитов CP; любой вывод с BingX (DEOD, SHOPINX — другие монеты) получал 100437 «You have a deposit that has not been completed… withdrawals will only be allowed after the deposit is fully confirmed». У BingX не было withdraw_hold — предпроверка пропускала сделку. Теперь BingX отдаёт незавершённые депозиты (venues/bingx/deposit_hold.rs), а режим any блокирует покупку с выводом при любом удержании (core/precheck_withdraw.rs verdict_any).
+- **Где задаётся:** «Настройки» → группа «Переводы и контроль» и карточка площадки; область — по площадке (биржа покупки A); выбор amount / any; каталог src/settings/catalog/base.rs.
+- **Что ставить:** площадка BingX: `any` — 100437 держит любой вывод, а не сумму депозита (docs/FIRST_RUN.md). Остальные биржи — не задавать (amount), пока нет живого случая «держит всё».
+- **Если не задана:** необязательная — amount, как раньше: можно вывести = свободно − удержания ≥ покупки.
+- **Влияет на торговлю:** да — в режиме any при любом удержании на бирже A покупки с выводом нет (причина с монетой и суммой удержания).
+- **Связанные ключи:** venue.quote_asset, transfer.locked_retry_ms, transfer.locked_retries_max.
+- **Статус:** ещё не в релизе (ветка claude/bingx-hold-cards).

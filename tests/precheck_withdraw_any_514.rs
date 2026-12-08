@@ -6,6 +6,7 @@
 //! - удержание есть — режим any блокирует даже при свободном с запасом, причина с монетой и суммой (живой случай
 //!   BingX 08.12: 100437 при любом незавершённом депозите);
 //! - разбор BingX — #[ignore] до записи tests/data/bingx_2026-12-08/deposit_hisrec.json с незавершённым депозитом.
+//!
 //! Кто вызывает: cargo test. От чего зависит: arb::core::precheck_withdraw, arb::venues::{mexc,bingx}::deposit_hold.
 
 use std::str::FromStr;

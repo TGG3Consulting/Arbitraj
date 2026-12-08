@@ -257,7 +257,12 @@ async fn raise(
     // Решение 164: коротко и по-человечески; кнопки — в сообщении manual.record.
     let mut text = Msg::new(hu::STOP, head)
         .card(super::deal_card::card(&deal))
-        .kv(loss_k, &loss)
+        .kv(loss_k, &loss);
+    // Решение 514: «Вложено», «В итоге дня», «Прибыль/убыток сейчас» — как в записи «Ручного управления».
+    let pnl = loss_pct
+        .filter(|_| !deal.invested.is_zero())
+        .map(|l| -l * deal.invested / Decimal::ONE_HUNDRED);
+    text = super::manual_rows::problem_figures(text, deal.invested, deal.provisional_usd, pnl)
         .reason(&reason);
     if let Some(h) = hint {
         text = text.kv("Что делает бот", h);
@@ -350,13 +355,15 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, 
     // событием (manual_outcome.rs: правка сообщения записи в Telegram).
     // Решение 235: кнопка — без порогов убытка на всём пути (manual_sell.rs); «Продать и перегнать» — manual_relay.rs.
     // Решение 497 (M1): подтверждение газа выше потолка (если дано) — в задачу продажи (exit_scope::carry).
-    tokio::spawn(crate::gateway::exit_scope::carry(super::risk_count::manual(async move {
-        if ret {
-            super::manual_relay::run(&c, deal).await
-        } else {
-            super::sell::market(&c, deal, super::sell::BUTTON).await
-        }
-    })));
+    tokio::spawn(crate::gateway::exit_scope::carry(
+        super::risk_count::manual(async move {
+            if ret {
+                super::manual_relay::run(&c, deal).await
+            } else {
+                super::sell::market(&c, deal, super::sell::BUTTON).await
+            }
+        }),
+    ));
     Ok(if ret {
         format!("Сделка {id}: оценка площадок и продажа по рынку запущены — итог придёт отдельно")
     } else {

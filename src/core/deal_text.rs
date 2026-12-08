@@ -62,6 +62,13 @@ pub fn closed(d: &Deal, why: &str, ceil: Option<&Ceiling>) -> String {
         _ => Msg::new(h::STOP, "Сделка остановлена")
             .card(card(d))
             .kv("Вложено", h::usd(d.invested))
+            // Решение 514: строка «В итоге дня» — как у записи «Сделка остановлена — ждёт разбора».
+            .kv(
+                "В итоге дня",
+                d.provisional_usd
+                    .map(h::signed_usd)
+                    .unwrap_or_else(|| "—".into()),
+            )
             .reason(why)
             .todo("разобрать сделку на экране «Ручное управление»")
             .id(&d.id)

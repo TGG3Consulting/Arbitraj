@@ -52,6 +52,8 @@ pub static OWN_RECORD: &[&str] = &[
     "send.channel_rejected",
     "send.tx_not_included",
     "send.outcome_unknown",      // core.op_error (rules_apply.rs → rules_stop.rs outcome)
+    "venue.waf_blocked",         // venue.waf (gateway/waf_block.rs, решение 513)
+    "venue.waf_cleared",         // venue.waf (gateway/waf_block.rs, решение 513)
     "venue.rate_limited",        // core.op_error (rules_apply.rs); BingX 418 — venue.rate_limit (rate_pause.rs)
     "exec.verify_rejected",      // core.op_error: отказ верификации — ошибка trade (trade_ops.rs → on_error)
     "exec.withdraw_fail_pending",// venue.transfer (gate/withdraw_notice.rs)

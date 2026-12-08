@@ -115,6 +115,17 @@ fn wanted(core: &Core, venue: &VenueId, kind: VenueKind) -> Vec<Asset> {
         super::subscribe_assets::one_book(&mut out);
     }
     out.sort_by(|a, b| a.ticker.cmp(&b.ticker));
+    // Решение 513 (живой случай MEXC 08.12: ставки USDCUSDT не было и через 7 мин — фоновый круг ставок комиссии идёт
+    // по списку подписки, а пара денежного круга стояла по алфавиту): у биржи пары денежного круга (расчётная монета ↔
+    // валюта котировки площадки) — первыми; порядок остальных прежний (сортировка устойчивая).
+    if kind == VenueKind::Cex {
+        let cash: std::collections::HashSet<String> =
+            super::subscribe_assets::settlement_books(core, venue)
+                .into_iter()
+                .map(|a| a.ticker)
+                .collect();
+        out.sort_by_key(|a| !cash.contains(&a.ticker));
+    }
     if kind == VenueKind::Cex
         && let Some(n) = super::native::ticker(core)
     {

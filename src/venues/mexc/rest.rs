@@ -4,7 +4,7 @@
 //! Кто вызывает: файлы адаптера MEXC.
 //! От чего зависит: ctx.rs, errors.rs, reply.rs, gateway/http.rs, hmac, sha2, reqwest.
 //! Настройки: venue.rest_url, venue.rest_fallback_url, venue.recv_window_ms, http.*; через ip_weight.rs —
-//! venue.public_ip_weight_10s; секреты mexc.api_key, mexc.api_secret.
+//! venue.public_ip_weight_10s; через gateway/waf_block.rs — venue.rate_limit_pause_ms (решение 513); секреты mexc.api_key, mexc.api_secret.
 //!
 //! Подпись — по официальному разделу «Signature» https://www.mexc.com/api-docs/spot-v3/introduction:
 //! «Signatures use the HMAC SHA256 algorithm», «totalParams = queryString + requestBody», «the parameter sequence used
@@ -165,6 +165,16 @@ async fn send(
         }
         match crate::gateway::http::exchange_full(req, lim).await {
             Ok(r) => {
+                // Решение 513: 403 WAF — общая пауза адаптера, журнал и уведомление; первый ответ не 403 — снятие.
+                let waf = crate::gateway::waf_block::after_reply(
+                    super::ctx::ID,
+                    "MEXC",
+                    path,
+                    r.status.as_u16(),
+                    &ctx.settings,
+                    &ctx.journal,
+                )
+                .await;
                 let parsed = if HEAVY.try_with(|h| *h).unwrap_or(false) {
                     let (c, p) = (ctx.clone(), path.to_string());
                     tokio::task::spawn_blocking(move || reply::parse(&c, &p, &r, op))
@@ -179,6 +189,12 @@ async fn send(
                 } else {
                     reply::parse(ctx, path, &r, op)
                 };
+                let parsed = parsed.map_err(|mut e| {
+                    if let Some(n) = &waf {
+                        e.message = format!("{} — {n}", e.message);
+                    }
+                    e
+                });
                 return parsed.map_err(|e| errors::unsure(e, op));
             }
             // Резерв — только если запрос точно не дошёл; иначе ордер или вывод мог исполниться — не повторяем.

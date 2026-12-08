@@ -687,6 +687,7 @@ Classic (не UTA: «Проверить подключение» откажет)
 | venue.my_trades_limit | площадка Binance | `1000` | Все сделки ордера одним запросом | myTrades: max 1000 |
 | venue.fee_requests_per_sec | площадка Binance | `1` | Вес 20 — 1200 в минуту; сверить с rateLimits | Query Commission Rates |
 | venue.fee_deduction | площадка Binance | *метод:* `coin` — скидки BNB нет; `bnb` — включена и BNB держится | Расчёт по выбранной ставке, факт — из fills | faqs/commission_faq; решение 158 |
+| venue.rate_limit_pause_ms | площадка MEXC | *метод:* не меньше `120000` — решение 513: пауза всех запросов после HTTP 403 WAF (и после 418/429 без Retry-After); решает Тигран | После 403 WAF и нарушений лимита MEXC банит IP; повтор раньше — бан дольше | General Info: 403 = WAF, бан IP «from 2 minutes to 3 days» |
 | venue.rate_limit_pause_ms | площадка Binance | `60000` | Если Retry-After не пришёл (SAPI) | rest-api «LIMITS» |
 | venue.withdraw_wallet | площадка Binance | `spot` | Торговля на споте | Withdraw: walletType |
 | venue.withdraw_history_min_ms | площадка Binance | `6000` | Вес 18000 из 180000 UID в минуту | Withdraw History; General Info |

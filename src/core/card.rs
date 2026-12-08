@@ -231,7 +231,8 @@ pub async fn build(core: &Core, calc: &Calc, dry: bool) -> Card {
         pools,
         route,
         signal_route: signal,
-        max: super::card_max::compute(core, calc).await,
+        // Решение 513: поиск предельного объёма карточки — расчёт, не сделка (REST-стакан — фоном).
+        max: crate::gateway::patience::calc_scope(super::card_max::compute(core, calc)).await,
         links,
     }
 }

@@ -85,6 +85,8 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "venue.disconnected" => (WARN, "Связь с площадкой потеряна"),
         "venue.reconnected" => (OK, "Связь с площадкой восстановлена"),
         "venue.rate_limited" => (WARN, "Слишком частые запросы к площадке"),
+        "venue.waf_blocked" => (STOP, "WAF биржи блокирует запросы — пауза"),
+        "venue.waf_cleared" => (OK, "Блок WAF биржи снят"),
         "dex.receipts_stuck" => (WARN, "Данные блоков BSC отстают — пулы перечитаны"),
         "dex.node_stalled" => (STOP, "Узел BSC: блок не растёт"),
         "dex.hanji_book_failed" => (WARN, "Книга Hanji не опубликована"),

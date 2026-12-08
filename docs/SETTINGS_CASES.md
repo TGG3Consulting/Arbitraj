@@ -6097,6 +6097,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** да — пауза площадки после 429 — ордеров нет (*/reply.rs).
 - **Связанные ключи:** в описании не названы.
 - **Статус:** в релизе 141619bc.
+- **Смысл изменён:** решением 513 (08.12.2026, живой случай MEXC: 403 «WAF MEXC отклонил запрос» через 7 мин после запуска, 10 599 записей за 10 мин): было — пауза только после «слишком часто» (429/418 и коды лимита); стало — у MEXC и Binance она же пауза ВСЕХ запросов REST биржи после HTTP 403 WAF (src/gateway/waf_block.rs after_reply), журнал Error `venue.waf`, уведомления `venue.waf_blocked` / `venue.waf_cleared`. Что ставить для MEXC — *метод:* не меньше 120000 (бан IP по документации MEXC General Info — «from 2 minutes to 3 days»); решает Тигран. Не задана — паузы после 403 нет, каждый повторный 403 — запись Warn `venue.waf` (src/gateway/waf_block.rs). Статус: ещё не в релизе (ветка claude/mexc-waf).
 
 ### `venue.sbe_snapshot_limit`
 

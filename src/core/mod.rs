@@ -166,6 +166,7 @@ pub mod episode_worker;
 pub mod evaluate;
 pub mod exec_book;
 pub mod exec_book_fail;
+pub mod exec_book_flight;
 pub mod executor;
 pub mod executor_deploy;
 pub mod exit_gap;

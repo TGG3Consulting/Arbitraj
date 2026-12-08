@@ -210,7 +210,7 @@ pub fn frozen(
 pub use crate::gateway::frozen::walk;
 
 /// Ошибка «данные устарели». Ошибок нет.
-fn stale(ctx: &Ctx, ticker: &str, why: &str) -> GatewayError {
+pub(super) fn stale(ctx: &Ctx, ticker: &str, why: &str) -> GatewayError {
     ctx.tag(GatewayError::new(
         ErrorCode::StaleData,
         None,

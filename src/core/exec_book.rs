@@ -34,6 +34,9 @@
 //! неудачи, ошибка с кодом NotConfigured (застрявшая монета сразу Halted — stuck_quote.rs; ордер — как раньше алерт:
 //! sell_unsent.rs решает одинаково для этого кода и без кода).
 //!
+//! Решение 513: single-flight на ключ, без повтора при InsufficientPermissions / RateLimited, неудача запоминается
+//! сразу; расчётная котировка (patience::calc_scope) — фоном, без exec_scope — exec_book_flight.rs.
+//!
 //! Кто вызывает: core/trade_ops.rs (sell_value — котировка биржи; trade_seen — forget после ордера), core/worst.rs
 //! (worst_order — худшая цена биржи).
 //! От чего зависит: gateway (registry, contract quote_snapshot / quote_rest, frozen, patience exec_scope),
@@ -64,6 +67,8 @@ pub struct Books {
     snaps: HashMap<Key, QuoteSnapshot>,
     /// Решение 238 (ревью, п. 4): последняя неудача REST — когда и почему (exec_book_fail.rs).
     pub(super) fails: HashMap<Key, super::exec_book_fail::Failure>,
+    /// Решение 513: замки single-flight по ключу (exec_book_flight.rs).
+    pub(super) flights: HashMap<Key, std::sync::Arc<tokio::sync::Mutex<()>>>,
 }
 
 /// Память пути ордера под замком.
@@ -111,7 +116,9 @@ pub(super) async fn book_on(
             rest: true,
         });
     }
-    let stream = match crate::gateway::patience::exec_scope(x.quote_snapshot(on, side)).await {
+    // Решение 513: расчётная котировка (сигнал, модель круга, карточка) — фоном, сделка — exec_scope (exec_book_flight.rs).
+    let calc = crate::gateway::patience::is_calc();
+    let stream = match super::exec_book_flight::scoped(calc, x.quote_snapshot(on, side)).await {
         Ok(s) => {
             return Ok(Book {
                 snap: s,
@@ -121,12 +128,21 @@ pub(super) async fn book_on(
         Err(e) if e.code == ErrorCode::StaleData => e,
         Err(e) => return Err(OpError::from(&e)),
     };
+    // Решение 513: single-flight на ключ — параллельный вызов ждёт идущий запрос и берёт его итог (снимок или неудачу).
+    let _flight = super::exec_book_flight::enter(core, &key).await;
+    if let Some(s) = cached(core, &key, max) {
+        return Ok(Book {
+            snap: s,
+            rest: true,
+        });
+    }
     // Решение 238 (ревью, п. 4): REST недавно не ответил — без нового запроса.
     let ready = x.rest_book_prerequisite(on);
     if let Some(e) = super::exec_book_fail::recent(core, &key, &stream, ready.as_ref().err()) {
         return Err(e);
     }
-    let (result, local) = rest_attempt(x.as_ref(), on, side, ready).await;
+    let (result, local) =
+        super::exec_book_flight::rest_attempt(x.as_ref(), on, side, ready, calc).await;
     let first = match result {
         Ok(s) => return Ok(keep(core, key, s, &stream).await),
         Err(e) => e,
@@ -151,11 +167,18 @@ pub(super) async fn book_on(
             .await;
         return Err(OpError::not_configured(message));
     }
+    // Решение 513: WAF / нет прав и лимит — без повтора (повтор только усугубляет блок биржи).
+    if !local && super::exec_book_flight::no_retry(first.code) {
+        let why = format!("{}; без повтора: код {:?}", first.message, first.code);
+        return Err(failed(core, key, &stream, &why, local).await);
+    }
     let pause = setting(core, v, RETRY);
     let Some(ms) = pause else {
         let why = format!("{}; повтор не настроен: не задана {RETRY}", first.message);
         return Err(failed(core, key, &stream, &why, local).await);
     };
+    // Решение 513: неудача запоминается сразу, до паузы повтора (окно — exec_book_fail.rs).
+    let _ = super::exec_book_fail::remember(core, key.clone(), &first.message, local);
     let text = format!(
         "{}: {}; исполнимая котировка по REST не получена: {} — повтор через {ms} мс",
         v.0, stream.message, first.message
@@ -165,31 +188,19 @@ pub(super) async fn book_on(
         .log(Level::Warn, "core.exec_book", Some(&v.0), text, None)
         .await;
     tokio::time::sleep(Duration::from_millis(ms)).await;
-    let (result, local) = rest_attempt(x.as_ref(), on, side, x.rest_book_prerequisite(on)).await;
+    let (result, local) = super::exec_book_flight::rest_attempt(
+        x.as_ref(),
+        on,
+        side,
+        x.rest_book_prerequisite(on),
+        calc,
+    )
+    .await;
     match result {
         Ok(s) => Ok(keep(core, key, s, &stream).await),
         Err(e) => {
             let why = format!("{}; повтор через {ms} мс: {}", first.message, e.message);
             Err(failed(core, key, &stream, &why, local).await)
-        }
-    }
-}
-
-/// При отсутствующей локальной предпосылке HTTP не может дать котировку.
-async fn rest_attempt(
-    x: &dyn crate::gateway::contract::Venue,
-    asset: &Asset,
-    side: Side,
-    ready: crate::gateway::errors::GatewayResult<()>,
-) -> (crate::gateway::errors::GatewayResult<QuoteSnapshot>, bool) {
-    match ready {
-        Ok(()) => (
-            crate::gateway::patience::exec_scope(x.quote_rest(asset, side)).await,
-            false,
-        ),
-        Err(mut e) => {
-            e.message = format!("REST-стакан не запрошен: {}", e.message);
-            (Err(e), true)
         }
     }
 }

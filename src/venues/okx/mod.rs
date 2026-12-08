@@ -172,6 +172,14 @@ impl Venue for Okx {
         Ok(std::sync::Arc::new(f))
     }
 
+    /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
+    /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
+    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
+        let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
+        self.fees.get(&self.ctx, &symbol)?;
+        Ok(())
+    }
+
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         trade::trade(&self.ctx, &self.symbols, req, None).await

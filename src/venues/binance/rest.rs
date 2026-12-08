@@ -120,6 +120,17 @@ async fn send(
         }
         match crate::gateway::http::exchange_full(req, lim).await {
             Ok(r) => {
+                // Решение 513: 403 — WAF (rest-api «LIMITS»): общая пауза адаптера, журнал и уведомление; первый ответ не
+                // 403 — снятие (gateway/waf_block.rs).
+                let waf = crate::gateway::waf_block::after_reply(
+                    super::ctx::ID,
+                    "Binance",
+                    path,
+                    r.status.as_u16(),
+                    &ctx.settings,
+                    &ctx.journal,
+                )
+                .await;
                 let parsed = if HEAVY.try_with(|h| *h).unwrap_or(false) {
                     let (c, p) = (ctx.clone(), path.to_string());
                     tokio::task::spawn_blocking(move || reply::parse(&c, &p, &r, op))
@@ -128,6 +139,12 @@ async fn send(
                 } else {
                     reply::parse(ctx, path, &r, op)
                 };
+                let parsed = parsed.map_err(|mut e| {
+                    if let Some(n) = &waf {
+                        e.message = format!("{} — {n}", e.message);
+                    }
+                    e
+                });
                 return parsed.map_err(|e| errors::unsure(e, op));
             }
             // Резерв — только если запрос точно не дошёл; иначе ордер или вывод мог исполниться — не повторяем.

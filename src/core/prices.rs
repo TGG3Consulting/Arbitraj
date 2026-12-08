@@ -262,7 +262,8 @@ async fn compare(
         // иначе цены нет без σ, а σ нет без замеров цен сигнала (evaluate.rs). σ обязательна для входа.
         let model = crate::gateway::quote_purpose::scope(
             Signal,
-            super::settlement_model::signal(core, dir, qty),
+            // Решение 513: котировка сигнала — расчёт, не сделка (REST-стакан биржи круга — фоном через ограничитель).
+            crate::gateway::patience::calc_scope(super::settlement_model::signal(core, dir, qty)),
         )
         .await?;
         super::window_dex::note(core, dir, &model.buy, &model.sell, generation);

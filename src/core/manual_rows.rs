@@ -85,15 +85,13 @@ pub fn alert_record(a: &StuckAlert, bot: Decimal, unit: &str) -> ManualRecord {
     alert_record_sized(a, bot, unit, None)
 }
 
-/// Как alert_record; решение 514 (трейдеры, 08.12.2026): invested — вложено в сделку алерта (Deal::invested, в единице
-/// учёта; None — сделки нет в памяти, строк нет). Добавляет в «Цифры» «Размер ордера» (как в карточке сделки,
-/// core/deal_text.rs) и «Прибыль/убыток сейчас» в USDT: −убыток% × вложено / 100 (то же, что Deal::result_if по
-/// котировке продажи остатка; Deal::loss_pct_if — обратная формула); котировки нет — «не известна (нет котировки)».
+/// Как alert_record; решение 514 (трейдеры, 08.12.2026): deal — (Deal::invested, Deal::provisional_usd) сделки алерта
+/// (None — сделки нет в памяти, строк нет) — цифры «Вложено», «В итоге дня», «Прибыль/убыток сейчас» (problem_figures).
 pub fn alert_record_sized(
     a: &StuckAlert,
     bot: Decimal,
     unit: &str,
-    invested: Option<Decimal>,
+    deal: Option<(Decimal, Option<Decimal>)>,
 ) -> ManualRecord {
     let (t, v, q) = (&a.asset.ticker, &a.venue.0, a.qty);
     let id = a.id.clone();
@@ -110,7 +108,7 @@ pub fn alert_record_sized(
         venue: v.clone(),
         text: sized(
             Msg::new(hu::STOP, "Застрявшая монета — нужно решение").kv("Монеты", &coins),
-            invested,
+            deal,
             a.loss_pct,
         )
         .kv(loss_k, &loss)
@@ -222,15 +220,35 @@ pub fn holding_record(h: &ManualHolding, bot: Decimal, unit: &str) -> ManualReco
     }
 }
 
-/// Решение 514: «Размер ордера» и «Прибыль/убыток сейчас» в «Цифры» карточки застрявшей монеты. Принимает: сообщение,
-/// вложено (None — сделки нет, сообщение без изменений), убыток % при продаже сейчас (None — нет котировки).
-/// Возвращает: сообщение. Ошибок нет.
-fn sized(m: Msg, invested: Option<Decimal>, loss_pct: Option<Decimal>) -> Msg {
-    let Some(i) = invested else { return m };
-    let pnl = match loss_pct {
-        Some(l) if !i.is_zero() => hu::signed_usd(-l * i / Decimal::ONE_HUNDRED),
-        _ => "не известна (нет котировки)".to_string(),
-    };
-    m.kv("Размер ордера", hu::usd(i))
-        .kv("Прибыль/убыток сейчас", pnl)
+/// Решение 514 (Тигран 08.12.2026, трейдеры): цифры каждой проблемной карточки — как у «Сделка остановлена»:
+/// «Вложено» (Deal::invested), «В итоге дня» (Deal::provisional_usd; нет — «—») и «Прибыль/убыток сейчас» (итог при
+/// продаже остатка по котировке; нет котировки — «не известна (нет котировки)»). Принимает: сообщение, вложено,
+/// предварительный итог дня, прибыль/убыток сейчас в USDT. Возвращает: сообщение. Ошибок нет.
+pub fn problem_figures(
+    m: Msg,
+    invested: Decimal,
+    day: Option<Decimal>,
+    pnl: Option<Decimal>,
+) -> Msg {
+    m.kv("Вложено", hu::usd(invested))
+        .kv(
+            "В итоге дня",
+            day.map(hu::signed_usd).unwrap_or_else(|| "—".into()),
+        )
+        .kv(
+            "Прибыль/убыток сейчас",
+            pnl.map(hu::signed_usd)
+                .unwrap_or_else(|| "не известна (нет котировки)".into()),
+        )
+}
+
+/// Решение 514: цифры карточки застрявшей монеты. deal — (вложено, итог дня) сделки алерта; None — сделки нет,
+/// сообщение без изменений. Прибыль/убыток сейчас = −убыток% × вложено / 100 (= Deal::result_if, обратная
+/// Deal::loss_pct_if). Ошибок нет.
+fn sized(m: Msg, deal: Option<(Decimal, Option<Decimal>)>, loss_pct: Option<Decimal>) -> Msg {
+    let Some((i, day)) = deal else { return m };
+    let pnl = loss_pct
+        .filter(|_| !i.is_zero())
+        .map(|l| -l * i / Decimal::ONE_HUNDRED);
+    problem_figures(m, i, day, pnl)
 }

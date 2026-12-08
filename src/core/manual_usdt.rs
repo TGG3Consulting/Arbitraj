@@ -92,6 +92,15 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
                 hu::route(v, to)
             ))
             .kv("Лежат на", hu::venue(v))
+            // Решение 514: «Вложено» и «В итоге дня» — как у «Сделка остановлена»; монеты проданы — строки
+            // «Прибыль/убыток сейчас» нет.
+            .kv("Вложено", hu::usd(d.invested))
+            .kv(
+                "В итоге дня",
+                d.provisional_usd
+                    .map(hu::signed_usd)
+                    .unwrap_or_else(|| "—".into()),
+            )
             .reason(why)
             .todo(todo)
             .id(id)

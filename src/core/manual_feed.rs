@@ -46,15 +46,13 @@ pub fn halted_record(d: &Deal, unit: &str) -> ManualRecord {
     let rest = super::credit_fact::rest(d).unwrap_or_default();
     let empty = (d.qty <= Decimal::ZERO && rest <= Decimal::ZERO)
         .then(|| "монет в сделке нет — закройте её «Продано вручную»".to_string());
-    let est = d
-        .provisional_usd
-        .map(crate::notify::human::signed_usd)
-        .unwrap_or_else(|| "—".into());
     let full = last_note(d);
     // Решение 236: выручка продаж бота — видна в записи (ввод «Продано вручную» к ней прибавляется).
-    let mut text = Msg::new(STOP, "Сделка остановлена — ждёт разбора")
-        .card(super::deal_card::card(d))
-        .kv("Вложено", usd(d.invested));
+    let mut text =
+        Msg::new(STOP, "Сделка остановлена — ждёт разбора").card(super::deal_card::card(d));
+    // Решение 514: цифры проблемной карточки — общий источник (manual_rows.rs problem_figures); котировки продажи у
+    // остановленной сделки в записи нет — «не известна».
+    text = super::manual_rows::problem_figures(text, d.invested, d.provisional_usd, None);
     if d.proceeds > Decimal::ZERO {
         text = text.kv("Выручка бота", usd(d.proceeds));
     }
@@ -72,11 +70,7 @@ pub fn halted_record(d: &Deal, unit: &str) -> ManualRecord {
         object_id: d.id.clone(),
         deal_id: d.id.clone(),
         venue: v.clone(),
-        text: text
-            .kv("В итоге дня", &est)
-            .reason(&full)
-            .id(&d.id)
-            .render(),
+        text: text.reason(&full).id(&d.id).render(),
         reason: crate::notify::reason::short(&full),
         reason_full: full.clone(),
         holders: Vec::new(),
@@ -139,8 +133,10 @@ impl Core {
         let mut v: Vec<ManualRecord> = alerts
             .iter()
             .map(|a| {
-                // Решение 514: вложено в сделку — «Размер ордера» и «Прибыль/убыток сейчас» в карточке.
-                let inv = lk(&self.inner.deals).get(&a.deal_id).map(|d| d.invested);
+                // Решение 514: «Вложено», «В итоге дня», «Прибыль/убыток сейчас» — из сделки алерта.
+                let inv = lk(&self.inner.deals)
+                    .get(&a.deal_id)
+                    .map(|d| (d.invested, d.provisional_usd));
                 alert_record_sized(a, bot(&a.deal_id), &unit(&a.venue), inv)
             })
             .collect();

@@ -63,6 +63,8 @@ fn build(
     .card(super::deal_card::card(d))
     .kv(held_label, format!("{usdc} {s} на {cex}"))
     .kv("Наш лимит", miss.limit.normalize().to_string());
+    // Решение 514: цифры проблемной карточки — как у «Сделка остановлена» (manual_rows.rs problem_figures).
+    text = super::manual_rows::problem_figures(text, d.invested, d.provisional_usd, None);
     if got > Decimal::ZERO {
         text = text.kv("Уже получено", usd(got));
     }

@@ -10,6 +10,7 @@
 //! 3. Расчётная котировка (gateway/patience.rs calc_scope: сигнал, модель денежного круга, карточка) — без exec_scope и
 //!    классом Background: адаптер пропускает её через свой ограничитель как фон (MEXC ip_weight.rs). Сделка и её
 //!    дочерние — exec_scope, как раньше (приоритет).
+//!
 //! Кто вызывает: core/exec_book.rs (book_on).
 //! От чего зависит: exec_book.rs (память Inner.exec_books, Key), gateway (contract, patience, urgency, errors).
 //! Настройки: нет своих.

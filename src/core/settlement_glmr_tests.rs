@@ -239,7 +239,7 @@ async fn split_after_restart_counts_once() {
     let core = super::test_core::open(&d).await;
     let mut again = lk(&core.inner.deals).get(&id).cloned().expect("круг после перезапуска");
     assert_eq!(again.invested, dec("100"));
-    super::settlement_rest::split(&core, &mut again, again.qty, "x").await.unwrap();
+    super::settlement_rest::split(&core, &mut again, dec(QTY), "x").await.unwrap();
     assert_eq!((again.invested, again.spent, again.plan_profit_usd, again.qty), first);
     let c = lk(&core.inner.deals).get(&format!("{id}s")).cloned().unwrap();
     assert_eq!((c.qty, c.invested, c.spent, c.plan_profit_usd), (dec(QTY), dec("100"), dec("2"), dec("0.79")));

@@ -8,6 +8,7 @@
 //! - исход вывода не прочитан (SQLite) — средств не двигаем, сделка видна с причиной;
 //! - split после перезапуска между выделением позиции и закрытием круга — вложенное/затраты/план ровно один раз;
 //! - доказательство прироста (proven) на цифрах GLMR.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: test_core.rs, settlement_close_tests.rs (поручение bingx → base_dex), settlement_stuck.rs,
 //! settlement_cycle_gate.rs, settlement_withdrawal.rs, gateway/settlement_intent.rs, withdraw_recovery.rs.

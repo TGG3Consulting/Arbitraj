@@ -402,6 +402,8 @@ mod settlement_run;
 mod settlement_signals;
 mod settlement_state;
 #[cfg(test)]
+mod settlement_glmr_tests;
+#[cfg(test)]
 mod settlement_steps_tests;
 mod settlement_stuck;
 #[cfg(test)]

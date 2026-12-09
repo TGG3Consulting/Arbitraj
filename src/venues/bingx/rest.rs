@@ -50,6 +50,9 @@ pub async fn signed(
     op: Op,
 ) -> GatewayResult<Value> {
     let (key, secret) = ctx.keys()?;
+    // Решение 515: в области проверенного счёта (cash_signer::scope — круг, восстановление Spot/Funding) запрос
+    // подписывается только ключом с тем же отпечатком; другой ключ — отказ до отправки. Вне области — без изменений.
+    crate::gateway::cash_signer::verify(&key).map_err(|e| ctx.tag(e))?;
     let recv = ctx.int("venue.recv_window_ms")?;
     if recv > MAX_RECV_WINDOW_MS {
         return Err(ctx.tag(GatewayError::new(

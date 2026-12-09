@@ -315,8 +315,10 @@ async fn run(
             (Some(a), Some(b), Some(wallet))
                 if a.identical(b) && !matches!(ride.seat, super::coin_ride::Seat::Join(_)) =>
             {
+                // Решение 515: снимок Spot/Funding до покупки — и в денежный круг (живая GLMR 09.12.2026).
+                let snapshot = withdrawal_snapshot.take();
                 Box::pin(super::settlement_run::begin(
-                    core, a, &plan, wallet, decided, slot,
+                    core, a, &plan, wallet, decided, (slot, snapshot),
                 ))
                 .await
             }

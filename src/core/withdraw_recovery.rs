@@ -19,6 +19,9 @@ use super::op_error::OpError;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Balances {
+    /// Решение 515: отпечаток ключа BingX, которым подписано чтение снимка (cash_signer); None — старые записи.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signer: Option<String>,
     spot_free: Decimal,
     spot_total: Decimal,
     funding_free: Decimal,
@@ -49,6 +52,7 @@ async fn balances(gw: &dyn Venue, ticker: &Asset) -> Result<(Balances, String), 
     let (funding_free, funding_total, funding_name) = account(AccountRole::ToTrading)?;
     Ok((
         Balances {
+            signer: None,
             spot_free,
             spot_total,
             funding_free,
@@ -113,16 +117,40 @@ pub(super) fn start_snapshot(core: &Core, venue: &VenueId, asset: &Asset) -> Opt
         if sender.is_closed() || reserve_read(started).is_err() {
             return;
         }
+        // Решение 515: снимок читается под отпечатком ключа счёта; ключ не прочитан — снимка нет.
+        let Ok(signer) = gw.settlement_account() else {
+            return;
+        };
+        let read = crate::gateway::cash_signer::scope(signer.clone(), balances(gw.as_ref(), &ticker));
         tokio::select! {
             _ = sender.closed() => {}
-            read = balances(gw.as_ref(), &ticker) => {
-                if let Ok((before, _)) = read {
+            read = read => {
+                if let Ok((mut before, _)) = read {
+                    before.signer = Some(signer);
                     let _ = sender.send((started, before));
                 }
             }
         }
     });
     Some(Snapshot(receiver))
+}
+
+/// Снимок для тестов на записанных цифрах (живая GLMR 09.12.2026): Spot свободно/всего, Funding свободно/всего.
+#[cfg(test)]
+pub(super) fn test_balances(v: [Decimal; 4], signer: Option<&str>) -> Balances {
+    Balances {
+        signer: signer.map(str::to_owned),
+        spot_free: v[0],
+        spot_total: v[1],
+        funding_free: v[2],
+        funding_total: v[3],
+    }
+}
+
+/// Решение 515: доказанный прирост (spot, funding) сделки — для тестов GLMR.
+#[cfg(test)]
+pub(super) fn test_proven(b: &Balances, a: &Balances, qty: Decimal) -> Option<(Decimal, Decimal)> {
+    proven(b, a, qty)
 }
 
 pub(super) fn take_snapshot(core: &Core, deal: &Deal, snapshot: Snapshot) -> Option<Balances> {
@@ -324,7 +352,26 @@ fn queue_check(core: &Core, id: String) {
     });
 }
 
+/// Решение 515: позиция из денежного круга (план settlement_cycle_gate::RECOVERY) сверяется, переводит Funding → Spot и
+/// продаёт только ключом счёта круга, которым прочитан снимок до покупки: отпечатки не совпали или нет — без движения;
+/// совпали — всё под cash_signer::scope (подпись BingX другим ключом блокируется до отправки, venues/bingx/rest.rs).
 pub(super) async fn check(core: &Core, id: &str, auto: bool) -> Result<String, String> {
+    let bound = lk(&core.inner.alerts).get(id).and_then(|(_, deal)| {
+        let plan = deal.plan.get(super::settlement_cycle_gate::RECOVERY)?;
+        let expected = plan.get("signer").and_then(|v| v.as_str()).map(str::to_owned);
+        let seen = deal.withdrawal_balance_before.as_ref().and_then(|b| b.signer.clone());
+        Some(expected.filter(|e| Some(e) == seen.as_ref()))
+    });
+    match bound {
+        None => check_bound(core, id, auto).await,
+        Some(None) => Err("Счёт круга и снимок Spot/Funding до покупки не подтверждены одним ключом".into()),
+        Some(Some(signer)) => {
+            crate::gateway::cash_signer::scope(signer, check_bound(core, id, auto)).await
+        }
+    }
+}
+
+async fn check_bound(core: &Core, id: &str, auto: bool) -> Result<String, String> {
     let mut moved = false;
     let result = check_once(core, id, auto, &mut moved).await;
     if moved {
@@ -472,6 +519,7 @@ mod tests {
         let (spot_free, spot_total) = cat(spot);
         let (funding_free, funding_total) = cat(fund);
         Balances {
+            signer: None,
             spot_free,
             spot_total,
             funding_free,

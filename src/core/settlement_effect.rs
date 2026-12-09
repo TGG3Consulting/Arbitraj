@@ -196,5 +196,5 @@ pub async fn order(
 }
 
 pub use super::settlement_withdrawal::{
-    close_refused, previous_withdrawal, refused_withdrawal, withdraw,
+    close_refused, last_refusal, previous_withdrawal, refused_withdrawal, withdraw,
 };

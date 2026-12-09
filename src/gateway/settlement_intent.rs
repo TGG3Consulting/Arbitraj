@@ -342,6 +342,33 @@ pub async fn archive_attempt(
     original: &Entry,
     reason: &str,
 ) -> Result<(), String> {
+    archive(db, key, original, reason, None).await
+}
+
+/// Решение 515 (живая GLMR 09.12.2026): отказ площадки на сам POST вывода (вывод не создан) — архив попытки, как
+/// archive_attempt, плюс код ошибки шлюза в поле `unsent_code` записи этой попытки (`ключ/closed/<свой ID>`). После
+/// перезапуска по нему однозначно видно, что биржа отказала ДО создания вывода и каким типом ошибки; отказ после
+/// принятия (close_refused) и найденный по своему ID отказ кода не получают. Принимает: как archive_attempt и код.
+/// Ошибки: как archive_attempt.
+pub async fn archive_unsent(
+    db: &Db,
+    key: &str,
+    original: &Entry,
+    reason: &str,
+    code: ErrorCode,
+) -> Result<(), String> {
+    let code = serde_json::to_value(code).map_err(|e| e.to_string())?;
+    let code = code.as_str().map(str::to_owned);
+    archive(db, key, original, reason, code).await
+}
+
+async fn archive(
+    db: &Db,
+    key: &str,
+    original: &Entry,
+    reason: &str,
+    code: Option<String>,
+) -> Result<(), String> {
     // Хеш транзакции DEX (venue_ref) или свой ID вывода биржи (client_id: requestId Bybit и аналоги — у отказанного до
     // создания вывода ID площадки нет).
     let hash = original
@@ -355,8 +382,8 @@ pub async fn archive_attempt(
     let dst = format!("{key}/closed/{hash}");
     let key = key.to_owned();
     let n = db.ledger().write(move |c| c.execute(
-        "UPDATE core_state SET id=?1,body=json_object('attempt',json(body),'closed',?2),updated_at=?3 WHERE kind IN (?4,?7) AND id=?5 AND body=?6",
-        params![dst,reason,Utc::now().to_rfc3339(),KIND,key,prior.as_str(),LEGACY],
+        "UPDATE core_state SET id=?1,body=json_object('attempt',json(body),'closed',?2,'unsent_code',?8),updated_at=?3 WHERE kind IN (?4,?7) AND id=?5 AND body=?6",
+        params![dst,reason,Utc::now().to_rfc3339(),KIND,key,prior.as_str(),LEGACY,code],
     )).await.map_err(|e| e.to_string())?;
     if n == 1 {
         Ok(())

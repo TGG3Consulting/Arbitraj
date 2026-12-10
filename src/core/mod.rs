@@ -364,7 +364,6 @@ mod settlement_close_tests;
 mod settlement_rest_return_tests;
 #[cfg(test)]
 mod settlement_sell_gate_tests;
-mod settlement_convert_auto;
 #[cfg(test)]
 mod settlement_convert_halted_tests;
 mod settlement_convert_miss;

@@ -144,6 +144,8 @@ impl Eval {
                 window,
             );
         }
+        // Решение 510: причина «нет цены» — NoPriceReason; текст разбора записи — через From<String>.
+        let prices = prices.map_err(crate::core::no_price::NoPriceReason::from);
         let view = self.signals.update(&d.dir, prices, &Params::read(s), now);
         let state = serde_json::to_value(&view.state).unwrap_or(Value::Null);
         let (kind, why) = match &state {

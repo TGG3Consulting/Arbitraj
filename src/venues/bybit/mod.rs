@@ -259,6 +259,13 @@ impl Venue for Bybit {
         Ok(std::sync::Arc::new(f))
     }
 
+    /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
+    /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
+    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
+        self.fees.get(&self.ctx, &self.ctx.symbol(&asset.ticker)?)?;
+        Ok(())
+    }
+
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         trade::trade(&self.ctx, &self.symbols, req, None).await

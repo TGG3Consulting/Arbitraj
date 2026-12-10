@@ -83,7 +83,8 @@ pub async fn check(
             )
         });
         // Восстановление справочника для учёта не задерживает продажу уже зачисленного актива.
-        tokio::spawn(async move {
+        // Решение 502: класс срочности родителя (Trade на пути сделки) — в задачу (task_local не наследуется).
+        tokio::spawn(crate::gateway::urgency::inherit(async move {
             let current = super::settlement_unit::confirmed(&core, &dir).await.ok();
             let proof = proof.as_ref().map(|(id, s, r, w)| CreditProof {
                 accepted_id: id,
@@ -107,7 +108,7 @@ pub async fn check(
                 carry,
             )
             .await;
-        });
+        }));
         return;
     }
     record(

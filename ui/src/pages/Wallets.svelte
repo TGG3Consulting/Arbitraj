@@ -7,7 +7,9 @@
     говорит, что нужна разблокировка. Ключ на экран не приходит никогда (только имя секрета и адрес).
     Данные — GET /api/wallets; перечитываются по записи журнала wallets.changed и при переподключении.
   Кто вызывает: App.svelte.
-  От чего зависит: lib/api.js, lib/live.svelte.js, components/WalletList.svelte, components/WalletMap.svelte.
+  Решение 497 (spec-T Б): блок «Купить газ» (components/GasBuy.svelte) — кошельки без газа на отмену.
+  От чего зависит: lib/api.js, lib/live.svelte.js, components/WalletList.svelte, components/WalletMap.svelte,
+    components/GasBuy.svelte.
   Настройки: нет (кошельки и маппинг — свои таблицы с историей, не настройки).
 -->
 <script>
@@ -16,6 +18,7 @@
   import { flight } from '../lib/flight.js';
   import WalletList from '../components/WalletList.svelte';
   import WalletMap from '../components/WalletMap.svelte';
+  import GasBuy from '../components/GasBuy.svelte';
 
   let view = $state(null);
   let error = $state('');
@@ -71,6 +74,8 @@
 {:else}
   <WalletMap {view} onchange={load} />
 {/if}
+
+<GasBuy />
 
 <style>
   .tabs {

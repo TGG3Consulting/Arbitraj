@@ -22,6 +22,10 @@ pub struct Layout {
     pub router: Address,
     pub permit: Address,
     pub infrastructure: [B256; 6],
+    /// dex.universal_router_version = ring_few_bsc: Universal Router BSC 0x1Fb6ef96… (Sourcify exact_match, chain 56):
+    /// FEW_V2_SWAP_EXACT_IN без isOriginalOutput — платит Few-обёрткой path[0] и выдаёт Few-обёртку path[1];
+    /// underlying возвращает отдельная команда UNWRAP_FEW_TOKEN (0x28). У Ethereum 0xEff87A51… — флаг 0xa0.
+    pub unwrap_command: bool,
 }
 
 impl Layout {
@@ -65,6 +69,7 @@ impl Layout {
                 .iter()
                 .map(|x| x.as_str()?.parse().ok())
                 .collect::<Option<Vec<_>>>()?,
+            unwrap_command: s["dex.universal_router_version"] == "ring_few_bsc",
         })
     }
 }
@@ -76,7 +81,9 @@ pub fn active(ctx: &Ctx, id: &str) -> GatewayResult<Layout> {
             format!("Ring {id}: проверьте {key}"),
         )
     };
-    if ctx.dex_text("dex.universal_router_version", id)? != "ring_few"
+    let version = ctx.dex_text("dex.universal_router_version", id)?;
+    let unwrap_command = version.trim() == "ring_few_bsc";
+    if !(unwrap_command || version.trim() == "ring_few")
         || ctx.dex_text("dex.v2_fee_source", id)? != "fixed"
         || ctx.dex_dec("dex.v2_fee_pct", id)? != Decimal::new(3, 1)
     {
@@ -101,12 +108,16 @@ pub fn active(ctx: &Ctx, id: &str) -> GatewayResult<Layout> {
         .collect::<Option<Vec<_>>>()
         .and_then(|v| v.try_into().ok())
         .ok_or_else(|| invalid("dex.ring_infrastructure_hashes"))?;
-    let direct: Vec<Address> = ctx
-        .dex_list("dex.ring_direct_assets", id)?
-        .iter()
-        .map(|v| v.parse().ok())
-        .collect::<Option<_>>()
-        .ok_or_else(|| invalid("dex.ring_direct_assets"))?;
+    // У ring_few_bsc прямой оплаты underlying нет (0x23 платит обёрткой): каждый вход — через WRAP_FEW_TOKEN.
+    let direct: Vec<Address> = if unwrap_command {
+        Vec::new()
+    } else {
+        ctx.dex_list("dex.ring_direct_assets", id)?
+            .iter()
+            .map(|v| v.parse().ok())
+            .collect::<Option<_>>()
+            .ok_or_else(|| invalid("dex.ring_direct_assets"))?
+    };
     let layout = Layout {
         native: ctx.addr("dex.native_wrapped")?,
         factory: ctx.dex_addr("dex.factory", id)?,
@@ -121,6 +132,7 @@ pub fn active(ctx: &Ctx, id: &str) -> GatewayResult<Layout> {
         wrapper_runtime: read_hash("dex.few_runtime_hash")?,
         direct,
         infrastructure,
+        unwrap_command,
     };
     let unique = |v: &[Address]| {
         !v.contains(&Address::ZERO) && v.iter().collect::<BTreeSet<_>>().len() == v.len()

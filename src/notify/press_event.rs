@@ -51,6 +51,7 @@ impl Ctx<'_> {
         // Ответ Тиграна 18.11: кнопки тревог, которые двигают деньги, продают, разворачивают или снимают очередь, —
         // не старше notify.dialog_ttl_s по времени тревоги.
         if super::press_event_ttl::MONEY.contains(&op)
+            && !super::press_event_ttl::gas_held(op, arg)
             && let Err(why) = self.fresh_at(sent)
         {
             return self.answer(&q.id, Some(&why)).await;
@@ -61,6 +62,8 @@ impl Ctx<'_> {
             "od" => return self.ev_deal(q, msg, arg).await,
             "oe" => super::press_event_coin::ev_entry(self, arg),
             "ub" => super::press_event_coin::ev_unblock(self, arg),
+            // Решение 497 (M1, Р18.1): ответ на «Продать?» — сразу команда ядра, без срока (кода нет в MONEY).
+            "gc" => return self.gas_cap_answer(q, msg, arg).await,
             _ => return self.money_button(q, msg, op, arg, sent).await,
         };
         self.log(
@@ -126,7 +129,9 @@ impl Ctx<'_> {
                 "Снять очередь при незанятом nonce",
                 format!(
                     "Очередь кошелька {who} остановлена: {reason}. Удержано: {tx}.\n⚠️ Nonce ещё не занят в блоке — \
-                     висящая транзакция может пройти позже. Всё равно снять очередь?"
+                     висящая транзакция может пройти позже. Если бот подаёт её отмену, очередь снимется сама по \
+                     квитанции, а первая транзакция после ручного снятия может быть вытеснена отменой. Всё равно \
+                     снять очередь?"
                 ),
             )
         } else {

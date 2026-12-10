@@ -148,7 +148,7 @@ async fn direct_buy_and_sell_dispatch_bare_before_channel_signatures_and_recover
         let (unlock,wait)=std::sync::mpsc::channel::<()>();
         let (entered,started)=tokio::sync::oneshot::channel();
         let db=ctx.journal.db().clone();
-        let writer=tokio::spawn(async move{db.ledger().write(move|_|{
+        let writer=tokio::spawn(async move{db.wallet().write(move|_|{
             let _=entered.send(());
             wait.recv_timeout(Duration::from_secs(8)).map_err(|_|rusqlite::Error::InvalidQuery)?;
             Ok(())

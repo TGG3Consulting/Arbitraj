@@ -1,0 +1,72 @@
+{
+ "nonce70_исходная": {
+  "hash": "0xfbc4366a02ec660c8dfccc67c27c60af2853ae8137ab059e92f478f4690c643f",
+  "узел_знает": false,
+  "tx": null,
+  "квитанция": null
+ },
+ "nonce70_отмена1": {
+  "hash": "0xe5c82b75b2d0fa961b818cf078369fb188543e3d98b7bda3a06100424865cd79",
+  "узел_знает": false,
+  "tx": null,
+  "квитанция": null
+ },
+ "nonce70_отмена2": {
+  "hash": "0x792835f3602ffcb2e280867d29d120d1942d6727a36fefc0fcaef76bd70a49e2",
+  "узел_знает": false,
+  "tx": null,
+  "квитанция": null
+ },
+ "nonce70_отмена3": {
+  "hash": "0xc4c770c1ffaa2fe4feb580f0bca72d6ff5733aadc82d954fb488fcc485835065",
+  "узел_знает": true,
+  "tx": {
+   "from": "0xa9c3cacff416e644dec51986dfd0e17cc2132817",
+   "to": "0xa9c3cacff416e644dec51986dfd0e17cc2132817",
+   "nonce": "0x46",
+   "maxFeePerGas": "0xcc2ead",
+   "maxPriorityFeePerGas": "0x157000",
+   "gasPrice": "0x86f655",
+   "gas": "0x6270",
+   "blockNumber": "0x3f6ca00",
+   "type": "0x2"
+  },
+  "квитанция": {
+   "status": "0x1",
+   "blockNumber": "0x3f6ca00",
+   "gasUsed": "0x5208",
+   "effectiveGasPrice": "0x86f655"
+  }
+ },
+ "nonce51_исходная": {
+  "hash": "0xfe7c7924e823166fb3da0d4f32938a27b9e943923cdc76e8d2ed72b8d2ad8743",
+  "узел_знает": false,
+  "tx": null,
+  "квитанция": null
+ },
+ "nonce51_отмена": {
+  "hash": "0x58eedba2cabbf28ad6d0c958436925f6a6576460cbbaf40edb5776167bd32ae6",
+  "узел_знает": true,
+  "tx": {
+   "from": "0x1c8f435a7a86a47490e9c9e15cd1af573985d94d",
+   "to": "0x1c8f435a7a86a47490e9c9e15cd1af573985d94d",
+   "nonce": "0x33",
+   "maxFeePerGas": "0xa66e13",
+   "maxPriorityFeePerGas": "0x111700",
+   "gasPrice": "0x829d55",
+   "gas": "0x6270",
+   "blockNumber": "0x3f6ca00",
+   "type": "0x2"
+  },
+  "квитанция": {
+   "status": "0x1",
+   "blockNumber": "0x3f6ca00",
+   "gasUsed": "0x5208",
+   "effectiveGasPrice": "0x829d55"
+  }
+ },
+ "w2_nonce_now": {
+  "latest": 71,
+  "pending": 71
+ }
+}

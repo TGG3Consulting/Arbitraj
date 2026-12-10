@@ -85,6 +85,6 @@ pub async fn run(
             ));
         }
     }
-    let slot = nonces.acquire(ctx).await?;
+    let slot = nonces.acquire_as(ctx, "approve заранее", &req.deal_id).await?;
     super::swap_send::send_approvals(env, &slot, &approvals).await
 }

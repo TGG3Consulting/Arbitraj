@@ -32,7 +32,10 @@ pub(super) async fn begin(
     plan: &Calc,
     wallet: &DexAccountId,
     decided: chrono::DateTime<chrono::Utc>,
-    slot: Option<super::withdraw_limit::Slot>,
+    (slot, snapshot): (
+        Option<super::withdraw_limit::Slot>,
+        Option<super::withdraw_recovery::Snapshot>,
+    ),
 ) -> Result<(), String> {
     let d = &plan.direction;
     m.ensure(core)?;
@@ -98,6 +101,9 @@ pub(super) async fn begin(
         super::ledger::open(core, d, data, model.profit_quote, Some(wallet.clone()))
     };
     deal.decided_at = Some(decided);
+    // Решение 515: снимок Spot/Funding до покупки (не ждём его: не готов или старше 3 с — None), как обычная ветка.
+    deal.withdrawal_balance_before =
+        snapshot.and_then(|s| super::withdraw_recovery::take_snapshot(core, &deal, s));
     deal.note(format!(
         "Расчёт через {} и {}, предел списания {} {}",
         m.asset.ticker, m.quote, mandate.quote_cap, m.quote

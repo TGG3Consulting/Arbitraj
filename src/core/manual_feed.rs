@@ -15,7 +15,7 @@ use crate::notify::human::{Msg, STOP, usd};
 
 use super::deal::Deal;
 use super::engine::{Core, lk};
-use super::manual_rows::{alert_record, btn, holding_record, sold};
+use super::manual_rows::{alert_record_sized, btn, holding_record, sold};
 use super::usdt_return_state::UsdtReturn;
 
 /// Последняя запись хронологии сделки без «Предварительный убыток» и «В итог дня» — причина остановки.
@@ -40,15 +40,13 @@ pub fn halted_record(d: &Deal, unit: &str) -> ManualRecord {
     let rest = super::credit_fact::rest(d).unwrap_or_default();
     let empty = (d.qty <= Decimal::ZERO && rest <= Decimal::ZERO)
         .then(|| "монет в сделке нет — закройте её «Продано вручную»".to_string());
-    let est = d
-        .provisional_usd
-        .map(crate::notify::human::signed_usd)
-        .unwrap_or_else(|| "—".into());
     let full = last_note(d);
     // Решение 236: выручка продаж бота — видна в записи (ввод «Продано вручную» к ней прибавляется).
-    let mut text = Msg::new(STOP, "Сделка остановлена — ждёт разбора")
-        .card(super::deal_card::card(d))
-        .kv("Вложено", usd(d.invested));
+    let mut text =
+        Msg::new(STOP, "Сделка остановлена — ждёт разбора").card(super::deal_card::card(d));
+    // Решение 514: цифры проблемной карточки — общий источник (manual_rows.rs problem_figures); котировки продажи у
+    // остановленной сделки в записи нет — «не известна».
+    text = super::manual_rows::problem_figures(text, d.invested, d.provisional_usd, None);
     if d.proceeds > Decimal::ZERO {
         text = text.kv("Выручка бота", usd(d.proceeds));
     }
@@ -66,11 +64,7 @@ pub fn halted_record(d: &Deal, unit: &str) -> ManualRecord {
         object_id: d.id.clone(),
         deal_id: d.id.clone(),
         venue: v.clone(),
-        text: text
-            .kv("В итоге дня", &est)
-            .reason(&full)
-            .id(&d.id)
-            .render(),
+        text: text.reason(&full).id(&d.id).render(),
         reason: crate::notify::reason::short(&full),
         reason_full: full.clone(),
         holders: Vec::new(),
@@ -111,6 +105,13 @@ impl Core {
     /// вернулись» — в порядке
     /// таблиц экрана; внутри вида — по времени (старые сверху), остановленные — как Core::halted. Ошибок нет.
     pub fn manual_records(&self) -> Vec<ManualRecord> {
+        // Решение 514: сделка алерта — из той же записи (alerts хранит (алерт, сделка)); в inner.deals застрявшей сделки
+        // может не быть — тогда «Вложено» и «В итоге дня» пропали бы (живой случай 08.12, Poloniex, «Попыток: 3»).
+        let alert_deal: std::collections::HashMap<String, (Decimal, Option<Decimal>)> =
+            lk(&self.inner.alerts)
+                .values()
+                .map(|(a, d)| (a.id.clone(), (d.invested, d.provisional_usd)))
+                .collect();
         let mut alerts: Vec<StuckAlert> = lk(&self.inner.alerts)
             .values()
             .filter(|(a, _)| a.visible())
@@ -132,7 +133,14 @@ impl Core {
         let unit = |v: &crate::core::types::VenueId| super::quote_unit::of(self, v);
         let mut v: Vec<ManualRecord> = alerts
             .iter()
-            .map(|a| alert_record(a, bot(&a.deal_id), &unit(&a.venue)))
+            .map(|a| {
+                // Решение 514: «Вложено», «В итоге дня», «Прибыль/убыток сейчас» — из сделки алерта.
+                let inv = lk(&self.inner.deals)
+                    .get(&a.deal_id)
+                    .map(|d| (d.invested, d.provisional_usd))
+                    .or_else(|| alert_deal.get(&a.id).copied());
+                alert_record_sized(a, bot(&a.deal_id), &unit(&a.venue), inv)
+            })
             .collect();
         v.extend(
             holdings

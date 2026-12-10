@@ -57,6 +57,7 @@ pub async fn slow(core: &Core, t: Touched) {
         }
         // Решение 248: замер выхода продажи ниже модели — закрыть для входа; свежие налоги — снять, если сошлись.
         Touched::ExitGap(g) => super::exit_gap::on_gap(core, g).await,
+        Touched::WalletPersist(p) => super::wallet_persist::on(core, p).await,
         Touched::CoinCheck(c) => super::exit_gap::on_check(core, &c).await,
         _ => {}
     }

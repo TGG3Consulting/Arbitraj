@@ -152,6 +152,8 @@ pub async fn time_of_new_head(heads: &Heads, ctx: &Ctx, number: u64) {
         return;
     }
     if let Ok(t) = fetch(ctx, number, false).await {
+        // Решение 503: возраст головы — замер здоровья узла для динамического темпа (node/pace_adapt.rs).
+        ctx.pace.note_head_age(age_ms(t.millis));
         heads.remember_time(number, t);
     }
 }

@@ -66,12 +66,29 @@ pub async fn trade(
                 super::exec::maverick_two_wire::cancelled(ctx,proof,hash,h,n,&r).await?;
             }
             let queue = super::resolve::release_if_ours(p, hash, Some(n), false).await;
-            let out = single_rebuild::cancelled(ctx, c, hash, (h, r), &queue);
+            // Решение 497 (Q1): nonce занят не отменой ЭТОЙ транзакции (прежней операцией или её отменой) — газ той
+            // квитанции в факт этой сделки не идёт (его платит прежняя сделка).
+            let own = c.cancels.as_ref().is_some_and(|l| l.contains(&h));
+            let out = single_rebuild::cancelled(ctx, c, hash, (h, r), &queue, own);
             super::resolve::tip_gas(p, c, out).await.map(Some)
         }
         Verdict::Odd(why) => {
             if c.module_order().is_some() || c.registered_v3.as_deref().is_some_and(|p|p.market.maverick) {
                 return Err(ctx.err(ErrorCode::OutcomeUnknown,format!("Конфликт исхода подписанного обмена {hash}: {why}")));
+            }
+            // Решение 497 (W2): nonce занят транзакцией не из наших хешей — найти её в блоке (wallet/nonce_find.rs);
+            // пустая отмена кошелька (перевод себе без данных) — «не исполнено», как наша отмена.
+            let wallet = match c.wallet { Some(w) => w, None => signer::address(ctx)? };
+            let head = p.heads.fresh(ctx)?.number;
+            let row = super::wallet::queue_store::cancels_load(ctx).await.ok().flatten();
+            let first = row.filter(|r| r.nonce == n).and_then(|r| r.first_block);
+            if let Some((_, tx)) = super::wallet::nonce_find::find(ctx, wallet, n, (head, first)).await?
+                && super::wallet::nonce_find::kind(&tx) == super::wallet::nonce_find::Kind::EmptyCancel
+                && let Some(r) = receipt::read(ctx, tx.hash).await?
+            {
+                let queue = super::resolve::release_if_ours(p, hash, Some(n), false).await;
+                let out = single_rebuild::cancelled(ctx, c, hash, (tx.hash, r), &queue, true);
+                return super::resolve::tip_gas(p, c, out).await.map(Some);
             }
             let queue = super::resolve::release_if_ours(p, hash, Some(n), false).await;
             Err(ctx.err(
@@ -94,7 +111,7 @@ pub(super) async fn verdict(
     (hash, nonce): (B256, Option<u64>),
 ) -> GatewayResult<(u64, Verdict)> {
     let ctx = &p.ctx;
-    let cancels = c.cancels.clone().unwrap_or_default();
+    let mut cancels = c.cancels.clone().unwrap_or_default();
     let Some(n) = nonce.or(c.chain.as_ref().map(|t| t.nonce)) else {
         return Err(ctx.err(
             ErrorCode::NotApplicable,
@@ -105,6 +122,34 @@ pub(super) async fn verdict(
         Some(w) => w,
         None => signer::address(ctx)?,
     };
+    // Решение 497 (Q1): к отменам из «чем найти» — все наши хеши этого nonce из строки попыток (прежние операции и их
+    // отмены, замещения), кроме самой транзакции: квитанция любого = «не исполнена, nonce занят нашей транзакцией».
+    let row = super::wallet::queue_store::cancels_load(ctx).await.ok().flatten();
+    // Решение 497 (R1, шаг 11): замещения этого nonce — не «отмены»: вошедшее замещение — исполненный своп. Замещение —
+    // тот же своп той же исходной (меняются только amountOutMin и цена газа, exec/replace.rs): контекст разбора — «чем
+    // найти» исходной (subs_ctx = контекст строки, чья исходная = этот хеш). Замещения чужой исходной — человек.
+    let subs: Vec<B256> = row
+        .as_ref()
+        .filter(|r| r.nonce == n)
+        .map(|r| r.subs.clone())
+        .unwrap_or_default();
+    let own_subs = row.as_ref().is_some_and(|r| r.nonce == n && r.hash == hash);
+    for h in super::wallet::queue_store::Cancels::ours(row.as_ref(), n) {
+        if h != hash && !cancels.contains(&h) && !subs.contains(&h) {
+            cancels.push(h);
+        }
+    }
+    if !subs.is_empty()
+        && let Some((_, r)) = receipt::find(ctx, &subs).await?
+    {
+        if own_subs {
+            return Ok((n, Verdict::Ours(r)));
+        }
+        return Ok((
+            n,
+            Verdict::Odd(format!("nonce {n} занят замещением другой исходной транзакции — исход проверяет человек")),
+        ));
+    }
     let confirm = ctx.int("send.replaced_confirm_blocks")?;
     let head = p.heads.fresh(ctx)?.number;
     let deep_tag = format!("{:#x}", head.saturating_sub(confirm));

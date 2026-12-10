@@ -13,7 +13,11 @@ use super::routes::Tag;
 impl Notifier {
     /// Как send, с кнопками события (пусто — обычный send). Не ждёт Telegram — задание в очередь. Ошибок нет.
     pub async fn send_acts(&self, code: &str, venue: Option<&str>, text: &str, acts: Vec<Act>) {
-        if acts.is_empty() || super::glue::glued(code) {
+        // Решение 497 (А.6): склеиваемое событие — в пачку вместе с кнопками.
+        if super::glue::glued(code) {
+            return super::glue::push_acts(self, code, venue, text, acts);
+        }
+        if acts.is_empty() {
             return self.send(code, venue, text).await;
         }
         let snap = super::queue::snap(code, text);

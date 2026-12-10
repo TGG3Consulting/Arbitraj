@@ -4,7 +4,7 @@
 //! пути listenKey.
 //! Кто вызывает: rest.rs (каждый ответ; gate — перед каждым запросом).
 //! От чего зависит: errors.rs, ctx.rs, user_key.rs (путь), gateway/http.rs (Reply).
-//! Настройки: нет.
+//! Настройки: через gateway/waf_block.rs — venue.rate_limit_pause_ms [mexc] (решение 513: пауза после HTTP 403 WAF).
 //!
 //! Официальная документация, «HTTP Return Codes» https://www.mexc.com/api-docs/spot-v3/introduction: «HTTP 429
 //! indicates the request rate limit is being exceeded», «HTTP 403 … WAF», «Responses with 418 or 429 include a
@@ -31,12 +31,22 @@ static PAUSE_UNTIL_MS: AtomicI64 = AtomicI64::new(0);
 /// Что делает: остаток паузы после 429, мс (≤ 0 — паузы нет) — для терпения ручной работы (решение 201,
 /// gateway/patience.rs). Ошибок нет.
 pub fn pause_left_ms() -> i64 {
-    PAUSE_UNTIL_MS.load(Ordering::Relaxed) - chrono::Utc::now().timestamp_millis()
+    // Решение 513: и пауза после HTTP 403 WAF (gateway/waf_block.rs).
+    (PAUSE_UNTIL_MS.load(Ordering::Relaxed) - chrono::Utc::now().timestamp_millis())
+        .max(crate::gateway::waf_block::left_ms(ID))
 }
 
 /// Что делает: не пускает запрос, пока идёт пауза по Retry-After.
 /// Возвращает: Ok — можно слать. Ошибки: RateLimited — сколько ещё ждать.
 pub fn gate() -> GatewayResult<()> {
+    // Решение 513: после HTTP 403 WAF — общая пауза адаптера (venue.rate_limit_pause_ms), запрос не уходит.
+    if let Some(text) = crate::gateway::waf_block::gate_text(ID, "MEXC") {
+        return Err(GatewayError::new(
+            ErrorCode::RateLimited,
+            Some(crate::core::types::VenueId(ID.to_string())),
+            text,
+        ));
+    }
     let left = PAUSE_UNTIL_MS.load(Ordering::Relaxed) - chrono::Utc::now().timestamp_millis();
     if left > 0 {
         return Err(GatewayError::new(

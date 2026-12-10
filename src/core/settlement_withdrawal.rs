@@ -115,7 +115,7 @@ pub async fn withdraw(
             // в архив попыток (refused), иначе ошибка повторялась на каждом проходе.
             let found = match gateway.resolve_withdraw(req.clone(), &lookup).await {
                 Err(e) if e.code == ErrorCode::WithdrawRejected && e.pending.is_none() => {
-                    refused(db, &key, &e).await;
+                    refused(db, &key, &e, false).await;
                     return Err(e);
                 }
                 other => other?,
@@ -139,7 +139,7 @@ pub async fn withdraw(
             match sent {
                 Ok(t) => t,
                 Err(e) => {
-                    refused(db, &key, &e).await;
+                    refused(db, &key, &e, true).await;
                     return Err(e);
                 }
             }
@@ -160,8 +160,9 @@ pub async fn withdraw(
 /// закрывается в архив попыток `ключ/closed/<свой ID>` с причиной. Без этого следующий проход видел запись без итога
 /// и ждал «Вывод конверсии зарегистрирован, статус ещё не подтверждён» без конца (живой KOR 29.11.2026, Bybit 131002).
 /// Исход неизвестен (OutcomeUnknown, есть факт транзакции) — запись остаётся для сверки. Принимает: базу, ключ шага,
-/// ошибку POST. Ошибок нет: не закрылась (CAS) — запись остаётся, как раньше.
-async fn refused(db: &Db, key: &str, e: &GatewayError) {
+/// ошибку POST, `post` — отказ на сам POST (решение 515: тогда в архив пишется и код ошибки, archive_unsent; найденный
+/// по своему ID отказ — без кода). Ошибок нет: не закрылась (CAS) — запись остаётся, как раньше.
+async fn refused(db: &Db, key: &str, e: &GatewayError, post: bool) {
     if e.pending.is_some() || !super::op_error::OpError::from(e).withdraw_unsent() {
         return;
     }
@@ -169,8 +170,52 @@ async fn refused(db: &Db, key: &str, e: &GatewayError) {
         && entry.result.is_none()
     {
         let why = format!("Площадка отказала до создания вывода: {}", e.message);
-        let _ = log::archive_attempt(db, key, &entry, &why).await;
+        let _ = if post {
+            log::archive_unsent(db, key, &entry, &why, e.code).await
+        } else {
+            log::archive_attempt(db, key, &entry, &why).await
+        };
     }
+}
+
+/// Что делает: решение 515 — последняя закрытая попытка вывода шага (по времени закрытия, одна строка): её свой ID и
+/// код отказа площадки на POST (`unsent_code`, archive_unsent; у отказа после принятия и у старых записей — None).
+/// Текст причины не читается. Принимает: как previous_withdrawal. Возвращает: None — закрытых попыток нет.
+/// Ошибки: SQLite, JSON ключа или записи.
+pub async fn last_refusal(
+    db: &Db,
+    m: &Market,
+    deal: &str,
+    venue: &VenueId,
+    to: &VenueId,
+    account: Option<&DexAccountId>,
+) -> GatewayResult<Option<(String, Option<ErrorCode>)>> {
+    let prefix = format!("{}/closed/", withdrawal_key(m, deal, venue, to, account)?);
+    let row = db
+        .ledger()
+        .read(move |c| {
+            use rusqlite::OptionalExtension;
+            c.query_row(
+                "SELECT substr(id,length(?3)+1),json_extract(body,'$.unsent_code') FROM core_state
+                 WHERE kind IN (?1,?2) AND substr(id,1,length(?3))=?3 ORDER BY updated_at DESC,rowid DESC LIMIT 1",
+                rusqlite::params![log::KIND, log::LEGACY, prefix],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
+            )
+            .optional()
+        })
+        .await
+        .map_err(|e| uncertain(venue, e.to_string()))?;
+    let Some((attempt, code)) = row else {
+        return Ok(None);
+    };
+    let code = match code {
+        Some(c) => Some(
+            serde_json::from_value(serde_json::Value::String(c))
+                .map_err(|e| uncertain(venue, e.to_string()))?,
+        ),
+        None => None,
+    };
+    Ok(Some((attempt, code)))
 }
 
 /// Что делает: был ли по шагу вывода однозначный отказ площадки (запись в архиве попыток, refused). Принимает: как

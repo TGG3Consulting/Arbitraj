@@ -43,7 +43,7 @@ use crate::settings::read::At as SAt;
 
 use super::card_max::passes;
 use super::dirctx::DirCtx;
-use super::engine::{Core, rd};
+use super::engine::Core;
 use super::frozen::Frozen;
 use super::plan_gap::PlanGap;
 use super::size_curve::{CoreCurve, params};
@@ -126,7 +126,7 @@ pub async fn compute(
     // Решение 217: со снимком — лучший ask стакана снимка (у DEX — цена боя), без живого стакана.
     let best = match fz {
         Some(f) => f.book(false).and_then(|b| b.asks.first()).map(|l| l.price),
-        None => rd(&core.inner.market).best(&d.buy_on, &on_a, Side::Buy),
+        None => crate::market_rd!(core.inner.market).best(&d.buy_on, &on_a, Side::Buy),
     };
     // Круг — цена исходной биржи (как подбор круга, settlement_entry.rs).
     let best = match circle {

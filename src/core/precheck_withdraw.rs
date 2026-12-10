@@ -11,7 +11,7 @@
 //! Решение 166 (Тигран, 05.11.2026): «механизм должен быть в ядре для всех бирж». Каждая сделка в предпроверке
 //! спрашивает у биржи A (контракт withdraw_hold с котируемой монетой): MEXC, Binance, OKX — удержания депозитов; Gate —
 //! депозиты DEP_CREDITED; KuCoin — lockedAmount квоты вывода; Bybit — доступно минус «можно вывести». Биржа без
-//! официального источника (BingX, Bitget) отвечает «неизвестно» — проверка не блокирует, одна запись в журнал на
+//! официального источника (Bitget; BingX — до решения 514) отвечает «неизвестно» — проверка не блокирует, одна запись в журнал на
 //! площадку (core.precheck_withdraw); дальше страхует повтор вывода (core/transfer_locked.rs).
 //! Решение 266 (precheck.parallel = да): check разделён на fetch («получить» — запросы к бирже, от расчёта не зависят,
 //! идут одновременно с запросами сторон, precheck_par.rs) и settle («решить» — на прежнем месте шага, после расчёта и
@@ -21,7 +21,10 @@
 //! если тот не получен — settle читает сам, как check.
 //! Кто вызывает: core/precheck.rs (после пересчёта с финальной котировкой), core/precheck_par.rs (fetch).
 //! От чего зависит: trade_ops.rs (вид площадки), limits.rs (free_now), convert_at.rs (price_at), deps.rs (шлюз).
-//! Настройки: venue.quote_asset (по площадке A); новых нет.
+//! Решение 514 (Тигран, 08.12.2026; BingX 100437 — незавершённый депозит держит ЛЮБОЙ вывод): venue.withdraw_hold_mode
+//! [площадка A] = amount (как раньше: свободно − удержания ≥ покупки) | any (есть хоть одно удержание — сделки нет,
+//! verdict_any); не задана — amount. BingX теперь отдаёт удержания (venues/bingx/deposit_hold.rs).
+//! Настройки: venue.quote_asset, venue.withdraw_hold_mode (по площадке A).
 
 use std::collections::HashSet;
 use std::sync::Mutex;
@@ -62,8 +65,39 @@ pub async fn check(core: &Core, d: &Direction, plan: &Calc) -> Result<(), String
         }
         Held::Usdt { usdt, why } => (usdt, why),
     };
+    if mode_any(core, a) {
+        return verdict_any(&a.0, &quote, held, &why);
+    }
     let free = super::limits::free_now(core, a, None, &quote).await?;
     verdict(&a.0, &quote, free, held, plan.spend_max, &why)
+}
+
+/// Решение 514: строгий режим удержаний на бирже A — venue.withdraw_hold_mode = any. Не задана или amount — false
+/// (как раньше: свободно − удержания ≥ покупки). Ошибок нет.
+pub fn mode_any(core: &Core, a: &VenueId) -> bool {
+    let at = At {
+        venue: Some(&a.0),
+        coin: None,
+    };
+    core.inner
+        .deps
+        .settings
+        .text("venue.withdraw_hold_mode", at)
+        .is_ok_and(|m| m == "any")
+}
+
+/// Решение 514 (живой случай BingX 08.12: незавершённый депозит CP — любой вывод отклонён кодом 100437): в режиме any
+/// хоть одно удержание — покупки с выводом нет. Принимает: площадку, котируемую, удержано (в котируемой), тексты
+/// удержаний (монета и сумма). Возвращает: Ok — удержаний нет (held ≤ 0). Ошибки: текст причины.
+pub fn verdict_any(venue: &str, quote: &str, held: Decimal, why: &str) -> Result<(), String> {
+    if held <= Decimal::ZERO {
+        return Ok(());
+    }
+    Err(format!(
+        "{venue}: {why} — удержание вывода {} {quote}; режим venue.withdraw_hold_mode = any: при любом удержании \
+         покупки с выводом нет",
+        held.round_dp(4)
+    ))
 }
 
 /// Решение 266 (precheck.parallel): всё, что проверка «можно вывести» берёт у биржи A, — без расчёта сделки.
@@ -141,6 +175,9 @@ pub async fn settle(
             usdt,
             why,
         } => {
+            if mode_any(core, a) {
+                return verdict_any(&a.0, &quote, usdt, &why);
+            }
             let free = match free.or(known) {
                 Some(f) => f,
                 None => super::limits::free_now(core, a, None, &quote).await?,

@@ -149,6 +149,37 @@ async fn incremental_equals_full_on_each_version() {
     step_and_check(&p, &mut inc, "пул курса WBNB удалён");
 }
 
+/// Решение 509 (п. 2): пустой пул не в графе; событие Sync с ликвидностью (записанное состояние пула 10-30) — пул в
+/// графе на ближайшем круге по отметке реестра, без пересборки и таймера; накопительная = с нуля = graph::build.
+#[tokio::test]
+async fn empty_pool_leaves_and_returns_by_event() {
+    let p = route_common::parts_from("tests/data/routes_2026-10-29").await;
+    let later = route_common::parts_from("tests/data/routes_2026-10-30").await;
+    let mut inc = full(&p);
+    p.registry.graph_cache().bg().changes.track(true);
+    let r = PoolRef::Contract(CAKE_USDT_PCS);
+    let name = depth_label(&r);
+    let has = |g: &Graph| g.between(route_common::CAKE, USDT).iter().any(|e| depth_label(&e.entry.pool.reference) == name);
+    assert!(has(&graph::build(&p.ctx, &p.registry, &p.tokens, 18).unwrap()), "записанный пул в графе");
+    // Sync(0, 0): пул опустошён (состояние, как его даёт событие Sync).
+    p.registry
+        .update(&r, |e| {
+            e.pool.state = arb::core::types::PoolState::V2 {
+                reserve0: alloy_primitives::U256::ZERO,
+                reserve1: alloy_primitives::U256::ZERO,
+            }
+        })
+        .unwrap();
+    step_and_check(&p, &mut inc, "пул пуст");
+    assert!(!has(&graph::build(&p.ctx, &p.registry, &p.tokens, 18).unwrap()), "пустой пул места пары не занимает");
+    // Sync с ликвидностью — записанное состояние следующего дня.
+    p.registry.put(later.registry.get(&r).unwrap());
+    let (refs, _) = p.registry.graph_cache().bg().changes.drain();
+    assert!(refs.contains(&r), "событие пула отмечено реестром");
+    let out = graph_round::round(&p.ctx, &p.registry, &p.tokens, &mut inc, refs, per_edge(&p), &|| true).unwrap();
+    assert!(has(&out.graph), "пул снова в графе на том же круге");
+}
+
 #[tokio::test]
 async fn self_check_catches_lost_change() {
     let p = route_common::parts_from("tests/data/routes_2026-10-29").await;

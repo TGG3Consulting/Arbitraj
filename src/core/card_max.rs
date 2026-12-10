@@ -17,7 +17,7 @@ use crate::settings::read::At;
 
 use super::costs::Calc;
 use super::dirctx::DirCtx;
-use super::engine::{Core, rd};
+use super::engine::Core;
 use super::size_curve::{CoreCurve, params};
 use super::size_max::{MaxVolume, max_volume};
 
@@ -37,7 +37,7 @@ pub async fn compute(core: &Core, calc: &Calc) -> Result<MaxVolume, String> {
     // Решение 242: пороги — как у сделки (площадка + тип направления, иначе вся система).
     let (min_usd, min_pct) = super::venue_dir::thresholds(s, super::venue_dir::of(core, d))?;
     let cx = DirCtx::build(core, d)?;
-    let price = rd(&core.inner.market)
+    let price = crate::market_rd!(core.inner.market)
         .best(&d.buy_on, &cx.a.ticker, Side::Buy)
         .filter(|p| !p.is_zero())
         .unwrap_or(calc.buy_avg);

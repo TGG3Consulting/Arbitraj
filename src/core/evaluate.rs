@@ -43,7 +43,7 @@ pub async fn evaluate(
         let Some(entry) = super::ticker_index::find(core, &coins, asset) else {
             return;
         };
-        let market = rd(&core.inner.market);
+        let market = crate::market_rd!(core.inner.market);
         // Решение 317 (ревью 16.11): отметки стакана включены (book_marks_on.rs) — иначе «сколько стоит» не считается.
         let marks_on = market.book_marks_on();
         let reference_books: Vec<_> = entry
@@ -80,7 +80,7 @@ pub async fn evaluate(
         // Налоги не проверены — цены не считаются (котировки по таким монетам на каждом тике забивали бы очередь
         // узла): сразу строка с причиной ожидания.
         let prices = match &waiting {
-            Some(w) => Err(w.clone()),
+            Some(w) => Err(w.clone().into()),
             None => super::prices::for_books(core, &dir, &reference_books).await,
         };
         if let Ok(p) = &prices {

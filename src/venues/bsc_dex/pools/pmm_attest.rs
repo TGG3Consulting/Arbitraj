@@ -16,11 +16,15 @@ fn code_matches(code: &[u8], expected: B256, immutables: &[(usize, Address)]) ->
         })
 }
 
+/// Что делает: сверяет код ролей PMM (keccak256 + PUSH32 immutable) и слоты реализации EIP-1967 на одном блоке.
+/// Принимает: профиль, окружение, EIP-1898 тег. Ошибки: узел; NotApplicable с фактическим и ожидаемым значением —
+/// текст уходит в журнал пула и в уведомление dex.pool_unread (pool_fail_note.rs), так смена реализации владельцем
+/// видна сразу с новым адресом и хешем для сверки.
 pub(super) async fn verify(p: &Profile, ctx: &Ctx, tag: &Value) -> GatewayResult<()> {
-    let wrong = || {
+    let wrong = |what: String| {
         ctx.err(
             ErrorCode::NotApplicable,
-            "Код, immutable или слот реализации PMM расходится с настройками на каноническом блоке",
+            format!("PMM: {what} — расходится с настройками на каноническом блоке, торговля по DEX остановлена"),
         )
     };
     let codes = p.code.iter().copied().map(|(addr, expected)| async move {
@@ -31,7 +35,11 @@ pub(super) async fn verify(p: &Profile, ctx: &Ctx, tag: &Value) -> GatewayResult
             &[]
         };
         if !code_matches(&code, expected, immutables) {
-            return Err(wrong());
+            return Err(wrong(format!(
+                "код {addr:#x}: keccak256 {:#x} ({} байт), ожидался {expected:#x} (dex.pmm_runtime_hashes)",
+                keccak256(&code),
+                code.len()
+            )));
         }
         Ok(())
     });
@@ -47,7 +55,11 @@ pub(super) async fn verify(p: &Profile, ctx: &Ctx, tag: &Value) -> GatewayResult
             )
             .await?;
             if word != implementation.into_word() {
-                return Err(wrong());
+                return Err(wrong(format!(
+                    "прокси {proxy:#x}: реализация EIP-1967 {:#x}, ожидалась {implementation:#x} — владелец сменил \
+                     реализацию, сверить исходник и обновить dex.pool_implementation / dex.pmm_runtime_hashes",
+                    Address::from_word(word)
+                )));
             }
             Ok(())
         });
@@ -77,5 +89,26 @@ mod tests {
             assert!(!code_matches(&code, hash, &[(usize::MAX, oracle)]));
             assert!(!code_matches(&[], keccak256([]), &[]));
         }
+    }
+    /// Решение 511: записанный код роутера ElfomoFi в BSC (4647 байт) — хеш и PUSH32 оракула / хранилища по смещениям
+    /// профиля elfomofi-bsc (config/pmm_bsc.json); смещения Base на этом коде не проходят.
+    #[test]
+    fn bsc_router_code_matches_profile_offsets() {
+        let cfg: serde_json::Value = serde_json::from_str(include_str!("../../../../config/pmm_bsc.json")).unwrap();
+        let p = &cfg["profiles"]["elfomofi-bsc"];
+        let code = alloy_primitives::hex::decode(
+            include_str!("../../../../tests/data/bsc_pmm_2026-12-07/elfomofi_router_bsc.hex").trim().trim_start_matches("0x"),
+        )
+        .unwrap();
+        let at = |k: &str, role: &str| -> Vec<(usize, Address)> {
+            let role: Address = p[role].as_str().unwrap().parse().unwrap();
+            p[k].as_array().unwrap().iter().map(|v| (v.as_str().unwrap().parse().unwrap(), role)).collect()
+        };
+        let mut immutables = at("dex.pmm_pricing_offsets", "dex.oracle");
+        immutables.extend(at("dex.pmm_vault_offsets", "dex.vault"));
+        let hash: B256 = p["dex.pmm_runtime_hashes"][0].as_str().unwrap().parse().unwrap();
+        assert!(code_matches(&code, hash, &immutables));
+        let oracle: Address = p["dex.oracle"].as_str().unwrap().parse().unwrap();
+        assert!(!code_matches(&code, hash, &[(401, oracle)]));
     }
 }

@@ -16,6 +16,21 @@ pub fn release_queue(venue: &str, wallet: Option<&str>, who: &str) -> Act {
     )
 }
 
+/// Решение 497 (spec-T Б): «Купить газ: <биржа>» — e:gb.<биржа>.<кошелёк>.<площадка DEX>.
+pub fn buy_gas(cex: &str, wallet: &str, dex: &str) -> Act {
+    act(format!("Купить газ: {}", super::human::venue(cex)), format!("e:gb.{cex}.{wallet}.{dex}"))
+}
+
+/// Аудит 4 N1: «Проверено, снять» покупки или вывода газа с неизвестным исходом — e:gk.<кошелёк>.
+pub fn gas_checked(wallet: &str) -> Act {
+    act("Проверено, снять", format!("e:gk.{wallet}"))
+}
+
+/// Решение 497 (spec-T Б): «Повторить вывод» купленного газа — e:rw.<биржа>.<кошелёк>.<площадка DEX>.
+pub fn retry_gas_withdraw(cex: &str, wallet: &str, dex: &str) -> Act {
+    act("Повторить вывод", format!("e:rw.{cex}.{wallet}.{dex}"))
+}
+
 /// «Отменить ожидание» ручного действия (решение 405) — e:wc.<ID ожидания>.
 pub fn cancel_wait(id: &str, what: &str, coin: &str) -> Act {
     act(

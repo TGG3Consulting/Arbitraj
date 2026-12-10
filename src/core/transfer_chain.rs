@@ -89,12 +89,13 @@ pub async fn finish(
     super::transfer_credit::to_trading(core, &leg, &c.gw_to, &credited).await;
     // Для адресного ERC-20 зачисления квитанция и её подтверждения уже проверены перед finish.
     if !c.gw_to.needs_deposit_claim(c.asset) {
-        tokio::spawn(super::credit_mismatch::confirm(
+        // Решение 502: класс сделки — в задачу (task_local не наследуется).
+        tokio::spawn(crate::gateway::urgency::inherit(super::credit_mismatch::confirm(
             core.clone(),
             super::credit_mismatch::owned(&leg),
             c.gw_to.clone(),
             ticket,
-        ));
+        )));
     }
     let mut sent = c.created.clone();
     sent.tx_hash = Some(hash.clone());
@@ -144,7 +145,8 @@ pub async fn finish(
             units: c.units,
         }),
     };
-    tokio::spawn(sender_hash(
+    // Решение 502: класс сделки — в задачу (task_local не наследуется).
+    tokio::spawn(crate::gateway::urgency::inherit(sender_hash(
         core.clone(),
         Check {
             deal: c.deal.to_string(),
@@ -158,7 +160,7 @@ pub async fn finish(
             gw: c.gw_from.clone(),
             later,
         },
-    ));
+    )));
     let note = super::credit_chain::note(c.from, credited.amount, &c.asset.ticker, &hash);
     (sent, credited, note)
 }

@@ -22,6 +22,7 @@ use std::collections::HashMap;
 use chrono::{DateTime, Duration, Utc};
 use rust_decimal::Decimal;
 
+use super::no_price::NoPriceReason;
 use super::signal_fast::Ctx;
 use crate::core::types::Direction;
 use crate::settings::read::At;
@@ -96,7 +97,7 @@ impl Signals {
     pub fn update(
         &mut self,
         dir: &Direction,
-        prices: Result<Prices, String>,
+        prices: Result<Prices, NoPriceReason>,
         params: &Result<Params, String>,
         now: DateTime<Utc>,
     ) -> SpreadView {
@@ -108,7 +109,7 @@ impl Signals {
     pub fn update_with(
         &mut self,
         dir: &Direction,
-        prices: Result<Prices, String>,
+        prices: Result<Prices, NoPriceReason>,
         params: &Result<Params, String>,
         now: DateTime<Utc>,
         ctx: &Ctx,

@@ -75,7 +75,8 @@ pub enum Format {
     PancakeV3,
     /// Uniswap Universal Router 2.0 (без minHopPriceX36).
     Uniswap20,
-    /// Ring Universal Router с командой FEW_V2_SWAP_EXACT_IN.
+    /// Ring Universal Router с командой FEW_V2_SWAP_EXACT_IN (ring_few — Ethereum, ring_few_bsc — BSC; разница
+    /// кодирования — pools/ring.rs exact_input).
     RingFew,
     /// Uniswap Universal Router 2.1.1 и 2.1.2 (с minHopPriceX36).
     Uniswap211,
@@ -86,12 +87,12 @@ pub fn format(ctx: &Ctx, e: &Entry) -> GatewayResult<Format> {
     match ctx.dex_text("dex.universal_router_version", e.family.id)?.trim() {
         "pancakeswap_infinity" => Ok(Format::Pancake),
         "pancakeswap_v3" => Ok(Format::PancakeV3),
-        "ring_few" if e.family.variant == super::super::pools::family_variant::Variant::RingFew => Ok(Format::RingFew),
+        "ring_few" | "ring_few_bsc" if e.family.variant == super::super::pools::family_variant::Variant::RingFew => Ok(Format::RingFew),
         "2.0" => Ok(Format::Uniswap20),
         "2.1.1" | "2.1.2" => Ok(Format::Uniswap211),
         v => Err(ctx.not_set(
             "dex.universal_router_version",
-            format!("dex.universal_router_version [{}] = «{v}»: известны pancakeswap_infinity, pancakeswap_v3, 2.0, 2.1.1, 2.1.2", e.family.id),
+            format!("dex.universal_router_version [{}] = «{v}»: известны pancakeswap_infinity, pancakeswap_v3, 2.0, 2.1.1, 2.1.2, ring_few, ring_few_bsc (Ring)", e.family.id),
         )),
     }
 }

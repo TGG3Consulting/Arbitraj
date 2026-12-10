@@ -15,7 +15,7 @@ use crate::core::types::Direction;
 use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 
-use super::engine::{Core, rd};
+use super::engine::Core;
 
 /// Что делает: проверка свежести налогов монеты направления на его DEX-сторонах. Принимает: ядро, направление, момент.
 /// Возвращает: Ok — свежие, настройка не задана, монета без адреса или DEX-сторон нет. Ошибки: текст причины.
@@ -36,7 +36,7 @@ pub fn check(core: &Core, d: &Direction, now: DateTime<Utc>) -> Result<(), Strin
         if !matches!(super::trade_ops::kind(core, v), Ok(VenueKind::Dex)) {
             continue;
         }
-        let at = rd(&core.inner.market)
+        let at = crate::market_rd!(core.inner.market)
             .coin_check(v, token)
             .and_then(|c| c.checked_at);
         if let Some(age) = stale(at, now, max) {

@@ -28,7 +28,7 @@ pub async fn before_cancel(ctx: &Ctx, m: &Manifest, hash: B256) -> GatewayResult
     let id = key(m.chain_id, &ctx.venue().0, m.root);
     ctx.journal
         .db()
-        .ledger()
+        .wallet()
         .write(move |c| {
             let tx = c.transaction()?;
             let mut hashes = read_cancels(&tx, &id)?;
@@ -53,7 +53,7 @@ pub async fn cancels(ctx: &Ctx, m: &Manifest) -> GatewayResult<Vec<B256>> {
     let id = key(m.chain_id, &ctx.venue().0, m.root);
     ctx.journal
         .db()
-        .ledger()
+        .wallet()
         .read(move |c| read_cancels(c, &id))
         .await
         .map_err(|e| {

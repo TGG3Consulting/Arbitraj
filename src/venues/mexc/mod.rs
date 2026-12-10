@@ -218,6 +218,8 @@ impl Venue for Mexc {
         assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
+        // Решение 513: события venue.waf_blocked / venue.waf_cleared — через канал событий ядра (gateway/waf_block.rs).
+        crate::gateway::waf_block::set_out(ctx::ID, out.clone());
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -238,6 +240,13 @@ impl Venue for Mexc {
     async fn quote_snapshot(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         let f = self.books.freeze(&self.ctx, &self.fees, asset, side)?;
         Ok(std::sync::Arc::new(f))
+    }
+
+    /// Решение 513: локальная предпосылка REST-стакана — ставка комиссии пары в памяти (fees.rs). Нет — StaleData без
+    /// HTTP (живой случай 08.12: GET /api/v3/depth USDCUSDT уходил на каждом тике, а book::frozen отказывал по ставке).
+    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
+        self.fees.get(&self.ctx, &self.ctx.symbol(&asset.ticker)?)?;
+        Ok(())
     }
 
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — book_print.rs snapshot (GET

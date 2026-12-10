@@ -119,6 +119,7 @@
         {#if d.return_cost_usd != null && Number(d.return_cost_usd) !== 0}<span class="muted"> (в т.ч. возврат USDT −{d.return_cost_usd})</span>{/if}
       {:else}<span class="muted">итога ещё нет</span>{/if}
       {#if d.relays}<span class="muted"> · перегонов {d.relays}</span>{/if}
+      {#if d.exit_misses}<span class="muted" title="Сколько раз продажа выхода не вошла в блок и была отменена; следующая попытка идёт по ступени цены газа (send.exit_gas_cap_gwei)"> · промахов продажи {d.exit_misses}</span>{/if}
       {#if d.dust && Number(d.dust) > 0}<span class="muted"> · пыль {d.dust} на <code>{d.at}</code> (меньше шага или минимума ордера, решение 66)</span>{/if}
       <!-- Решение 413 (t198, шестое ревью): остаток зачисления «не присвоено» — не подтверждён фактом, отдельно от монет. -->
       {#if d.credit?.rest && Number(d.credit.rest) > 0}<span class="err"> · не присвоено {d.credit.rest} на <code>{d.credit.venue}</code> (решится в тихий момент счёта или кнопкой «Ручного управления»)</span>{/if}

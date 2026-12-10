@@ -256,7 +256,7 @@ async fn cancelled_equals_normal_path() {
     let (h, rc) = cancel_rc();
     let e = unknown(&c, hash, &[h]);
     let sc = ctx_of(&e);
-    let late = single_rebuild::cancelled(&c, &sc, hash, (h, rc.clone()), "очередь кошелька снята")
+    let late = single_rebuild::cancelled(&c, &sc, hash, (h, rc.clone()), "очередь кошелька снята", true)
         .expect_err("не исполнено");
     // Обычный путь: трекер нашёл квитанцию отмены (send/track_util.rs landed) → exec/result.rs → подпись.
     let t = Tracked {
@@ -383,7 +383,7 @@ async fn core_closes_cycle_with_cancel_gas() {
     let (h, rc) = cancel_rc();
     let e = unknown(&c, hash, &[h]);
     let sc = ctx_of(&e);
-    let found = single_rebuild::cancelled(&c, &sc, hash, (h, rc), "очередь кошелька снята")
+    let found = single_rebuild::cancelled(&c, &sc, hash, (h, rc), "очередь кошелька снята", true)
         .expect_err("не исполнено");
     let gas = found.tx.as_deref().unwrap().cancel_gas_bnb.unwrap();
     assert!(gas > Decimal::ZERO);

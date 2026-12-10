@@ -93,7 +93,7 @@ mod tests {
         ));
         std::fs::create_dir(&dir).unwrap();
         let db = Db::open(&dir.join("bot.sqlite")).unwrap();
-        db.ledger()
+        db.wallet()
             .write(|conn| {
                 let hash = B256::repeat_byte(41);
                 let hash_text = format!("{hash:#x}");

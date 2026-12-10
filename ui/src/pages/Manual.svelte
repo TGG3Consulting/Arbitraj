@@ -1,5 +1,6 @@
 <!--
   Файл: ui/src/pages/Manual.svelte
+  Решение 497 (M1): вверху — вопрос «Продать?» при газе выше потолка (components/GasConfirm.svelte).
   Что делает: экран «Ручное управление» (решение 37): алерты застрявших монет (сделка, площадка, монета,
     количество, итог при продаже сейчас % — решение 247: плюс прибыль, минус убыток, красный только при убытке, время) с кнопками «Продать сейчас» и «Беру на себя»; монеты «Беру на себя»
     (сделка, площадка, монета, количество, причина, когда взяты) с кнопкой «Вернуть боту» (возврат по реальному
@@ -66,6 +67,7 @@
   import NoData from '../components/NoData.svelte';
   import ErrorText from '../components/ErrorText.svelte';
   import DexDrySwap from '../components/DexDrySwap.svelte';
+  import GasConfirm from '../components/GasConfirm.svelte';
 
   const manual = remote('/api/manual', ['stuck_alert', 'manual', 'deal']);
   let busy = $state(false);
@@ -133,6 +135,8 @@
 {/snippet}
 
 <h1>Ручное управление</h1>
+<!-- Решение 497 (M1): вопрос «Продать?» при газе выше потолка (components/GasConfirm.svelte). -->
+<GasConfirm />
 <NoData text={manual.noData} />
 <ErrorText text={manual.error} />
 {#if result}<p class={result.ok ? 'ok' : 'err'} role="status">{result.details}</p>{/if}

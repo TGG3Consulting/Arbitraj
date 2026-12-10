@@ -18,6 +18,7 @@
     Решение 432: две сети и больше (Risk.chains) — строка «Сети:» с «Старт <сеть>» / «Стоп <сеть>» (POST
     /api/control/chain/{id}): новые сделки остановленной сети не начинаются, идущие доводятся; «Старт (все сети)» —
     общий. Одна сеть — плашка прежняя.
+    Решение 497 (W1): ошибки записи состояния кошелька подряд (wallet_persist) — строка кошелька со счётом.
     Команды уходят ядру (POST /api/control…) и пишутся в журнал.
   Кто вызывает: App.svelte.
   От чего зависит: lib/control.svelte.js, lib/coreLabels.js, lib/labels.js, components/DayVenues.svelte.
@@ -109,6 +110,9 @@
     {/each}
     {#each Object.entries(r.wallet_paused ?? {}) as [id, w] (id)}
       <div>Кошелёк «{w.name}» (<code>{w.venue}</code>, {id}) на паузе: {w.why} — новые сделки этим кошельком не начинаются, остальные кошельки торгуют <span class="muted">(поставила сверка: снимется сама, когда балансы сойдутся — ledger.reconcile_confirm_rounds чистых кругов подряд)</span> <button class="quiet" onclick={() => resumeWallet(id)}>Снять паузу</button></div>
+    {/each}
+    {#each Object.entries(r.wallet_persist ?? {}) as [id, n] (id)}
+      <div class="err">Кошелёк {id}: ошибок записи состояния в базу подряд — {n} <span class="muted">(решение 497: при wallet.persist_errors_max ошибках новые сделки этим кошельком не открываются; первая удачная запись снимает)</span></div>
     {/each}
     {#each Object.entries(r.day.provisional) as [deal, [usd, day]] (deal)}
       <div class="muted">Оценка позиции сделки <code>{deal}</code>{#if r.day.deal_pairs?.[deal]} ({r.day.pairs?.[r.day.deal_pairs[deal]]?.label ?? r.day.deal_pairs[deal]}){/if}: {usd} USDT (учтена {day}){#if r.day.unpriced?.includes(deal)} — <span class="err">цены нет, взят худший случай (вся сумма)</span>{/if} — ждёт разбора</div>

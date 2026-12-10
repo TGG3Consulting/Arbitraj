@@ -266,6 +266,8 @@ impl Venue for Binance {
         assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
+        // Решение 513: события venue.waf_blocked / venue.waf_cleared — через канал событий ядра (gateway/waf_block.rs).
+        crate::gateway::waf_block::set_out(ctx::ID, out.clone());
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -294,6 +296,13 @@ impl Venue for Binance {
         let book = book_print::snapshot(&self.ctx, asset).await?;
         let f = book::frozen(&self.ctx, &self.fees, asset, side, book)?;
         Ok(std::sync::Arc::new(f))
+    }
+
+    /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
+    /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
+    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
+        self.fees.get(&self.ctx, &self.ctx.symbol(&asset.ticker)?)?;
+        Ok(())
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {

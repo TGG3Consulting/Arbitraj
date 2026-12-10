@@ -121,6 +121,6 @@ impl super::engine::Core {
 
     /// Последняя статистика каналов отправки (события адаптеров DEX) — экран «Каналы отправки».
     pub fn channel_stats(&self) -> Vec<crate::core::types::SendChannelStats> {
-        super::engine::rd(&self.inner.market).channels()
+        crate::market_rd!(self.inner.market).channels()
     }
 }

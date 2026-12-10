@@ -47,7 +47,16 @@ pub static ROUTES: &[(&str, Tag, &[Role])] = &[
     // Решение 253, дополнение t85 (Тигран 11.11): «проблема в аккаунте» и «лимит вывода исчерпан» — в чат «Аккаунты».
     ("venue.account_problem", Tag::Plain, &[Role::Accounts]),
     ("venue.withdraw_limit", Tag::Plain, &[Role::Accounts]),
+    // Решение 497 (spec-T Б): нехватка газа на отмену и её пополнение — в «Неудачные».
+    ("gas.buy_needed", Tag::Plain, &[Role::Failures]),
+    ("gas.funded", Tag::Plain, &[Role::Failures]),
+    ("manual.gas_reask", Tag::Plain, &[Role::Failures]),
 ];
+
+/// Решение 497 (spec-T Д, Р13.8): новые алерты «Неудачных» этого релиза — копия дежурному (notify/duty.rs relay; тот же
+/// текст без кнопок). Правило: событие, добавленное в ROUTES с Role::Failures, в том же коммите вносится сюда.
+/// risk.reconcile_paused и stuck.loss_alert — нет (существующие, дежурному не добавляются).
+pub static DUTY_COPY: &[&str] = &["gas.buy_needed", "gas.funded", "manual.gas_reask"];
 
 /// Решение 251 (г): (код события, роль) — событие НЕ идёт в «Общий», если чат роли задан (roles::chat).
 #[rustfmt::skip]
@@ -59,6 +68,10 @@ pub static NOT_GENERAL: &[(&str, Role)] = &[
     // Дополнение t85: алерты аккаунта — в «Аккаунты» вместо «Общего», если чат задан (как 251 (г)).
     ("venue.account_problem", Role::Accounts),
     ("venue.withdraw_limit", Role::Accounts),
+    // Решение 497 (spec-T Б): газ — в «Неудачные» вместо «Общего», если чат задан.
+    ("gas.buy_needed", Role::Failures),
+    ("gas.funded", Role::Failures),
+    ("manual.gas_reask", Role::Failures),
 ];
 
 /// Не слать ли событие в «Общий»: оно в NOT_GENERAL и чат его роли задан. Принимает: настройки, код.
@@ -77,4 +90,20 @@ pub fn extra(code: &str, tag: Tag) -> &'static [Role] {
         .find(|(c, t, _)| *c == code && *t == tag)
         .map(|(_, _, r)| *r)
         .unwrap_or(&[])
+}
+
+#[cfg(test)]
+mod duty_copy_guard {
+    use super::*;
+
+    /// Решение 497 (spec-T Д): каждый код DUTY_COPY есть в ROUTES с ролью «Неудачные»; существующие алерты «Неудачных»
+    /// (risk.reconcile_paused, stuck.loss_alert) дежурному не добавляются.
+    #[test]
+    fn duty_copy_is_failures_route() {
+        for c in DUTY_COPY {
+            assert!(ROUTES.iter().any(|(code, _, roles)| code == c && roles.contains(&Role::Failures)), "{c}");
+        }
+        assert!(!DUTY_COPY.contains(&"risk.reconcile_paused"));
+        assert!(!DUTY_COPY.contains(&"stuck.loss_alert"));
+    }
 }

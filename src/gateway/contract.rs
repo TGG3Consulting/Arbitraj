@@ -861,6 +861,26 @@ pub trait Venue: Send + Sync {
         ))
     }
 
+    /// Решение 497 (S1, Р17.1): запрос и «чем найти» операции сделки, записанные адаптером до отправки (строка попыток
+    /// кошелька) — для выяснения исхода после перезапуска. Принимает: id сделки. Возвращает: Some((запрос, «чем
+    /// найти»)); None — записи нет (по умолчанию: площадка не пишет). Ошибки: чтение базы.
+    async fn pending_for(&self, deal: &str) -> GatewayResult<Option<(TradeRequest, super::pending::PendingRef)>> {
+        let _ = deal;
+        Ok(None)
+    }
+
+    /// Решение 497 (M1, Р16.1): ответ человека на повторный вопрос «Продать?» (ручная продажа не вошла за срок, цена газа
+    /// выше потолка) — трекер транзакции с этим nonce ждёт знак. Принимает: nonce, да/нет. Возвращает: текст итога.
+    /// Ошибки: NotApplicable — биржа или вопроса по этому nonce нет («уже разрешилось»).
+    async fn manual_gas(&self, nonce: u64, yes: bool) -> GatewayResult<String> {
+        let _ = (nonce, yes);
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Уже разрешилось: вопроса о газе нет",
+        ))
+    }
+
     /// Решение 437 (3): доля прибыли на чаевые сделок DEX ↔ DEX (сеть dex.gas_mode = eip1559_l1) — текущая доля,
     /// последние чаевые, счётчики, последний проигрыш (экран «Каналы отправки»). Ошибки: NotApplicable — не DEX.
     async fn tip_share(&self) -> GatewayResult<crate::core::types::TipShare> {

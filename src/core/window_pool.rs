@@ -15,7 +15,7 @@
 use crate::core::types::{Pool, PoolRef, Quote};
 use crate::settings::read::At;
 
-use super::engine::{Core, rd};
+use super::engine::Core;
 
 /// Что делает: состояния пулов маршрута котировки из памяти рынка, если window.dex_pool_state = да.
 /// Принимает: ядро, котировку стороны DEX. Возвращает: состояния по порядку пулов маршрута (пул без состояния в памяти
@@ -40,7 +40,7 @@ pub fn states(core: &Core, q: &Quote) -> Vec<serde_json::Value> {
     }
     // Под чтением рынка — только копии; в JSON — уже без замка.
     let copies: Vec<Pool> = {
-        let market = rd(&core.inner.market);
+        let market = crate::market_rd!(core.inner.market);
         refs.into_iter()
             .filter_map(|r| market.pools.get(&(q.venue.clone(), r.clone())).cloned())
             .collect()

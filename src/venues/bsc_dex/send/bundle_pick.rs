@@ -79,3 +79,22 @@ fn no_bundle_text(single: &[String]) -> String {
         }
     )
 }
+
+/// Что делает: spec-K К-1 — каналы, принимающие бандл из `n` транзакций: бандловый канал с channel.bundle_max_txs < n
+/// исключается (48 Club: «bundle too large, provide 6, allow 5 txs for 48SoulPoint», запись id 26403523). Работает
+/// независимо от send.bundle_skip_single (базовое поведение: не слать заведомо отклоняемое). Принимает: окружение,
+/// каналы, число транзакций. Возвращает: годные каналы и названия исключённых с причиной. Ошибки: NotConfigured — годных
+/// не осталось.
+pub fn fit(ctx: &Ctx, ready: Vec<Ready>, n: usize) -> GatewayResult<(Vec<Ready>, Vec<String>)> {
+    let (ok, over): (Vec<Ready>, Vec<Ready>) = ready
+        .into_iter()
+        .partition(|r| r.bundle_max_txs.is_none_or(|m| n as u64 <= m));
+    let skipped: Vec<String> = over
+        .iter()
+        .map(|r| format!("{}: бандл {n} tx больше channel.bundle_max_txs = {}", r.ch.title, r.bundle_max_txs.unwrap_or_default()))
+        .collect();
+    if ok.is_empty() {
+        return Err(ctx.err(ErrorCode::NotConfigured, format!("нет канала для бандла из {n} транзакций: {}", skipped.join("; "))));
+    }
+    Ok((ok, skipped))
+}

@@ -110,8 +110,13 @@ pub async fn trade(
     if let Some(m) = super::send::tip_variants::load(&p.ctx, hash).await? {
         return variants::trade(p,req,pend,&m,nonce).await;
     }
-    // Хеши отмен известны (ветка t42): квитанции отмен и nonce кошелька — resolve_single.rs.
-    if let Some(c) = SwapCtx::of(pend).filter(|c| c.cancels.is_some()) {
+    // Решение 497 (случай Base IMO 05.12, VERIFY-gpt-imo.md): одиночная транзакция с известным nonce — ВСЕГДА через
+    // resolve_single.rs: квитанции всех наших хешей nonce (отмены из «чем найти», если есть, и строка попыток кошелька
+    // — исходная, замещения, отмены, Q1) и nonce кошелька. Нет cancels в записи (запись денежного шага) — пустой
+    // список, а не «проверять только исходную»: иначе после вошедшей отмены сверка ждала квитанцию исходной вечно.
+    if let Some(c) =
+        SwapCtx::of(pend).filter(|c| c.cancels.is_some() || nonce.is_some())
+    {
         return super::resolve_single::trade(p, req, pend, &c, (hash, nonce)).await;
     }
     let Some(r) = receipt(p, hash).await? else {

@@ -33,6 +33,10 @@ pub(super) async fn rest_book(
         .await
         .map_err(|e| e.message)?;
     let asset = super::venue_ticker::on_venue(core, deal.held_asset(), &deal.at);
+    // Решение 513: нет локальной предпосылки (ставки комиссии пары) — HTTP не отправляется.
+    adapter
+        .rest_book_prerequisite(&asset)
+        .map_err(|e| format!("REST-стакан не запрошен: {}", e.message))?;
     let snap = crate::gateway::patience::exec_scope(
         adapter.quote_rest(&asset, crate::core::types::Side::Sell),
     )

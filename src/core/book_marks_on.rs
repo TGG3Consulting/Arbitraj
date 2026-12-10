@@ -23,7 +23,7 @@ use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 
 use super::book_still::BookMarks;
-use super::engine::{Core, rd, wr};
+use super::engine::{Core, rd};
 use super::market_state::MarketState;
 
 /// Настройки, от которых зависит признак.
@@ -65,7 +65,7 @@ pub fn refresh(core: &Core) {
     } else {
         HashMap::new()
     };
-    wr(&core.inner.market).set_book_marks(on, gaps);
+    crate::market_wr!(core.inner.market).set_book_marks(on, gaps);
 }
 
 /// Задача: признак по изменениям настроек. Работает, пока жива рассылка настроек. Ошибок нет.

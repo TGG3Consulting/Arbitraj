@@ -91,7 +91,8 @@ pub fn start(core: &Core, deal: &str, to: &VenueId, a: &Asset) -> Option<Snap> {
         .unwrap_or_else(|p| p.into_inner())
         .insert(key, Slot::Reading);
     let (c, id, to, a) = (core.clone(), deal.to_string(), to.clone(), a.clone());
-    tokio::spawn(async move {
+    // Решение 502: класс срочности родителя (Trade на пути сделки) — в задачу (task_local не наследуется).
+    tokio::spawn(crate::gateway::urgency::inherit(async move {
         let v = Box::pin(read(&c, &id, &to, &a))
             .await
             .map(|(outsiders, _)| (outsiders, Utc::now()));
@@ -102,7 +103,7 @@ pub fn start(core: &Core, deal: &str, to: &VenueId, a: &Asset) -> Option<Snap> {
         {
             *slot = Slot::Done(v);
         }
-    });
+    }));
     Some(Snap { key })
 }
 

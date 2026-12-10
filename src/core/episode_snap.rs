@@ -15,7 +15,7 @@ use crate::core::types::{OrderBook, Pool, PoolRef};
 
 use super::card::Card;
 use super::costs::Calc;
-use super::engine::{Core, rd};
+use super::engine::Core;
 
 /// Копия рынка на момент пересчёта.
 #[derive(Debug, Clone)]
@@ -40,7 +40,7 @@ pub fn capture(core: &Core, calc: &Calc, levels: usize) -> Snap {
         .into_iter()
         .map(|v| (v, super::venue_ticker::ticker_on(core, &d.asset, v)))
         .collect();
-    let market = rd(&core.inner.market);
+    let market = crate::market_rd!(core.inner.market);
     let books = on
         .iter()
         .filter_map(|(v, t)| market.book(v, t))

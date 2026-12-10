@@ -85,6 +85,8 @@ pub async fn withdraw(
         ("withdrawOrderId", client.to_string()),
     ];
     let path = "/openApi/api/v3/capital/withdraw/history";
+    // Решение 496: история выводов — общий на процесс интервал запросов (rate_block.rs).
+    super::rate_block::spaced(ctx).await;
     let data = rest::signed(ctx, Method::GET, path, q, Op::Other).await?;
     Ok(withdraw_of(&data, client).map(|id| pending::created(ctx.venue(), req, id)))
 }

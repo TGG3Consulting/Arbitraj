@@ -96,6 +96,9 @@ pub async fn queue(p: &Parts) -> WalletQueue {
         state,
         nonce_taken,
         note: None,
+        overdue: false,
+        stall: None,
+        resolved: None,
     }
 }
 
@@ -126,7 +129,11 @@ pub async fn release(p: &Parts, by: &str, pending_ok: bool) -> GatewayResult<Wal
         };
         return Err(ctx.err(
             ErrorCode::NonceConflict,
-            format!("nonce {n} ещё не занят — висящая транзакция может пройти позже; снимать только с подтверждением"),
+            format!(
+                "nonce {n} ещё не занят — висящая транзакция может пройти позже; если бот подаёт её отмену, очередь \
+                 снимется сама по квитанции, а первая транзакция после ручного снятия может быть вытеснена отменой; \
+                 снимать только с подтверждением"
+            ),
         ));
     }
     let state = p
@@ -147,6 +154,14 @@ pub async fn release(p: &Parts, by: &str, pending_ok: bool) -> GatewayResult<Wal
         state,
         nonce_taken: None,
         note: None,
+        overdue: false,
+        stall: None,
+        // Решение 497 (E1): снятие вручную закрывает застревание (если было) — «вручную (кто)».
+        resolved: super::queue_stall::resolve(
+            p.nonces.queue_ref().stall(),
+            super::queue_stall::End::Manual(by.to_string()),
+        )
+        .map(Box::new),
     };
     p.stats.emit(MarketEvent::WalletQueue(q.clone()));
     Ok(q)

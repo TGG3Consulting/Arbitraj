@@ -4,7 +4,8 @@
 //! Ответы пишутся в сырой журнал (raw.*).
 //! Кто вызывает: rest.rs (каждый ответ; gate — перед каждым запросом).
 //! От чего зависит: errors.rs, ctx.rs, gateway/http.rs (Reply).
-//! Настройки: venue.rate_limit_pause_ms [binance] — пауза после 429, если Binance не прислал Retry-After.
+//! Настройки: venue.rate_limit_pause_ms [binance] — пауза после 429, если Binance не прислал Retry-After; решение 513 —
+//! она же пауза всей биржи после HTTP 403 WAF (gateway/waf_block.rs, вызов из rest.rs).
 //!
 //! Официально:
 //! - rest-api «LIMITS» https://developers.binance.com/legacy-docs/binance-spot-api-docs/rest-api — лимиты /api/* по IP;
@@ -43,12 +44,22 @@ fn slot(path: &str) -> &'static AtomicI64 {
 /// Что делает: остаток паузы, мс (≤ 0 — паузы нет) — для терпения ручной работы (решение 201, gateway/patience.rs).
 /// Принимает: то же, что gate. Ошибок нет.
 pub fn pause_left_ms(path: &str) -> i64 {
-    slot(path).load(Ordering::Relaxed) - chrono::Utc::now().timestamp_millis()
+    // Решение 513: и пауза всей биржи после HTTP 403 WAF (gateway/waf_block.rs).
+    (slot(path).load(Ordering::Relaxed) - chrono::Utc::now().timestamp_millis())
+        .max(crate::gateway::waf_block::left_ms(ID))
 }
 
 /// Что делает: не пускает запрос, пока идёт пауза его семейства.
 /// Принимает: путь. Возвращает: Ok — можно слать. Ошибки: RateLimited — сколько ещё ждать.
 pub fn gate(path: &str) -> GatewayResult<()> {
+    // Решение 513: после HTTP 403 WAF — пауза всех запросов Binance (оба семейства: WAF — по IP).
+    if let Some(text) = crate::gateway::waf_block::gate_text(ID, "Binance") {
+        return Err(GatewayError::new(
+            ErrorCode::RateLimited,
+            Some(crate::core::types::VenueId(ID.to_string())),
+            text,
+        ));
+    }
     let left = slot(path).load(Ordering::Relaxed) - chrono::Utc::now().timestamp_millis();
     if left > 0 {
         return Err(GatewayError::new(

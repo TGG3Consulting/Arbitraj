@@ -56,7 +56,7 @@ pub async fn send_approvals(
         let d = super::settlement_approve::approval(
             &env.ctx,
             (*to, &data[..]),
-            txs::send(env, slot, *to, data.clone(), U256::ZERO, false, None),
+            super::op_label::approving(txs::send(env, slot, *to, data.clone(), U256::ZERO, false, None)),
         )
         .await
         .map_err(super::swap_ctx::approve)
@@ -80,7 +80,7 @@ pub async fn send_approvals(
             return Err(env
                 .ctx
                 .err(
-                    ErrorCode::SwapReverted,
+                    approve_fail_code(d.chain.outcome),
                     format!("Разрешение (approve) не прошло: {:?}", d.chain.outcome),
                 )
                 .with_tx(d.chain)
@@ -286,6 +286,7 @@ pub(super) async fn send_swap(
     guard: SwapGuard,
     trade: (&TradeRequest, &super::swap_ctx::SwapCtx),
     admission: Option<RouterAdmission>,
+    rebuild: Option<super::replace::PlanRebuild>,
 ) -> GatewayResult<txs::Done> {
     let base = balances::token_units(&env.ctx, p.token_out, p.wallet).await?;
     let data = p.data(base);
@@ -293,7 +294,12 @@ pub(super) async fn send_swap(
     if !p.value().is_zero() {
         native::reserve_ok(env, p.wallet, (p.router, &data), p.value()).await?;
     }
-    let outgoing = txs::send(env, slot, p.router, data, p.value(), true, Some(guard));
+    // Решение 497 (S1): запрос и контекст разбора — в строку попыток до отправки (exec/restart_row.rs).
+    let outgoing = super::restart_row::scope(
+        trade.0.clone(),
+        trade.1.clone(),
+        txs::send(env, slot, p.router, data, p.value(), true, Some(guard)),
+    );
     if p.direct_market().is_some() {
         super::solidly_direct::SENDING.scope((), outgoing).await
     } else if let Some((budget, floor)) = admission
@@ -303,6 +309,29 @@ pub(super) async fn send_swap(
         let linked = super::super::send::tip_variants::with_trade(trade.0, trade.1, outgoing);
         let tipped = crate::gateway::tip_budget::scope(Some(budget), Box::pin(linked));
         ROUTER_FLOOR.scope(floor, Box::pin(tipped)).await
+    } else if let Some(rp) = rebuild {
+        // Решение 497 (R1): замещение только в этой ветке (без брони). Новый план обязан иметь тот же router (to),
+        // тот же token_out и тот же вид value; calldata — с ИСХОДНЫМ base (пока nonce не занят, баланс token_out тот же).
+        let (router, token_out, native) = (p.router, p.token_out, !p.value().is_zero());
+        let ctx = env.ctx.clone();
+        let rb: super::replace::Rebuild = std::sync::Arc::new(move || {
+            let (rp, ctx) = (rp.clone(), ctx.clone());
+            Box::pin(async move {
+                let p2 = rp().await?;
+                if p2.router != router || p2.token_out != token_out || p2.value().is_zero() == native {
+                    return Err(ctx.err(
+                        ErrorCode::NoRoute,
+                        "замещение: другой роутер, монета выхода или вид value",
+                    ));
+                }
+                Ok(super::replace::Rebuilt {
+                    to: p2.router,
+                    data: p2.data(base),
+                    value: p2.value(),
+                })
+            })
+        });
+        super::replace::scope(rb, outgoing).await
     } else {
         outgoing.await
     }
@@ -345,3 +374,18 @@ pub(super) fn rejection_state(
 #[cfg(test)]
 #[path = "router_budget_tests.rs"]
 mod router_budget_tests;
+
+/// Код ошибки разрешения (approve), не вошедшего успешно (решение 497, Q7). Принимает: исход транзакции разрешения.
+/// Возвращает: NotIncluded (nonce занят отменой, хеш — в tx.cancel_hash) — TxNotIncluded: повтор продажи безопасен
+/// (решение 229); прочее (откат в блоке) — SwapReverted, как раньше. Все сети (файл общий). Ошибок нет.
+fn approve_fail_code(outcome: TxOutcome) -> ErrorCode {
+    if outcome == TxOutcome::NotIncluded {
+        ErrorCode::TxNotIncluded
+    } else {
+        ErrorCode::SwapReverted
+    }
+}
+
+#[cfg(test)]
+#[path = "swap_send_q7_tests.rs"]
+mod q7_tests;

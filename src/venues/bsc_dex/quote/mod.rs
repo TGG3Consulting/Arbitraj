@@ -29,6 +29,7 @@ pub mod approve_bundle;
 mod direct_allowance;
 pub mod approve_gas;
 pub mod basin_depth;
+pub mod exact_out_fit;
 pub mod bound;
 pub mod bound_cycle;
 pub mod bound_graph;
@@ -109,6 +110,7 @@ pub mod graph_exec;
 pub mod graph_executor;
 pub mod graph_fit;
 pub mod graph_legs;
+pub mod graph_log;
 pub mod graph_reuse;
 pub mod graph_route;
 pub mod graph_seq;
@@ -345,6 +347,7 @@ impl Quoting {
         // Цена газа — как при отправке: eth_gasPrice с надбавкой, не ниже минимума готовых каналов (exec/txs.rs).
         let t = tm.now();
         let fees = self.gas.for_quote(ctx, &self.heads).await?;
+        // Решение 496: ступень цены газа повторной продажи выхода — внутри fees.wei (quote/gas.rs).
         let gas = fees
             .wei(ctx, &self.heads)
             .await?

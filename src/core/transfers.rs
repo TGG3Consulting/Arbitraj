@@ -399,6 +399,13 @@ async fn go(
         None
     };
     let gw_from = deps.gw.get_as(from, acc).await.map_err(|e| e.message)?;
+    // Решение 496: кошелёк перевода — для паузы кошелька (не площадки) при неясном исходе (у перегона USDT id
+    // операции — не id сделки, поэтому кошелёк передаётся явно).
+    let who = rules_apply::Who {
+        acc,
+        exit: false,
+        polled: true,
+    };
     let gw_to = deps.gw.get_as(to, acc).await.map_err(|e| e.message)?;
     let on_from = settlement.map_or_else(
         || super::venue_ticker::on_venue(core, asset, from),
@@ -516,7 +523,10 @@ async fn go(
         deal_id: deal.to_string(),
     };
     // Решение 253: начало перевода — до ожидания доступности монеты: ожидание входит во время в пути (transit.rs).
-    let started = Utc::now();
+    let mut started = Utc::now();
+    // Решение 496 (К14): начало цепочки ожидания остановленной очереди кошелька этим переводом и отметка «один раз
+    // очередь уже оказалась не остановленной» — локальные переменные цикла отправки.
+    let mut queue_wait: (Option<std::time::Instant>, bool) = (None, false);
     super::withdraw_wait::before(core, deal, from, &gw_from, &on_from, qty).await;
     // Решение 151: только получатель — DEX и известен кошелёк сделки (credit_chain.rs).
     if chain {
@@ -601,7 +611,15 @@ async fn go(
         match result {
             Ok(t) => break t,
             Err(e) if super::transfer_locked::again(core, deal, from, &e, &mut locked).await => {}
-            Err(e) => match rules_apply::on_error(core, "Вывод", from, Some(deal), &e, attempt)
+            // Решение 496: очередь кошелька DEX остановлена (перевод не подписывался) — автоматический перевод ждёт её
+            // освобождения до send.queue_max_wait_s; ручные «Перевести» / «Перегнать» не ждут. Время ожидания не
+            // входит в норму времени перевода.
+            Err(e)
+                if e.code == ErrorCode::QueueHalted
+                    && e.tx.is_none()
+                    && !super::risk_count::is_manual()
+                    && super::queue_wait::transfer(core, from, acc, &mut queue_wait, &mut started).await => {}
+            Err(e) => match rules_apply::on_error_as(core, "Вывод", from, who, Some(deal), &e, attempt)
                 .await
             {
                 Next::Retry { pause_ms } => {
@@ -744,10 +762,11 @@ async fn go(
                     ),
                 );
                 Box::pin(super::usdt_accepted::unmark(core, deal)).await;
-                Box::pin(rules_apply::on_error(
+                Box::pin(rules_apply::on_error_as(
                     core,
                     "Вывод",
                     from,
+                    who,
                     Some(deal),
                     &e,
                     1,
@@ -786,7 +805,7 @@ async fn go(
                 // Решение 405 (ревью 4, Б2): отклонён после принятия — деньги снова на площадке, резерв части целиком.
                 Box::pin(super::usdt_accepted::unmark(core, deal)).await;
                 failed_gas(&e, gas);
-                rules_apply::on_error(core, "Вывод", from, Some(deal), &e, 1).await;
+                rules_apply::on_error_as(core, "Вывод", from, who, Some(deal), &e, 1).await;
                 let _ = gw_to.deposit_abandoned(&on_to).await;
                 return Err(OpError::from(&e));
             }

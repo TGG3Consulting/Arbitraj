@@ -446,6 +446,7 @@ async fn verify_slots(verify: f64) -> usize {
     let sh = Shares {
         background: 0.0,
         verify,
+        grace: None,
     };
     pace.take_shares(Class::Background, step, sh).await;
     let done = Arc::new(Mutex::new(Vec::new()));

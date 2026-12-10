@@ -182,6 +182,8 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
     // Решение 247, п. А (Тигран 10.11: согласовано): нажатие — новая цепочка повторов кнопки: счётчик автоматики
     // (Deal.unsent_retries) не наследуется, иначе после исчерпания автоматики кнопка давала одну попытку и Exhausted.
     deal.unsent_retries = 0;
+    // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
+    deal.exit_misses = 0;
     // Решение 268: и отметки «рыночный ордер отправлен» / «по коридору уходили в режим» — нажатие даёт кнопке свой
     // один рыночный повтор.
     deal.clear_range();
@@ -208,14 +210,15 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
     let c = core.clone();
     // Решение 177: ручная команда — не «ошибка площадки подряд» (risk_count.rs); итог — manual_outcome.rs.
     // Решение 235: кнопка — без порогов убытка на всём пути (manual_sell.rs); «Продать и перегнать» — manual_relay.rs.
-    tokio::spawn(super::risk_count::manual(async move {
+    // Решение 497 (M1): подтверждение газа выше потолка (если дано) — в задачу продажи (exit_scope::carry).
+    tokio::spawn(crate::gateway::exit_scope::carry(super::risk_count::manual(async move {
         if ret {
             super::manual_relay::run(&c, deal).await;
         } else {
             super::sell::market(&c, deal, super::sell::BUTTON).await;
         }
         super::coin_ride::free_active(&c, &key);
-    }));
+    })));
     Ok(text)
 }
 

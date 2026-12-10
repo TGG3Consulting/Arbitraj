@@ -257,7 +257,12 @@ async fn raise(
     // Решение 164: коротко и по-человечески; кнопки — в сообщении manual.record.
     let mut text = Msg::new(hu::STOP, head)
         .card(super::deal_card::card(&deal))
-        .kv(loss_k, &loss)
+        .kv(loss_k, &loss);
+    // Решение 514: «Вложено», «В итоге дня», «Прибыль/убыток сейчас» — как в записи «Ручного управления».
+    let pnl = loss_pct
+        .filter(|_| !deal.invested.is_zero())
+        .map(|l| -l * deal.invested / Decimal::ONE_HUNDRED);
+    text = super::manual_rows::problem_figures(text, deal.invested, deal.provisional_usd, pnl)
         .reason(&reason);
     if let Some(h) = hint {
         text = text.kv("Что делает бот", h);
@@ -328,6 +333,8 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, 
     // Решение 247, п. А (Тигран 10.11: согласовано): нажатие — новая цепочка повторов кнопки: счётчик автоматики
     // (Deal.unsent_retries) не наследуется, иначе после исчерпания автоматики кнопка давала одну попытку и Exhausted.
     deal.unsent_retries = 0;
+    // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
+    deal.exit_misses = 0;
     // Решение 268: и отметки «рыночный ордер отправлен» / «по коридору уходили в режим» — нажатие даёт кнопке свой
     // один рыночный повтор.
     deal.clear_range();
@@ -347,13 +354,16 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, 
     // Решение 177: ручная команда — её сбой не «ошибка площадки подряд» (risk_count.rs); итог продажи — отдельным
     // событием (manual_outcome.rs: правка сообщения записи в Telegram).
     // Решение 235: кнопка — без порогов убытка на всём пути (manual_sell.rs); «Продать и перегнать» — manual_relay.rs.
-    tokio::spawn(super::risk_count::manual(async move {
-        if ret {
-            super::manual_relay::run(&c, deal).await
-        } else {
-            super::sell::market(&c, deal, super::sell::BUTTON).await
-        }
-    }));
+    // Решение 497 (M1): подтверждение газа выше потолка (если дано) — в задачу продажи (exit_scope::carry).
+    tokio::spawn(crate::gateway::exit_scope::carry(
+        super::risk_count::manual(async move {
+            if ret {
+                super::manual_relay::run(&c, deal).await
+            } else {
+                super::sell::market(&c, deal, super::sell::BUTTON).await
+            }
+        }),
+    ));
     Ok(if ret {
         format!("Сделка {id}: оценка площадок и продажа по рынку запущены — итог придёт отдельно")
     } else {

@@ -171,6 +171,8 @@ pub mod live_hops;
 pub mod native;
 pub mod native_exec;
 pub(super) mod oasis_direct;
+pub mod op_label;
+pub mod restart_row;
 pub mod order;
 pub mod permit2_err;
 pub mod plan;
@@ -211,6 +213,7 @@ pub(super) mod settlement_unsent;
 mod settlement_unsent_tests;
 #[cfg(test)]
 mod settlement_approve_tests;
+pub mod replace;
 pub mod single_rebuild;
 pub mod smart_legs;
 pub mod solidly_direct;

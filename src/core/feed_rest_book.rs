@@ -21,7 +21,7 @@ use crate::core::types::VenueId;
 use crate::gateway::contract::Venue;
 use crate::gateway::events::MarketEvent;
 
-use super::engine::{Core, wr};
+use super::engine::Core;
 use super::feed_rest_ref::RestBook;
 use super::market_state::Touched;
 
@@ -39,7 +39,7 @@ pub async fn install(
         .book_from_rest(ticker, &b.levels, b.sent_ms, b.recv_ms)
         .map_err(|e| e.message)?;
     let touched = {
-        let mut m = wr(&core.inner.market);
+        let mut m = crate::market_wr!(core.inner.market);
         let newer = m
             .book(venue, ticker)
             .is_some_and(|x| x.received_at.timestamp_millis() > b.sent_ms);

@@ -105,7 +105,7 @@ async fn cancellation_before_and_after_root_commit_releases_only_unsent() {
     let (locked, entered) = oneshot::channel();
     let (release, held) = std::sync::mpsc::channel();
     let gate = tokio::spawn(async move {
-        db.ledger()
+        db.wallet()
             .write(move |_| {
                 let _ = locked.send(());
                 held.recv_timeout(Duration::from_secs(5)).unwrap();

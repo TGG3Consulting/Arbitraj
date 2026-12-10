@@ -98,7 +98,24 @@ pub(super) async fn take(
     }
     let clean = place(core, deal, p).await;
     if let Ok(Some(at)) = clean {
-        hand_off(core, deal, reason, at).await;
+        // Решение 515: исход вывода не прочитан — средства не двигаются, сделка видна с причиной ожидания.
+        let recovery = match at {
+            Place::Buy => super::settlement_cycle_gate::funding_refusal(core, deal, p).await,
+            Place::Sell => Ok(false),
+        };
+        let recovery = match recovery {
+            Ok(r) => r,
+            Err(e) => {
+                let reason = format!("{reason}; исход вывода не прочитан, средства не двигаются: {e}");
+                if !can_wait {
+                    halt(core, deal, &reason).await;
+                    return true;
+                }
+                wait_note(core, deal, p, &reason).await;
+                return false;
+            }
+        };
+        hand_off(core, deal, reason, at, recovery).await;
         return true;
     }
     if !exhausted {
@@ -157,8 +174,10 @@ async fn halt(core: &Core, deal: &mut Deal, reason: &str) {
 /// Что делает: монета на площадке покупки — в обычную позицию и продажа здесь (п. 1 шапки). Позиция уже есть
 /// (повтор после перезапуска) — не дублируется; продаётся, только если она на шаге «продажа» (после перезапуска
 /// обычная позиция — «прервана перезапуском», она уже на экране). Принимает: ядро, сделку круга, причину. Ошибок нет:
-/// не выделилась — остановка с причиной.
-async fn hand_off(core: &Core, deal: &mut Deal, reason: &str, at: Place) {
+/// не выделилась — остановка с причиной. Решение 515: `recovery` (settlement_cycle_gate::funding_refusal) — позиция
+/// получает снимок Spot/Funding круга до покупки и идёт в восстановление BingX (withdraw_recovery.rs start), а не в
+/// продажу свободного Spot (relay_here).
+async fn hand_off(core: &Core, deal: &mut Deal, reason: &str, at: Place, recovery: bool) {
     let bought = deal.qty;
     let cause = match at {
         Place::Buy => "после покупки (вывод не состоялся)",
@@ -176,18 +195,24 @@ async fn hand_off(core: &Core, deal: &mut Deal, reason: &str, at: Place) {
         .get(&id)
         .filter(|c| c.step == Step::Selling)
         .cloned();
-    let Some(child) = child else { return };
+    let Some(mut child) = child else { return };
+    if recovery && child.withdrawal_balance_before.is_none() {
+        child.withdrawal_balance_before = deal.withdrawal_balance_before.clone();
+        super::ledger::save(core, &child).await;
+    }
     let text = format!("перевод не состоялся: {reason}");
-    // Новая задача не наследует task_local круга (как settlement_rest::run); замок монеты держит вызывающий.
+    // Новая задача не наследует task_local круга (как settlement_rest::run; класс срочности — inherit, решение 502);
+    // замок монеты держит вызывающий.
     // Монета на площадке продажи — первая продажа обычной сделки BSC: выгодно — продать, иначе режим застрявшей монеты
     // (sell::sell_or_stuck; решение владельца 30.11.2026 «как на BSC»).
     let c = core.clone();
-    let job = tokio::spawn(async move {
+    let job = tokio::spawn(crate::gateway::urgency::inherit(async move {
         match at {
+            Place::Buy if recovery => super::withdraw_recovery::start(&c, child, &text).await,
             Place::Buy => super::relay_here::transfer_failed(&c, child, &text).await,
             Place::Sell => super::sell::sell_or_stuck(&c, child).await,
         }
-    });
+    }));
     if let Err(e) = job.await {
         core.inner
             .deps

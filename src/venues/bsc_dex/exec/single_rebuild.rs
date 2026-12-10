@@ -112,6 +112,7 @@ pub fn cancelled(
     hash: B256,
     (h, r): (B256, Receipt),
     queue: &str,
+    own: bool,
 ) -> GatewayResult<TradeResult> {
     let Some(tmpl) = c.chain.as_ref() else {
         return Err(ctx.err(ErrorCode::Internal, "контекст разбора без факта транзакции"));
@@ -123,7 +124,7 @@ pub fn cancelled(
         cancel: Some((h, r)),
         unresolved: None,
     };
-    let chain = chain_tx::chain_tx(
+    let mut chain = chain_tx::chain_tx(
         hash,
         tmpl.nonce,
         tmpl.channels.clone(),
@@ -131,6 +132,10 @@ pub fn cancelled(
         &t,
         c.tip_bnb,
     );
+    // Решение 497 (Q1): nonce занят не отменой этой транзакции — газ той квитанции сюда не идёт.
+    if !own {
+        chain.cancel_gas_bnb = None;
+    }
     let e: GatewayError = ctx
         .err(
             ErrorCode::TxNotIncluded,

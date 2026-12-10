@@ -173,6 +173,10 @@ impl Ctx<'_> {
                 .await;
             return;
         }
+        // Решение 497 (M1): «Отмена» первого вопроса «Продать?» — GasConfirmNo ядру и меню сделки обратно.
+        if !yes && self.gas_cancelled(q, msg, &p).await {
+            return;
+        }
         if !yes {
             self.answer(&q.id, Some("Отменено")).await;
             let _ = self
@@ -210,6 +214,11 @@ impl Ctx<'_> {
             .await;
         // Решение 176: перевод USDT идёт минуты — отдельной задачей с ходом в том же сообщении (ctl/progress.rs),
         // опрос Telegram не ждёт.
+        // Решение 497 (spec-T Б): «Купить газ» идёт минуты (покупка, вывод, зачисление) — тоже отдельной задачей.
+        if let ManualAction::BuyGas { wallet, .. } | ManualAction::RetryGasWithdraw { wallet, .. } = &p.action {
+            let key = format!("gb/{wallet}");
+            return super::ctl::progress::spawn(self, p, q.from.clone(), (msg.chat.id, msg.message_id), base, key).await;
+        }
         if let ManualAction::TransferUsdt {
             from, from_wallet, ..
         } = &p.action
@@ -241,6 +250,15 @@ impl Ctx<'_> {
         // «Не выполнено: причина», кнопки записи снова доступны (notify/mirror_wait.rs).
         // Ревью t193 (М7): конец ожидания мог прийти раньше — тогда он уже в wait_ended и применяется здесь (под одним
         // замком с записью WaitMark — окна нет).
+        // Решение 497 (M1, Р13.12): итог «нужно подтверждение газа» — вопрос «Продать?» ответом (без срока, Р18.1).
+        if text.contains(crate::core::manual_gas::NEED)
+            && let Some(deal) = crate::core::manual_gas::deal_of_action(self.core, &p.action)
+        {
+            super::gas_menu::remember(&deal, &chat, msg.message_id, p.key.as_ref());
+            let action = ManualAction::GasConfirm { deal, nonce: None };
+            let gp = super::press_event::pending(action, Some("Да, продать"), text.clone());
+            self.ask("", Some(msg.message_id), gp).await;
+        }
         let mut shown = format!("{base}\n\n{text}");
         if let Some(id) = wait {
             let ended = {

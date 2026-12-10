@@ -128,7 +128,7 @@ pub fn request(
     let on = super::venue_ticker::on_venue(core, a, v);
     let t = &on.ticker;
     let worst = {
-        let m = rd(&core.inner.market);
+        let m = crate::market_rd!(core.inner.market);
         if m.book(v, t).is_none() {
             return Err(if m.pair(v, t).is_none() {
                 format!(

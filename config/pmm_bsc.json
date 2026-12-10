@@ -1,0 +1,81 @@
+{
+ "_comment": "Решение 511: профили ElfomoFi и LunarBase в BSC (chainId 56) и параметры конструктора PmmExecutor. Источник — tests/data/bsc_pmm_2026-12-07/chaincheck_bsc.json. Модульные поля (module_runtime_hashes, pmm_module_bindings) — из сборки CI (scripts/pmm_executor_card.py).",
+ "chain_id": 56,
+ "wrapped": "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",
+ "profiles": {
+  "elfomofi-bsc": {
+   "dex.kind": "elfomofi",
+   "dex.pmm_pool": "0xf0f0f0f0fb0d738452efd03a28e8be14c76d5f73",
+   "dex.oracle": "0xffffffbb2d432b8acb4c57d556c0c721a431d038",
+   "dex.pool_implementation": "0xd5034ce024b54760d5a375c0a06357c8c610f649",
+   "dex.vault": "0xbb1b19f138db3925883a96ff7a304277460e0c99",
+   "dex.multi_pair": true,
+   "dex.pmm_ladder_counter": true,
+   "dex.pmm_counter": "0x55d398326f99059ff775485246999027b3197955",
+   "dex.pmm_base_tokens": [
+    "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",
+    "0x21caef8a43163eea865baee23b9c2e327696a3bf",
+    "0xa9ee28c80f960b889dfbd1902055218cba016f75",
+    "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+    "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
+    "0xbe9d156892e55e7154bcd3cb0fea677f9d3103e1",
+    "0x205812cdbed920aff76c6580abd681a46d11efc7",
+    "0x02fca66c1d1afb4e2a7884261eb00f63598a7436",
+    "0x3f53de71c126bdabae20f9cd64848d317f6c3238",
+    "0x7138b48df7d98d7e3cc221bfe7192d0a178182d8",
+    "0x3ee4df61bd4f867e349beae8bfe07bc31b4850fb",
+    "0xca750ef65f295bbecd685abf54e82caf297bdb61",
+    "0x4ef9d3062c7f6eba4aae4990c5036598c6eff4ec",
+    "0x38dd26788cf2d901e3abf04efe3007d459d0fc53"
+   ],
+   "dex.pmm_runtime_hashes": [
+    "0xb52703fa07a4d6d16583b4560b7c71526f36e924f23c23f2a714fbc5d8f30d64",
+    "0x4d9be648c5bf39973670d9f8b481d5d0b971e6a2db2deccc6b98cde21c5dd83e",
+    "0x366d1ba06b126b868f54510ecc4a3e64110d72f9e49de1e1d22e20148e041636"
+   ],
+   "dex.pmm_pricing_offsets": [
+    "317",
+    "406",
+    "1324",
+    "1534",
+    "1989",
+    "2281",
+    "2862",
+    "2947",
+    "3372",
+    "3579"
+   ],
+   "dex.pmm_vault_offsets": [
+    "510",
+    "2479",
+    "3093"
+   ],
+   "dex.module_runtime_hashes": [
+    "0xbba92a6efe1b88f3664580909bf15b3854f77b47d123820570a188a7e8180e6c"
+   ],
+   "dex.pmm_module_bindings": [
+    "0xbba92a6efe1b88f3664580909bf15b3854f77b47d123820570a188a7e8180e6c 370 3611"
+   ]
+  },
+  "lunarbase-bsc": {
+   "dex.kind": "lunarbase",
+   "dex.pmm_pool": "0x00007904d186680c709519e71f4dc3e2df8f1b99",
+   "dex.pool_implementation": "0x68f843513bc9f720952f14cc6fbc93eb915b3cb5",
+   "dex.pmm_ladder_counter": true,
+   "dex.pmm_counter": "0x55d398326f99059ff775485246999027b3197955",
+   "dex.pmm_base_tokens": [
+    "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c"
+   ],
+   "dex.pmm_runtime_hashes": [
+    "0x9510e68e70b5471ac9c213e4e52af03d0057af324ec362fe00932a1b80ab4715",
+    "0x8207936e11f141e03313cfb2c031ec32b563e4098c45210ff71a6edf57c71e06"
+   ],
+   "dex.module_runtime_hashes": [
+    "0xbba92a6efe1b88f3664580909bf15b3854f77b47d123820570a188a7e8180e6c"
+   ],
+   "dex.pmm_module_bindings": [
+    "0xbba92a6efe1b88f3664580909bf15b3854f77b47d123820570a188a7e8180e6c 114"
+   ]
+  }
+ }
+}

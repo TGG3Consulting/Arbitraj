@@ -59,7 +59,7 @@ fn params(skip: bool) -> Result<Params, String> {
 }
 
 /// Обвал цены в пуле: покупка на DEX 0.0022, продажа на бирже 0.0055 (спред выше комиссий 0,2 %).
-fn crash() -> Result<Prices, String> {
+fn crash() -> Result<Prices, arb::core::no_price::NoPriceReason> {
     Ok(Prices {
         buy: d("0.0022"),
         sell: d("0.0055"),

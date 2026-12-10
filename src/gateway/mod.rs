@@ -71,3 +71,4 @@ pub mod tap;
 pub mod tip_budget;
 pub mod tx_hash;
 pub mod urgency;
+pub mod waf_block;

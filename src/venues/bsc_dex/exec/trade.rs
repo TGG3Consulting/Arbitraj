@@ -56,6 +56,9 @@ pub async fn trade(
     nonces: &Nonces,
     req: TradeRequest,
 ) -> GatewayResult<TradeResult> {
+    // Решение 500 (Р21 п. 1): очередь кошелька остановлена — попытка сделки к узлу не ходит (ни верификации, ни сборки,
+    // ни approve): та же ошибка QueueHalted «не отправлено», что дал бы acquire после всех запросов.
+    nonces.not_halted(&q.ctx)?;
     let who = req.route.as_ref().map_or(result::BY_DIRECT, |r| {
         by_whom(
             &q.ctx,
@@ -77,7 +80,9 @@ pub async fn trade(
         })
         .cloned();
     // The same route future is polled in its current task, with the Oasis context when needed.
-    let trade = Box::pin(run(q, env, nonces, req));
+    // Решение 497 (E1): подпись операции для алерта застревания (exec/op_label.rs).
+    let (side, coin) = (req.side, req.asset.ticker.clone());
+    let trade = Box::pin(super::op_label::scope(side, coin, run(q, env, nonces, req)));
     let result = if let Some(route) = oasis_route {
         super::oasis_direct::scope(q, &route, trade).await
     } else {

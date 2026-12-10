@@ -11,7 +11,7 @@
 //!   Verify — цикл сверки с квотером при заданной bsc.node_verify_share_pct (ниже фона, своя гарантированная доля;
 //!   задача settle-base-verify, node/pace.rs verify_class).
 //! Класс задаётся на задачу tokio (task_local): `scope(класс, работа)`; не задан — Background. Задача tokio класс не
-//! наследует — его передают при запуске (`scope(current(), …)`).
+//! наследует — его передают при запуске (`scope(current(), …)` или `inherit(…)`, решение 502).
 //! Кто вызывает: core/candidates.rs, core/executor.rs (Trade); адаптер DEX (venues/bsc_dex: mod.rs, pools/market.rs,
 //! exec/txs.rs, node/pace.rs).
 //! От чего зависит: tokio (task_local).
@@ -53,6 +53,14 @@ pub fn is_set() -> Option<Urgency> {
 /// Выполняет работу с классом `class`. Принимает: класс, работу. Возвращает: её результат. Ошибок нет.
 pub async fn scope<F: Future>(class: Urgency, work: F) -> F::Output {
     CLASS.scope(class, work).await
+}
+
+/// Решение 502 (инцидент KOR 06.12.2026): работа для `tokio::spawn` с классом ТЕКУЩЕЙ задачи — задача tokio класс не
+/// наследует, без переноса дочерняя задача сделки идёт Background (approve заранее держал замок nonce кошелька, а
+/// продажа Trade ждала). Звать в задаче-родителе, до spawn: класс читается сразу. Принимает: работу. Возвращает:
+/// будущее с классом родителя (не задан у родителя — без класса, то есть Background). Ошибок нет.
+pub fn inherit<F: Future>(work: F) -> impl Future<Output = F::Output> {
+    scope_opt(is_set(), work)
 }
 
 /// Как `scope`, но класс может быть не задан — тогда работа идёт без него (решение 129: перенос класса в поток счёта

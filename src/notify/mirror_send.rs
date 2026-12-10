@@ -59,6 +59,7 @@ impl Mirror {
             return;
         }
         let (text, kb) = batch_message_for(&list, &reminder_header(list.len()), all);
+        super::chat_pace::wait(chat, None).await;
         match tg.send_html(chat, &telegram(&text), kb).await {
             Ok(id) => {
                 let old = {
@@ -79,7 +80,7 @@ impl Mirror {
             Err(e) => {
                 // Следующая попытка — через интервал (или после паузы retry_after).
                 lock(&self.state).last_reminder = Some(Instant::now());
-                self.tg_error(e, "напоминание").await
+                self.tg_error(chat, e, "напоминание").await
             }
         }
     }
@@ -174,7 +175,13 @@ impl Mirror {
     }
 
     /// Ошибка Telegram: 429 — пауза retry_after; иначе — пауза notify.updates_retry_ms (если задана). В журнал.
-    pub(super) async fn tg_error(&self, e: TgError, what: &str) {
+    /// Решение 497 (spec-T А.3): 429 — пауза и общего темпа чата (notify/chat_pace.rs): её соблюдают все отправители в
+    /// этот чат, и наоборот — зеркало перед отправкой ждёт общую паузу (mirror_wait.rs). Принимает: чат, ошибку, что
+    /// не отправлено. Ошибок нет.
+    pub(super) async fn tg_error(&self, chat: &str, e: TgError, what: &str) {
+        if let Some(s) = tg_methods::retry_after(&e) {
+            super::chat_pace::pause(chat, s);
+        }
         let pause = tg_methods::retry_after(&e)
             .map(Duration::from_secs)
             .or_else(|| {

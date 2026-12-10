@@ -9,7 +9,7 @@ use super::{
     costs::Calc,
     dirctx::DirCtx,
     dry::Mode,
-    engine::{Core, rd},
+    engine::Core,
     settlement_model::{self, Model},
     size::{Curve, Fail, Point},
     types::{Direction, Side},
@@ -114,7 +114,7 @@ pub(super) async fn decide(
     }
     // Лимиты сделки заданы в валюте учёта. Оценка начального размера берётся с той же биржи в её котируемой валюте.
     let ticker = super::venue_ticker::ticker_on(core, &d.asset, cex);
-    let price = rd(&core.inner.market)
+    let price = crate::market_rd!(core.inner.market)
         .best(cex, &ticker, Side::Buy)
         .filter(|v| *v > Decimal::ZERO)
         .ok_or("Нет цены целевой монеты на исходной бирже")?;

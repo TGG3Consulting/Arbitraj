@@ -256,3 +256,30 @@ async fn unknown_then_found_rejected_closes_the_step() {
         );
     }
 }
+
+/// Решение 515: отказ на сам POST — в архиве попытки код ошибки (после перезапуска), отказ после принятия — без кода.
+#[tokio::test]
+async fn post_refusal_code_survives_restart_and_acceptance_has_none() {
+    let read = |d: PathBuf| async move {
+        let core = super::test_core::open(&d).await;
+        let (m, acc) = (market("bingx"), DexAccountId("w5".into()));
+        let db = &core.inner.deps.db;
+        super::settlement_effect::last_refusal(db, &m, "20261129STEP", &m.cex, &m.dex, Some(&acc))
+            .await
+            .unwrap()
+            .and_then(|(_, code)| code)
+    };
+    let (d, s) = (dir(), Arc::new(Sender::new("bingx", Post::Locked, Later::Sent)));
+    let _ = pass(&d, &s).await;
+    assert_eq!(read(d).await, Some(ErrorCode::WithdrawLocked));
+    let (d, s) = (dir(), Arc::new(Sender::new("bingx", Post::Accepted, Later::Rejected)));
+    let _ = pass(&d, &s).await;
+    {
+        let core = super::test_core::open(&d).await;
+        let (m, acc) = (market("bingx"), DexAccountId("w5".into()));
+        let db = &core.inner.deps.db;
+        let ids = (&m, "20261129STEP");
+        super::settlement_effect::close_refused(db, ids, (&m.cex, &m.dex), Some(&acc), "x".into()).await;
+    }
+    assert_eq!(read(d).await, None);
+}

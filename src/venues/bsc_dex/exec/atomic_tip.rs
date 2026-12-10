@@ -19,14 +19,17 @@ const PROXY_HASH: B256 = b256!("864cc9ad53b338b82da1f7cab85ab0b3d5c8861acb422b6f
 const IMPL_SLOT: B256 = b256!("360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc");
 const IMPL: Address = address!("a3b676e8a8cfb13c606b3e781524e20f99e43575");
 const IMPL_HASH: B256 = b256!("e3a7ddd1eab08fd2547a44bc609b454f125f546a0ef35c3de50aac26a4211fc2");
-const NODEREAL: Address = address!("216dfead2298b9044847073206b0671a360e67b7");
-
 /// Only matrix payments use the provider's currently documented mechanism.
-pub(super) fn destination(channel: &str, recipient: Address) -> bool {
+/// Решение 497 (spec-K К-2): зашитый адрес NodeReal удалён — адрес чаевых только из channel.tip_address, канал платит и
+/// адрес не совпадает с другим платящим (send/tip_guard.rs); bloXroute — свой документированный адрес.
+pub(super) fn destination(ctx: &Ctx, channel: &str, recipient: Address) -> bool {
     match channel {
         "bloxroute_cloud" => recipient == BLOXROUTE,
-        "nodereal" | "nodereal_api" => recipient == NODEREAL,
-        _ => recipient != BLOXROUTE,
+        _ => {
+            recipient != BLOXROUTE
+                && super::super::send::tip_guard::state(ctx, channel) == super::super::send::tip_guard::TipState::Pays
+                && ctx.settings.address_in("channel.tip_address", &Scope::Channel(channel.into())).ok() == Some(recipient)
+        }
     }
 }
 
@@ -57,7 +60,7 @@ pub async fn warm(ctx: Ctx) {
                 && ctx.settings.flag_in("channel.enabled", &scope).unwrap_or(false)
                 && ctx.settings.get_exact("channel.tip_matrix", &scope).is_some()
                 && let Ok(address) = ctx.settings.address_in("channel.tip_address", &scope)
-                && valid_address(address) && destination(channel.id,address)
+                && valid_address(address) && destination(&ctx,channel.id,address)
             {
                 recipients.insert(address);
             }

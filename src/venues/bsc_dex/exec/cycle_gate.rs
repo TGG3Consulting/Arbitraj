@@ -102,7 +102,7 @@ pub fn form(ctx: &Ctx, legs: &[Leg]) -> GatewayResult<Form> {
     let bundle = || match legs.iter().find_map(|l| guard_ur(ctx, l).err()) {
         Some(e) => Err(e.message),
         None => super::super::quote::graph_exec::bundle_gas_ok(ctx)
-            .and_then(|()| send::planned_bundle_ok(ctx)),
+            .and_then(|()| send::planned_bundle_fits(ctx, legs.len())),
     };
     // Ревью t181 (Н3, как quote/graph_exec.rs bundle_first): цикл с шагом пула менеджера (V4 / Infinity), который
     // собирается прежним бандлом, идёт бандлом — как у кошелька v2; исполнитель v3 — там, где бандла нет.

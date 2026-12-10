@@ -7,7 +7,7 @@
 //! От чего зависит: notify/human.rs (значки, Msg), notify/reason.rs (tidy — для low_gas_text).
 //! Настройки: нет.
 
-use super::human::{INFO, OK, STOP, WARN};
+use super::human::{GREEN, INFO, OK, RED, STOP, WARN};
 
 /// Заголовок события. Принимает: код события. Возвращает: «значок заголовок»; нет в списке — ℹ️ и название из каталога.
 pub fn head(code: &str, title: &str) -> String {
@@ -55,6 +55,8 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "deal.sell_filled" => (OK, "Продано"),
         "deal.dust" => (INFO, "После продажи остался остаток монеты"),
         "deal.closed" => (OK, "Сделка закрыта"),
+        "settle.convert_auto" => (OK, "Конверсия USDC → USDT сделана ботом"),
+        "settle.convert_refused" => (WARN, "Конверсия USDC → USDT — потеря выше допуска, решает человек"),
         "cycle.dry" => (INFO, "Сухая проверка цикла DEX ↔ DEX"),
         "exec.verified" => (INFO, "Маршрут DEX проверен перед сделкой"),
         "exec.order_not_filled" => (WARN, "Ордер не исполнился"),
@@ -83,6 +85,8 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "venue.disconnected" => (WARN, "Связь с площадкой потеряна"),
         "venue.reconnected" => (OK, "Связь с площадкой восстановлена"),
         "venue.rate_limited" => (WARN, "Слишком частые запросы к площадке"),
+        "venue.waf_blocked" => (STOP, "WAF биржи блокирует запросы — пауза"),
+        "venue.waf_cleared" => (OK, "Блок WAF биржи снят"),
         "dex.receipts_stuck" => (WARN, "Данные блоков BSC отстают — пулы перечитаны"),
         "dex.node_stalled" => (STOP, "Узел BSC: блок не растёт"),
         "dex.hanji_book_failed" => (WARN, "Книга Hanji не опубликована"),
@@ -128,13 +132,22 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "send.outcome_unknown" => (STOP, "Итог операции неизвестен — нужна проверка"),
         "outcome.resolved" => (OK, "Исход операции выяснен ботом"),
         "outcome.unresolved" => (STOP, "Исход операции бот не выяснил — нужна проверка"),
-        "send.queue_halted" => (STOP, "Кошелёк DEX остановлен до проверки"),
+        "send.queue_halted" => (RED, "Кошелёк DEX остановлен до проверки"),
+        "wallet.persist_failed" => (STOP, "Не записывается состояние кошелька"),
+        "wallet.persist_ok" => (OK, "Состояние кошелька снова записывается"),
         "venue.money_event_delayed" => (WARN, "Бот узнал о событии по деньгам с задержкой"),
         "dex.swap_waits_inflow" => (WARN, "Обмен на DEX ждёт поступления в кошелёк"),
         "dex.rfq_skipped" => (WARN, "Источник RFQ DEX не участвует в котировке"),
         "dex.rebuilt_after_approve" => (INFO, "Обмен на DEX пересобран после разрешения"),
         "send.tip_share_max" => (WARN, "Доля чаевых DEX дошла до максимума"),
-        "send.queue_released" => (OK, "Кошелёк DEX снова работает"),
+        "send.queue_released" => (GREEN, "Кошелёк DEX снова работает"),
+        "send.queue_alert" => (RED, "Очередь кошелька занята"),
+        "gas.buy_needed" => (RED, "Нет газа на кошельке"),
+        "gas.funded" => (GREEN, "Газ пришёл"),
+        "deal.restart_summary" => (RED, "Сделки после перезапуска"),
+        "send.tip_blocked" => (WARN, "Чаевые канала заблокированы"),
+        "send.tip_unblocked" => (OK, "Чаевые канала снова платятся"),
+        "manual.gas_reask" => (RED, "Продажа не входит — продать по цене сейчас?"),
         "executor.deployed" => (INFO, "Развёртывание исполнителя"),
         "bundle.assembled" => (INFO, "Бандл DEX собран"),
         "bundle.simulated" => (OK, "Бандл DEX прошёл проверку"),

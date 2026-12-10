@@ -81,6 +81,16 @@ fn update(body: &Value, venue: &VenueId) -> Result<(String, Vec<BalanceChange>),
         .and_then(DateTime::<Utc>::from_timestamp_millis)
         .ok_or("нет времени события E")?;
     let a = body.get("a").ok_or("нет поля a")?;
+    // Решение 497 (spec-T В.3): кадр без причины a.m и с пустым a.B (запись 04.12.2026 id 26362278:
+    // {"e":"ACCOUNT_UPDATE","a":{"B":[]},"E":…}) изменений не несёт — пустое обновление, не ошибка. Без a.m при
+    // непустом a.B — ошибка, как раньше (изменения без причины не разобрать).
+    let empty = a
+        .get("B")
+        .and_then(Value::as_array)
+        .is_some_and(|b| b.is_empty());
+    if a.get("m").is_none() && empty {
+        return Ok((String::new(), Vec::new()));
+    }
     let reason = a
         .get("m")
         .and_then(Value::as_str)

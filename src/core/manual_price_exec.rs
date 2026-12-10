@@ -216,6 +216,8 @@ pub(super) async fn execute(
     };
     deal.return_usdt = true;
     deal.unsent_retries = 0;
+    // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
+    deal.exit_misses = 0;
     deal.clear_range();
     deal.note(format!(
         "По запросу цены выбрана продажа {quoted_qty} {} на {}; выручка — на {}.",
@@ -231,10 +233,11 @@ pub(super) async fn execute(
     );
     let (c, to, wallet) = (core.clone(), to.clone(), wallet.cloned());
     let chosen = chosen.cloned();
-    tokio::spawn(super::risk_count::manual(async move {
+    // Решение 497 (M1): подтверждение газа выше потолка (если дано) — в задачу продажи.
+    tokio::spawn(crate::gateway::exit_scope::carry(super::risk_count::manual(async move {
         Box::pin(sell_selected(&c, deal, quoted_qty, to, wallet, chosen)).await;
         super::coin_ride::free_active(&c, &key);
-    }));
+    })));
     Ok(message)
 }
 

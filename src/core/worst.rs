@@ -30,7 +30,7 @@ use crate::core::types::{Asset, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 
-use super::engine::{Core, rd};
+use super::engine::Core;
 use super::op_error::OpError;
 use super::trade_ops::kind;
 
@@ -134,7 +134,7 @@ pub fn worst_price(
         // Решение 211: стакан площадки — по её тикеру монеты.
         VenueKind::Cex => {
             let t = super::venue_ticker::ticker_on(core, a, v);
-            rd(&core.inner.market)
+            crate::market_rd!(core.inner.market)
                 .deepest_price(v, &t, side, qty)
                 .ok_or_else(|| format!("{}: глубины стакана {t} не хватает на {qty}", v.0))
         }

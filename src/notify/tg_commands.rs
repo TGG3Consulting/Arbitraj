@@ -113,6 +113,10 @@ impl Ctx<'_> {
             .reply_to_message
             .as_ref()
             .and_then(|r| lock(self.state).prompts.remove(&(m.chat.id, r.message_id)));
+        if let Some(p) = prompt.as_ref().filter(|p| p.code == super::press_gas::PROMPT) {
+            // Решение 497 (spec-T Б): ответ суммой на «Купить газ» (press_gas.rs).
+            return self.gas_amount(&p.key, &text, m.message_id, &who).await;
+        }
         if let Some(p) = prompt {
             return self
                 .amount(&p.key, &p.code, &text, m.message_id, &who)

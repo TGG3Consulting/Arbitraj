@@ -18,6 +18,7 @@ pub mod book_rest;
 pub mod ctx;
 pub mod delist;
 pub mod deposit_addr;
+pub mod deposit_hold;
 pub mod depth;
 pub mod errors;
 pub mod feed;
@@ -31,8 +32,10 @@ pub mod order_rules;
 pub mod order_state;
 pub mod pairs;
 pub mod pairs_watch;
+pub mod rate_block;
 pub mod rate_pause;
 pub mod resolve;
+pub mod listen_mask;
 pub mod rest;
 pub mod settle;
 pub mod subs;
@@ -236,6 +239,13 @@ impl Venue for Bingx {
         Ok(std::sync::Arc::new(f))
     }
 
+    /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
+    /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
+    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
+        self.fees.get(&self.ctx, &self.ctx.symbol(&asset.ticker)?)?;
+        Ok(())
+    }
+
     fn local_sell_rules(&self, order: &dyn Fn() -> Option<LocalSellOrder>) -> LocalSellRules {
         let Some(order) = order() else {
             return LocalSellRules::Unknown;
@@ -312,6 +322,11 @@ impl Venue for Bingx {
 
     async fn deposit_status(&self, asset: &Asset, tx_hash: &str) -> GatewayResult<Transfer> {
         transfers::deposit_status(&self.ctx, asset, tx_hash).await
+    }
+
+    /// Решение 514: незавершённые депозиты держат любой вывод BingX (код 100437) — deposit_hold.rs.
+    async fn withdraw_hold(&self, _quote: &str) -> GatewayResult<crate::core::types::WithdrawHold> {
+        deposit_hold::withdraw_hold(&self.ctx).await
     }
 
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {

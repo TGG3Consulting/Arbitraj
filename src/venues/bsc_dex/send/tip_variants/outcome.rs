@@ -94,7 +94,7 @@ pub async fn record(
     let unchanged = ctx
         .journal
         .db()
-        .ledger()
+        .wallet()
         .write(move |c| {
             let tx = c.transaction()?;
             if body(&tx, super::store::OWNER, &nonce_owner)?.as_deref() != Some(id.as_str()) {
@@ -156,7 +156,7 @@ pub async fn recorded(ctx: &Ctx, m: &Manifest) -> GatewayResult<Option<CostFact>
     );
     ctx.journal
         .db()
-        .ledger()
+        .wallet()
         .read(move |c| {
             body(c, KIND, &id)?
                 .map(|data| {

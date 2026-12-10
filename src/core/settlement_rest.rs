@@ -6,8 +6,8 @@
 //! монеты BSC в отдельной задаче — вне областей круга (quote_stage::settlement_if, подписи и доказательства круга);
 //! вызывающий ждёт её конца и всё это время держит замок монеты, как исполнитель BSC. Решение арбитра 28.11.2026
 //! (вариант «б»). После перезапуска позиция — обычная открытая сделка: ledger_load ставит её «прервана перезапуском»,
-//! как застрявшую монету BSC. Возврат USDT BSC у позиции не делается (usdt_return_deal.rs, OF): деньги круга остаются
-//! на своих счетах, как остатки нормального исполнения.
+//! как застрявшую монету BSC. После закрытия позиции выручка возвращается на биржу покупки круга, как у BSC
+//! (usdt_return_deal.rs; Тигран 07.12.2026, уточнение решения 493); деньги самого круга остаются на своих счетах.
 //! Кто вызывает: settlement_close.rs (split), settlement_run.rs (run — после закрытия круга), settlement_stuck.rs (split —
 //! монета круга не может продвинуться).
 //! От чего зависит: ledger.rs, deal_book.rs (share), sell_next.rs, sell_loop.rs (hop), stuck_reason.rs.
@@ -52,6 +52,8 @@ pub(super) async fn split(
     c.decided_at = deal.decided_at;
     c.qty = rest;
     c.invested = deal.invested * share;
+    // План позиции — доля плана круга (было: 0 — карточка позиции «план +0.00», живой LINGOs 07.12.2026).
+    c.plan_profit_usd = deal.plan_profit_usd * share;
     c.spent = deal.spent * share;
     c.cost_items = super::deal_book::share(&deal.cost_items, share);
     c.step = Step::Selling;
@@ -70,6 +72,7 @@ pub(super) async fn split(
     deal.spent -= c.spent;
     if first {
         deal.cost_items = super::deal_book::share(&deal.cost_items, Decimal::ONE - share);
+        deal.plan_profit_usd -= c.plan_profit_usd;
     }
     deal.qty = Decimal::ZERO;
     deal.plan[CHILD] = serde_json::Value::String(id.clone());
@@ -77,6 +80,14 @@ pub(super) async fn split(
         "остаток {rest} передан в продажу застрявшей монеты (сделка {id})"
     ));
     Ok(())
+}
+
+/// Что делает: решение 505 — сделка круга, вся монета которой передана в позицию id+«s» (выручки у круга нет), карточку
+/// deal.closed не шлёт: её деньги и итог — в карточке позиции (живой LINGO 07.12.2026: две карточки «Сделка плюсовая» —
+/// пустая круга и полная позиции). Частичная продажа (выручка у круга есть) — карточка круга остаётся.
+/// Принимает: сделку. Возвращает: true — не слать. Ошибок нет.
+pub(super) fn card_in_child(deal: &Deal) -> bool {
+    deal.plan.get(CHILD).is_some() && deal.proceeds.is_zero()
 }
 
 /// Что делает: после закрытия круга запускает продажу выделенной позиции режимом застрявшей монеты BSC в отдельной
@@ -93,8 +104,8 @@ pub(super) async fn run(core: &Core, cycle: &Deal) {
     let Some(child) = child else { return };
     let why = super::stuck_reason::StuckReason::Partial(child.qty);
     let job = super::sell_next::stuck(core, child, why, true);
-    // Новая задача не наследует task_local круга; замок монеты держит вызывающий на всё время ожидания.
-    if let Err(e) = tokio::spawn(super::sell_loop::hop(job)).await {
+    // Новая задача не наследует task_local круга (класс срочности переносит inherit, решение 502); замок монеты держит вызывающий на всё время ожидания.
+    if let Err(e) = tokio::spawn(crate::gateway::urgency::inherit(super::sell_loop::hop(job))).await {
         core.inner
             .deps
             .log(

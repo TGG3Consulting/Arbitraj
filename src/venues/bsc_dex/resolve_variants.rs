@@ -94,6 +94,7 @@ pub(super) async fn trade(
                 m.root,
                 (h, r),
                 &queue,
+                true,
             )
             .map(Some);
         }

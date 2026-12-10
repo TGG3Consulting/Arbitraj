@@ -48,7 +48,8 @@ impl Claim {
         let (wire, decision) = oneshot::channel();
         #[cfg(test)]
         crate::venues::bsc_dex::send::benchmark_phase("phase.claim_start");
-        tokio::spawn(async move {
+        // Решение 502: класс срочности родителя (Trade на пути сделки) — в задачу (task_local не наследуется).
+        tokio::spawn(crate::gateway::urgency::inherit(async move {
             let result = claim.await;
             let registered = match &result {
                 Ok(m) => {
@@ -97,7 +98,7 @@ impl Claim {
                     }
                 }
             }
-        });
+        }));
         Self {
             ready,
             wire,

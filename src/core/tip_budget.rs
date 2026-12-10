@@ -1,6 +1,6 @@
 //! Optional builder budget from a final trade decision and an already received market book.
 use super::{
-    engine::{Core, rd},
+    engine::Core,
     types::{Direction, VenueId},
 };
 use crate::{
@@ -64,7 +64,7 @@ pub(super) fn admitted(
         let Some(ttl) = limit("venue.book_stale_ms", &cex) else {
             continue;
         };
-        let market = rd(&core.inner.market);
+        let market = crate::market_rd!(core.inner.market);
         let Some(book) = market.book(&cex, &ticker) else {
             continue;
         };

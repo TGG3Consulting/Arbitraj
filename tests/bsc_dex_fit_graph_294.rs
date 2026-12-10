@@ -176,7 +176,7 @@ async fn unexecutable_graph_gives_classic() {
 
 /// Ошибка графа при «да» и неполной классике: с кодом NoRoute (dex.route_max_hops = 1 — путь через WBNB длиннее,
 /// путей нет) — классика без записи журнала; другая (dex.route_max_hops снята — NotConfigured) — классика и прежняя
-/// запись Warn «dex.router_graph» (graph_route.rs failed).
+/// запись Warn «dex.router_graph» (graph_route.rs failed) — по решению 497 (Q9) только при смене причины монеты.
 #[tokio::test]
 async fn graph_error_no_route_silent_other_logged() {
     for (hops, code, logged) in [
@@ -197,16 +197,19 @@ async fn graph_error_no_route_silent_other_logged() {
             let on = full(&q, side, d("57000")).await.unwrap();
             assert_eq!(on.fillable_qty, fit(side));
             assert_eq!(on.route.as_ref().map(|r| r.mode), Some(RouteMode::Direct));
-            assert_eq!(graph_warns(&p).await, w0 + logged, "{code:?} {side:?}");
+            // Решение 497 (Q9): запись только при смене причины монеты — у второй стороны та же причина, записи нет.
+            let want = if matches!(side, Side::Sell) { logged } else { 0 };
+            assert_eq!(graph_warns(&p).await, w0 + want, "{code:?} {side:?}");
         }
         // Объём помещается — прежний merge: запись есть всегда (с настройкой и без одинаково).
+        // Решение 497 (Q9): одна и та же причина пишется не больше одного раза.
+        let w0 = graph_warns(&p).await;
         for on in [None, Some(true)] {
             partial(&p, on).await;
-            let w0 = graph_warns(&p).await;
             let r = full(&q, Side::Sell, d("1000")).await.unwrap();
             assert_eq!(r.fillable_qty, d("1000"));
-            assert_eq!(graph_warns(&p).await, w0 + 1, "{code:?} {on:?}");
         }
+        assert!(graph_warns(&p).await <= w0 + 1, "{code:?}");
         let last = p.ctx.journal.list(10_000, None).await.unwrap();
         let text = last
             .iter()

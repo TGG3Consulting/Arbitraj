@@ -191,7 +191,9 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     };
     // Решение 105: в Telegram — только сделки, где деньги пошли в дело (покупка была). Попытка, закрытая до ордера
     // (пересчёт невыгоден, свободного не хватило, цена сборки хуже допустимой), — только в журнал и на «Сделки».
-    let wants = deal.buy.is_some() || !deal.invested.is_zero();
+    // Решение 505: круг Base, вся монета которого ушла в позицию id+«s», — карточку даёт только позиция.
+    let wants = (deal.buy.is_some() || !deal.invested.is_zero())
+        && !super::settlement_rest::card_in_child(deal);
     // Решение 236: возврат USDT идёт — deal.closed ждёт его конца (факт с затратами возврата; usdt_return_state::set).
     let held = wants && super::deal_closed::hold(deal, step, why);
     save(core, deal).await;

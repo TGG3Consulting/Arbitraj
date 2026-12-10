@@ -19,6 +19,8 @@
 //! (прочитаны на блоке плана, exec/pool_cond_read.rs) — к тому же условию.
 //! Денежный шаг круга (settlement_intent): резерв очереди до отправки; отказ всех каналов (ChannelRejected) — резерв
 //! снимается (exec/settlement_unsent.rs), как у обычной сделки очередь после отказа свободна.
+//! Решение 496: после отправки — запись журнала send.sent с данными (send/sent_log.rs); журнал отмен и блок отправки
+//! передаются решению об очереди (send/settle.rs After.follow).
 //! Кто вызывает: exec/trade.rs, wallet/transfer.rs; send_capped — exec/executor/trade.rs, exec/cycle_exec.rs.
 //! От чего зависит: exec/tx_fee.rs (цена газа по модели, решение 435), exec/chain_tx.rs (факт; газ перевода чаевых — решение 236, дополнение п. 6), exec/swap_ctx.rs (seed — «чем найти» с чаевыми, решение 231), send/*, quote/gas.rs, wallet/signer.rs, wallet/nonce.rs, wallet/inflows.rs, node/heads.rs, num.rs.
 //! Настройки: send.* через send/tx.rs (SendCfg — читается до отправки), channel.*.
@@ -43,7 +45,7 @@ use super::super::send::sequencer_cond::Terms;
 use super::super::send::settle::{self, After};
 use super::super::send::stats::Stats;
 use super::super::send::track::{self, Receipt, Tracked, Watch};
-use super::super::send::track_util::{CancelLog, cancels_of};
+use super::super::send::track_util::{CancelLog, Follow, cancels_of};
 use super::super::send::tx::{self, SendCfg};
 use super::super::send::{self};
 use super::super::wallet::inflows::{Inflows, SwapGuard};
@@ -173,6 +175,9 @@ async fn send_with_gas(
     // рядом с SendCfg до nonce; им же подписывается отмена (Watch).
     let chain = super::super::node::chain_seen::ensure(ctx).await?;
     let ready = send::select(ctx, &env.stats)?;
+    // Решение 497 (R2, К-9): каналы пустой отмены (частные и public) — до отправки исходной (решение 398).
+    let cancel_ready = send::select_for(ctx, &env.stats, send::Purpose::EmptyCancel)
+        .or_else(|_| send::select(ctx, &env.stats))?;
     let price = super::tx_fee::price(env, &ready, gas_tip).await?;
     if let GasSource::Node(Some(c)) = gas_source
         && price.cap() > c
@@ -198,6 +203,8 @@ async fn send_with_gas(
     // Решение 398: подписант — до отправки (кошелёк счёта и ключ); им же трекер подписывает отмены (Watch::key) — после
     // отправки ключ и маппинг кошельков не читаются.
     ctx.bound()?;
+    // Решение 496 / 398: ключ очереди кошелька — до отправки (им трекер пишет хеши отмен в SQLite).
+    let queue_key = ctx.wallet()?.queue_key;
     let key = signer::signer(ctx)?;
     if crate::gateway::settlement_intent::active() && key.address() != from {
         return Err(ctx.err(
@@ -278,6 +285,8 @@ async fn send_with_gas(
     let extra_payment = plan.as_ref().map_or(U256::ZERO, |p| p.extra_wei);
     let need = need.saturating_add(extra_payment);
     let head = env.heads.fresh(ctx)?;
+    // Решение 497 (S1, W2): блок отправки, сделка, запрос и «чем найти» — в строку попыток до отправки (exec/restart_row.rs).
+    super::restart_row::write(ctx, &queue_key, nonce, signed.hash, head.number);
     // Решение 436 (А): время головы для условия секвенсора Arbitrum — до отправки (решение 398); каналов с окном
     // channel.cond_time_window_s нет — None, узел не спрашивается.
     let head_time = send::sequencer_cond::head_time(ctx, &env.heads, &ready).await?;
@@ -344,6 +353,8 @@ async fn send_with_gas(
         send::benchmark_phase(EARLY[m.variants.len().min(EARLY.len() - 1)]);
     }
     let has_family = family.is_some() || promotion.is_some();
+    // Решение 497 (R1): замещение — только у транзакции без брони (не денежный шаг, без settlement, без вариантов).
+    let plain = settlement.is_none() && !has_family && !reserved;
     if let Some((other, marker)) = settlement {
         if other {
             if !has_family {
@@ -382,6 +393,12 @@ async fn send_with_gas(
         });
     }
     // Both claim.transport and Solidly can wrap this same dispatch. Move only its handle.
+    // Решение 497 (E1): первая отправка исходной и подпись операции — для алерта застревания (до подачи в каналы).
+    let (sent_at, op) = (chrono::Utc::now(), super::op_label::current());
+    // Решение 497 (M1, доделка шага 10): подтверждение газа выше потолка — на все отправки ручной команды, пока
+    // человек не ответил «Нет» на повторный вопрос.
+    let manual = crate::gateway::exit_scope::uncapped_handle()
+        .map(|h| (crate::gateway::exit_scope::deal().unwrap_or_default(), h));
     let outgoing = Box::pin(async {
         if let (Some(plan),Some(adoption))=(&plan,&promotion) {
             return plan.dispatch_family(ctx,&env.stats,&ready,&signed.raw,max_block,terms,adoption.clone()).await;
@@ -453,11 +470,31 @@ async fn send_with_gas(
     };
     let channels = d.all();
     let cancel_log = CancelLog::default();
+    // Решение 496: журнал отмен и блок отправки — решению об очереди (остановка следит и за отменами; send.final).
+    let follow = Follow {
+        cancels: cancel_log.clone(),
+        sent_block: head.number,
+        resend: Default::default(),
+    };
+    let sent = send::sent_log::Sent {
+        hash: signed.hash,
+        nonce,
+        to,
+        data: &data,
+        price_wei: price.cap(),
+        sent_block: head.number,
+        max_block,
+        variants: manifest.as_ref().map(|m| m.hashes()).unwrap_or_default(),
+    };
+    send::sent_log::sent(ctx, sent, &d).await;
+    let hold = slot.hold();
+    let subs_log: std::sync::Arc<std::sync::Mutex<Vec<alloy_primitives::B256>>> = Default::default();
     let watch = Watch {
         ctx: ctx.clone(),
         heads: env.heads.clone(),
         stats: env.stats.clone(),
         ready,
+        cancel_ready,
         cfg,
         hash: signed.hash,
         variants: manifest.clone(),
@@ -466,12 +503,21 @@ async fn send_with_gas(
         price,
         sent_block: head.number,
         channels: channels.clone(),
+        lanes: d.lanes.clone(),
         cancels: cancel_log.clone(),
+        replace: if plain && manifest.is_none() { super::replace::current() } else { None },
+        subs: subs_log.clone(),
         key,
         chain_id: chain,
         op_oracle: oracle,
+        queue: hold.queue_ref(),
+        resend: follow.resend.clone(),
+        queue_key,
+        sent_at,
+        op,
+        manual,
+        gas: env.gas.clone(),
     };
-    let hold = slot.hold();
     let after = After {
         ctx,
         heads: &env.heads,
@@ -480,6 +526,7 @@ async fn send_with_gas(
         from,
         nonce,
         hash: signed.hash,
+        follow: Some(&follow),
     };
     settle::busy(&after, &hold).await;
     // Транзакция ушла — разрешения кошелька могли измениться (approve, обмен списывает разрешение).
@@ -492,6 +539,7 @@ async fn send_with_gas(
     // Слежение за транзакцией — тем же классом срочности, что и отправка (gateway/urgency.rs: задача tokio класс не наследует).
     let class = priority::current();
     let check_manifest = manifest.clone();
+    let task_follow = follow.clone();
     let job = tokio::spawn(priority::scope(class, async move {
         let a = After {
             ctx: &task_ctx,
@@ -501,6 +549,7 @@ async fn send_with_gas(
             from,
             nonce,
             hash,
+            follow: Some(&task_follow),
         };
         // Паника внутри слежения — очередь остановлена здесь же, удержанием задачи (send/settle.rs guarded): даже если
         // вызывающий уже прерван, следующая транзакция поверх не уйдёт.
@@ -539,7 +588,14 @@ async fn send_with_gas(
     let tip_hash = tip.as_ref().map(|(s, _)| s.hash);
     let tip_bnb = tip.and_then(|(_, a)| num::to_decimal(a, num::BNB_DECIMALS));
     let cancels = cancels_of(&cancel_log);
-    let mut chain = super::chain_tx::chain_tx(signed.hash, nonce, channels, method, &t, tip_bnb);
+    // Решение 497 (R1, spec-Q §2.1.4 п. 6): факт несёт хеш ВОШЕДШЕЙ попытки (исходная или замещение) — по квитанции.
+    let landed = t
+        .receipt
+        .as_ref()
+        .and_then(|r| r.transaction_hash)
+        .filter(|h| subs_log.lock().unwrap_or_else(|p| p.into_inner()).contains(h))
+        .unwrap_or(signed.hash);
+    let mut chain = super::chain_tx::chain_tx(landed, nonce, channels, method, &t, tip_bnb);
     // Решение 236, дополнение п. 6: чаевые — отдельная транзакция (nonce + 1); её хеш — в факт (позднее выяснение).
     chain.tip_hash = tip_hash;
     if let Some(why) = &t.unresolved {

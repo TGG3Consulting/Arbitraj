@@ -94,6 +94,13 @@ impl OpError {
         self.code == Some(ErrorCode::TxNotIncluded) && self.cancelled
     }
 
+    /// Решение 497 (Q5, дополнение решения 229): ушла в сеть, не вошла, nonce не занят, отмены не было — истёкший
+    /// бандл BSC (адаптер проверил nonce на сроке) или «выброшена» у сетей eip1559_l1: монета на месте, если строгая
+    /// сверка остатка это подтвердит (sell_unsent.rs strict). Ошибок нет.
+    pub fn not_included_free(&self) -> bool {
+        self.code == Some(ErrorCode::TxNotIncluded) && self.sent && !self.cancelled
+    }
+
     /// Решение 163: прежний вывод (перегон USDT) точно не ушёл — повтор не создаст двойного вывода. Да: ошибка до
     /// вывода (своя, кода нет), площадка вывод отказала (WithdrawRejected; WithdrawLocked — удержание MEXC 16021, KuCoin
     /// 115008 и аналоги, решение 166; так же статус вывода «отказ» после создания:

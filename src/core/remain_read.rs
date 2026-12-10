@@ -46,7 +46,7 @@ pub async fn with_fact<R>(
         attempt += 1;
         let g = super::credit_lock::fact(&deal.at, deal.held_asset()).await;
         let (c, d) = (core.clone(), deal.clone());
-        let r = match tokio::spawn(async move { fact_try(&c, &d, &d.at).await }).await {
+        let r = match tokio::spawn(crate::gateway::urgency::inherit(async move { fact_try(&c, &d, &d.at).await })).await {
             Ok(r) => r,
             Err(e) => Err((format!("{}: чтение баланса прервано: {e}", deal.at.0), None)),
         };
@@ -94,7 +94,7 @@ pub async fn read_with(core: &Core, deal: &Deal, warn: bool) -> (Result<Decimal,
         // Чтение — своей задачей tokio (CI 3f1905ce, переполнение стека): HTTP-будущие адаптера (у части бирж — несколько
         // счетов параллельно) опрашиваются на стеке своей задачи, а не в глубине пути продажи (решение 389).
         let (c, d) = (core.clone(), deal.clone());
-        let r = match tokio::spawn(async move { fact_try(&c, &d, &d.at).await }).await {
+        let r = match tokio::spawn(crate::gateway::urgency::inherit(async move { fact_try(&c, &d, &d.at).await })).await {
             Ok(r) => r,
             Err(e) => Err((format!("{}: чтение баланса прервано: {e}", deal.at.0), None)),
         };

@@ -127,8 +127,10 @@ fn subsets(ctx: &Ctx, native: bool) -> Vec<(&'static str, Rule<'_>)> {
                     .iter()
                     .map(|h| graph_exec::exec_router(ctx, h.entry.family).ok())
                     .collect();
-                l.iter()
-                    .all(|h| h.entry.family.tradable && !(native && h.entry.family.fork))
+                // spec-K К-1: свопов не больше, чем примет бандловый канал (channel.bundle_max_txs).
+                super::super::send::planned_bundle_fits(ctx, l.len()).is_ok()
+                    && l.iter()
+                        .all(|h| h.entry.family.tradable && !(native && h.entry.family.fork))
                     && r.first()
                         .is_some_and(|f| f.is_some() && r.iter().all(|x| x == f))
             }),

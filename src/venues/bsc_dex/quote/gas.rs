@@ -143,7 +143,30 @@ impl GasPrice {
     /// чаевые), узел.
     pub async fn wei(&self, ctx: &Ctx, heads: &Heads) -> GatewayResult<U256> {
         let (mode, base) = self.base(ctx, heads).await?;
-        self.marked(ctx, mode, base)
+        let now = self.marked(ctx, mode, base)?;
+        // Решение 496 (аудит кода, С1): ступень цены газа повторной продажи выхода (gateway/exit_scope.rs rung > 0 —
+        // ставит ядро вокруг котировки и ордера продажи сделки) применяется ЗДЕСЬ, в одном месте: эту цену берут и
+        // котировка своего сборщика, и котировки источников со своим расчётом газа (RFQ — через exec/cycle_gas.rs), и
+        // отправка (exec/tx_fee.rs) — план = факт на любом маршруте выхода. Только legacy и заданный потолок
+        // send.exit_gas_cap_gwei; ступень 0 — настройки не читаются, цена как раньше.
+        let rung = crate::gateway::exit_scope::rung();
+        if rung > 0
+            && mode == GasMode::Legacy
+            && let Some(l) = super::super::send::tx::ladder_cfg(ctx)?
+        {
+            return Ok(super::super::send::ladder::exit_price(&l, rung, now, U256::ZERO));
+        }
+        // Решение 497 (M1, Р13.12): ручная операция, legacy, потолок задан, нужная цена выше — записать (потолок, нужная)
+        // для вопроса «Продать?» ядра; цена не меняется. Подтверждение уже дано — вопроса нет.
+        if mode == GasMode::Legacy
+            && crate::gateway::exit_scope::manual_active()
+            && !crate::gateway::exit_scope::uncapped_pending()
+            && let Some(l) = super::super::send::tx::ladder_cfg(ctx)?
+            && manual_over(now, l.cap_wei)
+        {
+            crate::gateway::exit_scope::note_manual(l.cap_wei.saturating_to(), now.saturating_to());
+        }
+        Ok(now)
     }
 
     /// Решение 435 (433-д): цены транзакции типа 2 (eip1559_l1) от той же базы, что wei. Принимает: окружение, головы.
@@ -318,3 +341,13 @@ impl GasPrice {
         Ok(p)
     }
 }
+
+/// Решение 497 (M1): условие вопроса «Продать?» — нужная цена газа выше потолка (spec-Q §2.17 п. 1; потолок не задан —
+/// вызывающий сюда не приходит). Принимает: нужную цену и потолок, wei. Ошибок нет.
+pub fn manual_over(need: U256, cap: U256) -> bool {
+    need > cap
+}
+
+#[cfg(test)]
+#[path = "gas_manual_tests.rs"]
+mod manual_tests;

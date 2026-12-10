@@ -161,7 +161,7 @@ async fn prepare(
     let claim = ctx
         .journal
         .db()
-        .ledger()
+        .wallet()
         .write(move |c| {
             claim_swap(
                 c,
@@ -276,7 +276,7 @@ pub async fn owner_root(ctx: &Ctx, wallet: Address, nonce: u64) -> GatewayResult
     let owner = format!("{chain}/{wallet:#x}/{nonce}");
     ctx.journal
         .db()
-        .ledger()
+        .wallet()
         .read(move |c| {
             let Some(prior) = body(c, OWNER, &owner)? else {
                 return Ok(None);
@@ -346,7 +346,7 @@ pub(in crate::venues::bsc_dex) async fn require_active(
     let id = key(m.chain_id, &ctx.venue().0, m.root);
     let claim = format!("{id}@{}", m.generation);
     let owner = format!("{}/{:#x}/{}", m.chain_id, m.wallet, m.nonce);
-    let live=ctx.journal.db().ledger().read(move|c|{
+    let live=ctx.journal.db().wallet().read(move|c|{
         c.query_row("SELECT EXISTS(SELECT 1 FROM core_state WHERE kind=?1 AND id=?2 AND body=?3) AND NOT EXISTS(SELECT 1 FROM core_state WHERE kind=?4 AND id=?3)",params![OWNER,owner,claim,super::outcome::KIND],|r|r.get::<_,bool>(0))
     }).await;
     if matches!(live, Ok(true)) {
@@ -387,7 +387,7 @@ pub async fn append_batch(
     let signed = variants.to_vec();
     ctx.journal
         .db()
-        .ledger()
+        .wallet()
         .write(move |c| {
             let tx = c.transaction()?;
             let claim = format!("{id}@{generation}");
@@ -427,7 +427,7 @@ pub async fn load(ctx: &Ctx, hash: B256) -> GatewayResult<Option<Manifest>> {
     let venue = ctx.venue().0;
     ctx.journal
         .db()
-        .ledger()
+        .wallet()
         .read(move |c| {
             let snapshot = c.transaction()?;
             let Some(root) = inline::reverse_root(&snapshot, chain, &venue, hash)? else {
@@ -459,7 +459,7 @@ pub async fn proof(ctx: &Ctx, m: &Manifest) -> GatewayResult<TradeProof> {
     let id = key(m.chain_id, &ctx.venue().0, m.root);
     ctx.journal
         .db()
-        .ledger()
+        .wallet()
         .read(move |c| {
             let entry = body(c, PROOF, &id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
             serde_json::from_str(&entry).map_err(|e| {
@@ -491,7 +491,7 @@ pub async fn release_owned_unsent(ctx: &Ctx, m: &Manifest) -> GatewayResult<bool
     let id = key(m.chain_id, &ctx.venue().0, m.root);
     let generation = m.generation;
     let claim = format!("{id}@{generation}");
-    ctx.journal.db().ledger().write(move|c|{
+    ctx.journal.db().wallet().write(move|c|{
         let tx=c.transaction()?;
         if body(&tx,super::outcome::KIND,&claim)?.is_some() {return Err(rusqlite::Error::InvalidQuery);}
         let released=tx.execute("DELETE FROM core_state WHERE kind=?1 AND id=?2 AND body=?3",params![OWNER,owner,claim])?!=0;

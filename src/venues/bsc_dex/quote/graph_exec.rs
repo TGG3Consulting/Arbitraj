@@ -183,6 +183,8 @@ pub fn bundle_gas_ok(ctx: &Ctx) -> Result<(), String> {
 /// нога не пересекает роутеры (как exec/bundle::single_router/fork_router) и всего роутеров ≤ dex.bundle_max_routers.
 /// Ошибка — причина несобираемости.
 fn collectable(ctx: &Ctx, legs: &[Path]) -> Result<(), String> {
+    // spec-K К-1: число свопов маршрута — тем же правилом channel.bundle_max_txs, что отправка.
+    super::super::send::planned_bundle_fits(ctx, legs.len())?;
     collectable_families(ctx, &families_of(legs))
 }
 

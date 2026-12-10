@@ -239,6 +239,51 @@ impl LedgerDb {
         rx.await.map_err(|_| gone())?
     }
 
+    /// Решение 497 (W1, зеркало для отката): запись без ожидания коммита — задание в канал писателя, итог в лог
+    /// процесса. Принимает: функцию записи. Ошибок нет (канал закрыт / прямой режим — запись не делается, лог).
+    pub fn write_nowait<F>(&self, what: &'static str, f: F)
+    where
+        F: FnOnce(&mut Connection) -> Result<(), rusqlite::Error> + Send + 'static,
+    {
+        let job: Job = Box::new(move |c| {
+            if let Err(e) = f(c) {
+                tracing::error!(%e, what, "ledger.sqlite: запись без ожидания не выполнена");
+            }
+        });
+        if self.send(job).is_err() {
+            tracing::error!(what, "ledger.sqlite: писатель недоступен — запись без ожидания не поставлена");
+        }
+    }
+
+    /// Как write_nowait, но с итогом: done(true) — записано, done(false) — ошибка или писатель недоступен (аудит 3C C6:
+    /// зеркало помечает строку записанной только после успеха). Ошибок нет.
+    pub fn write_nowait_then<F, D>(&self, what: &'static str, f: F, done: D)
+    where
+        F: FnOnce(&mut Connection) -> Result<(), rusqlite::Error> + Send + 'static,
+        D: FnOnce(bool) + Send + 'static,
+    {
+        let slot = std::sync::Arc::new(std::sync::Mutex::new(Some(done)));
+        let back = slot.clone();
+        let job: Job = Box::new(move |c| {
+            let r = f(c);
+            if let Err(e) = &r {
+                tracing::error!(%e, what, "ledger.sqlite: запись без ожидания не выполнена");
+            }
+            if let Some(d) = slot.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                d(r.is_ok());
+            }
+        });
+        if self.send(job).is_err() {
+            tracing::error!(
+                what,
+                "ledger.sqlite: писатель недоступен — запись без ожидания не поставлена"
+            );
+            if let Some(d) = back.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                d(false);
+            }
+        }
+    }
+
     /// Что делает: ставит задание в канал писателя. Принимает: задание. Ошибки: прямой режим или канал закрыт
     /// (поток писателя завершился) — gone.
     fn send(&self, job: Job) -> Result<(), DbError> {

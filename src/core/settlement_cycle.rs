@@ -108,6 +108,13 @@ pub async fn advance(
         super::settlement_to_trading::ensure(core, on, to, &d.asset, &p.target_cex, &moving.credit)
             .await?;
     }
+    // Решение 506: перед продажей круга — свежая котировка и порог BSC (итог ≥ 0); невыгодно — сразу застрявшая.
+    if target::previous(core, m, &deal.id, wallet, &d.sell_on, Side::Sell)
+        .await?
+        .is_none()
+    {
+        super::settlement_cycle_gate::sell_gate(core, deal).await?;
+    }
     let sell = super::settlement_request::request(
         core,
         &deal.id,

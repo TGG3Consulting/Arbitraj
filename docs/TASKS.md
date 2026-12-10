@@ -6975,3 +6975,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Проверить на живом боте: задать log.market_lock_s = 60, снять core.market_lock и ожидание передачи стаканов ядру до/после.
 - Открыто (план в DECISIONS 507): registry_view за Arc; индекс пулов по токену для drop_pools_of — по итогам замера.
 
+## Слияние release-1208 и часть 2 (решение 518), 10.12.2026
+- Сделано (ветка claude/merge-1208): слияние claude/release-1208 @fc9b72c48; убраны 508 и 513 п. 5; тест обычного пути BingX «Funding, затем Spot» (core/bingx_funding_spot_tests.rs).
+- Часть 2 шага 4 (дальше): убрать 504/505/506 (settlement_rest*, usdt_return_deal пропуск, settlement_cycle_gate::sell_gate, settlement_request), settlement_intent `archive_unsent`/`unsent_code`, тесты 1–4 core/settlement_glmr_tests.rs вместе с кругом. Требование: закрытые сделки круга и позиции «s» из базы загружаются без ошибок (тест на записанных данных, как core_circle_part1_same.rs).
+- Живой бот: позиции «s» (LINGOs, SOSOs, GLMRs) доводит старый код; 331 USDC остаются на кошельке Base.

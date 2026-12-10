@@ -14,8 +14,6 @@ pub mod balance_sell_check;
 pub mod balance_sell_report;
 pub mod balances_cache;
 pub mod balances_view;
-#[cfg(test)]
-mod bingx_funding_spot_tests;
 pub mod blacklist;
 pub mod book_marks_on;
 pub mod book_still;

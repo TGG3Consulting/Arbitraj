@@ -1,5 +1,6 @@
 //! Isolated ledger and empty exchange registry for offline core regressions.
-//! Основная база — state.sqlite (см. open): учёт ядра Db открывает рядом как ledger.sqlite, писатели не пересекаются.
+//! Основная база — arb.sqlite: имя ledger.sqlite совпало бы с файлом учёта (storage/ledger_db.rs LEDGER_FILE), и два
+//! соединения (журнал/настройки и поток учёта) писали бы в один файл — «database is locked».
 use super::{deps::Deps, engine::Core};
 use crate::gateway::registry::Registry;
 use crate::notify::dispatch::Notifier;

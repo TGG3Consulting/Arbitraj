@@ -7,7 +7,8 @@
 //!   монеты второй сделки; после перезапуска допуск и снимок читаются из записей;
 //! - исход вывода не прочитан (SQLite) — средств не двигаем, сделка видна с причиной;
 //! - split после перезапуска между выделением позиции и закрытием круга — вложенное/затраты/план ровно один раз;
-//! - доказательство прироста (proven) на цифрах GLMR.
+//! - доказательство прироста (proven) на цифрах GLMR — перенесено в bingx_funding_spot_tests.rs (обычный путь BingX).
+//! Тесты круга (1–4) уходят в части 2 вместе с кругом.
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: test_core.rs, settlement_close_tests.rs (поручение bingx → base_dex), settlement_stuck.rs,
@@ -244,20 +245,4 @@ async fn split_after_restart_counts_once() {
     assert_eq!((again.invested, again.spent, again.plan_profit_usd, again.qty), first);
     let c = lk(&core.inner.deals).get(&format!("{id}s")).cloned().unwrap();
     assert_eq!((c.qty, c.invested, c.spent, c.plan_profit_usd), (dec(QTY), dec("100"), dec("2"), dec("0.79")));
-}
-
-/// proven на цифрах GLMR: первая покупка целиком на Funding — перевод ровно 1 870,128; пришла вторая на Spot или
-/// после её продажи осталась пыль 0,128 — прирост не равен позиции, ни перевода, ни продажи.
-#[test]
-fn glmr_balances_prove_only_the_first_purchase() {
-    use super::withdraw_recovery::{test_balances, test_proven};
-    let (tiny, qty) = (dec("0.00000001"), dec(QTY));
-    let b = before();
-    let first = test_balances([tiny, tiny, qty, qty], None);
-    assert_eq!(test_proven(&b, &first, qty), Some((dec("0"), qty)));
-    let second = test_balances([tiny + qty, tiny + qty, qty, qty], None);
-    assert_eq!(test_proven(&b, &second, qty), None);
-    let dust = tiny + dec("0.128");
-    let sold = test_balances([dust, dust, qty, qty], None);
-    assert_eq!(test_proven(&b, &sold, qty), None);
 }

@@ -17,8 +17,9 @@
 //! Кто вызывает: settlement_cycle.rs (returned, mark, clear), settlement_run.rs (halt_if_marked).
 //! От чего зависит: settlement_path.rs (get, Progress), settlement_cash.rs (price_miss), dust.rs, ledger_rate.rs,
 //! settlement_close.rs (coin_rest), ledger.rs (finish).
-//! Решение 508 (автоконвертация по допуску) у нас удалено решением 03.12.2026 (курса USDC↔USDT нет; запись 518).
-//! Настройки: нет своих.
+//! Решение 508 (Тигран 07.12.2026): перед уходом человеку — автоконвертация по допуску settle.convert_max_loss_pct
+//! (settlement_convert_auto.rs); не задана — как раньше.
+//! Настройки: нет своих (settle.convert_max_loss_pct — через settlement_convert_auto.rs).
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -112,6 +113,17 @@ pub(super) async fn returned(
             } else {
                 why
             };
+            // Решение 508 (Тигран 07.12.2026): сначала автоконвертация по допуску; не задана — как раньше.
+            if let Some(a) = super::settlement_convert_auto::run(core, m, plan, usdc, limit).await {
+                let rest = !a.held.is_zero()
+                    && !super::dust::is_dust(core, &m.cex, m.cex_symbol(), a.held, limit);
+                return Ok(Back {
+                    credited: a.credited,
+                    held: a.held,
+                    movement: Some(moving),
+                    miss: rest.then(|| miss(m, a.held, limit, format!("{why}; {}", a.note))),
+                });
+            }
             return Ok(Back {
                 credited: Decimal::ZERO,
                 held: usdc,
@@ -128,12 +140,30 @@ pub(super) async fn returned(
     else {
         return Err("Ожидается возврат в исходной валюте биржи".into());
     };
-    let miss = (held_cex_amount > Decimal::ZERO
+    let mut miss = (held_cex_amount > Decimal::ZERO
         && !super::dust::is_dust(core, &m.cex, m.cex_symbol(), held_cex_amount, limit))
     .then(|| {
         let why = ioc_why(m, path.conversion.as_ref(), held_cex_amount);
         miss(m, held_cex_amount, limit, why)
     });
+    // Решение 508 (Тигран 07.12.2026): остаток после IOC — автоконвертация по допуску; не задана — как раньше.
+    let (mut credited_quote, mut held_cex_amount) = (credited_quote, held_cex_amount);
+    if let Some(x) = miss.take() {
+        match super::settlement_convert_auto::run(core, m, plan, x.usdc, limit).await {
+            Some(a) => {
+                credited_quote += a.credited;
+                held_cex_amount = a.held;
+                let rest = !a.held.is_zero()
+                    && !super::dust::is_dust(core, &m.cex, m.cex_symbol(), a.held, limit);
+                miss = rest.then(|| Miss {
+                    usdc: a.held,
+                    why: format!("{}; {}", x.why, a.note),
+                    ..x
+                });
+            }
+            None => miss = Some(x),
+        }
+    }
     Ok(Back {
         credited: credited_quote,
         held: held_cex_amount,

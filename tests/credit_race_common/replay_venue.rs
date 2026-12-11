@@ -1,0 +1,117 @@
+//! Файл: tests/credit_race_common/replay_venue.rs
+//! Что делает: контракт шлюза для Replay (mod.rs): статус вывода — записанный ответ по сигналу gate с признаками
+//! очереди (Queued до ответа, Started в момент ответа — время HTTP в записи 11.12 не отделено от очереди); остальное
+//! контракта в тестах решения 516 не вызывается.
+//! Кто вызывает: tests/core_credit_race.rs (через mod.rs).
+use super::*;
+use tokio::sync::mpsc;
+
+/// Биржа-отправитель на записанном ответе истории (см. шапку).
+pub struct Replay {
+    pub rec: Value,
+    pub gate: Notify,
+    /// Сколько ответов выдано (= запросов, ушедших к площадке).
+    pub sent: AtomicUsize,
+}
+
+impl Replay {
+    /// Статус записи по таблице Withdraw History Binance (0/2/4 — в работе, 6 — отправлен, 3 — отклонён), та же
+    /// таблица, что venues/binance/transfers.rs withdrawal_status.
+    fn status(&self) -> GatewayResult<Transfer> {
+        let status = match self.rec["status"].as_i64().unwrap() {
+            0 | 2 | 4 => TransferStatus::Pending,
+            6 => TransferStatus::Sent,
+            3 => {
+                return Err(GatewayError::new(
+                    ErrorCode::WithdrawRejected,
+                    Some(venue("binance")),
+                    "status 3",
+                ));
+            }
+            other => panic!("статус {other} не описан"),
+        };
+        Ok(created_with(&self.rec, status))
+    }
+}
+
+/// Перевод формата ядра из записи истории.
+pub fn created_with(rec: &Value, status: TransferStatus) -> Transfer {
+    Transfer {
+        venue: venue("binance"),
+        asset: Asset {
+            chain: None,
+            ticker: rec["coin"].as_str().unwrap().into(),
+            contract: None,
+        },
+        network: rec["network"].as_str().unwrap().into(),
+        amount: rec["amount"].as_str().unwrap().parse().unwrap(),
+        status,
+        venue_ref: rec["id"].as_str().unwrap().into(),
+        tx_hash: rec["txId"].as_str().map(str::to_string),
+        fee: None,
+        updated_at: Utc::now(),
+    }
+}
+
+#[async_trait::async_trait]
+impl Venue for Replay {
+    fn id(&self) -> VenueId {
+        venue("binance")
+    }
+    fn kind(&self) -> VenueKind {
+        VenueKind::Cex
+    }
+    async fn withdrawal_status(&self, _: &str) -> GatewayResult<Transfer> {
+        request_start::queued();
+        self.gate.notified().await;
+        request_start::started();
+        self.sent.fetch_add(1, Ordering::SeqCst);
+        self.status()
+    }
+    async fn withdraw(&self, _: WithdrawRequest) -> GatewayResult<Transfer> {
+        unreachable!()
+    }
+    async fn balances(&self) -> GatewayResult<Vec<Balance>> {
+        unreachable!()
+    }
+    async fn trade(&self, _: TradeRequest) -> GatewayResult<TradeResult> {
+        unreachable!()
+    }
+    async fn check_connection(&self) -> GatewayResult<ConnectionCheck> {
+        unreachable!()
+    }
+    async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> {
+        unreachable!()
+    }
+    async fn subscribe_market(
+        &self,
+        _: Vec<Asset>,
+        _: mpsc::Sender<MarketEvent>,
+    ) -> GatewayResult<()> {
+        unreachable!()
+    }
+    async fn quote(&self, _: &Asset, _: Side, _: Decimal) -> GatewayResult<Quote> {
+        unreachable!()
+    }
+    async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> {
+        unreachable!()
+    }
+    async fn deposit_status(&self, _: &Asset, _: &str) -> GatewayResult<Transfer> {
+        unreachable!()
+    }
+    async fn withdraw_cost(&self, _: &Asset, _: &str, _: Decimal) -> GatewayResult<Vec<Cost>> {
+        unreachable!()
+    }
+    async fn recheck_coins(&self, _: Vec<Asset>) -> GatewayResult<()> {
+        unreachable!()
+    }
+    async fn dex_families(&self) -> GatewayResult<Vec<DexFamily>> {
+        unreachable!()
+    }
+    async fn send_channels(&self) -> GatewayResult<Vec<SendChannelInfo>> {
+        unreachable!()
+    }
+    async fn check_send_channel(&self, _: &str) -> GatewayResult<ConnectionCheck> {
+        unreachable!()
+    }
+}

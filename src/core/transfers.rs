@@ -702,7 +702,7 @@ async fn go(
         (&net_from, &net_to, qty, started, units),
         (indexed, &gw_to, &on_to, &claim),
     );
-    let mut timing = String::new();
+    let mut timing: String;
     let sent = loop {
         // Решение 151: приход в блокчейне уже засчитан зачислением — к продаже, хеш биржи сверяется фоном.
         let raced = super::transfer_race::race(&gw_from, &created, kick, &p, ticket.as_ref());

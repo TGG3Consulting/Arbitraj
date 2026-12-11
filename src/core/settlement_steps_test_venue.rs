@@ -5,7 +5,7 @@
 //! затем ответ сценария — принят, однозначный отказ (WithdrawRejected), удержание (WithdrawLocked, решение 253),
 //! исход неизвестен (OutcomeUnknown с «чем найти»). Статус вывода и поиск по своему ID — тоже по сценарию (в том числе
 //! найден с окончательным отказом).
-//! Кто вызывает: settlement_steps_tests.rs.
+//! Кто вызывает: settlement_steps_tests.rs (модуль venue), transfer_chain_hash_tests.rs (через него).
 //! От чего зависит: gateway/contract.rs (Venue), gateway/settlement_intent.rs, core/types.
 use crate::{
     core::types::*,
@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 
 /// Ответ площадки на POST вывода.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Post {
+pub(crate) enum Post {
     Accepted,
     Refused,
     Locked,
@@ -29,7 +29,7 @@ pub(super) enum Post {
 
 /// Ответ статуса вывода и поиска по своему ID.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Later {
+pub(crate) enum Later {
     /// Отправлен, хеш есть.
     Sent,
     /// Отклонён площадкой после принятия (деньги вернулись).
@@ -41,7 +41,7 @@ pub(super) enum Later {
     FoundRejected,
 }
 
-pub(super) struct Sender {
+pub(crate) struct Sender {
     pub venue: VenueId,
     pub post: Mutex<Post>,
     pub later: Mutex<Later>,

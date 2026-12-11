@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, atomic::Ordering};
 
 #[path = "settlement_steps_test_venue.rs"]
-mod venue;
+pub(super) mod venue;
 use venue::{Later, Post, Sender};
 
 const VENUES: [&str; 10] = [

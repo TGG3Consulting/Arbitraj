@@ -181,11 +181,8 @@ pub fn not_ready(ctx: &Ctx, ticker: &str, e: GatewayError) -> GatewayError {
 /// История выводов не чаще venue.withdraw_history_min_ms (ждёт свою очередь). Ошибки: настройка, связь, коды, формат.
 async fn history(ctx: &Ctx, p: rest::Params) -> GatewayResult<Vec<Value>> {
     let gap = Duration::from_millis(ctx.int("venue.withdraw_history_min_ms")?);
-    let mut last = LAST_HISTORY.lock().await;
-    if let Some(at) = *last {
-        tokio::time::sleep_until(at + gap).await;
-    }
-    *last = Some(Instant::now());
+    // Решение 516: та же очередь с признаком «запрос начат» (gateway/request_start.rs); замок — на время HTTP.
+    let _last = crate::gateway::request_start::turn(&LAST_HISTORY, gap).await;
     let data = rest::signed(ctx, Method::GET, HISTORY, p, Op::Other).await?;
     data.as_array()
         .cloned()

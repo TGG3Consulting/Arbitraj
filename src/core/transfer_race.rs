@@ -7,28 +7,24 @@
 //! Отмена проверки при готовом ответе безопасна: inflows.done DEX (bsc_dex/wallet/deposit.rs) — синхронно после
 //! последнего await проверки; отменённая до него не доходит, завершённая «зачислено» всегда ведёт к Chain.
 //! Условие прихода — прежнее (решения 151, 418): не круг, chain_hit, единицы, для адресного зачисления — квитанция.
-//! Кто вызывает: transfers.rs (go).
-//! От чего зависит: transfer_pending.rs, transfer_credit.rs (claim_chain_event), credit_watch.rs (Ticket),
-//! credit_expect.rs (units), transfer_chain.rs (Chain), deps.rs (журнал).
+//! Кто вызывает: transfers.rs (go). От чего зависит: transfer_pending.rs, transfer_credit.rs (claim_chain_event),
+//! credit_watch.rs (Ticket), credit_expect.rs (units), transfer_chain.rs (Chain), deps.rs (журнал).
 //! Настройки: нет (переход обычного шага ожидания — у вызывающего, venue.status_poll_ms).
-
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-
-use chrono::{DateTime, Utc};
-use rust_decimal::Decimal;
-use tokio::sync::Notify;
-
-use crate::core::types::{Asset, BalanceChange, Transfer, VenueId};
-use crate::gateway::contract::{DepositClaim, Venue};
-use crate::gateway::errors::GatewayResult;
-use crate::gateway::request_start::State;
-use crate::storage::journal::Level;
 
 use super::credit_watch::Ticket;
 use super::engine::Core;
 use super::settlement_unit::UnitRatio;
 use super::transfer_pending::{Handed, Pending, hand_off, timing_text};
+use crate::core::types::{Asset, BalanceChange, Transfer, VenueId};
+use crate::gateway::contract::{DepositClaim, Venue};
+use crate::gateway::errors::GatewayResult;
+use crate::gateway::request_start::State;
+use crate::storage::journal::Level;
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use tokio::sync::Notify;
 
 /// Что нужно для проверки прихода и для зачисления по нему (transfer_chain.rs Chain).
 pub struct Proof<'a> {
@@ -47,8 +43,7 @@ pub struct Proof<'a> {
     gw_to: &'a Arc<dyn Venue>,
     on_to: &'a Asset,
     claim: &'a DepositClaim,
-    /// Метрика: проверок квитанции и их общее время, мс.
-    checks: AtomicU32,
+    checks: AtomicU32, // метрика: проверок квитанции и их общее время, мс
     receipt_ms: AtomicU64,
 }
 
@@ -82,6 +77,11 @@ impl<'a> Proof<'a> {
             checks: AtomicU32::new(0),
             receipt_ms: AtomicU64::new(0),
         }
+    }
+
+    /// Сколько раз проверялась квитанция (метрика журнала; тесты). Ошибок нет.
+    pub fn checks(&self) -> u32 {
+        self.checks.load(Ordering::Relaxed)
     }
 
     /// Данные зачисления по приходу для transfer_chain::finish. Принимает: ответ на создание вывода, отправителя.
@@ -185,7 +185,7 @@ async fn note(p: &Proof<'_>, state: State, times: (Option<u64>, Option<u64>)) {
         p.deal,
         p.from.0,
         timing_text((times.0, None)),
-        p.checks.load(Ordering::Relaxed),
+        p.checks(),
         p.receipt_ms.load(Ordering::Relaxed)
     );
     let deps = &p.core.inner.deps;

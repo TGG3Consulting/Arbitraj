@@ -96,8 +96,47 @@ impl Venue for Replay {
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> {
         unreachable!()
     }
-    async fn deposit_status(&self, _: &Asset, _: &str) -> GatewayResult<Transfer> {
-        unreachable!()
+    /// Как получатель bsc_dex: записанная квитанция 11.12 по хешу; «зачислено» — только успешная транзакция с Transfer
+    /// токена монеты на адрес вывода из записанного ответа (rec.address). Иначе — BadResponse, как у адаптера.
+    async fn deposit_status(&self, asset: &Asset, tx: &str) -> GatewayResult<Transfer> {
+        let wallet = self.rec["address"].as_str().unwrap().to_lowercase();
+        let token = asset.contract.map(|c| c.to_string().to_lowercase());
+        let r = lines("bsc_dex_receipts.jsonl")
+            .into_iter()
+            .find(|r| r["hash"] == tx);
+        let log = r.as_ref().filter(|r| r["status"] == "0x1").and_then(|r| {
+            r["transfer_logs"]
+                .as_array()?
+                .iter()
+                .find(|l| {
+                    l["to"].as_str() == Some(wallet.as_str())
+                        && l["token"].as_str().map(str::to_lowercase) == token
+                })
+                .cloned()
+        });
+        let Some(log) = log else {
+            return Err(GatewayError::new(
+                ErrorCode::BadResponse,
+                Some(venue("bsc_dex")),
+                "нет перевода на кошелёк",
+            ));
+        };
+        let units = u128::from_str_radix(
+            log["value_hex"].as_str().unwrap().trim_start_matches("0x"),
+            16,
+        )
+        .unwrap();
+        Ok(Transfer {
+            venue: venue("bsc_dex"),
+            asset: asset.clone(),
+            network: "BSC".into(),
+            amount: Decimal::from_i128_with_scale(units as i128, 18),
+            status: TransferStatus::Credited,
+            venue_ref: tx.into(),
+            tx_hash: Some(tx.into()),
+            fee: None,
+            updated_at: Utc::now(),
+        })
     }
     async fn withdraw_cost(&self, _: &Asset, _: &str, _: Decimal) -> GatewayResult<Vec<Cost>> {
         unreachable!()

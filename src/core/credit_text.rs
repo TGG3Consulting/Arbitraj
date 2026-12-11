@@ -2,7 +2,8 @@
 //! Что делает: решение 413 (t198) — текст подтверждения доли сделки по факту счёта биржи для хронологии, журнала
 //! core.credit_fact и алерта (требование Тиграна 18.11: что произошло, какая сделка, запись депозита, факт, удержание
 //! в шт и %, доля, сколько продаём, чьи монеты где).
-//! Кто вызывает: core/credit_apply.rs.
+//! Решение 516: ещё текст изменения баланса для журнала (what, перенесено из credit_event.rs без изменений).
+//! Кто вызывает: core/credit_apply.rs, core/credit_event.rs (what).
 //! От чего зависит: deal_words.rs, deposit_hold.rs, credit_split.rs, remain_others.rs, notify/human.rs.
 //! Настройки: нет.
 
@@ -96,4 +97,14 @@ pub fn describe(
         w::coins(share, t)
     ));
     s
+}
+
+/// Текст изменения для журнала. Ошибок нет.
+pub(super) fn what(b: &super::types::BalanceChange) -> String {
+    let hash = b
+        .tx_hash
+        .as_deref()
+        .map(|h| format!(", хеш {h}"))
+        .unwrap_or_default();
+    format!("{} {:+} ({}{hash})", b.asset.ticker, b.delta, b.source)
 }

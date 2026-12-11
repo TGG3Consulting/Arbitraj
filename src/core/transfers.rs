@@ -693,42 +693,33 @@ async fn go(
     let indexed = gw_to.needs_deposit_claim(&on_to);
 
     let mut claimed = None;
+    // Решение 516: гонка «ответ отправителя ↔ доказанный приход» (transfer_race.rs); пробуждение — ожидание сделки.
+    let kick = ticket.as_ref().map(|t| t.wake.as_ref()).unwrap_or(&quiet);
+    let p = super::transfer_race::Proof::new(
+        core,
+        settlement.is_some(),
+        (deal, from, to, asset),
+        (&net_from, &net_to, qty, started, units),
+        (indexed, &gw_to, &on_to, &claim),
+    );
+    let mut timing = String::new();
     let sent = loop {
         // Решение 151: приход в блокчейне уже засчитан зачислением — к продаже, хеш биржи сверяется фоном.
-        if settlement.is_none()
-            && let Some(hit) = ticket
-                .as_ref()
-                .and_then(super::credit_watch::Ticket::chain_hit)
-            && super::credit_expect::units(core, from, to, asset).ok() == units
-            && (!indexed
-                || Box::pin(super::transfer_credit::claim_chain_event(
-                    &gw_to,
-                    &on_to,
-                    &claim,
-                    &hit,
-                    ticket.as_ref(),
-                ))
-                .await)
-        {
-            let c = super::transfer_chain::Chain {
-                deal,
-                from,
-                to,
-                asset,
-                net_from: &net_from,
-                net_to: net_to.clone(),
-                qty,
-                started,
-                units,
-                created: created.clone(),
-                gw_from: gw_from.clone(),
-                gw_to: gw_to.clone(),
-            };
-            let (sent, credited, note) = super::transfer_chain::finish(core, c, hit, ticket).await;
-            return Ok((sent, credited, Some(note)));
-        }
+        let raced = super::transfer_race::race(&gw_from, &created, kick, &p, ticket.as_ref());
+        let r = match Box::pin(raced).await {
+            super::transfer_race::Race::Polled(r, t) => {
+                timing = t;
+                r
+            }
+            super::transfer_race::Race::Chain(hit, handed) => {
+                let c = p.chain(created.clone(), gw_from.clone());
+                let (sent, credited, note) =
+                    super::transfer_chain::finish(core, c, hit, ticket, handed).await;
+                return Ok((sent, credited, Some(note)));
+            }
+        };
         // Событие зачисления только будит опрос: хеш вывода — только от отправителя (решение 76).
-        match gw_from.withdrawal_status_for(&created).await {
+        match r {
             // Решение 405 (ревью 6, Н1; факт кода адаптеров): отмена / отказ после принятия приходят не только ошибкой
             // WithdrawRejected — Phemex «Cancelled» (phemex/transfers.rs), kyberswap (transfer.rs rejected) и DEX
             // «транзакция откатилась» (bsc_dex/wallet/transfer_status.rs: receipt status ≠ 1 → Rejected, с хешем)
@@ -823,7 +814,6 @@ async fn go(
             Err(_) => {}
         }
         super::transfer_watch::slow(core, deal, to, asset, started).await;
-        let kick = ticket.as_ref().map(|t| t.wake.as_ref()).unwrap_or(&quiet);
         pacer.pause(deps, kick).await;
     };
     super::withdraw_fee_audit::finished(core, &req, &created.venue_ref, &sent, fee_before);
@@ -840,7 +830,7 @@ async fn go(
         }
     }
     let text = format!(
-        "{} {qty} {}: {} → {}, хеш {tx}",
+        "{} {qty} {}: {} → {}, хеш {tx}{timing}",
         deal, asset.ticker, from.0, to.0
     );
     deps.log(

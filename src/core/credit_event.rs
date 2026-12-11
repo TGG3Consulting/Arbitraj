@@ -91,7 +91,11 @@ pub async fn on_change(core: &Core, mut b: BalanceChange) {
     let strict = super::coin_ride::top_up_on(core);
     let note = {
         let mut st = lock(core);
-        st.seen.insert(b.venue.clone());
+        // Решение 516 (факт 6, SHOPINX 11.12): «площадка присылает поступления» — только своё событие Deposit (не own,
+        // приход), а не любое (ORDER/ASSET_TRANSFER BingX давали ложную тревогу credit_mismatch).
+        if !b.own && b.kind == BalanceKind::Deposit && b.delta > Decimal::ZERO {
+            st.seen.insert(b.venue.clone());
+        }
         if b.own {
             return;
         }
@@ -118,7 +122,7 @@ pub async fn on_change(core: &Core, mut b: BalanceChange) {
     match note {
         None => external(core, &b).await,
         Some(t) => {
-            let text = format!("{}: {t}", what(&b));
+            let text = format!("{}: {t}", super::credit_text::what(&b));
             core.inner
                 .deps
                 .log(
@@ -153,16 +157,6 @@ fn ambiguous_currency(st: &State, b: &BalanceChange, ticker: &str) -> Option<Str
     Some(format!(
         "{ticker}: ожидаются переводы разных сетей или контрактов, в событии указан только тикер — проверяем статус по хешу"
     ))
-}
-
-/// Текст изменения для журнала. Ошибок нет.
-fn what(b: &BalanceChange) -> String {
-    let hash = b
-        .tx_hash
-        .as_deref()
-        .map(|h| format!(", хеш {h}"))
-        .unwrap_or_default();
-    format!("{} {:+} ({}{hash})", b.asset.ticker, b.delta, b.source)
 }
 
 /// Поступление: ищет ожидание (credit_match.rs). Ровно одно — прикрепляет событие и будит перевод; у перевода сделки
@@ -257,7 +251,7 @@ fn how_76(close: bool, hash: bool, tx: bool) -> &'static str {
 /// уведомляется всё; цена неизвестна — уведомляется). Ошибок нет.
 pub async fn external(core: &Core, b: &BalanceChange) {
     let deps = &core.inner.deps;
-    let text = format!("Внешнее изменение баланса: {}", what(b));
+    let text = format!("Внешнее изменение баланса: {}", super::credit_text::what(b));
     let min = deps.settings.decimal(
         "transfer.external_notify_min_usd",
         At {

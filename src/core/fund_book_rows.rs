@@ -1,7 +1,7 @@
 //! Файл: core/fund_book_rows.rs
 //! Что делает: решение 518 — записи «Деньги сделки — итог перевода неизвестен» экрана «Ручное управление» (и Telegram
 //! тем же зеркалом manual.record, решение 156): каждая запись книги денег сделки в шаге Unknown — шаг (ID операции,
-//! время отправки), кнопки «Проверить снова и продолжить» (только для внутреннего перевода — есть t0 и счета),
+//! время отправки), кнопки «Проверить снова и продолжить» (перевод — история переводов, вывод — точная метка),
 //! «Сверено: деньги на счёте вывода», «Сверено: деньги на торговом».
 //! Кто вызывает: core/manual_feed.rs (manual_records), fund_book_alert.rs (record_key).
 //! От чего зависит: gateway/fund_book.rs, manual_rows.rs (btn), core/types/manual_feed.rs, notify/human.rs.
@@ -33,7 +33,7 @@ pub fn records() -> Vec<ManualRecord> {
 /// Запись по ключу. Принимает: ключ, шаг. Возвращает: запись с кнопками. Ошибок нет.
 fn record(key: &Key, step: &Step) -> ManualRecord {
     let id = key.id();
-    let is_move = matches!(step, Step::Unknown { last, .. } if matches!(**last, Step::Moving { .. }));
+    let can_check = matches!(step, Step::Unknown { last, .. } if matches!(**last, Step::Moving { .. } | Step::Withdrawing { .. }));
     let text = Msg::new(STOP, RecordKind::FundStep.title())
         .kv("Сделка", key.relay.clone())
         .kv("Биржа", crate::notify::human::venue(&key.venue))
@@ -44,8 +44,8 @@ fn record(key: &Key, step: &Step) -> ManualRecord {
         "fund_check",
         "Проверить снова и продолжить",
         A::FundCheck { key: id.clone() },
-        "Искать перевод в истории биржи с момента отправки до сейчас? POST перевода не повторяется".into(),
-        (!is_move).then(|| "поиск — только для внутреннего перевода; вывод сверяется вручную".to_string()),
+        "Искать перевод (или вывод — по своей метке) в истории биржи с момента отправки до сейчас? POST не повторяется".into(),
+        (!can_check).then(|| "искать нечего: шаг без отправленной операции — сверьте вручную".to_string()),
         false,
     );
     let wd = btn(

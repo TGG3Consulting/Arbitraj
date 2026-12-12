@@ -22,6 +22,18 @@ fn dec(s: &str) -> Decimal {
     s.parse().unwrap()
 }
 
+/// Запрос вывода SQR (KuCoin → Gate, USDT; сеть и адрес в журнале не записаны — пусто).
+fn req(amount: Decimal) -> crate::core::types::WithdrawRequest {
+    crate::core::types::WithdrawRequest {
+        venue: crate::core::types::VenueId("kucoin".into()),
+        asset: crate::core::types::Asset { chain: None, ticker: "USDT".into(), contract: None },
+        network: String::new(),
+        address: String::new(),
+        amount,
+        deal_id: "20261212074249026SQR".into(),
+    }
+}
+
 fn sent(asked: Decimal, dest: Dest) -> Sent {
     Sent { asked, client_id: String::new(), at: 0, from: "TRADE".into(), to: "MAIN".into(), dest }
 }
@@ -35,7 +47,7 @@ fn sqr_refused_withdraw_keeps_staged_money_and_retry_only_withdraws() {
     let amount = dec("794.49074128");
     let g = fund_book::begin_move(&k, sent(amount, Dest::WithdrawAcc)).unwrap();
     assert!(g.moved("6b1cff2e").unwrap());
-    let w = fund_book_withdraw::begin(&k, "w123456789SQR").unwrap();
+    let w = fund_book_withdraw::begin(&k, "w123456789SQR", &req(amount)).unwrap();
     fund_book_withdraw::refused(w);
     assert!(matches!(fund_book::step(&k).unwrap(), Some(Step::OnWithdrawAcc { .. })));
     let own = fund_book_withdraw::own(&k).unwrap();
@@ -45,9 +57,26 @@ fn sqr_refused_withdraw_keeps_staged_money_and_retry_only_withdraws() {
     assert!(fund_book_withdraw::covered(&k, own, amount + dec("0.0686")).is_ok());
     let ready = super::fund_book_core::part_ready(&k.relay, &crate::core::types::VenueId(k.venue.clone()), "USDT", amount);
     assert_eq!(ready.unwrap(), Some(amount));
-    let w = fund_book_withdraw::begin(&k, "w223456789SQR").unwrap();
+    let w = fund_book_withdraw::begin(&k, "w223456789SQR", &req(amount)).unwrap();
     fund_book_withdraw::accepted(w);
     assert_eq!(fund_book::step(&k).unwrap(), Some(Step::Done));
+}
+
+/// Б1: метка вывода и запрос — в книге до POST (сверка по точной метке после перезапуска), снимок переживает JSON.
+#[test]
+fn withdrawing_keeps_label_and_request_for_restart() {
+    let k = key("b1-label-SQR");
+    let amount = dec("794.49074128");
+    fund_book::begin_move(&k, sent(amount, Dest::WithdrawAcc)).unwrap().moved("6b1cff2e").unwrap();
+    let g = fund_book_withdraw::begin(&k, "w123456789SQR", &req(amount)).unwrap();
+    let step = fund_book::step(&k).unwrap().unwrap();
+    let back: Step = serde_json::from_str(&serde_json::to_string(&step).unwrap()).unwrap();
+    let Step::Withdrawing { wid_key, req: Some(r), .. } = back else {
+        panic!("ожидался Withdrawing с запросом");
+    };
+    assert_eq!(wid_key, "w123456789SQR");
+    assert_eq!(r["deal_id"], "20261212074249026SQR");
+    fund_book_withdraw::accepted(g);
 }
 
 /// T7: две записи на MAIN; деньги одной увели (человек вернул MAIN → TRADE) — вторая чужие не выводит: Unknown.

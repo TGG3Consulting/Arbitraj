@@ -491,6 +491,7 @@ pub mod fund_book_alert;
 pub mod fund_book_cmd;
 pub mod fund_book_core;
 pub mod fund_book_flush;
+pub mod fund_book_restart;
 pub mod fund_book_rows;
 #[cfg(test)]
 mod fund_book_tests;

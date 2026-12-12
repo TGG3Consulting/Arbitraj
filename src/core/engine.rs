@@ -77,6 +77,8 @@ impl Core {
         // Решение 518: книга денег сделки (и старые kucoin_return_funding) — до сделок и возобновления возвратов.
         super::fund_book_flush::start(&core).await;
         super::ledger::load(&core).await;
+        // Решение 518 (В15): открытые сделки, пережившие перезапуск, — зачисление их ног проверяет счёт-источник.
+        super::fund_book_restart::note_resumed(&core);
         super::channel_cost_recovery::start(&core);
         super::settlement_unit::start(&core);
         // Решение 163: возвраты USDT «ждёт повтора» продолжают повторы после перезапуска.

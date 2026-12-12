@@ -5,8 +5,9 @@
 //! перепишет новый, Done-надгробие не воскреснет). Ошибка записи — журнал Error core.fund_book и тревога (первая неудача
 //! ключа), снимок возвращается в очередь; повтор через fund_book.write_retry_ms (не задана — при следующем пробуждении).
 //! Старт: строки fund_book → книга (VER = максимум + 1), затем старые строки kucoin_return_funding (import_legacy) —
-//! до возобновления возвратов; затем задача писателя и задача тревог (fund_book_alert.rs).
-//! Кто вызывает: core/engine.rs (start — до ledger::load).
+//! до возобновления возвратов; прерванные шаги — Unknown и сверка (fund_book_restart.rs); затем задача писателя и
+//! задача тревог (fund_book_alert.rs). Штатная остановка дописывает очередь (drain, core/shutdown.rs).
+//! Кто вызывает: core/engine.rs (start — до ledger::load), core/shutdown.rs (drain).
 //! От чего зависит: persist.rs, usdt_return_funding.rs (import_legacy), fund_book_alert.rs, gateway/fund_book*.rs.
 //! Настройки: fund_book.write_retry_ms (мс; необязательная).
 
@@ -37,10 +38,12 @@ pub struct Row {
 pub async fn start(core: &Core) {
     let db = &core.inner.deps.db;
     let mut written = HashMap::new();
+    let mut loaded = Vec::new();
     match super::persist::load::<Row>(db, KIND).await {
         Ok(rows) => {
             for r in &rows {
                 written.insert(r.key.clone(), r.snap.ver);
+                loaded.push(r.key.clone());
             }
             if let Err(e) = fund_book::load(rows.into_iter().map(|r| (r.key, r.snap)).collect()) {
                 log(core, format!("книга денег сделки не загружена: {e}")).await;
@@ -48,16 +51,32 @@ pub async fn start(core: &Core) {
         }
         Err(e) => log(core, format!("книга денег сделки не прочитана из базы: {e}")).await,
     }
-    if let Err(e) = super::usdt_return_funding::import_legacy(db).await {
-        log(core, format!("старые записи kucoin_return_funding не прочитаны: {e}")).await;
+    match super::usdt_return_funding::import_legacy(db).await {
+        Ok(keys) => loaded.extend(keys),
+        Err(e) => log(core, format!("старые записи kucoin_return_funding не прочитаны: {e}")).await,
     }
-    tokio::spawn(run(core.clone(), written));
+    // Б1: прерванные перезапуском шаги — Unknown сразу (до сделок), сверка по метке / истории — фоном.
+    let keys = super::fund_book_restart::mark_interrupted(loaded);
+    STATE.lock().await.0 = written;
+    tokio::spawn(super::fund_book_restart::reconcile(core.clone(), keys));
+    tokio::spawn(run(core.clone()));
     tokio::spawn(super::fund_book_alert::run(core.clone()));
 }
 
-/// Задача писателя. Принимает: ядро, записанные ver по ключам. Ошибок нет.
-async fn run(core: Core, mut written: HashMap<Key, u64>) {
-    let mut failed: HashSet<Key> = HashSet::new();
+/// Записанные ver по ключам и ключи с неудачей записи — общие для задачи писателя и дописывания при остановке.
+type State = (HashMap<Key, u64>, HashSet<Key>);
+static STATE: std::sync::LazyLock<tokio::sync::Mutex<State>> = std::sync::LazyLock::new(Default::default);
+
+/// Штатная остановка (core/shutdown.rs): дописать очередь книги. Путь сделки это не ждёт — вызывается только из
+/// остановки процесса. Принимает: ядро. Ошибок нет: неудача — журнал и тревога, как у писателя.
+pub async fn drain(core: &Core) {
+    let mut st = STATE.lock().await;
+    let (written, failed) = &mut *st;
+    flush(core, written, failed).await;
+}
+
+/// Задача писателя. Принимает: ядро. Ошибок нет.
+async fn run(core: Core) {
     loop {
         let retry = core
             .inner
@@ -69,7 +88,9 @@ async fn run(core: Core, mut written: HashMap<Key, u64>) {
             (true, Some(ms)) => tokio::time::sleep(Duration::from_millis(ms)).await,
             _ => queue::wait().await,
         }
-        flush(&core, &mut written, &mut failed).await;
+        let mut st = STATE.lock().await;
+        let (written, failed) = &mut *st;
+        flush(&core, written, failed).await;
     }
 }
 

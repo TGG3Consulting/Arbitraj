@@ -12,8 +12,10 @@ use rust_decimal::Decimal;
 use crate::gateway::fund_book::{self, Dest, Key, Sent, Step};
 use crate::gateway::{fund_book_queue, fund_book_withdraw};
 
+/// Ключ теста: своя «биржа» у каждого теста — тесты идут параллельно над общей книгой, а «своё других» считается по
+/// бирже и монете (иначе записи соседних тестов честно мешали бы защите чужих денег).
 fn key(relay: &str) -> Key {
-    Key { relay: relay.into(), venue: "kucoin".into(), ticker: "USDT".into() }
+    Key { relay: relay.into(), venue: format!("kucoin-{relay}"), ticker: "USDT".into() }
 }
 
 fn dec(s: &str) -> Decimal {
@@ -41,7 +43,7 @@ fn sqr_refused_withdraw_keeps_staged_money_and_retry_only_withdraws() {
     assert_eq!(amount - own, Decimal::ZERO, "повтор — без второго перевода");
     // На MAIN своё + пыль 0.0686: свои на месте, вывод — ровно своя сумма.
     assert!(fund_book_withdraw::covered(&k, own, amount + dec("0.0686")).is_ok());
-    let ready = super::fund_book_core::part_ready(&k.relay, &crate::core::types::VenueId("kucoin".into()), "USDT", amount);
+    let ready = super::fund_book_core::part_ready(&k.relay, &crate::core::types::VenueId(k.venue.clone()), "USDT", amount);
     assert_eq!(ready.unwrap(), Some(amount));
     let w = fund_book_withdraw::begin(&k, "w223456789SQR").unwrap();
     fund_book_withdraw::accepted(w);
@@ -51,7 +53,8 @@ fn sqr_refused_withdraw_keeps_staged_money_and_retry_only_withdraws() {
 /// T7: две записи на MAIN; деньги одной увели (человек вернул MAIN → TRADE) — вторая чужие не выводит: Unknown.
 #[test]
 fn two_records_on_main_protect_each_other() {
-    let (a, b) = (key("t7-A-SQR"), key("t7-B-SQR"));
+    let a = key("t7-A-SQR");
+    let b = Key { relay: "t7-B-SQR".into(), ..a.clone() };
     let amount = dec("794.49074128");
     for k in [&a, &b] {
         let g = fund_book::begin_move(k, sent(amount, Dest::WithdrawAcc)).unwrap();
@@ -112,7 +115,7 @@ fn legacy_rows_import_as_book_steps() {
     assert!(unknown.busy(), "InFlight блокирует движение денег");
     let k = key("t6-legacy-SQR");
     fund_book::set(&k, |_| Some(unknown.clone())).unwrap();
-    let v = crate::core::types::VenueId("kucoin".into());
+    let v = crate::core::types::VenueId(k.venue.clone());
     assert!(super::fund_book_core::part_ready(&k.relay, &v, "USDT", amount).is_err());
 }
 

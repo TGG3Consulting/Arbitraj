@@ -85,6 +85,8 @@ pub async fn save(core: &Core, deal: &Deal) {
     super::unsettled::track(core, rec);
     // Решение 464 (t238, ревью): набор «исход продажи неизвестен» по (площадка, монета) — sale_marks.rs.
     super::sale_marks::track(core, rec);
+    // Решение 518 (В16): сделка или часть закрыта — её записи книги денег сделки снимаются (fund_book_core.rs).
+    super::fund_book_core::on_saved(rec);
     // Решение 405 (ревью Н3): сделка сохранена (могла уйти с пути) — ожидания ручных действий проверяют монету.
     core.inner.coin_wake.notify_waiters();
     recompute_exposure(core);

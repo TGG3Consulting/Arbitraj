@@ -25,6 +25,7 @@ pub mod depth;
 pub mod errors;
 pub mod failover;
 pub mod fees;
+pub mod fund_lookup;
 pub mod fund_move;
 pub mod local_book;
 pub mod market;
@@ -280,6 +281,14 @@ impl Venue for Okx {
         amount: Decimal,
     ) -> GatewayResult<Option<String>> {
         fund_move::to_trade(&self.ctx, &self.addrs, asset, amount).await
+    }
+
+    /// Решение 518: поиск своего перевода по clientId — «Get funds transfer state» (fund_lookup.rs).
+    async fn transfer_lookup(
+        &self,
+        q: &crate::gateway::fund_lookup::TransferQuery,
+    ) -> GatewayResult<crate::gateway::fund_lookup::Found> {
+        fund_lookup::lookup(&self.ctx, q.clone()).await
     }
 
     async fn withdraw_cost(

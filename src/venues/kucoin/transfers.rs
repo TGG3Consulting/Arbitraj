@@ -4,6 +4,7 @@
 //! Расчётный круг Base: метка remark сохраняется до POST и ищется после потери ответа — settle_withdraw.rs.
 //! Кто вызывает: mod.rs (функции контракта).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, errors.rs, fund_move.rs, settle_withdraw.rs, core/types.
+//! Решение 518: перед выводом — защита чужих денег на main и метка вывода в книге до POST (gateway/fund_book_withdraw.rs).
 //! Настройки: через fund_move.rs — venue.withdraw_from_trade [kucoin].
 //!
 //! Официально:
@@ -29,6 +30,7 @@ use super::ctx::Ctx;
 use super::errors::Op;
 use super::reply::Pool;
 use super::{fund_move, num, rest, settle_withdraw};
+use crate::gateway::{fund_book_scope, fund_book_withdraw};
 
 /// Предел метки remark: предел remark ордера («length cannot exceed 20 characters (ASCII)») — у вывода не указан.
 const MAX_REMARK: usize = 20;
@@ -46,28 +48,20 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             ),
         )));
     }
-    if crate::core::usdt_return_funding::funding_only() {
-        let free = fund_move::main_available(ctx, &req.asset.ticker).await?;
-        if free < req.amount {
-            return Err(ctx.tag(GatewayError::new(
-                ErrorCode::InsufficientBalance,
-                None,
-                format!(
-                    "KuCoin Funding: available {free}, withdrawal requires {}",
-                    req.amount
-                ),
-            )));
-        }
-    } else if let Some((amount, receipt, order_id)) =
-        fund_move::to_main(ctx, &req.asset.ticker, req.amount).await?
-    {
-        crate::core::usdt_return_funding::staged(amount, req.amount, order_id).await?;
+    if let Some((_, receipt, _)) = fund_move::to_main(ctx, &req.asset.ticker, req.amount).await? {
         ctx.log(
             Level::Info,
             "venue.transfer",
             format!("{}: {receipt}", req.deal_id),
         )
         .await;
+    }
+    let key = fund_book_scope::key(&ctx.venue().0, &req.asset.ticker);
+    // Решение 518 (I3): свои деньги этой записи на main на месте — без чужих (пыль, другие сделки, ручные).
+    let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
+    if own > rust_decimal::Decimal::ZERO {
+        let free = super::main_balance::main_available(ctx, &req.asset.ticker).await?;
+        fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e))?;
     }
     // Метка попытки (решение 114): миллисекунды в начале (обрезка не съест), номер сделки — для поиска.
     let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
@@ -89,6 +83,8 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     // Расчётный круг Base: метка попытки сохраняется до POST (settle_withdraw.rs); вне круга — как раньше.
     let marker = settle_withdraw::marker(&remark);
     settle_withdraw::before_send(&marker).await?;
+    // Решение 518: метка вывода — в книге ДО POST (сверка после перезапуска — только по точной метке).
+    let guard = fund_book_withdraw::begin(&key, &remark).map_err(|e| ctx.tag(e))?;
     let sent = rest::signed(
         ctx,
         Method::POST,
@@ -111,11 +107,18 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
             match find(ctx, &req.asset.ticker, &remark).await {
                 Some(id) => id,
-                None => return Err(settle_withdraw::tag(e, &marker)),
+                None => {
+                    fund_book_withdraw::unknown(guard, &e.message);
+                    return Err(settle_withdraw::tag(e, &marker));
+                }
             }
         }
-        Err(e) => return Err(e),
+        Err(e) => {
+            fund_book_withdraw::refused(guard);
+            return Err(e);
+        }
     };
+    fund_book_withdraw::accepted(guard);
     Ok(Transfer {
         venue: ctx.venue(),
         asset: req.asset,

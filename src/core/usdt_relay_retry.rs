@@ -38,14 +38,7 @@ pub async fn send(
     // Решение 236, дополнение (техлид 09.11): газ неудачных переводов из кошелька DEX (откат, отмена) каждой попытки —
     // в затраты сделки возврата (сделка уже закрыта — итог, итог дня, итог монеты: deal_gas::charge_closed).
     let mut gas = Vec::new();
-    let res = Box::pin(super::usdt_return_funding::tracked(
-        core,
-        (from, asset),
-        id,
-        amount,
-        attempts_loop(core, id, (from, to), acc, asset, amount, &mut gas),
-    ))
-    .await;
+    let res = Box::pin(attempts_loop(core, id, (from, to), acc, asset, amount, &mut gas)).await;
     super::deal_gas::charge_closed(core, id, from, &mut gas).await;
     res
 }
@@ -71,7 +64,13 @@ async fn attempts_loop(
     loop {
         n += 1;
         // Ревью CI t191 (переполнение стека): ожидание баланса — будущее в куче.
-        let budget = if super::usdt_return_funding::funding_only() {
+        // Решение 518 (P7): деньги части уже на счёте вывода по книге — баланс не ждём (чужие не засчитываются).
+        let staged = own
+            .as_deref()
+            .map(|o| super::fund_book_core::part_ready(o, from, &asset.ticker, amount))
+            .transpose()?
+            .flatten();
+        let budget = if staged.is_some() {
             amount
         } else {
             Box::pin(wait_balance(

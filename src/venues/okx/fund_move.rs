@@ -1,9 +1,9 @@
 //! Файл: venues/okx/fund_move.rs
 //! Что делает: перевод между своими счетами OKX — Funding (6) и Trading (18): после зачисления депозита на Funding — на
 //! Trading (решение 102, deposit_to_trading), перед выводом — с Trading на Funding (вывод идёт только с Funding).
-//! Ответ на перевод не значит «переведено» — итог проверяется GET /asset/transfer-state до success / failed. Без итога за
-//! venue.transfer_wait_ms — «итог неизвестен», без повторов.
-//! Кто вызывает: mod.rs (deposit_to_trading), transfers.rs (перед выводом).
+//! Итог — GET /asset/transfer-state до success / failed; без итога за venue.transfer_wait_ms — «итог неизвестен», без
+//! повторов POST; решение 518: через книгу денег сделки (gateway/fund_book_run.rs), поиск — fund_lookup.rs.
+//! Кто вызывает: mod.rs (deposit_to_trading, move_to_trading), transfers.rs (перед выводом).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, deposit_addr.rs, getrandom.
 //! Настройки: venue.deposit_to_spot [okx] (да — переводить зачисленное 6 → 18, если адрес зачисляет на Funding),
 //! venue.withdraw_from_trade [okx] (да — перед выводом переводить сумму 18 → 6), venue.transfer_poll_ms,
@@ -27,6 +27,9 @@ use serde_json::json;
 
 use crate::core::types::Asset;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+
+use crate::gateway::fund_book::Dest;
+use crate::gateway::fund_book_run::{Move, run_move, search_of};
 
 use super::ctx::Ctx;
 use super::deposit_addr::{DepositAddrs, FUNDING, TRADING};
@@ -59,20 +62,25 @@ pub async fn to_trade(
         .map(Some)
 }
 
-/// Что делает: перед выводом — сумму с Trading на Funding, если включено venue.withdraw_from_trade.
-/// Принимает: тикер, сумму. Возвращает: None — выключено; Some(текст) — переведено. Ошибки: как move_funds.
+/// Что делает: перед выводом (venue.withdraw_from_trade) — с Trading на Funding недостающее ДЕНЕГ ЭТОЙ СДЕЛКИ (решение
+/// 518: своё — по книге; повтор не переводит второй раз). Принимает: тикер, сумму. Возвращает: None — выключено или
+/// свои уже там; Some(текст). Ошибки: книга недоступна (OutcomeUnknown), как move_funds.
 pub async fn to_funding(ctx: &Ctx, ticker: &str, amount: Decimal) -> GatewayResult<Option<String>> {
     if !ctx.flag("venue.withdraw_from_trade").unwrap_or(false) {
         return Ok(None);
     }
-    move_funds(ctx, ticker, amount, TRADING, FUNDING)
+    let key = crate::gateway::fund_book_scope::key(&ctx.venue().0, ticker);
+    let need = amount - crate::gateway::fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
+    if need <= Decimal::ZERO {
+        return Ok(None);
+    }
+    move_funds(ctx, ticker, need, TRADING, FUNDING)
         .await
         .map(Some)
 }
 
-/// Что делает: один перевод внутри счёта и ожидание его итога.
-/// Принимает: тикер, сумму, счёт-источник, счёт-получатель. Возвращает: текст для журнала (с transId OKX).
-/// Ошибки: сумма не больше нуля, сроки не заданы, коды OKX, MoveFailed (failed), OutcomeUnknown (нет итога).
+/// Что делает: перевод через книгу (решение 518): нет итога — поиск по clientId не дольше fund.unknown_search_s, тревога.
+/// Принимает: тикер, сумму, счета. Возвращает: текст журнала (transId). Ошибки: как send_and_wait, запись занята.
 pub async fn move_funds(
     ctx: &Ctx,
     ticker: &str,
@@ -80,6 +88,33 @@ pub async fn move_funds(
     from: &str,
     to: &str,
 ) -> GatewayResult<String> {
+    let client_id = client_id()?;
+    let mv = Move {
+        venue: ctx.venue().0,
+        ticker: ticker.into(),
+        from: from.into(),
+        to: to.into(),
+        amount,
+        dest: if to == FUNDING { Dest::WithdrawAcc } else { Dest::TradingAcc },
+        client_id: client_id.clone(),
+    };
+    let search = search_of(&ctx.settings, ctx.at());
+    let sent = send_and_wait(ctx, ticker, amount, (from, to), client_id);
+    run_move(mv, sent, |q| super::fund_lookup::lookup(ctx, q), search)
+        .await
+        .map(|(text, _)| text)
+}
+
+/// Что делает: POST «Funds transfer» и ожидание итога «Get funds transfer state».
+/// Принимает: тикер, сумму, (источник, получатель), clientId. Возвращает: (текст для журнала, transId).
+/// Ошибки: сумма не больше нуля, сроки не заданы, коды OKX, BadResponse (failed), OutcomeUnknown (нет итога).
+async fn send_and_wait(
+    ctx: &Ctx,
+    ticker: &str,
+    amount: Decimal,
+    (from, to): (&str, &str),
+    client_id: String,
+) -> GatewayResult<(String, Option<String>)> {
     if amount <= Decimal::ZERO {
         return Err(ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
@@ -90,7 +125,6 @@ pub async fn move_funds(
     // Сроки опроса — до отправки: после неё поздно.
     let poll = Duration::from_millis(ctx.int("venue.transfer_poll_ms")?);
     let wait = Duration::from_millis(ctx.int("venue.transfer_wait_ms")?);
-    let client_id = client_id()?;
     let body = json!({
         "type": WITHIN_ACCOUNT,
         "ccy": ticker,
@@ -131,7 +165,7 @@ pub async fn move_funds(
                 let id = trans_id
                     .clone()
                     .unwrap_or_else(|| format!("clientId {client_id}"));
-                return Ok(format!("OKX: переведено {what} (transId {id})"));
+                return Ok((format!("OKX: переведено {what} (transId {id})"), Some(id)));
             }
             Some("failed") => {
                 return Err(ctx.tag(GatewayError::new(
@@ -156,12 +190,7 @@ pub async fn move_funds(
 /// clientId — 128 случайных бит в hex (32 знака, буквы и цифры). Ошибка Internal — нет источника случайных чисел.
 fn client_id() -> GatewayResult<String> {
     let mut b = [0u8; 16];
-    getrandom::fill(&mut b).map_err(|e| {
-        GatewayError::new(
-            ErrorCode::Internal,
-            None,
-            format!("генератор случайных чисел: {e}"),
-        )
-    })?;
+    getrandom::fill(&mut b)
+        .map_err(|e| GatewayError::new(ErrorCode::Internal, None, format!("генератор случайных чисел: {e}")))?;
     Ok(hex::encode(b))
 }

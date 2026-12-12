@@ -43,10 +43,22 @@ pub async fn to_trading(
     transfer(ctx, asset, amount).await.map(Some)
 }
 
+/// Решение 518: перевод FUND → UNIFIED через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, успех — вся
+/// сумма (OnTradingAcc), отказ — шаг снят, без ответа — Unknown и тревога. Поиска в истории нет: в документации Get
+/// Internal Transfer Records (https://bybit-exchange.github.io/docs/v5/asset/transfer/inter-transfer-list) путь
+/// запроса и пример расходятся — до записанного ответа API (docs/TASKS.md). Принимает: монету, сумму.
+/// Возвращает: текст перевода. Ошибки: как post_transfer, запись книги занята.
+pub async fn transfer(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult<String> {
+    use crate::gateway::fund_book_run as run;
+    let mv = run::to_trading(&ctx.venue().0, &asset.ticker, (FROM_ACCOUNT, TO_ACCOUNT), amount);
+    let search = run::search_of(&ctx.settings, ctx.at());
+    run::run_text(mv, post_transfer(ctx, asset, amount), run::not_applicable, search).await
+}
+
 /// Решение 174: тот же перевод без условия venue.deposit_to_spot — для явного действия человека (кнопка «Продать»
 /// панели «Балансы», «Продать сейчас» по монете на фонде; контракт move_to_trading). Принимает: монету, сумму.
 /// Возвращает: текст перевода. Ошибки: как у to_trading.
-pub async fn transfer(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult<String> {
+async fn post_transfer(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult<String> {
     if amount <= Decimal::ZERO {
         return Err(ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,

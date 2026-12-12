@@ -13,7 +13,7 @@
 //! между попытками; usdt_return_deal::return_block) — запрещено: ничего не отправляет, ошибка «запрещено правилом: …».
 //! Кто вызывает: core/usdt_return_retry.rs (повторы), core/manual_usdt.rs («Перегнать»).
 //! От чего зависит: usdt_return.rs (relay_try, usdt), limits.rs (free_now), usdt_hold.rs (резерв других, решение 405),
-//! dex_account.rs, ledger.rs, deal.rs.
+//! dex_account.rs, ledger.rs, deal.rs, fund_book_core.rs (решение 518: повтор с шага книги).
 //! Настройки: venue.quote_asset (через usdt_return.rs), usdt.return_tolerance_usd (площадка, где лежат USDT;
 //! необязательная: не задана — строго, как до допуска).
 
@@ -67,26 +67,25 @@ pub async fn attempt(
     let usdt = super::usdt_return::route_asset(core, from, to)?;
     // Keep the other deal reservations even when our own withdrawal is already staged.
     let others = super::usdt_hold::held_except(core, from, acc.as_ref(), Some(&d.id));
-    let funding = Box::pin(super::usdt_return_funding::ready(
-        core, &d.id, from, &usdt, cap, &others,
-    ))
-    .await?;
-    let amount = if funding {
-        cap
-    } else {
-        let free = super::limits::free_now(core, from, acc.as_ref(), &usdt.ticker)
-            .await
-            .map_err(|e| OpError::from(format!("{}: свободные {}: {e}", from.0, usdt.ticker)))?;
-        let free = super::usdt_hold::spendable(free, &others);
-        amount_for(core, from, free, cap).map_err(|e| {
-            OpError::from(format!(
-                "перегон выручки сделки {deal} {cap} {} с {} на {}: {e}{}",
-                usdt.ticker,
-                crate::notify::human::venue(&from.0),
-                crate::notify::human::venue(&to.0),
-                super::usdt_hold::suffix(&others, &usdt.ticker)
-            ))
-        })?
+    // Решение 518 (P6): повтор с шага книги — деньги этой части уже на счёте вывода (OnWithdrawAcc): только вывод, ровно
+    // своя сумма, свободный баланс не читается (чужие на счёте не засчитываются); шаг в работе или неизвестен — стоп.
+    let amount = match super::fund_book_core::part_ready(&d.id, from, &usdt.ticker, cap)? {
+        Some(own) => own,
+        None => {
+            let free = super::limits::free_now(core, from, acc.as_ref(), &usdt.ticker)
+                .await
+                .map_err(|e| OpError::from(format!("{}: свободные {}: {e}", from.0, usdt.ticker)))?;
+            let free = super::usdt_hold::spendable(free, &others);
+            amount_for(core, from, free, cap).map_err(|e| {
+                OpError::from(format!(
+                    "перегон выручки сделки {deal} {cap} {} с {} на {}: {e}{}",
+                    usdt.ticker,
+                    crate::notify::human::venue(&from.0),
+                    crate::notify::human::venue(&to.0),
+                    super::usdt_hold::suffix(&others, &usdt.ticker)
+                ))
+            })?
+        }
     };
     let id = format!("{deal}{tag}");
     let r = super::usdt_return::relay_try(core, &id, from, to, acc.as_ref(), amount).await?;

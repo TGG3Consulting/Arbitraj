@@ -74,6 +74,8 @@ impl Core {
         super::daily::load(&core).await;
         // Решение 416 (ревью С-3): монеты бирж по сетям и сеть по умолчанию — до сделок (ключ счёта не меняется).
         super::coin_account::load(&core).await;
+        // Решение 518: книга денег сделки (и старые kucoin_return_funding) — до сделок и возобновления возвратов.
+        super::fund_book_flush::start(&core).await;
         super::ledger::load(&core).await;
         super::channel_cost_recovery::start(&core);
         super::settlement_unit::start(&core);

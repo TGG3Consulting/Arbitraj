@@ -603,10 +603,15 @@ async fn go(
             )
             .await
         } else {
-            match &prepared_network {
-                Some(info) => gw_from.withdraw_with_network(req.clone(), info).await,
-                None => gw_from.withdraw(req.clone()).await,
-            }
+            // Решение 518: чьи деньги — ключ книги денег сделки и резерв других для адаптера (fund_book_core.rs).
+            let scope = super::fund_book_core::withdraw_scope(core, deal, from, acc, &req.asset.ticker);
+            crate::gateway::fund_book_scope::scope(scope, async {
+                match &prepared_network {
+                    Some(info) => gw_from.withdraw_with_network(req.clone(), info).await,
+                    None => gw_from.withdraw(req.clone()).await,
+                }
+            })
+            .await
         };
         match result {
             Ok(t) => break t,

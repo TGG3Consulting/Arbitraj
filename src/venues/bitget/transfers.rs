@@ -34,6 +34,7 @@ use crate::storage::journal::Level;
 use super::ctx::Ctx;
 use super::errors::Op;
 use super::{fund_move, num, order_rules, records, rest};
+use crate::gateway::fund_book_withdraw;
 
 /// Путь истории выводов.
 const RECORDS: &str = "/api/v2/spot/wallet/withdrawal-records";
@@ -64,6 +65,14 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     if let Some(m) = &moved {
         ctx.log(Level::Info, "venue.transfer", m.clone()).await;
     }
+    // Решение 518 (I3): свои деньги этой записи на p2p на месте; метка вывода (clientOid) — в книге ДО POST.
+    let key = crate::gateway::fund_book_scope::key(&ctx.venue().0, &req.asset.ticker);
+    let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
+    if own > rust_decimal::Decimal::ZERO {
+        let free = super::all_balances::funding_free(ctx, &req.asset.ticker).await?;
+        fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e))?;
+    }
+    let guard = fund_book_withdraw::begin(&key, &client_oid).map_err(|e| ctx.tag(e))?;
     let body = json!({
         "coin": req.asset.ticker,
         "transferType": "on_chain",
@@ -87,16 +96,27 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             // Решение 231: «чем найти» — свой clientOid (ядро поищет ещё, outcome_resolve.rs).
             let e = e.pending(PendingRef::withdraw(&client_oid));
             match find(ctx, ("clientOid", client_oid.clone())).await {
-                Ok(Some(r)) => num::text_opt(&r, "orderId").ok_or(e)?,
-                _ => return Err(e),
+                Ok(Some(r)) if num::text_opt(&r, "orderId").is_some() => {
+                    num::text_opt(&r, "orderId").unwrap_or_default()
+                }
+                _ => {
+                    fund_book_withdraw::unknown(guard, &e.message);
+                    return Err(e);
+                }
             }
         }
-        // Явный отказ: вывод не создан — сумма, переведённая на p2p, возвращается на spot (аудит круга Base 29.11.2026).
-        Err(e) if moved.is_some() => {
-            return Err(fund_move::undo_funding(ctx, &req.asset.ticker, req.amount, e).await);
+        // Явный отказ: вывод не создан — свои деньги этой записи на p2p (книга) возвращаются на spot (аудит круга Base
+        // 29.11.2026; решение 518 — сумма по книге, успех закрывает запись).
+        Err(e) if own > rust_decimal::Decimal::ZERO => {
+            fund_book_withdraw::refused(guard);
+            return Err(fund_move::undo_funding(ctx, &req.asset.ticker, own, e).await);
         }
-        Err(e) => return Err(e),
+        Err(e) => {
+            fund_book_withdraw::refused(guard);
+            return Err(e);
+        }
     };
+    fund_book_withdraw::accepted(guard);
     Ok(Transfer {
         venue: ctx.venue(),
         asset: req.asset,

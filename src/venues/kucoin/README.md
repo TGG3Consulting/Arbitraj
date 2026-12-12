@@ -57,7 +57,8 @@
 | `deposits.rs` | Статус депозита `GET /api/v1/deposits` по хешу |
 | `transfers.rs` | Вывод `POST /api/v3/withdrawals` (feeDeductType INTERNAL, метка попытки в remark), статус `GET /api/v1/withdrawals/{id}`, поиск по remark |
 | `settle_withdraw.rs` | Расчётный круг Base (USDC): метка попытки вывода (remark) сохраняется до POST через `gateway/settlement_intent.rs`; после потери ответа — поиск в `GET /api/v1/withdrawals?currency=&pageSize=500` по remark + currency + chain (`Venue::resolve_withdraw`). Клиентского ID у Withdraw (V3) нет. Вне круга — без изменений |
-| `fund_move.rs` | Перевод main ↔ trade (Flex Transfer) |
+| `fund_move.rs` | Перевод main ↔ trade (Flex Transfer) через книгу денег сделки (решение 518) |
+| `main_balance.rs` | Решение 518: свободно на main — защита чужих денег перед выводом |
 | `withdraw_quota.rs` | Решение 166: удержание вывода — `GET /api/v1/withdrawals/quotas` по котируемой монете, lockedAmount; 115008 у вывода → WithdrawLocked (errors.rs). Перед выводом на main переводится только недостающее (повтор вывода, fund_move.rs) |
 | `account.rs` | Балансы trade (все и одной монеты), «Проверить подключение» (версия ключа, права; Margin/Futures/Unified — предупреждение, решение 243; IP, HF-счёт) |
 | `all_balances.rs`, `all_balances_parse.rs` | Панель «Балансы» (решение 144, только чтение): Спот, Фонд (main), Фьючерсы (`/api/v1/account-overview-all` на `venue.futures_rest_url`, монеты `venue.futures_balance_currencies`), Маржа кросс и изолированная (`queryType=ALL`), Опционы, Earn — параллельно, сбой счёта — в его error |

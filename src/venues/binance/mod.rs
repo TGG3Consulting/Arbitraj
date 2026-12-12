@@ -33,6 +33,7 @@ pub mod fee_rates;
 pub mod feed;
 pub mod fees;
 pub mod fills;
+pub mod fund_lookup;
 pub mod fund_move;
 pub mod key_check;
 pub mod market;
@@ -440,6 +441,14 @@ impl Venue for Binance {
         amount: Decimal,
     ) -> GatewayResult<Option<String>> {
         fund_move::to_spot(&self.ctx, asset, amount).await
+    }
+
+    /// Решение 518: поиск своего перевода Funding → Spot в истории универсальных переводов (fund_lookup.rs).
+    async fn transfer_lookup(
+        &self,
+        q: &crate::gateway::fund_lookup::TransferQuery,
+    ) -> GatewayResult<crate::gateway::fund_lookup::Found> {
+        fund_lookup::lookup(&self.ctx, q.clone()).await
     }
 
     async fn withdraw_cost(

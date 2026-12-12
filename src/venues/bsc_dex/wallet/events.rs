@@ -4,33 +4,32 @@
 //! (bsc.pool_events_source: WebSocket узла или квитанции блоков — node/source.rs), плюс баланс BNB по блокам, пока
 //! ожидается BNB (events_native.rs). Перевод ждёт send.deposit_confirmations блоков (как статус депозита,
 //! wallet/transfer_status.rs) и уходит ядру событием MarketEvent::Balance; отменённый реоргом до этого — снимается.
+//! Решение 517: выпуск — events_ready.rs, и не только по новой голове: лог, чей блок уже не выше головы, выпускается
+//! сразу; при send.deposit_confirmations = 0 и голове ниже блока — голова поднимается по блоку с сверенным хешем
+//! (events_lift.rs). Повтор лога (тот же tx, logIndex, blockHash) второго Balance не даёт. Для всех сетей площадки DEX.
 //! Своё (транзакция от адреса кошелька: обмен, свой вывод) помечено own — это не зачисление и не «внешнее изменение».
 //! Токены вне справочника монет бота (спам), обёртка BNB и токены с неразобранными decimals не обрабатываются вовсе —
 //! ни запросов к узлу, ни событий ядру (счётчик — Debug в лог процесса).
 //! Выключено (venue.balance_events не «да») — подписки нет, ждём изменения настроек. Пачка изменений — одно
 //! переоткрытие подписки (решение 279: Watch::next_batch).
 //! Кто вызывает: resubscribe_wallets.rs (задача подписки на рынок — по одной на кошелёк, решение 132).
-//! От чего зависит: node/source.rs, events_log.rs, events_tx.rs, events_native.rs, inflows.rs, signer.rs, pools/listen.rs.
+//! От чего зависит: node/source.rs, events_log.rs, events_tx.rs, events_ready.rs, events_lift.rs,
+//! events_native.rs, inflows.rs, node/req_trail.rs, signer.rs, pools/listen.rs.
 //! Настройки: venue.balance_events, send.deposit_confirmations, venue.ws_reconnect_pause_ms [bsc_dex];
 //! bsc.pool_events_source (через node/source.rs).
 
-use std::collections::HashSet;
 use std::time::Duration;
 
 use alloy_primitives::Address;
-
 use serde_json::json;
 
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
-use super::super::node::source::Link;
+use super::super::node::{req_trail::{self, Trail}, source::Link};
 use super::super::pools::listen::Pools;
-use super::events_log::{self, Move};
-use super::events_native::Native;
-use super::events_tx::Senders;
-use super::inflows::Inflows;
-use super::signer;
+use super::events_ready::{self, Book, Rx, Source, Waiting};
+use super::{events_lift, events_log, events_native::Native, inflows::Inflows, signer};
 
 /// Работает постоянно (пока жива подписка на рынок). Ошибок не возвращает: всё — в журнал.
 pub async fn run(p: Pools, inflows: Inflows) {
@@ -86,6 +85,11 @@ pub async fn run(p: Pools, inflows: Inflows) {
     }
 }
 
+/// send.deposit_confirmations площадки. Возвращает: число блоков. Ошибки: текст причины (не задана, хранилище).
+fn need(p: &Pools) -> Result<u64, String> {
+    p.ctx.int("send.deposit_confirmations").map_err(|e| e.message)
+}
+
 /// Одна сессия до обрыва. Принимает: окружение, ожидаемые поступления, кошелёк. Возвращает: причину конца.
 async fn session(p: &Pools, inflows: &Inflows, wallet: Address) -> String {
     let conn = match Link::open(&p.ctx, &p.feed, &p.heads, &p.out, "wallet").await {
@@ -108,10 +112,8 @@ async fn session(p: &Pools, inflows: &Inflows, wallet: Address) -> String {
     }
     drop(tx);
     let mut heads = p.heads.watch();
-    let mut pending: Vec<(Move, bool)> = Vec::new();
-    let mut senders = Senders::default();
+    let mut book = Book::default();
     let mut native = Native::default();
-    let mut bad: HashSet<Address> = HashSet::new();
     let mut skipped: u64 = 0;
     loop {
         tokio::select! {
@@ -126,56 +128,64 @@ async fn session(p: &Pools, inflows: &Inflows, wallet: Address) -> String {
                         continue;
                     }
                 };
+                // Решение 517: отменённый реоргом снимается по ключу с хешем блока (другая версия блока — другой ключ).
+                let k = events_ready::key(&mv);
                 if mv.removed {
-                    pending.retain(|(m, _)| m.key != mv.key);
+                    book.pending.retain(|w| events_ready::key(&w.mv) != k);
+                    book.emitted.remove(&k);
+                    continue;
+                }
+                // Решение 517: повтор лога (уже ждёт или уже выпущен) — без запросов к узлу и без второго Balance.
+                if book.seen(&k) {
                     continue;
                 }
                 // Токены вне справочника монет бота (спам, чужие токены), обёртка BNB и токены с неразобранными decimals
                 // — не наши: без запросов к узлу, только счётчик в лог процесса (Debug).
-                if !super::events_tx::known(&p.ctx, &p.tokens, mv.token) || bad.contains(&mv.token) {
+                if !super::events_tx::known(&p.ctx, &p.tokens, mv.token) || book.bad.contains(&mv.token) {
                     skipped += 1;
                     tracing::debug!(token = %mv.token, skipped, "событие кошелька: токен не из справочника — пропущено");
                     continue;
                 }
                 // Своя ли транзакция — по отправителю (eth_getTransactionReceipt.from). Не узнали — гадать нельзя:
                 // ошибка в журнал, лог пропускается (решает опрос статуса).
-                match senders.own(&p.ctx, &mv, wallet).await {
-                    Ok(own) => pending.push((mv, own)),
+                let trail = Trail::default();
+                let t0 = events_ready::now_us();
+                let own = req_trail::scope(trail.clone(), book.senders.own(&p.ctx, &mv, wallet)).await;
+                let t1 = events_ready::now_us();
+                let own = match own {
+                    Ok(own) => own,
                     Err(e) => {
                         let msg = format!("Отправитель транзакции {} не прочитан: {} — событие пропущено, решает опрос", mv.tx, e.message);
                         p.ctx.log(Level::Warn, "dex.balance_event", msg, None).await;
+                        continue;
                     }
+                };
+                let need = match need(p) { Ok(n) => n, Err(why) => return why };
+                // Решение 517: голова отдельным оператором — watch::Ref не живёт через await.
+                let h = heads.borrow().as_ref().map(|h| h.number);
+                let t_push = events_ready::now_us();
+                let mut w = Waiting { mv, own, head_seen: h, t_own: (t0, t1), t_push, lifted: None, trail };
+                let top = match events_ready::rx_step(h, w.mv.block, need) {
+                    Rx::Flush(top) => Some(top),
+                    Rx::Lift => {
+                        let r = req_trail::scope(w.trail.clone(), events_lift::lift(p, &w.mv)).await;
+                        let top = r.is_ok().then_some(w.mv.block);
+                        w.lifted = Some(r);
+                        top
+                    }
+                    Rx::Wait => None,
+                };
+                book.pending.push(w);
+                if let Some(top) = top {
+                    events_ready::flush(p, inflows, &mut book, wallet, top, need, Source::Rx).await;
                 }
             }
             r = heads.changed() => {
                 if r.is_err() { return "головы сети остановлены".into() }
-                let Some(head) = heads.borrow_and_update().clone() else { continue };
-                let need = match p.ctx.int("send.deposit_confirmations") {
-                    Ok(n) => n,
-                    Err(e) => return e.message,
-                };
-                let Some(done) = head.number.checked_sub(need) else { continue };
-                let (ready, rest): (Vec<_>, Vec<_>) = pending.drain(..).partition(|(m, _)| m.block <= done);
-                pending = rest;
-                for (mv, own) in ready {
-                    match super::events_tx::change(&p.ctx, &p.tokens, &mv, own).await {
-                        Ok(b) => {
-                            if mv.inbound && !own && inflows.waiting(mv.token) && let (Some(chain), Some(receipt))=(p.ctx.chain_id(),senders.receipt(&mv,wallet)) {
-                                inflows.remember(mv.token,chain,wallet,mv.tx,receipt,head.number - mv.block);
-                            }
-                            let _ = p.out.send(MarketEvent::Balance(b)).await;
-                        }
-                        Err(e) => {
-                            // Один раз на токен за сессию: дальше его события пропускаются, decimals не запрашиваются.
-                            if bad.insert(mv.token) {
-                                let msg = format!("{} — события токена {} дальше пропускаются до переподключения", e.message, mv.token);
-                                p.ctx.log(Level::Warn, "dex.balance_event", msg, None).await;
-                            }
-                        }
-                    }
-                }
-                let waiting: Vec<_> = pending.iter().map(|(m, _)| m.tx).collect();
-                senders.keep(&waiting);
+                let Some(n) = heads.borrow_and_update().as_ref().map(|h| h.number) else { continue };
+                let need = match need(p) { Ok(n) => n, Err(why) => return why };
+                let Some(done) = n.checked_sub(need) else { continue };
+                events_ready::flush(p, inflows, &mut book, wallet, n, need, Source::Heads).await;
                 match native.step(&p.ctx, inflows, wallet, done).await {
                     Ok(Some(b)) => { let _ = p.out.send(MarketEvent::Balance(b)).await; }
                     Ok(None) => {}

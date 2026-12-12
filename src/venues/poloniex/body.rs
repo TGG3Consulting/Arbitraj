@@ -53,7 +53,7 @@ mod tests {
         let v = json!({"coin": "哈基米", "network": "BSC", "amount": "3333.66"});
         let s = to_string(&v);
         assert!(s.is_ascii());
-        assert!(s.contains(r#""coin":"哈基米""#));
+        assert!(s.contains("\"coin\":\"\\u54c8\\u57fa\\u7c73\""));
         assert_eq!(serde_json::from_str::<Value>(&s).unwrap(), v);
     }
 
@@ -67,6 +67,6 @@ mod tests {
     /// Символ вне BMP — пара суррогатов, как json.dumps Python.
     #[test]
     fn outside_bmp_surrogates() {
-        assert_eq!(escape_non_ascii("\"\u{1F600}\""), r#""😀""#);
+        assert_eq!(escape_non_ascii("\"\u{1F600}\""), "\"\\ud83d\\ude00\"");
     }
 }

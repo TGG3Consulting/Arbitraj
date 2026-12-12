@@ -112,6 +112,19 @@ pub fn set_qty(deal: &mut Deal, qty: Decimal, note: Option<String>) {
 
 /// «Продать сейчас» для остановленной сделки; ret — «Продать и перегнать» (решение 101). Возвращает: текст. Ошибки: сделки нет, не остановлена, монет нет.
 pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String, String> {
+    // Решение 521: «Продать сейчас» (продажа здесь) — сначала коридор цены биржи по нажатию (sell_band.rs): ордер не
+    // пройдёт — не отправляется, сделка остаётся остановленной, ответ с кнопками «Продать по рынку» / «Лучшая цена».
+    let snap = lk(&core.inner.deals)
+        .get(deal_id)
+        .filter(|d| d.step == Step::Halted)
+        .cloned();
+    if !ret && let Some(d) = snap {
+        let origin = crate::core::types::ManualAction::SellHalted {
+            deal_id: deal_id.to_string(),
+        };
+        super::sell_band::check(core, &d.id, (&d.at, d.held_asset(), d.qty), &origin, Some(&d))
+            .await?;
+    }
     // Проверка и смена шага под одним замком — двойное нажатие не запустит две продажи.
     let mut deal = {
         let mut deals = lk(&core.inner.deals);
@@ -308,7 +321,7 @@ pub async fn sold_manually(
     // Решение 138: продал человек — бот его выручку не двигает (решение 100); не на площадке покупки — страховка.
     // Решение 224: выручку продаж бота в этой же сделке бот перегоняет сам (usdt_return_deal.rs, шаг prepare).
     deal.usdt_return_skip =
-        Some("продано вручную человеком — бот выручку не перегоняет (решение 100)".into());
+        Some("продано вручную человеком — бот сам выручку не перегоняет (решение 100); «Перегнать» — по кнопке человека (решение 521)".into());
     super::ledger::finish(core, &mut deal, Step::Closed, "продано вручную человеком").await;
     // Решение 165 (05.11): снять метку монеты — иначе следующая сделка и «Продано вручную» по этой монете
     // получали отказ «идёт другая сделка» до перезапуска (найдено на двух LUCIC Gate).

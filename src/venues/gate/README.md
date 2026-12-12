@@ -25,6 +25,7 @@
 | `errors.rs` | Метки Gate → единые коды (INVALID_KEY/SIGNATURE → ключ; REQUEST_EXPIRED → «часы»; IP_FORBIDDEN; READ_ONLY/FORBIDDEN → права; BALANCE_NOT_ENOUGH; ADDRESS_NOT_USED → адрес; 5xx и TOO_BUSY у ордера/вывода → итог неизвестен). Отказы вывода (решение 253, дополнение t82): ACCOUNT_EXCEPTION → AccountRestricted; WITHDRAWAL_OVER_LIMIT — как раньше (Тигран 11.11: оставить); дополнение t85: у вывода ACCOUNT_LOCKED → AccountRestricted |
 | `num.rs` | Числа из ответов без потери точности |
 | `symbols.rs`, `symbols_parse.rs` | Справочник пар (/spot/currency_pairs + белый список пар ключа /account/detail): trade_status, шаги 10^−precision, минимумы и максимумы, buy_start/sell_start |
+| `sell_band.rs` | Решение 521: коридор продажи по нажатию человека — лимит ≥ средняя цена сделок за 2 мин (/spot/trades; строже из простой и по объёму) × (1 − down_rate); SpotPairState.price_band = None |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs` | Снимок пар (SpotPairs), фоновое обновление справочника, подписка (как MEXC; комиссии не перезапускаются при том же списке — решение 131) |
 | `fees.rs` | Ставки комиссии по паре (`GET /wallet/fee?currency_pair=`) фоном; вариант списания venue.fee_deduction (coin / gt) и его сверка со скидкой GT счёта |
 | `wallet.rs`, `wallet_cost.rs`, `networks_parse.rs` | Монеты и сети (/spot/currencies + /wallet/withdraw_status) за `Arc` с кэшем venue.networks_fresh_ms; одна монета — /spot/currencies/{c}, withdraw_status?currency=, /wallet/currency_chains (точность вывода decimal); комиссия вывода — withdraw_fix_on_chains |

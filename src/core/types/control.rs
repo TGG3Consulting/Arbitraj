@@ -268,6 +268,13 @@ pub enum ManualAction {
         #[serde(default)]
         nonce: Option<u64>,
     },
+    /// Решение 521: «Лучшая цена» после ответа «Коридор цены биржи» — только чтение (core/sell_band_cmd.rs); key — id
+    /// сделки или «bal:<биржа>:<счёт>:<монета>».
+    SellBandBest { key: String },
+    /// Решение 521: «Продать по рынку» — показ % убытка по свежему стакану и коридору; ордера нет.
+    SellBandMarket { key: String },
+    /// Решение 521: «Да, продать по рынку» — подтверждение показанного убытка; ордер — только здесь.
+    SellBandConfirm { key: String },
 }
 
 impl ManualAction {
@@ -316,6 +323,9 @@ impl ManualAction {
             Self::GasBuyChecked { .. } => "Проверено, снять",
             Self::GasConfirm { .. } => "Да, продать",
             Self::GasConfirmNo { .. } => "Нет",
+            Self::SellBandBest { .. } => "Лучшая цена",
+            Self::SellBandMarket { .. } => "Продать по рынку",
+            Self::SellBandConfirm { .. } => "Да, продать по рынку",
         }
     }
 }

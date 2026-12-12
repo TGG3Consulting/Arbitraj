@@ -152,6 +152,11 @@ impl Core {
         if let Some(r) = super::fund_book_cmd::command(self, &cmd.action, &who(cmd)).await {
             return r;
         }
+        // Решение 521: «Лучшая цена», «Продать по рынку», «Да, продать по рынку» после ответа «Коридор цены биржи» —
+        // sell_band_cmd.rs.
+        if let Some(r) = super::sell_band_cmd::command(self, &cmd.action, &who(cmd)).await {
+            return r;
+        }
         // Решение 497 (M1): ответы на «Продать?» при газе выше потолка — manual_gas.rs.
         if let Some(r) = super::manual_gas::command(self, &cmd.action, &who(cmd)).await {
             return r;

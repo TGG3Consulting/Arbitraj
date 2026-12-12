@@ -499,6 +499,21 @@ pub trait Venue: Send + Sync {
         ))
     }
 
+    /// Решение 521: нижняя граница цены ПРОДАЖИ сейчас (gateway/sell_band.rs) — лимитной и рыночной. Ядро зовёт ТОЛЬКО
+    /// из обработчиков ручных кнопок продажи (core/sell_band.rs) — вход и автоматическая продажа его не читают.
+    /// По умолчанию — из price_band (решение 392): биржи, у которых коридор уже читается, отдают его нижнюю границу
+    /// продажи. Возвращает: Some — границы; None — коридор сейчас не действует. Ошибки: как у price_band (по умолчанию
+    /// NotApplicable — коридор не читается: ядро продаёт как раньше).
+    async fn sell_band(
+        &self,
+        asset: &Asset,
+    ) -> GatewayResult<Option<super::sell_band::SellBand>> {
+        Ok(self
+            .price_band(asset)
+            .await?
+            .map(super::sell_band::SellBand::from_limit))
+    }
+
     /// Фоновая read-only подготовка только на время предпроверки выбранного направления.
     /// Освобождение возвращённого объекта завершает интерес к этому кошельку и активу.
     fn warm_presell(&self, _asset: &Asset) -> Option<Box<dyn Send + Sync>> {

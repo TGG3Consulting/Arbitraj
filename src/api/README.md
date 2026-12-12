@@ -34,6 +34,7 @@
 | `GET /api/coins/{address}` | t84: строка одной монеты по адресу контракта — ровно как её строка в `GET /api/coins` (та же функция ядра и те же `depth`); 400 — адрес не разобран, 404 — монеты нет в справочнике |
 | `GET /api/coins/names`, `GET /api/coins/ticker-splits` | Решение 211: имена монет по адресу (показной тикер и тикер каждой площадки) для всех экранов; конфликты «один адрес — два тикера на одной бирже» (только показ) |
 | `GET /api/manual`, `POST /api/manual/command` | Экран «Ручное управление»: алерты и монеты человека, команды ядру |
+| `GET /api/manual/sell-band` (`sell_band.rs`) | Решение 521: ручные кнопки продажи, остановленные коридором цены биржи, и показанные убытки «Продать по рынку»; кнопки — `POST /api/manual/command` `{"SellBandBest"|"SellBandMarket"|"SellBandConfirm":{"key":…}}` |
 | `GET /api/gas-stats` | Экран «Статистика газа» |
 | `GET /api/spreads`, `GET /api/candidates` | «Живой экран»: спреды направлений и последние расчёты кандидатов с причиной отказа |
 | `GET /api/episodes`, `GET /api/episodes/{id}`, `GET /api/episodes/{id}/file` | «Эпизоды» (решение 74): список, записи эпизода, файл .jsonl.zst |

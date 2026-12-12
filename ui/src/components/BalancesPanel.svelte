@@ -9,6 +9,7 @@
     Решение 174: у каждой монеты биржи (кроме котируемой) — кнопка «Продать»: подтверждение, затем команда ядру
     SellBalance (всё свободное по рынку в USDT; не со спота — сначала перевод на торговый счёт; выручка — на споте).
     Недоступна — disabled, причина по наведению (поле sell ответа). Итог — над балансами биржи; баланс обновляется сразу.
+    Решение 521: «Продать» остановлена коридором цены биржи — окно components/SellBand.svelte (кнопки решения).
     Решение 176: «Перевести USDT» — форма components/UsdtTransfer.svelte (та же команда ядра, что в Telegram).
   Кто вызывает: App.svelte.
   От чего зависит: lib/api.js (GET /api/balances, /api/balances/{id}, /api/wallets, /api/wallets/{id}/balances,
@@ -22,6 +23,7 @@
   import { get, post, seg } from '../lib/api.js';
   import { load, save } from '../lib/prefs.js';
   import UsdtTransfer from './UsdtTransfer.svelte';
+  import SellBand from './SellBand.svelte';
   import { uniq } from '../lib/uniq.js';
 
   let open = $state(load('balances.open') === '1');
@@ -172,6 +174,8 @@
     </div>
     <button class="small" onclick={() => (transfer = !transfer)}>{transfer ? 'Скрыть перевод' : 'Перевести USDT'}</button>
     {#if transfer}<UsdtTransfer onDone={() => rows.forEach(refresh)} />{/if}
+    <!-- Решение 521: «Продать» остановлена коридором цены биржи — кнопки «Лучшая цена» / «Продать по рынку». -->
+    <SellBand tick={rows.map((r) => r.sold?.details ?? '').join('|')} />
     {#if listError}<p class="err">{listError}</p>{/if}
     {#each rows as r (r.key)}
       <section>

@@ -146,6 +146,17 @@ async fn sell(core: &Core, v: &VenueId, account: &str, ticker: &str) -> Result<S
             .timestamp_millis()
             .rem_euclid(1_000_000_000)
     );
+    // Решение 521: коридор цены биржи по нажатию (sell_band.rs): ордер не пройдёт — не отправляется, ответ с кнопками
+    // «Продать по рынку» / «Лучшая цена».
+    let origin = ManualAction::SellBalance {
+        venue: v.0.clone(),
+        account: account.to_string(),
+        asset: ticker.to_string(),
+    };
+    let bk = super::sell_band::balance_key(v, account, ticker);
+    super::sell_band::check(core, &bk, (v, &a, qty), &origin, None)
+        .await
+        .map_err(after)?;
     let req = chk::request(core, v, &a, qty, &id).map_err(after)?;
     gw.check_order(&req)
         .await

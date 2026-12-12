@@ -50,6 +50,7 @@
 | `errors.rs` | Коды KuCoin → единые коды (400001–400006, 400007, 411100, 429000, 200004, 115007, 260210, 500000, 230005 …). Отказы вывода (решение 253, дополнение t82): 110003 (суточный лимит) → WithdrawLimit (дополнение t85); 260210 (монета или аккаунт) — как раньше; дополнение t85: у вывода 411100/400700/200009 → AccountRestricted |
 | `num.rs` | Числа и поля без потери точности |
 | `symbols.rs`, `symbols_parse.rs` | Справочник пар `GET /api/v2/symbols`: enableTrading, аукцион, шаги baseIncrement/priceIncrement, baseMinSize/baseMaxSize, minFunds, коэффициенты комиссии |
+| `sell_band.rs` | Решение 521: коридор продажи по нажатию человека — исполнение ≥ лучший bid × (1 − priceLimitRate); SpotPairState.price_band = None |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs`, `market.rs` | Снимок пар и SpotPairs, фоновое обновление справочника, подписка (как у MEXC, решение 131) |
 | `fees.rs` | Ставки комиссии `GET /api/v1/trade-fees` пачками по 10 пар × коэффициент пары; котировка (решение 232) — комиссия в котируемой монете обеих сторон (Help: «full fee in the quote currency», факт 08.11 — USDT 42/42), KCS не читается |
 | `wallet.rs`, `networks_parse.rs` | Монеты и сети `GET /api/v3/currencies` (разбор вне рабочих потоков, кэш за Arc), одна монета `GET /api/v3/currencies/{currency}` (решение 113), комиссия вывода |

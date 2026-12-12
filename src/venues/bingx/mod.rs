@@ -181,6 +181,22 @@ impl Venue for Bingx {
         true
     }
 
+    /// Решение 521: коридор продажи BingX не читается — справка: «Minimum Order Price for a Single Sell Order = Opening Price × 1/Y», Y «adjusted in real
+    /// time», в /openApi/spot/v1/common/symbols полей Y нет. Явно: NotApplicable (ядро продаёт кнопкой как раньше,
+    /// отказ биржи разбирает существующий код). Источник: https://bingx.com/en/support/articles/11263025438991,
+    /// https://bingx-api.github.io/docs/#/en-us/spot/market-api.html (Spot trading symbols).
+    async fn sell_band(
+        &self,
+        asset: &Asset,
+    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+        let _ = asset;
+        Err(crate::gateway::errors::GatewayError::new(
+            crate::gateway::errors::ErrorCode::NotApplicable,
+            Some(self.id()),
+            "BingX: коэффициент Y коридора цены в API не отдаётся (справка 11263025438991)",
+        ))
+    }
+
     fn kind(&self) -> VenueKind {
         VenueKind::Cex
     }

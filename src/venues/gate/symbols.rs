@@ -64,6 +64,9 @@ pub struct SymbolRules {
     pub api_sell: bool,
     /// Знаков после запятой у количества (amount_precision).
     pub base_precision: u32,
+    /// Решение 521: down_rate «Maximum Quote Decline Percentage» — только для коридора продажи по нажатию человека
+    /// (sell_band.rs); правила ордера и вход его не читают.
+    pub down_rate: Option<Decimal>,
 }
 
 impl SymbolRules {

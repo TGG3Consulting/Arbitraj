@@ -110,6 +110,22 @@ impl Venue for CoinEx {
         self.ctx.venue()
     }
 
+    /// Решение 521: коридор продажи CoinEx не читается — в Get Market Status полей нет, есть коды 3606 «latest price», 3615 / 3618 «index
+    /// price» без процентов. Явно: NotApplicable (ядро продаёт кнопкой как раньше,
+    /// отказ биржи разбирает существующий код). Источник: https://docs.coinex.com/api/v2/error,
+    /// https://docs.coinex.com/api/v2/spot/market/http/list-market.
+    async fn sell_band(
+        &self,
+        asset: &Asset,
+    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+        let _ = asset;
+        Err(crate::gateway::errors::GatewayError::new(
+            crate::gateway::errors::ErrorCode::NotApplicable,
+            Some(self.id()),
+            "CoinEx: полей ценового коридора в API нет (только коды 3606 / 3615 / 3618)",
+        ))
+    }
+
     fn kind(&self) -> VenueKind {
         VenueKind::Cex
     }

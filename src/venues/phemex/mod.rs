@@ -113,6 +113,21 @@ impl Venue for Phemex {
         self.ctx.venue()
     }
 
+    /// Решение 521: коридор продажи Phemex не читается — в products полей коридора нет, есть только коды 11053 TE_PRICE_TOO_LARGE /
+    /// 11055 TE_PRICE_TOO_SMALL. Явно: NotApplicable (ядро продаёт кнопкой как раньше,
+    /// отказ биржи разбирает существующий код). Источник: https://github.com/phemex/phemex-api-docs (Public-Spot-API-en.md, TradingErrorCode.md).
+    async fn sell_band(
+        &self,
+        asset: &Asset,
+    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+        let _ = asset;
+        Err(crate::gateway::errors::GatewayError::new(
+            crate::gateway::errors::ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Phemex: полей ценового коридора в API нет (только коды 11053 / 11055)",
+        ))
+    }
+
     fn kind(&self) -> VenueKind {
         VenueKind::Cex
     }

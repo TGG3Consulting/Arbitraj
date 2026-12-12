@@ -172,6 +172,8 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/notify/queue", get(super::notify_queue::get))
         .route("/api/gas-buy", get(super::gas_buy::list))
         .route("/api/manual/gas", get(super::manual_gas::get))
+        // Решение 521: кнопки, остановленные коридором цены биржи, и показанные убытки «Продать по рынку».
+        .route("/api/manual/sell-band", get(super::sell_band::get))
         .route("/api/gas-buy/plan", get(super::gas_buy::plan))
         .route("/api/check/telegram", post(check::telegram))
         .route("/api/check/telegram/{role}", post(check::telegram_role))

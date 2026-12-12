@@ -5,7 +5,7 @@
 //! прошлого запуска сразу на экране с кнопками «Перегнать» и «Перегнано вручную» (кнопок «Продать» нет);
 //! (2) «Перегнано вручную» закрывает запись — возврат «вручную», кто нажал — в журнале и хронологии; повторное
 //! нажатие — без повторного действия; (3) «Перегнать» — одна попытка той же командой ядра, здесь площадки нет —
-//! снова «не вернулись» с причиной, запись возвращается; (4) «Продано вручную» (решение 100) — «Перегнать» недоступна.
+//! снова «не вернулись» с причиной, запись возвращается; (4) «Продано вручную» — «Перегнать» доступна (решение 521, было 100: недоступна).
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core, arb::settings, arb::storage, arb::notify, arb::secrets.
 
@@ -133,13 +133,15 @@ async fn retry_button_makes_one_attempt() {
     assert_eq!(n, 1);
 }
 
+/// Решение 521 (меняет 100 / 224 для кнопки): после «Продано вручную» «Перегнать» доступна — перегоняется введённая
+/// человеком сумма части; «Перегнано вручную» — как раньше.
 #[tokio::test]
-async fn sold_manually_has_no_retry() {
+async fn sold_manually_retry_521() {
     let (core, _) = start(&dir("skip"), None).await;
     not_returned(
         &core,
         "m4DOGE",
-        Some("продано вручную человеком — бот выручку не перегоняет (решение 100)"),
+        Some("продано вручную человеком — бот сам выручку не перегоняет (решение 100); «Перегнать» — по кнопке человека (решение 521)"),
     )
     .await;
     let rec = core
@@ -147,14 +149,6 @@ async fn sold_manually_has_no_retry() {
         .into_iter()
         .find(|r| r.key == "u.m4DOGE")
         .unwrap();
-    assert!(rec.button("usdt_retry").unwrap().disabled.is_some());
+    assert!(rec.button("usdt_retry").unwrap().disabled.is_none());
     assert!(rec.button("usdt_manual").unwrap().disabled.is_none());
-    let e = press(
-        &core,
-        ManualAction::UsdtRetry {
-            deal_id: "m4DOGE".into(),
-        },
-    )
-    .await;
-    assert!(e.is_err());
 }

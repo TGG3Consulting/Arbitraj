@@ -84,7 +84,8 @@ pub async fn send(ctx: &Ctx, r: Req<'_>) -> GatewayResult<Value> {
     } else {
         format!("{}?{q}", r.path)
     };
-    let body = r.body.as_ref().map(Value::to_string).unwrap_or_default();
+    // Решение 519: не-ASCII в теле — «\uXXXX», как json.dumps SDK; та же строка — в тело и в подпись.
+    let body = r.body.as_ref().map(super::body::to_string).unwrap_or_default();
     let lim = ctx.limits()?;
     // Пауза после 429 — запрос не отправляется вовсе.
     // Решение 201: ручная работа ждёт конец паузы (gateway/patience.rs), автоматика — отказ сразу.

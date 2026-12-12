@@ -157,6 +157,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "bundle.not_included" => (WARN, "Бандл DEX не попал в блок — газ не потрачен"),
         "usdt.relayed" => (OK, "USDT перегнаны"),
         "usdt.relay_failed" => (STOP, "Перегон USDT не состоялся"),
+        "fund.step_unknown" => (STOP, "Деньги сделки: итог перевода неизвестен"),
         "usdt.not_returned" => (WARN, "Выручка не вернулась на площадку покупки"),
         "wallet.added" => (INFO, "Кошелёк DEX добавлен"),
         "wallet.mapping_changed" => (INFO, "Привязка кошельков изменена"),

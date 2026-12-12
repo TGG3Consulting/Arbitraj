@@ -1,0 +1,116 @@
+//! Файл: core/fund_book_cmd.rs
+//! Что делает: решение 518 — кнопки записи «Деньги сделки — итог перевода неизвестен» (экран «Ручное управление» и
+//! Telegram): «Проверить снова и продолжить» — поиск перевода в истории биржи (контракт transfer_lookup) в окне
+//! [t0, момент нажатия]; найден — шаг подтверждён (успех: вся сумма; отказ: шаг снят) и процесс продолжается с шага
+//! (часть возврата — «Перегнать», которая делает только вывод); не найден — «средства не найдены» и снова тревога с
+//! той же кнопкой. «Сверено: …» — человек сам сверил на бирже (запись OnWithdrawAcc или снята). POST не повторяется.
+//! Кто вызывает: core/commands.rs.
+//! От чего зависит: gateway/fund_book*.rs, fund_lookup.rs, fund_book_alert.rs (raise), manual_usdt.rs (UsdtRetry).
+//! Настройки: нет.
+
+use crate::core::types::{ManualAction, VenueId};
+use crate::gateway::fund_book::{self, Key, Step};
+use crate::gateway::fund_lookup::{Found, TransferQuery};
+use crate::storage::journal::Level;
+
+use super::engine::Core;
+
+/// Команда кнопок книги. Принимает: ядро, действие, кто нажал. Возвращает: None — действие не отсюда; Some(итог).
+pub async fn command(core: &Core, a: &ManualAction, who: &str) -> Option<Result<String, String>> {
+    let r = match a {
+        ManualAction::FundCheck { key } => check(core, key, who).await,
+        ManualAction::FundReconciled { key, withdraw_acc } => reconcile(key, *withdraw_acc),
+        _ => return None,
+    };
+    let line = format!("{} ({who}): {}", a.title(), r.as_ref().unwrap_or_else(|e| e));
+    core.inner.deps.log(Level::Warn, "core.fund_book", None, line, None).await;
+    super::manual::publish(core);
+    Some(r)
+}
+
+/// Шаг Moving внутри Unknown. Ошибка — запись не «итог неизвестен» перевода.
+fn moving(key: &Key) -> Result<crate::gateway::fund_book::Sent, String> {
+    match fund_book::step(key)? {
+        Some(Step::Unknown { last, .. }) => match *last {
+            Step::Moving { sent, .. } => Ok(sent),
+            other => Err(format!("последний шаг — {}: поиск только для внутреннего перевода; сверьте вручную", other.title())),
+        },
+        _ => Err("записи с неизвестным итогом нет — уже решено".into()),
+    }
+}
+
+/// «Проверить снова и продолжить». Ошибки: записи нет, поиск не удался, средства не найдены.
+async fn check(core: &Core, id: &str, who: &str) -> Result<String, String> {
+    let key = Key::parse(id).ok_or_else(|| format!("неверный ключ записи {id}"))?;
+    let sent = moving(&key)?;
+    let q = TransferQuery {
+        ticker: key.ticker.clone(),
+        from: sent.from.clone(),
+        to: sent.to.clone(),
+        amount: sent.asked,
+        since_ms: sent.at,
+        until_ms: chrono::Utc::now().timestamp_millis(),
+        client_id: sent.client_id.clone(),
+    };
+    let gw = core.inner.deps.gw.get(&VenueId(key.venue.clone())).await.map_err(|e| e.message)?;
+    let found = match gw.transfer_lookup(&q).await {
+        Ok(f) => f,
+        Err(e) => {
+            super::fund_book_alert::raise(core, &key, &format!(" — поиск не выполнен: {}", e.message)).await;
+            return Err(format!("поиск не выполнен: {}", e.message));
+        }
+    };
+    match &found {
+        Found::Done { op_id } => {
+            crate::gateway::fund_book_run::apply(&key, &found)?;
+            let next = resume(core, &key, who).await;
+            Ok(format!("перевод найден в истории биржи (операция {op_id}) — шаг подтверждён{next}"))
+        }
+        Found::Failed => {
+            crate::gateway::fund_book_run::apply(&key, &found)?;
+            Ok("в истории биржи — отказ: ничего не переведено, шаг снят".into())
+        }
+        Found::Many => Err("в истории несколько подходящих записей — не выбираем; сверьте вручную («Сверено: …»)".into()),
+        Found::NotFound => {
+            super::fund_book_alert::raise(core, &key, " — средства не найдены").await;
+            Err("средства не найдены".into())
+        }
+    }
+}
+
+/// Продолжение с шага: часть возврата на этой площадке — «Перегнать» (только вывод: деньги на счёте вывода по книге).
+/// Возвращает: добавку к итогу. Ошибок нет.
+async fn resume(core: &Core, key: &Key, who: &str) -> String {
+    if !matches!(fund_book::step(key), Ok(Some(Step::OnWithdrawAcc { .. }))) {
+        return String::new();
+    }
+    for deal_id in [format!("{}@{}", key.relay, key.venue), key.relay.clone()] {
+        let a = ManualAction::UsdtRetry { deal_id };
+        if let Some(r) = super::manual_usdt::command(core, &a, who).await {
+            return format!("; продолжение: {}", r.unwrap_or_else(|e| e));
+        }
+    }
+    String::new()
+}
+
+/// «Сверено: …». Принимает: ключ, true — деньги на счёте вывода. Ошибки: ключ, записи нет, книга недоступна.
+fn reconcile(id: &str, withdraw_acc: bool) -> Result<String, String> {
+    let key = Key::parse(id).ok_or_else(|| format!("неверный ключ записи {id}"))?;
+    let next = fund_book::set(&key, |cur| {
+        let Some(Step::Unknown { last, .. }) = cur else {
+            return None;
+        };
+        let amount = match last.as_ref() {
+            Step::Moving { sent, .. } => sent.asked,
+            other => other.owned(),
+        };
+        let at = chrono::Utc::now().timestamp_millis();
+        Some(if withdraw_acc {
+            Step::OnWithdrawAcc { amount, op_id: "сверено человеком".into(), at }
+        } else {
+            Step::Done
+        })
+    })?;
+    next.map(|s| format!("запись {id}: {}", s.title()))
+        .ok_or_else(|| "записи с неизвестным итогом нет — уже решено".into())
+}

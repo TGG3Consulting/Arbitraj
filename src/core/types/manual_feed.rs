@@ -21,6 +21,9 @@ pub enum RecordKind {
     Halted,
     /// «Выручка не вернулась — ждёт перегона» (аудит Base/Ethereum: монета — в тексте записи, venue.quote_asset; закрытая сделка, Deal.usdt_return = NotReturned, решение 163).
     UsdtReturn,
+    /// Решение 518: «Деньги сделки: итог внутреннего перевода или вывода неизвестен» — запись книги денег сделки
+    /// (gateway/fund_book.rs, шаг Unknown), кнопки «Проверить снова и продолжить» и «Сверено: …».
+    FundStep,
 }
 
 impl RecordKind {
@@ -31,6 +34,7 @@ impl RecordKind {
             Self::Holding => 'h',
             Self::Halted => 'd',
             Self::UsdtReturn => 'u',
+            Self::FundStep => 'f',
         }
     }
 
@@ -41,6 +45,7 @@ impl RecordKind {
             Self::Holding => "Монеты «Беру на себя»",
             Self::Halted => "Остановленная сделка — ждёт разбора",
             Self::UsdtReturn => "Выручка не вернулась — ждёт перегона",
+            Self::FundStep => "Деньги сделки — итог перевода неизвестен",
         }
     }
 }
@@ -167,6 +172,9 @@ impl ManualRecord {
                 | M::KeepUsdc { deal_id }
                 | M::ConvertMarket { deal_id },
             ) => deal_id == &self.object_id,
+            (RecordKind::FundStep, M::FundCheck { key } | M::FundReconciled { key, .. }) => {
+                key == &self.object_id
+            }
             (_, M::SoldManually { deal_id, .. }) => deal_id == &self.deal_id,
             _ => false,
         }

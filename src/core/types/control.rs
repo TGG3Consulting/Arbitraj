@@ -256,6 +256,12 @@ pub enum ManualAction {
         #[serde(default)]
         nonce: Option<u64>,
     },
+    /// Решение 518: «Проверить снова и продолжить» — поиск внутреннего перевода с неизвестным исходом в истории биржи в
+    /// окне [t0, момент нажатия]; найден — шаг книги подтверждён, процесс продолжается с шага. key — id записи книги.
+    FundCheck { key: String },
+    /// Решение 518: «Сверено: деньги на счёте вывода» (withdraw_acc = true — запись OnWithdrawAcc, «Перегнать» делает
+    /// только вывод) или «Сверено: деньги на торговом» (запись снимается, «Перегнать» — прежним путём).
+    FundReconciled { key: String, withdraw_acc: bool },
     /// Решение 497 (M1): [Нет] на вопрос «Продать?» — потолок сохранён, сделка в прежнем меню.
     GasConfirmNo {
         deal: String,
@@ -298,6 +304,9 @@ impl ManualAction {
             Self::SellBalance { .. } => "Продать",
             Self::TransferUsdt { .. } => "Перевести USDT",
             Self::CancelManualWait { .. } => "Отменить ожидание",
+            Self::FundCheck { .. } => "Проверить снова и продолжить",
+            Self::FundReconciled { withdraw_acc: true, .. } => "Сверено: деньги на счёте вывода",
+            Self::FundReconciled { withdraw_acc: false, .. } => "Сверено: деньги на торговом",
             Self::ReleaseWalletQueue { .. } => "Снять очередь кошелька",
             Self::OpenCoinEntry { .. } => "Открыть вход монеты",
             Self::Unblacklist { .. } => "Убрать из чёрного списка",

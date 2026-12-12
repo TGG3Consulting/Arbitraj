@@ -75,6 +75,7 @@ pub fn manual(
         RecordKind::Alert,
         RecordKind::Halted,
         RecordKind::UsdtReturn,
+        RecordKind::FundStep,
         RecordKind::Holding,
     ] {
         let n = waiting.iter().filter(|r| r.kind == k).count();

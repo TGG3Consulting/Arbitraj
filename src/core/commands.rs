@@ -148,6 +148,10 @@ impl Core {
         if let Some(r) = super::usdt_transfer::command(self, &cmd.action, &who(cmd)).await {
             return r;
         }
+        // Решение 518: «Проверить снова и продолжить» / «Сверено: …» записи книги денег сделки — fund_book_cmd.rs.
+        if let Some(r) = super::fund_book_cmd::command(self, &cmd.action, &who(cmd)).await {
+            return r;
+        }
         // Решение 497 (M1): ответы на «Продать?» при газе выше потолка — manual_gas.rs.
         if let Some(r) = super::manual_gas::command(self, &cmd.action, &who(cmd)).await {
             return r;

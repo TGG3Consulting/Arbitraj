@@ -27,6 +27,7 @@ pub mod heads;
 pub mod human;
 pub mod human_msg;
 pub mod journal_off;
+pub mod day_total;
 pub mod menu;
 pub mod menu_day;
 pub mod menu_day_net;

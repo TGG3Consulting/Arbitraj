@@ -78,9 +78,13 @@ pub fn begin_move(key: &Key, sent: Sent) -> Result<super::fund_book_guard::StepG
     Ok(super::fund_book_guard::StepGuard::new(key.clone(), ver))
 }
 
-/// Начать вывод: шаг Withdrawing с меткой (до POST). Принимает: ключ, метку вывода. Возвращает: страж. Ошибки: запись
+/// Начать вывод: шаг Withdrawing с меткой и запросом (до POST). Принимает: ключ, метку вывода, запрос (JSON). Возвращает: страж. Ошибки: запись
 /// занята, замок отравлен.
-pub fn withdrawing(key: &Key, wid_key: &str) -> Result<super::fund_book_guard::StepGuard, String> {
+pub fn withdrawing(
+    key: &Key,
+    wid_key: &str,
+    req: Option<serde_json::Value>,
+) -> Result<super::fund_book_guard::StepGuard, String> {
     let mut b = book()?;
     let prev = b.get(key).map(|s| s.step.clone()).filter(|s| *s != Step::Done);
     if let Some(p) = prev.as_ref().filter(|p| p.busy()) {
@@ -91,7 +95,7 @@ pub fn withdrawing(key: &Key, wid_key: &str) -> Result<super::fund_book_guard::S
         _ => (Decimal::ZERO, String::new()),
     };
     let at = chrono::Utc::now().timestamp_millis();
-    let step = Step::Withdrawing { amount, op_id, wid_key: wid_key.into(), at, prev: prev.map(Box::new) };
+    let step = Step::Withdrawing { amount, op_id, wid_key: wid_key.into(), at, prev: prev.map(Box::new), req };
     let ver = put(&mut b, key, step);
     Ok(super::fund_book_guard::StepGuard::new(key.clone(), ver))
 }

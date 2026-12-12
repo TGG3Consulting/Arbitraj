@@ -86,7 +86,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         "clientId": client_id,
     });
     // Решение 518: метка вывода (clientId) — в книге ДО POST.
-    let guard = fund_book_withdraw::begin(&key, &client_id).map_err(|e| ctx.tag(e))?;
+    let guard = fund_book_withdraw::begin(&key, &client_id, &req).map_err(|e| ctx.tag(e))?;
     let sent = rest::post(ctx, "/api/v5/asset/withdrawal", body, Op::Withdraw).await;
     let sent = sent.and_then(|d| {
         rest::first(&d, "withdrawal")
@@ -131,8 +131,8 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     })
 }
 
-/// wdId по своему clientId. None — не найден или сбой.
-async fn find(ctx: &Ctx, client_id: &str) -> Option<String> {
+/// wdId по своему clientId («Get withdrawal history», clientId). None — не найден или сбой.
+pub(super) async fn find(ctx: &Ctx, client_id: &str) -> Option<String> {
     let data = rest::get(ctx, HISTORY, vec![("clientId", client_id.to_string())])
         .await
         .ok()?;

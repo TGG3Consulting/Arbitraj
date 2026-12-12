@@ -45,10 +45,11 @@ pub fn covered(key: &Key, own: Decimal, free: Decimal) -> GatewayResult<()> {
     Err(unknown_err(format!("Вывод не отправлен: {why}")))
 }
 
-/// Метка вывода в книгу до POST. Принимает: ключ, метку. Возвращает: страж. Ошибка OutcomeUnknown: запись занята или
-/// книга недоступна (вывод не отправлялся).
-pub fn begin(key: &Key, wid_key: &str) -> GatewayResult<StepGuard> {
-    fund_book::withdrawing(key, wid_key).map_err(unknown_err)
+/// Метка вывода и запрос в книгу до POST (сверка после перезапуска — по точной метке, контракт resolve_withdraw).
+/// Принимает: ключ, метку, запрос ядра. Возвращает: страж. Ошибка OutcomeUnknown: запись занята или книга недоступна
+/// (вывод не отправлялся).
+pub fn begin(key: &Key, wid_key: &str, req: &crate::core::types::WithdrawRequest) -> GatewayResult<StepGuard> {
+    fund_book::withdrawing(key, wid_key, serde_json::to_value(req).ok()).map_err(unknown_err)
 }
 
 /// Вывод принят биржей (есть ID вывода) — запись закрыта. Ошибок нет: книга недоступна — журнал не нужен, запись

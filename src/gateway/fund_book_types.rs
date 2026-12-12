@@ -69,7 +69,16 @@ pub enum Step {
     /// Успех перевода на торговый: вся сумма там, ждёт продажи сделки.
     OnTradingAcc { amount: Decimal, op_id: String, at: i64 },
     /// Вывод отправлен; wid_key — своя метка вывода (remark / clientId / clientOid), записана ДО POST.
-    Withdrawing { amount: Decimal, op_id: String, wid_key: String, at: i64, prev: Option<Box<Step>> },
+    /// req — запрос вывода ядра (JSON) для сверки по метке после перезапуска (контракт resolve_withdraw).
+    Withdrawing {
+        amount: Decimal,
+        op_id: String,
+        wid_key: String,
+        at: i64,
+        prev: Option<Box<Step>>,
+        #[serde(default)]
+        req: Option<serde_json::Value>,
+    },
     /// Итог неизвестен — деньги этой записи не двигаются до сверки (поиск в истории или человек).
     Unknown { last: Box<Step>, why: String },
     /// Закрыто (надгробие): вывод принят, продажа приняла деньги, сделка закрыта, человек сверил.

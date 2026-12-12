@@ -33,6 +33,7 @@ pub mod errors_fail;
 pub mod feed;
 pub mod fees;
 pub mod fills;
+pub mod fund_lookup;
 pub mod fund_move;
 pub mod http;
 pub mod local_book;
@@ -374,6 +375,14 @@ impl Venue for Bybit {
         amount: Decimal,
     ) -> GatewayResult<Option<String>> {
         fund_move::to_trading(&self.ctx, asset, amount).await
+    }
+
+    /// Решение 518: поиск своего внутреннего перевода в истории биржи (fund_lookup.rs).
+    async fn transfer_lookup(
+        &self,
+        q: &crate::gateway::fund_lookup::TransferQuery,
+    ) -> GatewayResult<crate::gateway::fund_lookup::Found> {
+        fund_lookup::lookup(&self.ctx, q.clone()).await
     }
 
     async fn withdraw_cost(

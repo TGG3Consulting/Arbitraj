@@ -93,9 +93,7 @@ pub async fn undo_funding(
 }
 
 /// Что делает: один перевод через книгу денег сделки (решение 518, gateway/fund_book_run.rs): Moving до POST, успех —
-/// вся сумма, отказ — шаг снят, без ответа — Unknown и тревога. Поиска в истории нет: Get Transfer Record
-/// (GET /api/v2/spot/account/transferRecords, Classic changelog 29.01.2026) — страница документации с параметрами и
-/// полями не прочитана, наличие clientOid в записи не подтверждено (docs/TASKS.md).
+/// вся сумма, отказ — шаг снят, без ответа — Unknown и поиск по своему clientOid (fund_lookup.rs, Get Transfer Record).
 /// Принимает: тикер, сумму, счёт-источник, получатель. Возвращает: текст для журнала (с transferId Bitget).
 /// Ошибки: сумма не больше нуля, ключи, коды Bitget, OutcomeUnknown (без ответа — не повторяется), запись занята.
 pub async fn move_funds(
@@ -141,8 +139,8 @@ pub async fn move_funds(
         );
         Ok((text, id))
     };
-    let nf = crate::gateway::fund_book_run::not_applicable;
-    crate::gateway::fund_book_run::run_move(mv, sent, nf, search)
+    let lookup = |q| super::fund_lookup::lookup(ctx, q);
+    crate::gateway::fund_book_run::run_move(mv, sent, lookup, search)
         .await
         .map(|(text, _)| text)
 }

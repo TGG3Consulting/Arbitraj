@@ -25,6 +25,7 @@ pub mod deposits;
 pub mod depth;
 pub mod errors;
 pub mod fees;
+pub mod fund_lookup;
 pub mod fund_move;
 pub mod market;
 pub mod market_sell;
@@ -391,6 +392,14 @@ impl Venue for Bitget {
         amount: Decimal,
     ) -> GatewayResult<Option<String>> {
         fund_move::to_spot(&self.ctx, asset, amount).await
+    }
+
+    /// Решение 518: поиск своего внутреннего перевода в истории биржи (fund_lookup.rs).
+    async fn transfer_lookup(
+        &self,
+        q: &crate::gateway::fund_lookup::TransferQuery,
+    ) -> GatewayResult<crate::gateway::fund_lookup::Found> {
+        fund_lookup::lookup(&self.ctx, q.clone()).await
     }
 
     async fn withdraw_cost(

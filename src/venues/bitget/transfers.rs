@@ -72,7 +72,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         let free = super::all_balances::funding_free(ctx, &req.asset.ticker).await?;
         fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e))?;
     }
-    let guard = fund_book_withdraw::begin(&key, &client_oid).map_err(|e| ctx.tag(e))?;
+    let guard = fund_book_withdraw::begin(&key, &client_oid, &req).map_err(|e| ctx.tag(e))?;
     let body = json!({
         "coin": req.asset.ticker,
         "transferType": "on_chain",

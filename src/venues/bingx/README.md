@@ -136,6 +136,7 @@
 ## Перевод депозита на спот (решение 102)
 
 `fund_move.rs`: после зачисления перевода бота — `POST /openApi/api/asset/v1/transfer` (fromAccount=fund, toAccount=spot, asset, amount), ответ `data.tranId`; лимит 2/с на UID. Включается `venue.deposit_to_spot` [bingx]. Право ключа — «универсальный перевод» (код 4). Документация: https://github.com/BingX-API/api-ai-skills/blob/main/skills/fund-account/api-reference.md
+| `fund_lookup.rs` | Решение 518: поиск своего перевода при неизвестном исходе — transferRecord fund → spot |
 
 ## Расчётный круг USDC Base (2026-11-28, ветка claude/settle-bingx)
 

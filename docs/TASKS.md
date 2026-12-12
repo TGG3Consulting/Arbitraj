@@ -6967,3 +6967,16 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   - тест 9(г) «ровно 1 запрос истории на полном пути transfers.rs go»: go требует реестр с адаптерами отправителя и получателя, адрес депозита, предпроверку сетей — на имеющихся данных не собирается; на уровне гонки «0 запросов при Queued» проверено (tests/core_credit_race.rs).
 - Проверить на живом боте (неделя после выкладки): строки core.transfer_chain «ожидание ответа … прервано приходом» (credit_event → transfer_credited ≤ квитанция + 50 мс), нет двойных transfer_credited, нет запроса истории Binance после Chain, нет credit_mismatch у BingX без DEPOSIT.
 
+## Решение 517: выпуск зачисления кошелька DEX без ожидания головы (ветка claude/wallet-flush), 12.12.2026
+- Сделано: wallet/events_ready.rs, events_lift.rs, node/block_at.rs; тесты events_ready_tests.rs на записи узла 11.12 (tests/data/wallet_flush_2026-12-11/). Все сети площадки DEX.
+- Вынесено (вне фикса):
+  - класс срочности own() и подъёма головы (сейчас Background) — сначала замер dex.balance_event_timing (ожидание места очереди);
+  - несколько квитанций одного токена в inflows (Map по tx) — сейчас лишние запросы deposit.rs;
+  - отзыв Balance при removed после выпуска — нет;
+  - сверка канонического хеша выпущенного блока — нет.
+- Не написано (ждёт записи, не выдумываем):
+  - тест на AGI 09.12: нужна выгрузка — raw c=wallet оба Transfer блока 138414745 (tx 0x1da281… и второй, logIndex, blockHash), головы 138414744–746 с временем, ответ eth_getTransactionReceipt 0x1da281…, журнал dex.balance_event / core.credit_event / core.transfer_credited 21:59:40–45, raw send_club48 0x238780…;
+  - подъём головы: записанный ответ eth_getBlockByNumber (hash, timestamp, mixHash) для блока с квитанцией и для другой версии/высоты (отрицательный случай);
+  - повтор одного лога в подписке и лог removed: записанной пары нет.
+- Проверить на живом боте: доля source=rx в dex.balance_event_timing, lifted, wait_us/send_us.
+

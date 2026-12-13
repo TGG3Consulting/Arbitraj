@@ -13,12 +13,11 @@
 //!   записи; ждём событие баланса этой монеты (credit_visible_wake.rs) или опрос venue.status_poll_ms — что раньше, и
 //!   перечитываем факт тем же чтением (remain_read::read_with, замок счёта берётся и отпускается внутри). Виден —
 //!   новые факт и учёт других; предел вышел — последний факт и Warn core.credit_fact с цифрами, дальше как без
-//!   настройки; сделку тронул человек (отметка в учёте памяти изменилась) — None, сделка этим путём не ведётся.
+//!   настройки, и сторож после предела (credit_visible_watch.rs); сделку тронул человек — None.
 //!
 //! Кто вызывает: core/remain_fact.rs (reconcile_as).
-//! От чего зависит: credit_apply.rs (input), credit_split.rs (split), credit_fact.rs (pending), credit_alert.rs
-//! (Unread, wait_ms), remain_read.rs (read_with), credit_visible_wake.rs, ledger.rs, risk_count.rs, trade_ops.rs,
-//! engine.rs, deps.rs, settings.
+//! От чего зависит: credit_apply.rs, credit_split.rs, credit_fact.rs, credit_alert.rs, remain_read.rs,
+//! credit_visible_wake.rs, credit_visible_watch.rs, ledger.rs, risk_count.rs, trade_ops.rs, engine.rs, deps.rs.
 //! Настройки: transfer.credit_visible_wait_ms (только область площадки), venue.status_poll_ms (существующая).
 
 use std::time::Duration;
@@ -170,7 +169,19 @@ async fn wait(
             break;
         }
     }
-    let t = super::credit_visible_text::timeout(core, deal, fact, &others, limit, (events, polls));
+    let mut t =
+        super::credit_visible_text::timeout(core, deal, fact, &others, limit, (events, polls));
+    let i = super::credit_apply::input(core, deal, fact, &others);
+    let armed = super::credit_visible_watch::Armed {
+        snap: deal.clone(),
+        record: super::credit_fact::here(deal).map_or(deal.qty, |c| c.record),
+        pool: super::credit_split::split(&i).pool,
+    };
+    if let Some(s) = super::credit_visible_watch::arm(core, armed) {
+        t.push_str(&format!(
+            "; бот слушает счёт в фоне не дольше {s} с (transfer.max_time_s)"
+        ));
+    }
     deal.note(t.clone());
     log(core, deal, Level::Warn, t);
     Some((fact, others))

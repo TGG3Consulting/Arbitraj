@@ -17,7 +17,7 @@
 //! trade (разбор — venues/htx/account_update.rs, в ядро — BalanceKind::Deposit). Будит любое изменение монеты: решение
 //! принимает перечитанный REST-факт.
 //!
-//! Кто вызывает: core/credit_visible.rs (register), core/credit_event.rs (wake, из on_change).
+//! Кто вызывает: core/credit_visible.rs (register), core/credit_visible_watch.rs (listen), core/credit_event.rs (wake).
 //! От чего зависит: coin_account.rs, coin_key.rs, engine.rs (lk), deps.rs (журнал), tokio::sync::Notify.
 //! Настройки: нет.
 
@@ -62,21 +62,27 @@ pub fn register(v: &VenueId, a: &Asset, id: &str) -> Option<Slot> {
     if !lk(&WAITING).insert(id.to_string()) {
         return None;
     }
+    let n = listen(v, a);
+    Some(Slot {
+        n,
+        id: id.to_string(),
+    })
+}
+
+/// Что делает: сигнал пробуждения по монете `a` на бирже `v` (без отметки «сделка ждёт» — для сторожа после предела,
+/// credit_visible_watch.rs). Принимает: биржу, монету. Возвращает: сигнал (общий для всех ждущих этой монеты). Ошибок нет.
+pub fn listen(v: &VenueId, a: &Asset) -> Arc<Notify> {
     let key = (v.clone(), super::coin_account::key(v, a));
     let mut m = lk(&WAKE);
     m.retain(|_, (w, _)| w.strong_count() > 0);
-    let n = match m.get(&key).and_then(|(w, _)| w.upgrade()) {
+    match m.get(&key).and_then(|(w, _)| w.upgrade()) {
         Some(n) => n,
         None => {
             let n = Arc::new(Notify::new());
             m.insert(key, (Arc::downgrade(&n), a.ticker.clone()));
             n
         }
-    };
-    Some(Slot {
-        n,
-        id: id.to_string(),
-    })
+    }
 }
 
 /// Что делает: будит ждущих видимости депозита монеты события (синхронно, без замков ядра; нет ждущих — ничего).

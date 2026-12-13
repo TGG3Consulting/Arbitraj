@@ -49,6 +49,9 @@ const STACK: usize = 16 * 1024 * 1024;
 pub struct Stand {
     pub balance: Arc<Mutex<u32>>,
     pub hits: Arc<Mutex<Vec<std::time::Instant>>>,
+    /// Решение 522, тест «прибавка больше записи»: баланс mcrt trade вместо записанного (задаёт тест, как баланс
+    /// ячейки tests/t198_live); None — записанное тело как есть.
+    pub mcrt: Arc<Mutex<Option<String>>>,
 }
 
 /// Записанное тело ответа баланса номер `n`.

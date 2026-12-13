@@ -21,7 +21,16 @@ fn answer(path: &str, s: &Stand) -> (&'static str, String) {
     }
     if path.starts_with("/v1/account/accounts/") && path.contains("/balance") {
         s.hits.lock().unwrap().push(std::time::Instant::now());
-        return ("200 OK", body);
+        let Some(m) = s.mcrt.lock().unwrap().clone() else {
+            return ("200 OK", body);
+        };
+        let mut v: Value = serde_json::from_str(&body).unwrap();
+        for r in v["data"]["list"].as_array_mut().unwrap() {
+            if r["currency"] == "mcrt" && r["type"] == "trade" {
+                r["balance"] = json!(m);
+            }
+        }
+        return ("200 OK", v.to_string());
     }
     ("404 Not Found", "{}".to_string())
 }

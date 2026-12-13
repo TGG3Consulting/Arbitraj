@@ -136,6 +136,9 @@ impl Core {
         if let Some(t) = self.resolving_by_ref(&cmd.action) {
             return Err(t);
         }
+        // Решение 522: явная отметка человека для сторожа после предела (credit_visible_watch.rs) — до всех ранних
+        // ветвей; сторожей нет — ничего.
+        super::credit_visible_watch::human(self, &cmd.action);
         if let ManualAction::QuotedSale {
             record,
             quote_id,

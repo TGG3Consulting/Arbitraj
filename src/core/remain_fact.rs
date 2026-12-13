@@ -104,6 +104,11 @@ pub async fn reconcile_as(core: &Core, deal: &mut Deal, mode: super::credit_aler
             return true;
         }
     };
+    // Решение 522: своя ждущая доли, депозит ещё не виден в балансе — ждём события баланса или опроса до предела
+    // transfer.credit_visible_wait_ms (credit_visible.rs); не задана / кнопка / виден — те же факт и другие.
+    let Some((fact, others)) = Box::pin(super::credit_visible::gate(core, deal, fact, others, mode)).await else {
+        return false;
+    };
     deal.fact_unread = false;
     // Четвёртое ревью (С-7): факт этой сделки прочитан — её учёт сверен с балансом, отметка «исход неизвестен» снята.
     deal.sale_unsure = false;

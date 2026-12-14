@@ -7,6 +7,7 @@
 //!   где «занято чужими» = занятые ядра машины − наши активные потоки. Нет /proc — ограничение только --threads.
 //!   Числа 200 мс, 2 с, 85 % — частота замеров и гистерезис замера, не торговые параметры.
 //!   Поток берёт слот (admit) перед каждой задачей и отпускает после неё (Slot уничтожен).
+//!
 //! Кто вызывает: replay/sched.rs, replay/progress.rs (rss, active).
 //! От чего зависит: std.
 //! Настройки: нет (флаги --threads, --mem-limit, --cpu-reserve — src/bin/cycle_replay.rs).
@@ -14,6 +15,9 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
+
+/// Время последнего замера памяти и CPU, прошлый замер CPU (занято, всего).
+type Marks = (Instant, Instant, Option<(u64, u64)>);
 
 /// Ограничитель (см. шапку).
 pub struct Gov {
@@ -26,7 +30,7 @@ pub struct Gov {
     cpu_allow: AtomicUsize,
     /// Сколько раз поток ждал из-за памяти или CPU (для отчёта и теста).
     pub waits: AtomicU64,
-    last: Mutex<(Instant, Instant, Option<(u64, u64)>)>,
+    last: Mutex<Marks>,
     m: Mutex<()>,
     cv: Condvar,
 }

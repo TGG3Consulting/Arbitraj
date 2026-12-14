@@ -123,7 +123,7 @@ impl Progress {
         };
         let mb = |b: f64| (b / 1_048_576.0) as u64;
         let mut heavy: Vec<&Live> = live.values().collect();
-        heavy.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+        heavy.sort_by_key(|l| std::cmp::Reverse(l.bytes));
         let list: Vec<String> = heavy
             .iter()
             .take(8)

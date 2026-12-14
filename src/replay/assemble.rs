@@ -87,7 +87,6 @@ pub fn assemble(ck: &Path, srcs: &[Src], out: &Path) -> Result<Counts, String> {
             put(l, &mut c)?;
         }
     }
-    drop(put);
     let f = w
         .into_inner()
         .map_err(|e| format!("{}: {e}", tmp.display()))?;

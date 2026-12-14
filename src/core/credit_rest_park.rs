@@ -122,6 +122,8 @@ pub async fn round(core: &Core, v: &VenueId) {
 }
 
 /// Итог ожидания тихого момента.
+// Решение 524: Others вырос на поле chain_open — разница вариантов допустима (значение живёт на стеке ожидания).
+#[allow(clippy::large_enum_variant)]
 enum Waited {
     Done(Decimal, Others),
     Unknown,

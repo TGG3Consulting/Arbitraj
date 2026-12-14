@@ -51,6 +51,8 @@ pub(super) struct State {
     pub(super) blockers: HashMap<u64, super::credit_park::Blocker>,
     /// Решение 525 (Б2): перепутанные выводы A↔B, ждущие ожидание B (credit_cross.rs).
     pub(super) crosses: Vec<super::credit_cross::Cross>,
+    /// Решение 525 (ревью п. 2): сделки сошедшихся пар со сроком — без ложной тревоги credit_mismatch.
+    pub(super) settled: Vec<(String, tokio::time::Instant)>,
 }
 
 /// Одно ожидаемое зачисление.
@@ -141,7 +143,7 @@ impl Ticket {
         drop(st);
         super::credit_park::kick(&self.core);
         if let Some(r) = cross {
-            tokio::spawn(super::credit_cross::report(self.core.clone(), r));
+            tokio::spawn(super::credit_cross_report::report(self.core.clone(), r));
         }
         out
     }

@@ -82,6 +82,7 @@ async fn limit(core: &Core, o: &Owned) -> Option<Duration> {
 /// ожидание поступления в кошелёк (wallet/inflows.rs). Опрос не дольше transfer.max_time_s от начала перевода (не
 /// задана — только окно transfer.credit_mismatch_s; нет и её — опроса нет). Не «зачислен» за transfer.credit_mismatch_s
 /// или «отклонён» — журнал (один раз). Ошибок нет.
+/// Решение 525 (ревью п. 2): у сделок сошедшейся пары перепутанных выводов (credit_cross::settled) тревоги нет.
 pub async fn confirm(core: Core, o: Owned, gw: Arc<dyn Venue>, ticket: Option<Ticket>) {
     drop(ticket);
     let max = limit(&core, &o).await;
@@ -121,7 +122,9 @@ pub async fn confirm(core: Core, o: Owned, gw: Arc<dyn Venue>, ticket: Option<Ti
                     o.deal,
                     crate::notify::human::addr(&o.tx)
                 );
-                report(&core, &o.to, text).await;
+                if !super::credit_cross::settled(&core, &o.deal) {
+                    report(&core, &o.to, text).await;
+                }
                 return;
             }
             Ok(t) => format!("{:?}", t.status),
@@ -135,7 +138,9 @@ pub async fn confirm(core: Core, o: Owned, gw: Arc<dyn Venue>, ticket: Option<Ti
                 max.as_secs(),
                 crate::notify::human::addr(&o.tx)
             );
-            report(&core, &o.to, text).await;
+            if !super::credit_cross::settled(&core, &o.deal) {
+                report(&core, &o.to, text).await;
+            }
         }
         tokio::select! {
             _ = pacer.pause(&core.inner.deps, &quiet) => {}
@@ -173,7 +178,9 @@ pub async fn no_event(core: Core, o: Owned, ticket: Ticket) {
         o.asset.ticker,
         max.as_secs()
     );
-    report(&core, &o.to, text).await;
+    if !super::credit_cross::settled(&core, &o.deal) {
+        report(&core, &o.to, text).await;
+    }
 }
 
 /// Расхождение: журнал core.credit_mismatch и уведомление exec.credit_mismatch. Ошибок нет.

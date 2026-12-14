@@ -7,7 +7,9 @@
 //! - 4802.16725 — сразу засчитан 23532538; остальные три — ждут хеш (не засчитаны, не чужие);
 //! - set_tx каждого — своё поступление закрывает своё ожидание, чужое не засчитано; повтор события — без изменений;
 //! - блокатор (вывод без ожидания) рядом — даже 4802.16725 не засчитан;
-//! - дедуп: logIndex у обоих — по индексу, иначе по количеству.
+//! - дедуп: logIndex у обоих — по индексу, иначе по количеству;
+//! - перепутанные выводы (ревью Р1/Р2): пара ждёт хеш B — без тревоги; B получила хеш — сошлось или вне допуска
+//!   (тревога); срок пары вышел — тревога.
 //!
 //! Образец — tests/core_credit_chain_418.rs. Адрес токена 10SET в записи нет — берётся записанный адрес USDT
 //! (проверяется сверка по количеству и хешу, не сам токен).
@@ -27,7 +29,7 @@ use arb::core::credit_range::{Range, bounds, pick_range};
 use arb::core::deps::Deps;
 use arb::core::settlement_unit::UnitRatio;
 use arb::core::types::{Asset, BalanceChange, BalanceKind, DexAccountId, VenueId};
-use arb::core::{credit_event, credit_park, credit_watch};
+use arb::core::{credit_cross, credit_event, credit_park, credit_watch};
 use arb::gateway::registry::Registry;
 use arb::notify::dispatch::Notifier;
 use arb::settings::store::Store;
@@ -114,6 +116,11 @@ fn bounds_and_pick_on_journal_numbers() {
 
 /// Ядро на базе во временной папке; допуск 1%, события и блокчейн — да, срок хеша 1200 с (как карантин 14.12).
 async fn start(name: &str) -> Core {
+    start_with(name, 1200).await.0
+}
+
+/// То же с заданным сроком хеша (transfer.max_time_s); возвращает и журнал.
+async fn start_with(name: &str, max_time_s: u64) -> (Core, Journal) {
     let dir = std::env::temp_dir().join(format!("arb-range525-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -133,7 +140,7 @@ async fn start(name: &str) -> Core {
     let core = Core::start(Deps {
         gw: Registry::new(),
         settings: settings.clone(),
-        journal,
+        journal: journal.clone(),
         notifier,
         db,
         changes,
@@ -147,14 +154,14 @@ async fn start(name: &str) -> Core {
         ("transfer.credit_amount_tolerance_pct", tol),
         ("transfer.credit_by_event", json!(true)),
         ("transfer.credit_by_chain", json!(true)),
-        ("transfer.max_time_s", json!(1200)),
+        ("transfer.max_time_s", json!(max_time_s)),
     ] {
         settings
             .set(n, v.clone(), Some(value), "тест")
             .await
             .unwrap();
     }
-    core
+    (core, journal)
 }
 
 fn asset() -> Asset {
@@ -268,4 +275,110 @@ fn dedup_key_log_index_only_when_both() {
         &a,
         &deposit(&w.3, rows()[1].2, None)
     ));
+}
+
+/// Строки журнала core.transfer_chain уровня Error.
+async fn errors(j: &Journal) -> Vec<String> {
+    j.flushed().await;
+    j.list(1000, None)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|e| {
+            e.kind == "core.transfer_chain" && e.level == arb::storage::journal::Level::Error
+        })
+        .map(|e| e.message)
+        .collect()
+}
+
+/// Пара журнала 14.12: A = 23522044 (свой приход 4506.51320, хеш 0xbd50) засчитана приходом B = 23538067 (4518.71099,
+/// хеш 0x81d0). Ожидание B — без блокчейна (точка), с ожидаемым приходом `want`. Свой приход A уже пришёл.
+async fn pair(core: &Core, want: Decimal) -> (credit_watch::Ticket, (String, String), Decimal) {
+    let all = rows();
+    let a = all.iter().find(|w| w.0 == "23522044").unwrap().clone();
+    let b = all.iter().find(|w| w.0 == "23538067").unwrap().clone();
+    let t = credit_watch::register(
+        core,
+        &b.0,
+        &VenueId("bitget".into()),
+        &VenueId("bsc_dex".into()),
+        &asset(),
+        want,
+    );
+    t.set_account(Some(DexAccountId(WALLET.into())));
+    credit_event::on_change(core, deposit(&a.3, a.2, None)).await;
+    (t, (a.3, b.3), a.2)
+}
+
+/// Сверка хеша A: биржа отдала хеш A, засчитан приход B.
+async fn record(core: &Core, hash_b: &str, hash_a: &str) -> Option<credit_cross::Verdict> {
+    let coin = arb::core::coin_key::scope_id(&asset());
+    let to = VenueId("bsc_dex".into());
+    credit_cross::record(core, "23522044", &to, &coin, hash_b, hash_a).await
+}
+
+#[tokio::test]
+async fn cross_waits_then_settles_on_fact_numbers() {
+    let (core, j) = start_with("cross-ok", 1200).await;
+    let want = rows().iter().find(|w| w.0 == "23538067").unwrap().2;
+    let (t, (ha, hb), got_a) = pair(&core, want).await;
+    let v = record(&core, &hb, &ha).await;
+    assert_eq!(
+        v,
+        Some(credit_cross::Verdict::Waiting),
+        "хеша B ещё нет — ждём"
+    );
+    assert!(
+        errors(&j).await.is_empty(),
+        "Р1: пока пара ждёт — тревоги нет"
+    );
+    t.set_tx(&hb);
+    let c = t.closing().expect("B закрыта приходом A");
+    assert_eq!(
+        c.delta,
+        got_a.min(want),
+        "B берёт min(приход A, ожидание B)"
+    );
+    assert!(credit_cross::settled(&core, "23538067"));
+    assert!(credit_cross::settled(&core, "23522044"));
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(errors(&j).await.is_empty(), "сошлось — без тревоги");
+}
+
+#[tokio::test]
+async fn cross_out_of_tolerance_alarms_on_reference_numbers() {
+    let (core, j) = start_with("cross-tol", 1200).await;
+    let r = rec();
+    let b = rows().into_iter().find(|w| w.0 == "23538067").unwrap();
+    // Ожидание по справочнику (как 14.12): приход A отличается на 4,3% — больше допуска 1%.
+    let (t, (ha, hb), _) = pair(&core, b.1 - d(&r["fee_reference"])).await;
+    let v = record(&core, &hb, &ha).await;
+    assert_eq!(v, Some(credit_cross::Verdict::Waiting));
+    t.set_tx(&hb);
+    assert!(
+        t.closing().is_none(),
+        "вне допуска — B приходом A не закрыта"
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let e = errors(&j).await;
+    assert!(
+        e.iter()
+            .any(|m| m.contains("не подходит к ожиданию сделки 23538067"))
+    );
+}
+
+#[tokio::test]
+async fn cross_expired_alarms() {
+    let (core, j) = start_with("cross-exp", 1).await;
+    let want = rows().iter().find(|w| w.0 == "23538067").unwrap().2;
+    let (_t, (ha, hb), _) = pair(&core, want).await;
+    let v = record(&core, &hb, &ha).await;
+    assert_eq!(v, Some(credit_cross::Verdict::Waiting));
+    assert!(errors(&j).await.is_empty());
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+    let e = errors(&j).await;
+    assert!(
+        e.iter().any(|m| m.contains("не получила хеш")),
+        "Р2: срок пары — тревога"
+    );
 }

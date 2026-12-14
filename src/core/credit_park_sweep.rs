@@ -2,7 +2,7 @@
 //! Что делает: решение 525 — сторож поступлений, ждущих хеш отправителя (credit_park.rs): один на ядро; по сроку
 //! (Instant от парковки, transfer.max_time_s) или когда на кошельке не осталось ни ожиданий этой монеты, ни
 //! блокаторов, выпускает поступление во «внешнее изменение баланса» отдельной задачей (tokio::spawn) — путь сделки не
-//! ждёт. Чистит recent и просроченные перепутанные выводы (credit_cross.rs). Будится пинком (credit_park::kick —
+//! ждёт. Чистит recent; просроченная пара перепутанных выводов (credit_cross.rs) — тревога (ревью Р2). Будится пинком (credit_park::kick —
 //! Notify хранит разрешение, гонки нет) или по ближайшему сроку. Паника — Error в журнал и перезапуск (guard).
 //! Кто вызывает: engine.rs (guard при старте ядра).
 //! От чего зависит: credit_watch.rs (State), credit_park.rs (blockers), credit_event.rs (external), deps.rs (журнал).
@@ -13,6 +13,7 @@ use tokio::time::Instant;
 use crate::core::types::BalanceChange;
 use crate::storage::journal::Level;
 
+use super::credit_cross::Cross;
 use super::credit_park::blockers;
 use super::credit_watch::{State, lock, same_asset};
 use super::engine::Core;
@@ -37,7 +38,14 @@ pub(in crate::core) async fn guard(core: Core) {
 /// Цикл сторожа: просроченные и осиротевшие поступления — во «внешнее изменение» (каждое — своей задачей). Ошибок нет.
 async fn sweep(core: Core) {
     loop {
-        let (due, next) = take(&mut lock(&core), Instant::now());
+        let (due, next, lost) = take(&mut lock(&core), Instant::now());
+        // Ревью Р2: срок пары перепутанных выводов вышел — тревога, не молча.
+        for c in lost {
+            tokio::spawn(super::credit_cross_report::report(
+                core.clone(),
+                c.expired(),
+            ));
+        }
         for b in due {
             let c = core.clone();
             tokio::spawn(async move { super::credit_event::external(&c, &b).await });
@@ -55,9 +63,13 @@ async fn sweep(core: Core) {
 
 /// Вынимает просроченные (и без единого ожидания или блокатора этой монеты на кошельке) записи; чистит recent и
 /// просроченные перепутанные выводы. Возвращает: что выпустить и ближайший срок. Ошибок нет.
-fn take(st: &mut State, now: Instant) -> (Vec<BalanceChange>, Option<Instant>) {
+fn take(st: &mut State, now: Instant) -> (Vec<BalanceChange>, Option<Instant>, Vec<Cross>) {
     st.recent.retain(|(_, u)| *u > now);
-    st.crosses.retain(|c| c.until > now);
+    st.settled.retain(|(_, u)| *u > now);
+    let (live, lost): (Vec<Cross>, Vec<Cross>) = std::mem::take(&mut st.crosses)
+        .into_iter()
+        .partition(|c| c.until > now);
+    st.crosses = live;
     let all = std::mem::take(&mut st.parked);
     let mut due = Vec::new();
     for p in all {
@@ -79,5 +91,5 @@ fn take(st: &mut State, now: Instant) -> (Vec<BalanceChange>, Option<Instant>) {
         .chain(st.recent.iter().map(|(_, u)| *u))
         .chain(st.crosses.iter().map(|c| c.until))
         .min();
-    (due, next)
+    (due, next, lost)
 }

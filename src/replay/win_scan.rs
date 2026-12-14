@@ -65,7 +65,7 @@ struct Env {
 
 /// Что делает: открыть файл окна для чтения строк. Принимает: путь. Возвращает: строки. Ошибки: как
 /// episode_files::read (нет файла, сжатие повреждено в начале).
-pub fn lines(path: &Path) -> std::io::Result<impl Iterator<Item = String>> {
+pub fn lines(path: &Path) -> std::io::Result<impl Iterator<Item = String> + use<>> {
     let dec = zstd::Decoder::new(File::open(path)?)?;
     // Как read: на первой ошибке строки — конец.
     Ok(BufReader::new(dec).lines().map_while(Result::ok))

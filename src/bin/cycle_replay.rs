@@ -5,7 +5,11 @@
 //! Режимы:
 //!   run --data <КОПИЯ папки данных: arb.sqlite, ledger.sqlite, episodes/, windows/> --out <файл.jsonl ВНЕ
 //!       репозитория> [--net bsc|base|…|all] [--dir cex_dex|dex_cex|cex_cex|all]
-//!       [--threads N — потоков разбора эпизодов/окон, по умолчанию 1; результат тот же при любом N]
+//!       [--threads N|auto — потоков, по умолчанию 1; auto — ядер минус --cpu-reserve; результат тот же при любом N]
+//!       [--mem-limit <ГБ> — лимит VmRSS: выше — работает один поток, пока память не спадёт; не падает]
+//!       [--cpu-reserve N — ядер оставить другим процессам (и по загрузке машины — меньше потоков)]
+//!       [--part-points K — точек в части тяжёлого окна, по умолчанию 256]
+//!       [--checkpoint-dir <папка ВНЕ репозитория> — части результата по мере готовности; --resume — досчитать]
 //!       Прогресс — в stderr раз в 30 с (без сумм).
 //!   compare <до.jsonl> <после.jsonl> — «совпало N / не совпало M / нет входа K» по сетям и направлениям, ID
 //!       расхождений, без сумм; код выхода 1 при расхождении.
@@ -76,28 +80,56 @@ async fn go(a: &[String]) -> Result<(), String> {
     let out = PathBuf::from(opt(a, "--out").ok_or("нет --out")?);
     outside_repo(&out)?;
     let tmp = std::env::temp_dir().join(format!("cycle_replay_{}", std::process::id()));
-    let o = run::Opts {
-        data,
-        net: filter(opt(a, "--net")),
-        dir: filter(opt(a, "--dir")),
-        tmp,
-        threads: match opt(a, "--threads") {
-            None => 1,
-            Some(t) => t
-                .parse::<usize>()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or(format!("--threads {t}: нужно целое число больше 0"))?,
-        },
+    let mut o = run::Opts::new(data, tmp);
+    o.net = filter(opt(a, "--net"));
+    o.dir = filter(opt(a, "--dir"));
+    let num = |name: &str, v: &str| {
+        v.parse::<usize>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or(format!("{name} {v}: нужно целое число больше 0"))
     };
-    let r = run::run(&o, &decode).await?;
-    let n = |c: &str| r.rows.iter().filter(|x| x.category == c).count();
-    let (e, ap, no) = (n(row::EXACT), n(row::APPROX), n(row::NO_INPUT));
-    std::fs::write(&out, row::text(r.rows)).map_err(|e| format!("{}: {e}", out.display()))?;
+    o.threads = match opt(a, "--threads") {
+        None => 1,
+        Some("auto") => 0,
+        Some(t) => num("--threads", t)?,
+    };
+    if let Some(r) = opt(a, "--cpu-reserve") {
+        o.cpu_reserve = r
+            .parse()
+            .map_err(|_| format!("--cpu-reserve {r}: нужно целое число"))?;
+    }
+    if let Some(m) = opt(a, "--mem-limit") {
+        let gb: f64 = m
+            .parse()
+            .ok()
+            .filter(|g: &f64| *g > 0.0)
+            .ok_or(format!("--mem-limit {m}: нужно число ГБ больше 0"))?;
+        o.mem_limit = Some((gb * 1024.0 * 1024.0 * 1024.0) as u64);
+    }
+    if let Some(k) = opt(a, "--part-points") {
+        o.part_points = num("--part-points", k)?;
+    }
+    if let Some(c) = opt(a, "--checkpoint-dir") {
+        let c = PathBuf::from(c);
+        std::fs::create_dir_all(&c).map_err(|e| format!("{}: {e}", c.display()))?;
+        outside_repo(&c.join("manifest.json"))?;
+        o.ckpt = Some(c);
+    }
+    o.resume = a.iter().any(|x| x == "--resume");
+    if o.resume && o.ckpt.is_none() {
+        return Err("--resume без --checkpoint-dir".into());
+    }
+    let r = run::run_to(&o, &decode, &out).await?;
+    let c = r.counts;
     // Без сумм: только счёт строк.
     println!(
-        "строк: точно {e}, приблизительно {ap}, нет входа {no} → {}",
-        out.display()
+        "строк: точно {}, приблизительно {}, нет входа {} → {} (ожиданий ресурсов {})",
+        c.exact,
+        c.approx,
+        c.no_input,
+        out.display(),
+        r.waits
     );
     for s in &r.skipped {
         println!("не прочитано: {s}");

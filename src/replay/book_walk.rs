@@ -9,7 +9,7 @@
 //! списка кадров биржи, если время кадров биржи в файле не убывает — тогда шаг вперёд даёт тот же стакан. Если у
 //! биржи время в файле где-то убывает — для неё каждый запрос идёт через сам books_before (результат тот же, быстрее
 //! нет). Запрос на момент раньше предыдущего — разбор биржи начинается сначала.
-//! Кто вызывает: replay/feed_window.rs, тесты (tests/cycle_replay.rs).
+//! Кто вызывает: replay/feed_window.rs, replay/win_walk.rs (State, step, pick — потоковый разбор), тесты.
 //! От чего зависит: core/window_at.rs (books_before, BookAt, ns_time, Decode), core/window_book.rs, core/window_tap.rs.
 //! Настройки: нет.
 
@@ -21,15 +21,15 @@ use crate::core::window_book::Book;
 use crate::gateway::tap::{TapData, TapStream};
 
 /// Кадр биржи: поток, время получения (нс), содержимое.
-struct Frame {
-    stream: TapStream,
-    recv_ns: i64,
-    data: TapData,
+pub(super) struct Frame {
+    pub(super) stream: TapStream,
+    pub(super) recv_ns: i64,
+    pub(super) data: TapData,
 }
 
 /// Состояние разбора одной биржи (как window_at::Venue) и позиция в её кадрах.
 #[derive(Default)]
-struct State {
+pub(super) struct State {
     diff: Book,
     diff_ns: i64,
     snap: Option<(Vec<PriceLevel>, Vec<PriceLevel>, i64)>,
@@ -129,7 +129,7 @@ impl<'a> Walk<'a> {
 }
 
 /// Один кадр — как тело цикла books_before. Ошибок нет (сбой разбора — счётчик).
-fn step(s: &mut State, v: &VenueId, f: &Frame, decode: Decode<'_>) {
+pub(super) fn step(s: &mut State, v: &VenueId, f: &Frame, decode: Decode<'_>) {
     let d = match decode(v, f.stream, &f.data) {
         Ok(d) => d,
         Err(_) => {
@@ -158,7 +158,7 @@ fn step(s: &mut State, v: &VenueId, f: &Frame, decode: Decode<'_>) {
 }
 
 /// Выбор полного стакана — как window_at::pick, без поглощения состояния. Ошибки: текст — полного стакана нет.
-fn pick(v: &VenueId, asset: &Asset, s: &State) -> Result<BookAt, String> {
+pub(super) fn pick(v: &VenueId, asset: &Asset, s: &State) -> Result<BookAt, String> {
     let make = |bids, asks, ns, full_depth| BookAt {
         book: OrderBook {
             venue: v.clone(),

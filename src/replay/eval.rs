@@ -19,16 +19,17 @@ use crate::core::plan_costs::PlanCosts;
 use crate::core::size_curve::SourceCurve;
 use crate::core::types::{OrderBook, Quote, Side};
 
-use super::calcs::{CalcRec, nearest};
+use super::calcs::{CalcRec, Index};
 use super::moments::{Feed, Moment};
 use super::row::{self, APPROX, EXACT, NO_INPUT, Row};
 use super::settings_at::SettingsAt;
 use super::sides::{Got, fallback_kinds, kind_text, net_of, side};
 use super::source::{Leg, Offline};
 
-/// Что делает: строка по моменту (см. шапку). Принимает: момент, записанные расчёты, настройки на момент.
+/// Что делает: строка по моменту (см. шапку). Принимает: момент, индекс записанных расчётов (calcs.rs Index),
+/// настройки на момент.
 /// Возвращает: Row. Ошибок нет — всё, чего нет, становится категорией no_input с причиной.
-pub async fn one(m: &Moment, calcs: &[CalcRec], sa: &mut SettingsAt) -> Row {
+pub async fn one(m: &Moment, calcs: &Index<'_>, sa: &mut SettingsAt) -> Row {
     let d = &m.dir;
     let mut r = Row {
         id: m.id.clone(),
@@ -48,7 +49,7 @@ pub async fn one(m: &Moment, calcs: &[CalcRec], sa: &mut SettingsAt) -> Row {
     if let Feed::Ep { rec, .. } = &m.feed {
         (r.rec_qty, r.rec_profit) = (Some(row::num(rec.qty)), Some(row::num(rec.profit_usd)));
     }
-    let Some(c) = nearest(calcs, d, m.t) else {
+    let Some(c) = calcs.nearest(d, m.t) else {
         r.dir = kind_text(fallback_kinds(m));
         r.note =
             Some("нет входа: записанного расчёта (Calc) направления не позже момента нет".into());

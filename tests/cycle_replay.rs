@@ -191,13 +191,8 @@ async fn go(dirp: &Path, n: &str) -> String {
 }
 
 async fn go_n(dirp: &Path, n: &str, threads: usize) -> String {
-    let o = run::Opts {
-        data: dirp.to_path_buf(),
-        net: None,
-        dir: None,
-        tmp: dirp.with_extension(n),
-        threads,
-    };
+    let mut o = run::Opts::new(dirp.to_path_buf(), dirp.with_extension(n));
+    o.threads = threads;
     row::text(run::run(&o, &decode).await.unwrap().rows)
 }
 

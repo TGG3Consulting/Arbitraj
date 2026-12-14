@@ -5,9 +5,14 @@
 //! расчёта + signal_note, core/cand_signal_note.rs data; отказ без расчёта — не Calc), план сделки (Deal.plan,
 //! момент — первое событие «План…», core/uncapped_recompute.rs decided_at). Берётся ближайший расчёт того же
 //! направления НЕ ПОЗЖЕ момента (nearest).
-//! Кто вызывает: replay/db.rs (разбор), replay/run.rs (nearest).
+//! Индекс (Index): по направлению — номера расчётов по времени, поиск — двоичный (тот же ответ, что nearest: расчёты
+//! отсортированы по времени, db.rs load; иначе — тот же линейный поиск nearest). Без индекса поиск шёл по ВСЕМ
+//! расчётам на каждую точку окна.
+//! Кто вызывает: replay/db.rs (разбор), replay/eval.rs (Index), replay/run.rs.
 //! От чего зависит: core/uncapped_replay_plan.rs (Plan), core/deal.rs, core/types (Direction).
 //! Настройки: нет.
+
+use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -68,4 +73,44 @@ fn budget_of(v: &Value) -> Option<Decimal> {
 /// направление, момент. Возвращает: расчёт или None. Ошибок нет.
 pub fn nearest<'a>(all: &'a [CalcRec], d: &Direction, t: DateTime<Utc>) -> Option<&'a CalcRec> {
     all.iter().rev().find(|c| c.at <= t && &c.dir == d)
+}
+
+/// Индекс расчётов по направлению (см. шапку).
+pub struct Index<'a> {
+    all: &'a [CalcRec],
+    /// Расчёты отсортированы по времени — двоичный поиск точен.
+    sorted: bool,
+    by: HashMap<&'a Direction, Vec<usize>>,
+}
+
+impl<'a> Index<'a> {
+    /// Что делает: индекс по направлению. Принимает: расчёты. Ошибок нет.
+    pub fn new(all: &'a [CalcRec]) -> Index<'a> {
+        let mut by: HashMap<&Direction, Vec<usize>> = HashMap::new();
+        for (i, c) in all.iter().enumerate() {
+            by.entry(&c.dir).or_default().push(i);
+        }
+        let sorted = all.windows(2).all(|w| w[0].at <= w[1].at);
+        Index { all, sorted, by }
+    }
+
+    /// Что делает: индекс без двоичного поиска — всегда линейный nearest (эталон прежней версии в тестах). Ошибок нет.
+    pub fn linear(all: &'a [CalcRec]) -> Index<'a> {
+        Index {
+            all,
+            sorted: false,
+            by: HashMap::new(),
+        }
+    }
+
+    /// Что делает: то же, что nearest(all, d, t). Ошибок нет.
+    pub fn nearest(&self, d: &Direction, t: DateTime<Utc>) -> Option<&'a CalcRec> {
+        if !self.sorted {
+            return nearest(self.all, d, t);
+        }
+        let ix = self.by.get(d)?;
+        // Последний расчёт направления в порядке среза с at <= t: при сортировке по времени — граница префикса.
+        let k = ix.partition_point(|&i| self.all[i].at <= t);
+        k.checked_sub(1).map(|k| &self.all[ix[k]])
+    }
 }

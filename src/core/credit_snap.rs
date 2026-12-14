@@ -111,23 +111,12 @@ pub async fn edge(core: &Core, deal: &str, to: &VenueId, a: &Asset, r: &Result<D
                 a.ticker,
                 w.text(&a.ticker)
             );
-            deps.log(
-                Level::Warn,
-                "core.credit_fact",
-                Some(&to.0),
-                text.clone(),
-                None,
-            )
-            .await;
+            deps.log(Level::Warn, "core.credit_fact", Some(&to.0), text.clone(), None).await;
             Box::pin(deps.notify("deal.no_snapshot_locked", Some(&to.0), &text)).await;
         }
         (Some(false), _) => {
-            let text = format!(
-                "{}/{}: снимок посторонних снова пишется (сделка {deal})",
-                to.0, a.ticker
-            );
-            deps.log(Level::Info, "core.credit_fact", Some(&to.0), text, None)
-                .await;
+            let text = format!("{}/{}: снимок посторонних снова пишется (сделка {deal})", to.0, a.ticker);
+            deps.log(Level::Info, "core.credit_fact", Some(&to.0), text, None).await;
         }
         _ => {}
     }

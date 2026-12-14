@@ -612,8 +612,7 @@ async fn go(
             .await
         } else {
             // Решение 518: чьи деньги — ключ книги денег сделки и резерв других для адаптера (fund_book_core.rs).
-            let scope =
-                super::fund_book_core::withdraw_scope(core, deal, from, acc, &req.asset.ticker);
+            let scope = super::fund_book_core::withdraw_scope(core, deal, from, acc, &req.asset.ticker);
             crate::gateway::fund_book_scope::scope(scope, async {
                 match &prepared_network {
                     Some(info) => gw_from.withdraw_with_network(req.clone(), info).await,
@@ -632,63 +631,54 @@ async fn go(
                 if e.code == ErrorCode::QueueHalted
                     && e.tx.is_none()
                     && !super::risk_count::is_manual()
-                    && super::queue_wait::transfer(
-                        core,
-                        from,
-                        acc,
-                        &mut queue_wait,
-                        &mut started,
-                    )
-                    .await => {}
-            Err(e) => {
-                match rules_apply::on_error_as(core, "Вывод", from, who, Some(deal), &e, attempt)
-                    .await
-                {
-                    Next::Retry { pause_ms } => {
-                        failed_gas(&e, gas);
-                        tokio::time::sleep(Duration::from_millis(pause_ms)).await
-                    }
-                    Next::Stop => {
-                        // Решение 231: исход неизвестен — бот ищет вывод по своему ID (или по хешу у DEX); создан — дальше
-                        // обычный опрос статуса и зачисление (ожидание поступления уже стоит).
-                        // Найден и отклонён (или перевод DEX откатился) — вывода нет: дальше как при обычном отказе.
-                        let mut e = match e.code {
-                            ErrorCode::OutcomeUnknown => {
-                                match super::outcome_resolve::withdraw(
-                                    core, deal, from, &gw_from, &req, &e,
-                                )
-                                .await
-                                {
-                                    Some(Ok(t)) => break t,
-                                    Some(Err(rejected)) => rejected,
-                                    None => e,
-                                }
-                            }
-                            _ => e,
-                        };
-                        // Решение 411 (триггер в): биржа отклонила адрес — следующий раз адрес получателя запрашивается.
-                        if e.code == ErrorCode::InvalidAddress {
-                            e.message.push_str(&format!(
-                                ". Получатель: {}, сеть вывода: {}",
-                                to.0, req.network
-                            ));
-                            let why = format!(
-                                "вывод с {} отклонён: адрес не принят ({})",
-                                from.0, e.message
-                            );
-                            super::deposit_proof::doubt(core, to, asset, &why).await;
-                        }
-                        // Решение 236, дополнение: вывода нет (или исход не найден) — газ факта транзакции потрачен.
-                        failed_gas(&e, gas);
-                        // Вывода не будет — получатель снимает ожидание поступления (DEX: wallet/inflows.rs). Исход
-                        // неизвестен — перевод мог уйти: ожидание остаётся (до ручной проверки или срока).
-                        if e.code != ErrorCode::OutcomeUnknown {
-                            let _ = gw_to.deposit_abandoned(&on_to).await;
-                        }
-                        return Err(OpError::from(&e));
-                    }
+                    && super::queue_wait::transfer(core, from, acc, &mut queue_wait, &mut started).await => {}
+            Err(e) => match rules_apply::on_error_as(core, "Вывод", from, who, Some(deal), &e, attempt)
+                .await
+            {
+                Next::Retry { pause_ms } => {
+                    failed_gas(&e, gas);
+                    tokio::time::sleep(Duration::from_millis(pause_ms)).await
                 }
-            }
+                Next::Stop => {
+                    // Решение 231: исход неизвестен — бот ищет вывод по своему ID (или по хешу у DEX); создан — дальше
+                    // обычный опрос статуса и зачисление (ожидание поступления уже стоит).
+                    // Найден и отклонён (или перевод DEX откатился) — вывода нет: дальше как при обычном отказе.
+                    let mut e = match e.code {
+                        ErrorCode::OutcomeUnknown => {
+                            match super::outcome_resolve::withdraw(
+                                core, deal, from, &gw_from, &req, &e,
+                            )
+                            .await
+                            {
+                                Some(Ok(t)) => break t,
+                                Some(Err(rejected)) => rejected,
+                                None => e,
+                            }
+                        }
+                        _ => e,
+                    };
+                    // Решение 411 (триггер в): биржа отклонила адрес — следующий раз адрес получателя запрашивается.
+                    if e.code == ErrorCode::InvalidAddress {
+                        e.message.push_str(&format!(
+                            ". Получатель: {}, сеть вывода: {}",
+                            to.0, req.network
+                        ));
+                        let why = format!(
+                            "вывод с {} отклонён: адрес не принят ({})",
+                            from.0, e.message
+                        );
+                        super::deposit_proof::doubt(core, to, asset, &why).await;
+                    }
+                    // Решение 236, дополнение: вывода нет (или исход не найден) — газ факта транзакции потрачен.
+                    failed_gas(&e, gas);
+                    // Вывода не будет — получатель снимает ожидание поступления (DEX: wallet/inflows.rs). Исход
+                    // неизвестен — перевод мог уйти: ожидание остаётся (до ручной проверки или срока).
+                    if e.code != ErrorCode::OutcomeUnknown {
+                        let _ = gw_to.deposit_abandoned(&on_to).await;
+                    }
+                    return Err(OpError::from(&e));
+                }
+            },
         }
     };
     // Решение 413 (третье ревью, С-Ж): площадка приняла вывод — снимок посторонних, не ответивший до этого,

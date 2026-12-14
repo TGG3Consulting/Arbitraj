@@ -154,7 +154,7 @@ pub async fn run(core: &Core, deal: Deal) {
         super::relay_probe::Here::Excluded(_) => None,
     };
     // К1 (решение 526): «здесь» исключено и целей с выручкой нет — не продажа здесь (тот же откат по кругу), а остановка.
-    if here_pick.is_none() && !ok.iter().any(|(_, v)| *v > Decimal::ZERO) {
+    if matches!(probed, super::relay_probe::Here::Excluded(_)) && !ok.iter().any(|(_, v)| *v > Decimal::ZERO) {
         let why = format!(
             "«Продать и перегнать»: оценка площадок — {}; выбора нет — продажа здесь не исполнима, целей перегона нет, нужна ручная продажа",
             lines.join("; ")

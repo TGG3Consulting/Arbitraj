@@ -6,6 +6,7 @@
 //!    hex-хвоста (любая форма текста: «execution reverted», «execution reverted:», «execution reverted: 0x»); непустой
 //!    hex (селектор Error / кастомная ошибка) — не пустой откат;
 //! 2) факт пробы для текста ошибки (gateway/sell_probe.rs): реальный выход R при модели X по долям, блок и время.
+//!
 //! Причина пустого отката подтверждается в remeasure.rs: та же проба с minOut 1 ед. на том же блоке прошла и R < minOut.
 //! Кто вызывает: exec/executor/remeasure.rs.
 //! От чего зависит: check/simulate.rs (CallResult), gateway/sell_probe.rs, gateway/errors.rs.

@@ -57,9 +57,13 @@ fn bare_revert_classifier() {
         &std::fs::read_to_string("tests/data/executor_v5_bsc_live_2026-11-23/summary.json").unwrap(),
     )
     .unwrap();
-    let raw: Value = serde_json::from_str(s[5]["quoter_err"].as_str().unwrap()).unwrap();
-    assert!(!is_bare_revert(&reverted(raw.clone())));
-    assert!(!is_bare_revert(&reverted(json!({"code": 3, "message": raw["message"]}))));
+    // Запись усечена (строка quoter_err обрезана после поля message) — берётся сам текст узла.
+    let q = s[5]["quoter_err"].as_str().unwrap();
+    let head = "\"message\": \"";
+    let i = q.find(head).unwrap() + head.len();
+    let msg = &q[i..i + q[i..].find('"').unwrap()];
+    assert!(msg.starts_with("execution reverted: 0x6190b2b0"));
+    assert!(!is_bare_revert(&reverted(json!({"code": 3, "message": msg}))));
     // Успех — не откат.
     let ok: CallResult = serde_json::from_value(json!({"status": "0x1", "returnData": "0x", "gasUsed": "0x1"})).unwrap();
     assert!(!is_bare_revert(&ok));

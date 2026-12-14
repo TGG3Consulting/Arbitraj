@@ -36,7 +36,7 @@ run() {
   fi
   printf 'ROW | %-8s | %3s | %10s | %9s | %9s | %5s%% | %10s | %9s | %8s МБ | %s | rc=%s\n' \
     "$bin" "$t" "$el" "$us" "$sy" "$pct" "$vol" "$inv" "$((rss / 1024))" "$same" "$rc"
-  grep -a "строк:" "$W/err" | tail -1 | sed 's/^/  итог: /'
+  grep -a "строк:" "$W/err" | tail -1 | sed 's/^/  итог: /' || true
 }
 
 # Профиль одной сборки на 16 потоках: perf stat, perf record (доли по символам), strace -c, снимки стека.
@@ -49,11 +49,16 @@ profile() {
     perf record -q -F 499 -g -o "$W/perf.data" "$B/$bin" run --data "$D" --out "$W/p.jsonl" --threads 16 \
       --part-points 64 > /dev/null 2>&1
     echo "--- perf: самые горячие символы (self, без детей) ---"
-    perf report -i "$W/perf.data" --no-children --sort sym --stdio 2> /dev/null | grep -E '^ +[0-9]' | head -25
+    perf report -i "$W/perf.data" --no-children --sort sym --stdio 2> /dev/null | grep -E '^ +[0-9]' | head -25 || true
     echo "--- perf: доля ядра ([k]) и замка musl ---"
     perf report -i "$W/perf.data" --no-children --sort sym --stdio 2> /dev/null | grep -E '^ +[0-9]' |
       awk '{p=$1; sub("%","",p); if ($0 ~ /\[k\]/) k+=p; if ($0 ~ /__lock|__unlock|__wait|__wake/) l+=p}
            END{printf "ядро [k]: %.1f%%; __lock/__unlock/__wait/__wake: %.1f%%\n", k, l}'
+    echo "--- perf (DWARF): кто вызывает memmove/memcpy и выделение памяти ---"
+    perf record -q -F 199 --call-graph dwarf,16384 -o "$W/perf2.data" "$B/$bin" run --data "$D" \
+      --out "$W/p.jsonl" --threads 4 --part-points 64 > /dev/null 2>&1
+    perf report -i "$W/perf2.data" --no-children --sort sym -S memmove,memcpy,__libc_malloc_impl,__lock \
+      -G --stdio 2> /dev/null | grep -vE '^$|^#' | cut -c1-200 | head -120 || true
   else
     echo "perf недоступен"
   fi
@@ -68,14 +73,14 @@ profile() {
   local pid=$!
   sleep 4
   for k in 1 2; do
-    if eu-stack -p "$pid" > "$W/st$k" 2>/dev/null; then
+    if sudo eu-stack -p "$pid" > "$W/st$k" 2> "$W/st$k.err"; then
       local all lk
       all=$(grep -c '^TID' "$W/st$k")
       lk=$(awk '/^TID/{if (t) print f; t=1; f=0} /__lock|__unlock/{f=1} END{print f}' "$W/st$k" | grep -c 1)
       echo "снимок $k: потоков $all, из них в __lock/__unlock: $lk"
       awk '/^TID/{n=0; print; next} {n++; if (n<=4) print}' "$W/st$k" | head -60
     else
-      echo "снимок $k: процесс уже завершился или eu-stack недоступен"
+      echo "снимок $k: не снят: $(head -c 300 "$W/st$k.err")"
     fi
     sleep 3
   done
@@ -114,3 +119,4 @@ echo "=== --mem-limit 0.05 ГБ с mimalloc (16 потоков): прогон з
 run new-mi 16 "$W/m.jsonl" --mem-limit 0.05
 echo "=== без лимита, MIMALLOC_PURGE_DELAY=0 (возврат памяти ОС сразу) ==="
 MIMALLOC_PURGE_DELAY=0 run new-mi 16 "$W/m2.jsonl"
+true

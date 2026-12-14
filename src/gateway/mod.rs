@@ -36,6 +36,7 @@ pub mod feed_reg;
 pub mod frozen;
 pub mod fund_book;
 pub mod fund_book_guard;
+pub mod fund_book_legacy;
 pub mod fund_book_queue;
 pub mod fund_book_run;
 pub mod fund_book_scope;

@@ -59,6 +59,7 @@ pub fn others(key: &Key, dest: Dest) -> Result<Decimal, String> {
     Ok(book()?
         .iter()
         .filter(|(k, _)| *k != key && k.venue == key.venue && k.ticker == key.ticker)
+        .filter(|(k, _)| !super::fund_book_legacy::excluded(k))
         .map(|(_, s)| match &s.step {
             Step::Unknown { last, .. } => on(last),
             other => on(other),

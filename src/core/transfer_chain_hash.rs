@@ -68,8 +68,9 @@ pub(super) async fn sender_hash(core: Core, mut c: Check) {
         Ok(s) => Duration::from_secs(s),
         Err(e) => {
             let text = format!(
-                "{head}; хеш вывода от {} не сверяется — {}",
-                c.from.0, e.message
+                "{head}; хеш вывода от {} не сверяется — {}; защита 524 не действует (снимок посторонних на {} \
+                 защищён только правилом locked)",
+                c.from.0, e.message, c.from.0
             );
             deps.log(
                 Level::Warn,

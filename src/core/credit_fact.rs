@@ -21,6 +21,7 @@
 //! remain_others.rs, reconcile_confirm.rs, tests.
 //! От чего зависит: credit_base.rs (посторонние до вывода, по хешу), trade_ops.rs (вид площадки),
 //! deal.rs, core/types.
+//! Решение 524: снимок посторонних не записан (credit_snap.rs NoSnap) — причина строкой в хронологию сделки (on_credit).
 //! Настройки: нет.
 
 use chrono::{DateTime, Utc};
@@ -89,6 +90,17 @@ pub fn on_credit(core: &Core, deal: &mut Deal, to: &VenueId, tx: Option<&str>) {
         deal.credit = None;
         return;
     }
+    // Решение 524: снимок не записан — причина в хронологию сделки.
+    let snap = snap.and_then(|r| {
+        r.map_err(|w| {
+            deal.note(format!(
+                "Снимок посторонних на {} не записан: {}; доля — не выше записи × (1 − ожидаемое удержание)",
+                to.0,
+                w.text(&deal.direction.asset.ticker)
+            ))
+        })
+        .ok()
+    });
     deal.credit = Some(Box::new(CreditFact {
         venue: to.clone(),
         record: deal.qty,

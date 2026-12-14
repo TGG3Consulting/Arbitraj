@@ -17,6 +17,7 @@
 //! перенос без изменения текста; новое — первый ответ из начатого запроса и ветка «отклонён/отменён»).
 //! От чего зависит: transfer_chain_hash.rs, transfer_chain_fee.rs, transfer_credit.rs, credit_mismatch.rs, credit_shortfall.rs, credit_watch.rs (norm), credit_chain.rs
 //! (строка хронологии), wait.rs, deps.rs (шлюз, журнал, уведомления).
+//! Решение 524: в начале finish — запись реестра открытых выводов (chain_open.rs), сторож снимает её после сверки.
 //! Настройки: venue.status_poll_ms (отправитель), transfer.max_time_s (получатель и монета).
 
 use std::sync::Arc;
@@ -61,6 +62,8 @@ pub async fn finish(
     ticket: Option<Ticket>,
     handed: Option<super::transfer_pending::Handed>,
 ) -> (Transfer, Transfer, String) {
+    // Решение 524: запись реестра открытых выводов — синхронно, без ожиданий (снимает сторож после сверки хеша).
+    let open = super::chain_open::start(core, &c);
     let hash = hit.tx_hash.clone().unwrap_or_default();
     let leg = Leg {
         deal: c.deal,
@@ -146,7 +149,7 @@ pub async fn finish(
         }),
     };
     // Решение 502: класс сделки — в задачу (task_local не наследуется).
-    tokio::spawn(crate::gateway::urgency::inherit(
+    let check = tokio::spawn(crate::gateway::urgency::inherit(
         super::transfer_chain_hash::sender_hash(
             core.clone(),
             super::transfer_chain_hash::Check {
@@ -164,6 +167,8 @@ pub async fn finish(
             },
         ),
     ));
+    // Решение 524: сторож записи — до конца сверки или срока transfer.max_time_s.
+    super::chain_open::watch(core, open, check);
     let note = super::credit_chain::note(c.from, credited.amount, &c.asset.ticker, &hash);
     (sent, credited, note)
 }

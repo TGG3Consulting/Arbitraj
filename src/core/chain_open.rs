@@ -6,7 +6,7 @@
 //! Запись снимается, когда фоновая сверка хеша (transfer_chain_hash.rs sender_hash) кончилась любым исходом
 //! (условие «хеш есть и статус не Pending» — то же, что у выхода опроса transfers.rs), паникой, или по сроку
 //! started + transfer.max_time_s (сторож); отменённый до сторожа finish снимает запись Drop'ом.
-//! Ключ — (биржа, ID вывода у биржи); пустой ID — «сделка:количество». Поколение (gen) — повторное открытие того же
+//! Ключ — (биржа, ID вывода у биржи); пустой ID — «сделка:количество». Поколение (epoch) — повторное открытие того же
 //! ключа не снимается Drop'ом прежнего держателя. Хранение — только память (перезапуск: реестр пуст — техдолг, ROADMAP).
 //! Кто вызывает: transfer_chain.rs (start, watch), remain_others.rs (on), credit_base.rs (через Others.chain_open).
 //! От чего зависит: coin_account.rs (ключ монеты), coin_key.rs, trade_ops.rs, deps.rs (журнал), settings.
@@ -42,7 +42,7 @@ struct Entry {
     coin: CoinKey,
     seen: Seen,
     until: tokio::time::Instant,
-    gen: u64,
+    epoch: u64,
 }
 
 type Map = HashMap<(VenueId, String), Entry>;
@@ -52,13 +52,13 @@ static GEN: AtomicU64 = AtomicU64::new(1);
 /// Держатель записи: Drop снимает её, только если поколение совпало.
 pub struct Open {
     key: (VenueId, String),
-    gen: u64,
+    epoch: u64,
 }
 
 impl Drop for Open {
     fn drop(&mut self) {
         let mut m = OPEN.lock().unwrap_or_else(|p| p.into_inner());
-        if m.get(&self.key).is_some_and(|e| e.gen == self.gen) {
+        if m.get(&self.key).is_some_and(|e| e.epoch == self.epoch) {
             m.remove(&self.key);
         }
     }
@@ -89,7 +89,7 @@ pub fn open(
     until_utc: DateTime<Utc>,
 ) -> Open {
     let key = (from.clone(), ref_of(created, deal, qty));
-    let gen = GEN.fetch_add(1, Ordering::Relaxed);
+    let epoch = GEN.fetch_add(1, Ordering::Relaxed);
     let seen = Seen {
         deal: deal.to_string(),
         venue_ref: key.1.clone(),
@@ -97,9 +97,9 @@ pub fn open(
         ticker: ticker.to_string(),
         until: until_utc,
     };
-    let e = Entry { coin, seen, until, gen };
+    let e = Entry { coin, seen, until, epoch };
     OPEN.lock().unwrap_or_else(|p| p.into_inner()).insert(key.clone(), e);
-    Open { key, gen }
+    Open { key, epoch }
 }
 
 /// Что делает: открытые выводы монеты `coin` с биржи `from` (срок не истёк), кроме `skip` (свой вывод сделки,

@@ -7,6 +7,7 @@
 //! - Журнал бота PIG 09.11 (tests/remeasure_247.rs, docs/notes/pig-minout-2026-11-09.md): «код 3: execution reverted:
 //!   minOut; доля 1: minOut 101.590829 USDT, ожидалось 102.101336 USDT, модельный налог монеты 4.0003%».
 //! - Ответ узла BSC с непустым hex-откатом: tests/data/executor_v5_bsc_live_2026-11-23/summary.json (quoter_err).
+//!
 //! Синтетика (честно): усечённые формы текста BILL («execution reverted», «execution reverted:») — перебор формы
 //! одной записанной строки; CallResult собран из текста журнала, а не из сырого ответа eth_simulateV1 (записанных
 //! ответов исполнителя v5/v6 с пустым откатом и с minOut 1 ед. нет — docs/TASKS.md). R пробы взят из dry-swap BILL.

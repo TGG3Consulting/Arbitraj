@@ -60,7 +60,8 @@ const PREFIXES: [&str; 8] = [
 
 /// Человеческая причина. Принимает: исходный текст ошибки. Возвращает: Reason. Ошибок нет.
 pub fn human(raw: &str) -> Reason {
-    let s = clean(raw);
+    // Решение 526: машинная метка факта пробы — не для человека (gateway/sell_probe.rs strip).
+    let s = clean(&crate::gateway::sell_probe::strip(raw));
     let Some((pos, venue, code, msg)) = find_code(&s) else {
         return Reason {
             text: cut(&s, MAX_REASON),

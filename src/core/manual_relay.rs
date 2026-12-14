@@ -134,6 +134,7 @@ pub async fn run(core: &Core, deal: Deal) {
     }];
     match &probed {
         super::relay_probe::Here::Model => {}
+        super::relay_probe::Here::ModelNote(t) => lines.push(format!("здесь по пробе: {t}")),
         super::relay_probe::Here::Capped(_, t) => lines.push(format!("здесь по пробе: {t}")),
         super::relay_probe::Here::Excluded(t) => lines.push(format!("здесь — не в выборе: {t}")),
     }
@@ -149,7 +150,9 @@ pub async fn run(core: &Core, deal: Deal) {
         .filter_map(|(t, r)| r.ok().map(|v| (t, v)))
         .collect();
     let here_pick = match &probed {
-        super::relay_probe::Here::Model => here.as_ref().ok().copied().or(upper_here),
+        super::relay_probe::Here::Model | super::relay_probe::Here::ModelNote(_) => {
+            here.as_ref().ok().copied().or(upper_here)
+        }
         super::relay_probe::Here::Capped(v, _) => Some(*v),
         super::relay_probe::Here::Excluded(_) => None,
     };

@@ -10,47 +10,51 @@
 //! позже последнего запроса биржи не нужны (никогда не войдут в префикс) — не хранятся.
 //! Зависимость между точками окна: ТОЛЬКО через стакан (состояние кадров до момента точки); расчёт точки (eval.rs)
 //! от других точек не зависит. Поэтому проход стакана — последовательный, а расчёт точек делится на части.
+//! Память (14.12.2026): строки файла — в один буфер (win_scan.rs Lines), лёгкий разбор — заём строки (Cow), стакан
+//! точки — общий Arc, пока состояние биржи не изменилось (at_shared: кэш сбрасывается на каждом кадре).
 //! Кто вызывает: replay/win_job.rs, тесты (tests/replay_scale_walk.rs).
-//! От чего зависит: replay/book_walk.rs (State, step, pick, Frame), replay/win_scan.rs (lines), core/window_tap.rs.
+//! От чего зависит: replay/book_walk.rs (State, step, pick, Frame), replay/win_scan.rs (Lines), replay/win_feed.rs.
 //! Настройки: нет.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
+use std::sync::Arc;
 
-use serde::Deserialize;
-
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Asset, OrderBook, VenueId};
 use crate::core::window_at::{BookAt, Decode};
-use crate::gateway::tap::TapStream;
 
 use super::book_walk::{Frame, State, pick, step};
+use super::win_scan::Lines;
 
-/// Биржа: очередь кадров, состояние, её моменты запросов (по возрастанию) и номер следующего.
-struct Lane {
-    pending: VecDeque<Frame>,
+/// Стакан на момент, общий для точек с одним состоянием биржи.
+type Shared = Result<Arc<OrderBook>, String>;
+
+/// Биржа: очередь кадров, состояние, её моменты запросов (по возрастанию), номер следующего, стакан текущего
+/// состояния (None — состояние менялось после последнего выбора).
+pub(super) struct Lane {
+    pub(super) pending: VecDeque<Frame>,
     st: State,
     queries: Vec<i64>,
     qi: usize,
+    cache: Option<Shared>,
 }
 
 impl Lane {
     /// Момент следующего запроса; None — запросов больше нет.
-    fn next_q(&self) -> Option<i64> {
+    pub(super) fn next_q(&self) -> Option<i64> {
         self.queries.get(self.qi).copied()
     }
-}
 
-/// Лёгкий разбор строки: тип и биржа (чтобы не разбирать целиком кадры бирж без запросов).
-#[derive(Deserialize)]
-struct Env {
-    #[serde(rename = "type")]
-    kind: String,
-    v: Option<String>,
+    /// Применить кадр (book_walk.rs step) и сбросить стакан текущего состояния.
+    pub(super) fn apply(&mut self, v: &VenueId, f: &Frame, decode: Decode<'_>) {
+        step(&mut self.st, v, f, decode);
+        self.cache = None;
+    }
 }
 
 /// Потоковый стакан окна (см. шапку).
 pub struct Stream<'a> {
-    lines: Box<dyn Iterator<Item = String> + 'a>,
+    lines: Lines,
     asset: Asset,
     decode: Decode<'a>,
     lanes: HashMap<VenueId, Lane>,
@@ -72,11 +76,12 @@ impl<'a> Stream<'a> {
                 st: State::default(),
                 queries: vec![],
                 qi: 0,
+                cache: None,
             });
             l.queries.push(*ns);
         }
         Ok(Stream {
-            lines: Box::new(super::win_scan::lines(path)?),
+            lines: Lines::open(path)?,
             asset: asset.clone(),
             decode,
             lanes,
@@ -86,82 +91,70 @@ impl<'a> Stream<'a> {
     /// Что делает: стакан биржи на момент — следующий запрос из списка open. Принимает: биржу, момент (нс, кадры
     /// строго раньше). Возвращает: стакан или причину (как books_before). Ошибок нет.
     pub fn at(&mut self, v: &VenueId, ns: i64) -> Result<BookAt, String> {
+        self.advance(v, ns);
+        let r = match self.lanes.get(v) {
+            Some(l) => pick(v, &self.asset, &l.st),
+            None => pick(v, &self.asset, &State::default()),
+        };
+        self.after(v);
+        r
+    }
+
+    /// Что делает: то же, что at, но стакан — общий Arc: пока кадров биржи не было, следующие точки получают ту же
+    /// копию (без копирования уровней). Принимает/ошибки: как at.
+    pub fn at_shared(&mut self, v: &VenueId, ns: i64) -> Shared {
+        self.advance(v, ns);
+        let asset = &self.asset;
+        let mk = |st: &State| pick(v, asset, st).map(|b| Arc::new(b.book));
+        let r = match self.lanes.get_mut(v) {
+            Some(l) => l.cache.get_or_insert_with(|| mk(&l.st)).clone(),
+            None => mk(&State::default()),
+        };
+        self.after(v);
+        r
+    }
+
+    /// Довести состояние биржи до момента: кадры строго раньше ns применены, файл прочитан до первого кадра биржи
+    /// не раньше ns (или до конца). Ошибок нет.
+    fn advance(&mut self, v: &VenueId, ns: i64) {
         let decode = self.decode;
         loop {
             let Some(l) = self.lanes.get_mut(v) else {
-                return pick(v, &self.asset, &State::default());
+                return;
             };
             while l.pending.front().is_some_and(|f| f.recv_ns < ns) {
                 let f = l.pending.pop_front().expect("front есть");
-                step(&mut l.st, v, &f, decode);
+                l.apply(v, &f, decode);
             }
             if !l.pending.is_empty() {
-                break;
+                return;
             }
             // Очередь пуста: читать файл, пока не придёт кадр этой биржи не раньше момента (или конец файла).
-            let Some(line) = self.lines.next() else { break };
-            self.feed(&line, v, ns);
+            let Some(line) = self.lines.next_line() else {
+                return;
+            };
+            super::win_feed::feed(&mut self.lanes, decode, line, v, ns);
         }
-        let asset = &self.asset;
+    }
+
+    /// После выбора стакана: запрос сделан; кадры очереди раньше следующего запроса — применить сразу (очередь
+    /// остаётся короткой); запросов больше нет — очередь не нужна. Ошибок нет.
+    fn after(&mut self, v: &VenueId) {
+        let decode = self.decode;
         let Some(l) = self.lanes.get_mut(v) else {
-            return pick(v, asset, &State::default());
+            return;
         };
-        let r = pick(v, asset, &l.st);
         l.qi += 1;
-        // Кадры очереди раньше следующего запроса — применить сразу (очередь остаётся короткой).
         let nq = l.next_q();
         while let (Some(f), Some(q)) = (l.pending.front(), nq) {
             if f.recv_ns >= q {
                 break;
             }
             let f = l.pending.pop_front().expect("front есть");
-            step(&mut l.st, v, &f, decode);
+            l.apply(v, &f, decode);
         }
         if nq.is_none() {
             l.pending.clear();
-        }
-        r
-    }
-
-    /// Одна строка файла: кадр запрашиваемой биржи — применить или в очередь. Текущий запрос (биржа, момент) —
-    /// для него кадр раньше момента применяется сразу. Ошибок нет.
-    fn feed(&mut self, line: &str, cur: &VenueId, cur_ns: i64) {
-        // Лёгкий разбор отсекает строки не-кадры и кадры бирж без запросов; не разобрался — полный разбор.
-        if let Ok(e) = serde_json::from_str::<Env>(line) {
-            let ours = e.v.is_some_and(|x| self.lanes.contains_key(&VenueId(x)));
-            if e.kind != "f" || !ours {
-                return;
-            }
-        }
-        let Ok(val) = serde_json::from_str::<serde_json::Value>(line) else {
-            return;
-        };
-        let Some(f) = crate::core::window_tap::parse(&val) else {
-            return;
-        };
-        if f.stream == TapStream::Trades {
-            return;
-        }
-        let Some(l) = self.lanes.get_mut(&f.venue) else {
-            return;
-        };
-        let limit = if &f.venue == cur {
-            Some(cur_ns)
-        } else {
-            l.next_q()
-        };
-        let Some(q) = limit else {
-            return; // запросов биржи больше нет — кадр не нужен
-        };
-        let fr = Frame {
-            stream: f.stream,
-            recv_ns: f.recv_ns,
-            data: f.data,
-        };
-        if l.pending.is_empty() && fr.recv_ns < q {
-            step(&mut l.st, &f.venue, &fr, self.decode);
-        } else {
-            l.pending.push_back(fr);
         }
     }
 }

@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use serde_json::Value;
 
@@ -80,7 +81,7 @@ pub fn of_window(dir: &Path, w: &WindowInfo, decode: Decode<'_>) -> Vec<Moment> 
             None => Feed::Missing("время точки вне диапазона".into()),
             Some(ns) => {
                 let mut books: BTreeMap<String, Result<_, String>> = BTreeMap::new();
-                books.insert(cex.0.clone(), walk.at(cex, ns).map(|b| b.book));
+                books.insert(cex.0.clone(), walk.at(cex, ns).map(|b| Arc::new(b.book)));
                 Feed::Point {
                     price: p.price,
                     dex: p.venue.0.clone(),

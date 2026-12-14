@@ -8,7 +8,8 @@
 //! Точки обходятся по возрастанию времени (стакан двигается вперёд); точка ложится в буфер своей части; часть
 //! уходит (emit), как только собраны все её точки. Строки файла пишутся по времени, поэтому части уходят почти по
 //! порядку и в памяти — несколько частей, а не всё окно. Часть, уже записанная в контрольной точке (need = false), не
-//! собирается (стакан всё равно двигается — он нужен следующим частям).
+//! собирается (стакан всё равно двигается — он нужен следующим частям). Стакан точки — общий Arc (win_walk.rs
+//! at_shared): точки с одним состоянием биржи не копируют уровни (14.12.2026).
 //! Кто вызывает: replay/sched.rs.
 //! От чего зависит: replay/{win_scan,win_walk,feed_window,moments}.rs, core/window.rs (WindowInfo).
 //! Настройки: нет (K — флаг --part-points).
@@ -78,7 +79,9 @@ pub fn window(
     for &i in &order {
         let p = &pts[i];
         let part = i / k;
-        let book = p.at.timestamp_nanos_opt().map(|ns| walk.at(p.cex(), ns));
+        let book =
+            p.at.timestamp_nanos_opt()
+                .map(|ns| walk.at_shared(p.cex(), ns));
         if !needed[part] {
             continue;
         }
@@ -86,7 +89,7 @@ pub fn window(
             None => Feed::Missing("время точки вне диапазона".into()),
             Some(b) => {
                 let mut books = BTreeMap::new();
-                books.insert(p.cex().0.clone(), b.map(|b| b.book));
+                books.insert(p.cex().0.clone(), b);
                 Feed::Point {
                     price: p.price,
                     dex: p.venue.0.clone(),

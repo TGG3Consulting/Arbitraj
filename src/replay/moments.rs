@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -37,10 +38,11 @@ pub enum Feed {
         rec: Recorded,
     },
     /// Точка DEX окна: цена DEX на её объём, площадка DEX, стаканы бирж окна на момент (или причина, почему нет).
+    /// Стакан — Arc: точки с одним и тем же состоянием стакана делят одну копию (win_walk.rs at_shared, 14.12.2026).
     Point {
         price: Decimal,
         dex: String,
-        books: BTreeMap<String, Result<OrderBook, String>>,
+        books: BTreeMap<String, Result<Arc<OrderBook>, String>>,
     },
     /// Входа нет целиком (файл не читается и т. п.).
     Missing(String),

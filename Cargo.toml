@@ -44,5 +44,10 @@ zstd = "0.14.3"
 percent-encoding = "2.3.2"
 rust_xlsxwriter = { version = "0.102.0", default-features = false }
 
+[features]
+# 14.12.2026: программы прогонов (src/bin/cycle_replay.rs, raw_replay.rs, deal_replay.rs) — со встроенным malloc
+# вместо mimalloc. Только для замера «до/после» (.github/workflows/replay-alloc-bench.yml); в поставку не идёт.
+replay-sysalloc = []
+
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["test-util"] }

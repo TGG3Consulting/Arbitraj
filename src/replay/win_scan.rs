@@ -11,7 +11,8 @@
 //! От чего зависит: core/window_dex.rs (DexPoint), core/window_tap.rs (parse), zstd.
 //! Настройки: нет.
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -53,57 +54,104 @@ pub struct Scan {
     pub unsorted: HashSet<VenueId>,
 }
 
-/// Лёгкий разбор строки (только нужные поля).
+/// Лёгкий разбор строки (только нужные поля). Строки — заём из строки файла (Cow: без выделения памяти, если в
+/// значении нет экранирования; 14.12.2026 — меньше выделений в горячем цикле).
 #[derive(Deserialize)]
-struct Env {
-    #[serde(rename = "type")]
-    kind: String,
-    v: Option<String>,
-    s: Option<String>,
+struct Env<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Cow<'a, str>,
+    #[serde(borrow)]
+    v: Option<Cow<'a, str>>,
+    #[serde(borrow)]
+    s: Option<Cow<'a, str>>,
     ns: Option<i64>,
 }
 
-/// Что делает: открыть файл окна для чтения строк. Принимает: путь. Возвращает: строки. Ошибки: как
-/// episode_files::read (нет файла, сжатие повреждено в начале).
-pub fn lines(path: &Path) -> std::io::Result<impl Iterator<Item = String> + use<>> {
-    let dec = zstd::Decoder::new(File::open(path)?)?;
-    // Как read: на первой ошибке строки — конец.
-    Ok(BufReader::new(dec).lines().map_while(Result::ok))
+/// Строки файла окна в ОДИН переиспользуемый буфер (горячий цикл без новой строки на каждую строку файла; до
+/// 14.12.2026 — BufRead::lines). Те же строки, что BufRead::lines: конец «\n» или «\r\n» снимается; как
+/// storage/episode_files.rs read — на первой ошибке чтения (и не UTF-8) конец.
+pub struct Lines {
+    r: BufReader<zstd::Decoder<'static, BufReader<File>>>,
+    buf: String,
+    done: bool,
 }
 
-/// Что делает: проход (см. шапку). Принимает: путь файла окна. Возвращает: Scan. Ошибки: как lines.
+impl Lines {
+    /// Что делает: открыть файл окна. Ошибки: нет файла, сжатие повреждено в начале (как episode_files::read).
+    pub fn open(path: &Path) -> std::io::Result<Lines> {
+        let dec = zstd::Decoder::new(File::open(path)?)?;
+        Ok(Lines {
+            r: BufReader::new(dec),
+            buf: String::new(),
+            done: false,
+        })
+    }
+
+    /// Следующая строка (заём буфера до следующего вызова); None — конец файла или ошибка. Ошибок нет.
+    pub fn next_line(&mut self) -> Option<&str> {
+        if self.done {
+            return None;
+        }
+        self.buf.clear();
+        match self.r.read_line(&mut self.buf) {
+            Ok(0) | Err(_) => {
+                self.done = true;
+                None
+            }
+            Ok(_) => {
+                if self.buf.ends_with('\n') {
+                    self.buf.pop();
+                    if self.buf.ends_with('\r') {
+                        self.buf.pop();
+                    }
+                }
+                Some(&self.buf)
+            }
+        }
+    }
+}
+
+/// Что делает: проход (см. шапку). Принимает: путь файла окна. Возвращает: Scan. Ошибки: как Lines::open.
 pub fn scan(path: &Path) -> std::io::Result<Scan> {
     let mut pts = vec![];
-    let mut last: HashMap<VenueId, i64> = HashMap::new();
+    // Последнее время кадра по бирже: бирж в окне единицы — список, поиск по &str без новой строки на кадр.
+    let mut last: Vec<(VenueId, i64)> = vec![];
     let mut unsorted = HashSet::new();
-    let mut frame = |v: VenueId, ns: i64| {
-        if last.get(&v).is_some_and(|p| *p > ns) {
-            unsorted.insert(v.clone());
+    let mut frame = |v: &str, ns: i64| match last.iter_mut().find(|(k, _)| k.0 == v) {
+        Some((k, p)) => {
+            if *p > ns {
+                unsorted.insert(k.clone());
+            }
+            *p = ns;
         }
-        last.insert(v, ns);
+        None => last.push((VenueId(v.into()), ns)),
     };
-    for (i, l) in lines(path)?.enumerate() {
-        match serde_json::from_str::<Env>(&l) {
+    let mut rd = Lines::open(path)?;
+    let mut i = 0usize;
+    while let Some(l) = rd.next_line() {
+        let row = i;
+        i += 1;
+        match serde_json::from_str::<Env>(l) {
             Ok(e) if e.kind == "f" => {
-                if let (Some(v), Some(s), Some(ns)) = (e.v, e.s, e.ns)
-                    && matches!(s.as_str(), "Book" | "Diff" | "Snapshot")
+                if let (Some(v), Some(s), Some(ns)) = (&e.v, &e.s, e.ns)
+                    && matches!(s.as_ref(), "Book" | "Diff" | "Snapshot")
                 {
-                    frame(VenueId(v), ns);
+                    frame(v, ns);
                 }
             }
-            Ok(e) if e.kind == "dex" => pts.extend(point(i, &l)),
+            Ok(e) if e.kind == "dex" => pts.extend(point(row, l)),
             Ok(_) => {}
             Err(_) => {
-                let Ok(v) = serde_json::from_str::<Value>(&l) else {
+                let Ok(v) = serde_json::from_str::<Value>(l) else {
                     continue;
                 };
                 if let Some(f) = crate::core::window_tap::parse(&v) {
                     if f.stream != TapStream::Trades {
-                        frame(f.venue, f.recv_ns);
+                        frame(&f.venue.0, f.recv_ns);
                     }
                     continue;
                 }
-                pts.extend(point(i, &l));
+                pts.extend(point(row, l));
             }
         }
     }

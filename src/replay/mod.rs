@@ -44,6 +44,7 @@ pub mod sched_src;
 pub mod settings_at;
 pub mod sides;
 pub mod source;
+pub(crate) mod win_feed;
 pub mod win_job;
 pub mod win_scan;
 pub mod win_walk;

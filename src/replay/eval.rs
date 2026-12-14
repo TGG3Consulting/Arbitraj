@@ -107,7 +107,8 @@ async fn calc_row(
     let p = super::ctx::prepare(&s, c, dex, (bb, sb), price)?;
     let leg = |g: &Got, side: Side, q: &Quote, qa: &str| -> Result<Leg, String> {
         match g {
-            Got::Book(b) => Leg::book(d, b.clone(), side, q, qa),
+            // Единственная копия стакана на точку: Leg владеет стаканом (source.rs).
+            Got::Book(b) => Leg::book(d, (*b).clone(), side, q, qa),
             Got::Dex(price, _) => super::dex_side::approx(q, *price).map(|q| Leg::Dex(Box::new(q))),
         }
     };

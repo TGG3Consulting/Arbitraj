@@ -17,7 +17,7 @@
 //! папке (удаляется). Инструкция — docs/notes/cycle-replay.md.
 //! Кто вызывает: человек или серверный ИИ (командная строка).
 //! От чего зависит: arb::replay, адаптеры бирж (venues/*/tap.rs decode — разбор кадров окна, как Venue::decode_tap).
-//! Настройки: модели — из истории настроек копии базы на момент.
+//! Настройки: модели — из истории настроек копии базы на момент. Распределитель памяти — mimalloc (см. GLOBAL).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -25,6 +25,15 @@ use std::process::ExitCode;
 use arb::core::types::{TapDecoded, VenueId};
 use arb::gateway::tap::{TapData, TapStream};
 use arb::replay::{compare, row, run};
+
+/// Распределитель памяти — mimalloc, как у бота (src/main.rs GLOBAL). Бинарь для Linux — статический musl
+/// (.github/workflows/linux.yml), malloc musl держит одну общую блокировку на все потоки: на прогоне cycle_replay
+/// сборки cf8db1eb (16 потоков) все рабочие потоки стояли в __lock/__unlock. mimalloc — своя куча у каждого потока.
+/// Замер и выбор — docs/notes/cycle-replay.md «Распределитель памяти». Признак replay-sysalloc — встроенный malloc
+/// (только для замера «до»).
+#[cfg(not(feature = "replay-sysalloc"))]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 #[tokio::main]
 async fn main() -> ExitCode {

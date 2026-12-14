@@ -17,6 +17,15 @@ use std::process::ExitCode;
 
 use arb::report::{deal_replay, deal_replay_cmp};
 
+/// Распределитель памяти — mimalloc, как у бота (src/main.rs GLOBAL). Бинарь для Linux — статический musl
+/// (.github/workflows/linux.yml), malloc musl держит одну общую блокировку на все потоки: на прогоне cycle_replay
+/// сборки cf8db1eb (16 потоков) все рабочие потоки стояли в __lock/__unlock. mimalloc — своя куча у каждого потока.
+/// Замер и выбор — docs/notes/cycle-replay.md «Распределитель памяти». Признак replay-sysalloc — встроенный malloc
+/// (только для замера «до»).
+#[cfg(not(feature = "replay-sysalloc"))]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

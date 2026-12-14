@@ -11,17 +11,18 @@ use crate::core::types::OrderBook;
 
 use super::moments::{Feed, Moment};
 
-/// Сторона момента: стакан биржи или цена DEX (с текстом, почему не точно).
-pub enum Got {
-    Book(OrderBook),
+/// Сторона момента: стакан биржи (ссылка на стакан момента — без копии, 14.12.2026) или цена DEX (с текстом,
+/// почему не точно).
+pub enum Got<'a> {
+    Book(&'a OrderBook),
     Dex(Decimal, String),
 }
 
-impl Got {
+impl Got<'_> {
     /// Стакан, если сторона — биржа. Ошибок нет.
     pub fn as_book(&self) -> Option<&OrderBook> {
         match self {
-            Got::Book(b) => Some(b),
+            Got::Book(b) => Some(*b),
             Got::Dex(..) => None,
         }
     }
@@ -29,7 +30,7 @@ impl Got {
 
 /// Что делает: вход стороны из ленты момента. Принимает: момент, сторону (true — продажа), DEX ли она.
 /// Возвращает: Got. Ошибки: текст «чего нет».
-pub fn side(m: &Moment, sell: bool, dex: bool) -> Result<Got, String> {
+pub fn side(m: &Moment, sell: bool, dex: bool) -> Result<Got<'_>, String> {
     let v = if sell { &m.dir.sell_on } else { &m.dir.buy_on };
     match (&m.feed, dex) {
         (Feed::Missing(why), _) => Err(why.clone()),
@@ -40,7 +41,6 @@ pub fn side(m: &Moment, sell: bool, dex: bool) -> Result<Got, String> {
         (Feed::Ep { books, .. }, false) => books
             .iter()
             .find(|b| &b.venue == v)
-            .cloned()
             .map(Got::Book)
             .ok_or_else(|| format!("стакана {} в записи эпизода нет", v.0)),
         (Feed::Point { price, dex: dv, .. }, true) if dv == &v.0 => {
@@ -48,7 +48,7 @@ pub fn side(m: &Moment, sell: bool, dex: bool) -> Result<Got, String> {
         }
         (Feed::Point { .. }, true) => Err(format!("точка окна не по площадке {}", v.0)),
         (Feed::Point { books, .. }, false) => match books.get(&v.0) {
-            Some(Ok(b)) => Ok(Got::Book(b.clone())),
+            Some(Ok(b)) => Ok(Got::Book(b)),
             Some(Err(e)) => Err(format!("стакан окна {}: {e}", v.0)),
             None => Err(format!("стакана {} в окне нет", v.0)),
         },

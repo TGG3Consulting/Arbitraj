@@ -1,0 +1,83 @@
+# Замер распределителя памяти cycle_replay (14.12.2026, docs/notes/cycle-replay.md «Распределитель памяти»).
+# Сборки release как в linux.yml (статический musl) и для сравнения glibc:
+#   old     — прежняя сборка 2ac03451f (встроенный malloc musl) — «до»;
+#   new-sys — новый код, встроенный malloc musl (признак replay-sysalloc) — вклад правок горячего пути;
+#   new-mi  — новый код, mimalloc, musl — поставка;
+#   gnu-sys / gnu-mi — то же под glibc;
+#   new-je  — новый код, tikv-jemallocator, musl (только для сравнения: зависимость добавляется в CI, без --locked).
+# Данные — синтетическое тяжёлое окно из tests/replay_scale_common (записанные кадры BingX), размер — входы.
+# Таблица, профили, снимки стека и cmp — в журнале шага «Замер» (.github/replay-alloc-bench.sh). Сервер не трогает.
+name: Replay allocator bench
+on:
+  push:
+    branches: ["test/replay-alloc"]
+  workflow_dispatch:
+    inputs:
+      points:
+        description: Точек тяжёлого окна
+        default: "30000"
+      threads:
+        description: Числа потоков через пробел
+        default: "1 4 16 32 64 90"
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      T: x86_64-unknown-linux-musl
+      OLD: 2ac03451f
+      POINTS: ${{ inputs.points || '30000' }}
+      THREADS: ${{ inputs.threads || '1 4 16 32 64 90' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Инструменты (musl, perf, eu-stack, strace)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools elfutils strace linux-tools-common "linux-tools-$(uname -r)" || \
+            sudo apt-get install -y musl-tools elfutils strace
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.yama.ptrace_scope=0 || true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: replay-alloc
+      - name: Сборки
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bins"; o="$RUNNER_TEMP/bins"
+          cargo build --release --locked --target "$T" --bin cycle_replay
+          cp "target/$T/release/cycle_replay" "$o/new-mi"
+          cargo build --release --locked --target "$T" --bin cycle_replay --features replay-sysalloc
+          cp "target/$T/release/cycle_replay" "$o/new-sys"
+          cargo build --release --locked --bin cycle_replay
+          cp target/release/cycle_replay "$o/gnu-mi"
+          cargo build --release --locked --bin cycle_replay --features replay-sysalloc
+          cp target/release/cycle_replay "$o/gnu-sys"
+          git worktree add "$RUNNER_TEMP/old" "$OLD"
+          (cd "$RUNNER_TEMP/old" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
+            cargo build --release --locked --target "$T" --bin cycle_replay)
+          cp "target/$T/release/cycle_replay" "$o/old"
+          ls -la "$o"
+      - name: Сборка с jemalloc (только сравнение)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          git worktree add "$RUNNER_TEMP/je" HEAD
+          cd "$RUNNER_TEMP/je"
+          cargo add tikv-jemallocator@0.6
+          sed -i 's/^static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;/static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;/' src/bin/cycle_replay.rs
+          grep -n "tikv_jemallocator" src/bin/cycle_replay.rs
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo build --release --target "$T" --bin cycle_replay
+          cp "$GITHUB_WORKSPACE/target/$T/release/cycle_replay" "$RUNNER_TEMP/bins/new-je"
+      - name: Данные замера
+        run: |
+          BENCH_DATA="$RUNNER_TEMP/data" BENCH_POINTS="$POINTS" \
+            cargo test --release --locked --test replay_alloc_bench -- --ignored --nocapture
+          du -sh "$RUNNER_TEMP/data"/*
+      - name: Замер
+        run: bash .github/replay-alloc-bench.sh "$RUNNER_TEMP/data" "$RUNNER_TEMP/bins" "$THREADS"

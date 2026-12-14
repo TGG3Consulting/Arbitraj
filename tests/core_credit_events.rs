@@ -109,7 +109,6 @@ fn usdt() -> Asset {
 
 /// Поступление 58,69 USDT на кошелёк (сумма — из записанного перевода).
 fn deposit(hash: &str) -> BalanceChange {
-    log_index: None,
     BalanceChange {
         log_index: None,
         venue: VenueId("bsc_dex".into()),

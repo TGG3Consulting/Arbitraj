@@ -179,6 +179,7 @@ impl Totals {
         }
         let (kind, own) = kind(&r.event_type);
         Some(BalanceChange {
+            log_index: None,
             venue: venue.clone(),
             asset: Asset {
                 chain: None,

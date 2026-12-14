@@ -116,6 +116,7 @@ pub fn parse(text: &str, venue: &VenueId) -> Frame {
             .unwrap_or_else(Utc::now);
         let (kind, own) = kind(&reason);
         changes.push(BalanceChange {
+            log_index: None,
             venue: venue.clone(),
             asset: Asset {
                 chain: None,

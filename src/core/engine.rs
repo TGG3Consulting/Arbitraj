@@ -94,6 +94,8 @@ impl Core {
         // Решение 413: замеры удержания бирж при зачислении (deposit_hold.rs).
         super::deposit_hold::load(&core).await;
         super::low_usdt::load(&core).await;
+        // Решение 525: сторож поступлений, ждущих хеш отправителя (credit_park.rs) — один на ядро, с перезапуском.
+        tokio::spawn(super::credit_park_sweep::guard(core.clone()));
         // Задача эпизодов (решение 74): при запуске закрывает прерванные перезапуском, дальше — запись и уборка.
         if let Some(rx) = lk(&core.inner.episode_rx).take() {
             tokio::spawn(super::episode_worker::run(core.clone(), rx));

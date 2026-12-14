@@ -88,6 +88,7 @@ pub fn parse(data: &[u8], venue: &VenueId) -> Frame {
     let (kind, own) = kind(&reason);
     Frame::Update {
         change: Some(BalanceChange {
+            log_index: None,
             venue: venue.clone(),
             asset: Asset {
                 chain: None,

@@ -61,6 +61,7 @@ pub fn parse(data: &Value, venue: &VenueId) -> Result<(String, Option<BalanceCha
         .and_then(DateTime::<Utc>::from_timestamp_millis)
         .unwrap_or_else(Utc::now);
     let change = BalanceChange {
+        log_index: None,
         venue: venue.clone(),
         asset: Asset {
             chain: None,

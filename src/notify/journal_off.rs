@@ -61,6 +61,7 @@ pub static OWN_RECORD: &[&str] = &[
     "route.quarantine_in",       // core.transfer_slow (transfer_watch.rs)
     "route.quarantine_out",      // core.quarantine (transfer_watch.rs), core.control (commands.rs)
     "exec.credit_mismatch",      // core.credit_mismatch (credit_mismatch.rs)
+    "exec.chain_cross_ok",       // core.transfer_chain (credit_cross.rs)
     "exec.chain_hash_mismatch",  // core.transfer_chain (transfer_chain.rs)
     "balance.external",          // core.balance_external (credit_event.rs)
     "risk.daily_loss",           // core.daily_loss (daily_commit.rs, auto_resume.rs)

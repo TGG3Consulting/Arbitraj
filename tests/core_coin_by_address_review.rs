@@ -552,6 +552,7 @@ async fn r2_usdt_event_without_address_matches_relay() {
     arb::core::credit_event::on_change(
         &core,
         arb::core::types::BalanceChange {
+            log_index: None,
             venue: v("bingx"),
             asset: raw,
             delta: amount,

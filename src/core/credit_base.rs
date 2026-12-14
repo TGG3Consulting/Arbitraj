@@ -193,7 +193,10 @@ async fn read(
     skip: Option<&str>,
 ) -> Result<(Decimal, Decimal), NoSnap> {
     let amb = NoSnap::Ambiguous;
-    let own = lk(&core.inner.deals).get(deal).cloned().ok_or(amb.clone())?;
+    let own = lk(&core.inner.deals)
+        .get(deal)
+        .cloned()
+        .ok_or(amb.clone())?;
     // Третье ревью (С-Ж): замок не ждём — занято продажей, снимка нет (баланс не читаем).
     let _g = super::credit_lock::fact_try(to, a).ok_or(amb.clone())?;
     // Четвёртое ревью (С-7): продажа с неизвестным исходом на счёте — снимок неоднозначен.
@@ -225,13 +228,15 @@ async fn read(
     );
     match outsiders {
         Some(x) => Ok((x, locked)),
-        None if after.unclear.is_empty() && after.leaving.is_empty() => Err(NoSnap::ChainOpen(after.chain_open)),
+        None if after.unclear.is_empty() && after.leaving.is_empty() => {
+            Err(NoSnap::ChainOpen(after.chain_open))
+        }
         None => Err(amb),
     }
 }
 
 #[path = "credit_return_base.rs"]
 mod return_base;
-pub(super) use return_base::{before_return, returning};
 #[cfg(test)]
 pub(super) use return_base::previous_withdrawal as previous;
+pub(super) use return_base::{before_return, returning};

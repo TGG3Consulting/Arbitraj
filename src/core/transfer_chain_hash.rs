@@ -5,6 +5,8 @@
 //! exec.chain_hash_mismatch; не получен за срок — Warn и то же уведомление. Сделку не трогаем.
 //! Решение 516: первый ответ — от запроса, начатого в гонке (transfer_race.rs, в задаче tokio): начатый HTTP не
 //! теряется и не повторяется. Перенесено из transfer_chain.rs без изменения текста, кроме этих двух мест.
+//! Решение 525 (Б2): «другая транзакция» — сначала credit_cross::record (перепутанные выводы A↔B); сошлось — без
+//! тревоги и без проверки недостачи A.
 //! Кто вызывает: transfer_chain.rs (finish).
 //! От чего зависит: transfer_chain_fee.rs (отложенная проверка недостачи), credit_watch.rs (norm), wait.rs, deps.rs.
 //! Настройки: venue.status_poll_ms (отправитель), transfer.max_time_s (получатель и монета).
@@ -136,7 +138,10 @@ pub(super) async fn sender_hash(core: Core, mut c: Check) {
                         None,
                     )
                     .await;
-                } else {
+                } else if !super::credit_cross::record(&core, &c.deal, &c.to, &c.coin, &c.hash, tx)
+                    .await
+                {
+                    // Решение 525 (Б2): сошлось (приход A закрыл ожидание B) — одно сообщение в credit_cross.rs.
                     let text = format!(
                         "{head}, а {} отдала хеш вывода {tx} — другая транзакция. Сделку не трогаем, проверьте вручную",
                         c.from.0

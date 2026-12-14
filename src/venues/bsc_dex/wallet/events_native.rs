@@ -101,6 +101,7 @@ impl Native {
         // Аудит 28.11.2026: подпись источника — тикер газа площадки (dex.gas_ticker), не зашитое «BNB».
         let unit = super::super::gas_ticker::label(ctx);
         Ok(Some(BalanceChange {
+            log_index: None,
             venue: ctx.venue(),
             asset: Asset {
                 chain: ctx.asset_chain(),

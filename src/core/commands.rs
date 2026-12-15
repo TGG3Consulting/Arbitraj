@@ -259,6 +259,8 @@ impl Core {
         // Решение 432: общий «Старт» человека — все сети (остановленные по сети запускаются); одна сеть — пусто, как раньше.
         if mode == Mode::Running {
             lk(&self.inner.risk).chain_off.clear();
+            // Решение 528: «Старт» снимает паузы «ждёт пополнения» (route_funds.rs).
+            super::route_funds::clear();
         }
         let t = risk::set_mode(self, mode, Some(reason.into()));
         self.inner

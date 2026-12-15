@@ -62,6 +62,7 @@ pub mod user_stream_conn;
 pub mod wallet;
 pub mod withdraw_address;
 pub mod withdrawable;
+pub mod withdraw_ready;
 pub mod ws;
 pub mod ws_book;
 pub mod ws_conn;
@@ -346,6 +347,16 @@ impl Venue for Bybit {
     /// Решение 166: удержание вывода — доступно минус «можно вывести» по счетам вывода, withdrawable.rs.
     async fn withdraw_hold(&self, quote: &str) -> GatewayResult<crate::core::types::WithdrawHold> {
         withdrawable::withdraw_hold(&self.ctx, quote).await
+    }
+
+    /// Решение 528: готовность вывода — withdrawableAmount счетов вывода (только чтение), withdraw_ready.rs.
+    async fn withdraw_ready(
+        &self,
+        asset: &crate::core::types::Asset,
+        amount: Decimal,
+        wait: std::time::Duration,
+    ) -> GatewayResult<crate::core::types::WithdrawReady> {
+        withdraw_ready::wait(&self.ctx, asset, amount, wait).await
     }
 
     /// Решение 144: все счета Bybit (UNIFIED, FUND, прочие из Asset Overview) — all_balances.rs, только чтение.

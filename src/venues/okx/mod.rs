@@ -48,6 +48,7 @@ pub mod symbols;
 pub mod symbols_parse;
 pub mod trade;
 pub mod transfers;
+pub mod withdraw_ready;
 pub mod user_stream;
 pub mod user_stream_conn;
 pub mod wallet;
@@ -239,6 +240,16 @@ impl Venue for Okx {
     /// Решение 150: депозиты в состоянии 1 «deposit credited» — торговать можно, вывести нельзя (deposits.rs).
     async fn withdraw_hold(&self, _quote: &str) -> GatewayResult<WithdrawHold> {
         deposits::withdraw_hold(&self.ctx).await
+    }
+
+    /// Решение 528: готовность вывода — funding availBal + maxWd (только чтение), withdraw_ready.rs.
+    async fn withdraw_ready(
+        &self,
+        asset: &crate::core::types::Asset,
+        amount: Decimal,
+        wait: std::time::Duration,
+    ) -> GatewayResult<crate::core::types::WithdrawReady> {
+        withdraw_ready::wait(&self.ctx, asset, amount, wait).await
     }
 
     /// Решение 144: все счета OKX для панели «Балансы» — all_balances.rs (только чтение).

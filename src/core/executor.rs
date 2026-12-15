@@ -229,6 +229,8 @@ async fn run(
     ride: &mut Slot,
 ) {
     let deps = &core.inner.deps;
+    // Решение 528: счётчик пополнений биржи покупки — до ордера (гонка «пополнение до отказа», route_funds.rs).
+    let funds_epoch = super::route_funds::epoch(&d.buy_on);
     // Решение 265: «Время по шагам» от положительного расчёта до исполненной покупки (step_timing.rs).
     let mut ts = Steps::new(on);
     ts.add(|| {
@@ -648,6 +650,10 @@ async fn run(
                 // Решение 392: у отказа по коридору — своя пометка.
                 let range = e.code == Some(crate::gateway::errors::ErrorCode::PriceOutOfRange);
                 why.push_str(if range { NO_PAUSE_RANGE } else { NO_PAUSE });
+                // Решение 528: не хватает средств — направление ждёт пополнения биржи покупки (route_funds.rs).
+                if !range && let Some(t) = super::route_funds_hold::hold(core, &d, funds_epoch) {
+                    why.push_str(&t);
+                }
             }
             return super::ledger::finish_paused(core, &mut deal, Step::Closed, &why, pause).await;
         }

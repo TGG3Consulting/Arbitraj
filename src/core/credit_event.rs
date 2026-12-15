@@ -38,6 +38,15 @@ use super::engine::{Core, rd};
 /// Событие изменения баланса от адаптера. Ошибок нет: итог — в журнал.
 pub async fn on_change(core: &Core, mut b: BalanceChange) {
     super::withdraw_recovery::wake(core, &b);
+    // Решение 528: поступление котируемой монеты биржи — снять паузу «ждёт пополнения» (route_funds.rs).
+    if b.delta > Decimal::ZERO {
+        let at = At {
+            venue: Some(&b.venue.0),
+            coin: None,
+        };
+        let quote = core.inner.deps.settings.text("venue.quote_asset", at).ok();
+        super::route_funds::on_balance(&b.venue, &b.asset.ticker, b.delta, quote.as_deref());
+    }
     if b.venue.0 == "bingx" && b.delta.is_zero() {
         return;
     }

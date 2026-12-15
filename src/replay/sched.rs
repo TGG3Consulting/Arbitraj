@@ -99,7 +99,8 @@ fn worker(p: &Pool<'_>, sh: &Shared, k: usize, n: usize) -> Result<(), String> {
         p.data.settings.clone(),
         p.data.history.clone(),
         p.tmp.join(format!("t{k}")),
-    )?;
+    )?
+    .new_base(p.data.new_base)?;
     let mut eval = |src: usize, part: usize, ms: Vec<Moment>| -> Result<(), String> {
         let rows: Vec<Row> = rt.block_on(async {
             let mut rows = vec![];

@@ -13,6 +13,9 @@
 //! dex.default_chain (affects, rebuild.rs watch_settings) и отпускание сети сделками (feed_hold::on_saved) — толчок
 //! перечитывания справочника сетей бирж (привязка пишется при получении; толчок внутри окна venue.networks_fresh_ms ждёт
 //! его конца — registry_sync.rs fresh_left).
+//! Решение 532 (шаг 7): «запись сети BSC — без сети» — только старая база. В новой базе сети по умолчанию нет: имя
+//! сети BSC (venue.bsc_network) — как имя любой другой сети (own_nets::setting_of(Some(bsc)) = venue.bsc_network), запись
+//! получает Some(сеть площадки DEX в игре) или теряет адрес; нативная монета — по каждой сети (native_nets.rs).
 //! Кто вызывает: core/registry_sync.rs (справочник биржи), core/precheck.rs (справочник одной монеты),
 //! core/deposit_min_ask.rs (минимум депозита) — перед native::map (prepare); affects — core/rebuild.rs (watch_settings).
 //! От чего зависит: chain.rs, chain_play.rs, native.rs, gateway/own_nets.rs, settings, engine.rs.
@@ -27,8 +30,8 @@ use crate::settings::scope::Scope;
 
 use super::engine::Core;
 
-/// Что делает: своя сеть биржи не BSC — (имя сети у биржи, сеть ядра или None — площадки DEX этой сети в игре нет,
-/// решение 489). Принимает: ядро, биржу. Возвращает: список (пусто — других своих сетей у биржи не задано). Ошибок нет:
+/// Что делает: своя сеть биржи не BSC (новая база — и BSC, решение 532) — (имя сети у биржи, сеть ядра или None —
+/// площадки DEX этой сети в игре нет, решение 489). Принимает: ядро, биржу. Возвращает: список (пусто — других своих сетей у биржи не задано). Ошибок нет:
 /// площадка DEX, чью сеть не прочитать, и выключенная площадка без идущих сделок не считаются.
 pub fn others(core: &Core, v: &VenueId) -> Vec<(String, Option<ChainId>)> {
     let s = &core.inner.deps.settings;
@@ -36,9 +39,13 @@ pub fn others(core: &Core, v: &VenueId) -> Vec<(String, Option<ChainId>)> {
         venue: Some(&v.0),
         coin: None,
     };
+    // Решение 532: в новой базе имя сети BSC — такое же, как другие (сети по умолчанию нет).
+    let bsc = (!super::chain_rec::legacy(s)).then_some(own_nets::BSC);
     let names: Vec<(&str, String)> = own_nets::OTHER
         .iter()
-        .filter_map(|o| s.text(o, at).ok().map(|n| (*o, n)))
+        .copied()
+        .chain(bsc)
+        .filter_map(|o| s.text(o, at).ok().map(|n| (o, n)))
         .filter(|(_, n)| !n.is_empty())
         .collect();
     if names.is_empty() {
@@ -72,7 +79,13 @@ pub fn tag(core: &Core, v: &VenueId, mut list: Vec<CoinNetworkInfo>) -> Vec<Coin
         venue: Some(&v.0),
         coin: None,
     };
-    let bsc = core.inner.deps.settings.text(own_nets::BSC, at).ok();
+    // Решение 532: в новой базе имя сети BSC уже в others (своя сеть, не сеть по умолчанию).
+    let s = &core.inner.deps.settings;
+    let bsc = if super::chain_rec::legacy(s) {
+        s.text(own_nets::BSC, at).ok()
+    } else {
+        None
+    };
     let mut seen = std::collections::HashSet::new();
     let mut conflicts = std::collections::HashSet::new();
     for name in bsc.iter().chain(others.iter().map(|(name, _)| name)) {
@@ -101,7 +114,10 @@ pub fn tag(core: &Core, v: &VenueId, mut list: Vec<CoinNetworkInfo>) -> Vec<Coin
 /// Что делает: справочник биржи для ядра — привязка к сети (tag) и нативная монета (native::map, решение 62).
 /// Принимает: ядро, биржу, справочник из её API. Возвращает: список. Ошибок нет.
 pub fn prepare(core: &Core, v: &VenueId, list: Vec<CoinNetworkInfo>) -> Vec<CoinNetworkInfo> {
-    super::native::map(core, v, tag(core, v, list))
+    if super::chain_rec::legacy(&core.inner.deps.settings) {
+        return super::native::map(core, v, tag(core, v, list));
+    }
+    super::native_nets::map(core, v, tag(core, v, list))
 }
 
 /// Что делает: решение 489 — меняет ли настройка привязку записей к сети ядра (тогда толчок перечитывания справочника

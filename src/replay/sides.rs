@@ -84,12 +84,16 @@ pub fn kind_text(k: Option<(bool, bool)>) -> String {
     .into()
 }
 
-/// Сеть момента: сеть монеты; без неё — сеть площадки DEX направления (settings/evm_profiles.rs); иначе bsc
-/// (CLAUDE.md: старые записи без сети — BSC). Ошибок нет.
-pub fn net_of(m: &Moment) -> String {
+/// Сеть момента: сеть монеты; без неё в старой базе — сеть площадки DEX направления (settings/evm_profiles.rs), иначе
+/// bsc (CLAUDE.md: старые записи без сети — BSC). Решение 532: в новой базе запись без сети — «?» (сети по умолчанию
+/// нет, пропуск виден в отчёте). Принимает: момент, старая ли база. Ошибок нет.
+pub fn net_of(m: &Moment, legacy: bool) -> String {
     let d = &m.dir;
     if let Some(c) = &d.asset.chain {
         return c.as_str().to_string();
+    }
+    if !legacy {
+        return "?".into();
     }
     [&d.buy_on, &d.sell_on]
         .iter()

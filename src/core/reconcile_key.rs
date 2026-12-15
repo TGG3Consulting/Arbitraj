@@ -32,6 +32,21 @@ pub fn is_native_key(core: &Core, key: &str) -> bool {
     key.parse::<Address>().is_err() && super::native::current(core).is_some_and(|n| n.ticker == key)
 }
 
+/// Что делает: is_native_key на площадке (сверка, reconcile.rs). Решение 532: старая база — is_native_key как раньше
+/// (нативная сети по умолчанию); новая — сети по умолчанию нет: нативная сети площадки `venue` (DEX своей сети).
+/// Принимает: ядро, площадку, ключ. Ошибок нет.
+pub fn is_native_key_at(core: &Core, venue: &VenueId, key: &str) -> bool {
+    if super::chain_rec::legacy(&core.inner.deps.settings) {
+        return is_native_key(core, key);
+    }
+    if key.parse::<Address>().is_ok() {
+        return false;
+    }
+    let tag = super::chain::tag_of_dex(core, venue).ok().flatten();
+    tag.and_then(|t| super::native::current_in(core, Some(&t)))
+        .is_some_and(|n| n.ticker == key)
+}
+
 /// Показное имя ключа без адреса — для ключа уведомления (формат до решения 211: «площадка/тикер»; второе ревью 211,
 /// п.9). Адрес — показное имя монеты ядра с этим адресом (нет такой — адрес); тикер — как есть. Ошибок нет.
 pub fn short(core: &Core, key: &str) -> String {

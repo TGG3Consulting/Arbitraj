@@ -19,12 +19,17 @@ use super::engine::{Core, lk};
 /// Что делает: площадка DEX сети `tag` (None — сеть по умолчанию). Площадок DEX в реестре шлюза нет (процесс без
 /// адаптера DEX, ядро на записанных данных) — сеть задаётся своей вкладкой настроек: площадка с dex.net_currency
 /// (сеть `tag` — с её dex.chain); такая площадка должна быть одна. Принимает: ядро, сеть.
-/// Ошибки: как у chain::dex_of; без реестра — площадки с валютой сети нет или их несколько.
+/// Ошибки: как у chain::dex_of; без реестра — площадки с валютой сети нет или их несколько; новая база и сеть не
+/// указана (решение 532, chain_rec::no_net).
 pub fn dex_of_tag(core: &Core, tag: Option<&ChainId>) -> Result<VenueId, String> {
     let s = &core.inner.deps.settings;
     let dex = super::chain::dexes(core);
     if !dex.is_empty() {
         return super::chain::dex_of(s, &dex, tag);
+    }
+    // Решение 532: новая база — валюты «сети по умолчанию» нет, запись без сети не берёт единственную вкладку молча.
+    if tag.is_none() && !super::chain_rec::legacy(s) {
+        return Err(super::chain_rec::no_net());
     }
     let mut own: Vec<VenueId> = s
         .all()

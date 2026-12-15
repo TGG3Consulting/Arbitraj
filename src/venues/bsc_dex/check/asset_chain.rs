@@ -3,6 +3,7 @@
 //! (решение 430): площадка в сети по умолчанию — None (канонический вид, записи и ключи BSC прежние); площадка другой
 //! сети (Base, Ethereum) — Some(dex.chain). То же правило, что Ctx::default_chain (ctx_place.rs, settings/dex_key.rs
 //! suffix): одна площадка DEX — сеть по умолчанию без чтения настроек.
+//! Решение 532: в новой базе сети по умолчанию нет (settings/dex_key.rs suffix_in) — всегда Some(dex.chain).
 //! Кто вызывает: check/{hooks_probe, service_tax, native_probe, tax_cycle, taxes, taxes_util}.rs.
 //! От чего зависит: ctx.rs, ctx_place.rs (default_chain), core/types (ChainId).
 //! Настройки: dex.chain [площадка DEX], dex.default_chain (вся система; только при нескольких площадках DEX).

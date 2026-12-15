@@ -33,7 +33,7 @@ pub async fn one(m: &Moment, calcs: &Index<'_>, sa: &mut SettingsAt) -> Row {
     let d = &m.dir;
     let mut r = Row {
         id: m.id.clone(),
-        net: net_of(m),
+        net: net_of(m, sa.legacy()),
         dir: "?".into(),
         coin: d.asset.ticker.clone(),
         buy_on: d.buy_on.0.clone(),

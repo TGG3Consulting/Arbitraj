@@ -37,7 +37,7 @@ impl Words {
     /// Что делает: слова для направления: монета сети по умолчанию — прежние; другой сети — id сети (dex.chain) и
     /// venue.quote_asset площадки DEX этой сети (USDC на Base). Не прочитать — прежнее слово. Принимает: ядро,
     /// направление. Ошибок нет.
-    /// Решение 531: монета без сети в новой базе — сеть по умолчанию процесса (net_word), не «BSC».
+    /// Решение 531/532: монета без сети в новой базе — «сеть не указана» (net_word), не «BSC».
     pub fn of(core: &Core, d: &Direction) -> Self {
         let mut w = Self::legacy();
         if d.asset.chain.is_none() && core.inner.deps.settings.legacy_base() {
@@ -54,15 +54,13 @@ impl Words {
 }
 
 /// Что делает: слово сети монеты в текстах (решение 531): своя сеть (Asset.chain); без сети — в старой базе «BSC»
-/// (записи без сети — bsc, решение 516 п. 9), в новой — сеть по умолчанию процесса (coin_account::default_chain; не
-/// определена — «сеть по умолчанию»). Принимает: ядро, монету. Возвращает: слово. Ошибок нет.
+/// (записи без сети — bsc, решение 516 п. 9), в новой — решение 532: сети по умолчанию нет — «сеть не указана».
+/// Принимает: ядро, монету. Возвращает: слово. Ошибок нет.
 pub fn net_word(core: &Core, a: &crate::core::types::Asset) -> String {
     match &a.chain {
         Some(c) => c.0.clone(),
         None if core.inner.deps.settings.legacy_base() => "BSC".into(),
-        None => {
-            super::coin_account::default_chain().map_or_else(|| "сеть по умолчанию".into(), |c| c.0)
-        }
+        None => "сеть не указана".into(),
     }
 }
 

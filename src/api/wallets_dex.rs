@@ -42,13 +42,17 @@ pub async fn venue_as(
 
 /// Площадка DEX сети по умолчанию (решение 430: вместо «первой DEX реестра» — core/chain.rs dex_of; одна DEX — она).
 /// Выбор площадки DEX по сети в интерфейсе — шаг 4 плана двух сетей. Ошибки: 404 — DEX не подключена или сеть по
-/// умолчанию не выбрать (причина).
+/// умолчанию не выбрать (причина). Решение 532: в новой базе сети по умолчанию нет — единственная площадка DEX процесса
+/// (core/chain_rec.rs sole; это выбор экрана, не запись).
 pub async fn dex_id(st: &AppState) -> Result<VenueId, ApiError> {
     let dex = super::wallets_chain::dex_ids(st).await;
     if dex.is_empty() {
         return Err(ApiError::no_data("площадка DEX не подключена"));
     }
-    crate::core::chain::dex_of(&st.settings, &dex, None).map_err(ApiError::no_data)
+    match crate::core::chain_rec::sole(&st.settings, &dex) {
+        Some(v) => Ok(v),
+        None => crate::core::chain::dex_of(&st.settings, &dex, None).map_err(ApiError::no_data),
+    }
 }
 
 /// DEX на кошелёк. Ошибки: 404 — нет DEX; 400 — нет такого кошелька.

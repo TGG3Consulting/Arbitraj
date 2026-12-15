@@ -9,7 +9,8 @@
 //! есть (все живые настройки BSC прежние), у площадки другой сети — «id@сеть» (camelot@arbitrum): id GeckoTerminal у
 //! сетей пересекаются. Перевод — на входе id от индексатора (directory/fetch.rs dex_key); вид пула Family.id — уже ключ,
 //! все чтения области «DEX» идут по нему; свои ключи площадки — own_dex (families::all, dex_ids::extra).
-//! asset_chain — сеть монеты в событиях площадки (None у сети по умолчанию, иначе dex.chain).
+//! asset_chain — сеть монеты в событиях площадки (None у сети по умолчанию, иначе dex.chain). Решение 532: в новой базе
+//! сети по умолчанию нет (dex_key::suffix_in) — default_chain = нет, события и проверки несут Some(dex.chain).
 //! Подписка на изменения настроек площадки (watch): отбор по имени и по области — своя площадка, свои ключи DEX,
 //! общие области (settings/dex_key.rs place_filter): правка dex.* другой сети не будит наблюдателей этой.
 //! Кто вызывает: ctx.rs (venue, at, log), wallet/* (asset_chain), main.rs (создание окружений), send/channels.rs
@@ -100,7 +101,8 @@ impl Ctx {
     /// интерфейсу GET /api/venues/{id}/dex-key-suffix). Принимает: окружение.
     /// Ошибки: NotConfigured — при нескольких площадках DEX не задана dex.chain или dex.default_chain.
     pub fn dex_suffix(&self) -> GatewayResult<Option<String>> {
-        dex_key::suffix(
+        dex_key::suffix_in(
+            self.settings.legacy_base(),
             self.place.alone(),
             || self.text("dex.chain"),
             || {

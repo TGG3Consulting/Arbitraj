@@ -8,10 +8,10 @@
 //! настроек, как до решения 430 (поведение BSC прежнее).
 //! Решение 489: два понятия — «DEX реестра» (dexes: зарегистрирована; сеть площадки и сеть по умолчанию, учёт и история)
 //! и «DEX в игре» (core/chain_play.rs: какие сети есть у ядра).
-//! Кто вызывает: core/coin_account.rs, core/gas_ticker.rs, core/native.rs, core/balances_cache.rs, core/usdt_sources.rs,
-//! core/drawdown_fact.rs, core/day_pair.rs, core/subscribe.rs, core/registry_build.rs, core/rebuild*.rs, core/transfers.rs,
-//! core/dirctx.rs, core/transfer_tax.rs, core/chain_play.rs, report/*, api/wallets_dex.rs; тесты tests/core_chain_416.rs,
-//! core_chain_430.rs, core_net_chain_489*.rs.
+//! Решение 532 (шаг 7): всё выше про «сеть по умолчанию» и None — только старая база (core/chain_rec.rs legacy); в новой
+//! базе сети по умолчанию нет: tag/tag_of_dex — всегда Some(сеть), монета без сети — ошибка с причиной (chain_rec::no_net).
+//! Кто вызывает: ядро (coin_account, gas_ticker, native, registry_*, rebuild*, transfers, dirctx, net_cash и др.), report/*,
+//! api/wallets_dex.rs; тесты tests/core_chain_416.rs, core_chain_430.rs, core_net_chain_489*.rs, net_record_532.rs.
 //! От чего зависит: settings (store, read), core/types (Asset, ChainId, VenueId), engine.rs (виды площадок).
 //! Настройки: dex.chain (по площадке DEX), dex.default_chain (вся система; только при нескольких сетях).
 
@@ -46,6 +46,9 @@ pub fn chain_at(s: &Store, v: &VenueId) -> Result<ChainId, String> {
 /// Ошибки: текст — площадок DEX нет; dex.chain не задана; площадки в разных сетях, а dex.default_chain не задана или
 /// не сеть ни одной площадки DEX.
 pub fn dex_chain(s: &Store, dex: &[VenueId]) -> Result<ChainId, String> {
+    if !super::chain_rec::legacy(s) {
+        return Err(super::chain_rec::no_net());
+    }
     // Явно заданная домашняя сеть подтверждается собственной площадкой. Неподготовленная
     // соседняя площадка не меняет сеть старых записей и не останавливает профили с известной сетью.
     if dex.len() > 1
@@ -88,6 +91,9 @@ pub fn of(s: &Store, dex: &[VenueId], a: &Asset) -> Result<ChainId, String> {
 /// Что делает: канонический вид сети монеты (решение 430): сеть по умолчанию — None, иначе Some(сеть).
 /// Принимает: хранилище, площадки DEX, сеть. Возвращает: значение для Asset.chain. Ошибки: как у dex_chain.
 pub fn tag(s: &Store, dex: &[VenueId], c: &ChainId) -> Result<Option<ChainId>, String> {
+    if !super::chain_rec::legacy(s) {
+        return Ok(Some(c.clone()));
+    }
     let d = dex_chain(s, dex)?;
     if *c == d {
         Ok(None)
@@ -113,6 +119,7 @@ pub fn dexes(core: &Core) -> Vec<VenueId> {
 pub fn dex_of(s: &Store, dex: &[VenueId], chain: Option<&ChainId>) -> Result<VenueId, String> {
     if let [one] = dex
         && chain.is_none()
+        && super::chain_rec::legacy(s)
     {
         return Ok(one.clone());
     }
@@ -155,20 +162,23 @@ pub fn default_dex(core: &Core) -> Option<VenueId> {
 /// в игре ли площадка — chain_play::in_play. Принимает: ядро, площадку DEX. Ошибки: как у chain_at / dex_chain.
 pub fn tag_of_dex(core: &Core, v: &VenueId) -> Result<Option<ChainId>, String> {
     let dex = dexes(core);
-    // Площадок DEX в реестре не больше одной — сеть одна, это сеть по умолчанию (как до решения 430). Реестр бывает пуст
-    // (ядро без площадок — тесты на записанных данных, площадка ещё не зарегистрирована): ответ тот же, без настроек.
-    if dex.len() <= 1 {
+    let s = &core.inner.deps.settings;
+    // Площадок DEX в реестре не больше одной — сеть одна, это сеть по умолчанию (как до решения 430; только старая база).
+    // Реестр бывает пуст (тесты на записанных данных, площадка ещё не зарегистрирована): ответ тот же, без настроек.
+    if dex.len() <= 1 && super::chain_rec::legacy(s) {
         return Ok(None);
     }
-    let s = &core.inner.deps.settings;
     tag(s, &dex, &chain_at(s, v)?)
 }
 
 /// Что делает: сеть направления (решение 430) — сеть его монеты: биржа ↔ DEX — сеть DEX, биржа ↔ биржа — сеть перевода.
 /// Принимает: ядро, направление. Возвращает: id сети. Ошибки: как у dex_chain.
 pub fn of_dir(core: &Core, d: &Direction) -> Result<ChainId, String> {
-    // До раздельных задач циклы сохраняли None даже у другой сети.
-    if d.buy_on == d.sell_on && d.asset.chain.is_none() {
+    // До раздельных задач циклы сохраняли None даже у другой сети (старая база; в новой — сеть в записи).
+    if d.buy_on == d.sell_on
+        && d.asset.chain.is_none()
+        && super::chain_rec::legacy(&core.inner.deps.settings)
+    {
         if let Some(p) = crate::settings::evm_profiles::profile(&d.buy_on.0) {
             return Ok(ChainId(p.chain.to_owned()));
         }
@@ -179,20 +189,5 @@ pub fn of_dir(core: &Core, d: &Direction) -> Result<ChainId, String> {
     of_core(core, &d.asset)
 }
 
-/// Что делает: виды площадок реестра для сети `tag` (решение 430): все биржи и площадки DEX только этой сети (налог
-/// перевода монеты — по проверкам DEX её сети). Одна площадка DEX и сеть по умолчанию — реестр как есть, без чтения
-/// настроек. Принимает: ядро, сеть (канонический вид). Возвращает: (площадка, вид). Ошибок нет: DEX, чью сеть не
-/// прочитать, не входит.
-pub fn kinds_in(core: &Core, tag: Option<&ChainId>) -> Vec<(VenueId, VenueKind)> {
-    let kinds = rd(&core.inner.kinds).clone();
-    let dex = kinds.iter().filter(|(_, k)| *k == VenueKind::Dex).count();
-    if dex == 1 && tag.is_none() {
-        return kinds;
-    }
-    kinds
-        .into_iter()
-        .filter(|(v, k)| {
-            *k != VenueKind::Dex || tag_of_dex(core, v).is_ok_and(|t| t.as_ref() == tag)
-        })
-        .collect()
-}
+/// Виды площадок реестра для сети (решение 430; правило старой и новой базы — core/chain_rec.rs).
+pub use super::chain_rec::kinds_in;

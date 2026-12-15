@@ -62,28 +62,9 @@ pub fn read(s: &Store, dex: &[VenueId]) -> Result<Option<Native>, String> {
 /// (venue.bsc_network; None — не задано), нативную монету. Возвращает: тот же список, где у записи «тикер нативной,
 /// сеть BSC, адреса нет» стоит адрес обёртки. Список не меняется, если сеть BSC не задана или у биржи уже есть монета
 /// с адресом обёртки. Ошибок нет.
-pub fn apply(
-    mut list: Vec<CoinNetworkInfo>,
-    bsc: Option<&str>,
-    n: &Native,
-) -> Vec<CoinNetworkInfo> {
-    let Some(bsc) = bsc else { return list };
-    // Решение 431: только записи сети по умолчанию (у записей другой сети — Asset.chain, core/net_chain.rs).
-    if list
-        .iter()
-        .any(|i| i.asset.chain.is_none() && i.asset.contract == Some(n.wrapped))
-    {
-        return list;
-    }
-    for i in list.iter_mut().filter(|i| {
-        i.asset.ticker == n.ticker
-            && i.network == bsc
-            && i.asset.chain.is_none()
-            && i.asset.contract.is_none()
-    }) {
-        i.asset.contract = Some(n.wrapped);
-    }
-    list
+pub fn apply(list: Vec<CoinNetworkInfo>, bsc: Option<&str>, n: &Native) -> Vec<CoinNetworkInfo> {
+    // Решение 532: правило записи одно на все сети (native_nets.rs apply_in); здесь — записи без сети (старая база).
+    super::native_nets::apply_in(list, bsc, n, None)
 }
 
 /// Справочник сетей биржи с сопоставлением нативной монеты по текущим настройкам (read + apply).

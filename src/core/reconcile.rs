@@ -243,7 +243,7 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, CheckedWallets) {
             };
             // BNB на DEX (решение 62): нативный + WBNB (адаптер отдаёт WBNB в locked строки BNB) минус резерв на газ —
             // резерв монетами сделки не считается; резерв не задан — сверить нельзя, это и есть причина.
-            let native = super::reconcile_key::is_native_key(core, key);
+            let native = super::reconcile_key::is_native_key_at(core, ev, key);
             let have = match super::native::spendable(core, ev, native, ticker, total) {
                 Ok(h) => h,
                 Err(e) => {

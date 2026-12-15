@@ -30,6 +30,8 @@ pub struct Data {
     pub history: Vec<Hist>,
     /// Строки, которые не прочитались (вид и id), — для отчёта прогона.
     pub skipped: Vec<String>,
+    /// Решение 532: у копии arb.sqlite метка новой базы (storage/base_mark.rs) — записи без сети не BSC.
+    pub new_base: bool,
 }
 
 /// Что делает: открыть файл SQLite только на чтение и проверить, что в нём есть таблица. Принимает: путь, имя
@@ -111,6 +113,7 @@ pub fn load(arb: &Connection, ledger: &Connection) -> Result<Data, String> {
         .and_then(|it| it.collect::<Result<Vec<_>, _>>())
         .map_err(|e| format!("settings: {e}"))?;
     let history = super::settings_at::history(arb)?;
+    let new_base = crate::storage::base_mark::read(arb).map_err(|e| format!("base_meta: {e}"))?;
     Ok(Data {
         episodes,
         windows,
@@ -118,5 +121,6 @@ pub fn load(arb: &Connection, ledger: &Connection) -> Result<Data, String> {
         settings,
         history,
         skipped,
+        new_base,
     })
 }

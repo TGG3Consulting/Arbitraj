@@ -46,7 +46,8 @@ async fn gather_with_snapshot(core: &Core, snapshot: Option<Snapshot>) -> Inputs
         ..Default::default()
     };
     // Решение 430: адрес кошелька один на все сети — читается у площадки DEX сети по умолчанию (core/chain.rs).
-    let dex = crate::core::chain::default_dex(core);
+    // Решение 532: в новой базе сети по умолчанию нет — единственная площадка DEX (chain_rec::sole; отчёт, не запись).
+    let dex = crate::core::chain_rec::sole(s, &crate::core::chain::dexes(core));
     for w in s.accounts().wallets() {
         rows.names.insert(w.id.clone(), w.name.clone());
         let addr = match &dex {

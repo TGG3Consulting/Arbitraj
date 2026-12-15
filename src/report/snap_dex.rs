@@ -70,8 +70,12 @@ pub async fn wallets(
     // Решение 430: одна площадка DEX — кошельки на площадке DEX сети по умолчанию (как раньше). Решение 432: площадок
     // DEX несколько — кошелёк на каждой (своя сеть: свой газ, USDT, монеты сделок), подпись «…, сеть <dex.chain>».
     let all = crate::core::chain::dexes(core);
+    // Решение 532: выбор отчёта, не запись — в новой базе единственная площадка DEX (chain_rec::sole).
     let dexes: Vec<Option<VenueId>> = if all.len() < 2 {
-        vec![crate::core::chain::default_dex(core)]
+        vec![crate::core::chain_rec::sole(
+            &core.inner.deps.settings,
+            &all,
+        )]
     } else {
         all.into_iter().map(Some).collect()
     };

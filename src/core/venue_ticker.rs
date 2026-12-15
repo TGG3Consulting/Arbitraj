@@ -90,11 +90,12 @@ pub fn asset_back(core: &Core, venue: &VenueId, asset: Asset) -> Asset {
     if asset.contract.is_none()
         && is_quote(core, venue, &asset.ticker)
         && !quote_multi_chain(core, venue, &asset)
-        && let Ok(a) = super::registry_chains::usdt_of(core, asset.chain.as_ref())
+        && let Some(chain) = super::chain_rec::quote_net(core, venue, &asset)
+        && let Ok(a) = super::registry_chains::usdt_of(core, chain.as_ref())
     {
-        // Решение 416 (ревью С-2): сеть — исходной монеты (не теряется).
+        // Решение 416 (ревью С-2): сеть — исходной монеты (не теряется); решение 532 — в новой базе явная (quote_net).
         return Asset {
-            chain: asset.chain,
+            chain,
             ticker: asset.ticker,
             contract: Some(a),
         };

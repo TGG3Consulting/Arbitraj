@@ -6,7 +6,8 @@
 //! Решение 176: в чате «Неудачные» показываются и недоступные кнопки (причина — по нажатию), в «Общем» — как раньше.
 //! Решение 408: у записи «своих монет не видно» — ещё «Открыть сделку <ID>» сделок-держателей (ManualRecord.holders).
 //! Кто вызывает: notify/mirror.rs, notify/menu.rs (экран «Ручное управление» меню).
-//! От чего зависит: core/types/manual_feed.rs, notify/callback.rs (encode, предел callback_data 64 байта).
+//! От чего зависит: core/types/manual_feed.rs, notify/callback.rs (encode, предел callback_data 64 байта),
+//! notify/alert_card.rs (карточка сделки, решение 527), notify/tg_text.rs (предел длины пачки).
 //! Настройки: нет.
 //!
 //! callback_data кнопки записи — «<код кнопки>:<ключ записи>», например «sell_now:a.<id алерта>».
@@ -112,6 +113,22 @@ pub fn batch_message_for(
     header: &str,
     all: bool,
 ) -> (String, Option<Value>) {
+    // Ревью 527: с карточкой у каждой записи (3 строки) пачка длиннее; fit_text режет хвост — у дальних записей
+    // пропали бы «Сделка: <id>» и поля, а кнопки остались бы. Не влезает с карточками — пачка без них (как до 527).
+    let full = batch_text(recs, header, all, true);
+    if super::tg_text::fits(&full.0) {
+        return full;
+    }
+    batch_text(recs, header, all, false)
+}
+
+/// Сборка пачки; card — с карточкой сделки у каждой записи. Принимает: записи, заголовок, all, card. Ошибок нет.
+fn batch_text(
+    recs: &[&ManualRecord],
+    header: &str,
+    all: bool,
+    card: bool,
+) -> (String, Option<Value>) {
     let many = recs.len() > 1;
     let mut text = header.to_string();
     let mut rows = Vec::new();
@@ -130,7 +147,11 @@ pub fn batch_message_for(
         };
         // Решение 164: у записи свой заголовок — вид записи не повторяем.
         // Решение 527: карточка сделки у каждой записи пачки (telegram() дополняет только первую «Сделка:»).
-        let body = super::alert_card::with_card(&r.text);
+        let body = if card {
+            super::alert_card::with_card(&r.text)
+        } else {
+            r.text.clone()
+        };
         if super::human::has_head(&r.text) {
             text.push_str(&format!("\n\n{num}{body}"));
         } else {

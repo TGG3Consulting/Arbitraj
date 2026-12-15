@@ -196,7 +196,7 @@ impl BusySum {
                     b.at.format("%H:%M:%S"),
                     over.to_lowercase(),
                     r(w),
-                    self.total(b.invested)
+                    self.total(b.invested, LQ)
                 )
             }
             _ => match &self.last_reject {
@@ -222,7 +222,9 @@ impl BusySum {
     }
 
     /// «итого сделка + сверх» — вложение сделки плюс вложение теневого максимума. Пусто — сделки нет.
-    fn total(&self, v: Decimal) -> String {
+    /// Принимает: вложение максимума, валюту сети (решение 530).
+    #[allow(non_snake_case)]
+    fn total(&self, v: Decimal, LQ: &str) -> String {
         match self.base() {
             Some((b, plan)) => format!(
                 "; итого сделка + сверх = {} {LQ}{}",

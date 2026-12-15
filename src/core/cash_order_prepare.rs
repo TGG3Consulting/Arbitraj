@@ -47,7 +47,7 @@ pub async fn before_send(
     };
     let held_bucket = bucket.clone();
     // Решение 530: валюта сети площадки корзины — обязательства возврата считаются в ней.
-    let net = super::net_cash::of_venue(&a.core, &a.req.venue).ok();
+    let net = crate::core::net_cash::of_venue(&a.core, &a.req.venue).ok();
     let own = a.req.deal_id.clone();
     let owner = a.credentials.clone();
     let key = a.key.clone();

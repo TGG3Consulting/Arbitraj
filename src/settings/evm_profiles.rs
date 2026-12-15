@@ -176,8 +176,8 @@ impl ChainMeta {
     }
 }
 
-/// Решение 530: зашитой валюты учёта (бывший LEDGER_QUOTE = "USDT") нет — валюта своя у каждой сети
-/// (settings/net_currency.rs, core/net_cash.rs).
+// Решение 530: зашитой валюты учёта (бывший LEDGER_QUOTE = "USDT") нет — валюта своя у каждой сети
+// (settings/net_currency.rs, core/net_cash.rs).
 
 pub fn uses_settlement_contract(s: &Store, venue: &str) -> bool {
     s.get_exact("dex.settlement_contract", &Scope::Venue(venue.into()))

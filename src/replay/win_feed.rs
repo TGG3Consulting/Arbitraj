@@ -3,6 +3,7 @@
 //! заём строки, без выделения памяти) отсекает не-кадры и кадры бирж без запросов; кадр запрашиваемой биржи
 //! применяется сразу или ждёт в очереди биржи (правило — шапка win_walk.rs). Вынесено из win_walk.rs 14.12.2026
 //! (размер файла), логика та же.
+//! Разбор кадра — replay/tap_fast.rs (без serde_json::Value, тот же кадр, что window_tap::parse; 15.12.2026).
 //! Кто вызывает: replay/win_walk.rs.
 //! От чего зависит: replay/book_walk.rs (Frame), replay/win_walk.rs (Lane), core/window_tap.rs.
 //! Настройки: нет.
@@ -44,10 +45,7 @@ pub(super) fn feed(
             return;
         }
     }
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(line) else {
-        return;
-    };
-    let Some(f) = crate::core::window_tap::parse(&val) else {
+    let Some(f) = super::tap_fast::parse(line) else {
         return;
     };
     if f.stream == TapStream::Trades {

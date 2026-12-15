@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 
 use crate::core::types::{Asset, OrderBook, PriceLevel, TapView, VenueId};
-use crate::core::window_at::{BookAt, Decode, books_before, ns_time};
+use crate::core::window_at::{BookAt, Decode, ns_time};
 use crate::core::window_book::Book;
 use crate::gateway::tap::{TapData, TapStream};
 
@@ -39,20 +39,20 @@ pub(super) struct State {
     dropped: Option<String>,
     /// Сколько кадров биржи уже применено; момент последнего запроса.
     next: usize,
-    last_ns: Option<i64>,
+    pub(super) last_ns: Option<i64>,
 }
 
 /// Кадры одной биржи и состояние.
 struct Lane {
     frames: Vec<Frame>,
-    /// Время кадров в файле не убывает — шаг вперёд точен.
+    /// Время кадров в файле не убывает — шаг вперёд точен; иначе — book_unsorted.rs.
     sorted: bool,
+    order: Option<super::book_unsorted::Order>,
     st: State,
 }
 
 /// Инкрементальный стакан окна (см. шапку).
 pub struct Walk<'a> {
-    rows: &'a [String],
     asset: Asset,
     decode: Decode<'a>,
     lanes: HashMap<VenueId, Lane>,
@@ -63,10 +63,7 @@ impl<'a> Walk<'a> {
     pub fn new(rows: &'a [String], asset: &Asset, decode: Decode<'a>) -> Walk<'a> {
         let mut lanes: HashMap<VenueId, Lane> = HashMap::new();
         for r in rows {
-            let Ok(v) = serde_json::from_str::<serde_json::Value>(r) else {
-                continue;
-            };
-            let Some(f) = crate::core::window_tap::parse(&v) else {
+            let Some(f) = super::tap_fast::parse(r) else {
                 continue;
             };
             if f.stream == TapStream::Trades {
@@ -75,6 +72,7 @@ impl<'a> Walk<'a> {
             let lane = lanes.entry(f.venue).or_insert_with(|| Lane {
                 frames: vec![],
                 sorted: true,
+                order: None,
                 st: State::default(),
             });
             if lane.frames.last().is_some_and(|p| p.recv_ns > f.recv_ns) {
@@ -86,8 +84,10 @@ impl<'a> Walk<'a> {
                 data: f.data,
             });
         }
+        for l in lanes.values_mut().filter(|l| !l.sorted) {
+            l.order = Some(super::book_unsorted::Order::new(&l.frames));
+        }
         Walk {
-            rows,
             asset: asset.clone(),
             decode,
             lanes,
@@ -101,17 +101,9 @@ impl<'a> Walk<'a> {
             // Кадров биржи нет — состояние пустое, как у books_before.
             return pick(v, &self.asset, &State::default());
         };
-        if !lane.sorted {
-            let mut got = books_before(
-                self.rows,
-                std::slice::from_ref(v),
-                &self.asset,
-                before_ns,
-                self.decode,
-            );
-            return got
-                .remove(v)
-                .unwrap_or_else(|| pick(v, &self.asset, &State::default()));
+        if let Some(o) = &mut lane.order {
+            o.advance(&lane.frames, &mut lane.st, v, before_ns, self.decode);
+            return pick(v, &self.asset, &lane.st);
         }
         if lane.st.last_ns.is_some_and(|l| before_ns < l) {
             lane.st = State::default();

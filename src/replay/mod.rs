@@ -13,6 +13,7 @@
 //! Настройки: модели — из истории настроек на момент (settings_at.rs).
 
 pub mod assemble;
+pub mod book_unsorted;
 pub mod book_walk;
 pub mod calcs;
 pub mod ckpt;
@@ -44,6 +45,7 @@ pub mod sched_src;
 pub mod settings_at;
 pub mod sides;
 pub mod source;
+pub mod tap_fast;
 pub(crate) mod win_feed;
 pub mod win_job;
 pub mod win_scan;

@@ -142,10 +142,7 @@ pub fn scan(path: &Path) -> std::io::Result<Scan> {
             Ok(e) if e.kind == "dex" => pts.extend(point(row, l)),
             Ok(_) => {}
             Err(_) => {
-                let Ok(v) = serde_json::from_str::<Value>(l) else {
-                    continue;
-                };
-                if let Some(f) = crate::core::window_tap::parse(&v) {
+                if let Some(f) = super::tap_fast::parse(l) {
                     if f.stream != TapStream::Trades {
                         frame(&f.venue.0, f.recv_ns);
                     }

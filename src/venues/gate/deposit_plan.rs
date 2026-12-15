@@ -14,6 +14,7 @@
 //! - transient: сбой «временной» причины (секреты закрыты, связь, срок, лимит) — монета повторяется, как только причина
 //!   устранена; иные сбои (ввод закрыт, адреса нет, memo) — до следующего полного круга.
 //! - stops_round: секреты закрыты — остальные запросы круга упадут так же; круг прекращается, монеты — в повтор.
+//!
 //! Минимум Gate — на валюту, не на сеть (min_deposit_amount верхнего уровня DepositAddress; у MultiChainAddressItem
 //! только min_confirms — SDK gateapi-python docs/DepositAddress.md, MultiChainAddressItem.md; живая запись
 //! tests/data/base_circle_2026-11-29/gate_deposit_address_baseevm.json): один запрос даёт минимум всем сетям монеты.

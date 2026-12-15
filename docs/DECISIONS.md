@@ -1466,3 +1466,6 @@ core.route_funds «снято человеком»). Синхронно, сво�
 (6) Дополнение судьи (Тигран 15.12: «как в других биржах»): KuCoin 115004 «withdrawal frequency is too fast» у вывода
 (живой ответ 14.12 18:24:47, кода нет в официальной таблице) — WithdrawLocked, как TOO_FAST Gate (решение 179): повтор
 того же вывода по transfer.locked_retry_ms / transfer.locked_retries_max (venues/kucoin/errors.rs).
+(7) Сторож решения 521 (tests/data/sell_band_521/trade_path_sha256.txt): хэши executor.rs, relay.rs, sell.rs,
+sell_turn_fresh.rs, trade_ops.rs обновлены под точечные вставки 528 (предел части, порог И1, удержание, пауза до
+пополнения); без предела/порога/настройки — поведение прежнее.

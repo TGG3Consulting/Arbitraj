@@ -102,6 +102,16 @@ async fn start(name: &str) -> (Core, Store, Journal) {
     let settings = Store::load(db.clone(), changes.clone(), journal.clone())
         .await
         .unwrap();
+    // Решение 530: валюта сети площадки DEX — записи в USDT.
+    settings
+        .set(
+            "dex.net_currency",
+            Scope::Venue("bsc_dex".into()),
+            Some(serde_json::json!("USDT")),
+            "тест",
+        )
+        .await
+        .unwrap();
     let notifier = Notifier {
         http: reqwest::Client::new(),
         settings: settings.clone(),

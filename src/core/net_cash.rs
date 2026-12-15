@@ -16,9 +16,40 @@ use crate::storage::journal::Level;
 
 use super::engine::{Core, lk};
 
-/// Что делает: площадка DEX сети `tag` (None — сеть по умолчанию). Принимает: ядро, сеть. Ошибки: как у chain::dex_of.
+/// Что делает: площадка DEX сети `tag` (None — сеть по умолчанию). Площадок DEX в реестре шлюза нет (процесс без
+/// адаптера DEX, ядро на записанных данных) — сеть задаётся своей вкладкой настроек: площадка с dex.net_currency
+/// (сеть `tag` — с её dex.chain); такая площадка должна быть одна. Принимает: ядро, сеть.
+/// Ошибки: как у chain::dex_of; без реестра — площадки с валютой сети нет или их несколько.
 pub fn dex_of_tag(core: &Core, tag: Option<&ChainId>) -> Result<VenueId, String> {
-    super::chain::dex_of(&core.inner.deps.settings, &super::chain::dexes(core), tag)
+    let s = &core.inner.deps.settings;
+    let dex = super::chain::dexes(core);
+    if !dex.is_empty() {
+        return super::chain::dex_of(s, &dex, tag);
+    }
+    let mut own: Vec<VenueId> = s
+        .all()
+        .into_iter()
+        .filter_map(|(n, sc, _)| match sc {
+            crate::settings::scope::Scope::Venue(v) if n == net_currency::KEY => Some(VenueId(v)),
+            _ => None,
+        })
+        .filter(|v| tag.is_none_or(|c| super::chain::chain_at(s, v).is_ok_and(|x| &x == c)))
+        .collect();
+    own.sort_by(|a, b| a.0.cmp(&b.0));
+    own.dedup();
+    match own.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => Err(
+            "площадок DEX нет — валюта сети не задана ни у одной сети (dex.net_currency)".into(),
+        ),
+        _ => Err(format!(
+            "площадок DEX в реестре нет, а валюта сети задана у нескольких ({}) — сеть не выбрать",
+            own.iter()
+                .map(|v| v.0.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
 }
 
 /// Что делает: валюта сети `tag`. Принимает: ядро, сеть (None — сеть по умолчанию). Возвращает: тикер.

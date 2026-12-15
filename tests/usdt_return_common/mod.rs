@@ -67,6 +67,16 @@ pub async fn start_with(
     for (k, sc, v) in extra {
         settings.set(k, sc, Some(v), "тест").await.unwrap();
     }
+    // Решение 530: валюта сети по умолчанию (BSC) — своя настройка площадки DEX сети; записи — в USDT.
+    settings
+        .set(
+            "dex.net_currency",
+            Scope::Venue("bsc_dex".into()),
+            Some(json!("USDT")),
+            "тест",
+        )
+        .await
+        .unwrap();
     // Котируемая монета — настройка площадки (у mexc и bingx — USDT).
     for v in ["mexc", "bingx"] {
         let sc = Scope::Venue(v.into());

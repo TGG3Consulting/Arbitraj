@@ -220,7 +220,7 @@ async fn core_tags_records_by_chain() {
         "адреса сетей не склеиваются"
     );
     assert_eq!(
-        usdt_address_in(&nets, &quote, Some(&arb)).unwrap(),
+        usdt_address_in(&nets, &quote, Some(&arb), "USDT").unwrap(),
         USDT_ARB
     );
 

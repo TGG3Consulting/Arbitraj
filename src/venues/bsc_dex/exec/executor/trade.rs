@@ -119,6 +119,8 @@ pub async fn trade(
     let qa = ctx
         .text("venue.quote_asset")
         .unwrap_or_else(|_| "расчётная монета".into());
+    // Решение 530 (решение 398 — настройки до отправки): валюта сети площадки для бюджета чаевых ниже.
+    let net_cash = ctx.text(crate::settings::net_currency::KEY).ok();
     let mut diag = sim::legs_text(&legs, &exp, &req, decs, &qa);
     let mut model = exp;
     let slot = nonces.acquire(ctx).await?;
@@ -240,7 +242,7 @@ pub async fn trade(
     let budget = crate::gateway::tip_budget::current().and_then(|mut budget| {
         let got = observed?;
         // Решение 530: расчётная монета площадки = валюте её сети (dex.net_currency).
-        if ctx.text(crate::settings::net_currency::KEY).ok().as_deref() != Some(qa.as_str()) { return None; }
+        if net_cash.as_deref() != Some(qa.as_str()) { return None; }
 
         match req.side {
             Side::Buy => {

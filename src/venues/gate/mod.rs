@@ -23,6 +23,7 @@ pub mod deposit_hold;
 pub mod deposit_info;
 pub mod deposit_min;
 pub mod deposit_plan;
+mod deposit_round;
 pub mod deposits;
 pub mod depth;
 mod destinations;

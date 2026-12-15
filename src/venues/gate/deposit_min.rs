@@ -4,8 +4,9 @@
 //! - for_deposit (ревью t172 Б1): сети одной монеты ДЛЯ ПРИЁМА — метод контракта deposit_networks_of, его зовёт только
 //!   ядро, когда у монеты-получателя нет минимума (core/deposit_min_ask.rs). Предпроверка (и для стороны вывода) и
 //!   подсказка имён сети зовут обычный coin_networks_of — адрес депозита там не запрашивается. Одновременно с запросами
-//!   сетей монеты запрашивается адрес депозита (он же даёт минимум), если он нужен (deposit_plan.rs need_fetch: минимум
-//!   не известен, сеть BSC задана, по справочнику ввод в BSC не закрыт, Gate не отказал при этом же справочнике); темп
+//!   сетей монеты запрашивается адрес депозита (он же даёт минимум), если он нужен (deposit_plan.rs pick_net: минимум
+//!   не известен, есть своя сеть, где ввод по справочнику не закрыт — BSC первой, решение 535; Gate не отказал при этом
+//!   же справочнике); минимум Gate — на валюту, один на все сети монеты (deposit_plan.rs, шапка); темп
 //!   таких запросов — не чаще venue.deposit_info_requests_per_sec (если задана). Сбой адреса справочник монеты не
 //!   роняет (deposit_plan.rs combine): сети возвращаются, минимум остаётся неизвестным, причина — в журнал
 //!   venue.deposit_info; отказ не по временной причине («deposit disabled») запоминается до нового справочника.
@@ -13,16 +14,16 @@
 //! - Networks: последний справочник без учёта возраста (флаги ввода для круга), известен ли минимум, счётчик и толчок
 //!   удачного получения справочника (повтор круга после сбоя).
 //!
-//! Кто вызывает: mod.rs (deposit_networks_of), wallet.rs (note_deposit, shared), deposit_info.rs.
+//! Кто вызывает: mod.rs (deposit_networks_of), wallet.rs (note_deposit, shared), deposit_info.rs, deposit_round.rs.
 //! От чего зависит: deposit_addr.rs, deposit_plan.rs, wallet.rs (Networks), networks_parse.rs (Extra), ctx.rs.
-//! Настройки: venue.bsc_network [gate], venue.deposit_info_requests_per_sec [gate] (темп запросов адреса).
+//! Настройки: имена своих сетей [gate] (gateway/own_nets.rs: venue.bsc_network, venue.<сеть>_network),
+//! venue.deposit_info_requests_per_sec [gate] (темп запросов адреса).
 //!
 //! Официальная документация https://www.gate.com/docs/developers/apiv4/en/ : «Generate currency deposit address»
 //! GET /wallet/deposit_address?currency= (min_deposit_amount, multichain_addresses[].min_confirms).
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-
 use std::time::Duration;
 
 use crate::core::types::{Asset, CoinNetworkInfo};
@@ -31,7 +32,7 @@ use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
 use super::deposit_addr::{self, DepositAddrs};
-use super::deposit_plan::{combine, need_fetch, transient};
+use super::deposit_plan::{combine, pick_net, transient};
 use super::networks_parse::Extra;
 use super::symbols::Symbols;
 use super::wallet::Networks;
@@ -49,13 +50,13 @@ impl Networks {
         m.get(ticker).is_some_and(|e| e.deposit_min.is_some())
     }
 
-    /// Ввод монеты в сети `bsc` по последнему справочнику: None — справочника нет; Some(false) — закрыт или сети нет.
-    /// Принимает: тикер, сеть BSC. Ошибок нет.
-    pub fn deposit_open(&self, ticker: &str, bsc: &str) -> Option<bool> {
+    /// Ввод монеты в сети `net` по последнему справочнику: None — справочника нет; Some(false) — закрыт или сети нет.
+    /// Принимает: тикер, имя сети Gate. Ошибок нет.
+    pub fn deposit_open(&self, ticker: &str, net: &str) -> Option<bool> {
         let list = self.latest()?;
         let rec = list
             .iter()
-            .find(|n| n.asset.ticker == ticker && n.network == bsc);
+            .find(|n| n.asset.ticker == ticker && n.network == net);
         Some(rec.is_some_and(|n| n.deposit_enabled))
     }
 
@@ -144,7 +145,7 @@ pub async fn for_deposit(
     Ok(list)
 }
 
-/// Что делает: адрес депозита монеты, если он нужен (need_fetch), в темпе venue.deposit_info_requests_per_sec.
+/// Что делает: адрес депозита монеты в своей сети, где он нужен (pick_net), в темпе venue.deposit_info_requests_per_sec.
 /// Принимает: окружение, справочник сетей, кэш адресов, тикер. Возвращает: Ok — запрос не нужен или прошёл.
 /// Ошибки: сбой запроса адреса (отказ не по временной причине — ещё и запоминается до нового справочника).
 async fn want_min(
@@ -153,27 +154,26 @@ async fn want_min(
     addrs: &DepositAddrs,
     ticker: &str,
 ) -> GatewayResult<()> {
-    let bsc = ctx.text("venue.bsc_network").unwrap_or_default();
+    // Решение 535: свои сети биржи (не заданы — как раньше без venue.bsc_network: запроса нет).
+    let Ok(own) = crate::gateway::own_nets::read(&ctx.settings, ctx.at()) else {
+        return Ok(());
+    };
     let generation = nets.fetched_gen();
     let refused = {
         let r = nets.refused.read().unwrap_or_else(|p| p.into_inner());
         r.get(ticker) == Some(&generation)
     };
-    if !need_fetch(
-        nets.min_known(ticker),
-        &bsc,
-        nets.deposit_open(ticker, &bsc),
-        refused,
-    ) {
+    let open = |n: &str| nets.deposit_open(ticker, n);
+    let Some(net) = pick_net(nets.min_known(ticker), own.names(), &open, refused) else {
         return Ok(());
-    }
+    };
     pace(ctx, nets).await;
     let a = Asset {
         chain: None,
         ticker: ticker.to_string(),
         contract: None,
     };
-    match deposit_addr::fetch(ctx, addrs, nets, &a, &bsc).await {
+    match deposit_addr::fetch(ctx, addrs, nets, &a, net).await {
         Ok(_) => Ok(()),
         Err(e) => {
             if !transient(e.code) && !nets.min_known(ticker) {

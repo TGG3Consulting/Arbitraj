@@ -1,26 +1,29 @@
 //! Файл: venues/gate/deposit_info.rs
 //! Что делает: фоновое обновление сведений депозита Gate по монетам подписки (решение 143). Минимум депозита Gate
 //! отдаёт только в ответе адреса депозита (min_deposit_amount), а не в справочниках монет. По монетам подписки адрес
-//! депозита в сети BSC запрашивается фоном с паузой между запросами; минимум и подтверждения сети попадают в сведения
-//! монет и сразу — в собранный справочник сетей (wallet.rs note_deposit, решение 387): ядро видит их со следующим
+//! депозита в СЕТИ МОНЕТЫ (решение 535: имя сети Gate по сети монеты — gateway/own_nets.rs; монета BSC старой
+//! базы — venue.bsc_network, как раньше) запрашивается фоном с паузой между запросами (deposit_round.rs); минимум и
+//! подтверждения сети попадают в сведения монет и сразу — в собранный справочник сетей (wallet.rs note_deposit, решение 387): ядро видит их со следующим
 //! опросом справочника. Годный адрес заодно попадает в кэш адресов (deposit_addr.rs).
 //! Решение 387 (живой факт 16–17.11: после перезапуска «→ gate» 14 минут без минимума, круг ~1070 монет по одной при
 //! 2 запросах/с, сбой у 728 — «deposit disabled»):
-//! - что и в каком порядке спрашивать — deposit_plan.rs: монеты с закрытым по справочнику вводом в сети BSC (и без
-//!   сети BSC) не спрашиваются; сначала монеты с неизвестным минимумом. Монеты, нужные расчёту сейчас, ядро
-//!   запрашивает само, не дожидаясь круга (core/deposit_min_ask.rs → deposit_networks_of → deposit_min.rs for_deposit);
+//! - что и в каком порядке спрашивать — deposit_plan.rs plan_by: монеты с закрытым по справочнику вводом в своей сети
+//!   (без своей сети, без имени сети) не спрашиваются; сначала монеты с неизвестным минимумом. Монеты, нужные расчёту
+//!   сейчас, ядро запрашивает само, не дожидаясь круга (core/deposit_min_ask.rs → deposit_networks_of → deposit_min.rs for_deposit);
 //! - повтор после сбоя временной причины (секреты закрыты, связь, лимит — deposit_plan.rs transient): только монеты
 //!   со сбоем, сразу как справочник сетей Gate снова получен удачно (после разблокировки секретов ядро перечитывает
 //!   справочники — Core::secrets_changed) или по сроку полного круга; секреты закрыты — круг прекращается сразу
 //!   (остальные запросы упали бы так же), монеты — в повтор;
 //! - пауза venue.deposit_info_refresh_s между полными кругами прерывается сменой настроек круга (venue.deposit_info_*,
-//!   venue.bsc_network, venue.deposit_min_absent_ok — вся система или gate): сразу новый полный круг.
+//!   имена своих сетей venue.bsc_network / venue.<сеть>_network, venue.deposit_min_absent_ok — вся система или gate):
+//!   сразу новый полный круг.
 //!
 //! Итог круга — одна запись в журнал (сколько получено, у каких монет сбой — первые из списка, сколько не спрашивались).
 //! Кто вызывает: subs.rs (запуск при новом списке монет подписки, как обновление комиссий — решение 131).
-//! От чего зависит: deposit_addr.rs, deposit_plan.rs, deposit_min.rs, wallet.rs (Networks), ctx.rs, settings/wait.rs,
-//! settings/live.rs.
-//! Настройки: venue.deposit_info_requests_per_sec [gate], venue.deposit_info_refresh_s [gate], venue.bsc_network [gate].
+//! От чего зависит: deposit_plan.rs, deposit_round.rs (запросы круга, итог), deposit_addr.rs, wallet.rs (Networks),
+//! ctx.rs, gateway/own_nets.rs, settings/wait.rs, settings/live.rs.
+//! Настройки: venue.deposit_info_requests_per_sec [gate], venue.deposit_info_refresh_s [gate], имена своих сетей [gate]
+//! (gateway/own_nets.rs read: старая база — venue.bsc_network обязательна, как раньше; новая — хоть одна своя сеть).
 //! Не заданы — круг ждёт настройку (запись в журнал) и продолжает сам, когда их зададут.
 //!
 //! Официальная документация https://www.gate.com/docs/developers/apiv4/en/ : «Generate currency deposit address»
@@ -33,35 +36,20 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use crate::core::types::Asset;
+use crate::gateway::own_nets;
 use crate::settings::live::Watch;
 use crate::settings::scope::Scope;
 use crate::settings::wait::{Note, until_ok};
 use crate::storage::journal::Level;
 
 use super::ctx::Ctx;
-use super::deposit_addr::{self, DepositAddrs};
-use super::deposit_plan::{Plan, plan, stops_round, transient};
+use super::deposit_addr::DepositAddrs;
+use super::deposit_plan::plan_by;
+use super::deposit_round::{net_of, round, summary};
 use super::wallet::Networks;
 
-/// Сколько монет со сбоем показывать в записи журнала (остальные — числом). Не настройка: формат текста записи.
-const SHOW_FAILED: usize = 10;
-/// Настройки круга, смена которых прерывает паузу (префиксы имён для Watch).
-const WATCHED: [&str; 3] = [
-    "venue.deposit_info_",
-    "venue.bsc_network",
-    "venue.deposit_min_absent_ok",
-];
-
-/// Итог одного круга.
-#[derive(Default)]
-struct Round {
-    ok: usize,
-    failed: Vec<String>,
-    /// Монеты со сбоем временной причины (и не спрошенные после «секреты закрыты») — в повтор.
-    retry: HashSet<String>,
-    /// Не спрошены: круг прекращён (секреты закрыты).
-    skipped: usize,
-}
+/// Настройки круга, смена которых прерывает паузу (префиксы имён для Watch); и имена своих сетей (watched).
+const WATCHED: [&str; 2] = ["venue.deposit_info_", "venue.deposit_min_absent_ok"];
 
 /// Чем закончилось ожидание.
 enum Wake {
@@ -85,7 +73,7 @@ pub async fn refresh_loop(ctx: Ctx, nets: Networks, addrs: DepositAddrs, assets:
             Ok((
                 ctx.int("venue.deposit_info_requests_per_sec")?,
                 ctx.int("venue.deposit_info_refresh_s")?,
-                ctx.text("venue.bsc_network")?,
+                own_nets::read(&ctx.settings, ctx.at()).map_err(|e| ctx.tag(e))?,
             ))
         };
         let note = Note {
@@ -93,7 +81,7 @@ pub async fn refresh_loop(ctx: Ctx, nets: Networks, addrs: DepositAddrs, assets:
             kind: "venue.deposit_info",
             venue: Some(super::ctx::ID),
         };
-        let Some((rate, period, bsc)) = until_ok(
+        let Some((rate, period, own)) = until_ok(
             &ctx.settings,
             note,
             "Сведения депозита Gate (минимум)",
@@ -104,8 +92,7 @@ pub async fn refresh_loop(ctx: Ctx, nets: Networks, addrs: DepositAddrs, assets:
             return;
         };
         // Подписка на настройки и метка справочника — до круга: изменение во время круга не теряется.
-        let names = WATCHED.iter().map(|s| s.to_string()).collect();
-        let mut w = Watch::new(ctx.settings.subscribe(), names);
+        let mut w = Watch::new(ctx.settings.subscribe(), watched());
         let generation = nets.fetched_gen();
         let full = retry.is_none();
         if full {
@@ -113,21 +100,22 @@ pub async fn refresh_loop(ctx: Ctx, nets: Networks, addrs: DepositAddrs, assets:
         }
         let dir = nets.latest();
         let known = |t: &str| nets.min_known(t);
-        let p = plan(
+        let name = |a: &Asset| net_of(&ctx, &own, a);
+        let p = plan_by(
             &assets,
             dir.as_deref().map(Vec::as_slice),
-            &bsc,
+            &name,
             &known,
             retry.as_ref(),
         );
         let gap = Duration::from_secs_f64(1.0 / rate.max(1) as f64);
-        let r = round(&ctx, &nets, &addrs, &p.ask, &bsc, gap).await;
+        let r = round(&ctx, &nets, &addrs, &p, gap).await;
         let level = if r.failed.is_empty() {
             Level::Info
         } else {
             Level::Warn
         };
-        let msg = summary(full, &p, &r);
+        let msg = summary(full, &p, &r, ctx.settings.legacy_base());
         let _ = ctx
             .journal
             .write(level, "venue.deposit_info", Some(super::ctx::ID), msg, None)
@@ -141,36 +129,15 @@ pub async fn refresh_loop(ctx: Ctx, nets: Networks, addrs: DepositAddrs, assets:
     }
 }
 
-/// Что делает: запросы адреса депозита по плану с паузой `gap` между ними. Принимает: окружение, справочник сетей,
-/// кэш адресов, монеты, сеть BSC, паузу. Возвращает: итог круга. Ошибок нет (сбои — в итог).
-async fn round(
-    ctx: &Ctx,
-    nets: &Networks,
-    addrs: &DepositAddrs,
-    ask: &[Asset],
-    bsc: &str,
-    gap: Duration,
-) -> Round {
-    let mut r = Round::default();
-    for (i, a) in ask.iter().enumerate() {
-        match deposit_addr::fetch(ctx, addrs, nets, a, bsc).await {
-            Ok(_) => r.ok += 1,
-            Err(e) => {
-                if transient(e.code) {
-                    r.retry.insert(a.ticker.clone());
-                }
-                r.failed.push(format!("{} ({})", a.ticker, e.message));
-                if stops_round(e.code) {
-                    let rest = &ask[i + 1..];
-                    r.retry.extend(rest.iter().map(|b| b.ticker.clone()));
-                    r.skipped = rest.len();
-                    break;
-                }
-            }
-        }
-        tokio::time::sleep(gap).await;
-    }
-    r
+/// Префиксы настроек для Watch: WATCHED и имена своих сетей (own_nets BSC и OTHER). Ошибок нет.
+fn watched() -> Vec<String> {
+    let nets = std::iter::once(own_nets::BSC).chain(own_nets::OTHER);
+    WATCHED
+        .iter()
+        .copied()
+        .chain(nets)
+        .map(str::to_string)
+        .collect()
 }
 
 /// Что делает: ждёт следующего круга — смены настроек круга, срока полного круга `until`, а при `retry` ещё и
@@ -210,46 +177,4 @@ fn ours(s: &Scope) -> bool {
         Scope::Venue(v) => v == super::ctx::ID,
         _ => false,
     }
-}
-
-/// Текст итога круга. Принимает: полный ли круг, план, итог. Возвращает: строку. Ошибок нет.
-fn summary(full: bool, p: &Plan, r: &Round) -> String {
-    let what = if full {
-        ""
-    } else {
-        " (повтор после сбоя)"
-    };
-    let mut m = format!("Сведения депозита Gate{what}: получены по {} монетам", r.ok);
-    if !r.failed.is_empty() {
-        let shown: Vec<&str> = r
-            .failed
-            .iter()
-            .take(SHOW_FAILED)
-            .map(String::as_str)
-            .collect();
-        m.push_str(&format!(
-            ", сбой у {}: {}",
-            r.failed.len(),
-            shown.join("; ")
-        ));
-        if r.failed.len() > SHOW_FAILED {
-            m.push_str(&format!(" и ещё {}", r.failed.len() - SHOW_FAILED));
-        }
-    }
-    if r.skipped > 0 {
-        m.push_str(&format!("; круг прекращён, не спрошены ещё {}", r.skipped));
-    }
-    if p.closed > 0 || p.no_bsc > 0 {
-        m.push_str(&format!(
-            "; не спрашивались: ввод в сети BSC закрыт — {}, сети BSC нет — {}",
-            p.closed, p.no_bsc
-        ));
-    }
-    if !r.retry.is_empty() {
-        m.push_str(&format!(
-            "; повтор {} монет — как только справочник Gate снова получен (разблокировка секретов, связь)",
-            r.retry.len()
-        ));
-    }
-    m
 }

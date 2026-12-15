@@ -131,13 +131,10 @@ pub fn feed(core: &Core, cash: &str, tag: Option<&ChainId>) -> Address {
     *core.inner.networks.write().unwrap() = nets;
     match tag {
         None => *core.inner.usdt.write().unwrap() = Ok(addr),
-        Some(c) => drop(
-            core.inner
-                .usdt_other
-                .write()
-                .unwrap()
-                .insert(c.clone(), addr),
-        ),
+        Some(c) => {
+            let mut other = core.inner.usdt_other.write().unwrap();
+            other.insert(c.clone(), addr);
+        }
     }
     addr
 }

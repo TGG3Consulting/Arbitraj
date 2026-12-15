@@ -46,6 +46,11 @@ pub struct Cap {
 }
 
 impl Cap {
+    /// Предел части F_h. Ошибок нет.
+    pub fn limit(&self) -> Decimal {
+        self.cap
+    }
+
     /// Предел части для сделки на момент решения. Принимает: сделку, количество части. Ошибок нет.
     pub fn of(deal: &Deal, cap: Decimal) -> Self {
         Cap {
@@ -68,6 +73,18 @@ pub fn here<'a>(
 ) -> Pin<Box<dyn Future<Output = Option<Part>> + Send + 'a>> {
     // Будущее в куче, собирается вне кадра вызывающего (стек CI core_manual_sell_235).
     Box::pin(here_in(core, deal))
+}
+
+/// Решение 528 (Б1): «здесь» на количестве s — котировка продажи s кошельком сделки (непроданное = 0). Принимает:
+/// ядро, сделку, s. Возвращает: выручку чистыми; None — котировки нет. Ошибок нет.
+pub async fn quote_at(core: &Core, deal: &Deal, s: Decimal) -> Option<Decimal> {
+    let mut part = deal.clone();
+    part.qty = s;
+    let raw = Box::pin(super::sell_turn_fresh::once(core, &part)).await;
+    Box::pin(super::sell_turn_fresh::settled(core, &part, raw))
+        .await
+        .ok()
+        .map(|(net, _, _)| net)
 }
 
 /// Тело here. Принимает и возвращает: как here. Ошибок нет.

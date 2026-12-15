@@ -153,7 +153,27 @@ pub async fn value_parts(
     qty: Decimal,
     acc_to: Option<&DexAccountId>,
 ) -> Result<Parts, String> {
+    value_parts_s(core, from, to, a, qty, acc_to, None).await
+}
+
+/// Решение 528: как value_parts, но продаётся на цели только часть `sell` (монет отправителя, ≤ qty): min(приход
+/// всего qty, sell в единицах цели); затраты перевода — на всё qty, непроданное — 0. None — всё (как
+/// value_parts, байт в байт). Принимает и ошибки: как value_parts.
+pub async fn value_parts_s(
+    core: &Core,
+    from: &VenueId,
+    to: &VenueId,
+    a: &Asset,
+    qty: Decimal,
+    acc_to: Option<&DexAccountId>,
+    sell: Option<Decimal>,
+) -> Result<Parts, String> {
     let (arrive, costs, units) = arrival(core, from, to, a, qty, None).await?;
+    // Продаётся min(приход, S в единицах цели): затраты перевода в монете уже вычтены из прихода всего qty.
+    let arrive = match sell {
+        Some(s) if s < qty => arrive.min(units.to_sell(s)?),
+        _ => arrive,
+    };
     let (v, q) = super::trade_ops::sell_value(core, acc_to, to, a, arrive).await?;
     // Решение 222: приход меньше шага / minQty / minNotional пары цели (dust.rs, решение 66) — продать там нельзя,
     // выручка 0 (остаются только затраты перевода — перегон не окупается).

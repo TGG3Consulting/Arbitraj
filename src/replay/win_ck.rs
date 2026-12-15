@@ -86,12 +86,12 @@ pub fn walk(
                 .map(|(p, v)| (*p, v.iter().map(|(i, b)| (*i, arc(b))).collect()))
                 .collect();
             let st = super::walk_save::resume(path, &w.asset, decode, &queries, &s.walk);
-            (st.map_err(file)?, s.j)
+            (Src::S(st.map_err(file)?), s.j)
         }
-        None => (
-            super::win_walk::Stream::open(path, &w.asset, decode, &queries).map_err(file)?,
-            0,
-        ),
+        None => {
+            let st = super::win_walk::Stream::open(path, &w.asset, decode, &queries);
+            (Src::S(st.map_err(file)?), 0)
+        }
     };
     let mut last = Instant::now();
     let mut since: Vec<usize> = vec![];

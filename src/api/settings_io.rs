@@ -5,7 +5,8 @@
 //!   Секреты (пароль хранилища, ключи BingX, ключ кошелька, узла, индексатора) в файл НЕ входят:
 //!   они в зашифрованном хранилище (docs/SECURITY.md), отдельный путь (api/secrets.rs).
 //! Кто вызывает: интерфейс (экран «Импорт/экспорт настроек», ui/src/pages/SettingsIO.svelte).
-//! От чего зависит: api/state.rs, api/settings_io_fmt.rs, settings (Store, Scope, SetError).
+//! От чего зависит: api/state.rs, api/settings_io_fmt.rs, api/settings_io_apply.rs (применение записей; решение 537 —
+//!   ключи области «DEX» без «@» в новой базе пишутся «id@сеть» или отклоняются с причиной).
 //! Настройки: своих нет; читает и задаёт все обычные настройки каталога.
 //!
 //! GET  /api/settings/export[?secrets=true] — TOML со всеми заданными настройками (имя+область+значение);
@@ -24,16 +25,11 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde::{Deserialize, Serialize};
 
-use crate::settings::store::SetError;
-use crate::settings::value::Scope;
-
+use super::settings_io_apply as apply;
 use super::settings_io_fmt as fmt;
 use super::state::{ApiError, AppState};
 
-/// Кто меняет настройки при импорте (в журнал изменений). Отличает импорт от правок через форму.
-const AUTHOR: &str = "import";
-
-/// Применённая запись: имя и область (как в файле).
+/// Применённая запись: имя и область, в которую записано (как в файле; решение 537 — ключ «DEX» с «@сеть»).
 #[derive(Serialize)]
 pub struct Applied {
     pub name: String,
@@ -63,7 +59,7 @@ pub struct Report {
 
 impl Report {
     /// Запоминает применённую запись.
-    fn ok(&mut self, name: &str, scope: &str) {
+    pub fn ok(&mut self, name: &str, scope: &str) {
         self.applied.push(Applied {
             name: name.to_string(),
             scope: scope.to_string(),
@@ -71,7 +67,7 @@ impl Report {
     }
 
     /// Запоминает отклонённую запись с причиной.
-    fn fail(&mut self, name: &str, scope: &str, reason: impl Into<String>) {
+    pub fn fail(&mut self, name: &str, scope: &str, reason: impl Into<String>) {
         self.failed.push(Failed {
             name: name.to_string(),
             scope: scope.to_string(),
@@ -147,38 +143,16 @@ pub async fn export(
 
 /// Импорт: принимает TOML, проверяет каждую запись по схеме и применяет через Store::set (автор «import»):
 /// работают журнал изменений и обновление на лету. Негодные записи не применяются и попадают в отчёт
-/// с причиной. Применяет поштучно; возвращает {applied, failed}.
+/// с причиной. Применяет поштучно (api/settings_io_apply.rs); возвращает {applied, failed}.
 /// Ошибки: 400 — тело не разобралось как TOML; 500 — сбой базы при записи (останавливает импорт).
 pub async fn import(State(st): State<AppState>, body: String) -> Result<Json<Report>, ApiError> {
     let file: fmt::File =
         toml::from_str(&body).map_err(|e| ApiError::bad(format!("Не разобрать TOML: {e}")))?;
     let mut report = Report::default();
-    for e in file.setting {
-        let scope = match Scope::from_key(&e.scope) {
-            Some(s) => s,
-            None => {
-                report.fail(
-                    &e.name,
-                    &e.scope,
-                    format!("неизвестная область «{}»", e.scope),
-                );
-                continue;
-            }
-        };
-        let value = match fmt::toml_to_json(&e.value) {
-            Ok(v) => v,
-            Err(reason) => {
-                report.fail(&e.name, &e.scope, reason);
-                continue;
-            }
-        };
-        match st.settings.set(&e.name, scope, Some(value), AUTHOR).await {
-            Ok(_) => report.ok(&e.name, &e.scope),
-            // Сбой базы — не вина записи: останавливаем импорт и сообщаем как внутреннюю ошибку.
-            Err(SetError::Db(err)) => return Err(ApiError::internal(err)),
-            Err(err) => report.fail(&e.name, &e.scope, err.to_string()),
-        }
-    }
+    // Поштучно через Store::set; решение 537 — ключи «DEX» без «@» в новой базе (api/settings_io_apply.rs).
+    apply::apply(&st.settings, file.setting, &mut report)
+        .await
+        .map_err(ApiError::internal)?;
     // Полный бэкап: ставим зашифрованное хранилище секретов как есть (расшифровки нет). Хранилище при этом
     // блокируется — пользователь разблокирует его исходным паролем. Ошибка установки — в отчёт, не 500.
     if let Some(s) = file.secrets {

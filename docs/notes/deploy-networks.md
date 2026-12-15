@@ -77,7 +77,7 @@ docs/DECISIONS.md:1140-1212). Новых правил памятка не вво
 3. `dex.venues` (вся система): `["base_dex"]` (только Base), `["bsc_dex"]` (только BSC). Читается только при запуске —
    перезапустить процесс (dex_venues.rs:10-11; SETTINGS_CASES.md:1688). Не задана — площадок DEX нет.
 4. Настройки сети и бирж — таблица ниже; затем общие советы первого запуска (docs/FIRST_RUN.md; Base/Ethereum —
-   docs/BASE_ETHEREUM_SETTINGS.md:35-60, 52 — узлы `bsc.node_*` в области площадки, `index.network`, натив, каналы).
+   docs/BASE_ETHEREUM_SETTINGS.md:35-63, 55 — узлы `bsc.node_*` в области площадки, `index.network`, натив, каналы).
 5. «Проверить подключение» у площадок; журналы `venue.dex_venues`, `core.subscribe`, `core.net_cash` — без отказов.
 
 **Обязательно задать в новой базе (итоги шагов 5–10).** Значения — пример Base / BSC.
@@ -85,14 +85,14 @@ docs/DECISIONS.md:1140-1212). Новых правил памятка не вво
 | Настройка | Область | Base / BSC | Без неё | Источник |
 | --- | --- | --- | --- | --- |
 | `dex.venues` | вся система | `["base_dex"]` / `["bsc_dex"]` | площадок DEX нет | SETTINGS_CASES.md:1688; DECISIONS.md:1192 |
-| `dex.chain`, `dex.evm_chain_id`, `dex.gas_mode` | площадка DEX | `base`, `8453`, `op_stack_eip1559` / `bsc`, `56`, `legacy` | Base не регистрируется; BSC — нет подписки и подписи | evm_profiles.rs:29-48, 152-160; SETTINGS_CASES.md:1230-1238, 1556, 1594; FIRST_RUN.md:149-150, 156; BASE_ETHEREUM_SETTINGS.md:39-46 |
+| `dex.chain`, `dex.evm_chain_id`, `dex.gas_mode` | площадка DEX | `base`, `8453`, `op_stack_eip1559` / `bsc`, `56`, `legacy` | Base не регистрируется; BSC — нет подписки и подписи | evm_profiles.rs:29-48, 152-160; SETTINGS_CASES.md:1230-1238, 1556, 1594; FIRST_RUN.md:149-150, 156; BASE_ETHEREUM_SETTINGS.md:42-49 |
 | `dex.gas_ticker` | площадка DEX | `ETH` / `BNB` | нет котировок и газа; подписи перевода | SETTINGS_CASES.md:1568-1575; DECISIONS.md:1166 |
 | `dex.net_currency` | площадка DEX (вкладка сети) | `USDC` / `USDT` | сеть не торгует + `net.currency_unset` | SETTINGS_CASES.md:8509-8513; DECISIONS.md:1201-1202 |
 | `venue.quote_asset` | каждая биржа сети и площадка DEX | = валюта сети: `USDC` / `USDT` | отказ направления «валюта площадок ≠ валюте сети» / «разные валюты площадок» | core/dirctx.rs:191-204; core/net_cash.rs:88-110; core/cex_net.rs:93-108; SETTINGS.md:224 |
 | `dex.block_interval_ms` | площадка DEX | `200` / любое 1…999 | Base: пулы с временем блока не котируются; BSC новой базы — то же (прежнее поведение — только в старой) | SETTINGS_CASES.md:2420; DECISIONS.md:1193; TASKS.md:28 |
 | `dex.presell_warm` | площадка DEX | не задавать, пока применимость к Base не проверена фактом / `да` | выключен (предпроверка читает слот сама) | SETTINGS_CASES.md:2431-2432; DECISIONS.md:1128, 1193; TASKS.md:28 |
-| `channel.chain` | каждый используемый канал | `base` (канал `base_public`) / `bsc` (каналы BSC) | канал не обслуживает ни одну площадку — отправки нет | SETTINGS_CASES.md:1700; DECISIONS.md:1182; BASE_ETHEREUM_SETTINGS.md:58 |
-| ключи области «DEX» | DEX | только «id@сеть»: `…@base` / `…@bsc` | ключ без «@» — отказ с причиной; в новой базе не читается | settings/dex_key.rs:96-104; DECISIONS.md:1182; SETTINGS_CASES.md:1590; TASKS.md:26 |
+| `channel.chain` | каждый используемый канал | `base` (канал `base_public`) / `bsc` (каналы BSC) | канал не обслуживает ни одну площадку — отправки нет | SETTINGS_CASES.md:1700; DECISIONS.md:1182; BASE_ETHEREUM_SETTINGS.md:61 |
+| ключи области «DEX» | DEX | только «id@сеть»: `…@base` / `…@bsc` | ключ без «@» — отказ с причиной; в новой базе не читается; импорт живой базы пишет «id@<dex.chain bsc_dex>» или отказывает с причиной (решение 537) | settings/dex_key.rs:96-104; api/settings_io_apply.rs; DECISIONS.md:1182; SETTINGS_CASES.md:1590; TASKS.md:26 |
 | `venue.<сеть>_network` | каждая биржа | `venue.base_network` (Gate `BASEEVM`) / `venue.bsc_network` | у биржи нет своей сети — NotConfigured, справочник сетей не строится | SETTINGS_CASES.md:8517-8521, 6867; DECISIONS.md:1165, 1174; TASKS.md:23, 24 |
 | `venue.<сеть>_contract_chain` | CoinEx | имя сети в /v2/assets/info | пара CoinEx неполная | SETTINGS_CASES.md:6874, 8520 |
 | лимиты сети `money.min_profit_usd`, `money.min_profit_pct`, `money.max_per_trade_usd`, `money.max_per_coin_usd`, `money.max_in_transit_usd`, `risk.max_daily_loss_usd`, `risk.drawdown_pct`, `risk.drawdown_max_usd`, `risk.max_daily_loss_total_usd` | вкладка сети (или вся система) | в валюте сети, решает Тигран | направление не включается: «не задана … ни на вкладке сети, ни у всей системы» | SETTINGS_CASES.md:8536-8541, 4381; DECISIONS.md:1152, 1154 |
@@ -134,12 +134,12 @@ docs/DECISIONS.md:1140-1212). Новых правил памятка не вво
 
 ## 4. Пробелы (не задать / не описано)
 
-1. Перенос настроек живого бота в новую базу BSC: импорт (api/settings_io.rs) не проверяет ключи «DEX» — ключи без «@»
-   записываются (api/settings.rs:79-81), но в новой базе не читаются (DECISIONS.md:1182) — DEX BSC молча без настроек.
-   Инструмента переименования «id» → «id@bsc» нет; переносить вручную или задать заново.
+1. ~~Перенос настроек живого бота в новую базу BSC: ключи «DEX» без «@»~~ — закрыто решением 537: импорт в новой базе
+   пишет их «id@<dex.chain bsc_dex>» (dex.chain — из файла или базы), сети нет — отказ ключа с причиной в отчёте
+   (api/settings_io_apply.rs). Открыто: настройки монет «coin:0x…» без сети — импорт пишет как есть, в новой базе ядро
+   ищет «0x…@сеть» (core/coin_key.rs scope_id; TASKS.md, решение 537 п. 5).
 2. Раздельные кошельки DEX сетей в ОДНОМ процессе (517 п. 7) — не сделаны для `dex_dex` и общей биржи (раздел 3).
-3. `venue.quote_asset` — записи в docs/SETTINGS_CASES.md нет; описание каталога «(USDT)» (catalog/base.rs:137) —
-   а значение у сети Base — USDC.
-4. Устаревшие строки для новой базы: docs/BASE_ETHEREUM_SETTINGS.md:37 («bsc_dex регистрируется автоматически»),
-   docs/FIRST_RUN.md:152-153 (`dex.default_chain`, `dex.venues` «сверх bsc_dex») — верны только для старой базы.
+3. ~~`venue.quote_asset` — записи нет, описание «(USDT)»~~ — закрыто решением 537 (SETTINGS_CASES.md, catalog/base.rs).
+4. ~~Устаревшие строки BASE_ETHEREUM_SETTINGS.md:37, FIRST_RUN.md:152-153~~ — закрыто решением 537 (раздельно «старая
+   база / новая база»).
 5. Gate по монетам только с сетью Base и `dex.presell_warm` для Base — не проверены фактом (TASKS.md:24; DECISIONS.md:1128).

@@ -34,6 +34,7 @@ pub mod secrets;
 pub mod server;
 pub mod settings;
 pub mod settings_io;
+pub mod settings_io_apply;
 pub mod settings_io_fmt;
 pub mod signal_log;
 pub mod state;

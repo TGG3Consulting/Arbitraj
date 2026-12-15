@@ -161,7 +161,6 @@ venue.order_final_wait_ms
 venue.order_poll_ms
 venue.order_time_in_force
 venue.pair_url_template
-venue.quote_asset
 venue.recv_window_ms
 venue.rest_fallback_url
 venue.rest_url

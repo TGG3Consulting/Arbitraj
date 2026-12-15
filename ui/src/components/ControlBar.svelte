@@ -18,6 +18,9 @@
     Решение 432: две сети и больше (Risk.chains) — строка «Сети:» с «Старт <сеть>» / «Стоп <сеть>» (POST
     /api/control/chain/{id}): новые сделки остановленной сети не начинаются, идущие доводятся; «Старт (все сети)» —
     общий. Одна сеть — плашка прежняя.
+    Решение 536: выключенная сеть (venue.enabled = нет у её площадки DEX; Risk.chains[].off) — «выключена» с причиной,
+    кнопки сети неактивны (включить — venue.enabled = да на вкладке сети, без перезапуска); включена одна сеть —
+    кнопки сети неактивны, запуск и остановка — общими «Старт» / «Стоп».
     Решение 497 (W1): ошибки записи состояния кошелька подряд (wallet_persist) — строка кошелька со счётом.
     Команды уходят ядру (POST /api/control…) и пишутся в журнал.
   Кто вызывает: App.svelte.
@@ -37,6 +40,8 @@
   const lim = $derived(r?.day?.limit);
   // Решение 432: сети площадок DEX (две и больше — кнопки по сети; одна — пусто, плашка прежняя).
   const chains = $derived(r?.chains ?? []);
+  /** Решение 536: включённых сетей меньше двух — кнопки сети не действуют (ядро отказывает, net_off.rs). */
+  const solo = $derived(chains.filter((c) => !c.off).length < 2);
   /** Решение 534: новая база — итог и лимит дня по сетям (Risk.day.nets); старая — нет поля. */
   const nets = $derived(Object.keys(r?.day?.nets ?? {}).length > 0);
   const reset = $derived(r?.day?.limit_reset);
@@ -84,7 +89,7 @@
     <span class="muted">· итог дня {r.day.date} — по сетям, в валюте каждой сети (ниже)</span>
     {/if}
     <span class="row inline">
-      <button disabled={control.busy || (r.mode === 'Running' && !chains.some((c) => !c.running))} onclick={() => setMode('Running')}>{chains.length ? 'Старт (все сети)' : 'Старт'}</button>
+      <button disabled={control.busy || (r.mode === 'Running' && !chains.some((c) => !c.running && !c.off))} onclick={() => setMode('Running')}>{chains.length ? 'Старт (все сети)' : 'Старт'}</button>
       <button class="quiet" disabled={control.busy || r.mode !== 'Running'} onclick={() => setMode('Paused')}>Пауза</button>
       <button class="quiet" disabled={control.busy || r.mode === 'Stopped'} onclick={() => setMode('Stopped')}>Стоп</button>
     </span>
@@ -93,10 +98,10 @@
         Сети:
         {#each chains as c (c.id)}
           <span class="row inline">
-            <strong class={c.running ? '' : 'muted'}>{c.id}: {c.running ? 'в работе' : 'стоит'}</strong>
+            <strong class={c.running ? '' : 'muted'}>{c.id}: {c.off ? 'выключена' : c.running ? 'в работе' : 'стоит'}</strong>
             {#if c.why}<span class="muted">({c.why})</span>{/if}
-            <button disabled={control.busy || c.running} onclick={() => setChain(c.id, true)}>Старт {c.id}</button>
-            <button class="quiet" disabled={control.busy || !c.running} onclick={() => setChain(c.id, false)}>Стоп {c.id}</button>
+            <button disabled={control.busy || c.running || c.off || solo} onclick={() => setChain(c.id, true)}>Старт {c.id}</button>
+            <button class="quiet" disabled={control.busy || !c.running || c.off || solo} onclick={() => setChain(c.id, false)}>Стоп {c.id}</button>
           </span>
         {/each}
       </div>

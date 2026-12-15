@@ -240,7 +240,10 @@ impl Core {
     pub async fn set_mode_by(&self, mode: Mode, reason: &str) -> String {
         // Решение 432: общий «Старт» человека — все сети (остановленные по сети запускаются); одна сеть — пусто, как раньше.
         if mode == Mode::Running {
-            lk(&self.inner.risk).chain_off.clear();
+            let mut r = lk(&self.inner.risk);
+            r.chain_off.clear();
+            // Решение 536: отметки стопа сетей по правилу — вместе со стопами.
+            r.chain_rule.clear();
         }
         let t = risk::set_mode(self, mode, Some(reason.into()));
         self.inner

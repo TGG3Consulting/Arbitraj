@@ -9,6 +9,8 @@
 //! новый день (UTC) снимает сам (new_day), раньше — «Старт <сеть>» или общий «Старт». Сеть одна — лимит всей системы
 //! и есть лимит сети: прежний «Стоп» (daily_limit.rs), значение — с вкладки сети.
 //! «Сбросить лимит дня» общий — отметка и у каждой сети (Book.net_resets, mark_resets).
+//! Решение 536: выключенная сеть (net_off.rs) — итог её пар остаётся на экране с отметкой «выключена», стопа по лимиту
+//! дня и уведомления у неё нет (новых сделок и так нет; идущие доводятся).
 //! Старая база (живая база BSC): ничего не считается — итог дня и общий лимит как раньше (DayView.nets пуст).
 //! Кто вызывает: daily_commit.rs (check), daily_limit.rs (view, reset — mark_resets), risk.rs (snapshot — refresh),
 //! day_roll.rs (new_day, report), notify/menu_day.rs (DayView.nets).
@@ -97,8 +99,12 @@ pub fn many(core: &Core) -> bool {
 /// для интерфейса). Ошибок нет.
 pub fn refresh(core: &Core, r: &mut Risk) {
     r.day.nets = view(core, &r.day);
+    let gone = super::net_off::off_set(core);
     for (c, x) in r.day.nets.iter_mut() {
         x.stopped = r.chain_daily.get(c).cloned();
+        if x.stopped.is_none() && gone.contains(c) {
+            x.stopped = Some(super::net_off::why());
+        }
     }
 }
 
@@ -111,6 +117,8 @@ pub fn check(core: &Core) -> (Vec<(String, String)>, Vec<String>) {
     let day = lk(&core.inner.risk).day.clone();
     let nets = view(core, &day);
     let multi = many(core);
+    // Решение 536: выключенная сеть лимитом дня не останавливается и уведомлений не шлёт (до замка риска).
+    let gone = super::net_off::off_set(core);
     let (mut stops, mut cleared) = (Vec::new(), Vec::new());
     let mut r = lk(&core.inner.risk);
     for (c, x) in &nets {
@@ -131,11 +139,11 @@ pub fn check(core: &Core) -> (Vec<(String, String)>, Vec<String>) {
             },
             amount(l.max_usd, &x.currency)
         );
-        if multi && l.exceeded && !r.chain_off.contains_key(c) {
+        if multi && l.exceeded && !gone.contains(c) && !r.chain_off.contains_key(c) {
             r.chain_off.insert(c.clone(), text.clone());
             r.chain_daily.insert(c.clone(), text.clone());
             stops.push((c.clone(), text));
-        } else if !l.exceeded && was && r.chain_daily.contains_key(c) {
+        } else if !l.exceeded && was && !gone.contains(c) && r.chain_daily.contains_key(c) {
             cleared.push(format!(
                 "Лимит дня сети сейчас не превышен: {text}. Стоп сети снимется сам с новым днём (UTC) — или «Старт {c}»"
             ));

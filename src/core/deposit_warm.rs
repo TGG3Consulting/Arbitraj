@@ -85,11 +85,13 @@ pub async fn run(core: Core) {
         if FORGET_ALL.swap(false, Ordering::SeqCst) {
             states.values_mut().for_each(|s| s.memo.forget_all());
         }
-        let venues: Vec<VenueId> = rd(&core.inner.kinds)
-            .iter()
+        // Решение 536: on → net_off::live берёт замок видов сам — виды копией.
+        let kinds = rd(&core.inner.kinds).clone();
+        let venues: Vec<VenueId> = kinds
+            .into_iter()
             .filter(|(v, k)| *k == VenueKind::Cex && only.as_ref().is_none_or(|o| o.contains(v)))
             .filter(|(v, _)| on(&core, v))
-            .map(|(v, _)| v.clone())
+            .map(|(v, _)| v)
             .collect();
         // Выключенная биржа больше не ждёт повтора.
         for (v, s) in states.iter_mut() {
@@ -142,5 +144,5 @@ pub(super) fn on(core: &Core, v: &VenueId) -> bool {
         venue: Some(&v.0),
         coin: None,
     };
-    super::registry_sync::enabled(core, v) && core.inner.deps.settings.flag(ON, at).unwrap_or(false)
+    super::net_off::live(core, v) && core.inner.deps.settings.flag(ON, at).unwrap_or(false)
 }

@@ -21,7 +21,6 @@ use super::coin_book::{CoinBook, InertKey};
 use super::engine::{Core, lk, rd, wr};
 use super::registry::{self, Exclusion};
 use super::registry_build::{Networks, Part};
-use super::registry_sync::enabled;
 use super::view::CoreEvent;
 
 /// Задача пересборки: ждёт толчка и пересобирает. Работает, пока жива система.
@@ -65,6 +64,8 @@ pub async fn watch_settings(core: Core) {
         super::coin_book::on_setting(&c.name);
         // Решение 196: биржу включили — поднять поток, если молчит; выключили — держать до закрытия сделок.
         super::feed_live::on_setting(&core, &c);
+        // Решение 536: сеть выключили / включили (venue.enabled площадки DEX) — журнал core.net_off и плашка.
+        super::net_off::on_setting(&core, &c);
         // Решения 431, 489: имена своих сетей биржи (own_nets.rs) и площадки DEX сетей в игре (net_chain::affects) — тоже.
         if super::native::affects(&c.name)
             || crate::gateway::own_nets::affects(&c.name)
@@ -89,10 +90,12 @@ pub fn retry_on(name: &str, any_failed: bool) -> bool {
 pub async fn rebuild(core: &Core) {
     let inner = &core.inner;
     let s = &inner.deps.settings;
-    let venues: Vec<(VenueId, VenueKind)> = rd(&inner.kinds)
-        .iter()
-        .filter(|(v, _)| enabled(core, v))
-        .cloned()
+    // Решение 536: биржа только выключенной сети (net_off.rs live) — как выключенная; виды — копией (live берёт замок
+    // видов сам).
+    let all = rd(&inner.kinds).clone();
+    let venues: Vec<(VenueId, VenueKind)> = all
+        .into_iter()
+        .filter(|(v, _)| super::net_off::live(core, v))
         .collect();
     let mut quote = HashMap::new();
     let mut bsc = HashMap::new();

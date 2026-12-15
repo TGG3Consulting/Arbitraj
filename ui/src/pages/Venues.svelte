@@ -12,7 +12,8 @@
   Кто вызывает: App.svelte.
   От чего зависит: lib/settings.svelte.js, lib/secrets.svelte.js, lib/dex.svelte.js, components/CheckConnection.svelte,
     SecretRow.svelte, SettingEditor.svelte, PoolDirectory.svelte, DexFamilies.svelte, VenueChannels.svelte,
-    ErrorText.svelte, DayVenues.svelte (lib/control.svelte.js), Delistings.svelte (lib/delist.svelte.js),
+    ErrorText.svelte, DayVenues.svelte (lib/control.svelte.js), DayNets.svelte (решение 534: на вкладке сети — итог и лимит
+    дня сети, пауза сети), Delistings.svelte (lib/delist.svelte.js),
     CexCexDeny.svelte (решение 249: у venue.cex_cex биржи — список «не взаимодействовать», окно «Настроить список»),
     DexGraph.svelte (решение 308: у DEX — блок «Граф маршрутов (фон)» и кнопка «Пересобрать граф»).
   Настройки: все с областью Venue; у DEX — с областями Dex (через DexFamilies). Решение 283: у биржи не показываются
@@ -20,7 +21,7 @@
 -->
 <script>
   import { uniq, uniqBy } from '../lib/uniq.js';
-  import { store, shownAtVenue } from '../lib/settings.svelte.js';
+  import { store, shownAtVenue, valueKey } from '../lib/settings.svelte.js';
   import { DEXALOT_KEY, dexalotVenues } from '../lib/dexalotNetwork.js';
   import { secrets, TELEGRAM_TOKEN } from '../lib/secrets.svelte.js';
   import { dex } from '../lib/dex.svelte.js';
@@ -33,6 +34,7 @@
   import DexGraph from '../components/DexGraph.svelte';
   import ErrorText from '../components/ErrorText.svelte';
   import DayVenues from '../components/DayVenues.svelte';
+  import DayNets from '../components/DayNets.svelte';
   import Delistings from '../components/Delistings.svelte';
   import CexCexDeny from '../components/CexCexDeny.svelte';
   import { startDelist } from '../lib/delist.svelte.js';
@@ -88,6 +90,10 @@
     <CheckConnection url={`/api/check/venue/${encodeURIComponent(id)}`} />
 
     <h3>Итог дня и лимит дня</h3>
+    {#if d}
+      <!-- Решение 534: вкладка сети — итог и лимит дня сети, пауза сети («Старт / Стоп <сеть>»). -->
+      <DayNets chain={store.values[valueKey('dex.chain', { kind: 'Venue', id })] ?? '?'} />
+    {/if}
     <DayVenues only={id} />
 
     <h3>Делистинги (решение 175)</h3>

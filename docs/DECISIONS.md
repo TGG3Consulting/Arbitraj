@@ -1474,3 +1474,36 @@ core.route_funds «снято человеком»). Синхронно, сво�
 sell_turn_fresh.rs, trade_ops.rs обновлены под точечные вставки 528 (предел части, порог И1, удержание, пауза до
 пополнения); без предела/порога/настройки — поведение прежнее.
 Хэши сторожа 521 обновлены и для relay_value.rs (value_parts_s).
+
+## Решение 529 — готовность вывода KuCoin = trade + main (15.12.2026)
+
+**Причина (со слов постановки 15.12, сырой ответ в репо не записан — docs/TASKS.md 529-а):** квота
+`GET /api/v1/withdrawals/quotas` USDT availableAmount 2.63592607 = main 2.63592607, 515.27 на trade в квоту не вошли;
+BANK квота 0 = main 0; lockedAmount 0. Значит проверка решения 528 (availableAmount ≥ суммы) говорит «не готово», хотя
+адаптер в выводе сам переводит trade → main (fund_move.rs при venue.withdraw_from_trade).
+
+**Формула (src/venues/kucoin/withdraw_ready.rs, чистая функция decide):**
+- trade = available счёта trade, main = available счёта main («Get Account List - Spot», api-3470125; holds уже
+  исключены — повторно не вычитаются);
+- free = main + (trade только при venue.withdraw_from_trade = да — ровно когда адаптер переведёт его сам);
+- ready = lockedAmount квоты == 0 и free ≥ суммы. Решение судьи: lockedAmount > 0 → «не готово» без вычитания —
+  документация не описывает ни счёт, ни единицу lockedAmount, ни связь с holds;
+- availableAmount квоты — только в тексте для сверки. Текст хронологии: «всего на счетах» (не «своих»: защита чужих
+  денег — книга в выводе, решение 518).
+
+**Запросы:** одна проверка = quotas + accounts(trade) + accounts(main) параллельно; wait — до двух проверок, итого до 6
+GET (плюс вывод сам читает main, transfers.rs). Все — пул Management; вес accounts 5 (account.rs); вес quotas в репо не
+подтверждён — не указываем.
+
+**FMEA:** любой из трёх ответов не пришёл / нет поля → Err → ядро «проверка не удалась, вывод сразу» (как без
+настройки); нет записи монеты на счёте → 0; lockedAmount > 0 → ожидание venue.withdraw_ready_wait_ms, вторая проверка,
+вывод (115008 закрывает повтор 166); **гонка trade/main** — чтения не атомарны: перевод trade → main другой сделки между
+ними может посчитать сумму дважды (ложное «готово») или ни разу (ложное «не готово») — последствие только лишнее или
+пропущенное ожидание, вывод от этого не зависит; **lockedAmount USDT от других монет** — по описанию поля («including the
+amount locked into USDT for each currency») у USDT он может быть > 0 из-за блокировки другой монеты — тогда каждый
+возврат USDT ждёт срок (проверка — 529-б); withdraw_from_trade = нет — считается только main (верно: адаптер не
+переводит). Отмена — без последствий (только GET и sleep).
+
+**Не меняется:** путь сделки (transfers.rs, fund_move.rs), relay_locked (withdraw_hold), контракт ядра, другие биржи.
+Новых настроек нет. Тест — пример документации accounts + пример квоты (склейка, не запись; tests/relay_depth_528.rs).
+Задачи: 529-а..г (docs/TASKS.md); venue.withdraw_ready_wait_ms [kucoin] включить после релиза 529.

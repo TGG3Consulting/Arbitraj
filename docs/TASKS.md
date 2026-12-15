@@ -31,8 +31,16 @@
     S = min(F_h, F_t) (core/relay_part_target.rs), в автомате и в кнопке.
   - 528-2а — ТЕСТЫ withdraw_ready KuCoin (tests/relay_depth_528.rs) — НА ПРИМЕРАХ ДОКУМЕНТАЦИИ, НЕ ЗАПИСАННЫЕ ДАННЫЕ:
     заменить живыми ответами. KuCoin: живой ответ /api/v1/withdrawals/quotas монеты после депозита и после TRADE→MAIN; выгрузить в
-    tests/data/kucoin_quotas_<дата>/. До записи venue.withdraw_ready_wait_ms для KuCoin НЕ задавать: смысл
-    availableAmount (main или trade + main) в документации не описан.
+    tests/data/kucoin_quotas_<дата>/. Смысл availableAmount больше не нужен: решение 529 считает main + trade
+    (availableAmount = main — со слов постановки 15.12, запись — 529-а). Ограничение на настройку снято (529-г).
+  - 529-а — записать в tests/data/kucoin_quotas_20261215/ сырые ответы одной минуты: quotas USDT и BANK (chain BSC),
+    /api/v1/accounts?currency=USDT и BANK (без type — оба счёта); заменить ими тест KuCoin в tests/relay_depth_528.rs
+    (сейчас — склейка двух примеров документации: квота + accounts).
+  - 529-б — записать квоту с lockedAmount > 0 и accounts той же минуты: единица lockedAmount, входит ли в holds,
+    блокирует ли lockedAmount USDT из-за ДРУГИХ монет (тогда каждый возврат USDT ждёт venue.withdraw_ready_wait_ms);
+    после — пересмотр правила «lockedAmount > 0 — не готово» (решение судьи 529).
+  - 529-в — сверить withdraw_quota.rs:18-22 (единица lockedAmount ≈ 44.91 USDT) тем же замером.
+  - 529-г — после релиза 529 включить venue.withdraw_ready_wait_ms [kucoin] (решение судьи).
   - 528-2б — «доступно к выводу»: HTX — нет поля (/v2/account/withdraw/quota: maxWithdrawAmt «Maximum withdraw amount
     in each request», remainWithdrawQuotaPerDay — лимиты); MEXC — нет (/api/v3/account: free «Available coin», locked;
     capital/config — лимиты); Bitget — нет (Get-Account-Assets: available / frozen). Gate, BingX, Poloniex, XT, CoinEx,

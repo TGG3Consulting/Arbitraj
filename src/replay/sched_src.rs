@@ -104,7 +104,21 @@ pub(super) fn produce<'b>(
         }
     } else {
         let w = &p.data.windows[s.i];
-        super::win_job::window(&p.win_dir, w, p.decode, p.k, &need, &mut total, &mut emit)?;
+        let ck = super::win_ck::Ck {
+            dir: &p.ck,
+            name: &s.name,
+            every: p.ck_every,
+        };
+        super::win_job::window_ck(
+            &p.win_dir,
+            w,
+            p.decode,
+            p.k,
+            &need,
+            &mut total,
+            &mut emit,
+            Some(&ck),
+        )?;
     }
     if let Some(e) = err {
         return Err(e);

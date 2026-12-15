@@ -33,10 +33,10 @@ type Shared = Result<Arc<OrderBook>, String>;
 /// состояния (None — состояние менялось после последнего выбора).
 pub(super) struct Lane {
     pub(super) pending: VecDeque<Frame>,
-    st: State,
-    queries: Vec<i64>,
-    qi: usize,
-    cache: Option<Shared>,
+    pub(super) st: State,
+    pub(super) queries: Vec<i64>,
+    pub(super) qi: usize,
+    pub(super) cache: Option<Shared>,
 }
 
 impl Lane {
@@ -54,10 +54,10 @@ impl Lane {
 
 /// Потоковый стакан окна (см. шапку).
 pub struct Stream<'a> {
-    lines: Lines,
-    asset: Asset,
-    decode: Decode<'a>,
-    lanes: HashMap<VenueId, Lane>,
+    pub(super) lines: Lines,
+    pub(super) asset: Asset,
+    pub(super) decode: Decode<'a>,
+    pub(super) lanes: HashMap<VenueId, Lane>,
 }
 
 impl<'a> Stream<'a> {

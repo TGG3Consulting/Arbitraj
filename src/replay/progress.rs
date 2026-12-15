@@ -17,6 +17,9 @@ use std::time::{Duration, Instant};
 
 use super::gov::Gov;
 
+/// Пересборок стакана с нуля у бирж с обратным временем кадров (book_unsorted.rs) за прогон.
+pub static REBUILDS: AtomicU64 = AtomicU64::new(0);
+
 /// Период строки прогресса.
 const EVERY: Duration = Duration::from_secs(30);
 
@@ -26,6 +29,7 @@ struct Live {
     bytes: u64,
     points: usize,
     done: usize,
+    t0: Instant,
 }
 
 /// Счётчики прогона.
@@ -69,6 +73,7 @@ impl Progress {
             bytes,
             points,
             done: 0,
+            t0: Instant::now(),
         };
         self.live
             .lock()
@@ -128,8 +133,18 @@ impl Progress {
             .iter()
             .take(8)
             .map(|l| {
+                // Остаток окна — по скорости его же точек с начала окна в этом прогоне.
+                let el = l.t0.elapsed().as_secs_f64();
+                let left = if l.done > 0 {
+                    format!(
+                        "≈{} с",
+                        (el * (l.points - l.done.min(l.points)) as f64 / l.done as f64) as u64
+                    )
+                } else {
+                    "—".into()
+                };
                 format!(
-                    "{} {} МБ точек {}/{}",
+                    "{} {} МБ точек {}/{} осталось {left}",
                     l.id,
                     mb(l.bytes as f64),
                     l.done,
@@ -139,7 +154,7 @@ impl Progress {
             .collect();
         format!(
             "прогресс: эпизодов {}/{}, окон {}/{}, объём {}/{} МБ, строк {}, прошло {s} с, осталось ≈{eta} (по объёму), \
-             память {} МБ, потоков {} из {}, ожиданий ресурсов {}\n  в работе: {}",
+             память {} МБ, потоков {} из {}, ожиданий ресурсов {}, пересборок стакана {}\n  в работе: {}",
             self.eps_done.load(Ordering::Relaxed),
             self.eps,
             self.wins_done.load(Ordering::Relaxed),
@@ -151,6 +166,7 @@ impl Progress {
             gov.active(),
             gov.allowed(),
             gov.waits.load(Ordering::Relaxed),
+            REBUILDS.load(Ordering::Relaxed),
             if list.is_empty() {
                 "—".into()
             } else {

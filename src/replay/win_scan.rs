@@ -74,6 +74,8 @@ pub struct Lines {
     r: BufReader<zstd::Decoder<'static, BufReader<File>>>,
     buf: String,
     done: bool,
+    /// Сколько строк отдано (позиция для контрольной точки внутри окна).
+    pub n: u64,
 }
 
 impl Lines {
@@ -84,6 +86,7 @@ impl Lines {
             r: BufReader::new(dec),
             buf: String::new(),
             done: false,
+            n: 0,
         })
     }
 
@@ -105,9 +108,17 @@ impl Lines {
                         self.buf.pop();
                     }
                 }
+                self.n += 1;
                 Some(&self.buf)
             }
         }
+    }
+}
+
+impl Lines {
+    /// Что делает: пропустить строки до позиции n (без разбора). Ошибок нет (файл короче — конец).
+    pub fn skip_to(&mut self, n: u64) {
+        while self.n < n && self.next_line().is_some() {}
     }
 }
 

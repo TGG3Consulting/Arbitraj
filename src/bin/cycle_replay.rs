@@ -10,6 +10,7 @@
 //!       [--cpu-reserve N — ядер оставить другим процессам (и по загрузке машины — меньше потоков)]
 //!       [--part-points K — точек в части тяжёлого окна, по умолчанию 256]
 //!       [--checkpoint-dir <папка ВНЕ репозитория> — части результата по мере готовности; --resume — досчитать]
+//!       [--ckpt-minutes N — снимок прохода тяжёлого окна раз в N минут (по умолчанию 10), --resume — с этого места]
 //!       Прогресс — в stderr раз в 30 с (без сумм).
 //!   compare <до.jsonl> <после.jsonl> — «совпало N / не совпало M / нет входа K» по сетям и направлениям, ID
 //!       расхождений, без сумм; код выхода 1 при расхождении.
@@ -124,6 +125,11 @@ async fn go(a: &[String]) -> Result<(), String> {
         std::fs::create_dir_all(&c).map_err(|e| format!("{}: {e}", c.display()))?;
         outside_repo(&c.join("manifest.json"))?;
         o.ckpt = Some(c);
+    }
+    if let Some(m) = opt(a, "--ckpt-minutes") {
+        o.ckpt_minutes = m
+            .parse()
+            .map_err(|_| format!("--ckpt-minutes {m}: нужно целое число минут"))?;
     }
     o.resume = a.iter().any(|x| x == "--resume");
     if o.resume && o.ckpt.is_none() {

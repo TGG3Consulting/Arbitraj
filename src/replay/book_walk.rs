@@ -15,32 +15,11 @@
 
 use std::collections::HashMap;
 
-use crate::core::types::{Asset, OrderBook, PriceLevel, TapView, VenueId};
-use crate::core::window_at::{BookAt, Decode, ns_time};
-use crate::core::window_book::Book;
-use crate::gateway::tap::{TapData, TapStream};
+use crate::core::types::{Asset, VenueId};
+use crate::core::window_at::{BookAt, Decode};
+use crate::gateway::tap::TapStream;
 
-/// Кадр биржи: поток, время получения (нс), содержимое.
-pub(super) struct Frame {
-    pub(super) stream: TapStream,
-    pub(super) recv_ns: i64,
-    pub(super) data: TapData,
-}
-
-/// Состояние разбора одной биржи (как window_at::Venue) и позиция в её кадрах.
-#[derive(Default)]
-pub(super) struct State {
-    diff: Book,
-    diff_ns: i64,
-    snap: Option<(Vec<PriceLevel>, Vec<PriceLevel>, i64)>,
-    book_frames: u64,
-    diff_frames: u64,
-    bad: u64,
-    dropped: Option<String>,
-    /// Сколько кадров биржи уже применено; момент последнего запроса.
-    next: usize,
-    pub(super) last_ns: Option<i64>,
-}
+pub(super) use super::book_state::{Frame, State, pick, step};
 
 /// Кадры одной биржи и состояние.
 struct Lane {
@@ -60,37 +39,61 @@ pub struct Walk<'a> {
 
 impl<'a> Walk<'a> {
     /// Что делает: один разбор строк окна. Принимает: строки файла окна, монету, разбор кадра. Ошибок нет.
-    pub fn new(rows: &'a [String], asset: &Asset, decode: Decode<'a>) -> Walk<'a> {
-        let mut lanes: HashMap<VenueId, Lane> = HashMap::new();
+    pub fn new(rows: &[String], asset: &Asset, decode: Decode<'a>) -> Walk<'a> {
+        let mut w = Walk::start(asset, decode);
         for r in rows {
-            let Some(f) = super::tap_fast::parse(r) else {
-                continue;
-            };
-            if f.stream == TapStream::Trades {
-                continue;
-            }
-            let lane = lanes.entry(f.venue).or_insert_with(|| Lane {
-                frames: vec![],
-                sorted: true,
-                order: None,
-                st: State::default(),
-            });
-            if lane.frames.last().is_some_and(|p| p.recv_ns > f.recv_ns) {
-                lane.sorted = false;
-            }
-            lane.frames.push(Frame {
-                stream: f.stream,
-                recv_ns: f.recv_ns,
-                data: f.data,
-            });
+            w.push(r);
         }
-        for l in lanes.values_mut().filter(|l| !l.sorted) {
-            l.order = Some(super::book_unsorted::Order::new(&l.frames));
-        }
+        w.finish();
+        w
+    }
+
+    /// Что делает: пустой проход (строки — push, затем finish; без хранения строк файла). Ошибок нет.
+    pub fn start(asset: &Asset, decode: Decode<'a>) -> Walk<'a> {
         Walk {
             asset: asset.clone(),
             decode,
-            lanes,
+            lanes: HashMap::new(),
+        }
+    }
+
+    /// Что делает: одна строка файла окна (кадр биржи — в её список, остальное — пропуск). Ошибок нет.
+    pub fn push(&mut self, r: &str) {
+        let Some(f) = super::tap_fast::parse(r) else {
+            return;
+        };
+        if f.stream == TapStream::Trades {
+            return;
+        }
+        let lane = self.lanes.entry(f.venue).or_insert_with(|| Lane {
+            frames: vec![],
+            sorted: true,
+            order: None,
+            st: State::default(),
+        });
+        if lane.frames.last().is_some_and(|p| p.recv_ns > f.recv_ns) {
+            lane.sorted = false;
+        }
+        lane.frames.push(Frame {
+            stream: f.stream,
+            recv_ns: f.recv_ns,
+            data: f.data,
+        });
+    }
+
+    /// Что делает: пересборок с нуля у бирж с обратным временем (book_unsorted.rs). Ошибок нет.
+    pub fn rebuilds(&self) -> u64 {
+        self.lanes
+            .values()
+            .filter_map(|l| l.order.as_ref())
+            .map(|o| o.rebuilds)
+            .sum()
+    }
+
+    /// Что делает: строки кончились — порядок по времени для бирж с убывающим временем. Ошибок нет.
+    pub fn finish(&mut self) {
+        for l in self.lanes.values_mut().filter(|l| !l.sorted) {
+            l.order = Some(super::book_unsorted::Order::new(&l.frames));
         }
     }
 
@@ -118,73 +121,4 @@ impl<'a> Walk<'a> {
         }
         pick(v, &self.asset, &lane.st)
     }
-}
-
-/// Один кадр — как тело цикла books_before. Ошибок нет (сбой разбора — счётчик).
-pub(super) fn step(s: &mut State, v: &VenueId, f: &Frame, decode: Decode<'_>) {
-    let d = match decode(v, f.stream, &f.data) {
-        Ok(d) => d,
-        Err(_) => {
-            s.bad += 1;
-            return;
-        }
-    };
-    match (f.stream, d.view) {
-        (TapStream::Book, TapView::Book { bids, asks }) => {
-            s.book_frames += 1;
-            s.snap = Some((bids, asks, f.recv_ns));
-            s.dropped = None;
-        }
-        (TapStream::Book, TapView::Other(t)) => {
-            if s.snap.take().is_some() {
-                s.dropped = Some(format!("после снимка в потоке стакана пришло: {}", cut(&t)));
-            }
-        }
-        (TapStream::Diff | TapStream::Snapshot, view @ TapView::Diff { .. }) => {
-            s.diff_frames += 1;
-            s.diff.apply(&view, 0);
-            s.diff_ns = f.recv_ns;
-        }
-        _ => {}
-    }
-}
-
-/// Выбор полного стакана — как window_at::pick, без поглощения состояния. Ошибки: текст — полного стакана нет.
-pub(super) fn pick(v: &VenueId, asset: &Asset, s: &State) -> Result<BookAt, String> {
-    let make = |bids, asks, ns, full_depth| BookAt {
-        book: OrderBook {
-            venue: v.clone(),
-            asset: asset.clone(),
-            bids,
-            asks,
-            exchange_time: None,
-            received_at: ns_time(ns),
-        },
-        full_depth,
-        recv_ns: ns,
-    };
-    if let Some((bids, asks, ns)) = &s.snap {
-        return Ok(make(bids.clone(), asks.clone(), *ns, false));
-    }
-    if let Some((bids, asks)) = s.diff.levels() {
-        return Ok(make(bids, asks, s.diff_ns, true));
-    }
-    let mut why = format!(
-        "{}: полного стакана до момента решения нет (снимков торгового потока {}, кадров изменений {} — полного по \
-         изменениям нет или разрыв версий",
-        v.0, s.book_frames, s.diff_frames
-    );
-    if s.bad > 0 {
-        why.push_str(&format!(", не разобрано кадров {}", s.bad));
-    }
-    if let Some(d) = &s.dropped {
-        why.push_str(&format!("; {d}"));
-    }
-    why.push(')');
-    Err(why)
-}
-
-/// Начало текста для причины (не больше 80 символов), как window_at::cut. Ошибок нет.
-fn cut(t: &str) -> String {
-    t.chars().take(80).collect()
 }

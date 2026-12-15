@@ -53,6 +53,8 @@ pub struct Pool<'a> {
     pub prog: &'a Progress,
     pub ep_dir: PathBuf,
     pub win_dir: PathBuf,
+    /// Период контрольной точки внутри окна (win_ck.rs).
+    pub ck_every: Duration,
 }
 
 /// Что делает: прогон всех источников todo (см. шапку). Принимает: пул, потоков. Ошибки: текст первой ошибки потока.

@@ -42,6 +42,8 @@ pub struct Opts {
     pub ckpt: Option<PathBuf>,
     /// Досчитать только недостающее в ckpt.
     pub resume: bool,
+    /// Контрольная точка внутри окна — раз в столько минут (win_ck.rs).
+    pub ckpt_minutes: u64,
 }
 
 impl Opts {
@@ -59,6 +61,7 @@ impl Opts {
             part_points: 256,
             ckpt: None,
             resume: false,
+            ckpt_minutes: 10,
         }
     }
 }
@@ -159,6 +162,7 @@ pub async fn run_to(o: &Opts, decode: Decode<'_>, out: &Path) -> Result<Done, St
         prog: &prog,
         ep_dir,
         win_dir,
+        ck_every: std::time::Duration::from_secs(o.ckpt_minutes * 60),
     };
     let res = std::thread::scope(|sc| {
         let _tick = prog.start(sc, &gov);

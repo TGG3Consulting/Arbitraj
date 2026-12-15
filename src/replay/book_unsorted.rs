@@ -76,6 +76,7 @@ impl Order {
         }
         // Поздний в файле кадр с ранним временем — с нуля в порядке файла.
         self.rebuilds += 1;
+        super::progress::REBUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         *st = State::default();
         st.last_ns = Some(before_ns);
         for (i, f) in frames.iter().enumerate() {

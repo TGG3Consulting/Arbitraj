@@ -16,8 +16,6 @@
 //! Решение 391 (t177): σ плана входа — sigma_plan.rs (reserve.rs sigma_now; при profit.sigma_min_changes и заданной
 //! границе profit.sigma_floor_per_s [B] — σ = max(σ ряда, граница) вместо отказа).
 //! Решения 358, 364 (только журнал): план входа всегда несёт сравнение σ (reserve_check.rs), решение не меняется.
-//! Найдено в живом боте 28.11.2026 (сборка e9907a2f): for_settlement_signal — ранний сигнал денежного круга без σ
-//! (σ = 0, как грубый спред BSC); иначе круг «цены нет без σ — σ нет без замеров — замеров нет без цены».
 //! Решение 242: profit.price_move_k и profit.closure_share — сначала площадка + тип направления (core/venue_dir.rs);
 //! дополнение п. 2 (Тигран 09.11): у profit.price_move_k монета сильнее пары (монета → пара → вся система).
 //! Настройки: venue.quote_asset, profit.price_move_k (можно по монете), profit.liquidity_share_h (по B),
@@ -95,10 +93,6 @@ enum Moment<'a> {
     Entry,
     /// Сделка уже идёт (частичная покупка): как до решения 240 — σ ряда, без доли.
     Held,
-    /// Найдено в живом боте 28.11.2026: ранний сигнал направления с денежным кругом конверсии (prices.rs →
-    /// settlement_model::signal) — как грубый спред BSC, без σ и запаса: σ = 0, сравнения σ нет. Ряд σ копится из цен
-    /// этого сигнала (evaluate.rs); σ по-прежнему обязательна для входа (Entry: settlement_entry.rs decide).
-    Signal,
     /// Момент решения о входе: σ и T плана, настройки — копия на этот момент (решения 237, 239).
     Decided {
         sigma: Decimal,
@@ -113,13 +107,13 @@ impl DirCtx {
     /// настройка, σ ещё не измерена (решение 240: и ненулевых изменений цены меньше profit.sigma_min_changes), нет сети
     /// BSC ни у одной стороны, нет адреса USDT).
     pub fn build(core: &Core, dir: &Direction) -> Result<DirCtx, String> {
-        Self::build_with(core, dir, Moment::Entry, false)
+        Self::build_with(core, dir, Moment::Entry)
     }
 
     /// Решение 240: контекст для сделки, которая уже идёт (частичная покупка, partial.rs) — как до решения 240: σ ряда
     /// без проверки profit.sigma_min_changes и границы, без доли закрытия. Ошибки: как у build.
     pub fn build_held(core: &Core, dir: &Direction) -> Result<DirCtx, String> {
-        Self::build_with(core, dir, Moment::Held, false)
+        Self::build_with(core, dir, Moment::Held)
     }
 
     /// Решение 237: контекст на момент решения о входе (core/frozen.rs take) — σ и время в пути T берутся из плана
@@ -143,27 +137,11 @@ impl DirCtx {
                 units,
                 settings,
             },
-            false,
         )
     }
 
     /// Сборка контекста на момент `at_m` (см. Moment). Ошибки: как у build.
-    pub(super) fn for_settlement(core: &Core, dir: &Direction) -> Result<DirCtx, String> {
-        Self::build_with(core, dir, Moment::Entry, true)
-    }
-
-    /// Контекст раннего сигнала денежного круга (найдено в живом боте 28.11.2026): как for_settlement, но без σ
-    /// (Moment::Signal) — цена сигнала не ждёт рядов σ, которые сами копятся из цен сигнала. Ошибки: как у build, кроме σ.
-    pub(super) fn for_settlement_signal(core: &Core, dir: &Direction) -> Result<DirCtx, String> {
-        Self::build_with(core, dir, Moment::Signal, true)
-    }
-
-    fn build_with(
-        core: &Core,
-        dir: &Direction,
-        at_m: Moment,
-        conversion: bool,
-    ) -> Result<DirCtx, String> {
+    fn build_with(core: &Core, dir: &Direction, at_m: Moment) -> Result<DirCtx, String> {
         let units_b_per_a = match &at_m {
             Moment::Decided { units, .. } => *units,
             _ => super::settlement_unit::ratio(core, dir)?,
@@ -215,31 +193,16 @@ impl DirCtx {
         let qb = s
             .text("venue.quote_asset", at(&dir.sell_on))
             .map_err(|e| e.message)?;
-        let settlement = if conversion {
-            Some(super::settlement_market::Market::direction(core, dir)?.asset)
-        } else {
-            if qa != qb {
-                // Живой бот 29.11.2026: у настроенного денежного круга прежний текст вводил в заблуждение — контракт
-                // задан, а величина просто считается не той моделью. Круг — своя причина; иначе — как раньше.
-                if super::settlement_market::mixed(core, dir) {
-                    return Err("для денежного круга контекст обычной сделки не строится — круг считается моделью круга (settlement_model.rs)".into());
-                }
-                return Err("Разные валюты площадок требуют dex.settlement_contract и отдельного маршрута конверсии".into());
-            }
-            None
-        };
+        if qa != qb {
+            // Решение 516: конвертаций между валютами нет — разные валюты сторон не торгуются.
+            return Err(
+                "Разные валюты площадок — конвертаций между валютами нет (решение 516)".into(),
+            );
+        }
         // Живой бот 29.11.2026 (сборка 087153750): биржа ↔ биржа по монете Base отказывала «нет USDT в сети base» —
         // USDT брался в сети монеты, а возврат биржа → биржа идёт в сети по умолчанию (usdt_chain.rs, как route_asset).
-        let usdt_chain = match &settlement {
-            Some(_) => dir.asset.chain.clone(),
-            None => super::usdt_chain::of_dir(core, dir)?,
-        };
-        let usdt = match &settlement {
-            Some(asset) => asset
-                .contract
-                .ok_or("Не задан контракт расчётного токена")?,
-            None => super::registry_chains::usdt_of(core, usdt_chain.as_ref())?,
-        };
+        let usdt_chain = super::usdt_chain::of_dir(core, dir)?;
+        let usdt = super::registry_chains::usdt_of(core, usdt_chain.as_ref())?;
         let cex: Vec<VenueId> = rd(&core.inner.kinds)
             .iter()
             .filter(|(v, k)| *k == VenueKind::Cex && super::registry_sync::enabled(core, v))
@@ -266,7 +229,7 @@ impl DirCtx {
         let mode = s
             .text("usdt_return.mode", At::default())
             .map_err(|e| e.message)?;
-        if !conversion && cx_return(&mode) && dir.asset.chain.is_some() {
+        if cx_return(&mode) && dir.asset.chain.is_some() {
             let buy_dex = super::daily_venue::is_dex(core, &dir.buy_on.0);
             let sell_dex = super::daily_venue::is_dex(core, &dir.sell_on.0);
             if buy_dex != sell_dex {
@@ -328,7 +291,7 @@ impl DirCtx {
             )?),
             None => None,
         };
-        let usdt_b = if !conversion && cx_return(&mode) && b.info.is_some() {
+        let usdt_b = if cx_return(&mode) && b.info.is_some() {
             // Сеть возврата USDT у B — та же, которой пойдёт перегон (usdt_chain::return_net; BSC — net_b, как раньше).
             let cash = Asset {
                 chain: usdt_chain.clone(),
@@ -357,7 +320,7 @@ impl DirCtx {
             quote: vec![qa.clone(), qb],
             usdt: Asset {
                 chain: usdt_chain,
-                ticker: settlement.map_or(qa, |a| a.ticker),
+                ticker: qa,
                 contract: Some(usdt),
             },
             cex,
@@ -401,13 +364,12 @@ impl DirCtx {
 }
 
 /// σ продажи на B за секунду на момент сборки: ряд этого направления (напарник A, решение 118); решение 237 — у плана
-/// сделки своя; решение 240 — у плана входа с проверкой и границей (reserve.rs); ранний сигнал денежного круга — 0
-/// (Moment::Signal, найдено в живом боте 28.11.2026). Принимает: ядро, настройки, направление, момент.
+/// сделки своя; решение 240 — у плана входа с проверкой и границей (reserve.rs).
+/// Принимает: ядро, настройки, направление, момент.
 /// Ошибки: текст «σ ещё не измерена» и прочие отказы sigma_plan.rs / vol.rs; не задано окно.
 fn sigma_at(core: &Core, s: &Store, dir: &Direction, at_m: &Moment) -> Result<Decimal, String> {
     Ok(match at_m {
         Moment::Decided { sigma, .. } => *sigma,
-        Moment::Signal => Decimal::ZERO,
         // Решение 391 (t177): неподвижная цена при заданной границе — σ = граница, а не отказ (sigma_plan.rs).
         Moment::Entry => {
             super::sigma_plan::entry_shared(&core.inner.vol, s, dir, chrono::Utc::now())?

@@ -63,10 +63,10 @@ fn deposit_owl_bsc_network_name_and_coin_alias_become_request_form() {
     );
 }
 
-/// Живой MOEW 29.11.2026 (tests/data/mexc_2026-11-29): запись депозита USDC Base с coin «USDC-BASE». Раньше сверка
-/// круга (core/settlement_transfer.rs verified) отклоняла её: тикер депозита «USDC-BASE» ≠ «USDC». Теперь — проходит.
+/// Живой MOEW 29.11.2026 (tests/data/mexc_2026-11-29): запись депозита USDC Base с coin «USDC-BASE» приводится к тикеру
+/// заявки «USDC» и коду сети «BASE» (раньше это проверялось сверкой денежного круга — удалена, решение 516).
 #[test]
-fn live_moew_usdc_base_deposit_passes_the_circle_check() {
+fn live_moew_usdc_base_deposit_is_normalized() {
     let p = parsed();
     let rows: Vec<Value> = serde_json::from_str(include_str!(
         "../../../tests/data/mexc_2026-11-29/deposit_hisrec_usdc_base.json"
@@ -75,48 +75,15 @@ fn live_moew_usdc_base_deposit_passes_the_circle_check() {
     let rec = &rows[0];
     let tx = "0x2f679edfc4cb41263707700e337867b55bcc8acbefae84227cad9db131551161";
     let mexc = VenueId("mexc".into());
-    let raw = super::super::transfers::transfer_of(mexc.clone(), rec, tx, TransferStatus::Credited)
-        .unwrap();
-    let usdc = Asset {
-        chain: Some(crate::core::types::ChainId("base".into())),
-        ticker: "USDC".into(),
-        contract: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913".parse().ok(),
-    };
-    let amount: Decimal = "107.373892".parse().unwrap();
-    // Вывод кошелька Base в форме адаптера DEX (bsc_dex/wallet/transfer_status.rs): сеть venue.bsc_network, хеш.
-    let sent = Transfer {
-        venue: VenueId("base_dex".into()),
-        asset: usdc.clone(),
-        network: "base".into(),
-        amount,
-        status: TransferStatus::Sent,
-        venue_ref: tx.into(),
-        tx_hash: Some(tx.into()),
-        fee: None,
-        updated_at: Utc::now(),
-    };
-    let check = |credit: Transfer| {
-        crate::core::settlement_transfer::verified(
-            (&usdc, &usdc),
-            sent.clone(),
-            credit,
-            (&sent.venue, &mexc),
-            ("base", "BASE"),
-            (amount, amount),
-        )
-    };
-    let before = check(raw.clone()).err().unwrap_or_default();
-    assert!(
-        before.contains("тикер депозита «USDC-BASE» ≠ «USDC»"),
-        "{before}"
-    );
+    let raw =
+        super::super::transfers::transfer_of(mexc, rec, tx, TransferStatus::Credited).unwrap();
+    assert_eq!(raw.asset.ticker, "USDC-BASE");
     let mut credit = raw;
     deposit(&p.names, Some(&p.history), &coin("USDC"), &mut credit);
     assert_eq!(
         (credit.asset.ticker.as_str(), credit.network.as_str()),
         ("USDC", "BASE")
     );
-    assert!(check(credit).is_ok());
 }
 
 #[test]

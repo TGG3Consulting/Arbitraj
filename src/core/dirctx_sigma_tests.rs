@@ -1,8 +1,7 @@
 //! Файл: core/dirctx_sigma_tests.rs
-//! Что проверяет: круг «цены нет без σ — σ нет без замеров — замеров нет без цены» у денежного круга конверсии снят
-//! (найдено в живом боте 28.11.2026, сборка e9907a2f). Новая сеть без истории, направление gate → base_dex:
-//! 1) ранний сигнал (Moment::Signal, settlement_model::signal) σ не требует — 0; вход (Moment::Entry) честно отвечает
-//!    «волатильность … ещё не измерена»;
+//! Что проверяет: σ входа новой сети без истории (найдено в живом боте 28.11.2026, сборка e9907a2f; ранний сигнал
+//! денежного круга без σ удалён вместе с кругом — решение 516). Направление gate → base_dex:
+//! 1) вход (Moment::Entry) честно отвечает «волатильность … ещё не измерена»;
 //! 2) замеры цен сигнала (evaluate.rs sample — единственная запись рядов σ) с первого тика копятся в ТОТ ЖЕ ряд, который
 //!    читает вход (продажа на B, напарник A, решение 118) — после N тиков σ входа появляется и равна σ ряда vol.rs.
 //!
@@ -69,11 +68,7 @@ async fn new_network_gets_sigma_from_signal_prices() {
     .await
     .unwrap();
     let d = dir();
-    // 1) Новая сеть: рядов нет. Сигнал σ не ждёт, вход — честный отказ.
-    assert_eq!(
-        sigma_at(&core, &s, &d, &Moment::Signal).unwrap(),
-        Decimal::ZERO
-    );
+    // 1) Новая сеть: рядов нет — вход честно отказывает.
     let e = sigma_at(&core, &s, &d, &Moment::Entry).unwrap_err();
     assert!(e.contains("ещё не измерена"), "{e}");
     // 2) N тиков сигнала: цена покупки на A и продажи на B (единицы B — venue_sale, как у модели круга).
@@ -121,9 +116,4 @@ async fn new_network_gets_sigma_from_signal_prices() {
     assert_eq!(mixed.sigma_series, frozen.sigma_series);
     assert_eq!(mixed.sigma_t_plan, frozen.sigma_t_plan);
     assert_eq!((mixed.profit_t_usd, mixed.reserve_t_usdt), (None, None));
-    // Сигнал по-прежнему без σ (запас — только у входа).
-    assert_eq!(
-        sigma_at(&core, &s, &d, &Moment::Signal).unwrap(),
-        Decimal::ZERO
-    );
 }

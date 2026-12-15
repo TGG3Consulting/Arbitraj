@@ -124,14 +124,13 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
         .await
         .map_err(|e| e.message)?;
     // Один запрос с кошельком: курсы, форма исполнения, свободная базовая (потолок входа).
-    let mut probe = venue
+    let probe = venue
         .dex_cycle_quote(c, c.input, true)
         .await
         .map_err(|e| e.message)?;
-    // Решение арбитра 29.11.2026 (аудит USDT/USDC): курсы адаптера — в монете кассы сети (на Base — USDC); бюджет,
-    // порог и учёт — в USDT по курсу конверсии денежного круга (cycle_ledger.rs). Касса в USDT (BSC) — курс 1.
-    let ledger_rate = Box::pin(super::cycle_ledger::rate(core, v, budget)).await?;
-    super::cycle_ledger::apply(&mut probe, ledger_rate);
+    // Решение 516: курсы адаптера — в валюте сети, она же единица учёта сети; курса USDC↔USDT нет — курс плана 1
+    // (поле "ledger_rate":"1" остаётся, решение 517 п. 9; cycle_ledger.rs).
+    let ledger_rate = Decimal::ONE;
     let wallet = probe.wallet_base.unwrap_or_default();
     if wallet <= Decimal::ZERO {
         return Err(format!("у кошелька нет {} — вход цикла 0", c.base_ticker));
@@ -180,7 +179,6 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
         venue,
         cycle: c.clone(),
         chain: d.asset.chain.clone(),
-        rate: ledger_rate,
     };
     // Решение 338 (ревью t157 Н1): план цикла — ярус счёта «кандидат» (котировки цикла в потоке счёта при параллельных
     // точках — venue.rs; без яруса они шли бы «фоном»).

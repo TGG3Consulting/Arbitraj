@@ -532,6 +532,6 @@ pub(super) async fn sell_quote_source(
             here -= amount;
         }
     }
-    let net = super::ledger_rate::to_ledger(core, v, here).await? - other;
+    let net = here - other;
     Ok((x, (net, q, book)))
 }

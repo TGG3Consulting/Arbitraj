@@ -61,10 +61,16 @@ pub async fn load(core: &Core) {
             super::channel_cost_recovery::watch(&d.id);
         }
         super::cycle_plan::restore_chain(&mut d);
+        // Шаг 4, часть 2 (решение 516): открытая старая сделка денежного круга не ведётся и не прерывается — строка журнала.
+        if d.is_open() && super::circle_legacy::is_cycle(&d) {
+            let t = super::circle_legacy::open_note(&d);
+            deps.log(Level::Warn, "core.ledger", Some(&d.at.0), t, None)
+                .await;
+        }
         // Ждущие решения человека остаются ждать (алерты загружает manual.rs).
         if d.is_open()
             && d.step != Step::WaitingHuman
-            && d.plan.get(super::settlement_cycle::FIELD).is_none()
+            && d.plan.get(super::circle_legacy::FIELD).is_none()
         {
             // Решение 497 (S1, Р17.1): продажа сделки на площадке DEX шла при остановке — сначала бот сам выясняет её исход
             // (core/restart_resolve.rs); «прервана перезапуском» — только если выяснить не удалось.
@@ -137,24 +143,22 @@ pub async fn load(core: &Core) {
 pub(super) async fn interrupt(core: &Core, d: &mut Deal) {
     let deps = &core.inner.deps;
     let d = &mut *d;
-            let text = format!(
-                "{INTERRUPTED} (шаг: {}, {}) — проверьте вручную",
-                super::deal_text::step_name(d.step),
-                super::deal_text::coins_at(d)
-            );
-            let tg = super::deal_text::interrupted(d);
-            d.step = Step::Halted;
-            d.note(text.clone());
-            // Решения 53, 152: остановленная сделка — оценка позиции в итог дня (цены ещё нет — худший случай).
-            // При запуске рыночных данных ещё нет (стаканы и пулы не загружены), а котировка DEX пошла бы на узел и
-            // задержала запуск — оценка сразу «цены нет».
-            let est =
-                super::daily_value::estimate(d, Err("перезапуск: рыночных данных ещё нет".into()));
-            let trip = super::daily::record_stop(core, d, est).await;
-            super::daily_commit::announce(core, &trip).await;
-            deps.log(Level::Warn, "core.ledger", Some(&d.at.0), &text, None)
-                .await;
-            deps.notify("risk.stop", Some(&d.at.0), &tg).await;
-            save(core, d).await;
+    let text = format!(
+        "{INTERRUPTED} (шаг: {}, {}) — проверьте вручную",
+        super::deal_text::step_name(d.step),
+        super::deal_text::coins_at(d)
+    );
+    let tg = super::deal_text::interrupted(d);
+    d.step = Step::Halted;
+    d.note(text.clone());
+    // Решения 53, 152: остановленная сделка — оценка позиции в итог дня (цены ещё нет — худший случай).
+    // При запуске рыночных данных ещё нет (стаканы и пулы не загружены), а котировка DEX пошла бы на узел и
+    // задержала запуск — оценка сразу «цены нет».
+    let est = super::daily_value::estimate(d, Err("перезапуск: рыночных данных ещё нет".into()));
+    let trip = super::daily::record_stop(core, d, est).await;
+    super::daily_commit::announce(core, &trip).await;
+    deps.log(Level::Warn, "core.ledger", Some(&d.at.0), &text, None)
+        .await;
+    deps.notify("risk.stop", Some(&d.at.0), &tg).await;
+    save(core, d).await;
 }
-

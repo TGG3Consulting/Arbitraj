@@ -29,8 +29,8 @@ use crate::settings::read::At;
 
 use super::deps::Deps;
 use super::engine::{Core, lk, rd};
-use super::settlement_unit::{self, UnitRatio};
 use super::no_price::{NoPriceReason, OwnKind};
+use super::settlement_unit::{self, UnitRatio};
 use super::signal::Prices;
 use crate::gateway::contract::VenueKind;
 use crate::gateway::quote_purpose::Purpose::Signal;
@@ -198,10 +198,8 @@ async fn compare(
     }
     // Найдено арбитром 28.11.2026: равные имена USDT без денежного круга — адрес USDT сети подтверждён (cash_same.rs),
     // иначе явная причина до котировок.
-    let mixed = super::settlement_market::mixed(core, dir);
-    if !mixed {
-        super::cash_same::check(core, dir)?;
-    }
+    // Решение 516: денежного круга нет — разные валюты сторон отказывает контекст направления (dirctx.rs).
+    super::cash_same::check(core, dir)?;
     let at = At {
         venue: Some(&dir.buy_on.0),
         coin: None,
@@ -220,8 +218,8 @@ async fn compare(
             super::signal_probe::qty(usd, Some(p), ref_price, floor)
         }
     };
-    let want = if let Some(qty)=super::signal_probe::measured_share(core,dir,units)? {
-        if qty>want || qty<super::signal_probe::floor_of(core,dir,ref_price,units)? {
+    let want = if let Some(qty) = super::signal_probe::measured_share(core, dir, units)? {
+        if qty > want || qty < super::signal_probe::floor_of(core, dir, ref_price, units)? {
             return Err(NoPriceReason::own(
                 OwnKind::ShareOutOfRange,
                 None,
@@ -244,7 +242,10 @@ async fn compare(
     let qty = common_depth(qa.fillable_qty, qb.fillable_qty, units)?;
     if qty <= Decimal::ZERO {
         // Решение 510: сторона — та, где глубина 0; обе или округление — без стороны.
-        let (side, venue) = match (qa.fillable_qty <= Decimal::ZERO, qb.fillable_qty <= Decimal::ZERO) {
+        let (side, venue) = match (
+            qa.fillable_qty <= Decimal::ZERO,
+            qb.fillable_qty <= Decimal::ZERO,
+        ) {
             (true, false) => (Some(Side::Buy), Some(&dir.buy_on)),
             (false, true) => (Some(Side::Sell), Some(&dir.sell_on)),
             _ => (None, None),
@@ -259,35 +260,6 @@ async fn compare(
             ),
         ));
     }
-    if mixed {
-        // Найдено в живом боте 28.11.2026: сигнал — без σ и запаса (settlement_model::signal), как грубый спред BSC;
-        // иначе цены нет без σ, а σ нет без замеров цен сигнала (evaluate.rs). σ обязательна для входа.
-        let model = crate::gateway::quote_purpose::scope(
-            Signal,
-            // Решение 513: котировка сигнала — расчёт, не сделка (REST-стакан биржи круга — фоном через ограничитель).
-            crate::gateway::patience::calc_scope(super::settlement_model::signal(core, dir, qty)),
-        )
-        .await?;
-        super::window_dex::note(core, dir, &model.buy, &model.sell, generation);
-        let (buy, sell, fees_pct) = super::settlement_model::signal_amounts(
-            qty,
-            model.invested_quote,
-            model.proceeds_quote,
-            model.other_costs_quote + model.reserve_quote,
-        )?;
-        return Ok(Prices {
-            buy,
-            sell,
-            fees_pct,
-            qty,
-            venue_sale: Some(super::signal_types::VenueSale {
-                price: model.sell.avg_price,
-                qty: model.sell_qty,
-            }),
-            buy_at: model.buy.at,
-            sell_at: model.sell.at,
-        });
-    }
     // Запрошенный объём не влез целиком — пересчитать обе стороны на реально доступный объём, чтобы цены и спред
     // были согласованы по одному объёму (у сторон разная глубина — берём меньшую).
     let (qa, qb) = if qty < want {
@@ -297,9 +269,16 @@ async fn compare(
     };
     super::window_dex::note(core, dir, &qa, &qb, generation);
     let mut fees = fee_usdt(deps, &qa, Side::Buy)? + fee_usdt(deps, &qb, Side::Sell)?;
-    for quote in [&qa,&qb] {
-        for fee in protocol_payments(quote){
-            fees+=super::fills::usdt(core,&quote.venue,&quote.asset.ticker,quote.avg_price,fee).await?;
+    for quote in [&qa, &qb] {
+        for fee in protocol_payments(quote) {
+            fees += super::fills::usdt(
+                core,
+                &quote.venue,
+                &quote.asset.ticker,
+                quote.avg_price,
+                fee,
+            )
+            .await?;
         }
     }
     quoted_prices(&qa, &qb, qty, fees, units)

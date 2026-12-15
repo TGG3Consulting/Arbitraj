@@ -1,11 +1,11 @@
 //! Файл: core/cash_same_tests.rs
 //! Что проверяет: равные имена USDT у DEX с dex.settlement_contract и биржи (найдено арбитром 28.11.2026) — не денежный
-//! круг (settlement_market::mixed = нет), а явная причина «адрес USDT сети не подтверждён», пока адрес USDT сети по
+//! круг, а явная причина «адрес USDT сети не подтверждён», пока адрес USDT сети по
 //! биржам не подтверждён или не совпал; совпал — прямой расчёт без причины. Разные имена (USDC на DEX Base ↔ USDT
-//! биржи) — денежный круг, как раньше. Адреса: USDT Ethereum и WETH — из записанных пулов
+//! биржи) — проверка равных имён их не касается (денежного круга нет, решение 516). Адреса: USDT Ethereum и WETH — из записанных пулов
 //! tests/data/base_ethereum_v2_probes.json; USDC Base — из записанного справочника tests/data/bingx_2026-11-21.
 //! Кто вызывает: cargo test.
-//! От чего зависит: cash_same.rs, settlement_market.rs (mixed), test_core.rs (ядро на временной SQLite, реестр пуст).
+//! От чего зависит: cash_same.rs, test_core.rs (ядро на временной SQLite, реестр пуст).
 
 use alloy_primitives::{Address, address};
 use chrono::Utc;
@@ -13,7 +13,6 @@ use serde_json::json;
 
 use super::check;
 use crate::core::engine::wr;
-use crate::core::settlement_market::mixed;
 use crate::core::types::{Asset, Direction, VenueId};
 use crate::settings::value::Scope;
 
@@ -65,20 +64,17 @@ async fn same_usdt_labels_are_direct_with_explicit_reason() {
     }
     let eth = dir("eth_dex");
     // Адрес USDT сети биржами не подтверждён: не денежный круг, а явная причина (раньше — вечное «совпадают»).
-    assert!(!mixed(&core, &eth));
     let e = check(&core, &eth).unwrap_err();
     assert!(e.starts_with("адрес USDT сети не подтверждён"), "{e}");
     // Биржи сообщили другой адрес — причина с обоими адресами.
     *wr(&core.inner.usdt) = Ok(WETH);
-    assert!(!mixed(&core, &eth));
     let e = check(&core, &eth).unwrap_err();
     assert!(e.contains("≠ USDT сети по биржам"), "{e}");
     // Совпал — прямой расчёт без причины (как до изменения).
     *wr(&core.inner.usdt) = Ok(USDT_ETH);
-    assert!(!mixed(&core, &eth));
     check(&core, &eth).unwrap();
-    // Разные имена (USDC на DEX ↔ USDT биржи) — денежный круг, проверка равных имён его не касается.
+    // Разные имена (USDC на DEX ↔ USDT биржи): проверка равных имён их не касается (такое направление отказывает
+    // контекст направления — разные валюты, решение 516).
     let base = dir("base_dex");
-    assert!(mixed(&core, &base));
     check(&core, &base).unwrap();
 }

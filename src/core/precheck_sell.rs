@@ -9,7 +9,6 @@
 //! DEX-сторона продажи (решение 234) — симуляция настоящей продажи кошельком сделки и пересчёт по её выходу:
 //! precheck_dex_sell.rs (живой случай ASS 08.11: продажа откатывалась «minOut» уже после покупки и вывода).
 //! Отказ НЕ считается ошибкой площадки (risk.max_errors_in_row): это отказ до сделки, как прочие отказы предпроверки.
-//! Денежный круг (план с Calc.size.settlement) — precheck_settle_sell.rs.
 //! Кто вызывает: core/precheck.rs (после пересчёта с финальной котировкой).
 //! От чего зависит: precheck_dex_sell.rs (DEX), worst.rs (худшая цена), trade_ops.rs (вид площадки), deps.rs (шлюз), costs_types.rs (Calc).
 //! Настройки: через worst.rs и адаптер B (venue.order_type, venue.order_time_in_force, venue.order_test_first).
@@ -37,11 +36,6 @@ pub(super) async fn check_traced(
 ) -> Result<Calc, String> {
     let b = &d.sell_on;
     if super::trade_ops::kind(core, b)? != VenueKind::Cex {
-        // Дополнение к аудиту 28.11.2026: денежный круг — как precheck_dex_sell у BSC (Short — пересчёт на проверяемый
-        // объём, NotApplicable — журнал и сделка по котировке): precheck_settle_sell.rs.
-        if plan.size.as_ref().is_some_and(|s| s.settlement.is_some()) {
-            return Box::pin(super::precheck_settle_sell::check(core, d, plan, receipt)).await;
-        }
         return super::precheck_dex_sell::check(core, d, plan, receipt).await;
     }
     let fail = |why: String| format!("продажа на {} не пройдёт: {why}", b.0);

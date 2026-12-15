@@ -70,8 +70,8 @@ impl Core {
         if !manual_price_exec::matches(&original, &sale_price::record(self, key)?.1) {
             return Err("Состояние сделки изменилось. Обновите оценку.".into());
         }
-        // Аудит Base/Ethereum: прошлые продажи — в единице учёта, как value (ledger_rate.rs).
-        let prior_cash = super::ledger_rate::sum(self, &past).await?;
+        // Решение 516: валюта сети — единица её учёта, прошлые продажи складываются как есть (курса USDC↔USDT нет).
+        let prior_cash: Decimal = past.iter().map(|(_, a)| *a).sum();
         let settlement = if with_return {
             "с возвратом на площадку покупки"
         } else {

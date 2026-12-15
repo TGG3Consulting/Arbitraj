@@ -84,7 +84,7 @@ fn of_deal(d: &Deal, venue: &VenueId, initial_funding: bool) -> Vec<Line> {
     let mut out = vec![];
     if initial_funding
         && d.is_open()
-        && let Some(v) = d.plan.get(super::settlement_cycle::FIELD)
+        && let Some(v) = d.plan.get(super::circle_legacy::FIELD)
         && v.pointer("/market/cex").and_then(|s| s.as_str()) == Some(&venue.0)
         && let Some(cap) = v
             .get("quote_cap")

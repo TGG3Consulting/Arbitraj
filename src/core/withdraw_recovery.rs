@@ -121,7 +121,8 @@ pub(super) fn start_snapshot(core: &Core, venue: &VenueId, asset: &Asset) -> Opt
         let Ok(signer) = gw.settlement_account() else {
             return;
         };
-        let read = crate::gateway::cash_signer::scope(signer.clone(), balances(gw.as_ref(), &ticker));
+        let read =
+            crate::gateway::cash_signer::scope(signer.clone(), balances(gw.as_ref(), &ticker));
         tokio::select! {
             _ = sender.closed() => {}
             read = read => {
@@ -352,19 +353,27 @@ fn queue_check(core: &Core, id: String) {
     });
 }
 
-/// Решение 515: позиция из денежного круга (план settlement_cycle_gate::RECOVERY) сверяется, переводит Funding → Spot и
+/// Решение 515: позиция из денежного круга (план circle_legacy::RECOVERY) сверяется, переводит Funding → Spot и
 /// продаёт только ключом счёта круга, которым прочитан снимок до покупки: отпечатки не совпали или нет — без движения;
 /// совпали — всё под cash_signer::scope (подпись BingX другим ключом блокируется до отправки, venues/bingx/rest.rs).
 pub(super) async fn check(core: &Core, id: &str, auto: bool) -> Result<String, String> {
     let bound = lk(&core.inner.alerts).get(id).and_then(|(_, deal)| {
-        let plan = deal.plan.get(super::settlement_cycle_gate::RECOVERY)?;
-        let expected = plan.get("signer").and_then(|v| v.as_str()).map(str::to_owned);
-        let seen = deal.withdrawal_balance_before.as_ref().and_then(|b| b.signer.clone());
+        let plan = deal.plan.get(super::circle_legacy::RECOVERY)?;
+        let expected = plan
+            .get("signer")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned);
+        let seen = deal
+            .withdrawal_balance_before
+            .as_ref()
+            .and_then(|b| b.signer.clone());
         Some(expected.filter(|e| Some(e) == seen.as_ref()))
     });
     match bound {
         None => check_bound(core, id, auto).await,
-        Some(None) => Err("Счёт круга и снимок Spot/Funding до покупки не подтверждены одним ключом".into()),
+        Some(None) => {
+            Err("Счёт круга и снимок Spot/Funding до покупки не подтверждены одним ключом".into())
+        }
         Some(Some(signer)) => {
             crate::gateway::cash_signer::scope(signer, check_bound(core, id, auto)).await
         }

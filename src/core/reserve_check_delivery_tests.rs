@@ -3,7 +3,13 @@ use super::*;
 
 #[tokio::test]
 async fn buy_plan_delivers_the_frozen_deal_attempt_and_timestamps_to_sqlite() {
-    let core = crate::core::settlement_close_tests::core().await;
+    let dir = std::env::temp_dir().join(format!(
+        "arb-reserve-delivery-{}-{}",
+        std::process::id(),
+        Utc::now().timestamp_nanos_opt().unwrap()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let core = crate::core::test_core::open(&dir).await;
     let deals = include_str!("../../tests/data/sigma_windows_2026-11-16/deals_sell_on_cex.jsonl");
     let deal: serde_json::Value = serde_json::from_str(deals.lines().next().unwrap()).unwrap();
     let id = deal["id"].as_str().unwrap();

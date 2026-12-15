@@ -119,17 +119,6 @@ pub async fn decide_capped(
     ) {
         return reject(e, None);
     }
-    if super::settlement_market::mixed(core, d) {
-        // Дополнение к аудиту 28.11.2026: контекст предпроверки (коридор цены, предел продажи) — в модель круга.
-        return match Box::pin(super::settlement_entry::decide(
-            core, d, mode, cap, outer_from, pre,
-        ))
-        .await
-        {
-            Ok(c) => Verdict::Accept(c),
-            Err(e) => reject(e, None),
-        };
-    }
     // Найдено арбитром 28.11.2026: равные имена USDT без денежного круга — адрес USDT сети подтверждён (cash_same.rs).
     if let Err(e) = super::cash_same::check(core, d) {
         return reject(e, None);

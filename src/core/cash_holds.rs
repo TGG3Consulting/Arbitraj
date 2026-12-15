@@ -38,7 +38,7 @@ pub(super) fn read_for(
                 d.step,
                 super::deal::Step::Buying | super::deal::Step::Halted
             )
-            && d.plan.get(super::settlement_cycle::FIELD).is_none()
+            && d.plan.get(super::circle_legacy::FIELD).is_none()
             && d.plan.pointer("/size/budget").is_some()
         {
             let row = d
@@ -79,7 +79,7 @@ pub(super) fn read_for(
                 .ok_or("Сумма обязательств возврата вне диапазона")?;
         }
         if d.is_open()
-            && let Some(p) = d.plan.get(super::settlement_cycle::FIELD)
+            && let Some(p) = d.plan.get(super::circle_legacy::FIELD)
             && p.pointer("/market/cex").and_then(|v| v.as_str()) == Some(&bucket.venue)
             && p.pointer("/market/quote").and_then(|v| v.as_str()) == Some(&bucket.currency)
         {

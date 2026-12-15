@@ -37,7 +37,7 @@ pub(super) fn recompute_exposure(core: &Core) {
     for d in deals.values().filter(|d| d.is_open()) {
         let reserved = d
             .plan
-            .get(super::settlement_cycle::FIELD)
+            .get(super::circle_legacy::FIELD)
             .and_then(|v| v.get("quote_cap"))
             .and_then(|v| serde_json::from_value::<Decimal>(v.clone()).ok())
             .unwrap_or_default();
@@ -132,14 +132,14 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
         let why = format!("закрытие ({why}) при нерешённом остатке зачисления");
         return Box::pin(super::credit_rest_park::park(core, deal, &why)).await;
     }
-    // Решение арбитра 29.11.2026 (аудит USDT/USDC): выручка в монете площадки, ждущая курса, — ещё одна попытка курса;
-    // нет — итог вслепую не подводится: сделка остановлена с причиной (proceeds_ledger.rs).
+    // Старая выручка, ждавшая курса USDC↔USDT (запись до решения 516): курса нет — итог вслепую не подводится, сделка
+    // остановлена с причиной (proceeds_ledger.rs).
     let mut step = step;
     let unpriced_why;
     let mut why = why;
     if step == Step::Closed
         && super::proceeds_ledger::has_unpriced(deal)
-        && let Err(e) = Box::pin(super::proceeds_ledger::price_pending(core, deal)).await
+        && let Err(e) = super::proceeds_ledger::price_pending(deal)
     {
         unpriced_why =
             format!("{why}; итог не подведён: курс выручки к единице учёта неизвестен ({e})");
@@ -193,7 +193,7 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     // (пересчёт невыгоден, свободного не хватило, цена сборки хуже допустимой), — только в журнал и на «Сделки».
     // Решение 505: круг Base, вся монета которого ушла в позицию id+«s», — карточку даёт только позиция.
     let wants = (deal.buy.is_some() || !deal.invested.is_zero())
-        && !super::settlement_rest::card_in_child(deal);
+        && !super::circle_legacy::card_in_child(deal);
     // Решение 236: возврат USDT идёт — deal.closed ждёт его конца (факт с затратами возврата; usdt_return_state::set).
     let held = wants && super::deal_closed::hold(deal, step, why);
     save(core, deal).await;

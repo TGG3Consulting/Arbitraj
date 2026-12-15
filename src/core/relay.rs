@@ -305,16 +305,6 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             }
         }
     }
-    // Аудит Base/Ethereum (28.11.2026): средняя здесь — в монете площадки сделки, средняя цели (relay_value::Parts.avg)
-    // — в единице учёта: здесь тоже пересчитывается (ledger_rate.rs; BSC — курс 1, без запросов). Курса нет — средней
-    // здесь нет (как без котировки здесь).
-    let here_avg = match here_avg {
-        Some(avg) => super::ledger_rate::rate(core, &deal.at, deal.qty * avg)
-            .await
-            .ok()
-            .map(|r| avg * r),
-        None => None,
-    };
     let mut best: Option<(
         VenueId,
         super::relay_reserve::Est,
@@ -377,23 +367,13 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                     .await
             }
             Ok((v, p)) => {
-                // Решение арбитра 29.11.2026: возврат выручки с цели в другой монете (base_dex — USDC) — путём денежного
-                // круга, его затраты в оценке цели; путь не собирается — цель не годится (usdt_return_circle_cost.rs).
-                let back = super::usdt_return_circle_cost::relay_cost(
-                    core,
-                    &deal,
-                    &to,
-                    acc.as_ref(),
-                    p.cash,
-                );
-                let v = match Box::pin(back).await {
-                    Ok(c) => v - c,
-                    Err(why) => {
-                        target_quote_unknown = true;
-                        deal.note(format!("Перегон на {}: {why}", to.0));
-                        continue;
-                    }
-                };
+                // Решение 516: выручку с цели в другой валюте вернуть нечем (конвертаций нет) — цель не годится
+                // (relay_currency.rs).
+                if let Some(why) = super::relay_currency::block(core, &deal, &to) {
+                    target_quote_unknown = true;
+                    deal.note(format!("Перегон на {}: {why}", to.0));
+                    continue;
+                }
                 raw_best = Some(raw_best.map_or(v, |b| b.max(v)));
                 let v = if super::manual_price::needs_individual_return(core, &deal) {
                     match Box::pin(super::manual_price::individual_value(

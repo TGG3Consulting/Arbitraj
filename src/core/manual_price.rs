@@ -124,7 +124,7 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
         targets,
         skipped,
         here_rest_error,
-        prior_cash: super::ledger_rate::sum(core, past).await?,
+        prior_cash: past.iter().map(|(_, a)| *a).sum(),
         wallets,
         routes,
     })
@@ -228,9 +228,8 @@ async fn scenario_for(
     {
         net -= super::fills::usdt(core, &deal.at, &asset.ticker, quote.avg_price, cost).await?;
     }
-    // Аудит Base/Ethereum: прошлые продажи разных площадок — каждая в своей монете; складываются в единице учёта
-    // (ledger_rate.rs, как и net из sell_quote_source). BSC — одна монета, сумма та же.
-    net += super::ledger_rate::sum(core, past).await?;
+    // Решение 516: прошлые продажи — в валюте сети (её единица учёта), курса USDC↔USDT нет. BSC — сумма та же.
+    net += past.iter().map(|(_, a)| *a).sum::<Decimal>();
     if with_return {
         let cash = sale_cash(core, venue, sell_qty * quote.avg_price, &quote.costs)?;
         net -= settlement_cost(core, deal, venue, wallet, past, cash).await?;

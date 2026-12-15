@@ -95,25 +95,17 @@ pub fn floor_in(
     Some((gross + (v_min - value) / rate).max(Decimal::ZERO))
 }
 
-/// Что делает: условия пере-замера с курсом монеты площадки, где лежат монеты сделки (deal.at), к единице учёта
-/// (ledger_rate::rate на сумму gross; площадка в USDT — 1 без запросов). Курса нет — пере-замера нет (None): продажа
-/// при откате по minOut не повторяется вслепую. Принимает: ядро и как of. Ошибок нет.
+/// Что делает: условия пере-замера продажи на площадке сделки (deal.at). Решение 516: валюта площадки — единица учёта
+/// своей сети, курса USDC↔USDT нет — то же, что of. Принимает: ядро (не читается, сигнатура вызывающих) и как of.
+/// Ошибок нет.
 pub async fn of_at(
-    core: &super::engine::Core,
+    _core: &super::engine::Core,
     deal: &Deal,
     value: Decimal,
     gross: Decimal,
     g: Guard,
 ) -> Option<Remeasure> {
-    if matches!(g, Guard::Off) {
-        return None;
-    }
-    let rate = super::ledger_rate::rate(core, &deal.at, gross).await.ok()?;
-    floor_in(deal, value, gross, g, rate).map(|floor| Remeasure {
-        floor,
-        tax_seen_pct: tax_seen_pct(deal),
-        any_executor: matches!(g, Guard::Open(_)),
-    })
+    of(deal, value, gross, g)
 }
 
 /// Условия пере-замера для запроса: граница (floor), налог, наблюдённый в сети (tax_seen_pct), и признак «любой

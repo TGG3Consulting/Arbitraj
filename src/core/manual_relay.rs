@@ -94,20 +94,12 @@ pub async fn run(core: &Core, deal: Deal) {
                 Err(e) => Err(e),
             }
         } else {
-            // Решение арбитра 29.11.2026: возврат выручки с цели в другой монете — путём денежного круга, его затраты
-            // в оценке (usdt_return_circle_cost.rs; цель в USDT — 0, как раньше).
-            match super::relay_value::value_parts(core, &d.at, to, a, d.qty, acc.as_ref()).await {
-                Ok(p) => {
-                    let back = super::usdt_return_circle_cost::relay_cost(
-                        core,
-                        d,
-                        to,
-                        acc.as_ref(),
-                        p.cash,
-                    );
-                    Box::pin(back).await.map(|c| p.net - c)
-                }
-                Err(e) => Err(e),
+            // Решение 516: выручку с цели в другой валюте вернуть нечем — цель не годится (relay_currency.rs).
+            match super::relay_currency::block(core, d, to) {
+                Some(why) => Err(why),
+                None => super::relay_value::value_parts(core, &d.at, to, a, d.qty, acc.as_ref())
+                    .await
+                    .map(|p| p.net),
             }
         };
         (to.clone(), r)

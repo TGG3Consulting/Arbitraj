@@ -54,9 +54,7 @@ pub async fn replan(
     plan: &Calc,
     short: &PresellShort,
 ) -> Result<Calc, String> {
-    // Дополнение к аудиту 28.11.2026: денежный круг — его контекст (settlement_limits::ctx), предел продажи доходит до
-    // модели круга (settlement_entry::decide → settlement_model), как у обычной сделки.
-    let mut cx = super::settlement_limits::ctx(core, d)?;
+    let mut cx = super::dirctx::DirCtx::build(core, d)?;
     cx.sell_max = Some(short.fundable);
     // Решение 348: назначение «предпроверка»; решение 345 — без мягкого срока; быстрого пути нет (объём другой).
     let work = profit::decide_capped(
@@ -83,13 +81,9 @@ pub async fn replan(
     }
 }
 
-/// Что делает: подпись прибыли плана (аудит 28.11.2026: не всегда USDT): денежный круг — валюта учёта его рынка
-/// (Market::quote), иначе venue.quote_asset площадки A; не прочитать — валюта учёта LEDGER_QUOTE (как раньше).
-/// Принимает: ядро, план. Ошибок нет.
+/// Что делает: подпись прибыли плана (аудит 28.11.2026: не всегда USDT): venue.quote_asset площадки A; не прочитать —
+/// LEDGER_QUOTE (как раньше). Принимает: ядро, план. Ошибок нет.
 pub fn unit(core: &Core, c: &Calc) -> String {
-    if let Some(m) = c.size.as_ref().and_then(|s| s.settlement.as_deref()) {
-        return m.quote.clone();
-    }
     super::settlement_market::ticker(core, &c.direction.buy_on)
         .unwrap_or_else(|_| crate::settings::evm_profiles::LEDGER_QUOTE.to_string())
 }

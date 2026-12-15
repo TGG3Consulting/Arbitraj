@@ -24,8 +24,6 @@
 //! записи (plan_gap.rs, Record.plan_gap).
 //! Сборка записи (упущено, что ограничило) и таблица потолков — uncapped_record.rs (общие с пересчётом старых записей
 //! по окнам, решение 218).
-//! Денежный круг (settlement_market::mixed) — кривая модели круга (settlement_max.rs CalcCurve; контекст —
-//! settlement_limits::ctx), по снимку сделки — причина settlement_max::SNAPSHOT_NA.
 //! Кто вызывает: core/uncapped_queue.rs (в потоке фоновой задачи).
 //! От чего зависит: frozen.rs, plan_gap.rs, dirctx.rs, size_curve.rs, size_uncapped.rs, uncapped_record.rs, limits_parts.rs, dry.rs,
 //! card_max.rs (passes), settings.
@@ -67,12 +65,6 @@ pub async fn compute(
         .transpose()
         .map_err(|e| format!("не посчитано: нет снимка рынка на момент решения — {e}"))?;
     let fz = frozen.as_ref();
-    // Живой бот 29.11.2026 (VVV bingx → base_dex): денежный круг — моделью круга (settlement_max.rs), как сигнал и сделка;
-    // по снимку рынка момента решения модель круга не считает — честная причина.
-    let circle = super::settlement_market::mixed(core, d);
-    if circle && fz.is_some() {
-        return Err(super::settlement_max::SNAPSHOT_NA.into());
-    }
     // Решение 237: у сделки — входы момента решения; нет — расчёта нет.
     let decided = match fz {
         Some(f) => Some(
@@ -117,7 +109,7 @@ pub async fn compute(
     let cx: &DirCtx = match decided {
         Some(x) => &x.cx,
         None => {
-            built = super::settlement_limits::ctx(core, d)?;
+            built = DirCtx::build(core, d)?;
             &built
         }
     };
@@ -128,11 +120,6 @@ pub async fn compute(
         Some(f) => f.book(false).and_then(|b| b.asks.first()).map(|l| l.price),
         None => crate::market_rd!(core.inner.market).best(&d.buy_on, &on_a, Side::Buy),
     };
-    // Круг — цена исходной биржи (как подбор круга, settlement_entry.rs).
-    let best = match circle {
-        true => super::settlement_max::guess_price(core, d, Decimal::ZERO),
-        false => best,
-    };
     let price = best
         .filter(|p| !p.is_zero())
         .or((battle.qty > Decimal::ZERO).then(|| battle.invested / battle.qty))
@@ -142,15 +129,7 @@ pub async fn compute(
     p.max_evals = u32::try_from(max_evals).map_err(|_| "uncapped.max_evals вне пределов")?;
     // Решение 237: у сделки объём входа — точка «на нашем бюджете» (всегда посчитана).
     let own = (battle.verdict == "deal" && battle.qty > Decimal::ZERO).then_some(battle.qty);
-    let (u, plan_gap) = if circle {
-        // Круг: кривая модели круга, пороги — как у решения о сделке круга (settlement_max::passes).
-        let mut curve = super::settlement_max::CalcCurve { core, dir: d, cx };
-        let pass = |pt: &super::size::Point<super::costs::Calc>| {
-            super::settlement_max::passes(&pt.data, min_usd, min_pct)
-        };
-        let u = Box::pin(uncapped(&mut curve, &p, budget, &ladder, pass, own)).await;
-        (u, None)
-    } else {
+    let (u, plan_gap) = {
         // Решение 239: объёмы с валютой затрат не из плана — недопустимы, их число и причина — в запись.
         let mut curve = PlanGap::new(CoreCurve {
             core,

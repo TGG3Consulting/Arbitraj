@@ -7,8 +7,7 @@
 //! Решение 236, дополнение п. 8: газ обмена DEX (TradeResult.chain есть) — вид Gas, всегда в затраты, и у сделки с BNB
 //! (решение 62, как в плане costs.rs); комиссия биржи в монете сделки — в количество, как раньше.
 //! Решение 413 (t198): зачисление перевода на биржу — запись зачисления сделки (credit_fact.rs on_credit).
-//! Решение арбитра 29.11.2026: выручка продажи в монете площадки, не единице учёта, — через proceeds_ledger.rs (USDT по
-//! курсу конверсии, сырая сумма — для возврата).
+//! Выручка продажи — через proceeds_ledger.rs (решение 516: в валюте площадки, без курса USDC↔USDT).
 //! Кто вызывает: executor.rs, stuck.rs, manual.rs, relay.rs, manual_relay.rs.
 //! От чего зависит: deal.rs, convert.rs, settings, deal_book.rs (статьи затрат, решение 257), credit_fact.rs.
 //! Настройки: venue.quote_asset.
@@ -133,8 +132,7 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
         }
         Side::Sell => {
             deal.qty -= r.filled_qty;
-            // Решение арбитра 29.11.2026: выручка в монете площадки (base_dex — USDC) — в учёт по курсу конверсии,
-            // сырая сумма — для возврата (proceeds_ledger.rs). Площадка в USDT (BSC) — как раньше.
+            // Решение 516: выручка в валюте площадки — единице учёта её сети, без курса (proceeds_ledger.rs).
             Box::pin(super::proceeds_ledger::add(
                 core,
                 deal,

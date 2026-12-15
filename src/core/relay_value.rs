@@ -206,26 +206,17 @@ pub async fn value_parts(
             at_from += amount;
         }
     }
-    let out = v
-        - super::ledger_rate::to_ledger(core, from, at_from).await?
-        - super::ledger_rate::to_ledger(core, to, at_to).await?
-        - other;
-    // Курс цели — для выручки и средней (relay_reserve сравнивает их с продажей здесь, тоже в единице учёта).
-    let to_rate = if proceeds > Decimal::ZERO {
-        super::ledger_rate::rate(core, to, proceeds).await?
-    } else {
-        Decimal::ONE
-    };
+    let out = v - at_from - at_to - other;
     Ok(Parts {
         net: out,
-        proceeds: proceeds * to_rate,
+        proceeds,
         cash: if proceeds > Decimal::ZERO {
             super::manual_price::sale_cash(core, to, proceeds, &q.costs)?
         } else {
             Decimal::ZERO
         },
         // relay_reserve сравнивает цену цели с ценой продажи здесь: обе за единицу from, в единице учёта.
-        avg: units.to_sell(q.avg_price)? * to_rate,
+        avg: units.to_sell(q.avg_price)?,
     })
 }
 

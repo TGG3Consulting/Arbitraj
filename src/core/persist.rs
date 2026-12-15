@@ -28,7 +28,7 @@ pub async fn save_deal(db: &Db, d: &super::deal::Deal) -> Result<(), DbError> {
     let body = serde_json::to_string(d).map_err(|e| DbError::Json(e.to_string()))?;
     let cash = d
         .plan
-        .get(super::settlement_cycle::FIELD)
+        .get(super::circle_legacy::FIELD)
         .and_then(|v| v.pointer("/market/cex"))
         .and_then(|v| v.as_str())
         .map(|venue| (venue.to_string(), d.is_open()));

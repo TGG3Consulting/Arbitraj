@@ -1,7 +1,7 @@
 //! Файл: core/settlement_alias_tests.rs.
 //! Что делает: сверяет разные тикеры одного ERC-20 на фактическом выводе Poloniex и в публичном справочнике.
 //! Кто вызывает: GitHub Actions.
-//! От чего зависит: записи SNDK/SNDKB одной операции, сетевой ответ биржи, сериализация рынка.
+//! От чего зависит: записи SNDK/SNDKB одной операции, сетевой ответ биржи, сериализация рынка (Market, unique).
 //! Настройки: сеть исходной операции.
 use super::{Market, cash_alias};
 use crate::core::{
@@ -44,57 +44,20 @@ fn verified_poloniex_ticker_keys_the_cash_order_subscription_and_fee() {
         cex_asset_symbol: cash_alias(&dex, &wire.asset),
         asset: dex,
     };
-    assert_eq!(m.book_key(), (m.cex.clone(), submitted.ticker.clone()));
-    assert!(m.matches(&submitted));
-    assert_eq!(m.cash_on(&m.cex).ticker, submitted.ticker);
-    assert_eq!(m.cash_on(&m.dex).ticker, "SNDKB");
+    // Тикер биржи для брони cash_order — её собственный (SNDK), у DEX — SNDKB.
+    assert_eq!(m.cex_symbol(), submitted.ticker);
     let restored: Market = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
-    assert!(m.identical(&restored));
+    assert_eq!(restored, m);
     let mut old = serde_json::to_value(&m).unwrap();
     old.as_object_mut().unwrap().remove("cex_asset_symbol");
     let old: Market = serde_json::from_value(old).unwrap();
-    assert!(!m.identical(&old));
-    assert!(!old.matches(&submitted));
+    assert_ne!(old, m);
+    assert_eq!(old.cex_symbol(), "SNDKB");
     assert!(
         serde_json::to_value(&old)
             .unwrap()
             .get("cex_asset_symbol")
             .is_none()
-    );
-    use crate::core::{
-        settlement_values::{Charge, charge},
-        types::Direction,
-    };
-    let from_cex = Direction {
-        asset: m.asset.clone(),
-        buy_on: m.cex.clone(),
-        sell_on: m.dex.clone(),
-    };
-    let from_dex = Direction {
-        asset: m.asset.clone(),
-        buy_on: m.dex.clone(),
-        sell_on: m.cex.clone(),
-    };
-    assert_eq!(charge(&m, &from_cex, "A", &m.quote), Charge::EntryQuote);
-    assert_eq!(
-        charge(&m, &from_cex, "B", &m.asset.ticker),
-        Charge::WalletCash
-    );
-    assert_eq!(charge(&m, &from_dex, "B", m.cex_symbol()), Charge::Separate);
-    // Даже совпавшая показная надпись не меняет счёт фактического списания.
-    let mut same_label = m.clone();
-    same_label.asset.ticker = m.quote.clone();
-    assert_eq!(
-        charge(&same_label, &from_cex, "A", &m.quote),
-        Charge::EntryQuote
-    );
-    assert_eq!(
-        charge(&same_label, &from_dex, "B", &m.quote),
-        Charge::Separate
-    );
-    assert_eq!(
-        charge(&same_label, &from_dex, "A", &m.quote),
-        Charge::WalletCash
     );
     let duplicated = [wire.clone(), wire.clone()];
     assert!(unique(&duplicated, &m.cex, net, &m.asset).is_err());

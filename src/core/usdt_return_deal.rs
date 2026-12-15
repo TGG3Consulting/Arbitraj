@@ -52,7 +52,7 @@ pub async fn prepare(core: &Core, deal: &mut Deal) -> Vec<Job> {
     // Сделка круга Base — деньги круга остаются на своих счетах, возврата нет. Позиция остатка круга
     // (settlement_rest.rs, ключ OF) — НЕ исключение (Тигран 07.12.2026, уточнение решения 493): возврат выручки на
     // биржу покупки ровно как у BSC (по частям — решение 227; USDC с DEX — путём круга, usdt_return_circle.rs).
-    if deal.plan.get(super::settlement_cycle::FIELD).is_some()
+    if deal.plan.get(super::circle_legacy::FIELD).is_some()
         || deal.usdt_return.is_some()
         || !wanted(core, deal)
     {

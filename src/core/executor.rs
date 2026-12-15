@@ -100,10 +100,6 @@ pub(super) async fn accepted_with_depth(
         return Start::Dry(why);
     }
     let d = calc.direction.clone();
-    let settlement = calc.size.as_ref().and_then(|s| s.settlement.clone());
-    if settlement.is_some() != super::settlement_market::mixed(core, &d) {
-        return Start::NotTradable("Валюты кандидата изменились до предпроверки".into());
-    }
     let refused = {
         let coins = rd(&core.inner.coins);
         let c = super::ticker_index::find(core, &coins, &d.asset);
@@ -131,13 +127,8 @@ pub(super) async fn accepted_with_depth(
     let on = super::step_timing::enabled(&core.inner.deps.settings);
     let handed = on.then(Instant::now);
     // Решение 266: включатели быстрой предпроверки — один раз на сделку (здесь); объём кандидата — Calc.qty.
-    let mut fast = super::precheck_fast::read(&core.inner.deps.settings, &calc);
-    if settlement.as_ref().is_some_and(|m| m.dex == d.buy_on) {
-        // До финансирования на кошельке находится другая валюта. Свободное читается на исходной бирже.
-        fast.balance = None;
-    }
+    let fast = super::precheck_fast::read(&core.inner.deps.settings, &calc);
     // Решение 338 (ревью t157 Н1): вся задача сделки (предпроверка, пересчёт, котировки) — ярус счёта «сделка».
-    let mixed = settlement.is_some();
     let work = async move {
         // Решение 394: место сделки (группа докупки) и ID сделки, перешедшей в «идущие» (coin_ride::board) — снимается
         // её запись, а не замок целиком. Ревью 3, Н5: снятие — в Drop (ride_guard.rs), в том числе при панике в run.
@@ -155,17 +146,14 @@ pub(super) async fn accepted_with_depth(
             decided,
             (on, handed),
             fast,
-            (remaining_depth, settlement),
+            remaining_depth,
             &mut g.slot,
         )
         .await;
     };
     tokio::spawn(urgency::scope(
         Urgency::Trade,
-        cpu_budget::scope(
-            Tier::Deal,
-            crate::gateway::quote_stage::settlement_if(mixed, work),
-        ),
+        cpu_budget::scope(Tier::Deal, work),
     ));
     Start::Started
 }
@@ -222,10 +210,7 @@ async fn run(
     decided: chrono::DateTime<chrono::Utc>,
     (on, handed): (bool, Option<Instant>),
     fast: super::precheck_fast::Opts,
-    (remaining_depth, settlement): (
-        Option<Instant>,
-        Option<Box<super::settlement_market::Market>>,
-    ),
+    remaining_depth: Option<Instant>,
     ride: &mut Slot,
 ) {
     let deps = &core.inner.deps;
@@ -317,48 +302,6 @@ async fn run(
     // Решение 141: составляющие бюджета — до открытия сделки (своя сделка ещё не в учёте лимитов).
     let at = ts.at();
     let (plan, lines, bal) = plan;
-    let current = plan.size.as_ref().and_then(|s| s.settlement.as_deref());
-    if settlement.is_some() || current.is_some() || super::settlement_market::mixed(core, &d) {
-        let outcome = match (settlement.as_deref(), current, acc.as_ref()) {
-            (Some(a), Some(b), Some(wallet))
-                if a.identical(b) && !matches!(ride.seat, super::coin_ride::Seat::Join(_)) =>
-            {
-                // Решение 515: снимок Spot/Funding до покупки — и в денежный круг (живая GLMR 09.12.2026).
-                let snapshot = withdrawal_snapshot.take();
-                Box::pin(super::settlement_run::begin(
-                    core, a, &plan, wallet, decided, (slot, snapshot),
-                ))
-                .await
-            }
-            _ => Err("Состав расчётного маршрута изменился либо монета занята группой".into()),
-        };
-        // П.4 аудита круга Base: отказ круга повторяется на каждого кандидата — одна строка журнала на вид причины
-        // со счётчиком (как отказ предпроверки выше); прошёл — строка закрывается.
-        let key = format!("settlement|{}", super::candidates::reject_key(&d));
-        match outcome {
-            Ok(()) => core.inner.last_reject.close(&deps.journal, &key).await,
-            Err(e) => {
-                let note = super::reject_log::Note {
-                    level: Level::Warn,
-                    kind: "core.settlement_pending",
-                    venue: Some(&d.buy_on.0),
-                    shape: super::reject_shape::shape(&e),
-                    exact: e.clone(),
-                    message: format!(
-                        "{} {} → {}: отказ денежного круга — {e}",
-                        d.asset.ticker, d.buy_on.0, d.sell_on.0
-                    ),
-                    data: None,
-                };
-                let every = super::candidates::flush_every(core);
-                core.inner
-                    .last_reject
-                    .note(&deps.journal, &key, note, every)
-                    .await;
-            }
-        }
-        return;
-    }
     let parts = super::limits_parts::parts(core, &d, &super::dry::Mode::Live).ok();
     // Решение 118 (Я-17): ID сделки выдаётся и занимается в учёте под одним замком — повтор невозможен.
     let mut deal = super::ledger::open(

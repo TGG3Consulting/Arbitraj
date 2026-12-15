@@ -27,8 +27,6 @@ pub struct TickerIndex {
     /// Другие сети той же биржевой пары. Только для доставки тика стакана: один баланс
     /// или вывод площадки по-прежнему разрешается отдельно через get.
     book_networks: HashMap<(VenueId, String), Vec<Asset>>,
-    /// Направления других монет зависят от живой книги конверсии исходной биржи.
-    pub(super) settlement_books: HashMap<(VenueId, String), Vec<Asset>>,
     /// Решение 211: (площадка, сеть и адрес) → тикер этой площадки (core/venue_ticker.rs).
     pub(super) venue_ticker: HashMap<(VenueId, Asset), (String, Option<String>)>,
     /// Адаптеры для проверки лота уже на первом сигнале. Публикуются вместе с тикерами и сетями.
@@ -137,7 +135,6 @@ pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
             unit_venues.insert(id, venue);
         }
     }
-    let settlement_books = super::settlement_signals::books(core, coins);
     let conflicts: HashMap<Address, String> = splits
         .iter()
         .map(|(a, v)| {
@@ -151,7 +148,6 @@ pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
         use std::mem::replace;
         let mut idx = wr(&core.inner.tickers);
         let old = (
-            replace(&mut idx.settlement_books, settlement_books),
             replace(&mut idx.map, map),
             replace(&mut idx.book_networks, book_networks),
             replace(&mut idx.venue_ticker, venue_ticker),

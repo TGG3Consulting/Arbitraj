@@ -169,41 +169,39 @@ pub(super) fn one(q: &Quote) -> Option<&PoolRef> {
 }
 
 /// На площадке без одиночных пулов остаётся единственный обычный выбор без копии его входа.
-pub(super) fn ordinary(
+pub(super) async fn ordinary(
     q: Quoting,
     i: routing::Input,
     enabled: bool,
     native: bool,
-) -> impl std::future::Future<Output = GatewayResult<Quote>> {
-    async move {
-        if !enabled {
-            return Box::pin(routing::allowed(q, i)).await;
-        }
-        let first = Box::pin(routing::allowed(q.clone(), i.clone())).await?;
-        let Some(pool) = one(&first) else {
-            return Ok(first);
-        };
-        if !i
-            .entries
-            .iter()
-            .any(|e| individual(e, native) && &e.pool.reference == pool)
-        {
-            return Ok(first);
-        }
-        let pools = i
-            .entries
-            .iter()
-            .filter(|e| individual(e,native))
-            .map(|e| e.pool.reference.clone())
-            .collect::<Vec<_>>();
-        // В графе одиночный пул мог занять место другой исполнимой площадки.
-        // Для альтернативного расчёта составные пути сохраняются; общие кэши не меняются.
-        let mut i = i;
-        i.entries.retain(|e| !individual(e,native));
-        SINGLE
-            .scope(pools, Box::pin(routing::allowed(q, i)))
-            .await
+) -> GatewayResult<Quote> {
+    if !enabled {
+        return Box::pin(routing::allowed(q, i)).await;
     }
+    let first = Box::pin(routing::allowed(q.clone(), i.clone())).await?;
+    let Some(pool) = one(&first) else {
+        return Ok(first);
+    };
+    if !i
+        .entries
+        .iter()
+        .any(|e| individual(e, native) && &e.pool.reference == pool)
+    {
+        return Ok(first);
+    }
+    let pools = i
+        .entries
+        .iter()
+        .filter(|e| individual(e,native))
+        .map(|e| e.pool.reference.clone())
+        .collect::<Vec<_>>();
+    // В графе одиночный пул мог занять место другой исполнимой площадки.
+    // Для альтернативного расчёта составные пути сохраняются; общие кэши не меняются.
+    let mut i = i;
+    i.entries.retain(|e| !individual(e,native));
+    SINGLE
+        .scope(pools, Box::pin(routing::allowed(q, i)))
+        .await
 }
 
 /// При единственном вызове Router02 приватный бандл несёт те же swap/approve, но его

@@ -129,10 +129,12 @@ pub fn batch_message_for(
             String::new()
         };
         // Решение 164: у записи свой заголовок — вид записи не повторяем.
+        // Решение 519: карточка сделки у каждой записи пачки (telegram() дополняет только первую «Сделка:»).
+        let body = super::alert_card::with_card(&r.text);
         if super::human::has_head(&r.text) {
-            text.push_str(&format!("\n\n{num}{}", r.text));
+            text.push_str(&format!("\n\n{num}{body}"));
         } else {
-            text.push_str(&format!("\n\n{num}{}\n{}", r.kind.title(), r.text));
+            text.push_str(&format!("\n\n{num}{}\n{body}", r.kind.title()));
         }
         if !notes.is_empty() {
             text.push_str(&format!("\n{}", notes.join("\n")));

@@ -123,7 +123,8 @@ fn buttons(core: &Core, dex: &str, wallet: &str) -> Vec<crate::notify::acts::Act
         .filter(|(_, k)| *k == crate::gateway::contract::VenueKind::Cex)
         .map(|(v, _)| v.0.clone())
         .collect();
-    let rows = core.inner.deps.settings.accounts().rows_of(wallet);
+    // Решение 540: строки кошелька в сети этой площадки DEX (старая база — все строки, как раньше).
+    let rows = core.inner.deps.settings.accounts().rows_of_at(wallet, dex);
     let all = rows.iter().any(|r| r == crate::settings::accounts::ROW_DEX_DEX);
     cex.into_iter()
         .filter(|c| all || rows.contains(c))

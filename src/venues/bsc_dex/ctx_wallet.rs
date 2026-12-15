@@ -50,10 +50,16 @@ impl Ctx {
         let acc = self.settings.accounts();
         let id = match &self.account {
             Some(id) => id.clone(),
-            None => acc.row(ROW_PROBE).ok_or_else(|| {
+            // Решение 540: строка «пробы» сети этой площадки (старая база — общая, как раньше).
+            None => acc.row_at(ROW_PROBE, self.place.id).ok_or_else(|| {
+                let net = if acc.per_net() {
+                    format!(" сети {}", self.place.id)
+                } else {
+                    String::new()
+                };
                 self.err(
                     ErrorCode::NotConfigured,
-                    format!("Не задан кошелёк строки «Пробы и сигналы» ({SCREEN})"),
+                    format!("Не задан кошелёк строки «Пробы и сигналы»{net} ({SCREEN})"),
                 )
             })?,
         };

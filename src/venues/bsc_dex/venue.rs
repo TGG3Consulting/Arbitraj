@@ -937,7 +937,7 @@ impl Venue for BscDex {
         let probe_row = ctx
             .settings
             .accounts()
-            .row(crate::settings::accounts::ROW_PROBE);
+            .row_at(crate::settings::accounts::ROW_PROBE, ctx.place.id); // решение 540: «пробы» сети
         if c.ok
             && probe_row.as_deref() == Some(w.id.as_str())
             && exec::executor::native_capable(ctx)

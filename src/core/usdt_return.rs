@@ -315,8 +315,9 @@ fn pair_ok(core: &Core, a: &Holder, b: &Holder) -> bool {
     let acc = core.inner.deps.settings.accounts();
     match (&a.1, &b.1) {
         (None, None) => true,
-        (Some(w), None) => acc.row(&b.0.0).as_deref() == Some(w.0.as_str()),
-        (None, Some(w)) => acc.row(&a.0.0).as_deref() == Some(w.0.as_str()),
+        // Решение 540: строка биржи в сети площадки DEX держателя (старая база — как раньше).
+        (Some(w), None) => acc.row_at(&b.0.0, &a.0.0).as_deref() == Some(w.0.as_str()),
+        (None, Some(w)) => acc.row_at(&a.0.0, &b.0.0).as_deref() == Some(w.0.as_str()),
         (Some(_), Some(_)) => false,
     }
 }

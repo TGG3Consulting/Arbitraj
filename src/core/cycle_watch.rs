@@ -138,7 +138,7 @@ async fn pass(core: &Core, v: &VenueId) {
         if deps
             .settings
             .accounts()
-            .row(crate::settings::accounts::ROW_DEX_DEX)
+            .row_at(crate::settings::accounts::ROW_DEX_DEX, &v.0) // решение 540: строка сети площадки
             .is_none()
         {
             say(core, v, &wk, super::dex_account::NO_WALLET).await;

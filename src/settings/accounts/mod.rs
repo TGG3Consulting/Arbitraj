@@ -9,6 +9,8 @@
 //! горячего пути котировки (with_wallet); снимок обновляется после каждой записи в память (publish).
 //! Решение 432 (две сети): кошелёк один на все сети; исполнитель и очередь nonce — по площадке DEX сети (chain_exec.rs:
 //! Wallet::at, with_wallet_at, set_executor_at); домашняя площадка — прежние поля и прежний ключ очереди.
+//! Решение 540 (517 п. 7): в новой базе строки маппинга — по сети («строка@площадка DEX сети», net_rows.rs), у каждой
+//! сети свои кошельки; в старой базе строка — как раньше (один кошелёк на все сети процесса).
 //! Кто вызывает: settings/store.rs (создаёт при загрузке, Store::accounts), ядро (core/dex_account.rs), адаптер DEX
 //! (venues/bsc_dex/ctx.rs), api/wallets*.rs.
 //! От чего зависит: storage/db.rs, storage/journal.rs, arc-swap (снимок).
@@ -20,6 +22,7 @@ pub mod edit;
 pub mod edit_map;
 pub mod edit_version;
 pub mod migrate;
+pub mod net_rows;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};

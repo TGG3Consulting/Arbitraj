@@ -56,7 +56,7 @@ pub fn place(core: &Core, p: &str) -> Result<Place, String> {
             .deps
             .settings
             .accounts()
-            .row(row)
+            .row_at(row, &dex.0) // решение 540: строка сети пары (старая база — как раньше)
             .ok_or_else(|| format!("{row}: {}", super::dex_account::NO_WALLET))?;
         Ok(Place {
             venue: dex,

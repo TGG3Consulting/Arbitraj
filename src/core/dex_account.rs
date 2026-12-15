@@ -7,6 +7,8 @@
 //! Кто вызывает: executor.rs, trade_ops.rs, transfers.rs, limits.rs, precheck*.rs, costs_*.rs, profit.rs, prices.rs,
 //! manual_halted.rs, cycle_plan.rs, cycle_deal.rs, reconcile.rs; api/wallets.rs (сделки кошелька).
 //! От чего зависит: deps.rs, engine.rs, gateway/registry.rs, settings/accounts/ (маппинг).
+//! Решение 540 (517 п. 7): строка маппинга — глазами площадки DEX направления (Accounts::row_key: старая база — как
+//! раньше, новая — «строка@площадка DEX сети»); нет строки сети — NO_WALLET, чужой сети кошелёк не берётся.
 //! Настройки: нет (маппинг — экран «Маппинг кошельков»).
 
 use std::sync::Arc;
@@ -33,17 +35,33 @@ pub fn row(buy: (&VenueId, VenueKind), sell: (&VenueId, VenueKind)) -> Option<St
     }
 }
 
+/// Решение 540: площадка DEX направления (у «DEX ↔ DEX» — площадка покупки: цикл идёт в одной площадке). Принимает: как
+/// row. Возвращает: None — DEX не участвует. Ошибок нет.
+pub fn dex_of<'a>(
+    buy: (&'a VenueId, VenueKind),
+    sell: (&'a VenueId, VenueKind),
+) -> Option<&'a VenueId> {
+    match (buy.1, sell.1) {
+        (VenueKind::Dex, _) => Some(buy.0),
+        (VenueKind::Cex, VenueKind::Dex) => Some(sell.0),
+        (VenueKind::Cex, VenueKind::Cex) => None,
+    }
+}
+
 /// Счёт направления по текущему маппингу. Принимает: зависимости ядра, направление. Возвращает: None — DEX не
-/// участвует. Ошибки: NO_WALLET (строки нет), площадка не подключена.
+/// участвует. Ошибки: NO_WALLET (строки нет; решение 540 — строки сети площадки DEX), площадка не подключена.
 pub async fn of_direction(deps: &Deps, d: &Direction) -> Result<Option<DexAccountId>, String> {
     let kb = deps.gw.get(&d.buy_on).await.map_err(|e| e.message)?.kind();
     let ks = deps.gw.get(&d.sell_on).await.map_err(|e| e.message)?.kind();
-    let Some(r) = row((&d.buy_on, kb), (&d.sell_on, ks)) else {
+    let (b, s) = ((&d.buy_on, kb), (&d.sell_on, ks));
+    let (Some(r), Some(dex)) = (row(b, s), dex_of(b, s)) else {
         return Ok(None);
     };
-    match deps.settings.accounts().row(&r) {
+    let acc = deps.settings.accounts();
+    let k = acc.row_key(&r, &dex.0);
+    match acc.row(&k) {
         Some(id) => Ok(Some(DexAccountId(id))),
-        None => Err(format!("{r}: {NO_WALLET}")),
+        None => Err(format!("{k}: {NO_WALLET}")),
     }
 }
 
@@ -53,16 +71,18 @@ pub async fn of_direction(deps: &Deps, d: &Direction) -> Result<Option<DexAccoun
 pub fn of_direction_now(core: &Core, d: &Direction) -> Option<DexAccountId> {
     let kinds = rd(&core.inner.kinds);
     let kind = |v: &VenueId| kinds.iter().find(|(id, _)| id == v).map(|(_, k)| *k);
-    let r = row(
+    let (b, s) = (
         (&d.buy_on, kind(&d.buy_on)?),
         (&d.sell_on, kind(&d.sell_on)?),
-    )?;
+    );
+    let (r, dex) = (row(b, s)?, dex_of(b, s)?);
     drop(kinds);
+    // Решение 540: строка сети площадки DEX направления (старая база — как раньше).
     core.inner
         .deps
         .settings
         .accounts()
-        .row(&r)
+        .row_at(&r, &dex.0)
         .map(DexAccountId)
 }
 
@@ -161,8 +181,11 @@ pub fn for_relay(core: &Core, d: &Deal, to: &VenueId) -> Result<Option<DexAccoun
     if kind(&d.at) != Some(VenueKind::Cex) {
         return Err(format!("перегон {} → {}: {NO_WALLET}", d.at.0, to.0));
     }
-    match core.inner.deps.settings.accounts().row(&d.at.0) {
+    // Решение 540: строка биржи в сети площадки-цели (старая база — как раньше).
+    let acc = core.inner.deps.settings.accounts();
+    let k = acc.row_key(&d.at.0, &to.0);
+    match acc.row(&k) {
         Some(id) => Ok(Some(DexAccountId(id))),
-        None => Err(format!("{}: {NO_WALLET}", d.at.0)),
+        None => Err(format!("{k}: {NO_WALLET}")),
     }
 }

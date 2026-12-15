@@ -56,6 +56,12 @@ pub fn from_code(code: &str, msg: &str, op: Op, raw: &str) -> GatewayError {
         // from withdrawal» — средства временно заблокированы для вывода (квота вывода, withdraw_quota.rs). Смысл — по
         // живому ответу KuCoin на вывод 05.11.2026 (сделка 20261105020010981ION); с таблицей Classic Spot сверить.
         "115008" if op == Op::Withdraw => ErrorCode::WithdrawLocked,
+        // Решение 528 (Тигран 15.12: «как в других биржах»): 115004 «withdrawal frequency is too fast» — живой ответ
+        // KuCoin на вывод 14.12.2026 18:24:47 (три вывода за 0.6 с, возврат USDT не ушёл). В официальной таблице кодов
+        // (https://www.kucoin.com/docs-new/error-code/spot) кода 115004 нет. Вывод не принят из-за частоты — тот же класс,
+        // что TOO_FAST Gate (решение 179): WithdrawLocked, повтор того же вывода (core/transfer_locked.rs,
+        // transfer.locked_retry_ms / transfer.locked_retries_max).
+        "115004" if op == Op::Withdraw => ErrorCode::WithdrawLocked,
         // Сервер (500000 «Internal server error», 230005 «System busy»): у денег итог неизвестен.
         "500000" | "230005" if op != Op::Other => ErrorCode::Timeout,
         "500000" | "230005" => ErrorCode::Unreachable,

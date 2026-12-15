@@ -67,9 +67,11 @@ pub async fn render(
         View::Manual => (manual(core, settings, mirror), vec![]),
         // Решение 192: карточка проблемной сделки — по ждущим записям (как у экрана «Ручное управление»).
         View::Card(idx, key) => {
+            // Ревью 527: замок зеркала — только на отбор ждущих (ссылки — в recs, не в зеркало); карточка строится
+            // после него — alert_card::lookup берёт замок сделок ядра, вложенного «зеркало → сделки» нет.
             let recs = core.manual_records();
-            let st = lock(mirror);
-            (card::card(&st.waiting(&recs), *idx, key), vec![])
+            let waiting = lock(mirror).waiting(&recs);
+            (card::card(&waiting, *idx, key), vec![])
         }
     }
 }

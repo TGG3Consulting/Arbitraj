@@ -4,37 +4,6 @@
 //! Зависимости: нативный идентификатор биржи и сохранённое финансовое действие.
 //! Настройки: отсутствуют.
 use super::*;
-/// Старый смешанный шаг проверяется чтением по исходному ID в своём исполнителе.
-pub(crate) async fn recovered(
-    core: &Core,
-    venue: &dyn Venue,
-    outer: &str,
-    fill: &intent::SpotFill,
-) -> GatewayResult<()> {
-    let req = &fill.trade.request;
-    if req.side != Side::Buy || !venue.supports_cash_reservation() {
-        return Ok(());
-    }
-    let key = cash_key(req, 1, Some(outer))?;
-    let db = &core.inner.deps.db;
-    let Some(o) = original::load(db.ledger(), &key)
-        .await
-        .map_err(|e| err(ErrorCode::Internal, req, e))?
-    else {
-        return Ok(());
-    };
-    let signer = venue.settlement_account()?;
-    let bucket =
-        crate::gateway::cash_signer::scope(signer, venue.cash_identity(&o.currency)).await?;
-    if !original::binding(&o, &bucket) {
-        return Err(err(
-            ErrorCode::OutcomeUnknown,
-            req,
-            "Счёт исходного ордера изменился",
-        ));
-    }
-    finish(db, &key, req, &o, fill).await
-}
 pub(super) async fn finish(
     db: &crate::storage::db::Db,
     key: &str,

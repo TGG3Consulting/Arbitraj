@@ -1,7 +1,7 @@
 //! Файл: core/proceeds_ledger_tests.rs
-//! Что проверяет: выручка сделки в единице учёта (proceeds_ledger.rs, решение арбитра 29.11.2026): площадка в USDT
-//! (BSC) — proceeds как раньше, частей нет; площадка в USDC без курса конверсии (денежный круг не собран) — сумма ждёт
-//! курса, в proceeds её нет (не 1:1), сырая сумма — для возврата (cash); оценённая часть — ledger_of по средней.
+//! Что проверяет: выручка сделки (proceeds_ledger.rs): решение 516 — сумма площадки в её валюте, без курса и частей (BSC
+//! и Base одинаково); старая запись с частью в USDC (решение арбитра 29.11.2026) читается — cash, ledger_of; старая
+//! сумма, ждавшая курса, курса не получит (price_pending — ошибка с причиной).
 //! Пере-замер (remeasure::floor_in) — граница в монете площадки по курсу; курс 1 — прежняя формула.
 //! Кто вызывает: cargo test.
 //! От чего зависит: proceeds_ledger.rs, remeasure.rs, test_core.rs (ядро на временной SQLite).
@@ -12,11 +12,8 @@ use serde_json::json;
 
 use super::{CashPart, add, cash, has_unpriced, ledger_of, price_pending};
 use crate::core::deal::Deal;
-use crate::core::engine::wr;
 use crate::core::remeasure::{Guard, floor, floor_in};
 use crate::core::types::{Asset, Direction, VenueId};
-use crate::gateway::contract::VenueKind;
-use crate::settings::value::Scope;
 
 fn deal(buy: &str, sell: &str) -> Deal {
     let d = Direction {
@@ -32,7 +29,7 @@ fn deal(buy: &str, sell: &str) -> Deal {
 }
 
 #[tokio::test]
-async fn usdt_venue_unchanged_and_usdc_without_rate_waits() {
+async fn proceeds_in_venue_currency_without_rate() {
     let path = std::env::temp_dir().join(format!(
         "arb-proceeds-ledger-{}-{}",
         std::process::id(),
@@ -40,37 +37,17 @@ async fn usdt_venue_unchanged_and_usdc_without_rate_waits() {
     ));
     std::fs::create_dir_all(&path).unwrap();
     let core = crate::core::test_core::open(&path).await;
-    let s = core.inner.deps.settings.clone();
-    for (v, q) in [("bingx", "USDT"), ("bsc_dex", "USDT"), ("base_dex", "USDC")] {
-        let at = Scope::Venue(v.into());
-        s.set("venue.quote_asset", at, Some(json!(q)), "тест")
-            .await
-            .unwrap();
-    }
-    *wr(&core.inner.kinds) = vec![
-        (VenueId("bingx".into()), VenueKind::Cex),
-        (VenueId("bsc_dex".into()), VenueKind::Dex),
-        (VenueId("base_dex".into()), VenueKind::Dex),
-    ];
     let raw = Decimal::new(10125, 2);
-    // BSC: сумма площадки и есть USDT — как до решения.
-    let mut d = deal("bingx", "bsc_dex");
-    add(&core, &mut d, &VenueId("bsc_dex".into()), raw).await;
-    assert_eq!(d.proceeds, raw);
-    assert!(d.cash_parts.is_empty());
-    assert_eq!(cash(&d), raw);
-    assert!(price_pending(&core, &mut d).await.is_ok());
-    // Base в USDC: денежный круг не собран — курса нет, в USDT-итог сумма не попала (не 1:1), сырая — для возврата.
-    let base = VenueId("base_dex".into());
-    let mut d = deal("bingx", "base_dex");
-    add(&core, &mut d, &base, raw).await;
-    assert_eq!(d.proceeds, Decimal::ZERO);
-    assert!(has_unpriced(&d));
-    assert_eq!(cash(&d), raw);
-    assert_eq!(ledger_of(&d, &base, raw), None);
-    let e = price_pending(&core, &mut d).await.unwrap_err();
-    assert!(e.contains("курс USDC→USDT неизвестен"), "{e}");
-    assert!(has_unpriced(&d));
+    // BSC и Base одинаково (решение 516): сумма площадки — в её валюте, частей и курса нет.
+    for v in ["bsc_dex", "base_dex"] {
+        let mut d = deal("bingx", v);
+        add(&core, &mut d, &VenueId(v.into()), raw).await;
+        assert_eq!(d.proceeds, raw);
+        assert!(d.cash_parts.is_empty());
+        assert_eq!(cash(&d), raw);
+        assert!(!has_unpriced(&d));
+        assert!(price_pending(&d).is_ok());
+    }
 }
 
 #[test]
@@ -86,6 +63,10 @@ fn priced_part_counts_in_ledger_and_cash_keeps_raw() {
         ledger: Decimal::new(999, 1),
         unpriced: Decimal::from(10),
     }];
+    // Старая запись: 10 USDC ждали курса USDC↔USDT — курса больше нет, закрытие останавливается с причиной.
+    assert!(has_unpriced(&d));
+    let e = price_pending(&d).unwrap_err();
+    assert!(e.contains("курса USDC↔USDT нет"), "{e}");
     assert_eq!(cash(&d), Decimal::from(110));
     assert_eq!(
         ledger_of(&d, &base, Decimal::from(50)),

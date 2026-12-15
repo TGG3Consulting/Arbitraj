@@ -339,7 +339,7 @@ mod close;
 #[path = "cash_order_cold.rs"]
 mod cold;
 use close::finish;
-pub(crate) use close::{recovered, resolve};
+pub(crate) use close::resolve;
 #[path = "cash_order_prepare.rs"]
 mod prepare;
 pub(crate) use prepare::not_dispatched;

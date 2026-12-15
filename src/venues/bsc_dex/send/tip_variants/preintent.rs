@@ -41,7 +41,7 @@ fn db_error(ctx: &Ctx, error: impl std::fmt::Display) -> GatewayError {
     )
 }
 pub async fn load(ctx: &Ctx, wallet: Address, nonce: u64) -> GatewayResult<Option<Intent>> {
-    let id = key(56, wallet, nonce);
+    let id = key(crate::venues::bsc_dex::exec::ur_tip::PINNED_CHAIN, wallet, nonce);
     let body = ctx
         .journal
         .db()

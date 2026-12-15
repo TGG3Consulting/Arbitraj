@@ -1,11 +1,12 @@
 //! Файл: venues/bsc_dex/errors.rs
 //! Что делает: перевод ответов узла BSC (JSON-RPC ошибка, HTTP-статус, сеть) в единые коды шлюза.
 //! Кто вызывает: node/rpc.rs, node/ws.rs, позже send/* (каналы отправки — свои уточнения поверх этого).
-//! От чего зависит: gateway/errors.rs, ctx_place.rs (BSC_ID).
-//! Решение 435 (433-г): здесь нет окружения Ctx — площадка ошибки ставится первой площадкой DEX (bsc_dex). Площадкой
+//! От чего зависит: gateway/errors.rs, dex_venues.rs (first — первая площадка DEX состава).
+//! Решение 435 (433-г): здесь нет окружения Ctx — площадка ошибки ставится первой площадкой DEX состава процесса
+//! (решение 531: dex_venues.rs first; в старой базе — bsc_dex). Площадкой
 //! своего окружения (Ctx::tag) ошибку перепомечает только node/rpc.rs; node/rpc_capped.rs, node/ws.rs (request,
-//! subscribe), node/multicall.rs, node/call.rs, node/receipts_handle.rs, node/rpc_race.rs — нет (у arb_dex такие ошибки
-//! с площадкой bsc_dex; техдолг — docs/ROADMAP.md). У bsc_dex — то же самое.
+//! subscribe), node/multicall.rs, node/call.rs, node/receipts_handle.rs, node/rpc_race.rs — нет (у второй площадки такие
+//! ошибки с площадкой первой; техдолг — docs/ROADMAP.md). У первой площадки — то же самое.
 //! Настройки: нет.
 //!
 //! Источники:
@@ -38,7 +39,6 @@
 
 use crate::gateway::errors::{ErrorCode, GatewayError};
 
-use super::ctx_place::BSC_ID;
 use crate::gateway::http::{Fail, Limits};
 
 /// Какой запрос вернул ошибку: от этого зависит единый код у текстов, которые не распознаны.
@@ -162,7 +162,8 @@ pub fn err(code: ErrorCode, message: impl Into<String>) -> GatewayError {
     GatewayError::new(code, Some(venue()), message)
 }
 
-/// Идентификатор площадки для ошибок без окружения (первая площадка DEX; запросы к узлу перепомечают — Ctx::tag).
+/// Идентификатор площадки для ошибок без окружения — первая площадка DEX состава процесса (решение 531,
+/// dex_venues.rs first; состав не собирался — bsc_dex); запросы к узлу перепомечают — Ctx::tag.
 fn venue() -> crate::core::types::VenueId {
-    crate::core::types::VenueId(BSC_ID.to_string())
+    crate::core::types::VenueId(super::dex_venues::first().to_string())
 }

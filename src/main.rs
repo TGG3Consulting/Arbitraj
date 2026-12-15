@@ -2,7 +2,8 @@
 //! Что делает: запуск системы — разбор аргументов, база, настройки, журнал, секреты,
 //! уведомления (и приём кнопок Telegram), шлюз, ядро и веб-сервер интерфейса (с раздачей собранного интерфейса, если задан --ui-dir).
 //! Кто вызывает: операционная система (запуск программы).
-//! От чего зависит: все модули. Адаптеры площадок (BingX, DEX в сети BSC) регистрируются здесь.
+//! От чего зависит: все модули. Адаптеры площадок (биржи; площадки DEX сетей — из настроек, решение 531)
+//! регистрируются здесь.
 //! Настройки: свои — нет; аргументы запуска — cli.rs. Распределитель памяти — mimalloc (см. GLOBAL).
 
 use std::process::ExitCode;
@@ -54,6 +55,11 @@ async fn run() -> Result<(), String> {
     std::fs::create_dir_all(&args.data_dir)
         .map_err(|e| format!("Папка данных {:?}: {e}", args.data_dir))?;
     let db = Db::open(&args.data_dir.join(DB_FILE)).map_err(|e| e.to_string())?;
+    // Решение 531 (решение 517 п. 3): файл базы создан сейчас — метка новой базы (storage/base_mark.rs). Старая база
+    // (живая база BSC) метки не получает никогда: записи без сети в ней — bsc (решение 516 п. 9).
+    if db.fresh() {
+        db.mark_new_base().map_err(|e| e.to_string())?;
+    }
 
     let (changes, _) = broadcast::channel(args.live_buffer);
     let (journal_live, _) = broadcast::channel(args.live_buffer);
@@ -283,95 +289,74 @@ async fn run() -> Result<(), String> {
     registry
         .register(std::sync::Arc::new(arb::venues::htx::Htx::new(htx_ctx)))
         .await;
-    // Площадка DEX — bsc_dex (решение 91): сигналы, цены и подбор размера всегда с нашего узла (WebSocket пулов) и
-    // математики пулов. Исполнение свопа по настройке exec.via_kyber [bsc_dex] делегируется агрегатору KyberSwap
-    // (внутри bsc_dex), иначе — собственный сборщик. Код исполнения kyberswap как площадка-цены не регистрируется.
-    // Решение 435 (433-к): площадки DEX процесса — bsc_dex и dex.venues (например arb_dex — сеть Arbitrum тем же кодом
-    // адаптера); не задана — только bsc_dex, как раньше. Ошибочная запись пропускается с отдельной причиной в журнале.
-    let (dex_extra, rejected) = arb::venues::bsc_dex::dex_venues::extra(&settings);
-    for why in rejected {
-        let _ = journal
-            .write(Level::Error, "venue.dex_venues", None, why, None)
-            .await;
-    }
-    // Решение 435 (ревью, правки): id, уже занятый площадкой шлюза (биржи зарегистрированы выше), — не площадка DEX:
-    // запись в журнал и в Place.all не входит. Иначе у bsc_dex alone() = false и каналы, виды DEX и справочник BSC
-    // читали бы dex.default_chain (ctx_place.rs default_chain).
-    let mut dex_free: Vec<String> = Vec::with_capacity(dex_extra.len());
-    for id in dex_extra {
-        let vid = arb::core::types::VenueId(id.clone());
-        if registry.get(&vid).await.is_ok() {
-            let why = format!("dex.venues: id «{id}» уже занят площадкой шлюза — пропущен");
-            let _ = journal
-                .write(Level::Error, "venue.dex_venues", None, why, None)
-                .await;
-            continue;
+    // Площадки DEX (решение 91: сигналы, цены и подбор размера — с нашего узла и математики пулов; исполнение свопа —
+    // собственный сборщик или, по exec.via_kyber, агрегатор KyberSwap внутри адаптера). Решение 531 (шаг 6 плана сетей):
+    // состав — только из настроек (dex_venues.rs compose): обязательной площадки нет; старая база (без метки новой
+    // базы) — bsc_dex первой и dex.venues сверх неё, как раньше; новая — dex.venues целиком (например только base_dex).
+    // Ошибочная запись пропускается с причиной в журнале venue.dex_venues.
+    let dex_ids =
+        arb::venues::bsc_dex::dex_venues::compose(&settings, &registry, &journal).await;
+    if let Some((&first, rest)) = dex_ids.split_first() {
+        let dex_ctx = arb::venues::bsc_dex::ctx::Ctx {
+            settings: settings.clone(),
+            vault: vault.clone(),
+            http: http.clone(),
+            journal: journal.clone(),
+            raw,
+            pace: Default::default(),
+            failover: Default::default(),
+            evm_chain: Default::default(),
+            place: arb::venues::bsc_dex::ctx::Place {
+                id: first,
+                all: dex_ids,
+            },
+            chains: Default::default(),
+            account: None,
+            index: Default::default(),
+        };
+        // Окружения остальных площадок DEX — до передачи dex_ctx адаптеру первой.
+        let more_dex: Vec<_> = rest
+            .iter()
+            .copied()
+            .map(|id| dex_ctx.for_place(id))
+            .collect();
+        // Ревью t235 (решение 461): ячейка chainId (dex.evm_chain_id) каждой площадки DEX — при старте (ctx_chain.rs);
+        // дальше её перечитывает рассылка изменений настроек.
+        let _ = dex_ctx.chain_id();
+        for c in &more_dex {
+            let _ = c.chain_id();
         }
-        dex_free.push(id);
-    }
-    for why in arb::venues::bsc_dex::dex_venues::unique_profiles(&settings, &mut dex_free) {
-        let _ = journal
-            .write(Level::Error, "venue.dex_venues", None, why, None)
-            .await;
-    }
-    let dex_ids = arb::venues::bsc_dex::dex_venues::all(dex_free);
-    let dex_ctx = arb::venues::bsc_dex::ctx::Ctx {
-        settings: settings.clone(),
-        vault: vault.clone(),
-        http: http.clone(),
-        journal: journal.clone(),
-        raw,
-        pace: Default::default(),
-        failover: Default::default(),
-        evm_chain: Default::default(),
-        place: arb::venues::bsc_dex::ctx::Place {
-            id: arb::venues::bsc_dex::ctx::BSC_ID,
-            all: dex_ids,
-        },
-        chains: Default::default(),
-        account: None,
-        index: Default::default(),
-    };
-    // Окружения остальных площадок DEX — до передачи dex_ctx адаптеру bsc_dex.
-    let more_dex: Vec<_> = dex_ids[1..]
-        .iter()
-        .copied()
-        .map(|id| dex_ctx.for_place(id))
-        .collect();
-    // Ревью t235 (решение 461): ячейка chainId (dex.evm_chain_id) каждой площадки DEX — при старте (ctx_chain.rs);
-    // дальше её перечитывает рассылка изменений настроек.
-    let _ = dex_ctx.chain_id();
-    for c in &more_dex {
-        let _ = c.chain_id();
-    }
-    // Решение 132, пункт 5: перенос прежнего единственного кошелька — один раз, после разблокировки секретов
-    // (api/secrets.rs): кошелёк «BingX» с тем же секретом, исполнитель — значение exec.executor_address [bsc_dex],
-    // строки маппинга bingx и «пробы». Деньги не переводятся.
-    settings
-        .accounts()
-        .configure_legacy(arb::settings::accounts::migrate::LegacyCfg {
-            name: "BingX".into(),
-            secret: arb::venues::bsc_dex::ctx::SECRET_WALLET_KEY.into(),
-            queue_key: arb::venues::bsc_dex::ctx::BSC_ID.into(),
-            executor_setting: "exec.executor_address".into(),
-            executor_scope: arb::settings::scope::Scope::Venue(
-                arb::venues::bsc_dex::ctx::BSC_ID.into(),
-            ),
-            rows: vec![
-                arb::venues::bingx::ctx::ID.into(),
-                arb::settings::accounts::ROW_PROBE.into(),
-            ],
-        });
-    let dex = arb::venues::bsc_dex::BscDex::new(dex_ctx);
-    // Изменение промежуточных монет (решение 52) — пересборка подписки DEX на лету.
-    dex.watch_settings(changes.subscribe());
-    registry.register(std::sync::Arc::new(dex)).await;
-    // Решение 435 (433-к): остальные площадки DEX (dex.venues) — тот же адаптер со своим id; занятые id отсеяны выше
-    // (в dex_ids их нет).
-    for ctx in more_dex {
-        let more = arb::venues::bsc_dex::BscDex::new(ctx);
-        more.watch_settings(changes.subscribe());
-        registry.register(std::sync::Arc::new(more)).await;
+        // Решение 132, пункт 5: перенос прежнего единственного кошелька — один раз, после разблокировки секретов
+        // (api/secrets.rs): кошелёк «BingX» с тем же секретом, исполнитель — значение exec.executor_address [bsc_dex],
+        // строки маппинга bingx и «пробы». Деньги не переводятся. Решение 531: только старая база — прежний кошелёк
+        // был кошельком площадки записей без сети (bsc_dex); в новой базе переносить нечего.
+        if settings.legacy_base() {
+            settings
+                .accounts()
+                .configure_legacy(arb::settings::accounts::migrate::LegacyCfg {
+                    name: "BingX".into(),
+                    secret: arb::venues::bsc_dex::ctx::SECRET_WALLET_KEY.into(),
+                    queue_key: arb::venues::bsc_dex::ctx::BSC_ID.into(),
+                    executor_setting: "exec.executor_address".into(),
+                    executor_scope: arb::settings::scope::Scope::Venue(
+                        arb::venues::bsc_dex::ctx::BSC_ID.into(),
+                    ),
+                    rows: vec![
+                        arb::venues::bingx::ctx::ID.into(),
+                        arb::settings::accounts::ROW_PROBE.into(),
+                    ],
+                });
+        }
+        let dex = arb::venues::bsc_dex::BscDex::new(dex_ctx);
+        // Изменение промежуточных монет (решение 52) — пересборка подписки DEX на лету.
+        dex.watch_settings(changes.subscribe());
+        registry.register(std::sync::Arc::new(dex)).await;
+        // Решение 435 (433-к): остальные площадки DEX — тот же адаптер со своим id; занятые id отсеяны в compose.
+        for ctx in more_dex {
+            let more = arb::venues::bsc_dex::BscDex::new(ctx);
+            more.watch_settings(changes.subscribe());
+            registry.register(std::sync::Arc::new(more)).await;
+        }
     }
 
     // Ядро: работает с площадками только через шлюз; интерфейс читает его состояние через AppState.core.

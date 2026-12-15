@@ -118,12 +118,13 @@ pub(super) async fn transfer_open(
             d.asset.ticker,
             if withdraw { "вывод" } else { "ввод" }
         )),
-        // Аудит 28.11.2026: сеть — монеты направления (Asset.chain; сеть по умолчанию — прежнее слово BSC).
+        // Аудит 28.11.2026: сеть — монеты направления (Asset.chain; без сети — решение 531, start_reason::net_word:
+        // в старой базе прежнее слово BSC, в новой — сеть по умолчанию процесса). Только текст отказа.
         None => Err(format!(
             "{}: у {} нет сети {} с тем же адресом контракта",
             v.0,
             d.asset.ticker,
-            d.asset.chain.as_ref().map_or("BSC", |c| c.0.as_str())
+            super::start_reason::net_word(core, &d.asset)
         )),
     }
 }

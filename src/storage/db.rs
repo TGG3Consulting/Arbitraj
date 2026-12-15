@@ -10,6 +10,7 @@
 //! storage/wallet_queue.rs.
 //! От чего зависит: rusqlite, tokio, storage/ledger_db.rs.
 //! Миграции: новые столбцы старых таблиц — ADDED_COLUMNS (добавляются при открытии, если их нет).
+//! Решение 531: метка новой базы (storage/base_mark.rs) — fresh / new_base / mark_new_base.
 //! Настройки: путь к папке данных — аргумент запуска --data-dir (до старта настроек его взять негде).
 
 use std::path::{Path, PathBuf};
@@ -227,6 +228,10 @@ struct Inner {
     rules: Rules,
     /// Решение 341: очередь записи журнала этой базы (одна на все журналы базы).
     journal: Arc<Queue>,
+    /// Решение 531: файл базы создан этим открытием (до схемы в нём не было таблицы settings).
+    fresh: bool,
+    /// Решение 531: у базы есть метка новой базы (storage/base_mark.rs).
+    new_base: std::sync::atomic::AtomicBool,
 }
 
 impl Drop for Inner {
@@ -242,7 +247,10 @@ impl Db {
     pub fn open(path: &Path) -> Result<Self, DbError> {
         let conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
+        let fresh = !super::base_mark::existed(&conn)?;
         conn.execute_batch(SCHEMA)?;
+        conn.execute_batch(super::base_mark::TABLE_SQL)?;
+        let new_base = super::base_mark::read(&conn)?.into();
         migrate(&conn)?;
         let ledger = LedgerDb::open(&ledger_db::path_near(path), &conn)?;
         let wallet = super::wallet_db::WalletDb::open(
@@ -260,6 +268,8 @@ impl Db {
                 wallet,
                 rules,
                 journal: Arc::default(),
+                fresh,
+                new_base,
             }),
         })
     }
@@ -284,6 +294,7 @@ impl Db {
             conn.busy_timeout(std::time::Duration::ZERO)?;
             conn.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;")?;
         }
+        let new_base = super::base_mark::read(&conn)?.into();
         let conn = Arc::new(Mutex::new(conn));
         // Решение 353: файл учёта — тем же режимом (исключительно — бот должен быть остановлен); файла ещё нет (бот
         // новой версии не запускался) — учёт в основной базе, как раньше.
@@ -314,6 +325,8 @@ impl Db {
                 wallet,
                 rules: Rules::default(),
                 journal: Arc::default(),
+                fresh: false,
+                new_base,
             }),
         })
     }
@@ -345,6 +358,27 @@ impl Db {
     /// Снимок правил шлюза (решение 354, storage/rules.rs). Ошибок нет.
     pub(super) fn rules_cache(&self) -> &Rules {
         &self.inner.rules
+    }
+
+    /// Решение 531: файл базы создан этим открытием (Db::open; у open_existing — нет). Ошибок нет.
+    pub fn fresh(&self) -> bool {
+        self.inner.fresh
+    }
+
+    /// Решение 531: база с меткой новой базы (storage/base_mark.rs); нет — старая база (записи без сети = bsc).
+    pub fn new_base(&self) -> bool {
+        self.inner
+            .new_base
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// Решение 531: ставит метку новой базы (main.rs — только для файла, созданного сейчас: fresh). Ошибки: SQLite.
+    pub fn mark_new_base(&self) -> Result<(), DbError> {
+        self.call_sync(|c| super::base_mark::write(c))?;
+        self.inner
+            .new_base
+            .store(true, std::sync::atomic::Ordering::Release);
+        Ok(())
     }
 
     /// Учёт ядра (решение 353): запись — своим писателем, чтение — своим соединением. Ошибок нет.

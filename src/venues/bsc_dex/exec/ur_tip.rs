@@ -18,6 +18,18 @@ pub(super) const ROUTERS: [(Address, B256); 2] = [
 pub(crate) const FORWARDER: Address = address!("274a991c5085d63daf4d6405cd76fc62300ea8d1");
 pub(super) const FORWARDER_RUNTIME: B256 = b256!("76cb0b34a0a9a4bd3499a643cc9c2ce585325f83d3e74428ff4ead8f6b9e51d7");
 
+/// Решение 531 (шаг 6 плана сетей): сеть (chainId, EIP-155), в которой развёрнуты закреплённые контракты матрицы
+/// чаевых — ROUTERS и FORWARDER здесь, bloXroute (atomic_tip.rs BLOXROUTE, PROXY_HASH, IMPL). Это данные этих
+/// контрактов, а не особая ветка сети: их адреса и хеши кода записаны в сети 56 (Sourcify chain 56, блок 0x82dedea), в
+/// другой сети таких контрактов нет — матрица чаевых и прямые чаевые роутера там не включаются. Сравнения chainId в
+/// чаевых — только с этим значением (pinned_chain).
+pub(crate) const PINNED_CHAIN: u64 = 56;
+
+/// Что делает: в этой сети есть закреплённые контракты чаевых (PINNED_CHAIN). Принимает: chainId. Ошибок нет.
+pub(crate) fn pinned_chain(chain: u64) -> bool {
+    chain == PINNED_CHAIN
+}
+
 pub(crate) fn pinned_router(address: Address) -> bool {
     ROUTERS.iter().any(|(router, _)| address == *router)
 }

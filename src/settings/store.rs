@@ -118,6 +118,12 @@ impl Store {
         self.generation.load(std::sync::atomic::Ordering::Acquire)
     }
 
+    /// Решение 531: старая база — без метки новой базы (storage/base_mark.rs): записи без сети принадлежат bsc (решение
+    /// 516 п. 9), её площадка bsc_dex всегда в процессе, dex.default_chain = bsc. Новая база — false. Ошибок нет.
+    pub fn legacy_base(&self) -> bool {
+        !self.db.new_base()
+    }
+
     /// Кошельки DEX и маппинг (решение 132). Ошибок нет.
     pub fn accounts(&self) -> &super::accounts::Accounts {
         &self.accounts
@@ -294,8 +300,11 @@ impl Store {
                     p.chain, p.venue
                 )));
             }
-            let legacy_default = name == "dex.default_chain" && scope == Scope::Global
-                || name == "dex.chain" && scope == Scope::Venue("bsc_dex".into());
+            // Решение 531: только старая база (записи без сети = bsc, решение 516 п. 9); в новой базе сеть по умолчанию
+            // и сеть bsc_dex — как у любой площадки.
+            let legacy_default = self.legacy_base()
+                && (name == "dex.default_chain" && scope == Scope::Global
+                    || name == "dex.chain" && scope == Scope::Venue("bsc_dex".into()));
             if legacy_default && new.as_ref().and_then(Value::as_str) != Some("bsc") {
                 return Err(SetError::Invalid(
                     "Исторические записи без сети принадлежат bsc".into(),

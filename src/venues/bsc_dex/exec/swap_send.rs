@@ -256,7 +256,7 @@ pub(super) fn router_budget(
 ) -> Option<RouterAdmission> {
     use super::super::num;
     let budget = crate::gateway::tip_budget::current()?;
-    if super::super::node::chain_id::chain_id(ctx).ok()? != 56
+    if !super::ur_tip::pinned_chain(super::super::node::chain_id::chain_id(ctx).ok()?)
         // Решение 530: бюджет чаевых — только когда расчётная монета площадки = валюте её сети (dex.net_currency).
         || ctx.text("venue.quote_asset").ok()? != ctx.text(crate::settings::net_currency::KEY).ok()?
     {

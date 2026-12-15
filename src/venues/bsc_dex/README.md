@@ -36,7 +36,7 @@
 | `ctx_block.rs` | Интервал блока сети площадки (dex.block_interval_ms) → возможные времена следующего блока (`Ctx::next_block`, math/next_block.rs); не задан — у bsc_dex прежнее «та же секунда или +1 с», у других сетей NotConfigured |
 | `ctx_chain.rs` | Ревью t235 (решение 461): chainId сети площадки (dex.evm_chain_id) — ячейка Ctx.evm_chain для горячего пути (`Ctx::chain_id`: без строк и замков; создаётся при старте в main.rs, перечитывается по рассылке изменений настроек — gateway/setting_cell.rs watch); читают pool_gate::decide и live_proof::chain_of |
 | `ctx_place.rs` | Решение 435 (433-г): площадка окружения — свой id (bsc_dex, arb_dex) и все площадки DEX процесса (из main.rs, не константа); BSC_ID — имя первой площадки; ключ области «DEX» с сетью (dex_key, 433-з); net_label — имя сети площадки в подписях (аудит settle-node п. 7) |
-| `dex_venues.rs` | Решение 435 (433-к): площадки DEX процесса — bsc_dex и dex.venues (например arb_dex); читается при запуске (main.rs) |
+| `dex_venues.rs` | Решения 435 и 531: состав площадок DEX процесса из настроек (compose, main.rs) — новая база: dex.venues целиком (обязательной площадки нет, например только base_dex); старая база: bsc_dex и dex.venues сверх неё; первая площадка — площадка ошибок без окружения (first) |
 | `gas_ticker.rs` | Решение 416 (ревью шага 1): тикер газа из dex.gas_ticker (read — котировка, балансы, затраты; ticker — перед отправкой, в память Ctx.chains; sent — затраты после отправки без чтения настроек, решение 398) |
 | `rfq_active.rs` | Аудит 28.11.2026: одно правило «у монеты активен источник книги / RFQ» для signal_epoch, rate_bound и quote_fills (venue.rs) |
 | `ctx_url.rs` | Адрес узла из настройки с ключом провайдера вместо {key} |

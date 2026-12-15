@@ -143,7 +143,8 @@ impl ChainMeta {
         }
     }
 
-    /// Перед регистрацией требует явные идентификаторы и историческую BSC для записей без сети.
+    /// Перед регистрацией требует явные идентификаторы; в старой базе (решение 531, Store::legacy_base) — и историческую
+    /// BSC для записей без сети (решение 516 п. 9). В новой базе сеть по умолчанию — из настроек (core/chain.rs).
     pub fn ready(&self, s: &Store) -> Result<(), String> {
         self.ready_as(s, self.venue)
     }
@@ -158,14 +159,12 @@ impl ChainMeta {
         ] {
             self.check(name, s.get_exact(name, &scope).as_ref())?;
         }
-        if s.get_exact("dex.default_chain", &Scope::Global)
-            .as_ref()
-            .and_then(Value::as_str)
-            != Some("bsc")
-            || s.get_exact("dex.chain", &Scope::Venue("bsc_dex".into()))
-                .as_ref()
-                .and_then(Value::as_str)
-                != Some("bsc")
+        let legacy_bsc = |name: &str, scope: Scope| {
+            s.get_exact(name, &scope).as_ref().and_then(Value::as_str) == Some("bsc")
+        };
+        if s.legacy_base()
+            && !(legacy_bsc("dex.default_chain", Scope::Global)
+                && legacy_bsc("dex.chain", Scope::Venue("bsc_dex".into())))
         {
             return Err(format!(
                 "{}: для исторических записей задайте dex.default_chain = bsc и dex.chain = bsc у bsc_dex",

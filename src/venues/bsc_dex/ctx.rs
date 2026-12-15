@@ -192,10 +192,10 @@ impl Ctx {
 
     /// Проставляет в ошибке площадку окружения. Аудит settle-node п. 7: у площадки другой сети подпись источника
     /// «узел BSC» (node/rpc.rs, node/ws.rs SOURCE) в тексте заменяется сетью площадки (ctx_place.rs net_label); у
-    /// bsc_dex текст прежний. Ошибок нет.
+    /// площадки записей без сети старой базы (решение 531, legacy_records) текст прежний. Ошибок нет.
     pub fn tag(&self, mut e: GatewayError) -> GatewayError {
         e.venue = Some(self.venue());
-        if self.place.id != super::ctx_place::BSC_ID && e.message.contains(NODE_BSC) {
+        if !self.legacy_records() && e.message.contains(NODE_BSC) {
             e.message = e
                 .message
                 .replace(NODE_BSC, &format!("узел {}", self.net_label()));

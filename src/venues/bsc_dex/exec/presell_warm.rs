@@ -1,5 +1,6 @@
 //! Только выбранная предпродажа держит интерес к паре кошелёк/токен. При
 //! отмене или выходе из предпроверки последний владелец отменяет фоновое чтение.
+//! Решение 531: включён ли прогрев у сети — настройка dex.presell_warm (applies).
 mod deployment;
 mod inline;
 mod lifecycle;
@@ -12,9 +13,19 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::{Notify, OnceCell};
 pub(in crate::venues::bsc_dex) use worker::candidate;
 
-/// Профиль существующего адаптера BSC. Номер фактической сети проверяется по его настройке.
+/// Имя настройки прогрева продажи сети (решение 531).
+pub const SETTING: &str = "dex.presell_warm";
+
+/// Решение 531 (решение 517 п. 5): прогрев продажи — настройка сети dex.presell_warm [площадка DEX]; номер фактической
+/// сети проверяется по её настройкам. Не задана — у площадки записей без сети старой базы (ctx_place.rs legacy_records,
+/// bsc_dex живой базы) прогрев как раньше, у остальных — нет (Base — только после проверки фактом, 517 п. 5).
+/// Принимает: окружение площадки. Возвращает: прогрев включён. Ошибок нет.
 pub(super) fn applies(ctx: &crate::venues::bsc_dex::ctx::Ctx) -> bool {
-    ctx.place.id == crate::venues::bsc_dex::ctx::BSC_ID
+    let scope = crate::settings::scope::Scope::Venue(ctx.place.id.to_string());
+    match ctx.settings.get_exact(SETTING, &scope).and_then(|v| v.as_bool()) {
+        Some(on) => on,
+        None => ctx.legacy_records(),
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Stamp {

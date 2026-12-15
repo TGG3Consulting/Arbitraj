@@ -39,7 +39,7 @@ fn freshness(ctx: &Ctx) -> Option<Duration> {
 async fn recipient_at(ctx:&Ctx, chain:u64, address:Address, block:U64) -> bool {
     let Ok(bytes) = rpc::call::<Bytes>(ctx,"eth_getCode",json!([address,block])).await else { return false; };
     if address != BLOXROUTE { return bytes.is_empty(); }
-    if chain != 56 || keccak256(&bytes) != PROXY_HASH { return false; }
+    if !super::ur_tip::pinned_chain(chain) || keccak256(&bytes) != PROXY_HASH { return false; }
     let Ok(word) = rpc::call::<B256>(ctx,"eth_getStorageAt",json!([address,IMPL_SLOT,block])).await else { return false; };
     if word != IMPL.into_word() { return false; }
     rpc::call::<Bytes>(ctx,"eth_getCode",json!([IMPL,block])).await.is_ok_and(|code| keccak256(&code) == IMPL_HASH)
@@ -73,7 +73,7 @@ pub async fn warm(ctx: Ctx) {
         let mut verified_routers = Vec::new();
         let mut checked = Vec::new();
         if !recipients.is_empty() && let Ok(block) = rpc::call::<U64>(&ctx, "eth_blockNumber", json!([])).await {
-            if chain == 56 {
+            if super::ur_tip::pinned_chain(chain) {
                 if recipients.contains(&BLOXROUTE)
                     && rpc::call::<Bytes>(&ctx, "eth_getCode", json!([super::ur_tip::FORWARDER, block])).await
                         .is_ok_and(|code| keccak256(&code) == super::ur_tip::FORWARDER_RUNTIME)
@@ -142,7 +142,7 @@ static VERIFIED_ROUTERS: LazyLock<Mutex<AttestedRecipients>> = LazyLock::new(Mut
 /// plus the EVM value stipend. 210,000 covers this, two CALLs, log and encoding.
 pub(super) fn router_capability(ctx: &Ctx, router: Address, input: &Bytes, payee: Address) -> Option<u64> {
     let chain = super::super::node::chain_id::chain_id(ctx).ok()?;
-    if chain != 56 || !super::ur_tip::candidate(input) || !valid_address(payee) {
+    if !super::ur_tip::pinned_chain(chain) || !super::ur_tip::candidate(input) || !valid_address(payee) {
         return None;
     }
     let ttl = freshness(ctx)?;

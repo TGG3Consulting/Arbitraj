@@ -79,7 +79,7 @@ pub(in crate::venues::bsc_dex) async fn scope<T>(
 ) -> T {
     let ctx = &env.ctx;
     let hint = slot.next_hint();
-    if ctx.chain_id() != Some(56)
+    if !ctx.chain_id().is_some_and(super::ur_tip::pinned_chain)
         || hint.is_none()
         || !ctx.settings.matrix_tips_enabled()
         || crate::gateway::settlement_intent::active()
@@ -166,7 +166,7 @@ pub(in crate::venues::bsc_dex) fn capture(ctx: &Ctx, plan: &Plan, block: u64, da
             return;
         }
         let i = preintent::Intent {
-            chain: 56,
+            chain: super::ur_tip::PINNED_CHAIN,
             venue: ctx.venue().0,
             account: ctx.account.clone(),
             queue: s.queue.clone(),

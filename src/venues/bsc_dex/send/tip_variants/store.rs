@@ -298,7 +298,7 @@ fn compatible(m: &Manifest, v: &Variant) -> bool {
         || v.payee == Address::ZERO
         || v.executor == Address::ZERO
         || (v.direct_router
-            && (m.chain_id != 56
+            && (!crate::venues::bsc_dex::exec::ur_tip::pinned_chain(m.chain_id)
                 || m.wallet == v.payee
                 || !crate::venues::bsc_dex::exec::ur_tip::pinned_router(v.executor)))
         || m.variants.iter().any(|old| {

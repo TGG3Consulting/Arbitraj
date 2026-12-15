@@ -7,6 +7,7 @@
 //! От чего зависит: rusqlite.
 //! Настройки: нет.
 
+pub mod base_mark;
 pub mod cex_funds;
 pub mod cex_funds_original;
 pub mod cex_funds_watch;

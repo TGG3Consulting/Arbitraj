@@ -47,7 +47,7 @@ pub(super) enum Recovery {
 pub(super) async fn recover(
     ctx: &Ctx, queue: &QueueRef, wallet: Address, nonce: u64, anchor: B256,
 ) -> GatewayResult<Recovery> {
-    if ctx.chain_id() != Some(56) { return Ok(Recovery::Ordinary); }
+    if !ctx.chain_id().is_some_and(crate::venues::bsc_dex::exec::ur_tip::pinned_chain) { return Ok(Recovery::Ordinary); }
     let Some(intent) = preintent::load(ctx, wallet, nonce).await? else {
         return Ok(Recovery::Ordinary);
     };

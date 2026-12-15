@@ -106,7 +106,7 @@ impl Variant {
         let emitter = if self.direct_router {
             // The signed transaction hash commits to the complete call and exact native value.
             // The pinned router reverts the whole call if its mandatory transfer fails.
-            if chain_id != 56
+            if !crate::venues::bsc_dex::exec::ur_tip::pinned_chain(chain_id)
                 || !super::super::exec::ur_tip::pinned_router(self.executor)
                 || r.from != Some(wallet) || r.to != Some(self.executor)
             {

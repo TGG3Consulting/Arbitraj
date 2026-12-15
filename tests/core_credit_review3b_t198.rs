@@ -120,6 +120,8 @@ fn sources_keep_review3_rules() {
             "transfers::send_trade(",
             "relay_value::value_at(",
             "relay_value::value_parts(",
+            // Решение 528: оценка цели — relay_part_target::parts.
+            "relay_part_target::parts(",
             "relay_to(core",
         ] {
             for (at, _) in src.match_indices(what) {

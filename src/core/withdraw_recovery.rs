@@ -136,24 +136,6 @@ pub(super) fn start_snapshot(core: &Core, venue: &VenueId, asset: &Asset) -> Opt
     Some(Snapshot(receiver))
 }
 
-/// Снимок для тестов на записанных цифрах (живая GLMR 09.12.2026): Spot свободно/всего, Funding свободно/всего.
-#[cfg(test)]
-pub(super) fn test_balances(v: [Decimal; 4], signer: Option<&str>) -> Balances {
-    Balances {
-        signer: signer.map(str::to_owned),
-        spot_free: v[0],
-        spot_total: v[1],
-        funding_free: v[2],
-        funding_total: v[3],
-    }
-}
-
-/// Решение 515: доказанный прирост (spot, funding) сделки — для тестов GLMR.
-#[cfg(test)]
-pub(super) fn test_proven(b: &Balances, a: &Balances, qty: Decimal) -> Option<(Decimal, Decimal)> {
-    proven(b, a, qty)
-}
-
 pub(super) fn take_snapshot(core: &Core, deal: &Deal, snapshot: Snapshot) -> Option<Balances> {
     let before = snapshot.take_at(Instant::now())?;
     let _guard = super::credit_lock::fact_try(&deal.at, deal.held_asset())?;

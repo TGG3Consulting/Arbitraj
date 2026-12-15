@@ -17,7 +17,7 @@ use std::borrow::Cow;
 use std::ops::Bound;
 
 use super::edit::EditError;
-use super::{Accounts, ROW_PROBE, Wallet};
+use super::{Accounts, Wallet};
 
 /// Разделитель «строка@площадка DEX сети».
 pub const SEP: char = '@';

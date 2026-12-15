@@ -103,7 +103,7 @@ pub fn not_returned_text(
 pub fn unit(core: &Core, deal: &str, at: &VenueId) -> String {
     let found = lk(&core.inner.deals)
         .get(deal)
-        .map(|d| super::proceeds_ledger::unit_of(d, at));
+        .map(|d| super::proceeds_ledger::unit_in(core, d, at));
     found.unwrap_or_else(|| super::quote_unit::of(core, at))
 }
 
@@ -208,7 +208,7 @@ pub async fn on_restart(core: &Core, d: &mut Deal) -> bool {
         .collect();
     let why = "возврат прерван перезапуском — проверьте на обеих площадках, ушёл ли перевод";
     for (amount, from) in &lost {
-        let u = super::proceeds_ledger::unit_of(d, from);
+        let u = super::proceeds_ledger::unit_in(core, d, from);
         d.note(not_returned_text(&d.id, *amount, from, why, &u));
         let state = UsdtReturn::NotReturned {
             amount: *amount,

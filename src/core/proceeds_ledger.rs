@@ -100,6 +100,15 @@ pub fn unit_of(deal: &Deal, venue: &VenueId) -> String {
         )
 }
 
+/// Что делает: как unit_of, а у сделки без частей выручки — валюта сети её направления (решение 530; раньше — зашитый
+/// USDT). Принимает: ядро, сделку, площадку. Ошибок нет.
+pub fn unit_in(core: &super::engine::Core, deal: &Deal, venue: &VenueId) -> String {
+    if deal.cash_parts.is_empty() {
+        return super::net_cash::label_dir(core, &deal.direction);
+    }
+    unit_of(deal, venue)
+}
+
 #[cfg(test)]
 #[path = "proceeds_ledger_tests.rs"]
 mod tests;

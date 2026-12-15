@@ -1692,7 +1692,7 @@ fn group_return_middle_piece_fails_exact_rest() {
     let p1 = split[0].1;
     usdt_return_pieces::ok(&mut x, (&from, &to), total, p1, &piece_relayed(p1, fee));
     // Второй кусок отказан — «не вернулись» на точный остаток (он и третий), первый учтён.
-    let rest = usdt_return_pieces::failed(&mut x, &from, total, "кусок 2 из 3 не дошёл");
+    let rest = usdt_return_pieces::failed(&mut x, &from, total, "кусок 2 из 3 не дошёл", "USDT");
     assert_eq!(rest, total - p1);
     assert_eq!(
         x.usdt_return,
@@ -1913,7 +1913,7 @@ fn manual_retry_pieces_continue_from_done() {
     let mut x = bearer(total);
     let p1 = split[0].1;
     usdt_return_pieces::ok(&mut x, (&from, &to), total, p1, &piece_relayed(p1, fee));
-    let rest = usdt_return_pieces::failed(&mut x, &from, total, "кусок 2 из 3 не дошёл");
+    let rest = usdt_return_pieces::failed(&mut x, &from, total, "кусок 2 из 3 не дошёл", "USDT");
     let again = coin_group::pieces(&from, rest, Some(max));
     assert_eq!(again.len(), 2, "остаток выше максимума — кусками");
     let base = x.group.as_ref().unwrap().pieces.as_ref().unwrap().amount;

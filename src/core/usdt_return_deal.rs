@@ -227,7 +227,7 @@ pub(super) async fn not_returned(
     from: &VenueId,
     why: &str,
 ) {
-    let u = super::proceeds_ledger::unit_of(deal, from);
+    let u = super::proceeds_ledger::unit_in(core, deal, from);
     deal.note(st::not_returned_text(&deal.id, amount, from, why, &u));
     let state = UsdtReturn::NotReturned {
         amount,

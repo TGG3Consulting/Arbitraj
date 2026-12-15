@@ -91,16 +91,16 @@ pub fn ok(
 }
 
 /// Что делает: кусок не дошёл — «не вернулись» на остаток (этот кусок и не начатые; дошедшие учтены в DealGroup.pieces),
-/// строка в хронологию. Принимает: сделку, откуда, сумму общего возврата, причину. Возвращает: остаток. Ошибок нет.
-pub fn failed(d: &mut Deal, from: &VenueId, total: Decimal, why: &str) -> Decimal {
+/// строка в хронологию. Принимает: сделку, откуда, сумму общего возврата, причину, валюту сети (решение 530).
+/// Возвращает: остаток. Ошибок нет.
+pub fn failed(d: &mut Deal, from: &VenueId, total: Decimal, why: &str, u: &str) -> Decimal {
     let done = d
         .group
         .as_ref()
         .and_then(|g| g.pieces.as_ref())
         .map_or(Decimal::ZERO, |p| p.amount);
     let rest = total - done;
-    let u = super::proceeds_ledger::unit_of(d, from);
-    d.note(st::not_returned_text(&d.id, rest, from, why, &u));
+    d.note(st::not_returned_text(&d.id, rest, from, why, u));
     super::usdt_return_parts::put(
         d,
         UsdtReturn::NotReturned {
@@ -184,9 +184,12 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
                 let why = format!(
                     "общий возврат группы: кусок {no} из {k} ({piece}) не дошёл: {e}{unknown}; остаток не отправлен"
                 );
-                let rest = commit(core, &job.deal, |d| failed(d, way.0, total, &why))
-                    .await
-                    .unwrap_or(rem - sent);
+                let rest = commit(core, &job.deal, |d| {
+                    let u = super::proceeds_ledger::unit_in(core, d, way.0);
+                    failed(d, way.0, total, &why, &u)
+                })
+                .await
+                .unwrap_or(rem - sent);
                 st::alarm(core, &job.deal, rest, way.0, &why).await;
                 return;
             }

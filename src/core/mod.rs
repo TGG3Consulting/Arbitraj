@@ -246,6 +246,8 @@ pub mod maxwin_view;
 pub mod mid_wake;
 pub mod mid_wake_route;
 pub mod native;
+pub mod net_cash;
+pub mod net_cash_migrate;
 pub mod net_chain;
 pub mod net_hold;
 pub mod net_kick;

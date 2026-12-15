@@ -82,7 +82,7 @@ async fn registry_by_chain() {
         registry_chains::nets_of(&nets, None)[&v("bingx")].len(),
         bsc.len()
     );
-    assert_eq!(usdt_address(&nets, &quote).unwrap(), USDT_BSC);
+    assert_eq!(usdt_address(&nets, &quote, "USDT").unwrap(), USDT_BSC);
 
     core.inner
         .kinds

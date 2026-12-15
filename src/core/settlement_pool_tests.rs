@@ -95,8 +95,13 @@ async fn base_usdc_pool_and_ethereum_usdt_use_independent_providers_at_cold_star
         .into_iter()
         .collect();
     let chain_usdt = |net: &Networks, chain: &str| {
-        crate::core::registry_build::usdt_address_in(net, &quotes, Some(&ChainId(chain.into())))
-            .ok()
+        crate::core::registry_build::usdt_address_in(
+            net,
+            &quotes,
+            Some(&ChainId(chain.into())),
+            "USDT",
+        )
+        .ok()
     };
     assert_eq!(chain_usdt(&nets, "base"), None);
     assert_eq!(chain_usdt(&nets, "ethereum"), Some(usdt));

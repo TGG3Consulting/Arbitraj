@@ -181,7 +181,7 @@ async fn core_tags_records_by_chain() {
     assert_eq!(key(&one), key(&bingx("BEP20")), "как с одним именем BSC");
     let mut nets: Networks = HashMap::new();
     nets.insert(v("bingx"), Arc::new(one));
-    assert_eq!(usdt_address(&nets, &quote).unwrap(), USDT_BSC);
+    assert_eq!(usdt_address(&nets, &quote, "USDT").unwrap(), USDT_BSC);
 
     // Площадка DEX сети arbitrum есть — записи Arbitrum с сетью, BSC — без сети.
     core.inner
@@ -215,7 +215,7 @@ async fn core_tags_records_by_chain() {
     );
     nets.insert(v("bingx"), Arc::new(two));
     assert_eq!(
-        usdt_address(&nets, &quote).unwrap(),
+        usdt_address(&nets, &quote, "USDT").unwrap(),
         USDT_BSC,
         "адреса сетей не склеиваются"
     );

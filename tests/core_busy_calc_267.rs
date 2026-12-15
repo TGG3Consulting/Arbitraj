@@ -71,9 +71,12 @@ async fn summary_counts_and_keeps_maximum() {
     let t0 = Utc::now();
     let mut s = BusySum::new(dir.clone(), t0);
     s.note(Outcome::Reject("нет бюджета: …".into()), t0);
-    assert!(s.text().contains("теневых расчётов 1, прошло пороги 0"));
     assert!(
-        s.text()
+        s.text("USDT")
+            .contains("теневых расчётов 1, прошло пороги 0")
+    );
+    assert!(
+        s.text("USDT")
             .contains("прибыльных расчётов не было; последний отказ: нет бюджета")
     );
     s.note(Outcome::Dropped, t0);
@@ -103,7 +106,7 @@ async fn summary_counts_and_keeps_maximum() {
         plan_invested: Some(top.invested / d("4")),
         plan_profit_usd: d("0.3"),
     });
-    let text = s.text();
+    let text = s.text("USDT");
     assert!(
         text.starts_with(
             "CAKE bingx → bsc_dex: пока монета была занята сделкой d7 (вложено 0 USDT"

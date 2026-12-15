@@ -79,9 +79,10 @@ pub fn nets_of(nets: &Networks, tag: Option<&ChainId>) -> Networks {
 
 /// Что делает: адреса USDT сетей не по умолчанию — из справочников сетей бирж этой сети (registry_build::usdt_address_in;
 /// записи сети — по Asset.chain, решение 431).
-/// Сеть, по которой биржи адреса не дали, — без записи. Принимает: группы, справочник сетей, котируемые монеты бирж.
+/// Сеть, по которой биржи адреса не дали или чья валюта (dex.net_currency) не задана, — без записи. Принимает: ядро, группы, справочник сетей, котируемые монеты бирж.
 /// Возвращает: сеть → адрес. Ошибок нет.
 pub fn usdt_other(
+    core: &Core,
     groups: &[Group],
     nets: &Networks,
     quote: &HashMap<VenueId, String>,
@@ -89,7 +90,8 @@ pub fn usdt_other(
     let mut out = HashMap::new();
     for g in groups {
         if let Some(c) = &g.tag
-            && let Ok(a) = super::registry_build::usdt_address_in(nets, quote, Some(c))
+            && let Ok(cur) = super::net_cash::of_tag(core, Some(c))
+            && let Ok(a) = super::registry_build::usdt_address_in(nets, quote, Some(c), &cur)
         {
             out.insert(c.clone(), a);
         }

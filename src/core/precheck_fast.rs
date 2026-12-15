@@ -271,7 +271,11 @@ fn checked_boxed<'a>(
     Box::pin(async move {
         let c = super::profit::final_calc(core, cx, qty, budget, step).await?;
         // Аудит 28.11.2026: подпись прибыли — котируемая монета A (USDC на Base), а не всегда USDT.
-        let unit = cx.quote.first().map_or(LEDGER, String::as_str);
+        // Решение 530: подпись — валюта площадок направления (равна валюте сети, net_cash::gate).
+        let unit = cx
+            .quote
+            .first()
+            .map_or(super::net_cash::UNSET_LABEL, String::as_str);
         accept_in(c, qty, budget, &cx.dir.asset.ticker, min, unit)
     })
 }
@@ -305,22 +309,9 @@ where
 
 /// Решение быстрого пути по готовому финальному расчёту: те же сравнения с порогами, что в конце profit.rs
 /// decide_capped (прибыль не ниже money.min_profit_usd и money.min_profit_pct); прошёл — расчёт с объяснением выбора
-/// (choice). Принимает: расчёт, запрошенный объём (после шага), бюджет пересчёта, тикер, пороги (USDT, %).
-/// Возвращает: план. Ошибки: текст — прибыль ниже порога (дальше — полный подбор).
-pub fn accept(
-    c: Calc,
-    asked: Decimal,
-    budget: Decimal,
-    ticker: &str,
-    min: (Decimal, Decimal),
-) -> Result<Calc, String> {
-    accept_in(c, asked, budget, ticker, min, LEDGER)
-}
-
-/// Валюта учёта — подпись прибыли, когда котируемая монета не известна (как до аудита 28.11.2026).
-const LEDGER: &str = crate::settings::evm_profiles::LEDGER_QUOTE;
-
-/// Что делает: как accept, с подписью прибыли `unit` (котируемая монета A; аудит 28.11.2026). Ошибки: как у accept.
+/// (choice). Решение 530: подпись прибыли — валюта сети направления `unit` (зашитой валюты учёта больше нет).
+/// Принимает: расчёт, запрошенный объём (после шага), бюджет пересчёта, тикер, пороги, валюту. Возвращает: план.
+/// Ошибки: текст — прибыль ниже порога (дальше — полный подбор).
 pub fn accept_in(
     mut c: Calc,
     asked: Decimal,

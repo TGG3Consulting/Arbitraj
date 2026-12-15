@@ -42,7 +42,10 @@ pub fn ticker(core: &Core, v: &VenueId) -> Result<String, String> {
 pub fn configured(core: &Core, dex: &VenueId) -> Result<Option<Asset>, String> {
     let s = &core.inner.deps.settings;
     if !evm_profiles::uses_settlement_contract(s, &dex.0) {
-        if ticker(core, dex).is_ok_and(|v| v != evm_profiles::LEDGER_QUOTE) {
+        // Решение 530: расчётная монета DEX ≠ валюте её сети — нужен закреплённый токен (как раньше с USDT).
+        if let (Ok(t), Ok(n)) = (ticker(core, dex), super::net_cash::of_venue(core, dex))
+            && t != n
+        {
             return Err(format!(
                 "{}: для расчётной валюты требуется dex.settlement_contract",
                 dex.0

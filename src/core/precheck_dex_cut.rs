@@ -81,11 +81,11 @@ pub async fn replan(
     }
 }
 
-/// Что делает: подпись прибыли плана (аудит 28.11.2026: не всегда USDT): venue.quote_asset площадки A; не прочитать —
-/// LEDGER_QUOTE (как раньше). Принимает: ядро, план. Ошибок нет.
+/// Что делает: подпись прибыли плана: venue.quote_asset площадки A (равна валюте сети, решение 530); не прочитать —
+/// подпись валюты сети направления. Принимает: ядро, план. Ошибок нет.
 pub fn unit(core: &Core, c: &Calc) -> String {
     super::settlement_market::ticker(core, &c.direction.buy_on)
-        .unwrap_or_else(|_| crate::settings::evm_profiles::LEDGER_QUOTE.to_string())
+        .unwrap_or_else(|_| super::net_cash::label_dir(core, &c.direction))
 }
 
 /// Строка журнала core.precheck: объём урезан до проверенного. Принимает: исходный план, что сказал адаптер, новый

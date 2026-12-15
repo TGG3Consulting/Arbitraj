@@ -1,6 +1,6 @@
 //! Файл: core/cash_same.rs
 //! Что делает: равные расчётные валюты сторон (найдено арбитром в живом боте 28.11.2026, сборка e9907a2f). У DEX с
-//! dex.settlement_contract и биржи одинаковый venue.quote_asset = USDT (evm_profiles::LEDGER_QUOTE) — расчёт прямой, без
+//! dex.settlement_contract и биржи одинаковый venue.quote_asset = валюте сети (решение 530, net_cash.rs) — расчёт прямой, без
 //! денежного круга конверсии; закреплённый ERC-20 DEX должен совпасть с адресом USDT сети, который сообщили биржи
 //! (registry_chains::usdt_of). Не совпал или не подтверждён — явная причина «адрес USDT сети не подтверждён» вместо
 //! вечного NoPrice «Расчётные валюты сторон совпадают» (Market::new) без замеров цен. Денежный круг при равных именах
@@ -11,12 +11,12 @@
 //! Настройки: venue.quote_asset, dex.settlement_contract, dex.chain — только чтение, новых нет.
 
 use crate::core::types::{Direction, VenueId};
-use crate::settings::evm_profiles::{self, LEDGER_QUOTE};
+use crate::settings::evm_profiles;
 
 use super::engine::Core;
 use super::settlement_market::{configured, ticker};
 
-/// Равные имена: у `dex` задан dex.settlement_contract, и venue.quote_asset у `dex` и `cex` — оба USDT.
+/// Равные имена: у `dex` задан dex.settlement_contract, и venue.quote_asset у `dex` и `cex` — оба валюта сети `dex`.
 /// Принимает: ядро, площадку с контрактом расчёта, площадку-напарника. Возвращает: да/нет. Ошибок нет (не прочитано —
 /// нет).
 pub(super) fn same_labels(core: &Core, dex: &VenueId, cex: &VenueId) -> bool {
@@ -25,7 +25,7 @@ pub(super) fn same_labels(core: &Core, dex: &VenueId, cex: &VenueId) -> bool {
     }
     matches!(
         (ticker(core, dex), ticker(core, cex)),
-        (Ok(a), Ok(b)) if a == b && b == LEDGER_QUOTE
+        (Ok(a), Ok(b)) if a == b && super::net_cash::of_venue(core, dex).is_ok_and(|n| n == b)
     )
 }
 
@@ -35,8 +35,9 @@ pub(super) fn confirmed(core: &Core, dex: &VenueId) -> Result<(), String> {
     let why = |e: String| format!("адрес USDT сети не подтверждён: {e}");
     let pinned = configured(core, dex).map_err(why)?.ok_or_else(|| {
         why(format!(
-            "{}: не задан dex.settlement_contract для {LEDGER_QUOTE}",
-            dex.0
+            "{}: не задан dex.settlement_contract для {}",
+            dex.0,
+            super::net_cash::label_venue(core, dex)
         ))
     })?;
     let Some(contract) = pinned.contract else {

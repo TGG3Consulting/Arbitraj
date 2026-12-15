@@ -218,7 +218,11 @@ pub async fn decide_capped(
     // Решение 337: ранний выход — уже по границам и сетке ниже порога с запасом: без уточнения и финальной котировки.
     if found.early {
         let margin = super::size_early::margin(s);
-        let text = super::size_early::reason(choice.profit, min_usd, margin, &choice.why);
+        let unit = cx
+            .quote
+            .first()
+            .map_or(super::net_cash::UNSET_LABEL, String::as_str);
+        let text = super::size_early::reason(choice.profit, min_usd, margin, &choice.why, unit);
         return reject(text, Some(found.best.data));
     }
     // Решение 111: фильтр финальной котировки (kyber.final_gate_usd). У направления с DEX при exec.via_kyber = да
@@ -343,9 +347,9 @@ pub(super) async fn final_standard(
 ) -> Result<Calc, String> {
     // Standard trade budgets are in physical USDT. Mixed settlement accounts
     // for its conversion principal separately.
-    // Аудит 28.11.2026: бюджет (limits::budget, money.*_usd) — в валюте учёта, поэтому сравнение — с LEDGER_QUOTE, а не
-    // с литералом; расчётная монета площадки (USDC на Base) в валюте бюджета не выражена — предела нет.
-    let cash = (cx.usdt.ticker == crate::settings::evm_profiles::LEDGER_QUOTE
+    // Решение 530: бюджет (limits::budget, money.*_usd) — в валюте сети направления; монета, не равная ей, в валюте
+    // бюджета не выражена — предела нет.
+    let cash = (super::net_cash::of_dir(core, &cx.dir).is_ok_and(|n| n == cx.usdt.ticker)
         && cx.quote.first() == Some(&cx.usdt.ticker))
     .then_some(cx.usdt.contract)
     .flatten();

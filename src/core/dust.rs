@@ -185,15 +185,19 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<&'static str> {
         None => output,
     };
     if below_atomic_unit(best, output_decimals) {
-        return Some("пыль DEX: полная котировка остатка даёт меньше минимальной единицы выходного токена");
+        return Some(
+            "пыль DEX: полная котировка остатка даёт меньше минимальной единицы выходного токена",
+        );
     }
     // Для одной единицы с подтверждённой ценой газа сравниваем с нижней границей, а не сметой маршрута.
     if Some(deal.qty) == atomic_unit(input_decimals)
         && Some(best) == atomic_unit(output_decimals)
-        && cash_asset.ticker == crate::settings::evm_profiles::LEDGER_QUOTE
+        && super::net_cash::of_venue(core, &deal.at).is_ok_and(|n| cash_asset.ticker == n)
         && one_atom_gas_covers(core, &deal.at, &quote, best).await
     {
-        return Some("пыль DEX: полная котировка остатка даёт одну минимальную единицу, даже нижняя граница газа покрывает выручку");
+        return Some(
+            "пыль DEX: полная котировка остатка даёт одну минимальную единицу, даже нижняя граница газа покрывает выручку",
+        );
     }
     None
 }
@@ -202,7 +206,8 @@ async fn one_atom_gas_covers(core: &Core, venue: &VenueId, quote: &Quote, output
     let Ok(gas) = super::gas_ticker::at(&core.inner.deps.settings, venue) else {
         return false;
     };
-    if gas == crate::settings::evm_profiles::LEDGER_QUOTE {
+    // Решение 530: газ в валюте сети — не случай «одна единица» (как раньше с USDT).
+    if super::net_cash::of_venue(core, venue).is_ok_and(|n| gas == n) {
         return false;
     }
     let planned: Decimal = quote

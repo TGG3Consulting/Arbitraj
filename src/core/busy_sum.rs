@@ -21,9 +21,6 @@ use crate::core::types::Direction;
 
 use super::limits_parts::Parts;
 
-/// Аудит rest_02, п. 10: суммы сводки — в валюте учёта (вложено, план, бюджет, прибыль — evm_profiles::LEDGER_QUOTE).
-const LQ: &str = crate::settings::evm_profiles::LEDGER_QUOTE;
-
 /// Теневой расчёт, прошедший пороги (profit::decide → Accept), — числа для сводки.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BusyBest {
@@ -137,8 +134,10 @@ impl BusySum {
         }
     }
 
-    /// Что делает: одна строка журнала core.busy_calc (решение 267, п. 4). Принимает: сводку. Ошибок нет.
-    pub fn text(&self) -> String {
+    /// Что делает: одна строка журнала core.busy_calc (решение 267, п. 4). Принимает: сводку, валюту сети направления
+    /// `LQ` (решение 530: вложено, план, бюджет, прибыль — в ней). Ошибок нет.
+    #[allow(non_snake_case)]
+    pub fn text(&self, LQ: &str) -> String {
         let d = &self.direction;
         let r = |v: Decimal| v.round_dp(4).normalize();
         let deal = match &self.deal {

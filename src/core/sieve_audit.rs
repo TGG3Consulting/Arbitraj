@@ -59,11 +59,11 @@ pub fn pick(core: &Core) -> bool {
 pub async fn accepted(core: &Core, d: &Direction, calc: &Calc) {
     let now = Box::pin(super::sieve::check(core, d)).await;
     let pair = format!("{} {} → {}", d.asset.ticker, d.buy_on.0, d.sell_on.0);
-    // Аудит Base/Ethereum: прибыль расчёта — в единице учёта (LEDGER_QUOTE; у денежного круга — Market::accounting).
+    // Решение 530: прибыль расчёта — в валюте сети направления.
     let nums = format!(
         "прибыль {} {}, {}%, объём {}",
         calc.profit_usd.round_dp(4),
-        crate::settings::evm_profiles::LEDGER_QUOTE,
+        super::net_cash::label_dir(core, d),
         calc.profit_pct.round_dp(4),
         calc.qty.normalize()
     );

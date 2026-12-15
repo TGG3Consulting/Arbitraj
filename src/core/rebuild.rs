@@ -112,7 +112,9 @@ pub async fn rebuild(core: &Core) {
     // уровней стаканов); сборка справочника идёт без них, тик пишет в рынок не дожидаясь пересборки.
     let nets: Networks = rd(&inner.networks).clone();
     let market = crate::market_rd!(inner.market).registry_view();
-    let usdt = registry::usdt_address(&nets, &quote);
+    // Решение 530: адрес валюты сети по умолчанию; валюта не задана — адреса нет, сеть не торгует.
+    let usdt = super::net_cash::of_tag(core, None)
+        .and_then(|cur| registry::usdt_address(&nets, &quote, &cur));
     let usdt_at = usdt.as_ref().ok().copied();
     let prev = rd(&inner.coins).clone();
     // Решение 131: неподвижные монеты (без адреса контракта ни у одной биржи — coin_book.rs) собираются заново только
@@ -171,7 +173,7 @@ pub async fn rebuild(core: &Core) {
     // Решение 430: USDT сетей не по умолчанию — из справочников сетей бирж этой сети (registry_chains.rs).
     // Решение 489: группы — по площадкам DEX в игре (сеть, которую держат идущие сделки, — тоже: её USDT нужен перегону).
     let groups = super::registry_chains::groups(core, &super::chain::dexes(core));
-    let other = super::registry_chains::usdt_other(&groups, &nets, &quote);
+    let other = super::registry_chains::usdt_other(core, &groups, &nets, &quote);
     let same_other = *rd(&inner.usdt_other) == other;
     if !same_other {
         *wr(&inner.usdt_other) = other;

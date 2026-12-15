@@ -46,26 +46,30 @@ pub struct Inputs<'a> {
 
 /// Адрес USDT в BSC: из справочника бирж (котируемая монета в сети BSC — сети по умолчанию; решение 431: только записи
 /// без сети, запись другой сети — с Asset.chain, core/net_chain.rs).
-/// Возвращает: адрес; Err — ни одна биржа его не дала или биржи расходятся (тогда DEX не торгуется).
+/// Решение 530: монета — валюта сети `cur` (раньше — зашитый USDT). Принимает: справочник, котируемые монеты бирж,
+/// валюту сети. Возвращает: адрес; Err — ни одна биржа его не дала или биржи расходятся (тогда DEX не торгуется).
 pub fn usdt_address(
     networks: &Networks,
     quote: &HashMap<VenueId, String>,
+    cur: &str,
 ) -> Result<Address, String> {
-    usdt_address_in(networks, quote, None)
+    usdt_address_in(networks, quote, None, cur)
 }
 
-/// Что делает: адрес USDT сети `tag` (решение 431) — только записи справочника этой сети (Asset.chain = tag).
-/// Принимает: справочник, котируемые монеты бирж, сеть (None — сеть по умолчанию). Возвращает: адрес.
+/// Что делает: адрес валюты сети `cur` в сети `tag` (решения 431, 530) — только записи справочника этой сети (Asset.chain = tag).
+/// Принимает: справочник, котируемые монеты бирж, сеть (None — сеть по умолчанию), валюту сети. Возвращает: адрес.
 /// Ошибки: текст — ни одна биржа его не дала или биржи расходятся.
 pub fn usdt_address_in(
     networks: &Networks,
     quote: &HashMap<VenueId, String>,
     tag: Option<&crate::core::types::ChainId>,
+    cur: &str,
 ) -> Result<Address, String> {
     let mut found: Vec<(VenueId, Address)> = vec![];
     for (v, list) in networks {
         let Some(q) = quote.get(v) else { continue };
-        if q != crate::settings::evm_profiles::LEDGER_QUOTE {
+        // Решение 530: только биржи, торгующие за валюту сети `cur`.
+        if q != cur {
             continue;
         }
         for i in list
@@ -79,15 +83,17 @@ pub fn usdt_address_in(
     }
     match found.first() {
         None => Err(match tag {
-            None => "ни одна биржа не сообщила адрес котируемой монеты (USDT) в сети BSC".into(),
+            None => format!(
+                "ни одна биржа не сообщила адрес котируемой монеты ({cur}) в сети по умолчанию"
+            ),
             Some(c) => {
-                format!("ни одна биржа не сообщила адрес котируемой монеты (USDT) в сети {c}")
+                format!("ни одна биржа не сообщила адрес котируемой монеты ({cur}) в сети {c}")
             }
         }),
         Some((_, a)) if found.iter().all(|(_, b)| b == a) => Ok(*a),
         Some(_) => Err(match tag {
-            None => format!("биржи дают разные адреса USDT в BSC: {found:?}"),
-            Some(c) => format!("биржи дают разные адреса USDT в сети {c}: {found:?}"),
+            None => format!("биржи дают разные адреса {cur} в сети по умолчанию: {found:?}"),
+            Some(c) => format!("биржи дают разные адреса {cur} в сети {c}: {found:?}"),
         }),
     }
 }

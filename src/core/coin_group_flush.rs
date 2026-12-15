@@ -104,6 +104,8 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     // Решение 489: правки — только в копиях; в учёт они попадают сохранением (носитель первым — вместе с частью «идёт»
     // общего возврата). Снятое ожидание (wait) не видно в учёте раньше, чем появится эта часть: держатель сети площадки
     // возврата (net_hold.rs) не пропадает ни на миг.
+    // Решение 530: подписи возврата — валюта сети площадки возврата (раньше — зашитый USDT).
+    let cur = super::net_cash::label_venue(core, &bearer.from);
     let (copies, lead) = {
         let deals = lk(&core.inner.deals);
         let mut copies = vec![];
@@ -116,8 +118,7 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
                 }
                 d.note(format!(
                     "Возврат {}: 0 — общий возврат группы в сделке {} (решение 394)",
-                    crate::settings::evm_profiles::LEDGER_QUOTE,
-                    bearer.deal
+                    cur, bearer.deal
                 ));
                 copies.push(d);
             }
@@ -148,7 +149,7 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     } else {
         format!(
             "общий возврат {} группы {g}: {total} (сделки {}) — затраты возврата один раз, в этой сделке",
-            crate::settings::evm_profiles::LEDGER_QUOTE,
+            cur,
             parts
                 .iter()
                 .map(|p| p.deal.as_str())
@@ -170,7 +171,7 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     {
         lead.note(format!(
             "Возврат {} {total} выше максимума вывода {} ({}) — {} выводами по очереди: {} (решение 394)",
-            crate::settings::evm_profiles::LEDGER_QUOTE,
+            cur,
             max.unwrap_or_default(),
             bearer.from.0,
             split.len(),

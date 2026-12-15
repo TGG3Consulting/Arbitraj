@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     gateway::{contract::VenueKind, tip_budget::ProfitBudget},
-    settings::{evm_profiles::LEDGER_QUOTE, read::At},
+    settings::read::At,
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -53,11 +53,13 @@ pub(super) fn admitted(
     let swap_expires = ProfitBudget::deadline(at, limit("feed.stale_after_ms", venue)?)?;
     let mut best = None;
     let mut best_capacity = Decimal::ZERO;
+    // Решение 530: книги бирж в валюте сети площадки DEX (раньше — зашитый USDT).
+    let cash = super::net_cash::of_venue(core, venue).ok()?;
     for cex in core.cex_ids() {
         if super::balance_sell_check::quote_of(core, &cex)
             .ok()
             .as_deref()
-            != Some(LEDGER_QUOTE)
+            != Some(cash.as_str())
         {
             continue;
         }

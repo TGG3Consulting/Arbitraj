@@ -1,5 +1,5 @@
 //! Проверка расчётного ERC20 цикла на финализированном блоке: код (keccak256 runtime профиля), символ — валюта учёта
-//! (settings/evm_profiles.rs LEDGER_QUOTE), знаки — из профиля, если заданы; связка моста (l1Token, l2Bridge) — только
+//! (решение 530: валюта сети площадки, settings/net_currency.rs), знаки — из профиля, если заданы; связка моста (l1Token, l2Bridge) — только
 //! в режиме моста (профиль с исходным токеном и мостом, settings/cycle_cash.rs). Аудит f9c83908, п. 10: раньше символ
 //! «USDT», знаки 6 и связка моста были зашиты и сверялись всегда.
 //! Кто вызывает: quote/cycle_cash.rs (checked). От чего зависит: settings/cycle_cash.rs, nami.rs, nami_batch.rs.
@@ -8,7 +8,7 @@ use super::super::ctx::Ctx;
 use super::{nami, nami_batch as batch};
 use crate::{
     gateway::errors::{ErrorCode, GatewayResult},
-    settings::{cycle_cash::Profile, evm_profiles::LEDGER_QUOTE},
+    settings::{cycle_cash::Profile, net_currency::KEY},
 };
 use alloy_primitives::keccak256;
 use serde_json::json;
@@ -62,7 +62,7 @@ pub(in crate::venues::bsc_dex) async fn verify(ctx: &Ctx, p: Profile) -> Gateway
         || keccak256(&code) != p.runtime
         || !link
         || p.decimals.is_some_and(|want| want != decimals)
-        || batch::decode(&s, IBridgedCash::symbolCall {})? != LEDGER_QUOTE
+        || ctx.text(KEY).ok() != Some(batch::decode(&s, IBridgedCash::symbolCall {})?)
     {
         return Err(fail());
     }

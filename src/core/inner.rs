@@ -192,6 +192,8 @@ pub struct Inner {
     /// Алерт «мало USDT» (low_usdt.rs): площадка → ниже порога; площадки, о которых уже записано «не задано».
     pub usdt_below: Mutex<HashMap<VenueId, bool>>,
     pub usdt_alert_unset: Mutex<HashSet<VenueId>>,
+    /// Решение 530: сети (площадки DEX), о незаданной валюте которых уже отправлено уведомление в этом запуске.
+    pub net_cash_warned: Mutex<HashSet<VenueId>>,
     /// Монеты человека («Беру на себя») и сделки, из которых они взяты (manual.rs).
     pub holdings: Mutex<HashMap<String, (ManualHolding, Deal)>>,
     /// Открытые эпизоды арбитражной ситуации (решение 74, episode.rs).
@@ -348,6 +350,7 @@ impl Inner {
             holdings: Mutex::default(),
             usdt_below: Mutex::default(),
             usdt_alert_unset: Mutex::default(),
+            net_cash_warned: Mutex::default(),
             episodes: Mutex::default(),
             episode_files,
             episode_off: Mutex::default(),

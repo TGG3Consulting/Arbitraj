@@ -38,8 +38,8 @@ impl Core {
             .dex_dry_cycle(req, executor)
             .await
             .map_err(|e| e.message)?;
-        // Решение арбитра 29.11.2026: бюджет и прибыль плана — в единице учёта (cycle_ledger.rs).
-        let cash = crate::settings::evm_profiles::LEDGER_QUOTE;
+        // Решение 530: бюджет и прибыль плана — в валюте сети площадки DEX цикла (cycle_ledger.rs).
+        let cash = super::net_cash::label_venue(self, &cycle.venue);
         r.notes.insert(
             0,
             format!(

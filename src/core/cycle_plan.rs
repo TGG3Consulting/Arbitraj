@@ -104,6 +104,8 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
     // кошелька, биржа и денежный круг конверсии в нём не участвуют. Требование «расчётная монета сети = USDT»
     // (settlement_market::configured + require_same) к циклу не применяется: прибыль — через курс base_usdt адаптера
     // от монеты кассы сети (venues/bsc_dex/quote/cycle_cost.rs rates), как на BSC.
+    // Решение 530: валюта сети площадки DEX цикла — не задана, цикл сети не считается (причина, одно уведомление).
+    let cash = super::net_cash::of_cycle(core, v)?;
     let min_usd = dec("dex_dex.min_profit_usd", at)?;
     let step = dec("dex_dex.size_step_base", at)?;
     let slip = dec("exec.dex_slippage_pct", at)?;
@@ -193,13 +195,13 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
             min_usd,
             m,
             "подбор входа цикла",
+            &cash,
         ));
     }
     let q = found.best.data;
     // Порог в USDT (решение 124): одна настройка для базовых USDT и WBNB; в базовую — по курсу пулов адаптера.
     let profit_usd = q.net_base * q.base_usdt;
-    // Решение арбитра 29.11.2026: курс base_usdt уже в единице учёта (cycle_ledger.rs) — подпись USDT.
-    let cash = crate::settings::evm_profiles::LEDGER_QUOTE;
+    // Решение арбитра 29.11.2026: курс base_usdt уже в единице учёта сети (cycle_ledger.rs) — подпись валютой сети.
     if profit_usd < min_usd {
         return Err(format!(
             "лучший вход {} {}: чистая прибыль {} (≈ {} {cash}) ниже порога dex_dex.min_profit_usd {min_usd}",

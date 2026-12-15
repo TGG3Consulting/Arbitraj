@@ -86,7 +86,11 @@ pub fn build(
             own = super::registry_chains::nets_of(nets, g.tag.as_ref());
             let u = match &g.tag {
                 None => usdt,
-                Some(_) => super::registry_build::usdt_address_in(&own, quote, g.tag.as_ref()).ok(),
+                Some(_) => super::net_cash::of_tag(core, g.tag.as_ref())
+                    .and_then(|cur| {
+                        super::registry_build::usdt_address_in(&own, quote, g.tag.as_ref(), &cur)
+                    })
+                    .ok(),
             };
             (&own, u)
         };

@@ -60,7 +60,7 @@ pub fn usdt_return(mut c: Cost) -> Cost {
 
 /// Курсы для перевода затрат одной сделки.
 pub struct Rates {
-    /// Котируемые монеты площадок сделки (venue.quote_asset) — считаются равными валюте учёта (evm_profiles::LEDGER_QUOTE).
+    /// Котируемые монеты площадок сделки (venue.quote_asset) — равны валюте сети сделки (решение 530, net_cash::gate).
     pub quote: Vec<String>,
     /// Тикер монеты сделки и её цена в валюте учёта.
     pub coin: String,
@@ -85,7 +85,9 @@ pub fn to_usdt(c: &Cost, r: &Rates) -> Result<Decimal, String> {
             "затрата {:?} в {} — нет живой цены для пересчёта в {}",
             c.kind,
             c.asset,
-            crate::settings::evm_profiles::LEDGER_QUOTE
+            r.quote
+                .first()
+                .map_or(super::net_cash::UNSET_LABEL, String::as_str)
         ))
     }
 }

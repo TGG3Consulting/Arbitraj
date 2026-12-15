@@ -16,7 +16,6 @@ use serde::{Deserialize, Serialize};
 use super::deal::Deal;
 use super::engine::Core;
 use super::types::VenueId;
-use crate::settings::evm_profiles::LEDGER_QUOTE;
 
 /// Выручка сделки на одной площадке в монете, отличной от единицы учёта.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,13 +85,19 @@ pub fn ledger_of(deal: &Deal, venue: &VenueId, amount: Decimal) -> Option<Decima
     (priced > Decimal::ZERO).then(|| amount * p.ledger / priced)
 }
 
-/// Что делает: монета выручки сделки на площадке — котируемая монета её части; части нет — единица учёта (выручка там
-/// в USDT). Для подписей возврата и «не вернулись». Принимает: сделку, площадку. Ошибок нет.
+/// Что делает: монета выручки сделки на площадке — котируемая монета её части; части на площадке нет — монета любой
+/// другой части (решение 530: все части сделки — в валюте её сети); частей нет — подпись «валюта сети не задана»
+/// (возврат бывает только после продажи, а продажа записывает часть). Для подписей возврата и «не вернулись».
+/// Принимает: сделку, площадку. Ошибок нет.
 pub fn unit_of(deal: &Deal, venue: &VenueId) -> String {
     deal.cash_parts
         .iter()
         .find(|p| &p.venue == venue)
-        .map_or_else(|| LEDGER_QUOTE.to_string(), |p| p.quote.clone())
+        .or_else(|| deal.cash_parts.first())
+        .map_or_else(
+            || super::net_cash::UNSET_LABEL.to_string(),
+            |p| p.quote.clone(),
+        )
 }
 
 #[cfg(test)]

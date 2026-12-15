@@ -24,7 +24,7 @@
 //!
 //! 9) ревью: смена статуса монеты ждёт подтверждения сглаживателя (status_debounce.rs, venue.status_confirm_polls) —
 //!    памяти не верим, запрос; подтверждена — память с новым статусом; решение быстрого пути по готовому расчёту CAKE
-//!    (precheck_fast::accept, floor_qty) — проход порогов даёт план с честным выбором объёма, ниже порога — причина;
+//!    (precheck_fast::accept_in, floor_qty) — проход порогов даёт план с честным выбором объёма, ниже порога — причина;
 //!    шаг количества не больше нуля — быстрый путь не считается; «сторона A прошла, сторона B отказала» (сети из
 //!    памяти, пары — записанное состояние пары BingX) — по очереди и одновременно та же причина и те же шаги, шаг
 //!    «адрес депозита B» — только после прохода A и «сетей B»/пары B.
@@ -46,7 +46,7 @@ use arb::core::dirctx::DirCtx;
 use arb::core::precheck::{self, replan, replan_sized};
 use arb::core::precheck_balance::{self, BALANCE, Cand, Read};
 use arb::core::precheck_fast::{
-    self, FAST, Opts, PARALLEL, Path, Want, accept, choice, floor_qty, recalc,
+    self, FAST, Opts, PARALLEL, Path, Want, accept_in, choice, floor_qty, recalc,
 };
 use arb::core::precheck_nets::{self, MEMORY, Src};
 use arb::core::registry::Presence;
@@ -793,7 +793,7 @@ async fn fast_path_decision_on_recorded_calc() {
     }
     // Пороги пройдены (ровно на пороге — проходит: сравнения «меньше», как в profit.rs) — план без подбора.
     let min = (c.profit_usd, c.profit_pct);
-    let plan = accept(c.clone(), q, d("20"), "CAKE", min).unwrap();
+    let plan = accept_in(c.clone(), q, d("20"), "CAKE", min, "USDT").unwrap();
     // Поля, которые читает исполнение, — те же, что у финального расчёта на этом объёме.
     assert_eq!(
         (
@@ -821,24 +821,26 @@ async fn fast_path_decision_on_recorded_calc() {
         s.why
     );
     // Ниже порога USDT / % — причина теми же словами, что у полного пути; плана нет (дальше — полный подбор).
-    let e = accept(
+    let e = accept_in(
         c.clone(),
         q,
         d("20"),
         "CAKE",
         (c.profit_usd + d("0.01"), c.profit_pct),
+        "USDT",
     )
     .unwrap_err();
     assert!(
         e.starts_with("прибыль ") && e.contains(" USDT ниже порога "),
         "{e}"
     );
-    let e = accept(
+    let e = accept_in(
         c.clone(),
         q,
         d("20"),
         "CAKE",
         (c.profit_usd, c.profit_pct + d("0.01")),
+        "USDT",
     )
     .unwrap_err();
     assert!(

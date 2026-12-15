@@ -38,7 +38,7 @@ fn bsc_book(core: &Core) -> Book {
     let b = HashMap::from([(v("bingx"), "BEP20".to_string())]);
     let n: Networks = core.inner.networks.read().unwrap().clone();
     let m = core.inner.market.read().unwrap().registry_view();
-    let u = usdt_address(&n, &q).ok();
+    let u = usdt_address(&n, &q, "USDT").ok();
     let mut live = build(core, &vs, &q, &b, u, &n, &m, Part::Live);
     let mut inert = build(core, &vs, &q, &b, u, &n, &m, Part::Inert);
     live.retain(|c| c.asset.chain.is_none());

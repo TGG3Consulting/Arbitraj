@@ -72,6 +72,7 @@ pub static OWN_RECORD: &[&str] = &[
     "risk.auto_resumed",         // core.control (auto_resume.rs, day_roll.rs)
     "risk.low_bnb",              // core.precheck (executor.rs — отказ предпроверки), core.reconcile (reconcile.rs)
     "risk.low_usdt",             // core.low_usdt (low_usdt.rs)
+    "net.currency_unset",        // core.net_cash (net_cash.rs, решение 530)
     "dex.receipts_stuck",        // venue.ws (bsc_dex/node/receipts_task.rs — пропуск на голову)
     "dex.node_stalled",          // venue.head_stall (bsc_dex/node/head_stall.rs, решение 282)
     "dex.node_resumed",          // venue.head_stall (bsc_dex/node/head_stall.rs, решение 282)

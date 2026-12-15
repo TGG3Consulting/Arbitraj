@@ -51,8 +51,7 @@ impl Comparison {
 
 /// Compare the net proceeds of this deal's recorded sales plus its remaining tokens.
 /// Each venue's own proceeds return together. No other deal's cash subsidizes the quote.
-/// Все суммы — в единице учёта (LEDGER_QUOTE, ledger_rate.rs): выручка площадки в USDC пересчитывается по живому курсу
-/// конверсии; курса нет — у этой цели ошибка «курс USDC→USDT неизвестен», лучшей она не выбирается.
+/// Все суммы — в валюте сети сделки (решения 516, 530): курса между стейблкоинами нет, конвертаций нет.
 pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Comparison, String> {
     if deal.qty <= Decimal::ZERO {
         return Err("У сделки нет монет для продажи".into());

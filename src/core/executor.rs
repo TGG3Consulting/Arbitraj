@@ -333,8 +333,8 @@ async fn run(
         "План: объём {}, прибыль {} {}{}",
         plan.qty,
         plan.profit_usd.round_dp(4),
-        // Аудит Base/Ethereum: прибыль плана — в единице учёта.
-        crate::settings::evm_profiles::LEDGER_QUOTE,
+        // Решение 530: прибыль плана — в валюте сети направления.
+        super::net_cash::label_dir(core, &d),
         plan.pick_note()
     ));
     // Решение 464: время в пути плана (T плана) и его источник (настройки, статистика монеты или пары площадок).
@@ -378,7 +378,7 @@ async fn run(
         format!(
             "Объём под свободный остаток {cap}: {qty} вместо {was}, прибыль {} {} (было {})",
             profit.round_dp(4),
-            crate::settings::evm_profiles::LEDGER_QUOTE,
+            super::net_cash::label_dir(core, &d),
             old.round_dp(4)
         )
     };
@@ -552,7 +552,13 @@ async fn run(
         });
         match r {
             Ok(p) => {
-                deal.note(super::buy_replan::accepted_note(tries, &e, &plan, &p));
+                deal.note(super::buy_replan::accepted_note(
+                    tries,
+                    &e,
+                    &plan,
+                    &p,
+                    &super::net_cash::label_dir(core, &d),
+                ));
                 // Будущие уведомления и снимка — в куче (стек будущего сделки, tests/core_dry_mode.rs).
                 Box::pin(super::buy_replan::notify(core, &d, &deal.id, &e, &plan, &p)).await;
                 deal.plan = serde_json::to_value(&*p).unwrap_or_default();
@@ -658,14 +664,14 @@ async fn run(
                 deal.note(format!(
                     "Частичная покупка: довезти и продать (итог {} {})",
                     x.round_dp(4),
-                    crate::settings::evm_profiles::LEDGER_QUOTE
+                    super::net_cash::label_dir(core, &deal.direction)
                 ));
             }
             super::partial::Choice::SellBack(x) => {
                 let why = format!(
                     "частичная покупка: продать на A выгоднее (итог {} {})",
                     x.round_dp(4),
-                    crate::settings::evm_profiles::LEDGER_QUOTE
+                    super::net_cash::label_dir(core, &deal.direction)
                 );
                 deal.note(why.clone());
                 // Решение 247, дополнение 10.11 (t78, Тигран: согласовано): пере-замер продажи DEX при откате «мало на

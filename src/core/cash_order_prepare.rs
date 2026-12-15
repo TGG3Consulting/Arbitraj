@@ -46,6 +46,8 @@ pub async fn before_send(
         lookup: lookup.clone(),
     };
     let held_bucket = bucket.clone();
+    // Решение 530: валюта сети площадки корзины — обязательства возврата считаются в ней.
+    let net = super::net_cash::of_venue(&a.core, &a.req.venue).ok();
     let own = a.req.deal_id.clone();
     let owner = a.credentials.clone();
     let key = a.key.clone();
@@ -64,7 +66,15 @@ pub async fn before_send(
         &bucket,
         claim,
         balance,
-        move |c| crate::core::cash_holds::read_for(c, &held_bucket, Some(&own), Some(&owner)),
+        move |c| {
+            crate::core::cash_holds::read_for(
+                c,
+                &held_bucket,
+                net.as_deref(),
+                Some(&own),
+                Some(&owner),
+            )
+        },
         move |c| {
             original::record(c, &key, &row)?;
             if let Some((outer_key, body)) = outer {

@@ -75,6 +75,8 @@ impl Core {
         // Решение 416 (ревью С-3): монеты бирж по сетям и сеть по умолчанию — до сделок (ключ счёта не меняется).
         super::coin_account::load(&core).await;
         super::ledger::load(&core).await;
+        // Решение 530: валюта сети живой базы — явно в настройки сети старых записей, если бот уже торговал.
+        super::net_cash_migrate::run(&core).await;
         super::channel_cost_recovery::start(&core);
         super::settlement_unit::start(&core);
         // Решение 163: возвраты USDT «ждёт повтора» продолжают повторы после перезапуска.

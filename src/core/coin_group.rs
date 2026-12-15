@@ -81,9 +81,11 @@ pub fn hold_parts(deal: &mut Deal, parts: Vec<(VenueId, Decimal)>) -> Vec<(Venue
         if let Some(x) = deal.group.as_mut() {
             x.wait = Some((from.clone(), amount));
         }
+        // Решение 530: подпись — валюта выручки сделки (валюта её сети).
+        let unit = super::proceeds_ledger::unit_of(deal, &from);
         deal.note(format!(
             "Возврат {} {amount} с {}: 0 сейчас — общий возврат группы {g} после последней её сделки (решение 394)",
-            crate::settings::evm_profiles::LEDGER_QUOTE,
+            unit,
             from.0
         ));
         return vec![];
@@ -91,9 +93,10 @@ pub fn hold_parts(deal: &mut Deal, parts: Vec<(VenueId, Decimal)>) -> Vec<(Venue
     if let Some(x) = deal.group.as_mut() {
         x.left = true;
     }
+    let unit = super::proceeds_ledger::unit_of(deal, &deal.at);
     deal.note(format!(
         "Была частью группы докупки {g}: закрыта не обычной продажей на площадке плана — свой возврат {} (решение 394)",
-        crate::settings::evm_profiles::LEDGER_QUOTE
+        unit
     ));
     parts
 }

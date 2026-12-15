@@ -67,7 +67,9 @@ pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId) -> Result<Asset, 
         "venue.quote_asset",
         &crate::settings::scope::Scope::Venue(to.0.clone()),
     );
-    super::settlement::direct_return(&ticker, other.as_ref().and_then(|v| v.as_str()))?;
+    // Решение 530: переводится только валюта сети перевода.
+    let net = super::net_cash::of_tag(core, tag.as_ref())?;
+    super::settlement::direct_return(&net, &ticker, other.as_ref().and_then(|v| v.as_str()))?;
     let addr = super::net_ready::usdt_of(core, network, tag.as_ref())?;
     if (from_dex || to_dex)
         && let Some(bound) = super::settlement_market::configured(core, network)?

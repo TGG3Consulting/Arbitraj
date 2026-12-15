@@ -302,7 +302,7 @@ async fn local_deal_return_and_mixed_budget_are_read_from_the_current_ledger_cut
     let key = b.clone();
     assert_eq!(
         admit(l, &b, claim("normal", 31, false), snap, move |c| {
-            crate::core::cash_holds::read(c, &key)
+            crate::core::cash_holds::read(c, &key, Some(key.currency.as_str()))
         })
         .await
         .unwrap(),
@@ -315,7 +315,7 @@ async fn local_deal_return_and_mixed_budget_are_read_from_the_current_ledger_cut
             &b,
             claim("normal", 30, false),
             snapshot(&b, 0, 100),
-            move |c| crate::core::cash_holds::read(c, &key)
+            move |c| crate::core::cash_holds::read(c, &key, Some(key.currency.as_str()))
         )
         .await
         .unwrap(),

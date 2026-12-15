@@ -138,6 +138,12 @@ async fn log(core: &Core, s: BusySum) {
     let venue = s.direction.buy_on.0.clone();
     let data = serde_json::to_value(&s).ok();
     let deps = &core.inner.deps;
-    deps.log(Level::Info, KIND, Some(&venue), s.text(), data)
-        .await;
+    deps.log(
+        Level::Info,
+        KIND,
+        Some(&venue),
+        s.text(&super::net_cash::label_dir(core, &s.direction)),
+        data,
+    )
+    .await;
 }

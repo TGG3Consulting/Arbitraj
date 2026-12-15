@@ -96,10 +96,13 @@ pub async fn start(name: &str, with_arb: bool, arb_on: bool) -> Core {
     }
     let bsc = Scope::Venue("bsc_dex".into());
     set(&core, "venue.enabled", bsc.clone(), json!(true)).await;
+    // Решение 530: валюта сети — своя у каждой площадки DEX (значения по умолчанию нет); записи — в USDT.
+    set(&core, "dex.net_currency", bsc.clone(), json!("USDT")).await;
     if with_arb {
         set(&core, "dex.chain", bsc, json!("bsc")).await;
         let a = Scope::Venue("arb_dex".into());
         set(&core, "dex.chain", a.clone(), json!("arbitrum")).await;
+        set(&core, "dex.net_currency", a.clone(), json!("USDT")).await;
         set(&core, "dex.default_chain", Scope::Global, json!("bsc")).await;
         if arb_on {
             set(&core, "venue.enabled", a, json!(true)).await;

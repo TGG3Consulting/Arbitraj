@@ -100,12 +100,12 @@ fn wanted(core: &Core, venue: &VenueId, kind: VenueKind) -> Vec<Asset> {
         if let Some(cash) = physical
             && !out.iter().any(|a| a.contract == Some(cash.token))
             && let Ok(chain) = super::chain::tag_of_dex(core, venue)
+            && let Ok(ticker) = super::net_cash::of_venue(core, venue)
         {
-            // Аудит 28.11.2026: тикер — не литерал. Деньги цикла — USDT по определению настройки dex_dex.bridged_usdt
-            // (settings/cycle_cash.rs: «адрес USDT» сети), т. е. валюта учёта LEDGER_QUOTE; venue.quote_asset площадки
-            // (USDC на Base) — другой токен, его адрес здесь не тот.
+            // Решение 530: тикер денег цикла — валюта сети площадки DEX (dex.net_currency); не задана — сеть не
+            // торгует, монета не подписывается.
             out.push(Asset {
-                ticker: crate::settings::evm_profiles::LEDGER_QUOTE.into(),
+                ticker,
                 chain,
                 contract: Some(cash.token),
             });

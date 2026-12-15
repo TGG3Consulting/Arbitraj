@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use crate::core::types::{DexAccountId, VenueId};
 use crate::settings::read::At;
-use crate::settings::{evm_profiles::LEDGER_QUOTE, scope::Scope};
+use crate::settings::scope::Scope;
 
 use super::engine::Core;
 use super::usdt_transfer_check::End;
@@ -41,19 +41,26 @@ impl Source {
     }
 }
 
-/// Совместимость получателя с прямым возвратом USDT по явно заданной валюте площадки.
+/// Совместимость получателя с прямым возвратом по явно заданной валюте площадки и валюте её сети (решение 530).
 fn accepts(core: &Core, v: &VenueId) -> bool {
     let quote = core
         .inner
         .deps
         .settings
         .get_exact("venue.quote_asset", &Scope::Venue(v.0.clone()));
-    super::settlement::direct_return(LEDGER_QUOTE, quote.as_ref().and_then(Value::as_str)).is_ok()
+    super::net_cash::of_venue(core, v).is_ok_and(|net| {
+        super::settlement::direct_return(&net, &net, quote.as_ref().and_then(Value::as_str)).is_ok()
+    })
 }
 
-fn transfer_currency(ticker: &str) -> Result<(), String> {
-    super::settlement::direct_return(ticker,None)
-        .map_err(|_|format!("Расчётная валюта площадки — {ticker}. Ручной перевод USDT доступен для площадок с расчётной валютой USDT."))
+/// Валюта площадки `ticker` годится для ручного перевода — равна валюте сети площадки. Возвращает: валюту сети.
+/// Ошибки: текст причины (валюта сети не задана или другая).
+fn transfer_currency(core: &Core, v: &VenueId, ticker: &str) -> Result<String, String> {
+    let net = super::net_cash::of_venue(core, v)?;
+    super::settlement::direct_return(&net, ticker, None).map_err(|_| {
+        format!("Расчётная валюта площадки — {ticker}, валюта сети — {net}: ручной перевод — только в валюте сети.")
+    })?;
+    Ok(net)
 }
 
 /// Возвращает: биржи по id, затем кошельки по имени. Ошибок нет: сбой — в Source::error.
@@ -68,12 +75,12 @@ pub async fn all(core: &Core, max_age: Option<Duration>) -> Vec<Source> {
         let quote = core.inner.deps.settings.text("venue.quote_asset", at);
         let (usdt, error) = match quote
             .map_err(|e| e.message)
-            .and_then(|q| transfer_currency(&q))
+            .and_then(|q| transfer_currency(core, &v, &q))
         {
             Err(e) => (None, Some(e)),
-            Ok(()) => match core.venue_balances(&v, max_age).await {
+            Ok(net) => match core.venue_balances(&v, max_age).await {
                 Err(e) => (None, Some(e)),
-                Ok(b) => match (b.trading_free(LEDGER_QUOTE), b.error) {
+                Ok(b) => match (b.trading_free(&net), b.error) {
                     (Some(x), _) => (Some(x), None),
                     (None, e) => (
                         None,
@@ -116,7 +123,7 @@ pub async fn all(core: &Core, max_age: Option<Duration>) -> Vec<Source> {
                 },
             )
             .map_err(|e| e.message)
-            .and_then(|q| transfer_currency(&q));
+            .and_then(|q| transfer_currency(core, &dex, &q));
         let net = if many {
             match super::chain::chain_at(&core.inner.deps.settings, &dex) {
                 Ok(c) => format!(", сеть {c}"),
@@ -134,8 +141,8 @@ pub async fn all(core: &Core, max_age: Option<Duration>) -> Vec<Source> {
             };
             let (usdt, error) = match &configured {
                 Err(e) => (None, Some(e.clone())),
-                Ok(()) => match core.wallet_balances_on(&dex, &w.id, max_age).await {
-                    Ok(b) if b.quote.as_deref() == Some(LEDGER_QUOTE) => (b.usdt, b.error),
+                Ok(net) => match core.wallet_balances_on(&dex, &w.id, max_age).await {
+                    Ok(b) if b.quote.as_deref() == Some(net.as_str()) => (b.usdt, b.error),
                     Ok(_) => (
                         None,
                         Some("Валюта снимка баланса изменилась, обновите список".into()),
@@ -190,13 +197,19 @@ pub fn by_key<'a>(all: &'a [Source], key: &str) -> Option<&'a Source> {
 
 #[cfg(test)]
 mod denomination_tests {
-    use super::*;
+    /// Решение 530: прямой перевод — только в валюте сети; другая валюта отправителя или получателя — отказ.
     #[test]
-    fn manual_transfer_uses_the_same_currency_rule_as_the_money_path() {
-        for symbol in ["USDC", "USDT0", "WETH"] {
-            assert!(transfer_currency(symbol).unwrap_err().contains(symbol));
-            assert!(super::super::settlement::direct_return("USDT", Some(symbol)).is_err());
+    fn manual_transfer_uses_the_network_currency_rule() {
+        for net in ["USDT", "USDC"] {
+            assert!(super::super::settlement::direct_return(net, net, None).is_ok());
+            assert!(super::super::settlement::direct_return(net, net, Some(net)).is_ok());
+            for other in ["USDC", "USDT0", "WETH", "USDT"]
+                .into_iter()
+                .filter(|o| *o != net)
+            {
+                assert!(super::super::settlement::direct_return(net, other, None).is_err());
+                assert!(super::super::settlement::direct_return(net, net, Some(other)).is_err());
+            }
         }
-        assert!(transfer_currency("USDT").is_ok());
     }
 }

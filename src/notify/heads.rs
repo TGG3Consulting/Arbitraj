@@ -80,6 +80,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         // этот — только когда тикер не прочитан (dex.gas_ticker не задана).
         "risk.low_bnb" => (WARN, "Мало монеты газа"),
         "risk.low_usdt" => (WARN, "Мало USDT для покупок"),
+        "net.currency_unset" => (STOP, "Не задана валюта сети — сеть не торгует"),
         "venue.disconnected" => (WARN, "Связь с площадкой потеряна"),
         "venue.reconnected" => (OK, "Связь с площадкой восстановлена"),
         "venue.rate_limited" => (WARN, "Слишком частые запросы к площадке"),

@@ -2,8 +2,8 @@
 //! Что делает: единица суммы в текстах для человека (аудит Base/Ethereum 28.11.2026): сумма в монете площадки
 //! подписывается этой монетой (venue.quote_asset; у base_dex — USDC), сумма газа — тикером газа площадки DEX
 //! (dex.gas_ticker), а не всегда « USDT» / « BNB». Деньги в единице учёта (итоги, прибыль) — по-прежнему
-//! notify::human::usd. Настройка не задана — подпись единицей учёта LEDGER_QUOTE (как было до аудита): это только
-//! подпись, решение здесь не принимается.
+//! notify::human::usd. Настройка не задана — подпись валютой сети площадки (решение 530; не задана и она — «валюта
+//! сети не задана»): это только подпись, решение здесь не принимается.
 //! Кто вызывает: тексты продаж, перегона, возврата и ручных операций (sell.rs, sell_here_ok.rs, relay.rs,
 //! relay_reserve.rs, sale_price_text.rs, manual_*.rs, group_notice.rs, low_usdt.rs, usdt_*.rs, sieve_audit.rs и др.).
 //! От чего зависит: balance_sell_check.rs (quote_of), gas_ticker.rs (at), notify/human.rs (amount, signed_amount).
@@ -13,12 +13,12 @@ use rust_decimal::Decimal;
 
 use super::engine::Core;
 use super::types::VenueId;
-use crate::settings::evm_profiles::LEDGER_QUOTE;
 
 /// Что делает: монета площадки для подписи. Принимает: ядро, площадку. Возвращает: venue.quote_asset; не задана —
-/// LEDGER_QUOTE. Ошибок нет.
+/// подпись валюты сети площадки (net_cash::label_venue). Ошибок нет.
 pub fn of(core: &Core, v: &VenueId) -> String {
-    super::balance_sell_check::quote_of(core, v).unwrap_or_else(|_| LEDGER_QUOTE.to_string())
+    super::balance_sell_check::quote_of(core, v)
+        .unwrap_or_else(|_| super::net_cash::label_venue(core, v))
 }
 
 /// Что делает: сумма по модулю в монете площадки: «44.98 USDC». Принимает: ядро, площадку, сумму. Ошибок нет.

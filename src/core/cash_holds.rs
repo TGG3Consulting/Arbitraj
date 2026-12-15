@@ -10,12 +10,15 @@ use rust_decimal::Decimal;
 
 /// Старые резервы возвратов принадлежат учтённой площадке. До появления native accountId
 /// в старых сделках перенос реквизитов не делает эти обязательства свободными.
-pub fn read(c: &Connection, bucket: &Bucket) -> Result<Holds, String> {
-    read_for(c, bucket, None, None)
+/// Решение 530: `net` — валюта сети площадки корзины (core/net_cash.rs); обязательства возврата выручки учитываются в
+/// корзине этой валюты (раньше — зашитого USDT). None — валюта сети не задана: возвратов в корзине нет (сеть не торгует).
+pub fn read(c: &Connection, bucket: &Bucket, net: Option<&str>) -> Result<Holds, String> {
+    read_for(c, bucket, net, None, None)
 }
 pub(super) fn read_for(
     c: &Connection,
     bucket: &Bucket,
+    net: Option<&str>,
     own: Option<&str>,
     signer: Option<&str>,
 ) -> Result<Holds, String> {
@@ -72,7 +75,7 @@ pub(super) fn read_for(
                 }
             }
         }
-        if bucket.currency == crate::settings::evm_profiles::LEDGER_QUOTE {
+        if Some(bucket.currency.as_str()) == net {
             holds.other = holds
                 .other
                 .checked_add(super::usdt_hold::saved_returns(&d, &venue)?)

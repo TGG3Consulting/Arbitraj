@@ -43,7 +43,7 @@ async fn reprice(
     expected: Decimal,
     paid: Decimal,
 ) -> ResultAt {
-    use crate::{gateway::contract::VenueKind, settings::evm_profiles::LEDGER_QUOTE};
+    use crate::gateway::contract::VenueKind;
     let d = &plan.direction;
     if super::trade_ops::kind(core, &d.sell_on).ok()? != VenueKind::Cex
         || super::ride_settled::unsure(core, d).is_some()
@@ -64,7 +64,10 @@ async fn reprice(
     };
     let cx = &decided.cx;
     let pair = cx.pair_b.as_ref()?;
-    if cx.a.info.is_some() || cx.b.info.is_none() || cx.quote.iter().any(|q| q != LEDGER_QUOTE) {
+    if cx.a.info.is_some()
+        || cx.b.info.is_none()
+        || super::net_cash::of_dir(core, d).map_or(true, |n| cx.quote.iter().any(|q| *q != n))
+    {
         return None;
     }
     let book = snapshot.book()?;

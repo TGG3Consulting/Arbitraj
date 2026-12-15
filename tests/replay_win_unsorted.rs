@@ -51,3 +51,62 @@ fn unsorted_equals_books_before() {
     let after = arb::replay::progress::REBUILDS.load(std::sync::atomic::Ordering::Relaxed);
     assert!(after > before, "пересборки с нуля были");
 }
+
+/// Замер (вручную, CI replay-hot-bench): окно с обратным временем кадров — новый путь (book_unsorted.rs) против
+/// старого алгоритма (books_before на каждую точку, как book_walk.rs до 15.12.2026); стаканы равны. Строка «ЗАМЕР».
+#[test]
+#[ignore]
+fn bench_unsorted_vs_old() {
+    let n: usize = std::env::var("BENCH_FRAMES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(30000);
+    let p = c::tmp("winbench");
+    let dir = p.join("windows");
+    let l = lines(1_792_770_724_000_000_000, n, true);
+    put(&dir, "wb", &l);
+    let v = VenueId("bingx".into());
+    let mut got = vec![];
+    let t = std::time::Instant::now();
+    let mut total = |_: usize, _: usize| {};
+    let mut emit = |_: usize, ms: Vec<Moment>| {
+        for m in ms {
+            if let Feed::Point { books, .. } = &m.feed {
+                got.push((
+                    m.t.timestamp_nanos_opt().unwrap(),
+                    format!("{:?}", books["bingx"]),
+                ));
+            }
+        }
+    };
+    win_job::window(
+        &dir,
+        &info("wb", 0),
+        &decode,
+        64,
+        &|_| true,
+        &mut total,
+        &mut emit,
+    )
+    .unwrap();
+    let new = t.elapsed();
+    let t = std::time::Instant::now();
+    let mut same = 0;
+    for (ns, g) in &got {
+        let mut b = books_before(&l, std::slice::from_ref(&v), &c::cake(), *ns, &decode);
+        if format!("{:?}", b.remove(&v).unwrap().map(|x| x.book)) == *g {
+            same += 1;
+        }
+    }
+    let old = t.elapsed();
+    eprintln!(
+        "ЗАМЕР обратное время: кадров {n}, точек {}, новый {:.2} с, старый (books_before на точку) {:.2} с, \
+         ускорение ×{:.0}, равных стаканов {same}/{}",
+        got.len(),
+        new.as_secs_f64(),
+        old.as_secs_f64(),
+        old.as_secs_f64() / new.as_secs_f64().max(1e-9),
+        got.len()
+    );
+    assert_eq!(same, got.len());
+}

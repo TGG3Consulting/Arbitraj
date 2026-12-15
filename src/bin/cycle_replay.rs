@@ -128,8 +128,10 @@ async fn go(a: &[String]) -> Result<(), String> {
     }
     if let Some(m) = opt(a, "--ckpt-minutes") {
         o.ckpt_minutes = m
-            .parse()
-            .map_err(|_| format!("--ckpt-minutes {m}: нужно целое число минут"))?;
+            .parse::<f64>()
+            .ok()
+            .filter(|x| x.is_finite() && *x >= 0.0)
+            .ok_or(format!("--ckpt-minutes {m}: нужно число минут не меньше 0"))?;
     }
     o.resume = a.iter().any(|x| x == "--resume");
     if o.resume && o.ckpt.is_none() {

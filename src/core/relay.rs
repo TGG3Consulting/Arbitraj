@@ -189,7 +189,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     }
     // Решение 528: площадка держит от вывода не меньше количества сделки (только при venue.withdraw_ready_wait_ms) —
     // перегон с неё заведомо откажет (живая BANK 15.12, KuCoin 115008): продажа здесь по тем же правилам.
-    if let Some(why) = Box::pin(super::relay_locked::locked(core, &deal)).await {
+    if let Some(why) = super::relay_locked::locked(core, &deal).await {
         return Box::pin(super::relay_here::sell_here_as(
             core,
             deal,
@@ -295,7 +295,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                 )
                 .await;
             deal.note(note);
-            match Box::pin(super::relay_part::here(core, &deal)).await {
+            match super::relay_part::here(core, &deal).await {
                 Some(p) if !return_unknown_here => {
                     deal.note(format!(
                         "Продажа здесь: доступная часть {} из {} {} — {} (решение 528)",

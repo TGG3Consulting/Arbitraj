@@ -82,7 +82,7 @@ pub async fn run(core: &Core, deal: Deal) {
     let gross = raw.as_ref().ok().map(|(_, q, _)| deal.qty * q.avg_price);
     // Решение 528: глубины здесь не на всё — доступная часть (relay_part.rs); при полной глубине — None, как раньше.
     let part = match &raw {
-        Err(_) => Box::pin(super::relay_part::here(core, &deal)).await,
+        Err(_) => super::relay_part::here(core, &deal).await,
         Ok(_) => None,
     };
     let here = super::sell_turn_fresh::settled(core, &deal, raw)
@@ -91,7 +91,7 @@ pub async fn run(core: &Core, deal: Deal) {
         .map_err(|e| e.message);
     let (mut list, mut skipped) = super::manual_relay_targets::targets(core, &deal);
     // Решение 528: площадка держит от вывода не меньше количества (при venue.withdraw_ready_wait_ms) — целей нет.
-    if let Some(w) = Box::pin(super::relay_locked::locked(core, &deal)).await {
+    if let Some(w) = super::relay_locked::locked(core, &deal).await {
         list.clear();
         skipped.push(w);
     }
@@ -212,10 +212,7 @@ pub async fn run(core: &Core, deal: Deal) {
         // Решение 528: часть здесь — продажа под пределом части (в куче); без части — как раньше.
         Pick::Here => match part {
             None => super::sell::market(core, deal, BUTTON).await,
-            Some(p) => {
-                let cap = Some(super::relay_part::Cap::of(&deal, p.qty));
-                Box::pin(super::relay_part::scoped(cap, super::sell::market(core, deal, BUTTON))).await
-            }
+            Some(p) => super::relay_part::market(core, deal, p.qty).await,
         },
         Pick::There(to, _) => relay_to(core, deal, to, true).await,
     }

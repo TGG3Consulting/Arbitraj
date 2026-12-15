@@ -16,6 +16,7 @@
 //! Настройки: нет.
 
 use std::future::Future;
+use std::pin::Pin;
 
 use rust_decimal::Decimal;
 
@@ -61,7 +62,16 @@ tokio::task_local! {
 
 /// Глубина здесь меньше количества сделки — часть и её котировка. Принимает: ядро, сделку. Возвращает: Part; None —
 /// глубины хватает на всё, глубины нет, нет правил пары биржи, часть — пыль, котировки части нет. Ошибок нет.
-pub async fn here(core: &Core, deal: &Deal) -> Option<Part> {
+pub fn here<'a>(
+    core: &'a Core,
+    deal: &'a Deal,
+) -> Pin<Box<dyn Future<Output = Option<Part>> + Send + 'a>> {
+    // Будущее в куче, собирается вне кадра вызывающего (стек CI core_manual_sell_235).
+    Box::pin(here_in(core, deal))
+}
+
+/// Тело here. Принимает и возвращает: как here. Ошибок нет.
+async fn here_in(core: &Core, deal: &Deal) -> Option<Part> {
     let (v, a) = (&deal.at, deal.held_asset());
     let acc = super::dex_account::of(core, deal).ok()?;
     let gw = core.inner.deps.gw.get_as(v, acc.as_ref()).await.ok()?;
@@ -110,6 +120,20 @@ pub async fn scoped<F: Future>(cap: Option<Cap>, work: F) -> F::Output {
         Some(c) => CAP.scope(c, work).await,
         None => work.await,
     }
+}
+
+/// Продажа кнопкой (sell::market, BUTTON) под пределом части — будущее в куче, собирается вне кадра вызывающего (стек
+/// CI core_manual_sell_235). Принимает: ядро, сделку, предел. Возвращает: будущее продажи. Ошибок нет.
+pub fn market(
+    core: &Core,
+    deal: Deal,
+    cap: Decimal,
+) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+    let c = Some(Cap::of(&deal, cap));
+    Box::pin(scoped(
+        c,
+        super::sell::market(core, deal, super::sell::BUTTON),
+    ))
 }
 
 /// Количество продажи сделки: предел части, если он задан для этой сделки и её количество не менялось после решения;

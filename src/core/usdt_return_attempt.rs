@@ -48,7 +48,9 @@ pub async fn attempt(
         return Err(OpError::from(format!("{RULE}{w}")));
     }
     let acc = super::dex_account::of(core, &d)?;
-    let usdt = super::usdt_return::route_asset(core, from, to)?;
+    // Решение 533: деньги сделки биржа ↔ биржа — по сети её монеты (бот этой сети; старая база — как раньше).
+    let own = super::cex_net::Own::Coin(d.direction.asset.chain.as_ref());
+    let usdt = super::usdt_return::route_asset(core, from, to, own)?;
     // Keep the other deal reservations even when our own withdrawal is already staged.
     let others = super::usdt_hold::held_except(core, from, acc.as_ref(), Some(&d.id));
     let funding = Box::pin(super::usdt_return_funding::ready(
@@ -73,7 +75,7 @@ pub async fn attempt(
         })?
     };
     let id = format!("{deal}{tag}");
-    let r = super::usdt_return::relay_try(core, &id, from, to, acc.as_ref(), amount).await?;
+    let r = super::usdt_return::relay_try(core, &id, from, to, acc.as_ref(), amount, own).await?;
     if amount < cap {
         // Аудит Base/Ethereum: монета маршрута возврата (route_asset), а не всегда USDT.
         let t = format!(

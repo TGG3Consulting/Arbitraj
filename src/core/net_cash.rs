@@ -2,7 +2,7 @@
 //! Что делает: валюта сети в ядре (решение 530, шаг 5 плана сетей; решение 516 п. 4) — вместо зашитой валюты учёта
 //! (бывший evm_profiles::LEDGER_QUOTE). Сеть = площадка DEX (core/chain.rs); валюта — её dex.net_currency
 //! (settings/net_currency.rs). Сеть денег направления — usdt_chain.rs (сторона DEX — сеть монеты; биржа ↔ биржа —
-//! сеть перевода). Ни одна сеть не особенная: списков сетей и валют нет.
+//! сеть своего бота, cex_net.rs, решение 533). Ни одна сеть не особенная: списков сетей и валют нет.
 //! Не задана — бот этой сети не торгует: ворота направления (gate) отказывают с причиной и один раз за запуск шлют
 //! net.currency_unset в Telegram; другие сети работают. venue.quote_asset площадки направления ≠ валюте сети — отказ
 //! (конвертаций нет, решение 516).
@@ -64,15 +64,19 @@ pub fn of_tag(core: &Core, tag: Option<&ChainId>) -> Result<String, String> {
     net_currency::of(&core.inner.deps.settings, &dex.0)
 }
 
-/// Что делает: валюта сети площадки: у DEX — своя, у биржи — сети перевода биржи (сеть по умолчанию, usdt_chain
-/// CEX_CEX; шаг 8 плана поменяет это правило в одном месте). Принимает: ядро, площадку. Ошибки: как у of_tag.
+/// Что делает: валюта сети площадки: у DEX — своя; у биржи (решение 533): старая база — валюта сети по умолчанию (как
+/// раньше), новая — её venue.quote_asset, если это валюта сети процесса (cex_net::cash_of; своей вкладки сети у биржи
+/// нет). Принимает: ядро, площадку. Ошибки: как у of_tag / cex_net::cash_of.
 pub fn of_venue(core: &Core, v: &VenueId) -> Result<String, String> {
     // Своя валюта есть только у площадки DEX (настройка .dex_venue()); заданная — площадка DEX, даже вне реестра.
     let own = net_currency::of(&core.inner.deps.settings, &v.0);
     if own.is_ok() || super::daily_venue::is_dex(core, &v.0) {
         return own;
     }
-    of_tag(core, super::usdt_chain::CEX_CEX.as_ref())
+    if super::chain_rec::legacy(&core.inner.deps.settings) {
+        return of_tag(core, None);
+    }
+    super::cex_net::cash_of(core, v)
 }
 
 /// Что делает: валюта сети направления (сеть денег — usdt_chain::of_dir). Принимает: ядро, направление.

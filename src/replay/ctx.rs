@@ -100,7 +100,12 @@ pub fn prepare(
         net_b: String::new(),
         quote: vec![qa.clone(), qb],
         usdt: Asset {
-            chain: crate::core::usdt_chain::by_kinds(dex.0 || dex.1, dir.asset.chain.as_ref()),
+            // Решение 533: биржа ↔ биржа — сеть своего бота (старая база — по умолчанию, новая — сеть монеты).
+            chain: crate::core::usdt_chain::by_kinds(
+                s.legacy_base(),
+                dex.0 || dex.1,
+                dir.asset.chain.as_ref(),
+            ),
             ticker: qa,
             contract,
         },

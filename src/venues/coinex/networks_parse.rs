@@ -61,15 +61,16 @@ pub fn parse(
     venue: &VenueId,
     min_ok: bool,
 ) -> GatewayResult<Parsed> {
-    parse_with(data, &[(bsc, contracts)], venue, min_ok)
+    parse_with(data, &[(bsc, contracts)], true, venue, min_ok)
 }
 
 /// Что делает: разбор со своими сетями (решение 431). Принимает: data, свои сети — (имя сети в справочнике ввода/вывода,
-/// адреса этой сети из /assets/info), первая — BSC (пометки журнала — только у неё), площадку, «минимум депозита
-/// неизвестен — 0». Возвращает: Parsed. Ошибка BadResponse — data не массив и не объект, у монеты нет asset.ccy.
+/// адреса этой сети из /assets/info), первая ли — BSC (пометки журнала — только у неё; решение 533: в новой базе BSC
+/// может не быть), площадку, «минимум депозита неизвестен — 0». Возвращает: Parsed. Ошибка BadResponse — data не массив и не объект, у монеты нет asset.ccy.
 pub fn parse_with(
     data: &Value,
     own: &[(&str, &HashMap<String, Address>)],
+    bsc_first: bool,
     venue: &VenueId,
     min_ok: bool,
 ) -> GatewayResult<Parsed> {
@@ -97,7 +98,7 @@ pub fn parse_with(
                 p.skipped.push(format!("{ticker}: сеть без chain"));
                 continue;
             };
-            let is_bsc = own.first().is_some_and(|(n, _)| *n == chain);
+            let is_bsc = bsc_first && own.first().is_some_and(|(n, _)| *n == chain);
             let contract = own
                 .iter()
                 .find(|(n, _)| *n == chain)

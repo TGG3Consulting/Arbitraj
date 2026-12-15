@@ -19,6 +19,7 @@ use alloy_primitives::Address;
 use serde_json::{Value, json};
 
 use arb::core::Core;
+use arb::core::cex_net::Own;
 use arb::core::types::{Asset, ChainId, Direction};
 use arb::core::{registry_chains, transfers, usdt_chain, usdt_return};
 use arb::gateway::contract::VenueKind;
@@ -105,12 +106,15 @@ async fn cex_cex_base_coin_uses_return_network_usdt() {
         let addr = registry_chains::usdt_of(&core, tag.as_ref()).unwrap();
         assert_eq!(addr, bsc);
         // То же, что у самого перегона выручки B → A.
-        let route = usdt_return::route_asset(&core, &d.sell_on, &d.buy_on).unwrap();
+        // Решение 533: возврат сделки — с монетой направления (старая база — сеть по умолчанию, как раньше).
+        let own = Own::Coin(d.asset.chain.as_ref());
+        let route = usdt_return::route_asset(&core, &d.sell_on, &d.buy_on, own).unwrap();
         assert_eq!((route.chain.clone(), route.contract), (tag, Some(addr)));
     }
     // Имя сети возврата у B (комиссия возврата, DirCtx.usdt_b): как у перегона, а не имя сети монеты.
     let d = dir(&usdc, "mexc", "bingx");
-    let cash = usdt_return::route_asset(&core, &d.sell_on, &d.buy_on).unwrap();
+    let own = Own::Coin(d.asset.chain.as_ref());
+    let cash = usdt_return::route_asset(&core, &d.sell_on, &d.buy_on, own).unwrap();
     let net = usdt_chain::return_net(&core, &d, &cash, "BASE").unwrap();
     assert_eq!(net, "BEP20");
     assert_eq!(net, transfers::network(&core, &cash, &d.sell_on).unwrap());
@@ -152,17 +156,18 @@ async fn bsc_and_dex_directions_unchanged() {
         None
     );
     // Сеть перегона биржа ↔ DEX — сеть стороны DEX (как route_asset до правки).
-    let (at, tag) = usdt_chain::route(&core, &v("bingx"), &v("arb_dex")).unwrap();
+    let (at, tag) = usdt_chain::route(&core, &v("bingx"), &v("arb_dex"), Own::Free).unwrap();
     assert_eq!((at, tag), (v("arb_dex"), Some(arb_chain())));
-    let (at, tag) = usdt_chain::route(&core, &v("arb_dex"), &v("bingx")).unwrap();
+    let (at, tag) = usdt_chain::route(&core, &v("arb_dex"), &v("bingx"), Own::Free).unwrap();
     assert_eq!((at, tag), (v("arb_dex"), Some(arb_chain())));
-    let (at, tag) = usdt_chain::route(&core, &v("bingx"), &v("mexc")).unwrap();
+    let (at, tag) = usdt_chain::route(&core, &v("bingx"), &v("mexc"), Own::Free).unwrap();
     assert_eq!((at, tag), (v("bingx"), None));
-    // Правило без ядра (пересчёт «без потолка») — то же: сторона DEX — сеть монеты, биржа ↔ биржа — по умолчанию.
-    assert_eq!(usdt_chain::by_kinds(true, Some(&base())), Some(base()));
+    // Правило без ядра (пересчёт «без потолка») — то же: сторона DEX — сеть монеты, биржа ↔ биржа — по умолчанию
+    // (старая база; новая — сеть монеты, решение 533: tests/cex_net_533.rs).
     assert_eq!(
-        usdt_chain::by_kinds(false, Some(&base())),
-        usdt_chain::CEX_CEX
+        usdt_chain::by_kinds(true, true, Some(&base())),
+        Some(base())
     );
-    assert_eq!(usdt_chain::by_kinds(false, None), None);
+    assert_eq!(usdt_chain::by_kinds(true, false, Some(&base())), None);
+    assert_eq!(usdt_chain::by_kinds(true, false, None), None);
 }

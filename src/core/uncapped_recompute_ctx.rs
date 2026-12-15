@@ -201,8 +201,9 @@ pub fn prepare(
         net_b: String::new(),
         quote: vec![qa.clone(), qb],
         usdt: Asset {
-            // Как dirctx.rs (core/usdt_chain.rs): продажа на DEX — сеть монеты, биржа ↔ биржа — сеть по умолчанию.
-            chain: super::usdt_chain::by_kinds(dex, dir.asset.chain.as_ref()),
+            // Как dirctx.rs (core/usdt_chain.rs): продажа на DEX — сеть монеты, биржа ↔ биржа — сеть своего бота
+            // (решение 533: старая база — сеть по умолчанию, новая — сеть монеты).
+            chain: super::usdt_chain::by_kinds(s.legacy_base(), dex, dir.asset.chain.as_ref()),
             ticker: qa,
             contract: settle_contract,
         },

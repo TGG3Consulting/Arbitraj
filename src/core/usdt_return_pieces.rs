@@ -151,12 +151,15 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
     let total = base + rem;
     let k = done_n + job.pieces.len();
     let way = (&job.from, &job.to);
+    // Решение 533: куски сделки биржа ↔ биржа — по сети её монеты.
+    let own = super::cex_net::Own::Coin(job.coin.as_ref());
     let mut sent = Decimal::ZERO;
     for (i, piece) in job.pieces.iter().copied().enumerate() {
         let no = done_n + i + 1;
         let id = piece_id(&job.deal, &job.tag, no);
         let res =
-            super::usdt_return::relay_try(core, &id, way.0, way.1, job.acc.as_ref(), piece).await;
+            super::usdt_return::relay_try(core, &id, way.0, way.1, job.acc.as_ref(), piece, own)
+                .await;
         match res {
             Ok(r) => {
                 sent += piece;
@@ -220,7 +223,8 @@ pub(super) fn start_manual(
     if super::usdt_return_deal::return_block(core, &d, from, to).is_some() {
         return false;
     }
-    let (_, split) = super::coin_group_flush::return_parts(core, from, to, amount);
+    let own = super::cex_net::Own::Coin(d.direction.asset.chain.as_ref());
+    let (_, split) = super::coin_group_flush::return_parts(core, from, to, amount, own);
     let Ok(acc) = super::dex_account::of(core, &d) else {
         return false;
     };
@@ -235,6 +239,7 @@ pub(super) fn start_manual(
         acc,
         pieces: split.into_iter().map(|(_, a)| a).collect(),
         tag: tag.to_string(),
+        coin: d.direction.asset.chain.clone(),
     }
     .start(core);
     true

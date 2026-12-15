@@ -45,6 +45,7 @@ pub mod cash_order;
 mod cash_order_test_venue;
 pub mod cash_same;
 pub mod cex_link;
+pub mod cex_net;
 pub mod chain;
 pub mod chain_play;
 pub mod chain_rec;

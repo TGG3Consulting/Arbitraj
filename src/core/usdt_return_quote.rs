@@ -13,11 +13,13 @@ pub(super) async fn cost(
     to: &VenueId,
     wallet: Option<&DexAccountId>,
     budget: Decimal,
+    own: super::cex_net::Own<'_>,
 ) -> Result<Decimal, String> {
     if from == to {
         return Ok(Decimal::ZERO);
     }
-    let usdt = super::usdt_return::route_asset(core, from, to)?;
+    // Решение 533: возврат выручки сделки биржа ↔ биржа — по сети её монеты (own).
+    let usdt = super::usdt_return::route_asset(core, from, to, own)?;
     let net = super::transfers::network(core, &usdt, from)?;
     super::net_ready::withdraw(core, from, &usdt, &net)?;
     let (arrives, costs) = if super::trade_ops::kind(core, from)? == VenueKind::Cex {

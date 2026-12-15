@@ -48,7 +48,7 @@ pub struct DirCtx {
     /// Котируемые монеты A и B (первая — A).
     pub quote: Vec<String>,
     /// USDT направления — для возврата USDT: у направлений с DEX — в сети монеты, биржа ↔ биржа — в сети возврата
-    /// (usdt_chain.rs: сеть по умолчанию, как у перегона route_asset).
+    /// (usdt_chain.rs, как у перегона route_asset: старая база — сеть по умолчанию, новая — сеть монеты, решение 533).
     pub usdt: Asset,
     /// Включённые биржи — откуда брать цену BNB.
     pub cex: Vec<VenueId>,
@@ -168,7 +168,8 @@ impl DirCtx {
         }
         // Решение 108: у каждой площадки своё название сети BSC; у DEX (нет сети в справочнике) — своя
         // venue.bsc_network, и только потом название другой стороны.
-        // Решение 430: своё имя сети — для сети направления (биржа — только сеть по умолчанию, transfers::own_name).
+        // Решение 430: своё имя сети — для сети направления (transfers::own_name: биржа — venue.<сеть>_network сети
+        // монеты; монета без сети — старая база venue.bsc_network, новая — имени нет, решение 533).
         let own = |v: &VenueId| super::transfers::own_name(core, v, dir.asset.chain.as_ref());
         let net_a = a
             .network
@@ -202,7 +203,8 @@ impl DirCtx {
         // Решение 530: валюта сети направления задана и равна валюте площадок; не задана — сеть не торгует.
         super::net_cash::gate(core, dir, &qa)?;
         // Живой бот 29.11.2026 (сборка 087153750): биржа ↔ биржа по монете Base отказывала «нет USDT в сети base» —
-        // USDT брался в сети монеты, а возврат биржа → биржа идёт в сети по умолчанию (usdt_chain.rs, как route_asset).
+        // USDT брался в сети монеты, а возврат биржа → биржа идёт в сети перевода (usdt_chain.rs, как route_asset;
+        // решение 533: старая база — сеть по умолчанию, новая — сеть монеты, бот этой сети).
         let usdt_chain = super::usdt_chain::of_dir(core, dir)?;
         let usdt = super::registry_chains::usdt_of(core, usdt_chain.as_ref())?;
         let cex: Vec<VenueId> = rd(&core.inner.kinds)

@@ -11,7 +11,7 @@
 //! перегон (relay) и режим «отдельно». Решение 236: перегон возвращает итог (Relayed: ушло, зачислено, газ в USDT) —
 //! затраты возврата входят в итог сделки (deal_return_cost.rs).
 //! Кто вызывает: usdt_return_job.rs (relay, relay_try), usdt_return_retry.rs (relay_try, решение 163), reconcile.rs (separate).
-//! От чего зависит: usdt_chain.rs (сеть возврата — то же правило, что у dirctx.rs), transfers.rs, net_ready.rs (решение 489: USDT сети, «перечитывается»), engine.rs (адрес USDT), dry.rs, deal_return_cost.rs (Relayed, газ в USDT), settings.
+//! От чего зависит: usdt_chain.rs (сеть возврата — то же правило, что у dirctx.rs; биржа ↔ биржа — cex_net.rs, решение 533), transfers.rs, net_ready.rs (решение 489: USDT сети, «перечитывается»), engine.rs (адрес USDT), dry.rs, deal_return_cost.rs (Relayed, газ в USDT), settings.
 //! Решение 249: «отдельно» биржа → биржа — только если разрешено venue.cex_cex обеих и списком venue.cex_cex_deny
 //! донора (cex_link::pair); иначе этот донор не берётся.
 //! Настройки: usdt_return.mode, usdt_return.low_balance_usd, usdt_return.amount_usd (по площадке), venue.quote_asset;
@@ -25,6 +25,7 @@ use crate::core::types::{Asset, DexAccountId, VenueId};
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
+use super::cex_net::Own;
 use super::deal_return_cost::Relayed;
 use super::engine::Core;
 use super::op_error::OpError;
@@ -32,9 +33,12 @@ use super::op_error::OpError;
 /// Держатель USDT в сверке: площадка и счёт DEX (None — биржа).
 pub type Holder = (VenueId, Option<DexAccountId>);
 
-/// The DEX end determines the on-chain USDT contract in both directions.
-/// CEX-to-CEX keeps the configured default settlement network.
-pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId) -> Result<Asset, String> {
+/// Что делает: монета перегона денег с `venue` на `to`: сторона DEX задаёт сеть и адрес токена в обе стороны; биржа ↔
+/// биржа — сеть своего бота (решение 533, usdt_chain::route → cex_net.rs: старая база — сеть по умолчанию, как раньше;
+/// новая — сеть монеты сделки, у перевода без сделки — сеть по валюте бирж). Принимает: ядро, отправителя, получателя,
+/// чей перевод. Возвращает: монету (сеть, тикер venue.quote_asset, адрес валюты сети). Ошибки: межсетевой перевод между
+/// DEX, валюта не та, адрес валюты сети неизвестен, сеть биржа ↔ биржа не определена.
+pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId, own: Own) -> Result<Asset, String> {
     let from_dex = super::daily_venue::is_dex(core, &venue.0);
     let to_dex = super::daily_venue::is_dex(core, &to.0);
     if from_dex
@@ -60,7 +64,7 @@ pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId) -> Result<Asset, 
         )
         .map_err(|e| e.message)?;
     // Живой бот 29.11.2026: одно правило сети возврата для перегона и расчёта направления (usdt_chain.rs, dirctx.rs).
-    let (network, tag) = super::usdt_chain::route(core, venue, to)?;
+    let (network, tag) = super::usdt_chain::route(core, venue, to, own)?;
     let network = &network;
     // Этот путь проводит USDT. Вернуть USDC можно лишь с отдельным подтверждённым обменом.
     let other = core.inner.deps.settings.get_exact(
@@ -92,7 +96,8 @@ pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId) -> Result<Asset, 
     Ok(asset)
 }
 
-/// Перегон USDT с from на to. Принимает: …, счёт DEX перегона (решение 132; None — DEX не участвует).
+/// Перегон USDT с from на to. Принимает: …, счёт DEX перегона (решение 132; None — DEX не участвует), сумму, чей перевод
+/// (решение 533: монета сделки или без монеты — сеть биржа ↔ биржа, route_asset).
 /// Возвращает: итог перегона (решение 236: ушло, зачислено, газ в USDT). Ошибки: перегон не состоялся (OpError; уже в
 /// журнале и usdt.relay_failed).
 pub(super) async fn relay(
@@ -102,8 +107,9 @@ pub(super) async fn relay(
     to: &VenueId,
     acc: Option<&DexAccountId>,
     amount: Decimal,
+    own: Own<'_>,
 ) -> Result<Relayed, OpError> {
-    let res = relay_try(core, id, from, to, acc, amount).await;
+    let res = relay_try(core, id, from, to, acc, amount, own).await;
     if let Err(e) = &res {
         let deps = &core.inner.deps;
         let text = format!(
@@ -148,8 +154,9 @@ pub(super) async fn relay(
 
 /// Перегон как relay, но сбой не извещается (решение 163: при повторах возврата выручки итог извещает
 /// usdt_return_retry.rs — журнал на каждую попытку, Telegram только когда повторы кончились). Успех — журнал и
-/// usdt.relayed. Возвращает: итог перегона (решение 236): ушло с площадки (после округления вывода), зачислено, газ
-/// вывода не в USDT — в USDT (затраты возврата, deal_return_cost.rs). Ошибки: перегон не состоялся (OpError).
+/// usdt.relayed. Принимает: как relay (чей перевод — для сети биржа ↔ биржа, решение 533). Возвращает: итог перегона
+/// (решение 236): ушло с площадки (после округления вывода), зачислено, газ вывода не в USDT — в USDT (затраты
+/// возврата, deal_return_cost.rs). Ошибки: перегон не состоялся (OpError).
 pub(super) async fn relay_try(
     core: &Core,
     id: &str,
@@ -157,10 +164,11 @@ pub(super) async fn relay_try(
     to: &VenueId,
     acc: Option<&DexAccountId>,
     amount: Decimal,
+    own: Own<'_>,
 ) -> Result<Relayed, OpError> {
     let deps = &core.inner.deps;
     // Решение 108: ожидание баланса у отправителя и повтор при откате (usdt_relay_retry.rs).
-    let a = route_asset(core, from, to)?;
+    let a = route_asset(core, from, to, own)?;
     let sent_q = super::transfers::floored(core, from, &a, amount);
     let (sent, t) = super::usdt_relay_retry::send(core, id, from, to, acc, &a, amount).await?;
     let sent_q = if deps
@@ -283,7 +291,17 @@ pub async fn separate(core: &Core, free: &HashMap<Holder, Decimal>) {
             let id = format!("u{}", chrono::Utc::now().format("%Y%m%d%H%M%S%3f"));
             let acc = from.1.clone().or_else(|| low_h.1.clone());
             // Итог перегона «отдельно» — в журнале и уведомлениях (relay); сверка продолжается.
-            let _ = relay(core, &id, &from.0, &low_h.0, acc.as_ref(), amount).await;
+            // Решение 533: перегон без сделки — биржа ↔ биржа по сети валюты бирж (cex_net::by_cash).
+            let _ = relay(
+                core,
+                &id,
+                &from.0,
+                &low_h.0,
+                acc.as_ref(),
+                amount,
+                Own::Free,
+            )
+            .await;
             *free.entry(from).or_default() -= amount;
             *free.entry(low_h.clone()).or_default() += amount;
         }

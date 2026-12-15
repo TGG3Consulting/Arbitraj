@@ -15,7 +15,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{DexAccountId, VenueId};
+use crate::core::types::{ChainId, DexAccountId, VenueId};
 use crate::gateway::urgency::{self, Urgency};
 
 use super::engine::Core;
@@ -33,6 +33,8 @@ pub struct Job {
     pub(super) pieces: Vec<Decimal>,
     /// Решение 394 (ревью 4, Н8): метка попытки в ID вывода кусков («» — шаг закрытия, «m<мс>» — «Перегнать»).
     pub(super) tag: String,
+    /// Решение 533: сеть монеты сделки — сеть денег биржа ↔ биржа (cex_net.rs; старая база её не читает).
+    pub(super) coin: Option<ChainId>,
 }
 
 impl Job {
@@ -56,10 +58,13 @@ impl Job {
             let acc = self.acc.as_ref();
             // Решение 163: повторы заданы — сбой первой попытки известит итог повторов, а не usdt.relay_failed.
             let way = (&self.from, &self.to);
+            let own = super::cex_net::Own::Coin(self.coin.as_ref());
             let res = if super::usdt_return_retry::plan(&c, &self.from).is_some() {
-                super::usdt_return::relay_try(&c, &id, &self.from, &self.to, acc, self.amount).await
+                super::usdt_return::relay_try(&c, &id, &self.from, &self.to, acc, self.amount, own)
+                    .await
             } else {
-                super::usdt_return::relay(&c, &id, &self.from, &self.to, acc, self.amount).await
+                super::usdt_return::relay(&c, &id, &self.from, &self.to, acc, self.amount, own)
+                    .await
             };
             guard.done = true;
             match res {

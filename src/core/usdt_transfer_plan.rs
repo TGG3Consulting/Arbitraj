@@ -10,8 +10,10 @@
 //! От чего зависит: usdt_return.rs (USDT как актив), transfers.rs (сеть перевода), costs_withdraw.rs (точность вывода),
 //! limits.rs (free_now), usdt_hold.rs (резерв возвратов, решение 405), precheck_withdraw.rs (held), engine.rs (справочник сетей, виды площадок), settings (accounts).
 //! Ревью t163 Н5: минимум депозита получателя неизвестен — перевода нет (как у расчёта сделки, решение 35).
+//! Решение 533: биржа ↔ биржа — по сети валюты бирж (cex_net.rs, перевод без сделки); в сводке — слово сети перевода
+//! и её монета газа (Quote.net, Quote.gas).
 //! Настройки: venue.quote_asset, venue.bsc_network и имена сетей других площадок DEX (gateway/own_nets.rs; читаются,
-//! своих нет).
+//! своих нет), dex.gas_ticker (через gas_ticker.rs).
 
 use rust_decimal::Decimal;
 
@@ -84,7 +86,9 @@ pub async fn quote(
     amount: Option<Decimal>,
 ) -> Result<Quote, String> {
     let acc = account(from, to)?;
-    let asset = super::usdt_return::route_asset(core, &from.venue, &to.venue)?;
+    // Решение 533: ручной перевод без сделки — биржа ↔ биржа по сети валюты бирж (cex_net::by_cash).
+    let asset =
+        super::usdt_return::route_asset(core, &from.venue, &to.venue, super::cex_net::Own::Free)?;
     let t = asset.ticker.clone();
     let network = super::transfers::network(core, &asset, &from.venue)?;
     let cex_from = from.wallet.is_none();
@@ -180,5 +184,8 @@ pub async fn quote(
         min: wmin,
         arrives,
         note,
+        // Решение 533: подписи — сеть перевода и её монета газа, не зашитые «BSC» / «BNB».
+        net: super::start_reason::net_word(core, &asset),
+        gas: super::gas_ticker::of_asset(core, &asset).ok(),
     })
 }

@@ -127,7 +127,13 @@ async fn usdt_return_from_cex_uses_the_buying_wallet_network() {
         ("bsc_dex", bsc, "BEP20"),
         ("mexc", bsc, "BEP20"),
     ] {
-        let asset = arb::core::usdt_return::route_asset(&core, &from, &v(destination)).unwrap();
+        let asset = arb::core::usdt_return::route_asset(
+            &core,
+            &from,
+            &v(destination),
+            arb::core::cex_net::Own::Free,
+        )
+        .unwrap();
         assert_eq!(asset.contract, Some(contract));
         assert_eq!(
             arb::core::transfers::network(&core, &asset, &from).unwrap(),
@@ -136,10 +142,23 @@ async fn usdt_return_from_cex_uses_the_buying_wallet_network() {
     }
     // When the requested chain is missing, the default chain must never substitute for it.
     assert!(
-        arb::core::usdt_return::route_asset(&core, &v("bsc_dex"), &v("arb_dex"))
-            .unwrap_err()
-            .contains("межсетевой перевод")
+        arb::core::usdt_return::route_asset(
+            &core,
+            &v("bsc_dex"),
+            &v("arb_dex"),
+            arb::core::cex_net::Own::Free
+        )
+        .unwrap_err()
+        .contains("межсетевой перевод")
     );
     core.inner.usdt_other.write().unwrap().clear();
-    assert!(arb::core::usdt_return::route_asset(&core, &from, &v("arb_dex")).is_err());
+    assert!(
+        arb::core::usdt_return::route_asset(
+            &core,
+            &from,
+            &v("arb_dex"),
+            arb::core::cex_net::Own::Free
+        )
+        .is_err()
+    );
 }

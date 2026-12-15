@@ -51,6 +51,10 @@ pub struct Quote {
     pub arrives: Decimal,
     /// Пометка: удержания биржи или «биржа не сообщает удержаний».
     pub note: Option<String>,
+    /// Решение 533: слово сети перевода для подписей (сеть монеты перевода; старая база без сети — «BSC», как раньше).
+    pub net: String,
+    /// Решение 533: монета газа сети перевода (dex.gas_ticker площадки DEX этой сети); None — не задана.
+    pub gas: Option<String>,
 }
 
 impl Quote {
@@ -58,7 +62,7 @@ impl Quote {
     pub fn to_json(&self) -> Value {
         json!({ "from": self.from.key(), "to": self.to.key(), "ticker": self.ticker, "network": self.network,
             "available": self.available, "withdrawable": self.withdrawable, "amount": self.amount, "fee": self.fee,
-            "min": self.min, "arrives": self.arrives, "note": self.note })
+            "min": self.min, "arrives": self.arrives, "note": self.note, "net": self.net, "gas": self.gas })
     }
 }
 

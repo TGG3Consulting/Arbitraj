@@ -7,6 +7,7 @@
 //! Тот же текст подсказки дописывается к ошибке справочника сетей «не задана venue.bsc_network» (журнал core.registry,
 //! core/registry_sync.rs): Тигран сразу видит, какое имя задать.
 //! Монета подсказки — котируемая монета биржи (venue.quote_asset, USDT): у неё сеть BSC есть на каждой бирже.
+//! Решение 533: в новой базе venue.bsc_network не обязательна — подсказка, когда у биржи нет ни одного имени сети.
 //! Кто вызывает: api/check.rs (venue), core/registry_sync.rs (ошибка справочника сетей).
 //! От чего зависит: gateway/contract.rs, gateway/errors.rs, settings/hint.rs, settings/read.rs.
 //! Настройки: venue.bsc_network (только если не задана), venue.quote_asset (по площадке).
@@ -28,6 +29,18 @@ pub fn bsc_unset(e: &GatewayError) -> bool {
 /// почему их нет. Принимает: адаптер, настройки. Ошибок нет: сбой — текстом.
 pub async fn text(v: &dyn Venue, settings: &Store) -> String {
     let id = v.id().0;
+    // Решение 533: в новой базе venue.bsc_network не обязательна — не хватает имени сети своего бота.
+    let (unset, pick) = if settings.legacy_base() {
+        (
+            "venue.bsc_network не задана",
+            "задайте имя сети BSC из этого списка",
+        )
+    } else {
+        (
+            "у биржи не задано ни одного имени сети",
+            "задайте имя сети своего бота (venue.<сеть>_network) из этого списка",
+        )
+    };
     let at = At {
         venue: Some(&id),
         coin: None,
@@ -35,20 +48,16 @@ pub async fn text(v: &dyn Venue, settings: &Store) -> String {
     let quote = match settings.text("venue.quote_asset", at) {
         Ok(q) => q,
         Err(e) => {
-            return format!(
-                "venue.bsc_network не задана; имена сетей показать нельзя: {}",
-                e.message
-            );
+            return format!("{unset}; имена сетей показать нельзя: {}", e.message);
         }
     };
     match names(v, &quote).await {
-        Ok(n) if !n.is_empty() => format!(
-            "venue.bsc_network не задана — сети {quote} у {id}: {}; задайте имя сети BSC из этого списка",
-            n.join(", ")
-        ),
-        Ok(_) => format!("venue.bsc_network не задана; у {id} нет сетей {quote} в справочнике"),
+        Ok(n) if !n.is_empty() => {
+            format!("{unset} — сети {quote} у {id}: {}; {pick}", n.join(", "))
+        }
+        Ok(_) => format!("{unset}; у {id} нет сетей {quote} в справочнике"),
         Err(e) => format!(
-            "venue.bsc_network не задана; справочник сетей {quote} не получен: {}",
+            "{unset}; справочник сетей {quote} не получен: {}",
             e.message
         ),
     }

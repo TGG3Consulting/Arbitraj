@@ -43,8 +43,9 @@ pub(super) fn return_parts(
     v: &VenueId,
     to: &VenueId,
     total: Decimal,
+    own: super::cex_net::Own,
 ) -> (Option<Decimal>, Vec<(VenueId, Decimal)>) {
-    let info = super::usdt_return::route_asset(core, v, to)
+    let info = super::usdt_return::route_asset(core, v, to, own)
         .ok()
         .and_then(|usdt| {
             let net = super::transfers::network(core, &usdt, v).ok()?;
@@ -158,7 +159,8 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
         )
     };
     lead.note(format!("{why} (решение 394)"));
-    let (max, split) = return_parts(core, &bearer.from, &lead.direction.buy_on, total);
+    let own = super::cex_net::Own::Coin(lead.direction.asset.chain.as_ref());
+    let (max, split) = return_parts(core, &bearer.from, &lead.direction.buy_on, total, own);
     let mut jobs = Box::pin(super::usdt_return_deal::start_parts(
         core,
         &mut lead,

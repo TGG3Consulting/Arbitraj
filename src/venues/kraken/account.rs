@@ -4,7 +4,8 @@
 //! есть ли у котируемой монеты сеть BSC.
 //! Кто вызывает: mod.rs (функции контракта), all_balances.rs.
 //! От чего зависит: rest.rs, num.rs, methods.rs, ctx.rs.
-//! Настройки: venue.api_ip_bound, venue.api_ip, venue.quote_asset, venue.bsc_network [kraken].
+//! Настройки: venue.api_ip_bound, venue.api_ip, venue.quote_asset, venue.bsc_network [kraken] (решение 533: новая база
+//! — имя единственной своей сети, gateway/own_money.rs).
 //!
 //! Официально (OpenAPI spot-rest.yaml):
 //! - POST /0/private/BalanceEx — result «актив → {balance, hold_trade, credit, credit_used}»; доступно = balance + credit
@@ -147,7 +148,8 @@ async fn run(ctx: &Ctx) -> Result<String, String> {
             .unwrap_or_else(|| "не указан".into())
     };
     let quote = ctx.text("venue.quote_asset").map_err(|e| e.message)?;
-    let bsc = ctx.text("venue.bsc_network").map_err(|e| e.message)?;
+    // Решение 533: сеть денег своего бота (старая база — venue.bsc_network, как раньше; gateway/own_money.rs).
+    let bsc = crate::gateway::own_money::name(&ctx.settings, ctx.at()).map_err(|e| e.message)?;
     let wd = methods::list(ctx, Dir::Withdraw, Some(&quote))
         .await
         .map_err(|e| format!("Funding (Beta) недоступен: {}", e.message))?;
@@ -162,8 +164,13 @@ async fn run(ctx: &Ctx) -> Result<String, String> {
         format!("у {quote} есть вывод по сети «{bsc}»")
     } else {
         format!(
-            "у {quote} нет вывода по сети «{bsc}» (сети вывода: {}) — проверьте venue.bsc_network",
-            nets.join(", ")
+            "у {quote} нет вывода по сети «{bsc}» (сети вывода: {}) — проверьте {}",
+            nets.join(", "),
+            if ctx.settings.legacy_base() {
+                "venue.bsc_network"
+            } else {
+                "имя сети своего бота (venue.<сеть>_network)"
+            }
         )
     };
     let warn = if risky.is_empty() {

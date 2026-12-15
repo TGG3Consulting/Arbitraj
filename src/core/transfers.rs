@@ -17,6 +17,8 @@
 //! precheck_deposit.rs (target_on — монета и сеть адреса получателя, решение 316), credit_watch.rs, transfer_credit.rs, credit_chain.rs, transfer_chain.rs.
 //! Решение 411: адрес биржи-получателя — из памяти под ключом API, запрос — по триггеру (deposit_proof.rs); отказ вывода
 //! InvalidAddress — пометка «спросить адрес заново».
+//! Решение 533: имя сети биржи для монеты без сети (venue.bsc_network) — только старая база; в новой у биржи сети по
+//! умолчанию нет (own_name, network — отказ с причиной).
 //! Недостача зачисления больше transfer.credit_shortfall_pct — монета в ручной чёрный список (credit_shortfall.rs).
 //! Решение 166: вывод отклонён «средства временно заблокированы для вывода» (WithdrawLocked) — повтор того же вывода
 //! по transfer.locked_retry_ms / transfer.locked_retries_max площадки-отправителя (transfer_locked.rs), затем — как раньше.
@@ -86,6 +88,13 @@ pub fn network(core: &Core, asset: &Asset, venue: &VenueId) -> Result<String, St
     own.or(any)
         .or_else(|| own_name(core, venue, asset.chain.as_ref()))
         .ok_or_else(|| match &asset.chain {
+            // Решение 533: новая база — у записи без сети имени сети нет (не молчаливое BSC).
+            None if !super::chain_rec::legacy(&core.inner.deps.settings) => format!(
+                "{}: {} без сети — имя сети перевода не определить ({})",
+                venue.0,
+                asset.ticker,
+                super::chain_rec::no_net()
+            ),
             None => format!(
                 "{}: нет сети BSC для {} — задайте venue.bsc_network площадки",
                 venue.0, asset.ticker
@@ -101,10 +110,15 @@ pub fn network(core: &Core, asset: &Asset, venue: &VenueId) -> Result<String, St
 
 /// Что делает: своё имя сети площадки для сети монеты (решение 430). Сеть по умолчанию (None) — venue.bsc_network
 /// площадки, как раньше; другая сеть у площадки DEX — её venue.bsc_network (имя сети, которую она обслуживает); у биржи
-/// (решение 431) — имя этой сети у биржи, venue.<сеть>_network (gateway/own_nets.rs); не задано — None.
+/// (решение 431) — имя этой сети у биржи, venue.<сеть>_network (gateway/own_nets.rs); не задано — None. Решение 533:
+/// новая база — у биржи сети по умолчанию нет, монета без сети имени не получает (None — отказ с причиной у network).
 /// Принимает: ядро, площадку, сеть монеты. Возвращает: имя или None. Ошибок нет.
 pub fn own_name(core: &Core, venue: &VenueId, chain: Option<&ChainId>) -> Option<String> {
-    if chain.is_some() && !super::daily_venue::is_dex(core, &venue.0) {
+    let cex = !super::daily_venue::is_dex(core, &venue.0);
+    if chain.is_none() && cex && !super::chain_rec::legacy(&core.inner.deps.settings) {
+        return None;
+    }
+    if chain.is_some() && cex {
         let at = crate::settings::read::At {
             venue: Some(&venue.0),
             coin: None,

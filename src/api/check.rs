@@ -84,7 +84,7 @@ pub async fn venue(State(st): State<AppState>, Path(id): Path<String>) -> Json<C
     Json(res)
 }
 
-/// Решение 200: у биржи не задана venue.bsc_network — имена сетей котируемой монеты (venue.quote_asset, у неё есть
+/// Решение 200: у биржи не задана venue.bsc_network (новая база — ни одного имени сети, решение 533) — имена сетей котируемой монеты (venue.quote_asset, у неё есть
 /// сеть BSC на каждой бирже) из живого справочника биржи, чтобы выбрать имя BSC. None — задана, площадка не биржа или
 /// не подключена. Ошибок нет: сбой — текстом подсказки.
 async fn network_hint(st: &AppState, id: &str) -> Option<String> {
@@ -95,7 +95,13 @@ async fn network_hint(st: &AppState, id: &str) -> Option<String> {
         coin: None,
     };
     let v = st.registry.get(&VenueId(id.to_string())).await.ok()?;
-    if v.kind() != VenueKind::Cex || st.settings.text("venue.bsc_network", at).is_ok() {
+    // Решение 533: в новой базе venue.bsc_network не обязательна — подсказка, только если своих сетей нет совсем.
+    let named = if st.settings.legacy_base() {
+        st.settings.text("venue.bsc_network", at).is_ok()
+    } else {
+        crate::gateway::own_nets::read(&st.settings, at).is_ok()
+    };
+    if v.kind() != VenueKind::Cex || named {
         return None;
     }
     Some(crate::gateway::network_hint::text(v.as_ref(), &st.settings).await)

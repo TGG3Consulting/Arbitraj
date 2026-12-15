@@ -6,7 +6,8 @@
 //! купленную монету — поэтому до покупки спрашиваем квоту по котируемой монете (USDT) и вычитаем lockedAmount.
 //! Кто вызывает: mod.rs (withdraw_hold из контракта).
 //! От чего зависит: rest.rs (Pool::Management), num.rs, ctx.rs, errors.rs, core/types (WithdrawHold).
-//! Настройки: venue.bsc_network [kucoin] — chain запроса (chainId сети BSC, как у вывода).
+//! Настройки: venue.bsc_network [kucoin] — chain запроса (chainId сети BSC, как у вывода); решение 533: в новой базе —
+//! имя единственной своей сети (venue.<сеть>_network, gateway/own_money.rs).
 //!
 //! Официальная документация: «Get Withdrawal Quotas» GET /api/v1/withdrawals/quotas
 //! https://www.kucoin.com/docs-new/rest/account-info/withdrawals/get-withdrawal-quotas (спецификация SDK
@@ -33,9 +34,11 @@ use super::reply::Pool;
 use super::{num, rest};
 
 /// Удержание вывода котируемой монеты сейчас. Принимает: котируемую монету (USDT). Возвращает: удержание
-/// (lockedAmount > 0) или пусто. Ошибки: настройка venue.bsc_network, ключ, связь, лимит, непонятный ответ.
+/// (lockedAmount > 0) или пусто. Ошибки: имя сети денег (старая база — venue.bsc_network; новая — единственная своя
+/// сеть, решение 533), ключ, связь, лимит, непонятный ответ.
 pub async fn withdraw_hold(ctx: &Ctx, quote: &str) -> GatewayResult<WithdrawHold> {
-    let chain = ctx.text("venue.bsc_network")?;
+    // Решение 533: chain — сеть денег своего бота (gateway/own_money.rs), не всегда BSC.
+    let chain = crate::gateway::own_money::name(&ctx.settings, ctx.at()).map_err(|e| ctx.tag(e))?;
     let q = vec![("currency", quote.to_string()), ("chain", chain)];
     let data = rest::signed(
         ctx,

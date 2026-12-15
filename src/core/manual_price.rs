@@ -299,15 +299,24 @@ async fn settlement_cost(
         // Only a still-grouped close can split the aggregate before its first send.
         let active_group = deal.group.as_ref().is_some_and(|g| !g.left)
             && !super::coin_group_left::recorded(core, deal);
+        // Решение 533: деньги сделки биржа ↔ биржа — по сети её монеты.
+        let own = super::cex_net::Own::Coin(deal.direction.asset.chain.as_ref());
         let parts = if active_group {
-            super::coin_group_flush::return_parts(core, &from, &deal.direction.buy_on, budget).1
+            super::coin_group_flush::return_parts(core, &from, &deal.direction.buy_on, budget, own)
+                .1
         } else {
             vec![(from, budget)]
         };
         for (from, amount) in parts {
-            total +=
-                super::usdt_return_quote::cost(core, &from, &deal.direction.buy_on, wallet, amount)
-                    .await?;
+            total += super::usdt_return_quote::cost(
+                core,
+                &from,
+                &deal.direction.buy_on,
+                wallet,
+                amount,
+                own,
+            )
+            .await?;
         }
     }
     Ok(total)

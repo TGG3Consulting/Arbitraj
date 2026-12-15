@@ -143,6 +143,7 @@ pub(super) async fn start_parts(
             acc: acc.clone(),
             pieces: vec![],
             tag: String::new(),
+            coin: deal.direction.asset.chain.clone(),
         });
     }
     jobs

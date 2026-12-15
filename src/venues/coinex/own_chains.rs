@@ -31,18 +31,33 @@ const OTHER_INFO: [&str; own_nets::OTHER.len()] = [
 /// Свои сети CoinEx и «минимум депозита неизвестен — 0».
 #[derive(Debug, Clone)]
 pub struct Names {
-    /// (имя сети в справочнике ввода/вывода, имя цепи в /assets/info); первая — BSC.
+    /// (имя сети в справочнике ввода/вывода, имя цепи в /assets/info); первая — BSC, если `bsc`.
     pub pairs: Vec<(String, String)>,
+    /// Первая пара — сеть BSC (старая база — всегда; новая — если задана, решение 533).
+    pub bsc: bool,
     pub min_ok: bool,
 }
 
-/// Что делает: читает имена своих сетей. Принимает: окружение. Возвращает: Names. Ошибки: NotConfigured — не задана
-/// venue.bsc_network или venue.bsc_contract_chain (как раньше).
+/// Что делает: читает имена своих сетей. Принимает: окружение. Возвращает: Names. Ошибки: NotConfigured — старая база:
+/// не задана venue.bsc_network или venue.bsc_contract_chain (как раньше); новая база (решение 533): пара BSC — как
+/// другие сети (необязательна), не задано ни одной пары своей сети.
 pub fn read(ctx: &Ctx) -> GatewayResult<Names> {
-    let mut pairs = vec![(
-        ctx.text(own_nets::BSC)?,
-        ctx.text("venue.bsc_contract_chain")?,
-    )];
+    let legacy = ctx.settings.legacy_base();
+    let mut pairs = vec![];
+    if legacy {
+        pairs.push((
+            ctx.text(own_nets::BSC)?,
+            ctx.text("venue.bsc_contract_chain")?,
+        ));
+    } else if let (Ok(n), Ok(c)) = (
+        ctx.text(own_nets::BSC),
+        ctx.text("venue.bsc_contract_chain"),
+    ) && !n.is_empty()
+        && !c.is_empty()
+    {
+        pairs.push((n, c));
+    }
+    let bsc = !pairs.is_empty();
     for (net, info) in own_nets::OTHER.iter().zip(OTHER_INFO) {
         if let (Ok(n), Ok(c)) = (ctx.text(net), ctx.text(info))
             && !n.is_empty()
@@ -51,8 +66,17 @@ pub fn read(ctx: &Ctx) -> GatewayResult<Names> {
             pairs.push((n, c));
         }
     }
+    if pairs.is_empty() {
+        return Err(ctx.tag(crate::gateway::errors::GatewayError::not_set(
+            Some(ctx.venue()),
+            own_nets::BSC,
+            "Новая база: у CoinEx не задано ни одной своей сети (venue.<сеть>_network и venue.<сеть>_contract_chain) \
+             (решение 533)",
+        )));
+    }
     Ok(Names {
         pairs,
+        bsc,
         min_ok: ctx.flag("venue.deposit_min_absent_ok").unwrap_or(false),
     })
 }
@@ -79,5 +103,5 @@ pub fn parse_all(
         .zip(&maps)
         .map(|((net, _), m)| (net.as_str(), m))
         .collect();
-    Ok((parse_with(data, &own, venue, n.min_ok)?, bad))
+    Ok((parse_with(data, &own, n.bsc, venue, n.min_ok)?, bad))
 }

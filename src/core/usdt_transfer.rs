@@ -118,7 +118,9 @@ async fn run(
             None,
         )
         .await;
-    let got = super::usdt_return::relay(core, &id, &f.venue, &t.venue, acc.as_ref(), q.amount)
+    // Решение 533: ручной перевод без сделки — сеть по валюте бирж (как сводка plan::quote).
+    let own = super::cex_net::Own::Free;
+    let got = super::usdt_return::relay(core, &id, &f.venue, &t.venue, acc.as_ref(), q.amount, own)
         .await
         .map_err(|e| e.to_string())?
         .credited;

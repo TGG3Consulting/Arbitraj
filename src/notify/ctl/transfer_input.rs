@@ -119,13 +119,15 @@ pub async fn transfer_pending(
     let fee = qt
         .fee
         .map(|x| format!("комиссия вывода {} {}", n(x), qt.ticker))
-        .unwrap_or_else(|| "газ BNB с кошелька".into());
+        .unwrap_or_else(|| format!("газ {} с кошелька", super::transfer::gas(&qt)));
+    // Решение 533: сеть перевода — своя (Quote.net), не зашитая «BSC».
     let question = format!(
-        "Перевести {} {} с {lf} на {lt}? {fee}, дойдёт {} {}, сеть BSC ({}).",
+        "Перевести {} {} с {lf} на {lt}? {fee}, дойдёт {} {}, сеть {} ({}).",
         n(qt.amount),
         qt.ticker,
         n(qt.arrives),
         qt.ticker,
+        qt.net,
         qt.network
     );
     let wallet = |e: &End| e.wallet.as_ref().map(|w| w.0.clone());

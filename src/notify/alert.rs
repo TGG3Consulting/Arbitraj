@@ -60,10 +60,7 @@ const BOLD_LABELS: &[&str] = &[COIN, PATH, NOW, REASON, BOT, TODO];
 /// предел длины, разметка. Принимает: текст (Msg::render или любой другой). Возвращает: HTML. Ошибок нет.
 pub fn telegram(plain: &str) -> String {
     // Решение 340: карточка — снимок на момент события (задание очереди, alert_card::at_event), иначе свежая.
-    let text = match alert_card::deal_id(plain).and_then(alert_card::at_event) {
-        Some(card) => alert_card::enrich(plain, &card),
-        None => plain.to_string(),
-    };
+    let text = alert_card::with_card(plain);
     html(&fit_text(&text))
 }
 

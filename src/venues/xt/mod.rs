@@ -130,9 +130,6 @@ impl Venue for Xt {
     fn settlement_account(&self) -> GatewayResult<String> {
         crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
     }
-    fn supports_settlement_order(&self) -> bool {
-        true
-    }
     /// Подготовленный символ проверяется по контракту спотового ордера. https://doc.xt.com/docs/spot/
     fn matches_settlement_order(
         &self,

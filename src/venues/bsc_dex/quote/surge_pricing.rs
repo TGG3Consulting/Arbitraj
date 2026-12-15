@@ -107,7 +107,6 @@ pub(super) async fn options(
         options.push(result);
     }
     if e.family.executor_kind.is_some()
-        && !crate::gateway::quote_stage::settlement()
         && !super::vista_pricing::cash(&q.ctx, &i.usdt_ticker, i.usdt)
         && (!native || executor::native_capable(&q.ctx))
         && let Ok(Some(target)) = executor::address(&q.ctx)

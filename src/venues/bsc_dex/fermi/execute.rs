@@ -1,5 +1,5 @@
 //! Устойчивое поручение Fermi. Подпись относится к одному плательщику и слоту; восстановление читает только сохранённый хеш.
-//! Вход из торгового или расчётного шага, зависящий от идентичности счёта, билета и кадра сборщика.
+//! Вход из торгового шага, зависящий от идентичности счёта, билета и кадра сборщика.
 #[path = "execute_submit.rs"]
 mod submission;
 use submission::submit;
@@ -7,10 +7,7 @@ use super::super::{num, parts::Parts};
 use super::{routing::Prepared, slot::Proof};
 use crate::{
     core::types::{RouteMode, Side, TradeRequest, TradeResult},
-    gateway::{
-        errors::{ErrorCode, GatewayResult},
-        settlement_intent as intent,
-    },
+    gateway::errors::{ErrorCode, GatewayResult},
 };
 use alloy::primitives::{Address, B256, keccak256};
 use rust_decimal::Decimal;
@@ -106,23 +103,5 @@ pub(in crate::venues::bsc_dex) async fn trade(
             "Для слота нужен исходный денежный шаг",
         ));
     }
-    submit(p, req, id, None).await
-}
-pub(in crate::venues::bsc_dex) async fn trade_settlement(
-    p: &Parts,
-    req: TradeRequest,
-    id: B256,
-    cash: Address,
-) -> GatewayResult<TradeResult> {
-    if req.route.as_ref().map(|r| r.mode) != Some(RouteMode::PropSettlementSlot(Some(id)))
-        || cash != p.tokens.usdt(&p.ctx)?
-        || !intent::active()
-        || !crate::gateway::settlement_proofs::active()
-    {
-        return Err(p.ctx.err(
-            ErrorCode::NotApplicable,
-            "Нет исходного денежного поручения и привязки к его кассе",
-        ));
-    }
-    submit(p, req, id, Some(cash)).await
+    submit(p, req, id).await
 }

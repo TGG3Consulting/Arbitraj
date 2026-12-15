@@ -20,7 +20,6 @@ pub(in crate::venues::bsc_dex) async fn compete(
     if !tokenlon::enabled(&p.ctx)
         || !tokenlon::private_node::configured(&p.ctx)
         || qty <= Decimal::ZERO
-        || quote_stage::settlement()
     {
         return ordinary.await;
     }

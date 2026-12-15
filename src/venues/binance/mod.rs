@@ -142,13 +142,6 @@ impl Venue for Binance {
         crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
     }
 
-    /// Ордер конверсии USDC ↔ USDT: лимитный IOC/FOK (trade.rs) со своим newClientOrderId, сохранённым до отправки,
-    /// сверка только чтением GET /api/v3/order (settle.rs inspect), оборот cummulativeQuoteQty → note_gross
-    /// (order_state.rs result).
-    fn supports_settlement_order(&self) -> bool {
-        true
-    }
-
     /// Сохранённая заявка — ордер расчётной пары по справочнику exchangeInfo (settle.rs matches).
     fn matches_settlement_order(
         &self,

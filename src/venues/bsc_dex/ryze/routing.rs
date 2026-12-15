@@ -55,13 +55,11 @@ pub(in crate::venues::bsc_dex) async fn consider(
         ));
         return baseline;
     }
-    // Живой бот 29.11.2026 (сборка e8fe375c5, VVV bingx → base_dex): подбор объёма денежного круга на Base — 3282
-    // запроса к узлу за одну предпроверку. По коду: при ryze.trading = да точный замер Ryze (Snapshot::read + measure —
-    // голова, verify, decimals ×2, nonce, баланс, разрешение, validatePath, physical, HTTP quote) шёл на КАЖДОЙ котировке
-    // круга (quote_stage::settlement), не только на финальной. Как у Hanji (planned_credit) и Raindex (голова — только на
-    // финале): вне финала — индикативная книга (RelayIndicative; круг принимает её вне финала —
-    // quote_stage::settlement_quote_supported), точный замер с билетом — только финальная котировка (исполнение круга
-    // берёт маршрут под final_scope: settlement_run.rs, settlement_demand.rs).
+    // Живой бот 29.11.2026 (сборка e8fe375c5, VVV bingx → base_dex): подбор объёма — 3282 запроса к узлу за одну
+    // предпроверку: точный замер Ryze (Snapshot::read + measure — голова, verify, decimals ×2, nonce, баланс, разрешение,
+    // validatePath, physical, HTTP quote) шёл на КАЖДОЙ котировке, не только на финальной. Вне финала — индикативная
+    // книга (RelayIndicative), точный замер с билетом — только финальная котировка (решение 539: денежный круг, где это
+    // впервые проявилось, удалён; правило осталось общим).
     let firm = crate::gateway::quote_stage::is_final();
     let read = async {
         if firm {

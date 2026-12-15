@@ -138,9 +138,7 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, h: Option<Head>) -> Vec<O
         {
             result.push(opt);
         }
-        if (crate::gateway::quote_stage::settlement() && vault_direct::enabled(e))
-            || q.ctx.text("dex.router_mode").ok().as_deref() != Some("graph")
-        {
+        if q.ctx.text("dex.router_mode").ok().as_deref() != Some("graph") {
             continue;
         }
         let Ok(Some(target)) = executor::address(&q.ctx) else {

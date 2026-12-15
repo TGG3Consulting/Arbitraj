@@ -2,10 +2,9 @@
 //! Что делает: сравнение исполнений одного объёма с фактическим газом и разрешениями (choose) и котировка одной формы
 //! исполнения пула с измерением кошелька (option).
 //! Кто вызывает: quote/market_selection.rs (choose); quote/*_pricing.rs, v2_fallback.rs и др. (option, OptionQuote).
-//! От чего зависит: quote/{pick, direct, costs, v2_wallet_sim}.rs, exec/executor, gateway/quote_stage.
+//! От чего зависит: quote/{pick, direct, costs, v2_wallet_sim}.rs, exec/executor.
 use super::{Quoting, pick};
 use crate::core::types::{Quote, Side};
-use crate::gateway::quote_stage;
 use rust_decimal::Decimal;
 pub(super) type OptionQuote = (Quote, Option<(u64, usize)>);
 /// Что делает: из двух котировок одного объёма выбирает лучшую с учётом полного газа.
@@ -20,8 +19,6 @@ pub(super) type OptionQuote = (Quote, Option<(u64, usize)>);
 pub(super) async fn choose(q: &Quoting, baseline: Quote, alternate: Quote, dec: u8) -> Quote {
     let ok = |x: &Quote| {
         x.route.as_ref().is_some_and(|r| r.executable)
-            && (!quote_stage::settlement()
-                || quote_stage::settlement_quote_supported(x, quote_stage::is_final()))
     };
     if !ok(&alternate) { return baseline; }
     if !ok(&baseline) || alternate.fillable_qty > baseline.fillable_qty {

@@ -4,7 +4,7 @@ use super::super::pools::registry::Entry;
 use super::{Quoting, routing};
 use crate::{
     core::types::{PoolRef, Quote, RouteMode},
-    gateway::{errors::GatewayResult, quote_stage},
+    gateway::errors::GatewayResult,
 };
 
 tokio::task_local! {static SINGLE: Vec<PoolRef>;}
@@ -168,20 +168,18 @@ pub(super) fn one(q: &Quote) -> Option<&PoolRef> {
     one_leg(&q.route.as_ref()?.legs)
 }
 
-/// Переносит признак mixed до отправки работы в CPU; на площадке без таких пулов
-/// остаётся единственный обычный выбор без копии его входа.
+/// На площадке без одиночных пулов остаётся единственный обычный выбор без копии его входа.
 pub(super) fn ordinary(
     q: Quoting,
     i: routing::Input,
     enabled: bool,
     native: bool,
 ) -> impl std::future::Future<Output = GatewayResult<Quote>> {
-    let settlement = quote_stage::settlement();
     async move {
         if !enabled {
-            return Box::pin(routing::allowed(q, i, settlement)).await;
+            return Box::pin(routing::allowed(q, i)).await;
         }
-        let first = Box::pin(routing::allowed(q.clone(), i.clone(), settlement)).await?;
+        let first = Box::pin(routing::allowed(q.clone(), i.clone())).await?;
         let Some(pool) = one(&first) else {
             return Ok(first);
         };
@@ -203,7 +201,7 @@ pub(super) fn ordinary(
         let mut i = i;
         i.entries.retain(|e| !individual(e,native));
         SINGLE
-            .scope(pools, Box::pin(routing::allowed(q, i, settlement)))
+            .scope(pools, Box::pin(routing::allowed(q, i)))
             .await
     }
 }
@@ -217,7 +215,7 @@ pub(super) fn private(
 ) {
     use super::super::exec::executor;
     use super::{direct, graph_exec, path::Path};
-    if quote_stage::settlement() || q.ctx.text("dex.router_mode").ok().as_deref() != Some("graph") {
+    if q.ctx.text("dex.router_mode").ok().as_deref() != Some("graph") {
         return;
     }
     let mut extra = Vec::new();

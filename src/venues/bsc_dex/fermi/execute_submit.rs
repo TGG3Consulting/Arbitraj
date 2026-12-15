@@ -1,11 +1,11 @@
-//! Отправка ордера Fermi или PropAMM по выбранному билету. Вызывается после проверки типа денежного шага.
+//! Отправка ордера Fermi или PropAMM по выбранному билету. Вызывается после проверки типа маршрута (execute.rs trade).
 //! Перед передачей строителю сохраняет хеш и nonce; повтор со старым ключом направляется на восстановление.
 use super::{Marker, check, identity, same_request, timely};
 use super::super::{dispatch, recovery::reconcile, slot_config};
-use crate::{core::types::{Side, TradeRequest, TradeResult}, gateway::{
+use crate::{core::types::{TradeRequest, TradeResult}, gateway::{
     errors::{ErrorCode, GatewayResult}, events::MarketEvent, pending::PendingRef, settlement_intent as intent,
 }, venues::bsc_dex::{exec, parts::Parts, resolve, send, wallet}};
-use alloy::primitives::{Address, B256, TxKind, U256, keccak256};
+use alloy::primitives::{B256, TxKind, U256, keccak256};
 use chrono::Utc;
 use std::time::Duration;
 
@@ -13,17 +13,10 @@ pub(super) async fn submit(
     p: &Parts,
     req: TradeRequest,
     id: B256,
-    outer_cash: Option<Address>,
 ) -> GatewayResult<TradeResult> {
     let ctx = &p.ctx;
     ctx.bound()?;
-    let local_key = identity(p, &req)?;
-    let key = if outer_cash.is_some() {
-        intent::current_key()
-            .ok_or_else(|| ctx.err(ErrorCode::NotApplicable, "Отсутствует ключ денежного шага"))?
-    } else {
-        local_key
-    };
+    let key = identity(p, &req)?;
     let db = ctx.journal.db();
     let storage = |e: String| ctx.err(ErrorCode::OutcomeUnknown, e);
     let pending = |m: &PendingRef| {
@@ -64,19 +57,7 @@ pub(super) async fn submit(
     }
     let signer = wallet::signer::signer(ctx)?;
     let who = signer.address();
-    let q = p.slot_markets.tickets.take(who, id, outer_cash.is_some(), |q| {
-        if outer_cash.is_some_and(|cash| {
-            !q.proof.observed()
-                || cash != q.book.config.cash
-                || cash != (if req.side == Side::Buy { q.proof.input } else { q.proof.output })
-        }) {
-            return Err(ctx.err(
-                ErrorCode::QuoteMismatch,
-                "Контракт расчётной валюты расходится с билетом строителя",
-            ));
-        }
-        check(p, &req, q, who)
-    })?.ok_or_else(|| ctx.err(
+    let q = p.slot_markets.tickets.take(who, id, false, |q| check(p, &req, q, who))?.ok_or_else(|| ctx.err(
         ErrorCode::NoRoute,
         "В памяти нет выбранного билета Fermi этого кошелька и назначения",
     ))?;
@@ -120,7 +101,7 @@ pub(super) async fn submit(
         order: proof,
         decs: q.decs,
         key: key.clone(),
-        outer_account: outer_cash.and(ctx.account.clone()),
+        outer_account: None,
     };
     let marker = PendingRef {
         nonce: Some(nonce),
@@ -131,17 +112,13 @@ pub(super) async fn submit(
         ),
         ..Default::default()
     };
-    if outer_cash.is_some() {
-        intent::before_send(&marker).await?;
-    } else {
-        intent::scope(
-            db,
-            &key,
-            intent::Request::Order(Box::new(req.clone())),
-            intent::before_send(&marker),
-        )
-        .await?;
-    }
+    intent::scope(
+        db,
+        &key,
+        intent::Request::Order(Box::new(req.clone())),
+        intent::before_send(&marker),
+    )
+    .await?;
     exec::settlement_swap::reserve(ctx, &nonce_slot, tx.hash, nonce)
         .await
         .map_err(|_| pending(&marker))?;

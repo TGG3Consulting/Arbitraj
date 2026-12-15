@@ -69,8 +69,8 @@
 
 ## Расчётный круг USDC Base (gateway/contract.rs)
 
-- `supports_settlement_order` = true (Codex): IOC-ордер USDT↔USDC, точный оборот — `quoteVolume` Get Order Info
-  (`settlement_intent::note_gross`), сверка — только GET по clientOid (`order_state::inspect`).
+Решение 539 (шаг 4, часть 3 удаления денежного круга): шаг круга (settlement_intent::scope) у бирж никто не ставит — запись своего ID ордера / вывода в журнал шага до POST удалена; флаги ниже остались как признаки брони денег cash_order (решение 517 п. 8), сверка по своему ID — для ошибок со «чем найти» и старых записей.
+
 - `supports_settlement_withdrawal` = true: свой clientOid сохраняется через `settlement_intent::before_send` ДО перевода
   spot → p2p (`venue.withdraw_from_trade`) и до POST вывода — повтор шага ведёт сверка по clientOid в истории выводов
   (`resolve.rs`), а не второй перевод и второй вывод. Сеть — `venue.base_network` (у Bitget `BASE`).

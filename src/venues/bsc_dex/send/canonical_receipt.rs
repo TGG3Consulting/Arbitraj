@@ -1,18 +1,14 @@
 //! Файл: venues/bsc_dex/send/canonical_receipt.rs.
-//! Денежный круг связывает расход/зачисление с транзакцией в каноническом блоке.
-//! Повторная проверка перед POST использует тот же хеш блока, индекс и настроенную глубину.
-//! Недобранная глубина своей транзакции — состояние «ждём» (Depth::Shallow), не сбой: трекер ждёт дальше
-//! (send/receipt.rs find_depth, send/track.rs, send/track_l1.rs); повторная проверка перед следующим действием круга
-//! требует полной глубины, как раньше.
+//! Что делает: сверяет квитанцию своей транзакции с каноническим блоком (тот же хеш блока, индекс и настроенная
+//! глубина send.deposit_confirmations) — verify, восстановление исхода (fermi/recovery.rs, pancakex/result.rs).
+//! Решение 539 (шаг 4, часть 3 удаления денежного круга): запоминание включений круга (settlement_proofs,
+//! observe / observe_depth) удалено — вне круга глубина не требовалась (всегда Ready), круга больше нет.
 //! Формат Ethereum Execution APIs: eth_getTransactionReceipt и eth_getBlockByNumber(false).
 use super::{
     super::{ctx::Ctx, node::rpc},
     receipt::Receipt,
 };
-use crate::gateway::{
-    errors::{ErrorCode, GatewayResult},
-    settlement_proofs,
-};
+use crate::gateway::errors::{ErrorCode, GatewayResult};
 use alloy_primitives::{B256, U64};
 use serde::Deserialize;
 use serde_json::json;
@@ -115,8 +111,7 @@ impl Inclusion {
             )
         })
     }
-    /// Что делает: то же, что check, но недобранная глубина — ошибка (проверка включений перед следующим внешним
-    /// действием круга, settlement_proofs). Ошибки: OutcomeUnknown; настройка; узел.
+    /// Что делает: то же, что check, но недобранная глубина — ошибка. Ошибки: OutcomeUnknown; настройка; узел.
     async fn verify(self, ctx: &Ctx) -> GatewayResult<()> {
         match self.check(ctx).await? {
             Depth::Ready => Ok(()),
@@ -133,53 +128,15 @@ impl Inclusion {
 pub(in crate::venues::bsc_dex) async fn verify(ctx:&Ctx,hash:B256,r:&Receipt)->GatewayResult<()>{
     Inclusion::from(ctx,hash,r).ok_or_else(||ctx.err(ErrorCode::OutcomeUnknown,"Нет привязки квитанции к позиции в блоке"))?.verify(ctx).await
 }
-/// Что делает: как observe_depth, но недобранная глубина — ошибка (восстановление исхода: fermi/recovery.rs,
-/// pancakex/result.rs — исход берётся только с набранной глубиной). Ошибки: OutcomeUnknown; настройка; узел.
-pub async fn observe(ctx: &Ctx, tx: B256, r: &Receipt) -> GatewayResult<()> {
-    match observe_depth(ctx, tx, r).await? {
-        Depth::Ready => Ok(()),
-        Depth::Shallow { have, need } => Err(ctx.err(
-            ErrorCode::OutcomeUnknown,
-            format!("Транзакция {tx} ещё не подтверждена: глубина {have} из {need}"),
-        )),
-    }
-}
-
-/// Глубина своей транзакции в денежном круге (send.deposit_confirmations).
+/// Глубина своей транзакции (send.deposit_confirmations).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Depth {
-    /// Глубина набрана (или круг не активен — глубина не требуется).
+    /// Глубина набрана (или не требуется — трекер: send/receipt.rs read_depth).
     Ready,
     /// Транзакция в исходном блоке на своей позиции, но блоков после неё меньше нужного: ждём, это не сбой.
     Shallow { have: u64, need: u64 },
 }
 
-/// Что делает: в денежном круге (settlement_proofs активен) сверяет квитанцию с каноническим блоком; глубина набрана —
-/// включение запоминается для повторной проверки перед следующим внешним действием круга.
-/// Принимает: контекст, хеш, квитанцию. Возвращает: Ready (вне круга — всегда) или Shallow — ждём глубину (включение не
-/// запомнено, следующий опрос проверит снова). Ошибки: OutcomeUnknown — нет привязки к блоку и индексу, блок или
-/// позиция другие; настройка; узел.
-pub async fn observe_depth(ctx: &Ctx, tx: B256, r: &Receipt) -> GatewayResult<Depth> {
-    if !settlement_proofs::active() {
-        return Ok(Depth::Ready);
-    }
-    let inclusion=Inclusion::from(ctx,tx,r).ok_or_else(||ctx.err(ErrorCode::OutcomeUnknown,format!("У квитанции {tx} отсутствует однозначная привязка к хешу блока и индексу транзакции")))?;
-    let depth = inclusion.check(ctx).await?;
-    if depth != Depth::Ready {
-        return Ok(depth);
-    }
-    let owner = ctx.clone();
-    settlement_proofs::record(
-        &ctx.venue(),
-        &tx.to_string(),
-        inclusion.block.to_string(),
-        move || {
-            let owner = owner.clone();
-            Box::pin(async move { inclusion.verify(&owner).await })
-        },
-    )?;
-    Ok(Depth::Ready)
-}
 #[cfg(test)]
 mod tests {
     use super::*;

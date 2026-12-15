@@ -3,7 +3,7 @@
 
 use super::{BscDex, ctx::Place, settings_epoch};
 use crate::core::types::{Asset, ChainId, DexRoute, Side, TradeRequest};
-use crate::gateway::{contract::Venue, errors::ErrorCode, settlement_intent};
+use crate::gateway::{contract::Venue, errors::ErrorCode};
 use crate::settings::scope::Scope;
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -13,13 +13,11 @@ struct RecordedTrade {
     route: DexRoute,
     asset: Asset,
     qty: Decimal,
-    account: String,
     deal_id: String,
 }
 
 enum Callback {
     Trade,
-    Settlement,
 }
 
 #[cfg(not(debug_assertions))]
@@ -33,12 +31,6 @@ fn trade_on_default_worker_stack_rejects_missing_wallet() {
 
 #[cfg(not(debug_assertions))]
 #[test]
-fn virtual_settlement_on_default_worker_stack_reaches_node_settings() {
-    check_callback(Callback::Settlement, RELEASE_WORKER);
-}
-
-#[cfg(not(debug_assertions))]
-#[test]
 fn recorded_real_bsc_sale_on_default_worker_stack() {
     check_real_sale(RELEASE_WORKER);
 }
@@ -47,10 +39,9 @@ fn recorded_real_bsc_sale_on_default_worker_stack() {
 // The Linux release workflow runs both callbacks with the deployed stack size.
 #[cfg(debug_assertions)]
 #[test]
-fn unoptimized_trade_and_virtual_settlement_propagate_local_refusals() {
+fn unoptimized_trade_and_sale_propagate_local_refusals() {
     let debug_worker = 16 * 1024 * 1024;
     check_callback(Callback::Trade, debug_worker);
-    check_callback(Callback::Settlement, debug_worker);
     check_real_sale(debug_worker);
 }
 
@@ -67,7 +58,6 @@ fn runtime(worker: &'static str, stack_size: usize) -> tokio::runtime::Runtime {
 fn check_callback(callback: Callback, stack_size: usize) {
     let worker = match callback {
         Callback::Trade => "trade-stack-test",
-        Callback::Settlement => "settlement-stack-test",
     };
     runtime(worker, stack_size).block_on(async {
         let trade: RecordedTrade = serde_json::from_str(include_str!(
@@ -79,10 +69,6 @@ fn check_callback(callback: Callback, stack_size: usize) {
             id: "base_dex",
             all: &["bsc_dex", "base_dex"],
         };
-        if matches!(callback, Callback::Settlement) {
-            ctx = ctx.with_account(&trade.account);
-        }
-        let db = ctx.journal.db().clone();
         let usdc = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
         let quote = Asset {
             chain: Some(ChainId("base".into())),
@@ -117,21 +103,13 @@ fn check_callback(callback: Callback, stack_size: usize) {
             remeasure: None,
         };
         let dex = BscDex::new(ctx);
-        dex.p.tokens.set(&[quote.clone(), trade.asset]);
+        dex.p.tokens.set(&[quote, trade.asset]);
         let adapter: Box<dyn Venue> = Box::new(dex);
         tokio::spawn(async move {
             assert_eq!(std::thread::current().name(), Some(worker));
             let venue = std::hint::black_box(adapter.as_ref());
             let (result, expected) = match callback {
                 Callback::Trade => (venue.trade(req).await, "Кошелёк DEX не выбран"),
-                Callback::Settlement => {
-                    let intent = settlement_intent::Request::Order(Box::new(req.clone()));
-                    let result = settlement_intent::scope(&db, "virtual", intent, async {
-                        venue.trade_settlement_swap(req, &quote).await
-                    })
-                    .await;
-                    (result, "bsc.node_http_rps")
-                }
             };
             let error = result.expect_err("expected a local refusal");
             assert_eq!(error.code, ErrorCode::NotConfigured);

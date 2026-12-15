@@ -85,16 +85,6 @@ pub async fn withdraw(
         .map_err(|e| super::errors::bad("не записаны параметры вывода HTX", &e.to_string()))?;
     let body = submitted.body(&req.address, &cid);
     let path = "/v1/dw/withdraw/api/create";
-    if crate::gateway::settlement_intent::active() {
-        let marker =
-            crate::gateway::pending::PendingRef {
-                parse: Some(serde_json::to_value(&submitted).map_err(|e| {
-                    super::errors::bad("не кодируются условия вывода", &e.to_string())
-                })?),
-                ..crate::gateway::pending::PendingRef::withdraw(&cid)
-            };
-        crate::gateway::settlement_intent::before_send(&marker).await?;
-    }
     let sent = rest::signed(ctx, Method::POST, path, vec![], Some(body), Op::Withdraw).await;
     let sent = sent.and_then(|d| {
         num::to_dec(&d).map(|n| n.to_string()).ok_or_else(|| {

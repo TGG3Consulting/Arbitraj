@@ -204,7 +204,6 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
             }
         }
         if !e.family.variant.dual_v2_execution()
-            || crate::gateway::quote_stage::settlement()
             || q.ctx.text("dex.router_mode").ok().as_deref() != Some("graph")
         {
             continue;

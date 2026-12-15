@@ -1,7 +1,11 @@
-//! Стойкий идентификатор денежного шага Base. Адаптер вызывает before_send с реальным client ID
+//! Стойкий идентификатор шага. Адаптер вызывает before_send с реальным client ID
 //! или хешем подписанной транзакции непосредственно перед POST. Повтор того же логического шага
 //! возвращает исходный идентификатор для сверки. За пределами связанного шага поведение прежнее.
-//! Решение Тиграна 28.11.2026: разрешение перед обменом шага — своя часть шага (part, ключ «шаг/часть»).
+//! Кто ставит шаг (scope): поручения RFQ площадки DEX (fermi, pancakex, ryze, hashflow, hanji); через before_send
+//! идёт бронь денег cash_order у бирж (решение 517 п. 8). Решение 539 (шаг 4, часть 3 удаления денежного круга):
+//! части шага круга (part / part_prior), поздняя сверка маршрута (checked) и проверка включений круга
+//! (settlement_proofs) удалены — их никто не ставил. Старые записи журнала (kind settlement_action /
+//! base_settlement_action) читаются как раньше (load, settlement_archive::result).
 use crate::{
     core::types::{TradeRequest, TradeResult, Transfer, WithdrawRequest},
     gateway::{
@@ -132,16 +136,6 @@ struct Action {
 
 tokio::task_local! { static ACTION: Action; }
 
-type Check = std::sync::Arc<dyn Fn(&PendingRef) -> GatewayResult<()> + Send + Sync>;
-tokio::task_local! { static CHECK: Check; }
-
-/// Поздняя сверка снимка маршрута перед записью первичного идентификатора и внешней отправкой.
-pub async fn checked<T>(
-    guard: impl Fn(&PendingRef) -> GatewayResult<()> + Send + Sync + 'static,
-    f: impl Future<Output = T>,
-) -> T {
-    CHECK.scope(std::sync::Arc::new(guard), f).await
-}
 /// Требуется ли этой операции сохранение идентификатора до отправки.
 pub fn active() -> bool {
     ACTION.try_with(|_| ()).is_ok()
@@ -164,28 +158,6 @@ pub async fn scope<T>(db: &Db, key: &str, operation: Request, f: impl Future<Out
             f,
         )
         .await
-}
-
-/// Решение Тиграна 28.11.2026: отдельная транзакция внутри того же шага (разрешение перед обменом) — под своим
-/// ключом «ключ шага/часть». Её nonce и хеш сохраняет before_send до отправки, как у самого шага; ключ шага при этом
-/// свободен для транзакции обмена. Принимает: имя части, работу. Возвращает: её результат. Вне шага — работа как есть.
-pub async fn part<T>(part: &str, f: impl Future<Output = T>) -> T {
-    match ACTION.try_with(Clone::clone) {
-        Ok(a) => {
-            let key = format!("{}/{part}", a.key);
-            ACTION.scope(Action { key, ..a }, f).await
-        }
-        Err(_) => f.await,
-    }
-}
-
-/// Сохранённая часть текущего шага (part). Возвращает: запись или None — часть не отправлялась или вне шага.
-/// Ошибки: SQLite, разбор записи.
-pub async fn part_prior(part: &str) -> Result<Option<Entry>, String> {
-    let Ok(a) = ACTION.try_with(Clone::clone) else {
-        return Ok(None);
-    };
-    load(&a.db, &format!("{}/{part}", a.key)).await
 }
 
 fn error(text: impl Into<String>) -> GatewayError {
@@ -214,13 +186,9 @@ pub async fn load(db: &Db, key: &str) -> Result<Option<Entry>, String> {
 
 /// Непосредственно перед внешней отправкой сохраняет реальный prepared ID. Только выигравший INSERT может отправить.
 pub async fn before_send(lookup: &PendingRef) -> GatewayResult<()> {
-    if let Ok(result) = CHECK.try_with(|guard| guard(lookup)) {
-        result?;
-    }
     crate::core::cash_order::track_legacy(lookup).await?;
     let action = ACTION.try_with(Clone::clone).ok();
     if crate::core::cash_order::active() {
-        super::settlement_proofs::verify().await?;
         let prepared = action
             .map(|a| {
                 let row = Entry::prepared(a.operation, lookup.clone());
@@ -236,30 +204,12 @@ pub async fn before_send(lookup: &PendingRef) -> GatewayResult<()> {
         .map_err(|e| error(e.to_string()))?;
     let id = action.key;
     let db = action.db;
-    let original = body.clone();
     let key = id.clone();
     let inserted = db.ledger().write(move |c| {
         c.execute("INSERT INTO core_state(kind,id,body,updated_at) SELECT ?1,?2,?3,?4 WHERE NOT EXISTS(SELECT 1 FROM core_state WHERE kind=?5 AND id=?2) ON CONFLICT(kind,id) DO NOTHING",
             params![KIND,key,body,Utc::now().to_rfc3339(),LEGACY])
     }).await.map_err(|e| error(e.to_string()))?;
     if inserted == 1 {
-        let ready = super::settlement_proofs::verify()
-            .await
-            .and_then(|()| CHECK.try_with(|guard| guard(lookup)).unwrap_or(Ok(())));
-        if let Err(reason) = ready {
-            // Управление ещё у единственного владельца INSERT, POST не начат.
-            // Убирается только его собственная нетронутая запись.
-            db.ledger()
-                .write(move |c| {
-                    c.execute(
-                        "DELETE FROM core_state WHERE kind=?1 AND id=?2 AND body=?3",
-                        params![KIND, id, original],
-                    )
-                })
-                .await
-                .map_err(|e| error(e.to_string()))?;
-            return Err(reason);
-        }
         return Ok(());
     }
     let prior = load(&db, &id)
@@ -274,9 +224,11 @@ pub async fn before_send(lookup: &PendingRef) -> GatewayResult<()> {
     .pending(prior.lookup))
 }
 
-pub(crate) async fn verify_cash_marker(lookup: &PendingRef) -> GatewayResult<()> {
-    super::settlement_proofs::verify().await?;
-    CHECK.try_with(|guard| guard(lookup)).unwrap_or(Ok(()))
+/// Проверка перед отправкой брони cash_order (core/cash_order_prepare.rs, решение 517 п. 8 — бронь не трогаем).
+/// Решение 539: проверки круга, которые здесь были (settlement_proofs — включения круга, checked — поздняя сверка
+/// маршрута), удалены — их никто не ставил, вне круга обе давали Ok. Ошибок нет.
+pub(crate) async fn verify_cash_marker(_lookup: &PendingRef) -> GatewayResult<()> {
+    Ok(())
 }
 pub(crate) fn remove_cash_marker(
     c: &rusqlite::Connection,

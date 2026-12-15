@@ -18,7 +18,7 @@ pub(super) mod prop_market;
 mod prop_oracle;
 pub(super) mod prop_profile;
 pub(super) mod routing;
-pub(super) use execute::{trade, trade_settlement};
+pub(super) use execute::trade;
 pub(super) use recovery::reconcile;
 mod dispatch;
 mod execute;

@@ -100,7 +100,6 @@ pub(super) async fn paid(
         return Err(bad());
     }
     send::canonical_receipt::verify(ctx, id, &receipt).await?;
-    send::canonical_receipt::observe(ctx, id, &receipt).await?;
     let (coin, stable) = if r.side == Side::Buy {
         (cash.received, cash.paid)
     } else {

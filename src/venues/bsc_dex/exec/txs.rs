@@ -17,8 +17,9 @@
 //! Решение 436 (А): у канала секвенсора с окном channel.cond_time_window_s — условие timestampMax от времени головы
 //! (send/sequencer_cond.rs head_time — до отправки). Решение 438: send_tipped — и knownAccounts пулов маршрута цикла
 //! (прочитаны на блоке плана, exec/pool_cond_read.rs) — к тому же условию.
-//! Денежный шаг круга (settlement_intent): резерв очереди до отправки; отказ всех каналов (ChannelRejected) — резерв
-//! снимается (exec/settlement_unsent.rs), как у обычной сделки очередь после отказа свободна.
+//! Шаг с журналом settlement_intent (поручения RFQ hashflow / hanji): резерв очереди до отправки; отказ всех каналов
+//! (ChannelRejected) — резерв снимается (exec/settlement_unsent.rs), как у обычной сделки очередь после отказа свободна.
+//! Решение 539: отметка транзакции денежного свопа круга (settlement_swap::marker) удалена — круга нет.
 //! Решение 496: после отправки — запись журнала send.sent с данными (send/sent_log.rs); журнал отмен и блок отправки
 //! передаются решению об очереди (send/settle.rs After.follow).
 //! Кто вызывает: exec/trade.rs, wallet/transfer.rs; send_capped — exec/executor/trade.rs, exec/cycle_exec.rs.
@@ -299,12 +300,6 @@ async fn send_with_gas(
         let hanji = super::super::hanji::execute::marker(ctx, signed.hash, nonce, &ready, need)?;
         let marker = rfq
             .or(hanji)
-            .or(super::settlement_swap::marker(
-                ctx,
-                signed.hash,
-                nonce,
-                &ready,
-            )?)
             .unwrap_or(crate::gateway::pending::PendingRef {
                 nonce: Some(nonce),
                 venue_ref: Some(signed.hash.to_string()),

@@ -276,7 +276,7 @@ fn only_an_executable_mixed_book_ticket_selects_the_outer_settlement_action() {
     use crate::core::types::{DexRoute, RouteMode};
     let id = B256::repeat_byte(23);
     let mut route = DexRoute {
-        mode: routing::mode(true, Some(id)),
+        mode: RouteMode::RaindexSettlement(Some(id)),
         legs: vec![],
         block: 101,
         gas_units: 100,
@@ -289,9 +289,9 @@ fn only_an_executable_mixed_book_ticket_selects_the_outer_settlement_action() {
     assert_eq!(routing::mixed_ticket(&route), None);
     route.executable = true;
     for mode in [
-        routing::mode(false, Some(id)),
-        routing::mode(false, None),
-        routing::mode(true, None),
+        RouteMode::Raindex(Some(id)),
+        RouteMode::Raindex(None),
+        RouteMode::RaindexSettlement(None),
     ] {
         route.mode = mode;
         assert_eq!(routing::mixed_ticket(&route), None);
@@ -304,7 +304,7 @@ fn only_an_executable_mixed_book_ticket_selects_the_outer_settlement_action() {
 #[tokio::test]
 async fn lost_response_keeps_the_original_outer_action_after_reopening_the_database() {
     use crate::{
-        core::types::{Asset, ChainId, DexRoute, Side, TradeRequest},
+        core::types::{Asset, ChainId, DexRoute, RouteMode, Side, TradeRequest},
         gateway::{pending::PendingRef, settlement_intent as intent},
         venues::bsc_dex::{
             exec::swap_ctx::SwapCtx,
@@ -352,7 +352,7 @@ async fn lost_response_keeps_the_original_outer_action_after_reopening_the_datab
         exit_position: false,
         remeasure: None,
         route: Some(DexRoute {
-            mode: routing::mode(true, Some(id)),
+            mode: RouteMode::RaindexSettlement(Some(id)),
             legs: vec![],
             block: 62262756,
             gas_units: 100,

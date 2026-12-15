@@ -148,13 +148,6 @@ impl Venue for Gate {
     fn settlement_account(&self) -> GatewayResult<String> {
         crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
     }
-    /// Ордер конверсии: POST /spot/orders с time_in_force ioc/fok и своим text (trade.rs, before_send до POST); сверка —
-    /// только GET /spot/orders/{order_id} и GET /spot/orders?status=finished (order_state::inspect); сумма котируемой —
-    /// filled_total «Total filled in quote currency» (https://www.gate.com/docs/developers/apiv4/en/#create-an-order,
-    /// SDK docs/Order.md). Возвращает true, ошибок нет.
-    fn supports_settlement_order(&self) -> bool {
-        true
-    }
     /// Gate возвращает запись currency_pair с id, base и quote; id использует BASE_QUOTE.
     /// https://www.gate.com/docs/developers/apiv4/en/spot/#list-currency-pairs
     fn matches_settlement_order(

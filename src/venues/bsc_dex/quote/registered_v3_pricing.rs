@@ -21,9 +21,7 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
     let Ok(payer) = signer::address(ctx) else {
         return Vec::new();
     };
-    let executor = if ctx.text("dex.router_mode").is_ok_and(|s| s == "graph")
-        && !crate::gateway::quote_stage::settlement()
-    {
+    let executor = if ctx.text("dex.router_mode").is_ok_and(|s| s == "graph") {
         executor::address(ctx).ok().flatten()
     } else {
         None

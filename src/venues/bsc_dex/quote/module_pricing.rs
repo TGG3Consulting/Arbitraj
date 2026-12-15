@@ -11,7 +11,7 @@ use super::{
     v2_wallet_sim::{V5Step, Wire},
     white_state::Head,
 };
-use crate::{core::types::RouteMode, gateway::quote_stage};
+use crate::core::types::RouteMode;
 use alloy_primitives::Bytes;
 
 pub(super) fn enabled(e: &Entry) -> bool {
@@ -27,8 +27,7 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
     let Ok(payer) = signer::address(ctx) else {
         return Vec::new();
     };
-    let graph =
-        !quote_stage::settlement() && ctx.text("dex.router_mode").ok().as_deref() == Some("graph");
+    let graph = ctx.text("dex.router_mode").ok().as_deref() == Some("graph");
     let mut quotes = Vec::new();
     let native=super::super::exec::native::is_native(ctx,&i.asset) || super::vista_pricing::cash(ctx,&i.usdt_ticker,i.usdt);
     for e in i.entries.iter().filter(|e| enabled(e) && (!native || native_module(e.family.variant))) {

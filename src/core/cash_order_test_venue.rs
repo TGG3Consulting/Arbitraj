@@ -77,9 +77,6 @@ impl Venue for Spot {
     fn supports_cash_reservation(&self) -> bool {
         true
     }
-    fn supports_settlement_order(&self) -> bool {
-        true
-    }
     fn supports_settlement_credit(&self) -> bool {
         true
     }

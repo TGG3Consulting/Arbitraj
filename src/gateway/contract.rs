@@ -179,10 +179,6 @@ pub trait Venue: Send + Sync {
         ))
     }
 
-    fn supports_settlement_order(&self) -> bool {
-        false
-    }
-
     /// Сверяет сохранённый символ реальной заявки с реквизитами расчётной пары.
     fn matches_settlement_order(
         &self,
@@ -212,19 +208,6 @@ pub trait Venue: Send + Sync {
             ErrorCode::NotApplicable,
             Some(self.id()),
             "Нет чтения окончательного исполнения по своему ID",
-        ))
-    }
-
-    /// Исполняет подготовленную сделку DEX с сохранением контекста квитанции до передачи в сеть.
-    async fn trade_settlement_swap(
-        &self,
-        _req: TradeRequest,
-        _quote: &Asset,
-    ) -> GatewayResult<TradeResult> {
-        Err(GatewayError::new(
-            ErrorCode::NotApplicable,
-            Some(self.id()),
-            "Нет подтверждаемого обмена DEX для расчётного маршрута",
         ))
     }
 

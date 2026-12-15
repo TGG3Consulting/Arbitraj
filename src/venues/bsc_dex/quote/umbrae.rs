@@ -21,8 +21,7 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
     let Ok(payer) = signer::address(ctx) else {
         return Vec::new();
     };
-    let graph = ctx.text("dex.router_mode").is_ok_and(|s| s == "graph")
-        && !crate::gateway::quote_stage::settlement();
+    let graph = ctx.text("dex.router_mode").is_ok_and(|s| s == "graph");
     let mut quotes = Vec::new();
     for e in i.entries.iter().filter(|e| e.family.variant.umbrae()) {
         let pool = e.pool.reference.address();

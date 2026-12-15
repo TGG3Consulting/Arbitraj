@@ -62,11 +62,6 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         ("withdrawOrderId", order_id.clone()),
     ];
     let lookup = PendingRef::withdraw(&order_id);
-    // Расчётный круг (gateway/settlement_intent.rs): свой withdrawOrderId — в журнал ДО POST; после потери ответа
-    // вывод ищется по нему в истории выводов (resolve.rs). Вне круга — как раньше.
-    if crate::gateway::settlement_intent::active() {
-        crate::gateway::settlement_intent::before_send(&lookup).await?;
-    }
     let data = rest::signed(
         ctx,
         Method::POST,

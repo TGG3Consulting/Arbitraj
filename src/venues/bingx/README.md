@@ -139,9 +139,10 @@
 
 ## Расчётный круг USDC Base (2026-11-28, ветка claude/settle-bingx)
 
+Решение 539 (шаг 4, часть 3 удаления денежного круга): шаг круга (settlement_intent::scope) у бирж никто не ставит — запись своего ID ордера / вывода в журнал шага до POST удалена; флаги ниже остались как признаки брони денег cash_order (решение 517 п. 8), сверка по своему ID — для ошибок со «чем найти» и старых записей.
+
 | Флаг контракта | Значение | Основание |
 | --- | --- | --- |
-| `supports_settlement_order` | true | trade.rs — свой `newClientOrderId` в журнал `settlement_intent::before_send` до POST; settle.rs — GET `/openApi/spot/v1/trade/query` по `orderId` / `clientOrderID`, проверка символа, своего ID, стороны, `origQty`, окончательного статуса; order_state.rs — `note_gross(cummulativeQuoteQty)` («Cumulative quote asset transacted quantity», docs-v3 «Query Order details») |
 | `supports_settlement_withdrawal` | true | transfers.rs — свой `withdrawOrderId` («Customer-defined withdrawal ID … less than 100 characters») в журнал до POST `/openApi/wallets/v1/capital/withdraw/apply`; resolve.rs — GET `/openApi/api/v3/capital/withdraw/history` с `withdrawOrderId` («When both the platform ID and withdraw order ID are passed as parameters, the query will be based on the platform ID»), запись сверяется по полю; статус — по `id` |
 | `supports_settlement_credit` | true | Решение Тиграна 28.11.2026: в круге Base после каждого зачисления на биржу ядро вызывает `deposit_to_trading`; перевод фонд → спот у BingX — fund_move.rs по `venue.deposit_to_spot` (решение 102), как в BSC |
 

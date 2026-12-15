@@ -113,15 +113,9 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
     }
     let ok = r.receipt.status == U64::from(1);
     if o.observed() {
-        if ok && parse.outer_account.is_some() && crate::gateway::settlement_proofs::active() {
-            send::canonical_receipt::observe(ctx, hash, &r.receipt)
-                .await
-                .map_err(|_| unknown())?;
-        } else {
-            send::canonical_receipt::verify(ctx, hash, &r.receipt)
-                .await
-                .map_err(|_| unknown())?;
-        }
+        send::canonical_receipt::verify(ctx, hash, &r.receipt)
+            .await
+            .map_err(|_| unknown())?;
     }
     if o.observed() {
         let filled = super::canonical(

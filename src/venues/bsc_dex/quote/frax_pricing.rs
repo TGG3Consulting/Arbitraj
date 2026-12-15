@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     core::types::RouteMode,
-    gateway::{errors::GatewayResult, quote_stage},
+    gateway::errors::GatewayResult,
 };
 use alloy_primitives::Bytes;
 
@@ -45,8 +45,7 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
     let Ok(payer) = signer::address(ctx) else {
         return Vec::new();
     };
-    let graph_allowed =
-        !quote_stage::settlement() && ctx.text("dex.router_mode").ok().as_deref() == Some("graph");
+    let graph_allowed = ctx.text("dex.router_mode").ok().as_deref() == Some("graph");
     let mut options = Vec::new();
     for entry in i.entries.iter().filter(|e| is_frax(e)) {
         let mut e = entry.clone();

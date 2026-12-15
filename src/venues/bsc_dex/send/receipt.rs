@@ -95,9 +95,9 @@ pub async fn read(ctx: &Ctx, hash: B256) -> GatewayResult<Option<Receipt>> {
     }
 }
 
-/// Что делает: квитанция и её глубина в денежном круге (send/canonical_receipt.rs observe_depth; вне круга — Ready).
-/// Принимает: хеш. Возвращает: None — квитанции нет; (квитанция, Ready) или (квитанция, Shallow) — в блоке, ждём
-/// глубину. Ошибки: узел; BadResponse — у OP Stack нет l1Fee; OutcomeUnknown — блок или позиция не совпали.
+/// Что делает: квитанция и её глубина (решение 539: глубина требовалась только денежному кругу — круг удалён, всегда
+/// Ready). Принимает: хеш. Возвращает: None — квитанции нет; (квитанция, Ready). Ошибки: узел; BadResponse — у OP Stack
+/// нет l1Fee.
 pub async fn read_depth(ctx: &Ctx, hash: B256) -> GatewayResult<Option<(Receipt, Depth)>> {
     let op_fee = super::gas_mode::receipt_needs_l1(ctx);
     let receipt: Option<Receipt> =
@@ -109,8 +109,7 @@ pub async fn read_depth(ctx: &Ctx, hash: B256) -> GatewayResult<Option<(Receipt,
         ));
     }
     let Some(r) = receipt else { return Ok(None) };
-    let depth = super::canonical_receipt::observe_depth(ctx, hash, &r).await?;
-    Ok(Some((r, depth)))
+    Ok(Some((r, Depth::Ready)))
 }
 
 /// Что делает: первая найденная квитанция среди наших хешей с её глубиной (для трекера, send/track.rs и track_l1.rs).

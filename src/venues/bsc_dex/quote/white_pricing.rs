@@ -13,7 +13,6 @@ use super::{
     white_state,
 };
 use crate::core::types::{PoolState, RouteMode};
-use crate::gateway::quote_stage;
 use alloy::sol_types::SolValue;
 use alloy_primitives::{Bytes, U256};
 
@@ -54,8 +53,7 @@ pub(super) async fn candidates(
         } else {
             white_state::preliminary(q, &e, payer)
         };
-        let allow_executor = !quote_stage::settlement()
-            && q.ctx.text("dex.router_mode").ok().as_deref() == Some("graph");
+        let allow_executor = q.ctx.text("dex.router_mode").ok().as_deref() == Some("graph");
         if allow_executor && let Ok(Some(target)) = executor::address(&q.ctx) {
             let mut base = e.clone();
             base.pool.fee_pips = Some(3000);

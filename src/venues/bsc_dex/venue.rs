@@ -30,21 +30,6 @@ use crate::gateway::urgency::{self, Urgency as Class, scope};
 
 #[async_trait]
 impl Venue for BscDex {
-    async fn trade_settlement_swap(
-        &self,
-        req: TradeRequest,
-        quote: &Asset,
-    ) -> GatewayResult<TradeResult> {
-        scope(
-            Class::Trade,
-            super::send::legacy_tip::scope(
-                &req,
-                Box::pin(exec::settlement_swap::trade(&self.p, req.clone(), quote)),
-            ),
-        )
-        .await
-    }
-
     fn supports_settlement_withdrawal(&self) -> bool {
         let ctx = &self.p.ctx;
         let (Ok(chain), Ok(ticker)) = (ctx.text("dex.chain"), ctx.text("venue.quote_asset")) else {
@@ -213,17 +198,6 @@ impl Venue for BscDex {
             )
             .await;
         }
-        if crate::gateway::quote_stage::settlement() {
-            let class = urgency::is_set().unwrap_or(Class::Quote);
-            let baseline = scope(class, self.p.quoting().quote(asset, side, qty)).await;
-            let baseline=Box::pin(super::native_rfq::routing::consider(&self.p,asset,side,qty,baseline)).await;
-            let baseline=super::raindex::routing::consider(&self.p,asset,side,qty,baseline).await;
-        let baseline=super::epsilon::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::pancakex::market::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::ryze::routing::consider(&self.p,asset,side,qty,baseline).await;
-            let baseline=super::fermi::routing::consider(&self.p,asset,side,qty,baseline).await;
-            return super::hanji::routing::consider(&self.p, asset, side, qty, baseline).await;
-        }
         let ordinary = async {
             let baseline = async {
                 // Решение 95: финальная котировка расчёта кандидата (ядро пересчитывает найденный оптимум) при exec.via_kyber —
@@ -280,9 +254,6 @@ impl Venue for BscDex {
         if super::quote::vista_pricing::cash_market(&self.p) {
             return self.quote(asset, side, qty).await.map(|q| q.fillable_qty);
         }
-        if crate::gateway::quote_stage::settlement() {
-            return self.quote(asset, side, qty).await.map(|q| q.fillable_qty);
-        }
         if super::rfq_active::active(&self.p, asset, Some(side))
             || (crate::gateway::quote_stage::is_final()
                 && self.p.ctx.flag("exec.via_kyber").unwrap_or(false))
@@ -311,16 +282,14 @@ impl Venue for BscDex {
         extra.extend(super::native_rfq::routing::breaks(&self.p, asset, side, max_qty));
         extra.extend(super::raindex::routing::breaks(&self.p,asset,side,max_qty));
         extra.extend(super::fermi::routing::breaks(&self.p, asset, side, max_qty));
-        if !crate::gateway::quote_stage::settlement() {
-            extra.extend(self.p.dexalot.breaks(&self.p,asset,side,max_qty));
-            extra.extend(self.p.airswap.breaks(&self.p,asset,side,max_qty));
-            extra.extend(self.p.zeroex.breaks(&self.p,asset,side,max_qty));
-            extra.extend(self.p.textile.breaks(&self.p,asset,side,max_qty));
-            extra.extend(super::hashflow::routing::breaks(
-                &self.p, asset, side, max_qty,
-            ));
-            extra.extend(super::gladius::routing::breaks(&self.p, asset, side, max_qty));
-        }
+        extra.extend(self.p.dexalot.breaks(&self.p,asset,side,max_qty));
+        extra.extend(self.p.airswap.breaks(&self.p,asset,side,max_qty));
+        extra.extend(self.p.zeroex.breaks(&self.p,asset,side,max_qty));
+        extra.extend(self.p.textile.breaks(&self.p,asset,side,max_qty));
+        extra.extend(super::hashflow::routing::breaks(
+            &self.p, asset, side, max_qty,
+        ));
+        extra.extend(super::gladius::routing::breaks(&self.p, asset, side, max_qty));
         if extra.is_empty() {
             return super::quote::breaks::breaks(&q, asset, side, route, max_qty, limit).await;
         }

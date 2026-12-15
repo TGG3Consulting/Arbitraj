@@ -19,8 +19,8 @@
 //!   GET /api/v2/spot/public/coins (Classic changelog 16.06.2026) — то же имя сети, что venue.base_network.
 //! - Явный отказ POST после spot → p2p — возврат p2p → spot (fund_move::undo_funding); статус для заявки — окно от
 //!   времени заявки (withdrawal_status_since), сеть и тикер заявки (mod.rs withdrawal_status_for).
-//! - Расчётный круг Base: clientOid («Client-defined unique ID») сохраняется до отправки через settlement_intent;
-//!   сверка после потери ответа — тот же поиск по clientOid в истории выводов (resolve.rs).
+//! - Сверка после потери ответа — поиск по clientOid («Client-defined unique ID») в истории выводов (resolve.rs).
+//!   Решение 539: запись clientOid в журнал шага денежного круга до отправки удалена (шаг круга никто не ставит).
 
 use chrono::Utc;
 use reqwest::Method;
@@ -54,12 +54,6 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     // Урок 7: поиск вывода после отправки нужен окну — проверяется до денег.
     records::window(ctx)?;
     let client_oid = order_rules::client_oid('w', &req.deal_id);
-    // Расчётный круг Base (gateway/settlement_intent.rs): свой clientOid сохраняется ДО любых действий с деньгами —
-    // и до перевода spot → p2p, и до POST. Только выигравший запись идёт дальше; повтор шага ядро ведёт сверкой по
-    // этому clientOid (resolve.rs), а не новым выводом и не вторым переводом. Вне круга порядок прежний.
-    if crate::gateway::settlement_intent::active() {
-        crate::gateway::settlement_intent::before_send(&PendingRef::withdraw(&client_oid)).await?;
-    }
     let moved = fund_move::to_funding(ctx, &req.asset.ticker, req.amount).await?;
     if let Some(m) = &moved {
         ctx.log(Level::Info, "venue.transfer", m.clone()).await;

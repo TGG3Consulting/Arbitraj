@@ -73,10 +73,6 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         "feeType": 1,
         "requestId": request_id,
     });
-    // Расчётный шаг: свой requestId сохраняется до POST (вне расчётного шага ничего не делает).
-    if crate::gateway::settlement_intent::active() {
-        crate::gateway::settlement_intent::before_send(&lookup(&request_id, sent_ms)).await?;
-    }
     let sent = rest::post(ctx, "/v5/asset/withdraw/create", &body, Op::Withdraw).await;
     let sent = sent.and_then(|d| {
         num::text_opt(&d, "id").ok_or_else(|| {

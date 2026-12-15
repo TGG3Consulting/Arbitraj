@@ -99,10 +99,8 @@ pub(in crate::venues::bsc_dex) async fn consider(
     {
         return old;
     }
-    let mixed = quote_stage::settlement();
     let competitor = old.as_ref().ok().filter(|q| {
-        (!mixed || quote_stage::settlement_quote_supported(q, quote_stage::is_final()))
-            && q.fillable_qty == qty
+        q.fillable_qty == qty
             && q.qty == qty
             && (!quote_stage::is_final() || q.route.as_ref().is_none_or(|r| r.executable))
     });
@@ -145,7 +143,7 @@ async fn candidate(
             return None;
         }
     };
-    if !profile.accepts_trade(quote_stage::settlement()) {
+    if !profile.accepts_trade(false) {
         skip(
             "в native_rfq.roles нет строки module <адрес> <хеш runtime> — свой размещённый модуль",
         );
@@ -167,18 +165,8 @@ async fn candidate(
         skip("нет готового канала отправки");
         return None;
     };
-    let mixed = quote_stage::settlement();
     if send::tip(&channels).is_some() {
         skip("канал-бандл с чаевыми (send::tip): оплата заявки в бандле не поддерживается");
-        return None;
-    }
-    if mixed
-        && (channels.is_empty()
-            || channels
-                .iter()
-                .any(|r| r.method != crate::core::types::SendMethod::Single))
-    {
-        skip("денежный шаг требует одиночного канала отправки");
         return None;
     }
     if p.lag.check(ctx).is_err() {
@@ -204,15 +192,10 @@ async fn candidate(
 
     let buy = side == Side::Buy;
     let amount = direct::ceil_units(if buy { quote_cash } else { qty }, di)?;
-    let limit = if mixed && !quote_stage::is_final() {
-        funds.allowance
-    } else {
-        funds.spend
-    };
     if amount < minimum_input {
         return None;
     }
-    if amount > limit {
+    if amount > funds.spend {
         skip(&funds.short(amount, i, module));
         return None;
     }
@@ -236,11 +219,7 @@ async fn candidate(
         avg_price: quote_cash.checked_div(qty)?,
         costs: vec![Cost::new(CostKind::Gas, cap, ticker.clone(), false)],
         route: Some(DexRoute {
-            mode: if mixed {
-                RouteMode::NativeRfqSettlement(None)
-            } else {
-                RouteMode::RfqIndicative
-            },
+            mode: RouteMode::RfqIndicative,
             legs: vec![],
             block: head.number,
             gas_units: 0,
@@ -304,11 +283,7 @@ async fn candidate(
     quote.avg_price = cash.checked_div(qty)?;
     quote.costs = vec![Cost::new(CostKind::Gas, gas, ticker, false)];
     quote.route = Some(DexRoute {
-        mode: if mixed {
-            RouteMode::NativeRfqSettlement(Some(checked.firm.proof.digest))
-        } else {
-            RouteMode::Rfq(checked.firm.proof.digest)
-        },
+        mode: RouteMode::Rfq(checked.firm.proof.digest),
         legs: vec![],
         block: checked.head.number.to(),
         gas_units: checked.gas,

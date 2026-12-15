@@ -137,8 +137,7 @@ pub fn read(s: &Store, at: At) -> GatewayResult<OwnNets> {
             at.venue.map(|v| crate::core::types::VenueId(v.into())),
             BSC,
             "Новая база: у биржи не задано ни одного имени сети (venue.bsc_network, venue.<сеть>_network) — \
-             задайте имя сети своего бота по живому ответу справочника сетей биржи (решение 533)"
-                .into(),
+             задайте имя сети своего бота по живому ответу справочника сетей биржи (решение 533)",
         ));
     }
     Ok(OwnNets { names, bsc })
@@ -152,8 +151,7 @@ pub fn name_of(s: &Store, at: At, chain: Option<&ChainId>) -> GatewayResult<Stri
         return Err(super::errors::GatewayError::new(
             super::errors::ErrorCode::NotConfigured,
             at.venue.map(|v| crate::core::types::VenueId(v.into())),
-            "Новая база: у монеты нет сети — имя сети биржи не определить, сети по умолчанию нет (решения 532, 533)"
-                .into(),
+            "Новая база: у монеты нет сети — имя сети биржи не определить, сети по умолчанию нет (решения 532, 533)",
         ));
     }
     let key = setting_of(chain);

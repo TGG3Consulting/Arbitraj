@@ -2,7 +2,9 @@
 # ARB start (Linux). Папка данных — data рядом с этим файлом. Интерфейс — http://127.0.0.1:8787 (только этот сервер).
 # Аргументы запуска — src/cli.rs; порт и размер буфера живых потоков можно поменять прямо здесь.
 # На сервере интерфейс наружу не открывать — заходить через SSH-туннель или VPN.
+# Второй процесс на том же сервере (своя папка данных и порт) — переменные ARB_DATA_DIR и ARB_LISTEN; не заданы —
+# прежние значения. Так порт не теряется, когда новая сборка распаковывается поверх (docs/notes/deploy-networks.md).
 set -e
 cd "$(dirname "$0")"
 chmod +x ./arb 2>/dev/null || true
-exec ./arb --data-dir data --listen 127.0.0.1:8787 --live-buffer 1000 --ui-dir ui
+exec ./arb --data-dir "${ARB_DATA_DIR:-data}" --listen "${ARB_LISTEN:-127.0.0.1:8787}" --live-buffer 1000 --ui-dir ui

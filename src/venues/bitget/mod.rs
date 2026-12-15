@@ -119,9 +119,6 @@ impl Venue for Bitget {
     fn settlement_account(&self) -> GatewayResult<String> {
         crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
     }
-    fn supports_settlement_order(&self) -> bool {
-        true
-    }
     /// Вывод USDC по Base: свой clientOid сохраняется до перевода и POST (transfers.rs), сверка после потери ответа —
     /// по clientOid в GET /api/v2/spot/wallet/withdrawal-records (resolve.rs). Ошибок нет.
     /// https://www.bitget.com/docs/catalog/classic-spot-account/classic-spot-account (Withdraw, Get Withdrawal Records)

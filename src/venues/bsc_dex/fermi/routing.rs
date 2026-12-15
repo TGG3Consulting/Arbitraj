@@ -34,11 +34,6 @@ pub(in crate::venues::bsc_dex) fn breaks(
     };
     let mut points = std::collections::BTreeSet::new();
     for book in p.slot_markets.current(p) {
-        if crate::gateway::quote_stage::settlement()
-            && super::prop_levels::Quoted::book(&book).is_none()
-        {
-            continue;
-        }
         if let Some(side) = book.sides.get(&(coin, side == Side::Buy)) {
             points.extend(side.breaks(max));
         }
@@ -69,12 +64,10 @@ pub(in crate::venues::bsc_dex) async fn consider(
     {
         return baseline;
     }
-    let mixed = crate::gateway::quote_stage::settlement();
     let candidates: Vec<_> = p
         .slot_markets
         .current(p)
         .into_iter()
-        .filter(|b| !mixed || super::prop_levels::Quoted::book(b).is_some())
         .filter_map(|b| candidate(p, b, asset, side, qty))
         .collect();
     if candidates.is_empty() {
@@ -83,11 +76,6 @@ pub(in crate::venues::bsc_dex) async fn consider(
     let old = if let Ok(b) = &baseline
         && b.fillable_qty == qty
         && b.qty == qty
-        && (!mixed
-            || crate::gateway::quote_stage::settlement_quote_supported(
-                b,
-                crate::gateway::quote_stage::is_final(),
-            ))
         && (!crate::gateway::quote_stage::is_final()
             || b.route.as_ref().is_none_or(|r| r.executable))
     {
@@ -140,11 +128,7 @@ pub(in crate::venues::bsc_dex) async fn consider(
     let mut best = baseline;
     let mut value = old;
     let mut ticket: Option<Prepared> = None;
-    for (prepared, mut q) in options.into_iter().flatten() {
-        if mixed && let Some(route) = q.route.as_mut() {
-            route.mode = RouteMode::PropSettlementSlot(None);
-            route.exec_note = Some("PropAMM: собственный однократный слот денежного шага".into());
-        }
+    for (prepared, q) in options.into_iter().flatten() {
         let score = match &prepared {
             Some(t) => super::firm::value(p, &q, t).await,
             None => hashflow::routing::total(p, &q).await,
@@ -181,12 +165,8 @@ pub(in crate::venues::bsc_dex) async fn consider(
         && let Ok(q) = best.as_mut()
         && let Some(route) = q.route.as_mut()
     {
-        let id = p.slot_markets.tickets.save(prepared, mixed);
-        route.mode = if mixed {
-            RouteMode::PropSettlementSlot(Some(id))
-        } else {
-            RouteMode::Slot(id)
-        };
+        let id = p.slot_markets.tickets.save(prepared, false);
+        route.mode = RouteMode::Slot(id);
     }
     best
 }

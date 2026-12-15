@@ -164,7 +164,6 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, h: Option<Head>) -> Vec<O
         };
         let shape = form(is_native, input, cached.wrapped);
         if !native_cash
-            && !crate::gateway::quote_stage::settlement()
             && e.family.executor_kind.is_some()
             && q.ctx.text("dex.router_mode").ok().as_deref() == Some("graph")
             && (!is_native || super::super::exec::executor::native_capable(&q.ctx))

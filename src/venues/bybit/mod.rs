@@ -130,12 +130,6 @@ impl Venue for Bybit {
         crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
     }
 
-    /// Ордер конверсии IOC: orderLinkId сохраняется до POST (trade.rs), оборот — cumExecValue (note_gross), сверка
-    /// после потери ответа — только чтением по orderLinkId (settlement.rs).
-    fn supports_settlement_order(&self) -> bool {
-        true
-    }
-
     /// Символ заявки = baseCoin + quoteCoin (факт записанного instruments-info, settlement.rs).
     /// https://bybit-exchange.github.io/docs/v5/market/instrument
     fn matches_settlement_order(

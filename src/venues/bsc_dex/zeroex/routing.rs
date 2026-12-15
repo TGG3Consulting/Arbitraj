@@ -144,7 +144,6 @@ pub(in crate::venues::bsc_dex) async fn consider(
 ) -> GatewayResult<Quote> {
     if !p.zeroex.any_live()
         || qty <= Decimal::ZERO
-        || quote_stage::settlement()
         || old.as_ref().is_err_and(|e| e.code != ErrorCode::NoRoute)
     {
         return old;

@@ -33,7 +33,6 @@ use tokio::time::Instant;
 
 use crate::core::types::{Asset, Cost, CostKind, Transfer, TransferStatus, WithdrawRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
-use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::{self, Op};
@@ -95,14 +94,6 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     let account = super::withdraw_diag::mark(ctx);
     let snap = super::withdraw_diag::snapshot(account, wallet, &req.asset.ticker);
     let epoch = crate::gateway::addr_book::key_epoch();
-    // Расчётный круг Base (контракт supports_settlement_withdrawal): свой withdrawOrderId сохраняется ядром ДО отправки
-    // (gateway/settlement_intent.rs before_send); после потери ответа вывод ищется по нему (settle.rs resolve_withdraw,
-    // история выводов с withdrawOrderId). Вне расчётного круга — как раньше, без записи.
-    let settling = crate::gateway::settlement_intent::active();
-    let lookup = PendingRef::withdraw(&order_id);
-    if settling {
-        crate::gateway::settlement_intent::before_send(&lookup).await?;
-    }
     let sent = rest::signed(ctx, Method::POST, path, params, Op::Withdraw)
         .await
         .map_err(|e|{
@@ -127,9 +118,9 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             match find_own(ctx, &order_id).await.ok().flatten() {
                 Some(rec) => match num::text_opt(&rec, "id") {
                     Some(id) => id,
-                    None => return Err(with_lookup(settling, e, &lookup)),
+                    None => return Err(e),
                 },
-                None => return Err(with_lookup(settling, e, &lookup)),
+                None => return Err(e),
             }
         }
         Err(e) => return Err(e),
@@ -206,17 +197,6 @@ pub(super) async fn find_own(ctx: &Ctx, order_id: &str) -> GatewayResult<Option<
 pub fn own_record<'a>(list: &'a [Value], order_id: &str) -> Option<&'a Value> {
     list.iter()
         .find(|r| num::text_opt(r, "withdrawOrderId").as_deref() == Some(order_id))
-}
-
-/// Что делает: в расчётном круге прикладывает к ошибке «итог неизвестен» свой withdrawOrderId (решение 231,
-/// gateway/pending.rs). Вне круга ошибка не меняется. Принимает: признак круга, ошибку, «чем найти».
-/// Возвращает: ошибку. Ошибок нет.
-fn with_lookup(settling: bool, e: GatewayError, lookup: &PendingRef) -> GatewayError {
-    if settling && e.pending.is_none() {
-        e.pending(lookup.clone())
-    } else {
-        e
-    }
 }
 
 /// Статус вывода по id Binance (idList). 0, 2, 4 → Pending; 6 → Sent; 3 → отказ с info; иное — BadResponse.

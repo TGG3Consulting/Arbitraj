@@ -33,14 +33,8 @@ impl Ticket {
         keccak256(id)
     }
 }
-/// В денежном круге у книги один журналируемый своп. Остальные источники RFQ остаются самостоятельными.
-pub(super) fn mode(mixed: bool, id: Option<B256>) -> RouteMode {
-    if mixed {
-        RouteMode::RaindexSettlement(id)
-    } else {
-        RouteMode::Raindex(id)
-    }
-}
+/// Билет старой записи денежного круга (RaindexSettlement, решение 539: круг удалён, такие маршруты больше не
+/// строятся) — для сверки и восстановления старых записей.
 pub(in crate::venues::bsc_dex) fn mixed_ticket(route: &DexRoute) -> Option<B256> {
     match route.mode {
         RouteMode::RaindexSettlement(id) if route.executable => id,
@@ -111,11 +105,9 @@ pub(in crate::venues::bsc_dex) async fn consider(
     let mut cutoff = if let Ok(q) = &old
         && q.fillable_qty == qty
         && (!quote_stage::is_final() || q.route.as_ref().is_none_or(|r| r.executable))
-        && (!quote_stage::settlement()
-            || quote_stage::settlement_quote_supported(q, quote_stage::is_final()))
     {
         let total = hashflow::routing::total(p, q).await;
-        if total.is_none() && !quote_stage::settlement() {
+        if total.is_none() {
             return old;
         }
         total
@@ -222,15 +214,6 @@ async fn candidate(
         skip("нет готового канала отправки");
         return None;
     };
-    if quote_stage::settlement()
-        && (channels.is_empty()
-            || channels
-                .iter()
-                .any(|r| r.method != crate::core::types::SendMethod::Single))
-    {
-        skip("денежный шаг требует одиночного канала отправки");
-        return None;
-    }
     if funds.native < num::to_units(gas_cap, 18)? {
         skip(&format!(
             "на кошельке {} меньше raindex.gas_budget_native нативной монеты на газ",
@@ -282,12 +265,7 @@ async fn candidate(
     } else {
         wanted
     };
-    let limit = if quote_stage::settlement() && head.is_none() {
-        funds.allowance
-    } else {
-        funds.spend
-    };
-    if budget > limit {
+    if budget > funds.spend {
         skip(&funds.short(budget, leg.pair().0, leg.target()));
         return None;
     }
@@ -374,7 +352,7 @@ async fn candidate(
             false,
         )],
         route: Some(DexRoute {
-            mode: mode(quote_stage::settlement(), ticket.as_ref().map(Ticket::id)),
+            mode: RouteMode::Raindex(ticket.as_ref().map(Ticket::id)),
             legs: vec![],
             block,
             gas_units: units,

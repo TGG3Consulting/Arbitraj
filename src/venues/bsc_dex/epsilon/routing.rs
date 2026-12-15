@@ -1,7 +1,7 @@
 //! Поиск денежной доли Epsilon с отдельной оценкой исходного approve, газа и публикации L1.
 use super::{model, wire::Saved, *};
 use crate::{
-    core::types::{Asset, Cost, CostKind, DexRoute, Quote, RouteMode, SendMethod, Side},
+    core::types::{Asset, Cost, CostKind, DexRoute, Quote, RouteMode, Side},
     gateway::{
         errors::{ErrorCode, GatewayResult},
         quote_stage,
@@ -77,13 +77,7 @@ impl Search<'_> {
             .epsilon
             .funds
             .get(p, state.config.chain, order.input, target, self.age)?;
-        let mixed = quote_stage::settlement();
-        let available = if mixed && self.h.is_none() {
-            funds.allowance
-        } else {
-            funds.spend
-        };
-        if order.amount > available || funds.native < num::to_units(self.gas, 18)? {
+        if order.amount > funds.spend || funds.native < num::to_units(self.gas, 18)? {
             return None;
         }
         let mut cost = self.gas;
@@ -146,11 +140,9 @@ impl Search<'_> {
             });
         }
         let money = num::to_decimal(cash, self.decs.1)?;
-        let mode = match (mixed, ticket.as_ref()) {
-            (true, Some(t)) => RouteMode::Orderbook(t.proof.call.calldata),
-            (true, None) => RouteMode::OrderbookIndicative,
-            (false, Some(t)) => RouteMode::Rfq(t.proof.call.calldata),
-            (false, None) => RouteMode::RfqIndicative,
+        let mode = match ticket.as_ref() {
+            Some(t) => RouteMode::Rfq(t.proof.call.calldata),
+            None => RouteMode::RfqIndicative,
         };
         let q = Quote {
             venue: ctx.venue(),
@@ -264,7 +256,6 @@ async fn pools(
         Ok(s) => s,
         Err(why) => return skip(p, &why, old),
     };
-    let mixed = quote_stage::settlement();
     let firm = quote_stage::is_final();
     let ready = match send::select(ctx, &p.stats) {
         Ok(r) if !r.is_empty() => r,
@@ -278,18 +269,14 @@ async fn pools(
             old,
         );
     }
-    if mixed && ready.iter().any(|r| r.method != SendMethod::Single) {
-        return skip(p, "денежный шаг требует одиночного канала отправки", old);
-    }
     let mut threshold = None;
     if let Ok(q) = &old
         && q.qty == qty
         && q.fillable_qty == qty
         && (!firm || q.route.as_ref().is_none_or(|r| r.executable))
-        && (!mixed || quote_stage::settlement_quote_supported(q, firm))
     {
         threshold = hashflow::routing::total(p, q).await;
-        if threshold.is_none() && !mixed {
+        if threshold.is_none() {
             return skip(p, "не посчитан итог котировки пулов для сравнения", old);
         }
     }

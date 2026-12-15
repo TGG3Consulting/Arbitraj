@@ -91,8 +91,8 @@
 
 ## Расчётный круг Base (USDT ↔ USDC)
 
-- `supports_settlement_order` — ордер по clientOid, окончательное состояние только GET (`order_state.rs` inspect), оборот
-  в USDT — `dealFunds` (`settlement_intent::note_gross`).
+Решение 539 (шаг 4, часть 3 удаления денежного круга): шаг круга (settlement_intent::scope) у бирж никто не ставит — запись своего ID ордера / вывода в журнал шага до POST удалена; флаги ниже остались как признаки брони денег cash_order (решение 517 п. 8), сверка по своему ID — для ошибок со «чем найти» и старых записей.
+
 - `supports_settlement_withdrawal` — Withdraw (V3) без клиентского ID; своя метка попытки — `remark`, сохраняется до POST,
   ищется в истории выводов (`settle_withdraw.rs`). Перед выводом USDC с trade на main — `venue.withdraw_from_trade`.
 - `supports_settlement_credit` — true безусловно (решение Тиграна 28.11.2026). Адрес депозита выбирается как в BSC

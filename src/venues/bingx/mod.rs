@@ -128,13 +128,6 @@ impl Venue for Bingx {
         crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
     }
 
-    /// Расчётный ордер USDC-USDT: свой newClientOrderId сохраняется до POST (trade.rs), сверка — только GET «Query
-    /// Order details» по orderId / clientOrderID (settle.rs), точная сумма котируемой — cummulativeQuoteQty
-    /// (order_state::result). Документация — шапка settle.rs.
-    fn supports_settlement_order(&self) -> bool {
-        true
-    }
-
     /// Символ сохранённой заявки = «asset-quote» (settle.rs::matches).
     fn matches_settlement_order(
         &self,

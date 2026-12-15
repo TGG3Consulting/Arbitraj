@@ -160,7 +160,7 @@ pub async fn trade(
                 && !sc.special())
                 .then(|| rebuild_of(q, env, &req, route, verify_mins.is_some(), (coin, usdt, decs), (is_native, wallet), &prep));
             let outgoing = send_swap(env, &slot, plan, guard, (&req, &sc), admission, rebuild);
-            let d = super::settlement_swap::with_parse(&sc, outgoing)
+            let d = outgoing
                 .await
                 .map_err(|e| {
                     sc.attach(super::swap_send::rejection_state(

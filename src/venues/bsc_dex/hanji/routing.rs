@@ -46,11 +46,10 @@ pub(in crate::venues::bsc_dex) fn active(p: &Parts) -> bool {
         && p.ctx.flag("hanji.trading").unwrap_or(false)
         && p.hanji.current(p).is_some()
 }
-pub(super) fn eligible_baseline(q: &Quote, qty: Decimal, firm: bool, mixed: bool) -> bool {
+pub(super) fn eligible_baseline(q: &Quote, qty: Decimal, firm: bool) -> bool {
     q.qty == qty
         && q.fillable_qty == qty
         && (!firm || q.route.as_ref().is_none_or(|r| r.executable))
-        && (!mixed || crate::gateway::quote_stage::settlement_quote_supported(q, firm))
 }
 /// Что делает: индикативная котировка и билет по одной книге. Ошибки: Err(причина) — объём не в единицах токена, у
 /// книги нет стороны или она не покрывает объём, средства кошелька не прочитаны, нет средств, разрешения или газа;
@@ -144,14 +143,7 @@ fn candidate_in(
         *why = "средства и разрешение кошелька не прочитаны".into();
         return None;
     };
-    let planned_credit =
-        crate::gateway::quote_stage::settlement() && !crate::gateway::quote_stage::is_final();
-    let spend = if planned_credit {
-        who.allowance
-    } else {
-        who.spend
-    };
-    if spend < budget {
+    if who.spend < budget {
         *why = "у кошелька не хватает средств или разрешения на бюджет книги".into();
         return None;
     }
@@ -273,14 +265,13 @@ pub(in crate::venues::bsc_dex) async fn consider(
         return noted(baseline, &format!("налоги монеты: {}", e.message));
     }
     let final_stage = crate::gateway::quote_stage::is_final();
-    let mixed = crate::gateway::quote_stage::settlement();
     let mut score = None;
     let mut best = None;
     if let Ok(q) = &baseline
-        && eligible_baseline(q, qty, final_stage, mixed)
+        && eligible_baseline(q, qty, final_stage)
     {
         score = hashflow::routing::total(p, q).await;
-        if score.is_none() && !mixed {
+        if score.is_none() {
             return noted(baseline, "полная стоимость исходной котировки не посчитана — сравнения нет");
         }
     }

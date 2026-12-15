@@ -155,13 +155,6 @@ impl Venue for Htx {
     fn settlement_account(&self) -> GatewayResult<String> {
         crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
     }
-    /// Ордер конверсии: buy-ioc / sell-ioc со своим client-order-id (trade.rs, before_send до POST); сверка — только
-    /// GET /v1/order/orders/getClientOrder (order_state::inspect; «within 8 hours», отменённый — 2 часа); сумма
-    /// котируемой — filled-cash-amount «The filled total in quote currency»
-    /// (https://huobiapi.github.io/docs/spot/v1/en/#get-the-order-detail-of-an-order-based-on-client-order-id).
-    fn supports_settlement_order(&self) -> bool {
-        true
-    }
     /// Подготовленный символ проверяется по контракту спотового ордера. https://huobiapi.github.io/docs/spot/v1/en/#get-the-order-detail-of-an-order-based-on-client-order-id
     fn matches_settlement_order(
         &self,

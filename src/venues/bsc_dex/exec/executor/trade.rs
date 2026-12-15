@@ -51,7 +51,7 @@ use super::super::swap_send::{rebuilt_notice, send_approvals, with_approve_gas};
 use super::super::trade::sides;
 use super::super::txs::{self, Env};
 use super::super::verify_gate::{self, Verified};
-use super::super::{market_receipt, result, settlement_swap, shiba_executor};
+use super::super::{market_receipt, result, shiba_executor};
 use super::super::{quoter_refetch, quoter_refetch_check};
 use super::call::{self, ExecCall};
 use super::prep_refetch::{self, Prepared};
@@ -260,11 +260,7 @@ pub async fn trade(
     });
     let submit = crate::gateway::tip_budget::scope(budget,submit);
     let submit = crate::venues::bsc_dex::send::tip_variants::with_trade(&req,&sc,submit);
-    let d = if sc.shiba.is_some() || sc.aktionariat.is_some() || sc.aqua.is_some() {
-        settlement_swap::with_parse(&sc, submit).await
-    } else {
-        submit.await
-    }.map_err(|e| sc.attach(e))?;
+    let d = submit.await.map_err(|e| sc.attach(e))?;
     drop(slot);
     let mut sc = SwapCtx { tip_bnb: d.tip_bnb, ..sc };
     let mut r = if sc.shiba.is_some() || sc.aktionariat.is_some() || sc.aqua.is_some() {

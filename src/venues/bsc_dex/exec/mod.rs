@@ -206,13 +206,10 @@ mod market_call;
 pub(super) mod market_approval;
 pub(super) mod market_receipt;
 pub mod result;
-pub(super) mod settlement_approve;
 pub mod settlement_swap;
 pub(super) mod settlement_unsent;
 #[cfg(test)]
 mod settlement_unsent_tests;
-#[cfg(test)]
-mod settlement_approve_tests;
 pub mod replace;
 pub mod single_rebuild;
 pub mod smart_legs;

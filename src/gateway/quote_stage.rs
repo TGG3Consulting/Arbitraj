@@ -11,6 +11,8 @@
 //! Кто вызывает: core/profit.rs (ставит признак, спрашивает final_external), venues/bsc_dex/venue.rs (читает в quote).
 //! От чего зависит: tokio (task_local), settings/read.rs.
 //! Настройки: exec.via_kyber [площадка DEX] — только чтение в final_external.
+//! Решение 539 (шаг 4, часть 3 удаления денежного круга): признак денежного шага (settlement / settlement_if,
+//! settlement_quote_supported) удалён — его никто не ставил после части 2 (решение 529).
 
 use std::future::Future;
 
@@ -21,7 +23,6 @@ use crate::settings::store::Store;
 tokio::task_local! {
     static CALC_DEADLINE: tokio::time::Instant;
     static FINAL: bool;
-    static SETTLEMENT: ();
     static BUY_BUDGET: Option<(VenueId, alloy_primitives::Address, rust_decimal::Decimal)>;
 
 }
@@ -83,18 +84,6 @@ pub fn is_final() -> bool {
     FINAL.try_with(|f| *f).unwrap_or(false)
 }
 
-/// Денежный маршрут требует восстановления каждого рыночного действия по одному сохранённому ID.
-pub async fn settlement_if<F: Future>(on: bool, work: F) -> F::Output {
-    if on {
-        SETTLEMENT.scope((), work).await
-    } else {
-        work.await
-    }
-}
-pub fn settlement() -> bool {
-    SETTLEMENT.try_with(|_| ()).is_ok()
-}
-
 /// Применимость собственного лимита финальных запросов KyberSwap.
 pub fn kyber_final(settings: &Store, venue: &VenueId) -> bool {
     settings
@@ -106,33 +95,6 @@ pub fn kyber_final(settings: &Store, venue: &VenueId) -> bool {
             },
         )
         .unwrap_or(false)
-}
-
-/// Проверяет, что исполнитель может восстановить ровно одно действие денежного маршрута.
-/// Решение Тиграна 28.11.2026: газ разрешения (CostKind::ApproveGas) — обычный расход, а не отказ, у прямого и умного
-/// маршрута: их исполнитель круга сам отправляет недостающее разрешение отдельной транзакцией перед обменом
-/// (venues/bsc_dex/exec/settlement_approve.rs). У остальных режимов разрешение по-прежнему — отказ.
-pub fn settlement_quote_supported(q: &crate::core::types::Quote, firm: bool) -> bool {
-    use crate::core::types::{CostKind, RouteMode};
-    let self_approve = q
-        .route
-        .as_ref()
-        .is_some_and(|r| matches!(r.mode, RouteMode::Direct | RouteMode::Smart));
-    q.route.as_ref().is_some_and(|r| match r.mode {
-        RouteMode::Direct | RouteMode::Smart | RouteMode::Orderbook(_) | RouteMode::Relay(_) => {
-            r.executable
-        }
-        RouteMode::OrderbookIndicative | RouteMode::RelayIndicative => !firm,
-        RouteMode::NativeRfqSettlement(Some(_))
-        | RouteMode::RaindexSettlement(Some(_))
-        | RouteMode::PancakeX(Some(_))
-        | RouteMode::PropSettlementSlot(Some(_)) => r.executable,
-        RouteMode::NativeRfqSettlement(None)
-        | RouteMode::RaindexSettlement(None)
-        | RouteMode::PancakeX(None)
-        | RouteMode::PropSettlementSlot(None) => !firm,
-        _ => false,
-    }) && (self_approve || !q.costs.iter().any(|c| c.kind == CostKind::ApproveGas))
 }
 
 #[cfg(test)]

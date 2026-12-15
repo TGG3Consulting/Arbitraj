@@ -178,7 +178,7 @@ pub(in crate::venues::bsc_dex) async fn consider(
             return base;
         }
     }
-    if quote_stage::is_final() || quote_stage::settlement() {
+    if quote_stage::is_final() {
         let id = t.offer.hash;
         p.pancakex.store(t);
         if let Some(r) = q.route.as_mut() {

@@ -140,12 +140,6 @@ impl Venue for Mexc {
         crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
     }
 
-    /// Ордер конверсии: свой newClientOrderId сохраняется до POST (trade.rs), итог — по GET /api/v3/order
-    /// (settle_order.rs), точный cumulativeQuoteQty — ядру (order_state::result).
-    fn supports_settlement_order(&self) -> bool {
-        true
-    }
-
     /// Символ заявки равен символу пары asset/quote из exchangeInfo (settle_order::matches).
     /// https://www.mexc.com/api-docs/spot-v3/market-data-endpoints/exchange-information
     fn matches_settlement_order(

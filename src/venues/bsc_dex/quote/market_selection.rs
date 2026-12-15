@@ -123,14 +123,6 @@ impl Quoting {
             else {
                 continue;
             };
-            if crate::gateway::quote_stage::settlement()
-                && !crate::gateway::quote_stage::settlement_quote_supported(
-                    &other,
-                    crate::gateway::quote_stage::is_final(),
-                )
-            {
-                continue;
-            }
             best = Ok(match best {
                 Ok(first) => v2_execution::choose(self, first, other, usdt_dec).await,
                 Err(e)

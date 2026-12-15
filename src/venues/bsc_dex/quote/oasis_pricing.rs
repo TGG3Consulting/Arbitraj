@@ -19,7 +19,7 @@ use super::{
 };
 use crate::{
     core::types::RouteMode,
-    gateway::{errors::GatewayResult, quote_stage},
+    gateway::errors::GatewayResult,
 };
 use alloy_primitives::{Address, Bytes};
 pub(in crate::venues::bsc_dex) fn is_oasis(e: &Entry) -> bool {
@@ -58,8 +58,7 @@ pub(super) async fn candidates(q: &Quoting, i: &Input, head: Option<Head>) -> Ve
         return Vec::new();
     };
     let mut options = Vec::new();
-    let graph =
-        !quote_stage::settlement() && ctx.text("dex.router_mode").ok().as_deref() == Some("graph");
+    let graph = ctx.text("dex.router_mode").ok().as_deref() == Some("graph");
     for entry in i.entries.iter().filter(|e| is_oasis(e)) {
         for adapter in [false, true] {
             if adapter && (!graph || entry.family.executor_kind.is_none()) {

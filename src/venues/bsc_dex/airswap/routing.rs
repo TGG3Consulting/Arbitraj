@@ -25,7 +25,6 @@ pub(in crate::venues::bsc_dex) async fn consider(
     old: GatewayResult<Quote>,
 ) -> GatewayResult<Quote> {
     if !available(p)
-        || quote_stage::settlement()
         || qty <= Decimal::ZERO
         || old.as_ref().is_err_and(|e| e.code != ErrorCode::NoRoute)
     {

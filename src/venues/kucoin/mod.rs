@@ -186,12 +186,9 @@ impl Venue for Kucoin {
     ) -> GatewayResult<(crate::storage::cex_funds::Balance, rust_decimal::Decimal)> {
         cash_balance::read(&self.ctx, &self.fees, &self.cash_feed, req, p, currency).await
     }
-    fn supports_settlement_order(&self) -> bool {
-        true
-    }
-    /// Расчётный круг Base: метка попытки вывода (remark) сохраняется до POST, после потери ответа вывод ищется в
-    /// истории выводов по ней (settle_withdraw.rs). У Withdraw (V3) нет клиентского ID — только remark, который
-    /// возвращает Get Withdrawal History: https://www.kucoin.com/docs-new/api-3470146, https://www.kucoin.com/docs-new/api-3470145
+    /// Вывод с меткой remark; после потери ответа вывод ищется в истории выводов по ней (settle_withdraw.rs). У
+    /// Withdraw (V3) нет клиентского ID — только remark, который возвращает Get Withdrawal History:
+    /// https://www.kucoin.com/docs-new/api-3470146, https://www.kucoin.com/docs-new/api-3470145
     fn supports_settlement_withdrawal(&self) -> bool {
         true
     }

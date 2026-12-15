@@ -55,12 +55,6 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         "withdrawOrderId": own_id,
         "withdrawalType": "0",
     });
-    if crate::gateway::settlement_intent::active() {
-        crate::gateway::settlement_intent::before_send(
-            &crate::gateway::pending::PendingRef::withdraw(&own_id),
-        )
-        .await?;
-    }
     let sent = rest::signed(
         ctx,
         Method::POST,

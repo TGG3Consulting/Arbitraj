@@ -67,6 +67,7 @@ fn file(with_chain: bool) -> Vec<Entry> {
     }
     let f = fmt::File {
         version: fmt::FORMAT_VERSION,
+        new_base: false,
         setting: v,
         secrets: None,
     };
@@ -98,7 +99,7 @@ async fn new_base_keys_get_net() {
     assert!(gt.contains(BSC_KEY) && base.contains(BASE_KEY.trim_end_matches("@base")));
     let s = store("new-file", true).await;
     let mut r = Report::default();
-    apply(&s, file(true), &mut r).await.unwrap();
+    apply(&s, file(true), false, &mut r).await.unwrap();
     let ok = applied(&r);
     assert!(ok.contains(&format!("dex:{BSC_KEY}@bsc")), "{ok:?}");
     assert!(ok.contains(&format!("dex:{BASE_KEY}")), "{ok:?}");
@@ -122,7 +123,7 @@ async fn new_base_keys_get_net() {
     .await
     .unwrap();
     let mut r = Report::default();
-    apply(&t, file(false), &mut r).await.unwrap();
+    apply(&t, file(false), false, &mut r).await.unwrap();
     assert!(applied(&r).contains(&format!("dex:{BSC_KEY}@bsc")));
     read_by(&t, "bsc_dex", &format!("{BSC_KEY}@bsc"));
 }
@@ -131,7 +132,7 @@ async fn new_base_keys_get_net() {
 async fn new_base_no_net_refused() {
     let s = store("new-none", true).await;
     let mut r = Report::default();
-    apply(&s, file(false), &mut r).await.unwrap();
+    apply(&s, file(false), false, &mut r).await.unwrap();
     let refused: Vec<_> = r
         .failed
         .iter()
@@ -155,7 +156,7 @@ async fn new_base_no_net_refused() {
 async fn legacy_base_unchanged() {
     let s = store("legacy", false).await;
     let mut r = Report::default();
-    apply(&s, file(true), &mut r).await.unwrap();
+    apply(&s, file(true), false, &mut r).await.unwrap();
     let ok = applied(&r);
     assert!(ok.contains(&format!("dex:{BSC_KEY}")), "{ok:?}");
     assert!(ok.contains(&format!("dex:{BASE_KEY}")), "{ok:?}");

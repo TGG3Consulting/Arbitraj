@@ -12,19 +12,24 @@
 //! применяется, причина в отчёте импорта (не молча). Тикерные id монет (старые, решение 211 — запасное чтение по тикеру
 //! core/blacklist.rs manual), другие области (площадка, событие, канал, «площадка + тип» — без сети) и вся старая
 //! база — как раньше, байт в байт.
+//! dex.venues файла старой базы (fmt::File.new_base = нет) в новой базе — bsc_dex в начало списка (venues_in).
 //! Секреты (секция [secrets]) сюда не приходят — их ставит api/settings_io.rs; значения в причины не попадают.
 //! Кто вызывает: api/settings_io.rs (import), тесты tests/settings_import_537.rs.
 //! От чего зависит: api/settings_io.rs (Report), api/settings_io_fmt.rs (Entry, toml_to_json), settings (Store, Scope,
 //! check_dex_id, is_address_id, SetError), venues/bsc_dex/ctx_place.rs (BSC_ID), venues/bingx/symbols_qty.rs (SETTING).
-//! Настройки: dex.chain [площадка DEX / вся система] — только читает (файл или база); пишет все обычные настройки.
+//! Настройки: dex.chain [площадка DEX / вся система] — только читает (файл или база); dex.venues — дополняет (выше);
+//! пишет все обычные настройки.
 
 use std::collections::HashMap;
+
+use serde_json::Value;
 
 use crate::settings::scope::{check_dex_id, is_address_id};
 use crate::settings::store::{SetError, Store};
 use crate::settings::value::Scope;
 use crate::storage::db::DbError;
 use crate::venues::bsc_dex::ctx::BSC_ID;
+use crate::venues::bsc_dex::dex_venues::SETTING as VENUES;
 
 use super::settings_io::Report;
 use super::settings_io_fmt::{Entry, toml_to_json};
@@ -118,9 +123,15 @@ fn owner_chain(s: &Store, file: &HashMap<String, String>) -> Option<String> {
 
 /// Что делает: применяет записи файла поштучно через Store::set (автор «import»): негодные — в отчёт с причиной.
 /// В отчёте применённых — область, в которую записано (у ключа «DEX» новой базы — с «@сеть», решение 537).
-/// Принимает: хранилище, записи файла, отчёт. Возвращает: Ok — все записи пройдены.
-/// Ошибки: сбой базы при записи — останавливает импорт (не вина записи).
-pub async fn apply(s: &Store, entries: Vec<Entry>, report: &mut Report) -> Result<(), DbError> {
+/// dex.venues файла старой базы в новой базе — с bsc_dex в начале (venues_in), строка — в report.notes.
+/// Принимает: хранилище, записи файла, выгружен ли файл из новой базы (fmt::File.new_base), отчёт.
+/// Возвращает: Ok — все записи пройдены. Ошибки: сбой базы при записи — останавливает импорт (не вина записи).
+pub async fn apply(
+    s: &Store,
+    entries: Vec<Entry>,
+    from_new: bool,
+    report: &mut Report,
+) -> Result<(), DbError> {
     let file = chains(&entries);
     for e in entries {
         let scope = match scope_in(s, &e.name, &e.scope, &file) {
@@ -137,12 +148,36 @@ pub async fn apply(s: &Store, entries: Vec<Entry>, report: &mut Report) -> Resul
                 continue;
             }
         };
+        let old_file = !s.legacy_base() && !from_new;
+        let (value, note) = venues_in(&e.name, &scope, value, old_file);
         let written = scope.to_key();
         match s.set(&e.name, scope, Some(value), AUTHOR).await {
-            Ok(_) => report.ok(&e.name, &written),
+            Ok(_) => {
+                report.ok(&e.name, &written);
+                report.notes.extend(note);
+            }
             Err(SetError::Db(err)) => return Err(err),
             Err(err) => report.fail(&e.name, &e.scope, err.to_string()),
         }
     }
     Ok(())
+}
+
+/// Что делает: решение 537 — dex.venues в старой базе — площадки СВЕРХ bsc_dex (она всегда в составе), в новой —
+/// полный список (venues/bsc_dex/dex_venues.rs all, решение 531). Файл старой базы в новой базе: bsc_dex — в начало
+/// списка, если её нет (смысл файла сохраняется). Другое (не dex.venues «вся система», не список, файл новой базы,
+/// старая база) — как есть. Принимает: имя, область, значение, файл ли старой базы в новой базе.
+/// Возвращает: значение для записи и строку отчёта, если список дополнен. Ошибок нет: неверный вид — откажет Store::set.
+fn venues_in(name: &str, scope: &Scope, value: Value, old_file: bool) -> (Value, Option<String>) {
+    let Some(list) = value.as_array() else {
+        return (value, None);
+    };
+    let skip = !old_file || name != VENUES || *scope != Scope::Global;
+    if skip || list.iter().any(|v| v.as_str().map(str::trim) == Some(BSC_ID)) {
+        return (value, None);
+    }
+    let mut full = vec![Value::String(BSC_ID.to_string())];
+    full.extend(list.iter().cloned());
+    let note = format!("{VENUES}: добавлена {BSC_ID} (файл старой базы)");
+    (Value::Array(full), Some(note))
 }

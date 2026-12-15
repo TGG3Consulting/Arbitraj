@@ -14,7 +14,8 @@
 //!      как есть (base64), без расшифровки (docs/SECURITY.md). Для скачивания.
 //! POST /api/settings/import — тело TOML (чистые настройки ИЛИ полный бэкап); проверяет и применяет
 //!      настройки поштучно, а при наличии секции [secrets] ставит зашифрованное хранилище и блокирует его;
-//!      JSON-отчёт {applied, failed, secrets_installed, secrets_error}.
+//!      JSON-отчёт {applied, failed, secrets_installed, secrets_error, notes}. Решение 537: экспорт новой базы пишет
+//!      new_base = true (settings_io_fmt.rs); notes — что импорт поменял в значениях (и в журнал settings.import).
 
 use axum::Json;
 use axum::body::Body;
@@ -24,6 +25,8 @@ use axum::response::Response;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde::{Deserialize, Serialize};
+
+use crate::storage::journal::Level;
 
 use super::settings_io_apply as apply;
 use super::settings_io_fmt as fmt;
@@ -55,6 +58,9 @@ pub struct Report {
     /// Причина, если секция [secrets] была, но установить не удалось (не наш формат, сбой записи).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secrets_error: Option<String>,
+    /// Решение 537: что импорт поменял в значениях («dex.venues: добавлена bsc_dex (файл старой базы)»).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 impl Report {
@@ -122,6 +128,8 @@ pub async fn export(
     };
     let file = fmt::File {
         version: fmt::FORMAT_VERSION,
+        // Решение 537: метка новой базы — импорт отличает файл старой базы (поля нет).
+        new_base: !st.settings.legacy_base(),
         setting,
         secrets,
     };
@@ -149,10 +157,17 @@ pub async fn import(State(st): State<AppState>, body: String) -> Result<Json<Rep
     let file: fmt::File =
         toml::from_str(&body).map_err(|e| ApiError::bad(format!("Не разобрать TOML: {e}")))?;
     let mut report = Report::default();
-    // Поштучно через Store::set; решение 537 — ключи «DEX» без «@» в новой базе (api/settings_io_apply.rs).
-    apply::apply(&st.settings, file.setting, &mut report)
+    // Поштучно через Store::set; решение 537 — ключи без сети и dex.venues файла старой базы в новой базе
+    // (api/settings_io_apply.rs); что поменяно в значениях — в отчёт и журнал settings.import.
+    apply::apply(&st.settings, file.setting, file.new_base, &mut report)
         .await
         .map_err(ApiError::internal)?;
+    for n in &report.notes {
+        let _ = st
+            .journal
+            .write(Level::Info, "settings.import", None, n.clone(), None)
+            .await;
+    }
     // Полный бэкап: ставим зашифрованное хранилище секретов как есть (расшифровки нет). Хранилище при этом
     // блокируется — пользователь разблокирует его исходным паролем. Ошибка установки — в отчёт, не 500.
     if let Some(s) = file.secrets {

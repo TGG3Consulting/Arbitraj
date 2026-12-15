@@ -76,6 +76,7 @@ fn file(with_chain: bool) -> Vec<Entry> {
         .collect();
     let f = fmt::File {
         version: fmt::FORMAT_VERSION,
+        new_base: false,
         setting,
         secrets: None,
     };
@@ -112,7 +113,7 @@ async fn new_base_coin_keys_read_by_core() {
     assert!(gt.to_lowercase().contains(CAKE));
     let s = store("new", true).await;
     let mut r = Report::default();
-    apply(&s, file(true), &mut r).await.unwrap();
+    apply(&s, file(true), false, &mut r).await.unwrap();
     assert!(r.failed.is_empty());
     let ok = applied(&r);
     let net = format!("coin:{CAKE}@bsc");
@@ -147,7 +148,7 @@ async fn new_base_coin_keys_read_by_core() {
 async fn new_base_coin_no_net_refused() {
     let s = store("new-none", true).await;
     let mut r = Report::default();
-    apply(&s, file(false), &mut r).await.unwrap();
+    apply(&s, file(false), false, &mut r).await.unwrap();
     let refused: BTreeSet<String> = r.failed.iter().map(|f| f.name.clone()).collect();
     let want: BTreeSet<String> = MOVED.split_whitespace().map(String::from).collect();
     assert_eq!(refused, want);
@@ -170,7 +171,7 @@ async fn new_base_coin_no_net_refused() {
 async fn legacy_base_coin_unchanged() {
     let s = store("legacy", false).await;
     let mut r = Report::default();
-    apply(&s, file(true), &mut r).await.unwrap();
+    apply(&s, file(true), false, &mut r).await.unwrap();
     assert!(r.failed.is_empty());
     let ok = applied(&r);
     assert!(ok.iter().all(|(_, sc)| !sc.contains('@')), "{ok:?}");

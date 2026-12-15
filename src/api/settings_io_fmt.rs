@@ -7,6 +7,7 @@
 //!
 //! Формат файла (версия FORMAT_VERSION). Один файл служит обоим режимам:
 //!   version = 1
+//!   new_base = true                  # решение 537: выгружен из новой базы; нет строки — старая база (живая BSC)
 //!   [[setting]]
 //!   name  = "money.min_profit_usd"   # имя настройки (docs/SETTINGS.md)
 //!   scope = "global"                 # область как в SQLite (Scope::to_key): global, venue:bingx, coin:CAKE, …
@@ -16,7 +17,6 @@
 //!   [secrets]
 //!   blob = "…base64…"                # ЗАШИФРОВАННЫЙ файл хранилища секретов КАК ЕСТЬ (docs/SECURITY.md),
 //!                                    # base64 только для переноса; открытым текстом секретов тут нет.
-//! Без секции [secrets] файл — чистый экспорт настроек (как «Экспорт настроек»).
 
 use serde::{Deserialize, Serialize};
 
@@ -43,13 +43,16 @@ pub struct Secrets {
     pub blob: String,
 }
 
-/// Весь файл: версия формата, список записей и — в полном бэкапе — зашифрованные секреты.
-/// Пустой список настроек допустим (ничего ещё не задано). Секция secrets необязательна.
-/// Поля-таблицы (setting, secrets) идут после скалярных (version) — требование формата TOML.
+/// Весь файл: версия формата, метка базы, список записей и — в полном бэкапе — зашифрованные секреты.
+/// Пустой список настроек допустим. Поля-таблицы (setting, secrets) — после скалярных (требование TOML).
 #[derive(Debug, Serialize, Deserialize)]
 pub struct File {
     #[serde(default = "default_version")]
     pub version: u32,
+    /// Решение 537: файл выгружен из новой базы (метка storage/base_mark.rs). Нет поля — старая база: экспорт старой
+    /// базы его не пишет (файл прежний), файлы до решения 537 — старая база.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_base: bool,
     #[serde(default)]
     pub setting: Vec<Entry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -73,13 +76,7 @@ pub fn json_to_toml(v: &serde_json::Value) -> Result<toml::Value, String> {
                 toml::Value::String(n.to_string())
             }
         }
-        J::Array(a) => {
-            let mut out = Vec::with_capacity(a.len());
-            for x in a {
-                out.push(json_to_toml(x)?);
-            }
-            toml::Value::Array(out)
-        }
+        J::Array(a) => toml::Value::Array(a.iter().map(json_to_toml).collect::<Result<_, _>>()?),
         J::Null => return Err("значение не задано".into()),
         J::Object(_) => return Err("значение-объект настройкой не бывает".into()),
     })
@@ -96,11 +93,7 @@ pub fn toml_to_json(v: &toml::Value) -> Result<serde_json::Value, String> {
         T::Float(f) => serde_json::Value::from(*f),
         T::Boolean(b) => serde_json::Value::Bool(*b),
         T::Array(a) => {
-            let mut out = Vec::with_capacity(a.len());
-            for x in a {
-                out.push(toml_to_json(x)?);
-            }
-            serde_json::Value::Array(out)
+            serde_json::Value::Array(a.iter().map(toml_to_json).collect::<Result<_, _>>()?)
         }
         T::Datetime(_) => return Err("дата/время значением настройки не бывает".into()),
         T::Table(_) => return Err("таблица значением настройки не бывает".into()),
@@ -136,6 +129,7 @@ mod tests {
     fn file_serializes_and_parses() {
         let file = File {
             version: FORMAT_VERSION,
+            new_base: false,
             setting: vec![
                 Entry {
                     name: "money.min_profit_usd".into(),
@@ -171,6 +165,7 @@ mod tests {
     fn backup_carries_encrypted_blob() {
         let file = File {
             version: FORMAT_VERSION,
+            new_base: false,
             setting: vec![Entry {
                 name: "money.min_profit_usd".into(),
                 scope: "global".into(),
@@ -189,12 +184,14 @@ mod tests {
         );
     }
 
-    /// Версия необязательна: файл без строки version разбирается как текущий формат.
+    /// Версия и метка базы необязательны: файл без них разбирается как текущий формат старой базы.
     #[test]
     fn version_defaults_when_absent() {
         let text = "[[setting]]\nname = \"a.b\"\nscope = \"global\"\nvalue = \"1\"\n";
         let parsed: File = toml::from_str(text).expect("из TOML");
         assert_eq!(parsed.version, FORMAT_VERSION);
+        // Решение 537: нет строки new_base — файл старой базы.
+        assert!(!parsed.new_base);
         assert_eq!(parsed.setting.len(), 1);
     }
 }

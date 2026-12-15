@@ -296,6 +296,7 @@ async fn reload_and_export_import_round_trip() {
     // Экспорт → TOML → импорт в новую базу (шаги api/settings_io.rs).
     let file = fmt::File {
         version: fmt::FORMAT_VERSION,
+        new_base: false,
         setting: a
             .iter()
             .map(|(n, sc, v)| fmt::Entry {

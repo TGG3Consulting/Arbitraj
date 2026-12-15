@@ -79,7 +79,10 @@ pub async fn compute(
     let dec = |name: &str| s.decimal(name, SAt::default()).map_err(|e| e.message);
     let search_cap = dec("card.max_search_usdt")?;
     // Решение 242: пороги — площадки и типа направления, как у решения о сделке (из того же хранилища).
-    let (min_usd, min_pct) = super::venue_dir::thresholds(s, super::venue_dir::of(core, d))?;
+    let (min_usd, min_pct) =
+        super::venue_dir::thresholds_net(s, super::venue_dir::of(core, d), || {
+            super::net_limits::of_dir(core, d)
+        })?;
     let max_evals = s
         .integer("uncapped.max_evals", SAt::default())
         .map_err(|e| e.message)?;

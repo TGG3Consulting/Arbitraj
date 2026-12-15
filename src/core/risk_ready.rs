@@ -9,6 +9,7 @@
 //! Решение 242: money.* с областью «площадка + тип направления» — заданы и значением пары (core/venue_dir.rs).
 //! Решение 414: вместо risk.max_daily_loss_usd у пары может быть задан предел просадки от пика (risk.drawdown_pct /
 //! risk.drawdown_max_usd, drawdown_cfg.rs) — тогда нужен снятый слепок баланса направления (drawdown_snap.rs).
+//! Решение 534: лимиты сети (settings/net_read.rs NET_LIMITS) в новой базе заданы и на вкладке сети направления.
 //! Настройки: все обязательные money.* и risk.*, risk.max_errors_in_row, risk.max_daily_loss_usd или
 //! risk.drawdown_pct / risk.drawdown_max_usd.
 
@@ -27,15 +28,23 @@ pub(super) fn settings_ready(core: &Core, d: &Direction) -> Result<(), String> {
     let vd = super::venue_dir::of(core, d);
     // Решение 258: risk.max_daily_loss_usd — ниже, у пары сделки (площадка второго шага — биржа пары, а не площадка
     // покупки, как у остальных).
+    let by_net = super::net_limits::on(core);
     for def in catalog::all().filter(|d| {
         !d.optional
             && d.name != super::day_pair::SETTING
             && (d.name.starts_with("money.") || d.name.starts_with("risk."))
     }) {
         let pair = vd.filter(|_| def.scopes.contains(&ScopeKind::VenueDir));
-        if s.resolve_dir(def.name, pair, Some(&d.buy_on.0), None)
-            .is_none()
-        {
+        // Решение 534: лимиты сети в новой базе — и на вкладке сети направления (как их читает расчёт, net_read.rs);
+        // остальные и старая база — как раньше.
+        let set = if by_net && crate::settings::net_read::is_net_limit(def.name) {
+            s.resolve_net(def.name, pair, Some(&d.buy_on.0), || {
+                super::net_limits::of_dir(core, d)
+            })
+        } else {
+            s.resolve_dir(def.name, pair, Some(&d.buy_on.0), None)
+        };
+        if set.is_none() {
             return Err(format!(
                 "торговля не включается: не задана настройка {}",
                 def.name

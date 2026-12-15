@@ -58,15 +58,20 @@ pub fn of_direction(core: &Core, d: &Direction) -> String {
         (Some(k), Some(v)) => {
             super::day_pair_cycle::with_chain(p, k, super::day_pair_cycle::tag(core, v).as_ref())
         }
+        // Решение 534: в новой базе «биржа → биржа» — пара своей сети (сеть монеты, решение 533): итог и лимиты сетей
+        // не смешиваются. Старая база — без сети, как раньше.
+        (Some(DirKind::CexCex), None) if super::net_limits::on(core) => {
+            super::day_pair_cycle::with_net(p, d.asset.chain.as_ref())
+        }
         _ => p,
     }
 }
 
 /// Разбор id пары: (биржа — None у циклов, тип). Сеть («@сеть», day_pair_cycle.rs) отбрасывается — остальное как id
-/// области настроек (parse_id); «биржа → биржа» с сетью — не пара. Ошибок нет.
+/// области настроек (parse_id). Решение 534: «биржа → биржа» с сетью — пара новой базы (в старой такого id не бывает).
+/// Ошибок нет.
 fn parse(p: &str) -> Option<(Option<&str>, DirKind)> {
-    let (base, chain) = super::day_pair_cycle::split(p);
-    parse_id(base).filter(|(_, k)| chain.is_none() || *k != DirKind::CexCex)
+    parse_id(super::day_pair_cycle::split(p).0)
 }
 
 /// Область настроек пары (без сети: значение одно на все сети — «mexc:dex_cex», «dex_dex»). Принимает: id пары.
@@ -123,6 +128,16 @@ pub fn of_venue(core: &Core, v: &str) -> Vec<String> {
             c.as_ref(),
         )];
     }
+    // Решение 534: в новой базе пары биржи — только по сетям (пары без сети нет; «биржа → биржа» — у каждой сети своя).
+    if super::net_limits::on(core) {
+        let mut out = Vec::new();
+        for c in super::day_pair_cycle::other_chains(core) {
+            for k in [DirKind::CexToDex, DirKind::DexToCex, DirKind::CexCex] {
+                out.push(super::day_pair_cycle::with_net(id(v, k), Some(&c)));
+            }
+        }
+        return out;
+    }
     let mut out: Vec<String> = [DirKind::CexToDex, DirKind::DexToCex, DirKind::CexCex]
         .into_iter()
         .map(|k| id(v, k))
@@ -162,8 +177,9 @@ pub fn venue_or_dex(core: &Core, p: &str) -> Option<String> {
     }
 }
 
-/// Что делает: лимит убытка дня пары — значение пары → площадки → вся система (Store::decimal_dir).
-/// Принимает: ядро, id пары. Ошибки: NotConfigured — не задан нигде; Internal — неверный вид.
+/// Что делает: лимит убытка дня пары — значение пары → площадки → (решение 534, новая база: вкладка сети пары) → вся
+/// система (Store::decimal_net; старая база — ровно decimal_dir). Принимает: ядро, id пары. Ошибки: NotConfigured — не
+/// задан нигде; Internal — неверный вид.
 pub fn max(core: &Core, p: &str) -> Result<Decimal, GatewayError> {
     let v = venue_or_dex(core, p);
     let vd = venue_dir(p);
@@ -171,7 +187,10 @@ pub fn max(core: &Core, p: &str) -> Result<Decimal, GatewayError> {
         venue: v.as_deref(),
         coin: None,
     };
-    core.inner.deps.settings.decimal_dir(SETTING, vd, at)
+    core.inner
+        .deps
+        .settings
+        .decimal_net(SETTING, vd, at, || super::net_limits::of_pair(core, p))
 }
 
 /// Задан ли лимит пары (в том же порядке, что max). Принимает: ядро, id пары. Ошибок нет.
@@ -181,6 +200,8 @@ pub fn is_set(core: &Core, p: &str) -> bool {
     core.inner
         .deps
         .settings
-        .resolve_dir(SETTING, vd, v.as_deref(), None)
+        .resolve_net(SETTING, vd, v.as_deref(), || {
+            super::net_limits::of_pair(core, p)
+        })
         .is_some()
 }

@@ -78,6 +78,9 @@ pub(super) struct Book {
     pub(super) draw_paused: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) draw_seen: BTreeMap<String, Decimal>,
+    /// Решение 534: сброс лимита дня сетей (id сети → отметка) — только этого дня; новая база (старая — поля нет).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) net_resets: BTreeMap<String, LimitReset>,
     /// Финальное ревью t199: предел, при котором замечена просадка (Risk.draw_seen_limit).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) draw_seen_limit: BTreeMap<String, Decimal>,
@@ -125,6 +128,11 @@ pub(super) fn today_book(core: &Core) -> (NaiveDate, Book) {
             deal_pairs: r.day.deal_pairs.clone(),
             pair_resets: if same {
                 super::daily_venue::resets(&r.day)
+            } else {
+                BTreeMap::new()
+            },
+            net_resets: if same {
+                r.day.net_resets.clone()
             } else {
                 BTreeMap::new()
             },

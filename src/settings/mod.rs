@@ -15,6 +15,7 @@ pub mod history;
 pub(crate) mod indexer_id;
 pub mod live;
 pub mod net_currency;
+pub mod net_read;
 pub mod outbound;
 pub mod pinned;
 pub mod read;

@@ -238,9 +238,12 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
 fn limits(core: &Core, c: &DexCycle, v: &VenueId) -> Result<Decimal, String> {
     let s = &core.inner.deps.settings;
     // Решение 242: значение пары «площадка + тип направления» (DEX · «DEX ↔ DEX»), иначе площадка DEX, иначе система.
+    // Решение 534: в новой базе перед «всей системой» — вкладка сети (площадка DEX цикла — сама сеть).
     let g = |n: &str, venue: Option<&str>, vd| {
-        s.decimal_dir(n, vd, At { venue, coin: None })
-            .map_err(|e| e.message)
+        s.decimal_net(n, vd, At { venue, coin: None }, || {
+            super::net_limits::of_dex(core, v)
+        })
+        .map_err(|e| e.message)
     };
     let dir = direction(core, c)?;
     let per_trade = g(

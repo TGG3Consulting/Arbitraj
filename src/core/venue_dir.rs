@@ -15,6 +15,7 @@
 //! Кто вызывает: core/profit.rs, card_max.rs, uncapped.rs, precheck_dex_sell.rs, prices.rs, limits_parts.rs,
 //! cycle_plan.rs, dirctx.rs, reserve.rs, risk_ready.rs, uncapped_recompute_ctx.rs.
 //! От чего зависит: engine.rs (виды площадок), gateway/contract.rs (VenueKind), settings/venue_dir.rs.
+//! Решение 534: thresholds_dir / thresholds_net — в новой базе перед «всей системой» вкладка сети (settings/net_read.rs).
 //! Настройки: money.min_profit_usd, money.min_profit_pct (thresholds).
 
 use rust_decimal::Decimal;
@@ -60,9 +61,27 @@ pub fn of<'a>(core: &Core, d: &'a Direction) -> Option<VenueDir<'a>> {
 /// направления», иначе вся система (как раньше). Принимает: хранилище (живое или копия момента входа), пару.
 /// Возвращает: (порог USDT, порог %). Ошибки: текст — не задан (сначала порог USDT) или неверный вид.
 pub fn thresholds(s: &Store, vd: Option<VenueDir>) -> Result<(Decimal, Decimal), String> {
+    thresholds_net(s, vd, || None)
+}
+
+/// Что делает: решение 534 — пороги прибыли с вкладкой сети: новая база — пара → вкладка сети `net` (лениво) → вся
+/// система; старая — ровно thresholds. Принимает: хранилище, пару, площадку DEX сети. Ошибки: как thresholds.
+pub fn thresholds_net(
+    s: &Store,
+    vd: Option<VenueDir>,
+    net: impl Fn() -> Option<String>,
+) -> Result<(Decimal, Decimal), String> {
     let g = |name: &str| {
-        s.decimal_dir(name, vd, At::default())
+        s.decimal_net(name, vd, At::default(), &net)
             .map_err(|e| e.message)
     };
     Ok((g("money.min_profit_usd")?, g("money.min_profit_pct")?))
+}
+
+/// Что делает: пороги прибыли направления (пара по видам площадок ядра и вкладка сети направления, решение 534).
+/// Принимает: ядро, направление. Ошибки: как thresholds.
+pub fn thresholds_dir(core: &Core, d: &Direction) -> Result<(Decimal, Decimal), String> {
+    thresholds_net(&core.inner.deps.settings, of(core, d), || {
+        super::net_limits::of_dir(core, d)
+    })
 }

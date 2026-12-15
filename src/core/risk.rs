@@ -114,6 +114,10 @@ pub struct Risk {
     pub chain_off: BTreeMap<String, String>,
     /// Решение 432: сети для плашки (chain_run::view, заполняет snapshot); одна сеть — пусто, кнопок по сети нет.
     pub chains: Vec<super::chain_run::ChainRun>,
+    /// Решение 534: сети, остановленные своим лимитом дня (id сети → причина, та же, что в chain_off; daily_net.rs) —
+    /// новый день снимает сам. Старая база и одна сеть — пусто.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub chain_daily: BTreeMap<String, String>,
 }
 
 impl Default for Risk {
@@ -140,6 +144,7 @@ impl Default for Risk {
             wallet_persist: BTreeMap::new(),
             chain_off: BTreeMap::new(),
             chains: Vec::new(),
+            chain_daily: BTreeMap::new(),
         }
     }
 }
@@ -377,5 +382,7 @@ pub fn snapshot(core: &Core) -> Risk {
     }
     // Решение 432: сети для плашки (одна сеть — пусто).
     r.chains = super::chain_run::view(&r, &super::chain_run::chains(core));
+    // Решение 534: итог дня по сетям (новая база; старая — пусто).
+    super::daily_net::refresh(core, &mut r);
     r
 }

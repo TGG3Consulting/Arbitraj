@@ -33,6 +33,9 @@ use super::engine::Core;
 pub struct Exposure {
     pub per_coin: HashMap<Asset, Decimal>,
     pub in_transit: Decimal,
+    /// Решение 534: в пути по сетям (ключ — сеть монеты сделки, Asset.chain) — только в новой базе (у каждой сети свой
+    /// money.max_in_transit_usd); в старой базе пусто, лимит считает in_transit, как раньше.
+    pub in_transit_net: HashMap<Option<crate::core::types::ChainId>, Decimal>,
 }
 
 /// Сколько USDT можно вложить в сделку направления по лимитам (без запроса баланса площадки — решение 94).

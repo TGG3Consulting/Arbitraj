@@ -9,6 +9,7 @@
 //! обеих бирж; такая сеть одна — она; нет или несколько — отказ с причиной.
 //! Имя сети у биржи — дальше по сети: transfers::network (запись справочника сетей биржи этой сети, иначе
 //! venue.<сеть>_network, gateway/own_nets.rs). Ни одна сеть не особенная: списков сетей и валют нет.
+//! Решение 534: перевод без монеты между биржами с аккаунтом одной сети (venue.account_chain, cex_account.rs) — по ней.
 //! Кто вызывает: usdt_chain.rs (route, of_dir), net_cash.rs (of_venue), usdt_return*.rs, usdt_transfer*.rs,
 //! coin_group_flush.rs, manual_price.rs.
 //! От чего зависит: chain_rec.rs (метка базы), chain.rs (площадки DEX, dex.chain), settings/net_currency.rs.
@@ -65,6 +66,10 @@ pub fn by_cash(core: &Core, venues: &[&VenueId]) -> Result<Option<ChainId>, Stri
         return Ok(None);
     }
     let cash = quote_of(s, venues)?;
+    // Решение 534 (517 п. 7): аккаунты бирж привязаны к сети (venue.account_chain) — перевод по сети аккаунтов.
+    if let Some(r) = super::cex_account::free(core, venues, &cash) {
+        return r;
+    }
     let hit: Vec<ChainId> = nets(core)
         .into_iter()
         .filter(|(_, d)| net_currency::of(s, &d.0).is_ok_and(|n| n == cash))

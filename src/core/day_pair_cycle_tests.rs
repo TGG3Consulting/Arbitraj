@@ -37,7 +37,12 @@ fn chain_suffix_is_parsed_and_default_chain_keeps_legacy_id() {
     );
     assert_eq!(day_pair::label("dex_dex@base"), "DEX ↔ DEX (base)");
     assert_eq!(day_pair::label("dex_dex"), "DEX ↔ DEX");
-    assert!(!day_pair::is_pair("mexc:cex_cex@base"));
+    // Решение 534: «биржа → биржа» с сетью — пара новой базы (в старой такой id не создаётся).
+    assert!(day_pair::is_pair("mexc:cex_cex@base"));
+    assert_eq!(
+        day_pair::kind_of("mexc:cex_cex@base"),
+        Some(DirKind::CexCex)
+    );
 }
 
 #[tokio::test]

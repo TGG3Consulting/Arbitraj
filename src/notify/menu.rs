@@ -62,14 +62,9 @@ pub fn state(r: &Risk, manual: usize) -> (String, Value) {
         t.push_str(&format!(" — {why}"));
     }
     let d = &r.day;
-    t.push_str(&format!(
-        "\nИтог дня {}: {} USDT (факт {}, оценка позиций {})\n{}",
-        d.date,
-        d.result_usd,
-        d.final_usd,
-        d.provisional_usd,
-        super::menu_day::limit_line(r)
-    ));
+    // Решение 534: новая база — итог и лимит по сетям (menu_day_net.rs); старая — прежний текст.
+    t.push('\n');
+    t.push_str(&super::menu_day_net::head(r));
     // Решение 258: итог дня и лимит по парам «площадка × тип направления».
     for line in super::menu_day::venue_lines(r) {
         t.push_str(&format!("\n{line}"));

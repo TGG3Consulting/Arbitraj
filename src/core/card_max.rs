@@ -29,7 +29,7 @@ pub async fn compute(core: &Core, calc: &Calc) -> Result<MaxVolume, String> {
     let d = &calc.direction;
     let cap = g("card.max_search_usdt")?;
     // Решение 242: пороги — как у сделки (площадка + тип направления, иначе вся система).
-    let (min_usd, min_pct) = super::venue_dir::thresholds(s, super::venue_dir::of(core, d))?;
+    let (min_usd, min_pct) = super::venue_dir::thresholds_dir(core, d)?;
     let cx = DirCtx::build(core, d)?;
     let price = crate::market_rd!(core.inner.market)
         .best(&d.buy_on, &cx.a.ticker, Side::Buy)

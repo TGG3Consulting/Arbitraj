@@ -9,6 +9,7 @@
 //! deal_text.rs, storage/db.rs (решение 353: таблица daily_result — в файле учёта ledger.sqlite, Db::ledger).
 //! Решение 414: перед записью — просадка пар от пика (drawdown_limit.rs advance: теоретический баланс и пик в книге),
 //! после — её проверка (drawdown_limit.rs check: пауза пары по просадке, Trip.draw).
+//! Решение 534: в новой базе — и лимиты сетей (daily_net.rs: стоп только своей сети, если сетей несколько).
 //! Настройки: нет (лимиты читают daily_venue_limit.rs, drawdown_limit.rs и daily_limit.rs).
 
 use chrono::{NaiveDate, Utc};
@@ -26,6 +27,8 @@ pub struct Trip {
     pub paused: Vec<(String, String)>,
     /// Решение 414: паузы пар по просадке от пика (id пары, причина с цифрами — drawdown_limit.rs).
     pub draw: Vec<(String, String)>,
+    /// Решение 534: стопы сетей по их лимиту дня (id сети, причина — daily_net.rs; сетей в процессе несколько).
+    pub nets: Vec<(String, String)>,
 }
 
 /// Что делает: журнал и Telegram по тому, что сработало при пересчёте: общий «Стоп» — core.daily_loss и
@@ -71,6 +74,16 @@ pub async fn announce(core: &Core, trip: &Trip) {
         deps.notify_acts("risk.venue_daily_loss", v.as_deref(), &tg, acts)
             .await;
     }
+    // Решение 534: стоп одной сети по её лимиту дня — то же событие risk.daily_loss, площадка — DEX сети.
+    for (c, why) in &trip.nets {
+        let v = super::net_limits::of_chain(core, Some(&crate::core::types::ChainId(c.clone())));
+        deps.log(Level::Warn, "core.daily_loss", v.as_deref(), why, None)
+            .await;
+        let tg = super::deal_text::net_daily_stop(c, why);
+        let acts = vec![crate::notify::acts::reset_daily()];
+        deps.notify_acts("risk.daily_loss", v.as_deref(), &tg, acts)
+            .await;
+    }
     if let Some(stop) = &trip.stop {
         deps.log(Level::Warn, "core.daily_loss", None, stop, None)
             .await;
@@ -110,6 +123,7 @@ pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip
         r.day.provisional = book.provisional.clone();
         r.day.unpriced = book.unpriced.clone();
         r.day.limit_reset = book.limit_reset.clone();
+        r.day.net_resets = book.net_resets.clone();
         r.day.pairs = pairs;
         r.day.deal_pairs = book.deal_pairs.clone();
         r.day.draw = book.draw.clone();
@@ -161,10 +175,22 @@ pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip
     }
     let (paused, pair_cleared) = super::daily_venue_limit::check(core);
     let (stop, cleared) = super::daily_limit::check(core);
+    // Решение 534: лимиты сетей (новая база; сетей несколько — стоп только своей сети).
+    let (nets, net_cleared) = super::daily_net::check(core);
     // Решение 152: факт пришёл, лимит больше не превышен — остановку снимает человек, но он должен это видеть.
-    for t in pair_cleared.into_iter().chain(draw_cleared).chain(cleared) {
+    for t in pair_cleared
+        .into_iter()
+        .chain(draw_cleared)
+        .chain(cleared)
+        .chain(net_cleared)
+    {
         deps.log(Level::Info, "core.daily_loss", None, t, None)
             .await;
     }
-    Trip { stop, paused, draw }
+    Trip {
+        stop,
+        paused,
+        draw,
+        nets,
+    }
 }

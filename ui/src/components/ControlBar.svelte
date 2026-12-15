@@ -21,7 +21,8 @@
     Решение 497 (W1): ошибки записи состояния кошелька подряд (wallet_persist) — строка кошелька со счётом.
     Команды уходят ядру (POST /api/control…) и пишутся в журнал.
   Кто вызывает: App.svelte.
-  От чего зависит: lib/control.svelte.js, lib/coreLabels.js, lib/labels.js, components/DayVenues.svelte.
+  От чего зависит: lib/control.svelte.js, lib/coreLabels.js, lib/labels.js, components/DayVenues.svelte,
+    components/DayNets.svelte (решение 534: итог и лимит дня по сетям в новой базе).
   Настройки: risk.max_daily_loss_usd, risk.max_daily_loss_total_usd (только показ; задаются на экране «Настройки»).
 -->
 <script>
@@ -29,12 +30,15 @@
   import { modeLabel } from '../lib/coreLabels.js';
   import { showTime } from '../lib/labels.js';
   import DayVenues from './DayVenues.svelte';
+  import DayNets from './DayNets.svelte';
 
   const r = $derived(control.data);
   const cls = $derived(r?.mode === 'Running' ? 'run' : r?.mode === 'Paused' ? 'warn' : 'stop');
   const lim = $derived(r?.day?.limit);
   // Решение 432: сети площадок DEX (две и больше — кнопки по сети; одна — пусто, плашка прежняя).
   const chains = $derived(r?.chains ?? []);
+  /** Решение 534: новая база — итог и лимит дня по сетям (Risk.day.nets); старая — нет поля. */
+  const nets = $derived(Object.keys(r?.day?.nets ?? {}).length > 0);
   const reset = $derived(r?.day?.limit_reset);
   // Убыток для лимита до сброса: −итог дня в момент сброса (отрицательное — день был в плюсе).
   const before = $derived(reset ? -Number(reset.base_usd) : 0);
@@ -72,9 +76,13 @@
     <strong>Режим: {modeLabel(r.mode)}</strong>
     {#if r.reason}<span>— {r.reason}</span>{/if}
     {#if r.mode_auto && r.mode === 'Stopped'}<span class="muted">({modeNote(r.mode_auto)})</span>{/if}
+    {#if !nets}
     <span class="muted" title="Оценка позиций — остановленные сделки и «Беру на себя»: стоимость монет по рынку площадки, где они лежат, минус вложено (решение 152); цены нет — худший случай (вся сумма). После разбора заменяется фактом">
       · итог дня {r.day.date}: {r.day.result_usd} USDT (факт {r.day.final_usd}, оценка позиций {r.day.provisional_usd})
     </span>
+    {:else}
+    <span class="muted">· итог дня {r.day.date} — по сетям, в валюте каждой сети (ниже)</span>
+    {/if}
     <span class="row inline">
       <button disabled={control.busy || (r.mode === 'Running' && !chains.some((c) => !c.running))} onclick={() => setMode('Running')}>{chains.length ? 'Старт (все сети)' : 'Старт'}</button>
       <button class="quiet" disabled={control.busy || r.mode !== 'Running'} onclick={() => setMode('Paused')}>Пауза</button>
@@ -93,8 +101,11 @@
         {/each}
       </div>
     {/if}
+    <DayNets />
     <div class={lim?.exceeded ? 'err' : 'muted'}>
-      {#if lim}
+      {#if nets && !lim}
+        Лимит дня — у каждой сети свой (строки сетей выше)
+      {:else if lim}
         Общий лимит дня (Стоп всей системы): {lim.loss_usd} из {lim.max_usd} USDT{#if reset} (сброшен в {showTime(reset.at)}, до сброса {before >= 0 ? `проиграно ${before}` : `итог +${-before}`} USDT){/if}{#if lim.exceeded} — достигнут{/if}
       {:else}
         Общий лимит дня не задан (risk.max_daily_loss_total_usd) — общего стопа по убытку нет, действуют лимиты направлений

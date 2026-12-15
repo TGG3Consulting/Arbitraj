@@ -152,9 +152,8 @@ async fn once(
             ));
         }
     };
-    let s = &core.inner.deps.settings;
     // Решение 242: пороги — как у расчёта (площадка + тип направления, иначе вся система).
-    let (min_usd, min_pct) = super::venue_dir::thresholds(s, super::venue_dir::of(core, d))?;
+    let (min_usd, min_pct) = super::venue_dir::thresholds_dir(core, d)?;
     // Задача t179 (решение 394): идут сделки монеты, чьи монеты будут проданы в тот же пул раньше нас, — симуляция
     // (на пуле до них) может план только понизить: выход выше выручки плана (план уже посчитан ПОСЛЕ их монет,
     // ride_quote.rs) не поднимает прибыль.

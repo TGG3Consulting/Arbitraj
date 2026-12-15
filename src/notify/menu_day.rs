@@ -5,6 +5,7 @@
 //! (c:dv.<id пары>, core/day_pair.rs).
 //! Решение 414: направление по просадке от пика — слепок (и как снят), пик, теоретический баланс, просадка, предел
 //! (% и USDT, какой сработал), статус; его кнопка «Сбросить лимит дня» — новый слепок.
+//! Решение 534: новая база — итог и лимит дня по сетям, суммы пар — в валюте сети (menu_day_net.rs).
 //! Те же данные, что плашка режима (GET /api/control → Risk.day).
 //! Кто вызывает: notify/menu.rs (state), notify/menu_press.rs (screen «day»).
 //! От чего зависит: core/risk.rs (Risk), core/day_view.rs (LimitView, PairDay — подпись пары).
@@ -61,17 +62,19 @@ pub fn venue_lines(r: &Risk) -> Vec<String> {
         .pairs
         .iter()
         .filter(|(_, x)| !x.result_usd.is_zero() || x.limit.is_some() || x.paused || x.draw_on)
-        .map(|(_, x)| {
+        .map(|(p, x)| {
             if x.draw_on {
                 return draw_line(x);
             }
+            // Решение 534: сумма пары — в валюте её сети (старая база — USDT, как раньше).
+            let unit = super::menu_day_net::unit(r, p);
             let lim = x
                 .limit
                 .as_ref()
-                .map(|l| format!(", лимит {}", of(l)))
+                .map(|l| format!(", лимит {}", super::menu_day_net::of_in(l, unit)))
                 .unwrap_or_else(|| ", лимит не задан".into());
             format!(
-                "{}: итог {} USDT (факт {}, оценка {}){lim}{}",
+                "{}: итог {} {unit} (факт {}, оценка {}){lim}{}",
                 x.label,
                 x.result_usd,
                 x.final_usd,
@@ -140,14 +143,8 @@ fn draw_line(x: &PairDay) -> String {
 /// Возвращает: (текст, кнопки — по одной в ряду; «Назад» добавляет menu.rs).
 pub fn day(r: &Risk) -> (String, Vec<Value>) {
     let d = &r.day;
-    let mut t = format!(
-        "Итог дня {}: {} USDT (факт {}, оценка позиций {})\n{}",
-        d.date,
-        d.result_usd,
-        d.final_usd,
-        d.provisional_usd,
-        limit_line(r)
-    );
+    // Решение 534: новая база — итог и лимит по сетям (menu_day_net.rs); старая — прежний текст.
+    let mut t = super::menu_day_net::head(r);
     let mut rows = vec![b("Сбросить лимит дня (все)", "c:dr.x")];
     for line in venue_lines(r) {
         t.push('\n');

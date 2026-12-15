@@ -6,6 +6,8 @@
 //! монету и «в пути» считаются без вычета её текущей сделки; вне теневого расчёта — как раньше.
 //! Кто вызывает: core/limits.rs (budget), core/uncapped.rs, core/busy_calc.rs.
 //! От чего зависит: engine.rs (учёт Exposure), dry.rs (режим), busy_budget.rs, settings.
+//! Решение 534: в новой базе — лимиты сети (вкладка сети перед «всей системой», settings/net_read.rs) и «в пути» —
+//! только деньги сети направления (Exposure.in_transit_net); старая база — как раньше.
 //! Настройки: money.max_per_trade_usd [площадка A; решение 242 — площадка + тип направления, venue_dir.rs], money.max_per_coin_usd, money.max_in_transit_usd, dry.budget_usdt
 //! (через dry::Mode).
 
@@ -58,24 +60,37 @@ impl Parts {
 pub fn parts(core: &Core, d: &Direction, mode: &super::dry::Mode) -> Result<Parts, String> {
     let s = &core.inner.deps.settings;
     // Решение 242: значение пары «площадка + тип направления» (vd), иначе прежняя цепочка (площадка, вся система).
+    // Решение 534: в новой базе перед «всей системой» — вкладка сети направления (net_read.rs; старая база — прежнее
+    // чтение, сеть не ищется).
     let g = |name: &str, venue: Option<&str>, vd| {
-        s.decimal_dir(name, vd, At { venue, coin: None })
-            .map_err(|e| e.message)
+        s.decimal_net(name, vd, At { venue, coin: None }, || {
+            super::net_limits::of_dir(core, d)
+        })
+        .map_err(|e| e.message)
     };
     let vd = super::venue_dir::of(core, d);
     let per_trade = g("money.max_per_trade_usd", Some(&d.buy_on.0), vd)?;
     let per_coin = g("money.max_per_coin_usd", None, None)?;
     let transit = g("money.max_in_transit_usd", None, None)?;
+    // Решение 534: в новой базе «в пути» — только деньги сети направления (сеть монеты); старая база — общая сумма.
+    let ex = lk(&core.inner.exposure).clone();
+    let in_transit = if super::net_limits::on(core) {
+        ex.in_transit_net
+            .get(&d.asset.chain)
+            .copied()
+            .unwrap_or_default()
+    } else {
+        ex.in_transit
+    };
     // Сухой режим: виртуальный бюджет вместо денег площадки (решение 74).
     let dry = match mode {
         super::dry::Mode::Dry(b) => Some(b.clone()?),
         super::dry::Mode::Live => None,
     };
-    let ex = lk(&core.inner.exposure).clone();
     let mut p = Parts {
         per_trade,
         coin_left: per_coin - ex.per_coin.get(&d.asset).copied().unwrap_or_default(),
-        transit_left: transit - ex.in_transit,
+        transit_left: transit - in_transit,
         dry,
     };
     // Решение 267: только в теневом расчёте занятой монеты (признак задачи busy_budget.rs) — без вычета её текущей

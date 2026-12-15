@@ -26,8 +26,7 @@ pub(super) fn admitted(
         return None;
     }
     let store = &core.inner.deps.settings;
-    let (abs, pct) =
-        super::venue_dir::thresholds(store, super::venue_dir::of(core, direction)).ok()?;
+    let (abs, pct) = super::venue_dir::thresholds_dir(core, direction).ok()?;
     let min = abs
         .max(
             invested

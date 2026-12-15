@@ -32,6 +32,8 @@ pub(crate) const KIND: &str = "deal";
 
 /// Пересчитывает деньги в открытых сделках по всем сделкам в памяти.
 pub(super) fn recompute_exposure(core: &Core) {
+    // Решение 534: «в пути» по сетям — только в новой базе (в старой ничего лишнего не считается).
+    let by_net = super::net_limits::on(core);
     let deals = lk(&core.inner.deals);
     let mut ex = Exposure::default();
     for d in deals.values().filter(|d| d.is_open()) {
@@ -45,6 +47,11 @@ pub(super) fn recompute_exposure(core: &Core) {
         *ex.per_coin.entry(d.direction.asset.clone()).or_default() += left;
         if d.step == Step::Transfer {
             ex.in_transit += left;
+            if by_net {
+                *ex.in_transit_net
+                    .entry(d.direction.asset.chain.clone())
+                    .or_default() += left;
+            }
         }
     }
     *lk(&core.inner.exposure) = ex;

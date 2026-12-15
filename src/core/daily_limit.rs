@@ -17,6 +17,8 @@
 //! От чего зависит: daily.rs (today_book, commit), daily_venue.rs, day_pair.rs, daily_venue_limit.rs, day_view.rs, risk.rs,
 //! settings.
 //! Решение 414: направления с заданными risk.drawdown_* при общем сбросе — новый слепок баланса (drawdown_snap.rs).
+//! Решение 534: в новой базе — лимит сети (daily_net.rs): сеть одна — значение её вкладки; сетей несколько — общего
+//! «Стоп» по убытку нет, у каждой сети свой стоп; общий сброс отмечает и каждую сеть.
 //! Настройки: risk.max_daily_loss_total_usd.
 
 use chrono::Utc;
@@ -33,8 +35,16 @@ use super::risk::Mode;
 /// Что делает: общий лимит по итогу дня и настройке. Возвращает: None — risk.max_daily_loss_total_usd не задана.
 pub fn view(core: &Core, day: &DayView) -> Option<LimitView> {
     let s = &core.inner.deps.settings;
+    // Решение 534: старая база — как раньше (вся система). Новая: сетей несколько — общего лимита всей системы нет
+    // (итоги сетей в разных валютах не складываются; лимит у каждой сети — daily_net.rs); сеть одна — значение её
+    // вкладки, иначе вся система.
+    if super::daily_net::many(core) {
+        return None;
+    }
     let max = s
-        .decimal("risk.max_daily_loss_total_usd", At::default())
+        .decimal_net("risk.max_daily_loss_total_usd", None, At::default(), || {
+            super::chain::dexes(core).first().map(|v| v.0.clone())
+        })
         .ok()?;
     Some(LimitView::of(
         max,
@@ -136,6 +146,11 @@ pub async fn reset(core: &Core, who: &str) -> String {
         by: who.to_string(),
     };
     book.limit_reset = Some(mark(base));
+    // Решение 534: новая база — отметка и у каждой сети (её итог сейчас); старая — ничего.
+    if super::net_limits::on(core) {
+        let pairs_now = super::daily_venue::days(core, &book, today);
+        book.net_resets = super::daily_net::mark_resets(core, &pairs_now, &mark);
+    }
     let (mut lifted, mut snaps) = (Vec::new(), Vec::new());
     for (p, x) in super::daily_venue::days(core, &book, today) {
         book.pair_resets.insert(p.clone(), mark(x.result_usd));

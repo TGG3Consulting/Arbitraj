@@ -29,6 +29,7 @@ pub mod human_msg;
 pub mod journal_off;
 pub mod menu;
 pub mod menu_day;
+pub mod menu_day_net;
 pub mod menu_press;
 pub mod menu_venues;
 pub mod menu_waits;

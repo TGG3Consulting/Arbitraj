@@ -5,6 +5,7 @@
 //! (решение 258, было — по площадке, решение 173: у пары свой итог, свой лимит, своя пауза; пара — core/day_pair.rs).
 //! Значения ведёт core/daily.rs; лимиты — core/daily_limit.rs, daily_venue_limit.rs; решение 414 — просадка от пика
 //! (core/drawdown*.rs): состояние пар и вид для экрана.
+//! Решение 534: в новой базе — и итог по сетям (NetDay, core/daily_net.rs), в валюте каждой сети.
 //! Кто вызывает: core/risk.rs (поле Risk.day), core/daily.rs, core/daily_limit.rs, core/daily_venue.rs.
 //! От чего зависит: chrono, rust_decimal.
 //! Настройки: нет (лимиты — risk.max_daily_loss_usd по паре и risk.max_daily_loss_total_usd; читают
@@ -96,6 +97,32 @@ pub struct DayView {
     /// Решение 414: плановые затраты возврата USDT пар при последнем пересчёте (drawdown_ledger.rs pending).
     #[serde(skip)]
     pub draw_pending: BTreeMap<String, Decimal>,
+    /// Решение 534: итог дня по сетям (новая база; core/daily_net.rs) — в валюте каждой сети, не складываются. Старая
+    /// база — пусто (в интерфейс не уходит).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub nets: BTreeMap<String, NetDay>,
+    /// Решение 534: отметки «Сбросить лимит дня» сетей сегодня (из книги дня, Book.net_resets).
+    #[serde(skip)]
+    pub net_resets: BTreeMap<String, LimitReset>,
+}
+
+/// Решение 534: итог дня одной сети и её лимит (risk.max_daily_loss_total_usd: вкладка сети → вся система).
+#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+pub struct NetDay {
+    /// Валюта сети (dex.net_currency); не задана — подпись «валюта сети не задана».
+    pub currency: String,
+    /// Всего: факт + оценки позиций сделок сети, учтённых сегодня (в валюте сети).
+    pub result_usd: Decimal,
+    /// Факт закрытых сегодня сделок сети.
+    pub final_usd: Decimal,
+    /// Оценка позиций сделок сети, учтённых сегодня.
+    pub provisional_usd: Decimal,
+    /// Сброс лимита дня сети сегодня (общий «Сбросить лимит дня»); None — не сбрасывался.
+    pub limit_reset: Option<LimitReset>,
+    /// Лимит дня сети; None — не задан.
+    pub limit: Option<LimitView>,
+    /// Сеть остановлена по своему лимиту дня (причина; сетей в процессе несколько); None — нет.
+    pub stopped: Option<String>,
 }
 
 /// Итог дня одной пары «площадка × тип направления» (решение 258) и её лимит.
@@ -149,6 +176,8 @@ impl Default for DayView {
             draw: BTreeMap::new(),
             draw_want: BTreeMap::new(),
             draw_pending: BTreeMap::new(),
+            nets: BTreeMap::new(),
+            net_resets: BTreeMap::new(),
         }
     }
 }

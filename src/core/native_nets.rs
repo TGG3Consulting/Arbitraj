@@ -5,7 +5,7 @@
 //! tag; тикер dex.native_ticker площадки DEX этой сети, имя сети биржи venue.<сеть>_network, адреса нет) получает адрес
 //! обёртки этой сети (dex.native_wrapped) — то же правило решения 62, что у BNB в старой базе, без «сети по умолчанию».
 //! Правило записи одно (apply_in): native.rs apply — тот же вызов для записей без сети.
-//! Кто вызывает: core/net_chain.rs (prepare, новая база), core/native.rs (apply).
+//! Кто вызывает: core/net_chain.rs (prepare, новая база), core/native.rs (apply), core/subscribe.rs (tickers, решение 534).
 //! От чего зависит: core/native.rs (Native, current_in), core/chain.rs (dexes, tag_of_dex), gateway/own_nets.rs (name_of).
 //! Настройки: dex.native_ticker, dex.native_wrapped (по площадке DEX сети); venue.<сеть>_network (по бирже).
 
@@ -70,4 +70,22 @@ pub fn map(core: &Core, venue: &VenueId, mut list: Vec<CoinNetworkInfo>) -> Vec<
         list = apply_in(list, net.as_deref(), &n, Some(&c));
     }
     list
+}
+
+/// Что делает: решение 534 — тикеры нативных монет всех сетей процесса (новая база: у каждой сети своя — BNB у BSC, ETH
+/// у Base; подписка биржи держит один стакан на тикер, core/subscribe.rs). Принимает: ядро. Возвращает: тикеры без
+/// повторов (сеть без dex.native_ticker / dex.native_wrapped — не даёт). Ошибок нет.
+pub fn tickers(core: &Core) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for v in super::chain::dexes(core) {
+        let Ok(Some(c)) = super::chain::tag_of_dex(core, &v) else {
+            continue;
+        };
+        if let Some(n) = super::native::current_in(core, Some(&c))
+            && !out.contains(&n.ticker)
+        {
+            out.push(n.ticker);
+        }
+    }
+    out
 }

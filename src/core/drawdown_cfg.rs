@@ -37,7 +37,12 @@ fn read(core: &Core, p: &str, name: &str) -> Option<Decimal> {
         venue: v.as_deref(),
         coin: None,
     };
-    core.inner.deps.settings.decimal_dir(name, vd, at).ok()
+    // Решение 534: в новой базе перед «всей системой» — вкладка сети пары (settings/net_read.rs).
+    core.inner
+        .deps
+        .settings
+        .decimal_net(name, vd, at, || super::net_limits::of_pair(core, p))
+        .ok()
 }
 
 /// Что делает: пределы просадки пары. Принимает: ядро, id пары. Возвращает: None — обе настройки не заданы (пара — по

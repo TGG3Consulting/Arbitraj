@@ -8,6 +8,7 @@
 //!   Затем итог дня пересчитывается на новую дату (daily::commit — новый день виден сразу, а не с первой сделкой).
 //!   Журнал core.control, уведомление risk.auto_resumed.
 //!
+//! Решение 534: стопы сетей по их лимиту дня (Risk.chain_daily, daily_net.rs) новый день снимает так же.
 //! Решение 414: паузы пар по просадке от пика (Risk.draw_paused) новый день не снимает — он запрашивает новый слепок
 //! баланса (drawdown_snap.rs request), слепок снимает и паузу.
 //! Кто вызывает: engine.rs (фоновая задача run).
@@ -92,12 +93,17 @@ pub async fn run(core: Core) {
 /// Смена дня: снятие пауз, журнал и уведомление, пересчёт итога дня на новую дату. Ошибок нет.
 async fn roll(core: &Core) {
     let _receipt_lock = core.inner.channel_day.read().await;
-    let lift = new_day(&mut lk(&core.inner.risk));
+    let (lift, nets) = {
+        let mut r = lk(&core.inner.risk);
+        // Решение 534: стопы сетей по их лимиту дня (новая база, сетей несколько) — тоже снимаются новым днём.
+        (new_day(&mut r), super::daily_net::new_day(&mut r))
+    };
     super::risk::publish(core);
     let (today, book) = super::daily::today_book(core);
     let trip = super::daily::commit(core, today, book).await;
     drop(_receipt_lock);
     report(core, &lift).await;
+    report_nets(core, &nets).await;
     super::daily_commit::announce(core, &trip).await;
     // Решение 414: новый день — новый слепок баланса направлений с лимитом просадки.
     let pairs = super::day_pair::all(core);
@@ -132,4 +138,20 @@ async fn report(core: &Core, l: &DayLift) {
     if any {
         deps.notify("risk.auto_resumed", None, &msg.render()).await;
     }
+}
+
+/// Что делает: решение 534 — журнал core.control и уведомление risk.auto_resumed о сетях, снова торгующих после стопа
+/// по их лимиту дня. Ничего не снято — тихо. Принимает: ядро, сети. Ошибок нет.
+async fn report_nets(core: &Core, nets: &[String]) {
+    if nets.is_empty() {
+        return;
+    }
+    let deps = &core.inner.deps;
+    let mut msg = Msg::new(h::OK, "Новый день — стоп сетей по лимиту дня снят");
+    for c in nets {
+        let t = format!("Новый день (UTC): стоп сети {c} по её лимиту дня снят сам (решение 534)");
+        deps.log(Level::Info, "core.control", None, &t, None).await;
+        msg = msg.line(format!("Сеть {c} снова торгует"));
+    }
+    deps.notify("risk.auto_resumed", None, &msg.render()).await;
 }

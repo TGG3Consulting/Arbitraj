@@ -141,11 +141,17 @@ fn wanted(core: &Core, venue: &VenueId, kind: VenueKind) -> Vec<Asset> {
         super::subscribe_assets::one_book(&mut out);
     }
     out.sort_by(|a, b| a.ticker.cmp(&b.ticker));
-    if kind == VenueKind::Cex
-        && let Some(n) = super::native::ticker(core)
-    {
-        // Нативная монета (решение 62): монета справочника и монета газа — один стакан, одна подписка.
-        out.dedup_by(|a, b| a.ticker == n && b.ticker == n);
+    if kind == VenueKind::Cex {
+        // Нативная монета (решение 62): монета справочника и монета газа — один стакан, одна подписка. Решение 534:
+        // новая база — нативная каждой сети процесса (native_nets::tickers); старая — сети по умолчанию, как раньше.
+        let natives: Vec<String> = if super::chain_rec::legacy(&core.inner.deps.settings) {
+            super::native::ticker(core).into_iter().collect()
+        } else {
+            super::native_nets::tickers(core)
+        };
+        for n in natives {
+            out.dedup_by(|a, b| a.ticker == n && b.ticker == n);
+        }
     }
     out
 }

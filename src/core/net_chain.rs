@@ -16,6 +16,7 @@
 //! Решение 532 (шаг 7): «запись сети BSC — без сети» — только старая база. В новой базе сети по умолчанию нет: имя
 //! сети BSC (venue.bsc_network) — как имя любой другой сети (own_nets::setting_of(Some(bsc)) = venue.bsc_network), запись
 //! получает Some(сеть площадки DEX в игре) или теряет адрес; нативная монета — по каждой сети (native_nets.rs).
+//! Решение 534: биржа с аккаунтом сети (venue.account_chain, cex_account.rs) — записи других сетей без адреса (новая база).
 //! Кто вызывает: core/registry_sync.rs (справочник биржи), core/precheck.rs (справочник одной монеты),
 //! core/deposit_min_ask.rs (минимум депозита) — перед native::map (prepare); affects — core/rebuild.rs (watch_settings).
 //! От чего зависит: chain.rs, chain_play.rs, native.rs, gateway/own_nets.rs, settings, engine.rs.
@@ -59,9 +60,11 @@ pub fn others(core: &Core, v: &VenueId) -> Vec<(String, Option<ChainId>)> {
     names
         .into_iter()
         .map(|(o, n)| {
+            // Решение 534: аккаунт биржи сети X (venue.account_chain) — записи других сетей без адреса.
             let c = tags
                 .iter()
                 .find(|c| own_nets::setting_of(Some(*c)) == o)
+                .filter(|c| super::cex_account::keeps(s, v, c))
                 .cloned();
             (n, c)
         })
@@ -125,7 +128,7 @@ pub fn prepare(core: &Core, v: &VenueId, list: Vec<CoinNetworkInfo>) -> Vec<Coin
 /// Возвращает: да/нет. Ошибок нет.
 pub fn affects(core: &Core, c: &Change) -> bool {
     match c.name.as_str() {
-        "dex.chain" | super::chain::DEFAULT => true,
+        "dex.chain" | super::chain::DEFAULT | super::cex_account::KEY => true,
         "venue.enabled" => match &c.scope {
             Scope::Venue(id) => super::chain::dexes(core).iter().any(|v| v.0 == *id),
             Scope::Global => true,

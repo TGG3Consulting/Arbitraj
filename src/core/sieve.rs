@@ -102,8 +102,7 @@ async fn verdict(core: &Core, d: &Direction, cx: &DirCtx) -> Sieve {
             ),
         );
     }
-    let s = &core.inner.deps.settings;
-    let (min_usd, min_pct) = match super::venue_dir::thresholds(s, super::venue_dir::of(core, d)) {
+    let (min_usd, min_pct) = match super::venue_dir::thresholds_dir(core, d) {
         Ok(t) => t,
         Err(e) => return na("no_data", e),
     };

@@ -133,7 +133,7 @@ pub async fn decide_capped(
     };
     let s = &core.inner.deps.settings;
     // Решение 242: пороги — площадки и типа направления сделки (правило стороны), иначе вся система.
-    let (min_usd, min_pct) = match super::venue_dir::thresholds(s, super::venue_dir::of(core, d)) {
+    let (min_usd, min_pct) = match super::venue_dir::thresholds_dir(core, d) {
         Ok(t) => t,
         Err(e) => return reject(e, None),
     };

@@ -12,7 +12,10 @@
 //! Ключи бирж здесь не читаются: настройка — только чья это учётная запись. Один процесс держит один адаптер биржи
 //! (один набор ключей): второй аккаунт той же биржи для другой сети — другой процесс (решение 516 п. 2, схема «один
 //! сервер = одна сеть»), см. docs/TASKS.md «Шаг 9».
-//! Кто вызывает: core/net_chain.rs (others, affects), core/cex_net.rs (by_cash).
+//! (3) Решение 538: правило шлюза «стоп всё» от ошибки такой биржи (сетей в процессе несколько) — стоп только сети
+//! аккаунта (core/rules_stop_net.rs).
+//! Кто вызывает: core/net_chain.rs (others, affects), core/cex_net.rs (by_cash), core/net_off.rs (cex_gone),
+//! core/rules_stop_net.rs (net_of).
 //! От чего зависит: chain_rec.rs (метка базы), net_cash.rs (dex_of_tag), settings/net_currency.rs.
 //! Настройки: venue.account_chain (по бирже, необязательная).
 

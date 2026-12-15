@@ -92,13 +92,21 @@ async fn registry_by_chain() {
     set(&s, "dex.chain", Scope::Venue("bsc_dex".into()), "bsc").await;
     set(&s, "dex.chain", Scope::Venue("arb_dex".into()), "arbitrum").await;
     set(&s, "dex.default_chain", Scope::Global, "bsc").await;
+    // Решение 530: валюта своя у каждой сети; записи — в USDT.
+    set(
+        &s,
+        "dex.net_currency",
+        Scope::Venue("arb_dex".into()),
+        "USDT",
+    )
+    .await;
     let arb = ChainId("arbitrum".into());
     let two = registry_chains::groups(&core, &chain::dexes(&core));
     assert_eq!(two.len(), 2);
     assert_eq!(two[0].dex, vec![v("bsc_dex")]);
     assert_eq!(two[1].tag, Some(arb.clone()));
     assert!(
-        registry_chains::usdt_other(&two, &nets, &quote).is_empty(),
+        registry_chains::usdt_other(&core, &two, &nets, &quote).is_empty(),
         "адресов Arbitrum от бирж ещё нет"
     );
 
@@ -110,10 +118,10 @@ async fn registry_by_chain() {
     let mut both = bsc;
     both.extend(on_arb);
     nets.insert(v("bingx"), Arc::new(both));
-    let other = registry_chains::usdt_other(&two, &nets, &quote);
+    let other = registry_chains::usdt_other(&core, &two, &nets, &quote);
     assert_eq!(other.get(&arb), Some(&USDT_ARB));
     assert_eq!(
-        usdt_address(&registry_chains::nets_of(&nets, None), &quote).unwrap(),
+        usdt_address(&registry_chains::nets_of(&nets, None), &quote, "USDT").unwrap(),
         USDT_BSC
     );
 

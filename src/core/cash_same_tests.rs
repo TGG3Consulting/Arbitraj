@@ -47,6 +47,8 @@ async fn same_usdt_labels_are_direct_with_explicit_reason() {
         ("venue.quote_asset", venue("gate"), json!("USDT")),
         ("venue.quote_asset", venue("eth_dex"), json!("USDT")),
         ("dex.chain", venue("eth_dex"), json!("ethereum")),
+        ("dex.net_currency", venue("eth_dex"), json!("USDT")),
+        ("dex.net_currency", venue("base_dex"), json!("USDC")),
         (
             "dex.settlement_contract",
             venue("eth_dex"),

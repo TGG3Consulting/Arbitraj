@@ -31,8 +31,10 @@ pub fn of_tag(core: &Core, tag: Option<&ChainId>) -> Result<String, String> {
 /// Что делает: валюта сети площадки: у DEX — своя, у биржи — сети перевода биржи (сеть по умолчанию, usdt_chain
 /// CEX_CEX; шаг 8 плана поменяет это правило в одном месте). Принимает: ядро, площадку. Ошибки: как у of_tag.
 pub fn of_venue(core: &Core, v: &VenueId) -> Result<String, String> {
-    if super::daily_venue::is_dex(core, &v.0) {
-        return net_currency::of(&core.inner.deps.settings, &v.0);
+    // Своя валюта есть только у площадки DEX (настройка .dex_venue()); заданная — площадка DEX, даже вне реестра.
+    let own = net_currency::of(&core.inner.deps.settings, &v.0);
+    if own.is_ok() || super::daily_venue::is_dex(core, &v.0) {
+        return own;
     }
     of_tag(core, super::usdt_chain::CEX_CEX.as_ref())
 }

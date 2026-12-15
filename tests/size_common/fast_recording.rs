@@ -1,6 +1,6 @@
 //! Парная модель быстрой предпроверки на записанных стакане и пуле. Сигналы, бюджет и окна сценарные.
 use arb::core::costs::{Calc, Source};
-use arb::core::precheck_fast::{accept, floor_qty};
+use arb::core::precheck_fast::{accept_in, floor_qty};
 use arb::core::size::{Curve, Fail, Params};
 use arb::core::size_curve::{SourceCurve, cumulative};
 use rust_decimal::Decimal;
@@ -111,12 +111,14 @@ async fn trial(
                 profit_usdt: c.profit_usd,
                 profit_pct: c.profit_pct,
             };
-            let err = accept(
+            // Решение 530: записи — в USDT (валюта сети BSC).
+            let err = accept_in(
                 c,
                 asked,
                 p.budget,
                 "CAKE",
                 (p.ext.min_usd.unwrap(), p.ext.min_pct.unwrap()),
+                "USDT",
             )
             .err();
             (Some(econ), err)

@@ -47,7 +47,10 @@ pub fn built(core: &Core) -> Vec<CoinEntry> {
     let (vs, q, n) = inputs(core);
     let b = HashMap::from([(VenueId("bingx".into()), "BEP20".to_string())]);
     let m = core.inner.market.read().unwrap().registry_view();
-    let u = usdt_address(&n, &q).ok();
+    // Решение 530: как rebuild.rs — адрес валюты сети по умолчанию.
+    let u = arb::core::net_cash::of_tag(core, None)
+        .ok()
+        .and_then(|cur| usdt_address(&n, &q, &cur).ok());
     let mut out = build(core, &vs, &q, &b, u, &n, &m, Part::Live);
     out.extend(build(core, &vs, &q, &b, u, &n, &m, Part::Inert));
     out
@@ -58,7 +61,7 @@ pub fn usdt_other(core: &Core) -> HashMap<ChainId, Address> {
     let (_, q, n) = inputs(core);
     let dex = arb::core::chain::dexes(core);
     let groups = arb::core::registry_chains::groups(core, &dex);
-    arb::core::registry_chains::usdt_other(&groups, &n, &q)
+    arb::core::registry_chains::usdt_other(core, &groups, &n, &q)
 }
 
 /// Набор подписки площадки DEX — условие ОБЯЗАНО совпадать с core/subscribe.rs wanted, ветка VenueKind::Dex

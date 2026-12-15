@@ -54,6 +54,7 @@ async fn base_cycle_is_not_refused_by_settlement_currency() {
     for (name, scope, value) in [
         ("venue.quote_asset", venue("base_dex"), json!("USDC")),
         ("dex.chain", venue("base_dex"), json!("base")),
+        ("dex.net_currency", venue("base_dex"), json!("USDC")),
         (
             "dex.settlement_contract",
             venue("base_dex"),

@@ -99,6 +99,12 @@ async fn tradoor_left_group_values_the_actual_separate_return_before_choosing() 
     };
     for (name, scope, val) in [
         ("usdt_return.mode", Scope::Global, json!("per_trade")),
+        // Решение 530: валюта сети площадки DEX — записи в USDT.
+        (
+            "dex.net_currency",
+            Scope::Venue(home.0.clone()),
+            json!("USDT"),
+        ),
         (
             "venue.quote_asset",
             Scope::Venue(venue.0.clone()),

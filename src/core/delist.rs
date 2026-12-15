@@ -87,7 +87,8 @@ pub async fn run(core: Core, venue: VenueId) {
     let mut pacer = Pacer::new("delist.refresh_s", Unit::Seconds, Some(venue.0.clone()));
     let never = tokio::sync::Notify::new();
     loop {
-        if super::registry_sync::enabled(&core, &venue) {
+        // Решение 536: биржа только выключенной сети делистинги не запрашивает (net_off.rs live).
+        if super::net_off::live(&core, &venue) {
             refresh(&core, &venue).await;
         }
         pacer.pause(&deps, &never).await;

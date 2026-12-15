@@ -10,6 +10,8 @@
 //! **Одна сеть площадок DEX — сетей для кнопок нет (chains = []), chain_off всегда пуст, can_open настроек сверх
 //! прежнего не читает: поведение и плашка — как до решения 432.**
 //! Имена площадок DEX для человека («DEX» / «DEX <сеть>») — publish_names (Core::start).
+//! Решение 536 (шаг 10): выключенная сеть (venue.enabled = нет у её площадок DEX, новая база; net_off.rs) — строка
+//! «выключена» (off), кнопки сети — отказ с причиной; «все сети остановлены» считается по включённым сетям.
 //! Кто вызывает: core/engine.rs (publish_names), core/risk.rs (can_open — gate_input, refusal; snapshot — chains, view), core/commands.rs
 //! (Core::set_chain_by — set), тесты tests/core_chain_run_432.rs.
 //! От чего зависит: core/chain.rs (сети площадок DEX, сеть направления), core/risk.rs (Risk, Mode, put_mode, publish).
@@ -29,6 +31,8 @@ pub struct ChainRun {
     pub running: bool,
     /// Почему не торгует (сеть остановлена или общий режим не «В работе»); None — торгует.
     pub why: Option<String>,
+    /// Решение 536: сеть выключена (venue.enabled = нет у её площадок DEX; net_off.rs mark_view) — бота сети нет.
+    pub off: bool,
 }
 
 /// Что делает: сети площадок DEX для кнопок по сети — dex.chain каждой площадки DEX, без повторов, по порядку реестра.
@@ -143,22 +147,23 @@ pub fn view(r: &Risk, all: &[ChainId]) -> Vec<ChainRun> {
                 id: c.0.clone(),
                 running: why.is_none(),
                 why,
+                off: false,
             }
         })
         .collect()
 }
 
 /// Что делает: команда человека «Старт / Стоп сети» — состояние риска и плашка. Принимает: ядро, id сети, запуск ли,
-/// кто. Возвращает: текст для журнала. Ошибки: как у apply.
+/// кто. Возвращает: текст для журнала. Ошибки: как у apply; сеть выключена или включена одна (решение 536, net_off.rs).
 pub fn set(core: &Core, chain: &str, run: bool, who: &str) -> Result<String, String> {
     let all = chains(core);
-    let t = apply(
-        &mut lk(&core.inner.risk),
-        &all,
-        &ChainId(chain.to_string()),
-        run,
-        who,
-    )?;
+    let c = ChainId(chain.to_string());
+    // Решение 536: выключенная сеть кнопками сети не запускается и не останавливается; остальные — среди включённых.
+    if super::net_off::off(core, &c) {
+        return Err(super::net_off::refuse(&c));
+    }
+    let on = super::net_off::running_set(core, &all)?;
+    let t = apply(&mut lk(&core.inner.risk), &on, &c, run, who)?;
     super::risk::publish(core);
     Ok(t)
 }

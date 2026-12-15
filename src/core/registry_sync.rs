@@ -57,7 +57,8 @@ pub async fn run(core: Core, venue: VenueId) {
     let mut debounce = super::status_debounce::Debounce::default();
     loop {
         let seen = super::net_kick::generation(&core);
-        if enabled(&core, &venue) {
+        // Решение 536: биржа только выключенной сети справочник сетей не опрашивает (net_off.rs live).
+        if super::net_off::live(&core, &venue) {
             if let Some(wait) = fresh_left(&core, &venue, fetched) {
                 tokio::time::sleep(wait).await;
             }

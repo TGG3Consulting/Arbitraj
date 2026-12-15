@@ -124,10 +124,11 @@ pub async fn run(core: Core) {
 /// подтверждения).
 async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, CheckedWallets) {
     let deps = &core.inner.deps;
-    let venues: Vec<(VenueId, VenueKind)> = rd(&core.inner.kinds)
-        .iter()
-        .filter(|(v, _)| super::registry_sync::enabled(core, v))
-        .cloned()
+    // Решение 536: биржа только выключенной сети не сверяется (net_off.rs live); виды — копией (live берёт замок сам).
+    let all = rd(&core.inner.kinds).clone();
+    let venues: Vec<(VenueId, VenueKind)> = all
+        .into_iter()
+        .filter(|(v, _)| super::net_off::live(core, v))
         .collect();
     let mut out = vec![];
     let mut checked = HashSet::new();

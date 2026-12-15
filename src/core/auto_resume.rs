@@ -5,7 +5,9 @@
 //! - паузу площадки по ошибкам подряд (auto_pause::Kind::Errors) — не раньше risk.errors_resume_after_s после постановки;
 //! - паузу площадки по правилу шлюза «стоп площадка» (Kind::Rule) — на каждом круге;
 //! - «Стоп» системы по правилу «стоп всё» (ModeKind::Rule) — проверяется площадка, чья ошибка вызвала стоп; режим до
-//!   стопа возвращается.
+//!   стопа возвращается;
+//! - стоп одной сети по правилу «стоп всё» от её площадки DEX (решение 536, rules_stop_net.rs) — та же проверка
+//!   площадки, «Подключено» — сеть снова торгует.
 //!   Не трогает: паузы без отметки (человек, другой модуль), «исход неизвестен» (только человек), паузы пар по убытку
 //!   дня (Risk.pair_paused — снимет day_roll.rs). Отметка сменилась за время проверки (человек снял / поставили сильнее)
 //!   — ничего не делает. Решение 258: пауза по убытку дня — по паре и отдельно от паузы площадки (её ставит проверка
@@ -73,7 +75,15 @@ async fn round(core: &Core, last: &mut HashMap<VenueId, String>) {
         ModeKind::Rule { venue } => Some(venue.clone()),
         ModeKind::DailyTotal => None,
     });
-    for v in due.iter().map(|(v, _)| v.clone()).chain(mode_venue.clone()) {
+    // Решение 536: сети, остановленные правилом «стоп всё» от своей площадки DEX (rules_stop_net.rs).
+    let nets = super::rules_stop_net::marks(core);
+    let net_venues = nets.iter().map(|(_, v, _)| v.clone());
+    for v in due
+        .iter()
+        .map(|(v, _)| v.clone())
+        .chain(mode_venue.clone())
+        .chain(net_venues)
+    {
         if let std::collections::hash_map::Entry::Vacant(e) = checked.entry(v) {
             let res = check(core, e.key()).await;
             e.insert(res);
@@ -88,6 +98,12 @@ async fn round(core: &Core, last: &mut HashMap<VenueId, String>) {
     if let (Some(m), Some(v)) = (&mode, &mode_venue) {
         match &checked[v] {
             Ok(d) => system(core, m, v, d).await,
+            Err(e) => failed(core, v, e, last).await,
+        }
+    }
+    for (c, v, why) in &nets {
+        match &checked[v] {
+            Ok(d) => super::rules_stop_net::lift(core, c, v, why, d).await,
             Err(e) => failed(core, v, e, last).await,
         }
     }

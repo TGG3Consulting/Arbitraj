@@ -118,6 +118,10 @@ pub struct Risk {
     /// новый день снимает сам. Старая база и одна сеть — пусто.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub chain_daily: BTreeMap<String, String>,
+    /// Решение 536: сети, остановленные правилом шлюза «стоп всё» от ошибки своей площадки DEX (id сети → площадка и
+    /// причина, та же, что в chain_off; rules_stop_net.rs) — снимает auto_resume.rs проверкой подключения площадки.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub chain_rule: BTreeMap<String, (VenueId, String)>,
 }
 
 impl Default for Risk {
@@ -145,6 +149,7 @@ impl Default for Risk {
             chain_off: BTreeMap::new(),
             chains: Vec::new(),
             chain_daily: BTreeMap::new(),
+            chain_rule: BTreeMap::new(),
         }
     }
 }
@@ -382,6 +387,8 @@ pub fn snapshot(core: &Core) -> Risk {
     }
     // Решение 432: сети для плашки (одна сеть — пусто).
     r.chains = super::chain_run::view(&r, &super::chain_run::chains(core));
+    // Решение 536: выключенная сеть — строка «выключена» (новая база; старая — как раньше).
+    super::net_off::mark_view(core, &mut r.chains);
     // Решение 534: итог дня по сетям (новая база; старая — пусто).
     super::daily_net::refresh(core, &mut r);
     r

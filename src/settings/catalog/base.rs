@@ -5,7 +5,7 @@
 //! От чего зависит: settings/catalog/mod.rs (короткая запись d и наборы областей).
 //! Настройки: это и есть их список (зеркало docs/SETTINGS.md).
 
-use super::{DIR_ALL, DIR_TRANSFER, E, G, GCX, GV, GVX, GX, V, VC, VX, d};
+use super::{DIR_ALL, DIR_TRANSFER, E, G, GCX, GV, GVX, V, VC, VX, d};
 use crate::settings::schema::{Kind as K, Limit as L, SettingDef};
 
 /// Базовые настройки. Порядок — как в docs/SETTINGS.md.

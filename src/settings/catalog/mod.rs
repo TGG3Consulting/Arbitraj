@@ -131,7 +131,6 @@ const E: &[S] = &[S::Event];
 const DX: &[S] = &[S::Dex];
 const CH: &[S] = &[S::Channel];
 // Решение 242: наборы с областью «площадка + тип направления» и её типы.
-const GX: &[S] = &[S::Global, S::VenueDir];
 const GVX: &[S] = &[S::Global, S::Venue, S::VenueDir];
 const GCX: &[S] = &[S::Global, S::Coin, S::VenueDir];
 const VX: &[S] = &[S::Venue, S::VenueDir];

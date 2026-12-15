@@ -149,7 +149,7 @@ pub async fn reset(core: &Core, who: &str) -> String {
     // Решение 534: новая база — отметка и у каждой сети (её итог сейчас); старая — ничего.
     if super::net_limits::on(core) {
         let pairs_now = super::daily_venue::days(core, &book, today);
-        book.net_resets = super::daily_net::mark_resets(core, &pairs_now, &mark);
+        book.net_resets = super::daily_net::mark_resets(core, &pairs_now, mark);
     }
     let (mut lifted, mut snaps) = (Vec::new(), Vec::new());
     for (p, x) in super::daily_venue::days(core, &book, today) {

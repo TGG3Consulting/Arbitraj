@@ -5,6 +5,7 @@
 //! - Phemex /public/products 15.12 (tests/data/floki_phemex_2026-12-15) — тикеры биржи для признака «цифры + символ»;
 //! - Binance capital/config/getall (tests/data/binance_wallet_denomination) — объявление единицы 1MBABYDOGE для порядка
 //!   API → владелец.
+//!
 //! Проверка механизма (без ядра): степень расхождения, подсказка числа, правило В1, разбор venue.ticker_units, pick.
 //! Путь сигнала на ядре (что compare действительно вызывает проверку) — сторож по исходникам tests/core_ticker_unit_561.rs.
 //! Кто вызывает: cargo test. От чего зависит: ticker_unit.rs, ticker_unit_check.rs, settlement_unit.rs (pick),

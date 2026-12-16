@@ -342,6 +342,7 @@ pub mod reserve;
 pub mod reserve_check;
 pub mod restart_resolve;
 pub mod ride_guard;
+pub mod ride_ahead;
 pub mod ride_quote;
 pub mod ride_settled;
 pub mod ride_trail;

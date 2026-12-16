@@ -160,7 +160,8 @@ async fn once(
     // ride_quote.rs) не поднимает прибыль.
     let raw_out = sim.out;
     if !super::ride_quote::idle(core, d)
-        && super::ride_quote::sell_ahead(core, d) > Decimal::ZERO
+        // Решение 561, Р8: объём впереди не выражается в единицах B — считаем, что впереди есть (безопасная сторона).
+        && super::ride_quote::sell_ahead(core, d).map_or(true, |x| x > Decimal::ZERO)
         && sim.out > plan.proceeds
     {
         sim.out = plan.proceeds;

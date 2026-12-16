@@ -61,7 +61,7 @@ async fn reprice(core: &Core, plan: &Calc, frozen: Option<Frozen>, band: Option<
     let book = snapshot.book()?;
     let ttl = decided.settings.integer("venue.book_stale_ms", At { venue: Some(&d.sell_on.0), coin: None }).ok()?;
     let expiry = ProfitBudget::deadline(book.received_at, ttl)?;
-    let (offset, group) = super::tip_reprice_source::competition(core, d);
+    let (offset, group) = super::tip_reprice_source::competition(core, d)?;
     let ahead = if offset > Decimal::ZERO {
         let q = snapshot.quote(offset).await.ok()?;
         if q.fillable_qty < offset { return None; }
@@ -85,7 +85,7 @@ async fn reprice(core: &Core, plan: &Calc, frozen: Option<Frozen>, band: Option<
     }
     super::ride_trail::check(core, &super::coin_key::CoinKey::of(&d.asset), &d.sell_on, &sale.qb).ok()?;
     super::ride_settled::after(core, d, sales_before).ok()?;
-    if super::tip_reprice_source::competition(core, d) != (offset, group) { return None; }
+    if super::tip_reprice_source::competition(core, d) != Some((offset, group)) { return None; }
     let profit = net_after_purchase(sale.proceeds, sale.costs_usdt, paid, &plan.costs)?;
     Some((profit, expiry))
 }

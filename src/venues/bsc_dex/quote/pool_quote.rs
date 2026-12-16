@@ -907,7 +907,8 @@ pub fn swap_fee(protocol_fee: u32, lp_fee: u32, zero_for_one: bool) -> u32 {
     (p + lp - p * lp / PIPS) as u32
 }
 
-/// Комиссия пары V2 в процентах: своя у пары (fee_pips — прочитана с пары при проверке, dex.v2_fee_source = pool)
+/// Комиссия пары V2 в процентах: своя у пары (fee_pips — прочитана с пары при проверке, dex.v2_fee_source = pool;
+/// решение 560 — или найдена по ответу роутера и доказана на блоке сверкой с квотером, dex.v2_fee_source = fixed)
 /// или общая для DEX (dex.v2_fee_pct). Ошибки: NotConfigured (dex.v2_fee_pct).
 pub fn v2_fee_pct(ctx: &Ctx, e: &Entry) -> GatewayResult<Decimal> {
     match e.pool.fee_pips {

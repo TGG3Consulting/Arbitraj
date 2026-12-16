@@ -85,6 +85,7 @@ pub struct UnreadPool {
     pub family: String,
     /// Вид кривой — как Pool.kind.
     pub kind: PoolKind,
-    /// Комиссия пула из справочника (как Pool.fee_pips); None — не из пула.
+    /// Комиссия пула из справочника (как Pool.fee_pips); None — не из пула. Комиссии пары V2, найденной по роутеру
+    /// (решение 560), здесь не бывает: она появляется у прочитанного пула, в Pool.fee_pips.
     pub fee_pips: Option<u32>,
 }

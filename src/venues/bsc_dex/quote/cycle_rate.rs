@@ -102,7 +102,8 @@ impl Rates {
     }
 
     /// Комиссия пула, % — как steps.rs fee_pct; у V2 без fee_pips — dex.v2_fee_pct вида DEX из памяти прохода
-    /// (как pool_quote.rs v2_fee_pct). None — комиссии нет. Ошибок нет.
+    /// (как pool_quote.rs v2_fee_pct). fee_pips пары V2 — своя с пары или найденная по роутеру (решение 560).
+    /// None — комиссии нет. Ошибок нет.
     fn fee(&mut self, ctx: &Ctx, e: &Edge, token_in: Address) -> Option<Decimal> {
         if e.entry.pool.kind != PoolKind::V2 {
             return steps::fee_pct(ctx, &e.entry, token_in).ok();

@@ -15,6 +15,7 @@
 //! tests/data. Моков нет.
 
 mod proof;
+mod registry;
 
 use std::collections::HashMap;
 

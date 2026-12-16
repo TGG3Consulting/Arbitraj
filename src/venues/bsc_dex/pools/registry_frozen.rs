@@ -122,6 +122,8 @@ impl Registry {
             // (решение 393: раньше — своя пустая память).
             shallow: super::super::quote::shallow_memo::Memo::fixed(snap.shallow.clone()),
             verified: snap.verified.clone(),
+            // Решение 560: у снимка книга найденных комиссий пуста — комиссия едет в самих записях снимка.
+            router_fees: Default::default(),
         }
     }
 }

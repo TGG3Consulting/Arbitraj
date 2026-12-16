@@ -39,6 +39,7 @@ fn reply(status: u16, text: &str) -> Reply {
         status: StatusCode::from_u16(status).unwrap(),
         text: text.to_string(),
         retry_after_s: None,
+        headers: Default::default(),
     }
 }
 

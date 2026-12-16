@@ -62,16 +62,18 @@ pub fn after_digits(ticker: &str) -> Option<&str> {
 }
 
 /// Что делает: правило В1 без памяти ядра. Принимает: тикер биржи, символ токена с узла (None — не прочитан или его
-/// нет), другие имена того же адреса (тикеры других площадок, показное имя). Возвращает: true — признак ставится.
-/// Ошибок нет.
+/// нет), другие имена того же адреса (тикеры других площадок, показное имя). Возвращает: true — признак ставится:
+/// остаток после цифр равен символу токена ИЛИ любому другому имени адреса (проверка реализации: символ «$BANANA», на
+/// бирже 1000BANANA, на других BANANA). Символ равен тикеру биржи целиком — единица подтверждена, false. Ошибок нет.
 pub fn digit_twin(ticker: &str, symbol: Option<&str>, names: &[String]) -> bool {
     let Some(rest) = after_digits(ticker) else {
         return false;
     };
-    match symbol {
-        Some(s) => !s.eq_ignore_ascii_case(ticker) && s.eq_ignore_ascii_case(rest),
-        None => names.iter().any(|n| n.eq_ignore_ascii_case(rest)),
+    if symbol.is_some_and(|s| s.eq_ignore_ascii_case(ticker)) {
+        return false;
     }
+    symbol.is_some_and(|s| s.eq_ignore_ascii_case(rest))
+        || names.iter().any(|n| n.eq_ignore_ascii_case(rest))
 }
 
 /// Что делает: чем подтверждена единица тикера монеты на площадке v. Принимает: ядро, площадку, монету.

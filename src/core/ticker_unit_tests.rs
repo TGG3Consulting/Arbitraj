@@ -102,6 +102,9 @@ fn phemex_digit_tickers_are_flagged_only_against_their_symbol() {
     // Переименованные тикеры описи (раздел 5 судьи) — как до решения 561.
     assert!(!digit_twin("GMTT", None, &["GOMINING".into()]));
     assert!(!digit_twin("BTC", Some("BTCB"), &["BTCB".into()]));
+    // Символ токена «$BANANA», на бирже 1000BANANA, на других площадках BANANA — признак по тикеру другой площадки.
+    assert!(digit_twin("1000BANANA", Some("$BANANA"), &["BANANA".into()]));
+    assert!(!digit_twin("1000BANANA", Some("$BANANA"), &["$BANANA".into()]));
     // Binance 1MBABYDOGE: «1» + «MBABYDOGE» ≠ BABYDOGE — признака нет (единицу объявляет API).
     assert!(!digit_twin("1MBABYDOGE", None, &["BABYDOGE".into()]));
 }

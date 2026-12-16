@@ -11,6 +11,10 @@
 //! done и to_trading.
 //!
 //! Решение 413: перевод зачисленного на торговый получил «мало средств» — один повтор с фактом счёта (to_trading_fact.rs).
+//! Решение 562: неразобранный ответ о депозите (BadResponse) — не «ещё не зачислено» (transfer_unread.rs: пауза
+//! биржи-получателя или карантин монеты); ошибка с сырым ответом — в данные строки core.transfer; отказ паузы после 429
+//! пишется по виду без чисел (reject_shape::changed); done снимает паузу «запись депозита не разобрана», когда
+//! зачислен последний перевод-причина (deposit_unread_open.rs).
 //! Кто вызывает: core/transfers.rs, core/transfer_chain.rs; to_trading — ещё круг Base (settlement_to_trading.rs).
 //! От чего зависит: credit_watch.rs, credit_mismatch.rs, transit.rs, transfer_watch.rs, wait.rs, deps.rs (шлюз).
 //! После зачисления — перевод на торговый счёт площадки (решение 102, Venue::deposit_to_trading; у BingX — фондовый → спот).
@@ -66,6 +70,7 @@ pub(super) async fn wait_with_units(
     let quiet = Notify::new();
     let mut pacer = Pacer::new("venue.status_poll_ms", Unit::Ms, Some(leg.to.0.clone()));
     let mut last = String::new();
+    let mut unread = super::transfer_unread::Unread::default();
     let on = super::venue_ticker::on_venue(core, leg.asset, leg.to);
     let bound = claim.filter(|_| gw.needs_deposit_claim(&on));
     loop {
@@ -132,14 +137,20 @@ pub(super) async fn wait_with_units(
                 }
                 return t;
             }
-            Ok(_) => {}
-            Err(e) if e.message != last => {
-                let text = format!("Депозит {}: {}", leg.tx, e.message);
-                deps.log(Level::Info, "core.transfer", Some(&leg.to.0), text, None)
-                    .await;
-                last = e.message;
+            Ok(_) => unread.readable(),
+            Err(e) => {
+                // Решение 562 (Р17): отказ паузы после 429 — по виду без чисел, прочее — по точному тексту.
+                if super::reject_shape::changed(&mut last, &e.message, e.code == ErrorCode::RateLimited) {
+                    // Решение 562 (Р14): неразобранный ответ — ошибка целиком (с сырым ответом) в данные строки.
+                    let data = (e.code == ErrorCode::BadResponse)
+                        .then(|| serde_json::json!({ "deal": leg.deal, "error": &e }));
+                    let text = format!("Депозит {}: {}", leg.tx, e.message);
+                    deps.log(Level::Info, "core.transfer", Some(&leg.to.0), text, data)
+                        .await;
+                }
+                // Решение 562 (Р14): неразобранный ответ о депозите — не «ещё не зачислено».
+                unread.error(core, leg, &e).await;
             }
-            Err(_) => {}
         }
         super::transfer_watch::slow(core, leg.deal, leg.to, leg.asset, leg.started).await;
         let kick = ticket.as_ref().map(|t| t.wake.as_ref()).unwrap_or(&quiet);
@@ -176,6 +187,8 @@ pub(super) async fn done(core: &Core, leg: &Leg<'_>, t: &Transfer, at: DateTime<
     let secs = Decimal::from(ms) / Decimal::ONE_THOUSAND;
     super::transit::record(core, leg.asset, leg.from, leg.to, secs).await;
     super::transfer_watch::release(core, leg.asset, leg.to, leg.deal).await;
+    // Решение 562 (самоснятие): перевод-причина паузы «запись депозита не разобрана» зачислен.
+    super::deposit_unread_open::on_credited(core, leg).await;
     let text = format!(
         "{} {} {}: зачислено на {} за {secs} с ({by})",
         leg.deal, t.amount, leg.asset.ticker, leg.to.0

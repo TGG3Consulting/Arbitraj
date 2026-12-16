@@ -8,7 +8,9 @@
 //! Настройки: через order_rules.rs и order_state.rs.
 //!
 //! Официально — Place order (HTTP PUT, prefered) PUT /spot/orders/create?… (https://phemex-docs.github.io/
-//! #place-order-http-put-prefered), группа лимитов SpotOrder (500/мин): ответ data — ордер со статусом «Created» и
+//! #place-order-http-put-prefered). Группа лимита: в таблицах групп (#api-groups) пути PUT /spot/orders/create нет; по
+//! правилу «APIs which is not in contract or spotOrder group is categorized into other group» он в others; фактическая
+//! группа — по заголовкам ответа (журнал venue.rate_headers, решение 562). Ответ data — ордер со статусом «Created» и
 //! bizError; это приём ордера, не исполнение (итог — Query orders by client order ID). HTTP 5XX — «execution status is
 //! UNKNOWN» (General API information): ордер ищется по своему clOrdID до venue.order_final_wait_ms (order_state::settle;
 //! отмены нет — IOC/FOK отменить нельзя, коды 11109/11110, решение 264); не найден — «итог неизвестен» (решение 64).

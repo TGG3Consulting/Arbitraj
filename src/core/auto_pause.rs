@@ -21,10 +21,16 @@
 //!   лимита биржа не сообщает; новый день и сверка её не снимают). Ставится и поверх паузы без отметки (человек) —
 //!   своя отметка «только человек». Пришла поверх Outcome — отметка остаётся
 //!   Outcome, а пауза лимита становится «прежней» паузой учёта outcome_open.rs: выяснение исхода вернёт её, а не снимет.
+//! - Решение 562 (Р14): биржа-получатель отдала запись депозита нашего перевода, а адаптер её не разобрал —
+//!   DepositUnread (ставит transfer_unread.rs): проверка подключения, чтение баланса, сверка, новый день её не снимают;
+//!   снимает человек или зачисление всех переводов, поставивших её (deposit_unread_open.rs). Любой вид «только человек»
+//!   поверх Outcome становится «прежней» паузой учёта исходов, но не вытесняет оттуда более сильную; при отметке «только
+//!   человек» причина другой паузы дописывается («; также: …»), а не затирает прежнюю (разбор критика 562, правки 2, 3).
 //!
 //! Кто вызывает: risk.rs (on_error, resume_venue, set_mode), rules_stop.rs, rules_apply.rs, daily_limit.rs,
-//! auto_resume.rs, day_roll.rs, risk_count.rs (no_pause), withdraw_limit_pause.rs, outcome_open.rs, тесты.
-//! От чего зависит: risk.rs (Risk, Mode), outcome_open.rs (Open.prior), gateway/errors.rs.
+//! auto_resume.rs, day_roll.rs, risk_count.rs (no_pause), withdraw_limit_pause.rs, outcome_open.rs, transfer_unread.rs,
+//! deposit_unread_open.rs, тесты.
+//! От чего зависит: risk.rs (Risk, Mode), outcome_open.rs (Open.prior), reject_shape.rs (also), gateway/errors.rs.
 //! Настройки: нет (интервалы — auto_resume.rs).
 
 use chrono::{DateTime, Utc};
@@ -45,16 +51,19 @@ pub enum Kind {
     Errors,
     /// Правило шлюза «стоп площадка»: снятие — проверкой подключения.
     Rule,
+    /// Решение 562 (Р14): биржа-получатель отдала запись депозита нашего перевода, а адаптер её не разобрал — новых
+    /// входов на биржу нет; снимает человек или зачисление переводов, поставивших паузу (deposit_unread_open.rs).
+    DepositUnread,
     /// Решение 253, дополнение t85: исчерпан лимит вывода аккаунта — снимает только человек (время сброса неизвестно).
     WithdrawLimit,
     /// «Исход неизвестен»: человек или выяснение исхода ботом (решение 231, outcome_open.rs).
     Outcome,
 }
 
-/// Вид паузы, которую снимает только человек (не auto_resume.rs, не новый день, не сверка): Outcome, WithdrawLimit.
-/// Ошибок нет.
+/// Вид паузы, которую снимает только человек (не auto_resume.rs, не новый день, не сверка): Outcome, WithdrawLimit,
+/// DepositUnread (решение 562: кроме человека — только её владелец, deposit_unread_open.rs). Ошибок нет.
 pub fn human_kind(k: Kind) -> bool {
-    matches!(k, Kind::Outcome | Kind::WithdrawLimit)
+    matches!(k, Kind::Outcome | Kind::WithdrawLimit | Kind::DepositUnread)
 }
 
 /// Отметка софтовой паузы площадки.
@@ -121,15 +130,27 @@ pub fn pause_venue(r: &mut Risk, v: &VenueId, why: String, kind: Kind, now: Date
         (None, _) if !was || kind == Kind::WithdrawLimit => Some(VenueMark { kind, since: now }),
         (None, _) => None,
     };
-    // Дополнение t85: лимит вывода поверх «исход неизвестен» — становится прежней паузой учёта outcome_open.rs.
-    if kind == Kind::WithdrawLimit
+    // Дополнение t85, решение 562: вид «только человек» поверх «исход неизвестен» — становится прежней паузой учёта
+    // outcome_open.rs; уже запомненную более сильную (или паузу без отметки — человека) не вытесняет (правка 3 критика).
+    if kind != Kind::Outcome
+        && human_kind(kind)
         && prev.as_ref().is_some_and(|m| m.kind == Kind::Outcome)
         && let Some(o) = r.outcome_open.get_mut(v)
+        && o.prior
+            .as_ref()
+            .is_none_or(|(_, m)| m.as_ref().is_some_and(|m| m.kind <= kind))
     {
         o.prior = Some((why.clone(), Some(VenueMark { kind, since: now })));
     }
     if prev.as_ref().is_none_or(|m| m.kind != Kind::Outcome) || kind == Kind::Outcome {
-        r.venue_paused.insert(v.clone(), why);
+        // Решение 562 (правка 2 критика, Б1 проверки): при отметке «только человек» причина другой паузы дописывается,
+        // а не затирает; одна часть на вид причины (без чисел) — текст не растёт от «N ошибок подряд» с новым N.
+        let keep = kind != Kind::Outcome && prev.as_ref().is_some_and(|m| human_kind(m.kind));
+        let text = match r.venue_paused.get(v) {
+            Some(old) if keep => also(old, &why),
+            _ => why,
+        };
+        r.venue_paused.insert(v.clone(), text);
     }
     let changed = !was || prev.as_ref().map(|m| m.kind) != mark.as_ref().map(|m| m.kind);
     match mark {
@@ -139,14 +160,32 @@ pub fn pause_venue(r: &mut Risk, v: &VenueId, why: String, kind: Kind, now: Date
     changed
 }
 
-/// Пауза площадки снимается только человеком («исход неизвестен», лимит вывода — human_kind). Ошибок нет.
+/// Решение 562 (Б1 проверки реализации): причина паузы «только человек» с причиной другой паузы — части через
+/// «; также: », не больше одной части на вид причины (reject_shape::shape — без чисел): часть того же вида заменяется
+/// новым текстом, другого — дописывается. Принимает: прежнюю причину, новую. Возвращает: причину. Ошибок нет.
+fn also(old: &str, why: &str) -> String {
+    const SEP: &str = "; также: ";
+    let key = super::reject_shape::shape(why);
+    let mut parts: Vec<&str> = old.split(SEP).collect();
+    match parts
+        .iter()
+        .position(|p| super::reject_shape::shape(p) == key)
+    {
+        Some(i) => parts[i] = why,
+        None => parts.push(why),
+    }
+    parts.join(SEP)
+}
+
+/// Пауза площадки снимается только человеком («исход неизвестен», лимит вывода, запись депозита не разобрана —
+/// human_kind). Ошибок нет.
 pub fn human_only(r: &Risk, v: &VenueId) -> bool {
     r.venue_auto.get(v).is_some_and(|m| human_kind(m.kind))
 }
 
 /// Пора ли проверять подключение для автоснятия. Errors — после ожидания `wait_errors_s` с постановки (не задано —
-/// никогда, снимает человек); Rule — на каждом круге; Outcome и WithdrawLimit — никогда; NoFact — не проверкой
-/// подключения (снимает успешное чтение баланса, fact_pause.rs).
+/// никогда, снимает человек); Rule — на каждом круге; Outcome, WithdrawLimit и DepositUnread (решение 562) — никогда;
+/// NoFact — не проверкой подключения (снимает успешное чтение баланса, fact_pause.rs).
 /// Принимает: отметку, сейчас, ожидание для Errors (секунды). Ошибок нет.
 pub fn due(m: &VenueMark, now: DateTime<Utc>, wait_errors_s: Option<u64>) -> bool {
     match m.kind {
@@ -154,7 +193,7 @@ pub fn due(m: &VenueMark, now: DateTime<Utc>, wait_errors_s: Option<u64>) -> boo
             .and_then(|w| i64::try_from(w).ok())
             .is_some_and(|w| (now - m.since).num_seconds() >= w),
         Kind::Rule => true,
-        Kind::WithdrawLimit | Kind::Outcome | Kind::NoFact => false,
+        Kind::WithdrawLimit | Kind::Outcome | Kind::NoFact | Kind::DepositUnread => false,
     }
 }
 

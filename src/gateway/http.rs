@@ -15,8 +15,11 @@
 //! большой ответ на середине. Тело читается порциями — Response::chunk:
 //! https://docs.rs/reqwest/0.13.5/reqwest/struct.Response.html#method.chunk .
 //! Решение 265: exchange_full пишет каждый запрос в журнал шага сделки, если он стоит на задаче (step_meter.rs).
+//! Решение 562: в Reply — и заголовки ответа (переносом, без копии): адаптер читает документированные заголовки лимита
+//! своей площадки (venues/phemex/rate_head.rs — x-ratelimit-*); остальные адаптеры поле не читают.
 //! Кто вызывает: venues/bsc_dex/node/rpc.rs (узел BSC), venues/bsc_dex/directory/gt_http.rs (индексатор),
-//! venues/bingx/rest.rs (REST BingX), venues/mexc/rest.rs (REST MEXC — exchange_full с Retry-After).
+//! venues/bingx/rest.rs (REST BingX), venues/mexc/rest.rs (REST MEXC — exchange_full с Retry-After),
+//! venues/phemex/rest.rs (REST Phemex — exchange_full, заголовки лимита) и другие адаптеры бирж.
 //! От чего зависит: reqwest, tokio, gateway/step_meter.rs.
 //! Настройки: нет своих (сроки передаёт вызывающий из http.timeout_ms и http.body_idle_ms).
 
@@ -115,6 +118,10 @@ pub struct Reply {
     pub text: String,
     /// Retry-After в секундах (RFC 9110, раздел 10.2.3: delay-seconds). Дата HTTP переводится в оставшиеся секунды.
     pub retry_after_s: Option<u64>,
+    /// Решение 562: заголовки ответа — адаптер читает из них документированные заголовки лимита своей площадки.
+    /// Забираются из ответа переносом (std::mem::take), без копии, после чтения тела. Клонировать Reply не нужно: клон
+    /// скопировал бы все заголовки.
+    pub headers: reqwest::header::HeaderMap,
 }
 
 /// Отправляет запрос и дочитывает ответ. Принимает: запрос (без общего срока reqwest), сроки и пределы.
@@ -212,6 +219,7 @@ async fn read<const HEAD_ONLY_429: bool>(
             status,
             text: String::new(),
             retry_after_s,
+            headers: std::mem::take(resp.headers_mut()),
         });
     }
     let mut body = Vec::new();
@@ -235,11 +243,13 @@ async fn read<const HEAD_ONLY_429: bool>(
             Ok(Ok(None)) => break,
         }
     }
+    let headers = std::mem::take(resp.headers_mut());
     String::from_utf8(body)
         .map(|text| Reply {
             status,
             text,
             retry_after_s,
+            headers,
         })
         .map_err(|_| Fail::NotText)
 }

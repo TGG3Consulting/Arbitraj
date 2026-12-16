@@ -48,10 +48,11 @@ fn identity_plan_and_deal_on_b_keep_old_numbers() {
 }
 
 #[test]
-fn third_venue_and_broken_plan_refuse() {
+fn third_venue_is_zero_and_broken_plan_refuses() {
     let (d, qty) = recorded();
+    // После перегона монета на третьей площадке — на bsc_dex она не продастся: впереди 0, не отказ.
     let other = VenueId("gate".into());
-    assert!(on_sell(&d, &other, qty, &json!({})).is_err());
+    assert_eq!(on_sell(&d, &other, qty, &json!({ "units_b_per_a": shares() })).unwrap(), Decimal::ZERO);
     let broken = json!({ "units_b_per_a": "не единицы" });
     assert!(on_sell(&d, &d.buy_on, qty, &broken).is_err());
 }

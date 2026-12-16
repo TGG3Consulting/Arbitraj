@@ -13,6 +13,7 @@
 //! (venue.rs → live_proof::chain_of), раньше view вызывал их один раз на площадке по умолчанию (bsc_dex, chainId 56) и
 //! показывал статус BSC в блоке Arbitrum. Поле кошелька executor_deploy_refused / executor_v3_classes остаётся для
 //! случая одной площадки (chains пусто, экран прежний — решение 432).
+//! Решение 540: в новой базе строки — по сети (api/wallets_net.rs), у строки — площадка DEX сети (venue), per_net.
 //! Настройки: нет.
 
 use serde_json::{Value, json};
@@ -35,6 +36,10 @@ pub async fn rows(st: &AppState) -> Vec<(String, &'static str)> {
         }
     }
     cex.sort();
+    // Решение 540: новая база — строки по сети (api/wallets_net.rs); старая — как раньше.
+    if st.settings.accounts().per_net() {
+        return super::wallets_net::rows(st, &cex).await;
+    }
     let mut out: Vec<(String, &'static str)> = cex.into_iter().map(|c| (c, "cex")).collect();
     out.push((ROW_DEX_DEX.to_string(), "dex_dex"));
     out.push((ROW_PROBE.to_string(), "probe"));
@@ -148,7 +153,11 @@ pub async fn view(st: &AppState) -> Value {
     let rows: Vec<Value> = rows(st)
         .await
         .into_iter()
-        .map(|(r, kind)| json!({ "row": r, "kind": kind, "wallet": a.row(&r) }))
+        .map(|(r, kind)| {
+            // Решение 540: площадка DEX сети строки (старая база — null).
+            let venue = crate::settings::accounts::net_rows::split(&r).1;
+            json!({ "row": r, "kind": kind, "wallet": a.row(&r), "venue": venue })
+        })
         .collect();
     let shared: Vec<Value> = a
         .shared()
@@ -158,6 +167,8 @@ pub async fn view(st: &AppState) -> Value {
     json!({
         "unlocked": unlocked,
         "dex": dex,
+        // Решение 540: строки маппинга по сети (новая база).
+        "per_net": a.per_net(),
         "wallets": wallets,
         "rows": rows,
         "shared": shared,

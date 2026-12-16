@@ -94,7 +94,8 @@ pub(in crate::venues::bsc_dex) async fn run(p:Parts,out:mpsc::Sender<MarketEvent
             if matches!(settings.recv().await,Err(tokio::sync::broadcast::error::RecvError::Closed)){return;}
             continue;
         };
-        let wallets:BTreeSet<_>=p.ctx.settings.accounts().rows().into_iter()
+        // Решение 540: кошельки строк сети этой площадки (старая база — все строки, как раньше).
+        let wallets:BTreeSet<_>=p.ctx.settings.accounts().rows_at(p.ctx.place.id).into_iter()
             .filter(|(row,_)|row!=crate::settings::accounts::ROW_PROBE).map(|(_,id)|id).collect();
         let clock=Instant::now();
         // Один клиент сериализует обращения каждого кошелька в своей STOMP-сессии.

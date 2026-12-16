@@ -15,7 +15,8 @@
     ErrorText.svelte, DayVenues.svelte (lib/control.svelte.js), DayNets.svelte (решение 534: на вкладке сети — итог и лимит
     дня сети, пауза сети), Delistings.svelte (lib/delist.svelte.js),
     CexCexDeny.svelte (решение 249: у venue.cex_cex биржи — список «не взаимодействовать», окно «Настроить список»),
-    DexGraph.svelte (решение 308: у DEX — блок «Граф маршрутов (фон)» и кнопка «Пересобрать граф»).
+    DexGraph.svelte (решение 308: у DEX — блок «Граф маршрутов (фон)» и кнопка «Пересобрать граф»),
+    NetWallets.svelte (решение 540: новая база — маппинг кошельков сети на её вкладке).
   Настройки: все с областью Venue; у DEX — с областями Dex (через DexFamilies). Решение 283: у биржи не показываются
     настройки с venue_for «Dex» в схеме (их значение читает только площадка DEX); у DEX — всё, как раньше.
 -->
@@ -37,6 +38,7 @@
   import DayNets from '../components/DayNets.svelte';
   import Delistings from '../components/Delistings.svelte';
   import CexCexDeny from '../components/CexCexDeny.svelte';
+  import NetWallets from '../components/NetWallets.svelte';
   import { startDelist } from '../lib/delist.svelte.js';
 
   startDelist();
@@ -115,6 +117,8 @@
     <ErrorText text={d?.channelsError} />
     {#if d?.families}
       <p class="muted">Кошельки DEX, их исполнители ArbExecutor и маппинг «биржа → кошелёк» — экран <a href="#/wallets">«Маппинг кошельков»</a> (решение 132).</p>
+      <!-- Решение 540: новая база — кошельки этой сети на её вкладке. -->
+      <NetWallets venue={id} />
     {/if}
 
     <h3>Настройки площадки</h3>

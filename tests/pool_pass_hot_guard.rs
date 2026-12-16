@@ -4,9 +4,10 @@
 //! исполнимости шага исполнителем не должен брать замки общих структур:
 //! - функции пути (entry fits_ok / fits / singleton, exec_kind via_executor, exec_callback usable, pool_gate decide /
 //!   admitted / admits, pool_pass kind, live_proof accepted_for и live_record find (решение 461: запись пары версия ×
-//!   сеть), Ctx::exec_info, Accounts::with_wallet) не содержат `.read()`, `.write()`, `.lock()`, чтения записи
-//!   кошелька с копией (`.wallet()`, `.wallets()`, `wallet_name(`) и полного факта пробы (`pool_pass::get(`);
-//! - самые частые (fits_ok, decide, admitted, kind, accepted_for, find, exec_info, with_wallet, via_executor, usable) —
+//!   сеть), Ctx::exec_info, Accounts::with_wallet и with_wallet_on — решение 540) не содержат `.read()`, `.write()`,
+//!   `.lock()`, чтения записи кошелька с копией (`.wallet()`, `.wallets()`, `wallet_name(`) и полного факта пробы (`pool_pass::get(`);
+//! - самые частые (fits_ok, decide, admitted, kind, accepted_for, find, exec_info, with_wallet, with_wallet_on,
+//!   via_executor, usable) —
 //!   ещё и без строк (`format!`) и копий (`.clone()`): текст причины строится лениво (pool_gate.rs refusal, entry.rs fits).
 //!
 //! Ревью t235: сеть площадки в pool_gate::decide — ячейка окружения Ctx::chain_id (ctx_chain.rs: загрузка OnceLock и
@@ -22,7 +23,7 @@
 //! От чего зависит: исходники src/ (только чтение).
 
 /// (файл, функция, строгий ли — без строк и копий).
-const HOT: [(&str, &str, bool); 16] = [
+const HOT: [(&str, &str, bool); 17] = [
     ("src/venues/bsc_dex/exec/executor/entry.rs", "fits_ok", true),
     ("src/venues/bsc_dex/exec/executor/entry.rs", "fits", false),
     (
@@ -68,6 +69,7 @@ const HOT: [(&str, &str, bool); 16] = [
     ),
     ("src/venues/bsc_dex/ctx_wallet.rs", "exec_info", true),
     ("src/settings/accounts/mod.rs", "with_wallet", true),
+    ("src/settings/accounts/net_rows.rs", "with_wallet_on", true),
     ("src/venues/bsc_dex/ctx_wallet.rs", "executor", false),
     ("src/venues/bsc_dex/ctx_chain.rs", "chain_id", false),
     ("src/venues/bsc_dex/ctx_chain.rs", "chain_from", false),

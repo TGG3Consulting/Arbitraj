@@ -54,7 +54,7 @@ impl Wallet {
 
 impl Accounts {
     /// Что делает: with_wallet глазами площадки `venue` (решение 401: домашняя площадка — из снимка без копии; другая —
-    /// копия записи с исполнителем этой площадки). Принимает: площадку, id счёта (None — строка «Пробы»), что сделать.
+    /// копия записи с исполнителем этой площадки). Принимает: площадку, id счёта (None — «Пробы»; 540 — сети), что сделать.
     /// Возвращает: итог `f`. Ошибок нет.
     pub fn with_wallet_at<R>(
         &self,
@@ -62,7 +62,7 @@ impl Accounts {
         account: Option<&str>,
         f: impl FnOnce(Option<&Wallet>) -> R,
     ) -> R {
-        self.with_wallet(account, |found| match found {
+        self.with_wallet_on(venue, account, |found| match found {
             Some(w) if w.home() != venue => f(Some(&w.at(venue))),
             other => f(other),
         })

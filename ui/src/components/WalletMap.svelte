@@ -5,7 +5,9 @@
     крючков, оценки разрешений — без денег) → выпадающий список кошельков (PUT /api/wallets/map {row, wallet}).
     Биржа без кошелька — с DEX не торгует (подпись). Один кошелёк на нескольких денежных строках — явное предупреждение
     «деньги смешиваются». История «было/стало» (GET /api/wallets/history?limit=N, N задаёт зритель — PageSize).
-  Кто вызывает: pages/Wallets.svelte.
+    Решение 540 (новая база, view.per_net): строки по сети — у строки площадка DEX сети (r.venue); подпись с сетью;
+    venue задан (вкладка сети, components/NetWallets.svelte) — только строки этой сети, без истории.
+  Кто вызывает: pages/Wallets.svelte, components/NetWallets.svelte.
   От чего зависит: lib/api.js, components/{PageSize,ErrorText}.svelte, lib/labels.js (showTime).
   Настройки: нет.
 -->
@@ -17,8 +19,8 @@
   import PageSize from './PageSize.svelte';
   import ErrorText from './ErrorText.svelte';
 
-  /** view — ответ GET /api/wallets; onchange — перечитать экран. */
-  let { view, onchange } = $props();
+  /** view — ответ GET /api/wallets; onchange — перечитать экран; venue — только строки этой сети (решение 540). */
+  let { view, onchange, venue = null } = $props();
 
   let error = $state('');
   let limit = $state(null);
@@ -26,11 +28,15 @@
 
   const names = $derived(Object.fromEntries(view.wallets.map((w) => [w.id, w.name])));
 
-  /** Подпись строки маппинга. */
+  /** Строки экрана: venue задан — только этой сети (решение 540). */
+  const shown = $derived(view.rows.filter((r) => !venue || r.venue === venue));
+
+  /** Подпись строки маппинга (решение 540: у строки сети — её площадка DEX, если показаны все сети). */
   function title(r) {
-    if (r.kind === 'dex_dex') return 'DEX ↔ DEX (циклы)';
-    if (r.kind === 'probe') return 'Пробы и сигналы (без денег)';
-    return `${r.row} ↔ DEX`;
+    const net = r.venue && !venue ? ` — сеть ${r.venue}` : '';
+    if (r.kind === 'dex_dex') return `DEX ↔ DEX (циклы)${net}`;
+    if (r.kind === 'probe') return `Пробы и сигналы (без денег)${net}`;
+    return `${r.row.split('@')[0]} ↔ ${r.venue ?? 'DEX'}`;
   }
 
   /** Привязывает строку к кошельку ('' — отвязать). */
@@ -70,7 +76,7 @@
 <table>
   <thead><tr><th>Строка</th><th>Кошелёк</th><th></th></tr></thead>
   <tbody>
-    {#each uniqBy(view.rows, (r) => r.row) as r (r.row)}
+    {#each uniqBy(shown, (r) => r.row) as r (r.row)}
       <tr>
         <td>{title(r)}</td>
         <td>
@@ -80,7 +86,7 @@
           </select>
         </td>
         <td class="muted">
-          {#if !r.wallet && r.kind === 'cex'}нет кошелька DEX — {r.row} с DEX не торгует{/if}
+          {#if !r.wallet && r.kind === 'cex'}нет кошелька DEX — {r.row.split('@')[0]} с {r.venue ?? 'DEX'} не торгует{/if}
           {#if !r.wallet && r.kind === 'dex_dex'}циклы не исполняются{/if}
           {#if !r.wallet && r.kind === 'probe'}пробы налогов и сигналы без кошелька не считаются{/if}
         </td>
@@ -90,6 +96,9 @@
 </table>
 <ErrorText text={error} />
 
+{#if venue}
+  <p class="muted">Кошельки и история — экран <a href="#/wallets">«Маппинг кошельков»</a>.</p>
+{:else}
 <h3>История изменений</h3>
 <PageSize key="wallets.history" bind:value={limit} label="Записей" />
 {#if !limit}
@@ -109,4 +118,5 @@
       {/each}
     </tbody>
   </table>
+{/if}
 {/if}

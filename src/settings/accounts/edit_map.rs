@@ -97,6 +97,8 @@ impl Accounts {
         if let Some(id) = wallet {
             self.must(id)?;
         }
+        // Решение 540: новая база — строка только с сетью, кошелёк одной сети к строке другой сети не привязывается.
+        self.clash(row, wallet)?;
         let old = self.row(row);
         if old.as_deref() == wallet {
             return Ok(false);

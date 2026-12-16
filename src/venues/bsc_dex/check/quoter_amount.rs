@@ -122,9 +122,19 @@ pub fn max_trade_usd(p: &Pools) -> Result<Decimal, Fail> {
         None,
     ))?;
     let acc = s.accounts();
-    let mapped: Vec<String> = cexes.into_iter().filter(|c| acc.row(c).is_some()).collect();
-    max_of(s, &p.ctx.venue().0, &mapped, acc.row(ROW_DEX_DEX).is_some())
-        .map_err(|e| (e.message, e.setting))
+    // Решение 540: строки сети этой площадки (старая база — как раньше).
+    let dex = p.ctx.place.id;
+    let mapped: Vec<String> = cexes
+        .into_iter()
+        .filter(|c| acc.row_at(c, dex).is_some())
+        .collect();
+    max_of(
+        s,
+        &p.ctx.venue().0,
+        &mapped,
+        acc.row_at(ROW_DEX_DEX, dex).is_some(),
+    )
+    .map_err(|e| (e.message, e.setting))
 }
 
 /// Ревью Н5 (лесенка влияния): наименьший signal.probe_usd среди направлений с переводом и DEX — тех же областей,
@@ -139,7 +149,11 @@ pub fn probe_low(p: &Pools) -> Result<Option<Decimal>, Fail> {
         None,
     ))?;
     let acc = s.accounts();
-    let mapped: Vec<String> = cexes.into_iter().filter(|c| acc.row(c).is_some()).collect();
+    let at = p.ctx.place.id; // решение 540: строки сети этой площадки
+    let mapped: Vec<String> = cexes
+        .into_iter()
+        .filter(|c| acc.row_at(c, at).is_some())
+        .collect();
     let dex = p.ctx.venue().0;
     fold_of(s, "signal.probe_usd", (&dex, &mapped, false), Decimal::min)
         .map_err(|e| (e.message, e.setting))

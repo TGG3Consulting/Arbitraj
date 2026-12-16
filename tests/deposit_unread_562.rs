@@ -11,8 +11,10 @@
 //! (М1–М5 дополнения) учёт deposit_unread_open: один перевод → Lifted, повтор → Gone; хеш «0x…» и «…:0» — один перевод;
 //!   два перевода → Kept{1}, затем Lifted; «Снять паузу» → учёт пуст, Gone; поверх WithdrawLimit — пауза стоит
 //!   (Other); поверх Outcome с нашей «прежней» — prior снят, после выяснения паузы нет.
-//! Данные: сырой ответ — живая запись депозита MEXC (tests/data/mexc_2026-11-29/deposit_hisrec_usdc_base.json; записи
-//! Phemex depositHist в репозитории нет — после записи с сервера заменить, docs/TASKS.md 562-а); тексты ошибок — журнал
+//! (Б1 проверки реализации) 200 ошибок подряд поверх DepositUnread — у причины одна часть «также» на вид, длина не
+//!   растёт.
+//! Данные: сырой ответ — записанная запись depositHist Phemex 15.12.2026 (tests/data/phemex_deposit_2026-12-15/
+//! depositHist_page.json, первая запись страницы целиком — так её кладёт адаптер в ошибку разбора); тексты ошибок — журнал
 //! бота инцидента 15.12 (решение 562); интервал 500 мс — значение venue.status_poll_ms [phemex] на боте в момент
 //! инцидента; моменты времени задаёт тест (проверка механизма, М).
 //! Кто вызывает: cargo test.
@@ -29,14 +31,15 @@ use arb::core::types::VenueId;
 use arb::gateway::errors::{ErrorCode as C, GatewayError};
 use chrono::{TimeZone, Utc};
 
-/// Живая запись депозита MEXC и её хеш (transHash).
+/// Записанная запись депозита Phemex (первая на странице) и её хеш (txHash).
 fn record() -> (String, String) {
-    let raw = std::fs::read_to_string("tests/data/mexc_2026-11-29/deposit_hisrec_usdc_base.json")
+    let raw = std::fs::read_to_string("tests/data/phemex_deposit_2026-12-15/depositHist_page.json")
         .unwrap();
-    let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
-    let rec = v[0].to_string();
-    let tx = v[0]["transHash"].as_str().unwrap().to_string();
-    (rec, tx)
+    let line: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    let page: serde_json::Value = serde_json::from_str(line["m"].as_str().unwrap()).unwrap();
+    let rec = &page["data"][0];
+    let tx = rec["txHash"].as_str().unwrap().to_string();
+    (rec.to_string(), tx)
 }
 
 fn err(code: C, msg: &str, raw: Option<&str>) -> GatewayError {
@@ -289,4 +292,33 @@ fn self_lift_owner_only() {
     ));
     assert_eq!(open::resolved(&mut r, &v, "k"), open::Lift::Lifted);
     assert!(!r.venue_paused.contains_key(&v), "наша не вернулась");
+}
+
+/// Б1 проверки реализации: risk::on_error ставит паузу на каждой ошибке после предела с растущим N — поверх отметки
+/// «только человек» причина не растёт: одна часть на вид причины.
+#[test]
+fn reason_does_not_grow() {
+    let v = VenueId("phemex".into());
+    let mut r = Risk::default();
+    ap::pause_venue(&mut r, &v, "D1: наша".into(), Kind::DepositUnread, t0());
+    let mut lens = Vec::new();
+    for n in 1..=200 {
+        let why = format!("{n} ошибок подряд — предел 3");
+        ap::pause_venue(&mut r, &v, why, Kind::Errors, t0());
+        lens.push(r.venue_paused[&v].len());
+    }
+    let text = &r.venue_paused[&v];
+    assert_eq!(text, "D1: наша; также: 200 ошибок подряд — предел 3");
+    assert_eq!(text.matches("также").count(), 1);
+    assert_eq!(
+        lens[100], lens[198],
+        "длина не растёт (числа одной разрядности)"
+    );
+    // Другой вид причины — отдельная часть; тот же — заменяет.
+    ap::pause_venue(&mut r, &v, "правило шлюза №4".into(), Kind::Rule, t0());
+    ap::pause_venue(&mut r, &v, "правило шлюза №5".into(), Kind::Rule, t0());
+    assert_eq!(
+        r.venue_paused[&v],
+        "D1: наша; также: 200 ошибок подряд — предел 3; также: правило шлюза №5"
+    );
 }

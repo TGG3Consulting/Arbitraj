@@ -30,7 +30,7 @@
 //! Кто вызывает: risk.rs (on_error, resume_venue, set_mode), rules_stop.rs, rules_apply.rs, daily_limit.rs,
 //! auto_resume.rs, day_roll.rs, risk_count.rs (no_pause), withdraw_limit_pause.rs, outcome_open.rs, transfer_unread.rs,
 //! deposit_unread_open.rs, тесты.
-//! От чего зависит: risk.rs (Risk, Mode), outcome_open.rs (Open.prior), gateway/errors.rs.
+//! От чего зависит: risk.rs (Risk, Mode), outcome_open.rs (Open.prior), reject_shape.rs (also), gateway/errors.rs.
 //! Настройки: нет (интервалы — auto_resume.rs).
 
 use chrono::{DateTime, Utc};
@@ -143,11 +143,11 @@ pub fn pause_venue(r: &mut Risk, v: &VenueId, why: String, kind: Kind, now: Date
         o.prior = Some((why.clone(), Some(VenueMark { kind, since: now })));
     }
     if prev.as_ref().is_none_or(|m| m.kind != Kind::Outcome) || kind == Kind::Outcome {
-        // Решение 562 (правка 2 критика): при отметке «только человек» причина другой паузы дописывается, а не затирает.
+        // Решение 562 (правка 2 критика, Б1 проверки): при отметке «только человек» причина другой паузы дописывается,
+        // а не затирает; одна часть на вид причины (без чисел) — текст не растёт от «N ошибок подряд» с новым N.
         let keep = kind != Kind::Outcome && prev.as_ref().is_some_and(|m| human_kind(m.kind));
         let text = match r.venue_paused.get(v) {
-            Some(old) if keep && old.contains(&why) => old.clone(),
-            Some(old) if keep => format!("{old}; также: {why}"),
+            Some(old) if keep => also(old, &why),
             _ => why,
         };
         r.venue_paused.insert(v.clone(), text);
@@ -158,6 +158,23 @@ pub fn pause_venue(r: &mut Risk, v: &VenueId, why: String, kind: Kind, now: Date
         None => r.venue_auto.remove(v),
     };
     changed
+}
+
+/// Решение 562 (Б1 проверки реализации): причина паузы «только человек» с причиной другой паузы — части через
+/// «; также: », не больше одной части на вид причины (reject_shape::shape — без чисел): часть того же вида заменяется
+/// новым текстом, другого — дописывается. Принимает: прежнюю причину, новую. Возвращает: причину. Ошибок нет.
+fn also(old: &str, why: &str) -> String {
+    const SEP: &str = "; также: ";
+    let key = super::reject_shape::shape(why);
+    let mut parts: Vec<&str> = old.split(SEP).collect();
+    match parts
+        .iter()
+        .position(|p| super::reject_shape::shape(p) == key)
+    {
+        Some(i) => parts[i] = why,
+        None => parts.push(why),
+    }
+    parts.join(SEP)
 }
 
 /// Пауза площадки снимается только человеком («исход неизвестен», лимит вывода, запись депозита не разобрана —

@@ -8,7 +8,8 @@
 //!   растёт), после — уходят;
 //! - заголовок не разобран («abc») — пауза venue.rate_limit_pause_ms и текст с сырым значением; заголовка нет — пауза
 //!   настройки и текст «заголовка … нет»; только Retry-After — пауза по нему;
-//! - заголовок больше окна лимита (120 > 60 с) — пауза 60 с (последним шагом: пауза общая на процесс).
+//! - venue.rate_limit_reset_max_ms не задана — заголовок не применяется (текст говорит почему); заголовок больше потолка
+//!   (120 с > 60000 мс, значение задаёт тест) — пауза потолка (последним шагом: пауза общая на процесс).
 //!
 //! Данные: тело 429 — записанный ответ depositHist 15.12 22:30:36 UTC (tests/data/phemex_deposit_2026-12-15/
 //! depositHist_429.json: {"code":"39995","msg":"Too many requests."}, код строкой); заголовков сырой журнал не хранит —
@@ -164,6 +165,28 @@ async fn pause_by_reset_header() {
     rest::public(&ctx, PRODUCTS, vec![], false).await.unwrap();
     assert_eq!(noted(&ctx, PRODUCTS).await, 1);
 
+    // Потолок venue.rate_limit_reset_max_ms не задан — заголовок не применяется (паузы нет: не задана и
+    // venue.rate_limit_pause_ms), текст говорит почему.
+    add(&plan, PLUS, "x-ratelimit-retry-after: 1\r\n");
+    let e = rest::public(&ctx, PLUS, vec![], false).await.unwrap_err();
+    assert!(
+        e.message.contains(
+            "x-ratelimit-retry-after=1 не применён: venue.rate_limit_reset_max_ms не задана"
+        ),
+        "{}",
+        e.message
+    );
+    assert!(reply::pause_left_ms() <= 0, "паузы нет");
+    let sc = Scope::Venue("phemex".into());
+    s.set(
+        "venue.rate_limit_reset_max_ms",
+        sc,
+        Some(json!(60_000)),
+        "тест",
+    )
+    .await
+    .unwrap();
+
     // 429 с заголовком 1 с: пауза всех запросов; другой путь не уходит до срока; 429 записи заголовков не даёт.
     add(&plan, PLUS, "x-ratelimit-retry-after: 1\r\n");
     let e = rest::public(&ctx, PLUS, vec![], false).await.unwrap_err();
@@ -238,14 +261,14 @@ async fn pause_by_reset_header() {
     );
     tokio::time::sleep(Duration::from_millis(1100)).await;
 
-    // Больше окна лимита — 60 с (последним: пауза общая на процесс).
+    // Больше потолка venue.rate_limit_reset_max_ms (60000) — пауза потолка (последним: пауза общая на процесс).
     add(&plan, PRODUCTS, "x-ratelimit-retry-after: 120\r\n");
     let e = rest::public(&ctx, PRODUCTS, vec![], false)
         .await
         .unwrap_err();
     assert!(
         e.message
-            .contains("пауза 60 с (окно лимита из документации)"),
+            .contains("пауза 60000 мс (потолок venue.rate_limit_reset_max_ms)"),
         "{}",
         e.message
     );

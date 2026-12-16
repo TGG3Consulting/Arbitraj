@@ -131,8 +131,9 @@ fn answer(rec: &HashMap<(String, String), String>, n: &Count, req: &Value) -> Va
     }
 }
 
-/// Тело HTTP-запроса по content-length. Ошибок нет (обрыв — None).
-async fn body(s: &mut tokio::net::TcpStream) -> Option<Vec<u8>> {
+/// Тело HTTP-запроса по content-length. Ошибок нет (обрыв — None). Общее с проигрывателем записи решения 560
+/// (tests/v2_fee_router_560/replay.rs — модуль того же набора).
+pub(crate) async fn body(s: &mut tokio::net::TcpStream) -> Option<Vec<u8>> {
     let (mut buf, mut chunk) = (Vec::new(), vec![0u8; 64 * 1024]);
     loop {
         let k = s.read(&mut chunk).await.unwrap_or(0);

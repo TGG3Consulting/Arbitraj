@@ -4,8 +4,9 @@
 //! eth_getLogs пачки (filters), логи ответа (Hit, hits) и доказанные пулы (proven_by).
 //! Кто вызывает: check/quoter_batch.rs; тесты (tests/quoter_batch_verify/mod.rs).
 //! От чего зависит: check/memory_proof_rules.rs (own), node/subs.rs, pools/{events, per_block, fee_fresh, fee_override,
-//! hooks, registry}.rs.
-//! Настройки: dex.v2_fee_source [DEX] (только чтение).
+//! hooks, registry, v2_router_fee}.rs.
+//! Настройки: dex.v2_fee_source [DEX] (только чтение — pools/v2_router_fee.rs source, решение 560: одна функция на
+//! всех, кто спрашивает «источник fixed ли»).
 //!
 //! eth_getLogs(filter: address, topics) — execution-apis
 //! https://github.com/ethereum/execution-apis/tree/16caee274b0d4fb7a0316f294029adac88a75a09/src/eth
@@ -24,6 +25,7 @@ use super::super::pools::families::Proto;
 use super::super::pools::family_variant::Variant;
 use super::super::pools::hooks::DYNAMIC_FEE_FLAG;
 use super::super::pools::registry::Entry;
+use super::super::pools::v2_router_fee::{Source, source};
 use super::super::pools::{events, fee_fresh, fee_override, per_block};
 use super::memory_proof_rules;
 
@@ -38,9 +40,7 @@ pub fn memory_kind(ctx: &Ctx, e: &Entry) -> bool {
         return false;
     }
     match (f.proto, &e.pool.reference) {
-        (Proto::V2, PoolRef::Contract(_)) => ctx
-            .dex_text("dex.v2_fee_source", f.id)
-            .is_ok_and(|v| v == "fixed"),
+        (Proto::V2, PoolRef::Contract(_)) => source(ctx, f) == Source::Fixed,
         (Proto::UniswapV3 | Proto::PancakeV3, PoolRef::Contract(_)) => {
             !fee_fresh::on(ctx, f) && !fee_override::on(ctx, f)
         }

@@ -520,6 +520,9 @@ pub(crate) mod toonswap;
 pub mod transfer_in;
 pub(super) mod v2_live_fee;
 pub(crate) mod v2_pair_binding;
+// Решение 560: комиссия пары V2 по ответу роутера своей DEX — книга найденных комиссий и запись в реестр.
+pub mod v2_router_fee;
+pub mod v2_router_fee_reg;
 pub mod verify;
 pub mod verify_algebra;
 pub mod verify_algebra_dir;

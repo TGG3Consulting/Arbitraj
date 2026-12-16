@@ -7078,7 +7078,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] 562-г (Р16, пауза по группам): факты теперь даёт журнал: (1) имя и значение заголовка срока в ответе 429 — текст
   ошибки; (2) заголовки x-ratelimit-* ответов PUT /spot/orders/create и GET /api-data/spots/orders/by-order-id — записи
   venue.rate_headers; (3) проходит ли ордер, пока others исчерпана, — только наблюдением. Заголовок группы Contract
-  (/g-accounts/accountPositions при venue.futures_balance_currencies) тоже закрывает весь адаптер до 60 с.
+  (/g-accounts/accountPositions при venue.futures_balance_currencies) тоже закрывает весь адаптер до venue.rate_limit_reset_max_ms.
 - [ ] 562-д: статус вывода Phemex (phemex/transfers.rs withdrawal_status) — запрос на каждый вывод; общая страница как у
   депозитов, find_sent — со свежим запросом и признаком «запрос начат» (решение 516, bingx/rate_block.rs).
 - [ ] 562-е: чтение факта счёта — только торговый счёт для трёх расчётных потребителей (remain_read.rs, drawdown_fact.rs,

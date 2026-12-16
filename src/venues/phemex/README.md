@@ -36,7 +36,7 @@
 | wallet.rs, networks_crawl.rs, networks_parse.rs | сети монет по одной (chainCfg + asset/info), фоновый круг | #query-deposit-chain-settings, #query-withdraw-chain-settings |
 | deposit_addr.rs, deposits.rs, transfers.rs, history.rs | адрес депозита (решение 411 — память под отпечатком ключа API, gateway/addr_book.rs), депозиты по хешу, вывод и его статус; решение 562 — сумма депозита `amountRv` (запись 15.12.2026), вывода — `amountEv` | #query-deposit-address-information, #create-withdraw-request, #query-deposit-history-records |
 | deposit_page.rs | решение 562 (Р15): страница истории депозитов монеты одна на всех ждущих — один запрос в полёте, годна venue.status_poll_ms от момента ответа, событие прихода монеты из потока аккаунта (депозит, не свой) — сразу устарела | #query-deposit-history-records, #rest-api-ratelimit-rules |
-| rate_head.rs | решение 562 (Р16): заголовки лимита — срок сброса после 429 из x-ratelimit-retry-after* (не больше окна 60 с), разовая запись заголовков x-ratelimit-* первого ответа каждого пути (журнал venue.rate_headers) | #rate-limits, #rest-api-ratelimit-rules, #api-groups |
+| rate_head.rs | решение 562 (Р16): заголовки лимита — срок сброса после 429 из x-ratelimit-retry-after* (потолок — venue.rate_limit_reset_max_ms, reply.rs), разовая запись заголовков x-ratelimit-* первого ответа каждого пути (журнал venue.rate_headers) | #rate-limits, #rest-api-ratelimit-rules, #api-groups |
 | fund_move.rs | перевод CONTRACT → SPOT после депозита (по настройке) | #transfer-between-wallets-within-an-account |
 | fund_lookup.rs | решение 518: поиск своего перевода при неизвестном исходе в истории переводов | #query-account-wallet-transfer-history |
 | account.rs, all_balances.rs | балансы спота, «Проверить подключение», все счета | #query-wallets, #query-wallets-2, #query-asset |
@@ -58,7 +58,8 @@
 10. **Статусы вывода** `Success` (таблица) / `Succeed` (пример) — принимаются оба.
 11. **fee-rate** — параметр `quoteCurrency` (строка) или `currency` (таблица), страницы (limit 20?) — проверить.
 12. **Заголовок `x-ratelimit-retry-after-<group>`** — читается (решение 562): пауза всех запросов адаптера на его срок (не
-    больше окна «one minute window»), иначе Retry-After, иначе `venue.rate_limit_pause_ms`. Группа пути ордера
+    больше `venue.rate_limit_reset_max_ms`; не задана — заголовок не применяется), иначе Retry-After, иначе
+    `venue.rate_limit_pause_ms`. Группа пути ордера
     (PUT /spot/orders/create) и его итога документацией не определена — по букве others; факт — в журнале
     `venue.rate_headers`. Пришёл ли заголовок у живого 429 — на живом не подтверждено (сырой журнал заголовков не хранит).
 13. **Права ключа** — запроса о ключе нет; отдельного права «только спот» нет (деньги на фьючерсах не держать).

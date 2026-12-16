@@ -1,6 +1,6 @@
 //! Файл: venues/phemex/rate_head.rs
 //! Что делает: решение 562 (Р16) — заголовки лимита Phemex: срок сброса после 429 (наибольший среди
-//! x-ratelimit-retry-after*, не больше окна лимита из документации) и разовая отметка «первый ответ пути» для записи
+//! x-ratelimit-retry-after*; потолок — настройка venue.rate_limit_reset_max_ms, reply.rs) и разовая отметка «первый ответ пути» для записи
 //! заголовков обычного ответа в журнал (к какой группе лимита биржа относит путь — факт из её ответа).
 //! Кто вызывает: reply.rs.
 //! От чего зависит: reqwest (HeaderMap).
@@ -16,10 +16,6 @@ use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use reqwest::header::HeaderMap;
-
-/// Окно лимита пользователя, секунды: «Rest API has a request capacity in one minute window on user basis»
-/// (#rate-limits) — значение протокола из официальной документации; срок сброса больше окна не принимается.
-pub const WINDOW_S: u64 = 60;
 
 /// Начало имён заголовков лимита (#rate-limits: x-ratelimit-remaining-*, x-ratelimit-capacity-*,
 /// x-ratelimit-retry-after-*).

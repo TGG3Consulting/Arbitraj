@@ -4,8 +4,9 @@
 //! шлёт ни одного запроса (урок 15; у Phemex превышение IP-предела — блок IP на 5 минут). Ответы — в сырой журнал.
 //! Кто вызывает: rest.rs (каждый ответ; gate — перед каждым запросом).
 //! От чего зависит: errors.rs, ctx.rs, rate_head.rs, gateway/http.rs (Reply, заголовки), tokio (запись заголовков).
-//! Настройки: venue.rate_limit_pause_ms [phemex] — пауза после 429, только если биржа не прислала срок сброса
-//! (решение 562).
+//! Настройки: venue.rate_limit_reset_max_ms [phemex] — потолок срока из заголовка x-ratelimit-retry-after* (не задана —
+//! заголовок не применяется); venue.rate_limit_pause_ms [phemex] — пауза после 429, если срок из заголовка не
+//! применён (решение 562).
 //!
 //! Официально (General API information, https://phemex-docs.github.io/#rest-response-format и #rate-limits):
 //! - «All restful API except starting with /md shares same response format» {code, msg, data}, «code: 0 means
@@ -14,7 +15,8 @@
 //!   x-ratelimit-retry-after-<groupName>»; группы Contract, SpotOrder (500/мин), Others (100/мин); IP — «5,000 requests
 //!   in 5 minutes window. If exceeded … blocked in the following 5 minutes».
 //! - Решение 562 (Р16, одни часы): после 429 пауза ВСЕХ запросов адаптера — срок из заголовка
-//!   x-ratelimit-retry-after* (rate_head.rs; не больше окна «one minute window»), иначе стандартный Retry-After, иначе
+//!   x-ratelimit-retry-after* (rate_head.rs; не больше venue.rate_limit_reset_max_ms, не задана — заголовок не
+//!   применяется), иначе стандартный Retry-After, иначе
 //!   venue.rate_limit_pause_ms. Текст ошибки 429 говорит, какой случай: заголовок разобран / есть, но не разобран (с
 //!   сырым значением) / нет. Первый обычный ответ каждого пути — запись журнала venue.rate_headers с заголовками
 //!   x-ratelimit-* (окончание имени — группа пути; для пути ордера это единственный способ узнать её без 429).
@@ -60,24 +62,29 @@ fn pause_ms(ms: u64) {
     PAUSE_UNTIL_MS.fetch_max(until, Ordering::Relaxed);
 }
 
-/// Что делает: пауза после 429 (#rate-limits) — срок из x-ratelimit-retry-after* (не больше окна лимита), иначе
-/// Retry-After (секунды), иначе venue.rate_limit_pause_ms. Не задана и сроков нет — паузы нет, в тексте ошибки сказано,
-/// что настройка не задана. Принимает: окружение, ответ. Возвращает: пояснение для текста ошибки. Ошибок нет.
+/// Что делает: пауза после 429 (#rate-limits) — срок из x-ratelimit-retry-after*, не больше
+/// venue.rate_limit_reset_max_ms (не задана — заголовок не применяется), иначе Retry-After (секунды), иначе
+/// venue.rate_limit_pause_ms. Не задана и сроков нет — паузы нет, в тексте ошибки сказано, что настройка не задана.
+/// Принимает: окружение, ответ. Возвращает: пояснение для текста ошибки. Ошибок нет.
 fn on_limit(ctx: &Ctx, r: &Reply) -> String {
-    let mark = match rate_head::reset(&r.headers) {
-        Reset::Secs(s, names) => {
-            let n = s.min(rate_head::WINDOW_S);
-            pause_ms(n.saturating_mul(1000));
-            return if s > rate_head::WINDOW_S {
-                format!("пауза {n} с (окно лимита из документации); заголовок {names}")
+    let cap = ctx.int("venue.rate_limit_reset_max_ms").ok();
+    let mark = match (rate_head::reset(&r.headers), cap) {
+        (Reset::Secs(s, names), Some(cap)) => {
+            let want = s.saturating_mul(1000);
+            pause_ms(want.min(cap));
+            return if want > cap {
+                format!("пауза {cap} мс (потолок venue.rate_limit_reset_max_ms); заголовок {names}")
             } else {
-                format!("пауза {n} с по заголовку {names}")
+                format!("пауза {s} с по заголовку {names}")
             };
         }
-        Reset::Unparsed(raw) => {
+        (Reset::Secs(_, names), None) => {
+            format!("заголовок {names} не применён: venue.rate_limit_reset_max_ms не задана")
+        }
+        (Reset::Unparsed(raw), _) => {
             format!("заголовок {raw} не разобран (ожидалось целое число секунд больше 0)")
         }
-        Reset::Absent => "заголовка x-ratelimit-retry-after* в ответе нет".to_string(),
+        (Reset::Absent, _) => "заголовка x-ratelimit-retry-after* в ответе нет".to_string(),
     };
     if let Some(s) = r.retry_after_s {
         pause_ms(s.saturating_mul(1000));

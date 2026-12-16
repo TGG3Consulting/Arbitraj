@@ -317,6 +317,7 @@ pub mod queue_notify;
 pub mod queue_wait;
 pub mod quote_cache;
 pub mod quote_count_log;
+pub mod quote_switch;
 pub mod quote_unit;
 pub mod rebuild;
 pub mod rebuild_blacklist;

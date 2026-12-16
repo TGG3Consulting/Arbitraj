@@ -3,7 +3,7 @@
 //! разрешены ли покупка и продажа через API) — справочник в памяти с обновлением по запросу.
 //! Кто вызывает: trade.rs (округление и проверки перед ордером), pairs.rs (состояние пар подписки для ядра),
 //! pairs_watch.rs (обновление раз в venue.symbols_refresh_s).
-//! От чего зависит: rest.rs, num.rs, ctx.rs, symbols_qty.rs.
+//! От чего зависит: gateway/symbols_quote.rs (решение 542), rest.rs, num.rs, ctx.rs, symbols_qty.rs.
 //! Настройки: venue.quote_asset, venue.symbols_refresh_s (как часто перечитывать правила пар),
 //! venue.ignore_deprecated_qty (решение 293: не соблюдать устаревшие minQty / maxQty по паре — symbols_qty.rs).
 //!
@@ -25,8 +25,9 @@ use serde_json::Value;
 
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
+use crate::gateway::symbols_quote::LoadedQuote;
 
-use super::ctx::Ctx;
+use super::ctx::{Ctx, ID};
 use super::{num, rest};
 
 /// Статус «пара торгуется» — по официальной документации.
@@ -70,6 +71,8 @@ pub struct Symbols {
     loaded_at: Arc<RwLock<Option<DateTime<Utc>>>>,
     /// Решение 293: хранилище настроек для state_for (ставит symbols_qty::take; None — пределы как ответил BingX).
     pub(super) qty_store: Arc<RwLock<Option<crate::settings::store::Store>>>,
+    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
+    pub quote: LoadedQuote,
 }
 
 impl Symbols {
@@ -99,7 +102,8 @@ impl Symbols {
         *self.loaded_at.read().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Перечитывает справочник, если он не загружен или старше venue.symbols_refresh_s.
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку).
     /// Ошибки: настройки, связь, ответ BingX.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
         if !self.is_fresh(ctx)? {
@@ -108,15 +112,18 @@ impl Symbols {
         Ok(())
     }
 
-    /// Тот же срок справочника, что перед ордером. Только чтение памяти и настройки.
+    /// Тот же срок справочника, что перед ордером; справочник другой venue.quote_asset — не свежий (решение 542).
+    /// Только чтение памяти и настройки.
     pub(super) fn is_fresh(&self, ctx: &Ctx) -> GatewayResult<bool> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let loaded = *self.loaded.read().unwrap_or_else(|p| p.into_inner());
-        Ok(loaded.is_some_and(|at| at.elapsed() < max_age))
+        Ok(loaded.is_some_and(|at| at.elapsed() < max_age) && !self.quote.stale(&ctx.settings, ID))
     }
 
     /// Правила пары по тикеру. Ошибка BadResponse — такой пары у BingX нет (или справочник не загружен).
+    /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
     pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.quote.check(&ctx.settings, ID)?;
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());
         map.get(ticker).cloned().ok_or_else(|| {
             ctx.tag(GatewayError::new(

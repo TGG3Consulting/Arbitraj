@@ -67,6 +67,7 @@ pub mod cash_signer;
 pub mod shard_map;
 pub mod source_quote;
 pub mod step_meter;
+pub mod symbols_quote;
 pub mod tap;
 pub mod tip_budget;
 pub mod tx_hash;

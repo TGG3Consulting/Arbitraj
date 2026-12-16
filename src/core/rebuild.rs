@@ -7,7 +7,7 @@
 //! Решение 131: неподвижные монеты (без адреса контракта) — только при смене их входов (coin_book.rs).
 //! Уведомляет о входе и выходе монеты из чёрного списка и об исключении пула по крючку.
 //! Кто вызывает: core/engine.rs (запускает задачи run и watch_settings).
-//! От чего зависит: engine.rs, registry.rs, coin_account_fill.rs (ключ счёта биржи, решение 416), blacklist.rs, subscribe.rs, net_chain.rs (affects), chain.rs (dexes), episode_run.rs (закрыть эпизоды пропавших направлений), deposit_warm.rs (толчок прогрева адресов, решение 316), settings.
+//! От чего зависит: engine.rs, registry.rs, coin_account_fill.rs (ключ счёта биржи, решение 416), blacklist.rs, subscribe.rs, net_chain.rs (affects), chain.rs (dexes), episode_run.rs (закрыть эпизоды пропавших направлений), deposit_warm.rs (толчок прогрева адресов, решение 316), quote_switch.rs (смена валюты биржи — подписка заново, решение 542), settings.
 //! Настройки: venue.enabled, venue.quote_asset, venue.bsc_network, venue.symbols_stale_s (по площадке); coin.*, tax.*, hooks.* — через blacklist.rs.
 
 use std::collections::HashMap;
@@ -66,6 +66,8 @@ pub async fn watch_settings(core: Core) {
         super::feed_live::on_setting(&core, &c);
         // Решение 536: сеть выключили / включили (venue.enabled площадки DEX) — журнал core.net_off и плашка.
         super::net_off::on_setting(&core, &c);
+        // Решение 542: сменили venue.quote_asset биржи — подписка заново (справочник пар новой валюты), до толчка ниже.
+        super::quote_switch::on_setting(&core, &c);
         // Решения 431, 489: имена своих сетей биржи (own_nets.rs) и площадки DEX сетей в игре (net_chain::affects) — тоже.
         if super::native::affects(&c.name)
             || crate::gateway::own_nets::affects(&c.name)

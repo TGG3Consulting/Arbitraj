@@ -2,7 +2,7 @@
 //! Что делает: правила торговли пар Poloniex (шаги цены и количества из priceScale / quantityScale, минимумы и максимумы
 //! количества и суммы, границы цены, состояние пары) — справочник в памяти с обновлением по запросу.
 //! Кто вызывает: order_rules.rs (правила ордера), pairs.rs (состояние пар для ядра), pairs_watch.rs, mod.rs.
-//! От чего зависит: rest.rs, symbols_parse.rs (разбор), ctx.rs.
+//! От чего зависит: gateway/symbols_quote.rs (решение 542), rest.rs, symbols_parse.rs (разбор), ctx.rs.
 //! Настройки: venue.quote_asset, venue.symbols_refresh_s [poloniex].
 //!
 //! Официально — Symbol Information GET /markets («30/с» по IP, Spot → API → Rate Limits)
@@ -19,9 +19,10 @@ use rust_decimal::Decimal;
 
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
+use crate::gateway::symbols_quote::LoadedQuote;
 use crate::storage::journal::Level;
 
-use super::ctx::Ctx;
+use super::ctx::{Ctx, ID};
 use super::rest;
 pub use super::symbols_parse::parse_list;
 
@@ -91,6 +92,8 @@ pub struct Symbols {
     map: Arc<RwLock<Arc<HashMap<String, SymbolRules>>>>,
     loaded: Arc<RwLock<Loaded>>,
     told: Arc<RwLock<String>>,
+    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
+    pub quote: LoadedQuote,
 }
 
 impl Symbols {
@@ -102,6 +105,7 @@ impl Symbols {
         let (map, skipped) = parse_list(&data, &quote)?;
         let n = map.len();
         self.load(map, Utc::now());
+        self.quote.set(&quote);
         let text = skipped.join("; ");
         let new = {
             let mut t = self.told.write().unwrap_or_else(|p| p.into_inner());
@@ -133,7 +137,8 @@ impl Symbols {
             .map(|(_, at)| at)
     }
 
-    /// Перечитывает справочник, если он не загружен или старше venue.symbols_refresh_s. Ошибки: как у refresh.
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку). Ошибки: как у refresh.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
         if !self.is_fresh(ctx)? {
             self.refresh(ctx).await?;
@@ -141,11 +146,13 @@ impl Symbols {
         Ok(())
     }
 
-    /// Тот же срок справочника, что перед ордером. Только чтение памяти и настройки.
+    /// Тот же срок справочника, что перед ордером; справочник другой venue.quote_asset — не свежий (решение 542).
+    /// Только чтение памяти и настройки.
     pub(super) fn is_fresh(&self, ctx: &Ctx) -> GatewayResult<bool> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let loaded = *self.loaded.read().unwrap_or_else(|p| p.into_inner());
-        Ok(loaded.is_some_and(|(at, _)| at.elapsed() < max_age))
+        Ok(loaded.is_some_and(|(at, _)| at.elapsed() < max_age)
+            && !self.quote.stale(&ctx.settings, ID))
     }
 
     /// Весь справочник (указатель, без копии). Ошибок нет.
@@ -154,7 +161,9 @@ impl Symbols {
     }
 
     /// Правила пары по тикеру. Ошибка BadResponse — такой пары у Poloniex нет.
+    /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
     pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.quote.check(&ctx.settings, ID)?;
         self.all().get(ticker).cloned().ok_or_else(|| {
             ctx.tag(GatewayError::new(
                 ErrorCode::BadResponse,

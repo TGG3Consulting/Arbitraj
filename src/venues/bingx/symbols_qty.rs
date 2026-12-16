@@ -127,6 +127,8 @@ pub fn take_quoted(
     let map = parse_list(data, quote)?;
     let n = map.len();
     symbols.load(map, at);
+    // Решение 542: справочник загружен для этой валюты (gateway/symbols_quote.rs).
+    symbols.quote.set(quote);
     *symbols.qty_store.write().unwrap_or_else(|e| e.into_inner()) = Some(ctx.settings.clone());
     Ok(n)
 }

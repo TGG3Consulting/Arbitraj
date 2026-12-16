@@ -2,8 +2,8 @@
 //! Что делает: правила торговли пар MEXC (шаг цены, шаг количества, минимальное количество и сумма, статус, разрешены
 //! ли покупка и продажа через API нашему ключу) — справочник в памяти с обновлением по запросу.
 //! Кто вызывает: trade.rs (округление и проверки перед ордером), pairs.rs (состояние пар для ядра), pairs_watch.rs.
-//! От чего зависит: rest.rs, symbols_parse.rs (разбор ответов), ctx.rs, order_rules.rs (признак «не примет наш
-//! ордер» — решение 254).
+//! От чего зависит: gateway/symbols_quote.rs (решение 542), rest.rs, symbols_parse.rs (разбор ответов), ctx.rs,
+//! order_rules.rs (признак «не примет наш ордер» — решение 254).
 //! Настройки: venue.quote_asset, venue.symbols_refresh_s.
 //!
 //! Официальная документация:
@@ -31,8 +31,9 @@ use rust_decimal::Decimal;
 
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
+use crate::gateway::symbols_quote::LoadedQuote;
 
-use super::ctx::Ctx;
+use super::ctx::{Ctx, ID};
 use super::errors::Op;
 use super::rest;
 pub use super::symbols_parse::{parse_list, self_symbols};
@@ -99,6 +100,8 @@ pub struct Symbols {
     map: Arc<RwLock<HashMap<String, SymbolRules>>>,
     loaded: Arc<RwLock<Option<Instant>>>,
     loaded_at: Arc<RwLock<Option<DateTime<Utc>>>>,
+    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
+    pub quote: LoadedQuote,
 }
 
 impl Symbols {
@@ -112,6 +115,7 @@ impl Symbols {
         let map = parse_list(&info, &quote, &allowed)?;
         let n = map.len();
         self.load(map, Utc::now());
+        self.quote.set(&quote);
         Ok(n)
     }
 
@@ -127,18 +131,21 @@ impl Symbols {
         *self.loaded_at.read().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Перечитывает справочник, если он не загружен или старше venue.symbols_refresh_s. Ошибки: как у refresh.
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку). Ошибки: как у refresh.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let loaded = *self.loaded.read().unwrap_or_else(|p| p.into_inner());
-        if loaded.is_none_or(|at| at.elapsed() >= max_age) {
+        if loaded.is_none_or(|at| at.elapsed() >= max_age) || self.quote.stale(&ctx.settings, ID) {
             self.refresh(ctx).await?;
         }
         Ok(())
     }
 
     /// Правила пары по тикеру. Ошибка BadResponse — такой пары у MEXC нет.
+    /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
     pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.quote.check(&ctx.settings, ID)?;
         let map = self.map.read().unwrap_or_else(|p| p.into_inner());
         map.get(ticker).cloned().ok_or_else(|| {
             ctx.tag(GatewayError::new(

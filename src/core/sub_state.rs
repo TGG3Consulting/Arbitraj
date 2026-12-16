@@ -6,7 +6,9 @@
 //! пересборки (событие рынка, изменение любой настройки — rebuild.rs), а не по кругу.
 //! Решение 196: reset — забыть подписку площадки (поток молчит при включении биржи или «Проверить подключение» —
 //! следующая пересборка подпишет заново); held — выключенная площадка, чья подписка держится до закрытия её сделок.
-//! Кто вызывает: core/subscribe.rs, core/rebuild.rs (any_failed), core/feed_live.rs (reset), core/feed_hold.rs (held).
+//! Решение 542: invalidate — как reset, и итог идущей подписки не запоминается (сменили venue.quote_asset).
+//! Кто вызывает: core/subscribe.rs, core/rebuild.rs (any_failed), core/feed_live.rs (reset), core/feed_hold.rs (held),
+//! core/quote_switch.rs (invalidate).
 //! От чего зависит: core/types.
 //! Настройки: нет.
 
@@ -36,6 +38,8 @@ pub struct SubState {
     failed: HashMap<VenueId, String>,
     /// Решение 196: выключенные площадки, чья подписка держится до закрытия идущих сделок.
     held: HashSet<VenueId>,
+    /// Решение 542: площадки, чью подписку сбросили (invalidate), пока она шла, — её итог не запоминается.
+    redo: HashSet<VenueId>,
 }
 
 impl SubState {
@@ -61,11 +65,15 @@ impl SubState {
         match res {
             Ok(()) => {
                 let n = want.len();
-                self.have.insert(venue.clone(), want);
+                // Решение 542: пока шла подписка, её сбросили (invalidate) — следующая пересборка подпишет заново.
+                if !self.redo.remove(venue) {
+                    self.have.insert(venue.clone(), want);
+                }
                 self.failed.remove(venue);
                 Note::Subscribed(n)
             }
             Err(why) => {
+                self.redo.remove(venue);
                 self.have.remove(venue);
                 if self.failed.get(venue) == Some(&why) {
                     Note::Same
@@ -82,6 +90,16 @@ impl SubState {
     pub fn reset(&mut self, venue: &VenueId) -> bool {
         self.failed.remove(venue);
         self.have.remove(venue).is_some_and(|v| !v.is_empty())
+    }
+
+    /// Решение 542: как reset, и идущая сейчас подписка тоже не считается итогом (её итог не запоминается) —
+    /// следующая пересборка подписывает площадку заново. Для смены venue.quote_asset (core/quote_switch.rs): прежняя
+    /// подписка — по справочнику пар прежней валюты. Ошибок нет.
+    pub fn invalidate(&mut self, venue: &VenueId) {
+        self.reset(venue);
+        if self.busy.contains(venue) {
+            self.redo.insert(venue.clone());
+        }
     }
 
     /// На что площадка подписана сейчас (None — подписки не было или сброшена). Ошибок нет.
@@ -138,5 +156,27 @@ mod tests {
         assert!(!s.hold(&v, true), "уже держится");
         assert!(s.hold(&v, false));
         assert!(!s.hold(&v, false));
+    }
+
+    /// Решение 542: invalidate во время подписки — её итог не запоминается, тот же список подписывается заново;
+    /// без идущей подписки — как reset.
+    #[test]
+    fn invalidate_while_busy_forces_resubscribe() {
+        let v = VenueId("gate".into());
+        let mut s = SubState::default();
+        assert!(s.begin(&v, &[a("RWA")]));
+        s.invalidate(&v);
+        assert_eq!(s.done(&v, vec![a("RWA")], Ok(())), Note::Subscribed(1));
+        assert!(s.have(&v).is_none());
+        assert!(
+            s.begin(&v, &[a("RWA")]),
+            "после invalidate — подписка заново"
+        );
+        s.done(&v, vec![a("RWA")], Ok(()));
+        s.invalidate(&v);
+        assert!(
+            s.begin(&v, &[a("RWA")]),
+            "invalidate без идущей подписки — как reset"
+        );
     }
 }

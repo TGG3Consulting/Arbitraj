@@ -4,7 +4,7 @@
 //! запросу.
 //! Кто вызывает: order_rules.rs, pairs.rs, pairs_watch.rs, market.rs, account.rs, deposits.rs, transfers.rs,
 //! fund_move.rs, user_stream_conn.rs, mod.rs.
-//! От чего зависит: rest.rs, symbols_parse.rs (разбор), ctx.rs.
+//! От чего зависит: gateway/symbols_quote.rs (решение 542), rest.rs, symbols_parse.rs (разбор), ctx.rs.
 //! Настройки: venue.quote_asset, venue.symbols_refresh_s, venue.pair_status_listed [phemex].
 //!
 //! Официально — Query product information GET /public/products (https://phemex-docs.github.io/#query-product-information);
@@ -19,9 +19,10 @@ use rust_decimal::Decimal;
 
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
+use crate::gateway::symbols_quote::LoadedQuote;
 use crate::storage::journal::Level;
 
-use super::ctx::Ctx;
+use super::ctx::{Ctx, ID};
 use super::rest;
 pub use super::symbols_parse::{Parsed, parse_products};
 
@@ -76,6 +77,8 @@ pub struct Symbols {
     scales: Arc<RwLock<Arc<HashMap<String, u32>>>>,
     loaded: Arc<RwLock<Loaded>>,
     told: Arc<RwLock<String>>,
+    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
+    pub quote: LoadedQuote,
 }
 
 impl Symbols {
@@ -83,9 +86,10 @@ impl Symbols {
     /// Ошибки: связь, ответ Phemex, настройки. Пропущенные пары — в журнал (при изменении списка).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
         let quote = ctx.text("venue.quote_asset")?;
+        let q = quote.clone();
         let listed = ctx.text("venue.pair_status_listed")?;
         let data = rest::public(ctx, "/public/products", vec![], true).await?;
-        let p = tokio::task::spawn_blocking(move || parse_products(&data, &quote, &listed))
+        let p = tokio::task::spawn_blocking(move || parse_products(&data, &q, &listed))
             .await
             .map_err(|e| {
                 ctx.tag(GatewayError::new(
@@ -97,6 +101,7 @@ impl Symbols {
         let n = p.pairs.len();
         let text = p.skipped.join("; ");
         self.load(p, Utc::now());
+        self.quote.set(&quote);
         let new = {
             let mut t = self.told.write().unwrap_or_else(|p| p.into_inner());
             let new = *t != text;
@@ -125,11 +130,14 @@ impl Symbols {
             .map(|(_, at)| at)
     }
 
-    /// Перечитывает справочник, если он не загружен или старше venue.symbols_refresh_s. Ошибки: как у refresh.
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку). Ошибки: как у refresh.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let loaded = *self.loaded.read().unwrap_or_else(|p| p.into_inner());
-        if loaded.is_none_or(|(at, _)| at.elapsed() >= max_age) {
+        if loaded.is_none_or(|(at, _)| at.elapsed() >= max_age)
+            || self.quote.stale(&ctx.settings, ID)
+        {
             self.refresh(ctx).await?;
         }
         Ok(())
@@ -160,7 +168,9 @@ impl Symbols {
     }
 
     /// Правила пары по тикеру. Ошибка BadResponse — такой пары у Phemex нет.
+    /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
     pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.quote.check(&ctx.settings, ID)?;
         self.all().get(ticker).cloned().ok_or_else(|| {
             ctx.tag(GatewayError::new(
                 ErrorCode::BadResponse,

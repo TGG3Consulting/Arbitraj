@@ -2,7 +2,7 @@
 //! Что делает: правила торговли пар Bitget (шаг цены и количества из точности, минимальная сумма в USDT, статус пары)
 //! — справочник в памяти с обновлением по запросу.
 //! Кто вызывает: order_rules.rs (правила ордера), pairs.rs (состояние пар для ядра), pairs_watch.rs, fees.rs, mod.rs.
-//! От чего зависит: rest.rs, symbols_parse.rs (разбор), ctx.rs.
+//! От чего зависит: gateway/symbols_quote.rs (решение 542), rest.rs, symbols_parse.rs (разбор), ctx.rs.
 //! Настройки: venue.quote_asset, venue.symbols_refresh_s [bitget].
 //!
 //! Официально — Get Symbol Info GET /api/v2/spot/public/symbols («20 times/1s (IP)»)
@@ -20,10 +20,11 @@ use rust_decimal::Decimal;
 use crate::core::types::Asset;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
+use crate::gateway::symbols_quote::LoadedQuote;
 use crate::storage::journal::Level;
 
 use super::classic_catalog::{Catalog, Stamp};
-use super::ctx::Ctx;
+use super::ctx::{Ctx, ID};
 use super::rest;
 pub use super::symbols_parse::parse_list;
 
@@ -80,6 +81,8 @@ pub struct Symbols {
     loaded: tokio::sync::watch::Sender<Loaded>,
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
     told: Arc<RwLock<String>>,
+    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
+    pub quote: LoadedQuote,
 }
 
 impl Default for Symbols {
@@ -88,6 +91,7 @@ impl Default for Symbols {
             loaded: tokio::sync::watch::channel(Loaded::default()).0,
             refresh_lock: Default::default(),
             told: Default::default(),
+            quote: Default::default(),
         }
     }
 }
@@ -120,6 +124,7 @@ impl Symbols {
             .ok()
             .map(Duration::from_secs);
         self.publish_at(catalog, Stamp::now(), stale_limit);
+        self.quote.set(&quote);
         let mut text =
             format!("Bitget, пары к {quote}: Classic — {n}, Reality (требуют UTA) — {reality}");
         if let Some(first) = skipped.first() {
@@ -196,7 +201,8 @@ impl Symbols {
         self.loaded.borrow().at.map(|stamp| stamp.utc)
     }
 
-    /// Перечитывает справочник, если он не загружен или старше venue.symbols_refresh_s. Ошибки: как у refresh.
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку). Ошибки: как у refresh.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let stale = || {
@@ -204,6 +210,7 @@ impl Symbols {
                 .borrow()
                 .at
                 .is_none_or(|stamp| stamp.instant.elapsed() >= max_age)
+                || self.quote.stale(&ctx.settings, ID)
         };
         if stale() {
             let _guard = self.refresh_lock.lock().await;
@@ -276,7 +283,9 @@ impl Symbols {
     }
 
     /// Правила пары по тикеру. Ошибка BadResponse — такой пары у Bitget нет.
+    /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
     pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.quote.check(&ctx.settings, ID)?;
         let loaded = self.loaded.borrow();
         loaded
             .catalog

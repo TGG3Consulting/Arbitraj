@@ -101,6 +101,7 @@
 | `evaluate.rs` | Пересчёт направлений одной монеты на тике: цены, волатильность, сигнал, строка «Живого экрана»; «налоги не проверены» — без котировок |
 | `prices.rs` | Цены направления для грубого спреда — котировки шлюза на объём сравнения |
 | `quote_count_log.rs` | Решение 348: сводка «кто вызвал котировку DEX» — раз в log.quote_count_s запись dex.quote_count (разница атомиков gateway/quote_purpose.rs по меткам signal / size / final / precheck / uncapped / shadow / window / card / exec / check / unmarked; полные и быстрый путь); не задана — ждёт настройку |
+| `quote_switch.rs` | Решение 542: смена venue.quote_asset биржи (USDT → USDC) — подписка биржи сбрасывается (sub_state.rs invalidate, и идущая тоже), пересборка подписывает заново; адаптер в подписке перечитывает справочник пар чужой валюты сразу (gateway/symbols_quote.rs). Запись core.subscribe. Живой случай Gate 16.12.2026 (659 × INVALID_CURRENCY_PAIR X_USDC за 11 мин) |
 | `market_lock.rs` | Решение 507: замер замка рынка по месту взятия (макросы market_rd!/market_wr!), запись core.market_lock раз в log.market_lock_s |
 | `signal_probe.rs` | Решение 260: объём проверки сигнала signal.probe_usd — чтение (область решения 242), минимумы площадок из памяти, объём min(probe, потолок) / цена |
 | `signal.rs` | Грубый спред, порог (процентные комиссии) и фильтр шума |

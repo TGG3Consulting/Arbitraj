@@ -2,7 +2,7 @@
 //! Что делает: правила торговли пар HTX (шаги цены и количества из точности pp / ap, минимум и максимум количества,
 //! минимальная сумма, статус пары) — справочник в памяти с обновлением по запросу.
 //! Кто вызывает: order_rules.rs (правила ордера), pairs.rs (состояние пар для ядра), pairs_watch.rs, fees.rs, mod.rs.
-//! От чего зависит: rest.rs, symbols_parse.rs (разбор), ctx.rs.
+//! От чего зависит: gateway/symbols_quote.rs (решение 542), rest.rs, symbols_parse.rs (разбор), ctx.rs.
 //! Настройки: venue.quote_asset, venue.symbols_refresh_s [htx].
 //!
 //! Официально — Get Market Symbols Setting GET /v1/settings/common/market-symbols (без symbols — все пары)
@@ -18,9 +18,10 @@ use rust_decimal::Decimal;
 
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
+use crate::gateway::symbols_quote::LoadedQuote;
 use crate::storage::journal::Level;
 
-use super::ctx::Ctx;
+use super::ctx::{Ctx, ID};
 use super::rest;
 pub use super::symbols_parse::parse_list;
 
@@ -94,6 +95,8 @@ pub struct Symbols {
     map: Arc<RwLock<Arc<HashMap<String, SymbolRules>>>>,
     loaded: Arc<RwLock<Loaded>>,
     told: Arc<RwLock<String>>,
+    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
+    pub quote: LoadedQuote,
 }
 
 impl Symbols {
@@ -115,6 +118,7 @@ impl Symbols {
         let (map, skipped) = parse_list(&data, &quote)?;
         let n = map.len();
         self.load(map, Utc::now());
+        self.quote.set(&quote);
         let text = skipped.join("; ");
         let new = {
             let mut t = self.told.write().unwrap_or_else(|p| p.into_inner());
@@ -146,11 +150,14 @@ impl Symbols {
             .map(|(_, at)| at)
     }
 
-    /// Перечитывает справочник, если он не загружен или старше venue.symbols_refresh_s. Ошибки: как у refresh.
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку). Ошибки: как у refresh.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let loaded = *self.loaded.read().unwrap_or_else(|p| p.into_inner());
-        if loaded.is_none_or(|(at, _)| at.elapsed() >= max_age) {
+        if loaded.is_none_or(|(at, _)| at.elapsed() >= max_age)
+            || self.quote.stale(&ctx.settings, ID)
+        {
             self.refresh(ctx).await?;
         }
         Ok(())
@@ -162,7 +169,9 @@ impl Symbols {
     }
 
     /// Правила пары по тикеру. Ошибка BadResponse — такой пары у HTX нет.
+    /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
     pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.quote.check(&ctx.settings, ID)?;
         self.all().get(ticker).cloned().ok_or_else(|| {
             ctx.tag(GatewayError::new(
                 ErrorCode::BadResponse,

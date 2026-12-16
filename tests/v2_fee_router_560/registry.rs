@@ -116,9 +116,9 @@ fn drop_and_source_fee_touch_only_what_they_must() {
     // Пул не из книги со своей комиссией пары: drop_router_fee ничего не пишет — версия реестра та же.
     e.pool.fee_pips = Some(own);
     reg.put(e);
-    let version = reg.version();
+    let ver = reg.version();
     assert_eq!(reg.drop_router_fee(&r), None);
-    assert_eq!((reg.version(), fee_of(&reg, &r)), (version, Some(own)));
+    assert_eq!((reg.version(), fee_of(&reg, &r)), (ver, Some(own)));
     // Пустая комиссия проверки, пула в книге нет — как раньше: комиссия записи None.
     assert_eq!(reg.set_source_fee(&r, None), None);
     assert_eq!(fee_of(&reg, &r), None);
@@ -128,9 +128,9 @@ fn drop_and_source_fee_touch_only_what_they_must() {
         block: f.block,
     };
     reg.set_router_fee(&r, found);
-    let version = reg.version();
+    let ver = reg.version();
     assert_eq!(reg.set_source_fee(&r, None), None);
-    assert_eq!((reg.version(), fee_of(&reg, &r)), (version, Some(found.pips)));
+    assert_eq!((reg.version(), fee_of(&reg, &r)), (ver, Some(found.pips)));
     // Своя комиссия пары из проверки — книга забывает пул, записана своя; снятая найденная отдана для журнала.
     assert_eq!(reg.set_source_fee(&r, Some(own)), Some(found.pips));
     assert_eq!((reg.router_fee(&r), fee_of(&reg, &r)), (None, Some(own)));
@@ -175,8 +175,8 @@ async fn refresh_pass_keeps_found_fee_until_source_is_read_and_not_fixed() {
     set(&c, "dex.v2_fee_source", Some(json!("pool"))).await;
     set(&c, "dex.v2_fee_method", Some(json!("swapFee()"))).await;
     let got = pass(&c, &reg, &reg.get(&r).unwrap());
-    let dropped = Some(found.pips);
-    assert_eq!(got, Pass { read: true, dropped });
+    assert!(got.read, "пара идёт на чтение своей комиссии");
+    assert_eq!(got.dropped, Some(found.pips));
     assert_eq!((reg.router_fee(&r), fee_of(&reg, &r)), (None, None));
 }
 
@@ -187,14 +187,14 @@ fn index_watch_writes_pair_fee_only_through_registry_functions() {
         env!("CARGO_MANIFEST_DIR")
     );
     let src = std::fs::read_to_string(path).unwrap();
-    let code: Vec<&str> = src.lines().map(|l| l.split("//").next().unwrap_or(l)).collect();
-    for l in &code {
+    let code = || src.lines().map(|l| l.split("//").next().unwrap_or(l));
+    for l in code() {
         let assigned = l.split("fee_pips").skip(1).any(|rest| {
             let t = rest.trim_start();
             t.starts_with('=') && !t.starts_with("==")
         });
         assert!(!assigned && !l.contains(".update("), "прямая запись: {l}");
     }
-    let calls = |what: &str| code.iter().any(|l| l.contains(what));
+    let calls = |what: &str| code().any(|l| l.contains(what));
     assert!(calls(".set_source_fee(") && calls("v2_router_fee_reg::pass("));
 }

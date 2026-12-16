@@ -162,8 +162,9 @@ pub fn entry(p: &Pair, kind: &str, block: u64) -> Entry {
 
 /// Комиссия пары записи в долях 1e-6 по transactionFee роутера (обе стороны равны). Ошибок нет.
 pub fn fee(p: &Pair) -> u32 {
-    assert_eq!(p.keep[0], p.keep[1], "{}: комиссия одна на обе стороны", p.name);
-    1_000_000 - p.keep[0].to::<u32>()
+    let [a, b] = p.keep;
+    assert_eq!(a, b, "{}: комиссия одна на обе стороны", p.name);
+    1_000_000 - a.to::<u32>()
 }
 
 /// Окружение на SQLite с роутером DEX записи (dex.router). Ошибок нет.

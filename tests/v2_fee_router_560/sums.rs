@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 use arb::gateway::contract::VenueKind;
 use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::check::quoter_amount::MAX;
 use arb::venues::bsc_dex::check::quoter_fee_sums::{few, inputs, sums};
 use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::num;
@@ -66,7 +67,7 @@ async fn sums_come_from_settings_and_repeats_are_dropped_by_token_units() {
     // Ничего не задано — сумм нет, ошибки нет.
     assert!(sums(&p).is_empty());
     // Задан только наш максимум: сумма одна. Сторона глубокая — её сумма сверки равна максимуму, второго входа нет.
-    set(&c, "money.max_per_trade_usd", Scope::Global, Some(json!(2000))).await;
+    set(&c, MAX, Scope::Global, Some(json!(2000))).await;
     let max = d("2000");
     assert_eq!(sums(&p), [max]);
     let own = (Some(max), units(max));

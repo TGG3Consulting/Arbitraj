@@ -156,7 +156,5 @@ async fn steps(
 /// не сошлось и полный текст узла. Принимает: пулы, запись, слова, текст узла. Ошибок нет.
 async fn told(p: &Pools, e: &Entry, what: &str, node: &str) {
     let msg = format!("{}{what}; ответ узла: {node}", v2_router_fee::title(e));
-    p.signals
-        .once(&p.ctx, Level::Warn, "dex.quoter", msg)
-        .await;
+    p.signals.once(&p.ctx, Level::Warn, "dex.quoter", msg).await;
 }

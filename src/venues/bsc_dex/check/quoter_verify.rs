@@ -11,9 +11,12 @@
 //! иная причина / «не сверено (блок)».
 //! Решение 335: влияние крючка — check/hook_store.rs for_verify; пауза у пула с крючком B/C в безопасную сторону —
 //! перемер на том же H и повтор (check/quoter_reprobe.rs). Настройки не заданы — как раньше.
+//! Решение 560: пауза с цифрами у простой пары V2 — сначала доказательство комиссии пары по ответу роутера на том же H
+//! (check/quoter_fee.rs): доказана — сторона «прошла» с ней, нет — прежняя пауза с припиской.
 //! Кто вызывает: check/quoter_one.rs.
 //! От чего зависит: check/quoter_block.rs, check/quoter_compare.rs, check/quoter_amount.rs, check/hook_store.rs,
-//! check/quoter_reprobe.rs, quote/emptiness.rs, quote/rate.rs, quote/spot.rs, pools/registry.rs, tokens.rs, num.rs.
+//! check/quoter_reprobe.rs, check/quoter_fee.rs, quote/emptiness.rs, quote/rate.rs, quote/spot.rs, pools/registry.rs,
+//! tokens.rs, num.rs.
 //! Настройки: dex.quoter_max_diff_pct, money.max_per_trade_usd, check.probe_usdt,
 //! hooks.reprobe_before_pause [bsc_dex] (через вызываемые).
 
@@ -32,7 +35,7 @@ use super::quoter_amount;
 use super::quoter_block::{self, Head, NOT_CHECKED};
 use super::quoter_compare::{self, Cmp, Nums};
 use super::quoter_reprobe::{self, Try};
-use super::{hook_store, reprobe_rule};
+use super::{hook_store, quoter_fee, reprobe_rule};
 
 /// Причина «влияние крючка ещё не измерено»: такой пул сверяется снова, как только крючок измерен (check/cycle.rs
 /// будит цикл сигналом «пул готов», check/quoter_cycle.rs hook_measured).
@@ -200,6 +203,9 @@ pub async fn verify(
         cache,
     };
     let got = quoter_reprobe::again(p, e, t, got).await;
+    // Решение 560: расхождение простой пары V2 — сначала комиссия пары по ответу роутера на том же H.
+    let asked = (side, token_in, amount, a.usd, usdt_dec);
+    let got = quoter_fee::again(p, e, head, asked, got).await;
     verdict(p, e, got, sum, a.usd).await
 }
 

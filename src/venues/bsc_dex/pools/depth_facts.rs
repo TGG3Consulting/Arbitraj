@@ -87,6 +87,7 @@ pub async fn all(
                 .chain(q.memory.clone())
                 .chain(fail_note)
                 .chain(pass)
+                .chain(super::v2_router_fee::detail(ctx, reg, &e))
                 .collect(),
             unread: None,
         });

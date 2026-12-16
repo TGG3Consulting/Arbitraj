@@ -1,8 +1,9 @@
 //! Файл: venues/bsc_dex/math/v2.rs
 //! Что делает: формулы пары V2 — выход по входу (getAmountOut) и вход по выходу (getAmountIn) с комиссией пула.
-//! Кто вызывает: quote/pool_quote.rs.
+//! Кто вызывает: quote/pool_quote.rs, check/v2_fee_proof.rs (решение 560).
 //! От чего зависит: alloy-primitives, rust_decimal.
-//! Настройки: комиссию даёт вызывающий — dex.v2_fee_pct [вид пула V2] («из кода пары своей DEX»).
+//! Настройки: комиссию даёт вызывающий — dex.v2_fee_pct [вид пула V2] («из кода пары своей DEX») или комиссия самой
+//! пары (Pool.fee_pips: прочитана с пары либо найдена по ответу роутера — решение 560, check/v2_fee_proof.rs).
 //!
 //! PancakeSwap: amountInWithFee = amountIn·9975; out = amountInWithFee·reserveOut / (reserveIn·10000 + amountInWithFee);
 //! in = reserveIn·amountOut·10000 / ((reserveOut − amountOut)·9975) + 1 (PancakeLibrary.sol, research/flow/bsc_dex.md, раздел 3);

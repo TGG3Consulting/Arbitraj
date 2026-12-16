@@ -137,7 +137,7 @@ impl Source for Live<'_> {
             return self.quote(d, sell, qty).await.map(|q| q.fillable_qty);
         }
         let off = if sell && self.rides() && !super::ride_quote::idle(self.core, d) {
-            super::ride_quote::sell_ahead(self.core, d)
+            super::ride_quote::sell_ahead(self.core, d).map_err(Fail::Stop)?
         } else {
             Decimal::ZERO
         };
@@ -161,7 +161,7 @@ impl Source for Live<'_> {
             (&d.buy_on, Side::Buy)
         };
         let off = if sell && self.rides() && !super::ride_quote::idle(self.core, d) {
-            super::ride_quote::sell_ahead(self.core, d)
+            super::ride_quote::sell_ahead(self.core, d).map_err(Fail::Stop)?
         } else {
             Decimal::ZERO
         };

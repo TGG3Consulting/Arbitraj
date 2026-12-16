@@ -79,7 +79,7 @@ pub async fn live(core: &Core, d: &Direction, sell: bool, qty: Decimal) -> Resul
         None
     };
     let off = if sell {
-        sell_ahead(core, d)
+        sell_ahead(core, d).map_err(Fail::Stop)?
     } else {
         Decimal::ZERO
     };
@@ -99,21 +99,25 @@ pub async fn live(core: &Core, d: &Direction, sell: bool, qty: Decimal) -> Resul
 }
 
 /// Что делает: сколько монет идущих сделок группы будет продано на площадке продажи направления (остаток Deal.qty —
-/// уже проданное отражает след продажи, ride_trail.rs). Принимает: ядро, направление. Возвращает: количество (0 —
-/// нет). Ошибок нет.
-pub fn sell_ahead(core: &Core, d: &Direction) -> Decimal {
+/// уже проданное отражает след продажи, ride_trail.rs). Решение 561, Р8: в единицах B — сделка ещё на A переводится
+/// закреплёнными единицами своего плана (ride_ahead.rs). Принимает: ядро, направление. Возвращает: количество (0 —
+/// нет). Ошибки: план идущей сделки не читается, её монеты на третьей площадке, перевод единиц не помещается.
+pub fn sell_ahead(core: &Core, d: &Direction) -> Result<Decimal, String> {
     let rides = group_rides(core, d);
     if rides.is_empty() {
-        return Decimal::ZERO;
+        return Ok(Decimal::ZERO);
     }
     let deals = lk(&core.inner.deals);
-    rides
+    let mut sum = Decimal::ZERO;
+    for x in rides
         .iter()
         .filter(|r| r.sell_on == d.sell_on)
         .filter_map(|r| deals.get(&r.deal_id))
         .filter(|x| x.is_open())
-        .map(|x| x.qty)
-        .sum()
+    {
+        sum += super::ride_ahead::on_sell(d, &x.at, x.qty, &x.plan)?;
+    }
+    Ok(sum)
 }
 
 /// Затрата одного обмена, не зависящая от объёма (газ, approve, обёртка, чаевые). Ошибок нет.

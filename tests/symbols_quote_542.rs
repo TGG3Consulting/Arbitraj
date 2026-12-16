@@ -8,6 +8,7 @@
 //! 2) смена на USDC — правил пар USDT нет (StaleData), в том числе у монеты, у которой есть и пара USDC;
 //! 3) после перечитывания (load + метка — те же шаги, что в refresh) — правила пар USDC из записи; монеты без пары к
 //!    USDC (PUMPBTC у Gate, CAKE у остальных) нет; снимок подписки (pairs.rs) — только символы пар к USDC.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/quote542_common, arb::venues::{gate, bybit, kucoin, bitget}. Моков нет.
 

@@ -4,7 +4,8 @@
 //! Кто вызывает: mod.rs (deposit_status).
 //! От чего зависит: deposit_page.rs, history.rs, num.rs, symbols.rs, ctx.rs, gateway/tx_hash.rs.
 //! Настройки: через deposit_page.rs — venue.status_poll_ms [phemex]; через history.rs — venue.history_rows [phemex].
-//! Решение 562: поле суммы записи (amount / amountEv) и порядок записей — на живом не подтверждены (задача 562-а, Р13).
+//! Решение 562 (Р13, запись 15.12.2026): сумма записи — amountRv (history::deposit); статусы записи — Success
+//! (зачислен) и SecurityChecking (идёт проверка — Sent, не отказ); записи — новые первыми.
 //!
 //! Официально — Query deposit history records GET /phemex-deposit/wallets/api/depositHist (https://phemex-docs.github.io/
 //! #query-deposit-history-records); Deposit status (#deposit-status): Success «Succeed deposit to Phemex account»,
@@ -72,5 +73,5 @@ pub fn read(ctx: &Ctx, symbols: &Symbols, list: &[Value], tx: &str) -> GatewayRe
             ));
         }
     };
-    history::transfer(ctx, symbols, rec, tx, status)
+    history::deposit(ctx, symbols, rec, tx, status)
 }

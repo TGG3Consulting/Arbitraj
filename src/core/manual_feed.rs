@@ -1,10 +1,10 @@
 //! Файл: core/manual_feed.rs
 //! Что делает: записи экрана «Ручное управление» с их кнопками (решение 156): алерты застрявших монет, монеты
-//! «Беру на себя», остановленные сделки, «USDT не вернулись» (решение 163, manual_usdt.rs). Кнопки, команды ядра, вопросы подтверждения и недоступность — ровно как
+//! «Беру на себя», остановленные сделки, «USDT не вернулись» (решение 163, manual_cash.rs). Кнопки, команды ядра, вопросы подтверждения и недоступность — ровно как
 //! на экране (ui/src/pages/Manual.svelte рисует кнопки из этих же записей), поэтому Telegram (notify/mirror*.rs)
 //! получает те же кнопки и те же команды, второй логики нет.
 //! Кто вызывает: manual_return.rs (Core::manual → GET /api/manual), notify (Core::manual_records).
-//! От чего зависит: core/types/manual_feed.rs, manual_rows.rs (алерты и «Беру на себя»), manual_usdt.rs, deal.rs, engine.rs.
+//! От чего зависит: core/types/manual_feed.rs, manual_rows.rs (алерты и «Беру на себя»), manual_cash.rs, deal.rs, engine.rs.
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
@@ -13,10 +13,10 @@ use crate::core::types::{ManualAction as A, ManualHolding, ManualRecord, RecordK
 
 use crate::notify::human::{Msg, STOP, usd};
 
+use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 use super::engine::{Core, lk};
 use super::manual_rows::{alert_record_sized, btn, holding_record, sold};
-use super::usdt_return_state::UsdtReturn;
 
 /// Последняя запись хронологии сделки без «Предварительный убыток» и «В итог дня» — причина остановки.
 pub(crate) fn last_note(d: &Deal) -> String {
@@ -153,7 +153,7 @@ impl Core {
         v.extend(
             self.usdt_not_returned()
                 .iter()
-                .flat_map(|d| super::manual_usdt::usdt_records(self, d)),
+                .flat_map(|d| super::manual_cash::usdt_records(self, d)),
         );
         v
     }
@@ -164,7 +164,7 @@ impl Core {
         let mut v: Vec<Deal> = lk(&self.inner.deals)
             .values()
             .filter(|d| {
-                super::usdt_return_parts::all(d)
+                super::cash_return_parts::all(d)
                     .iter()
                     .any(|p| matches!(p, UsdtReturn::NotReturned { .. }))
             })

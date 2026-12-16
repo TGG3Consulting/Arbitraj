@@ -47,7 +47,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             ),
         )));
     }
-    if crate::core::usdt_return_funding::funding_only() {
+    if crate::core::cash_return_funding::funding_only() {
         let free = fund_move::main_available(ctx, &req.asset.ticker).await?;
         if free < req.amount {
             return Err(ctx.tag(GatewayError::new(
@@ -62,7 +62,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     } else if let Some((amount, receipt, order_id)) =
         fund_move::to_main(ctx, &req.asset.ticker, req.amount).await?
     {
-        crate::core::usdt_return_funding::staged(amount, req.amount, order_id).await?;
+        crate::core::cash_return_funding::staged(amount, req.amount, order_id).await?;
         ctx.log(
             Level::Info,
             "venue.transfer",

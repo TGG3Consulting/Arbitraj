@@ -3,7 +3,7 @@
 //! Б1, Б2, Н1; ревью 3 — Б1, Н1, Н3, п. 13). Только у сделок с группой (Deal.group; без группы — как раньше, сюда не
 //! попадают).
 //! - Закрытие обычной продажей на площадке плана одной частью — часть не перегоняется сразу: Deal.group.wait, запись
-//!   сделки сохраняется (hold_parts, вызывает prepare в usdt_return_deal.rs). Иначе (перегон, части на нескольких
+//!   сделки сохраняется (hold_parts, вызывает prepare в cash_return_deal.rs). Иначе (перегон, части на нескольких
 //!   площадках, продажа вручную) или сделка уже вышла из группы (left, п. 13: была вне пути) — свой возврат.
 //! - После сохранения закрытия (ledger::finish → after_close; любой шаг: Closed, Halted, TakenOver) — под замком
 //!   `groups`: часть — в пул группы с итогом сделки из её записи; сделка — среди закрывшихся. Последняя (нет идущих
@@ -18,7 +18,7 @@
 //!
 //! Отложенные части живут в записях сделок (Deal.group.wait, база): перезапуск — «не вернулись» с точной суммой,
 //! решает человек (ledger_load.rs).
-//! Кто вызывает: usdt_return_deal.rs (hold_parts), ledger.rs (finish → after_close; save → on_saved), coin_ride.rs
+//! Кто вызывает: cash_return_deal.rs (hold_parts), ledger.rs (finish → after_close; save → on_saved), coin_ride.rs
 //! (admit → join, flushed), executor.rs через ride_guard.rs (joined, dropped, released).
 //! От чего зависит: coin_key.rs, coin_ride.rs (идущие), deal.rs, coin_group_flush.rs (общий возврат), engine.rs.
 //! Настройки: нет (пределы вывода — coin_group_flush.rs; включатель — coin_ride.rs).

@@ -5,7 +5,7 @@
 //! не новым запросом к бирже на каждое обновление экрана: запрос — только если ответу больше ui.balances_refresh_ms
 //! (интервал панели, который задал Тигран); панель интерфейса (⟳ и своё автообновление) по-прежнему спрашивает сразу и
 //! кладёт ответ сюда. Только чтение: на торговлю не влияет.
-//! Кто вызывает: api/balances.rs, api/wallets_dex.rs (панель — свежим запросом), core/usdt_sources.rs, notify/ctl/*.
+//! Кто вызывает: api/balances.rs, api/wallets_dex.rs (панель — свежим запросом), core/cash_sources.rs, notify/ctl/*.
 //! Типы ответа — core/balances_view.rs.
 //! От чего зависит: gateway (контракт account_balances, account_role, balance), balance_sell_check.rs (кнопка
 //! «Продать»), engine.rs, settings (accounts — кошельки DEX).

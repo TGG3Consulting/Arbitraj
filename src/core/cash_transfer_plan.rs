@@ -1,14 +1,14 @@
-//! Файл: core/usdt_transfer_plan.rs
+//! Файл: core/cash_transfer_plan.rs
 //! Что делает: решение 176 — проверка и сводка ручного перевода USDT «с X на Y» до отправки: концы перевода (биржа или
 //! кошелёк DEX по маппингу, решение 132), сеть перевода (transfers::network: сеть монеты), комиссия и минимум вывода из справочника сетей биржи (данные биржи
 //! из её API), минимум депозита получателя, свободно на отправителе (один запрос баланса — как перед покупкой, limits.rs
 //! free_now) и «можно вывести» (решение 166: удержания биржи, precheck_withdraw::held). Та же проверка — у сводки в
-//! Telegram и в интерфейсе и у самой команды перед отправкой (usdt_transfer.rs): одна логика.
+//! Telegram и в интерфейсе и у самой команды перед отправкой (cash_transfer.rs): одна логика.
 //! Кошелёк ↔ кошелёк не переводится: у ядра нет такого пути (перевод ядра — биржа ↔ биржа и биржа ↔ кошелёк).
-//! Типы и чистая проверка суммы — usdt_transfer_check.rs.
-//! Кто вызывает: core/usdt_transfer.rs (команда), api/usdt_transfer.rs (сводка интерфейса), notify/ctl/transfer*.rs.
-//! От чего зависит: usdt_return.rs (USDT как актив), transfers.rs (сеть перевода), costs_withdraw.rs (точность вывода),
-//! limits.rs (free_now), usdt_hold.rs (резерв возвратов, решение 405), precheck_withdraw.rs (held), engine.rs (справочник сетей, виды площадок), settings (accounts).
+//! Типы и чистая проверка суммы — cash_transfer_check.rs.
+//! Кто вызывает: core/cash_transfer.rs (команда), api/cash_transfer.rs (сводка интерфейса), notify/ctl/transfer*.rs.
+//! От чего зависит: cash_return.rs (USDT как актив), transfers.rs (сеть перевода), costs_withdraw.rs (точность вывода),
+//! limits.rs (free_now), cash_return_hold.rs (резерв возвратов, решение 405), precheck_withdraw.rs (held), engine.rs (справочник сетей, виды площадок), settings (accounts).
 //! Ревью t163 Н5: минимум депозита получателя неизвестен — перевода нет (как у расчёта сделки, решение 35).
 //! Решение 533: биржа ↔ биржа — по сети валюты бирж (cex_net.rs, перевод без сделки); в сводке — слово сети перевода
 //! и её монета газа (Quote.net, Quote.gas).
@@ -20,9 +20,9 @@ use rust_decimal::Decimal;
 use crate::core::types::{CoinNetworkInfo, DexAccountId, VenueId};
 use crate::gateway::contract::VenueKind;
 
+use super::cash_transfer_check::{End, Limits, Quote, check_amount};
 use super::engine::{Core, rd};
 use super::precheck_withdraw::Held;
-use super::usdt_transfer_check::{End, Limits, Quote, check_amount};
 
 /// Вид площадки по реестру ядра. Ошибка: площадки нет.
 fn kind(core: &Core, v: &str) -> Result<VenueKind, String> {
@@ -88,7 +88,7 @@ pub async fn quote(
     let acc = account(from, to)?;
     // Решение 533: ручной перевод без сделки — биржа ↔ биржа по сети валюты бирж (cex_net::by_cash).
     let asset =
-        super::usdt_return::route_asset(core, &from.venue, &to.venue, super::cex_net::Own::Free)?;
+        super::cash_return::route_asset(core, &from.venue, &to.venue, super::cex_net::Own::Free)?;
     let t = asset.ticker.clone();
     let network = super::transfers::network(core, &asset, &from.venue)?;
     let cex_from = from.wallet.is_none();
@@ -131,7 +131,7 @@ pub async fn quote(
         // Ревью t163 Н5: минимум депозита получателя неизвестен — как в расчёте сделки (решение 35, dirctx_venue.rs
         // check_deposit): не переводим вслепую — перевод меньше минимума биржа может не зачислить. «Минимума нет» у
         // биржи без поля задаёт человек (venue.deposit_min_absent_ok — тогда адаптер даёт 0, и перевод идёт).
-        super::usdt_transfer_check::deposit_min_known(&to.venue.0, &t, &net_to, ti.deposit_min)?
+        super::cash_transfer_check::deposit_min_known(&to.venue.0, &t, &net_to, ti.deposit_min)?
     } else {
         Decimal::ZERO
     };
@@ -148,11 +148,11 @@ pub async fn quote(
     } else {
         (available, None)
     };
-    // Решение 405 (t191, ревью М5): резерв возвратов USDT на отправителе (у DEX — кошельке; usdt_hold.rs) человек
+    // Решение 405 (t191, ревью М5): резерв возвратов USDT на отправителе (у DEX — кошельке; cash_return_hold.rs) человек
     // ручным переводом не забирает — «можно вывести» без него, в заметке — сумма и сделки резерва.
-    let h = super::usdt_hold::held(core, &from.venue, acc.as_ref());
-    let withdrawable = super::usdt_hold::spendable(withdrawable, &h);
-    let note = match (note, super::usdt_hold::suffix(&h, &t)) {
+    let h = super::cash_return_hold::held(core, &from.venue, acc.as_ref());
+    let withdrawable = super::cash_return_hold::spendable(withdrawable, &h);
+    let note = match (note, super::cash_return_hold::suffix(&h, &t)) {
         (n, r) if r.is_empty() => n,
         (Some(n), r) => Some(format!("{n}{r}")),
         (None, r) => Some(r.trim_start_matches(" — ").to_string()),

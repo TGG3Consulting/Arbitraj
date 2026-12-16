@@ -2,7 +2,7 @@
 //! Что делает: команды человека ядру — из интерфейса и кнопок Telegram (ManualCommand, core/types/control.rs):
 //! «Продать сейчас», «Беру на себя», «Вернуть боту»; для остановленной сделки — «Продать сейчас» и «Продано вручную»
 //! (manual_halted.rs, решение 100); «Продать и перегнать» — у алерта и остановленной сделки (решение 101); «Перегнать» и
-//! «Перегнано вручную» у записи «USDT не вернулись» (manual_usdt.rs, решение 163). Кнопка Telegram принимается только из чатов ролей
+//! «Перегнано вручную» у записи «USDT не вернулись» (manual_cash.rs, решение 163). Кнопка Telegram принимается только из чатов ролей
 //! (решения 37, 176). Каждая команда — в журнал с источником. Плюс команды экрана
 //! «Управление»: старт, стоп, пауза системы, снятие паузы площадки и карантина монеты (решение 157: те же команды
 //! из Telegram — ManualAction::SetMode и др., commands_control.rs). Итог каждой команды — событие CoreEvent::Command.
@@ -66,7 +66,7 @@ impl Core {
     ) -> Result<String, String> {
         // Решение 177: команда человека — ручная: её сбои не «ошибки площадки подряд», паузу ставит только автоматика
         // (risk_count.rs). Продажи и перегон отдельной задачей ставят тот же признак сами (manual.rs, manual_halted.rs,
-        // manual_usdt.rs).
+        // manual_cash.rs).
         // Решение 201: команда ждёт конец паузы площадки после 429 (exec.rate_limit_wait_max_ms), а не отказывает сразу.
         // Решение 405 (ответ Тиграна на ревью Н3): признак команды на задачу — монета занята идущими сделками, команда
         // ждёт их окончания и выполняется заново (manual_wait.rs defer).
@@ -144,8 +144,8 @@ impl Core {
         {
             return self.execute_sale_price(record, quote_id, *away).await;
         }
-        // Решение 176: «Перевести USDT» (Telegram «Управление» и интерфейс) — usdt_transfer.rs.
-        if let Some(r) = super::usdt_transfer::command(self, &cmd.action, &who(cmd)).await {
+        // Решение 176: «Перевести USDT» (Telegram «Управление» и интерфейс) — cash_transfer.rs.
+        if let Some(r) = super::cash_transfer::command(self, &cmd.action, &who(cmd)).await {
             return r;
         }
         // Решение 497 (M1): ответы на «Продать?» при газе выше потолка — manual_gas.rs.
@@ -164,8 +164,8 @@ impl Core {
         if let Some(r) = super::manual_wait::command(self, &cmd.action) {
             return r;
         }
-        // Решение 163: «Перегнать» / «Перегнано вручную» записи «USDT не вернулись» — manual_usdt.rs.
-        if let Some(r) = super::manual_usdt::command(self, &cmd.action, &who(cmd)).await {
+        // Решение 163: «Перегнать» / «Перегнано вручную» записи «USDT не вернулись» — manual_cash.rs.
+        if let Some(r) = super::manual_cash::command(self, &cmd.action, &who(cmd)).await {
             return r;
         }
         // Решение 408 (t193): «Снять очередь кошелька», «Открыть вход монеты», «Убрать из чёрного списка», «Развернуть

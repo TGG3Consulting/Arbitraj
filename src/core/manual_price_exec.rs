@@ -154,7 +154,7 @@ fn route(
     }
     if to != &deal.direction.buy_on
         && let Some(why) =
-            super::usdt_return_deal::return_block(core, deal, to, &deal.direction.buy_on)
+            super::cash_return_deal::return_block(core, deal, to, &deal.direction.buy_on)
     {
         return Err(why);
     }

@@ -21,9 +21,9 @@ mod size_common;
 
 use std::collections::BTreeSet;
 
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::Step;
 use arb::core::types::{CostKind, VenueId};
-use arb::core::usdt_return_state::UsdtReturn;
 use arb::report::rows_time::{Window, calendar_from};
 use arb::settings::value::Scope;
 use chrono::Utc;
@@ -82,7 +82,7 @@ async fn day_matches_bot_and_book_builds() {
         sent: Some(d("27.6")),
         fee_usd: None,
     };
-    arb::core::usdt_return_state::set(&core, &r.id, done, "вернулись").await;
+    arb::core::cash_return_state::set(&core, &r.id, done, "вернулись").await;
     let mut o = deal(4, "x");
     o.id = "old1".into();
     arb::core::ledger::finish(&core, &mut o, Step::Closed, "тест: разбор").await;

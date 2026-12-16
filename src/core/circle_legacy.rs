@@ -2,10 +2,10 @@
 //! Что делает: старые записи денежного круга (USDC ↔ USDT) после его удаления (решение 516, шаг 4, часть 2). Исполнения
 //! круга в коде больше нет; сделки с поручением в плане (ключ `settlement_cycle`), позиции остатка круга и записи
 //! core_state видов settlement_action / settlement_path / settlement_manual_part остаются в базе как есть (решение по
-//! данным — за владельцем) и только читаются: бронь денег открытой сделки круга (ledger.rs, cash_holds.rs, usdt_hold.rs,
+//! данным — за владельцем) и только читаются: бронь денег открытой сделки круга (ledger.rs, cash_holds.rs, cash_return_hold.rs,
 //! storage/cex_funds_watch.rs) держится, монета такой сделки занята (coin_ride.rs), возврата выручки у неё нет
-//! (usdt_return_deal.rs), при запуске она не прерывается и не возобновляется — строка журнала (ledger_load.rs).
-//! Кто вызывает: ledger.rs, ledger_load.rs, persist.rs, cash_holds.rs, usdt_hold.rs, usdt_return_deal.rs,
+//! (cash_return_deal.rs), при запуске она не прерывается и не возобновляется — строка журнала (ledger_load.rs).
+//! Кто вызывает: ledger.rs, ledger_load.rs, persist.rs, cash_holds.rs, cash_return_hold.rs, cash_return_deal.rs,
 //! coin_ride.rs, withdraw_recovery.rs.
 //! От чего зависит: deal.rs, coin_key.rs, engine.rs.
 //! Настройки: нет.

@@ -48,7 +48,7 @@
     return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2);
   }
 
-  /** Решение 227: части возврата «не вернулись» по сделкам — { key, d, r }; ключ как у ядра (usdt_return_parts::key). */
+  /** Решение 227: части возврата «не вернулись» по сделкам — { key, d, r }; ключ как у ядра (cash_return_parts::key). */
   function usdtParts(deals) {
     const out = [];
     for (const d of uniqBy(deals ?? [], (x) => x.id)) {

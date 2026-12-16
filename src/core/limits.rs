@@ -11,11 +11,11 @@
 //! делает предпроверка — прямо перед последним расчётом объёма (buy_free, precheck_balance.rs); перед ордером он не
 //! повторяется.
 //! Решение 405 (t191): предел покупки (buy_free → buy_cap, предпроверка) — свободно минус резерв возвратов USDT на
-//! площадке A (usdt_hold.rs: отложенные части общего возврата, «идёт», «ждёт повтора»); free_now — без резерва (им
-//! читают перегоны, тратящие свой резерв; ручной перевод вычитает резерв сам — usdt_transfer_plan.rs).
+//! площадке A (cash_return_hold.rs: отложенные части общего возврата, «идёт», «ждёт повтора»); free_now — без резерва (им
+//! читают перегоны, тратящие свой резерв; ручной перевод вычитает резерв сам — cash_transfer_plan.rs).
 //! Кто вызывает: core/profit.rs (budget), core/executor.rs (buy_cap), core/precheck_balance.rs (buy_free),
 //! core/precheck_withdraw.rs (free_now); executor.rs ведёт учёт Exposure.
-//! От чего зависит: engine.rs, deps.rs (шлюз), dry.rs, usdt_hold.rs, settings.
+//! От чего зависит: engine.rs, deps.rs (шлюз), dry.rs, cash_return_hold.rs, settings.
 //! Настройки: money.max_per_trade_usd, money.max_per_coin_usd, money.max_in_transit_usd, dry.enabled, dry.budget_usdt.
 
 use std::collections::HashMap;
@@ -59,7 +59,7 @@ pub async fn budget(core: &Core, cx: &DirCtx, mode: &super::dry::Mode) -> Result
 }
 
 /// Предел списания покупки прямо перед ордером (решение 94): меньшее из бюджета плана и свободного баланса котируемой
-/// монеты на A, прочитанного сейчас одним запросом (решение 405 — за вычетом резерва возвратов USDT, usdt_hold.rs).
+/// монеты на A, прочитанного сейчас одним запросом (решение 405 — за вычетом резерва возвратов USDT, cash_return_hold.rs).
 /// Принимает: ядро, направление, бюджет плана, счёт DEX сделки. Возвращает: (предел, свободно, тикер котируемой
 /// монеты). Ошибки: не задан venue.quote_asset у A, сбой балансов, свободно 0 (с резервом — сумма и сделки резерва).
 pub async fn buy_cap(
@@ -79,7 +79,7 @@ pub fn cap_of(
     a: &VenueId,
     budget: Decimal,
     (free, quote): (Decimal, String),
-    h: &super::usdt_hold::Held,
+    h: &super::cash_return_hold::Held,
 ) -> Result<(Decimal, Decimal, String), String> {
     if free <= Decimal::ZERO {
         return Err(zero_text(a, &quote, h, Some(budget)));
@@ -89,18 +89,18 @@ pub fn cap_of(
 
 /// Текст отказа «свободно 0»: none_free (начало прежнее — окно ставит метку «баланс») и, если есть, резерв возвратов
 /// (решение 405; требование Тиграна 18.11: что хотели купить, сколько на счёте, сколько и чьё в резерве, что делать —
-/// usdt_hold_text.rs). Принимает: площадку, тикер, резерв, бюджет покупки (None — предпроверка). Ошибок нет.
+/// cash_return_hold_text.rs). Принимает: площадку, тикер, резерв, бюджет покупки (None — предпроверка). Ошибок нет.
 pub fn zero_text(
     a: &VenueId,
     quote: &str,
-    h: &super::usdt_hold::Held,
+    h: &super::cash_return_hold::Held,
     budget: Option<Decimal>,
 ) -> String {
-    super::usdt_hold_text::zero(&none_free(a, quote), h, budget, quote)
+    super::cash_return_hold_text::zero(&none_free(a, quote), h, budget, quote)
 }
 
 /// Чтение для buy_cap: котируемая монета A (venue.quote_asset) и её свободный баланс — один запрос; решение 405 — за
-/// вычетом резерва возвратов USDT на A (у DEX — кошелька; usdt_hold.rs; резерва нет — то же число, что раньше).
+/// вычетом резерва возвратов USDT на A (у DEX — кошелька; cash_return_hold.rs; резерва нет — то же число, что раньше).
 /// Решение 266 (precheck.balance_first = да): тем же кодом баланс читает предпроверка (precheck_balance.rs) — до
 /// расчёта, один раз на сделку. Принимает: ядро, направление, счёт DEX сделки. Возвращает: (свободно после резерва,
 /// тикер котируемой монеты, резерв — для текста отказа). Ошибки: не задан venue.quote_asset у A, сбой балансов.
@@ -108,7 +108,7 @@ pub async fn buy_free(
     core: &Core,
     d: &crate::core::types::Direction,
     acc: Option<&crate::core::types::DexAccountId>,
-) -> Result<(Decimal, String, super::usdt_hold::Held), String> {
+) -> Result<(Decimal, String, super::cash_return_hold::Held), String> {
     let at = At {
         venue: Some(&d.buy_on.0),
         coin: None,
@@ -121,11 +121,11 @@ pub async fn buy_free(
         .map_err(|e| e.message)?;
     let venue = d.buy_on.clone();
     let free = free_now(core, &venue, acc, &quote).await?;
-    let mut h = super::usdt_hold::held(core, &venue, acc);
+    let mut h = super::cash_return_hold::held(core, &venue, acc);
     // Для текста отказа (требование Тиграна 18.11): сколько на счёте до резерва и где.
     h.free = Some(free);
     h.place = Some(super::deal_words::place(core, &venue, acc));
-    Ok((super::usdt_hold::spendable(free, &h), quote, h))
+    Ok((super::cash_return_hold::spendable(free, &h), quote, h))
 }
 
 /// Текст «свободно 0» (buy_cap; решение 266 — и предпроверка). Принимает: площадку A, котируемую монету. Ошибок нет.

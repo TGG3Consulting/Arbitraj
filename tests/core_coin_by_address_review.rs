@@ -519,7 +519,7 @@ fn r2_native_and_token_on_same_venue() {
 }
 
 /// Второе ревью, п.1: событие баланса USDT биржи без адреса — переводится в USDT ядра (адрес из справочника бирж) и
-/// закрывает ожидание перегона USDT (usdt_return.rs: тикер venue.quote_asset, адрес USDT ядра), а не «внешнее
+/// закрывает ожидание перегона USDT (cash_return.rs: тикер venue.quote_asset, адрес USDT ядра), а не «внешнее
 /// изменение».
 #[tokio::test]
 async fn r2_usdt_event_without_address_matches_relay() {

@@ -2,11 +2,11 @@
 //! Что делает: решение 394 (t179) — запись группы докупки в сделке (записка договорённостей 269, пп. 1, 10–13): к какой
 //! группе относится сделка, ждёт ли её выручка общего возврата USDT, в какой сделке общий возврат, вышла ли сделка из
 //! группы, итог группы у сделки с общим возвратом; ревью 3 t179: итог дошедших кусков общего возврата (Б1) и признак
-//! «Итог группы ещё не отправлен» (Н4). Только данные и тексты; решения — coin_group.rs, usdt_return_pieces.rs,
+//! «Итог группы ещё не отправлен» (Н4). Только данные и тексты; решения — coin_group.rs, cash_return_pieces.rs,
 //! group_notice.rs.
 //! Группа — ID первой сделки (п. 1: «сделка 1 — главная»); вложенные сделки ссылаются на него.
 //! Кто вызывает: deal.rs (поле Deal.group), executor.rs (создание), coin_group.rs и coin_group_flush.rs (возврат),
-//! usdt_return_pieces.rs (куски), deal_return_cost.rs (затраты кусков), deal_text.rs и group_notice.rs (строки
+//! cash_return_pieces.rs (куски), deal_return_cost.rs (затраты кусков), deal_text.rs и group_notice.rs (строки
 //! Telegram), ledger_load.rs (перезапуск), интерфейс (поле group в /api/deals).
 //! От чего зависит: core/types.
 //! Настройки: нет (включатель exec.top_up — coin_ride.rs).
@@ -76,7 +76,7 @@ pub struct GroupSum {
     pub deals: Vec<String>,
     /// Сумма их итогов, USDT (у каждой возврат 0).
     pub others: Decimal,
-    /// Сколько USDT их выручки вошло в общий возврат (потолок повтора и «Перегнать» — usdt_return_deal::own_cap).
+    /// Сколько USDT их выручки вошло в общий возврат (потолок повтора и «Перегнать» — cash_return_deal::own_cap).
     pub usdt: Decimal,
 }
 

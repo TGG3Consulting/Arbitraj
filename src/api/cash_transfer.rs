@@ -1,7 +1,7 @@
-//! Файл: api/usdt_transfer.rs
+//! Файл: api/cash_transfer.rs
 //! Что делает: «Перевести USDT» в интерфейсе (решение 176: интерфейс и Telegram равны) — списки площадок с USDT и
 //! сводка перевода до отправки; сама отправка — POST /api/manual/command {"TransferUsdt": {...}} (та же команда ядра,
-//! что у кнопки «Отправить» в Telegram, core/usdt_transfer.rs).
+//! что у кнопки «Отправить» в Telegram, core/cash_transfer.rs).
 //!
 //! GET  /api/usdt-transfer/sources → {sources: [{venue, wallet, key, label, usdt, error}]} — биржи и кошельки DEX
 //!      (решение 132) со свободными USDT торгового счёта из памяти панели «Балансы» (не старше ui.balances_refresh_ms)
@@ -9,7 +9,7 @@
 //!      можно вывести, комиссия и минимум вывода, сколько дойдёт; amount не задан — «Всё»
 //!
 //! Кто вызывает: api/server.rs; интерфейс ui/src/components/UsdtTransfer.svelte.
-//! От чего зависит: api/state.rs, core/usdt_sources.rs, core/usdt_transfer_plan.rs.
+//! От чего зависит: api/state.rs, core/cash_sources.rs, core/cash_transfer_plan.rs.
 //! Настройки: ui.balances_refresh_ms (возраст балансов), venue.quote_asset.
 
 use axum::Json;
@@ -18,14 +18,14 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::core::usdt_sources;
-use crate::core::usdt_transfer_plan as plan;
+use crate::core::cash_sources;
+use crate::core::cash_transfer_plan as plan;
 
 use super::state::AppState;
 
 /// Площадки с USDT. Ошибок нет: сбой площадки — в её поле error.
 pub async fn sources(State(st): State<AppState>) -> Json<Value> {
-    let all = usdt_sources::all(&st.core, st.core.balances_age()).await;
+    let all = cash_sources::all(&st.core, st.core.balances_age()).await;
     let list: Vec<Value> = all.iter().map(|s| s.to_json()).collect();
     Json(json!({ "sources": list }))
 }

@@ -6,7 +6,7 @@
 //! remember — учёт памяти без сохранения (для проверки возвращаемого значения net_hold::on_saved).
 //! Кто вызывает: tests/core_net_chain_489_held.rs, tests/core_net_chain_489_bsc.rs, tests/core_net_chain_489_recap.rs,
 //! tests/core_net_chain_489_flush.rs.
-//! От чего зависит: arb::core (deal, deal_group, ledger, unsettled, usdt_return_state). Моков нет.
+//! От чего зависит: arb::core (deal, deal_group, ledger, unsettled, cash_return_state). Моков нет.
 
 #![allow(dead_code)]
 
@@ -14,10 +14,10 @@ use rust_decimal::Decimal;
 use serde_json::json;
 
 use arb::core::Core;
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_group::DealGroup;
 use arb::core::types::{Asset, ChainId, Direction, VenueId};
-use arb::core::usdt_return_state::UsdtReturn;
 
 /// Площадка по id. Ошибок нет.
 fn v(id: &str) -> VenueId {

@@ -12,15 +12,15 @@
 //! Логику не меняет — только то, что видит человек.
 //! Кто вызывает: core/deal_text.rs, stuck.rs, manual.rs, manual_feed.rs (алерты), core/engine.rs (поиск карточки для
 //! notify — install).
-//! От чего зависит: deal.rs, usdt_return_state.rs, notify/human.rs (имена площадок, количество, адрес),
+//! От чего зависит: deal.rs, cash_return_state.rs, notify/human.rs (имена площадок, количество, адрес),
 //! notify/alert_card.rs (DealCard).
 //! Настройки: нет.
 
 use crate::notify::alert_card::DealCard;
 use crate::notify::human as h;
 
+use super::cash_return_state::UsdtReturn;
 use super::deal::{Deal, Step};
-use super::usdt_return_state::UsdtReturn;
 
 /// Карточка сделки. Принимает: сделку. Возвращает: DealCard. Ошибок нет.
 pub fn card(d: &Deal) -> DealCard {

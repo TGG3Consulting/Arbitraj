@@ -3,7 +3,7 @@
 //! площадок через шлюз → экран «Балансы»; монеты, которые по учёту бота лежат на площадке (открытые
 //! сделки не в пути), должны там быть — меньше — расхождение: новые сделки с этой площадкой останавливаются (пауза
 //! площадки, решение 221) и уведомление risk.reconcile_mismatch. Плюс: мало BNB на газ у DEX (risk.low_bnb), мало USDT
-//! (risk.low_usdt по порогу alert.min_usdt площадки — low_usdt.rs, решение 54), возврат USDT «отдельно».
+//! (risk.low_usdt по порогу alert.min_usdt площадки — low_cash.rs, решение 54), возврат USDT «отдельно».
 //! Решение 112 (reconcile_confirm.rs): учёт площадки снимается до и после запроса её балансов — монета, по которой
 //! сделка за это время сдвинулась, в круге не сверяется; расхождение по монете ставит паузу и уведомляет, только если
 //! держится ledger.reconcile_confirm_rounds кругов подряд.
@@ -21,10 +21,10 @@
 //! короткое сообщение risk.reconcile_paused (чат «Неудачные» и «Общий»).
 //! Решение 413 (ревью t198): ждущие доли остановленные сделки биржи подтверждаются по балансу круга (credit_halted.rs).
 //! Кто вызывает: core/engine.rs (задача run).
-//! От чего зависит: engine.rs, wait.rs, reconcile_pause.rs, reconcile_wallet.rs, usdt_return.rs, precheck.rs (BNB),
+//! От чего зависит: engine.rs, wait.rs, reconcile_pause.rs, reconcile_wallet.rs, cash_return.rs, precheck.rs (BNB),
 //! deal.rs,
 //! reconcile_confirm.rs, reconcile_key.rs (ключ монеты: биржа — тикер, DEX — адрес; решение 211, ревью В2).
-//! Настройки: ledger.reconcile_interval_s, ledger.reconcile_confirm_rounds, alert.min_usdt (через low_usdt.rs),
+//! Настройки: ledger.reconcile_interval_s, ledger.reconcile_confirm_rounds, alert.min_usdt (через low_cash.rs),
 //! risk.min_bnb_balance, venue.quote_asset.
 
 use std::collections::{HashMap, HashSet};
@@ -178,15 +178,15 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, CheckedWallets) {
         all.insert(label.clone(), json!(b));
         // Решение 140: у кошелька DEX нет строки USDT — «нет данных», не 0: ни алерта, ни перегона «отдельно».
         if let Ok(q) = deps.settings.text("venue.quote_asset", at)
-            && let Some(f) = super::low_usdt::free_of(kind, &b, &q)
+            && let Some(f) = super::low_cash::free_of(kind, &b, &q)
         {
             // Решение 530: в перегон «отдельно» — только площадки, чья расчётная валюта — валюта их сети (как accepts в
-            // usdt_sources.rs); тревога «мало» — ниже, по своей монете.
+            // cash_sources.rs); тревога «мало» — ниже, по своей монете.
             if super::net_cash::of_venue(core, &v).is_ok_and(|n| n == q) {
                 free_usdt.insert((v.clone(), acc.clone()), f);
             }
-            // Решение 54: свой порог алерта по площадке, один раз на пересечение (low_usdt.rs); у DEX — по кошельку.
-            super::low_usdt::check(core, &v, acc.as_ref(), &label, f, &q).await;
+            // Решение 54: свой порог алерта по площадке, один раз на пересечение (low_cash.rs); у DEX — по кошельку.
+            super::low_cash::check(core, &v, acc.as_ref(), &label, f, &q).await;
         }
         // Мало BNB на газ — по уже полученным балансам (решение 113: раньше bnb_ok запрашивал балансы кошелька второй
         // раз за круг). Резерв не задан — та же причина, что у bnb_ok.
@@ -279,6 +279,6 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, CheckedWallets) {
     core.inner.live.send(CoreEvent::Balances(
         json!({ "venues": all, "in_transit_usd": ex.in_transit, "per_coin_usd": per_coin }),
     ));
-    super::usdt_return::separate(core, &free_usdt).await;
+    super::cash_return::separate(core, &free_usdt).await;
     (out, checked, wallets)
 }

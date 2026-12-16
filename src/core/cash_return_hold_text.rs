@@ -1,17 +1,17 @@
-//! Файл: core/usdt_hold_text.rs
+//! Файл: core/cash_return_hold_text.rs
 //! Что делает: решение 405 (t191, требование Тиграна 18.11: тексты — чётко и конкретно) — тексты резерва USDT
-//! возвратов (usdt_hold.rs): отказ покупки (limits.rs zero_text — что хотели купить, сколько на счёте, сколько и чьё в
-//! резерве, что делать), хвост причины у ручного перевода USDT (usdt_transfer_plan.rs) и чужого перегона
-//! (usdt_return_attempt.rs, usdt_relay_retry.rs). Суммы — как в Telegram (notify/human.rs usd).
-//! Кто вызывает: usdt_hold.rs (suffix — реэкспорт), limits.rs (zero_text).
-//! От чего зависит: usdt_hold.rs (Held), notify/human.rs.
+//! возвратов (cash_return_hold.rs): отказ покупки (limits.rs zero_text — что хотели купить, сколько на счёте, сколько и чьё в
+//! резерве, что делать), хвост причины у ручного перевода USDT (cash_transfer_plan.rs) и чужого перегона
+//! (cash_return_attempt.rs, cash_relay_retry.rs). Суммы — как в Telegram (notify/human.rs usd).
+//! Кто вызывает: cash_return_hold.rs (suffix — реэкспорт), limits.rs (zero_text).
+//! От чего зависит: cash_return_hold.rs (Held), notify/human.rs.
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
 
 use crate::notify::human as hu;
 
-use super::usdt_hold::Held;
+use super::cash_return_hold::Held;
 
 /// Что делает: хвост причины: что в резерве, за кем и сколько — та же сумма, что вычтена (М7: из того же Held).
 /// Принимает: резерв, котируемую монету площадки резерва (аудит Base/Ethereum: суммы резерва — в ней, на base_dex —

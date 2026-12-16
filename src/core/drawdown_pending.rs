@@ -8,28 +8,28 @@
 //! плановую стоимость возврата сама (Book.cur → Cur, ставят daily.rs settle и record): закрывается — то, что будет
 //! после подготовки возврата в ledger::finish (решение 236; возврат нужен, выручка не на площадке покупки — весь
 //! план; нет — 0); поправка закрытой (копия с частями) — по её частям. Остальные сделки — по учёту ядра (набор unsettled.rs).
-//! «Не вернулось» (ревью t199, мелкое 2): «не вернулись» с принятым площадкой выводом (usdt_accepted.rs) — деньги со
+//! «Не вернулось» (ревью t199, мелкое 2): «не вернулись» с принятым площадкой выводом (cash_accepted.rs) — деньги со
 //! счёта-отправителя ушли (а дошли ли — после перезапуска не видно; по BSC перевод идёт секунды-минуты) — принятое
 //! вычитается; у «идёт» — нет: деньги в пути и на счёте покупки их ещё нет, а зачисление сразу делает часть
-//! «вернулись». Куски общего возврата группы: дошедший кусок уменьшает сумму части до остатка (usdt_return_pieces.rs)
+//! «вернулись». Куски общего возврата группы: дошедший кусок уменьшает сумму части до остатка (cash_return_pieces.rs)
 //! — двойного счёта нет.
 //! Повторное ревью: «как решит prepare» — только в самом закрытии (daily::settle_close из ledger::finish) и не у сделки
 //! в чужом общем возврате группы (shared_in); Cur закрываемой сделки держится в Inner.draw_closing до её сохранения —
 //! пересчёт итога дня из-за другой сделки в этом окне видит её затраты.
 //! Кто вызывает: drawdown_ledger.rs (count, own_of), daily_commit.rs (pending), daily.rs (cur, closing), ledger.rs
 //! (Closing — охрана отметки закрываемой сделки, снимает в Drop).
-//! От чего зависит: usdt_return_parts.rs, usdt_accepted.rs (sent_of), usdt_return_deal.rs (wanted, multi),
+//! От чего зависит: cash_return_parts.rs, cash_accepted.rs (sent_of), cash_return_deal.rs (wanted, multi),
 //! uncapped_replay_plan.rs (PlanLine), day_pair.rs, unsettled.rs, drawdown_ledger.rs (pair_fn).
-//! Настройки: нет (usdt_return.mode — через usdt_return_deal::wanted).
+//! Настройки: нет (usdt_return.mode — через cash_return_deal::wanted).
 
 use std::collections::BTreeMap;
 
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
+use super::cash_return_state::UsdtReturn;
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
-use super::usdt_return_state::UsdtReturn;
 
 /// Сделка, ради которой пересчитывается итог дня: её пара и плановые затраты возврата (С1).
 #[derive(Debug, Clone, PartialEq)]
@@ -62,11 +62,11 @@ fn wait(d: &Deal) -> Decimal {
 /// площадкой выводов, см. шапку). Принимает: сделку. Ошибок нет.
 pub fn unreturned(d: &Deal) -> Decimal {
     let mut sum = wait(d);
-    for p in super::usdt_return_parts::all(d) {
+    for p in super::cash_return_parts::all(d) {
         match p {
             _ if p.finished() => {}
             UsdtReturn::NotReturned { amount, at, .. } => {
-                let (sent, _) = super::usdt_accepted::sent_of(d, at, *amount);
+                let (sent, _) = super::cash_accepted::sent_of(d, at, *amount);
                 sum += (*amount - sent).max(Decimal::ZERO);
             }
             _ => sum += amount(p),
@@ -102,7 +102,7 @@ pub fn pending_cost(d: &Deal) -> Decimal {
     }
     let left = unreturned(d);
     let total = wait(d)
-        + super::usdt_return_parts::all(d)
+        + super::cash_return_parts::all(d)
             .into_iter()
             .map(amount)
             .sum::<Decimal>();
@@ -123,12 +123,12 @@ pub fn cur(core: &Core, d: &Deal, closing: bool) -> Cur {
     // возврате другой сделки (shared_in), своего возврата не имеет.
     let fresh = closing
         && d.step == Step::Closed
-        && super::usdt_return_parts::all(d).is_empty()
+        && super::cash_return_parts::all(d).is_empty()
         && wait(d).is_zero()
         && d.group.as_ref().is_none_or(|g| g.shared_in.is_none());
     let cost = if fresh {
-        let away = d.at != d.direction.buy_on || super::usdt_return_parts::multi(d);
-        if away && super::usdt_return_deal::wanted(core, d) && d.proceeds > Decimal::ZERO {
+        let away = d.at != d.direction.buy_on || super::cash_return_parts::multi(d);
+        if away && super::cash_return_deal::wanted(core, d) && d.proceeds > Decimal::ZERO {
             plan_return(d)
         } else {
             Decimal::ZERO

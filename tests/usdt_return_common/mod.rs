@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use arb::core::Core;
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::Deal;
 use arb::core::deps::Deps;
 use arb::core::types::{Asset, Direction, VenueId};
-use arb::core::usdt_return_state::UsdtReturn;
 use arb::gateway::registry::Registry;
 use arb::notify::dispatch::Notifier;
 use arb::settings::store::Store;

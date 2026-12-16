@@ -4,12 +4,12 @@
 //! итог, план против факта, итог дня (daily.rs: факт или оценка позиции, решения 53, 152), статистика монеты (gas_stats.rs), уведомление deal.closed,
 //! пауза направления (signal.route_cooldown_s). Уведомление deal.closed — только если покупка была (решение 105). После перезапуска незакрытые сделки помечаются
 //! «прервана перезапуском» и ждут проверки человека: состояние ордеров и переводов в памяти потеряно.
-//! Закрытие (Closed) — общий шаг возврата USDT на площадку покупки (решение 138, usdt_return_deal.rs).
+//! Закрытие (Closed) — общий шаг возврата USDT на площадку покупки (решение 138, cash_return_deal.rs).
 //! Решение 236: итог закрытой сделки включает затраты возврата USDT (deal_return_cost.rs); пока возврат идёт,
-//! deal.closed ждёт (deal_closed.rs) — уходит из usdt_return_state::set с фактом после возврата.
+//! deal.closed ждёт (deal_closed.rs) — уходит из cash_return_state::set с фактом после возврата.
 //! Кто вызывает: executor.rs, transfers.rs, stuck.rs, manual.rs; engine.rs (load при запуске — ledger_load.rs).
 //! Пауза направления — route_pause.rs (решение 293: та же у отклонённой продажи на бирже).
-//! От чего зависит: window_deal.rs (решение 245), net_hold.rs (решение 489), deal.rs, deal_closed.rs (текст и отправка deal.closed, решения 216, 236, 237), deal_return_cost.rs, persist.rs, risk.rs, gas_stats.rs, signal.rs, view.rs, usdt_return_deal.rs.
+//! От чего зависит: window_deal.rs (решение 245), net_hold.rs (решение 489), deal.rs, deal_closed.rs (текст и отправка deal.closed, решения 216, 236, 237), deal_return_cost.rs, persist.rs, risk.rs, gas_stats.rs, signal.rs, view.rs, cash_return_deal.rs.
 //! Решение 266 (ответ Тиграна 13.11): пауза направления не ставится, когда сделка закрыта отказом биржи по ордеру
 //! покупки из-за нехватки средств (finish_paused, решает executor.rs buy_refusal_pauses); прочие закрытия — как раньше.
 //! Решение 394 (t179, докупка): удачная сделка группы докупки (Closed, продана на площадке плана без перегонов, итог ≥ 0)
@@ -193,7 +193,7 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     // Решение 138: общий шаг после закрытия — возврат выручки USDT на площадку покупки (для всех путей закрытия).
     // Решение 227: по части на каждую площадку выручки — свой перегон.
     let ret = match step {
-        Step::Closed => super::usdt_return_deal::prepare(core, deal).await,
+        Step::Closed => super::cash_return_deal::prepare(core, deal).await,
         _ => vec![],
     };
     // Решение 105: в Telegram — только сделки, где деньги пошли в дело (покупка была). Попытка, закрытая до ордера
@@ -201,7 +201,7 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     // Решение 505: круг Base, вся монета которого ушла в позицию id+«s», — карточку даёт только позиция.
     let wants = (deal.buy.is_some() || !deal.invested.is_zero())
         && !super::circle_legacy::card_in_child(deal);
-    // Решение 236: возврат USDT идёт — deal.closed ждёт его конца (факт с затратами возврата; usdt_return_state::set).
+    // Решение 236: возврат USDT идёт — deal.closed ждёт его конца (факт с затратами возврата; cash_return_state::set).
     let held = wants && super::deal_closed::hold(deal, step, why);
     save(core, deal).await;
     // Решение 414: сделка сохранена с частями возврата — её затраты дальше по учёту ядра (отметку снимает Drop охраны,

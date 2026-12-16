@@ -187,7 +187,7 @@
 | `core_api.rs` | «Живой экран», «Сделки», время в пути, «Управление» (Старт/Стоп/Пауза) |
 | `journal.rs` | Журнал |
 | `check.rs` | «Проверить подключение»: Telegram (и чат каждой роли с тестовым сообщением — `POST /api/check/telegram/{роль}`, решение 176), площадка, канал отправки |
-| `usdt_transfer.rs` | Решение 176: «Перевести USDT» в интерфейсе — `GET /api/usdt-transfer/sources` (площадки с USDT), `POST /api/usdt-transfer/quote` (сводка); отправка — `POST /api/manual/command` `{"TransferUsdt": …}` |
+| `cash_transfer.rs` | Решение 176: «Перевести USDT» в интерфейсе — `GET /api/usdt-transfer/sources` (площадки с USDT), `POST /api/usdt-transfer/quote` (сводка); отправка — `POST /api/manual/command` `{"TransferUsdt": …}` |
 | `secrets.rs` | Секреты |
 | `ws.rs` | Живой поток |
 | `static_ui.rs` | Раздача собранного интерфейса, 404 для неизвестных адресов API |

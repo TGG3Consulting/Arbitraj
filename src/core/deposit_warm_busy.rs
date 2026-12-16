@@ -16,16 +16,16 @@
 //! миллисекунды, пока запрос прогрева уже в пути, — запрос не отзывается.
 //! Кто вызывает: core/deposit_warm_pass.rs (snapshot — перед проходом и перед каждым запросом), deposit_warm_plan.rs
 //! (pick — Busy::has), тест tests/core_deposit_warm_316.rs.
-//! От чего зависит: engine.rs (lk, coins), deal.rs, usdt_return_parts.rs, window.rs, coin_key.rs, core/types.
+//! От чего зависит: engine.rs (lk, coins), deal.rs, cash_return_parts.rs, window.rs, coin_key.rs, core/types.
 //! Настройки: нет.
 
 use std::collections::HashSet;
 
 use crate::core::types::{Direction, VenueId};
 
+use super::cash_return_state::UsdtReturn;
 use super::coin_key::CoinKey;
 use super::engine::{Core, lk};
-use super::usdt_return_state::UsdtReturn;
 
 /// Биржи, занятые сделкой, — снимок на момент проверки.
 #[derive(Debug, Default, Clone)]
@@ -59,7 +59,7 @@ pub fn snapshot(core: &Core) -> Busy {
             if d.is_open() {
                 b.add_direction(&d.direction);
             }
-            for p in super::usdt_return_parts::all(d) {
+            for p in super::cash_return_parts::all(d) {
                 if let UsdtReturn::Pending { from, to, .. } = p {
                     b.add(from);
                     b.add(to);

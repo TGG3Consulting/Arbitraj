@@ -5,7 +5,7 @@
 //! notify::human::usd. Настройка не задана — подпись валютой сети площадки (решение 530; не задана и она — «валюта
 //! сети не задана»): это только подпись, решение здесь не принимается.
 //! Кто вызывает: тексты продаж, перегона, возврата и ручных операций (sell.rs, sell_here_ok.rs, relay.rs,
-//! relay_reserve.rs, sale_price_text.rs, manual_*.rs, group_notice.rs, low_usdt.rs, usdt_*.rs, sieve_audit.rs и др.).
+//! relay_reserve.rs, sale_price_text.rs, manual_*.rs, group_notice.rs, low_cash.rs, usdt_*.rs, sieve_audit.rs и др.).
 //! От чего зависит: balance_sell_check.rs (quote_of), gas_ticker.rs (at), notify/human.rs (amount, signed_amount).
 //! Настройки: venue.quote_asset, dex.gas_ticker (только чтение).
 

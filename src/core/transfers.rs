@@ -12,8 +12,8 @@
 //! Решение 413 (t198, ревью С1): перевод монеты сделки на биржу — снимок посторонних монет на получателе одновременно
 //! с выводом (credit_base.rs; вывод его не ждёт); принимается, только если ответил до ответа на запрос вывода (seal), после
 //! зачисления привязывается к хешу вывода.
-//! Кто вызывает: executor.rs (перевод сделки — send_trade), relay.rs (перегон — send_trade, решение 227), usdt_relay_retry.rs (USDT).
-//! От чего зависит: engine.rs, net_ready.rs (решение 489: вывод монеты другой сети — только с записью справочника), usdt_accepted.rs (решение 405: вывод перегона USDT принят), wait.rs, rules_apply.rs, risk.rs, registry (сети BSC площадок), credit_expect.rs,
+//! Кто вызывает: executor.rs (перевод сделки — send_trade), relay.rs (перегон — send_trade, решение 227), cash_relay_retry.rs (USDT).
+//! От чего зависит: engine.rs, net_ready.rs (решение 489: вывод монеты другой сети — только с записью справочника), cash_accepted.rs (решение 405: вывод перегона USDT принят), wait.rs, rules_apply.rs, risk.rs, registry (сети BSC площадок), credit_expect.rs,
 //! precheck_deposit.rs (target_on — монета и сеть адреса получателя, решение 316), credit_watch.rs, transfer_credit.rs, credit_chain.rs, transfer_chain.rs.
 //! Решение 411: адрес биржи-получателя — из памяти под ключом API, запрос — по триггеру (deposit_proof.rs); отказ вывода
 //! InvalidAddress — пометка «спросить адрес заново».
@@ -23,7 +23,7 @@
 //! Решение 166: вывод отклонён «средства временно заблокированы для вывода» (WithdrawLocked) — повтор того же вывода
 //! по transfer.locked_retry_ms / transfer.locked_retries_max площадки-отправителя (transfer_locked.rs), затем — как раньше.
 //! Решение 220: «вывод отклонён» (WithdrawRejected) не повторяется при любых правилах шлюза (rules_apply.rs) — ошибка
-//! уходит вызывающему (продажа на месте — relay_here.rs, возврат USDT — usdt_return_retry.rs).
+//! уходит вызывающему (продажа на месте — relay_here.rs, возврат USDT — cash_return_retry.rs).
 //! Решение 231: вывод с «исход неизвестен» и «чем найти» — бот ищет его сам (outcome_resolve.rs); найден — перевод идёт
 //! дальше обычным путём (статус, хеш, зачисление); не найден за срок — как раньше, ручная проверка.
 //! Решение 236, дополнение (техлид 09.11): газ неудачного вывода из кошелька DEX (откат, отмена, занявшая nonce) —
@@ -630,14 +630,14 @@ async fn go(
     // Решение 413 (третье ревью, С-Ж): площадка приняла вывод — снимок посторонних, не ответивший до этого,
     // недействителен (credit_base::seal).
     super::credit_base::seal(base.as_ref());
-    // Решение 176: ход ручного перевода USDT для экрана (usdt_transfer.rs; не ручной — ничего).
-    super::usdt_transfer::stage(core, deal, super::usdt_transfer::Stage::Sent);
+    // Решение 176: ход ручного перевода USDT для экрана (cash_transfer.rs; не ручной — ничего).
+    super::cash_transfer::stage(core, deal, super::cash_transfer::Stage::Sent);
     // Решение 405 (ревью 4, Б2): площадка приняла вывод перегона USDT — деньги списаны, резерв части «идёт» снимается
-    // сразу (usdt_accepted.rs; перевод монеты сделки — send_trade, chain — не сюда).
+    // сразу (cash_accepted.rs; перевод монеты сделки — send_trade, chain — не сюда).
     if !chain {
         // Ревью CI t191 (переполнение стека, как t157 в size_search.rs): запись учёта — будущее в куче, не по значению в
         // будущем перевода.
-        Box::pin(super::usdt_accepted::mark(core, deal, from, qty)).await;
+        Box::pin(super::cash_accepted::mark(core, deal, from, qty)).await;
     }
     let quiet = Notify::new();
     // 1. Ждём хеш транзакции вывода.
@@ -719,7 +719,7 @@ async fn go(
                         crate::notify::human::venue(&from.0)
                     ),
                 );
-                Box::pin(super::usdt_accepted::unmark(core, deal)).await;
+                Box::pin(super::cash_accepted::unmark(core, deal)).await;
                 Box::pin(rules_apply::on_error_as(
                     core,
                     "Вывод",
@@ -761,7 +761,7 @@ async fn go(
             }
             Err(e) if e.code == ErrorCode::WithdrawRejected => {
                 // Решение 405 (ревью 4, Б2): отклонён после принятия — деньги снова на площадке, резерв части целиком.
-                Box::pin(super::usdt_accepted::unmark(core, deal)).await;
+                Box::pin(super::cash_accepted::unmark(core, deal)).await;
                 failed_gas(&e, gas);
                 rules_apply::on_error_as(core, "Вывод", from, who, Some(deal), &e, 1).await;
                 let _ = gw_to.deposit_abandoned(&on_to).await;
@@ -786,10 +786,10 @@ async fn go(
     };
     super::withdraw_fee_audit::finished(core, &req, &created.venue_ref, &sent, fee_before);
     let tx = sent.tx_hash.clone().unwrap_or_default();
-    super::usdt_transfer::stage(
+    super::cash_transfer::stage(
         core,
         deal,
-        super::usdt_transfer::Stage::OnChain { tx: tx.clone() },
+        super::cash_transfer::Stage::OnChain { tx: tx.clone() },
     );
     // Хеш отправителя известен: события с другим хешем — не этого перевода, это внешние изменения баланса.
     if let Some(t) = &ticket {

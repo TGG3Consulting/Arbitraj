@@ -5,7 +5,7 @@
 //! возврата) — общий возврат (coin_group_flush.rs) ставит DealGroup.total_due, и когда возврат закончен (все части
 //! «вернулись», «не вернулись» или «перегнано вручную»), уходит отдельное сообщение событием deal.closed: строки
 //! группы и возврат USDT с затратами по факту. Без группы — сюда не попадают.
-//! Кто вызывает: coin_group_flush.rs (mark, take), usdt_return_state.rs (set), usdt_return_pieces.rs, ledger_load.rs.
+//! Кто вызывает: coin_group_flush.rs (mark, take), cash_return_state.rs (set), cash_return_pieces.rs, ledger_load.rs.
 //! От чего зависит: deal.rs, deal_group.rs, deal_return_cost.rs (возврат идёт), deal_text.rs (строка возврата),
 //! notify/human, deps.rs.
 //! Настройки: нет (событие deal.closed включается на экране уведомлений).

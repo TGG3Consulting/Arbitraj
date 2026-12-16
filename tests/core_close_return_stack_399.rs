@@ -4,10 +4,10 @@
 //! рантайм): всё тело теста, включая ядро и задачи перегона (tokio::spawn на однопоточном рантайме исполняются в том же
 //! потоке), идёт в потоке со стеком WORKER — размер стека рабочего потока tokio по умолчанию (в src
 //! thread_stack_size не задан). Путь — настоящий ledger::finish (как у продажи), без вызовов в обход. Сценарий без
-//! группы (exec.top_up не задана — как на сервере): закрытие → usdt_return_deal::prepare → сохранение → Job::start →
+//! группы (exec.top_up не задана — как на сервере): закрытие → cash_return_deal::prepare → сохранение → Job::start →
 //! перегон (площадок в реестре нет — не состоялся) → «USDT не вернулись». Сценарий группы докупки (exec.top_up = да):
 //! первая закрытая ждёт (hold_parts), последняя — coin_group::after_close → coin_group_flush::flush → start_parts →
-//! куски выше максимума вывода (usdt_return_pieces::run) → кусок 1 не дошёл → «не вернулись» на всю сумму.
+//! куски выше максимума вывода (cash_return_pieces::run) → кусок 1 не дошёл → «не вернулись» на всю сумму.
 //! Переполнение стека роняет процесс теста («has overflowed its stack») — это и есть отказ сторожа.
 //! Данные: сделка как живая 20261104225504576DOGE (tests/usdt_return_common); максимум вывода USDT BEP20 BingX —
 //! запись config/getall 24.10 (tests/data/bingx_2026-10-24/config_getall.json), разбор адаптера BingX. Сеть не
@@ -21,11 +21,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arb::core::Core;
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::coin_ride;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_group::DealGroup;
 use arb::core::types::{Asset, Direction, Side, TradeRequest, TradeResult, TradeStatus, VenueId};
-use arb::core::usdt_return_state::UsdtReturn;
 use arb::settings::value::Scope;
 use chrono::Utc;
 use rust_decimal::Decimal;
@@ -96,8 +96,8 @@ fn bingx_networks() -> (Decimal, Vec<arb::core::types::CoinNetworkInfo>) {
 }
 
 /// Продажа бота на площадке плана sell_on (статус Filled) — как `trade` в tests/core_coin_reentry_t179.rs, но со
-/// стороной продажи и площадкой продажи: настоящий usdt_return_deal::prepare делит возврат по площадкам продаж
-/// (usdt_return_parts::multi — продажа не на deal.at = несколько частей), а coin_group::hold_parts оставляет часть
+/// стороной продажи и площадкой продажи: настоящий cash_return_deal::prepare делит возврат по площадкам продаж
+/// (cash_return_parts::multi — продажа не на deal.at = несколько частей), а coin_group::hold_parts оставляет часть
 /// ждать общего возврата только у обычного закрытия (normal: продажа бота есть, deal.at = sell_on, перегонов нет).
 fn sale(id: &str, dir: &Direction, proceeds: Decimal) -> TradeResult {
     TradeResult {

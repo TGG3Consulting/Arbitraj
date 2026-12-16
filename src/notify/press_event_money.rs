@@ -5,9 +5,9 @@
 //! - sb.<биржа>.<тикер> — «Продать» (SellBalance) со счёта, который адаптер считает торговым (account_role, как панель
 //!   «Балансы»): доступность и количество — как у «Продать» «Балансов» (ctl/sell.rs);
 //! - tu.<откуда>.<куда>.<сумма> — перевод USDT с заполненными откуда / куда / сколько (TransferUsdt): сводка ядра
-//!   usdt_transfer_plan::quote (ctl/transfer_input.rs transfer_pending) — та же проверка, что у интерфейса;
+//!   cash_transfer_plan::quote (ctl/transfer_input.rs transfer_pending) — та же проверка, что у интерфейса;
 //! - tt.<куда> — «Перевести USDT на …» (risk.low_usdt): новым сообщением — «Откуда?» (площадки со свободными USDT,
-//!   куда из них можно перевести — usdt_sources::to_list) кнопками tf.<время тревоги>.<откуда>.<куда>;
+//!   куда из них можно перевести — cash_sources::to_list) кнопками tf.<время тревоги>.<откуда>.<куда>;
 //! - tf.<время тревоги>.<откуда>.<куда> — «Сколько?»: можно вывести, комиссия, минимум; «Всё» и доли
 //!   notify.transfer_pct — кнопками tx.<время тревоги>.<откуда>.<куда>.<сумма> (как tu; срок — от тревоги, ревью
 //!   t193 М1; другая сумма — диалог «Перевести USDT» чата «Управление»);
@@ -16,14 +16,14 @@
 //! Концы перевода — ключи End::key («биржа» или «dex/кошелёк»).
 //! Кто вызывает: notify/press_event.rs (event_button).
 //! От чего зависит: press_confirm.rs (ask), press_event.rs (pending), ctl/transfer_input.rs (transfer_pending),
-//! ctl/transfer_press.rs (pcts), ctl/kb.rs, core (venue_balances, usdt_sources, usdt_transfer_plan, шлюз).
+//! ctl/transfer_press.rs (pcts), ctl/kb.rs, core (venue_balances, cash_sources, cash_transfer_plan, шлюз).
 //! Настройки: notify.transfer_pct (доли), ui.balances_refresh_ms (через Core::balances_age).
 
 use rust_decimal::Decimal;
 
+use crate::core::cash_sources as src;
+use crate::core::cash_transfer_plan as plan;
 use crate::core::types::{ManualAction, VenueId};
-use crate::core::usdt_sources as src;
-use crate::core::usdt_transfer_plan as plan;
 use crate::storage::journal::Level;
 
 use super::ctl::kb::{Screen, btn};
@@ -120,7 +120,7 @@ impl Ctx<'_> {
     }
 
     /// Конец перевода по ключу End::key среди площадок сейчас. Ошибки: «площадки нет».
-    async fn end(&self, key: &str) -> Result<crate::core::usdt_transfer_check::End, String> {
+    async fn end(&self, key: &str) -> Result<crate::core::cash_transfer_check::End, String> {
         let all = src::all(self.core, self.core.balances_age()).await;
         src::by_key(&all, key)
             .map(|s| s.end.clone())

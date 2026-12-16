@@ -54,15 +54,15 @@ pub async fn sold(core: &Core, deal: &Deal, why: &str, r: &TradeResult, left: De
     send(core, deal, why, true, text).await;
 }
 
-/// Решение 235: возврат USDT закрытой сделки словами — по частям возврата (usdt_return_parts.rs): начат (сумма, откуда,
+/// Решение 235: возврат USDT закрытой сделки словами — по частям возврата (cash_return_parts.rs): начат (сумма, откуда,
 /// куда; зачисление придёт уведомлением usdt.relayed), вернулись, ждёт повтора, не вернётся сам (причина); частей нет, а
 /// «Продать и перегнать» продала на площадке покупки — «не нужен». Аудит Base/Ethereum: суммы — в монете площадки части
 /// (quote_unit.rs): сумма — монетой площадки, откуда, зачислено — монетой площадки, куда. Принимает: ядро, сделку.
 /// Возвращает: None — возврата нет. Ошибок нет.
 pub fn return_text(core: &Core, deal: &Deal) -> Option<String> {
     let am = |v: &crate::core::types::VenueId, d: &Decimal| super::quote_unit::amount(core, v, *d);
-    use super::usdt_return_state::UsdtReturn as U;
-    let parts: Vec<String> = super::usdt_return_parts::all(deal)
+    use super::cash_return_state::UsdtReturn as U;
+    let parts: Vec<String> = super::cash_return_parts::all(deal)
         .into_iter()
         .map(|p| match p {
             U::Pending { amount, from, to } => format!(

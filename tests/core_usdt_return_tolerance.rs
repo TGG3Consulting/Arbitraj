@@ -2,7 +2,7 @@
 //! Что делает: решение 227 (допуск, Тигран 08.11 «по копейкам — если это меньше одного USDT, то ок») на числах живой
 //! сделки 20261108104958308JCT: часть DEX 342.29 USDT, биржа/кошелёк показали на копейки меньше. Ядро — на настоящей
 //! SQLite без площадок в реестре (моков нет), допуск usdt.return_tolerance_usd читается из хранилища настроек ядра
-//! (usdt_return_attempt::amount_for — та же функция, что у повтора и «Перегнать»). Проверяется: свободно 342.00 при
+//! (cash_return_attempt::amount_for — та же функция, что у повтора и «Перегнать»). Проверяется: свободно 342.00 при
 //! части 342.29 и допуске 1 → уходит 342.00; свободно 340 → отказ «чужие USDT не трогаем»; допуск не задан → отказ;
 //! свободно больше части → ровно часть (допуск не увеличивает); допуск площадки сильнее общего.
 //! Кто вызывает: cargo test.
@@ -12,8 +12,8 @@ mod usdt_return_common;
 
 use std::str::FromStr;
 
+use arb::core::cash_return_attempt::{amount_for, tolerance};
 use arb::core::types::VenueId;
-use arb::core::usdt_return_attempt::{amount_for, tolerance};
 use arb::settings::value::Scope;
 use rust_decimal::Decimal;
 use serde_json::json;

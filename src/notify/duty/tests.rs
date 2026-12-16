@@ -118,8 +118,8 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
     let amount = Decimal::from(219);
     let why = "повторы исчерпаны";
     let unit = crate::core::proceeds_ledger::unit_of(&d, &at);
-    let marker = crate::core::usdt_return_state::not_returned_text(&d.id, amount, &at, why, &unit);
-    crate::core::usdt_return_parts::put(
+    let marker = crate::core::cash_return_state::not_returned_text(&d.id, amount, &at, why, &unit);
+    crate::core::cash_return_parts::put(
         &mut d,
         UsdtReturn::NotReturned {
             at: at.clone(),
@@ -136,7 +136,7 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
     // Комиссия другой части изменила итог на −3 после появления проблемы первой части.
     let other = VenueId("gate".into());
     let to = d.direction.buy_on.clone();
-    crate::core::usdt_return_parts::put(
+    crate::core::cash_return_parts::put(
         &mut d,
         UsdtReturn::Done {
             amount: Decimal::from(10),

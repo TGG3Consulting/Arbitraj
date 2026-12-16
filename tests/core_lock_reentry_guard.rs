@@ -1,6 +1,6 @@
 //! Файл: tests/core_lock_reentry_guard.rs
 //! Что делает: сторож повторного взятия замка ядра по исходникам (живой бот 29.11.2026, сборка 8e2672253, зависание
-//! 14:17:26 UTC: DirCtx::build_with держал rd(&core.inner.coins), а usdt_chain::return_net → transfers::network брал
+//! 14:17:26 UTC: DirCtx::build_with держал rd(&core.inner.coins), а cash_chain::return_net → transfers::network брал
 //! чтение той же блокировки ещё раз; std RwLock при ждущем писателе core::rebuild повторное чтение не даёт — все
 //! рабочие потоки встали). Правило на весь класс: пока функция ядра держит замок поля Inner (rd/wr/lk(&…inner.<поле>)
 //! — guard в `let`, в `match`/`if let`/`for`/`while let` или во временном значении оператора), ни она сама, ни

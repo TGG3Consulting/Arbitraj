@@ -20,7 +20,7 @@
 //! алерт venue.withdraw_limit (withdraw_limit_pause.rs; у ручной команды тоже), правила шлюза — как у отказа вывода.
 //! Решение 268: «цена ордера вне диапазона биржи» (PriceOutOfRange) правилом Retry не повторяется. Решение 392 (t180):
 //! правило для кода — только своё (общее и площадки), правило OrderRejected на него не действует.
-//! Кто вызывает: executor.rs, transfers.rs, stuck.rs, usdt_return.rs.
+//! Кто вызывает: executor.rs, transfers.rs, stuck.rs, cash_return.rs.
 //! Решение 496: on_error_as — с явным «чья операция» (Who: кошелёк DEX, продажа выхода, есть ли опрос исхода): неясный
 //! исход ставит на паузу кошелёк, а не площадку (rules_stop.rs → rules_stop_wallet.rs); подтверждённая отмена продажи
 //! выхода не считается «ошибкой подряд». on_error — прежний вход: кошелёк — счёт сделки.
@@ -156,7 +156,7 @@ pub async fn on_error_as(
     }
     // Решение 220 (Тигран 08.11): вывод отклонён площадкой (WithdrawRejected: Bitget 40938 «адресная книга» и т. п.) —
     // тот же вывод не повторяем при любых правилах шлюза (Retry ниже не действует); вместо повтора — продажа на месте
-    // (relay_here.rs) или «USDT не вернулись» (usdt_return_retry.rs).
+    // (relay_here.rs) или «USDT не вернулись» (cash_return_retry.rs).
     let rejected = err.code == ErrorCode::WithdrawRejected;
     if rejected {
         deps.log(

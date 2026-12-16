@@ -17,14 +17,14 @@ mod usdt_return_common;
 use std::str::FromStr;
 use std::time::Duration;
 
+use arb::core::cash_return_parts as parts;
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::op_error::OpError;
 use arb::core::types::{
     CommandSource, DexAccountId, Fee, ManualAction, ManualCommand, Side, TradeRequest, TradeResult,
     TradeStatus, VenueId,
 };
-use arb::core::usdt_return_parts as parts;
-use arb::core::usdt_return_state::UsdtReturn;
 use arb::gateway::errors::{ErrorCode, GatewayError};
 use rust_decimal::Decimal;
 use usdt_return_common::{dir, doge, start};

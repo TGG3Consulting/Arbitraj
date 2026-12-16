@@ -1,8 +1,8 @@
-//! Файл: core/manual_usdt_credit.rs
+//! Файл: core/manual_cash_credit.rs
 //! Что делает: решение 236, дополнение п. 2 (техлид 09.11 по поручению Тиграна) — «Перегнано вручную» спрашивает, сколько
 //! USDT зачислено на площадке покупки (ответ человека числом, как в «Продано вручную»): кнопка с вводом и разбор
 //! ответа. Затраты возврата части = сумма части − зачислено (deal_return_cost.rs part_cost); «-» — человек не знает.
-//! Кто вызывает: core/manual_usdt.rs (запись «USDT не вернулись», команда UsdtReturnedManually).
+//! Кто вызывает: core/manual_cash.rs (запись «USDT не вернулись», команда UsdtReturnedManually).
 //! От чего зависит: manual_rows.rs (btn), core/types (ManualAction, ManualButton).
 //! Настройки: нет.
 

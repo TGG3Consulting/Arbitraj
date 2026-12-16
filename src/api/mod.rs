@@ -5,6 +5,7 @@
 //! Настройки: нет своих; адрес — аргумент запуска --listen.
 
 pub mod balances;
+pub mod cash_transfer;
 pub mod check;
 pub mod coins;
 pub mod control;
@@ -42,7 +43,6 @@ pub mod state;
 pub mod static_ui;
 pub mod tip_share;
 pub mod uncapped;
-pub mod usdt_transfer;
 pub mod venues;
 pub mod wallet_queue;
 pub mod wallets;

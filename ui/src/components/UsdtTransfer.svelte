@@ -7,7 +7,7 @@
     Итог — текстом ядра под формой.
   Кто вызывает: components/BalancesPanel.svelte.
   От чего зависит: lib/api.js; бэкенд GET /api/usdt-transfer/sources, POST /api/usdt-transfer/quote,
-    POST /api/manual/command {"TransferUsdt": {...}} (src/api/usdt_transfer.rs, src/core/usdt_transfer.rs).
+    POST /api/manual/command {"TransferUsdt": {...}} (src/api/cash_transfer.rs, src/core/cash_transfer.rs).
   Настройки: нет (балансы — из памяти панели, ui.balances_refresh_ms).
 -->
 <script>

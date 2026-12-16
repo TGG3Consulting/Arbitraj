@@ -8,7 +8,7 @@
 //! Шаг поиска — 10^-n, n — наибольшее число знаков у количества расчёта и уровней стакана покупки (как
 //! uncapped_recompute_cfg.rs step_of). Мягкий срок подбора (решение 345) не ставится: он от часов — прогон без времени.
 //! Кто вызывает: replay/run.rs.
-//! От чего зависит: core (dirctx, reserve, venue_dir, size_params, size_extra, size_early, usdt_chain, coin_key,
+//! От чего зависит: core (dirctx, reserve, venue_dir, size_params, size_extra, size_early, cash_chain, coin_key,
 //! uncapped_recompute_cfg), settings (Store, evm_profiles), gateway/contract.rs (VenueKind).
 //! Настройки: profit.price_move_k, profit.liquidity_share_h, profit.closure_share, venue.quote_asset,
 //! money.min_profit_usd, money.min_profit_pct, size.*, dex.settlement_contract.
@@ -101,7 +101,7 @@ pub fn prepare(
         quote: vec![qa.clone(), qb],
         usdt: Asset {
             // Решение 533: биржа ↔ биржа — сеть своего бота (старая база — по умолчанию, новая — сеть монеты).
-            chain: crate::core::usdt_chain::by_kinds(
+            chain: crate::core::cash_chain::by_kinds(
                 s.legacy_base(),
                 dex.0 || dex.1,
                 dir.asset.chain.as_ref(),

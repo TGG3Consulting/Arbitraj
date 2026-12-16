@@ -7,7 +7,7 @@
 //! привязать кошелёк к строке сети X, если он уже привязан к строке другой сети, нельзя (clash). Нет строки сети —
 //! направления этой сети, где нужен кошелёк, не торгуют с причиной NO_WALLET (core/dex_account.rs), чужой кошелёк
 //! не берётся никогда.
-//! Кто вызывает: core/dex_account.rs, core/{usdt_return, drawdown_fact, queue_gas, cycle_watch}.rs, адаптер DEX
+//! Кто вызывает: core/dex_account.rs, core/{cash_return, drawdown_fact, queue_gas, cycle_watch}.rs, адаптер DEX
 //! (venues/bsc_dex/{ctx_wallet, venue}.rs, tokenlon/book.rs, check/quoter_amount.rs), settings/accounts/{chain_exec,
 //! edit_map}.rs, api/wallets_net.rs.
 //! От чего зависит: settings/accounts/mod.rs, storage/db.rs (метка новой базы — атомарное чтение).

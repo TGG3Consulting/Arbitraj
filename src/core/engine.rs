@@ -80,7 +80,7 @@ impl Core {
         super::channel_cost_recovery::start(&core);
         super::settlement_unit::start(&core);
         // Решение 163: возвраты USDT «ждёт повтора» продолжают повторы после перезапуска.
-        super::usdt_return_retry::resume(&core);
+        super::cash_return_retry::resume(&core);
         super::gas_stats::load(&core).await;
         super::manual::load(&core).await;
         // Решение 408 (ответ Тиграна 9а): ожидания ручных кнопок прошлого запуска — «потеряно при перезапуске».
@@ -89,7 +89,7 @@ impl Core {
         super::withdraw_seen::load(&core).await;
         // Решение 413: замеры удержания бирж при зачислении (deposit_hold.rs).
         super::deposit_hold::load(&core).await;
-        super::low_usdt::load(&core).await;
+        super::low_cash::load(&core).await;
         // Задача эпизодов (решение 74): при запуске закрывает прерванные перезапуском, дальше — запись и уборка.
         if let Some(rx) = lk(&core.inner.episode_rx).take() {
             tokio::spawn(super::episode_worker::run(core.clone(), rx));

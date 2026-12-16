@@ -5,16 +5,16 @@
 //! без настройки и в старой базе — как раньше (шаг 8: две сети одной валюты — отказ). Записанные справочники BingX и
 //! MEXC 2026-11-21 (помощники — t533_common).
 //! Кто вызывает: cargo test.
-//! От чего зависит: arb::core (cex_account, cex_net, usdt_return), t533_common. Моков нет.
+//! От чего зависит: arb::core (cex_account, cex_net, cash_return), t533_common. Моков нет.
 
 mod t533_common;
 
 use serde_json::json;
 
+use arb::core::cash_return;
 use arb::core::cex_account;
 use arb::core::cex_net::Own;
 use arb::core::types::ChainId;
-use arb::core::usdt_return;
 use arb::settings::scope::Scope;
 use t533_common::{base, core, feed, set, v};
 
@@ -29,16 +29,16 @@ async fn account_of_one_network_picks_transfer_network() {
     let core = core("acc-534", true, "USDC", &nets, &TWO_USDC).await;
     feed(&core, "USDC", Some(&base()));
     // Без привязки — как в шаге 8: USDC у двух сетей, сеть не выбрать.
-    let e = usdt_return::route_asset(&core, &v("bingx"), &v("mexc"), Own::Free).unwrap_err();
+    let e = cash_return::route_asset(&core, &v("bingx"), &v("mexc"), Own::Free).unwrap_err();
     assert!(e.contains("у нескольких сетей"), "{e}");
     // Аккаунт bingx — сети base, mexc — общий: деньги между ботами сетей не переходят.
     let sc = |id: &str| Scope::Venue(id.into());
     set(&core, cex_account::KEY, sc("bingx"), json!("base")).await;
-    let e = usdt_return::route_asset(&core, &v("bingx"), &v("mexc"), Own::Free).unwrap_err();
+    let e = cash_return::route_asset(&core, &v("bingx"), &v("mexc"), Own::Free).unwrap_err();
     assert!(e.contains("общий"), "{e}");
     // Оба аккаунта — сети base: перевод по base.
     set(&core, cex_account::KEY, sc("mexc"), json!("base")).await;
-    let ok = usdt_return::route_asset(&core, &v("bingx"), &v("mexc"), Own::Free).unwrap();
+    let ok = cash_return::route_asset(&core, &v("bingx"), &v("mexc"), Own::Free).unwrap();
     assert_eq!(ok.chain, Some(base()));
     // Биржа сети base не берёт записи сети ethereum.
     let s = &core.inner.deps.settings;
@@ -50,7 +50,7 @@ async fn account_of_one_network_picks_transfer_network() {
     ));
     // Аккаунты разных сетей — отказ.
     set(&core, cex_account::KEY, sc("mexc"), json!("ethereum")).await;
-    let e = usdt_return::route_asset(&core, &v("bingx"), &v("mexc"), Own::Free).unwrap_err();
+    let e = cash_return::route_asset(&core, &v("bingx"), &v("mexc"), Own::Free).unwrap_err();
     assert!(e.contains("сети ethereum"), "{e}");
 }
 

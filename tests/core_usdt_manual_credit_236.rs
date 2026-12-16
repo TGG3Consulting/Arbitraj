@@ -16,9 +16,9 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use arb::core::Core;
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::types::{CommandSource, ManualAction, ManualCommand};
-use arb::core::usdt_return_state::UsdtReturn;
 use rust_decimal::Decimal;
 use usdt_return_common::{dir, doge, start, wait_state};
 

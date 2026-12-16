@@ -1,11 +1,11 @@
-//! Файл: core/usdt_sources.rs
+//! Файл: core/cash_sources.rs
 //! Что делает: решение 176 — списки «Откуда» и «Куда» ручного перевода USDT: биржи реестра и кошельки DEX с экрана
 //! «Маппинг кошельков» (решение 132), у каждой — свободные USDT торгового счёта (у кошелька — USDT кошелька) из памяти
 //! панели «Балансы» (balances_cache.rs: запрос к площадке — только если ответ старше допустимого возраста).
 //! «Откуда» — только с USDT больше нуля; «Куда» — все, кроме «откуда»; от кошелька — только биржи (кошелёк ↔
-//! кошелёк ядро не переводит, usdt_transfer_plan::account).
-//! Кто вызывает: api/usdt_transfer.rs (интерфейс), notify/ctl/transfer*.rs (Telegram).
-//! От чего зависит: balances_cache.rs, usdt_transfer_plan.rs (End), settings (accounts, venue.quote_asset),
+//! кошелёк ядро не переводит, cash_transfer_plan::account).
+//! Кто вызывает: api/cash_transfer.rs (интерфейс), notify/ctl/transfer*.rs (Telegram).
+//! От чего зависит: balances_cache.rs, cash_transfer_plan.rs (End), settings (accounts, venue.quote_asset),
 //! notify/human.rs (имя биржи).
 //! Настройки: venue.quote_asset (тикер USDT по площадке), ui.balances_refresh_ms (возраст — передаёт вызывающий).
 
@@ -18,8 +18,8 @@ use crate::core::types::{DexAccountId, VenueId};
 use crate::settings::read::At;
 use crate::settings::scope::Scope;
 
+use super::cash_transfer_check::End;
 use super::engine::Core;
-use super::usdt_transfer_check::End;
 
 /// Площадка перевода с остатком USDT.
 #[derive(Debug, Clone)]

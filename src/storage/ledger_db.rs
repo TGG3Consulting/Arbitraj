@@ -18,7 +18,7 @@
 //! (Writer::drop). Иначе соединение писателя могло жить после закрытия Db, и следующее исключительное открытие
 //! (Db::open_existing(true), ожидание 0) получало «база занята» (CI, tests/ledger_db_353.rs).
 //! Кто вызывает: storage/db.rs (open, open_existing, ledger), core/persist.rs, core/daily_*.rs, storage/wallet_queue.rs,
-//! core/usdt_sent_backfill.rs, storage/write_modes.rs (set_synchronous).
+//! core/cash_sent_backfill.rs, storage/write_modes.rs (set_synchronous).
 //! От чего зависит: rusqlite, std::sync::mpsc, std::thread, tokio (oneshot, spawn_blocking), storage/ledger_move.rs.
 //! Настройки: ledger.synchronous (передаёт storage/write_modes.rs).
 

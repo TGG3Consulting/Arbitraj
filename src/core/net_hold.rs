@@ -3,7 +3,7 @@
 //! потока, feed_hold.rs). Держатель сети — сделка, которая держит поток площадки (feed_hold::holds: открыта или
 //! остановлена с монетами, площадка — покупка, продажа или место монет), ИЛИ закрытая сделка, чей возврат USDT ещё идёт:
 //! часть «идёт» / «ждёт повтора» (deal_return_cost::in_progress — им же откладывается deal.closed, решение 236), где
-//! площадка — откуда или куда перегон (usdt_return.rs relay_try: route_asset(core, from, to) — USDT сети площадки DEX,
+//! площадка — откуда или куда перегон (cash_return.rs relay_try: route_asset(core, from, to) — USDT сети площадки DEX,
 //! registry_chains::usdt_of — есть, только пока группа сети в игре), ИЛИ сделка группы, чья выручка ждёт общего
 //! возврата группы с этой площадки (DealGroup.wait — у любой сделки группы: носитель общего возврата — первая, если её
 //! часть в пуле, иначе первая отложенная, coin_group_flush.rs). Поток (подписка) по-прежнему держит только holds.
@@ -15,15 +15,15 @@
 //! и пересборка. Повторные сохранения без перехода толчков не дают.
 //! Отметку ставит и снимает и chain_play.rs live (переход виден там раньше on_saved) — толкает тот, кто сменил отметку.
 //! Кто вызывает: core/chain_play.rs (holds_net_any, mark, unmark), core/ledger.rs (on_saved).
-//! От чего зависит: feed_hold.rs (holds), unsettled.rs, usdt_return_parts.rs, usdt_return_state.rs, deal.rs,
+//! От чего зависит: feed_hold.rs (holds), unsettled.rs, cash_return_parts.rs, cash_return_state.rs, deal.rs,
 //! deal_group.rs, daily_venue.rs, registry_sync.rs (venue.enabled), net_kick.rs, engine.rs.
 //! Настройки: venue.enabled (через registry_sync::enabled).
 
 use crate::core::types::VenueId;
 
+use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 use super::engine::{Core, lk};
-use super::usdt_return_state::UsdtReturn;
 
 /// Что делает: держит ли сделка сеть площадки (шапка). Принимает: сделку, площадку. Возвращает: да/нет. Ошибок нет.
 pub fn holds_net(d: &Deal, v: &VenueId) -> bool {
@@ -32,7 +32,7 @@ pub fn holds_net(d: &Deal, v: &VenueId) -> bool {
 
 /// Возврат USDT сделки идёт (часть «идёт» или «ждёт повтора») с площадки `v` или на неё. Ошибок нет.
 fn returning(d: &Deal, v: &VenueId) -> bool {
-    super::usdt_return_parts::all(d)
+    super::cash_return_parts::all(d)
         .into_iter()
         .filter_map(way)
         .any(|(from, to)| from == v || to == v)
@@ -61,7 +61,7 @@ fn venues_of(d: &Deal) -> Vec<VenueId> {
         d.direction.sell_on.clone(),
         d.at.clone(),
     ];
-    let parts = super::usdt_return_parts::all(d);
+    let parts = super::cash_return_parts::all(d);
     for (from, to) in parts.into_iter().filter_map(way) {
         out.push(from.clone());
         out.push(to.clone());

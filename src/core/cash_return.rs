@@ -1,4 +1,4 @@
-//! Файл: core/usdt_return.rs
+//! Файл: core/cash_return.rs
 //! Что делает: возврат USDT между биржей и кошельком (решение 34). Режим usdt_return.mode:
 //! «в каждой сделке» (per_trade) — после закрытия сделки выручка переводится с B обратно на A
 //! (стоимость перегона уже была в расчёте сделки, costs.rs); «отдельно» (separate) — при сверке
@@ -7,11 +7,11 @@
 //! ведётся по ходу круга). «В каждой сделке» уходит выручка минус комиссия продажи в котируемой монете. Каждый перегон — уведомление usdt.relayed. Сухой режим (решение 74, dry.rs) — «отдельно»
 //! не перегоняет; «в каждой сделке» — часть начатой сделки, она доводится как обычно.
 //! Кнопка «Продать и перегнать» (решение 101, deal.return_usdt) — перегон выручки этой сделки при любом режиме.
-//! Решение 138: возврат выручки закрытой сделки решает usdt_return_deal.rs (общий шаг ledger::finish), здесь — сам
+//! Решение 138: возврат выручки закрытой сделки решает cash_return_deal.rs (общий шаг ledger::finish), здесь — сам
 //! перегон (relay) и режим «отдельно». Решение 236: перегон возвращает итог (Relayed: ушло, зачислено, газ в USDT) —
 //! затраты возврата входят в итог сделки (deal_return_cost.rs).
-//! Кто вызывает: usdt_return_job.rs (relay, relay_try), usdt_return_retry.rs (relay_try, решение 163), reconcile.rs (separate).
-//! От чего зависит: usdt_chain.rs (сеть возврата — то же правило, что у dirctx.rs; биржа ↔ биржа — cex_net.rs, решение 533), transfers.rs, net_ready.rs (решение 489: USDT сети, «перечитывается»), engine.rs (адрес USDT), dry.rs, deal_return_cost.rs (Relayed, газ в USDT), settings.
+//! Кто вызывает: cash_return_job.rs (relay, relay_try), cash_return_retry.rs (relay_try, решение 163), reconcile.rs (separate).
+//! От чего зависит: cash_chain.rs (сеть возврата — то же правило, что у dirctx.rs; биржа ↔ биржа — cex_net.rs, решение 533), transfers.rs, net_ready.rs (решение 489: USDT сети, «перечитывается»), engine.rs (адрес USDT), dry.rs, deal_return_cost.rs (Relayed, газ в USDT), settings.
 //! Решение 249: «отдельно» биржа → биржа — только если разрешено venue.cex_cex обеих и списком venue.cex_cex_deny
 //! донора (cex_link::pair); иначе этот донор не берётся.
 //! Настройки: usdt_return.mode, usdt_return.low_balance_usd, usdt_return.amount_usd (по площадке), venue.quote_asset;
@@ -34,7 +34,7 @@ use super::op_error::OpError;
 pub type Holder = (VenueId, Option<DexAccountId>);
 
 /// Что делает: монета перегона денег с `venue` на `to`: сторона DEX задаёт сеть и адрес токена в обе стороны; биржа ↔
-/// биржа — сеть своего бота (решение 533, usdt_chain::route → cex_net.rs: старая база — сеть по умолчанию, как раньше;
+/// биржа — сеть своего бота (решение 533, cash_chain::route → cex_net.rs: старая база — сеть по умолчанию, как раньше;
 /// новая — сеть монеты сделки, у перевода без сделки — сеть по валюте бирж). Принимает: ядро, отправителя, получателя,
 /// чей перевод. Возвращает: монету (сеть, тикер venue.quote_asset, адрес валюты сети). Ошибки: межсетевой перевод между
 /// DEX, валюта не та, адрес валюты сети неизвестен, сеть биржа ↔ биржа не определена.
@@ -63,8 +63,8 @@ pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId, own: Own) -> Resu
             },
         )
         .map_err(|e| e.message)?;
-    // Живой бот 29.11.2026: одно правило сети возврата для перегона и расчёта направления (usdt_chain.rs, dirctx.rs).
-    let (network, tag) = super::usdt_chain::route(core, venue, to, own)?;
+    // Живой бот 29.11.2026: одно правило сети возврата для перегона и расчёта направления (cash_chain.rs, dirctx.rs).
+    let (network, tag) = super::cash_chain::route(core, venue, to, own)?;
     let network = &network;
     // Этот путь проводит USDT. Вернуть USDC можно лишь с отдельным подтверждённым обменом.
     let other = core.inner.deps.settings.get_exact(
@@ -153,7 +153,7 @@ pub(super) async fn relay(
 }
 
 /// Перегон как relay, но сбой не извещается (решение 163: при повторах возврата выручки итог извещает
-/// usdt_return_retry.rs — журнал на каждую попытку, Telegram только когда повторы кончились). Успех — журнал и
+/// cash_return_retry.rs — журнал на каждую попытку, Telegram только когда повторы кончились). Успех — журнал и
 /// usdt.relayed. Принимает: как relay (чей перевод — для сети биржа ↔ биржа, решение 533). Возвращает: итог перегона
 /// (решение 236): ушло с площадки (после округления вывода), зачислено, газ вывода не в USDT — в USDT (затраты
 /// возврата, deal_return_cost.rs). Ошибки: перегон не состоялся (OpError).
@@ -167,10 +167,10 @@ pub(super) async fn relay_try(
     own: Own<'_>,
 ) -> Result<Relayed, OpError> {
     let deps = &core.inner.deps;
-    // Решение 108: ожидание баланса у отправителя и повтор при откате (usdt_relay_retry.rs).
+    // Решение 108: ожидание баланса у отправителя и повтор при откате (cash_relay_retry.rs).
     let a = route_asset(core, from, to, own)?;
     let sent_q = super::transfers::floored(core, from, &a, amount);
-    let (sent, t) = super::usdt_relay_retry::send(core, id, from, to, acc, &a, amount).await?;
+    let (sent, t) = super::cash_relay_retry::send(core, id, from, to, acc, &a, amount).await?;
     let sent_q = if deps
         .gw
         .get(from)
@@ -257,7 +257,8 @@ pub async fn separate(core: &Core, free: &HashMap<Holder, Decimal>) {
     }
     // Сухой режим (решение 74): перегон без сделки — тоже перевод денег, не выполняется.
     if let Some(why) = super::dry::blocks(s) {
-        tracing::info!("перегон USDT «отдельно» пропущен: {why}");
+        // Шаг 12 (решение 541): файл переименован, цель строки журнала процесса — прежняя (бывший module_path!).
+        tracing::info!(target: "arb::core::usdt_return", "перегон USDT «отдельно» пропущен: {why}");
         return;
     }
     // Решение 118 (Я-13): свободное ведётся по ходу круга — донор не отдаёт дважды, получатель не становится донором

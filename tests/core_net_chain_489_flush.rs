@@ -42,8 +42,8 @@ fn member(id: &str, step: Step, wait: bool) -> Deal {
 fn due(d: &Deal) -> Decimal {
     let wait = d.group.as_ref().and_then(|g| g.wait.as_ref());
     let mut sum = wait.map_or(Decimal::ZERO, |w| w.1);
-    for p in arb::core::usdt_return_parts::all(d) {
-        if let arb::core::usdt_return_state::UsdtReturn::Pending { amount, .. } = p {
+    for p in arb::core::cash_return_parts::all(d) {
+        if let arb::core::cash_return_state::UsdtReturn::Pending { amount, .. } = p {
             sum += *amount;
         }
     }

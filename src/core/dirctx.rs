@@ -11,7 +11,7 @@
 //! решения 240: σ ряда без проверки и границы, без доли.
 //! Кто вызывает: core/profit.rs, card_max.rs, uncapped.rs (кандидаты) — build; partial.rs — build_held; frozen.rs —
 //! build_decided.
-//! От чего зависит: engine.rs, registry.rs, usdt_chain.rs (сеть USDT и сеть возврата у B — правило route_asset), vol.rs, reserve.rs, settings, deposit_min_ask.rs (решение 387: минимум депозита B неизвестен — запрос сразу).
+//! От чего зависит: engine.rs, registry.rs, cash_chain.rs (сеть USDT и сеть возврата у B — правило route_asset), vol.rs, reserve.rs, settings, deposit_min_ask.rs (решение 387: минимум депозита B неизвестен — запрос сразу).
 //! Правила пар и свежесть справочника сетей — dirctx_venue.rs (venue.networks_stale_s).
 //! Решение 391 (t177): σ плана входа — sigma_plan.rs (reserve.rs sigma_now; при profit.sigma_min_changes и заданной
 //! границе profit.sigma_floor_per_s [B] — σ = max(σ ряда, граница) вместо отказа).
@@ -48,7 +48,7 @@ pub struct DirCtx {
     /// Котируемые монеты A и B (первая — A).
     pub quote: Vec<String>,
     /// USDT направления — для возврата USDT: у направлений с DEX — в сети монеты, биржа ↔ биржа — в сети возврата
-    /// (usdt_chain.rs, как у перегона route_asset: старая база — сеть по умолчанию, новая — сеть монеты, решение 533).
+    /// (cash_chain.rs, как у перегона route_asset: старая база — сеть по умолчанию, новая — сеть монеты, решение 533).
     pub usdt: Asset,
     /// Включённые биржи — откуда брать цену BNB.
     pub cex: Vec<VenueId>,
@@ -157,7 +157,7 @@ impl DirCtx {
         let a = entry.at(&dir.buy_on).ok_or("A нет у монеты")?.clone();
         let b = entry.at(&dir.sell_on).ok_or("B нет у монеты")?.clone();
         // Живой бот 29.11.2026 (сборка 8e2672253, зависание 14:17:26): блокировка справочника монет держалась до конца
-        // сборки, а ниже usdt_chain::return_net → transfers::network берёт её чтение повторно. std RwLock при ждущем
+        // сборки, а ниже cash_chain::return_net → transfers::network берёт её чтение повторно. std RwLock при ждущем
         // писателе (rebuild) не даёт повторное чтение — все рабочие потоки встали. Справочник дальше не нужен: a и b —
         // копии, entry ниже не используется.
         drop(coins);
@@ -203,9 +203,9 @@ impl DirCtx {
         // Решение 530: валюта сети направления задана и равна валюте площадок; не задана — сеть не торгует.
         super::net_cash::gate(core, dir, &qa)?;
         // Живой бот 29.11.2026 (сборка 087153750): биржа ↔ биржа по монете Base отказывала «нет USDT в сети base» —
-        // USDT брался в сети монеты, а возврат биржа → биржа идёт в сети перевода (usdt_chain.rs, как route_asset;
+        // USDT брался в сети монеты, а возврат биржа → биржа идёт в сети перевода (cash_chain.rs, как route_asset;
         // решение 533: старая база — сеть по умолчанию, новая — сеть монеты, бот этой сети).
-        let usdt_chain = super::usdt_chain::of_dir(core, dir)?;
+        let usdt_chain = super::cash_chain::of_dir(core, dir)?;
         let usdt = super::registry_chains::usdt_of(core, usdt_chain.as_ref())?;
         let cex: Vec<VenueId> = rd(&core.inner.kinds)
             .iter()
@@ -296,13 +296,13 @@ impl DirCtx {
             None => None,
         };
         let usdt_b = if cx_return(&mode) && b.info.is_some() {
-            // Сеть возврата USDT у B — та же, которой пойдёт перегон (usdt_chain::return_net; BSC — net_b, как раньше).
+            // Сеть возврата USDT у B — та же, которой пойдёт перегон (cash_chain::return_net; BSC — net_b, как раньше).
             let cash = Asset {
                 chain: usdt_chain.clone(),
                 ticker: qb.clone(),
                 contract: Some(usdt),
             };
-            let net_r = super::usdt_chain::return_net(core, dir, &cash, &net_b)?;
+            let net_r = super::cash_chain::return_net(core, dir, &cash, &net_b)?;
             Some(
                 venue::quote_network(core, &dir.sell_on, &qb, &net_r)
                     .ok_or(format!(

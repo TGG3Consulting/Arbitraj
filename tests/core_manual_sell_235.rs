@@ -17,6 +17,7 @@
 use std::str::FromStr;
 
 use arb::core::Core;
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::deps::Deps;
 use arb::core::manual_outcome::return_text;
@@ -25,7 +26,6 @@ use arb::core::op_error::OpError;
 use arb::core::sell::BUTTON;
 use arb::core::sell_unsent::{self, Retry};
 use arb::core::types::{Asset, Direction, VenueId};
-use arb::core::usdt_return_state::UsdtReturn;
 use arb::core::view::CoreEvent;
 use arb::gateway::errors::{ErrorCode, GatewayError};
 use arb::gateway::registry::Registry;

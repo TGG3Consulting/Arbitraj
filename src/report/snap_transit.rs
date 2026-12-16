@@ -8,7 +8,7 @@
 //!
 //! Кто вызывает: report/snap.rs.
 //! От чего зависит: report/snap.rs (Place, Line, loc, deal_line), report/snap_price.rs, core (daily_venue::is_dex, шлюз),
-//! core/usdt_return_parts.rs, core/balance_sell_check.rs (quote_of), notify/human.rs.
+//! core/cash_return_parts.rs, core/balance_sell_check.rs (quote_of), notify/human.rs.
 //! Настройки: venue.quote_asset (читается).
 
 use std::collections::BTreeMap;
@@ -18,8 +18,8 @@ use tokio::time::Instant;
 
 use crate::core::Core;
 use crate::core::balance_sell_check::quote_of;
+use crate::core::cash_return_state::UsdtReturn;
 use crate::core::deal::Deal;
-use crate::core::usdt_return_state::UsdtReturn;
 use crate::notify::human::venue as name;
 
 use super::rows::f;
@@ -103,7 +103,7 @@ pub(crate) async fn transit_with_price(
         });
     }
     for d in all {
-        for part in crate::core::usdt_return_parts::all(d) {
+        for part in crate::core::cash_return_parts::all(d) {
             match part {
                 UsdtReturn::Pending { amount, from, to } => p.lines.push(Line {
                     account: "возврат USDT".into(),

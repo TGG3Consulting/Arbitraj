@@ -5,11 +5,11 @@
 //! перегона «отдельно» нет); строка есть и 0 — 0; у биржи строки нет — 0 (так биржа отвечает на нулевой баланс). Текст
 //! алерта кошелька — «Кошелёк DEX «имя»: …» (на настоящей SQLite, ядро без площадок).
 //! Кто вызывает: cargo test.
-//! От чего зависит: arb::core (low_usdt), arb::settings, arb::storage, arb::notify, arb::secrets. Моков нет.
+//! От чего зависит: arb::core (low_cash), arb::settings, arb::storage, arb::notify, arb::secrets. Моков нет.
 
 use arb::core::Core;
 use arb::core::deps::Deps;
-use arb::core::low_usdt::free_of;
+use arb::core::low_cash::free_of;
 use arb::core::types::{Balance, DexAccountId, VenueId};
 use arb::gateway::contract::VenueKind;
 use arb::gateway::registry::Registry;
@@ -88,7 +88,7 @@ async fn dex_wallet_alert_says_wallet() {
     .await;
     let v = VenueId("bsc_dex".into());
     let w = DexAccountId("w1".into());
-    arb::core::low_usdt::check(&core, &v, Some(&w), "bsc_dex «BingX»", Decimal::ONE, "USDT").await;
+    arb::core::low_cash::check(&core, &v, Some(&w), "bsc_dex «BingX»", Decimal::ONE, "USDT").await;
     let e = journal.list(100, None).await.unwrap();
     let alert: Vec<_> = e.iter().filter(|x| x.kind == "core.low_usdt").collect();
     assert_eq!(alert.len(), 1);

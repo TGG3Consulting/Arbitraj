@@ -2,7 +2,7 @@
 //! Что делает: валюта площадки (ticker — venue.quote_asset), расчётный ERC-20 DEX (configured) и рынок «DEX ↔ биржа»
 //! с отдельной монетой расчёта (Market::new — признак брони cash_order.rs). Денежный круг (mixed, Market::direction и
 //! методы шагов круга) удалён (решение 516, шаг 4, часть 2).
-//! Кто вызывает: cash_order.rs, cash_same.rs, credit_expect.rs, subscribe*.rs, settlement_pool.rs, usdt_return.rs и др.
+//! Кто вызывает: cash_order.rs, cash_same.rs, credit_expect.rs, subscribe*.rs, settlement_pool.rs, cash_return.rs и др.
 //! От чего зависит: реестр площадок, подтверждённые записи сетей биржи и настройки DEX.
 //! Настройки: dex.chain, dex.settlement_contract, venue.quote_asset, сетевые имена площадок.
 use super::{

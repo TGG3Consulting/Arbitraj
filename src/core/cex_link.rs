@@ -10,8 +10,8 @@
 //! запрещён. Список биржи B на уход монеты на B не влияет. Не задан или пуст — исключений нет. Монета ещё не была ни
 //! на одной бирже (сделка начата на DEX) — DEX → биржа, не затрагивается (п. 2). Торговля биржи с DEX не затрагивается.
 //! Кто вызывает: rebuild_blacklist.rs (направления справочника, deny_pairs), risk.rs (can_open), executor.rs (перед переводом),
-//! relay.rs и manual_relay_targets.rs (цели перегона), usdt_return_deal.rs (возврат USDT: return_block; повторы и
-//! «Перегнать» — usdt_return_retry.rs, usdt_return_attempt.rs), usdt_return.rs (режим «отдельно», pair).
+//! relay.rs и manual_relay_targets.rs (цели перегона), cash_return_deal.rs (возврат USDT: return_block; повторы и
+//! «Перегнать» — cash_return_retry.rs, cash_return_attempt.rs), cash_return.rs (режим «отдельно», pair).
 //! От чего зависит: settings (read, store), trade_ops.rs (вид площадки), deal.rs.
 //! Настройки: venue.cex_cex, venue.cex_cex_deny (по площадке, обе необязательные).
 
@@ -146,7 +146,7 @@ fn path_listed(s: &Store, path: &[VenueId], to: &VenueId) -> Option<String> {
         .find_map(|c| listed(s, &c.0, &to.0))
 }
 
-/// Возврат выручки USDT сделки с `from` на `to` — usdt_return_deal.rs, повторы и «Перегнать»
+/// Возврат выручки USDT сделки с `from` на `to` — cash_return_deal.rs, повторы и «Перегнать»
 /// (дополнение 10.11, п. 4: перепроверка на каждой попытке). `to` не биржа или `from` = `to` — да. Правило 1 — у `from`
 /// и `to`, если обе биржи (как в решении 249). Списки venue.cex_cex_deny: возврат на биржу покупки этой же сделки
 /// (`to` = buy_on) ими НЕ ограничивается — это часть уже разрешённой сделки, запрет не взаимный (Тигран 10.11, п. 6);

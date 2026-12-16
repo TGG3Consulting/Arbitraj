@@ -1,6 +1,6 @@
 //! Файл: tests/core_usdt_sent_backfill_236.rs
 //! Что делает: решение 236, дополнение п. 5 (техлид 09.11) — разовая запись «ушло» в старые части возврата USDT по
-//! журналу core.transfer_sent (core/usdt_sent_backfill.rs, программа src/bin/usdt_sent_backfill.rs). Настоящая SQLite во
+//! журналу core.transfer_sent (core/cash_sent_backfill.rs, программа src/bin/usdt_sent_backfill.rs). Настоящая SQLite во
 //! временной папке, живое ядро на ней после записи (моков нет). Данные — живая сделка 20261108205335162HELLO (mexc → DEX:
 //! запрошено 27.655454087068799999999999694, ушло 27.6 — точность вывода USDT у MEXC 0.1, зачислено 27.59;
 //! docs/notes/deal-accounting-2026-11-09.md). Текст записи журнала — формат core/transfers.rs («<id> <ушло> <монета>:
@@ -16,10 +16,10 @@ mod usdt_return_common;
 
 use std::str::FromStr;
 
+use arb::core::cash_return_state::UsdtReturn;
+use arb::core::cash_sent_backfill::{self as bf, Sent};
 use arb::core::deal::Step;
 use arb::core::types::VenueId;
-use arb::core::usdt_return_state::UsdtReturn;
-use arb::core::usdt_sent_backfill::{self as bf, Sent};
 use arb::storage::db::Db;
 use arb::storage::journal::Level;
 use rust_decimal::Decimal;

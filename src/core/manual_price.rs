@@ -130,11 +130,11 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
 }
 
 pub(super) fn previous_cash(core: &Core, deal: &Deal) -> Result<Vec<(VenueId, Decimal)>, String> {
-    super::usdt_return_parts::sell_venues(deal)
+    super::cash_return_parts::sell_venues(deal)
         .into_iter()
         .map(|venue| {
             let symbol = super::balance_sell_check::quote_of(core, &venue)?;
-            let cash = super::usdt_return_parts::amount_at(deal, &venue, Some(&symbol));
+            let cash = super::cash_return_parts::amount_at(deal, &venue, Some(&symbol));
             Ok((venue, cash))
         })
         .collect()
@@ -256,7 +256,7 @@ pub(super) fn needs_individual_return(core: &Core, deal: &Deal) -> bool {
     deal.group
         .as_ref()
         .is_some_and(|g| g.left || super::coin_group_left::recorded(core, deal))
-        && super::usdt_return_deal::wanted(core, deal)
+        && super::cash_return_deal::wanted(core, deal)
 }
 
 /// Net incremental exit proceeds. Earlier sale proceeds and trading fees are already booked.
@@ -291,7 +291,7 @@ async fn settlement_cost(
             continue;
         }
         if let Some(reason) =
-            super::usdt_return_deal::return_block(core, deal, &from, &deal.direction.buy_on)
+            super::cash_return_deal::return_block(core, deal, &from, &deal.direction.buy_on)
         {
             return Err(reason);
         }
@@ -308,7 +308,7 @@ async fn settlement_cost(
             vec![(from, budget)]
         };
         for (from, amount) in parts {
-            total += super::usdt_return_quote::cost(
+            total += super::cash_return_quote::cost(
                 core,
                 &from,
                 &deal.direction.buy_on,

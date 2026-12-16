@@ -2,7 +2,7 @@
 //! Что делает: решение 414 — своё и чужое по учёту сделок для слепка направления (плановые затраты возврата и «не
 //! вернулось» — drawdown_pending.rs). Смотрит только сделки набора unsettled.rs (не закрытые, кроме «Беру на себя», или с
 //! незаконченным возвратом USDT / выручкой, ждущей общего возврата группы докупки) — те же, что резерв возвратов
-//! (usdt_hold.rs) и монеты других сделок на счёте (remain_others.rs). Пара сделки — по направлению (day_pair.rs).
+//! (cash_return_hold.rs) и монеты других сделок на счёте (remain_others.rs). Пара сделки — по направлению (day_pair.rs).
 //!
 //! СВОЁ (сделки этой пары) — деньги, ушедшие с площадки покупки и ещё не вернувшиеся на неё:
 //! - закрыта / «Беру на себя» с незаконченным возвратом: выручка, ждущая общего возврата группы (Deal.group.wait) +
@@ -19,10 +19,10 @@
 //! поправки — в итоге пары после слепка, как у итога пары решения 258.
 //!
 //! ЧУЖОЕ (сделки других пар, чей дом — другой счёт) — их USDT на ЭТОМ счёте: у закрытых — строки резерва возвратов
-//! usdt_hold.rs (уже без принятых площадкой выводов), у идущих и остановленных — выручка их продаж на этом счёте.
+//! cash_return_hold.rs (уже без принятых площадкой выводов), у идущих и остановленных — выручка их продаж на этом счёте.
 //! Сделки других пар с тем же счётом покупки (BingX → DEX и BingX → биржа делят счёт BingX) — общий котёл, не чужое.
 //! Кто вызывает: drawdown_snap.rs (count, active), drawdown_pending.rs (pair_fn).
-//! От чего зависит: unsettled.rs, usdt_hold.rs, usdt_return_parts.rs, day_pair.rs (of_kinds), deal.rs,
+//! От чего зависит: unsettled.rs, cash_return_hold.rs, cash_return_parts.rs, day_pair.rs (of_kinds), deal.rs,
 //! drawdown_fact.rs (Place), drawdown_pending.rs.
 //! Настройки: нет.
 
@@ -98,7 +98,7 @@ pub(super) fn pair_fn(core: &Core) -> impl Fn(&Deal) -> String {
 
 /// Что делает: своё и чужое пары `p` на её площадке покупки (см. шапку). Принимает: ядро, id пары, площадку
 /// покупки, котируемую монету площадки. Возвращает: Count. Ошибок нет. Замки: deals, затем отдельно — резерв
-/// возвратов (usdt_hold.rs берёт свои), не вложенно.
+/// возвратов (cash_return_hold.rs берёт свои), не вложенно.
 pub fn count(core: &Core, p: &str, pl: &Place, quote: &str) -> Count {
     let pair = pair_fn(core);
     let ids = super::unsettled::ids(core);
@@ -130,7 +130,7 @@ pub fn count(core: &Core, p: &str, pl: &Place, quote: &str) -> Count {
             }
         }
     }
-    let h = super::usdt_hold::held(core, &pl.venue, pl.acc.as_ref());
+    let h = super::cash_return_hold::held(core, &pl.venue, pl.acc.as_ref());
     for (id, _, a) in h.lines.into_iter().filter(|(id, _, _)| others.contains(id)) {
         *foreign.entry(id).or_default() += a;
     }

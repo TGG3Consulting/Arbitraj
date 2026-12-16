@@ -1,21 +1,21 @@
-//! Файл: core/usdt_return_deal.rs
+//! Файл: core/cash_return_deal.rs
 //! Что делает: общий шаг «после закрытия — возврат USDT на площадку покупки» (решение 138). Вызывается из ОДНОГО места —
 //! ledger::finish при Step::Closed, поэтому ни один путь закрытия (обычная продажа, застрявшая монета и «Перегон» —
 //! продано здесь или на третьей площадке, «Продать сейчас», «Продать и перегнать», «Вернуть боту», «Продано вручную»,
 //! пересчёт до покупки) не может его пропустить. Возврат нужен — режим usdt_return.mode = per_trade или флаг сделки
 //! return_usdt («Продать и перегнать», решение 101) — и выручка не на площадке покупки (deal.at ≠ buy_on).
 //! Перегон — отдельная задача класса Trade (путь сделки, решение 61: раньше задача шла фоном — классом Background в
-//! очереди узла BSC); итог — в состояние сделки (usdt_return_state.rs). Возврата нет и не будет (сбой, нет кошелька,
+//! очереди узла BSC); итог — в состояние сделки (cash_return_state.rs). Возврата нет и не будет (сбой, нет кошелька,
 //! задача оборвалась, исключённый путь — Deal.usdt_return_skip) — страховка «USDT не вернулись».
 //! Решение 224: исключённый путь («Продано вручную», решение 100) запрещает перегон только выручки человека — выручку
 //! продаж БОТА в той же сделке (deal.sells на площадке выручки) бот перегоняет сам, как при обычном закрытии.
 //! Решение 227: продажи на нескольких площадках (живой случай JCT: часть на Bitget, остаток на DEX) — возврат по
 //! частям: с каждой площадки выручки ровно её выручка минус комиссия, каждая часть — своим перегоном (Job), состояние —
-//! по частям (usdt_return_parts.rs; части считает usdt_return_split.rs). Одна площадка продаж — как раньше.
+//! по частям (cash_return_parts.rs; части считает cash_return_split.rs). Одна площадка продаж — как раньше.
 //! Решение 394 (t179): у сделки группы докупки части — через coin_group::hold_parts (общий возврат группы).
 //! Кто вызывает: core/ledger.rs (finish); start_parts — ещё coin_group.rs.
-//! От чего зависит: usdt_return_job.rs (запуск перегона), usdt_return_state.rs, usdt_return_parts.rs,
-//! usdt_return_split.rs, dex_account.rs, deal.rs, settings.
+//! От чего зависит: cash_return_job.rs (запуск перегона), cash_return_state.rs, cash_return_parts.rs,
+//! cash_return_split.rs, dex_account.rs, deal.rs, settings.
 //! Решение 249: часть биржа → биржа, запрещённая venue.cex_cex (cex_link.rs), не перегоняется — страховка «USDT не вернулись».
 //! Дополнение 10.11 (п. 1): и часть, площадка покупки которой есть в списке venue.cex_cex_deny любой биржи пути монеты
 //! сделки (cex_link::return_block); п. 4 — повторы и «Перегнать» перепроверяют то же правило (return_block).
@@ -27,11 +27,11 @@ use crate::core::types::VenueId;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
+use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
 use super::engine::Core;
-use super::usdt_return_state::{self as st, UsdtReturn};
 
-pub use super::usdt_return_job::Job;
+pub use super::cash_return_job::Job;
 
 /// Нужен ли возврат этой закрытой сделке: per_trade или «Продать и перегнать». Ошибок нет: режим не задан — нет.
 pub fn wanted(core: &Core, deal: &Deal) -> bool {
@@ -58,8 +58,8 @@ pub async fn prepare(core: &Core, deal: &mut Deal) -> Vec<Job> {
     {
         return vec![];
     }
-    let parts = if super::usdt_return_parts::multi(deal) {
-        super::usdt_return_split::parts(core, deal).await
+    let parts = if super::cash_return_parts::multi(deal) {
+        super::cash_return_split::parts(core, deal).await
     } else {
         single(core, deal).await.into_iter().collect()
     };
@@ -134,7 +134,7 @@ pub(super) async fn start_parts(
             from: from.clone(),
             to: to.clone(),
         };
-        super::usdt_return_parts::put(deal, state);
+        super::cash_return_parts::put(deal, state);
         jobs.push(Job {
             deal: deal.id.clone(),
             amount,
@@ -195,7 +195,7 @@ async fn single(core: &Core, deal: &mut Deal) -> Option<(VenueId, Decimal)> {
 /// Решение 249 (дополнение 10.11, п. 1 и 4): перегон выручки сделки с `from` на площадку покупки `to` — правило
 /// cex_link::return_block (venue.cex_cex обеих бирж, списки venue.cex_cex_deny бирж пути монеты; список биржи покупки
 /// возврат на неё саму не запрещает). Одна из сторон DEX — правило 1 без условия. Вызывают: prepare, повторы
-/// (usdt_return_retry.rs) и попытка (usdt_return_attempt.rs). Принимает: ядро, сделку, откуда, куда.
+/// (cash_return_retry.rs) и попытка (cash_return_attempt.rs). Принимает: ядро, сделку, откуда, куда.
 /// Возвращает: причину запрета или None.
 pub fn return_block(core: &Core, deal: &Deal, from: &VenueId, to: &VenueId) -> Option<String> {
     super::cex_link::return_block(core, deal, from, to)
@@ -236,7 +236,7 @@ pub(super) async fn not_returned(
         result_at_failure: None,
         why: why.to_string(),
     };
-    super::usdt_return_parts::put(deal, state);
+    super::cash_return_parts::put(deal, state);
     st::alarm(core, &deal.id, amount, from, why).await;
 }
 
@@ -249,20 +249,20 @@ fn sell_fee(deal: &Deal, quote: &str) -> Decimal {
 /// ввод «Продано вручную» в sells не попадает. Принимает: сделку. Возвращает: сумму USDT (0 — бот здесь не продавал).
 /// Ошибок нет.
 pub fn bot_sold(deal: &Deal) -> Decimal {
-    super::usdt_return_parts::sold_at(deal, &deal.at)
+    super::cash_return_parts::sold_at(deal, &deal.at)
 }
 
 /// Решение 224: сколько выручки продаж бота можно вернуть — bot_sold минус комиссия этих продаж в котируемой монете.
 /// Принимает: сделку, тикер котируемой (None — не задан: без вычета). Возвращает: сумму (может быть ≤ 0). Ошибок нет.
 pub fn bot_part(deal: &Deal, quote: Option<&str>) -> Decimal {
-    super::usdt_return_parts::amount_at(deal, &deal.at, quote)
+    super::cash_return_parts::amount_at(deal, &deal.at, quote)
 }
 
 /// Решение 227: сумма части с площадки `v` — выручка продаж бота там минус их комиссия в котируемой монете площадки
 /// (настройка venue.quote_asset). Принимает: ядро, сделку, площадку. Ошибок нет.
 pub fn amount_of(core: &Core, deal: &Deal, v: &VenueId) -> Decimal {
     let q = core.inner.deps.settings.text("venue.quote_asset", at(v));
-    super::usdt_return_parts::amount_at(deal, v, q.ok().as_deref())
+    super::cash_return_parts::amount_at(deal, v, q.ok().as_deref())
 }
 
 /// Ревью 08.11: сумма отправки части не больше своей выручки продаж бота на площадке части, если она там есть. Старые

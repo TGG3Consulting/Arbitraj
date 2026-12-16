@@ -33,12 +33,12 @@
 mod report_common;
 
 use arb::core::Core;
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::drawdown::{self, Limit, SnapWay};
 use arb::core::drawdown_fact::Place;
 use arb::core::risk::{Mode, Risk, can_open};
 use arb::core::types::{Asset, Direction, VenueId};
-use arb::core::usdt_return_state::UsdtReturn;
 use arb::gateway::contract::VenueKind;
 use arb::settings::store::Store;
 use arb::settings::value::Scope;
@@ -252,7 +252,7 @@ async fn closed_minus_60_before_usdt_return_pauses() {
     assert!(core.control().pair_paused.contains_key(P));
     // Возврат не закончен — часть в учёте сделки, затраты по её доле те же.
     let saved = core.inner.deals.lock().unwrap()[&x.id].clone();
-    assert!(!arb::core::usdt_return_parts::all(&saved).is_empty());
+    assert!(!arb::core::cash_return_parts::all(&saved).is_empty());
     assert_eq!(arb::core::drawdown_pending::pending_cost(&saved), d("1.5"));
 }
 

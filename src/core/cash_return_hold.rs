@@ -1,4 +1,4 @@
-//! Файл: core/usdt_hold.rs
+//! Файл: core/cash_return_hold.rs
 //! Что делает: решение 405 (t191, Тигран 18.11: «рассчитывать на ожидаемые средства не нужно; да, резервировать»;
 //! «не вернулись» — тоже резервировать) — резерв USDT возвратов выручки: покупка, ручной перевод и чужой перегон берут
 //! только реально свободное МИНУС все ждущие и идущие возвраты на этой площадке (у DEX — этом кошельке).
@@ -7,12 +7,12 @@
 //! - отложенная часть общего возврата группы докупки — Deal.group.wait (ставит coin_group.rs hold_parts, снимает
 //!   coin_group_flush.rs при старте общего возврата и ledger_load.rs при запуске);
 //! - части возврата (общего и одиночного, решение 227: Deal.usdt_return, Deal.usdt_return_parts): «идёт» (Pending — и
-//!   остаток не ушедших кусков, usdt_return_pieces.rs), «ждёт повтора» (Retrying), «не вернулись» (NotReturned — ждут
-//!   человека; снимается его кнопкой: «Перегнать» → «идёт», «Перегнано вручную» → Manual, manual_usdt.rs).
+//!   остаток не ушедших кусков, cash_return_pieces.rs), «ждёт повтора» (Retrying), «не вернулись» (NotReturned — ждут
+//!   человека; снимается его кнопкой: «Перегнать» → «идёт», «Перегнано вручную» → Manual, manual_cash.rs).
 //!
 //! Не в резерве: «вернулись» (Done), «перегнано вручную» (Manual) — денег на площадке нет.
 //! Ушедший вывод: у «идёт» из самой части не видно, ушёл ли вывод. Признаки по коду: (1) ревью 4, Б2 — площадка
-//! приняла вывод (ответ на запрос вывода, transfers.rs → usdt_accepted.rs; в учёте сделки — ревью 5, Н1: и у «не
+//! приняла вывод (ответ на запрос вывода, transfers.rs → cash_accepted.rs; в учёте сделки — ревью 5, Н1: и у «не
 //! вернулись», ставшей такой после перезапуска) — сумма вывода вычитается сразу; (2) ревью
 //! 3, Н2 — ожидание зачисления этого перегона (credit_watch.rs) с хешем вывода от отправителя — его ожидаемый приход
 //! (если принятие не записано). До ответа площадки на запрос вывода — резерв целиком (деньги ещё на площадке).
@@ -22,9 +22,9 @@
 //! сделки площадки. Вид площадки неизвестен — как у DEX. От exec.top_up не зависит (базовое поведение).
 //! Стоимость (ревью 3, М2): только сделки набора unsettled.rs (идущие и с незаконченным возвратом), один замок `deals`
 //! на проход по ним и короткий замок ожиданий зачисления, если есть «идёт».
-//! Кто вызывает: limits.rs (buy_free), usdt_transfer_plan.rs, usdt_return_attempt.rs, usdt_relay_retry.rs.
-//! От чего зависит: unsettled.rs, engine.rs (deals), usdt_accepted.rs, credit_watch.rs, relay_owner.rs, trade_ops.rs (вид площадки),
-//! deal.rs, usdt_return_parts.rs, usdt_return_state.rs.
+//! Кто вызывает: limits.rs (buy_free), cash_transfer_plan.rs, cash_return_attempt.rs, cash_relay_retry.rs.
+//! От чего зависит: unsettled.rs, engine.rs (deals), cash_accepted.rs, credit_watch.rs, relay_owner.rs, trade_ops.rs (вид площадки),
+//! deal.rs, cash_return_parts.rs, cash_return_state.rs.
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
@@ -32,9 +32,9 @@ use rust_decimal::Decimal;
 use crate::core::types::{DexAccountId, VenueId};
 use crate::gateway::contract::VenueKind;
 
+use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 use super::engine::{Core, lk};
-use super::usdt_return_state::UsdtReturn;
 
 /// Резерв площадки: сумма и за кем.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -43,7 +43,7 @@ pub struct Held {
     pub amount: Decimal,
     /// Сделка (ID) и что ждёт (для текста причины).
     pub deals: Vec<(String, String)>,
-    /// То же с суммой каждой строки (экран резервов, usdt_hold_view.rs; ревью 4, Н2).
+    /// То же с суммой каждой строки (экран резервов, cash_return_hold_view.rs; ревью 4, Н2).
     pub lines: Vec<(String, String, Decimal)>,
     /// Для текста отказа (требование Тиграна 18.11; ставит limits.rs buy_free): прочитанное свободно до резерва и
     /// площадка словами (у DEX — с кошельком). None — не читалось.
@@ -51,7 +51,7 @@ pub struct Held {
     pub place: Option<String>,
 }
 
-/// Строка резерва одной сделки: сумма (уже за вычетом принятых площадкой выводов — usdt_accepted.rs), что ждёт,
+/// Строка резерва одной сделки: сумма (уже за вычетом принятых площадкой выводов — cash_accepted.rs), что ждёт,
 /// «идёт» ли (ещё и хеш-признак), перегоны с принятым выводом (у них хеш не считается второй раз).
 struct Line {
     deal: String,
@@ -73,7 +73,7 @@ fn of_deal(d: &Deal, venue: &VenueId, initial_funding: bool) -> Vec<Line> {
     // Ревью 4 Б2, ревью 5 Н1: принятый площадкой вывод части (в учёте сделки) — деньги уже списаны: и у «идёт», и у
     // ставшей после перезапуска «не вернулись».
     let minus_accepted = |mut l: Line, from: &VenueId| {
-        let (sent, ids) = super::usdt_accepted::sent_of(d, from, l.amount);
+        let (sent, ids) = super::cash_accepted::sent_of(d, from, l.amount);
         l.amount = (l.amount - sent).max(Decimal::ZERO);
         l.accepted = ids;
         l
@@ -107,7 +107,7 @@ fn of_deal(d: &Deal, venue: &VenueId, initial_funding: bool) -> Vec<Line> {
         );
         out.push(line(*amount, &w, false));
     }
-    for p in super::usdt_return_parts::all(d) {
+    for p in super::cash_return_parts::all(d) {
         match p {
             UsdtReturn::Pending {
                 amount,
@@ -239,4 +239,4 @@ pub fn spendable(free: Decimal, h: &Held) -> Decimal {
     (free - h.amount).max(Decimal::ZERO)
 }
 
-pub use super::usdt_hold_text::suffix;
+pub use super::cash_return_hold_text::suffix;

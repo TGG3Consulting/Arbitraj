@@ -1,9 +1,9 @@
-//! Файл: core/usdt_transfer_check.rs
-//! Что делает: решение 176 — типы ручного перевода USDT и проверка суммы (вынесено из usdt_transfer_plan.rs — размер
+//! Файл: core/cash_transfer_check.rs
+//! Что делает: решение 176 — типы ручного перевода USDT и проверка суммы (вынесено из cash_transfer_plan.rs — размер
 //! файла): конец перевода (биржа или кошелёк DEX), сводка «сколько уйдёт / комиссия / дойдёт» и её JSON, пределы суммы и
 //! чистая проверка: больше нуля, не больше «можно вывести», не меньше минимума вывода, дойдёт не меньше минимума депозита;
 //! минимум депозита получателя должен быть известен (ревью t163 Н5, deposit_min_known).
-//! Кто вызывает: core/usdt_transfer_plan.rs (quote), core/usdt_transfer.rs, core/usdt_sources.rs, api/usdt_transfer.rs,
+//! Кто вызывает: core/cash_transfer_plan.rs (quote), core/cash_transfer.rs, core/cash_sources.rs, api/cash_transfer.rs,
 //! notify/ctl/*.
 //! От чего зависит: core/types (VenueId, DexAccountId), rust_decimal.
 //! Настройки: нет.

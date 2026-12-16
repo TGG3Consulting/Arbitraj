@@ -78,7 +78,7 @@ pub(super) fn read_for(
         if Some(bucket.currency.as_str()) == net {
             holds.other = holds
                 .other
-                .checked_add(super::usdt_hold::saved_returns(&d, &venue)?)
+                .checked_add(super::cash_return_hold::saved_returns(&d, &venue)?)
                 .ok_or("Сумма обязательств возврата вне диапазона")?;
         }
         if d.is_open()

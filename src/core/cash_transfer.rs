@@ -1,15 +1,15 @@
-//! Файл: core/usdt_transfer.rs
+//! Файл: core/cash_transfer.rs
 //! Что делает: решение 176 (Тигран, 05.11.2026: «выбрал биржу С, выбрал биржу НА, количество USDT, нажал „Отправить“ —
 //! он отправил») — команда ядра ManualAction::TransferUsdt: ручной перевод USDT биржа ↔ биржа ↔ кошелёк DEX. Не новая
-//! логика перевода: проверка — usdt_transfer_plan.rs (та же, что у сводки), отправка — СУЩЕСТВУЮЩИЙ перегон USDT ядра
-//! usdt_return::relay (ожидание баланса отправителя и повтор при откате — решение 108; вывод с повтором при «средства
+//! логика перевода: проверка — cash_transfer_plan.rs (та же, что у сводки), отправка — СУЩЕСТВУЮЩИЙ перегон USDT ядра
+//! cash_return::relay (ожидание баланса отправителя и повтор при откате — решение 108; вывод с повтором при «средства
 //! заблокированы» — решение 166, transfer_locked.rs; ожидание зачисления и перевод на торговый счёт получателя —
 //! transfer_credit.rs, решение 102; уведомления usdt.relayed / usdt.relay_failed). Ход перевода (проверка → отправлено →
 //! в сети с хешем) — в памяти ядра (Inner::usdt_moves), его показывает экран Telegram, не спрашивая биржи.
 //! Безопасность: с одного отправителя — один перевод за раз (повторное нажатие — «уже идёт»); метка снимается при
 //! любом выходе (Drop). Журнал: core.command (кто, что, итог — commands.rs) и core.usdt_transfer (начало).
 //! Кто вызывает: core/commands.rs (run_command), core/transfers.rs (stage — ход перевода).
-//! От чего зависит: usdt_transfer_plan.rs, usdt_return.rs (relay), engine.rs.
+//! От чего зависит: cash_transfer_plan.rs, cash_return.rs (relay), engine.rs.
 //! Настройки: свои — нет (перегон — usdt_return.balance_wait_ms и др., вывод — transfer.locked_*).
 
 use chrono::{DateTime, Utc};
@@ -18,9 +18,9 @@ use rust_decimal::Decimal;
 use crate::core::types::ManualAction;
 use crate::storage::journal::Level;
 
+use super::cash_transfer_check::End;
+use super::cash_transfer_plan as plan;
 use super::engine::{Core, lk};
-use super::usdt_transfer_check::End;
-use super::usdt_transfer_plan as plan;
 
 /// Ход перевода.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,7 +120,7 @@ async fn run(
         .await;
     // Решение 533: ручной перевод без сделки — сеть по валюте бирж (как сводка plan::quote).
     let own = super::cex_net::Own::Free;
-    let got = super::usdt_return::relay(core, &id, &f.venue, &t.venue, acc.as_ref(), q.amount, own)
+    let got = super::cash_return::relay(core, &id, &f.venue, &t.venue, acc.as_ref(), q.amount, own)
         .await
         .map_err(|e| e.to_string())?
         .credited;

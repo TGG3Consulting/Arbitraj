@@ -1,25 +1,25 @@
-//! Файл: core/usdt_return_job.rs
+//! Файл: core/cash_return_job.rs
 //! Что делает: запуск перегона выручки закрытой сделки на площадку покупки (решение 138) — отдельная задача класса Trade
-//! (путь сделки, решение 61), итог — в состояние сделки (usdt_return_state.rs): вернулись / не вернулись (сбой, исход
+//! (путь сделки, решение 61), итог — в состояние сделки (cash_return_state.rs): вернулись / не вернулись (сбой, исход
 //! неизвестен). Задача оборвалась до итога (паника) — страховка «USDT не вернулись» из Drop. Решение 163: сбой, при
 //! котором вывод точно не ушёл, и заданы повторы (usdt.return_retry_s, usdt.return_retries_max) — повторы
-//! (usdt_return_retry.rs); тогда сбой первой попытки не извещается usdt.relay_failed — итог известит повтор.
+//! (cash_return_retry.rs); тогда сбой первой попытки не извещается usdt.relay_failed — итог известит повтор.
 //! Решение 227: Job — одна ЧАСТЬ возврата (площадка выручки); у сделки с продажами на нескольких площадках — по Job на
 //! часть, итог каждой — в её состояние.
 //! Решение 394 (ревью 3 t179, Б1): Job общего возврата группы докупки выше максимума вывода несёт куски (pieces) —
-//! они уходят по очереди в этой же задаче и одной части учёта (usdt_return_pieces.rs); без кусков — как раньше.
+//! они уходят по очереди в этой же задаче и одной части учёта (cash_return_pieces.rs); без кусков — как раньше.
 //! Возврата путём денежного круга нет (решение 03.12.2026, шаг 4, часть 1): каждая часть — прямой перегон.
-//! Кто вызывает: core/usdt_return_deal.rs (prepare создаёт Job), core/ledger.rs (finish запускает после сохранения).
-//! От чего зависит: usdt_return.rs (relay, relay_try), usdt_return_retry.rs, usdt_return_state.rs, gateway/urgency.rs.
-//! Настройки: через usdt_return.rs (usdt_return.*), через usdt_return_retry.rs (usdt.return_retry_s, usdt.return_retries_max).
+//! Кто вызывает: core/cash_return_deal.rs (prepare создаёт Job), core/ledger.rs (finish запускает после сохранения).
+//! От чего зависит: cash_return.rs (relay, relay_try), cash_return_retry.rs, cash_return_state.rs, gateway/urgency.rs.
+//! Настройки: через cash_return.rs (usdt_return.*), через cash_return_retry.rs (usdt.return_retry_s, usdt.return_retries_max).
 
 use rust_decimal::Decimal;
 
 use crate::core::types::{ChainId, DexAccountId, VenueId};
 use crate::gateway::urgency::{self, Urgency};
 
+use super::cash_return_state as st;
 use super::engine::Core;
-use super::usdt_return_state as st;
 
 /// Начатый возврат: запускается после того, как закрытая сделка сохранена в учёте (иначе итог перегона мог бы
 /// записаться в старую копию сделки раньше закрытия).
@@ -50,26 +50,26 @@ impl Job {
                 from: self.from.clone(),
                 done: false,
             };
-            // Решение 394 (ревью 3, Б1): куски — по очереди, одна часть учёта (usdt_return_pieces.rs).
+            // Решение 394 (ревью 3, Б1): куски — по очереди, одна часть учёта (cash_return_pieces.rs).
             if self.pieces.len() > 1 {
-                return Box::pin(super::usdt_return_pieces::run(&c, &self, &mut guard)).await;
+                return Box::pin(super::cash_return_pieces::run(&c, &self, &mut guard)).await;
             }
             let id = format!("{}u", self.deal);
             let acc = self.acc.as_ref();
             // Решение 163: повторы заданы — сбой первой попытки известит итог повторов, а не usdt.relay_failed.
             let way = (&self.from, &self.to);
             let own = super::cex_net::Own::Coin(self.coin.as_ref());
-            let res = if super::usdt_return_retry::plan(&c, &self.from).is_some() {
-                super::usdt_return::relay_try(&c, &id, &self.from, &self.to, acc, self.amount, own)
+            let res = if super::cash_return_retry::plan(&c, &self.from).is_some() {
+                super::cash_return::relay_try(&c, &id, &self.from, &self.to, acc, self.amount, own)
                     .await
             } else {
-                super::usdt_return::relay(&c, &id, &self.from, &self.to, acc, self.amount, own)
+                super::cash_return::relay(&c, &id, &self.from, &self.to, acc, self.amount, own)
                     .await
             };
             guard.done = true;
             match res {
                 Ok(r) => {
-                    // Решение 236: затраты возврата (ушло − зачислено + газ) — в итог сделки (usdt_return_state::set).
+                    // Решение 236: затраты возврата (ушло − зачислено + газ) — в итог сделки (cash_return_state::set).
                     let note = format!(
                         "USDT вернулись: {} {} → {}, зачислено {}{}",
                         self.amount,
@@ -81,11 +81,11 @@ impl Job {
                     let state = r.done(self.amount, self.from, self.to);
                     st::set(&c, &self.deal, state, &note).await;
                 }
-                // Решение 163: исход неизвестен, вывод мог уйти, повторов нет — «не вернулись» (usdt_return_retry::fail).
+                // Решение 163: исход неизвестен, вывод мог уйти, повторов нет — «не вернулись» (cash_return_retry::fail).
                 Err(e) => {
-                    if super::usdt_return_retry::fail(&c, &self.deal, self.amount, way, 0, &e).await
+                    if super::cash_return_retry::fail(&c, &self.deal, self.amount, way, 0, &e).await
                     {
-                        super::usdt_return_retry::schedule(&c, &self.deal, &self.from);
+                        super::cash_return_retry::schedule(&c, &self.deal, &self.from);
                     }
                 }
             }
@@ -94,7 +94,7 @@ impl Job {
 }
 
 /// Страховка на случай, если задача перегона оборвалась (паника) до итога: «не вернулись» на amount (у кусков —
-/// остаток, usdt_return_pieces.rs). Ошибок нет.
+/// остаток, cash_return_pieces.rs). Ошибок нет.
 pub(super) struct Guard {
     core: Core,
     deal: String,

@@ -350,7 +350,7 @@ impl Db {
     }
 
     /// Решение 341: ждёт записи всего, что поставлено в очередь журнала до вызова (читатели таблицы journal мимо
-    /// Journal::list — core/usdt_sent_backfill.rs). Ошибок нет.
+    /// Journal::list — core/cash_sent_backfill.rs). Ошибок нет.
     pub async fn journal_flushed(&self) {
         self.inner.journal.flushed().await;
     }

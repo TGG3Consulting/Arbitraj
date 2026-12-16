@@ -20,7 +20,7 @@
 //! min(бюджет плана, свободно) по прочитанному здесь.
 //! Кто вызывает: core/precheck.rs (steps), core/precheck_par.rs (чтение одновременно с запросами сторон),
 //! core/executor.rs (Bal — заметки хронологии и предел списания).
-//! От чего зависит: core/limits.rs (buy_free, none_free), trade_ops.rs (вид площадки), usdt_hold.rs (резерв общего возврата в тексте отказа, решение 405).
+//! От чего зависит: core/limits.rs (buy_free, none_free), trade_ops.rs (вид площадки), cash_return_hold.rs (резерв общего возврата в тексте отказа, решение 405).
 //! Настройки: precheck.balance_first (читает executor.rs через precheck_fast.rs read); venue.quote_asset (limits.rs).
 
 use rust_decimal::Decimal;
@@ -94,7 +94,7 @@ pub struct Bal {
 /// получен (причина чтения).
 pub async fn read(core: &Core, d: &Direction, acc: Option<&DexAccountId>) -> Result<Read, String> {
     match super::limits::buy_free(core, d, acc).await {
-        // Решение 405: свободное съел резерв возвратов USDT — в тексте та же сумма, что вычтена (usdt_hold.rs).
+        // Решение 405: свободное съел резерв возвратов USDT — в тексте та же сумма, что вычтена (cash_return_hold.rs).
         Ok((free, quote, h)) if free <= Decimal::ZERO => {
             Err(super::limits::zero_text(&d.buy_on, &quote, &h, None))
         }

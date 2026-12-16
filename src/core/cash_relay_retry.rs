@@ -1,4 +1,4 @@
-//! Файл: core/usdt_relay_retry.rs
+//! Файл: core/cash_relay_retry.rs
 //! Что делает: перегон USDT, который не срывается из-за отставания узла (решение 108). Живой случай 02.11 14:16:
 //! выручка NEAR (44.07 USDT) уже была в кошельке, а перевод сразу после продажи попал на сервер публичного узла BSC,
 //! который ещё видел старый баланс — откат «BEP20: transfer amount exceeds balance», перегон бросили без повтора и
@@ -7,8 +7,8 @@
 //! так и не состоялся — уведомление usdt.relay_failed (деньги остались на площадке-отправителе).
 //! Повтор — только при откате: при «исход неизвестен» и прочих ошибках вывод мог уйти, повторять нельзя.
 //! Решение 236, дополнение: газ неудачных переводов из кошелька DEX — в затраты сделки возврата (deal_gas.rs).
-//! Кто вызывает: core/usdt_return.rs (relay).
-//! От чего зависит: transfers.rs, deal_gas.rs, limits.rs (free_now), usdt_hold.rs (резерв других, решение 405), settings.
+//! Кто вызывает: core/cash_return.rs (relay).
+//! От чего зависит: transfers.rs, deal_gas.rs, limits.rs (free_now), cash_return_hold.rs (резерв других, решение 405), settings.
 //! Настройки: usdt_return.balance_wait_ms, usdt_return.balance_poll_ms, usdt_return.retry_attempts,
 //! usdt_return.retry_pause_ms (все необязательные: не задано — без ожидания и без повтора, как раньше).
 
@@ -38,7 +38,7 @@ pub async fn send(
     // Решение 236, дополнение (техлид 09.11): газ неудачных переводов из кошелька DEX (откат, отмена) каждой попытки —
     // в затраты сделки возврата (сделка уже закрыта — итог, итог дня, итог монеты: deal_gas::charge_closed).
     let mut gas = Vec::new();
-    let res = Box::pin(super::usdt_return_funding::tracked(
+    let res = Box::pin(super::cash_return_funding::tracked(
         core,
         (from, asset),
         id,
@@ -66,12 +66,12 @@ async fn attempts_loop(
     let attempts = int("usdt_return.retry_attempts").unwrap_or(0) + 1;
     let pause = Duration::from_millis(int("usdt_return.retry_pause_ms").unwrap_or(0));
     // Решение 405 (ревью 3, Н3): своя сделка перегона — её резерв наш; резерв других не трогаем.
-    let own = super::usdt_hold::owner_of(core, id);
+    let own = super::cash_return_hold::owner_of(core, id);
     let mut n = 0;
     loop {
         n += 1;
         // Ревью CI t191 (переполнение стека): ожидание баланса — будущее в куче.
-        let budget = if super::usdt_return_funding::funding_only() {
+        let budget = if super::cash_return_funding::funding_only() {
             amount
         } else {
             Box::pin(wait_balance(
@@ -112,7 +112,7 @@ async fn attempts_loop(
 
 /// Ждёт, пока на свободном балансе площадки появится сумма (не дольше usdt_return.balance_wait_ms, опрос раз в
 /// usdt_return.balance_poll_ms). Решение 405 (ревью 3, Н3): свободное — за вычетом резерва возвратов ДРУГИХ сделок
-/// (usdt_hold.rs held_except; своя — `own`); не задано ожидание — одна проверка, только если резерв других есть (иначе
+/// (cash_return_hold.rs held_except; своя — `own`); не задано ожидание — одна проверка, только если резерв других есть (иначе
 /// сразу дальше, без запроса баланса — как раньше). Принимает: ядро, (площадка, счёт DEX), (ID перегона, тикер), сумму,
 /// свою сделку.
 /// Ошибка: сумма так и не появилась (текст с балансом и резервом) — вывод не уходил (повтор по текущей логике).
@@ -132,7 +132,7 @@ async fn wait_balance(
         (Ok(w), Ok(p)) => Some((w, p)),
         _ => None,
     };
-    let reserved = |c: &Core| super::usdt_hold::held_except(c, venue, acc, own);
+    let reserved = |c: &Core| super::cash_return_hold::held_except(c, venue, acc, own);
     if wait.is_none() && reserved(core).amount.is_zero() {
         return Ok(amount);
     }
@@ -150,17 +150,17 @@ async fn wait_balance(
     loop {
         let h = reserved(core);
         let last = match super::limits::free_now(core, venue, acc, ticker).await {
-            Ok(free) if super::usdt_hold::spendable(free, &h) >= debit => {
+            Ok(free) if super::cash_return_hold::spendable(free, &h) >= debit => {
                 // Retain the reservation even if terms change before the withdrawal.
-                return Ok(amount.min(super::usdt_hold::spendable(free, &h)));
+                return Ok(amount.min(super::cash_return_hold::spendable(free, &h)));
             }
             // Требование Тиграна 18.11: сколько хотели перегнать, сколько на счёте, сколько и чьё в резерве, чего
             // не хватает.
             Ok(free) => format!(
                 "на счёте свободно {free} {ticker}{}; для этого перегона остаётся {} — не хватает {}",
-                super::usdt_hold::suffix(&h, ticker),
-                super::usdt_hold::spendable(free, &h),
-                amount - super::usdt_hold::spendable(free, &h)
+                super::cash_return_hold::suffix(&h, ticker),
+                super::cash_return_hold::spendable(free, &h),
+                amount - super::cash_return_hold::spendable(free, &h)
             ),
             Err(e) => e,
         };

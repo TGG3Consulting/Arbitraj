@@ -9,7 +9,7 @@
 //!    обычный путь даёт при отмене, занявшей nonce (exec/txs.rs chain_tx: NotIncluded, cancel_hash, cancel_gas_bnb по
 //!    квитанции отмены); ядро считает его окончательным (core/outcome_resolve.rs definitive), «исход неизвестен» снят;
 //!    без факта транзакции в контексте — Internal (не окончательно, ядро спросит ещё);
-//! 3) живое ядро (core/usdt_return_retry.rs fail): найденный итог — «перевод не ушёл, исход известен»: повтор возврата
+//! 3) живое ядро (core/cash_return_retry.rs fail): найденный итог — «перевод не ушёл, исход известен»: повтор возврата
 //!    безопасен (OpError::withdraw_unsent через cancel_confirmed, как продажа в решении 229) — «ждёт повтора», а не
 //!    «перевод мог уйти»; исходная ошибка «исход неизвестен» — «исход перегона неизвестен», без повтора.
 //!
@@ -23,7 +23,7 @@
 //! параметры теста.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::{exec::{chain_tx, single_rebuild, swap_ctx}, resolve, send}, arb::core::{
-//! op_error, outcome_resolve, usdt_return_retry, ledger}, tests/usdt_return_common, настоящая SQLite.
+//! op_error, outcome_resolve, cash_return_retry, ledger}, tests/usdt_return_common, настоящая SQLite.
 
 mod usdt_return_common;
 
@@ -34,12 +34,12 @@ use rust_decimal::Decimal;
 use serde_json::Value;
 use tokio::sync::broadcast;
 
+use arb::core::cash_return_retry::fail;
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::Step;
 use arb::core::op_error::OpError;
 use arb::core::outcome_resolve;
 use arb::core::types::{ChainTx, SendMethod, TxOutcome, VenueId};
-use arb::core::usdt_return_retry::fail;
-use arb::core::usdt_return_state::UsdtReturn;
 use arb::gateway::errors::{ErrorCode, GatewayError};
 use arb::settings::store::Store;
 use arb::storage::db::Db;

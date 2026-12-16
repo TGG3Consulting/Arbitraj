@@ -12,7 +12,7 @@
 //! (количества кратны шагу биржи, поиск не грубее него).
 //! Кто вызывает: core/uncapped_recompute.rs.
 //! От чего зависит: uncapped_recompute_cfg.rs (старая запись, настройки, шаг), uncapped_replay.rs, window_at.rs,
-//! dirctx.rs, usdt_chain.rs (сеть денег — by_kinds), size_curve.rs, storage/episode_files.rs, settings.
+//! dirctx.rs, cash_chain.rs (сеть денег — by_kinds), size_curve.rs, storage/episode_files.rs, settings.
 //! Настройки: card.max_search_usdt, money.min_profit_usd, money.min_profit_pct, uncapped.max_evals,
 //! uncapped.ladder_usdt, size.*, venue.quote_asset [A, B], profit.price_move_k [монета], profit.liquidity_share_h [B],
 //! profit.closure_share [B] (решение 240, core/reserve.rs). Решение 242: пороги прибыли, k и доля — сначала площадка + тип
@@ -201,9 +201,9 @@ pub fn prepare(
         net_b: String::new(),
         quote: vec![qa.clone(), qb],
         usdt: Asset {
-            // Как dirctx.rs (core/usdt_chain.rs): продажа на DEX — сеть монеты, биржа ↔ биржа — сеть своего бота
+            // Как dirctx.rs (core/cash_chain.rs): продажа на DEX — сеть монеты, биржа ↔ биржа — сеть своего бота
             // (решение 533: старая база — сеть по умолчанию, новая — сеть монеты).
-            chain: super::usdt_chain::by_kinds(s.legacy_base(), dex, dir.asset.chain.as_ref()),
+            chain: super::cash_chain::by_kinds(s.legacy_base(), dex, dir.asset.chain.as_ref()),
             ticker: qa,
             contract: settle_contract,
         },

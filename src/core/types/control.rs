@@ -187,7 +187,7 @@ pub enum ManualAction {
     /// монеты (core/manual_wait.rs); id — ID ожидания (GET /api/manual — waits).
     CancelManualWait { id: String },
     /// Решение 176: «Перевести USDT» (котируемую монету площадки, venue.quote_asset) — с площадки `from` (у DEX — кошелёк `from_wallet`) на `to` (`to_wallet`) сумму
-    /// `amount` (строка-число) тем же перегоном USDT ядра, что возврат выручки (core/usdt_transfer.rs).
+    /// `amount` (строка-число) тем же перегоном USDT ядра, что возврат выручки (core/cash_transfer.rs).
     TransferUsdt {
         from: String,
         from_wallet: Option<String>,

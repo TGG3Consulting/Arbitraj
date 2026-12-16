@@ -8,7 +8,7 @@
 //!   у всех бирж) и от последней своей сделки (покупки ИЛИ продажи) площадки по этому активу — если адаптер её сообщает
 //!   (контракт since_own_trade: Binance; у прочих — None, без изменений). Для USDT — продажа, давшая выручку;
 //! - deal_of: сделка по ID вывода — у возврата USDT ID вывода = ID сделки + метка попытки («u», «u<N>» —
-//!   usdt_return_job.rs / usdt_return_retry.rs, «m<цифры>» — «Перегнать», manual_usdt.rs); строки хронологии ожидания и
+//!   cash_return_job.rs / cash_return_retry.rs, «m<цифры>» — «Перегнать», manual_cash.rs); строки хронологии ожидания и
 //!   повторов (withdraw_wait.rs, transfer_locked.rs) пишутся в закрытую сделку, а не только в журнал.
 //!
 //! Кто вызывает: core/withdraw_wait.rs (pause, note), core/transfer_locked.rs (note).

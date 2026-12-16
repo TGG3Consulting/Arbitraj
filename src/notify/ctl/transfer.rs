@@ -7,13 +7,13 @@
 //! callback_data: «t:<номер отрисовки>.<действие>»: f<i> — откуда, d<i> — куда, a — всё, p<i> — доля, e — ввести,
 //! go — отправить, x — отмена, b — назад.
 //! Кто вызывает: notify/ctl/transfer_press.rs.
-//! От чего зависит: core/usdt_sources.rs, core/usdt_transfer_plan.rs (Quote), ctl/kb.rs, ctl/sessions.rs, notify/human.rs.
+//! От чего зависит: core/cash_sources.rs, core/cash_transfer_plan.rs (Quote), ctl/kb.rs, ctl/sessions.rs, notify/human.rs.
 //! Настройки: нет (доли — notify.transfer_pct, читает вызывающий).
 
 use rust_decimal::Decimal;
 
-use crate::core::usdt_sources::Source;
-use crate::core::usdt_transfer_check::Quote;
+use crate::core::cash_sources::Source;
+use crate::core::cash_transfer_check::Quote;
 
 use super::kb::{Screen, btn};
 use super::sessions::Ref;

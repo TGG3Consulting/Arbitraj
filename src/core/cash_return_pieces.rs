@@ -1,7 +1,7 @@
-//! Файл: core/usdt_return_pieces.rs
+//! Файл: core/cash_return_pieces.rs
 //! Что делает: решение 394 (ревью 3 t179, Б1) — общий возврат USDT группы докупки несколькими выводами, когда сумма
 //! выше максимума вывода площадки (coin_group_flush.rs pieces). Было (840f2557): k перегонов (Job) стартовали сразу, а
-//! учёт хранит одну часть на площадку (usdt_return_parts::put) — куски затирали друг друга: «вернулись» одного куска
+//! учёт хранит одну часть на площадку (cash_return_parts::put) — куски затирали друг друга: «вернулись» одного куска
 //! стирал «ждёт повтора» или «не вернулись» другого (USDT остаются на площадке, бот молчит), затраты — одного куска,
 //! перезапуск — «не вернулись» только на один кусок; у кусков был один ID «<сделка>u». Теперь:
 //! - куски уходят ПО ОЧЕРЕДИ в одной задаче перегона и ОДНОЙ части учёта; следующий — только после итога предыдущего
@@ -10,7 +10,7 @@
 //!   «<сделка>u<номер>», ручной «Перегнать» — «<сделка>m<мс>…»); адаптеры бирж ставят в начало ID метку попытки (мс);
 //! - кусок дошёл: итог дошедших — DealGroup.pieces (их затраты сразу в итоге сделки, deal_return_cost::known), часть
 //!   учёта — «идёт» на остаток; запись сохраняется — перезапуск посреди кусков: «не вернулись» на точный остаток
-//!   (usdt_return_state::on_restart), дошедшее учтено;
+//!   (cash_return_state::on_restart), дошедшее учтено;
 //! - дошли все — часть «вернулись» на всю сумму: ушло, зачислено и газ — суммы по кускам (комиссия вывода каждого
 //!   куска — в итоге сделки, записка 269, п. 14);
 //! - кусок не дошёл (отказ площадки, исход неизвестен, нет данных) — «не вернулись» на точный остаток (этот кусок и не
@@ -19,9 +19,9 @@
 //!   максимума): решает человек.
 //!
 //! Ревью 4 (Н8): «Перегнать» остатка после сбоя куска — если остаток выше максимума вывода, теми же кусками по очереди
-//! (start_manual, из manual_usdt.rs); сумма — дошедшее + остаток, номера кусков продолжаются, у ID — метка «m<мс>».
-//! Кто вызывает: usdt_return_job.rs (Job с кусками), manual_usdt.rs (start_manual); ok / failed — ещё тесты.
-//! От чего зависит: usdt_return.rs (relay_try), usdt_return_state.rs, usdt_return_parts.rs, deal_return_cost.rs,
+//! (start_manual, из manual_cash.rs); сумма — дошедшее + остаток, номера кусков продолжаются, у ID — метка «m<мс>».
+//! Кто вызывает: cash_return_job.rs (Job с кусками), manual_cash.rs (start_manual); ok / failed — ещё тесты.
+//! От чего зависит: cash_return.rs (relay_try), cash_return_state.rs, cash_return_parts.rs, deal_return_cost.rs,
 //! deal_closed.rs, group_notice.rs, ledger.rs (save), deal_group.rs.
 //! Настройки: нет (максимум вывода — справочник сетей площадки, coin_group_flush.rs).
 
@@ -29,11 +29,11 @@ use rust_decimal::Decimal;
 
 use crate::core::types::VenueId;
 
+use super::cash_return_job::{Guard, Job};
+use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
 use super::deal_return_cost::Relayed;
 use super::engine::{Core, lk};
-use super::usdt_return_job::{Guard, Job};
-use super::usdt_return_state::{self as st, UsdtReturn};
 
 /// Что делает: ID вывода куска (номер с 1) общего возврата сделки. Принимает: ID сделки, метку попытки («» — шаг
 /// закрытия, «m<мс>» — «Перегнать»), номер. Ошибок нет.
@@ -86,7 +86,7 @@ pub fn ok(
     if let Some(g) = d.group.as_mut() {
         g.pieces = keep;
     }
-    super::usdt_return_parts::put(d, state);
+    super::cash_return_parts::put(d, state);
     rest
 }
 
@@ -101,7 +101,7 @@ pub fn failed(d: &mut Deal, from: &VenueId, total: Decimal, why: &str, u: &str) 
         .map_or(Decimal::ZERO, |p| p.amount);
     let rest = total - done;
     d.note(st::not_returned_text(&d.id, rest, from, why, u));
-    super::usdt_return_parts::put(
+    super::cash_return_parts::put(
         d,
         UsdtReturn::NotReturned {
             amount: rest,
@@ -114,7 +114,7 @@ pub fn failed(d: &mut Deal, from: &VenueId, total: Decimal, why: &str, u: &str) 
 }
 
 /// Что делает: правка сделки в учёте под замком (`f`), затраты возврата в итог, сохранение, отложенные уведомления
-/// (deal.closed, «Итог группы») — как usdt_return_state::set. Принимает: ядро, ID сделки, правку. Возвращает: что
+/// (deal.closed, «Итог группы») — как cash_return_state::set. Принимает: ядро, ID сделки, правку. Возвращает: что
 /// вернула правка; None — сделки нет в учёте. Ошибок нет.
 async fn commit<T>(core: &Core, deal: &str, f: impl FnOnce(&mut Deal) -> T) -> Option<T> {
     let (d, delta, notice, total, out) = {
@@ -158,7 +158,7 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
         let no = done_n + i + 1;
         let id = piece_id(&job.deal, &job.tag, no);
         let res =
-            super::usdt_return::relay_try(core, &id, way.0, way.1, job.acc.as_ref(), piece, own)
+            super::cash_return::relay_try(core, &id, way.0, way.1, job.acc.as_ref(), piece, own)
                 .await;
         match res {
             Ok(r) => {
@@ -202,7 +202,7 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
 }
 
 /// Что делает: ревью 4 t179, Н8 — «Перегнать» остатка общего возврата группы (часть уже «идёт» на `amount`, её
-/// поставил manual_usdt.rs): остаток выше максимума вывода площадки — теми же кусками по очереди (run), а не одним
+/// поставил manual_cash.rs): остаток выше максимума вывода площадки — теми же кусками по очереди (run), а не одним
 /// выводом с заведомым отказом площадки. Только у сделки с группой; перегон запрещён правилом биржа ↔ биржа, нет
 /// кошелька или кусок один — false (вызывающий делает обычную попытку, она и сообщит причину). Принимает: ядро, ID
 /// сделки, сумму, откуда, куда, метку попытки. Возвращает: true — куски запущены. Ошибок нет.
@@ -220,7 +220,7 @@ pub(super) fn start_manual(
     else {
         return false;
     };
-    if super::usdt_return_deal::return_block(core, &d, from, to).is_some() {
+    if super::cash_return_deal::return_block(core, &d, from, to).is_some() {
         return false;
     }
     let own = super::cex_net::Own::Coin(d.direction.asset.chain.as_ref());

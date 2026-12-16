@@ -265,9 +265,9 @@ async fn a_return_pledged_after_http_balance_is_seen_by_the_admission_transactio
 #[tokio::test]
 async fn local_deal_return_and_mixed_budget_are_read_from_the_current_ledger_cut() {
     use crate::core::{
+        cash_return_state::UsdtReturn,
         deal::Deal,
         types::{Asset, Direction, VenueId},
-        usdt_return_state::UsdtReturn,
     };
     let path = file("actual-holds");
     let b = bucket();

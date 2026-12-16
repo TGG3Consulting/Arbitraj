@@ -3,7 +3,8 @@
 //! GitHub Actions, обычное ядро с временной SQLite, без сетевых запросов.
 mod t489_common;
 use arb::core::{
-    chain, chain_play, deal::Step, feed_hold, ledger, registry_sync, types::ChainId, usdt_hold,
+    cash_return_hold, chain, chain_play, deal::Step, feed_hold, ledger, registry_sync,
+    types::ChainId,
 };
 use arb::gateway::contract::VenueKind;
 use arb::settings::scope::Scope;
@@ -73,16 +74,24 @@ async fn four_networks_keep_only_the_active_deal_and_its_shared_reserve() {
         let (assets, held) = feed_hold::want_disabled(&core, &v(id));
         assert!(held && assets.contains(&deal.direction.asset));
         assert_eq!(
-            usdt_hold::held(&core, &v("bingx"), None).amount,
+            cash_return_hold::held(&core, &v("bingx"), None).amount,
             Decimal::from(80)
         );
         for (other, _) in chains.iter().filter(|(other, _)| other != id) {
             assert!(feed_hold::want_disabled(&core, &v(other)).0.is_empty());
-            assert!(usdt_hold::held(&core, &v(other), None).amount.is_zero());
+            assert!(
+                cash_return_hold::held(&core, &v(other), None)
+                    .amount
+                    .is_zero()
+            );
         }
         deal.step = Step::Closed;
         ledger::save(&core, &deal).await;
         assert!(chain_play::active_dexes(&core).is_empty());
-        assert!(usdt_hold::held(&core, &v("bingx"), None).amount.is_zero());
+        assert!(
+            cash_return_hold::held(&core, &v("bingx"), None)
+                .amount
+                .is_zero()
+        );
     }
 }

@@ -11,9 +11,9 @@ use crate::gateway::contract::AccountRole;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::storage::db::Db;
 
+use super::cash_return_hold::Held;
 use super::engine::Core;
 use super::op_error::OpError;
-use super::usdt_hold::Held;
 
 const KIND: &str = "kucoin_return_funding";
 
@@ -170,11 +170,11 @@ pub(super) async fn tracked(
     if !supported(from, asset) {
         return send.await;
     }
-    let Some(owner) = super::usdt_hold::owner_of(core, relay) else {
+    let Some(owner) = super::cash_return_hold::owner_of(core, relay) else {
         return send.await;
     };
     let db = &core.inner.deps.db;
-    let others = super::usdt_hold::held_except(core, from, None, Some(&owner));
+    let others = super::cash_return_hold::held_except(core, from, None, Some(&owner));
     let funding = ready(core, &owner, from, asset, amount, &others).await?;
     let prior = if funding {
         let Some(staged) = ready_receipt(db, &owner).await? else {

@@ -5,7 +5,7 @@
 //! годится (причина в хронологию сделки). Цель — площадка покупки, валюта та же, возврат не нужен (usdt_return.mode /
 //! флаг сделки) или его считает возврат группы — ограничения нет. На BSC (всё в USDT) ничего не меняется.
 //! Кто вызывает: relay.rs, manual_relay.rs.
-//! От чего зависит: settlement_market.rs (ticker), usdt_return_deal.rs (wanted), manual_price.rs
+//! От чего зависит: settlement_market.rs (ticker), cash_return_deal.rs (wanted), manual_price.rs
 //! (needs_individual_return).
 //! Настройки: venue.quote_asset, usdt_return.mode — только чтение.
 
@@ -28,7 +28,7 @@ pub(super) fn block(core: &Core, deal: &Deal, to: &VenueId) -> Option<String> {
         return None;
     };
     if there == home
-        || !super::usdt_return_deal::wanted(core, deal)
+        || !super::cash_return_deal::wanted(core, deal)
         || super::manual_price::needs_individual_return(core, deal)
     {
         return None;

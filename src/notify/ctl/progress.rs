@@ -11,7 +11,7 @@
 
 use std::time::Duration;
 
-use crate::core::usdt_transfer::Stage;
+use crate::core::cash_transfer::Stage;
 use crate::settings::read::At;
 
 use super::super::mirror_state::Pending;

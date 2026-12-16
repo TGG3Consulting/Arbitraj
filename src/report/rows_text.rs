@@ -5,13 +5,13 @@
 //! - направление итога (решение 258, Тигран 12.11: «Каждое направление имеет свой лимит. Все.»): пара «площадка × тип
 //!   направления» — «BingX → DEX», «DEX → BingX», «BingX → биржа» (биржа ↔ биржа — у биржи ПОКУПКИ), «DEX ↔ DEX» — та же
 //!   функция, что у бота в итоге дня и дневных лимитах (core/day_pair.rs of_kinds);
-//! - состояние возврата USDT по частям (core/usdt_return_state.rs) и его затраты (core/deal_return_cost.rs known);
+//! - состояние возврата USDT по частям (core/cash_return_state.rs) и его затраты (core/deal_return_cost.rs known);
 //! - части плана из строк расчёта (core/costs.rs → Calc.costs в Deal.plan): запас на движение цены (PriceMoveReserve) и
 //!   затраты возврата USDT (строки этапа «возврат USDT»), только вычитаемые (не в цене, не в количестве), как costs_usdt;
 //! - подписи видов затрат (CostKind) для колонок разбивки.
 //!
 //! Кто вызывает: report/rows.rs.
-//! От чего зависит: core/deal.rs, core/deal_text.rs, core/day_pair.rs, core/usdt_return_state.rs, core/usdt_return_parts.rs,
+//! От чего зависит: core/deal.rs, core/deal_text.rs, core/day_pair.rs, core/cash_return_state.rs, core/cash_return_parts.rs,
 //! core/deal_return_cost.rs, core/types (CostKind), notify/human.rs (venue, money).
 //! Настройки: нет.
 
@@ -20,9 +20,9 @@ use std::collections::BTreeSet;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
+use crate::core::cash_return_state::UsdtReturn;
 use crate::core::deal::{Deal, Step};
 use crate::core::types::CostKind;
-use crate::core::usdt_return_state::UsdtReturn;
 use crate::notify::human::{money, venue};
 
 /// Статус сделки для человека. Ошибок нет.
@@ -83,7 +83,7 @@ fn part(p: &UsdtReturn) -> String {
 
 /// Состояние возврата USDT сделки: части через «; »; возврата нет — причина или «не нужен». Ошибок нет.
 pub fn usdt_return(d: &Deal) -> String {
-    let parts = crate::core::usdt_return_parts::all(d);
+    let parts = crate::core::cash_return_parts::all(d);
     if parts.is_empty() {
         return match &d.usdt_return_skip {
             Some(why) => format!("нет: {why}"),

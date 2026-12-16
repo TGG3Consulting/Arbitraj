@@ -369,7 +369,7 @@ async fn withdraw_rejected_is_never_retried_by_rules() {
 /// сразу «USDT не вернулись» на площадке; отказ «заблокировано» (WithdrawLocked) — повтор, как раньше.
 #[tokio::test]
 async fn usdt_return_not_retried_after_withdraw_rejected() {
-    use arb::core::usdt_return_state::UsdtReturn;
+    use arb::core::cash_return_state::UsdtReturn;
     let d = dir("usdt");
     let (core, s, journal) = start(&d).await;
     set(&s, "usdt.return_retry_s", json!(1)).await;
@@ -385,7 +385,7 @@ async fn usdt_return_not_retried_after_withdraw_rejected() {
         price_moved: false,
     };
     let amount = Decimal::from(83);
-    let again = arb::core::usdt_return_retry::fail(&core, &x.id, amount, (&from, &to), 0, &e).await;
+    let again = arb::core::cash_return_retry::fail(&core, &x.id, amount, (&from, &to), 0, &e).await;
     assert!(!again, "повтора нет");
     let y = deal_of(&core, &x.id);
     assert!(
@@ -406,7 +406,7 @@ async fn usdt_return_not_retried_after_withdraw_rejected() {
         price_moved: false,
     };
     assert!(
-        arb::core::usdt_return_retry::fail(&core, &x.id, amount, (&from, &to), 0, &locked).await
+        arb::core::cash_return_retry::fail(&core, &x.id, amount, (&from, &to), 0, &locked).await
     );
 }
 

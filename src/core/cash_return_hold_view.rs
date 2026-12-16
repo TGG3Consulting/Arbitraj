@@ -1,13 +1,13 @@
-//! Файл: core/usdt_hold_view.rs
+//! Файл: core/cash_return_hold_view.rs
 //! Что делает: решение 405 (t191, ревью 4, Н2) — резерв возвратов USDT на экране «Ручное управление»: по каждой
-//! площадке (у DEX — кошельку) строки резерва (usdt_hold.rs held — те же суммы, что вычитаются из свободного у покупки,
+//! площадке (у DEX — кошельку) строки резерва (cash_return_hold.rs held — те же суммы, что вычитаются из свободного у покупки,
 //! ручного перевода и чужих перегонов): сделка, что ждёт (общий возврат группы, возврат идёт, ждёт повтора, не
 //! вернулись — ждут человека), сумма. «Не вернулись» резервируется до кнопки человека (ответ Тиграна 18.11) — старая
-//! запись уменьшает покупки, пока её не разберут; у такой строки — ключ части (usdt_return_parts::key: ID сделки у
+//! запись уменьшает покупки, пока её не разберут; у такой строки — ключ части (cash_return_parts::key: ID сделки у
 //! первой части, «ID@площадка» у остальных), экран рисует кнопки записи «u.<ключ>» («Перегнать», «Перегнано
 //! вручную»), те же, что в разделе «USDT не вернулись».
 //! Кто вызывает: manual_return.rs (Core::manual — reserves).
-//! От чего зависит: usdt_hold.rs, unsettled.rs, usdt_return_parts.rs, usdt_return_state.rs, engine.rs, trade_ops.rs.
+//! От чего зависит: cash_return_hold.rs, unsettled.rs, cash_return_parts.rs, cash_return_state.rs, engine.rs, trade_ops.rs.
 //! Настройки: нет.
 
 use std::collections::BTreeSet;
@@ -18,8 +18,8 @@ use serde::Serialize;
 use crate::core::types::{DexAccountId, VenueId};
 use crate::gateway::contract::VenueKind;
 
+use super::cash_return_state::UsdtReturn;
 use super::engine::{Core, lk};
-use super::usdt_return_state::UsdtReturn;
 
 /// Строка резерва для экрана.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -48,7 +48,7 @@ fn places(core: &Core) -> BTreeSet<(String, Option<String>)> {
         if let Some((v, _)) = d.group.as_ref().and_then(|g| g.wait.as_ref()) {
             venues.push(v);
         }
-        for p in super::usdt_return_parts::all(d) {
+        for p in super::cash_return_parts::all(d) {
             if matches!(
                 p,
                 UsdtReturn::Pending { .. }
@@ -65,7 +65,7 @@ fn places(core: &Core) -> BTreeSet<(String, Option<String>)> {
     out
 }
 
-/// Ключ части «не вернулись» сделки на площадке (как usdt_return_parts::key); None — там не «не вернулись». Ошибок нет.
+/// Ключ части «не вернулись» сделки на площадке (как cash_return_parts::key); None — там не «не вернулись». Ошибок нет.
 fn not_returned_key(core: &Core, deal: &str, v: &VenueId) -> Option<String> {
     let deals = lk(&core.inner.deals);
     let d = deals.get(deal)?;
@@ -96,7 +96,7 @@ pub fn rows(core: &Core) -> Vec<Row> {
         }
         let wallet = if cex { None } else { wallet };
         let acc = wallet.clone().map(DexAccountId);
-        let h = super::usdt_hold::held(core, &v, acc.as_ref());
+        let h = super::cash_return_hold::held(core, &v, acc.as_ref());
         for (deal, what, amount) in h.lines {
             if !seen.insert((venue.clone(), deal.clone(), what.clone())) {
                 continue;

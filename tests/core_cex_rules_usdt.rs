@@ -15,9 +15,9 @@ mod usdt_return_common;
 use std::time::Duration;
 
 use arb::core::Core;
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::Step;
 use arb::core::types::{CommandSource, ManualAction, ManualCommand, VenueId};
-use arb::core::usdt_return_state::UsdtReturn;
 use arb::gateway::contract::VenueKind;
 use arb::settings::value::Scope;
 use rust_decimal::Decimal;

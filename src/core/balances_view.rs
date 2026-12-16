@@ -2,7 +2,7 @@
 //! Что делает: типы памяти панели «Балансы» (решения 144, 174, 176; вынесено из balances_cache.rs — размер файла):
 //! ответ биржи (счета, строки, кнопка «Продать»), ответ кошелька DEX, JSON панели (как GET /api/balances/{venue}) и
 //! свободные USDT торгового счёта (для перевода USDT).
-//! Кто вызывает: core/balances_cache.rs, core/usdt_sources.rs, api/balances.rs, notify/ctl/*.
+//! Кто вызывает: core/balances_cache.rs, core/cash_sources.rs, api/balances.rs, notify/ctl/*.
 //! От чего зависит: rust_decimal, chrono, serde_json.
 //! Настройки: нет.
 

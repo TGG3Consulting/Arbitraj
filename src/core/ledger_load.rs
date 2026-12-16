@@ -11,7 +11,7 @@
 //! Решение 497 (S1, Р17.1): сделка, чья продажа шла при остановке, — Halted «выясняется после перезапуска», исход
 //! выясняет core/restart_resolve.rs (не вышло — interrupt, как раньше).
 //! Кто вызывает: engine.rs (через ledger::load), core/restart_resolve.rs (interrupt).
-//! От чего зависит: ledger.rs (save, KIND), persist.rs, daily.rs, daily_value.rs, usdt_return_state.rs, deal.rs,
+//! От чего зависит: ledger.rs (save, KIND), persist.rs, daily.rs, daily_value.rs, cash_return_state.rs, deal.rs,
 //! deal_return_cost.rs, deal_closed.rs, group_notice.rs.
 //! Настройки: нет.
 
@@ -82,7 +82,7 @@ pub async fn load(core: &Core) {
                 continue;
             }
             interrupt(core, &mut d).await;
-        } else if super::usdt_return_state::on_restart(core, &mut d).await {
+        } else if super::cash_return_state::on_restart(core, &mut d).await {
             // Решение 138: возврат USDT закрытой сделки прерван перезапуском — «не вернулись», страховка.
             super::deal_return_cost::apply(&mut d);
             let notice = super::deal_closed::take_ready(&mut d);
@@ -114,7 +114,7 @@ pub async fn load(core: &Core) {
                 g.wait = None;
             }
             let why = "перезапуск: общий возврат USDT группы докупки не состоялся (решение 394)";
-            super::usdt_return_deal::not_returned(core, &mut d, amount, &from, why).await;
+            super::cash_return_deal::not_returned(core, &mut d, amount, &from, why).await;
             super::deal_return_cost::apply(&mut d);
             let notice = super::deal_closed::take_ready(&mut d);
             save(core, &d).await;

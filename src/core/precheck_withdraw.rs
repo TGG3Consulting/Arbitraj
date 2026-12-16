@@ -198,7 +198,7 @@ pub enum Held {
 }
 
 /// Сколько удержано от вывода на бирже A — контракт withdraw_hold с котируемой монетой, в ней же по живым ценам.
-/// Тот же расчёт — у ручного перевода USDT (решение 176, usdt_transfer_plan.rs). Принимает: ядро, биржу, котируемую.
+/// Тот же расчёт — у ручного перевода USDT (решение 176, cash_transfer_plan.rs). Принимает: ядро, биржу, котируемую.
 /// Возвращает: Held. Ошибки: сбой запроса удержаний («не торгуем вслепую»), нет цены удержания.
 pub async fn held(core: &Core, a: &VenueId, quote: &str) -> Result<Held, String> {
     let gw = core.inner.deps.gw.get(a).await.map_err(|e| e.message)?;

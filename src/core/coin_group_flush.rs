@@ -7,7 +7,7 @@
 //!   сохранениями (решение 489: держатель сети не пропадает, сумма не задваивается), в базу — сохранением;
 //! - перегон готовится у носителя ОДНОЙ частью учёта на всю сумму (состояние «идёт»); сумма выше максимума вывода
 //!   площадки (справочник сетей ядра) — куски не больше максимума (pieces), уходят ПО ОЧЕРЕДИ в той же задаче
-//!   перегона, каждый со своим ID вывода (usdt_return_pieces.rs); ниже минимума — одним выводом, как у одиночной;
+//!   перегона, каждый со своим ID вывода (cash_return_pieces.rs); ниже минимума — одним выводом, как у одиночной;
 //! - носитель уже известил о своём закрытии — «Итог группы» уйдёт отдельным сообщением по концу возврата
 //!   (group_notice.rs, Н4);
 //! - сохраняется СНАЧАЛА носитель (Pending на всю сумму и список сделок группы в GroupSum.deals), потом остальные
@@ -17,12 +17,12 @@
 //! носителя, до остальных — у остальных wait, но их ID есть в GroupSum.deals сохранённого носителя → при запуске они
 //! «в общем возврате в сделке …» (ledger_load.rs), у носителя — «не вернулись» на всю сумму (ничего не числится
 //! дважды и ничего не теряется); после всех — у носителя «не вернулись» на всю сумму (или на остаток кусков), у
-//! остальных возврата нет («Перегнать» по сделке с общим возвратом — отказ, manual_usdt.rs retry_block).
+//! остальных возврата нет («Перегнать» по сделке с общим возвратом — отказ, manual_cash.rs retry_block).
 //! Кто вызывает: coin_group.rs (after_close, spawn_if_last).
-//! От чего зависит: coin_group.rs (Part), deal_group.rs, usdt_return_deal.rs (start_parts), group_notice.rs,
-//! deal_closed.rs, ledger.rs (save), usdt_return.rs (USDT площадки), transfers.rs (сеть вывода), dirctx_venue.rs
+//! От чего зависит: coin_group.rs (Part), deal_group.rs, cash_return_deal.rs (start_parts), group_notice.rs,
+//! deal_closed.rs, ledger.rs (save), cash_return.rs (USDT площадки), transfers.rs (сеть вывода), dirctx_venue.rs
 //! (запись справочника сетей), engine.rs.
-//! Настройки: через usdt_return.rs и transfers.rs (venue.quote_asset, venue.bsc_network).
+//! Настройки: через cash_return.rs и transfers.rs (venue.quote_asset, venue.bsc_network).
 
 use rust_decimal::Decimal;
 
@@ -33,7 +33,7 @@ use super::deal_group::GroupSum;
 use super::engine::{Core, lk};
 
 /// Что делает: максимум вывода USDT площадки возврата `v` — в той же сети, которой идёт сам вывод (ревью 4 t179, Н11):
-/// USDT площадки — как у перегона (usdt_return::usdt: тикер venue.quote_asset, адрес USDT ядра), сеть — как у вывода
+/// USDT площадки — как у перегона (cash_return::usdt: тикер venue.quote_asset, адрес USDT ядра), сеть — как у вывода
 /// (transfers::network: своя запись справочника сетей площадки, иначе venue.bsc_network), запись справочника — по
 /// тикеру и этой сети (dirctx_venue::quote_network). Было: сеть прямо из venue.bsc_network — у площадки, чья запись
 /// справочника названа иначе, максимум брался из другой записи или не находился. Принимает: ядро, площадку.
@@ -45,7 +45,7 @@ pub(super) fn return_parts(
     total: Decimal,
     own: super::cex_net::Own,
 ) -> (Option<Decimal>, Vec<(VenueId, Decimal)>) {
-    let info = super::usdt_return::route_asset(core, v, to, own)
+    let info = super::cash_return::route_asset(core, v, to, own)
         .ok()
         .and_then(|usdt| {
             let net = super::transfers::network(core, &usdt, v).ok()?;
@@ -161,13 +161,13 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     lead.note(format!("{why} (решение 394)"));
     let own = super::cex_net::Own::Coin(lead.direction.asset.chain.as_ref());
     let (max, split) = return_parts(core, &bearer.from, &lead.direction.buy_on, total, own);
-    let mut jobs = Box::pin(super::usdt_return_deal::start_parts(
+    let mut jobs = Box::pin(super::cash_return_deal::start_parts(
         core,
         &mut lead,
         vec![(bearer.from.clone(), total)],
     ))
     .await;
-    // Ревью 3, Б1: выше максимума вывода — куски по очереди в ОДНОЙ задаче и одной части учёта (usdt_return_pieces.rs).
+    // Ревью 3, Б1: выше максимума вывода — куски по очереди в ОДНОЙ задаче и одной части учёта (cash_return_pieces.rs).
     if split.len() > 1
         && let Some(j) = jobs.first_mut()
     {
@@ -197,7 +197,7 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
         (None, None)
     };
     // Решение 489 (ревью 4): носитель и остальные — в учёт памяти одним захватом замка: читатели ожиданий и частей
-    // (резерв возвратов usdt_hold.rs, просадка drawdown_pending.rs, держатель сети net_hold.rs) видят либо всё до
+    // (резерв возвратов cash_return_hold.rs, просадка drawdown_pending.rs, держатель сети net_hold.rs) видят либо всё до
     // общего возврата, либо всё после — без задвоения суммы и без пропажи держателя. Порядок записи в базу — прежний.
     {
         let mut deals = lk(&core.inner.deals);

@@ -18,10 +18,10 @@ use std::collections::HashMap;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
+use arb::core::cash_transfer_check::deposit_min_known;
 use arb::core::dirctx::DirCtx;
 use arb::core::registry::Presence;
 use arb::core::types::{Asset, CoinNetworkInfo, Direction, VenueId};
-use arb::core::usdt_transfer_check::deposit_min_known;
 use arb::venues::xt::networks_parse;
 
 /// Записанный ответ (JSON целиком, {rc, mc, ma, result}) → result.

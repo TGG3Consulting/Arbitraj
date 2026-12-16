@@ -1,8 +1,8 @@
-//! Файл: core/manual_usdt.rs
+//! Файл: core/manual_cash.rs
 //! Что делает: «USDT не вернулись» на экране «Ручное управление» (решение 163, Тигран 05.11.2026): закрытая сделка,
 //! чья выручка USDT не вернулась на площадку покупки (Deal.usdt_return = NotReturned: все повторы неудачны, исход
 //! неизвестен, повторов нет), — запись с кнопками «Перегнать» (ещё одна попытка возврата той же командой ядра —
-//! usdt_return_attempt::attempt: сумма части) и «Перегнано вручную» (человек перевёл
+//! cash_return_attempt::attempt: сумма части) и «Перегнано вручную» (человек перевёл
 //! сам: возврат помечается «вручную», в журнал — кто нажал; решение 236, дополнение п. 2 (техлид 09.11): бот спрашивает,
 //! сколько USDT зачислено, — затраты возврата = сумма части − зачислено идут в итог сделки, как у «вернулись»; «-» —
 //! не знает: затраты не входят, пометка). Кнопки «Продать» нет — уже продано. В Telegram запись
@@ -12,14 +12,14 @@
 //! выручки); недоступна — текст записи «Перегнать» не предлагает, только «Перегнано вручную».
 //! Решение 227: запись — на каждую ЧАСТЬ возврата «не вернулись» (часть = площадка, где лежат USDT); «Перегнать» —
 //! ровно сумма части (не свободный баланс), свободно меньше — попытка ничего не отправляет (кроме нехватки в пределах
-//! допуска usdt.return_tolerance_usd — тогда свободный остаток, usdt_return_attempt.rs).
+//! допуска usdt.return_tolerance_usd — тогда свободный остаток, cash_return_attempt.rs).
 //! Кто вызывает: core/manual_feed.rs (записи), core/commands.rs (команды UsdtRetry, UsdtReturnedManually),
 //! core/manual_return.rs (Core::manual — таблица экрана; список сделок — Core::usdt_not_returned в manual_feed.rs).
-//! От чего зависит: usdt_return_attempt.rs, usdt_return_pieces.rs (решение 394: остаток общего возврата группы выше
-//! максимума вывода — кусками), usdt_return_state.rs, manual_rows.rs (btn), deal.rs, ledger.rs,
-//! deal_return_cost.rs (затраты «перегнано вручную»), manual_usdt_credit.rs (кнопка с вводом и разбор ответа),
-//! usdt_return_claim.rs (занятость части на время команды).
-//! Настройки: нет (повторы — usdt.return_retry_s, usdt.return_retries_max в usdt_return_retry.rs).
+//! От чего зависит: cash_return_attempt.rs, cash_return_pieces.rs (решение 394: остаток общего возврата группы выше
+//! максимума вывода — кусками), cash_return_state.rs, manual_rows.rs (btn), deal.rs, ledger.rs,
+//! deal_return_cost.rs (затраты «перегнано вручную»), manual_cash_credit.rs (кнопка с вводом и разбор ответа),
+//! cash_return_claim.rs (занятость части на время команды).
+//! Настройки: нет (повторы — usdt.return_retry_s, usdt.return_retries_max в cash_return_retry.rs).
 
 use rust_decimal::Decimal;
 
@@ -28,22 +28,22 @@ use crate::gateway::urgency::{self, Urgency};
 use crate::notify::human as hu;
 use crate::storage::journal::Level;
 
+use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
 use super::engine::{Core, lk};
 use super::manual_rows::btn;
-use super::usdt_return_state::{self as st, UsdtReturn};
 
 /// Записи «USDT не вернулись» сделки — по одной на каждую часть возврата в этом состоянии (решение 227). Принимает:
 /// сделку. Возвращает: записи (пусто — ни одной такой части). Ошибок нет.
 pub fn usdt_records(core: &Core, d: &Deal) -> Vec<ManualRecord> {
-    super::usdt_return_parts::all(d)
+    super::cash_return_parts::all(d)
         .into_iter()
         .filter_map(|p| usdt_record(core, d, p))
         .collect()
 }
 
 /// Запись «USDT не вернулись» части с кнопками «Перегнать» и «Перегнано вручную». Решение 227: ключ записи и поле
-/// deal_id команд — ключ части (usdt_return_parts::key: первая часть — id сделки, остальные — «<id>@<площадка>»).
+/// deal_id команд — ключ части (cash_return_parts::key: первая часть — id сделки, остальные — «<id>@<площадка>»).
 /// Принимает: ядро (монета площадки части — аудит Base/Ethereum, quote_unit.rs), сделку, часть. Возвращает: запись или
 /// None — часть не в состоянии «не вернулись». Ошибок нет.
 fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord> {
@@ -53,7 +53,7 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
     else {
         return None;
     };
-    let key = super::usdt_return_parts::key(d, at);
+    let key = super::cash_return_parts::key(d, at);
     let (id, v, to, sum) = (&d.id, &at.0, &d.direction.buy_on.0, amount.round_dp(4));
     // «Продано вручную» (решение 100): выручку человека перегоняет только человек; решение 224 — выручку продаж бота
     // «Перегнать» перегоняет (retry_block).
@@ -108,7 +108,7 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
                 block,
                 false,
             ),
-            super::manual_usdt_credit::button(&key, id, (v, to), sum, &unit),
+            super::manual_cash_credit::button(&key, id, (v, to), sum, &unit),
         ],
     })
 }
@@ -125,7 +125,7 @@ pub fn retry_block(d: &Deal, at: &VenueId, to: &VenueId) -> Option<String> {
         ));
     }
     if let Some(w) = &d.usdt_return_skip
-        && super::usdt_return_parts::sold_at(d, at) <= Decimal::ZERO
+        && super::cash_return_parts::sold_at(d, at) <= Decimal::ZERO
     {
         return Some(format!("бот выручку этой сделки не перегоняет: {w}"));
     }
@@ -161,19 +161,19 @@ async fn take(
     retry: bool,
     usdt: Option<&str>,
 ) -> Result<Option<String>, String> {
-    let (deal, part) = super::usdt_return_parts::parse(key);
+    let (deal, part) = super::cash_return_parts::parse(key);
     let venue = {
         let deals = lk(&core.inner.deals);
         let Some(d) = deals.get(deal) else {
             return Ok(None);
         };
-        let Some(p) = super::usdt_return_parts::get(d, part.as_ref()) else {
+        let Some(p) = super::cash_return_parts::get(d, part.as_ref()) else {
             return Ok(None);
         };
         p.venue().clone()
     };
-    // Вторая кнопка той же части, пока идёт эта, — отказ (usdt_return_claim.rs).
-    let _claim = super::usdt_return_claim::claim(deal, &venue)?;
+    // Вторая кнопка той же части, пока идёт эта, — отказ (cash_return_claim.rs).
+    let _claim = super::cash_return_claim::claim(deal, &venue)?;
     let mut credited = None;
     let mut delta = Decimal::ZERO;
     let (d, amount, at, to) = {
@@ -182,7 +182,7 @@ async fn take(
             return Ok(None);
         };
         let Some(UsdtReturn::NotReturned { mut amount, at, .. }) =
-            super::usdt_return_parts::get(d, part.as_ref()).cloned()
+            super::cash_return_parts::get(d, part.as_ref()).cloned()
         else {
             return Ok(None);
         };
@@ -194,13 +194,13 @@ async fn take(
             // Решение 224: у «Продано вручную» — не больше выручки продаж бота на площадке части (решение 227; выручку
             // человека бот не трогает).
             if d.usdt_return_skip.is_some() {
-                amount = amount.min(super::usdt_return_deal::amount_of(core, d, &at));
+                amount = amount.min(super::cash_return_deal::amount_of(core, d, &at));
             }
             // Ревью 08.11: у старых сделок (до 227) — не больше своей выручки на площадке части.
-            amount = super::usdt_return_deal::own_cap(core, d, &at, amount);
+            amount = super::cash_return_deal::own_cap(core, d, &at, amount);
             // Решение 405 (ревью 6, Н1): новая попытка — записи «вывод принят» прошлых попыток этой площадки снять.
-            super::usdt_accepted::new_attempt(d, &at);
-            super::usdt_return_parts::put(
+            super::cash_accepted::new_attempt(d, &at);
+            super::cash_return_parts::put(
                 d,
                 UsdtReturn::Pending {
                     amount,
@@ -213,8 +213,8 @@ async fn take(
                 at.0, to.0
             ));
         } else {
-            credited = super::manual_usdt_credit::parse(usdt, amount)?;
-            super::usdt_return_parts::put(
+            credited = super::manual_cash_credit::parse(usdt, amount)?;
+            super::cash_return_parts::put(
                 d,
                 UsdtReturn::Manual {
                     amount,
@@ -246,12 +246,12 @@ async fn take(
     super::deal_return_cost::after(core, &d, delta).await;
     let text = if retry {
         // Решение 394 (ревью 4 t179, Н8): остаток общего возврата группы выше максимума вывода — кусками по очереди
-        // (usdt_return_pieces.rs); иначе (и без группы — как раньше) — одна попытка.
+        // (cash_return_pieces.rs); иначе (и без группы — как раньше) — одна попытка.
         let tag = format!(
             "m{}",
             chrono::Utc::now().timestamp_millis().rem_euclid(1_000_000)
         );
-        if !super::usdt_return_pieces::start_manual(core, deal, amount, (&at, &to), &tag) {
+        if !super::cash_return_pieces::start_manual(core, deal, amount, (&at, &to), &tag) {
             start(core, deal, amount, at.clone(), to.clone(), who);
         }
         format!(
@@ -294,7 +294,7 @@ fn start(core: &Core, deal: &str, cap: Decimal, at: VenueId, to: VenueId, who: &
             // Решение 201: ждать конец паузы площадки после 429 (patience_scope.rs).
             let res = super::patience_scope::with(
                 &c,
-                super::usdt_return_attempt::attempt(&c, &d, cap, (&at, &to), &tag),
+                super::cash_return_attempt::attempt(&c, &d, cap, (&at, &to), &tag),
             )
             .await;
             match res {
@@ -306,7 +306,7 @@ fn start(core: &Core, deal: &str, cap: Decimal, at: VenueId, to: VenueId, who: &
                         r.credited,
                         r.tail(&super::quote_unit::of(&c, &at))
                     );
-                    // Решение 236: затраты возврата — в итог сделки (usdt_return_state::set).
+                    // Решение 236: затраты возврата — в итог сделки (cash_return_state::set).
                     let state = r.done(sent, at, to);
                     st::set(&c, &d, state, &t).await;
                 }

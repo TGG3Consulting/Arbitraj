@@ -128,12 +128,12 @@ impl Core {
         let halted = self.halted();
         // Решение 156: записи с кнопками — экран рисует кнопки из них (те же, что уходят в Telegram).
         let records = self.manual_records();
-        // Решение 163: закрытые сделки, чьи USDT не вернулись (manual_usdt.rs).
+        // Решение 163: закрытые сделки, чьи USDT не вернулись (manual_cash.rs).
         let usdt = self.usdt_not_returned();
         // Решение 405 (ответ Тиграна на ревью Н3): ручные действия, ждущие окончания сделок монеты (manual_wait.rs).
         let waits = super::manual_wait::list(self);
-        // Решение 405 (ревью 4, Н2): резерв возвратов USDT по площадкам и кошелькам (usdt_hold_view.rs).
-        let reserves = super::usdt_hold_view::rows(self);
+        // Решение 405 (ревью 4, Н2): резерв возвратов USDT по площадкам и кошелькам (cash_return_hold_view.rs).
+        let reserves = super::cash_return_hold_view::rows(self);
         serde_json::json!({
             "alerts": alerts, "holdings": holdings, "halted": halted, "usdt": usdt, "records": records,
             "waits": waits, "reserves": reserves

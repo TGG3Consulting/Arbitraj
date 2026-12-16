@@ -1,11 +1,11 @@
 //! Файл: notify/ctl/transfer_input.rs
 //! Что делает: диалог «Перевести USDT» чата «Управление» (решение 176; продолжение transfer_press.rs — размер файла):
 //! «Ввести сумму» — вопрос с ForceReply, ответ числом → сводка (или шаг «Сколько» с причиной); «Отправить» — сводка
-//! заново (проверка ядра usdt_transfer_plan::quote), вопрос «Да, перевести USDT» с суммой, комиссией, сколько дойдёт и
+//! заново (проверка ядра cash_transfer_plan::quote), вопрос «Да, перевести USDT» с суммой, комиссией, сколько дойдёт и
 //! направлением (press_confirm.rs ask) → команда ядра TransferUsdt; диалог при этом закрывается (второе «Отправить» —
 //! «экран устарел»).
 //! Кто вызывает: notify/ctl/transfer_press.rs (ctl_transfer), notify/ctl/press.rs (ctl_message).
-//! От чего зависит: ctl/sessions.rs, ctl/transfer.rs (n), core/usdt_sources.rs, core/usdt_transfer_plan.rs,
+//! От чего зависит: ctl/sessions.rs, ctl/transfer.rs (n), core/cash_sources.rs, core/cash_transfer_plan.rs,
 //! press_confirm.rs (ask), tg_methods.rs (force_reply).
 //! Настройки: notify.dialog_ttl_s, ui.balances_refresh_ms (через Core::balances_age).
 //!
@@ -13,10 +13,10 @@
 
 use rust_decimal::Decimal;
 
+use crate::core::cash_sources as src;
+use crate::core::cash_transfer_check::End;
+use crate::core::cash_transfer_plan as plan;
 use crate::core::types::ManualAction;
-use crate::core::usdt_sources as src;
-use crate::core::usdt_transfer_check::End;
-use crate::core::usdt_transfer_plan as plan;
 use crate::storage::journal::Level;
 
 use super::super::mirror_state::Pending;
@@ -101,7 +101,7 @@ impl Ctx<'_> {
     }
 }
 
-/// Вопрос «Да, перевести USDT» с суммой, комиссией и направлением по свежей сводке ядра (usdt_transfer_plan::quote —
+/// Вопрос «Да, перевести USDT» с суммой, комиссией и направлением по свежей сводке ядра (cash_transfer_plan::quote —
 /// та же проверка, что у интерфейса и команды). Решение 408: и кнопки тревог (notify/press_event_money.rs).
 /// Принимает: ядро, откуда, куда, сумму (None — всё, что можно вывести). Возвращает: ожидание с TransferUsdt.
 /// Ошибки: «Перевести нельзя: причина».

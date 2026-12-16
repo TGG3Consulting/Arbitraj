@@ -15,13 +15,13 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use arb::core::Core;
+use arb::core::cash_return_deal::{bot_part, bot_sold};
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::types::{
     CommandSource, DexAccountId, Fee, ManualAction, ManualCommand, Side, TradeRequest, TradeResult,
     TradeStatus, VenueId,
 };
-use arb::core::usdt_return_deal::{bot_part, bot_sold};
-use arb::core::usdt_return_state::UsdtReturn;
 use rust_decimal::Decimal;
 use usdt_return_common::{dir, doge, entries, start, wait_state};
 

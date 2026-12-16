@@ -18,9 +18,9 @@ use tokio::net::TcpListener;
 use super::guard::{self, Guard};
 use super::state::AppState;
 use super::{
-    balances, check, coins, control, core_api, delist, deposit_hold, dex, dex_dry, dex_executor,
-    dex_graph, dex_key, episodes, first_run, journal, pool_cond_stat, raw_log, report, rules,
-    rules_meta, secrets, settings, settings_io, static_ui, tip_share, uncapped, usdt_transfer,
+    balances, cash_transfer, check, coins, control, core_api, delist, deposit_hold, dex, dex_dry,
+    dex_executor, dex_graph, dex_key, episodes, first_run, journal, pool_cond_stat, raw_log,
+    report, rules, rules_meta, secrets, settings, settings_io, static_ui, tip_share, uncapped,
     venues, wallet_queue, wallets, wallets_dex, windows, ws,
 };
 
@@ -166,8 +166,8 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/gas-buy/plan", get(super::gas_buy::plan))
         .route("/api/check/telegram", post(check::telegram))
         .route("/api/check/telegram/{role}", post(check::telegram_role))
-        .route("/api/usdt-transfer/sources", get(usdt_transfer::sources))
-        .route("/api/usdt-transfer/quote", post(usdt_transfer::quote))
+        .route("/api/usdt-transfer/sources", get(cash_transfer::sources))
+        .route("/api/usdt-transfer/quote", post(cash_transfer::quote))
         .route("/api/check/venue/{id}", post(check::venue))
         .route("/api/check/channel/{venue}/{id}", post(check::channel))
         .route("/api/check/executor/{venue}", post(check::executor))

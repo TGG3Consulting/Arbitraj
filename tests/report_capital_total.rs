@@ -23,12 +23,12 @@ mod size_common;
 use std::collections::BTreeSet;
 
 use alloy_primitives::B256;
+use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::types::{
     ChainTx, CostKind, DexRoute, PoolRef, RouteHop, RouteLeg, RouteMode, SendMethod, Side,
     Transfer, TransferStatus, TxOutcome, VenueId,
 };
-use arb::core::usdt_return_state::UsdtReturn;
 use arb::gateway::contract::VenueKind;
 use arb::report::rows_time::{Window, calendar_from};
 use arb::settings::value::Scope;
@@ -227,7 +227,7 @@ async fn capital_total_equals_results_and_edges() {
         fee_usd: None,
     };
     let note = format!("USDT вернулись: {amount} mexc → bsc_dex, зачислено 27.59");
-    arb::core::usdt_return_state::set(&core, &u.id, done, &note).await;
+    arb::core::cash_return_state::set(&core, &u.id, done, &note).await;
     // Возврат «идёт» — занято до выгрузки.
     let mut q = deal(9, "q");
     bought(&mut q);

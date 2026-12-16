@@ -5,7 +5,7 @@
 //! файле учёта ledger.sqlite (storage/ledger_db.rs): запись — своим писателем в своём потоке ОС, сохранение ждёт только
 //! коммита своей строки (запись журнала, окна, отчёта перед ней встать не может — у файла нет других писателей);
 //! чтение — своим соединением, писателя не ждёт (WAL). Схема таблицы — storage/ledger_db.rs SCHEMA.
-//! Кто вызывает: ledger.rs, gas_stats.rs, manual.rs, transfers.rs, transit.rs, withdraw_seen.rs, low_usdt.rs;
+//! Кто вызывает: ledger.rs, gas_stats.rs, manual.rs, transfers.rs, transit.rs, withdraw_seen.rs, low_cash.rs;
 //! ledger_load.rs, daily_migrate.rs, uncapped_recompute_all.rs (load сделок).
 //! От чего зависит: storage/db.rs (ledger), storage/ledger_db.rs, serde_json, chrono.
 //! Настройки: нет (долговечность записи — ledger.synchronous, применяет storage/write_modes.rs).

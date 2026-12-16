@@ -189,7 +189,7 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
     deal.clear_range();
     if ret {
         // Решения 101 и 235: лучшая площадка после затрат перевода (manual_relay.rs), затем выручка USDT — на площадку
-        // покупки (usdt_return.rs).
+        // покупки (cash_return.rs).
         deal.return_usdt = true;
         deal.note("«Продать и перегнать»: оценка всех площадок, продажа там, где больше после затрат, затем выручка на площадку покупки");
     } else {
@@ -306,7 +306,7 @@ pub async fn sold_manually(
     }
     deal.qty = Decimal::ZERO;
     // Решение 138: продал человек — бот его выручку не двигает (решение 100); не на площадке покупки — страховка.
-    // Решение 224: выручку продаж бота в этой же сделке бот перегоняет сам (usdt_return_deal.rs, шаг prepare).
+    // Решение 224: выручку продаж бота в этой же сделке бот перегоняет сам (cash_return_deal.rs, шаг prepare).
     deal.usdt_return_skip =
         Some("продано вручную человеком — бот выручку не перегоняет (решение 100)".into());
     super::ledger::finish(core, &mut deal, Step::Closed, "продано вручную человеком").await;

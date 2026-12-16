@@ -127,7 +127,7 @@ async fn usdt_return_from_cex_uses_the_buying_wallet_network() {
         ("bsc_dex", bsc, "BEP20"),
         ("mexc", bsc, "BEP20"),
     ] {
-        let asset = arb::core::usdt_return::route_asset(
+        let asset = arb::core::cash_return::route_asset(
             &core,
             &from,
             &v(destination),
@@ -142,7 +142,7 @@ async fn usdt_return_from_cex_uses_the_buying_wallet_network() {
     }
     // When the requested chain is missing, the default chain must never substitute for it.
     assert!(
-        arb::core::usdt_return::route_asset(
+        arb::core::cash_return::route_asset(
             &core,
             &v("bsc_dex"),
             &v("arb_dex"),
@@ -153,7 +153,7 @@ async fn usdt_return_from_cex_uses_the_buying_wallet_network() {
     );
     core.inner.usdt_other.write().unwrap().clear();
     assert!(
-        arb::core::usdt_return::route_asset(
+        arb::core::cash_return::route_asset(
             &core,
             &from,
             &v("arb_dex"),

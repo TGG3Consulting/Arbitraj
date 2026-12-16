@@ -124,7 +124,7 @@ pub fn reset_venue_limit(v: &str) -> Act {
     act(t, format!("c:dv.{v}"))
 }
 
-/// Ключ конца перевода: «площадка» или «площадка/кошелёк» (как core/usdt_transfer_check.rs End::key). Ошибок нет.
+/// Ключ конца перевода: «площадка» или «площадка/кошелёк» (как core/cash_transfer_check.rs End::key). Ошибок нет.
 pub fn end_key(venue: &str, wallet: Option<&str>) -> String {
     match wallet {
         Some(w) => format!("{venue}/{w}"),

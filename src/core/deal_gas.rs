@@ -14,7 +14,7 @@
 //! Открытая сделка (у вызывающего своя копия) — charge; закрытая (возврат USDT после закрытия) — charge_closed: итог
 //! сделки, итог дня (daily::settle с −затратой), итог монеты (gas_stats), журнал — как deal_return_cost::after.
 //! Кто вызывает: trade_ops.rs (собирает), transfers.rs (собирает), executor.rs, sell.rs, relay.rs, manual_relay.rs
-//! (charge), usdt_relay_retry.rs (charge_closed; сделка по ID перегона — relay_owner.rs), cycle_deal.rs (лист approve и
+//! (charge), cash_relay_retry.rs (charge_closed; сделка по ID перегона — relay_owner.rs), cycle_deal.rs (лист approve и
 //! чаевых цикла).
 //! От чего зависит: deal.rs, fills.rs (usdt), convert.rs (GAS_TICKER), ledger.rs, daily.rs, daily_commit.rs,
 //! gas_stats.rs, core/types (ChainTx, TradeResult, Cost), deal_book.rs (статьи затрат и начисления дня, решение 257).

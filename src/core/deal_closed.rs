@@ -10,7 +10,7 @@
 //! момент закрытия, карточка — оттуда же (deal_card.rs), строки «без потолка» — читаются в задании (расчёт к этому
 //! моменту только полнее).
 //! Решение 394: hold — и у первой сделки группы докупки, ждущей общего возврата группы (coin_group.rs).
-//! Кто вызывает: ledger.rs (finish), usdt_return_state.rs (set), ledger_load.rs (после перезапуска).
+//! Кто вызывает: ledger.rs (finish), cash_return_state.rs (set), ledger_load.rs (после перезапуска).
 //! От чего зависит: deal.rs, deal_text.rs, deal_ceiling.rs, deal_card.rs, deal_return_cost.rs, deps.rs (уведомления),
 //! notify/dispatch_queue.rs (later), notify/dispatch_role.rs (tagged_now), notify/alert_card.rs (Snap).
 //! Настройки: нет (событие deal.closed включается на экране уведомлений).

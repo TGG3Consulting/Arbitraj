@@ -2,12 +2,12 @@
 //! Что делает: диалог «Перевести USDT» чата «Управление» (решение 176) — шаги «Откуда» → «Куда» → «Сколько» →
 //! сводка в ОДНОМ сообщении (правится на месте). Каждый шаг перерисовывается с новым номером отрисовки (прежние кнопки
 //! — «экран устарел»). Сумма: «Всё», доли notify.transfer_pct, «Ввести сумму» (ForceReply; число, ≤ можно вывести,
-//! ≥ минимума вывода — проверка ядра usdt_transfer_plan::quote, одна у Telegram, интерфейса и команды). «Отправить» —
+//! ≥ минимума вывода — проверка ядра cash_transfer_plan::quote, одна у Telegram, интерфейса и команды). «Отправить» —
 //! вопрос «Да, перевести USDT» с суммой, комиссией и направлением (press_confirm.rs ask) → команда ядра TransferUsdt;
 //! диалог при этом закрывается (повторное «Отправить» — «экран устарел»).
 //! «Ввести сумму», ответ числом и «Отправить» — transfer_input.rs.
 //! Кто вызывает: notify/ctl/press.rs, notify/press.rs (t:…).
-//! От чего зависит: ctl/transfer.rs (рендер), ctl/sessions.rs, core/usdt_sources.rs, core/usdt_transfer_plan.rs,
+//! От чего зависит: ctl/transfer.rs (рендер), ctl/sessions.rs, core/cash_sources.rs, core/cash_transfer_plan.rs,
 //! press_confirm.rs (ask), tg_methods.rs (force_reply).
 //! Настройки: notify.dialog_ttl_s, notify.transfer_pct, ui.balances_refresh_ms (через Core::balances_age).
 //!
@@ -17,9 +17,9 @@ use std::time::Instant;
 
 use rust_decimal::Decimal;
 
-use crate::core::usdt_sources as src;
-use crate::core::usdt_transfer_check::End;
-use crate::core::usdt_transfer_plan as plan;
+use crate::core::cash_sources as src;
+use crate::core::cash_transfer_check::End;
+use crate::core::cash_transfer_plan as plan;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 

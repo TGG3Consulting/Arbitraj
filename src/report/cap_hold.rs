@@ -10,8 +10,8 @@
 //! - б) остановлена / «Беру на себя» с монетами (Deal.qty > 0, как report/snap.rs holds) — занято до выгрузки; у
 //!   «Беру на себя», возвращённой боту (сделка «<id>r», core/manual_return.rs), — как у сделки «<id>r»;
 //! - в) возврат USDT на площадку покупки (решения 138, 227): все части «вернулись» / «перегнано вручную» — время
-//!   последней записи хронологии «USDT вернулись…» / «Перегнано вручную (…» (usdt_return_job.rs,
-//!   usdt_return_retry.rs, manual_usdt.rs; тексты с первой версии e58ffd7 / 4fbcdc6); часть «идёт» / «ждёт повтора»
+//!   последней записи хронологии «USDT вернулись…» / «Перегнано вручную (…» (cash_return_job.rs,
+//!   cash_return_retry.rs, manual_cash.rs; тексты с первой версии e58ffd7 / 4fbcdc6); часть «идёт» / «ждёт повтора»
 //!   / «не вернулись» — занято до выгрузки (USDT не на площадке покупки);
 //! - г) частей возврата нет — конец сделки (rows_time.rs ended_at): цикл DEX ↔ DEX (покупка и продажа на одной DEX —
 //!   одна атомарная транзакция, решение 85); продано на площадке покупки (Deal.at = buy_on) —
@@ -22,7 +22,7 @@
 //!   занятость считается у исходной: п. 6 аудита).
 //!
 //! Кто вызывает: report/cap_rows.rs.
-//! От чего зависит: core/deal.rs, core/usdt_return_state.rs, report/rows_time.rs (ended_at), notify/human.rs (venue).
+//! От чего зависит: core/deal.rs, core/cash_return_state.rs, report/rows_time.rs (ended_at), notify/human.rs (venue).
 //! Настройки: нет.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -30,8 +30,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
+use crate::core::cash_return_state::UsdtReturn;
 use crate::core::deal::{Deal, Step};
-use crate::core::usdt_return_state::UsdtReturn;
 use crate::notify::human::venue;
 
 use super::rows_time::ended_at;

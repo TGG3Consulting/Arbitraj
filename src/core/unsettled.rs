@@ -2,17 +2,17 @@
 //! Что делает: решение 405 (t191, ревью 3 М2: «held проходит все сделки истории под замком deals на горячем пути
 //! покупки») — набор ID сделок, которые ещё что-то держат (`inner.unsettled`): сделка не закрыта (любой шаг, кроме
 //! «закрыта» и «Беру на себя»), или её выручка ждёт общего возврата группы (Deal.group.wait), или у неё есть часть
-//! возврата USDT, не законченная (не «вернулись» и не «перегнано вручную»). Резерв возвратов (usdt_hold.rs) и монеты
+//! возврата USDT, не законченная (не «вернулись» и не «перегнано вручную»). Резерв возвратов (cash_return_hold.rs) и монеты
 //! других сделок на счёте (remain_others.rs) смотрят только эти сделки — стоимость O(размер набора) поисков в учёте
 //! вместо прохода по всей истории.
 //!
 //! Пополнение — при каждом сохранении сделки (ledger::save), создании (ledger::open), загрузке (ledger_load.rs) и смене
-//! состояния возврата в памяти (usdt_return_state::set); снятие — там же и лениво при чтении (keep = false). Сделка вне
+//! состояния возврата в памяти (cash_return_state::set); снятие — там же и лениво при чтении (keep = false). Сделка вне
 //! набора (закрыта, все части возврата закончены, ничего не ждёт) снова держать ничего не начинает без сохранения:
 //! новые части возврата появляются только у закрытия (ledger::finish → save) и у незаконченных частей (они в наборе).
 //! Блокировки: track — только `unsettled`; drop_ids — `deals`, затем `unsettled` (обратного порядка нигде нет).
-//! Кто вызывает: ledger.rs (save, open), ledger_load.rs, usdt_return_state.rs (set), usdt_hold.rs, remain_others.rs.
-//! От чего зависит: deal.rs, usdt_return_parts.rs, engine.rs.
+//! Кто вызывает: ledger.rs (save, open), ledger_load.rs, cash_return_state.rs (set), cash_return_hold.rs, remain_others.rs.
+//! От чего зависит: deal.rs, cash_return_parts.rs, engine.rs.
 //! Настройки: нет.
 
 use super::deal::{Deal, Step};
@@ -26,7 +26,7 @@ pub fn keep(d: &Deal) -> bool {
     if d.group.as_ref().is_some_and(|g| g.wait.is_some()) {
         return true;
     }
-    super::usdt_return_parts::all(d)
+    super::cash_return_parts::all(d)
         .iter()
         .any(|p| !p.finished())
 }

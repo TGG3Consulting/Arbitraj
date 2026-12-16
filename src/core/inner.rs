@@ -157,7 +157,7 @@ pub struct Inner {
     /// очередь расчёта (coin_ride.rs blocks_new) замок `rides` не берёт. Меняется только под замком `rides`.
     pub rides_live: std::sync::atomic::AtomicUsize,
     /// Решение 405 (t191, ревью 3 М2): ID сделок, которые ещё что-то держат — не закрыты (кроме «Беру на себя») или ждут
-    /// / ведут возврат USDT (core/unsettled.rs). По нему резерв возвратов (usdt_hold.rs) и монеты других сделок на
+    /// / ведут возврат USDT (core/unsettled.rs). По нему резерв возвратов (cash_return_hold.rs) и монеты других сделок на
     /// счёте (remain_others.rs) — без прохода по всей истории учёта. Блокировка: берётся отдельно, не вместе с `deals`.
     pub unsettled: Mutex<HashSet<String>>,
     /// Решение 414: пары «площадка × тип направления», у которых сейчас идёт снятие слепка баланса для лимита просадки
@@ -183,13 +183,13 @@ pub struct Inner {
     /// Решение 176: память панели «Балансы» (биржи и кошельки DEX) — её читает Telegram (balances_cache.rs).
     pub bal_cache: super::balances_cache::Cache,
     /// Решение 176: идущие ручные переводы USDT по отправителю (повторное нажатие — «уже идёт»; ход — для экрана).
-    pub usdt_moves: Mutex<HashMap<String, super::usdt_transfer::Move>>,
+    pub usdt_moves: Mutex<HashMap<String, super::cash_transfer::Move>>,
     /// Статистика газа по монете (gas_stats.rs).
     pub gas: Mutex<HashMap<Asset, CoinGasStats>>,
     /// Алерты «убыток выше порога» и их сделки (manual.rs).
     pub alerts: Mutex<HashMap<String, (StuckAlert, Deal)>>,
     pub(super) sale_quotes: Mutex<HashMap<String, super::sale_price::Ticket>>,
-    /// Алерт «мало USDT» (low_usdt.rs): площадка → ниже порога; площадки, о которых уже записано «не задано».
+    /// Алерт «мало USDT» (low_cash.rs): площадка → ниже порога; площадки, о которых уже записано «не задано».
     pub usdt_below: Mutex<HashMap<VenueId, bool>>,
     pub usdt_alert_unset: Mutex<HashSet<VenueId>>,
     /// Решение 530: сети (площадки DEX), о незаданной валюте которых уже отправлено уведомление в этом запуске.

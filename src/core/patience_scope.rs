@@ -2,7 +2,7 @@
 //! Что делает: решение 201 — срок «терпения» ручной работы и продажи сделки (gateway/patience.rs): пока площадка
 //! выжидает паузу после HTTP 429, запрос ждёт её конец, а не отказывает («Продать сейчас» RWA на Bitget 06.11 —
 //! «пауза после HTTP 429 — ещё 828 мс»). Не задана exec.rate_limit_wait_max_ms — как раньше (отказ сразу).
-//! Кто вызывает: core/commands.rs, manual.rs, manual_halted.rs, manual_usdt.rs (вокруг risk_count::manual), sell.rs.
+//! Кто вызывает: core/commands.rs, manual.rs, manual_halted.rs, manual_cash.rs (вокруг risk_count::manual), sell.rs.
 //! От чего зависит: gateway/patience.rs, settings.
 //! Настройки: exec.rate_limit_wait_max_ms (глобальная, необязательная).
 

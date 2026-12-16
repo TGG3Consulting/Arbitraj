@@ -1,4 +1,4 @@
-//! Файл: core/usdt_return_parts.rs
+//! Файл: core/cash_return_parts.rs
 //! Что делает: решение 227 — возврат выручки USDT закрытой сделки ПО ЧАСТЯМ: часть = площадка, где лежит выручка
 //! продаж сделки (deal.sells по площадкам), сумма части = выручка продаж на этой площадке минус их комиссия в котируемой
 //! монете этой площадки; каждая часть — своим переводом на площадку покупки. Живой случай 20261108104958308JCT
@@ -10,17 +10,17 @@
 //! площадке, где лежат USDT (у каждой площадки не больше одной части).
 //! Ключ части для команд экрана «Ручное управление» и Telegram: первая — id сделки (как раньше), остальные —
 //! «<id>@<площадка>» (поле deal_id команд UsdtRetry / UsdtReturnedManually).
-//! Кто вызывает: usdt_return_deal.rs (части при закрытии), usdt_return_state.rs (set, on_restart),
-//! usdt_return_retry.rs / usdt_return_attempt.rs (часть повтора), manual_usdt.rs, manual_feed.rs, тесты.
-//! От чего зависит: deal.rs, usdt_return_state.rs (UsdtReturn).
+//! Кто вызывает: cash_return_deal.rs (части при закрытии), cash_return_state.rs (set, on_restart),
+//! cash_return_retry.rs / cash_return_attempt.rs (часть повтора), manual_cash.rs, manual_feed.rs, тесты.
+//! От чего зависит: deal.rs, cash_return_state.rs (UsdtReturn).
 //! Настройки: нет (котируемая монета площадки и допуск usdt.return_tolerance_usd — у вызывающего).
 
 use rust_decimal::Decimal;
 
 use crate::core::types::VenueId;
 
+use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
-use super::usdt_return_state::UsdtReturn;
 
 impl UsdtReturn {
     /// Площадка, где лежат USDT этой части (откуда перегон). Ошибок нет.

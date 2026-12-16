@@ -7,7 +7,7 @@
 //! Номера начинаются с времени запуска процесса в мс и только растут — после перезапуска номер старой кнопки не
 //! совпадёт ни с одним новым («экран устарел, откройте меню»). Срок экрана и диалога — notify.dialog_ttl_s.
 //! Кто вызывает: notify/ctl/*.rs, notify/updates*.rs (общая память на все поллеры).
-//! От чего зависит: core/usdt_transfer_plan.rs (End), rust_decimal.
+//! От чего зависит: core/cash_transfer_plan.rs (End), rust_decimal.
 //! Настройки: notify.dialog_ttl_s (передаёт вызывающий).
 
 use std::collections::HashMap;
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 
-use crate::core::usdt_transfer_check::End;
+use crate::core::cash_transfer_check::End;
 
 /// Что на экране.
 #[derive(Debug, Clone, PartialEq, Eq)]

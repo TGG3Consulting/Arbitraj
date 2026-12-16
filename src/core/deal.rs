@@ -143,20 +143,20 @@ pub struct Deal {
     /// маппинг потом поменяли. None — без DEX (биржа ↔ биржа) или сделка до решения 132 (тогда — кошелёк переноса).
     #[serde(default)]
     pub dex_account: Option<crate::core::types::DexAccountId>,
-    /// Решение 138: возврат выручки USDT на площадку покупки после закрытия (usdt_return_deal.rs): идёт / вернулись /
+    /// Решение 138: возврат выручки USDT на площадку покупки после закрытия (cash_return_deal.rs): идёт / вернулись /
     /// не вернулись. None — возврат не нужен (продано на площадке покупки, режим «отдельно») или сделка до решения 138.
     #[serde(default)]
-    pub usdt_return: Option<super::usdt_return_state::UsdtReturn>,
+    pub usdt_return: Option<super::cash_return_state::UsdtReturn>,
     /// Решение 227: остальные части возврата — выручка продаж на других площадках (кроме площадки покупки), каждая своим
-    /// переводом (usdt_return_parts.rs); usdt_return — первая часть. Возврат закончен, когда закончены все части.
+    /// переводом (cash_return_parts.rs); usdt_return — первая часть. Возврат закончен, когда закончены все части.
     /// Пусто — одна часть (и у сделок до решения 227).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub usdt_return_parts: Vec<super::usdt_return_state::UsdtReturn>,
+    pub usdt_return_parts: Vec<super::cash_return_state::UsdtReturn>,
     /// Решение 405 (ревью 4 Б2, ревью 5 Н1): выводы перегонов USDT этой сделки, принятые площадкой (ответ на запрос
-    /// вывода; usdt_accepted.rs) — в учёте, чтобы и после перезапуска («идёт» → «не вернулись») резерв части не стоял
+    /// вывода; cash_accepted.rs) — в учёте, чтобы и после перезапуска («идёт» → «не вернулись») резерв части не стоял
     /// поверх уже списанных денег.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub usdt_accepted: Vec<super::usdt_accepted::Accepted>,
+    pub usdt_accepted: Vec<super::cash_accepted::Accepted>,
     /// Решение 138: путь закрытия, на котором возврата по решению нет (например «Продано вручную», решение 100), —
     /// причина; при закрытии вместо перегона — страховка «USDT не вернулись». None — обычный путь.
     #[serde(default)]

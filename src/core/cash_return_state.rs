@@ -1,16 +1,16 @@
-//! Файл: core/usdt_return_state.rs
+//! Файл: core/cash_return_state.rs
 //! Что делает: состояние возврата выручки USDT закрытой сделки на площадку покупки (решение 138) — поле
 //! Deal.usdt_return: идёт / ждёт повтора (решение 163) / вернулись / не вернулись / перегнано вручную (решение 163).
 //! Плюс страховка: «USDT не вернулись» — журнал (core.usdt_not_returned), событие Telegram usdt.not_returned, строка
 //! на экране «Сделки» (по полю сделки) и запись с кнопками на экране «Ручное управление» (решение 163,
-//! core/manual_usdt.rs; в Telegram — событием manual.record).
-//! Решение 227: состояние — у каждой ЧАСТИ возврата (часть = площадка, где лежат USDT; usdt_return_parts.rs): set,
+//! core/manual_cash.rs; в Telegram — событием manual.record).
+//! Решение 227: состояние — у каждой ЧАСТИ возврата (часть = площадка, где лежат USDT; cash_return_parts.rs): set,
 //! mark_not_returned и on_restart меняют часть по её площадке, остальные части не трогают.
 //! Решение 236: set вносит затраты части «вернулись» в итог сделки (deal_return_cost.rs) и отправляет отложенное
 //! deal.closed, когда возврат закончен (deal_closed.rs); решение 394 (ревью 3, Н4) — и «Итог группы» (group_notice.rs).
-//! Кто вызывает: core/usdt_return_deal.rs (шаг после закрытия), core/ledger.rs (load — возврат, прерванный
-//! перезапуском), core/manual_halted.rs («Продано вручную» — возврата нет по решению 100), core/usdt_return_retry.rs
-//! (повторы, решение 163), core/manual_usdt.rs («Перегнать», «Перегнано вручную»).
+//! Кто вызывает: core/cash_return_deal.rs (шаг после закрытия), core/ledger.rs (load — возврат, прерванный
+//! перезапуском), core/manual_halted.rs («Продано вручную» — возврата нет по решению 100), core/cash_return_retry.rs
+//! (повторы, решение 163), core/manual_cash.rs («Перегнать», «Перегнано вручную»).
 //! От чего зависит: deal.rs, engine.rs, ledger.rs (save), deps.rs (журнал, уведомления), deal_return_cost.rs, deal_closed.rs.
 //! Настройки: нет (событие включается на экране уведомлений).
 
@@ -59,7 +59,7 @@ pub enum UsdtReturn {
     },
     /// Решение 163: перегон не состоялся, а прежний вывод точно не ушёл — ждёт повтора через usdt.return_retry_s.
     /// tries — сколько повторов уже сделано (первая попытка при закрытии не считается), why — причина последнего сбоя.
-    /// Переживает перезапуск: задача повторов поднимается при запуске (usdt_return_retry::resume).
+    /// Переживает перезапуск: задача повторов поднимается при запуске (cash_return_retry::resume).
     Retrying {
         amount: Decimal,
         from: VenueId,
@@ -151,13 +151,13 @@ pub async fn set(core: &Core, deal: &str, state: UsdtReturn, note: &str) {
         let Some(d) = deals.get_mut(deal) else {
             return;
         };
-        // Решение 405 (ревью 5, Н1): часть закончена — записи «вывод принят» этой площадки не нужны (usdt_accepted.rs);
+        // Решение 405 (ревью 5, Н1): часть закончена — записи «вывод принят» этой площадки не нужны (cash_accepted.rs);
         // «не вернулись» и повторы — остаются (деньги принятого вывода ушли, резерв их не держит).
         if state.finished() {
-            super::usdt_accepted::forget_finished(d, state.venue());
+            super::cash_accepted::forget_finished(d, state.venue());
         }
         // Решение 227: часть — по площадке состояния (первая или остальная).
-        super::usdt_return_parts::put(d, state);
+        super::cash_return_parts::put(d, state);
         if !note.is_empty() {
             d.note(note.to_string());
         }
@@ -199,7 +199,7 @@ pub async fn mark_not_returned(core: &Core, deal: &str, amount: Decimal, at: &Ve
 /// уйти: не повторяем, а ставим «не вернулись» со страховкой — каждой такой части (решение 227). Принимает: ядро,
 /// сделку (из базы). Возвращает: true — состояние изменено (сохранить). Ошибок нет.
 pub async fn on_restart(core: &Core, d: &mut Deal) -> bool {
-    let lost: Vec<(Decimal, VenueId)> = super::usdt_return_parts::all(d)
+    let lost: Vec<(Decimal, VenueId)> = super::cash_return_parts::all(d)
         .into_iter()
         .filter_map(|p| match p {
             UsdtReturn::Pending { amount, from, .. } => Some((*amount, from.clone())),
@@ -216,7 +216,7 @@ pub async fn on_restart(core: &Core, d: &mut Deal) -> bool {
             result_at_failure: None,
             why: why.to_string(),
         };
-        super::usdt_return_parts::put(d, state);
+        super::cash_return_parts::put(d, state);
         alarm(core, &d.id, *amount, from, why).await;
     }
     !lost.is_empty()

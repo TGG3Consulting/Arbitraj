@@ -11,11 +11,11 @@
 //! округления, газа нет). «Не вернулись» — затрат возврата нет: в итог не входят. «Перегнано вручную» (решение 236,
 //! дополнение п. 2, техлид 09.11): человек отвечает, сколько зачислено, — затраты = сумма части − зачислено, как у
 //! «вернулись»; не ответил («-») — неизвестны, в итог не входят (пометка).
-//! Итог меняется, когда часть становится «вернулись» (usdt_return_state::set): итог дня (daily::settle с −разницей),
+//! Итог меняется, когда часть становится «вернулись» (cash_return_state::set): итог дня (daily::settle с −разницей),
 //! статистика монеты (gas_stats), журнал core.usdt_return; старые записи — при загрузке, в памяти (ledger_load.rs).
-//! Кто вызывает: usdt_return_state.rs (set), ledger.rs (finish), ledger_load.rs, usdt_return.rs (relay_try — Relayed),
-//! deal_text.rs, manual_outcome.rs, usdt_return_pieces.rs (куски общего возврата группы, решение 394).
-//! От чего зависит: deal.rs, usdt_return_state.rs, usdt_return_parts.rs, daily.rs, daily_commit.rs, gas_stats.rs,
+//! Кто вызывает: cash_return_state.rs (set), ledger.rs (finish), ledger_load.rs, cash_return.rs (relay_try — Relayed),
+//! deal_text.rs, manual_outcome.rs, cash_return_pieces.rs (куски общего возврата группы, решение 394).
+//! От чего зависит: deal.rs, cash_return_state.rs, cash_return_parts.rs, daily.rs, daily_commit.rs, gas_stats.rs,
 //! fills.rs (перевод затраты в USDT), deps.rs (журнал), deal_book.rs (начисление поправки в учёт сделки, решение 257).
 //! Настройки: нет (котируемая монета площадки venue.quote_asset — у вызывающего).
 
@@ -24,11 +24,11 @@ use rust_decimal::Decimal;
 use crate::core::types::{Cost, VenueId};
 use crate::storage::journal::Level;
 
+use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 use super::engine::Core;
-use super::usdt_return_state::UsdtReturn;
 
-/// Итог одного перегона USDT (usdt_return::relay_try).
+/// Итог одного перегона USDT (cash_return::relay_try).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Relayed {
     /// Ушло с площадки: запрошенная сумма вниз до точности и шага вывода (transfers::floored).
@@ -97,7 +97,7 @@ pub fn part_cost(p: &UsdtReturn) -> Option<Decimal> {
 /// затраты уже дошедших кусков общего возврата группы (DealGroup.pieces: остаток ещё идёт или не вернулся; без группы —
 /// как раньше). Принимает: сделку. Ошибок нет.
 pub fn known(d: &Deal) -> Decimal {
-    let parts: Decimal = super::usdt_return_parts::all(d)
+    let parts: Decimal = super::cash_return_parts::all(d)
         .into_iter()
         .filter_map(part_cost)
         .sum();
@@ -109,7 +109,7 @@ pub fn known(d: &Deal) -> Decimal {
 
 /// Что делает: возврат ещё идёт — есть часть «идёт» или «ждёт повтора». Принимает: сделку. Ошибок нет.
 pub fn in_progress(d: &Deal) -> bool {
-    super::usdt_return_parts::all(d)
+    super::cash_return_parts::all(d)
         .iter()
         .any(|p| matches!(p, UsdtReturn::Pending { .. } | UsdtReturn::Retrying { .. }))
 }
@@ -117,7 +117,7 @@ pub fn in_progress(d: &Deal) -> bool {
 /// Что делает: части без известной стоимости возврата («не вернулись», «перегнано вручную» без ответа человека —
 /// решение 236, дополнение п. 2). Ошибок нет.
 pub fn unknown_parts(d: &Deal) -> usize {
-    super::usdt_return_parts::all(d)
+    super::cash_return_parts::all(d)
         .iter()
         .filter(|p| {
             matches!(
@@ -132,7 +132,7 @@ pub fn unknown_parts(d: &Deal) -> usize {
 /// уже учтённым return_cost_usd). Принимает: сделку. Возвращает: на сколько выросли затраты (итог уменьшен на столько;
 /// 0 — без изменений, итога нет или частей нет). Ошибок нет.
 pub fn apply(d: &mut Deal) -> Decimal {
-    if d.result_usd.is_none() || super::usdt_return_parts::all(d).is_empty() {
+    if d.result_usd.is_none() || super::cash_return_parts::all(d).is_empty() {
         return Decimal::ZERO;
     }
     let k = known(d);

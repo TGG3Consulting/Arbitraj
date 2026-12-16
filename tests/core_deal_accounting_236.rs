@@ -20,6 +20,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use arb::core::Core;
+use arb::core::cash_return_state::{self as st, UsdtReturn};
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_return_cost::{self as rc, Relayed};
 use arb::core::manual_feed::halted_record;
@@ -27,7 +28,6 @@ use arb::core::types::{
     CommandSource, Cost, CostKind, DexAccountId, Fee, ManualAction, ManualCommand, Side,
     TradeRequest, TradeResult, TradeStatus, VenueId,
 };
-use arb::core::usdt_return_state::{self as st, UsdtReturn};
 use rust_decimal::Decimal;
 use usdt_return_common::{dir, doge, start, wait_state};
 

@@ -1,13 +1,13 @@
 //! Файл: core/net_cash.rs
 //! Что делает: валюта сети в ядре (решение 530, шаг 5 плана сетей; решение 516 п. 4) — вместо зашитой валюты учёта
 //! (бывший evm_profiles::LEDGER_QUOTE). Сеть = площадка DEX (core/chain.rs); валюта — её dex.net_currency
-//! (settings/net_currency.rs). Сеть денег направления — usdt_chain.rs (сторона DEX — сеть монеты; биржа ↔ биржа —
+//! (settings/net_currency.rs). Сеть денег направления — cash_chain.rs (сторона DEX — сеть монеты; биржа ↔ биржа —
 //! сеть своего бота, cex_net.rs, решение 533). Ни одна сеть не особенная: списков сетей и валют нет.
 //! Не задана — бот этой сети не торгует: ворота направления (gate) отказывают с причиной и один раз за запуск шлют
 //! net.currency_unset в Telegram; другие сети работают. venue.quote_asset площадки направления ≠ валюте сети — отказ
 //! (конвертаций нет, решение 516).
 //! Кто вызывает: dirctx.rs (gate), cycle_plan.rs, cycle_dry.rs и все бывшие места LEDGER_QUOTE ядра.
-//! От чего зависит: chain.rs (dexes, dex_of), usdt_chain.rs (сеть денег), settings/net_currency.rs, engine.rs.
+//! От чего зависит: chain.rs (dexes, dex_of), cash_chain.rs (сеть денег), settings/net_currency.rs, engine.rs.
 //! Настройки: dex.net_currency [площадка DEX] — только чтение.
 
 use crate::core::types::{ChainId, Direction, VenueId};
@@ -79,17 +79,17 @@ pub fn of_venue(core: &Core, v: &VenueId) -> Result<String, String> {
     super::cex_net::cash_of(core, v)
 }
 
-/// Что делает: валюта сети направления (сеть денег — usdt_chain::of_dir). Принимает: ядро, направление.
-/// Ошибки: как у of_tag и usdt_chain::of_dir.
+/// Что делает: валюта сети направления (сеть денег — cash_chain::of_dir). Принимает: ядро, направление.
+/// Ошибки: как у of_tag и cash_chain::of_dir.
 pub fn of_dir(core: &Core, d: &Direction) -> Result<String, String> {
-    of_tag(core, super::usdt_chain::of_dir(core, d)?.as_ref())
+    of_tag(core, super::cash_chain::of_dir(core, d)?.as_ref())
 }
 
 /// Что делает: ворота направления — валюта сети задана и совпадает с валютой площадок (venue.quote_asset `quote`).
 /// Не задана — одно уведомление net.currency_unset на сеть за запуск. Принимает: ядро, направление, валюту площадок.
 /// Возвращает: валюту сети. Ошибки: текст причины отказа.
 pub fn gate(core: &Core, d: &Direction, quote: &str) -> Result<String, String> {
-    let tag = super::usdt_chain::of_dir(core, d)?;
+    let tag = super::cash_chain::of_dir(core, d)?;
     let dex = dex_of_tag(core, tag.as_ref())?;
     let net = match net_currency::of(&core.inner.deps.settings, &dex.0) {
         Ok(n) => n,

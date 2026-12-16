@@ -329,7 +329,7 @@
   (дробить: тексты и list — в manual_wait_view.rs); ручные кнопки при идущих сделках — ожидание не переживает перезапуск
   (команды человека в памяти; если нужно — сохранять ManualCommand ожидания в учёте и поднимать при запуске), core/ride_quote.rs 240
   (238), тест tests/core_coin_reentry_t179.rs 1521 (дробить: общий старт и помощники — в tests/topup_common).
-  Резерв USDT (core/usdt_hold.rs) — проход по набору unsettled.rs (идущие и с незаконченным возвратом; стоимость —
+  Резерв USDT (core/cash_return_hold.rs) — проход по набору unsettled.rs (идущие и с незаконченным возвратом; стоимость —
   O(размер набора) поисков в учёте под одним замком `deals`, плюс короткий замок ожиданий зачисления, если есть «идёт»);
   «идёт» до хеша вывода от отправителя резервируется поверх уже уменьшившегося свободного (биржа могла списать раньше
   хеша) — покупка берёт меньше. Сверка остатка (core/remain_others.rs): сделка в пути через счёт — «неясно» (решение
@@ -362,7 +362,7 @@
   закрыто: нужна перепроверка возврата в предпроверке по месту сделки (Seat). Повторов у кусков общего возврата нет
   (docs/TASKS.md, вопрос 6). Тест пути executor целиком (accepted → admit/join → board → Drop ride_guard) и
   return_b_top_up на DirCtx — не написаны (нужны площадки / сборка DirCtx).
-- Решение 394 (t179): файлы сверх ориентира 200 строк — core/executor.rs 648 (было 609), core/ledger.rs 219 (203), core/precheck_dex_sell.rs 246 (238), core/candidates.rs 432 (430), core/inner.rs 292 (280), core/costs_source.rs 222 (172), core/credit_event.rs 280 (253), core/usdt_return_deal.rs 277 (253), core/deal_text.rs 210 (204); новые core/coin_ride.rs 228, core/coin_group.rs 228 (дробить: блоки Pool/route и on_saved/flush); тест tests/core_coin_reentry_t179.rs 740.
+- Решение 394 (t179): файлы сверх ориентира 200 строк — core/executor.rs 648 (было 609), core/ledger.rs 219 (203), core/precheck_dex_sell.rs 246 (238), core/candidates.rs 432 (430), core/inner.rs 292 (280), core/costs_source.rs 222 (172), core/credit_event.rs 280 (253), core/cash_return_deal.rs 277 (253), core/deal_text.rs 210 (204); новые core/coin_ride.rs 228, core/coin_group.rs 228 (дробить: блоки Pool/route и on_saved/flush); тест tests/core_coin_reentry_t179.rs 740.
 - Решения 372–377 (t162 и ревью; `wc -l`): core/bound.rs, bound_in.rs, sieve.rs и venues/bsc_dex/quote/bound.rs разделены (все ≤ 200: 159/134, 112/135, 148/132, 129/104/75). Остались больше 200: core/candidates.rs 429 (было 407 до t162; вызов отсева и контроль в calc_one), core/profit.rs 383 (было 367; decide_pre и готовый контекст) — делить при следующей правке; тесты t162 (tests/core_sieve_inputs_t162.rs 270, core_sieve_recorded_t162.rs 293, bsc_dex_bound_quote_t162.rs 257, sieve_common/mod.rs 400) — как остальные тесты на записях; виды пулов без r_e — метод не действует до записей (docs/TASKS.md).
 - Решения 358, 359 (t161; `wc -l`): сверх ориентира 200 строк выросли core/dirctx.rs 304 → 321 (сравнение σ у плана входа), core/costs.rs 268 → 278 (запас по σ_T рядом с прежним), core/candidates.rs 341 → 344 (signal_note). Разнести при правке оценки σ (решение 360).
 - Решение 308 (t137; размеры по wc -l после пятого ревью): сверх ориентира 200 строк — pools/graph_cache.rs 256 (было 230 до t137: кэш t132 + переключатель режима; после приёмки 308 и отказа от пути t132 — удалить замок building и кэш по Stamp), pools/graph_owner.rs 213, pools/graph_finish.rs 209, pools/graph_alarm.rs 203, pools/graph_stats.rs 203 (вынести Buckets в graph_buckets.rs), pools/graph_snap.rs 202, pools/graph.rs 202, venue.rs ~610 (до правки 578).
@@ -554,7 +554,7 @@
 - Решение 236: дыры факта итога сделки вне возврата USDT (docs/notes/deal-accounting-2026-11-09.md, вопрос 6 в TASKS):
   газ approve не доходит до ядра (venues/bsc_dex/exec/swap_send.rs send_approvals), газ откатившегося / отменённого
   свопа сделки биржа ↔ DEX — только в gas_stats (core/trade_ops.rs), чаевые канала (chain.tip_bnb) не в TradeResult.fees;
-  старые записи возврата без «ушло» — затраты сверху (остаток округления MEXC, вопрос 1). src/core/usdt_return.rs —
+  старые записи возврата без «ушло» — затраты сверху (остаток округления MEXC, вопрос 1). src/core/cash_return.rs —
   210 строк (ориентир 200).
 - Решение 223: доля входа исполнителя — uint16 bps от остатка (вниз, call.rs делит на плановый остаток): у 0.3/0.3/0.3/0.1 сеть проводит 0.3/0.29995/0.3000375/0.1000125 — доли покомпонентно не равны котировке (итог — второй порядок). Форки V2: модель «резервы = балансы после swap» по коду UniswapV2Pair — по каждому форку не сверялась (защита — minOut)
 - Плавающий тест tests/core_usdt_return_close.rs::relay_sold_here_close_starts_return_and_failure_alarms — упал 1 раз при полном прогоне под нагрузкой (04.11), 3 из 3 повторов проходят: ожидание по времени, переписать на ожидание события.

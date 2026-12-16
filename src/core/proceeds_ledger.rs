@@ -5,8 +5,8 @@
 //! новыми продажами больше не пишутся; старые записи читаются как раньше: cash (выручка для возврата), ledger_of,
 //! unit_of, has_unpriced. Старая сумма, ждавшая курса (CashPart.unpriced), курса больше не получит — закрытие такой
 //! сделки итогом вслепую не идёт (price_pending → ошибка, ledger.rs → Halted с причиной, решение за человеком).
-//! Кто вызывает: fills.rs (trade), manual_halted.rs (sold_manually), ledger.rs (finish_paused), usdt_return_deal.rs,
-//! usdt_return_split.rs, report/deal_replay.rs.
+//! Кто вызывает: fills.rs (trade), manual_halted.rs (sold_manually), ledger.rs (finish_paused), cash_return_deal.rs,
+//! cash_return_split.rs, report/deal_replay.rs.
 //! От чего зависит: deal.rs.
 //! Настройки: нет.
 

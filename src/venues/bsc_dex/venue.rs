@@ -156,6 +156,15 @@ impl Venue for BscDex {
         Ok((block, decimals, scale))
     }
 
+    /// Решение 561: symbol() токенов на свежем блоке — token_symbols.rs (EIP-20, symbol OPTIONAL:
+    /// https://eips.ethereum.org/EIPS/eip-20). Ошибки: NotConfigured (dex.verify_batch).
+    async fn token_symbols(
+        &self,
+        tokens: &[alloy_primitives::Address],
+    ) -> GatewayResult<Vec<crate::gateway::contract::SymbolRead>> {
+        super::token_symbols::read(&self.p.ctx, tokens).await
+    }
+
     async fn confirmed_ui_credit(
         &self,
         asset: &Asset,

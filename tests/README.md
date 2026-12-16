@@ -1293,3 +1293,10 @@ tests/core_lock_reentry_guard.rs (+ tests/lock_scan/) — живой бот 29.1
 Решение 516 (гонка «ответ отправителя ↔ доказанный приход», факт 6 «площадка присылает поступления») — на выгрузке сервера 11.12.2026 (tests/data/credit_race_2026-12-11/, README.md там): tests/core_credit_race.rs (QNTB‑1/2 — зачисление до ответа очереди Binance, неначатый запрос не уходит; 418 — ждём ответ; ), tests/core_credit_race_units.rs (единицы не совпали; адресное зачисление — квитанция не подтверждает / подтверждает), tests/core_credit_seen_516.rs (кадры BingX без DEPOSIT не ставят venue_seen); общее — tests/credit_race_common. Очередь и признак запроса — src/core/transfer_pending_tests.rs; поздний «отклонён» в сверке хеша — src/core/transfer_chain_hash_tests.rs.
 
 Решение 517 (выпуск зачисления кошелька DEX без ожидания головы): src/venues/bsc_dex/wallet/events_ready_tests.rs на записи своего узла BSC 11.12.2026 (tests/data/wallet_flush_2026-12-11/, README там) — выпуск в ветке лога при голове ≥ блока, подъём только при send.deposit_confirmations = 0, take_ready, окно повторов.
+
+Решение 561 (единица тикера биржи, инцидент FLOKI/Phemex 15.12.2026): tests/core_ticker_unit_561.rs — сторож по исходникам
+(проверка единицы на каждом пути цены сигнала, предел «одна сделка в пути», число владельца в settlement_unit); механизм на
+записях — src/core/ticker_unit_tests.rs (журнал бота core.candidate 22:30:00.381; Phemex /public/products —
+tests/data/floki_phemex_2026-12-15, README там же; Binance getall 1MBABYDOGE) и src/core/ride_ahead_tests.rs (Р8, запись
+SNDKB 24.11). Без теста: фоновое чтение символов на живом узле, деление сбойной части на настоящем узле, гонки.
+

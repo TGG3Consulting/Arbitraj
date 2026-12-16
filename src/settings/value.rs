@@ -52,6 +52,8 @@ pub fn validate(def: &SettingDef, scope: &Scope, value: &Value) -> Result<Value,
         "telegram.daily_chat_ids" | "telegram.duty_chat_ids" => {
             return super::outbound::chat_ids(value);
         }
+        // Решение 561: строки ТИКЕР=ЧИСЛО с точным 1/ЧИСЛО (settings/ticker_units.rs).
+        super::ticker_units::NAME => return super::ticker_units::validate(value),
         _ => {}
     }
     match def.kind {

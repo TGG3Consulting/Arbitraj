@@ -36,6 +36,8 @@ use super::state::{ApiError, AppState};
 /// `pool_depths`), или `depth_unavailable` — почему адаптер не ответил. Ошибок нет.
 pub async fn list(State(st): State<AppState>) -> Json<serde_json::Value> {
     let mut coins = st.core.coins_json();
+    // Решение 561: пометки единицы тикера у присутствий (coins_units.rs).
+    super::coins_units::mark(&st.core, coins.as_array_mut().into_iter().flatten());
     let rows = coins.as_array_mut().into_iter().flatten();
     with_depths(&st, rows).await;
     Json(coins)
@@ -69,6 +71,7 @@ pub async fn one(
             format!("Монеты с адресом {a} нет в справочнике"),
         )
     })?;
+    super::coins_units::mark(&st.core, std::iter::once(&mut row));
     with_depths(&st, std::iter::once(&mut row)).await;
     Ok(Json(row))
 }

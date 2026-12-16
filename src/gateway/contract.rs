@@ -109,6 +109,17 @@ pub struct DexFamily {
     pub docs: Vec<String>,
 }
 
+/// Решение 561: итог symbol() одного токена (EIP-20: symbol — OPTIONAL, https://eips.ethereum.org/EIPS/eip-20).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SymbolRead {
+    /// Строка по ABI `string`.
+    Symbol(String),
+    /// Ответ есть, но не строка (откат, bytes32, пусто) — символа у токена нет; повторять не нужно.
+    NotString(String),
+    /// Узел не ответил на этот вызов — повторить позже.
+    NodeFailed(String),
+}
+
 /// Контракт адаптера. Все функции возвращают данные в формате ядра.
 /// Ошибки площадки адаптер переводит в коды gateway/errors.rs.
 /// Функция, которая к площадке не применима, честно отвечает ошибкой NotApplicable —
@@ -285,6 +296,20 @@ pub trait Venue: Send + Sync {
             ErrorCode::NotApplicable,
             Some(self.id()),
             "Площадка не читает единицы в сети",
+        ))
+    }
+
+    /// Решение 561: symbol() токенов сети площадки на свежем блоке — для признака «единица тикера не подтверждена»
+    /// (core/ticker_unit.rs; символ только сравнивается с тикером биржи, числа из него нет). По каждому токену свой итог
+    /// (SymbolRead), сбой одного не губит соседей. По умолчанию — NotApplicable (биржи). Ошибки: NotConfigured, узел.
+    async fn token_symbols(
+        &self,
+        _tokens: &[alloy_primitives::Address],
+    ) -> GatewayResult<Vec<SymbolRead>> {
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Площадка не читает символы токенов сети",
         ))
     }
 

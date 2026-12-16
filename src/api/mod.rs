@@ -7,6 +7,7 @@
 pub mod balances;
 pub mod check;
 pub mod coins;
+pub mod coins_units;
 pub mod control;
 pub mod core_api;
 pub mod gas_buy;

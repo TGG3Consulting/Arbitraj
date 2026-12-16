@@ -184,22 +184,23 @@ where
             Ok(None) => {}
             Err(x) if definitive(&x) => return Some(Err(x)),
             Err(x) if x.code == ErrorCode::NotApplicable => break x.message,
-            Err(x) if x.message != last => {
-                let msg = format!(
-                    "{op} {key} на {}: исход пока не выяснен — {}",
-                    v.0, x.message
-                );
-                deps.log(
-                    Level::Warn,
-                    "core.outcome_resolve",
-                    Some(&v.0),
-                    msg,
-                    Some(json!({ "deal": deal })),
-                )
-                .await;
-                last = x.message;
+            // Решение 562 (Р17): отказ паузы после 429 — по виду без чисел, прочее — по точному тексту.
+            Err(x) => {
+                if super::reject_shape::changed(&mut last, &x.message, x.code == ErrorCode::RateLimited) {
+                    let msg = format!(
+                        "{op} {key} на {}: исход пока не выяснен — {}",
+                        v.0, x.message
+                    );
+                    deps.log(
+                        Level::Warn,
+                        "core.outcome_resolve",
+                        Some(&v.0),
+                        msg,
+                        Some(json!({ "deal": deal })),
+                    )
+                    .await;
+                }
             }
-            Err(_) => {}
         }
     };
     // Решение 496: операция кошелька DEX — на учёте кошельков; иначе — учёт по площадке, как раньше.

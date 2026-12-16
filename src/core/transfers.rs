@@ -813,18 +813,19 @@ async fn go(
                 let _ = gw_to.deposit_abandoned(&on_to).await;
                 return Err(OpError::from(&e));
             }
-            Err(e) if e.message != last => {
-                deps.log(
-                    Level::Warn,
-                    "core.transfer",
-                    Some(&from.0),
-                    format!("Статус вывода {}: {}", created.venue_ref, e.message),
-                    None,
-                )
-                .await;
-                last = e.message;
+            // Решение 562 (Р17): отказ паузы после 429 — по виду без чисел, прочее — по точному тексту.
+            Err(e) => {
+                if super::reject_shape::changed(&mut last, &e.message, e.code == ErrorCode::RateLimited) {
+                    deps.log(
+                        Level::Warn,
+                        "core.transfer",
+                        Some(&from.0),
+                        format!("Статус вывода {}: {}", created.venue_ref, e.message),
+                        None,
+                    )
+                    .await;
+                }
             }
-            Err(_) => {}
         }
         super::transfer_watch::slow(core, deal, to, asset, started).await;
         pacer.pause(deps, kick).await;

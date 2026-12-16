@@ -97,6 +97,11 @@ pub struct Risk {
     /// выяснены им самим. «Снять паузу» человеком снимает учёт.
     #[serde(skip)]
     pub outcome_open: HashMap<VenueId, super::outcome_open::Open>,
+    /// Решение 562 (самоснятие, судья §9): переводы, поставившие паузу «запись депозита не разобрана», по площадке
+    /// получателя (deposit_unread_open.rs). Опустело — пауза DepositUnread снимается. «Снять паузу» человеком снимает
+    /// учёт. Только в памяти (как пауза).
+    #[serde(skip)]
+    pub deposit_unread: HashMap<VenueId, super::deposit_unread_open::Open>,
     /// Решение 230: кошельки DEX на паузе от сверки балансов (id кошелька → кто и почему, wallet_pause.rs): новые
     /// сделки этим кошельком (маппинг, решение 132) не начинаются, остальные кошельки торгуют. Ставит и сама снимает
     /// сверка (reconcile_wallet.rs), вручную — «Снять паузу» кошелька.
@@ -135,6 +140,7 @@ impl Default for Risk {
             venue_auto: HashMap::new(),
             mode_auto: None,
             outcome_open: HashMap::new(),
+            deposit_unread: HashMap::new(),
             wallet_paused: BTreeMap::new(),
             wallet_outcome: BTreeMap::new(),
             wallet_persist: BTreeMap::new(),
@@ -304,6 +310,8 @@ pub fn resume_venue(core: &Core, venue: &VenueId) {
     r.venue_auto.remove(venue);
     // Решение 231: учёт «исход неизвестен» площадки — тоже (человек проверил сам).
     r.outcome_open.remove(venue);
+    // Решение 562: учёт переводов паузы «запись депозита не разобрана» — тоже.
+    super::deposit_unread_open::forget(&mut r, venue);
     drop(r);
     publish(core);
     // Решение 414 (ревью t199, мелкое 6): снятая пауза по просадке — в учёт (перезапуск её не вернёт).

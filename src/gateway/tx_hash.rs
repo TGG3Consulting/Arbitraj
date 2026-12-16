@@ -1,8 +1,10 @@
 //! Файл: gateway/tx_hash.rs
 //! Что делает: сравнение хешей транзакций из ответов площадок после нормализации (решение 118, Я-16 / А-🟠6):
 //! нижний регистр, без префикса «0x», только часть до первого «:».
-//! Кто вызывает: адаптеры бирж (venues/bingx/transfers.rs, venues/mexc/transfers.rs) — поиск депозита по хешу.
-//! От чего зависит: ничего.
+//! Кто вызывает: адаптеры бирж (venues/bingx/transfers.rs, venues/mexc/transfers.rs) — поиск депозита по хешу;
+//! решение 562 (Р14): core/transfer_unread.rs (in_json — есть ли хеш перевода в сыром ответе ошибки),
+//! core/deposit_unread_open.rs (norm — ключ учёта переводов паузы).
+//! От чего зависит: serde_json (in_json).
 //! Настройки: нет.
 //!
 //! Зачем: формат хеша в истории депозитов биржи в документации не задан. У MEXC в примере deposit/hisrec
@@ -31,4 +33,25 @@ pub fn norm(h: &str) -> String {
 pub fn same(a: &str, b: &str) -> bool {
     let (a, b) = (norm(a), norm(b));
     !a.is_empty() && a == b
+}
+
+/// Что делает: решение 562 (Р14) — есть ли в сыром ответе площадки (JSON) строковое значение — тот же хеш (same), на
+/// любой глубине. Ищется по значениям, а не подстрокой: кусок числа или короткий идентификатор не совпадёт.
+/// Принимает: сырой текст, хеш. Возвращает: true — найдено; текст не JSON или хеш пуст — false. Ошибки: нет.
+pub fn in_json(raw: &str, hash: &str) -> bool {
+    if norm(hash).is_empty() {
+        return false;
+    }
+    serde_json::from_str::<serde_json::Value>(raw).is_ok_and(|v| has(&v, hash))
+}
+
+/// Что делает: обход значения JSON (глубина ограничена разбором serde_json). Принимает: значение, хеш.
+/// Возвращает: true — строка с тем же хешем есть. Ошибки: нет.
+fn has(v: &serde_json::Value, hash: &str) -> bool {
+    match v {
+        serde_json::Value::String(s) => same(s, hash),
+        serde_json::Value::Array(a) => a.iter().any(|x| has(x, hash)),
+        serde_json::Value::Object(m) => m.values().any(|x| has(x, hash)),
+        _ => false,
+    }
 }

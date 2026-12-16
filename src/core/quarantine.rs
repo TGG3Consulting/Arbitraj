@@ -4,8 +4,10 @@
 //! тикер и короткий адрес. Ручной чёрный список (coin.blocked) остаётся по тикеру, как решил Тигран.
 //! В интерфейс (экран «Управление», Risk.quarantine) — списком: id для кнопки «Снять карантин» (адрес или тикер),
 //! тикер, подпись, причина.
-//! Кто вызывает: core/risk.rs (поле Risk.quarantine, проверка can_open), transfer_watch.rs (поставить и снять),
-//! commands.rs (снять вручную).
+//! Решение 562: `claim` — поставить, только если монета не в карантине: проверка и запись под одним замком (владелец
+//! карантина один, причина не перезаписывается, тревога одна).
+//! Кто вызывает: core/risk.rs (поле Risk.quarantine, проверка can_open), transfer_watch.rs (поставить через claim и
+//! снять), transfer_unread.rs (claim, решение 562), commands.rs (снять вручную).
 //! От чего зависит: coin_key.rs, engine.rs.
 //! Настройки: нет.
 
@@ -84,6 +86,31 @@ pub fn set(core: &Core, a: &Asset, why: Option<String>) -> Option<Quarantined> {
     };
     super::risk::publish(core);
     old
+}
+
+/// Решение 562: ставит карантин, только если монета не в карантине, — проверка и запись под одним замком (владелец
+/// один); поставил — публикует состояние управления, как set. Принимает: ядро, монету, причину. Возвращает: true —
+/// поставлен этим вызовом. Ошибок нет.
+pub fn claim(core: &Core, a: &Asset, reason: String) -> bool {
+    let put = {
+        let mut r = lk(&core.inner.risk);
+        match r.quarantine.entry(CoinKey::of(a)) {
+            std::collections::hash_map::Entry::Occupied(_) => false,
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(Quarantined {
+                    id: id_of(a),
+                    ticker: a.ticker.clone(),
+                    label: coin_key::label(a),
+                    reason,
+                });
+                true
+            }
+        }
+    };
+    if put {
+        super::risk::publish(core);
+    }
+    put
 }
 
 /// Снимает карантин по id из интерфейса. Возвращает: снятая запись (None — монеты в карантине не было).

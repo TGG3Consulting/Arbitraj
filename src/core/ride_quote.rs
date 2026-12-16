@@ -115,7 +115,7 @@ pub fn sell_ahead(core: &Core, d: &Direction) -> Result<Decimal, String> {
         .filter_map(|r| deals.get(&r.deal_id))
         .filter(|x| x.is_open())
     {
-        sum += super::ride_ahead::on_sell(d, &x.at, x.qty, &x.plan)?;
+        sum += super::ride_ahead::on_sell(&x.direction, &x.at, x.qty, &x.plan)?;
     }
     Ok(sum)
 }

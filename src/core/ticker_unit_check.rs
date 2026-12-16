@@ -83,7 +83,7 @@ pub fn check(core: &Core, d: &Direction, p: Prices) -> Result<Prices, NoPriceRea
     };
     for (side, v) in [(Side::Buy, &d.buy_on), (Side::Sell, &d.sell_on)] {
         let owner = match super::ticker_unit::basis(core, v, &d.asset) {
-            Some(Basis::Unconfirmed) => false,
+            Some(Basis::Unconfirmed | Basis::Unknown) => false,
             Some(Basis::Owner(n)) if n != Decimal::ONE => true,
             _ => continue,
         };

@@ -4,7 +4,8 @@
 //!     строки (файл прежний); файл без строки — старая база;
 //! (2) dex.venues файла старой базы в новой базе (api/settings_io_apply.rs apply): bsc_dex — в начало списка, строка
 //!     «dex.venues: добавлена bsc_dex (файл старой базы)» в отчёте; состав процесса (dex_venues::extra) — с bsc_dex;
-//!     bsc_dex уже в списке, файл новой базы, старая база — значение как есть, строки нет;
+//!     bsc_dex уже в списке, файл новой базы, старая база — значение как есть, строки нет; записи dex.venues в файле
+//!     старой базы нет — в новой базе создаётся ["bsc_dex"], заданная не перетирается (bsc_dex в начало);
 //! (3) core/coin_scope_migrate.rs old_ids: в новой базе id с сетью («0x…@bsc») — не старые тикеры (нет шума
 //!     «неизвестные»), тикер — как раньше; старая база — как раньше (id с сетью берётся).
 //! Кто вызывает: cargo test.
@@ -95,6 +96,54 @@ async fn old_file_venues_get_bsc_dex_in_new_base() {
     let (r, v) = import(&s, file(json!(["base_dex", "bsc_dex"]), false).1).await;
     assert_eq!(v, Some(json!(["base_dex", "bsc_dex"])));
     assert!(r.notes.is_empty());
+}
+
+#[tokio::test]
+async fn old_file_without_venues_creates_or_adds_bsc_dex() {
+    // Файл старой базы без записи dex.venues (только dex.chain bsc_dex): там это «только bsc_dex».
+    let no_list = || {
+        let mut f = file(json!([]), false).1;
+        f.setting = vec![Entry {
+            name: "dex.chain".into(),
+            scope: "venue:bsc_dex".into(),
+            value: fmt::json_to_toml(&json!("bsc")).unwrap(),
+        }];
+        f
+    };
+    let created = "dex.venues: создана со значением [\"bsc_dex\"] (файл старой базы)".to_string();
+    for (name, before, after, note) in [
+        ("abs-none", None, json!(["bsc_dex"]), Some(created)),
+        (
+            "abs-base",
+            Some(json!(["base_dex"])),
+            json!(["bsc_dex", "base_dex"]),
+            Some(NOTE.to_string()),
+        ),
+        (
+            "abs-has",
+            Some(json!(["bsc_dex"])),
+            json!(["bsc_dex"]),
+            None,
+        ),
+    ] {
+        let s = store(name, true).await;
+        if let Some(v) = before {
+            s.set("dex.venues", Scope::Global, Some(v), "тест")
+                .await
+                .unwrap();
+        }
+        let (r, v) = import(&s, no_list()).await;
+        assert_eq!(v, Some(after), "{name}");
+        assert_eq!(r.notes, note.into_iter().collect::<Vec<_>>(), "{name}");
+    }
+    // Старая база и файл новой базы — записи не создаётся.
+    for (name, new_base, from_new) in [("abs-legacy", false, false), ("abs-newfile", true, true)] {
+        let s = store(name, new_base).await;
+        let mut f = no_list();
+        f.new_base = from_new;
+        let (r, v) = import(&s, f).await;
+        assert!(v.is_none() && r.notes.is_empty(), "{name}");
+    }
 }
 
 #[tokio::test]

@@ -12,7 +12,7 @@
 //! применяется, причина в отчёте импорта (не молча). Тикерные id монет (старые, решение 211 — запасное чтение по тикеру
 //! core/blacklist.rs manual), другие области (площадка, событие, канал, «площадка + тип» — без сети) и вся старая
 //! база — как раньше, байт в байт.
-//! dex.venues файла старой базы (fmt::File.new_base = нет) в новой базе — bsc_dex в начало списка (venues_in).
+//! dex.venues файла старой базы (fmt::File.new_base = нет) в новой базе — api/settings_io_venues.rs.
 //! Секреты (секция [secrets]) сюда не приходят — их ставит api/settings_io.rs; значения в причины не попадают.
 //! Кто вызывает: api/settings_io.rs (import), тесты tests/settings_import_537.rs.
 //! От чего зависит: api/settings_io.rs (Report), api/settings_io_fmt.rs (Entry, toml_to_json), settings (Store, Scope,
@@ -21,8 +21,6 @@
 //! пишет все обычные настройки.
 
 use std::collections::HashMap;
-
-use serde_json::Value;
 
 use crate::settings::scope::{check_dex_id, is_address_id};
 use crate::settings::store::{SetError, Store};
@@ -33,6 +31,7 @@ use crate::venues::bsc_dex::dex_venues::SETTING as VENUES;
 
 use super::settings_io::Report;
 use super::settings_io_fmt::{Entry, toml_to_json};
+use super::settings_io_venues::{venues_absent, venues_in};
 
 /// Кто меняет настройки при импорте (в журнал изменений). Отличает импорт от правок через форму.
 pub const AUTHOR: &str = "import";
@@ -123,7 +122,7 @@ fn owner_chain(s: &Store, file: &HashMap<String, String>) -> Option<String> {
 
 /// Что делает: применяет записи файла поштучно через Store::set (автор «import»): негодные — в отчёт с причиной.
 /// В отчёте применённых — область, в которую записано (у ключа «DEX» новой базы — с «@сеть», решение 537).
-/// dex.venues файла старой базы в новой базе — с bsc_dex в начале (venues_in), строка — в report.notes.
+/// dex.venues файла старой базы в новой базе — api/settings_io_venues.rs (список — venues_in, нет — venues_absent).
 /// Принимает: хранилище, записи файла, выгружен ли файл из новой базы (fmt::File.new_base), отчёт.
 /// Возвращает: Ok — все записи пройдены. Ошибки: сбой базы при записи — останавливает импорт (не вина записи).
 pub async fn apply(
@@ -133,6 +132,11 @@ pub async fn apply(
     report: &mut Report,
 ) -> Result<(), DbError> {
     let file = chains(&entries);
+    let old_file = !s.legacy_base() && !from_new;
+    let global = Scope::Global.to_key();
+    let listed = entries
+        .iter()
+        .any(|e| e.name == VENUES && e.scope == global);
     for e in entries {
         let scope = match scope_in(s, &e.name, &e.scope, &file) {
             Ok(sc) => sc,
@@ -148,7 +152,6 @@ pub async fn apply(
                 continue;
             }
         };
-        let old_file = !s.legacy_base() && !from_new;
         let (value, note) = venues_in(&e.name, &scope, value, old_file);
         let written = scope.to_key();
         match s.set(&e.name, scope, Some(value), AUTHOR).await {
@@ -160,24 +163,8 @@ pub async fn apply(
             Err(err) => report.fail(&e.name, &e.scope, err.to_string()),
         }
     }
-    Ok(())
-}
-
-/// Что делает: решение 537 — dex.venues в старой базе — площадки СВЕРХ bsc_dex (она всегда в составе), в новой —
-/// полный список (venues/bsc_dex/dex_venues.rs all, решение 531). Файл старой базы в новой базе: bsc_dex — в начало
-/// списка, если её нет (смысл файла сохраняется). Другое (не dex.venues «вся система», не список, файл новой базы,
-/// старая база) — как есть. Принимает: имя, область, значение, файл ли старой базы в новой базе.
-/// Возвращает: значение для записи и строку отчёта, если список дополнен. Ошибок нет: неверный вид — откажет Store::set.
-fn venues_in(name: &str, scope: &Scope, value: Value, old_file: bool) -> (Value, Option<String>) {
-    let Some(list) = value.as_array() else {
-        return (value, None);
-    };
-    let skip = !old_file || name != VENUES || *scope != Scope::Global;
-    if skip || list.iter().any(|v| v.as_str().map(str::trim) == Some(BSC_ID)) {
-        return (value, None);
+    if old_file && !listed {
+        venues_absent(s, report).await?;
     }
-    let mut full = vec![Value::String(BSC_ID.to_string())];
-    full.extend(list.iter().cloned());
-    let note = format!("{VENUES}: добавлена {BSC_ID} (файл старой базы)");
-    (Value::Array(full), Some(note))
+    Ok(())
 }

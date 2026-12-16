@@ -49,6 +49,8 @@ pub mod quoter_batch_rules;
 pub mod quoter_block;
 pub mod quoter_compare;
 pub mod quoter_cycle;
+// Решение 560: комиссия пары V2 по ответу роутера своей DEX — доказательство перед паузой сверки.
+pub mod quoter_fee_batch;
 pub mod quoter_memory_fix;
 pub mod quoter_noblock;
 pub mod quoter_one;

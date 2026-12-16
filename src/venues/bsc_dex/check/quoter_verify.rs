@@ -247,7 +247,8 @@ pub async fn usdt_decimals(p: &Pools) -> Result<u8, String> {
 
 /// Сумма сверки USDT → встречный токен пула (минимальные единицы): для пула с промежуточной монетой (решение 52) —
 /// пересчёт по живому пулу «промежуточная — USDT» (quote/rate.rs). Ошибки: причина и имя незаданной настройки.
-fn counter(p: &Pools, e: &Entry, usdt_dec: u8, usd: Decimal) -> Result<U256, Fail> {
+/// Решение 560: тем же переводом считаются входы доказательства комиссии пары (check/quoter_fee_sums.rs).
+pub(super) fn counter(p: &Pools, e: &Entry, usdt_dec: u8, usd: Decimal) -> Result<U256, Fail> {
     let usdt = p.tokens.usdt(&p.ctx).map_err(from_err)?;
     let amount = num::to_units(usd, usdt_dec).ok_or_else(|| {
         plain(format!(

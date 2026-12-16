@@ -77,6 +77,7 @@ pub mod tax_wait;
 pub mod tax_wallet;
 pub mod taxes;
 pub mod taxes_util;
+pub mod v2_fee_proof;
 mod surge_probe;
 mod vista_probe;
 mod carbon_probe;

@@ -12,6 +12,8 @@
 //!   экране при иной причине после паузы.
 //!
 //! Задача settle-base-verify — модуль quoter_batch_verify (сверка пачкой с доказательством памяти, класс Verify, ранги).
+//! Решение 560 — модуль v2_fee_router_560 (комиссия пары V2 по ответу роутера своей DEX: доказательство на записи узла
+//! BSC 16.12.2026, книга найденных комиссий и реестр, итог стороны).
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/native_common, tests/depth_common, arb::venues::bsc_dex::{check, exec, quote}, arb::settings.
 
@@ -19,6 +21,8 @@ mod depth_common;
 mod native_common;
 /// Задача settle-base-verify: сверка пачкой, доля Verify, ранги пути (tests/quoter_batch_verify/mod.rs).
 mod quoter_batch_verify;
+/// Решение 560: комиссия пары V2 по ответу роутера (tests/v2_fee_router_560/mod.rs).
+mod v2_fee_router_560;
 
 use std::str::FromStr;
 

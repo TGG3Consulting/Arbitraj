@@ -17,6 +17,7 @@
 mod proof;
 mod registry;
 mod replay;
+mod rule;
 mod sums;
 
 use std::collections::HashMap;

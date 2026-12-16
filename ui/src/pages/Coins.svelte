@@ -33,7 +33,7 @@
   import PageSize from '../components/PageSize.svelte';
 
   const coins = coinsLive();
-  let f = $state({ text: '', result: '', venue: '', pools: '', kind: '', tax: '', onlyBlocked: false });
+  let f = $state({ text: '', result: '', venue: '', pools: '', kind: '', tax: '', onlyBlocked: false, unit: '' });
   /** Ключ монеты в окне (тикер|адрес); null — окно закрыто. */
   let openKey = $state(null);
 

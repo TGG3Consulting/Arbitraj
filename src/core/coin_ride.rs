@@ -31,6 +31,8 @@
 //! (inner.rides — по ID группы).
 //! От чего зависит: engine.rs, coin_key.rs, deal.rs, start_reason.rs, coin_counter.rs (встречные, решение 405),
 //! coin_counter_net.rs (встречные другой сети на одном счёте биржи), settings.
+//! Решение 561 (изменение владельца В2): единица тикера биржи продажи не подтверждена (ticker_unit.rs) — по монете не
+//! больше одной идущей сделки в пути на эту биржу (admit — отказ с причиной, blocks_new — расчёта нет).
 //! Настройки: exec.top_up.
 
 use std::sync::atomic::Ordering;
@@ -208,6 +210,10 @@ pub fn admit(core: &Core, d: &Direction) -> Result<Seat, String> {
         return Err(why);
     }
     let rides = of_coin(core, &key);
+    // Решение 561 (изменение владельца В2): единица тикера биржи продажи не подтверждена — одна сделка в пути на неё.
+    if let Some(why) = super::ticker_unit::one_in_transit(core, d, &rides) {
+        return Err(why);
+    }
     let seat = if rides.is_empty() {
         if top_up_on(core) {
             Seat::Lead
@@ -320,7 +326,9 @@ pub fn blocks_new(core: &Core, d: &Direction) -> bool {
             Some(v) => v.clone(),
         }
     };
-    !top_up_on(core) || joinable(core, d, &rides).is_none()
+    !top_up_on(core)
+        || joinable(core, d, &rides).is_none()
+        || super::ticker_unit::one_in_transit(core, d, &rides).is_some()
 }
 
 /// Что делает: идёт ли группа докупки этого направления, в которую войдёт новая сделка (есть идущие сделки группы того

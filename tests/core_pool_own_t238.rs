@@ -274,17 +274,17 @@ async fn other_exchange_rides_shift_the_pool() {
     assert_eq!(ride(&core, &gate).await, Seat::Lead);
     let ku = dir(&r, "kucoin", "bsc_dex");
     // Новая KuCoin-сделка: впереди — монеты сделки Gate (другая биржа покупки, та же площадка продажи).
-    assert_eq!(ride_quote::sell_ahead(&core, &ku), gate.qty);
+    assert_eq!(ride_quote::sell_ahead(&core, &ku).unwrap(), gate.qty);
     assert_eq!(ride(&core, &in_transit(&r, K1)).await, Seat::Lead);
     // Вложенная KuCoin — в группу первой KuCoin, как в записи; впереди неё — Gate и первая KuCoin.
     let k2 = in_transit(&r, K2);
-    let before = ride_quote::sell_ahead(&core, &ku);
+    let before = ride_quote::sell_ahead(&core, &ku).unwrap();
     assert_eq!(before, gate.qty + dv(one(&r, K1), "buy_filled"));
     assert_eq!(ride(&core, &k2).await, Seat::Join(K1.into()));
-    assert_eq!(ride_quote::sell_ahead(&core, &ku), before + k2.qty);
+    assert_eq!(ride_quote::sell_ahead(&core, &ku).unwrap(), before + k2.qty);
     // Продажа на бирже (DEX → KuCoin) пул не трогает: монеты, которые продадут в DEX, не впереди.
     assert_eq!(
-        ride_quote::sell_ahead(&core, &dir(&r, "bsc_dex", "kucoin")),
+        ride_quote::sell_ahead(&core, &dir(&r, "bsc_dex", "kucoin")).unwrap(),
         Decimal::ZERO
     );
 }
@@ -303,7 +303,7 @@ async fn executed_sale_leaves_projection_and_sets_block() {
     for x in all.iter_mut().skip(1) {
         credited(&core, &r, x).await;
     }
-    let ahead = ride_quote::sell_ahead(&core, &ku);
+    let ahead = ride_quote::sell_ahead(&core, &ku).unwrap();
     let credited_k: Decimal = [K1, K2, K3]
         .iter()
         .map(|i| dv(one(&r, i), "credited"))
@@ -314,7 +314,7 @@ async fn executed_sale_leaves_projection_and_sets_block() {
     let s1 = sale(&r, K1);
     let f = async { Ok::<_, OpError>(s1.clone()) };
     assert!(credit_lock::selling(&core, &all[1], f).await.is_ok());
-    assert_eq!(ride_quote::sell_ahead(&core, &ku), ahead - s1.filled_qty);
+    assert_eq!(ride_quote::sell_ahead(&core, &ku).unwrap(), ahead - s1.filled_qty);
     let key = CoinKey::of(&ku.asset);
     let v = VenueId("bsc_dex".into());
     // Котировка по блоку маршрута её запроса (134740500) — пул ещё без её продажи: отказ, монеты не потеряны.
@@ -327,7 +327,7 @@ async fn executed_sale_leaves_projection_and_sets_block() {
         let f = async { Ok::<_, OpError>(sale(&r, id)) };
         assert!(credit_lock::selling(&core, &all[i], f).await.is_ok());
     }
-    assert_eq!(ride_quote::sell_ahead(&core, &ku), all[0].qty);
+    assert_eq!(ride_quote::sell_ahead(&core, &ku).unwrap(), all[0].qty);
     let (q505, q509) = (quote_at(&r, 134740505), quote_at(&r, 134740509));
     assert!(ride_trail::check(&core, &key, &v, &q505).is_err());
     assert!(ride_trail::check(&core, &key, &v, &q509).is_ok());

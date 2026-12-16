@@ -42,5 +42,10 @@
     <option value="not_checked">не проверено</option>
     <option value="failed">ошибка проверки</option>
   </select>
+  <select bind:value={f.unit} aria-label="единица тикера">
+    <option value="">единица тикера: все</option>
+    <option value="unconfirmed">не подтверждена</option>
+    <option value="refused">отказ по единице</option>
+  </select>
   <label class="inline"><input type="checkbox" bind:checked={f.onlyBlocked} /> только чёрный список</label>
 </div>

@@ -180,8 +180,21 @@ pub(super) async fn for_books(
     compare(core, dir, px, units).await
 }
 
-/// Объёмы и комиссия каждой котировки остаются нативными вплоть до сравнения на стороне A.
+/// Решение 561 (правка критика П5): каждый путь цены сигнала проходит проверку единицы тикера после расчёта цен
+/// (ticker_unit_check.rs) — её нельзя обойти новым вызовом. Ошибки: как у compare_raw; цены сторон расходятся на
+/// порядок при неподтверждённой единице тикера — OwnKind::UnitUnconfirmed.
 async fn compare(
+    core: &Core,
+    dir: &Direction,
+    ref_price: Decimal,
+    units: UnitRatio,
+) -> Result<Prices, NoPriceReason> {
+    let p = compare_raw(core, dir, ref_price, units).await?;
+    super::ticker_unit_check::check(core, dir, p)
+}
+
+/// Объёмы и комиссия каждой котировки остаются нативными вплоть до сравнения на стороне A.
+async fn compare_raw(
     core: &Core,
     dir: &Direction,
     ref_price: Decimal,

@@ -89,6 +89,7 @@ pub static OWN_RECORD: &[&str] = &[
     "coin.blacklisted",          // core.blacklist (rebuild_report.rs)
     "coin.unblacklisted",        // core.blacklist (rebuild_report.rs)
     "coin.credit_shortfall",     // core.credit_shortfall (credit_shortfall.rs)
+    "coin.ticker_unit",          // core.unit (ticker_unit_check.rs, решение 561)
     "coin.sell_slip",            // core.sell_slip_block (sell_slip.rs)
     "coin.exit_gap",             // core.exit_gap (exit_gap.rs)
     "coin.withdraw_refused",     // core.withdraw_block (withdraw_block.rs)

@@ -35,6 +35,8 @@ pub type TransitKey = (Asset, VenueId, VenueId);
 pub struct Inner {
     pub deps: Deps,
     pub settlement: super::settlement_unit::Book,
+    /// Решение 561: числа venue.ticker_units, символы токенов, отметки отказов по единице тикера (ticker_unit.rs).
+    pub units561: super::ticker_unit::Memory,
     pub live: Live,
     pub(crate) duty: crate::notify::duty::Bus,
     pub market: RwLock<MarketState>,
@@ -275,6 +277,7 @@ impl Inner {
         let cycles = super::cycle_state::CycleState::registered(&kinds);
         Inner {
             settlement: Default::default(),
+            units561: Default::default(),
             live: Live::new(deps.buffer),
             duty: Default::default(),
             busy_calc: super::busy_calc::State::new(deps.buffer),

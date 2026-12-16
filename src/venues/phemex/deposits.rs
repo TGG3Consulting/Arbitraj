@@ -1,9 +1,10 @@
 //! Файл: venues/phemex/deposits.rs
-//! Что делает: статус депозита Phemex по хешу транзакции: последние записи депозитов монеты (history.rs), сравнение
-//! txHash с хешем (gateway::tx_hash::same).
+//! Что делает: статус депозита Phemex по хешу транзакции: последние записи депозитов монеты — решение 562 (Р15): одна
+//! общая страница монеты на всех ждущих (deposit_page.rs), сравнение txHash с хешем (gateway::tx_hash::same) — read.
 //! Кто вызывает: mod.rs (deposit_status).
-//! От чего зависит: history.rs, num.rs, symbols.rs, ctx.rs, gateway/tx_hash.rs.
-//! Настройки: через history.rs — venue.history_rows [phemex].
+//! От чего зависит: deposit_page.rs, history.rs, num.rs, symbols.rs, ctx.rs, gateway/tx_hash.rs.
+//! Настройки: через deposit_page.rs — venue.status_poll_ms [phemex]; через history.rs — venue.history_rows [phemex].
+//! Решение 562: поле суммы записи (amount / amountEv) и порядок записей — на живом не подтверждены (задача 562-а, Р13).
 //!
 //! Официально — Query deposit history records GET /phemex-deposit/wallets/api/depositHist (https://phemex-docs.github.io/
 //! #query-deposit-history-records); Deposit status (#deposit-status): Success «Succeed deposit to Phemex account»,
@@ -17,15 +18,15 @@ use crate::core::types::{Asset, Transfer, TransferStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::tx_hash;
 
+use serde_json::Value;
+
 use super::ctx::Ctx;
 use super::history;
 use super::num;
 use super::symbols::Symbols;
 
-/// Путь истории депозитов.
-const PATH: &str = "/phemex-deposit/wallets/api/depositHist";
-
-/// Статус депозита по хешу транзакции. Ошибки: депозит не виден Phemex, отклонён, неизвестный статус.
+/// Статус депозита по хешу транзакции (#query-deposit-history-records): общая страница монеты (deposit_page.rs) и
+/// разбор (read). Ошибки: депозит не виден Phemex, отклонён, неизвестный статус; ошибки страницы — общие на интервал.
 pub async fn deposit_status(
     ctx: &Ctx,
     symbols: &Symbols,
@@ -33,7 +34,14 @@ pub async fn deposit_status(
     tx: &str,
 ) -> GatewayResult<Transfer> {
     symbols.ensure_fresh(ctx).await?;
-    let list = history::fetch(ctx, PATH, vec![("currency", asset.ticker.clone())]).await?;
+    let list = super::deposit_page::rows(ctx, &asset.ticker).await?;
+    read(ctx, symbols, &list, tx)
+}
+
+/// Запись депозита по хешу в странице → перевод формата ядра (#query-deposit-history-records, #deposit-status).
+/// Принимает: окружение, справочник (масштаб монеты), записи страницы, хеш. Ошибки: прежние — не виден
+/// (DepositNotCredited), отклонён (DepositNotCredited), неизвестный статус и разбор записи (BadResponse с записью).
+pub fn read(ctx: &Ctx, symbols: &Symbols, list: &[Value], tx: &str) -> GatewayResult<Transfer> {
     let rec = list
         .iter()
         .find(|r| num::text_opt(r, "txHash").is_some_and(|t| tx_hash::same(&t, tx)))

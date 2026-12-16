@@ -187,6 +187,7 @@ async fn on_text(
         }
         Frame::Update { changes, .. } => {
             for c in changes {
+                super::deposit_page::on_balance(&c); // Решение 562: приход монеты — её страница депозитов устарела.
                 if out.send(MarketEvent::Balance(c)).await.is_err() {
                     return false;
                 }

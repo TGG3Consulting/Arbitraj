@@ -16,6 +16,7 @@
 
 mod proof;
 mod registry;
+mod sums;
 
 use std::collections::HashMap;
 

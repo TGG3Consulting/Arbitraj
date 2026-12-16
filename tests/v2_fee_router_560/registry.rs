@@ -6,7 +6,9 @@
 //! ссылке (Uniswap V3, запись 2026-10-25) — книга забывает пул; drop_router_fee для пула не из книги ничего не пишет;
 //! set_source_fee — пустая комиссия проверки найденную не стирает, своя комиссия пары её снимает; решение прохода
 //! refresh_fees по пулу (pass) — источник fixed или не читается и пул в книге: ни одной записи; источник сменён на
-//! pool: найденная снята, пара идёт на чтение своей; retain — книга пуста.
+//! pool: найденная снята, пара идёт на чтение своей; retain — книга пуста. Сторож по исходнику: в
+//! pools/index_watch.rs нет прямого присваивания fee_pips и нет Registry::update — в update наложения нет, прямая
+//! запись стёрла бы найденную комиссию.
 //! Кто вызывает: tests/v2_fee_router_560/mod.rs (mod registry).
 //! От чего зависит: arb::venues::bsc_dex::pools::{registry, v2_router_fee, v2_router_fee_reg}, tests/depth_common
 //! (запись пула Uniswap V3), tests/v2_fee_router_560 (запись).
@@ -176,4 +178,23 @@ async fn refresh_pass_keeps_found_fee_until_source_is_read_and_not_fixed() {
     let dropped = Some(found.pips);
     assert_eq!(got, Pass { read: true, dropped });
     assert_eq!((reg.router_fee(&r), fee_of(&reg, &r)), (None, None));
+}
+
+#[test]
+fn index_watch_writes_pair_fee_only_through_registry_functions() {
+    let path = format!(
+        "{}/src/venues/bsc_dex/pools/index_watch.rs",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let src = std::fs::read_to_string(path).unwrap();
+    let code: Vec<&str> = src.lines().map(|l| l.split("//").next().unwrap_or(l)).collect();
+    for l in &code {
+        let assigned = l.split("fee_pips").skip(1).any(|rest| {
+            let t = rest.trim_start();
+            t.starts_with('=') && !t.starts_with("==")
+        });
+        assert!(!assigned && !l.contains(".update("), "прямая запись: {l}");
+    }
+    let calls = |what: &str| code.iter().any(|l| l.contains(what));
+    assert!(calls(".set_source_fee(") && calls("v2_router_fee_reg::pass("));
 }

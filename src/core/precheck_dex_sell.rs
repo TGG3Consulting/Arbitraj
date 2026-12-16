@@ -161,7 +161,7 @@ async fn once(
     let raw_out = sim.out;
     if !super::ride_quote::idle(core, d)
         // Решение 561, Р8: объём впереди не выражается в единицах B — считаем, что впереди есть (безопасная сторона).
-        && super::ride_quote::sell_ahead(core, d).map_or(true, |x| x > Decimal::ZERO)
+        && !matches!(super::ride_quote::sell_ahead(core, d), Ok(x) if x <= Decimal::ZERO)
         && sim.out > plan.proceeds
     {
         sim.out = plan.proceeds;

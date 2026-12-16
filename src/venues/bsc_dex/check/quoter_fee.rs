@@ -141,13 +141,14 @@ async fn steps(
     let new = Found { pips, block };
     let (set, pool) = p.reg.set_router_fee(&fresh.pool.reference, new);
     if let Set::Written { was } = set {
-        let count = (inputs.buy.len(), inputs.sell.len());
-        let msg = v2_router_fee::found_text(fresh, was, new, count);
-        p.ctx.log(Level::Info, "dex.pool", msg, None).await;
-        // Пул ядру сразу (колонка «Комиссия» экрана «Монеты»); канал ядра закрыт — молча.
+        // Пул ядру сразу (колонка «Комиссия» экрана «Монеты»); канал ядра закрыт — молча. До строки журнала: отмена
+        // задачи на её await не должна оставить ядро без пула (следующие проходы дадут Set::Same и пул не отправят).
         if let Some(pool) = pool {
             let _ = listen_log::emit(p, pool);
         }
+        let count = (inputs.buy.len(), inputs.sell.len());
+        let msg = v2_router_fee::found_text(fresh, was, new, count);
+        p.ctx.log(Level::Info, "dex.pool", msg, None).await;
     }
     Step::Stored { pips, set }
 }

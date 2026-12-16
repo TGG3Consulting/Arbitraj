@@ -34,7 +34,9 @@
 | order_rules.rs, trade.rs, order_state.rs | ордер Limit + ImmediateOrCancel, свой clOrdID (UUID), итог; решение 264: ответ постановки — bizError ≠ 0 / ordStatus Rejected — отказ; отмены IOC/FOK нет (коды 11109/11110) | #place-order-http-put-prefered, #query-orders-by-order-id-or-client-order-id |
 | market_sell.rs | решение 268: рыночная продажа (контракт trade_market_sell) — ордер ordType Market, qtyType ByBase на количество базовой монеты после отказа лимитного ордера «цена вне диапазона»; правила пары и разбор итога — те же, что у лимитного (order_rules.rs, trade.rs); код PriceOutOfRange рыночный ордер не отдаёт |
 | wallet.rs, networks_crawl.rs, networks_parse.rs | сети монет по одной (chainCfg + asset/info), фоновый круг | #query-deposit-chain-settings, #query-withdraw-chain-settings |
-| deposit_addr.rs, deposits.rs, transfers.rs, history.rs | адрес депозита (решение 411 — память под отпечатком ключа API, gateway/addr_book.rs), депозиты по хешу, вывод и его статус | #query-deposit-address-information, #create-withdraw-request |
+| deposit_addr.rs, deposits.rs, transfers.rs, history.rs | адрес депозита (решение 411 — память под отпечатком ключа API, gateway/addr_book.rs), депозиты по хешу, вывод и его статус; решение 562 — сумма депозита `amountRv` (запись 15.12.2026), вывода — `amountEv` | #query-deposit-address-information, #create-withdraw-request, #query-deposit-history-records |
+| deposit_page.rs | решение 562 (Р15): страница истории депозитов монеты одна на всех ждущих — один запрос в полёте, годна venue.status_poll_ms от момента ответа, событие прихода монеты из потока аккаунта (депозит, не свой) — сразу устарела | #query-deposit-history-records, #rest-api-ratelimit-rules |
+| rate_head.rs | решение 562 (Р16): заголовки лимита — срок сброса после 429 из x-ratelimit-retry-after* (не больше окна 60 с), разовая запись заголовков x-ratelimit-* первого ответа каждого пути (журнал venue.rate_headers) | #rate-limits, #rest-api-ratelimit-rules, #api-groups |
 | fund_move.rs | перевод CONTRACT → SPOT после депозита (по настройке) | #transfer-between-wallets-within-an-account |
 | fund_lookup.rs | решение 518: поиск своего перевода при неизвестном исходе в истории переводов | #query-account-wallet-transfer-history |
 | account.rs, all_balances.rs | балансы спота, «Проверить подключение», все счета | #query-wallets, #query-wallets-2, #query-asset |
@@ -55,7 +57,10 @@
 9. **Счёт зачисления депозита** (SPOT / Contract) — у адреса нет параметра → `venue.deposit_to_spot` после первого депозита.
 10. **Статусы вывода** `Success` (таблица) / `Succeed` (пример) — принимаются оба.
 11. **fee-rate** — параметр `quoteCurrency` (строка) или `currency` (таблица), страницы (limit 20?) — проверить.
-12. **Заголовок `x-ratelimit-retry-after-<group>`** транспорт шлюза не читает → пауза `venue.rate_limit_pause_ms`.
+12. **Заголовок `x-ratelimit-retry-after-<group>`** — читается (решение 562): пауза всех запросов адаптера на его срок (не
+    больше окна «one minute window»), иначе Retry-After, иначе `venue.rate_limit_pause_ms`. Группа пути ордера
+    (PUT /spot/orders/create) и его итога документацией не определена — по букве others; факт — в журнале
+    `venue.rate_headers`. Пришёл ли заголовок у живого 429 — на живом не подтверждено (сырой журнал заголовков не хранит).
 13. **Права ключа** — запроса о ключе нет; отдельного права «только спот» нет (деньги на фьючерсах не держать).
 14. **Поток аккаунта** — в сообщении весь баланс, без причины изменения: вид (депозит / вывод / ордер) выводится из
     наличия событий ордеров в том же сообщении — проверить на живой записи до `venue.balance_events = да`.
@@ -68,6 +73,13 @@
 18. **Решение 427 — запасной поток**: можно ли одну пару слушать на двух соединениях (запрета нет), общие ли sequence и
     timestamp двух соединений, даёт ли контрольный снимок тот же sequence, что последнее изменение, — не сказано;
     порядок потоков — по timestamp кадра, сверка двух потоков между собой не делается (проверить на живой записи).
+19. **Сумма и порядок записей depositHist** (решение 562, запись 15.12.2026, tests/data/phemex_deposit_2026-12-15): в
+    таблице — `amount`, в примере — `amountEv`, в живом ответе — ни того, ни другого: сумма в `amountRv` (строка,
+    настоящее значение в единицах монеты Phemex). Записи — новые первыми (id и createdAt убывают). Статусы записи:
+    Success и SecurityChecking (#deposit-status). Ответ 429 — `{"code":"39995","msg":"Too many requests."}`, code
+    строкой (кода 39995 в документации нет).
+20. **Первое появление монеты в потоке аккаунта** (запись 15.12): в снимке при подключении кошелька 1000FLOKI не было,
+    монета пришла первым incremental-кадром — событие прихода не выдаётся (wallet_update.rs); исправление — задача 562-б.
 
 ## Ключ и кабинет
 

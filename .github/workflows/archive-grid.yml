@@ -1,0 +1,32 @@
+name: Offline archive analysis tool
+on:
+  push:
+    branches: [bench/codex-archive-grid-20261217]
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: windows-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: archive-cli
+      - name: Compile the original library
+        run: cargo build --locked --lib
+      - name: Build the archive tool
+        if: hashFiles('examples/archive_grid.rs') != ''
+        run: cargo build --locked --example archive_grid
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('examples/archive_grid.rs') != ''
+        with:
+          name: archive-grid
+          path: target/debug/examples/archive_grid.exe
+          if-no-files-found: error
+          retention-days: 2

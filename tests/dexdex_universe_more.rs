@@ -143,7 +143,8 @@ fn ring_pairs_map_to_underlying_like_market() {
     assert!(!expect.is_empty(), "в записи есть пары канонических обёрток");
     assert_eq!(got.iter().map(|p| p.address).collect::<BTreeSet<_>>(), expect);
     for p in &got {
-        assert!(p.token0 < p.token1 && !tokens.contains_key(&format!("{:#x}", p.token0)), "исходные монеты, не обёртки");
+        let asset = |a: Address| tokens.values().any(|t| t["asset"].is_string() && addr(&t["asset"]) == a);
+        assert!(p.token0 < p.token1 && asset(p.token0) && asset(p.token1), "исходные монеты обёрток, не сами обёртки");
         assert!(layout.check_pool(p.address, layout_fw(&d, p.address, 0), layout_fw(&d, p.address, 1)), "адрес пары — CREATE2 фабрики");
         assert_eq!(p.cand.as_deref(), Some(format!("{:#x}", p.address).as_str()));
     }

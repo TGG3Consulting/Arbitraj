@@ -215,8 +215,8 @@ jobs:
           # первый заход только при наборах в той же части (иначе пустой список собрал бы все наборы).
           picked="${{ steps.pick.outputs.args }}"
           if [ -n "$extra" ] && [ -n "$picked" ]; then cargo test --locked --no-run $jobs $picked; fi
-          cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}
-          cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}
+          date -u; cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}; date -u
+          date -u; timeout -s INT 1500 cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}; echo "exit $?"; date -u
       - if: ${{ !cancelled() && matrix.shard == 'lib' }}
         uses: actions/upload-artifact@v4
         with:

@@ -200,6 +200,7 @@ async fn ctx(d: &std::path::Path) -> arb::venues::bsc_dex::ctx::Ctx {
 #[tokio::test]
 async fn deferred_wakes_survive_interrupted_drain_and_session_rebuild() {
     use arb::venues::bsc_dex::pools::{universe_store as store, universe_tail, universe_wake_defer::Later};
+    use std::future::Future;
     use std::time::Duration;
     let d = std::env::temp_dir().join(format!("arb-dexdex-wake-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -236,8 +237,12 @@ async fn deferred_wakes_survive_interrupted_drain_and_session_rebuild() {
     assert!(tokio::time::timeout(Duration::from_millis(50), universe_wake::drain(&c, &later, 2, &tx)).await.is_err());
     assert_eq!(len(&later), total);
     // Место есть, но разбор прерван во время чтения uni_sleep (пересборка сеанса): ничего не снято и не отправлено.
+    // Один опрос: место в канале взято, чтение uni_sleep ушло в поток базы (Pending) — и разбор брошен.
     rx.recv().await.unwrap();
-    assert!(tokio::time::timeout(Duration::ZERO, universe_wake::drain(&c, &later, 2, &tx)).await.is_err());
+    let mut f = Box::pin(universe_wake::drain(&c, &later, 2, &tx));
+    let first = std::future::poll_fn(|cx| std::task::Poll::Ready(f.as_mut().poll(cx))).await;
+    assert!(first.is_pending(), "разбор ждёт чтения базы");
+    drop(f);
     assert_eq!(len(&later), total, "прерванный разбор не снимает ключи");
     assert!(rx.try_recv().is_err(), "прерванный разбор ничего не отправил");
     // Сеанс 2 — тот же список вселенной: разбор отправляет спящих первых ключей и снимает их.

@@ -84,6 +84,7 @@ async fn direct_buy_and_sell_dispatch_bare_before_channel_signatures_and_recover
             )
             .unwrap();
         let mut plan = Plan {
+            flash: None,
             executor: router,
             router_floor: Some(U256::from(1u8)),
             signed: Default::default(),

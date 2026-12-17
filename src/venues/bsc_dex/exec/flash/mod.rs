@@ -14,6 +14,7 @@ pub mod code;
 pub mod deploy;
 pub mod deploy_gate;
 pub mod onchain;
+pub mod tip;
 
 use alloy_primitives::Address;
 

@@ -30,6 +30,9 @@ sol! {
 /// All payments spend the same sender nonce; only the largest extra debit has to fit.
 pub(super) struct Plan {
     executor: Address,
+    /// Решение 566 (Wrap::Flash): цель — заёмщик FlashCycle; Some(исполнитель заёмщика — он испускает ChannelTipPaid):
+    /// вариант — тот же flash с tipTo / tipWei (exec/flash/tip.rs), а не executeWithTip исполнителя.
+    pub(super) flash: Option<Address>,
     router_floor: Option<U256>,
     signed: BTreeMap<&'static str, tokio::sync::watch::Receiver<Option<(Bytes, Variant)>>>,
     payments: BTreeMap<&'static str, Payment>,
@@ -95,8 +98,10 @@ impl Plan {
             policies.insert(channel.ch.id, policy);
             payments.insert(channel.ch.id, payment);
         }
+        let flash = super::flash::tip::is_flash(data).then(|| ctx.borrower().map(|(_, x, _)| x)).flatten();
         (!payments.is_empty()).then_some(Self {
             executor,
+            flash,
             router_floor,
             signed: BTreeMap::new(),
             payments,
@@ -132,6 +137,7 @@ impl Plan {
                 continue;
             };
             let executor = self.executor;
+            let flash = self.flash;
             let router_floor = self.router_floor;
             let input = data.clone();
             let signer = key.clone();
@@ -159,6 +165,12 @@ impl Plan {
                         return;
                     };
                     input
+                } else if flash.is_some() {
+                    // Решение 566 (Wrap::Flash): чаевые — внутри займа (tipTo / tipWei вызова flash).
+                    let Some(input) = super::flash::tip::with_tip(&input, p.recipient, p.amount_wei) else {
+                        return;
+                    };
+                    input.to_vec()
                 } else {
                     executeWithTipCall {
                         swapCall: input,
@@ -179,7 +191,7 @@ impl Plan {
                         hash: sig.hash,
                         channel: channel.into(),
                         direct_router,
-                        executor,
+                        executor: flash.unwrap_or(executor),
                         payee: p.recipient,
                         value: p.amount_wei,
                         planned_cost_usdt: Some(p.max_cost_usdt),

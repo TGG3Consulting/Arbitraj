@@ -120,19 +120,31 @@ fn valid_address(a: Address) -> bool {
 /// and bounded ABI copying and entry checks. 90k includes the EIP-150 forwarding margin.
 /// For the pinned dynamic fee proxy, the additional CALL is explicitly capped at 100k.
 /// The extra allocation price is only a maximum debit, never receipt accounting.
+/// Решение 566 (суд «Этап 6 ПРИНЯТ», а — Wrap::Flash): цель — заёмщик FlashCycle (данные flash): допуск — exec/flash/tip.rs
+/// admits (допущенный заёмщик кошелька с исполнителем v6, пара сверена, получатель не кошелёк / заёмщик / исполнитель),
+/// надбавка — flash::tip::EXTRA_GAS. Вызов исполнителя (execute / executeNative; у CEX ↔ DEX другого не бывает) —
+/// прежние проверки в прежнем смысле (exec_info, atomic_owner, свежесть получателя, те же 90 000 / 190 000); сверх них —
+/// только ветвление по уже посчитанному признаку `flash` (false без чтения данных: `!direct` короткое замыкание) и
+/// прибавление нуля. Вызывается только при включённой матрице чаевых и бюджете сделки (variant_send.rs prepare).
 pub(super) fn capability(ctx: &Ctx, to: TxKind, calldata: &Bytes, recipient: Address) -> Option<u64> {
     let TxKind::Call(executor) = to else { return None };
     let selector = calldata.get(..4)?;
-    if calldata.len() > 16 * 1024 || !valid_address(recipient) ||
-        (selector != ArbExecutor::executeCall::SELECTOR && selector != ArbExecutor::executeNativeCall::SELECTOR) ||
-        ctx.exec_info()? != (executor, Some(Version::V6)) ||
-        !onchain::atomic_owner(ctx, executor).is_some_and(|owner| owner != recipient)
+    let direct = selector == ArbExecutor::executeCall::SELECTOR || selector == ArbExecutor::executeNativeCall::SELECTOR;
+    let flash = !direct && super::flash::tip::is_flash(calldata);
+    if calldata.len() > 16 * 1024 || !valid_address(recipient) || !(direct || flash) {
+        return None;
+    }
+    if flash {
+        super::flash::tip::admits(ctx, executor, recipient)?;
+    } else if ctx.exec_info()? != (executor, Some(Version::V6))
+        || !onchain::atomic_owner(ctx, executor).is_some_and(|owner| owner != recipient)
     {
         return None;
     }
+    let bump = if flash { super::flash::tip::EXTRA_GAS } else { 0 };
     let ttl = freshness(ctx)?;
     let seen = RECIPIENTS.lock().unwrap_or_else(|p| p.into_inner());
-    seen.get(&(ctx.place.id, super::super::node::chain_id::chain_id(ctx).ok()?, recipient)).filter(|at| at.elapsed() <= ttl).map(|_| if recipient == BLOXROUTE { 190_000 } else { 90_000 })
+    seen.get(&(ctx.place.id, super::super::node::chain_id::chain_id(ctx).ok()?, recipient)).filter(|at| at.elapsed() <= ttl).map(|_| bump + if recipient == BLOXROUTE { 190_000 } else { 90_000 })
 }
 
 static VERIFIED_ROUTERS: LazyLock<Mutex<AttestedRecipients>> = LazyLock::new(Mutex::default);
@@ -195,3 +207,41 @@ mod forwarder_tests {
         VERIFIED_ROUTERS.lock().unwrap().remove(&key(super::super::ur_tip::FORWARDER));
     }
 }
+
+#[cfg(test)]
+mod flash_tests {
+    use super::*;
+    use alloy_primitives::U256;
+    use crate::venues::bsc_dex::exec::flash::{abi::FlashCycle, onchain as flash_onchain, tip};
+    use crate::venues::bsc_dex::settings_epoch::tests::ctx;
+
+    /// Решение 566 (Wrap::Flash): вариант чаевых у цели «заёмщик» — только у допущенного заёмщика v6 со сверенной парой
+    /// и свежим получателем, надбавка EXTRA_GAS к пределу исполнителя; получатель-кошелёк, чужая цель, не v6 — нет.
+    #[tokio::test]
+    async fn flash_target_capability_by_fact() {
+        let c = ctx("flash-tip-capability").await;
+        let venue = Scope::Venue(c.place.id.into());
+        for (key, value) in [("dex.chain", json!("bsc")), ("dex.evm_chain_id", json!(56)), ("dex.quoter_check_s", json!(30))] {
+            c.settings.set(key, venue.clone(), Some(value), "test").await.unwrap();
+        }
+        let a = c.settings.accounts();
+        a.add("w1", "w1", "dex_key_w1", &format!("{}:w1", c.place.id), "test").await.unwrap();
+        let (wallet, b, x, payee) = (Address::repeat_byte(0x31), Address::repeat_byte(0x32), Address::repeat_byte(0x33), Address::repeat_byte(0x34));
+        a.set_borrower(c.place.id, "w1", Some(format!("{b:#x}")), "test").await.unwrap();
+        a.set_borrower_checked(c.place.id, "w1", &format!("{b:#x}"), (Some(format!("{x:#x}")), Some("v6".into())), "test").await.unwrap();
+        let w = c.with_account("w1");
+        let loan = FlashCycle::Loan { kind: 3, lender: Address::repeat_byte(1), token: Address::repeat_byte(2), amount: U256::from(1u8), maxFee: U256::ZERO, deadline: U256::from(1u8) };
+        let data: Bytes = FlashCycle::flashCall { l: loan, execCall: Bytes::new(), minProfit: U256::ZERO, tipTo: Address::ZERO, tipWei: U256::ZERO }.abi_encode().into();
+        let now = Instant::now();
+        RECIPIENTS.lock().unwrap().extend([((c.place.id, 56, payee), now), ((c.place.id, 56, wallet), now)]);
+        assert_eq!(capability(&w, TxKind::Call(b), &data, payee), None, "пара не сверена — вариантов нет");
+        flash_onchain::remember_for_test(&w, wallet, b, x);
+        assert_eq!(capability(&w, TxKind::Call(b), &data, payee), Some(90_000 + tip::EXTRA_GAS));
+        assert_eq!(capability(&w, TxKind::Call(b), &data, wallet), None, "получатель — кошелёк");
+        assert_eq!(capability(&w, TxKind::Call(x), &data, payee), None, "цель — не заёмщик");
+        assert_eq!(capability(&c, TxKind::Call(b), &data, payee), None, "без счёта заёмщика нет");
+        a.set_borrower_checked(c.place.id, "w1", &format!("{b:#x}"), (Some(format!("{x:#x}")), Some("v5".into())), "test").await.unwrap();
+        assert_eq!(capability(&w, TxKind::Call(b), &data, payee), None, "исполнитель заёмщика не v6");
+    }
+}
+

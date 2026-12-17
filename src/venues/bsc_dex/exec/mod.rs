@@ -26,6 +26,7 @@ pub mod cycle_dry;
 pub mod cycle_dry_flash;
 pub mod cycle_exec;
 pub mod cycle_flash;
+pub mod cycle_flash_send;
 pub mod cycle_gas;
 pub mod cycle_gate;
 pub mod cycle_ref;

@@ -262,6 +262,7 @@ async fn loopback_channel_signature_and_latency() {
                     assert_eq!(payments.len(), ready.len() - 1);
                     expected = payments.clone();
                     let mut plan = Plan {
+                        flash: None,
                         router_floor: None,
                         executor,
                         signed: Default::default(),

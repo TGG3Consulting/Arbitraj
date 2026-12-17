@@ -9,7 +9,8 @@
 //! чистая прибыль по газу пробы ≥ dex_dex.min_profit_usd → газ кошелька (И13: баланс натива ≥ газ × цена +
 //! risk.min_bnb_balance) → одна транзакция txs::send_tipped внутри restart_row::scope (Б5: строка попыток nonce несёт
 //! id сделки, запрос и «чем найти» с заёмщиком — выяснение после перезапуска) → факт по CycleDone нашего заёмщика
-//! (exec/flash_fact.rs). Деньги кошелька не трогаются, кроме газа (И12): баланс базы не проверяется. Повторов нет.
+//! (exec/flash_fact.rs); газ, доля прибыли, варианты чаевых внутри займа (Wrap::Flash), И13 и отправка — exec/cycle_flash_send.rs.
+//! Деньги кошелька не трогаются, кроме газа (И12): баланс базы не проверяется. Повторов нет.
 //! Кто вызывает: exec/cycle_trade.rs (форма Flash), exec/cycle_dry_flash.rs (plan — сухая).
 //! От чего зависит: exec/flash/{mod, abi, onchain, deploy_gate}.rs, exec/{cycle_steps, cycle_gas, cycle_exec (below),
 //! cycle_ref, flash_fact, txs, restart_row, solidly_gate, result}.rs, exec/executor/{call, callback_at}.rs,
@@ -19,14 +20,11 @@
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, Bytes, LogData, U256};
 use rust_decimal::Decimal;
-use serde_json::json;
 
 use crate::core::types::{CycleTradeRequest, CycleTradeResult};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::check::simulate::{self, Base, Call, Override};
-use super::super::ctx::Ctx;
-use super::super::node::rpc;
 use super::super::num;
 use super::super::quote::cycle_cost::Rates;
 use super::super::quote::route_calc::Leg;
@@ -35,8 +33,8 @@ use super::super::wallet::nonce::Nonces;
 use super::executor::{call, callback_at};
 use super::flash::abi::FlashCycle;
 use super::flash::{self, Lender, deploy_gate, onchain};
-use super::txs::{self, Env};
-use super::{cycle_gas, cycle_ref, cycle_steps, flash_fact, restart_row};
+use super::txs::Env;
+use super::{cycle_steps, flash_fact};
 
 /// Собранный вызов flash и итог его пробы.
 pub struct Planned {
@@ -144,7 +142,7 @@ pub async fn trade(
     nonces: &Nonces,
     req: &CycleTradeRequest,
     legs: Vec<Leg>,
-    (borrower, executor, r): (Address, Address, Rates),
+    (borrower, executor, r, deadline): (Address, Address, Rates, Option<std::time::Instant>),
 ) -> GatewayResult<CycleTradeResult> {
     let ctx = &q.ctx;
     let (base, dec) = (req.cycle.base, legs[0].dec_in);
@@ -159,19 +157,9 @@ pub async fn trade(
         return Err(ctx.err(ErrorCode::NoRoute, why));
     }
     let p = plan(q, req, &legs, (wallet, borrower, executor), (&[], true)).await?;
-    let mut fee_quote = q.clone();
-    fee_quote.gas = q.gas.for_quote(ctx, &q.heads).await?;
-    let bill = cycle_gas::priced(&fee_quote, wallet, (borrower, p.data.clone())).await?;
-    let bill = cycle_gas::simulated(&fee_quote, bill, p.gas, 0, 0)?;
-    // Прибыль кошелька — прирост базы (вход кошелька 0): чистая = прибыль − газ − чаевые ≥ порога (как режим кошелька).
-    cycle_steps::net_check(ctx, (p.profit, Decimal::ZERO), &bill, &r, true).await?;
-    gas_ok(ctx, wallet, bill.wei()).await?;
-    let used: Vec<_> = legs.iter().map(|l| &l.entry).collect();
-    let cap = super::solidly_gate::fresh_cap(q, &used).await?;
-    let sc = cycle_ref::ctx_flash(wallet, (base, dec), &r, borrower, p.lender.label());
-    let submit = txs::send_tipped(env, &slot, (borrower, p.data, U256::ZERO), true, None, cap, (None, None));
-    // Б5: строка попыток nonce — с id сделки, запросом и «чем найти» (cycle_ref с заёмщиком) до подачи.
-    let d = restart_row::scope(tr.clone(), sc.clone(), submit).await.map_err(|e| sc.attach(e))?;
+    // Решение 566 (Wrap::Flash): газ, доля прибыли, варианты чаевых внутри займа, И13, Б5 — exec/cycle_flash_send.rs.
+    let (res, sc, r) = super::cycle_flash_send::send(q, env, &slot, (req, &legs, &p), (wallet, borrower, r, deadline)).await?;
+    let d = res.map_err(|e| sc.attach(e))?;
     drop(slot);
     let receipt = d.receipt.clone();
     let t = super::result::result(ctx, tr, d, wallet, (base, base), (dec, dec), &[]).map_err(|e| sc.attach(e))?;
@@ -181,20 +169,4 @@ pub async fn trade(
         return Err(sc.attach(match t.chain.clone() { Some(c) => e.with_tx(c), None => e }));
     };
     flash_fact::apply(ctx, t, &rc, (wallet, base, dec), &f, &r).map_err(|e| sc.attach(e))
-}
-
-/// Что делает: И13 — газ кошелька: баланс натива ≥ газ × цена + risk.min_bnb_balance. Ошибки: InsufficientBalance,
-/// NotConfigured (risk.min_bnb_balance), узел.
-async fn gas_ok(ctx: &Ctx, wallet: Address, gas_wei: U256) -> GatewayResult<()> {
-    let have: U256 = rpc::call(ctx, "eth_getBalance", json!([wallet, "latest"])).await?;
-    let floor = num::to_units(ctx.dec("risk.min_bnb_balance")?, num::NATIVE_DECIMALS)
-        .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "risk.min_bnb_balance не в единицах"))?;
-    let need = gas_wei.saturating_add(floor);
-    if have < need {
-        let why = format!(
-            "газа у кошелька мало: {have} wei < газ цикла займа {gas_wei} wei + risk.min_bnb_balance — сделки нет (И13)"
-        );
-        return Err(ctx.err(ErrorCode::InsufficientBalance, why));
-    }
-    Ok(())
 }

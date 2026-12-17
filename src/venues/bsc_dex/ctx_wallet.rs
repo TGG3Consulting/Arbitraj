@@ -104,15 +104,20 @@ impl Ctx {
     /// кошелька или исполнителя нет, или адрес не разбирается; Some((адрес, None)) — версия не сверена. Ошибок нет.
     /// Решение 566 (К9, Б3): у кошелька с допущенным заёмщиком FlashCycle — исполнитель заёмщика (тот, кто реально
     /// исполнит цикл займа); в окружении обмена выручки (Ctx.convert, решение 571) — исполнитель кошелька.
+    /// Суд З1 (review-6): заёмщик проверяется В ТОМ ЖЕ чтении снимка — ветка заёмщика только у записи с непустой картой
+    /// flash. Кошелёк без заёмщика (все кошельки CEX ↔ DEX: Б3 запрещает им заёмщика в обе стороны, edit_flash.rs и
+    /// edit_map.rs) идёт прежним путём: второй загрузки снимка, поиска в foreign, разбора адресов, замков и выделений
+    /// нет — добавлена одна проверка длины карты уже найденной записи (`w.flash.is_empty()`, чтение поля).
     pub fn exec_info(&self) -> Option<(Address, Option<Version>)> {
-        if !self.convert
-            && let Some((_, x, v)) = self.borrower()
-        {
-            return Some((x, v));
-        }
         let acc = self.settings.accounts();
         acc.with_wallet_at(self.place.id, self.account.as_deref(), |found| {
             let w = found?;
+            if !w.flash.is_empty()
+                && !self.convert
+                && let Some((_, x, v)) = self.borrower()
+            {
+                return Some((x, v));
+            }
             let x = w.executor.as_deref()?.parse::<Address>().ok()?;
             Some((x, w.executor_version.as_deref().and_then(Version::parse)))
         })

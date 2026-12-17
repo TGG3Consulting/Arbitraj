@@ -40,6 +40,7 @@ use crate::storage::journal::Level;
 use super::super::exec::executor::code::Version;
 use super::super::exec::executor::pool_pass::{self, Fact, State};
 use super::super::exec::executor::{entry, live_proof};
+use super::pass_flash::Pair;
 use super::super::pools::exec_kind;
 use super::super::pools::families::Proto;
 use super::super::pools::listen::Pools;
@@ -118,18 +119,18 @@ pub async fn run(p: Pools, queue: Queue) {
 /// Полный проход: все пулы-кандидаты в порядке шапки; достоверные пулы реестра отмечаются пройденными (С1). Нет
 /// исполнителей — отметок нет (пулы пробуются, как только исполнитель появится и придёт сигнал). Ошибок нет.
 async fn full(p: &Pools, fresh: &mut Fresh) {
-    let Some(xs) = executors(p) else { return };
+    let Some((xs, pairs)) = executors(p) else { return };
     for r in fresh.due(p, |_| false) {
         fresh.mark(&r);
     }
     let all = p.reg.refs().into_iter().filter_map(|r| p.reg.entry(&r));
-    each(p, ordered(p.ctx.place.id, &xs, all), false).await;
+    each(p, ordered(p.ctx.place.id, &xs, all), false, &pairs).await;
 }
 
 /// С1: проба достоверных пулов, ещё не пройденных задачей (поздние пулы), — только неустоявшиеся итоги, как «новые
 /// пулы». Принимает: состояние пулов, отметки. Ошибок нет.
 async fn late(p: &Pools, fresh: &mut Fresh) {
-    let Some(xs) = executors(p) else { return };
+    let Some((xs, pairs)) = executors(p) else { return };
     let due = fresh.due(p, |_| false);
     if due.is_empty() {
         return;
@@ -142,31 +143,31 @@ async fn late(p: &Pools, fresh: &mut Fresh) {
         &xs,
         due.iter().filter_map(|r| p.reg.entry(r)),
     );
-    each(p, list, true).await;
+    each(p, list, true, &pairs).await;
 }
 
 /// Внеочередной проход по очереди (ревью Н5): пулы переданных монет и при «новых пулах» — все, но только у кошельков,
 /// где итога нет, он «не проверено» или метка отката сделки. Ошибок нет.
 async fn woken(p: &Pools, coins: &HashSet<Address>, new_pools: bool) {
-    let Some(xs) = executors(p) else { return };
+    let Some((xs, pairs)) = executors(p) else { return };
     let all = p.reg.refs().into_iter().filter_map(|r| p.reg.entry(&r));
     let list = ordered(
         p.ctx.place.id,
         &xs,
         all.filter(|e| new_pools || coins.contains(&e.coin)),
     );
-    each(p, list, true).await;
+    each(p, list, true, &pairs).await;
 }
 
 /// Пробы по списку (запись реестра — свежая, на момент пробы). Принимает: состояние пулов, пулы, только неустоявшиеся.
 /// Ошибок нет.
-async fn each(p: &Pools, list: Vec<PoolRef>, unsettled: bool) {
+async fn each(p: &Pools, list: Vec<PoolRef>, unsettled: bool, pairs: &[Pair]) {
     let sources = Sources::default();
     for r in list {
         let Some(e) = p.reg.get(&r).filter(|e| e.valid) else {
             continue;
         };
-        pool(p, &sources, &e, unsettled).await;
+        pool(p, &sources, &e, unsettled, pairs).await;
         if p.out.is_closed() {
             return;
         }
@@ -175,11 +176,12 @@ async fn each(p: &Pools, list: Vec<PoolRef>, unsettled: bool) {
 
 /// Исполнители v3 кошельков. None — ни у одного кошелька нет v3 (проб нет, реестр не обходится) или данные пулов
 /// отстают (решение 72: вердикта нет). Ошибок нет.
-fn executors(p: &Pools) -> Option<Vec<Address>> {
+fn executors(p: &Pools) -> Option<(Vec<Address>, Vec<Pair>)> {
     // Решение 432: исполнители этой площадки DEX (её сети).
-    // Решение 566: и исполнители допущенных заёмщиков FlashCycle (check/pass_flash.rs).
-    let xs: Vec<Address> = super::pass_flash::pairs(&p.ctx).into_iter().map(|(_, x, _, _)| x).collect();
-    (!xs.is_empty() && !p.lag.busy()).then_some(xs)
+    // Решение 566: и исполнители допущенных заёмщиков FlashCycle; суд З2 — пары один раз на проход (check/pass_flash.rs).
+    let pairs = super::pass_flash::pairs(&p.ctx);
+    let xs: Vec<Address> = pairs.iter().map(|q| q.2).collect();
+    (!xs.is_empty() && !p.lag.busy()).then_some((xs, pairs))
 }
 
 /// Пулы-кандидаты (шаг менеджера, достоверные) по порядку: метка отката, не спят, спят. Принимает: исполнители v3,
@@ -217,7 +219,7 @@ fn marked(venue: &'static str, xs: &[Address], r: &PoolRef) -> bool {
 
 /// Проба пула через исполнители всех кошельков с v3. Принимает: состояние пулов, источники встречного токена прохода,
 /// пул, только ли неустоявшиеся итоги (нет итога, «не проверено», метка отката). Ошибок нет.
-async fn pool(p: &Pools, sources: &Sources, e: &Entry, unsettled: bool) {
+async fn pool(p: &Pools, sources: &Sources, e: &Entry, unsettled: bool, pairs: &[Pair]) {
     let Ok((k, _, hooks)) = entry::shape(e) else {
         return;
     };
@@ -227,7 +229,8 @@ async fn pool(p: &Pools, sources: &Sources, e: &Entry, unsettled: bool) {
     let stable = e.family.proto == Proto::InfinityStable;
     let r = &e.pool.reference;
     // Решение 566: пары «исполнитель — владелец» — и исполнитель заёмщика FlashCycle (check/pass_flash.rs).
-    for (w, x, ver, owner) in super::pass_flash::pairs(&p.ctx) {
+    for (w, ctx, x, ver, owner) in pairs {
+        let (x, ver, owner) = (*x, *ver, *owner);
         // Решение 441 (ревью, п. 1): запись сверяется с кодом версии исполнителя этого кошелька (v3 или v4).
         // Решение 461: и записью сети площадки (dex.evm_chain_id).
         let chain = live_proof::chain_of(&p.ctx);
@@ -245,11 +248,10 @@ async fn pool(p: &Pools, sources: &Sources, e: &Entry, unsettled: bool) {
         if (accepted && !deal) || (unsettled && settled) {
             continue;
         }
-        let ctx = p.ctx.with_account(&w.id);
-        if !exec_kind::via_executor(&ctx, e.family) {
+        if !exec_kind::via_executor(ctx, e.family) {
             continue;
         }
-        let state = match pass_probe::run(p, &ctx, sources, e, (x, k, hooks), owner).await {
+        let state = match pass_probe::run(p, ctx, sources, e, (x, k, hooks), owner).await {
             Ok((o, block)) => (state_of(o), block),
             // Сбой узла, настройки, ключа — прежний факт остаётся (в том числе метка отката сделки).
             Err(_) if prev.is_some() => continue,

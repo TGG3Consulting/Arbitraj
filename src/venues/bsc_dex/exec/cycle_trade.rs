@@ -94,7 +94,7 @@ pub async fn trade(
     }
     let (res, by) = match cycle_gate::form_of(ctx, &legs, req.cycle.flash.is_some())? {
         Form::Flash(b, x) => (
-            super::cycle_flash::trade(q, env, nonces, &req, legs, (b, x, rates)).await,
+            super::cycle_flash::trade(q, env, nonces, &req, legs, (b, x, rates, rate_deadline)).await,
             BY_CYCLE_FLASH,
         ),
         Form::Executor(x) => (

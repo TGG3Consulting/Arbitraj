@@ -95,6 +95,23 @@ pub async fn ensure(ctx: &Ctx, borrower: Address, wallet: Address) -> GatewayRes
     })
 }
 
+/// Что делает: суд (а) Wrap::Flash — пара (кошелёк, заёмщик) сверена успешно в текущем поколении настроек (только память,
+/// без узла и без ключа). Возвращает: кошелёк-владелец заёмщика. Ошибок нет: нет успешной сверки — None.
+pub fn verified(ctx: &Ctx, borrower: Address) -> Option<Address> {
+    let generation = ctx.settings.generation();
+    let m = CHECKED.lock().unwrap_or_else(|p| p.into_inner());
+    m.iter()
+        .find(|((at, _, b, g), v)| *at == ctx.place.id && *b == borrower && *g == generation && v.is_ok())
+        .map(|((_, w, _, _), _)| *w)
+}
+
+/// Что делает: тест — итог сверки пары в памяти (как после ensure). Ошибок нет.
+#[cfg(test)]
+pub fn remember_for_test(ctx: &Ctx, wallet: Address, borrower: Address, exec: Address) {
+    let key = (ctx.place.id, wallet, borrower, ctx.settings.generation());
+    CHECKED.lock().unwrap_or_else(|p| p.into_inner()).insert(key, Ok((exec, Version::V6)));
+}
+
 /// Что делает: Н5 — прогрев сверки допущенного заёмщика кошелька окружения (смена настроек каналов, atomic_tip.rs →
 /// executor/onchain.rs warm). Ошибок нет.
 pub async fn warm(ctx: &Ctx) {

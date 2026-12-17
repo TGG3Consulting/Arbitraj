@@ -1,0 +1,26 @@
+{
+  "solc": "0.8.37+commit.f401782d.Emscripten.clang",
+  "sizes": {
+    "runtime": 8231,
+    "creation": 8575
+  },
+  "gas": {
+    "v5": {
+      "balancer_v2": 325609,
+      "balancer_v3": 301744,
+      "uniswap_v4": 298253,
+      "pancake_infinity": 299389
+    },
+    "v6": {
+      "balancer_v2": 327645,
+      "balancer_v3": 303780,
+      "uniswap_v4": 300289,
+      "pancake_infinity": 301425,
+      "uniswap_v4_tip": 316691
+    }
+  },
+  "cases": {
+    "fee_bv2": "30000000000000000",
+    "gas_fee_bv2": 332791
+  }
+}

@@ -23,10 +23,27 @@
 | `out/v3/` | Решение 441: артефакты версии v3 (до шага BALANCER_V3; копия `out/` на ветке t223-f2 до пересборки v4; обычный конвейер, без via-IR) — НЕ пересобираются; с ними бот сверяет уже развёрнутые исполнители v3 (onchain.rs, code.rs) |
 | `out/v2/` | Решение 395 (t181): артефакты версии v2 (до шагов UNI_V4 / INF_CL / INF_BIN; копия `out/` на 982e0503) — НЕ пересобираются; с ними бот сверяет уже развёрнутые исполнители v2 (onchain.rs) |
 | `out/v1/` | Решение 272: артефакты версии v1 (до executeNative; коммит 2180cf9) — НЕ пересобираются; с ними бот сверяет уже развёрнутые исполнители v1 (onchain.rs) |
+| `FlashCycle.sol` | Решение 566 (проект DEX↔DEX, 4.5): контракт-заёмщик цикла на флеш-займе — владелец своего исполнителя v5/v6 (создаёт его CREATE из кода `out/` / `out/v6/` байт в байт, слот 1), займ у шести видов кредиторов (aave_v3, balancer_v2, balancer_v3 через `balancerV3Flash(inner)`, uniswap_v4, morpho_blue, pancake_infinity), колбэк только от кредитора займа и с хешем его данных, возврат с комиссией кредитора (≤ maxFee), выметание всех токенов шагов из execCall и натива кошельку, прибыль в базе ≥ minProfit; immutable нет |
+| `IFlashLenders.sol` | Решение 566: интерфейсы для FlashCycle — ERC-20, исполнитель (execute / executeWithTip), кредиторы и их вызовы (ссылки на официальные исходники) |
+| `build-flash.mjs` | Решение 566: сборка FlashCycle (solc 0.8.37, via-IR, runs 200) → `out/flash/FlashCycle.*` + SHA-256; проверки EIP-170, EIP-3860 (код создания заёмщика с кодом исполнителя v5 и v6), пустые immutableReferences, раскладка owner = слот 0, executor = слот 1. Запускается в CI (`.github/workflows/flash-cycle.yml`), артефакты коммитятся из CI |
+| `out/flash/` | Решение 566: артефакты FlashCycle из CI-сборки (`git status` после пересборки пуст — проверка CI) |
 | `evmtest/` | Решение 272: EVM-тест исполнителя (ethereumjs, официальные PancakePair/WETH9) — `evmtest/README.md`; сценарии ревью 272 — `evmtest/review.mjs`; решение 395 — шаги UNI_V4 / INF_CL / INF_BIN с официальным кодом менеджеров (`evmtest/singleton.mjs`); решение 458 — шаги FLUID / BALANCER_V3 / EKUBO с официальным кодом (`fluid_cases.mjs`, `balancerv3.mjs`, `ekubo_cases.mjs`) |
 
 Пересборка: `contracts/build.sh` → `git diff contracts/out` (пусто — артефакты в репозитории собраны из этих исходников)
 → `cargo test --test bsc_dex_executor_abi` (ABI, номера видов, хеши) → `cd evmtest && npm ci && node run.mjs`.
+
+## Решение 566: контракт-заёмщик FlashCycle (проект DEX↔DEX, этап 1)
+- `FlashCycle.sol` + `IFlashLenders.sol`; исполнитель v5/v6 и движок v6 не менялись (build-v6.mjs сверяет движок с v5).
+  Заёмщик создаёт свой исполнитель CREATE из кода `out/ArbExecutor.bin` или `out/v6/ArbExecutor.bin` + адрес обёртки (слот 1,
+  адрес = заёмщик.create(1)); владелец — кошелёк (слот 0); immutable нет.
+- Сборка (CI, solc 0.8.37, via-IR, runs 200, без CBOR): **код в сети 8 231 байт** (EIP-170 — 24 576), код создания
+  8 575 байт; код создания заёмщика с аргументом-исполнителем: **v5 — 33 375 байт, v6 — 34 815 байт** (EIP-3860 — 49 152).
+- EVM-тест `evmtest/flash.mjs` (+ flash_env, flash_cases) с официальными Balancer V2 / V3, Uniswap V4, PancakeSwap Infinity:
+  цикл V2 → V3 → V2 на займе у каждого вида для v5 и v6, чаевые v6, отказы (колбэки, чужой займ, поддельный кредитор,
+  возврат на 1 wei меньше, комиссия > maxFee, кредитор = шаг, налоговая база, остатки). Aave V3 и Morpho Blue — только
+  `flash_sim_<сеть>` на живом блоке (проект 14.1, этап 6).
+- `out/flash/` и запись `tests/data/flash_v1_evm_2026-12-17/` — из артефакта прогона `flash-cycle` (CI); пока не
+  закоммичены, CI предупреждает, после фиксации сверяет строго.
 
 ## Решение 457: исполнитель v4 собран конвейером via-IR
 - Причина — предел размера кода в сети EIP-170 (24 576 байт, https://eips.ethereum.org/EIPS/eip-170). Замер solc 0.8.37

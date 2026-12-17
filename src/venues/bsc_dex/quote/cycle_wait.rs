@@ -12,8 +12,9 @@
 //!   пулов): поколение итогов проверок (Checks::generation — налоги, сверка, крючки, пробы), поколение настроек (снятие
 //!   coin.blocked), версия графа (подключён пул — путь к якорю), новый блок (книга кредитора flash_book), цена газа
 //!   ниже запомненной;
-//! - seen / pending — память «пул → поколение» для registry_peer::follow (изменения рынка) и рёбра, не пройденные
-//!   перебором до срока dex_dex.enum_max_ms (идут в следующий проход); started — был ли первый (полный) проход;
+//! - seen / pending — память «пул → поколение» для registry_peer::follow (изменения рынка) и отложенные пулы (не
+//!   пройденные до срока dex_dex.enum_max_ms, рёбра снимка старше реестра, нет глубины рынка — cycle_uni_graph.rs);
+//!   started — был ли первый (полный) проход; no_depth / bump — ожидание глубины рынка (И1);
 //! - subjects — токены и пулы ждущих кругов «проверка» — вход-фильтр проверок вселенной (pools/universe_select.rs).
 //!
 //! Кто вызывает: quote/cycle_scan_uni.rs, pools/universe_select.rs, parts_universe.rs (поле).
@@ -69,6 +70,10 @@ pub struct Memory {
     pub seen: HashMap<PoolRef, u64>,
     pub pending: HashSet<PoolRef>,
     pub started: bool,
+    /// Рыночные пулы, ждущие глубины рынка на своём поколении (И1), и счётчик «рынок досчитал» — добавка к ключу кэша
+    /// графа без владельца (cycle_uni_graph.rs).
+    pub no_depth: HashSet<PoolRef>,
+    pub bump: u64,
 }
 
 impl Kind {

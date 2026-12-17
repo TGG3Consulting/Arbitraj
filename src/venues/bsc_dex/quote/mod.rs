@@ -65,6 +65,7 @@ pub mod cycle_bound;
 pub mod cycle_enum;
 pub mod cycle_loan;
 pub mod cycle_scan_uni;
+pub mod cycle_uni_graph;
 pub mod cycle_wait;
 pub mod usd_anchor;
 pub mod usd_path;

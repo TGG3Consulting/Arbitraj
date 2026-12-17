@@ -4,10 +4,10 @@
 //! З1): изменившиеся пулы → перебор кругов через них (cycle_enum.rs, «лучшим первым», один на оба режима) → память
 //! кругов и ждущие (cycle_wait.rs) → база и сигнал по режимам (cycle_bases.rs: кошелёк — dex_dex.base_tokens; займ —
 //! при заданных dex_dex.lenders, DexCycle.flash) → сигналы по убыванию чистой прибыли в USD-монете сети.
-//! - изменившиеся пулы: свои пулы вселенной (Universe.take_changed — universe_kick.rs) ∪ изменения рынка
-//!   (Registry::follow — метки в свой фоновый граф, 4.1.4а п. 4) ∪ не пройденные до срока прошлого прохода; первый
-//!   проход — все пулы графа (полный перебор, срок — dex_dex.enum_max_ms, остаток — в следующие проходы); изменённый
-//!   пул, которого нет в снимке графа (рынок ещё не посчитал глубину на новом поколении), — тоже в следующий проход;
+//! - изменившиеся пулы и снимок графа — cycle_uni_graph.rs (суд С-5-1, Б2): метки снимаются до снимка под замком
+//!   памяти; пул, чьи рёбра в снимке старше реестра или без глубины рынка, — в отложенные (не перебирается по старому
+//!   снимку; его круги в памяти ждут); первый проход — все пулы графа (срок — dex_dex.enum_max_ms, остаток — дальше);
+//!   отрезанное пределом ветвей до следующего события пула не возвращается (число — в итоге прохода);
 //! - каждый токен круга (и база, С7) — проверен на налоги 0/0/0 (иначе круг ждёт проверки — S0w, Б6) и не в
 //!   coin.blocked (С6; ждёт снятия);
 //! - пределы перебора dex_dex.enum_max_branches / dex_dex.enum_max_ms не заданы — прохода нет, причина NotConfigured
@@ -32,7 +32,6 @@ use crate::gateway::errors::GatewayResult;
 
 use super::super::exec::flash;
 use super::super::pools::graph::Graph;
-use super::super::pools::graph_read;
 use super::cycle::CycleSignal;
 use super::cycle_bases::Pass;
 use super::cycle_enum::{self, Limits};
@@ -66,32 +65,18 @@ pub async fn scan(
     let ms = ctx.int("dex_dex.enum_max_ms")?;
     let cap_usd = ctx.dec("money.max_per_trade_usd")?;
     let anchor = usd_anchor::of(q).await?;
-    let (snap, hydrated) = graph_read::graph_for(ctx, &q.reg, &q.tokens, anchor.dec)?;
-    let g: &Graph = &snap;
+    // Б2 (суд С-5-1): метки изменений — до снимка и под замком памяти прохода (cycle_uni_graph.rs).
+    let mut m = mem.lock().await;
+    let prep = super::cycle_uni_graph::prepare(q, &mut m, own, anchor.dec)?;
+    let (g, hydrated, by_ref): (&Graph, bool, &HashMap<PoolRef, Vec<usize>>) = (&prep.snap, prep.hydrated, &prep.by_ref);
     let started = Instant::now();
     let mut rates = cycle_rate::Rates::new_split(g, &q.reg);
     let mut bounds = cycle_bound::Bounds::new(g);
-    let mut by_ref: HashMap<PoolRef, Vec<usize>> = HashMap::new();
-    for i in 0..g.len() {
-        by_ref.entry(g.edge(i).entry.pool.reference.clone()).or_default().push(i);
-    }
-    let mut m = mem.lock().await;
-    // Свои изменения забираются только здесь — после проверки настроек, якоря и графа (отказ их не теряет).
-    let mut changed: HashSet<PoolRef> = std::mem::take(&mut *own.lock().unwrap_or_else(|p| p.into_inner()));
-    changed.extend(q.reg.follow(&mut m.seen));
-    changed.extend(std::mem::take(&mut m.pending));
-    if !m.started {
-        m.started = true;
-        changed.extend(by_ref.keys().cloned());
-    }
-    m.drop_changed(&changed);
-    let starts: Vec<usize> = changed.iter().filter_map(|r| by_ref.get(r)).flatten().copied().collect();
+    m.drop_changed(&prep.now);
+    let starts: Vec<usize> = prep.now.iter().filter_map(|r| by_ref.get(r)).flatten().copied().collect();
     let lim = Limits { max_len, branches, deadline: started + Duration::from_millis(ms) };
     let (found, st, left) = cycle_enum::run(ctx, g, (&mut rates, &mut bounds), &starts, &lim);
-    m.pending = left.iter().map(|&i| g.edge(i).entry.pool.reference.clone()).collect();
-    // Изменённый пул есть в реестре, но не в графе (глубина рыночного пула на новом поколении ещё не посчитана рынком —
-    // И1, снимок графа отстаёт) — в следующий проход: его круги ушли из памяти и иначе не нашлись бы до нового события.
-    m.pending.extend(changed.iter().filter(|r| !by_ref.contains_key(*r) && q.reg.contains(r)).cloned());
+    m.pending.extend(left.iter().map(|&i| g.edge(i).entry.pool.reference.clone()));
     for f in found {
         let steps = f.hops.iter().map(|&(i, t)| (g.edge(i).entry.pool.reference.clone(), t)).collect();
         m.found(f.key, steps, f.rate, f.deep);
@@ -113,8 +98,12 @@ pub async fn scan(
     let mut out: Vec<UniSignal> = Vec::new();
     let mut lost: Vec<Lost> = Vec::new();
     for key in &keys {
-        let Some(path) = m.kept.get(key).and_then(|k| resolve(g, &by_ref, &k.steps)) else {
-            m.kept.remove(key);
+        let Some(steps) = m.kept.get(key).map(|k| k.steps.clone()) else { continue };
+        let Some(path) = resolve(g, by_ref, &steps) else {
+            // Пул круга отложен (снимок отстаёт, нет глубины рынка) — круг ждёт; иначе пул ушёл — круг уходит.
+            if !steps.iter().any(|(p, _)| m.pending.contains(p)) {
+                m.kept.remove(key);
+            }
             continue;
         };
         let path = if hydrated { route_cache::hydrate(&q.reg, &[path]).pop() } else { Some(path) };
@@ -163,7 +152,7 @@ pub async fn scan(
     let mut line = t.line();
     if let Some(d) = line.1.as_object_mut() {
         d.insert("enum".into(), serde_json::json!({
-            "changed": changed.len(), "starts": st.starts, "expanded": st.expanded, "pruned": st.pruned,
+            "changed": prep.changed, "starts": st.starts, "expanded": st.expanded, "pruned": st.pruned,
             "cut": st.cut, "cut_pools": st.cut_pools, "timed_out": st.timed_out, "left": m.pending.len(),
             "max_per_pool": st.max_per_pool, "kept": m.kept.len(), "waiting": m.waiting(),
         }));

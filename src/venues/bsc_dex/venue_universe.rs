@@ -22,6 +22,7 @@ impl BscDex {
     pub(super) fn universe_start(&self, kick: Arc<Notify>) -> GatewayResult<()> {
         let u = self.p.universe();
         if !u.started.swap(true, Ordering::AcqRel) {
+            self.anchor_check(); // Этап 5 (суд С-5-1, Н2): якорь против dex.net_currency — в журнал при расхождении.
             tokio::spawn(super::pools::universe::run(self.p.clone(), kick));
         }
         Ok(())

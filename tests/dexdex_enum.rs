@@ -8,8 +8,9 @@
 //! (2) хаб-ребро: изменился только пул WBNB-USDT V2 — находятся ровно круги через него (WBNB → … → USDT → WBNB и др.);
 //! (3) пределы (Г3): предел ветвей 1 — отрезанное считается (cut, cut_pools); срок истёк — необработанные рёбра
 //!     возвращаются (идут в следующий проход), не теряются;
-//! (4) регресс «до/после» (З1, К15а): экземпляр с биржами — сигналы прохода по вселенной, засеянной рынком
-//!     (cycle_scan_uni.rs), не беднее сигналов прежнего прохода по рынку (cycle_scan.rs scan): каждый ключ прежних есть;
+//! (4) регресс «до/после» (З1, К15а; суд С-5-1): экземпляр с биржами, у части рыночных пулов глубина рынка появляется
+//!     позже — проход по вселенной откладывает их до глубины и затем не беднее прежнего прохода по рынку
+//!     (cycle_scan.rs scan): каждый ключ прежних есть;
 //! (5) ждущий круг (Б6): налоги BTCB не проверены — круги через BTCB ждут (cycle_wait.rs, предмет — в отборе проверок);
 //!     итог проверки налогов (новое поколение итогов) — тот же круг считается в следующем проходе без изменения пулов;
 //! (5а) пул без глубины рынка на новом поколении (граф вселенной его не видит) — в следующий проход, не теряется;
@@ -179,13 +180,37 @@ async fn waiting_token() -> Address {
 
 #[tokio::test]
 async fn universe_signals_not_poorer_and_wait_by_event() {
-    // (4) регресс: все налоги проверены (С7 — база проверяется, как все токены).
+    // (4) регресс: все налоги проверены (С7 — база проверяется, как все токены). Суд С-5-1: у части рыночных пулов
+    // глубина рынка появляется позже — сначала рынок держит 4 пула и считает их глубину, потом подписывает ещё 2
+    // (CAKE-BTCB, BTCB-WBNB): вселенная их откладывает до глубины рынка и не теряет.
     let p0 = market(None).await;
+    let late = [PoolRef::Contract(CAKE_BTCB_UNI), PoolRef::Contract(BTCB_WBNB_PCS)];
+    let back: Vec<_> = late.iter().map(|r| p0.registry.get(r).expect("пул записи")).collect();
+    p0.registry.retain(|e| !late.contains(&e.pool.reference));
+    let _ = uni_pass(&p0).await;
+    for e in back {
+        p0.registry.put(e);
+    }
+    let _ = uni_only(&p0).await;
+    {
+        let m = p0.universe().scan.lock().await;
+        assert!(late.iter().all(|r| m.no_depth.contains(r) && m.pending.contains(r)), "пулы без глубины рынка не отложены");
+    }
+    // Б1 (суд С-5-1): вселенная создана, но служба не идёт (нет своего сеанса и фонового графа вселенной) — котировка
+    // и проход циклов прежние (рынок), граф вселенной не строится.
+    assert!(!arb::venues::bsc_dex::universe_link::live(&p0.universe()));
+    assert!(p0.cycle_quoting().reg.peer().is_none(), "служба вселенной не идёт, а котировка циклов не прежняя");
+    // Прежний путь — граф рынка с расчётом глубины (теперь глубина поздних пулов у рынка есть).
     let gas = U256::from(1_000_000_000u64);
     let mut q = p0.quoting();
     q.plan_gas = Some(gas);
     let before: HashSet<String> = cycle_scan::scan(&q, gas).await.expect("прежний проход").iter().map(key_of).collect();
-    let after = uni_pass(&p0).await;
+    // Без новых событий пулов: глубина появилась — рёбра в графе вселенной, круги через поздние пулы перебраны.
+    let after = uni_only(&p0).await;
+    {
+        let m = p0.universe().scan.lock().await;
+        assert!(m.no_depth.is_empty() && late.iter().all(|r| !m.pending.contains(r)), "глубина рынка появилась — пулы всё ещё отложены");
+    }
     let keys: HashSet<String> = after.iter().map(|s| key_of(&s.sig)).collect();
     assert!(before.is_subset(&keys), "сигналы по вселенной беднее: пропали {:?}", before.difference(&keys).collect::<Vec<_>>());
     let line = cycle_tally::last("bsc_dex");

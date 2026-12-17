@@ -1,14 +1,16 @@
 //! Файл: venues/bsc_dex/venue_scan.rs
-//! Что делает: решения 563–566 (этап 5 DEX ↔ DEX) — Venue::dex_cycles по ГРАФУ ВСЕЛЕННОЙ: вселенная площадки создана
-//! (Venue::dex_universe при старте задачи циклов ядра) — сигналы считает проход quote/cycle_scan_uni.rs (оба экземпляра;
-//! с биржами — вселенная, засеянная рыночным реестром, З1), иначе venue.rs идёт прежним путём (quote/cycle_scan.rs).
+//! Что делает: решения 563–566 (этап 5 DEX ↔ DEX) — Venue::dex_cycles по ГРАФУ ВСЕЛЕННОЙ: служба вселенной площадки
+//! идёт (universe_link.rs live — свой сеанс или фоновый граф вселенной) — сигналы считает проход
+//! quote/cycle_scan_uni.rs (оба экземпляра; с биржами — вселенная, засеянная рыночным реестром, З1); служба не идёт —
+//! venue.rs идёт прежним путём (quote/cycle_scan.rs), граф вселенной не строится (суд С-5-1, Б1).
 //! Окружение — котировка вселенной (universe_link.rs quoting_of: рыночная очередь, класс Trade — В3; голова своя только
 //! при своём сеансе); токены вселенной дозасеваются рыночными в начале прохода (tokens_universe.rs sync — без узла).
 //! Цена газа — как у прежнего прохода (eth_gasPrice с надбавкой, не ниже минимума готовых каналов). Счёт — поток счёта
 //! (quote/cpu.rs), ярус Background ограничителя CPU (gateway/cpu_budget.rs; Г3): приём WebSocket, таймеры и сделки
 //! CEX ↔ DEX перебора не ждут. Сигнал займа — DexCycle.flash (кредитор и комиссия, cycle_bases.rs).
+//! anchor_check (суд С-5-1, Н2) — при старте задачи циклов сверка якоря с dex.net_currency, расхождение — в журнал.
 //! Отдельный файл: venue.rs больше 200 строк — в нём только вызов.
-//! Кто вызывает: venue.rs (dex_cycles).
+//! Кто вызывает: venue.rs (dex_cycles), venue_universe.rs (anchor_check).
 //! От чего зависит: parts_universe.rs, universe_link.rs, tokens_universe.rs, quote/{cycle_scan, cycle_scan_uni,
 //! cycle_view, cycle_audit, cpu}.rs, send/mod.rs, gateway/cpu_budget.rs.
 //! Настройки: dex_dex.enabled; через проход — см. quote/cycle_scan_uni.rs.
@@ -18,6 +20,7 @@ use std::sync::atomic::Ordering;
 use crate::core::types::DexCycle;
 use crate::gateway::cpu_budget::{self, Tier};
 use crate::gateway::errors::GatewayResult;
+use crate::storage::journal::Level;
 
 use super::BscDex;
 use super::parts_universe::Universe;
@@ -28,7 +31,8 @@ impl BscDex {
     /// Что делает: сигналы циклов по вселенной (см. шапку). Возвращает: None — вселенной нет (прежний путь venue.rs);
     /// Some(итог). Ошибки (в Some): как cycle_scan_uni::scan, узел (цена газа).
     pub(super) async fn uni_cycles(&self) -> Option<GatewayResult<Vec<DexCycle>>> {
-        let u = self.p.universe.get()?.clone();
+        // Суд С-5-1 (Б1): служба вселенной не идёт — прежний путь (venue.rs), граф вселенной не строится.
+        let u = self.p.universe.get().filter(|u| super::universe_link::live(u))?.clone();
         Some(self.uni_run(u).await)
     }
 
@@ -52,5 +56,25 @@ impl BscDex {
             .into_iter()
             .map(|s| DexCycle { flash: s.flash, ..cycle_view::to_dex_cycle(&venue, &s.sig) })
             .collect())
+    }
+
+    /// Что делает: суд С-5-1 (Н2 review-5) — при старте задачи циклов сверить якорь USD-монеты сети (тикер
+    /// venue.quote_asset — usd_anchor.rs) с валютой сети dex.net_currency (решение 530); расходятся — предупреждение в
+    /// журнал dex.universe (пороги циклов считались бы не в той монете, что учёт сети). Ошибок нет.
+    pub(super) fn anchor_check(&self) {
+        let ctx = self.p.ctx.clone();
+        tokio::spawn(async move {
+            let net = ctx.text(crate::settings::net_currency::KEY).ok();
+            let quote = ctx.text("venue.quote_asset").ok();
+            if let (Some(n), Some(a)) = (net, quote)
+                && !n.eq_ignore_ascii_case(&a)
+            {
+                let msg = format!(
+                    "якорь USD-монеты сети циклов DEX ↔ DEX ({a}, venue.quote_asset) не совпадает с валютой сети {n} \
+                     (dex.net_currency) — пороги и учёт циклов считаются в {a}"
+                );
+                ctx.log(Level::Warn, super::pools::universe::KIND, msg, None).await;
+            }
+        });
     }
 }

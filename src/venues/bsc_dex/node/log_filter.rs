@@ -47,6 +47,12 @@ impl Filter {
         }
     }
 
+    /// Адреса фильтра в нижнем регистре (None — условия по адресу нет): индекс раздачи последователя вселенной
+    /// (receipts_index.rs, этап 2б). Ошибок нет.
+    pub fn addresses(&self) -> Option<&HashSet<String>> {
+        self.address.as_ref()
+    }
+
     /// Подходит ли лог (поля address, topics). Ошибок нет.
     pub fn matches(&self, log: &Value) -> bool {
         let addr = log

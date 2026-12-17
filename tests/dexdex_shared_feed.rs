@@ -12,9 +12,10 @@
 //! (4) суд по review-2b, Б1: пропуск блока между записанными блоками окна — «сброс» рынка снимается, когда перечитали
 //!     пачки РЫНКА, при любом числе «соединений» вселенной (они в последователе, node/receipts_follow.rs); у вселенной
 //!     свой «сброс» — снимается, когда перечитали её пачки;
-//! (5) суд по review-2b, Б2: раздача блоков записи рынку с последователем (N подписок вселенной) и без — одни и те же
-//!     логи рынку; подписок в ленте рынка не прибавилось; время раздачи рынку — в журнал прогона (строка «раздача рынку
-//!     замер:»).
+//! (5) суд «Перепроверка 2б» (а): момент получения логов подписками рынка (от входа в раздачу до последнего лога блока у
+//!     задачи-читателя) без последователя и с ним (30 пачек вселенной как в коде), с паузой между блоками и на догоне,
+//!     прогоны чередуются: медиана не хуже × 1,10 + 30 мкс, p99 — × 1,5 + 300 мкс (шум раннера); цифры — строка
+//!     «раздача рынку замер» в журнале прогона.
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/receipts_common, tests/route_common (окружение Parts), arb::venues::bsc_dex::{universe_link,
 //! pools::{universe_pools, universe_tail, families}, node::{receipts_chain, log_filter}}.
@@ -145,7 +146,7 @@ async fn market_resync_does_not_wait_for_universe_links() {
     let market_lag = EventsLag::default();
     let uni_lag = EventsLag::default();
     let feed = Feed::with_lag(market_lag.clone());
-    let follower = feed.follower(uni_lag.clone());
+    let follower = feed.follower(uni_lag.clone(), None);
     let market = feed.open_idle();
     let uni: Vec<_> = (0..200).map(|_| follower.open_idle()).collect();
     feed.deliver_then_follow(block(w[0]), w[0]);
@@ -170,65 +171,135 @@ async fn market_resync_does_not_wait_for_universe_links() {
     assert!(!uni_lag.held(), "«сброс» вселенной не снят после перечитывания её пачек");
 }
 
-/// Б2: раздача рынку с последователем (N подписок вселенной) и без — те же логи рынку, замер времени.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn market_delivery_same_with_universe_follower() {
+/// Один прогон раздачи блоков записи: задержка «вход в раздачу → последний лог блока получен задачей-читателем подписки
+/// рынка» по каждому блоку (мкс). `follow` — последователь вселенной (настройки предела счёта, число пачек вселенной);
+/// `pause` — пауза между блоками (None — догон: блоки подряд). Ошибок нет.
+async fn round(
+    blocks: &[(u64, Vec<Value>)],
+    market: &[Value],
+    universe: &[Value],
+    follow: Option<(&arb::settings::store::Store, usize)>,
+    pause: Option<std::time::Duration>,
+) -> Vec<u128> {
+    use std::time::Instant;
+    let feed = Feed::with_lag(EventsLag::default());
+    let conn = feed.open_idle();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(u64, Instant)>();
+    for fv in market {
+        let mut sub = conn.subscribe(&json!(["logs", fv])).unwrap();
+        let tx = tx.clone();
+        tokio::spawn(async move {
+            while let Some(raw) = sub.rx.recv().await {
+                let at = Instant::now();
+                let v: Value = serde_json::from_str(raw.get()).unwrap();
+                let n = u64::from_str_radix(v["blockNumber"].as_str().unwrap().trim_start_matches("0x"), 16).unwrap();
+                let _ = tx.send((n, at));
+            }
+        });
+    }
+    // Подписки вселенной как в коде: пачки пулов (фильтры pools/group.rs) и наблюдатель событий создания; их приёмники
+    // живы, но не читаются (раздача последователя идёт полностью).
+    let mut keep = Vec::new();
+    if let Some((store, batches)) = follow {
+        let f = feed.follower(EventsLag::default(), Some(store.clone()));
+        for _ in 0..batches {
+            let h = f.open_idle();
+            let subs: Vec<_> = universe.iter().map(|fv| h.subscribe(&json!(["logs", fv])).unwrap()).collect();
+            keep.push((h, subs));
+        }
+    }
+    let want: Vec<usize> = blocks
+        .iter()
+        .map(|(_, l)| market.iter().map(|fv| l.iter().filter(|x| Filter::new(fv).matches(x)).count()).sum())
+        .collect();
+    let mut t0 = std::collections::HashMap::new();
+    let mut last: std::collections::HashMap<u64, (usize, Instant)> = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for ((n, l), w) in blocks.iter().zip(&want) {
+        let copy = l.clone();
+        let t = Instant::now();
+        feed.deliver_then_follow(copy, *n);
+        t0.insert(*n, (t, *w));
+        if let Some(p) = pause
+            && *w > 0
+        {
+            while last.get(n).map_or(0, |x| x.0) < *w {
+                let (b, at) = rx.recv().await.unwrap();
+                let e = last.entry(b).or_insert((0, at));
+                e.0 += 1;
+                e.1 = e.1.max(at);
+            }
+            tokio::time::sleep(p).await;
+        }
+    }
+    for (n, (_, w)) in &t0 {
+        while last.get(n).map_or(0, |x| x.0) < *w {
+            let (b, at) = rx.recv().await.unwrap();
+            let e = last.entry(b).or_insert((0, at));
+            e.0 += 1;
+            e.1 = e.1.max(at);
+        }
+    }
+    for (n, (t, w)) in &t0 {
+        if *w > 0 {
+            out.push(last[n].1.duration_since(*t).as_micros());
+        }
+    }
+    drop(keep);
+    out
+}
+
+/// Медиана и p99 (мкс). Ошибок нет.
+fn stats(mut v: Vec<u128>) -> (u128, u128) {
+    v.sort_unstable();
+    let at = |q: f64| v[((v.len() - 1) as f64 * q).round() as usize];
+    (at(0.5), at(0.99))
+}
+
+/// Суд «Перепроверка 2б» (а): момент получения логов подписками рынка — от входа в раздачу до получения последнего лога
+/// блока задачей-читателем, без последователя и с ним (подписки вселенной как в коде), с паузой между блоками и на
+/// догоне; прогоны чередуются; медиана и p99 — «не хуже» с допуском на шум. Цифры — в журнал прогона.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn market_receives_logs_no_later_with_universe_follower() {
     use std::io::Write;
     let rec = load("responses.json");
+    let calls = load("calls.json");
     let w: Vec<u64> = rec["window"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap()).collect();
     let blocks: Vec<(u64, Vec<Value>)> =
         w.iter().map(|n| (*n, logs_of(result(&rec, &format!("receipts {n}")).as_array().unwrap()))).collect();
     let pools = our_pools();
-    let fs = filters(&pools);
     let mut by: std::collections::HashMap<&str, Vec<_>> = std::collections::HashMap::new();
     for f in &pools {
         by.entry(f.family.id).or_default().push(f);
     }
-    // Прогон: раздача всех блоков окна `reps` раз; возвращает (мкс на блок, логов рынку).
-    let run = |universe: usize| {
-        let feed = Feed::with_lag(EventsLag::default());
-        let conn = feed.open_idle();
-        let mut subs: Vec<_> =
-            by.values().map(|v| conn.subscribe(&json!(["logs", filter(v, Topics::Full)])).unwrap()).collect();
-        let mut keep = Vec::new();
-        if universe > 0 {
-            let f = feed.follower(EventsLag::default());
-            for i in 0..universe {
-                let h = f.open_idle();
-                let a = format!("0x{:040x}", i + 1);
-                keep.push((h.subscribe(&json!(["logs", { "address": [a] }])).unwrap(), h));
-            }
-            // И подписка «всё подряд» (наблюдатель новых пулов без фильтра адреса) — самая дорогая для раздачи.
-            let h = f.open_idle();
-            keep.push((h.subscribe(&json!(["logs", {}])).unwrap(), h));
-        }
-        let reps = 300;
-        let t = std::time::Instant::now();
-        for _ in 0..reps {
-            for (n, l) in &blocks {
-                feed.deliver_then_follow(l.clone(), *n);
-            }
-        }
-        let us = t.elapsed().as_micros() / (reps * blocks.len()) as u128;
-        let mut got = 0;
-        for s in &mut subs {
-            while s.rx.try_recv().is_ok() {
-                got += 1;
-            }
-        }
-        (us, got, keep.len())
-    };
-    let (alone, got_alone, _) = run(0);
-    let (with, got_with, n) = run(60);
-    let refs: Vec<&Filter> = fs.iter().collect();
-    let per_block: usize = blocks.iter().map(|(_, l)| route(&refs, l).1.len()).sum();
+    let market: Vec<Value> = by.values().map(|v| filter(v, Topics::Full)).collect();
+    // Вселенная: те же фильтры пулов пачками (настоящая работа разбора) + наблюдатель созданий (адреса фабрик и темы).
+    let created: Vec<Value> = calls["created_topics"].as_object().unwrap().values().cloned().collect();
+    let mut universe = market.clone();
+    universe.push(json!({ "topics": [created] }));
+    let c = route_common::ctx().await;
+    c.settings
+        .set("cpu.threads_max", arb::settings::scope::Scope::Global, Some(json!(2)), "тест")
+        .await
+        .unwrap();
+    let pause = Some(std::time::Duration::from_millis(20));
+    let (mut a, mut b, mut ca, mut cb) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for _ in 0..15 {
+        a.extend(round(&blocks, &market, &universe, None, pause).await);
+        b.extend(round(&blocks, &market, &universe, Some((&c.settings, 30)), pause).await);
+        ca.extend(round(&blocks, &market, &universe, None, None).await);
+        cb.extend(round(&blocks, &market, &universe, Some((&c.settings, 30)), None).await);
+    }
+    let (am, ap) = stats(a);
+    let (bm, bp) = stats(b);
+    let (cam, cap) = stats(ca);
+    let (cbm, cbp) = stats(cb);
     let _ = writeln!(
         std::io::stderr(),
-        "раздача рынку замер: блоков записи {}, логов рынку за проход {per_block}; без вселенной {alone} мкс на блок, с \
-         последователем ({n} подписок вселенной) {with} мкс на блок (клон логов блока — в обоих прогонах)",
-        blocks.len()
+        "раздача рынку замер (момент получения, мкс): с паузой 20 мс — без вселенной медиана {am} p99 {ap}, с \
+         последователем (30 пачек вселенной) медиана {bm} p99 {bp}; догон — без {cam}/{cap}, с {cbm}/{cbp}"
     );
-    assert_eq!(got_alone, got_with, "рынок получил другие логи с вселенной");
-    assert_eq!(got_alone, per_block * 300);
-    assert!(with <= alone * 2 + 50, "раздача рынку подорожала с вселенной: {alone} → {with} мкс");
+    let ok = |m0: u128, m1: u128, p0: u128, p1: u128| m1 * 100 <= m0 * 110 + 3000 && p1 * 100 <= p0 * 150 + 30_000;
+    assert!(ok(am, bm, ap, bp), "с паузой рынок получает логи позже с вселенной: {am}/{ap} → {bm}/{bp} мкс");
+    assert!(ok(cam, cbm, cap, cbp), "на догоне рынок получает логи позже с вселенной: {cam}/{cap} → {cbm}/{cbp} мкс");
 }

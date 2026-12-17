@@ -191,6 +191,15 @@ async fn pass(core: &Core, v: &VenueId) -> bool {
             rec(core, c, super::cycle_pause::REASON);
             continue;
         }
+        // З3 (этап 5): один кошелёк — режим сигнала по его заёмщику (без заёмщика — режим кошелька, как раньше).
+        if let [one] = wallets.as_slice()
+            && !super::cycle_wallets::fits(core, v, one, c.flash.is_some())
+        {
+            let why = super::cycle_wallets::mode_why(c.flash.is_some());
+            say(core, v, &k, why).await;
+            rec(core, c, why);
+            continue;
+        }
         let w = if multi {
             match super::cycle_wallets::pick_for(core, v, &c, &wallets) {
                 Ok(w) => Some(w),

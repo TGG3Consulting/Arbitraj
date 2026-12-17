@@ -3,7 +3,8 @@
 //! (Universe.selected → Pools.only): пулы и токены кругов, ОТОБРАННЫХ ранжированием (quote/cycle_rank.rs top — тот же
 //! отбор dex_dex.max_cycles лучших по курсу круга на базовую, что у прохода циклов) на графе вселенной. Задачи проверок
 //! (сверка с квотером, налоги, крючки, пробы через исполнитель) тогда проверяют только их — лениво, не десятки тысяч
-//! пулов. До этапа 5 владелец набора — эта задача; этап 5 передаёт его списку ждущих кругов (cycle_wait, S0w).
+//! пулов. Этап 5: к отбору добавляются пулы и токены ждущих кругов «проверка» (quote/cycle_wait.rs subjects, S0w) —
+//! их проверка будит ждущий круг (поколение итогов проверок).
 //! Пересчёт — по событию вселенной (universe_kick.rs будит), не чаще раза в dex.quoter_check_s (чаще сверка всё равно
 //! не идёт); счёт — поток счёта (quote/cpu.rs, ярус Background); новые пулы/токены набора — очередям проверок
 //! (Recheck::coins — налоги, крючки, сверка). Ошибка отбора (не заданы пределы, база) — набор прежний, причина — в
@@ -43,7 +44,7 @@ pub async fn pick(q: &Quoting) -> GatewayResult<(HashSet<PoolRef>, HashSet<Addre
     let usdt_dec = q.tokens.decimals(ctx, usdt).await?;
     let bases = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).map_err(|e| ctx.tag(e))?;
     let (g, _) = graph_read::graph_for(ctx, &q.reg, &q.tokens, usdt_dec)?;
-    let mut rates = cycle_rate::Rates::new(&g, q.reg.depth());
+    let mut rates = cycle_rate::Rates::new_split(&g, &q.reg); // Этап 5: стороны peer-пулов — из книги рынка.
     let (mut pools, mut tokens) = (HashSet::new(), HashSet::new());
     for base in bases {
         for path in cycle_rank::top(ctx, &g, &mut rates, base, max_len, max_cycles, cap).paths {
@@ -69,8 +70,12 @@ pub async fn run(p: Parts, u: Universe, env: Pools, wake: Arc<Notify>, own: bool
         let ctx = q.ctx.clone();
         let work = Box::pin(async move { pick(&q).await });
         match scope(Urgency::Background, cpu::run(&ctx, work)).await {
-            Ok((pools, tokens)) => {
+            Ok((mut pools, mut tokens)) => {
                 told = None;
+                // Этап 5 (решение 564): + пулы и токены ждущих кругов «проверка» (quote/cycle_wait.rs subjects, S0w).
+                let (wp, wt) = u.scan.lock().await.subjects();
+                pools.extend(wp);
+                tokens.extend(wt);
                 let fresh: Vec<Address> = tokens.difference(&known.1).copied().collect();
                 let more = pools.difference(&known.0).next().is_some();
                 u.selected.set(pools.clone(), tokens.clone());

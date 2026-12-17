@@ -23,7 +23,8 @@
 //! «вход — монета пула»); комиссия V2 без fee_pips — по виду DEX (dex.v2_fee_pct читается раз на вид за проход); стороны
 //! пулов по книге глубины — ОДНИМ захватом замка чтения на проход (pools/depth_book.rs sides_many): глубина стороны (USD)
 //! и «глубокая ли» (глубина в полосе ≥ dex.min_pool_liquidity_usd с гистерезисом, решение 73).
-//! Кто вызывает: quote/cycle_rank.rs; тесты (edge_rate).
+//! new_split (решение 572, этап 5) — граф вселенной: стороны peer-пулов читаются из книги рынка (только чтение).
+//! Кто вызывает: quote/cycle_rank.rs, quote/cycle_scan_uni.rs, pools/universe_select.rs; тесты (edge_rate).
 //! От чего зависит: quote/{spot, steps, pool_quote, vault_depth, bound_rate}.rs, math/{full_math, solidly_math}.rs,
 //! pools/{graph, depth_book}.rs, num.rs,
 //! core/types (PoolKind, PoolState).
@@ -42,6 +43,7 @@ use super::super::math::solidly_math;
 use super::super::num;
 use super::super::pools::depth_book::Book;
 use super::super::pools::graph::{Edge, Graph};
+use super::super::pools::registry::Registry;
 use super::bound_rate::{Ratio, ceil_dec};
 use super::{pool_quote, spot, steps, vault_depth};
 
@@ -77,6 +79,19 @@ impl Rates {
             side,
             v2_fee: HashMap::new(),
         }
+    }
+
+    /// Решение 572 (4.1.4а п. 3, этап 5): память на граф ВСЕЛЕННОЙ — стороны своих пулов из книги вселенной, peer-пулов
+    /// (рыночных) — из книги рынка, только чтение (sides_many). У реестра без peer — как new. Ошибок нет.
+    pub fn new_split(g: &Graph, reg: &Registry) -> Rates {
+        let mut r = Rates::new(g, reg.depth());
+        let Some(peer) = reg.peer() else { return r };
+        let ids: Vec<usize> = (0..g.len()).filter(|&i| reg.is_peer(&g.edge(i).entry.pool.reference)).collect();
+        let got = peer.depth().sides_many(ids.iter().map(|&i| &g.edge(i).entry.pool.reference));
+        for (i, s) in ids.into_iter().zip(got) {
+            (r.side[i * 2], r.side[i * 2 + 1]) = s.map_or((None, None), |(b, db, x, dx)| (Some((b, db)), Some((x, dx))));
+        }
+        r
     }
 
     /// Курс ребра i при входе token_in (из памяти или посчитан один раз). None — курса нет. Ошибок нет.

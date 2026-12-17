@@ -1,0 +1,144 @@
+//! Файл: venues/bsc_dex/quote/cycle_wait.rs
+//! Что делает: решения 564 (этап 5 DEX ↔ DEX, 4.3 проекта; К14, Б2(б), Б6) — память кругов прохода вселенной
+//! (владелец — проход cycle_scan_uni.rs; одна на площадку, поле Universe.scan):
+//! - kept — найденные перебором круги по каноническому ключу (шаги (пул, токен входа)): перебор инкрементальный (только
+//!   через изменившиеся пулы), поэтому круги, чьи пулы не менялись, остаются здесь и считаются каждый проход — ядро
+//!   видит те же сигналы, что при полном переборе; круг, у которого изменился или пропал пул, уходит из памяти и
+//!   находится перебором заново (или нет). Не больше dex_dex.max_cycles готовых и столько же ждущих — лучшие по
+//!   (все стороны глубокие, курс круга);
+//! - ждущий круг (S0w) — отложен НЕ из-за цены: токен не проверен на налоги, пул не допущен к котировке (сверка с
+//!   квотером, крючок, проба), токен в coin.blocked, нет пути к якорю, нет кредитора с запасом, газ съел прибыль.
+//!   Пересчитывается только по СВОЕМУ событию, без таймеров (проверяется в начале прохода — проход будят события
+//!   пулов): поколение итогов проверок (Checks::generation — налоги, сверка, крючки, пробы), поколение настроек (снятие
+//!   coin.blocked), версия графа (подключён пул — путь к якорю), новый блок (книга кредитора flash_book), цена газа
+//!   ниже запомненной;
+//! - seen / pending — память «пул → поколение» для registry_peer::follow (изменения рынка) и рёбра, не пройденные
+//!   перебором до срока dex_dex.enum_max_ms (идут в следующий проход); started — был ли первый (полный) проход;
+//! - subjects — токены и пулы ждущих кругов «проверка» — вход-фильтр проверок вселенной (pools/universe_select.rs).
+//!
+//! Кто вызывает: quote/cycle_scan_uni.rs, pools/universe_select.rs, parts_universe.rs (поле).
+//! От чего зависит: core/types (PoolRef).
+//! Настройки: нет (размер — dex_dex.max_cycles передаёт вызывающий).
+
+use std::collections::{HashMap, HashSet};
+
+use alloy_primitives::{Address, U256};
+
+use crate::core::types::PoolRef;
+
+/// Почему круг ждёт (предмет ожидания).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    /// Налоги токена не проверены.
+    Tax(Address),
+    /// Пул не допущен к котировке (сверка с квотером, крючок, проба газа).
+    Pool(PoolRef),
+    /// Токен в coin.blocked.
+    Blocked(Address),
+    /// Нет пути от базы к якорю USD-монеты сети.
+    Anchor(Address),
+    /// Нет кредитора с запасом (режим займа).
+    Lender(Address),
+    /// Газ съел прибыль (цена газа, wei).
+    Gas(U256),
+}
+
+/// События прохода (метки, с которыми сравнивается ждущий круг).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Events {
+    pub checks: u64,
+    pub settings: u64,
+    pub graph: u64,
+    pub block: u64,
+    pub gas: U256,
+}
+
+/// Круг памяти: шаги, курс и глубина (порядок), ожидание с меткой события.
+#[derive(Debug, Clone)]
+pub struct Kept {
+    pub steps: Vec<(PoolRef, Address)>,
+    pub rate: f64,
+    pub deep: bool,
+    pub wait: Option<(Kind, Events)>,
+}
+
+/// Память прохода площадки.
+#[derive(Default)]
+pub struct Memory {
+    pub kept: HashMap<Vec<u8>, Kept>,
+    pub seen: HashMap<PoolRef, u64>,
+    pub pending: HashSet<PoolRef>,
+    pub started: bool,
+}
+
+impl Kind {
+    /// Наступило ли событие ждущего круга. Ошибок нет.
+    pub fn due(&self, at: &Events, now: &Events) -> bool {
+        match self {
+            Kind::Tax(_) | Kind::Pool(_) => now.checks != at.checks,
+            Kind::Blocked(_) => now.settings != at.settings,
+            Kind::Anchor(_) => now.graph != at.graph,
+            Kind::Lender(_) => now.block != at.block,
+            Kind::Gas(w) => now.gas < *w,
+        }
+    }
+}
+
+impl Memory {
+    /// Круги с изменившимся пулом — из памяти (перебор найдёт заново). Ошибок нет.
+    pub fn drop_changed(&mut self, changed: &HashSet<PoolRef>) {
+        self.kept.retain(|_, k| !k.steps.iter().any(|(p, _)| changed.contains(p)));
+    }
+
+    /// Новый найденный круг (готов к расчёту; прежняя запись по ключу заменяется). Ошибок нет.
+    pub fn found(&mut self, key: Vec<u8>, steps: Vec<(PoolRef, Address)>, rate: f64, deep: bool) {
+        self.kept.insert(key, Kept { steps, rate, deep, wait: None });
+    }
+
+    /// Готовые и ждущие с наступившим событием — к расчёту в этом проходе; память урезается до `cap` готовых и `cap`
+    /// ждущих (лучшие по глубине и курсу). Возвращает: ключи к расчёту, лучшие первыми. Ошибок нет.
+    pub fn due(&mut self, now: &Events, cap: usize) -> Vec<Vec<u8>> {
+        let order = |m: &HashMap<Vec<u8>, Kept>, waiting: bool| {
+            let mut v: Vec<(&Vec<u8>, &Kept)> = m.iter().filter(|(_, k)| k.wait.is_some() == waiting).collect();
+            v.sort_by(|a, b| b.1.deep.cmp(&a.1.deep).then(b.1.rate.total_cmp(&a.1.rate)).then(a.0.cmp(b.0)));
+            v.into_iter().map(|(key, _)| key.clone()).collect::<Vec<_>>()
+        };
+        let (ready, waiting) = (order(&self.kept, false), order(&self.kept, true));
+        for k in ready.iter().skip(cap).chain(waiting.iter().skip(cap)) {
+            self.kept.remove(k);
+        }
+        let mut out: Vec<Vec<u8>> = ready.into_iter().take(cap).collect();
+        for k in waiting.into_iter().take(cap) {
+            if self.kept.get(&k).and_then(|x| x.wait.as_ref()).is_some_and(|(kind, at)| kind.due(at, now)) {
+                out.push(k);
+            }
+        }
+        out
+    }
+
+    /// Итог расчёта круга: None — готов (сигнал или отказ по цене), Some — ждёт события. Ошибок нет.
+    pub fn settle(&mut self, key: &[u8], wait: Option<Kind>, now: &Events) {
+        if let Some(k) = self.kept.get_mut(key) {
+            k.wait = wait.map(|w| (w, *now));
+        }
+    }
+
+    /// Ждущих кругов. Ошибок нет.
+    pub fn waiting(&self) -> usize {
+        self.kept.values().filter(|k| k.wait.is_some()).count()
+    }
+
+    /// Токены и пулы ждущих кругов «проверка» (налоги, допуск пула) — вход-фильтр проверок вселенной. Ошибок нет.
+    pub fn subjects(&self) -> (HashSet<PoolRef>, HashSet<Address>) {
+        let (mut pools, mut tokens) = (HashSet::new(), HashSet::new());
+        for k in self.kept.values() {
+            if matches!(k.wait, Some((Kind::Tax(_) | Kind::Pool(_), _))) {
+                for (p, t) in &k.steps {
+                    pools.insert(p.clone());
+                    tokens.insert(*t);
+                }
+            }
+        }
+        (pools, tokens)
+    }
+}

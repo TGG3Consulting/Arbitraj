@@ -5,7 +5,7 @@
 //! синхронно до tokio::spawn, снимается защитником Claim с Drop), и по последнему событию очереди nonce записи нет (Н23)
 //! или она Free без overdue (Busy, Halted, overdue — не свободен); (2) нет паузы кошелька (сверка, «N откатов циклов
 //! подряд», «исход неизвестен» — Risk.wallet_paused / wallet_outcome); (3) в режиме займа — у кошелька допущен свой
-//! заёмщик (borrower_ok). Открытые сделки кошелька (Halted, CEX↔DEX) не участвуют (Я3); монета — замок coin_ride, как
+//! заёмщик (borrower_ok), а у кошелька с заёмщиком — только режим займа (З3, этап 5: fits). Открытые сделки кошелька (Halted, CEX↔DEX) не участвуют (Я3); монета — замок coin_ride, как
 //! раньше. Правило конфликта по пулам: пулы шагов и (кредитор, база) займа всех сделок в полёте + пулы обменов выручки;
 //! вторая сделка через тот же пул в том же окне не начинается (откатилась бы и сожгла газ), тот же цикл (тот же ключ =
 //! те же пулы) дважды не начнётся.
@@ -113,7 +113,18 @@ pub fn free(core: &Core, v: &VenueId, w: &str, flash: bool) -> bool {
         let r = lk(&core.inner.risk);
         r.wallet_paused.contains_key(&pk) || r.wallet_outcome.contains_key(&pk)
     };
-    !paused && (!flash || borrower_ok(core, v, w))
+    !paused && fits(core, v, w, flash)
+}
+
+/// З3 (суд «Этап 6 ПРИНЯТ», этап 5): режим сигнала подходит кошельку — кошельку с допущенным заёмщиком только сигналы
+/// займа, без заёмщика — только режима кошелька. Ошибок нет.
+pub fn fits(core: &Core, v: &VenueId, w: &str, flash: bool) -> bool {
+    flash == borrower_ok(core, v, w)
+}
+
+/// З3: причина «режим сигнала не подходит ни одному кошельку». Ошибок нет.
+pub fn mode_why(flash: bool) -> &'static str {
+    if flash { NO_BORROWER } else { ONLY_FLASH }
 }
 
 /// W-1 (Я1): все кошельки списка заняты своей операцией в полёте (паузы и Halted не считаются). Ошибок нет.
@@ -148,6 +159,9 @@ pub fn pick_for(
         }
     }
     let flash = c.flash.is_some();
+    if !list.iter().any(|w| fits(core, v, w, flash)) {
+        return Err(Skip::Next(mode_why(flash).to_string()));
+    }
     if let Some(w) = list.iter().find(|w| free(core, v, w, flash)) {
         return Ok(DexAccountId(w.clone()));
     }
@@ -168,4 +182,6 @@ pub fn pick_for(
 
 /// Причина: режим займа, ни у одного кошелька списка нет допущенного заёмщика.
 pub const NO_BORROWER: &str = "ни у одного кошелька DEX ↔ DEX нет допущенного заёмщика FlashCycle — займа нет";
+/// З3: сигнал режима кошелька, а у всех кошельков списка допущен заёмщик — им только сигналы займа.
+pub const ONLY_FLASH: &str = "у всех кошельков DEX ↔ DEX допущен заёмщик FlashCycle — им только сигналы займа (З3)";
 

@@ -1,0 +1,147 @@
+//! Файл: venues/bsc_dex/quote/usd_path.rs
+//! Что делает: решения 564, 565 (С4, С5, F14; этап 5 DEX ↔ DEX, 4.2 проекта) — курс «токен X → якорь USD-монеты сети»
+//! через пулы графа вселенной (любая база, не только USDT/WBNB):
+//! - Ladder — расстояние (рёбер) каждого токена до якоря по графу, не дальше dex.route_max_hops (К23: своей настройки
+//!   нет) — поиск в ширину от якоря, один раз на проход;
+//! - to_anchor — выход в якоре на сумму `amount` токена X (на СУММЕ сделки, а не на «1 единице»): пути только «ближе к
+//!   якорю» (каждый шаг — на одно ребро ближе), лучший выход по каждой вершине — точной математикой пулов
+//!   (quote/pool_quote.rs swap, как quote/rate.rs; выход монотонен по входу — лучший выход в вершине даёт лучший путь);
+//!   сторона пула, мелкая по книге глубины (глубина в полосе < dex.min_pool_liquidity_usd, решение 73), не берётся
+//!   (F14); спящие и недостоверные пулы в граф не входят. Первое ребро перебирается отдельно: для ПРИБЫЛИ
+//!   (worst = true) — наименьший выход среди путей через разные первые пулы (один кривой пул не завышает прибыль),
+//!   для перевода ГАЗА (worst = false) — наибольший (курс натива выше — газ в базе дороже). Нет пути — None (С5: цикл
+//!   только сигнал, без чистой прибыли).
+//! - remember / last — курсы базы и натива последнего прохода (на сумме сигнала) по площадке: котировка цикла ядра
+//!   (cycle_cost.rs rates) берёт их, если прямого пула «база — USD-монета» нет (любая база вселенной, С5); замок — на
+//!   вставку / копию двух чисел.
+//!
+//! Кто вызывает: quote/cycle_scan_uni.rs, quote/cycle_bases.rs, quote/cycle_cost.rs (rates в окружении вселенной).
+//! От чего зависит: pools/graph.rs, quote/{pool_quote, cycle_rate}.rs, ctx.rs.
+//! Настройки: dex.route_max_hops [bsc_dex]; через граф и книгу — dex.min_pool_liquidity_usd; через pool_quote —
+//! dex.v2_fee_pct [вид пула V2].
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::{LazyLock, Mutex};
+
+use alloy_primitives::{Address, U256};
+use rust_decimal::Decimal;
+
+use crate::gateway::errors::GatewayResult;
+
+use super::super::ctx::Ctx;
+use super::super::pools::graph::Graph;
+use super::cycle_rate::Rates;
+use super::pool_quote;
+
+/// Курсы последнего прохода: (площадка, база) → (база в USD-монете за 1, натив в USD-монете за 1).
+type Last = Mutex<HashMap<(&'static str, Address), (Decimal, Decimal)>>;
+static LAST: LazyLock<Last> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Запомнить курсы базы и натива прохода (см. шапку). Ошибок нет.
+pub fn remember(venue: &'static str, base: Address, base_usd: Decimal, native_usd: Decimal) {
+    LAST.lock().unwrap_or_else(|p| p.into_inner()).insert((venue, base), (base_usd, native_usd));
+}
+
+/// Курсы базы и натива последнего прохода площадки. None — проход эту базу не оценивал. Ошибок нет.
+pub fn last(venue: &'static str, base: Address) -> Option<(Decimal, Decimal)> {
+    LAST.lock().unwrap_or_else(|p| p.into_inner()).get(&(venue, base)).copied()
+}
+
+/// Расстояния токенов до якоря (рёбер графа).
+pub struct Ladder {
+    pub anchor: Address,
+    dist: HashMap<Address, usize>,
+}
+
+impl Ladder {
+    /// Что делает: поиск в ширину от якоря не дальше dex.route_max_hops. Ошибки: NotConfigured — настройка не задана.
+    pub fn new(ctx: &Ctx, g: &Graph, anchor: Address) -> GatewayResult<Ladder> {
+        let max = usize::try_from(ctx.int("dex.route_max_hops")?).unwrap_or(0);
+        let mut dist = HashMap::new();
+        dist.insert(anchor, 0usize);
+        let mut q = VecDeque::from([anchor]);
+        while let Some(u) = q.pop_front() {
+            let d = dist[&u];
+            if d >= max {
+                continue;
+            }
+            for &i in g.edge_ids(u) {
+                let v = g.edge(i).other(u);
+                if !dist.contains_key(&v) {
+                    dist.insert(v, d + 1);
+                    q.push_back(v);
+                }
+            }
+        }
+        Ok(Ladder { anchor, dist })
+    }
+
+    /// Есть ли путь от токена к якорю. Ошибок нет.
+    pub fn reaches(&self, t: Address) -> bool {
+        self.dist.contains_key(&t)
+    }
+
+    /// Что делает: выход в якоре на `amount` токена `from` (см. шапку). Принимает: окружение, граф, курсы прохода
+    /// (стороны по книге), токен, сумму (единицы), worst — наименьший среди первых пулов (прибыль) или наибольший (газ).
+    /// Возвращает: единицы якоря; None — пути нет. Ошибок нет.
+    pub fn to_anchor(
+        &self,
+        ctx: &Ctx,
+        g: &Graph,
+        rates: &Rates,
+        (from, amount): (Address, U256),
+        worst: bool,
+    ) -> Option<U256> {
+        if from == self.anchor {
+            return Some(amount);
+        }
+        let d0 = *self.dist.get(&from)?;
+        let mut got: Option<U256> = None;
+        for &i in g.edge_ids(from) {
+            let Some(out) = self.step(ctx, g, rates, (i, from), amount, d0) else { continue };
+            let next = g.edge(i).other(from);
+            let Some(v) = self.descend(ctx, g, rates, next, out) else { continue };
+            got = Some(match got {
+                None => v,
+                Some(x) if worst => x.min(v),
+                Some(x) => x.max(v),
+            });
+        }
+        got
+    }
+
+    /// Шаг по ребру i от `from` (на одно ребро ближе к якорю, сторона не мелкая, обмен целиком). Ошибок нет: None — нет.
+    fn step(&self, ctx: &Ctx, g: &Graph, rates: &Rates, (i, from): (usize, Address), x: U256, d: usize) -> Option<U256> {
+        let e = g.edge(i);
+        let next = e.other(from);
+        if self.dist.get(&next).is_none_or(|&n| n + 1 != d) || rates.side(g, i, from).is_some_and(|s| !s.1) {
+            return None;
+        }
+        let s = pool_quote::swap(ctx, &e.entry, from, true, x).ok()?;
+        (s.complete && !s.amount_out.is_zero()).then_some(s.amount_out)
+    }
+
+    /// Лучший выход в якоре от вершины `from` с суммой `x` — слоями к якорю (лучший выход в каждой вершине). Ошибок нет.
+    fn descend(&self, ctx: &Ctx, g: &Graph, rates: &Rates, from: Address, x: U256) -> Option<U256> {
+        let mut layer: HashMap<Address, U256> = HashMap::from([(from, x)]);
+        loop {
+            if let Some(v) = layer.get(&self.anchor) {
+                return Some(*v);
+            }
+            let mut next: HashMap<Address, U256> = HashMap::new();
+            for (&u, &amt) in &layer {
+                let d = *self.dist.get(&u)?;
+                for &i in g.edge_ids(u) {
+                    if let Some(out) = self.step(ctx, g, rates, (i, u), amt, d) {
+                        let slot = next.entry(g.edge(i).other(u)).or_insert(U256::ZERO);
+                        *slot = (*slot).max(out);
+                    }
+                }
+            }
+            if next.is_empty() {
+                return None;
+            }
+            layer = next;
+        }
+    }
+}

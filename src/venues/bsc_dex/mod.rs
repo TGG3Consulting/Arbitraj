@@ -85,6 +85,7 @@ pub mod tokens_universe;
 pub mod trade_path;
 pub mod venue;
 mod venue_universe;
+mod venue_scan;
 pub mod venue_account;
 mod venue_convert;
 mod venue_flash;

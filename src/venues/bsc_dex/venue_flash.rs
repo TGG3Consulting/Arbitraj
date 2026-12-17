@@ -39,7 +39,7 @@ impl BscDex {
 
     /// Что делает: сухая сделка цикла займа (через исполнитель — код заёмщика подставляется всегда). Ошибок нет.
     pub(super) async fn dry_flash(&self, req: CycleTradeRequest, virtual_code: bool) -> DexDrySwap {
-        let q = self.p.quoting();
+        let q = self.p.cycle_quoting(); // Этап 5: как dex_dry_cycle — граф циклов (вселенная).
         scope(Class::Check, exec::cycle_dry_flash::run(&q, req, virtual_code)).await
     }
 }

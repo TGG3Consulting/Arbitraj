@@ -101,7 +101,8 @@ async fn no_cex_instance_has_coin_coin_graph_and_signals() {
     let coin_coin = (0..g.len()).filter(|i| g.edge(*i).a != USDT && g.edge(*i).b != USDT).count();
     assert!(coin_coin >= 3, "в графе вселенной нет пар «монета–монета»: {coin_coin}");
     // (3) котировка циклов без рынка — на вселенной (сеанс со своей головой ставит own).
-    assert_eq!(p.cycle_quoting().reg.snapshot().len(), 0, "без сеанса вселенной — рыночная котировка, как раньше");
+    // Этап 5 (решение 564): вселенная создана — котировка циклов на ней и до сеанса со своей головой.
+    assert_eq!(p.cycle_quoting().reg.snapshot().len(), 6, "котировка циклов не на вселенной");
     u.own.store(true, Ordering::Release);
     let q = p.cycle_quoting();
     assert_eq!(q.reg.snapshot().len(), 6, "котировка циклов без бирж не на вселенной");

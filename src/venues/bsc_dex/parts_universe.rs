@@ -84,6 +84,9 @@ pub struct Universe {
     pub own: Arc<AtomicBool>,
     /// Курсы токенов предотбора (universe_screen.rs) — переживают пересборку сеанса.
     pub prices: super::pools::universe_screen::Prices,
+    /// Этап 5 (решение 564): память кругов прохода вселенной (найденные, ждущие S0w, следы изменений рынка) — владелец
+    /// проход quote/cycle_scan_uni.rs; замок tokio (держится в проходе через ожидания узла).
+    pub scan: Arc<tokio::sync::Mutex<super::quote::cycle_wait::Memory>>,
 }
 
 /// Ячейка вселенной в Parts: пусто до первого запуска службы.
@@ -127,6 +130,7 @@ impl Parts {
                     changed: Default::default(),
                     own: Default::default(),
                     prices: Default::default(),
+                    scan: Default::default(),
                 }
             })
             .clone()

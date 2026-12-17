@@ -650,7 +650,11 @@ impl Venue for BscDex {
     /// (quote/cycle_view.rs). Направление за dex_dex.enabled; выключено — пусто (газ не трогаем). Только read-поверхность:
     /// сделок не запускает (их ведёт ядро, решение 124). Ошибки: StaleData (нет свежего блока), NotConfigured (настройки цикла), узел.
     async fn dex_cycles(&self) -> GatewayResult<Vec<crate::core::types::DexCycle>> {
-        let q = self.p.cycle_quoting(); // Этап 2б: экземпляр без бирж — вселенная (universe_link.rs), иначе как было.
+        // Этап 5 (решение 564): вселенная создана — проход по её графу (venue_scan.rs); иначе — прежний путь ниже.
+        if let Some(r) = self.uni_cycles().await {
+            return r;
+        }
+        let q = self.p.quoting();
         if !quote::cycle_scan::enabled(&q.ctx) {
             return Ok(Vec::new());
         }
@@ -795,7 +799,8 @@ impl Venue for BscDex {
             let run = async move {
                 let legs = quote::cycle_legs::now(&q, &cycle).await?;
                 let r = quote::cycle_cost::rates(&q, cycle.base).await?;
-                quote::cycle_cost::quote(&q, &legs, cycle.base, input, (r, with_wallet)).await
+                let cq = quote::cycle_cost::quote(&q, &legs, cycle.base, input, (r, with_wallet)).await?;
+                quote::cycle_loan::fill(&q, &cycle, &legs, cq).await // Этап 5: займ режима займа (решение 566).
             };
             return scope(Class::Quote, async {
                 quote::cpu::run(&ctx, Box::pin(run)).await
@@ -805,7 +810,8 @@ impl Venue for BscDex {
         let run = async {
             let legs = quote::cycle_legs::now(&q, cycle).await?;
             let r = quote::cycle_cost::rates(&q, cycle.base).await?;
-            quote::cycle_cost::quote(&q, &legs, cycle.base, input, (r, with_wallet)).await
+            let cq = quote::cycle_cost::quote(&q, &legs, cycle.base, input, (r, with_wallet)).await?;
+            quote::cycle_loan::fill(&q, cycle, &legs, cq).await // Этап 5: займ режима займа (решение 566).
         };
         scope(Class::Quote, run).await
     }

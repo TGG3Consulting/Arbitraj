@@ -321,7 +321,7 @@ impl Walk<'_> {
 }
 
 /// Ключ цикла для порядка при равенстве: байты ссылки пула и токена входа каждого шага. Ошибок нет.
-fn key(g: &Graph, hops: &[(usize, Address)]) -> Vec<u8> {
+pub(super) fn key(g: &Graph, hops: &[(usize, Address)]) -> Vec<u8> {
     let mut k = Vec::new();
     for &(i, token_in) in hops {
         match &g.edge(i).entry.pool.reference {

@@ -20,7 +20,9 @@
 //! (route_cache::hydrate — состояние пулов свежее из реестра, а не копии из графа).
 //! Решение 336: расчёт найденных циклов (ноги, оптимальный вход, форма, сигнал) — на dex.graph_threads потоках
 //! (quote/par.rs), итоги по порядку путей — тот же список; брошенный поиск (quote/abandon.rs) останавливает помощников.
-//! Кто вызывает: venue.rs (dex_cycles — ядро и «Живой экран»); тесты — напрямую quote/cycle.rs.
+//! Кто вызывает: venue.rs (dex_cycles — ядро и «Живой экран»); тесты — напрямую quote/cycle.rs. Этап 5 (решение 564):
+//! signal, tip_bnb, decimals — pub(super) для прохода вселенной (cycle_scan_uni.rs, cycle_bases.rs); scan по вселенной не
+//! вызывается (только прежним путём — без вселенной).
 //! От чего зависит: quote/cycle.rs, quote/route_paths.rs, quote/rate.rs, pools/graph.rs, pools/registry.rs, tokens.rs,
 //! send/mod.rs (чаевые канала), exec/cycle_gate.rs (форма исполнения), num.rs.
 //! Решение 373: цикл со строгим верхом отдачи ρ < 1 (quote/bound_cycle.rs) не считается — сигнала нет, счётчик в сводке.
@@ -309,7 +311,7 @@ struct Job {
 /// BNB в ней), путь, decimals его токенов, decimals USDT, верхнюю границу входа, цену газа, чаевые (BNB). Возвращает:
 /// сигнал; Err — почему цикл не стал сигналом (решение 404: причина в итог прохода, раньше — молча). Ошибок нет.
 #[allow(clippy::too_many_arguments)]
-fn signal(
+pub(super) fn signal(
     q: &Quoting,
     audit: &Audit,
     (base, base_ticker, rate_to_base, working): (Address, &str, Option<Decimal>, Option<Address>),
@@ -388,7 +390,7 @@ fn net_key(s: &CycleSignal) -> Decimal {
 }
 
 /// Чаевые канала отправки в BNB из настроек (решение 41); не заданы — ноль. Ошибок нет.
-fn tip_bnb(ctx: &Ctx) -> Decimal {
+pub(super) fn tip_bnb(ctx: &Ctx) -> Decimal {
     super::super::send::planned_tip(ctx)
         .and_then(|w| num::to_decimal(w, num::BNB_DECIMALS))
         .unwrap_or(Decimal::ZERO)
@@ -462,7 +464,7 @@ fn tax_free(
 }
 
 /// decimals всех токенов цикла — из кэша или узла один раз. Ошибки: узел (decimals).
-async fn decimals(
+pub(super) async fn decimals(
     q: &Quoting,
     path: &route_paths::RoutePath,
 ) -> GatewayResult<HashMap<Address, u8>> {

@@ -1,0 +1,46 @@
+//! Файл: venues/bsc_dex/quote/cycle_loan.rs
+//! Что делает: решение 566 (этап 5 DEX ↔ DEX, 4.4 и 4.6 проекта; стык этапа 6) — займ в котировке цикла режима займа
+//! (cycle.flash задан) для подбора размера ядром (core/cycle_plan_flash.rs cap, profit, by_profit):
+//! CycleQuote.loan_cap — сколько можно занять базы сейчас (наибольшее «доступно» среди кредиторов dex_dex.lenders, чей
+//! контракт не вызывают шаги цикла — flash_pick.rs busy, И4), CycleQuote.loan_fee_base — комиссия займа на этот вход у
+//! выбранного кредитора (flash_pick.rs pick: доступно ≥ входа, наименьшая комиссия, округление вверх — И5). Книга —
+//! flash_book.rs на блоке головы (одно чтение на кредитора, токен и блок). Режим кошелька — котировка без изменений.
+//! Кто вызывает: venue.rs (dex_cycle_quote).
+//! От чего зависит: quote/{flash_book, flash_pick, route_calc}.rs, exec/flash/mod.rs, num.rs, core/types.
+//! Настройки: dex_dex.lenders (через exec/flash::lenders).
+
+use alloy_primitives::U256;
+
+use crate::core::types::{CycleQuote, DexCycle};
+use crate::gateway::errors::{ErrorCode, GatewayResult};
+
+use super::super::exec::flash;
+use super::super::num;
+use super::route_calc::Leg;
+use super::{Quoting, flash_book, flash_pick};
+
+/// Что делает: займ в котировке (см. шапку). Принимает: котировку, цикл, ноги, котировку режима кошелька.
+/// Возвращает: котировку с loan_cap / loan_fee_base (режим кошелька — как есть). Ошибки: NoRoute — нет кредитора
+/// с запасом (причины по строкам), NotConfigured (dex_dex.lenders), StaleData (голова), узел.
+pub async fn fill(q: &Quoting, cycle: &DexCycle, legs: &[Leg], mut cq: CycleQuote) -> GatewayResult<CycleQuote> {
+    if cycle.flash.is_none() || legs.is_empty() {
+        return Ok(cq);
+    }
+    let ctx = &q.ctx;
+    let dec = legs[0].dec_in;
+    let (at, _) = q.heads.at(ctx).await?;
+    let rows = flash_book::read(ctx, &flash::lenders(ctx)?, cycle.base, at).await?;
+    let busy = flash_pick::busy(ctx, legs);
+    let max = rows
+        .iter()
+        .filter(|(l, _)| !busy.contains(&l.address))
+        .filter_map(|(_, o)| o.as_ref().ok().map(|o| o.available))
+        .max()
+        .unwrap_or(U256::ZERO);
+    let want = num::to_units(cq.input, dec).unwrap_or(U256::MAX).min(max);
+    let p = flash_pick::pick(&rows, want, &busy, &[]).map_err(|w| ctx.err(ErrorCode::NoRoute, w))?;
+    let bad = || ctx.err(ErrorCode::BadResponse, "займ не в числах базы");
+    cq.loan_fee_base = num::to_decimal(p.fee, dec).ok_or_else(bad)?;
+    cq.loan_cap = Some(num::to_decimal(max, dec).ok_or_else(bad)?);
+    Ok(cq)
+}

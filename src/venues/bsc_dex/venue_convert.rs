@@ -10,8 +10,8 @@
 //! проба, разрешения, один раз без повторов) → решение 222 (balance_fact, по валюте якоря) → «чем найти»
 //! (resolve::attach). KyberSwap, «лучший из двух», RFQ и внешние источники не используются. Выяснение — resolve::trade
 //! (тот же механизм, что у свопа; контекст разбора несёт адреса токенов).
-//! Граф — рыночный реестр площадки: граф вселенной (этап 2, parts_universe.rs) на этой ветке ещё не слит — при слиянии
-//! convert_quoting берёт trade_quoting() вселенной (одна строка).
+//! Граф — вселенная площадки (этап 5: universe_link.rs cycle_quoting — в экземпляре с биржами засеяна рыночным
+//! реестром; вселенной нет — рыночный реестр, как раньше); курс газа — пары реестра вселенной, при промахе — рынка.
 //! Кто вызывает: venue.rs (Venue::dex_convert_*).
 //! От чего зависит: parts.rs (quoting, env), tokens_convert.rs, quote/{mod, rate}.rs, exec/{trade, balance_fact}.rs,
 //! resolve.rs, gas_ticker.rs, num.rs.
@@ -36,9 +36,10 @@ impl BscDex {
         let addr = cur.contract.ok_or_else(|| {
             ctx.err(ErrorCode::NotConfigured, format!("валюта обмена {} без адреса (dex_dex.proceeds_token)", cur.ticker))
         })?;
-        let (mut q, mut env) = (self.p.quoting(), self.p.env());
+        // Этап 5 (решение 571): граф вселенной (cycle_quoting — с биржами засеян рынком), окружение отправки цикла.
+        let (mut q, mut env) = (self.p.cycle_quoting(), self.p.cycle_env());
         q.ctx.convert = true;
-        q.tokens = self.p.tokens.anchored(addr);
+        q.tokens = q.tokens.anchored(addr);
         env.ctx.convert = true;
         Ok((q, env))
     }
@@ -91,7 +92,12 @@ async fn in_currency(q: &Quoting, cur: &Asset, costs: Vec<Cost>) -> GatewayResul
             let cash = q.tokens.usdt(ctx)?;
             let wei = num::to_units(c.amount, num::NATIVE_DECIMALS)
                 .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "газ обмена не в единицах"))?;
-            let units = rate::to_usdt(ctx, &q.reg, cash, ctx.addr("dex.native_wrapped")?, wei)?;
+            let wn = ctx.addr("dex.native_wrapped")?;
+            // Пары реестра вселенной — свои; пул рынка (peer, засев) — при промахе своих.
+            let units = rate::to_usdt(ctx, &q.reg, cash, wn, wei).or_else(|e| match q.reg.peer() {
+                Some(p) => rate::to_usdt(ctx, p, cash, wn, wei),
+                None => Err(e),
+            })?;
             let dec = q.tokens.decimals(ctx, cash).await?;
             c.amount = num::to_decimal(units, dec).ok_or_else(|| ctx.err(ErrorCode::BadResponse, "газ обмена не в числах"))?;
             c.asset = cur.ticker.clone();

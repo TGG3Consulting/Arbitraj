@@ -10,7 +10,8 @@
 //! токена: через налоговые токены цикл не строится (quote/cycle_scan.rs tax_free) — структурно 0. Перевода, вывода,
 //! депозита и риска движения цены за перевод у цикла НЕТ.
 //! Курсы (для бюджета ядра в USDT и учёта сделки): базовая USDT — 1; WBNB — лучший пул WBNB–USDT реестра (решение 62:
-//! WBNB ≈ BNB, quote/rate.rs); прочие базовые — лучший пул «базовая — USDT»; нет пула — расчёта нет (NoRoute).
+//! WBNB ≈ BNB, quote/rate.rs); прочие базовые — лучший пул «базовая — USDT»; нет пула — этап 5 (решение 565): курсы
+//! последнего прохода вселенной через пулы (quote/usd_path.rs last), нет и их — расчёта нет (NoRoute).
 //! Газ разрешений бандла (Permit2 каждого участка) здесь не оценивается — его меряет симуляция перед отправкой, и
 //! проверка чистой прибыли после симуляции его учитывает (exec/cycle_trade.rs).
 //! Решение 273: пул Solidly цикла на паузе фабрики или цена газа плана выше его maxGasPrice — NoRoute с причиной
@@ -46,7 +47,14 @@ pub struct Rates {
 /// Курсы по пулам реестра. Принимает: базовую монету. Ошибки: NotConfigured (dex.native_wrapped, адрес USDT), NoRoute
 /// (нет пула базовая–USDT или WBNB–USDT), BadResponse (числа), узел (decimals).
 pub async fn rates(q: &Quoting, base: Address) -> GatewayResult<Rates> {
-    rates_inner::<false>(q, base).await.map(|v| v.0)
+    match rates_inner::<false>(q, base).await {
+        // Этап 5 (решение 565, С5): прямого пула нет — курсы прохода вселенной через пулы (usd_path.rs remember).
+        Err(e) if e.code == ErrorCode::NoRoute => match super::usd_path::last(q.ctx.place.id, base) {
+            Some((b, n)) if b > Decimal::ZERO => Ok(Rates { base_usdt: b, bnb_usdt: n, bnb_in_base: n / b }),
+            _ => Err(e),
+        },
+        r => r.map(|v| v.0),
+    }
 }
 
 /// Earliest observation among the actual pools determining both conversion rates.

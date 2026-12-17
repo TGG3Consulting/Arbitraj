@@ -10,6 +10,8 @@
 //! 2. справочники видов рынка с той же подписью (монеты, встречные): Fluid DEX Lite, Brokerbot (Aktionariat), Temple,
 //!    Lambda PropAMM, Integral SIZE, Pendle, Surge, DefiPlaza, Dagrow, Metric OMM (перечисление фабрики).
 //!
+//! Суд С-2г-1 Б2: план вопросов строится только по одному виду gap за раз (factory_calls::plan_only), монеты — кусками
+//! dex_dex.universe_batch, построение плана — в spawn_blocking под местом яруса Background (gateway/cpu_budget.rs).
 //! Пары — «монета вселенной × хаб» (монеты — токены вселенной Universe.tokens, хабы — волны 0): у вопроса по паре
 //! перечисления нет, все пары «монета × монета» — квадрат числа монет; пары между двумя не-хабами эти виды не дают.
 //! Строки — в порядке рынка «монета, встречный» (проверки рынка различают стороны); пул с несколькими парами или ключ не
@@ -23,16 +25,19 @@ use std::collections::{HashMap, HashSet};
 
 use alloy_primitives::Address;
 
-use crate::gateway::errors::GatewayResult;
+use crate::gateway::cpu_budget::{self, Tier};
+use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::directory::gt_parse::IndexedPool;
 use super::factory_ask::decode_q;
+use super::factory_calls::Plan;
 use super::families::{Family, Proto};
 use super::family_variant::Variant;
 use super::stable_list::Extra;
 use super::universe_enum::chunked;
 use super::universe_store::{SRC_ENUM, UniPool};
+use super::woo_quote::WooQuotes;
 
 /// Вид без своего источника вселенной, которого рынок ищет вопросом по паре (см. шапку). `no_enum` — id V2-видов, у
 /// фабрики которых волна 2 не получила allPairsLength. Ошибок нет.
@@ -77,7 +82,7 @@ pub fn rows(found: &[IndexedPool], block: u64) -> Vec<UniPool> {
 }
 
 /// Найденное справочниками видов рынка (п. 2 шапки) по монетам `coins` и встречным `quotes`. Ошибок нет (заметки и
-/// неответы справочников — у рынка; здесь — только найденное).
+/// неответы справочников — у рынка; здесь — только найденное). Справочник сам берёт только свои виды (families::all).
 async fn directories(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[Address], size: usize) -> Vec<IndexedPool> {
     let mut x = Extra::default();
     Box::pin(super::fluid_lite_directory::scan(ctx, coins, quotes, &mut x)).await;
@@ -94,30 +99,57 @@ async fn directories(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[Addr
     all.into_iter().flat_map(|e| e.found.into_values().flatten()).collect()
 }
 
-/// Проход (см. шапку). Принимает: окружение служб, (Multicall3, пачка), монеты вселенной, хабы, V2-виды без
-/// перечисления, блок. Возвращает: строки вселенной. Ошибки: узел (вопросы по паре); настройки — как у рынка (dex.load_batch).
-pub async fn find(ctx: &Ctx, (mc, batch): (Address, usize), coins: &[Address], hubs: &[Address], no_enum: &[String], block: u64) -> GatewayResult<Vec<UniPool>> {
+/// План вопросов куска монет `part` × хабы ТОЛЬКО вида `id` (суд С-2г-1 Б2): factory_calls::plan_only — в отдельном
+/// потоке (spawn_blocking) под местом яруса Background предела счёта (gateway/cpu_budget.rs, как разбор последователя
+/// ленты node/receipts_follow.rs), не на рабочих потоках tokio. Ошибки: настройки плана; поток упал — Internal.
+async fn plan_part(ctx: &Ctx, part: &[Address], hubs: &[Address], woo: &WooQuotes, id: &str) -> GatewayResult<Plan> {
+    let permit = match cpu_budget::limits(&ctx.settings) {
+        Some(lim) => Some(cpu_budget::acquire(lim, Tier::Background).await),
+        None => None,
+    };
+    let (c, part, hubs, woo, id) = (ctx.clone(), part.to_vec(), hubs.to_vec(), woo.clone(), id.to_string());
+    tokio::task::spawn_blocking(move || {
+        let _held = permit;
+        super::factory_calls::plan_only(&c, &part, &hubs, &woo, &|f: &Family| f.id == id)
+    })
+    .await
+    .map_err(|e| ctx.err(ErrorCode::Internal, format!("вселенная DEX ↔ DEX: план вопросов по паре: {e}")))?
+}
+
+/// Вопросы по паре одного вида `f` (gap — проверяет вызывающий; см. шапку): монеты — кусками dex_dex.universe_batch, на
+/// кусок — план только этого вида (plan_part), ответы пачками очереди служб, разбор decode_q. Сбой — только этого вида
+/// (universe_more.rs). Принимает: окружение служб, (Multicall3, пачка), вид, монеты вселенной, хабы, блок. Возвращает:
+/// строки вселенной. Ошибки: узел, настройки плана.
+pub async fn find(ctx: &Ctx, (mc, batch): (Address, usize), f: &'static Family, coins: &[Address], hubs: &[Address], block: u64) -> GatewayResult<Vec<UniPool>> {
     let size = super::load_batch::batch(ctx)?;
-    let (woo, _, _) = super::woo_quote::read(ctx, size).await;
-    let plan = super::factory_calls::plan(ctx, coins, hubs, &woo)?;
-    let picked: Vec<usize> = (0..plan.asks.len()).filter(|i| gap(plan.asks[*i].family, no_enum)).collect();
-    let calls: Vec<_> = picked.iter().map(|i| plan.calls[*i].clone()).collect();
-    let got = chunked(ctx, mc, batch, &calls).await?;
+    let woo: WooQuotes = if f.proto == Proto::WooPP { super::woo_quote::read(ctx, size).await.0 } else { WooQuotes::default() };
     let mut found = Vec::new();
-    for (i, a) in picked.iter().zip(&got) {
-        let ask = &plan.asks[*i];
-        let Some(pools) = a.as_ref().ok().and_then(|b| decode_q(ask.q, b).ok()) else { continue };
-        found.extend(pools.into_iter().map(|p| IndexedPool {
-            dex_id: ask.family.id.to_string(),
-            pool: format!("{p:#x}"),
-            base: ask.coin,
-            quote: ask.quote,
-            base_symbol: format!("{:#x}", ask.coin),
-            quote_symbol: format!("{:#x}", ask.quote),
-            reserve_usd: None,
-        }));
+    for part in coins.chunks(batch.max(1)) {
+        let plan = plan_part(ctx, part, hubs, &woo, f.id).await?;
+        let got = chunked(ctx, mc, batch, &plan.calls).await?;
+        for (ask, a) in plan.asks.iter().zip(&got) {
+            let Some(pools) = a.as_ref().ok().and_then(|b| decode_q(ask.q, b).ok()) else { continue };
+            found.extend(pools.into_iter().map(|p| IndexedPool {
+                dex_id: ask.family.id.to_string(),
+                pool: format!("{p:#x}"),
+                base: ask.coin,
+                quote: ask.quote,
+                base_symbol: format!("{:#x}", ask.coin),
+                quote_symbol: format!("{:#x}", ask.quote),
+                reserve_usd: None,
+            }));
+        }
     }
-    let names: HashMap<Address, String> = coins.iter().map(|a| (*a, format!("{a:#x}"))).collect();
-    found.extend(directories(ctx, &names, hubs, size).await);
+    Ok(rows(&found, block))
+}
+
+/// Справочники видов рынка (п. 2 шапки) по монетам вселенной кусками dex_dex.universe_batch. Ошибки: dex.load_batch.
+pub async fn dirs(ctx: &Ctx, batch: usize, coins: &[Address], hubs: &[Address], block: u64) -> GatewayResult<Vec<UniPool>> {
+    let size = super::load_batch::batch(ctx)?;
+    let mut found = Vec::new();
+    for part in coins.chunks(batch.max(1)) {
+        let names: HashMap<Address, String> = part.iter().map(|a| (*a, format!("{a:#x}"))).collect();
+        found.extend(directories(ctx, &names, hubs, size).await);
+    }
     Ok(rows(&found, block))
 }

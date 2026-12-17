@@ -26,13 +26,8 @@ use super::families;
 use super::family_variant::Variant;
 use super::ring::Layout;
 use super::universe_enum::{Answer, chunked};
+use super::ring_proof::IRingProof;
 use super::universe_store::UniPool;
-
-alloy::sol! {
-    interface IUniFew {
-        function token() external view returns (address);
-    }
-}
 
 /// Строки вида Ring (по id DEX). Ошибок нет.
 pub fn is_ring(ctx: &Ctx, family: &str) -> bool {
@@ -59,7 +54,7 @@ pub fn map(layout: &Layout, rows: Vec<UniPool>, under: &BTreeMap<Address, Addres
 pub fn answers(fw: &[Address], got: &[Answer]) -> BTreeMap<Address, Address> {
     fw.iter()
         .zip(got)
-        .filter_map(|(w, a)| Some((*w, IUniFew::tokenCall::abi_decode_returns(a.as_ref().ok()?).ok()?)))
+        .filter_map(|(w, a)| Some((*w, IRingProof::tokenCall::abi_decode_returns(a.as_ref().ok()?).ok()?)))
         .collect()
 }
 
@@ -74,7 +69,7 @@ pub async fn fix(ctx: &Ctx, (mc, batch): (Address, usize), family: &str, rows: V
         return Ok(Vec::new());
     };
     let fw: Vec<Address> = rows.iter().flat_map(|p| [p.token0, p.token1]).collect::<BTreeSet<_>>().into_iter().collect();
-    let calls: Vec<(Address, Bytes)> = fw.iter().map(|w| (*w, Bytes::from(IUniFew::tokenCall {}.abi_encode()))).collect();
+    let calls: Vec<(Address, Bytes)> = fw.iter().map(|w| (*w, Bytes::from(IRingProof::tokenCall {}.abi_encode()))).collect();
     let got = chunked(ctx, mc, batch, &calls).await?;
     Ok(map(&layout, rows, &answers(&fw, &got)))
 }

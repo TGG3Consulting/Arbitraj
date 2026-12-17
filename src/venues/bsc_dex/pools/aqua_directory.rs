@@ -61,8 +61,11 @@ pub(in crate::venues::bsc_dex) fn identity(
     if let Some(t) = aqua_book::current(chain, roles).offer(*id, pair) {
         return Ok(t);
     }
+    // Этап 2г (суд С-2г-1 Б1): ребро, которого нет ни в книге рынка, ни в dex.aqua_programs, — пул вселенной: его
+    // программа — в своей книге вселенной (universe_aqua.rs). Для рёбер рынка ответ прежний.
     seeds(ctx, f)?
         .offer(*id, pair)
+        .or_else(|| super::universe_aqua::offer(chain, roles, *id, pair))
         .ok_or_else(|| aqua::bad(ctx))
 }
 pub(in crate::venues::bsc_dex) async fn checked(

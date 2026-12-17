@@ -7,10 +7,11 @@
 //! записано у рынка (created_log.rs: «Governed singleton has no general pool-created or swap log»). Поэтому источник —
 //! тот же, что у рынка (ambient_directory.rs scan), но без условия «монета подписки × встречный»:
 //! 1. ключи официального индексатора GraphCache `pool_list` (dex.ambient_index_url; ambient_directory::index_keys) и
-//!    ключи, уже подтверждённые на узле (справочник процесса ctx.index.ambient);
+//!    ключи, уже подтверждённые вселенной (своя карта OWN; справочник рынка ctx.index.ambient не читается и не пишется);
 //! 2. каждый ключ проверяется на узле тем же queryPoolParams(base, quote, poolIdx) CrocQuery (schema = 1, tickSize ≠ 0 —
 //!    рынок инициализирован), пачками dex.load_batch на одном блоке;
-//! 3. подтверждённые — в справочник процесса (по нему проверка пула ambient_directory::resolve находит рынок) и пулом
+//! 3. подтверждённые — в свою карту вселенной (по ней проверка пула ambient_directory::resolve находит рынок, если ключа
+//!    нет у рынка — суд С-2г-1 Б1) и пулом
 //!    вселенной: синглтон (CrocSwapDex, id), токены — Market::tokens (нативный ETH → dex.native_wrapped), без
 //!    предотбора (universe_state.rs Direct: балансы общие у CrocSwapDex).
 //!
@@ -20,10 +21,11 @@
 //! load_batch, families, universe_store}.rs, quote/white_state.rs (канонический блок).
 //! Настройки: dex.ambient_index_url, dex.evm_chain_id [DEX ambient_ethereum]; dex.native_wrapped, dex.load_batch.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{LazyLock, RwLock};
 
 use alloy::sol_types::SolCall;
-use alloy_primitives::Address;
+use alloy_primitives::{Address, B256};
 
 use crate::core::types::ambient::Market;
 use crate::gateway::errors::GatewayResult;
@@ -33,6 +35,16 @@ use super::super::ctx::Ctx;
 use super::ambient::{self, ICroc};
 use super::families::Family;
 use super::universe_store::{SRC_ENUM, UniPool};
+
+/// Ключи рынков, подтверждённые вселенной (суд С-2г-1 Б1): своя карта, рынок её не читает в поиске (ambient_directory
+/// scan берёт только свой справочник ctx.index.ambient); проверка и котировка пула (ambient_directory::resolve) спрашивают
+/// её последней — только для ключа, которого нет ни в справочнике рынка, ни среди dex.ambient_pool_indices.
+static OWN: LazyLock<RwLock<HashMap<(u64, Address, B256), Market>>> = LazyLock::new(Default::default);
+
+/// Рынок ключа `id` из карты вселенной. Ошибок нет.
+pub(super) fn known(chain: u64, dex: Address, id: B256) -> Option<Market> {
+    OWN.read().unwrap_or_else(|e| e.into_inner()).get(&(chain, dex, id)).copied()
+}
 
 /// Пулы вселенной подтверждённых рынков (чистая функция). Принимает: id DEX, адрес CrocSwapDex, рынки, обёртку натива,
 /// блок. Рынок без пары токенов (Market::tokens — None) пропускается. Ошибок нет.
@@ -74,9 +86,10 @@ pub async fn find(ctx: &Ctx, f: &'static Family) -> GatewayResult<Vec<UniPool>> 
             ctx.log(Level::Warn, super::universe::KIND, msg, None).await;
         }
     }
-    let saved: Vec<Market> = ctx.index.with(|s| {
-        s.ambient.iter().filter(|((c, d, _), _)| *c == chain && *d == r.dex).map(|(_, m)| *m).collect()
-    });
+    let saved: Vec<Market> = {
+        let own = OWN.read().unwrap_or_else(|e| e.into_inner());
+        own.iter().filter(|((c, d, _), _)| *c == chain && *d == r.dex).map(|(_, m)| *m).collect()
+    };
     keys.extend(saved.into_iter().map(|m| (m.base, m.quote, m.index)));
     let list: Vec<Market> = keys
         .into_iter()
@@ -94,10 +107,10 @@ pub async fn find(ctx: &Ctx, f: &'static Family) -> GatewayResult<Vec<UniPool>> 
             }
         }
     }
-    ctx.index.with(|s| {
-        for m in &ok {
-            s.ambient.insert((chain, r.dex, m.id()), *m);
-        }
-    });
+    // Суд С-2г-1 Б1: подтверждённые ключи — в свою карту вселенной, не в справочник процесса рынка (ctx.index.ambient).
+    let mut own = OWN.write().unwrap_or_else(|e| e.into_inner());
+    own.retain(|(c, d, _), _| !(*c == chain && *d == r.dex));
+    own.extend(ok.iter().map(|m| ((chain, r.dex, m.id()), *m)));
+    drop(own);
     Ok(rows(f.id, r.dex, &ok, wrapped, tip.number.to::<u64>()))
 }

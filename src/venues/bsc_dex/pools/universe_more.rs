@@ -71,9 +71,16 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, hubs: &[Address], no_enum: 
             Err(e) => skip(ctx, f.id, &e.message).await,
         }
     }
-    match super::universe_asks::find(ctx, mc, &coins, hubs, no_enum, head).await {
-        Ok(rows) => n += take(ctx, u, "asks", rows, found).await?,
-        Err(e) => skip(ctx, "asks", &e.message).await,
+    // Вопросы по паре — по одному виду gap (сбой — только этого вида); справочники видов рынка — отдельно.
+    for f in families::all(ctx).into_iter().filter(|f| super::universe_asks::gap(f, no_enum) && families::classify(ctx, f.id).is_ok()) {
+        match super::universe_asks::find(ctx, mc, f, &coins, hubs, head).await {
+            Ok(rows) => n += take(ctx, u, f.id, rows, found).await?,
+            Err(e) => skip(ctx, f.id, &e.message).await,
+        }
+    }
+    match super::universe_asks::dirs(ctx, mc.1, &coins, hubs, head).await {
+        Ok(rows) => n += take(ctx, u, "справочники", rows, found).await?,
+        Err(e) => skip(ctx, "справочники", &e.message).await,
     }
     Ok(n)
 }

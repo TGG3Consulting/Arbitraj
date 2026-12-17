@@ -9,20 +9,22 @@
 //!    dex.logs_block_batch; разбор — Book::observe (тот же, что у рынка; Swapped движка не читается — валюты программы
 //!    дают Pushed, а обменов в истории в сотни раз больше: запись first_run_dex_2026-11-26 aqua_ethereum_directory);
 //! 3. открытые программы — aqua_attach::live (тот же rawBalances, что у рынка: валюта открыта при count 1..255, у
-//!    программы ≥ 2 открытых валют) → книга процесса (aqua_book::publish — как делает рынок для своих пар): по ней
-//!    проверка пула (aqua_directory::identity) находит программу;
+//!    программы ≥ 2 открытых валют) → СВОЯ книга вселенной (OWN, суд С-2г-1 Б1: книгу процесса рынка aqua_book.rs
+//!    вселенная не трогает); проверка и котировка пула вселенной (aqua_directory::identity) берут программу из неё,
+//!    только если книга рынка и dex.aqua_programs ребра не знают — кандидаты и решения рынка от вселенной не зависят;
 //! 4. пулы вселенной — каждая пара открытых валют программы, оба направления платежа (`first`): id ребра —
 //!    aqua::edge (тот же, что у кандидатов рынка aqua_directory::scan), ссылка — синглтон (движок, id); без предотбора
 //!    (у программы нет своего адреса с балансами — universe_state.rs Direct).
 //!
-//! Книга процесса — в памяти: после перезапуска её заполняет этот же проход (служба начинает с прохода волн).
+//! Книга вселенной — в памяти: после перезапуска её заполняет этот же проход (служба начинает с прохода волн).
 //! Кто вызывает: pools/universe_more.rs.
 //! От чего зависит: ctx.rs, node/rpc.rs, quote/white_state.rs, pools/{aqua, aqua_book, aqua_attach, deploy_block, scan,
 //! families, universe_store}.rs.
 //! Настройки: dex.factory, dex.quoter, dex.factory_runtime_hash, dex.quoter_runtime_hash [DEX aqua_swapvm];
 //! dex.logs_block_batch [bsc_dex].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, LazyLock, RwLock};
 
 use alloy::rpc::types::Log;
 use alloy::sol_types::SolEvent;
@@ -35,7 +37,7 @@ use super::super::ctx::Ctx;
 use super::super::node::rpc;
 use super::super::quote::white_state;
 use super::aqua::{self, IAqua, Roles};
-use super::aqua_book::{self, Book};
+use super::aqua_book::{Book, Offer};
 use super::families::Family;
 use super::universe_store::{SRC_ENUM, UniPool};
 
@@ -109,6 +111,62 @@ pub async fn find(ctx: &Ctx, f: &'static Family) -> GatewayResult<Vec<UniPool>> 
         return Ok(Vec::new());
     }
     let active = super::aqua_attach::live(ctx, roles, &book, jobs, &tip.selector()).await?;
-    aqua_book::publish(chain, roles, active.clone());
-    Ok(rows(f.id, roles.engine, &active, end_at))
+    let out = rows(f.id, roles.engine, &active, end_at);
+    keep(chain, roles, active);
+    Ok(out)
+}
+
+/// Книга вселенной пространства (chain, роли) — заменяется целиком. Ошибок нет.
+fn keep(chain: u64, roles: Roles, book: Book) {
+    OWN.write().unwrap_or_else(|e| e.into_inner()).insert((chain, roles.registry, roles.engine), Arc::new(book));
+}
+
+/// Книга вселенной (суд С-2г-1 Б1): своя карта, не книга процесса рынка aqua_book.rs — рынок её не читает и в неё не
+/// пишет; заменяется целиком каждым проходом (без слияния и без копии книги рынка).
+static OWN: LazyLock<RwLock<HashMap<(u64, Address, Address), Arc<Book>>>> = LazyLock::new(Default::default);
+
+/// Программа ребра `id` пары `pair` из книги вселенной (для проверки и котировки пулов вселенной —
+/// aqua_directory::identity спрашивает её, только если ни книга рынка, ни dex.aqua_programs ребра не знают). Ошибок нет.
+pub(super) fn offer(chain: u64, roles: Roles, id: B256, pair: (Address, Address)) -> Option<Offer> {
+    let g = OWN.read().unwrap_or_else(|e| e.into_inner());
+    g.get(&(chain, roles.registry, roles.engine))?.offer(id, pair)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloy::sol_types::SolValue;
+    use std::io::Read;
+
+    /// Суд С-2г-1 Б1, на записи aqua_ethereum_directory (first_run_dex_2026-11-26): программа, найденная вселенной,
+    /// ложится в СВОЮ книгу — книга процесса рынка (aqua_book::current) её не получает, а проверка пула вселенной
+    /// (offer) её находит.
+    #[test]
+    fn universe_book_does_not_touch_market_book() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/first_run_dex_2026-11-26/aqua_ethereum_directory.json.gz");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap()).read_to_string(&mut text).unwrap();
+        let d: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let a = &d["active"][0];
+        let p = super::aqua::Program {
+            maker: a["maker"].as_str().unwrap().parse().unwrap(),
+            traits: a["traits"].as_str().unwrap().parse().unwrap(),
+            data: a["data"].as_str().unwrap().parse().unwrap(),
+        };
+        let h: B256 = a["order"].as_str().unwrap().parse().unwrap();
+        let assets: Vec<Address> = a["assets"].as_object().unwrap().keys().map(|k| k.parse().unwrap()).collect();
+        let mut book = Book::default();
+        assert!(book.insert(p.maker, h, p.abi_encode().into()), "прообраз записи сходится с хешем программы");
+        assert!(book.tokens(p.maker, h, &assets));
+        let roles = Roles { registry: d["registry"].as_str().unwrap().parse().unwrap(), engine: d["app"].as_str().unwrap().parse().unwrap() };
+        // Пространство книги — своё у теста (другие тесты процесса публикуют в книгу рынка сети 1).
+        let chain = u64::from_be_bytes(*b"dexdex2d");
+        let before = super::super::aqua_book::current(chain, roles).hashes().count();
+        keep(chain, roles, book);
+        let (x, y) = super::super::discover::sorted(assets[0], assets[1]);
+        let market = super::super::aqua_book::current(chain, roles);
+        assert_eq!((market.hashes().count(), market.pairs((x, y)).count()), (before, 0), "книга рынка не изменилась");
+        let id = super::aqua::edge(h, (x, y), false);
+        assert!(offer(chain, roles, id, (x, y)).is_some_and(|o| o.hash == h), "проверка пула вселенной находит программу");
+    }
 }

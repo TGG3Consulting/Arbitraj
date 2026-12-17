@@ -14,6 +14,8 @@
 //! 4. хвост своим узлом — события создания всех видов с токенами в событии (universe_tail.rs: V2, V3, Algebra, V4,
 //!    Infinity и др.; этап 2в — и особые виды: universe_special.rs).
 //!
+//! Суд С-2г-1: шаги волн 0/2/2б по одному виду — universe_wave2.rs; сбой вида не прерывает проход (журнал, следующий
+//! вид), первая ошибка возвращается в конце прохода (повтор с места чтения).
 //! Найденное — в SQLite (universe_store.rs) и куском в канал найденного (этап 2б): предотбор по ликвидности и
 //! подключение к слушателям вселенной — universe_live.rs (universe_screen, universe_attach). Волна 0 идёт первой:
 //! пулы хабов дают курсы предотбору (якорь = 1 — Prices::anchor в начале прохода). Конец прохода — пустой кусок
@@ -35,6 +37,7 @@ use super::super::ctx::Ctx;
 use super::super::parts_universe::Universe;
 use super::families::{self, Proto};
 use super::universe_store::{self as store, SRC_ENUM, UniPool};
+use super::universe_wave2::{self as w2, Fails};
 use super::{universe_enum as en, universe_import, universe_registry, universe_tail};
 
 /// Настройки прохода (прочитаны при старте службы).
@@ -81,72 +84,40 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
     let head: u64 = super::super::node::rpc::call::<alloy_primitives::U64>(ctx, "eth_blockNumber", serde_json::json!([]))
         .await?
         .to();
+    // Суд С-2г-1: сбой вида (фабрики, списка, волны 3, хвоста) не прерывает проход — в журнал (Fails), дальше; в конце
+    // прохода — первая ошибка (повтор через dex.verify_retry_s с места чтения, universe.rs passes).
+    let mut fails = Fails::default();
     // Волна 0: хабы (Н9 — ограниченное множество).
     let mut hubs: Vec<Address> = Vec::new();
     for pool in aave_pools(ctx) {
-        hubs.extend(en::aave_reserves(ctx, pool).await?);
+        match en::aave_reserves(ctx, pool).await {
+            Ok(r) => hubs.extend(r),
+            Err(e) => fails.note(ctx, "dex_dex.lenders", e).await,
+        }
     }
     hubs.extend(ctx.addr("dex.native_wrapped").ok());
     hubs.extend(u.tokens.usdt(ctx).ok());
     hubs.sort();
     hubs.dedup();
     for (id, f) in &v2 {
-        let got = en::hub_pairs(ctx, cfg.mc, id, *f, &hubs, head).await?;
-        store::save_pools(ctx, &got).await?;
-        if !got.is_empty() {
-            wake(u, kick);
-            let _ = found.send(got).await;
+        if let Err(e) = w2::hubs(ctx, u, cfg, (id.as_str(), *f), &hubs, head, (found, &**kick)).await {
+            fails.note(ctx, id, e).await;
         }
     }
     // Волна 2: перечисление по состоянию. V2-виды без allPairsLength — волне 3 (universe_asks.rs).
     let mut no_enum: Vec<String> = Vec::new();
     for (id, f) in &v2 {
-        // Этап 2в: фабрика вида V2 без allPairsLength (Balancer V1, Bancor и др. — вид V2 с особым вариантом) не
-        // останавливает проход — пропуск с причиной в журнал (следующий проход спросит снова).
-        let total = match en::pairs_len(ctx, *f).await {
-            Ok(n) => n,
-            Err(e) => {
-                ctx.log(Level::Info, "dex.universe", format!("вселенная DEX ↔ DEX: {id}: allPairsLength: {}", e.message), None).await;
-                no_enum.push(id.clone());
-                continue;
-            }
-        };
-        let mut at = store::last(ctx, id, SRC_ENUM).await?.unwrap_or(0);
-        while at < total {
-            let n = cfg.batch.min(total - at);
-            let step = en::step(ctx, cfg.mc, id, *f, at, n, head).await?;
-            // Этап 2г: пары Ring — пары обёрток, переводятся на исходные монеты (universe_ring.rs); прочие — как есть.
-            let rows = super::universe_ring::fix(ctx, (cfg.mc, cfg.batch as usize), id, step.live).await?;
-            store::save_pools(ctx, &rows).await?;
-            if !rows.is_empty() {
-                let _ = found.send(rows.clone()).await;
-            }
-            at += step.seen;
-            store::set_last(ctx, id, SRC_ENUM, at).await?;
-            let live = rows.len();
-            u.note(|s| progress(s, id, SRC_ENUM, live, at, Some(total)));
-            if live > 0 {
-                wake(u, kick);
-            }
+        match w2::v2(ctx, u, cfg, (id.as_str(), *f), head, found, kick).await {
+            Ok(true) => {}
+            Ok(false) => no_enum.push(id.clone()),
+            Err(e) => fails.note(ctx, id, e).await,
         }
     }
     // Волна 2б (этап 2в): прочие фабрики — перечисление функцией, что ответила на узле (universe_registry.rs).
     for (id, fac) in factories(ctx, &|p| p != Proto::V2) {
         let Ok(f) = families::classify(ctx, &id) else { continue };
-        let Some((form, total)) = universe_registry::probe(ctx, cfg.mc, fac).await? else { continue };
-        let mut at = store::last(ctx, &id, SRC_ENUM).await?.unwrap_or(0);
-        while at < total {
-            let n = cfg.batch.min(total - at);
-            let got = universe_registry::step(ctx, (cfg.mc, cfg.batch as usize), f, fac, form, (at, n), head).await?;
-            store::save_pools(ctx, &got).await?;
-            let k = got.len();
-            if k > 0 {
-                let _ = found.send(got).await;
-                wake(u, kick);
-            }
-            at += n;
-            store::set_last(ctx, &id, SRC_ENUM, at).await?;
-            u.note(|s| progress(s, &id, SRC_ENUM, k, at, Some(total)));
+        if let Err(e) = w2::other(ctx, u, cfg, (f, fac), head, found, kick).await {
+            fails.note(ctx, &id, e).await;
         }
     }
     // Этап 2в: пулы списков dex.stable_pools (виды без событий и фабрик — 4.1.1), все пары пула; заметки списка — у
@@ -154,23 +125,34 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
     let listed = super::stable_list::listed(ctx).0;
     for part in listed.chunks(cfg.batch.max(1) as usize) {
         let list: Vec<(&super::families::Family, Address)> = part.iter().map(|(f, p)| (*f, *p)).collect();
-        let got = universe_registry::with_tokens(ctx, (cfg.mc, cfg.batch as usize), &list, SRC_ENUM, head).await?;
-        store::save_pools(ctx, &got).await?;
-        if !got.is_empty() {
-            let _ = found.send(got).await;
-            wake(u, kick);
+        match universe_registry::with_tokens(ctx, (cfg.mc, cfg.batch as usize), &list, SRC_ENUM, head).await {
+            Ok(got) if !got.is_empty() => {
+                if let Err(e) = store::save_pools(ctx, &got).await {
+                    fails.note(ctx, "dex.stable_pools", e).await;
+                }
+                let _ = found.send(got).await;
+                wake(u, kick);
+            }
+            Ok(_) => {}
+            Err(e) => fails.note(ctx, "dex.stable_pools", e).await,
         }
     }
     // Волна 3 (этап 2г): виды без событий создания и перечисления — источники рынка (universe_more.rs).
-    if super::universe_more::run(ctx, u, cfg, &hubs, &no_enum, head, found).await? > 0 {
-        wake(u, kick);
+    match super::universe_more::run(ctx, u, cfg, &hubs, &no_enum, head, found).await {
+        Ok(n) if n > 0 => wake(u, kick),
+        Ok(_) => {}
+        Err(e) => fails.note(ctx, "волна 3", e).await,
     }
     // Хвост своим узлом: события создания всех видов с токенами в событии.
     let tail = universe_tail::TAIL_KEY;
-    let got = universe_tail::run(ctx, &hubs, &universe_tail::sources(ctx), found).await?;
-    let at = store::last(ctx, tail, super::universe_store::SRC_TAIL).await?.unwrap_or(0);
-    u.note(|s| progress(s, tail, super::universe_store::SRC_TAIL, got, at, None));
-    Ok(())
+    match universe_tail::run(ctx, &hubs, &universe_tail::sources(ctx), found).await {
+        Ok(got) => {
+            let at = store::last(ctx, tail, super::universe_store::SRC_TAIL).await?.unwrap_or(0);
+            u.note(|s| progress(s, tail, super::universe_store::SRC_TAIL, got, at, None));
+        }
+        Err(e) => fails.note(ctx, tail, e).await,
+    }
+    fails.0.map_or(Ok(()), Err)
 }
 
 /// Ход по (вид, источник) в состоянии службы: найдено (накопительно), место, всего. Ошибок нет.
@@ -187,7 +169,7 @@ pub(super) fn progress(s: &mut super::super::parts_universe::UniStatus, id: &str
 
 /// Толчок задачи циклов — только когда циклы считаются на вселенной (universe_kick.rs: в экземпляре с биржами до этапа 5
 /// проход идёт по рыночному графу). Ошибок нет.
-fn wake(u: &Universe, kick: &Notify) {
+pub(super) fn wake(u: &Universe, kick: &Notify) {
     if u.own.load(std::sync::atomic::Ordering::Acquire) {
         kick.notify_one();
     }

@@ -159,7 +159,8 @@ pub fn candidates(
 
 /// Пулы списков dex.stable_pools подключённых DEX этих видов. Возвращает: (DEX, пул) по порядку и заметки.
 /// Список не задан или пуст — DEX пропускается молча (как до решения 292). Ошибок нет.
-fn listed(ctx: &Ctx) -> (Vec<(&'static Family, Address)>, Vec<String>) {
+// Этап 2в DEX ↔ DEX: видимость pub(super) — список читает и вселенная (universe_waves.rs); поведение прежнее.
+pub(super) fn listed(ctx: &Ctx) -> (Vec<(&'static Family, Address)>, Vec<String>) {
     let (mut out, mut notes) = (Vec::new(), Vec::new());
     for f in families::all(ctx)
         .into_iter()

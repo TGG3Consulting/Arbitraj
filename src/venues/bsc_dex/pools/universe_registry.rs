@@ -165,19 +165,25 @@ pub fn tokens(f: &Family, a: &[Answer]) -> Vec<Address> {
     a.iter().map(one).collect::<Option<Vec<Address>>>().unwrap_or_default()
 }
 
-/// Кусок перечисления фабрики: пулы индексов [from, from+n) с токенами (все пары — universe_pairs.rs). Ошибки: узел
-/// (кусок перечитается).
+/// Кусок перечисления фабрики: пулы индексов [from, from+n) с токенами (with_tokens). Ошибки: узел (кусок перечитается).
 pub async fn step(ctx: &Ctx, (mc, batch): (Address, usize), f: &Family, factory: Address, form: Form, (from, n): (u64, u64), block: u64) -> GatewayResult<Vec<UniPool>> {
     let pools = items(form, &chunked(ctx, mc, batch, &item_calls(form, factory, from, n)).await?);
-    let per: Vec<Vec<(Address, Bytes)>> = pools.iter().map(|p| token_calls(f, *p)).collect();
+    let list: Vec<(&Family, Address)> = pools.into_iter().map(|p| (f, p)).collect();
+    with_tokens(ctx, (mc, batch), &list, SRC_ENUM, block).await
+}
+
+/// Пулы `list` (вид, адрес) с токенами по виду: все пары пула (universe_pairs.rs); токены не прочитаны — пул пропущен.
+/// Этап 2в: и пулы списков dex.stable_pools (stable_list::listed — виды без событий и фабрик, 4.1.1). Ошибки: узел.
+pub async fn with_tokens(ctx: &Ctx, (mc, batch): (Address, usize), list: &[(&Family, Address)], src: &str, block: u64) -> GatewayResult<Vec<UniPool>> {
+    let per: Vec<Vec<(Address, Bytes)>> = list.iter().map(|(f, p)| token_calls(f, *p)).collect();
     let flat: Vec<(Address, Bytes)> = per.iter().flatten().cloned().collect();
     let got = chunked(ctx, mc, batch, &flat).await?;
     let mut out = Vec::new();
     let mut at = 0;
-    for (pool, calls) in pools.iter().zip(&per) {
+    for ((f, pool), calls) in list.iter().zip(&per) {
         let t = tokens(f, &got[at..at + calls.len()]);
         at += calls.len();
-        out.extend(super::universe_pairs::of(f.id, *pool, &t, SRC_ENUM, block));
+        out.extend(super::universe_pairs::of(f.id, *pool, &t, src, block));
     }
     Ok(out)
 }

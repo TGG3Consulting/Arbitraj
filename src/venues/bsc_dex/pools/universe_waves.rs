@@ -6,7 +6,8 @@
 //! 2. волна 0 — пары хабов H (расчётная монета рынка, dex.native_wrapped, резервы Aave из dex_dex.lenders — Н9: не все
 //!    токены кредиторов) у каждой V2-фабрики getPair;
 //! 3. волна 2 — перечисление allPairs V2-фабрик кусками dex_dex.universe_batch от места чтения (перезапуск продолжает);
-//!    волна 2б (этап 2в) — прочие фабрики функцией перечисления, что ответила на узле (universe_registry.rs);
+//!    волна 2б (этап 2в) — прочие фабрики функцией перечисления, что ответила на узле (universe_registry.rs), и пулы
+//!    списков dex.stable_pools (все пары пула);
 //! 4. хвост своим узлом — события создания всех видов с токенами в событии (universe_tail.rs: V2, V3, Algebra, V4,
 //!    Infinity и др.; этап 2в — и особые виды: universe_special.rs).
 //!
@@ -139,6 +140,18 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
             at += n;
             store::set_last(ctx, &id, SRC_ENUM, at).await?;
             u.note(|s| progress(s, &id, SRC_ENUM, k, at, Some(total)));
+        }
+    }
+    // Этап 2в: пулы списков dex.stable_pools (виды без событий и фабрик — 4.1.1), все пары пула; заметки списка — у
+    // рынка (factory_scan.rs).
+    let listed = super::stable_list::listed(ctx).0;
+    for part in listed.chunks(cfg.batch.max(1) as usize) {
+        let list: Vec<(&super::families::Family, Address)> = part.iter().map(|(f, p)| (*f, *p)).collect();
+        let got = universe_registry::with_tokens(ctx, (cfg.mc, cfg.batch as usize), &list, SRC_ENUM, head).await?;
+        store::save_pools(ctx, &got).await?;
+        if !got.is_empty() {
+            let _ = found.send(got).await;
+            wake(u, kick);
         }
     }
     // Хвост своим узлом: события создания всех видов с токенами в событии.

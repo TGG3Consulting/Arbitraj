@@ -6,6 +6,7 @@
 //! 2. Ring — пары обёрток фабрики переводятся на исходные монеты (universe_ring.rs map) ровно у тех пар, обе обёртки
 //!    которых — канонические обёртки FewFactory своей монеты (поле canonical записи ring_directory — независимо от бота);
 //! 3. Ambient — ключи индексатора GraphCache (запись pool_list) → синглтоны (CrocSwapDex, id = Market::id), натив → обёртка.
+//!
 //! Часть 2 (Aqua, Fluid, WooFi) — tests/dexdex_universe_more2.rs.
 //!
 //! Кто вызывает: cargo test.

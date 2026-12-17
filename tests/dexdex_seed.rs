@@ -11,7 +11,8 @@
 //!     расчёта рынком — есть; версия вселенной растёт от записи рынка;
 //! (4) follow: первый вызов — все пулы рынка, затем только изменённые, новые и ушедшие; owner_of у рынка — сам рынок;
 //! (5) итоги проверок: монета и факты пула рынка видны во вселенной; запись вселенной не меняет поколение рынка;
-//! (6) Tokens::universe — список и decimals рынка, usdt() — та же расчётная монета; рыночный Tokens не меняется.
+//! (6) Tokens::universe — список и decimals рынка, usdt() — та же расчётная монета; рыночный Tokens не меняется;
+//! (7) вход-фильтр проверок (Н7, pools/only.rs): у рынка — всё, у вселенной — только отобранные круги.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::{pools::{graph, registry, registry_peer}, check::state, tokens}, route_common.
 
@@ -121,4 +122,22 @@ async fn checks_and_tokens_seeded_read_only() {
     assert_eq!(tu.usdt(&p.ctx).unwrap(), p.tokens.usdt(&p.ctx).unwrap());
     assert_eq!(tu.decimals_known(WBNB), Some(18));
     assert_eq!(p.tokens.all(), before, "рыночный Tokens изменился");
+}
+
+#[tokio::test]
+async fn only_filter_keeps_everything_for_market_and_selected_for_universe() {
+    let p = parts().await;
+    let (tx, _rx) = tokio::sync::mpsc::channel(8);
+    let mut pools = p.pools(tx);
+    let all = p.registry.refs();
+    // Рынок (only = None): проверяется всё, тот же список.
+    assert_eq!(pools.keep_refs(all.clone()), all);
+    assert!(pools.keeps_token(&CAKE));
+    // Вселенная: только отобранные круги (Н7).
+    let sel = arb::venues::bsc_dex::pools::only::Selected::default();
+    let keep = PoolRef::Contract(CAKE_USDT_PCS);
+    sel.set(HashSet::from([keep.clone()]), HashSet::from([USDT]));
+    pools.only = Some(sel);
+    assert_eq!(pools.keep_refs(all), vec![keep]);
+    assert!(pools.keeps_token(&USDT) && !pools.keeps_token(&CAKE));
 }

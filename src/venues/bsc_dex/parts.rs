@@ -189,6 +189,7 @@ impl Parts {
             kept,
             holds: self.registry.holds().clone(),
             transfers: Default::default(),
+            only: None,
         }
     }
 }

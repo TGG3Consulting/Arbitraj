@@ -33,7 +33,7 @@ use super::universe_store::{SRC_ENUM, SRC_HUB, UniPool};
 alloy::sol! {
     interface IUniV2Enum {
         function allPairsLength() external view returns (uint256);
-        function allPairs(uint256) external view returns (address);
+        function allPairs(uint256 index) external view returns (address);
         function token0() external view returns (address);
         function token1() external view returns (address);
     }
@@ -136,7 +136,7 @@ pub async fn step(
     block: u64,
 ) -> GatewayResult<Step> {
     let calls: Vec<(Address, Bytes)> = (from..from + n)
-        .map(|i| (factory, Bytes::from(IUniV2Enum::allPairsCall { _0: U256::from(i) }.abi_encode())))
+        .map(|i| (factory, Bytes::from(IUniV2Enum::allPairsCall { index: U256::from(i) }.abi_encode())))
         .collect();
     let pairs: Vec<Address> = aggregate(ctx, mc, &calls)
         .await?

@@ -122,7 +122,7 @@ async fn full(p: &Pools, fresh: &mut Fresh) {
     for r in fresh.due(p, |_| false) {
         fresh.mark(&r);
     }
-    let all = p.reg.refs().into_iter().filter_map(|r| p.reg.entry(&r));
+    let all = p.keep_refs(p.reg.refs()).into_iter().filter_map(|r| p.reg.entry(&r)); // решение 563 (Н7)
     each(p, ordered(p.ctx.place.id, &xs, all), false).await;
 }
 
@@ -149,7 +149,7 @@ async fn late(p: &Pools, fresh: &mut Fresh) {
 /// где итога нет, он «не проверено» или метка отката сделки. Ошибок нет.
 async fn woken(p: &Pools, coins: &HashSet<Address>, new_pools: bool) {
     let Some(xs) = executors(p) else { return };
-    let all = p.reg.refs().into_iter().filter_map(|r| p.reg.entry(&r));
+    let all = p.keep_refs(p.reg.refs()).into_iter().filter_map(|r| p.reg.entry(&r)); // решение 563 (Н7)
     let list = ordered(
         p.ctx.place.id,
         &xs,

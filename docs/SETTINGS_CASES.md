@@ -8574,8 +8574,10 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Где задаётся:** «Настройки» → группа «DEX ↔ DEX»; область — площадка DEX сети; список строк «вид адрес».
 - **Что ставить:** таблица docs/FIRST_RUN.md, раздел «DEX ↔ DEX без бирж»: BSC — aave_v3, uniswap_v4, morpho_blue, pancake_infinity (balancer_v2 на BSC не советуется — пуст); Ethereum и Base — aave_v3, balancer_v2, balancer_v3, uniswap_v4, morpho_blue.
 - **Если не задана:** необязательная (.optional()); на этапе 0 кодом не читается — поведение прежнее. По проекту (решение 566): режим займа не работает, цикл — сигнал «нет кредиторов»; режим «вход с кошелька» — как раньше.
+- **Как читается (этап 6, dexdex/6-flash-exec):** exec/flash/mod.rs lenders — строка «вид адрес»; строка с неизвестным видом или не адресом — сделка займа не идёт с причиной «dex_dex.lenders, строка N: …». Книга займа quote/flash_book.rs читает доступно и комиссию с контрактов кредиторов на блоке (не из настройки); выбор — quote/flash_pick.rs (И4: кредитор, чей контракт вызывают шаги, исключается; наименьшая комиссия; при равенстве — порядок строк). Живой цикл берёт только кредиторов, принятых записью живой симуляции сети flash_v1_<сеть>_live (exec/flash/deploy_gate.rs; review-1: Aave и Morpho — обязательно до первой отправки); сухая сделка пробует все строки. Проба откатилась у кредитора — следующий, один раз на кредитора (F7).
+- **Связанные кейсы существующих настроек (этап 6):** risk.min_bnb_balance — И13 цикла займа: перед отправкой баланс натива кошелька ≥ газ × цена + risk.min_bnb_balance, иначе отказ до отправки (exec/cycle_flash.rs gas_ok); dex.executor_deploy_version — версия исполнителя внутри заёмщика при развёртывании (exec/flash/deploy.rs); dex.native_wrapped — обёртка в конструктор этого исполнителя и курс газа обмена выручки (venue_convert.rs).
 - **Влияет на торговлю:** да — какие кредиторы дают займ и какие базы доступны (решение 564).
-- **Связанные ключи:** risk.max_daily_loss_usd [dex_dex], money.max_per_trade_usd [DEX · DEX↔DEX], dex.executor_deploy_version.
+- **Связанные ключи:** risk.max_daily_loss_usd [dex_dex], money.max_per_trade_usd [DEX · DEX↔DEX], dex.executor_deploy_version, risk.min_bnb_balance, dex.native_wrapped.
 - **Статус:** ещё не в релизе (ветка dexdex/0-docs-stubs).
 
 ### `dex_dex.size_step_usd`

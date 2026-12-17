@@ -553,3 +553,5 @@ pub(crate) mod prop_slot_filled_qty_tests;
 mod test_core;
 #[cfg(test)]
 mod dexdex_core_tests;
+#[cfg(test)]
+mod dexdex_flash_tests;

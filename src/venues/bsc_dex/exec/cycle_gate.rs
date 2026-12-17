@@ -12,6 +12,7 @@
 //!   как у кошелька v2; исполнитель v3 — только когда бандла нет.
 //!
 //! - Решение 566 (К6): form_of — сигнал режима займа идёт только формой Flash (заёмщик кошелька), иначе отказ до отправки.
+//!
 //! Кто вызывает: exec/{cycle_trade, cycle_dry, cycle_bundle}.rs, quote/cycle_cost.rs.
 //! От чего зависит: exec/executor/{mod, entry}.rs, pools/{exec_kind, families}.rs, quote/route_calc.rs (Leg), send/mod.rs.
 //! Настройки: dex_dex.execute, exec.executor_address [bsc_dex]; dex.universal_router [DEX]; channel.*,

@@ -111,3 +111,43 @@ impl Ctx {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::venues::bsc_dex::settings_epoch::tests::ctx;
+
+    /// К9, Б3 (dexdex_exec_info): exec_info — исполнитель заёмщика только у допущенного заёмщика (записан и сверен);
+    /// в окружении обмена выручки (Ctx.convert) — исполнитель кошелька; без счёта (строка «пробы») — заёмщика нет.
+    #[tokio::test]
+    async fn exec_info_is_borrower_only_when_admitted() {
+        let c = ctx("flash-exec-info").await;
+        let (venue, a) = (c.place.id, c.settings.accounts());
+        a.add("w1", "w1", "dex_key_w1", &format!("{venue}:w1"), "тест").await.unwrap();
+        let own = Address::repeat_byte(0x0a);
+        a.set_executor_at(venue, "w1", Some(format!("{own:#x}")), "тест").await.unwrap();
+        let w = c.with_account("w1");
+        assert_eq!(w.exec_info().map(|x| x.0), Some(own));
+        let (b, x) = (Address::repeat_byte(0x0b), Address::repeat_byte(0x0c));
+        a.set_borrower(venue, "w1", Some(format!("{b:#x}")), "тест").await.unwrap();
+        assert_eq!(w.exec_info().map(|x| x.0), Some(own), "заёмщик не сверен — исполнитель кошелька");
+        let pair = (Some(format!("{x:#x}")), Some("v6".to_string()));
+        a.set_borrower_checked(venue, "w1", &format!("{b:#x}"), pair, "тест").await.unwrap();
+        assert_eq!(w.exec_info(), Some((x, Some(Version::V6))));
+        assert_eq!(w.borrower(), Some((b, x, Some(Version::V6))));
+        let mut conv = w.clone();
+        conv.convert = true;
+        assert_eq!(conv.exec_info().map(|x| x.0), Some(own), "обмен выручки — исполнитель кошелька");
+        assert!(c.borrower().is_none(), "без счёта заёмщика нет");
+    }
+
+    /// Разбор строк dex_dex.lenders: вид и адрес; неизвестный вид — причина.
+    #[test]
+    fn lender_lines() {
+        let l = Lender::parse("aave_v3 0x6807dc923806fE8Fd134338EABCA509979a7e0cB").unwrap();
+        assert_eq!((l.kind, l.kind as u8), (Kind::AaveV3, 0));
+        assert_eq!(Lender::parse("pancake_infinity 0x238a358808379702088667322f80aC48bAd5e6c4").unwrap().kind as u8, 5);
+        assert!(Lender::parse("foo 0x01").unwrap_err().contains("неизвестен"));
+        assert!(Lender::parse("aave_v3").is_err());
+    }
+}

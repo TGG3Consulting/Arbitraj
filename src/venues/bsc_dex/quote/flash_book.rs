@@ -63,7 +63,11 @@ pub struct Offer {
 pub type Row = (Lender, Result<Offer, String>);
 
 type Key = (&'static str, Address, Address);
-static BOOK: Mutex<BTreeMap<Key, (u64, Result<Offer, String>)>> = Mutex::new(BTreeMap::new());
+/// Запись книги: блок чтения и предложение или причина.
+type Held = (u64, Result<Offer, String>);
+static BOOK: Mutex<BTreeMap<Key, Held>> = Mutex::new(BTreeMap::new());
+/// Разбор ответа второго круга.
+type Finish = Box<dyn Fn(&Bytes) -> Result<Offer, String> + Send>;
 
 /// Что делает: книга займа токена на блоке (см. шапку). Принимает: кредиторов, токен, блок. Возвращает: строки по
 /// порядку кредиторов. Ошибки: узел (вся пачка не прочиталась).
@@ -103,7 +107,7 @@ pub async fn read(ctx: &Ctx, lenders: &[Lender], token: Address, block: u64) -> 
 /// Итог первого круга: готово или нужен второй вызов (адрес, данные, разбор).
 enum Partial {
     Done(Offer),
-    Need(Address, Bytes, Box<dyn Fn(&Bytes) -> Result<Offer, String> + Send>),
+    Need(Address, Bytes, Finish),
 }
 
 /// Что делает: вызовы первого круга по виду кредитора. Ошибок нет.

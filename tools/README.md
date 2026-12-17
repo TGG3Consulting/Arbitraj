@@ -2,3 +2,4 @@
 
 - `arbitrum_record/` — узел Arbitrum One (решение 459 и др.).
 - `bsc_record/` — узел BSC (ревью t235: THENA Fusion).
+- `dexdex_record/` — записи DEX ↔ DEX без бирж (решение 573: поток циклов живого бота для теста прохода при одном кошельке).

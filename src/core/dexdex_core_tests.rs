@@ -124,8 +124,9 @@ async fn cycle_pause_and_wallet_errors() {
     let core = core("errors").await;
     let s = core.inner.deps.settings.clone();
     s.set("signal.route_cooldown_s", Scope::Global, Some(json!(60)), "тест").await.unwrap();
-    s.set("risk.max_errors_in_row", Scope::Global, Some(json!(2)), "тест").await.unwrap();
     let d = dos();
+    let venue = Scope::Venue(d.direction.buy_on.0.clone());
+    s.set("risk.max_errors_in_row", venue, Some(json!(2)), "тест").await.unwrap();
     let e = GatewayError::new(ErrorCode::SwapReverted, Some(d.at.clone()), "откат в блоке");
     super::cycle_errors::on_failed(&core, &d, "k1", &e).await;
     assert!(super::cycle_pause::left(&core, "k1").is_some(), "откат — пауза ключа");
@@ -155,7 +156,7 @@ fn cycle_deal_run_called_only_from_cycle_watch() {
     for e in std::fs::read_dir("src/core").unwrap() {
         let p = e.unwrap().path();
         let name = p.file_name().unwrap().to_string_lossy().to_string();
-        if name == "cycle_watch.rs" || name == "cycle_deal.rs" || name == "dexdex_core_tests.rs" {
+        if !name.ends_with(".rs") || ["cycle_watch.rs", "cycle_deal.rs", "dexdex_core_tests.rs"].contains(&name.as_str()) {
             continue;
         }
         let text = std::fs::read_to_string(&p).unwrap_or_default();

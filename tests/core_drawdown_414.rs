@@ -59,6 +59,7 @@ fn mexc() -> Place {
         venue: v("mexc"),
         acc: None,
         dex: false,
+        others: Vec::new(),
     }
 }
 

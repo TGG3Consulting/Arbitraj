@@ -8,7 +8,13 @@
 //!     (universe_watch.rs) получает лог PairCreated из той же раздачи блока, что и подписки пулов рынка — свои логи;
 //!     одна лента на процесс (раздаёт рынок, вселенная только добавила фильтр);
 //! (2) разбор лога вселенной (universe_tail.rs parse) — пара и адрес пула из события без условия «встречный — USDT»;
-//! (3) рынок остановлен (clear) — связи нет: Pools вселенной со своей лентой; раздача рыночной ленты им не приходит.
+//! (3) рынок остановлен (clear) — связи нет: Pools вселенной со своей лентой; раздача рыночной ленты им не приходит;
+//! (4) суд по review-2b, Б1: пропуск блока между записанными блоками окна — «сброс» рынка снимается, когда перечитали
+//!     пачки РЫНКА, при любом числе «соединений» вселенной (они в последователе, node/receipts_follow.rs); у вселенной
+//!     свой «сброс» — снимается, когда перечитали её пачки;
+//! (5) суд по review-2b, Б2: раздача блоков записи рынку с последователем (N подписок вселенной) и без — одни и те же
+//!     логи рынку; подписок в ленте рынка не прибавилось; время раздачи рынку — в журнал прогона (строка «раздача рынку
+//!     замер:»).
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/receipts_common, tests/route_common (окружение Parts), arb::venues::bsc_dex::{universe_link,
 //! pools::{universe_pools, universe_tail, families}, node::{receipts_chain, log_filter}}.
@@ -20,7 +26,9 @@ use alloy::rpc::types::Log;
 use alloy_primitives::{Address, B256};
 use serde_json::{Value, json};
 
+use arb::venues::bsc_dex::node::events_lag::EventsLag;
 use arb::venues::bsc_dex::node::log_filter::Filter;
+use arb::venues::bsc_dex::node::receipts::Feed;
 use arb::venues::bsc_dex::node::receipts_chain::{logs_of, route};
 use arb::venues::bsc_dex::pools::group::{Topics, filter};
 use arb::venues::bsc_dex::pools::{families, universe_pools, universe_tail};
@@ -69,11 +77,17 @@ async fn universe_shares_market_feed_and_gets_its_own_logs() {
         .collect();
     let uni_conn = uni.feed.open_idle();
     let mut uni_sub = uni_conn.subscribe(&json!(["logs", { "address": [factory], "topics": [[topic]] }])).unwrap();
-    // Раздаёт ОДНА лента — рыночная.
-    market.feed.deliver(&logs, n);
+    // Раздаёт ОДНА лента — рыночная: рынку, затем последователю вселенной (своей задачей — ждём её).
+    market.feed.deliver_then_follow(logs.clone(), n);
     let mut got: Vec<Log> = Vec::new();
-    while let Ok(raw) = uni_sub.rx.try_recv() {
-        got.push(serde_json::from_str(raw.get()).unwrap());
+    for _ in 0..200 {
+        while let Ok(raw) = uni_sub.rx.try_recv() {
+            got.push(serde_json::from_str(raw.get()).unwrap());
+        }
+        if !got.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
     let want = logs.iter().filter(|l| Filter::new(&json!({ "address": [factory], "topics": [[topic]] })).matches(l)).count();
     assert!(want > 0 && got.len() == want, "фильтр вселенной получил {} из {want} своих логов", got.len());
@@ -114,9 +128,107 @@ async fn without_market_universe_has_own_feed() {
     let (n, logs, topic) = created_block();
     let conn = uni.feed.open_idle();
     let mut sub = conn.subscribe(&json!(["logs", { "topics": [[topic]] }])).unwrap();
-    market.feed.deliver(&logs, n);
+    market.feed.deliver_then_follow(logs.clone(), n);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert!(sub.rx.try_recv().is_err(), "своя лента вселенной получила раздачу рыночной");
     // Своя лента раздаёт сама.
     uni.feed.deliver(&logs, n);
     assert!(sub.rx.try_recv().is_ok());
+}
+
+/// Б1: пропуск блока — рынок снимает «сброс» по своим пачкам, вселенная — по своим.
+#[tokio::test]
+async fn market_resync_does_not_wait_for_universe_links() {
+    let rec = load("responses.json");
+    let w: Vec<u64> = rec["window"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap()).collect();
+    let block = |n: u64| logs_of(result(&rec, &format!("receipts {n}")).as_array().unwrap());
+    let market_lag = EventsLag::default();
+    let uni_lag = EventsLag::default();
+    let feed = Feed::with_lag(market_lag.clone());
+    let follower = feed.follower(uni_lag.clone());
+    let market = feed.open_idle();
+    let uni: Vec<_> = (0..200).map(|_| follower.open_idle()).collect();
+    feed.deliver_then_follow(block(w[0]), w[0]);
+    // Пропуск блока w[1] (как skip_to_head ленты): пересинхрон, затем раздача w[2].
+    feed.request_resync();
+    feed.deliver_then_follow(block(w[2]), w[2]);
+    assert!(market_lag.held(), "пропуск блока не поставил «сброс» рынка");
+    for _ in 0..200 {
+        if uni_lag.held() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert!(uni_lag.held(), "пропуск блока не поставил «сброс» вселенной — она котировала бы по старым данным");
+    // Пачка рынка перечитала пулы — «сброс» рынка снят, хотя 200 «соединений» вселенной ещё не перечитали.
+    market.resynced(market.resync_epoch());
+    assert!(!market_lag.held(), "«сброс» рынка ждёт перечитывания пулов вселенной (Б1)");
+    assert!(uni_lag.held(), "«сброс» вселенной снят до перечитывания её пачек");
+    for h in &uni {
+        h.resynced(h.resync_epoch());
+    }
+    assert!(!uni_lag.held(), "«сброс» вселенной не снят после перечитывания её пачек");
+}
+
+/// Б2: раздача рынку с последователем (N подписок вселенной) и без — те же логи рынку, замер времени.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn market_delivery_same_with_universe_follower() {
+    use std::io::Write;
+    let rec = load("responses.json");
+    let w: Vec<u64> = rec["window"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap()).collect();
+    let blocks: Vec<(u64, Vec<Value>)> =
+        w.iter().map(|n| (*n, logs_of(result(&rec, &format!("receipts {n}")).as_array().unwrap()))).collect();
+    let pools = our_pools();
+    let fs = filters(&pools);
+    let mut by: std::collections::HashMap<&str, Vec<_>> = std::collections::HashMap::new();
+    for f in &pools {
+        by.entry(f.family.id).or_default().push(f);
+    }
+    // Прогон: раздача всех блоков окна `reps` раз; возвращает (мкс на блок, логов рынку).
+    let run = |universe: usize| {
+        let feed = Feed::with_lag(EventsLag::default());
+        let conn = feed.open_idle();
+        let mut subs: Vec<_> =
+            by.values().map(|v| conn.subscribe(&json!(["logs", filter(v, Topics::Full)])).unwrap()).collect();
+        let mut keep = Vec::new();
+        if universe > 0 {
+            let f = feed.follower(EventsLag::default());
+            for i in 0..universe {
+                let h = f.open_idle();
+                let a = format!("0x{:040x}", i + 1);
+                keep.push((h.subscribe(&json!(["logs", { "address": [a] }])).unwrap(), h));
+            }
+            // И подписка «всё подряд» (наблюдатель новых пулов без фильтра адреса) — самая дорогая для раздачи.
+            let h = f.open_idle();
+            keep.push((h.subscribe(&json!(["logs", {}])).unwrap(), h));
+        }
+        let reps = 300;
+        let t = std::time::Instant::now();
+        for _ in 0..reps {
+            for (n, l) in &blocks {
+                feed.deliver_then_follow(l.clone(), *n);
+            }
+        }
+        let us = t.elapsed().as_micros() / (reps * blocks.len()) as u128;
+        let mut got = 0;
+        for s in &mut subs {
+            while s.rx.try_recv().is_ok() {
+                got += 1;
+            }
+        }
+        (us, got, keep.len())
+    };
+    let (alone, got_alone, _) = run(0);
+    let (with, got_with, n) = run(60);
+    let refs: Vec<&Filter> = fs.iter().collect();
+    let per_block: usize = blocks.iter().map(|(_, l)| route(&refs, l).1.len()).sum();
+    let _ = writeln!(
+        std::io::stderr(),
+        "раздача рынку замер: блоков записи {}, логов рынку за проход {per_block}; без вселенной {alone} мкс на блок, с \
+         последователем ({n} подписок вселенной) {with} мкс на блок (клон логов блока — в обоих прогонах)",
+        blocks.len()
+    );
+    assert_eq!(got_alone, got_with, "рынок получил другие логи с вселенной");
+    assert_eq!(got_alone, per_block * 300);
+    assert!(with <= alone * 2 + 50, "раздача рынку подорожала с вселенной: {alone} → {with} мкс");
 }

@@ -121,7 +121,7 @@ pub(super) async fn rewind(
         )));
     }
     if let Some((n, removed)) = chain.pop_removed() {
-        feed.deliver(&removed, n - 1);
+        feed.deliver_then_follow(removed, n - 1); // этап 2б: рынку, затем вселенной (receipts_follow.rs)
         let msg = format!("{SOURCE}: реорг — блок {n} отменён, его события пулов отменены");
         ctx.log(Level::Warn, "venue.ws", msg, None).await;
     }

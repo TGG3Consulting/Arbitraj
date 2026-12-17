@@ -3,8 +3,10 @@
 //! вселенной», Б4, Г-11) — окружение слушателей вселенной и задачи проверок ТЕМИ ЖЕ функциями, что у подписки на рынок
 //! (pools/market.rs), на Pools вселенной:
 //! - build — Pools: ctx — окружение служб (своя очередь); reg, tokens, checks, mids, holds — вселенной; out — свой
-//!   канал (читает universe_kick.rs, в ядро не идёт); heads, feed, lag — общие с рынком (MarketLink) или свои (без
-//!   рынка: голова Universe.heads, лента Feed::with_lag(Universe.lag)); gas — общий кэш; signals, loading, kept,
+//!   канал (читает universe_kick.rs, в ядро не идёт); голова — общая с рынком (MarketLink) или своя (Universe.heads);
+//!   лента — последователь рыночной (node/receipts_follow.rs: одна задача ленты, но свои подписки, «соединения» и
+//!   «сброс» — review-2b Б1, Б2) или своя Feed::with_lag; lag — всегда свой (Universe.lag); gas — общий кэш; signals,
+//!   loading, kept,
 //!   transfers — свои; only — Universe.selected (Н7). Фоновый граф и отбор мелких — свои (по реестру вселенной);
 //! - spawn — задачи: своя голова и прогрев цены газа (только без рынка — с рынком их ведёт рыночная подписка), крючки,
 //!   налоги служебной монеты, пробы через исполнитель, сверка с квотером, комиссия V3-форков, Integral, лесенки; налоги
@@ -36,7 +38,13 @@ pub fn build(p: &Parts, u: &Universe, out: mpsc::Sender<MarketEvent>, link: Opti
     let ctx = p.service_ctx();
     let signals = super::progress::Signals::default();
     let (heads, feed, lag) = match link {
-        Some(l) => (l.heads.clone(), l.feed.clone(), l.lag.clone()),
+        // Суд по review-2b: лента рынка общая (одна задача ленты), но подписки и «соединения» вселенной — в её
+        // последователе со своим признаком отставания (node/receipts_follow.rs): рыночная раздача и снятие «сброса»
+        // рынка пачек вселенной не видят (Б1, Б2).
+        Some(l) => {
+            u.lag.on_clear(signals.ready.clone());
+            (l.heads.clone(), l.feed.follower(u.lag.clone()), u.lag.clone())
+        }
         None => {
             u.lag.on_clear(signals.ready.clone());
             (u.heads.clone(), Feed::with_lag(u.lag.clone()), u.lag.clone())

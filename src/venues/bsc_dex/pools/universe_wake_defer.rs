@@ -5,13 +5,21 @@
 //! (спящие перечитываются из uni_sleep — пул, проснувшийся иначе, уже снят). Предел — число ключей (памяти); сверх
 //! предела ключ не берётся и считается (UniStatus.wake_dropped): такой пул оценит следующее событие добавления
 //! ликвидности.
-//! Кто вызывает: pools/universe_wake.rs.
+//! П2 (суд по перепроверке 2в): список живёт в Universe (Later), а не в задаче пробуждения, — пересборка сеанса
+//! слушателей, смена dex.* или источника и перезапуск службы его не теряют; ключи снимаются со списка только ПОСЛЕ
+//! отправки пулов в канал (peek → take): прерванный разбор ничего не теряет.
+//! Кто вызывает: pools/universe_wake.rs; parts_universe.rs (Universe.wake_later).
 //! От чего зависит: std.
 //! Настройки: нет (предел — universe_live.rs PENDING_MAX, тот же предел памяти, что у не оценённых пулов).
 
 use std::collections::{HashSet, VecDeque};
+use std::sync::{Arc, Mutex};
 
-/// Отложенные ключи (см. шапку).
+/// Отложенные ключи вселенной (общие для сеансов пробуждения). Дешёво клонируется.
+pub type Later = Arc<Mutex<Deferred>>;
+
+/// Отложенные ключи (см. шапку). По умолчанию предел 0 — задаёт set_cap (universe_wake.rs).
+#[derive(Default)]
 pub struct Deferred {
     order: VecDeque<String>,
     seen: HashSet<String>,
@@ -22,6 +30,16 @@ impl Deferred {
     /// Пустой список с пределом `cap` ключей. Ошибок нет.
     pub fn new(cap: usize) -> Deferred {
         Deferred { order: VecDeque::new(), seen: HashSet::new(), cap }
+    }
+
+    /// Предел числа ключей (уже взятые сверх нового предела не снимаются). Ошибок нет.
+    pub fn set_cap(&mut self, cap: usize) {
+        self.cap = cap;
+    }
+
+    /// Первые до `n` ключей без снятия (снимает take после отправки). Ошибок нет.
+    pub fn peek(&self, n: usize) -> Vec<String> {
+        self.order.iter().take(n.max(1)).cloned().collect()
     }
 
     /// Пусто ли. Ошибок нет.

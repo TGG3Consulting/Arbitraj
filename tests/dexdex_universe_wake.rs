@@ -12,7 +12,11 @@
 //!    Umbrae), тем пробуждения не теряют;
 //! 4. суд по перепроверке 2в П1: отложенные пробуждения (pools/universe_wake_defer.rs) на ключах логов записанного блока
 //!    BSC (tests/data/receipts_2026-10-25, блок создания пары): без повторов, по порядку прихода, сверх предела — не
-//!    берутся и считаются, разбор освобождает место; ключ лога (universe_wake::keys) содержит адрес пула-источника.
+//!    берутся и считаются, разбор освобождает место; ключ лога (universe_wake::keys) содержит адрес пула-источника;
+//! 5. П2: отложенные ключи (общие для сеансов — Later) переживают прерванный разбор (ждёт места в канале; прерван во
+//!    время чтения uni_sleep) и пересборку сеанса: следующий разбор отправляет спящих и только тогда снимает ключи —
+//!    на настоящей SQLite universe.sqlite, спящие — пулы из записанных логов PoolCreated Hello V3
+//!    (tests/data/first_run_dex_2026-11-26/hello_ethereum_directory.json, разбор universe_tail::parse).
 //!
 //! Подписи событий — канонические строки ABI (keccak256 считается здесь, независимо от кода):
 //! IUniswapV2Pair.sol, IUniswapV3PoolEvents.sol, IPancakeV3Pool, IPoolManager.sol (v4-core), ICLPoolManager.sol /
@@ -164,4 +168,85 @@ fn deferred_wakes_keep_order_dedup_and_bound_on_recorded_block() {
     assert_eq!(rest.len(), cap, "ждало {cap}");
     assert_eq!(&rest[rest.len() - 2..], &order[cap..cap + 2]);
     assert!(d.is_empty());
+}
+
+/// Окружение на SQLite в папке `d` (как tests/dexdex_universe.rs).
+async fn ctx(d: &std::path::Path) -> arb::venues::bsc_dex::ctx::Ctx {
+    use arb::storage::{db::Db, journal::Journal, raw_log::RawLog};
+    let db = Db::open(&d.join("t.sqlite")).unwrap();
+    let (changes, _) = tokio::sync::broadcast::channel(64);
+    let (jtx, _) = tokio::sync::broadcast::channel(64);
+    let journal = Journal::new(db.clone(), jtx);
+    let settings = arb::settings::store::Store::load(db, changes, journal.clone()).await.unwrap();
+    arb::venues::bsc_dex::ctx::Ctx {
+        raw: RawLog::start(d.join("raw"), settings.clone()),
+        pace: Default::default(),
+        failover: Default::default(),
+        evm_chain: Default::default(),
+        service: None,
+        urgent: Default::default(),
+        convert: false,
+        place: arb::venues::bsc_dex::ctx::Place::BSC,
+        chains: Default::default(),
+        account: None,
+        index: Default::default(),
+        settings,
+        vault: arb::secrets::Vault::locked(d.join("secrets.enc")),
+        http: reqwest::Client::new(),
+        journal,
+    }
+}
+
+#[tokio::test]
+async fn deferred_wakes_survive_interrupted_drain_and_session_rebuild() {
+    use arb::venues::bsc_dex::pools::{universe_store as store, universe_tail, universe_wake_defer::Later};
+    use std::time::Duration;
+    let d = std::env::temp_dir().join(format!("arb-dexdex-wake-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let c = ctx(&d).await;
+    let v: Value = serde_json::from_str(
+        &std::fs::read_to_string("tests/data/first_run_dex_2026-11-26/hello_ethereum_directory.json").unwrap(),
+    )
+    .unwrap();
+    let logs: Vec<alloy::rpc::types::Log> = serde_json::from_value(v["events"].clone()).unwrap();
+    let src = universe_tail::Source {
+        address: "0x26aaa70d55fd0988eb9528884c5cd90c95ae0fdf".parse().unwrap(),
+        topic: {
+            use alloy::sol_types::SolEvent;
+            arb::venues::bsc_dex::pools::abi_v2v3::IV3Factory::PoolCreated::SIGNATURE_HASH
+        },
+        v4: false,
+        family: families::make("hello_v3", "uniswap_v3").unwrap(),
+    };
+    let pools = universe_tail::parse(&c, std::slice::from_ref(&src), &logs);
+    assert!(pools.len() >= 3, "пулов в записи: {}", pools.len());
+    store::set_sleep(&c, &pools).await.unwrap();
+    let later = Later::default();
+    {
+        let mut l = later.lock().unwrap();
+        l.set_cap(pools.len());
+        assert_eq!(l.push(pools.iter().map(|p| p.sleep_key())), 0);
+    }
+    let total = pools.len();
+    let len = |l: &Later| l.lock().unwrap().len();
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    tx.send(Vec::new()).await.unwrap();
+    // Сеанс 1: канал полон — разбор ждёт места и прерывается (смена настроек): ничего не снято.
+    assert!(tokio::time::timeout(Duration::from_millis(50), universe_wake::drain(&c, &later, 2, &tx)).await.is_err());
+    assert_eq!(len(&later), total);
+    // Место есть, но разбор прерван во время чтения uni_sleep (пересборка сеанса): ничего не снято и не отправлено.
+    rx.recv().await.unwrap();
+    assert!(tokio::time::timeout(Duration::ZERO, universe_wake::drain(&c, &later, 2, &tx)).await.is_err());
+    assert_eq!(len(&later), total, "прерванный разбор не снимает ключи");
+    assert!(rx.try_recv().is_err(), "прерванный разбор ничего не отправил");
+    // Сеанс 2 — тот же список вселенной: разбор отправляет спящих первых ключей и снимает их.
+    let first = later.lock().unwrap().peek(2);
+    let (n, lost) = universe_wake::drain(&c, &later, 2, &tx).await.expect("канал открыт");
+    assert_eq!((n, lost), (2, 0));
+    let got = rx.recv().await.unwrap();
+    let keys: Vec<String> = got.iter().map(|p| p.sleep_key()).collect();
+    assert_eq!(keys, first, "отправлены спящие отложенных ключей по порядку");
+    assert_eq!(len(&later), total - 2);
+    let _ = std::fs::remove_dir_all(&d);
 }

@@ -12,6 +12,7 @@
 //!     (cycle_scan_uni.rs), не беднее сигналов прежнего прохода по рынку (cycle_scan.rs scan): каждый ключ прежних есть;
 //! (5) ждущий круг (Б6): налоги BTCB не проверены — круги через BTCB ждут (cycle_wait.rs, предмет — в отборе проверок);
 //!     итог проверки налогов (новое поколение итогов) — тот же круг считается в следующем проходе без изменения пулов;
+//! (5а) пул без глубины рынка на новом поколении (граф вселенной его не видит) — в следующий проход, не теряется;
 //! (6) замер этапа 5 (кругов на изменённый пул, мс прохода, раскрытых ветвей) — строка «dexdex_enum замер:» в stderr.
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::{parts, pools::graph, quote::{cycle_enum, cycle_bound,
@@ -140,6 +141,14 @@ async fn enum_is_complete_hub_edge_and_limits() {
 
 /// Проход по вселенной экземпляра с биржами. Ошибок нет (паника — тест).
 async fn uni_pass(p: &Parts) -> Vec<cycle_scan_uni::UniSignal> {
+    // Рынок строит свой граф на своём пути — глубина его пулов в его книге на текущем поколении; вселенная её только
+    // читает (И1, registry_peer.rs depth_r: нет слота рынка — ребро пропускается до следующего поколения).
+    graph::build(&p.ctx, &p.registry, &p.tokens, 18).expect("граф рынка");
+    uni_only(p).await
+}
+
+/// Проход по вселенной без построения графа рынком. Ошибок нет (паника — тест).
+async fn uni_only(p: &Parts) -> Vec<cycle_scan_uni::UniSignal> {
     let u = p.universe();
     let mut q = p.quoting_of(&u, false);
     let gas = U256::from(1_000_000_000u64);
@@ -186,14 +195,23 @@ async fn universe_signals_not_poorer_and_wait_by_event() {
     // (5) налоги t не проверены — круги через t ждут проверки, t — в отборе проверок.
     let t = waiting_token().await;
     let p = market(Some(t)).await;
-    let after = uni_pass(&p).await;
+    // Рынок ещё не посчитал глубину своих пулов — в графе вселенной их нет: изменённые пулы ждут следующего прохода
+    // (не теряются), кругов пока нет.
     let u = p.universe();
+    assert!(uni_only(&p).await.is_empty());
+    {
+        let m = u.scan.lock().await;
+        assert!(m.kept.is_empty() && !m.pending.is_empty(), "пулы без глубины рынка потеряны, а не отложены");
+    }
+    // Рынок посчитал — без новых событий пулов круги находятся.
+    let after = uni_pass(&p).await;
     let waits_tax = |m: &arb::venues::bsc_dex::quote::cycle_wait::Memory| {
         m.kept.values().any(|k| matches!(k.wait, Some((arb::venues::bsc_dex::quote::cycle_wait::Kind::Tax(_), _))))
     };
     assert!(!after.iter().any(|s| s.sig.hops.iter().any(|h| h.token_in == t)), "круг через непроверенный токен дал сигнал");
     {
         let m = u.scan.lock().await;
+        assert!(!m.kept.is_empty(), "проход вселенной не нашёл кругов (граф вселенной пуст?)");
         assert!(waits_tax(&m) && m.subjects().1.contains(&t), "круг через непроверенный токен не ждёт проверки налогов");
     }
     // Итог проверки налогов — без изменения пулов ждущий круг считается (ждать налогов больше нечего).

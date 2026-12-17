@@ -6,7 +6,8 @@
 //! при заданных dex_dex.lenders, DexCycle.flash) → сигналы по убыванию чистой прибыли в USD-монете сети.
 //! - изменившиеся пулы: свои пулы вселенной (Universe.take_changed — universe_kick.rs) ∪ изменения рынка
 //!   (Registry::follow — метки в свой фоновый граф, 4.1.4а п. 4) ∪ не пройденные до срока прошлого прохода; первый
-//!   проход — все пулы графа (полный перебор, срок — dex_dex.enum_max_ms, остаток — в следующие проходы);
+//!   проход — все пулы графа (полный перебор, срок — dex_dex.enum_max_ms, остаток — в следующие проходы); изменённый
+//!   пул, которого нет в снимке графа (рынок ещё не посчитал глубину на новом поколении), — тоже в следующий проход;
 //! - каждый токен круга (и база, С7) — проверен на налоги 0/0/0 (иначе круг ждёт проверки — S0w, Б6) и не в
 //!   coin.blocked (С6; ждёт снятия);
 //! - пределы перебора dex_dex.enum_max_branches / dex_dex.enum_max_ms не заданы — прохода нет, причина NotConfigured
@@ -35,6 +36,7 @@ use super::super::pools::graph_read;
 use super::cycle::CycleSignal;
 use super::cycle_bases::Pass;
 use super::cycle_enum::{self, Limits};
+use super::cycle_tally::Lost;
 use super::cycle_wait::{Events, Memory};
 use super::route_paths::{RoutePath, Step};
 use super::{Quoting, cycle_audit, cycle_bound, cycle_rate, cycle_scan, cycle_tally, route_cache, usd_anchor, usd_path};
@@ -87,6 +89,9 @@ pub async fn scan(
     let lim = Limits { max_len, branches, deadline: started + Duration::from_millis(ms) };
     let (found, st, left) = cycle_enum::run(ctx, g, (&mut rates, &mut bounds), &starts, &lim);
     m.pending = left.iter().map(|&i| g.edge(i).entry.pool.reference.clone()).collect();
+    // Изменённый пул есть в реестре, но не в графе (глубина рыночного пула на новом поколении ещё не посчитана рынком —
+    // И1, снимок графа отстаёт) — в следующий проход: его круги ушли из памяти и иначе не нашлись бы до нового события.
+    m.pending.extend(changed.iter().filter(|r| !by_ref.contains_key(*r) && q.reg.contains(r)).cloned());
     for f in found {
         let steps = f.hops.iter().map(|&(i, t)| (g.edge(i).entry.pool.reference.clone(), t)).collect();
         m.found(f.key, steps, f.rate, f.deep);
@@ -106,6 +111,7 @@ pub async fn scan(
     };
     pass.native = wn.and_then(|w| pass.price(w, super::super::num::BNB_DECIMALS, Decimal::ONE, false));
     let mut out: Vec<UniSignal> = Vec::new();
+    let mut lost: Vec<Lost> = Vec::new();
     for key in &keys {
         let Some(path) = m.kept.get(key).and_then(|k| resolve(g, &by_ref, &k.steps)) else {
             m.kept.remove(key);
@@ -118,6 +124,7 @@ pub async fn scan(
         };
         match super::cycle_bases::gate(ctx, q, &path) {
             Err(None) => {
+                lost.push(Lost::Tax("налог токена круга не 0".into()));
                 m.kept.remove(key);
                 continue;
             }
@@ -127,15 +134,22 @@ pub async fn scan(
             }
             Ok(()) => {}
         }
-        let Ok(dec) = cycle_scan::decimals(q, &path).await else { continue };
+        let dec = match cycle_scan::decimals(q, &path).await {
+            Ok(d) => d,
+            Err(e) => {
+                lost.push(Lost::Decimals(e.message));
+                continue;
+            }
+        };
         let mut wait = None;
         let mut positive = false;
         for fl in [false, true] {
             if fl && lenders.is_empty() {
                 continue;
             }
-            let (pick, w) = pass.choose(&path, &dec, fl).await;
+            let (pick, w, l) = pass.choose(&path, &dec, fl).await;
             wait = wait.or(w);
+            lost.extend(l);
             if let Some(p) = pick {
                 positive |= p.usd.is_some_and(|u| u > Decimal::ZERO);
                 out.push(UniSignal { sig: p.sig, flash: p.flash, usd: p.usd });
@@ -143,8 +157,10 @@ pub async fn scan(
         }
         m.settle(key, if positive { None } else { wait }, &now);
     }
-    let line = cycle_tally::Tally::uni("вселенная", st.found, enum_ms, keys.len() as u64, (st.cut, st.cut_pools));
-    let mut line = line.line();
+    let mut t = cycle_tally::Tally::uni("вселенная", st.found, enum_ms, keys.len() as u64, (st.cut, st.cut_pools));
+    lost.into_iter().for_each(|l| t.lost(l));
+    out.iter().for_each(|s| t.signal(&s.sig));
+    let mut line = t.line();
     if let Some(d) = line.1.as_object_mut() {
         d.insert("enum".into(), serde_json::json!({
             "changed": changed.len(), "starts": st.starts, "expanded": st.expanded, "pruned": st.pruned,

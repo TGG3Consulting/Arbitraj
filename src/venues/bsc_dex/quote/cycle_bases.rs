@@ -33,6 +33,7 @@ use super::super::pools::graph::Graph;
 use super::cycle::{self, CycleSignal};
 use super::cycle_audit::Audit;
 use super::cycle_rate::Rates;
+use super::cycle_tally::Lost;
 use super::cycle_wait::Kind;
 use super::route_paths::RoutePath;
 use super::usd_anchor::Anchor;
@@ -73,11 +74,17 @@ impl Pass<'_> {
     }
 
     /// Что делает: лучший поворот круга `path` в режиме `flash` (см. шапку). Принимает: путь, decimals токенов.
-    /// Возвращает: (сигнал, ожидание): сигнала нет — причина ожидания или None (отказ по цене / форме). Ошибок нет.
-    pub async fn choose(&self, path: &RoutePath, dec: &HashMap<Address, u8>, flash: bool) -> (Option<Pick>, Option<Kind>) {
+    /// Возвращает: (сигнал, ожидание, почему последний поворот не стал сигналом — для итога прохода): сигнала нет —
+    /// причина ожидания или None (отказ по цене / форме). Ошибок нет.
+    pub async fn choose(
+        &self,
+        path: &RoutePath,
+        dec: &HashMap<Address, u8>,
+        flash: bool,
+    ) -> (Option<Pick>, Option<Kind>, Option<Lost>) {
         let ctx = &self.q.ctx;
         let n = path.steps.len();
-        let (mut best, mut wait): (Option<Pick>, Option<Kind>) = (None, None);
+        let (mut best, mut wait, mut lost): (Option<Pick>, Option<Kind>, Option<Lost>) = (None, None, None);
         for s in 0..n {
             let rot = RoutePath { steps: path.steps[s..].iter().chain(&path.steps[..s]).cloned().collect() };
             let base = rot.steps[0].token_in;
@@ -110,8 +117,12 @@ impl Pass<'_> {
             let ticker = self.q.tokens.ticker_of(base).unwrap_or_else(|| format!("{base:#x}"));
             let b = (base, ticker.as_str(), to_base, None);
             let audit = self.audit;
-            let Ok(mut sig) = cycle_scan::signal(self.q, audit, b, &rot, dec, self.anchor.dec, cap, self.gas, self.tip) else {
-                continue;
+            let mut sig = match cycle_scan::signal(self.q, audit, b, &rot, dec, self.anchor.dec, cap, self.gas, self.tip) {
+                Ok(x) => x,
+                Err(l) => {
+                    lost = Some(l);
+                    continue;
+                }
             };
             let mut info = None;
             if let Some((rows, busy)) = &book {
@@ -137,7 +148,7 @@ impl Pass<'_> {
             }
         }
         let positive = best.as_ref().is_some_and(|b| b.usd.is_some_and(|u| u > Decimal::ZERO));
-        (best, if positive { None } else { wait })
+        (best, if positive { None } else { wait }, lost)
     }
 }
 

@@ -219,6 +219,14 @@ async fn pass(core: &Core, v: &VenueId) -> bool {
             rec(core, c, &why);
             return sent;
         }
+        // Суд Р4: при X > 1 или в режиме займа дневной лимит пары обязателен — видимая причина, без расчёта плана.
+        if (multi || c.flash.is_some())
+            && let Err(why) = super::day_reserve::required(core, &super::day_pair::of_direction(core, &d))
+        {
+            say(core, v, &k, &why).await;
+            rec(core, c, &why);
+            return sent;
+        }
         let plan = match cycle_plan::plan_as(core, &c, None, w.clone()).await {
             Ok(p) => p,
             Err(why) => {

@@ -24,7 +24,7 @@ use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::engine::{Core, lk};
 
-pub use super::day_reserve_math::{Bounds, cancel_cap, worst};
+pub use super::day_reserve_math::{Bounds, bounds, cancel_cap, worst};
 
 /// Резерв одной сделки.
 #[derive(Debug, Clone, Default)]
@@ -84,6 +84,18 @@ fn room(core: &Core, pair: &str, skip: &str) -> Result<Decimal, String> {
         .map(|(_, e)| e.value())
         .sum();
     Ok(max - loss - held)
+}
+
+/// Что делает: суд Р4 — при X > 1 кошельках или в режиме займа дневной лимит пары обязателен (резерв худшего убытка
+/// без него не считается): не задан — понятная причина вместо ошибки чтения. Принимает: ядро, пару. Ошибки: причина.
+pub fn required(core: &Core, pair: &str) -> Result<(), String> {
+    super::day_pair::max(core, pair).map(|_| ()).map_err(|_| {
+        format!(
+            "не задан risk.max_daily_loss_usd пары {} — при нескольких кошельках DEX ↔ DEX или в режиме займа дневной \
+             лимит обязателен (решение 573: резерв худшего убытка сделок в полёте)",
+            super::day_pair::label(pair)
+        )
+    })
 }
 
 /// Что делает: W3 — резерв оценки сделки до запуска. Принимает: ядро, id сделки, пару, оценку (USD-монета сети).

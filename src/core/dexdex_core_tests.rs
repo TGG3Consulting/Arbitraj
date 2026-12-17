@@ -86,12 +86,13 @@ fn worst_loss_matches_formula_on_recorded_tip() {
     let tip = tip_amount + price * U256::from(tip_gas);
     let base_need = price * U256::from(gas) + tip;
     let x = SpendIn { base_need, extra_payment: U256::ZERO, value: U256::ZERO, tip_cost: Some((tip_amount, tip_gas)), gas, cap: price };
-    let b = super::day_reserve::Bounds { native_usd: Decimal::ONE, cancel_cap: price, bump_pct: Decimal::ZERO, fee_usd: Decimal::ZERO };
+    let b = super::day_reserve::Bounds { native_usd: Decimal::ONE, cancel_cap: price, bump_pct: Decimal::ZERO, fee_usd: Decimal::ZERO, margin_pct: Decimal::ZERO };
     let wei = |x: U256| x.to_string().parse::<Decimal>().unwrap() / Decimal::from(1_000_000_000_000_000_000u64);
     assert_eq!(super::day_reserve::worst(&x, &b), wei(price * U256::from(gas) + tip));
-    // Отмена дороже исходной (потолок отмены ×2): max(газ, отмена) + чаевые.
-    let b2 = super::day_reserve::Bounds { cancel_cap: price * U256::from(2u8), ..b.clone() };
-    assert_eq!(super::day_reserve::worst(&x, &b2), wei(price * U256::from(2u8) * U256::from(gas) + tip));
+    // Суд Р3: отмена — 21 000 × (1 + запас) газа × потолок цены отмены; дороже исходной — max(газ, отмена) + чаевые.
+    let ten = price * U256::from(10u8);
+    let b2 = super::day_reserve::Bounds { cancel_cap: ten, margin_pct: Decimal::from(10), ..b.clone() };
+    assert_eq!(super::day_reserve::worst(&x, &b2), wei(ten * U256::from(23_100u64) + tip));
     // Бандл: base_need = 0 — лимит × потолок.
     let bundle = SpendIn { base_need: U256::ZERO, tip_cost: None, ..x };
     assert_eq!(super::day_reserve::worst(&bundle, &b), wei(price * U256::from(gas)));
@@ -106,6 +107,11 @@ async fn reserve_refuses_above_daily_room_and_frees() {
     d.step = crate::core::deal::Step::Selling;
     crate::core::ledger::save(&core, &d).await;
     let pair = super::day_pair::of_direction(&core, &d.direction);
+    // Суд Р4: при X > 1 / займе лимит обязателен — понятная причина.
+    s.set("risk.max_daily_loss_usd", Scope::Global, None, "тест").await.unwrap();
+    assert!(super::day_reserve::required(&core, &pair).unwrap_err().contains("risk.max_daily_loss_usd"));
+    s.set("risk.max_daily_loss_usd", Scope::Global, Some(json!("1")), "тест").await.unwrap();
+    super::day_reserve::required(&core, &pair).unwrap();
     let e = super::day_reserve::take(&core, &d.id, &pair, Decimal::from(2)).unwrap_err();
     assert!(e.contains(super::day_reserve::NO_ROOM), "{e}");
     super::day_reserve::take(&core, &d.id, &pair, Decimal::new(5, 1)).unwrap();

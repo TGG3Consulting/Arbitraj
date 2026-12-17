@@ -28,7 +28,7 @@ use crate::settings::accounts::ROW_DEX_DEX;
 
 use super::engine::{Core, lk};
 
-pub use super::cycle_launch::{Claim, claim, launch};
+pub use super::cycle_launch::{Claim, add_pools, claim, launch};
 
 /// Память занятости: (площадка, кошелёк) → что идёт; (площадка, пул) → кошелёк.
 #[derive(Default)]
@@ -148,9 +148,24 @@ pub fn pick_for(
         }
     }
     let flash = c.flash.is_some();
-    list.iter()
-        .find(|w| free(core, v, w, flash))
-        .map(|w| DexAccountId(w.clone()))
-        .ok_or_else(|| Skip::Stop(ALL_BUSY.to_string()))
+    if let Some(w) = list.iter().find(|w| free(core, v, w, flash)) {
+        return Ok(DexAccountId(w.clone()));
+    }
+    // Суд Р6: ни один кошелёк не в полёте — значит, все на паузе / очередь остановлена / нет заёмщика: в журнал —
+    // настоящая причина (risk::can_open_as кошелька), а не «все заняты».
+    if list.iter().any(|w| in_flight(core, v, w)) {
+        return Err(Skip::Stop(ALL_BUSY.to_string()));
+    }
+    let why = match super::cycle_plan::direction(core, c) {
+        Ok(d) => list.iter().find_map(|w| {
+            let w = Some(DexAccountId(w.clone()));
+            super::risk::can_open_as(core, &d, w).err()
+        }),
+        Err(e) => Some(e),
+    };
+    Err(Skip::Stop(why.unwrap_or_else(|| NO_BORROWER.to_string())))
 }
+
+/// Причина: режим займа, ни у одного кошелька списка нет допущенного заёмщика.
+pub const NO_BORROWER: &str = "ни у одного кошелька DEX ↔ DEX нет допущенного заёмщика FlashCycle — займа нет";
 

@@ -58,6 +58,22 @@ pub fn claim(
     })
 }
 
+/// Что делает: суд Р2 — добавить к занятости пулы маршрута обмена выручки (известны после котировки), если ни один не
+/// занят. Принимает: защитник обмена, пулы. Возвращает: true — заняты этим защитником; false — какой-то пул в идущей
+/// сделке (обмен копится до следующего прохода). Ошибок нет.
+pub fn add_pools(g: &mut Claim, pools: Vec<String>) -> bool {
+    let mut b = lk(&g.core.inner.cycles.busy.0);
+    if pools.iter().any(|p| b.pools.contains_key(&(g.venue.clone(), p.clone()))) {
+        return false;
+    }
+    for p in &pools {
+        b.pools.insert((g.venue.clone(), p.clone()), g.wallet.clone());
+    }
+    drop(b);
+    g.pools.extend(pools);
+    true
+}
+
 impl Drop for Claim {
     fn drop(&mut self) {
         {

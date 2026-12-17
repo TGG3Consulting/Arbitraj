@@ -7,7 +7,9 @@
 //!   при X > 1 (при одном кошельке в режиме кошелька резерва нет: проход ждёт итог каждой сделки, поведение как раньше);
 //!   и решение 569 (Б5): перед первой подачей сделка цикла записывается в учёт без ожидания коммита (persist::save_nowait;
 //!   раньше сделка цикла попадала в базу только при закрытии — после перезапуска посреди сделки её не было вовсе), с
-//!   худшим убытком в плане (Я4). Отказ до подачи — запись снимается (discarded).
+//!   худшим убытком в плане (Я4). Отказ до подачи — запись снимается (discarded). Суд Р5: тело записи готовится в
+//!   prepare до вызова адаптера, в крючке — только постановка задания в очередь писателя (каждая подача — заново, с
+//!   текущим резервом, вписываемым в потоке писателя).
 //!
 //! Кто вызывает: core/cycle_deal.rs.
 //! От чего зависит: day_reserve.rs, cycle_wallets.rs (multi), day_pair.rs, persist.rs, ledger.rs (KIND), gateway/cycle_guard.rs.
@@ -21,10 +23,9 @@ use tokio::sync::oneshot;
 
 use crate::gateway::cycle_guard::SpendIn;
 use crate::gateway::errors::GatewayResult;
-use crate::settings::read::At;
 
 use super::cycle_plan::CyclePlan;
-use super::day_reserve::{self, Bounds};
+use super::day_reserve;
 use super::deal::Deal;
 use super::engine::Core;
 
@@ -66,41 +67,28 @@ pub fn prepare(
         }
     });
     let reserve = if reserved(core, plan) {
-        let v = &plan.cycle.venue;
-        let at = At {
-            venue: Some(&v.0),
-            coin: None,
-        };
-        let b = Bounds {
-            native_usd: plan.quote.bnb_usdt,
-            cancel_cap: day_reserve::cancel_cap(core, &v.0)?,
-            bump_pct: core
-                .inner
-                .deps
-                .settings
-                .decimal("send.cancel_gas_bump_pct", at)
-                .unwrap_or_default(),
-            fee_usd: plan.quote.loan_fee_base * plan.quote.base_usdt,
-        };
+        let fee = plan.quote.loan_fee_base * plan.quote.base_usdt;
+        let b = day_reserve::bounds(core, &plan.cycle.venue.0, plan.quote.bnb_usdt, fee)?;
         let pair = super::day_pair::of_direction(core, &deal.direction);
         day_reserve::take(core, &deal.id, &pair, estimate(plan))?;
         Some(day_reserve::spend_fn(core, &deal.id, b))
     } else {
         None
     };
+    // Суд Р5: тело записи сделки готовится здесь, ДО вызова адаптера (до подписи); в крючке — только постановка
+    // задания в очередь писателя, худший убыток вписывается в тело уже в потоке писателя (patch).
+    let base: Arc<str> = serde_json::to_string(deal).unwrap_or_default().into();
+    let id: Arc<str> = deal.id.as_str().into();
     let persisted = Arc::new(AtomicBool::new(false));
-    let (flag, c, snap) = (persisted.clone(), core.clone(), deal.clone());
+    let (flag, c) = (persisted.clone(), core.clone());
     let spend: Spend = Box::new(move |x: &SpendIn| {
         if let Some(f) = &reserve {
             f(x)?;
         }
-        if !flag.swap(true, Ordering::SeqCst) {
-            let mut d = snap.clone();
-            if let (Some(w), Some(p)) = (day_reserve::held(&c, &d.id), d.plan.as_object_mut()) {
-                p.insert(day_reserve::PLAN_FIELD.into(), serde_json::json!(w));
-            }
-            super::persist::save_nowait(&c.inner.deps.db, super::ledger::KIND, &d.id, &d);
-        }
+        flag.store(true, Ordering::SeqCst);
+        let (c2, id2, base2) = (c.clone(), id.clone(), base.clone());
+        let make = move || patch(&c2, &id2, &base2);
+        super::persist::save_body_nowait(&c.inner.deps.db, super::ledger::KIND, id.clone(), make);
         Ok(())
     });
     Ok(Hooks {
@@ -108,6 +96,18 @@ pub fn prepare(
         spend,
         persisted,
     })
+}
+
+/// Что делает: тело записи сделки с текущим резервом худшего убытка в плане (Я4) — в потоке писателя файла учёта.
+/// Принимает: ядро, id, готовое тело. Возвращает: тело. Ошибок нет (не разобрано — тело как есть).
+fn patch(core: &Core, id: &str, base: &str) -> String {
+    let (Some(w), Ok(mut v)) = (day_reserve::held(core, id), serde_json::from_str::<serde_json::Value>(base)) else {
+        return base.to_string();
+    };
+    if let Some(p) = v.get_mut("plan").and_then(|p| p.as_object_mut()) {
+        p.insert(day_reserve::PLAN_FIELD.into(), serde_json::json!(w));
+    }
+    v.to_string()
 }
 
 /// Что делает: сделка цикла ушла из учёта отказом до подачи — запись, сделанная до подачи, снимается. Принимает: ядро,

@@ -111,7 +111,6 @@ raw.enabled
 raw.queue_max
 raw.rotate_s
 raw.zstd_level
-risk.max_daily_loss_usd
 risk.max_errors_in_row
 security.kdf_iterations
 security.kdf_memory_kib

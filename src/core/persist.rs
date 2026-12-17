@@ -109,6 +109,20 @@ pub fn save_nowait<T: Serialize>(db: &Db, kind: &'static str, id: &str, v: &T) {
     });
 }
 
+/// Суд Р5 (этап 3): запись без ожидания коммита, тело которой собирает `make` уже В ПОТОКЕ ПИСАТЕЛЯ (на пути отправки
+/// цикла — только постановка задания в очередь). Принимает: вид, id, сборку тела. Ошибок нет (сбой — лог процесса).
+pub fn save_body_nowait(db: &Db, kind: &'static str, id: std::sync::Arc<str>, make: impl FnOnce() -> String + Send + 'static) {
+    db.ledger().write_nowait(kind, move |c| {
+        let body = make();
+        c.execute(
+            "INSERT INTO core_state (kind, id, body, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(kind, id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at",
+            params![kind, &*id, body, Utc::now().to_rfc3339()],
+        )
+        .map(|_| ())
+    });
+}
+
 /// Удаление без ожидания коммита (тот же писатель, порядок постановки). Принимает: вид, id. Ошибок нет.
 pub fn remove_nowait(db: &Db, kind: &'static str, id: &str) {
     let id = id.to_string();

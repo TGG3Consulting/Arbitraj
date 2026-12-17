@@ -1,18 +1,13 @@
 //! Файл: core/proceeds_deal.rs
-//! Что делает: решение 571 — задача обмена выручки одного кошелька (C1–C5 автомата design 5.3), вынесено из
-//! proceeds_convert.rs (размер файла). Своя сделка учёта, свой журнал, свой исход; сделка цикла не трогается никогда.
-//! C1 оценка: режим кошелька (у кошелька нет допущенного заёмщика) — замок монеты базы coin_ride (занято — копится до
-//! следующего прохода: цикл приоритетнее); сумма, котировка и окупаемость — proceeds_quote.rs. C2: ledger::open (пара дня dex_dex@сеть, шаг Selling, план {"convert": …}) и ledger::save →
-//! proceeds_pot::start (converting = id, резерв q) → отправка. C3–C4: Venue::dex_convert_trade под cycle_guard::scope_with
-//! (до подачи: валюта та же, что в плане; замок монеты снимается в первом before_post — И2: q зафиксирован, резерв
-//! сохранён). Резерва дневного лимита у обмена нет: его газ ограничен долей dex_dex.convert_gas_max_pct. Исходы (settle): исполнен — вложено = оценка
-//! снятых строк, выручка = получено, газ и разрешения — затраты, Closed, строки сняты; отказ до отправки — discard,
-//! копилка цела; откат / не попала / nonce занят отменой — газ в затраты, Closed «не исполнен», копилка цела, +1 неудача;
-//! исход неизвестен — выяснение (решение 233), не выяснено — Halted, converting остаётся до человека.
+//! Что делает: решение 571 — задача обмена выручки одного кошелька (C1–C4 автомата design 5.3; исход — proceeds_settle.rs).
+//! C1: режим кошелька — замок монеты базы coin_ride до подписи (занято — копится: цикл приоритетнее); сумма, котировка,
+//! окупаемость — proceeds_quote.rs; пулы маршрута — в занятые (суд Р2). C2: ledger::open (пара dex_dex@сеть, шаг
+//! Selling, план {"convert": …}), резерв худшего убытка в дневном лимите (суд Р1, как у цикла), ledger::save,
+//! proceeds_pot::start (converting, резерв q) → отправка. C3–C4: Venue::dex_convert_trade под cycle_guard::scope_with (до
+//! подачи — валюта та же, что в плане; замок монеты снимается в первом before_post — И2).
 //! Кто вызывает: core/proceeds_convert.rs (run). Исход — core/proceeds_settle.rs.
-//! От чего зависит: proceeds_pot.rs, proceeds_convert.rs, cycle_wallets.rs, coin_ride.rs, ledger.rs, day_reserve.rs,
-//! deal_gas.rs, gas_ticker.rs, outcome_resolve.rs, rules_apply.rs, gateway.
-//! Настройки: через proceeds_convert.rs (Cfg), risk.outcome_poll_s / risk.outcome_max_s, day_reserve.rs.
+//! От чего зависит: proceeds_{pot, convert, quote, settle}.rs, cycle_wallets.rs, coin_ride.rs, ledger.rs, day_reserve.rs.
+//! Настройки: через proceeds_convert.rs (Cfg) и day_reserve.rs.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,11 +16,13 @@ use rust_decimal::Decimal;
 use serde_json::json;
 
 use crate::core::types::{DexAccountId, Direction, Side, TradeRequest};
-use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::cycle_guard::SpendIn;
+use crate::gateway::errors::{ErrorCode, GatewayError};
 
 use super::coin_key::CoinKey;
 use super::cycle_wallets::Claim;
-use super::deal::Step;
+use super::cycle_hooks::Spend;
+use super::deal::{Deal, Step};
 use super::engine::Core;
 use super::proceeds_convert::{Cfg, Running, tell};
 
@@ -55,7 +52,7 @@ impl Drop for CoinLock {
 
 /// Что делает: задача обмена одной копилки (см. шапку). Принимает: ядро, id копилки, настройки, занятость кошелька,
 /// признак «обмен идёт». Ошибок нет: причины — в журнал core.proceeds.
-pub async fn run(core: Core, pot: String, cfg: Cfg, _claim: Claim, _run: Running) {
+pub async fn run(core: Core, pot: String, cfg: Cfg, mut claim: Claim, _run: Running) {
     let Some(p) = super::proceeds_pot::get(&core, &pot) else {
         return;
     };
@@ -98,6 +95,12 @@ pub async fn run(core: Core, pot: String, cfg: Cfg, _claim: Claim, _run: Running
         Ok(r) => r,
         Err(why) => return tell(&core, &v, &pot, why),
     };
+    // Суд Р2: пулы маршрута обмена — в занятые пулы площадки (снимает тот же защитник, что и занятость кошелька).
+    let route: Vec<String> = quote.route.iter().flat_map(|r| &r.legs).flat_map(|l| &l.hops).map(|h| format!("{:?}", h.pool)).collect();
+    if !super::cycle_wallets::add_pools(&mut claim, route) {
+        super::proceeds_convert::mark(&core, &v);
+        return tell(&core, &v, &pot, "копится: пул маршрута обмена в идущей сделке".into());
+    }
     let native = p.rows.last().map(|r| r.native).unwrap_or_default();
     let ids: Vec<String> = p.rows.iter().map(|r| r.cycle.clone()).collect();
     let plan = json!({"convert": {"pot": pot, "cycles": ids, "q": q, "currency": cfg.ticker, "token": cfg.token,
@@ -115,11 +118,21 @@ pub async fn run(core: Core, pot: String, cfg: Cfg, _claim: Claim, _run: Running
         out.round_dp(4),
         cfg.ticker
     ));
+    // Суд Р1: резерв худшего убытка обмена в дневном лимите пары — как у цикла (X > 1 или режим займа).
+    let spend = match reserve(&core, &p.wallet, &deal, gas, native) {
+        Ok(f) => f,
+        Err(why) => {
+            super::ledger::discard(&core, &deal.id);
+            return tell(&core, &v, &pot, format!("копится: {why}"));
+        }
+    };
     super::ledger::save(&core, &deal).await;
     let rows = match super::proceeds_pot::start(&core, &pot, &deal.id, q) {
         Ok(r) => r,
         Err(why) => {
             super::ledger::discard(&core, &deal.id);
+            super::persist::remove_nowait(&core.inner.deps.db, super::ledger::KIND, &deal.id);
+            super::day_reserve::free(&core, &deal.id);
             return tell(&core, &v, &pot, why);
         }
     };
@@ -152,7 +165,7 @@ pub async fn run(core: Core, pot: String, cfg: Cfg, _claim: Claim, _run: Running
     let res = crate::gateway::cycle_guard::scope_with(
         check,
         || {},
-        no_spend,
+        spend,
         x.dex_convert_trade(&cur, req.clone()),
     )
     .await;
@@ -166,11 +179,21 @@ pub async fn run(core: Core, pot: String, cfg: Cfg, _claim: Claim, _run: Running
         Some((&x, &cur, &req)),
     )
     .await;
+    super::day_reserve::free(&core, &deal.id);
 }
 
-/// Крючок резерва обмена: без резерва — газ обмена ограничен долей dex_dex.convert_gas_max_pct (обмен меняет уже
-/// засчитанную выручку). Ошибок нет.
-fn no_spend(_: &crate::gateway::cycle_guard::SpendIn) -> GatewayResult<()> {
-    Ok(())
+/// Что делает: суд Р1 — крючок резерва обмена: при X > 1 или у кошелька с заёмщиком (режим займа) — оценка (газ
+/// котировки, валюта выручки = USD-монета сети) в дневном лимите пары и точная сумма перед каждой подачей
+/// (day_reserve.rs); иначе — без резерва (один кошелёк в режиме кошелька — как цикл). Принимает: ядро, кошелёк, сделку,
+/// газ, курс натива. Возвращает: крючок. Ошибки: лимит пары не задан, нет потолка отмены, не помещается.
+fn reserve(core: &Core, wallet: &str, deal: &Deal, gas: Decimal, native: Decimal) -> Result<Spend, String> {
+    let v = &deal.direction.buy_on;
+    if !super::cycle_wallets::multi(core, v) && !super::cycle_wallets::borrower_ok(core, v, wallet) {
+        return Ok(Box::new(|_: &SpendIn| Ok(())));
+    }
+    let pair = super::day_pair::of_direction(core, &deal.direction);
+    super::day_reserve::required(core, &pair)?;
+    let b = super::day_reserve::bounds(core, &v.0, native, Decimal::ZERO)?;
+    super::day_reserve::take(core, &deal.id, &pair, gas)?;
+    Ok(Box::new(super::day_reserve::spend_fn(core, &deal.id, b)))
 }
-

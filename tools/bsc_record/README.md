@@ -49,3 +49,17 @@ volumePerLiquidityInBlock), точки оракула index + 2 и 0, начал
 квотера); общий ход записи — `thena_fusion_run.py`. Ход и формат записи BSC прежние (версия скрипта t237 с oracle /
 slot 3 — та, что сделала tests/data/bsc_thena_fusion_2026-11-20_slot3). Zyberswap V3 (Arbitrum) —
 `tools/arbitrum_record/zyberswap_v3.py`.
+
+### Балансы кошелька: пропуск сбойного токена (решение 568)
+
+`balances_skip.py` — только чтение (eth_chainId, eth_getBlockByNumber, eth_getCode, eth_call, web3_sha3), кошелёк бота
+не нужен (владелец — `--owner`, по умолчанию 0x…dEaD). На одном блоке: код токенов, aggregate3 Multicall3 точно как бот
+(getEthBalance первым, balanceOf токенов), тот же aggregate3 с откатом газа, отдельные balanceOf и decimals() каждого
+токена. Токены по умолчанию — живой случай Ethereum (TRBOLD, SENSO, ASTRADAOOLD) + контроль USDT + проба отката —
+сам Multicall3. Из корня репозитория на машине с узлом Ethereum:
+
+```sh
+python3 tools/bsc_record/balances_skip.py --rpc http://127.0.0.1:8545
+```
+
+Пишет `tests/data/balances_skip/record.json` (тест `tests/balances_skip.rs`, live_record — снять `#[ignore]`).

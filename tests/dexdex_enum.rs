@@ -72,6 +72,8 @@ async fn market(skip: Option<Address>) -> Parts {
             p.checks.set_coin(coin(t, n));
         }
     }
+    // Подбор входа сигнала (cycle_opt.rs): записаны тики пулов V3 только около текущей цены — вход ищется на (0, верх].
+    p.ctx.settings.set("size.refine_steps", Scope::Global, Some(json!(20)), "тест").await.unwrap();
     executor(&p, "0x00000000000000000000000000000000000000ee").await;
     p
 }

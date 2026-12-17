@@ -87,6 +87,8 @@ impl Feed {
             s.resync_epoch
         };
         let _ = self.inner.resync.send(epoch);
+        // Этап 2б (review-2b, Б1): пересинхрон и у последователя вселенной — со своим «сбросом» (receipts_follow.rs).
+        self.forward(|| super::receipts_follow::Ev::Resync);
     }
 
     /// Снимает «сброс» пересинхрона, когда все живые «соединения» перечитали пулы до текущей эпохи. Циклы не будит.

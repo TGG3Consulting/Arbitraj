@@ -14,6 +14,8 @@
 //!   этапе 5 (Rates::new_split — глубина peer-пулов из книги рынка; без неё перебор на вселенной видел бы рыночные пулы
 //!   без глубины, сигналы стали бы беднее — К15а).
 //!
+//! - cex_configured — режим «с биржами / без бирж» по конфигурации (суд по review-2b, небл.).
+//!
 //! Кто вызывает: resubscribe.rs, pools/universe_live.rs, venue.rs.
 //! От чего зависит: parts.rs, parts_universe.rs, node/{heads, receipts, events_lag}.rs, pools/listen.rs, quote/mod.rs.
 //! Настройки: нет.
@@ -73,6 +75,19 @@ impl LinkCell {
     pub fn watch(&self) -> watch::Receiver<Option<MarketLink>> {
         self.0.subscribe()
     }
+}
+
+/// Суд по review-2b (небл.): биржи сети включены по КОНФИГУРАЦИИ — есть биржа шлюза (виды площадок от ядра) с
+/// venue.enabled = да и строкой маппинга на этой сети (accounts row_at, решение 540). None — виды площадок ядро ещё не
+/// сообщило. Режим вселенной — по этому, а не по моменту появления подписки на рынок (universe_live.rs). Ошибок нет.
+pub fn cex_configured(ctx: &super::ctx::Ctx) -> Option<bool> {
+    let s = &ctx.settings;
+    let acc = s.accounts();
+    let on = |c: &str| {
+        let at = crate::settings::read::At { venue: Some(c), coin: None };
+        s.flag("venue.enabled", at).unwrap_or(false)
+    };
+    Some(s.venue_kinds().cexes()?.iter().any(|c| acc.row_at(c, ctx.place.id).is_some() && on(c)))
 }
 
 impl Parts {

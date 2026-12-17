@@ -1,0 +1,93 @@
+//! Файл: venues/bsc_dex/node/receipts_follow.rs
+//! Что делает: решение 570 (этап 2б DEX ↔ DEX; суд по review-2b, Б1 и Б2) — лента-последователь вселенной пулов при
+//! общей ленте квитанций рынка (одна задача ленты и один опрос блоков на процесс — Б1 п. 2 проекта), но БЕЗ сцепки с
+//! рынком:
+//! - подписки и «соединения» вселенной живут в СВОЕЙ Feed (follower): рыночная раздача (Feed::deliver) перебирает только
+//!   подписки рынка — ни одной лишней сверки и выделения до них (Б2); снятие «сброса» рынка (release_if_settled /
+//!   release_if_resynced — старые и не перечитавшие «соединения») пачки вселенной не держат (Б1);
+//! - рыночная лента после своей раздачи передаёт события последователю через канал (forward: логи блока — владение, без
+//!   копии; пересинхрон; обрыв), раздаёт их последователю отдельная задача — вне замка ленты рынка и не на её пути;
+//! - у последователя свой признак отставания (lag вселенной): пропуск блока ставит «сброс» на нём — вселенная не
+//!   котирует и не выносит вердиктов по старым данным, пока ЕЁ пачки не перечитали пулы (снимают свои «соединения» —
+//!   receipts_handle.rs resynced); обрыв — «сброс» последователя, пока его старые «соединения» не закрыты (source_off =
+//!   да: своей задачи ленты у последователя нет, снимает последнее закрытое «соединение» — receipts_handle.rs Drop).
+//!
+//! Новый последователь той же ленты заменяет прежнего (задача прежнего кончается — её канал закрыт).
+//! Кто вызывает: pools/universe_pools.rs (follower), node/receipts.rs (cut), receipts_hold.rs (request_resync),
+//! receipts_step.rs и receipts_io.rs (deliver_then_follow).
+//! От чего зависит: receipts.rs (Feed, Inner), receipts_hold.rs, events_lag.rs.
+//! Настройки: нет.
+
+use std::sync::atomic::Ordering;
+
+use serde_json::Value;
+use tokio::sync::mpsc;
+
+use super::events_lag::EventsLag;
+use super::receipts::Feed;
+
+/// Событие рыночной ленты для последователя.
+pub enum Ev {
+    /// Логи блока (уже разосланы рынку) и номер блока.
+    Deliver(Vec<Value>, u64),
+    /// Пропуск блока — пересинхрон (решение 77).
+    Resync,
+    /// Обрыв ленты (причина).
+    Cut(String),
+}
+
+/// Канал рыночной ленты к последователю (поле Inner.follow); None — последователя нет.
+pub type Follow = std::sync::Mutex<Option<mpsc::UnboundedSender<Ev>>>;
+
+impl Feed {
+    /// Последователь этой ленты со своим признаком отставания `lag` (см. шапку). Ошибок нет.
+    pub fn follower(&self, lag: EventsLag) -> Feed {
+        let f = Feed::with_lag(lag);
+        // Своей задачи ленты нет: Feed::open её не запускает, снятие «сброса» — последним «соединением».
+        f.inner.started.store(true, Ordering::SeqCst);
+        f.inner.source_off.store(true, Ordering::SeqCst);
+        // Номер последнего блока — как у рынка сейчас (eth_blockNumber «соединений» вселенной до первой раздачи).
+        f.inner.last.send_replace(*self.inner.last.borrow());
+        let (tx, rx) = mpsc::unbounded_channel();
+        *self.inner.follow.lock().unwrap_or_else(|p| p.into_inner()) = Some(tx);
+        tokio::spawn(run(f.clone(), rx));
+        f
+    }
+
+    /// Раздача блока рынку (Feed::deliver — как раньше), ЗАТЕМ передача тех же логов последователю (владение, без
+    /// копии). Возвращает: логи, подошедшие подпискам рынка. Ошибок нет.
+    pub fn deliver_then_follow(&self, logs: Vec<Value>, last: u64) -> Vec<Value> {
+        let any = self.deliver(&logs, last);
+        self.forward(move || Ev::Deliver(logs, last));
+        any
+    }
+
+    /// Передать событие последователю, если он есть (после раздачи рынку; событие строится только при последователе).
+    /// Ошибок нет.
+    pub(super) fn forward(&self, ev: impl FnOnce() -> Ev) {
+        let mut g = self.inner.follow.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(tx) = g.as_ref()
+            && tx.send(ev()).is_err()
+        {
+            *g = None;
+        }
+    }
+}
+
+/// Раздача последователю до закрытия канала. Ошибок нет.
+async fn run(f: Feed, mut rx: mpsc::UnboundedReceiver<Ev>) {
+    while let Some(ev) = rx.recv().await {
+        match ev {
+            Ev::Deliver(logs, n) => {
+                f.deliver(&logs, n);
+                f.release_if_settled();
+                f.release_if_resynced();
+            }
+            Ev::Resync => f.request_resync(),
+            Ev::Cut(why) => {
+                f.reset(&why);
+                f.release_if_settled();
+            }
+        }
+    }
+}

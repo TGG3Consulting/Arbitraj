@@ -58,7 +58,7 @@ fn stable_factories_enumerate_by_swap_pair_contract() {
         let d = json(&format!("{DIR}/{file}"));
         let calls = d["calls"].as_array().unwrap();
         let factory = addr(&d["factory"]);
-        let by = |sig: &str| calls.iter().filter(move |c| c["signature"] == sig);
+        let by = |sig: &'static str| calls.iter().filter(move |c| c["signature"] == sig);
         let count = by("pairLength()").next().expect("pairLength записан");
         assert_eq!(reg::count_call(Form::SwapPairs), bytes(&count["data"]), "{file}: вызов счётчика");
         let n: u64 = U256::from_be_slice(&bytes(&count["response"])).to();

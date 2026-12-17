@@ -99,5 +99,5 @@ pub async fn find(ctx: &Ctx, f: &'static Family) -> GatewayResult<Vec<UniPool>> 
             s.ambient.insert((chain, r.dex, m.id()), *m);
         }
     });
-    Ok(rows(f.id, r.dex, &ok, tip.number.to::<u64>()))
+    Ok(rows(f.id, r.dex, &ok, wrapped, tip.number.to::<u64>()))
 }

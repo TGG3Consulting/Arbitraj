@@ -103,9 +103,9 @@ pub async fn resolve(ctx: &Ctx, f: &'static Family, log: &Log) -> Vec<UniPool> {
     }
     if super::universe_fluid::handles(f) {
         let ok = log.topics().first() == Some(&super::universe_fluid::topic());
-        let pool = log.topics().get(1).map(|t| Address::from_word(*t)).filter(|_| ok);
-        let got = super::universe_fluid::rows(ctx, (mc, batch as usize), f, &pool.into_iter().collect::<Vec<_>>(), SRC_TAIL, block);
-        return got.await.unwrap_or_default();
+        let pools: Vec<Address> = log.topics().get(1).map(|t| Address::from_word(*t)).filter(|_| ok).into_iter().collect();
+        let got = super::universe_fluid::rows(ctx, (mc, batch as usize), f, &pools, SRC_TAIL, block).await;
+        return got.unwrap_or_default();
     }
     let Some(row) = ring_row(f, log).filter(|_| f.variant == Variant::RingFew) else {
         return Vec::new();

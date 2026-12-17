@@ -51,6 +51,7 @@ pub fn parse_v3(dex_of: &dyn Fn(Address) -> Option<String>, logs: &[Log]) -> Vec
                 source: SRC_TAIL.into(),
                 block: log.block_number.unwrap_or_default(),
                 live: true,
+                id: None,
             })
         })
         .collect()

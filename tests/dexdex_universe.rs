@@ -7,7 +7,8 @@
 //!     (tests/data/routes_2026-10-29) жив; откат — мёртв;
 //! (3) хранение (universe_store.rs) на настоящей SQLite: повтор записи куска идемпотентен, место чтения переживает
 //!     «перезапуск» (та же база);
-//! (4) импорт без источника — причина NO_SOURCE (видимая, не тихая);
+//! (4) импорт без источника — причина NO_SOURCE (видимая, не тихая); вселенная — в отдельном файле universe.sqlite
+//!     (суд по review-2 п. 5.2), замер записи 100 000 пулов;
 //! (5) перечисление V2 по состоянию на записи своего узла (tools/bsc_record/dexdex_universe.py) — #[ignore], пока записи
 //!     нет (нужна запись с сервера; dev-2.md).
 //! Кто вызывает: cargo test.
@@ -137,6 +138,55 @@ async fn store_is_idempotent_and_survives_restart() {
     assert_eq!(store::last(&c, "hello_v3", SRC_TAIL).await.unwrap(), None);
     // Импорт: источника нет (до ответа Т5) — причина видна.
     assert_eq!(universe_import::state(&c), Err(universe_import::NO_SOURCE));
+    // Суд по review-2 п. 5.2: вселенная — в отдельном файле universe.sqlite, в основной базе её строк нет.
+    assert!(d.join("universe.sqlite").exists(), "нет отдельного файла вселенной");
+    let main_rows: i64 = c
+        .journal
+        .db()
+        .call(|x| x.query_row("SELECT COUNT(*) FROM venue_state WHERE kind LIKE 'uni_%'", [], |r| r.get(0)))
+        .await
+        .unwrap();
+    assert_eq!(main_rows, 0, "записи вселенной попали в основную базу");
+}
+
+/// Замер (суд по review-2 п. 5.2): 100 000 пулов (размер BSC-куска × 1000) кусками по 100 — время транзакции куска и
+/// размер файла universe.sqlite. Пулы — записанные события Hello V3 с подменённым адресом (форма записи та же).
+/// Числа — в лог CI (строка «universe.sqlite замер:») и в отчёт этапа.
+#[tokio::test]
+async fn store_write_timing_on_separate_file() {
+    let d = std::env::temp_dir().join(format!("arb-dexdex-uni-t-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let c = ctx(&d).await;
+    let base = universe_tail::parse_v3(&|a: Address| (a == HELLO).then(|| "hello_v3".to_string()), &hello_logs());
+    let (n, chunk) = (100_000usize, 100usize);
+    let mut worst = std::time::Duration::ZERO;
+    let t0 = std::time::Instant::now();
+    for k in 0..n / chunk {
+        let part: Vec<UniPool> = (0..chunk)
+            .map(|i| {
+                let mut p = base[(k * chunk + i) % base.len()].clone();
+                let mut a = [0u8; 20];
+                a[12..].copy_from_slice(&((k * chunk + i) as u64).to_be_bytes());
+                p.address = Address::from(a);
+                p
+            })
+            .collect();
+        let t = std::time::Instant::now();
+        store::save_pools(&c, &part).await.unwrap();
+        worst = worst.max(t.elapsed());
+    }
+    let all = t0.elapsed();
+    let size = std::fs::metadata(d.join("universe.sqlite")).unwrap().len()
+        + std::fs::metadata(d.join("universe.sqlite-wal")).map(|m| m.len()).unwrap_or(0);
+    println!(
+        "universe.sqlite замер: пулов {n}, кусок {chunk}, всего {} мс, кусок в среднем {} мкс, худший {} мкс, файл {} КБ",
+        all.as_millis(),
+        all.as_micros() / (n / chunk) as u128,
+        worst.as_micros(),
+        size / 1024
+    );
+    assert_eq!(store::load_pools(&c, "hello_v3").await.unwrap().len(), n);
 }
 
 #[test]

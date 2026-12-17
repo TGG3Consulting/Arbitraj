@@ -30,6 +30,7 @@ pub mod rules;
 pub mod rules_history;
 pub(crate) mod signals_archive;
 pub mod uncapped_db;
+pub mod universe_db;
 pub mod venue_state;
 pub mod wallet_db;
 pub mod wallet_mirror;

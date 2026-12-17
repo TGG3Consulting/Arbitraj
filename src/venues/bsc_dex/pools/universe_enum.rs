@@ -114,6 +114,7 @@ pub async fn hub_pairs(
                 source: SRC_HUB.into(),
                 block,
                 live: true,
+                id: None,
             })
         })
         .collect())
@@ -172,6 +173,7 @@ pub async fn step(
                 source: SRC_ENUM.into(),
                 block,
                 live: true,
+                id: None,
             })
         })
         .collect();

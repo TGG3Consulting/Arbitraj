@@ -8,7 +8,8 @@
 //! - UrgentGuard — защитник счётчика уступки (Е1): конструктор fetch_add, Drop — fetch_sub; создаётся только в рыночном
 //!   окружении (Ctx.service = None) — pace::run: у Trade первой строкой run (до ожидания места), у Check — на время
 //!   send каждой попытки. Утечки нет при любом исходе (ответ, ошибка, ошибка wait, повтор 429, отмена, паника);
-//! - gatekeeper — одна задача-привратник служб (Е2): ждёт существующее пробуждение рыночной очереди (Pace::woken) или
+//! - gatekeeper — одна задача-привратник служб (Е2): ждёт существующее пробуждение рыночной очереди (Pace::woken — одно
+//!   закреплённое ожидание между итерациями, review-2 п. 5.1) или
 //!   свой таймер шагом одного места очереди служб (1 / universe_rps; к узлу не ходит), смотрит счётчик и будит ждущие
 //!   задачи служб своим Notify (ServiceQueue.gate). На рыночной выдаче места — один лишний ждущий, сколько бы задач служб
 //!   ни ждало. Шаблон без потери пробуждения: сначала регистрация notified, потом проверка счётчика.
@@ -132,15 +133,36 @@ async fn report(ctx: &Ctx, sv: &ServiceQueue) {
 /// Задача-привратник очереди служб (Е2). Принимает: окружение служб (темп — его настройка), рыночную очередь площадки
 /// (её пробуждение), счётчик уступки, Notify служб. Работает до отмены (abort задачи). Ошибок нет: темп не читается —
 /// шаг 1 с.
+/// Этап 2б (review-2 п. 5.1, суд): ОДНО ожидание рыночного пробуждения держится между итерациями (закреплённый
+/// Notified) и пересоздаётся только после срабатывания — при шаге таймера список ждущих Notify рынка не трогается (раньше
+/// — снятие и новая регистрация на каждое место: ~universe_rps раз в секунду). Таймер — один interval, пересоздаётся
+/// только при смене dex_dex.universe_rps.
 pub async fn gatekeeper(ctx: Ctx, market: Pace, urgent: Urgent, gate: Arc<Notify>) {
+    let woke = market.woken();
+    tokio::pin!(woke);
+    woke.as_mut().enable();
+    let mut step = Duration::ZERO;
+    let mut tick = tokio::time::interval(Duration::from_secs(1));
     loop {
-        let step = match rate(&ctx) {
+        let now = match rate(&ctx) {
             Ok(rps) => Duration::from_secs_f64(1.0 / rps as f64),
             Err(_) => Duration::from_secs(1),
         };
-        tokio::select! {
-            _ = market.woken() => {}
-            _ = tokio::time::sleep(step) => {}
+        // Период interval не может быть нулём (очень большой темп) — не меньше 1 мкс.
+        let now = now.max(Duration::from_micros(1));
+        if now != step {
+            step = now;
+            tick = tokio::time::interval_at(tokio::time::Instant::now() + step, step);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        }
+        let fired = tokio::select! {
+            _ = woke.as_mut() => true,
+            _ = tick.tick() => false,
+        };
+        if fired {
+            // Сработавшее ожидание — новое, зарегистрированное ДО проверки счётчика (пробуждение не теряется).
+            woke.set(market.woken());
+            woke.as_mut().enable();
         }
         if urgent.load(Ordering::Acquire) == 0 {
             gate.notify_waiters();

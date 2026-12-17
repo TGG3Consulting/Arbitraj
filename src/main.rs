@@ -306,6 +306,9 @@ async fn run() -> Result<(), String> {
             pace: Default::default(),
             failover: Default::default(),
             evm_chain: Default::default(),
+            service: None,
+            urgent: Default::default(),
+            convert: false,
             place: arb::venues::bsc_dex::ctx::Place {
                 id: first,
                 all: dex_ids,

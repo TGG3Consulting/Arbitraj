@@ -161,6 +161,9 @@ async fn state() -> AppState {
         pace: Default::default(),
         failover: Default::default(),
         evm_chain: Default::default(),
+        service: None,
+        urgent: Default::default(),
+        convert: false,
         place: Place {
             id: "bsc_dex",
             all: ALL,

@@ -44,6 +44,7 @@ pub mod ctx;
 pub mod ctx_block;
 pub mod ctx_chain;
 pub mod ctx_place;
+pub mod ctx_service;
 pub mod ctx_url;
 pub mod ctx_wallet;
 pub mod dex_venues;

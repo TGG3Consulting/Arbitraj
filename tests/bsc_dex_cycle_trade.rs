@@ -110,6 +110,7 @@ fn signal(p: &Parts) -> DexCycle {
         executable: true,
         exec_note: None,
         block: 130_521_896,
+        flash: None,
     }
 }
 

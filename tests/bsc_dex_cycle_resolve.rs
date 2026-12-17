@@ -110,6 +110,7 @@ fn req(base: Address, ticker: &str, input: i64) -> CycleTradeRequest {
         executable: true,
         exec_note: None,
         block: 0,
+        flash: None,
     };
     CycleTradeRequest {
         venue: VenueId("bsc_dex".into()),
@@ -136,6 +137,9 @@ async fn ctx(tag: &str) -> Ctx {
             pace: Default::default(),
             failover: Default::default(),
             evm_chain: Default::default(),
+            service: None,
+            urgent: Default::default(),
+            convert: false,
             place: arb::venues::bsc_dex::ctx::Place::BSC,
             chains: Default::default(),
             account: None,

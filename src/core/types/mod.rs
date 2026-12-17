@@ -75,7 +75,7 @@ pub use control::{
 pub use cost::{Cost, CostKind, DexRoute, RouteHop, RouteLeg, RouteMode, RouteStep, RouterFeeMode};
 pub use cycle_trade::{CycleQuote, CycleTradeRequest, CycleTradeResult};
 pub use delist::{DelistItem, Delistings};
-pub use dex_cycle::{DexCycle, DexCycleHop};
+pub use dex_cycle::{DexCycle, DexCycleHop, FlashInfo};
 pub use dex_graph::{DexGraphFull, DexGraphRound, DexGraphState};
 pub use directory::{
     DirectoryPool, DirectoryStatus, DirectoryToken, FactoryScan, IndexerDex, PoolDirectory,

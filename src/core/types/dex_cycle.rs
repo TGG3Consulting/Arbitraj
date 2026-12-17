@@ -10,6 +10,10 @@
 //! От чего зависит: core/types/market.rs, core/types/pool.rs, alloy-primitives, rust_decimal.
 //! Настройки: нет.
 //!
+//! Решение 566 (стык этапа 0): необязательное поле flash (None не пишется в JSON — ответы и записи байт в байт прежние) —
+//! кредитор и комиссия займа цикла режима займа (флеш-займ через
+//! контракт-заёмщик FlashCycle); None — режим кошелька, как раньше. Заполняет адаптер с этапа 6 (dexdex/6-flash-exec).
+//!
 //! Это стык: менять только через запрос на изменение стыка (docs/AGENTS.md).
 
 use alloy_primitives::Address;
@@ -77,4 +81,18 @@ pub struct DexCycle {
     pub exec_note: Option<String>,
     /// Блок, по состоянию которого посчитан цикл (минимальный среди пулов маршрута).
     pub block: u64,
+    /// Решение 566: цикл режима займа — выбранный кредитор и комиссия займа в базовой монете. None — режим кошелька
+    /// (вход с кошелька, решение 124); старые записи без поля читаются как None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flash: Option<FlashInfo>,
+}
+
+/// Решение 566: займ цикла DEX ↔ DEX — у кого и сколько стоит. Комиссия прочитана с контракта кредитора (не из
+/// настройки) и уже вычтена из чистой прибыли сигнала.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FlashInfo {
+    /// Кредитор: вид и адрес из dex_dex.lenders (например «aave_v3 0x…»).
+    pub lender: String,
+    /// Комиссия займа, базовая монета.
+    pub fee_base: Decimal,
 }

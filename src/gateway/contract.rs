@@ -1164,6 +1164,78 @@ pub trait Venue: Send + Sync {
         ))
     }
 
+    // Решения 563, 566, 571 (стык этапа 0, ветка dexdex/0-docs-stubs): объявления DEX ↔ DEX без бирж — вселенная пулов,
+    // заёмщик FlashCycle, обмен выручки. По умолчанию NotApplicable (биржи их не реализуют); адаптер DEX реализует с
+    // этапов 2 и 6 (venues/bsc_dex/venue_flash.rs, venue_convert.rs). До этого ядро их не зовёт — поведение прежнее.
+
+    /// Решение 563: запуск службы вселенной пулов DEX ↔ DEX площадки (перечисление, импорт, хвост своего узла, свои
+    /// слушатели); ядро зовёт один раз в начале задачи циклов площадки и отдаёт толчок: изменение пулов вселенной →
+    /// kick.notify_one(). Служба сама следит за dex_dex.enabled. Ошибки: NotApplicable — не DEX.
+    async fn dex_universe(&self, kick: std::sync::Arc<tokio::sync::Notify>) -> GatewayResult<()> {
+        let _ = kick;
+        Err(no_dexdex(self.id()))
+    }
+
+    /// Решение 566: оценка развёртывания контракта-заёмщика FlashCycle с кошелька окружения (как dex_executor_quote:
+    /// газ, цена, стоимость, будущий адрес, SHA-256 кода создания). Ничего не отправляет. Ошибки: NotApplicable — не DEX;
+    /// ключ, каналы, узел.
+    async fn dex_borrower_quote(&self) -> GatewayResult<crate::core::types::ExecutorDeployQuote> {
+        Err(no_dexdex(self.id()))
+    }
+
+    /// Решение 566: развёртывание заёмщика FlashCycle кошельком окружения — только по подтверждению человека (SHA-256 и
+    /// адрес обёртки из оценки, как dex_executor_deploy). Ошибки: NotApplicable — не DEX; QuoteMismatch; ключ, каналы,
+    /// узел; отказ, если кошелёк привязан к строке не DEX ↔ DEX (Б3).
+    async fn dex_borrower_deploy(
+        &self,
+        sha256: String,
+        wnative: alloy_primitives::Address,
+    ) -> GatewayResult<crate::core::types::ExecutorDeployed> {
+        let _ = (sha256, wnative);
+        Err(no_dexdex(self.id()))
+    }
+
+    /// Решение 566: «Проверить подключение» заёмщика FlashCycle кошелька окружения — код = артефакт, исполнитель внутри
+    /// и его версия, владельцы. Возвращает: ConnectionCheck (что именно не сошлось). Ошибки: NotApplicable — не DEX.
+    async fn check_borrower(&self) -> GatewayResult<ConnectionCheck> {
+        Err(no_dexdex(self.id()))
+    }
+
+    /// Решение 571: котировка обмена выручки qty монеты base в валюту currency (dex_dex.proceeds_token) по графу
+    /// вселенной пулов. Возвращает: Quote. Ошибки: NotApplicable — не DEX; NoRoute, StaleData, узел.
+    async fn dex_convert_quote(
+        &self,
+        currency: &Asset,
+        base: &Asset,
+        qty: Decimal,
+    ) -> GatewayResult<Quote> {
+        let _ = (currency, base, qty);
+        Err(no_dexdex(self.id()))
+    }
+
+    /// Решение 571: сделка обмена выручки в валюту currency — отдельная сделка после закрытия цикла, существующими
+    /// формами кошелька, один раз без повторов. Ошибки: NotApplicable — не DEX; как у trade.
+    async fn dex_convert_trade(
+        &self,
+        currency: &Asset,
+        req: TradeRequest,
+    ) -> GatewayResult<TradeResult> {
+        let _ = (currency, req);
+        Err(no_dexdex(self.id()))
+    }
+
+    /// Решение 571: окончательный итог обмена выручки с неизвестным исходом по «чем найти» (как resolve_trade).
+    /// Возвращает: Some(итог) или None — пока не установлен. Ошибки: по умолчанию NotApplicable — исход выясняет человек.
+    async fn dex_convert_resolve(
+        &self,
+        currency: &Asset,
+        req: TradeRequest,
+        pending: &super::pending::PendingRef,
+    ) -> GatewayResult<Option<TradeResult>> {
+        let _ = (currency, req, pending);
+        Err(no_dexdex(self.id()))
+    }
+
     /// Ядро больше не ждёт депозит монеты на эту площадку (вывод на её адрес не состоялся или прерван):
     /// площадка снимает ожидание поступления. Ошибок нет у тех, кому это не нужно (биржа — ничего не делает).
     async fn deposit_abandoned(&self, asset: &Asset) -> GatewayResult<()> {
@@ -1383,4 +1455,14 @@ pub trait Venue: Send + Sync {
             "ответ REST стаканом пары не ставится — адаптер этого не умеет",
         ))
     }
+}
+
+/// Решения 563, 566, 571: ответ «не применимо» для объявлений DEX ↔ DEX без бирж у площадки, которая их не реализует.
+/// Принимает: id площадки. Возвращает: ошибку NotApplicable.
+fn no_dexdex(venue: VenueId) -> GatewayError {
+    GatewayError::new(
+        ErrorCode::NotApplicable,
+        Some(venue),
+        "у площадки нет DEX ↔ DEX без бирж (вселенная, заёмщик, обмен выручки)",
+    )
 }

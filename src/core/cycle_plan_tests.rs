@@ -37,6 +37,7 @@ fn cycle(base: Address, ticker: &str) -> DexCycle {
         executable: true,
         exec_note: None,
         block: 0,
+        flash: None,
     }
 }
 

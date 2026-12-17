@@ -201,6 +201,9 @@ pub async fn quote(
         bnb_usdt: r.bnb_usdt,
         wallet_base,
         form: form.text(),
+        // Решение 566 (стык этапа 0): режим кошелька — займа нет.
+        loan_fee_base: Decimal::ZERO,
+        loan_cap: None,
     })
 }
 

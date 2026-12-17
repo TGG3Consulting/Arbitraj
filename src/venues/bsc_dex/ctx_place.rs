@@ -115,6 +115,7 @@ impl Ctx {
 
     /// Решение 435 (433-к): окружение другой площадки DEX того же процесса — те же настройки, секреты, HTTP, журнал и
     /// сырые сообщения; своё: площадка, очередь узла, резервный узел, подтверждённые сети, справочник; без счёта.
+    /// Решение 570: окружение рынка (service = None), свой счётчик уступки urgent; convert = false (решение 571).
     /// Принимает: id площадки (из dex.venues, строка живёт весь процесс). Ошибок нет.
     pub fn for_place(&self, id: &'static str) -> Ctx {
         Ctx {
@@ -127,6 +128,9 @@ impl Ctx {
             chains: Default::default(),
             index: Default::default(),
             evm_chain: Default::default(),
+            service: None,
+            urgent: Default::default(),
+            convert: false,
             account: None,
             ..self.clone()
         }

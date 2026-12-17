@@ -239,5 +239,8 @@ pub fn finish(t: TradeResult, r: &Rates) -> CycleTradeResult {
         base_usdt: r.base_usdt,
         bnb_usdt: r.bnb_usdt,
         trade: t,
+        // Решение 566 (стык этапа 0): режим кошелька — займа нет.
+        loan_fee: Decimal::ZERO,
+        lender: None,
     }
 }

@@ -61,6 +61,14 @@ pub struct Ctx {
     /// Ревью t235 (решение 461): chainId сети площадки (dex.evm_chain_id) — ячейка горячего пути (ctx_chain.rs,
     /// Ctx::chain_id): без строк и замков, перечитывается по изменению настройки.
     pub evm_chain: super::ctx_chain::ChainCell,
+    /// Решение 570 (стык этапа 0): окружение служб вселенной DEX ↔ DEX — своя очередь к узлу; None — рынок, сделка и
+    /// котировка цикла (все окружения на этапе 0).
+    pub service: Option<super::ctx_service::ServiceQueue>,
+    /// Решение 570: запросы рынка площадки Trade/Check на узле — уступка узла службам (ctx_service.rs).
+    pub urgent: super::ctx_service::Urgent,
+    /// Решение 571 (стык этапа 0): окружение обмена выручки — exec_info отдаёт исполнитель кошелька, не заёмщика;
+    /// false везде, кроме окружения обмена (этап 6).
+    pub convert: bool,
 }
 
 impl Ctx {

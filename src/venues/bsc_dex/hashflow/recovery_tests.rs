@@ -54,6 +54,9 @@ pub(in crate::venues::bsc_dex) async fn parts(dir: &Path, id: u64, wallet: Addre
         pace: Default::default(),
         failover: Default::default(),
         evm_chain: Default::default(),
+        service: None,
+        urgent: Default::default(),
+        convert: false,
         place: Place {
             id: name(id).0,
             all: &["bsc_dex", "arb_dex", "base_dex", "eth_dex"],

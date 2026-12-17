@@ -8,6 +8,10 @@
 //! От чего зависит: core/types/{dex_cycle, trade}.rs, rust_decimal, serde.
 //! Настройки: нет.
 //!
+//! Решение 566 (стык этапа 0): необязательные поля займа — CycleQuote.loan_fee_base / loan_cap, CycleTradeResult.loan_fee
+//! / lender; у режима кошелька — 0 и None и в JSON не пишутся (записи и ответы байт в байт прежние). Заполняет адаптер
+//! с этапа 6 (dexdex/6-flash-exec).
+//!
 //! Это стык: менять только через запрос на изменение стыка (docs/AGENTS.md).
 
 use rust_decimal::Decimal;
@@ -39,6 +43,13 @@ pub struct CycleQuote {
     pub wallet_base: Option<Decimal>,
     /// Форма исполнения: «исполнитель 0x…» или «бандл свопов».
     pub form: String,
+    /// Решение 566: комиссия займа в базовой монете (режим займа); 0 — режим кошелька.
+    #[serde(default, skip_serializing_if = "Decimal::is_zero")]
+    pub loan_fee_base: Decimal,
+    /// Решение 566: сколько базовой монеты можно занять у выбранного кредитора сейчас (потолок входа режима займа);
+    /// None — режим кошелька.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loan_cap: Option<Decimal>,
 }
 
 /// Запрос сделки цикла: вход и граница выхода, посчитанные ядром (core/cycle_plan.rs).
@@ -68,4 +79,10 @@ pub struct CycleTradeResult {
     /// Курсы на момент сделки (из графа адаптера): USDT за 1 базовой и за 1 BNB.
     pub base_usdt: Decimal,
     pub bnb_usdt: Decimal,
+    /// Решение 566: комиссия займа по факту, базовая монета; 0 — режим кошелька.
+    #[serde(default, skip_serializing_if = "Decimal::is_zero")]
+    pub loan_fee: Decimal,
+    /// Решение 566: кредитор займа («вид адрес»); None — режим кошелька.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lender: Option<String>,
 }

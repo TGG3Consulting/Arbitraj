@@ -30,6 +30,8 @@ pub fn to_dex_cycle(venue: &VenueId, s: &CycleSignal) -> DexCycle {
         executable: s.executable,
         exec_note: s.exec_note.clone(),
         block: s.block,
+        // Решение 566 (стык этапа 0): сигнал режима кошелька — займа нет.
+        flash: None,
     }
 }
 

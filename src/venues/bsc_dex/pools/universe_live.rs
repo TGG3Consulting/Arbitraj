@@ -76,11 +76,11 @@ pub async fn run(
         let sel = universe_select::run(p.clone(), u.clone(), pools.clone(), select.clone(), own);
         tasks.push(tokio::spawn(sel));
         tasks.push(tokio::spawn(universe_watch::run(pools.clone(), tx.clone())));
-        // Пробуждение спящих — свой канал (review-2c Б1): читается после канала найденного, полный — пропуск.
+        // Пробуждение спящих — свой канал (review-2c Б1): читается после канала найденного; полон — ключи откладываются.
         let (wake_tx, mut wake_rx) = mpsc::channel::<Vec<UniPool>>(batch.max(1));
         let uw = u.clone();
-        let woken = move |n: usize, lost: usize| uw.note(|s| (s.woken, s.wake_dropped) = (s.woken + n, s.wake_dropped + lost));
-        tasks.push(tokio::spawn(universe_wake::run(pools.clone(), wake_tx, woken)));
+        let woken = move |n, lost, w| uw.note(|s| (s.woken, s.wake_dropped, s.wake_waiting) = (s.woken + n, s.wake_dropped + lost, w));
+        tasks.push(tokio::spawn(universe_wake::run(pools.clone(), wake_tx, (PENDING_MAX, batch), woken)));
         u.own.store(own, Ordering::Release);
         u.note(|s| s.shared_head = !own);
         select.notify_one();

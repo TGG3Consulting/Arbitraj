@@ -9,21 +9,29 @@
 //! 2. у видов, где у рынка тема ликвидности — обмен или Sync, пробуждение — настоящее добавление ликвидности: Solidly /
 //!    Aero Basic — Mint пула (подпись как у V2), Balancer V1 — LOG_JOIN, Uniswap V1 — AddLiquidity;
 //! 3. виды, у которых у рынка есть темы ликвидности (кроме исключённых: Metric, Bancor, Carbon, Mint Club, Rubicon,
-//!    Umbrae), тем пробуждения не теряют.
+//!    Umbrae), тем пробуждения не теряют;
+//! 4. суд по перепроверке 2в П1: отложенные пробуждения (pools/universe_wake_defer.rs) на ключах логов записанного блока
+//!    BSC (tests/data/receipts_2026-10-25, блок создания пары): без повторов, по порядку прихода, сверх предела — не
+//!    берутся и считаются, разбор освобождает место; ключ лога (universe_wake::keys) содержит адрес пула-источника.
 //!
 //! Подписи событий — канонические строки ABI (keccak256 считается здесь, независимо от кода):
 //! IUniswapV2Pair.sol, IUniswapV3PoolEvents.sol, IPancakeV3Pool, IPoolManager.sol (v4-core), ICLPoolManager.sol /
 //! IBinPoolManager.sol (infinity-core), IVault.sol (Balancer V2), BPool.sol (Balancer V1), uniswap_exchange.vy (V1),
 //! Curve StableSwap (TokenExchange), DODO V2 (DODOSwap), velodrome IPool.sol (Sync, Mint).
 //! Кто вызывает: cargo test.
-//! От чего зависит: config/first_run_dex.json, arb::venues::bsc_dex::pools::{families, events, universe_wake_topics}.
+//! От чего зависит: config/first_run_dex.json, tests/receipts_common, arb::venues::bsc_dex::pools::{families, events,
+//! universe_wake_topics, universe_wake_defer, universe_wake}.
+
+mod receipts_common;
 
 use std::collections::HashSet;
 
 use alloy_primitives::{B256, keccak256};
 use serde_json::Value;
 
-use arb::venues::bsc_dex::pools::{events, families, universe_wake_topics};
+use arb::venues::bsc_dex::node::receipts_chain::logs_of;
+use arb::venues::bsc_dex::pools::universe_wake_defer::Deferred;
+use arb::venues::bsc_dex::pools::{events, families, universe_wake, universe_wake_topics};
 
 /// Темы обмена (канонические подписи событий).
 fn swap_topics() -> HashSet<B256> {
@@ -123,4 +131,37 @@ fn swap_like_market_topics_are_replaced_by_liquidity_adds() {
         }
     }
     assert!(seen.contains("solidly") && seen.contains("balancer_v1") && seen.contains("uniswap_v1"), "{seen:?}");
+}
+
+#[test]
+fn deferred_wakes_keep_order_dedup_and_bound_on_recorded_block() {
+    let rec = receipts_common::load("responses.json");
+    let n = rec["created"].as_u64().unwrap();
+    let raw = logs_of(receipts_common::result(&rec, &format!("receipts {n}")).as_array().unwrap());
+    let logs: Vec<alloy::rpc::types::Log> = raw.iter().map(|l| serde_json::from_value(l.clone()).unwrap()).collect();
+    // Ключи в порядке прихода логов (адрес источника — как у спящего пула со своим адресом).
+    let mut order: Vec<String> = Vec::new();
+    for l in &logs {
+        let k = universe_wake::keys(l);
+        let own = format!("{:#x}", l.inner.address);
+        assert!(k.contains(&own), "ключи лога без адреса источника");
+        if !order.contains(&own) {
+            order.push(own);
+        }
+    }
+    assert!(order.len() >= 4 && logs.len() > order.len(), "логов {}, адресов {}", logs.len(), order.len());
+    let cap = order.len() / 2;
+    let mut d = Deferred::new(cap);
+    let all: Vec<String> = logs.iter().map(|l| format!("{:#x}", l.inner.address)).collect();
+    let lost = d.push(all.clone());
+    assert_eq!(d.len(), cap, "повторы адресов не занимают место");
+    assert_eq!(lost, all.iter().filter(|k| !order[..cap].contains(k)).count(), "не взято — только сверх предела");
+    assert_eq!(d.push(order[..cap].to_vec()), 0, "уже отложенные — без повторов и без счёта");
+    let first = d.take(2);
+    assert_eq!(first, order[..2].to_vec(), "по порядку прихода");
+    assert_eq!(d.push(order[cap..cap + 2].to_vec()), 0, "разбор освободил место");
+    let rest = d.take(usize::MAX);
+    assert_eq!(rest.len(), cap, "ждало {cap}");
+    assert_eq!(&rest[rest.len() - 2..], &order[cap..cap + 2]);
+    assert!(d.is_empty());
 }

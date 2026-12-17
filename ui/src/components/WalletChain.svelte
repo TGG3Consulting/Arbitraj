@@ -10,7 +10,7 @@
     c.executor_v3_classes), а не из общего поля кошелька (оно по площадке по умолчанию): иначе в блоке Arbitrum
     кнопка «Развернуть исполнитель» закрывалась/открывалась по статусу BSC.
   Кто вызывает: components/WalletRow.svelte.
-  От чего зависит: lib/api.js, lib/flight.js, components/{CheckConnection,ExecutorDeploy,ErrorText}.svelte.
+  От чего зависит: lib/api.js, lib/flight.js, components/{CheckConnection,ExecutorDeploy,BorrowerDeploy,ErrorText}.svelte.
   Настройки: dex.chain, dex.native_wrapped (только показ).
 -->
 <script>
@@ -32,6 +32,7 @@
   import RaindexSource from './RaindexSource.svelte';
   import DexalotSource from './DexalotSource.svelte';
   import ExecutorDeploy from './ExecutorDeploy.svelte';
+  import BorrowerDeploy from './BorrowerDeploy.svelte';
   import ErrorText from './ErrorText.svelte';
 
   /** w — кошелёк из GET /api/wallets; c — его строка сети (chains[]); unlocked; onchange. */
@@ -103,6 +104,7 @@
     <p class={features.nativeOk ? 'ok' : 'warn-text'}>Версия: {#if features.nativeOk}{c.executor_version} — нативная монета идёт через исполнитель (обёртка <code>{c.executor_wrapped}</code>){:else if features.native}{c.executor_version}, но обёртка <code>{c.executor_wrapped ?? 'не прочитана'}</code> ≠ dex.native_wrapped <code>{c.native_wrapped ?? 'не задана'}</code>{:else if c.executor_version === 'v1'}v1 — переразверните{:else}не сверена — нажмите «Проверить подключение» исполнителя{/if}</p>
   {/if}
   <ExecutorDeploy venue={c.venue} wallet={w.id} executor={c.executor ?? null} refused={c.executor_deploy_refused} classes={c.executor_v3_classes ?? []} ondone={onchange} />
+  <BorrowerDeploy venue={c.venue} wallet={w.id} flash={w.flash?.[c.venue] ?? null} ondone={onchange} />
   <form class="inline" onsubmit={(e) => { e.preventDefault(); setExec(exec); exec = ''; }}>
     <input bind:value={exec} placeholder="адрес уже развёрнутого исполнителя в этой сети (0x…)" />
     <button disabled={!exec}>Записать после проверки</button>

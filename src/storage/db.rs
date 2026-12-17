@@ -130,6 +130,15 @@ CREATE TABLE IF NOT EXISTS dex_wallet_exec (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (wallet, venue)
 );
+CREATE TABLE IF NOT EXISTS dex_wallet_flash (
+    wallet TEXT NOT NULL,
+    venue TEXT NOT NULL,
+    borrower TEXT NOT NULL,
+    executor TEXT,
+    version TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (wallet, venue)
+);
 CREATE TABLE IF NOT EXISTS dex_wallet_map (
     row TEXT PRIMARY KEY,
     wallet TEXT NOT NULL,

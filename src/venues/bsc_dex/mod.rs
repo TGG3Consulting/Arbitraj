@@ -78,9 +78,12 @@ pub mod secrets_wait;
 pub mod settings_wait;
 pub mod signal_epoch;
 pub mod tokens;
+pub mod tokens_convert;
 pub mod trade_path;
 pub mod venue;
 pub mod venue_account;
+mod venue_convert;
+mod venue_flash;
 #[cfg(test)]
 mod venue_stack_tests;
 pub mod wallet;

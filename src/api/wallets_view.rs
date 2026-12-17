@@ -148,6 +148,8 @@ pub async fn view(st: &AppState) -> Value {
             "open_deals": busy,
             "legacy": a.legacy().as_deref() == Some(w.id.as_str()),
             "chains": by_chain(st, &w, &nets, &chain_props).await,
+            // Решение 566: заёмщик FlashCycle по площадкам DEX (адрес, исполнитель, версия; без версии — не сверен).
+            "flash": w.flash,
         }));
     }
     let rows: Vec<Value> = rows(st)

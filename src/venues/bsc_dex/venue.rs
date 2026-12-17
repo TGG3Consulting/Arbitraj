@@ -842,6 +842,10 @@ impl Venue for BscDex {
         req: crate::core::types::CycleTradeRequest,
         executor: bool,
     ) -> GatewayResult<crate::core::types::DexDrySwap> {
+        // Решение 566: сигнал режима займа — сухая проба вызова flash заёмщика (venue_flash.rs).
+        if req.cycle.flash.is_some() {
+            return Ok(self.dry_flash(req, executor).await);
+        }
         let q = self.p.quoting();
         let mode = if executor {
             exec::executor::dry::DryMode::Executor
@@ -927,6 +931,26 @@ impl Venue for BscDex {
             .await;
         }
         Ok(c)
+    }
+
+    // Решения 566, 571: заёмщик FlashCycle и обмен выручки — venue_flash.rs, venue_convert.rs.
+    async fn dex_borrower_quote(&self) -> GatewayResult<crate::core::types::ExecutorDeployQuote> {
+        self.borrower_quote().await
+    }
+    async fn dex_borrower_deploy(&self, sha256: String, wnative: alloy_primitives::Address) -> GatewayResult<crate::core::types::ExecutorDeployed> {
+        self.borrower_deploy(sha256, wnative).await
+    }
+    async fn check_borrower(&self) -> GatewayResult<ConnectionCheck> {
+        Ok(self.borrower_check().await)
+    }
+    async fn dex_convert_quote(&self, currency: &Asset, base: &Asset, qty: Decimal) -> GatewayResult<Quote> {
+        self.convert_quote(currency, base, qty).await
+    }
+    async fn dex_convert_trade(&self, currency: &Asset, req: TradeRequest) -> GatewayResult<TradeResult> {
+        self.convert_trade(currency, req).await
+    }
+    async fn dex_convert_resolve(&self, currency: &Asset, req: TradeRequest, pending: &crate::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
+        self.convert_resolve(currency, req, pending).await
     }
 
     /// Каналы отправки (id области «канал») — send/channels.rs. Ошибок нет.

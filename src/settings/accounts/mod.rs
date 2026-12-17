@@ -20,6 +20,7 @@ pub mod chain_exec;
 pub mod db;
 pub mod edit;
 pub mod edit_list;
+pub mod edit_flash;
 pub mod edit_map;
 pub mod edit_version;
 pub mod migrate;
@@ -63,6 +64,10 @@ pub struct Wallet {
     /// выше, как до решения 432. В JSON — только если не пусто.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub chains: BTreeMap<String, chain_exec::ExecAt>,
+    /// Решение 566: заёмщик FlashCycle по площадкам DEX (id площадки → адрес, исполнитель, версия; таблица
+    /// dex_wallet_flash, edit_flash.rs). В JSON — только если не пусто.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub flash: BTreeMap<String, edit_flash::FlashAt>,
 }
 
 /// Всё состояние в памяти.
@@ -79,6 +84,8 @@ pub(crate) struct State {
     pub(crate) migrated: bool,
     /// Следующий номер id кошелька (id не переиспользуются: старые сделки и очередь ссылаются на id).
     pub(crate) next: u64,
+    /// Решение 566 (Б3): кошельки, привязанные к строкам не DEX ↔ DEX (пересчитывает publish — edit_flash::sealed).
+    pub(crate) foreign: std::collections::BTreeSet<String>,
 }
 
 /// Кошельки и маппинг. Дешёво клонируется.
@@ -106,7 +113,7 @@ impl Accounts {
     /// Решение 401 (ревью t186, Н1): снимок — заново после записи в память (вызывают места записи: edit.rs, edit_map.rs,
     /// migrate.rs). Ошибок нет.
     pub(crate) fn publish(&self) {
-        let st = self.read().clone();
+        let st = edit_flash::sealed(self.read().clone());
         self.snap.store(Arc::new(st));
     }
 

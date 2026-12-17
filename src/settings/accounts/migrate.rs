@@ -124,6 +124,7 @@ impl Accounts {
             queue_key: l.queue_key.to_string(),
             created_at: Utc::now().to_rfc3339(),
             chains: Default::default(),
+            flash: Default::default(),
         };
         self.insert_locked(w, by).await?;
         if l.executor.is_some() {

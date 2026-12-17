@@ -70,6 +70,8 @@ pub mod direct_route;
 pub mod ekubo_trade_state;
 pub mod emptiness;
 pub mod fills;
+pub mod flash_book;
+pub mod flash_pick;
 pub mod fluid_depth;
 pub(crate) mod frax_pricing;
 pub(super) mod ekubo_v2_pricing;

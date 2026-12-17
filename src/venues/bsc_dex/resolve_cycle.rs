@@ -13,6 +13,7 @@
 //! (ветка t42/small-fixes; resolve.rs → resolve_single.rs): квитанция отмены в блоке — «не исполнено» (TxNotIncluded,
 //! газ отмены в затраты ядра — core/cycle_deal.rs spend); nonce занят ни нашей, ни отменой — противоречие, человек;
 //! «чем найти» без хешей отмен (до этого поля) — как раньше: ждём до срока ядра, дальше человек.
+//! Решение 566 (Б5): цикл режима займа («чем найти» с FlashRef) в блоке — итог по CycleDone заёмщика (exec/flash_fact.rs).
 //! Кто вызывает: venue.rs (Venue::resolve_cycle) — ядро core/cycle_outcome.rs.
 //! От чего зависит: resolve.rs (trade), exec/{cycle_ref, cycle_steps, swap_ctx}.rs, parts.rs.
 //! Настройки: нет своих (через resolve_bundle.rs — send.replaced_confirm_blocks, feed.stale_after_ms).
@@ -43,8 +44,25 @@ pub async fn cycle(
         c = Some(super::send::tip_variants::proof(&p.ctx, &m).await?.parse);
     }
     let tr = cycle_steps::trade_request(&p.ctx, &req);
-    match super::resolve::trade(p, tr, pend).await? {
-        None => Ok(None),
-        Some(t) => cycle_ref::finish(&p.ctx, t, c.as_ref()).map(Some),
+    let t = match super::resolve::trade(p, tr, pend).await? {
+        None => return Ok(None),
+        Some(t) => t,
+    };
+    // Решение 566 (Б5): цикл займа в блоке — факт по событию CycleDone заёмщика (exec/flash_fact.rs), а не по переводам
+    // базы кошелька (их у займа нет, кроме прибыли); «не исполнено» — как у режима кошелька.
+    let flash = c.as_ref().and_then(|c| c.cycle.as_ref()).and_then(|x| x.flash.clone().map(|f| (f, x.rates())));
+    let included = t.chain.as_ref().is_some_and(|ch| ch.outcome == crate::core::types::TxOutcome::Included);
+    match flash {
+        Some((f, rates)) if included => {
+            let hash = match t.venue_ref.parse::<alloy_primitives::B256>() {
+                Ok(h) => h,
+                Err(_) => super::resolve::keys(p, pend)?.0,
+            };
+            let Some(rc) = super::resolve::receipt(p, hash).await? else { return Ok(None) };
+            let wallet = super::wallet::signer::address(&p.ctx)?;
+            let dec = p.tokens.decimals(&p.ctx, req.cycle.base).await?;
+            super::exec::flash_fact::apply(&p.ctx, t, &rc, (wallet, req.cycle.base, dec), &f, &rates).map(Some)
+        }
+        _ => cycle_ref::finish(&p.ctx, t, c.as_ref()).map(Some),
     }
 }

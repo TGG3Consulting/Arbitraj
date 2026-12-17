@@ -20,6 +20,7 @@
 //! Решение 438: knownAccounts пулов маршрута (блок плана, exec/pool_cond_read.rs) — в условную отправку секвенсора;
 //! пулы в условии и без него — журнал send.pool_cond (в фоне), TradeResult.executor и текст ошибки после отправки.
 //! Решение 439: итог отправки — в статистику условия пулов по режиму в действии (exec/pool_cond_stat.rs, в фоне).
+//! Решение 569 (Б5): отправка — в restart_row::scope (строка попыток nonce несёт id сделки цикла и «чем найти»).
 //! Кто вызывает: exec/cycle_trade.rs.
 //! От чего зависит: exec/executor/{call, callback_at, onchain, pool_pass, sim}.rs, exec/{cycle_steps, cycle_ref, swap_send, txs, result,
 //! pool_cond_read, pool_cond_row, pool_cond_stat}.rs,
@@ -167,6 +168,9 @@ pub async fn trade(
         env, &slot, (executor, c.data(), U256::ZERO), true, None, cap, (gas_tip, known),
     );
     let submit = super::super::send::tip_variants::with_trade(&tr, &sc, submit);
+    // Решение 569 (Б5, найденный дефект): строка попыток nonce с id сделки цикла, запросом и «чем найти» — выяснение после
+    // перезапуска (core/restart_cycle.rs → Venue::pending_for, resolve_cycle.rs), как у свопа (swap_send.rs send_swap).
+    let submit = super::restart_row::scope(tr.clone(), sc.clone(), submit);
     let res = crate::gateway::tip_budget::scope(budget, submit).await;
     // Решение 437 (3): итог — для доли чаевых, в фоне (сделка не ждёт разбора); решение 438 — с блоком плана.
     let plan_block = conds.as_ref().filter(|k| !k.known.is_empty()).map(|k| k.block);

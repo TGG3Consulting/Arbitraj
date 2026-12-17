@@ -9,7 +9,9 @@
 //! исполнитель — swap_rebuild → result::result; бандл — bundle_rebuild → bundle_trade::bundle_result; «не исполнено»
 //! бандла — bundle_rebuild::not_executed), затем здесь — cycle_steps::finish с курсами сделки. Решение 222 (баланс
 //! до/после) обычный путь цикла не применяет (venue.rs dex_cycle_trade) — и здесь нет.
-//! Кто вызывает: exec/cycle_exec.rs, exec/cycle_bundle_trade.rs (ctx), resolve_cycle.rs (finish), exec/swap_ctx.rs (поле).
+//! Решение 566 (Б5): у цикла займа — FlashRef (заёмщик, кредитор): позднее выяснение разбирает факт по CycleDone
+//! (resolve_cycle.rs → exec/flash_fact.rs).
+//! Кто вызывает: exec/cycle_exec.rs, exec/cycle_flash.rs, exec/cycle_bundle_trade.rs (ctx), resolve_cycle.rs (finish), exec/swap_ctx.rs (поле).
 //! От чего зависит: exec/{swap_ctx, cycle_steps}.rs, quote/cycle_cost.rs (Rates), core/types.
 //! Настройки: нет.
 
@@ -34,6 +36,17 @@ pub struct CycleRef {
     pub bnb_usdt: Decimal,
     /// BNB в базовой монете.
     pub bnb_in_base: Decimal,
+    /// Решение 566 (Б5): цикл режима займа — заёмщик и кредитор (итог — по событию CycleDone заёмщика, flash_fact.rs);
+    /// None — режим кошелька (старые записи читаются как None).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flash: Option<FlashRef>,
+}
+
+/// Решение 566: «чем найти» цикла займа — адрес заёмщика FlashCycle и кредитор («вид адрес»).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlashRef {
+    pub borrower: Address,
+    pub lender: String,
 }
 
 impl CycleRef {
@@ -43,6 +56,7 @@ impl CycleRef {
             base_usdt: r.base_usdt,
             bnb_usdt: r.bnb_usdt,
             bnb_in_base: r.bnb_in_base,
+            flash: None,
         }
     }
 
@@ -61,6 +75,16 @@ impl CycleRef {
 pub fn ctx(wallet: Address, base: Address, dec: u8, r: &Rates) -> SwapCtx {
     let mut c = SwapCtx::swap(wallet, (base, base), (dec, dec), &[], None, None);
     c.cycle = Some(CycleRef::of(r));
+    c
+}
+
+/// Что делает: решение 566 — контекст разбора цикла займа: как ctx, плюс заёмщик и кредитор (FlashRef). Принимает:
+/// кошелёк, (базовая, decimals), курсы, заёмщик, кредитор. Ошибок нет.
+pub fn ctx_flash(wallet: Address, (base, dec): (Address, u8), r: &Rates, borrower: Address, lender: String) -> SwapCtx {
+    let mut c = ctx(wallet, base, dec, r);
+    if let Some(x) = c.cycle.as_mut() {
+        x.flash = Some(FlashRef { borrower, lender });
+    }
     c
 }
 

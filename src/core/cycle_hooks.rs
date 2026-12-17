@@ -98,6 +98,25 @@ pub fn prepare(
     })
 }
 
+/// Что делает: суд по review-3 (небл., Я4 у обмена выручки) — резерв обмена переживает перезапуск: оценка резерва
+/// (worst_loss_usd) — в план сделки обмена ДО ledger::save, а каждая точная сумма крючка spend — в запись тела очередью
+/// писателя (как у цикла, patch). Резерва нет (один кошелёк в режиме кошелька) — крючок как есть. Принимает: ядро,
+/// сделку обмена, крючок резерва. Возвращает: крючок. Ошибок нет.
+pub fn persisted(core: &Core, deal: &mut super::deal::Deal, f: Spend) -> Spend {
+    let Some(w) = day_reserve::held(core, &deal.id) else { return f };
+    if let Some(p) = deal.plan.as_object_mut() {
+        p.insert(day_reserve::PLAN_FIELD.into(), serde_json::json!(w));
+    }
+    let base: Arc<str> = serde_json::to_string(&*deal).unwrap_or_default().into();
+    let (id, c): (Arc<str>, Core) = (deal.id.as_str().into(), core.clone());
+    Box::new(move |x: &SpendIn| {
+        f(x)?;
+        let (c2, id2, base2) = (c.clone(), id.clone(), base.clone());
+        super::persist::save_body_nowait(&c.inner.deps.db, super::ledger::KIND, id.clone(), move || patch(&c2, &id2, &base2));
+        Ok(())
+    })
+}
+
 /// Что делает: тело записи сделки с текущим резервом худшего убытка в плане (Я4) — в потоке писателя файла учёта.
 /// Принимает: ядро, id, готовое тело. Возвращает: тело. Ошибок нет (не разобрано — тело как есть).
 fn patch(core: &Core, id: &str, base: &str) -> String {

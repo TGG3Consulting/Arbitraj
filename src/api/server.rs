@@ -18,7 +18,7 @@ use tokio::net::TcpListener;
 use super::guard::{self, Guard};
 use super::state::AppState;
 use super::{
-    balances, cash_transfer, check, coins, control, core_api, delist, deposit_hold, dex, dex_dry,
+    balances, borrower, cash_transfer, check, coins, control, core_api, delist, deposit_hold, dex, dex_dry,
     dex_executor, dex_graph, dex_key, episodes, first_run, journal, pool_cond_stat, raw_log,
     report, rules, rules_meta, secrets, settings, settings_io, static_ui, tip_share, uncapped,
     venues, wallet_queue, wallets, wallets_dex, wallets_list, windows, ws,
@@ -86,6 +86,10 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
             "/api/venues/{id}/executor/deploy",
             post(dex_executor::deploy),
         )
+        .route("/api/venues/{id}/borrower/quote", get(borrower::quote))
+        .route("/api/venues/{id}/borrower/deploy", post(borrower::deploy))
+        .route("/api/check/borrower/{id}", post(borrower::check))
+        .route("/api/wallets/{id}/borrower", put(borrower::set))
         .route("/api/channels/{venue}", get(dex::channels))
         .route("/api/wallet-queue/{venue}", get(wallet_queue::get))
         .route(

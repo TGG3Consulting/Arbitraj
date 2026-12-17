@@ -176,13 +176,9 @@ async fn each(p: &Pools, list: Vec<PoolRef>, unsettled: bool) {
 /// Исполнители v3 кошельков. None — ни у одного кошелька нет v3 (проб нет, реестр не обходится) или данные пулов
 /// отстают (решение 72: вердикта нет). Ошибок нет.
 fn executors(p: &Pools) -> Option<Vec<Address>> {
-    let acc = p.ctx.settings.accounts();
     // Решение 432: исполнители этой площадки DEX (её сети).
-    let xs: Vec<Address> = acc
-        .wallets_at(p.ctx.place.id)
-        .iter()
-        .filter_map(pool_pass::v3)
-        .collect();
+    // Решение 566: и исполнители допущенных заёмщиков FlashCycle (check/pass_flash.rs).
+    let xs: Vec<Address> = super::pass_flash::pairs(&p.ctx).into_iter().map(|(_, x, _, _)| x).collect();
     (!xs.is_empty() && !p.lag.busy()).then_some(xs)
 }
 
@@ -230,10 +226,9 @@ async fn pool(p: &Pools, sources: &Sources, e: &Entry, unsettled: bool) {
     }
     let stable = e.family.proto == Proto::InfinityStable;
     let r = &e.pool.reference;
-    for w in p.ctx.settings.accounts().wallets_at(p.ctx.place.id) {
-        let Some(x) = pool_pass::v3(&w) else { continue };
+    // Решение 566: пары «исполнитель — владелец» — и исполнитель заёмщика FlashCycle (check/pass_flash.rs).
+    for (w, x, ver, owner) in super::pass_flash::pairs(&p.ctx) {
         // Решение 441 (ревью, п. 1): запись сверяется с кодом версии исполнителя этого кошелька (v3 или v4).
-        let ver = w.executor_version.as_deref().and_then(Version::parse);
         // Решение 461: и записью сети площадки (dex.evm_chain_id).
         let chain = live_proof::chain_of(&p.ctx);
         let accepted =
@@ -254,7 +249,7 @@ async fn pool(p: &Pools, sources: &Sources, e: &Entry, unsettled: bool) {
         if !exec_kind::via_executor(&ctx, e.family) {
             continue;
         }
-        let state = match pass_probe::run(p, &ctx, sources, e, (x, k, hooks)).await {
+        let state = match pass_probe::run(p, &ctx, sources, e, (x, k, hooks), owner).await {
             Ok((o, block)) => (state_of(o), block),
             // Сбой узла, настройки, ключа — прежний факт остаётся (в том числе метка отката сделки).
             Err(_) if prev.is_some() => continue,

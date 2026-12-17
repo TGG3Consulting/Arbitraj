@@ -17,7 +17,7 @@
     Решение 432: площадок DEX две и больше (поле chains) — баланс, проверка и исполнитель по каждой сети
     (components/WalletChain.svelte); одна — карточка прежняя.
   Кто вызывает: components/WalletList.svelte.
-  От чего зависит: lib/api.js, components/{CheckConnection,ExecutorDeploy,CopyAddr,ErrorText}.svelte.
+  От чего зависит: lib/api.js, components/{CheckConnection,ExecutorDeploy,BorrowerDeploy,CopyAddr,ErrorText}.svelte.
   Настройки: нет.
 -->
 <script>
@@ -39,6 +39,7 @@
   import RaindexSource from './RaindexSource.svelte';
   import DexalotSource from './DexalotSource.svelte';
   import ExecutorDeploy from './ExecutorDeploy.svelte';
+  import BorrowerDeploy from './BorrowerDeploy.svelte';
   import CopyAddr from './CopyAddr.svelte';
   import ErrorText from './ErrorText.svelte';
   import WalletChain from './WalletChain.svelte';
@@ -146,6 +147,7 @@
     <p class={features.nativeOk ? 'ok' : 'warn-text'}>Версия: {#if features.nativeOk}{w.executor_version} — нативная монета идёт через исполнитель (обёртка <code>{w.executor_wrapped}</code>){singletonNote}{:else if features.native}{w.executor_version}, но обёртка в исполнителе <code>{w.executor_wrapped ?? 'не прочитана'}</code> ≠ dex.native_wrapped <code>{w.native_wrapped ?? 'не задана'}</code> — нативная монета через исполнитель не идёт (ERC-20 — как обычно), переразверните при верной настройке{singletonNote}{:else if w.executor_version === 'v1'}v1 — нативная монета через форки не торгуется, переразверните{:else}не сверена — нажмите «Проверить подключение» исполнителя{/if}</p>
   {/if}
   {#if dex}<ExecutorDeploy venue={dex} wallet={w.id} executor={w.executor ?? null} refused={w.executor_deploy_refused} classes={w.executor_v3_classes ?? []} ondone={onchange} />{/if}
+  {#if dex}<BorrowerDeploy venue={dex} wallet={w.id} flash={w.flash?.[dex] ?? null} ondone={onchange} />{/if}
   <form class="inline" onsubmit={(e) => { e.preventDefault(); setExec(exec); exec = ''; }}>
     <input bind:value={exec} placeholder="адрес уже развёрнутого исполнителя (0x…)" />
     <button disabled={!exec}>Записать после проверки</button>

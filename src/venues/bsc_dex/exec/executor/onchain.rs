@@ -10,7 +10,8 @@
 //! сверяется с dex.native_wrapped (mod.rs::native_block); несовпадение — нативный BNB через исполнитель не идёт, причина
 //! в тексте проверки; ERC-20 путь не затронут.
 //! Успешная проверка помнится по паре (адрес, кошелёк) — до смены настройки или кошелька (другая пара — проверка
-//! заново); отказ не запоминается. Кнопка «Проверить подключение» исполнителя (экран площадки DEX) — probe.
+//! заново); отказ не запоминается. Решение 566 (Н24): память — карта по (площадка, исполнитель, кошелёк); Н5 — warm у
+//! кошелька с допущенным заёмщиком сверяет пару через exec/flash/onchain.rs. Кнопка «Проверить подключение» исполнителя (экран площадки DEX) — probe.
 //! Кто вызывает: exec/executor/{trade, dry}.rs (ensure), venue.rs (check_executor → probe).
 //! От чего зависит: exec/executor/{code, deploy_gate, live_proof, mod}.rs, node/rpc.rs, wallet/signer.rs, settings/accounts (версия у кошелька).
 //! Настройки: exec.executor_address [bsc_dex].
@@ -35,7 +36,10 @@ use super::{deploy_gate, live_proof};
 /// же адресом в другой сети — другой контракт), версия кода по адресу и (ревью 272 А1) обёртка из хранилища v2 (None у
 /// v1).
 type Checked = (&'static str, Address, Address, Version, Option<Address>);
-static CHECKED: Mutex<Option<Checked>> = Mutex::new(None);
+/// Решение 566 (Н24): одна ячейка стала картой по (площадка, исполнитель, кошелёк) с тем же значением и тем же правилом
+/// попадания — при X кошельках, чередующихся по сделкам, код исполнителя на пути сделки не перечитывается.
+static CHECKED: Mutex<std::collections::BTreeMap<(&'static str, Address, Address), Checked>> =
+    Mutex::new(std::collections::BTreeMap::new());
 
 type ChainExecutor = (u64, Address);
 type OwnerAndWrapper = (Address, Option<Address>);
@@ -68,6 +72,11 @@ fn remember_atomic(ctx: &Ctx, executor: Address, wallet: Address, v: Version, wr
 /// Eagerly inspect new V6 mappings, and retry after secrets become available.
 /// An unknown contract still goes through the ordinary full inspection.
 pub(crate) async fn warm(ctx: &Ctx) {
+    // Решение 566 (Н5): у кошелька с допущенным заёмщиком exec_info — исполнитель заёмщика (его владелец — заёмщик, не
+    // кошелёк): сверяется парой через exec/flash/onchain.rs (итог помнится, повторных безуспешных сверок нет).
+    if ctx.borrower().is_some() {
+        return super::super::flash::onchain::warm(ctx).await;
+    }
     let Some((executor, version)) = ctx.exec_info() else { return };
     if version.is_some_and(|v| v != Version::V6) || atomic_owner(ctx,executor).is_some() { return; }
     if let Ok(wallet) = signer::address(ctx) {
@@ -84,7 +93,10 @@ pub async fn ensure(ctx: &Ctx, executor: Address, wallet: Address) -> GatewayRes
     let verified = ctx.int("dex.evm_chain_id").ok().and_then(|chain| ctx.evm_chain.atomic_executors().get(chain, executor))
         .filter(|(owner,_)| *owner == wallet)
         .map(|(_,wrapped)| (ctx.place.id, executor, wallet, Version::V6, wrapped));
-    let hit = verified.or_else(|| (*CHECKED.lock().unwrap_or_else(|p| p.into_inner())).filter(|x| x.3 != Version::V6));
+    let hit = verified.or_else(|| {
+        let m = CHECKED.lock().unwrap_or_else(|p| p.into_inner());
+        m.get(&(ctx.place.id, executor, wallet)).copied().filter(|x| x.3 != Version::V6)
+    });
     if let Some((at, x, w, v, wrapped)) = hit
         && (at, x, w) == (ctx.place.id, executor, wallet)
     {
@@ -101,8 +113,8 @@ pub async fn ensure(ctx: &Ctx, executor: Address, wallet: Address) -> GatewayRes
     match inspect(ctx, executor, wallet).await? {
         Ok((_, v, wrapped)) => {
             remember_atomic(ctx, executor, wallet, v, wrapped);
-            *CHECKED.lock().unwrap_or_else(|p| p.into_inner()) =
-                Some((ctx.place.id, executor, wallet, v, wrapped));
+            CHECKED.lock().unwrap_or_else(|p| p.into_inner())
+                .insert((ctx.place.id, executor, wallet), (ctx.place.id, executor, wallet, v, wrapped));
             remember(ctx, executor, v, wrapped).await;
             Ok(v)
         }
@@ -153,7 +165,7 @@ async fn remember(ctx: &Ctx, executor: Address, v: Version, wrapped: Option<Addr
 
 /// Сверка с узла (без памяти). Возвращает: Ok((описание, версия, обёртка из слота wnative — только v2)) или Err(точная
 /// причина). Ошибки: Internal (артефакт), узел.
-pub(super) async fn inspect(
+pub(crate) async fn inspect(
     ctx: &Ctx,
     executor: Address,
     wallet: Address,

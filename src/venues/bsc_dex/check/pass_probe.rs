@@ -42,7 +42,8 @@ use super::state::PoolTaxes;
 use super::taxes_util::{Sources, quote_source};
 
 /// Проба пула через исполнитель кошелька. Принимает: состояние пулов, окружение кошелька (счёт с исполнителем v3),
-/// источники встречного токена прохода, пул, (адрес исполнителя, вид шага, крючок ключа).
+/// источники встречного токена прохода, пул, (адрес исполнителя, вид шага, крючок ключа), владельца исполнителя (None —
+/// кошелёк; решение 566 — заёмщик FlashCycle).
 /// Возвращает: итог и блок пробы (None — до узла не дошла). Ошибки: настройки, ключ кошелька, узел, нет пула-источника,
 /// откат подготовки (NoRoute) — вызывающий оставляет прежний факт (нет прежнего — «не проверено» с этой причиной).
 pub async fn run(
@@ -51,12 +52,17 @@ pub async fn run(
     sources: &Sources,
     e: &Entry,
     (x, k, hooks): (Address, ExecKind, Address),
+    owner: Option<Address>,
 ) -> GatewayResult<(Outcome, Option<u64>)> {
     if let Some(why) = taxed(p.checks.pool(&e.pool.reference).taxes.as_ref()) {
         return Ok((Outcome::Unchecked(why), None));
     }
     let max = ctx.dec("dex.quoter_max_diff_pct")?;
-    let wallet = signer::address(ctx)?;
+    // Решение 566: исполнитель заёмщика FlashCycle — проба от владельца исполнителя (заёмщика), не от кошелька.
+    let wallet = match owner {
+        Some(o) => o,
+        None => signer::address(ctx)?,
+    };
     let usdt = p.tokens.usdt(ctx)?;
     let usdt_dec = p.tokens.decimals(ctx, usdt).await?;
     let probe = num::to_units(ctx.dec("check.probe_usdt")?, usdt_dec).ok_or_else(|| {

@@ -120,7 +120,7 @@ pub async fn run(core: Core, pot: String, cfg: Cfg, mut claim: Claim, _run: Runn
     ));
     // Суд Р1: резерв худшего убытка обмена в дневном лимите пары — как у цикла (X > 1 или режим займа).
     let spend = match reserve(&core, &p.wallet, &deal, gas, native) {
-        Ok(f) => f,
+        Ok(f) => super::cycle_hooks::persisted(&core, &mut deal, f),
         Err(why) => {
             super::ledger::discard(&core, &deal.id);
             return tell(&core, &v, &pot, format!("копится: {why}"));

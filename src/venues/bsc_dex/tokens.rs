@@ -45,6 +45,8 @@ pub struct Tokens {
     decimals: Arc<RwLock<HashMap<Address, u8>>>,
     /// Решение 239: копия на момент снимка — decimals только из памяти, без узла.
     pinned: bool,
+    /// Решение 571: окружение обмена выручки — usdt() отдаёт валюту dex_dex.proceeds_token (tokens_convert.rs).
+    pub(super) anchor: Option<Address>,
 }
 
 impl Tokens {
@@ -93,6 +95,9 @@ impl Tokens {
     /// Адрес USDT — монеты с тикером venue.quote_asset [bsc_dex] из подписки ядра (адрес — из API биржи).
     /// Ошибки: NotConfigured — тикер не задан или такой монеты с адресом в подписке нет.
     pub fn usdt(&self, ctx: &Ctx) -> GatewayResult<Address> {
+        if let Some(a) = self.anchor {
+            return Ok(a);
+        }
         let generation = ctx.settings.generation();
         let venue = ctx.place.id;
         if let Some((place, revision, addr)) =
@@ -172,6 +177,7 @@ impl Tokens {
                     .clone(),
             )),
             pinned: true,
+            anchor: self.anchor,
         }
     }
 

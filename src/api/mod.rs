@@ -5,6 +5,7 @@
 //! Настройки: нет своих; адрес — аргумент запуска --listen.
 
 pub mod balances;
+pub mod borrower;
 pub mod cash_transfer;
 pub mod check;
 pub mod coins;

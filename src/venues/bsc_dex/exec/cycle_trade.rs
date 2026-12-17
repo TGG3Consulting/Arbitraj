@@ -9,6 +9,8 @@
 //! Решение 438: при канале sequencer с окном (send/pool_cond_mode.rs wanted; решение 439 — только режим pools) на том
 //! же блоке перечтения читается условие пулов маршрута (knownAccounts) — его берёт исполнитель; пометка условия
 //! остаётся в executor после подписи.
+//! Решение 566: сигнал режима займа (cycle.flash) — форма Flash (exec/cycle_flash.rs), баланс базы кошелька не
+//! читается (И12); заёмщика нет — отказ «режим сменился» (cycle_gate::form_of).
 //! Кто вызывает: venue.rs (dex_cycle_trade).
 //! От чего зависит: exec/{cycle_gate, cycle_exec, cycle_bundle_trade, cycle_steps, pool_cond_read, result}.rs,
 //! send/pool_cond_mode.rs, quote/{cycle_legs,
@@ -30,6 +32,8 @@ use super::{cycle_bundle_trade, cycle_exec, cycle_steps, pool_cond_read};
 pub const BY_CYCLE_EXECUTOR: &str = "свой сборщик: цикл через исполнитель";
 /// Подпись исполнителя цикла бандлом (решение 84).
 pub const BY_CYCLE_BUNDLE: &str = "свой сборщик: цикл бандлом";
+/// Решение 566: подпись исполнителя цикла займа (заёмщик FlashCycle).
+pub const BY_CYCLE_FLASH: &str = "свой сборщик: цикл на займе";
 
 /// Сделка цикла. Принимает: котировку, окружение отправки, очередь кошелька, запрос ядра. Возвращает: итог с фактом.
 /// Ошибки: NoRoute (гейт закрыт, цикл не исполним, проба откатилась), QuoteMismatch (ниже границы, газ съел прибыль),
@@ -75,7 +79,11 @@ pub async fn trade(
         )
     })();
     let wallet = signer::address(ctx)?;
-    let have = balances::token_units(ctx, req.cycle.base, wallet).await?;
+    // Решение 566 (И12): режим займа деньги кошелька не берёт — баланс базы не нужен.
+    let have = match req.cycle.flash {
+        None => balances::token_units(ctx, req.cycle.base, wallet).await?,
+        Some(_) => alloy_primitives::U256::MAX,
+    };
     let need = cycle_steps::units(ctx, req.input, legs[0].dec_in)?;
     if have < need {
         let why = format!(
@@ -84,7 +92,11 @@ pub async fn trade(
         );
         return Err(ctx.err(ErrorCode::InsufficientBalance, why));
     }
-    let (res, by) = match cycle_gate::form(ctx, &legs)? {
+    let (res, by) = match cycle_gate::form_of(ctx, &legs, req.cycle.flash.is_some())? {
+        Form::Flash(b, x) => (
+            super::cycle_flash::trade(q, env, nonces, &req, legs, (b, x, rates)).await,
+            BY_CYCLE_FLASH,
+        ),
         Form::Executor(x) => (
             cycle_exec::trade(q, env, nonces, &req, legs, (x, rates, conds, rate_deadline)).await,
             BY_CYCLE_EXECUTOR,

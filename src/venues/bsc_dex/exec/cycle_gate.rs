@@ -11,6 +11,7 @@
 //! - Ревью t181 (Н3): цикл с шагом пула менеджера (V4 / Infinity — шаги исполнителя v3), собираемый бандлом (a), — бандлом,
 //!   как у кошелька v2; исполнитель v3 — только когда бандла нет.
 //!
+//! - Решение 566 (К6): form_of — сигнал режима займа идёт только формой Flash (заёмщик кошелька), иначе отказ до отправки.
 //! Кто вызывает: exec/{cycle_trade, cycle_dry, cycle_bundle}.rs, quote/cycle_cost.rs.
 //! От чего зависит: exec/executor/{mod, entry}.rs, pools/{exec_kind, families}.rs, quote/route_calc.rs (Leg), send/mod.rs.
 //! Настройки: dex_dex.execute, exec.executor_address [bsc_dex]; dex.universal_router [DEX]; channel.*,
@@ -33,6 +34,8 @@ pub enum Form {
     Executor(Address),
     /// Атомарный бандл свопов через Universal Router (решение 84).
     Bundle,
+    /// Решение 566: одна транзакция заёмщика FlashCycle кошелька (адрес заёмщика, его исполнитель) — режим займа.
+    Flash(Address, Address),
 }
 
 impl Form {
@@ -41,6 +44,7 @@ impl Form {
         match self {
             Form::Executor(x) => format!("цикл: исполнитель {x:#x}"),
             Form::Bundle => "цикл: бандл свопов".into(),
+            Form::Flash(b, _) => format!("цикл: займ через заёмщик {b:#x}"),
         }
     }
 }
@@ -143,6 +147,23 @@ pub fn form(ctx: &Ctx, legs: &[Leg]) -> GatewayResult<Form> {
     };
     let why = format!("цикл не исполним: исполнитель — {exec_why}; бандл — {bundle_why}");
     Err(ctx.err(ErrorCode::NoRoute, why))
+}
+
+/// Решение 566 (К6, 4.9): форма сделки по сигналу. Сигнал режима займа (cycle.flash задан) — только допущенный заёмщик
+/// кошелька окружения (Ctx::borrower) и каждый шаг — шаг его исполнителя; заёмщика нет — отказ до отправки «режим
+/// сменился — пересчёт». flash = None — прежний выбор (form). Ошибки: NoRoute, как у form.
+pub fn form_of(ctx: &Ctx, legs: &[Leg], flash: bool) -> GatewayResult<Form> {
+    if !flash {
+        return form(ctx, legs);
+    }
+    let Some((b, x, _)) = ctx.borrower() else {
+        let why = format!("режим сменился — пересчёт: у кошелька «{}» нет допущенного заёмщика FlashCycle", ctx.wallet_name());
+        return Err(ctx.err(ErrorCode::NoRoute, why));
+    };
+    match legs.iter().find_map(|l| step_why(ctx, l)) {
+        None => Ok(Form::Flash(b, x)),
+        Some(w) => Err(ctx.err(ErrorCode::NoRoute, format!("цикл займа не исполним исполнителем заёмщика: {w}"))),
+    }
 }
 
 /// Почему шаг не идёт исполнителем (None — идёт): у вида пула нет шага исполнителя или пул внутри менеджера.

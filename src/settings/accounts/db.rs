@@ -45,6 +45,7 @@ impl Accounts {
                         executor_version: r.get(6)?,
                         executor_wrapped: r.get(7)?,
                         chains: BTreeMap::new(),
+                        flash: BTreeMap::new(),
                     })
                 })?;
                 for w in rows {
@@ -69,6 +70,8 @@ impl Accounts {
                         w.chains.insert(venue, x);
                     }
                 }
+                // Решение 566: заёмщики FlashCycle кошельков (edit_flash.rs).
+                super::edit_flash::load(c, &mut wallets)?;
                 let mut map = BTreeMap::new();
                 let mut q = c.prepare("SELECT row, wallet FROM dex_wallet_map")?;
                 for r in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))? {
@@ -93,6 +96,7 @@ impl Accounts {
                         .get(META_NEXT)
                         .and_then(|v| v.parse().ok())
                         .unwrap_or(1),
+                    foreign: Default::default(),
                 };
                 Ok((st, moved))
             })
@@ -101,7 +105,7 @@ impl Accounts {
             let text = format!("Маппинг кошельков: привязка DEX ↔ DEX → список из одного кошелька (решение 573): {}", moved.join("; "));
             let _ = journal.write(crate::storage::journal::Level::Info, super::edit::JOURNAL_KIND, None, text, None).await;
         }
-        let snap = Arc::new(arc_swap::ArcSwap::from_pointee(st.clone()));
+        let snap = Arc::new(arc_swap::ArcSwap::from_pointee(super::edit_flash::sealed(st.clone())));
         Ok(Self {
             db,
             journal,

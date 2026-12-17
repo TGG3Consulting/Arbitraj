@@ -9,6 +9,8 @@
 //! exec/executor/code.rs (Version).
 //! Решение 432: кошелёк, исполнитель и ключ очереди — глазами этой площадки DEX (settings/accounts/chain_exec.rs:
 //! wallet_at, with_wallet_at; площадка — Ctx.place, решение 435): у домашней площадки кошелька всё прежнее.
+//! Решение 566 (К9): exec_info у кошелька с допущенным заёмщиком FlashCycle — исполнитель заёмщика (exec/flash/mod.rs
+//! Ctx::borrower), кроме окружения обмена выручки (Ctx.convert).
 //! Настройки: нет (кошельки и маппинг — экран «Маппинг кошельков»).
 
 use alloy_primitives::Address;
@@ -100,7 +102,14 @@ impl Ctx {
     /// Решение 401 (ревью t186, Н1): горячий путь котировки — адрес исполнителя кошелька окружения и его сверенная
     /// версия одним чтением снимка кошельков без замка (Accounts::with_wallet), без копий и строк. Возвращает: None —
     /// кошелька или исполнителя нет, или адрес не разбирается; Some((адрес, None)) — версия не сверена. Ошибок нет.
+    /// Решение 566 (К9, Б3): у кошелька с допущенным заёмщиком FlashCycle — исполнитель заёмщика (тот, кто реально
+    /// исполнит цикл займа); в окружении обмена выручки (Ctx.convert, решение 571) — исполнитель кошелька.
     pub fn exec_info(&self) -> Option<(Address, Option<Version>)> {
+        if !self.convert
+            && let Some((_, x, v)) = self.borrower()
+        {
+            return Some((x, v));
+        }
         let acc = self.settings.accounts();
         acc.with_wallet_at(self.place.id, self.account.as_deref(), |found| {
             let w = found?;

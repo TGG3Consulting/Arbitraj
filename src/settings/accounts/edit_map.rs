@@ -96,6 +96,13 @@ impl Accounts {
         let name = |id: &str| self.wallet(id).map(|w| w.name).unwrap_or_else(|| id.into());
         if let Some(id) = wallet {
             self.must(id)?;
+            // Решение 566 (Б3, обе стороны): кошелёк с заёмщиком FlashCycle — только строки DEX ↔ DEX.
+            if !super::edit_flash::is_dex_dex(row) && self.has_flash(id) {
+                return Err(EditError::Invalid(format!(
+                    "у кошелька «{}» записан заёмщик FlashCycle — кошелёк только для DEX ↔ DEX (строка «{row}» не DEX ↔ DEX)",
+                    name(id)
+                )));
+            }
         }
         // Решение 540: новая база — строка только с сетью, кошелёк одной сети к строке другой сети не привязывается.
         self.clash(row, wallet)?;

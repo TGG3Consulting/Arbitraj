@@ -33,6 +33,7 @@ pub mod native_probe;
 pub mod native_probe_exec;
 pub mod pass_calls;
 pub mod pass_cycle;
+pub mod pass_flash;
 pub mod pass_judge;
 pub mod pass_probe;
 pub mod pool_facts_store;

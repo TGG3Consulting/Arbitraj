@@ -61,6 +61,7 @@ impl Accounts {
             queue_key: queue_key.to_string(),
             created_at: Utc::now().to_rfc3339(),
             chains: Default::default(),
+            flash: Default::default(),
         };
         self.insert_locked(w, by).await
     }

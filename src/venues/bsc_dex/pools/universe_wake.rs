@@ -7,9 +7,11 @@
 //! спящие пулы по ключам лога (keys: адрес источника; topics[1] как PoolId — V4/Infinity, как адрес — Balancer V3, его
 //! первые 20 байт — poolId Balancer V2) ОДНИМ обращением к universe.sqlite (Н2) → в СВОЙ канал пробуждения
 //! (universe_live.rs читает его после канала найденного — поиск новых пулов идёт первым); канал полон — ключи спящих
-//! откладываются (universe_wake_defer.rs: без повторов, предел — PENDING_MAX) и разбираются по порядку, когда в канале
-//! есть место (раньше новых событий); сверх предела ключ не берётся — счётчик UniStatus.wake_dropped, такой пул оценит
-//! следующее событие добавления ликвидности (проход волн его не подбирает: волна 2 идёт от места чтения).
+//! откладываются (universe_wake_defer.rs: без повторов, предел — PENDING_MAX; список — Universe.wake_later, переживает
+//! пересборку сеанса и смену настроек) и разбираются по порядку (drain), когда в канале есть место (раньше новых
+//! событий); ключи снимаются только после отправки. Сверх предела, а также при сбое чтения uni_sleep ключ не берётся —
+//! счётчик UniStatus.wake_dropped; такой пул оценит следующее событие добавления ликвидности (проход волн его не
+//! подбирает: волна 2 идёт от места чтения).
 //! Факт потока (Г-10, node-facts п. 3): Mint V2 + V3 за 1 000 блоков — BSC 368 + 171 (≈ 1,2 события/с), Base 15 + 832,
 //! Ethereum 73 + 700. Источник событий — как у пулов (bsc.pool_events_source: WebSocket или лента-последователь —
 //! Link::open). Изменение dex.* или источника — подписка пересобирается; обрыв — пауза venue.ws_reconnect_pause_ms.
@@ -31,7 +33,8 @@ use crate::storage::journal::Level;
 use super::super::node::source::Link;
 use super::listen::Pools;
 use super::universe_store::{self as store, UniPool};
-use super::universe_wake_defer::Deferred;
+use super::super::ctx::Ctx;
+use super::universe_wake_defer::Later;
 
 /// Темы пробуждения подключённых видов (universe_wake_topics.rs). Ошибок нет.
 pub fn topics(p: &Pools) -> Vec<B256> {
@@ -58,10 +61,15 @@ pub fn keys(log: &Log) -> Vec<String> {
     k
 }
 
-/// Работает до отмены (см. шапку). Принимает: Pools вселенной, канал пробуждения, (предел отложенных ключей, ключей за
-/// один разбор), счётчик (разбужено, не взято сверх предела, ждёт). Ошибок нет: причины — в журнал.
-pub async fn run(p: Pools, found: mpsc::Sender<Vec<UniPool>>, (cap, step): (usize, usize), woken: impl Fn(usize, usize, usize) + Send + Sync) {
-    let mut later = Deferred::new(cap);
+/// Работает до отмены (см. шапку). Принимает: Pools вселенной, канал пробуждения, (отложенные ключи вселенной, предел,
+/// ключей за один разбор), счётчик (разбужено, не взято, ждёт). Ошибок нет: причины — в журнал.
+pub async fn run(
+    p: Pools,
+    found: mpsc::Sender<Vec<UniPool>>,
+    (later, cap, step): (Later, usize, usize),
+    woken: impl Fn(usize, usize, usize) + Send + Sync,
+) {
+    lock(&later).set_cap(cap);
     let mut changes = p.ctx.watch(vec!["dex.".into(), "bsc.pool_events_source".into()]);
     loop {
         let t = topics(&p);
@@ -72,7 +80,7 @@ pub async fn run(p: Pools, found: mpsc::Sender<Vec<UniPool>>, (cap, step): (usiz
             continue;
         }
         let why = tokio::select! {
-            why = session(&p, &t, &found, (&mut later, step), &woken) => why,
+            why = session(&p, &t, &found, (&later, step), &woken) => why,
             c = changes.next_batch() => match c {
                 None => return,
                 Some(_) => continue,
@@ -95,7 +103,7 @@ async fn session(
     p: &Pools,
     topics: &[B256],
     found: &mpsc::Sender<Vec<UniPool>>,
-    (later, step): (&mut Deferred, usize),
+    (later, step): (&Later, usize),
     woken: &(impl Fn(usize, usize, usize) + Send + Sync),
 ) -> String {
     let conn = match Link::open(&p.ctx, &p.feed, &p.heads, &p.out, "universe-wake").await {
@@ -109,15 +117,10 @@ async fn session(
     loop {
         tokio::select! {
             biased;
-            permit = found.reserve(), if !later.is_empty() => {
-                let Ok(permit) = permit else { return "служба вселенной остановлена".into() };
-                let pools = sleeping(p, later.take(step)).await;
-                let n = pools.len();
-                if n > 0 {
-                    permit.send(pools);
-                }
-                woken(n, 0, later.len());
-            }
+            r = drain(&p.ctx, later, step, found), if !lock(later).is_empty() => match r {
+                Some((n, lost)) => woken(n, lost, lock(later).len()),
+                None => return "служба вселенной остановлена".into(),
+            },
             raw = sub.rx.recv() => {
                 let Some(raw) = raw else { break };
                 let Ok(log) = serde_json::from_str::<Log>(raw.get()) else { continue };
@@ -125,18 +128,20 @@ async fn session(
                 if log.removed {
                     continue;
                 }
-                let pools = sleeping(p, keys(&log)).await;
+                let Ok(pools) = sleeping(&p.ctx, keys(&log)).await else { continue };
                 if pools.is_empty() {
                     continue;
                 }
                 let n = pools.len();
                 // Отложенные ждут — новые встают за ними (порядок прихода).
-                let back = if later.is_empty() { found.try_send(pools) } else { Err(mpsc::error::TrySendError::Full(pools)) };
+                let waiting = !lock(later).is_empty();
+                let back = if waiting { Err(mpsc::error::TrySendError::Full(pools)) } else { found.try_send(pools) };
                 match back {
                     Ok(()) => woken(n, 0, 0),
                     Err(mpsc::error::TrySendError::Full(pools)) => {
-                        let lost = later.push(pools.iter().map(UniPool::sleep_key));
-                        woken(0, lost, later.len());
+                        let mut l = lock(later);
+                        let lost = l.push(pools.iter().map(UniPool::sleep_key));
+                        woken(0, lost, l.len());
                     }
                     Err(mpsc::error::TrySendError::Closed(_)) => return "служба вселенной остановлена".into(),
                 }
@@ -146,13 +151,37 @@ async fn session(
     conn.end_reason().unwrap_or_else(|| "подписка закрыта".into())
 }
 
-/// Спящие по ключам одним чтением uni_sleep; сбой базы — в журнал, пусто. Ошибок нет.
-async fn sleeping(p: &Pools, keys: Vec<String>) -> Vec<UniPool> {
-    match store::sleeping(&p.ctx, keys).await {
-        Ok(list) => list,
+/// Разбор отложенных (П2): ждёт места в канале, читает спящих первых до `step` ключей одним чтением uni_sleep, отправляет
+/// и только потом снимает ключи со списка — прерванный разбор (смена настроек, пересборка сеанса) ничего не теряет.
+/// Возвращает: (отправлено пулов, ключей снято без отправки — сбой чтения базы); None — канал закрыт. Ошибок нет.
+pub async fn drain(ctx: &Ctx, later: &Later, step: usize, found: &mpsc::Sender<Vec<UniPool>>) -> Option<(usize, usize)> {
+    let permit = found.reserve().await.ok()?;
+    let keys = lock(later).peek(step);
+    let (n, lost) = match sleeping(ctx, keys.clone()).await {
+        Ok(pools) if pools.is_empty() => (0, 0),
+        Ok(pools) => {
+            let n = pools.len();
+            permit.send(pools);
+            (n, 0)
+        }
+        Err(()) => (0, keys.len()),
+    };
+    lock(later).take(keys.len());
+    Some((n, lost))
+}
+
+/// Замок отложенных (отравленный — берётся как есть). Ошибок нет.
+fn lock(l: &Later) -> std::sync::MutexGuard<'_, super::universe_wake_defer::Deferred> {
+    l.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Спящие по ключам одним чтением uni_sleep. Ошибки: сбой базы — в журнал, Err(()).
+async fn sleeping(ctx: &Ctx, keys: Vec<String>) -> Result<Vec<UniPool>, ()> {
+    match store::sleeping(ctx, keys).await {
+        Ok(list) => Ok(list),
         Err(e) => {
-            p.ctx.log(Level::Warn, super::universe::KIND, e.message, None).await;
-            Vec::new()
+            ctx.log(Level::Warn, super::universe::KIND, e.message, None).await;
+            Err(())
         }
     }
 }

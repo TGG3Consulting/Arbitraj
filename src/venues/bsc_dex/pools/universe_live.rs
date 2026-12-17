@@ -80,7 +80,7 @@ pub async fn run(
         let (wake_tx, mut wake_rx) = mpsc::channel::<Vec<UniPool>>(batch.max(1));
         let uw = u.clone();
         let woken = move |n, lost, w| uw.note(|s| (s.woken, s.wake_dropped, s.wake_waiting) = (s.woken + n, s.wake_dropped + lost, w));
-        tasks.push(tokio::spawn(universe_wake::run(pools.clone(), wake_tx, (PENDING_MAX, batch), woken)));
+        tasks.push(tokio::spawn(universe_wake::run(pools.clone(), wake_tx, (u.wake_later.clone(), PENDING_MAX, batch), woken)));
         u.own.store(own, Ordering::Release);
         u.note(|s| s.shared_head = !own);
         select.notify_one();

@@ -39,7 +39,8 @@ use super::universe_store::{SRC_ENUM, UniPool};
 /// Ключи рынков, подтверждённые вселенной (суд С-2г-1 Б1): своя карта, рынок её не читает в поиске (ambient_directory
 /// scan берёт только свой справочник ctx.index.ambient); проверка и котировка пула (ambient_directory::resolve) спрашивают
 /// её последней — только для ключа, которого нет ни в справочнике рынка, ни среди dex.ambient_pool_indices.
-static OWN: LazyLock<RwLock<HashMap<(u64, Address, B256), Market>>> = LazyLock::new(Default::default);
+type Keys = HashMap<(u64, Address, B256), Market>;
+static OWN: LazyLock<RwLock<Keys>> = LazyLock::new(Default::default);
 
 /// Рынок ключа `id` из карты вселенной. Ошибок нет.
 pub(super) fn known(chain: u64, dex: Address, id: B256) -> Option<Market> {

@@ -123,7 +123,8 @@ fn keep(chain: u64, roles: Roles, book: Book) {
 
 /// Книга вселенной (суд С-2г-1 Б1): своя карта, не книга процесса рынка aqua_book.rs — рынок её не читает и в неё не
 /// пишет; заменяется целиком каждым проходом (без слияния и без копии книги рынка).
-static OWN: LazyLock<RwLock<HashMap<(u64, Address, Address), Arc<Book>>>> = LazyLock::new(Default::default);
+type Books = HashMap<(u64, Address, Address), Arc<Book>>;
+static OWN: LazyLock<RwLock<Books>> = LazyLock::new(Default::default);
 
 /// Программа ребра `id` пары `pair` из книги вселенной (для проверки и котировки пулов вселенной —
 /// aqua_directory::identity спрашивает её, только если ни книга рынка, ни dex.aqua_programs ребра не знают). Ошибок нет.

@@ -50,7 +50,7 @@ pub(super) async fn step(
             },
             depth,
         );
-        feed.deliver(&[], target);
+        feed.deliver_then_follow(Vec::new(), target); // этап 2б: рынку, затем вселенной (receipts_follow.rs)
         return Ok(true);
     };
     if target <= top.number {
@@ -100,7 +100,8 @@ pub(super) async fn step(
         return rewind(feed, ctx, chain, n).await.map(|_| false);
     }
     lag.passed(n);
-    let any = feed.deliver(&logs_of(&r), n);
+    // Этап 2б (review-2b, Б2): рынку — как раньше, затем вселенной своей задачей (receipts_follow.rs), без копии.
+    let any = feed.deliver_then_follow(logs_of(&r), n);
     chain.push(
         Block {
             number: n,

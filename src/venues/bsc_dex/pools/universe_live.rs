@@ -1,7 +1,9 @@
 //! Файл: venues/bsc_dex/pools/universe_live.rs
 //! Что делает: решение 563 (этап 2б DEX ↔ DEX, 4.1.2, 4.1.4 проекта; Г-11, Б1 п. 2, Б4) — сеанс слушателей вселенной:
-//! 1. связь с рынком (Parts.market_link, universe_link.rs): есть — общие голова и лента, нет (экземпляр без бирж) —
-//!    свои; признак Universe.own (котировка циклов на вселенной — universe_link.rs cycle_quoting);
+//! 1. связь с рынком (Parts.market_link, universe_link.rs): есть — общие голова и лента (лента — последователь,
+//!    node/receipts_follow.rs), нет и бирж сети по конфигурации нет (cex_configured) — свои; нет, а биржи включены —
+//!    сеанс ждёт публикации связи (без старта в чужом режиме); признак Universe.own (котировка циклов на вселенной —
+//!    universe_link.rs cycle_quoting);
 //! 2. Pools вселенной и задачи проверок (universe_pools.rs), читатель своего канала (universe_kick.rs), отбор кругов для
 //!    проверок и налоги монет (universe_select.rs), новые пулы в реальном времени (universe_watch.rs);
 //! 3. пулы, прошедшие предотбор раньше (SQLite uni_on), — подключаются заново без повторного предотбора;
@@ -27,6 +29,7 @@ use crate::storage::journal::Level;
 
 use super::super::parts::Parts;
 use super::super::parts_universe::Universe;
+use super::super::universe_link::cex_configured;
 use super::listen::Pools;
 use super::universe::KIND;
 use super::universe_attach::{self as att, Sink};
@@ -49,6 +52,18 @@ pub async fn run(
     let mut links = p.market_link.watch();
     loop {
         let link = links.borrow_and_update().clone();
+        // Суд по review-2b (небл.): без связи свои голова и лента — только если по конфигурации бирж сети нет; биржи
+        // включены (или ядро ещё не сообщило виды площадок) — ждём публикации связи, без старта в чужом режиме.
+        if link.is_none() && cex_configured(&p.ctx) != Some(false) {
+            u.note(|s| s.reason = Some(WAIT_MARKET.into()));
+            let mut w = super::super::settings_wait::watch(&p.ctx);
+            tokio::select! {
+                c = links.changed() => if c.is_err() { return },
+                n = w.next() => if n.is_none() { return },
+            }
+            continue;
+        }
+        u.note(|s| s.reason = None);
         let own = link.is_none();
         let (out, events) = mpsc::channel(4096);
         let pools = universe_pools::build(&p, &u, out, link.as_ref());
@@ -94,6 +109,9 @@ pub async fn run(
         }
     }
 }
+
+/// Причина «ждём рынок» (состояние службы, экран вселенной).
+const WAIT_MARKET: &str = "вселенная DEX ↔ DEX: биржи сети включены — ждём подписку на рынок (общие голова и лента)";
 
 /// Предел числа пулов, ждущих повторной оценки в памяти (≈ 200 байт на пул — ≈ 40 МБ).
 const PENDING_MAX: usize = 200_000;

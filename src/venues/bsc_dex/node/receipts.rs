@@ -50,6 +50,8 @@ pub(super) struct Inner {
     pub(super) nodes: Arc<super::receipts_nodes::Nodes>,
     /// Эпоха пересинхрона (решение 77): пропуск блоков будит пачки перечитать состояние пулов без разрыва подписок.
     pub(super) resync: watch::Sender<u64>,
+    /// Этап 2б (review-2b): последователь вселенной (receipts_follow.rs); None — нет.
+    pub(super) follow: super::receipts_follow::Follow,
 }
 
 impl Default for Inner {
@@ -63,6 +65,7 @@ impl Default for Inner {
             out: Mutex::default(),
             nodes: Arc::default(),
             resync: watch::channel(0).0,
+            follow: Default::default(),
         }
     }
 }
@@ -182,6 +185,8 @@ impl Feed {
         s.broken = Some(format!("{SOURCE}: {why}"));
         s.subs.clear();
         self.inner.last.send_replace(None);
+        drop(s);
+        self.forward(|| super::receipts_follow::Ev::Cut(why.to_string())); // этап 2б: и последователю вселенной
     }
 
     /// Задача ленты кончилась (источник сменён): следующая Feed::open запустит её снова. Ошибок нет.

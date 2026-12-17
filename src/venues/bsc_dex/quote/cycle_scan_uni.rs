@@ -60,8 +60,8 @@ pub async fn scan(
         return Ok(Vec::new());
     }
     let (max_len, max_cycles) = cycle_scan::limits(ctx)?;
-    let branches = u64::try_from(ctx.int("dex_dex.enum_max_branches")?).unwrap_or(0);
-    let ms = u64::try_from(ctx.int("dex_dex.enum_max_ms")?).unwrap_or(0);
+    let branches = ctx.int("dex_dex.enum_max_branches")?;
+    let ms = ctx.int("dex_dex.enum_max_ms")?;
     let cap_usd = ctx.dec("money.max_per_trade_usd")?;
     let anchor = usd_anchor::of(q).await?;
     let (snap, hydrated) = graph_read::graph_for(ctx, &q.reg, &q.tokens, anchor.dec)?;

@@ -6,7 +6,8 @@
 //! - Б3 в обе стороны (accounts_borrower_map): заёмщика не записать кошельку, привязанному к строке биржи; кошелёк с
 //!   заёмщиком не привязать к строке биржи; «допущен» (borrower_ok) — только после сверки (исполнитель и версия);
 //! - Я4 у обмена выручки (review-3, небл.): оценка резерва — в плане сделки обмена до записи (cycle_hooks::persisted),
-//!   при загрузке учёта резерв восстанавливается (day_reserve::restore).
+//!   при загрузке учёта резерв восстанавливается (day_reserve::restore);
+//! - З3 (этап 5): кошельку с допущенным заёмщиком — только сигналы займа (pick_for), обмен выручки с него — можно.
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: test_core.rs, cycle_wallets.rs, cycle_errors.rs, cycle_hooks.rs, day_reserve.rs,
@@ -137,4 +138,35 @@ async fn convert_reserve_survives_restart() {
     crate::core::ledger::save(&core, &d).await;
     super::day_reserve::restore(&core, &d);
     assert_eq!(super::day_reserve::held(&core, &d.id), Some(Decimal::new(5, 1)), "резерв восстановлен при загрузке");
+}
+
+/// З3 (этап 5): кошельку с допущенным заёмщиком — только сигналы займа; без заёмщика — только режима кошелька;
+/// обмен выручки (free без режима) с кошелька с заёмщиком не запрещён.
+#[tokio::test]
+async fn z3_wallet_with_borrower_takes_only_flash() {
+    let core = core("z3").await;
+    let v = two(&core).await;
+    let a = core.inner.deps.settings.accounts();
+    let (b, x) = ("0x00000000000000000000000000000000000000b1", "0x00000000000000000000000000000000000000e1");
+    a.set_borrower("bsc_dex", "w1", Some(b.into()), "тест").await.unwrap();
+    a.set_borrower_checked("bsc_dex", "w1", b, (Some(x.into()), Some("v6".into())), "тест").await.unwrap();
+    let list = super::cycle_wallets::list(&core, &v);
+    let mut c = cycle_of(&dos());
+    match super::cycle_wallets::pick_for(&core, &v, &c, &list) {
+        Ok(w) => assert_eq!(w.0, "w2", "цикл режима кошелька ушёл кошельку с заёмщиком"),
+        Err(_) => panic!("w2 свободен для режима кошелька"),
+    }
+    c.flash = Some(crate::core::types::FlashInfo { lender: "aave_v3 0x01".into(), fee_base: Decimal::ZERO });
+    match super::cycle_wallets::pick_for(&core, &v, &c, &list) {
+        Ok(w) => assert_eq!(w.0, "w1", "цикл займа не у кошелька с заёмщиком"),
+        Err(_) => panic!("w1 с заёмщиком свободен для займа"),
+    }
+    assert!(super::cycle_wallets::free(&core, &v, "w1", false), "обмен выручки с кошелька с заёмщиком запрещён");
+    a.set_borrower("bsc_dex", "w2", Some(b.into()), "тест").await.unwrap();
+    a.set_borrower_checked("bsc_dex", "w2", b, (Some(x.into()), Some("v6".into())), "тест").await.unwrap();
+    c.flash = None;
+    match super::cycle_wallets::pick_for(&core, &v, &c, &list) {
+        Err(Skip::Next(why)) => assert_eq!(why, super::cycle_wallets::ONLY_FLASH),
+        _ => panic!("у всех заёмщик — режим кошелька не берёт ни один, следующий кандидат"),
+    }
 }

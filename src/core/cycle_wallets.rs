@@ -5,7 +5,8 @@
 //! синхронно до tokio::spawn, снимается защитником Claim с Drop), и по последнему событию очереди nonce записи нет (Н23)
 //! или она Free без overdue (Busy, Halted, overdue — не свободен); (2) нет паузы кошелька (сверка, «N откатов циклов
 //! подряд», «исход неизвестен» — Risk.wallet_paused / wallet_outcome); (3) в режиме займа — у кошелька допущен свой
-//! заёмщик (borrower_ok), а у кошелька с заёмщиком — только режим займа (З3, этап 5: fits). Открытые сделки кошелька (Halted, CEX↔DEX) не участвуют (Я3); монета — замок coin_ride, как
+//! заёмщик (borrower_ok). З3 (этап 5): выбор кошелька циклу (pick_for) — ещё и fits: кошельку с заёмщиком только
+//! сигналы займа (free — без этого: обмен выручки идёт и с кошелька с заёмщиком). Открытые сделки кошелька (Halted, CEX↔DEX) не участвуют (Я3); монета — замок coin_ride, как
 //! раньше. Правило конфликта по пулам: пулы шагов и (кредитор, база) займа всех сделок в полёте + пулы обменов выручки;
 //! вторая сделка через тот же пул в том же окне не начинается (откатилась бы и сожгла газ), тот же цикл (тот же ключ =
 //! те же пулы) дважды не начнётся.
@@ -113,7 +114,7 @@ pub fn free(core: &Core, v: &VenueId, w: &str, flash: bool) -> bool {
         let r = lk(&core.inner.risk);
         r.wallet_paused.contains_key(&pk) || r.wallet_outcome.contains_key(&pk)
     };
-    !paused && fits(core, v, w, flash)
+    !paused && (!flash || borrower_ok(core, v, w))
 }
 
 /// З3 (суд «Этап 6 ПРИНЯТ», этап 5): режим сигнала подходит кошельку — кошельку с допущенным заёмщиком только сигналы
@@ -162,7 +163,7 @@ pub fn pick_for(
     if !list.iter().any(|w| fits(core, v, w, flash)) {
         return Err(Skip::Next(mode_why(flash).to_string()));
     }
-    if let Some(w) = list.iter().find(|w| free(core, v, w, flash)) {
+    if let Some(w) = list.iter().find(|w| fits(core, v, w, flash) && free(core, v, w, flash)) {
         return Ok(DexAccountId(w.clone()));
     }
     // Суд Р6: ни один кошелёк не в полёте — значит, все на паузе / очередь остановлена / нет заёмщика: в журнал —

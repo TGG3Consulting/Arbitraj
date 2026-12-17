@@ -67,8 +67,8 @@ impl Ladder {
             }
             for &i in g.edge_ids(u) {
                 let v = g.edge(i).other(u);
-                if !dist.contains_key(&v) {
-                    dist.insert(v, d + 1);
+                if let std::collections::hash_map::Entry::Vacant(e) = dist.entry(v) {
+                    e.insert(d + 1);
                     q.push_back(v);
                 }
             }

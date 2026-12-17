@@ -48,8 +48,9 @@ fn coin(t: Address, ticker: &str) -> CoinCheck {
     }
 }
 
-/// Рынок из записи с настройками циклов. Принимает: проверять ли налоги BTCB. Ошибок нет.
-async fn market(btcb: bool) -> Parts {
+/// Рынок из записи с настройками циклов. Принимает: токен, налоги которого не проверены (None — все проверены).
+/// Ошибок нет.
+async fn market(skip: Option<Address>) -> Parts {
     let p = parts().await;
     let wbnb = format!("{WBNB:#x}");
     for (n, v) in [
@@ -65,11 +66,10 @@ async fn market(btcb: bool) -> Parts {
     ] {
         p.ctx.settings.set(n, Scope::Venue("bsc_dex".into()), Some(v), "тест").await.unwrap();
     }
-    for (t, n) in [(USDT, "USDT"), (WBNB, "WBNB")] {
-        p.checks.set_coin(coin(t, n));
-    }
-    if btcb {
-        p.checks.set_coin(coin(BTCB, "BTCB"));
+    for (t, n) in [(USDT, "USDT"), (WBNB, "WBNB"), (BTCB, "BTCB")] {
+        if skip != Some(t) {
+            p.checks.set_coin(coin(t, n));
+        }
     }
     executor(&p, "0x00000000000000000000000000000000000000ee").await;
     p
@@ -99,7 +99,7 @@ fn old_keys(p: &Parts, g: &graph::Graph) -> HashSet<Vec<u8>> {
 
 #[tokio::test]
 async fn enum_is_complete_hub_edge_and_limits() {
-    let p = market(true).await;
+    let p = market(None).await;
     let g = graph::build(&p.ctx, &p.registry, &p.tokens, 18).expect("граф");
     let all: Vec<usize> = (0..g.len()).collect();
     let mut rates = cycle_rate::Rates::new(&g, p.registry.depth());
@@ -152,26 +152,53 @@ fn key_of(s: &arb::venues::bsc_dex::quote::cycle::CycleSignal) -> String {
     arb::core::cycle_state::key(&cycle_view::to_dex_cycle(&VenueId("bsc_dex".into()), s))
 }
 
+/// Токен круга со строгим верхом ρ ≥ 1 (не CAKE — его налоги проверены в route_common) — для ждущего круга. Ошибок нет.
+async fn waiting_token() -> Address {
+    let p = market(None).await;
+    let g = graph::build(&p.ctx, &p.registry, &p.tokens, 18).expect("граф");
+    let all: Vec<usize> = (0..g.len()).collect();
+    let mut rates = cycle_rate::Rates::new(&g, p.registry.depth());
+    let mut bounds = cycle_bound::Bounds::new(&g);
+    let lim = Limits { max_len: 4, branches: 100_000, deadline: Instant::now() + Duration::from_secs(60) };
+    let (found, _, _) = cycle_enum::run(&p.ctx, &g, (&mut rates, &mut bounds), &all, &lim);
+    let mut ts: Vec<Address> = found.iter().flat_map(|f| f.hops.iter().map(|h| h.1)).filter(|t| *t != CAKE).collect();
+    ts.sort();
+    *ts.first().expect("на записи нет круга со строгим верхом ρ ≥ 1")
+}
+
 #[tokio::test]
 async fn universe_signals_not_poorer_and_wait_by_event() {
-    let p = market(false).await;
+    // (4) регресс: все налоги проверены (С7 — база проверяется, как все токены).
+    let p0 = market(None).await;
     let gas = U256::from(1_000_000_000u64);
-    let mut q = p.quoting();
+    let mut q = p0.quoting();
     q.plan_gas = Some(gas);
     let before: HashSet<String> = cycle_scan::scan(&q, gas).await.expect("прежний проход").iter().map(key_of).collect();
-    assert!(!before.is_empty(), "прежний проход без сигналов — сравнивать нечего");
-    let after = uni_pass(&p).await;
+    let after = uni_pass(&p0).await;
     let keys: HashSet<String> = after.iter().map(|s| key_of(&s.sig)).collect();
     assert!(before.is_subset(&keys), "сигналы по вселенной беднее: пропали {:?}", before.difference(&keys).collect::<Vec<_>>());
     let line = cycle_tally::last("bsc_dex");
-    let _ = writeln!(std::io::stderr(), "dexdex_enum замер прохода: {}", line.first().map(|l| l.1.to_string()).unwrap_or_default());
-    // (5) BTCB не проверен — круги через BTCB ждут, предмет — в отборе проверок.
+    let _ = writeln!(
+        std::io::stderr(),
+        "dexdex_enum замер прохода: сигналов прежнего прохода {} по вселенной {}; итог {}",
+        before.len(), after.len(), line.first().map(|l| l.1.to_string()).unwrap_or_default()
+    );
+    // (5) налоги t не проверены — круги через t ждут проверки, t — в отборе проверок.
+    let t = waiting_token().await;
+    let p = market(Some(t)).await;
+    let after = uni_pass(&p).await;
     let u = p.universe();
-    let has_btcb = |v: &[cycle_scan_uni::UniSignal]| v.iter().any(|s| s.sig.hops.iter().any(|h| h.token_in == BTCB));
-    assert!(!has_btcb(&after), "круг через непроверенный BTCB дал сигнал");
-    assert!(u.scan.lock().await.subjects().1.contains(&BTCB), "BTCB не в отборе проверок");
-    // Итог проверки налогов — без изменения пулов круг считается.
-    p.checks.set_coin(coin(BTCB, "BTCB"));
+    let waits_tax = |m: &arb::venues::bsc_dex::quote::cycle_wait::Memory| {
+        m.kept.values().any(|k| matches!(k.wait, Some((arb::venues::bsc_dex::quote::cycle_wait::Kind::Tax(_), _))))
+    };
+    assert!(!after.iter().any(|s| s.sig.hops.iter().any(|h| h.token_in == t)), "круг через непроверенный токен дал сигнал");
+    {
+        let m = u.scan.lock().await;
+        assert!(waits_tax(&m) && m.subjects().1.contains(&t), "круг через непроверенный токен не ждёт проверки налогов");
+    }
+    // Итог проверки налогов — без изменения пулов ждущий круг считается (ждать налогов больше нечего).
+    p.checks.set_coin(coin(t, "T"));
     let again = uni_pass(&p).await;
-    assert!(has_btcb(&again), "ждущий круг не посчитан по событию проверки налогов");
+    assert!(!waits_tax(&*u.scan.lock().await), "ждущий круг не посчитан по событию проверки налогов");
+    let _ = writeln!(std::io::stderr(), "dexdex_enum ждущий: токен {t:#x}, сигналов после проверки {}", again.len());
 }

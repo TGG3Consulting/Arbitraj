@@ -21,6 +21,7 @@
 //! Настройки: читает вызывающий — dex_dex.max_cycle_len, dex_dex.enum_max_branches, dex_dex.enum_max_ms [bsc_dex].
 
 use std::cmp::Ordering;
+use std::collections::hash_map::Entry;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::time::Instant;
 
@@ -111,9 +112,8 @@ pub fn run(
         let e = g.edge(i);
         let mut expanded = 0u64;
         for from in [e.a, e.b] {
-            if !rests.contains_key(&from) {
-                let r = cycle_bound::rest(ctx, g, bounds, rates, from, k);
-                rests.insert(from, r);
+            if let Entry::Vacant(v) = rests.entry(from) {
+                v.insert(cycle_bound::rest(ctx, g, bounds, rates, from, k));
             }
             let rest = &rests[&from];
             let w = (ctx, g, &mut *rates, &mut *bounds, rest, lim);

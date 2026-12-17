@@ -89,7 +89,7 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
         let got = en::hub_pairs(ctx, cfg.mc, id, *f, &hubs, head).await?;
         store::save_pools(ctx, &got).await?;
         if !got.is_empty() {
-            kick.notify_one();
+            wake(u, kick);
             let _ = found.send(got).await;
         }
     }
@@ -109,7 +109,7 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
             let live = step.live.len();
             u.note(|s| progress(s, id, SRC_ENUM, live, at, Some(total)));
             if live > 0 {
-                kick.notify_one();
+                wake(u, kick);
             }
         }
     }
@@ -130,5 +130,13 @@ fn progress(s: &mut super::super::parts_universe::UniStatus, id: &str, src: &str
             f.4 = total;
         }
         None => s.found.push((id.to_string(), src.to_string(), n, at, total)),
+    }
+}
+
+/// Толчок задачи циклов — только когда циклы считаются на вселенной (universe_kick.rs: в экземпляре с биржами до этапа 5
+/// проход идёт по рыночному графу). Ошибок нет.
+fn wake(u: &Universe, kick: &Notify) {
+    if u.own.load(std::sync::atomic::Ordering::Acquire) {
+        kick.notify_one();
     }
 }

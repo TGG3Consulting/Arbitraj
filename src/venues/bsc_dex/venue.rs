@@ -817,7 +817,7 @@ impl Venue for BscDex {
         req: crate::core::types::CycleTradeRequest,
     ) -> GatewayResult<crate::core::types::CycleTradeResult> {
         self.p.ctx.bound()?;
-        let (q, env) = (self.p.cycle_quoting(), self.p.env()); // Этап 2б: как dex_cycles (universe_link.rs).
+        let (q, env) = (self.p.cycle_quoting(), self.p.cycle_env()); // Этап 2б: как dex_cycles (universe_link.rs).
         scope(
             Class::Trade,
             super::send::legacy_tip::scope(

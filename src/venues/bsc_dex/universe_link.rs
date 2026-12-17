@@ -7,7 +7,8 @@
 //!   рынок (новая лента) — служба пересобирает сеанс слушателей на новую ленту;
 //! - quoting_of — окружение котировки и сделки цикла на вселенной: реестр, итоги, токены и промежуточные вселенной,
 //!   ОЧЕРЕДЬ — рыночная (trade_ctx: класс Trade, не очередь служб — В3);
-//! - cycle_quoting — котировка циклов DEX ↔ DEX (venue.rs dex_cycles, dex_cycle_quote, dex_cycle_trade, dex_dry_cycle):
+//! - cycle_quoting / cycle_env — котировка и окружение отправки циклов DEX ↔ DEX (venue.rs dex_cycles, dex_cycle_quote,
+//!   dex_cycle_trade, dex_dry_cycle):
 //!   сеанс вселенной идёт со СВОЕЙ головой (Universe.own — рыночной подписки нет: экземпляр без бирж, С1) — на
 //!   вселенной; иначе — Parts::quoting(), побайтно как до этапа. Экземпляр с биржами на граф вселенной переходит на
 //!   этапе 5 (Rates::new_split — глубина peer-пулов из книги рынка; без неё перебор на вселенной видел бы рыночные пулы
@@ -81,6 +82,18 @@ impl Parts {
             Some(u) if u.own.load(Ordering::Acquire) => self.quoting_of(u, true),
             _ => self.quoting(),
         }
+    }
+
+    /// Окружение отправки сделки цикла: при котировке на вселенной (своя голова) — голова вселенной (рыночная голова без
+    /// подписки на рынок не опрашивается), иначе Parts::env(), как раньше. Ошибок нет.
+    pub fn cycle_env(&self) -> super::exec::txs::Env {
+        let mut e = self.env();
+        if let Some(u) = self.universe.get()
+            && u.own.load(Ordering::Acquire)
+        {
+            e.heads = u.heads.clone();
+        }
+        e
     }
 
     /// Окружение котировки и сделки цикла на вселенной `u`: голова и «отстают» — свои (`own`) или рыночные; очередь —

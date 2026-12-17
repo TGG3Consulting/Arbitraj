@@ -35,7 +35,9 @@ export async function flashCases(e) {
   const good = exe(usdt, AMT, usdt, AMT, e.up);
   const fail = async (from, data, why, text, value = 0n) => {
     const r = await L.call(c, from, fl, data, value);
-    check(!r.ok && (why === null || r.reason === why), `${text} (${r.reason})`);
+    // review-1 (небл.): why — текст причины или проверка отката целиком (C3, C4 — причина, а не любой откат).
+    const hit = why === null || (typeof why === 'function' ? why(r) : r.reason === why);
+    check(!r.ok && hit, `${text} (${r.reason}; ${String(r.ret ?? '').slice(0, 10)})`);
   };
   // C1
   await fail(OTHER, F.flashData(v4(), good), 'owner', 'C1: не владелец — «owner»');
@@ -74,13 +76,16 @@ export async function flashCases(e) {
     check(ok.ok && !short.ok, `C3: ${k} — возврат ровно проходит, на 1 wei меньше — откат кредитора (${short.reason})`);
   }
   const b0 = await bal(c, usdt, OWNER);
-  await fail(OWNER, F.flashData(v4(), exe(usdt, AMT, usdt, AMT, e.down)), null, 'C3: цикл вернул меньше займа — откат исполнителя');
+  // Исполнитель собран со strip revert (build.mjs, build-v6.mjs): его require — откат без данных; проверки заёмщика и
+  // кредиторов — с текстом / своей ошибкой. Пустые данные отката = откатил исполнитель (minOut), не заёмщик.
+  await fail(OWNER, F.flashData(v4(), exe(usdt, AMT, usdt, AMT, e.down)), (r) => r.ret === '0x', 'C3: цикл вернул меньше займа — откат исполнителя (без данных, strip revert)');
   check((await bal(c, usdt, OWNER)) === b0 && (await F.dust(e, [fl, fex])) === 0n, 'C3: кошелёк при своих, на заёмщике и исполнителе пусто');
   // C4
   const key = await F.v4Pool(e);
   const uni = [19, pm, usdt, coin, 10000, coder.encode([F.V4KEY], [key])];
   const circle = exe(usdt, AMT, usdt, AMT, [uni, W.v2Step(e.pairCU, coin, usdt)]);
-  await fail(OWNER, F.flashData(v4(), circle), null, 'C4: кредитор Uniswap V4 + шаг UNI_V4 того же PoolManager — откат');
+  const already = id('AlreadyUnlocked()').slice(0, 10);
+  await fail(OWNER, F.flashData(v4(), circle), (r) => String(r.ret).startsWith(already), 'C4: кредитор Uniswap V4 + шаг UNI_V4 того же PoolManager — откат AlreadyUnlocked()');
   const viaInf = await L.call(c, OWNER, fl, F.flashData(F.loan(F.KIND.pancake_infinity, inf, usdt, AMT), circle));
   check(viaInf.ok, `C4: тот же круг на займе у Infinity — проходит (${viaInf.reason ?? 'ok'})`);
   // C5

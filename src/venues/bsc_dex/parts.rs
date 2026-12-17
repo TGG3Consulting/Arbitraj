@@ -67,6 +67,9 @@ pub struct Parts {
     /// Своё состояние каждого кошелька (решение 132, parts_wallet.rs). Поля nonces, inflows, allow выше — кошелька
     /// окружения: у привязанного к счёту (Parts::bound) — этого счёта; у непривязанного — только чтение и пробы.
     pub wallets: super::parts_wallet::Wallets,
+    /// Решения 563, 572: вселенная пулов DEX ↔ DEX (parts_universe.rs) — пусто до первого запуска службы; рыночные поля
+    /// выше она только читает.
+    pub universe: super::parts_universe::Slot,
 }
 
 impl Parts {
@@ -104,6 +107,7 @@ impl Parts {
             wake: Default::default(),
             lag: Default::default(),
             wallets: Default::default(),
+            universe: Default::default(),
         }
     }
 

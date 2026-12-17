@@ -58,6 +58,7 @@ pub mod math;
 pub mod node;
 pub mod num;
 pub mod parts;
+pub mod parts_universe;
 pub mod place_label;
 pub mod parts_wallet;
 pub mod profile_chain;
@@ -81,6 +82,7 @@ pub mod tokens;
 pub mod tokens_universe;
 pub mod trade_path;
 pub mod venue;
+mod venue_universe;
 pub mod venue_account;
 #[cfg(test)]
 mod venue_stack_tests;

@@ -14,6 +14,7 @@
 //! - follow — изменения рынка в фоновый граф вселенной: сравнивает состав и state_gen peer с памятью «пул → поколение»
 //!   (её владелец — проход циклов вселенной) и ставит метки изменившихся, новых и ушедших peer-пулов в СВОЙ граф;
 //!   возвращает их же — «изменившиеся пулы» для перебора.
+//!
 //! Вселенная peer не пишет: put / update / retain — только на своём реестре.
 //! Кто вызывает: pools/registry.rs (get, entry, contains, version, retain), pools/graph.rs, pools/graph_eval.rs,
 //! quote/select.rs, pools/depth_facts.rs (owner_of, depth_r), parts_universe.rs (universe), проход циклов вселенной

@@ -1,0 +1,104 @@
+//! Файл: venues/bsc_dex/parts_universe.rs
+//! Что делает: решения 563, 570, 572 (этап 2 DEX ↔ DEX, 4.1, 4.1.4, 4.1.4а проекта) — сборка вселенной пулов площадки:
+//! - Universe — отдельный реестр вселенной (peer = рыночный реестр: засев без запросов к узлу), свои Tokens (засеяны
+//!   рыночными) и Checks (peer = рыночные итоги), состояние службы для журнала и экрана (UniStatus);
+//! - service_ctx — окружение служб: клон окружения площадки со СВОЕЙ очередью (Pace::default(), Ctx.service = Some),
+//!   своим резервным узлом (Failover::default() — сбой пачки служб не переводит рынок на резервный узел, Д1) и тем же
+//!   счётчиком уступки (Ctx.urgent — Arc площадки, Н13). Сырой журнал узла службы не пишут (Н14, node/rpc_rec.rs);
+//! - trade_ctx — окружение сделки и котировки цикла вселенной: рыночная очередь (service = None), класс Trade
+//!   (В3): сделка цикла не стоит в очереди служб.
+//!
+//! Рыночные поля Parts не меняются; вселенная создаётся один раз на площадку при первом запуске службы (Parts.universe).
+//! Кто вызывает: pools/universe.rs (служба), venue_universe.rs (Venue::dex_universe), tests/dexdex_*.rs.
+//! От чего зависит: parts.rs, ctx.rs, ctx_service.rs, pools/registry_peer.rs, check/state_peer.rs, tokens_universe.rs.
+//! Настройки: нет.
+
+use std::sync::{Arc, OnceLock, RwLock};
+
+use serde::Serialize;
+
+use super::check::state::Checks;
+use super::ctx::Ctx;
+use super::ctx_service::ServiceQueue;
+use super::parts::Parts;
+use super::pools::registry::Registry;
+use super::tokens::Tokens;
+
+/// Состояние службы вселенной (журнал dex.universe, экран вселенной — этап 7).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct UniStatus {
+    /// Почему служба не работает или что не загружено (не задана настройка, нет cpu.threads_max, ошибка узла).
+    pub reason: Option<String>,
+    /// Импорт: источник или причина (universe_import.rs NO_SOURCE).
+    pub import: Option<String>,
+    /// Засеяно из рынка (пулов peer) / своих пулов в реестре вселенной.
+    pub seeded: usize,
+    pub own: usize,
+    /// Найдено в SQLite по видам: (вид, источник, найдено, место чтения, всего — у перечисления).
+    pub found: Vec<(String, String, usize, u64, Option<u64>)>,
+}
+
+/// Вселенная площадки (дешёво клонируется).
+#[derive(Clone)]
+pub struct Universe {
+    pub reg: Registry,
+    pub tokens: Tokens,
+    pub checks: Checks,
+    pub status: Arc<RwLock<UniStatus>>,
+    /// Служба запущена (venue_universe.rs — один раз на площадку).
+    pub started: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Ячейка вселенной в Parts: пусто до первого запуска службы.
+pub type Slot = Arc<OnceLock<Universe>>;
+
+impl Universe {
+    /// Состояние (копия). Ошибок нет.
+    pub fn status(&self) -> UniStatus {
+        self.status.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// Правка состояния. Ошибок нет.
+    pub fn note(&self, f: impl FnOnce(&mut UniStatus)) {
+        f(&mut self.status.write().unwrap_or_else(|p| p.into_inner()));
+    }
+}
+
+impl Parts {
+    /// Вселенная площадки: при первом вызове — засев рыночным реестром, итогами и токенами (только чтение рынка). Ошибок
+    /// нет.
+    pub fn universe(&self) -> Universe {
+        self.universe
+            .get_or_init(|| Universe {
+                reg: Registry::universe(self.ctx.place.id, Some(self.registry.clone())),
+                tokens: Tokens::universe(Some(&self.tokens), &[]),
+                checks: Checks::with_peer(self.checks.clone()),
+                status: Default::default(),
+                started: Default::default(),
+            })
+            .clone()
+    }
+
+    /// Окружение служб вселенной (см. шапку). Ошибок нет.
+    pub fn service_ctx(&self) -> Ctx {
+        service_of(&self.ctx)
+    }
+}
+
+/// Окружение служб из окружения площадки `c`: своя очередь и резервный узел, тот же счётчик уступки. Ошибок нет.
+pub fn service_of(c: &Ctx) -> Ctx {
+    Ctx {
+        pace: Default::default(),
+        failover: Default::default(),
+        service: Some(ServiceQueue::default()),
+        ..c.clone()
+    }
+}
+
+/// Окружение сделки и котировки цикла вселенной — рыночное окружение площадки без признака служб (В3). Ошибок нет.
+pub fn trade_ctx(c: &Ctx) -> Ctx {
+    Ctx {
+        service: None,
+        ..c.clone()
+    }
+}

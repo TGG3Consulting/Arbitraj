@@ -641,6 +641,11 @@ impl Venue for BscDex {
         pools::depth_facts::all(&p.ctx, &p.registry, &p.tokens, &p.checks, Some(pools)).await
     }
 
+    /// Решение 563: запуск службы вселенной пулов DEX ↔ DEX площадки (venue_universe.rs). Ошибок нет.
+    async fn dex_universe(&self, kick: std::sync::Arc<tokio::sync::Notify>) -> GatewayResult<()> {
+        self.universe_start(kick)
+    }
+
     /// Сигналы циклов DEX ↔ DEX (решение 85, фаза сигнала): поиск циклов (quote/cycle_scan.rs) и перевод в read-тип ядра
     /// (quote/cycle_view.rs). Направление за dex_dex.enabled; выключено — пусто (газ не трогаем). Только read-поверхность:
     /// сделок не запускает (их ведёт ядро, решение 124). Ошибки: StaleData (нет свежего блока), NotConfigured (настройки цикла), узел.

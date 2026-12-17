@@ -175,7 +175,8 @@ pub async fn keep<T>(
 }
 
 /// (площадка DEX, токен, вид причины), о которых журнал уже знает за этот запуск.
-static NOTED: Mutex<Option<HashSet<(&'static str, Address, &'static str)>>> = Mutex::new(None);
+type Noted = (&'static str, Address, &'static str);
+static NOTED: Mutex<Option<HashSet<Noted>>> = Mutex::new(None);
 
 /// Запись журнала dex.balances о пропуске токена — одна на (площадка, токен, вид причины) за запуск (балансы
 /// читаются каждые несколько секунд — без потока одинаковых строк). Ошибок нет.

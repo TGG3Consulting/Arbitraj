@@ -7,6 +7,7 @@
 //!   заёмщиком не привязать к строке биржи; «допущен» (borrower_ok) — только после сверки (исполнитель и версия);
 //! - Я4 у обмена выручки (review-3, небл.): оценка резерва — в плане сделки обмена до записи (cycle_hooks::persisted),
 //!   при загрузке учёта резерв восстанавливается (day_reserve::restore).
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: test_core.rs, cycle_wallets.rs, cycle_errors.rs, cycle_hooks.rs, day_reserve.rs,
 //! settings/accounts/edit_flash.rs.

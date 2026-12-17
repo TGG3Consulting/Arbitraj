@@ -9,19 +9,25 @@
 //!   копии; пересинхрон; обрыв), раздаёт их последователю отдельная задача — вне замка ленты рынка и не на её пути;
 //! - у последователя свой признак отставания (lag вселенной): пропуск блока ставит «сброс» на нём — вселенная не
 //!   котирует и не выносит вердиктов по старым данным, пока ЕЁ пачки не перечитали пулы (снимают свои «соединения» —
-//!   receipts_handle.rs resynced); обрыв — «сброс» последователя, пока его старые «соединения» не закрыты (source_off =
-//!   да: своей задачи ленты у последователя нет, снимает последнее закрытое «соединение» — receipts_handle.rs Drop).
+//!   receipts_handle.rs resynced); обрыв — «сброс» последователя, пока его старые «соединения» не закрыты (снимает
+//!   задача последователя — run).
 //!
+//! Уступка рынку по построению (суд «Перепроверка 2б» (б)): разбор блока последователем — место яруса Background
+//! предела счёта (cpu_budget) и отдельный поток, не рабочие потоки tokio задачи ленты рынка (yielding).
 //! Новый последователь той же ленты заменяет прежнего (задача прежнего кончается — её канал закрыт).
 //! Кто вызывает: pools/universe_pools.rs (follower), node/receipts.rs (cut), receipts_hold.rs (request_resync),
 //! receipts_step.rs и receipts_io.rs (deliver_then_follow).
-//! От чего зависит: receipts.rs (Feed, Inner), receipts_hold.rs, events_lag.rs.
-//! Настройки: нет.
+//! От чего зависит: receipts.rs (Feed, Inner), receipts_hold.rs, events_lag.rs, gateway/cpu_budget.rs.
+//! Настройки: cpu.threads_max, cpu.reserve_deal, cpu.reserve_calc [система] (через cpu_budget; служба вселенной без
+//! cpu.threads_max не стартует — Д2).
 
 use std::sync::atomic::Ordering;
 
 use serde_json::Value;
 use tokio::sync::mpsc;
+
+use crate::gateway::cpu_budget::{self, Tier};
+use crate::settings::store::Store;
 
 use super::events_lag::EventsLag;
 use super::receipts::Feed;
@@ -40,17 +46,17 @@ pub enum Ev {
 pub type Follow = std::sync::Mutex<Option<mpsc::UnboundedSender<Ev>>>;
 
 impl Feed {
-    /// Последователь этой ленты со своим признаком отставания `lag` (см. шапку). Ошибок нет.
-    pub fn follower(&self, lag: EventsLag) -> Feed {
+    /// Последователь этой ленты со своим признаком отставания `lag` (см. шапку); `budget` — настройки предела счёта
+    /// (cpu.threads_max; None — без предела, как у quote/cpu.rs). Ошибок нет.
+    pub fn follower(&self, lag: EventsLag, budget: Option<Store>) -> Feed {
         let f = Feed::with_lag(lag);
-        // Своей задачи ленты нет: Feed::open её не запускает, снятие «сброса» — последним «соединением».
+        // Своей задачи ленты нет: Feed::open её не запускает; «сброс» снимает задача последователя (run).
         f.inner.started.store(true, Ordering::SeqCst);
-        f.inner.source_off.store(true, Ordering::SeqCst);
         // Номер последнего блока — как у рынка сейчас (eth_blockNumber «соединений» вселенной до первой раздачи).
         f.inner.last.send_replace(*self.inner.last.borrow());
         let (tx, rx) = mpsc::unbounded_channel();
         *self.inner.follow.lock().unwrap_or_else(|p| p.into_inner()) = Some(tx);
-        tokio::spawn(run(f.clone(), rx));
+        tokio::spawn(run(f.clone(), rx, budget));
         f
     }
 
@@ -74,20 +80,51 @@ impl Feed {
     }
 }
 
-/// Раздача последователю до закрытия канала. Ошибок нет.
-async fn run(f: Feed, mut rx: mpsc::UnboundedReceiver<Ev>) {
-    while let Some(ev) = rx.recv().await {
-        match ev {
-            Ev::Deliver(logs, n) => {
-                f.deliver(&logs, n);
-                f.release_if_settled();
-                f.release_if_resynced();
-            }
-            Ev::Resync => f.request_resync(),
-            Ev::Cut(why) => {
-                f.reset(&why);
-                f.release_if_settled();
-            }
+/// Раздача последователю до закрытия канала. «Сброс» последователя снимается как у рынка, но строго по причине: после
+/// обрыва — когда старые «соединения» закрыты (проверка при каждом событии и раз в RECHECK, пока ждём: у последователя
+/// нет своей задачи ленты, а рынок мог остановиться), после пересинхрона — когда все «соединения» перечитали пулы (и
+/// receipts_handle.rs resynced). Ошибок нет.
+async fn run(f: Feed, mut rx: mpsc::UnboundedReceiver<Ev>, budget: Option<Store>) {
+    let mut cut = false;
+    let mut tick = tokio::time::interval(RECHECK);
+    loop {
+        tokio::select! {
+            ev = rx.recv() => match ev {
+                None => return,
+                Some(Ev::Deliver(logs, n)) => yielding(&f, logs, n, budget.as_ref()).await,
+                Some(Ev::Resync) => f.request_resync(),
+                Some(Ev::Cut(why)) => {
+                    f.reset(&why);
+                    cut = true;
+                }
+            },
+            _ = tick.tick(), if cut => {}
+        }
+        if cut {
+            cut = !f.release_if_settled();
+        } else {
+            f.release_if_resynced();
         }
     }
 }
+
+/// Раздача блока последователю, УСТУПАЯ рынку по построению (суд «Перепроверка 2б» (б)): место счёта яруса
+/// Background (gateway/cpu_budget.rs — после пути сделки и расчёта кандидатов; при cpu.threads_max места резервов
+/// deal/calc ему недоступны) и отдельный поток (spawn_blocking) — разбор логов вселенной (сверки фильтров,
+/// to_raw_value) не идёт на рабочих потоках tokio, где живёт задача ленты рынка. Ошибок нет (поток упал — блок
+/// вселенной потерян: её пачки увидят разрыв и перечитают пулы по пересинхрону/обрыву, как у рынка).
+async fn yielding(f: &Feed, logs: Vec<Value>, n: u64, budget: Option<&Store>) {
+    let permit = match budget.and_then(cpu_budget::limits) {
+        Some(lim) => Some(cpu_budget::acquire(lim, Tier::Background).await),
+        None => None,
+    };
+    let g = f.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        let _held = permit;
+        g.deliver(&logs, n);
+    })
+    .await;
+}
+
+/// Шаг проверки «старые соединения закрыты» после обрыва.
+const RECHECK: std::time::Duration = std::time::Duration::from_millis(100);

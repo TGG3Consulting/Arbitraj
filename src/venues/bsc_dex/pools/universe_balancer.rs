@@ -3,9 +3,9 @@
 //! наблюдателя новых пулов вселенной (universe_tail.rs, universe_watch.rs): у Balancer V2 пул регистрирует хранилище,
 //! токены — в событии TokensRegistered(poolId, tokens, assetManagers) от адреса Vault (dex.vault); адрес пула — первые
 //! 20 байт poolId (Vault.sol: poolId = адрес пула | специализация | номер). Свой токен пула (BPT в ComposableStable) из
-//! пары исключается. Берутся пулы из ДВУХ токенов (одна пара — одна запись вселенной); многотокенные — пропуск (их пары
-//! вселенная пока не хранит: одна запись на адрес — docs/TASKS.md). Проверка пары на узле — verify_balancer.rs (как у
-//! рынка, universe_attach.rs).
+//! пар исключается. Этап 2в: все пары пула (universe_pairs.rs — у многотокенного запись на пару, ссылка Multi при
+//! dex.multi_pair = да). Проверка пары на узле — verify_balancer.rs (как у рынка, universe_attach.rs); ликвидность —
+//! getPoolTokens хранилища (universe_state.rs).
 //! Кто вызывает: pools/universe_tail.rs (sources, parse).
 //! От чего зависит: ctx.rs, pools/families.rs, pools/universe_store.rs, pools/universe_tail.rs (Source).
 //! Настройки: dex.vault [DEX Balancer V2].
@@ -40,23 +40,11 @@ pub fn sources(ctx: &Ctx) -> Vec<Source> {
         .collect()
 }
 
-/// Пул двух токенов из TokensRegistered (см. шапку). None — не по ABI или не два токена. Ошибок нет.
-pub fn parse(f: &Family, log: &Log) -> Option<UniPool> {
-    let e = IBalancerV2Registry::TokensRegistered::decode_log_data(&log.inner.data).ok()?;
-    let pool = Address::from_slice(&e.poolId[..20]);
-    let tokens: Vec<Address> = e.tokens.into_iter().filter(|t| *t != pool).collect();
-    let [a, b] = tokens.as_slice() else {
-        return None;
+/// Пулы из TokensRegistered (см. шапку): все пары токенов пула (universe_pairs.rs). Не по ABI — пусто. Ошибок нет.
+pub fn parse(f: &Family, log: &Log) -> Vec<UniPool> {
+    let Ok(e) = IBalancerV2Registry::TokensRegistered::decode_log_data(&log.inner.data) else {
+        return Vec::new();
     };
-    let (t0, t1) = super::discover::sorted(*a, *b);
-    Some(UniPool {
-        family: f.id.to_string(),
-        address: pool,
-        token0: t0,
-        token1: t1,
-        source: SRC_TAIL.into(),
-        block: log.block_number.unwrap_or_default(),
-        live: true,
-        id: None,
-    })
+    let pool = Address::from_slice(&e.poolId[..20]);
+    super::universe_pairs::of(f.id, pool, &e.tokens, SRC_TAIL, log.block_number.unwrap_or_default())
 }

@@ -9,7 +9,9 @@
 //!    (universe_attach.rs); пустой кусок — «проход волн окончен»: не оценённые пулы прохода оцениваются ещё раз (курсы к
 //!    концу прохода известны шире); кусок, не прочитанный из-за узла, — туда же;
 //! 5. связь с рынком сменилась (подписка на рынок началась, пересоздана или остановлена) — задачи сеанса и слушатели
-//!    останавливаются, сеанс собирается заново на новой голове и ленте (каждый пул снова подключается из uni_on).
+//!    останавливаются, сеанс собирается заново на новой голове и ленте (каждый пул снова подключается из uni_on);
+//! 6. этап 2в: пробуждение спящих событием добавления ликвидности (universe_wake.rs) — спящие пишутся в uni_sleep,
+//!    прошедшие предотбор оттуда снимаются.
 //!
 //! Ход — в состояние службы (UniStatus: подключено, спит, не оценено, синглтоны, общая ли голова) и журнал dex.universe.
 //! Кто вызывает: pools/universe.rs.
@@ -31,7 +33,7 @@ use super::listen::Pools;
 use super::universe::KIND;
 use super::universe_attach::{self as att, Sink};
 use super::universe_store::{self as store, UniPool};
-use super::{families, universe_kick, universe_pools, universe_screen, universe_select, universe_watch};
+use super::{families, universe_kick, universe_pools, universe_screen, universe_select, universe_wake, universe_watch};
 
 /// Канал найденного (общий для сеансов: волны и хвост пишут, сеанс читает).
 pub type Found = Arc<Mutex<mpsc::Receiver<Vec<UniPool>>>>;
@@ -59,6 +61,9 @@ pub async fn run(
         let sel = universe_select::run(p.clone(), u.clone(), pools.clone(), select.clone(), own);
         tasks.push(tokio::spawn(sel));
         tasks.push(tokio::spawn(universe_watch::run(pools.clone(), tx.clone())));
+        let uw = u.clone();
+        let woken = move |n: usize| uw.note(|s| s.woken += n);
+        tasks.push(tokio::spawn(universe_wake::run(pools.clone(), tx.clone(), woken)));
         u.own.store(own, Ordering::Release);
         u.note(|s| s.shared_head = !own);
         select.notify_one();
@@ -138,6 +143,14 @@ async fn take(pools: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>, mc: 
         .collect();
     if let Err(e) = store::set_on(ctx, rows).await {
         ctx.log(Level::Warn, KIND, e.message, None).await;
+    }
+    // Этап 2в: спящие — по адресу (PoolId) для пробуждения событием добавления ликвидности (universe_wake.rs);
+    // прошедшие предотбор из спящих снимаются (пары многотокенного пула делят адрес — снимаются вместе).
+    let woke: Vec<String> = v.on.iter().map(|(x, _)| x.sleep_key()).collect();
+    for r in [store::set_sleep(ctx, &v.sleepers).await, store::clear_sleep(ctx, woke).await] {
+        if let Err(e) = r {
+            ctx.log(Level::Warn, KIND, e.message, None).await;
+        }
     }
     let on: Vec<UniPool> = v.on.into_iter().map(|x| x.0).collect();
     let mut left = Vec::new();

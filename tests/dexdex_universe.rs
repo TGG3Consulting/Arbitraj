@@ -253,7 +253,8 @@ async fn tail_parses_recorded_creation_logs_of_all_kinds() {
             family: arb::venues::bsc_dex::pools::families::make(kind, kind).unwrap(),
         };
         let logs: Vec<Log> = serde_json::from_value(item["logs"]["result"].clone()).unwrap();
-        let pools = universe_tail::parse(&c, std::slice::from_ref(&src), &logs);
+        // Этап 2в: и особые виды (universe_special.rs — Balancer V3, Curve crypto и др.).
+        let pools = universe_tail::resolve(&c, &[], std::slice::from_ref(&src), &logs).await;
         assert!(!logs.is_empty(), "{kind}: в записи нет событий");
         assert!(!pools.is_empty(), "{kind}: ни одного пула из {} событий", logs.len());
         assert!(pools.iter().all(|p| p.token0 < p.token1), "{kind}: пара не упорядочена");

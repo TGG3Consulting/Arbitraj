@@ -12,7 +12,13 @@
     --created «вид адрес событие» (вид — dex.kind бота, событие — подпись, например
     «balancer_v2 0xBA12… TokensRegistered(bytes32,address[],address[])», «uniswap_v4 0x… Initialize(bytes32,address,address,uint24,int24,address,uint160,int24)»,
     «algebra 0x… Pool(address,address,address)») — ответ узла как есть, для разбора хвоста вселенной
-    (pools/universe_tail.rs parse, universe_balancer.rs).
+    (pools/universe_tail.rs parse, universe_balancer.rs);
+  - этап 2в: --registry «вид фабрика» — aggregate3 счётчиков перечисления в порядке pools/universe_registry.rs FORMS
+    (allPairsLength, allPoolsLength, pool_count, getNumberOfLBPairs, poolCount, poolsLength) — ответ целиком, и какой
+    ответил первым (answered — имя формы как в коде, count); --state «вид адрес подпись аргумент…» — eth_call геттера
+    состояния (например «uniswap_v4 <StateView> getSlot0(bytes32) <PoolId>», «pancakeswap_infinity_bin <менеджер>
+    getBin(bytes32,uint24) <PoolId> <корзина>», «balancer_v2 <Vault> getPoolTokens(bytes32) <poolId>») — ответ как есть
+    (pools/universe_state.rs).
   Селекторы считает узел (web3_sha3), числа в скрипт не зашиваются.
 Что пишет: tests/data/dexdex_universe_<сеть>_<дата>/record.json (--out): chainId, блок, фабрика, Multicall3, хабы,
   по каждому шагу {calls, input, result}; последней строкой — сводка.
@@ -49,6 +55,8 @@ def args():
     p.add_argument("--n", type=int, default=100, help="сколько индексов (= dex_dex.universe_batch)")
     p.add_argument("--created", action="append", default=[], help="«вид адрес подпись_события» (несколько раз)")
     p.add_argument("--logs-blocks", type=int, default=5000, help="сколько последних блоков для --created")
+    p.add_argument("--registry", action="append", default=[], help="«вид фабрика» (несколько раз)")
+    p.add_argument("--state", action="append", default=[], help="«вид адрес подпись аргумент…» (несколько раз)")
     p.add_argument("--out", default="")
     return p.parse_args()
 
@@ -123,6 +131,21 @@ def main():
         logs = node.call("eth_getLogs", [{"address": where, "topics": [topic],
                                           "fromBlock": hex(max(0, head - a.logs_blocks + 1)), "toBlock": block}])
         rec["created"].append({"kind": kind, "address": where, "event": sig, "topic": topic, "logs": logs})
+    forms = [("AllPairs", "allPairsLength()"), ("AllPools", "allPoolsLength()"), ("PoolList", "pool_count()"),
+             ("LbPairs", "getNumberOfLBPairs()"), ("Lookup", "poolCount()"), ("Slice", "poolsLength()")]
+    rec["registry"] = []
+    for line in a.registry:
+        kind, fac = line.split()
+        counts = aggregate(node, a.multicall, agg, [(fac, node.sel(sig)) for _, sig in forms], block)
+        got = [(name, int(d, 16)) for (name, _), (ok, d) in zip(forms, results(counts)) if ok and len(d) == 64]
+        rec["registry"].append({"kind": kind, "factory": fac, "counts": counts,
+                                "answered": got[0][0] if got else None, "count": got[0][1] if got else None})
+    rec["state"] = []
+    for line in a.state:
+        kind, to, sig, *rest = line.split()
+        data = node.sel(sig) + "".join(word(int(x, 0)) for x in rest)
+        rec["state"].append({"kind": kind, "to": to, "sig": sig, "args": rest,
+                             "answer": node.call("eth_call", [{"to": to, "input": data}, block])})
     day = datetime.date.today().isoformat()
     out = a.out or os.path.join(ROOT, "tests", "data", f"dexdex_universe_{a.net}_{day}", "record.json")
     os.makedirs(os.path.dirname(out), exist_ok=True)

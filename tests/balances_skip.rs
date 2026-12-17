@@ -2,7 +2,8 @@
 //! Что делает: решение 568 (С9, К16, И14) — сбой одного токена не роняет балансы кошелька DEX: откат balanceOf
 //! (Multicall3 success = false), ответ не по ABI (success = true с пустыми данными — адрес без кода) и отказ decimals()
 //! — пропуск только этого токена с видом причины; откат getEthBalance (газ, первый вызов) — ошибка всего вызова; сбой
-//! узла (429) — не ошибка токена (ошибка всего вызова, как раньше).
+//! узла (HTTP 429 и 400, «header not found», −32005, result не hex) — не ошибка токена, а ошибка всего чтения, как
+//! раньше (ревью этапа 4, balances_token::token_answer).
 //! 1) recorded_pieces — на уже записанных ответах: eth_getBalance и balanceOf USDT своего узла BSC
 //!    (tests/data/executor_v5_bsc_live_2026-11-23/raw_rpc.json, блок 0x810f45b, без подмены состояния), откат QuoterV2
 //!    «Unexpected error» и ответ 429 из журнала живого запуска (tests/bsc_dex_live_fixes.rs,
@@ -13,7 +14,7 @@
 //!    песочницы недоступны) — коллектор tools/bsc_record/balances_skip.py, до записи — #[ignore].
 //!
 //! Кто вызывает: cargo test.
-//! От чего зависит: arb::venues::bsc_dex::wallet::balances_mc (units, token_fault, balance_why), node (multicall,
+//! От чего зависит: arb::venues::bsc_dex::wallet::{balances_mc::units, balances_token::token_answer}, node (multicall,
 //! jsonrpc, call, abi), errors (from_http). Моков нет.
 
 use std::str::FromStr;
@@ -27,9 +28,8 @@ use arb::venues::bsc_dex::node::abi::IERC20;
 use arb::venues::bsc_dex::node::multicall::{IMulticall3, decode};
 use arb::venues::bsc_dex::node::rpc::SOURCE;
 use arb::venues::bsc_dex::node::{call, jsonrpc};
-use arb::venues::bsc_dex::wallet::balances_mc::{
-    NOT_ABI, REVERTED, balance_why, token_fault, units,
-};
+use arb::venues::bsc_dex::wallet::balances_mc::units;
+use arb::venues::bsc_dex::wallet::balances_token::{DECIMALS, NOT_ABI, REVERTED, token_answer};
 
 /// Откат QuoterV2 «Unexpected error», записанный с узла BSC (tests/bsc_dex_live_fixes.rs).
 const UNEXPECTED: &str = "0x08c379a000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010556e6578706563746564206572726f7200000000000000000000000000000000";
@@ -105,17 +105,48 @@ fn recorded_pieces() {
     let raw = aggregate(vec![(false, revert), (true, usdt)]);
     assert!(units(raw).is_err());
 
-    // Одиночные вызовы (dex.multicall3 не задан; decimals в tokens.rs): откат — токен (REVERTED), пустой ответ —
-    // токен (NOT_ABI); 429 узла — не токен (ошибка всего вызова).
+    // Одиночные вызовы (dex.multicall3 не задан; decimals — balances_token::decimals): ответ узла так, как его отдаёт
+    // rpc::call. Откат — пропуск токена (REVERTED / DECIMALS), пустой ответ адреса без кода — пропуск (NOT_ABI /
+    // DECIMALS), значение — значение.
     let rev = serde_json::json!({"jsonrpc": "2.0", "id": 1,
         "error": {"code": 3, "message": "execution reverted: Unexpected error", "data": UNEXPECTED}});
-    let e = node_answer(&rev).unwrap_err();
-    assert!(token_fault(&e));
-    assert_eq!(balance_why(&e), REVERTED);
-    let e = call::decode::<IERC20::decimalsCall>(&[]).unwrap_err();
-    assert!(token_fault(&e));
-    assert_eq!(balance_why(&e), NOT_ABI);
-    assert!(!token_fault(&from_http(429, SOURCE, "")));
+    let skip = token_answer::<IERC20::balanceOfCall>(node_answer(&rev), REVERTED, NOT_ABI);
+    assert_eq!(skip.unwrap().unwrap_err().why, REVERTED);
+    let skip = token_answer::<IERC20::decimalsCall>(node_answer(&rev), DECIMALS, DECIMALS);
+    assert_eq!(skip.unwrap().unwrap_err().why, DECIMALS);
+    let empty = token_answer::<IERC20::balanceOfCall>(Ok(Bytes::new()), REVERTED, NOT_ABI);
+    assert_eq!(empty.unwrap().unwrap_err().why, NOT_ABI);
+    let empty = token_answer::<IERC20::decimalsCall>(Ok(Bytes::new()), DECIMALS, DECIMALS);
+    assert_eq!(empty.unwrap().unwrap_err().why, DECIMALS);
+    let ok = token_answer::<IERC20::balanceOfCall>(Ok(usdt.clone()), REVERTED, NOT_ABI);
+    assert_eq!(
+        ok.unwrap().unwrap(),
+        call::decode::<IERC20::balanceOfCall>(&usdt).unwrap()
+    );
+
+    // Ревью этапа 4: сбой УЗЛА — ошибка всего чтения балансов, не пропуск токена: HTTP 429 и 400 (тексты — журнал живого
+    // запуска, tests/bsc_dex_multicall_failover.rs), JSON-RPC −32000 «header not found» (geth: блока нет у узла) и
+    // −32005 «limit exceeded» (лимит провайдера при HTTP 200; tests/bsc_dex_receipts_pipe.rs), result не hex.
+    let node_fails = [
+        Err(from_http(429, SOURCE, "")),
+        Err(from_http(400, SOURCE, "")),
+        node_answer(&serde_json::json!({"jsonrpc": "2.0", "id": 1,
+            "error": {"code": -32000, "message": "header not found"}})),
+        node_answer(&serde_json::json!({"jsonrpc": "2.0", "id": 1,
+            "error": {"code": -32005, "message": "limit exceeded"}})),
+        node_answer(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "result": 7})),
+    ];
+    for answer in node_fails {
+        let e = answer.as_ref().unwrap_err().message.clone();
+        assert!(
+            token_answer::<IERC20::balanceOfCall>(answer.clone(), REVERTED, NOT_ABI).is_err(),
+            "balanceOf: {e}"
+        );
+        assert!(
+            token_answer::<IERC20::decimalsCall>(answer, DECIMALS, DECIMALS).is_err(),
+            "decimals: {e}"
+        );
+    }
 }
 
 #[test]
@@ -162,19 +193,24 @@ fn live_record() {
     // decimals(): TRBOLD и SENSO — отказ, ASTRADAOOLD — пусто (нет кода); всё — ошибка токена, контроль читается.
     for (i, t) in tokens.iter().enumerate() {
         let single = &rec["single"][t["address"].as_str().unwrap()];
-        let dec =
-            node_answer(&single["decimals"]).and_then(|b| call::decode::<IERC20::decimalsCall>(&b));
+        let dec = token_answer::<IERC20::decimalsCall>(
+            node_answer(&single["decimals"]),
+            DECIMALS,
+            DECIMALS,
+        )
+        .expect("ответ узла — не сбой узла");
         match name(i).as_str() {
             "TRBOLD" | "SENSO" | "ASTRADAOOLD" | "MULTICALL3_PROBE" => {
-                assert!(token_fault(&dec.unwrap_err()), "{}", name(i))
+                assert_eq!(dec.unwrap_err().why, DECIMALS, "{}", name(i))
             }
             _ if i == 0 => assert!(dec.is_ok(), "контроль {}", name(i)),
             _ => {}
         }
-        let bal = node_answer(&single["balanceOf"])
-            .and_then(|b| call::decode::<IERC20::balanceOfCall>(&b));
-        if let Err(e) = bal {
-            assert!(token_fault(&e), "{}: {}", name(i), e.message);
-        }
+        let bal = token_answer::<IERC20::balanceOfCall>(
+            node_answer(&single["balanceOf"]),
+            REVERTED,
+            NOT_ABI,
+        );
+        assert!(bal.is_ok(), "{}: ответ узла — не сбой узла", name(i));
     }
 }

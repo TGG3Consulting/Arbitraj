@@ -9,12 +9,11 @@
 //! 190 из 190 успешны, BNB и USDT совпали с отдельными eth_getBalance и balanceOf.
 //! Решение 568 (С9, К16): сбой одного токена не роняет балансы кошелька. Откат balanceOf токена (success = false) и
 //! ответ не по ABI (success = true с пустыми данными — адрес без кода) — пропуск только этого токена (units: Err(Skip)
-//! у него); отказ decimals() и другие ошибки токена в balances.rs — тоже пропуск (token_fault); запись журнала
-//! dex.balances — одна на (площадка, токен, причина) за запуск (note). getEthBalance (газ, i = 0) — по-прежнему ошибка
-//! всего вызова. Деньги сделок читаются мимо all_units (balances::single, gw.balance) — их сбой по-прежнему ошибка.
-//! Кто вызывает: wallet/balances.rs (all, keep).
+//! у него; Skip и запись журнала — balances_token.rs). Сбой самого aggregate3 и getEthBalance (газ, i = 0) —
+//! по-прежнему ошибка всего вызова. Деньги сделок читаются мимо all_units (balances::single, gw.balance).
+//! Кто вызывает: wallet/balances.rs (all).
 //! От чего зависит: node/multicall.rs, node/call.rs (decode, block_tag), node/rpc.rs (eth_blockNumber), node/abi.rs (IERC20),
-//! storage/journal.rs (Level).
+//! wallet/balances_token.rs (Skip, виды причин).
 //! Настройки: dex.multicall3 [bsc_dex] (не задан — None, balances.rs спрашивает по одному, как раньше),
 //! dex.load_batch [bsc_dex] (не задана — одна часть).
 //!
@@ -25,21 +24,18 @@
 // Код вызовов генерирует alloy::sol! — число аргументов задаёт ABI контракта, а не мы.
 #![allow(clippy::too_many_arguments)]
 
-use std::collections::HashSet;
-use std::sync::Mutex;
-
 use alloy::sol_types::SolCall;
 use alloy_primitives::{Address, Bytes, U64, U256};
 use serde_json::json;
 
-use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
-use crate::storage::journal::Level;
+use crate::gateway::errors::GatewayResult;
 
 use super::super::ctx::Ctx;
 use super::super::errors;
 use super::super::node::abi::IERC20;
 use super::super::node::rpc::{self, SOURCE};
 use super::super::node::{call, multicall};
+use super::balances_token::{NOT_ABI, REVERTED, Skip};
 
 alloy::sol! {
     interface IMulticall3Eth {
@@ -85,23 +81,8 @@ pub async fn all_units(
     units(raw).map(Some)
 }
 
-/// Причина пропуска токена (решение 568): вид — ключ «одной записи» журнала, текст — для человека.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Skip {
-    /// «откат balanceOf», «ответ balanceOf не по ABI» или «decimals» — постоянный для токена (без чисел ответа).
-    pub why: &'static str,
-    pub text: String,
-}
-
-/// Баланс токена в минимальных единицах или причина пропуска.
+/// Баланс токена в минимальных единицах или причина пропуска (решение 568).
 pub type Units = Result<U256, Skip>;
-
-/// Вид причины: откат balanceOf (Multicall3 success = false; одиночный eth_call — «execution reverted»).
-pub const REVERTED: &str = "откат balanceOf";
-/// Вид причины: ответ balanceOf не по ABI (success = true с пустыми данными — адрес без кода).
-pub const NOT_ABI: &str = "ответ balanceOf не по ABI";
-/// Вид причины: отказ decimals() или баланс не переводится в монеты (balances.rs to_coins).
-pub const DECIMALS: &str = "decimals";
 
 /// Разбор ответов aggregate3 по вызовам (первый — getEthBalance, дальше balanceOf токенов по порядку) — решение 568.
 /// Принимает: ответы multicall::decode. Возвращает: газ (wei) и по токену — единицы или Skip.
@@ -138,59 +119,4 @@ pub fn units(raw: Vec<Result<Bytes, String>>) -> GatewayResult<(U256, Vec<Units>
         })
         .collect();
     Ok((gas, out))
-}
-
-/// Ошибка относится к самому токену (решение 568): откат вызова (SwapReverted — «execution reverted», errors.rs
-/// from_rpc) или ответ не по ABI / не помещается в Decimal (BadResponse). Связь, таймаут, лимит узла, StaleData и
-/// прочее — не токен: ошибка всего вызова, как раньше (иначе сбой узла выглядел бы как «у кошелька только газ»).
-pub fn token_fault(e: &GatewayError) -> bool {
-    matches!(e.code, ErrorCode::SwapReverted | ErrorCode::BadResponse)
-}
-
-/// Вид причины по ошибке одиночного balanceOf (dex.multicall3 не задан): откат — REVERTED, иначе NOT_ABI. Ошибок нет.
-pub fn balance_why(e: &GatewayError) -> &'static str {
-    match e.code {
-        ErrorCode::SwapReverted => REVERTED,
-        _ => NOT_ABI,
-    }
-}
-
-/// Итог чтения токена для all (решение 568): ошибка токена (token_fault) — пропуск (None) с записью note; прочая —
-/// ошибка всего вызова. Принимает: окружение, тикер, адрес, итог (ошибка с видом причины).
-pub async fn keep<T>(
-    ctx: &Ctx,
-    ticker: &str,
-    token: Address,
-    r: Result<T, (GatewayError, &'static str)>,
-) -> GatewayResult<Option<T>> {
-    match r {
-        Ok(v) => Ok(Some(v)),
-        Err((e, why)) if token_fault(&e) => {
-            let text = e.message;
-            note(ctx, ticker, token, &Skip { why, text }).await;
-            Ok(None)
-        }
-        Err((e, _)) => Err(e),
-    }
-}
-
-/// (площадка DEX, токен, вид причины), о которых журнал уже знает за этот запуск.
-type Noted = (&'static str, Address, &'static str);
-static NOTED: Mutex<Option<HashSet<Noted>>> = Mutex::new(None);
-
-/// Запись журнала dex.balances о пропуске токена — одна на (площадка, токен, вид причины) за запуск (балансы
-/// читаются каждые несколько секунд — без потока одинаковых строк). Ошибок нет.
-pub async fn note(ctx: &Ctx, ticker: &str, token: Address, skip: &Skip) {
-    let first = NOTED
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .get_or_insert_with(HashSet::new)
-        .insert((ctx.place.id, token, skip.why));
-    if first {
-        let text = format!(
-            "Баланс {ticker} ({token}) пропущен — {}: {}. Остальные балансы кошелька показаны; запись одна за запуск",
-            skip.why, skip.text
-        );
-        ctx.log(Level::Warn, "dex.balances", text, None).await;
-    }
 }

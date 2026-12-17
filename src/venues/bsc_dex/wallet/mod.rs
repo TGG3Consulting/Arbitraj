@@ -14,6 +14,7 @@ mod atomic_release;
 mod preintent_recover;
 pub mod balances;
 pub mod balances_mc;
+pub mod balances_token;
 pub mod deposit;
 mod deposit_log;
 pub mod events;

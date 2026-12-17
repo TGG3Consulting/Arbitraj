@@ -102,7 +102,7 @@ fn recorded_pieces() {
     assert_eq!(got[2].as_ref().unwrap_err().why, NOT_ABI);
 
     // Откат первого вызова (газ) — ошибка всего вызова, как до решения 568.
-    let raw = aggregate(vec![(false, revert), (true, usdt)]);
+    let raw = aggregate(vec![(false, revert), (true, usdt.clone())]);
     assert!(units(raw).is_err());
 
     // Одиночные вызовы (dex.multicall3 не задан; decimals — balances_token::decimals): ответ узла так, как его отдаёт

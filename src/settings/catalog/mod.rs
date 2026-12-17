@@ -16,6 +16,7 @@
 //! bybit.rs — только Bybit (решение 428, страховка стакана).
 //! mexc.rs — только MEXC (решение 420, быстрый стакан).
 //! dex_wombat.rs — Wombat Exchange, реализации пула (решение 484).
+//! dex_dex_universe.rs — DEX ↔ DEX без бирж: кредиторы, вселенная пулов, перебор, обмен выручки (решения 563–573).
 //! lost_events.rs — сообщения ядру и кандидаты не теряются молча (решения 333/334).
 //! write_path.rs — очередь уведомлений, очередь и пачки журнала, synchronous учёта ядра (решения 340, 341, 353).
 //! Кто вызывает: settings/store.rs (проверка имени и типа), api/settings.rs (схема для интерфейса).
@@ -37,6 +38,7 @@ mod cpu;
 pub mod dex;
 mod dex_basin;
 mod dex_bv3_buffer;
+mod dex_dex_universe;
 mod dex_ekubo;
 mod dex_elastic;
 mod dex_event;
@@ -180,6 +182,7 @@ static PARTS: &[&[SettingDef]] = &[
     dex_elastic::DEX_ELASTIC,
     dex_wombat::DEX_WOMBAT,
     dex_basin::DEX_BASIN,
+    dex_dex_universe::DEX_DEX_UNIVERSE,
     index::INDEX,
     kyber::KYBER,
     send::SEND,

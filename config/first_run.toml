@@ -439,6 +439,71 @@ unit = "да/нет"
 method = "Оставить выключенным. Включает Тигран после того, как сигнал подтверждён на сухом режиме."
 rationale = "Авто-исполнение отдельно от сигнала — под контролем человека."
 
+# --- DEX <-> DEX без бирж (решения 563-573) ---
+[[section]]
+title = "DEX ↔ DEX без бирж: вселенная пулов, флеш-займ, обмен выручки (решения 563–573)"
+intro = "Этап 0: настройки объявлены, код читает их с этапов 2, 3, 5, 6. Область — площадка DEX сети. Для экземпляра DEX ↔ DEX обязательны ещё cpu.threads_max и risk.max_daily_loss_usd пары dex_dex (режим займа)."
+
+[[section.rec]]
+name = "dex_dex.lenders"
+area = "по площадке DEX"
+unit = "строки «вид адрес»"
+method = "BSC: aave_v3 0x6807dc923806fE8Fd134338EABCA509979a7e0cB, uniswap_v4 0x28e2ea090877bf75740558f6bfb36a5ffee9e9df, morpho_blue 0x01b0Bd309AA75547f7a37Ad7B1219A898E67a83a, pancake_infinity 0x238a358808379702088667322f80aC48bAd5e6c4. Ethereum: aave_v3 0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2, balancer_v2 0xBA12222222228d8Ba445958a75a0704d566BF2C8, balancer_v3 0xbA1333333333a1BA1108E8412f11850A5C319bA9, uniswap_v4 0x000000000004444c5dc75cB358380D2e3dE08A90, morpho_blue 0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb. Base: aave_v3 0xA238Dd80C259a72e81d7e4664a9801593F98d1c5, balancer_v2 0xBA12222222228d8Ba445958a75a0704d566BF2C8, balancer_v3 0xbA1333333333a1BA1108E8412f11850A5C319bA9, uniswap_v4 0x498581ff718922c3f8e6a244956af099b2652b2b, morpho_blue 0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb."
+source = "aave-address-book, Uniswap/contracts deployments, docs.morpho.org, balancer-deployments, pancake-developer (docs/FIRST_RUN.md)"
+rationale = "Кредиторы с кодом на узлах сетей (факты узлов 17.12.2026); комиссия читается с контракта. Balancer V2 на BSC не советуется — Vault практически пуст."
+
+[[section.rec]]
+name = "dex_dex.size_step_usd"
+area = "по площадке DEX"
+unit = "USD-монеты сети"
+value = "1"
+source = "Проект DEX↔DEX, раздел 12"
+rationale = "Шаг входа в USD-монете сети, одна цифра на любую базу (решение 565)."
+
+[[section.rec]]
+name = "dex_dex.universe_batch"
+area = "по площадке DEX"
+unit = "вызовов"
+method = "BSC с биржами — 50; BSC без бирж — 100; Ethereum и Base — 100."
+rationale = "Время одной пачки на узле: BSC 50 / 100 вызовов — 4,6 / 6,2 мс; Ethereum и Base 100 — 1,1 мс (замер 17.12.2026)."
+
+[[section.rec]]
+name = "dex_dex.universe_rps"
+area = "по площадке DEX"
+unit = "вызовов/с"
+method = "Экземпляр без бирж, свой узел — 1000; с биржами — 100; платный узел — не задавать."
+rationale = "BSC: 1 000 вызовов/с ≈ 62 мс работы узла в секунду; с биржами уступка почти всё время держит службу (засев — решение 572)."
+
+[[section.rec]]
+name = "dex_dex.enum_max_branches"
+area = "по площадке DEX"
+unit = "ветвей"
+method = "По замеру этапа 5 (число раскрытий у хаба BSC); решает Тигран."
+rationale = "Предел ветвей перебора на изменённый пул; отрезанное видно счётчиком (решение 564)."
+
+[[section.rec]]
+name = "dex_dex.enum_max_ms"
+area = "по площадке DEX"
+unit = "мс"
+method = "По замеру этапа 5, не больше времени блока сети; решает Тигран."
+rationale = "Проход перебора не отстаёт от блоков (решение 564)."
+
+[[section.rec]]
+name = "dex_dex.proceeds_token"
+area = "по площадке DEX"
+unit = "ТИКЕР адрес"
+method = "BSC — USDT 0x55d398326f99059fF775485246999027B3197955; Base — USDC 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913; Ethereum — по выбору Тиграна: USDT 0xdAC17F958D2ee523a2206206994597C13D831ec7 или USDC 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48."
+source = "https://developers.circle.com/stablecoins/usdc-contract-addresses; https://tether.to/en/supported-protocols/"
+rationale = "Валюта, в которую меняется выручка цикла после закрытия (решение 571). У Circle нет USDC на BNB Smart Chain."
+
+[[section.rec]]
+name = "dex_dex.convert_gas_max_pct"
+area = "по площадке DEX"
+unit = "%"
+value = "5"
+source = "Проект DEX↔DEX, раздел 12"
+rationale = "Обмен выручки — только когда газ ≤ 5 % суммы обмена, иначе копится (решение 571)."
+
 # --- Окна (решение 125) ---
 [[section]]
 title = "Окна (решение 125)"

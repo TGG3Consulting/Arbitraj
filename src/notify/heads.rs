@@ -148,6 +148,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "send.tip_unblocked" => (OK, "Чаевые канала снова платятся"),
         "manual.gas_reask" => (RED, "Продажа не входит — продать по цене сейчас?"),
         "executor.deployed" => (INFO, "Развёртывание исполнителя"),
+        "borrower.deployed" => (INFO, "Развёртывание заёмщика FlashCycle"),
         "bundle.assembled" => (INFO, "Бандл DEX собран"),
         "bundle.simulated" => (OK, "Бандл DEX прошёл проверку"),
         "bundle.sim_reverted" => (WARN, "Бандл DEX не прошёл проверку — не отправлен"),

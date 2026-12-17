@@ -46,7 +46,12 @@ pub fn reference(ctx: &super::super::ctx::Ctx, p: &UniPool) -> PoolRef {
     let multi = p.multi && families::classify(ctx, &p.family).is_ok_and(|f| super::multi_pair::enabled(ctx, f));
     match (p.id, multi) {
         (Some(id), _) => PoolRef::Singleton { manager: p.address, id },
-        (None, true) => PoolRef::Multi { contract: p.address, token0: p.token0, token1: p.token1 },
+        // Этап 2г: строки общих контрактов хранят пару в порядке рынка «монета, встречный» (universe_pmm.rs) — ссылка, как
+        // у проверки рынка (Found: token0 < token1).
+        (None, true) => {
+            let (t0, t1) = super::discover::sorted(p.token0, p.token1);
+            PoolRef::Multi { contract: p.address, token0: t0, token1: t1 }
+        }
         (None, false) => PoolRef::Contract(p.address),
     }
 }

@@ -11,6 +11,7 @@
 //! - Bancor V3, Bancor 2.1 (legacy), Uniswap V1 — пары строит справочник вида (пул-ключ пары, не адрес пула): встречный —
 //!   хабы вселенной (якорь вселенной и dex.native_wrapped), монеты — адреса события и хабы.
 //!
+//! Этап 2г: PancakeSwap/Lista StableSwap (NewStableSwapPair) и Ring (пары обёрток) — universe_extra.rs.
 //! Кандидат с ключом пула не-адресом (Bancor «a/b», PoolId) — UniPool.cand (проверка — тем ключом). Пары одного пула
 //! больше одной — UniPool.multi (ключ с парой).
 //! Кто вызывает: pools/universe_tail.rs (resolve — хвост и наблюдатель новых пулов).
@@ -35,7 +36,8 @@ use super::verify::Candidate;
 /// Вид разбирается этим модулем (см. шапку). Ошибок нет.
 pub fn handles(f: &Family) -> bool {
     let v = f.variant;
-    f.proto == Proto::BalancerV3
+    super::universe_extra::handles(f)
+        || f.proto == Proto::BalancerV3
         || f.proto.is_curve_crypto()
         || v.euler()
         || v.llamma()
@@ -105,6 +107,9 @@ pub fn from_candidates(cands: &[Candidate], block: u64) -> Vec<UniPool> {
 /// Возвращает: пулы (лог не по ABI, нет ответа узла — пусто: событие придёт заново только у наблюдателя, хвост его уже
 /// прошёл — пул найдёт следующий проход перечисления или импорт). Ошибок нет.
 pub async fn resolve(ctx: &Ctx, hubs: &[Address], f: &'static Family, log: &Log) -> Vec<UniPool> {
+    if super::universe_extra::handles(f) {
+        return Box::pin(super::universe_extra::resolve(ctx, f, log)).await;
+    }
     let block = log.block_number.unwrap_or_default();
     let data = &log.inner.data;
     let w = words(log);

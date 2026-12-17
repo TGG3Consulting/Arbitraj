@@ -6,7 +6,9 @@
 //! allPairsLength/allPairs(i) (Solidly V1, Nomiswap, Smardex, Camelot V2 и др.), allPoolsLength/allPools(i) (Kyber
 //! Classic, Aerodrome, Slipstream, Topaz), pool_count/pool_list(i) (фабрики Curve: stableswap-ng, twocrypto-ng,
 //! tricrypto-ng, plain, crypto v1), getNumberOfLBPairs/getLBPairAtIndex(i) (Liquidity Book), poolCount/lookup(от, до)
-//! (Maverick V2), poolsLength/poolsSlice(от, до) (EulerSwap). Ни одна не ответила — фабрика без перечисления (хвост,
+//! (Maverick V2), poolsLength/poolsSlice(от, до) (EulerSwap), этап 2г — pairLength/swapPairContract(i) (PancakeSwap
+//! и Lista StableSwap: lista-dao/moolah eb7d73a src/dex/StableSwapFactory.sol L20-L21, L173-L174; PancakeSwap —
+//! pancakeswap/infinity-universal-router src/interfaces/IStableSwapFactory.sol pairLength). Ни одна не ответила — фабрика без перечисления (хвост,
 //! импорт). Токены пула — по виду (tokens): Curve и пулы списка — stable_list.rs (coins(k) до отката, getTokens …),
 //! LB — getTokenX/getTokenY (v2.0 — tokenX/tokenY), Maverick V2 — tokenA/tokenB, EulerSwap — getAssets, прочие —
 //! token0/token1. Пары — universe_pairs.rs (многотокенный Curve — запись на пару). Кусок — dex_dex.universe_batch
@@ -45,6 +47,8 @@ alloy::sol! {
         function lookup(uint256 startIndex, uint256 endIndex) external view returns (address[] memory);
         function poolsLength() external view returns (uint256);
         function poolsSlice(uint256 start, uint256 end) external view returns (address[] memory);
+        function pairLength() external view returns (uint256);
+        function swapPairContract(uint256 i) external view returns (address);
     }
     interface IUniPoolTokens {
         function token0() external view returns (address);
@@ -68,13 +72,14 @@ pub enum Form {
     LbPairs,
     Lookup,
     Slice,
+    SwapPairs,
 }
 
 /// Порядок проверки счётчиков.
-pub const FORMS: [Form; 6] = [Form::AllPairs, Form::AllPools, Form::PoolList, Form::LbPairs, Form::Lookup, Form::Slice];
+pub const FORMS: [Form; 7] = [Form::AllPairs, Form::AllPools, Form::PoolList, Form::LbPairs, Form::Lookup, Form::Slice, Form::SwapPairs];
 
 /// Вызов счётчика формы. Ошибок нет.
-fn count_call(f: Form) -> Bytes {
+pub fn count_call(f: Form) -> Bytes {
     Bytes::from(match f {
         Form::AllPairs => IUniRegistry::allPairsLengthCall {}.abi_encode(),
         Form::AllPools => IUniRegistry::allPoolsLengthCall {}.abi_encode(),
@@ -82,6 +87,7 @@ fn count_call(f: Form) -> Bytes {
         Form::LbPairs => IUniRegistry::getNumberOfLBPairsCall {}.abi_encode(),
         Form::Lookup => IUniRegistry::poolCountCall {}.abi_encode(),
         Form::Slice => IUniRegistry::poolsLengthCall {}.abi_encode(),
+        Form::SwapPairs => IUniRegistry::pairLengthCall {}.abi_encode(),
     })
 }
 
@@ -102,7 +108,7 @@ pub async fn probe(ctx: &Ctx, mc: Address, factory: Address) -> GatewayResult<Op
 }
 
 /// Вызовы куска [from, from+n): по индексу — по вызову на пул; срез — один вызов. Ошибок нет.
-fn item_calls(form: Form, factory: Address, from: u64, n: u64) -> Vec<(Address, Bytes)> {
+pub fn item_calls(form: Form, factory: Address, from: u64, n: u64) -> Vec<(Address, Bytes)> {
     let i = |k: u64| U256::from(k);
     let one = |d: Vec<u8>| (factory, Bytes::from(d));
     match form {
@@ -114,6 +120,7 @@ fn item_calls(form: Form, factory: Address, from: u64, n: u64) -> Vec<(Address, 
                     Form::AllPairs => IUniRegistry::allPairsCall { i: i(k) }.abi_encode(),
                     Form::AllPools => IUniRegistry::allPoolsCall { i: i(k) }.abi_encode(),
                     Form::PoolList => IUniRegistry::pool_listCall { i: i(k) }.abi_encode(),
+                    Form::SwapPairs => IUniRegistry::swapPairContractCall { i: i(k) }.abi_encode(),
                     _ => IUniRegistry::getLBPairAtIndexCall { i: i(k) }.abi_encode(),
                 })
             })
@@ -182,6 +189,8 @@ pub async fn with_tokens(ctx: &Ctx, (mc, batch): (Address, usize), list: &[(&Fam
     let mut at = 0;
     for ((f, pool), calls) in list.iter().zip(&per) {
         let t = tokens(f, &got[at..at + calls.len()]);
+        // Этап 2г: метка натива 0xEeee… PancakeSwap/Lista StableSwap — обёртка, как у рынка (stable_native.rs).
+        let t = if matches!(f.proto, Proto::PancakeStable | Proto::ListaStable) { super::stable_native::pair_coins(&t, super::stable_native::wrapped(ctx)).unwrap_or_default() } else { t };
         at += calls.len();
         out.extend(super::universe_pairs::of(f.id, *pool, &t, src, block));
     }

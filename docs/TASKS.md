@@ -7026,3 +7026,39 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Сделано: предотбор синглтонов по состоянию вида (universe_state: Uniswap V4 — StateView, Infinity CL — менеджер, виртуальные резервы L·2^96/√P и L·√P/2^96; Infinity Bin — активная корзина; Balancer V2/V3 — балансы хранилища; Bancor V3, ключ-пара, Ekubo — без предотбора; нативная валюта V4 — не оценивается, С11) и подключение теми же verify_v4/attach, что у рынка; пары многотокенных пулов (universe_pairs, UniPool.multi — Balancer V1/V2/V3, Curve, Saddle и др.); хвост особых видов функциями рынка без условия «встречный USDT» (universe_special: Balancer V1/V3, Curve crypto, EulerSwap, Carbon, Stabull, LLAMMA, Yield Basis, Bancor V3/2.1, Uniswap V1; события с токенами в данных — candidate_opt по словам лога; Infinity Stable — ключ PoolId); перечисление по состоянию у фабрик без allPairsLength (universe_registry: функция, что ответила на узле — allPools, pool_list Curve, getLBPairAtIndex, lookup Maverick V2, poolsSlice EulerSwap, allPairs не-V2); пулы списков dex.stable_pools (Ellipsis, Nerve, Wombat, Basin, Shell, tricrypto 2021 — все пары пула); пробуждение спящих событием добавления ликвидности (universe_wake, uni_sleep). Тест dexdex_universe_kinds (CL на записи hook_pools_2026-11-16, многотокенные пулы на записи stable_list_2026-11-15).
 - Открыто: Aqua (программы, не пулы) и Ring (пары обёрток) — без хвоста вселенной (их пулы — засев рынком); Bancor/Uniswap V1 — пары только с хабами вселенной (якорь, обёртка натива); пробуждение спящих не берёт «темы ликвидности» видов, где это обмены (Bancor, Carbon, Rubicon, Mint Club, Umbrae) — их пулы будит новый проход волн; Infinity Bin — оценка по активной корзине (снизу); пары многотокенного пула снимаются из спящих вместе (общий адрес); старые пулы V3-форков/V4/Infinity на BSC и Base старше окна логов — импорт (Т5); PancakeSwap/Lista StableSwap (реестр фабрики по паре — getPairInfo, перечисления в node-facts нет), WooFi/PMM/Ambient (общий контракт, пары из оракула/настроек) — пулы вселенной только засевом рынком и из индексатора рынка.
 - Нужны записи с сервера: dexdex_universe.py --registry (фабрики без allPairsLength: Curve, LB, Maverick V2, Kyber Classic), --state (getSlot0 StateView V4, getSlot0/getBin Infinity Bin, getPoolTokens Balancer V2), --created (PoolRegistered Balancer V3, PoolCreated Maverick V2, TwocryptoPoolDeployed) — тесты registry_form_is_the_one_that_answered и tail_parses_recorded_creation_logs_of_all_kinds (#[ignore] до записи).
+
+## DEX ↔ DEX без бирж — этап 2г «вселенная — последние виды DEX» (решение 563, ветка dexdex/2d-universe), 17.12.2026
+- Сделано: свой источник вселенной у видов, которые раньше были в ней только засевом рынком (волна 3 — pools/universe_more.rs; хвост — universe_extra.rs): PancakeSwap/Lista StableSwap — pairLength/swapPairContract + NewStableSwapPair; Ring — пары обёрток → исходные монеты (allPairs + PairCreated); Aqua — история Shipped/Pushed + открытые программы; Ambient — индексатор GraphCache + queryPoolParams; PMM Elfomo/BaiBai/LunarBase и WooFi — контракт из настроек DEX; Fluid DEX T1 — totalDexes/getDexAddress + LogDexDeployed; прочие виды, которые рынок ищет вопросом по паре или своим справочником, — тем же кодом рынка (universe_asks.rs). Тест tests/dexdex_universe_more.rs на записях first_run_dex_2026-11-26 и arbitrum_fluid_t1_2026-11-20.
+- Таблица «вид → источник во вселенной» (dex.kind; «хвост» — события создания своим узлом и наблюдатель новых пулов; «состояние» — перечисление фабрики по состоянию):
+
+| Вид (dex.kind) | Источник во вселенной |
+|---|---|
+| pancakeswap_v2, uniswap_v2, v2_* форки, empire_*, toonswap, gemswap_v2, safeswap_*, candyswap_*, motoswap_v2, ethervista_*, oasisswap_*, fraxswap_*, memebox*, bunnyswap*, virtuals_*, degenswap_module, umbrae_damm* | волна 0 getPair хабов, состояние allPairs, хвост PairCreated (2/2б); фабрика без allPairsLength — вопрос рынка по паре «монета × хаб» (2г, universe_asks) |
+| ring_few_v2 | состояние allPairs + хвост PairCreated → исходные монеты (2г, universe_ring) |
+| pancakeswap_v3, uniswap_v3, v3_fork*, hello_v3, vvs_v3*, shibaswap_v2*, registered_*, base_native_v3*, kyber_elastic* | хвост PoolCreated (2/2б); старые пулы BSC/Base — импорт (Т5) |
+| slipstream*, topaz_cl, registered_slipstream, solidly_v3*, registered_spacing_v3 | хвост PoolCreated; состояние allPools, где отвечает (2в) |
+| uniswap_v4, launch_*, deli_v4_*, angstrom_l1, omni_flux_native_*, pancakeswap_infinity_cl/bin, pancake_infinity_stable, ekubo* | хвост Initialize / PoolInitialized менеджера (2б/2в) |
+| thena_fusion, algebra_* | хвост Pool (2б) |
+| solidly_v1*, solidly_v2*, leetswap_v2, camelot_v2, aero_basic, nomiswap_stable, smardex*, kyber_dmm | хвост PairCreated/PoolCreated + состояние allPairs/allPools (2б/2в) |
+| curve_stableswap, curve_stableswap_plain/meta/oracle, curve_tricrypto_v1, curve_crypto2_v1, saddle_stableswap, wombat*, shell_proteus | список dex.stable_pools (2в); фабрики Curve — pool_list (2в) |
+| curve_stableswap_ng, spectra_stableswap_ng | состояние pool_list (2в) |
+| curve_twocrypto_ng, curve_tricrypto_ng, curve_crypto_v1, spectra_crypto_v1 | хвост *PoolDeployed (особые виды) + pool_list (2в) |
+| basin_well | хвост BoreWell + dex.stable_pools (2в) |
+| balancer_v2*, balancer_v3, puzzle_ranges | хвост TokensRegistered / PoolRegistered (2б/2в) |
+| lb_v21*, e3_lb, lb_v22, lb_v20, sectorone_lb_* | состояние getLBPairAtIndex (2в); LBPairCreated, где подписан рынок |
+| dodo_dvm/dpp/dsp | хвост NewDVM/NewDPP/NewDSP (2б) |
+| maverick_v2*, maverick_v1* | хвост PoolCreated + состояние lookup (2в) |
+| eulerswap*, stabull*, carbon_v1, llamma_*, yield_basis, balancer_v1, bancor_legacy, bancor_v3, uniswap_v1, mint_club_v2, umbrae_dlmm* | хвост событий особых видов функциями рынка (2в) |
+| metric_omm | хвост PoolCreated (Arbitrum) + перечисление фабрики metric_list (2г, universe_asks) |
+| iziswap, biswap_v3 | вопрос pool(a, b, fee) «монета × хаб» (2г); izi_static_modules — хвост NewPool |
+| pancake_stableswap, lista_stableswap* | состояние pairLength/swapPairContract + хвост NewStableSwapPair (2г) |
+| woofi_v2 | контракт dex.pmm_pool, встречная quoteToken(), базовые — монеты вселенной с ценой оракула (2г) |
+| elfomofi*, baibai*, lunarbase* | профиль PMM из настроек: базовые × встречная (2г) |
+| fluid_t1 | состояние totalDexes/getDexAddress + хвост LogDexDeployed (2г) |
+| fluid_dex_lite, aktionariat, temple*, lambda_propamm, integral_size*, pendle_market*, surge_*, defiplaza_*, dagrow* | справочник вида рынка, пары «монета × хаб» (2г, universe_asks) |
+| mooniswap_*, rubicon_classic, antfarm, bundles_swap* | вопрос рынка по паре «монета × хаб» (2г, universe_asks) |
+| aqua_swapvm | история Shipped/Pushed реестра + открытые программы (2г) |
+| ambient_ethereum | ключи индексатора GraphCache + queryPoolParams (2г); события инициализации пула у протокола нет |
+
+- Открыто: виды «вопрос по паре / справочник» (universe_asks) и WooFi дают пары только «монета вселенной × хаб» и монеты, уже известные вселенной (перечисления у них нет); у WooFi есть официальный IntegrationHelper.getSupportTokens() (запись woofi_base) — для него нужна новая настройка адреса помощника (решение Тиграна). Aqua, Ambient, PMM, WooFi, справочники — без событий в реальном времени: новые программы/рынки/базовые монеты находит следующий проход волн (старт службы, изменение настроек). История Aqua читается заново каждым проходом (книга процесса — в памяти).
+- Нужны записи с сервера: логи создания для хвоста 2г — dexdex_universe.py --created "pancake_stableswap <фабрика> NewStableSwapPair(address,address,address,address,address)" --created "lista_stableswap <фабрика> NewStableSwapPair(address,address,address,address)" --created "fluid_t1 <DexFactory> LogDexDeployed(address,uint256)" --created "ring_few_v2 <фабрика Ring> PairCreated(address,address,address,uint256)".

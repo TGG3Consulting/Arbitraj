@@ -14,8 +14,8 @@
 //! candidate_opt, встречным пробуется каждый адрес события (индексированные поля и слова данных, universe_special::
 //! words); особые виды (Balancer V1/V3, Curve crypto, Bancor, Uniswap V1, EulerSwap, Carbon, Stabull, LLAMMA, Yield
 //! Basis) — universe_special.rs (функции рынка, все пары пула); Infinity Stable (пул в крючке) — ключ PoolId как у рынка
-//! (UniPool.cand). Без хвоста: Aqua (программы, не пулы: книга aqua_book у рынка) и Ring (пары обёрток — нужен слой
-//! обёрток ring.rs: пулы вселенной Ring — засев рынком, docs/TASKS.md).
+//! (UniPool.cand). Этап 2г: Ring (пары обёрток → исходные монеты) и NewStableSwapPair PancakeSwap/Lista —
+//! universe_extra.rs; без хвоста — только Aqua (её программы читает волна universe_aqua.rs).
 //! Кто вызывает: pools/universe_waves.rs (проход волн), pools/universe_watch.rs (sources, resolve — новые пулы).
 //! От чего зависит: ctx.rs, node/{rpc, call}.rs, pools/{scan, families, universe_store, created_log, universe_special,
 //! universe_balancer, history_ekubo}.rs.
@@ -37,7 +37,6 @@ use super::super::ctx::Ctx;
 use super::super::node::call::block_tag;
 use super::super::node::rpc;
 use super::families::{Family, Proto};
-use super::family_variant::Variant;
 use super::universe_store::{self as store, SRC_TAIL, UniPool};
 
 /// Ключ места чтения хвоста всех источников.
@@ -54,7 +53,7 @@ pub struct Source {
 
 /// Вид без хвоста вселенной (см. шапку). Ошибок нет.
 fn special(f: &Family) -> bool {
-    f.variant.aqua() || f.variant == Variant::RingFew
+    f.variant.aqua()
 }
 
 /// Источники событий создания подключённых DEX для вселенной (см. шапку). Ошибок нет.
@@ -63,7 +62,7 @@ pub fn sources(ctx: &Ctx) -> Vec<Source> {
         .into_iter()
         .filter(|(_, _, _, f)| !special(f))
         .map(|(address, topic, v4, family)| Source { address, topic, v4, family })
-        .chain(super::universe_balancer::sources(ctx))
+        .chain(super::universe_balancer::sources(ctx)).chain(super::universe_extra::sources(ctx))
         .collect()
 }
 

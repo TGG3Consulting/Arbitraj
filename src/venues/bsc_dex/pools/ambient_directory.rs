@@ -20,6 +20,10 @@ use alloy_primitives::{Address, B256, U256};
 use std::collections::{HashMap, HashSet};
 
 pub(crate) type Keys = HashMap<(u64, Address, B256), Market>;
+/// Этап 2г DEX ↔ DEX: физические ключи GraphCache (тот же запрос, что у scan) — для universe_ambient.rs.
+pub(super) async fn index_keys(ctx: &Ctx, f: &Family, chain: u64) -> GatewayResult<Vec<Market>> {
+    hints(ctx, f, chain).await
+}
 fn indices(ctx: &Ctx, f: &Family) -> Vec<U256> {
     ctx.dex_list("dex.ambient_pool_indices", f.id)
         .unwrap_or_default()

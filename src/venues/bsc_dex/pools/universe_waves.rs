@@ -8,6 +8,9 @@
 //! 3. волна 2 — перечисление allPairs V2-фабрик кусками dex_dex.universe_batch от места чтения (перезапуск продолжает);
 //!    волна 2б (этап 2в) — прочие фабрики функцией перечисления, что ответила на узле (universe_registry.rs), и пулы
 //!    списков dex.stable_pools (все пары пула);
+//!
+//! 3б. волна 3 (этап 2г) — виды, которые рынок находит своими справочниками и вопросами по паре: Ambient, Aqua, PMM,
+//!    WooFi и прочие (universe_more.rs);
 //! 4. хвост своим узлом — события создания всех видов с токенами в событии (universe_tail.rs: V2, V3, Algebra, V4,
 //!    Infinity и др.; этап 2в — и особые виды: universe_special.rs).
 //!
@@ -95,7 +98,8 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
             let _ = found.send(got).await;
         }
     }
-    // Волна 2: перечисление по состоянию.
+    // Волна 2: перечисление по состоянию. V2-виды без allPairsLength — волне 3 (universe_asks.rs).
+    let mut no_enum: Vec<String> = Vec::new();
     for (id, f) in &v2 {
         // Этап 2в: фабрика вида V2 без allPairsLength (Balancer V1, Bancor и др. — вид V2 с особым вариантом) не
         // останавливает проход — пропуск с причиной в журнал (следующий проход спросит снова).
@@ -103,6 +107,7 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
             Ok(n) => n,
             Err(e) => {
                 ctx.log(Level::Info, "dex.universe", format!("вселенная DEX ↔ DEX: {id}: allPairsLength: {}", e.message), None).await;
+                no_enum.push(id.clone());
                 continue;
             }
         };
@@ -110,13 +115,15 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
         while at < total {
             let n = cfg.batch.min(total - at);
             let step = en::step(ctx, cfg.mc, id, *f, at, n, head).await?;
-            store::save_pools(ctx, &step.live).await?;
-            if !step.live.is_empty() {
-                let _ = found.send(step.live.clone()).await;
+            // Этап 2г: пары Ring — пары обёрток, переводятся на исходные монеты (universe_ring.rs); прочие — как есть.
+            let rows = super::universe_ring::fix(ctx, (cfg.mc, cfg.batch as usize), id, step.live).await?;
+            store::save_pools(ctx, &rows).await?;
+            if !rows.is_empty() {
+                let _ = found.send(rows.clone()).await;
             }
             at += step.seen;
             store::set_last(ctx, id, SRC_ENUM, at).await?;
-            let live = step.live.len();
+            let live = rows.len();
             u.note(|s| progress(s, id, SRC_ENUM, live, at, Some(total)));
             if live > 0 {
                 wake(u, kick);
@@ -154,6 +161,10 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
             wake(u, kick);
         }
     }
+    // Волна 3 (этап 2г): виды без событий создания и перечисления — источники рынка (universe_more.rs).
+    if super::universe_more::run(ctx, u, cfg, &hubs, &no_enum, head, found).await? > 0 {
+        wake(u, kick);
+    }
     // Хвост своим узлом: события создания всех видов с токенами в событии.
     let tail = universe_tail::TAIL_KEY;
     let got = universe_tail::run(ctx, &hubs, &universe_tail::sources(ctx), found).await?;
@@ -163,7 +174,7 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
 }
 
 /// Ход по (вид, источник) в состоянии службы: найдено (накопительно), место, всего. Ошибок нет.
-fn progress(s: &mut super::super::parts_universe::UniStatus, id: &str, src: &str, n: usize, at: u64, total: Option<u64>) {
+pub(super) fn progress(s: &mut super::super::parts_universe::UniStatus, id: &str, src: &str, n: usize, at: u64, total: Option<u64>) {
     match s.found.iter_mut().find(|f| f.0 == id && f.1 == src) {
         Some(f) => {
             f.2 += n;

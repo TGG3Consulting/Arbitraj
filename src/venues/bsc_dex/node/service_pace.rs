@@ -1,0 +1,148 @@
+//! Файл: venues/bsc_dex/node/service_pace.rs
+//! Что делает: решение 570 (этап 2, ветка dexdex/2-universe) — отдельная очередь служб вселенной пулов DEX ↔ DEX к
+//! своему узлу и уступка узла сделке:
+//! - wait — место в СВОЕЙ очереди служб (Ctx.pace окружения служб — отдельный экземпляр Pace, рыночная очередь его не
+//!   видит): темп dex_dex.universe_rps вызовов/с, без долей, без динамики и окна спроса; вес места = число вызовов пачки
+//!   (rpc::call_weighted). После выдачи места — уступка: пока у рынка площадки есть запрос Trade в pace::run или запрос
+//!   Check на узле (счётчик Ctx.urgent > 0), запрос служб не уходит (решения судьи Г1, Г2, Е3, Ж1);
+//! - UrgentGuard — защитник счётчика уступки (Е1): конструктор fetch_add, Drop — fetch_sub; создаётся только в рыночном
+//!   окружении (Ctx.service = None) — pace::run: у Trade первой строкой run (до ожидания места), у Check — на время
+//!   send каждой попытки. Утечки нет при любом исходе (ответ, ошибка, ошибка wait, повтор 429, отмена, паника);
+//! - gatekeeper — одна задача-привратник служб (Е2): ждёт существующее пробуждение рыночной очереди (Pace::woken) или
+//!   свой таймер шагом одного места очереди служб (1 / universe_rps; к узлу не ходит), смотрит счётчик и будит ждущие
+//!   задачи служб своим Notify (ServiceQueue.gate). На рыночной выдаче места — один лишний ждущий, сколько бы задач служб
+//!   ни ждало. Шаблон без потери пробуждения: сначала регистрация notified, потом проверка счётчика.
+//! Путь рынка: только два атомарных действия на запрос (fetch_add/fetch_sub), без замков и notify (Н13); порядок выдачи
+//! рыночных мест от счётчика не зависит — его читает только очередь служб (доказательство — tests/dexdex_service_queue.rs).
+//! Сводка своей очереди — журнал node.queue_load_universe за период bsc.node_queue_report_ms (Н11), с «ждём уступки, мс».
+//! Кто вызывает: node/pace.rs (wait — ветка ctx.service; run — UrgentGuard), pools/universe.rs (gatekeeper).
+//! От чего зависит: ctx.rs, ctx_service.rs (ServiceQueue, Urgent), node/queue.rs (Pace, Dynamic, Shares),
+//! node/pace_policy.rs (период сводки), gateway/urgency.rs.
+//! Настройки: dex_dex.universe_rps (обязательна для служб: не задана — NotConfigured, запрос не уходит),
+//! bsc.node_queue_report_ms (период сводки, необязательна).
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use tokio::sync::Notify;
+
+use crate::gateway::errors::GatewayResult;
+use crate::gateway::urgency::Urgency;
+use crate::storage::journal::Level;
+
+use super::super::ctx::Ctx;
+use super::super::ctx_service::{ServiceQueue, Urgent};
+use super::queue::{Dynamic, Pace, Shares};
+
+/// Темп очереди служб вселенной, вызовов/с (решение 570).
+pub const UNIVERSE_RPS: &str = "dex_dex.universe_rps";
+
+/// Решение 570 (Е1, Ж1): защитник счётчика уступки — пока жив, очередь служб площадки мест не выдаёт.
+pub struct UrgentGuard(Urgent);
+
+impl UrgentGuard {
+    /// Защитник, если окружение рыночное (Ctx.service = None) и `on`; иначе None (службы счётчик не держат — иначе ждали
+    /// бы сами себя). Принимает: окружение, условие (класс запроса). Ошибок нет.
+    pub fn when(ctx: &Ctx, on: bool) -> Option<UrgentGuard> {
+        (on && ctx.service.is_none()).then(|| UrgentGuard::new(&ctx.urgent))
+    }
+
+    /// Защитник счётчика `u`: +1 сейчас, −1 при Drop. Ошибок нет.
+    pub fn new(u: &Urgent) -> UrgentGuard {
+        u.fetch_add(1, Ordering::AcqRel);
+        UrgentGuard(u.clone())
+    }
+}
+
+impl Drop for UrgentGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Темп служб dex_dex.universe_rps. Ошибки: NotConfigured — не задана или 0; Internal — не читается.
+pub fn rate(ctx: &Ctx) -> GatewayResult<u64> {
+    let rps = ctx
+        .settings
+        .integer(UNIVERSE_RPS, ctx.at())
+        .map_err(|e| ctx.tag(e))?;
+    if rps == 0 {
+        return Err(ctx.not_set(UNIVERSE_RPS, "dex_dex.universe_rps должна быть больше нуля"));
+    }
+    Ok(rps)
+}
+
+/// Место в очереди служб на `weight` вызовов и уступка узла рынку (см. шапку). Принимает: окружение служб, его признак
+/// (Ctx.service), вес. Ошибки: NotConfigured (dex_dex.universe_rps) — запрос не уходит.
+pub async fn wait(ctx: &Ctx, sv: &ServiceQueue, weight: usize) -> GatewayResult<()> {
+    let rps = rate(ctx)?;
+    let dynm = Dynamic {
+        base_rps: rps as f64,
+        adapt: None,
+        window: None,
+    };
+    ctx.pace
+        .take_calls(Urgency::Background, weight, Shares::default(), dynm)
+        .await;
+    let waited = yield_to_market(ctx, sv).await;
+    sv.waited_us
+        .fetch_add(waited.as_micros() as u64, Ordering::Relaxed);
+    report(ctx, sv).await;
+    Ok(())
+}
+
+/// Ждёт, пока счётчик уступки площадки не станет 0 (пробуждение — привратник, ServiceQueue.gate). Возвращает: сколько
+/// ждали. Ошибок нет.
+async fn yield_to_market(ctx: &Ctx, sv: &ServiceQueue) -> Duration {
+    let t0 = Instant::now();
+    loop {
+        // Сначала регистрация пробуждения, потом проверка — пробуждение между ними не теряется.
+        let woke = sv.gate.notified();
+        tokio::pin!(woke);
+        woke.as_mut().enable();
+        if ctx.urgent.load(Ordering::Acquire) == 0 {
+            return t0.elapsed();
+        }
+        woke.await;
+    }
+}
+
+/// Сводка своей очереди служб за период (одна запись на площадку). Ошибок нет: настройка не читается — без сводки.
+async fn report(ctx: &Ctx, sv: &ServiceQueue) {
+    let Ok(Some(every)) = super::pace_policy::report_every(ctx) else {
+        return;
+    };
+    let Some((text, mut data)) = ctx.pace.report_due(every) else {
+        return;
+    };
+    let ms = sv.waited_us.swap(0, Ordering::Relaxed) / 1000;
+    if let Some(o) = data.as_object_mut() {
+        o.insert("yield_ms".into(), ms.into());
+    }
+    let text = format!("Очередь служб вселенной DEX ↔ DEX: {text}; ждём уступки рынку, мс за период: {ms}");
+    let venue = ctx.venue();
+    let _ = ctx
+        .journal
+        .write(Level::Info, "node.queue_load_universe", Some(venue.0.as_str()), text, Some(data))
+        .await;
+}
+
+/// Задача-привратник очереди служб (Е2). Принимает: окружение служб (темп — его настройка), рыночную очередь площадки
+/// (её пробуждение), счётчик уступки, Notify служб. Работает до отмены (abort задачи). Ошибок нет: темп не читается —
+/// шаг 1 с.
+pub async fn gatekeeper(ctx: Ctx, market: Pace, urgent: Urgent, gate: Arc<Notify>) {
+    loop {
+        let step = match rate(&ctx) {
+            Ok(rps) => Duration::from_secs_f64(1.0 / rps as f64),
+            Err(_) => Duration::from_secs(1),
+        };
+        tokio::select! {
+            _ = market.woken() => {}
+            _ = tokio::time::sleep(step) => {}
+        }
+        if urgent.load(Ordering::Acquire) == 0 {
+            gate.notify_waiters();
+        }
+    }
+}

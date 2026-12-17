@@ -22,8 +22,10 @@ use crate::storage::journal::Level;
 use super::super::ctx::Ctx;
 
 /// Пишутся ли ответы узла этой площадки (raw.node_rpc = да). Ошибок нет: не задана — нет.
+/// Решение 570 (Н14): окружение служб вселенной DEX ↔ DEX (Ctx.service) не пишет — миллионы ответов волн не вытесняют
+/// записи рынка из очереди сырого журнала.
 pub fn on(ctx: &Ctx) -> bool {
-    matches!(ctx.flag("raw.node_rpc"), Ok(true))
+    ctx.service.is_none() && matches!(ctx.flag("raw.node_rpc"), Ok(true))
 }
 
 /// Ставит запрос и ответ узла в сырой журнал, если raw.node_rpc = да. Без ожидания.

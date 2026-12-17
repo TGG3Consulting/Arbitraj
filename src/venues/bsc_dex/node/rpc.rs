@@ -58,6 +58,22 @@ pub async fn call_raw(ctx: &Ctx, method: &str, params: Value) -> GatewayResult<B
     out
 }
 
+/// Решение 570 (этап 2): запрос служб вселенной DEX ↔ DEX с весом места `w` — eth_call к Multicall3 с пачкой из `w`
+/// вызовов занимает в очереди служб (node/service_pace.rs) `w` мест, а не одно. Принимает: вес, метод, параметры.
+/// Возвращает: значение result. Ошибки: как у call.
+pub async fn call_weighted<T: DeserializeOwned>(
+    ctx: &Ctx,
+    w: usize,
+    method: &str,
+    params: Value,
+) -> GatewayResult<T> {
+    let body = jsonrpc::request(1, method, &params);
+    let text = pace::run(ctx, w.max(1), || to_node(ctx, &body)).await?;
+    let raw = jsonrpc::parse_text(&text, SOURCE, Op::Read).map_err(|e| ctx.tag(e));
+    rpc_rec::rec(ctx, "http", Cow::Owned(body), text);
+    jsonrpc::decode(&raw?, SOURCE).map_err(|e| ctx.tag(e))
+}
+
 /// Один запрос мимо общей очереди темпа (node/pace.rs) — только для опроса номера блока (node/heads.rs, решение 57):
 /// его частоту задаёт bsc.blocks_poll_ms, и проверки не должны отодвигать его в очереди (от него зависит свежесть).
 /// Принимает: метод, параметры. Возвращает: значение result. Ошибки: как у call (429 — сразу ошибкой, без повтора).

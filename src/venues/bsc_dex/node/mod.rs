@@ -50,6 +50,7 @@ pub mod rpc;
 pub mod rpc_capped;
 pub mod rpc_race;
 pub mod rpc_rec;
+pub mod service_pace;
 pub mod source;
 pub mod subs;
 pub mod ws;

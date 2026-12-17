@@ -7,7 +7,12 @@
   - aggregate3 Multicall3 allPairs(i) для i в [--from, --from + --n) — ответ узла целиком;
   - aggregate3 getReserves() найденных пар — ответ целиком; «alive» — сколько пар с обоими резервами > 0;
   - aggregate3 token0()/token1() живых пар — ответ целиком;
-  - aggregate3 getPair(x, y) фабрики для всех пар хабов --hub (волна 0) — ответ целиком; «hub_found» — ненулевых.
+  - aggregate3 getPair(x, y) фабрики для всех пар хабов --hub (волна 0) — ответ целиком; «hub_found» — ненулевых;
+  - этап 2б: eth_getLogs событий создания за последние --logs-blocks блоков (куском не больше предела узла) у каждого
+    --created «вид адрес событие» (вид — dex.kind бота, событие — подпись, например
+    «balancer_v2 0xBA12… TokensRegistered(bytes32,address[],address[])», «uniswap_v4 0x… Initialize(bytes32,address,address,uint24,int24,address,uint160,int24)»,
+    «algebra 0x… Pool(address,address,address)») — ответ узла как есть, для разбора хвоста вселенной
+    (pools/universe_tail.rs parse, universe_balancer.rs).
   Селекторы считает узел (web3_sha3), числа в скрипт не зашиваются.
 Что пишет: tests/data/dexdex_universe_<сеть>_<дата>/record.json (--out): chainId, блок, фабрика, Multicall3, хабы,
   по каждому шагу {calls, input, result}; последней строкой — сводка.
@@ -42,6 +47,8 @@ def args():
     p.add_argument("--hub", action="append", default=[], help="токен-хаб волны 0 (несколько раз)")
     p.add_argument("--from", dest="start", type=int, default=0, help="первый индекс allPairs")
     p.add_argument("--n", type=int, default=100, help="сколько индексов (= dex_dex.universe_batch)")
+    p.add_argument("--created", action="append", default=[], help="«вид адрес подпись_события» (несколько раз)")
+    p.add_argument("--logs-blocks", type=int, default=5000, help="сколько последних блоков для --created")
     p.add_argument("--out", default="")
     return p.parse_args()
 
@@ -108,6 +115,14 @@ def main():
     rec["hub_pairs"] = aggregate(node, a.multicall, agg,
                                  [(a.factory, s["getPair(address,address)"] + word(x) + word(y)) for x, y in hp], block)
     rec["hub_found"] = sum(1 for ok, d in results(rec["hub_pairs"]) if ok and int(d or "0", 16) != 0) if hp else 0
+    rec["created"] = []
+    for line in a.created:
+        kind, where, sig = line.split(None, 2)
+        topic = node.ok("web3_sha3", ["0x" + sig.encode().hex()])
+        head = int(block, 16)
+        logs = node.call("eth_getLogs", [{"address": where, "topics": [topic],
+                                          "fromBlock": hex(max(0, head - a.logs_blocks + 1)), "toBlock": block}])
+        rec["created"].append({"kind": kind, "address": where, "event": sig, "topic": topic, "logs": logs})
     day = datetime.date.today().isoformat()
     out = a.out or os.path.join(ROOT, "tests", "data", f"dexdex_universe_{a.net}_{day}", "record.json")
     os.makedirs(os.path.dirname(out), exist_ok=True)

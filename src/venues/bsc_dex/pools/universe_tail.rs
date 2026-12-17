@@ -14,9 +14,10 @@
 //! (PoolCreated), Algebra / Integral / DirFee (Pool), Solidly, Slipstream, Kyber, LB, Maverick и прочие; V4, Uniswap V4 и
 //! Infinity CL/Bin (Initialize менеджера — history_ekubo::parse_opt, как history_v4.rs) — пул-синглтон (UniPool.id).
 //! Одно место чтения на все источники (ключ «created»): один eth_getLogs на кусок блоков для всех источников (адреса —
-//! массив, topic0 — массив). Без хвоста (специальные события): Balancer V1/V2/V3 (токены не в событии — PoolRegistered
-//! без пары; нужен getPoolTokens), Curve crypto, Bancor, Uniswap V1, Aqua, LLAMMA, Yield Basis, Euler, Carbon, Stabull,
-//! Ring, Infinity Stable, виды Shape::Wide — их пулы вселенной: засев рынком и пулы справочника рынка (docs/TASKS.md).
+//! массив, topic0 — массив). Balancer V2 — TokensRegistered хранилища, пулы двух токенов (universe_balancer.rs). Без
+//! хвоста (специальные события): Balancer V1/V3 и многотокенные V2, Curve crypto, Bancor, Uniswap V1, Aqua, LLAMMA,
+//! Yield Basis, Euler, Carbon, Stabull, Ring, Infinity Stable, виды Shape::Wide — их пулы вселенной: засев рынком
+//! (docs/TASKS.md).
 //! Кто вызывает: pools/universe_waves.rs (проход волн), pools/universe_watch.rs (sources, parse — новые пулы в реальном
 //! времени).
 //! От чего зависит: ctx.rs, node/rpc.rs, node/call.rs (block_tag), pools/scan.rs (batch_size), pools/abi_v2v3.rs
@@ -86,6 +87,7 @@ pub fn sources(ctx: &Ctx) -> Vec<Source> {
         .into_iter()
         .filter(|(_, _, _, f)| !special(f))
         .map(|(address, topic, v4, family)| Source { address, topic, v4, family })
+        .chain(super::universe_balancer::sources(ctx))
         .collect()
 }
 
@@ -97,6 +99,9 @@ pub fn parse(ctx: &Ctx, srcs: &[Source], logs: &[Log]) -> Vec<UniPool> {
             let s = srcs.iter().find(|s| s.address == log.inner.address && s.topic == t0)?;
             let block = log.block_number.unwrap_or_default();
             let f = s.family;
+            if f.proto == Proto::BalancerV2 {
+                return super::universe_balancer::parse(f, log);
+            }
             if s.v4 {
                 let x = super::history_ekubo::parse_opt(ctx, f, log).ok()??;
                 let PoolRef::Singleton { manager, id } = x.reference else {

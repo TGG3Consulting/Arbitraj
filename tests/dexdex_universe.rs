@@ -226,3 +226,39 @@ fn enum_on_recorded_node_answers() {
     let hub = answers("hub_pairs").iter().filter_map(universe_enum::decode_addr).filter(|a| !a.is_zero()).count();
     assert_eq!(hub as u64, v["hub_found"].as_u64().unwrap());
 }
+
+/// Этап 2б: хвост вселенной на записанных логах создания своего узла (коллектор --created): Balancer V2 TokensRegistered
+/// (пулы двух токенов), V4/Infinity Initialize (синглтоны с PoolId), Algebra Pool — каждый лог источника даёт пул с
+/// упорядоченной парой. До записи — #[ignore] (нужна запись с сервера; dev-2b.md).
+#[tokio::test]
+#[ignore = "нужна запись с сервера: python3 tools/bsc_record/dexdex_universe.py … --created «вид адрес событие» (dev-2b.md)"]
+async fn tail_parses_recorded_creation_logs_of_all_kinds() {
+    use alloy_primitives::B256;
+    let dir = std::fs::read_dir("tests/data")
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .find(|e| e.file_name().to_string_lossy().starts_with("dexdex_universe_"))
+        .expect("запись tests/data/dexdex_universe_<сеть>_<дата>/ не найдена");
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join("record.json")).unwrap()).unwrap();
+    let d = std::env::temp_dir().join(format!("arb-dexdex-uni-c-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let c = ctx(&d).await;
+    for item in v["created"].as_array().unwrap() {
+        let kind = item["kind"].as_str().unwrap();
+        let src = universe_tail::Source {
+            address: item["address"].as_str().unwrap().parse().unwrap(),
+            topic: item["topic"].as_str().unwrap().parse::<B256>().unwrap(),
+            v4: kind.contains("v4") || kind.contains("infinity"),
+            family: arb::venues::bsc_dex::pools::families::make(kind, kind).unwrap(),
+        };
+        let logs: Vec<Log> = serde_json::from_value(item["logs"]["result"].clone()).unwrap();
+        let pools = universe_tail::parse(&c, std::slice::from_ref(&src), &logs);
+        assert!(!logs.is_empty(), "{kind}: в записи нет событий");
+        assert!(!pools.is_empty(), "{kind}: ни одного пула из {} событий", logs.len());
+        assert!(pools.iter().all(|p| p.token0 < p.token1), "{kind}: пара не упорядочена");
+        if src.v4 {
+            assert!(pools.iter().all(|p| p.id.is_some()), "{kind}: синглтон без PoolId");
+        }
+    }
+}

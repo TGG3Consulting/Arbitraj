@@ -479,6 +479,7 @@ pub mod only;
 pub mod registry_peer;
 pub mod universe;
 pub mod universe_attach;
+pub mod universe_balancer;
 pub mod universe_enum;
 pub mod universe_import;
 pub mod universe_kick;

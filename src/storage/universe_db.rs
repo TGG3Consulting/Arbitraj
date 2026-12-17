@@ -86,6 +86,23 @@ impl UniDb {
         .await
     }
 
+    /// Значения вида по списку id одним обращением к соединению (этап 2в, review-2c Н2): найденные [(id, значение)].
+    /// Ошибки: база.
+    pub async fn load_many(&self, venue: &str, kind: &str, ids: Vec<String>) -> Result<Vec<(String, String)>, DbError> {
+        let (v, k) = (venue.to_string(), kind.to_string());
+        self.call(move |c| {
+            let mut st = c.prepare_cached("SELECT body FROM uni_state WHERE venue = ?1 AND kind = ?2 AND id = ?3")?;
+            let mut out = Vec::new();
+            for id in ids {
+                if let Some(b) = st.query_row(params![v, k, id], |r| r.get::<_, String>(0)).optional()? {
+                    out.push((id, b));
+                }
+            }
+            Ok(out)
+        })
+        .await
+    }
+
     /// Несколько значений одного вида одной транзакцией (замена прежних): [(id, значение)]. Ошибки: база.
     pub async fn save_many(&self, venue: &str, kind: &str, rows: Vec<(String, String)>) -> Result<(), DbError> {
         let (v, k) = (venue.to_string(), kind.to_string());

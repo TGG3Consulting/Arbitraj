@@ -1,19 +1,19 @@
 //! Файл: venues/bsc_dex/pools/universe_wake.rs
-//! Что делает: решение 563 (этап 2в DEX ↔ DEX, 4.1.2 проекта «Пробуждение спящих») — одна подписка logs по темам
-//! добавления ликвидности всех подключённых видов (events::liquidity_topics — те же темы, что у мелких пулов рынка:
-//! Mint V2/V3/Algebra/Solidly, ModifyLiquidity V4/Infinity CL, Mint Bin, AddLiquidity Curve/Saddle, PoolBalanceChanged
-//! Balancer и др.) БЕЗ фильтра адреса. Событие → поиск спящего пула по ключу (universe_store sleeping: адрес источника
-//! события; PoolId из topics[1] — V4/Infinity; адрес из topics[1] — Balancer V3 и др.; первые 20 байт topics[1] — poolId
-//! Balancer V2) одним чтением universe.sqlite по ключу → найденные — в канал найденного: предотбор заново и, если
-//! пул вырос, подключение (universe_live.rs). Пул, уже прошедший предотбор, из спящих снимается (universe_live.rs).
-//! Темы, которые у вида — не добавление ликвидности (обмены и переводы: Bancor Conversion/TokensTraded, Mint Club
-//! Transfer, Rubicon, Carbon, Umbrae — их «темы ликвидности» рынка будят пул на каждой сделке), не берутся: поток без
-//! фильтра адреса был бы потоком всех сделок сети. Факт потока (Г-10, node-facts п. 3): Mint V2 + V3 за 1 000 блоков —
-//! BSC 368 + 171 (≈ 1,2 события/с), Base 15 + 832, Ethereum 73 + 700. Источник событий — как у пулов
-//! (bsc.pool_events_source: WebSocket или общая лента — Link::open). Изменение dex.* или источника — подписка
-//! пересобирается; обрыв — пауза venue.ws_reconnect_pause_ms и заново.
+//! Что делает: решение 563 (этап 2в DEX ↔ DEX, 4.1.2 проекта «Пробуждение спящих»; суд по review-2c Б1, Н2) — одна
+//! подписка logs БЕЗ фильтра адреса по темам ТОЛЬКО добавления ликвидности подключённых видов (universe_wake_topics.rs:
+//! Mint V2/V3/Algebra/Solidly, ModifyLiquidity V4/Infinity CL, Mint Bin, AddLiquidity Curve/Saddle/Basin/Uniswap V1,
+//! LOG_JOIN Balancer V1, BuyShares DODO, DepositedToBins LB и др.; тем обмена и Sync нет — сторож
+//! tests/dexdex_universe_wake.rs; Metric, Bancor, Carbon, Mint Club, Rubicon, Umbrae — без пробуждения). Событие →
+//! спящие пулы по ключам лога (keys: адрес источника; topics[1] как PoolId — V4/Infinity, как адрес — Balancer V3, его
+//! первые 20 байт — poolId Balancer V2) ОДНИМ обращением к universe.sqlite (Н2) → в СВОЙ канал пробуждения
+//! (universe_live.rs читает его после канала найденного — поиск новых пулов идёт первым); канал полон — пробуждение
+//! пропускается (счётчик UniStatus.wake_dropped; пул оценит следующее событие или проход волн), подписку это не тормозит.
+//! Факт потока (Г-10, node-facts п. 3): Mint V2 + V3 за 1 000 блоков — BSC 368 + 171 (≈ 1,2 события/с), Base 15 + 832,
+//! Ethereum 73 + 700. Источник событий — как у пулов (bsc.pool_events_source: WebSocket или лента-последователь —
+//! Link::open). Изменение dex.* или источника — подписка пересобирается; обрыв — пауза venue.ws_reconnect_pause_ms.
 //! Кто вызывает: pools/universe_live.rs (задача сеанса).
-//! От чего зависит: node/source.rs (Link), pools/{events, families, universe_store, listen}.rs, settings_wait.rs.
+//! От чего зависит: node/source.rs (Link), pools/{universe_wake_topics, families, universe_store, listen}.rs,
+//! settings_wait.rs.
 //! Настройки: venue.ws_reconnect_pause_ms, bsc.pool_events_source [bsc_dex].
 
 use std::time::Duration;
@@ -26,20 +26,15 @@ use tokio::sync::mpsc;
 use crate::storage::journal::Level;
 
 use super::super::node::source::Link;
-use super::family_variant::Variant;
 use super::listen::Pools;
 use super::universe_store::{self as store, UniPool};
 
-/// Темы добавления ликвидности подключённых видов (см. шапку: без тем-обменов). Ошибок нет.
+/// Темы пробуждения подключённых видов (universe_wake_topics.rs). Ошибок нет.
 pub fn topics(p: &Pools) -> Vec<B256> {
-    let skip = |v: Variant| {
-        v.umbrae()
-            || matches!(v, Variant::BancorLegacy | Variant::BancorV3 | Variant::MintClub | Variant::RubiconClassic | Variant::Carbon)
-    };
     let mut t: Vec<B256> = super::families::all(&p.ctx)
         .into_iter()
-        .filter(|f| super::families::classify(&p.ctx, f.id).is_ok() && !skip(f.variant))
-        .flat_map(super::events::liquidity_topics)
+        .filter(|f| super::families::classify(&p.ctx, f.id).is_ok())
+        .flat_map(super::universe_wake_topics::of)
         .collect();
     t.sort();
     t.dedup();
@@ -54,12 +49,14 @@ pub fn keys(log: &Log) -> Vec<String> {
         k.push(format!("{:#x}", Address::from_word(*t)));
         k.push(format!("{:#x}", Address::from_slice(&t[..20])));
     }
+    k.sort();
     k.dedup();
     k
 }
 
 /// Работает до отмены (см. шапку). Принимает: Pools вселенной, канал найденного. Ошибок нет: причины — в журнал.
-pub async fn run(p: Pools, found: mpsc::Sender<Vec<UniPool>>, woken: impl Fn(usize) + Send + Sync) {
+/// Принимает и счётчик (разбужено, пропущено при полном канале).
+pub async fn run(p: Pools, found: mpsc::Sender<Vec<UniPool>>, woken: impl Fn(usize, usize) + Send + Sync) {
     let mut changes = p.ctx.watch(vec!["dex.".into(), "bsc.pool_events_source".into()]);
     loop {
         let t = topics(&p);
@@ -88,7 +85,7 @@ pub async fn run(p: Pools, found: mpsc::Sender<Vec<UniPool>>, woken: impl Fn(usi
 }
 
 /// Одна подписка до обрыва. Возвращает: причину конца. Ошибок нет.
-async fn session(p: &Pools, topics: &[B256], found: &mpsc::Sender<Vec<UniPool>>, woken: &(impl Fn(usize) + Send + Sync)) -> String {
+async fn session(p: &Pools, topics: &[B256], found: &mpsc::Sender<Vec<UniPool>>, woken: &(impl Fn(usize, usize) + Send + Sync)) -> String {
     let conn = match Link::open(&p.ctx, &p.feed, &p.heads, &p.out, "universe-wake").await {
         Ok(c) => c,
         Err(e) => return e.message,
@@ -104,19 +101,21 @@ async fn session(p: &Pools, topics: &[B256], found: &mpsc::Sender<Vec<UniPool>>,
         if log.removed {
             continue;
         }
-        let mut pools = Vec::new();
-        for k in keys(&log) {
-            match store::sleeping(&p.ctx, &k).await {
-                Ok(list) => pools.extend(list),
-                Err(e) => p.ctx.log(Level::Warn, super::universe::KIND, e.message, None).await,
+        let pools = match store::sleeping(&p.ctx, keys(&log)).await {
+            Ok(list) => list,
+            Err(e) => {
+                p.ctx.log(Level::Warn, super::universe::KIND, e.message, None).await;
+                continue;
             }
-        }
+        };
         if pools.is_empty() {
             continue;
         }
-        woken(pools.len());
-        if found.send(pools).await.is_err() {
-            return "служба вселенной остановлена".into();
+        let n = pools.len();
+        match found.try_send(pools) {
+            Ok(()) => woken(n, 0),
+            Err(mpsc::error::TrySendError::Full(_)) => woken(0, n),
+            Err(mpsc::error::TrySendError::Closed(_)) => return "служба вселенной остановлена".into(),
         }
     }
     conn.end_reason().unwrap_or_else(|| "подписка закрыта".into())

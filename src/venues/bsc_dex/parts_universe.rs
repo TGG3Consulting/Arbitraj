@@ -61,6 +61,8 @@ pub struct UniStatus {
     pub singletons: usize,
     pub shared_head: bool,
     pub woken: usize,
+    /// Пробуждений пропущено: канал пробуждения полон (universe_wake.rs; пул оценит следующее событие или проход).
+    pub wake_dropped: usize,
 }
 
 /// Вселенная площадки (дешёво клонируется).

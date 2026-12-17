@@ -495,6 +495,7 @@ pub mod universe_store;
 pub mod universe_tail;
 pub mod universe_watch;
 pub mod universe_wake;
+pub mod universe_wake_topics;
 pub mod universe_waves;
 pub mod reload;
 pub mod reload_many;

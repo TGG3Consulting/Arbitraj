@@ -193,7 +193,8 @@ async fn universe_signals_not_poorer_and_wait_by_event() {
     }
     let _ = uni_only(&p0).await;
     {
-        let m = p0.universe().scan.lock().await;
+        let u0 = p0.universe();
+        let m = u0.scan.lock().await;
         assert!(late.iter().all(|r| m.no_depth.contains(r) && m.pending.contains(r)), "пулы без глубины рынка не отложены");
     }
     // Б1 (суд С-5-1): вселенная создана, но служба не идёт (нет своего сеанса и фонового графа вселенной) — котировка
@@ -208,7 +209,8 @@ async fn universe_signals_not_poorer_and_wait_by_event() {
     // Без новых событий пулов: глубина появилась — рёбра в графе вселенной, круги через поздние пулы перебраны.
     let after = uni_only(&p0).await;
     {
-        let m = p0.universe().scan.lock().await;
+        let u0 = p0.universe();
+        let m = u0.scan.lock().await;
         assert!(m.no_depth.is_empty() && late.iter().all(|r| !m.pending.contains(r)), "глубина рынка появилась — пулы всё ещё отложены");
     }
     let keys: HashSet<String> = after.iter().map(|s| key_of(&s.sig)).collect();

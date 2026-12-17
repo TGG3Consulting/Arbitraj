@@ -67,13 +67,7 @@ pub async fn on_failed(core: &Core, deal: &Deal, cycle_key: &str, e: &GatewayErr
     let Some(w) = acc else { return };
     let id = super::wallet_pause::key(core, &v, &w.0);
     let n = {
-        let mut m = core
-            .inner
-            .cycles
-            .errors
-            .0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let mut m = lk(&core.inner.cycles.errors.0);
         let n = m.entry(id.clone()).or_default();
         *n += 1;
         *n
@@ -89,13 +83,7 @@ pub async fn on_failed(core: &Core, deal: &Deal, cycle_key: &str, e: &GatewayErr
 pub fn ok(core: &Core, v: &VenueId, wallet: Option<&crate::core::types::DexAccountId>) {
     if let Some(w) = wallet {
         let id = super::wallet_pause::key(core, v, &w.0);
-        let mut m = core
-            .inner
-            .cycles
-            .errors
-            .0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let mut m = lk(&core.inner.cycles.errors.0);
         m.remove(&id);
     }
 }
@@ -103,13 +91,7 @@ pub fn ok(core: &Core, v: &VenueId, wallet: Option<&crate::core::types::DexAccou
 /// Ошибок подряд у кошелька (экран, тесты). Принимает: ядро, площадку, id кошелька. Ошибок нет.
 pub fn count(core: &Core, v: &VenueId, wallet: &str) -> u64 {
     let id = super::wallet_pause::key(core, v, wallet);
-    let m = core
-        .inner
-        .cycles
-        .errors
-        .0
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let m = lk(&core.inner.cycles.errors.0);
     m.get(&id).copied().unwrap_or_default()
 }
 

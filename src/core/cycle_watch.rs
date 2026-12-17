@@ -122,9 +122,9 @@ async fn passes<F: Future<Output = Option<Duration>>>(
 /// выбор первого свободного и правило пулов (cycle_wallets.rs), сделки — отдельными задачами; один — как раньше.
 async fn pass(core: &Core, v: &VenueId) -> bool {
     let deps = &core.inner.deps;
-    let list = super::cycle_wallets::list(core, v);
-    let multi = list.len() > 1;
-    if multi && super::cycle_wallets::all_busy(core, v, &list) {
+    let wallets = super::cycle_wallets::list(core, v);
+    let multi = wallets.len() > 1;
+    if multi && super::cycle_wallets::all_busy(core, v, &wallets) {
         return false;
     }
     let mut sent = false;
@@ -192,7 +192,7 @@ async fn pass(core: &Core, v: &VenueId) -> bool {
             continue;
         }
         let w = if multi {
-            match super::cycle_wallets::pick_for(core, v, &c, &list) {
+            match super::cycle_wallets::pick_for(core, v, &c, &wallets) {
                 Ok(w) => Some(w),
                 Err(super::cycle_wallets::Skip::Next(why)) => {
                     say(core, v, &k, &why).await;
@@ -234,7 +234,7 @@ async fn pass(core: &Core, v: &VenueId) -> bool {
         }
         let out = if w.is_some() {
             // Решение 573 (W3–W4): сделка в задаче; после сигнала «отправка началась» есть свободный кошелёк — дальше.
-            match super::cycle_wallets::launch(core, plan, &list, spawn_deal).await {
+            match super::cycle_wallets::launch(core, plan, &wallets, spawn_deal).await {
                 Some(o) => o,
                 None => {
                     sent = true;

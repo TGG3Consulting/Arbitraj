@@ -21,79 +21,27 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use alloy_primitives::Address;
-use rust_decimal::Decimal;
 
 use crate::core::types::VenueId;
-use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::engine::{Core, lk};
 
-/// Настройки, смена которых ставит флаг «новое».
-const WATCHED: [&str; 3] = [
-    "dex_dex.proceeds_token",
-    "dex_dex.convert_gas_max_pct",
-    "exec.dex_slippage_pct",
-];
+pub use super::proceeds_cfg::{Cfg, cfg, watch};
+pub use super::proceeds_pause::{failed, ok, paused, resume};
+
 
 /// Память обменов площадок.
 #[derive(Default)]
-pub struct Converts(Mutex<Inner>);
+pub struct Converts(pub(super) Mutex<Inner>);
 
 #[derive(Default)]
-struct Inner {
+pub(super) struct Inner {
     fresh: HashSet<VenueId>,
     running: HashSet<String>,
-    fails: HashMap<String, u64>,
-    paused: HashSet<String>,
+    pub(super) fails: HashMap<String, u64>,
+    pub(super) paused: HashSet<String>,
     told: HashMap<String, String>,
-}
-
-/// Настройки обмена площадки.
-#[derive(Debug, Clone)]
-pub struct Cfg {
-    pub ticker: String,
-    pub token: Address,
-    pub gas_max_pct: Decimal,
-    pub slip_pct: Decimal,
-}
-
-/// Что делает: читает настройки обмена. Принимает: ядро, площадку. Ошибки: причина (не задана валюта выручки / доля /
-/// допуск / неверный формат «ТИКЕР адрес»).
-pub fn cfg(core: &Core, v: &VenueId) -> Result<Cfg, String> {
-    let s = &core.inner.deps.settings;
-    let at = At {
-        venue: Some(&v.0),
-        coin: None,
-    };
-    let t = s
-        .text("dex_dex.proceeds_token", at)
-        .map_err(|_| "не задана валюта выручки (dex_dex.proceeds_token)")?;
-    let mut it = t.split_whitespace();
-    let (Some(ticker), Some(addr), None) = (it.next(), it.next(), it.next()) else {
-        return Err(format!("dex_dex.proceeds_token «{t}»: нужно «ТИКЕР адрес»"));
-    };
-    if ticker != "USDT" && ticker != "USDC" {
-        return Err(format!(
-            "dex_dex.proceeds_token: тикер {ticker} — только USDT или USDC"
-        ));
-    }
-    let token = addr
-        .parse()
-        .map_err(|e| format!("dex_dex.proceeds_token: адрес {addr}: {e}"))?;
-    let gas_max_pct = s
-        .decimal("dex_dex.convert_gas_max_pct", at)
-        .map_err(|e| e.message)?;
-    let slip_pct = s
-        .decimal("exec.dex_slippage_pct", at)
-        .map_err(|e| e.message)?;
-    Ok(Cfg {
-        ticker: ticker.to_string(),
-        token,
-        gas_max_pct,
-        slip_pct,
-    })
 }
 
 /// Флаг «новое» площадки и толчок задачи циклов. Ошибок нет.
@@ -209,76 +157,4 @@ pub fn tell(core: &Core, v: &VenueId, what: &str, why: String) {
     });
 }
 
-/// Что делает: неудача обмена кошелька (C5b): +1; при risk.max_errors_in_row — пауза обмена кошелька и risk.stop.
-/// Принимает: ядро, площадку, кошелёк. Ошибок нет.
-pub async fn failed(core: &Core, v: &VenueId, wallet: &str) {
-    let wk = wkey(v, wallet);
-    let at = At {
-        venue: Some(&v.0),
-        coin: None,
-    };
-    let max = core
-        .inner
-        .deps
-        .settings
-        .integer("risk.max_errors_in_row", at);
-    let n = {
-        let mut m = lk(&core.inner.cycles.convert.0);
-        let n = m.fails.entry(wk.clone()).or_default();
-        *n += 1;
-        let n = *n;
-        if max.as_ref().is_ok_and(|m| n >= *m) && !m.paused.insert(wk.clone()) {
-            return;
-        }
-        n
-    };
-    if max.is_ok_and(|m| n >= m) {
-        let t = format!(
-            "Обмен выручки: {n} неудач подряд (risk.max_errors_in_row) — обмен кошелька {wallet} на {} на паузе до \
-             «Возобновить обмен выручки»; циклы не останавливаются",
-            v.0
-        );
-        core.inner
-            .deps
-            .log(Level::Warn, "core.proceeds", Some(&v.0), &t, None)
-            .await;
-        core.inner.deps.notify("risk.stop", Some(&v.0), &t).await;
-    }
-}
 
-/// Обмен исполнен — счёт неудач кошелька 0. Ошибок нет.
-pub fn ok(core: &Core, v: &VenueId, wallet: &str) {
-    lk(&core.inner.cycles.convert.0)
-        .fails
-        .remove(&wkey(v, wallet));
-}
-
-/// Кнопка «Возобновить обмен выручки»: пауза и счёт сняты, флаг «новое». Ошибок нет.
-pub fn resume(core: &Core, v: &VenueId, wallet: &str) {
-    {
-        let mut m = lk(&core.inner.cycles.convert.0);
-        m.paused.remove(&wkey(v, wallet));
-        m.fails.remove(&wkey(v, wallet));
-    }
-    touch(core, v);
-}
-
-/// Обмен кошелька на паузе (экран). Ошибок нет.
-pub fn paused(core: &Core, v: &VenueId, wallet: &str) -> bool {
-    lk(&core.inner.cycles.convert.0)
-        .paused
-        .contains(&wkey(v, wallet))
-}
-
-/// Что делает: следит за сменой настроек обмена площадки — флаг «новое». Принимает: ядро, площадку. Ошибок нет.
-pub async fn watch(core: Core, v: VenueId) {
-    let mut rx = core.inner.deps.changes.subscribe();
-    loop {
-        match rx.recv().await {
-            Ok(c) if WATCHED.contains(&c.name.as_str()) => touch(&core, &v),
-            Ok(_) => {}
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => touch(&core, &v),
-            Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
-        }
-    }
-}

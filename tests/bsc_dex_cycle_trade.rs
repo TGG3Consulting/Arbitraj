@@ -368,8 +368,15 @@ async fn core_remembers_reason_once_per_cycle() {
     let st = arb::core::cycle_state::CycleState::default();
     let c = signal(&p);
     let k = arb::core::cycle_state::key(&c);
-    let mut other = c.clone();
-    other.hops.reverse();
+    // Решение 564 (С7, И8): ключ канонический — поворот того же круга (старт с другого токена) даёт тот же ключ;
+    // обход в другую сторону (шаги в обратном порядке, вход и выход шага переставлены) — свой ключ.
+    let mut turned = c.clone();
+    turned.hops.reverse();
+    assert_eq!(k, arb::core::cycle_state::key(&turned), "поворот круга — тот же ключ");
+    let mut other = turned.clone();
+    for h in &mut other.hops {
+        std::mem::swap(&mut h.token_in, &mut h.token_out);
+    }
     assert_ne!(
         k,
         arb::core::cycle_state::key(&other),

@@ -6,7 +6,7 @@
 //! остаётся до его решения — «не отправляли» от «строка потерялась» не отличить); есть — Venue::dex_convert_resolve с
 //! шагом risk.outcome_poll_s до risk.outcome_max_s → proceeds_deal::settle (исполнен / не исполнен) или человек.
 //! Кто вызывает: core/restart_resolve.rs (one).
-//! От чего зависит: proceeds_pot.rs, proceeds_deal.rs (settle), restart_cycle.rs (human), outcome_resolve.rs (cfg),
+//! От чего зависит: proceeds_pot.rs, proceeds_settle.rs (settle), restart_cycle.rs (human), outcome_resolve.rs (cfg),
 //! dex_account.rs, gateway (pending_for, dex_convert_resolve).
 //! Настройки: risk.outcome_poll_s, risk.outcome_max_s [площадка DEX] (не заданы — человек).
 
@@ -113,7 +113,7 @@ pub async fn one(core: &Core, d: &Deal) -> Result<String, String> {
             } else {
                 "обмен не исполнен"
             };
-            super::proceeds_deal::settle(core, &mut deal, (&pot, &spent), native, f, None).await;
+            super::proceeds_settle::settle(core, &mut deal, (&pot, &spent), native, f, None).await;
             return Ok(t.into());
         }
         if started.elapsed() > cfg.max {

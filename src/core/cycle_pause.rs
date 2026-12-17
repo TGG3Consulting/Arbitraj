@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use crate::settings::read::At;
 
-use super::engine::Core;
+use super::engine::{Core, lk};
 
 /// Память пауз циклов: ключ → момент снятия.
 #[derive(Default)]
@@ -30,13 +30,7 @@ pub fn put(core: &Core, key: &str) -> Option<Duration> {
         .settings
         .integer("signal.route_cooldown_s", At::default());
     let d = Duration::from_secs(s.ok().filter(|s| *s > 0)?);
-    let mut m = core
-        .inner
-        .cycles
-        .pauses
-        .0
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let mut m = lk(&core.inner.cycles.pauses.0);
     let now = Instant::now();
     m.retain(|_, until| *until > now);
     m.insert(key.to_string(), now + d);
@@ -45,13 +39,7 @@ pub fn put(core: &Core, key: &str) -> Option<Duration> {
 
 /// Что делает: сколько ещё стоит пауза цикла. Принимает: ядро, ключ. Возвращает: остаток или None — паузы нет. Ошибок нет.
 pub fn left(core: &Core, key: &str) -> Option<Duration> {
-    let m = core
-        .inner
-        .cycles
-        .pauses
-        .0
-        .lock()
-        .unwrap_or_else(|p| p.into_inner());
+    let m = lk(&core.inner.cycles.pauses.0);
     m.get(key)
         .and_then(|until| until.checked_duration_since(Instant::now()))
 }

@@ -172,3 +172,7 @@ pub(crate) fn load_lists(
     }
     Ok((lists, moved))
 }
+
+#[cfg(test)]
+#[path = "edit_list_tests.rs"]
+mod tests;

@@ -1,0 +1,114 @@
+//! Файл: venues/bsc_dex/universe_link.rs
+//! Что делает: решения 563, 570 (этап 2б DEX ↔ DEX; 4.1.4 проекта «Голова и лента», Г-11, Б1 п. 2, В3):
+//! - MarketLink / LinkCell (поле Parts.market_link) — голова и лента рыночной подписки: подписка на рынок публикует их
+//!   после старта (resubscribe.rs — publish) и снимает при остановке (clear). Служба вселенной при опубликованной связи
+//!   берёт ОБЩИЕ голову и ленту (своих не заводит — нагрузка на узел не удваивается; свои фильтры в ту же ленту), без
+//!   связи (экземпляр без бирж) — свои (Universe.heads, Universe.lag, лента Feed::with_lag). Пересоздание подписки на
+//!   рынок (новая лента) — служба пересобирает сеанс слушателей на новую ленту;
+//! - quoting_of — окружение котировки и сделки цикла на вселенной: реестр, итоги, токены и промежуточные вселенной,
+//!   ОЧЕРЕДЬ — рыночная (trade_ctx: класс Trade, не очередь служб — В3);
+//! - cycle_quoting / cycle_env — котировка и окружение отправки циклов DEX ↔ DEX (venue.rs dex_cycles, dex_cycle_quote,
+//!   dex_cycle_trade, dex_dry_cycle):
+//!   сеанс вселенной идёт со СВОЕЙ головой (Universe.own — рыночной подписки нет: экземпляр без бирж, С1) — на
+//!   вселенной; иначе — Parts::quoting(), побайтно как до этапа. Экземпляр с биржами на граф вселенной переходит на
+//!   этапе 5 (Rates::new_split — глубина peer-пулов из книги рынка; без неё перебор на вселенной видел бы рыночные пулы
+//!   без глубины, сигналы стали бы беднее — К15а).
+//!
+//! Кто вызывает: resubscribe.rs, pools/universe_live.rs, venue.rs.
+//! От чего зависит: parts.rs, parts_universe.rs, node/{heads, receipts, events_lag}.rs, pools/listen.rs, quote/mod.rs.
+//! Настройки: нет.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use tokio::sync::watch;
+
+use super::node::events_lag::EventsLag;
+use super::node::heads::Heads;
+use super::node::receipts::Feed;
+use super::parts::Parts;
+use super::parts_universe::Universe;
+use super::pools::listen::Pools;
+use super::quote::Quoting;
+
+/// Голова и лента рыночной подписки (Б1 п. 2): у вселенной в экземпляре с биржами — общие.
+#[derive(Clone)]
+pub struct MarketLink {
+    pub heads: Heads,
+    pub feed: Feed,
+    pub lag: EventsLag,
+}
+
+/// Ячейка связи с рыночной подпиской (Parts.market_link): None — подписки на рынок нет. Дешёво клонируется.
+#[derive(Clone)]
+pub struct LinkCell(Arc<watch::Sender<Option<MarketLink>>>);
+
+impl Default for LinkCell {
+    fn default() -> Self {
+        LinkCell(Arc::new(watch::channel(None).0))
+    }
+}
+
+impl LinkCell {
+    /// Подписка на рынок стартовала — её голова и лента (resubscribe.rs). Ошибок нет.
+    pub fn publish(&self, p: &Pools) {
+        self.0.send_replace(Some(MarketLink {
+            heads: p.heads.clone(),
+            feed: p.feed.clone(),
+            lag: p.lag.clone(),
+        }));
+    }
+
+    /// Подписка на рынок остановлена (пустой список монет). Ошибок нет.
+    pub fn clear(&self) {
+        self.0.send_replace(None);
+    }
+
+    /// Текущая связь. Ошибок нет.
+    pub fn get(&self) -> Option<MarketLink> {
+        self.0.borrow().clone()
+    }
+
+    /// Изменения связи (служба вселенной пересобирает сеанс). Ошибок нет.
+    pub fn watch(&self) -> watch::Receiver<Option<MarketLink>> {
+        self.0.subscribe()
+    }
+}
+
+impl Parts {
+    /// Котировка циклов DEX ↔ DEX (см. шапку файла): вселенная со своей головой — на вселенной, иначе рыночная. Ошибок нет.
+    pub fn cycle_quoting(&self) -> Quoting {
+        match self.universe.get() {
+            Some(u) if u.own.load(Ordering::Acquire) => self.quoting_of(u, true),
+            _ => self.quoting(),
+        }
+    }
+
+    /// Окружение отправки сделки цикла: при котировке на вселенной (своя голова) — голова вселенной (рыночная голова без
+    /// подписки на рынок не опрашивается), иначе Parts::env(), как раньше. Ошибок нет.
+    pub fn cycle_env(&self) -> super::exec::txs::Env {
+        let mut e = self.env();
+        if let Some(u) = self.universe.get()
+            && u.own.load(Ordering::Acquire)
+        {
+            e.heads = u.heads.clone();
+        }
+        e
+    }
+
+    /// Окружение котировки и сделки цикла на вселенной `u`: голова и «отстают» — свои (`own`) или рыночные; очередь —
+    /// рыночная (trade_ctx, В3). Ошибок нет.
+    pub fn quoting_of(&self, u: &Universe, own: bool) -> Quoting {
+        let mut q = self.quoting();
+        q.ctx = self.trade_ctx();
+        q.reg = u.reg.clone();
+        q.checks = u.checks.for_exit(self.ctx.account.as_deref());
+        q.tokens = u.tokens.clone();
+        q.mids = u.mids.clone();
+        if own {
+            q.heads = u.heads.clone();
+            q.lag = u.lag.clone();
+        }
+        q
+    }
+}

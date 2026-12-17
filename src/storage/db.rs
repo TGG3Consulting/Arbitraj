@@ -408,6 +408,12 @@ impl Db {
         Arc::as_ptr(&self.inner) as usize
     }
 
+    /// Решение 563 (этап 2б): путь файла основной базы — рядом открывается universe.sqlite (storage/universe_db.rs).
+    /// Ошибок нет.
+    pub fn path(&self) -> &Path {
+        &self.inner.path
+    }
+
     /// Состояние кошелька DEX и варианты чаевых (решение 497, W1): свой файл wallet_state.sqlite. Ошибок нет.
     pub fn wallet(&self) -> &super::wallet_db::WalletDb {
         &self.inner.wallet

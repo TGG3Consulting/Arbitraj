@@ -7,7 +7,9 @@
 //! больше attempts раз; другого правила или его нет — ошибка уходит вызывающему (проверка «не выполнена», не вердикт).
 //! Срочность (решение 61): очередь со строгим порядком классов и гарантированной долей фона — node/queue.rs,
 //! классы — gateway/urgency.rs.
-//! Кто вызывает: node/rpc.rs (call_raw, batch); правило — ещё directory/limit.rs (индексатор).
+//! Решение 570 (этап 2): окружение служб вселенной DEX ↔ DEX (Ctx.service) — своя очередь node/service_pace.rs (ветка
+//! wait); run держит счётчик уступки узла (UrgentGuard): Trade — с входа в run, Check — на время send.
+//! Кто вызывает: node/rpc.rs (call_raw, call_weighted, batch); правило — ещё directory/limit.rs (индексатор).
 //! От чего зависит: ctx.rs, node/queue.rs, gateway/urgency.rs, gateway/rules.rs, gateway/calc_meter.rs (решение 129:
 //! ожидание очереди и время запроса — в счётчик расчёта кандидата), node/req_trail.rs (решение 313: те же времена по
 //! каждому запросу — замеру перечитывания пула по событию), storage/rules.rs.
@@ -45,6 +47,10 @@ pub const STARVE_GUARD: &str = "bsc.node_starve_guard_ms";
 /// bsc.node_background_share_pct (не задана — строгий порядок, node/queue.rs).
 /// Ошибки: NotConfigured (bsc.node_http_rps не задана) — запрос не уходит; Internal — доля не читается.
 pub async fn wait(ctx: &Ctx, weight: usize) -> GatewayResult<()> {
+    // Решение 570: окружение служб вселенной DEX ↔ DEX — своя очередь (node/service_pace.rs); у рынка service = None.
+    if let Some(sv) = &ctx.service {
+        return super::service_pace::wait(ctx, sv, weight).await;
+    }
     let rps = ctx
         .settings
         .integer("bsc.node_http_rps", ctx.at())
@@ -110,13 +116,21 @@ where
     F: Fn() -> Fut,
     Fut: std::future::Future<Output = GatewayResult<T>>,
 {
+    // Решение 570 (Е1, Ж1): Trade держит уступку узла службам вселенной с входа в run до выхода при любом исходе;
+    // Check — только пока запрос на узле (ниже). У служб (service = Some) защитника нет. На пути рынка — два атомарных
+    // действия на запрос, выдача рыночных мест от счётчика не зависит (tests/dexdex_service_queue.rs).
+    let class = urgency::current();
+    let _trade = super::service_pace::UrgentGuard::when(ctx, class == Urgency::Trade);
     let mut tries = 0u32;
     loop {
         // Решение 129: ожидание очереди и время запроса — в счётчик расчёта кандидата (gateway/calc_meter.rs).
         let t0 = std::time::Instant::now();
         wait(ctx, weight).await?;
         let t1 = std::time::Instant::now();
-        let res = send().await;
+        let res = {
+            let _check = super::service_pace::UrgentGuard::when(ctx, class == Urgency::Check);
+            send().await
+        };
         let send_took = t1.elapsed();
         // Решение 503: время ответа узла — замер здоровья для динамического темпа.
         ctx.pace.note_latency(send_took);

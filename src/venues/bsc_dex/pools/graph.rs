@@ -168,7 +168,8 @@ pub fn build_measured(
             format!("граф маршрутов: {why}"),
         )
     })?;
-    let snap = reg.snapshot();
+    // Решение 572: у реестра вселенной — свой ∪ рыночный (registry_peer.rs); у рыночного — snapshot.
+    let snap = reg.snapshot_all();
     stats.pools = snap.len();
     for e in snap {
         // graphable, не tradable (решение 82): V2-форк входит в граф для поиска/сигналов, хотя авто-сделкой не
@@ -179,9 +180,8 @@ pub fn build_measured(
         // Глубина на живом состоянии; не посчиталась (расчёт по состоянию пула невозможен, нет курса встречного
         // токена к USDT — depth_book.rs depth_prep_r, quote/depth_band.rs) — ребро пропускаем.
         let mut fresh = false;
-        let d = reg
-            .depth()
-            .depth_prep_r(ctx, reg, tokens, &e, usdt_dec, &prep, &mut fresh);
+        // Решение 572 (И1): пул рынка у вселенной — только peek книги рынка (registry_peer.rs depth_r).
+        let d = super::registry_peer::depth_r(reg, ctx, tokens, &e, usdt_dec, &prep, &mut fresh);
         stats.recomputed += usize::from(fresh);
         let Ok(d) = d else {
             continue;
@@ -189,13 +189,13 @@ pub fn build_measured(
         // Решение 393 (t178): мелкий по обеим сторонам пул — в граф, если хотя бы одну сторону пропускает сумма пробы
         // (quote/side_fit.rs): котировка берёт и мелкую сторону (quote/select.rs). Ранг — глубина: мелкие — после
         // глубоких на той же паре. Решение 403: допуск — из опубликованного снимка отбора (без замка и настроек).
-        let shallow = shallow_pick::admitted_snap(reg, &e);
+        let shallow = shallow_pick::admitted_snap(reg.owner_of(&e.pool.reference), &e);
         if !(d.deep_buy || d.deep_sell) && !shallow {
             continue;
         }
         let rank = d.band.buy.max(d.band.sell);
         // Допущенная глубина — глубина сверенных с квотером сторон (quoter_marks.rs usable).
-        let mask = reg.verified().get(&e.pool.reference);
+        let mask = reg.owner_of(&e.pool.reference).verified().get(&e.pool.reference);
         let sides = super::graph_top::sides(&d, shallow, mask);
         let tie = depth_book::label(&e.pool.reference);
         by_pair

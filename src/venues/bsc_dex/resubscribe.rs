@@ -87,6 +87,8 @@ impl Subs {
         for t in tasks {
             let _ = t.await;
         }
+        // Этап 2б (Г-11): подписки на рынок больше нет — вселенная переходит на свои голову и ленту (universe_link.rs).
+        p.market_link.clear();
         if let Some((_, out)) = last {
             super::hashflow::feed::clear(p, &out).await;
             super::native_rfq::book::clear(p, &out).await;
@@ -125,6 +127,8 @@ impl Subs {
         for task in old {
             let _ = task.await;
         }
+        // Этап 2б (Г-11, Б1 п. 2): голова и лента новой подписки — вселенной (общие; universe_link.rs).
+        p.market_link.publish(&pools);
         let last = self.last.lock().unwrap_or_else(|x| x.into_inner()).clone();
         let started = std::mem::take(&mut *self.started.lock().unwrap_or_else(|x| x.into_inner()));
         if let Some((_, previous)) = last {

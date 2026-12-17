@@ -1,0 +1,122 @@
+//! Файл: tests/dexdex_shared_feed.rs
+//! Что делает: решение 570 (этап 2б DEX ↔ DEX, Б1 п. 2 и Г-11 проекта: «в экземпляре с биржами лента квитанций и
+//! голова — общие с рынком, своих не заводить; без рынка — свои») на ЖИВОЙ записи квитанций узла BNB Chain
+//! (tests/data/receipts_2026-10-25, рекордер tests/recorders/record_receipts.js; блок 129702218 — создание пары
+//! PancakeSwap V2, окно 129702236–129702239 — события пулов CAKE):
+//! (1) связь с рынком (universe_link.rs LinkCell): подписка на рынок публикует свою ленту и голову — Pools вселенной
+//!     (universe_pools.rs build) получают ту же ленту: фильтр вселенной «события создания фабрики, любая пара»
+//!     (universe_watch.rs) получает лог PairCreated из той же раздачи блока, что и подписки пулов рынка — свои логи;
+//!     одна лента на процесс (раздаёт рынок, вселенная только добавила фильтр);
+//! (2) разбор лога вселенной (universe_tail.rs parse) — пара и адрес пула из события без условия «встречный — USDT»;
+//! (3) рынок остановлен (clear) — связи нет: Pools вселенной со своей лентой; раздача рыночной ленты им не приходит.
+//! Кто вызывает: cargo test.
+//! От чего зависит: tests/receipts_common, tests/route_common (окружение Parts), arb::venues::bsc_dex::{universe_link,
+//! pools::{universe_pools, universe_tail, families}, node::{receipts_chain, log_filter}}.
+
+mod receipts_common;
+mod route_common;
+
+use alloy::rpc::types::Log;
+use alloy_primitives::{Address, B256};
+use serde_json::{Value, json};
+
+use arb::venues::bsc_dex::node::log_filter::Filter;
+use arb::venues::bsc_dex::node::receipts_chain::{logs_of, route};
+use arb::venues::bsc_dex::pools::group::{Topics, filter};
+use arb::venues::bsc_dex::pools::{families, universe_pools, universe_tail};
+use receipts_common::{filters, load, our_pools, result};
+
+/// Логи блока создания пары из записи и тема PairCreated. Ошибок нет.
+fn created_block() -> (u64, Vec<Value>, B256) {
+    let rec = load("responses.json");
+    let calls = load("calls.json");
+    let n = rec["created"].as_u64().unwrap();
+    let logs = logs_of(result(&rec, &format!("receipts {n}")).as_array().unwrap());
+    let topic: B256 = calls["created_topics"]["PairCreated"].as_str().unwrap().parse().unwrap();
+    (n, logs, topic)
+}
+
+#[tokio::test]
+async fn universe_shares_market_feed_and_gets_its_own_logs() {
+    let p = route_common::parts().await;
+    let (tx, _rx) = tokio::sync::mpsc::channel(64);
+    let market = p.pools(tx);
+    assert!(p.market_link.get().is_none(), "до подписки на рынок связи нет");
+    p.market_link.publish(&market);
+    let link = p.market_link.get().expect("связь опубликована");
+    let u = p.universe();
+    let (utx, _urx) = tokio::sync::mpsc::channel(64);
+    let uni = universe_pools::build(&p, &u, utx, Some(&link));
+    let (n, logs, topic) = created_block();
+    let factory: Address = logs
+        .iter()
+        .find(|l| l["topics"][0].as_str().and_then(|s| s.parse::<B256>().ok()) == Some(topic))
+        .expect("в записанном блоке есть PairCreated")["address"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    // Рынок: подписки пулов CAKE (как pools/group.rs); вселенная: события создания фабрики, любая пара.
+    let pools = our_pools();
+    let market_conn = market.feed.open_idle();
+    let mut by: std::collections::HashMap<&str, Vec<_>> = std::collections::HashMap::new();
+    for f in &pools {
+        by.entry(f.family.id).or_default().push(f);
+    }
+    let mut market_subs: Vec<_> = by
+        .values()
+        .map(|v| market_conn.subscribe(&json!(["logs", filter(v, Topics::Full)])).unwrap())
+        .collect();
+    let uni_conn = uni.feed.open_idle();
+    let mut uni_sub = uni_conn.subscribe(&json!(["logs", { "address": [factory], "topics": [[topic]] }])).unwrap();
+    // Раздаёт ОДНА лента — рыночная.
+    market.feed.deliver(&logs, n);
+    let mut got: Vec<Log> = Vec::new();
+    while let Ok(raw) = uni_sub.rx.try_recv() {
+        got.push(serde_json::from_str(raw.get()).unwrap());
+    }
+    let want = logs.iter().filter(|l| Filter::new(&json!({ "address": [factory], "topics": [[topic]] })).matches(l)).count();
+    assert!(want > 0 && got.len() == want, "фильтр вселенной получил {} из {want} своих логов", got.len());
+    // Рынок получил ровно свои логи (тот же расчёт, что у раздачи).
+    let fs = filters(&pools);
+    let refs: Vec<&Filter> = fs.iter().collect();
+    let mine = route(&refs, &logs).1.len();
+    let mut m = 0;
+    for s in &mut market_subs {
+        while s.rx.try_recv().is_ok() {
+            m += 1;
+        }
+    }
+    assert_eq!(m, mine, "подписки рынка получили не свои логи");
+    // Разбор вселенной: пара и пул — из события, любая пара (нет условия «встречный — USDT»).
+    let src = universe_tail::Source {
+        address: factory,
+        topic,
+        v4: false,
+        family: families::make("pancakeswap_v2", "pancakeswap_v2").unwrap(),
+    };
+    let found = universe_tail::parse(&p.ctx, std::slice::from_ref(&src), &got);
+    assert_eq!(found.len(), got.len(), "разбор вселенной потерял событие создания");
+    assert!(found.iter().all(|x| x.token0 < x.token1 && !x.address.is_zero() && x.id.is_none()));
+}
+
+#[tokio::test]
+async fn without_market_universe_has_own_feed() {
+    let p = route_common::parts().await;
+    let (tx, _rx) = tokio::sync::mpsc::channel(64);
+    let market = p.pools(tx);
+    p.market_link.publish(&market);
+    p.market_link.clear();
+    assert!(p.market_link.get().is_none(), "остановка рынка не сняла связь");
+    let u = p.universe();
+    let (utx, _urx) = tokio::sync::mpsc::channel(64);
+    let uni = universe_pools::build(&p, &u, utx, None);
+    let (n, logs, topic) = created_block();
+    let conn = uni.feed.open_idle();
+    let mut sub = conn.subscribe(&json!(["logs", { "topics": [[topic]] }])).unwrap();
+    market.feed.deliver(&logs, n);
+    assert!(sub.rx.try_recv().is_err(), "своя лента вселенной получила раздачу рыночной");
+    // Своя лента раздаёт сама.
+    uni.feed.deliver(&logs, n);
+    assert!(sub.rx.try_recv().is_ok());
+}

@@ -641,11 +641,16 @@ impl Venue for BscDex {
         pools::depth_facts::all(&p.ctx, &p.registry, &p.tokens, &p.checks, Some(pools)).await
     }
 
+    /// Решение 563: запуск службы вселенной пулов DEX ↔ DEX площадки (venue_universe.rs). Ошибок нет.
+    async fn dex_universe(&self, kick: std::sync::Arc<tokio::sync::Notify>) -> GatewayResult<()> {
+        self.universe_start(kick)
+    }
+
     /// Сигналы циклов DEX ↔ DEX (решение 85, фаза сигнала): поиск циклов (quote/cycle_scan.rs) и перевод в read-тип ядра
     /// (quote/cycle_view.rs). Направление за dex_dex.enabled; выключено — пусто (газ не трогаем). Только read-поверхность:
     /// сделок не запускает (их ведёт ядро, решение 124). Ошибки: StaleData (нет свежего блока), NotConfigured (настройки цикла), узел.
     async fn dex_cycles(&self) -> GatewayResult<Vec<crate::core::types::DexCycle>> {
-        let q = self.p.quoting();
+        let q = self.p.cycle_quoting(); // Этап 2б: экземпляр без бирж — вселенная (universe_link.rs), иначе как было.
         if !quote::cycle_scan::enabled(&q.ctx) {
             return Ok(Vec::new());
         }
@@ -781,7 +786,7 @@ impl Venue for BscDex {
         if with_wallet {
             self.p.ctx.bound()?;
         }
-        let q = self.p.quoting();
+        let q = self.p.cycle_quoting(); // Этап 2б: экземпляр без бирж — вселенная (universe_link.rs), иначе как было.
         // Решение 336: точки подбора объёма ядра считаются параллельно (gateway/calc_share.rs par) — расчёт цикла
         // уходит в поток счёта (quote/cpu.rs), иначе одновременные точки шли бы одним рабочим потоком. Иначе — как раньше.
         if crate::gateway::calc_share::current().is_some_and(|s| s.par()) {
@@ -812,7 +817,7 @@ impl Venue for BscDex {
         req: crate::core::types::CycleTradeRequest,
     ) -> GatewayResult<crate::core::types::CycleTradeResult> {
         self.p.ctx.bound()?;
-        let (q, env) = (self.p.quoting(), self.p.env());
+        let (q, env) = (self.p.cycle_quoting(), self.p.cycle_env()); // Этап 2б: как dex_cycles (universe_link.rs).
         scope(
             Class::Trade,
             super::send::legacy_tip::scope(
@@ -846,7 +851,7 @@ impl Venue for BscDex {
         if req.cycle.flash.is_some() {
             return Ok(self.dry_flash(req, executor).await);
         }
-        let q = self.p.quoting();
+        let q = self.p.cycle_quoting(); // Этап 2б: экземпляр без бирж — вселенная (universe_link.rs), иначе как было.
         let mode = if executor {
             exec::executor::dry::DryMode::Executor
         } else {

@@ -63,6 +63,8 @@ pub struct Pools {
     /// Решение 455: отметки «перевод токена на crypto-пул Curve без события пула» — чтение пула на голове
     /// (transfer_in.rs).
     pub transfers: super::transfer_in::Marks,
+    /// Решение 563 (Н7): вход-фильтр проверок вселенной DEX ↔ DEX (pools/only.rs); у рынка None — проверяется всё.
+    pub only: Option<super::only::Selected>,
 }
 
 /// Чем кончилась сессия.

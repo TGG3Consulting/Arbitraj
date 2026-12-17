@@ -27,7 +27,7 @@
 //! (Dynamic.window) — выбор следующего ждущего по спросу (node/queue_demand.rs) вместо прав долей; предохранитель
 //! bsc.node_starve_guard_ms — поверх. Учёт для сводки в журнал — node/queue_report.rs.
 //! Без классов (reserve) — очередь индексатора (directory/limit.rs).
-//! Кто вызывает: node/pace.rs (take_calls, замеры, report_due), directory/limit.rs (reserve, hold),
+//! Кто вызывает: node/pace.rs (take_calls, замеры, report_due), node/service_pace.rs (woken — решение 570), directory/limit.rs (reserve, hold),
 //! tests/bsc_dex_node_priority.rs, tests/bsc_dex_node_starve.rs, tests/bsc_dex_node_dynamic.rs.
 //! От чего зависит: gateway/urgency.rs, node/queue_demand.rs, node/pace_adapt.rs, node/queue_report.rs, tokio.
 //! Настройки: нет своих (доли, темп, окно приходят от pace.rs).
@@ -246,6 +246,12 @@ impl Drop for Ticket<'_> {
 impl Pace {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Решение 570 (этап 2): пробуждение рыночной очереди (место отдано, ждущий ушёл, пауза) — только чтение для
+    /// привратника очереди служб вселенной (node/service_pace.rs gatekeeper); выдача мест не меняется. Ошибок нет.
+    pub(crate) fn woken(&self) -> tokio::sync::futures::Notified<'_> {
+        self.wake.notified()
     }
 
     /// Занимает место в очереди на время `step` без классов (одна очередь индексатора, directory/limit.rs).

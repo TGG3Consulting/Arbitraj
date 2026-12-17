@@ -122,6 +122,8 @@ impl Registry {
             // (решение 393: раньше — своя пустая память).
             shallow: super::super::quote::shallow_memo::Memo::fixed(snap.shallow.clone()),
             verified: snap.verified.clone(),
+            // Решение 572: снимок котировки монеты рынка — без засева вселенной.
+            peer: None,
         }
     }
 }

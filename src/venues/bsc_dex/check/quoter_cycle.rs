@@ -89,7 +89,7 @@ pub async fn run(p: Pools, queue: Queue) {
             span.reset();
             let mut ready = Box::pin(p.signals.ready.notified());
             ready.as_mut().enable();
-            let all = quoter_order::order(&p, p.reg.refs());
+            let all = quoter_order::order(&p, p.keep_refs(p.reg.refs())); // решение 563 (Н7): у рынка — все
             for chunk in all.chunks(parallel(&p)) {
                 if ready.as_mut().now_or_never().is_some() {
                     ready = Box::pin(p.signals.ready.notified());
@@ -130,7 +130,7 @@ pub async fn run(p: Pools, queue: Queue) {
                 _ = queue.notified() => {
                     // «Перепроверить» — только пулы переданных монет; «новые пулы» — пулы без итога (check/recheck.rs).
                     let (coins, new_pools) = queue.take();
-                    for r in p.reg.refs() {
+                    for r in p.keep_refs(p.reg.refs()) {
                         let Some(e) = p.reg.entry(&r) else { continue };
                         if coins.contains(&e.coin) || (new_pools && p.checks.pool(&r).quoter.none()) {
                             fresh.check(&r, checked(&p, &r, &mut nb, &mut first)).await;
@@ -167,7 +167,7 @@ async fn waiting(
     first: &mut Option<Tally>,
     changed: &std::collections::HashSet<String>,
 ) {
-    for r in p.reg.refs() {
+    for r in p.keep_refs(p.reg.refs()) {
         if p.checks.pool(&r).quoter.waits_for(changed) {
             fresh.check(&r, checked(p, &r, nb, first)).await;
         }

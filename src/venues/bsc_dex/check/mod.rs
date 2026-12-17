@@ -69,6 +69,7 @@ pub mod service_tax_calls;
 pub mod sim_base;
 pub mod simulate;
 pub mod state;
+pub mod state_peer;
 pub mod tax_cycle;
 pub mod tax_deep;
 pub mod tax_pass;

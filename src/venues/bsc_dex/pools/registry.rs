@@ -22,6 +22,9 @@
 //! Решение 403 (t188): запись (put, update существующего, retain) будит построитель снимка отбора мелких пулов
 //! (shallow — quote/shallow_memo.rs wrote / wrote_all: отметка пар, после снятия замка); touch — смена допуска мелких пулов как запись (версия,
 //! отметка фоновому графу); pair_stamp / pair_arcs — входы отбора пары без копирования записей.
+//! Решение 572 (этап 2 DEX ↔ DEX): peer — рыночный реестр засева у реестра вселенной (pools/registry_peer.rs): get /
+//! entry / contains при промахе своего читают peer, version = своя + рыночная, retain не стирает таблицы процесса пулов
+//! рыночного; у рыночного реестра peer = None — всё побайтно прежнее.
 //! Настройки: нет.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -104,6 +107,9 @@ pub struct Registry {
     pub(super) shallow: super::super::quote::shallow_memo::Memo,
     /// Сверенные стороны пулов для отбора рёбер графа (quoter_marks.rs; задача settle-base-quoter2).
     pub(super) verified: super::quoter_marks::Marks,
+    /// Решение 572: у реестра вселенной DEX ↔ DEX — рыночный реестр засева, только чтение (registry_peer.rs); у
+    /// рыночного None — все методы побайтно прежние.
+    pub(super) peer: Option<Arc<Registry>>,
 }
 
 impl Entry {
@@ -198,7 +204,7 @@ impl Registry {
 
     /// Версия реестра (решение 129): растёт при любой записи. Ошибок нет.
     pub fn version(&self) -> u64 {
-        self.version.load(Ordering::Acquire)
+        self.version.load(Ordering::Acquire) + self.peer_version()
     }
 
     /// Решение 357: отметки «в обновлении» и «нужно полное чтение» (settle.rs). Ошибок нет.
@@ -227,7 +233,7 @@ impl Registry {
     }
 
     /// Чтение под блокировкой (короткое: только индекс и копии нужных записей). Ошибок нет.
-    fn read(&self) -> std::sync::RwLockReadGuard<'_, Pools> {
+    pub(super) fn read(&self) -> std::sync::RwLockReadGuard<'_, Pools> {
         self.inner.read().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -274,13 +280,13 @@ impl Registry {
 
     /// Копия записи. None — пула нет.
     pub fn get(&self, r: &PoolRef) -> Option<Entry> {
-        self.read().get(r).map(|e| (**e).clone())
+        self.read().get(r).map(|e| (**e).clone()).or_else(|| self.peer_get(r))
     }
 
     /// Решение 308: запись без копирования (Arc) — оценка пула фоновым графом (graph_eval.rs); решение 310 — чтение
     /// достоверности циклами проверок без записи (check/fresh.rs). None — пула нет.
     pub fn entry(&self, r: &PoolRef) -> Option<Arc<Entry>> {
-        self.read().get(r).cloned()
+        self.read().get(r).cloned().or_else(|| self.peer_entry(r))
     }
 
     /// Изменение записи на месте. Принимает: ссылку и функцию. Возвращает: её результат; None — пула нет.
@@ -364,7 +370,7 @@ impl Registry {
 
     /// Есть ли такой пул. Ошибок нет.
     pub fn contains(&self, r: &PoolRef) -> bool {
-        self.read().contains(r)
+        self.read().contains(r) || self.peer_contains(r)
     }
 
     /// Копии всех записей пулов. Ошибок нет.
@@ -399,8 +405,10 @@ impl Registry {
         drop(m);
         // Ревью 325 (Н8): вызовы прошлого чтения снятых пулов не держатся в памяти (prefetch_memo.rs).
         if let Some(venue) = self.venue {
-            super::prefetch_memo::forget(venue, &gone);
-            super::fusion_book::forget(venue, &gone);
+            // Решение 572 (К17): у вселенной — кроме пулов рыночного реестра (registry_peer.rs).
+            let shared = self.kept_by_peer(&gone);
+            super::prefetch_memo::forget(venue, &shared);
+            super::fusion_book::forget(venue, &shared);
         }
         // Ревью t153 (Н6): отметки неудач чтения удалённых пулов (pool_fail.rs) — тоже долой.
         self.fails.forget(&gone);

@@ -42,7 +42,8 @@ type VerifiedCash = Arc<tokio::sync::Mutex<Option<(u64,crate::settings::cycle_ca
 pub struct Tokens {
     pub(super) cycle_cash: VerifiedCash,
     list: Arc<RwLock<Subscription>>,
-    decimals: Arc<RwLock<HashMap<Address, u8>>>,
+    /// Решение 572: pub(super) — засев decimals вселенной DEX ↔ DEX (tokens_universe.rs копирует, рынок не пишет).
+    pub(super) decimals: Arc<RwLock<HashMap<Address, u8>>>,
     /// Решение 239: копия на момент снимка — decimals только из памяти, без узла.
     pinned: bool,
     /// Решение 571: окружение обмена выручки — usdt() отдаёт валюту dex_dex.proceeds_token (tokens_convert.rs).

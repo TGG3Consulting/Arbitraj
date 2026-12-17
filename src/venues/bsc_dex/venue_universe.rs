@@ -1,0 +1,29 @@
+//! Файл: venues/bsc_dex/venue_universe.rs
+//! Что делает: решение 563 (этап 2 DEX ↔ DEX) — метод адаптера Venue::dex_universe: запуск службы вселенной пулов
+//! площадки (pools/universe.rs) один раз на площадку; повторный вызов ничего не запускает. Служба сама следит за
+//! dex_dex.enabled и настройками очереди служб (причины — журнал dex.universe и состояние службы).
+//! Отдельный файл (а не venue_flash.rs этапа 6): venue.rs больше 200 строк — в нём только вызов; имя своё, чтобы ветки
+//! этапов не правили один новый файл.
+//! Кто вызывает: venue.rs (impl Venue — dex_universe).
+//! От чего зависит: mod.rs (BscDex), parts_universe.rs, pools/universe.rs.
+//! Настройки: нет своих (служба читает dex_dex.*).
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use tokio::sync::Notify;
+
+use crate::gateway::errors::GatewayResult;
+
+use super::BscDex;
+
+impl BscDex {
+    /// Запуск службы вселенной площадки с толчком задачи циклов `kick` (один раз). Ошибок нет (Ok всегда).
+    pub(super) fn universe_start(&self, kick: Arc<Notify>) -> GatewayResult<()> {
+        let u = self.p.universe();
+        if !u.started.swap(true, Ordering::AcqRel) {
+            tokio::spawn(super::pools::universe::run(self.p.clone(), kick));
+        }
+        Ok(())
+    }
+}

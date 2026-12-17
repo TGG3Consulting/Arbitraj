@@ -1,0 +1,106 @@
+//! Файл: venues/bsc_dex/pools/universe_attach.rs
+//! Что делает: решение 563 (этап 2б DEX ↔ DEX, 4.1.2 проекта) — подключение пулов вселенной, прошедших предотбор
+//! (universe_screen.rs), к слушателям вселенной ТЕМИ ЖЕ функциями, что у рынка (переиспользование, не копия):
+//! 1. пул рынка (есть в peer — засев, 4.1.4а) не подключается: каждый пул слушается один раз;
+//! 2. проверка на своём узле — verify.rs (поля пула и реестр фабрики DEX; V4/Infinity — ключ у менеджера), кандидат
+//!    «монета = token0, встречный = token1» (verify_rules::check сверяет пару без условия «встречный — USDT»);
+//! 3. подключение — attach.rs (открытая пачка вида или новая со своим соединением; пулы ждут первого чтения в своём
+//!    Loading вселенной, ядру не отдаётся); тикер токена вселенной — его адрес (символ ERC-20 не читается: лишний вызов);
+//! 4. токены пулов — в Tokens вселенной (sync), «новые пулы» — очередям проверок вселенной (Recheck::new_pools).
+//!
+//! Окружение — окружение служб (очередь служб, свой резервный узел): verify ходит к узлу через неё.
+//! Кто вызывает: pools/universe_live.rs.
+//! От чего зависит: ctx.rs, parts_universe.rs (Universe), pools/{verify, attach, created, discover, families,
+//! universe_store, registry_peer}.rs.
+//! Настройки: dex.verify_batch, dex.pools_per_sub, dex.factory, dex.pool_manager [DEX] (через verify и attach).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+
+use alloy_primitives::Address;
+
+use crate::core::types::{Asset, PoolRef};
+use crate::gateway::errors::GatewayResult;
+
+use super::super::parts_universe::Universe;
+use super::attach::{self, Late};
+use super::created::Watch;
+use super::discover::{Found, Scanned};
+use super::families;
+use super::listen::Pools;
+use super::universe_store::UniPool;
+use super::verify::{self, Candidate, Verdict};
+
+/// Общее у подключений одного сеанса слушателей вселенной (как Watch рынка, без монет подписки). Дешёво клонируется.
+#[derive(Clone, Default)]
+pub struct Sink {
+    pub known: Arc<Mutex<HashSet<PoolRef>>>,
+    pub tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
+    pub late: Late,
+    pub scanned: Scanned,
+}
+
+/// Ссылка пула вселенной (как у реестра). Ошибок нет.
+pub fn reference(p: &UniPool) -> PoolRef {
+    match p.id {
+        Some(id) => PoolRef::Singleton { manager: p.address, id },
+        None => PoolRef::Contract(p.address),
+    }
+}
+
+/// Кандидат проверки: DEX подключена (families::classify), пул — адрес или PoolId. None — DEX не подключена.
+/// Ошибок нет.
+pub fn candidate(ctx: &super::super::ctx::Ctx, p: &UniPool) -> Option<Candidate> {
+    let family = families::classify(ctx, &p.family).ok()?;
+    let pool = match p.id {
+        Some(id) => format!("{id}"),
+        None => format!("{:#x}", p.address),
+    };
+    Some(Candidate { family, pool, coin: p.token0, quote: p.token1 })
+}
+
+/// Подключает пулы `list` (см. шапку). Возвращает: (подключено, отклонено проверкой с примером причины).
+/// Ошибки: NotConfigured (dex.verify_batch, dex.pools_per_sub), узел — кусок повторится в следующем проходе.
+pub async fn attach(p: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>) -> GatewayResult<(usize, Option<String>)> {
+    let peer = u.reg.peer();
+    let cands: Vec<Candidate> = list
+        .iter()
+        .filter(|x| !peer.is_some_and(|m| m.contains(&reference(x))))
+        .filter(|x| !sink.known.lock().unwrap_or_else(|e| e.into_inner()).contains(&reference(x)))
+        .filter_map(|x| candidate(&p.ctx, x))
+        .collect();
+    if cands.is_empty() {
+        return Ok((0, None));
+    }
+    let mut found: Vec<Found> = Vec::new();
+    let mut why = None;
+    for v in verify::verify(&p.ctx, &cands).await? {
+        match v {
+            Verdict::Taken(f) => found.push(*f),
+            Verdict::Rejected(w) | Verdict::Failed(w) | Verdict::NotConnected(w) => why = why.or(Some(w)),
+        }
+    }
+    let tickers: HashMap<Address, String> = found
+        .iter()
+        .flat_map(|f| [f.token0, f.token1])
+        .map(|a| (a, format!("{a:#x}")))
+        .collect();
+    let assets: Vec<Asset> = tickers
+        .iter()
+        .map(|(a, t)| Asset { chain: None, ticker: t.clone(), contract: Some(*a) })
+        .collect();
+    u.tokens.sync(None, &assets);
+    let w = Watch {
+        coins: tickers,
+        usdt: Address::ZERO,
+        scanned: sink.scanned.clone(),
+        known: sink.known.clone(),
+        tasks: sink.tasks.clone(),
+        late: sink.late.clone(),
+    };
+    let n = attach::attach(p, &w, found, false).await?;
+    if n > 0 {
+        u.wake.new_pools();
+    }
+    Ok((n, why))
+}

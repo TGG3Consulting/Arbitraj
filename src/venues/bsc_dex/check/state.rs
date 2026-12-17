@@ -6,6 +6,8 @@
 //! Кто вызывает: check/cycle.rs, check/taxes.rs, check/hooks_probe.rs, quote/quoter.rs (пишут), quote/direct.rs,
 //! quote/select.rs (читают).
 //! От чего зависит: core/types (CoinCheck, PoolCheck, PoolRef, Side), check/deal_taxes.rs (DealTax, Overlay).
+//! Решение 572 (этап 2 DEX ↔ DEX): peer — рыночные итоги у итогов вселенной (check/state_peer.rs): налоги монеты, факты
+//! пула и сверка с квотером при промахе своего читаются у рынка; поколение = своё + рыночное. У рынка peer = None.
 //! Настройки: нет.
 //! Решение 352: поколение итогов (generation) — растёт на каждую запись налогов монеты и фактов пула (эпоха котировки,
 //! signal_epoch.rs).
@@ -96,7 +98,7 @@ static EMPTY: std::sync::LazyLock<Arc<PoolFacts>> =
 pub struct Checks {
     coins: Arc<RwLock<HashMap<Address, CoinCheck>>>,
     /// Решение 409 (t194, п. а): факты пулов без замка на чтение, за Arc (check/pool_facts_store.rs).
-    pools: Arc<super::pool_facts_store::PoolFactsStore>,
+    pub(super) pools: Arc<super::pool_facts_store::PoolFactsStore>,
     /// Газ перевода монеты из кошелька (gasUsed пробного перевода) — для стоимости вывода.
     transfer_gas: Arc<RwLock<HashMap<Address, u64>>>,
     /// Газ нативного перевода нативной монеты сети площадки (dex.native_ticker; у BSC — BNB) из кошелька (решение 62) —
@@ -109,6 +111,8 @@ pub struct Checks {
     /// Решение 352: поколение итогов, от которых зависит котировка (налоги монет, факты пулов) — растёт на каждую
     /// запись set_coin / update_pool; часть эпохи котировки (signal_epoch.rs). У снимка (pinned) — свой счётчик.
     generation: Arc<std::sync::atomic::AtomicU64>,
+    /// Решение 572: у итогов вселенной DEX ↔ DEX — рыночные итоги, только чтение при промахе своего (state_peer.rs).
+    pub(super) peer: Option<Arc<Checks>>,
 }
 
 impl Checks {
@@ -127,7 +131,7 @@ impl Checks {
 
     /// Решение 352: поколение итогов (налоги монет, факты пулов). Ошибок нет.
     pub fn generation(&self) -> u64 {
-        self.generation.load(std::sync::atomic::Ordering::Acquire)
+        self.generation.load(std::sync::atomic::Ordering::Acquire) + super::state_peer::generation(self)
     }
 
     /// Решение 352: итог записан — поколение растёт (после записи: читающий новое поколение видит новый итог).
@@ -147,6 +151,7 @@ impl Checks {
             .unwrap_or_else(|p| p.into_inner())
             .get(token)
             .cloned()
+            .or_else(|| super::state_peer::coin(self, token))
     }
 
     /// Проверка монеты ядра (по её адресу; монета без адреса — None). Ошибок нет.
@@ -224,6 +229,8 @@ impl Checks {
             deals: Default::default(),
             over: self.over.clone(),
             generation: Default::default(),
+            // Решение 572: рыночные итоги вселенной — те же (у рынка None).
+            peer: self.peer.clone(),
         }
     }
 
@@ -231,7 +238,7 @@ impl Checks {
     /// (меняется при каждой записи влияния: цикл, проба перед сделкой, перемер) — без копии всех фактов пула. Для
     /// свежести допуска в коробе подбора (quote/usable_reuse.rs). Ошибок нет.
     pub fn hook_mark(&self, r: &PoolRef) -> (Option<u64>, Option<chrono::DateTime<chrono::Utc>>) {
-        let f = self.pools.get(r);
+        let f = self.pools.get(r).or_else(|| super::state_peer::pool(self, r));
         let f = f.as_deref();
         (
             f.and_then(|f| f.hook_head.as_ref().map(|h| h.0)),
@@ -249,7 +256,7 @@ impl Checks {
     /// (quote/select.rs, на каждый пул). Копия только у копии продажи сделки с налогами пула поверх общих (t78).
     /// Ошибок нет.
     pub fn pool_arc(&self, r: &PoolRef) -> Arc<PoolFacts> {
-        let f = self.pools.get(r).unwrap_or_else(|| EMPTY.clone());
+        let f = (self.pools.get(r).or_else(|| super::state_peer::pool(self, r))).unwrap_or_else(|| EMPTY.clone());
         match self.over.as_ref().and_then(|o| o.pools.get(r)) {
             Some(t) => {
                 let mut f = PoolFacts::clone(&f);

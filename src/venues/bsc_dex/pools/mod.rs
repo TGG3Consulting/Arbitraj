@@ -475,6 +475,7 @@ pub mod registry;
 pub mod registry_frozen;
 pub mod registry_index;
 pub mod registry_key;
+pub mod registry_peer;
 pub mod reload;
 pub mod reload_many;
 pub mod revive;

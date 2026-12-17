@@ -116,7 +116,8 @@ pub fn usable_with(
     // shallow_skip) — её причина мелкости, а не «ещё не сверена» навсегда (пул, глубокий в другую сторону, идёт в граф
     // pools/graph.rs и упирался здесь в сторону без итога сверки).
     if let Some(why) = shallow
-        && !(super::shallow_pick::on_snap(&q.reg) && super::shallow_pick::admitted_snap(&q.reg, e))
+        && !(super::shallow_pick::on_snap(q.reg.owner_of(&e.pool.reference))
+            && super::shallow_pick::admitted_snap(q.reg.owner_of(&e.pool.reference), e))
     {
         return Err(why);
     }
@@ -296,11 +297,17 @@ pub fn deep_side_with(
     if e.asleep {
         return Ok(Some(ASLEEP.into()));
     }
-    let book = reg.depth();
-    let d = match prep {
-        Some(p) => book.depth_prep(ctx, reg, tokens, e, usdt_decimals, p)?,
-        None => book.depth(ctx, reg, tokens, e, usdt_decimals)?,
+    // Решение 572 (И1): Book::depth = Book::prep + depth_prep (тот же расчёт); пул рынка у вселенной — peek книги
+    // рынка (pools/registry_peer.rs depth_r), у рынка — прежний расчёт своей книгой.
+    let own;
+    let p = match prep {
+        Some(p) => p,
+        None => {
+            own = super::super::pools::depth_book::Book::prep(ctx, tokens)?;
+            &own
+        }
     };
+    let d = super::super::pools::registry_peer::depth_r(reg, ctx, tokens, e, usdt_decimals, p, &mut false)?;
     let buy = (d.deep_buy, "покупки", d.band.buy);
     let sell = (d.deep_sell, "продажи", d.band.sell);
     let short: Vec<_> = match need {

@@ -65,12 +65,13 @@ pub fn eval(
     if !e.valid || e.asleep || !e.family.graphable {
         return rec;
     }
-    let Ok(d) = reg.depth().depth_prep(ctx, reg, tokens, e, usdt_dec, prep) else {
+    // Решение 572: служебные поля пула рынка у вселенной — у владельца (registry_peer.rs).
+    let Ok(d) = super::registry_peer::depth_r(reg, ctx, tokens, e, usdt_dec, prep, &mut false) else {
         return rec;
     };
     // Решение 393: мелкий пул — кандидат, если хотя бы одну сторону пропускает сумма пробы (как pools/graph.rs build).
     // Решение 403: допуск — из опубликованного снимка отбора (quote/shallow_memo.rs), без замка и чтения настроек.
-    let shallow = shallow_pick::admitted_snap(reg, e);
+    let shallow = shallow_pick::admitted_snap(reg.owner_of(&e.pool.reference), e);
     if !(d.deep_buy || d.deep_sell) && !shallow {
         return rec;
     }
@@ -79,7 +80,7 @@ pub fn eval(
         a: e.coin,
         b: e.usdt,
     };
-    let mask = reg.verified().get(&e.pool.reference);
+    let mask = reg.owner_of(&e.pool.reference).verified().get(&e.pool.reference);
     rec.usable = super::quoter_marks::usable(mask, d.band.buy, d.band.sell);
     rec.sides = super::graph_top::sides(&d, shallow, mask);
     rec.cand = Some((d.band.buy.max(d.band.sell), Arc::new(edge)));

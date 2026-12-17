@@ -13,7 +13,7 @@
 //       натива (как от selfdestruct; исполнитель выметает его заёмщику — receive открыт) — цикл проходит, всё ушло
 //       кошельку, на обоих пусто (остаток на самом исполнителе исполнитель тратит следующим шагом — его не подкладываем);
 //   C7) И5: комиссия Balancer V2 0,05 % (ProtocolFeesCollector, роль через Authorizer) — maxFee = комиссия − 1 — «fee»;
-//       maxFee = комиссия — проходит, CycleDone.fee = mulUp(сумма, 0,05 %), прибыль учитывает возврат с комиссией.
+//       maxFee = комиссия — проходит, CycleDone.fee = mulUp(сумма, 0,05 %), сборщик комиссий +комиссия, кошелёк +прибыль.
 // Кто вызывает: contracts/evmtest/flash.mjs.
 // От чего зависит: lib.mjs, world.mjs, flash_env.mjs.
 // Настройки: нет.
@@ -110,11 +110,12 @@ export async function flashCases(e) {
   const bl = (max) => F.loan(F.KIND.balancer_v2, bv2, usdt, AMT, max);
   await fail(OWNER, F.flashData(bl(fee - 1n), feeCall), 'fee', 'C7: комиссия Balancer V2 > maxFee — «fee»');
   const ob = await bal(c, usdt, OWNER);
-  const vb = await bal(c, usdt, bv2);
+  const cb = await bal(c, usdt, pfc);
   const paid = await L.call(c, OWNER, fl, F.flashData(bl(fee), feeCall));
   const ev = F.cycleDone(paid, fl);
-  check(paid.ok && ev.fee === fee && (await bal(c, usdt, bv2)) - vb === fee && (await bal(c, usdt, OWNER)) - ob === ev.profit,
-    `C7: maxFee = комиссия — проходит; CycleDone.fee = ${fee}, Vault +комиссия, кошелёк +прибыль`);
+  check(paid.ok && ev?.fee === fee, `C7: maxFee = комиссия — проходит, CycleDone.fee = ${fee} (${paid.reason ?? 'ok'})`);
+  // Vault V2 переводит полученную комиссию сборщику (FlashLoans.sol _payFeeAmount) — сборщик +комиссия.
+  check((await bal(c, usdt, pfc)) - cb === fee && (await bal(c, usdt, OWNER)) - ob === ev.profit, 'C7: сборщик комиссий +комиссия, кошелёк +прибыль');
   check((await F.dust(e, [fl, fex])) === 0n, 'C7: на заёмщике и исполнителе пусто');
   return { fee_bv2: fee.toString(), gas_fee_bv2: Number(paid.gas) };
 }

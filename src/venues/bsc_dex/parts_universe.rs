@@ -61,6 +61,10 @@ pub struct UniStatus {
     pub singletons: usize,
     pub shared_head: bool,
     pub woken: usize,
+    /// Пробуждения (universe_wake.rs): ключей не взято сверх предела отложенных (пул оценит следующее событие
+    /// добавления ликвидности) / ждёт в отложенных (канал пробуждения был полон).
+    pub wake_dropped: usize,
+    pub wake_waiting: usize,
 }
 
 /// Вселенная площадки (дешёво клонируется).

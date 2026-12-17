@@ -12,8 +12,8 @@
 //!    концу прохода известны шире); кусок, не прочитанный из-за узла, — туда же;
 //! 5. связь с рынком сменилась (подписка на рынок началась, пересоздана или остановлена) — задачи сеанса и слушатели
 //!    останавливаются, сеанс собирается заново на новой голове и ленте (каждый пул снова подключается из uni_on);
-//! 6. этап 2в: пробуждение спящих событием добавления ликвидности (universe_wake.rs) — спящие пишутся в uni_sleep,
-//!    прошедшие предотбор оттуда снимаются.
+//! 6. этап 2в: пробуждение спящих событием добавления ликвидности (universe_wake.rs) — свой канал, читается после
+//!    канала найденного (biased: новые пулы первыми); спящие — в uni_sleep, прошедшие предотбор оттуда снимаются.
 //!
 //! Ход — в состояние службы (UniStatus: подключено, спит, не оценено, синглтоны, общая ли голова) и журнал dex.universe.
 //! Кто вызывает: pools/universe.rs.
@@ -76,9 +76,11 @@ pub async fn run(
         let sel = universe_select::run(p.clone(), u.clone(), pools.clone(), select.clone(), own);
         tasks.push(tokio::spawn(sel));
         tasks.push(tokio::spawn(universe_watch::run(pools.clone(), tx.clone())));
+        // Пробуждение спящих — свой канал (review-2c Б1): читается после канала найденного; полон — ключи откладываются.
+        let (wake_tx, mut wake_rx) = mpsc::channel::<Vec<UniPool>>(batch.max(1));
         let uw = u.clone();
-        let woken = move |n: usize| uw.note(|s| s.woken += n);
-        tasks.push(tokio::spawn(universe_wake::run(pools.clone(), tx.clone(), woken)));
+        let woken = move |n, lost, w| uw.note(|s| (s.woken, s.wake_dropped, s.wake_waiting) = (s.woken + n, s.wake_dropped + lost, w));
+        tasks.push(tokio::spawn(universe_wake::run(pools.clone(), wake_tx, (PENDING_MAX, batch), woken)));
         u.own.store(own, Ordering::Release);
         u.note(|s| s.shared_head = !own);
         select.notify_one();
@@ -87,6 +89,7 @@ pub async fn run(
         // Конец сеанса: связь с рынком сменилась (false) или служба закрыта (true).
         let closed = loop {
             tokio::select! {
+                biased;
                 c = links.changed() => break c.is_err(),
                 got = inbox.recv() => match got {
                     None => break true,
@@ -101,6 +104,11 @@ pub async fn run(
                         pending.extend(left.into_iter().take(room));
                     }
                 },
+                Some(list) = wake_rx.recv() => {
+                    let left = take(&pools, &u, &sink, list, mc, batch).await;
+                    let room = PENDING_MAX.saturating_sub(pending.len());
+                    pending.extend(left.into_iter().take(room));
+                }
             }
             u.note(|s| s.unpriced = pending.len());
         };

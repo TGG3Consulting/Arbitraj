@@ -7,9 +7,8 @@
 //! - uni_on — пул прошёл предотбор по ликвидности (universe_screen.rs) — после перезапуска и пересборки сеанса
 //!   подключается снова (universe_attach.rs), без повторного предотбора; тело — запись пула (как uni_pool), чтобы не
 //!   читать все пулы вида (миллионы у V2 BSC);
-//! - uni_sleep (этап 2в, 4.1.2 «пробуждение спящих») — пул ниже порога предотбора; id — адрес пула (у синглтона —
-//!   PoolId), тело — записи пулов этого адреса (у многотокенного пула — по паре): событие добавления ликвидности с этим
-//!   адресом (universe_wake.rs) находит пул одним чтением по ключу, без перебора uni_pool.
+//! - uni_sleep (этап 2в) — пул ниже порога предотбора; id — адрес (у синглтона — PoolId), тело — пулы адреса (по парам):
+//!   событие добавления ликвидности (universe_wake.rs) находит их одним чтением по ключам.
 //!
 //! Этап 2б (review-2 п. 5.2): всё это — в ОТДЕЛЬНОМ файле universe.sqlite со своим соединением (storage/universe_db.rs).
 //! Порядок записи: пулы куска, потом место — сбой между ними лишь заставит перечитать кусок (та же запись по id).
@@ -31,7 +30,6 @@ const POOL: &str = "uni_pool";
 const LAST: &str = "uni_last";
 /// Вид записи «пул прошёл предотбор» (id — «вид:адрес» или «вид:PoolId» у синглтонов).
 const ON: &str = "uni_on";
-/// Вид записи «пул спит» (id — адрес или PoolId, тело — список пулов).
 const SLEEP: &str = "uni_sleep";
 
 /// Источник пула вселенной.
@@ -94,7 +92,7 @@ fn db(ctx: &Ctx) -> GatewayResult<UniDb> {
     universe_db::of(ctx.journal.db()).map_err(|e| internal(ctx, "universe.sqlite", e))
 }
 
-/// Ошибка базы с текстом для журнала. Ошибок нет.
+/// Ошибка базы с текстом для журнала.
 fn internal(ctx: &Ctx, what: &str, e: impl std::fmt::Display) -> crate::gateway::errors::GatewayError {
     ctx.err(ErrorCode::Internal, format!("вселенная DEX ↔ DEX, SQLite ({what}): {e}"))
 }
@@ -182,12 +180,14 @@ pub async fn set_sleep(ctx: &Ctx, pools: &[UniPool]) -> GatewayResult<()> {
     db(ctx)?.save_many(ctx.place.id, SLEEP, rows).await.map_err(|e| internal(ctx, "uni_sleep", e))
 }
 
-/// Спящие пулы адреса (или PoolId) `key`; нет — пусто. Ошибки: Internal — база или запись не разобрана.
-pub async fn sleeping(ctx: &Ctx, key: &str) -> GatewayResult<Vec<UniPool>> {
-    let got = db(ctx)?.load(ctx.place.id, SLEEP, key).await.map_err(|e| internal(ctx, key, e))?;
-    got.map(|b| serde_json::from_str(&b).map_err(|e| internal(ctx, key, e)))
-        .transpose()
-        .map(Option::unwrap_or_default)
+/// Спящие пулы по ключам `keys` одним обращением к universe.sqlite; нет — пусто. Ошибки: Internal — база, разбор.
+pub async fn sleeping(ctx: &Ctx, keys: Vec<String>) -> GatewayResult<Vec<UniPool>> {
+    let got = db(ctx)?.load_many(ctx.place.id, SLEEP, keys).await.map_err(|e| internal(ctx, "uni_sleep", e))?;
+    let mut out = Vec::new();
+    for (k, b) in got {
+        out.extend(serde_json::from_str::<Vec<UniPool>>(&b).map_err(|e| internal(ctx, &k, e))?);
+    }
+    Ok(out)
 }
 
 /// Снимает пулы адресов `keys` из спящих (прошли предотбор): пустой список по ключу. Ошибки: Internal — база.

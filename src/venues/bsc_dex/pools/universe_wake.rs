@@ -1,19 +1,22 @@
 //! Файл: venues/bsc_dex/pools/universe_wake.rs
-//! Что делает: решение 563 (этап 2в DEX ↔ DEX, 4.1.2 проекта «Пробуждение спящих») — одна подписка logs по темам
-//! добавления ликвидности всех подключённых видов (events::liquidity_topics — те же темы, что у мелких пулов рынка:
-//! Mint V2/V3/Algebra/Solidly, ModifyLiquidity V4/Infinity CL, Mint Bin, AddLiquidity Curve/Saddle, PoolBalanceChanged
-//! Balancer и др.) БЕЗ фильтра адреса. Событие → поиск спящего пула по ключу (universe_store sleeping: адрес источника
-//! события; PoolId из topics[1] — V4/Infinity; адрес из topics[1] — Balancer V3 и др.; первые 20 байт topics[1] — poolId
-//! Balancer V2) одним чтением universe.sqlite по ключу → найденные — в канал найденного: предотбор заново и, если
-//! пул вырос, подключение (universe_live.rs). Пул, уже прошедший предотбор, из спящих снимается (universe_live.rs).
-//! Темы, которые у вида — не добавление ликвидности (обмены и переводы: Bancor Conversion/TokensTraded, Mint Club
-//! Transfer, Rubicon, Carbon, Umbrae — их «темы ликвидности» рынка будят пул на каждой сделке), не берутся: поток без
-//! фильтра адреса был бы потоком всех сделок сети. Факт потока (Г-10, node-facts п. 3): Mint V2 + V3 за 1 000 блоков —
-//! BSC 368 + 171 (≈ 1,2 события/с), Base 15 + 832, Ethereum 73 + 700. Источник событий — как у пулов
-//! (bsc.pool_events_source: WebSocket или общая лента — Link::open). Изменение dex.* или источника — подписка
-//! пересобирается; обрыв — пауза venue.ws_reconnect_pause_ms и заново.
+//! Что делает: решение 563 (этап 2в DEX ↔ DEX, 4.1.2 проекта «Пробуждение спящих»; суд по review-2c Б1, Н2) — одна
+//! подписка logs БЕЗ фильтра адреса по темам ТОЛЬКО добавления ликвидности подключённых видов (universe_wake_topics.rs:
+//! Mint V2/V3/Algebra/Solidly, ModifyLiquidity V4/Infinity CL, Mint Bin, AddLiquidity Curve/Saddle/Basin/Uniswap V1,
+//! LOG_JOIN Balancer V1, BuyShares DODO, DepositedToBins LB и др.; тем обмена и Sync нет — сторож
+//! tests/dexdex_universe_wake.rs; Metric, Bancor, Carbon, Mint Club, Rubicon, Umbrae — без пробуждения). Событие →
+//! спящие пулы по ключам лога (keys: адрес источника; topics[1] как PoolId — V4/Infinity, как адрес — Balancer V3, его
+//! первые 20 байт — poolId Balancer V2) ОДНИМ обращением к universe.sqlite (Н2) → в СВОЙ канал пробуждения
+//! (universe_live.rs читает его после канала найденного — поиск новых пулов идёт первым); канал полон — ключи спящих
+//! откладываются (universe_wake_defer.rs: без повторов, предел — PENDING_MAX) и разбираются по порядку, когда в канале
+//! есть место (раньше новых событий); сверх предела ключ не берётся — счётчик UniStatus.wake_dropped, такой пул оценит
+//! следующее событие добавления ликвидности (проход волн его не подбирает: волна 2 идёт от места чтения).
+//! Факт потока (Г-10, node-facts п. 3): Mint V2 + V3 за 1 000 блоков — BSC 368 + 171 (≈ 1,2 события/с), Base 15 + 832,
+//! Ethereum 73 + 700. Источник событий — как у пулов (bsc.pool_events_source: WebSocket или лента-последователь —
+//! Link::open). Изменение dex.* или источника — подписка пересобирается; обрыв — пауза venue.ws_reconnect_pause_ms.
 //! Кто вызывает: pools/universe_live.rs (задача сеанса).
-//! От чего зависит: node/source.rs (Link), pools/{events, families, universe_store, listen}.rs, settings_wait.rs.
+//! От чего зависит: node/source.rs (Link), pools/{universe_wake_topics, universe_wake_defer, families, universe_store,
+//! listen}.rs,
+//! settings_wait.rs.
 //! Настройки: venue.ws_reconnect_pause_ms, bsc.pool_events_source [bsc_dex].
 
 use std::time::Duration;
@@ -26,20 +29,16 @@ use tokio::sync::mpsc;
 use crate::storage::journal::Level;
 
 use super::super::node::source::Link;
-use super::family_variant::Variant;
 use super::listen::Pools;
 use super::universe_store::{self as store, UniPool};
+use super::universe_wake_defer::Deferred;
 
-/// Темы добавления ликвидности подключённых видов (см. шапку: без тем-обменов). Ошибок нет.
+/// Темы пробуждения подключённых видов (universe_wake_topics.rs). Ошибок нет.
 pub fn topics(p: &Pools) -> Vec<B256> {
-    let skip = |v: Variant| {
-        v.umbrae()
-            || matches!(v, Variant::BancorLegacy | Variant::BancorV3 | Variant::MintClub | Variant::RubiconClassic | Variant::Carbon)
-    };
     let mut t: Vec<B256> = super::families::all(&p.ctx)
         .into_iter()
-        .filter(|f| super::families::classify(&p.ctx, f.id).is_ok() && !skip(f.variant))
-        .flat_map(super::events::liquidity_topics)
+        .filter(|f| super::families::classify(&p.ctx, f.id).is_ok())
+        .flat_map(super::universe_wake_topics::of)
         .collect();
     t.sort();
     t.dedup();
@@ -54,12 +53,15 @@ pub fn keys(log: &Log) -> Vec<String> {
         k.push(format!("{:#x}", Address::from_word(*t)));
         k.push(format!("{:#x}", Address::from_slice(&t[..20])));
     }
+    k.sort();
     k.dedup();
     k
 }
 
-/// Работает до отмены (см. шапку). Принимает: Pools вселенной, канал найденного. Ошибок нет: причины — в журнал.
-pub async fn run(p: Pools, found: mpsc::Sender<Vec<UniPool>>, woken: impl Fn(usize) + Send + Sync) {
+/// Работает до отмены (см. шапку). Принимает: Pools вселенной, канал пробуждения, (предел отложенных ключей, ключей за
+/// один разбор), счётчик (разбужено, не взято сверх предела, ждёт). Ошибок нет: причины — в журнал.
+pub async fn run(p: Pools, found: mpsc::Sender<Vec<UniPool>>, (cap, step): (usize, usize), woken: impl Fn(usize, usize, usize) + Send + Sync) {
+    let mut later = Deferred::new(cap);
     let mut changes = p.ctx.watch(vec!["dex.".into(), "bsc.pool_events_source".into()]);
     loop {
         let t = topics(&p);
@@ -70,7 +72,7 @@ pub async fn run(p: Pools, found: mpsc::Sender<Vec<UniPool>>, woken: impl Fn(usi
             continue;
         }
         let why = tokio::select! {
-            why = session(&p, &t, &found, &woken) => why,
+            why = session(&p, &t, &found, (&mut later, step), &woken) => why,
             c = changes.next_batch() => match c {
                 None => return,
                 Some(_) => continue,
@@ -87,8 +89,15 @@ pub async fn run(p: Pools, found: mpsc::Sender<Vec<UniPool>>, woken: impl Fn(usi
     }
 }
 
-/// Одна подписка до обрыва. Возвращает: причину конца. Ошибок нет.
-async fn session(p: &Pools, topics: &[B256], found: &mpsc::Sender<Vec<UniPool>>, woken: &(impl Fn(usize) + Send + Sync)) -> String {
+/// Одна подписка до обрыва: сначала — отложенные (когда в канале есть место), затем — новые события. Возвращает:
+/// причину конца. Ошибок нет.
+async fn session(
+    p: &Pools,
+    topics: &[B256],
+    found: &mpsc::Sender<Vec<UniPool>>,
+    (later, step): (&mut Deferred, usize),
+    woken: &(impl Fn(usize, usize, usize) + Send + Sync),
+) -> String {
     let conn = match Link::open(&p.ctx, &p.feed, &p.heads, &p.out, "universe-wake").await {
         Ok(c) => c,
         Err(e) => return e.message,
@@ -97,27 +106,53 @@ async fn session(p: &Pools, topics: &[B256], found: &mpsc::Sender<Vec<UniPool>>,
         Ok(s) => s,
         Err(e) => return e.message,
     };
-    while let Some(raw) = sub.rx.recv().await {
-        let Ok(log) = serde_json::from_str::<Log>(raw.get()) else {
-            continue;
-        };
-        if log.removed {
-            continue;
-        }
-        let mut pools = Vec::new();
-        for k in keys(&log) {
-            match store::sleeping(&p.ctx, &k).await {
-                Ok(list) => pools.extend(list),
-                Err(e) => p.ctx.log(Level::Warn, super::universe::KIND, e.message, None).await,
+    loop {
+        tokio::select! {
+            biased;
+            permit = found.reserve(), if !later.is_empty() => {
+                let Ok(permit) = permit else { return "служба вселенной остановлена".into() };
+                let pools = sleeping(p, later.take(step)).await;
+                let n = pools.len();
+                if n > 0 {
+                    permit.send(pools);
+                }
+                woken(n, 0, later.len());
             }
-        }
-        if pools.is_empty() {
-            continue;
-        }
-        woken(pools.len());
-        if found.send(pools).await.is_err() {
-            return "служба вселенной остановлена".into();
+            raw = sub.rx.recv() => {
+                let Some(raw) = raw else { break };
+                let Ok(log) = serde_json::from_str::<Log>(raw.get()) else { continue };
+                // Реорг (removed) — не пробуждение.
+                if log.removed {
+                    continue;
+                }
+                let pools = sleeping(p, keys(&log)).await;
+                if pools.is_empty() {
+                    continue;
+                }
+                let n = pools.len();
+                // Отложенные ждут — новые встают за ними (порядок прихода).
+                let back = if later.is_empty() { found.try_send(pools) } else { Err(mpsc::error::TrySendError::Full(pools)) };
+                match back {
+                    Ok(()) => woken(n, 0, 0),
+                    Err(mpsc::error::TrySendError::Full(pools)) => {
+                        let lost = later.push(pools.iter().map(UniPool::sleep_key));
+                        woken(0, lost, later.len());
+                    }
+                    Err(mpsc::error::TrySendError::Closed(_)) => return "служба вселенной остановлена".into(),
+                }
+            }
         }
     }
     conn.end_reason().unwrap_or_else(|| "подписка закрыта".into())
+}
+
+/// Спящие по ключам одним чтением uni_sleep; сбой базы — в журнал, пусто. Ошибок нет.
+async fn sleeping(p: &Pools, keys: Vec<String>) -> Vec<UniPool> {
+    match store::sleeping(&p.ctx, keys).await {
+        Ok(list) => list,
+        Err(e) => {
+            p.ctx.log(Level::Warn, super::universe::KIND, e.message, None).await;
+            Vec::new()
+        }
+    }
 }

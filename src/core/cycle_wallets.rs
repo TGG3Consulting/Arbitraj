@@ -61,7 +61,7 @@ pub fn multi(core: &Core, v: &VenueId) -> bool {
 
 /// Кошелёк в списке строки площадки (проверка допуска отправки при X > 1). Ошибок нет.
 pub fn in_list(core: &Core, v: &VenueId, w: &DexAccountId) -> bool {
-    list(core, v).iter().any(|x| *x == w.0)
+    list(core, v).contains(&w.0)
 }
 
 /// Режим займа: у кошелька допущен свой заёмщик FlashCycle (заёмщик записан после «Проверить подключение» и кошелёк не

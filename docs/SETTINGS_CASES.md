@@ -3037,6 +3037,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** да — исполнение: граница сделки и минимум выхода DEX (core/worst.rs, exec/leg_min.rs).
 - **Связанные ключи:** в описании не названы.
 - **Статус:** в релизе 141619bc.
+- **Смысл изменён:** решением 571 (этап 3 DEX↔DEX, src/core/proceeds_deal.rs): ещё и допуск обмена выручки цикла — худшая цена = средняя котировки × (1 − допуск/100); смена значения ставит флаг «новое» обмена (src/core/proceeds_cfg.rs watch).
 
 ### `exec.rate_limit_wait_max_ms`
 
@@ -4414,6 +4415,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Влияет на торговлю:** да — исполнение: опрос операции с неизвестным исходом (core/outcome_resolve.rs).
 - **Связанные ключи:** risk.outcome_max_s.
 - **Статус:** в релизе 141619bc.
+- **Смысл изменён:** решениями 569, 571 (этап 3 DEX↔DEX): ещё и выяснение сделки цикла и обмена выручки после перезапуска (src/core/restart_cycle.rs, src/core/restart_convert.rs); не заданы — человек (interrupt).
 
 ### `sell.market_on_price_range`
 

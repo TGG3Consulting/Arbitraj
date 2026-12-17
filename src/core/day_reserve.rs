@@ -9,6 +9,7 @@
 //!    → Refused до подачи;
 //! 3. free — по исходу (после ledger::finish убыток уже в итоге дня); 4. restore (Я4) — при загрузке учёта сделка в
 //!    выяснении держит резерв из плана (worst_loss_usd); снятие ленивое (закрытые и ушедшие из учёта отбрасываются).
+//!
 //! Кто вызывает: core/cycle_hooks.rs (take, spend_fn, held), core/cycle_deal.rs (free), core/ledger_load.rs (restore).
 //! От чего зависит: day_pair.rs (max, of_direction), day_view.rs (LimitView), day_reserve_math.rs, restart_resolve.rs.
 //! Настройки: risk.max_daily_loss_usd [пара]; через day_reserve_math.rs — потолки цены отмены.
@@ -130,11 +131,10 @@ pub fn spend_fn(
     let (core, deal) = (core.clone(), Arc::<str>::from(deal));
     move |x: &SpendIn| {
         let add = worst(x, &b);
-        let mut m = lk(&core.inner.cycles.reserve.0);
-        let Some(e) = m.get(&*deal).cloned() else {
+        let m = lk(&core.inner.cycles.reserve.0);
+        let Some(mut next) = m.get(&*deal).cloned() else {
             return Ok(());
         };
-        let mut next = e.clone();
         next.exact += add;
         next.fee = b.fee_usd;
         drop(m);

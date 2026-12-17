@@ -8,6 +8,7 @@
 //! - граница выхода min_out (смысл прежний — наименьший допустимый выход в базе): вход + комиссия займа + затраты +
 //!   порог / курс, не ниже ожидаемого × (1 − допуск). Адаптер (этап 6) выводит minOut исполнителя = вход + комиссия и
 //!   minProfit заёмщика = min_out − вход − комиссия.
+//!
 //! Кто вызывает: core/cycle_plan.rs (plan_as).
 //! От чего зависит: core/{cycle_plan, venue_dir, net_limits, dry}.rs, settings, core/types (CycleQuote).
 //! Настройки: money.max_per_trade_usd [пара DEX · DEX↔DEX], dex_dex.size_step_usd [площадка DEX], dry.budget_usdt.

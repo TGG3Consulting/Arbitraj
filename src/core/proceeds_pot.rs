@@ -9,6 +9,7 @@
 //!   с тем же id сделки — ничего (идемпотентно); ноль и минус — менять нечего;
 //! - расход — только обменом (proceeds_convert.rs): start (converting + reserved), done (строки из плана исполненного
 //!   обмена снимаются; converting и reserved — None/0).
+//!
 //! Кто вызывает: core/cycle_fact.rs (credit), core/proceeds_convert.rs, core/restart_convert.rs, core/cycle_plan.rs
 //! (reserved), core/ledger_load.rs (load).
 //! От чего зависит: persist.rs, deal.rs, cycle_state.rs (память), proceeds_convert.rs (touch — флаг «новое»).

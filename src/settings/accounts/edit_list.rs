@@ -25,6 +25,9 @@ use super::edit::{EditError, Hist};
 use super::net_rows::split;
 use super::{Accounts, ROW_DEX_DEX};
 
+/// Списки кошельков строк: ключ строки → кошельки по порядку.
+type Lists = BTreeMap<String, Vec<String>>;
+
 /// Что делает: строка — направление DEX ↔ DEX (со своей сетью или без). Принимает: ключ строки. Ошибок нет.
 pub fn is_list_row(row: &str) -> bool {
     split(row).0 == ROW_DEX_DEX
@@ -150,7 +153,7 @@ impl Accounts {
 pub(crate) fn load_lists(
     c: &Connection,
     map: &BTreeMap<String, String>,
-) -> rusqlite::Result<(BTreeMap<String, Vec<String>>, Vec<String>)> {
+) -> rusqlite::Result<(Lists, Vec<String>)> {
     let mut lists: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut q = c.prepare("SELECT row, wallet FROM dex_wallet_list ORDER BY row, ord")?;
     for r in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {

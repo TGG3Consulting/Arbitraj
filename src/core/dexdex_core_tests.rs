@@ -9,6 +9,7 @@
 //! - пауза ключа цикла (cycle_pause.rs) и счёт откатов по кошельку → пауза кошелька, площадка не на паузе (cycle_errors.rs);
 //! - окупаемость обмена (proceeds_quote.rs payback);
 //! - сторож: cycle_deal::run / run_signal вызываются только из cycle_watch.rs (Н3, решение 567).
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: test_core.rs, proceeds_pot.rs, day_reserve.rs, day_reserve_math.rs, cycle_pause.rs, cycle_errors.rs,
 //! proceeds_quote.rs.

@@ -8,6 +8,7 @@
 //!   и решение 569 (Б5): перед первой подачей сделка цикла записывается в учёт без ожидания коммита (persist::save_nowait;
 //!   раньше сделка цикла попадала в базу только при закрытии — после перезапуска посреди сделки её не было вовсе), с
 //!   худшим убытком в плане (Я4). Отказ до подачи — запись снимается (discarded).
+//!
 //! Кто вызывает: core/cycle_deal.rs.
 //! От чего зависит: day_reserve.rs, cycle_wallets.rs (multi), day_pair.rs, persist.rs, ledger.rs (KIND), gateway/cycle_guard.rs.
 //! Настройки: через day_reserve.rs (risk.max_daily_loss_usd, потолки цены отмены, send.cancel_gas_bump_pct).

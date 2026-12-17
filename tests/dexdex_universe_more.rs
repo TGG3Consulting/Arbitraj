@@ -110,8 +110,14 @@ fn ring_pairs_map_to_underlying_like_market() {
         unwrap_command: false,
     };
     let tokens = d["tokens"].as_object().unwrap();
-    let under = tokens.iter().map(|(w, t)| (w.parse::<Address>().unwrap(), addr(&t["asset"]))).collect();
-    let canonical = |w: &Address| tokens.get(&format!("{w:#x}")).is_some_and(|t| addr(&t["canonical"]) == *w);
+    // token() без ответа (в записи asset = null, reason no_underlying — обычный ERC-20, не обёртка) — не в карте, как
+    // откат вызова у universe_ring::answers.
+    let under = tokens
+        .iter()
+        .filter(|(_, t)| t["asset"].is_string())
+        .map(|(w, t)| (w.parse::<Address>().unwrap(), addr(&t["asset"])))
+        .collect();
+    let canonical = |w: &Address| tokens.get(&format!("{w:#x}")).is_some_and(|t| t["canonical"].is_string() && addr(&t["canonical"]) == *w);
     let mut rows = Vec::new();
     let mut expect = BTreeSet::new();
     for r in d["rows"].as_array().unwrap() {

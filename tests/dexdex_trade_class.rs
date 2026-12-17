@@ -1,6 +1,6 @@
 //! Файл: tests/dexdex_trade_class.rs
 //! Что делает: решения 570, 572 (этап 2 DEX ↔ DEX, В3, Д1, Н13 — venues/bsc_dex/parts_universe.rs):
-//! (1) окружение сделки и котировки цикла вселенной (trade_ctx) — РЫНОЧНАЯ очередь: запрос Trade берёт место в
+//! (1) окружение сделки и котировки цикла вселенной (Parts::trade_ctx) — РЫНОЧНАЯ очередь: запрос Trade берёт место в
 //!     рыночной очереди (её темп задан), держит уступку узла (счётчик площадки) и в очередь служб не попадает;
 //! (2) окружение служб (service_of / Parts::service_ctx) — своя очередь (темп dex_dex.universe_rps), тот же счётчик
 //!     уступки (Arc площадки), свой резервный узел: удержание на резервном после сбоя служб не переводит рынок (Д1);
@@ -25,7 +25,7 @@ use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::node::failover::{Link, Node};
 use arb::venues::bsc_dex::node::pace;
 use arb::venues::bsc_dex::parts::Parts;
-use arb::venues::bsc_dex::parts_universe::{service_of, trade_ctx};
+use arb::venues::bsc_dex::parts_universe::service_of;
 
 /// Рыночное окружение площадки bsc_dex: темп рынка и служб, основной и резервный узел, удержание на резервном.
 async fn market(tag: &str) -> Ctx {
@@ -70,8 +70,9 @@ async fn market(tag: &str) -> Ctx {
 #[tokio::test]
 async fn cycle_trade_uses_market_queue_with_trade_class() {
     let m = market("trade").await;
-    let s = service_of(&m);
-    let t = trade_ctx(&s);
+    let p = Parts::new(m.clone());
+    let s = p.service_ctx();
+    let t = p.trade_ctx();
     assert!(t.service.is_none() && s.service.is_some());
     // Счётчик уступки — один Arc площадки у всех трёх окружений.
     assert!(Arc::ptr_eq(&m.urgent, &s.urgent) && Arc::ptr_eq(&m.urgent, &t.urgent));

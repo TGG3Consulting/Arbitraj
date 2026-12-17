@@ -248,6 +248,7 @@ async fn market_order(m: &Ctx) -> Vec<Urgency> {
         t.await.unwrap();
     }
     let out = done.lock().unwrap().clone();
+    drop(done);
     out
 }
 

@@ -2,7 +2,8 @@
 //! Что делает: решение 563/572 (этап 2 DEX ↔ DEX, 4.1.3 и 4.1.4а проекта) — токены вселенной пулов сети: свой
 //! экземпляр Tokens (рыночный Tokens не меняется, tokens.rs не правится):
 //! - universe — список = монеты рыночного Tokens (засев, только чтение: копия списка и известных decimals) плюс
-//!   переданные токены вселенной (якорь USD-монеты сети, монеты найденных пулов); usdt() вселенной находит якорь по
+//!   переданные токены вселенной (якорь USD-монеты сети, монеты найденных пулов); все decimals, известные рынку
+//!   (копия его карты, tokens.rs поле decimals pub(super)); usdt() вселенной находит якорь по
 //!   тому же правилу, что рынок (тикер venue.quote_asset и закреплённый контракт сети), — якорь передаёт вызывающий;
 //! - sync — дозасев: новые монеты и decimals рыночного Tokens после его смены подписки (без запросов к узлу).
 //!
@@ -53,13 +54,18 @@ impl Tokens {
         for t in self.all() {
             push(t.ticker, t.address);
         }
+        // Все decimals, известные рынку (не только монет его списка: и промежуточных, и пулов), — копия под замком
+        // чтения рынка; запись — в свою карту.
         if let Some(m) = market {
-            for a in &list {
-                if let Some(addr) = a.contract
-                    && let Some(d) = m.decimals_known(addr)
-                {
-                    self.remember_decimals(addr, d);
-                }
+            let known: Vec<(alloy_primitives::Address, u8)> = m
+                .decimals
+                .read()
+                .unwrap_or_else(|p| p.into_inner())
+                .iter()
+                .map(|(a, d)| (*a, *d))
+                .collect();
+            for (a, d) in known {
+                self.remember_decimals(a, d);
             }
         }
         self.set(&list);

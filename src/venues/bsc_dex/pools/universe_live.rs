@@ -64,18 +64,12 @@ pub async fn run(
         select.notify_one();
         let mut pending: Vec<UniPool> = again(&pools, &u, &sink).await;
         let mut inbox = rx.lock().await;
-        let mut closed = false;
-        loop {
+        // Конец сеанса: связь с рынком сменилась (false) или служба закрыта (true).
+        let closed = loop {
             tokio::select! {
-                c = links.changed() => {
-                    closed = c.is_err();
-                    break;
-                }
+                c = links.changed() => break c.is_err(),
                 got = inbox.recv() => match got {
-                    None => {
-                        closed = true;
-                        break;
-                    }
+                    None => break true,
                     Some(list) if list.is_empty() => {
                         let retry = std::mem::take(&mut pending);
                         pending = take(&pools, &u, &sink, retry, mc, batch).await;
@@ -89,7 +83,7 @@ pub async fn run(
                 },
             }
             u.note(|s| s.unpriced = pending.len());
-        }
+        };
         drop(inbox);
         u.own.store(false, Ordering::Release);
         for t in tasks.into_iter().chain(sink.tasks.lock().unwrap_or_else(|e| e.into_inner()).drain(..)) {

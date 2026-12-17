@@ -21,7 +21,7 @@ use super::{
     balances, cash_transfer, check, coins, control, core_api, delist, deposit_hold, dex, dex_dry,
     dex_executor, dex_graph, dex_key, episodes, first_run, journal, pool_cond_stat, raw_log,
     report, rules, rules_meta, secrets, settings, settings_io, static_ui, tip_share, uncapped,
-    venues, wallet_queue, wallets, wallets_dex, windows, ws,
+    venues, wallet_queue, wallets, wallets_dex, wallets_list, windows, ws,
 };
 
 /// Собирает все маршруты API и, если задана папка, раздачу интерфейса — всё под защитой
@@ -152,6 +152,7 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/journal", get(journal::list))
         .route("/api/wallets", get(wallets::list).post(wallets::add))
         .route("/api/wallets/map", put(wallets::map))
+        .route("/api/wallets/map/{row}/list", get(wallets_list::get).put(wallets_list::put))
         .route("/api/wallets/history", get(wallets::history))
         .route(
             "/api/wallets/{id}",

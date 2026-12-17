@@ -285,6 +285,9 @@ async fn send_with_gas(
     });
     let extra_payment = plan.as_ref().map_or(U256::ZERO, |p| p.extra_wei);
     let need = need.saturating_add(extra_payment);
+    // Решение 573 (К1, Л1, Л3): резерв худшего убытка сделки цикла в дневном лимите до первой подачи — уже посчитанные
+    // значения, без арифметики; вне области cycle_guard (CEX↔DEX, службы) — Ok без работы (gateway/cycle_guard.rs).
+    crate::gateway::cycle_guard::spend(crate::gateway::cycle_guard::SpendIn { base_need, extra_payment, value, tip_cost, gas, cap: price.cap() })?;
     let head = env.heads.fresh(ctx)?;
     // Решение 497 (S1, W2): блок отправки, сделка, запрос и «чем найти» — в строку попыток до отправки (exec/restart_row.rs).
     super::restart_row::write(ctx, &queue_key, nonce, signed.hash, head.number);
@@ -458,6 +461,9 @@ async fn send_with_gas(
                 Err(e) => return Err(e),
             }
         };
+    // Решение 573 (К4, Л2): отправка вернула Ok и при неясном ответе каналов (транзакция могла уйти) — сигнал сделке
+    // цикла; вне области cycle_guard ничего не делает.
+    crate::gateway::cycle_guard::accepted();
     let method = if ready.iter().all(|r| r.method == SendMethod::Bundle) {
         SendMethod::Bundle
     } else {

@@ -9,6 +9,7 @@
 //! 113), свободно + заморожено (у кошелька заморожено 0 — сложение для одинакового счёта с биржей); строки USDT у
 //! кошелька нет — «нет данных», ошибка, слепок не снимается (решение 140; ревью слияния 413×414, Н-2). Своё чтение, а не вызов remain_fact.rs: там — монета сделки и её счёт, здесь — USDT
 //! направления (общая часть — account_balances / account_role шлюза).
+//! Решение 573: «DEX ↔ DEX» сети — X кошельков списка строки; слепок пары — сумма USDT по всем (Place.others).
 //! Кто вызывает: drawdown_snap.rs.
 //! От чего зависит: day_pair.rs, dex_account.rs (NO_WALLET), deal_words.rs (place), settings (accounts, venue.quote_asset),
 //! шлюз (get_as, account_balances, account_role, balance).
@@ -30,6 +31,8 @@ pub struct Place {
     pub venue: VenueId,
     pub acc: Option<DexAccountId>,
     pub dex: bool,
+    /// Решение 573: у «DEX ↔ DEX» — остальные кошельки списка строки (слепок пары — сумма по всем); иначе пусто.
+    pub others: Vec<DexAccountId>,
 }
 
 impl Place {
@@ -37,7 +40,11 @@ impl Place {
     /// cash_return_hold.rs). Принимает: площадку и кошелёк сделки. Ошибок нет.
     pub fn same(&self, venue: &VenueId, acc: Option<&DexAccountId>) -> bool {
         &self.venue == venue
-            && (!self.dex || self.acc.is_none() || acc.is_none() || self.acc.as_ref() == acc)
+            && (!self.dex
+                || self.acc.is_none()
+                || acc.is_none()
+                || self.acc.as_ref() == acc
+                || self.others.iter().any(|o| Some(o) == acc))
     }
 }
 
@@ -58,10 +65,18 @@ pub fn place(core: &Core, p: &str) -> Result<Place, String> {
             .accounts()
             .row_at(row, &dex.0) // решение 540: строка сети пары (старая база — как раньше)
             .ok_or_else(|| format!("{row}: {}", super::dex_account::NO_WALLET))?;
+        // Решение 573: «DEX ↔ DEX» — X кошельков; первый — привязка строки (acc), остальные — others.
+        let others = if row == ROW_DEX_DEX {
+            let all = core.inner.deps.settings.accounts().list_at(row, &dex.0);
+            all.into_iter().skip(1).map(DexAccountId).collect()
+        } else {
+            Vec::new()
+        };
         Ok(Place {
             venue: dex,
             acc: Some(DexAccountId(acc)),
             dex: true,
+            others,
         })
     };
     match (kind, super::day_pair::venue_of(p)) {
@@ -69,6 +84,7 @@ pub fn place(core: &Core, p: &str) -> Result<Place, String> {
             venue: VenueId(v.to_string()),
             acc: None,
             dex: false,
+            others: Vec::new(),
         }),
         (DirKind::DexToCex, Some(v)) => wallet(v),
         (DirKind::DexDex, _) => wallet(ROW_DEX_DEX),
@@ -126,7 +142,14 @@ pub async fn usdt(core: &Core, pl: &Place) -> Result<Decimal, String> {
             .balance(&q)
             .await
             .map_err(|e| format!("{}: балансы: {}", pl.venue.0, e.message))?;
-        return wallet_usdt(&pl.venue, b.as_ref(), &q);
+        let mut sum = wallet_usdt(&pl.venue, b.as_ref(), &q)?;
+        // Решение 573: слепок «DEX ↔ DEX» — сумма по всем кошелькам списка строки.
+        for o in &pl.others {
+            let g = core.inner.deps.gw.get_as(&pl.venue, Some(o)).await.map_err(|e| e.message)?;
+            let b = g.balance(&q).await.map_err(|e| format!("{}: балансы: {}", pl.venue.0, e.message))?;
+            sum += wallet_usdt(&pl.venue, b.as_ref(), &q)?;
+        }
+        return Ok(sum);
     }
     let accs = gw
         .account_balances()

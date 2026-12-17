@@ -3,6 +3,8 @@
 //! впустую и всего (BNB), итог по монете (прибыль/убыток сделок минус газ впустую, USDT). Решение 236, дополнение:
 //! газ неудачных обменов сделки биржа ↔ DEX входит в итог сделки (deal_gas.rs) — из итога монеты второй раз не
 //! вычитается (record_tx_as); без сделки (продажа из «Балансов») — как раньше, только сюда. Хранится в учёте ядра (persist.rs).
+//! Решение 563 (этап 3): цикл DEX ↔ DEX в процессе без включённых бирж — газ впустую курсом натива площадки DEX из
+//! итога цикла (record_cycle_tx); с биржами — как раньше.
 //! Кто вызывает: executor.rs и stuck.rs (после обмена или ошибки с транзакцией), ledger.rs (итог сделки).
 //! От чего зависит: core/types, convert.rs (цена BNB), persist.rs, view.rs.
 //! Настройки: нет.
@@ -88,11 +90,33 @@ pub async fn record_tx(core: &Core, asset: &Asset, tx: &ChainTx) {
 /// итог сделки — в итог монеты (record_result): из итога монеты он второй раз не вычитается (попытки, газ впустую и
 /// всего — считаются как раньше). Принимает: ядро, монету, транзакцию, в сделке ли газ. Ошибок нет.
 pub async fn record_tx_as(core: &Core, asset: &Asset, tx: &ChainTx, in_deal: bool) {
+    record_inner(core, asset, tx, in_deal, None).await
+}
+
+/// Решение 563 (этап 3): транзакция цикла DEX ↔ DEX — как record_tx; если в процессе нет ни одной включённой биржи
+/// (экземпляр только DEX ↔ DEX: стаканов нет), газ впустую оценивается курсом натива площадки DEX из итога цикла
+/// (`bnb_usdt` адаптера по пулам). При любой включённой бирже — прежний курс по стакану (convert::bnb_price).
+/// Принимает: ядро, монету, транзакцию, курс натива цикла. Ошибок нет.
+pub async fn record_cycle_tx(core: &Core, asset: &Asset, tx: &ChainTx, bnb_usdt: Decimal) {
+    let cex: Vec<VenueId> = rd(&core.inner.kinds)
+        .iter()
+        .filter(|(_, k)| *k == VenueKind::Cex)
+        .map(|(v, _)| v.clone())
+        .collect();
+    let no_cex = !cex.iter().any(|v| super::registry_sync::enabled(core, v));
+    let rate = (no_cex && bnb_usdt > Decimal::ZERO).then_some(bnb_usdt);
+    record_inner(core, asset, tx, false, rate).await
+}
+
+/// Тело record_tx_as; `dex_rate` — курс натива площадки DEX (только без бирж). Ошибок нет.
+async fn record_inner(core: &Core, asset: &Asset, tx: &ChainTx, in_deal: bool, dex_rate: Option<Decimal>) {
     // Газ отмены (не попавшая транзакция отменена тем же nonce) потрачен впустую, как газ отката.
     let cancel = tx.cancel_gas_bnb.unwrap_or_default();
     let gas = tx.gas_bnb.unwrap_or_default() + cancel;
     let wasted = tx.outcome == TxOutcome::Reverted || !cancel.is_zero();
-    let wasted_usd = if wasted && !in_deal && !gas.is_zero() {
+    let wasted_usd = if let Some(r) = dex_rate.filter(|_| wasted && !in_deal) {
+        Some(r * gas)
+    } else if wasted && !in_deal && !gas.is_zero() {
         let cex: Vec<VenueId> = rd(&core.inner.kinds)
             .iter()
             .filter(|(_, k)| *k == VenueKind::Cex)

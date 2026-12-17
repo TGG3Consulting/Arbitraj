@@ -164,12 +164,16 @@ pub fn publish(core: &Core) {
 
 /// Можно ли открыть новую сделку по направлению. Ошибки: текст причины.
 pub fn can_open(core: &Core, d: &Direction) -> Result<(), String> {
+    // Решение 230: кошелёк направления по текущему маппингу — до блокировки риска (свои замки видов и маппинга).
+    can_open_as(core, d, super::dex_account::of_direction_now(core, d))
+}
+
+/// Решение 573: can_open кошельком `wallet` (X кошельков «DEX ↔ DEX» — выбранный cycle_wallets.rs). Ошибки: как can_open.
+pub fn can_open_as(core: &Core, d: &Direction, wallet: Option<crate::core::types::DexAccountId>) -> Result<(), String> {
     super::risk_ready::settings_ready(core, d)?;
     // Решение 249: биржа → биржа по venue.cex_cex обеих и списку venue.cex_cex_deny биржи покупки (сразу по настройкам,
     // не дожидаясь пересборки справочника).
     super::cex_link::direction_ok(core, d)?;
-    // Решение 230: кошелёк направления по текущему маппингу — до блокировки риска (свои замки видов и маппинга).
-    let wallet = super::dex_account::of_direction_now(core, d);
     // Аудит Base/Ethereum: пауза кошелька — по паре (площадка DEX направления, кошелёк), wallet_pause::key; у DEX ↔ DEX —
     // площадка цикла. Ключ — до блокировки риска (замок видов площадок).
     let wallet_key = wallet.as_ref().and_then(|w| {

@@ -7,6 +7,8 @@
 //! прибыль (все затраты решения 85: комиссии пулов, проскальзывание, газ свопов и разрешения, чаевые) ≥
 //! dex_dex.min_profit_usd; (4) граница minOut = вход + затраты + порог, не ниже ожидаемого × (1 − exec.dex_slippage_pct)
 //! (как минимум обмена ноги — наибольшее из «по границе» и «по допуску»). У исполнителя ArbExecutor это его minOut.
+//! Решения 567, 571, 573: plan_as — кошелёк параметром (X > 1), режим займа — cycle_plan_flash.rs (потолок — займ, шаг
+//! dex_dex.size_step_usd, прибыль за вычетом комиссии займа); база в идущем обмене выручки (И2) вычитается из свободной.
 //! Кто вызывает: core/cycle_watch.rs (живой и сухой режим), core/cycle_dry.rs (ручная сухая сделка цикла).
 //! От чего зависит: core/{cycle_curve, size, size_search, dry, engine, coin_key}.rs, gateway, settings.
 //! Настройки: money.max_per_trade_usd [площадка DEX; решение 242 — DEX · «DEX ↔ DEX», venue_dir.rs], money.max_per_coin_usd, dry.budget_usdt (сухой режим),
@@ -92,6 +94,18 @@ pub(crate) fn restore_chain(d: &mut super::deal::Deal) {
 /// План. Принимает: ядро, цикл, бюджет USDT (None — по лимитам money.* и режиму). Возвращает: план.
 /// Ошибки: текст причины (настройка не задана, нет бюджета, нет баланса, ниже порога, расчёт невозможен).
 pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<CyclePlan, String> {
+    plan_as(core, c, budget, None).await
+}
+
+/// Решения 567, 573: план на заданном кошельке (X > 1 — выбран cycle_wallets.rs; None — строка маппинга, как раньше);
+/// режим займа (c.flash) — части cycle_plan_flash.rs. Принимает и ошибки: как plan.
+pub async fn plan_as(
+    core: &Core,
+    c: &DexCycle,
+    budget: Option<Decimal>,
+    wallet: Option<crate::core::types::DexAccountId>,
+) -> Result<CyclePlan, String> {
+    let flash = c.flash.is_some();
     let s = &core.inner.deps.settings;
     let v = &c.venue;
     let at = At {
@@ -107,17 +121,21 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
     // Решение 530: валюта сети площадки DEX цикла — не задана, цикл сети не считается (причина, одно уведомление).
     let cash = super::net_cash::of_cycle(core, v)?;
     let min_usd = dec("dex_dex.min_profit_usd", at)?;
-    let step = dec("dex_dex.size_step_base", at)?;
+    let step = if flash { Decimal::ZERO } else { dec("dex_dex.size_step_base", at)? };
     let slip = dec("exec.dex_slippage_pct", at)?;
     let budget = match budget {
         Some(b) => b,
+        None if flash => super::cycle_plan_flash::limits(core, c, v)?,
         None => limits(core, c, v)?,
     };
     // Решение 132: кошелёк — строки «DEX ↔ DEX» маппинга; нет строки — цикл не исполняется (NO_WALLET).
     let d = direction(core, c)?;
-    let account = super::dex_account::of_direction(&core.inner.deps, &d)
-        .await?
-        .ok_or_else(|| super::dex_account::NO_WALLET.to_string())?;
+    let account = match wallet {
+        Some(w) => w,
+        None => super::dex_account::of_direction(&core.inner.deps, &d)
+            .await?
+            .ok_or_else(|| super::dex_account::NO_WALLET.to_string())?,
+    };
     let venue = core
         .inner
         .deps
@@ -133,11 +151,21 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
     // Решение 516: курсы адаптера — в валюте сети, она же единица учёта сети; курса USDC↔USDT нет — курс плана 1
     // (поле "ledger_rate":"1" остаётся, решение 517 п. 9; cycle_ledger.rs).
     let ledger_rate = Decimal::ONE;
-    let wallet = probe.wallet_base.unwrap_or_default();
-    if wallet <= Decimal::ZERO {
+    // Решение 571 (И2): база в идущем обмене выручки (резерв копилки) — не вход цикла.
+    let held = super::proceeds_pot::reserved(core, v, &account.0, &d.asset);
+    let wallet = probe.wallet_base.unwrap_or_default() - held;
+    if !flash && wallet <= Decimal::ZERO {
+        if held > Decimal::ZERO {
+            return Err(format!("база кошелька в обмене выручки ({held} {})", c.base_ticker));
+        }
         return Err(format!("у кошелька нет {} — вход цикла 0", c.base_ticker));
     }
-    let cap = budget.min(wallet * probe.base_usdt);
+    let (cap, step) = if flash {
+        let b = super::cycle_plan_flash::cap(budget, &probe, &c.base_ticker)?;
+        (b, super::cycle_plan_flash::step(core, v, &probe)?)
+    } else {
+        (budget.min(wallet * probe.base_usdt), step)
+    };
     let int = |n: &str| -> Result<u32, String> {
         let x = s.integer(n, At::default()).map_err(|e| e.message)?;
         u32::try_from(x).map_err(|_| format!("{n} = {x}: вне пределов"))
@@ -200,7 +228,7 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
     }
     let q = found.best.data;
     // Порог в USDT (решение 124): одна настройка для базовых USDT и WBNB; в базовую — по курсу пулов адаптера.
-    let profit_usd = q.net_base * q.base_usdt;
+    let profit_usd = if flash { super::cycle_plan_flash::profit(&q) } else { q.net_base * q.base_usdt };
     // Решение арбитра 29.11.2026: курс base_usdt уже в единице учёта сети (cycle_ledger.rs) — подпись валютой сети.
     if profit_usd < min_usd {
         return Err(format!(
@@ -211,7 +239,11 @@ pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<
             profit_usd.round_dp(6)
         ));
     }
-    let by_profit = q.input + q.cost_base + min_usd / q.base_usdt;
+    let by_profit = if flash {
+        super::cycle_plan_flash::by_profit(&q, min_usd)
+    } else {
+        q.input + q.cost_base + min_usd / q.base_usdt
+    };
     let by_slip = q.output * (Decimal::ONE - slip / Decimal::ONE_HUNDRED);
     let mut size = found.choice;
     size.why = format!(

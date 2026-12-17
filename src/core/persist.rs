@@ -5,7 +5,8 @@
 //! файле учёта ledger.sqlite (storage/ledger_db.rs): запись — своим писателем в своём потоке ОС, сохранение ждёт только
 //! коммита своей строки (запись журнала, окна, отчёта перед ней встать не может — у файла нет других писателей);
 //! чтение — своим соединением, писателя не ждёт (WAL). Схема таблицы — storage/ledger_db.rs SCHEMA.
-//! Кто вызывает: ledger.rs, gas_stats.rs, manual.rs, transfers.rs, transit.rs, withdraw_seen.rs, low_cash.rs;
+//! Решения 569, 571: save_nowait / remove_nowait — без ожидания коммита (сделка цикла до подачи, копилка выручки).
+//! Кто вызывает: ledger.rs, cycle_deal.rs, proceeds_pot.rs, gas_stats.rs, manual.rs, transfers.rs, transit.rs, withdraw_seen.rs, low_cash.rs;
 //! ledger_load.rs, daily_migrate.rs, uncapped_recompute_all.rs (load сделок).
 //! От чего зависит: storage/db.rs (ledger), storage/ledger_db.rs, serde_json, chrono.
 //! Настройки: нет (долговечность записи — ledger.synchronous, применяет storage/write_modes.rs).
@@ -88,6 +89,33 @@ async fn save_body(
         Ok(())
     });
     Box::pin(write).await
+}
+
+/// Решения 569, 571 (Н17): запись без ожидания коммита — задание в канал того же писателя файла учёта (FIFO: всё, что
+/// поставлено позже, ляжет после неё). Для пути сделки цикла, который базу не ждёт. Принимает: вид, id, значение.
+/// Ошибок нет (сбой — в лог процесса, storage/ledger_db.rs write_nowait).
+pub fn save_nowait<T: Serialize>(db: &Db, kind: &'static str, id: &str, v: &T) {
+    let Ok(body) = serde_json::to_string(v) else {
+        return tracing::error!(%id, kind, "запись учёта без ожидания: значение не сериализуется");
+    };
+    let id = id.to_string();
+    db.ledger().write_nowait(kind, move |c| {
+        c.execute(
+            "INSERT INTO core_state (kind, id, body, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(kind, id) DO UPDATE SET body = excluded.body, updated_at = excluded.updated_at",
+            params![kind, id, body, Utc::now().to_rfc3339()],
+        )
+        .map(|_| ())
+    });
+}
+
+/// Удаление без ожидания коммита (тот же писатель, порядок постановки). Принимает: вид, id. Ошибок нет.
+pub fn remove_nowait(db: &Db, kind: &'static str, id: &str) {
+    let id = id.to_string();
+    db.ledger().write_nowait(kind, move |c| {
+        c.execute("DELETE FROM core_state WHERE kind = ?1 AND id = ?2", params![kind, id])
+            .map(|_| ())
+    });
 }
 
 /// Удаляет запись. Ошибки: база.

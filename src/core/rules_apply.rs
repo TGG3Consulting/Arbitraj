@@ -52,8 +52,9 @@ pub enum Next {
     Stop,
 }
 
-/// Событие уведомлений для кода ошибки (notify/catalog.rs). None — отдельного события нет.
-fn event_of(code: ErrorCode) -> Option<&'static str> {
+/// Событие уведомлений для кода ошибки (notify/catalog.rs). None — отдельного события нет. Решение 567: pub(super) —
+/// то же событие у ошибок циклов режима займа (cycle_errors.rs).
+pub(super) fn event_of(code: ErrorCode) -> Option<&'static str> {
     Some(match code {
         ErrorCode::OrderNotFilled | ErrorCode::PartialFill => "exec.order_not_filled",
         ErrorCode::SwapReverted => "exec.swap_reverted",

@@ -19,6 +19,7 @@
 pub mod chain_exec;
 pub mod db;
 pub mod edit;
+pub mod edit_list;
 pub mod edit_map;
 pub mod edit_version;
 pub mod migrate;
@@ -68,8 +69,10 @@ pub struct Wallet {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct State {
     pub(crate) wallets: BTreeMap<String, Wallet>,
-    /// Строка → id кошелька.
+    /// Строка → id кошелька (у строки DEX ↔ DEX — первый кошелёк списка, решение 573).
     pub(crate) map: BTreeMap<String, String>,
+    /// Решение 573: строка DEX ↔ DEX → кошельки по порядку (edit_list.rs; действующий список — list_at).
+    pub(crate) lists: BTreeMap<String, Vec<String>>,
     /// id кошелька, созданного переносом старого ключа (migrate.rs); None — переноса не было.
     pub(crate) legacy: Option<String>,
     /// Перенос выполнен или не нужен (больше не пробовать).

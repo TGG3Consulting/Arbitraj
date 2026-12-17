@@ -135,6 +135,13 @@ CREATE TABLE IF NOT EXISTS dex_wallet_map (
     wallet TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS dex_wallet_list (
+    row TEXT NOT NULL,
+    wallet TEXT NOT NULL,
+    ord INTEGER NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (row, wallet)
+);
 CREATE TABLE IF NOT EXISTS dex_wallet_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

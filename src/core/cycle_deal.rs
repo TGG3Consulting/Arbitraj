@@ -17,6 +17,9 @@
 //!
 //! Решение 236, дополнение (техлид 09.11): газ approve перед циклом и чаевые канала — в затраты (курсом BNB адаптера);
 //! approve уже в блоке, а цикл не отправлен — сделка остаётся в учёте с газом approve, Closed (не discard).
+//! Решение 567 (К5, С10, К8): режим займа (plan.cycle.flash) — без замка монеты; ошибки после отправки — по кошельку
+//! цикла (cycle_errors.rs), не по площадке. Решения 569, 573: крючки области (cycle_hooks.rs) — сигнал «отправка
+//! началась» (X > 1), резерв дневного лимита (day_reserve.rs), запись сделки в учёт до подачи (Б5).
 //! Кто вызывает: core/cycle_watch.rs.
 //! От чего зависит: core/{cycle_plan, cycle_outcome, ledger, deal, cycle_fact (учёт факта и газа ошибки), executor (buy_gate), coin_key, rules_apply, gas_stats, risk}.rs,
 //! gateway, core/types.
@@ -47,15 +50,25 @@ pub enum Outcome {
 
 /// Ведёт сделку цикла. Принимает: ядро, план. Возвращает: Outcome. Ошибок нет.
 pub async fn run(core: &Core, plan: CyclePlan) -> Outcome {
+    run_signal(core, plan, None).await
+}
+
+/// Решение 573: run с сигналом «отправка началась» (X > 1, cycle_wallets.rs launch). Решение 567 (К5): режим займа
+/// (plan.cycle.flash) замок монеты не берёт — деньги не кошелька, транзакция атомарна; режим кошелька — как раньше.
+/// Принимает: ядро, план, сигнал. Возвращает: Outcome. Ошибок нет.
+pub async fn run_signal(core: &Core, plan: CyclePlan, sig: Option<tokio::sync::oneshot::Sender<()>>) -> Outcome {
     let d = match cycle_plan::direction(core, &plan.cycle) {
         Ok(d) => d,
         Err(why) => return Outcome::Refused(why),
     };
+    if plan.cycle.flash.is_some() {
+        return deal(core, plan, d, sig).await;
+    }
     let key = super::coin_key::CoinKey::of(&d.asset);
     if !super::coin_ride::take(core, &key) {
         return Outcome::Busy;
     }
-    let out = deal(core, plan, d).await;
+    let out = deal(core, plan, d, sig).await;
     super::coin_ride::free_active(core, &key);
     out
 }
@@ -68,16 +81,32 @@ pub fn submission_ok(
     if !super::cycle_watch::enabled(core, &dir.buy_on) {
         return Err("Исполнение циклов площадки выключено".to_string());
     }
-    super::risk::can_open(core, dir)?;
+    // Решение 573: при X > 1 кошелёк сделки — любой из списка строки (выбран cycle_wallets.rs), допуск — его паузы;
+    // X = 1 — как раньше.
+    let multi = super::cycle_wallets::multi(core, &dir.buy_on);
+    if multi {
+        super::risk::can_open_as(core, dir, Some(account.clone()))?;
+    } else {
+        super::risk::can_open(core, dir)?;
+    }
     super::executor::buy_gate(core)?;
-    if super::dex_account::of_direction_now(core, dir).as_ref() != Some(account) {
+    if multi {
+        if !super::cycle_wallets::in_list(core, &dir.buy_on, account) {
+            return Err("Кошелёк цикла изменился после расчёта".to_string());
+        }
+    } else if super::dex_account::of_direction_now(core, dir).as_ref() != Some(account) {
         return Err("Кошелёк цикла изменился после расчёта".to_string());
     }
     Ok(())
 }
 
-/// Тело run (под замком монеты).
-async fn deal(core: &Core, plan: CyclePlan, d: crate::core::types::Direction) -> Outcome {
+/// Тело run (под замком монеты; режим займа — без него).
+async fn deal(
+    core: &Core,
+    plan: CyclePlan,
+    d: crate::core::types::Direction,
+    sig: Option<tokio::sync::oneshot::Sender<()>>,
+) -> Outcome {
     let v = d.buy_on.clone();
     let guard_core = core.clone();
     let guard_dir = d.clone();
@@ -104,7 +133,14 @@ async fn deal(core: &Core, plan: CyclePlan, d: crate::core::types::Direction) ->
     if let Err(e) = check() {
         return Outcome::Refused(e.message);
     }
-    let plan_json = serde_json::to_value(&plan).unwrap_or_default();
+    let mut plan_json = serde_json::to_value(&plan).unwrap_or_default();
+    // Решение 573 (Я4): худший убыток — в план до первой подачи (резерв дневного лимита после перезапуска).
+    if super::cycle_hooks::reserved(core, &plan)
+        && let Some(p) = plan_json.as_object_mut()
+    {
+        let w = super::cycle_hooks::estimate(&plan);
+        p.insert(super::day_reserve::PLAN_FIELD.into(), serde_json::json!(w));
+    }
     let mut deal = super::ledger::open(
         core,
         &d,
@@ -138,10 +174,39 @@ async fn deal(core: &Core, plan: CyclePlan, d: crate::core::types::Direction) ->
             return Outcome::Refused(why);
         }
     };
-    match crate::gateway::cycle_guard::scope(check, x.dex_cycle_trade(req.clone())).await {
+    // Решения 569, 573: крючки области (сигнал «принято», резерв дневного лимита, запись сделки до подачи).
+    let h = match super::cycle_hooks::prepare(core, &plan, &deal, sig) {
+        Ok(h) => h,
+        Err(why) => {
+            super::ledger::discard(core, &deal.id);
+            return Outcome::Refused(why);
+        }
+    };
+    let persisted = h.persisted.clone();
+    let work = x.dex_cycle_trade(req.clone());
+    let res = crate::gateway::cycle_guard::scope_with(check, h.accepted, h.spend, work).await;
+    let out = settle(core, &mut deal, &plan, (&x, &req), res, &persisted).await;
+    super::day_reserve::free(core, &deal.id);
+    out
+}
+
+/// Итог вызова адаптера (вынесено из deal — решение 573: снятие резерва после итога). Ошибок нет.
+async fn settle(
+    core: &Core,
+    deal: &mut Deal,
+    plan: &CyclePlan,
+    (x, req): (&Arc<dyn Venue>, &CycleTradeRequest),
+    res: GatewayResult<CycleTradeResult>,
+    persisted: &std::sync::atomic::AtomicBool,
+) -> Outcome {
+    let v = deal.direction.buy_on.clone();
+    match res {
         Ok(r) => {
             super::risk::on_ok(core, &v);
-            super::cycle_fact::filled(core, &mut deal, r).await;
+            if plan.cycle.flash.is_some() {
+                super::cycle_errors::ok(core, &v, deal.dex_account.as_ref());
+            }
+            super::cycle_fact::filled(core, deal, r).await;
             Outcome::Done
         }
         // Решение 236, дополнение: разрешение (approve) уже в блоке, а цикл не отправлен — газ approve потрачен: сделка
@@ -151,17 +216,18 @@ async fn deal(core: &Core, plan: CyclePlan, d: crate::core::types::Direction) ->
                 && e.code != ErrorCode::OutcomeUnknown
                 && e.approve_gas().is_some() =>
         {
-            super::cycle_fact::spend(core, &mut deal, plan.quote.bnb_usdt, &e).await;
+            super::cycle_fact::spend(core, deal, plan.quote.bnb_usdt, &e).await;
             let why = format!("цикл не отправлен после approve: {}", e.message);
-            super::ledger::finish(core, &mut deal, Step::Closed, &why).await;
+            super::ledger::finish(core, deal, Step::Closed, &why).await;
             Outcome::Done
         }
         Err(e) if e.tx.is_none() && e.code != ErrorCode::OutcomeUnknown => {
             super::ledger::discard(core, &deal.id);
+            super::cycle_hooks::discarded(core, &deal.id, persisted);
             Outcome::Refused(e.message)
         }
         Err(e) => {
-            sent_failed(core, &mut deal, &plan, (&x, &req), e).await;
+            sent_failed(core, deal, plan, (x, req), e).await;
             Outcome::Done
         }
     }
@@ -177,7 +243,13 @@ async fn sent_failed(
     e: GatewayError,
 ) {
     let v = deal.direction.buy_on.clone();
-    let _ = super::rules_apply::on_error(core, cycle_outcome::OP, &v, Some(&deal.id), &e, 1).await;
+    // Решение 567 (С10, К8): режим займа — ошибки по кошельку цикла и пауза ключа (cycle_errors.rs); кошелька — как раньше.
+    if plan.cycle.flash.is_some() {
+        let k = super::cycle_state::key(&plan.cycle);
+        super::cycle_errors::on_failed(core, deal, &k, &e).await;
+    } else {
+        let _ = super::rules_apply::on_error(core, cycle_outcome::OP, &v, Some(&deal.id), &e, 1).await;
+    }
     if e.code != ErrorCode::OutcomeUnknown {
         super::cycle_fact::spend(core, deal, plan.quote.bnb_usdt, &e).await;
         let why = format!("цикл не исполнился: {}", e.message);

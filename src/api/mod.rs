@@ -48,6 +48,7 @@ pub mod wallet_queue;
 pub mod wallets;
 pub mod wallets_chain;
 pub mod wallets_dex;
+pub mod wallets_list;
 pub mod wallets_migrate;
 pub mod wallets_net;
 pub mod wallets_view;

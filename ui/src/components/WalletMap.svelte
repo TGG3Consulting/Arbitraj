@@ -7,8 +7,9 @@
     «деньги смешиваются». История «было/стало» (GET /api/wallets/history?limit=N, N задаёт зритель — PageSize).
     Решение 540 (новая база, view.per_net): строки по сети — у строки площадка DEX сети (r.venue); подпись с сетью;
     venue задан (вкладка сети, components/NetWallets.svelte) — только строки этой сети, без истории.
+    Решение 573: строка «DEX ↔ DEX» — список кошельков по порядку (components/DexDexWallets.svelte).
   Кто вызывает: pages/Wallets.svelte, components/NetWallets.svelte.
-  От чего зависит: lib/api.js, components/{PageSize,ErrorText}.svelte, lib/labels.js (showTime).
+  От чего зависит: lib/api.js, components/{PageSize,ErrorText,DexDexWallets}.svelte, lib/labels.js (showTime).
   Настройки: нет.
 -->
 <script>
@@ -18,6 +19,7 @@
   import { showTime } from '../lib/labels.js';
   import PageSize from './PageSize.svelte';
   import ErrorText from './ErrorText.svelte';
+  import DexDexWallets from './DexDexWallets.svelte';
 
   /** view — ответ GET /api/wallets; onchange — перечитать экран; venue — только строки этой сети (решение 540). */
   let { view, onchange, venue = null } = $props();
@@ -80,10 +82,14 @@
       <tr>
         <td>{title(r)}</td>
         <td>
+          {#if r.kind === 'dex_dex'}
+            <DexDexWallets row={r.row} wallets={uniqBy(view.wallets, (w) => w.id)} {onchange} />
+          {:else}
           <select value={r.wallet ?? ''} onchange={(e) => bind(r.row, e.currentTarget.value)}>
             <option value="">— нет кошелька —</option>
             {#each uniqBy(view.wallets, (w) => w.id) as w (w.id)}<option value={w.id}>{w.name}</option>{/each}
           </select>
+          {/if}
         </td>
         <td class="muted">
           {#if !r.wallet && r.kind === 'cex'}нет кошелька DEX — {r.row.split('@')[0]} с {r.venue ?? 'DEX'} не торгует{/if}

@@ -8,6 +8,8 @@
 //! Обе не заданы ни на одном уровне — направление работает по-старому (risk.max_daily_loss_usd, решение 258): так
 //! выкладка не меняет поведение, пока Тигран не задал новые пределы; не задано ничего — торговля направлением не
 //! включается (risk_ready.rs), как раньше.
+//! Решение 567 (Т3): у пары «DEX ↔ DEX» сети, все кошельки которой в режиме займа (cycle_risk.rs flash_pair), просадки
+//! нет (слепка баланса у займа нет) — пара по дневному лимиту risk.max_daily_loss_usd (решение 258).
 //! Кто вызывает: drawdown_limit.rs, drawdown_snap.rs, risk_ready.rs, daily_venue_limit.rs, daily_limit.rs, day_roll.rs,
 //! risk.rs (snapshot).
 //! От чего зависит: day_pair.rs (venue_or_dex), settings (Store::decimal_dir), drawdown.rs (Limit).
@@ -48,6 +50,10 @@ fn read(core: &Core, p: &str, name: &str) -> Option<Decimal> {
 /// Что делает: пределы просадки пары. Принимает: ядро, id пары. Возвращает: None — обе настройки не заданы (пара — по
 /// старому лимиту дня). Ошибок нет.
 pub fn limit(core: &Core, p: &str) -> Option<Limit> {
+    // Решение 567 (Т3): пара «DEX ↔ DEX» сети в режиме займа — слепка баланса нет, действует дневной лимит убытка.
+    if super::cycle_risk::flash_pair(core, p) {
+        return None;
+    }
     let pct = read(core, p, PCT);
     let usd = read(core, p, USD);
     if pct.is_none() && usd.is_none() {

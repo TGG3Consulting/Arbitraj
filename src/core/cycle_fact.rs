@@ -2,6 +2,8 @@
 //! Что делает: учёт факта сделки цикла DEX ↔ DEX (вынесено из cycle_deal.rs — размер файла, решение 257): исполненный
 //! цикл — вложено, выручка, газ, approve и чаевые курсами адаптера, Closed; газ транзакции ошибки (и отмены, чаевые,
 //! approve) — в затраты. Затраты — статьями по виду (deal_book.rs, решение 257).
+//! Решение 567: режим займа (итог с кредитором) — вложено 0, выручка — прибыль, комиссия займа ProtocolFee (cycle_fact_flash.rs).
+//! Решение 571: перед Closed — приход прибыли цикла в копилку выручки кошелька (proceeds_pot.rs credit, без ожидания).
 //! Кто вызывает: core/cycle_deal.rs.
 //! От чего зависит: deal.rs, deal_book.rs, deal_gas.rs (of_filled), gas_stats.rs, ledger.rs, convert.rs, core/types,
 //! gateway/errors.rs.
@@ -18,14 +20,21 @@ use super::engine::Core;
 /// Цикл исполнен: учёт по факту (вложено, выручка, газ — курсами адаптера), сделка Closed. Принимает: ядро, сделку,
 /// итог. Ошибок нет.
 pub(super) async fn filled(core: &Core, deal: &mut Deal, r: CycleTradeResult) {
-    if let Some(tx) = &r.trade.chain {
-        super::gas_stats::record_tx(core, &deal.direction.asset, tx).await;
-    }
     // Решение арбитра 29.11.2026: курсы адаптера в монете кассы сети — в USDT курсом плана (cycle_ledger.rs; BSC — 1).
     let k = super::cycle_ledger::of_deal(deal);
     let (base_usdt, bnb_usdt) = (r.base_usdt * k, r.bnb_usdt * k);
+    if let Some(tx) = &r.trade.chain {
+        super::gas_stats::record_cycle_tx(core, &deal.direction.asset, tx, bnb_usdt).await;
+    }
     deal.invested = r.input * base_usdt;
     deal.proceeds = r.output * base_usdt;
+    // Решение 567: режим займа — вложено 0, выручка — прибыль, комиссия займа (cycle_fact_flash.rs).
+    if r.lender.is_some() {
+        let cash = super::net_cash::label_venue(core, &deal.direction.buy_on);
+        super::cycle_fact_flash::book(deal, &r, base_usdt, &cash);
+    }
+    // Решение 571: прибыль цикла в базе — в копилку выручки кошелька (приход — до записи Closed, без ожидания коммита).
+    let gain = super::cycle_fact_flash::gain(&r);
     // Решение 219: комиссия — список; у цикла DEX — газ в BNB.
     // Решение 416: тикер газа — dex.gas_ticker площадки цикла (core/gas_ticker.rs). Не задана — газ не учтён, причина в
     // хронологии (после исполнения учёт не останавливается; адаптер без настройки до исполнения не доходит).
@@ -68,6 +77,7 @@ pub(super) async fn filled(core: &Core, deal: &mut Deal, r: CycleTradeResult) {
         r.input, r.output, deal.direction.asset.ticker, gas
     ));
     deal.buy = Some(r.trade);
+    super::proceeds_pot::credit(core, deal, gain, gain * base_usdt, bnb_usdt);
     super::ledger::finish(core, deal, Step::Closed, "цикл DEX ↔ DEX исполнен").await;
 }
 
@@ -102,7 +112,7 @@ pub(super) async fn spend(core: &Core, deal: &mut Deal, bnb_usdt: Decimal, e: &G
                 );
             }
         }
-        super::gas_stats::record_tx(core, &deal.direction.asset, tx).await;
+        super::gas_stats::record_cycle_tx(core, &deal.direction.asset, tx, bnb_usdt).await;
         let gas = tx.gas_bnb.unwrap_or(Decimal::ZERO) + tx.cancel_gas_bnb.unwrap_or(Decimal::ZERO);
         super::deal_book::spend(deal, CostKind::Gas, gas * bnb_usdt);
         deal.note(format!("Газ транзакции цикла: {gas} {g}"));

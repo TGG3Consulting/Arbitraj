@@ -1,6 +1,7 @@
 //! Файл: settings/accounts/db.rs
 //! Что делает: загрузка кошельков DEX, маппинга и служебных отметок из SQLite (таблицы dex_wallets, dex_wallet_map,
-//! dex_wallet_meta, решение 432 — dex_wallet_exec; storage/db.rs) и чтение истории изменений (dex_wallet_history).
+//! dex_wallet_meta, решение 432 — dex_wallet_exec; решение 573 — dex_wallet_list, edit_list.rs; storage/db.rs) и чтение
+//! истории изменений (dex_wallet_history).
 //! Кто вызывает: settings/store.rs (Store::load), api/wallets.rs (история).
 //! От чего зависит: settings/accounts/mod.rs, storage/db.rs, storage/journal.rs.
 //! Настройки: нет.
@@ -26,7 +27,7 @@ pub(crate) const META_NEXT: &str = "next_id";
 impl Accounts {
     /// Загружает всё из базы. Принимает: базу и журнал (в него пишутся изменения). Ошибки: база.
     pub async fn load(db: Db, journal: Journal) -> Result<Self, DbError> {
-        let st = db
+        let (st, moved) = db
             .call(|c| {
                 let mut wallets = BTreeMap::new();
                 let mut q = c.prepare(
@@ -74,24 +75,32 @@ impl Accounts {
                     let (row, w) = r?;
                     map.insert(row, w);
                 }
+                // Решение 573: списки кошельков строк DEX ↔ DEX; привязка без списка — список из одного (один раз).
+                let (lists, moved) = super::edit_list::load_lists(c, &map)?;
                 let mut meta = BTreeMap::new();
                 let mut q = c.prepare("SELECT key, value FROM dex_wallet_meta")?;
                 for r in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get(1)?)))? {
                     let (k, v): (String, String) = r?;
                     meta.insert(k, v);
                 }
-                Ok(State {
+                let st = State {
                     wallets,
                     map,
+                    lists,
                     legacy: meta.get(META_LEGACY).cloned(),
                     migrated: meta.contains_key(META_MIGRATED),
                     next: meta
                         .get(META_NEXT)
                         .and_then(|v| v.parse().ok())
                         .unwrap_or(1),
-                })
+                };
+                Ok((st, moved))
             })
             .await?;
+        if !moved.is_empty() {
+            let text = format!("Маппинг кошельков: привязка DEX ↔ DEX → список из одного кошелька (решение 573): {}", moved.join("; "));
+            let _ = journal.write(crate::storage::journal::Level::Info, super::edit::JOURNAL_KIND, None, text, None).await;
+        }
         let snap = Arc::new(arc_swap::ArcSwap::from_pointee(st.clone()));
         Ok(Self {
             db,

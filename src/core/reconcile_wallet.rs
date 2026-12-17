@@ -151,12 +151,18 @@ pub async fn maybe_lift(core: &Core, lift: &mut Lift, checked: &CheckedWallets, 
             continue;
         };
         super::risk::publish(core);
-        let text = format!(
+        // Решение 567 (Н1): пауза после серии откатов циклов (cycle_errors.rs) снимается тем же автоснятием — свой текст.
+        let text = if p.why.starts_with(super::cycle_errors::WHY) {
+            let who = p.who();
+            format!("Пауза {who} после откатов циклов снята сама: сверка чиста {n} кругов подряд; циклы возобновлены")
+        } else {
+            format!(
             "Пауза: {} ({}, {id}) от сверки балансов снята сама: расхождений нет {n} кругов сверки подряд \
              (решение 230)",
             p.who(),
             p.venue
-        );
+        )
+        };
         let deps = &core.inner.deps;
         deps.log(Level::Info, "core.control", Some(&p.venue), &text, None)
             .await;

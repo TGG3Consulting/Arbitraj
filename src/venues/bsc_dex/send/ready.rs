@@ -327,6 +327,11 @@ impl Ready {
             out
         }
         .await;
+        // Решение 573 (Я2): канал принял транзакцию — сигнал «отправка началась» сделке цикла; вне области cycle_guard —
+        // одно чтение task_local без работы (gateway/cycle_guard.rs accepted).
+        if result.is_ok() && !probe {
+            crate::gateway::cycle_guard::accepted();
+        }
         if !probe {
             self.record(
                 ctx,

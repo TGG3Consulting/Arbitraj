@@ -10,6 +10,8 @@
 //! её выручка — в общем возврате носителя: «общий возврат в сделке …», без «не вернулись» (носитель числит всю сумму).
 //! Решение 497 (S1, Р17.1): сделка, чья продажа шла при остановке, — Halted «выясняется после перезапуска», исход
 //! выясняет core/restart_resolve.rs (не вышло — interrupt, как раньше).
+//! Решения 569, 571: открытая сделка цикла (`cycle` в плане) и обмена выручки (`convert`) — тоже в выяснение (restart_cycle.rs,
+//! restart_convert.rs через restart_resolve.rs), резерв дневного лимита — до исхода (day_reserve.rs restore); копилки — load.
 //! Кто вызывает: engine.rs (через ledger::load), core/restart_resolve.rs (interrupt).
 //! От чего зависит: ledger.rs (save, KIND), persist.rs, daily.rs, daily_value.rs, cash_return_state.rs, deal.rs,
 //! deal_return_cost.rs, deal_closed.rs, group_notice.rs.
@@ -30,6 +32,8 @@ pub async fn load(core: &Core) {
     let deps = &core.inner.deps;
     // Аудит code-audit-2 М2: этапы «Купить газ» из wallet_state.sqlite.
     super::gas_buy::restore(core).await;
+    // Решение 571: копилки выручки циклов — до сделок (выяснение обмена читает converting).
+    super::proceeds_pot::load(core).await;
     let deals = match super::persist::load::<Deal>(&deps.db, KIND).await {
         Ok(d) => d,
         Err(e) => {
@@ -74,6 +78,16 @@ pub async fn load(core: &Core) {
         {
             // Решение 497 (S1, Р17.1): продажа сделки на площадке DEX шла при остановке — сначала бот сам выясняет её исход
             // (core/restart_resolve.rs); «прервана перезапуском» — только если выяснить не удалось.
+            // Решения 569, 571 (Б5): сделка цикла DEX ↔ DEX (оба режима) и сделка обмена выручки — тоже в выяснение
+            // (restart_cycle.rs, restart_convert.rs); резерв худшего убытка дня — до исхода (Я4, day_reserve.rs).
+            if d.plan.get("cycle").is_some() || d.plan.get("convert").is_some() {
+                d.step = Step::Halted;
+                d.note(super::restart_resolve::RESOLVING);
+                save(core, &d).await;
+                super::day_reserve::restore(core, &d);
+                resolving.push(d.id.clone());
+                continue;
+            }
             if d.step == Step::Selling && super::chain::dexes(core).contains(&d.at) {
                 d.step = Step::Halted;
                 d.note(super::restart_resolve::RESOLVING);

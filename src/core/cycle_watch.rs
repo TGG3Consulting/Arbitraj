@@ -19,6 +19,9 @@
 //! signal.eval_min_interval_ms, решение 109); не задана — без предела (проход сразу за толчком).
 //! Этап 3 полного цикла: каждое решение по сигналу цикла (отбор, отказ, сухая сделка, запуск) — запись журнала
 //! сигналов без свёртки (signal_rec.rs cycle; сигнал перемещается, сериализация — в потоке записи).
+//! Решения 563, 567, 571, 573 (этап 3 DEX↔DEX): в начале задачи — Venue::dex_universe(толчок); ключ на паузе после отката
+//! (cycle_pause.rs) — следующий кандидат; X кошельков — cycle_wallets.rs (W-1 до поиска, первый свободный, правило пулов,
+//! сделки отдельными задачами; один кошелёк — как раньше); проход без цикла → обмен выручки (proceeds_convert::after).
 //! Кто вызывает: core/engine.rs (задача run).
 //! От чего зависит: core/{cycle_plan, cycle_deal, cycle_state, cycle_scan_log, risk, dry, deps, dex_account}.rs, gateway (Venue,
 //! VenueKind).
@@ -46,6 +49,15 @@ pub async fn run(core: Core, venue: VenueId) {
     let Some(lane) = core.inner.cycles.lane(&venue) else {
         return;
     };
+    // Решение 563 (Г-11): служба вселенной площадки получает толчок этой задачи; не DEX ↔ DEX без бирж — NotApplicable.
+    if let Ok(x) = core.inner.deps.gw.get(&venue).await
+        && let Err(e) = x.dex_universe(lane.clone()).await
+        && e.code != crate::gateway::errors::ErrorCode::NotApplicable
+    {
+        say(&core, &venue, &venue_key(&venue, "universe"), &format!("вселенная пулов: {}", e.message)).await;
+    }
+    // Решение 571: смена настроек обмена выручки — флаг «новое».
+    tokio::spawn(super::proceeds_convert::watch(core.clone(), venue.clone()));
     passes(lane, || async {
         if !enabled(&core, &venue) {
             return None;
@@ -63,7 +75,10 @@ pub async fn run(core: Core, venue: VenueId) {
             )
             .ok()
             .map(Duration::from_millis);
-        pass(&core, &venue).await;
+        // Решение 571 (Н18): обмен выручки — только после прохода без цикла, отдельной задачей (проход не ждёт).
+        if !pass(&core, &venue).await {
+            super::proceeds_convert::after(&core, &venue);
+        }
         gap
     })
     .await;
@@ -101,9 +116,18 @@ async fn passes<F: Future<Output = Option<Duration>>>(
     }
 }
 
-/// Один проход по площадке: сигналы → кандидаты → первый годный в сделку (или сухую сделку). Ошибок нет.
-async fn pass(core: &Core, v: &VenueId) {
+/// Один проход по площадке: сигналы → кандидаты → первый годный в сделку (или сухую сделку). Возвращает: true — цикл
+/// дошёл до сделки или сухой сделки (решение 571: обмен выручки после такого прохода не запускается). Ошибок нет.
+/// Решение 573: кошельков в списке больше одного — W-1 (все заняты в полёте — выход без поиска, изменения копятся),
+/// выбор первого свободного и правило пулов (cycle_wallets.rs), сделки — отдельными задачами; один — как раньше.
+async fn pass(core: &Core, v: &VenueId) -> bool {
     let deps = &core.inner.deps;
+    let list = super::cycle_wallets::list(core, v);
+    let multi = list.len() > 1;
+    if multi && super::cycle_wallets::all_busy(core, v, &list) {
+        return false;
+    }
+    let mut sent = false;
     let scan_at = Instant::now();
     let (list, tally) = match deps.gw.get(v).await {
         Ok(x) => (x.dex_cycles().await, x.dex_cycle_tally()),
@@ -114,7 +138,8 @@ async fn pass(core: &Core, v: &VenueId) {
         Ok(l) => l,
         Err(e) => {
             let why = format!("поиск циклов: {}", e.message);
-            return say(core, v, &venue_key(v, "scan"), &why).await;
+            say(core, v, &venue_key(v, "scan"), &why).await;
+            return false;
         }
     };
     core.inner.cycles.fresh(&venue_key(v, "scan"), "");
@@ -145,24 +170,56 @@ async fn pass(core: &Core, v: &VenueId) {
             for c in cands {
                 rec(core, c, super::dex_account::NO_WALLET);
             }
-            return;
+            return false;
         }
         core.inner.cycles.fresh(&wk, "");
     }
-    for c in cands {
+    let mut rest = cands.into_iter();
+    while let Some(c) = rest.next() {
         let k = key(&c);
         let d = match cycle_plan::direction(core, &c) {
             Ok(d) => d,
             Err(why) => {
                 say(core, v, &k, &why).await;
-                return rec(core, c, &why);
+                rec(core, c, &why);
+                return sent;
             }
         };
-        if let Err(why) = super::risk::can_open(core, &d) {
-            say(core, v, &k, &why).await;
-            return rec(core, c, &why);
+        // Решение 567 (К4): ключ цикла на паузе после отката — следующий кандидат.
+        if super::cycle_pause::left(core, &k).is_some() {
+            say(core, v, &k, super::cycle_pause::REASON).await;
+            rec(core, c, super::cycle_pause::REASON);
+            continue;
         }
-        let plan = match cycle_plan::plan(core, &c, None).await {
+        let w = if multi {
+            match super::cycle_wallets::pick_for(core, v, &c, &list) {
+                Ok(w) => Some(w),
+                Err(super::cycle_wallets::Skip::Next(why)) => {
+                    say(core, v, &k, &why).await;
+                    rec(core, c, &why);
+                    continue;
+                }
+                Err(super::cycle_wallets::Skip::Stop(why)) => {
+                    say(core, v, &venue_key(v, "wallets"), &why).await;
+                    for x in std::iter::once(c).chain(rest) {
+                        rec(core, x, &why);
+                    }
+                    return sent;
+                }
+            }
+        } else {
+            None
+        };
+        let opened = match &w {
+            Some(w) => super::risk::can_open_as(core, &d, Some(w.clone())),
+            None => super::risk::can_open(core, &d),
+        };
+        if let Err(why) = opened {
+            say(core, v, &k, &why).await;
+            rec(core, c, &why);
+            return sent;
+        }
+        let plan = match cycle_plan::plan_as(core, &c, None, w.clone()).await {
             Ok(p) => p,
             Err(why) => {
                 say(core, v, &k, &why).await;
@@ -172,10 +229,27 @@ async fn pass(core: &Core, v: &VenueId) {
         };
         if super::dry::mode(&deps.settings).is_dry() {
             dry(core, &k, plan).await;
-            return super::signal_rec::cycle(core, c, None, None, Some("dry"));
+            super::signal_rec::cycle(core, c, None, None, Some("dry"));
+            return true;
         }
-        match cycle_deal::run(core, plan).await {
-            Outcome::Done => return super::signal_rec::cycle(core, c, None, None, Some("started")),
+        let out = if w.is_some() {
+            // Решение 573 (W3–W4): сделка в задаче; после сигнала «отправка началась» есть свободный кошелёк — дальше.
+            match super::cycle_wallets::launch(core, plan, &list, spawn_deal).await {
+                Some(o) => o,
+                None => {
+                    sent = true;
+                    super::signal_rec::cycle(core, c, None, None, Some("started"));
+                    continue;
+                }
+            }
+        } else {
+            cycle_deal::run(core, plan).await
+        };
+        match out {
+            Outcome::Done => {
+                super::signal_rec::cycle(core, c, None, None, Some("started"));
+                return true;
+            }
             Outcome::Busy => {
                 // Решение 404: раньше молча. Причина — один раз на смену (как прочие отказы цикла).
                 let why = "по базовой монете уже идёт сделка (замок «одна сделка на монету»)";
@@ -189,6 +263,21 @@ async fn pass(core: &Core, v: &VenueId) {
             }
         }
     }
+    sent
+}
+
+/// Решение 573: сделка цикла в отдельной задаче с сигналом «отправка началась»; защитник занятости кошелька и пулов
+/// живёт в задаче (W5). Принимает: ядро, план, сигнал, защитник. Возвращает: задачу. Ошибок нет.
+fn spawn_deal(
+    core: Core,
+    plan: CyclePlan,
+    sig: tokio::sync::oneshot::Sender<()>,
+    claim: super::cycle_wallets::Claim,
+) -> tokio::task::JoinHandle<Outcome> {
+    tokio::spawn(async move {
+        let _claim = claim;
+        cycle_deal::run_signal(&core, plan, Some(sig)).await
+    })
 }
 
 /// Этап 3 полного цикла: код отбора кандидатов (тот же фильтр, что раньше): None — кандидат; иначе — почему нет.

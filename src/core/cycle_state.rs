@@ -3,12 +3,19 @@
 //! толчки, пришедшие во время поиска, сливаются в один повтор, как пересборка справочника) и память последней причины
 //! по каждому циклу — чтобы журнал не повторял одно и то же на каждом блоке (запись — только при смене причины;
 //! цикл ушёл из сигналов — память о нём стирается; причины на всю площадку — отдельным ключом venue_key, решение 139).
+//! Решение 564 (С7, И8): ключ цикла канонический — последовательность (пул, токен входа шага), повёрнутая к наименьшему
+//! элементу; база в ключ не входит: повороты одного круга — одна запись (оба обхода — по-прежнему разные ключи).
+//! Решение 563 (Г-11): толчок площадки — Arc<Notify>: его же ядро отдаёт службе вселенной (Venue::dex_universe).
+//! Решения 567, 571, 573: память ядра циклов по площадкам — паузы ключей (cycle_pause.rs), ошибки подряд по кошельку
+//! (cycle_errors.rs), занятые кошельки и пулы (cycle_wallets.rs), резервы дневного лимита (day_reserve.rs), копилка и
+//! обмен выручки (proceeds_pot.rs, proceeds_convert.rs) — поля этой структуры (у каждого ядра своя, без глобальных).
 //! Кто вызывает: core/inner.rs (поле cycles), core/tick.rs (kick), core/cycle_watch.rs.
-//! От чего зависит: tokio (Notify).
+//! От чего зависит: tokio (Notify), core/{cycle_pause, cycle_errors, cycle_wallets, day_reserve, proceeds_pot,
+//! proceeds_convert}.rs (типы памяти).
 //! Настройки: нет.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tokio::sync::Notify;
 
@@ -18,16 +25,39 @@ use crate::gateway::contract::VenueKind;
 /// Состояние исполнения циклов.
 #[derive(Default)]
 pub struct CycleState {
-    /// Толчок поиска циклов (новые состояния пулов).
-    venues: HashMap<VenueId, Notify>,
+    /// Толчок поиска циклов (новые состояния пулов; решение 563 — и служба вселенной).
+    venues: HashMap<VenueId, Arc<Notify>>,
     /// Ключ цикла → последняя записанная в журнал причина / итог.
     told: Mutex<HashMap<String, String>>,
+    /// Решение 567: паузы ключей циклов после отката.
+    pub(super) pauses: super::cycle_pause::Pauses,
+    /// Решение 567: ошибки циклов режима займа подряд по кошельку.
+    pub(super) errors: super::cycle_errors::Errors,
+    /// Решение 573: кошельки и пулы сделок в полёте.
+    pub(super) busy: super::cycle_wallets::Busy,
+    /// Решение 573 (Н22): резервы худшего убытка в дневном лимите.
+    pub(super) reserve: super::day_reserve::Reserves,
+    /// Решение 571: копилки выручки кошельков.
+    pub(super) pot: super::proceeds_pot::Pots,
+    /// Решение 571: обмены выручки (идут, неудачи подряд, пауза).
+    pub(super) convert: super::proceeds_convert::Converts,
 }
 
-/// Ключ цикла: площадка, базовая монета и пулы по порядку (оба обхода — разные ключи). Ошибок нет.
+/// Ключ цикла (решение 564, С7, И8): «площадка:канон», канон — шаги (пул, токен входа) по кругу, повёрнутые к
+/// наименьшему элементу; база не входит (повороты — один ключ, оба обхода — разные). Ошибок нет.
 pub fn key(c: &DexCycle) -> String {
-    let pools: Vec<String> = c.hops.iter().map(|h| format!("{:?}", h.pool)).collect();
-    format!("{}:{:#x}:{}", c.venue.0, c.base, pools.join(">"))
+    let steps: Vec<String> = c
+        .hops
+        .iter()
+        .map(|h| format!("{:?}/{:#x}", h.pool, h.token_in))
+        .collect();
+    let start = (0..steps.len()).min_by_key(|&i| &steps[i]).unwrap_or(0);
+    let canon: Vec<&str> = steps[start..]
+        .iter()
+        .chain(&steps[..start])
+        .map(String::as_str)
+        .collect();
+    format!("{}:{}", c.venue.0, canon.join(">"))
 }
 
 /// Ключ памяти причины на всю площадку, а не на цикл (решение 139: нет кошелька «DEX ↔ DEX», поиск циклов не удался).
@@ -43,13 +73,13 @@ impl CycleState {
             venues: kinds
                 .iter()
                 .filter(|(_, k)| *k == VenueKind::Dex)
-                .map(|(v, _)| (v.clone(), Notify::new()))
+                .map(|(v, _)| (v.clone(), Arc::new(Notify::new())))
                 .collect(),
             ..Default::default()
         }
     }
 
-    pub(super) fn lane(&self, v: &VenueId) -> Option<&Notify> {
+    pub(super) fn lane(&self, v: &VenueId) -> Option<&Arc<Notify>> {
         self.venues.get(v)
     }
 

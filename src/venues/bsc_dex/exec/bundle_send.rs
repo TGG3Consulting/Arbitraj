@@ -135,6 +135,14 @@ pub async fn send(
     bundle_notify::simulated(&env.stats, ctx, bundle.swaps);
     let s = signer::signer(ctx)?;
     let signed = sign_txs(ctx, &s, bundle, price, &limits, &bases)?;
+    // Решение 573 (К1): резерв худшего убытка сделки цикла до подачи бандла — Σ лимитов × цена бандла (считает ядро,
+    // core/day_reserve.rs); вне области cycle_guard (бандлы CEX↔DEX) — только чтение task_local, сумма не считается.
+    if crate::gateway::cycle_guard::active() {
+        let z = alloy_primitives::U256::ZERO;
+        let gas = limits.iter().sum::<u64>();
+        let x = crate::gateway::cycle_guard::SpendIn { base_need: z, extra_payment: z, value: z, tip_cost: None, gas, cap: price };
+        crate::gateway::cycle_guard::spend(x)?;
+    }
     let head = env.heads.fresh(ctx)?;
     let max_block = head.number + cfg.bundle_max;
     let raw: Vec<Bytes> = signed.iter().map(|t| t.raw.clone()).collect();
@@ -159,6 +167,8 @@ pub async fn send(
     } else {
         outgoing.await?
     };
+    // Решение 573 (К4, Л2): бандл отправлен (и при неясном ответе каналов) — сигнал сделке цикла; вне области — ничего.
+    crate::gateway::cycle_guard::accepted();
     if !picked.skipped.is_empty() {
         let text = format!(
             "бандл отправлен только в бандловые каналы ({}); одиночные исключены (send.bundle_skip_single): {}",

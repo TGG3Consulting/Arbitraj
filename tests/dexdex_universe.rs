@@ -1,6 +1,6 @@
 //! Файл: tests/dexdex_universe.rs
 //! Что делает: решение 563 (этап 2 DEX ↔ DEX, 4.1.1 проекта) — источники пулов вселенной на записанных данных:
-//! (1) хвост своего узла (pools/universe_tail.rs parse_v3): настоящие логи PoolCreated фабрики Hello V3 Ethereum
+//! (1) хвост своего узла (pools/universe_tail.rs parse — общий разбор событий создания любых видов): настоящие логи PoolCreated фабрики Hello V3 Ethereum
 //!     (tests/data/first_run_dex_2026-11-26/hello_ethereum_directory.json, eth_getLogs узла как есть) — пулы и токены из
 //!     событий; лог другой фабрики и другой темы — пропуск; куски блоков (chunks) — без пропусков и наложений;
 //! (2) отсев мёртвых пар (universe_enum.rs decode_alive) — настоящий ответ getReserves пары WBNB-USDT V2
@@ -39,14 +39,30 @@ fn hello_logs() -> Vec<Log> {
     serde_json::from_value(v["events"].clone()).unwrap()
 }
 
-#[test]
-fn tail_parses_pool_created_from_recorded_logs() {
+/// Источник хвоста Hello V3 (вид uniswap_v3 — PoolCreated фабрики).
+fn hello_src() -> Vec<universe_tail::Source> {
+    use alloy::sol_types::SolEvent;
+    vec![universe_tail::Source {
+        address: HELLO,
+        topic: arb::venues::bsc_dex::pools::abi_v2v3::IV3Factory::PoolCreated::SIGNATURE_HASH,
+        v4: false,
+        family: arb::venues::bsc_dex::pools::families::make("hello_v3", "uniswap_v3").unwrap(),
+    }]
+}
+
+#[tokio::test]
+async fn tail_parses_pool_created_from_recorded_logs() {
+    let d = std::env::temp_dir().join(format!("arb-dexdex-uni-p-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let c = ctx(&d).await;
     let logs = hello_logs();
-    let dex_of = |a: Address| (a == HELLO).then(|| "hello_v3".to_string());
-    let pools = universe_tail::parse_v3(&dex_of, &logs);
+    // Этап 2б: общий разбор (created_log::candidate_opt без встречного токена — пара из индексированных полей).
+    let pools = universe_tail::parse(&c, &hello_src(), &logs);
     // В записи 26 событий, из них 20 — PoolCreated фабрики; прочие темы — пропуск.
     assert_eq!(pools.len(), 20);
     assert!(pools.iter().all(|p| !p.address.is_zero() && p.token0 < p.token1 && p.source == SRC_TAIL));
+    assert!(pools.iter().all(|p| p.family == "hello_v3" && p.id.is_none()));
     let p = pools
         .iter()
         .find(|p| p.address == address!("0xa32528bee99a1c1db42dfafa5e640e00aef74c16"))
@@ -54,9 +70,8 @@ fn tail_parses_pool_created_from_recorded_logs() {
     assert_eq!(p.token0, address!("0x7607546645655d4e93ea6839a55339263b3e4986"));
     assert_eq!(p.token1, address!("0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"));
     assert_eq!(p.block, 0x162efb0);
-    // Фабрика не из списка — ничего.
-    let none = |_: Address| None;
-    assert!(universe_tail::parse_v3(&none, &logs).is_empty());
+    // Источник не из списка — ничего.
+    assert!(universe_tail::parse(&c, &[], &logs).is_empty());
 }
 
 #[test]
@@ -118,17 +133,15 @@ async fn store_is_idempotent_and_survives_restart() {
     let d = std::env::temp_dir().join(format!("arb-dexdex-uni-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    let pools: Vec<UniPool> = {
-        let dex_of = |a: Address| (a == HELLO).then(|| "hello_v3".to_string());
-        universe_tail::parse_v3(&dex_of, &hello_logs())
-    };
     {
         let c = ctx(&d).await;
+        let pools: Vec<UniPool> = universe_tail::parse(&c, &hello_src(), &hello_logs());
         store::save_pools(&c, &pools).await.unwrap();
         store::save_pools(&c, &pools).await.unwrap();
         store::set_last(&c, "hello_v3", SRC_ENUM, 57).await.unwrap();
     }
     let c = ctx(&d).await;
+    let pools: Vec<UniPool> = universe_tail::parse(&c, &hello_src(), &hello_logs());
     let mut got = store::load_pools(&c, "hello_v3").await.unwrap();
     got.sort_by_key(|p| p.address);
     let mut want = pools.clone();
@@ -158,7 +171,7 @@ async fn store_write_timing_on_separate_file() {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let c = ctx(&d).await;
-    let base = universe_tail::parse_v3(&|a: Address| (a == HELLO).then(|| "hello_v3".to_string()), &hello_logs());
+    let base = universe_tail::parse(&c, &hello_src(), &hello_logs());
     let (n, chunk) = (100_000usize, 100usize);
     let mut worst = std::time::Duration::ZERO;
     let t0 = std::time::Instant::now();
@@ -179,7 +192,10 @@ async fn store_write_timing_on_separate_file() {
     let all = t0.elapsed();
     let size = std::fs::metadata(d.join("universe.sqlite")).unwrap().len()
         + std::fs::metadata(d.join("universe.sqlite-wal")).map(|m| m.len()).unwrap_or(0);
-    println!(
+    // Мимо захвата вывода тестов (как tests/bsc_dex_quote_cpu_stack.rs say) — строка видна в журнале прогона.
+    use std::io::Write;
+    let _ = writeln!(
+        std::io::stderr(),
         "universe.sqlite замер: пулов {n}, кусок {chunk}, всего {} мс, кусок в среднем {} мкс, худший {} мкс, файл {} КБ",
         all.as_millis(),
         all.as_micros() / (n / chunk) as u128,

@@ -6,20 +6,22 @@
 //! 2. волна 0 — пары хабов H (расчётная монета рынка, dex.native_wrapped, резервы Aave из dex_dex.lenders — Н9: не все
 //!    токены кредиторов) у каждой V2-фабрики getPair;
 //! 3. волна 2 — перечисление allPairs V2-фабрик кусками dex_dex.universe_batch от места чтения (перезапуск продолжает);
-//! 4. хвост V3 (PoolCreated своих фабрик) своим узлом (universe_tail.rs).
+//! 4. хвост своим узлом — события создания всех видов с токенами в событии (universe_tail.rs: V2, V3, Algebra, V4,
+//!    Infinity и др.).
 //!
-//! Найденное — в SQLite (universe_store.rs); после куска с находками — толчок задачи циклов (kick). Предотбор по
-//! ликвидности и подключение найденного к слушателям вселенной (universe_screen / universe_attach, 4.1.2) — следующий
-//! шаг этапа (docs/TASKS.md); до него граф вселенной = засев рынка (4.1.4а).
+//! Найденное — в SQLite (universe_store.rs) и куском в канал найденного (этап 2б): предотбор по ликвидности и
+//! подключение к слушателям вселенной — universe_live.rs (universe_screen, universe_attach). Волна 0 идёт первой:
+//! пулы хабов дают курсы предотбору (якорь = 1 — Prices::anchor в начале прохода). Конец прохода — пустой кусок
+//! (повторная оценка не оценённых).
 //! Кто вызывает: pools/universe.rs.
 //! От чего зависит: ctx.rs, parts_universe.rs (Universe), pools/{universe_enum, universe_tail, universe_import,
-//! universe_store, families}.rs.
+//! universe_store, families}.rs; tokio mpsc (канал найденного — universe_live.rs).
 //! Настройки: dex_dex.universe_batch, dex_dex.lenders, dex.native_wrapped, dex.multicall3 [bsc_dex]; dex.factory [DEX].
 
 use std::sync::Arc;
 
 use alloy_primitives::Address;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc};
 
 use crate::gateway::errors::GatewayResult;
 use crate::storage::journal::Level;
@@ -27,7 +29,7 @@ use crate::storage::journal::Level;
 use super::super::ctx::Ctx;
 use super::super::parts_universe::Universe;
 use super::families::{self, Proto};
-use super::universe_store::{self as store, SRC_ENUM};
+use super::universe_store::{self as store, SRC_ENUM, UniPool};
 use super::{universe_enum as en, universe_import, universe_tail};
 
 /// Настройки прохода (прочитаны при старте службы).
@@ -58,14 +60,19 @@ pub fn aave_pools(ctx: &Ctx) -> Vec<Address> {
         .collect()
 }
 
-/// Один проход волн (см. шапку). Ошибки: узел, база — проход прерывается с причиной (место чтения сохранено).
-pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>) -> GatewayResult<()> {
+/// Один проход волн (см. шапку); найденное — в канал `found`. Ошибки: узел, база — проход прерывается с причиной
+/// (место чтения сохранено).
+pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: &mpsc::Sender<Vec<UniPool>>) -> GatewayResult<()> {
     let import = universe_import::state(ctx);
     if let Err(why) = &import {
         ctx.log(Level::Warn, "dex.universe", why.to_string(), None).await;
     }
     u.note(|s| s.import = Some(import.clone().unwrap_or_else(|w| w.to_string())));
     let v2 = factories(ctx, &|p| p == Proto::V2);
+    // Якорь предотбора: расчётная монета вселенной — курс 1.
+    if let Ok(a) = u.tokens.usdt(ctx) {
+        u.prices.anchor(a);
+    }
     let head: u64 = super::super::node::rpc::call::<alloy_primitives::U64>(ctx, "eth_blockNumber", serde_json::json!([]))
         .await?
         .to();
@@ -83,6 +90,7 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>) -> Gate
         store::save_pools(ctx, &got).await?;
         if !got.is_empty() {
             kick.notify_one();
+            let _ = found.send(got).await;
         }
     }
     // Волна 2: перечисление по состоянию.
@@ -93,6 +101,9 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>) -> Gate
             let n = cfg.batch.min(total - at);
             let step = en::step(ctx, cfg.mc, id, *f, at, n, head).await?;
             store::save_pools(ctx, &step.live).await?;
+            if !step.live.is_empty() {
+                let _ = found.send(step.live.clone()).await;
+            }
             at += step.seen;
             store::set_last(ctx, id, SRC_ENUM, at).await?;
             let live = step.live.len();
@@ -102,11 +113,11 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>) -> Gate
             }
         }
     }
-    // Хвост V3 своим узлом.
-    let v3 = factories(ctx, &|p| matches!(p, Proto::PancakeV3 | Proto::UniswapV3));
-    let got = universe_tail::run_v3(ctx, &v3).await?;
-    let at = store::last(ctx, "v3", super::universe_store::SRC_TAIL).await?.unwrap_or(0);
-    u.note(|s| progress(s, "v3", super::universe_store::SRC_TAIL, got.len(), at, None));
+    // Хвост своим узлом: события создания всех видов с токенами в событии.
+    let tail = universe_tail::TAIL_KEY;
+    let got = universe_tail::run(ctx, &universe_tail::sources(ctx), found).await?;
+    let at = store::last(ctx, tail, super::universe_store::SRC_TAIL).await?.unwrap_or(0);
+    u.note(|s| progress(s, tail, super::universe_store::SRC_TAIL, got, at, None));
     Ok(())
 }
 

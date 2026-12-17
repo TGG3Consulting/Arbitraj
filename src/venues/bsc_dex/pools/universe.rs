@@ -6,19 +6,22 @@
 //!   dex_dex.universe_rps, dex_dex.universe_batch, cpu.threads_max (Д2: без него счёт перебора не получает яруса
 //!   Background), dex.multicall3. Не задано — причина в журнал (dex.universe, settings_wait::until_ok — по разу на
 //!   причину) и в состояние службы (экран вселенной), служба ждёт изменения настроек — без перезапуска;
-//! - пока работает: задача-привратник очереди служб (node/service_pace.rs gatekeeper) и проход волн
-//!   (universe_waves.rs); выключили dex_dex.enabled — проход прерывается (SQLite с местом чтения остаётся);
-//! - проход кончился или прервался ошибкой (причина — в журнал и состояние) — ждёт изменения настроек и идёт снова:
-//!   перечисление и хвост продолжают с места чтения.
+//! - пока работает: задача-привратник очереди служб (node/service_pace.rs gatekeeper), сеанс слушателей вселенной
+//!   (universe_live.rs: голова и лента — общие с рынком или свои, задачи проверок, предотбор и подключение найденного)
+//!   и проходы волн (universe_waves.rs); выключили dex_dex.enabled — всё останавливается (SQLite остаётся);
+//! - проход кончился — следующий по изменению настроек; прервался ошибкой (причина — в журнал и состояние) — и через
+//!   dex.verify_retry_s: перечисление и хвост продолжают с места чтения;
+//! - якорь вселенной без рынка — закреплённый контракт расчётной монеты (tokens_universe.rs anchor).
 //!
 //! Кто вызывает: venue_universe.rs (Venue::dex_universe — ядро зовёт один раз в начале задачи циклов площадки).
-//! От чего зависит: parts.rs, parts_universe.rs, node/service_pace.rs, pools/universe_waves.rs, settings_wait.rs.
+//! От чего зависит: parts.rs, parts_universe.rs, tokens_universe.rs, node/service_pace.rs, pools/{universe_waves,
+//! universe_live}.rs, settings_wait.rs.
 //! Настройки: dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex.multicall3 [bsc_dex];
-//! cpu.threads_max [система].
+//! dex.verify_retry_s [bsc_dex]; cpu.threads_max [система].
 
 use std::sync::Arc;
 
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc};
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::storage::journal::Level;
@@ -27,7 +30,10 @@ use super::super::ctx::Ctx;
 use super::super::node::{multicall, service_pace};
 use super::super::parts::Parts;
 use super::super::settings_wait;
+use super::universe_live::{self, Found};
+use super::universe_store::UniPool;
 use super::universe_waves::{self, Cfg};
+use super::super::parts_universe::Universe;
 
 /// Вид записей журнала службы.
 pub const KIND: &str = "dex.universe";
@@ -67,6 +73,9 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
     });
     // Засев рынком — сразу (без узла): задача циклов строит граф вселенной.
     kick.notify_one();
+    // Канал найденного: волны, хвост и наблюдатель пишут, сеанс слушателей читает (предотбор, подключение).
+    let (tx, rx) = mpsc::channel::<Vec<UniPool>>(16);
+    let rx: Found = Arc::new(tokio::sync::Mutex::new(rx));
     loop {
         let read = || {
             ready(&ctx).inspect_err(|e| u.note(|s| s.reason = Some(e.message.clone())))
@@ -75,25 +84,63 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
             return;
         };
         u.note(|s| s.reason = None);
+        // Якорь вселенной без рынка — закреплённый контракт расчётной монеты (tokens_universe.rs anchor).
+        u.tokens.sync(Some(&p.tokens), &super::super::tokens_universe::anchor(&ctx));
         let keeper = tokio::spawn(service_pace::gatekeeper(
             ctx.clone(),
             p.ctx.pace.clone(),
             ctx.urgent.clone(),
             gate.clone(),
         ));
+        let live = tokio::spawn(universe_live::run(
+            p.clone(),
+            u.clone(),
+            kick.clone(),
+            (rx.clone(), tx.clone()),
+            cfg.mc,
+            cfg.batch as usize,
+        ));
         let res = tokio::select! {
-            r = universe_waves::run(&ctx, &u, &cfg, &kick) => r,
+            r = passes(&ctx, &u, &cfg, &kick, &tx) => r,
             r = disabled(&ctx) => r,
         };
         keeper.abort();
-        if let Err(e) = res {
-            u.note(|s| s.reason = Some(e.message.clone()));
-            ctx.log(Level::Warn, KIND, format!("вселенная DEX ↔ DEX: проход прерван: {}", e.message), None).await;
+        live.abort();
+        u.own.store(false, std::sync::atomic::Ordering::Release);
+        match res {
+            Ok(()) => return,
+            Err(e) => {
+                u.note(|s| s.reason = Some(e.message.clone()));
+                ctx.log(Level::Warn, KIND, format!("вселенная DEX ↔ DEX: остановлена: {}", e.message), None).await;
+            }
         }
-        // Следующий проход — по изменению настроек (перечисление и хвост продолжают с места чтения).
-        let mut w = settings_wait::watch(&ctx);
-        if w.next().await.is_none() {
-            return;
+    }
+}
+
+/// Проходы волн: проход; затем — следующий по изменению настроек, а после сбоя (узел, база) — и через dex.verify_retry_s
+/// (место чтения сохранено, продолжает). Конец каждого прохода — пустой кусок в канал найденного. Возвращает: Ok —
+/// рассылка настроек закрыта. Ошибок нет (сбой прохода — в журнал и состояние).
+async fn passes(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, tx: &mpsc::Sender<Vec<UniPool>>) -> GatewayResult<()> {
+    loop {
+        let failed = match universe_waves::run(ctx, u, cfg, kick, tx).await {
+            Ok(()) => false,
+            Err(e) => {
+                u.note(|s| s.reason = Some(e.message.clone()));
+                ctx.log(Level::Warn, KIND, format!("вселенная DEX ↔ DEX: проход прерван: {}", e.message), None).await;
+                true
+            }
+        };
+        let _ = tx.send(Vec::new()).await;
+        let retry = ctx.int("dex.verify_retry_s").ok().filter(|_| failed);
+        let mut w = settings_wait::watch(ctx);
+        tokio::select! {
+            n = w.next() => if n.is_none() { return Ok(()) },
+            _ = async {
+                match retry {
+                    Some(s) => tokio::time::sleep(std::time::Duration::from_secs(s)).await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {}
         }
     }
 }

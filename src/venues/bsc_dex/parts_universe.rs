@@ -9,19 +9,33 @@
 //!   (service = None), класс Trade (В3): сделка цикла не стоит в очереди служб. Из окружения служб его не строить:
 //!   копия делила бы очередь служб (Pace — Arc).
 //!
+//! - этап 2б: свои голова (Heads::with_registry(реестр вселенной) — и Ambient, Г-9), «данные отстают», промежуточные,
+//!   очереди проверок, вход-фильтр, изменившиеся пулы, курсы предотбора (поля Universe); связь с рынком и котировка
+//!   циклов на вселенной — universe_link.rs.
+//!
 //! Рыночные поля Parts не меняются; вселенная создаётся один раз на площадку при первом запуске службы (Parts.universe).
-//! Кто вызывает: pools/universe.rs (служба), venue_universe.rs (Venue::dex_universe), tests/dexdex_*.rs.
-//! От чего зависит: parts.rs, ctx.rs, ctx_service.rs, pools/registry_peer.rs, check/state_peer.rs, tokens_universe.rs.
+//! Кто вызывает: pools/universe*.rs (служба), venue_universe.rs (Venue::dex_universe), universe_link.rs,
+//! tests/dexdex_*.rs.
+//! От чего зависит: parts.rs, ctx.rs, ctx_service.rs, pools/registry_peer.rs, check/state_peer.rs, tokens_universe.rs,
+//! node/heads.rs, node/events_lag.rs, pools/{mids, only, universe_screen}.rs, check/recheck.rs.
 //! Настройки: нет.
 
-use std::sync::{Arc, OnceLock, RwLock};
+use std::collections::HashSet;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use serde::Serialize;
+
+use crate::core::types::PoolRef;
 
 use super::check::state::Checks;
 use super::ctx::Ctx;
 use super::ctx_service::ServiceQueue;
+use super::node::events_lag::EventsLag;
+use super::node::heads::Heads;
 use super::parts::Parts;
+use super::pools::mids::Mids;
+use super::pools::only::Selected;
 use super::pools::registry::Registry;
 use super::tokens::Tokens;
 
@@ -37,6 +51,13 @@ pub struct UniStatus {
     pub own: usize,
     /// Найдено в SQLite по видам: (вид, источник, найдено, место чтения, всего — у перечисления).
     pub found: Vec<(String, String, usize, u64, Option<u64>)>,
+    /// Этап 2б: предотбор (universe_screen.rs) — подключено к слушателям вселенной / спит (ликвидность ниже порога) /
+    /// не оценено (нет курса ни одного токена) / синглтонов без предотбора; голова и лента — общие с рынком или свои.
+    pub attached: usize,
+    pub asleep: usize,
+    pub unpriced: usize,
+    pub singletons: usize,
+    pub shared_head: bool,
 }
 
 /// Вселенная площадки (дешёво клонируется).
@@ -47,7 +68,22 @@ pub struct Universe {
     pub checks: Checks,
     pub status: Arc<RwLock<UniStatus>>,
     /// Служба запущена (venue_universe.rs — один раз на площадку).
-    pub started: Arc<std::sync::atomic::AtomicBool>,
+    pub started: Arc<AtomicBool>,
+    /// Этап 2б: своя голова (Heads::with_registry(реестр вселенной) — и Ambient, Г-9) и своя отметка «данные отстают» —
+    /// работают только без рыночной подписки.
+    pub heads: Heads,
+    pub lag: EventsLag,
+    /// Промежуточные вселенной (не dex.intermediate_tokens рынка) и очереди «Перепроверить» её проверок.
+    pub mids: Mids,
+    pub wake: super::check::recheck::Recheck,
+    /// Вход-фильтр проверок вселенной (Н7, pools/only.rs).
+    pub selected: Selected,
+    /// Пулы вселенной, изменившиеся с прошлого прохода (universe_kick.rs пишет, перебор забирает — take_changed).
+    pub changed: Arc<Mutex<HashSet<PoolRef>>>,
+    /// Сеанс слушателей вселенной идёт со СВОЕЙ головой (рыночной подписки нет) — котировка циклов на вселенной.
+    pub own: Arc<AtomicBool>,
+    /// Курсы токенов предотбора (universe_screen.rs) — переживают пересборку сеанса.
+    pub prices: super::pools::universe_screen::Prices,
 }
 
 /// Ячейка вселенной в Parts: пусто до первого запуска службы.
@@ -63,6 +99,11 @@ impl Universe {
     pub fn note(&self, f: impl FnOnce(&mut UniStatus)) {
         f(&mut self.status.write().unwrap_or_else(|p| p.into_inner()));
     }
+
+    /// Изменившиеся пулы с прошлого вызова (для перебора кругов, 4.3). Ошибок нет.
+    pub fn take_changed(&self) -> HashSet<PoolRef> {
+        std::mem::take(&mut *self.changed.lock().unwrap_or_else(|p| p.into_inner()))
+    }
 }
 
 impl Parts {
@@ -70,12 +111,23 @@ impl Parts {
     /// нет.
     pub fn universe(&self) -> Universe {
         self.universe
-            .get_or_init(|| Universe {
-                reg: Registry::universe(self.ctx.place.id, Some(self.registry.clone())),
-                tokens: Tokens::universe(Some(&self.tokens), &[]),
-                checks: Checks::with_peer(self.checks.clone()),
-                status: Default::default(),
-                started: Default::default(),
+            .get_or_init(|| {
+                let reg = Registry::universe(self.ctx.place.id, Some(self.registry.clone()));
+                Universe {
+                    heads: Heads::with_registry(reg.clone()),
+                    reg,
+                    tokens: Tokens::universe(Some(&self.tokens), &[]),
+                    checks: Checks::with_peer(self.checks.clone()),
+                    status: Default::default(),
+                    started: Default::default(),
+                    lag: Default::default(),
+                    mids: Default::default(),
+                    wake: Default::default(),
+                    selected: Default::default(),
+                    changed: Default::default(),
+                    own: Default::default(),
+                    prices: Default::default(),
+                }
             })
             .clone()
     }

@@ -5,17 +5,24 @@
 //!   переданные токены вселенной (якорь USD-монеты сети, монеты найденных пулов); все decimals, известные рынку
 //!   (копия его карты, tokens.rs поле decimals pub(super)); usdt() вселенной находит якорь по
 //!   тому же правилу, что рынок (тикер venue.quote_asset и закреплённый контракт сети), — якорь передаёт вызывающий;
-//! - sync — дозасев: новые монеты и decimals рыночного Tokens после его смены подписки (без запросов к узлу).
+//! - sync — дозасев: новые монеты и decimals рыночного Tokens после его смены подписки (без запросов к узлу);
+//! - anchor — этап 2б: якорь вселенной в экземпляре без бирж (список рынка пуст — usdt() рынка не найдёт монету):
+//!   закреплённый контракт расчётной монеты площадки (dex.settlement_contract, тикер venue.quote_asset — та же пара,
+//!   что Tokens::usdt проверяет); не закреплён — якоря нет, usdt() вселенной отдаёт прежнюю причину «не задан»
+//!   (циклы — сигналы с причиной, К15а). Курс через мост (dex_dex.bridged_usdt) — usd_anchor.rs этапа 5.
 //!
 //! decimals токенов, которых нет у рынка, вселенная читает сама (Tokens::decimals — ERC-20 decimals(), EIP-20:
 //! https://eips.ethereum.org/EIPS/eip-20) окружением служб — своей очередью.
-//! Кто вызывает: parts_universe.rs (сборка вселенной), pools/universe.rs (sync на смену рыночной подписки).
+//! Кто вызывает: parts_universe.rs (сборка вселенной), pools/universe.rs (sync и anchor при старте службы),
+//! pools/universe_attach.rs (токены подключённых пулов).
 //! От чего зависит: tokens.rs (Tokens — только публичные методы), core/types (Asset).
 //! Настройки: нет (venue.quote_asset читает Tokens::usdt).
 
 use std::collections::HashSet;
 
 use crate::core::types::Asset;
+
+use super::ctx::Ctx;
 
 use super::tokens::Tokens;
 
@@ -69,5 +76,27 @@ impl Tokens {
             }
         }
         self.set(&list);
+    }
+}
+
+/// Якорь вселенной (см. шапку): [расчётная монета с закреплённым контрактом] или пусто. Ошибок нет.
+pub fn anchor(ctx: &Ctx) -> Vec<Asset> {
+    let Ok(ticker) = ctx.text("venue.quote_asset") else {
+        return Vec::new();
+    };
+    let chain = ctx.text("dex.chain").ok();
+    let pinned = crate::settings::evm_profiles::settlement_contract(
+        &ctx.settings,
+        ctx.place.id,
+        chain.as_deref().unwrap_or(""),
+        &ticker,
+    );
+    match pinned {
+        Ok(Some(addr)) => vec![Asset {
+            ticker,
+            chain: None,
+            contract: Some(addr),
+        }],
+        _ => Vec::new(),
     }
 }

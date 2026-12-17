@@ -70,6 +70,8 @@ pub struct Parts {
     /// Решения 563, 572: вселенная пулов DEX ↔ DEX (parts_universe.rs) — пусто до первого запуска службы; рыночные поля
     /// выше она только читает.
     pub universe: super::parts_universe::Slot,
+    /// Этап 2б (Г-11): голова и лента рыночной подписки для вселенной (universe_link.rs); None — подписки нет.
+    pub market_link: super::universe_link::LinkCell,
 }
 
 impl Parts {
@@ -108,6 +110,7 @@ impl Parts {
             lag: Default::default(),
             wallets: Default::default(),
             universe: Default::default(),
+            market_link: Default::default(),
         }
     }
 

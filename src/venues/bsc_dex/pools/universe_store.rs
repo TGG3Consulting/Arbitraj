@@ -4,8 +4,10 @@
 //! - uni_pool — пул вселенной: вид (id DEX), адрес, токены, источник (перечисление / хвост / импорт), блок, жив ли
 //!   (оба резерва > 0 на момент чтения); id записи — «вид:адрес»;
 //! - uni_last — место чтения по (вид, источник): у перечисления — следующий индекс allPairs, у хвоста — следующий блок;
-//! - uni_on — пул прошёл предотбор по ликвидности (universe_screen.rs) — после перезапуска подключается снова
-//!   (universe_attach.rs), без повторного предотбора; тело — оценка ликвидности в USD-монете сети.
+//! - uni_on — пул прошёл предотбор по ликвидности (universe_screen.rs) — после перезапуска и пересборки сеанса
+//!   подключается снова (universe_attach.rs), без повторного предотбора; тело — запись пула (как uni_pool), чтобы не
+//!   читать все пулы вида (миллионы у V2 BSC).
+//!
 //! Этап 2б (суд по review-2 п. 5.2): всё это — в ОТДЕЛЬНОМ файле universe.sqlite со своим соединением
 //! (storage/universe_db.rs), а не в основной базе учёта (venue_state): запись миллионов пар не стоит в очереди основной
 //! базы.
@@ -123,7 +125,7 @@ pub async fn set_last(ctx: &Ctx, family: &str, source: &str, at: u64) -> Gateway
         .map_err(|e| internal(ctx, &id, e))
 }
 
-/// Отмечает пулы, прошедшие предотбор (ключ UniPool::key → оценка ликвидности, USD). Ошибки: Internal — база.
+/// Отмечает пулы, прошедшие предотбор (ключ UniPool::key → запись пула). Ошибки: Internal — база.
 pub async fn set_on(ctx: &Ctx, rows: Vec<(String, String)>) -> GatewayResult<()> {
     if rows.is_empty() {
         return Ok(());
@@ -131,11 +133,13 @@ pub async fn set_on(ctx: &Ctx, rows: Vec<(String, String)>) -> GatewayResult<()>
     db(ctx)?.save_many(ctx.place.id, ON, rows).await.map_err(|e| internal(ctx, "uni_on", e))
 }
 
-/// Ключи пулов вида `family`, прошедших предотбор. Ошибки: Internal — база.
-pub async fn on_keys(ctx: &Ctx, family: &str) -> GatewayResult<Vec<String>> {
+/// Пулы вида `family`, прошедшие предотбор. Ошибки: Internal — база или запись не разобрана.
+pub async fn on_pools(ctx: &Ctx, family: &str) -> GatewayResult<Vec<UniPool>> {
     let rows = db(ctx)?
         .list(ctx.place.id, ON, &format!("{family}:"))
         .await
         .map_err(|e| internal(ctx, "uni_on", e))?;
-    Ok(rows.into_iter().map(|r| r.0).collect())
+    rows.into_iter()
+        .map(|(id, body)| serde_json::from_str(&body).map_err(|e| internal(ctx, &id, e)))
+        .collect()
 }

@@ -49,6 +49,7 @@ fn created_block() -> (u64, Vec<Value>, B256) {
 #[tokio::test]
 async fn universe_shares_market_feed_and_gets_its_own_logs() {
     let p = route_common::parts().await;
+    follow_order_common::wait_set(&p.ctx).await;
     let (tx, _rx) = tokio::sync::mpsc::channel(64);
     let market = p.pools(tx);
     assert!(p.market_link.get().is_none(), "до подписки на рынок связи нет");
@@ -147,7 +148,9 @@ async fn market_resync_does_not_wait_for_universe_links() {
     let market_lag = EventsLag::default();
     let uni_lag = EventsLag::default();
     let feed = Feed::with_lag(market_lag.clone());
-    let follower = feed.follower(uni_lag.clone(), None);
+    let c = route_common::ctx().await;
+    follow_order_common::wait_set(&c).await;
+    let follower = feed.follower(uni_lag.clone(), c);
     let market = feed.open_idle();
     let uni: Vec<_> = (0..200).map(|_| follower.open_idle()).collect();
     feed.deliver_then_follow(block(w[0]), w[0]);
@@ -190,6 +193,7 @@ async fn market_receives_logs_no_later_with_universe_follower() {
     let universe: Vec<Value> = market.iter().cloned().chain([json!({ "topics": [created] })]).collect();
     let c = route_common::ctx().await;
     c.settings.set("cpu.threads_max", arb::settings::scope::Scope::Global, Some(json!(2)), "тест").await.unwrap();
+    follow_order_common::wait_set(&c).await;
     let line = follow_order_common::check(&blocks, &market, &universe, &c).await;
     let _ = writeln!(std::io::stderr(), "раздача рынку замер (медиана/p99, мкс){line}");
 }

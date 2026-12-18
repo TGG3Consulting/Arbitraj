@@ -3,7 +3,7 @@
 //! - засев рынком (parts_universe.rs Universe — peer = рыночный реестр) доступен сразу, без запросов к узлу: первый
 //!   толчок задачи циклов — при старте службы;
 //! - служба работает, только когда заданы и годны: dex_dex.enabled = да (К15а: выключено — ничего не запускается),
-//!   dex_dex.universe_rps, dex_dex.universe_batch, cpu.threads_max (Д2: без него счёт перебора не получает яруса
+//!   dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.follow_wait_max_ms (С-2б-5), cpu.threads_max (Д2: без него счёт перебора не получает яруса
 //!   Background), dex.multicall3. Не задано — причина в журнал (dex.universe, settings_wait::until_ok — по разу на
 //!   причину) и в состояние службы (экран вселенной), служба ждёт изменения настроек — без перезапуска;
 //! - пока работает: задача-привратник очереди служб (node/service_pace.rs gatekeeper), сеанс слушателей вселенной
@@ -16,7 +16,8 @@
 //! Кто вызывает: venue_universe.rs (Venue::dex_universe — ядро зовёт один раз в начале задачи циклов площадки).
 //! От чего зависит: parts.rs, parts_universe.rs, tokens_universe.rs, node/service_pace.rs, pools/{universe_waves,
 //! universe_live}.rs, settings_wait.rs.
-//! Настройки: dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex.multicall3 [bsc_dex];
+//! Настройки: dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.follow_wait_max_ms,
+//! dex.multicall3 [bsc_dex];
 //! dex.verify_retry_s [bsc_dex]; cpu.threads_max [система].
 
 use std::sync::Arc;
@@ -49,6 +50,8 @@ pub fn ready(ctx: &Ctx) -> GatewayResult<Cfg> {
     if batch == 0 {
         return Err(ctx.not_set("dex_dex.universe_batch", "dex_dex.universe_batch должна быть больше нуля"));
     }
+    // Этап 2б (С-2б-5): срок ожидания рынка последователем — без него служба не стартует (срока «по умолчанию» нет).
+    super::super::node::receipts_follow::follow_wait_ms(ctx)?;
     match ctx.settings.integer("cpu.threads_max", ctx.at()) {
         Ok(n) if n > 0 => {}
         _ => {
@@ -145,13 +148,16 @@ async fn passes(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, tx: &mps
     }
 }
 
-/// Ждёт выключения dex_dex.enabled (по изменению настроек). Возвращает: Err с причиной; Ok — рассылка закрыта.
+/// Ждёт выключения dex_dex.enabled или снятия dex_dex.follow_wait_max_ms (по изменению настроек). Возвращает: Err с
+/// причиной; Ok — рассылка закрыта.
 async fn disabled(ctx: &Ctx) -> GatewayResult<()> {
     let mut w = settings_wait::watch(ctx);
     while w.next().await.is_some() {
         if !ctx.flag("dex_dex.enabled").unwrap_or(false) {
             return Err(ctx.err(ErrorCode::NotConfigured, "вселенная DEX ↔ DEX: направление выключено (dex_dex.enabled = нет)"));
         }
+        // С-2б-5: срок ожидания рынка сняли на ходу — служба останавливается и ждёт его (ready).
+        super::super::node::receipts_follow::follow_wait_ms(ctx)?;
     }
     Ok(())
 }

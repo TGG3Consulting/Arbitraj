@@ -10,8 +10,8 @@
     Перечитывается при открытии, по «Обновить» и по записям журнала dex.universe / core.cycle_scan — без таймеров.
   Кто вызывает: pages/Venues.svelte (у DEX).
   От чего зависит: lib/api.js (get, seg), lib/live.svelte.js (onLive), components/ErrorText.svelte.
-  Настройки: показ имён — dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, cpu.threads_max, dex.multicall3,
-    dex_dex.enum_max_branches, dex_dex.enum_max_ms, dex_dex.follow_wait_max_ms (задаются в «Настройках площадки»,
+  Настройки: показ имён — dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.follow_wait_max_ms, cpu.threads_max, dex.multicall3,
+    dex_dex.enum_max_branches, dex_dex.enum_max_ms (задаются в «Настройках площадки»,
     раздел «DEX ↔ DEX»).
 -->
 <script>

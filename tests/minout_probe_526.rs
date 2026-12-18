@@ -110,22 +110,27 @@ fn relay_here_by_probe_bill() {
     // BILL: здесь 50.89 (модель), mexc 50.15. Валовой выход котировки — модель пробы (сумма долей), R — dry-swap.
     let p = fact(true, Some(d("49.4755")), &bill_exp(), "USDT", (1, 2));
     let mexc = vec![(VenueId("mexc".into()), d("50.15"))];
-    let h = here(Some(&p), Some(d("50.89")), Some(d("51.102275")));
+    let h = here(Some(&p), Some(d("50.89")), Some(d("51.102275")), Some("USDT"));
     let Here::Capped(v, _) = h else { panic!("{h:?}") };
     assert_eq!(v.round_dp(6), d("49.263225"));
     assert_eq!(pick(Some(v), &mexc), Pick::There(VenueId("mexc".into()), d("50.15")));
     // Без факта — как раньше (модель 50.89 → здесь).
-    assert_eq!(here(None, Some(d("50.89")), None), Here::Model);
+    assert_eq!(here(None, Some(d("50.89")), None, Some("USDT")), Here::Model);
     assert_eq!(pick(Some(d("50.89")), &mexc), Pick::Here);
     // Проба без R — исключено → перегон.
     let n = fact(true, None, &bill_exp(), "USDT", (1, 2));
-    assert!(matches!(here(Some(&n), Some(d("50.89")), None), Here::Excluded(_)));
+    assert!(matches!(here(Some(&n), Some(d("50.89")), None, Some("USDT")), Here::Excluded(_)));
     assert_eq!(pick(None, &mexc), Pick::There(VenueId("mexc".into()), d("50.15")));
     // К1: исключено и целей нет — pick дал бы Here (поэтому manual_relay останавливает до pick).
     assert_eq!(pick(None, &[]), Pick::Here);
     // Н1 ревью: единица пробы не USDT — R не сравнивается, «здесь» по модели (не исключено: без целей — Here, как до 526).
     let u = fact(true, Some(d("49.4755")), &bill_exp(), "USDC", (1, 2));
-    assert!(matches!(here(Some(&u), Some(d("50.89")), Some(d("51.1"))), Here::ModelNote(_)));
+    assert!(matches!(here(Some(&u), Some(d("50.89")), Some(d("51.1")), Some("USDT")), Here::ModelNote(_)));
+    // Перенос в линию 1218 (LEDGER_QUOTE нет, решение 530): сравнение с валютой сети сделки. Сеть с валютой USDC и проба
+    // в USDC — сравнивается (те же числа BILL → тот же итог); валюта сети не задана — по модели, как «не та единица».
+    let Here::Capped(c, _) = here(Some(&u), Some(d("50.89")), Some(d("51.102275")), Some("USDC")) else { panic!() };
+    assert_eq!(c.round_dp(6), d("49.263225"));
+    assert!(matches!(here(Some(&p), Some(d("50.89")), Some(d("51.1")), None), Here::ModelNote(_)));
 }
 
 #[test]

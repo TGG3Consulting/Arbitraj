@@ -119,7 +119,8 @@ pub async fn run(core: &Core, deal: Deal) {
     // Решение 526: факт пробы продажи здесь (метка в тексте отказа) — «здесь» = min(модель, R) или исключено.
     let err = deal.alert_was.as_ref().and_then(|a| a.error.as_deref());
     let probe = err.and_then(crate::gateway::sell_probe::SellProbe::parse);
-    let probed = super::relay_probe::here(probe.as_ref(), here.as_ref().ok().copied(), gross);
+    let cash = super::net_cash::of_dir(core, &deal.direction).ok(); // перенос в линию 1218: валюта сети вместо LEDGER_QUOTE
+    let probed = super::relay_probe::here(probe.as_ref(), here.as_ref().ok().copied(), gross, cash.as_deref());
     let mut lines = vec![match &here {
         Ok(v) => format!("здесь ({}): {}{mark}", deal.at.0, hu::usd(*v)),
         Err(e) => format!("здесь ({}): нет котировки — {e}", deal.at.0),

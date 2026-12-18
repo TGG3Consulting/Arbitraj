@@ -222,7 +222,26 @@ pub(super) async fn to_trading(
     loop {
         attempt += 1;
         let on = super::venue_ticker::on_venue(core, leg.asset, leg.to);
-        match gw.deposit_to_trading(&on, amount).await {
+        // Решение 577 (M13): повтор после перезапуска — с шага книги: уже на торговом — не переводим второй раз;
+        // итог неизвестен — не переводим (сверка или кнопка «Проверить снова и продолжить»).
+        match super::fund_book_core::credit_step(leg.deal, leg.to, &on.ticker, amount) {
+            Some(true) => return true,
+            Some(false) => {
+                let text = format!("{}: зачисление на торговый — итог прошлого перевода неизвестен, ждёт сверки", leg.deal);
+                deps.log(Level::Warn, "core.transfer_to_trading", Some(&leg.to.0), &text, None).await;
+                return false;
+            }
+            // В15: нога начата до перезапуска, записи нет — только если на счёте-источнике свои деньги.
+            None => {
+                let at = (leg.deal, leg.to);
+                if !super::fund_book_restart::credit_covers(core, gw, at, &on.ticker, amount).await {
+                    return false;
+                }
+            }
+        }
+        let scope = super::fund_book_core::credit_scope(leg.deal);
+        let sent = crate::gateway::fund_book_scope::scope(scope, gw.deposit_to_trading(&on, amount));
+        match sent.await {
             Ok(None) => return true,
             Ok(Some(text)) => {
                 let text = format!("{}: {text}", leg.deal);

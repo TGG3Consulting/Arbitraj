@@ -38,8 +38,10 @@ pub mod fast_state;
 pub mod feed;
 pub mod fees;
 pub mod full_book;
+pub mod fund_lookup;
 pub mod fund_move;
 pub mod incr;
+pub mod main_balance;
 pub mod local_book;
 pub mod market;
 pub mod market_sell;
@@ -433,6 +435,14 @@ impl Venue for Kucoin {
         amount: Decimal,
     ) -> GatewayResult<Option<String>> {
         fund_move::to_trade(&self.ctx, &self.addrs, asset, amount).await
+    }
+
+    /// Решение 577: поиск своего внутреннего перевода в истории биржи (fund_lookup.rs).
+    async fn transfer_lookup(
+        &self,
+        q: &crate::gateway::fund_lookup::TransferQuery,
+    ) -> GatewayResult<crate::gateway::fund_lookup::Found> {
+        fund_lookup::lookup(&self.ctx, q.clone()).await
     }
 
     async fn withdraw_cost(

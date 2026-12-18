@@ -40,10 +40,21 @@ pub async fn to_spot(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult
     transfer(ctx, asset, amount).await.map(Some)
 }
 
+/// Решение 577: перевод fund → spot через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, успех — вся
+/// сумма (OnTradingAcc), отказ — шаг снят, без ответа — Unknown и поиск в истории (fund_lookup.rs, transferRecord по
+/// fromAccount / toAccount). Принимает: монету, сумму. Возвращает: текст. Ошибки: как post_transfer.
+pub async fn transfer(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult<String> {
+    use crate::gateway::fund_book_run as run;
+    let mv = run::to_trading(&ctx.venue().0, &asset.ticker, (FROM_ACCOUNT, TO_ACCOUNT), amount);
+    let search = run::search_of(&ctx.settings, ctx.at());
+    let lookup = |q| super::fund_lookup::lookup(ctx, q);
+    run::run_text(mv, post_transfer(ctx, asset, amount), lookup, search).await
+}
+
 /// Решение 174: тот же перевод без условия venue.deposit_to_spot — для явного действия человека (кнопка «Продать»
 /// панели «Балансы», «Продать сейчас» по монете на фонде; контракт move_to_trading). Принимает: монету, сумму.
 /// Возвращает: текст перевода. Ошибки: как у to_spot.
-pub async fn transfer(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult<String> {
+async fn post_transfer(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult<String> {
     if amount <= Decimal::ZERO {
         return Err(ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,

@@ -43,10 +43,24 @@ pub async fn to_trading(
     transfer(ctx, asset, amount).await.map(Some)
 }
 
-/// Решение 174: тот же перевод без условия venue.deposit_to_spot — для явного действия человека (кнопка «Продать»
-/// панели «Балансы», «Продать сейчас» по монете на фонде; контракт move_to_trading). Принимает: монету, сумму.
-/// Возвращает: текст перевода. Ошибки: как у to_trading.
+/// Решение 577: перевод FUND → UNIFIED через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, SUCCESS —
+/// вся сумма (OnTradingAcc), FAILED — шаг снят; PENDING / STATUS_UNKNOWN — в документации Create Internal Transfer не
+/// значат «переведено» (только перечень значений) — итог неизвестен и поиск по своему transferId (fund_lookup.rs) не
+/// дольше fund.unknown_search_s, потом тревога. Принимает: монету, сумму. Возвращает: текст. Ошибки: как post_transfer.
 pub async fn transfer(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult<String> {
+    use crate::gateway::fund_book_run as run;
+    let id = uuid_v4()?;
+    let mut mv = run::to_trading(&ctx.venue().0, &asset.ticker, (FROM_ACCOUNT, TO_ACCOUNT), amount);
+    mv.client_id = id.clone();
+    let search = run::search_of(&ctx.settings, ctx.at());
+    let lookup = |q| super::fund_lookup::lookup(ctx, q);
+    run::run_text(mv, post_transfer(ctx, asset, amount, id), lookup, search).await
+}
+
+/// Один POST Create Internal Transfer (https://bybit-exchange.github.io/docs/v5/asset/transfer/create-inter-transfer):
+/// transferId — свой UUID. Принимает: монету, сумму, transferId. Возвращает: текст. Ошибки: сумма, ключи, FAILED —
+/// BadResponse, PENDING / STATUS_UNKNOWN / иное — OutcomeUnknown.
+async fn post_transfer(ctx: &Ctx, asset: &Asset, amount: Decimal, id: String) -> GatewayResult<String> {
     if amount <= Decimal::ZERO {
         return Err(ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
@@ -57,7 +71,6 @@ pub async fn transfer(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResul
             ),
         )));
     }
-    let id = uuid_v4()?;
     let body = json!({
         "transferId": id,
         "coin": asset.ticker,
@@ -75,7 +88,6 @@ pub async fn transfer(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResul
     );
     match status.as_str() {
         "SUCCESS" => Ok(format!("Bybit: {what} переведено")),
-        "PENDING" => Ok(format!("Bybit: {what} принято, статус PENDING")),
         "FAILED" => Err(ctx.tag(
             GatewayError::new(
                 ErrorCode::BadResponse,

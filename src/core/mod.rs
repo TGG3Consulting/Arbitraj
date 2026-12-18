@@ -280,6 +280,7 @@ pub mod manual_outcome;
 mod manual_price;
 mod manual_price_exec;
 pub mod manual_relay;
+pub mod relay_probe;
 pub mod manual_relay_targets;
 pub mod manual_repeat;
 pub mod manual_return;

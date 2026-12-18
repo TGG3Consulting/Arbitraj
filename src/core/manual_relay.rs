@@ -18,6 +18,7 @@
 //! Перевод не состоялся (отказ, исход известен) — монеты на месте: продажа здесь кнопкой; монет нет или исход
 //! неизвестен — сделка остановлена, итог кнопки — причина.
 //! Решение 413 (ревью t198, Б2): оценка и вывод — доля сделки по факту счёта (sell_fact::before).
+//! Решение 526: «здесь» — по факту пробы продажи (relay_probe.rs); исключено и целей нет — остановка с причиной.
 //! Кто вызывает: core/manual.rs (sell_now), core/manual_halted.rs (sell_halted) — при ret = «Продать и перегнать».
 //! От чего зависит: relay_value.rs, trade_ops.rs, transfers.rs, fills.rs, sell.rs, dex_account.rs, wallet_pause.rs,
 //! withdraw_refused.rs, relay_here.rs (place), manual_halted.rs (on_hand, set_qty),
@@ -77,6 +78,8 @@ pub async fn run(core: &Core, deal: Deal) {
     let a = deal.held_asset().clone();
     let raw = super::trade_ops::deal_quote(core, &deal).await;
     let upper_here = raw.as_ref().ok().map(|(amount, _, _)| *amount);
+    // Решение 526: валовой выход той же котировки — база для недостачи пробы (relay_probe.rs).
+    let gross = raw.as_ref().ok().map(|(_, q, _)| deal.qty * q.avg_price);
     let here = super::sell_turn_fresh::settled(core, &deal, raw)
         .await
         .map(|x| x.0)
@@ -113,10 +116,19 @@ pub async fn run(core: &Core, deal: Deal) {
     } else {
         ""
     };
+    // Решение 526: факт пробы продажи здесь (метка в тексте отказа) — «здесь» = min(модель, R) или исключено.
+    let err = deal.alert_was.as_ref().and_then(|a| a.error.as_deref());
+    let probe = err.and_then(crate::gateway::sell_probe::SellProbe::parse);
+    let probed = super::relay_probe::here(probe.as_ref(), here.as_ref().ok().copied(), gross);
     let mut lines = vec![match &here {
         Ok(v) => format!("здесь ({}): {}{mark}", deal.at.0, hu::usd(*v)),
         Err(e) => format!("здесь ({}): нет котировки — {e}", deal.at.0),
     }];
+    match &probed {
+        super::relay_probe::Here::Model => {}
+        super::relay_probe::Here::Capped(_, t) => lines.push(format!("здесь по пробе: {t}")),
+        super::relay_probe::Here::Excluded(t) => lines.push(format!("здесь — не в выборе: {t}")),
+    }
     for (to, r) in &vals {
         lines.push(match r {
             Ok(v) => format!("{}: {} после затрат перевода", to.0, hu::usd(*v)),
@@ -128,7 +140,20 @@ pub async fn run(core: &Core, deal: Deal) {
         .into_iter()
         .filter_map(|(t, r)| r.ok().map(|v| (t, v)))
         .collect();
-    let choice = pick(here.as_ref().ok().copied().or(upper_here), &ok);
+    let here_pick = match &probed {
+        super::relay_probe::Here::Model => here.as_ref().ok().copied().or(upper_here),
+        super::relay_probe::Here::Capped(v, _) => Some(*v),
+        super::relay_probe::Here::Excluded(_) => None,
+    };
+    // К1 (решение 526): «здесь» исключено и целей с выручкой нет — не продажа здесь (тот же откат по кругу), а остановка.
+    if here_pick.is_none() && !ok.iter().any(|(_, v)| *v > Decimal::ZERO) {
+        let why = format!(
+            "«Продать и перегнать»: оценка площадок — {}; выбора нет — продажа здесь не исполнима, целей перегона нет, нужна ручная продажа",
+            lines.join("; ")
+        );
+        return super::manual_price_exec::stop(core, deal, &why).await;
+    }
+    let choice = pick(here_pick, &ok);
     let text = format!(
         "«Продать и перегнать»: оценка площадок — {}; выбор — {}",
         lines.join("; "),

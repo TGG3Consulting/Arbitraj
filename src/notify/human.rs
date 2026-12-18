@@ -153,9 +153,11 @@ pub fn sale_now_alert(loss: Option<Decimal>, error: Option<&str>) -> (&'static s
     (k, v)
 }
 
-/// Откатилась ли продажа по minOut (текст отказа адаптера DEX: «… execution reverted: minOut …»). Ошибок нет.
+/// Откатилась ли продажа по minOut. Решение 526: по факту пробы (метка gateway/sell_probe.rs); у записи без метки —
+/// точный текст узла «execution reverted: minOut» (не подстрока «minOut»: она есть в тексте долей у любого отката,
+/// случай BILL 14.12). Ошибок нет.
 pub fn min_out_failed(error: Option<&str>) -> bool {
-    error.is_some_and(|e| e.contains("minOut"))
+    error.is_some_and(crate::gateway::sell_probe::min_out_failed)
 }
 
 /// Решение 247, п. Е: подсказка после отката по minOut — что делает бот и когда нужна ручная продажа. None — не тот

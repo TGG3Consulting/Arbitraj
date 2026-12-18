@@ -33,6 +33,7 @@ pub mod pool_gate;
 pub mod pool_pass;
 pub mod prep_refetch;
 pub mod remeasure;
+pub mod remeasure_bare;
 pub mod sim;
 pub mod trade;
 pub mod v1_notice;

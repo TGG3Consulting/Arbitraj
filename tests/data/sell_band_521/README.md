@@ -11,4 +11,6 @@
 | `htx_depth_4stock.json` | depth_htx.jsonl, `GET /market/depth` 4stockusdt | стакан для прохода кнопки |
 | `trade_path_sha256.txt` | `git show 62bedc22:<файл> \| sha256sum` | хэши файлов пути сделки на базе ветки (решения 516–520): сторож tests/sell_band_guard_521.rs — они не меняются |
 
+Перенос в линию 1218: база списка — b9027b521 (шаг 0а); строки хэшей меняются только в коммитах «Перенос 528» и «Перенос 561» (план переноса, раздел 10; Н8). Решение 561, Р8 — `costs_source.rs` и `precheck_dex_sell.rs` (объём «впереди» докупки в единицах B, `ride_quote::sell_ahead` стал `Result`).
+
 Тесты: tests/sell_band_521.rs, tests/sell_band_guard_521.rs.

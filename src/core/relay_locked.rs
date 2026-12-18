@@ -18,7 +18,16 @@ use super::engine::Core;
 
 /// Удержание вывода монеты сделки там, где она лежит, не меньше её количества. Принимает: ядро, сделку. Возвращает:
 /// причину (для хронологии); None — настройка не задана, удержания меньше, сбой запроса. Ошибок нет.
-pub async fn locked(core: &Core, deal: &Deal) -> Option<String> {
+pub fn locked<'a>(
+    core: &'a Core,
+    deal: &'a Deal,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send + 'a>> {
+    // Будущее в куче, собирается вне кадра вызывающего (стек CI core_manual_sell_235).
+    Box::pin(locked_in(core, deal))
+}
+
+/// Тело locked. Принимает и возвращает: как locked. Ошибок нет.
+async fn locked_in(core: &Core, deal: &Deal) -> Option<String> {
     let at = At {
         venue: Some(&deal.at.0),
         coin: None,

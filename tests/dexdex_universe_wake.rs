@@ -14,7 +14,7 @@
 //!    BSC (tests/data/receipts_2026-10-25, блок создания пары): без повторов, по порядку прихода, сверх предела — не
 //!    берутся и считаются, разбор освобождает место; ключ лога (universe_wake::keys) содержит адрес пула-источника;
 //! 5. П2: отложенные ключи (общие для сеансов — Later) переживают прерванный разбор (ждёт места в канале; прерван во
-//!    время чтения uni_sleep) и пересборку сеанса: следующий разбор отправляет спящих и только тогда снимает ключи —
+//!    время чтения uni_sleep — детерминированно: один поток блокирующих задач занят) и пересборку сеанса: следующий разбор отправляет спящих и только тогда снимает ключи —
 //!    на настоящей SQLite universe.sqlite, спящие — пулы из записанных логов PoolCreated Hello V3
 //!    (tests/data/first_run_dex_2026-11-26/hello_ethereum_directory.json, разбор universe_tail::parse).
 //!
@@ -197,8 +197,20 @@ async fn ctx(d: &std::path::Path) -> arb::venues::bsc_dex::ctx::Ctx {
     }
 }
 
-#[tokio::test]
-async fn deferred_wakes_survive_interrupted_drain_and_session_rebuild() {
+/// Детерминированно (суд по П2): рантайм с ОДНИМ потоком блокирующих задач — пул tokio разбирает их по очереди; поток
+/// занят задачей, которая ждёт нашего сигнала, поэтому чтение uni_sleep разбора гарантированно стоит в очереди, когда
+/// разбор опрашивается один раз и бросается. База — настоящая universe.sqlite.
+#[test]
+fn deferred_wakes_survive_interrupted_drain_and_session_rebuild() {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap()
+        .block_on(interrupted_drain_and_rebuild());
+}
+
+async fn interrupted_drain_and_rebuild() {
     use arb::venues::bsc_dex::pools::{universe_store as store, universe_tail, universe_wake_defer::Later};
     use std::future::Future;
     use std::time::Duration;
@@ -237,12 +249,17 @@ async fn deferred_wakes_survive_interrupted_drain_and_session_rebuild() {
     assert!(tokio::time::timeout(Duration::from_millis(50), universe_wake::drain(&c, &later, 2, &tx)).await.is_err());
     assert_eq!(len(&later), total);
     // Место есть, но разбор прерван во время чтения uni_sleep (пересборка сеанса): ничего не снято и не отправлено.
-    // Один опрос: место в канале взято, чтение uni_sleep ушло в поток базы (Pending) — и разбор брошен.
+    // Место есть; единственный поток блокирующих задач занят (ждёт сигнала) — чтение uni_sleep разбора встаёт в очередь
+    // за ним. Один опрос: место в канале взято, чтение ждёт — и разбор брошен (пересборка сеанса).
     rx.recv().await.unwrap();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let busy = tokio::task::spawn_blocking(move || wait.recv());
     let mut f = Box::pin(universe_wake::drain(&c, &later, 2, &tx));
     let first = std::future::poll_fn(|cx| std::task::Poll::Ready(f.as_mut().poll(cx))).await;
-    assert!(first.is_pending(), "разбор ждёт чтения базы");
+    assert!(first.is_pending(), "чтение uni_sleep стоит в очереди потока базы");
     drop(f);
+    go.send(()).unwrap();
+    busy.await.unwrap().unwrap();
     assert_eq!(len(&later), total, "прерванный разбор не снимает ключи");
     assert!(rx.try_recv().is_err(), "прерванный разбор ничего не отправил");
     // Сеанс 2 — тот же список вселенной: разбор отправляет спящих первых ключей и снимает их.

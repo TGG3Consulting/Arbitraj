@@ -42,9 +42,17 @@ use super::universe_store::{SRC_ENUM, UniPool};
 type Keys = HashMap<(u64, Address, B256), Market>;
 static OWN: LazyLock<RwLock<Keys>> = LazyLock::new(Default::default);
 
-/// Рынок ключа `id` из карты вселенной. Ошибок нет.
-pub(super) fn known(chain: u64, dex: Address, id: B256) -> Option<Market> {
-    OWN.read().unwrap_or_else(|e| e.into_inner()).get(&(chain, dex, id)).copied()
+/// Рынок ключа `id` из карты вселенной — только при явном признаке «пул вселенной» `universe` (Ctx::universe, суд
+/// С-2г-2); иначе None (пул рынка с ключом лишь в карте вселенной получает отказ). Ошибок нет.
+pub(super) fn known(universe: bool, chain: u64, dex: Address, id: B256) -> Option<Market> {
+    universe.then(|| OWN.read().unwrap_or_else(|e| e.into_inner()).get(&(chain, dex, id)).copied()).flatten()
+}
+
+/// Подтверждённые рынки `ok` CrocSwapDex `dex` — в карту вселенной (прежние ключи этого CrocSwapDex заменяются). Ошибок нет.
+fn keep(chain: u64, dex: Address, ok: &[Market]) {
+    let mut own = OWN.write().unwrap_or_else(|e| e.into_inner());
+    own.retain(|(c, d, _), _| !(*c == chain && *d == dex));
+    own.extend(ok.iter().map(|m| ((chain, dex, m.id()), *m)));
 }
 
 /// Пулы вселенной подтверждённых рынков (чистая функция). Принимает: id DEX, адрес CrocSwapDex, рынки, обёртку натива,
@@ -109,9 +117,30 @@ pub async fn find(ctx: &Ctx, f: &'static Family) -> GatewayResult<Vec<UniPool>> 
         }
     }
     // Суд С-2г-1 Б1: подтверждённые ключи — в свою карту вселенной, не в справочник процесса рынка (ctx.index.ambient).
-    let mut own = OWN.write().unwrap_or_else(|e| e.into_inner());
-    own.retain(|(c, d, _), _| !(*c == chain && *d == r.dex));
-    own.extend(ok.iter().map(|m| ((chain, r.dex, m.id()), *m)));
-    drop(own);
+    keep(chain, r.dex, &ok);
     Ok(rows(f.id, r.dex, &ok, wrapped, tip.number.to::<u64>()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Суд С-2г-2, на записи ambient_ethereum_index (ключи pool_list GraphCache, first_run_dex_2026-11-26): ключ из карты
+    /// вселенной отдаётся только при признаке «пул вселенной»; окружению рынка — None (пул рынка получает отказ).
+    #[test]
+    fn universe_keys_only_for_universe_callers() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/first_run_dex_2026-11-26/ambient_ethereum_index.json");
+        let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let m = &d["markets"][0];
+        let market = Market {
+            base: m[0].as_str().unwrap().parse().unwrap(),
+            quote: m[1].as_str().unwrap().parse().unwrap(),
+            index: alloy_primitives::U256::from(m[2].as_u64().unwrap()),
+        };
+        // Пространство ключей — своё у теста (CrocSwapDex — адрес, не встречающийся в записи).
+        let (chain, dex) = (u64::from_be_bytes(*b"dexdex2d"), Address::repeat_byte(0x2d));
+        keep(chain, dex, &[market]);
+        assert_eq!(known(true, chain, dex, market.id()), Some(market), "пул вселенной находит рынок");
+        assert_eq!(known(false, chain, dex, market.id()), None, "пул рынка — отказ");
+    }
 }

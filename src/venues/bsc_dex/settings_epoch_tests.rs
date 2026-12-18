@@ -42,6 +42,7 @@ pub(crate) async fn ctx(name: &str) -> Ctx {
         service: None,
         urgent: Default::default(),
         convert: false,
+        universe: false,
         place: Place::BSC,
         chains: Default::default(),
         account: None,

@@ -147,10 +147,11 @@ impl Parts {
         service_of(&self.ctx)
     }
 
-    /// Окружение сделки и котировки цикла вселенной — окружение площадки: рыночная очередь, без признака служб (В3).
+    /// Окружение сделки и котировки цикла вселенной — окружение площадки: рыночная очередь, без признака служб (В3);
+/// признак «вселенная» (С-2г-2) — проверка и котировка её пулов видят карты вселенной.
     /// Ошибок нет.
     pub fn trade_ctx(&self) -> Ctx {
-        self.ctx.clone()
+        Ctx { universe: true, ..self.ctx.clone() }
     }
 }
 
@@ -160,6 +161,7 @@ pub fn service_of(c: &Ctx) -> Ctx {
         pace: Default::default(),
         failover: Default::default(),
         service: Some(ServiceQueue::default()),
+        universe: true,
         ..c.clone()
     }
 }

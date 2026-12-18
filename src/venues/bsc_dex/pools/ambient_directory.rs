@@ -67,8 +67,8 @@ pub(crate) fn resolve(
             }
         }
     }
-    // Этап 2г (суд С-2г-1 Б1): ключ, неизвестный рынку, — пул вселенной (своя карта universe_ambient.rs).
-    let own = super::universe_ambient::known(chain, dex, id);
+    // Этап 2г (суды С-2г-1 Б1, С-2г-2): ключ, неизвестный рынку, — из карты вселенной только в окружении вселенной.
+    let own = super::universe_ambient::known(ctx.universe, chain, dex, id);
     own.filter(|m| m.id() == id && allowed.contains(&[m.base, m.quote])).ok_or_else(|| bad(ctx))
 }
 pub(super) async fn scan(

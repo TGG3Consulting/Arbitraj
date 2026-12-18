@@ -309,6 +309,7 @@ async fn run() -> Result<(), String> {
             service: None,
             urgent: Default::default(),
             convert: false,
+            universe: false,
             place: arb::venues::bsc_dex::ctx::Place {
                 id: first,
                 all: dex_ids,

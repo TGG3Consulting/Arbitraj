@@ -50,6 +50,7 @@ async fn market(tag: &str, rps: Option<i64>, urps: Option<i64>) -> Ctx {
         service: None,
         urgent: Default::default(),
         convert: false,
+        universe: false,
         place: arb::venues::bsc_dex::ctx::Place::BSC,
         chains: Default::default(),
         account: None,

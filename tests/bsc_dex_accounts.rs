@@ -56,6 +56,7 @@ async fn setup(tag: &str) -> (Ctx, String, String) {
             service: None,
             urgent: Default::default(),
             convert: false,
+            universe: false,
             place: arb::venues::bsc_dex::ctx::Place::BSC,
             chains: Default::default(),
             account: None,

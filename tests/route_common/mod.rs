@@ -244,6 +244,7 @@ pub async fn ctx() -> Ctx {
             service: None,
             urgent: Default::default(),
             convert: false,
+            universe: false,
             place: arb::venues::bsc_dex::ctx::Place::BSC,
             chains: Default::default(),
             account: None,

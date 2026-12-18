@@ -10,8 +10,8 @@
 //!    дают Pushed, а обменов в истории в сотни раз больше: запись first_run_dex_2026-11-26 aqua_ethereum_directory);
 //! 3. открытые программы — aqua_attach::live (тот же rawBalances, что у рынка: валюта открыта при count 1..255, у
 //!    программы ≥ 2 открытых валют) → СВОЯ книга вселенной (OWN, суд С-2г-1 Б1: книгу процесса рынка aqua_book.rs
-//!    вселенная не трогает); проверка и котировка пула вселенной (aqua_directory::identity) берут программу из неё,
-//!    только если книга рынка и dex.aqua_programs ребра не знают — кандидаты и решения рынка от вселенной не зависят;
+//!    вселенная не трогает); проверка и котировка пула вселенной (aqua_directory::identity) берут программу из неё
+//!    только в окружении вселенной (Ctx::universe, суд С-2г-2) и если книга рынка и dex.aqua_programs ребра не знают — кандидаты и решения рынка от вселенной не зависят;
 //! 4. пулы вселенной — каждая пара открытых валют программы, оба направления платежа (`first`): id ребра —
 //!    aqua::edge (тот же, что у кандидатов рынка aqua_directory::scan), ссылка — синглтон (движок, id); без предотбора
 //!    (у программы нет своего адреса с балансами — universe_state.rs Direct).
@@ -169,5 +169,10 @@ mod tests {
         assert_eq!((market.hashes().count(), market.pairs((x, y)).count()), (before, 0), "книга рынка не изменилась");
         let id = super::aqua::edge(h, (x, y), false);
         assert!(offer(chain, roles, id, (x, y)).is_some_and(|o| o.hash == h), "проверка пула вселенной находит программу");
+        // Суд С-2г-2: без признака «пул вселенной» (окружение рынка) ребро, известное лишь книге вселенной, — отказ.
+        let none = Book::default();
+        assert!(super::super::aqua_directory::lookup(chain, roles, id, (x, y), &none, false).is_none(), "пул рынка — отказ");
+        let uni = super::super::aqua_directory::lookup(chain, roles, id, (x, y), &none, true);
+        assert!(uni.is_some_and(|o| o.hash == h), "пул вселенной — программа из книги вселенной");
     }
 }

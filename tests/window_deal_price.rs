@@ -72,6 +72,7 @@ async fn start(d: &std::path::Path) -> (Core, Store, Db, arb::venues::bingx::ctx
             service: None,
             urgent: Default::default(),
             convert: false,
+            universe: false,
             place: arb::venues::bsc_dex::ctx::Place::BSC,
             chains: Default::default(),
             account: None,

@@ -207,7 +207,7 @@ fn deposit(
             ));
         }
     }
-    let mut open: Vec<(u64, Decimal, bool)> = st
+    let mut open: Vec<(u64, Range, bool)> = st
         .list
         .iter()
         .filter(|(_, e)| e.to == b.venue && same_asset(&e.asset, &b.asset))

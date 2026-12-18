@@ -59,7 +59,9 @@ pub fn build(
 ) -> Result<(Work, usize), String> {
     let prep = Book::prep(ctx, tokens)?;
     let mut w = Work::new(basis);
-    let snap = reg.snapshot();
+    // Решение 572 (этап 5, найдено тестом владельца): у реестра вселенной — свои пулы ∪ засев рынка (peer), как у
+    // graph::build; у рынка (peer = None) snapshot_all = snapshot, побайтно прежнее.
+    let snap = reg.snapshot_all();
     let n = snap.len();
     // Решение 336: при dex.graph_threads > 1 пулы оцениваются на нескольких потоках (своя подготовка глубины у потока),
     // применение к карте — по порядку снимка, как ниже: та же карта.

@@ -53,7 +53,7 @@ fn failed_wallet_is_skipped_none_read_is_zero() {
     assert_eq!(n, 2, "сбой пары пропустил весь кошелёк");
     assert!(held.contains(&USDT) && held.contains(&WBNB) && bad.is_empty());
     let (held, n, bad) = by_wallet(&bases, &[Err("откат".into()), Err("откат".into()), Ok(zero), Err("откат".into())]);
-    assert!(n == 1 && held.is_empty() && bad == vec![USDT], "база без ответа у всех — не названа: {bad:?}");
+    assert!(n == 1 && held.is_empty() && bad == vec![WBNB], "база без ответа у всех — не названа: {bad:?}");
     let (held, n, _) = by_wallet(&bases, &[Err("откат".into()), Err("откат".into())]);
     assert!(n == 0 && held.is_empty(), "ни один не прочитан — не 0");
 }

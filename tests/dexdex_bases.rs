@@ -8,8 +8,8 @@
 //!     кошелёк только с USDT → у всех сигналов режима кошелька база USDT (без проверки вселенная выбрала бы WBNB);
 //! (2) Б1, информационно — чистая прибыль в USD-монете сети лучшего сигнала круга у прежнего пути и пути вселенной при
 //!     ОДИНАКОВОМ верхе входа 100 USD (прежний — dex_dex.probe_input_base = 100 / курс базы, вселенная —
-//!     money.max_per_trade_usd = 100): строки «dexdex_profit:» в stderr (видны в логе CI); суд С-8-2 (Н-5) —
-//!     вселенная не ниже прежнего пути по сравнимым строкам;
+//!     money.max_per_trade_usd = 100): строки «dexdex_profit:» в stderr (видны в логе CI); суды С-8-2 (Н-5), С-8-5
+//!     (П2-7) — есть сигнал у прежнего пути — есть и у вселенной, и не ниже;
 //! (3) Н1 — тикер токена вселенной из symbol(): записанный ответ symbol() WBNB (tests/data/fstswap_weth_2026-11-14 —
 //!     «WBNB») разобран pools/universe_meta.rs take → база WBNB сигнала — «WBNB»; ответа нет — короткий адрес;
 //! (4) регресс (judge.md, этап 2г): для пулов рынка ноги, форма и шаги сделки цикла одинаковы при Ctx::universe = нет
@@ -67,6 +67,7 @@ async fn market(bases: &[Address], probe: Decimal) -> Parts {
         ("dex_dex.probe_input_base", json!(probe.to_string())),
         ("dex_dex.enum_max_branches", json!(100_000)),
         ("dex_dex.enum_max_ms", json!(60_000)),
+        ("dex_dex.max_cycles_memory", json!(1000)),
         ("money.max_per_trade_usd", json!(100)),
         ("dex.native_wrapped", json!(format!("{WBNB:#x}"))),
     ] {
@@ -132,7 +133,7 @@ fn circle(s: &cycle::CycleSignal) -> String {
 
 #[tokio::test]
 async fn usd_profit_same_cap_both_paths() {
-    let mut rows: BTreeMap<(String, String), (Option<Decimal>, Option<Decimal>)> = BTreeMap::new();
+    let mut rows: BTreeMap<(String, String), (Option<Option<Decimal>>, Option<Decimal>)> = BTreeMap::new();
     for (b, name) in [(USDT, "USDT"), (CAKE, "CAKE"), (WBNB, "WBNB")] {
         let p0 = market(&[b], Decimal::ONE).await;
         let rate = cycle_cost::rates(&p0.quoting(), b).await.expect("курс базы").base_usdt;
@@ -140,7 +141,7 @@ async fn usd_profit_same_cap_both_paths() {
         let mut q = p.quoting();
         q.plan_gas = Some(U256::from(GAS));
         for s in cycle_scan::scan(&q, U256::from(GAS)).await.expect("прежний проход") {
-            rows.entry((circle(&s), name.into())).or_default().0 = s.net_profit.map(|v| v * rate);
+            rows.entry((circle(&s), name.into())).or_default().0 = Some(s.net_profit.map(|v| v * rate));
         }
         for s in uni(&p, Some(vec![b])).await.into_iter().filter(|s| s.flash.is_none()) {
             rows.entry((circle(&s.sig), name.into())).or_default().1 = s.usd;
@@ -151,11 +152,10 @@ async fn usd_profit_same_cap_both_paths() {
         let _ = writeln!(err, "dexdex_profit: база {b} | {c} | прежний {old:?} | вселенная {new:?} (USD, верх входа 100)");
     }
     assert!(!rows.is_empty(), "ни одного сигнала ни у одного пути");
-    // Суд С-8-2 (Н-5): по сравнимым строкам вселенная не ниже прежнего пути (допуск — относительная погрешность счёта).
+    // Суды С-8-2 (Н-5), С-8-5 (П2-7): есть сигнал у прежнего пути — есть и у вселенной, и не ниже (допуск — погрешность).
     for ((c, b), (old, new)) in &rows {
-        if let (Some(o), Some(n)) = (old, new) {
-            assert!(*n >= *o - o.abs() * Decimal::new(1, 12), "база {b}, {c}: вселенная {n} ниже прежнего {o}");
-        }
+        let ok = old.is_none_or(|o| new.is_some_and(|n| o.is_none_or(|o| n >= o - o.abs() * Decimal::new(1, 12))));
+        assert!(ok, "база {b}, {c}: у вселенной {new:?} — нет сигнала или ниже прежнего {old:?}");
     }
 }
 

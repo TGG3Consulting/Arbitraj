@@ -8,7 +8,8 @@
 //!   Memory.held, по номеру блока головы).
 //! - Проверять нечего — не читать (Н-1): кошельков в списке нет или у всех допущен заёмщик (им только сигналы займа,
 //!   З3) — Ok(None), базы режима кошелька не ограничиваются (кошелька режима кошелька всё равно нет).
-//! - Сбойный кошелёк (ключ не введён, ответ его вызовов — откат) пропускается (Н-2); не прочитан ни один — Err:
+//! - Сбойный кошелёк (ключ не введён) и сбойная пара «кошелёк, база» (откат, ответ не по ABI) пропускаются (Н-2,
+//!   П2-1); не прочитан ни один кошелёк — Err (базы без единого ответа названы в причине):
 //!   вселенная не готова считать (universe_ready.rs) — проход циклов прежним путём по рынку, запись на переход.
 //!
 //! Кто вызывает: quote/cycle_scan_uni.rs, venue_scan.rs (refresh — до решения «готова»), universe_ready.rs (why).
@@ -38,20 +39,25 @@ pub fn held_from(answers: impl IntoIterator<Item = (Address, U256)>) -> HashSet<
     answers.into_iter().filter(|(_, u)| !u.is_zero()).map(|(t, _)| t).collect()
 }
 
-/// Что делает: разбор пачки по кошелькам (Н-2): у кошелька все ответы по ABI — его базы в итог; хоть один сбой —
-/// кошелёк пропущен. Принимает: число баз, базы, ответы (кошелёк за кошельком). Возвращает: (базы, прочитано
-/// кошельков). Ошибок нет.
-pub fn by_wallet(bases: &[Address], got: &[Answer]) -> (HashSet<Address>, usize) {
+/// Что делает: разбор пачки по кошелькам (Н-2; суд С-8-5, П2-1): сбой пары (кошелёк, база) пропускает только эту пару;
+/// кошелёк прочитан, если разобран хоть один его ответ. Принимает: базы, ответы (кошелёк за кошельком). Возвращает:
+/// (базы на кошельках, прочитано кошельков, базы без единого разобранного ответа). Ошибок нет.
+pub fn by_wallet(bases: &[Address], got: &[Answer]) -> (HashSet<Address>, usize, Vec<Address>) {
     let (mut out, mut read) = (HashSet::new(), 0);
+    let mut ok_base: HashSet<Address> = HashSet::new();
     for w in got.chunks(bases.len().max(1)) {
-        let units: Option<Vec<U256>> =
-            w.iter().map(|a| a.as_ref().ok().and_then(|b| IERC20::balanceOfCall::abi_decode_returns(b).ok())).collect();
-        if let Some(u) = units {
-            read += 1;
-            out.extend(held_from(bases.iter().copied().zip(u)));
+        let mut any = false;
+        for (b, a) in bases.iter().zip(w) {
+            if let Some(u) = a.as_ref().ok().and_then(|x| IERC20::balanceOfCall::abi_decode_returns(x).ok()) {
+                any = true;
+                ok_base.insert(*b);
+                out.extend(held_from([(*b, u)]));
+            }
         }
+        read += usize::from(any);
     }
-    (out, read)
+    let bad = bases.iter().copied().filter(|b| !ok_base.contains(b)).collect();
+    (out, read, bad)
 }
 
 /// Что делает: чтение (см. шапку). Принимает: котировку вселенной, базы. Возвращает: Held. Ошибок нет (Err — в Held).
@@ -82,7 +88,10 @@ pub async fn read(q: &Quoting, bases: &[Address]) -> Held {
         .collect();
     let mc = ctx.addr("dex.multicall3").map_err(|e| e.message)?;
     let got = if calls.is_empty() { Vec::new() } else { aggregate(ctx, mc, &calls).await.map_err(|e| e.message)? };
-    let (held, n) = by_wallet(bases, &got);
+    let (held, n, bad) = by_wallet(bases, &got);
+    if !bad.is_empty() && !owners.is_empty() {
+        why.push(format!("базы без ответа balanceOf ни у одного кошелька: {bad:?}"));
+    }
     if n == 0 {
         return Err(format!("балансы баз ни одного кошелька «DEX ↔ DEX» не прочитаны: {}", why.join("; ")));
     }

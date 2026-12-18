@@ -94,6 +94,7 @@ async fn market(dir: &str) -> Parts {
         ("dex_dex.probe_input_base", json!(100)),
         ("dex_dex.enum_max_branches", json!(100_000)),
         ("dex_dex.enum_max_ms", json!(60_000)),
+        ("dex_dex.max_cycles_memory", json!(1000)),
         ("money.max_per_trade_usd", json!(100)),
         ("dex.native_wrapped", json!(wbnb)),
     ] {

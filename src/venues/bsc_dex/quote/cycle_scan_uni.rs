@@ -90,9 +90,10 @@ pub async fn scan(
     let now = Events { checks: q.checks.generation(), settings: ctx.settings.generation(), graph: q.reg.version(), block, gas };
     let lenders = flash::lenders(ctx).unwrap_or_default();
     let bases = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).unwrap_or_default();
-    // Суд С-8-3: предел кругов — на каждую базу (base_tokens; с кредиторами — любая монета круга, база займа).
-    let per_base: std::collections::HashSet<Address> = bases.iter().copied().collect();
-    let keys = m.due(&now, max_cycles, lenders.is_empty().then_some(&per_base));
+    // Суды С-8-3, С-8-5: предел кругов — на каждую базу base_tokens (+ один общий на прочие базы займа); память —
+    // dex_dex.max_cycles_memory лучших по тому же правилу (вытесненный из расчёта круг не теряется).
+    let per_base = super::cycle_wait::BaseSet { listed: bases.iter().copied().collect(), loan: !lenders.is_empty() };
+    let keys = m.due(&now, (max_cycles, super::cycle_wait::memory_cap(ctx, max_cycles)?), &per_base);
     // Суд С-8-1 (Н1): тикеры безымянных токенов кругов — symbol() одной пачкой Multicall3 (pools/universe_meta.rs).
     let toks: Vec<Address> = keys.iter().filter_map(|k| m.kept.get(k)).flat_map(|k| k.steps.iter().map(|s| s.1)).collect();
     super::super::pools::universe_meta::names(ctx, &q.tokens, toks).await;

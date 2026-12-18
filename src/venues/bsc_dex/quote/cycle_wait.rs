@@ -19,7 +19,7 @@
 //!
 //! Кто вызывает: quote/cycle_scan_uni.rs, pools/universe_select.rs, parts_universe.rs (поле).
 //! От чего зависит: core/types (PoolRef).
-//! Настройки: нет (размер — dex_dex.max_cycles передаёт вызывающий).
+//! Настройки: dex_dex.max_cycles_memory (memory_cap; суд С-8-5); dex_dex.max_cycles передаёт вызывающий.
 
 use std::collections::{HashMap, HashSet};
 
@@ -92,6 +92,37 @@ impl Kind {
     }
 }
 
+/// Базы предела кругов (суды С-8-3, С-8-5): перечисленные (dex_dex.base_tokens) и признак режима займа (прочие базы —
+/// один общий предел).
+pub struct BaseSet {
+    pub listed: HashSet<Address>,
+    pub loan: bool,
+}
+
+impl BaseSet {
+    /// Что делает: `cap` лучших кругов на каждую перечисленную базу и `cap` общих на прочие базы займа (объединение, в
+    /// порядке `v`). Счёт по базе — по всем лучшим кругам с ней: круг среди `cap` лучших у базы t, если лучших кругов
+    /// с t до него меньше `cap`. Ошибок нет.
+    pub fn top(&self, v: &[(&Vec<u8>, &Kept)], cap: usize) -> Vec<Vec<u8>> {
+        let mut seen: HashMap<Address, usize> = HashMap::new();
+        let mut other = 0usize;
+        let mut out = Vec::new();
+        for (key, k) in v {
+            let toks: HashSet<Address> = k.steps.iter().map(|s| s.1).collect();
+            let listed: Vec<Address> = toks.iter().copied().filter(|t| self.listed.contains(t)).collect();
+            let loan = self.loan && toks.len() > listed.len();
+            if listed.iter().any(|t| seen.get(t).copied().unwrap_or(0) < cap) || (loan && other < cap) {
+                out.push((*key).clone());
+            }
+            for t in listed {
+                *seen.entry(t).or_default() += 1;
+            }
+            other += usize::from(loan);
+        }
+        out
+    }
+}
+
 impl Memory {
     /// Круги с изменившимся пулом — из памяти (перебор найдёт заново). Ошибок нет.
     pub fn drop_changed(&mut self, changed: &HashSet<PoolRef>) {
@@ -103,33 +134,20 @@ impl Memory {
         self.kept.insert(key, Kept { steps, rate, deep, wait: None });
     }
 
-    /// Готовые и ждущие с наступившим событием — к расчёту в этом проходе. Суд С-8-3 (Г2 review-8): предел
-    /// dex_dex.max_cycles — на КАЖДУЮ базу, как у прежнего пути (cycle_scan.rs: лучшие по курсу круга на базу): круг
-    /// остаётся, если он среди `cap` лучших (все стороны глубокие, курс круга, ключ) хотя бы у одной своей базы из
-    /// `bases` (None — любой токен круга: режим займа берёт базой любую монету); к расчёту — объединение. Отдельно у
-    /// готовых и у ждущих; остальные уходят из памяти. Возвращает: ключи к расчёту, лучшие первыми. Ошибок нет.
-    pub fn due(&mut self, now: &Events, cap: usize, bases: Option<&HashSet<Address>>) -> Vec<Vec<u8>> {
+    /// Готовые и ждущие с наступившим событием — к расчёту в этом проходе. Суды С-8-3, С-8-5 (П2-5, П2-6): предел — на
+    /// КАЖДУЮ базу, как у прежнего пути (лучшие по: все стороны глубокие, курс круга, ключ): к расчёту — `cap` лучших
+    /// на каждую базу из `b.listed` (dex_dex.base_tokens) и, в режиме займа (`b.loan`), ещё `cap` общих на все прочие
+    /// базы займа; память держит `keep` лучших по тому же правилу (dex_dex.max_cycles_memory ≥ cap): круг, вытесненный
+    /// из расчёта, с неизменёнными пулами остаётся и считается, когда лучший перед ним ухудшился. Отдельно у готовых и
+    /// ждущих. Возвращает: ключи к расчёту, лучшие первыми. Ошибок нет.
+    pub fn due(&mut self, now: &Events, (cap, keep): (usize, usize), b: &BaseSet) -> Vec<Vec<u8>> {
         let order = |m: &HashMap<Vec<u8>, Kept>, waiting: bool| {
             let mut v: Vec<(&Vec<u8>, &Kept)> = m.iter().filter(|(_, k)| k.wait.is_some() == waiting).collect();
             v.sort_by(|a, b| b.1.deep.cmp(&a.1.deep).then(b.1.rate.total_cmp(&a.1.rate)).then(a.0.cmp(b.0)));
-            // Счёт по базе — по всем лучшим кругам с этой базой (и не оставленным): круг среди cap лучших у базы t,
-            // если лучших кругов с t до него меньше cap.
-            let mut seen: HashMap<Address, usize> = HashMap::new();
-            let mut keep = Vec::new();
-            for (key, k) in v {
-                let toks: HashSet<Address> =
-                    k.steps.iter().map(|s| s.1).filter(|t| bases.is_none_or(|b| b.contains(t))).collect();
-                if toks.iter().any(|t| seen.get(t).copied().unwrap_or(0) < cap) {
-                    keep.push(key.clone());
-                }
-                for t in toks {
-                    *seen.entry(t).or_default() += 1;
-                }
-            }
-            keep
+            (b.top(&v, keep), b.top(&v, cap))
         };
-        let (ready, waiting) = (order(&self.kept, false), order(&self.kept, true));
-        let alive: HashSet<&Vec<u8>> = ready.iter().chain(&waiting).collect();
+        let ((ready_keep, ready), (wait_keep, waiting)) = (order(&self.kept, false), order(&self.kept, true));
+        let alive: HashSet<&Vec<u8>> = ready_keep.iter().chain(&wait_keep).collect();
         self.kept.retain(|k, _| alive.contains(k));
         let mut out: Vec<Vec<u8>> = ready;
         for k in waiting {
@@ -165,4 +183,14 @@ impl Memory {
         }
         (pools, tokens)
     }
+}
+
+/// Суд С-8-5: dex_dex.max_cycles_memory — не меньше dex_dex.max_cycles. Ошибки: NotConfigured — не задана или меньше.
+pub fn memory_cap(ctx: &super::super::ctx::Ctx, cap: usize) -> crate::gateway::errors::GatewayResult<usize> {
+    let n = usize::try_from(ctx.int("dex_dex.max_cycles_memory")?).unwrap_or(0);
+    if n < cap {
+        let why = format!("dex_dex.max_cycles_memory {n} меньше dex_dex.max_cycles {cap}");
+        return Err(ctx.not_set("dex_dex.max_cycles_memory", &why));
+    }
+    Ok(n)
 }

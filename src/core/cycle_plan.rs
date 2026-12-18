@@ -94,17 +94,18 @@ pub(crate) fn restore_chain(d: &mut super::deal::Deal) {
 /// План. Принимает: ядро, цикл, бюджет USDT (None — по лимитам money.* и режиму). Возвращает: план.
 /// Ошибки: текст причины (настройка не задана, нет бюджета, нет баланса, ниже порога, расчёт невозможен).
 pub async fn plan(core: &Core, c: &DexCycle, budget: Option<Decimal>) -> Result<CyclePlan, String> {
-    plan_as(core, c, budget, None).await
+    plan_as(core, c, budget, None).await.map_err(String::from)
 }
 
 /// Решения 567, 573: план на заданном кошельке (X > 1 — выбран cycle_wallets.rs; None — строка маппинга, как раньше);
-/// режим займа (c.flash) — части cycle_plan_flash.rs. Принимает и ошибки: как plan.
+/// режим займа (c.flash) — части cycle_plan_flash.rs. Принимает: как plan. Ошибки: PlanErr — NoBase (у кошелька нет
+/// свободной базы — суд С-8-5, П2-3: по виду, не по тексту) или Other (прочие причины, текст как раньше).
 pub async fn plan_as(
     core: &Core,
     c: &DexCycle,
     budget: Option<Decimal>,
     wallet: Option<crate::core::types::DexAccountId>,
-) -> Result<CyclePlan, String> {
+) -> Result<CyclePlan, super::cycle_pick_base::PlanErr> {
     let flash = c.flash.is_some();
     let s = &core.inner.deps.settings;
     let v = &c.venue;
@@ -156,10 +157,10 @@ pub async fn plan_as(
     let wallet = probe.wallet_base.unwrap_or_default() - held;
     if !flash && wallet <= Decimal::ZERO {
         if held > Decimal::ZERO {
-            let tail = super::cycle_pick_base::NO_BASE_TAIL;
-            return Err(format!("база кошелька в обмене выручки ({held} {}){tail}", c.base_ticker));
+            let why = format!("база кошелька в обмене выручки ({held} {}) — вход цикла 0", c.base_ticker);
+            return Err(super::cycle_pick_base::PlanErr::NoBase(why)); // суд С-8-5 (П2-3): вид отказа
         }
-        return Err(super::cycle_pick_base::no_base(&c.base_ticker)); // суд С-8-2: по тексту — следующий кошелёк
+        return Err(super::cycle_pick_base::PlanErr::NoBase(super::cycle_pick_base::no_base(&c.base_ticker)));
     }
     let (cap, step) = if flash {
         let b = super::cycle_plan_flash::cap(budget, &probe, &c.base_ticker)?;
@@ -225,7 +226,8 @@ pub async fn plan_as(
             m,
             "подбор входа цикла",
             &cash,
-        ));
+        )
+        .into());
     }
     let q = found.best.data;
     // Порог в USDT (решение 124): одна настройка для базовых USDT и WBNB; в базовую — по курсу пулов адаптера.
@@ -238,7 +240,8 @@ pub async fn plan_as(
             c.base_ticker,
             q.net_base,
             profit_usd.round_dp(6)
-        ));
+        )
+        .into());
     }
     let by_profit = if flash {
         super::cycle_plan_flash::by_profit(&q, min_usd)

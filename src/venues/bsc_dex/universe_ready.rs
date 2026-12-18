@@ -15,7 +15,7 @@
 //! От чего зависит: ctx.rs (чтение настроек, журнал), parts_universe.rs (Universe.tokens, reg), tokens.rs (usdt,
 //! decimals_known), pools/{graph_read (active, usable), graph_snap (basis снимка)}.rs,
 //! pools/universe.rs (KIND журнала).
-//! Настройки: dex_dex.enum_max_branches, dex_dex.enum_max_ms, money.max_per_trade_usd, venue.quote_asset /
+//! Настройки: dex_dex.enum_max_branches, dex_dex.enum_max_ms, dex_dex.max_cycles_memory (суд С-8-5), money.max_per_trade_usd, venue.quote_asset /
 //! dex.settlement_contract (якорь — через Tokens::usdt), dex.graph_background, dex.graph_max_lag_ms (через graph_read).
 
 use std::collections::HashMap;
@@ -28,6 +28,8 @@ use super::parts_universe::Universe;
 
 /// Последнее решение по площадке: готова ли вселенная считать.
 static LAST: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Default::default);
+/// Суд С-8-5 (П2-2): последнее решение проверки балансов баз по площадке — причина «не готова» (готова — записи нет).
+static WHY: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
 
 /// Что делает: почему вселенная не готова считать (см. шапку). Принимает: окружение площадки, вселенную.
 /// Возвращает: None — готова; Some(причина). Ошибок нет.
@@ -51,12 +53,29 @@ pub fn why_not(ctx: &Ctx, u: &Universe) -> Option<String> {
     // сборки, после смены якоря и при отставании снимка. decimals якоря — известные токенам вселенной; не известны —
     // из basis снимка (сверяется адрес; полная сверка decimals — в проходе). Свой сеанс без фонового графа строит
     // граф в проходе — условия нет.
-    // Суд С-8-2: балансы баз ни одного кошелька «DEX ↔ DEX» не прочитаны (последнее чтение прохода, cycle_held.rs) —
-    // база режима кошелька не сверяется: не готова, прежний путь (замок памяти занят проходом — решение прежнее).
-    if let Ok(m) = u.scan.try_lock()
-        && let Some(w) = super::quote::cycle_held::why(&m)
+    // Суд С-8-5 (П2-5): память лучших кругов на базу — dex_dex.max_cycles_memory ≥ dex_dex.max_cycles.
+    if let Ok((_, cap)) = super::quote::cycle_scan::limits(ctx)
+        && let Err(e) = super::quote::cycle_wait::memory_cap(ctx, cap)
     {
-        return Some(w);
+        return Some(e.message);
+    }
+    // Суд С-8-2: балансы баз ни одного кошелька «DEX ↔ DEX» не прочитаны (последнее чтение прохода, cycle_held.rs) —
+    // база режима кошелька не сверяется: не готова, прежний путь. Суд С-8-5 (П2-2): замок памяти занят проходом —
+    // решение этой проверки прежнее (последнее, записанное при свободном замке, с его причиной).
+    let held = match u.scan.try_lock() {
+        Ok(m) => {
+            let w = super::quote::cycle_held::why(&m);
+            let mut last = WHY.lock().unwrap_or_else(|p| p.into_inner());
+            match &w {
+                Some(x) => last.insert(ctx.place.id.to_string(), x.clone()),
+                None => last.remove(ctx.place.id),
+            };
+            w
+        }
+        Err(_) => WHY.lock().unwrap_or_else(|p| p.into_inner()).get(ctx.place.id).cloned(),
+    };
+    if held.is_some() {
+        return held;
     }
     if super::pools::graph_read::active(ctx, &u.reg) {
         let bg = u.reg.graph_cache().bg();

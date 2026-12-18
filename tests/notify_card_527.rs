@@ -6,6 +6,8 @@
 //! случай с DEX-шагом и застрявшей монетой — PIG 09.11 (сделка 20261109202626272PIG, mexc → bsc_dex, куплено
 //! 7453353189, зачислено 7065220091, отказ продажи из журнала бота; числа — из tests/remeasure_247.rs и
 //! tests/notify_alert_251.rs). Запись и карточка строятся кодом ядра (manual_rows::alert_record, deal_card::card).
+//! Перенос 527 в линию 1218: сделка цикла DEX ↔ DEX (core/cycle_deal.rs: buy_on = sell_on = площадка DEX, переводов
+//! нет) — «Путь» из одной площадки (тот же PIG, форма сделки цикла: М, проверено только тестами, теоретически).
 
 use std::str::FromStr;
 
@@ -130,4 +132,19 @@ fn batch_has_card_or_falls_back_whole() {
         assert!(fits(&t), "с карточками — только в пределе");
         recs.push(record(&format!("a{}", recs.len())));
     }
+}
+
+/// Перенос 527: у сделки цикла DEX ↔ DEX покупка и продажа на одной площадке DEX, переводов нет — путь из одной
+/// площадки, без «(план)» у закрытой сделки.
+#[test]
+fn cycle_deal_path_is_one_dex() {
+    let mut x = pig();
+    x.direction.buy_on = v("bsc_dex");
+    x.direction.sell_on = v("bsc_dex");
+    x.transfers.clear();
+    x.qty = Decimal::ZERO;
+    x.step = Step::Closed;
+    let c = arb::core::deal_card::card(&x);
+    assert_eq!(c.path, "DEX", "{c:?}");
+    assert!(c.now.starts_with("монет нет"), "{c:?}");
 }

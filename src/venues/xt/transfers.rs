@@ -42,12 +42,9 @@ const WITHDRAW_GAP: Duration = Duration::from_millis(1000);
 static LAST: LazyLock<Mutex<Option<Instant>>> = LazyLock::new(|| Mutex::new(None));
 
 /// Ждёт очереди /v4/withdraw (1 запрос в секунду). Ошибок нет.
+/// Решение 516: признак «запрос начат» (gateway/request_start.rs); замок отпускается до HTTP, как раньше.
 async fn turn() {
-    let mut last = LAST.lock().await;
-    if let Some(at) = *last {
-        tokio::time::sleep_until(at + WITHDRAW_GAP).await;
-    }
-    *last = Some(Instant::now());
+    drop(crate::gateway::request_start::turn(&LAST, WITHDRAW_GAP).await);
 }
 
 /// Вывод. Принимает: запрос ядра (сеть — chain). Возвращает: перевод Pending с id XT.

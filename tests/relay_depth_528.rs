@@ -11,7 +11,7 @@
 //!   исключает перегон с KuCoin (только при venue.withdraw_ready_wait_ms; проверка — чистая функция held);
 //! • кнопка «Продать и перегнать» (И1 не применяется): BANK 033842199 03:42:54 «здесь 460.85, gate 457.45» — здесь,
 //!   как раньше; BANK 035441874 03:56:52 «здесь 749.16», целей нет — здесь;
-//! • разбор withdraw_ready KuCoin / Bybit / OKX — примеры ответов официальной документации;
+//! • разбор withdraw_ready KuCoin (решение 529: main + trade) / Bybit / OKX — примеры ответов официальной документации;
 //! • route_funds: пауза до пополнения, счётчик против гонки, снятие.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core (relay_pick, relay_part, relay_reserve, relay_locked, manual_relay, route_funds, deal),
@@ -135,8 +135,25 @@ fn withdraw_ready_doc_examples() {
         "limitQuotaCurrencyAmount":"999999.00000000","usedQuotaCurrencyAmount":"0","remainAmount":"15.79590095",
         "availableAmount":"0","withdrawMinFee":"0.0005","innerWithdrawMinFee":"0","withdrawMinSize":"0.001",
         "isWithdrawEnabled":true,"precision":8,"chain":"BTC","reason":null,"lockedAmount":"0"});
-    let r = arb::venues::kucoin::withdraw_ready::parse(&ex, d("0.001")).unwrap();
-    assert_eq!((r.ready, r.free), (Some(false), Some(Decimal::ZERO)));
+    // Решение 529: свободно = main + trade (trade — при venue.withdraw_from_trade). ПРИМЕР ДОКУМЕНТАЦИИ, НЕ ЗАПИСЬ:
+    // x-response-example «Get Account List - Spot» (spec/rest/api/openapi-account-account.json, api-3470125) —
+    // USDT trade available 26.66759503, main available 0.01, holds 0. Склейка двух примеров (квота — из одного,
+    // счета — из другого), а не ответ одной минуты (docs/TASKS.md 529-а).
+    let acc = json!([{"id":"548674591753","currency":"USDT","type":"trade","balance":"26.66759503",
+        "available":"26.66759503","holds":"0"},{"id":"63355cd156298d0001b66e61","currency":"USDT","type":"main",
+        "balance":"0.01","available":"0.01","holds":"0"}]);
+    let avail = |t: &str| -> Decimal {
+        acc.as_array().unwrap().iter().filter(|b| b["type"] == t)
+            .map(|b| d(b["available"].as_str().unwrap())).sum()
+    };
+    let (trade, main) = (avail("trade"), avail("main"));
+    let kd = arb::venues::kucoin::withdraw_ready::decide;
+    let r = kd(&ex, trade, main, true, d("26.67759503")).unwrap();
+    assert_eq!((r.ready, r.free), (Some(true), Some(d("26.67759503"))));
+    let r = kd(&ex, trade, main, true, d("26.67759504")).unwrap();
+    assert_eq!(r.ready, Some(false));
+    let r = kd(&ex, trade, main, false, d("0.01")).unwrap();
+    assert_eq!((r.ready, r.free), (Some(true), Some(d("0.01"))));
     // Bybit: пример «Get Withdrawable Amount».
     let by = json!({"limitAmountUsd":"595051.7","withdrawableAmount":{
         "FUND":{"coin":"USDT","withdrawableAmount":"155805.847","availableBalance":"155805.847"},

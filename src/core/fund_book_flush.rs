@@ -5,7 +5,8 @@
 //! перепишет новый, Done-надгробие не воскреснет). Ошибка записи — журнал Error core.fund_book и тревога (первая неудача
 //! ключа), снимок возвращается в очередь; повтор через fund_book.write_retry_ms (не задана — при следующем пробуждении).
 //! Старт: строки fund_book → книга (VER = максимум + 1), затем старые строки kucoin_return_funding (import_legacy) —
-//! до возобновления возвратов; прерванные шаги — Unknown и сверка (fund_book_restart.rs); затем задача писателя и
+//! до возобновления возвратов; записи старого учёта — «не проверены» до покрытия фактом (fund_book_legacy_check.rs,
+//! решение 523); прерванные шаги — Unknown и сверка (fund_book_restart.rs); затем задача писателя и
 //! задача тревог (fund_book_alert.rs). Штатная остановка дописывает очередь (drain, core/shutdown.rs).
 //! Кто вызывает: core/engine.rs (start — до ledger::load), core/shutdown.rs (drain).
 //! От чего зависит: persist.rs, cash_return_funding.rs (import_legacy), fund_book_alert.rs, gateway/fund_book*.rs.
@@ -55,10 +56,13 @@ pub async fn start(core: &Core) {
         Ok(keys) => loaded.extend(keys),
         Err(e) => log(core, format!("старые записи kucoin_return_funding не прочитаны: {e}")).await,
     }
+    // Решение 523: старые записи kucoin_return_funding не считаются чужими, пока не покрыты фактом (фоном).
+    let legacy = super::fund_book_legacy_check::hold(core).await;
     // Б1: прерванные перезапуском шаги — Unknown сразу (до сделок), сверка по метке / истории — фоном.
     let keys = super::fund_book_restart::mark_interrupted(loaded);
     STATE.lock().await.0 = written;
     tokio::spawn(super::fund_book_restart::reconcile(core.clone(), keys));
+    tokio::spawn(super::fund_book_legacy_check::verify(core.clone(), legacy));
     tokio::spawn(run(core.clone()));
     tokio::spawn(super::fund_book_alert::run(core.clone()));
 }

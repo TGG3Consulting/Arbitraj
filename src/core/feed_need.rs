@@ -28,7 +28,13 @@ fn on(d: &Direction, v: &VenueId) -> bool {
 pub fn needed(core: &Core, venue: &VenueId) -> HashSet<String> {
     let mut assets: Vec<Asset> = rd(&core.inner.spreads)
         .iter()
-        .filter(|(d, s)| on(d, venue) && matches!(s.state, State::Holding | State::Candidate))
+        .filter(|(d, s)| {
+            on(d, venue)
+                && matches!(
+                    s.state,
+                    State::Holding | State::Candidate | State::FundsWait { .. }
+                )
+        })
         .map(|(d, _)| d.asset.clone())
         .collect();
     assets.extend(

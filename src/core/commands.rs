@@ -256,6 +256,9 @@ impl Core {
             r.chain_off.clear();
             // Решение 536: отметки стопа сетей по правилу — вместе со стопами.
             r.chain_rule.clear();
+            drop(r);
+            // Решение 528: «Старт» снимает паузы «ждёт пополнения» (route_funds.rs).
+            super::route_funds::clear();
         }
         let t = risk::set_mode(self, mode, Some(reason.into()));
         self.inner
@@ -276,6 +279,10 @@ impl Core {
     /// Ошибки: текст — сетей меньше двух или такой сети нет у площадок DEX.
     pub async fn set_chain_by(&self, chain: &str, run: bool, who: &str) -> Result<String, String> {
         let t = super::chain_run::set(self, chain, run, who)?;
+        if run {
+            // Решение 528, Т2 (владелец 18.12): «Старт <сеть>» снимает паузы «ждёт пополнения» своей сети.
+            super::route_funds::clear_chain(self, chain);
+        }
         self.inner
             .deps
             .log(Level::Info, "core.control", None, &t, None)

@@ -6,7 +6,7 @@
     обновлений подряд выше порога, с какого времени и время обновления. Рядом с точной ценой — коротко
     (6 значащих). Данные — те же SpreadView из GET /api/spreads и сообщений spread (без новых полей бэкенда); окно обновляется вживую.
   Кто вызывает: components/LiveCoins.svelte.
-  От чего зависит: lib/coreLabels.js, lib/coinNames.svelte.js, lib/fmt.js, lib/labels.js, components/Modal.svelte, CopyAddr.svelte.
+  От чего зависит: lib/coreLabels.js, lib/coinNames.svelte.js, lib/fmt.js, lib/labels.js, lib/api.js, components/Modal.svelte, CopyAddr.svelte.
   Настройки: нет.
 -->
 <script>
@@ -17,12 +17,24 @@
   import { showTime } from '../lib/labels.js';
   import Modal from './Modal.svelte';
   import CopyAddr from './CopyAddr.svelte';
+  import { request } from '../lib/api.js';
 
   /**
    * row — строка монеты (liveGrid.coinRows); legs — направления колонок [{buy, sell, key}];
    * missing(row, leg) — причина, если направления нет в данных; onclose() — закрыть окно.
    */
   let { row, legs, missing, onclose } = $props();
+
+  // Решение 528: «Снять паузу» направления, ждущего пополнения биржи покупки (POST /api/route_funds/release).
+  let released = $state('');
+  async function releaseFunds(venue) {
+    try {
+      const r = await request('POST', '/api/route_funds/release', { venue });
+      released = `пауза снята, направлений: ${r.released}`;
+    } catch (e) {
+      released = `ошибка: ${e.message ?? e}`;
+    }
+  }
 </script>
 
 <Modal title={coinName(row.asset)} {onclose}>
@@ -44,6 +56,13 @@
           {#if why.length}
             <dt>Причина</dt>
             <dd><ul class="why">{#each why as line, i (i)}<li>{line}</li>{/each}</ul></dd>
+          {/if}
+          {#if v.state?.FundsWait}
+            <dt>Пауза</dt>
+            <dd>
+              <button onclick={() => releaseFunds(v.state.FundsWait.venue)}>Снять паузу</button>
+              {#if released}<span class="muted"> {released}</span>{/if}
+            </dd>
           {/if}
           <dt>Спред</dt>
           <dd><code>{v.spread_pct ?? '—'}</code>{v.spread_pct != null ? ' %' : ''}</dd>

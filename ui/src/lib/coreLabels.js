@@ -59,6 +59,8 @@ export function spreadState(s) {
   if (s?.Cooldown) return { text: `пауза до ${showTime(s.Cooldown.until)}`, cls: 'muted' };
   // Решение 61: налоги монеты ещё не проверены — строка видна, торговли нет (текст ядра уже с причиной).
   if (s?.TaxesNotChecked !== undefined) return { text: s.TaxesNotChecked, cls: 'warn-text' };
+  // Решение 528: покупка отказана «не хватает средств» — направление ждёт пополнения биржи покупки.
+  if (s?.FundsWait) return { text: `ждёт пополнения ${s.FundsWait.venue} с ${showTime(s.FundsWait.since)}`, cls: 'warn-text' };
   return { text: JSON.stringify(s), cls: '' };
 }
 
@@ -75,6 +77,7 @@ export function spreadShort(s) {
   if (s?.NotConfigured !== undefined) return { text: 'не задано', cls: 'unset', icon: '?' };
   if (s?.Cooldown) return { text: 'пауза', cls: 'muted', icon: '‖' };
   if (s?.TaxesNotChecked !== undefined) return { text: 'налоги не проверены', cls: 'warn-text', icon: '…' };
+  if (s?.FundsWait) return { text: 'ждёт пополнения', cls: 'warn-text', icon: '‖' };
   return { text: JSON.stringify(s), cls: '', icon: '' };
 }
 
@@ -87,6 +90,7 @@ export function spreadReason(s) {
   if (s?.NotConfigured !== undefined) return s.NotConfigured;
   if (s?.Cooldown) return `пауза до ${showTime(s.Cooldown.until)}`;
   if (s?.TaxesNotChecked !== undefined) return s.TaxesNotChecked;
+  if (s?.FundsWait) return `ждёт пополнения ${s.FundsWait.venue} с ${showTime(s.FundsWait.since)}`;
   return null;
 }
 

@@ -57,7 +57,12 @@ pub(super) async fn settled(core: &Core, deal: &Deal, quote: Quoted) -> Quoted {
     if !super::manual_price::needs_individual_return(core, deal) {
         return Ok((net, q, book));
     }
-    let cash = super::manual_price::sale_cash(core, &deal.at, deal.qty * q.avg_price, &q.costs)?;
+    let cash = super::manual_price::sale_cash(
+        core,
+        &deal.at,
+        super::relay_part::qty(deal) * q.avg_price,
+        &q.costs,
+    )?;
     let net = super::manual_price::individual_value(core, deal, &deal.at, net, cash).await?;
     Ok((net, q, book))
 }

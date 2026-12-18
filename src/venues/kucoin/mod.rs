@@ -68,6 +68,7 @@ pub mod user_stream;
 pub mod user_stream_conn;
 pub mod wallet;
 pub mod withdraw_quota;
+pub mod withdraw_ready;
 pub mod ws;
 pub mod ws_conn;
 pub mod ws_fast;
@@ -393,6 +394,16 @@ impl Venue for Kucoin {
     /// Решение 166: удержание вывода котируемой монеты — квота вывода (lockedAmount), withdraw_quota.rs.
     async fn withdraw_hold(&self, quote: &str) -> GatewayResult<crate::core::types::WithdrawHold> {
         withdraw_quota::withdraw_hold(&self.ctx, quote).await
+    }
+
+    /// Решение 528: готовность вывода — квота вывода availableAmount (только чтение), withdraw_ready.rs.
+    async fn withdraw_ready(
+        &self,
+        asset: &crate::core::types::Asset,
+        amount: Decimal,
+        wait: std::time::Duration,
+    ) -> GatewayResult<crate::core::types::WithdrawReady> {
+        withdraw_ready::wait(&self.ctx, asset, amount, wait).await
     }
 
     /// Решение 144: все счета KuCoin для панели «Балансы» — all_balances.rs (только чтение).

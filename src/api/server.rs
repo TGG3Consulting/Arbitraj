@@ -20,7 +20,7 @@ use super::state::AppState;
 use super::{
     balances, borrower, cash_transfer, check, coins, control, core_api, delist, deposit_hold, dex, dex_dry,
     dex_executor, dex_graph, dex_key, episodes, first_run, journal, pool_cond_stat, raw_log,
-    report, rules, rules_meta, secrets, settings, settings_io, static_ui, tip_share, uncapped,
+    report, route_funds, rules, rules_meta, secrets, settings, settings_io, static_ui, tip_share, uncapped,
     venues, wallet_queue, wallets, wallets_dex, wallets_list, windows, ws,
 };
 
@@ -60,6 +60,8 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         )
         .route("/api/venues/{id}/tip-share", get(tip_share::state))
         .route("/api/venues/{id}/tip-share/reset", post(tip_share::reset))
+        .route("/api/route_funds", get(route_funds::list))
+        .route("/api/route_funds/release", post(route_funds::release))
         .route(
             "/api/venues/{id}/pool-cond-stat",
             get(pool_cond_stat::state),

@@ -240,6 +240,8 @@ pub(super) async fn sell(
     rule: Rule,
 ) {
     let (v, a) = (deal.at.clone(), deal.held_asset().clone());
+    // Решение 528: количество ордера — под пределом доступной части (relay_part.rs; нет предела — deal.qty).
+    let qty = super::relay_part::qty(&deal);
     let mut seen = None;
     let mut gas = Vec::new();
     // Решение 464: возраст котировки к отправке ордера; замер ордера по шагам (log.step_timing, как у покупки —
@@ -256,7 +258,7 @@ pub(super) async fn sell(
             deal.invested,
             deal.result_if(value),
             q.at,
-            deal.qty.checked_mul(q.avg_price).map(|v| (Side::Sell, v)),
+            qty.checked_mul(q.avg_price).map(|v| (Side::Sell, v)),
         )
     });
     let trade = super::trade_ops::trade_seen(
@@ -265,7 +267,7 @@ pub(super) async fn sell(
         &v,
         &a,
         Side::Sell,
-        deal.qty,
+        qty,
         q.route.clone(),
         q.avg_price,
         // Решение 262: худший уровень плана — только у покупки; продажа — по текущему стакану.

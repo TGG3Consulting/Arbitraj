@@ -364,7 +364,15 @@ pub async fn deal_quote(
     // t78: продажа ЭТОЙ сделки — адаптер DEX берёт её налоги, перепроверенные кошельком сделки (gateway/exit_scope.rs).
     // Решение 496: котировка продажи сделки — под номером ступени цены газа повторной продажи (план = факт: газ
     // считается по цене, с которой уйдёт транзакция).
-    let quote = sell_quote_of(core, acc.as_ref(), v, a, deal.qty, Some(&deal.id));
+    // Решение 528: продажа доступной части здесь — количество под пределом части (relay_part.rs; нет предела — deal.qty).
+    let quote = sell_quote_of(
+        core,
+        acc.as_ref(),
+        v,
+        a,
+        super::relay_part::qty(deal),
+        Some(&deal.id),
+    );
     crate::gateway::exit_scope::rung_scope(deal.exit_misses, quote)
         .await
         .map(|(_, quote)| quote)

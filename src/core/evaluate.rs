@@ -112,7 +112,14 @@ pub async fn evaluate(
             None => Some(&dir.buy_on).filter(|v| super::daily_venue::is_dex(core, &v.0)),
         };
         let params = Params::read_at(&core.inner.deps.settings, dex);
+        // Решение 528: пауза до пополнения биржи покупки — читается до замка сигналов (свой замок, route_funds.rs).
+        let funds = super::route_funds::waiting(&dir);
         let mut view = lk(&core.inner.signals).update_with(&dir, prices, &params, now, &ctx);
+        if view.state == State::Candidate
+            && let Some((venue, since)) = funds
+        {
+            view.state = State::FundsWait { venue, since };
+        }
         if let Some(w) = &waiting {
             view.state = State::TaxesNotChecked(w.clone());
         }
@@ -225,5 +232,6 @@ pub fn state_text(s: &State) -> String {
         State::Cooldown { until } => format!("пауза направления до {until}"),
         State::Candidate => "кандидат".into(),
         State::TaxesNotChecked(e) => e.clone(),
+        State::FundsWait { venue, since } => format!("ждёт пополнения {} с {since}", venue.0),
     }
 }

@@ -60,6 +60,11 @@ pub enum State {
     Candidate,
     /// Налоги монеты ещё не проверены (решение 30): строка видна, торговли нет — причина ожидания.
     TaxesNotChecked(String),
+    /// Решение 528: покупка на бирже A отказана «не хватает средств» — направление ждёт пополнения A (route_funds.rs).
+    FundsWait {
+        venue: crate::core::types::VenueId,
+        since: DateTime<Utc>,
+    },
 }
 
 /// Строка «Живого экрана».

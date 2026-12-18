@@ -15,9 +15,11 @@
 //!   рынка — Rates::new_split, З1); служба не идёт — Parts::quoting(), как раньше (суд С-5-1, Б1).
 //!
 //! - cex_configured — режим «с биржами / без бирж» по конфигурации (суд по review-2b, небл.).
+//! - этап 7 (суд С-7-1, Б1): live — ещё и «вселенная готова считать» (universe_ready.rs).
 //!
 //! Кто вызывает: resubscribe.rs, pools/universe_live.rs, venue.rs.
-//! От чего зависит: parts.rs, parts_universe.rs, node/{heads, receipts, events_lag}.rs, pools/listen.rs, quote/mod.rs.
+//! От чего зависит: parts.rs, parts_universe.rs, universe_ready.rs, node/{heads, receipts, events_lag}.rs, pools/listen.rs,
+//! quote/mod.rs.
 //! Настройки: нет.
 
 use std::sync::Arc;
@@ -92,9 +94,12 @@ pub fn cex_configured(ctx: &super::ctx::Ctx) -> Option<bool> {
 
 /// Этап 5 (суды С-5-1 Б1, С-5-2 П1–П2): путь вселенной для циклов — свой сеанс (own, экземпляр без бирж) или фоновый
 /// граф вселенной ВКЛЮЧЁН и запущен её сеансом (graph_read::active: dex.graph_background = да и владелец — снимок без
-/// построения в проходе). Иначе проход циклов — прежним путём, граф вселенной не строится. Ошибок нет.
+/// построения в проходе) И вселенная готова считать (суд С-7-1, Б1 — universe_ready.rs: заданы enum_*, верх входа,
+/// есть якорь; переход — одна запись в журнал). Иначе проход циклов — прежним путём, граф вселенной не строится.
+/// Ошибок нет.
 pub fn live(ctx: &super::ctx::Ctx, u: &Universe) -> bool {
-    u.own.load(Ordering::Acquire) || super::pools::graph_read::active(ctx, &u.reg)
+    (u.own.load(Ordering::Acquire) || super::pools::graph_read::active(ctx, &u.reg))
+        && super::universe_ready::ready(ctx, u)
 }
 
 impl Parts {

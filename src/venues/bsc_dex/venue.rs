@@ -651,6 +651,11 @@ impl Venue for BscDex {
         Ok(self.universe_state())
     }
 
+    /// Решение 566 (суд С-7-1, Б2): «Проверить подключение» кредиторов (venue_lenders.rs). Ошибки: как lenders_check.
+    async fn check_lenders(&self) -> GatewayResult<Vec<ConnectionCheck>> {
+        self.lenders_check().await
+    }
+
     /// Сигналы циклов DEX ↔ DEX (решение 85, фаза сигнала): поиск циклов (quote/cycle_scan.rs) и перевод в read-тип ядра
     /// (quote/cycle_view.rs). Направление за dex_dex.enabled; выключено — пусто (газ не трогаем). Только read-поверхность:
     /// сделок не запускает (их ведёт ядро, решение 124). Ошибки: StaleData (нет свежего блока), NotConfigured (настройки цикла), узел.

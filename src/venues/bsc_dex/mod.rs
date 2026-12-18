@@ -60,6 +60,7 @@ pub mod num;
 pub mod parts;
 pub mod parts_universe;
 pub mod universe_link;
+pub mod universe_ready;
 pub mod place_label;
 pub mod parts_wallet;
 pub mod profile_chain;
@@ -89,6 +90,7 @@ mod venue_scan;
 pub mod venue_account;
 mod venue_convert;
 mod venue_flash;
+mod venue_lenders;
 #[cfg(test)]
 mod venue_stack_tests;
 pub mod wallet;

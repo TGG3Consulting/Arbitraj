@@ -48,6 +48,7 @@ pub fn router(state: AppState, guard: Guard, ui_dir: Option<PathBuf>) -> Router 
         .route("/api/venues/{id}/pool-directory", get(dex::directory))
         .route("/api/venues/{id}/dex-cycles", get(dex::cycles))
         .route("/api/venues/{id}/dex-universe", get(super::dex_universe::state))
+        .route("/api/check/lenders/{id}", post(super::dex_universe::lenders))
         .route("/api/venues/{id}/proceeds", get(super::proceeds::get))
         .route("/api/venues/{id}/proceeds/convert", post(super::proceeds::convert))
         .route("/api/venues/{id}/proceeds/resume", post(super::proceeds::resume))

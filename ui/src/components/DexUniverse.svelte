@@ -8,6 +8,8 @@
     отложенные пулы, ждут глубины рынка) и изменённых пулов ждёт прохода; итог последнего прохода поиска кругов (те же
     строки, что журнал core.cycle_scan: кругов, отобрано, отрезано пределами dex_dex.enum_max_branches / enum_max_ms).
     Перечитывается при открытии, по «Обновить» и по записям журнала dex.universe / core.cycle_scan — без таймеров.
+    Суд С-7-1 (Б2): «Проверить подключение» кредиторов dex_dex.lenders (POST /api/check/lenders/{id}) — по каждой строке
+    код по адресу, вид отвечает своему вызову, комиссия, доступно по якорю или точная причина; только чтение.
   Кто вызывает: pages/Venues.svelte (у DEX).
   От чего зависит: lib/api.js (get, seg), lib/live.svelte.js (onLive), components/ErrorText.svelte.
   Настройки: показ имён — dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.follow_wait_max_ms, cpu.threads_max, dex.multicall3,
@@ -15,7 +17,7 @@
     раздел «DEX ↔ DEX»).
 -->
 <script>
-  import { get, seg } from '../lib/api.js';
+  import { get, post, seg } from '../lib/api.js';
   import { onLive } from '../lib/live.svelte.js';
   import ErrorText from './ErrorText.svelte';
 
@@ -24,6 +26,21 @@
   let st = $state(null);
   let tally = $state([]);
   let error = $state('');
+  let lenders = $state([]);
+  let busy = $state(false);
+
+  /** Что делает: «Проверить подключение» кредиторов. Ошибки — в error. */
+  async function checkLenders() {
+    busy = true;
+    error = '';
+    try {
+      lenders = await post(`/api/check/lenders/${seg(venue)}`);
+    } catch (e) {
+      error = e.message;
+    } finally {
+      busy = false;
+    }
+  }
 
   /** Что делает: читает GET /api/venues/{id}/dex-universe. Ошибки — в error («не применимо» — пусто). */
   async function load() {
@@ -83,6 +100,11 @@
     </table>
   {/if}
 {/if}
+<h4>Кредиторы флеш-займа (dex_dex.lenders)</h4>
+<button disabled={busy} onclick={checkLenders}>{busy ? 'Проверяю…' : 'Проверить подключение'}</button>
+{#each lenders as l, i (i)}
+  <p class={l.ok ? 'ok' : 'err'}>{l.ok ? 'Подключено' : 'Сбой'}: {l.details}</p>
+{/each}
 <h4>Итог последнего прохода поиска кругов (журнал core.cycle_scan)</h4>
 {#each tally as t, i (i)}
   <p class="muted">{t[0]}</p>

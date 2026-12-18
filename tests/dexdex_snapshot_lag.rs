@@ -62,6 +62,10 @@ fn block(p: &Parts, dir: &str) -> u64 {
 #[tokio::test]
 async fn background_snapshot_branch_and_every_block_pool() {
     let p = parts().await;
+    // Суд С-7-1 (Б1): путь вселенной — только когда она готова считать (universe_ready.rs): пределы перебора и верх входа.
+    for (n, v) in [("dex_dex.enum_max_branches", 100_000), ("dex_dex.enum_max_ms", 60_000), ("money.max_per_trade_usd", 100)] {
+        p.ctx.settings.set(n, Scope::Venue("bsc_dex".into()), Some(json!(v)), "тест").await.unwrap();
+    }
     graph::build(&p.ctx, &p.registry, &p.tokens, 18).expect("граф рынка"); // глубина рыночных пулов (И1)
     let u = p.universe();
     let (tx, _rx) = tokio::sync::mpsc::channel(64);

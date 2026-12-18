@@ -21,6 +21,8 @@ use super::engine::{Core, lk};
 use super::remain_others::Others;
 
 /// Итог ожидания.
+// Решение 524: Others вырос на поле chain_open — разница вариантов допустима (значение живёт на стеке ожидания).
+#[allow(clippy::large_enum_variant)]
 pub enum Waited {
     /// Последнее чтение (успех или ошибка — с причиной «не дождались»).
     Read(Result<Decimal, String>, Others),

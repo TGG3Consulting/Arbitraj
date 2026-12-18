@@ -6,6 +6,7 @@
 //! - snapshot_of: снимок пишется только при locked = 0 (правило И2).
 //! - edge: тревога по фронту (базовое поведение, без настройки; критика К2): снимок перестал писаться из-за locked на
 //!   (биржа, монета) — одно уведомление deal.no_snapshot_locked и Warn core.credit_fact; снова записан — Info.
+//!
 //! Кто вызывает: credit_base.rs (start, read), credit_return_base.rs (before_return), credit_fact.rs (on_credit).
 //! От чего зависит: chain_open.rs (Seen), coin_account.rs, deps.rs (журнал, уведомления).
 //! Настройки: нет.

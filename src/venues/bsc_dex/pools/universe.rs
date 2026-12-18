@@ -108,8 +108,12 @@ pub async fn run(p: Parts, kick: Arc<Notify>) {
             r = disabled(&ctx) => r,
         };
         keeper.abort();
+        // Суд С-8-4: отмена сеанса гасит его задачи (universe_session.rs Session); служба не работает, снимок графа
+        // вселенной снят — готовность (universe_ready.rs) ведёт циклы прежним путём. С-8-6 (С4-1): ждём сброса старого
+        // сеанса (abort только просит отмены) — его Drop не погасит running следующего сеанса.
         live.abort();
-        u.own.store(false, std::sync::atomic::Ordering::Release);
+        let _ = live.await;
+        super::universe_session::stopped(&u, "служба вселенной остановлена");
         match res {
             Ok(()) => return,
             Err(e) => {

@@ -22,7 +22,6 @@
 //! Настройки: через вызываемые; dex.min_pool_liquidity_usd [bsc_dex] (предотбор).
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use alloy_primitives::Address;
 use tokio::sync::{Mutex, Notify, mpsc};
@@ -35,6 +34,7 @@ use super::super::universe_link::cex_configured;
 use super::listen::Pools;
 use super::universe::KIND;
 use super::universe_attach::{self as att, Sink};
+use super::universe_session::Session;
 use super::universe_store::{self as store, UniPool};
 use super::{families, universe_kick, universe_pools, universe_screen, universe_select, universe_wake, universe_watch};
 
@@ -71,7 +71,9 @@ pub async fn run(
         let pools = universe_pools::build(&p, &u, out, link.as_ref());
         let select = Arc::new(Notify::new());
         let sink = Sink::default();
-        let mut tasks = universe_pools::spawn(&pools, &u, own);
+        // Суд С-8-4: задачи сеанса — в Session (гасятся при сбросе: конец сеанса и отмена службы, без сирот).
+        let mut tasks = Session::new(u.clone(), sink.tasks.clone());
+        tasks.extend(universe_pools::spawn(&pools, &u, own));
         tasks.push(tokio::spawn(universe_kick::run(events, u.clone(), kick.clone(), select.clone())));
         let sel = universe_select::run(p.clone(), u.clone(), pools.clone(), select.clone(), own);
         tasks.push(tokio::spawn(sel));
@@ -81,7 +83,7 @@ pub async fn run(
         let uw = u.clone();
         let woken = move |n, lost, w| uw.note(|s| (s.woken, s.wake_dropped, s.wake_waiting) = (s.woken + n, s.wake_dropped + lost, w));
         tasks.push(tokio::spawn(universe_wake::run(pools.clone(), wake_tx, (u.wake_later.clone(), PENDING_MAX, batch), woken)));
-        u.own.store(own, Ordering::Release);
+        tasks.start(own);
         u.note(|s| s.shared_head = !own);
         select.notify_one();
         let mut pending: Vec<UniPool> = again(&pools, &u, &sink).await;
@@ -113,10 +115,7 @@ pub async fn run(
             u.note(|s| s.unpriced = pending.len());
         };
         drop(inbox);
-        u.own.store(false, Ordering::Release);
-        for t in tasks.into_iter().chain(sink.tasks.lock().unwrap_or_else(|e| e.into_inner()).drain(..)) {
-            t.abort();
-        }
+        drop(tasks);
         if closed {
             return;
         }

@@ -70,6 +70,8 @@ async fn background_snapshot_branch_and_every_block_pool() {
     let u = p.universe();
     let (tx, _rx) = tokio::sync::mpsc::channel(64);
     graph_owner::ensure(&p.ctx, &u.reg, &u.tokens, tx);
+    // Суд С-8-4: служба вселенной работает (как после начала её сеанса).
+    u.running.store(true, std::sync::atomic::Ordering::Release);
     // (1) П1: владелец запущен, режим выключен — путь вселенной не включается; включён — включается.
     assert!(u.reg.graph_cache().bg().started());
     assert!(!live(&p.ctx, &u), "dex.graph_background = нет, а путь вселенной включён");

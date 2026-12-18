@@ -89,6 +89,10 @@ pub struct Universe {
     pub changed: Arc<Mutex<HashSet<PoolRef>>>,
     /// Сеанс слушателей вселенной идёт со СВОЕЙ головой (рыночной подписки нет) — котировка циклов на вселенной.
     pub own: Arc<AtomicBool>,
+    /// Суд С-8-4: служба вселенной работает (сеанс начат, universe_session.rs); готовность её требует.
+    pub running: Arc<AtomicBool>,
+    /// Суд С-8-4: задачи текущего сеанса (ручки отмены; пусто — сеанса нет) — для экрана и проверки «без сирот».
+    pub session: Arc<Mutex<Vec<tokio::task::AbortHandle>>>,
     /// Курсы токенов предотбора (universe_screen.rs) — переживают пересборку сеанса.
     pub prices: super::pools::universe_screen::Prices,
     /// Этап 5 (решение 564): память кругов прохода вселенной (найденные, ждущие S0w, следы изменений рынка) — владелец
@@ -138,6 +142,8 @@ impl Parts {
                     selected: Default::default(),
                     changed: Default::default(),
                     own: Default::default(),
+                    running: Default::default(),
+                    session: Default::default(),
                     prices: Default::default(),
                     scan: Default::default(),
                     wake_later: Default::default(),

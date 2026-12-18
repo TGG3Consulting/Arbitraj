@@ -177,7 +177,7 @@ impl Ticket {
             .is_some_and(|e| e.hits.iter().any(|(b, _)| e.ours(b)))
     }
 
-    /// Присылала ли площадка события баланса с запуска. Ошибок нет.
+    /// Присылала ли площадка с запуска своё событие поступления (Deposit, не own, приход; решение 516). Ошибок нет.
     pub fn venue_seen(&self, v: &VenueId) -> bool {
         lock(&self.core).seen.contains(v)
     }

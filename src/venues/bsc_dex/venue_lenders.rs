@@ -10,6 +10,7 @@
 //!    IMorphoBase), pancake_infinity — getUnsettledDeltasCount() (infinity-core src/interfaces/IVault.sol:52; vendored);
 //! 3) комиссия и доступно по якорю USD-монеты сети — та же книга займа, что у сделки (quote/flash_book.rs read: Aave —
 //!    резерв активен, комиссия FLASHLOAN_PREMIUM_TOTAL; Balancer V2 — getFlashLoanFeePercentage; прочие — 0).
+//!
 //! Итог — строка на кредитора: «Подключено» с комиссией и доступным или точная причина.
 //! Кто вызывает: venue.rs (impl Venue — check_lenders); api/dex_universe.rs через шлюз.
 //! От чего зависит: exec/flash/{mod, abi}.rs (lenders, Kind, ILenderViews), quote/flash_book.rs, node/{rpc, call}.rs,

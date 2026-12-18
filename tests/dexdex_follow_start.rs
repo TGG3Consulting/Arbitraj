@@ -80,5 +80,7 @@ async fn follower_started_during_delivery_gets_the_block() {
             assert_eq!(got, Ok(true), "последователь начат до блока {n} (номер {num}), а логи блока не пришли — блок потерян");
         }
     }
-    eprintln!("старт последователя при раздаче: номер < N (логи N пришли) — {before}, номер ≥ N — {after}");
+    // Прямая запись в stderr (eprintln! захватывается тестом) — число порядков видно в журнале CI.
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "старт последователя при раздаче: номер < N (логи N пришли) — {before}, номер ≥ N — {after}");
 }

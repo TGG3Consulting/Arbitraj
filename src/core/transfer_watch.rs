@@ -5,7 +5,7 @@
 //! Решение 411 (триггер г): перевод дольше нормы — адрес депозита получателя будет запрошен заново (deposit_proof.rs).
 //! Решение 562: карантин ставится через quarantine::claim (проверка и запись под одним замком; тот же карантин ставит
 //! и transfer_unread.rs — ответ о депозите не разобран, с причиной того же начала «<сделка>: перевод …»).
-//! Кто вызывает: core/transfer_credit.rs, core/transfers.rs, core/settlement_credit_wait.rs (slow); transfer_credit.rs
+//! Кто вызывает: core/transfer_credit.rs, core/transfers.rs (slow; круга Base settlement_credit_wait.rs в линии 1218 нет); transfer_credit.rs
 //! (release, из done).
 //! От чего зависит: engine.rs, risk.rs, settings.
 //! Настройки: transfer.max_time_s (по площадке получателя и монете).

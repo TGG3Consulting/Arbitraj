@@ -10,7 +10,7 @@
 //! зачисления) память сбрасывает; отказ паузы адаптера (RateLimited), сбой связи, срок — не трогают. Карантин снимает
 //! зачисление перевода сделки-владельца (transfer_watch::release) или человек.
 //! Исполнение (пауза, карантин, журнал, Telegram) — transfer_unread_stop.rs.
-//! Кто вызывает: core/transfer_credit.rs, core/settlement_credit_wait.rs (круги ожидания зачисления).
+//! Кто вызывает: core/transfer_credit.rs (круг ожидания зачисления; круга Base settlement_credit_wait.rs в линии 1218 нет — удалён решением 529 линии 1218).
 //! От чего зависит: transfer_unread_stop.rs, reject_shape.rs, trade_ops.rs (kind), transfer_credit.rs (Leg),
 //! gateway/tx_hash.rs (in_json), engine.rs, settings.
 //! Настройки: нет своих; читает venue.status_poll_ms (по площадке получателя) — интервал между учтёнными ответами (б).

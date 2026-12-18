@@ -6,7 +6,7 @@
 //! паузы после 429 (код RateLimited, в тексте отсчёт миллисекунд) сравнивается по виду без чисел — одна строка на серию;
 //! остальные ошибки — по точному тексту, как раньше (число бывает самой причиной: статус 7 → 8, HTTP 404 → 410).
 //! Кто вызывает: core/candidates.rs, executor.rs, sieve_log.rs, window_run.rs, cycle_scan_log.rs (shape);
-//! transfer_credit.rs, settlement_credit_wait.rs, transfers.rs, outcome_resolve.rs (changed); тесты.
+//! transfer_credit.rs, transfers.rs, outcome_resolve.rs (changed; круга Base settlement_credit_wait.rs в линии 1218 нет); тесты.
 //! От чего зависит: ничего.
 //! Настройки: нет.
 

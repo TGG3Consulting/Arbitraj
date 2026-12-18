@@ -76,6 +76,8 @@ pub async fn on_change(core: &Core, mut b: BalanceChange) {
             None
         };
     b.asset = from_hash.unwrap_or_else(|| super::venue_ticker::asset_back(core, &b.venue, b.asset));
+    // Решение 522: будит ожидание видимости депозита этой монеты (credit_visible_wake.rs; нет ждущих — ничего).
+    super::credit_visible_wake::wake(core, &b);
     let coin = super::coin_key::scope_id(&b.asset);
     let at = At {
         venue: Some(&b.venue.0),

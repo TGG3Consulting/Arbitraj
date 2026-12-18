@@ -155,6 +155,8 @@ impl Core {
                 .iter()
                 .flat_map(|d| super::manual_cash::usdt_records(self, d)),
         );
+        // Решение 518: деньги сделки с неизвестным итогом внутреннего перевода или вывода (книга денег сделки).
+        v.extend(super::fund_book_rows::records());
         v
     }
 

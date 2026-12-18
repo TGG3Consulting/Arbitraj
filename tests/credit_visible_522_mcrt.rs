@@ -6,7 +6,7 @@
 //! 2) только пыль — предел вышел: итог тот же, что без настройки, и Warn с цифрами;
 //! 3) кнопка (Unread::Button) при заданной настройке — без ожидания;
 //! 4) замер неоднозначен (другая сделка в пути на htx) — без ожидания;
-//! 5) значение только на системе — без ожидания (читается только площадка);
+//! 5) значение на системе каталог не принимает — проверено сторожем tests/credit_visible_522_guard.rs;
 //! 6) ожидание без человека — не «взял человек» за несколько пробуждений; человек тронул сделку — выход false;
 //! 7) ключ события HTX (тикер без сети и контракта → venue_ticker::asset_back) совпадает с ключом сделки.
 //!
@@ -130,15 +130,12 @@ fn limit_gives_same_result_as_without_setting() {
 }
 
 #[test]
-fn button_unclear_and_global_do_not_wait() {
+fn button_and_unclear_do_not_wait() {
     big(async {
         let base = dust("nb", vec![], Unread::Button).await;
         let b = dust("button", vec![htx(W, 20000), htx(P, 500)], Unread::Button).await;
         assert_eq!(sum(&b), sum(&base));
         assert!(!noted(&b.1, "решение 522") && b.2 < Duration::from_millis(5000));
-        let g = vec![(W, Scope::Global, json!(20000)), htx(P, 500)];
-        let s = dust("global", g, Unread::Stuck).await;
-        assert!(!noted(&s.1, "решение 522") && s.2 < Duration::from_millis(5000));
         let (core, _) = start(&dir("unclear"), 701, vec![htx(W, 20000), htx(P, 500)]).await;
         let mut other = deal("V3");
         other.step = Step::Transfer;

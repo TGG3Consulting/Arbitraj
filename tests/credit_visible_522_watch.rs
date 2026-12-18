@@ -131,6 +131,10 @@ fn rest_goes_through_for_button() {
         if let Some((_, dc)) = core.inner.alerts.lock().unwrap().get_mut(&alert) {
             arb::core::credit_fact::set_rest(dc, d("37875.9717"));
         }
+        // Остаток — и у сделки в учёте памяти (как его оставляет credit_apply::own), не только у копии в алерте.
+        if let Some(m) = core.inner.deals.lock().unwrap().get_mut("W11") {
+            arb::core::credit_fact::set_rest(m, d("37875.9717"));
+        }
         *stand.balance.lock().unwrap() = 702;
         assert!(until(|| !armed("W11")).await);
         assert!(logged(&core, "core.credit_fact", "сделка возвращена в работу").await);

@@ -2,13 +2,12 @@
 //! Что делает: «соединение» пачки пулов с лентой квитанций (решение 68): подписка logs по фильтру, eth_blockNumber
 //! (последний разобранный блок), eth_unsubscribe, причина обрыва; подписки снимаются вместе с «соединением».
 //! Кто вызывает: node/source.rs (Link::Receipts), node/receipts.rs (Feed::open).
-//! От чего зависит: receipts.rs (Feed, State), log_filter.rs, ws.rs (Sub).
+//! От чего зависит: receipts.rs (Feed, State), log_filter.rs, ws.rs (Sub), log_rx.rs (счёт подтверждений).
 //! Настройки: нет.
 
 use std::sync::Mutex;
 
 use serde_json::Value;
-use tokio::sync::mpsc;
 
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
@@ -92,7 +91,8 @@ impl Handle {
         }
         s.next += 1;
         let id = format!("receipts-{}", s.next);
-        let (tx, rx) = mpsc::unbounded_channel();
+        // Этап 2б (С-2б-3): приёмник со счётом подтверждений ленты (log_rx.rs) — читатель тот же (recv / try_recv).
+        let (tx, rx) = super::log_rx::channel(&self.feed.inner.follow.unread);
         s.subs.insert(id.clone(), (filter, tx));
         self.ids
             .lock()

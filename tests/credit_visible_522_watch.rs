@@ -27,7 +27,7 @@ use serde_json::json;
 
 /// Ядро после предела: сделка `id` на пыли, сторож взведён, алерт человеку. Возвращает: ядро, стенд, ID алерта.
 async fn after(name: &str, id: &str) -> (Core, Stand, String) {
-    let v = |k: &str, n: u64| (k, Scope::Venue("htx".into()), json!(n));
+    let v = |k: &'static str, n: u64| (k, Scope::Venue("htx".into()), json!(n));
     let extra = vec![
         v("transfer.credit_visible_wait_ms", 1500),
         v("venue.status_poll_ms", 300),
@@ -87,6 +87,7 @@ fn human_takeover_ends_watch() {
             action: ManualAction::TakeOver { alert_id: alert },
             source: CommandSource::Ui,
             by: None,
+            at: chrono::Utc::now(),
         };
         let _ = core.command(cmd).await;
         *stand.balance.lock().unwrap() = 702;

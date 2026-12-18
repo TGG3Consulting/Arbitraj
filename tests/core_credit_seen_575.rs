@@ -1,5 +1,5 @@
-//! Файл: tests/core_credit_seen_516.rs
-//! Что делает: решение 516, факт 6 (тест 10 проекта) — «площадка присылает поступления» (credit_watch venue_seen, от
+//! Файл: tests/core_credit_seen_575.rs
+//! Что делает: решение 575, факт 6 (тест 10 проекта) — «площадка присылает поступления» (credit_watch venue_seen, от
 //! него зависит тревога credit_mismatch «депозит зачислен, а поступления нет») ставит только своё событие Deposit.
 //! Записанные кадры ACCOUNT_UPDATE BingX 11.12.2026 14:52–14:54 (SHOPINX: m = ASSET_TRANSFER ×2, ORDER ×2, DEPOSIT нет),
 //! разобранные адаптером (venues/bingx/account_update.rs), → venue_seen(bingx) = нет: ложной тревоги нет. Пара:

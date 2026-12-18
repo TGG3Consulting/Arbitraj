@@ -1,10 +1,10 @@
 //! Файл: tests/credit_race_common/mod.rs
-//! Что делает: общее для тестов решения 516 на выгрузке сервера 11.12.2026 (tests/data/credit_race_2026-12-11/,
+//! Что делает: общее для тестов решения 575 на выгрузке сервера 11.12.2026 (tests/data/credit_race_2026-12-11/,
 //! README.md там): ядро на SQLite с настройками того дня, ожидание перевода сделки binance → bsc_dex (как
 //! transfers.rs: register, set_account, set_chain), поступление из записанной квитанции BSC и Replay — биржа-отправитель,
 //! которая отдаёт записанный ответ истории выводов Binance. Ответ выдаётся по сигналу `gate`, а не по времени: момент
 //! ответа задаёт тест (время записи — в проверках разницы), очередь — признаки gateway/request_start.rs, как у адаптера.
-//! Кто вызывает: tests/core_credit_race.rs, tests/core_credit_race_units.rs, tests/core_credit_seen_516.rs.
+//! Кто вызывает: tests/core_credit_race.rs, tests/core_credit_race_units.rs, tests/core_credit_seen_575.rs.
 //! От чего зависит: arb::core, arb::gateway, arb::settings, arb::storage.
 #![allow(dead_code)]
 

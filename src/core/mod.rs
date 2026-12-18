@@ -550,6 +550,8 @@ pub mod withdraw_limit_pause;
 mod withdraw_recovery;
 pub mod withdraw_refused;
 pub mod withdraw_seen;
+#[cfg(test)]
+mod withdraw_test_venue;
 pub mod withdraw_wait;
 pub mod worst;
 

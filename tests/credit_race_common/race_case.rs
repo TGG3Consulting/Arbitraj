@@ -1,5 +1,5 @@
 //! Файл: tests/credit_race_common/race_case.rs
-//! Что делает: прогон одной гонки решения 516 (core/transfer_race.rs race) на выгрузке 11.12.2026: ядро с настройками дня,
+//! Что делает: прогон одной гонки решения 575 (core/transfer_race.rs race) на выгрузке 11.12.2026: ядро с настройками дня,
 //! ожидания перевода, Replay-отправитель (записанный ответ по сигналу), событие прихода из записанной квитанции.
 //! Кто вызывает: tests/core_credit_race.rs, tests/core_credit_race_units.rs (через mod.rs).
 use super::*;
@@ -69,7 +69,6 @@ pub async fn run(c: Case) -> (Race, usize, u32) {
     let (from, to) = (venue("binance"), venue("bsc_dex"));
     let p = Proof::new(
         &core,
-        false,
         ("d0", &from, &to, &asset),
         ("BSC", "BSC", amount, since, c.units),
         (c.indexed, &gw, &asset, &claim),

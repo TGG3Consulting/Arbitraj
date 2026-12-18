@@ -3,7 +3,7 @@
 //! по блокчейну (опрос withdrawal_status, venue.status_poll_ms отправителя, не дольше transfer.max_time_s от начала
 //! перевода): совпал — журнал; другой хеш, отказ ошибкой или статусом «отклонён/отменён» — Level::Error и уведомление
 //! exec.chain_hash_mismatch; не получен за срок — Warn и то же уведомление. Сделку не трогаем.
-//! Решение 516: первый ответ — от запроса, начатого в гонке (transfer_race.rs, в задаче tokio): начатый HTTP не
+//! Решение 575: первый ответ — от запроса, начатого в гонке (transfer_race.rs, в задаче tokio): начатый HTTP не
 //! теряется и не повторяется. Перенесено из transfer_chain.rs без изменения текста, кроме этих двух мест.
 //! Кто вызывает: transfer_chain.rs (finish).
 //! От чего зависит: transfer_chain_fee.rs (отложенная проверка недостачи), credit_watch.rs (norm), wait.rs, deps.rs.
@@ -40,7 +40,7 @@ pub(super) struct Check {
     pub(super) gw: Arc<dyn Venue>,
     /// Решение 253 (д): проверка зачисления, отложенная до фактической комиссии из статуса вывода; None — уже сделана.
     pub(super) later: Option<super::transfer_chain_fee::Later>,
-    /// Решение 516: начатый запрос статуса вывода из гонки (transfer_race.rs) — его ответ первый.
+    /// Решение 575: начатый запрос статуса вывода из гонки (transfer_race.rs) — его ответ первый.
     pub(super) first: Option<super::transfer_pending::Handed>,
 }
 
@@ -88,7 +88,7 @@ pub(super) async fn sender_hash(core: Core, mut c: Check) {
     let quiet = Notify::new();
     let mut pacer = Pacer::new("venue.status_poll_ms", Unit::Ms, Some(c.from.0.clone()));
     while tokio::time::Instant::now() < end {
-        // Решение 516: первым — ответ начатого запроса из гонки; по сроку задача отсоединяется и доводит HTTP сама.
+        // Решение 575: первым — ответ начатого запроса из гонки; по сроку задача отсоединяется и доводит HTTP сама.
         let r = match c.first.take() {
             Some(h) => tokio::select! {
                 r = h => r.unwrap_or_else(|e| Err(GatewayError::new(
@@ -101,7 +101,7 @@ pub(super) async fn sender_hash(core: Core, mut c: Check) {
             None => c.gw.withdrawal_status_for(&c.created).await,
         };
         match r {
-            // Решение 516 (I5): отказ или отмена статусом после зачисления по блокчейну — с хешем или без — расхождение.
+            // Решение 575 (I5): отказ или отмена статусом после зачисления по блокчейну — с хешем или без — расхождение.
             Ok(t)
                 if matches!(
                     t.status,

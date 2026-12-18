@@ -91,7 +91,7 @@ pub async fn on_change(core: &Core, mut b: BalanceChange) {
     let strict = super::coin_ride::top_up_on(core);
     let note = {
         let mut st = lock(core);
-        // Решение 516 (факт 6, SHOPINX 11.12): «площадка присылает поступления» — только своё событие Deposit (не own,
+        // Решение 575 (факт 6, SHOPINX 11.12): «площадка присылает поступления» — только своё событие Deposit (не own,
         // приход), а не любое (ORDER/ASSET_TRANSFER BingX давали ложную тревогу credit_mismatch).
         if !b.own && b.kind == BalanceKind::Deposit && b.delta > Decimal::ZERO {
             st.seen.insert(b.venue.clone());

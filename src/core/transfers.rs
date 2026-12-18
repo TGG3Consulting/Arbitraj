@@ -652,11 +652,10 @@ async fn go(
     let indexed = gw_to.needs_deposit_claim(&on_to);
 
     let mut claimed = None;
-    // Решение 516: гонка «ответ отправителя ↔ доказанный приход» (transfer_race.rs); пробуждение — ожидание сделки.
+    // Решение 575: гонка «ответ отправителя ↔ доказанный приход» (transfer_race.rs); пробуждение — ожидание сделки.
     let kick = ticket.as_ref().map(|t| t.wake.as_ref()).unwrap_or(&quiet);
     let p = super::transfer_race::Proof::new(
         core,
-        settlement.is_some(),
         (deal, from, to, asset),
         (&net_from, &net_to, qty, started, units),
         (indexed, &gw_to, &on_to, &claim),

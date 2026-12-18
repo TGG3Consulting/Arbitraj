@@ -1,12 +1,13 @@
 //! Файл: core/transfer_race.rs
-//! Что делает: решение 516 — гонка «ответ отправителя о выводе ↔ доказанный приход» в цикле ожидания хеша вывода
+//! Что делает: решение 575 — гонка «ответ отправителя о выводе ↔ доказанный приход» в цикле ожидания хеша вывода
 //! (transfers.rs go; раньше приход проверялся только в голове круга — факт 11.12: 15,96 / 5,25 с ожидания Binance):
 //! голова круга — приход доказан, зачисление сразу без запроса; иначе запрос (transfer_pending.rs) опрашивается вместе
 //! с пробуждением ожидания, а проверка прихода (proven) — во вложенном select, запрос не простаивает; доказано — Chain,
 //! запрос отпускается синхронно (hand_off). Готовый ответ сильнее (biased): отказ в нём не станет зачислением.
 //! Отмена проверки при готовом ответе безопасна: inflows.done DEX (bsc_dex/wallet/deposit.rs) — синхронно после
 //! последнего await проверки; отменённая до него не доходит, завершённая «зачислено» всегда ведёт к Chain.
-//! Условие прихода — прежнее (решения 151, 418): не круг, chain_hit, единицы, для адресного зачисления — квитанция.
+//! Условие прихода — прежнее (решения 151, 418): chain_hit, единицы, для адресного зачисления — квитанция (перенос в
+//! линию 1218: признака круга нет — круг удалён решением 529 линии decisions-1203, a4ab9a8c3).
 //! Кто вызывает: transfers.rs (go). От чего зависит: transfer_pending.rs, transfer_credit.rs (claim_chain_event),
 //! credit_watch.rs (Ticket), credit_expect.rs (units), transfer_chain.rs (Chain), deps.rs (журнал).
 //! Настройки: нет (переход обычного шага ожидания — у вызывающего, venue.status_poll_ms).
@@ -29,7 +30,6 @@ use tokio::sync::Notify;
 /// Что нужно для проверки прихода и для зачисления по нему (transfer_chain.rs Chain).
 pub struct Proof<'a> {
     core: &'a Core,
-    circle: bool, // круг: досрочного зачисления нет (I7; факт 4 — Тигран 11.12: оставить)
     deal: &'a str,
     from: &'a VenueId,
     to: &'a VenueId,
@@ -54,13 +54,12 @@ pub type Wire<'a> = (&'a str, &'a str, Decimal, DateTime<Utc>, Option<UnitRatio>
 pub type Dest<'a> = (bool, &'a Arc<dyn Venue>, &'a Asset, &'a DepositClaim);
 
 impl<'a> Proof<'a> {
-    /// Собирает проверку. Принимает: ядро, круг ли, перевод, сеть и сумму, получателя. Ошибок нет.
-    pub fn new(core: &'a Core, circle: bool, who: Who<'a>, wire: Wire<'a>, dest: Dest<'a>) -> Self {
+    /// Собирает проверку. Принимает: ядро, перевод, сеть и сумму, получателя. Ошибок нет.
+    pub fn new(core: &'a Core, who: Who<'a>, wire: Wire<'a>, dest: Dest<'a>) -> Self {
         let ((deal, from, to, asset), (net_from, net_to, qty, started, units)) = (who, wire);
         let (indexed, gw_to, on_to, claim) = dest;
         Self {
             core,
-            circle,
             deal,
             from,
             to,
@@ -110,9 +109,6 @@ impl<'a> Proof<'a> {
 /// Доказан ли приход (условие решения 151 без изменений). Принимает: проверку, ожидание. Возвращает: поступление или
 /// None. Ошибок нет (ошибка квитанции — None).
 pub async fn proven(p: &Proof<'_>, ticket: Option<&Ticket>) -> Option<BalanceChange> {
-    if p.circle {
-        return None;
-    }
     let hit = ticket.and_then(Ticket::chain_hit)?;
     if super::credit_expect::units(p.core, p.from, p.to, p.asset).ok() != p.units {
         return None;

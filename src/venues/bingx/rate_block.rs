@@ -94,7 +94,7 @@ pub async fn spaced(ctx: &Ctx) {
     let Ok(ms) = ctx.int("venue.status_poll_ms") else {
         return;
     };
-    // Решение 516: признак «запрос начат» (gateway/request_start.rs) — до замка Queued, после отметки Started.
+    // Решение 575: признак «запрос начат» (gateway/request_start.rs) — до замка Queued, после отметки Started.
     crate::gateway::request_start::queued();
     let mut last = LAST.lock().await;
     let wait = gap(*last, Instant::now(), Duration::from_millis(ms));

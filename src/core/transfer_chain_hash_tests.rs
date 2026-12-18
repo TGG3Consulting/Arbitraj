@@ -1,14 +1,15 @@
 //! Файл: core/transfer_chain_hash_tests.rs
 //! Что делает: тесты фоновой сверки хеша вывода (transfer_chain_hash.rs):
 //! - пустой или другой хеш не подтверждает вывод (перенесено из transfer_chain.rs без изменений);
-//! - решение 516, тест 7: поздний ответ «отклонён» после зачисления по блокчейну — Level::Error «вывод отклонён после
+//! - решение 575, тест 7: поздний ответ «отклонён» после зачисления по блокчейну — Level::Error «вывод отклонён после
 //!   принятия» и в ветке первого ответа из начатого запроса (задача из гонки), и в обычном опросе. Отправитель —
-//!   синтетическая биржа по контракту шлюза (settlement_steps_test_venue.rs, Later::Rejected — без хеша); вывод —
+//!   синтетическая биржа по контракту шлюза (withdraw_test_venue.rs: статус Rejected — без хеша); вывод —
 //!   запись истории Binance QNTB 11.12.2026, срок transfer.max_time_s [bsc_dex] — из настроек сервера того дня
 //!   (tests/data/credit_race_2026-12-11/). Отмены статусом (Cancelled) и отказа с хешем у шаблонной биржи нет — тот же
 //!   код ветки (matches! Rejected | Cancelled), отдельного теста нет.
 //!
-//! Кто вызывает: cargo test. От чего зависит: test_core.rs, settlement_steps_test_venue.rs, transfer_pending.rs.
+//! Кто вызывает: cargo test. От чего зависит: test_core.rs, withdraw_test_venue.rs, transfer_pending.rs.
+//! Тест 7 — механизм на синтетической бирже: проверено только тестами, теоретически (docs/TASKS.md 575-т7).
 
 use super::*;
 use crate::core::types::Asset;
@@ -16,7 +17,7 @@ use crate::settings::scope::Scope;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use super::super::settlement_steps_tests::venue;
+use super::super::withdraw_test_venue as venue;
 
 #[test]
 fn a_different_or_empty_hash_cannot_confirm_the_deferred_withdrawal_fee() {
@@ -105,11 +106,7 @@ async fn late_rejected_status_after_chain_credit_is_an_error() {
     )
     .await
     .unwrap();
-    let sender = Arc::new(venue::Sender::new(
-        "binance",
-        venue::Post::Accepted,
-        venue::Later::Rejected,
-    ));
+    let sender = Arc::new(venue::Sender::new("binance"));
     let gw: Arc<dyn Venue> = sender.clone();
     for handed in [true, false] {
         let (created, hash) = created(&sender.venue);

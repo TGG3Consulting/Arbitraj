@@ -42,7 +42,7 @@ const WITHDRAW_GAP: Duration = Duration::from_millis(1000);
 static LAST: LazyLock<Mutex<Option<Instant>>> = LazyLock::new(|| Mutex::new(None));
 
 /// Ждёт очереди /v4/withdraw (1 запрос в секунду). Ошибок нет.
-/// Решение 516: признак «запрос начат» (gateway/request_start.rs); замок отпускается до HTTP, как раньше.
+/// Решение 575: признак «запрос начат» (gateway/request_start.rs); замок отпускается до HTTP, как раньше.
 async fn turn() {
     drop(crate::gateway::request_start::turn(&LAST, WITHDRAW_GAP).await);
 }

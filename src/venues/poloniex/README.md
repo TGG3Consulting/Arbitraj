@@ -36,6 +36,7 @@
 | `mod.rs` | Реализация контракта `Venue` |
 | `ctx.rs` | Окружение: настройки, секреты (ключ, секрет), HTTP, журнал, сырые сообщения |
 | `sign.rs` | Подпись: «METHOD\nпуть\nпараметры» (GET — по имени с signTimestamp, тело — requestBody=…&signTimestamp=…), HmacSHA256 → Base64; вход в WS «GET\n/ws\nsignTimestamp=…» |
+| `body.rs` | Тело JSON POST/DELETE: не-ASCII → «\uXXXX», как json.dumps SDK; та же строка в тело и подпись (решение 519) |
 | `rest.rs` | REST: строка запроса та же, что в подписи (кодирование SDK); резерв только при сбое сети |
 | `reply.rs` | 2xx — тело как есть; иначе code и message (как SDK); 429 — пауза на Retry-After или venue.rate_limit_pause_ms |
 | `errors.rs` | Коды Poloniex и HTTP-статусы → единые коды. Отказы вывода (решение 253, дополнение t82): 21601 → AccountRestricted; кодов адреса в таблице нет |

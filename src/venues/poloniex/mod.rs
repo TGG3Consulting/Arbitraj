@@ -13,6 +13,7 @@ pub mod account;
 pub mod account_update;
 pub mod activity;
 pub mod all_balances;
+pub mod body;
 pub mod book;
 pub mod book_print;
 pub mod ctx;

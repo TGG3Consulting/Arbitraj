@@ -8,12 +8,14 @@
 //! записи найти соседей.
 //! Кто вызывает: notify/ctl/view.rs (render), notify/ctl/screens.rs (кнопка «Обработать»).
 //! От чего зависит: notify/mirror_view.rs (кнопки записи), ctl/kb.rs, core/types (ManualRecord).
+//! Решение 527: текст записи — с карточкой сделки (alert_card::with_card): откуда, путь, где монета сейчас.
 //! Настройки: нет.
 
 use serde_json::Value;
 
 use crate::core::types::ManualRecord;
 
+use super::super::alert_card;
 use super::super::mirror_view::buttons_for;
 use super::kb::{Screen, btn};
 
@@ -59,7 +61,8 @@ pub fn card(waiting: &[&ManualRecord], idx: usize, key: &str) -> Screen {
                 p + 1,
                 waiting.len(),
                 r.kind.title(),
-                r.text
+                // Решение 527: «Монета», «Путь», «Где сейчас» после «Сделка: …» (экран не идёт через alert::telegram).
+                alert_card::with_card(&r.text)
             ));
             for n in notes {
                 s = s.line(n);
@@ -106,5 +109,38 @@ mod tests {
             parse("3.a.20261106REAL"),
             Some((3, "a.20261106REAL".into()))
         );
+    }
+
+    /// Решение 527: запись «Застрявшая монета» получает «Монета», «Путь», «Где сейчас» после «Сделка: …»;
+    /// «Монеты: …» не повторяется.
+    #[test]
+    fn stuck_record_gets_deal_card() {
+        let text = "⛔ Застрявшая монета — нужно решение\nСделка: 20261215T1BILL\nМонеты: 100 BILL на DEX bsc\n\
+                    Попыток с этим отказом: 2";
+        let c = alert_card::DealCard {
+            coin: "BILL (0x1234…abcd)".into(),
+            path: "BingX → DEX bsc (кошелёк w1) → BingX (план)".into(),
+            now: "монета: 100 BILL на DEX bsc (кошелёк w1)".into(),
+        };
+        let out = alert_card::enrich(text, &c);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[1], "Сделка: 20261215T1BILL");
+        assert_eq!(lines[2], "Монета: BILL (0x1234…abcd)");
+        assert_eq!(
+            lines[3],
+            "Путь: BingX → DEX bsc (кошелёк w1) → BingX (план)"
+        );
+        assert_eq!(
+            lines[4],
+            "Где сейчас: монета: 100 BILL на DEX bsc (кошелёк w1)"
+        );
+        assert!(!out.contains("Монеты:"));
+        // Поле неизвестно — строки нет.
+        let part = alert_card::DealCard {
+            now: String::new(),
+            ..c
+        };
+        let out = alert_card::enrich(text, &part);
+        assert!(!out.contains("Где сейчас") && out.contains("Монеты: 100 BILL"));
     }
 }

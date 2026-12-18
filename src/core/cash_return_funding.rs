@@ -46,9 +46,9 @@ pub(super) fn key_of(owner: &str) -> Key {
     Key { relay: owner.to_string(), venue: "kucoin".into(), ticker: "USDT".into() }
 }
 
-/// Импорт старых строк в книгу (только там, где записи книги нет). Принимает: базу. Возвращает: сколько импортировано.
-/// Ошибки: база, JSON строки (строка с битым JSON — ошибка: тихо не пропускаем).
-pub async fn import_legacy(db: &Db) -> Result<usize, String> {
+/// Импорт старых строк в книгу (только там, где записи книги нет). Принимает: базу.
+/// Возвращает: ключи импортированных записей. Ошибки: база, JSON строки (битый JSON — ошибка: тихо не пропускаем).
+pub async fn import_legacy(db: &Db) -> Result<Vec<Key>, String> {
     let rows = db
         .ledger()
         .read(|c| {
@@ -58,12 +58,14 @@ pub async fn import_legacy(db: &Db) -> Result<usize, String> {
         })
         .await
         .map_err(|e| format!("kucoin_return_funding: {e}"))?;
-    let mut n = 0;
+    let mut keys = Vec::new();
     for (owner, body) in rows {
         let stage: Stage = serde_json::from_str(&body).map_err(|e| format!("kucoin_return_funding {owner}: {e}"))?;
         let step = step_of(stage);
-        let put = fund_book::set(&key_of(&owner), |cur| cur.is_none().then(|| step.clone()))?;
-        n += usize::from(put.is_some());
+        let key = key_of(&owner);
+        if fund_book::set(&key, |cur| cur.is_none().then(|| step.clone()))?.is_some() {
+            keys.push(key);
+        }
     }
-    Ok(n)
+    Ok(keys)
 }

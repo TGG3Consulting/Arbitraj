@@ -33,16 +33,36 @@ fn moving(key: &Key) -> Result<crate::gateway::fund_book::Sent, String> {
     match fund_book::step(key)? {
         Some(Step::Unknown { last, .. }) => match *last {
             Step::Moving { sent, .. } => Ok(sent),
-            other => Err(format!("последний шаг — {}: поиск только для внутреннего перевода; сверьте вручную", other.title())),
+            other => Err(format!("последний шаг — {}: сверьте вручную", other.title())),
         },
         _ => Err("записи с неизвестным итогом нет — уже решено".into()),
     }
 }
 
-/// «Проверить снова и продолжить». Ошибки: записи нет, поиск не удался, средства не найдены.
+/// «Проверить снова и продолжить»: перевод — поиск в истории переводов, вывод — по точной метке в истории выводов
+/// (fund_book_restart.rs). Ошибки: записи нет, поиск не удался, средства не найдены (тревога снова).
 async fn check(core: &Core, id: &str, who: &str) -> Result<String, String> {
     let key = Key::parse(id).ok_or_else(|| format!("неверный ключ записи {id}"))?;
-    let sent = moving(&key)?;
+    let withdraw = matches!(fund_book::step(&key)?, Some(Step::Unknown { last, .. }) if matches!(*last, Step::Withdrawing { .. }));
+    let r = if withdraw {
+        super::fund_book_restart::settle_withdraw(core, &key).await
+    } else {
+        lookup_move(core, &key).await
+    };
+    match r {
+        Ok(text) => Ok(format!("{text}{}", resume(core, &key, who).await)),
+        Err(e) => {
+            super::fund_book_alert::raise(core, &key, &format!(" — {e}")).await;
+            Err(e)
+        }
+    }
+}
+
+/// Поиск перевода записи в истории биржи (контракт transfer_lookup) в окне [t0, сейчас]; найден — шаг подтверждён
+/// (успех — вся сумма, отказ — шаг снят). Принимает: ядро, ключ. Возвращает: текст итога. Ошибки: записи нет, поиск
+/// не выполнен, несколько подходящих, средства не найдены.
+pub(super) async fn lookup_move(core: &Core, key: &Key) -> Result<String, String> {
+    let sent = moving(key)?;
     let q = TransferQuery {
         ticker: key.ticker.clone(),
         from: sent.from.clone(),
@@ -53,28 +73,18 @@ async fn check(core: &Core, id: &str, who: &str) -> Result<String, String> {
         client_id: sent.client_id.clone(),
     };
     let gw = core.inner.deps.gw.get(&VenueId(key.venue.clone())).await.map_err(|e| e.message)?;
-    let found = match gw.transfer_lookup(&q).await {
-        Ok(f) => f,
-        Err(e) => {
-            super::fund_book_alert::raise(core, &key, &format!(" — поиск не выполнен: {}", e.message)).await;
-            return Err(format!("поиск не выполнен: {}", e.message));
-        }
-    };
+    let found = gw.transfer_lookup(&q).await.map_err(|e| format!("поиск не выполнен: {}", e.message))?;
     match &found {
         Found::Done { op_id } => {
-            crate::gateway::fund_book_run::apply(&key, &found)?;
-            let next = resume(core, &key, who).await;
-            Ok(format!("перевод найден в истории биржи (операция {op_id}) — шаг подтверждён{next}"))
+            crate::gateway::fund_book_run::apply(key, &found)?;
+            Ok(format!("перевод найден в истории биржи (операция {op_id}) — шаг подтверждён"))
         }
         Found::Failed => {
-            crate::gateway::fund_book_run::apply(&key, &found)?;
+            crate::gateway::fund_book_run::apply(key, &found)?;
             Ok("в истории биржи — отказ: ничего не переведено, шаг снят".into())
         }
         Found::Many => Err("в истории несколько подходящих записей — не выбираем; сверьте вручную («Сверено: …»)".into()),
-        Found::NotFound => {
-            super::fund_book_alert::raise(core, &key, " — средства не найдены").await;
-            Err("средства не найдены".into())
-        }
+        Found::NotFound => Err("средства не найдены".into()),
     }
 }
 

@@ -231,7 +231,13 @@ pub(super) async fn to_trading(
                 deps.log(Level::Warn, "core.transfer_to_trading", Some(&leg.to.0), &text, None).await;
                 return false;
             }
-            None => {}
+            // В15: нога начата до перезапуска, записи нет — только если на счёте-источнике свои деньги.
+            None => {
+                let at = (leg.deal, leg.to);
+                if !super::fund_book_restart::credit_covers(core, gw, at, &on.ticker, amount).await {
+                    return false;
+                }
+            }
         }
         let scope = super::fund_book_core::credit_scope(leg.deal);
         let sent = crate::gateway::fund_book_scope::scope(scope, gw.deposit_to_trading(&on, amount));

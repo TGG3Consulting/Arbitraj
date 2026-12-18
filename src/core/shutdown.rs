@@ -11,6 +11,7 @@
 //! До ветки t158 обработчика не было: сигнал завершал процесс сразу (без «Стопа» и без дописывания журнала).
 //! По документации tokio, после установки обработчика сигнал больше не завершает процесс сам — поэтому выход здесь
 //! явный. Ставится после запуска ядра (main.rs); до этого сигнал завершает процесс сразу, как раньше.
+//! Решение 518: перед уведомлениями — дописать очередь книги денег сделки (fund_book_flush::drain).
 //! Кто вызывает: main.rs (install).
 //! От чего зависит: core/commands.rs (set_mode_by), core/risk.rs (Mode), notify/queue.rs (idle, pending),
 //! storage/journal.rs (flushed), settings, tokio::signal.
@@ -58,6 +59,8 @@ pub fn install(core: Core) {
 async fn stop(core: &Core) {
     core.set_mode_by(Mode::Stopped, "остановка процесса (Ctrl+C / SIGTERM)")
         .await;
+    // Решение 518: книга денег сделки — дописать очередь писателя в базу (после «Стопа», путь сделки это не ждёт).
+    super::fund_book_flush::drain(core).await;
     let deps = &core.inner.deps;
     if let Ok(ms) = deps.settings.integer(STOP_WAIT, At::default()) {
         let _ = tokio::time::timeout(Duration::from_millis(ms), crate::notify::queue::idle()).await;

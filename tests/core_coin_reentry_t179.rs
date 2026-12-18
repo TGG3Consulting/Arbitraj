@@ -1324,7 +1324,9 @@ fn usdt() -> Asset {
 
 /// Поступление без хеша (как поток BingX): сумма.
 fn no_hash(amount: &str) -> BalanceChange {
+    log_index: None,
     BalanceChange {
+        log_index: None,
         venue: VenueId("bsc_dex".into()),
         asset: usdt(),
         delta: d(amount),

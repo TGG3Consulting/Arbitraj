@@ -117,6 +117,7 @@ fn balance(ev: &Value, venue: &VenueId) -> Event {
         BalanceKind::Withdraw
     };
     Event::Balance(BalanceChange {
+        log_index: None,
         venue: venue.clone(),
         asset: Asset {
             chain: None,

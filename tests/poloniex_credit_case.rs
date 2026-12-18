@@ -20,6 +20,7 @@ use t198_common::{d, start};
 /// Выход адаптера, восстановленный по данным журнала. В нём сохранены тип, валюта и дельта,
 /// а не исходные available/hold/version. Время — момент записи в журнал.
 fn observed() -> BalanceChange {
+    log_index: None,
     let [row]: [Entry; 1] = serde_json::from_str(include_str!(
         "data/poloniex_deposit_2026-11-23/journal.json"
     ))
@@ -37,6 +38,7 @@ fn observed() -> BalanceChange {
     let (kind, own) =
         account_update::kind(source.strip_prefix("Poloniex balances eventType=").unwrap());
     BalanceChange {
+        log_index: None,
         venue: VenueId(row.venue.unwrap()),
         asset: Asset {
             ticker: currency.into(),

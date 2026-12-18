@@ -65,7 +65,9 @@ fn ours_and_other() -> ((String, Decimal), (String, Decimal)) {
 
 /// Поступление USDT на кошелёк DEX с хешем, как у адаптера DEX.
 fn deposit(hash: &str, delta: Decimal) -> BalanceChange {
+    log_index: None,
     BalanceChange {
+        log_index: None,
         venue: v("bsc_dex"),
         asset: usdt(),
         delta,

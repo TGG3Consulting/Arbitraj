@@ -113,7 +113,9 @@ fn d(s: &str) -> Decimal {
 
 /// Поступление на кошелёк сделки. Принимает: хеш, сумму.
 fn deposit(hash: &str, delta: Decimal) -> BalanceChange {
+    log_index: None,
     BalanceChange {
+        log_index: None,
         venue: VenueId("bsc_dex".into()),
         asset: asset(),
         delta,

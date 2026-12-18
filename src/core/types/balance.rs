@@ -47,4 +47,8 @@ pub struct BalanceChange {
     /// Решение 132: кошелёк DEX, у которого изменился баланс (id счёта). У биржи — None.
     #[serde(default)]
     pub account: Option<super::account::DexAccountId>,
+    /// Решение 525: индекс лога Transfer в блоке (logIndex) — у кошелька DEX (WS и квитанции блока дают одно и то же
+    /// поле лога); у биржи и баланса нативной монеты — None. Ядро различает повтор одного поступления (credit_park.rs).
+    #[serde(default)]
+    pub log_index: Option<u64>,
 }

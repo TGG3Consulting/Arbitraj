@@ -1,10 +1,20 @@
-//! Compare the Gate tariff used for this request with the final fee for this very withdrawal.
+//! Файл: core/withdraw_fee_audit.rs
+//! Что делает: сравнивает комиссию вывода справочника, по которой отправлен запрос, с фактической комиссией этого же
+//! вывода (Transfer.fee, CostKind::WithdrawFee в монете вывода — charged). Решение 525: для любой площадки, у которой в
+//! записи вывода есть Transfer.fee (раньше — только Gate, имя площадки в ядре — техдолг снят); нет fee — аудита нет.
+//! Расхождение — журнал core.withdraw_fee (Warn) и обновление тарифа (refresh_fee). Факт 14.12 (Bitget, 10SET):
+//! справочник 315.4068483, удержано 118.5770751.
+//! Кто вызывает: transfers.rs (expected до запроса, finished после).
+//! От чего зависит: dirctx_venue.rs (справочник), шлюз (refresh_withdraw_tariff), net_chain.rs, deps.rs (журнал).
+//! Настройки: нет.
 use super::engine::{Core, wr};
 use crate::core::types::{Asset, CostKind, Transfer, VenueId, WithdrawRequest};
 use crate::storage::journal::Level;
 use rust_decimal::Decimal;
 use std::sync::Arc;
 
+/// Комиссия справочника для запроса. Принимает: ядро, отправитель, монета, сеть, сумма. Возвращает: комиссию или None
+/// (сети нет в справочнике, комиссия неизвестна). Ошибок нет.
 pub(super) fn expected(
     core: &Core,
     from: &VenueId,
@@ -12,9 +22,6 @@ pub(super) fn expected(
     net: &str,
     qty: Decimal,
 ) -> Option<Decimal> {
-    if from.0 != "gate" {
-        return None;
-    }
     super::dirctx_venue::network(core, from, asset, net)?.fee_for(qty)
 }
 

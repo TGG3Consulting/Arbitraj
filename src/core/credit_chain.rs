@@ -11,6 +11,8 @@
 //! - на этом кошельке по этому токену нет другого ожидания (другой сделки, перегона, возврата), к которому подходит
 //!   количество события (credit_match::fits, тот же допуск; решение 418 — ожидания с другим количеством не мешают;
 //!   ревью 418 — не мешает и ожидание, у которого известен другой хеш вывода);
+//! - решение 525: количество — в диапазоне прихода (credit_range.rs: [wire по справочнику − допуск, сумма запроса]),
+//!   соседи — по диапазону; вывод без ожидания (блокатор, credit_park.rs) мешает всегда;
 //! - момент события (Transfer после нужных подтверждений) не раньше отправки запроса вывода;
 //! - хеш вывода от отправителя ещё не известен (известен — обычная сверка по хешу, решение 76).
 //!
@@ -105,7 +107,8 @@ pub(super) fn accept(
     if e.asset.contract.is_none() || e.asset.contract != b.asset.contract {
         return Verdict::No("токен не по адресу контракта монеты сделки".into());
     }
-    if !super::credit_match::fits(e.amount, b.delta, tol) {
+    // Решение 525: количество — в доказуемом диапазоне прихода (credit_range.rs), без диапазона — точка ± допуск.
+    if !e.covers(b.delta, tol) {
         return Verdict::No(format!("не ожидаемое количество {}", e.amount));
     }
     if b.at < since {
@@ -119,10 +122,12 @@ pub(super) fn accept(
         .iter()
         .filter(|(k, x)| **k != id && x.to == b.venue && same_asset(&x.asset, &b.asset))
         .filter(|(_, x)| x.same_wallet(b))
-        .filter(|(_, x)| super::credit_match::fits(x.amount, b.delta, tol))
+        .filter(|(_, x)| x.covers(b.delta, tol))
         // Ревью 418: у соседа известен хеш вывода, и он не хеш события — этот Transfer не его, не мешает.
         .filter(|(_, x)| x.tx.is_none() || x.tx == hash)
-        .count();
+        .count()
+        // Решение 525 (Б1): вывод без ожидания (диапазон неизвестен) «может всё» — блокатор мешает всегда.
+        + super::credit_park::blockers(st, b);
     if others > 0 {
         return Verdict::No(format!(
             "количество {} подходит ещё к {others} ожиданиям {} на кошельке",

@@ -114,6 +114,7 @@ fn update(body: &Value, venue: &VenueId) -> Result<(String, Vec<BalanceChange>),
         // An account transfer or release can change free/locked while bc stays zero.
         // The core uses those rows only to wake a fresh REST reconciliation.
         out.push(BalanceChange {
+            log_index: None,
             venue: venue.clone(),
             asset: Asset {
                 chain: None,

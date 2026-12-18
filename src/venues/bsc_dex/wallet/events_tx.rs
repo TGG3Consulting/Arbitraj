@@ -134,6 +134,7 @@ pub async fn change(
         )
     })?;
     Ok(BalanceChange {
+        log_index: Some(mv.key.1),
         venue: ctx.venue(),
         asset: Asset {
             chain: ctx.asset_chain(),

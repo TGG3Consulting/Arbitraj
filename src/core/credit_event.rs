@@ -13,6 +13,10 @@
 //! - решение 394 (докупка, exec.top_up = да): поступление без хеша при двух и более ожиданиях этой монеты у получателя
 //!   ничего не закрывает — будит опрос по хешу.
 //!
+//! - решение 525: выбор по диапазону прихода (credit_range.rs); блокатор — неизвестный диапазон; поступление с хешем
+//!   без доказанного хозяина (несколько кандидатов или ни одного при ожиданиях без хеша) ждёт хеш отправителя в
+//!   credit_park.rs до transfer.max_time_s (не задана — как раньше); повтор поступления — пропускается.
+//!
 //! Кто вызывает: tick.rs (Touched::Balance), transfers.rs (событие с чужим хешем — external).
 //! От чего зависит: credit_watch.rs (ожидания), credit_match.rs, convert.rs (цена), settings, deps.rs (журнал).
 //! Настройки: transfer.credit_amount_tolerance_pct, transfer.credit_by_event, transfer.credit_by_chain (по площадке
@@ -27,6 +31,7 @@ use crate::storage::journal::Level;
 
 use super::credit_chain::Verdict;
 use super::credit_match::Pick;
+use super::credit_range::Range;
 use super::credit_watch::{State, lock, norm, same_asset};
 use super::engine::{Core, rd};
 
@@ -91,6 +96,8 @@ pub async fn on_change(core: &Core, mut b: BalanceChange) {
     // Решение 394 (ревью t179, Б2; записка 269, п. 8): при докупке две сделки одной монеты могут ждать зачисления на
     // одном получателе — событие без хеша тогда ожидание не закрывает (решает опрос по хешу). Выключено — как раньше.
     let strict = super::coin_ride::top_up_on(core);
+    // Решение 525: срок ожидания хеша отправителя для поступлений без доказанного хозяина (credit_park.rs).
+    let ttl = super::credit_park::ttl(core, &b.venue, &b.asset).ok();
     let note = {
         let mut st = lock(core);
         // Решение 575 (факт 6, SHOPINX 11.12): «площадка присылает поступления» — только своё событие Deposit (не own,
@@ -106,7 +113,7 @@ pub async fn on_change(core: &Core, mut b: BalanceChange) {
                 Ok(tol) => bare_ticker
                     .as_deref()
                     .and_then(|ticker| ambiguous_currency(&st, &b, ticker))
-                    .or_else(|| deposit(&mut st, &b, *tol, (close, chain), strict)),
+                    .or_else(|| deposit(&mut st, &b, *tol, (close, chain), strict, ttl)),
                 Err(e) => Some(format!("не сверено с переводами: {}", e.message)),
             },
             BalanceKind::Withdraw if b.delta < Decimal::ZERO => {
@@ -173,8 +180,13 @@ fn deposit(
     tol: Decimal,
     (close, chain): (bool, bool),
     strict: bool,
+    ttl: Option<std::time::Duration>,
 ) -> Option<String> {
     let hash = b.tx_hash.as_deref().map(norm);
+    // Решение 525 (Б3): повтор того же поступления (WS и квитанции; ключ — credit_park::same_event) — без external.
+    if hash.is_some() && super::credit_park::seen(st, b) {
+        return Some("повтор уже учтённого поступления — пропущено (решение 525)".into());
+    }
     if strict && hash.is_none() {
         let same: Vec<u64> = st
             .list
@@ -207,18 +219,53 @@ fn deposit(
             (Some(h), Some(tx)) => h == tx,
             _ => true,
         })
-        .map(|(id, e)| (*id, e.amount, hash.is_some() && e.tx == hash))
+        .map(|(id, e)| (*id, range_of(e, tol), hash.is_some() && e.tx == hash))
         .collect();
     // Тот же хеш, что у вывода, — в первую очередь.
-    if open.iter().any(|(_, _, same)| *same) {
+    let same = open.iter().any(|(_, _, same)| *same);
+    if same {
         open.retain(|(_, _, same)| *same);
     }
-    let amounts: Vec<Decimal> = open.iter().map(|(_, a, _)| *a).collect();
-    match super::credit_match::pick(&amounts, b.delta, tol) {
-        Pick::None => None,
-        Pick::Many(n) => Some(format!(
-            "подходит к {n} ожидаемым зачислениям — по событию не закрываем, решает опрос статуса"
-        )),
+    // Решение 525: выбор по диапазонам (credit_range.rs); блокатор (вывод без ожидания) — неизвестный диапазон.
+    let mut ranges: Vec<Range> = open.iter().map(|(_, r, _)| *r).collect();
+    let blocked = if same {
+        0
+    } else {
+        super::credit_park::blockers(st, b)
+    };
+    ranges.extend(std::iter::repeat_n(Range::Unknown, blocked));
+    // Решение 525: поступление с хешем без доказанного хозяина ждёт хеш отправителя (credit_park.rs) до срока.
+    let wait = |st: &mut State, what: String| match (ttl, hash.is_some()) {
+        (Some(t), true) => {
+            super::credit_park::park(st, b, close, t);
+            Some(format!("{what}: ждём хеш отправителя (решение 525)"))
+        }
+        _ => None,
+    };
+    match super::credit_range::pick_range(&ranges, b.delta) {
+        Pick::None => {
+            let unhashed = st.list.values().any(|e| {
+                e.to == b.venue
+                    && same_asset(&e.asset, &b.asset)
+                    && e.same_wallet(b)
+                    && e.tx.is_none()
+            });
+            if unhashed || blocked > 0 {
+                wait(
+                    st,
+                    "не подходит ни к одному ожиданию, но хеш вывода у части ещё не известен"
+                        .into(),
+                )
+            } else {
+                None
+            }
+        }
+        Pick::Many(n) => {
+            let what = format!("по блокчейну не засчитано: кандидатов {n}");
+            wait(st, what).or(Some(format!(
+                "подходит к {n} ожидаемым зачислениям — по событию не закрываем, решает опрос статуса"
+            )))
+        }
         Pick::One(i) => {
             let verdict = super::credit_chain::accept(st, open[i].0, b, tol, chain);
             let e = st.list.get_mut(&open[i].0)?;
@@ -236,6 +283,15 @@ fn deposit(
             };
             Some(format!("{}: ожидалось {} — {how}", e.deal, e.amount))
         }
+    }
+}
+
+/// Диапазон ожидания для выбора (решение 525): у перевода, засчитываемого по блокчейну, — доказуемый диапазон, иначе
+/// точка ± допуск. Ошибок нет.
+fn range_of(e: &super::credit_watch::Expect, tol: Decimal) -> Range {
+    match (e.range, e.chain_since) {
+        (Some(r), Some(_)) => r,
+        _ => super::credit_range::point(e.amount, tol),
     }
 }
 

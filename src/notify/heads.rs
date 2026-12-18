@@ -66,6 +66,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "exec.transfer_slow" => (WARN, "Перевод идёт дольше нормы"),
         "exec.deposit_not_credited" => (STOP, "Депозит не зачислен"),
         "exec.credit_mismatch" => (WARN, "Монеты пришли, а биржа не подтверждает депозит"),
+        "exec.chain_cross_ok" => (OK, "Перепутанные выводы сошлись"),
         "exec.chain_hash_mismatch" => (WARN, "Перевод пришёл, но биржа-отправитель показывает другое"),
         "exec.verify_rejected" => (WARN, "Сделка DEX отменена перед отправкой: цена уехала"),
         "balance.external" => (WARN, "Баланс изменился не ботом"),

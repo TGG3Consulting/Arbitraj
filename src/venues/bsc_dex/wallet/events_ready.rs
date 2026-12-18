@@ -1,5 +1,5 @@
 //! Файл: venues/bsc_dex/wallet/events_ready.rs
-//! Что делает: решение 517 — единая точка выпуска изменений баланса кошелька ядру (MarketEvent::Balance) для обеих
+//! Что делает: решение 576 (бывш. 517 release-1216) — единая точка выпуска изменений баланса кошелька ядру (MarketEvent::Balance) для обеих
 //! веток wallet/events.rs: и по новой голове сети, и сразу по пришедшему логу Transfer, если блок лога уже не выше
 //! головы (или голова поднята по проверенной квитанции — wallet/events_lift.rs). Раньше перевод, пришедший после
 //! головы N, ждал головы N+1 или следующего опроса bsc.blocks_poll_ms. Правило выпуска прежнее:
@@ -11,7 +11,7 @@
 //! площадки (send.deposit_confirmations [площадка], bsc.blocks_poll_ms — вся система + площадка, решение 435).
 //! Кто вызывает: wallet/events.rs. Тесты — events_ready_tests.rs (записи 11.12.2026).
 //! От чего зависит: events_log.rs (Move), events_tx.rs (Senders, change), inflows.rs, node/req_trail.rs, pools/listen.rs.
-//! Настроек нет (send.deposit_confirmations читает events.rs).
+//! Настроек нет (send.deposit_confirmations читает events.rs, send.deposit_head_lift — events_lift.rs).
 
 use std::collections::{HashMap, HashSet};
 
@@ -106,12 +106,13 @@ pub enum Rx {
     Wait,
 }
 
-/// Правило ветки лога. Принимает: голову (None — не было), блок перевода, send.deposit_confirmations. Ошибок нет.
+/// Правило ветки лога. Принимает: голову (None — не было), блок перевода, send.deposit_confirmations, подъём головы
+/// включён (send.deposit_head_lift, events_lift::enabled; перенос 576: «нет» — ждать опроса головы, как до 576).
 /// При need > 0 голова никогда не поднимается выше доказанного квитанцией N — ожидание подтверждений не ослабляется.
-pub fn rx_step(head: Option<u64>, block: u64, need: u64) -> Rx {
+pub fn rx_step(head: Option<u64>, block: u64, need: u64, lift: bool) -> Rx {
     match head {
         Some(h) if h >= block => Rx::Flush(h),
-        _ if need == 0 => Rx::Lift,
+        _ if need == 0 && lift => Rx::Lift,
         _ => Rx::Wait,
     }
 }

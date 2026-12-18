@@ -1895,6 +1895,18 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Связанные ключи:** channel.cond_time_window_s, channel.enabled, dex.gas_mode, send.tip_mode, verify.timeout_ms.
 - **Статус:** ещё не в релизе (ветка t222/arb-known-accounts).
 
+### `send.deposit_head_lift`
+
+- **Задача / решение:** решение 576 (бывш. 517 release-1216), перенос release-1216 в линию 1218, Т1 — решение владельца 18.12.2026 (judge.md «Ответы Тиграна по переносу 1216»).
+- **Появилась:** 2026-12-18, ветка port1216/576-wallet-log-release (интеграционная claude/release-1218-port).
+- **Кейс:** решение 576 выпускает зачисление кошелька DEX сразу по логу Transfer; при send.deposit_confirmations = 0 и голове ниже блока лога бот поднимает голову по блоку N с узла, сверив его хеш с blockHash лога. Условие «узел сразу отдаёт состояние блока N» доказано записью только своего узла BSC (11.12.2026, 1351 событие — tests/data/wallet_flush_2026-12-11). Бот Ethereum работает на своём узле (geth) — там это не проверено; владелец решил: подъём включён, настройка — только чтобы выключить, проверка в бою промптом серверному ИИ по каждой сети.
+- **Где задаётся:** «Площадки» → карточка площадки DEX сети (вкладка сети), группа «Кошелёк», рядом с send.deposit_confirmations; область — по площадке, читается только у площадки DEX (каталог src/settings/catalog/send.rs, .optional().dex_venue()).
+- **Что ставить:** не задавать (подъём включён). «Нет» — только если проверка сети после выкладки показала расхождение: баланс кошелька (balanceOf) на блоке N не совпал с суммой зачисления или в журнале dex.balance_event_timing подъём даёт неверную долю. Памятка релиза docs/notes/release-dexdex-2026-12-18.md, раздел 13.
+- **Если не задана:** необязательная; подъём включён: src/venues/bsc_dex/wallet/events_lift.rs enabled — `p.ctx.flag("send.deposit_head_lift").unwrap_or(true)` (не задана или не читается — true, решение владельца); events.rs:168 передаёт значение в events_ready.rs rx_step (`need == 0 && lift` → Rx::Lift). «Нет» — Rx::Wait: выпуск по голове опроса (events.rs:183–188), как до 576.
+- **Влияет на торговлю:** да — время зачисления перевода на кошелёк DEX (сделка «биржа → DEX» ждёт зачисления дольше при «нет»); при send.deposit_confirmations > 0 не читается по смыслу (подъёма нет).
+- **Связанные ключи:** send.deposit_confirmations, bsc.blocks_poll_ms, venue.balance_events.
+- **Статус:** ещё не в релизе (ветка port1216/576-wallet-log-release).
+
 ### `dex.graph_alert_min_s`
 
 - **Задача / решение:** t137, решение 308.

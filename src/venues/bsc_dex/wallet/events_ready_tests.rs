@@ -1,5 +1,5 @@
 //! Файл: venues/bsc_dex/wallet/events_ready_tests.rs
-//! Что делает: тесты решения 517 (events_ready.rs) на записях живого узла BSC 11.12.2026
+//! Что делает: тесты решения 576 (бывш. 517 release-1216) (events_ready.rs) на записях живого узла BSC 11.12.2026
 //! (tests/data/wallet_flush_2026-12-11/ws_receipt_head.jsonl, происхождение — README там же): три лога Transfer USDT
 //! из подписки WS, квитанции (blockHash) и eth_blockNumber в момент готовности квитанции.
 //! Кто вызывает: cargo test (модуль tests в events_ready.rs).
@@ -79,7 +79,10 @@ fn rx_releases_when_head_reached_block() {
     for r in &recs {
         assert_eq!(r.head_at_ready, r.mv.block, "запись: голова = блок к готовности квитанции");
         for need in [0, 1] {
-            assert_eq!(rx_step(Some(r.head_at_ready), r.mv.block, need), Rx::Flush(r.head_at_ready));
+            // Перенос 576: голова не ниже блока — выпуск сразу при любом send.deposit_head_lift.
+            for lift in [true, false] {
+                assert_eq!(rx_step(Some(r.head_at_ready), r.mv.block, need, lift), Rx::Flush(r.head_at_ready));
+            }
             let mut pending = vec![waiting(&r.mv)];
             let ready = take_ready(&mut pending, r.head_at_ready - need);
             assert_eq!(ready.len() + pending.len(), 1);
@@ -96,11 +99,25 @@ fn rx_below_head_lifts_only_without_confirmations() {
     for pair in recs.windows(2) {
         let (before, r) = (pair[0].head_at_ready, &pair[1].mv);
         assert!(before < r.block);
-        assert_eq!(rx_step(Some(before), r.block, 0), Rx::Lift);
-        assert_eq!(rx_step(Some(before), r.block, 1), Rx::Wait);
+        assert_eq!(rx_step(Some(before), r.block, 0, true), Rx::Lift);
+        assert_eq!(rx_step(Some(before), r.block, 1, true), Rx::Wait);
     }
-    assert_eq!(rx_step(None, recs[0].mv.block, 0), Rx::Lift);
-    assert_eq!(rx_step(None, recs[0].mv.block, 1), Rx::Wait);
+    assert_eq!(rx_step(None, recs[0].mv.block, 0, true), Rx::Lift);
+    assert_eq!(rx_step(None, recs[0].mv.block, 1, true), Rx::Wait);
+}
+
+/// Перенос 576 (Т1): send.deposit_head_lift = нет — при need = 0 и голове ниже блока подъёма нет, перевод ждёт опроса
+/// головы (как до 576); голова дошла до блока — выпуск. Записи 11.12.2026 (узел BSC); для других сетей — проверено
+/// только тестами, теоретически.
+#[test]
+fn rx_without_lift_waits_for_head_poll() {
+    let recs = records();
+    for pair in recs.windows(2) {
+        let (before, r) = (pair[0].head_at_ready, &pair[1].mv);
+        assert_eq!(rx_step(Some(before), r.block, 0, false), Rx::Wait);
+        assert_eq!(rx_step(Some(r.block), r.block, 0, false), Rx::Flush(r.block));
+    }
+    assert_eq!(rx_step(None, recs[0].mv.block, 0, false), Rx::Wait);
 }
 
 /// take_ready на трёх записанных переводах: готовы ровно те, чей блок ≤ done; объединение = вход, порядок сохранён.

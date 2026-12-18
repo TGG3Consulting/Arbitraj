@@ -4,7 +4,7 @@
 //! (bsc.pool_events_source: WebSocket узла или квитанции блоков — node/source.rs), плюс баланс BNB по блокам, пока
 //! ожидается BNB (events_native.rs). Перевод ждёт send.deposit_confirmations блоков (как статус депозита,
 //! wallet/transfer_status.rs) и уходит ядру событием MarketEvent::Balance; отменённый реоргом до этого — снимается.
-//! Решение 517: выпуск — events_ready.rs, и не только по новой голове: лог, чей блок уже не выше головы, выпускается
+//! Решение 576 (бывш. 517 release-1216): выпуск — events_ready.rs, и не только по новой голове: лог, чей блок уже не выше головы, выпускается
 //! сразу; при send.deposit_confirmations = 0 и голове ниже блока — голова поднимается по блоку с сверенным хешем
 //! (events_lift.rs). Повтор лога (тот же tx, logIndex, blockHash) второго Balance не даёт. Для всех сетей площадки DEX.
 //! Своё (транзакция от адреса кошелька: обмен, свой вывод) помечено own — это не зачисление и не «внешнее изменение».
@@ -15,7 +15,7 @@
 //! Кто вызывает: resubscribe_wallets.rs (задача подписки на рынок — по одной на кошелёк, решение 132).
 //! От чего зависит: node/source.rs, events_log.rs, events_tx.rs, events_ready.rs, events_lift.rs,
 //! events_native.rs, inflows.rs, node/req_trail.rs, signer.rs, pools/listen.rs.
-//! Настройки: venue.balance_events, send.deposit_confirmations, venue.ws_reconnect_pause_ms [bsc_dex];
+//! Настройки: venue.balance_events, send.deposit_confirmations, send.deposit_head_lift (events_lift.rs), venue.ws_reconnect_pause_ms [bsc_dex];
 //! bsc.pool_events_source (через node/source.rs).
 
 use std::time::Duration;
@@ -128,14 +128,14 @@ async fn session(p: &Pools, inflows: &Inflows, wallet: Address) -> String {
                         continue;
                     }
                 };
-                // Решение 517: отменённый реоргом снимается по ключу с хешем блока (другая версия блока — другой ключ).
+                // Решение 576: отменённый реоргом снимается по ключу с хешем блока (другая версия блока — другой ключ).
                 let k = events_ready::key(&mv);
                 if mv.removed {
                     book.pending.retain(|w| events_ready::key(&w.mv) != k);
                     book.emitted.remove(&k);
                     continue;
                 }
-                // Решение 517: повтор лога (уже ждёт или уже выпущен) — без запросов к узлу и без второго Balance.
+                // Решение 576: повтор лога (уже ждёт или уже выпущен) — без запросов к узлу и без второго Balance.
                 if book.seen(&k) {
                     continue;
                 }
@@ -161,11 +161,11 @@ async fn session(p: &Pools, inflows: &Inflows, wallet: Address) -> String {
                     }
                 };
                 let need = match need(p) { Ok(n) => n, Err(why) => return why };
-                // Решение 517: голова отдельным оператором — watch::Ref не живёт через await.
+                // Решение 576: голова отдельным оператором — watch::Ref не живёт через await.
                 let h = heads.borrow().as_ref().map(|h| h.number);
                 let t_push = events_ready::now_us();
                 let mut w = Waiting { mv, own, head_seen: h, t_own: (t0, t1), t_push, lifted: None, trail };
-                let top = match events_ready::rx_step(h, w.mv.block, need) {
+                let top = match events_ready::rx_step(h, w.mv.block, need, events_lift::enabled(p)) {
                     Rx::Flush(top) => Some(top),
                     Rx::Lift => {
                         let r = req_trail::scope(w.trail.clone(), events_lift::lift(p, &w.mv)).await;

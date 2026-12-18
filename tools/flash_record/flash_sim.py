@@ -14,7 +14,8 @@
   Записи: raw_rpc.json (все запросы и ответы), summary.json — {chain_id, block, flash_runtime_sha256, cases:
   [{lender, ok, cycle_done, profit_ok, why}]} (формат exec/flash/deploy_gate.rs Summary), lenders.json — чтения книги
   займа (quote/flash_book.rs) на том же блоке: код кредитора (размер, keccak), getReserveData / FLASHLOAN_PREMIUM_TOTAL /
-  balanceOf(aToken), balanceOf(кредитор), getProtocolFeesCollector / getFlashLoanFeePercentage, getReservesOf.
+  balanceOf(aToken), balanceOf(кредитор), getProtocolFeesCollector / getFlashLoanFeePercentage, getReservesOf;
+  признаки видов и отрицательный ответ — lender_probe.py (суд С-7-2).
 Запуск (из корня репозитория, на сервере сети): python3 tools/flash_record/flash_sim.py --rpc http://127.0.0.1:8545
   --net bsc --token <база 0x…> --amount <единиц базы> --wallet <кошелёк 0x…> --wnative <обёртка 0x…> --version v6
   --lender "aave_v3 0x…" --lender "uniswap_v4 0x…" … (строки — как dex_dex.lenders сети).
@@ -33,8 +34,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/arbitrum_record"))
 sys.path.insert(0, str(ROOT / "tools/bsc_record"))
+sys.path.insert(0, str(ROOT / "tools/flash_record"))
 from curve_crypto_rpc import keccak256  # noqa: E402
 from rec_rpc import Node  # noqa: E402
+from lender_probe import negative, probe  # noqa: E402  (суд С-7-2: признаки видов кредиторов)
 
 KINDS = ["aave_v3", "balancer_v2", "balancer_v3", "uniswap_v4", "morpho_blue", "pancake_infinity"]
 
@@ -168,6 +171,7 @@ def main():
             fee = -(-o.amount * int(pct.get("result", "0x0"), 16) // 10 ** 18)
         elif kind_s == "balancer_v3":
             book["getReservesOf"] = call(lender, "0x" + sel("getReservesOf(address)") + word(o.token))
+        probe(call, sel, kind_s, lender, book)
         book["balanceOf_holder"] = bal(holder)
         books.append(book)
         deadline = now + 600
@@ -201,7 +205,8 @@ def main():
     dst = Path(o.out) if o.out else ROOT / f"tests/data/flash_v1_{o.net}_live_{date}"
     dst.mkdir(parents=True, exist_ok=True)
     (dst / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1))
-    (dst / "lenders.json").write_text(json.dumps({"block": block, "token": o.token, "books": books}, indent=1))
+    (dst / "lenders.json").write_text(json.dumps({"block": block, "token": o.token, "books": books,
+                                                   "negative": negative(call, sel, o.lender)}, indent=1))
     (dst / "raw_rpc.json").write_text(json.dumps(raw))
     print(json.dumps(summary, ensure_ascii=False, indent=1))
 

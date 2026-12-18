@@ -1,17 +1,21 @@
 //! Файл: tests/dexdex_universe_ready.rs
-//! Что делает: суд С-7-1 (Б1 review-7, этап 7 DEX ↔ DEX) — «вселенная готова считать» (universe_ready.rs) на записанных
-//! данных: пулы tests/data/routes_2026-10-29 (route_common), настоящий владелец фонового графа вселенной
+//! Что делает: суды С-7-1 (Б1) и С-7-2 (Б3) review-7, этап 7 DEX ↔ DEX — «вселенная готова считать» (universe_ready.rs)
+//! на записанных данных: пулы tests/data/routes_2026-10-29 (route_common), НАСТОЯЩИЙ владелец фонового графа вселенной
 //! (pools/graph_owner.rs ensure), dex.graph_background = да — как на живом BSC после выкладки службы вселенной:
-//! (1) служба вселенной идёт, фоновый граф запущен, а dex_dex.enum_max_branches / enum_max_ms / money.max_per_trade_usd не
-//!     заданы — путь вселенной НЕ включается: котировка циклов прежняя (рыночный реестр, peer = None), причина названа;
-//! (2) задана только часть — по-прежнему прежний путь, причина — следующая недостающая настройка;
-//! (3) заданы все — путь вселенной (реестр вселенной с peer = рыночный реестр);
-//! (4) запись в журнал — только на переходе «готова / не готова» (повтор того же решения — без записи).
+//! (1) не заданы dex_dex.enum_max_branches / enum_max_ms / money.max_per_trade_usd — не готова, причина названа;
+//! (2) задана часть — не готова, причина — следующая недостающая настройка;
+//! (3) Б3: всё задано, владелец запущен, снимка ещё нет (тест не уступал рантайм после ensure — current_thread, первая
+//!     сборка не началась) — путь вселенной НЕ включается, котировка циклов прежняя (рыночный реестр, peer = None);
+//! (4) владелец опубликовал снимок — путь вселенной (реестр вселенной с peer = рыночный реестр);
+//! (5) Б3: якорь сменился (venue.quote_asset = CAKE записи), снимок собран на USDT — снова прежний путь;
+//! (6) запись в журнал — только на переходе «готова / не готова» (повтор того же решения — без записи).
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::{parts, universe_link, universe_ready, pools::{graph,
 //! graph_owner}}.
 
 mod route_common;
+
+use std::time::Duration;
 
 use serde_json::json;
 
@@ -27,7 +31,7 @@ async fn set(p: &Parts, n: &str, v: serde_json::Value) {
     p.ctx.settings.set(n, Scope::Venue("bsc_dex".into()), Some(v), "тест").await.unwrap();
 }
 
-/// Котировка циклов прежняя (рыночный реестр) или по вселенной (реестр вселенной с peer). Ошибок нет.
+/// Котировка циклов по вселенной (реестр вселенной с peer) или прежняя (рыночный реестр). Ошибок нет.
 fn on_universe(p: &Parts) -> bool {
     p.cycle_quoting().reg.peer().is_some()
 }
@@ -37,28 +41,40 @@ async fn universe_path_only_when_ready_to_count() {
     let p = parts().await;
     graph::build(&p.ctx, &p.registry, &p.tokens, 18).expect("граф рынка");
     let u = p.universe();
-    let (tx, _rx) = tokio::sync::mpsc::channel(64);
-    graph_owner::ensure(&p.ctx, &u.reg, &u.tokens, tx);
     set(&p, "dex.graph_background", json!(true)).await;
-    assert!(u.reg.graph_cache().bg().started(), "владелец графа вселенной не запущен");
-    // (1) ничего не задано — прежний путь, причина названа.
+    // (1) ничего не задано — не готова, причина названа.
     let why = why_not(&p.ctx, &u).expect("без пределов перебора вселенная не должна быть готова");
     assert!(why.contains("dex_dex.enum_max_branches"), "{why}");
-    assert!(!live(&p.ctx, &u) && !on_universe(&p), "служба идёт без enum_* — путь вселенной включился, сигналы пропали бы");
-    // (2) часть — прежний путь, причина — следующая недостающая.
+    // (2) часть — не готова, причина — следующая недостающая.
     set(&p, "dex_dex.enum_max_branches", json!(100_000)).await;
     set(&p, "dex_dex.enum_max_ms", json!(60_000)).await;
     let why = why_not(&p.ctx, &u).expect("без money.max_per_trade_usd вселенная не должна быть готова");
     assert!(why.contains("money.max_per_trade_usd"), "{why}");
-    assert!(!live(&p.ctx, &u) && !on_universe(&p), "без верха входа — путь вселенной включился");
-    // (3) всё задано — путь вселенной.
     set(&p, "money.max_per_trade_usd", json!(100)).await;
-    assert_eq!(why_not(&p.ctx, &u), None, "якорь (venue.quote_asset = USDT записи) и настройки есть, а не готова");
-    assert!(live(&p.ctx, &u) && on_universe(&p), "вселенная готова и фоновый граф идёт, а путь прежний");
-    // Снять предел — снова прежний путь (сигналы не пропадают и на обратном шаге).
-    p.ctx.settings.set("dex_dex.enum_max_ms", Scope::Venue("bsc_dex".into()), None, "тест").await.unwrap();
-    assert!(!live(&p.ctx, &u) && !on_universe(&p), "предел снят — путь вселенной остался");
-    // (4) переходы: первое решение и смена — запись; повтор — без записи.
+    // (3) Б3: владелец запущен, снимка нет (до первого await после ensure задача владельца не выполнялась).
+    let (tx, _rx) = tokio::sync::mpsc::channel(64);
+    graph_owner::ensure(&p.ctx, &u.reg, &u.tokens, tx);
+    assert!(u.reg.graph_cache().bg().started() && u.reg.graph_cache().bg().load().is_none());
+    let why = why_not(&p.ctx, &u).expect("снимка нет — вселенная не должна быть готова");
+    assert!(why.contains("снимка фонового графа"), "{why}");
+    assert!(!live(&p.ctx, &u) && !on_universe(&p), "снимка нет — путь вселенной включился, сигналы пропали бы");
+    // (4) владелец опубликовал снимок — путь вселенной.
+    let bg = u.reg.graph_cache().bg().clone();
+    for _ in 0..1000 {
+        if bg.load().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(bg.load().is_some(), "владелец не опубликовал снимок за 10 с");
+    assert_eq!(why_not(&p.ctx, &u), None, "снимок на якоре USDT опубликован, а не готова");
+    assert!(live(&p.ctx, &u) && on_universe(&p), "вселенная готова и снимок есть, а путь прежний");
+    // (5) Б3: якорь сменился, снимок собран на прежнем — прежний путь (проверка сразу после записи настройки).
+    set(&p, "venue.quote_asset", json!("CAKE")).await;
+    let why = why_not(&p.ctx, &u).expect("снимок на другом якоре — вселенная не должна быть готова");
+    assert!(why.contains("другом якоре"), "{why}");
+    assert!(!live(&p.ctx, &u) && !on_universe(&p), "снимок на другом якоре — путь вселенной остался");
+    // (6) переходы: первое решение и смена — запись; повтор — без записи.
     let v = "dexdex_universe_ready_test";
     assert!(changed(v, false), "первое решение — запись");
     assert!(!changed(v, false), "повтор «не готова» — без записи");

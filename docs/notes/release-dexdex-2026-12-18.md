@@ -46,7 +46,9 @@ claude/release-dex-all-checklist.md (обновляет владелец сис�
 ## 5. dex_dex.enum_max_branches, dex_dex.enum_max_ms — по замерам, РАНЬШЕ службы вселенной (п. 6)
 
 - Путь циклов по вселенной включается, только когда она готова считать: заданы enum_max_branches, enum_max_ms,
-  money.max_per_trade_usd и есть якорь (universe_link::live → universe_ready.rs, суд С-7-1). Не готова — циклы идут
+  money.max_per_trade_usd и есть якорь, а при фоновом графе — его снимок опубликован и собран на текущем якоре
+  (universe_link::live → universe_ready.rs, суды С-7-1, С-7-2): на время первой сборки графа вселенной и после смены
+  якоря циклы тоже идут прежним путём. Не готова — циклы идут
   прежним путём по рынку, переход пишется в журнал dex.universe одной записью. Поэтому порядок пп. 5 → 6 → 8 не теряет
   сигналов DEX ↔ DEX живого BSC ни на одном шаге, а enum_* задаются первыми, чтобы путь вселенной заработал сразу после
   п. 8.
@@ -95,7 +97,7 @@ follow_wait_max_ms обязательна с С-2б-5 — сняли на ход
   docs/FIRST_RUN.md, разделы «Экземпляр только DEX ↔ DEX» и «X кошельков DEX ↔ DEX».
 - Временная ветка origin/dexdex/2-universe-diag не удалена (среда: прокси/403) — удалить вручную.
 
-## 10. Запись серверным ИИ (общий промпт судьи, judge.md; отдать один раз)
+## 10. Запись серверным ИИ (общий промпт судьи, judge.md, пп. 1–11; отдать один раз)
 
 1. Узел Ethereum: `python3 tools/bsc_record/balances_skip.py --rpc http://127.0.0.1:8545` (ветка dexdex/4-balances) →
    tests/data/balances_skip/record.json; плюс настоящие ответы узла на ошибки (несуществующий блок → header not found;
@@ -109,6 +111,15 @@ follow_wait_max_ms обязательна с С-2б-5 — сняли на ход
 8. dexdex_universe.py `--created "balancer_v2 <Vault> TokensRegistered(bytes32,address[],address[])" --created "uniswap_v4 <PoolManager> Initialize(bytes32,address,address,uint24,int24,address,uint160,int24)" --created "thena_fusion <фабрика Algebra> Pool(address,address,address)"`.
 9. dexdex_universe.py `--net bsc --registry "curve-bsc <фабрика>" --registry "traderjoe-v2-1 <фабрика LB>" --registry "maverick-v2 <фабрика>" --registry "kyberswap_classic <фабрика>" --state "uniswap_v4 <StateView> getSlot0(bytes32) <PoolId>" --state "pancakeswap_infinity_bin <BinPoolManager> getSlot0(bytes32) <PoolId>" --state "balancer_v2 <Vault> getPoolTokens(bytes32) <poolId>" --created "balancer_v3 <Vault> PoolRegistered(...)" --created "maverick_v2 <фабрика> PoolCreated(...)"`.
 10. dexdex_universe.py `--net bsc|ethereum --created "pancake_stableswap <фабрика> NewStableSwapPair(address,address,address,address,address)" --created "lista_stableswap <фабрика> NewStableSwapPair(address,address,address,address)" --created "fluid_t1 <DexFactory> LogDexDeployed(address,uint256)" --created "ring_few_v2 <фабрика Ring> PairCreated(address,address,address,uint256)"`.
+
+11. Кредиторы для «Проверить подключение» (venues/bsc_dex/venue_lenders.rs; суд С-7-2): по BSC, Ethereum и Base, на
+    одном блоке своего узла, только чтение — для каждой строки dex_dex.lenders из FIRST_RUN: eth_getCode (размер и
+    keccak), вызов-признак вида (aave_v3 `FLASHLOAN_PREMIUM_TOTAL()`; balancer_v2 `getProtocolFeesCollector()`;
+    balancer_v3 `getReservesOf(<якорь>)`; uniswap_v4 `protocolFeeController()`; morpho_blue `feeRecipient()`;
+    pancake_infinity `getUnsettledDeltasCount()`) и чтения книги займа по якорю; плюс один отрицательный ответ на сеть:
+    вызов-признак aave_v3 по адресу PoolManager Uniswap V4 (откат). Тот же инструмент, что команда 6 (второго прохода
+    нет): `python3 tools/flash_record/flash_sim.py <аргументы команды 6, --token <якорь сети>> --out tests/data/lenders_check_<сеть>_<дата>`
+    — признаки и отрицательный ответ пишет tools/flash_record/lender_probe.py в lenders.json.
 
 Ключи бирж серверному ИИ не нужны (только узел и папка данных). Бот 8792 не останавливать, «Старт» не нажимать.
 

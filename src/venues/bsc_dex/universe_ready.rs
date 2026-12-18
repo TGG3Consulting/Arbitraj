@@ -3,17 +3,18 @@
 //! (universe_link::live) только когда проход по ней может дать сигналы — заданы dex_dex.enum_max_branches и
 //! dex_dex.enum_max_ms (пределы перебора, quote/cycle_scan_uni.rs), money.max_per_trade_usd (верх входа сигнала) и есть
 //! якорь USD-монеты сети (Tokens::usdt вселенной — quote/usd_anchor.rs); путь через фоновый граф — ещё и снимок графа
-//! вселенной опубликован и собран на текущем якоре (суд С-7-2, Б3: владелец «запущен» до первого снимка — graph_owner.rs
-//! ensure; без снимка проход падает на StaleData, cycle_scan_uni.rs:70). Не готова — прежний путь по рынку (как без службы
+//! вселенной годен для прохода — то же условие, что у прохода, graph_read::current: опубликован, на текущем якоре, не
+//! отстал больше dex.graph_max_lag_ms (суды С-7-2 Б3, С-7-3 П2: владелец «запущен» до первого снимка — graph_owner.rs
+//! ensure; без годного снимка проход падает на StaleData, cycle_scan_uni.rs:70). Не готова — прежний путь по рынку (как без службы
 //! вселенной), чтобы сигналы DEX ↔ DEX живого BSC не пропадали ни на одном шаге выкладки (служба вселенной уже идёт, а
 //! enum_* ещё не заданы). Переход «готова / не готова» — одна запись в журнал dex.universe на площадку (первое решение
 //! после запуска процесса — тоже запись); повтор того же состояния — без записи.
 //! Кто вызывает: universe_link.rs (live).
 //! От чего зависит: ctx.rs (чтение настроек, журнал), parts_universe.rs (Universe.tokens, reg), tokens.rs (usdt,
-//! decimals_known), pools/{graph_read (active), graph_snap (снимок и его basis)}.rs,
+//! decimals_known), pools/{graph_read (active, current), graph_snap (basis снимка)}.rs,
 //! pools/universe.rs (KIND журнала).
 //! Настройки: dex_dex.enum_max_branches, dex_dex.enum_max_ms, money.max_per_trade_usd, venue.quote_asset /
-//! dex.settlement_contract (якорь — через Tokens::usdt).
+//! dex.settlement_contract (якорь — через Tokens::usdt), dex.graph_background, dex.graph_max_lag_ms (через graph_read).
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -41,16 +42,17 @@ pub fn why_not(ctx: &Ctx, u: &Universe) -> Option<String> {
         Ok(a) => a,
         Err(e) => return Some(format!("не задан якорь USD-монеты сети: {}", e.message)),
     };
-    // Суд С-7-2 (Б3): путь через фоновый граф — только когда его снимок опубликован и собран на текущем якоре (иначе
-    // проход вселенной падает на StaleData — graph_read::current, а прежний путь не идёт: сигналов не было бы на время
-    // первой сборки и после смены якоря). Свой сеанс без фонового графа строит граф в проходе — условия нет.
+    // Суды С-7-2 (Б3), С-7-3 (П2): путь через фоновый граф — только когда проход сможет взять его снимок: то же условие,
+    // что у прохода (graph_read::current — снимок опубликован, собран на текущем якоре и его decimals, не отстал больше
+    // dex.graph_max_lag_ms). Иначе проход падал бы на StaleData (cycle_uni_graph.rs prepare), а прежний путь не шёл:
+    // сигналов не было бы на время первой сборки, после смены якоря и при отставании снимка. decimals якоря — известные
+    // токенам вселенной; не известны — из basis снимка (сверяется адрес; полная сверка decimals — в проходе). Свой сеанс
+    // без фонового графа строит граф в проходе — условия нет.
     if super::pools::graph_read::active(ctx, &u.reg) {
-        let Some(s) = u.reg.graph_cache().bg().load() else {
-            return Some("снимка фонового графа вселенной ещё нет (первая сборка)".into());
-        };
-        let dec_differs = u.tokens.decimals_known(anchor).is_some_and(|d| d != s.basis.usdt_dec);
-        if s.basis.usdt != anchor || dec_differs {
-            return Some("снимок фонового графа вселенной собран на другом якоре — ждёт пересборки".into());
+        let bg = u.reg.graph_cache().bg();
+        let dec = u.tokens.decimals_known(anchor).or_else(|| bg.load().map(|s| s.basis.usdt_dec)).unwrap_or(0);
+        if let Err(e) = super::pools::graph_read::current(ctx, &u.reg, &u.tokens, dec) {
+            return Some(format!("граф вселенной: {}", e.message));
         }
     }
     None

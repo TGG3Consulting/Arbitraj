@@ -7,7 +7,10 @@
 //! (3) Б3: всё задано, владелец запущен, снимка ещё нет (тест не уступал рантайм после ensure — current_thread, первая
 //!     сборка не началась) — путь вселенной НЕ включается, котировка циклов прежняя (рыночный реестр, peer = None);
 //! (4) владелец опубликовал снимок — путь вселенной (реестр вселенной с peer = рыночный реестр);
-//! (5) Б3: якорь сменился (venue.quote_asset = CAKE записи), снимок собран на USDT — снова прежний путь;
+//! (5) Б3/Б4: копия вселенной на якоре CAKE (Tokens::anchored, без записи настройки и без await), снимок собран на
+//!     USDT — прежний путь;
+//! (5а) П2: снимок отстал больше dex.graph_max_lag_ms (настоящая запись пула в реестр вселенной, сон потока без
+//!     уступки рантайма) — прежний путь; условие готовности = условие прохода (graph_read::current);
 //! (6) запись в журнал — только на переходе «готова / не готова» (повтор того же решения — без записи).
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::{parts, universe_link, universe_ready, pools::{graph,
@@ -56,7 +59,7 @@ async fn universe_path_only_when_ready_to_count() {
     graph_owner::ensure(&p.ctx, &u.reg, &u.tokens, tx);
     assert!(u.reg.graph_cache().bg().started() && u.reg.graph_cache().bg().load().is_none());
     let why = why_not(&p.ctx, &u).expect("снимка нет — вселенная не должна быть готова");
-    assert!(why.contains("снимка фонового графа"), "{why}");
+    assert!(why.contains("снимка нет"), "{why}");
     assert!(!live(&p.ctx, &u) && !on_universe(&p), "снимка нет — путь вселенной включился, сигналы пропали бы");
     // (4) владелец опубликовал снимок — путь вселенной.
     let bg = u.reg.graph_cache().bg().clone();
@@ -69,11 +72,32 @@ async fn universe_path_only_when_ready_to_count() {
     assert!(bg.load().is_some(), "владелец не опубликовал снимок за 10 с");
     assert_eq!(why_not(&p.ctx, &u), None, "снимок на якоре USDT опубликован, а не готова");
     assert!(live(&p.ctx, &u) && on_universe(&p), "вселенная готова и снимок есть, а путь прежний");
-    // (5) Б3: якорь сменился, снимок собран на прежнем — прежний путь (проверка сразу после записи настройки).
-    set(&p, "venue.quote_asset", json!("CAKE")).await;
-    let why = why_not(&p.ctx, &u).expect("снимок на другом якоре — вселенная не должна быть готова");
-    assert!(why.contains("другом якоре"), "{why}");
-    assert!(!live(&p.ctx, &u) && !on_universe(&p), "снимок на другом якоре — путь вселенной остался");
+    // (5) Б4 (суд С-7-3): якорь другой — копия вселенной с токенами на якоре CAKE (без записи настройки и без await:
+    // владелец не успевает пересобрать снимок); снимок собран на USDT — прежний путь.
+    let mut u2 = u.clone();
+    u2.tokens = u2.tokens.anchored(CAKE);
+    let why = why_not(&p.ctx, &u2).expect("снимок на другом якоре — вселенная не должна быть готова");
+    assert!(why.contains("другой расчётной монеты"), "{why}");
+    assert!(!live(&p.ctx, &u2), "снимок на другом якоре — путь вселенной остался");
+    // (5а) П2 (суд С-7-3): снимок отстал больше dex.graph_max_lag_ms — прежний путь (то же условие, что у прохода,
+    // graph_read::current). Детерминированно: ждём снимок без догоняющей сборки; затем без await — настоящая запись
+    // пула в реестр вселенной (отметка изменения, graph_changes.rs mark), блокирующий сон потока 20 мс (однопоточный
+    // рантайм: владелец не забирает отметку) и проверка.
+    set(&p, "dex.graph_max_lag_ms", json!(1)).await;
+    for _ in 0..1000 {
+        if bg.load().is_some() && !bg.catching_up() && bg.changes.lag().is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!bg.catching_up() && bg.changes.lag().is_none(), "владелец не закончил сборку за 10 с");
+    assert_eq!(why_not(&p.ctx, &u), None, "снимок свежий, а не готова");
+    let got = load("tests/data/routes_2026-10-29");
+    u.reg.put(v2(&got, "WBNB-USDT v2", WBNB_USDT_V2, WBNB, USDT));
+    std::thread::sleep(Duration::from_millis(20));
+    let why = why_not(&p.ctx, &u).expect("снимок отстал — вселенная не должна быть готова");
+    assert!(why.contains("отстал"), "{why}");
+    assert!(!live(&p.ctx, &u) && !on_universe(&p), "снимок отстал — путь вселенной остался");
     // (6) переходы: первое решение и смена — запись; повтор — без записи.
     let v = "dexdex_universe_ready_test";
     assert!(changed(v, false), "первое решение — запись");

@@ -86,6 +86,7 @@ async fn measured_usdt_tax_registers_and_matches() {
         .await
         .expect("ожидание зачисления зарегистрировано");
     let dep = BalanceChange {
+        log_index: None,
         venue: v("bsc_dex"),
         asset: usdt(),
         delta: got,

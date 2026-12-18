@@ -461,7 +461,11 @@ async fn go(
         super::transfer_tax::Carry::Cash
     };
     let credit_amount = match wire {
-        Some(amount) => WithdrawalAmount::Wire(amount),
+        // Решение 525: сумма запроса (debit) — верх диапазона прихода (credit_range.rs).
+        Some(amount) => WithdrawalAmount::Wire {
+            wire: amount,
+            debit: qty,
+        },
         None => WithdrawalAmount::Budget {
             network: &net_from,
             qty,
@@ -480,6 +484,10 @@ async fn go(
     if let Some(t) = &ticket {
         t.set_account(acc.cloned());
     }
+    // Решение 525 (Б1): ожидания нет — пассивный блокатор (неизвестный диапазон) до конца перевода; путь не меняется.
+    let _block = ticket
+        .is_none()
+        .then(|| super::credit_park::block(core, to, asset, acc.cloned()));
     let req = WithdrawRequest {
         venue: from.clone(),
         asset: on_from.clone(),
@@ -789,10 +797,12 @@ async fn go(
         deal,
         super::cash_transfer::Stage::OnChain { tx: tx.clone() },
     );
-    // Хеш отправителя известен: события с другим хешем — не этого перевода, это внешние изменения баланса.
+    // Хеш отправителя известен: события с другим хешем — не этого перевода. Решение 525: они ждут хеш других выводов
+    // (credit_park.rs) до transfer.max_time_s; срок не задан — «внешнее изменение» отдельной задачей (без await).
     if let Some(t) = &ticket {
         for b in t.set_tx(&tx) {
-            super::credit_event::external(core, &b).await;
+            let c = core.clone();
+            tokio::spawn(async move { super::credit_event::external(&c, &b).await });
         }
     }
     let text = format!(

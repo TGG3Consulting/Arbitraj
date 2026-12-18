@@ -75,6 +75,7 @@ pub fn parse(
         .and_then(DateTime::<Utc>::from_timestamp_millis)
         .unwrap_or_else(Utc::now);
     let c = BalanceChange {
+        log_index: None,
         venue: venue.clone(),
         asset: Asset {
             chain: None,

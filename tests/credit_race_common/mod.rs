@@ -111,6 +111,7 @@ pub fn receipt(prefix: &str) -> (String, Asset, Decimal) {
 /// Поступление на кошелёк сделки (событие Transfer из квитанции).
 pub fn deposit(hash: &str, asset: &Asset, delta: Decimal) -> BalanceChange {
     BalanceChange {
+        log_index: None,
         venue: VenueId("bsc_dex".into()),
         asset: asset.clone(),
         delta,

@@ -99,6 +99,7 @@ pub fn parse(text: &str, venue: &VenueId, scales: &HashMap<String, u32>, seen: &
             (false, false) => (BalanceKind::Withdraw, false),
         };
         changes.push(BalanceChange {
+            log_index: None,
             venue: venue.clone(),
             asset: Asset {
                 chain: None,

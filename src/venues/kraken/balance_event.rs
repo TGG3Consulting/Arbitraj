@@ -58,6 +58,7 @@ pub fn parse(
         -amount
     };
     let change = BalanceChange {
+        log_index: None,
         venue: venue.clone(),
         asset: Asset {
             chain: None,

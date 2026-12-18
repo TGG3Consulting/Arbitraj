@@ -10,6 +10,7 @@
 //! монеты; перегон денег (USDT/USDC возврата и круга) — правило решения 277. Carry передаёт вызывающий (transfers.rs go).
 //! Ожидание регистрируется, только если у получателя включены события баланса (venue.balance_events) — иначе ни
 //! расчёта, ни запроса стоимости вывода.
+//! Решение 525: у ожидания — ещё и доказуемый диапазон прихода (credit_range_of.rs).
 //! Кто вызывает: core/transfers.rs (ticket).
 //! От чего зависит: dirctx_venue.rs (справочник сетей), transfer_tax.rs (налог перевода), convert.rs, chain.rs,
 //! settlement_market.rs (configured — расчётная монета DEX, только чтение), registry_chains.rs (usdt_of),
@@ -97,8 +98,15 @@ pub async fn ticket(
 }
 
 pub(super) enum WithdrawalAmount<'a> {
-    Budget { network: &'a str, qty: Decimal },
-    Wire(Decimal),
+    Budget {
+        network: &'a str,
+        qty: Decimal,
+    },
+    /// Net-budget: на провод по справочнику (wire) и сумма запроса вывода (debit) — решение 525: обе нужны диапазону.
+    Wire {
+        wire: Decimal,
+        debit: Decimal,
+    },
 }
 
 /// Ожидание зачисления по уже снятым единицам. Принимает: …, (монету, что переводится — решение 495), сумму, единицы.
@@ -124,10 +132,22 @@ pub(super) async fn ticket_with_units(
     {
         return None;
     }
+    // Решение 525: доказуемый диапазон прихода (credit_range.rs); не посчитан — точка, как раньше.
+    let range = match (&amount, unit) {
+        (WithdrawalAmount::Wire { wire, debit }, Ok(r)) => {
+            super::credit_range_of::of(core, to, (asset, carry), (*debit, *wire), r)
+        }
+        (WithdrawalAmount::Budget { network, qty }, Ok(r)) => {
+            super::credit_range_of::budget(core, (from, to), (asset, carry), network, *qty, r)
+        }
+        _ => None,
+    };
     let arrival = match unit {
         Ok(r) => {
             let sender = match amount {
-                WithdrawalAmount::Wire(wire) => after_transfer_tax(core, to, (asset, carry), wire),
+                WithdrawalAmount::Wire { wire, .. } => {
+                    after_transfer_tax(core, to, (asset, carry), wire)
+                }
                 WithdrawalAmount::Budget { network, qty } => {
                     sender_amount(core, (from, to), (asset, carry), network, qty).await
                 }
@@ -137,9 +157,13 @@ pub(super) async fn ticket_with_units(
         Err(why) => Err(why.clone()),
     };
     match arrival {
-        Ok(a) => Some(super::credit_watch::register(
-            core, deal, from, to, asset, a,
-        )),
+        Ok(a) => {
+            let t = super::credit_watch::register(core, deal, from, to, asset, a);
+            if let Some(r) = range {
+                t.set_range(r);
+            }
+            Some(t)
+        }
         Err(e) => {
             let text = format!(
                 "{deal}: зачисление {} только по опросу статуса — {e}",

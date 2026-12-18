@@ -10,6 +10,9 @@
 //! Решение 151: у перевода сделки на DEX («вооружён» — chain_since) поступление в блокчейне может закрыть ожидание и
 //! без хеша отправителя (credit_chain.rs: chain_hit; методы Ticket::set_chain, chain_hit — там же).
 //!
+//! Решение 525: диапазон прихода (credit_range.rs), поступления, ждущие хеш, и блокаторы (credit_park.rs), перепутанные
+//! выводы (credit_cross.rs) — поля State/Expect здесь, логика там.
+//!
 //! Ручной ввод и вывод, «Вернуть боту», «Беру на себя» ожиданий не создают — зачислением они не считаются.
 //!
 //! Кто вызывает: transfers.rs, transfer_credit.rs, credit_mismatch.rs (ожидание), credit_event.rs (сверка).
@@ -31,6 +34,8 @@ use super::engine::Core;
 #[derive(Default)]
 pub struct Credits {
     m: Mutex<State>,
+    /// Решение 525: пинок сторожа поступлений, ждущих хеш (credit_park.rs).
+    pub(super) kick: Notify,
 }
 
 #[derive(Default)]
@@ -39,6 +44,15 @@ pub(super) struct State {
     pub(super) list: HashMap<u64, Expect>,
     /// Площадки, приславшие хоть одно событие баланса: только у них «статус зачислен, события нет» — расхождение.
     pub(super) seen: HashSet<VenueId>,
+    /// Решение 525: поступления, ждущие хеш отправителя, и недавно учтённые (дедуп) — credit_park.rs.
+    pub(super) parked: Vec<super::credit_park::Parked>,
+    pub(super) recent: Vec<(BalanceChange, tokio::time::Instant)>,
+    /// Решение 525 (Б1): выводы с неизвестным диапазоном прихода без ожидания — пассивные блокаторы (credit_park.rs).
+    pub(super) blockers: HashMap<u64, super::credit_park::Blocker>,
+    /// Решение 525 (Б2): перепутанные выводы A↔B, ждущие ожидание B (credit_cross.rs).
+    pub(super) crosses: Vec<super::credit_cross::Cross>,
+    /// Решение 525 (ревью п. 2): сделки сошедшихся пар со сроком — без ложной тревоги credit_mismatch.
+    pub(super) settled: Vec<(String, tokio::time::Instant)>,
 }
 
 /// Одно ожидаемое зачисление.
@@ -62,9 +76,22 @@ pub(super) struct Expect {
     pub(super) chain_since: Option<DateTime<Utc>>,
     /// Решение 151: поступление, засчитанное зачислением по блокчейну.
     pub(super) chain_hit: Option<BalanceChange>,
+    /// Решение 525: доказуемый диапазон прихода (credit_range.rs); None — точка amount ± допуск.
+    pub(super) range: Option<super::credit_range::Range>,
+    /// Решение 525 (Б2): хеш прихода другого вывода, принятый этим ожиданием (credit_cross.rs); None — только свой.
+    pub(super) accept_tx: Option<String>,
 }
 
 impl Expect {
+    /// Решение 525: подходит ли приход. У перевода, засчитываемого по блокчейну (chain_since), с диапазоном — по
+    /// диапазону; иначе — точка (credit_match::fits). Ошибок нет.
+    pub(super) fn covers(&self, got: Decimal, tol: Decimal) -> bool {
+        match (&self.range, self.chain_since) {
+            (Some(r), Some(_)) => r.contains(got),
+            _ => super::credit_match::fits(self.amount, got, tol),
+        }
+    }
+
     /// Тот же кошелёк DEX (решение 132): у события и ожидания счёт известен и различается — не наше. Ошибок нет.
     pub(super) fn same_wallet(&self, b: &BalanceChange) -> bool {
         match (&self.account, &b.account) {
@@ -77,7 +104,7 @@ impl Expect {
     pub(super) fn ours(&self, b: &BalanceChange) -> bool {
         match (&b.tx_hash, &self.tx) {
             (None, _) => true,
-            (Some(h), Some(tx)) => norm(h) == *tx,
+            (Some(h), Some(tx)) => norm(h) == *tx || self.accept_tx == Some(norm(h)),
             (Some(_), None) => false,
         }
     }
@@ -96,9 +123,14 @@ pub struct Ticket {
 }
 
 impl Ticket {
-    /// Хеш вывода от отправителя известен. Возвращает: события с другим хешем — не этого перевода (сняты с
-    /// ожидания; вызывающий пишет их во «внешнее изменение баланса»). Ошибок нет.
+    /// Хеш вывода от отправителя известен. Решение 525: события с другим хешем уходят в список ждущих хеш
+    /// (credit_park.rs) со сроком transfer.max_time_s; ждущее поступление с этим хешем прикрепляется к ожиданию.
+    /// Возвращает: события с другим хешем, которые некуда отложить (срок не задан) — вызывающий пишет их во «внешнее
+    /// изменение баланса». Ошибок нет.
     pub fn set_tx(&self, tx: &str) -> Vec<BalanceChange> {
+        let ttl = self
+            .scope()
+            .and_then(|(to, a)| super::credit_park::ttl(&self.core, &to, &a).ok());
         let mut st = lock(&self.core);
         let Some(e) = st.list.get_mut(&self.id) else {
             return Vec::new();
@@ -107,7 +139,21 @@ impl Ticket {
         let hits = std::mem::take(&mut e.hits);
         let (keep, foreign): (Vec<_>, Vec<_>) = hits.into_iter().partition(|(b, _)| e.ours(b));
         e.hits = keep;
-        foreign.into_iter().map(|(b, _)| b).collect()
+        let (out, cross) = super::credit_park::set_tx(&mut st, self.id, foreign, ttl);
+        drop(st);
+        super::credit_park::kick(&self.core);
+        if let Some(r) = cross {
+            tokio::spawn(super::credit_cross_report::report(self.core.clone(), r));
+        }
+        out
+    }
+
+    /// Получатель и монета ожидания. None — ожидания нет. Ошибок нет.
+    pub(super) fn scope(&self) -> Option<(VenueId, Asset)> {
+        lock(&self.core)
+            .list
+            .get(&self.id)
+            .map(|e| (e.to.clone(), e.asset.clone()))
     }
 
     /// Кошелёк DEX перевода (решение 132): события баланса другого кошелька к этому ожиданию не прикрепляются.
@@ -184,8 +230,18 @@ impl Ticket {
 }
 
 impl Drop for Ticket {
+    /// Решение 525: незакрывшие прикреплённые поступления — в список ждущих хеш (credit_park::retire), синхронно под
+    /// замком: отменённая задача перевода поступление не теряет.
     fn drop(&mut self) {
-        lock(&self.core).list.remove(&self.id);
+        let ttl = self
+            .scope()
+            .and_then(|(to, a)| super::credit_park::ttl(&self.core, &to, &a).ok());
+        let mut st = lock(&self.core);
+        if let Some(e) = st.list.remove(&self.id) {
+            super::credit_park::retire(&mut st, e, ttl);
+        }
+        drop(st);
+        super::credit_park::kick(&self.core);
     }
 }
 
@@ -226,6 +282,8 @@ pub fn register(
         account: None,
         chain_since: None,
         chain_hit: None,
+        range: None,
+        accept_tx: None,
     };
     st.list.insert(id, e);
     Ticket {

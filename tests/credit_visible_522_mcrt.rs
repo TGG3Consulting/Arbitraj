@@ -37,6 +37,7 @@ fn htx(k: &str, v: u64) -> (&str, Scope, serde_json::Value) {
 /// Событие HTX accounts.update changeType=deposit (журнал 02:23:16.485): тикер без сети и контракта.
 fn event() -> BalanceChange {
     BalanceChange {
+        log_index: None,
         venue: VenueId("htx".into()),
         asset: Asset {
             chain: None,

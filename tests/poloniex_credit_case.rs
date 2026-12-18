@@ -37,6 +37,7 @@ fn observed() -> BalanceChange {
     let (kind, own) =
         account_update::kind(source.strip_prefix("Poloniex balances eventType=").unwrap());
     BalanceChange {
+        log_index: None,
         venue: VenueId(row.venue.unwrap()),
         asset: Asset {
             ticker: currency.into(),

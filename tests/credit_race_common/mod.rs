@@ -4,7 +4,7 @@
 //! transfers.rs: register, set_account, set_chain), поступление из записанной квитанции BSC и Replay — биржа-отправитель,
 //! которая отдаёт записанный ответ истории выводов Binance. Ответ выдаётся по сигналу `gate`, а не по времени: момент
 //! ответа задаёт тест (время записи — в проверках разницы), очередь — признаки gateway/request_start.rs, как у адаптера.
-//! Кто вызывает: tests/core_credit_race.rs, tests/core_credit_seen_516.rs.
+//! Кто вызывает: tests/core_credit_race.rs, tests/core_credit_race_units.rs, tests/core_credit_seen_516.rs.
 //! От чего зависит: arb::core, arb::gateway, arb::settings, arb::storage.
 #![allow(dead_code)]
 
@@ -91,7 +91,11 @@ pub fn receipt(prefix: &str) -> (String, Asset, Decimal) {
         .find(|r| r["hash"].as_str().unwrap().starts_with(prefix))
         .unwrap();
     let log = &r["transfer_logs"][0];
-    let units = log["value_int"].as_u64().unwrap();
+    let units = u128::from_str_radix(
+        log["value_hex"].as_str().unwrap().trim_start_matches("0x"),
+        16,
+    )
+    .unwrap();
     let asset = Asset {
         chain: None,
         ticker: "QNTB".into(),
@@ -169,3 +173,8 @@ pub fn shared(r: &Arc<Replay>) -> Arc<dyn Venue> {
 
 #[path = "replay_venue.rs"]
 mod replay_venue;
+
+#[path = "race_case.rs"]
+mod race_case;
+#[allow(unused_imports)]
+pub use race_case::*;

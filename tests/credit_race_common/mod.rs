@@ -160,6 +160,7 @@ pub fn history(order: &str) -> Vec<(i64, Value)> {
         .collect()
 }
 
+#[allow(unused_imports)]
 pub use replay_venue::{Replay, created_with};
 
 pub fn shared(r: &Arc<Replay>) -> Arc<dyn Venue> {

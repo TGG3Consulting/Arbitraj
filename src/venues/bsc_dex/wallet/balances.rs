@@ -2,9 +2,11 @@
 //! Что делает: балансы кошелька бота — BNB на газ (eth_getBalance) и все известные токены (ERC-20 balanceOf).
 //! Решение 113: все балансы — одним eth_call Multicall3 (balances_mc.rs; dex.multicall3 не задан — по одному, как
 //! раньше); баланс одного актива (контракт balance — предпроверка, USDT перед покупкой, перегон) — 1–2 запроса.
+//! Решение 568 (С9, К16): в all() сбой одного токена (откат balanceOf, ответ не по ABI, отказ decimals) — пропуск его
+//! строки с одной записью журнала dex.balances за запуск; газ и сбой узла — ошибка, как раньше; single — без изменений.
 //! Кто вызывает: venue.rs (контракт: balances, balance), connection.rs (BNB в «Проверить подключение»), exec/* (факт).
 //! От чего зависит: ctx.rs, node/rpc.rs, node/call.rs, node/abi.rs, tokens.rs, num.rs, wallet/signer.rs,
-//! wallet/balances_mc.rs.
+//! wallet/balances_mc.rs, wallet/balances_token.rs.
 //! Настройки: узел — bsc.node_http_url; dex.multicall3, dex.load_batch (через balances_mc.rs).
 //!
 //! eth_getBalance(address, block) → wei —
@@ -24,6 +26,8 @@ use super::super::node::abi::IERC20;
 use super::super::node::{call, rpc};
 use super::super::num;
 use super::super::tokens::{Token, Tokens};
+use super::balances_mc as mc;
+use super::balances_token as tok;
 use super::signer;
 
 // Решение 416 (ревью шага 1): тикер монеты газа — настройка площадки dex.gas_ticker (venues/bsc_dex/gas_ticker.rs), а
@@ -45,7 +49,9 @@ pub async fn token_units(ctx: &Ctx, token: Address, owner: Address) -> GatewayRe
 /// Все балансы кошелька: BNB и каждый известный токен.
 /// Принимает: список токенов. Возвращает: балансы (locked = 0: у кошелька нет заблокированных сумм; исключение —
 /// обёртка нативной монеты WBNB в строке BNB, решение 62).
-/// Ошибки: ключ кошелька, узел; ошибка по любому токену — ошибка целиком (половина балансов — не факт).
+/// Решение 568: токен с откатом balanceOf, ответом не по ABI или отказом decimals — без строки (одна запись журнала
+/// dex.balances за запуск); прежнее «ошибка по любому токену — ошибка целиком» снято. Деньги сделок читаются мимо all.
+/// Ошибки: ключ кошелька, газ, любой сбой узла (balances_token.rs: только ошибка токена — пропуск).
 pub async fn all(ctx: &Ctx, tokens: &Tokens) -> GatewayResult<Vec<Balance>> {
     // Решение 416: строка газа — тикер dex.gas_ticker площадки; не задана — балансов нет, точная причина.
     let gas = super::super::gas_ticker::read(ctx)?;
@@ -53,26 +59,31 @@ pub async fn all(ctx: &Ctx, tokens: &Tokens) -> GatewayResult<Vec<Balance>> {
     let list = tokens.all();
     let addrs: Vec<Address> = list.iter().map(|t| t.address).collect();
     // Решение 113: одним eth_call Multicall3; не задан — по одному запросу на токен, как раньше.
-    let (bnb_free, found) = match super::balances_mc::all_units(ctx, owner, &addrs).await? {
+    let (bnb_free, found) = match mc::all_units(ctx, owner, &addrs).await? {
         Some((wei, units)) => {
             let mut out = Vec::with_capacity(list.len());
             for (t, u) in list.iter().zip(units) {
-                out.push(to_coins(ctx, tokens, t, u).await?);
+                let r = match u {
+                    Ok(u) => tok::coins(ctx, tokens, t, u).await?,
+                    Err(skip) => Err(skip),
+                };
+                out.push(tok::keep(ctx, &t.ticker, t.address, r).await);
             }
             (wei_to_bnb(ctx, wei)?, out)
         }
         None => {
             let bnb_free = bnb(ctx, owner).await?;
             let mut out = Vec::with_capacity(list.len());
-            for r in join_all(list.iter().map(|t| one(ctx, tokens, t, owner))).await {
-                out.push(r?);
+            let all = join_all(list.iter().map(|t| tok::one_of(ctx, tokens, t, owner))).await;
+            for (t, r) in list.iter().zip(all) {
+                out.push(tok::keep(ctx, &t.ticker, t.address, r?).await);
             }
             (bnb_free, out)
         }
     };
     let mut out = vec![balance(ctx, &gas, bnb_free)];
     let native = super::super::exec::native::wrapped(ctx);
-    for (t, free) in list.iter().zip(found) {
+    for (t, free) in list.iter().zip(found).filter_map(|(t, f)| Some((t, f?))) {
         // Нативная монета (решение 62): WBNB — та же монета BNB, но на газ и нативный перевод не годится без
         // UNWRAP — в locked строки BNB (сверка ядра считает free + locked, газ — только free).
         if is_native_row(&native, t, &gas) {

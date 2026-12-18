@@ -7,8 +7,13 @@
 //! части читают разные блоки и балансы между собой не сходятся.
 //! Проверено 02.11.2026 на живом кошельке бота через bsc-rpc.publicnode.com: 190 вызовов одним eth_call — 0.4 с,
 //! 190 из 190 успешны, BNB и USDT совпали с отдельными eth_getBalance и balanceOf.
+//! Решение 568 (С9, К16): сбой одного токена не роняет балансы кошелька. Откат balanceOf токена (success = false) и
+//! ответ не по ABI (success = true с пустыми данными — адрес без кода) — пропуск только этого токена (units: Err(Skip)
+//! у него; Skip и запись журнала — balances_token.rs). Сбой самого aggregate3 и getEthBalance (газ, i = 0) —
+//! по-прежнему ошибка всего вызова. Деньги сделок читаются мимо all_units (balances::single, gw.balance).
 //! Кто вызывает: wallet/balances.rs (all).
-//! От чего зависит: node/multicall.rs, node/call.rs (decode, block_tag), node/rpc.rs (eth_blockNumber), node/abi.rs (IERC20).
+//! От чего зависит: node/multicall.rs, node/call.rs (decode, block_tag), node/rpc.rs (eth_blockNumber), node/abi.rs (IERC20),
+//! wallet/balances_token.rs (Skip, виды причин).
 //! Настройки: dex.multicall3 [bsc_dex] (не задан — None, balances.rs спрашивает по одному, как раньше),
 //! dex.load_batch [bsc_dex] (не задана — одна часть).
 //!
@@ -30,6 +35,7 @@ use super::super::errors;
 use super::super::node::abi::IERC20;
 use super::super::node::rpc::{self, SOURCE};
 use super::super::node::{call, multicall};
+use super::balances_token::{NOT_ABI, REVERTED, Skip};
 
 alloy::sol! {
     interface IMulticall3Eth {
@@ -39,14 +45,14 @@ alloy::sol! {
 
 /// BNB (wei) и балансы токенов (в минимальных единицах, в порядке `tokens`) одним eth_call Multicall3 на «latest»;
 /// частями (dex.load_batch) — все части на одном номере блока (eth_blockNumber перед первой частью).
-/// Принимает: окружение, владельца, адреса токенов. Возвращает: None — dex.multicall3 не задан.
-/// Ошибки: узел; BadResponse — ответ не по ABI или откат любого вызова (половина балансов — не факт); StaleData —
-/// состояния блока у узла уже нет (errors.rs).
+/// Принимает: окружение, владельца, адреса токенов. Возвращает: None — dex.multicall3 не задан; у токена — единицы
+/// или причина пропуска (решение 568). Ошибки: узел; BadResponse — ответ aggregate3 не по ABI, откат или ответ не по
+/// ABI getEthBalance (газ); StaleData — состояния блока у узла уже нет (errors.rs).
 pub async fn all_units(
     ctx: &Ctx,
     owner: Address,
     tokens: &[Address],
-) -> GatewayResult<Option<(U256, Vec<U256>)>> {
+) -> GatewayResult<Option<(U256, Vec<Units>)>> {
     let Some(mc) = multicall::address(ctx) else {
         return Ok(None);
     };
@@ -72,20 +78,45 @@ pub async fn all_units(
     for chunk in calls.chunks(part) {
         raw.extend(multicall::aggregate(ctx, mc, chunk, &block).await?);
     }
-    let mut out = Vec::with_capacity(raw.len());
-    for (i, r) in raw.into_iter().enumerate() {
-        let bytes = r.map_err(|why| {
-            let what = match i {
-                0 => "getEthBalance".to_string(),
-                _ => format!("balanceOf токена {}", tokens[i - 1]),
-            };
-            errors::bad(&format!("{what} через Multicall3: {why}"), SOURCE, "")
-        })?;
-        out.push(match i {
-            0 => call::decode::<IMulticall3Eth::getEthBalanceCall>(&bytes)?,
-            _ => call::decode::<IERC20::balanceOfCall>(&bytes)?,
-        });
-    }
-    let bnb = out.remove(0);
-    Ok(Some((bnb, out)))
+    units(raw).map(Some)
+}
+
+/// Баланс токена в минимальных единицах или причина пропуска (решение 568).
+pub type Units = Result<U256, Skip>;
+
+/// Разбор ответов aggregate3 по вызовам (первый — getEthBalance, дальше balanceOf токенов по порядку) — решение 568.
+/// Принимает: ответы multicall::decode. Возвращает: газ (wei) и по токену — единицы или Skip.
+/// Ошибки: BadResponse — ответа газа нет, он откатился или не по ABI (газ — ошибка всего вызова, как раньше).
+pub fn units(raw: Vec<Result<Bytes, String>>) -> GatewayResult<(U256, Vec<Units>)> {
+    let mut it = raw.into_iter();
+    let gas = match it.next() {
+        Some(Ok(bytes)) => call::decode::<IMulticall3Eth::getEthBalanceCall>(&bytes)?,
+        Some(Err(why)) => {
+            return Err(errors::bad(
+                &format!("getEthBalance через Multicall3: {why}"),
+                SOURCE,
+                "",
+            ));
+        }
+        None => {
+            return Err(errors::bad(
+                "aggregate3: нет ответа getEthBalance",
+                SOURCE,
+                "",
+            ));
+        }
+    };
+    let out = it
+        .map(|r| match r {
+            Ok(bytes) => call::decode::<IERC20::balanceOfCall>(&bytes).map_err(|e| Skip {
+                why: NOT_ABI,
+                text: e.message,
+            }),
+            Err(why) => Err(Skip {
+                why: REVERTED,
+                text: format!("balanceOf через Multicall3: {why}"),
+            }),
+        })
+        .collect();
+    Ok((gas, out))
 }

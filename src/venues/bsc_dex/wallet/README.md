@@ -18,8 +18,9 @@
 | `events_log.rs` | Фильтры «Transfer на кошелёк / с кошелька», разбор лога (направление, сумма, ключ лога) |
 | `events_tx.rs` | Своя ли транзакция (eth_getTransactionByHash.from = кошелёк) и перевод в формате ядра (WBNB и токены вне подписки — тикер = адрес) |
 | `events_native.rs` | BNB по блокам, пока ожидается BNB: баланс и nonce на «голова − подтверждения»; своя транзакция в блоках — не раскладываем, решает опрос |
-| `balances.rs` | Балансы: BNB (`eth_getBalance`) и известные токены (`balanceOf`); WBNB нативной монеты (решение 62) — в locked строки BNB |
-| `balances_mc.rs` | Все балансы кошелька одним eth_call Multicall3: getEthBalance + balanceOf, частями по dex.load_batch (решение 113) |
+| `balances.rs` | Балансы: BNB (`eth_getBalance`) и известные токены (`balanceOf`); WBNB нативной монеты (решение 62) — в locked строки BNB; решение 568 — токен с откатом `balanceOf`, ответом не по ABI или отказом `decimals()` пропускается (газ и сбой узла — ошибка) |
+| `balances_mc.rs` | Все балансы кошелька одним eth_call Multicall3: getEthBalance + balanceOf, частями по dex.load_batch (решение 113); решение 568 — разбор по токену (`units`: откат / ответ не по ABI — пропуск с причиной, газ — ошибка) |
+| `balances_token.rs` | Решение 568: чтение одного токена для `balances::all` — `rpc::call` напрямую: откат и ответ не по ABI — пропуск токена, любой другой сбой узла — ошибка всего чтения; decimals с кэшем `Tokens`; одна запись журнала `dex.balances` на (площадка, токен, причина) за запуск (`note`) |
 | `allow_cache.rs` | Разрешения кошелька для котировки в памяти до любой его транзакции (решение 61): котировка не читает их с узла на каждом тике; с решения 122 — и ERC-20 allowance исполнителю ArbExecutor (`erc20`) и (решение 271) роутеру форка; очищается после любой транзакции кошелька — exec/txs.rs и бандл exec/bundle_send.rs |
 | `approve.rs` | Разрешения ERC-20 → Permit2 и Permit2 → Universal Router: каких не хватает (`dex.approve_unlimited`, `dex.permit2_expiration_s`); прямой ERC-20 approve роутеру форка |
 | `approve_executor.rs` | Решение 122 (часть X): разрешения своему исполнителю ArbExecutor — прямой ERC-20 approve без Permit2 (`missing`, `all`), `allowance` для памяти котировки |

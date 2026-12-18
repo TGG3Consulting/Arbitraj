@@ -386,9 +386,9 @@ async fn other_directions_trade_in_own_groups() {
     let p = limits_parts::parts(&core, &dir_of("bsc_dex", "bingx"), &Mode::Live).unwrap();
     assert_eq!(p.coin_left, d("10"));
     // Продажа на bsc_dex — после монет обеих групп (10 + 5); на bingx никто не продаёт.
-    assert_eq!(ride_quote::sell_ahead(&core, &dx), d("15"));
+    assert_eq!(ride_quote::sell_ahead(&core, &dx).unwrap(), d("15"));
     assert_eq!(
-        ride_quote::sell_ahead(&core, &dir_of("bsc_dex", "bingx")),
+        ride_quote::sell_ahead(&core, &dir_of("bsc_dex", "bingx")).unwrap(),
         d("0")
     );
     // Общий возврат D1 уходит, когда закрылась последняя сделка ЕЁ группы, — O1 (другая группа) не ждётся.
@@ -1265,7 +1265,7 @@ async fn top_up_buy_needs_data_newer_than_group_buy() {
     );
     // Монеты идущих сделок группы, которые будут проданы на bsc_dex: только D1 (D2 продаёт на mexc).
     assert_eq!(
-        ride_quote::sell_ahead(&core, &dir_of("mexc", "bsc_dex")),
+        ride_quote::sell_ahead(&core, &dir_of("mexc", "bsc_dex")).unwrap(),
         d("10")
     );
 }
@@ -1281,7 +1281,7 @@ async fn off_no_group_rides_change_nothing() {
     q.at = Utc::now() - Duration::hours(1);
     // Идущая сделка без группы (теневой замер 267 и т. п.) — котировки как раньше.
     assert!(ride_quote::buy_fresh(&core, &dx, &q).is_ok());
-    assert_eq!(ride_quote::sell_ahead(&core, &dx), Decimal::ZERO);
+    assert_eq!(ride_quote::sell_ahead(&core, &dx).unwrap(), Decimal::ZERO);
 }
 
 #[tokio::test]

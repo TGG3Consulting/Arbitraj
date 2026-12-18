@@ -20,14 +20,16 @@ pub(super) struct Exit<'a> {
     pub shared_return: bool,
 }
 
-pub(super) fn competition(core: &Core, d: &Direction) -> (Decimal, Option<String>) {
+/// Monetary units ahead (decision 561, R8: in units of B) and the running group. None — the
+/// amount ahead cannot be stated in units of B (ride_ahead.rs); the reprice is then skipped.
+pub(super) fn competition(core: &Core, d: &Direction) -> Option<(Decimal, Option<String>)> {
     if super::ride_quote::idle(core, d) {
-        return (Decimal::ZERO, None);
+        return Some((Decimal::ZERO, None));
     }
-    (
-        super::ride_quote::sell_ahead(core, d),
+    Some((
+        super::ride_quote::sell_ahead(core, d).ok()?,
         super::coin_ride::group_running(core, d),
-    )
+    ))
 }
 
 /// A group can have been created by this order after its initial precheck.

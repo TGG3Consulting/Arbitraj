@@ -105,7 +105,8 @@ export function options(coins) {
 }
 
 /**
- * Подходит ли монета под фильтры. Принимает: монету и f = {text, result, venue, pools, kind, tax, onlyBlocked};
+ * Подходит ли монета под фильтры. Принимает: монету и f = {text, result, venue, pools, kind, tax, onlyBlocked, unit};
+ * unit (решение 561): 'unconfirmed' — у присутствия единица тикера не подтверждена, 'refused' — отказ по единице;
  * пустое значение поля — без фильтра. pools: 'yes' | 'no'; tax: 'known' | 'not_checked' | 'failed'.
  * Площадка — монета есть в справочнике этой площадки (presence), с причиной отсева или без.
  * Возвращает: bool.
@@ -121,6 +122,9 @@ export function matches(c, f) {
   if (f.kind && !c.pools.some((p) => p.kind === f.kind)) return false;
   if (f.tax && taxState(c.taxes) !== f.tax) return false;
   if (f.onlyBlocked && !c.block) return false;
+  // Решение 561: единица тикера биржи — не подтверждена / есть отказ по единице (от направлений не зависит, Б4, П6).
+  if (f.unit === 'unconfirmed' && !(c.presence ?? []).some((p) => p.unit_unconfirmed)) return false;
+  if (f.unit === 'refused' && !(c.presence ?? []).some((p) => p.unit_refused)) return false;
   return true;
 }
 

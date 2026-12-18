@@ -120,11 +120,36 @@ fn refresh_after(core: &Core, dex: &VenueId, ordinary: bool) -> Option<Instant> 
         .and_then(|ms| Instant::now().checked_add(Duration::from_millis(ms)))
 }
 
+/// Решение 561: порядок единицы тикера биржи — объявление API → число владельца (venue.ticker_units) → None (дальше 1).
+/// Принимает: площадку, сторону вывода, объявление адаптера, число владельца (per_raw). Возвращает: единицу или None.
+/// Ошибки: число владельца расходится с объявлением API; вывод монеты при числе владельца ≠ 1 (вывод закрыт, пока
+/// единица суммы вывода не подтверждена фактом — Р20(4)). Тексты без меняющихся чисел.
+pub(super) fn pick(
+    v: &VenueId,
+    withdrawal: bool,
+    declared: Option<Decimal>,
+    owner: Option<Decimal>,
+) -> Result<Option<Decimal>, String> {
+    match (declared, owner) {
+        (Some(u), Some(n)) if u != n => Err(format!(
+            "{}: единица тикера в venue.ticker_units не совпадает с объявленной API — сделки нет",
+            v.0
+        )),
+        (Some(u), _) => Ok(Some(u)),
+        (None, Some(n)) if withdrawal && n != Decimal::ONE => Err(format!(
+            "{}: вывод монеты закрыт — единица тикера задана владельцем (venue.ticker_units, решение 561)",
+            v.0
+        )),
+        (None, n) => Ok(n),
+    }
+}
+
 fn leg(
     snapshot: &Snapshot,
     v: &VenueId,
     kind: VenueKind,
     withdrawal: bool,
+    owner: Option<Decimal>,
 ) -> Result<Decimal, String> {
     let m = snapshot.multiplier.unwrap_or(Decimal::ONE);
     if kind == VenueKind::Dex {
@@ -148,7 +173,8 @@ fn leg(
             .as_ref()
             .map_err(Clone::clone)?
     };
-    if let Some(unit) = declared {
+    let declared = pick(v, withdrawal, *declared, owner)?;
+    if let Some(unit) = &declared {
         if *unit <= Decimal::ZERO {
             return Err(format!("{}: недопустимая единица площадки", v.0));
         }
@@ -187,12 +213,20 @@ fn leg(
 }
 
 fn route(core: &Core, d: &Direction, s: &Snapshot) -> Result<UnitRatio, String> {
-    let a = leg(s, &d.buy_on, super::trade_ops::kind(core, &d.buy_on)?, true)?;
+    let owner = |v: &VenueId| super::ticker_units::of(core, v, &d.asset);
+    let a = leg(
+        s,
+        &d.buy_on,
+        super::trade_ops::kind(core, &d.buy_on)?,
+        true,
+        owner(&d.buy_on),
+    )?;
     let b = leg(
         s,
         &d.sell_on,
         super::trade_ops::kind(core, &d.sell_on)?,
         false,
+        owner(&d.sell_on),
     )?;
     if a == Decimal::ONE && b == Decimal::ONE {
         return Ok(UnitRatio::IDENTITY);
@@ -232,6 +266,14 @@ pub fn ratio(core: &Core, d: &Direction) -> Result<UnitRatio, String> {
             .declared_unit(&d.buy_on, &d.asset, true)
             .and_then(|buy| Ok((buy, index.declared_unit(&d.sell_on, &d.asset, false)?)))
     };
+    // Решение 561: ранний путь — тот же порядок API → владелец → 1 (pick), число владельца — только память.
+    let pair = pair.and_then(|(buy, sell)| {
+        let owner = |v: &VenueId| super::ticker_units::of(core, v, &d.asset);
+        Ok((
+            pick(&d.buy_on, true, buy, owner(&d.buy_on))?,
+            pick(&d.sell_on, false, sell, owner(&d.sell_on))?,
+        ))
+    });
     match pair {
         Ok((buy, sell)) => Ok(UnitRatio {
             buy_per_raw: buy.unwrap_or(Decimal::ONE),

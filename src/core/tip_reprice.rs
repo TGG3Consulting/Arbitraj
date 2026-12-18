@@ -82,7 +82,7 @@ async fn reprice(
         )
         .ok()?;
     let expiry = ProfitBudget::deadline(book.received_at, ttl)?;
-    let (offset, group) = super::tip_reprice_source::competition(core, d);
+    let (offset, group) = super::tip_reprice_source::competition(core, d)?;
     let ahead = if offset > Decimal::ZERO {
         let q = snapshot.quote(offset).await.ok()?;
         if q.fillable_qty < offset {
@@ -137,7 +137,7 @@ async fn reprice(
     )
     .ok()?;
     super::ride_settled::after(core, d, sales_before).ok()?;
-    if super::tip_reprice_source::competition(core, d) != (offset, group) {
+    if super::tip_reprice_source::competition(core, d) != Some((offset, group)) {
         return None;
     }
     let profit = net_after_purchase(sale.proceeds, sale.costs_usdt, paid, &plan.costs)?;

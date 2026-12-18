@@ -75,6 +75,7 @@ pub mod resubscribe;
 pub mod resubscribe_wallets;
 mod rfq_active;
 mod scaled_token;
+mod token_symbols;
 pub mod send;
 pub mod settings_epoch;
 pub mod secrets_wait;

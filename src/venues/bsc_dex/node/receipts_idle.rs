@@ -5,32 +5,39 @@
 //!   планировщика Linux до SCHED_IDLE (sched_setscheduler(0, SCHED_IDLE) — 0 = вызывающий поток; libc 0.2.191
 //!   unix/linux_like/linux/mod.rs, константа SCHED_IDLE — linux_l4re_shared.rs). Не вышло — nice 19 (setpriority
 //!   PRIO_PROCESS, 0 — на Linux/NPTL nice — свойство потока) и запись в журнал бота (её пишет задача последователя);
-//! - блок N поток начинает только когда счётчик подтверждений РЫНОЧНОЙ ленты (node/log_rx.rs Unread) — ноль: раздача
-//!   рынку кончилась и все читатели подписок рынка забрали её логи (в т.ч. блока N); то же перед каждым куском
-//!   подписок (receipts_index.rs) — новый блок рынка снова останавливает разбор;
-//! - на время разбора блока поток держит место яруса Background предела счёта (gateway/cpu_budget.rs) — учтён в
-//!   cpu.threads_max наравне с потоками котировки; место берёт задача последователя до передачи блока.
+//! - блок N поток начинает только когда счётчик подтверждений РЫНОЧНОЙ ленты (node/log_rx.rs Acks) — ноль: раздача
+//!   рынку кончилась и все читатели подписок рынка забрали её логи (в т.ч. блока N); ждёт без опроса — спит до
+//!   unpark того, кто обнулил счётчик (С-2б-4), не дольше срока dex_dex.follow_wait_max_ms (вышел — блок не
+//!   разбирается, задача последователя ставит «сброс» вселенной); то же перед каждой подпиской (receipts_index.rs);
+//! - место яруса Background предела счёта (gateway/cpu_budget.rs) поток берёт ПОСЛЕ ожидания и держит на время
+//!   разбора блока — учтён в cpu.threads_max наравне с потоками котировки (С-2б-4: сон места не занимает).
 //!
 //! Кто вызывает: node/receipts_follow.rs (run).
-//! От чего зависит: receipts.rs (Feed), receipts_index.rs (deliver_indexed, wait_taken), log_rx.rs, libc (Linux).
-//! Настройки: cpu.threads_max, cpu.reserve_deal, cpu.reserve_calc [система] — через задачу последователя.
+//! От чего зависит: receipts.rs (Feed), receipts_index.rs (deliver_indexed), log_rx.rs (wait_zero), gateway/cpu_budget.rs,
+//! libc (Linux).
+//! Настройки: cpu.threads_max, cpu.reserve_deal, cpu.reserve_calc [система], dex_dex.follow_wait_max_ms [площадка DEX]
+//! — числа передаёт задача последователя на каждый блок.
 
 use std::sync::mpsc as smpsc;
+use std::time::Instant;
 
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use crate::gateway::cpu_budget::Permit;
+use crate::gateway::cpu_budget::{self, Limits, Tier};
 
 use super::log_rx::Unread;
 use super::receipts::Feed;
 
-/// Блок на разбор: логи, номер, место предела счёта (None — без предела), сигнал «разобран».
+/// Блок на разбор: лента последователя, логи, номер, пределы счёта (None — без предела), срок ожидания рынка (None —
+/// без срока), сигнал итога (true — разобран, false — срок ожидания вышел).
 pub(super) struct Job {
+    pub f: Feed,
     pub logs: Vec<Value>,
     pub n: u64,
-    pub permit: Option<Permit>,
-    pub done: oneshot::Sender<()>,
+    pub lim: Option<Limits>,
+    pub until: Option<Instant>,
+    pub done: oneshot::Sender<bool>,
 }
 
 /// Итог понижения политики потока: какая стоит (None — никакая) и почему не SCHED_IDLE.
@@ -43,28 +50,36 @@ pub(super) struct Lowered {
 #[cfg(target_os = "linux")]
 const NICE_LOWEST: libc::c_int = 19;
 
-/// Запускает поток разбора ленты последователя `f`; `market` — счётчик подтверждений рыночной ленты.
-/// Возвращает: канал блоков и итог понижения политики (приходит из потока при старте).
-/// Ошибки: ОС не дала поток (текст).
-pub(super) fn spawn(f: Feed, market: Unread) -> Result<(smpsc::Sender<Job>, oneshot::Receiver<Lowered>), String> {
+/// Запускает поток разбора; `market` — счёт подтверждений рыночной ленты, `rt` — среда tokio (место предела счёта).
+/// Возвращает: канал блоков и итог понижения политики (приходит из потока при старте). Ошибки: ОС не дала поток.
+pub(super) fn spawn(
+    market: Unread,
+    rt: tokio::runtime::Handle,
+) -> Result<(smpsc::Sender<Job>, oneshot::Receiver<Lowered>), String> {
     let (tx, jobs) = smpsc::channel::<Job>();
     let (ptx, prx) = oneshot::channel();
     std::thread::Builder::new()
         .name("arb-universe-follow".into())
         .spawn(move || {
-            let low = lower();
-            f.set_policy(low.policy);
-            let _ = ptx.send(low);
+            let _ = ptx.send(lower());
             while let Ok(job) = jobs.recv() {
-                Feed::wait_taken(&market);
-                f.note_start(job.n);
-                f.deliver_indexed(&job.logs, job.n, &market);
-                drop(job.permit);
-                let _ = job.done.send(());
+                let ok = parse(&job, &market, &rt);
+                let _ = job.done.send(ok);
             }
         })
         .map_err(|e| format!("поток разбора последователя вселенной не запущен: {e}"))?;
     Ok((tx, prx))
+}
+
+/// Один блок: ждать подтверждений рынка (срок), место Background, начало (наблюдателю), разбор. Возвращает: false —
+/// срок ожидания вышел (блок не разобран). Ошибок нет.
+fn parse(job: &Job, market: &Unread, rt: &tokio::runtime::Handle) -> bool {
+    if !market.wait_zero(job.until) {
+        return false;
+    }
+    let _permit = job.lim.map(|l| rt.block_on(cpu_budget::acquire(l, Tier::Background)));
+    job.f.note_start(job.n);
+    job.f.deliver_indexed(&job.logs, job.n, market, job.until)
 }
 
 /// Понижает политику вызывающего потока: SCHED_IDLE, иначе nice 19. Ошибок нет (итог — в Lowered).

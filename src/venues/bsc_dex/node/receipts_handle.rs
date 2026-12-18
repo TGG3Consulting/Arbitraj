@@ -91,9 +91,10 @@ impl Handle {
         }
         s.next += 1;
         let id = format!("receipts-{}", s.next);
-        // Этап 2б (С-2б-3): приёмник со счётом подтверждений ленты (log_rx.rs) — читатель тот же (recv / try_recv).
-        let (tx, rx) = super::log_rx::channel(&self.feed.inner.follow.unread);
-        s.subs.insert(id.clone(), (filter, tx));
+        // Этап 2б (С-2б-4): приёмник со счётом подтверждений, только если у ленты есть последователь (log_rx.rs).
+        let acks = s.counting.then(|| self.feed.inner.follow.acks.clone());
+        let (tx, rx, next) = super::log_rx::LogRx::channel(acks);
+        s.subs.insert(id.clone(), (filter, tx, next));
         self.ids
             .lock()
             .unwrap_or_else(|p| p.into_inner())

@@ -679,6 +679,7 @@ Bybit назначить зачисление на UNIFIED (Set Deposit Account)
 | venue.full_book_per_sec | площадка KuCoin | `5` | Быстрый стакан (решение 423): 5 снимков Get Full OrderBook в секунду — вес 3 × 5 × 30 = 450 из квоты пула Spot 4000 за 30 с (VIP0), ~11 %: запас ордерам; старт 400 пар — 80 с (до синхронизации — снимки). Нужны ключи и venue.api_key_version; решает Тигран | Документация: Get Full OrderBook (пул Spot, вес 3), Rate limit (VIP0 Spot 4000/30s) |
 | venue.withdraw_from_trade | площадка KuCoin | `да` | Вывод только с main: перед ним trade → main (право FlexTransfers) | Код 115007; решение Тиграна 04.11 |
 | venue.deposit_to_spot | площадка KuCoin | *метод:* не задавать — адрес депозита зачисляет на TRADE | Перевод main → trade не нужен | Get Deposit Address V3 (to); решение Тиграна 04.11 |
+| venue.withdraw_ready_wait_ms | площадка KuCoin | *метод:* включить после релиза 574; число — решает Тигран (у Binance — `3000`) | Решение 574: перед выводом всего на счетах trade + main по /api/v1/accounts, lockedAmount квоты > 0 — ждать этот срок и проверить второй раз; не задана — вывод сразу, как раньше | DECISIONS 574; docs/TASKS.md 574-г; памятка docs/notes/release-dexdex-2026-12-18.md п. 13 |
 
 ## Биржа Bitget (решение 162)
 

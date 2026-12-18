@@ -84,6 +84,10 @@ fn probe_fact_reaches_alert_text() {
     assert!(hu::min_out_failed(Some(&alert_error)));
     // Через Display шлюза («продажа не прошла: {e}», причина алерта) — тоже.
     assert_eq!(SellProbe::parse(&format!("продажа не прошла: {e}")), Some(p));
+    // Ревью 526: в Telegram метки нет, человеческая строка есть.
+    let shown = arb::notify::reason::human(&alert_error).text;
+    assert!(!shown.contains("[проба 526:"));
+    assert!(arb::gateway::sell_probe::strip(&alert_error).contains("реальный выход пробы 49.4755 USDT"));
     // Не minOut (проба с 1 ед. откатилась) — признака нет.
     let n = fact(false, None, &bill_exp(), "USDT", (1, 2));
     let e = tag(GatewayError::new(ErrorCode::NoRoute, None, BILL), &n, &bill_exp());
@@ -119,9 +123,9 @@ fn relay_here_by_probe_bill() {
     assert_eq!(pick(None, &mexc), Pick::There(VenueId("mexc".into()), d("50.15")));
     // К1: исключено и целей нет — pick дал бы Here (поэтому manual_relay останавливает до pick).
     assert_eq!(pick(None, &[]), Pick::Here);
-    // Единица пробы не USDT — несравнимо, исключено.
+    // Н1 ревью: единица пробы не USDT — R не сравнивается, «здесь» по модели (не исключено: без целей — Here, как до 526).
     let u = fact(true, Some(d("49.4755")), &bill_exp(), "USDC", (1, 2));
-    assert!(matches!(here(Some(&u), Some(d("50.89")), Some(d("51.1"))), Here::Excluded(_)));
+    assert!(matches!(here(Some(&u), Some(d("50.89")), Some(d("51.1"))), Here::ModelNote(_)));
 }
 
 #[test]

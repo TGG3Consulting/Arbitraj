@@ -9,7 +9,8 @@
 //! гонки канала событий. Ядро и уведомления читают факт разбором метки (parse) — только своей метки, не текста узла.
 //! Здесь же — текст узла при откате require(received >= minOut, "minOut") (факт журнала PIG 09.11) и точная проверка
 //! этого текста для старых записей без метки (вместо подстроки «minOut», которая есть в любом тексте долей).
-//! Кто вызывает: venues/bsc_dex/exec/executor/remeasure.rs (пишет), notify/human.rs (min_out_failed),
+//! Кто вызывает: venues/bsc_dex/exec/executor/remeasure.rs (пишет), notify/human.rs (min_out_failed), notify/reason.rs
+//! (strip — метка не показывается в Telegram),
 //! core/manual_relay.rs (оценка «здесь»).
 //! От чего зависит: rust_decimal.
 //! Настройки: нет.
@@ -96,6 +97,22 @@ impl SellProbe {
             ts: get("ts")?.parse().ok()?,
         })
     }
+}
+
+/// Текст без машинных меток «[проба 526: …]» (для показа человеку: Telegram, экран; человеческая строка «реальный
+/// выход пробы R при модели X» остаётся). Принимает: текст. Возвращает: текст. Ошибок нет.
+pub fn strip(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find(MARK) {
+        out.push_str(rest[..i].trim_end());
+        match rest[i..].find(']') {
+            Some(j) => rest = &rest[i + j + 1..],
+            None => rest = "",
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Есть ли в тексте ровно текст узла NODE_MIN_OUT_TEXT (после него — конец или не буква/цифра): «доля k: minOut …» и

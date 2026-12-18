@@ -139,7 +139,8 @@ pub async fn probe(
                 return Err(bare::tag(e, &fact(false, None), exp));
             }
         };
-        let got = sim::received(ctx, &r1).map_err(|e| add(orig.clone(), &e.message))?;
+        let got = sim::received(ctx, &r1)
+            .map_err(|e| bare::tag(add(orig.clone(), &e.message), &fact(false, None), exp))?;
         if got >= c.min_out {
             let real = num::to_decimal(got, usdt_dec);
             return Err(bare::tag(orig, &fact(false, real), exp));

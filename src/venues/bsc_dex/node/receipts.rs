@@ -73,7 +73,10 @@ impl Default for Inner {
 /// Подписки и «поколение» ленты: обрыв — новое поколение, подписки старого закрыты.
 #[derive(Default)]
 pub(super) struct State {
-    pub(super) subs: HashMap<String, (Filter, mpsc::UnboundedSender<Box<RawValue>>)>,
+    /// Подписки: фильтр, отправитель текущего канала, слот следующего (log_rx.rs — переключение счёта).
+    pub(super) subs: HashMap<String, (Filter, mpsc::UnboundedSender<Box<RawValue>>, super::log_rx::Next)>,
+    /// Этап 2б (С-2б-4): у ленты есть последователь — отправки подпискам со счётом подтверждений (receipts_count.rs).
+    pub(super) counting: bool,
     pub(super) next: u64,
     pub(super) generation: u64,
     /// Причина последнего обрыва.
@@ -159,9 +162,10 @@ impl Feed {
         let filters: Vec<_> = ids.iter().map(|id| &s.subs[id].0).collect();
         let (per, any) = route(&filters, logs);
         let mut gone = Vec::new();
+        // Этап 2б (С-2б-4): счёт подтверждений — только при последователе; без него — прежние отправки.
+        let acks = s.counting.then_some(&*self.inner.follow.acks);
         for (id, idx) in ids.iter().zip(per) {
-            // Этап 2б (С-2б-3): те же отправки, плюс счёт подтверждений ленты (log_rx.rs) — одна атомарная прибавка.
-            if !super::log_rx::send(&s.subs[id].1, &idx, logs, &self.inner.follow.unread) {
+            if !idx.is_empty() && !super::log_rx::send(&s.subs[id].1, &idx, logs, acks) {
                 gone.push(id.clone());
             }
         }

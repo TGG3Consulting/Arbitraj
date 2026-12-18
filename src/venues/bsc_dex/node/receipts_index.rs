@@ -3,79 +3,88 @@
 //! вселенной (node/receipts_follow.rs), уступающая рынку и дешёвая при тысячах подписок вселенной:
 //! - индекс «адрес → номера логов блока» строится одним проходом; подписке с адресами (пачки пулов, наблюдатель
 //!   созданий) проверяются только логи её адресов, без адреса — все (как Feed::deliver); порядок логов — прежний;
-//! - подписки — кусками по CHUNK под коротким замком своей ленты; перед каждым куском — ожидание, пока счётчик
-//!   подтверждений рыночной ленты (log_rx.rs Unread: +1 на время Feed::deliver рынка в deliver_then_follow и
-//!   незабранные читателями рынка логи) не станет нулём (С-2б-3 п. 1): разбор вселенной не идёт, пока рынок раздаёт
-//!   блок и его читатели не забрали логи;
-//! - подписки, появившиеся за время раздачи, получают логи блока и номер блока ставится под ОДНИМ замком в конце (как
-//!   Feed::deliver: подписка после раздачи видит номер ≥ блока — логи не теряются).
+//! - под замком своей ленты — только копия списка подписок (фильтр, отправитель), сверка и отправка — без замка
+//!   (С-2б-4, П4: поток SCHED_IDLE не держит замок, который берут задачи tokio);
+//! - перед КАЖДОЙ подпиской — ожидание нуля счётчика подтверждений рыночной ленты (log_rx.rs wait_zero: +1 на время
+//!   Feed::deliver рынка и незабранные читателями рынка логи; без опроса, до срока): разбор вселенной не идёт, пока
+//!   рынок раздаёт блок и его читатели не забрали логи (С-2б-3 п. 1, С-2б-4);
+//! - подписки, появившиеся за время раздачи, и номер блока — под ОДНИМ замком в конце (подписка после него видит
+//!   номер ≥ блока, до него — получит логи блока: логи не теряются).
 //!
 //! Кто вызывает: node/receipts_idle.rs (поток последователя SCHED_IDLE с местом яруса Background).
-//! От чего зависит: receipts.rs (Feed, State), log_filter.rs (Filter::addresses, matches), log_rx.rs (send, счёт).
+//! От чего зависит: receipts.rs (Feed), log_filter.rs (Filter::addresses, matches), log_rx.rs (send, wait_zero).
 //! Настройки: нет.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::time::Instant;
 
 use serde_json::Value;
+use serde_json::value::RawValue;
+use tokio::sync::mpsc::UnboundedSender;
 
-use super::receipts::{Feed, State};
-
-/// Подписок в куске раздачи последователя.
-const CHUNK: usize = 8;
-/// Шаг ожидания подтверждений рынка (поток последователя спит, CPU не занимает).
-const WAIT: Duration = Duration::from_micros(50);
+use super::log_filter::Filter;
+use super::log_rx::Acks;
+use super::receipts::Feed;
 
 /// Индекс «адрес → номера логов» блока. Ошибок нет.
 type Index = HashMap<String, Vec<usize>>;
 
-impl Feed {
-    /// Ждёт, пока счётчик подтверждений рыночной ленты `market` — ноль (сон шагами WAIT). Ошибок нет.
-    pub(super) fn wait_taken(market: &AtomicUsize) {
-        while market.load(Ordering::Acquire) != 0 {
-            std::thread::sleep(WAIT);
-        }
-    }
+/// Копия подписки: id, фильтр, отправитель.
+type Copy = (String, Filter, UnboundedSender<Box<RawValue>>);
 
-    /// Раздача блока последователю (см. шапку). Принимает: логи, номер блока, счётчик подтверждений рынка. Ошибок нет.
-    pub(super) fn deliver_indexed(&self, logs: &[Value], last: u64, market: &AtomicUsize) {
+impl Feed {
+    /// Раздача блока последователю (см. шапку). Принимает: логи, номер блока, счёт подтверждений рынка, срок ожидания
+    /// рынка (None — без срока). Возвращает: false — срок вышел (номер блока не ставится). Ошибок нет.
+    pub(super) fn deliver_indexed(&self, logs: &[Value], last: u64, market: &Acks, until: Option<Instant>) -> bool {
         let mut by: Index = HashMap::new();
         for (i, l) in logs.iter().enumerate() {
             if let Some(a) = l.get("address").and_then(Value::as_str) {
                 by.entry(a.to_ascii_lowercase()).or_default().push(i);
             }
         }
-        let ids: Vec<String> = self.lock().subs.keys().cloned().collect();
-        for part in ids.chunks(CHUNK) {
-            Feed::wait_taken(market);
-            send_to(&mut self.lock(), part, logs, &by, &self.inner.follow.unread);
+        let all = self.copy();
+        let mut gone = Vec::new();
+        for (id, f, tx) in &all {
+            if !market.wait_zero(until) {
+                return false;
+            }
+            if !send_one(f, tx, logs, &by) {
+                gone.push(id.clone());
+            }
         }
-        let mut s = self.lock();
-        let seen: HashSet<&String> = ids.iter().collect();
-        let fresh: Vec<String> = s.subs.keys().filter(|k| !seen.contains(k)).cloned().collect();
-        send_to(&mut s, &fresh, logs, &by, &self.inner.follow.unread);
-        self.inner.last.send_replace(Some(last));
+        // Подписки, появившиеся за раздачу, и номер блока — одним замком; отправка им — уже без замка (подписка после
+        // замка видит номер ≥ блока; появившаяся до него — в списке и получит логи блока).
+        let seen: HashSet<&String> = all.iter().map(|c| &c.0).collect();
+        let fresh = {
+            let mut s = self.lock();
+            for id in &gone {
+                s.subs.remove(id);
+            }
+            let fresh: Vec<Copy> =
+                s.subs.iter().filter(|(k, _)| !seen.contains(k)).map(|(k, v)| (k.clone(), v.0.clone(), v.1.clone())).collect();
+            self.inner.last.send_replace(Some(last));
+            fresh
+        };
+        for (_, f, tx) in &fresh {
+            send_one(f, tx, logs, &by);
+        }
+        true
+    }
+
+    /// Под замком своей ленты — только копия подписок. Ошибок нет.
+    fn copy(&self) -> Vec<Copy> {
+        let s = self.lock();
+        s.subs.iter().map(|(k, v)| (k.clone(), v.0.clone(), v.1.clone())).collect()
     }
 }
 
-/// Логи блока подпискам `ids` со счётом своей ленты `unread` (снятые приёмники — долой). Ошибок нет.
-fn send_to(s: &mut State, ids: &[String], logs: &[Value], by: &Index, unread: &AtomicUsize) {
-    let mut gone = Vec::new();
-    for id in ids {
-        let Some((f, tx)) = s.subs.get(id) else {
-            continue;
-        };
-        let mut idx: Vec<usize> = match f.addresses() {
-            Some(a) => a.iter().filter_map(|x| by.get(x)).flatten().copied().filter(|i| f.matches(&logs[*i])).collect(),
-            None => (0..logs.len()).filter(|i| f.matches(&logs[*i])).collect(),
-        };
-        idx.sort_unstable();
-        if !super::log_rx::send(tx, &idx, logs, unread) {
-            gone.push(id.clone());
-        }
-    }
-    for id in gone {
-        s.subs.remove(&id);
-    }
+/// Логи блока одной подписке по индексу (без счёта: у ленты последователя своего последователя нет). Возвращает:
+/// false — приёмник снят. Ошибок нет.
+fn send_one(f: &Filter, tx: &UnboundedSender<Box<RawValue>>, logs: &[Value], by: &Index) -> bool {
+    let mut idx: Vec<usize> = match f.addresses() {
+        Some(a) => a.iter().filter_map(|x| by.get(x)).flatten().copied().filter(|i| f.matches(&logs[*i])).collect(),
+        None => (0..logs.len()).filter(|i| f.matches(&logs[*i])).collect(),
+    };
+    idx.sort_unstable();
+    idx.is_empty() || super::log_rx::send(tx, &idx, logs, None)
 }

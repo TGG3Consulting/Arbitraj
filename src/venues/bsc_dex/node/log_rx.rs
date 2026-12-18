@@ -1,129 +1,198 @@
 //! Файл: venues/bsc_dex/node/log_rx.rs
-//! Что делает: приёмник уведомлений подписки (Sub.rx — ws.rs, receipts_handle.rs) со счётом подтверждений ленты
-//! квитанций (решение 570, этап 2б DEX ↔ DEX; суд по review-2b «Перепроверка 2», С-2б-3 п. 1):
-//! - для подписки WebSocket — прежний приёмник tokio без счёта (поведение то же);
-//! - для подписки ленты квитанций — общий счётчик ленты «отправлено подпискам, но не забрано читателями»
-//!   (Unread): лента прибавляет число логов ДО отправки (send), читатель списывает лог, когда возвращается за
-//!   следующим (recv / try_recv) — то есть забрал и передал дальше прошлый; снятый приёмник списывает свой остаток
-//!   (закрыт — новые отправки не проходят и списываются лентой). Ноль — все читатели забрали всё разосланное.
+//! Что делает: приёмник уведомлений подписки (Sub.rx — ws.rs, receipts_handle.rs) и счёт подтверждений рыночной ленты
+//! квитанций для последователя вселенной (решение 570, этап 2б DEX ↔ DEX; суд С-2б-3 п. 1, С-2б-4):
+//! - подписка WebSocket и подписка ленты БЕЗ последователя — прежний приёмник tokio, ничего не считается;
+//! - при последователе (receipts_count.rs) лента переключает каналы подписок: старый канал без счёта закрывается и
+//!   дочитывается, следующий (слот Next) — со счётом Acks: лента прибавляет число логов ДО отправки (send), читатель
+//!   списывает лог, когда возвращается за следующим (recv / try_recv) — забрал и передал дальше прошлый; снятый
+//!   приёмник списывает остаток. Граница «без счёта / со счётом» — граница каналов: логи не путаются;
+//! - ноль счётчика — все читатели забрали всё разосланное; тот, кто обнулил, будит ждущий поток последователя
+//!   (unpark) — ожидание без опроса (wait_zero).
 //!
-//! Последователь вселенной (receipts_idle.rs) не начинает блок, пока счётчик рыночной ленты не ноль.
-//! Кто вызывает: node/ws.rs, node/receipts_handle.rs (Sub), node/receipts.rs и receipts_index.rs (send), читатели
-//! подписок (pools/group.rs, created.rs, fee_watch.rs, ekubo_hub.rs, universe_watch.rs, wallet/events.rs,
-//! connection.rs) — прежними recv / try_recv.
-//! От чего зависит: tokio (mpsc).
+//! Кто вызывает: node/ws.rs, node/receipts_handle.rs (Sub), receipts.rs и receipts_count.rs (send, переключение),
+//! receipts_idle.rs и receipts_index.rs (wait_zero), читатели подписок — прежними recv / try_recv (переносчики —
+//! сторож tests/dexdex_follow_readers_guard.rs).
+//! От чего зависит: tokio (mpsc), std::thread (park / unpark).
 //! Настройки: нет.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
+use std::thread::Thread;
+use std::time::Instant;
 
 use serde_json::Value;
 use serde_json::value::RawValue;
-use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender, error::TryRecvError};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, error::TryRecvError};
 
-/// Счётчик ленты: логи, отправленные подпискам и ещё не забранные читателями (+1 на время раздачи рынку —
-/// receipts_follow.rs). Дешёво клонируется.
-pub type Unread = Arc<AtomicUsize>;
+/// Счёт подтверждений ленты: логи, отправленные подпискам со счётом и не забранные читателями (+1 на время раздачи
+/// рынку — receipts_follow.rs), и ждущий нуля поток.
+#[derive(Default)]
+pub struct Acks {
+    unread: AtomicUsize,
+    waiting: AtomicBool,
+    waiter: Mutex<Option<Thread>>,
+}
+
+/// Общий счёт ленты. Дешёво клонируется.
+pub type Unread = Arc<Acks>;
+
+/// Слот следующего канала подписки (переключение счёта): лента кладёт его ДО закрытия текущего.
+pub type Next = Arc<Mutex<Option<LogRx>>>;
+
+impl Acks {
+    /// Прибавить `n` отправленных. Ошибок нет.
+    pub fn add(&self, n: usize) {
+        self.unread.fetch_add(n, SeqCst);
+    }
+
+    /// Списать `n` забранных; обнулил — разбудить ждущий поток. Ошибок нет.
+    pub fn sub(&self, n: usize) {
+        if n > 0 && self.unread.fetch_sub(n, SeqCst) == n && self.waiting.load(SeqCst) {
+            let w = self.waiter.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(t) = w.as_ref() {
+                t.unpark();
+            }
+        }
+    }
+
+    /// Ждёт нуля (поток спит до unpark или до срока `until`). Возвращает: false — срок вышел раньше. Ошибок нет.
+    pub fn wait_zero(&self, until: Option<Instant>) -> bool {
+        loop {
+            if self.unread.load(SeqCst) == 0 {
+                return true;
+            }
+            *self.waiter.lock().unwrap_or_else(|p| p.into_inner()) = Some(std::thread::current());
+            self.waiting.store(true, SeqCst);
+            if self.unread.load(SeqCst) == 0 {
+                self.waiting.store(false, SeqCst);
+                return true;
+            }
+            match until.map(|t| t.checked_duration_since(Instant::now())) {
+                None => std::thread::park(),
+                Some(Some(d)) if !d.is_zero() => std::thread::park_timeout(d),
+                Some(_) => {
+                    self.waiting.store(false, SeqCst);
+                    return false;
+                }
+            }
+            self.waiting.store(false, SeqCst);
+        }
+    }
+}
 
 /// Приёмник подписки (см. шапку).
 pub struct LogRx {
     rx: UnboundedReceiver<Box<RawValue>>,
-    /// Счётчик ленты квитанций; None — подписка WebSocket.
-    unread: Option<Unread>,
+    /// Счёт этого канала; None — без счёта.
+    acks: Option<Unread>,
     /// Отдан читателю и ещё не подтверждён (0 или 1).
     held: usize,
+    /// Слот следующего канала (лента квитанций); None — WebSocket.
+    next: Option<Next>,
 }
 
 impl From<UnboundedReceiver<Box<RawValue>>> for LogRx {
-    /// Приёмник без счёта (WebSocket). Ошибок нет.
+    /// Приёмник WebSocket: без счёта и переключения. Ошибок нет.
     fn from(rx: UnboundedReceiver<Box<RawValue>>) -> LogRx {
-        LogRx { rx, unread: None, held: 0 }
+        LogRx { rx, acks: None, held: 0, next: None }
     }
 }
 
 impl LogRx {
-    /// Приёмник ленты квитанций со счётчиком `unread`. Ошибок нет.
-    pub fn counted(rx: UnboundedReceiver<Box<RawValue>>, unread: Unread) -> LogRx {
-        LogRx { rx, unread: Some(unread), held: 0 }
+    /// Канал подписки ленты: отправитель, приёмник и его слот следующего канала; `acks` — счёт (None — без счёта).
+    /// Ошибок нет.
+    pub fn channel(acks: Option<Unread>) -> (UnboundedSender<Box<RawValue>>, LogRx, Next) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let next = Next::default();
+        (tx, LogRx { rx, acks, held: 0, next: Some(next.clone()) }, next)
     }
 
     /// Подтвердить отданное читателю (он вернулся за следующим). Ошибок нет.
     fn ack(&mut self) {
-        if let Some(u) = &self.unread
-            && self.held > 0
-        {
-            u.fetch_sub(self.held, Ordering::Release);
+        if let Some(a) = &self.acks {
+            a.sub(self.held);
         }
         self.held = 0;
     }
 
+    /// Канал закрыт: перейти на следующий из слота. Возвращает: false — следующего нет (подписка закрыта).
+    fn advance(&mut self) -> bool {
+        let n = self.next.as_ref().and_then(|s| s.lock().unwrap_or_else(|p| p.into_inner()).take());
+        match n {
+            Some(n) => {
+                *self = n;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Следующее уведомление (как UnboundedReceiver::recv; отмена безопасна). None — подписка закрыта.
     pub async fn recv(&mut self) -> Option<Box<RawValue>> {
-        self.ack();
-        let m = self.rx.recv().await;
-        if m.is_some() && self.unread.is_some() {
-            self.held = 1;
+        loop {
+            self.ack();
+            match self.rx.recv().await {
+                Some(m) => {
+                    self.held = usize::from(self.acks.is_some());
+                    return Some(m);
+                }
+                None if self.advance() => {}
+                None => return None,
+            }
         }
-        m
     }
 
     /// Уведомление без ожидания (как UnboundedReceiver::try_recv). Ошибки: пусто / закрыта.
     pub fn try_recv(&mut self) -> Result<Box<RawValue>, TryRecvError> {
-        self.ack();
-        let m = self.rx.try_recv();
-        if m.is_ok() && self.unread.is_some() {
-            self.held = 1;
+        loop {
+            self.ack();
+            match self.rx.try_recv() {
+                Ok(m) => {
+                    self.held = usize::from(self.acks.is_some());
+                    return Ok(m);
+                }
+                Err(TryRecvError::Disconnected) if self.advance() => {}
+                Err(e) => return Err(e),
+            }
         }
-        m
-    }
-
-    /// Уведомлений в очереди приёмника. Ошибок нет.
-    pub fn len(&self) -> usize {
-        self.rx.len()
-    }
-
-    /// Очередь пуста. Ошибок нет.
-    pub fn is_empty(&self) -> bool {
-        self.rx.is_empty()
     }
 }
 
 impl Drop for LogRx {
-    /// Снятый приёмник списывает отданное и непрочитанное: сначала закрывается (новые отправки не проходят — их
-    /// списывает send), затем вычитывает очередь.
+    /// Снятый приёмник со счётом списывает отданное и непрочитанное: закрывается (новые отправки не проходят — их
+    /// списывает send), затем вычитывает очередь. Следующий канал в слоте снимается вместе со слотом.
     fn drop(&mut self) {
-        if self.unread.is_none() {
+        let Some(a) = self.acks.take() else {
             return;
-        }
+        };
         self.rx.close();
         let mut n = self.held;
         while self.rx.try_recv().is_ok() {
             n += 1;
         }
-        self.held = n;
-        self.ack();
+        a.sub(n);
     }
 }
 
-/// Отправить логи `idx` блока `logs` в канал подписки со счётом ленты `unread` (прибавка ДО отправки — читатель не
-/// спишет раньше). Возвращает: false — приёмник снят (неотправленное списано). Ошибок нет.
-pub fn send(tx: &UnboundedSender<Box<RawValue>>, idx: &[usize], logs: &[Value], unread: &AtomicUsize) -> bool {
-    unread.fetch_add(idx.len(), Ordering::AcqRel);
+/// Отправить логи `idx` блока `logs` в канал подписки; `acks` — счёт (прибавка ДО отправки — читатель не спишет
+/// раньше; None — без счёта, как до этапа 2б). Возвращает: false — приёмник снят. Ошибок нет.
+pub fn send(tx: &UnboundedSender<Box<RawValue>>, idx: &[usize], logs: &[Value], acks: Option<&Acks>) -> bool {
+    if let Some(a) = acks {
+        a.add(idx.len());
+    }
     for (k, i) in idx.iter().enumerate() {
         let Ok(raw) = serde_json::value::to_raw_value(&logs[*i]) else {
-            unread.fetch_sub(1, Ordering::Release);
+            if let Some(a) = acks {
+                a.sub(1);
+            }
             continue;
         };
         if tx.send(raw).is_err() {
-            unread.fetch_sub(idx.len() - k, Ordering::Release);
+            if let Some(a) = acks {
+                a.sub(idx.len() - k);
+            }
             return false;
         }
     }
     true
-}
-
-/// Новый канал подписки ленты квитанций. Ошибок нет.
-pub fn channel(unread: &Unread) -> (UnboundedSender<Box<RawValue>>, LogRx) {
-    let (tx, rx) = mpsc::unbounded_channel();
-    (tx, LogRx::counted(rx, unread.clone()))
 }

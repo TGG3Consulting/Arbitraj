@@ -50,6 +50,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "deal.credit_hold" => (WARN, "Биржа зачислила меньше записи депозита"),
         "deal.no_fact" => (WARN, "Баланс биржи не читается — сделка ждёт"),
         "deal.credit_visible" => (OK, "Сделка возвращена в работу: депозит появился"),
+        "deal.no_snapshot_locked" => (WARN, "Снимок посторонних не пишется: locked на счёте"),
         "deal.sale_unknown_block" => (STOP, "Монета заблокирована: исход продажи неизвестен"),
         "deal.partial_waits_review" => (WARN, "Сделка ждёт разбора другой сделки"),
         "transfer.to_trading_failed" => (WARN, "Зачислено, но не переведено на торговый счёт"),

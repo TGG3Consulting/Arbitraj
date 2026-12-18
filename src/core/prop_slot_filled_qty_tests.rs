@@ -224,8 +224,9 @@ fn outgoing_requests_use_the_owned_position_and_the_confirmed_credit() {
     assert!(code(include_str!("executor.rs")).contains(
         "transfers::send_trade(core,&deal.id,(&d.buy_on,&d.sell_on),&d.asset,deal.qty,&mutgas,)"
     ));
-    assert!(
-        code(include_str!("sell.rs"))
-            .contains("trade_ops::trade_seen(core,&deal.id,&v,&a,Side::Sell,deal.qty,")
-    );
+    // Решение 528: количество ордера — deal.qty под пределом доступной части (relay_part::qty; без предела — deal.qty).
+    // Перенос в линию 1218: проверки settlement_cycle.rs / settlement_path.rs неприменимы — файлы удалены (a4ab9a8c3).
+    let sell = code(include_str!("sell.rs"));
+    assert!(sell.contains("letqty=super::relay_part::qty(&deal);"));
+    assert!(sell.contains("trade_ops::trade_seen(core,&deal.id,&v,&a,Side::Sell,qty,"));
 }

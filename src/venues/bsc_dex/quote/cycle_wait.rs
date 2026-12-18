@@ -68,7 +68,8 @@ pub struct Kept {
 pub struct Memory {
     pub kept: HashMap<Vec<u8>, Kept>,
     pub seen: HashMap<PoolRef, u64>,
-    pub pending: HashSet<PoolRef>,
+    /// Отложенные пулы: (самое раннее, самое позднее) поколение снятых изменений (П3).
+    pub pending: HashMap<PoolRef, (u64, u64)>,
     pub started: bool,
     /// Рыночные пулы, ждущие глубины рынка на своём поколении (И1), и счётчик «рынок досчитал» — добавка к ключу кэша
     /// графа без владельца (cycle_uni_graph.rs).

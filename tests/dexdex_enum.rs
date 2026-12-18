@@ -195,11 +195,11 @@ async fn universe_signals_not_poorer_and_wait_by_event() {
     {
         let u0 = p0.universe();
         let m = u0.scan.lock().await;
-        assert!(late.iter().all(|r| m.no_depth.contains(r) && m.pending.contains(r)), "пулы без глубины рынка не отложены");
+        assert!(late.iter().all(|r| m.no_depth.contains(r) && m.pending.contains_key(r)), "пулы без глубины рынка не отложены");
     }
     // Б1 (суд С-5-1): вселенная создана, но служба не идёт (нет своего сеанса и фонового графа вселенной) — котировка
     // и проход циклов прежние (рынок), граф вселенной не строится.
-    assert!(!arb::venues::bsc_dex::universe_link::live(&p0.universe()));
+    assert!(!arb::venues::bsc_dex::universe_link::live(&p0.ctx, &p0.universe()));
     assert!(p0.cycle_quoting().reg.peer().is_none(), "служба вселенной не идёт, а котировка циклов не прежняя");
     // Прежний путь — граф рынка с расчётом глубины (теперь глубина поздних пулов у рынка есть).
     let gas = U256::from(1_000_000_000u64);
@@ -211,7 +211,7 @@ async fn universe_signals_not_poorer_and_wait_by_event() {
     {
         let u0 = p0.universe();
         let m = u0.scan.lock().await;
-        assert!(m.no_depth.is_empty() && late.iter().all(|r| !m.pending.contains(r)), "глубина рынка появилась — пулы всё ещё отложены");
+        assert!(m.no_depth.is_empty() && late.iter().all(|r| !m.pending.contains_key(r)), "глубина рынка появилась — пулы всё ещё отложены");
     }
     let keys: HashSet<String> = after.iter().map(|s| key_of(&s.sig)).collect();
     assert!(before.is_subset(&keys), "сигналы по вселенной беднее: пропали {:?}", before.difference(&keys).collect::<Vec<_>>());

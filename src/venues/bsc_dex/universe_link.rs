@@ -9,7 +9,8 @@
 //!   ОЧЕРЕДЬ — рыночная (trade_ctx: класс Trade, не очередь служб — В3);
 //! - cycle_quoting / cycle_env — котировка и окружение отправки циклов DEX ↔ DEX (venue.rs dex_cycles, dex_cycle_quote,
 //!   dex_cycle_trade, dex_dry_cycle):
-//!   этап 5 — служба вселенной идёт (live: свой сеанс или фоновый граф вселенной) — на вселенной в ОБОИХ экземплярах
+//!   этап 5 — служба вселенной идёт (live: свой сеанс или включённый и запущенный фоновый граф вселенной) — на
+//!   вселенной в ОБОИХ экземплярах
 //!   (голова своя при Universe.own, иначе рыночная; с биржами — засев рыночным реестром, глубина peer-пулов из книги
 //!   рынка — Rates::new_split, З1); служба не идёт — Parts::quoting(), как раньше (суд С-5-1, Б1).
 //!
@@ -89,11 +90,11 @@ pub fn cex_configured(ctx: &super::ctx::Ctx) -> Option<bool> {
     Some(s.venue_kinds().cexes()?.iter().any(|c| acc.row_at(c, ctx.place.id).is_some() && on(c)))
 }
 
-/// Этап 5 (суд С-5-1, Б1): служба вселенной идёт — свой сеанс (own, экземпляр без бирж) или фоновый граф вселенной
-/// запущен её сеансом (universe_pools.rs graph_owner::ensure). Иначе проход циклов — прежним путём, граф вселенной не
-/// строится. Ошибок нет.
-pub fn live(u: &Universe) -> bool {
-    u.own.load(Ordering::Acquire) || u.reg.graph_cache().bg().started()
+/// Этап 5 (суды С-5-1 Б1, С-5-2 П1–П2): путь вселенной для циклов — свой сеанс (own, экземпляр без бирж) или фоновый
+/// граф вселенной ВКЛЮЧЁН и запущен её сеансом (graph_read::active: dex.graph_background = да и владелец — снимок без
+/// построения в проходе). Иначе проход циклов — прежним путём, граф вселенной не строится. Ошибок нет.
+pub fn live(ctx: &super::ctx::Ctx, u: &Universe) -> bool {
+    u.own.load(Ordering::Acquire) || super::pools::graph_read::active(ctx, &u.reg)
 }
 
 impl Parts {
@@ -102,7 +103,7 @@ impl Parts {
         // Этап 5 (решение 564; суд С-5-1, Б1): служба вселенной идёт (live) — котировка и сделка циклов на вселенной в
         // обоих экземплярах (с биржами — засев рыночным реестром, голова рыночная); не идёт — прежний путь (рынок).
         match self.universe.get() {
-            Some(u) if live(u) => self.quoting_of(u, u.own.load(Ordering::Acquire)),
+            Some(u) if live(&self.ctx, u) => self.quoting_of(u, u.own.load(Ordering::Acquire)),
             _ => self.quoting(),
         }
     }

@@ -76,7 +76,11 @@ pub async fn scan(
     let starts: Vec<usize> = prep.now.iter().filter_map(|r| by_ref.get(r)).flatten().copied().collect();
     let lim = Limits { max_len, branches, deadline: started + Duration::from_millis(ms) };
     let (found, st, left) = cycle_enum::run(ctx, g, (&mut rates, &mut bounds), &starts, &lim);
-    m.pending.extend(left.iter().map(|&i| g.edge(i).entry.pool.reference.clone()));
+    // Не пройденные до срока — в отложенные с поколением 0 (перебираются на любом снимке).
+    for &i in &left {
+        let s = m.pending.entry(g.edge(i).entry.pool.reference.clone()).or_insert((0, 0));
+        s.0 = 0;
+    }
     for f in found {
         let steps = f.hops.iter().map(|&(i, t)| (g.edge(i).entry.pool.reference.clone(), t)).collect();
         m.found(f.key, steps, f.rate, f.deep);
@@ -101,7 +105,7 @@ pub async fn scan(
         let Some(steps) = m.kept.get(key).map(|k| k.steps.clone()) else { continue };
         let Some(path) = resolve(g, by_ref, &steps) else {
             // Пул круга отложен (снимок отстаёт, нет глубины рынка) — круг ждёт; иначе пул ушёл — круг уходит.
-            if !steps.iter().any(|(p, _)| m.pending.contains(p)) {
+            if !steps.iter().any(|(p, _)| m.pending.contains_key(p)) {
                 m.kept.remove(key);
             }
             continue;
@@ -152,7 +156,7 @@ pub async fn scan(
     let mut line = t.line();
     if let Some(d) = line.1.as_object_mut() {
         d.insert("enum".into(), serde_json::json!({
-            "changed": prep.changed, "starts": st.starts, "expanded": st.expanded, "pruned": st.pruned,
+            "changed": prep.changed, "lag": prep.lag, "starts": st.starts, "expanded": st.expanded, "pruned": st.pruned,
             "cut": st.cut, "cut_pools": st.cut_pools, "timed_out": st.timed_out, "left": m.pending.len(),
             "max_per_pool": st.max_per_pool, "kept": m.kept.len(), "waiting": m.waiting(),
         }));

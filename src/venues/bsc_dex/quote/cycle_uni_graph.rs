@@ -8,10 +8,12 @@
 //! - точечное обновление рёбер (Б1, И1): рыночный пул без глубины рынка на текущем поколении ждёт в `no_depth`; как
 //!   только рынок посчитал слот (peek книги рынка), пул метится в свой фоновый граф (перестраиваются только его рёбра)
 //!   и растёт `bump` (кэш без владельца пересобирается сразу). Версия реестра вселенной от расчётов рынка не растёт;
-//! - что перебирать: изменённый пул, чьи рёбра в снимке на текущем поколении состояния, — сейчас; рёбра снимка старше
-//!   реестра (владелец ещё не пересобрал) или пула нет в снимке, а глубина рынка не готова или владелец отстаёт, —
-//!   в отложенные (следующий проход), без перебора по старому снимку; его круги в памяти остаются (цена — свежая,
-//!   hydrate). Пула нет в реестре или граф исключил его по своим правилам — уходит.
+//! - что перебирать (П3, суд С-5-2): у изменения — поколение пула В МОМЕНТ СНЯТИЯ (не текущее): снимок видит самое
+//!   раннее снятое изменение пула — перебор сейчас; не видит самого позднего — ещё и в отложенные с ним (пул,
+//!   меняющийся каждый блок, перебирается каждый проход по самому новому снимку, а не откладывается навсегда); пула
+//!   нет в снимке, а глубина рынка не готова или владелец отстаёт, — в отложенные; его круги в памяти остаются (цена —
+//!   свежая, hydrate). Пула нет в реестре или граф исключил его по своим правилам — уходит. Число отложенных из-за
+//!   отставания снимка — в итог прохода (lag).
 //!
 //! Кто вызывает: quote/cycle_scan_uni.rs.
 //! От чего зависит: pools/{graph, graph_read, registry, registry_peer, depth_book}.rs, quote/cycle_wait.rs, ctx.rs.
@@ -35,8 +37,9 @@ pub struct Prepared {
     pub by_ref: HashMap<PoolRef, Vec<usize>>,
     /// Изменённые пулы, перебираемые сейчас (их круги уходят из памяти и находятся заново).
     pub now: HashSet<PoolRef>,
-    /// Сколько всего изменённых пулов пришло в проход.
+    /// Сколько всего изменённых пулов пришло в проход и сколько отложено из-за отставания снимка (П3).
     pub changed: usize,
+    pub lag: usize,
 }
 
 /// Готова ли глубина рыночного пула `r` на его текущем поколении. None — пул свой (не рыночный) или его нет. Ошибок нет.
@@ -56,9 +59,21 @@ pub fn prepare(
     dec: u8,
 ) -> GatewayResult<Prepared> {
     let ctx = &q.ctx;
-    let mut changed: HashSet<PoolRef> = std::mem::take(&mut *own.lock().unwrap_or_else(|p| p.into_inner()));
-    changed.extend(q.reg.follow(&mut m.seen));
-    changed.extend(std::mem::take(&mut m.pending));
+    // П3 (суд С-5-2): у каждого изменения — поколение пула в момент снятия (свой пул — запись реестра, рыночный —
+    // память follow); у отложенного — (самое раннее, самое позднее) из прошлых проходов.
+    let mut changed: HashMap<PoolRef, (u64, u64)> = std::mem::take(&mut m.pending);
+    let mut put = |r: PoolRef, g: u64| {
+        let s = changed.entry(r).or_insert((g, g));
+        *s = (s.0.min(g), s.1.max(g));
+    };
+    for r in std::mem::take(&mut *own.lock().unwrap_or_else(|p| p.into_inner())) {
+        let g = q.reg.entry(&r).map_or(0, |e| e.state_gen);
+        put(r, g);
+    }
+    for r in q.reg.follow(&mut m.seen) {
+        let g = m.seen.get(&r).copied().unwrap_or(0);
+        put(r, g);
+    }
     let ready: Vec<PoolRef> = m.no_depth.iter().filter(|r| market_depth(q, r) == Some(true)).cloned().collect();
     if !ready.is_empty() {
         q.reg.graph_cache().bg().changes.mark_all(&ready);
@@ -76,7 +91,7 @@ pub fn prepare(
     let snap = match got {
         Ok(g) => g,
         Err(e) => {
-            m.pending.extend(changed);
+            m.pending = changed;
             return Err(e);
         }
     };
@@ -86,30 +101,41 @@ pub fn prepare(
     }
     if !m.started {
         m.started = true;
-        changed.extend(by_ref.keys().cloned());
+        for r in by_ref.keys() {
+            changed.entry(r.clone()).or_insert((0, 0));
+        }
     }
     let lagging = active && q.reg.graph_cache().bg().changes.lag().is_some();
     let total = changed.len();
     let mut now = HashSet::new();
-    for r in changed {
-        let Some(cur) = q.reg.entry(&r) else {
+    let mut lag = 0usize;
+    for (r, (first, last)) in changed {
+        if q.reg.entry(&r).is_none() {
             now.insert(r); // ушёл из реестра — его круги из памяти
             continue;
-        };
-        match by_ref.get(&r) {
-            Some(ids) if ids.iter().all(|&i| snap.edge(i).entry.state_gen >= cur.state_gen) => {
-                now.insert(r);
-            }
-            Some(_) => {
-                m.pending.insert(r);
+        }
+        match by_ref.get(&r).map(|ids| ids.iter().map(|&i| snap.edge(i).entry.state_gen).min().unwrap_or(0)) {
+            // Снимок видит самое раннее снятое изменение — перебор сейчас (по самому новому состоянию снимка); не видит
+            // самого позднего — ещё и в отложенные с ним: пул, меняющийся каждый блок, перебирается каждый проход.
+            Some(seen) => {
+                if seen >= first {
+                    now.insert(r.clone());
+                } else {
+                    lag += 1;
+                }
+                if seen < last {
+                    let keep = if seen >= first { (last, last) } else { (first, last) };
+                    m.pending.insert(r, keep);
+                }
             }
             None => match market_depth(q, &r) {
                 Some(false) => {
                     m.no_depth.insert(r.clone());
-                    m.pending.insert(r);
+                    m.pending.insert(r, (first, last));
                 }
                 _ if lagging => {
-                    m.pending.insert(r);
+                    lag += 1;
+                    m.pending.insert(r, (first, last));
                 }
                 _ => {
                     now.insert(r);
@@ -117,5 +143,5 @@ pub fn prepare(
             },
         }
     }
-    Ok(Prepared { snap, hydrated: active, by_ref, now, changed: total })
+    Ok(Prepared { snap, hydrated: active, by_ref, now, changed: total, lag })
 }

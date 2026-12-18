@@ -1,6 +1,6 @@
 //! Файл: venues/bsc_dex/venue_scan.rs
 //! Что делает: решения 563–566 (этап 5 DEX ↔ DEX) — Venue::dex_cycles по ГРАФУ ВСЕЛЕННОЙ: служба вселенной площадки
-//! идёт (universe_link.rs live — свой сеанс или фоновый граф вселенной) — сигналы считает проход
+//! идёт (universe_link.rs live — свой сеанс или включённый и запущенный фоновый граф вселенной) — сигналы считает проход
 //! quote/cycle_scan_uni.rs (оба экземпляра; с биржами — вселенная, засеянная рыночным реестром, З1); служба не идёт —
 //! venue.rs идёт прежним путём (quote/cycle_scan.rs), граф вселенной не строится (суд С-5-1, Б1).
 //! Окружение — котировка вселенной (universe_link.rs quoting_of: рыночная очередь, класс Trade — В3; голова своя только
@@ -32,7 +32,7 @@ impl BscDex {
     /// Some(итог). Ошибки (в Some): как cycle_scan_uni::scan, узел (цена газа).
     pub(super) async fn uni_cycles(&self) -> Option<GatewayResult<Vec<DexCycle>>> {
         // Суд С-5-1 (Б1): служба вселенной не идёт — прежний путь (venue.rs), граф вселенной не строится.
-        let u = self.p.universe.get().filter(|u| super::universe_link::live(u))?.clone();
+        let u = self.p.universe.get().filter(|u| super::universe_link::live(&self.p.ctx, u))?.clone();
         Some(self.uni_run(u).await)
     }
 

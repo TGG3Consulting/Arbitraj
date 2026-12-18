@@ -124,7 +124,6 @@ fn usdt() -> Address {
 
 /// Поступление на кошелёк. Принимает: хеш, токен, сумму, кошелёк.
 fn deposit(hash: &str, token: Address, delta: Decimal, wallet: &str) -> BalanceChange {
-    log_index: None,
     BalanceChange {
         log_index: None,
         venue: VenueId("bsc_dex".into()),

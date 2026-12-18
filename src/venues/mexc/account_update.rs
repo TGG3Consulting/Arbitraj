@@ -19,7 +19,9 @@ use crate::core::types::{Asset, BalanceChange, BalanceKind, VenueId};
 
 use super::proto::{Body, Wrapper};
 
-/// Разобранный кадр.
+/// Разобранный кадр. Решение 525: BalanceChange вырос на log_index — варианты разного размера допустимы (кадр
+/// живёт один шаг разбора).
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Frame {
     /// Не изменение баланса (другой канал, пустое изменение).

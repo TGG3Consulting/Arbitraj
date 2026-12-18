@@ -93,7 +93,7 @@ async fn get(ctx: &Ctx, path: &str, q: Params) -> GatewayResult<Value> {
     rest::signed(ctx, Method::GET, path, q, None, Op::Other).await
 }
 
-/// Решение 518: свободно на фонде (p2p) по монете — Funding Assets (available), для защиты чужих денег перед выводом.
+/// Решение 577: свободно на фонде (p2p) по монете — Funding Assets (available), для защиты чужих денег перед выводом.
 /// Принимает: тикер. Возвращает: сумму (нет строки — 0). Ошибки: как rest::signed, формат.
 pub async fn funding_free(ctx: &Ctx, ticker: &str) -> GatewayResult<rust_decimal::Decimal> {
     let d = get(ctx, "/api/v2/account/funding-assets", vec![]).await?;

@@ -1,5 +1,5 @@
 //! Файл: venues/bybit/fund_lookup.rs
-//! Что делает: решение 518 — поиск своего перевода FUND → UNIFIED по своему transferId (признак (а)) при неизвестном
+//! Что делает: решение 577 — поиск своего перевода FUND → UNIFIED по своему transferId (признак (а)) при неизвестном
 //! исходе (нет ответа, PENDING, STATUS_UNKNOWN). Запрос — обычным rest::get адаптера (его ограничители); частота —
 //! venue.status_poll_ms, ошибка — стоп поиска.
 //! Кто вызывает: fund_move.rs (run_move), mod.rs (transfer_lookup контракта).

@@ -2,7 +2,7 @@
 //! Что делает: перевод между своими счетами OKX — Funding (6) и Trading (18): после зачисления депозита на Funding — на
 //! Trading (решение 102, deposit_to_trading), перед выводом — с Trading на Funding (вывод идёт только с Funding).
 //! Итог — GET /asset/transfer-state до success / failed; без итога за venue.transfer_wait_ms — «итог неизвестен», без
-//! повторов POST; решение 518: через книгу денег сделки (gateway/fund_book_run.rs), поиск — fund_lookup.rs.
+//! повторов POST; решение 577: через книгу денег сделки (gateway/fund_book_run.rs), поиск — fund_lookup.rs.
 //! Кто вызывает: mod.rs (deposit_to_trading, move_to_trading), transfers.rs (перед выводом).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, deposit_addr.rs, getrandom.
 //! Настройки: venue.deposit_to_spot [okx] (да — переводить зачисленное 6 → 18, если адрес зачисляет на Funding),
@@ -63,7 +63,7 @@ pub async fn to_trade(
 }
 
 /// Что делает: перед выводом (venue.withdraw_from_trade) — с Trading на Funding недостающее ДЕНЕГ ЭТОЙ СДЕЛКИ (решение
-/// 518: своё — по книге; повтор не переводит второй раз). Принимает: тикер, сумму. Возвращает: None — выключено или
+/// 577: своё — по книге; повтор не переводит второй раз). Принимает: тикер, сумму. Возвращает: None — выключено или
 /// свои уже там; Some(текст). Ошибки: книга недоступна (OutcomeUnknown), как move_funds.
 pub async fn to_funding(ctx: &Ctx, ticker: &str, amount: Decimal) -> GatewayResult<Option<String>> {
     if !ctx.flag("venue.withdraw_from_trade").unwrap_or(false) {
@@ -79,7 +79,7 @@ pub async fn to_funding(ctx: &Ctx, ticker: &str, amount: Decimal) -> GatewayResu
         .map(Some)
 }
 
-/// Что делает: перевод через книгу (решение 518): нет итога — поиск по clientId не дольше fund.unknown_search_s, тревога.
+/// Что делает: перевод через книгу (решение 577): нет итога — поиск по clientId не дольше fund.unknown_search_s, тревога.
 /// Принимает: тикер, сумму, счета. Возвращает: текст журнала (transId). Ошибки: как send_and_wait, запись занята.
 pub async fn move_funds(
     ctx: &Ctx,

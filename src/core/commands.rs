@@ -148,7 +148,7 @@ impl Core {
         if let Some(r) = super::cash_transfer::command(self, &cmd.action, &who(cmd)).await {
             return r;
         }
-        // Решение 518: «Проверить снова и продолжить» / «Сверено: …» записи книги денег сделки — fund_book_cmd.rs.
+        // Решение 577: «Проверить снова и продолжить» / «Сверено: …» записи книги денег сделки — fund_book_cmd.rs.
         if let Some(r) = super::fund_book_cmd::command(self, &cmd.action, &who(cmd)).await {
             return r;
         }

@@ -1,5 +1,5 @@
-//! Файл: core/usdt_return_funding.rs
-//! Что делает: решение 518 (Б2) — роль прежнего учёта «наше на main KuCoin» (kind kucoin_return_funding) перешла к
+//! Файл: core/cash_return_funding.rs
+//! Что делает: решение 577 (Б2) — роль прежнего учёта «наше на main KuCoin» (kind kucoin_return_funding) перешла к
 //! книге денег сделки (gateway/fund_book.rs). Здесь осталось только чтение старых строк при старте: Ready(receipt) —
 //! деньги части на счёте вывода (OnWithdrawAcc), InFlight — вывод мог уйти (Unknown, ждёт сверки или человека).
 //! Строки kucoin_return_funding не изменяются и новых не пишется; запись книги того же ключа важнее старой.

@@ -52,7 +52,7 @@ pub async fn to_funding(ctx: &Ctx, ticker: &str, amount: Decimal) -> GatewayResu
     if !ctx.flag("venue.withdraw_from_trade").unwrap_or(false) {
         return Ok(None);
     }
-    // Решение 518: своё этой сделки на p2p — по книге; повтор вывода второй раз не переводит.
+    // Решение 577: своё этой сделки на p2p — по книге; повтор вывода второй раз не переводит.
     let key = crate::gateway::fund_book_scope::key(&ctx.venue().0, ticker);
     let amount = amount - crate::gateway::fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
     if amount <= Decimal::ZERO {
@@ -92,7 +92,7 @@ pub async fn undo_funding(
     refused
 }
 
-/// Что делает: один перевод через книгу денег сделки (решение 518, gateway/fund_book_run.rs): Moving до POST, успех —
+/// Что делает: один перевод через книгу денег сделки (решение 577, gateway/fund_book_run.rs): Moving до POST, успех —
 /// вся сумма, отказ — шаг снят, без ответа — Unknown и поиск по своему clientOid (fund_lookup.rs, Get Transfer Record).
 /// Принимает: тикер, сумму, счёт-источник, получатель. Возвращает: текст для журнала (с transferId Bitget).
 /// Ошибки: сумма не больше нуля, ключи, коды Bitget, OutcomeUnknown (без ответа — не повторяется), запись занята.

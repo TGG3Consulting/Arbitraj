@@ -59,7 +59,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     if let Some(m) = &moved {
         ctx.log(Level::Info, "venue.transfer", m.clone()).await;
     }
-    // Решение 518 (I3): свои деньги этой записи на p2p на месте; метка вывода (clientOid) — в книге ДО POST.
+    // Решение 577 (I3): свои деньги этой записи на p2p на месте; метка вывода (clientOid) — в книге ДО POST.
     let key = crate::gateway::fund_book_scope::key(&ctx.venue().0, &req.asset.ticker);
     let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
     if own > rust_decimal::Decimal::ZERO {
@@ -100,7 +100,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
             }
         }
         // Явный отказ: вывод не создан — свои деньги этой записи на p2p (книга) возвращаются на spot (аудит круга Base
-        // 29.11.2026; решение 518 — сумма по книге, успех закрывает запись).
+        // 29.11.2026; решение 577 — сумма по книге, успех закрывает запись).
         Err(e) if own > rust_decimal::Decimal::ZERO => {
             fund_book_withdraw::refused(guard);
             return Err(fund_move::undo_funding(ctx, &req.asset.ticker, own, e).await);

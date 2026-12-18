@@ -1,5 +1,5 @@
 //! Файл: gateway/fund_book_scope.rs
-//! Что делает: чей перевод (решение 518) — ключ сделки и резерв других для адаптера, без изменения контракта Venue:
+//! Что делает: чей перевод (решение 577) — ключ сделки и резерв других для адаптера, без изменения контракта Venue:
 //! ядро оборачивает вывод (core/transfers.rs) и зачисление на торговый (core/transfer_credit.rs) в scope, адаптер
 //! читает current(). Ключа нет — ручной перевод без сделки (ключ «m<мс>», запись закрывается после успеха).
 //! По образцу settlement_intent::scope (его не трогаем).
@@ -13,7 +13,7 @@ use rust_decimal::Decimal;
 
 use super::fund_book_types::Key;
 
-/// Владелец денег операции и резерв возвратов ДРУГИХ сделок на этой бирже (core/usdt_hold.rs held_except).
+/// Владелец денег операции и резерв возвратов ДРУГИХ сделок на этой бирже (core/cash_return_hold.rs held_except).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scope {
     pub relay: String,

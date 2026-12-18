@@ -1,11 +1,11 @@
 //! Файл: core/fund_book_core.rs
-//! Что делает: решение 518 — связь ядра с книгой денег сделки (gateway/fund_book.rs): чей вывод (ключ сделки, резерв
+//! Что делает: решение 577 — связь ядра с книгой денег сделки (gateway/fund_book.rs): чей вывод (ключ сделки, резерв
 //! возвратов других сделок в монете площадки) и чьё зачисление на торговый («<сделка>:in»); повтор зачисления после
 //! перезапуска не переводит второй раз (запись уже OnTradingAcc), «итог неизвестен» — не переводит вовсе.
 //! Закрытие сделки или части снимает её записи (Done) — иначе «своё других» вечно занижает доступное (В16).
 //! Кто вызывает: core/transfers.rs (withdraw_scope), core/transfer_credit.rs (credit_scope, credit_step),
 //! core/fund_book_close.rs (close).
-//! От чего зависит: usdt_hold.rs (owner_of, held_except), quote_unit.rs, gateway/fund_book*.rs.
+//! От чего зависит: cash_return_hold.rs (owner_of, held_except), quote_unit.rs, gateway/fund_book*.rs.
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
@@ -25,9 +25,9 @@ pub fn withdraw_scope(
     acc: Option<&DexAccountId>,
     ticker: &str,
 ) -> Scope {
-    let relay = super::usdt_hold::owner_of(core, deal).unwrap_or_else(|| deal.to_string());
+    let relay = super::cash_return_hold::owner_of(core, deal).unwrap_or_else(|| deal.to_string());
     let reserved = if super::quote_unit::of(core, from) == ticker {
-        super::usdt_hold::held_except(core, from, acc, Some(&relay)).amount
+        super::cash_return_hold::held_except(core, from, acc, Some(&relay)).amount
     } else {
         Decimal::ZERO
     };
@@ -52,7 +52,7 @@ pub fn credit_step(deal: &str, venue: &VenueId, ticker: &str, amount: Decimal) -
     }
 }
 
-/// Решение 518 (P6): шаг части возврата по книге. Принимает: сделку, площадку части, тикер, сумму части. Возвращает:
+/// Решение 577 (P6): шаг части возврата по книге. Принимает: сделку, площадку части, тикер, сумму части. Возвращает:
 /// Some(сумма) — деньги части на счёте вывода (не больше части): только вывод; None — записи нет (прежний путь).
 /// Ошибка OutcomeUnknown: перевод или вывод части в работе или итог неизвестен — денег не двигать до сверки.
 pub fn part_ready(
@@ -76,11 +76,11 @@ pub fn part_ready(
 /// Сохранение сделки (ledger::save): ушла из «идёт» — записи зачисления; часть вернулась или «Перегнано вручную» —
 /// запись части. Принимает: сделку. Ошибок нет.
 pub fn on_saved(d: &super::deal::Deal) {
-    use super::usdt_return_state::UsdtReturn as R;
+    use super::cash_return_state::UsdtReturn as R;
     if !d.is_open() {
         close(&d.id, None);
     }
-    for p in super::usdt_return_parts::all(d) {
+    for p in super::cash_return_parts::all(d) {
         match p {
             R::Done { from, .. } => close(&d.id, Some(from)),
             R::Manual { at, .. } => close(&d.id, Some(at)),

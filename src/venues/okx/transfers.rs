@@ -5,7 +5,7 @@
 //! (core/credit_expect.rs) — поэтому amt = сумма ядра − fee справочника, вниз до wdTickSz знаков.
 //! Кто вызывает: mod.rs (функции контракта).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, errors.rs, wallet.rs (chain, fee, minWd, wdTickSz), fund_move.rs.
-//! Решение 518: защита чужих денег на Funding и метка вывода в книге до POST (gateway/fund_book_withdraw.rs).
+//! Решение 577: защита чужих денег на Funding и метка вывода в книге до POST (gateway/fund_book_withdraw.rs).
 //! Настройки: через fund_move.rs — venue.withdraw_from_trade, venue.transfer_poll_ms, venue.transfer_wait_ms [okx].
 //!
 //! Официально (https://www.okx.com/docs-v5/en/, «Funding Account → REST API»):
@@ -63,7 +63,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     if let Some(m) = fund_move::to_funding(ctx, &req.asset.ticker, req.amount).await? {
         ctx.log(Level::Info, "venue.transfer", m).await;
     }
-    // Решение 518 (I3): свои деньги этой записи на Funding на месте — без чужих.
+    // Решение 577 (I3): свои деньги этой записи на Funding на месте — без чужих.
     let key = crate::gateway::fund_book_scope::key(&ctx.venue().0, &req.asset.ticker);
     let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
     if own > Decimal::ZERO {
@@ -85,7 +85,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         "chain": chain,
         "clientId": client_id,
     });
-    // Решение 518: метка вывода (clientId) — в книге ДО POST.
+    // Решение 577: метка вывода (clientId) — в книге ДО POST.
     let guard = fund_book_withdraw::begin(&key, &client_id, &req).map_err(|e| ctx.tag(e))?;
     let sent = rest::post(ctx, "/api/v5/asset/withdrawal", body, Op::Withdraw).await;
     let sent = sent.and_then(|d| {

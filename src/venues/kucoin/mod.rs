@@ -437,7 +437,7 @@ impl Venue for Kucoin {
         fund_move::to_trade(&self.ctx, &self.addrs, asset, amount).await
     }
 
-    /// Решение 518: поиск своего внутреннего перевода в истории биржи (fund_lookup.rs).
+    /// Решение 577: поиск своего внутреннего перевода в истории биржи (fund_lookup.rs).
     async fn transfer_lookup(
         &self,
         q: &crate::gateway::fund_lookup::TransferQuery,

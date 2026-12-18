@@ -436,7 +436,7 @@ impl Venue for Binance {
         fund_move::to_spot(&self.ctx, asset, amount).await
     }
 
-    /// Решение 518: поиск своего перевода Funding → Spot в истории универсальных переводов (fund_lookup.rs).
+    /// Решение 577: поиск своего перевода Funding → Spot в истории универсальных переводов (fund_lookup.rs).
     async fn transfer_lookup(
         &self,
         q: &crate::gateway::fund_lookup::TransferQuery,

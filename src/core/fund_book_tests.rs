@@ -1,10 +1,10 @@
 //! Файл: core/fund_book_tests.rs
-//! Что делает: тесты решения 518 (книга денег сделки) на записанных данных: SQR (журнал бота 12.12.2026, сделка
+//! Что делает: тесты решения 577 (книга денег сделки) на записанных данных: SQR (журнал бота 12.12.2026, сделка
 //! 20261212074249026SQR — строки перечислены в tests/data/fund_book_sqr_2026-12-12/README.md) и квитанция KuCoin
-//! прежнего учёта (6b1300fa…, 885.24062089 USDT — ward-тесты usdt_return_funding.rs, перенос T6). Книга — общая
+//! прежнего учёта (6b1300fa…, 885.24062089 USDT — ward-тесты cash_return_funding.rs, перенос T6). Книга — общая
 //! статическая: у каждого теста свои ключи.
 //! Кто вызывает: cargo test.
-//! От чего зависит: gateway/fund_book*.rs, usdt_return_funding.rs (step_of), fund_book_core.rs (part_ready).
+//! От чего зависит: gateway/fund_book*.rs, cash_return_funding.rs (step_of), fund_book_core.rs (part_ready).
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
@@ -108,7 +108,7 @@ fn dropped_guard_marks_unknown() {
     assert!(matches!(*last, Step::Moving { .. }));
 }
 
-/// Решение 518: определённый отказ перевода — шаг снят (без прежнего — Done), повтор — новой операцией (решение 413).
+/// Решение 577: определённый отказ перевода — шаг снят (без прежнего — Done), повтор — новой операцией (решение 413).
 #[test]
 fn refused_move_is_removed_before_next_begin() {
     let k = key("t8-refused-SQR");
@@ -130,11 +130,11 @@ fn late_snapshot_never_replaces_newer() {
     assert_eq!(q.get(&k).map(|s| s.step.clone()), Some(Step::Done));
 }
 
-/// T6 (перенос ward-тестов usdt_return_funding.rs): записанная квитанция KuCoin 6b1300fa9b6a9b0007b5b7e4 на
+/// T6 (перенос ward-тестов cash_return_funding.rs): записанная квитанция KuCoin 6b1300fa9b6a9b0007b5b7e4 на
 /// 885.24062089 USDT — Ready → OnWithdrawAcc (переживает отказ вывода), InFlight → Unknown (вывод мог уйти — стоп).
 #[test]
 fn legacy_rows_import_as_book_steps() {
-    use super::usdt_return_funding::{Receipt, Stage, step_of};
+    use super::cash_return_funding::{Receipt, Stage, step_of};
     let r = || Receipt { amount: Decimal::new(88_524_062_089, 8), order_id: "6b1300fa9b6a9b0007b5b7e4".into() };
     let Step::OnWithdrawAcc { amount, op_id, .. } = step_of(Stage::Ready(r())) else {
         panic!("Ready — деньги на счёте вывода");

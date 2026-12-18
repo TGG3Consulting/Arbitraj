@@ -1,5 +1,5 @@
 //! Файл: venues/bitget/fund_lookup.rs
-//! Что делает: решение 518 — поиск своего перевода spot ↔ p2p по своему clientOid (признак (а)) при неизвестном
+//! Что делает: решение 577 — поиск своего перевода spot ↔ p2p по своему clientOid (признак (а)) при неизвестном
 //! исходе. Запрос — обычным rest::signed адаптера (его ограничители); частота — venue.status_poll_ms, ошибка — стоп.
 //! Кто вызывает: fund_move.rs (run_move), mod.rs (transfer_lookup контракта).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, gateway/fund_lookup.rs.

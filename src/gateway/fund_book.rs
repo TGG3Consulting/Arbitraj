@@ -1,12 +1,12 @@
 //! Файл: gateway/fund_book.rs
-//! Что делает: книга денег сделки на внутренних счетах биржи (решение 518) — в оперативной памяти: по ключу
+//! Что делает: книга денег сделки на внутренних счетах биржи (решение 577) — в оперативной памяти: по ключу
 //! (перегон, биржа, монета) — шаг денег (Moving → OnWithdrawAcc / OnTradingAcc → Withdrawing → Done, Unknown).
 //! Все функции синхронные, без await: шаг меняется до POST и сразу после ответа; база — фоном (fund_book_queue.rs →
 //! core/fund_book_flush.rs). Один глобальный номер версии VER (только растёт) — опоздавший снимок не перепишет новый,
 //! Done (надгробие) не воскреснет. Единственный владелец: Moving / Withdrawing / Unknown не пускают новую операцию.
 //! Отравленный замок — ошибка «итог неизвестен» (сделка стоит), не паника.
 //! Кто вызывает: fund_book_run.rs (переводы адаптеров), адаптеры (вывод: withdrawing, owned, others),
-//! core (usdt_return_attempt, fund_book_flush, fund_book_rows, fund_book_close, fund_book_cmd).
+//! core (cash_return_attempt, fund_book_flush, fund_book_rows, fund_book_close, fund_book_cmd).
 //! От чего зависит: fund_book_types.rs, fund_book_queue.rs.
 //! Настройки: нет.
 

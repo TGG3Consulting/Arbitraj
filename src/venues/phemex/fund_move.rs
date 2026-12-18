@@ -47,7 +47,7 @@ pub async fn to_spot(
         .map(Some)
 }
 
-/// Решение 518: перевод через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, успех — вся сумма
+/// Решение 577: перевод через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, успех — вся сумма
 /// (OnTradingAcc), отказ — шаг снят, без ответа — Unknown и поиск в истории (fund_lookup.rs, wallet transfer history).
 /// Принимает: справочник, тикер, сумму, счета. Возвращает: текст. Ошибки: как post_move.
 pub async fn move_funds(

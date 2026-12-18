@@ -283,7 +283,7 @@ impl Venue for Okx {
         fund_move::to_trade(&self.ctx, &self.addrs, asset, amount).await
     }
 
-    /// Решение 518 (Б1): вывод по своему clientId — «Get withdrawal history» GET /api/v5/asset/withdrawal-history
+    /// Решение 577 (Б1): вывод по своему clientId — «Get withdrawal history» GET /api/v5/asset/withdrawal-history
     /// (clientId), https://www.okx.com/docs-v5/en/ (transfers.rs find). None — не найден.
     async fn resolve_withdraw(
         &self,
@@ -298,7 +298,7 @@ impl Venue for Okx {
             .map(|wd| crate::gateway::pending::created(self.ctx.venue(), req, wd)))
     }
 
-    /// Решение 518: поиск своего перевода по clientId — «Get funds transfer state» (fund_lookup.rs).
+    /// Решение 577: поиск своего перевода по clientId — «Get funds transfer state» (fund_lookup.rs).
     async fn transfer_lookup(
         &self,
         q: &crate::gateway::fund_lookup::TransferQuery,

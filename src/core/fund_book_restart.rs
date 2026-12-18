@@ -1,5 +1,5 @@
 //! Файл: core/fund_book_restart.rs
-//! Что делает: решение 518 после перезапуска. (Б1) Шаги, прерванные перезапуском (Moving, Withdrawing), сразу — «итог
+//! Что делает: решение 577 после перезапуска. (Б1) Шаги, прерванные перезапуском (Moving, Withdrawing), сразу — «итог
 //! неизвестен» (до сверки деньги записи не двигаются: P6/P7 и вывод их не берут); затем сверка: вывод — по точной
 //! своей метке в истории выводов биржи (контракт resolve_withdraw: KuCoin remark, OKX clientId, Bitget clientOid —
 //! метка записана в книге до POST), найден — запись закрыта; перевод — поиском в истории (transfer_lookup). Не найдено
@@ -9,7 +9,7 @@
 //! Кто вызывает: core/fund_book_flush.rs (start: mark_interrupted, reconcile), core/transfer_credit.rs (credit_covers),
 //! core/fund_book_cmd.rs (settle_withdraw).
 //! От чего зависит: gateway/fund_book*.rs, gateway/contract.rs (resolve_withdraw, account_balances, account_role),
-//! usdt_hold.rs, quote_unit.rs, fund_book_alert.rs.
+//! cash_return_hold.rs, quote_unit.rs, fund_book_alert.rs.
 //! Настройки: нет.
 
 use std::collections::{HashMap, HashSet};
@@ -131,7 +131,7 @@ pub async fn credit_covers(
                 return false;
             };
             let reserved = if super::quote_unit::of(core, venue) == ticker {
-                super::usdt_hold::held_except(core, venue, None, Some(deal)).amount
+                super::cash_return_hold::held_except(core, venue, None, Some(deal)).amount
             } else {
                 Decimal::ZERO
             };

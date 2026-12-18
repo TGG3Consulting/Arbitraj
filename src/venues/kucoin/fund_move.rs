@@ -2,7 +2,7 @@
 //! Что делает: перевод между своими счетами KuCoin — основным (main, funding) и торговым (trade): после зачисления
 //! депозита на main — на trade (решение 102, deposit_to_trading), перед выводом — с trade на main (вывод идёт только с
 //! main). Деньги внутри KuCoin, без комиссии; без ответа — «итог неизвестен», без повторов.
-//! Решение 518: каждый перевод — через книгу денег сделки (gateway/fund_book_run.rs), «всё или ничего».
+//! Решение 577: каждый перевод — через книгу денег сделки (gateway/fund_book_run.rs), «всё или ничего».
 //! Кто вызывает: mod.rs (deposit_to_trading, move_to_trading), transfers.rs (перед выводом).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, deposit_addr.rs, getrandom.
 //! Настройки: venue.deposit_to_spot [kucoin] (да — переводить зачисленное с main на trade), venue.withdraw_from_trade
@@ -64,7 +64,7 @@ pub async fn to_trade(
 }
 
 /// Что делает: перед выводом — с trade на main столько, сколько не хватает ДЕНЕГ ЭТОЙ СДЕЛКИ на main до суммы вывода,
-/// если включено venue.withdraw_from_trade. Решение 518 (вместо решения 166 «− main_available»): свои деньги на main —
+/// если включено venue.withdraw_from_trade. Решение 577 (вместо решения 166 «− main_available»): свои деньги на main —
 /// по книге (gateway/fund_book.rs: шаг OnWithdrawAcc ключа сделки), чужие (пыль, другие сделки, ручные) не
 /// засчитываются; повтор после 115008 (core/transfer_locked.rs, «Перегнать») видит OnWithdrawAcc и не переводит.
 /// Принимает: тикер, сумму. Возвращает: None — выключено или свои уже на main; Some((сумма, текст, orderId)) —
@@ -104,7 +104,7 @@ pub async fn move_funds(
         .map(|(message, _)| message)
 }
 
-/// Что делает: перевод через книгу денег сделки (решение 518, gateway/fund_book_run.rs): до POST — шаг Moving, успех —
+/// Что делает: перевод через книгу денег сделки (решение 577, gateway/fund_book_run.rs): до POST — шаг Moving, успех —
 /// вся сумма (на main — OnWithdrawAcc, на trade — OnTradingAcc), отказ — шаг снят, без ответа — Unknown и тревога.
 /// Неизвестный исход — поиск в журнале счёта (fund_lookup.rs, Account Ledgers) не дольше fund.unknown_search_s.
 /// Принимает: тикер, сумму, счета. Возвращает: (текст, orderId). Ошибки: как post_move, запись книги занята.

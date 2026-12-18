@@ -57,7 +57,7 @@ pub async fn to_spot(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult
     transfer(ctx, asset, amount).await.map(Some)
 }
 
-/// Решение 518: перевод Funding → Spot через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, успех — вся
+/// Решение 577: перевод Funding → Spot через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, успех — вся
 /// сумма (OnTradingAcc), отказ — шаг снят, без ответа — Unknown и поиск в Query User Universal Transfer History
 /// (fund_lookup.rs) не дольше fund.unknown_search_s, потом тревога. Принимает: монету, сумму. Возвращает: текст.
 /// Ошибки: как post_transfer, запись книги занята.

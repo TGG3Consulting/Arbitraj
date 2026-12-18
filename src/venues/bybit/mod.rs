@@ -371,7 +371,7 @@ impl Venue for Bybit {
         fund_move::to_trading(&self.ctx, asset, amount).await
     }
 
-    /// Решение 518: поиск своего внутреннего перевода в истории биржи (fund_lookup.rs).
+    /// Решение 577: поиск своего внутреннего перевода в истории биржи (fund_lookup.rs).
     async fn transfer_lookup(
         &self,
         q: &crate::gateway::fund_lookup::TransferQuery,

@@ -1,11 +1,11 @@
 //! Файл: core/fund_book_cmd.rs
-//! Что делает: решение 518 — кнопки записи «Деньги сделки — итог перевода неизвестен» (экран «Ручное управление» и
+//! Что делает: решение 577 — кнопки записи «Деньги сделки — итог перевода неизвестен» (экран «Ручное управление» и
 //! Telegram): «Проверить снова и продолжить» — поиск перевода в истории биржи (контракт transfer_lookup) в окне
 //! [t0, момент нажатия]; найден — шаг подтверждён (успех: вся сумма; отказ: шаг снят) и процесс продолжается с шага
 //! (часть возврата — «Перегнать», которая делает только вывод); не найден — «средства не найдены» и снова тревога с
 //! той же кнопкой. «Сверено: …» — человек сам сверил на бирже (запись OnWithdrawAcc или снята). POST не повторяется.
 //! Кто вызывает: core/commands.rs.
-//! От чего зависит: gateway/fund_book*.rs, fund_lookup.rs, fund_book_alert.rs (raise), manual_usdt.rs (UsdtRetry).
+//! От чего зависит: gateway/fund_book*.rs, fund_lookup.rs, fund_book_alert.rs (raise), manual_cash.rs (UsdtRetry).
 //! Настройки: нет.
 
 use crate::core::types::{ManualAction, VenueId};
@@ -96,7 +96,7 @@ async fn resume(core: &Core, key: &Key, who: &str) -> String {
     }
     for deal_id in [format!("{}@{}", key.relay, key.venue), key.relay.clone()] {
         let a = ManualAction::UsdtRetry { deal_id };
-        if let Some(r) = super::manual_usdt::command(core, &a, who).await {
+        if let Some(r) = super::manual_cash::command(core, &a, who).await {
             return format!("; продолжение: {}", r.unwrap_or_else(|e| e));
         }
     }

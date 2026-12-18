@@ -40,7 +40,7 @@ pub async fn to_spot(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult
     transfer(ctx, asset, amount).await.map(Some)
 }
 
-/// Решение 518: перевод fund → spot через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, успех — вся
+/// Решение 577: перевод fund → spot через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, успех — вся
 /// сумма (OnTradingAcc), отказ — шаг снят, без ответа — Unknown и поиск в истории (fund_lookup.rs, transferRecord по
 /// fromAccount / toAccount). Принимает: монету, сумму. Возвращает: текст. Ошибки: как post_transfer.
 pub async fn transfer(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult<String> {

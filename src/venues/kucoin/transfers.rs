@@ -5,7 +5,7 @@
 //! круга до POST удалена — шаг круга никто не ставит).
 //! Кто вызывает: mod.rs (функции контракта).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, errors.rs, fund_move.rs, core/types.
-//! Решение 518: перед выводом — защита чужих денег на main и метка вывода в книге до POST (gateway/fund_book_withdraw.rs).
+//! Решение 577: перед выводом — защита чужих денег на main и метка вывода в книге до POST (gateway/fund_book_withdraw.rs).
 //! Настройки: через fund_move.rs — venue.withdraw_from_trade [kucoin].
 //!
 //! Официально:
@@ -58,7 +58,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         .await;
     }
     let key = fund_book_scope::key(&ctx.venue().0, &req.asset.ticker);
-    // Решение 518 (I3): свои деньги этой записи на main на месте — без чужих (пыль, другие сделки, ручные).
+    // Решение 577 (I3): свои деньги этой записи на main на месте — без чужих (пыль, другие сделки, ручные).
     let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
     if own > rust_decimal::Decimal::ZERO {
         let free = super::main_balance::main_available(ctx, &req.asset.ticker).await?;
@@ -81,7 +81,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         "remark": remark,
     });
     let path = "/api/v3/withdrawals";
-    // Решение 518: метка вывода — в книге ДО POST (сверка после перезапуска — только по точной метке).
+    // Решение 577: метка вывода — в книге ДО POST (сверка после перезапуска — только по точной метке).
     let guard = fund_book_withdraw::begin(&key, &remark, &req).map_err(|e| ctx.tag(e))?;
     let sent = rest::signed(
         ctx,

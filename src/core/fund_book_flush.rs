@@ -1,5 +1,5 @@
 //! Файл: core/fund_book_flush.rs
-//! Что делает: решение 518 — параллельный писатель книги денег сделки в базу (kind fund_book, строка на ключ: ключ, ver,
+//! Что делает: решение 577 — параллельный писатель книги денег сделки в базу (kind fund_book, строка на ключ: ключ, ver,
 //! шаг). Путь сделки базу не ждёт: книга кладёт последний снимок ключа в очередь (gateway/fund_book_queue.rs) и будит
 //! писателя. Писатель один, пишет последовательно; снимок с ver не больше записанного пропускает (опоздавший снимок не
 //! перепишет новый, Done-надгробие не воскреснет). Ошибка записи — журнал Error core.fund_book и тревога (первая неудача
@@ -8,7 +8,7 @@
 //! до возобновления возвратов; прерванные шаги — Unknown и сверка (fund_book_restart.rs); затем задача писателя и
 //! задача тревог (fund_book_alert.rs). Штатная остановка дописывает очередь (drain, core/shutdown.rs).
 //! Кто вызывает: core/engine.rs (start — до ledger::load), core/shutdown.rs (drain).
-//! От чего зависит: persist.rs, usdt_return_funding.rs (import_legacy), fund_book_alert.rs, gateway/fund_book*.rs.
+//! От чего зависит: persist.rs, cash_return_funding.rs (import_legacy), fund_book_alert.rs, gateway/fund_book*.rs.
 //! Настройки: fund_book.write_retry_ms (мс; необязательная).
 
 use std::collections::{HashMap, HashSet};
@@ -51,7 +51,7 @@ pub async fn start(core: &Core) {
         }
         Err(e) => log(core, format!("книга денег сделки не прочитана из базы: {e}")).await,
     }
-    match super::usdt_return_funding::import_legacy(db).await {
+    match super::cash_return_funding::import_legacy(db).await {
         Ok(keys) => loaded.extend(keys),
         Err(e) => log(core, format!("старые записи kucoin_return_funding не прочитаны: {e}")).await,
     }

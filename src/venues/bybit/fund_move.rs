@@ -43,7 +43,7 @@ pub async fn to_trading(
     transfer(ctx, asset, amount).await.map(Some)
 }
 
-/// Решение 518: перевод FUND → UNIFIED через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, SUCCESS —
+/// Решение 577: перевод FUND → UNIFIED через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, SUCCESS —
 /// вся сумма (OnTradingAcc), FAILED — шаг снят; PENDING / STATUS_UNKNOWN — в документации Create Internal Transfer не
 /// значат «переведено» (только перечень значений) — итог неизвестен и поиск по своему transferId (fund_lookup.rs) не
 /// дольше fund.unknown_search_s, потом тревога. Принимает: монету, сумму. Возвращает: текст. Ошибки: как post_transfer.

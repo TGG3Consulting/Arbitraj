@@ -1,5 +1,5 @@
 //! Файл: venues/okx/fund_lookup.rs
-//! Что делает: решение 518 — поиск своего перевода Funding ↔ Trading при неизвестном исходе по своему clientId и
+//! Что делает: решение 577 — поиск своего перевода Funding ↔ Trading при неизвестном исходе по своему clientId и
 //! свободно на Funding (защита чужих денег перед выводом). Запросы — обычным REST адаптера (rest::get, его
 //! ограничители); частота опроса — venue.status_poll_ms (не чаще лимита эндпоинта, см. ниже), ошибка — стоп поиска.
 //! Кто вызывает: fund_move.rs (run_move), mod.rs (transfer_lookup контракта), transfers.rs (funding_free).
@@ -20,7 +20,7 @@ use crate::gateway::fund_lookup::{Found, TransferQuery};
 use super::ctx::Ctx;
 use super::{num, rest};
 
-/// Итог перевода по своему clientId (признак (а) решения 518): success — Done (transId), failed — Failed, pending /
+/// Итог перевода по своему clientId (признак (а) решения 577): success — Done (transId), failed — Failed, pending /
 /// нет записи — NotFound. Пустой clientId — NotFound (искать нечем). Принимает: запрос. Ошибки: связь, лимит, коды OKX.
 pub async fn lookup(ctx: &Ctx, q: TransferQuery) -> GatewayResult<Found> {
     if q.client_id.is_empty() {

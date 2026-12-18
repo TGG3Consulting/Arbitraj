@@ -25,6 +25,10 @@
 //! закрытие монеты для входа); minOut меняется только при условиях ядра (TradeRequest.remeasure), как в 247.
 //! Симуляция — от кошелька сделки поверх живого блока (sim::run: один вызов execute, без пополнения кошелька от пула
 //! exec/dry_fund.rs и без подмены состояния) — то есть с реального баланса кошелька после зачисления.
+//! Решение 526 (BILL 14.12): у v5/v6 (strip) откат minOut пустой (код 3, «execution reverted: 0x») — та же проба с
+//! minOut 1 ед. на том же блоке; прошла и R < minOut — это minOut, дальше пере-замер 247 без изменений (перепроверка
+//! налогов и exit_gap — только после подтверждения). Факт пробы (R, модель, единица, блок) — в текст ошибки
+//! (remeasure_bare.rs, gateway/sell_probe.rs): по нему ядро решает «здесь» в «Продать и перегнать».
 //! Кто вызывает: exec/executor/trade.rs.
 //! От чего зависит: exec/executor/sim.rs, exec/exit_gap.rs, exec/txs.rs (Env), check/simulate.rs (CallResult),
 //! check/recheck.rs, num.rs, ctx.rs.
@@ -44,12 +48,13 @@ use super::super::super::num;
 use super::super::exit_gap;
 use super::super::txs::Env;
 use super::call::ExecCall;
+use super::remeasure_bare as bare;
 use super::sim;
 
 /// Код отката узла (eth_simulateV1 CallResult.error.code: 3 — откат с данными, как в журнале бота «код 3: …»).
 pub const REVERT_CODE: i64 = 3;
 /// Текст узла при откате require(received >= minOut, "minOut") исполнителя (факт журнала бота 09.11, PIG).
-pub const MIN_OUT_TEXT: &str = "execution reverted: minOut";
+pub const MIN_OUT_TEXT: &str = crate::gateway::sell_probe::NODE_MIN_OUT_TEXT;
 
 /// Откатилась ли проба по minOut исполнителя: код 3 и ровно текст «execution reverted: minOut» (другие require
 /// контракта — «deadline», «owner», «out», «token call» … — свои тексты). Ошибок нет.
@@ -106,12 +111,44 @@ pub async fn probe(
 ) -> GatewayResult<(Option<String>, Option<Decimal>)> {
     let r = sim::run(ctx, c, wallet, at).await?;
     let exit = req.side == Side::Sell && req.exit_position;
-    if !(exit && is_min_out(&r)) {
+    let text = exit && is_min_out(&r);
+    // Решение 526: v5/v6 (strip) — откат minOut без текста; путь без отката — тот же код, ни одного нового await.
+    let bare = exit && !text && bare::is_bare_revert(&r);
+    if !(text || bare) {
         return sim::judge(ctx, req, c, &r, wallet,decs)
             .map(|(got,_)| (None, num::to_decimal(got, if req.side == Side::Buy {decs.0} else {decs.1})))
             .map_err(|e| sim::explain(e, diag));
     }
     let orig = sim::explain(no_route(ctx, &r), diag);
+    let usdt_dec = decs.1;
+    let unit = super::super::super::place_label::quote(ctx);
+    let fact = |m: bool, real: Option<Decimal>| bare::fact(m, real, exp, &unit, at);
+    let mut probe = c.clone();
+    probe.min_out = U256::from(1u8);
+    // Решение 526: пустой откат — та же проба с minOut 1 ед. на том же блоке `at`; minOut подтверждён, только если
+    // она прошла и R < minOut вызова. Иначе — ошибка как раньше (без перепроверки налогов и exit_gap) с фактом пробы.
+    let early = if bare {
+        let r1 = match sim::run(ctx, &probe, wallet, at).await {
+            Ok(r1) if r1.ok() => r1,
+            Ok(r1) => {
+                let e = add(orig, &format!("проба с minOut 1 ед. откатилась — {}", r1.why()));
+                return Err(bare::tag(e, &fact(false, None), exp));
+            }
+            Err(e) => {
+                let e = add(orig, &format!("проба с minOut 1 ед. не выполнена — {}", e.message));
+                return Err(bare::tag(e, &fact(false, None), exp));
+            }
+        };
+        let got = sim::received(ctx, &r1)
+            .map_err(|e| bare::tag(add(orig.clone(), &e.message), &fact(false, None), exp))?;
+        if got >= c.min_out {
+            let real = num::to_decimal(got, usdt_dec);
+            return Err(bare::tag(orig, &fact(false, real), exp));
+        }
+        Some(r1)
+    } else {
+        None
+    };
     // Решение 247, п. Б: модель налога монеты не сошлась с сетью — внеочередная перепроверка (для следующих сделок).
     if let Some(a) = req.asset.contract {
         // Дополнение 10.11 (Тигран: согласовано): перепроверка — и кошельком сделки (счёт окружения сделки); t78: его
@@ -129,32 +166,30 @@ pub async fn probe(
         );
         ctx.log(Level::Info, "dex.tax_recheck", msg, None).await;
     }
-    let usdt_dec = decs.1;
     let old = num::to_decimal(c.min_out, usdt_dec).unwrap_or_default();
-    let mut probe = c.clone();
-    probe.min_out = U256::from(1u8);
-    let r1 = match sim::run(ctx, &probe, wallet, at).await {
-        Ok(r1) => r1,
-        Err(e) => {
-            return Err(add(
-                orig,
-                &format!("пере-замер не выполнен — {}", e.message),
-            ));
-        }
+    let r1 = match early {
+        Some(r1) => r1,
+        None => match sim::run(ctx, &probe, wallet, at).await {
+            Ok(r1) => r1,
+            Err(e) => {
+                let e = add(orig, &format!("пере-замер не выполнен — {}", e.message));
+                return Err(bare::tag(e, &fact(true, None), exp));
+            }
+        },
     };
     if !r1.ok() {
         let why = format!(
             "пере-замер: симуляция с minOut 1 ед. откатилась — {}",
             r1.why()
         );
-        return Err(add(orig, &why));
+        return Err(bare::tag(add(orig, &why), &fact(true, None), exp));
     }
     let got = sim::received(ctx, &r1).map_err(|e| add(orig.clone(), &e.message))?;
     let real = num::to_decimal(got, usdt_dec)
         .ok_or_else(|| add(orig.clone(), "пере-замер: выход не число"))?;
     let seen = req.remeasure.as_ref().and_then(|r| r.tax_seen_pct);
-    let unit = super::super::super::place_label::quote(ctx);
     let (bound, head) = bound_text_in(exp, real, seen, &unit);
+    let orig = bare::tag(orig, &fact(true, Some(real)), exp);
     // Решение 248: граница по замеру — ядру (закрыть монету для входа, если ниже модели больше guard.exit_gap_pct).
     exit_gap::report(ctx, &env.stats, req, exp, bound);
     let Some(rm) = req.remeasure.as_ref() else {

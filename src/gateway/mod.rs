@@ -71,6 +71,7 @@ pub mod request_start;
 pub mod rest_book;
 pub mod rules;
 pub mod sell_band;
+pub mod sell_probe;
 pub mod setting_cell;
 pub mod settlement_archive;
 pub mod settlement_intent;

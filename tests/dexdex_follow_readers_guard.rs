@@ -16,6 +16,9 @@ const ALLOWED: &[(&str, &str)] = &[
     ("connection.rs", "проверка подключения: подписка newHeads только по WebSocket (лента квитанций даёт только logs)"),
     ("connection_events.rs", "проверка подписки logs: соединение WebSocket (Conn::open), приёмник не читается"),
     ("universe_watch.rs", "читатель ленты вселенной (последователь или своя лента без бирж) — у неё счёта нет"),
+    // Этап 7 (слияние 2б + 2в): подписка пробуждения спящих открывается на тех же Pools вселенной и тем же Link::open
+    // (p.feed), что universe_watch.rs (pools/universe_live.rs:78, :83; universe_wake.rs:109) — лента вселенной.
+    ("universe_wake.rs", "читатель ленты вселенной (те же Pools и Link, что universe_watch.rs) — у неё счёта нет"),
 ];
 
 /// Все .rs под `dir`. Ошибок нет (паника теста — каталог не читается).

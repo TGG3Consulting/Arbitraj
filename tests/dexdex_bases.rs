@@ -8,13 +8,13 @@
 //!     кошелёк только с USDT → у всех сигналов режима кошелька база USDT (без проверки вселенная выбрала бы WBNB);
 //! (2) Б1, информационно — чистая прибыль в USD-монете сети лучшего сигнала круга у прежнего пути и пути вселенной при
 //!     ОДИНАКОВОМ верхе входа 100 USD (прежний — dex_dex.probe_input_base = 100 / курс базы, вселенная —
-//!     money.max_per_trade_usd = 100): строки «dexdex_profit:» в stderr (видны в логе CI);
+//!     money.max_per_trade_usd = 100): строки «dexdex_profit:» в stderr (видны в логе CI); суд С-8-2 (Н-5) —
+//!     вселенная не ниже прежнего пути по сравнимым строкам;
 //! (3) Н1 — тикер токена вселенной из symbol(): записанный ответ symbol() WBNB (tests/data/fstswap_weth_2026-11-14 —
 //!     «WBNB») разобран pools/universe_meta.rs take → база WBNB сигнала — «WBNB»; ответа нет — короткий адрес;
 //! (4) регресс (judge.md, этап 2г): для пулов рынка ноги, форма и шаги сделки цикла одинаковы при Ctx::universe = нет
 //!     (рыночная котировка) и да (котировка вселенной, trade_ctx).
-//! Кто вызывает: cargo test.
-//! От чего зависит: tests/route_common, arb::venues::bsc_dex::{parts, pools::{graph, universe_meta}, quote::{cycle,
+//! Кто вызывает: cargo test. От чего зависит: tests/route_common, arb::venues::bsc_dex::{parts, pools::{graph, universe_meta}, quote::{cycle,
 //! cycle_cost, cycle_held, cycle_rank, cycle_rate, cycle_scan, cycle_scan_uni}, exec::{cycle_gate, cycle_steps},
 //! node::abi}.
 
@@ -88,7 +88,7 @@ async fn uni(p: &Parts, held: Option<Vec<Address>>) -> Vec<UniSignal> {
     q.plan_gas = Some(U256::from(GAS));
     if let Some(h) = held {
         let block = q.heads.latest().map_or(0, |x| x.number);
-        u.scan.lock().await.held = Some((block, Ok(h.into_iter().collect())));
+        u.scan.lock().await.held = Some((block, Ok(Some(h.into_iter().collect()))));
     }
     cycle_scan_uni::scan(&q, U256::from(GAS), &u.scan, &u.changed).await.expect("проход вселенной")
 }
@@ -151,6 +151,12 @@ async fn usd_profit_same_cap_both_paths() {
         let _ = writeln!(err, "dexdex_profit: база {b} | {c} | прежний {old:?} | вселенная {new:?} (USD, верх входа 100)");
     }
     assert!(!rows.is_empty(), "ни одного сигнала ни у одного пути");
+    // Суд С-8-2 (Н-5): по сравнимым строкам вселенная не ниже прежнего пути (допуск — относительная погрешность счёта).
+    for ((c, b), (old, new)) in &rows {
+        if let (Some(o), Some(n)) = (old, new) {
+            assert!(*n >= *o - o.abs() * Decimal::new(1, 12), "база {b}, {c}: вселенная {n} ниже прежнего {o}");
+        }
+    }
 }
 
 #[tokio::test]

@@ -1,45 +1,105 @@
 //! Файл: venues/bsc_dex/quote/cycle_held.rs
-//! Что делает: суд С-8-1 (Б1 review-8; проект 4.3 «База»: режим кошелька — база ∈ dex_dex.base_tokens И есть на
-//! кошельке) — какие базы есть хотя бы у одного кошелька списка «DEX ↔ DEX» площадки (экран «Маппинг кошельков»,
-//! решение 573): balanceOf базы > 0 у кошелька. Чтение — то же, что у плана цикла (quote/cycle_cost.rs quote с
-//! кошельком: wallet/balances.rs token_units, адрес — wallet/signer.rs address окружения кошелька), раз на блок: память —
-//! у прохода (cycle_wait.rs Memory.held, по номеру блока головы). Режим займа не читает (база — у кредитора).
-//! Не прочитано (ключ не введён, кошельков нет, сбой узла) — вызывающий не ограничивает базы (как до суда), причина —
-//! в итог прохода.
-//! Кто вызывает: quote/cycle_scan_uni.rs; тесты (held_from — тот же разбор ответа, что у плана).
-//! Настройки: список кошельков строки «DEX ↔ DEX» площадки (settings/accounts list_at).
+//! Что делает: суды С-8-1 (Б1), С-8-2 (Н-1, Н-2; проект 4.3 «База»: режим кошелька — база ∈ dex_dex.base_tokens И есть
+//! на кошельке) — какие базы есть хотя бы у одного кошелька списка «DEX ↔ DEX» площадки (экран «Маппинг кошельков»,
+//! решение 573): balanceOf базы > 0.
+//! - Чтение — ОДНОЙ пачкой Multicall3 за проход (Н-1): balanceOf(адрес кошелька) каждой базы у каждого проверяемого
+//!   кошелька (адрес — wallet/signer.rs address окружения кошелька, как у плана); разбор ответа — тот же ERC-20
+//!   balanceOf, что у плана (wallet/balances.rs token_units). Раз на блок: память — у прохода (cycle_wait.rs
+//!   Memory.held, по номеру блока головы).
+//! - Проверять нечего — не читать (Н-1): кошельков в списке нет или у всех допущен заёмщик (им только сигналы займа,
+//!   З3) — Ok(None), базы режима кошелька не ограничиваются (кошелька режима кошелька всё равно нет).
+//! - Сбойный кошелёк (ключ не введён, ответ его вызовов — откат) пропускается (Н-2); не прочитан ни один — Err:
+//!   вселенная не готова считать (universe_ready.rs) — проход циклов прежним путём по рынку, запись на переход.
 //!
-//! ERC-20 balanceOf — https://eips.ethereum.org/EIPS/eip-20 .
+//! Кто вызывает: quote/cycle_scan_uni.rs, venue_scan.rs (refresh — до решения «готова»), universe_ready.rs (why).
+//! От чего зависит: wallet/signer.rs, pools/universe_enum.rs (aggregate), node/abi.rs (IERC20), settings/accounts.
+//! Настройки: список кошельков строки «DEX ↔ DEX» площадки, dex.multicall3, dex_dex.base_tokens [bsc_dex].
+//!
+//! ERC-20 balanceOf — https://eips.ethereum.org/EIPS/eip-20 ; Multicall3 aggregate3 — https://github.com/mds1/multicall3 .
 
 use std::collections::HashSet;
 
-use alloy_primitives::{Address, U256};
+use alloy::sol_types::SolCall;
+use alloy_primitives::{Address, Bytes, U256};
 
 use crate::settings::accounts::ROW_DEX_DEX;
 
-use super::super::wallet::{balances, signer};
+use super::super::node::abi::IERC20;
+use super::super::pools::universe_enum::{Answer, aggregate};
+use super::super::wallet::signer;
 use super::Quoting;
+use super::cycle_wait::Memory;
+
+/// Итог чтения: None — проверять нечего; Some — базы на кошельках; Err — не прочитан ни один проверяемый кошелёк.
+pub type Held = Result<Option<HashSet<Address>>, String>;
 
 /// Что делает: базы, которые есть у кошельков (balanceOf > 0) — из пар (база, единицы). Ошибок нет.
 pub fn held_from(answers: impl IntoIterator<Item = (Address, U256)>) -> HashSet<Address> {
     answers.into_iter().filter(|(_, u)| !u.is_zero()).map(|(t, _)| t).collect()
 }
 
-/// Что делает: базы `bases`, которые есть хотя бы у одного кошелька списка (см. шапку). Ошибки (текст): кошельков в
-/// списке нет, ключ кошелька (секреты), узел.
-pub async fn read(q: &Quoting, bases: &[Address]) -> Result<HashSet<Address>, String> {
-    let list = q.ctx.settings.accounts().list_at(ROW_DEX_DEX, q.ctx.place.id);
-    if list.is_empty() {
-        return Err("в списке кошельков «DEX ↔ DEX» нет кошелька".into());
-    }
-    let mut answers = Vec::new();
-    for id in list {
-        let mut c = q.ctx.clone();
-        c.account = Some(id);
-        let w = signer::address(&c).map_err(|e| e.message)?;
-        for &b in bases {
-            answers.push((b, balances::token_units(&c, b, w).await.map_err(|e| e.message)?));
+/// Что делает: разбор пачки по кошелькам (Н-2): у кошелька все ответы по ABI — его базы в итог; хоть один сбой —
+/// кошелёк пропущен. Принимает: число баз, базы, ответы (кошелёк за кошельком). Возвращает: (базы, прочитано
+/// кошельков). Ошибок нет.
+pub fn by_wallet(bases: &[Address], got: &[Answer]) -> (HashSet<Address>, usize) {
+    let (mut out, mut read) = (HashSet::new(), 0);
+    for w in got.chunks(bases.len().max(1)) {
+        let units: Option<Vec<U256>> =
+            w.iter().map(|a| a.as_ref().ok().and_then(|b| IERC20::balanceOfCall::abi_decode_returns(b).ok())).collect();
+        if let Some(u) = units {
+            read += 1;
+            out.extend(held_from(bases.iter().copied().zip(u)));
         }
     }
-    Ok(held_from(answers))
+    (out, read)
+}
+
+/// Что делает: чтение (см. шапку). Принимает: котировку вселенной, базы. Возвращает: Held. Ошибок нет (Err — в Held).
+pub async fn read(q: &Quoting, bases: &[Address]) -> Held {
+    let ctx = &q.ctx;
+    let acc = ctx.settings.accounts();
+    let list: Vec<String> = acc
+        .list_at(ROW_DEX_DEX, ctx.place.id)
+        .into_iter()
+        .filter(|id| !acc.flash_admitted(ctx.place.id, Some(id), |f| f.is_some()))
+        .collect();
+    if list.is_empty() || bases.is_empty() {
+        return Ok(None);
+    }
+    let mut owners = Vec::new();
+    let mut why = Vec::new();
+    for id in list {
+        let mut c = ctx.clone();
+        c.account = Some(id.clone());
+        match signer::address(&c) {
+            Ok(a) => owners.push(a),
+            Err(e) => why.push(format!("{id}: {}", e.message)),
+        }
+    }
+    let calls: Vec<(Address, Bytes)> = owners
+        .iter()
+        .flat_map(|o| bases.iter().map(move |b| (*b, Bytes::from(IERC20::balanceOfCall { owner: *o }.abi_encode()))))
+        .collect();
+    let mc = ctx.addr("dex.multicall3").map_err(|e| e.message)?;
+    let got = if calls.is_empty() { Vec::new() } else { aggregate(ctx, mc, &calls).await.map_err(|e| e.message)? };
+    let (held, n) = by_wallet(bases, &got);
+    if n == 0 {
+        return Err(format!("балансы баз ни одного кошелька «DEX ↔ DEX» не прочитаны: {}", why.join("; ")));
+    }
+    Ok(Some(held))
+}
+
+/// Что делает: прочитать, если в памяти нет итога этого блока (раз на блок). Принимает: котировку, память. Ошибок нет.
+pub async fn refresh(q: &Quoting, m: &mut Memory) {
+    let block = q.heads.latest().map_or(0, |h| h.number);
+    if m.held.as_ref().is_some_and(|(b, _)| *b == block) {
+        return;
+    }
+    let bases = q.ctx.settings.addresses("dex_dex.base_tokens", q.ctx.at()).unwrap_or_default();
+    m.held = Some((block, read(q, &bases).await));
+}
+
+/// Что делает: причина «не готова» по последнему чтению: не прочитан ни один кошелёк. Ошибок нет.
+pub fn why(m: &Memory) -> Option<String> {
+    m.held.as_ref().and_then(|(_, h)| h.as_ref().err().cloned())
 }

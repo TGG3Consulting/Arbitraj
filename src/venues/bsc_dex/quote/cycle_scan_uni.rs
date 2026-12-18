@@ -96,15 +96,13 @@ pub async fn scan(
     let wn = ctx.addr("dex.native_wrapped").ok();
     let lenders = flash::lenders(ctx).unwrap_or_default();
     let bases = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).unwrap_or_default();
-    // Суд С-8-1 (Б1): базы на кошельках «DEX ↔ DEX» — раз на блок (то же чтение, что у плана, cycle_held.rs).
-    if m.held.as_ref().is_none_or(|(b, _)| *b != block) {
-        m.held = Some((block, super::cycle_held::read(q, &bases).await));
-    }
-    let held = m.held.as_ref().map(|(_, h)| h.clone()).unwrap_or_else(|| Err(String::new()));
+    // Суды С-8-1 (Б1), С-8-2: базы на кошельках «DEX ↔ DEX» — раз на блок одной пачкой (cycle_held.rs).
+    super::cycle_held::refresh(q, &mut m).await;
+    let held: super::cycle_held::Held = m.held.as_ref().map_or(Ok(None), |(_, h)| h.clone());
     let audit = cycle_audit::Audit::start(ctx);
     let mut pass = Pass {
         q, g, rates: &rates, ladder: &ladder, anchor, audit: &audit, gas, tip: cycle_scan::tip_bnb(ctx), cap_usd,
-        native: None, bases: &bases, held: held.as_ref().ok(), lenders: &lenders, block,
+        native: None, bases: &bases, held: held.as_ref().ok().and_then(|h| h.as_ref()), lenders: &lenders, block,
     };
     pass.native = wn.and_then(|w| pass.price(w, super::super::num::BNB_DECIMALS, Decimal::ONE, false));
     let mut out: Vec<UniSignal> = Vec::new();

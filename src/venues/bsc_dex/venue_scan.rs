@@ -32,7 +32,13 @@ impl BscDex {
     /// Some(итог). Ошибки (в Some): как cycle_scan_uni::scan, узел (цена газа).
     pub(super) async fn uni_cycles(&self) -> Option<GatewayResult<Vec<DexCycle>>> {
         // Суд С-5-1 (Б1): служба вселенной не идёт — прежний путь (venue.rs), граф вселенной не строится.
-        let u = self.p.universe.get().filter(|u| super::universe_link::live(&self.p.ctx, u))?.clone();
+        let u = self.p.universe.get()?.clone();
+        // Суд С-8-2: балансы баз кошельков «DEX ↔ DEX» — раз на блок ДО решения «готова» (не прочитан ни один — прежний путь).
+        let own = u.own.load(Ordering::Acquire);
+        if (own || super::pools::graph_read::active(&self.p.ctx, &u.reg)) && cycle_scan::enabled(&self.p.ctx) {
+            super::quote::cycle_held::refresh(&self.p.quoting_of(&u, own), &mut *u.scan.lock().await).await;
+        }
+        let u = Some(u).filter(|u| super::universe_link::live(&self.p.ctx, u))?;
         Some(self.uni_run(u).await)
     }
 

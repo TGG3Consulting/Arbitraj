@@ -76,7 +76,7 @@ pub struct Memory {
     pub no_depth: HashSet<PoolRef>,
     pub bump: u64,
     /// Суд С-8-1 (Б1): базы, которые есть у кошельков «DEX ↔ DEX», по блоку чтения (quote/cycle_held.rs) — раз на блок.
-    pub held: Option<(u64, Result<HashSet<Address>, String>)>,
+    pub held: Option<(u64, super::cycle_held::Held)>,
 }
 
 impl Kind {

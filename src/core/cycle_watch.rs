@@ -236,7 +236,8 @@ async fn pass(core: &Core, v: &VenueId) -> bool {
             rec(core, c, &why);
             return sent;
         }
-        let plan = match cycle_plan::plan_as(core, &c, None, w.clone()).await {
+        // Суд С-8-2 (Н-3): X > 1, режим кошелька — первый свободный кошелёк с базой сигнала (cycle_pick_base.rs).
+        let plan = match super::cycle_pick_base::plan(core, v, &c, &d, w.clone(), &wallets).await {
             Ok(p) => p,
             Err(why) => {
                 say(core, v, &k, &why).await;

@@ -156,9 +156,10 @@ pub async fn plan_as(
     let wallet = probe.wallet_base.unwrap_or_default() - held;
     if !flash && wallet <= Decimal::ZERO {
         if held > Decimal::ZERO {
-            return Err(format!("база кошелька в обмене выручки ({held} {})", c.base_ticker));
+            let tail = super::cycle_pick_base::NO_BASE_TAIL;
+            return Err(format!("база кошелька в обмене выручки ({held} {}){tail}", c.base_ticker));
         }
-        return Err(format!("у кошелька нет {} — вход цикла 0", c.base_ticker));
+        return Err(super::cycle_pick_base::no_base(&c.base_ticker)); // суд С-8-2: по тексту — следующий кошелёк
     }
     let (cap, step) = if flash {
         let b = super::cycle_plan_flash::cap(budget, &probe, &c.base_ticker)?;

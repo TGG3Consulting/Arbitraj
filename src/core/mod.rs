@@ -139,6 +139,8 @@ pub mod cycle_scan_log;
 pub mod cycle_state;
 pub mod cycle_watch;
 pub mod cycle_wallets;
+// Суд С-8-2 (Н-3): кошелёк режима кошелька — первый свободный с базой сигнала.
+pub mod cycle_pick_base;
 pub mod cycle_wallets_view;
 pub mod daily;
 pub mod daily_commit;

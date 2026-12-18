@@ -2,7 +2,8 @@
 //! Что делает: решение 564, суд С-7-1 (Б1 review-7) — «вселенная готова считать»: путь циклов по вселенной включается
 //! (universe_link::live) только когда проход по ней может дать сигналы — заданы dex_dex.enum_max_branches и
 //! dex_dex.enum_max_ms (пределы перебора, quote/cycle_scan_uni.rs), money.max_per_trade_usd (верх входа сигнала) и
-//! есть якорь USD-монеты сети (Tokens::usdt вселенной — quote/usd_anchor.rs); путь через фоновый граф — ещё и снимок
+//! есть якорь USD-монеты сети (Tokens::usdt вселенной — quote/usd_anchor.rs), балансы баз хоть одного проверяемого
+//! кошелька «DEX ↔ DEX» прочитаны (суд С-8-2, quote/cycle_held.rs); путь через фоновый граф — ещё и снимок
 //! графа вселенной годен для прохода — то же условие, что у прохода (graph_read::usable — current без побочных
 //! действий): опубликован, на текущем якоре, не отстал больше dex.graph_max_lag_ms (суды С-7-2 Б3, С-7-3 П2, П3:
 //! владелец «запущен» до первого снимка — graph_owner.rs ensure; без годного снимка проход падает на StaleData,
@@ -50,6 +51,13 @@ pub fn why_not(ctx: &Ctx, u: &Universe) -> Option<String> {
     // сборки, после смены якоря и при отставании снимка. decimals якоря — известные токенам вселенной; не известны —
     // из basis снимка (сверяется адрес; полная сверка decimals — в проходе). Свой сеанс без фонового графа строит
     // граф в проходе — условия нет.
+    // Суд С-8-2: балансы баз ни одного кошелька «DEX ↔ DEX» не прочитаны (последнее чтение прохода, cycle_held.rs) —
+    // база режима кошелька не сверяется: не готова, прежний путь (замок памяти занят проходом — решение прежнее).
+    if let Ok(m) = u.scan.try_lock()
+        && let Some(w) = super::quote::cycle_held::why(&m)
+    {
+        return Some(w);
+    }
     if super::pools::graph_read::active(ctx, &u.reg) {
         let bg = u.reg.graph_cache().bg();
         let dec = u.tokens.decimals_known(anchor).or_else(|| bg.load().map(|s| s.basis.usdt_dec)).unwrap_or(0);

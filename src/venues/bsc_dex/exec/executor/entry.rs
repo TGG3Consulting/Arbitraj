@@ -941,7 +941,8 @@ fn curve_eth(
     }
 }
 
-/// Комиссия пары V2 в долях 1e-6: своя у пары (Pool.fee_pips) или dex.v2_fee_pct DEX × 10000. Ошибки: NotConfigured —
+/// Комиссия пары V2 в долях 1e-6: своя у пары (Pool.fee_pips — прочитана с пары или, решение 560, найдена по ответу
+/// роутера и принята самой парой в симуляции) или dex.v2_fee_pct DEX × 10000. Ошибки: NotConfigured —
 /// не задана или не целое число долей 1e-6 (обрезать комиссию нельзя: пара откатит обмен по проверке K).
 fn fee_pips(ctx: &Ctx, e: &Entry) -> GatewayResult<u32> {
     let pct = pool_quote::v2_fee_pct(ctx, e)?;

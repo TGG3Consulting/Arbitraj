@@ -79,6 +79,7 @@ pub async fn run(p: Pools, queue: Queue) {
     let mut span = Span::default();
     loop {
         // Своя комиссия пар V2 (dex.v2_fee_source = pool) — заново с пары перед сверкой (pools/index_watch.rs).
+        // Решение 560: комиссию пары, найденную по роутеру (источник fixed), этот проход не стирает.
         index_watch::refresh_fees(&p).await;
         // Решение 273: комиссия и ограничения обмена пулов Solidly с источником из настроек — заново (без события).
         super::super::pools::solidly_refresh::refresh(&p).await;

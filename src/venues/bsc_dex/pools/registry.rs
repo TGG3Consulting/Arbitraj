@@ -25,6 +25,9 @@
 //! Решение 572 (этап 2 DEX ↔ DEX): peer — рыночный реестр засева у реестра вселенной (pools/registry_peer.rs): get /
 //! entry / contains при промахе своего читают peer, version = своя + рыночная, retain не стирает таблицы процесса пулов
 //! рыночного; у рыночного реестра peer = None — всё побайтно прежнее.
+//! Решение 560: книга найденных комиссий пар V2 по роутеру (router_fees, v2_router_fee.rs) — здесь же: put_observed
+//! накладывает найденную комиссию на кладущуюся запись (v2_router_fee_reg.rs overlay_router_fee), retain забывает снятые
+//! пулы под замком записи; update наложения не делает.
 //! Настройки: нет.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -110,6 +113,8 @@ pub struct Registry {
     /// Решение 572: у реестра вселенной DEX ↔ DEX — рыночный реестр засева, только чтение (registry_peer.rs); у
     /// рыночного None — все методы побайтно прежние.
     pub(super) peer: Option<Arc<Registry>>,
+    /// Решение 560: книга найденных комиссий пар V2 по роутеру (v2_router_fee.rs); меняется под замком записи реестра.
+    pub(super) router_fees: super::v2_router_fee::Book,
 }
 
 impl Entry {
@@ -260,6 +265,8 @@ impl Registry {
         }
         let usable = e.valid || !ambient;
         let accepted_ambient=(e.valid && ambient).then(||e.pool.reference.clone());
+        // Решение 560: найденная по роутеру комиссия пары — поверх кладущейся записи, до расчёта поколения.
+        self.overlay_router_fee(&mut e);
         e.state_gen = match m.get(&e.pool.reference) {
             Some(old) if old.state_gen != 0 && super::state_gen::same(old, &e) => old.state_gen,
             _ => self.next_gen(),
@@ -398,6 +405,8 @@ impl Registry {
     pub fn retain(&self, keep: impl Fn(&Entry) -> bool) {
         let mut m = self.inner.write().unwrap_or_else(|p| p.into_inner());
         let gone = m.retain(keep);
+        // Решение 560: книга найденных комиссий забывает снятые пулы — под замком записи реестра.
+        self.router_fees.forget(&gone);
         self.publish_market_indexes(&m);
         // Решение 308: удалённые пулы — отметка для фонового графа под замком записи и до роста версии (И4).
         self.graph.bg().changes.mark_all(&gone);

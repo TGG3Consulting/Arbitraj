@@ -53,6 +53,7 @@
 | `num.rs` | Числа и флаги-строки ("true"/"false") без потери точности |
 | `symbols_usdc_tests.rs` | Тест минимума пар к USDC и USDT на записях 03.12.2026 |
 | `symbols.rs`, `symbols_parse.rs` | Справочник пар: status, шаги из pricePrecision / quantityPrecision, minTradeUSDT (пары к USDT), minOrderAmount UTA (пары к другой котируемой монете) |
+| `sell_band.rs` | Решение 521: коридор продажи по нажатию человека — лимит ≥ lastPr (/api/v2/spot/market/tickers) × (1 − sellLimitPriceRatio); SpotPairState.price_band = None |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs`, `market.rs` | Снимок пар и SpotPairs, фоновое обновление справочника, подписка (решение 131) |
 | `fees.rs` | Ставки ключа all-trade-rate одним запросом; скидка BGB (deduct-info) — расчёт по обычной ставке |
 | `wallet.rs`, `networks_parse.rs` | Монеты и сети Get Coin Info (весь — вне рабочих потоков, за Arc; одна монета ?coin=), комиссия вывода |

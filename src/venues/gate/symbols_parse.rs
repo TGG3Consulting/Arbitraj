@@ -94,6 +94,8 @@ fn parse(s: &Value, allowed: &HashSet<String>, now_s: i64) -> GatewayResult<Symb
         max_qty: num::dec_opt(s, "max_base_amount")?,
         min_notional: num::dec_opt(s, "min_quote_amount")?,
         max_notional: num::dec_opt(s, "max_quote_amount")?,
+        // Решение 521: коридор продажи по нажатию человека (sell_band.rs).
+        down_rate: s.get("down_rate").and_then(num::to_dec),
         status,
         api_buy: own && buy_side && started("buy_start"),
         api_sell: own && sell_side && started("sell_start"),

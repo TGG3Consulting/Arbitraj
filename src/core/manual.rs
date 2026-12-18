@@ -286,6 +286,19 @@ async fn raise(
 /// монет может быть меньше или уже нет), продажа по рынку без порогов убытка (решение 235). ret — «Продать и
 /// перегнать» (решения 101, 235: лучшая площадка после затрат перевода — manual_relay.rs). Возвращает: текст для ответа. Ошибки: алерта нет, монет нет (алерт остаётся).
 pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, String> {
+    // Решение 521: «Продать сейчас» (продажа здесь) — сначала коридор цены биржи по нажатию (sell_band.rs): ордер не
+    // пройдёт — не отправляется, алерт остаётся, ответ с кнопками «Продать по рынку» / «Лучшая цена».
+    let snap = lk(&core.inner.alerts)
+        .get(alert_id)
+        .filter(|(a, _)| a.balance_recovery.is_none())
+        .map(|(_, d)| d.clone());
+    if !ret && let Some(d) = snap {
+        let origin = crate::core::types::ManualAction::SellNow {
+            alert_id: alert_id.to_string(),
+        };
+        super::sell_band::check(core, &d.id, (&d.at, d.held_asset(), d.qty), &origin, Some(&d))
+            .await?;
+    }
     let (mut alert, mut deal) = {
         let mut alerts = lk(&core.inner.alerts);
         if alerts

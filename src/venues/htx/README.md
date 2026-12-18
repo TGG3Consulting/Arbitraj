@@ -40,6 +40,7 @@ SDK; чек-лист уроков (30 пунктов) и как каждый з�
 | `num.rs` | Числа (строкой или числом JSON) без потери точности |
 | `accounts.rs` | Список счетов, id спот-счёта («счёт не открыт» — урок 27) |
 | `symbols.rs`, `symbols_parse.rs` | Справочник пар market-symbols: state, шаги 10^−pp / 10^−ap, минимумы и максимумы, minov |
+| `sell_band.rs` | Решение 521: коридор продажи по нажатию человека — лимит ≥ последняя сделка (GET /market/trade) × slmgt (FAQ Q6), рынок ≥ последняя × (1 − msormlt); SpotPairState.price_band = None |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs`, `market.rs` | Снимок пар и SpotPairs, фоновое обновление справочника, подписка (решение 131), поток аккаунта |
 | `fees.rs` | Ставки ключа transact-fee-rate пачками; худшая ставка тейкера (скидка HT — не в расчёте) |
 | `wallet.rs`, `networks_parse.rs` | Монеты и сети /v2/reference/currencies (+ адрес контракта из /v1/settings/common/chains по venue.contract_field) |

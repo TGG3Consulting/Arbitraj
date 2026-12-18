@@ -177,6 +177,11 @@ impl Core {
         if let Some(r) = super::manual_gas::probe(self, (to, wallet), current.held_asset(), qty, &current.id, &action).await {
             return r;
         }
+        // Решение 521: «Продать на текущем месте» — коридор цены биржи по нажатию (sell_band.rs); запрос цены не тратится.
+        if !away {
+            super::sell_band::check(self, &current.id, (to, current.held_asset(), qty), &action, Some(&current))
+                .await?;
+        }
         {
             let mut tickets = lk(&self.inner.sale_quotes);
             if !tickets

@@ -43,6 +43,7 @@ pub mod resolve;
 pub mod rest;
 pub mod sign;
 pub mod subs;
+pub mod sell_band;
 pub mod symbols;
 pub mod symbols_parse;
 pub mod trade;
@@ -114,6 +115,15 @@ impl Okx {
 impl Venue for Okx {
     fn id(&self) -> VenueId {
         self.ctx.venue()
+    }
+
+    /// Решение 521: коридор продажи по нажатию человека — sell_band.rs (sellLmt; рынок — лучший bid × 0.95).
+    async fn sell_band(
+        &self,
+        asset: &Asset,
+    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+        self.symbols.ensure_fresh(&self.ctx).await?;
+        sell_band::read(&self.ctx, &self.symbols, &asset.ticker).await
     }
 
     fn kind(&self) -> VenueKind {

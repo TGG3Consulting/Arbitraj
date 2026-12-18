@@ -83,6 +83,9 @@ pub fn parse(s: &Value) -> GatewayResult<SymbolRules> {
         status: status_code(&state),
         state,
         api: num::text_opt(s, "at"),
+        // Решение 521: коридор продажи по нажатию человека (sell_band.rs); неразборчивое поле пару не отбрасывает.
+        slmgt: s.get("slmgt").and_then(num::to_dec).filter(|x| *x > Decimal::ZERO),
+        msormlt: s.get("msormlt").and_then(num::to_dec).filter(|x| *x > Decimal::ZERO),
     })
 }
 

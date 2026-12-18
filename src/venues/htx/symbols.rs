@@ -77,6 +77,10 @@ pub struct SymbolRules {
     pub state: String,
     /// Поле at «trading by api interface» как пришло (значения не перечислены в документации — не проверяется).
     pub api: Option<String>,
+    /// Решение 521: slmgt «sell-limit-must-greater-than» и msormlt «market-sell-order-rate-must-less-than» — только для
+    /// коридора продажи по нажатию человека (sell_band.rs); правила ордера и вход их не читают.
+    pub slmgt: Option<Decimal>,
+    pub msormlt: Option<Decimal>,
 }
 
 impl SymbolRules {

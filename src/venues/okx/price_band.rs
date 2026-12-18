@@ -5,7 +5,8 @@
 //! (пример самого раздела — SWAP). Контракт price_band у адаптера не реализован (по умолчанию NotApplicable), в
 //! справочник ядра правило не отдаётся (symbols.rs: price_band None). Разбор оставлен для живой записи и теста;
 //! подключить — после записи ответа и решения владельца (docs/TASKS.md).
-//! Кто вызывает: пока только tests/price_band_390.rs; после подключения — mod.rs (контракт price_band), symbols.rs
+//! Решение 521: parse зовёт sell_band.rs (коридор продажи только для ручных кнопок; вход по-прежнему без коридора OKX).
+//! Кто вызывает: tests/price_band_390.rs, sell_band.rs (parse); после подключения — mod.rs (контракт price_band), symbols.rs
 //! (rule — признак коридора в SpotPairState).
 //! От чего зависит: symbols.rs (instId пары), rest.rs (публичный GET), num.rs, ctx.rs, gateway/price_band.rs.
 //! Настройки: нет.

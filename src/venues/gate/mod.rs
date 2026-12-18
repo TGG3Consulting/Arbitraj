@@ -49,6 +49,7 @@ pub mod reply;
 pub mod resolve;
 pub mod rest;
 pub mod subs;
+pub mod sell_band;
 pub mod symbols;
 pub mod symbols_parse;
 pub mod tap;
@@ -180,6 +181,15 @@ impl Venue for Gate {
 
     fn id(&self) -> VenueId {
         self.ctx.venue()
+    }
+
+    /// Решение 521: коридор продажи по нажатию человека — sell_band.rs (средняя за 2 мин × (1 − down_rate)).
+    async fn sell_band(
+        &self,
+        asset: &Asset,
+    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+        self.symbols.ensure_fresh(&self.ctx).await?;
+        sell_band::read(&self.ctx, &self.symbols, &asset.ticker).await
     }
 
     fn kind(&self) -> VenueKind {

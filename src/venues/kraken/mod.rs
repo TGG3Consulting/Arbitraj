@@ -115,6 +115,22 @@ impl Venue for Kraken {
         self.ctx.venue()
     }
 
+    /// Решение 521: коридор продажи Kraken не читается — «The Platform will reject market orders when the bid/ask spread is wide» без чисел по
+    /// паре; nompp «no longer supported». Явно: NotApplicable (ядро продаёт кнопкой как раньше,
+    /// отказ биржи разбирает существующий код). Источник: https://www.kraken.com/legal/exchangetradingrules,
+    /// https://docs.kraken.com/api/docs/rest-api/add-order.
+    async fn sell_band(
+        &self,
+        asset: &Asset,
+    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+        let _ = asset;
+        Err(crate::gateway::errors::GatewayError::new(
+            crate::gateway::errors::ErrorCode::NotApplicable,
+            Some(self.id()),
+            "Kraken: чисел ценового коридора по паре в API нет",
+        ))
+    }
+
     fn kind(&self) -> VenueKind {
         VenueKind::Cex
     }

@@ -9,6 +9,7 @@
 //! 2. все задачи сеанса погашены (ручки отмены Universe.session первого сеанса — завершены), сирот нет;
 //! 3. повторный старт — ровно один комплект задач (столько же, сколько в первый раз), старые не ожили; вторая остановка
 //!    гасит и его.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::{universe_link, universe_ready, pools::{graph,
 //! universe_live, universe_session}}.

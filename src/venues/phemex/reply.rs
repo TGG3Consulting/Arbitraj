@@ -3,17 +3,23 @@
 //! значение или единую ошибку шлюза и пауза запросов после «слишком часто» (HTTP 429) — до её конца адаптер сам не
 //! шлёт ни одного запроса (урок 15; у Phemex превышение IP-предела — блок IP на 5 минут). Ответы — в сырой журнал.
 //! Кто вызывает: rest.rs (каждый ответ; gate — перед каждым запросом).
-//! От чего зависит: errors.rs, ctx.rs, gateway/http.rs (Reply).
-//! Настройки: venue.rate_limit_pause_ms [phemex] — пауза после 429, если не пришёл Retry-After.
+//! От чего зависит: errors.rs, ctx.rs, rate_head.rs, gateway/http.rs (Reply, заголовки), tokio (запись заголовков).
+//! Настройки: venue.rate_limit_reset_max_ms [phemex] — потолок срока из заголовка x-ratelimit-retry-after* (не задана —
+//! заголовок не применяется); venue.rate_limit_pause_ms [phemex] — пауза после 429, если срок из заголовка не
+//! применён (решение 562).
 //!
 //! Официально (General API information, https://phemex-docs.github.io/#rest-response-format и #rate-limits):
 //! - «All restful API except starting with /md shares same response format» {code, msg, data}, «code: 0 means
 //!   success»; ответы /md… — {"error": null, "id": 0, "result": …} (Query order book).
 //! - «If exceeded the ratelimit, http status 429 will returned, together with a reset seconds header
 //!   x-ratelimit-retry-after-<groupName>»; группы Contract, SpotOrder (500/мин), Others (100/мин); IP — «5,000 requests
-//!   in 5 minutes window. If exceeded … blocked in the following 5 minutes». Транспорт шлюза (gateway/http.rs) читает
-//!   только стандартный Retry-After — заголовок группы Phemex не читается, поэтому пауза venue.rate_limit_pause_ms
-//!   (решает Тигран; запись в отчёте «проверить на живом ответе 429»).
+//!   in 5 minutes window. If exceeded … blocked in the following 5 minutes».
+//! - Решение 562 (Р16, одни часы): после 429 пауза ВСЕХ запросов адаптера — срок из заголовка
+//!   x-ratelimit-retry-after* (rate_head.rs; не больше venue.rate_limit_reset_max_ms, не задана — заголовок не
+//!   применяется), иначе стандартный Retry-After, иначе
+//!   venue.rate_limit_pause_ms. Текст ошибки 429 говорит, какой случай: заголовок разобран / есть, но не разобран (с
+//!   сырым значением) / нет. Первый обычный ответ каждого пути — запись журнала venue.rate_headers с заголовками
+//!   x-ratelimit-* (окончание имени — группа пути; для пути ордера это единственный способ узнать её без 429).
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -24,6 +30,7 @@ use crate::gateway::http::Reply;
 
 use super::ctx::{Ctx, ID};
 use super::errors::{self, Op};
+use super::rate_head::{self, Reset};
 
 /// До какого момента (unix мс) запросы к Phemex не отправляются. Один адаптер Phemex на процесс. 0 — паузы нет.
 static PAUSE_UNTIL_MS: AtomicI64 = AtomicI64::new(0);
@@ -55,20 +62,70 @@ fn pause_ms(ms: u64) {
     PAUSE_UNTIL_MS.fetch_max(until, Ordering::Relaxed);
 }
 
-/// Что делает: пауза после 429 — Retry-After (секунды), иначе venue.rate_limit_pause_ms. Не задана и Retry-After нет —
-/// паузы нет, в тексте ошибки сказано, что настройка не задана. Возвращает: пояснение для текста ошибки. Ошибок нет.
-fn on_limit(ctx: &Ctx, retry_after_s: Option<u64>) -> String {
-    if let Some(s) = retry_after_s {
+/// Что делает: пауза после 429 (#rate-limits) — срок из x-ratelimit-retry-after*, не больше
+/// venue.rate_limit_reset_max_ms (не задана — заголовок не применяется), иначе Retry-After (секунды), иначе
+/// venue.rate_limit_pause_ms. Не задана и сроков нет — паузы нет, в тексте ошибки сказано, что настройка не задана.
+/// Принимает: окружение, ответ. Возвращает: пояснение для текста ошибки. Ошибок нет.
+fn on_limit(ctx: &Ctx, r: &Reply) -> String {
+    let cap = ctx.int("venue.rate_limit_reset_max_ms").ok();
+    let mark = match (rate_head::reset(&r.headers), cap) {
+        (Reset::Secs(s, names), Some(cap)) => {
+            let want = s.saturating_mul(1000);
+            pause_ms(want.min(cap));
+            return if want > cap {
+                format!("пауза {cap} мс (потолок venue.rate_limit_reset_max_ms); заголовок {names}")
+            } else {
+                format!("пауза {s} с по заголовку {names}")
+            };
+        }
+        (Reset::Secs(_, names), None) => {
+            format!("заголовок {names} не применён: venue.rate_limit_reset_max_ms не задана")
+        }
+        (Reset::Unparsed(raw), _) => {
+            format!("заголовок {raw} не разобран (ожидалось целое число секунд больше 0)")
+        }
+        (Reset::Absent, _) => "заголовка x-ratelimit-retry-after* в ответе нет".to_string(),
+    };
+    if let Some(s) = r.retry_after_s {
         pause_ms(s.saturating_mul(1000));
-        return format!("пауза {s} с по Retry-After");
+        return format!("пауза {s} с по Retry-After; {mark}");
     }
     match ctx.int("venue.rate_limit_pause_ms") {
         Ok(ms) => {
             pause_ms(ms);
-            format!("пауза {ms} мс (venue.rate_limit_pause_ms)")
+            format!("пауза {ms} мс (venue.rate_limit_pause_ms); {mark}")
         }
-        Err(_) => "venue.rate_limit_pause_ms не задана — паузы нет, задайте её".into(),
+        Err(_) => format!("venue.rate_limit_pause_ms не задана — паузы нет, задайте её; {mark}"),
     }
+}
+
+/// Что делает: решение 562 — первый обычный ответ пути за жизнь процесса: запись журнала venue.rate_headers с
+/// заголовками x-ratelimit-* (#rate-limits). parse не async (и работает в spawn_blocking), поэтому запись уходит
+/// отдельной задачей; вне среды исполнения tokio записи нет. Запрос запись не ждёт. Принимает: окружение, путь, ответ.
+/// Ошибок нет.
+fn note_headers(ctx: &Ctx, path: &str, r: &Reply) {
+    if r.status.as_u16() == 429 || !rate_head::first(path) {
+        return;
+    }
+    let Ok(rt) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let code = r.status.as_u16();
+    let text = match rate_head::shown(&r.headers) {
+        Some(h) => format!("Phemex: заголовки лимита ответа {path} (HTTP {code}): {h}"),
+        None => format!(
+            "Phemex: заголовки лимита ответа {path} (HTTP {code}): заголовков x-ratelimit-* нет"
+        ),
+    };
+    let c = ctx.clone();
+    rt.spawn(async move {
+        c.log(
+            crate::storage::journal::Level::Info,
+            "venue.rate_headers",
+            text,
+        )
+        .await;
+    });
 }
 
 /// Что делает: разбор ответа.
@@ -77,6 +134,7 @@ fn on_limit(ctx: &Ctx, retry_after_s: Option<u64>) -> String {
 /// Ошибки: RateLimited (429 — пауза), коды Phemex (errors.rs), BadResponse — тело не JSON или без code.
 pub fn parse(ctx: &Ctx, path: &str, r: &Reply, op: Op) -> GatewayResult<Value> {
     ctx.raw.write(ID, &format!("rest {path}"), &r.text);
+    note_headers(ctx, path, r);
     let status = r.status.as_u16();
     let mut v = serde_json::from_str::<Value>(&r.text).ok();
     let md = path.starts_with("/md");
@@ -90,7 +148,7 @@ pub fn parse(ctx: &Ctx, path: &str, r: &Reply, op: Op) -> GatewayResult<Value> {
             return Ok(take(x, "data"));
         }
     }
-    let note = (status == 429).then(|| on_limit(ctx, r.retry_after_s));
+    let note = (status == 429).then(|| on_limit(ctx, r));
     let mut e = match &v {
         Some(v) if !md && v.get("code").is_some() => {
             let code = v.get("code").and_then(code_text).unwrap_or_default();

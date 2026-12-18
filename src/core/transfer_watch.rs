@@ -3,7 +3,10 @@
 //! exec.transfer_slow и карантин монеты (route.quarantine_in); дошёл — карантин снят (route.quarantine_out);
 //! фактическое время в пути пишет transit.rs. Решение 394: карантин снимает перевод той сделки, что его поставила.
 //! Решение 411 (триггер г): перевод дольше нормы — адрес депозита получателя будет запрошен заново (deposit_proof.rs).
-//! Кто вызывает: core/transfers.rs.
+//! Решение 562: карантин ставится через quarantine::claim (проверка и запись под одним замком; тот же карантин ставит
+//! и transfer_unread.rs — ответ о депозите не разобран, с причиной того же начала «<сделка>: перевод …»).
+//! Кто вызывает: core/transfer_credit.rs, core/transfers.rs (slow; круга Base settlement_credit_wait.rs в линии 1218 нет); transfer_credit.rs
+//! (release, из done).
 //! От чего зависит: engine.rs, risk.rs, settings.
 //! Настройки: transfer.max_time_s (по площадке получателя и монете).
 
@@ -39,7 +42,10 @@ pub async fn slow(
         "{deal}: перевод {} на {} идёт {secs} с (норма {max} с) — монета в карантине",
         asset.ticker, to.0
     );
-    super::quarantine::set(core, asset, Some(text.clone()));
+    // Решение 562: проверка и запись — одним захватом замка; монету уже занял другой круг — ничего.
+    if !super::quarantine::claim(core, asset, text.clone()) {
+        return;
+    }
     let deps = &core.inner.deps;
     deps.log(Level::Warn, "core.transfer_slow", Some(&to.0), &text, None)
         .await;

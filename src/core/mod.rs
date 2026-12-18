@@ -282,6 +282,7 @@ mod manual_price_exec;
 pub mod manual_relay;
 pub mod relay_probe;
 pub mod relay_part;
+pub mod relay_part_target;
 pub mod relay_pick;
 pub mod relay_locked;
 pub mod manual_relay_targets;

@@ -195,3 +195,32 @@ fn kucoin_115004_withdraw_frequency_is_retried() {
     // Не у вывода — прежний класс (отказ по операции).
     assert_ne!(from_code("115004", msg, Op::Other, &raw).code, ErrorCode::WithdrawLocked);
 }
+
+#[test]
+fn pwt_compare_on_one_s() {
+    use arb::core::relay_part_target::{pick_s, s_of};
+    let q = d("4233.93");
+    // KuCoin (здесь): глубина 3195.37 из 4233.93, крайняя цена 0.0608.
+    let f_h = Some(d("3195.37"));
+    // Bitget: глубина 3114.93 из прихода 4228.93 — в монетах отправителя тем же отношением «приход / вывод».
+    let f_bitget = d("3114.93") * q / d("4228.93");
+    assert_eq!(s_of(q, f_h, Some(f_bitget)), Some(f_bitget));
+    assert!(f_bitget < d("3195.37"));
+    // bsc_dex — глубина на всё: S = F_h.
+    assert_eq!(s_of(q, f_h, None), f_h);
+    // Полная глубина везде (BANK) — S = Q: оценки на части нет, прежний путь.
+    assert_eq!(s_of(d("65506.80"), None, None), None);
+    // «Здесь» на S bsc_dex не меньше 3195.37 × 0.0608 до комиссии; оценка bsc_dex на S не больше, чем на всё Q (+42.07:
+    // затраты перевода те же, продаётся меньше) — DEX не выбран.
+    let here_s = d("3195.37") * d("0.0608");
+    assert_eq!(here_s, d("194.278496"));
+    let t = [(v("bsc_dex"), d("42.07"), Some(here_s))];
+    assert_eq!(pick_s(None, &t), Pick::Here);
+    // BANK: S нет у целей — pick_s = pick, gate как раньше.
+    let bank = [(v("gate"), d("777.54"), None), (v("bitget"), d("773.79"), None)];
+    assert_eq!(pick_s(Some(d("768.85")), &bank), Pick::There(v("gate"), d("777.54")));
+    assert_eq!(
+        pick(Some(d("768.85")), &[(v("gate"), d("777.54")), (v("bitget"), d("773.79"))]),
+        Pick::There(v("gate"), d("777.54"))
+    );
+}

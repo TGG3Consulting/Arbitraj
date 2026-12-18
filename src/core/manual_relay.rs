@@ -96,10 +96,14 @@ pub async fn run(core: &Core, deal: Deal) {
         skipped.push(w);
     }
     let (d, a) = (&deal, &a);
+    // Решение 528 (Б1): глубины здесь или на цели не на всё — цель и «здесь» на одном S (relay_part_target.rs).
+    let f_h = part.as_ref().map(|p| p.qty);
     let vals = join_all(list.iter().map(|to| async move {
         let acc = super::dex_account::for_relay(core, d, to).ok().flatten();
+        let (pr, ht) =
+            super::relay_part_target::parts(core, d, to, a, acc.as_ref(), f_h).await;
         let r = if super::manual_price::needs_individual_return(core, d) {
-            match super::relay_value::value_parts(core, &d.at, to, a, d.qty, acc.as_ref()).await {
+            match pr {
                 Ok(p) if p.net > Decimal::ZERO => {
                     super::manual_price::individual_value(core, d, to, p.net, p.cash).await
                 }
@@ -108,14 +112,14 @@ pub async fn run(core: &Core, deal: Deal) {
             }
         } else {
             // Решение 516: выручку с цели в другой валюте вернуть нечем — цель не годится (relay_currency.rs).
+            // Перенос 528 в линию 1218: затраты круга (usdt_return_circle_cost, удалён a4ab9a8c3) не переносятся; оценка
+            // цели — на доступной части (pr, relay_part_target.rs).
             match super::relay_currency::block(core, d, to) {
                 Some(why) => Err(why),
-                None => super::relay_value::value_parts(core, &d.at, to, a, d.qty, acc.as_ref())
-                    .await
-                    .map(|p| p.net),
+                None => pr.map(|p| p.net),
             }
         };
-        (to.clone(), r)
+        (to.clone(), r, ht)
     }))
     .await;
     // Решение 247, п. Д: продажа здесь уже откатилась по minOut — оценка «здесь» из той же модели завышена; помечаем
@@ -149,16 +153,24 @@ pub async fn run(core: &Core, deal: Deal) {
             hu::usd(p.net)
         ));
     }
-    for (to, r) in &vals {
+    for (to, r, ht) in &vals {
+        let at_s = ht.map_or(String::new(), |(s, h)| {
+            format!(" (на доступной части {s} из {}; здесь на ней {})", deal.qty, hu::usd(h))
+        });
         lines.push(match r {
-            Ok(v) => format!("{}: {} после затрат перевода", to.0, hu::usd(*v)),
+            Ok(v) => format!("{}: {} после затрат перевода{at_s}", to.0, hu::usd(*v)),
             Err(e) => format!("{}: не оценена — {e}", to.0),
         });
     }
+    // Решение 528 (Б1): «здесь» на S у целей, оценённых на части.
+    let on_s: Vec<(VenueId, Decimal, Option<Decimal>)> = vals
+        .iter()
+        .filter_map(|(t, r, ht)| r.as_ref().ok().map(|v| (t.clone(), *v, ht.map(|x| x.1))))
+        .collect();
     lines.extend(skipped);
     let ok: Vec<(VenueId, Decimal)> = vals
         .into_iter()
-        .filter_map(|(t, r)| r.ok().map(|v| (t, v)))
+        .filter_map(|(t, r, _)| r.ok().map(|v| (t, v)))
         .collect();
     let here_pick = match &probed {
         super::relay_probe::Here::Model | super::relay_probe::Here::ModelNote(_) => here
@@ -180,7 +192,11 @@ pub async fn run(core: &Core, deal: Deal) {
         );
         return super::manual_price_exec::stop(core, deal, &why).await;
     }
-    let choice = pick(here_pick, &ok);
+    let choice = if on_s.iter().any(|x| x.2.is_some()) {
+        super::relay_part_target::pick_s(here_pick, &on_s)
+    } else {
+        pick(here_pick, &ok)
+    };
     let text = format!(
         "«Продать и перегнать»: оценка площадок — {}; выбор — {}",
         lines.join("; "),

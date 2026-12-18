@@ -337,10 +337,12 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             }
         }
     }
+    // Решение 528 (Б1): у цели, оценённой на доступной части S, — своя «здесь» на S (четвёртое поле); None — общая.
     let mut best: Option<(
         VenueId,
         super::relay_reserve::Est,
         Option<super::recovery_route::Route>,
+        Option<Decimal>,
     )> = None;
     // Решение 222: лучшая оценка без запаса — для признака пыли, как до решения 417.
     let mut raw_best: Option<Decimal> = None;
@@ -388,13 +390,25 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         ));
         super::ledger::save(core, &deal).await;
     }
+    // Решение 417: «здесь» для сравнения (вынесено до оценки целей — решение 528, ключ выбора лучшей).
+    // When local settlement cannot be priced, only a target beating even the local
+    // cash before any return fees is provably better.
+    let comparison_here = if return_unknown_here {
+        physical_here
+    } else {
+        here
+    };
     for (to, a, route) in list {
         // Решение 220: продажа на цели котируется кошельком, которым пойдёт (решение 185: for_relay).
         let acc = super::dex_account::for_relay(core, &deal, &to)
             .ok()
             .flatten();
-        let r = super::relay_value::value_parts(core, &deal.at, &to, &a, deal.qty, acc.as_ref());
-        match Box::pin(r).await.map(|p| (p.net, p)) {
+        // Решение 528 (Б1): глубины здесь или на цели не на всё — цель и «здесь» на одном S = min(F_h, F_t)
+        // (relay_part_target.rs); при полной глубине — прежняя оценка, байт в байт.
+        let f_h = cap.as_ref().map(super::relay_part::Cap::limit);
+        let (r, here_t) =
+            super::relay_part_target::parts(core, &deal, &to, &a, acc.as_ref(), f_h).await;
+        match r.map(|p| (p.net, p)) {
             Ok((v, _)) if v <= Decimal::ZERO => {
                 tiny = true;
                 let t = format!(
@@ -435,16 +449,20 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                     Ok(rp) => {
                         let e = super::relay_reserve::estimate(v, p.proceeds, p.avg, here_avg, rp);
                         let t = format!(
-                            "{}: перегон {} {} на {}: {}; продажа здесь {}",
+                            "{}: перегон {} {} на {}: {}; продажа здесь {}{}",
                             deal.id,
                             deal.qty,
                             a.ticker,
                             to.0,
                             super::relay_reserve::text(&e),
-                            here.map_or(
+                            here_t.map(|x| x.1).or(here).map_or(
                                 "— нет котировки".to_string(),
                                 crate::notify::human::signed_usd
-                            )
+                            ),
+                            here_t.map_or(String::new(), |x| format!(
+                                " (обе стороны на доступной части {} из {}, решение 528)",
+                                x.0, deal.qty
+                            ))
                         );
                         core.inner
                             .deps
@@ -454,8 +472,17 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                             over_loss.push(format!("{}: убыток {} %", to.0, loss.round_dp(2)));
                             continue;
                         }
-                        if best.as_ref().is_none_or(|(_, b, _)| e.net() > b.net()) {
-                            best = Some((to, e, route));
+                        // Решение 528 (Б1): лучшая — по разнице «цель − здесь» на своём S; у всех без S «здесь» общая —
+                        // тот же порядок, что по e.net().
+                        let ht = here_t.map(|x| x.1);
+                        let key = |n: Decimal, h: Option<Decimal>| {
+                            n - h.or(comparison_here).unwrap_or(Decimal::ZERO)
+                        };
+                        if best
+                            .as_ref()
+                            .is_none_or(|(_, b, _, bh)| key(e.net(), ht) > key(b.net(), *bh))
+                        {
+                            best = Some((to, e, route, ht));
                         }
                     }
                     Err(err) => {
@@ -497,14 +524,11 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     // When local settlement cannot be priced, only a target beating even the local
     // cash before any return fees is provably better. Otherwise the normal local
     // decision reports the missing quote, retaining the operator's manual sale.
-    let comparison_here = if return_unknown_here {
-        physical_here
-    } else {
-        here
-    };
     let (to, e, route) = match best {
-        Some((to, e, route)) if super::relay_reserve::better(comparison_here, &e) => (to, e, route),
-        Some((to, e, _)) => {
+        Some((to, e, route, ht)) if super::relay_reserve::better(ht.or(comparison_here), &e) => {
+            (to, e, route)
+        }
+        Some((to, e, _, _)) => {
             let why = format!(
                 "перегон не выгоднее продажи здесь: лучшая цель {} — {} (решение 417)",
                 to.0,

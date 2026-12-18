@@ -1,0 +1,124 @@
+//! Файл: core/fund_book_tests.rs
+//! Что делает: тесты решения 518 (книга денег сделки) на записанных данных: SQR (журнал бота 12.12.2026, сделка
+//! 20261212074249026SQR — строки перечислены в tests/data/fund_book_sqr_2026-12-12/README.md) и квитанция KuCoin
+//! прежнего учёта (6b1300fa…, 885.24062089 USDT — ward-тесты usdt_return_funding.rs, перенос T6). Книга — общая
+//! статическая: у каждого теста свои ключи.
+//! Кто вызывает: cargo test.
+//! От чего зависит: gateway/fund_book*.rs, usdt_return_funding.rs (step_of), fund_book_core.rs (part_ready).
+//! Настройки: нет.
+
+use rust_decimal::Decimal;
+
+use crate::gateway::fund_book::{self, Dest, Key, Sent, Step};
+use crate::gateway::{fund_book_queue, fund_book_withdraw};
+
+fn key(relay: &str) -> Key {
+    Key { relay: relay.into(), venue: "kucoin".into(), ticker: "USDT".into() }
+}
+
+fn dec(s: &str) -> Decimal {
+    s.parse().unwrap()
+}
+
+fn sent(asked: Decimal, dest: Dest) -> Sent {
+    Sent { asked, client_id: String::new(), at: 0, from: "TRADE".into(), to: "MAIN".into(), dest }
+}
+
+/// T1/T2 SQR: перевод TRADE → MAIN 794.49074128 (orderId 6b1cff2e…, журнал 08:00:46) прошёл, вывод отклонён 115008 —
+/// деньги части остаются OnWithdrawAcc; повтор («Перегнать», transfer_locked) не переводит второй раз (need = 0) и
+/// выводит ровно свою сумму; пыль 0.0686 на MAIN не засчитывается и не берётся.
+#[test]
+fn sqr_refused_withdraw_keeps_staged_money_and_retry_only_withdraws() {
+    let k = key("20261212074249026SQR");
+    let amount = dec("794.49074128");
+    let g = fund_book::begin_move(&k, sent(amount, Dest::WithdrawAcc)).unwrap();
+    assert!(g.moved("6b1cff2e").unwrap());
+    let w = fund_book_withdraw::begin(&k, "w123456789SQR").unwrap();
+    fund_book_withdraw::refused(w);
+    assert!(matches!(fund_book::step(&k).unwrap(), Some(Step::OnWithdrawAcc { .. })));
+    let own = fund_book_withdraw::own(&k).unwrap();
+    assert_eq!(own, amount);
+    assert_eq!(amount - own, Decimal::ZERO, "повтор — без второго перевода");
+    // На MAIN своё + пыль 0.0686: свои на месте, вывод — ровно своя сумма.
+    assert!(fund_book_withdraw::covered(&k, own, amount + dec("0.0686")).is_ok());
+    let ready = super::fund_book_core::part_ready(&k.relay, &crate::core::types::VenueId("kucoin".into()), "USDT", amount);
+    assert_eq!(ready.unwrap(), Some(amount));
+    let w = fund_book_withdraw::begin(&k, "w223456789SQR").unwrap();
+    fund_book_withdraw::accepted(w);
+    assert_eq!(fund_book::step(&k).unwrap(), Some(Step::Done));
+}
+
+/// T7: две записи на MAIN; деньги одной увели (человек вернул MAIN → TRADE) — вторая чужие не выводит: Unknown.
+#[test]
+fn two_records_on_main_protect_each_other() {
+    let (a, b) = (key("t7-A-SQR"), key("t7-B-SQR"));
+    let amount = dec("794.49074128");
+    for k in [&a, &b] {
+        let g = fund_book::begin_move(k, sent(amount, Dest::WithdrawAcc)).unwrap();
+        g.moved("6b1cff2e").unwrap();
+    }
+    // На MAIN осталась сумма одной записи: A не может взять деньги B.
+    assert!(fund_book_withdraw::covered(&a, amount, amount).is_err());
+    assert!(matches!(fund_book::step(&a).unwrap(), Some(Step::Unknown { .. })));
+    assert!(fund_book::begin_move(&a, sent(amount, Dest::WithdrawAcc)).is_err(), "Unknown — единственный владелец");
+    fund_book::set(&b, |_| Some(Step::Done)).unwrap();
+}
+
+/// T5: страж брошен без итога (отмена future) — «операция прервана», вечного Moving нет.
+#[test]
+fn dropped_guard_marks_unknown() {
+    let k = key("t5-drop-SQR");
+    drop(fund_book::begin_move(&k, sent(dec("794.42209821"), Dest::WithdrawAcc)).unwrap());
+    let Some(Step::Unknown { why, last }) = fund_book::step(&k).unwrap() else {
+        panic!("ожидался Unknown");
+    };
+    assert_eq!(why, "операция прервана");
+    assert!(matches!(*last, Step::Moving { .. }));
+}
+
+/// Решение 518: определённый отказ перевода — шаг снят (без прежнего — Done), повтор — новой операцией (решение 413).
+#[test]
+fn refused_move_is_removed_before_next_begin() {
+    let k = key("t8-refused-SQR");
+    let g = fund_book::begin_move(&k, sent(dec("794.49074128"), Dest::TradingAcc)).unwrap();
+    g.refused().unwrap();
+    assert_eq!(fund_book::step(&k).unwrap(), Some(Step::Done));
+    let g = fund_book::begin_move(&k, sent(dec("794.42209821"), Dest::TradingAcc)).unwrap();
+    g.moved("6b1cfb3c7c2aa50007e68328").unwrap();
+    assert_eq!(fund_book::owned(&k).unwrap(), dec("794.42209821"), "в книге — сумма второго запроса");
+}
+
+/// T4: очередь писателя — опоздавший снимок (меньший ver) не вытесняет новый; Done — снимок, не удаление.
+#[test]
+fn late_snapshot_never_replaces_newer() {
+    let k = key("t4-queue-SQR");
+    fund_book_queue::push(k.clone(), fund_book::Snap { ver: u64::MAX - 1, step: Step::Done });
+    fund_book_queue::push(k.clone(), fund_book::Snap { ver: u64::MAX - 2, step: Step::Moving { sent: sent(dec("1"), Dest::WithdrawAcc), prev: None } });
+    let q = fund_book_queue::take();
+    assert_eq!(q.get(&k).map(|s| s.step.clone()), Some(Step::Done));
+}
+
+/// T6 (перенос ward-тестов usdt_return_funding.rs): записанная квитанция KuCoin 6b1300fa9b6a9b0007b5b7e4 на
+/// 885.24062089 USDT — Ready → OnWithdrawAcc (переживает отказ вывода), InFlight → Unknown (вывод мог уйти — стоп).
+#[test]
+fn legacy_rows_import_as_book_steps() {
+    use super::usdt_return_funding::{Receipt, Stage, step_of};
+    let r = || Receipt { amount: Decimal::new(88_524_062_089, 8), order_id: "6b1300fa9b6a9b0007b5b7e4".into() };
+    let Step::OnWithdrawAcc { amount, op_id, .. } = step_of(Stage::Ready(r())) else {
+        panic!("Ready — деньги на счёте вывода");
+    };
+    assert_eq!((amount, op_id.as_str()), (Decimal::new(88_524_062_089, 8), "6b1300fa9b6a9b0007b5b7e4"));
+    let unknown = step_of(Stage::InFlight(Some(r())));
+    assert!(unknown.busy(), "InFlight блокирует движение денег");
+    let k = key("t6-legacy-SQR");
+    fund_book::set(&k, |_| Some(unknown.clone())).unwrap();
+    let v = crate::core::types::VenueId("kucoin".into());
+    assert!(super::fund_book_core::part_ready(&k.relay, &v, "USDT", amount).is_err());
+}
+
+/// Ключ записи: разбор id обратно (экран и Telegram передают id).
+#[test]
+fn key_id_round_trip() {
+    let k = Key { relay: "20261212074249026SQR:in".into(), venue: "kucoin".into(), ticker: "USDT".into() };
+    assert_eq!(Key::parse(&k.id()), Some(k));
+}

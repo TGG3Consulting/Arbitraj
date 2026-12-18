@@ -61,7 +61,7 @@
 | `fund_move.rs` | Перевод main ↔ trade (Flex Transfer) через книгу денег сделки (решение 577) |
 | `fund_lookup.rs` | Решение 577: поиск своего перевода при неизвестном исходе — Account Ledgers, TRANSFER |
 | `main_balance.rs` | Решение 577: свободно на main — защита чужих денег перед выводом |
-| `withdraw_ready.rs` | Решение 528: контракт withdraw_ready — квота `GET /api/v1/withdrawals/quotas`, availableAmount ≥ суммы; только чтение (без fund_move); действует при venue.withdraw_ready_wait_ms [kucoin] |
+| `withdraw_ready.rs` | Решения 528, 574: контракт withdraw_ready — свободно = main + trade (`GET /api/v1/accounts`; trade — при venue.withdraw_from_trade), lockedAmount квоты `GET /api/v1/withdrawals/quotas` > 0 — не готово; только чтение (без fund_move); действует при venue.withdraw_ready_wait_ms [kucoin] |
 | `withdraw_quota.rs` | Решение 166: удержание вывода — `GET /api/v1/withdrawals/quotas` по котируемой монете, lockedAmount; 115008 у вывода → WithdrawLocked (errors.rs). Перед выводом на main переводится только недостающее (повтор вывода, fund_move.rs) |
 | `account.rs` | Балансы trade (все и одной монеты), «Проверить подключение» (версия ключа, права; Margin/Futures/Unified — предупреждение, решение 243; IP, HF-счёт) |
 | `all_balances.rs`, `all_balances_parse.rs` | Панель «Балансы» (решение 144, только чтение): Спот, Фонд (main), Фьючерсы (`/api/v1/account-overview-all` на `venue.futures_rest_url`, монеты `venue.futures_balance_currencies`), Маржа кросс и изолированная (`queryType=ALL`), Опционы, Earn — параллельно, сбой счёта — в его error |

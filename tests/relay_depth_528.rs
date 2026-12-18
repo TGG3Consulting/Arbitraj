@@ -11,7 +11,8 @@
 //!   исключает перегон с KuCoin (только при venue.withdraw_ready_wait_ms; проверка — чистая функция held);
 //! • кнопка «Продать и перегнать» (И1 не применяется): BANK 033842199 03:42:54 «здесь 460.85, gate 457.45» — здесь,
 //!   как раньше; BANK 035441874 03:56:52 «здесь 749.16», целей нет — здесь;
-//! • разбор withdraw_ready KuCoin (решение 529: main + trade) / Bybit / OKX — примеры ответов официальной документации;
+//! • разбор withdraw_ready KuCoin (решение 574, бывш. 529 release-1216: main + trade) / Bybit / OKX — примеры ответов
+//!   официальной документации, не запись: проверено только тестами, теоретически (docs/TASKS.md 574-а — запись с сервера);
 //! • route_funds: пауза до пополнения, счётчик против гонки, снятие.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core (relay_pick, relay_part, relay_reserve, relay_locked, manual_relay, route_funds, deal),
@@ -135,10 +136,10 @@ fn withdraw_ready_doc_examples() {
         "limitQuotaCurrencyAmount":"999999.00000000","usedQuotaCurrencyAmount":"0","remainAmount":"15.79590095",
         "availableAmount":"0","withdrawMinFee":"0.0005","innerWithdrawMinFee":"0","withdrawMinSize":"0.001",
         "isWithdrawEnabled":true,"precision":8,"chain":"BTC","reason":null,"lockedAmount":"0"});
-    // Решение 529: свободно = main + trade (trade — при venue.withdraw_from_trade). ПРИМЕР ДОКУМЕНТАЦИИ, НЕ ЗАПИСЬ:
+    // Решение 574: свободно = main + trade (trade — при venue.withdraw_from_trade). ПРИМЕР ДОКУМЕНТАЦИИ, НЕ ЗАПИСЬ:
     // x-response-example «Get Account List - Spot» (spec/rest/api/openapi-account-account.json, api-3470125) —
     // USDT trade available 26.66759503, main available 0.01, holds 0. Склейка двух примеров (квота — из одного,
-    // счета — из другого), а не ответ одной минуты (docs/TASKS.md 529-а).
+    // счета — из другого), а не ответ одной минуты (docs/TASKS.md 574-а).
     let acc = json!([{"id":"548674591753","currency":"USDT","type":"trade","balance":"26.66759503",
         "available":"26.66759503","holds":"0"},{"id":"63355cd156298d0001b66e61","currency":"USDT","type":"main",
         "balance":"0.01","available":"0.01","holds":"0"}]);

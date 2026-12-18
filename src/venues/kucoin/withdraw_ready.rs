@@ -1,13 +1,13 @@
 //! Файл: venues/kucoin/withdraw_ready.rs
 //! Что делает: контракт withdraw_ready KuCoin — хватает ли монеты для вывода сейчас. Решение 528 (живая BANK
 //! 20261215035441874BANK: отказ 115008 «… BANK are currently locked from withdrawal») ввело проверку по квоте;
-//! решение 529 меняет формулу: свободно = main + trade (trade — только при venue.withdraw_from_trade = да, ровно когда
+//! решение 574 (бывш. 529 release-1216) меняет формулу: свободно = main + trade (trade — только при venue.withdraw_from_trade = да, ровно когда
 //! адаптер сам переводит trade → main в выводе, fund_move.rs:77). Причина — со слов постановки 15.12 (сырой ответ в
-//! репо ещё не записан — docs/TASKS.md 529-а): квота USDT availableAmount 2.63592607 = main, 515.27 на trade в квоту не
+//! репо ещё не записан — docs/TASKS.md 574-а): квота USDT availableAmount 2.63592607 = main, 515.27 на trade в квоту не
 //! вошли. availableAmount квоты в решении больше не участвует — только в тексте для сверки.
-//! lockedAmount квоты > 0 → «не готово» без вычитания (решение судьи 529): документация не говорит ни счёт, ни
+//! lockedAmount квоты > 0 → «не готово» без вычитания (решение судьи 574): документация не говорит ни счёт, ни
 //! единицу lockedAmount, ни связь с holds. holds не вычитаются повторно — берётся поле available счетов.
-//! «Готово» = всего на счетах хватает (не «своих»): защита чужих денег — книга в выводе (transfers.rs, решение 518).
+//! «Готово» = всего на счетах хватает (не «своих»): защита чужих денег — книга в выводе (transfers.rs, решение 577).
 //! ТОЛЬКО ЧТЕНИЕ (решение судьи В1 528): ни перевода, ни записи книги — ожидание можно прервать без последствий.
 //! Ядро зовёт только при заданной venue.withdraw_ready_wait_ms [kucoin] (withdraw_wait.rs); не задана — без запросов.
 //! Порядок: проверка → готово; иначе одно ожидание срока ядра и ещё одна проверка (интервалов опроса нет).
@@ -57,7 +57,7 @@ pub async fn wait(
     once(ctx, &asset.ticker, amount).await
 }
 
-/// Одна проверка: квота, trade, main — параллельно (чтения не атомарны между собой — FMEA решения 529).
+/// Одна проверка: квота, trade, main — параллельно (чтения не атомарны между собой — FMEA решения 574).
 /// Документация: как в шапке. Принимает: монету, сумму. Возвращает: WithdrawReady. Ошибки: как wait (частичный ответ
 /// не используется).
 async fn once(ctx: &Ctx, ticker: &str, amount: Decimal) -> GatewayResult<WithdrawReady> {
@@ -80,7 +80,7 @@ async fn quota(ctx: &Ctx, ticker: &str) -> GatewayResult<Value> {
     rest::signed(ctx, Method::GET, path, q, None, Op::Other, Pool::Management).await
 }
 
-/// Решение 529 (чистая функция). Принимает: data квоты (availableAmount, lockedAmount — «Get Withdrawal Quotas»),
+/// Решение 574 (чистая функция). Принимает: data квоты (availableAmount, lockedAmount — «Get Withdrawal Quotas»),
 /// available trade и main («Get Account List - Spot»), учитывать ли trade (venue.withdraw_from_trade), сумму вывода.
 /// Возвращает: free = main + (trade при from_trade), ready = lockedAmount == 0 и free ≥ суммы. Ошибки: BadResponse —
 /// нет поля квоты.

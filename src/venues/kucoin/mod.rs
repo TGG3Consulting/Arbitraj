@@ -396,7 +396,7 @@ impl Venue for Kucoin {
         withdraw_quota::withdraw_hold(&self.ctx, quote).await
     }
 
-    /// Решения 528, 529: готовность вывода — trade + main по /api/v1/accounts, lockedAmount квоты > 0 — не готово
+    /// Решения 528, 574: готовность вывода — trade + main по /api/v1/accounts, lockedAmount квоты > 0 — не готово
     /// (только чтение), withdraw_ready.rs.
     async fn withdraw_ready(
         &self,

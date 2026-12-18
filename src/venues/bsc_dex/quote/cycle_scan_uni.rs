@@ -2,7 +2,7 @@
 //! Что делает: решения 563–566 (этап 5 DEX ↔ DEX, 4.3 проекта; С1, С7, С12, К14, Б2, Б6, Г3, Т4) — проход сигналов циклов
 //! по ГРАФУ ВСЕЛЕННОЙ (оба экземпляра: без бирж — своя вселенная; с биржами — вселенная, засеянная рыночным реестром,
 //! З1): изменившиеся пулы → перебор кругов через них (cycle_enum.rs, «лучшим первым», один на оба режима) → память
-//! кругов и ждущие (cycle_wait.rs) → база и сигнал по режимам (cycle_bases.rs: кошелёк — dex_dex.base_tokens; займ —
+//! кругов и ждущие (cycle_wait.rs) → база и сигнал по режимам (cycle_bases.rs: кошелёк — dex_dex.base_tokens и есть у кошелька, cycle_held.rs; займ —
 //! при заданных dex_dex.lenders, DexCycle.flash) → сигналы по убыванию чистой прибыли в USD-монете сети.
 //! - изменившиеся пулы и снимок графа — cycle_uni_graph.rs (суд С-5-1, Б2): метки снимаются до снимка под замком
 //!   памяти; пул, чьи рёбра в снимке старше реестра или без глубины рынка, — в отложенные (не перебирается по старому
@@ -89,14 +89,22 @@ pub async fn scan(
     let block = q.heads.latest().map_or(0, |h| h.number);
     let now = Events { checks: q.checks.generation(), settings: ctx.settings.generation(), graph: q.reg.version(), block, gas };
     let keys = m.due(&now, max_cycles);
+    // Суд С-8-1 (Н1): тикеры безымянных токенов кругов — symbol() одной пачкой Multicall3 (pools/universe_meta.rs).
+    let toks: Vec<Address> = keys.iter().filter_map(|k| m.kept.get(k)).flat_map(|k| k.steps.iter().map(|s| s.1)).collect();
+    super::super::pools::universe_meta::names(ctx, &q.tokens, toks).await;
     let ladder = usd_path::Ladder::new(ctx, g, anchor.token)?;
     let wn = ctx.addr("dex.native_wrapped").ok();
     let lenders = flash::lenders(ctx).unwrap_or_default();
     let bases = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).unwrap_or_default();
+    // Суд С-8-1 (Б1): базы на кошельках «DEX ↔ DEX» — раз на блок (то же чтение, что у плана, cycle_held.rs).
+    if m.held.as_ref().is_none_or(|(b, _)| *b != block) {
+        m.held = Some((block, super::cycle_held::read(q, &bases).await));
+    }
+    let held = m.held.as_ref().map(|(_, h)| h.clone()).unwrap_or_else(|| Err(String::new()));
     let audit = cycle_audit::Audit::start(ctx);
     let mut pass = Pass {
         q, g, rates: &rates, ladder: &ladder, anchor, audit: &audit, gas, tip: cycle_scan::tip_bnb(ctx), cap_usd,
-        native: None, bases: &bases, lenders: &lenders, block,
+        native: None, bases: &bases, held: held.as_ref().ok(), lenders: &lenders, block,
     };
     pass.native = wn.and_then(|w| pass.price(w, super::super::num::BNB_DECIMALS, Decimal::ONE, false));
     let mut out: Vec<UniSignal> = Vec::new();
@@ -153,6 +161,9 @@ pub async fn scan(
     let mut t = cycle_tally::Tally::uni("вселенная", st.found, enum_ms, keys.len() as u64, (st.cut, st.cut_pools));
     lost.into_iter().for_each(|l| t.lost(l));
     out.iter().for_each(|s| t.signal(&s.sig));
+    if let Err(why) = &held {
+        t.note(format!("базы режима кошелька не сверены с кошельками «DEX ↔ DEX» (не ограничены): {why}"));
+    }
     let mut line = t.line();
     if let Some(d) = line.1.as_object_mut() {
         d.insert("enum".into(), serde_json::json!({

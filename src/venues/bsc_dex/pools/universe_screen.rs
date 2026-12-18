@@ -17,7 +17,8 @@
 //! От чего зависит: ctx.rs, num.rs, tokens.rs, pools/{universe_enum (aggregate), universe_state, universe_store}.rs.
 //! Настройки: dex.min_pool_liquidity_usd, dex_dex.universe_batch (размер пачки) [bsc_dex].
 //!
-//! ERC-20 balanceOf / decimals — https://eips.ethereum.org/EIPS/eip-20 .
+//! Суд С-8-1 (Н1): в ту же пачку — symbol() безымянных токенов (pools/universe_meta.rs, тикеры вселенной).
+//! ERC-20 balanceOf / decimals / symbol — https://eips.ethereum.org/EIPS/eip-20 .
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
@@ -38,7 +39,6 @@ use super::universe_store::UniPool;
 alloy::sol! {
     interface IUniErc20 {
         function balanceOf(address owner) external view returns (uint256);
-        function decimals() external view returns (uint8);
     }
 }
 
@@ -159,8 +159,10 @@ pub async fn screen(
         .into_iter()
         .filter(|t| tokens.decimals_known(*t).is_none())
         .collect();
-    let dec_call = Bytes::from(IUniErc20::decimalsCall {}.abi_encode());
-    let mut calls: Vec<(Address, Bytes)> = unknown.iter().map(|t| (*t, dec_call.clone())).collect();
+    // Суд С-8-1 (Н1): тикеры безымянных токенов — symbol() той же пачкой, что decimals (universe_meta.rs).
+    let nameless: Vec<Address> = plain.iter().chain(state.iter().map(|x| &x.0)).flat_map(|p| [p.token0, p.token1])
+        .collect::<HashSet<_>>().into_iter().filter(|t| super::universe_meta::unnamed(tokens, *t)).collect();
+    let mut calls: Vec<(Address, Bytes)> = super::universe_meta::calls(&unknown, &nameless);
     for p in &plain {
         let bal = |t: Address| (t, Bytes::from(IUniErc20::balanceOfCall { owner: p.address }.abi_encode()));
         calls.push(bal(p.token0));
@@ -170,16 +172,12 @@ pub async fn screen(
     for part in calls.chunks(batch.max(1)) {
         got.extend(aggregate(ctx, mc, part).await?);
     }
-    for (t, a) in unknown.iter().zip(&got) {
-        if let Some(d) = a.as_ref().ok().and_then(|b| IUniErc20::decimalsCall::abi_decode_returns(b).ok()) {
-            tokens.remember_decimals(*t, d);
-        }
-    }
+    let used = super::universe_meta::take(ctx, tokens, (&unknown, &nameless), &got);
     let whole = |t: Address, v: U256| num::to_decimal(v, tokens.decimals_known(t)?);
     let amount = |t: Address, a: &Answer| -> Option<Decimal> {
         whole(t, IUniErc20::balanceOfCall::abi_decode_returns(a.as_ref().ok()?).ok()?)
     };
-    let rest = &got[unknown.len()..];
+    let rest = &got[used..];
     let mut read: Vec<(UniPool, Option<(Decimal, Decimal)>)> = plain
         .into_iter()
         .zip(rest.chunks(2))

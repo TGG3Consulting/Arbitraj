@@ -4,13 +4,16 @@
 //! dex_dex.enabled и настройками очереди служб (причины — журнал dex.universe и состояние службы).
 //! Отдельный файл (а не venue_flash.rs этапа 6): venue.rs больше 200 строк — в нём только вызов; имя своё, чтобы ветки
 //! этапов не правили один новый файл.
-//! Кто вызывает: venue.rs (impl Venue — dex_universe).
-//! От чего зависит: mod.rs (BscDex), parts_universe.rs, pools/universe.rs.
+//! Этап 7: Venue::dex_universe_state — состояние вселенной для экрана «DEX ↔ DEX: вселенная» (UniStatus службы, память
+//! кругов перебора, изменённые пулы); только чтение: вселенную не создаёт и службу не запускает.
+//! Кто вызывает: venue.rs (impl Venue — dex_universe, dex_universe_state).
+//! От чего зависит: mod.rs (BscDex), parts_universe.rs, pools/universe.rs, quote/cycle_wait.rs (Memory).
 //! Настройки: нет своих (служба читает dex_dex.*).
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use crate::gateway::errors::GatewayResult;
@@ -26,5 +29,24 @@ impl BscDex {
             tokio::spawn(super::pools::universe::run(self.p.clone(), kick));
         }
         Ok(())
+    }
+
+    /// Состояние вселенной для экрана (см. шапку). Вселенной нет — started = false и причина. Память кругов занята
+    /// проходом — memory = null (замок не ждём). Ошибок нет.
+    pub(super) fn universe_state(&self) -> Value {
+        let Some(u) = self.p.universe.get() else {
+            return json!({ "started": false, "reason": "вселенная не создана: задача циклов площадки её не запускала" });
+        };
+        let memory = u.scan.try_lock().ok().map(|m| {
+            json!({ "kept": m.kept.len(), "waiting": m.waiting(), "pending": m.pending.len(), "no_depth": m.no_depth.len() })
+        });
+        let changed = u.changed.lock().unwrap_or_else(|p| p.into_inner()).len();
+        json!({
+            "started": u.started.load(Ordering::Acquire),
+            "own_head": u.own.load(Ordering::Acquire),
+            "status": u.status(),
+            "memory": memory,
+            "changed": changed,
+        })
     }
 }

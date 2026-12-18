@@ -3,6 +3,9 @@
   Что делает: решение 573 — список кошельков строки «DEX ↔ DEX» сети (X кошельков; для сделки цикла бот берёт первый
     свободный по порядку): добавить, убрать, выше/ниже (GET/PUT /api/wallets/map/{row}/list). Первый кошелёк списка —
     привязка строки (её видят прежние экраны). Пустой список — циклы только сигналами: нет кошелька.
+    Этап 7: у каждого кошелька — состояние (свободен / в сделке / в обмене / очередь занята / остановлена / просрочена /
+    пауза — с причиной; core/cycle_wallets_view.rs) и заёмщик FlashCycle (допущен — режим займа; нет — только режим
+    кошелька). При одном кошельке сделка видна как «очередь занята». Перечитывается по «↻».
   Кто вызывает: components/WalletMap.svelte (строка вида dex_dex).
   От чего зависит: lib/api.js, components/ErrorText.svelte.
   Настройки: нет (список — своя таблица и история, settings/accounts/edit_list.rs).
@@ -15,6 +18,7 @@
   let { row, wallets, onchange } = $props();
 
   let list = $state([]);
+  let states = $state({});
   let pick = $state('');
   let error = $state('');
 
@@ -24,7 +28,9 @@
   /** Читает список строки. */
   async function load() {
     try {
-      list = (await get(`/api/wallets/map/${seg(row)}/list`)).wallets;
+      const r = await get(`/api/wallets/map/${seg(row)}/list`);
+      list = r.wallets;
+      states = Object.fromEntries((r.states ?? []).map((x) => [x.wallet, x]));
     } catch (e) {
       error = e.message;
     }
@@ -35,7 +41,7 @@
     error = '';
     try {
       await put(`/api/wallets/map/${seg(row)}/list`, { wallets: next });
-      list = next;
+      await load();
       onchange?.();
     } catch (e) {
       error = e.message;
@@ -59,6 +65,10 @@
   {#each list as id, i (id)}
     <li>
       {names[id] ?? id}
+      {#if states[id]}
+        <span class:err={states[id].state !== 'свободен'}>— {states[id].state}{states[id].why ? `: ${states[id].why}` : ''}</span>
+        <span class="muted">заёмщик {states[id].borrower ? 'допущен' : 'нет'}</span>
+      {/if}
       <button disabled={i === 0} onclick={() => move(i, -1)} title="Выше">↑</button>
       <button disabled={i === list.length - 1} onclick={() => move(i, 1)} title="Ниже">↓</button>
       <button onclick={() => save(list.filter((x) => x !== id))}>Убрать</button>
@@ -66,6 +76,7 @@
   {/each}
 </ol>
 {#if list.length === 0}<p class="muted">циклы только сигналами: нет кошелька</p>{/if}
+<button onclick={load} title="Перечитать состояния">↻</button>
 <select bind:value={pick}>
   <option value="">— добавить кошелёк —</option>
   {#each free as w (w.id)}<option value={w.id}>{w.name}</option>{/each}

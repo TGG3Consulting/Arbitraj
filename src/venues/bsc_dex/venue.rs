@@ -646,6 +646,11 @@ impl Venue for BscDex {
         self.universe_start(kick)
     }
 
+    /// Решение 563 (этап 7): состояние вселенной для экрана (venue_universe.rs). Ошибок нет.
+    async fn dex_universe_state(&self) -> GatewayResult<serde_json::Value> {
+        Ok(self.universe_state())
+    }
+
     /// Сигналы циклов DEX ↔ DEX (решение 85, фаза сигнала): поиск циклов (quote/cycle_scan.rs) и перевод в read-тип ядра
     /// (quote/cycle_view.rs). Направление за dex_dex.enabled; выключено — пусто (газ не трогаем). Только read-поверхность:
     /// сделок не запускает (их ведёт ядро, решение 124). Ошибки: StaleData (нет свежего блока), NotConfigured (настройки цикла), узел.

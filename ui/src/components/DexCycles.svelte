@@ -5,6 +5,10 @@
     (пул, вид, комиссия), флаг «исполнимо / нет» + причина. Пусто — направление выключено (dex_dex.enabled) или циклов
     нет. Площадки-DEX берутся из GET /api/venues/kinds (ответ 400 по площадке — не DEX, пропускается). Обновляется на
     старте, по кнопке «Обновить» и при переподключении (lagged); исполнение — ядром при dex_dex.execute (решение 124).
+    Этап 7 (решения 565, 566): режим круга — «с кошелька» или «займ» (кредитор и комиссия займа, cycle.flash); суммы
+    прибыли — в базе, пороги — в USD-монете сети. Ниже — блок «Копилка выручки» (DexProceeds.svelte, решение 571).
+    Почему кругов нет (не задан якорь, нет кредитора, все кошельки заняты, пул в сделке другого кошелька) — журнал
+    core.cycle / core.cycle_scan и экран «DEX ↔ DEX: вселенная» (итог прохода).
   Кто вызывает: pages/Live.svelte.
   От чего зависит: lib/api.js, lib/live.svelte.js, lib/fmt.js, lib/settings.svelte.js (тикер газа площадки — gasTicker), lib/coinLabels.js (poolRefText), lib/labels.js (вид пула),
     components/CopyAddr.svelte, components/NoData.svelte, components/ErrorText.svelte.
@@ -21,6 +25,7 @@
   import CopyAddr from './CopyAddr.svelte';
   import NoData from './NoData.svelte';
   import ErrorText from './ErrorText.svelte';
+  import DexProceeds from './DexProceeds.svelte';
 
   let cycles = $state([]);
   let error = $state('');
@@ -86,6 +91,7 @@
       <code>{c.venue}</code>
       {#if c.executable}<span class="tag ok">исполнимо</span>{:else}<span class="tag err">сигнал</span>{/if}
       <span class="muted">блок {c.block}</span>
+      {#if c.flash}<span class="tag">займ у {c.flash.lender}, комиссия {fmtPrice(c.flash.fee_base)} {c.base_ticker}</span>{:else}<span class="tag">с кошелька</span>{/if}
     </header>
     <p>
       Оптимальный вход <strong>{fmtPrice(c.input)}</strong> {c.base_ticker}
@@ -112,6 +118,8 @@
 {:else}
   <p class="muted">Сигналов циклов нет: направление выключено (dex_dex.enabled) или прибыльных циклов не найдено.</p>
 {/each}
+
+<DexProceeds />
 
 <style>
   .row { display: flex; gap: 10px; align-items: baseline; margin: 6px 0; }

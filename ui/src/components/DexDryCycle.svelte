@@ -6,6 +6,8 @@
     пойдёт сделка / через исполнитель ArbExecutor с подставленным кодом) и «Проверить цикл» → POST /api/dex/dry-cycle.
     Бот проходит весь путь ядра (бюджет, подбор входа, порог, граница minOut) и собирает цикл как для сделки, затем
     eth_simulateV1 от кошелька — ничего не отправляет, nonce не тратит. Итог — components/DryResult.svelte.
+    Этап 7 (решение 566): сигнал займа (cycle.flash — кредитор и комиссия) проверяется формой Flash — через свой
+    заёмщик FlashCycle кошелька (адаптер dex_dry_cycle → venue_flash.rs); в списке у цикла — «займ у …» или «с кошелька».
   Кто вызывает: components/DexDrySwap.svelte.
   От чего зависит: lib/api.js, lib/fmt.js, lib/coinLabels.js (poolRefText), lib/labels.js (poolKindLabel),
     components/{ErrorText, DryResult}.svelte.
@@ -64,13 +66,16 @@
   /** Строка цикла в списке: базовая, чистая прибыль на пробе, маршрут. */
   const label = (c) =>
     `${c.base_ticker}: ${c.net_profit == null ? 'чистая —' : `чистая ${fmtPrice(c.net_profit)}`} на оптимальном входе ${fmtPrice(c.input)}` +
-    `${c.executable ? '' : ' (сигнал)'} — ${c.hops.map((h) => `${poolKindLabel(h.kind)} ${poolRefText(h.pool)}`).join(' → ')}`;
+    `${c.executable ? '' : ' (сигнал)'}` +
+    `${c.flash ? ` [займ у ${c.flash.lender}, комиссия ${fmtPrice(c.flash.fee_base)} ${c.base_ticker}]` : ' [с кошелька]'} — ${c.hops.map((h) => `${poolKindLabel(h.kind)} ${poolRefText(h.pool)}`).join(' → ')}`;
 </script>
 
 <p class="muted">
   Цикл DEX ↔ DEX (решение 124): бот подбирает вход как для сделки (бюджет money.* или свой, баланс базовой монеты
   кошелька, шаг dex_dex.size_step_base), ставит границу minOut = вход + затраты + порог dex_dex.min_profit_usd, собирает
-  цикл исполнителем ArbExecutor или бандлом и прогоняет симуляцию. В сеть ничего не уходит.
+  цикл исполнителем ArbExecutor или бандлом и прогоняет симуляцию. В сеть ничего не уходит. Цикл займа (решение 566) —
+  форма Flash: заёмщик FlashCycle кошелька берёт займ у кредитора сигнала, проба — от заёмщика; бюджет — потолок займа
+  money.max_per_trade_usd.
 </p>
 <div class="row">
   <button onclick={load}>Загрузить циклы</button>

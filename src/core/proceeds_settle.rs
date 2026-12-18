@@ -7,7 +7,7 @@
 //! Venue::dex_convert_resolve); не выяснено — Halted, converting остаётся до человека.
 //! Кто вызывает: core/proceeds_deal.rs (run), core/restart_convert.rs.
 //! От чего зависит: proceeds_pot.rs, proceeds_convert.rs, ledger.rs, deal_book.rs, deal_gas.rs, gas_ticker.rs,
-//! outcome_resolve.rs, rules_apply.rs, persist.rs, gateway.
+//! outcome_resolve.rs, rules_apply.rs, persist.rs, proceeds_view.rs (последний обмен — экран), gateway.
 //! Настройки: risk.outcome_poll_s / risk.outcome_max_s (через outcome_resolve.rs), dex.gas_ticker.
 
 use std::sync::Arc;
@@ -97,14 +97,16 @@ pub async fn settle(
             deal.invested = est;
             deal.proceeds = r.filled_qty * r.avg_price;
             gas_of(core, deal, &r, native);
-            deal.note(format!(
+            let text = format!(
                 "Обмен выручки исполнен: {} {} → {} ({})",
                 r.filled_qty, deal.direction.asset.ticker, deal.proceeds, r.venue_ref
-            ));
+            );
+            deal.note(text.clone());
             deal.sells.push(r);
             super::ledger::finish(core, deal, Step::Closed, "обмен выручки исполнен").await;
             super::proceeds_pot::done(core, pot, &deal.id, spent);
             super::proceeds_convert::ok(core, &v, &wallet);
+            super::proceeds_view::remember(core, pot, &deal.id, text);
         }
         Err(e) if e.tx.is_none() && e.code != ErrorCode::OutcomeUnknown => {
             super::ledger::discard(core, &deal.id);

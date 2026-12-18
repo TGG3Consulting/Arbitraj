@@ -16,6 +16,7 @@
     дня сети, пауза сети), Delistings.svelte (lib/delist.svelte.js),
     CexCexDeny.svelte (решение 249: у venue.cex_cex биржи — список «не взаимодействовать», окно «Настроить список»),
     DexGraph.svelte (решение 308: у DEX — блок «Граф маршрутов (фон)» и кнопка «Пересобрать граф»),
+    DexUniverse.svelte (решения 563, 572: у DEX — блок «DEX ↔ DEX: вселенная пулов» и итог прохода кругов),
     NetWallets.svelte (решение 540: новая база — маппинг кошельков сети на её вкладке).
   Настройки: все с областью Venue; у DEX — с областями Dex (через DexFamilies). Решение 283: у биржи не показываются
     настройки с venue_for «Dex» в схеме (их значение читает только площадка DEX); у DEX — всё, как раньше.
@@ -33,6 +34,7 @@
   import VenueChannels from '../components/VenueChannels.svelte';
   import PoolDirectory from '../components/PoolDirectory.svelte';
   import DexGraph from '../components/DexGraph.svelte';
+  import DexUniverse from '../components/DexUniverse.svelte';
   import ErrorText from '../components/ErrorText.svelte';
   import DayVenues from '../components/DayVenues.svelte';
   import DayNets from '../components/DayNets.svelte';
@@ -113,6 +115,7 @@
     {#if d?.families}<DexFamilies venue={id} families={d.families} dir={d.directory} />{/if}
     <ErrorText text={d?.familiesError} />
     {#if d?.families}<DexGraph venue={id} />{/if}
+    {#if d?.families}<DexUniverse venue={id} />{/if}
     {#if d?.channels}<VenueChannels venue={id} channels={d.channels} />{/if}
     <ErrorText text={d?.channelsError} />
     {#if d?.families}

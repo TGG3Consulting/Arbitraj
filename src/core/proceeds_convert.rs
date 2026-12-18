@@ -14,7 +14,7 @@
 //!
 //! Порядок nonce — строгая очередь кошелька (решения 45, 502); висящий обмен отменяет существующий трекер (496/497).
 //! Кто вызывает: core/cycle_watch.rs (after, watch), core/proceeds_pot.rs (touch), core/proceeds_deal.rs (failed, ok),
-//! интерфейс (kick, resume — api этапа 7).
+//! интерфейс (kick, resume — api/proceeds.rs), core/proceeds_view.rs (told, last — экран).
 //! От чего зависит: proceeds_pot.rs, proceeds_deal.rs, cycle_wallets.rs, wallet_pause.rs, settings, deps.rs.
 //! Настройки: dex_dex.proceeds_token, dex_dex.convert_gas_max_pct [площадка DEX] (не заданы — обмена нет, выручка
 //! остаётся в базе, причина в журнале core.proceeds один раз на смену); risk.max_errors_in_row [площадка DEX].
@@ -42,7 +42,9 @@ pub(super) struct Inner {
     running: HashSet<String>,
     pub(super) fails: HashMap<String, u64>,
     pub(super) paused: HashSet<String>,
-    told: HashMap<String, String>,
+    pub(super) told: HashMap<String, String>,
+    /// Этап 7: последний исполненный обмен копилки (id копилки → текст) — экран «Копилка выручки» (proceeds_view.rs).
+    pub(super) last: HashMap<String, String>,
 }
 
 /// Флаг «новое» площадки и толчок задачи циклов. Ошибок нет.

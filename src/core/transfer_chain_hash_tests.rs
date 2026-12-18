@@ -7,6 +7,7 @@
 //!   запись истории Binance QNTB 11.12.2026, срок transfer.max_time_s [bsc_dex] — из настроек сервера того дня
 //!   (tests/data/credit_race_2026-12-11/). Отмены статусом (Cancelled) и отказа с хешем у шаблонной биржи нет — тот же
 //!   код ветки (matches! Rejected | Cancelled), отдельного теста нет.
+//!
 //! Кто вызывает: cargo test. От чего зависит: test_core.rs, settlement_steps_test_venue.rs, transfer_pending.rs.
 
 use super::*;
@@ -15,9 +16,7 @@ use crate::settings::scope::Scope;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-#[path = "settlement_steps_test_venue.rs"]
-#[allow(dead_code)]
-mod venue;
+use super::super::settlement_steps_tests::venue;
 
 #[test]
 fn a_different_or_empty_hash_cannot_confirm_the_deferred_withdrawal_fee() {

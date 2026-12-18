@@ -31,6 +31,7 @@
 //! Кто вызывает: remain_fact.rs (reconcile), credit_base.rs, credit_apply.rs.
 //! Решение 416: «та же монета» — монета на счёте площадки (coin_account.rs): на бирже — одна на все сети.
 //! От чего зависит: unsettled.rs, coin_account.rs, deal.rs, trade_ops.rs (вид площадки), engine.rs, credit_fact.rs.
+//! Решение 524: Others.chain_open — открытые выводы с биржи, засчитанные по блокчейну (chain_open.rs).
 //! Настройки: нет (базовое поведение).
 
 use rust_decimal::Decimal;
@@ -60,6 +61,9 @@ pub struct Others {
     /// не в работе — остановлена, ждёт человека или ждёт тихий момент после продажи с количеством 0). Совместное решение
     /// остатков — credit_rest.rs.
     pub rests: Vec<(String, Decimal, Decimal, bool)>,
+    /// Решение 524: выводы этой монеты с этой биржи, засчитанные по блокчейну и ещё не закрытые биржей (chain_open.rs;
+    /// своя сделка не пропускается). Читает только снимок посторонних (credit_base.rs).
+    pub chain_open: Vec<super::chain_open::Seen>,
     /// Те же сделки словами для тревоги (deal_words.rs): доказуемые, затем в пути (требование Тиграна 18.11).
     pub words: Vec<String>,
 }
@@ -158,6 +162,10 @@ pub fn on_account(core: &Core, deal: &Deal, v: &VenueId) -> Others {
         }
     }
     drop(deals);
+    // Решение 524: реестр открытых выводов — после снятия замка сделок (два замка не держим).
+    if cex {
+        out.chain_open = super::chain_open::on(v, &key, None);
+    }
     // Шестое ревью (Б-2): монеты «Беру на себя» на этом счёте — человека: вычитаются, как подтверждённые.
     for (h, d) in lk(&core.inner.holdings).values() {
         if h.venue == *v

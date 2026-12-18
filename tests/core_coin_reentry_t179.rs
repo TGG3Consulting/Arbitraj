@@ -776,6 +776,8 @@ async fn remain_fact_keeps_only_own_coins_on_shared_account() {
         leaving: vec![],
         leaving_qty: Decimal::ZERO,
         rests: vec![],
+        // Решение 524: открытых выводов по блокчейну нет.
+        chain_open: vec![],
         words: vec![],
     };
     assert_eq!(

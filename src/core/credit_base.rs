@@ -21,6 +21,9 @@
 //! core/credit_fact.rs (take).
 //! От чего зависит: remain_read.rs (fact_at), remain_others.rs (учёт других), credit_lock.rs, deposit_hold.rs,
 //! trade_ops.rs, native.rs, gateway/tx_hash.rs, engine.rs.
+//! Решение 524: снимок пишется только при locked = 0 торгового счёта и без открытых выводов этой монеты с этой биржи,
+//! засчитанных по блокчейну (chain_open.rs через Others.chain_open); причина отказа (credit_snap.rs NoSnap) — в
+//! хронологию сделки (credit_fact.rs on_credit) и тревогу по смене состояния (credit_snap.rs edge).
 //! Настройки: нет.
 
 use std::collections::HashMap;
@@ -33,15 +36,16 @@ use rust_decimal::Decimal;
 use crate::core::types::{Asset, VenueId};
 use crate::gateway::contract::VenueKind;
 
+use super::credit_snap::{NoSnap, snapshot_of};
 use super::engine::{Core, lk};
 
 /// Итог чтения снимка.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Slot {
     /// Чтение идёт.
     Reading,
-    /// Готово до хеша вывода: посторонние и момент ответа баланса (None — снимка нет).
-    Done(Option<(Decimal, DateTime<Utc>)>),
+    /// Готово до хеша вывода: посторонние и момент ответа баланса или причина, почему снимка нет (решение 524).
+    Done(Result<(Decimal, DateTime<Utc>), NoSnap>),
     /// Отправитель вернул хеш раньше ответа баланса — снимок недействителен (повторное ревью, С-2).
     Late,
 }
@@ -50,7 +54,7 @@ enum Slot {
 static READS: LazyLock<Mutex<HashMap<u64, Slot>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Хеш вывода → (посторонние, момент снимка).
-type Bound = HashMap<(String, VenueId, String), (Decimal, DateTime<Utc>)>;
+type Bound = HashMap<(String, VenueId, String), Result<(Decimal, DateTime<Utc>), NoSnap>>;
 
 /// Снимки, привязанные к хешу вывода (нижний регистр, без 0x) — до записи зачисления в сделку.
 static BOUND: LazyLock<Mutex<Bound>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -93,16 +97,20 @@ pub fn start(core: &Core, deal: &str, to: &VenueId, a: &Asset) -> Option<Snap> {
     let (c, id, to, a) = (core.clone(), deal.to_string(), to.clone(), a.clone());
     // Решение 502: класс срочности родителя (Trade на пути сделки) — в задачу (task_local не наследуется).
     tokio::spawn(crate::gateway::urgency::inherit(async move {
-        let v = Box::pin(read(&c, &id, &to, &a))
-            .await
-            .map(|(outsiders, _)| (outsiders, Utc::now()));
-        let mut m = READS.lock().unwrap_or_else(|p| p.into_inner());
-        // Хеш уже вернулся (Late) или перевод сорван (ячейки нет) — ответ не нужен.
-        if let Some(slot) = m.get_mut(&key)
-            && *slot == Slot::Reading
+        // Решение 524: снимок только при locked = 0 (snapshot_of).
+        let r = snapshot_of(Box::pin(read(&c, &id, &to, &a, None)).await);
+        let v = r.clone().map(|outsiders| (outsiders, Utc::now()));
         {
-            *slot = Slot::Done(v);
+            let mut m = READS.lock().unwrap_or_else(|p| p.into_inner());
+            // Хеш уже вернулся (Late) или перевод сорван (ячейки нет) — ответ не нужен.
+            if let Some(slot) = m.get_mut(&key)
+                && matches!(slot, Slot::Reading)
+            {
+                *slot = Slot::Done(v);
+            }
         }
+        // Решение 524: тревога по смене состояния — после ячейки, путь сделки её не ждёт.
+        super::credit_snap::edge(&c, &id, &to, &a, &r).await;
     }));
     Some(Snap { key })
 }
@@ -114,14 +122,14 @@ pub fn seal(snap: Option<&Snap>) {
     let Some(s) = snap else { return };
     let mut m = READS.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(slot) = m.get_mut(&s.key)
-        && *slot == Slot::Reading
+        && matches!(slot, Slot::Reading)
     {
         *slot = Slot::Late;
     }
 }
 
 /// Что делает: зачисление получено — снимок, готовый до хеша (seal), привязывается к хешу вывода; иначе ничего
-/// (правило Б3). Принимает: снимок перевода, хеш вывода. Ошибок нет.
+/// (правило Б3); решение 524: причина отказа тоже привязывается (в хронологию). Принимает: снимок перевода, хеш вывода. Ошибок нет.
 pub fn bind(snap: Option<Snap>, deal: &str, to: &VenueId, tx: Option<&str>) {
     let (Some(s), Some(tx)) = (snap, tx) else {
         return;
@@ -130,19 +138,26 @@ pub fn bind(snap: Option<Snap>, deal: &str, to: &VenueId, tx: Option<&str>) {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .get(&s.key)
-        .copied();
-    if let Some(Slot::Done(Some(v))) = slot {
-        BOUND
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert((deal.to_owned(), to.clone(), norm(tx)), v);
-    }
+        .cloned();
+    let v = match slot {
+        Some(Slot::Done(v)) => v,
+        Some(Slot::Late) => Err(NoSnap::Late),
+        _ => return,
+    };
+    BOUND
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert((deal.to_owned(), to.clone(), norm(tx)), v);
 }
 
 /// Что делает: забирает снимок по хешу вывода (credit_fact::on_credit — сразу после зачисления в той же задаче
 /// перевода: bind и take идут подряд, запись без take не остаётся). Принимает: хеш вывода (None — снимка нет).
-/// Возвращает: (посторонние, момент снимка) или None — снимка нет. Ошибок нет.
-pub fn take(deal: &str, to: &VenueId, tx: Option<&str>) -> Option<(Decimal, DateTime<Utc>)> {
+/// Возвращает: (посторонние, момент снимка), причина отказа (решение 524) или None — снимок не снимался. Ошибок нет.
+pub fn take(
+    deal: &str,
+    to: &VenueId,
+    tx: Option<&str>,
+) -> Option<Result<(Decimal, DateTime<Utc>), NoSnap>> {
     let tx = tx?;
     BOUND
         .lock()
@@ -158,7 +173,8 @@ pub fn outsider_of(
     o: &super::remain_others::Others,
     hold_pct: Decimal,
 ) -> Option<Decimal> {
-    if !o.unclear.is_empty() || !o.leaving.is_empty() {
+    // Решение 524: открытые выводы с этого счёта, засчитанные по блокчейну (chain_open.rs), — снимка нет.
+    if !o.unclear.is_empty() || !o.leaving.is_empty() || !o.chain_open.is_empty() {
         return None;
     }
     let keep = Decimal::ONE - hold_pct / Decimal::ONE_HUNDRED;
@@ -166,36 +182,56 @@ pub fn outsider_of(
     Some((fact - o.qty - pending).max(Decimal::ZERO))
 }
 
-/// Что делает: чтение снимка: учёт других до и после чтения баланса одинаков — outsider_of, иначе None.
-/// Принимает: ядро, ID сделки, получателя, монету. Возвращает: посторонние или None. Ошибок нет.
-async fn read(core: &Core, deal: &str, to: &VenueId, a: &Asset) -> Option<(Decimal, Decimal)> {
-    let own = lk(&core.inner.deals).get(deal).cloned()?;
+/// Что делает: чтение снимка: учёт других до и после чтения баланса одинаков — outsider_of, иначе причина.
+/// Принимает: ядро, ID сделки, получателя, монету, ID своего вывода (решение 524: возврат его не ждёт; None — нет).
+/// Возвращает: (посторонние, locked) или причина отказа (NoSnap). Ошибок нет.
+async fn read(
+    core: &Core,
+    deal: &str,
+    to: &VenueId,
+    a: &Asset,
+    skip: Option<&str>,
+) -> Result<(Decimal, Decimal), NoSnap> {
+    let amb = NoSnap::Ambiguous;
+    let own = lk(&core.inner.deals).get(deal).cloned().ok_or(amb.clone())?;
     // Третье ревью (С-Ж): замок не ждём — занято продажей, снимка нет (баланс не читаем).
-    let _g = super::credit_lock::fact_try(to, a)?;
+    let _g = super::credit_lock::fact_try(to, a).ok_or(amb.clone())?;
     // Четвёртое ревью (С-7): продажа с неизвестным исходом на счёте — снимок неоднозначен.
     if super::credit_lock::unsure(core, to, a, deal) {
-        return None;
+        return Err(amb);
     }
-    let before = super::remain_others::on_account(core, &own, to);
+    let others = |s: Option<&str>| {
+        let mut o = super::remain_others::on_account(core, &own, to);
+        o.chain_open.retain(|x| Some(x.venue_ref.as_str()) != s);
+        o
+    };
+    let before = others(skip);
     let (free, locked) = Box::pin(super::remain_read::fact_parts(core, &own, to))
         .await
-        .ok()?;
-    let after = super::remain_others::on_account(core, &own, to);
+        .map_err(|_| amb.clone())?;
+    let after = others(skip);
     if before.qty != after.qty
         || before.pending != after.pending
         || before.unclear != after.unclear
         || before.leaving != after.leaving
+        || before.chain_open != after.chain_open
     {
-        return None;
+        return Err(amb);
     }
     let outsiders = outsider_of(
         free + locked,
         &after,
         super::deposit_hold::expected_pct(core, to, a),
-    )?;
-    Some((outsiders, locked))
+    );
+    match outsiders {
+        Some(x) => Ok((x, locked)),
+        None if after.unclear.is_empty() && after.leaving.is_empty() => Err(NoSnap::ChainOpen(after.chain_open)),
+        None => Err(amb),
+    }
 }
 
 #[path = "credit_return_base.rs"]
 mod return_base;
 pub(super) use return_base::{before_return, returning};
+#[cfg(test)]
+pub(super) use return_base::previous_withdrawal as previous;

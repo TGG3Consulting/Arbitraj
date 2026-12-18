@@ -1,7 +1,10 @@
 //! Проверка снимка торгового счёта MEXC до обратного перевода монеты сделки.
 //! Вызывается transfers::go только на возврате после зачисленного исходного вывода.
+//! Решение 524: свой предыдущий вывод (ID withdrawal) в реестре chain_open.rs возврат не ждёт; чужой открытый вывод
+//! той же монеты — ждёт до предела, в тексте срыва — чужой вывод и срок его записи.
 //! Интервал venue.status_poll_ms и предел transfer.max_time_s берутся из настроек.
 use super::{NEXT, READS, Slot, Snap, read};
+use crate::core::credit_snap::snapshot_of;
 use crate::core::engine::{Core, lk};
 use crate::core::types::{Asset, Transfer, TransferStatus, VenueId};
 use chrono::Utc;
@@ -36,7 +39,9 @@ pub(in crate::core) fn returning(
     previous_withdrawal(sent, received, from, to, a).then(|| sent.venue_ref.clone())
 }
 
-fn previous_withdrawal(
+/// Что делает: пара (вывод, зачисление) — собственный предыдущий вывод сделки на `to`. Принимает: вывод, зачисление,
+/// площадки, монету. Возвращает: да/нет. Ошибок нет.
+pub(in crate::core) fn previous_withdrawal(
     sent: &Transfer,
     received: &Transfer,
     from: &VenueId,
@@ -88,23 +93,23 @@ pub(in crate::core) async fn before_return(
     let begin = tokio::time::Instant::now();
     let mut reported = false;
     loop {
-        let observed = Box::pin(read(core, deal, to, a)).await;
+        let observed = Box::pin(read(core, deal, to, a, Some(withdrawal))).await;
         if owner() != mark || mark.is_none() {
             return Err(format!(
                 "{deal}: состояние сделки изменилось до отправки возврата"
             ));
         }
-        if let Some(outsiders) = clean_snapshot(observed) {
-            let key = NEXT.fetch_add(1, Ordering::Relaxed);
-            READS
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .insert(key, Slot::Done(Some((outsiders, Utc::now()))));
-            return Ok(Snap { key });
-        }
-        let why = match observed {
-            Some((_, locked)) => format!("торговый счёт показывает locked {locked} {}", a.ticker),
-            None => "нет однозначного снимка торгового счёта".into(),
+        let why = match snapshot_of(observed) {
+            Ok(outsiders) => {
+                let key = NEXT.fetch_add(1, Ordering::Relaxed);
+                READS
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .insert(key, Slot::Done(Ok((outsiders, Utc::now()))));
+                return Ok(Snap { key });
+            }
+            // Решение 524 (В-1): причина словами — у чужого открытого вывода ID, монета, сделка и срок записи.
+            Err(w) => w.text(&a.ticker),
         };
         let Some((ms, remaining)) =
             interval.zip(limit.and_then(|s| Duration::from_secs(s).checked_sub(begin.elapsed())))
@@ -130,7 +135,9 @@ pub(in crate::core) async fn before_return(
 }
 
 /// При любом положительном locked по общему балансу принадлежность остатка
-/// не установлена, в том числе при первом снимке после перезапуска.
+/// не установлена, в том числе при первом снимке после перезапуска. Решение 524: в коде — credit_snap::snapshot_of;
+/// эта форма — эталон для теста эквивалентности (Т1).
+#[cfg(test)]
 fn clean_snapshot(snapshot: Option<(Decimal, Decimal)>) -> Option<Decimal> {
     let (outsiders, locked) = snapshot?;
     locked.is_zero().then_some(outsiders)
@@ -181,6 +188,25 @@ mod tests {
             });
             assert_eq!(split.outsider, foreign);
             assert_eq!(split.share_of("20261130155314560INX"), Some(credit));
+        }
+    }
+
+    /// Решение 524, Т1: snapshot_of ≡ clean_snapshot на числах INX 30.11 (locked = запись 23567.17, свободно 0/1).
+    #[test]
+    fn t1_snapshot_of_equals_clean_snapshot_on_inx() {
+        use crate::core::credit_snap::NoSnap;
+        let held = Decimal::new(2357917, 2);
+        for x in [
+            Some((Decimal::ZERO, held)),
+            Some((Decimal::ONE, Decimal::ZERO)),
+            Some((Decimal::ZERO, Decimal::ZERO)),
+            None,
+        ] {
+            let r = snapshot_of(x.ok_or(NoSnap::Ambiguous));
+            assert_eq!(r.clone().ok(), clean_snapshot(x));
+            if let Some((_, l)) = x.filter(|(_, l)| !l.is_zero()) {
+                assert_eq!(r, Err(NoSnap::Locked(l)));
+            }
         }
     }
 }

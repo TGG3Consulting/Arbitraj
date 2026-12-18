@@ -146,12 +146,12 @@ impl Ctx<'_> {
     }
 
     /// «m:<экран>» — правит сообщение меню. Принимает: нажатие, сообщение, код экрана. Ошибок нет.
-    /// Решение 520: «m:tot» — «Итог дня» (00:00 UTC → момент нажатия, notify/day_total.rs) ответным сообщением; меню
+    /// Решение 520: «m:tot» — «Итог дня» (00:00 UTC → момент нажатия, notify/day_total_net.rs: по сетям) ответным сообщением; меню
     /// остаётся на месте. Права — как у всех «m:» (press.rs accepts: чат «Общий»).
     pub async fn menu_screen(&self, q: &CallbackQuery, msg: &CbMessage, code: &str) {
         if code == "tot" {
             self.answer(&q.id, None).await;
-            let text = super::day_total::text(&self.core.deals(), chrono::Utc::now());
+            let text = super::day_total_net::text(self.core, chrono::Utc::now());
             let chat = msg.chat.id.to_string();
             if let Err(e) = self.tg.send_markup(&chat, &text, None, Some(msg.message_id)).await {
                 self.log(Level::Warn, format!("Меню: итог дня не отправлен: {e}")).await;

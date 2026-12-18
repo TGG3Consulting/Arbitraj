@@ -2,7 +2,8 @@
 //! Что делает: перевод между своими счетами KuCoin — основным (main, funding) и торговым (trade): после зачисления
 //! депозита на main — на trade (решение 102, deposit_to_trading), перед выводом — с trade на main (вывод идёт только с
 //! main). Деньги внутри KuCoin, без комиссии; без ответа — «итог неизвестен», без повторов.
-//! Кто вызывает: mod.rs (deposit_to_trading), transfers.rs (перед выводом).
+//! Решение 518: каждый перевод — через книгу денег сделки (gateway/fund_book_run.rs), «всё или ничего».
+//! Кто вызывает: mod.rs (deposit_to_trading, move_to_trading), transfers.rs (перед выводом).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, deposit_addr.rs, getrandom.
 //! Настройки: venue.deposit_to_spot [kucoin] (да — переводить зачисленное с main на trade), venue.withdraw_from_trade
 //! [kucoin] (да — перед выводом переводить сумму с trade на main), venue.bsc_network / venue.arbitrum_network (адрес депозита —
@@ -24,6 +25,9 @@ use serde_json::json;
 
 use crate::core::types::Asset;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::fund_book::{self, Dest};
+use crate::gateway::fund_book_run::{Move, not_applicable, run_move, search_of};
+use crate::gateway::fund_book_scope;
 
 use super::ctx::Ctx;
 use super::deposit_addr::DepositAddrs;
@@ -59,11 +63,12 @@ pub async fn to_trade(
         .map(Some)
 }
 
-/// Что делает: перед выводом — с trade на main столько, сколько на main не хватает до суммы вывода, если включено
-/// venue.withdraw_from_trade. Решение 166: повтор вывода после 115008 (core/transfer_locked.rs) — сумма уже на main с
-/// прошлой попытки, второй перевод не нужен (иначе — отказ «не хватает» на trade).
-/// Принимает: тикер, сумму. Возвращает: None — выключено или на main уже хватает; Some(текст) — переведено.
-/// Ошибки: баланс main, как move_funds.
+/// Что делает: перед выводом — с trade на main столько, сколько не хватает ДЕНЕГ ЭТОЙ СДЕЛКИ на main до суммы вывода,
+/// если включено venue.withdraw_from_trade. Решение 518 (вместо решения 166 «− main_available»): свои деньги на main —
+/// по книге (gateway/fund_book.rs: шаг OnWithdrawAcc ключа сделки), чужие (пыль, другие сделки, ручные) не
+/// засчитываются; повтор после 115008 (core/transfer_locked.rs, «Перегнать») видит OnWithdrawAcc и не переводит.
+/// Принимает: тикер, сумму. Возвращает: None — выключено или свои уже на main; Some((сумма, текст, orderId)) —
+/// переведено. Ошибки: книга недоступна (OutcomeUnknown), как move_funds.
 pub async fn to_main(
     ctx: &Ctx,
     ticker: &str,
@@ -72,39 +77,16 @@ pub async fn to_main(
     if !ctx.flag("venue.withdraw_from_trade").unwrap_or(false) {
         return Ok(None);
     }
-    let need = amount - main_available(ctx, ticker).await?;
+    let key = fund_book_scope::key(&ctx.venue().0, ticker);
+    let own = fund_book::owned(&key)
+        .map_err(|e| ctx.tag(GatewayError::new(ErrorCode::OutcomeUnknown, None, e)))?;
+    let need = amount - own;
     if need <= Decimal::ZERO {
         return Ok(None);
     }
     move_funds_with_receipt(ctx, ticker, need, TRADE, MAIN)
         .await
         .map(|(message, order_id)| Some((need, message, order_id)))
-}
-
-/// Доступно на main по монете — Get Account List - Spot GET /api/v1/accounts?currency=&type=main
-/// (https://www.kucoin.com/docs-new/api-3470125, поле available). Нет записи — 0. Ошибки: ключи, связь, ответ KuCoin.
-pub(super) async fn main_available(ctx: &Ctx, ticker: &str) -> GatewayResult<Decimal> {
-    let q = vec![
-        ("currency", ticker.to_string()),
-        ("type", MAIN.to_lowercase()),
-    ];
-    let data = rest::signed(
-        ctx,
-        Method::GET,
-        "/api/v1/accounts",
-        q,
-        None,
-        Op::Other,
-        Pool::Management,
-    )
-    .await?;
-    let mut sum = Decimal::ZERO;
-    for b in data.as_array().into_iter().flatten() {
-        if num::text_opt(b, "currency").as_deref() == Some(ticker) {
-            sum += num::dec(b, "available")?;
-        }
-    }
-    Ok(sum)
 }
 
 /// Что делает: один перевод INTERNAL между счетами.
@@ -122,6 +104,11 @@ pub async fn move_funds(
         .map(|(message, _)| message)
 }
 
+/// Что делает: перевод через книгу денег сделки (решение 518, gateway/fund_book_run.rs): до POST — шаг Moving, успех —
+/// вся сумма (на main — OnWithdrawAcc, на trade — OnTradingAcc), отказ — шаг снят, без ответа — Unknown и тревога.
+/// Поиска в истории нет: Account Ledgers (https://www.kucoin.com/docs-new/rest/account-info/account-funding/get-account-ledgers-spot-margin)
+/// не описывает значения полей записи перевода и не отдаёт наш clientOid — до записанного ответа API (docs/TASKS.md).
+/// Принимает: тикер, сумму, счета. Возвращает: (текст, orderId). Ошибки: как post_move, запись книги занята.
 async fn move_funds_with_receipt(
     ctx: &Ctx,
     ticker: &str,
@@ -136,8 +123,33 @@ async fn move_funds_with_receipt(
             format!("Перевод {from} → {to} не отправлен: сумма {amount} {ticker} не больше нуля"),
         )));
     }
+    let oid = client_oid()?;
+    let mv = Move {
+        venue: ctx.venue().0,
+        ticker: ticker.into(),
+        from: from.into(),
+        to: to.into(),
+        amount,
+        dest: if to == MAIN { Dest::WithdrawAcc } else { Dest::TradingAcc },
+        client_id: oid.clone(),
+    };
+    let search = search_of(&ctx.settings, ctx.at());
+    let sent = post_move(ctx, ticker, amount, (from, to), oid);
+    run_move(mv, sent, not_applicable, search).await.map_err(|e| ctx.tag(e))
+}
+
+/// Что делает: один POST Flex Transfer INTERNAL (https://www.kucoin.com/docs-new/api-3470147).
+/// Принимает: тикер, сумму, счета, clientOid. Возвращает: (текст для журнала, orderId). Ошибки: ключи, коды KuCoin,
+/// OutcomeUnknown (без ответа — не повторяется).
+async fn post_move(
+    ctx: &Ctx,
+    ticker: &str,
+    amount: Decimal,
+    (from, to): (&str, &str),
+    oid: String,
+) -> GatewayResult<(String, Option<String>)> {
     let body = json!({
-        "clientOid": client_oid()?,
+        "clientOid": oid,
         "currency": ticker,
         "amount": amount.normalize().to_string(),
         "type": "INTERNAL",

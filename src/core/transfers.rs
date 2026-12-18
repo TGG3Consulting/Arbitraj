@@ -554,9 +554,17 @@ async fn go(
         if protected {
             receipt_state = Some(Box::new(cex_receipt::State::capture(&gw_from, &gw_to)));
         }
-        let result = match &prepared_network {
-            Some(info) => gw_from.withdraw_with_network(req.clone(), info).await,
-            None => gw_from.withdraw(req.clone()).await,
+        let result = {
+            // Решение 577 (бывш. 518): чьи деньги — ключ книги денег сделки и резерв других для адаптера
+            // (fund_book_core.rs). Перенос в линию 1218: ветки вывода круга (settlement) нет — обёрнут единственный путь.
+            let scope = super::fund_book_core::withdraw_scope(core, deal, from, acc, &req.asset.ticker);
+            crate::gateway::fund_book_scope::scope(scope, async {
+                match &prepared_network {
+                    Some(info) => gw_from.withdraw_with_network(req.clone(), info).await,
+                    None => gw_from.withdraw(req.clone()).await,
+                }
+            })
+            .await
         };
         match result {
             Ok(t) => break t,

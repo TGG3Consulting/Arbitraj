@@ -5,6 +5,7 @@
 //! (core/credit_expect.rs) — поэтому amt = сумма ядра − fee справочника, вниз до wdTickSz знаков.
 //! Кто вызывает: mod.rs (функции контракта).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, errors.rs, wallet.rs (chain, fee, minWd, wdTickSz), fund_move.rs.
+//! Решение 518: защита чужих денег на Funding и метка вывода в книге до POST (gateway/fund_book_withdraw.rs).
 //! Настройки: через fund_move.rs — venue.withdraw_from_trade, venue.transfer_poll_ms, venue.transfer_wait_ms [okx].
 //!
 //! Официально (https://www.okx.com/docs-v5/en/, «Funding Account → REST API»):
@@ -27,6 +28,7 @@ use super::ctx::Ctx;
 use super::errors::Op;
 use super::networks_parse::core_network;
 use super::{fund_move, num, rest, wallet};
+use crate::gateway::fund_book_withdraw;
 
 /// Предел clientId — официально «up to 32 characters».
 const MAX_CLIENT_ID: usize = 32;
@@ -61,6 +63,13 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     if let Some(m) = fund_move::to_funding(ctx, &req.asset.ticker, req.amount).await? {
         ctx.log(Level::Info, "venue.transfer", m).await;
     }
+    // Решение 518 (I3): свои деньги этой записи на Funding на месте — без чужих.
+    let key = crate::gateway::fund_book_scope::key(&ctx.venue().0, &req.asset.ticker);
+    let own = fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
+    if own > Decimal::ZERO {
+        let free = super::fund_lookup::funding_free(ctx, &req.asset.ticker).await?;
+        fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e))?;
+    }
     // Свой ID попытки (решение 114): миллисекунды в начале (обрезка не съест), номер сделки — для поиска.
     let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
     let client_id: String = format!("w{attempt:09}{}", req.deal_id)
@@ -76,6 +85,8 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         "chain": chain,
         "clientId": client_id,
     });
+    // Решение 518: метка вывода (clientId) — в книге ДО POST.
+    let guard = fund_book_withdraw::begin(&key, &client_id).map_err(|e| ctx.tag(e))?;
     let sent = rest::post(ctx, "/api/v5/asset/withdrawal", body, Op::Withdraw).await;
     let sent = sent.and_then(|d| {
         rest::first(&d, "withdrawal")
@@ -91,10 +102,17 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         Ok(id) => id,
         Err(e) if e.code == ErrorCode::OutcomeUnknown => match find(ctx, &client_id).await {
             Some(id) => id,
-            None => return Err(e),
+            None => {
+                fund_book_withdraw::unknown(guard, &e.message);
+                return Err(e);
+            }
         },
-        Err(e) => return Err(e),
+        Err(e) => {
+            fund_book_withdraw::refused(guard);
+            return Err(e);
+        }
     };
+    fund_book_withdraw::accepted(guard);
     Ok(Transfer {
         venue: ctx.venue(),
         asset: req.asset,

@@ -25,6 +25,8 @@ use serde_json::json;
 use crate::core::types::Asset;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
+use crate::gateway::fund_book::Dest;
+
 use super::ctx::Ctx;
 use super::errors::Op;
 use super::{num, rest};
@@ -48,6 +50,12 @@ pub async fn to_spot(ctx: &Ctx, asset: &Asset, amount: Decimal) -> GatewayResult
 /// Принимает: тикер, сумму. Возвращает: None — выключено; Some(текст) — переведено. Ошибки: как move_funds.
 pub async fn to_funding(ctx: &Ctx, ticker: &str, amount: Decimal) -> GatewayResult<Option<String>> {
     if !ctx.flag("venue.withdraw_from_trade").unwrap_or(false) {
+        return Ok(None);
+    }
+    // Решение 518: своё этой сделки на p2p — по книге; повтор вывода второй раз не переводит.
+    let key = crate::gateway::fund_book_scope::key(&ctx.venue().0, ticker);
+    let amount = amount - crate::gateway::fund_book_withdraw::own(&key).map_err(|e| ctx.tag(e))?;
+    if amount <= Decimal::ZERO {
         return Ok(None);
     }
     move_funds(ctx, ticker, amount, SPOT, FUNDING)
@@ -84,9 +92,12 @@ pub async fn undo_funding(
     refused
 }
 
-/// Что делает: один перевод между счетами.
-/// Принимает: тикер, сумму, счёт-источник, счёт-получатель. Возвращает: текст для журнала (с transferId Bitget).
-/// Ошибки: сумма не больше нуля, ключи, коды Bitget, OutcomeUnknown (без ответа — не повторяется).
+/// Что делает: один перевод через книгу денег сделки (решение 518, gateway/fund_book_run.rs): Moving до POST, успех —
+/// вся сумма, отказ — шаг снят, без ответа — Unknown и тревога. Поиска в истории нет: Get Transfer Record
+/// (GET /api/v2/spot/account/transferRecords, Classic changelog 29.01.2026) — страница документации с параметрами и
+/// полями не прочитана, наличие clientOid в записи не подтверждено (docs/TASKS.md).
+/// Принимает: тикер, сумму, счёт-источник, получатель. Возвращает: текст для журнала (с transferId Bitget).
+/// Ошибки: сумма не больше нуля, ключи, коды Bitget, OutcomeUnknown (без ответа — не повторяется), запись занята.
 pub async fn move_funds(
     ctx: &Ctx,
     ticker: &str,
@@ -101,20 +112,39 @@ pub async fn move_funds(
             format!("Перевод {from} → {to} не отправлен: сумма {amount} {ticker} не больше нуля"),
         )));
     }
+    let oid = client_oid()?;
+    let mv = crate::gateway::fund_book_run::Move {
+        venue: ctx.venue().0,
+        ticker: ticker.into(),
+        from: from.into(),
+        to: to.into(),
+        amount,
+        dest: if to == FUNDING { Dest::WithdrawAcc } else { Dest::TradingAcc },
+        client_id: oid.clone(),
+    };
+    let search = crate::gateway::fund_book_run::search_of(&ctx.settings, ctx.at());
     let body = json!({
         "fromType": from,
         "toType": to,
         "amount": amount.normalize().to_string(),
         "coin": ticker,
-        "clientOid": client_oid()?,
+        "clientOid": oid,
     });
-    let path = "/api/v2/spot/wallet/transfer";
-    let data = rest::signed(ctx, Method::POST, path, vec![], Some(body), Op::Move).await?;
-    let id = num::text_opt(&data, "transferId").unwrap_or_else(|| "—".into());
-    Ok(format!(
-        "Bitget: {} {ticker} переведено {from} → {to} (transferId {id})",
-        amount.normalize()
-    ))
+    let sent = async {
+        let path = "/api/v2/spot/wallet/transfer";
+        let data = rest::signed(ctx, Method::POST, path, vec![], Some(body), Op::Move).await?;
+        let id = num::text_opt(&data, "transferId");
+        let text = format!(
+            "Bitget: {} {ticker} переведено {from} → {to} (transferId {})",
+            amount.normalize(),
+            id.as_deref().unwrap_or("—")
+        );
+        Ok((text, id))
+    };
+    let nf = crate::gateway::fund_book_run::not_applicable;
+    crate::gateway::fund_book_run::run_move(mv, sent, nf, search)
+        .await
+        .map(|(text, _)| text)
 }
 
 /// clientOid перевода — 128 случайных бит в hex (32 знака: длина своего ID ордера по Best Practices — до 32; у перевода

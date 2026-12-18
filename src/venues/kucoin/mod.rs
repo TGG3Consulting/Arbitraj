@@ -40,6 +40,7 @@ pub mod fees;
 pub mod full_book;
 pub mod fund_move;
 pub mod incr;
+pub mod main_balance;
 pub mod local_book;
 pub mod market;
 pub mod market_sell;

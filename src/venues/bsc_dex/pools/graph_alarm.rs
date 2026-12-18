@@ -126,15 +126,17 @@ pub fn fuse(ctx: &Ctx, bg: &Bg, lag: Duration, limit: Duration, snap_v: u64, reg
     if !send {
         return;
     }
+    // Суд С-7-3: чей граф отстал — рынка (рыночный реестр) или вселенной DEX ↔ DEX (окружение вселенной, Ctx.universe).
+    let whose = if ctx.universe { "вселенной DEX ↔ DEX" } else { "рынка" };
     let text = format!(
-        "Снимок графа маршрутов отстал на {} мс (предел dex.graph_max_lag_ms = {} мс; снимок версии {snap_v}, реестр — {reg_v}, \
+        "Снимок графа маршрутов {whose} отстал на {} мс (предел dex.graph_max_lag_ms = {} мс; снимок версии {snap_v}, реестр — {reg_v}, \
          изменённых пулов ждут круга: {}) — маршрутов графа нет, котировки по классике. Причина — фоновая задача графа не \
          успевает или стоит (см. записи dex.graph и dex.graph_build)",
         lag.as_millis(),
         limit.as_millis(),
         bg.changes.pending()
     );
-    let data = json!({"lag_ms": lag.as_millis() as u64, "limit_ms": limit.as_millis() as u64, "snapshot_version": snap_v, "registry_version": reg_v});
+    let data = json!({"graph": if ctx.universe { "universe" } else { "market" }, "lag_ms": lag.as_millis() as u64, "limit_ms": limit.as_millis() as u64, "snapshot_version": snap_v, "registry_version": reg_v});
     emit(ctx, bg, Level::Warn, text, Some(data), Some(CODE_STALE));
 }
 

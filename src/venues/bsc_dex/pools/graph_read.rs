@@ -12,7 +12,10 @@
 //!   в журнал не пишет (иначе запись на каждую котировку) — их журнал без спама ведёт graph_alarm.rs.
 //!
 //! Отставание, которое увидел расчёт, — в счётчики экрана (graph_stats.rs reader_lag; ревью №2 C).
-//! Кто вызывает: graph_cache.rs (cached), route_cache.rs и quote/cycle_scan.rs (active — гидратация), graph_owner.rs и
+//! Суд С-7-3 (П3): usable — та же проверка ступеней ТОЛЬКО чтением (без poke, счётчиков и тревог) — для готовности
+//! вселенной DEX ↔ DEX (universe_ready.rs); current = usable + прежние побочные действия расчёта.
+//! Кто вызывает: graph_cache.rs (cached), route_cache.rs и quote/cycle_scan.rs (active — гидратация), universe_ready.rs
+//! (usable), graph_owner.rs и
 //! graph_stats.rs, quote/graph_route.rs (QUIET).
 //! От чего зависит: graph_snap.rs, graph_cache.rs (graph_settings), graph_alarm.rs, registry.rs, tokens.rs, ctx.rs.
 //! Настройки: dex.graph_background, dex.graph_max_lag_ms [bsc_dex] (обе необязательные).
@@ -27,6 +30,7 @@ use super::super::tokens::Tokens;
 use super::graph::Graph;
 use super::graph_alarm;
 use super::graph_cache::graph_settings;
+use super::graph_snap::Snapshot;
 use super::registry::Registry;
 
 /// Начало текста ошибок ступени В: такие ошибки журналирует graph_alarm.rs, а не каждая котировка.
@@ -71,9 +75,93 @@ pub fn graph_for(
     super::graph_cache::cached_as_of(ctx, reg, tokens, usdt_dec, reg.version()).map(|g| (g, false))
 }
 
-/// Граф для расчёта — последний опубликованный снимок (ступени — см. шапку). Принимает: окружение, реестр, токены,
-/// знаки USDT. Возвращает: граф снимка. Ошибки: StaleData (текст с QUIET) — снимка нет, другой USDT, предохранитель;
-/// NotConfigured — USDT не известен.
+/// Итог проверки снимка для расчёта без побочных действий (суд С-7-3, П3): что увидел бы расчёт.
+pub struct Look {
+    /// Опубликованный снимок (None — снимка нет; why_none — почему).
+    pub snap: Option<Arc<Snapshot>>,
+    pub why_none: Option<String>,
+    /// Снимок для другого USDT / decimals.
+    pub other_usdt: bool,
+    /// Ступень Б (почему снимок отдаётся без накопительного обновления) и признак «сменились настройки графа».
+    pub stage: Option<&'static str>,
+    pub settings_changed: bool,
+    /// Льгота ступени Б действует (ступень есть и не просрочена) — предохранитель не проверяется.
+    pub graced: bool,
+    /// Отставание снимка и предел, который оно превысило (None — в пределе или предел не задан / льгота).
+    pub lag: Option<Duration>,
+    pub over: Option<Duration>,
+}
+
+impl Look {
+    /// Почему снимок не годен расчёту (текст ступени В без QUIET); None — годен. Ошибок нет.
+    pub fn reason(&self) -> Option<String> {
+        if self.snap.is_none() {
+            let why = self.why_none.clone().unwrap_or_else(|| "снимок ещё собирается фоновой задачей".into());
+            return Some(format!("снимка нет ({why}) — котировка по классике"));
+        }
+        if self.other_usdt {
+            return Some("снимок собран для другой расчётной монеты — ждёт пересборки, котировка по классике".into());
+        }
+        let (lag, limit) = (self.lag?, self.over?);
+        Some(format!(
+            "снимок отстал на {} мс (предел dex.graph_max_lag_ms = {} мс) — котировка по классике",
+            lag.as_millis(),
+            limit.as_millis()
+        ))
+    }
+}
+
+/// Что делает: суд С-7-3 (П3) — годен ли снимок для расчёта, ТОЛЬКО чтение (снимок, якорь, decimals, ступень Б,
+/// catching_up, stage_b_overdue, отставание, dex.graph_max_lag_ms) — без poke, счётчиков и тревог: их пишет только
+/// расчёт (current). Принимает: окружение, реестр, токены, знаки USDT. Возвращает: Look. Ошибки: NotConfigured — USDT не
+/// известен (как у current).
+pub fn usable(ctx: &Ctx, reg: &Registry, tokens: &Tokens, usdt_dec: u8) -> GatewayResult<Look> {
+    let bg = reg.graph_cache().bg();
+    let mut l = Look {
+        snap: bg.load(),
+        why_none: None,
+        other_usdt: false,
+        stage: None,
+        settings_changed: false,
+        graced: false,
+        lag: None,
+        over: None,
+    };
+    let Some(s) = l.snap.clone() else {
+        l.why_none = bg.why_none();
+        return Ok(l);
+    };
+    let usdt = tokens.usdt(ctx)?;
+    if s.basis.usdt != usdt || s.basis.usdt_dec != usdt_dec {
+        l.other_usdt = true;
+        return Ok(l);
+    }
+    l.lag = bg.changes.lag();
+    // Ступень Б (ревью №2 A, B): прежние настройки графа или догоняющая полная сборка / доводка — действующий снимок
+    // отдаётся и отставшим не считается (цена — по свежему состоянию, устаревшая топология — не «вслепую»).
+    l.settings_changed = s.basis.settings != graph_settings(ctx);
+    l.stage = if l.settings_changed {
+        Some("настройки графа сменились, новый снимок собирается")
+    } else if bg.catching_up() {
+        Some("идёт полная пересборка без накопительной карты или её доводка")
+    } else {
+        None
+    };
+    // Третье ревью п. 1в: ступень Б просрочена и после перезапуска — льготы нет, снимок проверяется предохранителем.
+    l.graced = l.stage.is_some() && !bg.stage_b_overdue();
+    if !l.graced
+        && let Some(limit) = max_lag(ctx)
+        && l.lag.is_some_and(|lag| lag > limit)
+    {
+        l.over = Some(limit);
+    }
+    Ok(l)
+}
+
+/// Граф для расчёта — последний опубликованный снимок (ступени — см. шапку): usable и прежние побочные действия расчёта
+/// (poke владельца, ступень Б, счётчики отставания, предохранитель, «снова в пределе»). Принимает: окружение, реестр,
+/// токены, знаки USDT. Возвращает: граф снимка. Ошибки: StaleData (текст с QUIET) — снимка нет, другой USDT,
+/// предохранитель; NotConfigured — USDT не известен.
 pub fn current(
     ctx: &Ctx,
     reg: &Registry,
@@ -81,40 +169,17 @@ pub fn current(
     usdt_dec: u8,
 ) -> GatewayResult<Arc<Graph>> {
     let bg = reg.graph_cache().bg();
-    let Some(s) = bg.load() else {
+    let l = usable(ctx, reg, tokens, usdt_dec)?;
+    let Some(s) = l.snap.clone().filter(|_| !l.other_usdt) else {
         bg.changes.poke();
-        let why = bg
-            .why_none()
-            .unwrap_or_else(|| "снимок ещё собирается фоновой задачей".into());
-        return Err(quiet(
-            ctx,
-            format!("снимка нет ({why}) — котировка по классике"),
-        ));
+        return Err(quiet(ctx, l.reason().unwrap_or_default()));
     };
-    let usdt = tokens.usdt(ctx)?;
-    if s.basis.usdt != usdt || s.basis.usdt_dec != usdt_dec {
+    if l.settings_changed {
         bg.changes.poke();
-        return Err(quiet(
-            ctx,
-            "снимок собран для другой расчётной монеты — ждёт пересборки, котировка по классике"
-                .into(),
-        ));
     }
-    let lag = bg.changes.lag();
-    let lag_ms = lag.map_or(0, |l| u64::try_from(l.as_millis()).unwrap_or(u64::MAX));
-    // Ступень Б (ревью №2 A, B): прежние настройки графа или догоняющая полная сборка / доводка — действующий снимок
-    // отдаётся и отставшим не считается (цена — по свежему состоянию, устаревшая топология — не «вслепую»).
-    let stage = if s.basis.settings != graph_settings(ctx) {
-        bg.changes.poke();
-        Some("настройки графа сменились, новый снимок собирается")
-    } else if bg.catching_up() {
-        Some("идёт полная пересборка без накопительной карты или её доводка")
-    } else {
-        None
-    };
-    graph_alarm::stage_b(ctx, bg, stage);
-    // Третье ревью п. 1в: ступень Б просрочена и после перезапуска — льготы нет, снимок проверяется предохранителем.
-    if stage.is_some() && !bg.stage_b_overdue() {
+    graph_alarm::stage_b(ctx, bg, l.stage);
+    let lag_ms = l.lag.map_or(0, |x| u64::try_from(x.as_millis()).unwrap_or(u64::MAX));
+    if l.graced {
         // Повторное ревью п. 6: отставание в ступени Б — отдельной метрикой (предохранитель здесь не действует).
         bg.stats.reader_lag_b(lag_ms);
         graph_alarm::fresh_again(ctx, bg);
@@ -123,19 +188,9 @@ pub fn current(
     // Ревью №2 (C), повторное ревью п. 6: отставание, которое видит расчёт в ступени А, — метрика подбора
     // dex.graph_max_lag_ms (только там, где предохранитель действует).
     bg.stats.reader_lag(lag_ms);
-    if let Some(limit) = max_lag(ctx)
-        && let Some(lag) = lag
-        && lag > limit
-    {
+    if let (Some(lag), Some(limit)) = (l.lag, l.over) {
         graph_alarm::fuse(ctx, bg, lag, limit, s.version, reg.version());
-        return Err(quiet(
-            ctx,
-            format!(
-                "снимок отстал на {} мс (предел dex.graph_max_lag_ms = {} мс) — котировка по классике",
-                lag.as_millis(),
-                limit.as_millis()
-            ),
-        ));
+        return Err(quiet(ctx, l.reason().unwrap_or_default()));
     }
     graph_alarm::fresh_again(ctx, bg);
     Ok(s.graph.clone())

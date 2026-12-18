@@ -4,12 +4,12 @@
 //! 500.81933003, резерв других сделок 0»). Фантом 500.81933003 — запись старого учёта kucoin_return_funding (импорт,
 //! at = 0). Свой ключ «биржи» у теста — книга общая статическая.
 //! Кто вызывает: cargo test.
-//! От чего зависит: gateway/fund_book*.rs, gateway/fund_book_legacy.rs, usdt_return_funding.rs (step_of, Receipt).
+//! От чего зависит: gateway/fund_book*.rs, gateway/fund_book_legacy.rs, cash_return_funding.rs (step_of, Receipt).
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
 
-use super::usdt_return_funding::{step_of, Receipt, Stage};
+use super::cash_return_funding::{step_of, Receipt, Stage};
 use crate::gateway::fund_book::{self, Dest, Key, Step};
 use crate::gateway::{fund_book_legacy as legacy, fund_book_withdraw};
 

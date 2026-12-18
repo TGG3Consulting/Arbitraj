@@ -6,7 +6,7 @@
 //! fund_book_restart.rs credit_covers) и записи принимаются по очереди, пока «свободно − своё других − резерв ≥ сумма».
 //! Не покрыта или баланс не прочитан — журнал Warn и тревога fund.step_unknown; строка core_state не удаляется.
 //! Кто вызывает: core/fund_book_flush.rs (start: hold, verify).
-//! От чего зависит: gateway/fund_book_legacy.rs, gateway/contract.rs (account_balances, account_role), usdt_hold.rs,
+//! От чего зависит: gateway/fund_book_legacy.rs, gateway/contract.rs (account_balances, account_role), cash_return_hold.rs,
 //! quote_unit.rs.
 //! Настройки: нет.
 
@@ -75,7 +75,7 @@ async fn free_of(core: &Core, k: &Key) -> Result<Decimal, String> {
 fn reserved(core: &Core, k: &Key) -> Decimal {
     let venue = VenueId(k.venue.clone());
     if super::quote_unit::of(core, &venue) == k.ticker {
-        super::usdt_hold::held_except(core, &venue, None, Some(&k.relay)).amount
+        super::cash_return_hold::held_except(core, &venue, None, Some(&k.relay)).amount
     } else {
         Decimal::ZERO
     }

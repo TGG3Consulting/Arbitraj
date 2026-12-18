@@ -119,6 +119,7 @@ mod credit_park_sweep;
 pub mod credit_range;
 mod credit_range_of;
 pub mod credit_cross;
+mod credit_cross_report;
 pub mod credit_mismatch;
 pub mod credit_rest;
 pub mod credit_rest_lock;

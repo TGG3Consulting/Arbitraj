@@ -12,18 +12,19 @@
 //! недостачи сделки A (transfer_chain_fee.rs) не делается — недостачи нет, её монеты продала B.
 //! Ожидания B ещё нет или хеш B ещё не известен — пара ждёт (State.crosses, срок transfer.max_time_s) set_tx сделки B.
 //! Путь продажи не трогается: всё под замком ожиданий, отчёт — отдельной задачей.
-//! Кто вызывает: transfer_chain_hash.rs (record), credit_park.rs (on_tx при set_tx), credit_watch.rs (report).
+//! Ревью: пара ждёт хеш B — тревоги «другой хеш» нет (Р1); срок пары вышел — тревога (Р2, сторож); строка — в
+//! хронологию A и B (credit_cross_report.rs); сошедшиеся сделки не получают ложную тревогу credit_mismatch (settled).
+//! Кто вызывает: transfer_chain_hash.rs (record), credit_park.rs (on_tx при set_tx), credit_watch.rs и
+//! credit_park_sweep.rs (отчёт), credit_mismatch.rs (settled).
 //! От чего зависит: credit_watch.rs (State), credit_park.rs (ttl), credit_match.rs (fits), deps.rs (журнал, уведомления).
 //! Настройки: transfer.credit_amount_tolerance_pct, transfer.max_time_s (получатель и монета); не задана — как до
 //! решения 525 (тревога «другой хеш»).
 
 use rust_decimal::Decimal;
-use serde_json::json;
 use tokio::time::Instant;
 
 use crate::core::types::VenueId;
 use crate::settings::read::At;
-use crate::storage::journal::Level;
 
 use super::credit_watch::{State, lock, norm};
 use super::engine::Core;
@@ -40,21 +41,52 @@ pub(super) struct Cross {
     pub(super) until: Instant,
 }
 
-/// Итог для журнала и уведомления.
+/// Итог для журнала, хронологии и уведомления (credit_cross_report.rs).
 pub struct Report {
-    deal_a: String,
-    to: VenueId,
-    hash_a: String,
-    out: Outcome,
+    pub(super) deal_a: String,
+    pub(super) to: VenueId,
+    pub(super) hash_a: String,
+    pub(super) out: Outcome,
 }
 
-enum Outcome {
+/// Что сказать вызывающему (сверка хеша A, transfer_chain_hash.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Сошлось: тревоги «другой хеш» и проверки недостачи A нет.
+    Settled,
+    /// Пара ждёт хеш B (ревью Р1): тревоги и проверки недостачи A сейчас нет; итог — при set_tx B или тревога по сроку.
+    Waiting,
+    /// Не сошлось: тревога уже отправлена здесь; проверка недостачи A — как раньше.
+    Alarm,
+}
+
+pub(super) enum Outcome {
     /// B закрыта приходом A: (сделка B, приход A, взято, излишек).
     Applied(String, Decimal, Decimal, Decimal),
     /// Приход A вне допуска ожидания B: (сделка B, приход A, ожидание B).
     OutOfTol(String, Decimal, Decimal),
     /// Ждём ожидание или хеш B.
     Waiting,
+    /// Ревью Р2: срок пары вышел, а хеш B так и не пришёл.
+    Expired,
+}
+
+impl Cross {
+    /// Ревью Р2: просроченная пара — итог «срок вышел» для тревоги (сторож, credit_park_sweep.rs). Ошибок нет.
+    pub(super) fn expired(self) -> Report {
+        Report {
+            deal_a: self.deal_a,
+            to: self.to,
+            hash_a: self.hash_a,
+            out: Outcome::Expired,
+        }
+    }
+}
+
+/// Сделки сошедшихся пар (A и B) со сроком: у них не шлётся ложная тревога сверки статуса депозита
+/// (credit_mismatch.rs, ревью п. 2). Ошибок нет.
+pub fn settled(core: &Core, deal: &str) -> bool {
+    lock(core).settled.iter().any(|(d, _)| d == deal)
 }
 
 /// Пробует закрыть ожидание B приходом A. None — B или приход A ещё не найдены. Ошибок нет.
@@ -84,6 +116,10 @@ fn apply(st: &mut State, c: &Cross) -> Option<Outcome> {
     e.accept_tx = Some(c.hash_a.clone());
     e.hits.push((b, p.close));
     e.wake.notify_one();
+    if taken == got {
+        st.settled.push((deal_b.clone(), p.until));
+        st.settled.push((c.deal_a.clone(), p.until));
+    }
     Some(Outcome::Applied(deal_b, got, taken, got - taken))
 }
 
@@ -108,16 +144,16 @@ pub(super) fn on_tx(st: &mut State, id: u64) -> Option<Report> {
 }
 
 /// Ветка «другая транзакция» сверки хеша сделки A. Принимает: ядро, сделку A, получателя, область монеты настроек,
-/// хеш засчитанного прихода (B), хеш вывода A. Возвращает: true — сошлось (тревога «другой хеш» и проверка
-/// недостачи A не нужны). Ошибок нет: итог — журнал и уведомление.
-pub(super) async fn record(
+/// хеш засчитанного прихода (B), хеш вывода A. Возвращает: Verdict; None — допуск или срок не заданы (как до
+/// решения 525). Ошибок нет: итог — журнал, хронология и уведомление.
+pub async fn record(
     core: &Core,
     deal_a: &str,
     to: &VenueId,
     coin: &str,
     got: &str,
     tx: &str,
-) -> bool {
+) -> Option<Verdict> {
     let at = At {
         venue: Some(&to.0),
         coin: Some(coin),
@@ -127,7 +163,7 @@ pub(super) async fn record(
         s.decimal("transfer.credit_amount_tolerance_pct", at),
         s.integer("transfer.max_time_s", at),
     ) else {
-        return false;
+        return None;
     };
     let c = Cross {
         hash_b: norm(got),
@@ -152,69 +188,11 @@ pub(super) async fn record(
         r
     };
     super::credit_park::kick(core);
-    let ok = matches!(r.out, Outcome::Applied(_, _, _, x) if x.is_zero());
-    report(core.clone(), r).await;
-    ok
-}
-
-/// Журнал в обе сделки и одно уведомление. Ошибок нет.
-pub(super) async fn report(core: Core, r: Report) {
-    let deps = &core.inner.deps;
-    let (level, code, text, deals) = match &r.out {
-        Outcome::Applied(b, got, _, excess) if excess.is_zero() => (
-            Level::Info,
-            "exec.chain_cross_ok",
-            format!(
-                "{}: монеты сделки {b} проданы сделкой {}; сделка {b} зачислена приходом вывода {} (хеш {}, {got}) — \
-                 перепутаны {}↔{b}, деньги сошлись (решение 525)",
-                r.deal_a, r.deal_a, r.deal_a, r.hash_a, r.deal_a
-            ),
-            json!([r.deal_a, b]),
-        ),
-        Outcome::Applied(b, got, taken, excess) => (
-            Level::Error,
-            "exec.chain_hash_mismatch",
-            format!(
-                "{}: сделка {b} зачислена приходом вывода {} (хеш {}) на {taken} из {got}; излишек {excess} не присвоен \
-                 — остаётся на кошельке, проверьте вручную (решение 525)",
-                r.deal_a, r.deal_a, r.hash_a
-            ),
-            json!([r.deal_a, b]),
-        ),
-        Outcome::OutOfTol(b, got, want) => (
-            Level::Error,
-            "exec.chain_hash_mismatch",
-            format!(
-                "{}: приход вывода {} (хеш {}, {got}) не подходит к ожиданию сделки {b} ({want}) в допуске — не \
-                 присвоен, проверьте вручную (решение 525)",
-                r.deal_a, r.deal_a, r.hash_a
-            ),
-            json!([r.deal_a, b]),
-        ),
-        Outcome::Waiting => {
-            let text = format!(
-                "{}: собственный приход вывода (хеш {}) ждёт сделку, чей приход продан (решение 525)",
-                r.deal_a, r.hash_a
-            );
-            deps.log(
-                Level::Info,
-                "core.transfer_chain",
-                Some(&r.to.0),
-                text,
-                None,
-            )
-            .await;
-            return;
-        }
+    let v = match &r.out {
+        Outcome::Applied(_, _, _, x) if x.is_zero() => Verdict::Settled,
+        Outcome::Waiting => Verdict::Waiting,
+        _ => Verdict::Alarm,
     };
-    deps.log(
-        level,
-        "core.transfer_chain",
-        Some(&r.to.0),
-        &text,
-        Some(json!({ "deals": deals })),
-    )
-    .await;
-    let tg = crate::notify::human::from_core(code, Some(&r.to.0), &text);
-    deps.notify(code, Some(&r.to.0), &tg).await;
+    super::credit_cross_report::report(core.clone(), r).await;
+    Some(v)
 }

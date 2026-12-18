@@ -128,6 +128,8 @@ pub async fn on_change(core: &Core, mut b: BalanceChange) {
             _ => None,
         }
     };
+    // Решение 525 (ревью п. 5): этап «ждём хеш отправителя, кандидатов K» — в хронологию ждущих сделок (интерфейс).
+    stage_waiting(core, &b);
     match note {
         None => external(core, &b).await,
         Some(t) => {
@@ -283,6 +285,39 @@ fn deposit(
             };
             Some(format!("{}: ожидалось {} — {how}", e.deal, e.amount))
         }
+    }
+}
+
+/// Решение 525 (ревью п. 5): поступление ждёт хеш (credit_park.rs) — строка «приход Q (хеш), кандидатов K — ждём хеш
+/// отправителя» в хронологию каждой сделки, чьё ожидание без хеша на этом кошельке этой монеты (отдельной задачей).
+/// Ошибок нет.
+fn stage_waiting(core: &Core, b: &BalanceChange) {
+    let deals: Vec<String> = {
+        let st = lock(core);
+        if !st
+            .parked
+            .iter()
+            .any(|p| super::credit_park::same_event(&p.b, b))
+        {
+            return;
+        }
+        st.list
+            .values()
+            .filter(|e| e.to == b.venue && same_asset(&e.asset, &b.asset) && e.same_wallet(b))
+            .filter(|e| e.tx.is_none() && e.chain_hit.is_none())
+            .map(|e| e.deal.clone())
+            .collect()
+    };
+    let text = format!(
+        "Приход {} {} (хеш {}): кандидатов {} — ждём хеш вывода от отправителя (решение 525)",
+        b.delta,
+        b.asset.ticker,
+        b.tx_hash.as_deref().unwrap_or_default(),
+        deals.len()
+    );
+    for d in deals {
+        let (c, t) = (core.clone(), text.clone());
+        tokio::spawn(async move { super::credit_cross_report::deal_note(&c, &d, &t).await });
     }
 }
 

@@ -5,8 +5,8 @@
 //! exec.chain_hash_mismatch; не получен за срок — Warn и то же уведомление. Сделку не трогаем.
 //! Решение 575: первый ответ — от запроса, начатого в гонке (transfer_race.rs, в задаче tokio): начатый HTTP не
 //! теряется и не повторяется. Перенесено из transfer_chain.rs без изменения текста, кроме этих двух мест.
-//! Решение 525 (Б2): «другая транзакция» — сначала credit_cross::record (перепутанные выводы A↔B); сошлось — без
-//! тревоги и без проверки недостачи A.
+//! Решение 525 (Б2): «другая транзакция» — сначала credit_cross::record (перепутанные выводы A↔B); сошлось или пара
+//! ждёт хеш B — без тревоги и без проверки недостачи A (ревью Р1).
 //! Кто вызывает: transfer_chain.rs (finish).
 //! От чего зависит: transfer_chain_fee.rs (отложенная проверка недостачи), credit_watch.rs (norm), wait.rs, deps.rs.
 //! Настройки: venue.status_poll_ms (отправитель), transfer.max_time_s (получатель и монета).
@@ -138,16 +138,22 @@ pub(super) async fn sender_hash(core: Core, mut c: Check) {
                         None,
                     )
                     .await;
-                } else if !super::credit_cross::record(&core, &c.deal, &c.to, &c.coin, &c.hash, tx)
-                    .await
-                {
-                    // Решение 525 (Б2): сошлось (приход A закрыл ожидание B) — одно сообщение в credit_cross.rs.
-                    let text = format!(
-                        "{head}, а {} отдала хеш вывода {tx} — другая транзакция. Сделку не трогаем, проверьте вручную",
-                        c.from.0
-                    );
-                    report(&core, &c.from, Level::Error, text).await;
-                    if c.created.fee.is_some() {
+                } else {
+                    // Решение 525 (Б2; ревью Р1): перепутанные выводы — сошлось или пара ждёт хеш B — ни тревоги
+                    // «другая транзакция», ни проверки недостачи A (итог даёт credit_cross.rs); не сошлось — тревога
+                    // уже там, недостача — как раньше; допуск или срок не заданы — как до решения 525.
+                    use super::credit_cross::Verdict;
+                    let v =
+                        super::credit_cross::record(&core, &c.deal, &c.to, &c.coin, &c.hash, tx)
+                            .await;
+                    if v.is_none() {
+                        let text = format!(
+                            "{head}, а {} отдала хеш вывода {tx} — другая транзакция. Сделку не трогаем, проверьте вручную",
+                            c.from.0
+                        );
+                        report(&core, &c.from, Level::Error, text).await;
+                    }
+                    if matches!(v, None | Some(Verdict::Alarm)) && c.created.fee.is_some() {
                         super::transfer_chain_fee::shortfall(&core, &c, None).await;
                     }
                 }

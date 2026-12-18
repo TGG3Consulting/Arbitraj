@@ -1,7 +1,8 @@
 //! Файл: venues/bsc_dex/quote/cycle_bases.rs
 //! Что делает: решения 564, 565, 566 (Т4 — база «автоматически»; С4, С5, С6, С7; этап 5 DEX ↔ DEX, 4.3 проекта) — выбор
 //! базы круга (поворота) и сигнал в одном режиме:
-//! - поворот допустим: путь от базы к якорю есть (usd_path.rs); режим кошелька — база ∈ dex_dex.base_tokens; режим
+//! - поворот допустим: путь от базы к якорю есть (usd_path.rs); режим кошелька — база ∈ dex_dex.base_tokens и есть
+//!   хотя бы у одного кошелька списка «DEX ↔ DEX» (суд С-8-1, cycle_held.rs; не прочитано — без этого условия); режим
 //!   займа — у кредиторов dex_dex.lenders есть запас базы (книга flash_book.rs на блоке головы; кредитор, чей контракт
 //!   вызывают шаги круга, исключён — flash_pick.rs busy, И4). Налоги 0/0/0 всех токенов круга (и базы, С7) и
 //!   coin.blocked (С6) проверяет вызывающий для всего круга;
@@ -53,6 +54,8 @@ pub struct Pass<'a> {
     pub cap_usd: Decimal,
     pub native: Option<Decimal>,
     pub bases: &'a [Address],
+    /// Суд С-8-1 (Б1): базы, которые есть у кошельков «DEX ↔ DEX» (cycle_held.rs); None — не прочитаны (не ограничивать).
+    pub held: Option<&'a std::collections::HashSet<Address>>,
     pub lenders: &'a [Lender],
     pub block: u64,
 }
@@ -88,7 +91,8 @@ impl Pass<'_> {
         for s in 0..n {
             let rot = RoutePath { steps: path.steps[s..].iter().chain(&path.steps[..s]).cloned().collect() };
             let base = rot.steps[0].token_in;
-            if !flash && !self.bases.contains(&base) {
+            // Режим кошелька (проект 4.3, суд С-8-1): база ∈ dex_dex.base_tokens И есть хотя бы у одного кошелька.
+            if !flash && (!self.bases.contains(&base) || self.held.is_some_and(|h| !h.contains(&base))) {
                 continue;
             }
             let Some(&d) = dec.get(&base) else { continue };

@@ -181,6 +181,14 @@ pub fn pick_for(
     Err(Skip::Stop(why.unwrap_or_else(|| NO_BORROWER.to_string())))
 }
 
+/// Суд С-8-2 (Н-3): следующий свободный подходящий по режиму кошелёк списка, кроме испробованных `tried`. Ошибок нет.
+pub fn pick_except(core: &Core, v: &VenueId, c: &DexCycle, list: &[String], tried: &[String]) -> Option<DexAccountId> {
+    let flash = c.flash.is_some();
+    list.iter()
+        .find(|w| !tried.contains(w) && fits(core, v, w, flash) && free(core, v, w, flash))
+        .map(|w| DexAccountId(w.clone()))
+}
+
 /// Причина: режим займа, ни у одного кошелька списка нет допущенного заёмщика.
 pub const NO_BORROWER: &str = "ни у одного кошелька DEX ↔ DEX нет допущенного заёмщика FlashCycle — займа нет";
 /// З3: сигнал режима кошелька, а у всех кошельков списка допущен заёмщик — им только сигналы займа.

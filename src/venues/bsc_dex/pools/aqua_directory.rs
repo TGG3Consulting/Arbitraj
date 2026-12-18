@@ -146,3 +146,36 @@ pub(super) fn scan(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[Addres
     }
     out
 }
+
+#[cfg(test)]
+mod universe_flag_tests {
+    use super::*;
+
+    /// Суд С-8-2 (Н-6): пул рынка — ребро есть в книге рынка (запись first_run_dex_2026-11-26/aqua_base_public_order.json:
+    /// программа SwapVM, orderHash, валюты обмена) — lookup одинаков при Ctx::universe = нет и да (книга рынка
+    /// спрашивается раньше книги вселенной); без книги рынка окружение рынка получает отказ.
+    #[test]
+    fn market_offer_same_for_universe_flag() {
+        let rec: Value = serde_json::from_slice(include_bytes!(
+            "../../../../tests/data/first_run_dex_2026-11-26/aqua_base_public_order.json"
+        ))
+        .unwrap();
+        let s = |k: &str| rec[k].as_str().unwrap().to_string();
+        let maker: Address = s("maker").parse().unwrap();
+        let p = Program { maker, traits: s("traits").parse().unwrap(), data: s("data").parse().unwrap() };
+        let h: B256 = s("order_hash").parse().unwrap();
+        let pair: (Address, Address) = (
+            rec["source"]["tokenIn"].as_str().unwrap().parse().unwrap(),
+            rec["source"]["tokenOut"].as_str().unwrap().parse().unwrap(),
+        );
+        let mut book = Book::default();
+        assert!(book.insert(maker, h, Bytes::from(p.abi_encode())) && book.tokens(maker, h, &[pair.0, pair.1]));
+        let roles = Roles { registry: Address::repeat_byte(0xa1), engine: Address::repeat_byte(0xa2) };
+        let chain = u64::from_be_bytes(*b"dexdex8b");
+        let id = aqua::edge(h, pair, false);
+        let seen = |u: bool| lookup(chain, roles, id, pair, &book, u).map(|o| (o.hash, o.first));
+        assert!(seen(false).is_some(), "ребро рынка не найдено в книге рынка");
+        assert_eq!(seen(false), seen(true), "ребро пула рынка зависит от Ctx::universe");
+        assert!(lookup(chain, roles, id, pair, &Book::default(), false).is_none(), "без книги рынка — отказ окружению рынка");
+    }
+}

@@ -7,6 +7,8 @@
 //! (3) Б3: всё задано, владелец запущен, снимка ещё нет (тест не уступал рантайм после ensure — current_thread, первая
 //!     сборка не началась) — путь вселенной НЕ включается, котировка циклов прежняя (рыночный реестр, peer = None);
 //! (4) владелец опубликовал снимок — путь вселенной (реестр вселенной с peer = рыночный реестр);
+//! (4а) суд С-8-5 (П2-5): dex_dex.max_cycles_memory не задана или меньше dex_dex.max_cycles — не готова;
+//! (4б) П2-2: замок памяти прохода занят — решение проверки балансов баз прежнее («не готова» с причиной и «готова»);
 //! (5) Б3/Б4: копия вселенной на якоре CAKE (Tokens::anchored, без записи настройки и без await), снимок собран на
 //!     USDT — прежний путь;
 //! (5а) П2: снимок отстал больше dex.graph_max_lag_ms (настоящая запись пула в реестр вселенной, сон потока без
@@ -72,6 +74,26 @@ async fn universe_path_only_when_ready_to_count() {
     assert!(bg.load().is_some(), "владелец не опубликовал снимок за 10 с");
     assert_eq!(why_not(&p.ctx, &u), None, "снимок на якоре USDT опубликован, а не готова");
     assert!(live(&p.ctx, &u) && on_universe(&p), "вселенная готова и снимок есть, а путь прежний");
+    // (4а) суд С-8-5: dex_dex.max_cycles_memory не задана или меньше dex_dex.max_cycles — не готова (П2-5).
+    set(&p, "dex_dex.max_cycle_len", json!(4)).await;
+    set(&p, "dex_dex.max_cycles", json!(20)).await;
+    let why = why_not(&p.ctx, &u).expect("без dex_dex.max_cycles_memory вселенная не должна быть готова");
+    assert!(why.contains("dex_dex.max_cycles_memory"), "{why}");
+    set(&p, "dex_dex.max_cycles_memory", json!(10)).await;
+    assert!(why_not(&p.ctx, &u).is_some_and(|w| w.contains("dex_dex.max_cycles_memory")), "память меньше max_cycles — готова");
+    set(&p, "dex_dex.max_cycles_memory", json!(200)).await;
+    assert_eq!(why_not(&p.ctx, &u), None, "память задана, а не готова");
+    // (4б) П2-2: замок памяти занят проходом — решение проверки балансов баз прежнее (и «не готова», и «готова»).
+    u.scan.lock().await.held = Some((0, Err("откат balanceOf".into())));
+    let why = why_not(&p.ctx, &u).expect("балансы не прочитаны — вселенная не должна быть готова");
+    let mut busy = u.scan.lock().await;
+    assert_eq!(why_not(&p.ctx, &u), Some(why), "замок занят — решение «не готова» не прежнее");
+    busy.held = None;
+    drop(busy);
+    assert_eq!(why_not(&p.ctx, &u), None, "балансы прочитаны, а не готова");
+    let busy = u.scan.lock().await;
+    assert_eq!(why_not(&p.ctx, &u), None, "замок занят — решение «готова» не прежнее");
+    drop(busy);
     // (5) Б4 (суд С-7-3): якорь другой — копия вселенной с токенами на якоре CAKE (без записи настройки и без await:
     // владелец не успевает пересобрать снимок); снимок собран на USDT — прежний путь.
     let mut u2 = u.clone();

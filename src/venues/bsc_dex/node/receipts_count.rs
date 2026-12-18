@@ -16,11 +16,13 @@ use super::log_rx::LogRx;
 use super::receipts::Feed;
 
 impl Feed {
-    /// Счёт подтверждений ленты включить (`on`) или выключить (см. шапку). Тот же режим — ничего. Ошибок нет.
-    pub(super) fn set_counting(&self, on: bool) {
+    /// Счёт подтверждений ленты включить (`on`) или выключить (см. шапку). Тот же режим — ничего. Возвращает:
+    /// последний разобранный блок ленты под тем же замком (С-2б-6 П6 — номер последователя). Ошибок нет.
+    pub(super) fn set_counting(&self, on: bool) -> Option<u64> {
         let mut s = self.lock();
+        let last = *self.inner.last.borrow();
         if s.counting == on {
-            return;
+            return last;
         }
         s.counting = on;
         self.inner.follow.on.store(on, Ordering::SeqCst);
@@ -31,5 +33,6 @@ impl Feed {
             *tx = ntx;
             *next = nnext;
         }
+        last
     }
 }

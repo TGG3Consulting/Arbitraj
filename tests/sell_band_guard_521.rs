@@ -1,0 +1,69 @@
+//! Файл: tests/sell_band_guard_521.rs
+//! Что делает: сторожа решения 521 (Тигран 13.12.2026: путь сделки не трогать вообще):
+//! 1. файлы пути сделки (trade_ops / trade_seen, sell*, stuck*, relay*, executor*, precheck*, costs*, price_band,
+//!    worst, exec_book*) байт в байт как на базе 62bedc22 (хэши — tests/data/sell_band_521/trade_path_sha256.txt);
+//! 2. в src/core пути sell_band:: / sell_band_cmd:: (проверка коридора продажи) встречаются только в обработчиках ручных кнопок и своих файлах;
+//!    метод шлюза `.sell_band(` — только в core/sell_band.rs;
+//! 3. у 9 бирж решения 521 справочник по-прежнему отдаёт SpotPairState.price_band = None (вход не меняется).
+//! Кто вызывает: cargo test.
+//! От чего зависит: файлы проекта, sha2, hex. Моков нет.
+
+use sha2::{Digest, Sha256};
+
+fn root(rel: &str) -> String {
+    format!("{}/{rel}", env!("CARGO_MANIFEST_DIR"))
+}
+
+#[test]
+fn trade_path_untouched() {
+    let list = std::fs::read_to_string(root("tests/data/sell_band_521/trade_path_sha256.txt")).unwrap();
+    let mut n = 0;
+    for line in list.lines().filter(|l| !l.trim().is_empty()) {
+        let (want, file) = line.split_once(' ').unwrap();
+        let body = std::fs::read(root(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert_eq!(hex::encode(Sha256::digest(&body)), want, "{file} изменён — путь сделки трогать нельзя (решение 521)");
+        n += 1;
+    }
+    assert!(n >= 40, "список пути сделки неполный: {n}");
+}
+
+/// Файлы src/core, где разрешено слово sell_band.
+const ALLOWED: &[&str] = &[
+    "sell_band.rs",
+    "sell_band_cmd.rs",
+    "sell_band_walk.rs",
+    "manual.rs",
+    "manual_halted.rs",
+    "balance_sell.rs",
+    "sale_price.rs",
+    "commands.rs",
+    "mod.rs",
+];
+
+#[test]
+fn sell_band_only_from_buttons() {
+    for e in std::fs::read_dir(root("src/core")).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_none_or(|x| x != "rs") {
+            continue;
+        }
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        let text = std::fs::read_to_string(&p).unwrap();
+        // Свои пути решения 521 (в executor / precheck есть чужое имя tip_sell_band — не о нём).
+        if text.contains("sell_band::") || text.contains("sell_band_cmd::") {
+            assert!(ALLOWED.contains(&name.as_str()), "src/core/{name}: sell_band вне ручных кнопок");
+        }
+        if text.contains(".sell_band(") {
+            assert_eq!(name, "sell_band.rs", "метод шлюза sell_band зовётся из src/core/{name}");
+        }
+    }
+}
+
+#[test]
+fn price_band_none_for_521_venues() {
+    for v in ["htx", "okx", "gate", "bitget", "kucoin", "bingx", "phemex", "kraken", "coinex"] {
+        let t = std::fs::read_to_string(root(&format!("src/venues/{v}/symbols.rs"))).unwrap();
+        assert!(t.contains("price_band: None"), "{v}: SpotPairState.price_band должен быть None");
+        assert!(!t.contains("price_band: Some"), "{v}: правило коридора во входе (решение 521 запрещает)");
+    }
+}

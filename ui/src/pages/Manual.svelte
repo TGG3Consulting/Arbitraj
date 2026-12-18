@@ -70,6 +70,7 @@
   import ErrorText from '../components/ErrorText.svelte';
   import DexDrySwap from '../components/DexDrySwap.svelte';
   import GasConfirm from '../components/GasConfirm.svelte';
+  import SellBand from '../components/SellBand.svelte';
 
   const manual = remote('/api/manual', ['stuck_alert', 'manual', 'deal']);
   let busy = $state(false);
@@ -139,6 +140,8 @@
 <h1>Ручное управление</h1>
 <!-- Решение 497 (M1): вопрос «Продать?» при газе выше потолка (components/GasConfirm.svelte). -->
 <GasConfirm />
+<!-- Решение 521: кнопки, остановленные коридором цены биржи (components/SellBand.svelte). -->
+<SellBand tick={result} />
 <NoData text={manual.noData} />
 <ErrorText text={manual.error} />
 {#if result}<p class={result.ok ? 'ok' : 'err'} role="status">{result.details}</p>{/if}

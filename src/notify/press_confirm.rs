@@ -259,6 +259,8 @@ impl Ctx<'_> {
             let gp = super::press_event::pending(action, Some("Да, продать"), text.clone());
             self.ask("", Some(msg.message_id), gp).await;
         }
+        // Решение 521: ответ «Коридор цены биржи» / показ убытка — вопросы «Продать по рынку», «Лучшая цена» (press_band.rs).
+        self.band_followup(&text, &p.action, msg.message_id).await;
         let mut shown = format!("{base}\n\n{text}");
         if let Some(id) = wait {
             let ended = {

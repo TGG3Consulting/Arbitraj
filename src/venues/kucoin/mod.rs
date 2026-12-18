@@ -57,6 +57,7 @@ pub mod rest;
 pub mod settle_withdraw;
 pub mod sign;
 pub mod subs;
+pub mod sell_band;
 pub mod symbols;
 pub mod symbols_parse;
 pub mod tap;
@@ -232,6 +233,15 @@ impl Venue for Kucoin {
 
     fn id(&self) -> VenueId {
         self.ctx.venue()
+    }
+
+    /// Решение 521: коридор продажи по нажатию человека — sell_band.rs (лучший bid × (1 − priceLimitRate)).
+    async fn sell_band(
+        &self,
+        asset: &Asset,
+    ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+        self.symbols.ensure_fresh(&self.ctx).await?;
+        sell_band::read(&self.ctx, &self.symbols, &asset.ticker)
     }
 
     fn kind(&self) -> VenueKind {

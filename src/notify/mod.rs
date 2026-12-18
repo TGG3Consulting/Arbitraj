@@ -51,6 +51,7 @@ pub mod press_event_exec;
 pub mod press_event_money;
 pub mod press_event_ttl;
 pub mod press_gas;
+pub mod press_band;
 pub mod press_gas_cap;
 pub mod press_record;
 pub mod press_run;

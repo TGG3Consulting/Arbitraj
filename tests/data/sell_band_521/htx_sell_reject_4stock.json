@@ -1,0 +1,10 @@
+{
+ "t_utc": "2026-12-12 04:50:37.566",
+ "c": "rest /v1/order/orders/place",
+ "body": {
+  "status": "error",
+  "err-code": "order-limitorder-price-min-error",
+  "err-msg": "Sell price cannot be lower than 0.00116 USDT",
+  "data": null
+ }
+}

@@ -88,14 +88,16 @@ pub async fn scan(
     let enum_ms = started.elapsed().as_millis() as u64;
     let block = q.heads.latest().map_or(0, |h| h.number);
     let now = Events { checks: q.checks.generation(), settings: ctx.settings.generation(), graph: q.reg.version(), block, gas };
-    let keys = m.due(&now, max_cycles);
+    let lenders = flash::lenders(ctx).unwrap_or_default();
+    let bases = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).unwrap_or_default();
+    // Суд С-8-3: предел кругов — на каждую базу (base_tokens; с кредиторами — любая монета круга, база займа).
+    let per_base: std::collections::HashSet<Address> = bases.iter().copied().collect();
+    let keys = m.due(&now, max_cycles, lenders.is_empty().then_some(&per_base));
     // Суд С-8-1 (Н1): тикеры безымянных токенов кругов — symbol() одной пачкой Multicall3 (pools/universe_meta.rs).
     let toks: Vec<Address> = keys.iter().filter_map(|k| m.kept.get(k)).flat_map(|k| k.steps.iter().map(|s| s.1)).collect();
     super::super::pools::universe_meta::names(ctx, &q.tokens, toks).await;
     let ladder = usd_path::Ladder::new(ctx, g, anchor.token)?;
     let wn = ctx.addr("dex.native_wrapped").ok();
-    let lenders = flash::lenders(ctx).unwrap_or_default();
-    let bases = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).unwrap_or_default();
     // Суды С-8-1 (Б1), С-8-2: базы на кошельках «DEX ↔ DEX» — раз на блок одной пачкой (cycle_held.rs).
     super::cycle_held::refresh(q, &mut m).await;
     let held: super::cycle_held::Held = m.held.as_ref().map_or(Ok(None), |(_, h)| h.clone());

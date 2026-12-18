@@ -70,7 +70,7 @@ pub async fn plan(
     w: Option<DexAccountId>,
     list: &[String],
 ) -> Result<CyclePlan, String> {
-    let Some(first) = w.filter(|_| c.flash.is_none()) else {
+    let Some(first) = w.clone().filter(|_| c.flash.is_none()) else {
         return cycle_plan::plan_as(core, c, None, w).await;
     };
     let next = |tried: &[String]| super::cycle_wallets::pick_except(core, v, c, list, tried);

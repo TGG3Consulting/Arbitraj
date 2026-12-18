@@ -4,8 +4,8 @@
 //! - kept — найденные перебором круги по каноническому ключу (шаги (пул, токен входа)): перебор инкрементальный (только
 //!   через изменившиеся пулы), поэтому круги, чьи пулы не менялись, остаются здесь и считаются каждый проход — ядро
 //!   видит те же сигналы, что при полном переборе; круг, у которого изменился или пропал пул, уходит из памяти и
-//!   находится перебором заново (или нет). Не больше dex_dex.max_cycles готовых и столько же ждущих — лучшие по
-//!   (все стороны глубокие, курс круга);
+//!   находится перебором заново (или нет). Не больше dex_dex.max_cycles готовых и столько же ждущих НА КАЖДУЮ БАЗУ
+//!   (суд С-8-3, как прежний путь) — лучшие по (все стороны глубокие, курс круга);
 //! - ждущий круг (S0w) — отложен НЕ из-за цены: токен не проверен на налоги, пул не допущен к котировке (сверка с
 //!   квотером, крючок, проба), токен в coin.blocked, нет пути к якорю, нет кредитора с запасом, газ съел прибыль.
 //!   Пересчитывается только по СВОЕМУ событию, без таймеров (проверяется в начале прохода — проход будят события
@@ -103,20 +103,36 @@ impl Memory {
         self.kept.insert(key, Kept { steps, rate, deep, wait: None });
     }
 
-    /// Готовые и ждущие с наступившим событием — к расчёту в этом проходе; память урезается до `cap` готовых и `cap`
-    /// ждущих (лучшие по глубине и курсу). Возвращает: ключи к расчёту, лучшие первыми. Ошибок нет.
-    pub fn due(&mut self, now: &Events, cap: usize) -> Vec<Vec<u8>> {
+    /// Готовые и ждущие с наступившим событием — к расчёту в этом проходе. Суд С-8-3 (Г2 review-8): предел
+    /// dex_dex.max_cycles — на КАЖДУЮ базу, как у прежнего пути (cycle_scan.rs: лучшие по курсу круга на базу): круг
+    /// остаётся, если он среди `cap` лучших (все стороны глубокие, курс круга, ключ) хотя бы у одной своей базы из
+    /// `bases` (None — любой токен круга: режим займа берёт базой любую монету); к расчёту — объединение. Отдельно у
+    /// готовых и у ждущих; остальные уходят из памяти. Возвращает: ключи к расчёту, лучшие первыми. Ошибок нет.
+    pub fn due(&mut self, now: &Events, cap: usize, bases: Option<&HashSet<Address>>) -> Vec<Vec<u8>> {
         let order = |m: &HashMap<Vec<u8>, Kept>, waiting: bool| {
             let mut v: Vec<(&Vec<u8>, &Kept)> = m.iter().filter(|(_, k)| k.wait.is_some() == waiting).collect();
             v.sort_by(|a, b| b.1.deep.cmp(&a.1.deep).then(b.1.rate.total_cmp(&a.1.rate)).then(a.0.cmp(b.0)));
-            v.into_iter().map(|(key, _)| key.clone()).collect::<Vec<_>>()
+            // Счёт по базе — по всем лучшим кругам с этой базой (и не оставленным): круг среди cap лучших у базы t,
+            // если лучших кругов с t до него меньше cap.
+            let mut seen: HashMap<Address, usize> = HashMap::new();
+            let mut keep = Vec::new();
+            for (key, k) in v {
+                let toks: HashSet<Address> =
+                    k.steps.iter().map(|s| s.1).filter(|t| bases.is_none_or(|b| b.contains(t))).collect();
+                if toks.iter().any(|t| seen.get(t).copied().unwrap_or(0) < cap) {
+                    keep.push(key.clone());
+                }
+                for t in toks {
+                    *seen.entry(t).or_default() += 1;
+                }
+            }
+            keep
         };
         let (ready, waiting) = (order(&self.kept, false), order(&self.kept, true));
-        for k in ready.iter().skip(cap).chain(waiting.iter().skip(cap)) {
-            self.kept.remove(k);
-        }
-        let mut out: Vec<Vec<u8>> = ready.into_iter().take(cap).collect();
-        for k in waiting.into_iter().take(cap) {
+        let alive: HashSet<&Vec<u8>> = ready.iter().chain(&waiting).collect();
+        self.kept.retain(|k, _| alive.contains(k));
+        let mut out: Vec<Vec<u8>> = ready;
+        for k in waiting {
             if self.kept.get(&k).and_then(|x| x.wait.as_ref()).is_some_and(|(kind, at)| kind.due(at, now)) {
                 out.push(k);
             }

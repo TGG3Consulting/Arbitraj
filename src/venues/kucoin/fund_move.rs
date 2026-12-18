@@ -26,7 +26,7 @@ use serde_json::json;
 use crate::core::types::Asset;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::fund_book::{self, Dest};
-use crate::gateway::fund_book_run::{Move, not_applicable, run_move, search_of};
+use crate::gateway::fund_book_run::{Move, run_move, search_of};
 use crate::gateway::fund_book_scope;
 
 use super::ctx::Ctx;
@@ -106,8 +106,7 @@ pub async fn move_funds(
 
 /// Что делает: перевод через книгу денег сделки (решение 518, gateway/fund_book_run.rs): до POST — шаг Moving, успех —
 /// вся сумма (на main — OnWithdrawAcc, на trade — OnTradingAcc), отказ — шаг снят, без ответа — Unknown и тревога.
-/// Поиска в истории нет: Account Ledgers (https://www.kucoin.com/docs-new/rest/account-info/account-funding/get-account-ledgers-spot-margin)
-/// не описывает значения полей записи перевода и не отдаёт наш clientOid — до записанного ответа API (docs/TASKS.md).
+/// Неизвестный исход — поиск в журнале счёта (fund_lookup.rs, Account Ledgers) не дольше fund.unknown_search_s.
 /// Принимает: тикер, сумму, счета. Возвращает: (текст, orderId). Ошибки: как post_move, запись книги занята.
 async fn move_funds_with_receipt(
     ctx: &Ctx,
@@ -135,7 +134,7 @@ async fn move_funds_with_receipt(
     };
     let search = search_of(&ctx.settings, ctx.at());
     let sent = post_move(ctx, ticker, amount, (from, to), oid);
-    run_move(mv, sent, not_applicable, search).await.map_err(|e| ctx.tag(e))
+    run_move(mv, sent, |q| super::fund_lookup::lookup(ctx, q), search).await.map_err(|e| ctx.tag(e))
 }
 
 /// Что делает: один POST Flex Transfer INTERNAL (https://www.kucoin.com/docs-new/api-3470147).

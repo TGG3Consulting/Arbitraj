@@ -36,6 +36,7 @@
 | wallet.rs, networks_crawl.rs, networks_parse.rs | сети монет по одной (chainCfg + asset/info), фоновый круг | #query-deposit-chain-settings, #query-withdraw-chain-settings |
 | deposit_addr.rs, deposits.rs, transfers.rs, history.rs | адрес депозита (решение 411 — память под отпечатком ключа API, gateway/addr_book.rs), депозиты по хешу, вывод и его статус | #query-deposit-address-information, #create-withdraw-request |
 | fund_move.rs | перевод CONTRACT → SPOT после депозита (по настройке) | #transfer-between-wallets-within-an-account |
+| fund_lookup.rs | решение 518: поиск своего перевода при неизвестном исходе в истории переводов | #query-account-wallet-transfer-history |
 | account.rs, all_balances.rs | балансы спота, «Проверить подключение», все счета | #query-wallets, #query-wallets-2, #query-asset |
 | user_stream.rs, user_stream_conn.rs, wallet_update.rs | поток аккаунта wallet-order (баланс) | #subscribe-wallet-order |
 

@@ -48,10 +48,8 @@ pub async fn to_spot(
 }
 
 /// Решение 518: перевод через книгу денег сделки (gateway/fund_book_run.rs): Moving до POST, успех — вся сумма
-/// (OnTradingAcc), отказ — шаг снят, без ответа — Unknown и тревога. Поиска в истории нет: Query account wallet transfer
-/// history GET /wallets/account/transfer (https://phemex-docs.github.io/#query-account-wallet-transfer-history) не
-/// описывает значения status записи и лимит запросов, своего ID у перевода нет — до записанного ответа API
-/// (docs/TASKS.md). Принимает: справочник, тикер, сумму, счета. Возвращает: текст. Ошибки: как post_move.
+/// (OnTradingAcc), отказ — шаг снят, без ответа — Unknown и поиск в истории (fund_lookup.rs, wallet transfer history).
+/// Принимает: справочник, тикер, сумму, счета. Возвращает: текст. Ошибки: как post_move.
 pub async fn move_funds(
     ctx: &Ctx,
     symbols: &Symbols,
@@ -64,7 +62,8 @@ pub async fn move_funds(
     let mv = run::to_trading(&ctx.venue().0, ticker, (from, to), amount);
     let search = run::search_of(&ctx.settings, ctx.at());
     let sent = post_move(ctx, symbols, ticker, amount, from, to);
-    run::run_text(mv, sent, run::not_applicable, search).await
+    let lookup = |q| super::fund_lookup::lookup(ctx, q);
+    run::run_text(mv, sent, lookup, search).await
 }
 
 /// Что делает: один перевод между счетами.

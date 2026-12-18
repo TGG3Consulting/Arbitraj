@@ -82,7 +82,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     });
     let path = "/api/v3/withdrawals";
     // Решение 518: метка вывода — в книге ДО POST (сверка после перезапуска — только по точной метке).
-    let guard = fund_book_withdraw::begin(&key, &remark).map_err(|e| ctx.tag(e))?;
+    let guard = fund_book_withdraw::begin(&key, &remark, &req).map_err(|e| ctx.tag(e))?;
     let sent = rest::signed(
         ctx,
         Method::POST,

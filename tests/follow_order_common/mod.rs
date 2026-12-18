@@ -65,7 +65,7 @@ async fn round(
     // живы, но не читаются (раздача последователя идёт полностью).
     let (mut keep, mut starts, mut follower) = (Vec::new(), None, None);
     if let Some((ctx, batches)) = follow {
-        let f = feed.follower(EventsLag::default(), Some(ctx.clone()));
+        let f = feed.follower(EventsLag::default(), ctx.clone());
         starts = Some(f.watch_starts());
         for _ in 0..batches {
             let h = f.open_idle();
@@ -141,6 +141,13 @@ async fn round(
     r
 }
 
+/// Срок ожидания читателей рынка последователем (С-2б-5: без него блок не разбирается) — с большим запасом: читатели
+/// теста — переносчики, срок здесь не должен сработать. Ошибок нет (паника теста — настройка не записалась).
+pub async fn wait_set(ctx: &Ctx) {
+    let at = arb::settings::scope::Scope::Venue("bsc_dex".into());
+    ctx.settings.set("dex_dex.follow_wait_max_ms", at, Some(json!(60_000)), "тест").await.unwrap();
+}
+
 /// Ждёт `w` логов блока `n` у читателей рынка (учёт — число и последний момент по блокам). Ошибок нет.
 async fn take(
     rx: &mut tokio::sync::mpsc::UnboundedReceiver<(u64, Instant)>,
@@ -156,7 +163,7 @@ async fn take(
     }
 }
 
-/// Проверка С-2б-3 п. 3 (см. шапку): `ctx` — окружение с cpu.threads_max. Возвращает: строку замера (медиана/p99, мкс).
+/// Проверка С-2б-3 п. 3 (см. шапку): `ctx` — окружение с cpu.threads_max и сроком (wait_set). Возвращает: строку замера (медиана/p99, мкс).
 /// Ошибки: паника теста — блок не начат, начат раньше получения рынком, политика потока не понижена.
 pub async fn check(blocks: &[(u64, Vec<Value>)], market: &[Value], universe: &[Value], ctx: &Ctx) -> String {
     let (mut line, mut policy) = (String::new(), None);

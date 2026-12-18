@@ -39,6 +39,18 @@ use super::events_lag::EventsLag;
 use super::log_rx::Unread;
 use super::receipts::Feed;
 
+/// Срок ожидания читателей рынка потоком последователя (мс; С-2б-4, С-2б-5).
+pub const FOLLOW_WAIT_KEY: &str = "dex_dex.follow_wait_max_ms";
+
+/// Срок ожидания читателей рынка (С-2б-5: без него служба вселенной не стартует — pools/universe.rs ready, и блок
+/// не разбирается — receipts_follow_run.rs). Возвращает: мс. Ошибки: NotConfigured — не задана или 0.
+pub fn follow_wait_ms(ctx: &Ctx) -> crate::gateway::errors::GatewayResult<u64> {
+    match ctx.int(FOLLOW_WAIT_KEY)? {
+        0 => Err(ctx.not_set(FOLLOW_WAIT_KEY, format!("{FOLLOW_WAIT_KEY} должна быть больше нуля"))),
+        ms => Ok(ms),
+    }
+}
+
 /// Событие рыночной ленты для последователя.
 pub enum Ev {
     /// Логи блока (уже разосланы рынку) и номер блока.
@@ -65,8 +77,8 @@ pub struct Follow {
 
 impl Feed {
     /// Последователь этой ленты со своим признаком отставания `lag` (см. шапку); `ctx` — настройки (предел счёта,
-    /// срок ожидания, пауза пересоздания) и журнал; None — без них (тесты порядка раздачи). Ошибок нет.
-    pub fn follower(&self, lag: EventsLag, ctx: Option<Ctx>) -> Feed {
+    /// срок ожидания, пауза пересоздания) и журнал. Ошибок нет.
+    pub fn follower(&self, lag: EventsLag, ctx: Ctx) -> Feed {
         let f = Feed::with_lag(lag);
         // Своей задачи ленты нет: Feed::open её не запускает; «сброс» снимает задача последователя.
         f.inner.started.store(true, Ordering::SeqCst);

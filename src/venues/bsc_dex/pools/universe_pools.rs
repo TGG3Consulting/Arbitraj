@@ -43,7 +43,7 @@ pub fn build(p: &Parts, u: &Universe, out: mpsc::Sender<MarketEvent>, link: Opti
         // рынка пачек вселенной не видят (Б1, Б2).
         Some(l) => {
             u.lag.on_clear(signals.ready.clone());
-            (l.heads.clone(), l.feed.follower(u.lag.clone(), Some(ctx.clone())), u.lag.clone())
+            (l.heads.clone(), l.feed.follower(u.lag.clone(), ctx.clone()), u.lag.clone())
         }
         None => {
             u.lag.on_clear(signals.ready.clone());

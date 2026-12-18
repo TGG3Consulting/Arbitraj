@@ -55,6 +55,16 @@ pub async fn aggregate(ctx: &Ctx, mc: Address, calls: &[(Address, Bytes)]) -> Ga
     multicall::decode(&out, calls.len()).map_err(|e| ctx.tag(e))
 }
 
+/// Пачки служб по `batch` вызовов (этап 2в: вызовов куска может быть больше пачки — монеты Curve, токены пулов).
+/// Ошибки: узел, BadResponse.
+pub async fn chunked(ctx: &Ctx, mc: Address, batch: usize, calls: &[(Address, Bytes)]) -> GatewayResult<Vec<Answer>> {
+    let mut got = Vec::with_capacity(calls.len());
+    for part in calls.chunks(batch.max(1)) {
+        got.extend(aggregate(ctx, mc, part).await?);
+    }
+    Ok(got)
+}
+
 /// Число пар фабрики (allPairsLength). Ошибки: узел, ответ не по ABI.
 pub async fn pairs_len(ctx: &Ctx, factory: Address) -> GatewayResult<u64> {
     let n: U256 = call::view(ctx, factory, &IUniV2Enum::allPairsLengthCall {}, "latest").await?;
@@ -115,6 +125,8 @@ pub async fn hub_pairs(
                 block,
                 live: true,
                 id: None,
+                multi: false,
+                cand: None,
             })
         })
         .collect())
@@ -174,6 +186,8 @@ pub async fn step(
                 block,
                 live: true,
                 id: None,
+                multi: false,
+                cand: None,
             })
         })
         .collect();

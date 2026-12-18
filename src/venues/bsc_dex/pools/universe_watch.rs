@@ -2,7 +2,7 @@
 //! Что делает: решение 563 (этап 2б DEX ↔ DEX, 4.1.4 проекта «наблюдатели новых пулов» — Г-8) — новые пулы вселенной
 //! в реальном времени: одна подписка logs на события создания ВСЕХ источников хвоста (universe_tail.rs sources — адреса
 //! фабрик и менеджеров массивом, topic0 массивом) БЕЗ фильтра по токену (любая пара — С3; у рынка created.rs фильтрует по
-//! монетам подписки и встречному токену). Событие → пул (universe_tail.rs parse — тот же разбор) → SQLite (источник
+//! монетам подписки и встречному токену). Событие → пул (universe_tail.rs resolve — тот же разбор) → SQLite (источник
 //! «хвост») → канал найденного (предотбор и подключение — universe_live.rs). Источник событий — как у пулов
 //! (bsc.pool_events_source: WebSocket или общая лента квитанций — Link::open). Изменение dex.* или источника — подписка
 //! пересобирается; обрыв — пауза venue.ws_reconnect_pause_ms и заново.
@@ -77,7 +77,9 @@ async fn session(p: &Pools, srcs: &[Source], found: &mpsc::Sender<Vec<UniPool>>)
         if log.removed {
             continue;
         }
-        let pools = universe_tail::parse(&p.ctx, srcs, std::slice::from_ref(&log));
+        // Этап 2в: и особые виды (universe_special.rs) — хабы: якорь вселенной и обёртка натива.
+        let hubs: Vec<Address> = p.tokens.usdt(&p.ctx).ok().into_iter().chain(p.ctx.addr("dex.native_wrapped").ok()).collect();
+        let pools = universe_tail::resolve(&p.ctx, &hubs, srcs, std::slice::from_ref(&log)).await;
         if pools.is_empty() {
             continue;
         }

@@ -6,14 +6,12 @@
 //! - uni_last — место чтения по (вид, источник): у перечисления — следующий индекс allPairs, у хвоста — следующий блок;
 //! - uni_on — пул прошёл предотбор по ликвидности (universe_screen.rs) — после перезапуска и пересборки сеанса
 //!   подключается снова (universe_attach.rs), без повторного предотбора; тело — запись пула (как uni_pool), чтобы не
-//!   читать все пулы вида (миллионы у V2 BSC).
+//!   читать все пулы вида (миллионы у V2 BSC);
+//! - uni_sleep (этап 2в) — пул ниже порога предотбора; id — адрес (у синглтона — PoolId), тело — пулы адреса (по парам):
+//!   событие добавления ликвидности (universe_wake.rs) находит их одним чтением по ключам.
 //!
-//! Этап 2б (суд по review-2 п. 5.2): всё это — в ОТДЕЛЬНОМ файле universe.sqlite со своим соединением
-//! (storage/universe_db.rs), а не в основной базе учёта (venue_state): запись миллионов пар не стоит в очереди основной
-//! базы.
-//!
-//! Порядок записи: сначала пулы куска, потом место — сбой между ними лишь заставит перечитать кусок (повтор
-//! идемпотентен: та же запись по тому же id). Старый бинарь файл universe.sqlite не открывает.
+//! Этап 2б (review-2 п. 5.2): всё это — в ОТДЕЛЬНОМ файле universe.sqlite со своим соединением (storage/universe_db.rs).
+//! Порядок записи: пулы куска, потом место — сбой между ними лишь заставит перечитать кусок (та же запись по id).
 //! Кто вызывает: pools/universe_enum.rs, pools/universe_tail.rs, pools/universe_import.rs, pools/universe.rs.
 //! От чего зависит: ctx.rs, storage/universe_db.rs, serde.
 //! Настройки: нет.
@@ -32,6 +30,7 @@ const POOL: &str = "uni_pool";
 const LAST: &str = "uni_last";
 /// Вид записи «пул прошёл предотбор» (id — «вид:адрес» или «вид:PoolId» у синглтонов).
 const ON: &str = "uni_on";
+const SLEEP: &str = "uni_sleep";
 
 /// Источник пула вселенной.
 pub const SRC_ENUM: &str = "enum";
@@ -53,17 +52,37 @@ pub struct UniPool {
     pub block: u64,
     /// Оба резерва > 0 на момент чтения (у хвоста и импорта — true до предотбора).
     pub live: bool,
-    /// Синглтоны (V4, Infinity): PoolId в менеджере `address` (этап 2б); у пулов со своим адресом — None.
+    /// Синглтоны (V4, Infinity): PoolId в менеджере `address`; у пулов со своим адресом — None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<alloy_primitives::B256>,
+    /// Этап 2в: пара многотокенного пула (Balancer, Curve и др., 3+ токена) — запись на пару, ключ с парой; ссылка —
+    /// PoolRef::Multi при dex.multi_pair = да у DEX (multi_pair.rs). У пулов двух токенов — false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multi: bool,
+    /// Этап 2в: ключ пула для проверки, если это не адрес пула (пара справочника Bancor «a/b», PoolId пула Infinity
+    /// Stable в крючке): проверка и подключение — по нему, без предотбора (universe_state.rs Direct).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cand: Option<String>,
 }
 
 impl UniPool {
     /// Ключ записи: «вид:адрес» или «вид:PoolId» у синглтонов. Ошибок нет.
     pub fn key(&self) -> String {
+        if let Some(c) = &self.cand {
+            return format!("{}:{c}|{:#x}|{:#x}", self.family, self.token0, self.token1);
+        }
+        match (self.id, self.multi) {
+            (Some(id), _) => format!("{}:{id:#x}", self.family),
+            (None, true) => format!("{}:{:#x}|{:#x}|{:#x}", self.family, self.address, self.token0, self.token1),
+            (None, false) => format!("{}:{:#x}", self.family, self.address),
+        }
+    }
+
+    /// Ключ спящего: PoolId синглтона или адрес пула (как в событии добавления ликвидности). Ошибок нет.
+    pub fn sleep_key(&self) -> String {
         match self.id {
-            Some(id) => format!("{}:{id:#x}", self.family),
-            None => format!("{}:{:#x}", self.family, self.address),
+            Some(id) => format!("{id:#x}"),
+            None => format!("{:#x}", self.address),
         }
     }
 }
@@ -73,7 +92,7 @@ fn db(ctx: &Ctx) -> GatewayResult<UniDb> {
     universe_db::of(ctx.journal.db()).map_err(|e| internal(ctx, "universe.sqlite", e))
 }
 
-/// Ошибка базы с текстом для журнала. Ошибок нет.
+/// Ошибка базы с текстом для журнала.
 fn internal(ctx: &Ctx, what: &str, e: impl std::fmt::Display) -> crate::gateway::errors::GatewayError {
     ctx.err(ErrorCode::Internal, format!("вселенная DEX ↔ DEX, SQLite ({what}): {e}"))
 }
@@ -142,4 +161,40 @@ pub async fn on_pools(ctx: &Ctx, family: &str) -> GatewayResult<Vec<UniPool>> {
     rows.into_iter()
         .map(|(id, body)| serde_json::from_str(&body).map_err(|e| internal(ctx, &id, e)))
         .collect()
+}
+
+/// Отмечает спящих (ниже порога предотбора): по ключу sleep_key — список пулов (пары одного адреса вместе; повтор —
+/// та же запись). Ошибки: Internal — база.
+pub async fn set_sleep(ctx: &Ctx, pools: &[UniPool]) -> GatewayResult<()> {
+    let mut by: std::collections::BTreeMap<String, Vec<&UniPool>> = Default::default();
+    for p in pools {
+        by.entry(p.sleep_key()).or_default().push(p);
+    }
+    let mut rows = Vec::with_capacity(by.len());
+    for (k, list) in by {
+        rows.push((k, serde_json::to_string(&list).map_err(|e| internal(ctx, "uni_sleep", e))?));
+    }
+    if rows.is_empty() {
+        return Ok(());
+    }
+    db(ctx)?.save_many(ctx.place.id, SLEEP, rows).await.map_err(|e| internal(ctx, "uni_sleep", e))
+}
+
+/// Спящие пулы по ключам `keys` одним обращением к universe.sqlite; нет — пусто. Ошибки: Internal — база, разбор.
+pub async fn sleeping(ctx: &Ctx, keys: Vec<String>) -> GatewayResult<Vec<UniPool>> {
+    let got = db(ctx)?.load_many(ctx.place.id, SLEEP, keys).await.map_err(|e| internal(ctx, "uni_sleep", e))?;
+    let mut out = Vec::new();
+    for (k, b) in got {
+        out.extend(serde_json::from_str::<Vec<UniPool>>(&b).map_err(|e| internal(ctx, &k, e))?);
+    }
+    Ok(out)
+}
+
+/// Снимает пулы адресов `keys` из спящих (прошли предотбор): пустой список по ключу. Ошибки: Internal — база.
+pub async fn clear_sleep(ctx: &Ctx, keys: Vec<String>) -> GatewayResult<()> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let rows = keys.into_iter().map(|k| (k, "[]".to_string())).collect();
+    db(ctx)?.save_many(ctx.place.id, SLEEP, rows).await.map_err(|e| internal(ctx, "uni_sleep", e))
 }

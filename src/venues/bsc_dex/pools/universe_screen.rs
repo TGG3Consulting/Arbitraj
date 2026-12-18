@@ -9,11 +9,12 @@
 //! длиннее — по мере подключения; quote/usd_path.rs этапа 5 заменит). Порядок волн даёт курсы хабов раньше прочих:
 //! волна 0 (пары хабов, в т.ч. якорь–обёртка натива) идёт первой. Пул без курса обоих токенов — «не оценён»: повтор в
 //! том же куске после курсов куска, затем — в конце прохода волн (universe_live.rs).
-//! Синглтоны (V4, Infinity: баланс менеджера — общий на все пулы) предотбором по балансу не оцениваются — считаются
-//! (UniStatus.singletons), остаются в SQLite; их подключение по чтению состояния своим читателем вида — не сделано
-//! (docs/TASKS.md).
-//! Кто вызывает: pools/universe_live.rs.
-//! От чего зависит: ctx.rs, num.rs, tokens.rs, pools/universe_enum.rs (aggregate), pools/universe_store.rs (UniPool).
+//! Этап 2в: виды, чьи токены лежат не на адресе пула (V4 и Infinity CL/Bin — менеджер, Balancer V2/V3 — хранилище),
+//! оцениваются по состоянию своим читателем вида (universe_state.rs): те же курсы и порог; пул с нативной валютой
+//! (С11) не оценивается (UniStatus.singletons); Bancor V3 — без предотбора. Спящие — в uni_sleep (universe_store.rs):
+//! их будит событие добавления ликвидности (universe_wake.rs).
+//! Кто вызывает: pools/universe_live.rs, universe_wake.rs.
+//! От чего зависит: ctx.rs, num.rs, tokens.rs, pools/{universe_enum (aggregate), universe_state, universe_store}.rs.
 //! Настройки: dex.min_pool_liquidity_usd, dex_dex.universe_batch (размер пачки) [bsc_dex].
 //!
 //! ERC-20 balanceOf / decimals — https://eips.ethereum.org/EIPS/eip-20 .
@@ -31,6 +32,7 @@ use super::super::ctx::Ctx;
 use super::super::num;
 use super::super::tokens::Tokens;
 use super::universe_enum::{Answer, aggregate};
+use super::universe_state::{self, Kind};
 use super::universe_store::UniPool;
 
 alloy::sol! {
@@ -73,7 +75,9 @@ pub struct Verdict {
     pub asleep: usize,
     /// Без курса обоих токенов.
     pub unpriced: Vec<UniPool>,
-    /// Синглтоны — без предотбора по балансу.
+    /// Ниже порога — сами пулы (для uni_sleep — пробуждение по событию добавления ликвидности).
+    pub sleepers: Vec<UniPool>,
+    /// Не оцениваются (нативная валюта V4 — С11, нет настройки читателя вида).
     pub singletons: usize,
 }
 
@@ -87,6 +91,7 @@ pub fn judge(prices: &Prices, pools: Vec<(UniPool, Option<(Decimal, Decimal)>)>,
         for (p, bal) in std::mem::take(&mut list) {
             let Some((b0, b1)) = bal else {
                 v.asleep += 1;
+                v.sleepers.push(p);
                 continue;
             };
             // Переполнение Decimal (огромный баланс × курс) — оценка вне разумного: пул не подключается.
@@ -102,14 +107,11 @@ pub fn judge(prices: &Prices, pools: Vec<(UniPool, Option<(Decimal, Decimal)>)>,
                     continue;
                 }
             };
-            let Some(usd) = usd else {
+            let Some(usd) = usd.filter(|u| *u >= min && !u.is_zero()) else {
                 v.asleep += 1;
+                v.sleepers.push(p);
                 continue;
             };
-            if usd < min || usd.is_zero() {
-                v.asleep += 1;
-                continue;
-            }
             // Курс токена без курса — от этого пула (половина ликвидности ÷ его баланс).
             let half = usd / Decimal::TWO;
             // Нулевой баланс — checked_div даёт None, курс не учится.
@@ -137,9 +139,21 @@ pub async fn screen(
     pools: Vec<UniPool>,
 ) -> GatewayResult<Verdict> {
     let min = ctx.dec("dex.min_pool_liquidity_usd")?;
-    let (single, plain): (Vec<UniPool>, Vec<UniPool>) = pools.into_iter().partition(|p| p.id.is_some());
+    let mut plain = Vec::new();
+    let mut state = Vec::new();
+    let mut direct = Vec::new();
+    let mut skipped = 0;
+    for p in pools {
+        match universe_state::kind(ctx, &p) {
+            Kind::Erc20 => plain.push(p),
+            Kind::Direct => direct.push(p),
+            Kind::Skip => skipped += 1,
+            k => state.push((p, k)),
+        }
+    }
     let unknown: Vec<Address> = plain
         .iter()
+        .chain(state.iter().map(|x| &x.0))
         .flat_map(|p| [p.token0, p.token1])
         .collect::<HashSet<_>>()
         .into_iter()
@@ -161,12 +175,12 @@ pub async fn screen(
             tokens.remember_decimals(*t, d);
         }
     }
+    let whole = |t: Address, v: U256| num::to_decimal(v, tokens.decimals_known(t)?);
     let amount = |t: Address, a: &Answer| -> Option<Decimal> {
-        let v: U256 = IUniErc20::balanceOfCall::abi_decode_returns(a.as_ref().ok()?).ok()?;
-        num::to_decimal(v, tokens.decimals_known(t)?)
+        whole(t, IUniErc20::balanceOfCall::abi_decode_returns(a.as_ref().ok()?).ok()?)
     };
     let rest = &got[unknown.len()..];
-    let read: Vec<(UniPool, Option<(Decimal, Decimal)>)> = plain
+    let mut read: Vec<(UniPool, Option<(Decimal, Decimal)>)> = plain
         .into_iter()
         .zip(rest.chunks(2))
         .map(|(p, a)| {
@@ -174,7 +188,13 @@ pub async fn screen(
             (p, b)
         })
         .collect();
+    let raw = universe_state::read(ctx, mc, batch, &state).await?;
+    for ((p, _), r) in state.into_iter().zip(raw) {
+        let b = r.and_then(|(x, y)| whole(p.token0, x).zip(whole(p.token1, y)));
+        read.push((p, b));
+    }
     let mut v = judge(prices, read, min);
-    v.singletons = single.len();
+    v.on.extend(direct.into_iter().map(|p| (p, Decimal::ZERO)));
+    v.singletons = skipped;
     Ok(v)
 }

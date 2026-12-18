@@ -8695,3 +8695,15 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - `venue.enabled` (биржи) и маппинг кошельков биржи на сети — по ним вселенная решает «экземпляр с биржами» (universe_link.rs cex_configured): биржа сети включена — вселенная ждёт подписку на рынок и берёт общие голову и ленту, своих не запускает; бирж нет — свои.
 - `venue.ws_reconnect_pause_ms`, `bsc.pool_events_source` — и наблюдатель новых пулов вселенной (pools/universe_watch.rs: события создания всех источников, любая пара); при `receipts` и подписке на рынок — общая лента рынка (фильтры вселенной добавляются в неё), без рынка — своя лента вселенной.
 - `dex.logs_block_batch`, `dex.factory`, `dex.pool_manager`, `dex.vault` [DEX] — хвост вселенной теперь по всем видам с токенами в событии (V2, V3, Algebra, Solidly, V4/Infinity и др.) и Balancer V2 (TokensRegistered хранилища dex.vault — пулы двух токенов), одно место чтения на все источники.
+
+## DEX ↔ DEX без бирж, этап 2в (dexdex/2c-universe): существующие настройки, которые вселенная читает по-новому
+
+Новых настроек нет.
+- `dex.state_view` [uniswap_v4] — и предотбор пулов Uniswap V4 вселенной (pools/universe_state.rs: getSlot0 + getLiquidity → виртуальные резервы). Не задана — пулы V4 вселенной не оцениваются и не подключаются (счётчик «не оценивается» на экране вселенной), как у рынка без неё.
+- `dex.vault` [Balancer V2 / V3] — и предотбор пулов Balancer вселенной (V2 — getPoolTokens(poolId), V3 — getPoolTokenInfo(пул) хранилища). Не задана — пулы не оцениваются.
+- `dex.pool_manager` [Infinity CL / Bin] — менеджер, у которого читается состояние пула (CL — getSlot0/getLiquidity, Bin — getSlot0 + getBin активной корзины).
+- `dex.min_pool_liquidity_usd` — тот же порог и для синглтонов/пулов хранилищ (оценка по состоянию вида); пул ниже порога — «спит» (uni_sleep в universe.sqlite) и будится событием добавления ликвидности (pools/universe_wake.rs).
+- `dex.factory` [DEX не вида V2] — и перечисление пулов вселенной по состоянию (pools/universe_registry.rs): функция перечисления — та, что ответила на узле (allPairs, allPools, pool_list, getLBPairAtIndex, lookup, poolsSlice); ни одна не ответила — у фабрики только хвост событий.
+- `dex.multi_pair` [DEX многотокенного вида] — и ссылка пар многотокенного пула вселенной: да — запись на каждую пару (PoolRef::Multi), как у рынка; не задана / нет — одна пара на пул (первая прошедшая проверку).
+- `venue.ws_reconnect_pause_ms`, `bsc.pool_events_source` — и подписка пробуждения спящих (темы добавления ликвидности всех подключённых видов без фильтра адреса).
+- `dex.native_wrapped` [bsc_dex] — и встречный «хаб» особых видов со справочником пар (Bancor, Uniswap V1) в хвосте вселенной (вместе с якорем вселенной).

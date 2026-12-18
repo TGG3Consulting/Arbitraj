@@ -52,12 +52,19 @@ pub struct UniStatus {
     /// Найдено в SQLite по видам: (вид, источник, найдено, место чтения, всего — у перечисления).
     pub found: Vec<(String, String, usize, u64, Option<u64>)>,
     /// Этап 2б: предотбор (universe_screen.rs) — подключено к слушателям вселенной / спит (ликвидность ниже порога) /
-    /// не оценено (нет курса ни одного токена) / синглтонов без предотбора; голова и лента — общие с рынком или свои.
+    /// не оценено (нет курса ни одного токена) / не оценивается (этап 2в: нативная валюта V4 — С11, нет настройки
+    /// читателя вида — universe_state.rs); голова и лента — общие с рынком или свои; разбужено событием добавления
+    /// ликвидности (этап 2в, universe_wake.rs).
     pub attached: usize,
     pub asleep: usize,
     pub unpriced: usize,
     pub singletons: usize,
     pub shared_head: bool,
+    pub woken: usize,
+    /// Пробуждения (universe_wake.rs): ключей не взято сверх предела отложенных (пул оценит следующее событие
+    /// добавления ликвидности) / ждёт в отложенных (канал пробуждения был полон).
+    pub wake_dropped: usize,
+    pub wake_waiting: usize,
 }
 
 /// Вселенная площадки (дешёво клонируется).
@@ -84,6 +91,8 @@ pub struct Universe {
     pub own: Arc<AtomicBool>,
     /// Курсы токенов предотбора (universe_screen.rs) — переживают пересборку сеанса.
     pub prices: super::pools::universe_screen::Prices,
+    /// Этап 2в (П2): отложенные ключи пробуждения спящих — переживают пересборку сеанса и смену настроек.
+    pub wake_later: super::pools::universe_wake_defer::Later,
 }
 
 /// Ячейка вселенной в Parts: пусто до первого запуска службы.
@@ -127,6 +136,7 @@ impl Parts {
                     changed: Default::default(),
                     own: Default::default(),
                     prices: Default::default(),
+                    wake_later: Default::default(),
                 }
             })
             .clone()

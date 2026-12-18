@@ -143,7 +143,7 @@ async fn bot_sell_plus_sold_manually_returns_bot_part() {
 }
 
 #[tokio::test]
-async fn fully_manual_has_no_return_and_text_without_retry() {
+async fn fully_manual_retry_available_521() {
     let (core, j) = start(&dir("b224man"), None).await;
     arb::core::ledger::save(&core, &pit("b2PIT", false)).await;
     sold_manually(&core, "b2PIT", "44.93").await.unwrap();
@@ -161,8 +161,8 @@ async fn fully_manual_has_no_return_and_text_without_retry() {
         .into_iter()
         .find(|r| r.key == "u.b2PIT")
         .unwrap();
-    assert!(rec.button("usdt_retry").unwrap().disabled.is_some());
-    // Решение 224: недоступную «Перегнать» текст не предлагает — только «Перегнано вручную».
-    assert!(!rec.text.contains("«Перегнать»"), "{}", rec.text);
+    // Решение 521 (Тигран 13.12.2026, меняет 100/224): после «Продано вручную» «Перегнать» доступна — бот перегоняет
+    // введённую человеком сумму; «Перегнано вручную» остаётся.
+    assert!(rec.button("usdt_retry").unwrap().disabled.is_none());
     assert!(rec.text.contains("«Перегнано вручную»"), "{}", rec.text);
 }

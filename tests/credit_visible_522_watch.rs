@@ -2,8 +2,8 @@
 //! Что делает: решение 522, часть «после предела» (core/credit_visible_watch.rs, credit_visible_resume.rs) на живом
 //! случае MCRT 12.12 через настоящие пути ядра и адаптер HTX на стенде (tests/credit_visible_522_live): ожидание вышло
 //! по пределу на пыли (#701) → доля пыль → алерт человеку (manual::raise_alert, как у бота) → стенд отдаёт #702:
-//! 7) сторож снимает алерт и возвращает сделку: доля = запись 37875.9717;
-//! 8) человек нажал «Беру на себя» (Core::command) — сторож снят, сделка не тронута;
+//! 7) сторож снимает алерт и возвращает сделку: доля = запись 37875.9717, одно сообщение deal.credit_visible;
+//! 8) человек нажал «Беру на себя» (Core::command) — сторож снят, сделка не тронута, сообщений нет;
 //! 9) алерт с восстановлением баланса — не трогаем;
 //! 10) прибавка больше записи (2 × запись) — не возвращаем, Warn;
 //! 11) у копии сделки в алерте остаток «не присвоено» — решается credit_rest::for_button, запись зачисления не
@@ -32,6 +32,13 @@ async fn after(name: &str, id: &str) -> (Core, Stand, String) {
         v("transfer.credit_visible_wait_ms", 1500),
         v("venue.status_poll_ms", 300),
         v("transfer.max_time_s", 30),
+        // Событие выключено — dispatch пишет его в журнал одной записью вида deal.credit_visible (решение 251):
+        // так тест считает сообщения, не отправляя в Telegram.
+        (
+            "notify.event.enabled",
+            Scope::Event("deal.credit_visible".into()),
+            json!(false),
+        ),
     ];
     let (core, stand) = start(&dir(name), 701, extra).await;
     let mut x = deal(id);
@@ -50,6 +57,15 @@ async fn after(name: &str, id: &str) -> (Core, Stand, String) {
             .clone()
     };
     (core, stand, alert)
+}
+
+/// Сколько сообщений deal.credit_visible ушло (записи журнала выключенного события).
+async fn sent(core: &Core) -> usize {
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let all = core.inner.deps.journal.list(1000, None).await.unwrap();
+    all.iter()
+        .filter(|e| e.kind == "deal.credit_visible")
+        .count()
 }
 
 fn mem(core: &Core, id: &str) -> Deal {
@@ -76,6 +92,7 @@ fn watch_returns_deal_when_deposit_visible() {
         assert!(until(|| mem(&core, "W7").credit.as_deref().unwrap().share == rec).await);
         assert!(logged(&core, "core.credit_fact", "сделка возвращена в работу").await);
         assert!(!armed("W7"));
+        assert_eq!(sent(&core).await, 1, "одно сообщение о возврате");
     });
 }
 
@@ -94,6 +111,7 @@ fn human_takeover_ends_watch() {
         assert!(until(|| !armed("W8")).await);
         let m = mem(&core, "W8");
         assert_eq!(m.step, Step::TakenOver);
+        assert_eq!(sent(&core).await, 0, "после «Беру на себя» — ни одного");
         assert_ne!(m.credit.as_deref().unwrap().share, Some(d("37875.9717")));
     });
 }

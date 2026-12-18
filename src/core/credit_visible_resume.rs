@@ -9,7 +9,7 @@
 //!   зачисления); фактическую долю тут же решает credit_apply::own по свежему факту (sell_fact::before →
 //!   remain_fact::reconcile_as).
 //!
-//! Дальше — шаг «продажа», строка хронологии, журнал core.credit_fact (Info), запись учёта и sell::sell_or_stuck в
+//! Дальше — шаг «продажа», строка хронологии, журнал core.credit_fact (Info), уведомление deal.credit_visible, запись учёта и sell::sell_or_stuck в
 //! своей задаче; монета освобождается после неё (coin_ride::free_active).
 //!
 //! Кто вызывает: core/credit_visible_watch.rs (run).
@@ -79,6 +79,17 @@ pub async fn resume(core: &Core, taken: (StuckAlert, Deal), a: &Armed, gain: Dec
         text,
         None,
     ))
+    .await;
+    // Решение 522 (Тигран 13.12): сообщение в Telegram — событие уведомлений deal.credit_visible (notify/catalog.rs).
+    let tg = format!(
+        "Сделка {} возвращена в работу: депозит появился — {} на {}, прибавка {gain} (запись {})",
+        deal.id, deal.direction.asset.ticker, deal.at.0, a.record
+    );
+    Box::pin(
+        core.inner
+            .deps
+            .notify("deal.credit_visible", Some(&deal.at.0), &tg),
+    )
     .await;
     let c = core.clone();
     tokio::spawn(crate::gateway::exit_scope::carry(async move {

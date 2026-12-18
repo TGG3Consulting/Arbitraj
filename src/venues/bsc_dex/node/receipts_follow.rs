@@ -82,13 +82,13 @@ impl Feed {
         let f = Feed::with_lag(lag);
         // Своей задачи ленты нет: Feed::open её не запускает; «сброс» снимает задача последователя.
         f.inner.started.store(true, Ordering::SeqCst);
-        // Номер последнего блока — как у рынка сейчас (eth_blockNumber «соединений» вселенной до первой раздачи).
-        f.inner.last.send_replace(*self.inner.last.borrow());
         let (tx, rx) = mpsc::unbounded_channel();
         {
-            // Порядок замков: канал последователя, затем лента (как в forward) — счёт включён до первой передачи.
+            // Порядок замков: канал последователя, затем лента (как в forward) — счёт включён до первой передачи. Номер
+            // последнего блока (eth_blockNumber «соединений» вселенной до первой раздачи) — рынка, под тем же замком
+            // ленты, что включение счёта (С-2б-6 П6): блок после него придёт последователю (deliver_then_follow).
             let mut g = self.inner.follow.tx.lock().unwrap_or_else(|p| p.into_inner());
-            self.set_counting(true);
+            f.inner.last.send_replace(self.set_counting(true));
             *g = Some(tx);
         }
         tokio::spawn(super::receipts_follow_run::run(f.clone(), rx, ctx, self.inner.follow.acks.clone()));
@@ -101,7 +101,13 @@ impl Feed {
     /// Ошибок нет.
     pub fn deliver_then_follow(&self, logs: Vec<Value>, last: u64) -> Vec<Value> {
         if !self.inner.follow.on.load(Ordering::SeqCst) {
-            return self.deliver(&logs, last);
+            let any = self.deliver(&logs, last);
+            // С-2б-6 П6: последователь включился во время раздачи (его номер взят под тем же замком ленты — до этого
+            // блока) — блок передаётся и ему, иначе пачки вселенной его потеряли бы. Без последователя — одна загрузка.
+            if self.inner.follow.on.load(Ordering::SeqCst) {
+                self.forward(move || Ev::Deliver(logs, last));
+            }
+            return any;
         }
         let a = &self.inner.follow.acks;
         a.add(1);

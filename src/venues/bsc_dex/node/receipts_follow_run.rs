@@ -5,8 +5,9 @@
 //! - после обрыва — когда старые «соединения» закрыты (проверка при каждом событии и раз в RECHECK);
 //! - после пересинхрона — когда все «соединения» перечитали пулы (и receipts_handle.rs resynced);
 //! - читатели рынка не забрали блок за dex_dex.follow_wait_max_ms (П1) — блок не разбирается: «сброс» вселенной
-//!   (обрыв её «соединений» — пачки перечитают пулы) и запись в журнал; не задана — то же без ожидания (С-2б-5: срока
-//!   «по умолчанию» нет; служба вселенной без неё и не стартует — pools/universe.rs ready);
+//!   (обрыв её «соединений» — пачки перечитают пулы), запись в журнал — одна на переход «стало / перестало» (С-2б-6
+//!   П8); не задана — то же без ожидания (С-2б-5: срока «по умолчанию» нет; служба вселенной без неё и не стартует —
+//!   pools/universe.rs ready);
 //! - поток разбора не запустился или упал (П3) — «сброс» и запись в журнал, через dex.verify_retry_s поток
 //!   пересоздаётся (накопленные за паузу блоки не разбираются: пачки всё равно перечитают пулы); не задана — задача
 //!   кончается, «сброс» вселенной стоит;
@@ -44,7 +45,7 @@ const KIND: &str = "venue.ws";
 pub(super) async fn run(f: Feed, mut rx: mpsc::UnboundedReceiver<Ev>, ctx: Ctx, market: Unread) {
     let ctx = &ctx;
     let mut jobs: Option<smpsc::Sender<Job>> = None;
-    let mut cut = false;
+    let (mut cut, mut late) = (false, false);
     let mut tick = tokio::time::interval(RECHECK);
     loop {
         if jobs.is_none() {
@@ -60,20 +61,37 @@ pub(super) async fn run(f: Feed, mut rx: mpsc::UnboundedReceiver<Ev>, ctx: Ctx, 
                     if Arc::strong_count(&f.inner) == 1 {
                         return; // ленту последователя никто не держит — он не нужен (см. шапку)
                     }
-                    let why = match follow_wait_ms(ctx) {
-                        Err(e) => Some((Level::Warn, format!("последователь вселенной: блок {n} не разобран — {} — «сброс» вселенной", e.message))),
+                    let mut dead = false;
+                    let late_why = match follow_wait_ms(ctx) {
+                        Err(e) => Some(format!("последователь вселенной: блоки не разбираются — {} — «сброс» вселенной", e.message)),
                         Ok(ms) => match parse(&f, jobs.as_ref(), logs, n, ms, ctx).await {
                             Some(true) => None,
-                            Some(false) => Some((Level::Warn, format!("последователь вселенной: читатели рынка не забрали блок {n} за {FOLLOW_WAIT_KEY} = {ms} мс — «сброс» вселенной, пачки перечитают пулы"))),
+                            Some(false) => Some(format!("последователь вселенной: читатели рынка не забирают блоки за {FOLLOW_WAIT_KEY} = {ms} мс (блок {n}) — «сброс» вселенной, пачки перечитают пулы")),
                             None => {
-                                jobs = None;
-                                Some((Level::Error, "поток разбора последователя вселенной остановился".to_string()))
+                                dead = true;
+                                None
                             }
                         },
                     };
-                    if let Some((level, why)) = why {
-                        stop(&f, ctx, level, why).await;
-                        cut = true;
+                    // С-2б-6 П8: «сброс» — на каждый неразобранный блок, запись в журнал — одна на переход.
+                    match late_why {
+                        _ if dead => {
+                            jobs = None;
+                            stop(&f, ctx, Level::Error, "поток разбора последователя вселенной остановился".into()).await;
+                            cut = true;
+                        }
+                        Some(why) => {
+                            f.reset(&why);
+                            cut = true;
+                            if !std::mem::replace(&mut late, true) {
+                                ctx.log(Level::Warn, KIND, why, None).await;
+                            }
+                        }
+                        None if std::mem::replace(&mut late, false) => {
+                            let msg = format!("последователь вселенной: блоки снова разбираются (блок {n})");
+                            ctx.log(Level::Info, KIND, msg, None).await;
+                        }
+                        None => {}
                     }
                 }
                 Some(Ev::Resync) => f.request_resync(),

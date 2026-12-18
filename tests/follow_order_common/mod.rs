@@ -13,6 +13,8 @@
 //! Кто вызывает: tests/dexdex_shared_feed.rs (market_receives_logs_no_later_with_universe_follower).
 //! От чего зависит: arb::venues::bsc_dex::node::{receipts, events_lag, log_filter}, arb::venues::bsc_dex::ctx.
 
+#![allow(dead_code)]
+
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 

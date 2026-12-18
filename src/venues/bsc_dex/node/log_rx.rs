@@ -9,14 +9,12 @@
 //! - ноль счётчика — все читатели забрали всё разосланное; тот, кто обнулил, будит ждущий поток последователя
 //!   (unpark) — ожидание без опроса (wait_zero).
 //!
-//! Кто вызывает: node/ws.rs, node/receipts_handle.rs (Sub), receipts.rs и receipts_count.rs (send, переключение),
-//! receipts_idle.rs и receipts_index.rs (wait_zero), читатели подписок — прежними recv / try_recv (переносчики —
-//! сторож tests/dexdex_follow_readers_guard.rs).
-//! От чего зависит: tokio (mpsc), std::thread (park / unpark).
-//! Настройки: нет.
+//! Кто вызывает: ws.rs, receipts_handle.rs (Sub), receipts.rs, receipts_count.rs (send, переключение), receipts_idle.rs,
+//! receipts_index.rs (wait_zero), читатели подписок — recv / try_recv (сторож tests/dexdex_follow_readers_guard.rs).
+//! От чего зависит: tokio (mpsc), std::thread (park / unpark). Настройки: нет.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::thread::Thread;
 use std::time::Instant;
 
@@ -45,10 +43,15 @@ impl Acks {
         self.unread.fetch_add(n, SeqCst);
     }
 
-    /// Списать `n` забранных; обнулил — разбудить ждущий поток. Ошибок нет.
+    /// Списать `n` забранных; обнулил — разбудить ждущий поток. Замок ждущего — без ожидания (С-2б-6 П7: рабочий поток
+    /// рынка не ждёт поток SCHED_IDLE): занят — его держит сам ждущий до перепроверки нуля или другой будящий. Ошибок нет.
     pub fn sub(&self, n: usize) {
         if n > 0 && self.unread.fetch_sub(n, SeqCst) == n && self.waiting.load(SeqCst) {
-            let w = self.waiter.lock().unwrap_or_else(|p| p.into_inner());
+            let w = match self.waiter.try_lock() {
+                Ok(w) => w,
+                Err(TryLockError::Poisoned(p)) => p.into_inner(),
+                Err(TryLockError::WouldBlock) => return,
+            };
             if let Some(t) = w.as_ref() {
                 t.unpark();
             }
@@ -85,14 +88,14 @@ pub struct LogRx {
     rx: UnboundedReceiver<Box<RawValue>>,
     /// Счёт этого канала; None — без счёта.
     acks: Option<Unread>,
-    /// Отдан читателю и ещё не подтверждён (0 или 1).
+    /// Отдан читателю и не подтверждён (0 или 1).
     held: usize,
     /// Слот следующего канала (лента квитанций); None — WebSocket.
     next: Option<Next>,
 }
 
+/// Приёмник WebSocket: без счёта и переключения. Ошибок нет.
 impl From<UnboundedReceiver<Box<RawValue>>> for LogRx {
-    /// Приёмник WebSocket: без счёта и переключения. Ошибок нет.
     fn from(rx: UnboundedReceiver<Box<RawValue>>) -> LogRx {
         LogRx { rx, acks: None, held: 0, next: None }
     }
@@ -117,14 +120,11 @@ impl LogRx {
 
     /// Канал закрыт: перейти на следующий из слота. Возвращает: false — следующего нет (подписка закрыта).
     fn advance(&mut self) -> bool {
-        let n = self.next.as_ref().and_then(|s| s.lock().unwrap_or_else(|p| p.into_inner()).take());
-        match n {
-            Some(n) => {
-                *self = n;
-                true
-            }
-            None => false,
-        }
+        let Some(n) = self.next.as_ref().and_then(|s| s.lock().unwrap_or_else(|p| p.into_inner()).take()) else {
+            return false;
+        };
+        *self = n;
+        true
     }
 
     /// Следующее уведомление (как UnboundedReceiver::recv; отмена безопасна). None — подписка закрыта.

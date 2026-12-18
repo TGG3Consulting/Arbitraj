@@ -202,14 +202,14 @@ pub async fn run(core: &Core, deal: Deal) {
         )
         .await;
     match choice {
-        Pick::Here => {
-            let cap = part.map(|p| super::relay_part::Cap::of(&deal, p.qty));
-            Box::pin(super::relay_part::scoped(
-                cap,
-                super::sell::market(core, deal, BUTTON),
-            ))
-            .await
-        }
+        // Решение 528: часть здесь — продажа под пределом части (в куче); без части — как раньше.
+        Pick::Here => match part {
+            None => super::sell::market(core, deal, BUTTON).await,
+            Some(p) => {
+                let cap = Some(super::relay_part::Cap::of(&deal, p.qty));
+                Box::pin(super::relay_part::scoped(cap, super::sell::market(core, deal, BUTTON))).await
+            }
+        },
         Pick::There(to, _) => relay_to(core, deal, to, true).await,
     }
 }

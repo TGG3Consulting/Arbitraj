@@ -164,6 +164,7 @@ async fn state() -> AppState {
         service: None,
         urgent: Default::default(),
         convert: false,
+        universe: false,
         place: Place {
             id: "bsc_dex",
             all: ALL,

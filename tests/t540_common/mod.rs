@@ -76,6 +76,7 @@ pub async fn start(tag: &str, new_base: bool) -> (Core, Store) {
             service: None,
             urgent: Default::default(),
             convert: false,
+            universe: false,
             place: Place { id, all: ALL },
             chains: Default::default(),
             account: None,

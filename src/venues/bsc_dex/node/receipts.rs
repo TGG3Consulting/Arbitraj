@@ -160,15 +160,9 @@ impl Feed {
         let (per, any) = route(&filters, logs);
         let mut gone = Vec::new();
         for (id, idx) in ids.iter().zip(per) {
-            let tx = &s.subs[id].1;
-            for i in idx {
-                let Ok(raw) = serde_json::value::to_raw_value(&logs[i]) else {
-                    continue;
-                };
-                if tx.send(raw).is_err() {
-                    gone.push(id.clone());
-                    break;
-                }
+            // Этап 2б (С-2б-3): те же отправки, плюс счёт подтверждений ленты (log_rx.rs) — одна атомарная прибавка.
+            if !super::log_rx::send(&s.subs[id].1, &idx, logs, &self.inner.follow.unread) {
+                gone.push(id.clone());
             }
         }
         for id in gone {

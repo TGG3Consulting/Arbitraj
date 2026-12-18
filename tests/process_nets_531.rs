@@ -72,6 +72,7 @@ fn ctx(s: &Store, j: &Journal, d: &std::path::Path, id: &'static str, all: &'sta
         service: None,
         urgent: Default::default(),
         convert: false,
+        universe: false,
         place: Place { id, all },
         chains: Default::default(),
         account: None,

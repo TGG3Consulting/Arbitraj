@@ -78,13 +78,25 @@ pub fn plan(
     quotes: &[Address],
     woo: &WooQuotes,
 ) -> GatewayResult<Plan> {
+    plan_only(ctx, coins, quotes, woo, &|_| true)
+}
+
+/// То же, что plan, но только по DEX, для которых `want` = да (этап 2г DEX ↔ DEX, суд С-2г-1 Б2: вселенная строит
+/// вопросы только своих видов, universe_asks.rs). plan — это plan_only со всеми DEX (поведение рынка прежнее).
+pub fn plan_only(
+    ctx: &Ctx,
+    coins: &[Address],
+    quotes: &[Address],
+    woo: &WooQuotes,
+    want: &dyn Fn(&Family) -> bool,
+) -> GatewayResult<Plan> {
     let mut out = Plan::default();
     // Сеть площадки не определить — у неё нет ни одной DEX: причина в заметках прохода (экран справочника), не молча.
     let all = families::all_or_why(ctx).unwrap_or_else(|why| {
         out.notes.push(why);
         Vec::new()
     });
-    for f in all {
+    for f in all.into_iter().filter(|f| want(f)) {
         if f.variant == super::family_variant::Variant::LaunchUmia {
             out.umia.push(f);
             continue;

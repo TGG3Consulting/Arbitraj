@@ -8715,3 +8715,26 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - `venue.quote_asset` (+ закреплённый контракт / dex.settlement_contract без бирж) — якорь USD-монеты сети (quote/usd_anchor.rs; К22 — новой настройки нет); не определён — прохода нет (причина «не задан якорь USD-монеты сети»).
 - `coin.blocked` (монета, область по адресу) — действует на ЛЮБОЙ токен круга вселенной, включая базу (С6): круг ждёт снятия отметки.
 - `dex_dex.probe_input_base`, `dex_dex.min_profit_base`, `dex_dex.size_step_base` — в проходе по вселенной не читаются (С4; сигналы сортируются по чистой прибыли в USD-монете сети). Прежний путь (quote/cycle_scan.rs) — только когда вселенной нет.
+
+## DEX ↔ DEX без бирж, этап 2в (dexdex/2c-universe): существующие настройки, которые вселенная читает по-новому
+
+Новых настроек нет.
+- `dex.state_view` [uniswap_v4] — и предотбор пулов Uniswap V4 вселенной (pools/universe_state.rs: getSlot0 + getLiquidity → виртуальные резервы). Не задана — пулы V4 вселенной не оцениваются и не подключаются (счётчик «не оценивается» на экране вселенной), как у рынка без неё.
+- `dex.vault` [Balancer V2 / V3] — и предотбор пулов Balancer вселенной (V2 — getPoolTokens(poolId), V3 — getPoolTokenInfo(пул) хранилища). Не задана — пулы не оцениваются.
+- `dex.pool_manager` [Infinity CL / Bin] — менеджер, у которого читается состояние пула (CL — getSlot0/getLiquidity, Bin — getSlot0 + getBin активной корзины).
+- `dex.min_pool_liquidity_usd` — тот же порог и для синглтонов/пулов хранилищ (оценка по состоянию вида); пул ниже порога — «спит» (uni_sleep в universe.sqlite) и будится событием добавления ликвидности (pools/universe_wake.rs).
+- `dex.factory` [DEX не вида V2] — и перечисление пулов вселенной по состоянию (pools/universe_registry.rs): функция перечисления — та, что ответила на узле (allPairs, allPools, pool_list, getLBPairAtIndex, lookup, poolsSlice); ни одна не ответила — у фабрики только хвост событий.
+- `dex.multi_pair` [DEX многотокенного вида] — и ссылка пар многотокенного пула вселенной: да — запись на каждую пару (PoolRef::Multi), как у рынка; не задана / нет — одна пара на пул (первая прошедшая проверку).
+- `venue.ws_reconnect_pause_ms`, `bsc.pool_events_source` — и подписка пробуждения спящих (темы добавления ликвидности всех подключённых видов без фильтра адреса).
+- `dex.native_wrapped` [bsc_dex] — и встречный «хаб» особых видов со справочником пар (Bancor, Uniswap V1) в хвосте вселенной (вместе с якорем вселенной).
+
+## DEX ↔ DEX без бирж, этап 2г (dexdex/2d-universe): существующие настройки, которые вселенная читает по-новому
+
+Новых настроек нет.
+- `dex.factory` [pancake_stableswap, lista_stableswap] — и перечисление пулов вселенной pairLength/swapPairContract(i) и хвост NewStableSwapPair (pools/universe_registry.rs, universe_extra.rs). [fluid_t1] — перечисление totalDexes/getDexAddress и хвост LogDexDeployed (pools/universe_fluid.rs). [ring_few_v2] — пары обёрток allPairs/PairCreated переводятся на исходные монеты (pools/universe_ring.rs; профиль Ring — те же dex.few_factory, dex.few_init_hash и др.).
+- `dex.factory`, `dex.quoter`, `dex.factory_runtime_hash`, `dex.quoter_runtime_hash` [aqua_swapvm] — и история программ Aqua вселенной (Shipped/Pushed реестра с блока развёртывания, pools/universe_aqua.rs); `dex.logs_block_batch` — размер куска этой истории.
+- `dex.ambient_index_url` [ambient_ethereum] — и ключи рынков Ambient для вселенной (pool_list индексатора, pools/universe_ambient.rs); не задана или индексатор недоступен — проверяются сохранённые ключи, причина — в журнал dex.universe.
+- `dex.pmm_pool`, `dex.pmm_counter`, `dex.pmm_base_tokens` и прочие роли профиля PMM [elfomofi, baibai, lunarbase] — пары контракта во вселенной (pools/universe_pmm.rs); профиль неполон — вид пропускается с причиной в журнал.
+- `dex.pmm_pool`, `dex.oracle` [woofi_v2] — контракт WooFi и оракул: базовые монеты вселенной — монеты с ценой state(монета) > 0, встречная — quoteToken() контракта.
+- `dex.v3_fee_tiers` [iziswap, biswap_v3] и настройки видов с вопросом по паре (dex.factory, dex.load_batch и др.) — и волна 3 вселенной (pools/universe_asks.rs): пары «монета вселенной × хаб».
+

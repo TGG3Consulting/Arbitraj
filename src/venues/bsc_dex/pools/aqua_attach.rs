@@ -40,6 +40,28 @@ pub(super) async fn connect(
     if jobs.is_empty() {
         return Ok(());
     }
+    let active = live(ctx, roles, book, jobs, &tip.selector()).await?;
+    aqua_book::publish(chain, roles, active.clone());
+    for h in active.hashes() {
+        for w in watches {
+            super::created_log::aqua_attach(p, w, f, roles, &active, h)
+                .await
+                .map_err(|why| ctx.err(crate::gateway::errors::ErrorCode::BadResponse, why))?;
+        }
+    }
+    Ok(())
+}
+
+/// Открытые программы из `jobs` (программа, валюта): rawBalances реестра на блоке `at`, валюта открыта при count в
+/// 1..255; программа с двумя и более открытыми валютами — в ответ (с этими валютами). Вынесено из connect без изменения
+/// поведения (этап 2г DEX ↔ DEX: тем же правилом пользуется universe_aqua.rs). Ошибки: узел, ответ не по ABI.
+pub(super) async fn live(
+    ctx: &crate::venues::bsc_dex::ctx::Ctx,
+    roles: Roles,
+    book: &Book,
+    jobs: BTreeSet<(B256, Address)>,
+    at: &serde_json::Value,
+) -> GatewayResult<Book> {
     let jobs: Vec<_> = jobs.into_iter().collect();
     let mut calls = Vec::with_capacity(jobs.len());
     for &(order_hash, token) in &jobs {
@@ -53,7 +75,7 @@ pub(super) async fn connect(
         calls.push((roles.registry, Bytes::from(call.abi_encode())));
     }
     let mut live = BTreeMap::<B256, Vec<Address>>::new();
-    let values = super::balancer_v1::individual(ctx, &calls, &tip.selector()).await?;
+    let values = super::balancer_v1::individual(ctx, &calls, at).await?;
     for ((h, t), r) in jobs.into_iter().zip(values) {
         let data = r.map_err(|_| aqua::bad(ctx))?;
         let answer = IAqua::rawBalancesCall::abi_decode_returns_validate(&data)
@@ -66,13 +88,5 @@ pub(super) async fn connect(
     for (h, assets) in live.into_iter().filter(|(_, assets)| assets.len() >= 2) {
         book.copy_assets(h, &assets, &mut active);
     }
-    aqua_book::publish(chain, roles, active.clone());
-    for h in active.hashes() {
-        for w in watches {
-            super::created_log::aqua_attach(p, w, f, roles, &active, h)
-                .await
-                .map_err(|why| ctx.err(crate::gateway::errors::ErrorCode::BadResponse, why))?;
-        }
-    }
-    Ok(())
+    Ok(active)
 }

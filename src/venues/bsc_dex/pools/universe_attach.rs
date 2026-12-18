@@ -40,11 +40,19 @@ pub struct Sink {
     pub scanned: Scanned,
 }
 
-/// Ссылка пула вселенной (как у реестра). Ошибок нет.
-pub fn reference(p: &UniPool) -> PoolRef {
-    match p.id {
-        Some(id) => PoolRef::Singleton { manager: p.address, id },
-        None => PoolRef::Contract(p.address),
+/// Ссылка пула вселенной (как у реестра): у пары многотокенного пула — Multi, если у DEX dex.multi_pair = да (такую
+/// строит проверка рынка — multi_pair::adopt), иначе Contract (этап 2в). Ошибок нет.
+pub fn reference(ctx: &super::super::ctx::Ctx, p: &UniPool) -> PoolRef {
+    let multi = p.multi && families::classify(ctx, &p.family).is_ok_and(|f| super::multi_pair::enabled(ctx, f));
+    match (p.id, multi) {
+        (Some(id), _) => PoolRef::Singleton { manager: p.address, id },
+        // Этап 2г: строки общих контрактов хранят пару в порядке рынка «монета, встречный» (universe_pmm.rs) — ссылка, как
+        // у проверки рынка (Found: token0 < token1).
+        (None, true) => {
+            let (t0, t1) = super::discover::sorted(p.token0, p.token1);
+            PoolRef::Multi { contract: p.address, token0: t0, token1: t1 }
+        }
+        (None, false) => PoolRef::Contract(p.address),
     }
 }
 
@@ -52,9 +60,10 @@ pub fn reference(p: &UniPool) -> PoolRef {
 /// Ошибок нет.
 pub fn candidate(ctx: &super::super::ctx::Ctx, p: &UniPool) -> Option<Candidate> {
     let family = families::classify(ctx, &p.family).ok()?;
-    let pool = match p.id {
-        Some(id) => format!("{id}"),
-        None => format!("{:#x}", p.address),
+    let pool = match (&p.cand, p.id) {
+        (Some(c), _) => c.clone(),
+        (None, Some(id)) => format!("{id}"),
+        (None, None) => format!("{:#x}", p.address),
     };
     Some(Candidate { family, pool, coin: p.token0, quote: p.token1 })
 }
@@ -65,8 +74,8 @@ pub async fn attach(p: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>) ->
     let peer = u.reg.peer();
     let cands: Vec<Candidate> = list
         .iter()
-        .filter(|x| !peer.is_some_and(|m| m.contains(&reference(x))))
-        .filter(|x| !sink.known.lock().unwrap_or_else(|e| e.into_inner()).contains(&reference(x)))
+        .filter(|x| !peer.is_some_and(|m| m.contains(&reference(&p.ctx, x))))
+        .filter(|x| !sink.known.lock().unwrap_or_else(|e| e.into_inner()).contains(&reference(&p.ctx, x)))
         .filter_map(|x| candidate(&p.ctx, x))
         .collect();
     if cands.is_empty() {

@@ -36,7 +36,7 @@ pub const SECRET_WS_KEY: &str = "bsc.node_ws_key";
 /// Подписка: id от узла и поток уведомлений (поле result). Поток закрылся — соединение оборвалось.
 pub struct Sub {
     pub id: String,
-    pub rx: mpsc::UnboundedReceiver<Box<RawValue>>,
+    pub rx: super::log_rx::LogRx,
 }
 
 /// Соединение с узлом. При удалении задача соединения останавливается.
@@ -160,7 +160,7 @@ impl Conn {
         })?;
         let raw = self.wait(ack).await?;
         let id: String = jsonrpc::decode(&raw, SOURCE).map_err(|e| self.ctx.tag(e))?;
-        Ok(Sub { id, rx })
+        Ok(Sub { id, rx: rx.into() })
     }
 
     /// Причина окончания соединения; None — соединение живо. Ошибок нет.

@@ -131,6 +131,7 @@ impl Ctx {
             service: None,
             urgent: Default::default(),
             convert: false,
+            universe: false,
             account: None,
             ..self.clone()
         }

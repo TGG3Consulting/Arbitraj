@@ -61,9 +61,14 @@ pub(in crate::venues::bsc_dex) fn identity(
     if let Some(t) = aqua_book::current(chain, roles).offer(*id, pair) {
         return Ok(t);
     }
-    seeds(ctx, f)?
-        .offer(*id, pair)
-        .ok_or_else(|| aqua::bad(ctx))
+    lookup(chain, roles, *id, pair, &seeds(ctx, f)?, ctx.universe).ok_or_else(|| aqua::bad(ctx))
+}
+
+/// Программа ребра без книги рынка (чистая функция): dex.aqua_programs `seeds`; книга вселенной (universe_aqua.rs) —
+/// ТОЛЬКО при явном признаке «пул вселенной» от вызывающего (`universe` = Ctx::universe — окружение вселенной; суды
+/// С-2г-1 Б1, С-2г-2): пул рынка, чьё ребро есть лишь в книге вселенной, получает отказ. Ошибок нет.
+pub(super) fn lookup(chain: u64, roles: Roles, id: B256, pair: (Address, Address), seeds: &Book, universe: bool) -> Option<Offer> {
+    seeds.offer(id, pair).or_else(|| universe.then(|| super::universe_aqua::offer(chain, roles, id, pair)).flatten())
 }
 pub(in crate::venues::bsc_dex) async fn checked(
     ctx: &Ctx,

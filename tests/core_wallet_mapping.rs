@@ -96,6 +96,7 @@ async fn start(tag: &str) -> (Core, Store, arb::secrets::Vault) {
             service: None,
             urgent: Default::default(),
             convert: false,
+            universe: false,
             place: arb::venues::bsc_dex::ctx::Place::BSC,
             chains: Default::default(),
             account: None,

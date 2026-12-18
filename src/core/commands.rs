@@ -279,6 +279,10 @@ impl Core {
     /// Ошибки: текст — сетей меньше двух или такой сети нет у площадок DEX.
     pub async fn set_chain_by(&self, chain: &str, run: bool, who: &str) -> Result<String, String> {
         let t = super::chain_run::set(self, chain, run, who)?;
+        if run {
+            // Решение 528, Т2 (владелец 18.12): «Старт <сеть>» снимает паузы «ждёт пополнения» своей сети.
+            super::route_funds::clear_chain(self, chain);
+        }
         self.inner
             .deps
             .log(Level::Info, "core.control", None, &t, None)

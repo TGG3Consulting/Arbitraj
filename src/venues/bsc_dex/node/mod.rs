@@ -39,6 +39,7 @@ pub mod receipts_fetch;
 pub mod receipts_handle;
 pub mod receipts_follow;
 pub mod receipts_hold;
+pub mod receipts_index;
 pub mod receipts_io;
 pub mod receipts_lag;
 pub mod receipts_nodes;

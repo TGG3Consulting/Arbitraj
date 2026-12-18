@@ -34,8 +34,10 @@ impl BscDex {
         // Суд С-5-1 (Б1): служба вселенной не идёт — прежний путь (venue.rs), граф вселенной не строится.
         let u = self.p.universe.get()?.clone();
         // Суд С-8-2: балансы баз кошельков «DEX ↔ DEX» — раз на блок ДО решения «готова» (не прочитан ни один — прежний путь).
+        // Суд С-8-7 (П3-3): служба вселенной остановлена (Universe.running) — балансы не читаются (путь всё равно прежний).
         let own = u.own.load(Ordering::Acquire);
-        if (own || super::pools::graph_read::active(&self.p.ctx, &u.reg)) && cycle_scan::enabled(&self.p.ctx) {
+        let running = u.running.load(Ordering::Acquire);
+        if running && (own || super::pools::graph_read::active(&self.p.ctx, &u.reg)) && cycle_scan::enabled(&self.p.ctx) {
             super::quote::cycle_held::refresh(&self.p.quoting_of(&u, own), &mut *u.scan.lock().await).await;
         }
         let u = Some(u).filter(|u| super::universe_link::live(&self.p.ctx, u))?;

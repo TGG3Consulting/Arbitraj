@@ -107,6 +107,8 @@ async fn no_cex_instance_has_coin_coin_graph_and_signals() {
     // (3) котировка циклов без рынка — на вселенной (сеанс со своей головой ставит own).
     assert_eq!(p.cycle_quoting().reg.snapshot().len(), 0, "без сеанса вселенной — рыночная котировка, как раньше");
     u.own.store(true, Ordering::Release);
+    // Суд С-8-4: сеанс службы начат — служба работает (universe_session.rs Session::start).
+    u.running.store(true, Ordering::Release);
     let q = p.cycle_quoting();
     assert_eq!(q.reg.snapshot().len(), 6, "котировка циклов без бирж не на вселенной");
     // (4) отбор кругов для проверок — пулы кругов, в т.ч. «монета–монета».

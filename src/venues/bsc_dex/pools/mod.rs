@@ -497,6 +497,7 @@ pub mod universe_registry;
 pub mod universe_ring;
 pub mod universe_screen;
 pub mod universe_select;
+pub mod universe_session;
 pub mod universe_special;
 pub mod universe_state;
 pub mod universe_store;

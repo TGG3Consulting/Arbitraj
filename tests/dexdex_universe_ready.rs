@@ -45,6 +45,10 @@ async fn universe_path_only_when_ready_to_count() {
     graph::build(&p.ctx, &p.registry, &p.tokens, 18).expect("граф рынка");
     let u = p.universe();
     set(&p, "dex.graph_background", json!(true)).await;
+    // (0) суд С-8-4: служба вселенной не работает — не готова первой причиной; дальше — как после начала её сеанса.
+    let why = why_not(&p.ctx, &u).expect("служба не работает — вселенная не должна быть готова");
+    assert!(why.contains("служба вселенной не работает"), "{why}");
+    u.running.store(true, std::sync::atomic::Ordering::Release);
     // (1) ничего не задано — не готова, причина названа.
     let why = why_not(&p.ctx, &u).expect("без пределов перебора вселенная не должна быть готова");
     assert!(why.contains("dex_dex.enum_max_branches"), "{why}");

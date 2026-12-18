@@ -163,6 +163,8 @@ async fn universe_on(p: &Parts) -> tokio::sync::mpsc::Receiver<arb::gateway::eve
     let u = p.universe();
     let (tx, rx) = tokio::sync::mpsc::channel(64);
     graph_owner::ensure(&p.ctx, &u.reg, &u.tokens, tx);
+    // Суд С-8-4: служба вселенной работает (как после начала её сеанса).
+    u.running.store(true, std::sync::atomic::Ordering::Release);
     caught_up(p).await;
     rx
 }

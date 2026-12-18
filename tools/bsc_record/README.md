@@ -25,6 +25,7 @@ python3 -B tools/bsc_record/exec_v5_bsc.py --rpc http://127.0.0.1:8545
 | --- | --- | --- | --- |
 | `thena_fusion.py` | 461, ревью t235 (T461-06) | THENA Fusion (вид thena_fusion): каждый пул на своём свежем блоке — состояние, код и keccak, слова битмапа в двух толкованиях (сырое tick >> 8 — как бот; сжатое на tickSpacing — как AlgebraV1), ticks(), котировки виртуального квотера бота и Quoter THENA на суммах в обе стороны; poolDeployer фабрики, CREATE2, ответы Sourcify — `tests/data/bsc_thena_fusion_<дата>/` | `tests/bsc_thena_fusion_row_live.rs` |
 | `rec_rpc.py` | ревью t235 | JSON-RPC узла: вызов, пачка (batch), keccak256 / селекторы через web3_sha3 — модуль `thena_fusion.py`, запускать не нужно | — |
+| `dexdex_universe.py` | 563 (этапы 2–2г DEX ↔ DEX) | Вселенная пулов сети на одном блоке своего узла: allPairsLength и allPairs фабрики V2, getReserves, token0/token1, getPair хабов (волна 0); --created — логи событий создания видов; --registry / --state — перечисление по состоянию и состояние синглтонов (команды — в журналах этапов и памятке релиза docs/notes/release-dexdex-2026-12-18.md) | tests/dexdex_universe*.rs |
 
 ## thena_fusion.py
 

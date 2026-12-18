@@ -8621,7 +8621,7 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - **Задача / решение:** решение 570, этап 2б (ветка dexdex/2b-universe), суд С-2б-4 (П1 review-2b «Перепроверка 3»).
 - **Появилась:** 2026-12-18.
 - **Кейс:** последователь вселенной не разбирает блок, пока все читатели подписок рынка не забрали его логи (С-2б-3). Без срока читатель рынка, который держит лог или не читает подписку, молча остановил бы вселенную на старом состоянии. Срок — предел этого ожидания.
-- **Где задаётся:** «Настройки» → группа «DEX ↔ DEX»; область — площадка DEX сети; целое > 0, мс. Отдельный экран вселенной — этап 7.
+- **Где задаётся:** «Настройки» → группа «DEX ↔ DEX»; область — площадка DEX сети; целое > 0, мс. Состояние вселенной (в том числе «сброс») — «Площадки» → блок «DEX ↔ DEX: вселенная пулов» (этап 7, ui/src/components/DexUniverse.svelte).
 - **Что ставить:** *метод:* не меньше времени блока сети; по замеру на сервере при выкладке (памятка релиза), решает Тигран (docs/FIRST_RUN.md).
 - **Если не задана:** необязательная; ожидание без срока, запись Warn в журнал venue.ws при старте последователя.
 - **Что будет при выходе срока:** блок вселенной не разбирается, «сброс» вселенной (обрыв её «соединений», пачки перечитают пулы), запись Warn в журнал venue.ws (src/venues/bsc_dex/node/receipts_follow_run.rs).
@@ -8751,3 +8751,10 @@ venue.public_ip_weight_10s, signal.anomaly_spread_pct — по поручени�
 - `dex.pmm_pool`, `dex.oracle` [woofi_v2] — контракт WooFi и оракул: базовые монеты вселенной — монеты с ценой state(монета) > 0, встречная — quoteToken() контракта.
 - `dex.v3_fee_tiers` [iziswap, biswap_v3] и настройки видов с вопросом по паре (dex.factory, dex.load_batch и др.) — и волна 3 вселенной (pools/universe_asks.rs): пары «монета вселенной × хаб».
 
+## DEX ↔ DEX без бирж, этап 7 (dexdex/7-ui-docs): интерфейс и документы — новых настроек нет
+
+- Все настройки этапов 0–6 (dex_dex.lenders, size_step_usd, universe_batch, universe_rps, follow_wait_max_ms, enum_max_branches, enum_max_ms, proceeds_token, convert_gas_max_pct) — в каталоге src/settings/catalog/dex_dex_universe.rs, значит на экране «Настройки» (группа «DEX ↔ DEX», схема из каталога — api/settings.rs), в docs/SETTINGS.md, docs/FIRST_RUN.md и config/first_run.toml (экран «Первый запуск»).
+- `dex_dex.bridged_usdt` — якорем USD-монеты сети для циклов вселенной НЕ является (этап 5, quote/usd_anchor.rs:4-7; review-5 §3): якорь — расчётная монета площадки (venue.quote_asset + закреплённый контракт; без бирж — dex.settlement_contract). Профиль остаётся прежним механизмом физического USDT (касса Base, cycle_cash). Не задан — циклы вселенной не страдают.
+- `dex_dex.proceeds_token`, `dex_dex.convert_gas_max_pct`, `risk.max_errors_in_row` [площадка DEX] — и показ на блоке «Копилка выручки» (Живой экран → циклы; api/proceeds.rs, core/proceeds_view.rs): валюта обмена или причина «не задана валюта», последняя причина «копится» (газ обмена, «окупится от»), пауза обмена кошелька и кнопка «Возобновить обмен выручки».
+- `dex_dex.enum_max_branches`, `dex_dex.enum_max_ms` — итог прохода (кругов, отобрано, отрезано пределами) виден и на экране вселенной (строки журнала core.cycle_scan, Venue::dex_cycle_tally).
+- `dex_dex.universe_rps`, `dex_dex.universe_batch`, `cpu.threads_max`, `dex.multicall3`, `dex_dex.enabled` — причина «служба вселенной не работает» (UniStatus.reason) видна на экране вселенной.

@@ -11,7 +11,8 @@
 //!
 //! Кто вызывает: core/commands.rs (command).
 //! От чего зависит: sell_band.rs, sell_band_walk.rs, commands.rs (run_command), settings.
-//! Настройки: manual.market_loss_slack_pp (необязательна: не задана — 0, любое ухудшение — новый показ),
+//! Настройки: manual.market_loss_slack_pp (без значения по умолчанию — перенос в линию 1218, судья 18.12, Н7: не задана
+//! или не читается — «Да» ордер не шлёт, тикет снят, ответ с причиной; путь сделки не затронут — только эта кнопка),
 //! notify.dialog_ttl_s (существующая: не задана — тикета нет, «Да» не работает).
 
 use std::collections::HashMap;
@@ -115,6 +116,11 @@ async fn estimate(core: &Core, b: &Block) -> Result<(Decimal, String), String> {
     )))
 }
 
+/// Ответ «Да» без допуска manual.market_loss_slack_pp (Н7): ордер не отправлен. Возвращает: текст причины.
+pub fn no_slack() -> String {
+    format!("Ордер не отправлен: не задана настройка {SLACK} (вкладка «Настройки», группа «Застрявшие монеты»)")
+}
+
 /// Срок тикета (notify.dialog_ttl_s). Ошибки: не задан.
 fn ttl(core: &Core) -> Result<Duration, String> {
     core.inner.deps.settings.integer("notify.dialog_ttl_s", At::default()).map(Duration::from_secs).map_err(|e| e.message)
@@ -138,9 +144,10 @@ async fn confirm(core: &Core, key: &str, who: &str) -> Result<String, String> {
     if t.born.is_none_or(|b| b.elapsed() > ttl) {
         return Err("Показ убытка устарел — нажмите «Продать по рынку» снова".into());
     }
+    // Н7 (перенос в линию 1218): у допуска нет значения по умолчанию — не задан или не читается, ордера нет.
+    let slack = core.inner.deps.settings.decimal(SLACK, At::default()).map_err(|_| no_slack())?;
     let b = band::block(key).ok_or_else(|| gone(key))?;
     let (loss, text) = estimate(core, &b).await?;
-    let slack = core.inner.deps.settings.decimal(SLACK, At::default()).unwrap_or(Decimal::ZERO);
     if loss - t.loss_pct > slack {
         let t2 = Ticket { key: key.to_string(), loss_pct: loss, text: text.clone(), born: Some(Instant::now()) };
         lock(&TICKETS).insert(key.to_string(), t2);
@@ -156,3 +163,7 @@ async fn confirm(core: &Core, key: &str, who: &str) -> Result<String, String> {
     };
     Box::pin(core.run_command(&cmd)).await
 }
+
+#[cfg(test)]
+#[path = "sell_band_cmd_tests.rs"]
+mod tests;

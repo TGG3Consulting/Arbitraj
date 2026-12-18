@@ -1,10 +1,16 @@
 //! Файл: tests/sell_band_guard_521.rs
 //! Что делает: сторожа решения 521 (Тигран 13.12.2026: путь сделки не трогать вообще):
-//! 1. файлы пути сделки (trade_ops / trade_seen, sell*, stuck*, relay*, executor*, precheck*, costs*, price_band,
-//!    worst, exec_book*) байт в байт как на базе 62bedc22 (хэши — tests/data/sell_band_521/trade_path_sha256.txt);
+//! 1. файлы пути сделки (trade_ops, sell*, stuck*, relay*, executor*, precheck*, costs*, price_band, worst, exec_book*)
+//!    байт в байт как в списке tests/data/sell_band_521/trade_path_sha256.txt. Перенос в линию 1218 (судья 18.12, Б2):
+//!    список построен по этому правилу на дереве b9027b521 — только верхний уровень src/core, без *_tests.rs, без
+//!    sell_band*.rs (обработчики ручных кнопок — их держит проверка 2) и relay_probe.rs (решение 526, только кнопка
+//!    «Продать и перегнать»); 51 файл, с relay_currency.rs; хэши — из объектов git. Строки хэшей меняются только в
+//!    коммитах «Перенос 528» и «Перенос 561» (судья сверяет diff файлов списка с diff fc9b72c48..54d72510f);
 //! 2. в src/core пути sell_band:: / sell_band_cmd:: (проверка коридора продажи) встречаются только в обработчиках ручных кнопок и своих файлах;
 //!    метод шлюза `.sell_band(` — только в core/sell_band.rs;
-//! 3. у 9 бирж решения 521 справочник по-прежнему отдаёт SpotPairState.price_band = None (вход не меняется).
+//! 3. у 9 бирж решения 521 справочник по-прежнему отдаёт SpotPairState.price_band = None (вход не меняется);
+//! 4. полнота списка (Б2, Н9): каждый файл верхнего уровня src/core по правилу п. 1 есть в списке — иначе «новый файл
+//!    пути сделки вне сторожа» (src/core/types/executor.rs и другие вложенные — не путь сделки, не проверяются).
 //!
 //! Кто вызывает: cargo test.
 //! От чего зависит: файлы проекта, sha2, hex. Моков нет.
@@ -66,5 +72,34 @@ fn price_band_none_for_521_venues() {
         let t = std::fs::read_to_string(root(&format!("src/venues/{v}/symbols.rs"))).unwrap();
         assert!(t.contains("price_band: None"), "{v}: SpotPairState.price_band должен быть None");
         assert!(!t.contains("price_band: Some"), "{v}: правило коридора во входе (решение 521 запрещает)");
+    }
+}
+
+/// Правило списка п. 1 (верхний уровень src/core). Принимает: имя файла. Возвращает: файл пути сделки.
+fn on_trade_path(name: &str) -> bool {
+    let stem = name.trim_end_matches(".rs");
+    let pref = ["sell", "stuck", "relay", "executor", "precheck", "costs", "exec_book"];
+    let exact = ["trade_ops", "price_band", "worst"];
+    name.ends_with(".rs")
+        && !stem.ends_with("_tests")
+        && !stem.starts_with("sell_band")
+        && stem != "relay_probe"
+        && (exact.contains(&stem) || pref.iter().any(|p| stem.starts_with(p)))
+}
+
+#[test]
+fn trade_path_list_is_complete() {
+    let list = std::fs::read_to_string(root("tests/data/sell_band_521/trade_path_sha256.txt")).unwrap();
+    let listed: Vec<&str> = list.lines().filter_map(|l| l.split_once(' ').map(|(_, f)| f)).collect();
+    for e in std::fs::read_dir(root("src/core")).unwrap() {
+        let p = e.unwrap().path();
+        if !p.is_file() {
+            continue;
+        }
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        if on_trade_path(&name) {
+            let rel = format!("src/core/{name}");
+            assert!(listed.contains(&rel.as_str()), "{rel}: новый файл пути сделки вне сторожа (решение 521)");
+        }
     }
 }

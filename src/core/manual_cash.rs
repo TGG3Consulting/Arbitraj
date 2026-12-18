@@ -127,7 +127,7 @@ pub fn retry_block(d: &Deal, at: &VenueId, to: &VenueId) -> Option<String> {
     }
     // Решение 521 (меняет 100 и 224 для этой кнопки): после «Продано вручную» «Перегнать» доступна и для выручки
     // человека — часть «не вернулись» = введённая человеком сумма в монете площадки (manual_halted.rs sold_manually →
-    // cash_return_split.rs / cash_return_deal.rs not_returned), перегон — ровно она, тем же путём (книга денег 518).
+    // cash_return_split.rs / cash_return_deal.rs not_returned), перегон — ровно она, тем же путём (книга денег 577).
     (at == to).then(|| format!("USDT уже на площадке покупки {}", to.0))
 }
 

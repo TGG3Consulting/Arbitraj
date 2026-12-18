@@ -1,0 +1,32 @@
+[
+ {
+  "name": "venue.withdraw_history_min_ms",
+  "scope": "venue:binance",
+  "value": 6000,
+  "updated_at": "2026-11-05T12:14:23.214174256+00:00"
+ },
+ {
+  "name": "venue.status_poll_ms",
+  "scope": "venue:binance",
+  "value": 2000,
+  "updated_at": "2026-11-06T21:06:29.157188032+00:00"
+ },
+ {
+  "name": "transfer.credit_by_chain",
+  "scope": "venue:bsc_dex",
+  "value": true,
+  "updated_at": "2026-11-08T16:46:10.688517019+00:00"
+ },
+ {
+  "name": "transfer.credit_amount_tolerance_pct",
+  "scope": "venue:bsc_dex",
+  "value": "1",
+  "updated_at": "2026-11-05T12:27:52.459171691+00:00"
+ },
+ {
+  "name": "transfer.max_time_s",
+  "scope": "venue:bsc_dex",
+  "value": 1200,
+  "updated_at": "2026-10-31T21:20:09.986241647+00:00"
+ }
+]

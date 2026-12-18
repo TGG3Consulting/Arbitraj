@@ -481,11 +481,15 @@ pub mod to_trading_fact;
 pub mod touched;
 pub mod trade_ops;
 pub mod transfer_chain;
+mod transfer_chain_fee;
+mod transfer_chain_hash;
 pub mod transfer_credit;
 pub mod transfer_locked;
 pub mod transfer_status;
 pub mod transfer_tax;
 pub mod transfer_watch;
+pub mod transfer_pending;
+pub mod transfer_race;
 pub mod transfers;
 pub mod transit;
 pub mod transit_scope;
@@ -546,6 +550,8 @@ pub mod withdraw_limit_pause;
 mod withdraw_recovery;
 pub mod withdraw_refused;
 pub mod withdraw_seen;
+#[cfg(test)]
+mod withdraw_test_venue;
 pub mod withdraw_wait;
 pub mod worst;
 

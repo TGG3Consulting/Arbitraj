@@ -179,3 +179,19 @@ fn route_funds_wait_until_topup() {
     assert!(!rf::hold(&dir, seen, now));
     assert!(rf::waiting(&dir).is_none());
 }
+
+#[test]
+fn kucoin_115004_withdraw_frequency_is_retried() {
+    // Живой ответ KuCoin 14.12.2026 18:24:47: «KuCoin, код 115004: withdrawal frequency is too fast».
+    use arb::core::transfer_locked::is_locked;
+    use arb::gateway::errors::ErrorCode;
+    use arb::venues::kucoin::errors::{Op, from_code};
+    let msg = "withdrawal frequency is too fast";
+    let raw = json!({"code": "115004", "msg": msg}).to_string();
+    let e = from_code("115004", msg, Op::Withdraw, &raw);
+    assert_eq!(e.code, ErrorCode::WithdrawLocked);
+    assert_eq!(e.message, "KuCoin, код 115004: withdrawal frequency is too fast");
+    assert!(is_locked(&e));
+    // Не у вывода — прежний класс (отказ по операции).
+    assert_ne!(from_code("115004", msg, Op::Other, &raw).code, ErrorCode::WithdrawLocked);
+}

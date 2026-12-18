@@ -135,6 +135,11 @@ pub async fn finish(core: &Core, deal: &mut Deal, step: Step, why: &str) {
 /// нехватки средств, — паузы нет (executor.rs buy_refusal_pauses); всё остальное в закрытии — как у finish.
 /// Принимает: как finish и `pause` (true — как finish). Ошибок нет.
 pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, pause: bool) {
+    // Решение 528: закрыта своя сделка с покупкой на бирже A — деньги на A вернулись/освободились: пауза «ждёт
+    // пополнения» биржи A снимается (route_funds.rs). Закрытие отказа покупки (покупки нет) паузу не снимает.
+    if step == Step::Closed && deal.buy.is_some() {
+        super::route_funds::release(&deal.direction.buy_on);
+    }
     // Решение 413 (пятое ревью t198): закрытие с остатком зачисления «не присвоено» — остаток не теряется: сделка
     // остаётся отдельной позицией (остановлена, количество = остаток, алерт) — credit_rest::park.
     if step == Step::Closed && super::credit_fact::rest(deal).is_some() {

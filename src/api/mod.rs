@@ -32,6 +32,7 @@ pub mod pool_cond_stat;
 pub mod proceeds;
 pub mod raw_log;
 pub mod report;
+pub mod route_funds;
 pub mod rules;
 pub mod rules_codes;
 pub mod rules_meta;

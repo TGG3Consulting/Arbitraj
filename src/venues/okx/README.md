@@ -54,6 +54,7 @@ Spot (`acctLv = 1`). Всё — только по официальной док�
 | `transfers.rs` | Вывод `POST /asset/withdrawal` (dest 4, clientId, amt = сумма − fee), статус и поиск по clientId |
 | `fund_move.rs` | Перевод Funding ↔ Trading с проверкой transfer-state |
 | `fund_lookup.rs` | Решение 577: поиск своего перевода по clientId (transfer-state, 10 запросов/с), свободно на Funding |
+| `withdraw_ready.rs` | Решение 528: контракт withdraw_ready — funding availBal + maxWd (`GET /api/v5/account/max-withdrawal`) ≥ суммы; только чтение (перевод trading → funding делает вывод); при venue.withdraw_ready_wait_ms [okx] |
 | `account.rs` | Балансы Trading (все и одной монеты), «Проверить подключение» (`/account/config`: perm, acctLv, uid = mainUid, feeType, IP) |
 | `all_balances.rs` | Панель «Балансы» (решение 144): Trading, Funding, Simple Earn, итоговая оценка — параллельно, только чтение |
 | `order_rules.rs` | Правила ордера — одни у ордера и `check_order` (решение 134); пробного ордера для спота нет |

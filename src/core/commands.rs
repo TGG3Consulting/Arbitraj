@@ -256,6 +256,9 @@ impl Core {
             r.chain_off.clear();
             // Решение 536: отметки стопа сетей по правилу — вместе со стопами.
             r.chain_rule.clear();
+            drop(r);
+            // Решение 528: «Старт» снимает паузы «ждёт пополнения» (route_funds.rs).
+            super::route_funds::clear();
         }
         let t = risk::set_mode(self, mode, Some(reason.into()));
         self.inner

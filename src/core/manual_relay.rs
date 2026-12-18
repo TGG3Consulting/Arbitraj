@@ -80,11 +80,21 @@ pub async fn run(core: &Core, deal: Deal) {
     let upper_here = raw.as_ref().ok().map(|(amount, _, _)| *amount);
     // Решение 526: валовой выход той же котировки — база для недостачи пробы (relay_probe.rs).
     let gross = raw.as_ref().ok().map(|(_, q, _)| deal.qty * q.avg_price);
+    // Решение 528: глубины здесь не на всё — доступная часть (relay_part.rs); при полной глубине — None, как раньше.
+    let part = match &raw {
+        Err(_) => Box::pin(super::relay_part::here(core, &deal)).await,
+        Ok(_) => None,
+    };
     let here = super::sell_turn_fresh::settled(core, &deal, raw)
         .await
         .map(|x| x.0)
         .map_err(|e| e.message);
-    let (list, skipped) = super::manual_relay_targets::targets(core, &deal);
+    let (mut list, mut skipped) = super::manual_relay_targets::targets(core, &deal);
+    // Решение 528: площадка держит от вывода не меньше количества (при venue.withdraw_ready_wait_ms) — целей нет.
+    if let Some(w) = Box::pin(super::relay_locked::locked(core, &deal)).await {
+        list.clear();
+        skipped.push(w);
+    }
     let (d, a) = (&deal, &a);
     let vals = join_all(list.iter().map(|to| async move {
         let acc = super::dex_account::for_relay(core, d, to).ok().flatten();
@@ -131,6 +141,14 @@ pub async fn run(core: &Core, deal: Deal) {
         super::relay_probe::Here::Capped(_, t) => lines.push(format!("здесь по пробе: {t}")),
         super::relay_probe::Here::Excluded(t) => lines.push(format!("здесь — не в выборе: {t}")),
     }
+    if let Some(p) = &part {
+        lines.push(format!(
+            "здесь доступная часть {} из {}: {} (решение 528)",
+            p.qty,
+            deal.qty,
+            hu::usd(p.net)
+        ));
+    }
     for (to, r) in &vals {
         lines.push(match r {
             Ok(v) => format!("{}: {} после затрат перевода", to.0, hu::usd(*v)),
@@ -143,14 +161,19 @@ pub async fn run(core: &Core, deal: Deal) {
         .filter_map(|(t, r)| r.ok().map(|v| (t, v)))
         .collect();
     let here_pick = match &probed {
-        super::relay_probe::Here::Model | super::relay_probe::Here::ModelNote(_) => {
-            here.as_ref().ok().copied().or(upper_here)
-        }
+        super::relay_probe::Here::Model | super::relay_probe::Here::ModelNote(_) => here
+            .as_ref()
+            .ok()
+            .copied()
+            .or(upper_here)
+            .or(part.as_ref().map(|p| p.net)),
         super::relay_probe::Here::Capped(v, _) => Some(*v),
         super::relay_probe::Here::Excluded(_) => None,
     };
     // К1 (решение 526): «здесь» исключено и целей с выручкой нет — не продажа здесь (тот же откат по кругу), а остановка.
-    if matches!(probed, super::relay_probe::Here::Excluded(_)) && !ok.iter().any(|(_, v)| *v > Decimal::ZERO) {
+    if matches!(probed, super::relay_probe::Here::Excluded(_))
+        && !ok.iter().any(|(_, v)| *v > Decimal::ZERO)
+    {
         let why = format!(
             "«Продать и перегнать»: оценка площадок — {}; выбора нет — продажа здесь не исполнима, целей перегона нет, нужна ручная продажа",
             lines.join("; ")
@@ -179,7 +202,14 @@ pub async fn run(core: &Core, deal: Deal) {
         )
         .await;
     match choice {
-        Pick::Here => super::sell::market(core, deal, BUTTON).await,
+        Pick::Here => {
+            let cap = part.map(|p| super::relay_part::Cap::of(&deal, p.qty));
+            Box::pin(super::relay_part::scoped(
+                cap,
+                super::sell::market(core, deal, BUTTON),
+            ))
+            .await
+        }
         Pick::There(to, _) => relay_to(core, deal, to, true).await,
     }
 }

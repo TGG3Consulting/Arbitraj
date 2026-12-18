@@ -133,7 +133,8 @@ fn circle(s: &cycle::CycleSignal) -> String {
 
 #[tokio::test]
 async fn usd_profit_same_cap_both_paths() {
-    let mut rows: BTreeMap<(String, String), (Option<Option<Decimal>>, Option<Decimal>)> = BTreeMap::new();
+    type Row = (Option<Option<Decimal>>, Option<Decimal>); // прежний (есть сигнал → чистая), вселенная
+    let mut rows: BTreeMap<(String, String), Row> = BTreeMap::new();
     for (b, name) in [(USDT, "USDT"), (CAKE, "CAKE"), (WBNB, "WBNB")] {
         let p0 = market(&[b], Decimal::ONE).await;
         let rate = cycle_cost::rates(&p0.quoting(), b).await.expect("курс базы").base_usdt;
@@ -147,9 +148,8 @@ async fn usd_profit_same_cap_both_paths() {
             rows.entry((circle(&s.sig), name.into())).or_default().1 = s.usd;
         }
     }
-    let mut err = std::io::stderr();
     for ((c, b), (old, new)) in &rows {
-        let _ = writeln!(err, "dexdex_profit: база {b} | {c} | прежний {old:?} | вселенная {new:?} (USD, верх входа 100)");
+        let _ = writeln!(std::io::stderr(), "dexdex_profit: база {b} | {c} | прежний {old:?} | вселенная {new:?} (USD, верх входа 100)");
     }
     assert!(!rows.is_empty(), "ни одного сигнала ни у одного пути");
     // Суды С-8-2 (Н-5), С-8-5 (П2-7): есть сигнал у прежнего пути — есть и у вселенной, и не ниже (допуск — погрешность).

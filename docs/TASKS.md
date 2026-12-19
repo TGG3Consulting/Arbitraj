@@ -3269,6 +3269,15 @@
   binance/transfers.rs; ID режется до 32 знаков — при длинном ID сделки суффикс куска срезается, различает только метка
   попытки в мс в начале ID); KuCoin — своего ID вывода нет (метка remark); Phemex — свой ID в запрос вывода не идёт.
   Нужна проверка по официальной документации этих бирж (длина, уникальность, поиск вывода по своему ID) — не гадали.
+  **Проверено по документации (ветка misc/tails, 19.12; код не менялся — путь сделки, живой ошибки нет):** MEXC
+  (https://mexcdevelop.github.io/apidocs/spot_v3_en/ — Withdraw(new) POST /api/v3/capital/withdraw: «withdrawOrderId |
+  string | NO»; Withdraw History — поле ответа withdrawOrderId, фильтра по нему нет, окно по умолчанию 7 дней) и Binance
+  (https://developers.binance.com/docs/wallet/capital/withdraw — withdrawOrderId «client side id for withdrawal», поиск в
+  истории по нему, окно ≤ 7 дней, в ответе — только если задан): длины, набора знаков и правила уникальности нет —
+  предел 32 и метка попытки в мс в начале ID (mexc/transfers.rs:32-33, binance/transfers.rs:41-42) — наш выбор, не
+  требование бирж. Phemex (https://phemex-docs.github.io/ — Create withdraw request: currency, address, amount,
+  addressTag, chainName) своего ID вывода не имеет — как в коде (phemex/transfers.rs: поиск по адресу, сети и времени).
+  Решение по длине (резать номер сделки или нет) — судье, при живой ошибке биржи.
   **Остаток узкого окна (Н1):** вход вложенной в группу теперь в самом admit под замком монеты; остаётся окно расчёт →
   admit: план докупки посчитан без фиксированной части (группа шла), а к admit общий возврат ушёл — сделка станет
   первой новой группы (Seat::Lead) с планом без фиксированной части; пересчитывает ли предпроверка возврат — не

@@ -10,6 +10,7 @@
 //! - T5: 2²⁵⁶ − 1 — у сети откат, у формулы None;
 //! - T6: разбор 738 пауз — сколько сторон закрывает формула (стороны доказаны на H) и сколько прошло бы правилом
 //!   «в нашу сторону» при потолке 50 % от нашего расчёта.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::{math::bancor21, check::quoter_favour, quote::side_fit}, flate2, sha2.
 
@@ -94,7 +95,8 @@ fn t1_t3_t5_formula_equals_rate_by_path_to_wei() {
         let mut outs: Vec<U256> = p.points.iter().map(|x| x.amount_out).collect();
         outs.sort_unstable();
         assert!(proven(&[p.hop], &p.points, outs[outs.len() - 2]));
-        assert!(!proven(&[p.hop], &p.points, outs[outs.len() - 1]));
+        // Порог выше всех выходов — годных точек нет (точки ниже порога не считаются).
+        assert!(!proven(&[p.hop], &p.points, outs[outs.len() - 1] + U256::ONE));
         assert!(!proven(&[p.hop], &[], min_out));
         // T5: 2²⁵⁶ − 1 — у сети откат, у формулы None.
         for (x, why) in &p.max {

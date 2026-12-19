@@ -34,7 +34,8 @@ pub(super) fn scope(label: &str) -> Option<Scope> {
         return Some(Scope::Global);
     }
     if let Some(id) = label.strip_prefix("Venue ")
-        && matches!(id, "eth_dex" | "base_dex" | "kyberswap" | "bsc_dex")
+        && (matches!(id, "kyberswap" | "bsc_dex")
+            || arb::settings::evm_profiles::profile(id).is_some())
     {
         return Some(Scope::Venue(id.into()));
     }

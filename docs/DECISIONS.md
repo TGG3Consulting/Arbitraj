@@ -2043,6 +2043,6 @@ core/sub_state.rs:52-55): заёмщик и исполнитель отвеча�
   движок; v7 — ветка [фронт, движок, модуль] добавляется вместе с Version::V7 в 584, до неё запись v7 не принимается).
   Коллектор: таблица версий tools/flash_record/flash_versions.py (v7: out/v7/ArbExecutor, ArbExecutorV6Engine,
   ArbExecutorV7Native; слоты engine / native4 по раскладке, фронт.create(1) / (2)), круг — `--step` (нативный шаг V4 —
-  data v4key=…), `--min-out`, `--fund`; scripts/record_flash_sim.py — `--version v7`, `--step`, `--min-out-whole`,
+  data v4key=…, Infinity с нативным BNB — infkey=…), `--min-out`, `--fund`; scripts/record_flash_sim.py — `--version v7`, `--step`, `--min-out-whole`,
   `--fund-whole`, `--extra-code`.
 

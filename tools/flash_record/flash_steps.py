@@ -5,7 +5,11 @@
   uint16 shareBps, bytes data)[] steps) — сигнатура из contracts/out/ArbExecutor.abi (у движка v6 и фронта v7 та же,
   ArbExecutorV6Engine.sol:147-154). Строка шага: «kind:pool:tokenIn:tokenOut:shareBps:data», data — 0x… (готовые байты
   шага) или v4key=currency0,currency1,fee,tickSpacing,hooks — abi.encode(V4PoolKey) (IPools.sol:263-269; нативный ETH —
-  currency0 = 0x0…0, tokenIn/tokenOut шага — обёртка и второй токен, проект 584). Все адреса и числа — из параметров.
+  currency0 = 0x0…0, tokenIn/tokenOut шага — обёртка и второй токен, проект 584) или
+  infkey=currency0,currency1,hooks,poolManager,fee,parameters — abi.encode(InfPoolKey) (PancakeSwap Infinity, kind 20
+  INF_CL / 21 INF_BIN, pool = Vault; IPools.sol, Engine.sol:809-823). Все адреса и числа — из параметров.
+  Кредитор, чей контракт — pool шага (Uniswap V4 PoolManager, Infinity Vault), бот не берёт (quote/flash_pick.rs busy,
+  И4); коллектор такую пару не отсеивает — проба пишет откат (why) и кредитор не принят этой записью.
 Кто вызывает: tools/flash_record/flash_sim.py.
 От чего зависит: word, bytes_arg, sel, abi_sig из flash_sim.py (передаются аргументами).
 Ошибки: ValueError — строка шага не разобралась.
@@ -18,6 +22,13 @@ def parse(text, word):
     if data.startswith("v4key="):
         c0, c1, fee, spacing, hooks = data[len("v4key="):].split(",")
         data = word(c0) + word(c1) + word(int(fee)) + word(int(spacing) % (1 << 256)) + word(hooks)
+    elif data.startswith("infkey="):
+        c0, c1, hooks, manager, fee, params = data[len("infkey="):].split(",")
+        params = params[2:] if params.startswith("0x") else params
+        if len(params) != 64:
+            raise ValueError("infkey: parameters — bytes32 (64 hex)")
+        bytes.fromhex(params)
+        data = word(c0) + word(c1) + word(hooks) + word(manager) + word(int(fee)) + params.lower()
     else:
         data = data[2:] if data.startswith("0x") else data
         bytes.fromhex(data)

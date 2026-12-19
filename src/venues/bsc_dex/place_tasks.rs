@@ -11,6 +11,7 @@
 //!   передаче подписке кошельки остаются (их пересобирает subscribe_locked), при остановке — гаснут;
 //! - передача П → Р: Err подписки (до задач рынка, pools/market.rs:46-66) — задачи П снова, Parts.tokens — прежние П
 //!   (Н2: market.rs:46 ставит рыночный список до ошибки).
+//!
 //! Запись журнала venue.heads — одна на переход (И4). Cancel-safety: вызовы ядра — задачей (core/place_attach.rs), не
 //! select; std-замки через await не держатся; abort `Heads::run` безопасен.
 //! Кто вызывает: place.rs, resubscribe.rs, venue.rs.

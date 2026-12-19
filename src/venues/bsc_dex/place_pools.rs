@@ -7,6 +7,7 @@
 //! - Pools П: ctx, reg, tokens, out, checks, heads, mids, signals (новые), loading, feed `Feed::with_lag(lag)`, lag, gas,
 //!   kept `Kept::new` (без `kept.watch`, emit_pool.rs:82-86), holds, transfers, only None. Без graph_owner, shallow_build,
 //!   on_clear / on_rise (слабые ссылки events_lag.rs:51-55, depth_book.rs:129-133 — без пулов не нужны).
+//!
 //! Выход из П (`leave`): abort + await задач П, очистка книг по Started П тем же кодом, что у stop
 //! (resubscribe.rs:92-105); кошельки — только при остановке (при передаче их пересобирает subscribe_locked).
 //! Pools П нужен задачам кошельков (resubscribe_wallets.rs: канал ядра для WalletQueue, события баланса).

@@ -8,12 +8,14 @@
 //! отложенных по ней, если последний отказ по сроку по этой площадке был не меньше T назад: проходы идут по монетам
 //! вперемешку, без этой выдержки строка закрывалась бы и открывалась на каждой соседней монете. Площадка строки —
 //! DEX-сторона направления (биржа ↔ биржа — площадка покупки).
+//! Решение 582 (E): посчитано и отложено по площадке — сторожу расчётов (calc_pulse.rs dirs, правило R4); новая строка
+//! core.signal_timeout — и уведомление того же вида (одно на строку, не на каждый повтор).
 //! Кто вызывает: core/evaluate.rs (finish — после цикла направлений).
 //! От чего зависит: core/{evaluate_order, signal_deadline, reject_log, reject_shape, candidates (flush_every), engine}.rs,
 //! gateway (виды площадок), storage/journal.
 //! Настройки: profit.calc_timeout_ms (передаёт вызывающий), journal.repeat_flush_ms (через candidates::flush_every).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -64,7 +66,12 @@ pub(super) async fn finish(core: &Core, asset: &Asset, pass: Pass, limit: Option
     for d in &pass.cut {
         late.entry(venue_of(core, d)).or_default().1 += 1;
     }
-    let ready: BTreeSet<VenueId> = pass.ready.iter().map(|d| venue_of(core, d)).collect();
+    let mut ready: BTreeMap<VenueId, usize> = BTreeMap::new();
+    for d in &pass.ready {
+        *ready.entry(venue_of(core, d)).or_default() += 1;
+    }
+    // Решение 582 (E): посчитано и отложено по площадке — сторожу расчётов (правило R4).
+    super::calc_pulse::dirs(&ready, &late);
     evaluate_order::store(owner, asset, pass.into_left());
     let Some(t) = limit else {
         return;
@@ -74,7 +81,7 @@ pub(super) async fn finish(core: &Core, asset: &Asset, pass: Pass, limit: Option
         last().insert((owner, v.clone()), now);
         note(core, asset, v, (*ns, *cut), t).await;
     }
-    for v in ready.iter().filter(|v| !late.contains_key(*v)) {
+    for v in ready.keys().filter(|v| !late.contains_key(*v)) {
         let due = {
             let mut m = last();
             let due = m.get(&(owner, v.clone())).is_some_and(|at| now.saturating_duration_since(*at) >= t);
@@ -109,6 +116,7 @@ async fn note(core: &Core, asset: &Asset, v: &VenueId, (ns, cut): (usize, usize)
     // Вид — без монеты: проходы идут по монетам вперемешку, монета в виде давала бы новую строку на каждую.
     let shape = super::reject_shape::shape(&base);
     let text = format!("{}: {base}", asset.ticker);
+    let tg = text.clone();
     let n = Note {
         level: Level::Warn,
         kind: KIND,
@@ -120,5 +128,8 @@ async fn note(core: &Core, asset: &Asset, v: &VenueId, (ns, cut): (usize, usize)
     };
     let key = format!("signal_timeout:{}", v.0);
     let every = super::candidates::flush_every(core);
-    core.inner.last_reject.note(&core.inner.deps.journal, &key, n, every).await;
+    let noted = core.inner.last_reject.note(&core.inner.deps.journal, &key, n, every).await;
+    if noted == super::reject_log::Noted::New {
+        core.inner.deps.notify(KIND, Some(&v.0), &tg).await;
+    }
 }

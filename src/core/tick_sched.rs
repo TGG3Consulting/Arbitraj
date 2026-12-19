@@ -9,7 +9,8 @@
 //!
 //! Кто вызывает: core/tick.rs (тики стакана и пула), core/feed_rest_book.rs (через tick::schedule — t79),
 //! core/signal_ripen.rs (schedule_set — решение 318).
-//! От чего зависит: engine.rs, tick_plan.rs, evaluate.rs, signal_ripen.rs, settings.
+//! От чего зависит: engine.rs, tick_plan.rs, evaluate.rs, signal_ripen.rs, calc_pulse.rs (счёт тиков и пересчётов,
+//! решение 582), settings.
 //! Настройки: signal.eval_min_interval_ms (решение 109), signal.pool_event_now, signal.pool_event_min_interval_ms
 //! (решение 322).
 
@@ -50,6 +51,7 @@ pub(super) fn schedule_set(core: &Core, asset: Asset, venues: HashSet<VenueId>) 
 fn put(core: &Core, asset: Asset, venues: HashSet<VenueId>, pool: Option<PoolMark>) {
     // Ревью Н1: на тик нужна только signal.pool_event_now — и только у события пула.
     let pool_now = pool.is_some() && pool_now(core);
+    super::calc_pulse::tick(); // Решение 582 (E): тики — сторожу расчётов (правило R1).
     let put = lk(&core.inner.ticking).put(&asset, venues, pool, pool_now, Instant::now());
     match put {
         Put::Queued => {}
@@ -64,7 +66,8 @@ fn put(core: &Core, asset: Asset, venues: HashSet<VenueId>, pool: Option<PoolMar
 async fn task(core: Core, asset: Asset, mut run: Run) {
     loop {
         let started = Instant::now();
-        super::evaluate::evaluate(&core, &asset, &run, Utc::now()).await;
+        // Решение 582 (E): пересчёт монеты со счётом «начат / кончен» — сторожу расчётов (правило R1).
+        super::calc_pulse::pass(super::evaluate::evaluate(&core, &asset, &run, Utc::now())).await;
         // Решение 318: «держится» без новых тиков — таймер на срок дозревания (не задан signal.hold_timer — нет).
         super::signal_ripen::arm(&core, &asset);
         loop {

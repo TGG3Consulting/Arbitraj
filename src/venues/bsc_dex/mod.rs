@@ -122,6 +122,8 @@ impl BscDex {
             // Решение 132: кошелёк — у вида адаптера на счёт (venue_account.rs); здесь — без кошелька.
             wallet: None,
         };
+        // Решение 582: очередь узла площадки — сторожу расчётов ядра (gateway/wait_board.rs).
+        node::board_reg::register(&ctx);
         let p = Parts::new(ctx);
         // Решение 112: свопы KyberSwap идут тем же кошельком — одна очередь и один запомненный nonce с переводами
         // и свопами bsc_dex (раньше у KyberSwap был свой замок и nonce только от узла).

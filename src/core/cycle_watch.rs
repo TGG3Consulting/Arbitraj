@@ -22,8 +22,10 @@
 //! Решения 563, 567, 571, 573 (этап 3 DEX↔DEX): в начале задачи — Venue::dex_universe(толчок); ключ на паузе после отката
 //! (cycle_pause.rs) — следующий кандидат; X кошельков — cycle_wallets.rs (W-1 до поиска, первый свободный, правило пулов,
 //! сделки отдельными задачами; один кошелёк — как раньше); проход без цикла → обмен выручки (proceeds_convert::after).
+//! Решение 582 (E): цикл проходов (толчок → проход → пауза) — core/cycle_pulse.rs (счёт толчков и поисков для сторожа
+//! расчётов).
 //! Кто вызывает: core/engine.rs (задача run).
-//! От чего зависит: core/{cycle_plan, cycle_deal, cycle_state, cycle_scan_log, risk, dry, deps, dex_account}.rs, gateway (Venue,
+//! От чего зависит: core/{cycle_pulse, cycle_plan, cycle_deal, cycle_state, cycle_scan_log, risk, dry, deps, dex_account}.rs, gateway (Venue,
 //! VenueKind).
 //! Настройки: venue.enabled (решение 489: выключенная DEX циклов не исполняет), dex_dex.execute, dex_dex.min_profit_usd,
 //! dex_dex.scan_min_interval_ms [площадка DEX]; через вызываемые —
@@ -37,9 +39,9 @@ use rust_decimal::Decimal;
 use crate::core::types::{CycleTradeRequest, DexCycle, VenueId};
 use crate::settings::read::At;
 use crate::storage::journal::Level;
-use std::future::Future;
 
 use super::cycle_deal::{self, Outcome};
+use super::cycle_pulse::passes;
 use super::cycle_plan::{self, CyclePlan};
 use super::cycle_state::{key, venue_key};
 use super::engine::Core;
@@ -58,7 +60,7 @@ pub async fn run(core: Core, venue: VenueId) {
     }
     // Решение 571: смена настроек обмена выручки — флаг «новое».
     tokio::spawn(super::proceeds_convert::watch(core.clone(), venue.clone()));
-    passes(lane, || async {
+    passes(&venue, lane, || async {
         if !enabled(&core, &venue) {
             return None;
         }
@@ -100,22 +102,6 @@ pub(super) fn enabled(core: &Core, v: &VenueId) -> bool {
             .unwrap_or(false)
 }
 
-async fn passes<F: Future<Output = Option<Duration>>>(
-    wake: &tokio::sync::Notify,
-    mut pass: impl FnMut() -> F,
-) {
-    loop {
-        wake.notified().await;
-        let started = Instant::now();
-        if let Some(left) = pass()
-            .await
-            .and_then(|gap| gap.checked_sub(started.elapsed()))
-        {
-            tokio::time::sleep(left).await;
-        }
-    }
-}
-
 /// Один проход по площадке: сигналы → кандидаты → первый годный в сделку (или сухую сделку). Возвращает: true — цикл
 /// дошёл до сделки или сухой сделки (решение 571: обмен выручки после такого прохода не запускается). Ошибок нет.
 /// Решение 573: кошельков в списке больше одного — W-1 (все заняты в полёте — выход без поиска, изменения копятся),
@@ -130,7 +116,8 @@ async fn pass(core: &Core, v: &VenueId) -> bool {
     let mut sent = false;
     let scan_at = Instant::now();
     let (list, tally) = match deps.gw.get(v).await {
-        Ok(x) => (x.dex_cycles().await, x.dex_cycle_tally()),
+        // Решение 582 (E, Б4): поиск циклов — со счётом «начат / кончен» для сторожа расчётов (правило R3).
+        Ok(x) => (super::cycle_pulse::scan(v, x.dex_cycles()).await, x.dex_cycle_tally()),
         Err(e) => (Err(e), Vec::new()),
     };
     let scan_ms = scan_at.elapsed().as_millis() as u64;
@@ -407,12 +394,12 @@ mod tests {
             let release = Notify::new();
             let blocked = Cell::new(0);
             let healthy = Cell::new(0);
-            let mut slow_pass = std::pin::pin!(passes(lanes.lane(slow).unwrap(), || async {
+            let mut slow_pass = std::pin::pin!(passes(slow, lanes.lane(slow).unwrap(), || async {
                 blocked.set(blocked.get() + 1);
                 release.notified().await;
                 None
             }));
-            let mut fast_pass = std::pin::pin!(passes(lanes.lane(fast).unwrap(), || async {
+            let mut fast_pass = std::pin::pin!(passes(fast, lanes.lane(fast).unwrap(), || async {
                 healthy.set(healthy.get() + 1);
                 None
             }));

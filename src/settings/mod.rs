@@ -23,6 +23,7 @@ pub mod read_scope;
 pub(crate) mod recommendations;
 pub mod schema;
 pub mod scope;
+pub mod settlement_pin;
 pub mod snapshot;
 pub mod store;
 pub mod store_mark;

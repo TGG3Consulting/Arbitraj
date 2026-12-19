@@ -1966,3 +1966,21 @@ venue.rate_limit_reset_max_ms вместо константы 60 с.
 
 Перенос в линию 1218 (18.12.2026, port-1216-plan.md ред. 2): как есть; конфликт tip_reprice*.rs — только формат (rustfmt линии 1203).
 
+
+## Решение 585 — профиль сети Arbitrum One у arb_dex (19.12.2026, ветка arb/code)
+
+Контекст: Arbitrum включён в большой релиз (Тигран, 19.12.2026). Разбор (dexdex-notes/arbitrum/research-full.md §0 п. 4):
+у arb_dex не было профиля сети — адреса узла читались из общей области BSC, если свои не заданы (settings/store.rs
+resolve), каналы BSC без channel.chain считались «своими» (send/channels.rs compatible), сверки eth_chainId узла до подписи
+не было (gas_mode::endpoint_chain = нет).
+
+Решение: профиль `arb_dex` в settings/evm_profiles.rs PROFILES — chain `arbitrum`, chainId 42161 (запись своего узла
+tests/data/arbitrum_node_2026-11-19/01_eth_chainId.json), модель `eip1559_l1`, канал сети `sequencer`, без GasPriceOracle.
+Действует так же, как профили Base и Ethereum: local_only-настройки (bsc.node_*, venue.bsc_network, risk.min_bnb_balance,
+index.network, venue.enabled) — только своей области; каналы — только секвенсор (channel.chain = arbitrum обязательна);
+неверная идентичность не записывается и площадка не регистрируется (журнал venue.dex_venues).
+
+BSC не меняется: у bsc_dex профиля нет — узел из общей области, каналы BSC, модель legacy (тест tests/arb_profile_585.rs
+на записанном снимке настроек живого бота 25.11.2026). Последствие для живой старой базы, где arb_dex зарегистрирована:
+она войдёт в состав только с dex.chain = arbitrum, dex.evm_chain_id = 42161, dex.gas_mode = eip1559_l1 и своими адресами
+узла (FIRST_RUN, раздел «Сеть Arbitrum One · Venue arb_dex»).

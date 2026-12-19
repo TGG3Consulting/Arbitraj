@@ -46,6 +46,23 @@ async fn set(s: &Store, name: &str, scope: Scope, v: &str) {
     s.set(name, scope, Some(json!(v)), "тест").await.unwrap();
 }
 
+/// chainId сети из записи: Base и Ethereum — публичные RPC 25.11.2026 (base_ethereum_networks.json), Arbitrum One —
+/// eth_chainId своего узла 19.11.2026 (arbitrum_node_2026-11-19/01_eth_chainId.json). Паника — записи нет.
+fn recorded_chain(networks: &Value, chain: &str) -> u64 {
+    if chain != "arbitrum" {
+        return networks[chain]["chain"].as_u64().unwrap();
+    }
+    let node: Value = serde_json::from_str(include_str!(
+        "data/arbitrum_node_2026-11-19/01_eth_chainId.json"
+    ))
+    .unwrap();
+    u64::from_str_radix(
+        node["result"].as_str().unwrap().trim_start_matches("0x"),
+        16,
+    )
+    .unwrap()
+}
+
 /// Площадка по id. Ошибок нет.
 fn v(id: &str) -> VenueId {
     VenueId(id.into())
@@ -128,7 +145,13 @@ async fn base_ethereum_registration_is_independent_and_opt_in() {
     assert_eq!(dex_venues::extra(&s), (vec![], vec![]));
     set(&s, "dex.default_chain", Scope::Global, "bsc").await;
     set(&s, "dex.chain", Scope::Venue("bsc_dex".into()), "bsc").await;
-    set(&s, "dex.chain", Scope::Venue("arb_dex".into()), "arbitrum").await;
+    // Решение 585: у arb_dex профиль сети — регистрация только с полной идентичностью (как у Base и Ethereum).
+    let arb = Scope::Venue("arb_dex".into());
+    set(&s, "dex.chain", arb.clone(), "arbitrum").await;
+    set(&s, "dex.gas_mode", arb.clone(), "eip1559_l1").await;
+    s.set("dex.evm_chain_id", arb, Some(json!(42161)), "тест")
+        .await
+        .unwrap();
     s.set(
         "dex.venues",
         Scope::Global,
@@ -145,21 +168,16 @@ async fn base_ethereum_registration_is_independent_and_opt_in() {
     .unwrap();
     for p in PROFILES {
         let scope = Scope::Venue(p.venue.into());
-        assert_eq!(p.evm_chain_id, recorded[p.chain]["chain"].as_u64().unwrap());
+        assert_eq!(p.evm_chain_id, recorded_chain(&recorded, p.chain));
         assert!(
             s.set("dex.evm_chain_id", scope.clone(), Some(json!(56)), "тест")
                 .await
                 .is_err()
         );
         assert!(
-            s.set(
-                "dex.gas_mode",
-                scope.clone(),
-                Some(json!("eip1559_l1")),
-                "тест"
-            )
-            .await
-            .is_err()
+            s.set("dex.gas_mode", scope.clone(), Some(json!("legacy")), "тест")
+                .await
+                .is_err()
         );
         assert!(
             s.set("exec.via_kyber", scope.clone(), Some(json!(true)), "тест")
@@ -207,6 +225,11 @@ async fn base_ethereum_registration_is_independent_and_opt_in() {
     );
     assert!(
         s.resolve("bsc.node_http_url", Some("eth_dex"), None)
+            .is_none()
+    );
+    // Решение 585: узел BSC из общей области площадке Arbitrum не достаётся.
+    assert!(
+        s.resolve("bsc.node_http_url", Some("arb_dex"), None)
             .is_none()
     );
     assert!(

@@ -3,7 +3,7 @@
 //! в строке КАЖДОЙ сети кошелька берётся у площадки DEX ИМЕННО этой сети (её dex.evm_chain_id), а не у площадки DEX по
 //! умолчанию. Регрессия: раньше view считал запрет один раз на площадке по умолчанию (bsc_dex) и клал его в каждый блок
 //! сети — в блоке Arbitrum показывался статус BSC. На настоящем сервере состояния (AppState), ядре, адаптерах BingX,
-//! MEXC и ДВУХ площадках DEX (bsc_dex + arb_dex тем же кодом адаптера, решение 435) и SQLite во временной папке.
+//! MEXC и ДВУХ площадках DEX (bsc_dex + syn_arb_dex тем же кодом адаптера, решение 435) и SQLite во временной папке.
 //! Записи приёмки нет ни у одной версии для синтетических chainId сторон — отказ развёртывания детерминирован при любой
 //! собранной версии исполнителя и переживёт запись приёмки v5 (её серв делает на живых пулах реального chainId 42161,
 //! задача T488-02): проверяется ПО КАКОЙ СЕТИ считается отказ (в тексте — chainId сети площадки), не его наличие у
@@ -43,10 +43,11 @@ const KEY: &str = "ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2f
 /// любой собранной версии исполнителя и после появления записи v5 для реального 42161 тест не ломается.
 const BSC_SYN: u64 = 10056;
 const ARB_SYN: u64 = 1042161;
-/// Две площадки DEX процесса (решение 435: id из dex.venues, один код адаптера).
-const ALL: &[&str] = &["bsc_dex", "arb_dex"];
+/// Две площадки DEX процесса (решение 435: id из dex.venues, один код адаптера). Вторая — с синтетическим chainId: не
+/// arb_dex, у которой с решения 585 профиль сети (evm_profiles.rs) требует chainId 42161.
+const ALL: &[&str] = &["bsc_dex", "syn_arb_dex"];
 
-/// Состояние веб-сервера с BingX, MEXC и двумя площадками DEX (bsc_dex, arb_dex), каждой задан свой dex.evm_chain_id.
+/// Состояние веб-сервера с BingX, MEXC и двумя площадками DEX (bsc_dex, syn_arb_dex), каждой задан свой dex.evm_chain_id.
 async fn state() -> AppState {
     let d = std::env::temp_dir().join(format!("arb-wallets-exec-net-491-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -73,7 +74,7 @@ async fn state() -> AppState {
     // (dex_of/dex_chain); синтетические chainId сторон (dex.evm_chain_id) не трогаем — отказ деплоя считается по ним.
     for (venue, ticker, chain, net) in [
         ("bsc_dex", "BNB", BSC_SYN, "bsc"),
-        ("arb_dex", "ETH", ARB_SYN, "arbitrum"),
+        ("syn_arb_dex", "ETH", ARB_SYN, "arbitrum"),
     ] {
         settings
             .set(
@@ -173,8 +174,8 @@ async fn state() -> AppState {
         account: None,
         index: Default::default(),
     };
-    // Решение 435: вторая площадка DEX (arb_dex) — тот же код адаптера, своя сеть (её dex.evm_chain_id).
-    let arb_ctx = dx.for_place("arb_dex");
+    // Решение 435: вторая площадка DEX (syn_arb_dex) — тот же код адаптера, своя сеть (её dex.evm_chain_id).
+    let arb_ctx = dx.for_place("syn_arb_dex");
     registry
         .register(Arc::new(arb::venues::bingx::Bingx::new(bx)))
         .await;
@@ -250,9 +251,9 @@ async fn refusal_is_per_network_not_default_venue() {
     let bsc = chain(chains, "bsc_dex")["executor_deploy_refused"]
         .as_str()
         .expect("отказ bsc_dex — строка (записи приёмки для синтетического chainId нет)");
-    let arb = chain(chains, "arb_dex")["executor_deploy_refused"]
+    let arb = chain(chains, "syn_arb_dex")["executor_deploy_refused"]
         .as_str()
-        .expect("отказ arb_dex — строка (записи приёмки для синтетического chainId нет)");
+        .expect("отказ syn_arb_dex — строка (записи приёмки для синтетического chainId нет)");
 
     // Главное: отказ каждой строки считается по СВОЕЙ сети (её chainId в тексте), не по сети площадки по умолчанию.
     assert!(
@@ -261,12 +262,12 @@ async fn refusal_is_per_network_not_default_venue() {
     );
     assert!(
         arb.contains(&format!("chainId {ARB_SYN}")),
-        "arb_dex: ждали chainId {ARB_SYN}: {arb}"
+        "syn_arb_dex: ждали chainId {ARB_SYN}: {arb}"
     );
     // Блок Arbitrum не показывает статус сети BSC (та самая регрессия).
     assert!(
         !arb.contains(&format!("chainId {BSC_SYN}")),
-        "arb_dex не должен содержать chainId сети BSC: {arb}"
+        "syn_arb_dex не должен содержать chainId сети BSC: {arb}"
     );
     assert_ne!(bsc, arb, "тексты отказа по сетям должны различаться");
 
@@ -282,7 +283,7 @@ async fn refusal_is_per_network_not_default_venue() {
         }
     };
     // У нового кошелька таблица обеих сетей соответствует готовому к развёртыванию коду.
-    for (venue, network) in [("bsc_dex", BSC_SYN), ("arb_dex", ARB_SYN)] {
+    for (venue, network) in [("bsc_dex", BSC_SYN), ("syn_arb_dex", ARB_SYN)] {
         check_classes(chain(chains, venue), current, network, "ещё не развёрнут");
     }
 
@@ -304,7 +305,7 @@ async fn refusal_is_per_network_not_default_venue() {
         "нет сверенного",
     );
     check_classes(
-        chain(chains, "arb_dex"),
+        chain(chains, "syn_arb_dex"),
         current,
         ARB_SYN,
         "ещё не развёрнут",

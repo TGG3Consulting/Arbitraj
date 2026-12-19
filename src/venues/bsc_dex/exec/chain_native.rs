@@ -47,9 +47,10 @@ pub fn refuse_62(ctx: &Ctx, legs: &[Vec<Step>]) -> GatewayResult<()> {
         Some(s) => Err(ctx.err(
             ErrorCode::NoRoute,
             format!(
-                "решение 62: монета сделки — нативная {}, а на пути пул Uniswap V4 с нативной монетой ({} {:?}) — сделки \
+                "решение 62: монета сделки — нативная {}, а на пути пул {} с нативной монетой ({} {:?}) — сделки \
                  нет (решение 584, И6)",
                 super::super::place_label::native(ctx),
+                super::super::pools::v4_native::label(&s.entry),
                 s.entry.family.id,
                 s.entry.pool.reference
             ),

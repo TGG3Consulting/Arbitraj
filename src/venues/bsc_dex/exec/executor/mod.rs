@@ -32,6 +32,8 @@ pub mod live_rule;
 pub mod onchain;
 pub mod pass_view;
 pub mod pool_gate;
+/// Решение 584 (Б), дополнение И: нативный шаг UNI_V4 / INF_* — форма, допуск, класс.
+pub mod pool_gate_native;
 pub mod pool_pass;
 pub mod prep_refetch;
 pub mod remeasure;

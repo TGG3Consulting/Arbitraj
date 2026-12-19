@@ -161,6 +161,8 @@ pub mod dry_surplus_tail;
 pub mod dry_swap;
 pub(crate) mod atomic_tip;
 pub(crate) mod ur_tip;
+/// Решение 584, дополнение И (Н-И1): какие шаги плана UR пропускает встроенная оплата чаевых (нативные группы).
+pub(crate) mod ur_tip_native;
 pub mod executor;
 pub mod flash;
 pub mod flash_fact;

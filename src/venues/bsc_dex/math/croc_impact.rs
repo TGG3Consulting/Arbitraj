@@ -117,7 +117,7 @@ fn adj(r: &Reads, acc: &mut Flow, bump: i32, c: &mut Curve, s: &mut Swap) -> R<i
         return Ok(bump);
     }
     let v = r.word(level_slot(r.hash, bump))?;
-    let lots = |shift: usize| -> i128 { ((((v >> shift) & U256::from(u128::MAX >> 32)).to::<u128>() & !1) << 10) as i128 };
+    let lots = |shift: usize| -> i128 { ((((v >> shift) & U256::from(u128::MAX >> 32usize)).to::<u128>() & !1) << 10usize) as i128 };
     let cross = lots(0) - lots(96);
     let d = if s.buy { cross } else { -cross };
     c.conc_liq = if d < 0 {
@@ -172,12 +172,12 @@ pub fn curve(r: &Reads) -> R<(Curve, u16, u8)> {
     let two = r.word(B256::from(U256::from_be_bytes(s.0).wrapping_add(U256::ONE)))?;
     let c = Curve {
         price: low128(one),
-        ambient_seeds: low128(one >> 128),
+        ambient_seeds: low128(one >> 128usize),
         conc_liq: low128(two),
         seed_deflator: two.as_limbs()[2],
         conc_growth: two.as_limbs()[3],
     };
-    Ok((c, ((spec >> 8).as_limbs()[0] & 0xffff) as u16, ((spec >> 24).as_limbs()[0] & 0xff) as u8))
+    Ok((c, ((spec >> 8usize).as_limbs()[0] & 0xffff) as u16, ((spec >> 24usize).as_limbs()[0] & 0xff) as u8))
 }
 
 /// Выход стороны бота (side 0 — вход base, buy) на вход qty при полном расходе; иначе — почему нет.

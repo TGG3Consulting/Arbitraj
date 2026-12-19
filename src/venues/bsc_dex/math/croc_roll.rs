@@ -24,13 +24,13 @@ pub const MAX_TICK: i32 = 831_818;
 pub fn sqrt_at(tick: i32) -> R<u128> {
     req((MIN_TICK..=MAX_TICK).contains(&tick))?;
     let x96 = ck(super::tick_math::sqrt_ratio_at_tick(tick))?;
-    to128((x96 + U256::from(u32::MAX)) >> 32)
+    to128((x96 + U256::from(u32::MAX)) >> 32usize)
 }
 
 /// getTickAtSqrtRatio (Q64): тот же тик, что Uniswap для цены << 32.
 pub fn tick_at(price: u128) -> R<i32> {
     req((MIN_SQRT..MAX_SQRT).contains(&price))?;
-    ck(super::tick_math::tick_at_sqrt_ratio(U256::from(price) << 32))
+    ck(super::tick_math::tick_at_sqrt_ratio(U256::from(price) << 32usize))
 }
 
 /// SafeCast.toInt128Sign.

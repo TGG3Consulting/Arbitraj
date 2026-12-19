@@ -16,7 +16,7 @@
 //! | graph | S ∧ (G_rec ∨ venue_v7)                        | граф CEX ↔ DEX (graph_top: сторона нативного пула «плохая» без него)     |
 //! Причина отказа при S = нет — прежний текст v4_native::refusal (как в 583); при S = да — что именно не умеет.
 //! Строка ключа графа (DEX с S = да, исполнители кошельков) — pools/v4_native_stamp.rs.
-//! Кто вызывает: quote/select_gate.rs (usable_via), pools/{graph, graph_eval, v4_native_stamp}.rs, quote/cycle_grade.rs,
+//! Кто вызывает: pools/{verify_v4, index_pass}.rs (дополнение И), quote/select_gate.rs (usable_via), pools/{graph, graph_eval, v4_native_stamp}.rs, quote/cycle_grade.rs,
 //! exec/chain_native.rs, quote/graph_exec.rs, quote/graph_executor.rs, exec/cycle_gate.rs, quote/cycle_cost.rs.
 //! От чего зависит: pools/{v4_native, v4_native_ur, registry}.rs, exec/executor/entry.rs (fits_ok), quote/graph_exec.rs
 //! (bundle_gas_ok), settings/accounts (строки площадки, список DEX ↔ DEX), ctx.rs.
@@ -25,12 +25,15 @@
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
+use alloy_primitives::Address;
+
 use crate::core::types::PoolRef;
 
 use crate::settings::accounts::ROW_DEX_DEX;
 use crate::settings::accounts::edit_flash::is_dex_dex;
 
 use super::super::ctx::Ctx;
+use super::families::Family;
 use super::registry::Entry;
 use super::v4_native::{is_native, refusal as old_refusal};
 
@@ -53,6 +56,26 @@ pub enum Gate {
 /// Что делает: S — включатель нативного V4 у DEX пула. Ошибок нет: не задана — нет.
 pub fn switched(ctx: &Ctx, e: &Entry) -> bool {
     ctx.dex_flag(SWITCH, e.family.id).unwrap_or(false)
+}
+
+/// Что делает: S по id DEX (pools/verify_v4.rs, pools/index_pass.rs — до записи реестра). Ошибок нет: не задана — нет.
+pub fn switched_id(ctx: &Ctx, id: &str) -> bool {
+    ctx.dex_flag(SWITCH, id).unwrap_or(false)
+}
+
+/// Что делает: дополнение И — обёртка кандидату проверки ключа (pools/verify_v4.rs): Infinity CL / Bin — только при S его
+/// DEX, прочим — как есть (Uniswap V4 — как до дополнения). Ошибок нет.
+pub fn inf_wrapped(ctx: &Ctx, f: &Family, wrapped: Option<Address>) -> Option<Address> {
+    let off = super::v4_native::applies_inf(f) && !switched_id(ctx, f.id);
+    wrapped.filter(|_| !off)
+}
+
+/// Что делает: дополнение И — обёртка для строк справочника со встречной 0x0 у DEX `key`: вид Infinity CL / Bin
+/// (dex.kind) и S = да; иначе None (строки не берутся, как раньше). Ошибок нет.
+pub fn native_dir(ctx: &Ctx, key: &str) -> Option<Address> {
+    let kind = ctx.dex_text("dex.kind", key).ok()?;
+    let inf = matches!(kind.trim(), "pancakeswap_infinity_cl" | "pancakeswap_infinity_bin");
+    (inf && switched_id(ctx, key)).then(|| ctx.addr("dex.native_wrapped").ok()).flatten()
 }
 
 /// Нативные пулы, уже прошедшие через ворота: ссылка → id DEX (маршрут котировки DexRoute несёт только ссылку).
@@ -146,8 +169,8 @@ pub fn refusal(ctx: &Ctx, e: &Entry, g: Gate) -> String {
         Gate::Graph => "нет ни Universal Router, принятого записью (З3), ни исполнителя v7 у кошельков площадки",
     };
     format!(
-        "{} {:?}: пул Uniswap V4 с нативной монетой (currency0 = адрес 0), {SWITCH} = да — {need} (решение 584)",
-        e.family.id, e.pool.reference
+        "{} {:?}: пул {} с нативной монетой (currency0 = адрес 0), {SWITCH} = да — {need} (решение 584)",
+        e.family.id, e.pool.reference, super::v4_native::label(e)
     )
 }
 

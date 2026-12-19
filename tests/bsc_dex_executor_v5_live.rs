@@ -130,8 +130,7 @@ fn verdict_v5_arbitrum_by_rule() {
         (class(21, Hook::With), (0, 0, false)),
         // Два пула Balancer V3 доказаны (без крючка и StableSurge) — MIN_POOLS = 2.
         (class(23, Hook::Without), (2, 2, true)),
-        // Решение 584: класс «19 нативный без крючка» — строк native в записи нет, не принят.
-        (class(19, Hook::Native), (0, 0, false)),
+        (class(19, Hook::Native), (0, 0, false)), (class(20, Hook::Native), (0, 0, false)), (class(21, Hook::Native), (0, 0, false)), // 584, И: native нет
     ]
     .into_iter()
     .collect();

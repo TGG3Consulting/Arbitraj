@@ -2,6 +2,8 @@
 //! Что делает: справочник пулов для интерфейса (контракт pool_directory, решение 58): источник и подпись из настроек,
 //! DEX индексатора, монеты, пулы с USDT/промежуточными (и с нативным BNB — «не поддержан», и из событий создания) с
 //! итогом адаптера по каждому; пулы, найденные фабриками на своём узле, и итог поиска по фабрикам (решение 121, C3).
+//! Решение 584, дополнение И: нативная строка, взятая проверкой (DEX с dex.v4_native_exec — directory/native_rows.rs),
+//! показывает свой итог; без включателя — прежний статус и текст побайтно (ИИ1; запись multi_pair_2026-11-15).
 //! Кто вызывает: mod.rs адаптера (pool_directory), tests.
 //! От чего зависит: directory/mod.rs (Directory, Snap, is_relevant, is_native), core/types (directory.rs), ctx.rs.
 //! Решение 295: строки развёртки многомонетных пулов (Snap.multi), ключ строки — pools/multi_pair.rs dir_key.
@@ -89,7 +91,9 @@ impl Directory {
                 }
                 let status = if let Err(why) = bound {
                     DirectoryStatus::NotConnected(why)
-                } else if is_native(*addr, p) {
+                // Решение 584, дополнение И (Н-И2): нативная строка, взятая проверкой (DEX с dex.v4_native_exec,
+                // directory/native_rows.rs), показывает свой итог; не взятая — «не берётся» с причиной.
+                } else if is_native(*addr, p) && !s.status.contains_key(&key) {
                     DirectoryStatus::Unsupported(why.clone())
                 } else {
                     s.status

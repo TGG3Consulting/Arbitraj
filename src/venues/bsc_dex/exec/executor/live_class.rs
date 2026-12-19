@@ -31,8 +31,9 @@ pub struct Class {
 /// Решение 441 (ревью, п. 2): + шаг BALANCER_V3 = 23 (хранилище Vault V3, v4) — запрещён, пока запись симуляции на
 /// живых пулах его не примет (крючок ключа у шага нет — класс только «без крючка»).
 /// Решение 584: + класс «19 нативный без крючка» (Uniswap V4 с currency0 = 0, модуль v7) — у v3–v6 записей с такими
-/// строками нет: класс не принят.
-pub const CLASSES: [Class; 9] = [
+/// строками нет: класс не принят. Дополнение И: + «20 нативный без крючка» и «21 нативный без крючка» (Infinity CL / Bin
+/// с currency0 = 0, модуль v7).
+pub const CLASSES: [Class; 11] = [
     Class {
         kind: 19,
         hook: Hook::Without,
@@ -67,6 +68,14 @@ pub const CLASSES: [Class; 9] = [
     },
     Class {
         kind: 19,
+        hook: Hook::Native,
+    },
+    Class {
+        kind: 20,
+        hook: Hook::Native,
+    },
+    Class {
+        kind: 21,
         hook: Hook::Native,
     },
 ];

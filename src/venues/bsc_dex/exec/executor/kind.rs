@@ -304,12 +304,13 @@ pub fn encode(s: &StepSpec) -> Result<ArbExecutor::Step, String> {
     // «key» / «native»);
     // до проверки нулевого адреса — у пула с нативной валютой причина точнее.
     match s.params {
-        // Решение 584: нативная currency0 — шаг модулем v7 (допуск — pool_gate.rs до сборки шага).
+        // Решение 584: нативная currency0 — шаг модулем v7 (допуск — pool_gate_native.rs до сборки шага); дополнение И —
+        // и Infinity CL / Bin. Ключ ERC-20 — прежняя проверка (check_tokens_v7 отдаёт её же).
         Params::UniV4 { key } => {
             super::kind_key::check_tokens_v7((key.currency0, key.currency1), s.token_in, s.token_out)?
         }
         Params::InfCl { key } | Params::InfBin { key } => {
-            super::kind_key::check_tokens((key.currency0, key.currency1), s.token_in, s.token_out)?
+            super::kind_key::check_tokens_v7((key.currency0, key.currency1), s.token_in, s.token_out)?
         }
         _ => {}
     }

@@ -39,7 +39,16 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 
 
 def args():
-    ap = argparse.ArgumentParser(description="Приёмка исполнителя v5 на живых пулах Arbitrum (решения 400, 459, 488)")
+    """Аргументы v5. Ошибок нет (argparse — выход с подсказкой)."""
+    a = parser().parse_args()
+    a.base = [x.lower() for x in (a.base or [a.wnative])]
+    a.v3_fee = a.v3_fee or [500, 3000, 10000]
+    return a
+
+
+def parser():
+    """Аргументы записи (решение 585: общие с exec_v67_live.py, который адреса берёт из справочника). Ошибок нет."""
+    ap = argparse.ArgumentParser(description="Приёмка исполнителя на живых пулах Arbitrum (решения 400, 459, 488, 585)")
     ap.add_argument("--rpc", required=True, help="HTTP JSON-RPC своего узла Arbitrum One")
     ap.add_argument("--wallet", help="адрес кошелька W (не секрет; по умолчанию — пустой адрес, проверяется)")
     ap.add_argument("--runtime", default=os.path.join(ROOT, "contracts", "out", "ArbExecutor.bin-runtime"))
@@ -80,10 +89,7 @@ def args():
     ap.add_argument("--v3-fee", type=int, action="append", default=None, help="уровни (по умолчанию 500, 3000, 10000)")
     ap.add_argument("--v2-factory", default="0xf1D7CC64Fb4452F05c498126312eBE29f30Fbcf9")
     ap.add_argument("--v2-fee-pips", type=int, default=3000)
-    a = ap.parse_args()
-    a.base = [x.lower() for x in (a.base or [a.wnative])]
-    a.v3_fee = a.v3_fee or [500, 3000, 10000]
-    return a
+    return ap
 
 
 def fail(msg):
@@ -122,7 +128,7 @@ def pick(node, tag, a, ctx, cands, rec, limit=None):
     return chosen
 
 
-def state_phase(node, a, code, v4_found, skipped, head):
+def state_phase(node, a, code, v4_found, skipped, head, extra=None):
     """Фаза состояния на блоке H = head (решение 460; ревью t246, п. 2): X и W, подбор пулов (до --bv3-max-pools
     Balancer V3 и квотеры подбора суммы), симуляции (а) / (б) и квотеры (а) в своей симуляции (решение 478) — всё на
     одном свежем H. Узел хранит только ~128 блоков: ответ «historical state … is not available» — stdhttp.StaleState —
@@ -132,13 +138,13 @@ def state_phase(node, a, code, v4_found, skipped, head):
     """
     start = len(node.log)
     try:
-        return _state_phase(node, a, code, v4_found, skipped, head)
+        return _state_phase(node, a, code, v4_found, skipped, head, extra)
     except StaleState:
         del node.log[start:]
         raise
 
 
-def _state_phase(node, a, code, v4_found, skipped, head):
+def _state_phase(node, a, code, v4_found, skipped, head, extra=None):
     tag = hex(head)
     ht = int(node.ok("eth_getBlockByNumber", [tag, False])["timestamp"], 16)
     x = "0x" + keccak256(b"arb.exec_v5_live.executor").hex()[-40:]
@@ -146,6 +152,13 @@ def _state_phase(node, a, code, v4_found, skipped, head):
     if not empty(node, tag, x):
         fail(f"адрес X {x} не пуст на H")
     x_ov = {x: {"code": code, "stateDiff": {"0x" + w(0): "0x" + w(int(wl, 16)), "0x" + w(1): "0x" + w(int(a.wnative, 16))}}}
+    # Решение 585: v6/v7 (exec_v67_live.py) — адреса модулей конструктора в слотах X и их код (extra(x) — слот → адрес
+    # и адрес → код); у v5 extra нет — подмена прежняя.
+    for slot, addr, mod_code in (extra(x) if extra else []):
+        if not empty(node, tag, addr):
+            fail(f"адрес модуля {addr} не пуст на H")
+        x_ov[x]["stateDiff"]["0x" + w(slot)] = "0x" + w(int(addr, 16))
+        x_ov[addr] = {"code": mod_code}
     probe, err = node.simulate(tag, x_ov, [{"from": wl, "to": x, "input": "0x8da5cb5b"}])  # owner()
     if probe is None:
         fail(f"eth_simulateV1 не работает на узле: {err} — без него нет логов вызова (кредит Swap) и (б) после (а)")

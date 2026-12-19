@@ -1862,6 +1862,9 @@
   Нужна запись: на своём узле Arbitrum — eth_simulateV1 (validation = false) обмена и gasEstimateComponents той же
   транзакции, потом квитанция после включения (gasUsed, effectiveGasPrice, gasUsedForL1) — проверка формулы и
   вопроса 3.
+  **Суд 19.12.2026 (решение 585): остаток части 2 — ЖДЁТ ЗАПИСИ вместе с вопросом 3** (без записи направление ошибки
+  неизвестно; вызов gasEstimateComponents перед ордером — лишняя операция, правило владельца 13.12). Сборщик записи —
+  tools/arbitrum_record/gas_l1_q3.py (готовая квитанция, без отправки; record_all шаг gas_l1_q3).
   Часть 3 (динамические чаевые) — СДЕЛАНО: send.tip_mode (fixed / profit_share) и send.tip_floor_gwei,
   send.tip_cap_gwei, send.tip_share_min_pct, send.tip_share_max_pct, send.tip_share_step_up_pct,
   send.tip_share_step_down_pct, send.tip_wins_to_step_down (каталог, SETTINGS, SETTINGS_CASES, FIRST_RUN; без значений;

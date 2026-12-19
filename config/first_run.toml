@@ -6116,3 +6116,21 @@ value = "40"
 source = "Решение 585 ч. 4 (суд: BrownFi — вариант А)"
 method = "Ориентир 40; уточнить по записи R3 (газ шага ≈ шаги × газ swap пары)."
 rationale = "У пары BrownFi нет view-квотера: выход под точный вход ищет бинпоиском модуль BrownFiModule (котировка и исполнение). Больше шагов — точнее выход, дороже газ. Не задана — пары BrownFi не котируются."
+
+[[section.rec]]
+name = "dex.native_wrapped"
+area = "Venue arb_dex"
+unit = "адрес"
+value = "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1"
+source = "https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v3/deployments/v3-arbitrum-deployments.mdx (Wrapped Native Token, Arbitrum); docs/notes/arbitrum/dex-settings-arbitrum.md §0"
+rationale = "Каноническая обёртка ETH сети Arbitrum One (WETH); сверяется адрес контракта WETH. Её же берёт сборщик приёмки исполнителя tools/arbitrum_record/exec_v67_live.py (решение 585)."
+prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section.rec]]
+name = "dex.node_interface"
+area = "Venue arb_dex"
+unit = "адрес"
+value = "0x00000000000000000000000000000000000000C8"
+source = "https://docs.arbitrum.io/build-decentralized-apps/nodeinterface/reference («available at address 0xc8»); запись своего узла tests/data/arbitrum_node_2026-11-19/05_nodeinterface_gasEstimateComponents.json"
+rationale = "NodeInterface узла Nitro: части газа (L2, L1, baseFee) — газ L1 цикла DEX ↔ DEX и сборщик записи вопроса 3 решения 437 (tools/arbitrum_record/gas_l1_q3.py, решение 585)."
+prefill = { kind = "Venue", id = "arb_dex" }

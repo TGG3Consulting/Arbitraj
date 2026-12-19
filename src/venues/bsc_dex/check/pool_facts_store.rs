@@ -101,7 +101,9 @@ impl PoolFactsStore {
             if wrote {
                 match cell {
                     Some(c) => c.store(Arc::new(facts)),
-                    None => self.map.insert(r.clone(), Arc::new(ArcSwap::from_pointee(facts))),
+                    None => {
+                        self.map.insert(r.clone(), Arc::new(ArcSwap::from_pointee(facts)));
+                    }
                 }
             }
             out.push(wrote);

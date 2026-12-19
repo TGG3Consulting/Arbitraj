@@ -164,7 +164,7 @@ async fn run(
             why.push(super::tax_deep::SHALLOW.into());
         }
         why.extend(shallow);
-        return Ok(Outcome::Wait(why.join("; ")));
+        return Ok((Outcome::Wait(why.join("; ")), None));
     }
     // Решение 146: налоги каждого пула с удачной пробой и прочие входы вердикта (facts_use.rs Acc; проба пула —
     // check/taxes_one.rs). Решение 583 (A): пул с годным Disk-фактом при ПЕРВОЙ проверке монеты не пробуется (Б6), его

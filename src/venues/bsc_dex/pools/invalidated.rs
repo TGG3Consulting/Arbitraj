@@ -47,3 +47,7 @@ pub fn send(p: &Pools, coin: alloy_primitives::Address, fallback: String) {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "invalidated_tests.rs"]
+mod tests;

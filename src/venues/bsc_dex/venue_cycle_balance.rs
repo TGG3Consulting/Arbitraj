@@ -27,7 +27,7 @@ use super::{gas_ticker, num, place_cash, wallet};
 impl BscDex {
     /// Что делает: баланс DEX ↔ DEX (см. шапку). Принимает: ключ монеты (адрес «0x…» или тикер газа). Возвращает:
     /// строку баланса (asset = ключ); None — ключ не адрес и не тикер газа. Ошибки: ключ кошелька, узел, decimals,
-    /// BadResponse — сумма не помещается в Decimal.
+    /// NotApplicable — вселенной нет (не создаётся здесь), BadResponse — сумма не помещается в Decimal.
     pub(super) async fn cycle_balance_of(&self, key: &str) -> GatewayResult<Option<Balance>> {
         let ctx = &self.p.ctx;
         ctx.bound()?;
@@ -39,8 +39,11 @@ impl BscDex {
         let Ok(token) = key.parse::<Address>() else {
             return Ok(None);
         };
+        // Суд по critique-impl3 М6: вселенную не создаём — её нет (служба не стартовала) — NotApplicable.
+        let Some(u) = self.p.universe.get() else {
+            return Err(ctx.err(ErrorCode::NotApplicable, "вселенной DEX ↔ DEX нет — баланс DEX ↔ DEX по адресу не читается"));
+        };
         let units = wallet::balances::token_units(ctx, token, owner).await?;
-        let u = self.p.universe();
         place_cash::note(&u.cash, owner, token, units);
         let dec = u.tokens.decimals(ctx, token).await?;
         let free = num::to_decimal(units, dec)

@@ -10,7 +10,7 @@
 //!   газ ≤ выход × доля / 100; газ и выход — в USD-монете сети по курсам прохода (газ — курс натива, выход — курс валюты).
 //!
 //! Иначе — причина: круг остаётся сигналом с этой причиной (CycleSignal.executable = нет). Остров — своя причина
-//! (cycle_bases.rs). Итог — один раз на базу за проход (Liquid.memo).
+//! (cycle_bases.rs). Итог — один раз за проход на (база, ступень суммы — одна значащая цифра; суд М1) (Liquid.memo).
 //! Здесь же (impl Pass) — A1 «остаток кассы ≥ dex_dex.size_step_usd» и сигнал острова на dex_dex.probe_input_base.
 //! Кто вызывает: quote/cycle_bases.rs.
 //! От чего зависит: quote/{bases_liquid, cycle_bases, mod}.rs, tokens_convert.rs, gas_ticker.rs.
@@ -36,11 +36,12 @@ pub const ISLAND: &str = "остров: выручку не обменять —
 /// Что делает: причина «не исполняется» для составной базы (см. шапку); из памяти прохода, если уже считалась.
 /// Принимает: проход, базу, тикер базы, сумму выручки (база). Возвращает: None — исполним; Some(причина). Ошибок нет.
 pub async fn blocked(p: &Pass<'_>, base: Address, ticker: &str, qty: Decimal) -> Option<String> {
-    if let Some(x) = p.liquid.memo.lock().unwrap_or_else(|e| e.into_inner()).get(&base) {
+    let key = (base, qty.round_sf(1));
+    if let Some(x) = p.liquid.memo.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return x.clone();
     }
     let why = check(p, base, ticker, qty).await.err();
-    p.liquid.memo.lock().unwrap_or_else(|e| e.into_inner()).insert(base, why.clone());
+    p.liquid.memo.lock().unwrap_or_else(|e| e.into_inner()).insert(key, why.clone());
     why
 }
 

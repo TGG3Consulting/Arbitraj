@@ -78,8 +78,9 @@ pub fn selection(ctx: &Ctx, cash: impl IntoIterator<Item = Address>) -> Vec<Addr
 /// Лестницы ликвидных монет прохода (кроме якоря), у которых есть путь к якорю.
 pub struct Liquid {
     ladders: Vec<(Address, Ladder)>,
-    /// Исполнимость составной базы в этом проходе (bases_convert.rs): база → причина «не исполняется» (None — да).
-    pub memo: Mutex<HashMap<Address, Option<String>>>,
+    /// Исполнимость составной базы в этом проходе (bases_convert.rs): (база, ступень суммы — одна значащая цифра) →
+    /// причина «не исполняется» (None — да); суд М1: газ зависит от суммы.
+    pub memo: Mutex<HashMap<(Address, Option<Decimal>), Option<String>>>,
 }
 
 impl Liquid {

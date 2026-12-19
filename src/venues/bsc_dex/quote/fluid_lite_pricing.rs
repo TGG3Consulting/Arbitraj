@@ -14,7 +14,7 @@ use crate::{
     venues::bsc_dex::{
         exec::{executor, fluid_lite_plan},
         num,
-        pools::{dagrow, fluid_dex_lite as lite, registry::Entry},
+        pools::{dagrow, fluid_dex_lite as lite, module_pin, registry::Entry},
     },
 };
 use alloy::sol_types::SolValue;
@@ -41,13 +41,14 @@ pub(super) async fn options(
         return vec![];
     };
     let input = if i.side == Side::Buy { i.usdt } else { i.coin };
-    if let Some(h) = head
-        && fluid_lite_plan::check_module(&q.ctx, e, t, &h.selector())
-            .await
-            .is_err()
-    {
+    // Хеш поручения — проверенный по коду на блоке; без блока — только единственный (module_pin).
+    let t = match head {
+        Some(h) => fluid_lite_plan::check_module(&q.ctx, e, t, &h.selector()).await,
+        None => module_pin::sole(&q.ctx, e.family.id).map(|module_hash| crate::venues::bsc_dex::exec::fluid_lite_wallet::Terms { module_hash, ..t }),
+    };
+    let Ok(t) = t else {
         return vec![];
-    }
+    };
     let one = |desired| {
         v2_execution::option(
             q,

@@ -15,7 +15,7 @@ use crate::{
     venues::bsc_dex::{
         ctx::Ctx,
         node::call::canonical,
-        pools::{direct_module, exact_wallet_tokens, motoswap, registry::Entry},
+        pools::{direct_module, exact_wallet_tokens, module_pin, motoswap, registry::Entry},
         quote::{v2_wallet_sim as sim, white_state},
         wallet::approve,
     },
@@ -122,9 +122,7 @@ pub(crate) async fn terms(
             }
             hash
         } else {
-            *direct_module::configured(ctx, id)?
-                .first()
-                .ok_or_else(|| failed(ctx, "dex.module_runtime_hashes пуст"))?
+            module_pin::sole(ctx, id)? // без блока — только единственный хеш
         };
         Some(hash)
     };
@@ -183,13 +181,11 @@ pub(crate) fn probe(
 ) -> GatewayResult<(Vec<approve::Approval>, Address, Bytes)> {
     let (fee, core, fee_code) = motoswap::routing(ctx, e.family.id)?;
     let pool = shape(e).ok_or_else(|| failed(ctx, "запись пула не Motoswap (shape)"))?;
-    let (target, module_hash) = if let Some((_, target)) = graph_target(ctx, e) {
-        (
-            target,
-            direct_module::configured(ctx, e.family.id)?
-                .first()
-                .copied(),
-        )
+    let sole = module_pin::sole(ctx, e.family.id);
+    let (target, module_hash) = if let Some((_, target)) = graph_target(ctx, e)
+        && let Ok(hash) = sole
+    {
+        (target, Some(hash))
     } else if matches!(&e.pool.state,PoolState::Motoswap(s) if s.fee_router_frozen)
         && exact_wallet_tokens::eligible_input(ctx, e.family.id, o.token_in)
     {
@@ -197,7 +193,7 @@ pub(crate) fn probe(
     } else {
         return Err(failed(
             ctx,
-            "нет ни модуля (dex.router и dex.module_runtime_hashes), ни замороженного FeeRouter с допущенным входом",
+            "нет ни модуля (dex.router и ровно 1 хеш dex.module_runtime_hashes без блока), ни замороженного FeeRouter с допущенным входом",
         ));
     };
     let t = Terms {

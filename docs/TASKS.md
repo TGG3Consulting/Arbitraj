@@ -204,6 +204,14 @@
      ровно один. В DECISIONS правила нет. Варианты: (а) везде ровно один хеш — просто, список из двух сборок закрывает
      Fluid Lite и Motoswap; (б) в поручение — только хеш, проверенный по коду на блоке (verified_hash), проба без блока —
      только при одном хеше; LLAMMA и Mooniswap начнут принимать список.
+     **ЗАКРЫТО (ветка misc/tails, вариант «б» по разбору TASKS, суд 19.12):** pools/module_pin.rs (sole/single);
+     check_module у LLAMMA и Mooniswap возвращают условия с verified_hash, Fluid DEX Lite — как было; котировки
+     (llamma/fluid_lite/mooniswap_pricing) берут хеш из check_module, без блока — module_pin::sole; проба рынка
+     (check/market_probe.rs Venue::FluidLiteWallet/LlammaWallet) несёт хеш, проверенный на блоке; probe Mooniswap
+     и Motoswap (без блока) — только при одном хеше (Motoswap при нескольких — путь FeeRouter, если допущен).
+     executor/entry.rs и pools/ammalgam_step.rs — по-прежнему ровно один хеш (строже правила). Тест — module_pin.rs
+     (config/first_run_dex.json: curve-llamalend-ethereum 1 хеш, fluid-dex-lite-ethereum 3). Блоки 2 и 3 не трогались
+     (уйдут в 582/583).
   2. Блок плана у прямых роутеров (frax_direct.rs, delta_direct.rs, ekubo_v2_direct.rs, а также white_direct.rs,
      vault_direct.rs, oasis_direct.rs, vista_direct.rs, sectorone.rs, carbon_direct.rs при продаже через модуль) читают
      состояние на `"latest"`, а не на блоке котировки: exec/plan.rs build получает только время блока (`now`), номера блока

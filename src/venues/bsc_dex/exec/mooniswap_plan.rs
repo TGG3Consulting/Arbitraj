@@ -9,7 +9,7 @@ use crate::{
     venues::bsc_dex::{
         ctx::Ctx,
         node::call::canonical,
-        pools::{dagrow, direct_module, mooniswap, registry::Entry},
+        pools::{dagrow, direct_module, module_pin, mooniswap, registry::Entry},
         quote::{v2_wallet_sim as sim, white_state},
         wallet::approve,
     },
@@ -64,16 +64,8 @@ pub(crate) fn terms(
 ) -> GatewayResult<Terms> {
     let market = key(ctx, e, input)
         .ok_or_else(|| bad(ctx, format!("ключ рынка: вход {input} не из токенов пула")))?;
-    let pins = direct_module::configured(ctx, e.family.id)?;
-    let [module_hash] = pins.as_slice() else {
-        return Err(bad(
-            ctx,
-            format!(
-                "dex.module_runtime_hashes: ожидался 1 хеш, получено {}",
-                pins.len()
-            ),
-        ));
-    };
+    // Хеш-заготовка: поручение берёт хеш из check_module (по коду на блоке) или module_pin::sole.
+    let module_hash = direct_module::configured(ctx, e.family.id)?[0];
     let wrapped = ctx.addr("dex.native_wrapped")?;
     let crate::core::types::PoolState::Mooniswap(state) = &e.pool.state else {
         return Err(bad(ctx, "состояние пула не Mooniswap"));
@@ -103,12 +95,13 @@ pub(crate) fn terms(
         wrapped,
         native,
         successor: state.successor,
-        module_hash: *module_hash,
+        module_hash,
     })
 }
-pub(crate) async fn check_module(ctx: &Ctx, e: &Entry, t: Terms, at: &Value) -> GatewayResult<()> {
-    let ((), factory, wrapped, successor, raw) = tokio::try_join!(
-        direct_module::verify_code(ctx, e.family.id, t.target, at),
+/// Сверка модуля на блоке. Возвращает: условия с хешем, проверенным по коду (module_pin).
+pub(crate) async fn check_module(ctx: &Ctx, e: &Entry, t: Terms, at: &Value) -> GatewayResult<Terms> {
+    let (module_hash, factory, wrapped, successor, raw) = tokio::try_join!(
+        direct_module::verified_hash(ctx, e.family.id, t.target, at),
         canonical(ctx, at, t.target, IModule::factoryCall {}),
         canonical(ctx, at, t.target, IModule::wrappedCall {}),
         canonical(ctx, at, t.target, IModule::hasSwapForCall {}),
@@ -145,7 +138,7 @@ pub(crate) async fn check_module(ctx: &Ctx, e: &Entry, t: Terms, at: &Value) -> 
             format!("токены рынка на блоке {raw:?} не совпали с записью"),
         ));
     }
-    Ok(())
+    Ok(Terms { module_hash, ..t })
 }
 pub(in crate::venues::bsc_dex) async fn check_step(
     ctx: &Ctx,
@@ -160,7 +153,7 @@ pub(in crate::venues::bsc_dex) async fn check_step(
         ctx.dex_addr("dex.router", e.family.id)?,
         false,
     )?;
-    check_module(ctx, e, t, at).await
+    check_module(ctx, e, t, at).await.map(|_| ())
 }
 pub(super) async fn plan(
     ctx: &Ctx,
@@ -179,7 +172,7 @@ pub(super) async fn plan(
     let o = &s.order;
     let h = white_state::head(ctx, &format!("{height:#x}")).await?;
     let at = h.selector();
-    check_module(ctx, e, t, &at).await?;
+    let t = check_module(ctx, e, t, &at).await?;
     let order = sim::Order {
         payer,
         target,
@@ -225,7 +218,8 @@ pub(crate) fn probe(
     now: u64,
 ) -> GatewayResult<(Vec<approve::Approval>, Address, Bytes)> {
     let target = ctx.dex_addr("dex.router", e.family.id)?;
-    let t = terms(ctx, e, o.token_in, target, false)?;
+    let module_hash = module_pin::sole(ctx, e.family.id)?;
+    let t = Terms { module_hash, ..terms(ctx, e, o.token_in, target, false)? };
     let proof = Proof {
         terms: t,
         payer,

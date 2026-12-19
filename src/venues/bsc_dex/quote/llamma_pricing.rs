@@ -16,7 +16,7 @@ use crate::{
     venues::bsc_dex::{
         exec::{executor, llamma_plan},
         num,
-        pools::{dagrow, llamma, llamma_quotes, registry::Entry},
+        pools::{dagrow, llamma, llamma_quotes, module_pin, registry::Entry},
     },
 };
 use alloy::sol_types::SolValue;
@@ -146,13 +146,14 @@ pub(super) async fn options(
         let Ok(t) = llamma_plan::terms(&q.ctx, e, target, None) else {
             return vec![];
         };
-        if let Some(h) = head
-            && llamma_plan::check_module(&q.ctx, e, t, &h.selector())
-                .await
-                .is_err()
-        {
+        // Хеш поручения — проверенный по коду на блоке; без блока — только единственный (module_pin).
+        let t = match head {
+            Some(h) => llamma_plan::check_module(&q.ctx, e, t, &h.selector()).await,
+            None => module_pin::sole(&q.ctx, e.family.id).map(|module_hash| super::super::exec::llamma_wallet::Terms { module_hash, ..t }),
+        };
+        let Ok(t) = t else {
             return vec![];
-        }
+        };
         let one = |desired| {
             v2_execution::option(
                 q,

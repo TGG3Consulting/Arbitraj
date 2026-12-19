@@ -10,7 +10,7 @@ use crate::{
     core::types::RouteMode,
     venues::bsc_dex::{
         exec::{executor, mooniswap_plan},
-        pools::{mooniswap, registry::Entry},
+        pools::{module_pin, mooniswap, registry::Entry},
     },
 };
 use alloy_primitives::{Address, Bytes};
@@ -36,9 +36,10 @@ pub(super) async fn options(
         return vec![];
     };
     let mut entry = e.clone();
+    let mut t = t;
     if let Some(h) = head {
         let at = h.selector();
-        let Ok((state, ())) = tokio::try_join!(
+        let Ok((state, checked)) = tokio::try_join!(
             mooniswap::state(
                 ctx,
                 e.family,
@@ -51,6 +52,11 @@ pub(super) async fn options(
             return vec![];
         };
         entry.pool.state = crate::core::types::PoolState::Mooniswap(Box::new(state));
+        t = checked;
+    } else if let Ok(module_hash) = module_pin::sole(ctx, e.family.id) {
+        t.module_hash = module_hash; // без блока — только единственный хеш (module_pin)
+    } else {
+        return vec![];
     }
     let direct = v2_execution::option(
         q,

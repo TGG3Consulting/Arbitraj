@@ -7345,5 +7345,6 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   scripts/record_flash_sim.py --version v7 (пустой круг и круг с нативным шагом V4 --step 19:…:v4key=…) — ждёт сборки
   contracts/out/v7/ и записи с сервера.
 - [ ] Займ, после развёртывания: запись eth_getCode / eth_getStorageAt заёмщика → тест flash_onchain (проект 14.1, И15).
-- [ ] cc 12: «Пересобрать граф» в П перестраивает рыночный граф, не граф вселенной; классы исполнителя в П — без проб
-  пулов рынка (тело dex_executor_classes под сторожем Т8).
+- [x] cc 12: «Пересобрать граф» в П — граф вселенной; классы исполнителя в П — пробы пулов вселенной (venue_screen.rs;
+  прежнее тело dex_executor_classes дословно в venue_executor.rs executor_classes_market, строка сторожа Т8 перенесена
+  с тем же хешем).

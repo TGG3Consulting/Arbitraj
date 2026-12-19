@@ -7,7 +7,7 @@
 //! Список: resubscribe.rs subscribe_locked, stop, watch, rebuild_on; resubscribe_wallets.rs и pools/market.rs целиком;
 //! parts.rs pools, quoting, env; wallet/balances.rs all, single; venue.rs balance, balances, quote*, trade, withdraw*,
 //! resolve_trade, resolve_withdraw, trade_logs, dex_executor_* (с этапа 2 — дословно в venue_executor.rs
-//! executor_quote_market, executor_deploy_market), dex_cycles; universe_link.rs cex_configured, live,
+//! executor_quote_market, executor_deploy_market; с этапа 4 — executor_classes_market), dex_cycles; universe_link.rs cex_configured, live,
 //! cycle_quoting; quote/rate.rs from_usdt; tokens.rs usdt; quote/usd_path.rs to_anchor; core/subscribe.rs и
 //! core/sub_state.rs целиком.
 //! Кто вызывает: cargo test.

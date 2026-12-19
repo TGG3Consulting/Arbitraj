@@ -141,6 +141,11 @@ pub fn fits(ctx: &Ctx, e: &Entry) -> Result<(ExecKind, Address), String> {
         return (e.family.executor_kind==Some(ExecKind::Balancer)).then(||pinned_module_target(ctx,e)).flatten()
             .map(|a|(ExecKind::Balancer,a)).ok_or_else(||"EulerSwap: не подтверждены ключ V4 или модуль".into());
     }
+    // Решение 584 (Б): пул с нативной currency0 — шаг модулем v7 (pool_gate.rs native_step: S, v7, класс записи);
+    // без S — прежний путь и прежняя причина («нативная валюта»), побайтно.
+    if super::super::super::pools::v4_native::is_native(e) && super::super::super::pools::v4_native_gate::switched(ctx, e) {
+        return super::pool_gate::native_step(ctx, e);
+    }
     let (k, a, hooks) = shape(e)?;
     if e.family.variant.ammalgam(){return super::super::super::pools::ammalgam::graph_target(ctx,e).map(|a|(k,a)).ok_or_else(||"Ammalgam: не подтверждены рынок и модуль".into());}
     if e.family.variant.defiplaza(){return super::super::defiplaza_plan::graph_target(ctx,e).map(|target|(k,target)).ok_or_else(||"DefiPlaza: касса и пара изменились".into());}
@@ -176,6 +181,10 @@ pub fn fits(ctx: &Ctx, e: &Entry) -> Result<(ExecKind, Address), String> {
 /// Принимает: окружение (кошелёк), запись реестра. Ошибок нет.
 pub fn fits_ok(ctx: &Ctx, e: &Entry) -> bool {
     if e.family.variant.euler(){return euler_hook::step(ctx,e).is_some() || (e.family.executor_kind==Some(ExecKind::Balancer) && pinned_module_target(ctx,e).is_some());}
+    // Решение 584 (Б): как fits — нативный пул только модулем v7.
+    if super::super::super::pools::v4_native::is_native(e) && super::super::super::pools::v4_native_gate::switched(ctx, e) {
+        return super::pool_gate::native_step_ok(ctx, e);
+    }
     if e.family.variant.llamma(){return e.family.executor_kind==Some(ExecKind::StableU256) && crate::venues::bsc_dex::pools::llamma::shape(e).is_some();}
     if e.family.variant.ammalgam(){return super::super::super::pools::ammalgam::graph_target(ctx,e).is_some();}
     if e.family.variant.defiplaza(){return e.family.executor_kind==Some(ExecKind::Basin) && super::super::defiplaza_plan::graph_target(ctx,e).is_some();}

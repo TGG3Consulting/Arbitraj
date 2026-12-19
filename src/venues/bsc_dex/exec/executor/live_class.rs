@@ -15,6 +15,9 @@ pub enum Hook {
     With,
     /// Infinity Stable — пул в крючке пула CL (шаг INF_CL); в summary.json — строка с полем `"stable": true`.
     Stable,
+    /// Решение 584: пул с нативной currency0 (адрес 0) без крючка — шаг через модуль исполнителя v7; в summary.json —
+    /// строка с полем `"native": true` и hooks = 0.
+    Native,
 }
 
 /// Класс шага: номер вида шага контракта (kind.rs: UNI_V4 = 19, INF_CL = 20, INF_BIN = 21) и крючок.
@@ -27,7 +30,9 @@ pub struct Class {
 /// Все классы шагов пулов менеджеров исполнителя v3 (виды шага контракта 19–21; Infinity Stable — только вид 20).
 /// Решение 441 (ревью, п. 2): + шаг BALANCER_V3 = 23 (хранилище Vault V3, v4) — запрещён, пока запись симуляции на
 /// живых пулах его не примет (крючок ключа у шага нет — класс только «без крючка»).
-pub const CLASSES: [Class; 8] = [
+/// Решение 584: + класс «19 нативный без крючка» (Uniswap V4 с currency0 = 0, модуль v7) — у v3–v6 записей с такими
+/// строками нет: класс не принят.
+pub const CLASSES: [Class; 9] = [
     Class {
         kind: 19,
         hook: Hook::Without,
@@ -60,6 +65,10 @@ pub const CLASSES: [Class; 8] = [
         kind: 23,
         hook: Hook::Without,
     },
+    Class {
+        kind: 19,
+        hook: Hook::Native,
+    },
 ];
 
 impl Class {
@@ -76,6 +85,7 @@ impl Class {
             Hook::Without => format!("{name} (вид {}) без крючка", self.kind),
             Hook::With => format!("{name} (вид {}) с крючком", self.kind),
             Hook::Stable => format!("Infinity Stable (вид {})", self.kind),
+            Hook::Native => format!("{name} (вид {}) нативный без крючка", self.kind),
         }
     }
 }

@@ -20,6 +20,9 @@
 //!   scripts/record_v4_chain_executor.py): только Uniswap V4 без крючка (вид 19, 2 пула USDT/USDC). Вида 23 в ней нет —
 //!   класс 23 в Ethereum не принят до записи scripts/record_v5_chain_live.py ethereum.
 //!
+//! - v7 (решение 584) — записей пока нет (З7 ждёт сервер): запись v7 обязана нести три строки SHA-256 runtime (фронт,
+//!   движок, модуль — code_v7.rs bound), иначе она «не той сборки» и ни один класс не принят.
+//!
 //! Одна запись на пару (версия, сеть): find берёт первую подходящую — новая запись заменяет строку своей сети.
 //!
 //! Вердикты — правило live_rule.rs (SHA-256 bin-runtime той версии — code::runtime_sha256_of), один разбор за запуск.
@@ -238,6 +241,10 @@ pub fn all() -> &'static [Judged] {
                         let mut matches = s.readme.lines().filter_map(|line| line.split_once("SHA-256 runtime: ")).map(|(_, tail)| tail.split('.').next());
                         matches.next() == Some(Some(expected)) && matches.next().is_none()
                     }) => Err("SHA-256 движка V6 отличается от записи приёмки".into()),
+                    // Решение 584 (Б4): запись v7 — три строки SHA (фронт, движок, модуль) этой сборки (code_v7.rs bound).
+                    Ok(_) if s.version == Version::V7 && !super::code_v7::bound(s.readme) => {
+                        Err("SHA-256 фронта, движка или модуля v7 отличается от записи приёмки".into())
+                    }
                     Ok(_) => live_rule::judge(
                         s.readme,
                         s.summary,

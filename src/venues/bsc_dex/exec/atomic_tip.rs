@@ -136,7 +136,8 @@ pub(super) fn capability(ctx: &Ctx, to: TxKind, calldata: &Bytes, recipient: Add
     }
     if flash {
         super::flash::tip::admits(ctx, executor, recipient)?;
-    } else if ctx.exec_info()? != (executor, Some(Version::V6))
+    // Решение 584: v7 — тот же фронт с executeWithTip.
+    } else if !matches!(ctx.exec_info()?, (x, Some(Version::V6 | Version::V7)) if x == executor)
         || !onchain::atomic_owner(ctx, executor).is_some_and(|owner| owner != recipient)
     {
         return None;

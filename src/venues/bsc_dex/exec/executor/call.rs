@@ -55,6 +55,12 @@ impl ExecCall {
         wnative: Address,
         wrap_in: bool,
     ) -> GatewayResult<ExecCall> {
+        // Решение 584 (И6, решение 62): нативная монета сделки и шаг менеджера с нативной currency0 (первое слово
+        // данных шага — currency0 ключа = 0) — отказ всегда.
+        if self.steps.iter().any(|s| matches!(s.kind, 19..=21) && s.data.get(..32).is_some_and(|w| w.iter().all(|b| *b == 0))) {
+            let why = "решение 62: монета сделки нативная, а на пути пул с нативной монетой (currency0 = 0) — сделки нет (решение 584)";
+            return Err(ctx.err(ErrorCode::NoRoute, why));
+        }
         let edge = if wrap_in {
             self.token_in
         } else {

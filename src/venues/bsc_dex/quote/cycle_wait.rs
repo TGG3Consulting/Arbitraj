@@ -139,12 +139,13 @@ impl Memory {
     /// на каждую базу из `b.listed` (dex_dex.base_tokens) и, в режиме займа (`b.loan`), ещё `cap` общих на все прочие
     /// базы займа; память держит `keep` лучших по тому же правилу (dex_dex.max_cycles_memory ≥ cap): круг, вытесненный
     /// из расчёта, с неизменёнными пулами остаётся и считается, когда лучший перед ним ухудшился. Отдельно у готовых и
-    /// ждущих. Возвращает: ключи к расчёту, лучшие первыми. Ошибок нет.
+    /// ждущих; решение 579 эт. 3 (Н8): база отбора — любая, всего в памяти не больше keep. Возвращает: ключи к расчёту,
+    /// лучшие первыми. Ошибок нет.
     pub fn due(&mut self, now: &Events, (cap, keep): (usize, usize), b: &BaseSet) -> Vec<Vec<u8>> {
         let order = |m: &HashMap<Vec<u8>, Kept>, waiting: bool| {
             let mut v: Vec<(&Vec<u8>, &Kept)> = m.iter().filter(|(_, k)| k.wait.is_some() == waiting).collect();
             v.sort_by(|a, b| b.1.deep.cmp(&a.1.deep).then(b.1.rate.total_cmp(&a.1.rate)).then(a.0.cmp(b.0)));
-            (b.top(&v, keep), b.top(&v, cap))
+            (b.top(&v, keep).into_iter().take(keep).collect::<Vec<_>>(), b.top(&v, cap))
         };
         let ((ready_keep, ready), (wait_keep, waiting)) = (order(&self.kept, false), order(&self.kept, true));
         let alive: HashSet<&Vec<u8>> = ready_keep.iter().chain(&wait_keep).collect();

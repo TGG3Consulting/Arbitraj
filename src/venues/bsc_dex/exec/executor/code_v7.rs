@@ -6,7 +6,7 @@
 //! - runtime / engine / module — коды в сети (сверка развёрнутого — onchain.rs inspect; сухая сделка — dry.rs);
 //! - creation — код транзакции создания с аргументом wnative (кнопка «Развернуть исполнитель», dex.executor_deploy_version
 //!   = v7; одна CREATE — фронт сам создаёт движок nonce 1 и модуль nonce 2);
-//! - runtime_set — SHA-256 [фронт, движок, модуль] в порядке коллектора займа (579 эт. 4: tools/flash_record/
+//! - runtime_set / runtime_codes — SHA-256 и коды [фронт, движок, модуль] в порядке коллектора займа (579 эт. 4: tools/flash_record/
 //!   flash_versions.py, exec/flash/exec_set.rs runtime_set — ветка V7 вызывает эту функцию);
 //! - bound — Б4: запись приёмки v7 (README З7) привязана к ЭТОЙ сборке, только если несёт ровно по одной строке
 //!   «SHA-256 runtime фронта: <sha>», «SHA-256 runtime движка: <sha>», «SHA-256 runtime модуля: <sha>» и все три равны
@@ -54,6 +54,13 @@ pub fn runtime_set() -> Option<Vec<&'static str>> {
         code::recorded_in(SHA, "ArbExecutorV6Engine.bin-runtime")?,
         code::recorded_in(SHA, "ArbExecutorV7Native.bin-runtime")?,
     ])
+}
+
+/// Что делает: коды в сети [фронт, движок, модуль] — сверенные артефакты, тот же порядок, что runtime_set (займ 579 эт. 4:
+/// exec/flash/exec_set.rs runtime_codes — ветка V7 вызывает эту функцию; запись подмены кода в raw_rpc.json). None — артефакт
+/// не сверен. Ошибок нет.
+pub fn runtime_codes() -> Option<Vec<Bytes>> {
+    Some(vec![runtime().ok()?, engine().ok()?, module().ok()?])
 }
 
 /// Что делает: SHA-256 кода в сети фронта v7 (запись приёмки, live_rule bound). Ошибок нет.
@@ -105,6 +112,9 @@ mod tests {
         let set = runtime_set().unwrap();
         assert_eq!(set.len(), 3);
         assert_eq!(Some(set[1]), code::engine_sha256_v6(), "движок v7 = движок v6");
+        let codes = runtime_codes().unwrap();
+        assert_eq!(codes.len(), set.len(), "коды и хеши — одни артефакты, один порядок");
+        assert_eq!((codes[0].clone(), codes[2].clone()), (runtime().unwrap(), module().unwrap()));
         let readme = |m: &str| format!("- {} {}\n- {} {}\n- {} {}\n", MARKS[0], set[0], MARKS[1], set[1], MARKS[2], m);
         assert!(bound(&readme(set[2])));
         assert!(!bound(&readme(&"0".repeat(64))), "сменили SHA модуля — запись не той сборки");

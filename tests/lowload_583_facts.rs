@@ -46,7 +46,7 @@ fn ok(t: Option<Taxes>, single: bool) -> Out {
 #[test]
 fn disk_inputs_equal_fresh_inputs() {
     let clean = Taxes::of(&clean_taxes());
-    let outs = vec![ok(Some(clean.clone()), false), ok(Some(floki()), false), ok(None, false)];
+    let outs = [ok(Some(clean.clone()), false), ok(Some(floki()), false), ok(None, false)];
     let mut disk = Acc::default();
     outs.iter().for_each(|o| disk.add(o, "pancakeswap_v3"));
     let fresh = vec![clean.to_mem(), floki().to_mem()];
@@ -67,7 +67,7 @@ fn disk_inputs_equal_fresh_inputs() {
 
 #[test]
 fn fresh_rollback_or_higher_tax_drops_disk() {
-    let disk = vec![std::sync::Arc::new(fact(ok(Some(Taxes::of(&clean_taxes())), false)))];
+    let disk = [std::sync::Arc::new(fact(ok(Some(Taxes::of(&clean_taxes())), false)))];
     let mut same = Acc::default();
     same.add(&ok(Some(Taxes::of(&clean_taxes())), false), "x");
     assert!(!same.conflicts(&disk), "свежий налог равен — Disk остаётся");

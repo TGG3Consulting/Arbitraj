@@ -26,7 +26,7 @@ const DEC: [usize; 2] = [126, 131];
 /// 10^(знаки − 9) или 10^(9 − знаки): (больше ли 9, степень). None — знаков больше 18 (InvalidPower).
 fn scale(dec: U256) -> Option<(bool, U256)> {
     let d = dec.to::<u32>();
-    let p = if d > 9 { d - 9 } else { 9 - d };
+    let p = d.abs_diff(9);
     (p <= 9).then(|| (d > 9, ten(p)))
 }
 

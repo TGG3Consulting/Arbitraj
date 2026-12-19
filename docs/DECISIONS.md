@@ -2020,4 +2020,8 @@ dexdex-notes/qpause/design.md (рев. 2–3, этап 1 принят крити
    прежних путей); quoter_pause.rs → quoter_pause_text.rs.
 5. Откат: стереть dex.quoter_favour_max_pct — Б выключено без сборки; А и Г — revert коммитов (поля serde default, строки
    venue_state старый код не читает).
+6. **Этап 2 (ветка qpause/581-stage2, 19.12):** YieldBasis VirtualPool (math/yb_virtual.rs, pools/yield_basis_virtual.rs, +3 вызова)
+   и Fluid DEX Lite (_swapIn и _getPricesAndReserves — math/fluid_lite_prices.rs, fluid_lite_swap.rs; +3 слота readFromStorage,
+   pools/fluid_lite_proof.rs) — формула только на доказанной стороне; отказ любого нового чтения или внешняя цена центра —
+   лесенка, не пауза. Общее доказательство — math/ladder_proof.rs. LLAMMA и Ambient — следующими шагами.
 

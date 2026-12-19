@@ -7333,5 +7333,15 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] 581-налоги: порог запрета по налогу — допуск 261, не 0 (гипотеза: пробы пишут крошечный ненулевой налог) — проверить данными.
 - [ ] 581-Р2-Н5 (для Тиграна): при 50 % «от нашего» живой максимум 47,74 % «от квотера» = +91 % «от нашего» — если сторона Bancor
   останется на хорде, она остаётся на паузе (смысл потолка).
-- [ ] 581-этап 2: формулы YieldBasis, Fluid Lite, LLAMMA, Ambient (design.md раздел В) — отдельной веткой.
+- [ ] 581-этап 2 (ветка qpause/581-stage2): YieldBasis VirtualPool и Fluid DEX Lite — код формулы, чтений и доказательства
+  сделан; тесты на записи ждут сервера (см. ниже). LLAMMA и Ambient — не начаты. cryptopool YieldBasis — без формулы (лесенка).
+- [ ] 581-YB-запись (сервер): на одном блоке H у каждого virtual_pool YieldBasis Ethereum — get_dy(0,1,x) и get_dy(1,0,x) на
+  суммах лесенки бота (dex.pmm_ladder_usd), AMM: get_state, fee, is_killed, LEVERAGE, PRICE_ORACLE_CONTRACT, LT_CONTRACT,
+  price() оракула, decimals и balanceOf AMM (как pools/yield_basis.rs read); Curve-пул залога: balances(0), balances(1),
+  totalSupply.
+- [ ] 581-FluidLite-запись (сервер): на одном блоке H у каждой пары DexLite Ethereum — readFromStorage ядра для слотов
+  keccak(abi.encode(dexId, 2|3|4)), timestamp заголовка H, resolver getPricesAndReserves (сверка центра и мнимых резервов) и
+  estimateSwapSingle в обе стороны на суммах лесенки бота; у пар с внешней ценой центра — DEPLOYER_CONTRACT ядра (immutable,
+  из кода) и centerPrice(token0, token1) по AddressCalcs(DEPLOYER_CONTRACT, nonce).
+- [ ] 581-FluidLite-центр: внешняя цена центра и активный сдвиг центра — пока лесенка (DEPLOYER_CONTRACT не читается).
 

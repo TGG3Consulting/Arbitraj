@@ -12,6 +12,8 @@
 //!    резерв активен, комиссия FLASHLOAN_PREMIUM_TOTAL; Balancer V2 — getFlashLoanFeePercentage; прочие — 0).
 //!
 //! Итог — строка на кредитора: «Подключено» с комиссией и доступным или точная причина.
+//! Решение 579, этап 4: к строке добавляется, принят ли кредитор записью живой симуляции сети (exec/flash/deploy_gate.rs
+//! lender_note) — займы идут только у принятых.
 //! Кто вызывает: venue.rs (impl Venue — check_lenders); api/dex_universe.rs через шлюз.
 //! От чего зависит: exec/flash/{mod, abi}.rs (lenders, Kind, ILenderViews), quote/flash_book.rs, node/{rpc, call}.rs,
 //! tokens.rs (якорь, decimals), parts_universe.rs (токены вселенной, если она создана).
@@ -63,7 +65,9 @@ impl BscDex {
         for (i, l) in list.iter().enumerate() {
             let code: Bytes = rpc::call(ctx, "eth_getCode", json!([l.address, tag])).await?;
             let offer = book.as_ref().map(|b| b[i].1.clone());
-            out.push(verdict(l, code.is_empty(), &kinds[i], offer, dec));
+            let mut c = verdict(l, code.is_empty(), &kinds[i], offer, dec);
+            c.details += &flash::deploy_gate::lender_note(ctx, &l.label()); // Решение 579, этап 4: принят ли записью.
+            out.push(c);
         }
         Ok(out)
     }

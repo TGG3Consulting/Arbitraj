@@ -1,0 +1,67 @@
+//! Файл: venues/bsc_dex/quote/flash_book_rec.rs
+//! Что делает: решение 579, этап 4 — тест Т9 проекта 14.1 `flash_lenders_<сеть>` (И4, И5, F9, F10): книга займа
+//! (flash_book.rs first_parse и разбор второго круга — тот же код, что у сделки) на ЗАПИСАННЫХ ответах кредиторов из
+//! lenders.json каждой вшитой записи живой симуляции (exec/flash/records.rs RECORDS; ответы сняты коллектором
+//! tools/flash_record/flash_sim.py на блоке пробы): у кредитора, принятого пробой, книга читается, доступно ≥ суммы
+//! пробы, комиссия книги за сумму пробы = комиссии, с которой проба прошла (поле fee записи). Без моков; пока RECORDS
+//! пуст — проверок нет (записи ждут сервера).
+//! Кто вызывает: cargo test (модуль подключён в quote/flash_book.rs под cfg(test)).
+//! От чего зависит: quote/flash_book.rs, exec/flash/{records, records_tests, deploy_gate, mod}.rs, serde_json.
+//! Настройки: нет.
+
+use alloy_primitives::{Address, Bytes, U256};
+use serde_json::Value;
+
+use super::super::super::exec::flash::records_tests::file;
+use super::super::super::exec::flash::{Kind, Lender, deploy_gate::Summary, records};
+use super::{Offer, Partial, first_parse};
+
+/// Что делает: записанный ответ узла (JSON-RPC) → байты или текст ошибки. Ошибок нет.
+fn answer(v: &Value) -> Result<Bytes, String> {
+    match v["result"].as_str() {
+        Some(h) => h.parse::<Bytes>().map_err(|e| e.to_string()),
+        None => Err(format!("ответ узла: {}", v.get("error").unwrap_or(v))),
+    }
+}
+
+/// Что делает: книга кредитора по записанным ответам — тот же порядок вызовов, что first_calls (первый круг) и второй
+/// круг (Aave — balanceOf(aToken), Balancer V2 — getFlashLoanFeePercentage). Ошибки (текст): как у first_parse.
+fn offer(l: &Lender, token: Address, b: &Value) -> Result<Offer, String> {
+    let first: Vec<Result<Bytes, String>> = match l.kind {
+        Kind::AaveV3 => vec![answer(&b["getReserveData"]), answer(&b["FLASHLOAN_PREMIUM_TOTAL"])],
+        Kind::BalancerV2 => vec![answer(&b["balanceOf_holder"]), answer(&b["getProtocolFeesCollector"])],
+        Kind::BalancerV3 => vec![answer(&b["getReservesOf"])],
+        Kind::UniswapV4 | Kind::MorphoBlue | Kind::PancakeInfinity => vec![answer(&b["balanceOf_holder"])],
+    };
+    match first_parse(l, token, &first)? {
+        Partial::Done(o) => Ok(o),
+        Partial::Need(_, _, finish) => {
+            let second = if l.kind == Kind::AaveV3 { &b["balanceOf_holder"] } else { &b["getFlashLoanFeePercentage"] };
+            finish(&answer(second)?)
+        }
+    }
+}
+
+/// Т9 flash_lenders_<сеть>: книга займа на записанных ответах согласна с пробой той же записи.
+#[test]
+fn flash_lenders_records() {
+    for r in records::RECORDS {
+        let text = r.checked().unwrap();
+        let s: Summary = serde_json::from_str(text).unwrap();
+        let cases: Value = serde_json::from_str(text).unwrap();
+        let amount: U256 = cases["amount"].as_str().unwrap().parse().unwrap();
+        let books = file(r.dir, "lenders.json");
+        let token: Address = books["token"].as_str().unwrap().parse().unwrap();
+        for (c, raw) in s.cases.iter().zip(cases["cases"].as_array().unwrap()) {
+            if !c.accepted() {
+                continue;
+            }
+            let b = books["books"].as_array().unwrap().iter().find(|b| b["lender"] == c.lender.as_str()).unwrap();
+            let l = Lender::parse(&c.lender).unwrap();
+            let o = offer(&l, token, b).unwrap_or_else(|e| panic!("{}: {}: {e}", r.dir, c.lender));
+            assert!(o.available >= amount, "{}: {}: доступно {} < пробы {amount}", r.dir, c.lender, o.available);
+            let fee = U256::from(raw["fee"].as_u64().unwrap_or_else(|| panic!("{}: {}: fee записи не u64", r.dir, c.lender)));
+            assert_eq!(o.fee.of(amount), fee, "{}: {}: комиссия книги ≠ комиссии пробы", r.dir, c.lender);
+        }
+    }
+}

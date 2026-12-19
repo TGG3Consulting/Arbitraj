@@ -3,7 +3,8 @@
 //! окружения (Ctx::borrower — запись кошелька, Б3, снимок без замка), кредиторы настройки dex_dex.lenders (виды и
 //! номера вида Loan.kind — тот же порядок, что константы contracts/FlashCycle.sol).
 //! Подмодули: abi (ABI заёмщика из артефакта), code (артефакты out/flash + SHA-256), onchain (сверка в сети, кэш-карта по
-//! кошельку — Н24, прогрев — Н5), deploy / deploy_gate (развёртывание по кнопке, приёмка записью живой симуляции).
+//! кошельку — Н24, прогрев — Н5), deploy / deploy_gate (развёртывание по кнопке, приёмка записью живой симуляции), records (записи живой
+//! симуляции по сетям: строка «каталог + SHA-256», решение 579 этап 4; тесты Т9 — records_tests).
 //! Кто вызывает: ctx_wallet.rs (exec_info), exec/{cycle_flash, cycle_gate, cycle_dry_flash, flash_fact}.rs,
 //! quote/{flash_book, flash_pick}.rs, venue_flash.rs.
 //! От чего зависит: settings/accounts/edit_flash.rs (flash_admitted), exec/executor/code.rs (Version), ctx.rs.
@@ -14,6 +15,9 @@ pub mod code;
 pub mod deploy;
 pub mod deploy_gate;
 pub mod onchain;
+pub mod records;
+#[cfg(test)]
+pub(crate) mod records_tests;
 pub mod tip;
 
 use alloy_primitives::Address;

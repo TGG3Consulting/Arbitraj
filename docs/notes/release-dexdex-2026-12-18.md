@@ -28,14 +28,37 @@ claude/release-dex-all-checklist.md (обновляет владелец сис�
 - После записи — «Площадки» → «DEX ↔ DEX: вселенная пулов» → «Проверить подключение» кредиторов: по строке код по
   адресу, вид отвечает своему вызову, комиссия, доступно по якорю (только чтение, суд С-7-1).
 
-## 3. Заёмщик FlashCycle — развёртывание только Тигран, кнопкой
+## 3. Заёмщик FlashCycle — развёртывание только Тигран, кнопкой (решение 579, этап 4)
 
-1. До развёртывания — запись живой симуляции по кредиторам сети (п. 10, команда 6): без неё развёртывание в сети
-   запрещено (exec/flash/deploy_gate.rs); summary.json записи вшивается в RECORDS deploy_gate.rs (коммит разработчика).
-2. «Маппинг кошельков» → кошелёк строки DEX ↔ DEX → «Заёмщик FlashCycle» → оценка → **«Развернуть заёмщик» нажимает
-   Тигран** (подтверждение SHA-256 и адреса обёртки) → «Проверить подключение» → «Записать после проверки».
-3. У каждого кошелька списка DEX ↔ DEX — свой заёмщик и газ (решение 573). Кошелёк с заёмщиком нельзя привязать к
-   бирже (Б3), ему — только сигналы займа (З3).
+Цепочка займа по коду: dex_dex.lenders → запись живой симуляции в сборке (exec/flash/records.rs RECORDS) → кнопка
+«Развернуть заёмщик» (exec/flash/deploy.rs: отказ первым — Б3, запись заёмщика, приёмка исполнителя) → после блока
+сверка и запись адреса у кошелька (flash/onchain.rs inspect) → сигнал займа (quote/cycle_loan.rs) → сделка одной
+транзакцией заёмщика (exec/cycle_flash.rs: только кредиторы, принятые записью, — deploy_gate.rs lender_proven; проба
+eth_simulateV1 перед отправкой) → факт по CycleDone (exec/flash_fact.rs), возврат займа внутри той же транзакции.
+
+1. **До сборки (серверный ИИ, только чтение):** `scripts/record_flash_sim.py` на сервере сети по всем строкам
+   dex_dex.lenders, базы — dex.settlement_contract и dex.native_wrapped, `--version` = dex.executor_deploy_version
+   площадки, `--rps 5`. Его вывод — каталоги flash_v1_<сеть>_live_<дата>_<метка> и строки `rec!(…)`; разработчик кладёт
+   их в tests/data и records.rs одним коммитом, CI (тесты Т9 records_tests.rs, quote/flash_book_rec.rs) — зелёный.
+   Без записи кнопка недоступна с причиной «записи нет»; запись другой версии исполнителя или другого кода — тоже.
+2. **После выкладки — настройки площадки DEX сети (через интерфейс):** dex_dex.lenders (п. 2) — «Проверить
+   подключение» кредиторов: у каждой строки «код есть, вид отвечает…» и «запись живой симуляции: принят — займы у него
+   идут»; dex.executor_deploy_version — та, что в записи (**Ethereum — `v5`**: у v6 в сети 1 нет записи приёмки
+   исполнителя, кнопка будет закрыта); risk.max_daily_loss_usd пары dex_dex (п. 4, без неё циклы займа не открываются).
+3. **Кошелёк:** только строки «DEX ↔ DEX» сети — привязанный к бирже кошелёк заёмщика не получит (Б3: кнопка покажет
+   «кошелёк привязан к строкам …»). На кошельке — газ сети на развёртывание (сумму показывает оценка) и не ниже
+   risk.min_bnb_balance для сделок.
+4. **Тигран, экран «Маппинг кошельков»** → строка «DEX ↔ DEX» сети → кошелёк → блок «Заёмщик FlashCycle» →
+   **«Развернуть заёмщик»** → окно подтверждения: газ, цена, стоимость, будущий адрес, SHA-256 кода (заёмщик + исполнитель
+   выбранной версии), обёртка натива; «Подтвердить и отправить» недоступна, если в окне есть причина запрета →
+   «Подтвердить и отправить». После блока бот сам сверяет код, владельца и исполнитель внутри и записывает адрес у
+   кошелька («сверен: исполнитель … v5»); журнал dex.borrower, уведомление borrower.deployed. Не сверился — адрес не
+   записан, причина в журнале.
+5. **Проверки после развёртывания:** «Проверить подключение» заёмщика — «Подключено»; в строке кошелька — «сверен».
+   Серверный ИИ (только чтение): eth_getCode и eth_getStorageAt развёрнутого заёмщика → запись для теста flash_onchain
+   (проект 14.1, И15). Первая сделка займа — по сигналу режима займа (DexCycle.flash задан); итог — CycleDone в журнале цикла.
+6. У каждого кошелька списка DEX ↔ DEX — свой заёмщик и газ (решение 573); кошельку с заёмщиком — только сигналы займа
+   (З3).
 
 ## 4. risk.max_daily_loss_usd пары dex_dex
 
@@ -124,7 +147,7 @@ follow_wait_max_ms обязательна с С-2б-5 — сняли на ход
 3. Строка попыток nonce с id сделки цикла + квитанция цикла (restart_cycle, оба режима).
 4. `python3 tools/bsc_record/dexdex_universe.py --rpc <узел> --net bsc|base|ethereum --factory <V2> --multicall <multicall3> --hub <USDT> --hub <обёртка>` — числа enum_* (п. 6) и тест enum_on_recorded_node_answers.
 5. BSC: что отдаёт eth_getLogs на диапазоне старше окна индекса (пусто или ошибка).
-6. `python3 tools/flash_record/flash_sim.py --rpc http://127.0.0.1:8545 --net bsc --token <база> --amount <единиц> --wallet <кошелёк DEX↔DEX> --wnative <WBNB> --version v6 --lender "aave_v3 0x6807dc923806fE8Fd134338EABCA509979a7e0cB" --lender "uniswap_v4 0x28e2ea090877bf75740558f6bfb36a5ffee9e9df" --lender "morpho_blue 0x01b0Bd309AA75547f7a37Ad7B1219A898E67a83a" --lender "pancake_infinity 0x238a358808379702088667322f80aC48bAd5e6c4"`, затем Ethereum и Base со своими кредиторами → tests/data/flash_v1_<сеть>_live_<дата>/ (п. 3).
+6. (Решение 579, этап 4: запуск — `scripts/record_flash_sim.py`, п. 3.1; строка ниже — прежняя.) `python3 tools/flash_record/flash_sim.py --rpc http://127.0.0.1:8545 --net bsc --token <база> --amount <единиц> --wallet <кошелёк DEX↔DEX> --wnative <WBNB> --version v6 --lender "aave_v3 0x6807dc923806fE8Fd134338EABCA509979a7e0cB" --lender "uniswap_v4 0x28e2ea090877bf75740558f6bfb36a5ffee9e9df" --lender "morpho_blue 0x01b0Bd309AA75547f7a37Ad7B1219A898E67a83a" --lender "pancake_infinity 0x238a358808379702088667322f80aC48bAd5e6c4"`, затем Ethereum и Base со своими кредиторами → tests/data/flash_v1_<сеть>_live_<дата>/ (п. 3).
 7. Котировка и своп обмена выручки (proceeds_convert, restart_convert) — после первых обменов.
 8. dexdex_universe.py `--created "balancer_v2 <Vault> TokensRegistered(bytes32,address[],address[])" --created "uniswap_v4 <PoolManager> Initialize(bytes32,address,address,uint24,int24,address,uint160,int24)" --created "thena_fusion <фабрика Algebra> Pool(address,address,address)"`.
 9. dexdex_universe.py `--net bsc --registry "curve-bsc <фабрика>" --registry "traderjoe-v2-1 <фабрика LB>" --registry "maverick-v2 <фабрика>" --registry "kyberswap_classic <фабрика>" --state "uniswap_v4 <StateView> getSlot0(bytes32) <PoolId>" --state "pancakeswap_infinity_bin <BinPoolManager> getSlot0(bytes32) <PoolId>" --state "balancer_v2 <Vault> getPoolTokens(bytes32) <poolId>" --created "balancer_v3 <Vault> PoolRegistered(...)" --created "maverick_v2 <фабрика> PoolCreated(...)"`.

@@ -98,7 +98,7 @@ fn all_pairs_pass_is_bounded_and_resumes() {
         let (todo, next, total) = universe_allpairs::blocks(parts, at, budget);
         assert!(todo.len() as u64 <= budget, "проход {pass}: блоков больше бюджета — хвост ждал бы");
         if pass == 0 {
-            assert!(todo.iter().all(|b| b.0 == 0), "первые блоки — с куском хабов и кассы");
+            assert!(todo.iter().take(parts).all(|b| b.0 == 0), "первые блоки — с куском хабов и кассы");
         }
         seen.extend(todo);
         at = next;

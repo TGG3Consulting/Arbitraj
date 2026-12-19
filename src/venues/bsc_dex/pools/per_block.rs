@@ -101,6 +101,8 @@ pub fn needs(f: &Family) -> bool {
             | Variant::Angstrom | Variant::LaunchUmia | Variant::LaunchBaseline | Variant::LaunchDoppler | Variant::LaunchIndex | Variant::LaunchO1 | Variant::LaunchO1Wrapped
             // Решение 585 ч. 4 (Г1): JIT-ликвидность и динамическая комиссия Alphix меняются без событий пула.
             | Variant::Alphix
+            // Решение 585 ч. 4: цена оракула и её возраст меняются без событий пары.
+            | Variant::Nabla | Variant::BrownFiV2 | Variant::BrownFiV3
             | Variant::DeliCl
             | Variant::DeliConstant
             | Variant::UmbraeDamm | Variant::UmbraeDlmm

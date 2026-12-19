@@ -134,6 +134,14 @@ pub fn plan_only(
                 }
             }
             Proto::V2 if f.variant.euler()=>vec![Q::EulerSwap],
+            // Решение 585 ч. 4: Nabla — активы роутера dex.pmm_pool у Portal (dex.factory); вопрос — по паре ниже.
+            Proto::V2 if f.variant == super::family_variant::Variant::Nabla => match ctx.dex_addr("dex.pmm_pool", f.id) {
+                Ok(router) => vec![Q::Nabla(router, Address::ZERO, Address::ZERO)],
+                Err(e) => {
+                    out.notes.push(format!("{}: {}", f.id, e.message));
+                    continue;
+                }
+            },
             Proto::V2 if f.variant==super::family_variant::Variant::Stabull => vec![Q::Stabull(false),Q::Stabull(true)],
             Proto::V2 | Proto::NomiStable | Proto::Smardex | Proto::CamelotV2 => vec![Q::V2],
             // Решение 470: Aero Basic — getPool(a, b) фабрики своей кривой.
@@ -346,6 +354,11 @@ pub fn plan_only(
                     }
                     if f.variant == super::family_variant::Variant::MintClub {
                         qs.clear(); qs.extend([Q::MintClub{token:a,reserve:b},Q::MintClub{token:b,reserve:a}]);
+                    }
+                    if let [Q::Nabla(router, ..)] = qs.as_slice() {
+                        let router = *router;
+                        qs.clear();
+                        qs.push(Q::Nabla(router, a, b));
                     }
                     if let Some(p) = &pmm {
                         if !p.pair(a, b) {

@@ -404,6 +404,11 @@ pub(crate) mod euler_hook;
 pub(crate) mod euler_swap;
 pub(crate) mod euler_quotes;
 pub(crate) mod stabull;
+// Решение 585 ч. 4: оракульные AMM (Nabla, BrownFi V2/V3) и свежесть цены оракула.
+pub(crate) mod oracle_fresh;
+mod brownfi;
+mod brownfi_ladder;
+mod nabla;
 pub(crate) mod stabull_quotes;
 pub(crate) mod maverick_one;
 pub(crate) mod maverick_two_router;

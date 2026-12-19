@@ -111,6 +111,7 @@ pub async fn load(
         ladder_quote_in,
         ladder_base_in,
         shared_accounts: Vec::new(),
+        stale: None,
         pool_token0: None,
     })))
 }

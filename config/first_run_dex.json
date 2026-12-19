@@ -8718,5 +8718,40 @@
       "dex.state_view": "0x76fd297e2d437cd7f76d50f01afe6160f86e9990",
       "dex.quoter": "0x8928074ca1b241d8ec02815881c1af11e8bc5219"
     }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "nabla",
+    "source": "решение 585 ч. 4: https://docs.nabla.fi/developers/contract-addresses/arbitrum-one (Nabla Portal, Router «Main Crypto Hub», Pyth Adapter V2; пул USDT deprecated — не вносится); интерфейсы — https://docs.nabla.fi/developers/contract-interfaces. нет значения: dex.factory_runtime_hash (код Portal), dex.router / dex.module_runtime_hashes (модуль contracts/NablaModule.sol — развёртывает владелец), dex.pmm_ladder_usd, dex.oracle_fresh_margin_s — запись R3 и решение владельца",
+    "settings": {
+      "dex.kind": "nabla_module",
+      "dex.pool_enabled": false,
+      "dex.factory": "0xcb94eee869a2041f3b44da423f78134afb6b676b",
+      "dex.pmm_pool": "0x7bcfc8b8ff61456ad7c5e2be8517d01df006d18d",
+      "dex.oracle": "0x4cc48fde2296e49e7da73159c0bf0f89bd8af4aa"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "brownfi-v2",
+    "source": "решение 585 ч. 4: фабрика BrownFiV2Factory — адаптер DefiLlama https://github.com/DefiLlama/dimension-adapters (dexs/brownfi), исходник Sourcify https://sourcify.dev/server/v2/contract/42161/0xD05395a6b6542020FBD38D31fe1377130b35592E (exact_match); официального списка адресов в docs BrownFi нет — требует проверки узлом (запись R3), по умолчанию не включать. нет значения: dex.factory_runtime_hash, dex.router / dex.module_runtime_hashes (модуль contracts/BrownFiModule.sol, v3 = нет), dex.pmm_ladder_usd, dex.oracle_fresh_margin_s, dex.oracle_amm_search_steps",
+    "settings": {
+      "dex.kind": "brownfi_v2_module",
+      "dex.pool_enabled": false,
+      "dex.factory": "0xd05395a6b6542020fbd38d31fe1377130b35592e"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "brownfi-v3",
+    "source": "решение 585 ч. 4: фабрика BrownFiV3Factory — адаптер DefiLlama https://github.com/DefiLlama/dimension-adapters (dexs/brownfi-v3), исходник Sourcify https://sourcify.dev/server/v2/contract/42161/0xe49805412EDFDF4C458B297e7C1534588Fa3F1F0 (exact_match; PairConfig 0x13d71a45b5c3c240c5d7b502446baa9598b0ca09); официального списка адресов в docs BrownFi нет — требует проверки узлом (запись R3), по умолчанию не включать. нет значения: dex.factory_runtime_hash, dex.router / dex.module_runtime_hashes (модуль contracts/BrownFiModule.sol, v3 = да), dex.pmm_ladder_usd, dex.oracle_fresh_margin_s, dex.oracle_amm_search_steps",
+    "settings": {
+      "dex.kind": "brownfi_v3_module",
+      "dex.pool_enabled": false,
+      "dex.factory": "0xe49805412edfdf4c458b297e7c1534588fa3f1f0"
+    }
   }
 ]

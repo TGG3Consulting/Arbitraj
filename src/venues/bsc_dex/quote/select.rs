@@ -80,6 +80,10 @@ pub fn usable_with(
     if !e.valid {
         return Err("данные пула недостоверны (обрыв или перечитывание)".into());
     }
+    // Решение 585 ч. 4 (Р1): цена оракула устарела — своя причина раньше общей «пустой пул».
+    if let Some(why) = super::super::pools::oracle_fresh::why(e) {
+        return Err(why);
+    }
     // Пустой пул — по живому состоянию, не дожидаясь сверки с квотером (quote/emptiness.rs).
     if super::emptiness::empty(e) {
         return Err(super::emptiness::EMPTY.into());

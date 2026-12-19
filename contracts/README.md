@@ -302,3 +302,12 @@ PancakeSwap Infinity и Uniswap V4 (пул внутри менеджера) — 
 `ArbExecutor.sol` — 654 строки (решение 395: + UNI_V4 / INF_CL / INF_BIN); было 482 строки (решение 286: + IZI; решение 285 — 470, + METRIC; решение 284 — 458, + NOMI_STABLE; задача t114 — 452, + squadV3SwapCallback; было 448) при ориентире 200 (решение 272 добавило executeNative, ревью 272 — обёртку в конструкторе,
 «native step», учёт по разности балансов): контракт не дробится, пока развёртывание — один файл; запись в
 docs/ROADMAP.md (Техдолг).
+
+## Модули шага новых семейств DEX Arbitrum (решение 585, часть 4)
+- `NablaModule.sol` — шаг BALANCER для Nabla: Portal.swapExactTokensForTokens с пустым priceUpdateData (ответ владельца А:
+  только свежая цена на цепи); poolId — роутер; конструктор — Portal.
+- `BrownFiModule.sol` — шаг BALANCER для пар BrownFi V2/V3: swap пары задаёт выход, модуль ищет наибольший выход под точный
+  вход бинпоиском пробных swap (try/revert); poolId — пара (младшие 160 бит) и шаги (старшие); `quote` — котировка тем же
+  поиском (бот зовёт её в eth_simulateV1). Конструктор — фабрика и v3 (да/нет).
+- Сборка: `node contracts/build-hanji.mjs <папка> NablaModule|BrownFiModule`; результат закреплён в contracts/out/newfam
+  (CI newfam-modules сверяет). Развёртывание — только владелец; адрес — dex.router, keccak кода — dex.module_runtime_hashes.

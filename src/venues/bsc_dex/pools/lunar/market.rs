@@ -199,6 +199,7 @@ pub async fn load(
         ladder_quote_in: buy,
         ladder_base_in: sell,
         shared_accounts: Vec::new(),
+        stale: None,
         pool_token0: Some(Address::ZERO),
     })))
 }

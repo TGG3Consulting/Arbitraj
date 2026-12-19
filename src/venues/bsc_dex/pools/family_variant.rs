@@ -92,6 +92,13 @@ pub enum Variant {
     /// Решение 585 ч. 4: Alphix — крючок Uniswap V4 (динамическая комиссия, JIT-ликвидность из лендинга); флаги адреса
     /// 0x20c0 (beforeInitialize, beforeSwap, afterSwap), docs.alphix.fi; котировка — лесенка V4 Quoter с крючком.
     Alphix,
+    /// Решение 585 ч. 4: Nabla (docs.nabla.fi) — оракульный AMM, пара = два актива роутера Portal; лесенка
+    /// quoteSwapExactTokensForTokens, свежесть — Pyth Adapter V2 (pools/nabla.rs).
+    Nabla,
+    /// Решение 585 ч. 4: BrownFi V2 / V3 — пара фабрики с ценой Pyth, swap по выходу; лесенка — бинпоиск модуля
+    /// (pools/brownfi.rs, brownfi_ladder.rs).
+    BrownFiV2,
+    BrownFiV3,
     FluxNativeCl,
     FluxNativeBin,
     /// Размещение LB с обычным роутером и зарегистрированным клоном пула.
@@ -267,6 +274,9 @@ impl Variant {
     pub fn flux_native(self) -> bool { matches!(self, Self::FluxNativeCl | Self::FluxNativeBin) }
     pub fn native_market_module(self) -> bool { self == Self::LaunchO1Wrapped || self.flux_native() }
     pub fn deli(self)->bool{matches!(self,Self::DeliConstant|Self::DeliCl)}
+    /// Решение 585 ч. 4: оракульные AMM новых семейств (Nabla, BrownFi V2/V3) — свежесть цены, лесенка, шаг BALANCER.
+    pub fn oracle_amm(self)->bool{matches!(self,Self::Nabla|Self::BrownFiV2|Self::BrownFiV3)}
+    pub fn brownfi(self)->bool{matches!(self,Self::BrownFiV2|Self::BrownFiV3)}
     /// У шага 17 адрес отдельного рынка закодирован как poolId, а назначение — модуль фабрики.
     pub fn pool_address_step(self)->bool{self.euler() || self.registered_module() || matches!(self,Self::Stabull | Self::MaverickOne)}
     /// Величина платы меняется по tx.origin и может измениться между двумя шагами в одном пуле.
@@ -401,6 +411,9 @@ pub fn of(kind: &str) -> Variant {
         "omni_flux_native_bin" => Variant::FluxNativeBin,
         "launch_o1_wrapped" => Variant::LaunchO1Wrapped,
         "alphix_v4" => Variant::Alphix,
+        "nabla_module" => Variant::Nabla,
+        "brownfi_v2_module" => Variant::BrownFiV2,
+        "brownfi_v3_module" => Variant::BrownFiV3,
         "deli_v4_cl" => Variant::DeliCl,
         "deli_v4_constant" => Variant::DeliConstant,
         "v2_omni_universal" => Variant::OmniV2,

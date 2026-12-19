@@ -7316,4 +7316,20 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Открыто: alphix@base — адрес крючка Base в официальных источниках (docs Alphix, GitHub) не найден.
 - Открыто: симуляция шага UNI_V4 исполнителя на пуле Alphix (R1, eth_simulateV1 с подменой кода исполнителя) — в
   exec_v5_live.py пулы с крючком идут в hooks_reject.json; нужен отдельный ход записи для пула Alphix.
+- Сделано (оракульные AMM): виды nabla_module, brownfi_v2_module, brownfi_v3_module; pools/{oracle_fresh, brownfi,
+  brownfi_ladder, nabla}.rs; настройки dex.oracle_fresh_margin_s, dex.oracle_amm_search_steps; событие dex.oracle_stale;
+  модули contracts/{NablaModule, BrownFiModule}.sol (+ сборка contracts/out/newfam, CI newfam-modules); строки nabla,
+  brownfi-v2, brownfi-v3 @arbitrum (выкл); запись R3 tools/arbitrum_record/oracle_amm.py; тест tests/arbitrum_oracle_amm.rs.
+- Ждёт записи R3: dex.factory_runtime_hash (Portal Nabla, фабрики BrownFi), публикации цен и запас по блокам, код и
+  ответы оракула роутера Nabla 0x4497…6e3f, откаты квотера Nabla; затем снять #[ignore] tests/arbitrum_oracle_amm.rs.
+- Ждёт владельца: развёртывание NablaModule (portal) и BrownFiModule (фабрика, v3 = нет/да) → dex.router и
+  dex.module_runtime_hashes; затем запись симуляции BrownFiModule.quote и шага BALANCER (R3-доп.).
+- Отступление: Nabla во вселенной DEX↔DEX — через universe_asks (вопрос getRouterAssets), а не отдельной веткой
+  universe_pmm (проект §5): Portal без allPairsLength — вид попадает в gap сам.
+
+| Вид (dex.kind) | Источник во вселенной (решение 585 ч. 4) |
+|---|---|
+| alphix_v4 | хвост Initialize менеджера (как launch_*) |
+| nabla_module | вопрос getRouterAssets(роутер) у Portal «монета × хаб» (universe_asks, gap) |
+| brownfi_v2_module, brownfi_v3_module | состояние allPairs фабрики (волна 2) + пробуждение Mint пары |
 

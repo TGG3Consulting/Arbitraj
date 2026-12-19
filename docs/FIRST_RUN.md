@@ -1838,3 +1838,13 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | Настройка | Область | Значение при первом запуске | Источник |
 |---|---|---|---|
 | `raw.node_rpc` | по площадке (bsc_dex, base_dex…) | *(не задавать)* — включает Тигран, когда нужен сбор; требует raw.queue_max, raw.rotate_s, raw.zstd_level | docs/SETTINGS_CASES.md, raw.node_rpc; src/venues/bsc_dex/node/rpc_rec.rs |
+
+## Новые семейства DEX Arbitrum (решение 585, часть 4)
+
+Все новые DEX в config/first_run_dex.json — `dex.pool_enabled = false`; включает Тигран после записи своим узлом
+(tools/arbitrum_record/record_steps_newfam.py) и развёртывания модулей шага (contracts/README.md).
+
+| Настройка | Где | Совет | Почему | Решение |
+| --- | --- | --- | --- | --- |
+| dex.oracle_fresh_margin_s | по id DEX: nabla@arbitrum, brownfi-v2@arbitrum, brownfi-v3@arbitrum | (feed.max_block_age_ms + время до включения транзакции) в секундах, вверх — замер на сервере | Необязательна. Запас свежести цены Pyth на цепи; меньше — пул не котируется (причина «цена оракула устарела», событие dex.oracle_stale). Не задана — пул не котируется | 585 ч. 4 |
+| dex.oracle_amm_search_steps | по id DEX: brownfi-v2@arbitrum, brownfi-v3@arbitrum | 40 | Необязательна. Шаги бинпоиска выхода модуля BrownFiModule (котировка и исполнение); больше — точнее и дороже газ. Не задана — BrownFi не котируется | 585 ч. 4 |

@@ -130,6 +130,22 @@ jobs:
       - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/memebox-module" MemeboxAdapter
       - run: python scripts/memebox_deployment_manifest.py "$RUNNER_TEMP/memebox-module/MemeboxAdapter.json" "$RUNNER_TEMP/memebox-base.json"
       - run: diff "$RUNNER_TEMP/memebox-base.json" ui/src/assets/memebox-base.json
+  # Решение 585 ч. 4: модули шага новых семейств DEX Arbitrum (contracts/NablaModule.sol, BrownFiModule.sol) — сборка
+  # закреплённым solc совпадает с contracts/out/newfam/*.json (исходник и сборка в репозитории; развёртывает владелец).
+  newfam-modules:
+    if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix contracts --no-audit --no-fund
+      - run: |
+          for n in NablaModule BrownFiModule; do
+            node contracts/build-hanji.mjs "$RUNNER_TEMP/newfam" "$n"
+            diff "$RUNNER_TEMP/newfam/$n.json" "contracts/out/newfam/$n.json"
+          done
   # Карточка CREATE PmmExecutor в BSC (ui/src/assets/pmm-bsc.json, решение 511) совпадает со сборкой solc и config/pmm_bsc.json.
   pmm-bsc-card:
     runs-on: ubuntu-latest

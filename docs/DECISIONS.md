@@ -2026,4 +2026,22 @@ Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); сняти
   Universal Router и шаг UNI_V4 исполнителя. Строка `alphix@arbitrum` — без dex.launch_roles / dex.launch_pool_keys
   (вносятся после записи R1, tools/arbitrum_record/alphix.py); alphix@base — когда адрес крючка Base найдётся в
   официальном источнике. Новых настроек нет.
+- **Оракульные AMM (nabla_module, brownfi_v2_module, brownfi_v3_module)** — OraclePmm + лесенка, каждым блоком, шаг
+  BALANCER модуля (contracts/NablaModule.sol, BrownFiModule.sol, сборка — contracts/out/newfam, CI newfam-modules;
+  развёртывает владелец). Свежесть цены (вариант А владельца, pools/oracle_fresh.rs): на блоке чтения запас = время цены
+  ленты Pyth (IPyth.getPriceUnsafe.publishTime) + предел возраста из контракта − время блока; запас <
+  `dex.oracle_fresh_margin_s` (новая настройка [DEX]) или она не задана — `feasible = false` и
+  `OraclePmmData.stale` (поле `#[serde(default)]`); своя причина «цена оракула устарела» у кандидата (quote/select.rs) и
+  предпроверки (exec/precheck.rs) раньше «пустой пул»; событие `dex.oracle_stale` на переходе (pools/reload.rs put_new).
+  Суд по фактам разработчика (19.12): **BrownFi — вариант А**: view-квотера у пары нет (swap задаёт выход; V3 —
+  γ-отсечка), точка лесенки — ответ `quote` модуля в eth_simulateV1 (бинпоиск выхода пробными swap с try/revert, вход —
+  подменой слота баланса, exec/presell_slot_find.rs), тот же бинпоиск при исполнении; шаги — новая настройка
+  `dex.oracle_amm_search_steps` (в старших битах poolId шага); предел — factory.minPriceAge(), ленты priceFeedIds,
+  Pyth — pythContract() оракула фабрики. **Nabla — вариант А**: свежесть по документированному Pyth Adapter V2
+  (getValidTimePeriod, getPriceFeedIdByAsset, getPythContractAddress; dex.oracle); точка — ответ
+  Portal.quoteSwapExactTokensForTokens, откат — точки нет («пустой пул», отлично от «цена устарела»); обмен — Portal с
+  пустым priceUpdateData (внешний API Nabla не делаем); оракул роутера 0x4497…6e3f (нет в docs/Sourcify) — запись R3.
+  Факт 19.12 (публичный RPC): квотер Nabla откатывает все 24 пробы, цена Pyth у BrownFi старше 4 месяцев — при ответе А
+  обе DEX сейчас не котируются. Пары: Nabla — PoolRef::Multi { роутер, токены } вопросом getRouterAssets у Portal
+  (factory_ask Q::Nabla), во вселенной — тем же вопросом (universe_asks, gap); BrownFi — getPair фабрики и allPairs.
 

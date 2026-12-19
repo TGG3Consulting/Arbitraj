@@ -922,3 +922,19 @@ GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 4
 | dex.pmm_ladder_usd | суммы лесенки (как у прочих launch_*) | настройка площадки |
 | dex.pool_enabled | false | решение 585 ч. 4 |
 alphix@base — адрес крючка Base в официальных источниках не найден; строки нет.
+
+### 10.2 Оракульные AMM — `nabla@arbitrum`, `brownfi-v2@arbitrum`, `brownfi-v3@arbitrum`
+| Настройка | nabla (nabla_module) | brownfi-v2 / brownfi-v3 (brownfi_v2_module / brownfi_v3_module) |
+|---|---|---|
+| dex.factory | Portal 0xcB94…676B (docs.nabla.fi) | BrownFiV2Factory 0xD053…592E / BrownFiV3Factory 0xe498…F1F0 (DefiLlama, Sourcify exact_match) |
+| dex.factory_runtime_hash | keccak кода Portal — запись R3 | keccak кода фабрики — запись R3 |
+| dex.pmm_pool | Router 0x7bcF…d18d (docs) | — |
+| dex.oracle | Pyth Adapter V2 0x4cC4…f4aa (docs) | — |
+| dex.router / dex.module_runtime_hashes | NablaModule (развёртывает владелец, конструктор — Portal) | BrownFiModule (конструктор — фабрика, v3 = нет / да) |
+| dex.pmm_ladder_usd | суммы лесенки | суммы лесенки |
+| dex.oracle_fresh_margin_s | запас свежести, с (метод — docs/FIRST_RUN.md) | то же |
+| dex.oracle_amm_search_steps | — | 40 (ориентир) |
+| dex.pool_enabled | false | false |
+Площадка arb_dex: presell.balance_slot_scan (подмена баланса входа в котировке BrownFi). Факт 19.12.2026 (публичный RPC):
+квотер Nabla откатывает все пробы; publishTime лент BrownFi — старше 4 месяцев (minPriceAge 180 с) — при ответе А обе DEX
+сейчас не котируются.

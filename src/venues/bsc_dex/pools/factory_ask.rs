@@ -94,6 +94,8 @@ pub enum Q {
     /// (IWooracleV2_2.sol). Вопрос задаётся оракулу (dex.oracle), найденный пул — общий контракт dex.pmm_pool.
     Woo(Address),
     Elfomo(Address, Address, Address),
+    /// Решение 585 ч. 4: Nabla — getRouterAssets(роутер) у Portal (dex.factory); (роутер, монета, встречный).
+    Nabla(Address, Address, Address),
     Lunar(Address, Address),
     BaiBai(Address, Address),
     /// Maverick V2: lookup(tokenA, tokenB, 0, предел) — все пулы пары (предел — dex.pair_lookup_max).
@@ -137,6 +139,7 @@ impl Q {
             Q::BaiBai(..) => "quoteToken",
             Q::Lunar(..) => "Y",
             Q::Elfomo(..) => "getSupportedPairs",
+            Q::Nabla(..) => "getRouterAssets",
             Q::Maverick(_) => "lookup(tokenA, tokenB)",
             Q::Dmm => "getPools",
             Q::Izi(_) => "pool(tokenX, tokenY, fee)",
@@ -197,6 +200,9 @@ pub fn encode_q(q: Q, coin: Address, quote: Address) -> Bytes {
         Q::BaiBai(..) => super::baibai::IBai::quoteTokenCall {}.abi_encode().into(),
         Q::Lunar(..) => super::lunar::ILunar::YCall {}.abi_encode().into(),
         Q::Elfomo(..) => super::elfomo::IElfomo::getSupportedPairsCall {}
+            .abi_encode()
+            .into(),
+        Q::Nabla(router, ..) => super::nabla::INabla::getRouterAssetsCall { router }
             .abi_encode()
             .into(),
         Q::Woo(_) => IWooracle::stateCall { base: coin }.abi_encode().into(),
@@ -353,6 +359,13 @@ pub fn decode_q(q: Q, out: &[u8]) -> Result<Vec<Address>, String> {
                 .map_err(|e| e.to_string())?;
             if quote == expected {
                 vec![pool]
+            } else {
+                Vec::new()
+            }
+        }
+        Q::Nabla(router, coin, quote) => {
+            if super::nabla::listed(out, coin, quote)? {
+                vec![router]
             } else {
                 Vec::new()
             }

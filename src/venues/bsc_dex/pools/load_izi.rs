@@ -121,6 +121,7 @@ pub fn state(
         ladder_quote_in,
         ladder_base_in,
         shared_accounts: Vec::new(),
+        stale: None,
         pool_token0: Some(pair.0),
     }))
 }

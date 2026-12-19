@@ -13,4 +13,6 @@ def steps(rpc):
     """Список (имя, файл, аргументы) новых семейств. Принимает: адрес узла. Ошибок нет."""
     return [
         ("alphix", "alphix.py", ["--rpc", rpc]),
+        ("nabla", "oracle_amm.py", ["--rpc", rpc, "--which", "nabla"]),
+        ("brownfi", "oracle_amm.py", ["--rpc", rpc, "--which", "brownfi"]),
     ]

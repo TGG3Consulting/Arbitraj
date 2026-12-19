@@ -131,6 +131,17 @@ pub fn state<'a>(
             Ok(Loaded{state,ticks:None,bins:None,fee_pips:None})
         });
     }
+    // Решение 585 ч. 4: оракульные AMM — свежесть цены и лесенка (pools/brownfi_ladder.rs, pools/nabla.rs).
+    if f.variant.oracle_amm() {
+        return Box::pin(async move {
+            let state = if f.variant.brownfi() {
+                Box::pin(super::brownfi_ladder::load(ctx, tokens, reg, f, reference.address(), pair, usdt, block)).await?
+            } else {
+                Box::pin(super::nabla::load(ctx, tokens, reg, f, reference.address(), pair, usdt, block)).await?
+            };
+            Ok(Loaded { state, ticks: None, bins: None, fee_pips: None })
+        });
+    }
     if f.variant == Variant::Stabull {
         return Box::pin(async move {
             let tag = block_tag(block);

@@ -657,6 +657,30 @@ pub struct OraclePmmData {
     /// Счёт LP и кредитные хранилища, деньги которых доступны нескольким разным пулам.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared_accounts: Vec<Address>,
+    /// Решение 585 ч. 4 (§5, Р1): цена оракула пула устарела на блоке чтения (запас свежести меньше
+    /// dex.oracle_fresh_margin_s) — тогда `feasible = false`, а это — своя причина для кандидата и предпроверки
+    /// (pools/oracle_fresh.rs why). None — проверка свежести у вида не делается или цена свежая. `#[serde(default)]` —
+    /// старые записи читаются как None; None не пишется.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale: Option<OracleStale>,
+}
+
+/// Решение 585 ч. 4: почему цена оракула пула признана устаревшей на блоке чтения (факты для причины и события
+/// dex.oracle_stale). Время — секунды Unix; запас = время цены + предел − время блока.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OracleStale {
+    /// Лента цены (id ленты Pyth) — для текста причины.
+    pub feed: String,
+    /// Время цены ленты (publishTime) на блоке чтения.
+    pub publish_time: u64,
+    /// Предел возраста цены из контракта пула/оракула, с.
+    pub max_age_s: u64,
+    /// Время блока чтения.
+    pub block_time: u64,
+    /// Запас до истечения на блоке чтения, с (меньше нуля — уже истекла).
+    pub margin_s: i64,
+    /// Значение dex.oracle_fresh_margin_s на момент чтения; None — настройка не задана.
+    pub setting_s: Option<u64>,
 }
 
 /// Точка лесенки цен пула: точный вход и ответ квотера контракта (выход) на нём.

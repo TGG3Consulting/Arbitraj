@@ -6095,3 +6095,24 @@ value = "42161"
 source = "src/settings/evm_profiles.rs, PROFILES (решение 585); tests/data/arbitrum_node_2026-11-19/01_eth_chainId.json (0xa4b1)"
 rationale = "Номер сети подписи EIP-155. Узел другой сети не принимается: подписки и подписи нет."
 prefill = { kind = "Venue", id = "arb_dex" }
+
+[[section]]
+title = "Новые семейства DEX Arbitrum: оракульные AMM, RFQ, книги, интенты (решение 585, часть 4)"
+intro = "Все новые DEX в справочнике выключены (dex.pool_enabled = нет). Включает Тигран после записи своим узлом Arbitrum (tools/arbitrum_record/record_steps_newfam.py) и развёртывания модулей шага. Подробно — docs/notes/arbitrum/dex-settings-arbitrum.md §10."
+
+[[section.rec]]
+name = "dex.oracle_fresh_margin_s"
+area = "по id DEX (nabla@arbitrum, brownfi-v2@arbitrum, brownfi-v3@arbitrum)"
+unit = "секунд"
+source = "Решение 585 ч. 4, ответ владельца А по Pyth (только свежая цена на цепи)"
+method = "(feed.max_block_age_ms + время до включения транзакции) в секундах, округлить вверх; замер на сервере."
+rationale = "Цена свежая на блоке котировки, но устарела к включению — откат и газ. Запас меньше настройки — пул не котируется, причина «цена оракула устарела», событие dex.oracle_stale. Не задана — пул не котируется."
+
+[[section.rec]]
+name = "dex.oracle_amm_search_steps"
+area = "по id DEX (brownfi-v2@arbitrum, brownfi-v3@arbitrum)"
+unit = "шагов"
+value = "40"
+source = "Решение 585 ч. 4 (суд: BrownFi — вариант А)"
+method = "Ориентир 40; уточнить по записи R3 (газ шага ≈ шаги × газ swap пары)."
+rationale = "У пары BrownFi нет view-квотера: выход под точный вход ищет бинпоиском модуль BrownFiModule (котировка и исполнение). Больше шагов — точнее выход, дороже газ. Не задана — пары BrownFi не котируются."

@@ -89,6 +89,7 @@
 | `place_state.rs` | Решение 579: хранение Площадки — состояние автомата, канал ядра, задачи П, Started П; зеркало режима AtomicU8 |
 | `place_tests.rs` | Решение 579 (только тесты): ветка «после остановки подписки» Р → П / НЕТ на настоящем Parts без узла |
 | `cycle_parts.rs` | Решение 579 (этап 2): путь циклов DEX ↔ DEX в режиме Площадки по зеркалу Parts.place — cycle_q (в П без вселенной — NotConfigured, при передаче — StaleData; вне П — прежний cycle_quoting), cycle_way (заёмщик и исполнитель), cycle_parts / resolve_parts (сверка исхода по голове окружения цикла) |
+| `place_cash_tokens.rs` | Решение 579 (этап 3, суд В2): Tokens П = касса — запись в Parts.tokens только под Subs.change и только в режиме П |
 | `place_cash.rs` | Решение 579 (этап 3): касса DEX ↔ DEX — остатки токенов вселенной на кошельках «DEX ↔ DEX» (задача службы вселенной, непрочитанные пары и Transfer кошелька; Tokens П = касса) |
 | `venue_graph.rs` | Решение 308: команда «Пересобрать граф» — тело Venue::dex_graph_rebuild дословно из venue.rs (579, этап 3, Н9) |
 | `venue_cycle_balance.rs` | Решение 579 (этап 3): метод шлюза cycle_balance — баланс DEX ↔ DEX по адресу монеты (decimals вселенной) или газа |

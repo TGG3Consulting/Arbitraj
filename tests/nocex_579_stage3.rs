@@ -14,6 +14,9 @@
 //! - pg 4 / Б6: пул, впервые подключённый этапом 3 (метка depth_gate::mark), включает гейт глубины для круга с ним —
 //!   итог гейта = стороны книги глубины записи (cycle_rate.rs side), круг без такого пула меток не видит.
 //!
+//! - В1: проход всех пар не меняет запись пула, уже известного uni_pool (источник прежний — метки этапа 3 нет), новый
+//!   пул — с источником SRC_PAIRS (настоящая universe.sqlite).
+//!
 //! Кто вызывает: cargo test. От чего зависит: tests/route_common, arb::venues::bsc_dex::{pools::graph,
 //! quote::{bases_liquid, cycle_rate, usd_path}, tokens}.
 
@@ -27,7 +30,7 @@ use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::core::types::PoolRef;
 use arb::venues::bsc_dex::pools::graph;
-use arb::venues::bsc_dex::pools::universe_island;
+use arb::venues::bsc_dex::pools::{universe_allpairs, universe_island, universe_store};
 use arb::venues::bsc_dex::pools::universe_store::UniPool;
 use arb::venues::bsc_dex::quote::depth_gate;
 use arb::venues::bsc_dex::quote::route_paths::{RoutePath, Step};
@@ -133,4 +136,18 @@ async fn stage3_pool_turns_depth_gate_on() {
     let i = g.edge_ids(s.token_in).iter().copied().find(|&i| g.edge(i).entry.pool.reference == s.edge.entry.pool.reference).unwrap();
     let deep = rates.side(&g, i, s.token_in).is_some_and(|x| x.1);
     assert_eq!(depth_gate::deep(&g, &rates, &path).is_ok(), deep, "итог гейта = сторона книги глубины записи");
+}
+
+#[tokio::test]
+async fn v1_known_pool_keeps_source_new_pool_marked() {
+    let c = ctx().await;
+    let mut known = uni(CAKE_BTCB_UNI, CAKE, BTCB);
+    known.source = "tail".into();
+    universe_store::save_pools(&c, std::slice::from_ref(&known)).await.expect("запись пула хвоста");
+    let mut again = known.clone();
+    again.source = universe_allpairs::SRC_PAIRS.into();
+    let mut new = uni(BTCB_WBNB_PCS, BTCB, WBNB);
+    new.source = universe_allpairs::SRC_PAIRS.into();
+    let got = universe_allpairs::fresh(&c, vec![again, new.clone()]).await.expect("чтение uni_pool");
+    assert_eq!(got, vec![known, new], "известный — прежняя запись, новый — метка этапа 3");
 }

@@ -5,7 +5,10 @@
 //! получает обёртку dex.native_wrapped (config/first_run_dex.json) на месте currency0 — адреса 0 в паре больше нет
 //! (universe_state.rs его не отбросит), ключ записи вселенной и PoolId не меняются; пул без нативной — как был; без
 //! обёртки и пара «нативная / обёртка» — как был (адрес 0 остаётся, пул не берётся, как раньше).
-//! От чего зависит: pools/{universe_v4n, universe_store, abi_v4, families}.rs.
+//! Суд по critique-impl3 Б1: проход всех пар (pools/universe_allpairs.rs) на монетах той же записи (валюты Initialize):
+//! касса и хабы — первыми; за проход — не больше бюджета блоков, место продолжает круг и обнуляется в конце — хвост
+//! событий создания (после волны 3) не ждёт конца пар.
+//! От чего зависит: pools/{universe_allpairs, universe_v4n, universe_store, abi_v4, families}.rs.
 
 use alloy::rpc::types::Log;
 use alloy::sol_types::SolEvent;
@@ -14,6 +17,7 @@ use serde_json::Value;
 
 use arb::venues::bsc_dex::pools::abi_v4::IUniswapV4;
 use arb::venues::bsc_dex::pools::families;
+use arb::venues::bsc_dex::pools::universe_allpairs;
 use arb::venues::bsc_dex::pools::universe_store::UniPool;
 use arb::venues::bsc_dex::pools::universe_v4n;
 
@@ -74,4 +78,33 @@ fn universe_native_v4_pair_takes_wrapped() {
         }
     }
     assert!(native > 0 && plain > 0, "в записи есть пулы с нативной currency0 и без неё");
+}
+
+#[test]
+fn all_pairs_pass_is_bounded_and_resumes() {
+    let w = wrapped();
+    let mut coins: Vec<Address> = Vec::new();
+    for log in initialize_logs() {
+        let e = IUniswapV4::Initialize::decode_log_data(&log.inner.data).unwrap();
+        coins.extend([e.currency0, e.currency1].into_iter().filter(|a| !a.is_zero()));
+    }
+    let all = universe_allpairs::order(&coins, &[w]);
+    assert_eq!(all[0], w, "хаб (обёртка) — первым");
+    let parts = all.len().div_ceil(2);
+    assert!(parts >= 3, "монет записи хватает на несколько кусков: {}", all.len());
+    let (budget, mut at, mut seen) = (2u64, 0u64, Vec::new());
+    for pass in 0..1000 {
+        let (todo, next, total) = universe_allpairs::blocks(parts, at, budget);
+        assert!(todo.len() as u64 <= budget, "проход {pass}: блоков больше бюджета — хвост ждал бы");
+        if pass == 0 {
+            assert!(todo.iter().all(|b| b.0 == 0), "первые блоки — с куском хабов и кассы");
+        }
+        seen.extend(todo);
+        at = next;
+        if at == 0 {
+            assert_eq!(seen.len() as u64, total, "круг пройден целиком, без повторов");
+            return;
+        }
+    }
+    panic!("круг не замкнулся");
 }

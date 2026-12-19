@@ -3,12 +3,14 @@
 //! заёмщика FlashCycle (exec/flash/records.rs RECORDS; данные — tests/data/flash_v1_<сеть>_live_<дата>_<метка>/):
 //! итог summary.json выводится заново из сырых ответов узла raw_rpc.json той же записи, без моков:
 //! - chain_id и block записи = ответы eth_chainId и eth_blockNumber; flash_runtime_sha256 = код этой сборки
-//!   (contracts/out/flash, code.rs); executor_version — v5 или v6;
+//!   (contracts/out/flash, code.rs); executor_version и executor_runtime_sha256 — код исполнителя этой сборки
+//!   (exec_set.rs: v5, v6; v7 — с решением 584);
 //! - каждому кредитору с пробой (поле gas) — свой eth_simulateV1 по порядку: ok = вызов flash (второй вызов блока)
 //!   без отката, у Aave ещё «чужой займ» (третий) откатился (И3); cycle_done = есть лог CycleDone с адреса заёмщика
 //!   (получатель вызова flash) — И1, И7; profit_ok записи = cycle_done (minProfit = 0 в пробе);
 //! - принятый кредитор записи — тот, что принимает deploy_gate (одно правило Case::accepted).
 //!   Пока RECORDS пуст (записей с сервера нет) — тесты проходят без проверок: см. scripts/record_flash_sim.py.
+//!
 //! Кто вызывает: cargo test (модуль подключён в exec/flash/mod.rs под cfg(test)).
 //! От чего зависит: exec/flash/{records, deploy_gate, code, abi}.rs, serde_json, tests/data записей.
 //! Настройки: нет.
@@ -18,7 +20,8 @@ use serde_json::Value;
 
 use super::abi::FlashCycle::CycleDone;
 use super::deploy_gate::Summary;
-use super::{code, records};
+use super::super::executor::code::Version;
+use super::{code, exec_set, records};
 
 /// Что делает: JSON файла записи. Принимает: каталог записи (от корня репозитория), имя файла. Ошибок нет (паника теста).
 pub(crate) fn file(dir: &str, name: &str) -> Value {
@@ -61,7 +64,9 @@ fn flash_sim_records_match_raw() {
         assert_eq!(hex_u64(&first("eth_chainId")["response"]["result"]), s.chain_id, "{}", r.dir);
         assert_eq!(hex_u64(&first("eth_blockNumber")["response"]["result"]), s.block, "{}", r.dir);
         assert_eq!(Some(s.flash_runtime_sha256.as_str()), code::runtime_sha256(), "{}: запись о другом коде", r.dir);
-        assert!(matches!(s.executor_version.as_deref(), Some("v5" | "v6")), "{}", r.dir);
+        // Версия и код исполнителя записи — те, что заёмщик этой сборки развернёт (exec_set.rs; v7 — после решения 584).
+        let v = s.executor_version.as_deref().and_then(Version::parse).unwrap_or_else(|| panic!("{}: версия", r.dir));
+        assert!(exec_set::matches(v, &s.executor_runtime_sha256), "{}: код исполнителя записи ≠ сборке ({v:?})", r.dir);
         let cases: Vec<Value> = serde_json::from_str::<Value>(text).unwrap()["cases"].as_array().unwrap().clone();
         let mut sims = raw.iter().filter(|e| e["method"] == "eth_simulateV1");
         for (c, parsed) in cases.iter().zip(&s.cases) {

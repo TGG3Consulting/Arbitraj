@@ -8,6 +8,7 @@
 //! - каждому кредитору с пробой (поле gas) — свой eth_simulateV1 по порядку: ok = вызов flash (второй вызов блока)
 //!   без отката, у Aave ещё «чужой займ» (третий) откатился (И3); cycle_done = есть лог CycleDone с адреса заёмщика
 //!   (получатель вызова flash) — И1, И7; profit_ok записи = cycle_done (minProfit = 0 в пробе);
+//! - код в stateOverrides каждой пробы = код заёмщика и коды исполнителя этой сборки (codes_ok; В2 критики);
 //! - принятый кредитор записи — тот, что принимает deploy_gate (одно правило Case::accepted).
 //!   Пока RECORDS пуст (записей с сервера нет) — тесты проходят без проверок: см. scripts/record_flash_sim.py.
 //!
@@ -52,6 +53,30 @@ fn derive(entry: &Value, aave: bool) -> (bool, bool) {
     (ok, done)
 }
 
+/// Что делает: В2 критики этапа 4 — код в stateOverrides пробы: у заёмщика (получатель вызова flash) — код заёмщика
+/// этой сборки (code.rs runtime), прочие подменённые коды — коды исполнителя версии записи (exec_set.rs runtime_codes;
+/// hex без «0x», перевод строки в конце файла артефакта отброшен при сверке). Ошибки (текст): чего нет или не совпало.
+fn codes_ok(entry: &Value, v: Version) -> Result<(), String> {
+    let over = entry["params"][0]["blockStateCalls"][0]["stateOverrides"].as_object().ok_or("нет stateOverrides")?;
+    let to = entry["params"][0]["blockStateCalls"][0]["calls"][1]["to"].as_str().ok_or("нет вызова flash")?;
+    let (mut flash, mut rest) = (None, Vec::new());
+    for (addr, o) in over {
+        let hex = o["code"].as_str().ok_or_else(|| format!("{addr}: нет code"))?;
+        let b = alloy_primitives::hex::decode(hex).map_err(|e| format!("{addr}: {e}"))?;
+        if addr.eq_ignore_ascii_case(to) { flash = Some(b) } else { rest.push(b) }
+    }
+    if flash.as_deref() != Some(code::runtime()?.as_ref()) {
+        return Err("код заёмщика в пробе ≠ contracts/out/flash этой сборки".into());
+    }
+    let mut want: Vec<Vec<u8>> = exec_set::runtime_codes(v).ok_or("версии нет в exec_set")?.iter().map(|b| b.to_vec()).collect();
+    want.sort();
+    rest.sort();
+    if want != rest {
+        return Err(format!("коды исполнителя в пробе ({}) ≠ артефактам версии {} ({})", rest.len(), v.label(), want.len()));
+    }
+    Ok(())
+}
+
 /// Т9 flash_sim_<сеть>: каждая вшитая запись согласна со своими сырыми ответами узла и с кодом этой сборки.
 #[test]
 fn flash_sim_records_match_raw() {
@@ -75,6 +100,7 @@ fn flash_sim_records_match_raw() {
                 continue;
             }
             let sim = sims.next().unwrap_or_else(|| panic!("{}: нет пробы {}", r.dir, parsed.lender));
+            codes_ok(sim, v).unwrap_or_else(|e| panic!("{}: {}: запись не действует — {e}", r.dir, parsed.lender));
             let (ok, done) = derive(sim, parsed.lender.starts_with("aave_v3 "));
             assert_eq!((parsed.ok, parsed.cycle_done, parsed.profit_ok), (ok, done, done), "{}: {}", r.dir, parsed.lender);
         }

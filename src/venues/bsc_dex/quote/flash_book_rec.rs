@@ -60,7 +60,13 @@ fn flash_lenders_records() {
             let l = Lender::parse(&c.lender).unwrap();
             let o = offer(&l, token, b).unwrap_or_else(|e| panic!("{}: {}: {e}", r.dir, c.lender));
             assert!(o.available >= amount, "{}: {}: доступно {} < пробы {amount}", r.dir, c.lender, o.available);
-            let fee = U256::from(raw["fee"].as_u64().unwrap_or_else(|| panic!("{}: {}: fee записи не u64", r.dir, c.lender)));
+            // М6 критики: fee записи — строка (flash_sim.py), U256 без потери точности; число — только если влезает в u64.
+            let fee = match &raw["fee"] {
+                Value::String(t) => t.parse::<U256>().ok(),
+                v => v.as_u64().map(U256::from),
+            };
+            assert!(fee.is_some(), "{}: {}: fee записи не U256: {}", r.dir, c.lender, raw["fee"]);
+            let fee = fee.unwrap_or_default();
             assert_eq!(o.fee.of(amount), fee, "{}: {}: комиссия книги ≠ комиссии пробы", r.dir, c.lender);
         }
     }

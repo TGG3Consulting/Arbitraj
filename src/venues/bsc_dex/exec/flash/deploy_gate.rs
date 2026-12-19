@@ -117,20 +117,27 @@ pub fn proven_in(texts: &[&str], chain: u64, sha: &str, v: Version, lender: &str
     mine(texts, chain, sha, v).iter().any(|s| s.cases.iter().any(|c| c.accepted() && c.lender.eq_ignore_ascii_case(lender)))
 }
 
-/// Что делает: принят ли кредитор записью сети окружения для версии исполнителя сверенного заёмщика кошелька (проба S6
-/// перед первой отправкой займа у этого кредитора — обязательна, review-1). Принимает: окружение, подпись «вид адрес».
-/// Ошибок нет: заёмщика нет или версия не сверена — нет.
+/// Что делает: принят ли кредитор записью сети окружения для версии version() (проба S6 перед первой отправкой займа у
+/// этого кредитора — обязательна, review-1). Принимает: окружение, подпись «вид адрес». Ошибок нет: версия не
+/// известна (заёмщик не сверен) — нет.
 pub fn lender_proven(ctx: &Ctx, lender: &str) -> bool {
-    let v = ctx.borrower().and_then(|b| b.2);
-    let (Some(chain), Some(sha), Some(v)) = (live_proof::chain_of(ctx), code::runtime_sha256(), v) else { return false };
+    let (Some(chain), Some(sha), Some(v)) = (live_proof::chain_of(ctx), code::runtime_sha256(), version(ctx)) else { return false };
     proven_in(&records::texts(), chain, sha, v, lender)
 }
 
-/// Что делает: строка «Проверить подключение» кредиторов (venue_lenders.rs) — принят ли кредитор записью сети для версии
-/// dex.executor_deploy_version: сделки займа идут только у принятых. Принимает: окружение, подпись. Ошибок нет.
+/// Что делает: М2 критики — одна версия для сделки и экрана: заёмщик кошелька окружения есть — версия его сверенного
+/// исполнителя (не сверен — None); заёмщика нет — dex.executor_deploy_version. Ошибок нет.
+fn version(ctx: &Ctx) -> Option<Version> {
+    match ctx.borrower() {
+        Some(b) => b.2,
+        None => exec_code::deploy_version(ctx).ok(),
+    }
+}
+
+/// Что делает: строка «Проверить подключение» кредиторов (venue_lenders.rs) — принят ли кредитор записью сети для той же
+/// версии, что у сделки (version(), М2): сделки займа идут только у принятых. Принимает: окружение, подпись. Ошибок нет.
 pub fn lender_note(ctx: &Ctx, lender: &str) -> String {
-    let v = exec_code::deploy_version(ctx).ok();
-    match (live_proof::chain_of(ctx), code::runtime_sha256(), v) {
+    match (live_proof::chain_of(ctx), code::runtime_sha256(), version(ctx)) {
         (Some(c), Some(s), Some(v)) if proven_in(&records::texts(), c, s, v, lender) => {
             "; запись живой симуляции: принят — займы у него идут".into()
         }

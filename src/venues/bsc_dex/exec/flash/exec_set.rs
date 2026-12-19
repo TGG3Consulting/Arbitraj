@@ -6,10 +6,13 @@
 //! снятая на другом коде исполнителя той же версии, займ не открывает. ЕДИНСТВЕННАЯ точка версий займа: v7 (решение
 //! 584: фронт contracts/out/v7/ArbExecutor.bin-runtime, движок v7/ArbExecutorV6Engine.bin-runtime = v6 побайтно, модуль
 //! v7/ArbExecutorV7Native.bin-runtime) добавляет сюда одну ветку V7 → [фронт, движок, модуль] вместе с Version::V7;
-//! до неё версия без ветки — None (запись не принимается, развёртывание закрыто — «ждёт записи»).
+//! до неё версия без ветки — None (запись не принимается, развёртывание закрыто — «ждёт записи»). runtime_codes — те же
+//! коды байтами (ветка V7 — там же).
 //! Кто вызывает: exec/flash/deploy_gate.rs, exec/flash/records_tests.rs.
 //! От чего зависит: exec/executor/code.rs (runtime_sha256_of, engine_sha256_v6 — хеши из *.sha256 артефактов).
 //! Настройки: нет.
+
+use alloy_primitives::Bytes;
 
 use super::super::executor::code::{self as exec_code, Version};
 
@@ -19,6 +22,17 @@ pub fn runtime_set(v: Version) -> Option<Vec<&'static str>> {
     match v {
         Version::V5 => Some(vec![exec_code::runtime_sha256_of(Version::V5)?]),
         Version::V6 => Some(vec![exec_code::runtime_sha256_of(Version::V6)?, exec_code::engine_sha256_v6()?]),
+        _ => None,
+    }
+}
+
+/// Что делает: коды исполнителя версии v внутри заёмщика [фронт, доп. коды] — сверенные артефакты сборки (тот же
+/// порядок, что runtime_set; В2 критики этапа 4: тест Т9 сверяет с ними код подмены в raw_rpc.json записи). None — как
+/// runtime_set. Ошибок нет: артефакт не сверен — None.
+pub fn runtime_codes(v: Version) -> Option<Vec<Bytes>> {
+    match v {
+        Version::V5 => Some(vec![exec_code::runtime_of(Version::V5).ok()?]),
+        Version::V6 => Some(vec![exec_code::runtime_of(Version::V6).ok()?, exec_code::engine_v6().ok()?]),
         _ => None,
     }
 }
@@ -44,5 +58,8 @@ mod tests {
         assert!(matches(Version::V6, &v6));
         assert!(!matches(Version::V6, &v6[..1]));
         assert!(!matches(Version::V5, &v6[..1]), "фронт v6 — не код v5");
+        // Коды и хеши — одни и те же артефакты (SHA-256 текста файла = записанная строка *.sha256).
+        assert_eq!(runtime_codes(Version::V6).map(|c| c.len()), Some(2));
+        assert!(runtime_codes(Version::V4).is_none());
     }
 }

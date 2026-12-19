@@ -13,7 +13,7 @@
   - вызов 2: flash(Loan, execute(…, steps), minProfit = 0, 0, 0) от кошелька — займ, колбэк, исполнитель, возврат
     кредитору, выметание кошельку, CycleDone;
   - «чужой займ» Aave: flashLoanSimple с получателем = заёмщик от постороннего — должен откатиться (И3).
-  Записи: raw_rpc.json (все запросы и ответы), summary.json — {chain_id, block, flash_runtime_sha256, cases:
+  Записи: raw_rpc.json (все запросы и ответы), summary.json — {chain_id, block, flash_runtime_sha256, cases (fee — строкой):
   [{lender, ok, cycle_done, profit_ok, why}]} (формат exec/flash/deploy_gate.rs Summary), lenders.json — чтения книги
   займа (quote/flash_book.rs) на том же блоке: код кредитора (размер, keccak), getReserveData / FLASHLOAN_PREMIUM_TOTAL /
   balanceOf(aToken), balanceOf(кредитор), getProtocolFeesCollector / getFlashLoanFeePercentage, getReservesOf;
@@ -42,49 +42,9 @@ from rec_rpc import Node  # noqa: E402
 from lender_probe import negative, probe  # noqa: E402  (суд С-7-2: признаки видов кредиторов)
 import flash_steps  # noqa: E402  (решение 579, этап 4: шаги круга --step)
 import flash_versions  # noqa: E402  (решение 579, этап 4: таблица версий исполнителя, v7 решения 584)
+from flash_abi import abi_sig, bytes_arg, layout_slot, rlp_create, sel, word  # noqa: E402,F401  (вынесено, Н9)
 
 KINDS = ["aave_v3", "balancer_v2", "balancer_v3", "uniswap_v4", "morpho_blue", "pancake_infinity"]
-
-
-def sel(sig):
-    """Селектор функции по сигнатуре."""
-    return keccak256(sig.encode())[:4].hex()
-
-
-def word(v):
-    """Слово ABI: адрес (str 0x…) или целое."""
-    if isinstance(v, str):
-        return v.lower().replace("0x", "").rjust(64, "0")
-    return format(v, "064x")
-
-
-def rlp_create(sender, nonce):
-    """Адрес CREATE: keccak256(rlp([sender, nonce]))[12:] (Yellow Paper, раздел 7)."""
-    a = bytes.fromhex(sender[2:])
-    n = b"" if nonce == 0 else nonce.to_bytes((nonce.bit_length() + 7) // 8, "big")
-    enc_n = n if len(n) == 1 and n[0] < 0x80 else bytes([0x80 + len(n)]) + n
-    body = bytes([0x94]) + a + enc_n
-    return "0x" + keccak256(bytes([0xC0 + len(body)]) + body)[12:].hex()
-
-
-def bytes_arg(hexdata):
-    """Динамический bytes: длина и данные с дополнением до 32 байт."""
-    b = hexdata[2:] if hexdata.startswith("0x") else hexdata
-    pad = (64 - len(b) % 64) % 64
-    return word(len(b) // 2) + b + "0" * pad
-
-
-def canon(t):
-    """Каноническая запись типа ABI JSON (кортежи — по компонентам)."""
-    if t["type"].startswith("tuple"):
-        return "(" + ",".join(canon(c) for c in t["components"]) + ")" + t["type"][5:]
-    return t["type"]
-
-
-def abi_sig(path, name):
-    """Сигнатура функции из артефакта ABI (числа и кортежи в скрипт не зашиваются)."""
-    f = next(x for x in json.loads(Path(path).read_text()) if x.get("type") == "function" and x["name"] == name)
-    return name + "(" + ",".join(canon(i) for i in f["inputs"]) + ")"
 
 
 def flash_call(kind, lender, token, amount, max_fee, deadline, exec_call):
@@ -93,12 +53,6 @@ def flash_call(kind, lender, token, amount, max_fee, deadline, exec_call):
     loan = word(kind) + word(lender) + word(token) + word(amount) + word(max_fee) + word(deadline)
     tail = bytes_arg(exec_call)
     return "0x" + head + loan + word(10 * 32) + word(0) + word("0x" + "0" * 40) + word(0) + tail
-
-
-def layout_slot(path, label):
-    """Слот переменной из раскладки solc."""
-    v = json.loads(Path(path).read_text())
-    return "0x" + word(int(next(s for s in v["storage"] if s["label"] == label)["slot"]))
 
 
 def main():
@@ -196,7 +150,7 @@ def main():
             if not foreign_ok:
                 why = (why or "") + "; чужой займ Aave не откатился (И3)"
         cases.append({"lender": line, "ok": ok and foreign_ok is not False, "cycle_done": bool(cd),
-                      "profit_ok": bool(cd), "why": why, "fee": fee, "gas": main_c.get("gasUsed")})
+                      "profit_ok": bool(cd), "why": why, "fee": str(fee), "gas": main_c.get("gasUsed")})
     sha = hashlib.sha256((out / "flash/FlashCycle.bin-runtime").read_bytes()).hexdigest()
     summary = {"chain_id": chain, "block": block, "flash_runtime_sha256": sha, "net": o.net,
                "executor_version": o.version, "executor_runtime_sha256": exec_shas, "token": o.token,

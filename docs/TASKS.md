@@ -7344,6 +7344,9 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] Займ с v7 (решение 584): ветка V7 в exec/flash/exec_set.rs вместе с Version::V7; запись
   scripts/record_flash_sim.py --version v7 (пустой круг и круг с нативным шагом V4 --step 19:…:v4key=…) — ждёт сборки
   contracts/out/v7/ и записи с сервера.
+- [ ] В1 критики этапа 4: тесты Т9 (records_tests.rs, quote/flash_book_rec.rs) не проверены на данных до первой записи
+  сервера (RECORDS пуст; flash_v1_evm_2026-12-17 — итоги evmtest без сырых ответов). Первую запись перед вшиванием
+  сверяют судья и критик: raw_rpc.json, строка rec! = sha256 из вывода сервера (М1).
 - [ ] Займ, после развёртывания: запись eth_getCode / eth_getStorageAt заёмщика → тест flash_onchain (проект 14.1, И15).
 - [x] cc 12: «Пересобрать граф» в П — граф вселенной; классы исполнителя в П — пробы пулов вселенной (venue_screen.rs;
   прежнее тело dex_executor_classes дословно в venue_executor.rs executor_classes_market, строка сторожа Т8 перенесена

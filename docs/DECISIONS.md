@@ -2046,4 +2046,11 @@ core/sub_state.rs:52-55): заёмщик и исполнитель отвеча�
   ArbExecutorV7Native; слоты engine / native4 по раскладке, фронт.create(1) / (2)), круг — `--step` (нативный шаг V4 —
   data v4key=…, Infinity с нативным BNB — infkey=…), `--min-out`, `--fund`; scripts/record_flash_sim.py — `--version v7`, `--step`, `--min-out-whole`,
   `--fund-whole`, `--extra-code`.
+- Критика реализации этапа 4 (nocex/critique-impl4.md): В2 — Т9 сверяет код в stateOverrides каждой пробы raw_rpc.json с
+  кодом заёмщика и исполнителя сборки (exec_set.rs runtime_codes); не совпал — тест красный, запись не вшивается. М2 —
+  «Проверить подключение» кредиторов и сделка займа судят по одной версии (сверенный заёмщик кошелька, иначе
+  dex.executor_deploy_version). М4 — векторы eth_abi (tests/data/flash_steps_eth_abi_2026-12-19, sha256) и проверка
+  в CI (rec579). М6 — fee записи строкой, U256. М7 — flash_abi.py вынесен, flash_sim.py ≤ 200. М3 (суд): возраст
+  записи не ограничивается — запись привязана к SHA кода заёмщика и исполнителя. В3: запись v7 серверу — только после
+  ветки V7 (584).
 

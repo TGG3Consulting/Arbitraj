@@ -11,8 +11,7 @@
 //! - автомат стороны (T9, чистая часть): посеянный флаг паузы + пауза — без алерта; пауза → «в нашу сторону» — снятие;
 //!   вход в F не из паузы — одна запись журнала; ключ отметки K — по токену входа; данные записи — source (Г2).
 //!
-//! Ждут записи сервера (qpause/server-prompt.md): T1–T5 (Bancor rateByPath до wei, хорда, proven, input_for,
-//! переполнение), T6 (разбор 369 пауз).
+//! Bancor на записи 8792 (T1, T3–T6) — tests/qpause_581_bancor.rs.
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/router_ledger_common, tests/depth_common, tests/native_common,
 //! arb::venues::bsc_dex::check::{quoter_favour, quoter_pause, quoter_pause_text, quoter_known, quoter_compare}.

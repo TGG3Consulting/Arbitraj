@@ -6771,7 +6771,10 @@
 | ID | Статус |
 |---|---|
 | T-POOLS-V4-NATIVE | Сделано: пулы Uniswap V4 с нативной currency0 в графе и котировке (pools/v4_native.rs). |
-| T-POOLS-V4-NATIVE-EXEC | Открыто: исполнение нативных пулов Uniswap V4 через Universal Router — UNWRAP_WETH / SETTLE нативной валюты (payerIsUser = false) / TAKE нативной / WRAP_ETH по v4-periphery V4Router.sol и DeltaResolver.sol; до этого маршрут через такой пул — сигнал с причиной. |
+| T-POOLS-V4-NATIVE-EXEC | Сделано кодом (решение 584, ветка v4native/584): A — Universal Router (exec/swap_v4_native.rs, chain_native.rs), Б — исполнитель v7 (contracts/ArbExecutorV7*.sol, exec/executor/code_v7.rs); включатель dex.v4_native_exec. Ждёт записей: З3 (UR Ethereum — G_rec), З7 (приёмка v7 — класс 19N), З8 (flash_sim v7 — заёмщик); BSC — ЗИ3, ЗИ7, ЗИ8. |
+| T-POOLS-V4-NATIVE-GLUE | Открыто (решение 584, C): склейка соседних нативных шагов одного UR — TAKE(0x0) → SETTLE(0x0, CB) без WRAP_ETH / UNWRAP_WETH между ними (экономия газа); сейчас каждый нативный шаг оборачивает / разворачивает сам. |
+| T-584-UR-TIP | Открыто (решение 584, Н5): exec/ur_tip.rs не встраивает чаевые в план с командами 0x02 / 0x0b / 0x0c в середине — нативный план UR сети с чаевыми через UR (BSC) уходит без чаевых; правка по Н-И1 (проверка входов, группа нативного шага) — дополнение И. |
+| T-584-EXEC-SET | Открыто (решение 584 × 579 эт. 4): exec/flash/exec_set.rs runtime_set — ветка `Version::V7 => code_v7::runtime_set()` при слиянии с nocex/579-stage4 (файла на 583-wip нет). |
 | T-POOLS-BV1-BEHIND | Сделано: недочитанный реестр Balancer V1 — признак и повтор через dex.verify_retry_s. |
 | T-POOLS-CREATED-WAIT | Сделано: наблюдатель новых пулов ждёт venue.ws_reconnect_pause_ms, а не завершается. |
 | T-POOLS-FACTORY-ONE-DEX | Сделано: ошибка одной DEX в плане поиска по фабрикам — заметка и continue. |

@@ -1,0 +1,128 @@
+{
+ "B": 140279587,
+ "B_hash": "0xf9c8403a98455ac2c50b0f34663e179b3fec8804fa212a654f227ebc4a46be68",
+ "DEX": {
+  "uniswap-v4-bsc": {
+   "dex.universal_router": {
+    "значение": "0x1906c1d672b88cd1b9ac7593301ca990f94eae07",
+    "длина_байт": 19499,
+    "codeHash_getProof": "0x4899c516cf2f0b82251ab88630a9b326d1a2668855c553f9f5a0ea2de993e63b",
+    "keccak256_кода": "0x4899c516cf2f0b82251ab88630a9b326d1a2668855c553f9f5a0ea2de993e63b",
+    "совпало": true,
+    "ошибка": null
+   },
+   "dex.universal_router_version": "2.0",
+   "dex.permit2": {
+    "значение": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+    "длина_байт": 9152,
+    "codeHash_getProof": "0x48774d936722dd7002887f307f58bcddb3eeabad39149e7dcb5c08e4ebe3310f",
+    "keccak256_кода": "0x48774d936722dd7002887f307f58bcddb3eeabad39149e7dcb5c08e4ebe3310f",
+    "совпало": true,
+    "ошибка": null
+   },
+   "dex.vault": null,
+   "dex.pool_manager": {
+    "значение": "0x28e2ea090877bf75740558f6bfb36a5ffee9e9df",
+    "длина_байт": 24009,
+    "codeHash_getProof": "0x48752321ee7abf0d2a17c30679df9a1ddd14dc75d28b26e2509b76396145a005",
+    "keccak256_кода": "0x48752321ee7abf0d2a17c30679df9a1ddd14dc75d28b26e2509b76396145a005",
+    "совпало": true,
+    "ошибка": null
+   },
+   "dex.native_wrapped": {
+    "значение": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
+    "длина_байт": 3124,
+    "codeHash_getProof": "0xb7d84205eaaf83ce7b3940c6beaad6d22790255e34a9a2b486aa8cdfff118fe6",
+    "keccak256_кода": "0xb7d84205eaaf83ce7b3940c6beaad6d22790255e34a9a2b486aa8cdfff118fe6",
+    "совпало": true,
+    "ошибка": null
+   }
+  },
+  "pancakeswap-infinity-clmm": {
+   "dex.universal_router": {
+    "значение": "0xd9C500DfF816a1Da21A48A732d3498Bf09dc9AEB",
+    "длина_байт": 24350,
+    "codeHash_getProof": "0x475a0fac42fef6f5939a066498de529e7b79906eccfbb147ace899c8d21a898b",
+    "keccak256_кода": "0x475a0fac42fef6f5939a066498de529e7b79906eccfbb147ace899c8d21a898b",
+    "совпало": true,
+    "ошибка": null
+   },
+   "dex.universal_router_version": "pancakeswap_infinity",
+   "dex.permit2": {
+    "значение": "0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768",
+    "длина_байт": 7020,
+    "codeHash_getProof": "0xb8e27757651b074ffccdca43caff003b9f071d45ee74c379fad1a5a67ecaf9d6",
+    "keccak256_кода": "0xb8e27757651b074ffccdca43caff003b9f071d45ee74c379fad1a5a67ecaf9d6",
+    "совпало": true,
+    "ошибка": null
+   },
+   "dex.vault": {
+    "значение": "0x238a358808379702088667322f80aC48bAd5e6c4",
+    "длина_байт": 8347,
+    "codeHash_getProof": "0x678bab6ace02b3fc508054b194f3f70190a0621f51bcae69be33cc5416031908",
+    "keccak256_кода": "0x678bab6ace02b3fc508054b194f3f70190a0621f51bcae69be33cc5416031908",
+    "совпало": true,
+    "ошибка": null
+   },
+   "dex.pool_manager": {
+    "значение": "0xa0FfB9c1CE1Fe56963B0321B32E7A0302114058b",
+    "длина_байт": 20885,
+    "codeHash_getProof": "0x3caf72836cb6603c6af03bba1578ec70ece8c3e5b1d0ef73667b5fbd74b02a0f",
+    "keccak256_кода": "0x3caf72836cb6603c6af03bba1578ec70ece8c3e5b1d0ef73667b5fbd74b02a0f",
+    "совпало": true,
+    "ошибка": null
+   },
+   "dex.native_wrapped": {
+    "значение": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
+    "длина_байт": 3124,
+    "codeHash_getProof": "0xb7d84205eaaf83ce7b3940c6beaad6d22790255e34a9a2b486aa8cdfff118fe6",
+    "keccak256_кода": "0xb7d84205eaaf83ce7b3940c6beaad6d22790255e34a9a2b486aa8cdfff118fe6",
+    "совпало": true,
+    "ошибка": null
+   }
+  },
+  "pancakeswap-infinity-lbamm-bsc": {
+   "dex.universal_router": {
+    "значение": "0xd9C500DfF816a1Da21A48A732d3498Bf09dc9AEB",
+    "длина_байт": 24350,
+    "codeHash_getProof": "0x475a0fac42fef6f5939a066498de529e7b79906eccfbb147ace899c8d21a898b",
+    "keccak256_кода": "0x475a0fac42fef6f5939a066498de529e7b79906eccfbb147ace899c8d21a898b",
+    "совпало": true,
+    "ошибка": null
+   },
+   "dex.universal_router_version": "pancakeswap_infinity",
+   "dex.permit2": {
+    "значение": "0x31c2F6fcFf4F8759b3Bd5Bf0e1084A055615c768",
+    "длина_байт": 7020,
+    "codeHash_getProof": "0xb8e27757651b074ffccdca43caff003b9f071d45ee74c379fad1a5a67ecaf9d6",
+    "keccak256_кода": "0xb8e27757651b074ffccdca43caff003b9f071d45ee74c379fad1a5a67ecaf9d6",
+    "совпало": true,
+    "ошибка": null
+   },
+   "dex.vault": {
+    "значение": "0x238a358808379702088667322f80aC48bAd5e6c4",
+    "длина_байт": 8347,
+    "codeHash_getProof": "0x678bab6ace02b3fc508054b194f3f70190a0621f51bcae69be33cc5416031908",
+    "keccak256_кода": "0x678bab6ace02b3fc508054b194f3f70190a0621f51bcae69be33cc5416031908",
+    "совпало": true,
+    "ошибка": null
+   },
+   "dex.pool_manager": {
+    "значение": "0xC697d2898e0D09264376196696c51D7aBbbAA4a9",
+    "длина_байт": 23821,
+    "codeHash_getProof": "0x9e95edb558f2fb05a0d5a96b57cd59400d39b1b7c02a4fc7a8a158b3d092835f",
+    "keccak256_кода": "0x9e95edb558f2fb05a0d5a96b57cd59400d39b1b7c02a4fc7a8a158b3d092835f",
+    "совпало": true,
+    "ошибка": null
+   },
+   "dex.native_wrapped": {
+    "значение": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
+    "длина_байт": 3124,
+    "codeHash_getProof": "0xb7d84205eaaf83ce7b3940c6beaad6d22790255e34a9a2b486aa8cdfff118fe6",
+    "keccak256_кода": "0xb7d84205eaaf83ce7b3940c6beaad6d22790255e34a9a2b486aa8cdfff118fe6",
+    "совпало": true,
+    "ошибка": null
+   }
+  }
+ }
+}

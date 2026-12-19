@@ -182,6 +182,7 @@ pub fn top_settlement(
             .collect();
         out.paths.push(RoutePath { steps });
         out.rates.push(c.score);
+        // Решение 583 (F): пулы ждущих сторон отобранного круга — ярус 0 пробы (check/probe_want.rs, cycle_scan.rs).
         for &(i, token_in) in c.hops.iter().filter(|_| c.tier > 0) {
             let e = &g.edge(i).entry;
             let item = (e.pool.reference.clone(), e.coin);

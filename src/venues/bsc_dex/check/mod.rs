@@ -37,6 +37,7 @@ pub mod pass_flash;
 pub mod pass_judge;
 pub mod pass_probe;
 pub mod pool_facts_store;
+pub mod probe_want;
 pub mod pool_taxes;
 pub mod probe;
 pub mod probe_buy;

@@ -127,6 +127,10 @@ pub fn probe_pools(
     tokens: &Tokens,
     coin: &Address,
     usdt_dec: u8,
+/// есть), который — ребро графа маршрутов (`edge`, check/probe_want.rs), идёт в пробу кругом на сумме trip без предела
+/// dex.shallow_pools_per_pair: раньше такой пул (граф его берёт, котировка — нет: газа и налогов нет) не пробовался
+/// никогда. Откат продажи даёт gas_sell и sell_pct None — сторона продажи в котировку не идёт (select.rs). Новые пробы —
+/// новые входы вердикта монеты (Failed или меньший налог), как у нового пула. Принимает, возвращает, ошибки: как probe_pools.
 ) -> GatewayResult<(Vec<ProbePool>, Vec<String>, Vec<String>)> {
     let (mut pools, mut env, mut shallow) = (Vec::new(), Vec::new(), Vec::new());
     // Решение 211: пулы монеты — по адресу контракта.

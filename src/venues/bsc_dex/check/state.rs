@@ -113,9 +113,16 @@ pub struct Checks {
     generation: Arc<std::sync::atomic::AtomicU64>,
     /// Решение 572: у итогов вселенной DEX ↔ DEX — рыночные итоги, только чтение при промахе своего (state_peer.rs).
     pub(super) peer: Option<Arc<Checks>>,
+    /// Решение 583 (B): приоритет пробы — «ждёт» отбора кругов и рёбра графа (check/probe_want.rs).
+    pub(super) want: Arc<super::probe_want::Want>,
 }
 
 impl Checks {
+    /// Решение 583 (B): приоритет пробы площадки (check/probe_want.rs). Ошибок нет.
+    pub fn want(&self) -> &super::probe_want::Want {
+        &self.want
+    }
+
     /// Записывает проверку монеты — по адресу контракта (решение 211). Монета без адреса не записывается: налоги
     /// меряются пробным обменом в пуле, а пул всегда знает адрес токена. Ошибок нет.
     pub fn set_coin(&self, c: CoinCheck) {
@@ -231,6 +238,7 @@ impl Checks {
             generation: Default::default(),
             // Решение 572: рыночные итоги вселенной — те же (у рынка None).
             peer: self.peer.clone(),
+            want: self.want.clone(),
         }
     }
 

@@ -391,5 +391,5 @@ bdfdbe133991c0c78042957ff5cd97167926fcaf6d15664f3835a076cb066457  ./aerodrome/li
 aec671053da7acbfb33e0fd9121f2a12b3a3de86cf03f40db07ab02347a4c8cb  ./aerodrome/lib/solady/src/utils/FixedPointMathLib.sol
 46bce518cd5b9baaa059d7a7f75ea7f6b1bc00e68abd160ad71753d3b7fe162a  ./weth9-ethereum/README.md
 9c364833caa02e018eceb88164356a2b79a883d6ca6190f1a6351f2444e1ac1a  ./weth9-ethereum/WETH9.runtime.hex
-ab19ca348a0d02533f4baed09bd5a55085f96a4cc00b44529557b9397cea6dc9  ./wbnb-bsc/README.md
+98e3d18dc3c05aeed5031a7b551fab14656c7aa9dfb684190d72b6cf8488a483  ./wbnb-bsc/README.md
 f1462a1a734f7ae26d67bd0b2db3d739ec955628198006298e8c4cf6e9aca5cb  ./wbnb-bsc/WBNB.runtime.hex

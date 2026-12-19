@@ -2066,3 +2066,36 @@ DEX ↔ DEX не видит сверки, включателя DEX и стати
    настройку — Disk-факты снимаются (R11). Правило «в нашу сторону» (581) Disk-налоги не видит (Н9). Вселенная (peer)
    не пишет и не поднимает, рыночный Disk-факт читает с тем же сроком (R8). Откат A — стереть check.facts_max_age_s.
 7. H (параллельность пробы) — только после слияния 582. Откат: C — стереть check.progress_log_s; B, D, F, G — revert коммитов.
+
+## Решение 584 — Uniswap V4 с нативным ETH: A (Universal Router) + Б (исполнитель v7); дополнение И — PancakeSwap Infinity с нативным BNB (19.12.2026)
+Проект dexdex-notes/v4native/design.md (рев. 1 с правками судьи, принят), критика v4native/critique.md, дополнение И —
+v4native/design-infinity.md (В1 = А владельца: модуль v7 сразу умеет Infinity). Ветка v4native/584 поверх 583. Порядок
+слияния: 580 → 581 → 579/582 → 583 → 584. Владелец 19.12.2026: A и Б — оба в релиз, без отсрочки.
+1. **Ворота** (pools/v4_native_gate.rs — единственный владелец): S = dex.v4_native_exec [DEX] — главный включатель (не задана —
+   нет: нативный пул не пробуется и не торгуется никак); G_rec — UR сети принят записью З3 (pools/v4_native_ur.rs: chainId,
+   адреса UR / Permit2 / обёртки, keccak кода роутера раз на поколение настроек); G_v7 — исполнитель окружения v7 и класс
+   «19 нативный без крючка» записи v7 сети. Предикаты: ur = S ∧ G_rec; exec = S ∧ (G_rec ∨ G_v7); cycle = S ∧ (v7 кошелька
+   DEX ↔ DEX / заёмщика ∨ G_rec ∧ бандл); graph = S ∧ (G_rec ∨ v7 любого кошелька площадки). select::usable — ворота UR по
+   умолчанию (после тела: прежние причины прежние); usable_via / usable_via_with (quote/select_gate.rs) — Exec у хопов
+   графа и пересчёта выбранного маршрута, Cycle у ног круга. Граф / отбор кругов (583 F) — те же предикаты; ключ графа —
+   pools/v4_native_stamp.rs. S = нет — причина прежняя (v4_native::refusal), граф и круги как в 583.
+2. **A, Universal Router** (exec/swap_v4_native.rs, exec/chain_native.rs): четыре клетки — платим нативной: PERMIT2_TRANSFER_FROM
+   (0x02) → UNWRAP_WETH → V4_SWAP[SETTLE(0x0, CB), SWAP(OPEN_DELTA), TAKE_ALL | TAKE]; получаем: V4_SWAP[SWAP | SETTLE(вход, CB)
+   → SWAP(OPEN_DELTA), SETTLE_ALL, TAKE(0x0)] → WRAP_ETH; value = 0, ETH кошелька не тратится. Обычный шаг — прежняя одна
+   команда (plan / universal / bundle: push → extend; тест «байт в байт» на записи). Отказ до merge (quote/graph_executor.rs
+   native_form, ur_form; graph_form / takes — нативный без UR только исполнителем); страховка после выбора — quote/mod.rs
+   finish и quote/cycle_cost.rs по форме; exec/solidly_gate.rs — только Solidly. Решение 62: нативная монета сделки и нативный
+   пул на пути — отказ всегда (chain_native::refuse_62, graph_executor::native_form, executor call with_native).
+3. **Б, исполнитель v7** (contracts/ArbExecutorV7.sol + движок v6 побайтно + contracts/ArbExecutorV7Native.sol; build-v7.mjs;
+   out/v7 из CI): фронт ведёт обратный вызов менеджера с currency0 = 0 ([292:324], длина ≥ 324) к модулю, всё прочее — движку;
+   модуль — transient и хранилище движка (сверка build-v7), withdraw → sync(0) → settle{value} / take(0) → deposit; приём ETH
+   от WETH9 в 2300 газа через fallback — доказан evmtest на коде WETH9 Ethereum. Порядок CREATE: движок (1), модуль (2).
+   SHA-256 runtime (CI 50504627787): фронт 59938705…a25c, движок 7f6a389f…e4d5 (= v6), модуль 64147c4e…2b68.
+   Бот: Version::V7 (exec/executor/code_v7.rs), CLASSES 8 → 9 (Hook::Native), запись v7 — три строки SHA (Б4), pool_gate —
+   нативный пул только при S, v7, без крючка; onchain / dry / займ / чаевые — v7 как v6 + модуль; dex.executor_deploy_version
+   += v7. Займ (579 эт. 4): exec/flash/exec_set.rs — ветка V7 = code_v7::runtime_set() (добавляется при слиянии с 579 эт. 4).
+4. **Записи** (без них ворота закрыты — побайтно как в 583): З3 (eth_simulateV1 четырёх клеток Ethereum) → G_rec; З7 (приёмка
+   v7, три SHA) → класс 19N; З8 (flash_sim v7) → заёмщик с v7. WETH9 Ethereum / WBNB BSC для evmtest — коды в сети (keccak =
+   codeHash своих узлов); записи BSC дополнения И — tests/data/v4native_bsc_2026-12-19.
+5. Откат: S = нет (на лету: пересборка графа; принятые пулы остаются в реестре до перезапуска); Б — ещё версия ≠ v7 и прежний
+   адрес исполнителя; код — реверт коммитов.

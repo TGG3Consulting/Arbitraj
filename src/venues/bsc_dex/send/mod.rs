@@ -38,6 +38,7 @@ pub mod flashblock;
 pub mod gas_feed;
 pub mod gas_mode;
 pub mod jetbuilder;
+pub mod l1_unused;
 pub mod ladder;
 pub(crate) mod legacy_tip;
 pub mod matrix_plan;

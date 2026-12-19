@@ -1896,7 +1896,7 @@
      входит — посчитана дважды по базе, затраты не занижены). Нужна запись (выше).
   1) send.max_wait_blocks, send.cancel_* и send.bundle_max_blocks у arb_dex по-прежнему обязательны (SendCfg::read
      читает их у любой сети), хотя при eip1559_l1 трекер их не использует (кроме replaced_confirm_blocks,
-     queue_max_wait_s). Снять обязательность для eip1559_l1? Пока — задать любые допустимые (техдолг ROADMAP).
+     queue_max_wait_s). **РЕШЕНО (решение 585, суд 19.12.2026):** у eip1559_l1 не обязательны (send/l1_unused.rs, catalog::send::L1_UNUSED), в карточке настройки у площадки — «не используется в этой сети».
   2) eth_sendRawTransactionSync: эндпоинт секвенсора Arbitrum One его не принимает (docs transaction-lifecycle.mdx:
      79-82) — sync возможен только через свой узел Nitro (лишний шаг пересылки). Переключать на sync — после выхода
      Nitro 3.14.x и смены поведения eth_sendRawTransaction на Arbitrum One (сроки не объявлены)?

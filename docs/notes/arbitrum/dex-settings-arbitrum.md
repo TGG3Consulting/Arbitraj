@@ -906,12 +906,12 @@ GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 4
 Проверка сети вида: с этими строками pools/kind_chain.rs видит 42161 у antfarm и solidly_v1 (у solidly_v1 Arbitrum —
 вариант SolidlyClassic, как Base: без хешей фабрики и пар пул не берётся — до записи DEX не работает).
 
-## 10. Новые семейства — решение 585, часть 4 (19.12.2026, ветка arb/newfam)
+## 11. Новые семейства — решение 585, часть 4 (19.12.2026, ветка arb/newfam)
 
 Проект — dexdex-notes/arbitrum/design-newfam.md (рев. 1.1). Все строки справочника — `dex.pool_enabled = false`
 (включает Тигран после записи своим узлом). Ключ области «DEX» — `<id>@arbitrum`.
 
-### 10.1 Alphix — `alphix@arbitrum`, вид `alphix_v4`
+### 11.1 Alphix — `alphix@arbitrum`, вид `alphix_v4`
 | Настройка | Значение | Источник |
 |---|---|---|
 | dex.kind | alphix_v4 | код (Variant::Alphix семейства launch_*) |
@@ -923,7 +923,7 @@ GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 4
 | dex.pool_enabled | false | решение 585 ч. 4 |
 alphix@base — адрес крючка Base в официальных источниках не найден; строки нет.
 
-### 10.2 Оракульные AMM — `nabla@arbitrum`, `brownfi-v2@arbitrum`, `brownfi-v3@arbitrum`
+### 11.2 Оракульные AMM — `nabla@arbitrum`, `brownfi-v2@arbitrum`, `brownfi-v3@arbitrum`
 | Настройка | nabla (nabla_module) | brownfi-v2 / brownfi-v3 (brownfi_v2_module / brownfi_v3_module) |
 |---|---|---|
 | dex.factory | Portal 0xcB94…676B (docs.nabla.fi) | BrownFiV2Factory 0xD053…592E / BrownFiV3Factory 0xe498…F1F0 (DefiLlama, Sourcify exact_match) |
@@ -938,3 +938,9 @@ alphix@base — адрес крючка Base в официальных исто�
 Площадка arb_dex: presell.balance_slot_scan (подмена баланса входа в котировке BrownFi). Факт 19.12.2026 (публичный RPC):
 квотер Nabla откатывает все пробы; publishTime лент BrownFi — старше 4 месяцев (minPriceAge 180 с) — при ответе А обе DEX
 сейчас не котируются.
+## 10. Адреса только DefiLlama — в справочнике с пометкой (решение 585, суд 19.12.2026 п. 4)
+
+Swapsicle V1 (§7.2), ZyberSwap Stableswap (§7.3), ZyberSwap V3 (§4.7), Arbitrum Exchange V2/V3 (§7.4–7.5), Swapline V1
+(§7.9) внесены в config/first_run_dex.json с пометкой «адрес не официальный (DefiLlama), требует проверки узлом; по
+умолчанию не включать» (значения — из таблиц этих разделов; код — Sourcify). Пункт «не внесено … адрес только у
+DefiLlama» §8 этим закрыт.

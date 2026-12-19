@@ -2045,3 +2045,14 @@ Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); сняти
   обе DEX сейчас не котируются. Пары: Nabla — PoolRef::Multi { роутер, токены } вопросом getRouterAssets у Portal
   (factory_ask Q::Nabla), во вселенной — тем же вопросом (universe_asks, gap); BrownFi — getPair фабрики и allPairs.
 
+**Решение 585, часть 4 — суд 19.12.2026 по вопросам 437.** (1) send.max_wait_blocks, send.bundle_max_blocks,
+send.cancel_gas_bump_pct, send.cancel_max_gas_gwei, send.cancel_max_attempts у площадки с dex.gas_mode = eip1559_l1 не
+обязательны: трекер Arbitrum (send/track_l1.rs) без отмен и бандлов их не читает (SendCfg::read → send/l1_unused.rs;
+список — settings/catalog/send.rs L1_UNUSED, схема API l1_unused, карточка настройки — «не используется в этой сети»).
+Заданное значение проверяется, как раньше; у BSC, Base, Ethereum — без изменений. (2) eth_sendRawTransactionSync —
+ждём Nitro, не делается.
+(3) Исполнитель на 42161 — по настройке dex.executor_deploy_version, как в других сетях (v5; v6/v7 — после приёмки
+байткода записью своего узла); совета в «Первом запуске» у Base/Ethereum нет — у arb_dex тоже. (4) Swapsicle, ZyberSwap
+Stableswap и V3, Arbitrum Exchange V2/V3, Swapline — в справочнике с пометкой «адрес не официальный (DefiLlama), требует
+проверки узлом» (dex-settings-arbitrum.md §10).
+

@@ -6098,7 +6098,7 @@ prefill = { kind = "Venue", id = "arb_dex" }
 
 [[section]]
 title = "Новые семейства DEX Arbitrum: оракульные AMM, RFQ, книги, интенты (решение 585, часть 4)"
-intro = "Все новые DEX в справочнике выключены (dex.pool_enabled = нет). Включает Тигран после записи своим узлом Arbitrum (tools/arbitrum_record/record_steps_newfam.py) и развёртывания модулей шага. Подробно — docs/notes/arbitrum/dex-settings-arbitrum.md §10."
+intro = "Все новые DEX в справочнике выключены (dex.pool_enabled = нет). Включает Тигран после записи своим узлом Arbitrum (tools/arbitrum_record/record_steps_newfam.py) и развёртывания модулей шага. Подробно — docs/notes/arbitrum/dex-settings-arbitrum.md §11."
 
 [[section.rec]]
 name = "dex.oracle_fresh_margin_s"

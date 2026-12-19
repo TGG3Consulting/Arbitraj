@@ -165,6 +165,10 @@
     <!-- Решение 283: у настройки venue_for «Dex» строки бирж не показываются (shownAtVenue); значения не трогаются. -->
     {#each venueSettings.filter((v) => shownAtVenue(def, v)) as v (v)}
       <SettingEditor {def} scope={{ kind: 'Venue', id: v }} label={venueScopeLabel(def, v)} />
+      <!-- Решение 585: у площадки с dex.gas_mode = eip1559_l1 трекер без отмен и бандлов эти настройки не читает. -->
+      {#if store.schema?.l1_unused?.includes(def.name) && store.values['dex.gas_mode|Venue|'+v]==='eip1559_l1'}
+        <p class="muted">{v}: не используется в этой сети (dex.gas_mode = eip1559_l1 — без отмен и бандлов), задавать не нужно.</p>
+      {/if}
       {#if ryzeBookSetting(def.name)}
         {@render ryzeBudget(v)}
       {/if}

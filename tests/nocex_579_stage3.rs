@@ -9,6 +9,11 @@
 //!   закреплённый dex.settlement_contract (tokens_universe.rs pin_anchor), даже если списка монет с ним нет; смена
 //!   адреса действует на лету (вселенная создана до неё).
 //!
+//! - A5: пул записи без курса обоих токенов после конца прохода волн — остров (спит, счётчик islands); пул с курсом
+//!   (якорь) — в повтор (pools/universe_island.rs);
+//! - pg 4 / Б6: пул, впервые подключённый этапом 3 (метка depth_gate::mark), включает гейт глубины для круга с ним —
+//!   итог гейта = стороны книги глубины записи (cycle_rate.rs side), круг без такого пула меток не видит.
+//!
 //! Кто вызывает: cargo test. От чего зависит: tests/route_common, arb::venues::bsc_dex::{pools::graph,
 //! quote::{bases_liquid, cycle_rate, usd_path}, tokens}.
 
@@ -20,7 +25,12 @@ use serde_json::json;
 use arb::core::types::Asset;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::parts::Parts;
+use arb::core::types::PoolRef;
 use arb::venues::bsc_dex::pools::graph;
+use arb::venues::bsc_dex::pools::universe_island;
+use arb::venues::bsc_dex::pools::universe_store::UniPool;
+use arb::venues::bsc_dex::quote::depth_gate;
+use arb::venues::bsc_dex::quote::route_paths::{RoutePath, Step};
 use arb::venues::bsc_dex::quote::bases_liquid::{Liquid, Via};
 use arb::venues::bsc_dex::quote::cycle_rate::Rates;
 use arb::venues::bsc_dex::quote::usd_path::Ladder;
@@ -83,4 +93,44 @@ async fn t11_market_usdt_unchanged_universe_anchor_pinned() {
     assert_eq!(p.quoting_of(&u, false).tokens.usdt(&p.ctx).expect("вселенная"), USDT);
     set(&p, "dex.settlement_contract", json!(format!("{fake:#x}"))).await;
     assert_eq!(p.quoting_of(&u, false).tokens.usdt(&p.ctx).expect("вселенная на лету"), fake);
+}
+
+/// Пул записи как пул вселенной (адрес и токены — записанные). Ошибок нет.
+fn uni(address: Address, token0: Address, token1: Address) -> UniPool {
+    let family = "pancakeswap-v3-bsc".into();
+    UniPool { family, address, token0, token1, source: "hub".into(), block: 0, live: true, id: None, multi: false, cand: None }
+}
+
+#[tokio::test]
+async fn a5_island_sleeps_priced_stays_pending() {
+    let p = parts_from("tests/data/routes_2026-10-29").await;
+    let u = p.universe();
+    u.prices.anchor(USDT);
+    let (island, priced) = (uni(CAKE_BTCB_UNI, CAKE, BTCB), uni(WBNB_USDT_V2, WBNB, USDT));
+    let keep = universe_island::split(&p.ctx, &u, vec![island, priced.clone()]).await;
+    assert_eq!(keep, vec![priced], "пул с курсом (якорь) — в повтор, остров — спать");
+    assert_eq!(u.status().islands, 1);
+}
+
+#[tokio::test]
+async fn stage3_pool_turns_depth_gate_on() {
+    let p = parts_from("tests/data/routes_2026-10-29").await;
+    let g = graph::build(&p.ctx, &p.registry, &p.tokens, 18).expect("граф записи");
+    let rates = Rates::new_split(&g, &p.registry);
+    let step = |pool: Address| {
+        let i = (0..g.len()).find(|&i| g.edge(i).entry.pool.reference == PoolRef::Contract(pool)).expect("пул в графе");
+        let e = g.edge(i).clone();
+        let (a, b) = (e.a, e.b);
+        Step { edge: e, token_in: a, token_out: b }
+    };
+    let path = RoutePath { steps: vec![step(CAKE_BTCB_UNI)] };
+    let plain = RoutePath { steps: vec![step(WBNB_USDT_V2)] };
+    let venue = p.ctx.place.id;
+    assert!(!depth_gate::stage3(venue, &path));
+    depth_gate::mark(venue, PoolRef::Contract(CAKE_BTCB_UNI));
+    assert!(depth_gate::stage3(venue, &path) && !depth_gate::stage3(venue, &plain));
+    let s = &path.steps[0];
+    let i = g.edge_ids(s.token_in).iter().copied().find(|&i| g.edge(i).entry.pool.reference == s.edge.entry.pool.reference).unwrap();
+    let deep = rates.side(&g, i, s.token_in).is_some_and(|x| x.1);
+    assert_eq!(depth_gate::deep(&g, &rates, &path).is_ok(), deep, "итог гейта = сторона книги глубины записи");
 }

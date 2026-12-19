@@ -4,11 +4,17 @@
 //! (глубина в полосе решения 73 в USD-монете сети ≥ dex.min_pool_liquidity_usd; память сторон прохода — cycle_rate.rs
 //! Rates::side). Сторона не глубокая или глубина не известна — круг не идёт (составная оценка на мелком пуле завышена —
 //! ложный круг, Ф3). Прежние круги (база с путём к якорю) гейт не видят (Р3-Б2): их отсекают прежние гейты (Т10).
-//! Пулы, впервые подключённые этапом 3 (метка stage3 в uni_on, design §4), появятся с вопросами «пара есть?» всем парам
-//! (таблица pg 4) — гейт для них подключается тем же вызовом (docs/TASKS.md).
+//! Тот же гейт — у кругов с пулом, ВПЕРВЫЕ подключённым этапом 3 (пара без хаба, найденная вопросом «все пары монет
+//! компоненты» — pools/universe_asks.rs SRC_PAIRS; метка — источник записи uni_on, откат её читает): mark при подключении
+//! (pools/universe_attach.rs, и после перезапуска из uni_on), stage3 — есть ли такой пул в круге.
 //! Кто вызывает: quote/cycle_bases.rs (choose).
 //! От чего зависит: pools/graph.rs, quote/{cycle_rate, route_paths}.rs.
 //! Настройки: через книгу глубины — dex.min_pool_liquidity_usd [площадка DEX].
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
+
+use crate::core::types::PoolRef;
 
 use super::super::pools::graph::Graph;
 use super::cycle_rate::Rates;
@@ -29,4 +35,18 @@ pub fn deep(g: &Graph, rates: &Rates, path: &RoutePath) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Пулы, впервые подключённые этапом 3, по площадкам.
+static STAGE3: LazyLock<Mutex<HashMap<&'static str, HashSet<PoolRef>>>> = LazyLock::new(Default::default);
+
+/// Что делает: пометить пул «впервые подключён этапом 3» (см. шапку). Ошибок нет.
+pub fn mark(venue: &'static str, r: PoolRef) {
+    STAGE3.lock().unwrap_or_else(|p| p.into_inner()).entry(venue).or_default().insert(r);
+}
+
+/// Что делает: есть ли в круге пул, впервые подключённый этапом 3. Ошибок нет.
+pub fn stage3(venue: &'static str, path: &RoutePath) -> bool {
+    let g = STAGE3.lock().unwrap_or_else(|p| p.into_inner());
+    g.get(venue).is_some_and(|set| path.steps.iter().any(|s| set.contains(&s.edge.entry.pool.reference)))
 }

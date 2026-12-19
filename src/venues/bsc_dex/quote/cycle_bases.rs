@@ -118,7 +118,8 @@ impl Pass<'_> {
             if !flash && !listed && !self.enough(base, d, p1) {
                 continue;
             }
-            if via != Via::Direct && let Err(why) = super::depth_gate::deep(self.g, self.rates, &rot) {
+            let gated = via != Via::Direct || super::depth_gate::stage3(ctx.place.id, &rot);
+            if gated && let Err(why) = super::depth_gate::deep(self.g, self.rates, &rot) {
                 lost = Some(Lost::Build(why));
                 continue;
             }

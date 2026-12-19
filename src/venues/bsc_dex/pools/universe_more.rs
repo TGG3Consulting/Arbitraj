@@ -6,7 +6,8 @@
 //! - Ambient — ключи индексатора GraphCache, подтверждённые queryPoolParams (universe_ambient.rs);
 //! - PMM Elfomo / BaiBai / LunarBase и WooFi — единственный контракт из настроек DEX (universe_pmm.rs);
 //! - Fluid DEX T1 — перечисление фабрики totalDexes/getDexAddress (universe_fluid.rs);
-//! - прочие виды, которые рынок ищет вопросом по паре или своим справочником (universe_asks.rs).
+//! - прочие виды, которые рынок ищет вопросом по паре (решение 579, этап 3: все пары монет компоненты) или своим
+//!   справочником (universe_asks.rs).
 //!
 //! Сбой одного вида не останавливает волну: причина — в журнал dex.universe, следующий вид идёт дальше (как фабрика без
 //! allPairsLength в волне 2). Найденное — в SQLite (universe_store) и куском в канал найденного (предотбор и
@@ -50,7 +51,9 @@ async fn skip(ctx: &Ctx, id: &str, why: &str) {
 /// журнал, не ошибка волны).
 pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, hubs: &[Address], no_enum: &[String], head: u64, found: &mpsc::Sender<Vec<UniPool>>) -> GatewayResult<usize> {
     let mc = (cfg.mc, cfg.batch as usize);
-    let mut coins: Vec<Address> = u.tokens.all().into_iter().map(|t| t.address).chain(hubs.iter().copied()).collect();
+    // Решение 579, этап 3 (pg 4): монеты компоненты — токены вселенной, хабы и касса (place_cash.rs).
+    let cash = super::super::place_cash::of(ctx.place.id).held().into_keys();
+    let mut coins: Vec<Address> = u.tokens.all().into_iter().map(|t| t.address).chain(hubs.iter().copied()).chain(cash).collect();
     coins.sort();
     coins.dedup();
     let mut n = 0;
@@ -73,8 +76,11 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, hubs: &[Address], no_enum: 
     }
     // Вопросы по паре — по одному виду gap (сбой — только этого вида); справочники видов рынка — отдельно.
     for f in families::all(ctx).into_iter().filter(|f| super::universe_asks::gap(f, no_enum) && families::classify(ctx, f.id).is_ok()) {
-        match super::universe_asks::find(ctx, mc, f, &coins, hubs, head).await {
-            Ok(rows) => n += take(ctx, u, f.id, rows, found).await?,
+        match super::universe_asks::find(ctx, mc, (f, &coins, hubs), head, found).await {
+            Ok(k) => {
+                n += k;
+                u.note(|s| super::universe_waves::progress(s, f.id, SRC_ENUM, k, k as u64, None));
+            }
             Err(e) => skip(ctx, f.id, &e.message).await,
         }
     }

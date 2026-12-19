@@ -14,6 +14,7 @@
 #![allow(dead_code)]
 
 pub mod fork;
+pub mod stage2;
 
 use std::collections::{BTreeMap, HashMap};
 

@@ -59,6 +59,8 @@ pub struct UniStatus {
     pub asleep: usize,
     pub unpriced: usize,
     pub singletons: usize,
+    /// Решение 579, этап 3 (A5): острова — после прохода волн курса нет ни у одного токена; спят (universe_island.rs).
+    pub islands: usize,
     pub shared_head: bool,
     pub woken: usize,
     /// Пробуждения (universe_wake.rs): ключей не взято сверх предела отложенных (пул оценит следующее событие

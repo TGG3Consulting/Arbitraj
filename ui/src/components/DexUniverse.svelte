@@ -77,7 +77,7 @@
   <table>
     <tbody>
       <tr><td>Пулов: засеяно из рынка / своих</td><td>{s.seeded} / {s.own}</td></tr>
-      <tr><td>Предотбор: подключено / спит / не оценено / не оценивается</td><td>{s.attached} / {s.asleep} / {s.unpriced} / {s.singletons}</td></tr>
+      <tr><td>Предотбор: подключено / спит / не оценено / не оценивается / остров (нет пути к ликвидной монете, спит)</td><td>{s.attached} / {s.asleep} / {s.unpriced} / {s.singletons} / {s.islands ?? 0}</td></tr>
       <tr><td>Пробуждено событием ликвидности</td><td>{s.woken}</td></tr>
       <tr><td>Пробуждения: не взято сверх предела (wake_dropped) / ждут в отложенных (wake_waiting)</td><td class:err={s.wake_dropped > 0}>{s.wake_dropped} / {s.wake_waiting}</td></tr>
       <tr><td>Голова и лента</td><td>{s.shared_head ? 'общие с рынком' : 'свои'}{st.own_head ? ' (свой сеанс — экземпляр без бирж)' : ''}</td></tr>

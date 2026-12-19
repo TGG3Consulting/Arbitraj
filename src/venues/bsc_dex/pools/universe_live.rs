@@ -99,7 +99,7 @@ pub async fn run(
                     None => break true,
                     Some(list) if list.is_empty() => {
                         let retry = std::mem::take(&mut pending);
-                        pending = take(&pools, &u, &sink, retry, mc, batch).await;
+                        pending = super::universe_island::split(&pools.ctx, &u, take(&pools, &u, &sink, retry, mc, batch).await).await;
                     }
                     Some(list) => {
                         let left = take(&pools, &u, &sink, list, mc, batch).await;

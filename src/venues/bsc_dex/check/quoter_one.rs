@@ -3,16 +3,17 @@
 //! был больше 200 строк; логика та же): стороны независимо (решение 73), мелкая — без итога, кроме мелкой, которую
 //! пропускает сумма пробы (решение 393, quote/side_fit.rs); решение 261 — голова H и
 //! пул, прочитанный на ней, один раз на пул (check/quoter_block.rs), пауза и снятие стороны с алертами
-//! (check/quoter_pause.rs), «не сверено (блок)» — итог прежний; сравнение памяти с сетью на H (memory) — причина в
-//! журнал (dex.quoter_memory) и на экран «Глубина», без паузы; решение 382 — и полное перечитывание пула
-//! (check/quoter_memory_fix.rs).
+//! (check/quoter_pause.rs), «не сверено (блок)» — итог прежний; сравнение памяти с сетью на H — причина в журнал
+//! (dex.quoter_memory) и на экран «Глубина», без паузы (check/quoter_memory_note.rs; решение 382 — и полное
+//! перечитывание пула, решение 581 — у видов «каждым блоком» только отставание чтения).
 //! Сверенные стороны пула — отметкой в реестр (pools/quoter_marks.rs: порядок рёбер графа на пару).
 //! Задача settle-base-verify: в пачке (check/quoter_batch.rs) — голова H одна на пачку; доказанный пул (событий после
 //! памяти до H нет, вид без изменений состояния и комиссии вне своих событий) сверяется ПО ПАМЯТИ: квотер на H против
 //! математики по памяти, без полного чтения; не «прошла» — повтор прежним путём (чтение на H), так что пауза и
 //! исключение выносятся только по свежему чтению; «память против сети» — только по свежему чтению.
 //! Кто вызывает: check/quoter_cycle.rs.
-//! От чего зависит: check/quoter_verify.rs, check/quoter_batch.rs, check/quoter_block.rs, check/quoter_pause.rs, check/quoter_side.rs,
+//! От чего зависит: check/quoter_verify.rs, check/quoter_memory_note.rs, check/quoter_batch.rs, check/quoter_block.rs,
+//! check/quoter_pause.rs, check/quoter_side.rs,
 //! check/quoter_tally.rs, quote/select.rs (deep_side), pools/depth_book.rs (missing_setting), check/state.rs.
 //! Настройки: через вызываемые — dex.quoter_max_diff_pct, dex.quoter_memory_lag_blocks, money.max_per_trade_usd,
 //! check.probe_usdt, глубина (dex.depth_band_pct и др.).
@@ -21,11 +22,10 @@ use crate::core::types::{PoolRef, Side};
 use crate::storage::journal::Level;
 
 use super::super::pools::listen::Pools;
-use super::super::pools::progress::reason_key;
 use super::super::pools::registry::Entry;
 use super::super::quote::select;
 use super::quoter_batch::Batch;
-use super::quoter_block::{self, Head};
+use super::quoter_block::Head;
 use super::quoter_pause;
 use super::quoter_sides::{QuoterSides, SideCheck};
 use super::quoter_tally::Tally;
@@ -158,7 +158,7 @@ pub async fn run_one(
     // Решение 261: память против сети на H — отдельная причина в журнал и на экран, без паузы и без алерта.
     // Память против сети — только по настоящему чтению на H (по памяти сравнивать не с чем).
     if let Some(h) = head.as_ref().filter(|_| !by_memory) {
-        memory(p, &e, h, &mut now).await;
+        super::quoter_memory_note::memory(p, &e, h, &mut now).await;
     }
     let res = now.combined();
     // Сверенные стороны (прошла и не на паузе) — отметка по сторонам для отбора рёбер графа (pools/quoter_marks.rs:
@@ -170,47 +170,4 @@ pub async fn run_one(
     p.checks.update_pool(r, |f| f.quoter = now);
     p.reg.set_verified(r, verified);
     Some(res)
-}
-
-/// Сравнение памяти с сетью на H (check/quoter_block.rs memory_note) → заметка пула и запись в журнал при смене
-/// (появилась, сменился вид причины, ушла). Принимает: пулы, запись из памяти, голову, сверку сторон. Ошибок нет.
-async fn memory(p: &Pools, e: &Entry, h: &Head, now: &mut QuoterSides) {
-    // Пул на H не прочитан — сравнивать не с чем, прежняя заметка остаётся. Настройка не задана — сравнение не
-    // выполняется, заметки нет (без записи в журнал).
-    let Head::Ready { block, entry } = h else {
-        return;
-    };
-    if p.ctx.int(quoter_block::MEMORY_LAG).is_err() {
-        now.memory = None;
-        return;
-    }
-    let note = quoter_block::memory_note(&p.ctx, e, h);
-    // Решение 382: «память отстаёт» — пул на полное чтение, только если ошибка доказана на блоке памяти
-    // (check/quoter_memory_fix.rs, ревью Б1).
-    if note.is_some() {
-        super::quoter_memory_fix::on_lag(p, e, *block, entry);
-    }
-    let changed = match (&now.memory, &note) {
-        (None, None) => false,
-        (Some(a), Some(b)) => reason_key(a) != reason_key(b),
-        _ => true,
-    };
-    if changed {
-        let (level, text) = match &note {
-            Some(n) => (Level::Warn, format!("{} {}: {n}", e.family.title, e.ticker)),
-            None => (
-                Level::Info,
-                format!("{} {}: память снова равна сети", e.family.title, e.ticker),
-            ),
-        };
-        let data = serde_json::json!({
-            "pool": e.pool.reference,
-            "memory_block": e.synced_block,
-            "head_block": block,
-        });
-        p.ctx
-            .log(level, "dex.quoter_memory", text, Some(data))
-            .await;
-    }
-    now.memory = note;
 }

@@ -334,13 +334,9 @@ impl Walk<'_> {
             }
         }
         // Решение 583 (Н15): сравнение — quote/cycle_grade.rs (ярус впереди, дальше прежний порядок 404).
-        let k = |c: &Cand| super::cycle_grade::Key {
-            tier: c.tier,
-            deep: c.deep,
-            score: c.score,
-            depth: c.depth,
-            key: &c.key,
-        };
+        fn k(c: &Cand) -> super::cycle_grade::Key<'_> {
+            super::cycle_grade::Key { tier: c.tier, deep: c.deep, score: c.score, depth: c.depth, key: &c.key }
+        }
         kept.sort_by(|a, b| super::cycle_grade::cmp(&k(a), &k(b)));
         kept.truncate(self.top_n);
         if kept.len() == self.top_n {

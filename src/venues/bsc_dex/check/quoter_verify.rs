@@ -13,29 +13,28 @@
 //! перемер на том же H и повтор (check/quoter_reprobe.rs). Настройки не заданы — как раньше.
 //! Решение 560: пауза с цифрами у простой пары V2 — сначала доказательство комиссии пары по ответу роутера на том же H
 //! (check/quoter_fee.rs): доказана — сторона «прошла» с ней, нет — прежняя пауза с припиской.
+//! Решение 581 (Б): после 335 и 560 — правило «в нашу сторону» (check/quoter_favour.rs); итог — check/quoter_verdict.rs.
 //! Кто вызывает: check/quoter_one.rs.
 //! От чего зависит: check/quoter_block.rs, check/quoter_compare.rs, check/quoter_amount.rs, check/hook_store.rs,
-//! check/quoter_reprobe.rs, check/quoter_fee.rs, quote/emptiness.rs, quote/rate.rs, quote/spot.rs, pools/registry.rs,
-//! tokens.rs, num.rs.
+//! check/quoter_reprobe.rs, check/quoter_fee.rs, check/quoter_favour.rs, check/quoter_verdict.rs, quote/emptiness.rs,
+//! quote/spot.rs, pools/registry.rs.
 //! Настройки: dex.quoter_max_diff_pct, money.max_per_trade_usd, check.probe_usdt,
-//! hooks.reprobe_before_pause [bsc_dex] (через вызываемые).
+//! hooks.reprobe_before_pause, dex.quoter_favour_max_pct [bsc_dex] (через вызываемые).
 
-use alloy_primitives::U256;
 use rust_decimal::Decimal;
 
 use crate::core::types::{HookImpact, Side};
-use crate::gateway::errors::ErrorCode;
-use crate::storage::journal::Level;
 
-use super::super::num;
 use super::super::pools::listen::Pools;
 use super::super::pools::registry::Entry;
-use super::super::quote::{emptiness, rate};
+use super::super::quote::emptiness;
 use super::quoter_amount;
 use super::quoter_block::{self, Head, NOT_CHECKED};
-use super::quoter_compare::{self, Cmp, Nums};
-use super::quoter_reprobe::{self, Try};
-use super::{hook_store, quoter_fee, reprobe_rule};
+use super::quoter_verdict::verdict;
+use super::{hook_store, reprobe_rule};
+/// Решение 581 (Б5): итог стороны и перевод суммы — check/quoter_verdict.rs (прежние пути импорта сохранены).
+pub use super::quoter_verdict::{Verdict, usdt_decimals};
+pub(super) use super::quoter_verdict::counter;
 
 /// Причина «влияние крючка ещё не измерено»: такой пул сверяется снова, как только крючок измерен (check/cycle.rs
 /// будит цикл сигналом «пул готов», check/quoter_cycle.rs hook_measured).
@@ -46,33 +45,15 @@ pub const HOOK_WAIT: &str = "влияние крючка ещё не измер�
 pub type Fail = (String, Option<String>);
 
 /// Причина без имени настройки. Ошибок нет.
-fn plain(why: impl Into<String>) -> Fail {
+pub(super) fn plain(why: impl Into<String>) -> Fail {
     (why.into(), None)
 }
 
 /// Ошибка шлюза → отказ с именем настройки, если оно есть. Ошибок нет.
-fn from_err(e: crate::gateway::errors::GatewayError) -> Fail {
+pub(super) fn from_err(e: crate::gateway::errors::GatewayError) -> Fail {
     // Решение 449 (общее правило): закрытые секреты (ключ узла {key}) — ожидание secrets_wait::KEY, сторона сверяется
     // сразу при разблокировке (quoter_cycle.rs), а не через dex.quoter_check_s.
     super::super::secrets_wait::split(e)
-}
-
-/// Итог сверки стороны (решение 261).
-#[derive(Debug, Clone, PartialEq)]
-pub enum Verdict {
-    /// Сверка на одном блоке прошла (блок).
-    Ok { block: u64 },
-    /// Расхождение с квотером на одном блоке больше допуска — пауза стороны: причина с цифрами, блок, сумма USDT, цифры.
-    Pause {
-        why: String,
-        block: u64,
-        usd: Decimal,
-        nums: Option<Nums>,
-    },
-    /// Иная причина — сторона исключена (как раньше), без паузы.
-    Fail(Fail),
-    /// «Не сверено (блок)» — итог стороны прежний, причина видна на экране.
-    NoBlock(String),
 }
 
 /// Сверка стороны пула (после фильтра глубины этой стороны; решение 73 — стороны независимо): покупка — сумма стороны
@@ -155,8 +136,8 @@ pub async fn verify(
             None => quoter_block::at_head(p, e).await,
         });
     }
-    let (block, fresh): (u64, &Entry) = match head.as_ref() {
-        Some(Head::Ready { block, entry }) => (*block, &**entry),
+    let fresh: &Entry = match head.as_ref() {
+        Some(Head::Ready { entry, .. }) => &**entry,
         Some(Head::NoBlock(why)) => return Verdict::NoBlock(why.clone()),
         Some(Head::Fail(f)) => return Verdict::Fail(f.clone()),
         None => return Verdict::NoBlock(format!("{NOT_CHECKED}: голова не прочитана")),
@@ -191,76 +172,8 @@ pub async fn verify(
         super::quote_label::of(&p.ctx),
         a.source
     );
-    let got = quoter_compare::compare(&p.ctx, fresh, token_in, amount, pct, block).await;
-    // Решение 335 (а): пауза у пула с крючком B/C — перемер влияния на том же H и повтор (hooks.reprobe_before_pause).
-    let t = Try {
-        fresh,
-        block,
-        side,
-        token_in,
-        amount,
-        old,
-        cache,
-    };
-    let got = quoter_reprobe::again(p, e, t, got).await;
-    // Решение 560: расхождение простой пары V2 — сначала комиссия пары по ответу роутера на том же H.
+    // Решения 335, 560, 581: первая сверка, перемер крючка, комиссия пары V2, «в нашу сторону» (check/quoter_favour.rs).
     let asked = (side, token_in, amount, a.usd, usdt_dec);
-    let got = quoter_fee::again(p, e, head, asked, got).await;
+    let got = super::quoter_favour::chain(p, e, (head, cache), (old, pct), asked).await;
     verdict(p, e, got, sum, a.usd).await
-}
-
-/// Итог сравнения → итог стороны. Принимает: пулы, запись, итог compare, строку суммы, сумму USDT. Ошибок нет.
-async fn verdict(
-    p: &Pools,
-    e: &Entry,
-    got: crate::gateway::errors::GatewayResult<Cmp>,
-    sum: String,
-    usd: Decimal,
-) -> Verdict {
-    match got {
-        Ok(Cmp::Ok { block }) => Verdict::Ok { block },
-        Ok(Cmp::Pause { block, why, nums }) => Verdict::Pause {
-            why: format!("{why}; {sum}"),
-            block,
-            usd,
-            nums,
-        },
-        Ok(Cmp::Fail(why)) if why.starts_with(emptiness::SHORT) => {
-            Verdict::Fail(plain(format!("{why}, {sum}")))
-        }
-        Ok(Cmp::Fail(why)) => Verdict::Fail(plain(why)),
-        Ok(Cmp::NoBlock(why)) => Verdict::NoBlock(why),
-        // Не задана настройка (например dex.quoter вида пула) — одна запись на причину, не на пул.
-        Err(err) if err.code == ErrorCode::NotConfigured => {
-            let msg = format!(
-                "{}: сверка с квотером невозможна — {}",
-                e.family.title, err.message
-            );
-            p.signals
-                .once(&p.ctx, Level::Error, "dex.quoter", msg)
-                .await;
-            Verdict::Fail(from_err(err))
-        }
-        Err(err) => Verdict::Fail(from_err(err)),
-    }
-}
-
-/// Знаки USDT. Err — причина (не задан тикер, узел). Ошибок нет.
-pub async fn usdt_decimals(p: &Pools) -> Result<u8, String> {
-    let usdt = p.tokens.usdt(&p.ctx).map_err(|e| e.message)?;
-    p.tokens.decimals(&p.ctx, usdt).await.map_err(|e| e.message)
-}
-
-/// Сумма сверки USDT → встречный токен пула (минимальные единицы): для пула с промежуточной монетой (решение 52) —
-/// пересчёт по живому пулу «промежуточная — USDT» (quote/rate.rs). Ошибки: причина и имя незаданной настройки.
-/// Решение 560: тем же переводом считаются входы доказательства комиссии пары (check/quoter_fee_sums.rs).
-pub(super) fn counter(p: &Pools, e: &Entry, usdt_dec: u8, usd: Decimal) -> Result<U256, Fail> {
-    let usdt = p.tokens.usdt(&p.ctx).map_err(from_err)?;
-    let amount = num::to_units(usd, usdt_dec).ok_or_else(|| {
-        plain(format!(
-            "сумма сверки {usd} {q} не переводится в единицы {q}",
-            q = super::quote_label::of(&p.ctx)
-        ))
-    })?;
-    rate::from_usdt(&p.ctx, &p.reg, usdt, e.usdt, amount).map_err(from_err)
 }

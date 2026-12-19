@@ -196,7 +196,8 @@ pub fn cached(
 
 /// Настройки графа текстом (как прочитаны; не задана — пусто): dex.route_max_pools_per_edge, dex.depth_band_pct,
 /// dex.min_pool_liquidity_usd, dex.depth_hysteresis_pct, dex.shallow_pools_per_pair, check.probe_usdt,
-/// dex.quoter_max_diff_pct (решение 393: допуск мелкого пула), выключенные DEX (решение 583, dex_off.rs) — часть ключа кэша (решение 129) и basis снимка фонового графа
+/// dex.quoter_max_diff_pct (решение 393: допуск мелкого пула), выключенные DEX (решение 583, dex_off.rs), нативный V4
+/// (решение 584, v4_native_gate.rs stamp) — часть ключа кэша (решение 129) и basis снимка фонового графа
 /// (решение 308, graph_snap.rs). Ошибок нет.
 pub fn graph_settings(ctx: &Ctx) -> Vec<String> {
     let dec = |n: &str| {
@@ -219,6 +220,9 @@ pub fn graph_settings(ctx: &Ctx) -> Vec<String> {
         dec("dex.quoter_max_diff_pct"),
         // Решение 583 (G): выключенные DEX (dex.pool_enabled = нет) — смена строки даёт полную пересборку (dex_off.rs).
         super::dex_off::list(ctx),
+        // Решение 584: DEX с dex.v4_native_exec = да и исполнители кошельков площадки (v4_native_gate.rs stamp) — смена
+        // будит пересборку; нет таких DEX — пусто.
+        super::v4_native_gate::stamp(ctx),
     ]
 }
 

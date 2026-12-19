@@ -197,7 +197,10 @@ pub fn build_measured(
         let rank = d.band.buy.max(d.band.sell);
         // Допущенная глубина — глубина сверенных с квотером сторон (quoter_marks.rs usable).
         let mask = reg.owner_of(&e.pool.reference).verified().get(&e.pool.reference);
-        let sides = super::graph_top::sides(&d, shallow, mask, super::v4_native::is_native(&e));
+        // Решение 584: нативный V4 — «плохая» сторона, если ворота графа его не пускают (UR, принятый записью, или v7 у
+        // кошелька площадки; S = нет — как в 583).
+        let native = !super::v4_native_gate::allows(ctx, &e, super::v4_native_gate::Gate::Graph);
+        let sides = super::graph_top::sides(&d, shallow, mask, native);
         let tie = depth_book::label(&e.pool.reference);
         by_pair
             .entry(pair_key(e.coin, e.usdt))

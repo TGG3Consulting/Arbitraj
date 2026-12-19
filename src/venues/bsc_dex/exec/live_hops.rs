@@ -84,7 +84,8 @@ async fn eval(v: &Via<'_>, found: &[Entry], qty: Decimal, th: &TradeHooks) -> Ga
         }
         let hs = graph_legs::hop_side(&e, token_in)
             .ok_or_else(|| no("ребро не соединяет токены хопа".into()))?;
-        let mut usable = select::usable(q, &e, hs, v.usdt_dec)
+        // Решение 584: ворота исполнителя (как exec/live.rs).
+        let mut usable = select::usable_via(q, &e, hs, v.usdt_dec, super::super::pools::v4_native_gate::Gate::Exec)
             .map_err(|why| no(format!("{}: {why}", e.family.title)))?;
         th.apply(
             &e.pool.reference,

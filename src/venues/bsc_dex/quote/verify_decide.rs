@@ -188,7 +188,8 @@ fn rebuild(
             e.pool.token0
         };
         let hs = graph_legs::hop_side(e, token_in).ok_or("ребро не соединяет токены хопа")?;
-        let usable = select::usable(v.q, e, hs, v.usdt_dec)
+        // Решение 584: ворота исполнителя (как exec/live.rs).
+        let usable = select::usable_via(v.q, e, hs, v.usdt_dec, super::super::pools::v4_native_gate::Gate::Exec)
             .map_err(|w| format!("{} {}: {w}", e.family.title, e.ticker))?;
         let dec_in =
             v.q.tokens

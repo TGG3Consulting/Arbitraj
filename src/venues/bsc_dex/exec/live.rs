@@ -172,7 +172,9 @@ async fn eval(
             let h = super::super::quote::white_state::head(ctx, &at).await?;
             Box::pin(super::super::quote::frax_pricing::refresh(ctx, &mut e, h)).await?;
         }
-        let mut u = select::usable(q, &e, v.side, v.usdt_dec)
+        // Решение 584: пул выбранного маршрута — ворота исполнителя (S ∧ (G_rec ∨ G_v7)); форма выбрана при котировке,
+        // сборка (exec/chain_native.rs, exec/executor/entry.rs) проверяет точно.
+        let mut u = select::usable_via(q, &e, v.side, v.usdt_dec, super::super::pools::v4_native_gate::Gate::Exec)
             .map_err(|why| ctx.err(ErrorCode::NoRoute, format!("{}: {why}", e.family.title)))?;
         th.apply(&e.pool.reference, v.side, quoter_amount::hooked(&e), &mut u);
         entries.push((e, u));

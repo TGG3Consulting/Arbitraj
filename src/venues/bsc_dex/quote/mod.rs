@@ -186,6 +186,7 @@ pub(super) mod router_pricing;
 pub mod routing;
 pub mod select;
 pub mod select_static;
+pub mod select_gate;
 pub mod shallow_build;
 pub mod shallow_dirty;
 pub mod shallow_memo;

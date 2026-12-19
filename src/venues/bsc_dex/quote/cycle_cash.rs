@@ -69,7 +69,8 @@ pub(super) fn replacement(
         if !e.valid {
             return None;
         }
-        let usable = select::usable(q, e, hop_side(e, input)?, cash_decimals).ok()?;
+        // Решение 584: ворота круга (как quote/cycle.rs).
+        let usable = select::usable_via(q, e, hop_side(e, input)?, cash_decimals, super::super::pools::v4_native_gate::Gate::Cycle).ok()?;
         if !usable.hook_pct.is_zero() || !usable.tax_pct.is_zero() {
             return None;
         }

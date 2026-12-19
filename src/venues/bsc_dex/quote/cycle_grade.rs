@@ -18,7 +18,7 @@
 //! Оценка — раз на сторону ребра за проход (память Grades в cycle_rate.rs Rates), факты пула — pool_arc без замка.
 //! Без Grades (Rates::new без graded — тесты, вселенная до решения о ней) ярус всех сторон 0: отбор как до 583.
 //! Кто вызывает: quote/cycle_rate.rs (Rates::grade), quote/cycle_rank.rs (cmp, rank), quote/cycle_scan.rs (graded).
-//! От чего зависит: quote/select_static.rs, quote/cycle_bases.rs (blocked), pools/v4_native.rs, check/state.rs.
+//! От чего зависит: quote/select_static.rs, quote/cycle_bases.rs (blocked), pools/v4_native_gate.rs (решение 584), check/state.rs.
 //! Настройки: через select_static — dex.kind, dex.pool_enabled и адреса [DEX], dex.stable_hooks, hooks.*; coin.blocked.
 
 use std::cmp::{Ordering, Reverse};
@@ -32,7 +32,7 @@ use super::super::check::state::{Checks, PoolFacts};
 use super::super::ctx::Ctx;
 use super::super::pools::graph::{Edge, Graph};
 use super::super::pools::registry::Entry;
-use super::super::pools::v4_native;
+use super::super::pools::v4_native_gate::{self, Gate};
 
 /// Ярус стороны: Ok(0) — годная, Ok(1) — ждёт, Err — плохая (причина, текст как у select где он есть).
 pub type Tier = Result<u8, String>;
@@ -75,8 +75,9 @@ pub fn grade(ctx: &Ctx, e: &Entry, facts: &PoolFacts, side: Side) -> Tier {
     super::select_static::head(e)?;
     super::select_static::sleep(e)?;
     super::select_static::tail(ctx, e, facts, side)?;
-    if let Some(why) = v4_native::refusal(e) {
-        return Err(why);
+    // Решение 584: нативный V4 — ворота круга (v7 кошельков DEX ↔ DEX / заёмщиков или бандл UR); S = нет — как в 583.
+    if !v4_native_gate::allows(ctx, e, Gate::Cycle) {
+        return Err(v4_native_gate::refusal(ctx, e, Gate::Cycle));
     }
     for t in [e.coin, e.usdt] {
         if super::cycle_bases::blocked(ctx, t) {

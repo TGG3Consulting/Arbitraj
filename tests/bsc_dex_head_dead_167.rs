@@ -63,8 +63,9 @@ async fn refused() -> GatewayResult<u64> {
     Err(GatewayError::new(ErrorCode::Unreachable, None, format!("Узел: {e}")))
 }
 
-async fn said(ctx: &Ctx) -> usize {
-    ctx.journal.list(200, None).await.unwrap().into_iter().filter(|e| e.kind == "venue.head_stall").count()
+async fn said(ctx: &Ctx) -> Vec<String> {
+    let all = ctx.journal.list(200, None).await.unwrap();
+    all.into_iter().filter(|e| e.kind == "venue.head_stall").map(|e| e.message).collect()
 }
 
 #[test]
@@ -82,7 +83,7 @@ async fn one_event_each_way() {
     let ctx = ctx().await;
     let st = Stall::default();
     assert!(st.at_subscribe(&ctx, refused().await).await.is_err());
-    assert_eq!(said(&ctx).await, 0, "порог не задан — как раньше");
+    assert!(said(&ctx).await.is_empty(), "порог не задан — как раньше");
     ctx.settings.set(SETTING, Scope::Global, Some(json!(60)), "тест").await.unwrap();
     // Канала ядру ещё нет: «сообщено» не ставится, журнал — одна запись на переход.
     assert!(st.at_subscribe(&ctx, refused().await).await.is_err());
@@ -100,5 +101,10 @@ async fn one_event_each_way() {
     let MarketEvent::Notice { code, .. } = rx.try_recv().unwrap() else { panic!("не Notice") };
     assert_eq!(code, CODE_RESUMED);
     assert!(rx.try_recv().is_err());
-    assert_eq!(said(&ctx).await, 2);
+    // Журнал: «не ответил» и «снова идут» — по одной записи на переход, плюс одна «не ушло» (канала ещё не было).
+    let j = said(&ctx).await;
+    assert_eq!(j.len(), 3, "{j:?}");
+    assert_eq!(j.iter().filter(|m| m.starts_with("Узел BSC: не ответил при подписке")).count(), 1, "{j:?}");
+    assert_eq!(j.iter().filter(|m| m.starts_with("Узел BSC: блоки снова идут")).count(), 1, "{j:?}");
+    assert_eq!(j.iter().filter(|m| m.contains("не ушло")).count(), 1, "{j:?}");
 }

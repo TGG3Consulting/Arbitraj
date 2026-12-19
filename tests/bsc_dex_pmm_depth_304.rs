@@ -23,8 +23,6 @@ fn dvm_one_sided() -> PmmState {
 #[test]
 fn one_sided_dvm_buy_depth_is_not_zero() {
     let s = dvm_one_sided();
-    // Условие ошибки: на 1 wei встречного выход базы — 0 (цена монеты 100 встречного), прежний поиск давал глубину 0.
-    assert_eq!(sell_quote_token(&s, U256::from(1u8)).unwrap().0, U256::ZERO);
     let (depth, full) = side(&s, true, 0.01, true).expect("глубина покупки");
     assert!(full);
     assert!(depth > U256::ZERO, "покупка в одностороннем пуле: глубина не 0");

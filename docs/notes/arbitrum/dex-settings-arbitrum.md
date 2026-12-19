@@ -905,3 +905,10 @@ GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 4
   SquadSwap V2/V3, Omni V3 — фабрик нет).
 Проверка сети вида: с этими строками pools/kind_chain.rs видит 42161 у antfarm и solidly_v1 (у solidly_v1 Arbitrum —
 вариант SolidlyClassic, как Base: без хешей фабрики и пар пул не берётся — до записи DEX не работает).
+
+## 10. Адреса только DefiLlama — в справочнике с пометкой (решение 585, суд 19.12.2026 п. 4)
+
+Swapsicle V1 (§7.2), ZyberSwap Stableswap (§7.3), ZyberSwap V3 (§4.7), Arbitrum Exchange V2/V3 (§7.4–7.5), Swapline V1
+(§7.9) внесены в config/first_run_dex.json с пометкой «адрес не официальный (DefiLlama), требует проверки узлом; по
+умолчанию не включать» (значения — из таблиц этих разделов; код — Sourcify). Пункт «не внесено … адрес только у
+DefiLlama» §8 этим закрыт.

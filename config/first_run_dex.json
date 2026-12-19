@@ -8702,5 +8702,80 @@
       "dex.kind": "v2_fork_executor",
       "dex.factory": "0x9e343bea27a12b23523ad88333a1b0f68cc1f05e"
     }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "swapsicle-v1",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (projects/swapsicle); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x2f0c7c98462651bb2102f6cd05acdad333e031b0 (SicleFactory exact_match; SiclePair.swap mul(1000).sub(amount0In.mul(3)) — 0,3 %); адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x2f0c7c98462651bb2102f6cd05acdad333e031b0",
+      "dex.v2_fee_source": "fixed",
+      "dex.v2_fee_pct": "0.3"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "zyberswap-stableswap",
+    "source": "пул — единственный пул SwapDeployer 0xc25e230afb1b67162350cd405add199a002c6abd (адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters; Sourcify https://sourcify.dev/server/v2/contract/42161/0xc25e230afb1b67162350cd405add199a002c6abd SwapDeployer exact_match), клон SwapFlashLoan (Sourcify match); адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "saddle_stableswap",
+      "dex.stable_pools": [
+        "0x969f7699fbb9c79d8b61315630cdeed95977cfb8"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "zyberswap-v3",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters; код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x9c2abd632771b433e5e7507bcaa41ca3b25d8544 (= THENA Fusion, решение 487); квотера нет — виртуальный; адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "thena_fusion",
+      "dex.factory": "0x9c2abd632771b433e5e7507bcaa41ca3b25d8544",
+      "dex.quoter_virtual": true
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "arbidex",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (projects/ArbitrumExchange); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x1c6e968f2e6c9dec61db874e28589fd5ce3e1f2c (ArbDexFactory match; ArbDexPair swapFee = 25 из 10000 — 0,25 %); адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "v2_fork_executor",
+      "dex.factory": "0x1c6e968f2e6c9dec61db874e28589fd5ce3e1f2c",
+      "dex.v2_fee_source": "fixed",
+      "dex.v2_fee_pct": "0.25"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "arbidex-v3",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (registries/uniswapV3.js arbitrumexchange-v3); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0x855f2c70cf5cb1d56c15ed309a4dfefb88ed909e (UniswapV3Factory match; feeAmountTickSpacing 80/450/2500/10000); TickLens — Uniswap https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v3/deployments/v3-arbitrum-deployments.mdx#L17; квотера нет — виртуальный; адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "v3_fork",
+      "dex.factory": "0x855f2c70cf5cb1d56c15ed309a4dfefb88ed909e",
+      "dex.tick_lens": "0xbfd8137f7d1516d3ea5ca83523914859ec47f573",
+      "dex.quoter_virtual": true,
+      "dex.v3_fee_tiers": [
+        "80",
+        "450",
+        "2500",
+        "10000"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "swapline-v1",
+    "source": "фабрика — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (registries/traderJoeV2.js swapline.arbitrum); код — Sourcify https://sourcify.dev/server/v2/contract/42161/0xee0616a2deaa5331e2047bc61e0b588195a49cea (= lfj-gg/joe-v2 v2.1.0, решение 482); адрес не официальный (DefiLlama), требует проверки узлом; по умолчанию не включать",
+    "settings": {
+      "dex.kind": "lb_v21",
+      "dex.factory": "0xee0616a2deaa5331e2047bc61e0b588195a49cea"
+    }
   }
 ]

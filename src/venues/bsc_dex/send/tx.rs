@@ -68,14 +68,19 @@ impl SendCfg {
     /// feed.max_block_age_ms), send.max_wait_blocks < send.bundle_max_blocks (бандл мог бы попасть в блок, когда трекер
     /// уже отменяет) или проверки окна eip1559_l1 (send/drop_wait.rs read: ревью 437, п. 7; ревью 439 (1)).
     pub fn read(ctx: &Ctx) -> GatewayResult<Self> {
+        // Решение 585 (вопрос 1 решения 437): у eip1559_l1 трекер без отмен и бандлов (send/track_l1.rs) настройки
+        // catalog::send::L1_UNUSED не читает — не заданы: 0 (не используется); заданы — как раньше, с проверкой.
+        let l1 = matches!(gas_mode::read(ctx), Ok(GasMode::Eip1559L1));
+        let int = |name: &str| super::l1_unused::optional(l1, ctx.int(name), 0);
+        let dec = |name: &str| super::l1_unused::optional(l1, ctx.dec(name), Decimal::ZERO);
         let mut cfg = Self {
-            max_wait: ctx.int("send.max_wait_blocks")?,
-            bundle_max: ctx.int("send.bundle_max_blocks")?,
-            bump_pct: ctx.dec("send.cancel_gas_bump_pct")?,
+            max_wait: int("send.max_wait_blocks")?,
+            bundle_max: int("send.bundle_max_blocks")?,
+            bump_pct: dec("send.cancel_gas_bump_pct")?,
             stale: Duration::from_millis(ctx.int("feed.stale_after_ms")?),
             replaced_confirm: ctx.int("send.replaced_confirm_blocks")?,
             cancel_max_wei: num::to_units(
-                ctx.dec("send.cancel_max_gas_gwei")? * Decimal::from(1_000_000_000u64),
+                dec("send.cancel_max_gas_gwei")? * Decimal::from(1_000_000_000u64),
                 0,
             )
             .ok_or_else(|| {
@@ -84,14 +89,14 @@ impl SendCfg {
                     "send.cancel_max_gas_gwei не переводится в wei",
                 )
             })?,
-            cancel_max_attempts: ctx.int("send.cancel_max_attempts")?,
+            cancel_max_attempts: int("send.cancel_max_attempts")?,
             queue_max_wait: Duration::from_secs(ctx.int("send.queue_max_wait_s")?),
             gas_margin_pct: ctx.dec("send.gas_limit_margin_pct")?,
             // Читается ниже, после проверки блоков (send/drop_wait.rs).
             drop_wait: None,
             ladder: None,
         };
-        if cfg.max_wait < cfg.bundle_max {
+        if !l1 && cfg.max_wait < cfg.bundle_max {
             return Err(ctx.not_set(
                 "send.max_wait_blocks",
                 format!(

@@ -70,11 +70,12 @@ pub fn deploy_executor(venue: &str, wallet: &str, name: &str) -> Act {
     )
 }
 
-/// «Открыть вход монеты» с биржи (coin.entry_blocked_venues) — e:oe.<биржа>.<id монеты>.
+/// «Открыть вход монеты» с биржи (coin.entry_blocked_venues) — e:oe.<биржа>.<id монеты без «0x»> (T487-04: короткий
+/// вид, notify/coin_arg.rs — id монеты другой сети с длинным id биржи помещается в 64 байта).
 pub fn open_entry(venue: &str, coin: &str, label: &str) -> Act {
     act(
         format!("Открыть вход {label} с {}", super::human::venue(venue)),
-        format!("e:oe.{venue}.{coin}"),
+        format!("e:oe.{venue}.{}", super::coin_arg::short(coin)),
     )
 }
 

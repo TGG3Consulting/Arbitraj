@@ -10,6 +10,7 @@ pub mod acts_send;
 pub mod alert;
 pub mod alert_card;
 pub mod callback;
+pub mod coin_arg;
 pub mod catalog;
 pub mod chat_pace;
 pub mod check;

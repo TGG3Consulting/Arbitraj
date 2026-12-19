@@ -18,6 +18,9 @@ use super::press_event::{BAD, pending};
 /// «Открыть вход монеты»: биржа в coin.entry_blocked_venues монеты сейчас. Ошибки: текст для нажавшего.
 pub(super) fn ev_entry(c: &Ctx<'_>, arg: &str) -> Result<Pending, String> {
     let (venue, coin) = arg.split_once('.').ok_or(BAD)?;
+    // T487-04: адрес в данных кнопки — без «0x» (notify/coin_arg.rs); прежние данные с «0x» — как есть.
+    let coin = super::coin_arg::full(coin);
+    let coin = coin.as_str();
     let scope = Scope::Coin(coin.to_string());
     let list = c
         .settings

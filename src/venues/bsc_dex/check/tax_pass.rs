@@ -6,6 +6,7 @@
 //! прочитанного пула для пробы (уточнение решения 63, живой бот 29.11.2026: tax_wait.rs loading_holds). Журнал по монете — только при смене состояния
 //! (прошла ↔ не прошла, сменилась причина без учёта цифр) и не в первом проходе (там — одна сводка, tax_cycle.rs).
 //! Ошибка настройки — одна запись в журнал и одно событие dex.check_not_configured на каждую разную причину.
+//! Решение 583 (B): порядок монет — ярусы приоритета пробы (check/probe_want.rs Order), не порядок списка.
 //! Кто вызывает: check/tax_cycle.rs.
 //! От чего зависит: check/taxes.rs, check/tax_wallet.rs (кошелёк сделки у перепроверки после отката продажи выхода), check/state.rs, pools/listen.rs (Pools), pools/progress.rs, node/heads.rs.
 //! t78 (дополнение 10.11 к 247/252, Тигран: согласовано): монета с кошельком сделки проверяется им отдельно (итог — только
@@ -68,6 +69,8 @@ pub struct Pass {
     pub done: Vec<(Address, Res)>,
     /// t78: итоги проверок кошельком сделки (tax_wallet::deal_check) — снятие кошелька и повтор (tax_cycle.rs).
     pub deal_done: Vec<(Address, Res)>,
+    /// Решение 583 (B, Н7): посещённые монеты, у которых во время прохода появился пул яруса 0, — в «Перепроверить».
+    pub again: Vec<Address>,
 }
 
 /// Вид итога монеты для сводки первого прохода.
@@ -95,7 +98,18 @@ pub async fn check(
     let mut pass = Pass::default();
     // Балансы источников пробы — один раз на проход (check/taxes_util.rs).
     let sources = Sources::default();
-    for (i, (addr, ticker)) in list.iter().enumerate() {
+    // Решение 583 (B): порядок — ярусы приоритета пробы (check/probe_want.rs), каждая монета ровно раз.
+    let mut order = super::probe_want::Order::new(p, list, usdt).await;
+    // Решение 583 (C): ход прохода больше одной монеты — в сводку dex.check_progress (check/tax_progress.rs).
+    let big = list.len() > 1;
+    if big {
+        p.checks.progress().pass(order.total());
+    }
+    while let Some((addr, ticker)) = order.next(p) {
+        let (addr, ticker) = (&addr, &ticker);
+        if big {
+            p.checks.progress().coin();
+        }
         let first = firsts.contains(addr);
         let left = p.loading.pending(p, *addr);
         // Уточнение решения 63 (живой бот 29.11.2026): есть прочитанный пул для пробы — проверка сразу через него,
@@ -157,10 +171,14 @@ pub async fn check(
             Err(e) => {
                 let msg = format!("Проверка налогов отложена: {}", e.message);
                 p.signals.once(&p.ctx, Level::Warn, "dex.check", msg).await;
-                for (a, t) in &list[i..] {
+                // Решение 583 (Н7): остаток — эта и не посещённые монеты (порядок динамический, не list[i..]).
+                let mut rest = vec![(*addr, ticker.clone())];
+                rest.extend(order.rest());
+                for (a, t) in &rest {
                     pass.waiting.push((*a, t.clone(), Why::Node));
                 }
-                pass.no_pool += list.len() - i;
+                pass.no_pool += rest.len();
+                pass.again = order.again;
                 return pass;
             }
         }
@@ -243,8 +261,10 @@ pub async fn check(
         p.checks.set_coin(c.clone());
         // С ожиданием места в канале: итог проверки не должен теряться, когда ядро занято (первый проход — сотни монет).
         if p.out.send(MarketEvent::CoinCheck(c)).await.is_err() {
+            pass.again = order.again;
             return pass;
         }
     }
+    pass.again = order.again;
     pass
 }

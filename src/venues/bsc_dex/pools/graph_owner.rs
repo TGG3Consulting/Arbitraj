@@ -46,7 +46,7 @@ pub const ORPHAN: &str = "поколение владельца сменилос
 /// Настройка, влияющая на курс встречного токена (ревью №1 P).
 const FEE: &str = "dex.v2_fee_pct";
 
-const WATCH: [&str; 10] = [
+const WATCH: [&str; 11] = [
     "dex.graph_",
     "dex.route_max_pools_per_edge",
     "dex.depth_band_pct",
@@ -57,6 +57,8 @@ const WATCH: [&str; 10] = [
     "check.probe_usdt",
     "dex.quoter_max_diff_pct",
     "venue.quote_asset",
+    // Решение 583 (G): включатель DEX на лету — выключенные DEX вне графа (dex_off.rs).
+    super::dex_off::NAME,
     FEE,
 ];
 

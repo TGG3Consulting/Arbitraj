@@ -3,7 +3,8 @@
 //! для монеты (ключ — площадка, монета и текст причины без цифр), и одна запись «граф снова даёт маршрут» при первом
 //! успехе после отказа (вид dex.router_graph_back). Память — на базу журнала адаптера (Db::id). Факт: crash1 — 127 024 записи Warn за ~1 ч, 62 монеты, 75 разных текстов без чисел
 //! (спецификация spec-Q-v12 §2.12). Без таймера и настройки — по событию.
-//! Кто вызывает: quote/graph_route.rs (merge, failed), quote/route_fit.rs (merge).
+//! Решение 583 (B): failing — монеты с отказом «не измерен» для приоритета пробы (check/probe_want.rs).
+//! Кто вызывает: quote/graph_route.rs (merge, failed), quote/route_fit.rs (merge), check/probe_want.rs (failing).
 //! От чего зависит: ничего (память процесса).
 //! Настройки: нет.
 
@@ -38,6 +39,20 @@ pub fn recovered(db: usize, venue: &str, asset: &str) -> bool {
     let mut m = LAST.lock().unwrap_or_else(|p| p.into_inner());
     m.remove(&(db, venue.to_string(), asset.to_string())).is_some()
 }
+
+/// Решение 583 (B, Н6): монеты площадки, у которых последний записанный отказ графа — «… не измерен …» (газ или налог
+/// пула не измерен пробой): им проба налогов первой (check/probe_want.rs). Копия под замком, замок сразу отпускается
+/// (тот же Mutex берёт путь котировки). Ключ памяти — тикер. Принимает: номер базы журнала, площадку. Ошибок нет.
+pub fn failing(db: usize, venue: &str) -> std::collections::HashSet<String> {
+    let m = LAST.lock().unwrap_or_else(|p| p.into_inner());
+    m.iter()
+        .filter(|((d, v, _), text)| *d == db && v == venue && text.contains(UNMEASURED))
+        .map(|((_, _, asset), _)| asset.clone())
+        .collect()
+}
+
+/// Слово причины «не измерен» (select.rs: газ обмена / налог пула не измерен пробным обменом).
+const UNMEASURED: &str = "не измерен";
 
 #[cfg(test)]
 #[path = "graph_log_tests.rs"]

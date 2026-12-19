@@ -54,6 +54,8 @@ pub async fn taxes(
     usdt: Address,
     (queue, pass_queue): (Queue, Queue),
 ) {
+    // Решение 583 (C): сводка хода пробы раз в check.progress_log_s — пока жив этот цикл (check/tax_progress.rs).
+    let _progress = super::tax_progress::start(&p);
     // Решение 563 (Н7): у вселенной — только токены отобранных кругов (pools/only.rs); у рынка — все.
     for (addr, ticker) in coins.iter().filter(|(a, _)| p.keeps_token(a)) {
         // Решение 159 (Тигран 05.11): цикл перезапускается при каждой пересподписке (смена списка монет — например,
@@ -107,6 +109,8 @@ pub async fn taxes(
     loop {
         let was_sent = sum.sent;
         let pass = tax_pass::check(&p, &all, usdt, &mut seen, &sum.left, &acc).await;
+        // Решение 583 (B, Н7): посещённые монеты с новым пулом яруса 0 — в «Перепроверить», не ждут полного прохода.
+        queue.add(&pass.again);
         // Решение 401 (ревью t186, Н5): налоги проверены — проба пулов этих монет через исполнитель (только неустоявшиеся
         // итоги, check/pass_cycle.rs woken).
         pass_queue.add(&all.iter().map(|(a, _)| *a).collect::<Vec<_>>());
@@ -192,6 +196,7 @@ pub async fn taxes(
                 continue;
             }
             let again = tax_pass::check(&p, &list, usdt, &mut seen, &sum.left, &acc).await;
+            queue.add(&again.again);
             pass_queue.add(&list.iter().map(|(a, _)| *a).collect::<Vec<_>>());
             tax_wallet::settle(&mut acc, &again.deal_done);
             settle(&p, &again, &mut sum).await;

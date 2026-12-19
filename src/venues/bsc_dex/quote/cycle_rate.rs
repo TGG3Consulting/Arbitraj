@@ -23,6 +23,7 @@
 //! «вход — монета пула»); комиссия V2 без fee_pips — по виду DEX (dex.v2_fee_pct читается раз на вид за проход); стороны
 //! пулов по книге глубины — ОДНИМ захватом замка чтения на проход (pools/depth_book.rs sides_many): глубина стороны (USD)
 //! и «глубокая ли» (глубина в полосе ≥ dex.min_pool_liquidity_usd с гистерезисом, решение 73).
+//! Решение 583 (F): graded — та же память с оценкой сторон рёбер (quote/cycle_grade.rs) для отбора cycle_scan.
 //! new_split (решение 572, этап 5) — граф вселенной: стороны peer-пулов читаются из книги рынка (только чтение).
 //! Кто вызывает: quote/cycle_rank.rs, quote/cycle_scan_uni.rs, pools/universe_select.rs; тесты (edge_rate).
 //! От чего зависит: quote/{spot, steps, pool_quote, vault_depth, bound_rate}.rs, math/{full_math, solidly_math}.rs,
@@ -59,6 +60,8 @@ pub struct Rates {
     rate: Vec<Option<Option<Decimal>>>,
     side: Vec<Side>,
     v2_fee: HashMap<&'static str, Option<Decimal>>,
+    /// Решение 583 (F): оценки сторон рёбер для отбора (quote/cycle_grade.rs); None — без оценки (ярус 0 у всех).
+    grades: Option<super::cycle_grade::Grades>,
 }
 
 impl Rates {
@@ -78,6 +81,22 @@ impl Rates {
             rate: vec![None; n.saturating_mul(2)],
             side,
             v2_fee: HashMap::new(),
+            grades: None,
+        }
+    }
+
+    /// Решение 583 (F): память с оценкой сторон рёбер по итогам проверок `checks` (quote/cycle_grade.rs). Ошибок нет.
+    pub fn graded(mut self, checks: super::super::check::state::Checks) -> Rates {
+        self.grades = Some(super::cycle_grade::Grades::new(checks, self.side.len()));
+        self
+    }
+
+    /// Решение 583 (F): ярус стороны ребра i при входе token_in (cycle_grade.rs Tier); без оценки — годная. Ошибок нет.
+    pub fn grade(&mut self, ctx: &Ctx, g: &Graph, i: usize, token_in: Address) -> super::cycle_grade::Tier {
+        let e = g.edge(i);
+        match self.grades.as_mut() {
+            Some(gr) => gr.get(ctx, slot(e, i, token_in), &e.entry, token_in),
+            None => Ok(super::cycle_grade::GOOD),
         }
     }
 

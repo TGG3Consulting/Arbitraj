@@ -3,6 +3,8 @@
 //! круг проходит, — решение 393; порядок V2 → V3 → V4), налог в
 //! процентах по паре «отправлено / дошло» и выбор источника встречного токена для пробы. Налоги пула по замеру пробы и
 //! налоги монеты по пулам — check/pool_taxes.rs (решение 146).
+//! Решение 583 (D): probe_pools_with — пул с одной глубокой стороной, ребро графа, — в пробу кругом вне предела пары.
+//! Решение 583 (G): пулы выключенной DEX (dex.pool_enabled = нет) не пробуются (pools/dex_off.rs).
 //! Кто вызывает: check/taxes.rs, check/pool_taxes.rs, check/service_tax_calls.rs.
 //! От чего зависит: pools/registry.rs, node/call.rs, num.rs, quote/select.rs, quote/side_fit.rs.
 //! Настройки: через quote/select.rs — dex.min_pool_liquidity_usd; через quote/side_fit.rs — check.probe_usdt,
@@ -127,12 +129,37 @@ pub fn probe_pools(
     coin: &Address,
     usdt_dec: u8,
 ) -> GatewayResult<(Vec<ProbePool>, Vec<String>, Vec<String>)> {
+    probe_pools_with(ctx, reg, tokens, coin, usdt_dec, &|_| false)
+}
+
+/// Решение 583 (часть D, суд Н11): то же, что probe_pools, и пул с ОДНОЙ глубокой стороной (Need::Both нет, Need::Any
+/// есть), который — ребро графа маршрутов (`edge`, check/probe_want.rs), идёт в пробу кругом на сумме trip без предела
+/// dex.shallow_pools_per_pair: раньше такой пул (граф его берёт, котировка — нет: газа и налогов нет) не пробовался
+/// никогда. Откат продажи даёт gas_sell и sell_pct None — сторона продажи в котировку не идёт (select.rs). Новые пробы —
+/// новые входы вердикта монеты (Failed или меньший налог), как у нового пула. Принимает, возвращает, ошибки: как probe_pools.
+pub fn probe_pools_with(
+    ctx: &Ctx,
+    reg: &Registry,
+    tokens: &Tokens,
+    coin: &Address,
+    usdt_dec: u8,
+    edge: &dyn Fn(&PoolRef) -> bool,
+) -> GatewayResult<(Vec<ProbePool>, Vec<String>, Vec<String>)> {
     let (mut pools, mut env, mut shallow) = (Vec::new(), Vec::new(), Vec::new());
     // Решение 211: пулы монеты — по адресу контракта.
-    for e in reg.by_coin(coin).into_iter().filter(|e| e.valid) {
+    // Решение 583 (G): пулы выключенной DEX (dex.pool_enabled = нет) не пробуются (pools/dex_off.rs).
+    let on = |e: &Entry| e.valid && !super::super::pools::dex_off::off(ctx, e.family.id);
+    for e in reg.by_coin(coin).into_iter().filter(on) {
         let label = super::super::pools::depth_book::label(&e.pool.reference);
         match select::deep_side(ctx, reg, tokens, &e, usdt_dec, select::Need::Both) {
             Ok(None) => pools.push((e, None)),
+            // Решение 583 (D): одна сторона глубокая и пул — ребро графа: проба круга на сумме trip вне предела пары.
+            Ok(Some(_)) if edge(&e.pool.reference) && one_deep(ctx, reg, tokens, &e, usdt_dec) => {
+                match trip(ctx, reg, tokens, &e, usdt_dec) {
+                    Ok(t) => pools.push((e, Some(t.amount))),
+                    Err(no) => shallow.push(format!("{} {} {label}: {no}", e.family.title, e.ticker)),
+                }
+            }
             // Ревью t178 (Б2): мелкий пул — только в пределе dex.shallow_pools_per_pair на пару (quote/shallow_pick.rs).
             Ok(Some(why)) if !shallow_pick::admitted(ctx, reg, tokens, usdt_dec, &e) => {
                 shallow.push(format!(
@@ -164,6 +191,11 @@ pub fn probe_pools(
         _ => 2,
     });
     Ok((pools, env, shallow))
+}
+
+/// Решение 583 (D): глубока ровно одна сторона (Need::Any есть). Ошибок нет: глубину не посчитать — нет.
+fn one_deep(ctx: &Ctx, reg: &Registry, tokens: &Tokens, e: &Entry, usdt_dec: u8) -> bool {
+    matches!(select::deep_side(ctx, reg, tokens, e, usdt_dec, select::Need::Any), Ok(None))
 }
 
 /// Пробный круг мелкого пула (quote/side_fit.rs round_trip) на сумме check.probe_usdt во встречном токене. Спящий пул

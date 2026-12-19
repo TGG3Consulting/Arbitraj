@@ -32,6 +32,7 @@ use super::super::quote::{rate, select, v2_pair_quote};
 use super::super::tokens::Tokens;
 use super::super::wallet::signer;
 use super::pool_taxes;
+use super::tax_progress::Pool;
 use super::state::Checks;
 use super::taxes_util::{Sources, quote_source};
 use super::{native_probe, probe};
@@ -146,8 +147,11 @@ async fn run(
             format!("check.probe_usdt не переводится в единицы {quote}"),
         )
     })?;
-    let (pools, mut env, shallow) =
-        super::taxes_util::probe_pools(ctx, reg, tokens, &coin, usdt_dec)?;
+    let want = checks.want();
+    let (mut pools, mut env, shallow) =
+        super::taxes_util::probe_pools_with(ctx, reg, tokens, &coin, usdt_dec, &|r| want.edge(r))?;
+    // Решение 583 (B): пулы монеты — (ярус приоритета, V2 → V3 → V4 прежним порядком, ссылка) — check/probe_want.rs.
+    super::probe_want::sort_pools(want, &mut pools);
     if pools.is_empty() {
         // Пробовать нечем: причины по каждому пулу — глубина не считается, мелкий (с цифрами), спит (решение 73).
         let mut why = env;
@@ -230,8 +234,11 @@ async fn run(
             usdt,
             budget: probe,
         };
+        // Решение 583 (C): итог пробы пула — в счётчики хода (check/tax_progress.rs).
+        let prog = checks.progress();
         match probe::run(ctx, e, funding, wallet, amount, heads, min).await {
             Ok(Ok(m)) => {
+                prog.pool(Pool::Ok);
                 let dec = (tokens.decimals(ctx, e.coin), tokens.decimals(ctx, e.usdt));
                 let coin_dec = dec.0.await?;
                 let mut pt = pool_taxes::percent(&m, coin_dec, dec.1.await?);
@@ -269,19 +276,25 @@ async fn run(
             }
             // Пробный обмен в пуле откатился — прежние налоги пула больше не действуют (пул в котировку не идёт).
             Ok(Err(why)) => {
+                prog.pool(Pool::Failed);
                 checks.update_pool(&e.pool.reference, |f| f.taxes = None);
                 failed.push(format!("{}: {why}", e.family.title))
             }
             Err(err) if err.code == ErrorCode::NotConfigured => {
+                prog.pool(Pool::Config);
                 config.push((err.message, err.setting))
             }
             // Решение 280: V2-форк без роутера — пара отклонила покупку через исполнитель: налоги ПУЛА не измерены (пул
             // в маршрут не идёт, решение 146); монета ни «не прошла», ни помеха — вердикт по остальным пулам.
             Err(err) if err.code == ErrorCode::SwapReverted && v2_pair_quote::on(e) => {
+                prog.pool(Pool::Unmeasured);
                 checks.update_pool(&e.pool.reference, |f| f.taxes = None);
                 unmeasured.push(err.message)
             }
-            Err(err) => env.push(format!("{}: {}", e.family.title, err.message)),
+            Err(err) => {
+                prog.pool(Pool::Env);
+                env.push(format!("{}: {}", e.family.title, err.message))
+            }
         }
     }
     if pool_taxes::coin(&measured).is_none()

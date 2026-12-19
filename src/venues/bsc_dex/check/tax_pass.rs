@@ -8,6 +8,8 @@
 //! Ошибка настройки — одна запись в журнал и одно событие dex.check_not_configured на каждую разную причину.
 //! Решение 583 (B): порядок монет — ярусы приоритета пробы и возраст замера (check/probe_order.rs Order), не порядок списка;
 //! монета, дошедшая до запаса срока tax.max_age_s, — снова в этом же проходе (check/tax_age_due.rs).
+//! Решение 583 (H): пробы — пачками check.probe_parallel монет (check/probe_parallel.rs), итог монеты —
+//! check/tax_pass_apply.rs (вынос без изменений логики).
 //! Кто вызывает: check/tax_cycle.rs.
 //! От чего зависит: check/taxes.rs, check/tax_wallet.rs (кошелёк сделки у перепроверки после отката продажи выхода), check/state.rs, pools/listen.rs (Pools), pools/progress.rs, node/heads.rs.
 //! t78 (дополнение 10.11 к 247/252, Тигран: согласовано): монета с кошельком сделки проверяется им отдельно (итог — только
@@ -20,15 +22,11 @@ use std::collections::{HashMap, HashSet};
 
 use alloy_primitives::Address;
 
-use crate::core::types::CheckState;
-use crate::gateway::core_out_must::MustOut;
-use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
 use super::super::pools::listen::Pools;
-use super::super::pools::progress::reason_key;
-use super::tax_deep::{Deep, deep, has_deep, has_valid};
-use super::taxes::{self, Outcome};
+use super::tax_deep::has_deep;
+use super::taxes;
 use super::taxes_util::Sources;
 
 /// Почему монета ждёт.
@@ -106,6 +104,8 @@ pub async fn check(
     if big {
         p.checks.progress().pass(order.total());
     }
+    let width = super::probe_parallel::width(&p.ctx);
+    let mut batch: Vec<(Address, String, bool)> = Vec::new();
     while let Some((addr, ticker)) = order.next(p) {
         let (addr, ticker) = (&addr, &ticker);
         if big {
@@ -173,7 +173,9 @@ pub async fn check(
                 let msg = format!("Проверка налогов отложена: {}", e.message);
                 p.signals.once(&p.ctx, Level::Warn, "dex.check", msg).await;
                 // Решение 583 (Н7): остаток — эта и не посещённые монеты (порядок динамический, не list[i..]).
-                let mut rest = vec![(*addr, ticker.clone())];
+                // Решение 583 (H): и монеты собранной, ещё не пробованной пачки.
+                let mut rest: Vec<(Address, String)> = batch.drain(..).map(|(a, t, _)| (a, t)).collect();
+                rest.push((*addr, ticker.clone()));
                 rest.extend(order.rest());
                 for (a, t) in &rest {
                     pass.waiting.push((*a, t.clone(), Why::Node));
@@ -191,83 +193,41 @@ pub async fn check(
         }
         // Решение 583 (A, Н3): Disk-факты пулов, появившихся после подъёма, — при первой встрече (facts_restore.rs late).
         super::facts_restore::late(p).await;
-        let (c, out) = taxes::check_coin(
-            &p.ctx, &p.reg, &p.checks, &p.tokens, &sources, ticker, *addr, usdt, &p.heads, first,
-        )
-        .await;
-        let prev = p.checks.coin(addr).map(|c| c.taxes);
-        match out {
-            Outcome::Known(_) | Outcome::OneShare(_) => {
-                pass.ok += 1;
-                pass.done.push((*addr, Res::Ok));
-                if !first && matches!(prev, Some(CheckState::Failed { .. })) {
-                    let msg = format!("{ticker}: проверка налогов снова прошла");
-                    p.ctx.log(Level::Info, "dex.check", msg, None).await;
-                }
-            }
-            Outcome::Failed(reason) => {
-                pass.failed += 1;
-                pass.done.push((*addr, Res::Failed));
-                let same = matches!(&prev, Some(CheckState::Failed { reason: r }) if reason_key(r) == reason_key(&reason));
-                if !first && !same {
-                    let msg = format!("{ticker}: проверка налогов не прошла: {reason}");
-                    p.ctx.log(Level::Warn, "dex.check", msg, None).await;
-                }
-            }
-            Outcome::Wait(_) | Outcome::Doubt(_) => {
-                pass.no_pool += 1;
-                pass.done.push((*addr, Res::Wait));
-                // Причину ожидания видно на «Монетах» и «Живом экране»: монета без итога получает NotChecked с причиной;
-                // уже известный итог (прошла / не прошла) из-за помехи не меняется — кроме Doubt (ревью t178, Б1): был
-                // вердикт по пулу — прежний «прошла» снимается (taxes_util.rs keeps).
-                let doubt = matches!(out, Outcome::Doubt(_));
-                if doubt && !first && matches!(prev, Some(CheckState::Known(_))) {
-                    let msg = format!(
-                        "{ticker}: проба дала вердикт по пулу, итога нет из-за помех — прежний итог «прошла» снят, монета «не проверено» до чистого прохода: {}",
-                        c.wait.clone().unwrap_or_default()
-                    );
-                    p.ctx.log(Level::Warn, "dex.check", msg, None).await;
-                }
-                super::taxes_util::note_wait_doubt(p, &prev, c, doubt).await;
-                // Нет глубокого пула — своя причина (не сбой узла): повтор по «пул готов», не каждые tax.retry_s.
-                let why = if !has_valid(p, addr) {
-                    Why::NoPool
-                } else if deep(p, addr) == Deep::No {
-                    // Глубина не считается (Deep::Unknown) — помеха, а не «мелкий»: повтор через tax.retry_s (Node).
-                    Why::Shallow
-                } else {
-                    Why::Node
-                };
-                pass.waiting.push((*addr, ticker.clone(), why));
-                continue;
-            }
-            Outcome::Config(why, names) => {
-                pass.config += 1;
-                pass.config_names.push((*addr, names));
-                pass.done.push((*addr, Res::Config));
-                super::taxes_util::note_wait(p, &prev, c.clone()).await;
-                pass.waiting.push((*addr, ticker.clone(), Why::Config));
-                if seen.insert(why.clone()) {
-                    let text = format!("Проверка налогов: не задана настройка — {why}");
-                    p.ctx
-                        .log(Level::Error, "dex.check_not_configured", text.clone(), None)
-                        .await;
-                    let code = "dex.check_not_configured".to_string();
-                    let venue = p.ctx.venue();
-                    // Решения 333, 362: полный канал ядра — ждёт места (сверх venue.info_events_max — потеря со счётом).
-                    let must = MustOut::new(p.out.clone(), &p.ctx.settings, &p.ctx.journal);
-                    must.send(MarketEvent::Notice { venue, code, text });
-                }
-                continue;
-            }
-        }
-        p.checks.set_coin(c.clone());
-        // С ожиданием места в канале: итог проверки не должен теряться, когда ядро занято (первый проход — сотни монет).
-        if p.out.send(MarketEvent::CoinCheck(c)).await.is_err() {
+        // Решение 583 (H): монета — в пачку check.probe_parallel проб (check/probe_parallel.rs); полна — пробы пачки разом,
+        // итоги по очереди (check/tax_pass_apply.rs). Не задана или 1 — по одной, как раньше.
+        batch.push((*addr, ticker.clone(), first));
+        if batch.len() >= width && !flush(p, &sources, usdt, &mut batch, &mut pass, seen).await {
             pass.again = order.again;
             return pass;
         }
     }
+    if !flush(p, &sources, usdt, &mut batch, &mut pass, seen).await {
+        pass.again = order.again;
+        return pass;
+    }
     pass.again = order.again;
     pass
+}
+
+/// Решение 583 (H): пробы пачки одним join в этой задаче (класс Check), итоги по очереди. Пачка опустошается.
+/// Возвращает: false — канал ядра закрыт. Ошибок нет.
+async fn flush(
+    p: &Pools,
+    sources: &Sources,
+    usdt: Address,
+    batch: &mut Vec<(Address, String, bool)>,
+    pass: &mut Pass,
+    seen: &mut HashSet<String>,
+) -> bool {
+    let list = std::mem::take(batch);
+    let probes = list.iter().map(|(a, t, first)| {
+        taxes::check_coin(&p.ctx, &p.reg, &p.checks, &p.tokens, sources, t, *a, usdt, &p.heads, *first)
+    });
+    let outs = super::probe_parallel::run(probes.collect()).await;
+    for ((a, t, first), res) in list.iter().zip(outs) {
+        if !super::tax_pass_apply::apply(p, pass, seen, *first, *a, t, res).await {
+            return false;
+        }
+    }
+    true
 }

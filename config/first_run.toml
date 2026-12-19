@@ -120,6 +120,15 @@ rationale = "Строка dex.check_progress в минуту, пока счёт�
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]
+name = "check.probe_parallel"
+area = "площадка DEX (только eth_dex, с 582)"
+unit = "монет"
+value = "3"
+source = "Решение 583 (часть H)"
+rationale = "Бот 8792 19.12: 544 монеты × 15,7 с = 8 524 с — проход дольше tax.max_age_s; при 3 — около 2 852 с, меньше tax.recheck_interval_s. bsc_dex и base_dex — не задавать."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
 name = "check.facts_max_age_s"
 area = "площадка DEX (только eth_dex)"
 unit = "секунды"

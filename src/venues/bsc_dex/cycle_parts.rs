@@ -9,7 +9,8 @@
 //! - `cycle_way` — путь заёмщика и исполнителя: П или передача — `cycle_q()?` + `cycle_env()`; иначе — прежние
 //!   `quoting()` + `env()` (живой BSC не меняется, Р2);
 //! - `cycle_parts` — клон Parts с головой окружения отправки цикла (`cycle_env`) для сверки исхода resolve_cycle и
-//!   обмена выручки (cc 3, Р4-Б1); `resolve_parts` — в П он, иначе Parts как есть (resolve_trade CEX ↔ DEX — прежний).
+//!   обмена выручки (cc 3, Р4-Б1); `resolve_parts` — в П и при передаче он, иначе Parts как есть (resolve_trade CEX ↔ DEX —
+//!   прежний).
 //!
 //! Кто вызывает: venue.rs (dex_cycle_quote, dex_cycle_trade, dex_dry_cycle, resolve_cycle, исполнитель), venue_flash.rs,
 //! venue_convert.rs, venue_scan.rs, venue_executor.rs.
@@ -74,9 +75,11 @@ impl Parts {
         p
     }
 
-    /// Что делает: Parts сверки исхода цикла и обмена выручки — в П cycle_parts, иначе как есть. Ошибок нет.
+    /// Что делает: Parts сверки исхода цикла и обмена выручки — в П и при передаче cycle_parts, иначе как есть. Ошибок
+    /// нет.
     pub fn resolve_parts(&self) -> Parts {
-        if self.place.is_p() {
+        // Н1 критики этапа 2: и во время передачи П → Р (голова Площадки снята, рыночная ещё не опрашивает).
+        if self.place.is_p() || self.place.handing() {
             self.cycle_parts()
         } else {
             self.clone()

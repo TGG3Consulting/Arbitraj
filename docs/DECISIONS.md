@@ -2037,4 +2037,23 @@ dexdex-notes/qpause/design.md (рев. 2–3, этап 1 принят крити
    llamma_exp.rs, llamma_swap.rs). Чтения: +10 eth_getStorageAt и price() оракула одной пачкой, заголовок блока, полосы
    окна active_band ± 50 одним multicall (pools/llamma_formula.rs). Классы 0.3.7, 0.3.9 и V2 0.4.3 — другая математика или
    раскладка: лесенка. LLAMMA остаётся в запрете правила Б (Р3-Б1). Запись — tests/data/qpause_581_llamma (публичный узел).
+8. **Ambient (этап 2) — список чтений до кода** (CrocSwap-Protocol@d65b20f; квотер точек бота — CrocImpact.calcImpact(base, quote,
+   poolIdx, buy, inBase = buy == exact_in, qty, tip 0, limit MAX/MIN), pools/ambient.rs:111-123). Все чтения — CrocSwapDex.readSlot(slot)
+   (CrocSwapDex.sol:165, sload) на том же `at`, что точки, через multicall; poolHash = keccak(abi.encode(base, quote, poolIdx))
+   (PoolSpecs.sol:111-115). Номера слотов — mixins/StorageLayout.sol:167-178:
+   - спецификация пула: keccak(encodePacked(poolHash, uint256 65545)) — feeRate = биты 8..23, protocolTake = биты 24..31
+     (CrocImpact.sol:70-87; tip 0 ≤ feeRate — комиссия пула как есть);
+   - кривая: s = keccak(abi.encode(poolHash, 65551)), слова s и s+1 — priceRoot (биты 0..127), ambientSeeds (128..255);
+     concLiq (0..127), seedDeflator (128..191), concGrowth (192..255) (:89-102);
+   - уровень тика: keccak(abi.encode(keccak(encodePacked(poolHash, int24 tick)), 65538)) — bidLots биты 0..95, askLots 96..191
+     (:104-113); только для тиков, которые пересекает обмен до входа последней точки;
+   - карта terminus: keccak(abi.encode(keccak(encodePacked(poolHash, int16 mezzKey)), 65543)); mezzanine:
+     keccak(abi.encode(keccak(encodePacked(poolHash, int8 lobbyKey)), 65542)) (:115-128, :329-360).
+   Порядок: первая пачка — спецификация, два слова кривой, terminus и mezzanine текущего тика (5 readSlot); дальше раунды
+   «симуляция sweepSwap (:131-163) до входа последней точки стороны → недостающие слова и уровни → одна пачка», пока
+   симуляция не дойдёт до конца; число раундов ограничено (порог — проектом критика), превышение или отказ любого чтения —
+   лесенка, не пауза. Порт: sweepSwap, adjTickLiq, pinBitmap/seekMezzSpill (:165-360), SwapCurve.swapToLimit (комиссия
+   calcFeeOverSwap/assimilateLiq, swapOverCurve → CurveRoll rollFlow/rollPrice), CurveMath (activeLiquidity, calcLimitFlows,
+   calcLimitCounter, shaveAtBump), CurveAssimilate, TickMath, Bitmaps, LiquidityMath.netLotsOnLiquidity, Chaining.accumSwap.
+   Статус 19.12: список чтений записан, порт не начат (TASKS 581-Ambient).
 

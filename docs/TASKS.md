@@ -7351,6 +7351,12 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - [ ] 581-LLAMMA-классы: mint 0.3.7 (тела 24131, 24146), mint 0.3.9 (23524) и V2 0.4.3 (22831) — своя математика
   calc_swap_out / limit_p_o / _p_oracle_up: пока лесенка. Исходники — sourcify (рынки 0x136e…a696, 0x3741…06e4, 0xfa96…c6fd,
   0xbf6f…7442), V2 — с storageLayout.
+- [ ] 581-Ambient: порт sweepSwap и библиотек (DECISIONS 581 п. 8 — список чтений и порядок раундов) не сделан: ~1,5–2 тыс. строк
+  Solidity (CrocImpact.sol 405, SwapCurve 304, CurveMath 381, CurveRoll 395, CurveAssimilate 249, TickMath 211, Bitmaps 212,
+  TickCensus 338). Сначала — проект раундов чтения и критика (нагрузка на узел), запись calcImpact и readSlot на одном блоке
+  (публичный узел или сервер), потом порт по файлам ≤ 200 строк. До порта Ambient — лесенка + правило Б.
+- [ ] 581-YB-cryptopool: порт get_dy twocrypto из yb-core (contracts/twocrypto_pool: newton_y / get_y, комиссия от
+  xp, price_scale) и сверка с NG — не сделан (объём сопоставим с Ambient). До порта — лесенка.
 - [ ] 581-LLAMMA-частичные точки: точка лесенки с неполным расходом (amount_in < запрошенного) обычно не совпадает с
   get_dxdy(amount_in) — сторона с такой точкой остаётся на лесенке; доработка — хранить запрошенную сумму точки.
 - [x] 581-FluidLite-центр: DEPLOYER_CONTRACT читается из кода ядра (pools/fluid_lite_center.rs), centerPrice — по

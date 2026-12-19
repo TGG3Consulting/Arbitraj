@@ -79,7 +79,7 @@ async fn t4_adapter_dex_cycles_in_p_is_reason() {
     let v = BscDex::new(c);
     let (tx, _rx) = mpsc::channel::<MarketEvent>(4096);
     v.attach_place(tx, true).await.unwrap();
-    let e = v.dex_cycles().await.err().expect("ожидалась ошибка");
+    let e = v.dex_cycles().await.expect_err("ожидалась ошибка");
     assert_eq!(e.code, ErrorCode::NotConfigured);
     assert!(e.message.contains("Площадка (рынка нет)"), "{}", e.message);
 }

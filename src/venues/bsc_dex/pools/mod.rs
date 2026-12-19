@@ -597,6 +597,8 @@ pub mod verify_woo;
 pub mod v4_native;
 /// Решение 584: ворота нативного Uniswap V4 (S, G_rec, G_v7; предикаты ur / exec / cycle / graph).
 pub mod v4_native_gate;
+/// Решение 584: строка ключа графа — DEX с dex.v4_native_exec = да и исполнители кошельков площадки.
+pub mod v4_native_stamp;
 /// Решение 584: G_rec — Universal Router сети принят записью З3 (правило записи, память кода роутера).
 pub mod v4_native_ur;
 pub mod woo_quote;

@@ -15,20 +15,20 @@
 //! | cycle | S ∧ (cycle_v7 ∨ G_rec ∧ бандл разрешён)       | отбор кругов, ноги и цена круга (точно — форма при сделке)               |
 //! | graph | S ∧ (G_rec ∨ venue_v7)                        | граф CEX ↔ DEX (graph_top: сторона нативного пула «плохая» без него)     |
 //! Причина отказа при S = нет — прежний текст v4_native::refusal (как в 583); при S = да — что именно не умеет.
-//! stamp — строка ключа графа (pools/graph_cache.rs graph_settings): DEX с S = да и исполнители кошельков площадки —
-//! смена включателя или переразмещение исполнителя будит пересборку графа (таблица гонок design.md §6).
-//! Кто вызывает: quote/select_gate.rs (usable_via), pools/{graph, graph_eval, graph_cache}.rs, quote/cycle_grade.rs,
+//! Строка ключа графа (DEX с S = да, исполнители кошельков) — pools/v4_native_stamp.rs.
+//! Кто вызывает: quote/select_gate.rs (usable_via), pools/{graph, graph_eval, v4_native_stamp}.rs, quote/cycle_grade.rs,
 //! exec/chain_native.rs, quote/graph_exec.rs, quote/graph_executor.rs, exec/cycle_gate.rs, quote/cycle_cost.rs.
 //! От чего зависит: pools/{v4_native, v4_native_ur, registry}.rs, exec/executor/entry.rs (fits_ok), quote/graph_exec.rs
 //! (bundle_gas_ok), settings/accounts (строки площадки, список DEX ↔ DEX), ctx.rs.
 //! Настройки: dex.v4_native_exec [DEX пула] — только чтение.
 
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
+
+use crate::core::types::PoolRef;
 
 use crate::settings::accounts::ROW_DEX_DEX;
 use crate::settings::accounts::edit_flash::is_dex_dex;
-use crate::settings::scope::Scope;
-use crate::settings::store::Store;
 
 use super::super::ctx::Ctx;
 use super::registry::Entry;
@@ -53,6 +53,19 @@ pub enum Gate {
 /// Что делает: S — включатель нативного V4 у DEX пула. Ошибок нет: не задана — нет.
 pub fn switched(ctx: &Ctx, e: &Entry) -> bool {
     ctx.dex_flag(SWITCH, e.family.id).unwrap_or(false)
+}
+
+/// Нативные пулы, уже прошедшие через ворота: ссылка → id DEX (маршрут котировки DexRoute несёт только ссылку).
+fn seen() -> &'static RwLock<HashMap<PoolRef, &'static str>> {
+    static S: OnceLock<RwLock<HashMap<PoolRef, &'static str>>> = OnceLock::new();
+    S.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+/// Что делает: шаг маршрута — нативный пул без ворот UR (только исполнитель; quote/graph_exec.rs graph_form — форма
+/// «бандл» → exec/executor takes). Пул, не проходивший ворота (не нативный), — нет. Ошибок нет.
+pub fn ur_closed(ctx: &Ctx, r: &PoolRef) -> bool {
+    let id = seen().read().unwrap_or_else(|p| p.into_inner()).get(r).copied();
+    id.is_some_and(|id| !(ctx.dex_flag(SWITCH, id).unwrap_or(false) && super::v4_native_ur::rec_id(ctx, id)))
 }
 
 /// Что делает: G_rec — Universal Router сети принят записью (память кода — pools/v4_native_ur.rs). Ошибок нет.
@@ -102,6 +115,10 @@ pub fn allows(ctx: &Ctx, e: &Entry, g: Gate) -> bool {
     if !is_native(e) {
         return true;
     }
+    let known = seen().read().unwrap_or_else(|p| p.into_inner()).contains_key(&e.pool.reference);
+    if !known {
+        seen().write().unwrap_or_else(|p| p.into_inner()).insert(e.pool.reference.clone(), e.family.id);
+    }
     if !switched(ctx, e) {
         return false;
     }
@@ -134,6 +151,11 @@ pub fn refusal(ctx: &Ctx, e: &Entry, g: Gate) -> String {
     )
 }
 
+/// Что делает: причина первого пула набора, которого ворота не пускают (страховка после выбора). Ошибок нет.
+pub fn first_refusal<'a>(ctx: &Ctx, entries: impl IntoIterator<Item = &'a Entry>, g: Gate) -> Option<String> {
+    entries.into_iter().find_map(|e| check(ctx, e, g).err())
+}
+
 /// Что делает: ворота с причиной. Принимает: окружение, пул, ворота. Возвращает: Ok или причина. Ошибок иных нет.
 pub fn check(ctx: &Ctx, e: &Entry, g: Gate) -> Result<(), String> {
     if allows(ctx, e, g) {
@@ -141,51 +163,4 @@ pub fn check(ctx: &Ctx, e: &Entry, g: Gate) -> Result<(), String> {
     } else {
         Err(refusal(ctx, e, g))
     }
-}
-
-/// Память строки DEX с S = да: хранилище, поколение настроек, строка (пересчёт — при смене поколения, как dex_off.rs).
-static LAST: Mutex<Option<(Store, u64, String)>> = Mutex::new(None);
-
-/// Что делает: строка ключа графа — DEX с S = да (id через запятую) и, если такие есть, исполнители кошельков площадки
-/// (id:адрес:версия). Нет DEX с S — пусто (граф как в 583). Ошибок нет.
-pub fn stamp(ctx: &Ctx) -> String {
-    let generation = ctx.settings.generation();
-    let on = {
-        let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
-        match last.as_ref() {
-            Some((s, g, text)) if *g == generation && s.same(&ctx.settings) => text.clone(),
-            _ => {
-                let mut ids: Vec<String> = ctx
-                    .settings
-                    .all()
-                    .into_iter()
-                    .filter_map(|(n, scope, v)| match scope {
-                        Scope::Dex(id) if n == SWITCH && v.as_bool() == Some(true) => Some(id),
-                        _ => None,
-                    })
-                    .collect();
-                ids.sort();
-                ids.dedup();
-                let text = ids.join(",");
-                *last = Some((ctx.settings.clone(), generation, text.clone()));
-                text
-            }
-        }
-    };
-    if on.is_empty() {
-        return on;
-    }
-    let acc = ctx.settings.accounts();
-    let mut ids: Vec<String> = acc.rows_at(ctx.place.id).into_iter().map(|(_, w)| w).collect();
-    ids.extend(acc.list_at(ROW_DEX_DEX, ctx.place.id));
-    ids.sort();
-    ids.dedup();
-    let wallets: Vec<String> = ids
-        .iter()
-        .map(|id| {
-            let w = ctx.with_account(id);
-            format!("{id}:{:?}", w.exec_info())
-        })
-        .collect();
-    format!("{on}|{}", wallets.join(","))
 }

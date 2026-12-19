@@ -102,13 +102,12 @@ fn memo() -> &'static Memo {
     M.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Запись, привязка которой совпала с настройками DEX пула и сетью площадки (без кода). None — нет. Ошибок нет.
-fn bound(ctx: &Ctx, e: &Entry) -> Option<&'static Accept> {
+/// Запись, привязка которой совпала с настройками DEX `id` и сетью площадки (без кода). None — нет. Ошибок нет.
+fn bound(ctx: &Ctx, id: &str) -> Option<&'static Accept> {
     let list = accepted();
     if list.is_empty() {
         return None;
     }
-    let id = e.family.id;
     let chain = ctx.chain_id()?;
     let router = ctx.dex_addr("dex.universal_router", id).ok()?;
     let permit2 = ctx.dex_addr("dex.permit2", id).ok()?;
@@ -119,7 +118,12 @@ fn bound(ctx: &Ctx, e: &Entry) -> Option<&'static Accept> {
 
 /// Что делает: горячий путь — G_rec по записи и памяти кода (без узла). Принимает: окружение, пул. Ошибок нет.
 pub fn rec(ctx: &Ctx, e: &Entry) -> bool {
-    let Some(a) = bound(ctx, e) else {
+    rec_id(ctx, e.family.id)
+}
+
+/// Что делает: rec по id DEX (pools/v4_native_gate.rs ur_closed — маршрут без записей реестра). Ошибок нет.
+pub fn rec_id(ctx: &Ctx, id: &str) -> bool {
+    let Some(a) = bound(ctx, id) else {
         return false;
     };
     let g = memo().lock().unwrap_or_else(|p| p.into_inner());
@@ -130,7 +134,7 @@ pub fn rec(ctx: &Ctx, e: &Entry) -> bool {
 /// чтения). Принимает: окружение, пул. Возвращает: да/нет; ошибка чтения узла — нет (сделки нет, следующая попытка
 /// читает заново). Ошибок иных нет.
 pub async fn check(ctx: &Ctx, e: &Entry) -> bool {
-    let Some(a) = bound(ctx, e) else {
+    let Some(a) = bound(ctx, e.family.id) else {
         return false;
     };
     let generation = ctx.settings.generation();

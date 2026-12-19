@@ -1,11 +1,11 @@
-//! Файл: venues/bsc_dex/pools/module_pin.rs.
+//! Файл: venues/bsc_dex/module_pin.rs.
 //! Что делает: правило списка dex.module_runtime_hashes для подписанного поручения прямого модуля
 //! (TASKS, аудит settle-pools-fix4 вопрос 1, вариант «б»).
 //! В поручение идёт только хеш, проверенный по коду модуля на блоке (direct_module::verified_hash).
 //! Проба без блока кода не читает: ей допустим только список из одного хеша.
 //! Кто вызывает: exec (Fluid DEX Lite, LLAMMA, Mooniswap, Motoswap), quote без блока.
-use super::super::ctx::Ctx;
-use super::direct_module;
+use super::ctx::Ctx;
+use super::pools::direct_module;
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use alloy_primitives::B256;
 

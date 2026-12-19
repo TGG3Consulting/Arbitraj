@@ -15,7 +15,8 @@ use crate::{
     venues::bsc_dex::{
         ctx::Ctx,
         node::call::canonical,
-        pools::{direct_module, exact_wallet_tokens, module_pin, motoswap, registry::Entry},
+        module_pin,
+        pools::{direct_module, exact_wallet_tokens, motoswap, registry::Entry},
         quote::{v2_wallet_sim as sim, white_state},
         wallet::approve,
     },

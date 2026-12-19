@@ -16,7 +16,8 @@ use crate::{
     venues::bsc_dex::{
         exec::{executor, llamma_plan},
         num,
-        pools::{dagrow, llamma, llamma_quotes, module_pin, registry::Entry},
+        module_pin,
+        pools::{dagrow, llamma, llamma_quotes, registry::Entry},
     },
 };
 use alloy::sol_types::SolValue;

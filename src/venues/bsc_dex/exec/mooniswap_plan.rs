@@ -9,7 +9,8 @@ use crate::{
     venues::bsc_dex::{
         ctx::Ctx,
         node::call::canonical,
-        pools::{dagrow, direct_module, module_pin, mooniswap, registry::Entry},
+        module_pin,
+        pools::{dagrow, direct_module, mooniswap, registry::Entry},
         quote::{v2_wallet_sim as sim, white_state},
         wallet::approve,
     },

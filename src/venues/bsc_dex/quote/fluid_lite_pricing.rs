@@ -14,7 +14,8 @@ use crate::{
     venues::bsc_dex::{
         exec::{executor, fluid_lite_plan},
         num,
-        pools::{dagrow, fluid_dex_lite as lite, module_pin, registry::Entry},
+        module_pin,
+        pools::{dagrow, fluid_dex_lite as lite, registry::Entry},
     },
 };
 use alloy::sol_types::SolValue;

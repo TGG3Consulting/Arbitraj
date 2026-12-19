@@ -10,7 +10,8 @@ use crate::{
     core::types::RouteMode,
     venues::bsc_dex::{
         exec::{executor, mooniswap_plan},
-        pools::{module_pin, mooniswap, registry::Entry},
+        module_pin,
+        pools::{mooniswap, registry::Entry},
     },
 };
 use alloy_primitives::{Address, Bytes};

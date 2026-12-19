@@ -87,27 +87,31 @@ pub fn side(state: &PmmState, coin_is_base: bool, b: f64, buy: bool) -> Option<(
         }
         hi = hi.checked_mul(U256::from(2u8))?;
     }
-    // Полоса не держится уже на первом ненулевом выходе — глубины нет.
-    if lo.is_zero() {
-        return Some((U256::ZERO, true));
-    }
     if !found_hi {
-        // Не нашли границу за предел итераций — берём достигнутый объём как глубину (full=false).
+        // Не нашли границу за предел итераций — берём достигнутый объём как глубину (full=false); выхода не было — 0.
+        if lo.is_zero() {
+            return Some((U256::ZERO, true));
+        }
         return Some((at_counter(state, input_is_base, buy, lo)?, false));
     }
-    // Двоичный поиск границы в (lo, hi].
+    // Двоичный поиск границы в (lo, hi]. lo = 0 — уже первый ненулевой выход вне полосы (критика хвостов, №151): граница
+    // ищется и ниже пробы; выход 0 — объём мал, вверх.
+    let mut best = lo;
     for _ in 0..BISECT {
         let mid_x = lo.checked_add(hi.checked_sub(lo)? / U256::from(2u8))?;
         if mid_x == lo {
             break;
         }
-        if within(mid_x).unwrap_or(Some(false)).unwrap_or(false) {
-            lo = mid_x;
-        } else {
-            hi = mid_x;
+        match within(mid_x).unwrap_or(Some(false)) {
+            Some(true) => (lo, best) = (mid_x, mid_x),
+            None => lo = mid_x,
+            Some(false) => hi = mid_x,
         }
     }
-    Some((at_counter(state, input_is_base, buy, lo)?, true))
+    if best.is_zero() {
+        return Some((U256::ZERO, true));
+    }
+    Some((at_counter(state, input_is_base, buy, best)?, true))
 }
 
 /// Встречный и монетный объёмы свопа на входе x: покупка — вход встречный (counter=x, монета=выход);

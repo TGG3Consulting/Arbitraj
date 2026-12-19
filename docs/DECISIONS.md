@@ -2056,3 +2056,14 @@ send.cancel_gas_bump_pct, send.cancel_max_gas_gwei, send.cancel_max_attempts у 
 Stableswap и V3, Arbitrum Exchange V2/V3, Swapline — в справочнике с пометкой «адрес не официальный (DefiLlama), требует
 проверки узлом» (dex-settings-arbitrum.md §10).
 
+**Решение 585, часть 5 — суд 19.12.2026 (вечер).** 437 ч.2 (газ L1 × чаевые в verify_gate / dry_paths / native / venue /
+quote / transfer_cost / deploy) — ждёт записи вместе с вопросом 3: на этих местах транзакции ещё нет, газ L1 конкретной
+транзакции даёт только узел (лишняя операция перед ордером запрещена владельцем), а входит ли L1 в газ симуляции — не
+установлено. Сборщики, готовые к узлу (только чтение, предел --rps, адреса — справочник «Первый запуск» и first_run.toml,
+адресов в коде нет): tools/arbitrum_record/exec_v67_live.py — приёмка исполнителя v6 / v7 на 42161 (модули конструктора
+по раскладке слотов сборки, CREATE(X, n)); gas_l1_q3.py — запись вопроса 3 по готовой квитанции. Разбор проверяется на
+записанных ответах (test_recorders_585.py в CI: подмена v6 = запись приёмки BSC, gasEstimateComponents = запись своего
+узла Arbitrum 05_*, квитанция Base). В «Первый запуск» arb_dex добавлены dex.native_wrapped (WETH, Uniswap docs) и
+dex.node_interface (docs.arbitrum.io); в справочник — Balancer V3, Fluid T1, LFJ V2.0 Arbitrum (официальные источники
+из docs/FIRST_RUN.md, решения 440, 441, 445).
+

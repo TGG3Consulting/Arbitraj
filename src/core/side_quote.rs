@@ -44,7 +44,7 @@ pub(super) async fn side_quote(
     let cut = Arc::new(AtomicBool::new(false));
     let work = dex_side(core.clone(), dir.clone(), venue.clone(), side, qty, cut.clone());
     let owner = super::signal_deadline::owner(core);
-    let over = || NoPriceReason::from("срок пересчёта монеты (profit.calc_timeout_ms) вышел — направление отложено");
+    let over = || Err(NoPriceReason::from("срок пересчёта монеты (profit.calc_timeout_ms) вышел — направление отложено"));
     super::signal_deadline::dex(owner, dir, side == Side::Buy, work, cut, over).await
 }
 

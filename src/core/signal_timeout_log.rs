@@ -34,8 +34,8 @@ use super::signal_deadline;
 /// Вид записи журнала.
 pub const KIND: &str = "core.signal_timeout";
 
-/// Последний отказ по сроку: (ядро, площадка) → когда.
-type Last = HashMap<(usize, VenueId), Instant>;
+/// Последний отказ по сроку: (ядро, id площадки) → когда.
+type Last = HashMap<(usize, String), Instant>;
 
 static LAST: LazyLock<Mutex<Last>> = LazyLock::new(Default::default);
 
@@ -44,14 +44,15 @@ fn last() -> MutexGuard<'static, Last> {
     LAST.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Площадка строки направления: DEX-сторона, иначе площадка покупки. Ошибок нет.
-pub fn venue_of(core: &Core, d: &Direction) -> VenueId {
+/// Площадка строки направления (id): DEX-сторона, иначе площадка покупки. Ошибок нет.
+pub fn venue_of(core: &Core, d: &Direction) -> String {
     let kinds = rd(&core.inner.kinds);
     let dex = |v: &VenueId| kinds.iter().any(|(id, k)| id == v && *k == VenueKind::Dex);
     [&d.buy_on, &d.sell_on]
         .into_iter()
         .find(|v| dex(v))
         .unwrap_or(&d.buy_on)
+        .0
         .clone()
 }
 
@@ -59,14 +60,14 @@ pub fn venue_of(core: &Core, d: &Direction) -> VenueId {
 /// Ошибок нет.
 pub(super) async fn finish(core: &Core, asset: &Asset, pass: Pass, limit: Option<Duration>) {
     let owner = signal_deadline::owner(core);
-    let mut late: BTreeMap<VenueId, (usize, usize)> = BTreeMap::new();
+    let mut late: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for d in &pass.not_started {
         late.entry(venue_of(core, d)).or_default().0 += 1;
     }
     for d in &pass.cut {
         late.entry(venue_of(core, d)).or_default().1 += 1;
     }
-    let mut ready: BTreeMap<VenueId, usize> = BTreeMap::new();
+    let mut ready: BTreeMap<String, usize> = BTreeMap::new();
     for d in &pass.ready {
         *ready.entry(venue_of(core, d)).or_default() += 1;
     }
@@ -91,7 +92,7 @@ pub(super) async fn finish(core: &Core, asset: &Asset, pass: Pass, limit: Option
             due
         };
         if due {
-            let key = format!("signal_timeout:{}", v.0);
+            let key = format!("signal_timeout:{v}");
             core.inner.last_reject.close(&core.inner.deps.journal, &key).await;
         }
     }
@@ -99,7 +100,7 @@ pub(super) async fn finish(core: &Core, asset: &Asset, pass: Pass, limit: Option
 
 /// Строка core.signal_timeout площадки. Принимает: ядро, монету, площадку, (не начато, срезано или жива), срок.
 /// Ошибок нет.
-async fn note(core: &Core, asset: &Asset, v: &VenueId, (ns, cut): (usize, usize), t: Duration) {
+async fn note(core: &Core, asset: &Asset, v: &str, (ns, cut): (usize, usize), t: Duration) {
     let (alive, oldest) = signal_deadline::detached();
     let oldest_s = oldest.map_or(0.0, |d| d.as_secs_f64());
     let base = format!(
@@ -120,16 +121,16 @@ async fn note(core: &Core, asset: &Asset, v: &VenueId, (ns, cut): (usize, usize)
     let n = Note {
         level: Level::Warn,
         kind: KIND,
-        venue: Some(&v.0),
+        venue: Some(v),
         exact: shape.clone(),
         shape,
         message: text,
         data: Some(data),
     };
-    let key = format!("signal_timeout:{}", v.0);
+    let key = format!("signal_timeout:{v}");
     let every = super::candidates::flush_every(core);
     let noted = core.inner.last_reject.note(&core.inner.deps.journal, &key, n, every).await;
     if noted == super::reject_log::Noted::New {
-        core.inner.deps.notify(KIND, Some(&v.0), &tg).await;
+        core.inner.deps.notify(KIND, Some(v), &tg).await;
     }
 }

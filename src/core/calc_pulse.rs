@@ -27,7 +27,6 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::core::types::VenueId;
 use crate::gateway::cpu_budget::{self, CpuSnap};
 use crate::gateway::wait_board::{self, QueueSnap};
 use crate::settings::read::At;
@@ -72,13 +71,13 @@ pub fn calc_done() {
 }
 
 /// Итог прохода монеты по площадкам: посчитано, отложено по сроку (не начато, срезано). Ошибок нет.
-pub fn dirs(ready: &BTreeMap<VenueId, usize>, late: &BTreeMap<VenueId, (usize, usize)>) {
+pub fn dirs(ready: &BTreeMap<String, usize>, late: &BTreeMap<String, (usize, usize)>) {
     let mut m = dirs_lock();
     for (v, n) in ready {
-        m.entry(v.0.clone()).or_default()[0] += *n as u64;
+        m.entry(v.clone()).or_default()[0] += *n as u64;
     }
     for (v, (a, b)) in late {
-        m.entry(v.0.clone()).or_default()[1] += (*a + *b) as u64;
+        m.entry(v.clone()).or_default()[1] += (*a + *b) as u64;
     }
 }
 

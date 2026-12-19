@@ -14,6 +14,7 @@ pub mod abi;
 pub mod code;
 pub mod deploy;
 pub mod deploy_gate;
+pub mod exec_set;
 pub mod onchain;
 pub mod records;
 #[cfg(test)]

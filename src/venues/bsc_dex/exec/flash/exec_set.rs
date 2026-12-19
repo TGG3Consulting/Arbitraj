@@ -1,0 +1,48 @@
+//! Файл: venues/bsc_dex/exec/flash/exec_set.rs
+//! Что делает: решение 579, этап 4 (поручение координатора: займ и с исполнителем v7 решения 584) — коды исполнителя,
+//! которые конструктор заёмщика FlashCycle развернёт внутри для версии dex.executor_deploy_version: SHA-256 фронта и
+//! доп. кодов в порядке таблицы коллектора tools/flash_record/flash_versions.py (фронт, затем доп. коды). Запись живой
+//! симуляции (поле executor_runtime_sha256) принимается только при совпадении этого списка (deploy_gate.rs): запись,
+//! снятая на другом коде исполнителя той же версии, займ не открывает. ЕДИНСТВЕННАЯ точка версий займа: v7 (решение
+//! 584: фронт contracts/out/v7/ArbExecutor.bin-runtime, движок v7/ArbExecutorV6Engine.bin-runtime = v6 побайтно, модуль
+//! v7/ArbExecutorV7Native.bin-runtime) добавляет сюда одну ветку V7 → [фронт, движок, модуль] вместе с Version::V7;
+//! до неё версия без ветки — None (запись не принимается, развёртывание закрыто — «ждёт записи»).
+//! Кто вызывает: exec/flash/deploy_gate.rs, exec/flash/records_tests.rs.
+//! От чего зависит: exec/executor/code.rs (runtime_sha256_of, engine_sha256_v6 — хеши из *.sha256 артефактов).
+//! Настройки: нет.
+
+use super::super::executor::code::{self as exec_code, Version};
+
+/// Что делает: SHA-256 кодов исполнителя версии v внутри заёмщика [фронт, доп. коды]. None — версия займом не
+/// поддержана или артефакт без записанного хеша. Ошибок нет.
+pub fn runtime_set(v: Version) -> Option<Vec<&'static str>> {
+    match v {
+        Version::V5 => Some(vec![exec_code::runtime_sha256_of(Version::V5)?]),
+        Version::V6 => Some(vec![exec_code::runtime_sha256_of(Version::V6)?, exec_code::engine_sha256_v6()?]),
+        _ => None,
+    }
+}
+
+/// Что делает: список записи совпал со списком версии (порядок важен, регистр hex — нет). Ошибок нет.
+pub fn matches(v: Version, list: &[String]) -> bool {
+    runtime_set(v).is_some_and(|want| {
+        want.len() == list.len() && want.iter().zip(list).all(|(w, h)| w.eq_ignore_ascii_case(h))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Хеши — из записанных *.sha256 артефактов: v5 — фронт, v6 — фронт и движок; прочие версии займом не открываются.
+    #[test]
+    fn sets_by_version() {
+        assert_eq!(runtime_set(Version::V5).map(|l| l.len()), Some(1));
+        assert_eq!(runtime_set(Version::V6).map(|l| l.len()), Some(2));
+        assert!(runtime_set(Version::V4).is_none());
+        let v6: Vec<String> = runtime_set(Version::V6).unwrap().iter().map(|s| s.to_uppercase()).collect();
+        assert!(matches(Version::V6, &v6));
+        assert!(!matches(Version::V6, &v6[..1]));
+        assert!(!matches(Version::V5, &v6[..1]), "фронт v6 — не код v5");
+    }
+}

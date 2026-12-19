@@ -19,7 +19,7 @@ use serde::Deserialize;
 use super::super::super::ctx::Ctx;
 use super::super::executor::code::{self as exec_code, Version};
 use super::super::executor::live_proof;
-use super::{code, records};
+use super::{code, exec_set, records};
 
 /// Сводка записи (summary.json коллектора tools/flash_record/flash_sim.py).
 #[derive(Debug, Deserialize)]
@@ -30,15 +30,19 @@ pub struct Summary {
     /// Версия исполнителя внутри заёмщика в симуляции (--version коллектора: v5 / v6).
     #[serde(default)]
     pub executor_version: Option<String>,
+    /// SHA-256 кодов исполнителя в симуляции [фронт, доп. коды] (flash_versions.py; сверка — exec_set.rs).
+    #[serde(default)]
+    pub executor_runtime_sha256: Vec<String>,
     pub cases: Vec<Case>,
 }
 
 impl Summary {
-    /// Что делает: запись про эту сеть, этот код заёмщика и эту версию исполнителя. Ошибок нет.
+    /// Что делает: запись про эту сеть, этот код заёмщика, эту версию и этот код исполнителя. Ошибок нет.
     fn fits(&self, chain: u64, sha: &str, v: Version) -> bool {
         self.chain_id == chain
             && self.flash_runtime_sha256.eq_ignore_ascii_case(sha)
             && self.executor_version.as_deref().and_then(Version::parse) == Some(v)
+            && exec_set::matches(v, &self.executor_runtime_sha256)
     }
 }
 
@@ -145,12 +149,17 @@ mod tests {
         let sha = "ab".repeat(32);
         let v5 = Some(Version::V5);
         assert!(refusal_for(&[], Some(56), Some(&sha), v5).is_some_and(|w| w.contains("записи нет")));
-        let rec = |chain: u64, ok: bool, ver: &str| {
+        let set = |v: Version| serde_json::to_string(&exec_set::runtime_set(v).unwrap()).unwrap();
+        let rec = |chain: u64, ok: bool, ver: &str, codes: String| {
             format!(
-                r#"{{"chain_id":{chain},"flash_runtime_sha256":"{sha}","block":1,"executor_version":"{ver}","cases":[{{"lender":"aave_v3 0x01","ok":{ok},"cycle_done":{ok},"profit_ok":{ok},"why":"откат"}}]}}"#
+                r#"{{"chain_id":{chain},"flash_runtime_sha256":"{sha}","block":1,"executor_version":"{ver}","executor_runtime_sha256":{codes},"cases":[{{"lender":"aave_v3 0x01","ok":{ok},"cycle_done":{ok},"profit_ok":{ok},"why":"откат"}}]}}"#
             )
         };
-        let (good, bad, other, v6) = (rec(56, true, "v5"), rec(56, false, "v5"), rec(1, true, "v5"), rec(56, true, "v6"));
+        let (s5, s6) = (set(Version::V5), set(Version::V6));
+        let (good, bad, other) = (rec(56, true, "v5", s5.clone()), rec(56, false, "v5", s5.clone()), rec(1, true, "v5", s5));
+        let (v6, alien) = (rec(56, true, "v6", s6.clone()), rec(56, true, "v5", s6));
+        assert!(refusal_for(&[&alien], Some(56), Some(&sha), v5).is_some(), "код исполнителя не тот — запрет");
+        assert!(refusal_for(&[&v6], Some(56), Some(&sha), Some(Version::V6)).is_none());
         assert!(refusal_for(&[&good], Some(56), Some(&sha), v5).is_none());
         assert!(refusal_for(&[&bad], Some(56), Some(&sha), v5).is_some_and(|w| w.contains("откат")));
         assert!(refusal_for(&[&other], Some(56), Some(&sha), v5).is_some());

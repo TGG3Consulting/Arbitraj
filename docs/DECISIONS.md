@@ -2038,4 +2038,11 @@ core/sub_state.rs:52-55): заёмщик и исполнитель отвеча�
 - cc 12: экраны глубин пулов и графа в П — вселенная (venue_screen.rs); классы исполнителя (dex_executor_classes) — под
   сторожем Т8, не меняются.
 - Новых настроек нет. FIRST_RUN (F16) и памятка (п. 3) — порядок развёртывания заёмщика.
+- Займ и v7 (решение 584, отдельный коммит): запись привязана ещё и к коду исполнителя внутри — поле
+  executor_runtime_sha256 [фронт, доп. коды] = exec/flash/exec_set.rs runtime_set(версия) (v5 — фронт, v6 — фронт и
+  движок; v7 — ветка [фронт, движок, модуль] добавляется вместе с Version::V7 в 584, до неё запись v7 не принимается).
+  Коллектор: таблица версий tools/flash_record/flash_versions.py (v7: out/v7/ArbExecutor, ArbExecutorV6Engine,
+  ArbExecutorV7Native; слоты engine / native4 по раскладке, фронт.create(1) / (2)), круг — `--step` (нативный шаг V4 —
+  data v4key=…), `--min-out`, `--fund`; scripts/record_flash_sim.py — `--version v7`, `--step`, `--min-out-whole`,
+  `--fund-whole`, `--extra-code`.
 

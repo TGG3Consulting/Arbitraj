@@ -104,9 +104,9 @@ fn not_started_only_when_live() {
     let mut s = State::default();
     assert_eq!(
         step(&mut s, attach(false, false, false)),
-        (Act::Nothing, None)
+        (Act::Refuse, None)
     );
-    assert_eq!((s.mode, s.told_wait), (Mode::Wait, false));
+    assert_eq!((s.mode, s.told_wait, s.attached), (Mode::No, false, false));
     assert_eq!(
         step(&mut s, attach(false, true, true)),
         (Act::Nothing, Some(Note::NotStarted))

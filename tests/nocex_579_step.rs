@@ -118,11 +118,11 @@ fn t1b_g4_dex_off_no_place_any_order() {
         (Act::StopMarket { then_p: false }, None)
     );
     assert_eq!(s.mode, Mode::No);
-    // И6: attach выключенной площадки — ЖДЁТ без задач и без записей.
+    // И6: attach выключенной площадки — НЕТ, отказ ядру (этап 2, Н1), без задач и без записей.
     let mut s = State::default();
     assert_eq!(
         step(&mut s, attach(true, false, false)),
-        (Act::Nothing, None)
+        (Act::Refuse, None)
     );
-    assert_eq!(s.mode, Mode::Wait);
+    assert_eq!((s.mode, s.attached), (Mode::No, false));
 }

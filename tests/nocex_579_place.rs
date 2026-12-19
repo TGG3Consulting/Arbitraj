@@ -108,7 +108,8 @@ async fn real_g1_attach_same_and_new_channel_detach() {
 async fn real_t1b_dex_off_no_tasks_no_started() {
     let (p, subs, tx, _rx) = live().await;
     set(&p, "venue.enabled", json!(false)).await;
-    subs.attach_place(&p, tx.clone(), true).await.unwrap();
+    // Этап 2 (Н1): не жива — отказ ядру, «прикреплена» не запоминается (ядро повторит на пересборке).
+    assert!(subs.attach_place(&p, tx.clone(), true).await.is_err());
     subs.subscribe(&p, vec![], tx.clone()).await.unwrap();
     subs.detach_place(&p).await.unwrap();
     assert_eq!(subs.place().snapshot().1, 0);

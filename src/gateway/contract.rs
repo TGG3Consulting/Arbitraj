@@ -371,7 +371,7 @@ pub trait Venue: Send + Sync {
     /// Решение 579: прикрепить Площадку DEX — голова, канал ядра, кошельки, чаевые, книги RFQ без рыночной подписки
     /// (venues/bsc_dex/place.rs). Ядро зовёт у живой площадки DEX при смене пары (жива, cexless) — core/place_attach.rs;
     /// cexless — у сети нет живой биржи со строкой маппинга на этой DEX. Принимает: канал событий ядра, cexless.
-    /// По умолчанию (биржи) — Ok, ничего. Ошибок у bsc_dex нет.
+    /// По умолчанию (биржи) — Ok, ничего. Ошибки bsc_dex: NotApplicable — площадка не жива (ядро повторит).
     async fn attach_place(
         &self,
         _out: mpsc::Sender<MarketEvent>,

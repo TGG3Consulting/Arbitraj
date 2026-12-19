@@ -198,7 +198,7 @@ impl Venue for BscDex {
     }
 
     /// Решение 579: прикрепить Площадку DEX (resubscribe.rs place) — канал ядра; cexless — у сети нет живых бирж.
-    /// Ошибок нет.
+    /// Ошибки: NotApplicable — площадка не жива (этап 2, Н1; ядро повторит на пересборке).
     async fn attach_place(
         &self,
         out: mpsc::Sender<MarketEvent>,

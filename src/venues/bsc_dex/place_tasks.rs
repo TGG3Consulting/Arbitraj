@@ -22,7 +22,7 @@
 use tokio::sync::mpsc;
 
 use crate::core::types::Asset;
-use crate::gateway::errors::GatewayResult;
+use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 use crate::venues::bsc_dex::parts::Parts;
@@ -31,7 +31,8 @@ use super::super::Subs;
 use super::{Act, Ev, Note, alive, handed, step, subscribed, text};
 
 impl Subs {
-    /// Что делает: прикрепить Площадку (ядро). Принимает: состояние адаптера, канал ядра, cexless. Ошибок нет.
+    /// Что делает: прикрепить Площадку (ядро). Принимает: состояние адаптера, канал ядра, cexless. Ошибки: NotApplicable —
+    /// площадка не жива (Н1: ядро не запоминает «прикреплена», повтор — на пересборке).
     pub async fn attach_place(
         &self,
         p: &Parts,
@@ -64,6 +65,10 @@ impl Subs {
             _ => {}
         }
         self.after(p, note).await;
+        if act == Act::Refuse {
+            let why = "площадка DEX выключена (venue.enabled = нет) — Площадка не прикреплена";
+            return Err(p.ctx.err(ErrorCode::NotApplicable, why));
+        }
         Ok(())
     }
 

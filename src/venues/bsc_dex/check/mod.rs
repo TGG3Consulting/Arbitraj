@@ -55,6 +55,7 @@ pub mod quoter_fee_batch;
 pub mod quoter_fee_pair;
 pub mod quoter_fee_rule;
 pub mod quoter_fee_sums;
+pub mod quoter_known;
 pub mod quoter_memory_fix;
 pub mod quoter_memory_note;
 pub mod quoter_noblock;

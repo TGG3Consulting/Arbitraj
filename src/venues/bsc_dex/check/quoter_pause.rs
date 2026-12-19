@@ -159,6 +159,10 @@ pub async fn alert(p: &Pools, e: &Entry, side: Side, v: &Verdict, c: Change) {
         Change::Paused => (Level::Error, CODE_PAUSED),
         Change::Resumed => (Level::Info, CODE_RESUMED),
     };
+    // Решение 581 (Г3, И6): снятие — сначала отметка K, потом сообщение; пауза — сначала сообщение, потом K.
+    if c == Change::Resumed {
+        super::quoter_known::mark(p, e, side, false).await;
+    }
     p.ctx
         .log(level, "dex.quoter_pause", msg.clone(), None)
         .await;
@@ -168,4 +172,7 @@ pub async fn alert(p: &Pools, e: &Entry, side: Side, v: &Verdict, c: Change) {
         text: msg,
     };
     let _ = p.out.send(ev).await;
+    if c == Change::Paused {
+        super::quoter_known::mark(p, e, side, true).await;
+    }
 }

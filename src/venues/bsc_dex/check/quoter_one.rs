@@ -85,6 +85,8 @@ pub async fn run_one(
     let mut reprobed = None;
     // Стороны — независимо (решение 73): сторона сверяется, когда она глубокая; мелкая — без итога, другая не меняется.
     let mut now = p.checks.pool(r).quoter;
+    // Решение 581 (Г3): пауза, известная до перезапуска, — флаг стороны без нового алерта (check/quoter_known.rs).
+    super::quoter_known::seed(p, &e, &mut now);
     for side in [Side::Buy, Side::Sell] {
         let deep = match &dec {
             Ok(dec) => select::deep_side(

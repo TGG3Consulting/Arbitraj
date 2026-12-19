@@ -62,8 +62,8 @@ pub async fn subscribe(
     let per = subs::per_sub(&p.ctx)?;
     // Без опроса блоков нет свежести — подписка не начинается, ядро повторит её после задания настройки.
     super::super::node::heads::poll_every(&p.ctx)?;
-    // Узел отвечает — иначе подписка не начинается (ядро повторит).
-    let _: U64 = rpc::call(&p.ctx, "eth_blockNumber", json!([])).await?;
+    // Узел отвечает — иначе подписка не начинается (ядро повторит); отказ — уведомление (TASKS №167, node/head_dead.rs).
+    let _: U64 = p.heads.stall.at_subscribe(&p.ctx, rpc::call(&p.ctx, "eth_blockNumber", json!([])).await).await?;
     let mut tasks = vec![tokio::spawn(p.heads.clone().run(p.ctx.clone()))];
     // Фоновый прогрев цены газа и времени блока (решение 89): расчёт читает тёплый кэш, а не тянет узел сам.
     tasks.push(tokio::spawn(super::super::quote::warm::run(

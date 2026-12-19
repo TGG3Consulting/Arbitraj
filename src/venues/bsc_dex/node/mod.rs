@@ -17,6 +17,7 @@ mod endpoint_chain;
 pub mod events_lag;
 pub mod failover;
 pub mod head_age;
+pub mod head_dead;
 pub mod head_stall;
 pub mod head_stall_send;
 pub mod head_stall_text;

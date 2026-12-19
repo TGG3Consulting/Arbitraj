@@ -879,7 +879,9 @@ impl Venue for BscDex {
         p: &crate::gateway::pending::PendingRef,
     ) -> GatewayResult<Option<crate::core::types::CycleTradeResult>> {
         self.p.ctx.bound()?;
-        scope(Class::Trade, super::resolve_cycle::cycle(&self.p, req, p)).await
+        // Решение 579 (cc 3, Р4-Б1): в П — голова окружения цикла (cycle_parts.rs resolve_parts), иначе Parts как есть.
+        let parts = self.p.resolve_parts();
+        scope(Class::Trade, super::resolve_cycle::cycle(&parts, req, p)).await
     }
 
     /// Сухая сделка цикла (решение 124) — exec/cycle_dry.rs: сборка как у сделки и eth_simulateV1, ничего не уходит.

@@ -43,6 +43,26 @@ pub const MARGIN: &str = "dex.oracle_fresh_margin_s";
 /// Код события уведомлений «цена оракула пула устарела / снова свежая» (notify/catalog.rs).
 pub const CODE: &str = "dex.oracle_stale";
 
+/// Что делает: состояние пары оракульного AMM на блоке (load.rs state, решение 585 ч. 4): BrownFi —
+/// brownfi_ladder.rs, Nabla — nabla.rs. Принимает: как load.rs state. Ошибки: как у загрузчиков.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn load(ctx: &Ctx, tokens: &super::super::tokens::Tokens, reg: &super::registry::Registry, f: &super::families::Family,
+    pool: Address, pair: (Address, Address), counter: Address, block: u64) -> GatewayResult<super::load::Loaded> {
+    let state = if f.variant.brownfi() {
+        Box::pin(super::brownfi_ladder::load(ctx, tokens, reg, f, pool, pair, counter, block)).await?
+    } else {
+        Box::pin(super::nabla::load(ctx, tokens, reg, f, pool, pair, counter, block)).await?
+    };
+    Ok(super::load::Loaded { state, ticks: None, bins: None, fee_pips: None })
+}
+
+/// Что делает: настройки, без которых вид оракульного AMM не подключается (families.rs required). Ошибок нет.
+pub fn required(v: super::family_variant::Variant) -> Vec<&'static str> {
+    let mut l = vec!["dex.factory", "dex.factory_runtime_hash", "dex.pmm_ladder_usd", MARGIN, "dex.router", "dex.module_runtime_hashes"];
+    if v == super::family_variant::Variant::Nabla { l.extend(["dex.pmm_pool", "dex.oracle"]) } else { l.push(super::brownfi_ladder::STEPS) }
+    l
+}
+
 /// Что делает: заголовок блока — канонический селектор для eth_call (хеш, как nami::block) и время блока. Принимает:
 /// окружение, тег блока. Возвращает: (селектор, время, с). Ошибки: узел; BadResponse — время не число.
 pub async fn header(ctx: &Ctx, tag: &str) -> GatewayResult<(Value, u64)> {

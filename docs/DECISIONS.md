@@ -2044,6 +2044,18 @@ Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); сняти
   Факт 19.12 (публичный RPC): квотер Nabla откатывает все 24 пробы, цена Pyth у BrownFi старше 4 месяцев — при ответе А
   обе DEX сейчас не котируются. Пары: Nabla — PoolRef::Multi { роутер, токены } вопросом getRouterAssets у Portal
   (factory_ask Q::Nabla), во вселенной — тем же вопросом (universe_asks, gap); BrownFi — getPair фабрики и allPairs.
+- **Критика реализации (critique-newfam-impl.md), суд:** (1) Н9 — файлы > 200 строк нетто ≤ 0 выносом:
+  core/types/pool_oracle.rs (OraclePmmData, LadderPoint, OracleStale; конструкции — `..Default::default()`),
+  settings/catalog/dex_oracle.rs, exec/executor/entry_module.rs, pools/{factory_ask_name, factory_tiers,
+  families_direct, family_variant_of, events_topics}.rs, загрузка Stabull — stabull_quotes::load; (2) модули проверены
+  до развёртывания: tools/arbitrum_record/modules_sim.py (eth_simulateV1: модуль создан из сборки, вход — подменой
+  слота), запись 19.12 публичного узла tests/data/arbitrum_modules_sim_2026-12-19 — откаты (цены устарели), вход
+  цел, на модуле ничего; тест tests/arbitrum_modules_sim.rs (успех — «нет записи»); (3) Nabla: Router.oracleAdapter()
+  = dex.oracle на том же блоке, иначе пул не берётся/недостоверен со своей причиной (сейчас 0x4497…6e3f ≠ Pyth Adapter V2
+  — Nabla не подключается); (4) сторож tests/record_ignore_guard.rs — по имени теста: строка на каждую функцию с меткой
+  «нет записи» (66 строк), условия Exists / Contains (tweak, tweak_v1, swap_ok) / NewerThan (TWAMM Ekubo); мелкие —
+  dex.oracle_amm_search_steps с пределом 255 в каталоге и проверкой 1…255 в лесенке; ключ закреплённого крючка не той
+  формы (launch_keys.rs) — причина в журнал.
 
 **Решение 585, часть 4 — суд 19.12.2026 по вопросам 437.** (1) send.max_wait_blocks, send.bundle_max_blocks,
 send.cancel_gas_bump_pct, send.cancel_max_gas_gwei, send.cancel_max_attempts у площадки с dex.gas_mode = eip1559_l1 не

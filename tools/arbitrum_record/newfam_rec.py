@@ -2,7 +2,7 @@
 Что делает: решение 585 ч. 4 (новые семейства DEX Arbitrum, проект newfam §10) — общее для записей alphix.py,
   books.py, oracle_amm.py, rfq_txs.py: узел ТОЛЬКО на чтение (белый список методов: eth_blockNumber, eth_call,
   eth_getCode, eth_getLogs, eth_getBlockByNumber, eth_getTransactionByHash, eth_getTransactionReceipt,
-  eth_getStorageAt; eth_sendRawTransaction и любые иные методы — отказ до сети) с пределом запросов в секунду (--rps),
+  eth_getStorageAt, eth_simulateV1 — симуляция без отправки; eth_sendRawTransaction и любые иные методы — отказ до сети) с пределом запросов в секунду (--rps),
   папка записи tests/data/arbitrum_<имя>_<дата>, запись JSON, журнал всех запросов (raw_rpc.json).
   Ключей, подписей, транзакций нет; секреты не читаются.
 Кто вызывает: tools/arbitrum_record/{alphix, books, oracle_amm, rfq_txs}.py.
@@ -17,13 +17,14 @@ import time
 
 import recnode
 from curve_crypto_rpc import keccak256
-from v4live_rpc import Node, ad, adr, sel, topic, w, word  # noqa: F401 — реэкспорт для скриптов записи
+from v4live_rpc import Node, ad, adr, mapslot, sel, topic, w, word  # noqa: F401 — реэкспорт для скриптов записи
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 # Только чтение: методы, которые скриптам записи разрешено вызывать.
 READ_ONLY = {"eth_blockNumber", "eth_call", "eth_getCode", "eth_getLogs", "eth_getBlockByNumber",
-             "eth_getTransactionByHash", "eth_getTransactionReceipt", "eth_getStorageAt", "eth_chainId"}
+             "eth_getTransactionByHash", "eth_getTransactionReceipt", "eth_getStorageAt", "eth_chainId",
+             "eth_simulateV1"}  # симуляция поверх блока: транзакция в сеть не уходит
 
 
 class ReadNode(Node):

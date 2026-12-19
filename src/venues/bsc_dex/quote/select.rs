@@ -80,13 +80,9 @@ pub fn usable_with(
     if !e.valid {
         return Err("данные пула недостоверны (обрыв или перечитывание)".into());
     }
-    // Решение 585 ч. 4 (Р1): цена оракула устарела — своя причина раньше общей «пустой пул».
-    if let Some(why) = super::super::pools::oracle_fresh::why(e) {
-        return Err(why);
-    }
-    // Пустой пул — по живому состоянию, не дожидаясь сверки с квотером (quote/emptiness.rs).
-    if super::emptiness::empty(e) {
-        return Err(super::emptiness::EMPTY.into());
+    // Пустой пул — по живому состоянию, не дожидаясь сверки с квотером (quote/emptiness.rs); раньше — своя причина
+    if let Some(why) = super::super::pools::oracle_fresh::why(e).or_else(|| super::emptiness::empty(e).then(|| super::emptiness::EMPTY.into())) {
+        return Err(why); // «цена оракула устарела» (решение 585 ч. 4, Р1)
     }
     // Ревью 273: предел цены газа фабрики пары Solidly (usdfi maxGasPrice) ниже плановой цены газа выбора маршрута —
     // обмен откатился бы; пул исключается при выборе, как пул на паузе (а не после выбора маршрута).

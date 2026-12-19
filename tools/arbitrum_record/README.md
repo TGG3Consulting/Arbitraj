@@ -229,3 +229,9 @@ api.geckoterminal.com). Тест — `tests/arbitrum_ramses_live.rs` (снять
 (exec_v5_live.pick / empty / fail, v4live_mgr, v4live_cases, v4live_slots, v4live_write): `v4live_mgr.bv3_pools` берёт списки фабрик и
 крючков из `a.bv3_lists` (профиль balancer-v3-<сеть> в config/first_run_dex.json), если они заданы; `v4live_write.write` — поля
 `net` (имя сети в README) и `script_path`. Запись Arbitrum без этих полей — как была.
+
+**Решение 585 ч. 4 — новые семейства (record_steps_newfam.py).** Только чтение (newfam_rec.py: белый список методов,
+`--rps`; eth_simulateV1 — симуляция без отправки): `alphix.py` (R1), `oracle_amm.py --which nabla|brownfi` (R3),
+`modules_sim.py` — модули шага NablaModule / BrownFiModule до развёртывания (создание из contracts/out/newfam в
+eth_simulateV1, вход — подменой слота баланса, approve → [quote] → swap → балансы и газ). Команда:
+`python3 tools/arbitrum_record/record_all.py --rpc <узел Arbitrum> --only alphix,nabla,brownfi,modules_sim,first_run_codes`.

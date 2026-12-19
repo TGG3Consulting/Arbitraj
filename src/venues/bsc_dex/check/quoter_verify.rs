@@ -137,7 +137,7 @@ pub async fn verify(
         });
     }
     let fresh: &Entry = match head.as_ref() {
-        Some(Head::Ready { entry, .. }) => &**entry,
+        Some(Head::Ready { entry, .. }) => entry,
         Some(Head::NoBlock(why)) => return Verdict::NoBlock(why.clone()),
         Some(Head::Fail(f)) => return Verdict::Fail(f.clone()),
         None => return Verdict::NoBlock(format!("{NOT_CHECKED}: голова не прочитана")),

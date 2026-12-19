@@ -3,6 +3,7 @@
 //! (реализация объявлений шлюза dex_borrower_quote / dex_borrower_deploy / check_borrower; venue.rs — вызовы) и сухая
 //! сделка цикла займа (dex_dry_cycle при cycle.flash). Оценка — класс Check, развёртывание — Trade (как исполнитель,
 //! venue.rs dex_executor_*); действие с деньгами — только кошельком счёта (Ctx::bound) и по подтверждению человека.
+//! Решение 579 (этап 2, cc 4): заёмщик — cycle_parts.rs cycle_way (в П — котировка и окружение циклов, иначе прежние).
 //! Кто вызывает: venue.rs.
 //! От чего зависит: exec/flash/{deploy, onchain}.rs, exec/cycle_dry_flash.rs, parts.rs.
 //! Настройки: через вызываемые — dex.native_wrapped, dex.executor_deploy_version, dex_dex.lenders, send.*.
@@ -21,14 +22,14 @@ impl BscDex {
     /// Что делает: оценка развёртывания заёмщика (ничего не отправляет). Ошибки: кошелёк не выбран, ключ, каналы, узел.
     pub(super) async fn borrower_quote(&self) -> GatewayResult<ExecutorDeployQuote> {
         self.p.ctx.bound()?;
-        let (q, env) = (self.p.quoting(), self.p.env());
+        let (q, env) = self.p.cycle_way()?; // Решение 579 (cc 4): в П — путь циклов, иначе прежние quoting / env.
         scope(Class::Check, exec::flash::deploy::quote(&q, &env)).await
     }
 
     /// Что делает: развёртывание заёмщика по подтверждению (SHA-256 и обёртка из оценки). Ошибки: как flash::deploy.
     pub(super) async fn borrower_deploy(&self, sha256: String, wnative: Address) -> GatewayResult<ExecutorDeployed> {
         self.p.ctx.bound()?;
-        let (q, env) = (self.p.quoting(), self.p.env());
+        let (q, env) = self.p.cycle_way()?; // Решение 579 (cc 4): в П — путь циклов, иначе прежние quoting / env.
         scope(Class::Trade, exec::flash::deploy::deploy(&q, &env, &self.p.nonces, (&sha256, wnative))).await
     }
 

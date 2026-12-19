@@ -908,7 +908,11 @@ impl Venue for BscDex {
     /// Оценка развёртывания исполнителя ArbExecutor (решение 122, часть X): газ, цена, стоимость, будущий адрес — ничего не
     /// отправляет. Ошибки: ключ кошелька, каналы, узел.
     async fn dex_executor_quote(&self) -> GatewayResult<crate::core::types::ExecutorDeployQuote> {
-        // Решение 579: прежнее тело — venue_executor.rs executor_quote_market (дословно, под сторожем Т8).
+        // Решение 579 (cc 4, Н6): в П и при передаче — путь циклов (venue_executor.rs executor_quote_place); иначе
+        // прежнее тело — executor_quote_market (дословно, под сторожем Т8).
+        if self.p.place.is_p() || self.p.place.handing() {
+            return self.executor_quote_place().await;
+        }
         self.executor_quote_market().await
     }
 
@@ -933,7 +937,10 @@ impl Venue for BscDex {
         sha256: String,
         wnative: alloy_primitives::Address,
     ) -> GatewayResult<crate::core::types::ExecutorDeployed> {
-        // Решение 579: прежнее тело — venue_executor.rs executor_deploy_market (дословно, под сторожем Т8).
+        // Решение 579 (cc 4, Н6): в П и при передаче — путь циклов (executor_deploy_place); иначе прежнее тело.
+        if self.p.place.is_p() || self.p.place.handing() {
+            return self.executor_deploy_place(sha256, wnative).await;
+        }
         self.executor_deploy_market(sha256, wnative).await
     }
 

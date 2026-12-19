@@ -6,6 +6,7 @@
 //!   через ликвидную монету сети (bases_liquid.rs list): расчётная → ликвидная (from_usdt) → встречный (лучший пул пары
 //!   ликвидная — встречный, quote/rate.rs best_in: только достоверные и не спящие пулы); из ликвидных — наименьшая сумма
 //!   (осторожно). Без этого монета вселенной без пула к расчётной монете не проверялась бы никогда (круг ждёт налогов).
+//!
 //! Кто вызывает: check/{taxes, quoter_verify, pass_probe, hooks_probe}.rs, quote/side_fit.rs.
 //! От чего зависит: quote/{rate, bases_liquid}.rs, pools/registry.rs, ctx.rs.
 //! Настройки: через bases_liquid — dex.native_wrapped, dex_dex.proceeds_token [площадка DEX]; dex.v2_fee_pct (pool_quote).

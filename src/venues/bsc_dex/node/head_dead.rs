@@ -5,7 +5,8 @@
 //! подписка снова дошла до узла. Ядро повторяет подписку только по толчку пересборки (core/rebuild.rs), а не по
 //! таймеру, поэтому порог простоя не ждётся: сообщение — при первом отказе. Работает, как и head_stall.rs, только при
 //! заданном bsc.node_stall_alert_s; коды событий — те же (включение на экране «Уведомления» прежнее).
-//! «Сообщено» ставится только после ушедшего события; журнал venue.head_stall — один раз на переход.
+//! «Сообщено» ставится только после ушедшего события; журнал venue.head_stall — один раз на переход. Простой номера
+//! уже сообщён (head_stall.rs: узел завис после подписки, пересборка упала) — второго dex.node_stalled нет.
 //! Кто вызывает: pools/market.rs subscribe. От чего зависит: node/head_stall.rs (Stall, коды, порог),
 //! node/head_stall_send.rs (отправка), storage/journal.
 //! Настройки: bsc.node_stall_alert_s (включатель, значение не используется).
@@ -54,7 +55,12 @@ impl Stall {
     /// Возвращает: тот же ответ (вызывающий решает по нему, начинать ли подписку).
     pub async fn at_subscribe<T>(&self, ctx: &Ctx, answer: GatewayResult<T>) -> GatewayResult<T> {
         let error = answer.as_ref().err().map(|e| e.message.clone());
+        // Простой номера уже сообщён (head_stall.rs) — второго «узел встал» нет; «снова идут» пришлёт head_stall.
+        let stalled = error.is_some() && self.stalled().await;
         let mut st = self.dead.lock().await;
+        if stalled && !st.told {
+            return answer;
+        }
         let (next, change) = decide(st.told, error.is_none(), Stall::limit(ctx).is_some());
         let Some(down) = change else {
             (st.told, st.said) = (next, false);

@@ -116,6 +116,11 @@ impl Stall {
         *self.out.lock().unwrap_or_else(|p| p.into_inner()) = Some(out);
     }
 
+    /// Простой номера уже сообщён (node/head_dead.rs: второе «узел встал» при неудачной пересборке не шлётся).
+    pub(super) async fn stalled(&self) -> bool {
+        self.state.lock().await.told.is_some()
+    }
+
     /// Порог простоя из настройки (задача t122, п. 5: круг опроса читает его ДО fresh()). Принимает: окружение.
     /// Возвращает: секунды; None — не задан (или не читается) — функции нет. Ошибок нет.
     pub fn limit(ctx: &Ctx) -> Option<u64> {

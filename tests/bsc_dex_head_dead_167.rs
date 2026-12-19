@@ -17,8 +17,8 @@ use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::node::head_dead::decide;
 use arb::venues::bsc_dex::node::head_stall::{CODE_RESUMED, CODE_STALLED, SETTING, Stall};
 
-async fn ctx() -> Ctx {
-    let d = std::env::temp_dir().join(format!("arb-head-dead-{}", std::process::id()));
+async fn ctx(tag: &str) -> Ctx {
+    let d = std::env::temp_dir().join(format!("arb-head-dead-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let db = Db::open(&d.join("t.sqlite")).unwrap();
@@ -80,7 +80,7 @@ fn transitions() {
 
 #[tokio::test]
 async fn one_event_each_way() {
-    let ctx = ctx().await;
+    let ctx = ctx("one").await;
     let st = Stall::default();
     assert!(st.at_subscribe(&ctx, refused().await).await.is_err());
     assert!(said(&ctx).await.is_empty(), "порог не задан — как раньше");
@@ -107,4 +107,24 @@ async fn one_event_each_way() {
     assert_eq!(j.iter().filter(|m| m.starts_with("Узел BSC: не ответил при подписке")).count(), 1, "{j:?}");
     assert_eq!(j.iter().filter(|m| m.starts_with("Узел BSC: блоки снова идут")).count(), 1, "{j:?}");
     assert_eq!(j.iter().filter(|m| m.contains("не ушло")).count(), 1, "{j:?}");
+}
+
+/// Критика хвостов (№167): узел завис после подписки (head_stall уже сообщил «блок не растёт»), пересборка подписки
+/// упала на eth_blockNumber — второго dex.node_stalled нет.
+#[tokio::test]
+async fn no_second_stall_after_head_stall() {
+    let ctx = ctx("after-stall").await;
+    ctx.settings.set(SETTING, Scope::Global, Some(json!(60)), "тест").await.unwrap();
+    let (tx, mut rx) = mpsc::channel(8);
+    let st = Stall::default();
+    st.set_out(tx);
+    let head = arb::venues::bsc_dex::node::heads::Head {
+        number: block(),
+        received_at: chrono::Utc::now() - chrono::Duration::minutes(2),
+    };
+    st.step(&ctx, Some(head), None, None, None).await;
+    let MarketEvent::Notice { code, .. } = rx.try_recv().unwrap() else { panic!("не Notice") };
+    assert_eq!(code, CODE_STALLED);
+    assert!(st.at_subscribe(&ctx, refused().await).await.is_err());
+    assert!(rx.try_recv().is_err(), "второго «узел встал» нет");
 }

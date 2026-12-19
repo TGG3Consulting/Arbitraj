@@ -24,7 +24,9 @@
 //! От чего зависит: check/tax_pass.rs, check/taxes.rs, check/recheck.rs, check/tax_wallet.rs, pools/listen.rs (Pools), pools/progress.rs.
 //! Решение 333 (ревью Б2): «не проверена» в начале цикла — gateway/core_out_must.rs send_in_task (ждёт места, решение 362):
 //! тем же путём этой же задачи, что и итоги проверки монеты, — итог не приходит ядру раньше «не проверена».
-//! Настройки: tax.recheck_interval_s, tax.retry_s (вся система), check.probe_usdt [bsc_dex].
+//! Решение 583: сводка хода пробы (check/tax_progress.rs), писатель и подъём фактов пробы с диска, их сроки (check/facts_*.rs).
+//! Настройки: tax.recheck_interval_s, tax.retry_s (вся система), check.probe_usdt [bsc_dex]; check.progress_log_s,
+//! check.facts_max_age_s [площадка DEX].
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -56,6 +58,12 @@ pub async fn taxes(
 ) {
     // Решение 583 (C): сводка хода пробы раз в check.progress_log_s — пока жив этот цикл (check/tax_progress.rs).
     let _progress = super::tax_progress::start(&p);
+    // Решение 583 (A): писатель фактов пробы на диск и подъём (у площадки рынка с check.facts_max_age_s) — до первого
+    // прохода (check/facts_writer.rs, check/facts_restore.rs); без настройки — ничего не пишется и не поднимается.
+    let _writer = super::facts_writer::start(&p);
+    super::facts_restore::step(&p);
+    super::facts_restore::restore(&p).await;
+    let mut disk_sent = false;
     // Решение 563 (Н7): у вселенной — только токены отобранных кругов (pools/only.rs); у рынка — все.
     for (addr, ticker) in coins.iter().filter(|(a, _)| p.keeps_token(a)) {
         // Решение 159 (Тигран 05.11): цикл перезапускается при каждой пересподписке (смена списка монет — например,
@@ -158,6 +166,9 @@ pub async fn taxes(
             // С2: первый проход справочника мог окончиться без новой проверки (поиск по фабрикам ничего не нашёл) —
             // сводка первого прохода не ждёт следующего итога монеты.
             settle(&p, &Pass::default(), &mut sum).await;
+            // Решение 583 (A, Б2, Б3): поздние Disk-факты; истёкшие — в «Перепроверить» сразу (ярус 0); после первого
+            // прохода — все монеты с Disk-фактами (check/facts_restore.rs step); сон — до ближайшего срока.
+            let until = disk_step(&p, &queue, sum.sent, &mut disk_sent).await;
             let pending = |a: Address| p.loading.pending(&p, a);
             let mut now = tax_wait::due_now(&waiting, pending, |a| has_deep(&p, &a));
             // Отметка «отстают» уже снята — ждавшие её сразу (сигнал мог прийти до постановки в ожидание).
@@ -190,6 +201,7 @@ pub async fn taxes(
                     // Секреты разблокировали или изменили — ждавшие их монеты сразу (решение 449, общее правило).
                     changed = secrets_wait::next(&mut secrets) => tax_wait::due_config(&waiting, &cfg, &changed),
                     _ = sleep_opt(retry) => tax_wait::due_retry(&waiting, unknown),
+                    _ = sleep_opt(until) => Vec::new(),
                 }
             };
             if list.is_empty() {
@@ -218,6 +230,24 @@ async fn secs(p: &Pools, name: &str) -> Option<Duration> {
             None
         }
     }
+}
+
+/// Решение 583 (A): шаг фактов с диска — поздние, истёкшие (в очередь один раз), после первого прохода — все монеты с
+/// Disk-фактами (один раз). Возвращает: сколько спать до ближайшего срока. Ошибок нет.
+async fn disk_step(p: &Pools, queue: &Queue, first_done: bool, sent: &mut bool) -> Option<Duration> {
+    super::facts_restore::late(p).await;
+    let (expired, until) = super::facts_restore::step(p);
+    let fresh: Vec<Address> = {
+        let mut q = p.checks.facts().queued.lock().unwrap_or_else(|x| x.into_inner());
+        expired.into_iter().filter(|a| q.insert(*a)).collect()
+    };
+    queue.add(&fresh);
+    if first_done && !*sent {
+        *sent = true;
+        let coin_of = |r: &crate::core::types::PoolRef| p.reg.get(r).map(|e| e.coin);
+        queue.add(&super::facts_use::scan(&p.checks, coin_of).0);
+    }
+    until.map(|t| (t - chrono::Utc::now()).to_std().unwrap_or_default())
 }
 
 /// Сон на заданное время; None — никогда не просыпается. Ошибок нет.

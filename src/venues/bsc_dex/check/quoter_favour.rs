@@ -157,7 +157,8 @@ async fn favour(
     };
     let facts = p.checks.pool(&e.pool.reference);
     let virtual_q = virtual_quoter::on(&p.ctx, e.family.id, e.family.proto);
-    if let Some(w) = deny(e, facts.taxes.as_ref(), side, limit, virtual_q) {
+    // Решение 583 (Н9): Disk-налоги — как не измеренные (check/facts_use.rs probed): пауза снимается по свежей пробе.
+    if let Some(w) = deny(e, super::facts_use::probed(&facts), side, limit, virtual_q) {
         return keep(block, why, n, &w);
     }
     let Some(Head::Ready { entry, .. }) = head.as_ref() else {

@@ -7,6 +7,7 @@
 //! берёт указатель, без копии). Запись (update) — по одной под замком писателя: текущие факты → копия → правка → новые
 //! факты в ячейку. Как раньше (entry().or_default()): запись пула появляется, даже если правка ничего не записала, и
 //! правка сохраняется целиком, что бы она ни вернула.
+//! Решение 583 (A): update_many — пачка под одним замком, одно поколение (подъём фактов с диска, check/facts_restore.rs).
 //! Кто вызывает: check/state.rs (Checks).
 //! От чего зависит: check/state.rs (PoolFacts), core/types (PoolRef), gateway/shard_map.rs, arc-swap.
 //! Настройки: нет.
@@ -81,5 +82,33 @@ impl PoolFactsStore {
             after();
         }
         wrote
+    }
+
+    /// Решение 583 (A, Н5): правка многих пулов под ОДНИМ замком писателя; after — один раз, если хоть одна правка что-то
+    /// записала. Принимает: пулы, правку (индекс пула, факты), after. Возвращает: записала ли правка, по пулам. Ошибок нет.
+    pub fn update_many(
+        &self,
+        refs: &[PoolRef],
+        mut f: impl FnMut(usize, &mut PoolFacts) -> bool,
+        after: impl FnOnce(),
+    ) -> Vec<bool> {
+        let _turn = self.write.lock().unwrap_or_else(|p| p.into_inner());
+        let mut out = Vec::with_capacity(refs.len());
+        for (i, r) in refs.iter().enumerate() {
+            let cell = self.map.get(r);
+            let mut facts = cell.as_ref().map(|c| PoolFacts::clone(&c.load())).unwrap_or_default();
+            let wrote = f(i, &mut facts);
+            if wrote {
+                match cell {
+                    Some(c) => c.store(Arc::new(facts)),
+                    None => self.map.insert(r.clone(), Arc::new(ArcSwap::from_pointee(facts))),
+                }
+            }
+            out.push(wrote);
+        }
+        if out.iter().any(|w| *w) {
+            after();
+        }
+        out
     }
 }

@@ -5,6 +5,7 @@
 //! - 0 — пулы «ждёт» из отобранных кругов DEX ↔ DEX (сверки нет, газ или налог стороны не измерен; quote/cycle_grade.rs —
 //!   пишет только cycle_scan.rs, снимок ArcSwap с номером); монеты, у которых граф CEX ↔ DEX отказал «… не измерен …»
 //!   (quote/graph_log.rs failing: ключ — тикер, берутся все адреса тикера: лишняя монета лишь раньше пробуется);
+//!   и монеты пулов с несовпавшим тождеством или истёкшим Disk-фактом (решение 583 A, check/facts_restore.rs);
 //! - 1 — пулы-рёбра графа маршрутов (снимок графа на начало прохода, только для прохода больше одной монеты);
 //! - 2 — прочие.
 //! Монета (Order): следующая — по (наименьший ярус её пулов, адрес) среди НЕ посещённых; каждая — ровно раз за проход;
@@ -103,7 +104,7 @@ impl Order {
         let mut tier = HashMap::new();
         for (a, t) in &ticker {
             let pools = p.reg.by_coin(a);
-            let n = if wait.coins.contains(a) || failing.contains(t) {
+            let n = if wait.coins.contains(a) || failing.contains(t) || p.checks.facts().stale(a) {
                 0
             } else if pools.iter().any(|e| want.edge(&e.pool.reference)) {
                 1

@@ -89,6 +89,8 @@ pub struct PoolFacts {
     /// Налоги монеты в этом пуле (решение 146, check/taxes.rs): пишутся по каждой удачной пробе пула; None — проба
     /// пула ещё не прошла (или пробный обмен в пуле откатился) — пул в котировку не идёт (quote/select.rs).
     pub taxes: Option<PoolTaxes>,
+    /// Решение 583 (A): откуда газ и налоги — свежая проба или факт с диска (check/facts_use.rs Origin); None — нет факта.
+    pub origin: Option<super::facts_use::Origin>,
 }
 
 /// Пустые факты пула (проверок не было) — общий Arc для pool_arc.
@@ -115,6 +117,8 @@ pub struct Checks {
     generation: Arc<std::sync::atomic::AtomicU64>,
     /// Решение 572: у итогов вселенной DEX ↔ DEX — рыночные итоги, только чтение при промахе своего (state_peer.rs).
     pub(super) peer: Option<Arc<Checks>>,
+    /// Решение 583 (A): факты пробы с диска площадки рынка (check/facts_use.rs Disk).
+    pub(super) facts: Arc<super::facts_use::Disk>,
     /// Решение 583 (B): приоритет пробы — «ждёт» отбора кругов и рёбра графа (check/probe_want.rs).
     pub(super) want: Arc<super::probe_want::Want>,
     /// Решение 583 (C): счётчики хода пробы (check/tax_progress.rs).
@@ -130,6 +134,32 @@ impl Checks {
     /// Решение 583 (C): счётчики хода пробы (check/tax_progress.rs). Ошибок нет.
     pub fn progress(&self) -> &super::tax_progress::Progress {
         &self.progress
+    }
+
+    /// Решение 583 (A): факты пробы с диска (check/facts_use.rs). Ошибок нет.
+    pub fn facts(&self) -> &super::facts_use::Disk {
+        &self.facts
+    }
+
+    /// Решение 583 (A): обход фактов всех пулов этого хранилища. Ошибок нет.
+    pub fn for_each_pool(&self, f: impl FnMut(&PoolRef, &PoolFacts)) {
+        self.pools.for_each(f);
+    }
+
+    /// Решение 583 (A): пулы с origin Disk. Ошибок нет.
+    pub fn for_each_disk(&self, mut f: impl FnMut(&PoolRef)) {
+        let mut list = Vec::new();
+        self.pools.for_each(|r, x| {
+            if matches!(x.origin, Some(super::facts_use::Origin::Disk { .. })) {
+                list.push(r.clone());
+            }
+        });
+        list.iter().for_each(&mut f);
+    }
+
+    /// Решение 583 (A, Н5): правка многих пулов одним замком писателя, поколение +1 на пачку (pool_facts_store.rs).
+    pub(super) fn update_many(&self, refs: &[PoolRef], f: impl FnMut(usize, &mut PoolFacts) -> bool) -> Vec<bool> {
+        self.pools.update_many(refs, f, || self.bump())
     }
 
     /// То же, общий указатель (задача-сводка держит Weak). Ошибок нет.
@@ -254,6 +284,7 @@ impl Checks {
             peer: self.peer.clone(),
             want: self.want.clone(),
             progress: self.progress.clone(),
+            facts: self.facts.clone(),
         }
     }
 

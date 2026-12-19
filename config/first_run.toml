@@ -119,6 +119,15 @@ source = "Решение 583 (часть C)"
 rationale = "Строка dex.check_progress в минуту, пока счётчики меняются: первый проход на Ethereum идёт десятки минут и дольше."
 prefill = { kind = "Venue", id = "eth_dex" }
 
+[[section.rec]]
+name = "check.facts_max_age_s"
+area = "площадка DEX (только eth_dex)"
+unit = "секунды"
+value = "3600"
+source = "Решение 583 (часть A), владелец 19.12.2026 — вариант А"
+rationale = "Газ и налоги пула с диска не старше часа: после перезапуска пулы торгуют сразу после сверки, а не через часы проб. Равно tax.recheck_interval_s и меньше tax.max_age_s. bsc_dex и base_dex — не задавать."
+prefill = { kind = "Venue", id = "eth_dex" }
+
 # --- Параллельный расчёт кандидатов (решение 88) ---
 [[section]]
 title = "Расчёт кандидатов — параллельность и срок (решение 88)"

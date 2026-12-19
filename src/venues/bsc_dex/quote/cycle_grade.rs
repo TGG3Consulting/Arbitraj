@@ -8,7 +8,7 @@
 //!   «в нашу сторону» решения 581 — это Ok), токен ребра в coin.blocked (cycle_bases.rs blocked), пул Uniswap V4 с
 //!   нативной монетой (pools/v4_native.rs, исполнения нет — Б5). Круг с плохой стороной в отбор не идёт, причина — в
 //!   счётчики прохода (Ranked.bad, пример — Ranked.bad_example → строка итога, cycle_tally.rs);
-//! - Ждёт — сверки стороны ещё нет, газ или налог стороны не измерен пробой; такие пулы отобранных кругов — ярус 0 пробы
+//! - Ждёт — сверки стороны ещё нет, газ или налог стороны не измерен пробой, Disk-факт пробы просрочен (решение 583 A); такие пулы отобранных кругов — ярус 0 пробы
 //!   (check/probe_want.rs, пишет cycle_scan.rs);
 //! - Годная — иначе.
 //! Порядок кругов (cmp): ярус круга ↑ (0 — все стороны годные, 1 — есть ждущая), затем прежний порядок решения 404:
@@ -94,7 +94,9 @@ pub fn grade(ctx: &Ctx, e: &Entry, facts: &PoolFacts, side: Side) -> Tier {
         Side::Sell => facts.gas_sell,
     };
     let tax = facts.taxes.as_ref().and_then(|t| t.side(side));
-    Ok(if gas.is_some() && tax.is_some() { GOOD } else { WAIT })
+    // Решение 583 (A, Б3): Disk-факт после срока — ждёт свежей пробы (check/facts_use.rs fresh).
+    let fresh = super::super::check::facts_use::fresh(facts).is_ok();
+    Ok(if gas.is_some() && tax.is_some() && fresh { GOOD } else { WAIT })
 }
 
 /// Ключ порядка круга-кандидата отбора (решение 404 + ярус 583).

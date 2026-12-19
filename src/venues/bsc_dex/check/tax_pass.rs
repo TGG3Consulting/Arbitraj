@@ -189,7 +189,7 @@ pub async fn check(
             pass.deal_done.push((*addr, r));
         }
         let (c, out) = taxes::check_coin(
-            &p.ctx, &p.reg, &p.checks, &p.tokens, &sources, ticker, *addr, usdt, &p.heads,
+            &p.ctx, &p.reg, &p.checks, &p.tokens, &sources, ticker, *addr, usdt, &p.heads, first,
         )
         .await;
         let prev = p.checks.coin(addr).map(|c| c.taxes);

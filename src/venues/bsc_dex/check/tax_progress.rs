@@ -141,5 +141,15 @@ pub fn gas_line(f: &super::state::PoolFacts) -> String {
     if f.gas_buy.is_none() && f.gas_sell.is_none() {
         return "газ: не измерен".into();
     }
-    format!("газ: покупка {} / продажа {} (проба)", g(f.gas_buy), g(f.gas_sell))
+    use super::facts_use::Origin;
+    let src = match f.origin {
+        Some(Origin::Probe { at, block }) => format!("проба, блок {block}, {}", at.format("%Y-%m-%d %H:%M:%S UTC")),
+        Some(Origin::Disk { at, block, expires }) => format!(
+            "диск, блок {block}, {}, действует до {}",
+            at.format("%Y-%m-%d %H:%M:%S UTC"),
+            expires.format("%H:%M:%S UTC")
+        ),
+        None => "проба".into(),
+    };
+    format!("газ: покупка {} / продажа {} ({src})", g(f.gas_buy), g(f.gas_sell))
 }

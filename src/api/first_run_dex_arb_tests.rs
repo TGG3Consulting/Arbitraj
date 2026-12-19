@@ -7,6 +7,7 @@
 //! 2. проверка сети вида (pools/kind_chain.rs) видит chainId 42161 у всех видов строк Arbitrum;
 //! 3. #[ignore] «нет записи»: у каждого адреса строк — непустой код на одном блоке своего узла Arbitrum
 //!    (tests/data/first_run_dex_arbitrum/arbitrum.json пишет tools/arbitrum_record/first_run_codes.py; узла нет).
+//!
 //! Кто вызывает: cargo test (модуль arb_tests в api/first_run_dex.rs).
 //! От чего зависит: api/first_run_dex.rs (profiles, Profile, Parameter), settings/{catalog, value, evm_profiles},
 //! venues/bsc_dex/pools/{families, kind_chain}. Моков нет: встроенный справочник сборки.

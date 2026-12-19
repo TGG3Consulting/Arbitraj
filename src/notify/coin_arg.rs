@@ -49,7 +49,7 @@ mod tests {
             "{}",
             a.data
         );
-        let (keyboard, notes) = acts::keyboard(&[a.clone()]);
+        let (keyboard, notes) = acts::keyboard(std::slice::from_ref(&a));
         assert!(keyboard.is_some() && notes.is_empty(), "{notes:?}");
         let arg = a.data.strip_prefix("e:oe.poloniex.").unwrap();
         assert_eq!(full(arg), coin);

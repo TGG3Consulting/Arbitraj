@@ -2,7 +2,7 @@
 //! Что делает: решение 581, этап 2 (LLAMMA), T1–T3 на записи Ethereum (tests/data/qpause_581_llamma/
 //! llamma_26665324.json.gz, H = 26 665 324, публичный узел, только чтение — README.md папки): четыре AMM сборок v1
 //! (три класса кода: 0xafca…f11b, 0x8eed…f0c8, 0x90d1…2bf5 и рынок mint 0xed32…6da1):
-//! - класс по коду: v1 → хвост есть; mint 0.3.7 (0x136e…a696) и V2 0.4.3 (0xbf6f…7442) → формулы нет;
+//! - класс по коду: v1 → хвост есть; mint 0.3.7 (0x136e…a696) и V2 0.4.3 (0xbf6f…7442) — свои классы; чужой код → нет;
 //! - состояние из слотов раскладки v1 + хвоста кода: limit_p_o = price_oracle() и max(fee, p_o[1]) = dynamic_fee(),
 //!   _base_price = get_base_price(), _p_oracle_up(active_band) = p_oracle_up() того же блока;
 //! - T1: get_dy формулы = get_dxdy контракта до wei на всех точках с полным расходом; неполный расход и полосы вне
@@ -76,8 +76,13 @@ fn class_by_code() {
     for r in d["amms"].as_array().unwrap() {
         assert!(llamma_v1::tail(&code(&r["code"])).is_some(), "{}", r["amm"]);
     }
+    // Другие классы (mint 0.3.7 0x136e…a696, V2 0.4.3 0xbf6f…7442) — свои сборки в CLASSES (tests/qpause_581_llamma_classes.rs);
+    // код с изменённым байтом — ни одного класса.
     for r in d["other"].as_array().unwrap() {
-        assert!(llamma_v1::tail(&code(&r["code"])).is_none(), "{}", r["amm"]);
+        let mut c = code(&r["code"]);
+        assert!(llamma_v1::tail(&c).is_some(), "{}", r["amm"]);
+        c[100] ^= 1;
+        assert!(llamma_v1::tail(&c).is_none(), "{}", r["amm"]);
     }
 }
 

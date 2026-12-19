@@ -296,8 +296,9 @@ pub fn state<'a>(
     if f.variant.fluid_lite() || f.variant.ambient(){return Box::pin(async move{let head=super::super::quote::white_state::head(ctx,&block_tag(block)).await?;
         let state=if f.variant.fluid_lite(){Box::pin(super::fluid_dex_lite::load(ctx,tokens,reg,f,reference,pair,usdt,head)).await?}else{Box::pin(super::ambient_levels::load(ctx,tokens,reg,f,reference,pair,usdt,head)).await?};
         Ok(Loaded{state,ticks:None,bins:None,fee_pips:None})});}
-    if f.variant.llamma(){return Box::pin(async move {let at=super::nami::block(ctx,&block_tag(block)).await?;
-        let state=Box::pin(super::llamma_quotes::load(ctx,tokens,reg,f,reference,pair,usdt,&at)).await?;
+    if f.variant.llamma(){return Box::pin(async move {let head=super::super::quote::white_state::head(ctx,&block_tag(block)).await?;let at=head.selector();
+        // Решение 581 (В3): время блока — из того же заголовка, что `at` (формула LLAMMA, pools/llamma_formula.rs).
+        let state=Box::pin(super::llamma_quotes::load(ctx,tokens,reg,f,reference,pair,usdt,&at,head.timestamp.to())).await?;
         Ok(Loaded{state,ticks:None,bins:None,fee_pips:None}) });}
     if f.variant == Variant::YieldBasis {
         return Box::pin(async move {

@@ -126,6 +126,7 @@ pub(crate) async fn load(
     pair: (Address, Address),
     counter: Address,
     at: &Value,
+    timestamp: u64,
 ) -> GatewayResult<PoolState> {
     let PoolRef::Singleton { manager, id } = r else {
         return Err(l::bad(ctx));
@@ -167,6 +168,6 @@ pub(crate) async fn load(
         exact: [false; 2],
     };
     // Решение 581 (этап 2): по тем же точкам — доказательство get_dxdy формулой (pools/llamma_formula.rs).
-    let state = super::llamma_formula::proved(ctx, at, &code, state).await;
+    let state = super::llamma_formula::proved(ctx, at, timestamp, &code, state).await;
     Ok(PoolState::Llamma(Box::new(state)))
 }

@@ -18,16 +18,27 @@ pub struct State {
     pub partial_cap: [Option<U256>; 2],
     /// Решение 581 (этап 2): состояние AMM v1 на блоке чтения лесенки — для calc_swap_out (math/llamma_swap.rs);
     /// None — класс кода без формулы или отказ чтения (лесенка).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub formula: Option<Formula>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "super::shared_arc")]
+    pub formula: Option<std::sync::Arc<Formula>>,
     /// Решение 581: сторона доказана — формула совпала до wei со всеми точками этого чтения; иначе хорда.
     #[serde(default)]
     pub exact: [bool; 2],
 }
-/// Решение 581 (этап 2): чтения LLAMMA v1 одного блока (math/llamma_v1.rs build): слоты хранилища, price() оракула,
-/// время блока, неизменяемые из хвоста кода и полосы окна active_band ± MAX_TICKS.
+/// Решение 581 (этап 2): математика класса сборки LLAMMA (math/llamma_v1.rs CLASSES).
+/// V1 — vyper 0.3.10 (комиссия полосы get_dynamic_fee); Old — 0.3.7 / 0.3.9 (комиссия max(fee, p_o[1]) на весь обмен,
+/// limit_p_o без предела, checked в _get_y0; additive — _rate_mul сложением, floor — assert exp_result > 1000);
+/// V2 — vyper 0.4.3 (как V1, exp — snekmate _wad_exp).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Math {
+    V1,
+    Old { additive: bool, floor: bool },
+    V2,
+}
+/// Решение 581 (этап 2): чтения LLAMMA одного блока (math/llamma_v1.rs build): слоты хранилища по раскладке класса,
+/// price() оракула, время блока, неизменяемые из хвоста кода и полосы окна active_band ± MAX_TICKS.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Formula {
+    pub math: Math,
     pub timestamp: u64,
     pub price: U256,
     pub fee: U256,

@@ -7348,23 +7348,10 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   из кода) и centerPrice(token0, token1) по AddressCalcs(DEPLOYER_CONTRACT, nonce).
 - [x] 581-LLAMMA v1 (три класса кода 0.3.10, рынки llamalend и mint): формула get_dxdy, чтения, доказательство; тест на записи
   tests/data/qpause_581_llamma (T1 79 точек до wei, T3).
-- [ ] 581-LLAMMA-классы: mint 0.3.7 (тела 24131, 24146), mint 0.3.9 (23524) и V2 0.4.3 (22831) — своя математика
-  calc_swap_out / limit_p_o / _p_oracle_up: пока лесенка. Исходники — sourcify (рынки 0x136e…a696, 0x3741…06e4, 0xfa96…c6fd,
-  0xbf6f…7442), V2 — с storageLayout.
-- [x] 581-Ambient: порт calcImpact (math/croc_*.rs), чтения окна (pools/ambient_formula.rs, dex.tick_words), котировка
-  доказанной стороны (quote/ambient_quote.rs); тест tests/qpause_581_ambient.rs (64 точки до wei).
-- [ ] 581-Ambient-замер: нагрузка +3 eth_call на чтение лесенки пула и размер окна (уровни всех отмеченных тиков) —
-  замерить на живом узле Ethereum (8792) после выкладки.
-- [ ] 581-YB-cryptopool (не сделан, объём): cryptopool YieldBasis — сабмодуль yb-core@75f346d contracts/twocrypto_pool =
-  curvefi/twocrypto-ng@cc7dd944 (ветка fxswap-ext-fee), это НЕ twocrypto-NG бота (math/crypto_*.rs): Twocrypto.vy 2550 строк
-  (vyper 0.4.3), get_dy → TwocryptoView._get_dy_nofee (:252-283: _prep_calc — D, totalSupply, price_scale, A/gamma с рампой,
-  balances, precisions; xp[i] += dx; MATH.get_y — внешний контракт MATH(), в репозитории StableswapMath.vy 151 строка:
-  get_y, newton_D) минус fee_calc(xp) (Twocrypto.vy:1607-1636: POLICY.get_fee(xp) внешнего контракта политики, 0 — своя
-  формула mid_fee/out_fee/fee_gamma из packed_fee_params). Что нужно: (1) по коду развёрнутого MATH и POLICY пулов YB Ethereum
-  (sourcify) — какая математика; (2) порт _prep_calc + get_y (+ newton_D при рампе) + _fee без политики; пулы с POLICY ≠ 0 —
-  лесенка; (3) запись get_dy и чтений одного блока (публичный узел, как 581-LLAMMA). До порта — лесенка + правило Б.
-- [ ] 581-LLAMMA-частичные точки: точка лесенки с неполным расходом (amount_in < запрошенного) обычно не совпадает с
-  get_dxdy(amount_in) — сторона с такой точкой остаётся на лесенке; доработка — хранить запрошенную сумму точки.
+- [x] 581-LLAMMA-классы: 0.3.9, 0.3.7 ×2, V2 0.4.3 — формулы по их сборкам (DECISIONS 581 п. 7а), тест
+  tests/qpause_581_llamma_classes.rs (252 точки до wei, включая неполный расход).
+- [x] 581-LLAMMA-частичные точки: доказательство через get_dxdy(partial_cap); не совпала — точка вне доказательства (В1);
+  на записях get_dy(потрачено) = выход у 8 из 19 (v1) и 19 из 90 (прочие классы) — потому и нужен get_dxdy(partial_cap).
 - [x] 581-FluidLite-центр: DEPLOYER_CONTRACT читается из кода ядра (pools/fluid_lite_center.rs), centerPrice — по
   AddressCalcs(DEPLOYER, nonce) того же блока; тест tests/qpause_581_fluid_center.rs. На 19.12 у обеих пар Ethereum nonce = 0
   (внешней цены нет) — доказательство с внешней ценой ждёт пары с nonce ≠ 0 (запись сервера по 581-FluidLite-запись).

@@ -29,6 +29,7 @@ pub mod fee;
 pub mod fluid_dex_lite;
 pub mod hold;
 pub mod llamma;
+pub mod shared_arc;
 pub mod manual_feed;
 pub mod market;
 pub mod pool;

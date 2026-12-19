@@ -2037,6 +2037,15 @@ dexdex-notes/qpause/design.md (рев. 2–3, этап 1 принят крити
    llamma_exp.rs, llamma_swap.rs). Чтения: +10 eth_getStorageAt и price() оракула одной пачкой, заголовок блока, полосы
    окна active_band ± 50 одним multicall (pools/llamma_formula.rs). Классы 0.3.7, 0.3.9 и V2 0.4.3 — другая математика или
    раскладка: лесенка. LLAMMA остаётся в запрете правила Б (Р3-Б1). Запись — tests/data/qpause_581_llamma (публичный узел).
+7а. **LLAMMA, остальные классы и неполный расход (этап 2, 19.12):** CLASSES (math/llamma_v1.rs) — 7 сборок: v1 0.3.10 ×3,
+   0.3.9 (тело 23524, собрано здесь — keccak совпал), 0.3.7 ×2 (тела 24131, 24146; vyper 0.3.7 здесь не собрать — keccak из
+   записи реестра, раскладка — компиляцией исходника 0.3.9 и сверкой слотов с геттерами на записи), V2 0.4.3 (22831, собрано
+   здесь — keccak совпал). Математика Old (0.3.7/0.3.9): комиссия max(fee, p_o[1]) на весь обмен, limit_p_o без предела,
+   checked в _get_y0, нижний предел exp −42139678854452767551, у 0.3.7 нет assert exp_result > 1000, у 0x136e…a696 —
+   _rate_mul сложением; V2: exp — snekmate _wad_exp. Оракул 0.3.7 и V2 — из слота (12 / 8). Точка неполного расхода:
+   доказывается get_dxdy(partial_cap) = (вход, выход) точки (так её получил бот); не совпала — вне доказательства (В1).
+   Время блока — из заголовка `at` (pools/load.rs, В3). Слова Ambient и полосы LLAMMA — за Arc (core/types/shared_arc.rs, В2).
+   Записи: tests/data/qpause_581_llamma (9 AMM прочих классов: T1 252/252 до wei, 16 из 18 сторон доказаны).
 8. **Ambient (этап 2) — список чтений до кода** (CrocSwap-Protocol@d65b20f; квотер точек бота — CrocImpact.calcImpact(base, quote,
    poolIdx, buy, inBase = buy == exact_in, qty, tip 0, limit MAX/MIN), pools/ambient.rs:111-123). Все чтения — CrocSwapDex.readSlot(slot)
    (CrocSwapDex.sol:165, sload) на том же `at`, что точки, через multicall; poolHash = keccak(abi.encode(base, quote, poolIdx))

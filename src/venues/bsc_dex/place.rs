@@ -17,24 +17,23 @@
 //! - список = ∅: Р → прежний stop, затем П («после остановки подписки») только при attached ∧ жива, иначе НЕТ (Р3-Б1);
 //!   НЕТ/ЖДЁТ — прежний stop без перехода (как до 579); П — ничего (stop снял бы кошельки Площадки).
 //!
-//! «Жива» = venue.enabled своей площадки, читается в момент перехода (для DEX это net_off::live ядра). Владелец: всё — под Subs.change (resubscribe.rs); зеркало режима — AtomicU8 для чтения без замка (Р3-Н3, этап 2).
+//! «Жива» = venue.enabled своей площадки, читается в момент перехода (для DEX это net_off::live ядра).
+//! Владелец: всё — под Subs.change (resubscribe.rs); зеркало режима — AtomicU8 для чтения без замка (Р3-Н3, этап 2).
 //! Кто вызывает: resubscribe.rs (subscribe), venue.rs (attach_place, detach_place) — через place_tasks.rs.
-//! От чего зависит: resubscribe.rs (Subs, Started), place_tasks.rs, place_pools.rs.
+//! От чего зависит: resubscribe.rs (Subs, Started), place_state.rs (Place, Run), place_tasks.rs, place_pools.rs.
 //! Настройки: venue.enabled [площадка DEX] — только чтение; новых нет.
-
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
-
-use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
-
-use crate::gateway::events::MarketEvent;
 
 #[path = "place_pools.rs"]
 mod place_pools;
+#[path = "place_state.rs"]
+mod place_state;
 #[path = "place_tasks.rs"]
 mod place_tasks;
-pub use place_tasks::text;
+#[cfg(test)]
+#[path = "place_tests.rs"]
+mod place_tests;
+
+pub use place_state::Place;
 
 /// Режим Площадки (значение зеркала AtomicU8).
 #[repr(u8)]
@@ -51,12 +50,18 @@ pub enum Mode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ev {
     /// Ядро прикрепило Площадку; `same_out` — тот же канал, что запомнен.
-    Attach { cexless: bool, live: bool, same_out: bool },
+    Attach {
+        cexless: bool,
+        live: bool,
+        same_out: bool,
+    },
     Detach,
     /// Подписка с непустым списком монет.
     List,
     /// Подписка с пустым списком (остановка рынка).
-    Empty { live: bool },
+    Empty {
+        live: bool,
+    },
 }
 
 /// Что сделать адаптеру по событию (place_tasks.rs).
@@ -74,7 +79,9 @@ pub enum Act {
     /// Прежний subscribe_locked; итог — `subscribed`.
     Market,
     /// Прежний stop; `then_p` — затем запустить Площадку.
-    StopMarket { then_p: bool },
+    StopMarket {
+        then_p: bool,
+    },
 }
 
 /// Запись журнала venue.heads о переходе (И4: переход — одна запись).
@@ -103,13 +110,21 @@ pub struct State {
 pub fn step(s: &mut State, ev: Ev) -> (Act, Option<Note>) {
     use Mode::*;
     let (mode, act, note) = match (s.mode, ev) {
-        (m, Ev::Attach { cexless, live, same_out }) => {
+        (
+            m,
+            Ev::Attach {
+                cexless,
+                live,
+                same_out,
+            },
+        ) => {
             s.attached = true;
             s.cexless = cexless;
             match m {
                 No | Wait if cexless && live => (P, Act::Start, Some(Note::StartedNoCex)),
                 No | Wait => {
-                    let tell = !cexless && !s.told_wait;
+                    // «у сети есть биржи» — только когда площадка жива (Н10 критики реализации).
+                    let tell = !cexless && live && !s.told_wait;
                     s.told_wait |= tell;
                     (Wait, Act::Nothing, tell.then_some(Note::NotStarted))
                 }
@@ -128,9 +143,11 @@ pub fn step(s: &mut State, ev: Ev) -> (Act, Option<Note>) {
         }
         (P, Ev::List) => (P, Act::Handover, None),
         (m, Ev::List) => (m, Act::Market, None),
-        (R, Ev::Empty { live }) if s.attached && live => {
-            (P, Act::StopMarket { then_p: true }, Some(Note::StartedAfterStop))
-        }
+        (R, Ev::Empty { live }) if s.attached && live => (
+            P,
+            Act::StopMarket { then_p: true },
+            Some(Note::StartedAfterStop),
+        ),
         (R, Ev::Empty { .. }) => (No, Act::StopMarket { then_p: false }, None),
         (m @ (No | Wait), Ev::Empty { .. }) => (m, Act::StopMarket { then_p: false }, None),
         (P, Ev::Empty { .. }) => (P, Act::Nothing, None),
@@ -152,49 +169,19 @@ pub fn subscribed(s: &mut State, ok: bool) {
     }
 }
 
-/// Задачи и канал Площадки в П.
-#[derive(Default)]
-pub(super) struct Run {
-    pub(super) state: State,
-    /// Канал событий ядра из последнего attach.
-    pub(super) out: Option<mpsc::Sender<MarketEvent>>,
-    /// Голова, чаевые, книги П (кошельки — Subs.wallet_tasks).
-    pub(super) tasks: Vec<JoinHandle<()>>,
-    /// Запущенные книги одной сети П (очистка — по ним, как у stop).
-    pub(super) started: super::Started,
+/// Что делает: «жива» — venue.enabled своей площадки сейчас (не задана — нет). Ошибок нет.
+fn alive(p: &crate::venues::bsc_dex::parts::Parts) -> bool {
+    p.ctx.flag("venue.enabled").unwrap_or(false)
 }
 
-/// Площадка: состояние под Subs.change и зеркало режима. Дешёво клонируется.
-#[derive(Clone, Default)]
-pub struct Place {
-    pub(super) run: Arc<Mutex<Run>>,
-    mode: Arc<AtomicU8>,
-}
-
-impl Place {
-    /// Что делает: режим без замка (зеркало). Ошибок нет.
-    pub fn mode(&self) -> Mode {
-        match self.mode.load(Ordering::Acquire) {
-            1 => Mode::Wait,
-            2 => Mode::P,
-            3 => Mode::R,
-            _ => Mode::No,
-        }
-    }
-
-    /// Что делает: режим Площадки (рынка нет) — для этапа 2 (Р3, Р4, исполнитель). Ошибок нет.
-    pub fn is_p(&self) -> bool {
-        self.mode() == Mode::P
-    }
-
-    /// Что делает: состояние автомата и число задач П (голова, чаевые, книги; кошельки — отдельно). Ошибок нет.
-    pub fn snapshot(&self) -> (State, usize) {
-        let r = self.run.lock().unwrap_or_else(|x| x.into_inner());
-        (r.state, r.tasks.len())
-    }
-
-    /// Что делает: обновляет зеркало по состоянию. Ошибок нет.
-    pub(super) fn mirror(&self, s: &State) {
-        self.mode.store(s.mode as u8, Ordering::Release);
+/// Что делает: текст записи журнала venue.heads (проект §2). Принимает: запись. Ошибок нет.
+pub fn text(n: Note) -> &'static str {
+    match n {
+        Note::StartedNoCex => "Площадка: запущена (бирж сети нет)",
+        Note::StartedAfterStop => "Площадка: запущена (после остановки подписки)",
+        Note::Handed => "Площадка: передана подписке",
+        Note::Returned => "Площадка: возвращена (подписка на рынок не удалась)",
+        Note::Stopped => "Площадка: остановлена",
+        Note::NotStarted => "Площадка не запущена: у сети есть биржи — ждёт подписку",
     }
 }

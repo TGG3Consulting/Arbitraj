@@ -14,7 +14,8 @@
 //! флаг нет/не задан — ни пересборки, ни записи журнала, как до решения 276. Решение 295: dex.multi_pair [DEX] — смена
 //! вида ссылки многомонетных пулов (Contract ↔ Multi) пересобирает подписку (справочник, реестр, пачки).
 //! Книги и ленты одной сети (Ryze и Hanji — Base; Fermi и Tokenlon — Ethereum) запускаются по chainId профиля сети
-//! (settings/evm_profiles.rs BASE_MAINNET, ETHEREUM_MAINNET), очищаются по списку запущенных (Started). Решение 579 — Площадка (place.rs).
+//! (settings/evm_profiles.rs BASE_MAINNET, ETHEREUM_MAINNET), очищаются по списку запущенных (Started).
+//! Решение 579: Площадка DEX — дочерний модуль place.rs (автомат НЕТ / ЖДЁТ / П / Р); здесь только переключатель.
 
 use std::sync::{Arc, Mutex};
 
@@ -31,7 +32,8 @@ use super::ctx::Ctx;
 use super::parts::Parts;
 use super::pools;
 
-#[path = "place.rs"] // Решение 579: Площадка — дочерний модуль (видит change, Started, stop, subscribe_locked как есть).
+// Решение 579: дочерний модуль видит change, Started, stop и subscribe_locked без правки их видимости.
+#[path = "place.rs"]
 pub mod place;
 
 /// Последняя подписка: монеты и канал событий ядра.
@@ -59,11 +61,13 @@ pub struct Subs {
     /// Задачи кошельков (события баланса, решение 132) и окружение слушателей, из которого они собраны.
     pub(super) wallet_tasks: Arc<Mutex<Vec<JoinHandle<()>>>>,
     pub(super) pools: Arc<Mutex<Option<super::pools::listen::Pools>>>,
-    place: place::Place, // Решение 579: Площадка DEX — автомат НЕТ / ЖДЁТ / П / Р и её задачи (place.rs).
+    /// Решение 579: Площадка DEX — автомат и её задачи (place.rs).
+    place: place::Place,
 }
 
 impl Subs {
-    /// Подписывает на рынок: запуск задач, остановка прежних, запоминание списка. Ошибки: как у pools/market.rs. Решение 579: переключатель — прежние stop / subscribe_locked или Площадка (place_tasks.rs list_locked).
+    /// Подписывает на рынок: запуск задач, остановка прежних, запоминание списка. Ошибки: как у pools/market.rs.
+    /// Решение 579: переключатель — прежние stop / subscribe_locked или Площадка (place_tasks.rs list_locked).
     pub async fn subscribe(
         &self,
         p: &Parts,

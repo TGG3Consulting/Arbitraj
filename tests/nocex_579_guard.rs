@@ -52,7 +52,8 @@ fn bodies<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
 
 #[test]
 fn live_bsc_bodies_untouched() {
-    let list = std::fs::read_to_string(root("tests/data/nocex_579/live_bsc_fn_sha256.txt")).unwrap();
+    let list =
+        std::fs::read_to_string(root("tests/data/nocex_579/live_bsc_fn_sha256.txt")).unwrap();
     let mut n = 0;
     for line in list.lines().filter(|l| !l.trim().is_empty()) {
         let mut it = line.split(' ');
@@ -63,10 +64,15 @@ fn live_bsc_bodies_untouched() {
         } else {
             let (name, k) = what.split_once('#').unwrap();
             let all = bodies(&text, name);
-            let body = all.get(k.parse::<usize>().unwrap()).unwrap_or_else(|| panic!("{file}: нет fn {name} №{k}"));
+            let body = all
+                .get(k.parse::<usize>().unwrap())
+                .unwrap_or_else(|| panic!("{file}: нет fn {name} №{k}"));
             hex::encode(Sha256::digest(body.as_bytes()))
         };
-        assert_eq!(got, want, "{file} {what} изменён — живой BSC при живом рынке не меняется (решение 579, О-1 (б))");
+        assert_eq!(
+            got, want,
+            "{file} {what} изменён — живой BSC при живом рынке не меняется (решение 579, О-1 (б))"
+        );
         n += 1;
     }
     assert_eq!(n, 37, "список сторожа 579 неполный: {n}");

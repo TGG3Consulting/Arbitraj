@@ -4,7 +4,8 @@
 //! вывода — Trade; котировка — класс ядра или Quote; остальное — фон.
 //! Кто вызывает: main.rs (через mod.rs: создаёт и регистрирует в реестре шлюза).
 //! От чего зависит: файлы этой папки, gateway, settings.
-//! Настройки: docs/SETTINGS.md — «Узел BSC», «DEX», «Отправка транзакций», venue.* и feed.* с областью bsc_dex; exec.via_kyber, exec.dex_best_of (решение 123, «лучший из двух» — best_of/).
+//! Настройки: docs/SETTINGS.md — «Узел BSC», «DEX», «Отправка транзакций», venue.* и feed.* с областью bsc_dex;
+//! exec.via_kyber, exec.dex_best_of (решение 123, «лучший из двух» — best_of/).
 //! Решение 132: деньги и адрес кошелька — только у вида на счёт (venue_account.rs); без привязки — отказ (Ctx::bound).
 //! t78: продажа выхода сделки целиком или вывод её монеты — налоги кошелька сделки сняты (check/deal_taxes.rs).
 
@@ -174,7 +175,8 @@ impl Venue for BscDex {
     }
 
     /// Подписка на рынок: опрос блоков (решение 57), пулы монет (eth_subscribe logs, execution-apis subscribe.yaml), новые пулы,
-    /// циклы проверок; события — в `out` (pools/market.rs). Прежние задачи подписки останавливаются. Решение 416: перед подпиской — сеть площадки (node/chain_id.rs check_start).
+    /// циклы проверок; события — в `out` (pools/market.rs). Прежние задачи подписки останавливаются.
+    /// Решение 416: перед подпиской — сеть площадки (node/chain_id.rs check_start).
     /// Ошибки: NotConfigured (venue.quote_asset, dex.*, dex.chain, dex.evm_chain_id), BadResponse (узел другой сети), узел.
     async fn subscribe_market(
         &self,
@@ -188,14 +190,27 @@ impl Venue for BscDex {
                 "подписка на рынок — у адаптера DEX без привязки к кошельку",
             ));
         }
-        // Исполнению через KyberSwap (exec.via_kyber) нужен тот же набор монет (адрес USDT и монет) — отдаём его контексту KS. KyberSwap как площадку-цены не подписываем: цены и сигналы идут с bsc_dex.
+        // Исполнению через KyberSwap (exec.via_kyber) нужен тот же набор монет (адрес USDT и монет) — отдаём его
+        // контексту KS. KyberSwap как площадку-цены не подписываем: цены и сигналы идут с bsc_dex.
         self.subs.subscribe(&self.p, assets.clone(), out).await?;
         self.kyber.set_assets(assets);
         Ok(())
     }
-    /// Решение 579: Площадка DEX — прикрепить (канал ядра, у сети нет живых бирж) / открепить (resubscribe.rs place). Ошибок нет.
-    async fn attach_place(&self, out: mpsc::Sender<MarketEvent>, cexless: bool) -> GatewayResult<()> { self.subs.attach_place(&self.p, out, cexless).await }
-    async fn detach_place(&self) -> GatewayResult<()> { self.subs.detach_place(&self.p).await }
+
+    /// Решение 579: прикрепить Площадку DEX (resubscribe.rs place) — канал ядра; cexless — у сети нет живых бирж.
+    /// Ошибок нет.
+    async fn attach_place(
+        &self,
+        out: mpsc::Sender<MarketEvent>,
+        cexless: bool,
+    ) -> GatewayResult<()> {
+        self.subs.attach_place(&self.p, out, cexless).await
+    }
+
+    /// Решение 579: открепить Площадку DEX (площадка выключена). Ошибок нет.
+    async fn detach_place(&self) -> GatewayResult<()> {
+        self.subs.detach_place(&self.p).await
+    }
 
     /// Котировка на объём по пулам (локальная математика по официальным библиотекам — quote/, math/).
     /// Ошибки: StaleData, CoinNotChecked / CoinCheckFailed, NoRoute, NotConfigured, узел.

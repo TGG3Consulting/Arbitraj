@@ -61,13 +61,17 @@ pub fn cexless(core: &Core, dex: &VenueId) -> bool {
         .map(|(v, _)| v.clone())
         .collect();
     let acc = core.inner.deps.settings.accounts();
-    !cexes.iter().any(|c| super::net_off::live(core, c) && acc.row_at(&c.0, &dex.0).is_some())
+    !cexes
+        .iter()
+        .any(|c| super::net_off::live(core, c) && acc.row_at(&c.0, &dex.0).is_some())
 }
 
 /// Что делает: нужное площадке DEX сейчас — жива (net_off::live) → Attach с cexless, иначе Detach. Ошибок нет.
 fn want_now(core: &Core, dex: &VenueId) -> Want {
     if super::net_off::live(core, dex) {
-        Want::Attach { cexless: cexless(core, dex) }
+        Want::Attach {
+            cexless: cexless(core, dex),
+        }
     } else {
         Want::Detach
     }
@@ -119,20 +123,30 @@ async fn run(guard: Running) {
     let (core, dex) = (guard.0.clone(), guard.1.clone());
     loop {
         let want = want_now(&core, &dex);
-        let sent = lk(&core.inner.place579.slots).get(&dex).and_then(|s| s.sent);
+        let sent = lk(&core.inner.place579.slots)
+            .get(&dex)
+            .and_then(|s| s.sent);
         if !due(sent, want, false) {
             return;
         }
         let res = match core.inner.deps.gw.get(&dex).await {
             Ok(v) => match want {
-                Want::Attach { cexless } => v.attach_place(core.inner.market_tx.clone(), cexless).await,
+                Want::Attach { cexless } => {
+                    v.attach_place(core.inner.market_tx.clone(), cexless).await
+                }
                 Want::Detach => v.detach_place().await,
             },
             Err(e) => Err(e),
         };
         if let Err(e) = res {
-            let msg = format!("Площадка DEX не прикреплена: {} — повтор при следующей пересборке", e.message);
-            core.inner.deps.log(Level::Warn, "core.subscribe", Some(&dex.0), msg, None).await;
+            let msg = format!(
+                "Площадка DEX не прикреплена: {} — повтор при следующей пересборке",
+                e.message
+            );
+            core.inner
+                .deps
+                .log(Level::Warn, "core.subscribe", Some(&dex.0), msg, None)
+                .await;
             return;
         }
         if let Some(s) = lk(&core.inner.place579.slots).get_mut(&dex) {

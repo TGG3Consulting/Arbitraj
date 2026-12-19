@@ -372,7 +372,11 @@ pub trait Venue: Send + Sync {
     /// (venues/bsc_dex/place.rs). Ядро зовёт у живой площадки DEX при смене пары (жива, cexless) — core/place_attach.rs;
     /// cexless — у сети нет живой биржи со строкой маппинга на этой DEX. Принимает: канал событий ядра, cexless.
     /// По умолчанию (биржи) — Ok, ничего. Ошибок у bsc_dex нет.
-    async fn attach_place(&self, _out: mpsc::Sender<MarketEvent>, _cexless: bool) -> GatewayResult<()> {
+    async fn attach_place(
+        &self,
+        _out: mpsc::Sender<MarketEvent>,
+        _cexless: bool,
+    ) -> GatewayResult<()> {
         Ok(())
     }
 

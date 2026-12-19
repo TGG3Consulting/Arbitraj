@@ -5,6 +5,7 @@
 //! «сейчас − 1 мс» (node/queue.rs grant). Средний темп — R: за секунду мест не больше R + всплеск 1 мс. Без правки
 //! выбранный спал до «свободно» с округлением до 1 мс — не больше ~1000 мест/с при любом R. Порядок выдачи не меняется
 //! (T1 — tests/bsc_dex_queue_pick_582.rs). Темп 3000 — бот 8792 (queue_load_8792_1219.txt), 2000 — нижняя граница суда.
+//! Н9 (суд): после простоя 1 с и прихода 2R ждущих всплеск не больше 1 мс темпа (за 10 мс — не больше R·0,011 + 1).
 //! Время — детерминированное время tokio (start_paused). Проверено только тестами.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::node::queue, arb::gateway::urgency.
@@ -46,4 +47,41 @@ async fn w1_rate_2000_beats_timer_ceiling() {
 #[tokio::test(start_paused = true)]
 async fn w1_rate_3000_beats_timer_ceiling() {
     rate_holds(3000.0).await;
+}
+
+/// Н9 (суд): очередь пуста 1 с, затем 2R ждущих — всплеск после простоя не больше 1 мс темпа: за первые 10 мс выдано
+/// не больше R·0,011 + 1 мест (место от планового «свободно», но не раньше «сейчас − 1 мс»). Время выдачи — у каждого
+/// ждущего; считаются выданные раньше отметки 10 мс.
+async fn idle_burst_holds(rate: f64) {
+    let pace = Pace::default();
+    let dy = Dynamic { base_rps: rate, adapt: None, window: None };
+    let sh = Shares::default();
+    // Одно место до простоя — прежнее «свободно» далеко в прошлом.
+    pace.take_calls(C::Check, 1, sh, dy).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let t0 = tokio::time::Instant::now();
+    let at: std::sync::Arc<std::sync::Mutex<Vec<tokio::time::Instant>>> = Default::default();
+    let all: Vec<_> = (0..(rate * 2.0) as usize)
+        .map(|_| {
+            let (p, at) = (pace.clone(), at.clone());
+            tokio::spawn(async move {
+                p.take_calls(C::Check, 1, sh, dy).await;
+                at.lock().unwrap().push(tokio::time::Instant::now());
+            })
+        })
+        .collect();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    for h in all {
+        h.abort();
+    }
+    let first = at.lock().unwrap().iter().filter(|t| **t < t0 + Duration::from_millis(10)).count() as f64;
+    assert!(first > 0.0, "R {rate}: за 10 мс после простоя мест нет");
+    assert!(first <= rate * 0.011 + 1.0, "R {rate}: после простоя за 10 мс выдано {first} > R·0,011 + 1");
+}
+
+/// Н9: R = 2000 и 3000.
+#[tokio::test(start_paused = true)]
+async fn idle_then_crowd_burst_is_one_ms() {
+    idle_burst_holds(2000.0).await;
+    idle_burst_holds(3000.0).await;
 }

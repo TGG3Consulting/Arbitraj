@@ -4466,7 +4466,8 @@
      «шага исполнителя нет» (шаги есть: exec_kind.rs StableU256 / Saddle); описание `dex.kind` (catalog/dex.rs и
      docs/SETTINGS.md) — у Saddle / PancakeSwap / Lista «шага исполнителя нет (сигнал)», у THENA Fusion, Solidly,
      Slipstream — «исполнения пока нет», хотя они в списке «виды с шагом контракта-исполнителя» того же текста; исправлена
-     только фраза про DODO.
+     только фраза про DODO. **ЗАКРЫТО (ветка misc/tails):** тексты исправлены в catalog/dex.rs (dex.kind), docs/SETTINGS.md
+     и комментариях pools/families.rs (Solidly, Slipstream; pancake / lista / saddle уже были верны) по exec_kind.rs.
   3. Nerve BTC Pool `0x6C341938…270c` и ETH Pool `0x146CD24d…A9C0` (та же страница документации) на цепи не проверены и
      математикой не сверены; метапулы Nerve (RUSD, fUSDT, UST) — другой код (MetaSwap), не подключать.
   4. ~~#[ignore]-тест Nerve в tests/bsc_dex_stable_families.rs~~ — **закрыто ревью 292**: убран, сверка Nerve —

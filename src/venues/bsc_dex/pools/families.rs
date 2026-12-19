@@ -531,9 +531,8 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         // swap_algebra, комиссия стороны), исполнение — шаг ALGEBRA исполнителя (exec_kind.rs).
         "algebra_dir_fee" => (PoolKind::Cl, Proto::AlgebraDirFee, true, false, false),
         // Solidly ve(3,3)-форки (Topaz v2, THENA V1; решения 80, 85): в графе (своя математика — volatile math/v2,
-        // stable math/swap_solidly), НО tradable=false — исполнения пока нет (роутер Solidly — следующая фаза).
-        // graphable=true, tradable=false, fork=false (ни UR своей фабрики, ни свой роутер-форк пока не подключены): как
-        // DODO 86b / THENA Algebra — в графе и для сигналов, но guard executable (exec/chain.rs) в авто-сделку не пускает.
+        // stable math/swap_solidly). tradable=false — Universal Router / свой роутер не подключены; исполнение — шаг
+        // SOLIDLY контракта-исполнителя (exec_kind.rs), без исполнителя — сигнал (TASKS, решение 292 п. 2).
         "solidly_v2" | "solidly_v2_clone" => (PoolKind::Solidly, Proto::Solidly, true, false, false),
         // Solidly V1 — THENA V1 (решение 122 F): тот же пул, своя фабрика и своя стабильная математика (Proto::SolidlyV1).
         // В графе и сигналах; исполнение — шаг SOLIDLY контракта-исполнителя (exec_kind::via_executor).
@@ -647,10 +646,9 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         // Shell Protocol Proteus (решение 486): в графе и сигналах (порт Proteus.sol); исполнение — шаг SHELL исполнителя.
         "shell_proteus" => (PoolKind::Proteus, Proto::ShellProteus, true, false, false),
         // Slipstream (Topaz v3 на BSC; решения 80, 85): форк Uniswap V3 core — в графе, котируется общей математикой V3
-        // (math/swap_cl), НО tradable=false — исполнения пока нет (роутер Slipstream — следующая фаза). graphable=true,
-        // tradable=false, fork=false (ни UR своей фабрики, ни свой роутер-форк пока не подключены): как THENA Algebra /
-        // Solidly — в графе и для сигналов, но guard executable (quote/graph_route.rs, cycle.rs) по family.tradable в
-        // авто-сделку не пускает. Вид ядра — V3 (PoolState::V3), чтение/дискавери/квотер — свои (два отличия от Uni V3).
+        // (math/swap_cl). tradable=false — Universal Router / свой роутер не подключены; исполнение — шаг V3
+        // контракта-исполнителя (exec_kind.rs), без исполнителя — сигнал (TASKS, решение 292 п. 2). Вид ядра — V3
+        // (PoolState::V3), чтение/дискавери/квотер — свои (два отличия от Uni V3).
         // Решение 470: Aero Slipstream V3 — тот же CLPool (вариант SlipstreamAero: комиссия крючка, pools/aero_cl.rs).
         // Решение 483: Ramses CL V2 — тот же протокол (вариант RamsesClV2: свои slot0 / ticks / Mint / PoolCreated и
         // FeeAdjustment; pools/ramses.rs, load_ramses.rs).

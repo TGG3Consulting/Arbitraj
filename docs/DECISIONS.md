@@ -2024,4 +2024,13 @@ dexdex-notes/qpause/design.md (рев. 2–3, этап 1 принят крити
    и Fluid DEX Lite (_swapIn и _getPricesAndReserves — math/fluid_lite_prices.rs, fluid_lite_swap.rs; +3 слота readFromStorage,
    pools/fluid_lite_proof.rs) — формула только на доказанной стороне; отказ любого нового чтения или внешняя цена центра —
    лесенка, не пауза. Общее доказательство — math/ladder_proof.rs. LLAMMA и Ambient — следующими шагами.
+7. **LLAMMA (этап 2):** поколение — по коду: исполняемая часть (без хвоста 416 байт) совпала по длине и keccak с одной из
+   трёх сборок vyper 0.3.10 (исходники sourcify рынков 0x847d…7e64, 0x6be6…07b1, 0x90d1…2bf5 собраны здесь — те же keccak,
+   что строки dex.llamma_runtime_classes Ethereum; математика обмена у трёх одна). Раскладка v1 из этой сборки: fee 2, rate 4,
+   rate_time 5, rate_mul 6, active_band 7, min_band 8, max_band 9, old_p_o 12, old_dfee 13, prev_p_o_time 14, bands_x 15,
+   bands_y 16 (ключ HashMap — keccak(слот ‖ ключ), сверено с геттерами); неизменяемые — хвост кода (code_layout).
+   limit_p_o, _rate_mul, _p_oracle_up (exp), _get_y0, get_dynamic_fee, calc_swap_out — порт (math/llamma_v1.rs,
+   llamma_exp.rs, llamma_swap.rs). Чтения: +10 eth_getStorageAt и price() оракула одной пачкой, заголовок блока, полосы
+   окна active_band ± 50 одним multicall (pools/llamma_formula.rs). Классы 0.3.7, 0.3.9 и V2 0.4.3 — другая математика или
+   раскладка: лесенка. LLAMMA остаётся в запрете правила Б (Р3-Б1). Запись — tests/data/qpause_581_llamma (публичный узел).
 

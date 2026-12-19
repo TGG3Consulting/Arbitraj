@@ -16,6 +16,39 @@ pub struct State {
     pub levels: [Vec<LadderPoint>; 2],
     /// Largest offered amount for which a partial debit was physically quoted.
     pub partial_cap: [Option<U256>; 2],
+    /// Решение 581 (этап 2): состояние AMM v1 на блоке чтения лесенки — для calc_swap_out (math/llamma_swap.rs);
+    /// None — класс кода без формулы или отказ чтения (лесенка).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<Formula>,
+    /// Решение 581: сторона доказана — формула совпала до wei со всеми точками этого чтения; иначе хорда.
+    #[serde(default)]
+    pub exact: [bool; 2],
+}
+/// Решение 581 (этап 2): чтения LLAMMA v1 одного блока (math/llamma_v1.rs build): слоты хранилища, price() оракула,
+/// время блока, неизменяемые из хвоста кода и полосы окна active_band ± MAX_TICKS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Formula {
+    pub timestamp: u64,
+    pub price: U256,
+    pub fee: U256,
+    pub rate: U256,
+    pub rate_time: U256,
+    pub rate_mul: U256,
+    /// active_band, min_band, max_band.
+    pub bands_at: [i64; 3],
+    pub old_p_o: U256,
+    pub old_dfee: U256,
+    pub prev_p_o_time: U256,
+    /// BORROWED_PRECISION, COLLATERAL_PRECISION.
+    pub precisions: [U256; 2],
+    pub base_price: U256,
+    pub a: U256,
+    /// LOG_A_RATIO — int256 в доп. коде.
+    pub log_a_ratio: U256,
+    pub max_oracle_dn_pow: U256,
+    /// Номер первой полосы окна; bands — [bands_x, bands_y] подряд от неё.
+    pub first_band: i64,
+    pub bands: Vec<[U256; 2]>,
 }
 impl State {
     pub fn side(&self, input: Address) -> Option<usize> {

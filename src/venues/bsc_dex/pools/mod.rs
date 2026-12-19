@@ -253,6 +253,7 @@ pub(crate) mod balancer_v1;
 pub(crate) mod fluid_dex_lite;
 mod fluid_lite_levels;
 pub mod fluid_lite_proof;
+pub mod llamma_formula;
 mod fluid_lite_quotes;
 mod registry_market_paths;
 pub mod quoter_marks;

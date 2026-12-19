@@ -7343,5 +7343,12 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   keccak(abi.encode(dexId, 2|3|4)), timestamp заголовка H, resolver getPricesAndReserves (сверка центра и мнимых резервов) и
   estimateSwapSingle в обе стороны на суммах лесенки бота; у пар с внешней ценой центра — DEPLOYER_CONTRACT ядра (immutable,
   из кода) и centerPrice(token0, token1) по AddressCalcs(DEPLOYER_CONTRACT, nonce).
+- [x] 581-LLAMMA v1 (три класса кода 0.3.10, рынки llamalend и mint): формула get_dxdy, чтения, доказательство; тест на записи
+  tests/data/qpause_581_llamma (T1 79 точек до wei, T3).
+- [ ] 581-LLAMMA-классы: mint 0.3.7 (тела 24131, 24146), mint 0.3.9 (23524) и V2 0.4.3 (22831) — своя математика
+  calc_swap_out / limit_p_o / _p_oracle_up: пока лесенка. Исходники — sourcify (рынки 0x136e…a696, 0x3741…06e4, 0xfa96…c6fd,
+  0xbf6f…7442), V2 — с storageLayout.
+- [ ] 581-LLAMMA-частичные точки: точка лесенки с неполным расходом (amount_in < запрошенного) обычно не совпадает с
+  get_dxdy(amount_in) — сторона с такой точкой остаётся на лесенке; доработка — хранить запрошенную сумму точки.
 - [ ] 581-FluidLite-центр: внешняя цена центра и активный сдвиг центра — пока лесенка (DEPLOYER_CONTRACT не читается).
 

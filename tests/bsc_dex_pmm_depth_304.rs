@@ -30,8 +30,9 @@ fn one_sided_dvm_buy_depth_is_not_zero() {
     let out = sell_quote_token(&s, depth).unwrap().0;
     let mid = get_mid_price(&s).unwrap();
     assert!(depth * one() / out <= mid * U256::from(10_100u64) / U256::from(10_000u64));
+    // Встречного в пуле нет (Q = 0) — продать монету в него нельзя: глубина продажи 0.
     let (sell, _) = side(&s, true, 0.01, false).expect("глубина продажи");
-    assert!(sell > U256::ZERO);
+    assert_eq!(sell, U256::ZERO);
 }
 
 #[test]

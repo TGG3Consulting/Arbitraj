@@ -7355,8 +7355,14 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   доказанной стороны (quote/ambient_quote.rs); тест tests/qpause_581_ambient.rs (64 точки до wei).
 - [ ] 581-Ambient-замер: нагрузка +3 eth_call на чтение лесенки пула и размер окна (уровни всех отмеченных тиков) —
   замерить на живом узле Ethereum (8792) после выкладки.
-- [ ] 581-YB-cryptopool: порт get_dy twocrypto из yb-core (contracts/twocrypto_pool: newton_y / get_y, комиссия от
-  xp, price_scale) и сверка с NG — не сделан (объём сопоставим с Ambient). До порта — лесенка.
+- [ ] 581-YB-cryptopool (не сделан, объём): cryptopool YieldBasis — сабмодуль yb-core@75f346d contracts/twocrypto_pool =
+  curvefi/twocrypto-ng@cc7dd944 (ветка fxswap-ext-fee), это НЕ twocrypto-NG бота (math/crypto_*.rs): Twocrypto.vy 2550 строк
+  (vyper 0.4.3), get_dy → TwocryptoView._get_dy_nofee (:252-283: _prep_calc — D, totalSupply, price_scale, A/gamma с рампой,
+  balances, precisions; xp[i] += dx; MATH.get_y — внешний контракт MATH(), в репозитории StableswapMath.vy 151 строка:
+  get_y, newton_D) минус fee_calc(xp) (Twocrypto.vy:1607-1636: POLICY.get_fee(xp) внешнего контракта политики, 0 — своя
+  формула mid_fee/out_fee/fee_gamma из packed_fee_params). Что нужно: (1) по коду развёрнутого MATH и POLICY пулов YB Ethereum
+  (sourcify) — какая математика; (2) порт _prep_calc + get_y (+ newton_D при рампе) + _fee без политики; пулы с POLICY ≠ 0 —
+  лесенка; (3) запись get_dy и чтений одного блока (публичный узел, как 581-LLAMMA). До порта — лесенка + правило Б.
 - [ ] 581-LLAMMA-частичные точки: точка лесенки с неполным расходом (amount_in < запрошенного) обычно не совпадает с
   get_dxdy(amount_in) — сторона с такой точкой остаётся на лесенке; доработка — хранить запрошенную сумму точки.
 - [x] 581-FluidLite-центр: DEPLOYER_CONTRACT читается из кода ядра (pools/fluid_lite_center.rs), centerPrice — по

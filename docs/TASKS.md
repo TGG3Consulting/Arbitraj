@@ -7305,3 +7305,25 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   core.transfer_credited), не даёт ли признак (а) ложную паузу у бирж с запросом по хешу (Binance, Bybit, OKX, CoinEx).
 - [ ] 562-п: «Беру на себя» у сделки с живым кругом ожидания зачисления — не проверено, может ли возникнуть; если да — звать
   deposit_unread_open (учёт паузы).
+
+## Решение 582 — расчёты не встают (ветка calcstop/582), 19.12.2026
+- [x] A очередь узла без стада (queue_pick, queue_bell, будильник выбранного), B места счёта без потерь пробуждения
+  (cpu_budget_wake), D срок пересчёта монеты (evaluate_order, signal_deadline, side_quote, signal_timeout_log),
+  E сторож «расчёты встали» (calc_pulse, cycle_pulse, cand_cap, wait_board), F документы. Проверено только тестами.
+- [ ] **C-2 — отмена брошенного счёта внутри потока** (снято из 582, Б3 критики): полная опись каждого await, достижимого
+  из работы cpu::run (quote/*, pools/* чтения глубины, decimals, cycle_scan, venue.rs cycle_legs/cycle_cost/cycle_loan,
+  quote_timing.rs, motoswap_cache.rs и др.): «drop здесь → что остаётся» (флаги, pending, полузаписанное). Доказано
+  небезопасно: cycle_scan_uni.rs:69-103 + cycle_uni_graph.rs:100-140 (метки изменений сняты до await), venue_scan.rs:56;
+  ошибка вместо drop — Timeout pool_fail считает «связью» (pool_fail.rs:86). Без описи C не делать.
+- [ ] **Запись сервера: распределение длительности прохода** для сверки T = profit.calc_timeout_ms (условие Н21: T ≥
+  p99.9): из core.signal_hold (поля eval_started, eval_to_candidate_ms) бота 8792 за 11:20–11:37 19.12 и бота BSC —
+  p50, p99, p99.9, макс., число записей. Суд 13:00: если p99.9 > T — вопрос владельцу о T до выкладки. Записи нет.
+- [ ] **Ждёт записи:** сквозной проход ядра с площадкой DEX под сроком (Track, эпизод, дозревание — на уровне ядра; сейчас
+  — сторож текста evaluate.rs и тест прохода с настоящей Pace); след очереди узла с wakes_ps после выкладки (node.queue_load
+  8792 и BSC: пробуждений на выдачу, Trade wait_max_ms — решение о grace, §8 проекта).
+- [ ] Вопрос (не правится в 582): выбранный ждущий очереди узла спит до «свободно» с разрешением таймера tokio 1 мс
+  («Sleep operates at millisecond granularity», docs.rs tokio::time::sleep) — при весе места w / R < 1 мс одна очередь
+  выдаёт не больше ~1000 мест/с (до 582 так же). Нужен ли пакет мест на один подъём — решить по node.queue_load после
+  выкладки.
+- [ ] Памятка релиза: profit.calc_stall_alert_s выставить после выкладки 582 — max(60, 4·T) с (docs/notes/
+  release-dexdex-2026-12-18.md п. 14).

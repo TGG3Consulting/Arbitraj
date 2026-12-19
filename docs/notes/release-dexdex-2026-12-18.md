@@ -169,3 +169,14 @@ follow_wait_max_ms обязательна с С-2б-5 — сняли на ход
   Closed, возврат USDT подтверждён вручную — manual; ответ сервера 18.12). Возможна проверка 523 / тревога по MOVR —
   **кнопки тревог по сделкам BSC не нажимать** (база бота Ethereum не трогается, суд 15:05).
 - Тесты М/Д цепочки B (проверено только тестами, теоретически): 575 тест 7 (withdraw_test_venue.rs), 521 Н7 (sell_band_cmd_tests.rs), 528 разбор withdraw_ready Bybit/OKX и Т2 (route_funds_chain_528.rs), 574 (пример документации).
+
+## 14. Решение 582 — расчёты не встают (ветка calcstop/582): настройка после выкладки
+
+- **profit.calc_stall_alert_s — выставить после выкладки 582** (вкладка «Настройки», группа «Расчёт выгодности», вся
+  система): `max(60, 4 × T)` секунд, T = profit.calc_timeout_ms в секундах (правило сторожа N ≥ 4·T; бот 8792, T 15000 мс
+  → `60`; T 2000 мс → `60`). Не задана — сторожа нет. События core.calc_stalled, core.calc_resumed, core.signal_timeout —
+  включить на экране «Уведомления» (группа «Сигналы»).
+- До выкладки — промпт серверу: распределение длительности прохода из core.signal_hold (eval_to_candidate_ms) 8792
+  11:20–11:37 и BSC (p50 / p99 / p99.9 / макс.); p99.9 > profit.calc_timeout_ms — вопрос Тиграну о T (суд 13:00).
+- После выкладки — node.queue_load eth_dex и bsc_dex (bsc.node_queue_report_ms 60000): поле wakes_ps (пробуждений в
+  секунду) и Trade wait_max_ms — для решения о bsc.node_starve_guard_ms (§8 проекта 582); журнал core.signal_timeout.

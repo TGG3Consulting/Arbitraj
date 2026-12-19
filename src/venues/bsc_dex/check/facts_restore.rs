@@ -9,6 +9,7 @@
 //!   перетирается (И1).
 //! - step (каждый шаг tax_cycle.rs): читает настройку (R11: сняли — Disk-факты снимаются, запись прекращается), даёт монеты
 //!   с истёкшими Disk-фактами (в «Перепроверить», ярус 0) и ближайший срок (сон до него) — таймеров на факт нет (Б3, R10).
+//!
 //! Кто вызывает: check/tax_cycle.rs.
 //! От чего зависит: storage/venue_state.rs, check/facts_disk.rs, check/facts_use.rs, check/state.rs, pools/listen.rs.
 //! Настройки: check.facts_max_age_s [площадка DEX]; через facts_disk.rs — dex.verify_batch.

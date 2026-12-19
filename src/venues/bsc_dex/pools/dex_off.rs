@@ -8,6 +8,7 @@
 //! - `list` — выключенные DEX строкой; она — часть graph_cache::graph_settings (ключ кэша сборки переднего плана и basis
 //!   снимка фонового владельца, graph_basis.rs): смена dex.pool_enabled → полная пересборка (владелец будится по WATCH,
 //!   graph_owner.rs). Пока сборка идёт — старый снимок, select отсекает (как раньше); включили — пулы вернулись.
+//!
 //! Не задана dex.pool_enabled — не «выключена» здесь: такую DEX не подписывает connection.rs, select её отвергает (classify).
 //! Кто вызывает: pools/graph_cache.rs, pools/graph.rs, pools/graph_eval.rs, check/taxes_util.rs, check/quoter_one.rs.
 //! От чего зависит: ctx.rs, settings (Store::all, generation, same).

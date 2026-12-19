@@ -6,6 +6,7 @@
 //! - sleep — пул спит (select::ASLEEP); после него в select — мелкая сторона;
 //! - tail — DEX подключена и вид не менялся (families::still, в т. ч. dex.pool_enabled), Infinity Stable с крючком
 //!   из dex.stable_hooks, ручной запрет пула (banned), допуск и влияние крючка (перенесено из select.rs без изменений).
+//!
 //! Отбор кругов зовёт те же head, sleep, tail: круг со стороной, которую select отверг бы этими причинами, в отбор не
 //! идёт (раньше такие круги занимали верх N, как Elastic).
 //! Кто вызывает: quote/select.rs, quote/cycle_grade.rs.

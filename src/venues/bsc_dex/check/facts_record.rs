@@ -8,6 +8,7 @@
 //! - settle: Disk-факты пулов, пропущенных в первой проверке монеты (facts_use.rs skip), после свежих проб: свежий откат
 //!   или налог выше (Acc::conflicts) — Disk-факты монеты снимаются (origin None, счётчик «снято»), их пулы пробуются сейчас,
 //!   вердикт только по свежим (Б1); иначе их входы — ровно входы последней свежей пробы (И4), checked_at — самое старое at.
+//!
 //! Кто вызывает: check/taxes_one.rs (ok, gone, gas), check/taxes.rs (settle).
 //! От чего зависит: check/facts_disk.rs, check/facts_use.rs, check/facts_writer.rs, check/state.rs, check/tax_progress.rs.
 //! Настройки: нет (включение — Disk::on, ставит tax_cycle.rs по check.facts_max_age_s).

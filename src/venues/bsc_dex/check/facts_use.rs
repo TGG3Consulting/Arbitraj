@@ -12,6 +12,7 @@
 //!   проходе, вердикт — только по свежим. checked_at монеты = самое старое at взятых Disk-фактов.
 //! - Обновление: каждая свежая проба пишет память (Probe) и диск (check/facts_writer.rs); после первого прохода монеты с
 //!   Disk-фактами — в «Перепроверить», истёкшие — сразу (tax_cycle.rs, due / disk_coins).
+//!
 //! Кто вызывает: check/taxes.rs, check/tax_cycle.rs, check/facts_restore.rs, check/facts_writer.rs, quote/select.rs,
 //! quote/cycle_grade.rs, check/quoter_favour.rs, check/tax_progress.rs, check/probe_want.rs.
 //! От чего зависит: check/state.rs, check/facts_disk.rs.

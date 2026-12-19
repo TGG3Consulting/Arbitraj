@@ -7,6 +7,7 @@
 //!   при сбое головы остаток — не посещённые;
 //! - Т-в (D): пул, глубокий ровно в одну сторону (порог — между записанными глубинами сторон), при не заданном
 //!   dex.shallow_pools_per_pair в пробу не шёл; ребро графа — идёт кругом на сумме trip (probe_pools_with).
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::{check::{probe_want, taxes_util}, pools, quote::select}.
 

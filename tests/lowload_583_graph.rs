@@ -7,6 +7,7 @@
 //! - Т-н8: спящий пул — select и cycle_grade дают одну и ту же причину;
 //! - бит fail (pools/quoter_marks.rs) у обеих сторон — пул вне графа; снят — вернулся;
 //! - G: dex.pool_enabled = нет у DEX — её пулов нет в графе, строка выключенных в настройках графа; = да — вернулись.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common, arb::venues::bsc_dex::{pools, quote}.
 

@@ -24,7 +24,7 @@
 | `out/v2/` | Решение 395 (t181): артефакты версии v2 (до шагов UNI_V4 / INF_CL / INF_BIN; копия `out/` на 982e0503) — НЕ пересобираются; с ними бот сверяет уже развёрнутые исполнители v2 (onchain.rs) |
 | `out/v1/` | Решение 272: артефакты версии v1 (до executeNative; коммит 2180cf9) — НЕ пересобираются; с ними бот сверяет уже развёрнутые исполнители v1 (onchain.rs) |
 | `ArbExecutorV7.sol` | Решение 584 (Б): исполнитель v7 — фронт v6 + слот `native4` (слот 3). Конструктор: движок `ArbExecutorV6Engine` (CREATE, nonce 1, код = out/v6 побайтно), затем модуль `ArbExecutorV7Native` (CREATE, nonce 2). fallback: обратный вызов менеджера с нативной currency0 (селектор, длина ≥ 324, слово [292:324] = 0) → модуль, всё остальное → движок (как v6) |
-| `ArbExecutorV7Native.sol` | Решение 584 (Б): модуль нативной валюты шага UNI_V4 (пул Uniswap V4 с currency0 = 0) — только delegatecall фронта; хранилище owner / wnative и transient движка (то же объявление); долг в нативной — withdraw обёртки → sync(0) → settle{value}, кредит — take(0) → deposit → `to`; проверки «pool», «owed», «out» как у движка |
+| `ArbExecutorV7Native.sol` | Решение 584 (Б): модуль нативной валюты шагов UNI_V4 и (дополнение И) INF_CL / INF_BIN (пулы с currency0 = 0) — только delegatecall фронта; хранилище owner / wnative и transient движка (то же объявление); долг в нативной — withdraw обёртки → sync(0) → settle{value}, кредит — take(0) → deposit → `to`; проверки «pool», «owed», «out» как у движка |
 | `build-v7.mjs` | Решение 584: сборка v7 (solc 0.8.37, via-IR, runs 1, strip, без CBOR) → `out/v7/` {ArbExecutor, ArbExecutorV6Engine, ArbExecutorV7Native}.{bin,bin-runtime,abi,layout.json} + ArbExecutor.sha256; проверки: движок = out/v6 побайтно, раскладки хранилища и transient (модуль = движок), EIP-170, EIP-3860 (v7 и заёмщик FlashCycle + v7). CI — `.github/workflows/v7-executor.yml`, артефакты коммитятся из CI |
 | `out/v7/` | Решение 584: артефакты v7 из CI-сборки (`git status` после пересборки пуст — проверка CI) |
 | `FlashCycle.sol` | Решение 566 (проект DEX↔DEX, 4.5): контракт-заёмщик цикла на флеш-займе — владелец своего исполнителя v5/v6 (создаёт его CREATE из кода `out/` / `out/v6/` байт в байт, слот 1), займ у шести видов кредиторов (aave_v3, balancer_v2, balancer_v3 через `balancerV3Flash(inner)`, uniswap_v4, morpho_blue, pancake_infinity), колбэк только от кредитора займа и с хешем его данных, возврат с комиссией кредитора (≤ maxFee), выметание всех токенов шагов из execCall и натива кошельку, прибыль в базе ≥ minProfit; immutable нет |
@@ -318,3 +318,13 @@ docs/ROADMAP.md (Техдолг).
   приём ETH от WETH9.withdraw через fallback фронта в стипендии 2300 газа, executeWithTip, защита колбэка (чужой
   отправитель, хеш, повтор крючком, короткие данные, чужой селектор, модуль напрямую), «out» крючка, «key», `locked` цел,
   займ FlashCycle с v7 у Balancer V2 / V3 / Infinity, кредитор V4 + шаг V4 — AlreadyUnlocked.
+- Дополнение И (В1 = А владельца): модуль v7 умеет и PancakeSwap Infinity CL / Bin с нативным BNB — фронт ведёт к модулю и
+  lockAcquired (селекторы — из ABI движка), модуль: обмен у менеджера ключа, расчёт у Vault (sync(0) → settle{value},
+  take(0) → deposit). Сборка CI (run 50504627787): фронт 1 457 байт, движок 24 453 (= v6), модуль 4 211; код создания v7 —
+  30 656 байт; заёмщик + v7 — 39 295 байт (EIP-3860 — 49 152). SHA-256 runtime (out/v7/ArbExecutor.sha256): фронт
+  59938705274380aac13a5e7207be8091b81ab3c9c27efb8bddab6828a245a25c, движок
+  7f6a389fe56f0edbcc1c69e06f3828cbd47c64da6c5c2cd4f8d9c3e6d303e4d5, модуль
+  64147c4e4785f1bc5727ddac404db30b32c0fd8880580152b6a6425adc182b68. EVM-тест `evmtest/v4native_inf.mjs` — официальные Vault /
+  CLPoolManager / BinPoolManager, НАСТОЯЩИЙ код WBNB BSC (vendor/wbnb-bsc): CL и Bin — покупка / продажа BNB (2300 газа WBNB),
+  круг CL → Bin, ERC-20 INF_CL движком, lockAcquired чужой / модуль напрямую / короткие данные, «key»; займ — круг с нативным
+  шагом Infinity у Balancer V2, кредитор Infinity + шаг того же Vault — LockerAlreadySet.

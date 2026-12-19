@@ -27,6 +27,8 @@ T488-03 (решение 488): п. 1 `run.mjs` сверяет `contracts/out/` с
 | `v4native_env.mjs` | Решение 584: окружение — сборка как build-v7.mjs, WETH9 Ethereum (vendor/weth9-ethereum), официальный PoolManager v4-core, нативные пулы ETH/USDT, ETH/COIN и ERC-20 USDT/COIN (fixtures/NativeLp.sol) |
 | `v4native_cases.mjs` | Решение 584: защита модуля v7 — колбэк чужой / владелец / модуль напрямую / короткие данные / чужой селектор, подмена данных менеджером (fixtures/NativeFakeManager.sol), повтор крючком (ReenterHook), DeltaReturningHook «out», «key», `locked` цел (OwnerProxy + ReentrantToken) |
 | `v4native_flash.mjs` | Решение 584: займ FlashCycle с исполнителем v7 (out/flash не меняется) — круг с нативным шагом у Balancer V2 / V3 / Infinity, кредитор V4 + шаг V4 — AlreadyUnlocked |
+| `v4native_inf.mjs` | Решение 584, дополнение И: шаги INF_CL / INF_BIN v7 по нативным пулам Infinity (официальные Vault / CLPoolManager / BinPoolManager, код WBNB BSC — vendor/wbnb-bsc): покупка / продажа BNB (2300 газа), круг CL → Bin, ERC-20 INF_CL движком, lockAcquired — «pool», «key» |
+| `vendor/wbnb-bsc/` | Решение 584, дополнение И: код в сети WBNB BSC (eth_getCode публичного узла; сверка codeHash своим узлом — ЗИ5) |
 | `fixtures/NativeLp.sol` | ФИКСТУРА (решение 584): поставщик ликвидности нативного пула V4 (settle{value}) |
 | `fixtures/NativeFakeManager.sol` | ФИКСТУРА (решение 584): «менеджер», зовущий колбэк данными шага с изменённым байтом |
 | `vendor/weth9-ethereum/` | Решение 584: код в сети WETH9 Ethereum (eth_getCode публичного узла; keccak = codeHash своего узла, З6) |

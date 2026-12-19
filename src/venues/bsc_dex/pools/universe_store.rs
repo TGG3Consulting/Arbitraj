@@ -25,7 +25,7 @@ use crate::storage::universe_db::{self, UniDb};
 use super::super::ctx::Ctx;
 
 /// Вид записи пула вселенной (id — «вид:адрес»).
-const POOL: &str = "uni_pool";
+pub(super) const POOL: &str = "uni_pool";
 /// Вид записи места чтения (id — «вид:источник»).
 const LAST: &str = "uni_last";
 /// Вид записи «пул прошёл предотбор» (id — «вид:адрес» или «вид:PoolId» у синглтонов).

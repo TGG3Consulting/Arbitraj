@@ -12,7 +12,7 @@
     код по адресу, вид отвечает своему вызову, комиссия, доступно по якорю или точная причина; только чтение.
   Кто вызывает: pages/Venues.svelte (у DEX).
   От чего зависит: lib/api.js (get, seg), lib/live.svelte.js (onLive), components/ErrorText.svelte.
-  Настройки: показ имён — dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.follow_wait_max_ms, cpu.threads_max, dex.multicall3,
+  Настройки: показ имён — dex_dex.enabled, dex_dex.universe_rps, dex_dex.universe_batch, dex_dex.pairs_blocks_per_pass, dex_dex.follow_wait_max_ms, cpu.threads_max, dex.multicall3,
     dex_dex.enum_max_branches, dex_dex.enum_max_ms (задаются в «Настройках площадки»,
     раздел «DEX ↔ DEX»).
 -->
@@ -77,7 +77,8 @@
   <table>
     <tbody>
       <tr><td>Пулов: засеяно из рынка / своих</td><td>{s.seeded} / {s.own}</td></tr>
-      <tr><td>Предотбор: подключено / спит / не оценено / не оценивается / остров (нет пути к ликвидной монете, спит)</td><td>{s.attached} / {s.asleep} / {s.unpriced} / {s.singletons} / {s.islands ?? 0}</td></tr>
+      <tr><td>Предотбор: подключено / спит / не оценено / не оценивается / островов сейчас (нет пути к ликвидной монете, спят)</td><td>{s.attached} / {s.asleep} / {s.unpriced} / {s.singletons} / {s.islands ?? 0}</td></tr>
+      {#each s.pairs ?? [] as x}<tr><td>Все пары ({x[0]}): монет компоненты / место / всего блоков круга (dex_dex.pairs_blocks_per_pass)</td><td>{x[1]} / {x[2]} / {x[3]}</td></tr>{/each}
       <tr><td>Пробуждено событием ликвидности</td><td>{s.woken}</td></tr>
       <tr><td>Пробуждения: не взято сверх предела (wake_dropped) / ждут в отложенных (wake_waiting)</td><td class:err={s.wake_dropped > 0}>{s.wake_dropped} / {s.wake_waiting}</td></tr>
       <tr><td>Голова и лента</td><td>{s.shared_head ? 'общие с рынком' : 'свои'}{st.own_head ? ' (свой сеанс — экземпляр без бирж)' : ''}</td></tr>

@@ -6,8 +6,8 @@
 //! - Ambient — ключи индексатора GraphCache, подтверждённые queryPoolParams (universe_ambient.rs);
 //! - PMM Elfomo / BaiBai / LunarBase и WooFi — единственный контракт из настроек DEX (universe_pmm.rs);
 //! - Fluid DEX T1 — перечисление фабрики totalDexes/getDexAddress (universe_fluid.rs);
-//! - прочие виды, которые рынок ищет вопросом по паре (решение 579, этап 3: все пары монет компоненты) или своим
-//!   справочником (universe_asks.rs).
+//! - прочие виды, которые рынок ищет вопросом по паре «монета × хаб» или своим справочником (universe_asks.rs); решение
+//!   579, этап 3 (pg 4): виды «вопрос по паре» — и все пары монет компоненты с бюджетом блоков (universe_allpairs.rs).
 //!
 //! Сбой одного вида не останавливает волну: причина — в журнал dex.universe, следующий вид идёт дальше (как фабрика без
 //! allPairsLength в волне 2). Найденное — в SQLite (universe_store) и куском в канал найденного (предотбор и
@@ -15,7 +15,7 @@
 //! Кто вызывает: pools/universe_waves.rs.
 //! От чего зависит: ctx.rs, parts_universe.rs, pools/{universe_aqua, universe_ambient, universe_pmm, universe_fluid,
 //! universe_asks, universe_store, families}.rs.
-//! Настройки: через вызываемые; dex.multicall3, dex_dex.universe_batch [bsc_dex].
+//! Настройки: через вызываемые; dex.multicall3, dex_dex.universe_batch, dex_dex.pairs_blocks_per_pass [bsc_dex].
 
 use alloy_primitives::Address;
 use tokio::sync::mpsc;
@@ -52,8 +52,8 @@ async fn skip(ctx: &Ctx, id: &str, why: &str) {
 pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, hubs: &[Address], no_enum: &[String], head: u64, found: &mpsc::Sender<Vec<UniPool>>) -> GatewayResult<usize> {
     let mc = (cfg.mc, cfg.batch as usize);
     // Решение 579, этап 3 (pg 4): монеты компоненты — токены вселенной, хабы и касса (place_cash.rs).
-    let cash = super::super::place_cash::of(ctx.place.id).held().into_keys();
-    let mut coins: Vec<Address> = u.tokens.all().into_iter().map(|t| t.address).chain(hubs.iter().copied()).chain(cash).collect();
+    let cash: Vec<Address> = super::super::place_cash::of(ctx.place.id).held().into_keys().collect();
+    let mut coins: Vec<Address> = u.tokens.all().into_iter().map(|t| t.address).chain(hubs.iter().copied()).chain(cash.iter().copied()).collect();
     coins.sort();
     coins.dedup();
     let mut n = 0;
@@ -75,11 +75,20 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, hubs: &[Address], no_enum: 
         }
     }
     // Вопросы по паре — по одному виду gap (сбой — только этого вида); справочники видов рынка — отдельно.
+    let budget = ctx.int("dex_dex.pairs_blocks_per_pass").ok();
+    let first: Vec<Address> = cash.iter().chain(hubs).copied().collect();
+    let all = super::universe_allpairs::order(&coins, &first);
     for f in families::all(ctx).into_iter().filter(|f| super::universe_asks::gap(f, no_enum) && families::classify(ctx, f.id).is_ok()) {
-        match super::universe_asks::find(ctx, mc, (f, &coins, hubs), head, found).await {
-            Ok(k) => {
+        match super::universe_asks::find(ctx, mc, f, &coins, hubs, head).await {
+            Ok(rows) => n += take(ctx, u, f.id, rows, found).await?,
+            Err(e) => skip(ctx, f.id, &e.message).await,
+        }
+        // Решение 579, этап 3 (pg 4, суд Б1): все пары монет — бюджетом блоков за проход (universe_allpairs.rs).
+        let Some(b) = budget else { continue };
+        match super::universe_allpairs::pass(ctx, mc, (f, &all, hubs), (b, head), found).await {
+            Ok((k, at, total)) => {
                 n += k;
-                u.note(|s| super::universe_waves::progress(s, f.id, SRC_ENUM, k, k as u64, None));
+                u.note(|s| super::universe_allpairs::note(s, f.id, all.len(), (at, total)));
             }
             Err(e) => skip(ctx, f.id, &e.message).await,
         }

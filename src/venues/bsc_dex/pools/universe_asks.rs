@@ -12,8 +12,8 @@
 //!
 //! Суд С-2г-1 Б2: план вопросов строится только по одному виду gap за раз (factory_calls::plan_only), монеты — кусками
 //! dex_dex.universe_batch, построение плана — в spawn_blocking под местом яруса Background (gateway/cpu_budget.rs).
-//! Пары — решение 579, этап 3 (pg 4): ВСЕ пары монет компоненты (токены вселенной, хабы волны 0, касса) блоками с
-//! местом чтения в SQLite (find); прежде — только «монета × хаб». Справочники видов (п. 2) — по-прежнему «монета × хаб».
+//! Пары — «монета вселенной × хаб» (find; монеты — токены вселенной, хабы — волны 0). Решение 579, этап 3 (pg 4): ВСЕ
+//! пары монет компоненты — отдельным проходом с бюджетом блоков dex_dex.pairs_blocks_per_pass (universe_allpairs.rs).
 //! Строки — в порядке рынка «монета, встречный» (проверки рынка различают стороны); пул с несколькими парами или ключ не
 //! адрес — UniPool.cand (без предотбора), иначе — предотбор по balanceOf пула (universe_screen.rs).
 //! Кто вызывает: pools/universe_more.rs.
@@ -36,7 +36,7 @@ use super::families::{Family, Proto};
 use super::family_variant::Variant;
 use super::stable_list::Extra;
 use super::universe_enum::chunked;
-use super::universe_store::{self as store, SRC_ENUM, UniPool};
+use super::universe_store::{SRC_ENUM, UniPool};
 use super::woo_quote::WooQuotes;
 
 /// Вид без своего источника вселенной, которого рынок ищет вопросом по паре (см. шапку). `no_enum` — id V2-видов, у
@@ -102,7 +102,7 @@ async fn directories(ctx: &Ctx, coins: &HashMap<Address, String>, quotes: &[Addr
 /// План вопросов куска монет `part` × встречные `hubs` (579 эт. 3 — кусок монет компоненты) ТОЛЬКО вида `id` (суд С-2г-1 Б2): factory_calls::plan_only — в отдельном
 /// потоке (spawn_blocking) под местом яруса Background предела счёта (gateway/cpu_budget.rs, как разбор последователя
 /// ленты node/receipts_follow.rs), не на рабочих потоках tokio. Ошибки: настройки плана; поток упал — Internal.
-async fn plan_part(ctx: &Ctx, part: &[Address], hubs: &[Address], woo: &WooQuotes, id: &str) -> GatewayResult<Plan> {
+pub(super) async fn plan_part(ctx: &Ctx, part: &[Address], hubs: &[Address], woo: &WooQuotes, id: &str) -> GatewayResult<Plan> {
     let permit = match cpu_budget::limits(&ctx.settings) {
         Some(lim) => Some(cpu_budget::acquire(lim, Tier::Background).await),
         None => None,
@@ -116,65 +116,52 @@ async fn plan_part(ctx: &Ctx, part: &[Address], hubs: &[Address], woo: &WooQuote
     .map_err(|e| ctx.err(ErrorCode::Internal, format!("вселенная DEX ↔ DEX: план вопросов по паре: {e}")))?
 }
 
-/// Решение 579, этап 3 (pg 4): источник строки — пара без хаба, найденная вопросом «все пары монет компоненты»; по нему
-/// пул помечается «впервые подключён этапом 3» (universe_attach.rs → quote/depth_gate.rs mark — гейт глубины). Записи
-/// старых версий источник читают как строку (откат читает запись — схемы нет).
-pub const SRC_PAIRS: &str = "pairs";
+/// Котировки WooFi для плана (только у вида WooPP). Ошибки: dex.load_batch.
+pub(super) async fn woo_of(ctx: &Ctx, f: &'static Family) -> GatewayResult<WooQuotes> {
+    let size = super::load_batch::batch(ctx)?;
+    Ok(if f.proto == Proto::WooPP { super::woo_quote::read(ctx, size).await.0 } else { WooQuotes::default() })
+}
 
-/// Вопросы по паре одного вида `f` (gap — проверяет вызывающий; см. шапку). Решение 579, этап 3 (pg 4): пары — ВСЕ пары
-/// монет компоненты (монеты вселенной, хабы, касса — собирает universe_more.rs), не только «монета × хаб»: блоки «кусок
-/// i × кусок j» (j ≥ i) кусками dex_dex.universe_batch, на блок — план только этого вида (plan_part), ответы пачками
-/// очереди служб, разбор decode_q. Найденное блока — сразу в SQLite и в канал найденного, затем место блока в uni_last
-/// (вид, «pairs»): после перезапуска проход продолжается с места; проход окончен — место 0 (следующий проход — снова все
-/// пары; монеты отсортированы, новая монета сдвигает блоки — блок может пройти дважды или ждать следующего прохода).
-/// Строка пары без хаба — источник SRC_PAIRS. Сбой — только этого вида (universe_more.rs). Принимает: окружение служб,
-/// (Multicall3, пачка), вид, монеты, хабы, блок, канал найденного. Возвращает: число строк. Ошибки: узел, база,
-/// настройки плана.
-pub async fn find(
+/// Вопросы по паре вида `f` для куска монет `part` × встречные `quotes`: план только этого вида (plan_part), ответы
+/// пачками очереди служб, разбор decode_q. Общая часть find и прохода всех пар (universe_allpairs.rs, решение 579,
+/// этап 3). Ошибки: узел, настройки плана.
+pub(super) async fn ask(
     ctx: &Ctx,
     (mc, batch): (Address, usize),
-    (f, coins, hubs): (&'static Family, &[Address], &[Address]),
-    block: u64,
-    out: &tokio::sync::mpsc::Sender<Vec<UniPool>>,
-) -> GatewayResult<usize> {
-    let size = super::load_batch::batch(ctx)?;
-    let woo: WooQuotes = if f.proto == Proto::WooPP { super::woo_quote::read(ctx, size).await.0 } else { WooQuotes::default() };
-    let parts: Vec<&[Address]> = coins.chunks(batch.max(1)).collect();
-    let from = store::last(ctx, f.id, SRC_PAIRS).await?.unwrap_or(0);
-    let (mut k, mut n) = (0u64, 0usize);
-    for i in 0..parts.len() {
-        for j in i..parts.len() {
-            k += 1;
-            if k <= from {
-                continue;
-            }
-            let plan = plan_part(ctx, parts[i], parts[j], &woo, f.id).await?;
-            let got = chunked(ctx, mc, batch, &plan.calls).await?;
-            let mut found = Vec::new();
-            for (ask, a) in plan.asks.iter().zip(&got) {
-                let Some(pools) = a.as_ref().ok().and_then(|b| decode_q(ask.q, b).ok()) else { continue };
-                found.extend(pools.into_iter().map(|p| IndexedPool {
-                    dex_id: ask.family.id.to_string(),
-                    pool: format!("{p:#x}"),
-                    base: ask.coin,
-                    quote: ask.quote,
-                    base_symbol: format!("{:#x}", ask.coin),
-                    quote_symbol: format!("{:#x}", ask.quote),
-                    reserve_usd: None,
-                }));
-            }
-            let mut r = rows(&found, block);
-            r.iter_mut().filter(|x| !hubs.contains(&x.token0) && !hubs.contains(&x.token1)).for_each(|x| x.source = SRC_PAIRS.into());
-            if !r.is_empty() {
-                n += r.len();
-                store::save_pools(ctx, &r).await?;
-                let _ = out.send(r).await;
-            }
-            store::set_last(ctx, f.id, SRC_PAIRS, k).await?;
-        }
+    f: &'static Family,
+    (part, quotes): (&[Address], &[Address]),
+    woo: &WooQuotes,
+) -> GatewayResult<Vec<IndexedPool>> {
+    let plan = plan_part(ctx, part, quotes, woo, f.id).await?;
+    let got = chunked(ctx, mc, batch, &plan.calls).await?;
+    let mut found = Vec::new();
+    for (ask, a) in plan.asks.iter().zip(&got) {
+        let Some(pools) = a.as_ref().ok().and_then(|b| decode_q(ask.q, b).ok()) else { continue };
+        found.extend(pools.into_iter().map(|p| IndexedPool {
+            dex_id: ask.family.id.to_string(),
+            pool: format!("{p:#x}"),
+            base: ask.coin,
+            quote: ask.quote,
+            base_symbol: format!("{:#x}", ask.coin),
+            quote_symbol: format!("{:#x}", ask.quote),
+            reserve_usd: None,
+        }));
     }
-    store::set_last(ctx, f.id, SRC_PAIRS, 0).await?;
-    Ok(n)
+    Ok(found)
+}
+
+/// Вопросы по паре одного вида `f` (gap — проверяет вызывающий; см. шапку): монеты — кусками dex_dex.universe_batch, на
+/// кусок — план только этого вида (ask: «монета × хаб»), ответы пачками очереди служб, разбор decode_q. Сбой — только
+/// этого вида (universe_more.rs). Все пары монет — отдельно, с бюджетом блоков (universe_allpairs.rs). Принимает:
+/// окружение служб, (Multicall3, пачка), вид, монеты вселенной, хабы, блок. Возвращает: строки вселенной. Ошибки: узел,
+/// настройки плана.
+pub async fn find(ctx: &Ctx, (mc, batch): (Address, usize), f: &'static Family, coins: &[Address], hubs: &[Address], block: u64) -> GatewayResult<Vec<UniPool>> {
+    let woo = woo_of(ctx, f).await?;
+    let mut found = Vec::new();
+    for part in coins.chunks(batch.max(1)) {
+        found.extend(ask(ctx, (mc, batch), f, (part, hubs), &woo).await?);
+    }
+    Ok(rows(&found, block))
 }
 
 /// Справочники видов рынка (п. 2 шапки) по монетам вселенной кусками dex_dex.universe_batch. Ошибки: dex.load_batch.

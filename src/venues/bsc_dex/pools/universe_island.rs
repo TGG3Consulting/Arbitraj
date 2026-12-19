@@ -4,12 +4,16 @@
 //! идёт по подключённым пулам, universe_screen.rs Prices); пул, у которого после конца прохода волн (повторная оценка
 //! не оценённых, universe_live.rs) нет курса ни у одного токена, — ОСТРОВ: пути ни к одной ликвидной монете нет, его
 //! выручку не обменять. Остров спит в uni_sleep (universe_store.rs set_sleep) — будит событие добавления ликвидности
-//! (universe_wake.rs), как спящих ниже порога; счётчик UniStatus.islands (экран «DEX ↔ DEX: вселенная»). Пул, у
+//! (universe_wake.rs), как спящих ниже порога; UniStatus.islands — ТЕКУЩЕЕ число островов (М2): множество ключей по
+//! площадке, остров, дошедший до подключения (universe_attach.rs → woke), из него уходит. Пул, у
 //! которого курс есть, но подключение не удалось (узел), — остаётся в повторе, как раньше. Порог
 //! dex.min_pool_liquidity_usd — прежний.
 //! Кто вызывает: pools/universe_live.rs (конец прохода волн).
 //! От чего зависит: parts_universe.rs (Universe: prices, status), pools/universe_store.rs, ctx.rs.
 //! Настройки: нет своих.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
 
 use crate::storage::journal::Level;
 
@@ -29,6 +33,33 @@ pub async fn split(ctx: &Ctx, u: &Universe, left: Vec<UniPool>) -> Vec<UniPool> 
     if let Err(e) = store::set_sleep(ctx, &islands).await {
         ctx.log(Level::Warn, KIND, e.message, None).await;
     }
-    u.note(|s| s.islands += islands.len());
+    let n = {
+        let mut g = ISLANDS.lock().unwrap_or_else(|e| e.into_inner());
+        let set = g.entry(ctx.place.id).or_default();
+        set.extend(islands.iter().map(|p| p.key()));
+        set.len()
+    };
+    u.note(|s| s.islands = n);
     keep
+}
+
+/// Острова по площадкам (ключи пулов) — текущее число на экране.
+static ISLANDS: LazyLock<Mutex<HashMap<&'static str, HashSet<String>>>> = LazyLock::new(Default::default);
+
+/// Что делает: пулы `list` дошли до подключения — из островов уходят (М2). Принимает: площадку, вселенную, пулы.
+/// Ошибок нет.
+pub fn woke(venue: &'static str, u: &Universe, list: &[UniPool]) {
+    let n = {
+        let mut g = ISLANDS.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(set) = g.get_mut(venue) else { return };
+        let before = set.len();
+        list.iter().for_each(|p| {
+            set.remove(&p.key());
+        });
+        if set.len() == before {
+            return;
+        }
+        set.len()
+    };
+    u.note(|s| s.islands = n);
 }

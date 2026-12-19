@@ -468,6 +468,14 @@ method = "BSC с биржами — 50; BSC без бирж — 100; Ethereum и
 rationale = "Время одной пачки на узле: BSC 50 / 100 вызовов — 4,6 / 6,2 мс; Ethereum и Base 100 — 1,1 мс (замер 17.12.2026)."
 
 [[section.rec]]
+name = "dex_dex.pairs_blocks_per_pass"
+area = "по площадке DEX"
+unit = "блоков"
+value = "10"
+source = "Суд по critique-impl3 Б1 (решение 579, этап 3)"
+rationale = "Блок = dex_dex.universe_batch² пар × уровни комиссии вида; 10 блоков при пачке 100 — 100 000 пар за проход (расчёт по настройкам, не замер); хвост событий создания не ждёт."
+
+[[section.rec]]
 name = "dex_dex.universe_rps"
 area = "по площадке DEX"
 unit = "вызовов/с"

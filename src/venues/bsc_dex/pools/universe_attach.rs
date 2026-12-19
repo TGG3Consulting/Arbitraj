@@ -71,11 +71,16 @@ pub fn candidate(ctx: &super::super::ctx::Ctx, p: &UniPool) -> Option<Candidate>
 /// Подключает пулы `list` (см. шапку). Возвращает: (подключено, отклонено проверкой с примером причины).
 /// Ошибки: NotConfigured (dex.verify_batch, dex.pools_per_sub), узел — кусок повторится в следующем проходе.
 pub async fn attach(p: &Pools, u: &Universe, sink: &Sink, list: Vec<UniPool>) -> GatewayResult<(usize, Option<String>)> {
-    // Решение 579, этап 3 (pg 4): пул пары без хаба — «впервые подключён этапом 3» (гейт глубины, quote/depth_gate.rs).
-    for x in list.iter().filter(|x| x.source == super::universe_asks::SRC_PAIRS) {
-        super::super::quote::depth_gate::mark(p.ctx.place.id, reference(&p.ctx, x));
-    }
     let peer = u.reg.peer();
+    // Решение 579, этап 3 (pg 4, суд В1): пул пары без хаба, впервые найденный проходом всех пар (не рынка), — «впервые
+    // подключён этапом 3» (гейт глубины, quote/depth_gate.rs); остров, дошедший до подключения, — уже не остров (М2).
+    for x in list.iter().filter(|x| x.source == super::universe_allpairs::SRC_PAIRS) {
+        let r = reference(&p.ctx, x);
+        if !peer.is_some_and(|m| m.contains(&r)) {
+            super::super::quote::depth_gate::mark(p.ctx.place.id, r);
+        }
+    }
+    super::universe_island::woke(p.ctx.place.id, u, &list);
     let cands: Vec<Candidate> = list
         .iter()
         .filter(|x| !peer.is_some_and(|m| m.contains(&reference(&p.ctx, x))))

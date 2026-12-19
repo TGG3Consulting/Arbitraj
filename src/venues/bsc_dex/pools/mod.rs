@@ -480,6 +480,7 @@ pub mod registry_peer;
 pub mod universe;
 pub mod universe_ambient;
 pub mod universe_aqua;
+pub mod universe_allpairs;
 pub mod universe_asks;
 pub mod universe_attach;
 pub mod universe_balancer;

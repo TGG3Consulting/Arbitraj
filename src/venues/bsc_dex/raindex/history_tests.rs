@@ -46,6 +46,8 @@ fn historical_book_recovers_open_orders_and_ignores_a_removed_order() {
     assert!(!seed.contains_key(&removed));
     assert!(seed.contains_key(&active));
     assert!(history_orders::seed(Profile { chain: 1, ..p }, 1).is_none());
+    // Решение 585: снимок — по сети книги; у Arbitrum One записи снимка нет — история с блока размещения.
+    assert!(history_orders::seed(Profile { chain: 42161, ..p }, 1).is_none());
     logs.reverse();
     let delta = history_orders::changes(p, 0, cursor.0, &mut logs).unwrap();
     assert_eq!(delta[&active].as_ref(), seed.get(&active));

@@ -869,3 +869,17 @@ metric-bsc — в списке GeckoTerminal, у него как раньше); 
 | dex.factory | `0x2a53833cc95548cf52c7b159110e22D3a9018f32` | docs.metric.xyz/reference/supported-chains-and-deployments.md |
 | dex.quoter_virtual | `да` | как у metric-bsc (решение 285: сверка — quoteMetric виртуального квотера) |
 | dex.pool_enabled | да — решает Тигран (после записи T482-01 и теста tests/arbitrum_forks_482_reg_live.rs: проверка пулов, topic0 событий пула в коде пула Arbitrum) | — |
+
+## 8. Перенос в справочник «Первый запуск» (решение 585, 19.12.2026)
+
+Строки chainId 42161 внесены в config/first_run_dex.json (экран «Первый запуск» и проверка сети вида pools/kind_chain.rs):
+§2.1–2.13, §3.1, §4.1–4.3 (Elastic v2 и Legacy v1), §4.5, §4.6, §7.1, §7.6, §7.7, §7.10 — 58 строк, адреса строчными,
+источник — официальная ссылка в поле source. Не внесено:
+- **нет адреса в официальном источнике:** WOOFi dex.oracle (документация 0xCf4E…34Ec ≠ wooracle() пула, решение 462) и
+  dex.pool_implementation (только слот EIP-1967 с узла); Swapsicle V1, ZyberSwap Stableswap, ZyberSwap V3, Arbitrum
+  Exchange V2/V3, Swapline V1 — адрес только у DefiLlama;
+- **параметры бота, не DEX:** dex.tick_radius / dex.pair_lookup_max (Maverick), dex.elastic_ticks_chunk, dex.multi_pair,
+  dex.pool_enabled — задаёт Тигран;
+- **нужен код или решение:** Aero Slipstream (§4.4), Omni Flux (§7.8), прочие §7.8.
+Код адресов на блоке своего узла — tools/arbitrum_record/first_run_codes.py → tests/data/first_run_dex_arbitrum/arbitrum.json
+(тест src/api/first_run_dex_arb_tests.rs `arbitrum_addresses_have_recorded_code`, до записи — #[ignore] «нет записи»).

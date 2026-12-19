@@ -142,6 +142,9 @@ def steps(rpc, wallet, ekubo_from):
         # Решение 484: Wombat Exchange — 17 пулов официальной страницы docs.wombat.exchange (адреса — wombat_calls.py),
         # фаза состояния — recnode.fresh; квотер quotePotentialSwap и симуляция swap на долях cash.
         ("wombat", "wombat.py", ["--node", rpc]),
+        # Решение 585: код всех адресов строк Arbitrum справочника «Первый запуск» (config/first_run_dex.json) на одном
+        # блоке — tests/data/first_run_dex_arbitrum/arbitrum.json (тест first_run_dex_arb_tests.rs, сейчас «нет записи»).
+        ("first_run_codes", "first_run_codes.py", ["--rpc", rpc]),
         # Решение 485: скважины Basin — адреса (docs.basin.exchange/resources/contracts) в шапке скрипта; фаза состояния —
         # recnode.fresh.
         ("basin", "basin.py", ["--node", rpc]),

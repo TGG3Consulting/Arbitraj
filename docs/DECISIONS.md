@@ -1984,3 +1984,16 @@ BSC не меняется: у bsc_dex профиля нет — узел из о
 на записанном снимке настроек живого бота 25.11.2026). Последствие для живой старой базы, где arb_dex зарегистрирована:
 она войдёт в состав только с dex.chain = arbitrum, dex.evm_chain_id = 42161, dex.gas_mode = eip1559_l1 и своими адресами
 узла (FIRST_RUN, раздел «Сеть Arbitrum One · Venue arb_dex»).
+
+**Решение 585, часть 2 — справочник «Первый запуск» Arbitrum One и Raindex по сети.** config/first_run_dex.json — 58
+строк chainId 42161 (виды, которые уже есть в коде; адреса — только официальные источники протоколов, ссылка в поле
+source; сводка и сверка — docs/notes/arbitrum/dex-settings-arbitrum.md): Uniswap V2/V3/V4, SushiSwap V2/V3, KyberSwap
+Classic (+ Static Fee, Legacy), KyberSwap Elastic v2 и Legacy v1, SmarDex, Maverick V2, Camelot V4 (Algebra Integral),
+LFJ V2.1, LFJ V1 (joe-dex), Balancer V2 (+ 25 фабрик, решения 450/473), Curve NG (+ plain, meta, EURS, wstETH),
+DODO V2 ×3, iZiSwap, PancakeSwap V2/V3/StableSwap, Saddle, WOOFi, Rubicon CLMM и Aquila, Metric. Нет адреса в
+официальном источнике — значение не внесено и названо в source (WOOFi: dex.oracle, dex.pool_implementation); DEX,
+адрес которых только у DefiLlama (Swapsicle, ZyberSwap Stableswap и V3, Arbitrum Exchange V2/V3, Swapline), — не внесены.
+pools/kind_chain.rs читает тот же справочник — виды строк Arbitrum сверены в сети 42161; имя сети в отказе — из профиля.
+Код адресов на блоке своего узла — запись tools/arbitrum_record/first_run_codes.py (тест «нет записи», своего узла
+Arbitrum нет). Raindex: снимок открытых ордеров и выборка кандидатов — по сети книги (raindex/history_orders.rs,
+history_candidates.rs), без зашитого 8453; у Arbitrum записанного снимка нет — история с блока размещения книги.

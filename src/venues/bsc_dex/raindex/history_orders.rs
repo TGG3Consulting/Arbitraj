@@ -1,6 +1,9 @@
 //! Проверенный снимок открытых ордеров и изменения одной книги в порядке EVM.
-use crate::settings::evm_profiles::BASE_MAINNET;
+//! Снимки — по сетям (решение 585, было: только 8453): сеть книги (Profile.chain) → имя сети профиля
+//! (settings/evm_profiles.rs) → записанный снимок этой сети; ключ снимка (chainId, версия, книга, хеш кода) сверяется
+//! целиком. Сети без снимка (Ethereum, Arbitrum — записи нет) читают историю с блока размещения книги, как раньше.
 use super::{source::Raw, wire, *};
+use crate::settings::evm_profiles;
 use alloy::{
     rpc::types::Log,
     sol_types::{SolEvent, SolValue},
@@ -31,18 +34,26 @@ struct Snapshot {
     orders: Arc<Raw>,
 }
 
+/// Записанные снимки открытых ордеров V5: (имя сети профиля, сжатый снимок с узла этой сети).
+const SEEDS: &[(&str, &[u8])] = &[(
+    "base",
+    include_bytes!("../../../../tests/data/first_run_dex_2026-11-26/raindex_base_v5_seed.json.gz"),
+)];
+
+/// Что делает: стартовый снимок книги из записи её сети. Принимает: профиль книги, блок размещения. Возвращает: курсор
+/// и ордера; None — не V5, у сети нет снимка, ключ снимка не совпал или размещение позже снимка. Ошибок нет.
 pub(super) fn seed(p: Profile, deployment: u64) -> Option<(Cursor, Arc<Raw>)> {
-    if p.version != 5 || p.chain != BASE_MAINNET {
+    if p.version != 5 {
         return None;
     }
-    static SEED: OnceLock<Option<Snapshot>> = OnceLock::new();
-    let s = SEED
+    let net = evm_profiles::by_chain_id(p.chain)?.chain;
+    let at = SEEDS.iter().position(|(n, _)| *n == net)?;
+    static LOADED: [OnceLock<Option<Snapshot>>; SEEDS.len()] =
+        [const { OnceLock::new() }; SEEDS.len()];
+    let s = LOADED[at]
         .get_or_init(|| {
-            let data = include_bytes!(
-                "../../../../tests/data/first_run_dex_2026-11-26/raindex_base_v5_seed.json.gz"
-            );
-            let s: Seed =
-                serde_json::from_reader(flate2::read::GzDecoder::new(data.as_slice())).ok()?;
+            let data = SEEDS[at].1;
+            let s: Seed = serde_json::from_reader(flate2::read::GzDecoder::new(data)).ok()?;
             let mut orders = Raw::new();
             for record in s.orders {
                 wire::Order::decode(s.version, &record.order, record.hash)?;
@@ -63,9 +74,18 @@ pub(super) fn seed(p: Profile, deployment: u64) -> Option<(Cursor, Arc<Raw>)> {
 
 pub(super) fn topics(version: u8) -> Option<[B256; 2]> {
     Some(match version {
-        3 => [wire::AddOrder::SIGNATURE_HASH, wire::RemoveOrder::SIGNATURE_HASH],
-        4 => [wire::AddOrderV2::SIGNATURE_HASH, wire::RemoveOrderV2::SIGNATURE_HASH],
-        5..=7 => [wire::AddOrderV3::SIGNATURE_HASH, wire::RemoveOrderV3::SIGNATURE_HASH],
+        3 => [
+            wire::AddOrder::SIGNATURE_HASH,
+            wire::RemoveOrder::SIGNATURE_HASH,
+        ],
+        4 => [
+            wire::AddOrderV2::SIGNATURE_HASH,
+            wire::RemoveOrderV2::SIGNATURE_HASH,
+        ],
+        5..=7 => [
+            wire::AddOrderV3::SIGNATURE_HASH,
+            wire::RemoveOrderV3::SIGNATURE_HASH,
+        ],
         _ => return None,
     })
 }

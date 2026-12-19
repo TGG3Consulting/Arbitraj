@@ -1,4 +1,4 @@
-//! Справочник развёртываний Base и Ethereum для экрана «Первый запуск».
+//! Справочник развёртываний Base, Ethereum и Arbitrum One (решение 585) для экрана «Первый запуск».
 //! Значения идут в форму через first_run::table. Суффикс области тот же, что в адаптере DEX.
 //! Источники и версии контрактов хранятся с данными в config/first_run_dex.json.
 use std::collections::BTreeMap;
@@ -121,12 +121,16 @@ pub async fn sections(st: &AppState) -> Result<Vec<Section>, ApiError> {
         }));
         sections.push(Section {
             title: format!("{} · {}", p.network, p.id),
-            intro: format!("Сеть {}. Результаты проверки пулов и квотеров приведены в docs/BASE_ETHEREUM_SETTINGS.md.", p.chain_id),
+            intro: format!("Сеть {}. Источник адресов — в строке каждой настройки; проверка пулов и квотеров — docs/BASE_ETHEREUM_SETTINGS.md (Base, Ethereum) и docs/notes/arbitrum/dex-settings-arbitrum.md (Arbitrum One).", p.chain_id),
             rec,
         });
     }
     Ok(sections)
 }
+
+#[cfg(test)]
+#[path = "first_run_dex_arb_tests.rs"]
+mod arb_tests;
 
 #[cfg(test)]
 mod tests {
@@ -493,10 +497,15 @@ mod tests {
         assert_eq!(bitswap["chain"], eth["chain_id"]);
         pairs.push(serde_json::json!({"dex":"bitswap","network":"ethereum","creation_code_hash":bitswap["init"]}));
         for p in all {
-            let snapshot = [&base, &eth]
+            // Решение 585: у Arbitrum One снимка кода нет (своего узла нет) — схема и источники строк сети проверяются в
+            // first_run_dex_arb_tests.rs, код адресов — там же тестом «нет записи».
+            let Some(snapshot) = [&base, &eth]
                 .into_iter()
                 .find(|s| s["chain_id"] == p.chain_id)
-                .unwrap();
+            else {
+                assert_eq!(p.network, "arbitrum", "{}: нет снимка кода сети", p.id);
+                continue;
+            };
             if p.id == "yield-basis-ethereum" {
                 let market: Value = serde_json::from_reader(flate2::read::GzDecoder::new(
                     include_bytes!(

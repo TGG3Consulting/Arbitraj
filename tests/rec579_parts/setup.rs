@@ -6,7 +6,8 @@
 //! - своя временная SQLite в /tmp/rec579 (каталог пересоздаётся; arb.sqlite и raw-каталог бота не открываются, порт API
 //!   не занимается, хранилище секретов — пустой файл в /tmp/rec579);
 //! - сам тест пишет bsc.node_http_url = прокси, bsc.pool_events_source = receipts, venue.enabled = да и ключи сценария;
-//!   ключи сценария с адресами и ретрансляторами отвергаются (`deny`); до первого запроса `check`: в базе нет ни одного
+//!   ключи сценария — только из белого списка (keys.rs, Б1 критики этапа 2), область «DEX» одна и только uniswap_v2;
+//!   до первого запроса `check`: в базе нет ни одного
 //!   ключа вне записанного, bsc.node_ws_url пуст (иначе eth_subscribe мимо прокси, node/ws.rs:78), источник событий —
 //!   receipts; иначе — паника;
 //! - кошелёк «rec» со строкой «DEX ↔ DEX» этой площадки; адрес — wallet/signer_watch.rs (подписи нет).
@@ -36,6 +37,8 @@ pub struct Env {
     pub wallet: Address,
     pub place: &'static str,
     pub scenario: Value,
+    /// sha256 файла сценария (печатается в начале вывода; критик сверяет до выдачи).
+    pub scenario_sha256: String,
 }
 
 /// Что делает: читает переменные (см. шапку). Паника — не задана или не разбирается (это запись).
@@ -50,38 +53,8 @@ pub fn env() -> Env {
             .expect("ARB_REC_WALLET — адрес 0x…"),
         place,
         scenario: serde_json::from_str(&text).expect("ARB_REC_SCENARIO — JSON"),
+        scenario_sha256: hex::encode(<sha2::Sha256 as sha2::Digest>::digest(text.as_bytes())),
     }
-}
-
-/// Что делает: причина отказа ключу сценария (адрес узла или ретранслятора, каналы, Telegram, запасные узлы; ключи,
-/// которые пишет сам тест). Принимает: имя. Возвращает: None — ключ допустим. Ошибок нет.
-pub fn deny(name: &str) -> Option<&'static str> {
-    const OWN: [&str; 3] = [
-        "bsc.node_http_url",
-        "bsc.pool_events_source",
-        "venue.enabled",
-    ];
-    const EXACT: [&str; 5] = [
-        "bsc.node_ws_url",
-        "bsc.receipts_node_urls",
-        "tokenlon.local_rpc",
-        "fermi.builder",
-        "hashflow.source",
-    ];
-    const PREFIX: [&str; 3] = ["channel.", "telegram.", "notify."];
-    if OWN.contains(&name) {
-        return Some("пишет сам тест");
-    }
-    if EXACT.contains(&name)
-        || PREFIX.iter().any(|p| name.starts_with(p))
-        || name.ends_with("_backup")
-    {
-        return Some("узел, ретранслятор или канал вне прокси");
-    }
-    if name.contains("url") || name.contains("rpc") {
-        return Some("адрес вне прокси");
-    }
-    None
 }
 
 /// Что делает: область ключа сценария. Паника — неизвестная область.
@@ -118,21 +91,30 @@ pub async fn ctx(e: &Env, proxy: &str) -> Ctx {
         ),
         put("venue.enabled".into(), venue.clone(), json!(true)),
     ];
-    for k in e.scenario["settings"]
+    let mut dexes = BTreeSet::new();
+    let list = e.scenario["settings"]
         .as_array()
-        .expect("settings — массив")
-        .iter()
-    {
+        .expect("settings — массив");
+    for k in list {
         let n = k["name"].as_str().expect("name").to_string();
-        if let Some(why) = deny(&n) {
-            panic!("ключ сценария {n} отвергнут: {why}");
+        let sc = scope(k["scope"].as_str().expect("scope"), e.place);
+        let dex = matches!(&sc, Scope::Dex(_));
+        if let Scope::Dex(id) = &sc {
+            dexes.insert(id.clone());
         }
-        all.push(put(
-            n,
-            scope(k["scope"].as_str().expect("scope"), e.place),
-            k["value"].clone(),
-        ));
+        if dex && n == "dex.kind" {
+            assert_eq!(k["value"], json!("uniswap_v2"), "§11: одна фабрика V2");
+        }
+        if let Err(why) = super::keys::admit(&n, dex) {
+            panic!("ключ сценария отвергнут: {why}");
+        }
+        all.push(put(n, sc, k["value"].clone()));
     }
+    assert!(
+        dexes.len() <= 1,
+        "§11: область «DEX» одна, а их {}",
+        dexes.len()
+    );
     for (n, s, v) in all {
         settings
             .set(&n, s, Some(v), "rec579")

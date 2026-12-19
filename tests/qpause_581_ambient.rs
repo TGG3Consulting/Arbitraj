@@ -1,6 +1,6 @@
 //! Файл: tests/qpause_581_ambient.rs
 //! Что делает: решение 581, этап 2 (Ambient), T1/T3 на записи Ethereum (tests/data/qpause_581_ambient/
-//! ambient_26665430.json.gz, H = 26 665 430, публичный узел, только чтение — README.md папки):
+//! ambient_26666113.json.gz, H = 26 666 113, публичный узел, только чтение — README.md папки):
 //! - poolHash = keccak(abi.encode(base, quote, poolIdx)) записи;
 //! - T1: calcImpact формулой (math/croc_impact.rs) по словам readSlot того же блока = ответ CrocImpact до wei
 //!   (baseFlow, quoteFlow, finalPrice) в 64 точках: ETH/USDC и ETH/USDT, buy × inBase, 8 сумм;
@@ -25,7 +25,7 @@ use arb::venues::bsc_dex::math::ladder_proof;
 use arb::venues::bsc_dex::quote::side_fit::min_units_for;
 
 const DIR: &str = "tests/data/qpause_581_ambient";
-const FILE: &str = "ambient_26665430.json.gz";
+const FILE: &str = "ambient_26666113.json.gz";
 
 /// Запись, сверенная с sha256.txt. Ошибок нет (тест падает).
 fn record() -> Value {

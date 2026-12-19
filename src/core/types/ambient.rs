@@ -83,8 +83,8 @@ pub struct State {
     pub partial_cap: [Option<U256>; 2],
     /// Решение 581 (этап 2): слова CrocSwapDex.readSlot блока чтения лесенки — для calcImpact (math/croc_impact.rs);
     /// None — отказ чтения или настройка окна не задана (лесенка).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub formula: Option<Formula>,
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "super::shared_arc")]
+    pub formula: Option<std::sync::Arc<Formula>>,
     /// Решение 581: сторона доказана — формула совпала до wei со всеми точками этого чтения; иначе хорда.
     #[serde(default)]
     pub exact: [bool; 2],

@@ -1,7 +1,8 @@
 # Запись решения 581 (Ambient): calcImpact (CrocImpact) и все readSlot, которые читает его порт (croc.py), на блоке H через
-# публичный узел Ethereum (только чтение). Запуск из этой папки: python rec_ambient.py <путь к croc.py>.
+# публичный узел Ethereum (только чтение). Запуск из этой папки: python rec_ambient.py (порт для выбора слов — croc.py рядом).
+# Слова пишутся побайтно как ответ узла (hex-строка eth_call readSlot).
 import json,gzip,hashlib,sys,os
-sys.path.insert(0,'../qpause_581_llamma'); sys.path.insert(0,os.path.dirname(sys.argv[1]))
+sys.path.insert(0,'../qpause_581_llamma'); sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from rpc import *
 import croc
 DEX='0xaaaaaaaaa24eeeb8d57d431224f73832bc34f688'; IMPACT='0x3e3edd3ed7621891e574e5d7f47b1f30a994c0d0'
@@ -13,8 +14,8 @@ blk=rpc('eth_getBlockByNumber',[hex(H),False]); tag={'blockHash':blk['hash'],'re
 cache={}
 def read(slot):
     if slot not in cache:
-        cache[slot]=int(rpc('eth_call',[{'to':DEX,'data':'0x'+sel('readSlot(uint256)')+enc_u(slot)},tag]),16)
-    return cache[slot]
+        cache[slot]=rpc('eth_call',[{'to':DEX,'data':'0x'+sel('readSlot(uint256)')+enc_u(slot)},tag])
+    return int(cache[slot],16)
 out={'source':'https://ethereum-rpc.publicnode.com (только чтение)','block':H,'hash':blk['hash'],'pools':[]}
 for base,quote,idx in POOLS:
     h=croc.k(bytes(12)+bytes.fromhex(base[2:])+bytes(12)+bytes.fromhex(quote[2:])+idx.to_bytes(32,'big'))
@@ -28,7 +29,7 @@ for base,quote,idx in POOLS:
                 data=sel('calcImpact(address,address,uint256,bool,bool,uint128,uint16,uint128)')+enc_u(int(base,16))+enc_u(int(quote,16))+enc_u(idx)+enc_u(int(buy))+enc_u(int(inbase))+enc_u(q)+enc_u(0)+enc_u(limit)
                 r=rpc('eth_call',[{'to':IMPACT,'data':'0x'+data},tag])
                 pts.append({'buy':buy,'inBase':inbase,'qty':str(q),'limit':str(limit),'ret':r})
-                spec=read(croc.slot_of(h,65545)) if False else read(int.from_bytes(croc.k(h+(65545).to_bytes(32,'big')),'big'))
+                spec=read(int.from_bytes(croc.k(h+(65545).to_bytes(32,'big')),'big'))
                 s=croc.slot_of(h,65551); w1=read(s); w2=read(s+1)
                 c=croc.Curve(w1&croc.U128,w1>>128,w2&croc.U128,(w2>>128)&(2**64-1),w2>>192)
                 try: mine=croc.calc_impact(read,h,(spec>>8)&0xffff,(spec>>24)&0xff,c,buy,inbase,q,limit)
@@ -38,7 +39,7 @@ for base,quote,idx in POOLS:
                 else: want=r
                 print(quote[:6],buy,inbase,q,'OK' if mine==want else ('DIFF',want,mine),file=sys.stderr)
     out['pools'].append({'base':base,'quote':quote,'index':idx,'poolHash':'0x'+h.hex(),'points':pts})
-out['slots']={hex(k_):hex(v) for k_,v in sorted(cache.items())}
+out['slots']={'0x%064x'%k_:v for k_,v in sorted(cache.items())}
 name=f'ambient_{H}.json.gz'
 with gzip.GzipFile(name,'wb',mtime=0) as f: f.write(json.dumps(out,sort_keys=True).encode())
 print(name, hashlib.sha256(open(name,'rb').read()).hexdigest(), len(cache))

@@ -89,6 +89,6 @@ pub(super) async fn proved(c: &Ctx, at: &Value, mut s: State) -> State {
     if let Ok(min_out) = super::super::quote::side_fit::min_units(c) {
         s.exact = exact(&s, &f, min_out);
     }
-    s.formula = Some(f);
+    s.formula = Some(std::sync::Arc::new(f));
     s
 }

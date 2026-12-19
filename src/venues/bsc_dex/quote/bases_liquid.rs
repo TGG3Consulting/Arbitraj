@@ -75,12 +75,15 @@ pub fn selection(ctx: &Ctx, cash: impl IntoIterator<Item = Address>) -> Vec<Addr
     v
 }
 
+/// Ключ памяти исполнимости: (база, ступень суммы — одна значащая цифра).
+pub type MemoKey = (Address, Option<Decimal>);
+
 /// Лестницы ликвидных монет прохода (кроме якоря), у которых есть путь к якорю.
 pub struct Liquid {
     ladders: Vec<(Address, Ladder)>,
     /// Исполнимость составной базы в этом проходе (bases_convert.rs): (база, ступень суммы — одна значащая цифра) →
     /// причина «не исполняется» (None — да); суд М1: газ зависит от суммы.
-    pub memo: Mutex<HashMap<(Address, Option<Decimal>), Option<String>>>,
+    pub memo: Mutex<HashMap<MemoKey, Option<String>>>,
 }
 
 impl Liquid {

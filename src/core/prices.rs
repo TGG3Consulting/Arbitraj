@@ -17,8 +17,10 @@
 //! Решение 348: котировки сигнала — с назначением «сигнал» (gateway/quote_purpose.rs, только замер).
 //! Решение 352: при signal.book_same_skip = да сторона DEX — из памяти по отпечатку входов (signal_dex.rs).
 //! Решение 510: ошибки сигнала — NoPriceReason (core/no_price.rs): код шлюза / свой вид, сторона, площадка, прежний текст.
-//! Кто вызывает: core/evaluate.rs на каждый тик монеты.
-//! От чего зависит: gateway (реестр, котировка), market_state.rs, quote_cache.rs, signal_probe.rs, settings.
+//! Решение 582 (часть D): одна сторона на тике — core/side_quote.rs (вынесено отсюда; котировка DEX — под сроком
+//! прохода монеты, signal_deadline.rs).
+//! Кто вызывает: core/evaluate_order.rs (for_books — проход монеты под сроком), core/evaluate.rs.
+//! От чего зависит: gateway (реестр, котировка), market_state.rs, side_quote.rs, signal_probe.rs, settings.
 //! Настройки: money.max_per_trade_usd (по площадке A; решение 242 — площадка + тип направления, venue_dir.rs), venue.quote_asset (по площадке), signal.dex_quote_cache_ms,
 //! signal.probe_usd (решение 260, та же область, что у потолка).
 
@@ -28,11 +30,10 @@ use crate::core::types::{CostKind, Direction, Quote, Side, VenueId};
 use crate::settings::read::At;
 
 use super::deps::Deps;
-use super::engine::{Core, lk, rd};
+use super::engine::Core;
 use super::no_price::{NoPriceReason, OwnKind};
 use super::settlement_unit::{self, UnitRatio};
 use super::signal::Prices;
-use crate::gateway::contract::VenueKind;
 use crate::gateway::quote_purpose::Purpose::Signal;
 
 /// Котировки обеих сторон направления на объём qty.
@@ -66,67 +67,10 @@ async fn tick_quotes(
 ) -> Result<(Quote, Quote), NoPriceReason> {
     let sell_qty = units.to_sell(qty)?;
     let (qa, qb) = tokio::join!(
-        side_quote(core, dir, Side::Buy, qty),
-        side_quote(core, dir, Side::Sell, sell_qty)
+        super::side_quote::side_quote(core, dir, Side::Buy, qty),
+        super::side_quote::side_quote(core, dir, Side::Sell, sell_qty)
     );
     Ok((qa?, qb?))
-}
-
-/// Одна сторона на тике. DEX и задан signal.dex_quote_cache_ms > 0 — сначала память, потом шлюз (и в память).
-async fn side_quote(
-    core: &Core,
-    dir: &Direction,
-    side: Side,
-    qty: Decimal,
-) -> Result<Quote, NoPriceReason> {
-    let deps = &core.inner.deps;
-    let venue = if side == Side::Buy {
-        &dir.buy_on
-    } else {
-        &dir.sell_on
-    };
-    let dex = rd(&core.inner.kinds)
-        .iter()
-        .any(|(v, k)| v == venue && *k == VenueKind::Dex);
-    // Решение 352: signal.book_same_skip = да — котировка DEX из памяти по отпечатку входов (signal_dex.rs); у площадки
-    // без эпохи (KyberSwap, голова не свежая) — прежний путь ниже с signal.dex_quote_cache_ms (ревью t160 Б5).
-    if let (true, Some(token)) = (dex, dir.asset.contract)
-        && super::signal_dex::on(core)
-        && let Some(q) = super::signal_dex::quote(core, dir, venue, token, side, qty).await
-    {
-        return q.map_err(Into::into);
-    }
-    let ttl = deps
-        .settings
-        .integer("signal.dex_quote_cache_ms", At::default())
-        .ok()
-        .filter(|ms| *ms > 0)
-        .map(std::time::Duration::from_millis);
-    let cached = match (dex, ttl, dir.asset.contract) {
-        (true, Some(ttl), Some(token)) => {
-            let key = (venue.clone(), token, side == Side::Buy);
-            let cache = lk(&core.inner.quote_cache);
-            let generation = cache.generation(venue, token);
-            match cache.get(&key, qty, generation, ttl) {
-                Some(q) => return Ok(q),
-                None => Some((key, generation, ttl)),
-            }
-        }
-        _ => None,
-    };
-    // Решение 132: DEX — кошелёк строки маппинга направления; нет строки — «нет кошелька DEX в маппинге».
-    let a = super::dex_account::venue_dir(deps, dir, venue).await?;
-    // Решение 211: площадке — её тикер монеты; ответ — обратно в монету ядра.
-    let on = super::venue_ticker::on_venue(core, &dir.asset, venue);
-    let q = a
-        .quote(&on, side, qty)
-        .await
-        .map_err(|e| NoPriceReason::gateway(side, venue, &e))?;
-    let q = super::venue_ticker::quote_back(core, &dir.asset, venue, q);
-    if let Some((key, generation, ttl)) = cached {
-        lk(&core.inner.quote_cache).put(key, qty, q.clone(), generation, ttl);
-    }
-    Ok(q)
 }
 
 /// Цены направления для сигнала.

@@ -130,6 +130,31 @@ jobs:
       - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/memebox-module" MemeboxAdapter
       - run: python scripts/memebox_deployment_manifest.py "$RUNNER_TEMP/memebox-module/MemeboxAdapter.json" "$RUNNER_TEMP/memebox-base.json"
       - run: diff "$RUNNER_TEMP/memebox-base.json" ui/src/assets/memebox-base.json
+  # Решение 580: карточка CREATE RouterLedgerAdapter в Ethereum (ui/src/assets/router-ledger-ethereum.json) совпадает со
+  # сборкой solc, профилем sashimiswap (config/first_run_dex.json) и записью реестра SashimiSwap; сборка — артефактом.
+  router-ledger-card:
+    if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --quiet eth-abi==5.2.0 eth-utils==5.3.1 pycryptodome==3.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix contracts --no-audit --no-fund
+      - run: node contracts/build-hanji.mjs "$RUNNER_TEMP/router-ledger" RouterLedgerAdapter
+      - uses: actions/upload-artifact@v4
+        with:
+          name: router-ledger-adapter
+          path: ${{ runner.temp }}/router-ledger/RouterLedgerAdapter.json
+          if-no-files-found: error
+      - run: python scripts/router_ledger_manifest.py "$RUNNER_TEMP/router-ledger/RouterLedgerAdapter.json" "$RUNNER_TEMP/router-ledger-ethereum.json"
+      - run: diff "$RUNNER_TEMP/router-ledger-ethereum.json" ui/src/assets/router-ledger-ethereum.json
+      - run: npm ci --prefix ui --no-audit --no-fund
+      - run: node --test ui/tests/routerLedgerDeploy.test.js ui/tests/singleFactoryDeploy.test.js
   # Карточка CREATE PmmExecutor в BSC (ui/src/assets/pmm-bsc.json, решение 511) совпадает со сборкой solc и config/pmm_bsc.json.
   pmm-bsc-card:
     runs-on: ubuntu-latest

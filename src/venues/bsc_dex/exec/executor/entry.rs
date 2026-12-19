@@ -435,6 +435,7 @@ pub fn params(ctx: &Ctx, e: &Entry, token_in: Address) -> GatewayResult<(Params,
         }
         return Ok((Params::Basin,ctx.dex_addr("dex.router",e.family.id)?));
     }
+    if let Some(r) = super::super::ledger_exec::params(ctx, e, k, token_in) { return r; } // решение 580: адаптер RouterLedger
     if super::super::super::quote::oasis_pricing::is_oasis(e) {
         if k != ExecKind::Basin
             || !matches!(e.pool.state, PoolState::Oasis { .. })

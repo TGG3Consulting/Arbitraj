@@ -458,7 +458,7 @@ pub fn spec(kind: &str) -> Option<(PoolKind, Proto, bool, bool, bool)> {
         "eulerswap_v1_module" | "eulerswap_v2_module" | "ammalgam_dlex" | "empire_module" | "stabull_module" | "maverick_v1_module" | "candyswap_module" | "virtuals_bonding_module" | "virtuals_unicorn_module" | "memebox_v5" | "bunnyswap_module" => (PoolKind::V2, Proto::V2, true, true, true),
         "lambda_propamm" | "integral_size" | "integral_size_v5" | "pendle_market_v5" => (PoolKind::OraclePmm, Proto::V2, true, true, true),
         "degenswap_module" | "safeswap_trade_module" | "pendle_market" => (PoolKind::OraclePmm, Proto::V2, true, false, true),
-        "motoswap_v2" | "defiplaza_multi" | "defiplaza_stable" | "surge_native" | "surge_v5" | "dagrow" | "dagrow_v5" | "bunnyswap" | "memebox" | "ethervista_native" | "ethervista_v5" | "oasisswap_v2_router" | "oasisswap_v2_v5" | "fraxswap_twamm" | "fraxswap_twamm_v5" | "fraxswap_twamm_router" => {
+        "motoswap_v2" | "defiplaza_multi" | "defiplaza_stable" | "surge_native" | "surge_v5" | "dagrow" | "dagrow_v5" | "bunnyswap" | "memebox" | "ethervista_native" | "ethervista_v5" | "oasisswap_v2_router" | "oasisswap_v2_v5" | "v2_router_ledger" | "v2_router_ledger_v5" | "fraxswap_twamm" | "fraxswap_twamm_v5" | "fraxswap_twamm_router" => {
             (PoolKind::V2, Proto::V2, true, false, true)
         }
         "empire_v2" | "empire_nominal" | "v2_fork" | "toonswap" | "gemswap_v2" | "v2_diamond_router" | "v2_diamond_create" | "v2_deltaswap_router" | "v2_fork_router_create2" | "v2_fork_dual_router01" | "v2_fork_dual_create2" | "safeswap_v2" | "v2_fork_dual_create2_live_fee" | "v2_whiteswap" => {
@@ -839,6 +839,8 @@ pub fn required(ctx: &Ctx, f: &Family) -> Vec<&'static str> {
         Proto::V2 if f.variant == Variant::EtherVista => {
             list.extend(["dex.factory","dex.factory_runtime_hash","dex.quoter","dex.router_runtime_hash",super::verify_algebra_dir::SETTING]);
         }
+        // Решение 580: RouterLedger — CREATE2 пары (verify.rs), код держателя, комиссия; у _v5 — адаптер и его код.
+        Proto::V2 if f.variant == Variant::RouterLedger => {list.extend(["dex.factory",super::verify_algebra_dir::SETTING,"dex.router","dex.router_runtime_hash","dex.v2_fee_pct"]);if f.executor_kind.is_some(){list.push("dex.module_runtime_hashes");}}
         Proto::V2 if f.variant == Variant::Oasis => {
             list.extend(["dex.factory","dex.factory_runtime_hash","dex.oasis_mev_slot",super::verify_algebra_dir::SETTING]);
             if f.executor_kind.is_none(){ list.extend(["dex.quoter","dex.router_runtime_hash"]); }

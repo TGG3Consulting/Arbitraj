@@ -503,7 +503,7 @@ fn found(
             | Variant::V2Create2LiveFee
             | Variant::DiamondV2
             | Variant::EtherVista
-            | Variant::Oasis
+            | Variant::Oasis | Variant::RouterLedger
             | Variant::DeltaSwap
             | Variant::V2RouterCreate2
             | Variant::V2DualCreate2

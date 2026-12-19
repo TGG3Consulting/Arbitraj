@@ -1966,3 +1966,32 @@ venue.rate_limit_reset_max_ms вместо константы 60 с.
 
 Перенос в линию 1218 (18.12.2026, port-1216-plan.md ред. 2): как есть; конфликт tip_reprice*.rs — только формат (rustfmt линии 1203).
 
+
+## Решение 580 — DEX с выплатой из кассы роутера: вид RouterLedger (SashimiSwap и весь класс) (19.12.2026)
+Требование Тиграна 17.12.2026: DEX вида SashimiSwap не выключать — научить бота с ними торговать. Проект — dexdex-notes/sashimi/design.md
+(ред. 2, принят критиком), суд 19.12 (580, Н10 с двумя условиями, Н14). Факт: пара SashimiSwap денег не держит, резерв пары — учёт
+Router02 (`getTokenInPair`), выплату делает касса Router02 (при нехватке — хранилище, у которого 0); бот брал учёт за резерв —
+ложные 27 700 WETH на паре UNI/WETH 0xe24b… (касса WETH = 0). Запись 26 494 988: 81/81 покупок «выплатимо = касса роутера».
+1. **Класс и признак.** Значения `dex.kind`: `v2_router_ledger` (наблюдение, dex.router = Router02) и `v2_router_ledger_v5` (шаг BASIN
+   через адаптер RouterLedgerAdapter, dex.router = адаптер). Новых ключей нет. Флаги (graphable, tradable, fork) = (да, нет, да), как
+   у OasisSwap. Признак на каждом чтении: держатель = `pair.router()`, keccak кода держателя = dex.router_runtime_hash, учёт по обоим
+   токенам = getReserves, пара = CREATE2(dex.factory, dex.pool_code_hashes); у вида шага — код адаптера ∈ dex.module_runtime_hashes
+   и ROUTER() адаптера = держатель. Не сошлось — пул недостоверен (Bakery на этом виде — отказ, ложной цены нет).
+2. **Модель.** `PoolState::Ledger` (core/types/pool_ledger.rs): учёт (кривая цены V2 с dex.v2_fee_pct), касса держателя на блоке
+   снимка (balanceOf, неизменяема) и потолок хопа (чтение — касса; после обмена — минус выход). Выход больше потолка — нет обмена.
+   Ветки всех потребителей явные (pool_quote, pool_after, spot, emptiness, depth_band, bound_rate, cycle_rate, quoter_calls).
+3. **Чтение.** Подключение и перечтение — две пачки на одном теге (pools/ledger_state.rs); каждой головой — одна пачка на держателя
+   (pools/per_block_ledger.rs): касса меняется без событий пары. Sync/Swap пары — пул недостоверен до головы. Пакетный путь —
+   по одному (load_batch one_by_one). Вселенная — без предотбора по balanceOf пары (screen_direct).
+4. **Касса в пути — одно правило** (quote/ledger_cash.rs через temple_budget): Σ выплат держателя по всем путям ≤ касса снимка +
+   зачёты ранних хопов того же пути; между долями сплита зачёта нет. Предпроход цикла: первая и последняя ноги — один держатель,
+   вход первой = выход последней → потолок последней = касса + вход.
+5. **Исполнение.** contracts/RouterLedgerAdapter.sol: перевод в пару запрещён; адаптер принимает вход и вызывает Router02
+   `swapExactTokensForTokensSupportingFeeOnTransferTokens`; закреплены код Router02 и его vault (Н14: хеш кода хранилища не нужен).
+   Перед отправкой — сверка кода адаптера и ROUTER() в fresh_cap (как Oasis). CEX ↔ DEX: пул вида шага входит в S2 через исполнитель
+   тем же механизмом, что Oasis (поколение настроек, trade.rs); сделки без ноги Ledger — без новых вызовов и проверок.
+6. **Н10 (условие 1):** откат выплаты держателя в цикле — отдельной строкой журнала `dex.router_ledger`. Условие 2 — памятка релиза.
+7. **Размещение** — карточка CREATE в интерфейсе (ui/src/assets/router-ledger-ethereum.json, CI router-ledger-card): вид наблюдения →
+   dex.module_runtime_hashes = `0x5e647590868040ec02339832610b2d1ceb1db083f1908d63bb780179e40d9c6d` → разместить → «Сохранить адрес модуля» (dex.router = адаптер, dex.kind = v2_router_ledger_v5).
+8. Доля хранилища — не делается (deposits(WETH) = 0, getCash = 0); отдельное дополнение 580 — только по записи с выплатой хранилищем.
+9. Откат: dex.kind → v2_fork_router_create2 или dex.pool_enabled = нет; при откате сборки сначала вернуть dex.kind (иначе «вид не поддерживается»).

@@ -1265,6 +1265,7 @@ async fn read(
         (PoolKind::V2, PoolRef::Contract(a)) if f.variant == Variant::EtherVista => {
             Box::pin(super::ethervista::load(ctx,f,*a,pair,&tag)).await
         }
+        (PoolKind::V2, PoolRef::Contract(a)) if f.variant == Variant::RouterLedger => Box::pin(super::ledger_state::load(ctx, f, *a, pair, block)).await,
         (PoolKind::V2, PoolRef::Contract(a)) if f.variant == Variant::Oasis => {
             Box::pin(super::oasis::load(ctx,f,*a,pair,&tag)).await
         }

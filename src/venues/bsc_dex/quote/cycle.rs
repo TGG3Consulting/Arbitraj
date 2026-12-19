@@ -134,6 +134,9 @@ pub fn legs_for_cycle(
 /// монеты, tax_keep = 1 (через налоговые токены цикл не строим — quote/cycle_scan.rs). Возвращает путь: hops в порядке
 /// исполнения, coins = вход базовой, usdt = выход базовой. Ошибки: NoRoute (пусто, шаг не исполним целиком), BadResponse.
 pub fn eval(ctx: &Ctx, legs: &[Leg], input: Decimal) -> GatewayResult<Path> {
+    // Решение 580: предпроход кассы RouterLedger до развилки cycle_reuse (quote/ledger_cash.rs cycle_cap).
+    let capped = super::ledger_cash::cycle_cap(legs, input);
+    let legs = capped.as_deref().unwrap_or(legs);
     if super::cycle_reuse::repeated(legs){
         let updated=super::cycle_reuse::after(ctx,legs,input)?;
         return route_calc::eval(ctx,&updated,Side::Sell,input,Decimal::ONE);

@@ -35,7 +35,7 @@ use super::super::ctx::Ctx;
 use super::super::node::call;
 use super::super::num;
 use super::super::pools::registry::{Entry, Registry};
-use super::super::quote::{quoter, quoter_calls, quoter_revert, rate, spot, virtual_quoter};
+use super::super::quote::{quoter, quoter_calls, quoter_revert, rate_uni, spot, virtual_quoter};
 use super::super::tokens::Tokens;
 use super::hook_batch_read::quoted;
 
@@ -123,7 +123,7 @@ pub async fn ladder(
                 super::quote_label::of(ctx)
             )
         })?;
-        rate::from_usdt(ctx, reg, usdt, e.usdt, units).map_err(|err| err.message)
+        rate_uni::probe(ctx, reg, usdt, e.usdt, units).map_err(|err| err.message)
     };
     let mut plan = Plan::default();
     for usd in buy_usd {

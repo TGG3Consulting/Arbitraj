@@ -30,7 +30,7 @@ use super::super::ctx::Ctx;
 use super::super::num;
 use super::super::pools::registry::{Entry, Registry};
 use super::super::tokens::Tokens;
-use super::{emptiness, pool_after, pool_quote, rate, spot};
+use super::{emptiness, pool_after, pool_quote, rate_uni, spot};
 
 /// Наименьший выход обмена пробы и сверки мелкой стороны, минимальные единицы (см. шапку). Ошибки: NotConfigured —
 /// dex.quoter_max_diff_pct не задана или не больше 0.
@@ -69,7 +69,7 @@ pub fn cap(
             "check.probe_usdt не переводится в единицы USDT",
         )
     })?;
-    rate::from_usdt(ctx, reg, usdt, e.usdt, probe)
+    rate_uni::probe(ctx, reg, usdt, e.usdt, probe)
 }
 
 /// Наибольшая сумма из ряда cap, cap/2, … с итогом `f`. `f` возвращает: Ok(итог) — сумма проходит; Err(Some(x)) —

@@ -30,7 +30,7 @@ use crate::storage::journal::Level;
 use super::super::num;
 use super::super::pools::listen::Pools;
 use super::super::pools::registry::Entry;
-use super::super::quote::{emptiness, rate};
+use super::super::quote::{emptiness, rate_uni};
 use super::quoter_amount;
 use super::quoter_block::{self, Head, NOT_CHECKED};
 use super::quoter_compare::{self, Cmp, Nums};
@@ -262,5 +262,5 @@ pub(super) fn counter(p: &Pools, e: &Entry, usdt_dec: u8, usd: Decimal) -> Resul
             q = super::quote_label::of(&p.ctx)
         ))
     })?;
-    rate::from_usdt(&p.ctx, &p.reg, usdt, e.usdt, amount).map_err(from_err)
+    rate_uni::probe(&p.ctx, &p.reg, usdt, e.usdt, amount).map_err(from_err)
 }

@@ -89,6 +89,9 @@ pub enum Variant {
     LaunchIndex,
     LaunchO1,
     LaunchO1Wrapped,
+    /// Решение 585 ч. 4: Alphix — крючок Uniswap V4 (динамическая комиссия, JIT-ликвидность из лендинга); флаги адреса
+    /// 0x20c0 (beforeInitialize, beforeSwap, afterSwap), docs.alphix.fi; котировка — лесенка V4 Quoter с крючком.
+    Alphix,
     FluxNativeCl,
     FluxNativeBin,
     /// Размещение LB с обычным роутером и зарегистрированным клоном пула.
@@ -260,7 +263,7 @@ impl Variant {
     pub(crate) fn algebra_router(self) -> bool { self.caller_algebra() || self.treble_spot() }
     pub(crate) fn caller_algebra(self) -> bool { matches!(self,Self::CypherIntegral | Self::TheoremIntegral) }
     pub(crate) fn protected_router_wallet(self)->bool{matches!(self,Self::SafeSwapTrade|Self::DegenSwap)}
-    pub fn launch(self)->bool {self.basestonk() || matches!(self,Self::Angstrom|Self::LaunchUmia|Self::LaunchBaseline|Self::LaunchDoppler|Self::LaunchIndex|Self::LaunchO1|Self::LaunchO1Wrapped)}
+    pub fn launch(self)->bool {self.basestonk() || matches!(self,Self::Angstrom|Self::LaunchUmia|Self::LaunchBaseline|Self::LaunchDoppler|Self::LaunchIndex|Self::LaunchO1|Self::LaunchO1Wrapped|Self::Alphix)}
     pub fn flux_native(self) -> bool { matches!(self, Self::FluxNativeCl | Self::FluxNativeBin) }
     pub fn native_market_module(self) -> bool { self == Self::LaunchO1Wrapped || self.flux_native() }
     pub fn deli(self)->bool{matches!(self,Self::DeliConstant|Self::DeliCl)}
@@ -397,6 +400,7 @@ pub fn of(kind: &str) -> Variant {
         "omni_flux_native_cl" => Variant::FluxNativeCl,
         "omni_flux_native_bin" => Variant::FluxNativeBin,
         "launch_o1_wrapped" => Variant::LaunchO1Wrapped,
+        "alphix_v4" => Variant::Alphix,
         "deli_v4_cl" => Variant::DeliCl,
         "deli_v4_constant" => Variant::DeliConstant,
         "v2_omni_universal" => Variant::OmniV2,

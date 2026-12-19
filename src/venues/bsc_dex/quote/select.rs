@@ -174,28 +174,28 @@ fn hook(
     facts: &PoolFacts,
     side: Side,
 ) -> Result<(Decimal, HookCurve), String> {
-    let Some(h) = e.pool.hooks.as_ref() else {
+    // Решение 585 ч. 4 (§3): группа для допуска — pools/hooks.rs effective_group (Alphix с лесенкой квотера — A).
+    let Some(group) = super::super::pools::hooks::effective_group(e) else {
         return Ok((Decimal::ZERO, HookCurve::default()));
     };
-    if h.group == HookGroup::A {
+    if group == HookGroup::A {
         return Ok((Decimal::ZERO, HookCurve::default()));
     }
     let allowed = ctx
         .settings
         .text("hooks.allowed_groups", At::default())
         .map_err(|e| e.message)?;
-    let ok = match h.group {
+    let ok = match group {
         HookGroup::A => true,
         HookGroup::B => allowed == "A+B" || allowed == "A+B+C",
         HookGroup::C => allowed == "A+B+C",
     };
     if !ok {
         return Err(format!(
-            "крючок группы {:?} не допущен (hooks.allowed_groups = {allowed})",
-            h.group
+            "крючок группы {group:?} не допущен (hooks.allowed_groups = {allowed})"
         ));
     }
-    let limit_name = if h.group == HookGroup::B {
+    let limit_name = if group == HookGroup::B {
         "hooks.max_impact_b_pct"
     } else {
         "hooks.max_impact_c_pct"

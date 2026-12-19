@@ -905,3 +905,20 @@ GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 4
   SquadSwap V2/V3, Omni V3 — фабрик нет).
 Проверка сети вида: с этими строками pools/kind_chain.rs видит 42161 у antfarm и solidly_v1 (у solidly_v1 Arbitrum —
 вариант SolidlyClassic, как Base: без хешей фабрики и пар пул не берётся — до записи DEX не работает).
+
+## 10. Новые семейства — решение 585, часть 4 (19.12.2026, ветка arb/newfam)
+
+Проект — dexdex-notes/arbitrum/design-newfam.md (рев. 1.1). Все строки справочника — `dex.pool_enabled = false`
+(включает Тигран после записи своим узлом). Ключ области «DEX» — `<id>@arbitrum`.
+
+### 10.1 Alphix — `alphix@arbitrum`, вид `alphix_v4`
+| Настройка | Значение | Источник |
+|---|---|---|
+| dex.kind | alphix_v4 | код (Variant::Alphix семейства launch_*) |
+| dex.pool_manager / dex.state_view / dex.quoter | как uniswap-v4-arbitrum | Uniswap docs v4 deployments |
+| dex.universal_router / _version / dex.permit2 | как uniswap-v4-arbitrum | Uniswap universal-router deploy-addresses/arbitrum.json |
+| dex.launch_roles | `hook@0x5e645c3d580976ca9e3fe77525d954e73a0ce0c0@<keccak кода>` | крючок — адаптер DefiLlama, Sourcify exact_match; keccak — запись R1 (key.json hook_code) |
+| dex.launch_pool_keys | 160 байт ABI PoolKey из getPoolKey() крючка | запись R1 (key.json launch_pool_key) |
+| dex.pmm_ladder_usd | суммы лесенки (как у прочих launch_*) | настройка площадки |
+| dex.pool_enabled | false | решение 585 ч. 4 |
+alphix@base — адрес крючка Base в официальных источниках не найден; строки нет.

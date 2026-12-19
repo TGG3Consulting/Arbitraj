@@ -23,6 +23,8 @@
 import datetime
 import os
 
+import record_steps_newfam
+
 # Решение 482: пул ZyberSwap Stableswap — единственный пул SwapDeployer 0xc25e…6abd (NewSwapPool, блок 59 965 888;
 # клон SwapFlashLoan 0x0c3c…dbd8, Sourcify match) — docs/notes/arbitrum/dex-settings-arbitrum.md §7.3.
 ZYBER_STABLE = "0x969f7699fbb9c79d8b61315630cdeed95977cfb8"
@@ -182,4 +184,5 @@ def steps(rpc, wallet, ekubo_from):
         ("ramses", "ramses.py", ["--rpc", rpc]),
         ("exec_v4_live", "exec_v4_live.py", ["--rpc", rpc] + (["--wallet", wallet] if wallet else [])),
     ]
-    return out
+    # Решение 585 ч. 4: новые семейства DEX Arbitrum (record_steps_newfam.py).
+    return out + record_steps_newfam.steps(rpc)

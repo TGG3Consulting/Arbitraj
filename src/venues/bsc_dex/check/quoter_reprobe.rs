@@ -69,7 +69,8 @@ pub async fn again(
         Ok(c @ Cmp::Pause { .. }) => c,
         other => return other,
     };
-    let group = match e.pool.hooks.as_ref().map(|h| h.group) {
+    // Решение 585 ч. 4: группа — pools/hooks.rs effective_group.
+    let group = match super::super::pools::hooks::effective_group(e) {
         Some(g) if g != HookGroup::A => g,
         _ => return Ok(first),
     };

@@ -7133,7 +7133,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 | ring_few_v2 | состояние allPairs + хвост PairCreated → исходные монеты (2г, universe_ring) |
 | pancakeswap_v3, uniswap_v3, v3_fork*, hello_v3, vvs_v3*, shibaswap_v2*, registered_*, base_native_v3*, kyber_elastic* | хвост PoolCreated (2/2б); старые пулы BSC/Base — импорт (Т5) |
 | slipstream*, topaz_cl, registered_slipstream, solidly_v3*, registered_spacing_v3 | хвост PoolCreated; состояние allPools, где отвечает (2в) |
-| uniswap_v4, launch_*, deli_v4_*, angstrom_l1, omni_flux_native_*, pancakeswap_infinity_cl/bin, pancake_infinity_stable, ekubo* | хвост Initialize / PoolInitialized менеджера (2б/2в) |
+| uniswap_v4, launch_* (и alphix_v4 — решение 585 ч. 4), deli_v4_*, angstrom_l1, omni_flux_native_*, pancakeswap_infinity_cl/bin, pancake_infinity_stable, ekubo* | хвост Initialize / PoolInitialized менеджера (2б/2в) |
 | thena_fusion, algebra_* | хвост Pool (2б) |
 | solidly_v1*, solidly_v2*, leetswap_v2, camelot_v2, aero_basic, nomiswap_stable, smardex*, kyber_dmm | хвост PairCreated/PoolCreated + состояние allPairs/allPools (2б/2в) |
 | curve_stableswap, curve_stableswap_plain/meta/oracle, curve_tricrypto_v1, curve_crypto2_v1, saddle_stableswap, wombat*, shell_proteus | список dex.stable_pools (2в); фабрики Curve — pool_list (2в) |
@@ -7305,3 +7305,15 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   core.transfer_credited), не даёт ли признак (а) ложную паузу у бирж с запросом по хешу (Binance, Bybit, OKX, CoinEx).
 - [ ] 562-п: «Беру на себя» у сделки с живым кругом ожидания зачисления — не проверено, может ли возникнуть; если да — звать
   deposit_unread_open (учёт паузы).
+
+## Решение 585, часть 4 — новые семейства DEX Arbitrum (ветка arb/newfam), 19.12.2026
+- Сделано (Alphix): вид alphix_v4 (Variant::Alphix семейства launch_*), допуск по закреплённой роли hook и getPoolKey()
+  крючка, effective_group (6 мест), каждым блоком; строка alphix@arbitrum (pool_enabled = нет); сторож
+  tests/record_ignore_guard.rs; запись R1 tools/arbitrum_record/alphix.py.
+- Ждёт записи R1 (узел Arbitrum): dex.launch_roles (`hook@0x5e64…e0c0@<keccak кода>`) и dex.launch_pool_keys (getPoolKey())
+  строки alphix@arbitrum; Г1 (лесенка меняется без событий); Г6 (пул с нативным ETH — +3 строки по образцу
+  LaunchO1Wrapped); снять #[ignore] tests/arbitrum_alphix.rs.
+- Открыто: alphix@base — адрес крючка Base в официальных источниках (docs Alphix, GitHub) не найден.
+- Открыто: симуляция шага UNI_V4 исполнителя на пуле Alphix (R1, eth_simulateV1 с подменой кода исполнителя) — в
+  exec_v5_live.py пулы с крючком идут в hooks_reject.json; нужен отдельный ход записи для пула Alphix.
+

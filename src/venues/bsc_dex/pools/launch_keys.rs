@@ -78,6 +78,10 @@ fn shape(f: &Family, key: &PoolKey) -> bool {
             Variant::LaunchIndex | Variant::LaunchBaseline => k.fee == 0 && k.tick_spacing.as_i32() == 1,
             Variant::LaunchO1Wrapped => k.currency0.is_zero() && k.fee == 0 && k.tick_spacing.as_i32() == 200,
             Variant::LaunchO1 => k.fee == 0 && k.tick_spacing.as_i32() == 200,
+            // Решение 585 ч. 4: Alphix — флаги адреса крючка 0x20c0 (beforeInitialize, beforeSwap, afterSwap, без
+            // ReturnsDelta; адрес 0x5e645c3d…e0c0 у Arbitrum). Нативный ETH (currency0 = 0) — до записи R1 (Г6) не берётся.
+            Variant::Alphix => !k.currency0.is_zero() && k.tick_spacing.as_i32() > 0
+                && (u16::from_be_bytes([k.hooks[18],k.hooks[19]]) & 0x3fff) == 0x20c0,
             _ => false,
         }
 }

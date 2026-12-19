@@ -2005,3 +2005,25 @@ history_candidates.rs), без зашитого 8453; у Arbitrum записан
 роутеры — запись своим узлом. Сводка — docs/notes/arbitrum/dex-settings-arbitrum.md §9. С этими строками
 pools/kind_chain.rs видит Arbitrum у antfarm и solidly_v1 (tests/bsc_dex_kind_chain.rs).
 
+**Решение 585, часть 4 — новые семейства DEX Arbitrum (ветка arb/newfam; проект dexdex-notes/arbitrum/design-newfam.md
+рев. 1.1, критика critique-newfam.md, ответ владельца по Pyth — вариант А: торговать только при свежей цене на цепи,
+Hermes не делаем).** Порядок групп: Alphix → оракульные AMM → RFQ → книги → Tristero; каждая группа — свой коммит; все
+новые DEX в справочнике «Первый запуск» с `dex.pool_enabled = false`. Тесты новых семейств — на записи своего узла
+Arbitrum (узла нет: `#[ignore = "нет записи: …"]`); снятие метки охраняет сторож tests/record_ignore_guard.rs (таблица
+«тест → папка записи», в неё же внесены 16 прежних наборов Arbitrum). Записи — tools/arbitrum_record/record_steps_newfam.py
+(только чтение узла: белый список методов и предел --rps в newfam_rec.py).
+- **Alphix (alphix_v4).** Вариант Variant::Alphix семейства launch_* (pools/family_variant.rs launch()): котировка —
+  лесенка V4 Quoter с настоящим крючком (launch_ladder.rs), состояние OraclePmm, перечитывание каждым блоком
+  (per_block.rs, Г1: JIT-ликвидность и динамическая комиссия без событий пула). Допуск пула: крючок — роль `hook` с
+  keccak кода (dex.launch_roles, launch_market.rs bound), ключ — из dex.launch_pool_keys, форма ключа — флаги адреса
+  0x20c0 и currency0 ≠ 0 (launch_keys.rs shape; нативный ETH — до записи R1, Г6), getPoolKey() крючка = ключ пула
+  (launch_terms.rs; один крючок — один пул, ABI Sourcify 42161, exact_match). Ворота групп крючков: hooks.allowed_groups
+  не меняется; группа для допуска и проб влияния — одна функция pools/hooks.rs effective_group (Alphix с лесенкой
+  квотера — A: влияние крючка уже в ответе квотера), её читают все 6 мест (quote/select.rs, check/hooks_head.rs,
+  check/hook_store.rs, check/quoter_amount.rs, check/quoter_reprobe.rs, exec/trade_probe_plan.rs); HookInfo.group
+  остаётся фактом (B) для экрана и журнала. Г2 закрыта чтением launch_ladder.rs: `asset` выбирает только, какая лесенка
+  «вход монетой», обе стороны котируются. Вселенная DEX↔DEX — хвост Initialize менеджера (как launch_*); исполнение —
+  Universal Router и шаг UNI_V4 исполнителя. Строка `alphix@arbitrum` — без dex.launch_roles / dex.launch_pool_keys
+  (вносятся после записи R1, tools/arbitrum_record/alphix.py); alphix@base — когда адрес крючка Base найдётся в
+  официальном источнике. Новых настроек нет.
+

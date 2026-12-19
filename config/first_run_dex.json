@@ -8702,5 +8702,21 @@
       "dex.kind": "v2_fork_executor",
       "dex.factory": "0x9e343bea27a12b23523ad88333a1b0f68cc1f05e"
     }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "alphix",
+    "source": "решение 585 ч. 4: крючок Alphix 0x5e645c3d580976ca9e3fe77525d954e73a0ce0c0 — адаптер DefiLlama https://github.com/DefiLlama/DefiLlama-Adapters (alphix), исходник Sourcify https://sourcify.dev/server/v2/contract/42161/0x5e645c3d580976ca9e3fe77525d954e73a0ce0c0 (exact_match, контракт Alphix); официального списка адресов в docs Alphix (https://alphix.gitbook.io) нет — требует проверки узлом (запись R1 tools/arbitrum_record/alphix.py), по умолчанию не включать. PoolManager / StateView / V4 Quoter / Universal Router — как uniswap-v4-arbitrum (https://github.com/Uniswap/docs/blob/d49ac3efc2ed8c8291aaf0e0194fd9c5b3c5d55a/content/protocols/v4/deployments.mdx#L73-L85). нет значения: dex.launch_roles (keccak кода крючка) и dex.launch_pool_keys (getPoolKey() крючка) — запись R1",
+    "settings": {
+      "dex.kind": "alphix_v4",
+      "dex.pool_enabled": false,
+      "dex.universal_router": "0xa51afafe0263b40edaef0df8781ea9aa03e381a3",
+      "dex.universal_router_version": "2.0",
+      "dex.permit2": "0x000000000022d473030f116ddee9f6b43ac78ba3",
+      "dex.pool_manager": "0x360e68faccca8ca495c1b759fd9eee466db9fb32",
+      "dex.state_view": "0x76fd297e2d437cd7f76d50f01afe6160f86e9990",
+      "dex.quoter": "0x8928074ca1b241d8ec02815881c1af11e8bc5219"
+    }
   }
 ]

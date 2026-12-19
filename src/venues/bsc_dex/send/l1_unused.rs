@@ -39,10 +39,17 @@ mod tests {
         assert_eq!(optional(false, Ok(7u64), 0).unwrap(), 7);
     }
 
-    /// Необязательны ровно настройки списка L1_UNUSED: SendCfg::read читает их через optional, остальные — напрямую.
+    /// Необязательны ровно настройки списка L1_UNUSED: SendCfg::read читает их только через optional.
     #[test]
     fn send_cfg_reads_exactly_the_list() {
-        let src = include_str!("tx.rs");
+        // Только тело SendCfg::read: ladder_cfg (лестница отмен legacy, решение 496) читает надбавку и число отмен
+        // напрямую законно — у eip1559_l1 лестницы нет (ladder_of → None).
+        let all = include_str!("tx.rs");
+        let start = all
+            .find("pub fn read(ctx: &Ctx) -> GatewayResult<Self>")
+            .unwrap();
+        let end = start + all[start..].find("fn ladder_of(").unwrap();
+        let src = &all[start..end];
         for name in L1_UNUSED {
             let lazy = format!("int(\"{name}\")");
             let lazy_dec = format!("dec(\"{name}\")");

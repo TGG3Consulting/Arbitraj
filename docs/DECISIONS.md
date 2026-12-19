@@ -1997,3 +1997,11 @@ pools/kind_chain.rs читает тот же справочник — виды �
 Код адресов на блоке своего узла — запись tools/arbitrum_record/first_run_codes.py (тест «нет записи», своего узла
 Arbitrum нет). Raindex: снимок открытых ордеров и выборка кандидатов — по сети книги (raindex/history_orders.rs,
 history_candidates.rs), без зашитого 8453; у Arbitrum записанного снимка нет — история с блока размещения книги.
+
+**Решение 585, часть 3 — 54 DEX GeckoTerminal Arbitrum (исследование 19.12.2026).** В config/first_run_dex.json — ещё
+42 строки 42161 на существующих видах: адрес фабрики из factory() пулов GeckoTerminal (официальный RPC arb1.arbitrum.io)
+и Sourcify — не официальный источник протокола, поэтому в source пометка «требует проверки узлом» (по умолчанию не
+включать; тест first_run_dex_arb_tests.rs пропускает иной источник только с этой пометкой). Комиссии, хеши кода,
+роутеры — запись своим узлом. Сводка — docs/notes/arbitrum/dex-settings-arbitrum.md §9. С этими строками
+pools/kind_chain.rs видит Arbitrum у antfarm и solidly_v1 (tests/bsc_dex_kind_chain.rs).
+

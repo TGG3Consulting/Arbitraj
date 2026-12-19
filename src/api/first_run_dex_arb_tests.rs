@@ -1,9 +1,10 @@
 //! Файл: api/first_run_dex_arb_tests.rs
 //! Что проверяет: решение 585 — строки Arbitrum One справочника «Первый запуск» (config/first_run_dex.json, сеть профиля
 //! arb_dex, settings/evm_profiles.rs):
-//! 1. сеть строки — сеть профиля; источник — ссылка на официальную документацию или GitHub протокола (не DefiLlama);
-//!    вид есть в коде (pools/families.rs spec); каждое значение принимает редактор настроек области «DEX id@arbitrum»;
-//!    дочерние ключи dex.sub_dex — строки той же сети; сетевых значений площадки (venue_settings) нет;
+//! 1. сеть строки — сеть профиля; источник — ссылка на официальную документацию или GitHub протокола; иной источник
+//!    (factory() пулов GeckoTerminal, DefiLlama) — только с пометкой «требует проверки узлом»; вид есть в коде
+//!    (pools/families.rs spec); каждое значение принимает редактор настроек области «DEX id@arbitrum»; дочерние ключи
+//!    dex.sub_dex — строки той же сети; сетевых значений площадки (venue_settings) нет;
 //! 2. проверка сети вида (pools/kind_chain.rs) видит chainId 42161 у всех видов строк Arbitrum;
 //! 3. #[ignore] «нет записи»: у каждого адреса строк — непустой код на одном блоке своего узла Arbitrum
 //!    (tests/data/first_run_dex_arbitrum/arbitrum.json пишет tools/arbitrum_record/first_run_codes.py; узла нет).
@@ -16,6 +17,9 @@ use super::{Parameter, Profile, profiles};
 use crate::settings::{catalog, evm_profiles, scope::Scope, value::validate};
 use crate::venues::bsc_dex::pools::{families, kind_chain};
 use serde_json::Value;
+
+/// Пометка строки с адресом не из официального источника протокола (dexdex-notes/arbitrum/dex-research-full.md).
+const UNVERIFIED: &str = "требует проверки узлом";
 
 /// Строки сети профиля arb_dex. Паника — справочник повреждён или профиля нет.
 fn arbitrum() -> Vec<&'static Profile> {
@@ -49,9 +53,13 @@ fn arbitrum_rows_follow_schema_profile_and_official_sources() {
     assert!(!rows.is_empty(), "строк Arbitrum нет");
     for p in &rows {
         assert_eq!(p.network, net.chain, "{}", p.id);
+        // Официальная документация или GitHub протокола; иной источник (factory() пулов GeckoTerminal, адаптер
+        // DefiLlama, Sourcify) — только с пометкой «требует проверки узлом» (по умолчанию не включать).
+        let official = !p.source.to_lowercase().contains("defillama")
+            && !p.source.contains("api.geckoterminal.com");
         assert!(
-            p.source.contains("https://") && !p.source.to_lowercase().contains("defillama"),
-            "{}: источник — только официальная документация или GitHub протокола",
+            p.source.contains("https://") && (official || p.source.contains(UNVERIFIED)),
+            "{}: источник — официальная документация / GitHub протокола или пометка «{UNVERIFIED}»",
             p.id
         );
         assert!(

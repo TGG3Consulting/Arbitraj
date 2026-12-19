@@ -1,6 +1,7 @@
 //! Файл: tests/bsc_dex_kind_chain.rs
 //! Что проверяет: аудит f9c83908, п. 8 — номера сетей убраны из кода пулов (pools/kind_chain.rs): сети видов DEX по
-//! справочнику config/first_run_dex.json совпадают с прежними проверками кода (поведение не меняется):
+//! справочнику config/first_run_dex.json совпадают с прежними проверками кода (поведение не меняется; решение 585 — плюс
+//! Arbitrum One у solidly_v1 и antfarm):
 //! quickswap_plugin.rs (Base), safeswap_trade.rs, antfarm*.rs, brokerbot.rs, bundles.rs, degenswap.rs, empire.rs,
 //! ammalgam*.rs (Ethereum), families.rs solidly_v1 и bunnyswap.rs (Base), ethervista_reserve.rs (Ethereum и Base).
 //! Сети — по профилям settings/evm_profiles.rs. Хеш кода FRIEND в справочнике — тот, что записан с узла Base
@@ -18,12 +19,19 @@ fn chain(venue: &str) -> u64 {
 #[test]
 fn kinds_keep_previous_networks() {
     let (base, eth) = (chain("base_dex"), chain("eth_dex"));
+    // Решение 585: строки Arbitrum One справочника (solidly_v1 — 3xcalibur, SolidLizard, Sterling, Solunea; antfarm —
+    // Antfarm Arbitrum, исследование 19.12.2026) — сеть arb_dex в списке этих видов.
+    let arb = chain("arb_dex");
+    let mut base_arb = vec![base, arb];
+    base_arb.sort_unstable();
+    let mut eth_arb = vec![eth, arb];
+    eth_arb.sort_unstable();
     for (kinds, want) in [
         (&["algebra_integral_quickswap"][..], vec![base]),
-        (&["solidly_v1"][..], vec![base]),
+        (&["solidly_v1"][..], base_arb),
         (&["bunnyswap"][..], vec![base]),
         (&["safeswap_trade_module"][..], vec![eth]),
-        (&["antfarm"][..], vec![eth]),
+        (&["antfarm"][..], eth_arb),
         (&["aktionariat"][..], vec![eth]),
         (&["bundles_swap_v5"][..], vec![eth]),
         (&["degenswap_module"][..], vec![eth]),

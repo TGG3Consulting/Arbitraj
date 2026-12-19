@@ -883,3 +883,25 @@ metric-bsc — в списке GeckoTerminal, у него как раньше); 
 - **нужен код или решение:** Aero Slipstream (§4.4), Omni Flux (§7.8), прочие §7.8.
 Код адресов на блоке своего узла — tools/arbitrum_record/first_run_codes.py → tests/data/first_run_dex_arbitrum/arbitrum.json
 (тест src/api/first_run_dex_arb_tests.rs `arbitrum_addresses_have_recorded_code`, до записи — #[ignore] «нет записи»).
+
+## 9. 54 DEX GeckoTerminal «семейство не установлено» — строки справочника (решение 585, 19.12.2026)
+
+Исследование 19.12.2026 (семейство — по ответам пар через официальный RPC arb1.arbitrum.io, фабрика — factory() пулов
+GeckoTerminal, Sourcify 42161) внесено в config/first_run_dex.json — 42 строки, у всех пометка «требует проверки узлом»
+(кроме Ramses Legacy и Ramses V3 — официальная страница ramses.xyz): только вид и фабрика (+ метод комиссии пары, где
+проба его показала). Комиссии (dex.v2_fee_pct / делители / правило Solidly), хеши кода пар и роутеров, роутеры, квотеры,
+уровни комиссий — не внесены: запись своим узлом (список — dexdex-notes/dev-arb.md).
+- Совпадения с видами Base/Ethereum: Swapr, Fraxswap, Elk, OasisSwap, ApeSwap, Antfarm, DackieSwap V2, KewlSwap,
+  DeltaSwap, Omni V2, Solidly V3 (11).
+- Виды Arbitrum: Aegis → camelot_v2; Ramses Legacy / V3 / CL (решение 483; CL — фабрика DefiLlama, помечено).
+- v2_fork_executor: 15 с постоянной комиссией (значение — по исходнику/записи; SpartaDEX — код пары изменён, вид —
+  гипотеза) + 5 с комиссией пары (SwapFish, Zyberswap V2, MM Finance, DegenBrains — swapFee(); dexSWAP — fee()) + ZipSwap
+  (фабрика только DefiLlama).
+- solidly_v1: 3xcalibur (fee()), SolidLizard, Solunea (swapFee()), Sterling (комиссия фабрики). Auragi и Chronos — нет
+  адреса фабрики (у пар нет factory()) — не внесены.
+- V3: MM Finance V3 → v3_fork_pancake, CrescentSwap → v3_fork.
+- Не внесены: Arbswap StableSwap (нет фабрики, вид — гипотеза), Alphix (крючок V4 — решение владельца), 12 без пулов в
+  GeckoTerminal (Archly, Whitehole, DarwinSwap, PixelSwap, Dex on Crypto, Woken, GasX, DackieSwap V3, EtherVista,
+  SquadSwap V2/V3, Omni V3 — фабрик нет).
+Проверка сети вида: с этими строками pools/kind_chain.rs видит 42161 у antfarm и solidly_v1 (у solidly_v1 Arbitrum —
+вариант SolidlyClassic, как Base: без хешей фабрики и пар пул не берётся — до записи DEX не работает).

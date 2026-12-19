@@ -32,10 +32,10 @@ pub struct Hop {
     pub fee_ppm: u32,
 }
 
-/// Выход одного шага (см. шапку). None — переполнение (у сети откат → 0), нулевой баланс входа при нулевом x или
-/// комиссия больше 10⁶. Ошибок нет.
+/// Выход одного шага (см. шапку). None — нулевой баланс входа или выхода (require(B_s > 0 && B_t > 0) контракта,
+/// StandardPoolConverter.sol:1121 — у сети откат → 0), переполнение или комиссия больше 10⁶. Ошибок нет.
 pub fn hop(h: &Hop, x: U256) -> Option<U256> {
-    if h.fee_ppm > PPM {
+    if h.fee_ppm > PPM || h.source.is_zero() || h.target.is_zero() {
         return None;
     }
     let den = h.source.checked_add(x)?;

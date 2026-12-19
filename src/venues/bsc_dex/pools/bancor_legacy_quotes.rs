@@ -1,5 +1,9 @@
 //! Лестницы по двум сторонам из rateByPath исходного Network при одном состоянии конвертера.
 //! Решение 581 (А): по ним же — доказательство точной формулы стороны (math/bancor21.rs proven → state.exact).
+//! Кто вызывает: pools/load.rs (чтение пула вида bancor_legacy).
+//! От чего зависит: pools/bancor_legacy.rs, pools/bancor_legacy_bridge.rs, pools/ladder_counter.rs, pools/nami_batch.rs,
+//! math/bancor21.rs, quote/side_fit.rs (min_units — порог годной точки), node/rpc.rs.
+//! Настройки: dex.quoter_max_diff_pct (через side_fit::min_units; не задана — доказательства нет).
 use super::{
     bancor_legacy::{self, ILegacy},
     families::Family,

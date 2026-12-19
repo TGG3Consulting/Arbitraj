@@ -24,7 +24,6 @@ use crate::storage::journal::Level;
 
 use super::super::pools::listen::Pools;
 use super::super::pools::registry::Entry;
-use super::quoter_favour::FAVOUR;
 use super::quoter_memory_note::source;
 use super::quoter_pause_text::{data, note};
 use super::quoter_sides::QuoterSides;
@@ -52,6 +51,7 @@ pub fn apply(q: &mut QuoterSides, side: Side, v: &Verdict) -> Option<Change> {
     let was = q.paused(side);
     match v {
         Verdict::Ok { .. } => {
+            q.set_favour(side, false);
             q.set(side, Some(Ok(())));
             q.set_wait(side, None);
             q.set_note(side, None);
@@ -59,6 +59,7 @@ pub fn apply(q: &mut QuoterSides, side: Side, v: &Verdict) -> Option<Change> {
             was.then_some(Change::Resumed)
         }
         Verdict::Pause { why, .. } => {
+            q.set_favour(side, false);
             q.set(side, Some(Err(why.clone())));
             q.set_wait(side, None);
             q.set_note(side, None);
@@ -67,7 +68,8 @@ pub fn apply(q: &mut QuoterSides, side: Side, v: &Verdict) -> Option<Change> {
         }
         // Решение 581 (Б): «в нашу сторону» — сторона прошла с заметкой; из паузы — снятие, иначе вход в F — журнал.
         Verdict::Favour { .. } => {
-            let entered = !q.note(side).as_deref().is_some_and(|n| n.starts_with(FAVOUR));
+            let entered = !q.favour(side);
+            q.set_favour(side, true);
             q.set(side, Some(Ok(())));
             q.set_wait(side, None);
             q.set_note(side, note(v));
@@ -79,6 +81,7 @@ pub fn apply(q: &mut QuoterSides, side: Side, v: &Verdict) -> Option<Change> {
             }
         }
         Verdict::Fail((why, name)) => {
+            q.set_favour(side, false);
             q.set(side, Some(Err(why.clone())));
             q.set_wait(side, name.clone());
             q.set_note(side, None);

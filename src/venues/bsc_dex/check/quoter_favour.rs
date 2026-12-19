@@ -145,7 +145,7 @@ async fn favour(
         return Ok(Cmp::Pause { block, why, nums: Some(n) });
     };
     let Some(over) = over_ours(n.local, n.remote) else {
-        return keep(block, why, n, "наш расчёт 0 — процент от него не считается");
+        return keep(block, why, n, "наш расчёт 0 или числа не помещаются в Decimal — процент не считается");
     };
     if over > cap {
         let t = format!("квотер выше нашего на {}% > потолка {CAP} {cap}% — математика сломана", over.round_dp(4));

@@ -101,7 +101,7 @@ mod tests {
 
     fn st(cash: [u64; 2]) -> LedgerState {
         let c = [U256::from(cash[0]), U256::from(cash[1])];
-        LedgerState::read([U256::from(1_000_000u64), U256::from(2_000_000u64)], c, 1, Address::ZERO)
+        LedgerState::read([U256::from(1_000_000u64), U256::from(2_000_000u64)], c, Address::ZERO)
     }
 
     #[test]

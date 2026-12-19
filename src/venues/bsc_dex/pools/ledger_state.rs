@@ -118,12 +118,12 @@ pub(crate) fn ledger(ctx: &Ctx, f: &Family, res: &Bytes, l0: &Bytes, l1: &Bytes)
 /// Принимает: окружение, DEX, адрес пары, (token0, token1), блок. Возвращает: Loaded с PoolState::Ledger.
 /// Ошибки: признак класса (NotApplicable), настройки, узел, ABI.
 pub(super) async fn load(ctx: &Ctx, f: &Family, pool: Address, pair: (Address, Address), block: u64) -> GatewayResult<Loaded> {
-    let state = at(ctx, f, pool, [pair.0, pair.1], &json!(call::block_tag(block)), block).await?;
+    let state = at(ctx, f, pool, [pair.0, pair.1], &json!(call::block_tag(block))).await?;
     Ok(Loaded { state: PoolState::Ledger(Box::new(state)), ticks: None, bins: None, fee_pips: None })
 }
 
 /// Снимок пары на теге (см. load). Ошибки — как load.
-async fn at(ctx: &Ctx, f: &Family, pool: Address, tokens: [Address; 2], tag: &Value, block: u64) -> GatewayResult<LedgerState> {
+async fn at(ctx: &Ctx, f: &Family, pool: Address, tokens: [Address; 2], tag: &Value) -> GatewayResult<LedgerState> {
     let generation = ctx.settings.generation();
     let expected = holder_hash(ctx, f)?;
     let mut first = vec![view(tag, pool, ILedger::routerCall {}), view(tag, pool, ILedger::getReservesCall {})];
@@ -138,7 +138,7 @@ async fn at(ctx: &Ctx, f: &Family, pool: Address, tokens: [Address; 2], tag: &Va
     if b[0].is_empty() || keccak256(&b[0]) != expected {
         return Err(wrong(ctx, f, "код держателя pair.router() не совпал с dex.router_runtime_hash"));
     }
-    let snap = from_answers(ctx, f, [&a[1], &b[1], &b[2], &b[3], &b[4]], block, holder)?;
+    let snap = from_answers(ctx, f, [&a[1], &b[1], &b[2], &b[3], &b[4]], holder)?;
     if generation != ctx.settings.generation() {
         return Err(ctx.err(ErrorCode::StaleData, "RouterLedger: настройки изменились во время чтения"));
     }
@@ -146,11 +146,11 @@ async fn at(ctx: &Ctx, f: &Family, pool: Address, tokens: [Address; 2], tag: &Va
 }
 
 /// Снимок пары из ответов пачки: [getReserves, getTokenInPair(token0), getTokenInPair(token1), balanceOf(держатель)
-/// token0, token1]. Принимает: окружение, DEX, ответы, блок, держатель. Ошибки: учёт ≠ резервам (признак), ABI.
-pub fn from_answers(ctx: &Ctx, f: &Family, a: [&Bytes; 5], block: u64, holder: Address) -> GatewayResult<LedgerState> {
+/// token0, token1]. Принимает: окружение, DEX, ответы, держатель. Ошибки: учёт ≠ резервам (признак), ABI.
+pub fn from_answers(ctx: &Ctx, f: &Family, a: [&Bytes; 5], holder: Address) -> GatewayResult<LedgerState> {
     let reserves = ledger(ctx, f, a[0], a[1], a[2])?;
     let cash = [call::decode::<ILedger::balanceOfCall>(a[3])?, call::decode::<ILedger::balanceOfCall>(a[4])?];
-    Ok(LedgerState::read(reserves, cash, block, holder))
+    Ok(LedgerState::read(reserves, cash, holder))
 }
 
 /// Перед отправкой (exec/solidly_gate.rs fresh_cap): у вида шага код адаптера dex.router ∈ dex.module_runtime_hashes и

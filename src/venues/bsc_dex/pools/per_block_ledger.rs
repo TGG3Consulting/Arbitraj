@@ -107,7 +107,7 @@ async fn group(p: &Pools, holder: Address, list: &[(&Found, Entry)], block: u64)
     for (n, (_, e)) in list.iter().enumerate() {
         let at = 1 + n * 3;
         let c = [cash[&e.pool.token0], cash[&e.pool.token1]];
-        out.push(ls::ledger(ctx, e.family, &got[at], &got[at + 1], &got[at + 2]).map(|r| LedgerState::read(r, c, block, holder)));
+        out.push(ls::ledger(ctx, e.family, &got[at], &got[at + 1], &got[at + 2]).map(|r| LedgerState::read(r, c, holder)));
     }
     Ok(out)
 }

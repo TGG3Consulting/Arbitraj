@@ -25,22 +25,16 @@ pub struct LedgerState {
     /// Потолок выплаты хопа по стороне: при чтении = cash; после обмена в модели — минус выход; предпроход цикла —
     /// плюс вход первой ноги того же держателя (quote/ledger_cash.rs).
     pub cap: [U256; 2],
-    /// Блок снимка (одна пачка — один тег блока, I5).
-    pub block: u64,
     /// Держатель учёта и кассы — `pair.router()` (код сверен с dex.router_runtime_hash при чтении).
     pub holder: Address,
 }
 
 impl LedgerState {
-    /// Снимок чтения: потолок хопа = касса держателя. Принимает: учёт, кассу, блок, держателя. Ошибок нет.
-    pub fn read(reserves: [U256; 2], cash: [U256; 2], block: u64, holder: Address) -> Self {
-        Self {
-            reserves,
-            cash,
-            cap: cash,
-            block,
-            holder,
-        }
+    /// Снимок чтения: потолок хопа = касса держателя. Блок снимка — Pool.block записи (одна пачка — один тег, I5); в
+    /// состояние он не входит, чтобы неизменная пара на новой голове не меняла поколение (state_gen.rs) и
+    /// dex.per_block_skip_same её не слал ядру (критика реализации 580, Н1). Принимает: учёт, кассу, держателя.
+    pub fn read(reserves: [U256; 2], cash: [U256; 2], holder: Address) -> Self {
+        Self { reserves, cash, cap: cash, holder }
     }
 
     /// Индекс стороны выхода при входе token0 (zero_for_one) или token1. Ошибок нет.
@@ -58,7 +52,6 @@ mod tests {
         let s = LedgerState::read(
             [U256::from(9u8), U256::from(32_345u32)],
             [U256::from(13u8), U256::ZERO],
-            7,
             Address::repeat_byte(1),
         );
         assert_eq!(s.cap, s.cash);

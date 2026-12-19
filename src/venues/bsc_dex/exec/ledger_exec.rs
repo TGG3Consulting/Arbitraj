@@ -22,9 +22,20 @@ use super::super::pools::registry::Entry;
 use super::super::quote::route_calc::Leg;
 use super::executor::kind::Params;
 
-/// Признаки отката выплаты держателя в тексте узла: Router02 `_transferOut` / TransferHelper (UniswapV2Router02 SashimiSwap
-/// L444, L451 — 'TransferHelper: TRANSFER_OUT_FAILED' / 'TRANSFER_FAILED') и погашение провайдера хранилища (Redeem…).
-const MARKERS: [&str; 2] = ["TRANSFER_", "Redeem"];
+/// Признаки отката именно выплаты держателя Ledger (критика реализации 580, Н2 — только ноги Ledger, не любой TRANSFER_):
+/// UniswapV2Router02 SashimiSwap — `_transferOut` учёт меньше выплаты (L444 'TransferHelper: TRANSFER_OUT_FAILED'),
+/// safeTransfer из кассы не прошёл (L38 'TransferHelper: TRANSFER_FAILED'); хранилище SashimiInvestment не добрало
+/// (L1297 'Insufficient withdraw amount.'). Откат перевода входа (TRANSFER_FROM_FAILED) и пар V2 ('UniswapV2: …') — не сюда.
+const MARKERS: [&str; 3] = [
+    "TransferHelper: TRANSFER_OUT_FAILED",
+    "TransferHelper: TRANSFER_FAILED",
+    "Insufficient withdraw amount.",
+];
+
+/// Текст узла — откат выплаты держателя Ledger. Принимает: текст ошибки и сырой ответ. Ошибок нет.
+pub fn ledger_payout(text: &str) -> bool {
+    MARKERS.iter().any(|m| text.contains(m))
+}
 
 /// Шаг исполнителя пары RouterLedger. Принимает: окружение, запись, вид шага, токен входа. Возвращает: None — не этот
 /// вид (дальше общий путь entry.rs); иначе (Params::Basin, адаптер dex.router) или NoRoute (не тот вид шага/состояния,
@@ -56,10 +67,24 @@ pub fn holders(legs: &[Leg]) -> Vec<(&'static str, Address)> {
 /// Принимает: окружение, держатели ног (holders), ошибку цикла. Ошибок нет.
 pub async fn note(ctx: &Ctx, held: &[(&'static str, Address)], e: &GatewayError) {
     let text = format!("{} {}", e.message, e.raw.as_deref().unwrap_or(""));
-    if held.is_empty() || !MARKERS.iter().any(|m| text.contains(m)) {
+    if held.is_empty() || !ledger_payout(&text) {
         return;
     }
     let who: Vec<String> = held.iter().map(|(id, h)| format!("{id} {h:#x}")).collect();
     let msg = format!("RouterLedger: откат шага — касса держателя не заплатила ({}): {}", who.join(", "), e.message);
     ctx.log(Level::Warn, "dex.router_ledger", msg, None).await;
+}
+
+#[cfg(test)]
+mod tests {
+    /// Н2: строки отката из исходников Router02 / хранилища — да; перевод входа и пара V2 — нет.
+    #[test]
+    fn only_holder_payout_reverts_are_ledger() {
+        for t in ["execution reverted: TransferHelper: TRANSFER_OUT_FAILED", "TransferHelper: TRANSFER_FAILED", "Insufficient withdraw amount."] {
+            assert!(super::ledger_payout(t), "{t}");
+        }
+        for t in ["TransferHelper: TRANSFER_FROM_FAILED", "UniswapV2: TRANSFER_FAILED", "UniswapV2: INSUFFICIENT_OUTPUT_AMOUNT"] {
+            assert!(!super::ledger_payout(t), "{t}");
+        }
+    }
 }

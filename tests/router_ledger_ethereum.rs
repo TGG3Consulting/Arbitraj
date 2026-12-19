@@ -3,7 +3,7 @@
 //! Ethereum (блок 26 494 988): Т1 — покупки кошельков: выход бота = nominal у 73 оплаченных, отказ у 8 отказов кассы
 //! (Н12: сравнение с nominal, не с credit, только ноги покупки); Т2 — пара UNI/WETH 0xe24b…: сторона WETH (касса 0)
 //! мертва во всех потребителях, сторона UNI жива; Т4 — вид и флаги, ловушка Bakery; Т5 — пакетный путь, Sync,
-//! CREATE2 всех 83 пар, снимок из ответов пачки.
+//! CREATE2 всех 83 пар, снимок из ответов пачки; Н1 — неизменная пара на новой голове не меняет поколение состояния.
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/router_ledger_common, arb::venues::bsc_dex::{pools, quote}. Моков нет.
 
@@ -13,7 +13,7 @@ use alloy_primitives::{Address, B256, Bytes, U256, aliases::U112};
 use rust_decimal::Decimal;
 
 use arb::core::types::PoolState;
-use arb::venues::bsc_dex::pools::{abi_v2v3::IV2Pair, events, exec_kind::{self, ExecKind}, families, family_variant::Variant, ledger_state, load_batch, verify};
+use arb::venues::bsc_dex::pools::{abi_v2v3::IV2Pair, events, state_gen, exec_kind::{self, ExecKind}, families, family_variant::Variant, ledger_state, load_batch, verify};
 use arb::venues::bsc_dex::quote::{bound_rate, depth_band, emptiness, pool_quote, spot};
 
 mod router_ledger_common;
@@ -113,10 +113,26 @@ async fn t5_batch_path_sync_create2_and_answers() {
     let (c0, c1) = (word(rl::cash(&d, &t[0])), word(rl::cash(&d, &t[1])));
     let (l0, l1) = (word(rl::units(&r[0])), word(rl::units(&r[1])));
     let holder: Address = rl::addr(&d["origin"]["router"]);
-    let s = ledger_state::from_answers(&ctx, f, [&reserves, &l0, &l1, &c0, &c1], 26_494_988, holder).unwrap();
+    let s = ledger_state::from_answers(&ctx, f, [&reserves, &l0, &l1, &c0, &c1], holder).unwrap();
     assert_eq!(s.cash, [rl::cash(&d, &t[0]), rl::cash(&d, &t[1])]);
     assert_eq!((s.cap, s.holder), (s.cash, holder));
     assert!(matches!(rl::entry(&d, m, "v2_router_ledger_v5").pool.state, PoolState::Ledger(_)));
     let wrong = word(rl::units(&r[0]) + U256::ONE);
-    assert!(ledger_state::from_answers(&ctx, f, [&reserves, &wrong, &l1, &c0, &c1], 26_494_988, holder).is_err());
+    assert!(ledger_state::from_answers(&ctx, f, [&reserves, &wrong, &l1, &c0, &c1], holder).is_err());
+}
+
+/// Н1 (критика реализации 580): та же пара, перечитанная на следующей голове с теми же ответами, — то же поколение
+/// состояния (dex.per_block_skip_same её не шлёт ядру); другая касса держателя — новое поколение.
+#[test]
+fn n1_same_answers_next_head_same_generation() {
+    let d = rl::registry();
+    let a = rl::entry(&d, rl::pool(&d, rl::UNI_WETH), "v2_router_ledger_v5");
+    let mut b = a.clone();
+    b.pool.block += 1;
+    b.synced_block += 1;
+    assert!(state_gen::same(&a, &b));
+    let PoolState::Ledger(s) = &mut b.pool.state else { unreachable!() };
+    s.cash[0] -= U256::ONE;
+    s.cap[0] = s.cash[0];
+    assert!(!state_gen::same(&a, &b));
 }

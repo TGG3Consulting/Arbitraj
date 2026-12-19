@@ -111,7 +111,6 @@ pub fn entry(d: &Value, m: &Value, kind: &str) -> Entry {
     let state = LedgerState::read(
         [units(&r[0]), units(&r[1])],
         [cash(d, &t[0]), cash(d, &t[1])],
-        d["height"].as_u64().unwrap(),
         addr(&d["origin"]["router"]),
     );
     Entry {

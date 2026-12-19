@@ -1,0 +1,54 @@
+# Решение 584 (Б): сборка исполнителя v7 (фронт ArbExecutorV7 + движок v6 побайтно + модуль ArbExecutorV7Native) и его
+# EVM-тест (contracts/evmtest/v4native*.mjs). Артефакты contracts/out/v7/ коммитятся из артефакта этого прогона
+# (агентам solc локально запрещён — contracts/README.md, решение 445); после фиксации CI сверяет их строго.
+# В журнале шага сборки — размеры и SHA-256 runtime фронта, движка и модуля (их несёт README записи приёмки З7).
+name: Executor v7 (native V4)
+on:
+  workflow_call:
+  push:
+    branches: ['v4native/**']
+    paths:
+      - 'contracts/ArbExecutorV7*.sol'
+      - 'contracts/ArbExecutorV6Engine.sol'
+      - 'contracts/IPools.sol'
+      - 'contracts/build-v7.mjs'
+      - 'contracts/build-flash.mjs'
+      - 'contracts/out/v7/**'
+      - 'contracts/evmtest/v4native*.mjs'
+      - 'contracts/evmtest/fixtures/Native*.sol'
+      - '.github/workflows/v7-executor.yml'
+permissions:
+  contents: read
+jobs:
+  v7-evm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix contracts --no-audit --no-fund
+      - name: Сборка v7 (движок = v6, раскладки, EIP-170, EIP-3860, заёмщик + v7)
+        run: node contracts/build-v7.mjs
+      - name: Сборка FlashCycle (заёмщик + v5 / v6 / v7)
+        run: node contracts/build-flash.mjs
+      - run: npm ci --prefix contracts/evmtest --no-audit --no-fund
+      - name: EVM-тест v7 (v4native.mjs)
+        working-directory: contracts/evmtest
+        shell: bash
+        run: node v4native.mjs 2>&1 | tail -n 150; test "${PIPESTATUS[0]}" -eq 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: executor-v7
+          path: contracts/out/v7
+      - name: Артефакты совпадают с репозиторием
+        run: |
+          for p in contracts/out/v7 contracts/out/flash; do
+            if [ -z "$(git ls-files -- "$p")" ]; then
+              echo "::warning::$p нет в репозитории — закоммитить из артефакта executor-v7 этого прогона"
+            else
+              git status --porcelain -- "$p"
+              test -z "$(git status --porcelain -- "$p")"
+            fi
+          done

@@ -1,0 +1,43 @@
+{
+  "storage": [
+    {
+      "astId": 5749,
+      "contract": "ArbExecutorV7.sol:ArbExecutorV7",
+      "label": "owner",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_address"
+    },
+    {
+      "astId": 5751,
+      "contract": "ArbExecutorV7.sol:ArbExecutorV7",
+      "label": "wnative",
+      "offset": 0,
+      "slot": "1",
+      "type": "t_address"
+    },
+    {
+      "astId": 5753,
+      "contract": "ArbExecutorV7.sol:ArbExecutorV7",
+      "label": "engine",
+      "offset": 0,
+      "slot": "2",
+      "type": "t_address"
+    },
+    {
+      "astId": 5755,
+      "contract": "ArbExecutorV7.sol:ArbExecutorV7",
+      "label": "native4",
+      "offset": 0,
+      "slot": "3",
+      "type": "t_address"
+    }
+  ],
+  "types": {
+    "t_address": {
+      "encoding": "inplace",
+      "label": "address",
+      "numberOfBytes": "20"
+    }
+  }
+}

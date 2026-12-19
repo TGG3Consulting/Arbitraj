@@ -99,6 +99,7 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
     hubs.extend(u.tokens.usdt(ctx).ok());
     hubs.sort();
     hubs.dedup();
+    super::super::quote::bases_liquid::remember_hubs(ctx.place.id, &hubs); // Решение 579, этап 3: ликвидные монеты.
     for (id, f) in &v2 {
         if let Err(e) = w2::hubs(ctx, u, cfg, (id.as_str(), *f), &hubs, head, (found, &**kick)).await {
             fails.note(ctx, id, e).await;

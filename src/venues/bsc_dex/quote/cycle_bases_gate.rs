@@ -1,0 +1,44 @@
+//! Файл: venues/bsc_dex/quote/cycle_bases_gate.rs
+//! Что делает: решения 564, 566 (С6, С7) — налоги 0/0/0 каждого токена круга и ручной чёрный список coin.blocked;
+//! перенесено дословно из cycle_bases.rs (решение 579, этап 3: cycle_bases.rs не больше 200 строк; поведение то же).
+//! Кто вызывает: quote/cycle_scan_uni.rs (через cycle_bases::gate).
+//! От чего зависит: ctx.rs, check/state.rs (Checks через Quoting), quote/{cycle_wait, route_paths}.rs.
+//! Настройки: coin.blocked [монета], dex.chain [площадка DEX].
+
+use alloy_primitives::Address;
+
+use crate::core::types::CheckState;
+use crate::settings::scope::Scope;
+
+use super::super::ctx::Ctx;
+use super::Quoting;
+use super::cycle_wait::Kind;
+use super::route_paths::RoutePath;
+
+/// Налоги 0/0/0 и coin.blocked каждого токена круга (С6, С7). Ошибки: Err(None) — налог не 0 (круг уходит);
+/// Err(Some(ожидание)) — не проверен / заблокирован.
+pub fn gate(ctx: &Ctx, q: &Quoting, path: &RoutePath) -> Result<(), Option<Kind>> {
+    let mut tokens: Vec<Address> = path.steps.iter().map(|s| s.token_in).collect();
+    tokens.sort();
+    for t in tokens {
+        if blocked(ctx, t) {
+            return Err(Some(Kind::Blocked(t)));
+        }
+        match q.checks.coin(&t).map(|c| c.taxes) {
+            Some(CheckState::Known(x)) if x.buy_pct.is_zero() && x.sell_pct.is_zero() && x.transfer_pct.is_zero() => {}
+            Some(CheckState::Known(_)) => return Err(None),
+            _ => return Err(Some(Kind::Tax(t))),
+        }
+    }
+    Ok(())
+}
+
+/// Токен в ручном чёрном списке coin.blocked (решение 211 — область по адресу; у сети dex.chain — и «адрес@сеть»).
+/// Ошибок нет.
+pub fn blocked(ctx: &Ctx, t: Address) -> bool {
+    let mut ids = vec![format!("{t:#x}")];
+    if let Ok(net) = ctx.text("dex.chain") {
+        ids.push(format!("{t:#x}@{net}"));
+    }
+    ids.into_iter().any(|id| ctx.settings.get_exact("coin.blocked", &Scope::Coin(id)).and_then(|v| v.as_bool()) == Some(true))
+}

@@ -7347,6 +7347,9 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   и вне графа.
 - [ ] 583-H: check.probe_parallel — только после слияния 582 и данных node.queue_load.
 - [ ] 583-вселенная: cycle_scan_uni (cycle_enum) отбор без оценки сторон; после 579 этап 3 решить, пишет ли вселенная факты (R8).
+- [ ] 583 × 579 эт. 3 (ветка nocex/579-stage3, 20352a21a): при слиянии 583 после 579 — оценку сторон (quote/cycle_grade.rs grade)
+  подключить в quote/cycle_bases.rs choose (после gate, до signal) и в cycle_scan_uni.rs перед choose; путь
+  cycle_bases::blocked у 583 не меняется — 579 сохраняет его реэкспортом (cycle_bases.rs:48 → cycle_bases_gate.rs).
 - [ ] 583-Т-ж: запись 8792 (только чтение) — кошелёк «пробы», исполнитель, версия, taxes.wait; Т-з — tally examples.legs и
   pool-directory kyberswap_elastic; Т-и — eth_call EXTCODEHASH с подменой кода на 5 пулах eth_dex и блок. Ждут записи с сервера.
 - [ ] 583-B2 (предел темпа узла): при N монет × время пробы > tax.max_age_s (8792 19.12: 544 × 15,7 с = 8 524 с > 7 200 с)

@@ -2,7 +2,8 @@
 //! Что делает: решение 579, этап 2, Т7 (проект рев.6, заметки судьи — nocex/design.md §5 И5; таблица Н10, Р3-Н7) —
 //! путь DEX ↔ DEX не читает биржевые модули: в коде (комментарии вырезаны) файлов пути — bd/quote/cycle_*.rs,
 //! quote/usd_path.rs, quote/bases_liquid.rs, quote/depth_gate.rs, pools/universe_*.rs, place*.rs, core/cycle_*.rs,
-//! core/proceeds_*.rs, core/day_*.rs — нет `core::registry`, `subscribe::` (как имя модуля, не хвост `resubscribe::`),
+//! core/proceeds_*.rs, core/day_*.rs; этапа 2 — cycle_parts.rs, venue_scan.rs, venue_convert.rs, venue_flash.rs,
+//! venue_executor.rs, universe_link.rs — нет `core::registry`, `subscribe::` (как имя модуля, не хвост `resubscribe::`),
 //! `settlement_market`, `registry_chains`, `.registry.`.
 //! Исключения (с причиной): place_pools.rs — Pools П (таблица Н3: reg и holds — реестр адаптера для слушателей кошельков,
 //! в П пустой после stop; кругов он не даёт). Засев peer вселенной (parts_universe.rs:131) — вне списка файлов.
@@ -70,6 +71,13 @@ fn dexdex_path_reads_no_exchange_modules() {
         ("src/core".to_string(), "cycle_"),
         ("src/core".to_string(), "proceeds_"),
         ("src/core".to_string(), "day_"),
+        // Н5 критики этапа 2: файлы режима П этапа 2.
+        (bd.to_string(), "cycle_parts"),
+        (bd.to_string(), "venue_scan"),
+        (bd.to_string(), "venue_convert"),
+        (bd.to_string(), "venue_flash"),
+        (bd.to_string(), "venue_executor"),
+        (bd.to_string(), "universe_link"),
     ] {
         all.extend(files(&dir, prefix));
     }

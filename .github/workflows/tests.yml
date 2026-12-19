@@ -178,6 +178,10 @@ jobs:
   tests:
     if: ${{ !inputs.native_v3_only && !inputs.stack_check_only && !(inputs.market_replay_only && inputs.ethereum_open_archive && inputs.ethereum_open_subset) }}
     runs-on: ubuntu-latest
+    # 19.12.2026 (судья): часть «lib» обычно ~10 мин вместе со сборкой, но висла 30+ мин на разных ветках, а лог
+    # отменённой работы GitHub не отдаёт (BlobNotFound) — предел 25 мин только у неё; остальным частям — как было
+    # (360 мин по умолчанию GitHub).
+    timeout-minutes: ${{ matrix.shard == 'lib' && 25 || 360 }}
     strategy:
       fail-fast: false
       matrix:
@@ -208,6 +212,10 @@ jobs:
           done
           echo "args=$args" >> "$GITHUB_OUTPUT"
           echo "HEAD $(git rev-parse HEAD); РІСЃРµРіРѕ РЅР°Р±РѕСЂРѕРІ $i"
+      - name: Время начала части
+        if: matrix.shard == 'lib'
+        run: |
+          echo "Часть ${{ matrix.shard }}: начало $(date -u +%FT%TZ), HEAD $(git rev-parse HEAD)"
       - name: РўРµСЃС‚С‹ С‡Р°СЃС‚Рё
         env:
           ARB_PANCAKEX_FUTURE_SIZES: ${{ runner.temp }}/pancakex-futures.json
@@ -245,7 +253,24 @@ jobs:
           picked="${{ steps.pick.outputs.args }}"
           if [ -n "$extra" ] && [ -n "$picked" ]; then cargo test --locked --no-run $jobs $picked; fi
           cargo test --locked --no-run $jobs $extra ${{ steps.pick.outputs.args }}
-          cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}
+          if [ "${{ matrix.shard }}" != "lib" ]; then
+            cargo test --locked --no-fail-fast $extra ${{ steps.pick.outputs.args }}
+            exit 0
+          fi
+          echo "Начало прогона тестов: $(date -u +%FT%TZ)"
+          # 19.12.2026 (судья): часть «lib» — прогон не дольше 10 мин (обычно ~1 мин): шаг завершается сам, с логом,
+          # раньше предела работы (25 мин) — отменённая работа лога не отдаёт. Потоки — по умолчанию; libtest сам
+          # печатает «test <имя> has been running for over 60 seconds» (stdout тестов построчный, cargo его не
+          # буферизует — вывод идёт в лог сразу). --report-time на stable нет (только -Z unstable-options). timeout без
+          # --foreground шлёт сигнал всей своей группе процессов — и тестовому бинарнику под cargo.
+          rc=0
+          timeout -k 30 600 cargo test --locked --no-fail-fast $extra || rc=$?
+          echo "Конец прогона тестов: $(date -u +%FT%TZ), код $rc"
+          if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+            echo "::error::tests (lib): прогон дольше 10 мин — имена долгих тестов выше («has been running for over 60 seconds»)"
+            ps -eo pid,etime,args | grep -E '/deps/arb-' | grep -v grep || true
+          fi
+          exit "$rc"
       - if: ${{ !cancelled() && matrix.shard == 'lib' }}
         uses: actions/upload-artifact@v4
         with:

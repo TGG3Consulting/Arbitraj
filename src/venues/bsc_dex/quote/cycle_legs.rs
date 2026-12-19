@@ -166,7 +166,8 @@ async fn legs(q: &Quoting, c: &DexCycle, entries: Vec<Entry>) -> GatewayResult<V
         }
         let side = hop_side(&entry, h.token_in)
             .ok_or_else(|| ctx.err(ErrorCode::NoRoute, "пул шага не соединяет токены шага"))?;
-        let usable = select::usable(q, &entry, side, usdt_dec).map_err(|w| {
+        // Решение 584: ворота круга (как quote/cycle.rs).
+        let usable = select::usable_via(q, &entry, side, usdt_dec, super::super::pools::v4_native_gate::Gate::Cycle).map_err(|w| {
             let why = format!(
                 "шаг {} ({} {}): {w}",
                 h.index, entry.family.title, entry.ticker

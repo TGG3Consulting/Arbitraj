@@ -123,7 +123,8 @@ fn coin_keep(
     usdt_dec: u8,
     taxes: Option<&TokenTaxes>,
 ) -> Decimal {
-    let Ok(u) = super::select::usable(q, e, side, usdt_dec) else {
+    // Решение 584: изломы пулов выбранного маршрута — ворота исполнителя (как exec/live.rs).
+    let Ok(u) = super::select::usable_via(q, e, side, usdt_dec, super::super::pools::v4_native_gate::Gate::Exec) else {
         return Decimal::ONE;
     };
     let zero = TokenTaxes {

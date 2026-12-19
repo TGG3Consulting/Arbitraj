@@ -106,7 +106,8 @@ pub fn legs_for_cycle(
     for s in &path.steps {
         let entry = &s.edge.entry;
         let hs = hop_side(entry, s.token_in).ok_or("ребро не соединяет токены хопа")?;
-        let usable = super::select::usable(q, entry, hs, usdt_dec)
+        // Решение 584: нога круга — ворота круга (исполнитель v7 кошельков DEX ↔ DEX / заёмщика или бандл UR).
+        let usable = super::select::usable_via(q, entry, hs, usdt_dec, super::super::pools::v4_native_gate::Gate::Cycle)
             .map_err(|w| format!("{} {}: {w}", entry.family.title, entry.ticker))?;
         // Решение 146: цикл считается без налогов (tax_keep = 1) — пул, где налог монеты на этой стороне не 0, в цикл не
         // идёт (налог монеты целиком мог быть 0 по чистому пулу, а этот пул — с налогом).

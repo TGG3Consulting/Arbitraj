@@ -87,7 +87,8 @@ pub fn legs_prep(
     let mut legs = Vec::with_capacity(order.len());
     for (entry, token_in, token_out) in order {
         let hs = hop_side(&entry, token_in).ok_or("ребро не соединяет токены хопа")?;
-        let usable = select::usable_with(q, &entry, hs, usdt_dec, prep)
+        // Решение 584: хоп графа CEX ↔ DEX — ворота исполнителя; форму (UR или исполнитель) решает quote/graph_exec.rs.
+        let usable = select::usable_via_with(q, &entry, hs, usdt_dec, prep, super::super::pools::v4_native_gate::Gate::Exec)
             .map_err(|w| format!("{} {}: {w}", entry.family.title, entry.ticker))?;
         let dec_in = *dec.get(&token_in).ok_or("нет decimals токена входа")?;
         let dec_out = *dec.get(&token_out).ok_or("нет decimals токена выхода")?;

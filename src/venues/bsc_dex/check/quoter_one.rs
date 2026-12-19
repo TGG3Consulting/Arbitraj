@@ -22,12 +22,11 @@ use crate::core::types::{PoolRef, Side};
 use crate::storage::journal::Level;
 
 use super::super::pools::listen::Pools;
-use super::super::pools::registry::Entry;
 use super::super::quote::select;
 use super::quoter_batch::Batch;
 use super::quoter_block::Head;
 use super::quoter_pause;
-use super::quoter_sides::{QuoterSides, SideCheck};
+use super::quoter_sides::SideCheck;
 use super::quoter_tally::Tally;
 use super::quoter_verify::{Verdict, usdt_decimals, verify};
 

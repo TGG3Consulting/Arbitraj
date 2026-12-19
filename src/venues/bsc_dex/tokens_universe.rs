@@ -84,14 +84,16 @@ impl Tokens {
 impl Tokens {
     /// Что делает: решение 579, этап 3 (A9, Н7) — у Tokens вселенной якорь только закреплённый: задан
     /// dex.settlement_contract площадки — usdt() вселенной отдаёт его без поиска по тикеру среди symbol() монет пулов
-    /// (монета пула с тикером «USDT» якорем не станет). Не закреплён — прежнее правило (рыночные монеты первыми). Значение
-    /// берётся при создании вселенной (один раз на процесс; смена адреса — после перезапуска, docs/TASKS.md). Рыночный
-    /// Tokens не меняется (тест «рынок прежний», Т11). Ошибок нет.
-    pub fn pin_anchor(mut self, ctx: &Ctx) -> Tokens {
+    /// (монета пула с тикером «USDT» якорем не станет). Не закреплён — прежнее правило (рыночные монеты первыми).
+    /// Копия с якорем делается там, где берутся токены вселенной (universe_link.rs quoting_of — каждая котировка,
+    /// pools/universe_pools.rs — сборка сеанса, universe_waves.rs, universe_ready.rs, venue_lenders.rs): смена
+    /// dex.settlement_contract действует на лету, без перезапуска. Рыночный Tokens не меняется (Т11). Ошибок нет.
+    pub fn pin_anchor(&self, ctx: &Ctx) -> Tokens {
+        let mut t = self.clone();
         if let Some(a) = anchor(ctx).first().and_then(|a| a.contract) {
-            self.anchor = Some(a);
+            t.anchor = Some(a);
         }
-        self
+        t
     }
 }
 

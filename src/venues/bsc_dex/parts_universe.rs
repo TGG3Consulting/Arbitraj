@@ -134,7 +134,7 @@ impl Parts {
                 Universe {
                     heads: Heads::with_registry(reg.clone()),
                     reg,
-                    tokens: Tokens::universe(Some(&self.tokens), &[]).pin_anchor(&self.ctx),
+                    tokens: Tokens::universe(Some(&self.tokens), &[]),
                     checks: Checks::with_peer(self.checks.clone()),
                     status: Default::default(),
                     started: Default::default(),

@@ -6,7 +6,8 @@
 //!   выход = to_anchor(WBNB) от выхода лестницы WBNB на сумме BTCB; при hops = 2 — прежний usd_path.rs to_anchor (тот же
 //!   выход, что до правки). План ядра и котировка обмена составной базы — по записи п. 5б (Т6, ждёт сервера, TASKS);
 //! - Т11 (Н7, A9): Tokens::usdt рынка прежний (тикер venue.quote_asset из подписки); у Tokens вселенной якорь —
-//!   закреплённый dex.settlement_contract (tokens_universe.rs pin_anchor), даже если списка монет с ним нет.
+//!   закреплённый dex.settlement_contract (tokens_universe.rs pin_anchor), даже если списка монет с ним нет; смена
+//!   адреса действует на лету (вселенная создана до неё).
 //!
 //! Кто вызывает: cargo test. От чего зависит: tests/route_common, arb::venues::bsc_dex::{pools::graph,
 //! quote::{bases_liquid, cycle_rate, usd_path}, tokens}.
@@ -66,6 +67,7 @@ async fn t5_composite_rate_through_nearest_liquid() {
 #[tokio::test]
 async fn t11_market_usdt_unchanged_universe_anchor_pinned() {
     let p = parts_from("tests/data/routes_2026-10-29").await;
+    let u = p.universe(); // вселенная создана ДО закрепления — якорь должен смениться на лету
     // Рынок: тикер venue.quote_asset из подписки — как до этапа 3.
     assert_eq!(p.tokens.usdt(&p.ctx).expect("рынок"), USDT);
     // Вселенная без закрепления — прежнее правило.
@@ -77,4 +79,8 @@ async fn t11_market_usdt_unchanged_universe_anchor_pinned() {
     let other = [Asset { chain: None, ticker: "CAKE".into(), contract: Some(fake) }];
     assert_eq!(Tokens::universe(None, &other).pin_anchor(&p.ctx).usdt(&p.ctx).expect("закреплён"), USDT);
     assert_eq!(p.tokens.usdt(&p.ctx).expect("рынок после закрепления"), USDT);
+    // На лету: смена dex.settlement_contract без перезапуска — котировка вселенной берёт новый якорь.
+    assert_eq!(p.quoting_of(&u, false).tokens.usdt(&p.ctx).expect("вселенная"), USDT);
+    set(&p, "dex.settlement_contract", json!(format!("{fake:#x}"))).await;
+    assert_eq!(p.quoting_of(&u, false).tokens.usdt(&p.ctx).expect("вселенная на лету"), fake);
 }

@@ -113,7 +113,7 @@ impl Taxes {
         if let Some(h) = self.0.take() {
             h.abort();
         }
-        let Ok(usdt) = u.tokens.usdt(&pools.ctx) else {
+        let Ok(usdt) = pools.tokens.usdt(&pools.ctx) else {
             return;
         };
         let coins = tokens.iter().filter(|t| **t != usdt).map(|t| (*t, format!("{t:#x}"))).collect();

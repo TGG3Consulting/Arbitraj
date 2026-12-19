@@ -78,7 +78,7 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
     u.note(|s| s.import = Some(import.clone().unwrap_or_else(|w| w.to_string())));
     let v2 = factories(ctx, &|p| p == Proto::V2);
     // Якорь предотбора: расчётная монета вселенной — курс 1.
-    if let Ok(a) = u.tokens.usdt(ctx) {
+    if let Ok(a) = u.tokens.pin_anchor(ctx).usdt(ctx) {
         u.prices.anchor(a);
     }
     let head: u64 = super::super::node::rpc::call::<alloy_primitives::U64>(ctx, "eth_blockNumber", serde_json::json!([]))
@@ -96,7 +96,7 @@ pub async fn run(ctx: &Ctx, u: &Universe, cfg: &Cfg, kick: &Arc<Notify>, found: 
         }
     }
     hubs.extend(ctx.addr("dex.native_wrapped").ok());
-    hubs.extend(u.tokens.usdt(ctx).ok());
+    hubs.extend(u.tokens.pin_anchor(ctx).usdt(ctx).ok());
     hubs.sort();
     hubs.dedup();
     super::super::quote::bases_liquid::remember_hubs(ctx.place.id, &hubs); // Решение 579, этап 3: ликвидные монеты.

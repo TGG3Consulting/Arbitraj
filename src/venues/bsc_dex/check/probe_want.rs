@@ -9,17 +9,17 @@
 //! - 1 — пулы-рёбра графа маршрутов (снимок графа на начало прохода, только для прохода больше одной монеты);
 //! - 2 — прочие.
 //!
-//! Монета (Order): следующая — по (наименьший ярус её пулов, адрес) среди НЕ посещённых; каждая — ровно раз за проход;
+//! Монета (check/probe_order.rs Order): следующая — по (наименьший ярус её пулов, адрес) среди НЕ посещённых; каждая — ровно раз за проход;
 //! сбой головы — остаток = не посещённые (Н7, вместо list[i..]). Снимок «ждёт» сменился во время прохода: не посещённая
 //! монета поднимается в ярус 0 на следующем выборе; уже посещённая с новым пулом яруса 0 — в «Перепроверить» (again),
 //! не ждёт полного прохода tax.recheck_interval_s. Приоритет — только порядок: вердикты и пороги прежние.
 //! Пулы монеты в пробе (taxes.rs) — (ярус пула, V2 → V3 → V4 решение 39, прежний порядок): pool_tier.
-//! Кто вызывает: check/tax_pass.rs (Order), check/taxes.rs и check/taxes_util.rs (pool_tier, edge), quote/cycle_scan.rs
+//! Кто вызывает: check/probe_order.rs (Order, edges), check/taxes.rs и check/taxes_util.rs (pool_tier, edge), quote/cycle_scan.rs
 //! (set_wait), check/tax_progress.rs (число ждущих).
 //! От чего зависит: pools/graph_read.rs (снимок графа), quote/graph_log.rs (failing), check/state.rs (Checks::want).
 //! Настройки: нет (порядок; граф — через свои настройки).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use alloy_primitives::Address;
@@ -80,83 +80,9 @@ impl Want {
     }
 }
 
-/// Порядок монет одного прохода (см. шапку).
-pub struct Order {
-    left: BTreeSet<(u8, Address)>,
-    tier: HashMap<Address, u8>,
-    ticker: HashMap<Address, String>,
-    done: HashSet<Address>,
-    version: u64,
-    /// Посещённые монеты, у которых во время прохода появился пул яруса 0, — в «Перепроверить» (tax_cycle.rs).
-    pub again: Vec<Address>,
-}
-
-impl Order {
-    /// Порядок для списка монет. Проход больше одной монеты — рёбра графа заново (снимок графа; не построился — рёбра
-    /// прежние). Принимает: окружение, монеты, USDT. Ошибок нет.
-    pub async fn new(p: &Pools, list: &[(Address, String)], usdt: Address) -> Order {
-        let want = p.checks.want();
-        if list.len() > 1 {
-            edges(p, usdt, want).await;
-        }
-        let ticker: HashMap<Address, String> = list.iter().cloned().collect();
-        let failing = super::super::quote::graph_log::failing(p.ctx.journal.db().id(), &p.ctx.venue().0);
-        let wait = want.wait();
-        let mut tier = HashMap::new();
-        for (a, t) in &ticker {
-            let pools = p.reg.by_coin(a);
-            let n = if wait.coins.contains(a) || failing.contains(t) || p.checks.facts().stale(a) {
-                0
-            } else if pools.iter().any(|e| want.edge(&e.pool.reference)) {
-                1
-            } else {
-                2
-            };
-            tier.insert(*a, n);
-        }
-        let left = tier.iter().map(|(a, n)| (*n, *a)).collect();
-        let (done, again) = (HashSet::new(), Vec::new());
-        Order { left, tier, ticker, done, version: wait.version, again }
-    }
-
-    /// Следующая монета: снимок «ждёт» сменился — не посещённые его монеты в ярус 0, посещённые — в again. Принимает:
-    /// окружение. Возвращает: монету или None — все посещены. Ошибок нет.
-    pub fn next(&mut self, p: &Pools) -> Option<(Address, String)> {
-        let wait = p.checks.want().wait();
-        if wait.version != self.version {
-            self.version = wait.version;
-            for a in &wait.coins {
-                if self.done.contains(a) {
-                    if !self.again.contains(a) {
-                        self.again.push(*a);
-                    }
-                } else if let Some(n) = self.tier.get_mut(a).filter(|n| **n > 0) {
-                    self.left.remove(&(*n, *a));
-                    *n = 0;
-                    self.left.insert((0, *a));
-                }
-            }
-        }
-        let (_, a) = self.left.pop_first()?;
-        self.done.insert(a);
-        Some((a, self.ticker.get(&a).cloned().unwrap_or_default()))
-    }
-
-    /// Не посещённые монеты (остаток при сбое головы), в порядке ярусов. Ошибок нет.
-    pub fn rest(&self) -> Vec<(Address, String)> {
-        let name = |a: &Address| self.ticker.get(a).cloned().unwrap_or_default();
-        self.left.iter().map(|(_, a)| (*a, name(a))).collect()
-    }
-
-    /// Сколько монет в проходе всего. Ошибок нет.
-    pub fn total(&self) -> usize {
-        self.tier.len()
-    }
-}
-
 /// Рёбра графа маршрутов — в Want (снимок графа как у котировки, pools/graph_read.rs). Ошибок нет: граф не построен —
 /// рёбра прежние.
-async fn edges(p: &Pools, usdt: Address, want: &Want) {
+pub(super) async fn edges(p: &Pools, usdt: Address, want: &Want) {
     let Ok(dec) = p.tokens.decimals(&p.ctx, usdt).await else {
         return;
     };

@@ -6,6 +6,8 @@
 //! не задана настройка; с диска, снято свежей пробой (Б1), тождество не совпало (часть A); ждут — пулы «ждёт»
 //! отобранных кругов (check/probe_want.rs); новых отказов сверки (бит fail, pools/quoter_marks.rs — всплеск после
 //! старта, Н8); кошелёк «пробы» (имя, адрес), исполнитель кошелька и его сверенная версия (закрывает гипотезу о v5).
+//! Решение 583 (B, требование судьи 19.12): и число замеров налогов старше tax.max_age_s и тех, кому до срока меньше
+//! запаса tax.recheck_interval_s (check/tax_age_due.rs tally).
 //! Задача живёт, пока жив цикл налогов (Guard снимает её при отмене цикла — пересподписка) и счётчики (Weak).
 //! Кто вызывает: check/tax_cycle.rs (start), check/tax_pass.rs (coins), check/taxes.rs (pool), check/quoter_one.rs
 //! (fail_new), check/facts_* (часть A: disk, dropped, identity).
@@ -105,8 +107,11 @@ async fn run(p: Pools, weak: Weak<Progress>) {
         };
         tokio::time::sleep(Duration::from_secs(s)).await;
         let Some(prog) = weak.upgrade() else { return };
-        let now = prog.snap();
+        let mut now = prog.snap();
         drop(prog);
+        // Решение 583 (B): истёкшие замеры и замеры, которым до tax.max_age_s меньше запаса (check/tax_age_due.rs).
+        let age = super::tax_age_due::limits(&p.ctx).map(|l| super::tax_age_due::tally(&p.checks, l, chrono::Utc::now()));
+        now.extend(age.map(|(a, b)| [a, b]).into_iter().flatten());
         if now != last {
             p.ctx.log(Level::Info, "dex.check_progress", line(&p, &now), None).await;
             last = now;
@@ -126,10 +131,16 @@ fn line(p: &Pools, v: &[u64]) -> String {
         Some((x, None)) => format!("{x:#x} версия не сверена"),
         None => "не задан".into(),
     };
+    let age = match v.get(11..13) {
+        Some([gone, soon]) => format!(
+            "; налоги: старше tax.max_age_s {gone}, до срока меньше запаса (tax.recheck_interval_s) {soon}"
+        ),
+        _ => String::new(),
+    };
     format!(
         "Проверка налогов, ход: монет {}/{}; пулов: проба прошла {}, откат {}, налоги пула не измерены {}, помехи {}, \
          не задана настройка {}; с диска {}, снято свежей пробой {}, тождество не совпало {}; ждут (пулы отобранных \
-         кругов) {wait}; новых отказов сверки {}; кошелёк пробы {wallet}, исполнитель {exec}",
+         кругов) {wait}; новых отказов сверки {}; кошелёк пробы {wallet}, исполнитель {exec}{age}",
         v[1], v[0], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]
     )
 }

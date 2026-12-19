@@ -136,6 +136,15 @@ impl Checks {
         &self.progress
     }
 
+    /// Решение 583 (B): время замера монет с итогом «налоги известны» (для журнала хода, check/tax_age_due.rs). Ошибок нет.
+    pub fn known_checked_at(&self) -> Vec<chrono::DateTime<chrono::Utc>> {
+        let m = self.coins.read().unwrap_or_else(|p| p.into_inner());
+        m.values()
+            .filter(|c| matches!(c.taxes, crate::core::types::CheckState::Known(_) | crate::core::types::CheckState::OneShare(_)))
+            .filter_map(|c| c.checked_at)
+            .collect()
+    }
+
     /// Решение 583 (A): факты пробы с диска (check/facts_use.rs). Ошибок нет.
     pub fn facts(&self) -> &super::facts_use::Disk {
         &self.facts

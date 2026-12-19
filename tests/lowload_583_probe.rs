@@ -1,7 +1,7 @@
 //! Файл: tests/lowload_583_probe.rs
 //! Что делает: решение 583, части B и D (Т-е, Т-в) на записи маршрута CAKE routes_2026-10-29 (tests/route_common —
 //! шесть настоящих пулов, глубина по записанному состоянию):
-//! - Т-е (B): порядок прохода налогов (check/probe_want.rs Order) детерминирован и не зависит от порядка списка; каждая
+//! - Т-е (B): порядок прохода налогов (check/probe_order.rs Order) детерминирован и не зависит от порядка списка; каждая
 //!   монета ровно раз; монеты с рёбрами графа раньше монет без пулов; монета пула «ждёт» отобранного круга — первой;
 //!   снимок «ждёт» сменился во время прохода — не посещённая монета поднимается, посещённая — в again («Перепроверить»);
 //!   при сбое головы остаток — не посещённые;
@@ -19,7 +19,7 @@ use serde_json::json;
 
 use arb::core::types::PoolRef;
 use arb::settings::scope::Scope;
-use arb::venues::bsc_dex::check::probe_want::Order;
+use arb::venues::bsc_dex::check::probe_order::Order;
 use arb::venues::bsc_dex::check::taxes_util::{probe_pools, probe_pools_with};
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::quote::select::{self, Need};
@@ -55,10 +55,11 @@ async fn order_is_tiered_and_deterministic() {
     let mut rev = list();
     rev.reverse();
     assert_eq!(a, walk(&p, &rev).await, "порядок не зависит от порядка списка");
-    assert_eq!(a, vec![CAKE, BTCB, WBNB, LONE], "рёбра графа (по адресу) раньше монеты без пулов");
+    // Ярус 1 (рёбра графа): без замера — первыми (BTCB, WBNB по адресу), CAKE — с замером записи; затем монета без пулов.
+    assert_eq!(a, vec![BTCB, WBNB, CAKE, LONE], "рёбра графа раньше монеты без пулов, старый замер раньше");
     // Пул «ждёт» отобранного круга у WBNB-монеты — она первой.
     p.checks.want().set_wait(vec![(PoolRef::Contract(CAKE_WBNB_PCS), WBNB)]);
-    assert_eq!(walk(&p, &list()).await, vec![WBNB, CAKE, BTCB, LONE]);
+    assert_eq!(walk(&p, &list()).await, vec![WBNB, BTCB, CAKE, LONE]);
 }
 
 #[tokio::test]
@@ -67,13 +68,13 @@ async fn wait_change_mid_pass_and_rest() {
     let (tx, _rx) = tokio::sync::mpsc::channel(16);
     let pp = p.pools(tx);
     let mut o = Order::new(&pp, &list(), USDT).await;
-    assert_eq!(o.next(&pp).map(|x| x.0), Some(CAKE));
-    // Снимок сменился: CAKE уже посещена — в again; LONE ещё нет — поднимается в ярус 0.
-    p.checks.want().set_wait(vec![(PoolRef::Contract(CAKE_WBNB_PCS), CAKE), (PoolRef::Contract(LONE), LONE)]);
+    assert_eq!(o.next(&pp).map(|x| x.0), Some(BTCB));
+    // Снимок сменился: BTCB уже посещена — в again; LONE ещё нет — поднимается в ярус 0.
+    p.checks.want().set_wait(vec![(PoolRef::Contract(CAKE_WBNB_PCS), BTCB), (PoolRef::Contract(LONE), LONE)]);
     assert_eq!(o.next(&pp).map(|x| x.0), Some(LONE));
-    assert_eq!(o.again, vec![CAKE]);
+    assert_eq!(o.again, vec![BTCB]);
     let rest: Vec<Address> = o.rest().into_iter().map(|x| x.0).collect();
-    assert_eq!(rest, vec![BTCB, WBNB], "остаток при сбое головы — не посещённые");
+    assert_eq!(rest, vec![WBNB, CAKE], "остаток при сбое головы — не посещённые");
     assert_eq!(o.total(), 4);
 }
 

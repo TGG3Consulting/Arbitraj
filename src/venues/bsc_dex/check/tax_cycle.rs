@@ -64,6 +64,7 @@ pub async fn taxes(
     super::facts_restore::step(&p);
     super::facts_restore::restore(&p).await;
     let mut disk_sent = false;
+    let mut age_seen = std::collections::HashSet::new();
     // Решение 563 (Н7): у вселенной — только токены отобранных кругов (pools/only.rs); у рынка — все.
     for (addr, ticker) in coins.iter().filter(|(a, _)| p.keeps_token(a)) {
         // Решение 159 (Тигран 05.11): цикл перезапускается при каждой пересподписке (смена списка монет — например,
@@ -169,6 +170,14 @@ pub async fn taxes(
             // Решение 583 (A, Б2, Б3): поздние Disk-факты; истёкшие — в «Перепроверить» сразу (ярус 0); после первого
             // прохода — все монеты с Disk-фактами (check/facts_restore.rs step); сон — до ближайшего срока.
             let until = disk_step(&p, &queue, sum.sent, &mut disk_sent).await;
+            // Решение 583 (B, требование судьи 19.12): монета, дошедшая до запаса срока tax.max_age_s, — в «Перепроверить»
+            // сразу, не ждёт полного прохода; сон — и до ближайшего такого (check/tax_age_due.rs).
+            let (aged, age_until) = super::tax_age_due::step(&p, &all, &mut age_seen);
+            queue.add(&aged);
+            let until = match (until, age_until) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
             let pending = |a: Address| p.loading.pending(&p, a);
             let mut now = tax_wait::due_now(&waiting, pending, |a| has_deep(&p, &a));
             // Отметка «отстают» уже снята — ждавшие её сразу (сигнал мог прийти до постановки в ожидание).

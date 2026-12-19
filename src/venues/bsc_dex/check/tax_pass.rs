@@ -6,7 +6,8 @@
 //! прочитанного пула для пробы (уточнение решения 63, живой бот 29.11.2026: tax_wait.rs loading_holds). Журнал по монете — только при смене состояния
 //! (прошла ↔ не прошла, сменилась причина без учёта цифр) и не в первом проходе (там — одна сводка, tax_cycle.rs).
 //! Ошибка настройки — одна запись в журнал и одно событие dex.check_not_configured на каждую разную причину.
-//! Решение 583 (B): порядок монет — ярусы приоритета пробы (check/probe_want.rs Order), не порядок списка.
+//! Решение 583 (B): порядок монет — ярусы приоритета пробы и возраст замера (check/probe_order.rs Order), не порядок списка;
+//! монета, дошедшая до запаса срока tax.max_age_s, — снова в этом же проходе (check/tax_age_due.rs).
 //! Кто вызывает: check/tax_cycle.rs.
 //! От чего зависит: check/taxes.rs, check/tax_wallet.rs (кошелёк сделки у перепроверки после отката продажи выхода), check/state.rs, pools/listen.rs (Pools), pools/progress.rs, node/heads.rs.
 //! t78 (дополнение 10.11 к 247/252, Тигран: согласовано): монета с кошельком сделки проверяется им отдельно (итог — только
@@ -99,7 +100,7 @@ pub async fn check(
     // Балансы источников пробы — один раз на проход (check/taxes_util.rs).
     let sources = Sources::default();
     // Решение 583 (B): порядок — ярусы приоритета пробы (check/probe_want.rs), каждая монета ровно раз.
-    let mut order = super::probe_want::Order::new(p, list, usdt).await;
+    let mut order = super::probe_order::Order::new(p, list, usdt).await;
     // Решение 583 (C): ход прохода больше одной монеты — в сводку dex.check_progress (check/tax_progress.rs).
     let big = list.len() > 1;
     if big {

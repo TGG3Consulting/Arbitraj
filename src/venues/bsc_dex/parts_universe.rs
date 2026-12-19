@@ -134,7 +134,7 @@ impl Parts {
                 Universe {
                     heads: Heads::with_registry(reg.clone()),
                     reg,
-                    tokens: Tokens::universe(Some(&self.tokens), &[]),
+                    tokens: Tokens::universe(Some(&self.tokens), &[]).pin_anchor(&self.ctx),
                     checks: Checks::with_peer(self.checks.clone()),
                     status: Default::default(),
                     started: Default::default(),
@@ -149,7 +149,7 @@ impl Parts {
                     prices: Default::default(),
                     scan: Default::default(),
                     wake_later: Default::default(),
-                    cash: Default::default(),
+                    cash: super::place_cash::of(self.ctx.place.id),
                 }
             })
             .clone()

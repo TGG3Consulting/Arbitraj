@@ -51,6 +51,14 @@ struct Inner {
     have: HashMap<Pair, U256>,
 }
 
+/// Кассы площадок: одна на площадку (вселенная создаётся один раз — parts_universe.rs; проход циклов берёт по площадке).
+static ALL: LazyLock<Mutex<HashMap<&'static str, Cash>>> = LazyLock::new(Default::default);
+
+/// Что делает: касса площадки (создаётся при первом вызове). Ошибок нет.
+pub fn of(venue: &'static str) -> Cash {
+    ALL.lock().unwrap_or_else(|p| p.into_inner()).entry(venue).or_default().clone()
+}
+
 /// Переводы кошельков по площадкам (wallet/events.rs): площадка → пары с Transfer, ждущие перечтения.
 static SEEN: LazyLock<Mutex<HashMap<&'static str, HashSet<Pair>>>> = LazyLock::new(Default::default);
 

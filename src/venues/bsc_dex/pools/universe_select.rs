@@ -13,6 +13,7 @@
 //! новых токенах отбора). Кто вызывает: pools/universe_live.rs.
 //! От чего зависит: universe_link.rs (quoting_of), quote/{cycle_scan (limits, rank_cap), cycle_rank, cycle_rate, cpu}.rs,
 //! pools/graph_read.rs, pools/only.rs.
+//! Решение 579, этап 3 (A2): базы отбора — quote/bases_liquid.rs selection (касса, резервы кредиторов, base_tokens).
 //! Настройки: dex_dex.base_tokens, dex_dex.max_cycle_len, dex_dex.max_cycles, dex_dex.rank_max_cycles, dex.quoter_check_s
 //! [bsc_dex].
 
@@ -42,7 +43,8 @@ pub async fn pick(q: &Quoting) -> GatewayResult<(HashSet<PoolRef>, HashSet<Addre
     let cap = cycle_scan::rank_cap(ctx);
     let usdt = q.tokens.usdt(ctx)?;
     let usdt_dec = q.tokens.decimals(ctx, usdt).await?;
-    let bases = ctx.settings.addresses("dex_dex.base_tokens", ctx.at()).map_err(|e| ctx.tag(e))?;
+    // Решение 579, этап 3 (A2): базы отбора — касса ∪ резервы кредиторов ∪ dex_dex.base_tokens (bases_liquid.rs).
+    let bases = super::super::quote::bases_liquid::selection(ctx, super::super::place_cash::of(ctx.place.id).held().into_keys());
     let (g, _) = graph_read::graph_for(ctx, &q.reg, &q.tokens, usdt_dec)?;
     let mut rates = cycle_rate::Rates::new_split(&g, &q.reg); // Этап 5: стороны peer-пулов — из книги рынка.
     let (mut pools, mut tokens) = (HashSet::new(), HashSet::new());

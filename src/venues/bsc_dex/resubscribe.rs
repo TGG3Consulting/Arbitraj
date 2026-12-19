@@ -8,7 +8,7 @@
 //! При подписке очередь кошелька восстанавливается из SQLite (wallet/queue_store.rs); остановленная — событие ядру.
 //! С подпиской живут задачи событий баланса — по одной на кошелёк (wallet/events.rs, решение 76; решение 132: у
 //! каждого кошелька своя очередь и свои события). Изменение кошельков или маппинга пересобирает подписку.
-//! Настройки: dex.intermediate_*, dex.native_ticker, dex.native_wrapped (следит за изменениями, как раньше);
+//! Настройки: dex.intermediate_*, dex.native_ticker, dex.native_wrapped, dex.router (TASKS, решение 270 п. 1);
 //! venue.price_assets, venue.quote_asset — решение 276 (ревью): занятые тикеры подписи промежуточной без биржи
 //! (pools/mid_dex.rs busy); их смена пересобирает подписку ТОЛЬКО при dex.intermediate_dex_priced = да (rebuild_on),
 //! флаг нет/не задан — ни пересборки, ни записи журнала, как до решения 276. Решение 295: dex.multi_pair [DEX] — смена
@@ -204,6 +204,8 @@ impl Subs {
                     "dex.native_ticker".into(),
                     // Решение 270: смена обёртки на лету меняет, какой WETH() нативный, — список пересобирается.
                     "dex.native_wrapped".into(),
+                    // TASKS (решение 270 п. 1): смена роутера меняет список WETH() роутеров — пересборка (rebuild_on: точно).
+                    "dex.router".into(),
                     // Решение 276 (ревью): занятые тикеры подписи промежуточной без биржи (pools/mid_dex.rs busy).
                     "venue.price_assets".into(),
                     "venue.quote_asset".into(),
@@ -261,6 +263,10 @@ const LABEL_ONLY: [&str; 2] = ["venue.price_assets", "venue.quote_asset"];
 /// не «да» (нет, не задана или не читается); иначе true — прежнее слежение (dex.intermediate_*, dex.native_ticker,
 /// dex.native_wrapped) не меняется. Ошибок нет.
 pub fn rebuild_on(ctx: &Ctx, name: &str) -> bool {
+    // Префикс «dex.router» в Watch — только сама dex.router (не dex.router_mode / _runtime_hash / _exact_tokens).
+    if name.starts_with("dex.router") {
+        return name == "dex.router";
+    }
     !LABEL_ONLY.iter().any(|p| name.starts_with(p))
         || matches!(ctx.flag("dex.intermediate_dex_priced"), Ok(true))
 }

@@ -4986,7 +4986,8 @@
   **Открыто:**
   1. Смена `dex.router` на лету подписку DEX не пересобирает (resubscribe.rs следит за dex.intermediate_*,
      dex.native_ticker, dex.native_wrapped): список WETH() роутеров перечитывается при следующей пересборке. Добавлять
-     ли dex.router в слежение — не решено.
+     ли dex.router в слежение — не решено. **ЗАКРЫТО (ветка misc/tails, суд 19.12 «да»):** resubscribe.rs следит за
+     dex.router (rebuild_on — только сама настройка, не dex.router_*); тест tests/bsc_dex_mid_dex_read.rs.
   2. Известное ограничение: dex.native_wrapped НЕ задана — все WETH() роутеров V2 считаются нативной обёрткой, как до
      решения 270 (чужая обёртка из dex.intermediate_tokens получила бы тикер BNB). Так задумано («как раньше»).
   3. Пулы fstswap с её собственной обёрткой 0x0EFb…A115 как BNB не торгуются. Конвертируется ли этот токен 1:1 в BNB —

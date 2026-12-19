@@ -163,6 +163,7 @@ async fn rebuild_only_with_flag() {
         "dex.intermediate_dex_priced",
         "dex.native_ticker",
         "dex.native_wrapped",
+        "dex.router",
     ];
     let label = ["venue.price_assets", "venue.quote_asset"];
     for flag in [None, Some(false), Some(true)] {
@@ -174,6 +175,10 @@ async fn rebuild_only_with_flag() {
         }
         for n in label {
             assert_eq!(rebuild_on(c, n), flag == Some(true), "{flag:?} {n}");
+        }
+        // TASKS (решение 270 п. 1): только сама dex.router, не прочие dex.router_* из каталога.
+        for n in ["dex.router_mode", "dex.router_runtime_hash", "dex.router_exact_tokens"] {
+            assert!(!rebuild_on(c, n), "{n}");
         }
     }
 }

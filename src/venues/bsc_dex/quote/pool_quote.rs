@@ -544,10 +544,8 @@ pub fn swap(
             Ok(Swapped{amount_in,amount_out,complete:true})
         }
         (PoolState::FluidDexLite(s),PoolKind::V2)=>{
-            let points=s.points(token_in).ok_or_else(none)?;
-            let first=points.first().ok_or_else(none)?;
-            if amount.is_zero() || (exact_in && amount<first.amount_in){return Err(none())}
-            let (amount_in,amount_out)=if !exact_in && amount<=first.amount_out{(first.amount_in,first.amount_out)}else{super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?};
+            // Решение 581 (этап 2): доказанная сторона — _swapIn контракта, иначе лесенка (quote/fluid_lite_formula.rs).
+            let (amount_in,amount_out)=super::fluid_lite_formula::swapped(s,token_in,exact_in,amount).ok_or_else(none)?;
             Ok(Swapped{amount_in,amount_out,complete:true})
         }
         (PoolState::Ambient(s),PoolKind::V2)=>{

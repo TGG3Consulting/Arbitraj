@@ -252,6 +252,7 @@ pub(crate) mod cycle_cash;
 pub(crate) mod balancer_v1;
 pub(crate) mod fluid_dex_lite;
 mod fluid_lite_levels;
+pub mod fluid_lite_proof;
 mod fluid_lite_quotes;
 mod registry_market_paths;
 pub mod quoter_marks;

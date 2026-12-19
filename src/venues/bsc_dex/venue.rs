@@ -626,27 +626,7 @@ impl Venue for BscDex {
     /// снимок работает до замены. Ошибки: NotConfigured — dex.graph_background не «да»; VenueNotConnected — DEX не
     /// подписан на рынок (фонового владельца нет).
     async fn dex_graph_rebuild(&self, by: &str) -> GatewayResult<()> {
-        let p = &self.p;
-        if !pools::graph_read::background(&p.ctx) {
-            return Err(p.ctx.not_set(
-                "dex.graph_background",
-                "Пересборка графа: dex.graph_background не включена — граф строит расчёт, как раньше",
-            ));
-        }
-        let bg = p.registry.graph_cache().bg();
-        if !bg.started() {
-            return Err(p.ctx.err(
-                ErrorCode::VenueNotConnected,
-                "Пересборка графа: DEX не подписан на рынок — фоновой задачи графа нет",
-            ));
-        }
-        bg.request_full(format!("команда «Пересобрать граф» ({by})"));
-        pools::graph_alarm::info(
-            &p.ctx,
-            bg,
-            format!("Запрошена полная пересборка графа маршрутов со сверкой ({by})"),
-        );
-        Ok(())
+        self.graph_rebuild(by) // Решение 579, этап 3: тело дословно — venue_graph.rs (Н9).
     }
 
     /// Справочник пулов от индексатора (решение 58) — directory/. Ошибок нет: нет данных — пустые списки и причина.

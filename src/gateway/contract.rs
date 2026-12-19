@@ -82,14 +82,8 @@ pub struct DepositSearch {
     pub started: chrono::DateTime<chrono::Utc>,
 }
 
-/// Результат кнопки «Проверить подключение».
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ConnectionCheck {
-    /// true — «Подключено».
-    pub ok: bool,
-    /// Точная причина сбоя или краткое описание успеха (например, права ключа).
-    pub details: String,
-}
+// Решение 579, этап 3 (Н9: contract.rs нетто ≤ 0): ConnectionCheck и SymbolRead — дословно в contract_types.rs.
+pub use super::contract_types::{ConnectionCheck, SymbolRead};
 
 /// Вид пула, который умеет адаптер DEX: id области настроек «DEX» и что это.
 /// Нужен интерфейсу, чтобы показать настройки dex.* по каждой DEX и виду пула.
@@ -107,17 +101,6 @@ pub struct DexFamily {
     pub title: String,
     /// Ссылки на официальную документацию (адреса контрактов).
     pub docs: Vec<String>,
-}
-
-/// Решение 561: итог symbol() одного токена (EIP-20: symbol — OPTIONAL, https://eips.ethereum.org/EIPS/eip-20).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SymbolRead {
-    /// Строка по ABI `string`.
-    Symbol(String),
-    /// Ответ есть, но не строка (откат, bytes32, пусто) — символа у токена нет; повторять не нужно.
-    NotString(String),
-    /// Узел не ответил на этот вызов — повторить позже.
-    NodeFailed(String),
 }
 
 /// Контракт адаптера. Все функции возвращают данные в формате ядра.

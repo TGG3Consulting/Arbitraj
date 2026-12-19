@@ -10,6 +10,8 @@
 //!   (pools/quoter_marks.rs), затем глубина стороны, затем ранг пула, затем ключ ничьей; в граф — объединение двух
 //!   списков (пул в обоих — одно ребро), т. е. до 2·K рёбер на пару; на практике обычно K (одни и те же пулы).
 //! - Порядок объединения — порядок прежнего топа (допущенная глубина, ранг, ключ) — детерминирован.
+//! - Решение 583 (F): сторона с итогом сверки «не прошла» или на паузе (бит fail, quoter_marks.rs) и обе стороны пула
+//!   Uniswap V4 с нативной монетой (v4_native.rs) не годны: select их отверг бы, места пары они не занимают.
 //!
 //! Пул, ставший непустым, попадает в граф на ближайшем круге владельца графа: событие пула → запись реестра → отметка
 //! изменённого пула (graph_changes.rs) → пересчёт глубины на новом состоянии (вход в «глубокий» без гистерезиса) →
@@ -32,11 +34,14 @@ pub struct SideScore {
 }
 
 impl SideScore {
-    /// Оценка стороны. Принимает: глубокая ли сторона, допущен ли пул как мелкий, сверена ли сторона, глубину в полосе.
-    /// Возвращает: оценку. Ошибок нет.
-    pub fn new(deep: bool, shallow_ok: bool, verified: bool, band: Decimal) -> SideScore {
+    /// Оценка стороны. Принимает: глубокая ли сторона, допущен ли пул как мелкий, сверена ли сторона, отказана ли она
+    /// (решение 583: итог сверки «не прошла» или пауза — бит fail quoter_marks.rs; нативный V4 — v4_native.rs), глубину в
+    /// полосе. Возвращает: оценку. Ошибок нет.
+    pub fn new(deep: bool, shallow_ok: bool, verified: bool, fail: bool, band: Decimal) -> SideScore {
         SideScore {
-            ok: deep || (shallow_ok && band > Decimal::ZERO),
+            // Решение 583 (F): отказанная сторона места пары не занимает — select её отверг бы (итог сверки Err или
+            // пауза; нативный V4 без исполнения, Б5); сверка идёт по всему реестру (quoter_cycle.rs) — сторона вернётся.
+            ok: (deep || (shallow_ok && band > Decimal::ZERO)) && !fail,
             usable: if verified { band } else { Decimal::ZERO },
             band,
         }
@@ -44,13 +49,18 @@ impl SideScore {
 }
 
 /// Оценки сторон пула [покупка, продажа] по глубине книги (вердикты deep_* — с гистерезисом), допуску мелкого пула
-/// (решение 393) и отметке сверки с квотером (quoter_marks.rs bit). Ошибок нет.
-pub fn sides(d: &super::depth_book::Depth, shallow_ok: bool, mask: u8) -> [SideScore; 2] {
-    use super::quoter_marks::bit;
+/// (решение 393), отметке сверки с квотером (quoter_marks.rs bit, fail) и отказу нативного V4 (`native`, решение 583:
+/// CEX ↔ DEX не получает путь графа через пул без исполнения). Ошибок нет.
+pub fn sides(d: &super::depth_book::Depth, shallow_ok: bool, mask: u8, native: bool) -> [SideScore; 2] {
+    use super::quoter_marks::{bit, fail};
     use crate::core::types::Side;
+    let side = |s: Side, deep: bool, band: Decimal| {
+        let failed = native || mask & fail(s) != 0;
+        SideScore::new(deep, shallow_ok, mask & bit(s) != 0, failed, band)
+    };
     [
-        SideScore::new(d.deep_buy, shallow_ok, mask & bit(Side::Buy) != 0, d.band.buy),
-        SideScore::new(d.deep_sell, shallow_ok, mask & bit(Side::Sell) != 0, d.band.sell),
+        side(Side::Buy, d.deep_buy, d.band.buy),
+        side(Side::Sell, d.deep_sell, d.band.sell),
     ]
 }
 

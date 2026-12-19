@@ -62,6 +62,7 @@ pub mod cycle_view;
 // Решение 564 (этап 5 DEX ↔ DEX): проход по вселенной — перебор «лучшим первым», граница, ждущие, база, якорь, курс.
 pub mod cycle_bases;
 pub mod cycle_bound;
+pub mod cycle_grade;
 pub mod cycle_enum;
 pub mod cycle_held;
 pub mod cycle_loan;
@@ -183,6 +184,7 @@ pub mod route_paths;
 pub(super) mod router_pricing;
 pub mod routing;
 pub mod select;
+pub mod select_static;
 pub mod shallow_build;
 pub mod shallow_dirty;
 pub mod shallow_memo;

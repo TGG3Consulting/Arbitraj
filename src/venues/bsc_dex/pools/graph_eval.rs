@@ -83,7 +83,7 @@ pub fn eval(
     };
     let mask = reg.owner_of(&e.pool.reference).verified().get(&e.pool.reference);
     rec.usable = super::quoter_marks::usable(mask, d.band.buy, d.band.sell);
-    rec.sides = super::graph_top::sides(&d, shallow, mask);
+    rec.sides = super::graph_top::sides(&d, shallow, mask, super::v4_native::is_native(e));
     rec.cand = Some((d.band.buy.max(d.band.sell), Arc::new(edge)));
     rec
 }

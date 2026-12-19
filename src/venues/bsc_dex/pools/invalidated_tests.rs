@@ -76,10 +76,10 @@ async fn send_keeps_order_with_pools_of_the_full_channel() {
     let pools: Vec<Pool> = entries.iter().map(|e| e.pool.clone()).collect();
     let (tx, mut rx) = tokio::sync::mpsc::channel::<MarketEvent>(1);
     let p = parts.pools(tx);
-    emit_pool::emit(&p, pools[0].clone()).unwrap();
-    emit_pool::emit(&p, pools[1].clone()).unwrap();
+    assert!(emit_pool::emit(&p, pools[0].clone()).is_ok());
+    assert!(emit_pool::emit(&p, pools[1].clone()).is_ok());
     send(&p, entries[1].coin, "COIN1".into());
-    emit_pool::emit(&p, pools[2].clone()).unwrap();
+    assert!(emit_pool::emit(&p, pools[2].clone()).is_ok());
     let mut got = vec![];
     for _ in 0..4 {
         got.push(tag(&rx.recv().await.unwrap(), &pools));

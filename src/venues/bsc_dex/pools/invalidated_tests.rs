@@ -68,7 +68,7 @@ async fn send_keeps_order_with_pools_of_the_full_channel() {
     let f = families::make("motoswap-ethereum", "motoswap_v2").unwrap();
     let dir = recovery_tests::directory("invalidated-order", 1);
     let parts = recovery_tests::parts(&dir, 1, Address::ZERO).await;
-    parts.ctx.settings.set("dex.pool_events_keep", Scope::Global, Some(json!(true)), "test").await.unwrap();
+    parts.ctx.settings.set("dex.pool_events_keep", Scope::Venue(parts.ctx.venue().0), Some(json!(true)), "test").await.unwrap();
     let entries: Vec<Entry> = (0..3).map(|n| pair(f, &a, n)).collect();
     for e in &entries {
         parts.registry.put(e.clone());

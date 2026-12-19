@@ -105,7 +105,7 @@ async fn motoswap_list_visible_without_block_but_unverified_hash_is_not_signed()
         ctx.settings.set(k, scope.clone(), Some(v.clone()), "test").await.unwrap();
     }
     ctx.settings.set("dex.router", scope.clone(), Some(paths["module"].clone()), "test").await.unwrap();
-    ctx.settings.set("dex.deadline_s", Scope::Global, Some(serde_json::json!(60)), "test").await.unwrap();
+    ctx.settings.set("dex.deadline_s", Scope::Venue(ctx.venue().0), Some(serde_json::json!(60)), "test").await.unwrap();
     let e = pair(f);
     let module = addr(&paths["module"]);
     assert_eq!(motoswap_plan::graph_target(ctx, &e).map(|(_, a)| a), Some(module));

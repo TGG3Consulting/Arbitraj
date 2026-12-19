@@ -1,4 +1,4 @@
-import json,urllib.request,sys
+import json,urllib.request,urllib.error,sys,os
 from Crypto.Hash import keccak
 URL='https://ethereum-rpc.publicnode.com'
 def k(b):
@@ -9,9 +9,17 @@ def rpc(method,params):
 def batch(reqs):
     body=[{"jsonrpc":"2.0","id":i,"method":m,"params":p} for i,(m,p) in enumerate(reqs)]
     out=[]
-    for s in range(0,len(body),50):
-        r=urllib.request.Request(URL,data=json.dumps(body[s:s+50]).encode(),headers={'content-type':'application/json','user-agent':'rec/1'})
-        res=json.loads(urllib.request.urlopen(r,timeout=60).read())
+    n=int(os.environ.get('RPC_BATCH','50'))
+    for s in range(0,len(body),n):
+        r=urllib.request.Request(URL,data=json.dumps(body[s:s+n]).encode(),headers={'content-type':'application/json','user-agent':'rec/1'})
+        for _ in range(10):  # 429 (лимит узла) — повтор той же пачки после паузы
+            try: res=json.loads(urllib.request.urlopen(r,timeout=60).read())
+            except urllib.error.HTTPError as e:
+                if e.code!=429: raise
+                __import__('time').sleep(5); continue
+            if not any(isinstance(x.get('error'),dict) and x['error'].get('code')==429 for x in res): break
+            __import__('time').sleep(3)
+        __import__('time').sleep(float(os.environ.get('RPC_SLEEP','0')))
         res=sorted(res,key=lambda x:x['id'])
         out+=res
     return [x.get('result', {'error':x.get('error')}) for x in out]

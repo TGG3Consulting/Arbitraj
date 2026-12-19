@@ -62,12 +62,12 @@ pub async fn inspect(ctx: &Ctx, borrower: Address, wallet: Address) -> GatewayRe
         return Ok(Err(format!("исполнитель заёмщика {exec:#x} ≠ адресу первого CREATE заёмщика {:#x}", borrower.create(1))));
     }
     match super::super::executor::onchain::inspect(ctx, exec, borrower).await? {
-        Ok((text, v @ (Version::V5 | Version::V6), _)) => Ok(Ok((
+        Ok((text, v @ (Version::V5 | Version::V6 | Version::V7), _)) => Ok(Ok((
             exec,
             v,
             format!("заёмщик {borrower:#x}: код совпал с репозиторием, владелец — кошелёк бота {wallet:#x}; {text}"),
         ))),
-        Ok((_, v, _)) => Ok(Err(format!("исполнитель заёмщика версии {} — нужен v5 или v6", v.label()))),
+        Ok((_, v, _)) => Ok(Err(format!("исполнитель заёмщика версии {} — нужен v5, v6 или v7", v.label()))),
         Err(why) => Ok(Err(format!("исполнитель заёмщика {exec:#x}: {why}"))),
     }
 }

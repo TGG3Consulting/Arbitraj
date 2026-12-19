@@ -85,6 +85,21 @@ impl InfKey {
     }
 }
 
+/// Решение 584: как check_tokens, но ключ с нативной currency0 (адрес 0) допустим — шаг идёт модулем исполнителя v7
+/// (contracts/ArbExecutorV7Native.sol): токен на месте currency0 — обёртка (не 0 и не currency1), другой — currency1.
+/// Обычный ключ — check_tokens. Ошибки (текст): токены не пара ключа.
+pub fn check_tokens_v7((c0, c1): (Address, Address), token_in: Address, token_out: Address) -> Result<(), String> {
+    // Обычный ключ или нулевой токен шага — прежнее правило и прежняя причина («нативная валюта»).
+    if !c0.is_zero() || token_in.is_zero() || token_out.is_zero() {
+        return check_tokens((c0, c1), token_in, token_out);
+    }
+    let pair = |w: Address, t: Address| t == c1 && !w.is_zero() && w != c1;
+    if !c1.is_zero() && (pair(token_in, token_out) || pair(token_out, token_in)) {
+        return Ok(());
+    }
+    Err(format!("токены шага {token_in:#x} → {token_out:#x} — не пара нативного пула (обёртка на месте 0x0, {c1:#x})"))
+}
+
 /// Токены шага — ровно валюты ключа (в любом порядке), обе — ERC-20 (нативная валюта address 0 шагом исполнителя не
 /// идёт: контракт — «native»). Принимает: валюты ключа, токены шага. Возвращает: Ok или причину. Ошибок иных нет.
 pub fn check_tokens(

@@ -251,6 +251,8 @@ fn accepted_classes_from_record() {
         (class(21, Hook::With), (0, 0, false)),
         // Решение 441 (ревью, п. 2): шага BALANCER_V3 в записи нет — не принят.
         (class(23, Hook::Without), (0, 0, false)),
+        // Решение 584: класс «19 нативный без крючка» — строк native в записи нет, не принят.
+        (class(19, Hook::Native), (0, 0, false)),
     ]
     .into_iter()
     .collect();

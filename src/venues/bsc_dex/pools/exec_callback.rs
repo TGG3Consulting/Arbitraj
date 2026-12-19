@@ -144,7 +144,8 @@ pub fn has_selector(runtime: &[u8], sel: &[u8]) -> bool {
 pub fn check(v: Version, sig: &str) -> Option<String> {
     let sel = registry_key::selector(sig);
     // Решение 488: v5 собрана (contracts/out/) — code::runtime_of даёт её код; артефакт не сверен по хешу — причина.
-    let rt = if v == Version::V6 { code::engine_v6() } else { code::runtime_of(v) };
+    // Решение 584: у v7 маршрутные функции и обратные вызовы — в том же движке v6.
+    let rt = if matches!(v, Version::V6 | Version::V7) { code::engine_v6() } else { code::runtime_of(v) };
     let ver = v.label();
     match rt {
         Ok(rt) if has_selector(&rt, &sel) => None,

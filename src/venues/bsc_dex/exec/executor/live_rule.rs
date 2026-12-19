@@ -192,7 +192,7 @@ fn verdict(c: Class, t: Option<&Tally>, bound: bool, cur: &str) -> Verdict {
              о другом коде"
         ));
     }
-    if c.hook != Hook::Without {
+    if matches!(c.hook, Hook::With | Hook::Stable) {
         why.push(
             "класс с крючком: бот не отсекает пул, чей крючок отвергает исполнитель (проба шага через исполнитель у \
              пулов V4 / Infinity не делается) — не принимается"

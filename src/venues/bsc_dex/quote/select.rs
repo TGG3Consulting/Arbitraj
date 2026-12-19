@@ -132,6 +132,7 @@ pub fn usable_with(
             });
         }
     }
+    super::super::check::facts_use::fresh(&facts)?; // решение 583 (Б3): Disk-факт после срока — не в котировке
     let gas = match side {
         Side::Buy => facts.gas_buy,
         Side::Sell => facts.gas_sell,

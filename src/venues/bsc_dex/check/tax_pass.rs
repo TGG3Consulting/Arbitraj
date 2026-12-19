@@ -188,8 +188,10 @@ pub async fn check(
             let r = super::tax_wallet::deal_check(p, &sources, by, ticker, *addr, usdt).await;
             pass.deal_done.push((*addr, r));
         }
+        // Решение 583 (A, Н3): Disk-факты пулов, появившихся после подъёма, — при первой встрече (facts_restore.rs late).
+        super::facts_restore::late(p).await;
         let (c, out) = taxes::check_coin(
-            &p.ctx, &p.reg, &p.checks, &p.tokens, &sources, ticker, *addr, usdt, &p.heads,
+            &p.ctx, &p.reg, &p.checks, &p.tokens, &sources, ticker, *addr, usdt, &p.heads, first,
         )
         .await;
         let prev = p.checks.coin(addr).map(|c| c.taxes);

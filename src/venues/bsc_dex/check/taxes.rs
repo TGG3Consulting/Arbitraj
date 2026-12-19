@@ -146,8 +146,11 @@ async fn run(
             format!("check.probe_usdt не переводится в единицы {quote}"),
         )
     })?;
-    let (pools, mut env, shallow) =
-        super::taxes_util::probe_pools(ctx, reg, tokens, &coin, usdt_dec)?;
+    let want = checks.want();
+    let (mut pools, env, shallow) =
+        super::taxes_util::probe_pools_with(ctx, reg, tokens, &coin, usdt_dec, &|r| want.edge(r))?;
+    // Решение 583 (B): пулы монеты — (ярус приоритета, V2 → V3 → V4 прежним порядком, ссылка) — check/probe_want.rs.
+    super::probe_want::sort_pools(want, &mut pools);
     if pools.is_empty() {
         // Пробовать нечем: причины по каждому пулу — глубина не считается, мелкий (с цифрами), спит (решение 73).
         let mut why = env;

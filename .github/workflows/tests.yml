@@ -284,6 +284,10 @@ jobs:
       - name: Doc-С‚РµСЃС‚С‹
         if: matrix.shard == 'lib'
         run: cargo test --locked --doc
+      # Решение 585: сборщики записи Arbitrum (приёмка v6/v7, вопрос 3 решения 437) — разбор на записанных ответах.
+      - name: Arbitrum recorders on recorded responses
+        if: matrix.shard == 'lib'
+        run: python3 -I tools/arbitrum_record/test_recorders_585.py
   community-archive:
     if: inputs.community_archive_replay
     runs-on: ubuntu-latest

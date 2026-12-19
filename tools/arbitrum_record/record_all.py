@@ -116,12 +116,15 @@ def main():
     ap.add_argument("--skip", action="append", default=[], help="пропустить эти скрипты (через запятую или несколько раз)")
     ap.add_argument("--date", help="дата папок записи ГГГГ-ММ-ДД (по умолчанию — сегодня UTC); повтор упавших — дата "
                                    "первого запуска, чтобы ekubo_more.py дописал папку ekubo.py")
+    ap.add_argument("--rps", type=float, default=None,
+                    help="решение 585: предел запросов в секунду для exec_v6_live, exec_v7_live, gas_l1_q3 (без него — "
+                         "они не запускаются, причина в сводке)")
     ap.add_argument("--timeout", type=int, default=None, help="предел времени одного скрипта, с (по умолчанию нет)")
     a = ap.parse_args()
     # Решение 460: «--only a,b» — список через запятую (прогон 20.11.2026: повтор упавших одной строкой).
     a.only = [n.strip() for x in a.only for n in x.split(",") if n.strip()]
     a.skip = [n.strip() for x in a.skip for n in x.split(",") if n.strip()]
-    known = [n for n, _, _ in record_steps.steps("", None, None)]
+    known = [n for n, _, _ in record_steps.steps("", None, None, None)]
     bad = [n for n in a.only + a.skip if n not in known]
     if bad:
         ap.error(f"нет таких скриптов: {', '.join(bad)}; есть: {', '.join(known)}")
@@ -145,7 +148,7 @@ def main():
     say(f"Узел отвечает, голова {head}. Журналы: {logs}")
     want = lambda n: (not a.only or n in a.only) and n not in a.skip  # noqa: E731
     results = []
-    for name, script, argv in record_steps.steps(a.rpc, a.wallet, a.ekubo_from_block):
+    for name, script, argv in record_steps.steps(a.rpc, a.wallet, a.ekubo_from_block, a.rps):
         if not want(name):
             continue
         say(f"[..] {name} …")

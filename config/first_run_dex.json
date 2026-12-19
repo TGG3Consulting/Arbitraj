@@ -8777,5 +8777,97 @@
       "dex.kind": "lb_v21",
       "dex.factory": "0xee0616a2deaa5331e2047bc61e0b588195a49cea"
     }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "balancer-v3-arbitrum",
+    "source": "https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3/tasks/20241204-v3-vault/output/arbitrum.json (Vault); https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3/tasks/20250307-v3-router-v2/output/arbitrum.json (Router — квотер); https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3/tasks/20241205-v3-batch-router/output/arbitrum.json (BatchRouter); фабрики и крючки — https://github.com/balancer/balancer-deployments/blob/b55dc2b8/v3 (задачи по docs/FIRST_RUN.md «DEX Balancer V3 на Arbitrum», решения 441, 452, 474); QuantAMM — https://github.com/QuantAMMProtocol/deployment/blob/e7867165/v3/tasks/20250429-v3-arbitrum-quantamm/output/arbitrum.json. Нет значения: dex.bv3_buffer_preview_raw — после записи balancer_v3_buffer.py",
+    "settings": {
+      "dex.kind": "balancer_v3",
+      "dex.vault": "0xba1333333333a1ba1108e8412f11850a5c319ba9",
+      "dex.quoter": "0xeaedc32a51c510d35ebc11088fd5ff2b47aacf2e",
+      "dex.bv3_batch_router": "0xad89051bed8d96f045e8912ae1672c6c0bf8a85e",
+      "dex.bv3_weighted_factories": [
+        "0xd961e30156c2e0d0d925a0de45f931cb7815e970"
+      ],
+      "dex.bv3_weighted_min_factories": [
+        "0x83bf399fa3dc49af8fb5c34031a50c7c93f56129"
+      ],
+      "dex.bv3_stable_factories": [
+        "0xeb1eeabf0126d813589c3d2cfeffe410d9ae3863"
+      ],
+      "dex.bv3_stable_guard_factories": [
+        "0x1fc7f1f84cfe61a04224ac8d3f87f56214fec08c",
+        "0x8a8b9f35765899b3a0291700141470d79ea2ea88"
+      ],
+      "dex.bv3_stable_open_factories": [
+        "0x44d33798dddcdabc93fe6a40c80588033dc502d3",
+        "0x86e67e115f96df37239e0479441303de0de7bc2b",
+        "0x201efd508c8dfe9de1a13c2452863a78cb2a86cc"
+      ],
+      "dex.bv3_gyro_2clp_factories": [
+        "0x65a22ec32c37835ad5e77eb6f7452ac59e113a9f",
+        "0x64b7dfe8a3972639712efa124d180dc3ff0f5bcf"
+      ],
+      "dex.bv3_gyro_eclp_factories": [
+        "0x88ed12a90142fdbfe2a28f7d5b48927254c7e760",
+        "0xe31715e75207acc8bfadd96902ff522058928479"
+      ],
+      "dex.bv3_reclamm_factories": [
+        "0xa1d0791a41318c775707c56eae247af81a05322c",
+        "0x355bd33f0033066bb3de396a6d069be57353ad95"
+      ],
+      "dex.bv3_reclamm_v3_factories": [
+        "0x3ccd78683effffddc1a16f5553c896ac6d3ab7ff"
+      ],
+      "dex.bv3_lbp_v1_factories": [
+        "0x4bb42f71cab7bd13e9f958da4351b9fa2d3a42ff"
+      ],
+      "dex.bv3_lbp_v2_factories": [
+        "0x8d217cb74f675b46cc2767c8cf0aab53be1c4818"
+      ],
+      "dex.bv3_lbp_v3_factories": [
+        "0xf9309a99836b5f07a2440c177c049b0f0a9a2c33"
+      ],
+      "dex.bv3_lbp_v4_factories": [
+        "0x6b7ded11f15d6ab9959c29ced3cd101d69a14c35"
+      ],
+      "dex.bv3_fixed_lbp_factories": [
+        "0x7f246e7bab4cdc8c7ab41eada8290009a5b26e0d"
+      ],
+      "dex.bv3_quantamm_factories": [
+        "0x62b9ec6a5bbebe4f5c5f46c8a8880df857004295"
+      ],
+      "dex.bv3_stable_surge_hooks": [
+        "0x0fa0f9990d7969a7ae6f9961d663e4a201ed6417",
+        "0x7c1b7a97bfacd39975de53e989a16c7bc4c78275"
+      ],
+      "dex.bv3_mev_capture_hooks": [
+        "0x5b42ec6d40f7b7965be5308c70e2603c0281c1e9"
+      ]
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "fluid-arbitrum",
+    "source": "https://github.com/Instadapp/fluid-contracts-public/tree/404d73f/deployments/arbitrum (DexFactory.json, DexReservesResolver; решение 440)",
+    "settings": {
+      "dex.kind": "fluid_t1",
+      "dex.factory": "0x91716c4eda1fb55e84bf8b4c7085f84285c19085",
+      "dex.quoter": "0x05bd8269a20c472b148246de20e6852091bf16ff"
+    }
+  },
+  {
+    "chain_id": 42161,
+    "network": "arbitrum",
+    "id": "traderjoe-v2-arbitrum",
+    "source": "https://github.com/traderjoe-xyz/joe-docs/blob/61c16665/docs/deployment-addresses/arbitrum.md#L52-L58 (LBFactory, LBRouter V2.0; решение 445)",
+    "settings": {
+      "dex.kind": "lb_v20",
+      "dex.factory": "0x1886d09c9ade0c5db822d85d21678db67b6c2982",
+      "dex.quoter": "0x7bfd7192e76d950832c77bb412aae841049d8d9b"
+    }
   }
 ]

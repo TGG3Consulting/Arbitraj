@@ -11,7 +11,7 @@
 //! том же куске после курсов куска, затем — в конце прохода волн (universe_live.rs).
 //! Этап 2в: виды, чьи токены лежат не на адресе пула (V4 и Infinity CL/Bin — менеджер, Balancer V2/V3 — хранилище),
 //! оцениваются по состоянию своим читателем вида (universe_state.rs): те же курсы и порог; пул с нативной валютой
-//! (С11) не оценивается (UniStatus.singletons); Bancor V3 — без предотбора. Спящие — в uni_sleep (universe_store.rs):
+//! (С11) не оценивается (UniStatus.singletons; обычный V4 — с обёрткой, universe_v4n.rs); Bancor V3 — без предотбора. Спящие — в uni_sleep (universe_store.rs):
 //! их будит событие добавления ликвидности (universe_wake.rs).
 //! Кто вызывает: pools/universe_live.rs, universe_wake.rs.
 //! От чего зависит: ctx.rs, num.rs, tokens.rs, pools/{universe_enum (aggregate), universe_state, universe_store}.rs.
@@ -143,7 +143,8 @@ pub async fn screen(
     let mut state = Vec::new();
     let mut direct = Vec::new();
     let mut skipped = 0;
-    for p in pools {
+    // Решение 579, этап 3: нативная валюта V4 — обёртка на месте currency0 до оценки (universe_v4n.rs).
+    for p in pools.into_iter().map(|p| super::universe_v4n::native(ctx, p)) {
         match universe_state::kind(ctx, &p) {
             Kind::Erc20 => plain.push(p),
             Kind::Direct => direct.push(p),

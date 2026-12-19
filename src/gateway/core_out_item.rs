@@ -24,6 +24,9 @@ pub enum Key {
     Pool(VenueId, PoolRef),
     /// Стакан биржи: площадка, тикер монеты площадки (тот же, что в Invalidated).
     Book(VenueId, String),
+    /// «Пулы монеты недостоверны» площадки DEX: площадка, адрес монеты (TASKS Н12 (1), pools/invalidated.rs) —
+    /// класс пулов площадки, в очереди по порядку с её пулами.
+    Coin(VenueId, alloy_primitives::Address),
 }
 
 /// Класс ключа.
@@ -40,7 +43,7 @@ impl Keyed for Key {
 
     fn class(&self) -> Class {
         match self {
-            Key::Pool(v, _) => Class::Pool(v.clone()),
+            Key::Pool(v, _) | Key::Coin(v, _) => Class::Pool(v.clone()),
             Key::Book(v, _) => Class::Book(v.clone()),
         }
     }

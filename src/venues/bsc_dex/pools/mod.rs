@@ -255,6 +255,7 @@ mod fluid_lite_levels;
 pub mod fluid_lite_proof;
 pub mod fluid_lite_center;
 pub mod llamma_formula;
+pub mod ambient_formula;
 mod fluid_lite_quotes;
 mod registry_market_paths;
 pub mod quoter_marks;

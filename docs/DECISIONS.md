@@ -2055,5 +2055,8 @@ dexdex-notes/qpause/design.md (рев. 2–3, этап 1 принят крити
    лесенка, не пауза. Порт: sweepSwap, adjTickLiq, pinBitmap/seekMezzSpill (:165-360), SwapCurve.swapToLimit (комиссия
    calcFeeOverSwap/assimilateLiq, swapOverCurve → CurveRoll rollFlow/rollPrice), CurveMath (activeLiquidity, calcLimitFlows,
    calcLimitCounter, shaveAtBump), CurveAssimilate, TickMath, Bitmaps, LiquidityMath.netLotsOnLiquidity, Chaining.accumSwap.
-   Статус 19.12: список чтений записан, порт не начат (TASKS 581-Ambient).
+   Раунды (реализация): вместо «раундов по недостающим словам» — три пачки фиксированного окна (pools/ambient_formula.rs):
+   спецификация и кривая; terminus mezzKey ± dex.tick_words и mezzanine их lobby; уровни всех отмеченных тиков окна. Слово
+   вне окна — формулы нет на этой точке (лесенка). Порт — math/croc_curve.rs, croc_roll.rs, croc_census.rs, croc_impact.rs
+   (TickMath — через math/tick_math.rs: Q64 = ⌈Q96 / 2³²⌉). Запись tests/data/qpause_581_ambient: 64/64 точки до wei.
 

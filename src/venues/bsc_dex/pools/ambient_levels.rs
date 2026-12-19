@@ -101,7 +101,7 @@ pub(super) async fn load(
     sells.dedup();
     let sell = levels(ctx, r.impact, m, pos != 0, &sells, at).await?;
     let [(a, pa), (b, pb)] = if pos == 0 { [buy, sell] } else { [sell, buy] };
-    Ok(PoolState::Ambient(Box::new(State {
+    let state = State {
         stamp,
         module: ctx
             .dex_addr("dex.router", f.id)
@@ -113,5 +113,10 @@ pub(super) async fn load(
         impact: r.impact,
         levels: [a, b],
         partial_cap: [pa, pb],
-    })))
+        formula: None,
+        exact: [false; 2],
+    };
+    // Решение 581 (этап 2): по тем же точкам — доказательство calcImpact формулой (pools/ambient_formula.rs).
+    let state = super::ambient_formula::proved(ctx, at, state).await;
+    Ok(PoolState::Ambient(Box::new(state)))
 }

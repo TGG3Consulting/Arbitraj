@@ -554,7 +554,8 @@ pub fn swap(
             if exact_in && let Some(last)=points.last() && amount>last.amount_in && s.partial_cap[side].is_some_and(|cap|amount<=cap){
                 return Ok(Swapped{amount_in:last.amount_in,amount_out:last.amount_out,complete:false});
             }
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
+            // Решение 581 (этап 2): доказанная сторона — calcImpact формулой, иначе хорда (quote/ambient_quote.rs).
+            let (amount_in,amount_out)=super::ambient_quote::swapped(s,points,side,exact_in,amount).ok_or_else(none)?;
             Ok(Swapped{amount_in,amount_out,complete:true})
         }
         (PoolState::Llamma(s),PoolKind::V2)=>{

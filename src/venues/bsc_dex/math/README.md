@@ -103,6 +103,10 @@
 | `llamma_v1.rs` | Решение 581 (этап 2): LLAMMA — поколение v1 по коду (3 сборки vyper 0.3.10 по keccak исполняемой части), раскладка хранилища и хвоста неизменяемых, сборка состояния из чтений, limit_p_o, _base_price | curvefi LLAMMA-crvUSDAMM.vy (sourcify: рынки 0x847d…, 0x6be6…, 0x90d1…) |
 | `llamma_exp.rs` | Решение 581 (этап 2): LLAMMA v1 _p_oracle_up — exp solmate в int256 | AMM.vy v1 :382-428 |
 | `llamma_swap.rs` | Решение 581 (этап 2): LLAMMA v1 get_dxdy — _get_y0, get_dynamic_fee, calc_swap_out по полосам окна | AMM.vy v1 :492-518, :293-306, :855-1040 |
+| `croc_curve.rs` | Решение 581 (этап 2): Ambient — FixedPoint, CompoundMath, CurveMath, CurveAssimilate | CrocSwap-Protocol@d65b20f libraries/ |
+| `croc_roll.rs` | Решение 581 (этап 2): Ambient — SwapCurve.swapToLimit, CurveRoll, TickMath Q64 | libraries/SwapCurve.sol, CurveRoll.sol, TickMath.sol |
+| `croc_census.rs` | Решение 581 (этап 2): Ambient — поиск тика по картам terminus/mezzanine/lobby | lens/CrocImpact.sol :189-327, libraries/Bitmaps.sol |
+| `croc_impact.rs` | Решение 581 (этап 2): Ambient — calcImpact/sweepSwap/adjTickLiq по словам readSlot блока, слоты хранилища, выход стороны бота | lens/CrocImpact.sol :50-188, mixins/StorageLayout.sol |
 | `yb_virtual.rs` | Решение 581 (этап 2): get_dy VirtualPool YieldBasis — квадратное уравнение (isqrt) для стейбла, AMM.get_dy минус займ для актива | yield-basis/yb-core@75f346d VirtualPool.vy:87-132 |
 | `bancor21.rs` | Решение 581 (А): Bancor 2.1 — шаг T = ⌊B_t·x/(B_s+x)⌋, F = ⌊T·f/10⁶⌋, выход T − F по хранимым балансам; мост — два шага; доказательство на точках rateByPath того же блока (все до wei, годных ≥ 2); обратная задача — двоичный поиск до последней точки | bancorprotocol/contracts-solidity v0.7.15: StandardPoolConverter.sol, BancorNetwork.sol, ConverterBase.sol |
 | `ledger.rs` | Решение 580: пара RouterLedger — формула V2 по учёту держателя, выплата не больше потолка хопа (касса держателя на блоке); состояние после обмена, проба продажи, пустота, глубина полосы с потолком, строгий верх |

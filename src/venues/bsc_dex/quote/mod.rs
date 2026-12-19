@@ -98,6 +98,7 @@ mod bancor21_quote;
 mod yb_virtual_quote;
 mod fluid_lite_formula;
 mod llamma_quote;
+mod ambient_quote;
 mod ambient_pricing;
 mod fluid_lite_pricing;
 pub(in crate::venues::bsc_dex) mod fluid_hop_pricing;

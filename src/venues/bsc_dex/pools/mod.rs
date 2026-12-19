@@ -265,6 +265,7 @@ mod llamma_registry;
 pub(crate) mod llamma_quotes;
 pub(crate) mod yield_basis;
 pub(crate) mod yield_basis_quotes;
+pub mod yield_basis_virtual;
 mod yield_basis_directory;
 pub(super) mod balancer_v1_directory;
 pub(crate) mod bancor_v3;

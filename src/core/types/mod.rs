@@ -61,6 +61,7 @@ pub mod transfer;
 pub mod uniswap_v1;
 pub mod window;
 pub mod yield_basis;
+pub mod yield_basis_virtual;
 
 pub use account::DexAccountId;
 pub use balance::{BalanceChange, BalanceKind};

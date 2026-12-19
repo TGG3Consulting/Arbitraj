@@ -39,6 +39,12 @@ pub struct Preview {
     pub amm: Address,
     pub coins: [Address; 2],
     pub levels: [Vec<super::LadderPoint>; 2],
+    /// Решение 581 (этап 2): роль virtual_pool — состояние AMM и пула залога того же блока (формула VirtualPool).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub virtual_pool: Option<Box<super::yield_basis_virtual::VirtualFacts>>,
+    /// Решение 581: сторона (по coins) доказана — формула совпала до wei со всеми точками этого чтения; иначе хорда.
+    #[serde(default)]
+    pub exact: [bool; 2],
 }
 impl Preview {
     pub fn points(&self, input: Address) -> Option<&[super::LadderPoint]> {

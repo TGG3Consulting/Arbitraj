@@ -569,8 +569,8 @@ pub fn swap(
             Ok(Swapped{amount_in,amount_out,complete:true})
         }
         (PoolState::YieldBasisPool(s),PoolKind::V2)=>{
-            let points=s.points(token_in).ok_or_else(none)?;
-            let (amount_in,amount_out)=super::pmm_ladder::wallet_amounts(points,exact_in,amount).ok_or_else(none)?;
+            // Решение 581 (этап 2): доказанная сторона VirtualPool — формула, иначе хорда (quote/yb_virtual_quote.rs).
+            let (amount_in,amount_out)=super::yb_virtual_quote::swapped(s,token_in,exact_in,amount).ok_or_else(none)?;
             Ok(Swapped{amount_in,amount_out,complete:true})
         }
         (PoolState::OraclePmm(d), PoolKind::OraclePmm) if e.family.variant.aqua() => {

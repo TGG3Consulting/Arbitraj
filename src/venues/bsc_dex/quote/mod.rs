@@ -95,6 +95,7 @@ mod module_pricing;
 mod aktionariat_pricing;
 mod bancor_legacy_pricing;
 mod bancor21_quote;
+mod yb_virtual_quote;
 mod ambient_pricing;
 mod fluid_lite_pricing;
 pub(in crate::venues::bsc_dex) mod fluid_hop_pricing;

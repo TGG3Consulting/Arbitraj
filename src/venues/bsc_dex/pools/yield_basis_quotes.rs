@@ -197,7 +197,8 @@ pub(crate) async fn load(
     } else {
         [sell, buy]
     };
-    Ok(PoolState::YieldBasisPool(Box::new(
+    // Решение 581 (этап 2): VirtualPool — состояние того же блока и доказательство формулы (pools/yield_basis_virtual.rs).
+    Ok(PoolState::YieldBasisPool(Box::new(super::yield_basis_virtual::attach(ctx, m, at,
         crate::core::types::yield_basis::Preview {
             id: m.id(),
             venue: m.venue,
@@ -205,8 +206,10 @@ pub(crate) async fn load(
             amm: m.amm,
             coins: m.coins(),
             levels,
+            virtual_pool: None,
+            exact: [false; 2],
         },
-    )))
+    ).await)))
 }
 
 #[cfg(test)]
@@ -252,6 +255,8 @@ mod tests {
                         amm,
                         coins: pair,
                         levels: Default::default(),
+                        virtual_pool: None,
+                        exact: [false; 2],
                     }));
                 let reference = PoolRef::Singleton { manager, id };
                 assert_eq!(physical(&reference, pair, &s), Some((id, stable)));

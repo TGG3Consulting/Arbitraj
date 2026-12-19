@@ -4,6 +4,7 @@
 //! (quote::pool_quote::swap → quote/bancor21_quote.rs → pmm_ladder wallet_amounts): в точках — ответ сети, между точками
 //! — НИЖЕ формулы контракта (math/bancor21.rs, она же rateByPath по T1): кривая выпуклая, хорда под ней. Это и была
 //! причина пауз 19.12 «квотер > наш» (judge.md 12:00).
+//! Общее доказательство этапа 2 (math/ladder_proof.rs proven, swapped) на той же записи совпадает с math/bancor21.rs.
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/native_common (окружение и запись пула), arb::venues::bsc_dex::{quote::pool_quote,
 //! math::bancor21}, flate2.
@@ -15,8 +16,10 @@ use serde_json::Value;
 
 use arb::core::types::bancor_legacy::BancorLegacyState;
 use arb::core::types::{LadderPoint, PoolState};
-use arb::venues::bsc_dex::math::bancor21::{Hop, out};
+use arb::venues::bsc_dex::math::bancor21::{Hop, input_for, out};
+use arb::venues::bsc_dex::math::ladder_proof;
 use arb::venues::bsc_dex::quote::pool_quote;
+use arb::venues::bsc_dex::quote::side_fit::min_units_for;
 
 fn big(v: &Value) -> U256 {
     v.to_string().trim_matches('"').parse().unwrap()
@@ -63,6 +66,16 @@ async fn t2_chord_is_below_formula_between_points() {
             levels,
             exact: [false; 2],
         }));
+        // Общее доказательство этапа 2 (math/ladder_proof.rs) на той же записи совпадает с Bancor (math/bancor21.rs).
+        let f = |x: U256| out(&[hop], x);
+        // Порог годной точки — допуск dex.quoter_max_diff_pct eth_dex записи 8792 (0,11).
+        let min_out = min_units_for("0.11".parse().unwrap()).unwrap();
+        assert!(ladder_proof::proven(&pts, min_out, f));
+        let last = pts.last().unwrap().amount_in;
+        for p in &pts {
+            let want = input_for(&[hop], last, p.amount_out).unwrap();
+            assert_eq!(ladder_proof::swapped(&pts, false, p.amount_out, f), Some((want, f(want).unwrap())));
+        }
         let chord = |x: U256| pool_quote::swap(&ctx, &e, input, true, x).unwrap().amount_out;
         for w in pts.windows(2) {
             assert_eq!(chord(w[1].amount_in), w[1].amount_out);

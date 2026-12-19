@@ -6,6 +6,7 @@
 //! - `executor_quote_place`, `executor_deploy_place` — режим Площадки (П, рынка нет) и передача П → Р: котировка и
 //!   окружение циклов (cycle_parts.rs cycle_way: вселенная — курс газа в USD-монете сети по её пулам; голова окружения
 //!   цикла). Режим — зеркало Parts.place (AtomicU8, без ожидания Subs.change — Р3-Н3).
+//!
 //! Отдельный файл: venue.rs больше 200 строк — в нём только вызов.
 //! Кто вызывает: venue.rs.
 //! От чего зависит: exec/executor/deploy.rs, parts.rs, cycle_parts.rs.

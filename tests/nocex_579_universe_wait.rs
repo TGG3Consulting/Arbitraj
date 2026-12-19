@@ -5,6 +5,7 @@
 //!   режим ЖДЁТ — сеанс ждёт подписку (причина WAIT_MARKET в состоянии вселенной), как до 579;
 //! - режим стал П (зеркало Parts.place) — ожидание снято без новой связи и без смены настроек: причина ожидания сброшена
 //!   (Р4: в П вселенная рынок не ждёт).
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common (ctx), arb::venues::bsc_dex::{parts, pools::universe_live, resubscribe::place},
 //! settings (venue_kinds, accounts).

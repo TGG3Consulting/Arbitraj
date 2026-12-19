@@ -8,6 +8,7 @@
 //! - передача П → Р — StaleData;
 //! - адаптер: attach без бирж → П, dex_cycles при dex_dex.enabled = да — NotConfigured «Площадка (рынка нет)», а не
 //!   пустой список прежнего пути.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/route_common (ctx), arb::venues::bsc_dex::{parts, cycle_parts, resubscribe::place, BscDex}.
 
@@ -46,16 +47,16 @@ async fn t4_outside_p_old_path_inside_p_reason() {
         assert_eq!(p.resolve_parts().heads.latest().map(|h| h.number), Some(10));
     }
     p.place.set(Mode::P);
-    let e = p.cycle_q().unwrap_err();
+    let e = p.cycle_q().err().expect("ожидалась ошибка");
     assert_eq!(e.code, ErrorCode::NotConfigured);
     assert!(
         e.message.contains("служба вселенной не запускалась"),
         "{}",
         e.message
     );
-    assert_eq!(p.cycle_way().unwrap_err().code, ErrorCode::NotConfigured);
+    assert_eq!(p.cycle_way().err().expect("ожидалась ошибка").code, ErrorCode::NotConfigured);
     let u = p.universe();
-    let e = p.cycle_q().unwrap_err();
+    let e = p.cycle_q().err().expect("ожидалась ошибка");
     assert!(
         e.message.contains("служба вселенной не работает"),
         "{}",
@@ -66,8 +67,8 @@ async fn t4_outside_p_old_path_inside_p_reason() {
     u.heads.observe(20);
     assert_eq!(p.resolve_parts().heads.latest().map(|h| h.number), Some(20));
     p.place.hand();
-    assert_eq!(p.cycle_q().unwrap_err().code, ErrorCode::StaleData);
-    assert_eq!(p.cycle_way().unwrap_err().code, ErrorCode::StaleData);
+    assert_eq!(p.cycle_q().err().expect("ожидалась ошибка").code, ErrorCode::StaleData);
+    assert_eq!(p.cycle_way().err().expect("ожидалась ошибка").code, ErrorCode::StaleData);
 }
 
 #[tokio::test]
@@ -78,7 +79,7 @@ async fn t4_adapter_dex_cycles_in_p_is_reason() {
     let v = BscDex::new(c);
     let (tx, _rx) = mpsc::channel::<MarketEvent>(4096);
     v.attach_place(tx, true).await.unwrap();
-    let e = v.dex_cycles().await.unwrap_err();
+    let e = v.dex_cycles().await.err().expect("ожидалась ошибка");
     assert_eq!(e.code, ErrorCode::NotConfigured);
     assert!(e.message.contains("Площадка (рынка нет)"), "{}", e.message);
 }

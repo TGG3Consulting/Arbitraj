@@ -170,7 +170,7 @@ pub async fn hashes(ctx: &Ctx, list: &[Address]) -> GatewayResult<BTreeMap<Addre
     for part in list.chunks(size.max(1)) {
         let data: Vec<u8> = part.iter().flat_map(|a| a.into_word().0).collect();
         let call = json!({ "to": at, "input": Bytes::from(data) });
-        let over = json!({ at.to_string(): { "code": HASHER } });
+        let over = json!({ (at.to_string()): { "code": HASHER } });
         let got: Bytes = super::super::node::rpc::call(ctx, "eth_call", json!([call, "latest", over])).await?;
         if got.len() != part.len() * 32 {
             return Err(ctx.err(

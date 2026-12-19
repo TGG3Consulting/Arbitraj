@@ -65,6 +65,9 @@ pub struct Acc {
     pub misses: Vec<(bool, String)>,
     pub failed: Vec<String>,
     pub unmeasured: Vec<String>,
+    /// Помехи узла и окружения, незаданные настройки (имя) — не вердикт.
+    pub env: Vec<String>,
+    pub config: Vec<(String, Option<String>)>,
 }
 
 impl Acc {

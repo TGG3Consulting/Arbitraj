@@ -7,15 +7,19 @@
 //   L2) круг USDT →(пара V2)→ WETH →(нативный пул Uniswap V4 ETH/USDT, шаг UNI_V4 через модуль)→ USDT на займе у
 //       Balancer V2, Balancer V3 и Infinity: прибыль кошельку = разности баланса, minProfit = прибыль + 1 — «profit»
 //       не проходит, на заёмщике и исполнителе пусто (токены и натив);
-//   L3) кредитор Uniswap V4 + шаг UNI_V4 того же PoolManager — откат AlreadyUnlocked() (как C4 flash_cases.mjs).
+//   L3) кредитор Uniswap V4 + шаг UNI_V4 того же PoolManager — откат AlreadyUnlocked() (как C4 flash_cases.mjs);
+//   L4) дополнение И: круг USDT →(пара V2)→ WBNB →(нативный пул Infinity CL BNB/USDT, шаг INF_CL через модуль)→ USDT на
+//       займе у Balancer V2 — прибыль кошельку, пусто; кредитор Infinity + шаг Infinity того же Vault — откат
+//       LockerAlreadySet (бот такого кредитора не берёт: quote/flash_pick.rs исключает Vault шага).
 // Кто вызывает: contracts/evmtest/v4native.mjs.
-// От чего зависит: lib.mjs, world.mjs, flash_env.mjs, v4native_env.mjs, contracts/out/flash/*.
+// От чего зависит: lib.mjs, world.mjs, flash_env.mjs, v4native_env.mjs, v4native_inf.mjs, contracts/out/flash/*.
 // Настройки: нет.
 import { getCreateAddress, id } from 'ethers';
 import * as L from './lib.mjs';
 import * as W from './world.mjs';
 import * as F from './flash_env.mjs';
 import * as N from './v4native_env.mjs';
+import * as I from './v4native_inf.mjs';
 
 const { check, must, view } = L;
 const { E18, OWNER, LP, ERC20 } = W;
@@ -60,4 +64,22 @@ export async function flashV7(art) {
   const already = id('AlreadyUnlocked()').slice(0, 10);
   const r = await L.call(c, OWNER, fl, F.flashData(F.loan(F.KIND.uniswap_v4, pm, usdt, AMT), call, 0n));
   check(!r.ok && String(r.ret).startsWith(already), 'L3: кредитор Uniswap V4 + нативный шаг UNI_V4 того же PoolManager — откат AlreadyUnlocked()');
+  await infinityLoan(e, art, eng, mod);
+}
+
+/// L4: займ с нативным шагом Infinity CL (Vault займа flash_env — e.inf).
+async function infinityLoan(e, art, eng, mod) {
+  const { c, fl, fex, usdt, w, inf } = e;
+  const lp = await L.deploy(c, LP, N.NLP);
+  await must(c, LP, usdt, ERC20.abi, 'transfer', [lp, 1_000_000n * E18]);
+  const { kc } = await I.infPools(c, inf, lp, usdt, null, 2_000n * E18, 700n);
+  const call = N.exe(art, usdt, AMT, usdt, AMT, [W.v2Step(e.pair, usdt, w), I.infStep(I.INF_CL, inf, kc, w, usdt)]);
+  const b0 = await W.bal(c, usdt, OWNER);
+  const r = await L.call(c, OWNER, fl, F.flashData(F.loan(F.KIND.balancer_v2, e.lenders.balancer_v2, usdt, AMT), call, 1n));
+  const ev = F.cycleDone(r, fl);
+  check(r.ok && ev && (await W.bal(c, usdt, OWNER)) - b0 === ev.profit && ev.profit > 0n, `L4: круг с нативным шагом Infinity CL на займе Balancer V2 — кошелёк +${ev?.profit} USDT (газ ${r.gas})`);
+  check((await F.dust(e, [fl, fex, eng, mod])) === 0n, 'L4: на заёмщике, исполнителе, движке и модуле пусто');
+  const locker = id('LockerAlreadySet(address)').slice(0, 10);
+  const x = await L.call(c, OWNER, fl, F.flashData(F.loan(F.KIND.pancake_infinity, inf, usdt, AMT), call, 0n));
+  check(!x.ok && String(x.ret).startsWith(locker), 'L4: кредитор Infinity + нативный шаг Infinity того же Vault — откат LockerAlreadySet');
 }

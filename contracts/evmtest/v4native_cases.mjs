@@ -2,10 +2,10 @@
 // Что делает: решение 584 (Б) — сценарии защиты исполнителя v7 (сборка с текстами откатов, логика = код в сети):
 //   P1) обратный вызов: посторонний и владелец зовут unlockCallback фронта с «нативными» данными (≥ 324 байт, слово
 //       currency0 = 0 → модуль) — «pool»; модуль напрямую — «pool»; короткие данные (→ движок) — «pool»; lockAcquired с
-//       теми же данными (→ движок) — «pool»; чужой селектор с теми же данными — откат;
+//       теми же данными (→ модуль, дополнение И) — «pool»; чужой селектор с теми же данными — откат;
 //   P2) хеш: менеджер шага зовёт колбэк данными с одним изменённым байтом (fixtures/NativeFakeManager.sol) — «pool»;
 //   P3) повтор: крючок нативного пула (fixtures/ReenterHook.sol, BEFORE_SWAP) трижды пробует войти в исполнитель
-//       (unlockCallback с данными шага → модуль, lockAcquired, uniswapV3SwapCallback) — все отказаны, обмен прошёл;
+//       (unlockCallback и lockAcquired с данными шага → модуль, uniswapV3SwapCallback → движок) — все отказаны, обмен прошёл;
 //   P4) крючок отклоняет: официальный DeltaReturningHook забирает выход больше обмена — модуль «out»;
 //   P5) токены шага не валюты ключа (ETH → COIN по ключу ETH/USDT) — модуль «key»;
 //   P6) `locked` цел: владелец — контракт OwnerProxy, монета пула — ReentrantToken; при выплате выхода модулем (после
@@ -48,7 +48,7 @@ export async function cases(art) {
   const short = await L.call(c, OTHER, ex, F.encodeFunctionData('unlockCallback', ['0x']));
   check(!short.ok && short.reason === 'pool', 'P1: короткие данные — движку, «pool»');
   const lock = await L.call(c, OTHER, ex, F.encodeFunctionData('lockAcquired', [data]));
-  check(!lock.ok && lock.reason === 'pool', 'P1: lockAcquired с теми же данными — «pool»');
+  check(!lock.ok && lock.reason === 'pool', 'P1: lockAcquired с теми же данными (модуль) — «pool»');
   const other = await L.call(c, OTHER, ex, '0xdeadbeef' + unlock.slice(10));
   check(!other.ok, 'P1: чужой селектор с нативными данными — откат (движку, функции нет)');
 

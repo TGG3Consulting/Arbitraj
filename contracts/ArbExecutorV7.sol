@@ -5,10 +5,11 @@
 // - слот 3 `native4` — адрес модуля; конструктор: сначала движок (CREATE, nonce 1), потом модуль (CREATE, nonce 2) —
 //   этот порядок и имена out/v7/* согласованы с займом (579 эт. 4: tools/flash_record/flash_versions.py,
 //   exec/flash/exec_set.rs);
-// - fallback ведёт обратный вызов менеджера к модулю, если это unlockCallback(bytes) (0x91dd7346), данные не короче
-//   324 байт и слово currency0 ключа (байты [292:324] вызова) = 0. Смещение: 4 (селектор) + 32 (смещение bytes) + 32
+// - fallback ведёт обратный вызов менеджера к модулю, если это unlockCallback(bytes) (Uniswap V4) или — дополнение И —
+//   lockAcquired(bytes) (Vault PancakeSwap Infinity; селекторы — из ABI движка), данные не короче 324 байт и слово
+//   currency0 ключа (байты [292:324] вызова) = 0. Смещение: 4 (селектор) + 32 (смещение bytes) + 32
 //   (длина) + 6 слов головы abi.encode(kind, tokenIn, tokenOut, amount, to, kd) движка (_singleton) + 32 (длина kd) = 292;
-//   kd — статичный V4PoolKey, его первое слово — currency0. Всё остальное (в том числе ERC-20 шаги UNI_V4, приём ETH
+//   kd — статичный V4PoolKey / InfPoolKey, их первое слово — currency0. Всё остальное (в том числе ERC-20 шаги UNI_V4, приём ETH
 //   от обёртки и менеджера — receive движка) — движку, как у v6.
 // Обновления кода нет. Владелец — развёртывающий кошелёк (или заёмщик FlashCycle, который создаёт исполнитель сам).
 pragma solidity 0.8.37;
@@ -26,8 +27,7 @@ contract ArbExecutorV7 {
     bytes32 private constant BLOXROUTE_PROXY_HASH = 0x864cc9ad53b338b82da1f7cab85ab0b3d5c8861acb422b6fec63cf36234f36a6;
     // The engine uses Solidity's compiler-assigned transient slots for pool callbacks.
     bytes32 private constant PAYING = keccak256("arb.executor.v6.channel-tip-paying");
-    // unlockCallback(bytes) — v4-core IUnlockCallback.sol L9; минимальная длина вызова и место currency0 ключа.
-    bytes4 private constant UNLOCK = 0x91dd7346;
+    // Место currency0 ключа в вызове обратного вызова менеджера (см. шапку).
     uint256 private constant KEY_AT = 292;
 
     function _paymentLock() private view returns (bool inProgress) {
@@ -76,7 +76,8 @@ contract ArbExecutorV7 {
 
     // Куда вести вызов: обратный вызов менеджера с нативной currency0 — модулю, остальное — движку.
     function _target(bytes calldata data) private view returns (address) {
-        if (msg.sig == UNLOCK && data.length >= KEY_AT + 32 && bytes32(data[KEY_AT:KEY_AT + 32]) == bytes32(0)) {
+        bool callback = msg.sig == ArbExecutorV6Engine.unlockCallback.selector || msg.sig == ArbExecutorV6Engine.lockAcquired.selector;
+        if (callback && data.length >= KEY_AT + 32 && bytes32(data[KEY_AT:KEY_AT + 32]) == bytes32(0)) {
             return native4;
         }
         return engine;

@@ -16,6 +16,8 @@ on:
       - 'contracts/out/v7/**'
       - 'contracts/evmtest/v4native*.mjs'
       - 'contracts/evmtest/fixtures/Native*.sol'
+      - 'contracts/evmtest/vendor/wbnb-bsc/**'
+      - 'contracts/evmtest/vendor/weth9-ethereum/**'
       - '.github/workflows/v7-executor.yml'
 permissions:
   contents: read

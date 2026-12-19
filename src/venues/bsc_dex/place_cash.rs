@@ -160,10 +160,17 @@ async fn step(p: &Parts, u: &Universe, subs: &super::resubscribe::Subs) -> Gatew
             }
         }
     }
-    if p.place.is_p() {
+    // П3-М2: замок Subs.change — только если есть что дописать (проверка без замка, запись — под ним заново).
+    if p.place.is_p() && missing(p, u) {
         subs.place_cash_tokens(p, u).await;
     }
     Ok(())
+}
+
+/// Что делает: есть ли ненулевые токены кассы, которых нет в Parts.tokens (без замка). Ошибок нет.
+fn missing(p: &Parts, u: &Universe) -> bool {
+    let known: HashSet<Address> = p.tokens.all().into_iter().map(|t| t.address).collect();
+    u.cash.held().into_keys().any(|t| !known.contains(&t))
 }
 
 /// Что делает: Tokens П = касса (см. шапку) — ненулевые токены кассы, которых нет в Parts.tokens, дописываются (тикер —

@@ -7,7 +7,8 @@
 //!   индекс — Р3-Н1), и по токенам, у которых был Transfer на кошелёк или с него (wallet/events.rs → seen); откат
 //!   balanceOf (не ERC-20, спам) — пара прочитана, остатка нет. Хранит все ненулевые остатки;
 //! - в режиме Площадки (П, не во время передачи) ненулевые токены кассы дописываются в Parts.tokens — Tokens П = касса
-//!   (design §2): balances() в П показывает их (Р3-Н2). Вне П Parts.tokens не трогается (список рынка);
+//!   (design §2): balances() в П показывает их (Р3-Н2). Запись — под Subs.change (place_cash_tokens.rs, суд В2), вне П
+//!   Parts.tokens не трогается (список рынка);
 //! - held — ненулевые токены кассы с наибольшим остатком среди кошельков: кандидаты в базы режима кошелька
 //!   (quote/cycle_bases.rs) и базы отбора (quote/bases_liquid.rs selection); «есть у кошелька» на блоке прохода
 //!   проверяет quote/cycle_held.rs свежей пачкой.
@@ -97,7 +98,7 @@ impl Cash {
     }
 
     /// Что делает: пары к чтению — непрочитанные и с переводами. Ошибок нет.
-    fn due(&self, owners: &[Address], tokens: &[Address], dirty: &HashSet<Pair>) -> Vec<Pair> {
+    pub fn due(&self, owners: &[Address], tokens: &[Address], dirty: &HashSet<(Address, Address)>) -> Vec<(Address, Address)> {
         let m = self.0.lock().unwrap_or_else(|p| p.into_inner());
         let mut out: Vec<Pair> = owners.iter().flat_map(|o| tokens.iter().map(move |t| (*o, *t))).filter(|k| !m.read.contains(k)).collect();
         out.extend(dirty.iter().filter(|k| owners.contains(&k.0)));
@@ -109,7 +110,7 @@ impl Cash {
 
 /// Что делает: задача кассы (см. шапку) — работает до отмены процесса. Принимает: состояние адаптера, вселенную.
 /// Ошибок нет (сбой — запись журнала dex.universe один раз на текст).
-pub async fn run(p: Parts, u: Universe) {
+pub async fn run(p: Parts, u: Universe, subs: super::resubscribe::Subs) {
     let (mut a, mut b) = (p.heads.watch(), u.heads.watch());
     let mut told = String::new();
     loop {
@@ -117,7 +118,7 @@ pub async fn run(p: Parts, u: Universe) {
             r = a.changed() => if r.is_err() { return },
             r = b.changed() => if r.is_err() { return },
         }
-        let why = match step(&p, &u).await {
+        let why = match step(&p, &u, &subs).await {
             Ok(()) => String::new(),
             Err(e) => e.message,
         };
@@ -130,7 +131,7 @@ pub async fn run(p: Parts, u: Universe) {
 }
 
 /// Что делает: один шаг кассы. Ошибки: NotConfigured (dex.multicall3, dex_dex.universe_batch), узел.
-async fn step(p: &Parts, u: &Universe) -> GatewayResult<()> {
+async fn step(p: &Parts, u: &Universe, subs: &super::resubscribe::Subs) -> GatewayResult<()> {
     let ctx = p.service_ctx();
     if !ctx.flag("dex_dex.enabled").unwrap_or(false) {
         return Ok(());
@@ -159,15 +160,15 @@ async fn step(p: &Parts, u: &Universe) -> GatewayResult<()> {
             }
         }
     }
-    if p.place.is_p() && !p.place.handing() {
-        place_tokens(p, u);
+    if p.place.is_p() {
+        subs.place_cash_tokens(p, u).await;
     }
     Ok(())
 }
 
 /// Что делает: Tokens П = касса (см. шапку) — ненулевые токены кассы, которых нет в Parts.tokens, дописываются (тикер —
-/// из Tokens вселенной, иначе адрес). Ошибок нет.
-fn place_tokens(p: &Parts, u: &Universe) {
+/// из Tokens вселенной, иначе адрес). Звать только под Subs.change (place_cash_tokens.rs). Ошибок нет.
+pub fn place_tokens(p: &Parts, u: &Universe) {
     let list = p.tokens.all();
     let known: HashSet<Address> = list.iter().map(|t| t.address).collect();
     let add: Vec<Address> = u.cash.held().into_keys().filter(|t| !known.contains(t)).collect();

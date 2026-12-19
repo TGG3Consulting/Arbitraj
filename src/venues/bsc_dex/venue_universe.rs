@@ -28,7 +28,7 @@ impl BscDex {
         if !u.started.swap(true, Ordering::AcqRel) {
             self.anchor_check(); // Этап 5 (суд С-5-1, Н2): якорь против dex.net_currency — в журнал при расхождении.
             tokio::spawn(super::pools::universe::run(self.p.clone(), kick));
-            tokio::spawn(super::place_cash::run(self.p.clone(), u.clone())); // Решение 579, этап 3: касса.
+            tokio::spawn(super::place_cash::run(self.p.clone(), u.clone(), self.subs.clone())); // Решение 579, этап 3: касса.
         }
         Ok(())
     }

@@ -24,6 +24,8 @@
 //! От чего зависит: resubscribe.rs (Subs, Started), place_state.rs (Place, Run), place_tasks.rs, place_pools.rs.
 //! Настройки: venue.enabled [площадка DEX] — только чтение; новых нет.
 
+#[path = "place_cash_tokens.rs"]
+mod place_cash_tokens;
 #[path = "place_pools.rs"]
 mod place_pools;
 #[path = "place_state.rs"]

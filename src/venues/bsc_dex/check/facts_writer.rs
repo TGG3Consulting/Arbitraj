@@ -90,6 +90,11 @@ impl Map {
         Ok(())
     }
 
+    /// Хэш кода адреса из памяти процесса. Ошибок нет.
+    pub fn hash(&self, a: &Address) -> Option<B256> {
+        self.hashes.lock().unwrap_or_else(|p| p.into_inner()).get(a).copied()
+    }
+
     /// Память хэшей процесса (подъём сверяет с ними). Ошибок нет.
     pub fn remember(&self, got: &BTreeMap<Address, B256>) {
         self.hashes.lock().unwrap_or_else(|p| p.into_inner()).extend(got.iter().map(|(a, h)| (*a, *h)));

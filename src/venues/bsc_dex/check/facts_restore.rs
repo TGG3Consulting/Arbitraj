@@ -99,22 +99,23 @@ pub async fn adopt(p: &Pools, list: Vec<(PoolRef, Fact)>, age: u64) -> Result<()
     let mut want: Vec<Address> = list.iter().flat_map(|(_, f)| f.id.hashes.keys().copied()).collect();
     want.sort();
     want.dedup();
-    let fresh = match facts_disk::hashes(&p.ctx, &want).await {
-        Ok(h) => h,
+    let disk = p.checks.facts();
+    // Хэши — раз на процесс на адрес (память писателя), недостающие — одним запросом на часть.
+    want.retain(|a| disk.writer.hash(a).is_none());
+    match facts_disk::hashes(&p.ctx, &want).await {
+        Ok(h) => disk.writer.remember(&h),
         Err(e) => {
             warn(p, format!("факты пробы с диска не подняты: хэши кода не прочитаны: {}", e.message)).await;
             return Err(());
         }
-    };
-    let disk = p.checks.facts();
-    disk.writer.remember(&fresh);
+    }
     let (prog, mut take) = (p.checks.progress(), Vec::new());
     for (r, f) in list {
         let Some(e) = p.reg.get(&r) else { continue };
         let mut now_id = facts_disk::ident(&p.ctx, &e);
         now_id.hashes = facts_disk::hashed(&e, &now_id)
             .into_iter()
-            .filter_map(|a| fresh.get(&a).map(|h| (a, *h)))
+            .filter_map(|a| disk.writer.hash(&a).map(|h| (a, h)))
             .collect::<BTreeMap<_, _>>();
         if now_id != f.id {
             prog.pool(Pool::Identity);
@@ -147,7 +148,7 @@ pub async fn adopt(p: &Pools, list: Vec<(PoolRef, Fact)>, age: u64) -> Result<()
 /// Поздние пулы (их не было в реестре при подъёме), уже появившиеся, — поднимаются (при первой встрече). Ошибок нет.
 pub async fn late(p: &Pools) {
     let age = p.checks.facts().max_age_s.load(Ordering::Acquire);
-    if !p.checks.facts().on() {
+    if !p.checks.facts().on() || p.checks.facts().late.lock().unwrap_or_else(|x| x.into_inner()).is_empty() {
         return;
     }
     let ready: Vec<(PoolRef, Fact)> = {

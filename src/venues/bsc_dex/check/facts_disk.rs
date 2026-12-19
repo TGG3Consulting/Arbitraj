@@ -164,6 +164,9 @@ pub fn hashed(e: &Entry, id: &Ident) -> Vec<Address> {
 /// EXTCODEHASH адресов: один eth_call с подменой кода на часть (dex.verify_batch адресов). Принимает: окружение,
 /// адреса. Возвращает: адрес → хэш. Ошибки: настройка, ключ кошелька «пробы», узел, не тот размер ответа.
 pub async fn hashes(ctx: &Ctx, list: &[Address]) -> GatewayResult<BTreeMap<Address, B256>> {
+    if list.is_empty() {
+        return Ok(BTreeMap::new());
+    }
     let at = super::super::wallet::signer::address(ctx)?;
     let size = ctx.int("dex.verify_batch")? as usize;
     let mut out = BTreeMap::new();

@@ -25,6 +25,9 @@ use crate::storage::venue_state;
 use super::super::pools::listen::Pools;
 use super::facts_disk::{self, Fact, TokenGas};
 
+/// Копия ждущих записи: факты пулов и газ перевода токенов.
+pub type Pending = (Vec<(PoolRef, Fact)>, Vec<(Address, TokenGas)>);
+
 /// Карта писателя.
 #[derive(Default)]
 pub struct Map {
@@ -59,7 +62,7 @@ impl Map {
 
     /// В1 критики: КОПИЯ ждущих записи (карта не очищается до успешной записи — отмена писателя ничего не теряет).
     /// Ошибок нет.
-    pub fn copy(&self) -> (Vec<(PoolRef, Fact)>, Vec<(Address, TokenGas)>) {
+    pub fn copy(&self) -> Pending {
         let pools = self.pools.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|(r, f)| (r.clone(), f.clone())).collect();
         let gas = self.gas.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|(t, g)| (*t, g.clone())).collect();
         (pools, gas)

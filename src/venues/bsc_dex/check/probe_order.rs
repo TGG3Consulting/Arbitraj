@@ -65,7 +65,7 @@ impl Order {
         let age = tax_age_due::limits(&p.ctx, &p.checks, list.len());
         let due_of = |a: &Address| age.zip(checked(&p.checks, a)).is_some_and(|(l, at)| l.due(at, now));
         // Б2 критики: монеты без замера не ниже повторов — есть «на сроке», без замера тоже ярус 0 (и первыми: ранг MIN).
-        let any_due = ticker.keys().any(|a| due_of(a));
+        let any_due = ticker.keys().any(&due_of);
         let (mut tier, mut retried) = (HashMap::new(), HashSet::new());
         for (a, t) in &ticker {
             let at = checked(&p.checks, a);

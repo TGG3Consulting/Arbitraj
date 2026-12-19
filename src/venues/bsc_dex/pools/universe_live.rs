@@ -76,7 +76,7 @@ pub async fn run(
         // Суд С-8-4: задачи сеанса — в Session (гасятся при сбросе: конец сеанса и отмена службы, без сирот).
         let mut tasks = Session::new(u.clone(), sink.tasks.clone());
         tasks.extend(universe_pools::spawn(&pools, &u, own));
-        tasks.push(tokio::spawn(universe_kick::run(events, u.clone(), kick.clone(), select.clone())));
+        tasks.push(tokio::spawn(universe_kick::run(events, u.clone(), kick.clone(), select.clone(), p.clone())));
         let sel = universe_select::run(p.clone(), u.clone(), pools.clone(), select.clone(), own);
         tasks.push(tokio::spawn(sel));
         tasks.push(tokio::spawn(universe_watch::run(pools.clone(), tx.clone())));

@@ -15,7 +15,7 @@ use alloy_primitives::U256;
 use crate::core::types::fluid_dex_lite::Slots;
 
 /// Поле битов: (значение >> сдвиг) & (2^ширина − 1).
-pub(super) fn bits(v: U256, shift: usize, width: usize) -> U256 {
+pub fn bits(v: U256, shift: usize, width: usize) -> U256 {
     (v >> shift) & ((U256::ONE << width) - U256::ONE)
 }
 

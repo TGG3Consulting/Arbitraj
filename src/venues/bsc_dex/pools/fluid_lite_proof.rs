@@ -5,12 +5,13 @@
 //! dexId — первые 8 байт keccak(abi.encode(dexKey)), core/coreInternals.sol:12), время — из заголовка того же блока.
 //! Сторона exact ⇔ _swapIn (math/fluid_lite_swap.rs) совпал до wei со всеми точками этого чтения, годных точек ≥ 2
 //! (math/ladder_proof.rs; порог — quote/side_fit.rs min_units, допуск не задан — доказательства нет).
-//! Цена центра из внешнего контракта (адрес — AddressCalcs(DEPLOYER_CONTRACT, nonce), DEPLOYER_CONTRACT — неизменяемое
-//! ядра, его чтение не сделано): у таких пар и при активном сдвиге центра формулы нет — лесенка.
+//! Цена центра из внешнего контракта (nonce ≠ 0: статическая внешняя цена или активный сдвиг центра) — centerPrice
+//! по адресу AddressCalcs(DEPLOYER_CONTRACT, nonce), DEPLOYER_CONTRACT — из кода ядра (pools/fluid_lite_center.rs);
+//! не прочитана — формулы нет, лесенка.
 //! Отказ любого нового чтения — состояние без формулы (лесенка, как раньше), не ошибка пула и не пауза.
 //! Кто вызывает: pools/fluid_lite_levels.rs (load).
 //! От чего зависит: pools/fluid_dex_lite.rs (IFluidLite), pools/balancer_v1.rs (data, views), math/fluid_lite_swap.rs,
-//! math/ladder_proof.rs, quote/side_fit.rs, core/types/fluid_dex_lite.rs.
+//! pools/fluid_lite_center.rs, math/ladder_proof.rs, quote/side_fit.rs, core/types/fluid_dex_lite.rs.
 //! Настройки: dex.quoter_max_diff_pct (порог годной точки), dex.multicall3 (пакет).
 
 use alloy::sol_types::SolValue;
@@ -43,7 +44,9 @@ async fn slots(c: &Ctx, s: &State, at: &Value, timestamp: u64) -> GatewayResult<
     let calls = MAPS.map(|m| data(s.dex, IFluidLite::readFromStorageCall { slot: mapping_slot(dex_id, m) }));
     let r = views(c, &calls, at).await?;
     let v = |i: usize| call::decode::<IFluidLite::readFromStorageCall>(&r[i]);
-    Ok(Slots { dex_variables: v(0)?, center_shift: v(1)?, range_shift: v(2)?, external_center: None, timestamp })
+    let dex_variables = v(0)?;
+    let external_center = super::fluid_lite_center::external(c, s, dex_variables, at).await;
+    Ok(Slots { dex_variables, center_shift: v(1)?, range_shift: v(2)?, external_center, timestamp })
 }
 
 /// Доказанность сторон (чистая): сторона 0 — вход token0. Ошибок нет.

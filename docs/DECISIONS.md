@@ -2024,6 +2024,10 @@ dexdex-notes/qpause/design.md (рев. 2–3, этап 1 принят крити
    и Fluid DEX Lite (_swapIn и _getPricesAndReserves — math/fluid_lite_prices.rs, fluid_lite_swap.rs; +3 слота readFromStorage,
    pools/fluid_lite_proof.rs) — формула только на доказанной стороне; отказ любого нового чтения или внешняя цена центра —
    лесенка, не пауза. Общее доказательство — math/ladder_proof.rs. LLAMMA и Ambient — следующими шагами.
+6а. **Fluid Lite, внешняя цена центра (этап 2):** DEPLOYER_CONTRACT — из кода ядра того же блока (сборка сверяется keccak кода с
+   обнулёнными неизменяемыми = deployedBytecode FluidDexLite.json; слова 9337 и 12742), адрес — AddressCalcs(DEPLOYER, nonce)
+   (адрес CREATE), цена — centerPrice(token0, token1) на `at`; читается только у пар с nonce ≠ 0 (+eth_getCode, +1 eth_call);
+   отказ — лесенка (pools/fluid_lite_center.rs).
 7. **LLAMMA (этап 2):** поколение — по коду: исполняемая часть (без хвоста 416 байт) совпала по длине и keccak с одной из
    трёх сборок vyper 0.3.10 (исходники sourcify рынков 0x847d…7e64, 0x6be6…07b1, 0x90d1…2bf5 собраны здесь — те же keccak,
    что строки dex.llamma_runtime_classes Ethereum; математика обмена у трёх одна). Раскладка v1 из этой сборки: fee 2, rate 4,

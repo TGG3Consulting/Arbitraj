@@ -463,5 +463,6 @@ Motoswap Ethereum проверяет роли и комиссии на хеше 
 
 Treble Spot на Base принимает две формы плагина (29.11.2026): AlgebraLimitOrderPlugin из реестра `dex.plugin_factory` (`treble_spot.rs`, флаги 0xd7) и AlgebraBasePluginV1 фабрики плагинов по умолчанию из `dex.legacy_plugin_factory` (`treble_spot_legacy.rs`, флаги 0xc1 / 0xc3). Флаги подтверждённой формы передаёт загрузке `base_plugin_v1.rs` checked.
 | `llamma_formula.rs` | Решение 581 (этап 2): LLAMMA — класс v1 по коду, 10 слотов по раскладке v1 и price() оракула одной пачкой, время блока, полосы окна active ± 50 одним multicall; доказательство get_dxdy на точках лесенки; иной класс и отказ чтения — лесенка |
+| `fluid_lite_center.rs` | Решение 581 (этап 2): Fluid DEX Lite — DEPLOYER_CONTRACT из кода ядра (сверка сборки по keccak с обнулёнными неизменяемыми), адрес AddressCalcs(DEPLOYER, nonce), centerPrice(token0, token1) на том же блоке — только у пар с nonce ≠ 0 |
 | `fluid_lite_proof.rs` | Решение 581 (этап 2): Fluid DEX Lite — слоты _dexVariables, _centerPriceShift, _rangeShift пары (+3 readFromStorage в пакете) и время блока, доказательство _swapIn на точках лесенки; внешняя цена центра — лесенка |
 | `yield_basis_virtual.rs` | Решение 581 (этап 2): VirtualPool YieldBasis — состояние AMM и Curve-пула на блоке лесенки (+3 вызова), доказательство формулы; отказ чтения — лесенка |

@@ -7350,5 +7350,7 @@ RwLock/Mutex, std-guard через await и встречного порядка 
   0xbf6f…7442), V2 — с storageLayout.
 - [ ] 581-LLAMMA-частичные точки: точка лесенки с неполным расходом (amount_in < запрошенного) обычно не совпадает с
   get_dxdy(amount_in) — сторона с такой точкой остаётся на лесенке; доработка — хранить запрошенную сумму точки.
-- [ ] 581-FluidLite-центр: внешняя цена центра и активный сдвиг центра — пока лесенка (DEPLOYER_CONTRACT не читается).
+- [x] 581-FluidLite-центр: DEPLOYER_CONTRACT читается из кода ядра (pools/fluid_lite_center.rs), centerPrice — по
+  AddressCalcs(DEPLOYER, nonce) того же блока; тест tests/qpause_581_fluid_center.rs. На 19.12 у обеих пар Ethereum nonce = 0
+  (внешней цены нет) — доказательство с внешней ценой ждёт пары с nonce ≠ 0 (запись сервера по 581-FluidLite-запись).
 

@@ -8,6 +8,7 @@
 //! - T1: get_dy формулы = get_dxdy контракта до wei на всех точках с полным расходом; неполный расход и полосы вне
 //!   окна — None (не выдумываем);
 //! - T3: proven по точкам стороны → true; точка +1 wei → false; одна годная точка → false.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::math::{llamma_v1, llamma_exp, llamma_swap, ladder_proof}, quote::side_fit,
 //! flate2, sha2.

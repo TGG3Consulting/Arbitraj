@@ -7,6 +7,7 @@
 //! - полосы окна active_band ± MAX_TICKS (∩ [min_band, max_band]) — геттеры bands_x / bands_y одним multicall;
 //! - сторона exact ⇔ get_dxdy формулой (math/llamma_swap.rs) совпал до wei со всеми точками этого чтения, годных
 //!   точек ≥ 2 (math/ladder_proof.rs; порог — quote/side_fit.rs min_units, допуск не задан — доказательства нет).
+//!
 //! Отказ любого нового чтения — состояние без формулы (лесенка, как раньше), не ошибка пула и не пауза.
 //! Нагрузка: +12 запросов в пачке и +1 eth_call (multicall до 202 геттеров) на чтение лесенки AMM v1.
 //! Кто вызывает: pools/llamma_quotes.rs (load).

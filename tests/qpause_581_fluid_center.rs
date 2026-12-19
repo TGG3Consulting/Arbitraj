@@ -5,6 +5,7 @@
 //!   код с одним изменённым байтом (иная сборка) → None;
 //! - AddressCalcs(DEPLOYER, nonce) для nonce 1, 2, 127, 128, 255, 256, 300 (все ветки RLP) = адреса записи, у каждого на
 //!   блоке есть код (контракты, развёрнутые DEPLOYER — значит, формула = адрес CREATE); nonce 0 → None.
+//!
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::pools::fluid_lite_center, flate2, sha2.
 

@@ -11,6 +11,7 @@
 //! - неизменяемые — хвост кода (code_layout): BORROWED_PRECISION 32, COLLATERAL_PRECISION 96, BASE_PRICE 128, A 160,
 //!   LOG_A_RATIO 320, MAX_ORACLE_DN_POW 352, price_oracle_contract 384; хвост 416 байт;
 //! - limit_p_o (AMM.vy :243-290), _rate_mul (:342-349), _base_price (:362-369), _p_oracle_up (:382-428, exp solmate).
+//!
 //! Иные классы (0.3.7, 0.3.9, V2 0.4.3) — другая математика или раскладка: формулы нет, лесенка.
 //! `unsafe_*` — wrapping U256 (деление на 0 даёт 0, как EVM), остальное checked → None (контракт откатился бы).
 //! Кто вызывает: math/llamma_swap.rs, pools/llamma_formula.rs; тесты (tests/qpause_581_llamma.rs).

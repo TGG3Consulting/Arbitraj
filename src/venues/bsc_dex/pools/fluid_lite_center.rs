@@ -7,6 +7,7 @@
 //! - адрес контракта цены — AddressCalcs.addressCalc(DEPLOYER_CONTRACT, nonce) (libraries/addressCalcs.sol: адрес CREATE
 //!   по RLP [deployer, nonce]; nonce 0 — адрес 0), nonce — биты 63..81 _dexVariables (core/helpers.sol:280, :230);
 //! - цена — centerPrice(token0, token1) этого адреса тем же eth_call на `at` (helpers.sol:288, :231).
+//!
 //! Читается только у пар с nonce ≠ 0 (статическая внешняя цена или активный сдвиг центра); отказ — None (лесенка).
 //! Кто вызывает: pools/fluid_lite_proof.rs (slots).
 //! От чего зависит: pools/balancer_v1.rs (data, views), node/rpc.rs, math/fluid_lite_prices.rs (bits),

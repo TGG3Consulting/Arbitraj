@@ -141,6 +141,7 @@ async fn session(p: &Pools, inflows: &Inflows, wallet: Address) -> String {
                 }
                 // Токены вне справочника монет бота (спам, чужие токены), обёртка BNB и токены с неразобранными decimals
                 // — не наши: без запросов к узлу, только счётчик в лог процесса (Debug).
+                super::super::place_cash::seen(p.ctx.place.id, wallet, mv.token); // Решение 579, этап 3: касса.
                 if !super::events_tx::known(&p.ctx, &p.tokens, mv.token) || book.bad.contains(&mv.token) {
                     skipped += 1;
                     tracing::debug!(token = %mv.token, skipped, "событие кошелька: токен не из справочника — пропущено");

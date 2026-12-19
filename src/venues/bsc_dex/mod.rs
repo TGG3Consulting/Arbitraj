@@ -63,6 +63,7 @@ pub mod universe_link;
 pub mod cycle_parts;
 pub mod universe_ready;
 pub mod place_label;
+pub mod place_cash;
 pub mod parts_wallet;
 pub mod profile_chain;
 pub mod pools;

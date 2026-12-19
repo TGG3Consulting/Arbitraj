@@ -6,6 +6,7 @@
 //! этапов не правили один новый файл.
 //! Этап 7: Venue::dex_universe_state — состояние вселенной для экрана «DEX ↔ DEX: вселенная» (UniStatus службы, память
 //! кругов перебора, изменённые пулы); только чтение: вселенную не создаёт и службу не запускает.
+//! Решение 579, этап 3: вместе со службой стартует касса DEX ↔ DEX (place_cash.rs) — при dex_dex.enabled в любом режиме.
 //! Кто вызывает: venue.rs (impl Venue — dex_universe, dex_universe_state).
 //! От чего зависит: mod.rs (BscDex), parts_universe.rs, pools/universe.rs, quote/cycle_wait.rs (Memory).
 //! Настройки: нет своих (служба читает dex_dex.*).
@@ -27,6 +28,7 @@ impl BscDex {
         if !u.started.swap(true, Ordering::AcqRel) {
             self.anchor_check(); // Этап 5 (суд С-5-1, Н2): якорь против dex.net_currency — в журнал при расхождении.
             tokio::spawn(super::pools::universe::run(self.p.clone(), kick));
+            tokio::spawn(super::place_cash::run(self.p.clone(), u.clone())); // Решение 579, этап 3: касса.
         }
         Ok(())
     }

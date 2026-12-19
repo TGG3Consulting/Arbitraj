@@ -797,6 +797,13 @@ pub trait Venue: Send + Sync {
             .find(|b| b.asset == asset))
     }
 
+    /// Решение 579 (этап 3, Р6): баланс кошелька для DEX ↔ DEX по ключу монеты — адресу «0x…» (core/venue_ticker.rs
+    /// balance_key) или тикеру газа; монета не обязана быть в списке рынка. balance()/balances() CEX ↔ DEX не трогаются.
+    /// По умолчанию — NotApplicable (биржи). Ошибки bsc_dex: ключ кошелька, узел.
+    async fn cycle_balance(&self, _key: &str) -> GatewayResult<Option<Balance>> {
+        Err(GatewayError::new(ErrorCode::NotApplicable, Some(self.id()), "Баланс DEX ↔ DEX — только у площадки DEX"))
+    }
+
     /// Решение 150 (Тигран, 04.11.2026): что биржа сейчас держит от вывода, хотя на балансе это свободно (MEXC —
     /// предварительно зачисленные депозиты: торговать можно, выводить нельзя до полного числа подтверждений). Ядро
     /// вызывает перед покупкой с выводом (core/precheck_withdraw.rs).

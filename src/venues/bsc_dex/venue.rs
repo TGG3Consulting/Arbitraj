@@ -580,6 +580,11 @@ impl Venue for BscDex {
         wallet::balances::single(&self.p.ctx, &self.p.tokens, asset).await
     }
 
+    /// Решение 579 (этап 3, Р6): баланс DEX ↔ DEX по адресу монеты — venue_cycle_balance.rs. Ошибки: ключ, узел.
+    async fn cycle_balance(&self, key: &str) -> GatewayResult<Option<Balance>> {
+        self.cycle_balance_of(key).await
+    }
+
     /// Стоимость перевода: газ (пробный перевод × цена газа) и налог на перевод — wallet/transfer.rs.
     /// Ошибки: CoinNotChecked / CoinCheckFailed, узел.
     async fn withdraw_cost(

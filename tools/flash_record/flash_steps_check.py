@@ -29,6 +29,8 @@ def main():
         sys.exit(f"{d}/vectors.json: sha256 ≠ vectors.sha256 — векторы не действуют")
     for v in json.loads(text)["vectors"]:
         steps = [flash_steps.parse(s, word) for s in v["steps"]]
+        if len(steps) != len(v["step_data"]):
+            sys.exit(f"{v['name']}: шагов {len(steps)}, данных шагов {len(v['step_data'])} — вектор не годен")
         for got, exp in zip(steps, v["step_data"]):
             if "0x" + got[5] != exp:
                 sys.exit(f"{v['name']}: байты шага {got[0]} ≠ eth_abi")

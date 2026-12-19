@@ -621,7 +621,10 @@ impl Venue for BscDex {
     /// снимок работает до замены. Ошибки: NotConfigured — dex.graph_background не «да»; VenueNotConnected — DEX не
     /// подписан на рынок (фонового владельца нет).
     async fn dex_graph_rebuild(&self, by: &str) -> GatewayResult<()> {
-        if self.p.place.is_p() { return self.p.graph_rebuild_place(by); } // Решение 579 (cc 12): в П — граф вселенной.
+        // Решение 579 (cc 12): в П — граф вселенной (venue_screen.rs).
+        if self.p.place.is_p() {
+            return self.p.graph_rebuild_place(by);
+        }
         let p = &self.p;
         if !pools::graph_read::background(&p.ctx) {
             return Err(p.ctx.not_set(
@@ -637,7 +640,11 @@ impl Venue for BscDex {
             ));
         }
         bg.request_full(format!("команда «Пересобрать граф» ({by})"));
-        pools::graph_alarm::info(&p.ctx, bg, format!("Запрошена полная пересборка графа маршрутов со сверкой ({by})"));
+        pools::graph_alarm::info(
+            &p.ctx,
+            bg,
+            format!("Запрошена полная пересборка графа маршрутов со сверкой ({by})"),
+        );
         Ok(())
     }
 
@@ -923,7 +930,12 @@ impl Venue for BscDex {
     /// (exec/executor/live_proof.rs); решение 401 — сводка пробы пулов через исполнитель кошелька окружения
     /// (exec/executor/pass_view.rs). Ошибок нет.
     fn dex_executor_classes(&self) -> Vec<crate::core::types::ExecutorClassProof> {
-        if self.p.place.is_p() { self.p.executor_classes_place() } else { self.executor_classes_market() } // 579 эт. 4 (cc 12)
+        // Решение 579, этап 4 (cc 12): в П — пулы вселенной (venue_screen.rs); иначе прежнее тело (venue_executor.rs).
+        if self.p.place.is_p() {
+            self.p.executor_classes_place()
+        } else {
+            self.executor_classes_market()
+        }
     }
 
     /// Развёртывание исполнителя ArbExecutor с кошелька бота (решение 122, часть X) — только по подтверждению человека:

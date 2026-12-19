@@ -1,0 +1,64 @@
+//! Файл: venues/bsc_dex/pools/v4_native_stamp.rs
+//! Что делает: решение 584 — строка ключа графа для нативного Uniswap V4 (pools/graph_cache.rs graph_settings): DEX с
+//! dex.v4_native_exec = да (пересчёт раз на поколение настроек, как dex_off.rs) и, если такие есть, исполнители кошельков
+//! площадки (exec_info: адрес и версия) — смена включателя или переразмещение исполнителя (v7) будит пересборку графа
+//! (таблица гонок design.md §6: «граф собран при старом S / venue_v7»). Нет DEX с S — пусто: граф как в 583.
+//! Кто вызывает: pools/graph_cache.rs (graph_settings).
+//! От чего зависит: pools/v4_native_gate.rs (SWITCH), settings (Store::all, generation, same), settings/accounts.
+//! Настройки: dex.v4_native_exec [DEX] — только чтение.
+
+use std::sync::Mutex;
+
+use crate::settings::accounts::ROW_DEX_DEX;
+use crate::settings::scope::Scope;
+use crate::settings::store::Store;
+
+use super::super::ctx::Ctx;
+use super::v4_native_gate::SWITCH;
+
+/// Память строки DEX с S = да: хранилище, поколение настроек, строка (пересчёт — при смене поколения, как dex_off.rs).
+static LAST: Mutex<Option<(Store, u64, String)>> = Mutex::new(None);
+
+/// Что делает: строка ключа графа — DEX с S = да (id через запятую) и, если такие есть, исполнители кошельков площадки
+/// (id:адрес:версия). Нет DEX с S — пусто (граф как в 583). Ошибок нет.
+pub fn stamp(ctx: &Ctx) -> String {
+    let generation = ctx.settings.generation();
+    let on = {
+        let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
+        match last.as_ref() {
+            Some((s, g, text)) if *g == generation && s.same(&ctx.settings) => text.clone(),
+            _ => {
+                let mut ids: Vec<String> = ctx
+                    .settings
+                    .all()
+                    .into_iter()
+                    .filter_map(|(n, scope, v)| match scope {
+                        Scope::Dex(id) if n == SWITCH && v.as_bool() == Some(true) => Some(id),
+                        _ => None,
+                    })
+                    .collect();
+                ids.sort();
+                ids.dedup();
+                let text = ids.join(",");
+                *last = Some((ctx.settings.clone(), generation, text.clone()));
+                text
+            }
+        }
+    };
+    if on.is_empty() {
+        return on;
+    }
+    let acc = ctx.settings.accounts();
+    let mut ids: Vec<String> = acc.rows_at(ctx.place.id).into_iter().map(|(_, w)| w).collect();
+    ids.extend(acc.list_at(ROW_DEX_DEX, ctx.place.id));
+    ids.sort();
+    ids.dedup();
+    let wallets: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            let w = ctx.with_account(id);
+            format!("{id}:{:?}", w.exec_info())
+        })
+        .collect();
+    format!("{on}|{}", wallets.join(","))
+}

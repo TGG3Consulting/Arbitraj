@@ -19,6 +19,8 @@ pub mod bundle_send;
 pub mod bundle_sim;
 pub mod bundle_trade;
 pub mod chain;
+/// Решение 584 (A1): команды шага с нативным Uniswap V4 (ворота UR, обычный шаг — прежняя команда).
+pub mod chain_native;
 pub mod chain_tx;
 pub mod cycle_bundle;
 pub mod cycle_bundle_trade;
@@ -226,6 +228,8 @@ pub mod swap_rebuild;
 pub mod swap_send;
 pub mod swap_v2v3;
 pub mod swap_v4;
+/// Решение 584 (A1): четыре клетки команд Universal Router для нативной currency0 (Permit2 / UNWRAP / V4_SWAP / WRAP).
+pub mod swap_v4_native;
 pub mod tip_cycle;
 pub mod tip_judge;
 pub mod tip_pick;

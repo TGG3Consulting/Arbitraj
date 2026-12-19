@@ -7,6 +7,7 @@
 //! - S = да: записи З3 в сборке нет (G_rec нет), исполнителя v7 нет — ворота всё равно «нет», причина называет S;
 //! - select: ворота ПОСЛЕ тела — причина тела прежняя, нативный пул с телом «да» получает причину ворот;
 //! - ключ графа (graph_settings) без S — прежний (пусто в строке ворот), с S — меняется.
+//!
 //! Что ждёт записи: З3 (принятый UR — ворота ur «да»), З7 (класс 19N у v7 — ворота exec / cycle / graph «да») — тесты
 //! добавляются с записями (tests/data/v4_native_ur_*, executor_v7_live_*).
 //! От чего зависит: pools/{v4_native, v4_native_gate, v4_native_ur, graph_cache}.rs, quote/select.rs.
@@ -23,7 +24,7 @@ use arb::venues::bsc_dex::pools::families;
 use arb::venues::bsc_dex::pools::key::{PoolKey, UniswapPoolKeyData};
 use arb::venues::bsc_dex::pools::registry::Entry;
 use arb::venues::bsc_dex::pools::v4_native_gate::{self as gate, Gate};
-use arb::venues::bsc_dex::pools::{graph_cache, v4_native, v4_native_ur};
+use arb::venues::bsc_dex::pools::{graph_cache, v4_native, v4_native_stamp, v4_native_ur};
 use arb::venues::bsc_dex::quote::select;
 
 const GATES: [Gate; 4] = [Gate::Ur, Gate::Exec, Gate::Cycle, Gate::Graph];
@@ -82,7 +83,7 @@ async fn gates_closed_without_switch_and_records() {
         assert!(why.contains(gate::SWITCH) && why.contains("решение 584"), "{why}");
     }
     assert_ne!(graph_cache::graph_settings(&q.ctx), stamp, "S = да — новый ключ графа");
-    assert!(gate::stamp(&q.ctx).starts_with("x-584-v4|"));
+    assert!(v4_native_stamp::stamp(&q.ctx).starts_with("x-584-v4|"));
 }
 
 #[tokio::test]

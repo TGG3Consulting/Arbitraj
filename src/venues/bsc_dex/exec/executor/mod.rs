@@ -172,7 +172,10 @@ pub fn takes(
                 .collect()
         })
         .collect();
-    if super::super::quote::graph_exec::bundle_first(ctx, &fams, native) {
+    // Решение 584 (A2): нативный V4 без ворот UR бандлом не собирается — только исполнитель.
+    if !super::super::quote::graph_exec::native_closed(ctx, route)
+        && super::super::quote::graph_exec::bundle_first(ctx, &fams, native)
+    {
         return Ok(None);
     }
     address(ctx)

@@ -234,6 +234,7 @@ pub(in crate::venues::bsc_dex) mod wallet_rfq;
 pub(super) mod white_state;
 pub mod wombat_depth;
 
+use super::pools::v4_native_gate::Gate;
 use rust_decimal::Decimal;
 
 use alloy_primitives::U256;
@@ -431,6 +432,11 @@ impl Quoting {
                 .filter_map(|h| self.reg.get(&h.pool))
                 .collect();
             if let Some(w) = super::exec::solidly_gate::reason(&used, gas) {
+                r.executable = false;
+                r.exec_note = Some(w);
+            } else if let Some(w) = super::pools::v4_native_gate::first_refusal(ctx, &used, Gate::Exec) {
+                // Решение 584 (A2): страховка после выбора — нативный V4 теми же воротами (UR или исполнитель; форму выбрал
+                // graph_exec до merge); S = нет — прежняя причина v4_native::refusal.
                 r.executable = false;
                 r.exec_note = Some(w);
             }

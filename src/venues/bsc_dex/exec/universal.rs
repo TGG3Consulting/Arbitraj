@@ -21,7 +21,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use super::super::ctx::Ctx;
 use super::super::pools::families::smart_ok;
 use super::super::wallet::approve;
-use super::chain::{self, Step};
+use super::chain::Step;
 use super::plan::Plan;
 use super::ur;
 
@@ -64,8 +64,9 @@ pub async fn build(
             }
             // Решение 450: формат — по dex.universal_router_version пула (pancakeswap_infinity или pancakeswap_v3; smart_ok
             // других не пускает): у обоих входы V2/V3 одни и те же, пулы Infinity v3-роутер не исполняет (swap_v4.rs).
-            commands.push(
-                chain::routed_command(
+            // Решение 584: нативный V4 — несколько команд (exec/chain_native.rs); обычный шаг — прежняя одна.
+            commands.extend(
+                super::chain_native::commands(
                     ctx,
                     s,
                     ur::format(ctx, &s.entry)?,

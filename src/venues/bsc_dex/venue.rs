@@ -908,10 +908,8 @@ impl Venue for BscDex {
     /// Оценка развёртывания исполнителя ArbExecutor (решение 122, часть X): газ, цена, стоимость, будущий адрес — ничего не
     /// отправляет. Ошибки: ключ кошелька, каналы, узел.
     async fn dex_executor_quote(&self) -> GatewayResult<crate::core::types::ExecutorDeployQuote> {
-        // Решение 132: исполнитель разворачивается кошельком, у которого нажата кнопка.
-        self.p.ctx.bound()?;
-        let (q, env) = (self.p.quoting(), self.p.env());
-        scope(Class::Check, exec::executor::deploy::quote(&q, &env)).await
+        // Решение 579: прежнее тело — venue_executor.rs executor_quote_market (дословно, под сторожем Т8).
+        self.executor_quote_market().await
     }
 
     /// Решение 399: причина запрета развёртывания исполнителя (запись приёмки версии текущей сборки в сети площадки —
@@ -935,10 +933,8 @@ impl Venue for BscDex {
         sha256: String,
         wnative: alloy_primitives::Address,
     ) -> GatewayResult<crate::core::types::ExecutorDeployed> {
-        self.p.ctx.bound()?;
-        let (q, env) = (self.p.quoting(), self.p.env());
-        let run = exec::executor::deploy::deploy(&q, &env, &self.p.nonces, (&sha256, wnative));
-        scope(Class::Trade, run).await
+        // Решение 579: прежнее тело — venue_executor.rs executor_deploy_market (дословно, под сторожем Т8).
+        self.executor_deploy_market(sha256, wnative).await
     }
 
     /// «Проверить подключение» исполнителя ArbExecutor (ревью 122) — exec/executor/onchain.rs. Её же зовут после

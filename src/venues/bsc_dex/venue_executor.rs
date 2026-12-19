@@ -1,0 +1,39 @@
+//! Файл: venues/bsc_dex/venue_executor.rs
+//! Что делает: решение 579, этап 2 (проект рев.6, заметки судьи — nocex/design.md §5; таблица cc 4, Н6, Р3-Н3) —
+//! оценка и развёртывание исполнителя ArbExecutor (Venue::dex_executor_quote / dex_executor_deploy, venue.rs — вызовы):
+//! - `executor_quote_market`, `executor_deploy_market` — прежние тела venue.rs дословно (сторож Т8 сравнивает текст тел
+//!   с 2eb9826af: tests/data/nocex_579/live_bsc_fn_sha256.txt) — рыночные quoting / env, как до 579.
+//! Отдельный файл: venue.rs больше 200 строк — в нём только вызов.
+//! Кто вызывает: venue.rs.
+//! От чего зависит: exec/executor/deploy.rs, parts.rs.
+//! Настройки: через вызываемые — dex.executor_deploy_version, dex.native_wrapped, send.*.
+
+use crate::core::types::{ExecutorDeployQuote, ExecutorDeployed};
+use crate::gateway::errors::GatewayResult;
+use crate::gateway::urgency::{Urgency as Class, scope};
+
+use super::BscDex;
+use super::exec;
+
+impl BscDex {
+    /// Что делает: оценка развёртывания исполнителя — прежний путь (рынок). Ошибки: ключ кошелька, каналы, узел.
+    pub(super) async fn executor_quote_market(&self) -> GatewayResult<ExecutorDeployQuote> {
+        // Решение 132: исполнитель разворачивается кошельком, у которого нажата кнопка.
+        self.p.ctx.bound()?;
+        let (q, env) = (self.p.quoting(), self.p.env());
+        scope(Class::Check, exec::executor::deploy::quote(&q, &env)).await
+    }
+
+    /// Что делает: развёртывание исполнителя по подтверждению — прежний путь (рынок). Ошибки: QuoteMismatch, ключ,
+    /// каналы, узел.
+    pub(super) async fn executor_deploy_market(
+        &self,
+        sha256: String,
+        wnative: alloy_primitives::Address,
+    ) -> GatewayResult<ExecutorDeployed> {
+        self.p.ctx.bound()?;
+        let (q, env) = (self.p.quoting(), self.p.env());
+        let run = exec::executor::deploy::deploy(&q, &env, &self.p.nonces, (&sha256, wnative));
+        scope(Class::Trade, run).await
+    }
+}

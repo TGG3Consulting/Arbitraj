@@ -128,6 +128,7 @@ jobs:
       - run: |
           sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
       - run: cargo test --locked -j 2 --features rec579 --lib signer_watch
+      - run: cargo test --locked -j 2 --features rec579 --test rec579 --no-run
       - run: |
           cargo test --locked -j 2 --features rec579 --test rec579 --no-run --message-format=json > "$RUNNER_TEMP/rec579.jsonl"
           bin=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "rec579" and .executable != null) | .executable' "$RUNNER_TEMP/rec579.jsonl" | tail -n 1)

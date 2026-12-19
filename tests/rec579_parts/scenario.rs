@@ -79,7 +79,9 @@ pub async fn run(v: Arc<BscDex>, rec: &Rec, convert: &Value) {
         if polls { "да" } else { "нет" }
     );
     let b = v.for_account(&DexAccountId("rec".into()));
-    show("Т6 for_account(rec)", &b.as_ref().map(|_| ()));
+    if let Err(e) = &b {
+        println!("Т6 for_account(rec): Err {:?} {}", e.code, e.message);
+    }
     if let Ok(b) = &b {
         show("Т6 dex_borrower_quote", &b.dex_borrower_quote().await);
         show("Т6 dex_executor_quote", &b.dex_executor_quote().await);

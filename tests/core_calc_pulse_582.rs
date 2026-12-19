@@ -8,10 +8,11 @@
 //! node.queue_load 8792 (tests/data/calcstop_582/queue_load_8792_1219.txt, 12:44:03): Quote выдан после 109 402 мс —
 //! значит, в ту минуту старейший ждал дольше T = 15 000 мс (profit.calc_timeout_ms бота 8792) и R5 сработал бы
 //! (запись даёт макс. ожидание ВЫДАННЫХ, снимок — текущего старейшего: это вывод, не равенство). Тест ставит ждущего
-//! на столько же за тяжёлым местом очереди и проверяет снимок и правило.
+//! на столько же за занятым местом очереди и проверяет снимок и правило. Вторая запись 8792 (eth_bot_queue_report_1219.txt,
+//! 12:22–13:50): среднее ожидание Check за минуту до 192 402 мс — тот же вывод для Check.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core::{calc_pulse, calc_pulse_text, cycle_pulse}, arb::venues::bsc_dex::node::queue,
-//! arb::gateway::{urgency, wait_board}, tests/data/calcstop_582.
+//! arb::gateway::{urgency, wait_board}, tests/data/calcstop_582 (обе записи).
 
 use std::time::Duration;
 
@@ -102,5 +103,37 @@ async fn queue_snapshot_fires_r5() {
     let cur = Pulse { queues: vec![("eth_dex".into(), snap)], ..Default::default() };
     let hits = judge(&Pulse::default(), &cur, N, T);
     assert!(matches!(hits.as_slice(), [Hit::QueueOld { class: 2, .. }]), "{hits:?}");
+    q.abort();
+}
+
+/// R5 по второй записи 8792 (eth_bot_queue_report_1219.txt, 12:22–13:50): наибольшее СРЕДНЕЕ ожидание Check за минуту
+/// (13:16:03, 192 402 мс) больше T — значит, старейший ждал ещё дольше и R5 сработал бы в каждой такой минуте; снимок
+/// настоящей очереди с ждущим Check столько же — правило срабатывает.
+#[tokio::test(start_paused = true)]
+async fn queue_snapshot_fires_r5_on_second_record() {
+    let p = format!("{}/tests/data/calcstop_582/eth_bot_queue_report_1219.txt", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let worst = text
+        .lines()
+        .filter(|l| l.contains("| Check "))
+        .filter_map(|l| l.split("| Check ").nth(1)?.split_whitespace().next()?.parse::<u64>().ok())
+        .max()
+        .expect("строки node.queue_load");
+    let minutes_over_t = text
+        .lines()
+        .filter_map(|l| l.split("| Check ").nth(1)?.split_whitespace().next()?.parse::<u64>().ok())
+        .filter(|ms| *ms > T.as_millis() as u64)
+        .count();
+    assert!(minutes_over_t > 0, "минут со средним ожиданием Check > T нет");
+    let waited = Duration::from_millis(worst);
+    let pace = Pace::default();
+    pace.take(C::Background, waited * 2, 0.0).await;
+    let p2 = pace.clone();
+    let q = tokio::spawn(async move { p2.take(C::Check, Duration::from_millis(1), 0.0).await });
+    tokio::time::sleep(waited).await;
+    let snap = pace.snapshot();
+    let cur = Pulse { queues: vec![("eth_dex".into(), snap)], ..Default::default() };
+    let hits = judge(&Pulse::default(), &cur, N, T);
+    assert!(matches!(hits.as_slice(), [Hit::QueueOld { class: 1, .. }]), "{hits:?}");
     q.abort();
 }

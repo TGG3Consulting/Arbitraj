@@ -45,7 +45,9 @@ mod tests {
         // Только тело SendCfg::read: ladder_cfg (лестница отмен legacy, решение 496) читает надбавку и число отмен
         // напрямую законно — у eip1559_l1 лестницы нет (ladder_of → None).
         let all = include_str!("tx.rs");
-        let start = all.find("pub fn read(ctx: &Ctx) -> GatewayResult<Self>").unwrap();
+        let start = all
+            .find("pub fn read(ctx: &Ctx) -> GatewayResult<Self>")
+            .unwrap();
         let end = start + all[start..].find("fn ladder_of(").unwrap();
         let src = &all[start..end];
         for name in L1_UNUSED {

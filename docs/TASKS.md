@@ -6560,7 +6560,21 @@
   сухие сделки «через исполнитель» делать на нём.
   (5) Адреса для настроек — docs/OWN_NODE_SWITCH.md.
 - **«122 X (нативный BNB в стейблсвапах)» — открытое.** (1) Независимое ревью безопасности контракта (receive, bnbFrom,
-  _stableBnb, _sweepBnb — contracts/README.md, «Безопасность»). (2) Сухая сделка «через исполнитель» через Lista
+  _stableBnb, _sweepBnb — contracts/README.md, «Безопасность»). **П. 1 — ревью сделано (ветка misc/tails, 19.12; контракт
+  не менялся, правка не требуется):** contracts/ArbExecutor.sol — `receive` (L708-L710) пускает только `bnbFrom`; все
+  11 мест, где `bnbFrom` ≠ 0 (L392, L546, L553, L590, L597, L622, L634, L671, L680, L1019, L1037), — внутри `execute` /
+  `executeNative` (только владелец, замок `locked`), на время одного внешнего вызова и сброс сразу после; откат вызова
+  откатывает всю транзакцию — «зависшего» `bnbFrom` нет (transient и так стирается в конце транзакции). Повторный вход
+  из пула / обёртки / ядра Ekubo во время окна: `_pay` и unlockCallback/lockAcquired требуют `expPool` (у этих шагов 0),
+  `execute` — владельца и `locked` → откат. Тело `receive` — TLOAD + сравнение (замер в README: 203 / 314 газа при
+  стипендии 2300). Замечания (не уязвимости, владелец задаёт шаг сам): (а) ветка `bnbIn` у `_stableBnb` / `_curveEth` /
+  `_fluid` (nat = 1) / `_shell` (nat = 1) не сверяет, что `withdraw(amount)` реально принёс `amount` BNB: при `tokenIn` —
+  не обёртке и постороннем BNB на контракте `exchange{value}` потратил бы посторонний BNB (он и так ушёл бы владельцу в
+  `_sweepBnb`; бот ставит `tokenIn` = dex.native_wrapped, итог — minOut). Если нужно, в следующей версии исполнителя —
+  `require(разность баланса вокруг withdraw == amount)`, как в `_unwrapAll`; (б) `bnbFrom` = `liq` (Fluid) / `core`
+  (Ekubo) / `ocean` (Shell) берутся из данных шага — доверие владельцу, как и к `pool`; (в) условие README «владелец —
+  обычный EOA» актуально: на BSC EIP-7702 включён хардфорком Pascal (20.03.2025) — кошелёк-владелец не делегировать,
+  иначе код с откатом приёма BNB остановит `_sweepBnb` (и все `execute`). (2) Сухая сделка «через исполнитель» через Lista
   slisBNB/BNB 0x3DcEA6AFBA8af84b25F1f8947058AF1ac4c06131 в обе стороны (docs/OWN_NODE_SWITCH.md, шаг 5). (3) На узле —
   `coins(0)`, `coins(1)`, `bnb_gas()` пулов Pancake WBNB-stkBNB 0x0b03e3d6Ec0c5e5bBf993dED8D947C6fb6eEc18D и BNBx-BNB
   0x9c138bE1D76ee4C5162E0fe9D4eEA5542a23D1bD (по SDK — WBNB, не 0xEeee…) и `bnb_gas()` Lista (по умолчанию 4029);

@@ -37,6 +37,8 @@ pub struct Inner {
     pub settlement: super::settlement_unit::Book,
     /// Решение 561: числа venue.ticker_units, символы токенов, отметки отказов по единице тикера (ticker_unit.rs).
     pub units561: super::ticker_unit::Memory,
+    /// Решение 579: учёт прикрепления Площадки DEX (place_attach.rs).
+    pub place579: super::place_attach::Memory,
     pub live: Live,
     pub(crate) duty: crate::notify::duty::Bus,
     pub market: RwLock<MarketState>,
@@ -278,6 +280,7 @@ impl Inner {
         Inner {
             settlement: Default::default(),
             units561: Default::default(),
+            place579: Default::default(),
             live: Live::new(deps.buffer),
             duty: Default::default(),
             busy_calc: super::busy_calc::State::new(deps.buffer),

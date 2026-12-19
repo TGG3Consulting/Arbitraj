@@ -368,6 +368,19 @@ pub trait Venue: Send + Sync {
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()>;
 
+    /// Решение 579: прикрепить Площадку DEX — голова, канал ядра, кошельки, чаевые, книги RFQ без рыночной подписки
+    /// (venues/bsc_dex/place.rs). Ядро зовёт у живой площадки DEX при смене пары (жива, cexless) — core/place_attach.rs;
+    /// cexless — у сети нет живой биржи со строкой маппинга на этой DEX. Принимает: канал событий ядра, cexless.
+    /// По умолчанию (биржи) — Ok, ничего. Ошибок у bsc_dex нет.
+    async fn attach_place(&self, _out: mpsc::Sender<MarketEvent>, _cexless: bool) -> GatewayResult<()> {
+        Ok(())
+    }
+
+    /// Решение 579: открепить Площадку DEX (площадка выключена). По умолчанию — Ok, ничего. Ошибок у bsc_dex нет.
+    async fn detach_place(&self) -> GatewayResult<()> {
+        Ok(())
+    }
+
     /// Котировка на объём по текущим данным (стакан по уровням, пул по содержимому).
     /// Принимает: монету, сторону, количество. Возвращает: Quote. Ошибки: нет данных, данные устарели.
     async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote>;

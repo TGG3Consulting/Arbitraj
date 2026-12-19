@@ -223,9 +223,17 @@ async fn note(ctx: &Ctx, nets: Option<&Networks>, p: &Parsed) {
         &p.fee_unknown,
         "сети BSC с комиссией вывода не fixed (circulated / ratio — как считает HTX, не описано: вывода нет)",
     );
+    // Решение 431 (ж), 585: неоднозначные сети BSC — «тикер» (текст прежний), других своих сетей — «тикер/сеть»
+    // (networks_parse.rs) — отдельной строкой со своим текстом.
+    let (other, bsc): (Vec<String>, Vec<String>) =
+        p.ambiguous.iter().cloned().partition(|x| x.contains('/'));
     add(
-        &p.ambiguous,
+        &bsc,
         "у монеты несколько сетей с именем сети BSC — сеть BSC не берётся",
+    );
+    add(
+        &other,
+        "у монеты несколько сетей с именем своей сети (тикер/сеть) — эта сеть не берётся",
     );
     if ctx.text("venue.contract_field").is_err() {
         lines.push(

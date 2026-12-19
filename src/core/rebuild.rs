@@ -32,7 +32,9 @@ pub async fn run(core: Core) {
 }
 
 /// Настройки, от которых зависит справочник: их изменение — всегда толчок пересборки.
-const REGISTRY: [&str; 15] = [
+/// Имена своих сетей биржи (venue.bsc_network и gateway/own_nets.rs OTHER — Arbitrum, Base, Ethereum; решения 431, 585
+/// п. 431 (з)) — не здесь, а в retry_on через own_nets::affects: новая сеть = одна правка в own_nets.rs.
+const REGISTRY: [&str; 11] = [
     "coin.",
     "cex_cex.",
     "tax.",
@@ -41,12 +43,6 @@ const REGISTRY: [&str; 15] = [
     // Решение 214: биржа ↔ биржа у площадки.
     "venue.cex_cex",
     "venue.quote_asset",
-    "venue.bsc_network",
-    // Решение 431: имя сети Arbitrum у биржи (gateway/own_nets.rs OTHER) — справочник по сетям.
-    "venue.arbitrum_network",
-    // Аудит 28.11.2026: имена сетей Base и Ethereum у биржи (settings/catalog/base.rs, gateway/own_nets.rs) — так же.
-    "venue.base_network",
-    "venue.ethereum_network",
     "venue.symbols_stale_s",
     "dex.intermediate_",
     "dex.settlement_contract",
@@ -84,7 +80,9 @@ pub async fn watch_settings(core: Core) {
 /// Нужна ли пересборка после изменения настройки `name`: настройка справочника или есть неудавшаяся подписка.
 /// Ошибок нет.
 pub fn retry_on(name: &str, any_failed: bool) -> bool {
-    any_failed || REGISTRY.iter().any(|p| name.starts_with(p))
+    any_failed
+        || REGISTRY.iter().any(|p| name.starts_with(p))
+        || crate::gateway::own_nets::affects(name)
 }
 
 /// Пересобирает справочник и чёрный список, публикует итог, обновляет подписки площадок.

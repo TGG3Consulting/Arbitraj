@@ -1806,6 +1806,7 @@ id Basin у GeckoTerminal НЕ сверен (api.geckoterminal.com из сред
 | `zeroex.firm_target` | Venue eth_dex | `0x0000000000001ff3684f28c67538d4d072c22734 0x99f5e8edaceacfdd183eb5f1da8a7757b322495b80cf7928db289a1b1a09f799` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
 | `zeroex.settler_registry` | Venue base_dex | `0x00000000000004533fe15556b1e086bb1a72ceae 0x66139d772b392067ed16463c9a9f0c57c9332f9efaa80c6732917a66143942da 0x0e992c001e375785846eeb9cd69411b53f30f24b 0xe7879b4fe90d1a1061858d8e8a5f6a3b02c177a53747f4496ba368dceea6d26d` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
 | `zeroex.settler_registry` | Venue eth_dex | `0x00000000000004533fe15556b1e086bb1a72ceae 0x66139d772b392067ed16463c9a9f0c57c9332f9efaa80c6732917a66143942da 0xc07920cde8d4914302605deee32d744e6328ff9e 0xb7aab223f329013414eceae549574307326dfed15bc3570faf7ba3774d00c783` | tests/data/first_run_dex_2026-11-26/keyed_quote_endpoints.json |
+| `dex.tick_words` | Venue eth_dex | Задаёт владелец: то же значение, что для V3/CL сети (слов битмапа тиков вокруг текущего). Решение 581: у Ambient — окно слов terminus для формулы calcImpact (на записи 19.12 ETH/USDC и ETH/USDT poolIdx 420 до 10 ETH хватает ±2); не задана — Ambient на лесенке, как раньше | src/venues/bsc_dex/pools/ambient_formula.rs, docs/DECISIONS.md (581 п. 8), tests/data/qpause_581_ambient |
 <!-- o68:end -->
 
 ## Поиск вытесненной транзакции в Base и Ethereum

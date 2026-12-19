@@ -190,4 +190,8 @@ follow_wait_max_ms обязательна с С-2б-5 — сняли на ход
   47,74 % от квотера = +91 % от нашего — такие стороны остаются на паузе, Р2-Н5).
 - Пауза, известная до перезапуска, «ПАУЗА» заново не шлёт (venue_state `quoter_paused`); вход в «в нашу сторону» — журнал
   `dex.quoter_favour`, без Telegram.
+- Этап 2 (qpause/581-stage2): LLAMMA v1, Fluid Lite (и внешняя цена центра), YieldBasis VirtualPool, Ambient — формула на
+  доказанной стороне без новых настроек; Ambient берёт окно `dex.tick_words` области `eth_dex` (то же, что у V3; проверить, что
+  задана — не задана: Ambient на лесенке). Новые чтения на пул за чтение лесенки: LLAMMA +12 в пачке и +1 eth_call, Fluid Lite
+  +3 слота (+2 при внешней цене центра), YieldBasis VirtualPool +3, Ambient +3 eth_call — смотреть нагрузку узла 8792.
 

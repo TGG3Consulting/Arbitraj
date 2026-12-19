@@ -3,7 +3,7 @@
 //! Ethereum (блок 26 494 988): Т1 — покупки кошельков: выход бота = nominal у 73 оплаченных, отказ у 8 отказов кассы
 //! (Н12: сравнение с nominal, не с credit, только ноги покупки); Т2 — пара UNI/WETH 0xe24b…: сторона WETH (касса 0)
 //! мертва во всех потребителях, сторона UNI жива; Т4 — вид и флаги, ловушка Bakery; Т5 — пакетный путь, Sync,
-//! CREATE2 всех 83 пар, снимок из ответов пачки; Н1 — неизменная пара на новой голове не меняет поколение состояния.
+//! CREATE2 всех 83 пар, снимок из ответов пачки; Н-П1 — признаки отката выплаты на ответах узла записи; Н1 — неизменная пара на новой голове не меняет поколение состояния.
 //! Кто вызывает: cargo test.
 //! От чего зависит: tests/router_ledger_common, arb::venues::bsc_dex::{pools, quote}. Моков нет.
 
@@ -135,4 +135,30 @@ fn n1_same_answers_next_head_same_generation() {
     s.cash[0] -= U256::ONE;
     s.cap[0] = s.cash[0];
     assert!(!state_gen::same(&a, &b));
+}
+
+/// Н-П1 (повтор критики 580): признак «откат выплаты держателя» журнала dex.router_ledger (exec/ledger_exec.rs) — на ответах
+/// узла записи кошельков: да — ровно у 8 отказов кассы (выход > кассы Router02: Redeem failed, redeemTokens zero,
+/// TransferHelper: TRANSFER_FAILED); нет — у INSUFFICIENT_OUTPUT_AMOUNT и откатов разрешения/котировки продажи.
+#[test]
+fn np1_payout_markers_on_recorded_node_errors() {
+    let (d, w) = (rl::registry(), rl::wallets());
+    let (mut yes, mut no) = (0, 0);
+    for row in w["wallets"].as_array().unwrap() {
+        let m = rl::pool(&d, row["pool"].as_str().unwrap());
+        for (leg, input) in [("buy", true), ("sell", false)] {
+            let x = &row[leg];
+            let msg = match x["stage"].as_str() {
+                Some("settlement") => x["error"]["message"].as_str().unwrap(),
+                Some("allowance_or_quote") => x["result"][0]["error"]["message"].as_str().unwrap(),
+                _ => continue,
+            };
+            let t = m["tokens"].as_array().unwrap();
+            let out = t.iter().find(|v| (**v == row["input"]) != input).unwrap();
+            let refused = x["stage"] == "settlement" && rl::units(&x["nominal"]) > rl::cash(&d, out);
+            assert_eq!(arb::venues::bsc_dex::exec::ledger_exec::ledger_payout(msg), refused, "{msg}");
+            if refused { yes += 1 } else { no += 1 }
+        }
+    }
+    assert_eq!((yes, no), (8, 38));
 }

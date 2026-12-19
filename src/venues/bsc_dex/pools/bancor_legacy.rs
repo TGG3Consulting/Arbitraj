@@ -206,5 +206,6 @@ pub(super) async fn single(
         fee_ppm,
         balances: [b0, b1],
         levels: Default::default(),
+        exact: [false; 2],
     })
 }

@@ -11,6 +11,7 @@ pub mod deli_cl;
 mod deli_cl_tests;
 pub mod temple;
 pub mod ledger;
+pub mod bancor21;
 pub mod dagrow;
 pub mod surge;
 pub mod antfarm;

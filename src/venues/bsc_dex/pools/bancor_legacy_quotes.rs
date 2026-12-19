@@ -1,10 +1,12 @@
 //! Лестницы по двум сторонам из rateByPath исходного Network при одном состоянии конвертера.
+//! Решение 581 (А): по ним же — доказательство точной формулы стороны (math/bancor21.rs proven → state.exact).
 use super::{
     bancor_legacy::{self, ILegacy},
     families::Family,
     ladder_counter, nami_batch as batch,
     registry::Registry,
 };
+use crate::venues::bsc_dex::math::bancor21;
 use crate::{
     core::types::{LadderPoint, PoolState, bancor_legacy::BancorLegacyState},
     gateway::errors::{ErrorCode, GatewayResult},
@@ -93,5 +95,13 @@ pub(super) async fn load(
     reverse.sort_unstable();
     reverse.dedup();
     state.levels[1 - i] = levels(ctx, &state, 1 - i, &reverse, at).await?;
+    // Решение 581 (А): формула контракта доказывается на точках ЭТОГО чтения (тот же `at`); порог годной точки —
+    // ⌈100 / dex.quoter_max_diff_pct⌉ единиц (решение 393); допуск не задан — доказательства нет, хорда (Р2-Н2).
+    let min_out = crate::venues::bsc_dex::quote::side_fit::min_units(ctx).ok();
+    state.exact = [0, 1].map(|side| {
+        min_out.is_some_and(|m| {
+            bancor21::hops(&state, side).is_some_and(|h| bancor21::proven(&h, &state.levels[side], m))
+        })
+    });
     Ok(PoolState::BancorLegacy(Box::new(state)))
 }

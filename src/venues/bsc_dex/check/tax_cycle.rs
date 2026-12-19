@@ -54,6 +54,8 @@ pub async fn taxes(
     usdt: Address,
     (queue, pass_queue): (Queue, Queue),
 ) {
+    // Решение 583 (C): сводка хода пробы раз в check.progress_log_s — пока жив этот цикл (check/tax_progress.rs).
+    let _progress = super::tax_progress::start(&p);
     // Решение 563 (Н7): у вселенной — только токены отобранных кругов (pools/only.rs); у рынка — все.
     for (addr, ticker) in coins.iter().filter(|(a, _)| p.keeps_token(a)) {
         // Решение 159 (Тигран 05.11): цикл перезапускается при каждой пересподписке (смена списка монет — например,

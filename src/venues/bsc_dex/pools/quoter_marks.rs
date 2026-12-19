@@ -19,6 +19,7 @@
 //! реестра растёт (кэш графа, graph_cache.rs) и пул попадает в набор фонового владельца графа (graph_changes.rs), пара
 //! пересобирается.
 //! Решение 583 (F): в той же отметке — бит fail стороны (Some(Err) или пауза, fail): граф не берёт отказанную сторону
+//! (graph_top.rs); переход None → fail будит пересборку пары один раз (всплеск после старта — в сводке dex.check_progress).
 //! Кто вызывает: pools/registry.rs (поле и доступ), check/quoter_one.rs (запись), pools/graph.rs, pools/graph_eval.rs
 //! (чтение), pools/registry_frozen.rs (копия на момент снимка).
 //! От чего зависит: core/types (PoolRef, Side), rust_decimal.

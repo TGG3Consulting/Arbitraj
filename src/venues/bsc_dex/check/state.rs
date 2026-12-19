@@ -8,6 +8,8 @@
 //! От чего зависит: core/types (CoinCheck, PoolCheck, PoolRef, Side), check/deal_taxes.rs (DealTax, Overlay).
 //! Решение 572 (этап 2 DEX ↔ DEX): peer — рыночные итоги у итогов вселенной (check/state_peer.rs): налоги монеты, факты
 //! пула и сверка с квотером при промахе своего читаются у рынка; поколение = своё + рыночное. У рынка peer = None.
+//! Решение 583: want — приоритет пробы (check/probe_want.rs), progress — счётчики хода пробы (check/tax_progress.rs);
+//! у снимка (pinned) — те же (общие Arc).
 //! Настройки: нет.
 //! Решение 352: поколение итогов (generation) — растёт на каждую запись налогов монеты и фактов пула (эпоха котировки,
 //! signal_epoch.rs).
@@ -115,12 +117,24 @@ pub struct Checks {
     pub(super) peer: Option<Arc<Checks>>,
     /// Решение 583 (B): приоритет пробы — «ждёт» отбора кругов и рёбра графа (check/probe_want.rs).
     pub(super) want: Arc<super::probe_want::Want>,
+    /// Решение 583 (C): счётчики хода пробы (check/tax_progress.rs).
+    pub(super) progress: Arc<super::tax_progress::Progress>,
 }
 
 impl Checks {
     /// Решение 583 (B): приоритет пробы площадки (check/probe_want.rs). Ошибок нет.
     pub fn want(&self) -> &super::probe_want::Want {
         &self.want
+    }
+
+    /// Решение 583 (C): счётчики хода пробы (check/tax_progress.rs). Ошибок нет.
+    pub fn progress(&self) -> &super::tax_progress::Progress {
+        &self.progress
+    }
+
+    /// То же, общий указатель (задача-сводка держит Weak). Ошибок нет.
+    pub fn progress_arc(&self) -> Arc<super::tax_progress::Progress> {
+        self.progress.clone()
     }
 
     /// Записывает проверку монеты — по адресу контракта (решение 211). Монета без адреса не записывается: налоги
@@ -239,6 +253,7 @@ impl Checks {
             // Решение 572: рыночные итоги вселенной — те же (у рынка None).
             peer: self.peer.clone(),
             want: self.want.clone(),
+            progress: self.progress.clone(),
         }
     }
 

@@ -98,7 +98,18 @@ pub async fn check(
     let mut pass = Pass::default();
     // Балансы источников пробы — один раз на проход (check/taxes_util.rs).
     let sources = Sources::default();
-    for (i, (addr, ticker)) in list.iter().enumerate() {
+    // Решение 583 (B): порядок — ярусы приоритета пробы (check/probe_want.rs), каждая монета ровно раз.
+    let mut order = super::probe_want::Order::new(p, list, usdt).await;
+    // Решение 583 (C): ход прохода больше одной монеты — в сводку dex.check_progress (check/tax_progress.rs).
+    let big = list.len() > 1;
+    if big {
+        p.checks.progress().pass(order.total());
+    }
+    while let Some((addr, ticker)) = order.next(p) {
+        let (addr, ticker) = (&addr, &ticker);
+        if big {
+            p.checks.progress().coin();
+        }
         let first = firsts.contains(addr);
         let left = p.loading.pending(p, *addr);
         // Уточнение решения 63 (живой бот 29.11.2026): есть прочитанный пул для пробы — проверка сразу через него,

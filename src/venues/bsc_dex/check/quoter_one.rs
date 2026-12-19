@@ -176,7 +176,10 @@ pub async fn run_one(
         m | if ok { bit(s) } else { 0 } | if bad { fail(s) } else { 0 }
     });
     p.checks.update_pool(r, |f| f.quoter = now);
+    // Решение 583 (Н8): новый бит fail — в счётчик всплеска (check/tax_progress.rs, сводка dex.check_progress).
     if verified & !p.reg.verified().get(r) & (fail(Side::Buy) | fail(Side::Sell)) != 0 {
+        p.checks.progress().fail_new();
+    }
     p.reg.set_verified(r, verified);
     Some(res)
 }

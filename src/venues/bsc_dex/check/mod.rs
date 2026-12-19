@@ -85,6 +85,7 @@ pub mod state_peer;
 pub mod tax_cycle;
 pub mod tax_deep;
 pub mod tax_pass;
+pub mod tax_progress;
 pub mod tax_wait;
 pub mod tax_wallet;
 pub mod taxes;

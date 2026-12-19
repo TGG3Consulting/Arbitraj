@@ -53,7 +53,8 @@ pub async fn all(
             Ok(d) => (Some(d), None),
             Err(why) => (None, Some(why)),
         };
-        let q = checks.pool(&r).quoter;
+        let f = checks.pool(&r);
+        let (gas, q) = (super::super::check::tax_progress::gas_line(&f), f.quoter);
         // Решение 339: пул не прочитался — причина и когда следующее чтение (pool_fail.rs). Считается до переноса `r`.
         let fail_note = reg
             .fails()
@@ -84,7 +85,7 @@ pub async fn all(
                 .into_iter()
                 .chain(q.buy_note.as_ref().map(|n| format!("покупка: {n}")))
                 .chain(q.sell_note.as_ref().map(|n| format!("продажа: {n}")))
-                .chain(q.memory.clone())
+                .chain(q.memory.clone()).chain(Some(gas)) // решение 583 (C): газ пробы (check/tax_progress.rs)
                 .chain(fail_note)
                 .chain(pass)
                 .chain(super::v2_router_fee::detail(ctx, reg, &e))

@@ -338,6 +338,9 @@
     другой сети: id «0x…@arbitrum» (51 знак) + длинный id биржи (poloniex — 8) = 65 байт > 64 (предел callback_data,
     acts::keyboard): по коду notify/acts.rs (шапка, keyboard) такой кнопки нет — в тексте «только в интерфейсе»; кнопка
     теряется только у бирж с id длиннее 7 знаков. Короткий вид данных кнопки — отдельной задачей. Решение 487 (сети в id).
+    **ЗАКРЫТО (ветка misc/tails):** короткий вид — адрес без «0x» в данных кнопок oe / ub (notify/acts_e.rs short_coin,
+    при нажатии full_coin в press_event_coin.rs; старые кнопки «0x…» разбираются как раньше): poloniex + «0x…@ethereum» —
+    63 байта. Тест tests/notify_open_entry_487.rs.
   - T487-05 Не монета в id, но без сети: пара venue_dir («bingx:cex_dex») — лимиты, просадка, closure_share
     направлений BingX → DEX BSC и BingX → DEX Arbitrum сольются (TASKS блок 430, п. а). Решение 487 (сети в id): не
     делалось.

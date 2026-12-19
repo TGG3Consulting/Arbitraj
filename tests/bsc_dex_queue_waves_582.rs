@@ -44,8 +44,11 @@ fn row(time: &str) -> (f64, f64, f64, f64, f64) {
     (nums[0], nums[1], nums[2], nums[3], nums[6])
 }
 
-/// Один запрос: приход, место, запись (класс, приход, ожидание).
-fn request(p: &Pace, class: C, sh: Shares, dy: Dynamic, log: &Arc<Mutex<Vec<(C, Instant, Duration)>>>) {
+/// Запись запросов: (класс, приход, ожидание).
+type Log = Arc<Mutex<Vec<(C, Instant, Duration)>>>;
+
+/// Один запрос: приход, место, запись в журнал теста.
+fn request(p: &Pace, class: C, sh: Shares, dy: Dynamic, log: &Log) {
     let (p, log) = (p.clone(), log.clone());
     tokio::spawn(async move {
         let at = Instant::now();
@@ -62,7 +65,7 @@ async fn steady_demand_gives_steady_check_1253() {
     let sh = Shares { background: BG_SHARE, verify: 0.0, grace: Some(GRACE) };
     let dy = Dynamic { base_rps: rate, adapt: None, window: Some(WINDOW) };
     let pace = Pace::default();
-    let log: Arc<Mutex<Vec<(C, Instant, Duration)>>> = Arc::default();
+    let log: Log = Arc::default();
     let t0 = Instant::now();
     // Хвост Check по Литтлу: ожидание ср. × выдача / вес.
     let tail = (check_wait_ms / 1000.0 * check / W as f64).round() as usize;
@@ -96,7 +99,7 @@ async fn steady_demand_gives_steady_check_1253() {
     assert!(tail_done.is_some_and(|d| d - t0 <= bound), "хвост: {:?} > {bound:?}", tail_done.map(|d| d - t0));
     // (2) после хвоста: выдача Check по секундам — в пределах ±50 % спроса, ожидание ≤ grace + 50 мс.
     let from = t0 + bound;
-    let mut per_s = vec![0.0; STEADY_S];
+    let mut per_s = [0.0; STEADY_S];
     for (c, at, w) in log.iter().filter(|(c, at, _)| *c == C::Check && *at >= from) {
         let s = (*at + *w - from).as_secs() as usize;
         if s < STEADY_S {

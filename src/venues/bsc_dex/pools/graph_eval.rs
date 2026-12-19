@@ -62,7 +62,8 @@ pub fn eval(
         usable: Decimal::ZERO,
         sides: Default::default(),
     };
-    if !e.valid || e.asleep || !e.family.graphable {
+    // Решение 583 (G): пулы выключенной DEX (dex.pool_enabled = нет) в граф не идут (pools/dex_off.rs).
+    if !e.valid || e.asleep || !e.family.graphable || super::dex_off::off(ctx, e.family.id) {
         return rec;
     }
     // Решение 572: служебные поля пула рынка у вселенной — у владельца (registry_peer.rs).

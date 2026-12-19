@@ -65,6 +65,10 @@ pub async fn run_one(
     if !e.valid {
         return None;
     }
+    // Решение 583 (G): DEX выключена на лету (dex.pool_enabled = нет) — квотер не зовётся, итог прежний (pools/dex_off.rs).
+    if super::super::pools::dex_off::off(&p.ctx, e.family.id) {
+        return Some(p.checks.pool_arc(r).quoter.combined());
+    }
     let dec = usdt_decimals(p).await;
     // Решение 261: голова H и пул, прочитанный на ней, — один раз на пул, лениво (первая глубокая сторона с заданными
     // настройками, check/quoter_verify.rs).

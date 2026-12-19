@@ -174,7 +174,8 @@ pub fn build_measured(
     for e in snap {
         // graphable, не tradable (решение 82): V2-форк входит в граф для поиска/сигналов, хотя авто-сделкой не
         // исполняется (допуск к сделке — quote/graph_route::executable). Исключены недостоверные, спящие и не-graphable.
-        if !e.valid || e.asleep || !e.family.graphable {
+        // Решение 583 (G): и пулы выключенной DEX (dex.pool_enabled = нет, pools/dex_off.rs).
+        if !e.valid || e.asleep || !e.family.graphable || super::dex_off::off(ctx, e.family.id) {
             continue;
         }
         // Глубина на живом состоянии; не посчиталась (расчёт по состоянию пула невозможен, нет курса встречного

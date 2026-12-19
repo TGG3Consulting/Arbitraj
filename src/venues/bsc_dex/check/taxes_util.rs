@@ -3,6 +3,7 @@
 //! круг проходит, — решение 393; порядок V2 → V3 → V4), налог в
 //! процентах по паре «отправлено / дошло» и выбор источника встречного токена для пробы. Налоги пула по замеру пробы и
 //! налоги монеты по пулам — check/pool_taxes.rs (решение 146).
+//! Решение 583 (G): пулы выключенной DEX (dex.pool_enabled = нет) не пробуются (pools/dex_off.rs).
 //! Кто вызывает: check/taxes.rs, check/pool_taxes.rs, check/service_tax_calls.rs.
 //! От чего зависит: pools/registry.rs, node/call.rs, num.rs, quote/select.rs, quote/side_fit.rs.
 //! Настройки: через quote/select.rs — dex.min_pool_liquidity_usd; через quote/side_fit.rs — check.probe_usdt,
@@ -129,7 +130,9 @@ pub fn probe_pools(
 ) -> GatewayResult<(Vec<ProbePool>, Vec<String>, Vec<String>)> {
     let (mut pools, mut env, mut shallow) = (Vec::new(), Vec::new(), Vec::new());
     // Решение 211: пулы монеты — по адресу контракта.
-    for e in reg.by_coin(coin).into_iter().filter(|e| e.valid) {
+    // Решение 583 (G): пулы выключенной DEX (dex.pool_enabled = нет) не пробуются (pools/dex_off.rs).
+    let on = |e: &Entry| e.valid && !super::super::pools::dex_off::off(ctx, e.family.id);
+    for e in reg.by_coin(coin).into_iter().filter(on) {
         let label = super::super::pools::depth_book::label(&e.pool.reference);
         match select::deep_side(ctx, reg, tokens, &e, usdt_dec, select::Need::Both) {
             Ok(None) => pools.push((e, None)),

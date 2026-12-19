@@ -35,6 +35,8 @@ pub mod queue_store;
 pub mod queue_watch;
 pub(super) mod scaled_credit;
 pub mod signer;
+#[cfg(feature = "rec579")]
+pub mod signer_watch;
 pub mod transfer;
 pub mod transfer_cost;
 pub mod transfer_status;

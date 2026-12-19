@@ -7,6 +7,7 @@
 //! (ecdsa SigningKey: Drop → zeroize), Debug печатает только адрес (alloy LocalSigner), Watch без Debug/Serialize/Clone.
 //! Кто вызывает: wallet/balances.rs, wallet/nonce.rs, wallet/approve.rs, wallet/transfer.rs, exec/*, connection.rs.
 //! От чего зависит: ctx.rs, ctx_wallet.rs (кошелёк счёта, секреты), alloy (signer-local, consensus, network, eips).
+//! Решение 579 (только сборка с фичей rec579): адрес «только для чтения» записи — wallet/signer_watch.rs.
 //! Настройки: нет. Секрет: ключ кошелька счёта (имя — у записи кошелька, решение 132; docs/SECURITY.md).
 //!
 //! Подпись — EIP-155 (защита от повтора в другой сети: узел BSC принимает по RPC только такие —
@@ -34,6 +35,11 @@ pub struct SignedTx {
 /// секрета (64 hex-знака, можно с 0x). Ошибки: SecretsLocked, NotConfigured (кошелька нет, ключ не введён или не в
 /// формате ключа — без показа самого ключа).
 pub fn signer(ctx: &Ctx) -> GatewayResult<PrivateKeySigner> {
+    // Решение 579 (Р5-Б2): сборка записи с адресом «только для чтения» — подписи нет, секреты не читаются.
+    #[cfg(feature = "rec579")]
+    if super::signer_watch::address().is_some() {
+        return Err(ctx.err(ErrorCode::NotApplicable, "запись: подписи нет"));
+    }
     let w = ctx.wallet()?;
     let key = ctx.vault.get(&w.secret).map_err(|e| ctx.tag(e))?;
     key.trim().parse::<PrivateKeySigner>().map_err(|_| {
@@ -49,6 +55,10 @@ pub fn signer(ctx: &Ctx) -> GatewayResult<PrivateKeySigner> {
 
 /// Адрес кошелька бота. Ошибки: как у signer.
 pub fn address(ctx: &Ctx) -> GatewayResult<Address> {
+    #[cfg(feature = "rec579")]
+    if let Some(a) = super::signer_watch::address() {
+        return Ok(a);
+    }
     Ok(signer(ctx)?.address())
 }
 

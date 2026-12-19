@@ -8,18 +8,19 @@
 //! узлов всех DEX (gateway/wait_board.rs). Правила за окно (judge): R1 — тики растут, а ни один пересчёт не кончился при
 //! идущих; R2 — идут расчёты кандидатов, ни один не кончился; R3 — поиск циклов идёт дольше N; R4 — у площадки все
 //! пересчёты окна отложены по сроку; R5 — старейший ждущий очереди узла ниже Trade ждёт дольше T (profit.calc_timeout_ms;
-//! не задан — N); R6 — старейшая живая отвязанная котировка старше N (Н20). Порог одно правило: N ≥ 4·T; меньше —
-//! одна запись Warn core.calc_pulse на пару (N, T).
+//! не задан — N); R6 — старейшая живая отвязанная котировка старше N (Н20); правила и подтверждение R4/R5 (Н3 критики
+//! реализации: две монеты или два окна подряд) — core/calc_pulse_rules.rs. Порог одно правило: N ≥ 4·T; меньше — одна
+//! запись Warn core.calc_pulse на пару (N, T).
 //! Тревога: Ok → Stalled — core.calc_stalled (журнал Warn и уведомление, цифры окна); пока Stalled — каждое окно пинок
 //! (И7): все ждущие мест счёта и очередей узла перепроверяют себя (места не выдаются, слоты не сбрасываются),
 //! запись core.calc_kick; Stalled → Ok — core.calc_resumed с длительностью. Одна тревога и одно восстановление на простой.
 //! Кто вызывает: core/engine.rs (run — задача при старте ядра), core/tick_sched.rs (tick, pass), core/cand_cap.rs
-//! (calc_begun, calc_done), core/signal_timeout_log.rs (dirs), tests/core_calc_pulse_582.rs (judge, Pulse).
-//! От чего зависит: core/{calc_pulse_text, cycle_pulse, signal_deadline, evaluate_order, engine}.rs,
+//! (calc_begun, calc_done), core/signal_timeout_log.rs (dirs), tests/core_calc_pulse_582.rs (Pulse).
+//! От чего зависит: core/{calc_pulse_rules, calc_pulse_text, cycle_pulse, signal_deadline, evaluate_order, engine}.rs,
 //! gateway/{cpu_budget, wait_board}.rs, settings (подписка на изменения), storage/journal.
 //! Настройки: profit.calc_stall_alert_s; profit.calc_timeout_ms (T, через evaluate_order::limit).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
@@ -31,6 +32,7 @@ use crate::gateway::cpu_budget::{self, CpuSnap};
 use crate::gateway::wait_board::{self, QueueSnap};
 use crate::settings::read::At;
 
+pub use super::calc_pulse_rules::{Hit, fire, judge};
 use super::cycle_pulse::{self, CycleSnap};
 use super::engine::Core;
 
@@ -41,6 +43,8 @@ static TICKS: AtomicU64 = AtomicU64::new(0);
 static PASS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static CALC: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 static DIRS: LazyLock<Mutex<BTreeMap<String, [u64; 2]>>> = LazyLock::new(Default::default);
+/// Н3: монеты с отложенными направлениями по площадке с прошлого снимка (снимок забирает и очищает).
+static LATE_COINS: LazyLock<Mutex<BTreeMap<String, BTreeSet<String>>>> = LazyLock::new(Default::default);
 
 /// Замок счётчиков направлений. Ошибок нет.
 fn dirs_lock() -> MutexGuard<'static, BTreeMap<String, [u64; 2]>> {
@@ -70,8 +74,14 @@ pub fn calc_done() {
     CALC[1].fetch_add(1, Ordering::Relaxed);
 }
 
-/// Итог прохода монеты по площадкам: посчитано, отложено по сроку (не начато, срезано). Ошибок нет.
-pub fn dirs(ready: &BTreeMap<String, usize>, late: &BTreeMap<String, (usize, usize)>) {
+/// Итог прохода монеты по площадкам: монета, посчитано, отложено по сроку (не начато, срезано). Ошибок нет.
+pub fn dirs(coin: &str, ready: &BTreeMap<String, usize>, late: &BTreeMap<String, (usize, usize)>) {
+    if !late.is_empty() {
+        let mut c = LATE_COINS.lock().unwrap_or_else(|p| p.into_inner());
+        for v in late.keys() {
+            c.entry(v.clone()).or_default().insert(coin.to_string());
+        }
+    }
     let mut m = dirs_lock();
     for (v, n) in ready {
         m.entry(v.clone()).or_default()[0] += *n as u64;
@@ -91,6 +101,8 @@ pub struct Pulse {
     pub calcs: (u64, u64),
     /// Площадка → [посчитано направлений, отложено по сроку].
     pub dirs: BTreeMap<String, [u64; 2]>,
+    /// Н3: площадка → разных монет с отложенными с прошлого снимка.
+    pub late_coins: BTreeMap<String, usize>,
     pub cycles: Vec<(String, CycleSnap)>,
     /// Живых отвязанных котировок DEX и возраст старейшей (Н19, Н20).
     pub detached: (usize, Option<Duration>),
@@ -106,67 +118,15 @@ pub fn snapshot() -> Pulse {
         passes: (ld(&PASS[0]), ld(&PASS[1])),
         calcs: (ld(&CALC[0]), ld(&CALC[1])),
         dirs: dirs_lock().clone(),
+        late_coins: std::mem::take(&mut *LATE_COINS.lock().unwrap_or_else(|p| p.into_inner()))
+            .into_iter()
+            .map(|(v, c)| (v, c.len()))
+            .collect(),
         cycles: cycle_pulse::snapshot(),
         detached: super::signal_deadline::detached(),
         queues: wait_board::snapshots(),
         cpu: cpu_budget::snapshot(),
     }
-}
-
-/// Сработавшее правило.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Hit {
-    /// R1: тиков за окно, пересчётов идёт.
-    NoPasses { ticks: u64, inflight: u64 },
-    /// R2: расчётов идёт.
-    NoCalcs { inflight: u64 },
-    /// R3: площадка, мс поиска циклов.
-    CycleLong { venue: String, ms: u64 },
-    /// R4: площадка, отложено за окно.
-    AllLate { venue: String, late: u64 },
-    /// R5: площадка, класс (номер в QueueSnap), мс старейшего.
-    QueueOld { venue: String, class: usize, ms: u64 },
-    /// R6: живых отвязанных, мс старейшей.
-    Detached { alive: usize, ms: u64 },
-}
-
-/// Правила за окно (см. шапку). Принимает: снимок начала и конца окна, окно N, срок T. Возвращает: сработавшие.
-/// Ошибок нет.
-pub fn judge(prev: &Pulse, cur: &Pulse, n: Duration, t: Duration) -> Vec<Hit> {
-    let mut hits = vec![];
-    let ticks = cur.ticks.saturating_sub(prev.ticks);
-    let passing = cur.passes.0.saturating_sub(cur.passes.1);
-    if ticks > 0 && passing > 0 && cur.passes.1 == prev.passes.1 {
-        hits.push(Hit::NoPasses { ticks, inflight: passing });
-    }
-    let calcs = cur.calcs.0.saturating_sub(cur.calcs.1);
-    if calcs > 0 && cur.calcs.1 == prev.calcs.1 {
-        hits.push(Hit::NoCalcs { inflight: calcs });
-    }
-    let n_ms = n.as_millis() as u64;
-    for (v, c) in &cur.cycles {
-        if let Some(ms) = c.running_ms.filter(|ms| *ms >= n_ms) {
-            hits.push(Hit::CycleLong { venue: v.clone(), ms });
-        }
-    }
-    for (v, [ready, late]) in &cur.dirs {
-        let [r0, l0] = prev.dirs.get(v).copied().unwrap_or_default();
-        if ready == &r0 && late > &l0 {
-            hits.push(Hit::AllLate { venue: v.clone(), late: late - l0 });
-        }
-    }
-    let t_ms = t.as_millis() as u64;
-    for (v, q) in &cur.queues {
-        if let Some((class, ms)) = q.oldest_below_trade().filter(|(_, ms)| *ms > t_ms) {
-            hits.push(Hit::QueueOld { venue: v.clone(), class, ms });
-        }
-    }
-    if let (alive, Some(age)) = cur.detached
-        && age >= n
-    {
-        hits.push(Hit::Detached { alive, ms: age.as_millis() as u64 });
-    }
-    hits
 }
 
 /// Окно N (profit.calc_stall_alert_s > 0). None — не задана: сторожа нет. Ошибок нет.
@@ -182,6 +142,7 @@ pub async fn run(core: Core) {
     let mut prev = snapshot();
     let mut since = Instant::now();
     let mut stalled: Option<Instant> = None;
+    let mut before: Vec<Hit> = vec![];
     let mut warned: Option<(Duration, Option<Duration>)> = None;
     loop {
         let Some(n) = window(&core) else {
@@ -201,8 +162,11 @@ pub async fn run(core: Core) {
             // Срок — от начала окна: смена любой настройки его не сдвигает.
             _ = tokio::time::sleep_until((since + n).into()) => {
                 let cur = snapshot();
-                let hits = judge(&prev, &cur, n, t.unwrap_or(n));
+                let raw = judge(&prev, &cur, n, t.unwrap_or(n));
+                // Н3: R4 и R5 — только подтверждённые (две монеты или два окна подряд).
+                let hits = fire(&raw, &before, &cur);
                 super::calc_pulse_text::step(&core, &mut stalled, &hits, (&prev, &cur), n).await;
+                before = raw;
                 (prev, since) = (cur, Instant::now());
             }
             r = rx.recv() => {

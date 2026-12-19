@@ -169,7 +169,6 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "wallet.executor_v1" => (WARN, "Исполнитель кошелька v1 — BNB через форки не торгуется"),
         "core.calc_stalled" => (RED, "Расчёты встали"),
         "core.calc_resumed" => (GREEN, "Расчёты снова идут"),
-        "core.signal_timeout" => (WARN, "Пересчёт монеты не уложился в срок"),
         "system.started" => (OK, "Бот запущен"),
         "system.stopped" => (STOP, "Бот остановлен"),
         "system.secrets_unlocked" => (OK, "Секреты разблокированы"),

@@ -28,6 +28,7 @@ pub mod busy_sum;
 pub mod buy_replan;
 pub mod calc_detail;
 pub mod calc_pulse;
+pub mod calc_pulse_rules;
 pub mod calc_pulse_text;
 pub mod calc_report;
 pub mod calc_steps;

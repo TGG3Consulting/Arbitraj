@@ -171,3 +171,29 @@ fn deferred_skips_signal_state() {
     }
 }
 
+
+/// Б1 критики реализации (суд): часть D не шлёт уведомлений вовсе — core.signal_timeout только журнал (при чередовании
+/// медленных и чистых монет строка открывается заново через T, уведомление шло бы каждые ~T). Значит, за любые 10·T при
+/// любом чередовании — 0 уведомлений из D (простой ловит сторож: R4 → core.calc_stalled, одно на простой). Сторож
+/// текста: ни в одном файле D нет отправки уведомления; события core.signal_timeout нет в каталоге уведомлений.
+#[test]
+fn part_d_sends_no_notifications() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    for f in [
+        "evaluate.rs",
+        "evaluate_order.rs",
+        "signal_deadline.rs",
+        "side_quote.rs",
+        "signal_timeout_log.rs",
+        "prices.rs",
+        "signal_dex.rs",
+        "quote_cache.rs",
+    ] {
+        let p = format!("{root}/src/core/{f}");
+        let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p}: {e}"));
+        for call in [".notify(", ".notify_tagged(", ".notify_acts(", "notifier."] {
+            assert!(!text.contains(call), "{f}: отправка уведомления «{call}» в части D");
+        }
+    }
+    assert!(arb::notify::catalog::find("core.signal_timeout").is_none(), "core.signal_timeout — только журнал");
+}

@@ -8,8 +8,10 @@
 //! отложенных по ней, если последний отказ по сроку по этой площадке был не меньше T назад: проходы идут по монетам
 //! вперемешку, без этой выдержки строка закрывалась бы и открывалась на каждой соседней монете. Площадка строки —
 //! DEX-сторона направления (биржа ↔ биржа — площадка покупки).
-//! Решение 582 (E): посчитано и отложено по площадке — сторожу расчётов (calc_pulse.rs dirs, правило R4); новая строка
-//! core.signal_timeout — и уведомление того же вида (одно на строку, не на каждый повтор).
+//! Решение 582 (E): посчитано и отложено по площадке и монета — сторожу расчётов (calc_pulse.rs dirs, правило R4).
+//! Б1 критики реализации (суд): core.signal_timeout — только журнал, без уведомления в Telegram (строка открывается
+//! заново через T без отказов — при чередовании медленных и чистых монет уведомление шло бы каждые ~T); простой
+//! целиком ловит сторож (R4 → core.calc_stalled, одно на простой).
 //! Кто вызывает: core/evaluate.rs (finish — после цикла направлений).
 //! От чего зависит: core/{evaluate_order, signal_deadline, reject_log, reject_shape, candidates (flush_every), engine}.rs,
 //! gateway (виды площадок), storage/journal.
@@ -72,7 +74,7 @@ pub(super) async fn finish(core: &Core, asset: &Asset, pass: Pass, limit: Option
         *ready.entry(venue_of(core, d)).or_default() += 1;
     }
     // Решение 582 (E): посчитано и отложено по площадке — сторожу расчётов (правило R4).
-    super::calc_pulse::dirs(&ready, &late);
+    super::calc_pulse::dirs(&asset.ticker, &ready, &late);
     evaluate_order::store(owner, asset, pass.into_left());
     let Some(t) = limit else {
         return;
@@ -117,7 +119,6 @@ async fn note(core: &Core, asset: &Asset, v: &str, (ns, cut): (usize, usize), t:
     // Вид — без монеты: проходы идут по монетам вперемешку, монета в виде давала бы новую строку на каждую.
     let shape = super::reject_shape::shape(&base);
     let text = format!("{}: {base}", asset.ticker);
-    let tg = text.clone();
     let n = Note {
         level: Level::Warn,
         kind: KIND,
@@ -129,8 +130,5 @@ async fn note(core: &Core, asset: &Asset, v: &str, (ns, cut): (usize, usize), t:
     };
     let key = format!("signal_timeout:{v}");
     let every = super::candidates::flush_every(core);
-    let noted = core.inner.last_reject.note(&core.inner.deps.journal, &key, n, every).await;
-    if noted == super::reject_log::Noted::New {
-        core.inner.deps.notify(KIND, Some(v), &tg).await;
-    }
+    core.inner.last_reject.note(&core.inner.deps.journal, &key, n, every).await;
 }

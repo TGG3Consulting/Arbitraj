@@ -32,7 +32,8 @@
 //! до min(свободно, ближайшая смена выбора по времени — Line::next_change), невыбранный — до колокола (таймер
 //! голодания — только у старейшего ниже Trade). Смена долей, темпа или окна — звонок всем (редко). Pace.wake
 //! (notify_waiters) остаётся на выдаче, уходе, hold и смене — его слушает только привратник служб (service_pace.rs).
-//! Порядок выдачи не меняется.
+//! Порядок выдачи не меняется. Место по вызовам начинается в плановый момент «свободно» (не раньше «сейчас − 1 мс» —
+//! разрешение таймера tokio): при w / R < 1 мс выдача не упирается в ~1000 мест/с (Н2 критики реализации 582).
 //! Без классов (reserve) — очередь индексатора (directory/limit.rs).
 //! Кто вызывает: node/pace.rs (take_calls, замеры, report_due), node/service_pace.rs (woken — решение 570), directory/limit.rs (reserve, hold),
 //! node/board_reg.rs (snapshot, kick — сторож расчётов 582), tests/bsc_dex_node_priority.rs, tests/bsc_dex_node_starve.rs,
@@ -64,6 +65,10 @@ pub struct Dynamic {
     /// bsc.node_demand_window_ms — окно спроса; None — выбор по правам долей, как раньше.
     pub window: Option<Duration>,
 }
+
+/// Разрешение таймера tokio: «Sleep operates at millisecond granularity» (docs.rs tokio::time::sleep) — выбранный
+/// ждущий просыпается не раньше следующей миллисекунды; столько же — наибольший всплеск мест (Н2 критики реализации 582).
+const TIMER_RES: Duration = Duration::from_millis(1);
 
 /// Время места: фиксированное (take, take_shares) или вызовов по действующему темпу (take_calls).
 #[derive(Clone, Copy)]
@@ -127,6 +132,10 @@ impl State {
     /// Выдача места ждущему `key` (он выбран и место свободно): учёт сводки, окна, темпа, предохранителя и долей.
     /// Принимает: ключ, вызовов, цену места, сейчас. Ошибок нет.
     fn grant(&mut self, key: Key, w: f64, cost: Cost, now: Instant) {
+        // Н2 критики реализации 582: место по вызовам начинается в ПЛАНОВЫЙ момент «свободно», а не в момент выдачи —
+        // выбранный, проспавший до границы таймера (1 мс), оставляет следующему место уже в прошлом, и тот берёт его по
+        // звонку без сна. Не раньше «сейчас − TIMER_RES»: средний темп = R, всплеск не больше TIMER_RES.
+        let start = self.free_at().unwrap_or(now).max(now.checked_sub(TIMER_RES).unwrap_or(now)).min(now);
         let class = key.0;
         self.line.waiting.remove(&key);
         self.bells.remove(key.1);
@@ -150,7 +159,7 @@ impl State {
                 self.next = Some(now + step);
                 self.prev = None;
             }
-            Cost::Calls(w) => self.prev = Some((now, w)),
+            Cost::Calls(w) => self.prev = Some((start, w)),
         }
     }
 }

@@ -19,7 +19,7 @@ use arb::gateway::urgency::Urgency as C;
 use arb::venues::bsc_dex::node::queue::{Dynamic, Pace, Shares};
 use tokio::time::Instant;
 
-/// Вес места, вызовов (как в bsc_dex_queue_live_582.rs: время места w / R = 1 мс — разрешение таймера tokio).
+/// Вес места, вызовов (как в bsc_dex_queue_live_582.rs; условие T2 — w / R ≥ 1 мс, разрешение таймера tokio).
 const W: usize = 3;
 /// Доля фона бота 8792 (calcstop/facts.md).
 const BG_SHARE: f64 = 25.0;

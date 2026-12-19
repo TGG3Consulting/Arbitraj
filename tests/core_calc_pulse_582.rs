@@ -3,7 +3,8 @@
 //! Ряды счётчиков — синтетика по фактам 8792 19.12 (calcstop/facts.md: тики идут, 11:37:22–12:02:29 ни одного
 //! законченного расчёта → R1 и R2); тихий рынок (тики идут, пересчёты кончаются, расчётов нет) — тревоги нет; экземпляр
 //! без бирж (тиков нет, поиск циклов DEX ↔ DEX идёт дольше окна) — R3; все пересчёты площадки окна отложены — R4;
-//! отвязанная котировка старше окна — R6.
+//! отвязанная котировка старше окна — R6. Н3 критики реализации: R4 срабатывает от двух монет или двух окон подряд, R5 —
+//! от двух окон подряд (fire).
 //! R5 — на снимке НАСТОЯЩЕЙ очереди узла (node/queue.rs Pace): ждущий Quote стоит дольше T. Вывод по записи
 //! node.queue_load 8792 (tests/data/calcstop_582/queue_load_8792_1219.txt, 12:44:03): Quote выдан после 109 402 мс —
 //! значит, в ту минуту старейший ждал дольше T = 15 000 мс (profit.calc_timeout_ms бота 8792) и R5 сработал бы
@@ -16,7 +17,7 @@
 
 use std::time::Duration;
 
-use arb::core::calc_pulse::{Hit, Pulse, judge};
+use arb::core::calc_pulse::{Hit, Pulse, fire, judge};
 use arb::core::calc_pulse_text::rule_text;
 use arb::core::cycle_pulse::CycleSnap;
 use arb::gateway::urgency::Urgency as C;
@@ -136,4 +137,20 @@ async fn queue_snapshot_fires_r5_on_second_record() {
     let hits = judge(&Pulse::default(), &cur, N, T);
     assert!(matches!(hits.as_slice(), [Hit::QueueOld { class: 1, .. }]), "{hits:?}");
     q.abort();
+}
+
+/// Н3: одна медленная монета за окно в тихом рынке — R4 не срабатывает; две монеты или два окна подряд — срабатывает;
+/// R5 — только два окна подряд.
+#[test]
+fn r4_r5_need_confirmation() {
+    let r4 = Hit::AllLate { venue: "eth_dex".into(), late: 2 };
+    let r5 = Hit::QueueOld { venue: "eth_dex".into(), class: 1, ms: 20_000 };
+    let one = Pulse { late_coins: [("eth_dex".to_string(), 1)].into(), ..Default::default() };
+    let two = Pulse { late_coins: [("eth_dex".to_string(), 2)].into(), ..Default::default() };
+    let raw = vec![r4.clone(), r5.clone()];
+    assert!(fire(&raw, &[], &one).is_empty(), "одна монета, первое окно");
+    assert_eq!(fire(&raw, &[], &two), vec![r4.clone()], "две монеты — R4");
+    assert_eq!(fire(&raw, &raw, &one), raw, "второе окно подряд — R4 и R5");
+    let other = Hit::QueueOld { venue: "bsc_dex".into(), class: 1, ms: 20_000 };
+    assert!(fire(std::slice::from_ref(&r5), &[other], &one).is_empty(), "R5 другой площадки не подтверждает");
 }

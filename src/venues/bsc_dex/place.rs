@@ -33,7 +33,7 @@ mod place_tasks;
 #[path = "place_tests.rs"]
 mod place_tests;
 
-pub use place_state::Place;
+pub use place_state::{Mirror, Place};
 
 /// Режим Площадки (значение зеркала AtomicU8).
 #[repr(u8)]

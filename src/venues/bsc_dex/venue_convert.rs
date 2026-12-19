@@ -36,8 +36,9 @@ impl BscDex {
         let addr = cur.contract.ok_or_else(|| {
             ctx.err(ErrorCode::NotConfigured, format!("валюта обмена {} без адреса (dex_dex.proceeds_token)", cur.ticker))
         })?;
-        // Этап 5 (решение 571): граф вселенной (cycle_quoting — с биржами засеян рынком), окружение отправки цикла.
-        let (mut q, mut env) = (self.p.cycle_quoting(), self.p.cycle_env());
+        // Этап 5 (решение 571): граф вселенной (cycle_quoting — с биржами засеян рынком), окружение отправки цикла;
+        // решение 579 (Р3): в П без вселенной — причина (cycle_parts.rs cycle_q).
+        let (mut q, mut env) = (self.p.cycle_q()?, self.p.cycle_env());
         q.ctx.convert = true;
         q.tokens = q.tokens.anchored(addr);
         env.ctx.convert = true;

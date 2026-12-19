@@ -143,6 +143,7 @@ impl Subs {
         assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
+        p.place.hand();
         self.leave(p, false, self.place_out()).await;
         let kept: Vec<Asset> = p
             .tokens
@@ -174,14 +175,14 @@ impl Subs {
 
     /// Что делает: зеркало режима и запись журнала venue.heads о переходе. Ошибок нет.
     async fn after(&self, p: &Parts, note: Option<Note>) {
-        self.place.mirror(
-            &self
-                .place
-                .run
-                .lock()
-                .unwrap_or_else(|x| x.into_inner())
-                .state,
-        );
+        let st = self
+            .place
+            .run
+            .lock()
+            .unwrap_or_else(|x| x.into_inner())
+            .state;
+        self.place.mirror(&st);
+        p.place.set(st.mode);
         if let Some(n) = note {
             let level = if n == Note::Returned {
                 Level::Warn

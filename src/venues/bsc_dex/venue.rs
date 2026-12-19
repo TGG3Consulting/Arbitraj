@@ -824,7 +824,8 @@ impl Venue for BscDex {
         if with_wallet {
             self.p.ctx.bound()?;
         }
-        let q = self.p.cycle_quoting(); // Этап 2б: экземпляр без бирж — вселенная (universe_link.rs), иначе как было.
+        // Этап 2б: вселенная (universe_link.rs), иначе как было; решение 579 (Р3): в П без вселенной — причина.
+        let q = self.p.cycle_q()?;
         // Решение 336: точки подбора объёма ядра считаются параллельно (gateway/calc_share.rs par) — расчёт цикла
         // уходит в поток счёта (quote/cpu.rs), иначе одновременные точки шли бы одним рабочим потоком. Иначе — как раньше.
         if crate::gateway::calc_share::current().is_some_and(|s| s.par()) {
@@ -857,7 +858,8 @@ impl Venue for BscDex {
         req: crate::core::types::CycleTradeRequest,
     ) -> GatewayResult<crate::core::types::CycleTradeResult> {
         self.p.ctx.bound()?;
-        let (q, env) = (self.p.cycle_quoting(), self.p.cycle_env()); // Этап 2б: как dex_cycles (universe_link.rs).
+        // Этап 2б: как dex_cycles (universe_link.rs); решение 579 (Р3): в П без вселенной — причина (cycle_parts.rs).
+        let (q, env) = (self.p.cycle_q()?, self.p.cycle_env());
         scope(
             Class::Trade,
             super::send::legacy_tip::scope(
@@ -881,7 +883,7 @@ impl Venue for BscDex {
     }
 
     /// Сухая сделка цикла (решение 124) — exec/cycle_dry.rs: сборка как у сделки и eth_simulateV1, ничего не уходит.
-    /// Ошибок нет: отказ — причиной в итоге.
+    /// Ошибки: только решение 579 (Р3) — в П вселенная не идёт; иначе отказ — причиной в итоге.
     async fn dex_dry_cycle(
         &self,
         req: crate::core::types::CycleTradeRequest,
@@ -889,9 +891,10 @@ impl Venue for BscDex {
     ) -> GatewayResult<crate::core::types::DexDrySwap> {
         // Решение 566: сигнал режима займа — сухая проба вызова flash заёмщика (venue_flash.rs).
         if req.cycle.flash.is_some() {
-            return Ok(self.dry_flash(req, executor).await);
+            return self.dry_flash(req, executor).await;
         }
-        let q = self.p.cycle_quoting(); // Этап 2б: экземпляр без бирж — вселенная (universe_link.rs), иначе как было.
+        // Этап 2б: вселенная (universe_link.rs), иначе как было; решение 579 (Р3): в П без вселенной — причина.
+        let q = self.p.cycle_q()?;
         let mode = if executor {
             exec::executor::dry::DryMode::Executor
         } else {

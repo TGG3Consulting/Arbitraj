@@ -37,9 +37,10 @@ impl BscDex {
         scope(Class::Check, exec::flash::onchain::probe(&self.p.ctx)).await
     }
 
-    /// Что делает: сухая сделка цикла займа (через исполнитель — код заёмщика подставляется всегда). Ошибок нет.
-    pub(super) async fn dry_flash(&self, req: CycleTradeRequest, virtual_code: bool) -> DexDrySwap {
-        let q = self.p.cycle_quoting(); // Этап 5: как dex_dry_cycle — граф циклов (вселенная).
-        scope(Class::Check, exec::cycle_dry_flash::run(&q, req, virtual_code)).await
+    /// Что делает: сухая сделка цикла займа (через исполнитель — код заёмщика подставляется всегда). Ошибки: решение 579
+    /// (Р3) — в П вселенная не идёт (cycle_parts.rs cycle_q); иначе отказ — причиной в итоге.
+    pub(super) async fn dry_flash(&self, req: CycleTradeRequest, virtual_code: bool) -> GatewayResult<DexDrySwap> {
+        let q = self.p.cycle_q()?; // Этап 5: как dex_dry_cycle — граф циклов (вселенная).
+        Ok(scope(Class::Check, exec::cycle_dry_flash::run(&q, req, virtual_code)).await)
     }
 }

@@ -60,6 +60,7 @@ pub mod num;
 pub mod parts;
 pub mod parts_universe;
 pub mod universe_link;
+pub mod cycle_parts;
 pub mod universe_ready;
 pub mod place_label;
 pub mod parts_wallet;

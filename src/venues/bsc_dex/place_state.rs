@@ -3,6 +3,9 @@
 //! (place.rs State), канал ядра последнего attach, задачи П (голова, чаевые, книги; кошельки — Subs.wallet_tasks),
 //! запущенные книги одной сети (Started П); зеркало режима AtomicU8 — чтение без замка (Р3-Н3, этап 2).
 //! Владелец записи — place_tasks.rs / place_pools.rs под Subs.change; std-замок через await не держится.
+//! Этап 2: `Mirror` — зеркало режима в Parts.place (его читают путь циклов, заёмщик, исполнитель, сверка исхода и
+//! вселенная — cycle_parts.rs, без замка change, Р3-Н3); пишет его только `after` (place_tasks.rs) и передача П → Р
+//! (отметка «передача» на время рыночной подписки — Н2 критики реализации этапа 1).
 //! Кто вызывает: place.rs, place_tasks.rs, place_pools.rs, тесты (snapshot, task_ids).
 //! От чего зависит: place.rs (State, Mode), resubscribe.rs (Started).
 //! Настройки: нет.
@@ -74,5 +77,55 @@ impl super::super::Subs {
     /// Что делает: Площадка этой подписки (режим, состояние — экраны и этап 2, тесты). Ошибок нет.
     pub fn place(&self) -> super::Place {
         self.place.clone()
+    }
+}
+
+/// Отметка зеркала «идёт передача П → Р» (не режим автомата).
+const HAND: u8 = 4;
+
+/// Зеркало режима Площадки для Parts (см. шапку): значение — AtomicU8 (чтение без замка), смена — в watch (вселенная
+/// пересматривает ожидание рынка, pools/universe_live.rs). Дешёво клонируется.
+#[derive(Clone)]
+pub struct Mirror(Arc<AtomicU8>, Arc<tokio::sync::watch::Sender<()>>);
+
+impl Default for Mirror {
+    fn default() -> Self {
+        Mirror(
+            Default::default(),
+            Arc::new(tokio::sync::watch::channel(()).0),
+        )
+    }
+}
+
+impl Mirror {
+    /// Что делает: ставит режим автомата и будит подписчиков смены. Ошибок нет.
+    pub fn set(&self, m: Mode) {
+        self.store(m as u8);
+    }
+
+    /// Что делает: отметка «передача П → Р» (до итога подписки). Ошибок нет.
+    pub fn hand(&self) {
+        self.store(HAND);
+    }
+
+    fn store(&self, v: u8) {
+        if self.0.swap(v, Ordering::AcqRel) != v {
+            self.1.send_replace(());
+        }
+    }
+
+    /// Что делает: подписка на смену режима. Ошибок нет.
+    pub fn watch(&self) -> tokio::sync::watch::Receiver<()> {
+        self.1.subscribe()
+    }
+
+    /// Что делает: режим Площадки (рынка нет). Ошибок нет.
+    pub fn is_p(&self) -> bool {
+        self.0.load(Ordering::Acquire) == Mode::P as u8
+    }
+
+    /// Что делает: идёт передача П → Р — задачи П сняты, рыночные ещё не подняты. Ошибок нет.
+    pub fn handing(&self) -> bool {
+        self.0.load(Ordering::Acquire) == HAND
     }
 }

@@ -10,10 +10,12 @@
 //   N2) круг USDT → ETH → COIN → USDT: два нативных шага подряд (выход ETH → вход ETH) и ERC-20 шаг UNI_V4 — одна доля;
 //   N3) ERC-20 пул UNI_V4 на v7 идёт движком (модуль откатил бы «native»): получено = событие Swap;
 //   N4) executeWithTip с нативным шагом (продажа ETH): получатель +чаевые, обмен прошёл;
-//   затем сценарии защиты (v4native_cases.mjs) и займ FlashCycle с v7 (v4native_flash.mjs).
+//   затем сценарии защиты (v4native_cases.mjs), дополнение И — Infinity CL / Bin с нативным BNB (v4native_inf.mjs) и займ
+//   FlashCycle с v7 (v4native_flash.mjs).
 //   Последняя строка «ВСЕ ПРОВЕРКИ ПРОШЛИ» — успех; ошибка — «НЕ ПРОШЛО: …» и код выхода ≠ 0.
 // Кто вызывает: CI — .github/workflows/v7-executor.yml (после node contracts/build-v7.mjs).
-// От чего зависит: lib.mjs, world.mjs, v4native_env.mjs, v4native_cases.mjs, v4native_flash.mjs, contracts/out/v7/*.
+// От чего зависит: lib.mjs, world.mjs, v4native_env.mjs, v4native_cases.mjs, v4native_inf.mjs, v4native_flash.mjs,
+//   contracts/out/v7/*.
 // Настройки: нет.
 import { Interface, keccak256 } from 'ethers';
 import * as L from './lib.mjs';
@@ -21,6 +23,7 @@ import * as W from './world.mjs';
 import * as N from './v4native_env.mjs';
 import { cases } from './v4native_cases.mjs';
 import { flashV7 } from './v4native_flash.mjs';
+import { infinity } from './v4native_inf.mjs';
 
 const { check, view } = L;
 const { E18, OWNER } = W;
@@ -96,5 +99,7 @@ check(strip.engine.runtime === N.v6engine, 'N0: движок v7 = движок v
 await core(strip, true, 'код в сети');
 await core(text, false, 'с текстами');
 await cases(text);
+await infinity(strip, true, 'код в сети BSC');
+await infinity(text, false, 'с текстами BSC');
 await flashV7(strip);
 console.log('ВСЕ ПРОВЕРКИ ПРОШЛИ');

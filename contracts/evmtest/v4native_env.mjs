@@ -125,9 +125,10 @@ export async function env(art, opts = {}) {
 export const exe = (art, tin, amt, tout, min, steps, deadline = W.FAR) =>
   new Interface(art.engine.abi).encodeFunctionData('execute', [tin, amt, tout, min, deadline, steps]);
 
-/// Суммы события Swap менеджера (amount0, amount1 — дельта вызывающего: минус — заплатил пулу).
-export function swaps(r, pm) {
-  const i = new Interface(PM.abi);
+/// Суммы события Swap менеджера (amount0, amount1 — дельта вызывающего: минус — заплатил пулу). abi — ABI менеджера
+/// (по умолчанию PoolManager Uniswap V4; Infinity — CLPoolManager / BinPoolManager).
+export function swaps(r, pm, abi = PM.abi) {
+  const i = new Interface(abi);
   const t = i.getEvent('Swap').topicHash;
   return r.logs.filter((x) => x.address.toLowerCase() === pm.toLowerCase() && x.topics[0] === t)
     .map((x) => i.decodeEventLog('Swap', x.data, x.topics)).map((e) => [BigInt(e.amount0), BigInt(e.amount1)]);

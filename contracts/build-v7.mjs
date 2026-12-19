@@ -42,6 +42,13 @@ const module = output.contracts[files[2]].ArbExecutorV7Native;
 const v6Engine = readFileSync(join(dir, 'out', 'v6', 'ArbExecutorV6Engine.bin-runtime'), 'utf8').trim();
 assert.equal(engine.evm.deployedBytecode.object, v6Engine, 'v7 engine runtime differs from out/v6 engine');
 
+// Дополнение И: фронт ведёт к модулю unlockCallback и lockAcquired — селекторы берутся из ABI движка (Solidity
+// `.selector`); здесь — что обе функции в ABI движка и модуля есть.
+for (const [name, c] of [['engine', engine], ['module', module]]) {
+  const fns = c.abi.filter(x => x.type === 'function').map(x => x.name + '(' + x.inputs.map(i => i.type).join(',') + ')');
+  for (const f of ['unlockCallback(bytes)', 'lockAcquired(bytes)']) assert.ok(fns.includes(f), name + ' ABI lacks ' + f);
+}
+
 const slots = c => c.storageLayout.storage.map(s => [s.label, s.slot, s.offset]);
 assert.deepEqual(slots(front), [['owner','0',0],['wnative','1',0],['engine','2',0],['native4','3',0]], 'v7 front layout');
 assert.deepEqual(slots(engine), [['owner','0',0],['wnative','1',0]], 'engine layout');

@@ -26,13 +26,21 @@
 //! поэтому смена темпа (настройка или динамика node/pace_adapt.rs) сразу действует и на ждущих. Задано окно спроса
 //! (Dynamic.window) — выбор следующего ждущего по спросу (node/queue_demand.rs) вместо прав долей; предохранитель
 //! bsc.node_starve_guard_ms — поверх. Учёт для сводки в журнал — node/queue_report.rs.
+//! Решение 582 (часть A): выбор вынесен в node/queue_pick.rs (O(log N) вместо перебора всех ждущих). Ждущие не будятся
+//! стадом: у каждого свой колокол (node/queue_bell.rs), после каждой мутации (приход, выдача, уход, hold) и после
+//! каждого пробуждения невыбранного звонят только выбранному, если звонили не ему (State.bells.rung). Выбранный спит
+//! до min(свободно, ближайшая смена выбора по времени — Line::next_change), невыбранный — до колокола (таймер
+//! голодания — только у старейшего ниже Trade). Смена долей, темпа или окна — звонок всем (редко). Pace.wake
+//! (notify_waiters) остаётся на выдаче, уходе, hold и смене — его слушает только привратник служб (service_pace.rs).
+//! Порядок выдачи не меняется.
 //! Без классов (reserve) — очередь индексатора (directory/limit.rs).
 //! Кто вызывает: node/pace.rs (take_calls, замеры, report_due), node/service_pace.rs (woken — решение 570), directory/limit.rs (reserve, hold),
-//! tests/bsc_dex_node_priority.rs, tests/bsc_dex_node_starve.rs, tests/bsc_dex_node_dynamic.rs.
-//! От чего зависит: gateway/urgency.rs, node/queue_demand.rs, node/pace_adapt.rs, node/queue_report.rs, tokio.
+//! node/board_reg.rs (snapshot, kick — сторож расчётов 582), tests/bsc_dex_node_priority.rs, tests/bsc_dex_node_starve.rs,
+//! tests/bsc_dex_node_dynamic.rs, tests/bsc_dex_queue_live_582.rs.
+//! От чего зависит: gateway/urgency.rs, gateway/wait_board.rs (QueueSnap), node/queue_pick.rs, node/queue_bell.rs,
+//! node/queue_demand.rs, node/pace_adapt.rs, node/queue_report.rs, tokio.
 //! Настройки: нет своих (доли, темп, окно приходят от pace.rs).
 
-use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -40,9 +48,11 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use super::pace_adapt::{Adapt, Rate};
-use super::queue_demand::Window;
+use super::queue_bell::Bells;
+use super::queue_pick::{Key, Line};
 use super::queue_report::Counters;
 use crate::gateway::urgency::Urgency;
+use crate::gateway::wait_board::QueueSnap;
 
 /// Решение 503: настройки динамической очереди на момент входа (node/pace.rs читает их при каждом запросе).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -65,37 +75,27 @@ enum Cost {
 /// Общая очередь запросов к узлу HTTP. Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Pace {
-    state: Arc<Mutex<State>>,
-    /// Будит ждущих: место отдано, ждущий ушёл, пауза очереди изменилась.
-    wake: Arc<Notify>,
+    pub(super) state: Arc<Mutex<State>>,
+    /// Пробуждение привратника служб (решение 570): место отдано, ждущий ушёл, пауза или правило изменились.
+    pub(super) wake: Arc<Notify>,
 }
 
 #[derive(Default)]
-struct State {
+pub(super) struct State {
     /// Когда может уйти следующий запрос. None — сразу.
     next: Option<Instant>,
-    /// Ждущие места: (класс, номер прихода). Первый — следующий на отправку (если не очередь доли фона).
-    waiting: BTreeSet<(Urgency, u64)>,
     /// Номер следующего пришедшего.
     seq: u64,
-    /// Накопленное право фона на место (доля фона).
-    credit: f64,
-    /// Накопленное право сверки (класс Verify) на место (доля сверки, settle-base-verify).
-    credit_v: f64,
-    /// Решение 501: время прихода ждущего (по номеру) — для предохранителя от голодания.
-    arrived: HashMap<u64, Instant>,
-    /// Аудит С3: когда предохранитель последний раз отдал место ниже Trade при ждущем Trade — не чаще одного за grace.
-    last_starve: Option<Instant>,
-    /// Инцидент 06.12: действующие доли и grace — из последнего take_shares (общие для всех ждущих).
-    shares: Shares,
-    /// Решение 503: окно спроса по классам.
-    win: Window,
+    /// Ждущие, права долей, предохранитель, окно — всё, от чего зависит выбор (node/queue_pick.rs).
+    pub(super) line: Line,
     /// Решение 503: действующий темп и здоровье узла.
     rate: Rate,
     /// Решение 503: последняя выдача по вызовам (когда, вызовов) — свободно в when + вызовов / темп.
     prev: Option<(Instant, f64)>,
-    /// Решение 503: счётчики сводки в журнал.
-    report: Counters,
+    /// Решение 503: счётчики сводки в журнал; решение 582 — и пробуждения.
+    pub(super) report: Counters,
+    /// Решение 582: колокола ждущих и кому звонили последним (node/queue_bell.rs).
+    pub(super) bells: Bells,
 }
 
 /// Гарантированные доли мест, %: фона (bsc.node_background_share_pct) и сверки с квотером
@@ -110,35 +110,7 @@ pub struct Shares {
     pub grace: Option<Duration>,
 }
 
-/// Прибавка права за одно место, отданное другому, при доле `share` %. Ошибок нет.
-fn gain(share: f64) -> f64 {
-    if share >= 100.0 {
-        1.0
-    } else {
-        share / (100.0 - share)
-    }
-}
-
 impl State {
-    /// Первый ждущий класса. Ошибок нет.
-    fn first_of(&self, class: Urgency) -> Option<(Urgency, u64)> {
-        self.waiting.iter().find(|(c, _)| *c == class).copied()
-    }
-
-    /// Кто получит следующее место: фон, если его право набралось и он ждёт; затем сверка (Verify) так же; иначе первый
-    /// по порядку.
-    fn chosen(&self, now: Instant) -> Option<(Urgency, u64)> {
-        let guard = self.guarded(now);
-        if guard.is_some() {
-            return guard;
-        }
-        if self.win.span.is_some() {
-            // Решение 503: делёж по спросу (node/queue_demand.rs).
-            return self.win.pick(&self.waiting, &self.shares);
-        }
-        self.by_credit()
-    }
-
     /// Решение 503: когда свободно следующее место: позже из паузы/фиксированного места и последней выдачи по
     /// вызовам при ДЕЙСТВУЮЩЕМ темпе. None — сразу. Ошибок нет.
     fn free_at(&self) -> Option<Instant> {
@@ -152,75 +124,33 @@ impl State {
         }
     }
 
-    /// Предохранитель решения 501: самый долго ждущий ниже Trade, ждущий не меньше grace. Ошибок нет.
-    fn guarded(&self, now: Instant) -> Option<(Urgency, u64)> {
-        let grace = self.shares.grace;
-        if let Some(g) = grace
-            && self
-                .last_starve
-                .is_none_or(|t| now.saturating_duration_since(t) >= g)
+    /// Выдача места ждущему `key` (он выбран и место свободно): учёт сводки, окна, темпа, предохранителя и долей.
+    /// Принимает: ключ, вызовов, цену места, сейчас. Ошибок нет.
+    fn grant(&mut self, key: Key, w: f64, cost: Cost, now: Instant) {
+        let class = key.0;
+        self.line.waiting.remove(&key);
+        self.bells.remove(key.1);
+        let came = self.line.arrived.remove(&key.1).unwrap_or(now);
+        self.report.grant(class, w, now.saturating_duration_since(came));
+        self.line.win.note(true, class, w, now);
+        if !self.line.waiting.is_empty() {
+            // Решение 503: после выдачи ещё ждут — спрос выше темпа (повод поднять темп).
+            self.rate.backlog();
+        }
+        // Аудит С3: место ниже Trade при ждущем Trade — это место предохранителя; следующее — через grace.
+        if self.line.shares.grace.is_some()
+            && class != Urgency::Trade
+            && self.line.first_of(Urgency::Trade).is_some()
         {
-            // Решение 501, инцидент 06.12: место предохранителя — самому долго ждущему ниже Trade (меньший номер —
-            // раньше пришёл), если он ждёт не меньше grace. Не по порядку класса: иначе постоянно голодный Check
-            // забирал каждое такое место, и фон со сверкой не получали ничего.
-            let starved = self
-                .waiting
-                .iter()
-                .filter(|(c, _)| *c != Urgency::Trade)
-                .min_by_key(|(_, n)| *n)
-                .filter(|(_, n)| {
-                    self.arrived
-                        .get(n)
-                        .is_some_and(|t| now.saturating_duration_since(*t) >= g)
-                });
-            if let Some(k) = starved {
-                return Some(*k);
+            self.line.last_starve = Some(now);
+        }
+        self.line.account(class);
+        match cost {
+            Cost::Fixed(step) => {
+                self.next = Some(now + step);
+                self.prev = None;
             }
-        }
-        None
-    }
-
-    /// Выбор по правам долей (решения 61, 501). Ошибок нет.
-    fn by_credit(&self) -> Option<(Urgency, u64)> {
-        let grace = self.shares.grace;
-        if grace.is_some() {
-            // Ждёт Trade — место ему, доли не применяются.
-            if let Some(k) = self.first_of(Urgency::Trade) {
-                return Some(k);
-            }
-        }
-        if self.credit >= 1.0
-            && let Some(k) = self.first_of(Urgency::Background)
-        {
-            return Some(k);
-        }
-        if self.credit_v >= 1.0
-            && let Some(k) = self.first_of(Urgency::Verify)
-        {
-            return Some(k);
-        }
-        self.waiting.first().copied()
-    }
-
-    /// Учёт отданного места для долей фона и сверки. Принимает: кому отдано, доли (%). Ошибок нет.
-    fn account(&mut self, given: Urgency) {
-        let share = self.shares;
-        // Решение 501: при строгом приоритете Trade права копятся только за места, отданные не Trade (иначе после пачки
-        // мест сделки фон получил бы серию мест подряд).
-        if share.grace.is_some() && given == Urgency::Trade {
-            return;
-        }
-        let waits = |c: Urgency| self.waiting.iter().any(|(k, _)| *k == c);
-        let (bg, vf) = (waits(Urgency::Background), waits(Urgency::Verify));
-        if given == Urgency::Background {
-            self.credit = (self.credit - 1.0).max(0.0);
-        } else if share.background > 0.0 && bg {
-            self.credit += gain(share.background);
-        }
-        if given == Urgency::Verify {
-            self.credit_v = (self.credit_v - 1.0).max(0.0);
-        } else if share.verify > 0.0 && vf {
-            self.credit_v += gain(share.verify);
+            Cost::Calls(w) => self.prev = Some((now, w)),
         }
     }
 }
@@ -228,23 +158,25 @@ impl State {
 /// Место ждущего в очереди; уходит из очереди при отмене запроса (drop) — чтобы не задерживать других.
 struct Ticket<'a> {
     pace: &'a Pace,
-    key: (Urgency, u64),
+    key: Key,
 }
 
 impl Drop for Ticket<'_> {
     fn drop(&mut self) {
         let mut st = self.pace.lock();
-        st.arrived.remove(&self.key.1);
-        let removed = st.waiting.remove(&self.key);
-        drop(st);
+        st.line.arrived.remove(&self.key.1);
+        st.bells.remove(self.key.1);
+        let removed = st.line.waiting.remove(&self.key);
         if removed {
+            // Решение 582: ушёл ждущий (возможно, выбранный) — звонок новому выбранному; привратнику — как раньше.
+            self.pace.ring(st, Instant::now(), None);
             self.pace.wake.notify_waiters();
         }
     }
 }
 
 impl Pace {
-    fn lock(&self) -> MutexGuard<'_, State> {
+    pub(super) fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -267,9 +199,10 @@ impl Pace {
     /// Вся очередь ждёт не меньше `pause` от текущего момента. Ошибок нет.
     pub(crate) fn hold(&self, pause: Duration) {
         let mut st = self.lock();
-        let until = Instant::now() + pause;
+        let now = Instant::now();
+        let until = now + pause;
         st.next = Some(st.next.map_or(until, |n| n.max(until)));
-        drop(st);
+        self.ring(st, now, None);
         self.wake.notify_waiters();
     }
 
@@ -323,94 +256,88 @@ impl Pace {
         st.report.due(every, Instant::now(), &st.rate)
     }
 
+    /// Решение 582: снимок очереди — ждущие и старейшее ожидание по классам, пробуждений и выдач с запуска
+    /// (сторож расчётов core/calc_pulse.rs через gateway/wait_board.rs; тесты). Ошибок нет.
+    pub fn snapshot(&self) -> QueueSnap {
+        let st = self.lock();
+        st.report.snapshot(&st.line, Instant::now())
+    }
+
     /// Общий путь take_shares и take_calls. Ошибок нет.
     async fn take_inner(&self, class: Urgency, cost: Cost, share: Shares, dynm: Option<Dynamic>) {
         let w = match cost {
             Cost::Calls(w) => w,
             Cost::Fixed(_) => 1.0,
         };
-        let ticket = {
+        let (ticket, bell) = {
             let mut st = self.lock();
             let now = Instant::now();
             st.seq += 1;
             let key = (class, st.seq);
-            st.waiting.insert(key);
-            st.arrived.insert(key.1, now);
+            st.line.waiting.insert(key);
+            st.line.arrived.insert(key.1, now);
+            let bell = st.bells.add(key.1);
             // Инцидент 06.12: настройка изменилась (снята, задана, другое число) — новое правило всем ждущим сразу.
-            let mut changed = st.shares != share;
-            st.shares = share;
+            let mut changed = st.line.shares != share;
+            st.line.shares = share;
             if let Some(d) = dynm {
                 // Решение 503: темп, его динамика и окно — тоже всем ждущим сразу.
                 changed |= st.rate.configure(d.base_rps, d.adapt, now);
                 changed |= st.rate.tick(now);
-                changed |= st.win.span != d.window;
-                st.win.set_span(d.window, now);
+                changed |= st.line.win.span != d.window;
+                st.line.win.set_span(d.window, now);
             }
-            st.win.note(false, class, w, now);
+            st.line.win.note(false, class, w, now);
             st.report.arrive(class, w);
-            drop(st);
             if changed {
+                // Решение 582: смена правила (редко) — звонок всем ждущим и привратнику.
+                self.ring_all(st, now);
                 self.wake.notify_waiters();
+            } else {
+                // Решение 582: приход — звонок выбранному, только если выбор сменился (Н2 критики).
+                self.ring(st, now, Some(key));
             }
-            Ticket { pace: self, key }
+            (Ticket { pace: self, key }, bell)
         };
+        let mut woke = false;
         loop {
-            // Подписка до проверки: пробуждение между проверкой и ожиданием не теряется (Notify::notified).
-            let woke = self.wake.notified();
+            // Свой колокол: notify_one копит разрешение, звонок до начала ожидания не теряется (G7).
             let wait_until = {
                 let mut st = self.lock();
                 let now = Instant::now();
-                let grace = st.shares.grace;
-                if st.chosen(now) != Some(ticket.key) {
-                    // Решение 501: ждущий ниже Trade перепроверяет себя, когда станет голодным (будят и выдачи мест).
-                    grace
-                        .filter(|_| class != Urgency::Trade)
-                        .and_then(|g| {
-                            // Голоден с arrived + g, но место ему — не раньше last_starve + g (аудит С3).
-                            let mine = st.arrived.get(&ticket.key.1).map(|t| *t + g)?;
-                            Some(st.last_starve.map_or(mine, |l| mine.max(l + g)))
-                        })
-                        .filter(|t| *t > now)
+                if woke {
+                    st.report.woke();
+                }
+                if st.line.chosen(now) != Some(ticket.key) {
+                    // Решение 582 (Б1-а): невыбранный проснулся — звонок выбранному (если звонили не ему).
+                    let timer = st.line.starve_timer(ticket.key, now);
+                    self.ring(st, now, Some(ticket.key));
+                    timer
                 } else if st.free_at().is_none_or(|n| n <= now) {
-                    st.waiting.remove(&ticket.key);
-                    let came = st.arrived.remove(&ticket.key.1).unwrap_or(now);
-                    st.report.grant(class, w, now.saturating_duration_since(came));
-                    st.win.note(true, class, w, now);
-                    if !st.waiting.is_empty() {
-                        // Решение 503: после выдачи ещё ждут — спрос выше темпа (повод поднять темп).
-                        st.rate.backlog();
-                    }
-                    // Аудит С3: место ниже Trade при ждущем Trade — это место предохранителя; следующее — через grace.
-                    if grace.is_some()
-                        && class != Urgency::Trade
-                        && st.first_of(Urgency::Trade).is_some()
-                    {
-                        st.last_starve = Some(now);
-                    }
-                    st.account(class);
-                    match cost {
-                        Cost::Fixed(step) => {
-                            st.next = Some(now + step);
-                            st.prev = None;
-                        }
-                        Cost::Calls(w) => st.prev = Some((now, w)),
-                    }
-                    drop(st);
+                    st.grant(ticket.key, w, cost, now);
+                    // Место отдано — звонок следующему выбранному; привратнику — как раньше.
+                    self.ring(st, now, None);
                     self.wake.notify_waiters();
                     return;
                 } else {
-                    st.free_at()
+                    // Решение 582 (Б1-б): выбранный спит до освобождения или до смены выбора по времени.
+                    let free = st.free_at();
+                    match (free, st.line.next_change(now)) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    }
                 }
             };
             match wait_until {
                 Some(at) => {
                     tokio::select! {
                         _ = tokio::time::sleep_until(at) => {}
-                        _ = woke => {}
+                        _ = bell.notified() => {}
                     }
                 }
-                None => woke.await,
+                None => bell.notified().await,
             }
+            woke = true;
         }
     }
 }

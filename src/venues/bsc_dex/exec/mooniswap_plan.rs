@@ -15,7 +15,7 @@ use crate::{
         wallet::approve,
     },
 };
-use alloy_primitives::{Address, Bytes, U256};
+use alloy_primitives::{Address, B256, Bytes, U256};
 use serde_json::Value;
 
 /// Отказ с именем непрошедшей проверки и, где есть, «ожидалось / получено». Принимает: окружение, текст проверки.
@@ -65,8 +65,8 @@ pub(crate) fn terms(
 ) -> GatewayResult<Terms> {
     let market = key(ctx, e, input)
         .ok_or_else(|| bad(ctx, format!("ключ рынка: вход {input} не из токенов пула")))?;
-    // Хеш-заготовка: поручение берёт хеш из check_module (по коду на блоке) или module_pin::sole.
-    let module_hash = direct_module::configured(ctx, e.family.id)?[0];
+    // Список сборок задан; хеш — заготовка (module_pin): в поручение — только из check_module (по коду на блоке).
+    let module_hash = direct_module::configured(ctx, e.family.id).map(|_| module_pin::UNVERIFIED)?;
     let wrapped = ctx.addr("dex.native_wrapped")?;
     let crate::core::types::PoolState::Mooniswap(state) = &e.pool.state else {
         return Err(bad(ctx, "состояние пула не Mooniswap"));
@@ -146,7 +146,7 @@ pub(in crate::venues::bsc_dex) async fn check_step(
     e: &Entry,
     input: Address,
     at: &Value,
-) -> GatewayResult<()> {
+) -> GatewayResult<B256> {
     let t = terms(
         ctx,
         e,
@@ -154,7 +154,7 @@ pub(in crate::venues::bsc_dex) async fn check_step(
         ctx.dex_addr("dex.router", e.family.id)?,
         false,
     )?;
-    check_module(ctx, e, t, at).await.map(|_| ())
+    check_module(ctx, e, t, at).await.map(|t| t.module_hash)
 }
 pub(super) async fn plan(
     ctx: &Ctx,
@@ -216,11 +216,10 @@ pub(crate) fn probe(
     e: &Entry,
     o: &super::plan::Order,
     payer: Address,
-    now: u64,
+    (now, module_hash): (u64, B256),
 ) -> GatewayResult<(Vec<approve::Approval>, Address, Bytes)> {
     let target = ctx.dex_addr("dex.router", e.family.id)?;
-    let module_hash = module_pin::sole(ctx, e.family.id)?;
-    let t = Terms { module_hash, ..terms(ctx, e, o.token_in, target, false)? };
+    let t = Terms { module_hash: module_pin::signed(ctx, e.family.id, module_hash)?, ..terms(ctx, e, o.token_in, target, false)? };
     let proof = Proof {
         terms: t,
         payer,

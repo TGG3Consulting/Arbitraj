@@ -5,7 +5,7 @@ use crate::{
     gateway::errors::{ErrorCode, GatewayResult},
     venues::bsc_dex::{
         ctx::Ctx,
-        node::call::canonical,
+        module_pin, node::call::canonical,
         pools::{direct_module, fluid_dex_lite as lite, registry::Entry},
         quote::v2_wallet_sim as sim,
         wallet::approve,
@@ -35,8 +35,8 @@ pub(crate) fn terms(
     desired: Option<U256>,
 ) -> GatewayResult<Terms> {
     let s = lite::shape(e).ok_or_else(|| failed(ctx, "запись пула не Fluid DEX Lite (shape)"))?;
-    // Хеш-заготовка: поручение берёт хеш из check_module (по коду на блоке, правило module_pin).
-    let module_hash = direct_module::configured(ctx, e.family.id)?[0];
+    // Список сборок задан; хеш — заготовка (module_pin): в поручение — только из check_module (по коду на блоке).
+    let module_hash = direct_module::configured(ctx, e.family.id).map(|_| module_pin::UNVERIFIED)?;
     if target.is_zero() {
         return Err(failed(ctx, "нулевой адрес модуля"));
     }
@@ -145,7 +145,7 @@ pub(in crate::venues::bsc_dex) fn probe(
     module_hash: B256,
 ) -> GatewayResult<(Vec<approve::Approval>, Address, alloy_primitives::Bytes)> {
     let target = ctx.dex_addr("dex.router", e.family.id)?;
-    let terms = Terms { module_hash, ..terms(ctx, e, target, None)? };
+    let terms = Terms { module_hash: module_pin::signed(ctx, e.family.id, module_hash)?, ..terms(ctx, e, target, None)? };
     let end = U256::from(
         now.checked_add(ctx.int("dex.deadline_s")?)
             .ok_or_else(|| failed(ctx, "срок: переполнение время + dex.deadline_s"))?,

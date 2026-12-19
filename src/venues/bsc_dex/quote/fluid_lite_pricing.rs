@@ -14,7 +14,6 @@ use crate::{
     venues::bsc_dex::{
         exec::{executor, fluid_lite_plan},
         num,
-        module_pin,
         pools::{dagrow, fluid_dex_lite as lite, registry::Entry},
     },
 };
@@ -42,10 +41,10 @@ pub(super) async fn options(
         return vec![];
     };
     let input = if i.side == Side::Buy { i.usdt } else { i.coin };
-    // Хеш поручения — проверенный по коду на блоке; без блока — только единственный (module_pin).
+    // На блоке — хеш, проверенный по коду; без блока — заготовка module_pin (только расчёт, без подписи).
     let t = match head {
         Some(h) => fluid_lite_plan::check_module(&q.ctx, e, t, &h.selector()).await,
-        None => module_pin::sole(&q.ctx, e.family.id).map(|module_hash| crate::venues::bsc_dex::exec::fluid_lite_wallet::Terms { module_hash, ..t }),
+        None => Ok(t),
     };
     let Ok(t) = t else {
         return vec![];

@@ -10,6 +10,7 @@ use crate::{
     venues::bsc_dex::{
         ctx::Ctx,
         node::call::canonical,
+        module_pin,
         pools::{dagrow, direct_module, family_variant::Variant, llamma, registry::Entry},
         quote::{v2_wallet_sim as sim, white_state},
         wallet::approve,
@@ -32,8 +33,8 @@ pub(crate) fn terms(
     desired: Option<U256>,
 ) -> GatewayResult<Terms> {
     let s = llamma::shape(e).ok_or_else(|| bad(ctx, "запись пула не LLAMMA (shape)"))?;
-    // Хеш-заготовка: поручение берёт хеш из check_module (по коду на блоке) или module_pin::sole.
-    let module_hash = direct_module::configured(ctx, e.family.id)?[0];
+    // Список сборок задан; хеш — заготовка (module_pin): в поручение — только из check_module (по коду на блоке).
+    let module_hash = direct_module::configured(ctx, e.family.id).map(|_| module_pin::UNVERIFIED)?;
     if target.is_zero() {
         return Err(bad(ctx, "нулевой адрес модуля"));
     }
@@ -164,7 +165,7 @@ pub(in crate::venues::bsc_dex) fn probe(
     module_hash: B256,
 ) -> GatewayResult<(Vec<approve::Approval>, Address, alloy_primitives::Bytes)> {
     let target = ctx.dex_addr("dex.router", e.family.id)?;
-    let terms = Terms { module_hash, ..terms(ctx, e, target, None)? };
+    let terms = Terms { module_hash: module_pin::signed(ctx, e.family.id, module_hash)?, ..terms(ctx, e, target, None)? };
     let end = U256::from(
         now.checked_add(ctx.int("dex.deadline_s")?)
             .ok_or_else(|| bad(ctx, "срок: переполнение время + dex.deadline_s"))?,

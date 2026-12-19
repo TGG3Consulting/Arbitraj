@@ -204,14 +204,15 @@
      ровно один. В DECISIONS правила нет. Варианты: (а) везде ровно один хеш — просто, список из двух сборок закрывает
      Fluid Lite и Motoswap; (б) в поручение — только хеш, проверенный по коду на блоке (verified_hash), проба без блока —
      только при одном хеше; LLAMMA и Mooniswap начнут принимать список.
-     **ЗАКРЫТО (ветка misc/tails, вариант «б» по разбору TASKS, суд 19.12):** venues/bsc_dex/module_pin.rs (sole/single);
-     check_module у LLAMMA и Mooniswap возвращают условия с verified_hash, Fluid DEX Lite — как было; котировки
-     (llamma/fluid_lite/mooniswap_pricing) берут хеш из check_module, без блока — module_pin::sole; проба рынка
-     (check/market_probe.rs Venue::FluidLiteWallet/LlammaWallet) несёт хеш, проверенный на блоке; probe Mooniswap
-     и Motoswap (без блока) — только при одном хеше (Motoswap при нескольких — путь FeeRouter, если допущен).
-     executor/entry.rs и pools/ammalgam_step.rs — по-прежнему ровно один хеш (строже правила). Тест — module_pin.rs
-     (config/first_run_dex.json: curve-llamalend-ethereum 1 хеш, fluid-dex-lite-ethereum 3). Блоки 2 и 3 не трогались
-     (уйдут в 582/583).
+     **ЗАКРЫТО (ветка misc/tails; вариант «б», уточнён судом по критике хвостов — вариант 2):**
+     venues/bsc_dex/module_pin.rs — terms() LLAMMA / Fluid DEX Lite / Mooniswap / Motoswap дают заготовку UNVERIFIED (не
+     первый хеш); котировка без блока со списком любой длины не отказывает (fluid-dex-lite-ethereum, motoswap-ethereum
+     видны в поиске); в поручение — только хеш, проверенный по коду на блоке: check_module (verified_hash) в плане и
+     котировке на блоке, проба рынка (check/market_probe.rs Venue::FluidLiteWallet / LlammaWallet / Mooniswap /
+     Motoswap) несёт хеш с блока, probe отказывает заготовке и хешу не из списка (module_pin::signed); ветки
+     Motoswap / Mooniswap в exec/market_plan.rs probe убраны (проба идёт только через market_probe). executor/entry.rs и
+     pools/ammalgam_step.rs — по-прежнему ровно один хеш. Тест — src/venues/bsc_dex/module_pin_tests.rs (записи
+     Ethereum: списки из 3 хешей, пара и модуль Motoswap). Блоки 2 и 3 не трогались (уйдут в 582/583).
   2. Блок плана у прямых роутеров (frax_direct.rs, delta_direct.rs, ekubo_v2_direct.rs, а также white_direct.rs,
      vault_direct.rs, oasis_direct.rs, vista_direct.rs, sectorone.rs, carbon_direct.rs при продаже через модуль) читают
      состояние на `"latest"`, а не на блоке котировки: exec/plan.rs build получает только время блока (`now`), номера блока
@@ -3833,7 +3834,8 @@
   теряется): ждавшие раньше пулы монеты — до него, отданные позже — после; срочным (в начало) не сделано — старый
   ждавший пул пришёл бы ПОСЛЕ «недостоверно» и вернул монету со старыми данными. Остаток: событие пула, чей ключ уже
   ждал в наборе раньше Invalidated, сливается на прежнем месте и уходит до него (монета выпадет до следующего события —
-  сторона безопасности). Тест tests/bsc_dex_invalidated_order_n12.rs. (2) — не трогалось. Предложение было: Invalidated пулов —
+  сторона безопасности). Тесты tests/bsc_dex_invalidated_order_n12.rs и src/venues/bsc_dex/pools/invalidated_tests.rs
+  (сам send на полном канале). (2) — не трогалось. Предложение было: Invalidated пулов —
   через общий набор канала срочным, как Invalidated бирж в 324 (core_out_book.rs: в начало очереди, снимает ждавшее
   старое событие пулов этой монеты; события, пришедшие после, — следом), или через MustOut (Kind::of — Money, не
   теряется, FIFO) вместе с переводом Pool этой монеты в ту же очередь. (2) venues/bsc_dex/node/head_stall_send.rs:35-39
@@ -4218,7 +4220,8 @@
      **ЗАКРЫТО (ветка misc/tails, рекомендация «проба от B0/Q0» принята судом 19.12):** quote/pmm_depth.rs — поиск от
      пробы = max(цель входа B0/Q0, цель выхода по getMidPrice в токене входа) / vault_depth::PROBE_DIV (не меньше 1 wei);
      выход 0 — удваиваем дальше (как stable_depth.rs). Тест tests/bsc_dex_pmm_depth_304.rs (официальные векторы DODO:
-     односторонний DVM и DSP). Подтвердить на живом боте: пулы DODO с глубиной покупки 0 → ненулевая.
+     односторонний DVM и DSP). Первый ненулевой выход на пробе уже вне полосы — граница ищется и ниже пробы (критика
+     хвостов). Подтвердить на живом боте: пулы DODO с глубиной покупки 0 → ненулевая.
   2. Не покрыто записанными данными: стабильный Solidly (записей узла для стабильного пула Solidly нет —
      нужны metadata() и getAmountOut пула THENA V1 / Topaz stable на одном блоке); Curve/Saddle/PancakeSwap StableSwap/Lista
      идут той же веткой, отдельной записи для глубины нет. Покрыто: три пары Nomiswap Stable на блоке 133650877
@@ -4623,7 +4626,9 @@
      **ЗАКРЫТО п. 1 (ветка misc/tails, суд 19.12 «сделать»):** node/head_dead.rs — отказ eth_blockNumber при подписке
      (pools/market.rs subscribe) → одно dex.node_stalled «не ответил при подписке» (сразу: повтор подписки — только по
      толчку пересборки), ответ при следующей подписке → одно dex.node_resumed; включатель — тот же
-     bsc.node_stall_alert_s, коды событий прежние. Тест tests/bsc_dex_head_dead_167.rs.
+     bsc.node_stall_alert_s, коды событий прежние; простой уже сообщён head_stall (узел завис после подписки, пересборка
+     упала) — второго «узел встал» нет. Описания — catalog/dex.rs, notify/catalog.rs, SETTINGS.md. Тест
+     tests/bsc_dex_head_dead_167.rs.
   2. Опрос (и уведомление) идёт, только пока DEX подписан на рынок: venue.enabled [bsc_dex] = да и список монет DEX
      не пуст (нужен SpotPairs хотя бы одной биржи, core/subscribe.rs). Режим «Стоп» подписку не снимает.
   3. Резервный узел bsc.node_http_url_backup при зависании (узел отвечает, номер стоит) не включается: переключение —

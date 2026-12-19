@@ -10,7 +10,6 @@ use crate::{
     core::types::RouteMode,
     venues::bsc_dex::{
         exec::{executor, mooniswap_plan},
-        module_pin,
         pools::{mooniswap, registry::Entry},
     },
 };
@@ -53,11 +52,7 @@ pub(super) async fn options(
             return vec![];
         };
         entry.pool.state = crate::core::types::PoolState::Mooniswap(Box::new(state));
-        t = checked;
-    } else if let Ok(module_hash) = module_pin::sole(ctx, e.family.id) {
-        t.module_hash = module_hash; // без блока — только единственный хеш (module_pin)
-    } else {
-        return vec![];
+        t = checked; // без блока — заготовка module_pin (только расчёт, без подписи)
     }
     let direct = v2_execution::option(
         q,

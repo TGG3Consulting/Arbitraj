@@ -16,7 +16,6 @@ use crate::{
     venues::bsc_dex::{
         exec::{executor, llamma_plan},
         num,
-        module_pin,
         pools::{dagrow, llamma, llamma_quotes, registry::Entry},
     },
 };
@@ -147,10 +146,10 @@ pub(super) async fn options(
         let Ok(t) = llamma_plan::terms(&q.ctx, e, target, None) else {
             return vec![];
         };
-        // Хеш поручения — проверенный по коду на блоке; без блока — только единственный (module_pin).
+        // На блоке — хеш, проверенный по коду; без блока — заготовка module_pin (только расчёт, без подписи).
         let t = match head {
             Some(h) => llamma_plan::check_module(&q.ctx, e, t, &h.selector()).await,
-            None => module_pin::sole(&q.ctx, e.family.id).map(|module_hash| super::super::exec::llamma_wallet::Terms { module_hash, ..t }),
+            None => Ok(t),
         };
         let Ok(t) = t else {
             return vec![];

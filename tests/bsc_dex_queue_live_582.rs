@@ -9,8 +9,8 @@
 //! Вес w = 3 вызова (гипотеза: запись даёт вызовы/с, не вес): время места w / R = 1 мс — разрешение таймера tokio
 //! («Sleep operates at millisecond granularity», docs.rs tokio::time::sleep); при w / R < 1 мс тест мерил бы таймер, а не
 //! очередь (выбранный спит до «свободно» с округлением вверх до 1 мс — не больше 1000 выдач/с; замечание в TASKS 582).
-//! T3 (Б1 критика): Trade + два голодных ниже Trade + hold (свободно позже last_starve + grace), новых приходов нет —
-//! все получают место (до 582 это прикрывало стадо).
+//! T3 (Б1 критика): Trade + два голодных ниже Trade, тяжёлое место (свободно позже last_starve + grace — как после
+//! паузы 429), новых приходов нет — все получают место (до 582 это прикрывало стадо).
 //! Время — детерминированное время tokio (start_paused). Проверено только тестами: следов очереди до 582 нет.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::venues::bsc_dex::node::queue, arb::gateway::urgency, tests/data/calcstop_582.
@@ -138,12 +138,11 @@ async fn tail_and_flow_1250() {
     live("12:50:03").await;
 }
 
-/// T3 (Б1): Trade + два голодных ниже Trade + hold, без новых приходов — все трое получают место.
+/// T3 (Б1): Trade + два голодных ниже Trade, тяжёлое место, без новых приходов — все трое получают место.
 #[tokio::test(start_paused = true)]
 async fn guard_without_arrivals_gives_everyone_a_place() {
     const STEP: Duration = Duration::from_secs(1);
     const GRACE: Duration = Duration::from_millis(200);
-    const HOLD: Duration = Duration::from_millis(1_500);
     let sh = Shares { background: 0.0, verify: 0.0, grace: Some(GRACE) };
     let pace = Pace::default();
     // Место занято на STEP — дальше ждут Z (Check, старше), Y (Quote), T (Trade).
@@ -154,10 +153,9 @@ async fn guard_without_arrivals_gives_everyone_a_place() {
         all.push(tokio::spawn(async move { p.take_shares(class, STEP, sh).await }));
         tokio::task::yield_now().await;
     }
-    // После места предохранителя (Z в STEP) — hold: свободно позже last_starve + grace (сценарий Б1).
-    tokio::time::sleep(STEP + GRACE / 2).await;
-    pace.hold(HOLD);
-    let done = tokio::time::timeout(STEP * 4 + HOLD, async {
+    // Z получает место предохранителя в STEP (last_starve = STEP), следующее место свободно в 2·STEP — позже
+    // last_starve + grace: Trade просыпается по смене выбора, Y выбран, а сам его никто не будит (сценарий Б1).
+    let done = tokio::time::timeout(STEP * 4, async {
         for h in all {
             h.await.expect("ждущий");
         }

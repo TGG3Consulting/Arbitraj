@@ -2,13 +2,13 @@
 //! Что делает: решение 582, часть D — тест T5 на уровне прохода монеты (core/evaluate_order.rs step, merge, store;
 //! core/signal_deadline.rs dex, alive). put_at и T6 — tests/core_signal_deadline_582_mem.rs.
 //! T5 (граница Б7): k = 6 направлений, котировка DEX одного всегда дольше срока T — она ждёт место в НАСТОЯЩЕЙ очереди
-//! узла (node/queue.rs Pace) под паузой hold; проход 1 её режет (отвязана, метка жива), остальные «не начаты»; проход 2 —
+//! узла (node/queue.rs Pace) за тяжёлым местом; проход 1 её режет (отвязана, метка жива), остальные «не начаты»; проход 2 —
 //! остальные пять первыми и посчитаны, медленное пропущено (жива); у медленного не больше одного билета в очереди узла
-//! (дубля нет); после паузы отвязанная доживает, метка снимается. Без срока — работа ждётся как раньше, меток нет.
+//! (дубля нет); место освободилось — отвязанная доживает, метка снимается. Без срока — работа ждётся как раньше, меток нет.
 //! Порядок Н18: площадки события пула (сначала отложенные), прочие отложенные, остальные; без отложенных — pool_first.
 //! И6 — сторож текста: в evaluate.rs ветка «отложено» уходит дальше (continue) раньше дозревания, сигнала, кандидата и
 //! эпизода (сквозной проход ядра с площадкой DEX — ждёт записи: записанной котировки DEX через ядро нет).
-//! Котировки — без данных площадок (длительность — пауза очереди узла); проверено только тестами.
+//! Котировки — без данных площадок (длительность — занятое место очереди узла); проверено только тестами.
 //! Кто вызывает: cargo test.
 //! От чего зависит: arb::core::{evaluate_order, signal_deadline, quote_cache, tick_plan, types},
 //! arb::venues::bsc_dex::node::queue (Pace), arb::gateway::urgency, src/core/evaluate.rs (текст).
@@ -52,7 +52,7 @@ fn dirs() -> Vec<Direction> {
     ]
 }
 
-/// Котировка стороны DEX: медленная ждёт место в очереди узла под паузой, быстрая — FAST.
+/// Котировка стороны DEX: медленная ждёт место в очереди узла за занятым местом, быстрая — FAST.
 async fn quote(owner: usize, d: Direction, pace: Pace, slow: bool) -> Result<u32, String> {
     let work = async move {
         if slow {
@@ -100,7 +100,8 @@ async fn slow_direction_does_not_block_the_rest() {
     let all = dirs();
     let slow = all[0].clone();
     let pace = Pace::default();
-    pace.hold(T * 20);
+    // Место узла занято на 20·T (как пауза 429) — котировка медленного ждёт за ним.
+    pace.take(C::Background, T * 20, 0.0).await;
     let (done1, p1) = pass(owner, &all, &pace, &slow, Some(T)).await;
     assert!(done1.is_empty(), "проход 1: медленное первым съело срок, посчитано {done1:?}");
     assert_eq!(p1.cut, vec![slow.clone()], "проход 1: медленное срезано");
@@ -131,7 +132,7 @@ async fn no_limit_waits_as_before() {
     let owner = 582_002;
     let all = dirs();
     let pace = Pace::default();
-    pace.hold(T * 5);
+    pace.take(C::Background, T * 5, 0.0).await;
     let (done, p) = pass(owner, &all, &pace, &all[0], None).await;
     assert_eq!(done, all, "без срока посчитаны все");
     assert!(p.cut.is_empty() && p.not_started.is_empty());

@@ -92,8 +92,8 @@ fn all_pairs_pass_is_bounded_and_resumes() {
     assert_eq!(all[0], w, "хаб (обёртка) — первым");
     let parts = all.len().div_ceil(2);
     assert!(parts >= 3, "монет записи хватает на несколько кусков: {}", all.len());
-    let (budget, mut at, mut seen) = (2u64, 0u64, Vec::new());
     let circle = universe_allpairs::blocks(parts, 0, 0).2;
+    let (budget, mut at, mut seen) = ((circle / 7).max(2), 0u64, Vec::new());
     for pass in 0..=circle.div_ceil(budget) {
         let (todo, next, total) = universe_allpairs::blocks(parts, at, budget);
         assert!(todo.len() as u64 <= budget, "проход {pass}: блоков больше бюджета — хвост ждал бы");

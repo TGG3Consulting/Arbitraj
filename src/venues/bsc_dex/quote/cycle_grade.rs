@@ -30,6 +30,7 @@ use crate::core::types::Side;
 
 use super::super::check::state::{Checks, PoolFacts};
 use super::super::ctx::Ctx;
+use super::super::pools::graph::{Edge, Graph};
 use super::super::pools::registry::Entry;
 use super::super::pools::v4_native;
 
@@ -122,4 +123,27 @@ pub fn cmp(a: &Key, b: &Key) -> Ordering {
 /// Ранг для порога отсечения: больше — лучше (ярус ↑ как Reverse, глубокий, курс). Ошибок нет.
 pub fn rank(tier: u8, deep: bool, score: Decimal) -> (Reverse<u8>, bool, Decimal) {
     (Reverse(tier), deep, score)
+}
+
+/// Решение 583 (F, В3 критики: вынесено из cycle_rate.rs) — память прохода с оценкой сторон рёбер.
+impl super::cycle_rate::Rates {
+    /// Решение 583 (F): память с оценкой сторон рёбер по итогам проверок `checks` (quote/cycle_grade.rs). Ошибок нет.
+    pub fn graded(mut self, checks: Checks) -> Self {
+        self.grades = Some(Grades::new(checks, self.side.len()));
+        self
+    }
+
+    /// Решение 583 (F): ярус стороны ребра i при входе token_in (cycle_grade.rs Tier); без оценки — годная. Ошибок нет.
+    pub fn grade(&mut self, ctx: &Ctx, g: &Graph, i: usize, token_in: Address) -> Tier {
+        let e = g.edge(i);
+        match self.grades.as_mut() {
+            Some(gr) => gr.get(ctx, slot(e, i, token_in), &e.entry, token_in),
+            None => Ok(GOOD),
+        }
+    }
+}
+
+/// Индекс ребра-стороны: i·2 + (вход — монета пула). Ошибок нет.
+pub(super) fn slot(e: &Edge, i: usize, token_in: Address) -> usize {
+    i * 2 + usize::from(token_in == e.entry.coin)
 }

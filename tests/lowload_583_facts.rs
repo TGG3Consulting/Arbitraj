@@ -115,6 +115,7 @@ async fn probe_wins_and_writer_keeps_last() {
     facts_restore::step(&pp);
     facts_record::gone(&p.ctx, &p.checks, &e, (false, "откат".into()), 7);
     assert!(!p.checks.facts().on() && p.checks.facts().writer.is_empty());
+    assert_eq!(facts_record::origin(&p.checks, 7), None, "М2: без настройки origin не ставится (память как раньше)");
     let v = Scope::Venue("bsc_dex".into());
     p.ctx.settings.set(facts_use::NAME, v, Some(json!(3600)), "тест").await.unwrap();
     facts_restore::step(&pp);
@@ -122,6 +123,9 @@ async fn probe_wins_and_writer_keeps_last() {
     facts_record::gone(&p.ctx, &p.checks, &e, (false, "откат".into()), 8);
     facts_record::gone(&p.ctx, &p.checks, &e, (true, "не измерены".into()), 9);
     assert_eq!(p.checks.facts().writer.len(), 1, "последний побеждает");
+    // М2: origin Probe ставит та же правка, что пишет итог пробы (taxes_one.rs) — здесь её повторяем.
+    let o = facts_record::origin(&p.checks, 9);
+    p.checks.update_pool(&r, |f| f.origin = o);
     assert!(matches!(p.checks.pool_arc(&r).origin, Some(Origin::Probe { block: 9, .. })));
     // И1: подъём поверх свежей пробы (Ok или откат) — не поднят.
     let mut f = (*p.checks.pool_arc(&r)).clone();

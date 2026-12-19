@@ -130,7 +130,10 @@ impl One<'_> {
                         t.one_share_only = true;
                     }
                 }
+                // Решение 583 (М2): origin Probe — той же правкой, что газ и налоги (одно поколение, без окна R1).
+                let origin = facts_record::origin(checks, block);
                 checks.update_pool(&e.pool.reference, |f| {
+                    f.origin = origin.or(f.origin);
                     f.gas_buy = Some(m.gas_buy);
                     f.gas_approve_buy = Some(m.gas_approve_buy);
                     f.gas_sell = m.gas_sell.map(|g| g.0);
@@ -161,7 +164,8 @@ impl One<'_> {
             // Пробный обмен в пуле откатился — прежние налоги пула больше не действуют (пул в котировку не идёт).
             Ok(Err(why)) => {
                 prog.pool(Pool::Failed);
-                checks.update_pool(&e.pool.reference, |f| f.taxes = None);
+                let origin = facts_record::origin(checks, block);
+                checks.update_pool(&e.pool.reference, |f| (f.taxes, f.origin) = (None, origin.or(f.origin)));
                 facts_record::gone(ctx, checks, e, (false, why.to_string()), block);
                 acc.failed.push(format!("{}: {why}", e.family.title))
             }
@@ -173,7 +177,8 @@ impl One<'_> {
             // в маршрут не идёт, решение 146); монета ни «не прошла», ни помеха — вердикт по остальным пулам.
             Err(err) if err.code == ErrorCode::SwapReverted && v2_pair_quote::on(e) => {
                 prog.pool(Pool::Unmeasured);
-                checks.update_pool(&e.pool.reference, |f| f.taxes = None);
+                let origin = facts_record::origin(checks, block);
+                checks.update_pool(&e.pool.reference, |f| (f.taxes, f.origin) = (None, origin.or(f.origin)));
                 facts_record::gone(ctx, checks, e, (true, err.message.clone()), block);
                 acc.unmeasured.push(err.message)
             }

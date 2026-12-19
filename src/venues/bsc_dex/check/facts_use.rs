@@ -122,7 +122,7 @@ pub struct Disk {
     pub(super) facts: Mutex<HashMap<PoolRef, Arc<Fact>>>,
     pub(super) late: Mutex<HashMap<PoolRef, Fact>>,
     pub(super) stale: Mutex<HashSet<Address>>,
-    pub(super) queued: Mutex<HashSet<Address>>,
+    pub queued: Mutex<HashSet<Address>>,
     pub writer: super::facts_writer::Map,
 }
 

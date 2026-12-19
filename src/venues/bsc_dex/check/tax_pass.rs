@@ -99,6 +99,7 @@ pub async fn check(
     let sources = Sources::default();
     // Решение 583 (B): порядок — ярусы приоритета пробы (check/probe_want.rs), каждая монета ровно раз.
     let mut order = super::probe_order::Order::new(p, list, usdt).await;
+    order.first_checks(firsts);
     // Решение 583 (C): ход прохода больше одной монеты — в сводку dex.check_progress (check/tax_progress.rs).
     let big = list.len() > 1;
     if big {
@@ -223,7 +224,10 @@ async fn flush(
     let probes = list.iter().map(|(a, t, first)| {
         taxes::check_coin(&p.ctx, &p.reg, &p.checks, &p.tokens, sources, t, *a, usdt, &p.heads, *first)
     });
+    let started = tokio::time::Instant::now();
     let outs = super::probe_parallel::run(probes.collect()).await;
+    // Решение 583 (Б2 критики): время пачки — в среднее время пробы монеты (запас перепроверки, tax_age_due.rs).
+    p.checks.progress().timed(started.elapsed().as_millis() as u64, list.len() as u64);
     for ((a, t, first), res) in list.iter().zip(outs) {
         if !super::tax_pass_apply::apply(p, pass, seen, *first, *a, t, res).await {
             return false;

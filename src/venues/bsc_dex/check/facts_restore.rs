@@ -47,10 +47,9 @@ pub fn step(p: &Pools) -> (Vec<Address>, Option<DateTime<Utc>>) {
     let coin_of = |r: &PoolRef| p.reg.get(r).map(|e| e.coin);
     let (all, gone, next) = super::facts_use::scan(&p.checks, coin_of);
     if age.is_none() && !all.is_empty() {
-        p.checks.for_each_disk(|r| {
-            p.checks.facts().forget(r);
-            p.checks.update_pool(r, |f| f.origin = None);
-        });
+        // R11 (Б1 критики): газ, налоги и обёртка с диска сбрасываются; все их монеты — в «Перепроверить» без фильтра.
+        p.checks.for_each_disk(|r| super::facts_record::drop_disk(&p.checks, r));
+        disk.queued.lock().unwrap_or_else(|x| x.into_inner()).clear();
         return (all, None);
     }
     let mut stale = disk.stale.lock().unwrap_or_else(|x| x.into_inner());

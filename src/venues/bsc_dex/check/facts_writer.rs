@@ -3,11 +3,13 @@
 //! pool_facts и token_gas; один на площадку рынка). Карта «пул → последний факт» + Notify, без канала и ёмкостей: каждая
 //! свежая проба кладёт факт (последний побеждает, R3), откат (Gone) — тем же путём; писатель забирает всё, ставит хэши кода
 //! (facts_disk.rs hashes; память хэшей на процесс — код по адресу не меняется) и пишет одной транзакцией (save_many).
-//! Ошибка базы или узла — факты возвращаются в карту, если там нет более нового; запись в журнал — одна на причину.
+//! Карта очищается только после успешной записи (снимаются записанные с тем же at, более новые остаются) — отмена
+//! писателя посреди хэшей или записи ничего не теряет (В1 критики); ошибка — запись в журнал (одна на причину) и повтор
+//! через tax.retry_s.
 //! Записей не больше числа пулов (строки не удаляются: другой факт пула — тот же upsert).
 //! Кто вызывает: check/facts_use.rs (Disk.writer), check/taxes.rs (через record), check/tax_cycle.rs (start).
 //! От чего зависит: storage/venue_state.rs, check/facts_disk.rs, pools/listen.rs (Pools).
-//! Настройки: через facts_disk.rs — dex.verify_batch.
+//! Настройки: tax.retry_s (повтор после ошибки, вся система); через facts_disk.rs — dex.verify_batch.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
@@ -55,16 +57,28 @@ impl Map {
         self.len() == 0
     }
 
-    /// Возврат после неудачи: только если в карте нет более нового. Ошибок нет.
-    fn back(&self, pools: Vec<(PoolRef, Fact)>, gas: Vec<(Address, TokenGas)>) {
+    /// В1 критики: КОПИЯ ждущих записи (карта не очищается до успешной записи — отмена писателя ничего не теряет).
+    /// Ошибок нет.
+    pub fn copy(&self) -> (Vec<(PoolRef, Fact)>, Vec<(Address, TokenGas)>) {
+        let pools = self.pools.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|(r, f)| (r.clone(), f.clone())).collect();
+        let gas = self.gas.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|(t, g)| (*t, g.clone())).collect();
+        (pools, gas)
+    }
+
+    /// После успешной записи: из карты снимаются ровно записанные (то же at); более новые остаются (R3). Ошибок нет.
+    pub fn written(&self, pools: &[(PoolRef, Fact)], gas: &[(Address, TokenGas)]) {
         let mut m = self.pools.lock().unwrap_or_else(|p| p.into_inner());
         for (r, f) in pools {
-            m.entry(r).or_insert(f);
+            if m.get(r).is_some_and(|x| x.at == f.at) {
+                m.remove(r);
+            }
         }
         drop(m);
         let mut g = self.gas.lock().unwrap_or_else(|p| p.into_inner());
         for (t, x) in gas {
-            g.entry(t).or_insert(x);
+            if g.get(t).is_some_and(|y| y.at == x.at) {
+                g.remove(t);
+            }
         }
     }
 
@@ -115,29 +129,39 @@ pub fn start(p: &Pools) -> Guard {
     Guard(tokio::spawn(scope(Urgency::Check, run(p.clone()))))
 }
 
-/// Цикл писателя (см. шапку). Ошибок нет.
+/// Цикл писателя (см. шапку). В1 критики: карта очищается только после успешной записи (отмена посреди хэшей или записи
+/// ничего не теряет); после ошибки писатель будит себя сам через tax.retry_s (не ждёт следующей пробы). Ошибок нет.
 async fn run(p: Pools) {
     let disk = p.checks.facts();
     let mut said = String::new();
+    let mut retry: Option<std::time::Duration> = None;
     loop {
-        disk.writer.notify.notified().await;
-        let mut pools: Vec<(PoolRef, Fact)> =
-            disk.writer.pools.lock().unwrap_or_else(|x| x.into_inner()).drain().collect();
-        let gas: Vec<(Address, TokenGas)> = disk.writer.gas.lock().unwrap_or_else(|x| x.into_inner()).drain().collect();
+        match retry.take() {
+            Some(d) => tokio::select! {
+                _ = disk.writer.notify.notified() => {}
+                _ = tokio::time::sleep(d) => {}
+            },
+            None => disk.writer.notify.notified().await,
+        }
+        let (mut pools, gas) = disk.writer.copy();
         if pools.is_empty() && gas.is_empty() {
             continue;
         }
+        let written = pools.clone();
         let res = match disk.writer.fill(&p, &mut pools).await {
             Ok(()) => save(&p, &pools, &gas).await,
             Err(e) => Err(e.message),
         };
-        if let Err(why) = res {
-            if why != said {
-                let msg = format!("факты пробы на диск не записаны ({}): {why}", facts_disk::KIND);
-                p.ctx.log(Level::Error, "dex.check_facts", msg, None).await;
-                said = why;
+        match res {
+            Ok(()) => disk.writer.written(&written, &gas),
+            Err(why) => {
+                if why != said {
+                    let msg = format!("факты пробы на диск не записаны ({}): {why}", facts_disk::KIND);
+                    p.ctx.log(Level::Error, "dex.check_facts", msg, None).await;
+                    said = why;
+                }
+                retry = p.ctx.settings.integer("tax.retry_s", crate::settings::read::At::default()).ok().map(std::time::Duration::from_secs);
             }
-            disk.writer.back(pools, gas);
         }
     }
 }

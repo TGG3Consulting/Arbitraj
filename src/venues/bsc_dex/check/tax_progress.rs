@@ -6,8 +6,8 @@
 //! не задана настройка; с диска, снято свежей пробой (Б1), тождество не совпало (часть A); ждут — пулы «ждёт»
 //! отобранных кругов (check/probe_want.rs); новых отказов сверки (бит fail, pools/quoter_marks.rs — всплеск после
 //! старта, Н8); кошелёк «пробы» (имя, адрес), исполнитель кошелька и его сверенная версия (закрывает гипотезу о v5).
-//! Решение 583 (B, требование судьи 19.12): и число замеров налогов старше tax.max_age_s и тех, кому до срока меньше
-//! запаса tax.recheck_interval_s (check/tax_age_due.rs tally).
+//! Решение 583 (B, требование судьи 19.12): и число замеров налогов старше tax.max_age_s и «на сроке» (до срока меньше
+//! запаса — время прохода × check.recheck_reserve_k, check/tax_age_due.rs tally); время проб монет (timed, avg_ms).
 //! Задача живёт, пока жив цикл налогов (Guard снимает её при отмене цикла — пересподписка) и счётчики (Weak).
 //! Кто вызывает: check/tax_cycle.rs (start), check/tax_pass.rs (coins), check/taxes.rs (pool), check/quoter_one.rs
 //! (fail_new), check/facts_* (часть A: disk, dropped, identity).
@@ -46,6 +46,9 @@ pub struct Progress {
     done: AtomicU64,
     pools: [AtomicU64; 8],
     fails: AtomicU64,
+    /// Решение 583 (Б2 критики): время проб монет, мс, и их число — среднее время пробы монеты (с учётом параллельности H).
+    probe_ms: AtomicU64,
+    probed: AtomicU64,
 }
 
 impl Progress {
@@ -63,6 +66,18 @@ impl Progress {
     /// Итог пробы пула. Ошибок нет.
     pub fn pool(&self, k: Pool) {
         self.pools[k as usize].fetch_add(1, Relaxed);
+    }
+
+    /// Пачка проб монет заняла `ms` на `coins` монет (check/tax_pass.rs). Ошибок нет.
+    pub fn timed(&self, ms: u64, coins: u64) {
+        self.probe_ms.fetch_add(ms, Relaxed);
+        self.probed.fetch_add(coins, Relaxed);
+    }
+
+    /// Среднее время пробы монеты, мс (по всем пачкам процесса); None — проб ещё не было. Ошибок нет.
+    pub fn avg_ms(&self) -> Option<u64> {
+        let n = self.probed.load(Relaxed);
+        (n > 0).then(|| self.probe_ms.load(Relaxed) / n)
     }
 
     /// Новый отказ стороны сверкой (бит fail). Ошибок нет.
@@ -110,7 +125,8 @@ async fn run(p: Pools, weak: Weak<Progress>) {
         let mut now = prog.snap();
         drop(prog);
         // Решение 583 (B): истёкшие замеры и замеры, которым до tax.max_age_s меньше запаса (check/tax_age_due.rs).
-        let age = super::tax_age_due::limits(&p.ctx).map(|l| super::tax_age_due::tally(&p.checks, l, chrono::Utc::now()));
+        let lim = super::tax_age_due::limits(&p.ctx, &p.checks, now[0] as usize);
+        let age = lim.map(|l| super::tax_age_due::tally(&p.checks, l, chrono::Utc::now()));
         now.extend(age.map(|(a, b)| [a, b]).into_iter().flatten());
         if now != last {
             p.ctx.log(Level::Info, "dex.check_progress", line(&p, &now), None).await;
@@ -133,7 +149,7 @@ fn line(p: &Pools, v: &[u64]) -> String {
     };
     let age = match v.get(11..13) {
         Some([gone, soon]) => format!(
-            "; налоги: старше tax.max_age_s {gone}, до срока меньше запаса (tax.recheck_interval_s) {soon}"
+            "; налоги: старше tax.max_age_s {gone}, на сроке (до срока меньше запаса — время прохода × check.recheck_reserve_k) {soon}"
         ),
         _ => String::new(),
     };

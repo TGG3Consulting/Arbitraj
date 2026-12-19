@@ -46,6 +46,7 @@ use super::recheck::{By, Queue};
 use super::tax_deep::{Deep, deep, has_deep};
 use super::tax_pass::{self, Pass};
 use super::tax_wait::{self, First};
+use super::tax_cycle_steps::{secs, settle, sleep_opt};
 use super::tax_wallet;
 use super::taxes;
 
@@ -56,15 +57,8 @@ pub async fn taxes(
     usdt: Address,
     (queue, pass_queue): (Queue, Queue),
 ) {
-    // Решение 583 (C): сводка хода пробы раз в check.progress_log_s — пока жив этот цикл (check/tax_progress.rs).
-    let _progress = super::tax_progress::start(&p);
-    // Решение 583 (A): писатель фактов пробы на диск и подъём (у площадки рынка с check.facts_max_age_s) — до первого
-    // прохода (check/facts_writer.rs, check/facts_restore.rs); без настройки — ничего не пишется и не поднимается.
-    let _writer = super::facts_writer::start(&p);
-    super::facts_restore::step(&p);
-    super::facts_restore::restore(&p).await;
-    let mut disk_sent = false;
-    let mut age_seen = std::collections::HashSet::new();
+    // Решение 583: сводка хода (C), писатель и подъём фактов с диска (A), сроки (B2) — check/tax_cycle_steps.rs.
+    let mut steps = super::tax_cycle_steps::Steps::start(&p).await;
     // Решение 563 (Н7): у вселенной — только токены отобранных кругов (pools/only.rs); у рынка — все.
     for (addr, ticker) in coins.iter().filter(|(a, _)| p.keeps_token(a)) {
         // Решение 159 (Тигран 05.11): цикл перезапускается при каждой пересподписке (смена списка монет — например,
@@ -167,17 +161,8 @@ pub async fn taxes(
             // С2: первый проход справочника мог окончиться без новой проверки (поиск по фабрикам ничего не нашёл) —
             // сводка первого прохода не ждёт следующего итога монеты.
             settle(&p, &Pass::default(), &mut sum).await;
-            // Решение 583 (A, Б2, Б3): поздние Disk-факты; истёкшие — в «Перепроверить» сразу (ярус 0); после первого
-            // прохода — все монеты с Disk-фактами (check/facts_restore.rs step); сон — до ближайшего срока.
-            let until = disk_step(&p, &queue, sum.sent, &mut disk_sent).await;
-            // Решение 583 (B, требование судьи 19.12): монета, дошедшая до запаса срока tax.max_age_s, — в «Перепроверить»
-            // сразу, не ждёт полного прохода; сон — и до ближайшего такого (check/tax_age_due.rs).
-            let (aged, age_until) = super::tax_age_due::step(&p, &all, &mut age_seen);
-            queue.add(&aged);
-            let until = match (until, age_until) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
+            // Решение 583 (A, B2): Disk-факты и монеты «на сроке» — в «Перепроверить» сразу; сон — до ближайшего срока.
+            let until = steps.step(&p, &queue, sum.sent, &all).await;
             let pending = |a: Address| p.loading.pending(&p, a);
             let mut now = tax_wait::due_now(&waiting, pending, |a| has_deep(&p, &a));
             // Отметка «отстают» уже снята — ждавшие её сразу (сигнал мог прийти до постановки в ожидание).
@@ -227,68 +212,4 @@ pub async fn taxes(
             tax_wallet::wait_more(&mut waiting, &again.deal_done, &list);
         }
     }
-}
-
-/// Пауза из настройки системы (секунды). None — не задана: запись в журнал (одна на причину). Ошибок нет.
-async fn secs(p: &Pools, name: &str) -> Option<Duration> {
-    match p.ctx.settings.integer(name, At::default()) {
-        Ok(s) => Some(Duration::from_secs(s)),
-        Err(e) => {
-            let msg = format!("Цикл налогов: {}", e.message);
-            p.signals.once(&p.ctx, Level::Error, "dex.check", msg).await;
-            None
-        }
-    }
-}
-
-/// Решение 583 (A): шаг фактов с диска — поздние, истёкшие (в очередь один раз), после первого прохода — все монеты с
-/// Disk-фактами (один раз). Возвращает: сколько спать до ближайшего срока. Ошибок нет.
-async fn disk_step(p: &Pools, queue: &Queue, first_done: bool, sent: &mut bool) -> Option<Duration> {
-    super::facts_restore::late(p).await;
-    let (expired, until) = super::facts_restore::step(p);
-    let fresh: Vec<Address> = {
-        let mut q = p.checks.facts().queued.lock().unwrap_or_else(|x| x.into_inner());
-        expired.into_iter().filter(|a| q.insert(*a)).collect()
-    };
-    queue.add(&fresh);
-    if first_done && !*sent {
-        *sent = true;
-        let coin_of = |r: &crate::core::types::PoolRef| p.reg.get(r).map(|e| e.coin);
-        queue.add(&super::facts_use::scan(&p.checks, coin_of).0);
-    }
-    until.map(|t| (t - chrono::Utc::now()).to_std().unwrap_or_default())
-}
-
-/// Сон на заданное время; None — никогда не просыпается. Ошибок нет.
-async fn sleep_opt(d: Option<Duration>) {
-    match d {
-        Some(d) => tokio::time::sleep(d).await,
-        None => std::future::pending().await,
-    }
-}
-
-/// Учитывает проход в сводке первого прохода; пора — одна сводка в журнал и CheckPass ядру (core/first_pass.rs — одно
-/// сводное уведомление). Ошибок нет.
-async fn settle(p: &Pools, pass: &Pass, sum: &mut First) {
-    // С2: не раньше конца первого прохода справочника подписки (directory/boot.rs).
-    let ready = super::super::directory::boot::complete(&p.ctx);
-    let Some([ok, failed, waiting, not_configured, loading]) =
-        sum.tally_when(pass, |a| p.loading.stuck_only(p, a), ready)
-    else {
-        return;
-    };
-    let msg = format!(
-        "Проверка налогов (первый проход): прошло {ok}, не прошло {failed}, ждут (нет пула, сбой узла) {waiting}, не задана настройка {not_configured}, пулы не читаются (ждут настройку) {loading}"
-    );
-    p.ctx.log(Level::Info, "dex.check", msg, None).await;
-    let venue = p.ctx.venue();
-    let ev = MarketEvent::CheckPass {
-        venue,
-        ok,
-        failed,
-        waiting,
-        not_configured,
-        loading,
-    };
-    let _ = p.out.send(ev).await;
 }

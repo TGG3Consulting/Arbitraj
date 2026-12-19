@@ -1,28 +1,29 @@
 //! Файл: venues/bsc_dex/check/tax_age_due.rs
-//! Что делает: решение 583 (часть B, требование судьи 19.12 по живому факту 8792 15:23): перепроверка налогов по ВОЗРАСТУ
-//! замера. Первый проход после перезапуска 12:16 кончился в 14:38:44 (544 монеты, ≈ 15,7 с на монету) — монеты,
-//! измеренные в его начале, стали старше tax.max_age_s (7200 с), раньше чем до них дошла перепроверка: все кандидаты
-//! CEX ↔ DEX отказаны ядром (core/tax_age.rs). Теперь:
-//! - порядок прохода внутри яруса — самый старый checked_at первым (нет замера — первее всех; check/probe_want.rs);
-//! - монета, которой до tax.max_age_s осталось меньше запаса, — ярус 0 (вместе с «ждёт» отбора кругов и отказами графа);
-//!   во время прохода уже пройденная монета, дошедшая до запаса, пробуется сразу (не ждёт конца прохода) — один раз на
-//!   свой checked_at; между проходами — цикл налогов ставит её в «Перепроверить» и спит до ближайшего запаса (step).
+//! Что делает: решение 583 (часть B2; требование судьи 19.12 по живому факту 8792 15:23, вариант критика реализации Б2):
+//! перепроверка налогов по ВОЗРАСТУ замера. Первый проход после перезапуска 12:16 кончился в 14:38:44 (544 монеты,
+//! ≈ 15,7 с на монету) — монеты, измеренные в его начале, стали старше tax.max_age_s (7200 с) раньше, чем до них дошла
+//! перепроверка: все кандидаты CEX ↔ DEX отказаны ядром (core/tax_age.rs). Теперь:
 //!
-//! Запас = tax.recheck_interval_s: монета старше tax.max_age_s − tax.recheck_interval_s не доживёт до следующего полного
-//! прохода (он через tax.recheck_interval_s), значит ждать его нельзя; своей настройки не заводим — оба числа уже задают
-//! этот срок (при 7200 / 3600 перепроверка — с возраста 3600 с). Пороги tax.* и путь сделки не меняются.
-//! Предел: если узел не успевает (N монет × время пробы > tax.max_age_s), измеренные монеты держатся свежими, а новые ждут
-//! (docs/TASKS.md 583-B2); раньше истекали все.
-//! Кто вызывает: check/probe_want.rs (Order), check/tax_cycle.rs (step), check/tax_progress.rs (tally).
-//! От чего зависит: check/state.rs (checked_at монеты), settings.
-//! Настройки: tax.max_age_s, tax.recheck_interval_s (вся система); не задана любая — порядок по возрасту остаётся, ярус 0
-//! по сроку и перепроверка по сроку выключены.
+//! - порядок прохода внутри яруса — самый старый checked_at первым (нет замера — первее всех; check/probe_order.rs);
+//! - ЗАПАС = измеренное ботом время полного прохода × k: среднее время пробы монеты (счётчики C, check/tax_progress.rs, с
+//!   учётом параллельности H) × число монет × check.recheck_reserve_k. Монета, которой до tax.max_age_s осталось меньше
+//!   запаса, — «на сроке»: следующий полный проход до неё не успеет. Она — ярус 0; уже пройденная в этом проходе — снова,
+//!   один раз на свой checked_at; между проходами — «Перепроверить» сразу и сон до ближайшей (step);
+//! - монеты без замера не ниже повторов (check/probe_order.rs): цель — ни одна монета не остаётся без замера.
+//!
+//! Не задана check.recheck_reserve_k или tax.max_age_s, или проб ещё не было — «на сроке» нет (только порядок по возрасту).
+//! Пороги tax.* и путь сделки не меняются.
+//! Кто вызывает: check/probe_order.rs (Order), check/tax_cycle_steps.rs (step), check/tax_progress.rs (tally).
+//! От чего зависит: check/state.rs (checked_at монеты), check/tax_progress.rs (avg_ms), settings.
+//! Настройки: tax.max_age_s (вся система), check.recheck_reserve_k [площадка DEX].
 
 use std::collections::HashSet;
 use std::time::Duration;
 
 use alloy_primitives::Address;
 use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 
 use crate::core::types::CheckState;
 use crate::settings::read::At;
@@ -30,6 +31,9 @@ use crate::settings::read::At;
 use super::super::ctx::Ctx;
 use super::super::pools::listen::Pools;
 use super::state::Checks;
+
+/// Имя настройки множителя запаса.
+pub const NAME: &str = "check.recheck_reserve_k";
 
 /// Срок замера и запас, секунды.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -39,16 +43,20 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// Пора ли перепроверять замер `at` в момент `now` (до срока меньше запаса). Ошибок нет.
+    /// «На сроке» ли замер `at` в момент `now` (до срока меньше запаса). Ошибок нет.
     pub fn due(&self, at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
         (now - at).num_seconds() >= self.max_age - self.reserve
     }
 }
 
-/// Срок и запас из настроек (tax.max_age_s, tax.recheck_interval_s); не задана любая — None. Ошибок нет.
-pub fn limits(ctx: &Ctx) -> Option<Limits> {
-    let get = |n: &str| ctx.settings.integer(n, At::default()).ok().map(|v| v as i64);
-    Some(Limits { max_age: get("tax.max_age_s")?, reserve: get("tax.recheck_interval_s")? })
+/// Срок и запас для прохода из `coins` монет: запас = среднее время пробы монеты × coins × k. Не задана настройка или проб
+/// не было — None. Принимает: окружение, итоги проверок, число монет. Ошибок нет.
+pub fn limits(ctx: &Ctx, checks: &Checks, coins: usize) -> Option<Limits> {
+    let max_age = ctx.settings.integer("tax.max_age_s", At::default()).ok()? as i64;
+    let k: Decimal = ctx.dec(NAME).ok()?;
+    let avg = checks.progress().avg_ms()?;
+    let reserve = (Decimal::from(avg) * Decimal::from(coins as u64) * k / Decimal::from(1000)).ceil().to_i64()?;
+    Some(Limits { max_age, reserve })
 }
 
 /// Время замера монеты, если итог — «налоги известны» (то, что проверяет ядро, core/tax_age.rs). Ошибок нет.
@@ -62,10 +70,10 @@ pub fn rank(at: Option<DateTime<Utc>>) -> i64 {
     at.map_or(i64::MIN, |t| t.timestamp())
 }
 
-/// Шаг цикла налогов между проходами: монеты списка, дошедшие до запаса (один раз на свой checked_at, `seen`), и сколько
-/// спать до ближайшей. Принимает: окружение, монеты, память. Ошибок нет: настроек нет — пусто.
+/// Шаг цикла налогов между проходами: монеты списка «на сроке» (один раз на свой checked_at, `seen`) и сколько спать до
+/// ближайшей. Принимает: окружение, монеты, память. Ошибок нет: «на сроке» нет — пусто.
 pub fn step(p: &Pools, all: &[(Address, String)], seen: &mut HashSet<(Address, i64)>) -> (Vec<Address>, Option<Duration>) {
-    let Some(l) = limits(&p.ctx) else { return (Vec::new(), None) };
+    let Some(l) = limits(&p.ctx, &p.checks, all.len()) else { return (Vec::new(), None) };
     let now = Utc::now();
     let (mut due, mut next) = (Vec::new(), None::<i64>);
     for (a, _) in all {
@@ -82,7 +90,7 @@ pub fn step(p: &Pools, all: &[(Address, String)], seen: &mut HashSet<(Address, i
     (due, next.map(|s| Duration::from_secs(s.max(0) as u64)))
 }
 
-/// Для журнала хода: (замеров старше tax.max_age_s, замеров, которым до срока меньше запаса). Ошибок нет.
+/// Для журнала хода: (замеров старше tax.max_age_s, замеров «на сроке»). Ошибок нет.
 pub fn tally(checks: &Checks, l: Limits, now: DateTime<Utc>) -> (u64, u64) {
     let (mut gone, mut soon) = (0, 0);
     for t in checks.known_checked_at() {

@@ -42,7 +42,7 @@ pub const PLAN: u32 = 1;
 /// Код, который для каждого 32-байтного слова calldata (адрес) кладёт EXTCODEHASH в память и возвращает всё:
 /// PUSH1 0; loop: JUMPDEST DUP1 CALLDATASIZE GT ISZERO PUSH1 end JUMPI DUP1 CALLDATALOAD EXTCODEHASH DUP2 MSTORE
 /// PUSH1 32 ADD PUSH1 loop JUMP; end: JUMPDEST PUSH1 0 RETURN (EVM, опкоды — ethereum.org/developers/docs/evm/opcodes).
-const HASHER: &str = "0x60005b8036111560155780353f81526020016002565b6000f3";
+pub const HASHER: &str = "0x60005b8036111560155780353f81526020016002565b6000f3";
 
 /// Налоги пула (как state::PoolTaxes).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -171,19 +171,24 @@ pub async fn hashes(ctx: &Ctx, list: &[Address]) -> GatewayResult<BTreeMap<Addre
     let size = ctx.int("dex.verify_batch")? as usize;
     let mut out = BTreeMap::new();
     for part in list.chunks(size.max(1)) {
-        let data: Vec<u8> = part.iter().flat_map(|a| a.into_word().0).collect();
-        let call = json!({ "to": at, "input": Bytes::from(data) });
+        let call = json!({ "to": at, "input": Bytes::from(calldata(part)) });
         let over = json!({ (at.to_string()): { "code": HASHER } });
         let got: Bytes = super::super::node::rpc::call(ctx, "eth_call", json!([call, "latest", over])).await?;
-        if got.len() != part.len() * 32 {
-            return Err(ctx.err(
-                crate::gateway::errors::ErrorCode::BadResponse,
-                format!("EXTCODEHASH: ответ {} байт на {} адресов", got.len(), part.len()),
-            ));
-        }
-        for (a, w) in part.iter().zip(got.chunks(32)) {
-            out.insert(*a, B256::from_slice(w));
-        }
+        let Some(words) = decode(part.len(), &got) else {
+            let why = format!("EXTCODEHASH: ответ {} байт на {} адресов", got.len(), part.len());
+            return Err(ctx.err(crate::gateway::errors::ErrorCode::BadResponse, why));
+        };
+        out.extend(part.iter().copied().zip(words));
     }
     Ok(out)
+}
+
+/// Вход HASHER: адреса словами по 32 байта. Ошибок нет.
+pub fn calldata(list: &[Address]) -> Vec<u8> {
+    list.iter().flat_map(|a| a.into_word().0).collect()
+}
+
+/// Ответ HASHER: по слову на адрес; длина не та — None. Принимает: число адресов, ответ. Ошибок нет.
+pub fn decode(n: usize, got: &[u8]) -> Option<Vec<B256>> {
+    (got.len() == n * 32).then(|| got.chunks(32).map(B256::from_slice).collect())
 }

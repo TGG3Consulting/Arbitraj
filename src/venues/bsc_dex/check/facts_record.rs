@@ -67,12 +67,18 @@ pub fn gas(checks: &Checks, token: Address, gas: u64) {
     }
 }
 
-/// Память (origin Probe), снятие поднятого факта, писатель. Ошибок нет.
+/// Решение 583 (М2): origin свежей пробы для той же правки, что газ и налоги (taxes_one.rs): Probe — у площадки рынка с
+/// настройкой (Disk::on); без неё — None (факты в памяти побайтно как раньше, И9). Ошибок нет.
+pub fn origin(checks: &Checks, block: u64) -> Option<Origin> {
+    (checks.facts().on() && checks.peer().is_none()).then(|| Origin::Probe { at: Utc::now(), block })
+}
+
+/// Снятие поднятого факта (и отметки «в очереди», М4), писатель. Ошибок нет.
 fn put(ctx: &Ctx, checks: &Checks, e: &Entry, out: Out, block: u64) {
     let (r, at) = (&e.pool.reference, Utc::now());
-    checks.update_pool(r, |f| f.origin = Some(Origin::Probe { at, block }));
     let disk = checks.facts();
     disk.forget(r);
+    disk.queued.lock().unwrap_or_else(|x| x.into_inner()).remove(&e.coin);
     if !disk.on() || checks.peer().is_some() {
         return;
     }
@@ -97,8 +103,7 @@ pub async fn settle(
     if acc.conflicts(&facts) {
         for (i, _) in &used {
             let (e, fit) = &pools[*i];
-            checks.facts().forget(&e.pool.reference);
-            checks.update_pool(&e.pool.reference, |f| f.origin = None);
+            drop_disk(checks, &e.pool.reference);
             prog.pool(Pool::Dropped);
             one.run(e, fit, acc).await?;
         }
@@ -137,4 +142,19 @@ fn apply(f: &mut PoolFacts, out: &Out, origin: Origin) {
         Out::Gone { .. } => f.taxes = None,
     }
     f.origin = Some(origin);
+}
+
+/// Б1 (критика реализации): Disk-факт пула снят (свежий откат или налог выше у монеты; настройку сняли — R11) — газ,
+/// налоги и газ обёртки с диска сбрасываются вместе с origin: до свежей пробы пул не в котировке и не в отборе. Факт не
+/// с диска (origin не Disk) не трогается. Ошибок нет.
+pub fn drop_disk(checks: &Checks, r: &crate::core::types::PoolRef) {
+    checks.facts().forget(r);
+    checks.update_pool_if(r, |f| {
+        if !matches!(f.origin, Some(Origin::Disk { .. })) {
+            return false;
+        }
+        (f.gas_buy, f.gas_sell, f.gas_approve_buy, f.gas_approve_sell) = (None, None, None, None);
+        (f.taxes, f.wrap_gas, f.origin) = (None, None, None);
+        true
+    });
 }

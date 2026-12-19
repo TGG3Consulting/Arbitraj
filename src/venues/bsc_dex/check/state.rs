@@ -10,6 +10,7 @@
 //! пула и сверка с квотером при промахе своего читаются у рынка; поколение = своё + рыночное. У рынка peer = None.
 //! Решение 583: want — приоритет пробы (check/probe_want.rs), progress — счётчики хода пробы (check/tax_progress.rs);
 //! у снимка (pinned) — те же (общие Arc).
+//! Решение 583 (В3 критики): PoolFacts / PoolTaxes — check/state_facts.rs (pub use), методы решения 583 — check/state_583.rs.
 //! Настройки: нет.
 //! Решение 352: поколение итогов (generation) — растёт на каждую запись налогов монеты и фактов пула (эпоха котировки,
 //! signal_epoch.rs).
@@ -29,69 +30,11 @@ use std::sync::{Arc, RwLock};
 
 use alloy_primitives::Address;
 
-use rust_decimal::Decimal;
-
-use crate::core::types::{CoinCheck, PoolCheck, PoolRef, Side};
+use crate::core::types::{CoinCheck, PoolRef};
 
 use super::deal_taxes::{DealTax, Overlay};
 
-/// Налоги монеты пула (Entry.coin), измеренные пробным обменом ИМЕННО в этом пуле (решение 146, check/probe.rs): у
-/// токенов с налогом «только при обмене через зарегистрированные пулы» (живой случай FLOKI 04.11: продажи на 0,30 %
-/// хуже плана при налоге монеты 0) налог зависит от пула.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PoolTaxes {
-    /// Положительное измерение относится только к одной неделимой акции.
-    pub one_share_only:bool,
-    /// Налог покупки, %: (ответ квотера − пришло монет) / ответ квотера.
-    pub buy_pct: Decimal,
-    /// Налог продажи, %: (ответ квотера на продажу − пришло встречного токена) / ответ квотера. None — НЕ ИЗМЕРЕН
-    /// (продажа пробы откатилась или квотер не ответил) — это не 0: пул по продаже не используется.
-    pub sell_pct: Option<Decimal>,
-    /// Налог простого перевода на пустой адрес, % (от пула не зависит).
-    pub transfer_pct: Decimal,
-}
-
-impl PoolTaxes {
-    /// Налог нужной стороны (покупка / продажа монеты пула). None — не измерен. Ошибок нет.
-    pub fn side(&self, side: Side) -> Option<Decimal> {
-        match side {
-            Side::Buy => Some(self.buy_pct),
-            Side::Sell => self.sell_pct,
-        }
-    }
-}
-
-/// Факты о пуле из проверок.
-#[derive(Debug, Clone, Default)]
-pub struct PoolFacts {
-    /// Газ обмена расчётная монета площадки (venue.quote_asset) → монета (gasUsed пробного обмена).
-    pub gas_buy: Option<u64>,
-    /// Газ обмена монета → расчётная монета площадки.
-    pub gas_sell: Option<u64>,
-    /// Газ разрешений (ERC-20 approve на Permit2 + Permit2.approve) для покупки (расчётная монета) и продажи (монета) —
-    /// тратится, только если разрешения ещё нет (решение 35: «газ approve, первый раз на монету»).
-    pub gas_approve_buy: Option<u64>,
-    pub gas_approve_sell: Option<u64>,
-    /// Влияние крючка (только V4 группы B/C).
-    pub hook: Option<PoolCheck>,
-    /// Проверка крючка не прошла из-за незаданной настройки — её имя (из ошибки хранилища): проверка повторяется при
-    /// задании именно её (решение 75).
-    pub hook_wait: Option<String>,
-    /// Решение 335 (ревью, Н2/Н3): последнее влияние крючка, измеренное НА БЛОКЕ (номер H и итог) — проба на одном
-    /// блоке (цикл крючков и проба перед сделкой, решение «335 (В1)») и перемер перед паузой (hooks.reprobe_before_pause); check/hook_store.rs.
-    pub hook_head: Option<(u64, PoolCheck)>,
-    /// Сверка с квотером по сторонам (решение 73, quoter_sides.rs): у каждой — None (ещё не было или сторона мелкая)
-    /// или Some(Err) — расхождение больше допуска (причина).
-    pub quoter: super::quoter_sides::QuoterSides,
-    /// Нативная монета (решение 62, check/native_probe.rs): газ обёртки сверх обмена токеном — (покупка с
-    /// UNWRAP_WETH, продажа с WRAP_ETH); None — не мерился; Some(Err) — проба не прошла (причина).
-    pub wrap_gas: Option<Result<(u64, u64), String>>,
-    /// Налоги монеты в этом пуле (решение 146, check/taxes.rs): пишутся по каждой удачной пробе пула; None — проба
-    /// пула ещё не прошла (или пробный обмен в пуле откатился) — пул в котировку не идёт (quote/select.rs).
-    pub taxes: Option<PoolTaxes>,
-    /// Решение 583 (A): откуда газ и налоги — свежая проба или факт с диска (check/facts_use.rs Origin); None — нет факта.
-    pub origin: Option<super::facts_use::Origin>,
-}
+pub use super::state_facts::{PoolFacts, PoolTaxes};
 
 /// Пустые факты пула (проверок не было) — общий Arc для pool_arc.
 static EMPTY: std::sync::LazyLock<Arc<PoolFacts>> =
@@ -100,7 +43,7 @@ static EMPTY: std::sync::LazyLock<Arc<PoolFacts>> =
 /// Хранилище итогов проверок. Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Checks {
-    coins: Arc<RwLock<HashMap<Address, CoinCheck>>>,
+    pub(super) coins: Arc<RwLock<HashMap<Address, CoinCheck>>>,
     /// Решение 409 (t194, п. а): факты пулов без замка на чтение, за Arc (check/pool_facts_store.rs).
     pub(super) pools: Arc<super::pool_facts_store::PoolFactsStore>,
     /// Газ перевода монеты из кошелька (gasUsed пробного перевода) — для стоимости вывода.
@@ -126,56 +69,6 @@ pub struct Checks {
 }
 
 impl Checks {
-    /// Решение 583 (B): приоритет пробы площадки (check/probe_want.rs). Ошибок нет.
-    pub fn want(&self) -> &super::probe_want::Want {
-        &self.want
-    }
-
-    /// Решение 583 (C): счётчики хода пробы (check/tax_progress.rs). Ошибок нет.
-    pub fn progress(&self) -> &super::tax_progress::Progress {
-        &self.progress
-    }
-
-    /// Решение 583 (B): время замера монет с итогом «налоги известны» (для журнала хода, check/tax_age_due.rs). Ошибок нет.
-    pub fn known_checked_at(&self) -> Vec<chrono::DateTime<chrono::Utc>> {
-        let m = self.coins.read().unwrap_or_else(|p| p.into_inner());
-        m.values()
-            .filter(|c| matches!(c.taxes, crate::core::types::CheckState::Known(_) | crate::core::types::CheckState::OneShare(_)))
-            .filter_map(|c| c.checked_at)
-            .collect()
-    }
-
-    /// Решение 583 (A): факты пробы с диска (check/facts_use.rs). Ошибок нет.
-    pub fn facts(&self) -> &super::facts_use::Disk {
-        &self.facts
-    }
-
-    /// Решение 583 (A): обход фактов всех пулов этого хранилища. Ошибок нет.
-    pub fn for_each_pool(&self, f: impl FnMut(&PoolRef, &PoolFacts)) {
-        self.pools.for_each(f);
-    }
-
-    /// Решение 583 (A): пулы с origin Disk. Ошибок нет.
-    pub fn for_each_disk(&self, mut f: impl FnMut(&PoolRef)) {
-        let mut list = Vec::new();
-        self.pools.for_each(|r, x| {
-            if matches!(x.origin, Some(super::facts_use::Origin::Disk { .. })) {
-                list.push(r.clone());
-            }
-        });
-        list.iter().for_each(&mut f);
-    }
-
-    /// Решение 583 (A, Н5): правка многих пулов одним замком писателя, поколение +1 на пачку (pool_facts_store.rs).
-    pub(super) fn update_many(&self, refs: &[PoolRef], f: impl FnMut(usize, &mut PoolFacts) -> bool) -> Vec<bool> {
-        self.pools.update_many(refs, f, || self.bump())
-    }
-
-    /// То же, общий указатель (задача-сводка держит Weak). Ошибок нет.
-    pub fn progress_arc(&self) -> Arc<super::tax_progress::Progress> {
-        self.progress.clone()
-    }
-
     /// Записывает проверку монеты — по адресу контракта (решение 211). Монета без адреса не записывается: налоги
     /// меряются пробным обменом в пуле, а пул всегда знает адрес токена. Ошибок нет.
     pub fn set_coin(&self, c: CoinCheck) {
@@ -195,7 +88,7 @@ impl Checks {
     }
 
     /// Решение 352: итог записан — поколение растёт (после записи: читающий новое поколение видит новый итог).
-    fn bump(&self) {
+    pub(super) fn bump(&self) {
         self.generation
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }

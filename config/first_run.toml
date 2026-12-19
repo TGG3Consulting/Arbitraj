@@ -129,6 +129,15 @@ rationale = "Бот 8792 19.12: 544 монеты × 15,7 с = 8 524 с — пр�
 prefill = { kind = "Venue", id = "eth_dex" }
 
 [[section.rec]]
+name = "check.recheck_reserve_k"
+area = "площадка DEX (bsc_dex, base_dex, eth_dex)"
+unit = "раз"
+value = "1"
+source = "Решение 583 (B2)"
+rationale = "Перемерить налог монеты, когда до tax.max_age_s остаётся меньше одного измеренного полного прохода: следующий проход до неё не успеет."
+prefill = { kind = "Venue", id = "eth_dex" }
+
+[[section.rec]]
 name = "check.facts_max_age_s"
 area = "площадка DEX (только eth_dex)"
 unit = "секунды"

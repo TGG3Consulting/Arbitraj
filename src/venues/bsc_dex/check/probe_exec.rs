@@ -72,7 +72,7 @@ pub async fn part(
     // Задача t114: обратного вызова (или вида шага) нет в сверенной версии — не проба (NoRoute). Задача t122 (п. 1):
     // версия — из результата ensure, причина — её текст.
     if let Some(why) = callback_at::missing_at(ctx, e.family, version) {
-        return Err(no_route(ctx, e, &why, Some(NoPath::Version(version))));
+        return Err(no_route(ctx, e, &why, Some(probe_fail::at(ctx, version))));
     }
     let step = Step {
         entry: e.clone(),

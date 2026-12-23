@@ -5,18 +5,14 @@
 //! Кто вызывает: cargo test. От чего зависит: tests/data/algebra_plugin_fee_2026-12-23/base_thirdfy_reads.json
 //! (scripts/record_plugin_swap_fee.py), config/first_run_dex.json. Настройки: нет.
 
-use std::sync::{Arc, Mutex};
-
 use alloy_primitives::{Address, U512};
-use axum::{Json, Router, routing::post};
 use serde_json::{Value, json, value::to_raw_value};
 
-use super::super::super::hashflow::recovery_tests::{directory, parts};
 use super::super::super::parts::Parts;
+use super::super::super::replay_node::{self, Node};
 use super::super::{base_plugin_v1, families};
 use super::parse;
 use crate::gateway::errors::GatewayResult;
-use crate::settings::scope::Scope;
 
 const OLD: &str = "algebra_integral_base_plugin_v1";
 const NEW: &str = "algebra_integral_base_plugin_v1_2";
@@ -28,62 +24,11 @@ fn book() -> Value {
     .unwrap()
 }
 
-/// Локальный узел по записи. `blind` — узел без eth_simulateV1. Возвращает окружение и журнал запросов.
-async fn node(tag: &str, blind: bool) -> (Parts, Arc<Mutex<Vec<String>>>) {
-    let p = parts(&directory(tag, 8453), 8453, Address::ZERO).await;
-    let socket = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let endpoint = format!("http://{}/", socket.local_addr().unwrap());
-    let rows = Arc::new(book()["rpc"].as_array().unwrap().clone());
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let seen = log.clone();
-    let handler = move |Json(body): Json<Value>| {
-        let (rows, seen) = (rows.clone(), seen.clone());
-        async move {
-            let one = |q: &Value| {
-                let method = q["method"].as_str().unwrap();
-                seen.lock().unwrap().push(method.to_string());
-                let error = |code: i64, text: &str| json!({"jsonrpc":"2.0","id":q["id"],"error":{"code":code,"message":text}});
-                if method == "eth_chainId" {
-                    return json!({"jsonrpc":"2.0","id":q["id"],"result":"0x2105"});
-                }
-                if blind && method == "eth_simulateV1" {
-                    return error(-32601, "the method eth_simulateV1 does not exist/is not available");
-                }
-                match rows.iter().find(|r| r["method"] == q["method"] && r["params"] == q["params"]) {
-                    Some(r) => json!({"jsonrpc":"2.0","id":q["id"],"result":r["result"]}),
-                    None => error(-32000, &format!("нет в записи: {method} {}", q["params"])),
-                }
-            };
-            Json(match &body {
-                Value::Array(list) => Value::Array(list.iter().map(one).collect()),
-                single => one(single),
-            })
-        }
-    };
-    let srv = Router::new().route("/", post(handler));
-    tokio::spawn(async move { axum::serve(socket, srv).await.unwrap() });
-    let venue = Scope::Venue("base_dex".into());
-    let mut set = vec![
-        ("dex.chain".to_string(), venue.clone(), json!("base")),
-        ("dex.evm_chain_id".into(), venue.clone(), json!(8453)),
-        ("bsc.node_http_url".into(), venue.clone(), json!(endpoint)),
-        ("bsc.node_http_rps".into(), venue, json!(1000)),
-        ("http.timeout_ms".into(), Scope::Global, json!(3000)),
-        ("http.body_idle_ms".into(), Scope::Global, json!(5000)),
-        ("http.total_ms".into(), Scope::Global, json!(8000)),
-        ("http.max_body_bytes".into(), Scope::Global, json!(2_000_000)),
-    ];
-    let all: Vec<Value> =
-        serde_json::from_str(include_str!("../../../../config/first_run_dex.json")).unwrap();
-    let profile = all.iter().find(|r| r["id"] == "thirdfy").unwrap()["settings"].as_object().unwrap();
-    assert_eq!(profile["dex.kind"], NEW);
-    for (k, v) in profile {
-        set.push((k.clone(), Scope::Dex("thirdfy".into()), v.clone()));
-    }
-    for (k, scope, v) in set {
-        p.ctx.settings.set(&k, scope, Some(v), "тест").await.unwrap();
-    }
-    (p, log)
+async fn node(tag: &str, missing: &'static [&'static str]) -> Node {
+    let rows = book()["rpc"].as_array().unwrap().clone();
+    let n = replay_node::start(tag, (8453, "base_dex", "base"), rows, missing).await;
+    replay_node::profile(&n, "thirdfy").await;
+    n
 }
 
 async fn fee(p: &Parts, kind: &str, pool: &Value) -> GatewayResult<u16> {
@@ -106,23 +51,22 @@ fn out(pool: &Value, fee: u16) -> U512 {
 /// запросов у нового на один меньше, кругов столько же.
 #[tokio::test]
 async fn swap_fee_matches_the_quoter_and_costs_no_extra_call() {
-    let (p, log) = node("plugin-swap-fee", false).await;
+    let n = node("plugin-swap-fee", &[]).await;
+    let p = &n.parts;
     let pools = book()["pools"].as_array().unwrap().clone();
     assert_eq!(pools.len(), 3);
     let needed = |kind| families::required(&p.ctx, families::make("thirdfy", kind).unwrap());
     assert_eq!(needed(NEW), needed(OLD));
     // Код фабрик читается один раз на блок (solidly_classic_factory CACHE) — до счёта запросов.
-    fee(&p, OLD, &pools[0]).await.unwrap();
+    fee(p, OLD, &pools[0]).await.unwrap();
     let mut differ = 0;
     for pool in &pools {
-        log.lock().unwrap().clear();
-        let swap = fee(&p, NEW, pool).await.unwrap();
-        let new_calls = std::mem::take(&mut *log.lock().unwrap());
-        let view = fee(&p, OLD, pool).await.unwrap();
-        let old_calls = std::mem::take(&mut *log.lock().unwrap());
-        assert_eq!(new_calls.len() + 1, old_calls.len(), "{new_calls:?} / {old_calls:?}");
-        assert_eq!(new_calls.iter().filter(|m| *m == "eth_simulateV1").count(), 1);
-        assert!(!old_calls.iter().any(|m| m == "eth_simulateV1"));
+        n.take();
+        let swap = fee(p, NEW, pool).await.unwrap();
+        // Два шага — две пачки; в последней вместо fee() и getCurrentFee() одна eth_simulateV1.
+        assert_eq!(n.take(), (13, 2, 2), "запросы, обращения, шаги нового вида");
+        let view = fee(p, OLD, pool).await.unwrap();
+        assert_eq!(n.take(), (14, 2, 2), "запросы, обращения, шаги прежнего вида");
         assert_eq!(u64::from(view), pool["fee_view"].as_u64().unwrap());
         assert_eq!(out(pool, swap).to_string(), pool["quote"]["out"].as_str().unwrap());
         if swap != view {
@@ -136,11 +80,12 @@ async fn swap_fee_matches_the_quoter_and_costs_no_extra_call() {
 /// Узел без eth_simulateV1: пул не котируется с понятной причиной, тихой замены на fee() нет; прежний вид работает.
 #[tokio::test]
 async fn node_without_simulation_refuses_with_the_reason() {
-    let (p, _) = node("plugin-swap-fee-blind", true).await;
+    let n = node("plugin-swap-fee-blind", &["eth_simulateV1"]).await;
+    let p = &n.parts;
     let pool = &book()["pools"][2];
-    let err = fee(&p, NEW, pool).await.unwrap_err();
+    let err = fee(p, NEW, pool).await.unwrap_err();
     assert!(err.message.contains("проба beforeSwap: узел не ответил на eth_simulateV1"), "{}", err.message);
-    assert!(fee(&p, OLD, pool).await.is_ok());
+    assert!(fee(p, OLD, pool).await.is_ok());
 }
 
 /// Разбор записанного ответа: чужой блок, откат, чужой селектор — отказ; ненулевой overrideFee важнее lastFee.

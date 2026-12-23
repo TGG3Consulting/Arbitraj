@@ -45,6 +45,13 @@ async fn only_deals_on_the_way_are_ahead() {
     step(&core, &mut x, Step::Selling).await;
     let a = ride_cross::pending(&core, &cake);
     assert_eq!((a[0].deal.as_str(), a[0].qty), ("D1", d("3")));
+    // Маршрут плана разобран один раз: следующая точка подбора берёт тот же; план сменился — разбор заново.
+    let again = ride_cross::pending(&core, &cake);
+    assert!(std::sync::Arc::ptr_eq(&a[0].route, &again[0].route));
+    x.plan["sell_quote"]["route"]["note"] = serde_json::json!("сменился");
+    step(&core, &mut x, Step::Selling).await;
+    let fresh = ride_cross::pending(&core, &cake);
+    assert!(!std::sync::Arc::ptr_eq(&a[0].route, &fresh[0].route));
     // Продажа на бирже и своя монета — не в счёт.
     assert!(ride_cross::none(&core, &dir("CAKE", CAKE, "bsc_dex", "mexc")));
     assert!(ride_cross::none(&core, &dir("BTCB", BTCB, "mexc", "bsc_dex")));

@@ -1346,3 +1346,5 @@ tests/quote_after_594.rs, ride_cross_594.rs, ride_cross_tail_594.rs, two_swaps_5
 tests/hook_favour_592.rs — решение 592: правило «в нашу сторону» у пулов с крючком (записи hook_pools_2026-11-16, hook_discount_2026-12-23).
 tests/plugin_swap_fee_593.rs — решение 593: комиссия обмена Algebra Integral против fee() (запись algebra_plugin_fee_2026-12-23), полный список мест вида algebra_integral_base_plugin_v1_2.
 tests/probe_fail_597.rs — решение 597: откат пробы и «нет пути» — вне отбора кругов.
+tests/plugin_fee_event_593.rs — решение 593: событие Fee у вида с комиссией от beforeSwap — полное чтение (записанные события Thirdfy и Henjin).
+src/venues/bsc_dex/replay_node.rs — локальный узел по записи со счётом запросов, обращений и последовательных шагов: чтения перед ордером 593 (pools/plugin_swap_fee_tests.rs), 596 (pools/load_woo_tests.rs), Т1 (quote/registered_v3_router_tests.rs).

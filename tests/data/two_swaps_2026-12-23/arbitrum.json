@@ -1,11 +1,11 @@
 {
  "chain_id": 42161,
- "endpoint": "https://arb1.arbitrum.io/rpc",
+ "endpoint": "https://arbitrum-one-rpc.publicnode.com",
  "selector": {
-  "blockHash": "0x21d18b548d067fc572adfd144c8085107916c8d2f1114cbf070b7484747193f8",
+  "blockHash": "0x2336e968f6ec7f43d58211a0631e4417b4c03aaf38f6320acccd23f804d4b0ff",
   "requireCanonical": true
  },
- "block": 535991881,
+ "block": 536003209,
  "runtime_file": "contracts/out/ArbExecutor.bin-runtime",
  "runtime_file_sha256": "36643fab78603cb0ac92620dae73729bceb07b4bb44f04be74a16a5ef57150ab",
  "pools": [
@@ -16,14 +16,14 @@
    "step": 18,
    "token_in": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
    "token_out": "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
-   "reserve_in": "8499369531",
-   "p": "42496847",
-   "x": "16998739",
-   "first": "26403744723018215",
-   "second": "10517214034426978",
-   "sum": "36920959381229564",
-   "alone": "10615550419311889",
-   "active_id": 8375063
+   "reserve_in": "8448850045",
+   "p": "42244250",
+   "x": "16897700",
+   "first": "26233096082845267",
+   "second": "10447531856425792",
+   "sum": "36680627939271059",
+   "alone": "10553281336640888",
+   "active_id": 8375059
   },
   {
    "kind": "weighted",

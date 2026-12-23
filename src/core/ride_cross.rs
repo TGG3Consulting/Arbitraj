@@ -3,7 +3,7 @@
 //! (правило 464 — на другие монеты): пул как есть + остаток сделок других монет, которые продадут на той же площадке.
 //! - pending: сделка на шаге Transfer / Selling, продаёт на той же площадке, остаток > 0, маршрут — sell_quote.route её
 //!   плана. Застрявшая и отданная человеку не в счёт: одна сделка не держит другие (как coin_ride.rs joinable).
-//!   Маршрута по пулам нет (агрегатор, RFQ) — не учитывается.
+//!   Маршрута по пулам нет (агрегатор, RFQ) — не учитывается. Маршрут разбирается один раз на план (Plans).
 //! - хвост (ride_cross_tail.rs): проданное, чего пулы в памяти ещё не показали, остаётся впереди.
 //! - apply: общих пулов нет — котировка та же; есть — контракт quote_after (память площадки, запросов нет): цена не лучше
 //!   прежней. После чужих обмен не исполним — TooLarge (меньший объём) и строка core.ride_cross.
@@ -17,11 +17,14 @@
 //! Настройки: через ride_cross_tail.rs.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use rust_decimal::Decimal;
+use serde::Deserialize;
+use serde_json::Value;
 
 use crate::core::types::{DexRoute, Direction, Quote};
 use crate::gateway::contract::VenueKind;
@@ -78,31 +81,51 @@ pub fn none(core: &Core, d: &Direction) -> bool {
     !ids.iter().any(|id| deals.get(id).is_some_and(on_path))
 }
 
+/// Маршрут продажи из плана сделки: как в плане и разобранный (или почему не разобрался).
+type Parsed = (Value, Result<Arc<DexRoute>, String>);
+
+/// Разобранные маршруты по ID сделки: план чужой сделки разбирается один раз, а не на каждой точке подбора объёма.
+#[derive(Default)]
+pub struct Plans(Mutex<HashMap<String, Arc<Parsed>>>);
+
+/// Разбор маршрута с записью в память; записи сделок, которых в группах уже нет, снимаются. Ошибок нет.
+fn parse(core: &Core, id: &str, raw: Value) -> Arc<Parsed> {
+    let route = DexRoute::deserialize(&raw).map(Arc::new).map_err(|e| e.to_string());
+    let got = Arc::new((raw, route));
+    let live: HashSet<String> = lk(&core.inner.rides).values().flatten().map(|r| r.deal_id.clone()).collect();
+    let mut plans = lk(&core.inner.cross.plans.0);
+    plans.retain(|k, _| live.contains(k));
+    plans.insert(id.to_string(), got.clone());
+    got
+}
+
 /// Что делает: продажи других монет, которые пройдут на площадке раньше нашей (шапка), по порядку ID сделки. Принимает:
 /// ядро, направление. Ошибок нет: план не читается — сделка не учтена, строка журнала один раз.
 pub fn pending(core: &Core, d: &Direction) -> Vec<AheadSell> {
     let mut out = tails(core, d);
     for id in riders(core, d) {
+        let kept = lk(&core.inner.cross.plans.0).get(&id).cloned();
         let read = lk(&core.inner.deals).get(&id).filter(|x| on_path(x)).map(|x| {
             let qty = super::ride_ahead::on_sell(&x.direction, &x.at, x.qty, &x.plan);
-            let route = x.plan["sell_quote"]["route"].clone();
-            (x.direction.asset.clone(), qty, route)
+            let now = &x.plan["sell_quote"]["route"];
+            let plan = kept.filter(|k| k.0 == *now).ok_or_else(|| now.clone());
+            (x.direction.asset.clone(), qty, plan)
         });
-        let Some((asset, qty, route)) = read else {
+        let Some((asset, qty, plan)) = read else {
             continue;
         };
+        let plan = plan.unwrap_or_else(|raw| parse(core, &id, raw));
         // Плана с маршрутом нет (агрегатор, ручная сделка) — пулов не знаем: не учитывается.
-        if route.is_null() {
+        if plan.0.is_null() {
             continue;
         }
-        let route = serde_json::from_value::<DexRoute>(route).map_err(|e| e.to_string());
-        match qty.and_then(|q| route.map(|r| (q, r))) {
+        match qty.and_then(|q| plan.1.clone().map(|r| (q, r))) {
             Ok((qty, route)) if qty > Decimal::ZERO && !route.legs.is_empty() => {
                 out.push(AheadSell {
                     deal: id,
                     asset,
                     qty,
-                    route: Arc::new(route),
+                    route,
                 });
             }
             Ok(_) => {}

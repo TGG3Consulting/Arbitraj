@@ -1,6 +1,8 @@
 """Решение 593: чтения pools/base_plugin_v1.rs checked у пулов Thirdfy — те же запросы, что шлёт код, на одном блоке.
 
 Запуск: python3 scripts/record_plugin_swap_fee.py --rpc URL --out FILE
+        python3 scripts/record_plugin_swap_fee.py --rpc URL --events FILE — последние события Fee(uint16) пулов Thirdfy и
+        Henjin (eth_getLogs, до 60 000 последних блоков)
 Только чтение публичного узла: eth_getCode, eth_getStorageAt, eth_call, eth_simulateV1; все запросы — по хешу одного блока.
 Пишет список rpc [{method, params, result}] (ответы узла как есть) и на пул — цену, ликвидность, fee() и котировку
 VirtualQuoter (подмена кода) малой суммой token0 на том же блоке.
@@ -11,6 +13,7 @@ import json
 import pathlib
 
 from eth_abi import decode
+from eth_utils import keccak
 
 from record_algebra_plugin_fee import BEFORE, QUOTER, ROOT, Node, data
 
@@ -19,12 +22,33 @@ POOLS = ["0xe3ad77ad97576358741be55ee4a0e6e8f32dac27", "0xffca449a03663c2b334386
          "0xb1467649433e83a83d94982840d70e83a2847716"]
 
 
+HENJIN = ["0xe301ca0e15446d7f2eea46e8d158c5bda1f760f2", "0x461637b5fb2ce4f7eee23246247d383f0a533be6"]
+
+
+def events(n, out):
+    topic = "0x" + keccak(text="Fee(uint16)").hex()
+    head, rows = int(n.batch([("eth_blockNumber", [])])[0], 16), []
+    for dex, pools in (("thirdfy", POOLS), ("henjin", HENJIN)):
+        for pool in pools:
+            for k in range(6):
+                span = dict(address=pool, topics=[topic], fromBlock=hex(head - 10000 * (k + 1) + 1), toBlock=hex(head - 10000 * k))
+                got = n.batch([("eth_getLogs", [span])])[0]
+                if isinstance(got, list) and got:
+                    rows.append(dict(dex=dex, log=got[-1]))
+                    break
+    pathlib.Path(out).write_text(json.dumps(dict(chain_id=8453, endpoint=n.url, events=rows), indent=1) + "\n")
+    print([(r["dex"], r["log"]["address"][:10], int(r["log"]["data"], 16)) for r in rows])
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--rpc", required=True)
-    a.add_argument("--out", required=True)
+    a.add_argument("--out", default="")
+    a.add_argument("--events", default="")
     o = a.parse_args()
     n = Node(o.rpc, 200)
+    if o.events:
+        return events(n, o.events)
     cfg = next(p["settings"] for p in json.loads((ROOT / "config/first_run_dex.json").read_text()) if p["id"] == "thirdfy")
     factory, registry = cfg["dex.factory"], cfg["dex.plugin_factory"]
     number = int(n.batch([("eth_blockNumber", [])])[0], 16) - 2

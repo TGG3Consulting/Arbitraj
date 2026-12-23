@@ -98,6 +98,8 @@ mod venue_allow;
 mod venue_lenders;
 #[cfg(test)]
 mod venue_stack_tests;
+#[cfg(test)]
+mod replay_node;
 pub mod wallet;
 
 use parts::Parts;

@@ -11,9 +11,10 @@
 | `base_treble_spot.json` | Treble Spot, 10 пулов | 74216209, 74219537, 74222861 |
 | `base_simulated.json` | Thirdfy 3, Henjin 2, Kim 1 — симуляция [beforeSwap, globalState] для всех 3 отправителей × 2 сумм × 2 сторон | 74220082, 74223408, 74226732 |
 | `base_thirdfy_reads.json` | Thirdfy 3 — точные запросы чтения пула `pools/base_plugin_v1.rs` с ответами узла и котировка VirtualQuoter | 74221884 |
+| `base_fee_events.json` | Последние события Fee(uint16) Thirdfy и Henjin (eth_getLogs) | в самих событиях |
 
-Первые четыре — `scripts/record_algebra_plugin_fee.py` (сырые ответы — `*.raw.json.gz`), последний —
-`scripts/record_plugin_swap_fee.py` (ответы внутри файла). Пулы — списки DEX у GeckoTerminal: до 10 на DEX, вместе с
+Первые четыре — `scripts/record_algebra_plugin_fee.py` (сырые ответы — `*.raw.json.gz`), два последних —
+`scripts/record_plugin_swap_fee.py` (ответы внутри файлов). Пулы — списки DEX у GeckoTerminal: до 10 на DEX, вместе с
 простаивающими. DexSwap (BSC) — пулов не найдено. Квотер — `contracts/out/VirtualQuoter.bin-runtime` подменой кода.
 
 - В `base.json` симуляция у Thirdfy — 2 сочетания из 12, у Henjin и Kim (Integral 1.0: ответ — один селектор, `error`

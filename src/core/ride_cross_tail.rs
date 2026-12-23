@@ -43,6 +43,7 @@ pub struct Book {
     /// Сколько хвостов — 0: горячий путь замок не берёт.
     live: AtomicUsize,
     pub(super) log: super::ride_cross_log::Log,
+    pub(super) plans: super::ride_cross::Plans,
 }
 
 impl Book {

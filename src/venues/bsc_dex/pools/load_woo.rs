@@ -1,8 +1,11 @@
 //! Файл: venues/bsc_dex/pools/load_woo.rs
 //! Что делает: чтение состояния пары WooFi WooPPV2 (решение 122 F, 3) на блоке: состояние оракула по базовой монете
 //! (`state(base)` — цена, спред, коэффициент, «цена пригодна»; откат — оракул на паузе или монета не поддержана →
-//! цена непригодна), пауза общего контракта (`paused()`), его оракул (`wooracle()` — должен совпасть с dex.oracle) —
-//! одним try_many (Multicall3); адрес реализации прокси — eth_getStorageAt слота EIP-1967 на том же блоке. Своей
+//! цена непригодна), пауза общего контракта (`paused()`), его оракул (`wooracle()` — должен совпасть с dex.oracle) и первая
+//! сторона лесенки — одним try_many (Multicall3); рядом, не дожидаясь ответа, адрес реализации прокси — eth_getStorageAt
+//! слота EIP-1967 на том же блоке; вторая сторона лесенки — следующим шагом. Перед сделкой это 3 запроса в 2 шага (было
+//! 4 в 4; решение 596, И7). Меньше нельзя: суммы второй стороны — ответы первой на том же блоке. Оракул, реализация или
+//! пауза не те — отказ или пустая лесенка (котировки нет), дополнительных запросов нет. Своей
 //! математики обмена нет (развёрнутая реализация и новый оракул не опубликованы) — состояние нужно для свежести,
 //! паузы и закреплённой реализации; выход — по лесенке ответов квотера контракта query (load_woo_ladder.rs).
 //! Кто вызывает: pools/load.rs (ветка Proto::WooPP); перечитывается на каждом новом блоке (pools/session.rs) — у
@@ -25,7 +28,7 @@ use super::super::node::{call, rpc};
 use super::super::pools::families::Family;
 use super::super::tokens::Tokens;
 use super::abi_woo::{IWooPP, IWooracle, implementation_slot};
-use super::load_woo_ladder;
+use super::{ladder_counter, load_woo_ladder};
 use super::registry::Registry;
 
 /// Состояние пары на блоке. Принимает: окружение, токены, реестр (курс встречного к USDT для лесенки, решение 306), вид, общий контракт, базовую монету, пару (token0, token1),
@@ -42,7 +45,15 @@ pub async fn load(
     tag: &str,
 ) -> GatewayResult<PoolState> {
     let oracle = ctx.dex_addr("dex.oracle", f.id)?;
-    let calls: Vec<(Address, Bytes)> = vec![
+    let pinned = ctx.dex_addr("dex.pool_implementation", f.id).ok();
+    let quote = if pair.0 == coin { pair.1 } else { pair.0 };
+    // Реализация не закреплена — лесенки не будет, её вызовов в пачке нет. Ошибка сумм важна только живой паре (ниже).
+    let sizes = match pinned {
+        Some(_) => ladder_counter::amounts(ctx, tokens, reg, f.id, quote).await,
+        None => Ok(Vec::new()),
+    };
+    let amounts = sizes.as_deref().unwrap_or(&[]);
+    let mut calls: Vec<(Address, Bytes)> = vec![
         (
             oracle,
             IWooracle::stateCall { base: coin }.abi_encode().into(),
@@ -50,7 +61,12 @@ pub async fn load(
         (pool, IWooPP::pausedCall {}.abi_encode().into()),
         (pool, IWooPP::wooracleCall {}.abi_encode().into()),
     ];
-    let got = call::try_many(ctx, &calls, tag).await?;
+    let own = calls.len();
+    calls.extend(load_woo_ladder::calls(pool, quote, coin, amounts));
+    let (got, word): (_, B256) = tokio::try_join!(
+        call::try_many(ctx, &calls, tag),
+        rpc::call(ctx, "eth_getStorageAt", json!([pool, implementation_slot(), tag]))
+    )?;
     let bad = |what: String| ctx.err(ErrorCode::BadResponse, format!("WooPPV2 {pool}: {what}"));
     if got.len() != calls.len() {
         return Err(bad(format!("ответов {} из {}", got.len(), calls.len())));
@@ -83,20 +99,14 @@ pub async fn load(
         // Откат state(): оракул на паузе или монета не поддержана — цена непригодна, сделки нет.
         Err(_) => (U256::ZERO, U256::ZERO, U256::ZERO, false),
     };
-    let word: B256 = rpc::call(
-        ctx,
-        "eth_getStorageAt",
-        json!([pool, implementation_slot(), tag]),
-    )
-    .await?;
     let implementation = Address::from_word(word);
     // Лесенка цен пула (load_woo_ladder.rs) — только у пригодной пары с закреплённой реализацией: пауза, непригодная
     // цена оракула или сменившаяся реализация прокси — лесенки нет, котировки нет.
-    let pinned = ctx.dex_addr("dex.pool_implementation", f.id).ok();
     let live = !paused && feasible && pinned == Some(implementation);
-    let quote = if pair.0 == coin { pair.1 } else { pair.0 };
     let (ladder_quote_in, ladder_base_in) = if live {
-        load_woo_ladder::read(ctx, tokens, reg, f.id, pool, coin, quote, tag).await?
+        let first = load_woo_ladder::points(sizes.as_deref().map_err(Clone::clone)?, &got[own..])?;
+        let back = load_woo_ladder::back(ctx, pool, (coin, quote), &first, tag).await?;
+        (first, back)
     } else {
         (Vec::new(), Vec::new())
     };
@@ -114,3 +124,7 @@ pub async fn load(
         pool_token0: None,
     })))
 }
+
+#[cfg(test)]
+#[path = "load_woo_tests.rs"]
+mod tests;

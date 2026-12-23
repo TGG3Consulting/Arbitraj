@@ -136,10 +136,14 @@ fn the_new_kind_stands_wherever_the_old_one_does() {
     let old_text = format!("\"{OLD}\"");
     let mut places = BTreeMap::new();
     for (path, text) in files.iter().filter(|(p, _)| !p.ends_with("_tests.rs")) {
-        for line in text.lines().filter(|l| !l.trim_start().starts_with("//")) {
-            let named = line.contains(&old_text) || [" ", "|", ",", ")"].iter().any(|end| line.contains(&format!("::BasePluginV1{end}")));
-            if named {
-                assert!(line.contains(&format!("\"{NEW}\"")) || line.contains("::BasePluginV12"), "{path}: {line}");
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim_start().starts_with("//")).collect();
+        for (i, line) in lines.iter().enumerate() {
+            let old = |l: &str| l.contains(&old_text) || [" ", "|", ",", ")"].iter().any(|end| l.contains(&format!("::BasePluginV1{end}")));
+            if old(line) {
+                // Новый вид — в той же или в следующей строке.
+                let mut near = [Some(line), lines.get(i + 1)].into_iter().flatten();
+                let new = near.any(|l| l.contains(&format!("\"{NEW}\"")) || l.contains("::BasePluginV12"));
+                assert!(new, "{path}: {line}");
                 *places.entry(path.rsplit('/').next().unwrap()).or_insert(0) += 1;
             }
         }

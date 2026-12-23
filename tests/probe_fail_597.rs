@@ -5,17 +5,18 @@
 //! - T-E7: запись routes_2026-10-29 — откат → ждёт; повтор на том же блоке → ждёт; на другом → вне отбора с причиной;
 //!   удачная проба → снова годен;
 //! - T-E8: «не по ABI» и помеха счёт не меняют; T-E9: откат с диска — ждёт, перезапуск сам пул не исключает;
-//! - Р8, Р9: шага нет у сверенной v4 → вне отбора; развернули v5 или версия не сверена → ждёт.
+//! - Р8, Р9, И2: шага нет у сверенной v4 → вне отбора; развернули v5, сменили настройку или версия не сверена → ждёт.
 //! Кто вызывает: cargo test. От чего зависит: tests/route_common. Моков нет.
 
 mod route_common;
 
 use alloy_primitives::{Address, U256};
 use chrono::{Duration, Utc};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use arb::core::types::{PoolRef, Side};
 use arb::gateway::errors::ErrorCode;
+use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::check::facts_disk::Out;
 use arb::venues::bsc_dex::check::facts_use::Origin;
 use arb::venues::bsc_dex::check::probe_fail::{self, ABI_BALANCE, ABI_QUOTE, NoPath, no_path, refusal, revert, watch};
@@ -133,12 +134,18 @@ async fn missing_step_is_bound_to_the_verified_executor_version() {
     assert_eq!((err.code, path), (ErrorCode::NoRoute, None), "версия не сверена — ждёт: {}", err.message);
     version(&p, Some("v4")).await;
     let (err, path) = mark(&p).await;
-    assert_eq!(path, Some(NoPath::Version(Version::V4)), "{}", err.message);
+    assert!(matches!(path, Some(NoPath::Version { version: Version::V4, .. })), "{}", err.message);
     let mut f = PoolFacts::clone(&p.checks.pool_arc(&PoolRef::Contract(CAKE_USDT_UNI)));
     (f.taxes, f.gas_buy) = (None, None);
     assert!(no_path(&mut f, &err.message, 1, path.unwrap()));
     assert_eq!(tier(&p, &f), Err(err.message.clone()));
+    // И2: причиной бывает настройка — после любой правки настроек пул снова ждёт, проба ставит метку заново.
+    p.ctx.settings.set("dex.pool_enabled", Scope::Dex("kyberswap_elastic".into()), Some(json!(true)), "тест").await.unwrap();
+    assert_eq!(tier(&p, &f), Ok(WAIT), "после правки настроек — проба сразу");
+    let (err, path) = mark(&p).await;
+    assert!(no_path(&mut f, &err.message, 2, path.unwrap()));
+    assert!(tier(&p, &f).is_err());
     version(&p, Some("v5")).await;
-    assert_eq!(probe_fail::verified(&p.ctx), Some(NoPath::Version(Version::V5)));
+    assert!(matches!(probe_fail::verified(&p.ctx), Some(NoPath::Version { version: Version::V5, .. })));
     assert_eq!(tier(&p, &f), Ok(WAIT), "после смены исполнителя — проба сразу");
 }

@@ -4,8 +4,11 @@
 //! DEX — строгий верх курса (контракт rate_bound). Плюс факт прошлого перевода для поправки вывода (withdraw_seen.rs).
 //! Ревью t162, Н7: стакан не копируется второй раз — граница читает его прямо из снимка (снимок и есть копия адаптера).
 //! Выделено из sieve.rs (ревью t162, Н10: файл ≤ 200 строк).
+//! Решение 598 (Г1): продажа на DEX при идущей докупке (ride_quote.rs idle = нет) — метод не действует (класс «ride»):
+//! живая котировка там — разность двух котировок (ride_quote.rs marginal), прямая ρ·s её не ограничивает (жадный сплит
+//! на объёме идущих монет второй путь ещё не открыл, а с нашим — открыл). Биржа на B остаётся: проход стакана вогнут.
 //! Кто вызывает: core/sieve.rs.
-//! От чего зависит: bound_in.rs (SideIn, Seen), dex_account.rs, venue_ticker.rs, withdraw_seen.rs, gateway (контракт:
+//! От чего зависит: bound_in.rs (SideIn, Seen), ride_quote.rs (idle), dex_account.rs, venue_ticker.rs, withdraw_seen.rs, gateway (контракт:
 //! quote_snapshot, rate_bound; frozen.rs QuoteSnapshot).
 //! Настройки: transfer.seen_cost [площадка A].
 
@@ -79,6 +82,9 @@ pub(super) async fn side(
         .map_err(|e| ("no_data", e))?;
     let on = super::venue_ticker::on_venue(core, &d.asset, v);
     if kind == Some(VenueKind::Dex) {
+        if let Some(na) = ride(core, d, s) {
+            return Err(na);
+        }
         return match venue.rate_bound(&on, s) {
             RateBound::Bound(b) => Ok(Got::Dex(b)),
             RateBound::NotApplicable { class, why } => Err((class, format!("{}: {why}", v.0))),
@@ -106,6 +112,17 @@ pub(super) async fn side(
     Ok(Got::Book(snap, Box::new(sample), on.ticker))
 }
 
+/// Что делает: решение 598 (Г1) — продажа на DEX, пока идёт докупка монеты (см. шапку): верх ρ·s для неё не строгий.
+/// Принимает: ядро, направление, сторону DEX. Возвращает: (класс, причина) — метод не действует; None — покупка или
+/// докупки нет. Ошибок нет.
+fn ride(core: &Core, d: &Direction, s: Side) -> Option<(&'static str, String)> {
+    if s != Side::Sell || super::ride_quote::idle(core, d) {
+        return None;
+    }
+    let why = "идёт докупка монеты: выручка — разность двух котировок, верх курса её не ограничивает";
+    Some(("ride", format!("{}: {why}", d.sell_on.0)))
+}
+
 /// Что делает: факт прошлого перевода для поправки вывода (withdraw_seen.rs adjust_at: transfer.seen_cost = да по
 /// площадке A, факт есть, комиссия F сообщена). Принимает: ядро, контекст. Возвращает: Seen; иначе None. Ошибок нет.
 pub(super) fn seen(core: &Core, cx: &DirCtx) -> Option<Seen> {
@@ -130,3 +147,7 @@ pub(super) fn seen(core: &Core, cx: &DirCtx) -> Option<Seen> {
         sent: s.sent,
     })
 }
+
+#[cfg(test)]
+#[path = "sieve_side_tests.rs"]
+mod tests;

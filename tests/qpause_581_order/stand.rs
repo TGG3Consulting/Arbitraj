@@ -60,11 +60,12 @@ pub async fn stand(rec: &Arc<Value>, c: &Value, width: u64) -> Stand {
     ] {
         set(&p, k, Scope::Venue("eth_dex".into()), &v).await;
     }
+    let no = json!(false);
     let dex = c["dex"].as_str().unwrap();
     let cfg: Value = serde_json::from_str(include_str!("../../config/first_run_dex.json")).unwrap();
     let row = cfg.as_array().unwrap().iter().find(|e| e["id"] == dex).unwrap();
     for (k, v) in row["settings"].as_object().unwrap() {
-        let v = if k == "dex.pmm_ladder_counter" { &json!(false) } else { v };
+        let v = if k == "dex.pmm_ladder_counter" { &no } else { v };
         set(&p, k, Scope::Dex(dex.into()), v).await;
     }
     let addr = |k: &str| c[k].as_str().unwrap().parse::<Address>().unwrap();

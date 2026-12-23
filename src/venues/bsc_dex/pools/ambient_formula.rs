@@ -25,7 +25,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
 use super::super::math::croc_census::{lobby_key, mezz_key};
-use super::super::math::croc_impact::{self as ci, Reads, mezz_slot, term_slot};
+use super::super::math::croc_impact::{self as ci, Reads, level_slot, mezz_slot, term_slot};
 use super::super::math::croc_roll::tick_at;
 use super::super::math::ladder_proof;
 use super::super::node::call;

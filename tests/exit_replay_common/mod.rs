@@ -5,7 +5,7 @@
 //! Кто вызывает: tests/exit_replay_608.rs.
 //! От чего зависит: arb::venues::bsc_dex::exec, tests/{route_common, buy_bound_common}. Моков нет: ответы — запись.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use alloy::sol_types::SolCall;
@@ -37,6 +37,8 @@ pub struct Net {
     pools: Vec<Entry>,
     events: Receiver<MarketEvent>,
     pub asked: Arc<AtomicUsize>,
+    /// Случай записи, который проверяется: у двух откатов Permit2 вызов один и тот же, отличается состояние кошелька.
+    now: Arc<Mutex<String>>,
 }
 
 fn addr(v: &Value) -> Address {
@@ -51,7 +53,8 @@ pub fn case<'a>(v: &'a Value, name: &str) -> &'a Value {
 pub async fn net(name: &str) -> Net {
     let v = read(&format!("revert_data_608/{name}.json"));
     let asked = Arc::new(AtomicUsize::new(0));
-    let (record, seen) = (v.clone(), asked.clone());
+    let now = Arc::new(Mutex::new(String::new()));
+    let (record, seen, name_now) = (v.clone(), asked.clone(), now.clone());
     let answer = move |Json(b): Json<Value>| {
         let result = match b["method"].as_str().unwrap() {
             "eth_chainId" => json!(format!("{:#x}", record["chain_id"].as_u64().unwrap())),
@@ -60,9 +63,9 @@ pub async fn net(name: &str) -> Net {
             "eth_simulateV1" => {
                 seen.fetch_add(1, Ordering::SeqCst);
                 let calls = &b["params"][0]["blockStateCalls"][0]["calls"];
-                let mut all = record["cases"].as_array().unwrap().iter();
-                all.find(|c| &c["calls"] == calls)
-                    .map_or(Value::Null, |c| json!([{ "calls": c["answer"] }]))
+                let c = case(&record, &name_now.lock().unwrap());
+                assert_eq!(&c["calls"], calls, "вызов бота не совпал с записью");
+                json!([{ "calls": c["answer"] }])
             }
             m => panic!("запрос, которого в пробе нет: {m}"),
         };
@@ -115,12 +118,13 @@ pub async fn net(name: &str) -> Net {
     };
     let out = MustOut::new(tx, &env.ctx.settings, &env.ctx.journal);
     env.stats.set_out(out);
-    Net { v, env, pools, events, asked }
+    Net { v, env, pools, events, asked, now }
 }
 
 impl Net {
     /// План бота, из которого получается записанный вызов: шаги записи без WRAP_ETH и проверки баланса.
     fn plan(&self, name: &str, min: U256) -> Plan {
+        *self.now.lock().unwrap() = name.into();
         let calls = case(&self.v, name)["calls"].as_array().unwrap();
         let call = calls.iter().find(|c| c["to"] == self.v["router"]).unwrap();
         let data: alloy_primitives::Bytes = call["input"].as_str().unwrap().parse().unwrap();

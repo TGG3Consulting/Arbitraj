@@ -140,9 +140,9 @@ async fn answer(s: &State, q: &Value) -> Value {
         (None, Some(url)) => {
             assert!(READ.contains(&method), "метод {method} не для чтения");
             let sent = pinned(s, method, params);
-            let mut got = match s.prologue.put(method, &sent) {
+            let mut got = match s.prologue.put(method, &sent, s.block) {
                 None => ask(&s.http, url, method, &sent).await,
-                Some((m, p)) => s.prologue.strip(method, ask(&s.http, url, m, &p).await),
+                Some((m, p)) => s.prologue.strip(method, &sent, s.block, ask(&s.http, url, m, &p).await),
             };
             for k in ["id", "jsonrpc"] {
                 got.as_object_mut().unwrap().remove(k);

@@ -23,8 +23,9 @@ use super::super::super::ctx::Ctx;
 use super::super::super::node::call::block_tag;
 use super::super::families::Family;
 use super::super::family_variant::Variant;
-use super::super::registry::Entry;
+use super::super::registry::{Entry, Registry};
 use super::super::verify::{Candidate, Verdict};
+use super::before_order;
 
 /// Рынок: площадка, id DEX, адрес рынка, пара.
 type Key = (&'static str, &'static str, Address, (Address, Address));
@@ -85,9 +86,14 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Addr
     book
 }
 
-/// Состояние пула-книги на блоке `block` для load.rs state (Loaded без тиков). Ошибки: как load.
-pub(in crate::venues::bsc_dex::pools) async fn loaded(ctx: &Ctx, f: &Family, m: Address, pair: (Address, Address), block: u64) -> GatewayResult<super::super::load::Loaded> {
-    let b = Box::pin(load(ctx, f, m, pair, &json!(block_tag(block)))).await?;
+/// Состояние пула-книги `r` на блоке `block` для load.rs state (Loaded без тиков). Перед ордером цена вышла из окна —
+/// пул `r` реестра на внеочередное фоновое чтение (settle_reread.rs). Ошибки: как load.
+pub(in crate::venues::bsc_dex::pools) async fn loaded(ctx: &Ctx, reg: &Registry, f: &Family, r: &PoolRef, pair: (Address, Address), block: u64) -> GatewayResult<super::super::load::Loaded> {
+    let got = Box::pin(load(ctx, f, r.address(), pair, &json!(block_tag(block)))).await;
+    if got.as_ref().is_err_and(|e| before_order::active() && e.message.contains(before_order::LEFT)) {
+        reg.holds().reread(reg, r, block);
+    }
+    let b = got?;
     Ok(super::super::load::Loaded { state: PoolState::Levels(Box::new(b)), ticks: None, bins: None, fee_pips: None })
 }
 

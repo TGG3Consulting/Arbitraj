@@ -17,12 +17,14 @@ pub struct Prologue {
     pub calls: Vec<Value>,
     pub state: Vec<(String, Value)>,
     pub seen_by: Vec<String>,
+    /// Вызовы мейкера, которые видны только на блоках позже закреплённого (сдвиг цены), — после `calls`.
+    pub later: Vec<Value>,
 }
 
 impl Prologue {
     /// Запрос с прологом: (метод, параметры). None — запрос от пролога не зависит. Принимает готовые параметры для
-    /// публичного узла (блок закреплён, контракты теста подставлены).
-    pub fn put(&self, method: &str, params: &Value) -> Option<(&'static str, Value)> {
+    /// публичного узла (блок закреплён, контракты теста подставлены) и закреплённый блок.
+    pub fn put(&self, method: &str, params: &Value, pinned: u64) -> Option<(&'static str, Value)> {
         let mut p = match method {
             _ if self.calls.is_empty() => return None,
             "eth_simulateV1" => params.clone(),
@@ -34,7 +36,7 @@ impl Prologue {
         };
         let block = &mut p[0]["blockStateCalls"][0];
         let own = block["calls"].as_array().expect("вызовы симуляции").clone();
-        block["calls"] = json!([self.calls.clone(), own].concat());
+        block["calls"] = json!([self.at(params, pinned), own].concat());
         for (a, over) in &self.state {
             let slot = &mut block["stateOverrides"][a.as_str()];
             assert!(slot.get("state").is_none(), "{a}: полная подмена состояния и пролог вместе");
@@ -52,12 +54,12 @@ impl Prologue {
     }
 
     /// Ответ узла на запрос с прологом → ответ на запрос бота `method`. Паника — вызов мейкера откатился.
-    pub fn strip(&self, method: &str, mut got: Value) -> Value {
+    pub fn strip(&self, method: &str, params: &Value, pinned: u64, mut got: Value) -> Value {
         if got.get("result").is_none() {
             return got;
         }
         let calls = got["result"][0]["calls"].as_array_mut().expect("итоги симуляции");
-        for (i, c) in calls.drain(..self.calls.len()).enumerate() {
+        for (i, c) in calls.drain(..self.at(params, pinned).len()).enumerate() {
             assert_eq!(c["status"], "0x1", "вызов мейкера {i} откатился: {c}");
         }
         if method == "eth_simulateV1" {
@@ -68,6 +70,16 @@ impl Prologue {
             return json!({"result": c["returnData"]});
         }
         json!({"error": {"code": 3, "message": "execution reverted", "data": c["returnData"]}})
+    }
+
+    /// Вызовы мейкера на блоке запроса: после закреплённого — и `later`. Ошибок нет.
+    fn at(&self, params: &Value, pinned: u64) -> Vec<Value> {
+        let block = params[1].as_str().and_then(|b| u64::from_str_radix(b.trim_start_matches("0x"), 16).ok());
+        let mut calls = self.calls.clone();
+        if block.is_some_and(|b| b > pinned) {
+            calls.extend(self.later.iter().cloned());
+        }
+        calls
     }
 
     /// Зависит ли вызов от заявок: получатель — из seen_by. Ошибок нет.

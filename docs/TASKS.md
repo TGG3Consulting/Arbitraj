@@ -7376,8 +7376,9 @@ RwLock/Mutex, std-guard через await и встречного порядка 
 - Закрыто 23.12: сквозной путь загрузка → сверка → проба → допуск обеих сторон — Clober (v1.1.0 USDC/USDT, v1.0.0
   WETH/USDC.e), Mangrove WETH/USDC, Lighter книга 0: tests/ladder_path_books.rs на записи узла (заявки мейкера внутри
   eth_simulateV1). Модуль и исполнитель — подменой кода: в сети они не развёрнуты. Виды остаются выключенными.
-- Открыто: Clober — если лучшая цена ушла из окна прошлого чтения, перечтение перед ордером — 2 шага, а с проверкой кода
-  модуля — 3 (Lighter и Mangrove — всегда 1 + 1).
+- Закрыто 23.12 (суд): перед ордером у книг всегда 2 шага (книга + код модуля). Лучшая цена Clober вышла из окна
+  прошлого чтения — отказ «цена вышла из прочитанного окна» и внеочередное фоновое чтение:
+  src/venues/bsc_dex/pools/books/before_order.rs, тест clober_price_left_the_window_is_refused_before_the_order.
 - Закрыто 23.12 (перепроверка): успешный обмен обоих модулей на записи — tests/arbitrum_modules_sim.rs
   swap_success_on_record (BrownFi — Arbitrum, блок 533860931; Nabla — Base), газ шага BrownFi 6,5–9,0 млн при 40 шагах;
   свежесть Nabla по адаптеру роутера — src/venues/bsc_dex/pools/nabla_load.rs load; сторож на каждый #[ignore] —

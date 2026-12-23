@@ -2,7 +2,7 @@
 //! Что делает: решение 585 ч. 4 (группа 1) — книга Clober V1 на блоке в PoolState::Levels за один шаг чтения (не больше
 //! двух): одной пачкой — полная сторона getExpectedAmount (OrderBook.sol v1.1.0 L179-L235), лучшие индексы и окно
 //! dex.load_batch индексов цены (getDepth L489-L494, indexToPrice; asks — вверх, bids — вниз) от лучших индексов прошлого
-//! чтения. Лучшая цена ушла из окна — второй шаг: окно от неё.
+//! чтения. Лучшая цена ушла из окна — второй шаг: окно от неё; перед ордером (before_order.rs) — отказ LEFT без него.
 //! Книга читается НЕ глубже окна: у старых рынков заявки разбросаны на тысячи индексов (факт 23.12.2026 — рынок v1.0.0
 //! 0xc3c5…3ae0). Уровни за окном в расчёт не входят: сумма больше прочитанного — «не хватает», а не догадка.
 //!
@@ -25,7 +25,7 @@ use super::super::families::Family;
 use super::super::nami_batch::{self as batch, Request};
 
 /// Рынок: id DEX и адрес; лучшие индексы его сторон (asks, bids).
-type Hints = HashMap<(&'static str, Address), [i32; 2]>;
+type Hints = HashMap<(&'static str, Address), [Option<i32>; 2]>;
 
 /// Лучшие индексы цены сторон последнего чтения рынка: по ним первая пачка сразу просит окно уровней.
 static HINT: LazyLock<Mutex<Hints>> = LazyLock::new(Default::default);
@@ -69,14 +69,17 @@ impl Rows {
 }
 
 /// Что делает: книга рынка `m` на блоке `at` (номер или «latest»; постоянное — `rule`), см. шапку. Ошибки:
-/// NotApplicable — прочитанные уровни больше полной стороны книги; NotConfigured, узел.
+/// NotApplicable — прочитанные уровни больше полной стороны книги; NoRoute — LEFT (before_order.rs); NotConfigured, узел.
 pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, tokens: [Address; 2], rule: Rule, at: &Value) -> GatewayResult<LevelBook> {
     let Rule::Clober { quote: q, quote_unit, taker_fee, .. } = rule else { return Err(bad(ctx, NAME)) };
     let window = ctx.int("dex.load_batch")?.clamp(4, u64::from(u16::MAX)) as i32;
     let key = (f.id, m);
-    let hint = HINT.lock().unwrap_or_else(PoisonError::into_inner).get(&key).copied();
+    let hint = HINT.lock().unwrap_or_else(PoisonError::into_inner).get(&key).copied().unwrap_or_default();
     // Окно — на четверть лучше прошлой лучшей цены: она могла сдвинуться внутрь спреда.
-    let early = [false, true].map(|bid| hint.map_or_else(Vec::new, |h| span(bid, if bid { h[1] + window / 4 } else { h[0] - window / 4 }, window)));
+    let early = [false, true].map(|bid| {
+        let from = hint[usize::from(bid)].map(|h| if bid { h + window / 4 } else { h - window / 4 });
+        from.map_or_else(Vec::new, |i| span(bid, i, window))
+    });
     // asks целиком: bid | expendInput → (Σ raw·unit, …); bids: ask, !expendInput → (вход базы, Σ raw·unit − комиссия вверх).
     let full = [expected(u16::MAX, u64::MAX, U256::ZERO, 3), expected(0, u64::MAX / 2, U256::ZERO, 0)];
     let mut calls: Vec<Request> = full.iter().map(|c| batch::view(at, m, c.clone())).collect();
@@ -97,9 +100,21 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, tokens: [Address; 2]
         }
     }
     let mut got: [Vec<(u64, U256)>; 2] = [levels(false, &early[0], &mut rows)?, levels(true, &early[1], &mut rows)?];
-    // Лучшая цена вне окна или у самого его края — второй шаг: окно от неё.
-    let half = (window / 2) as usize;
-    let covered = |k: usize| best[k].is_none_or(|b| early[k].iter().take(half).any(|&i| i32::from(i) == b));
+    {
+        // Сторона опустела — остаётся её прошлая лучшая цена.
+        let mut all = HINT.lock().unwrap_or_else(PoisonError::into_inner);
+        let seen = all.entry(key).or_default();
+        for (s, b) in seen.iter_mut().zip(best) {
+            *s = b.or(*s);
+        }
+    }
+    // Лучшая цена вне окна (в фоне — и у самого его края) — второй шаг: окно от неё; перед ордером второго шага нет.
+    let once = super::before_order::active();
+    let near = window as usize / if once { 1 } else { 2 };
+    let covered = |k: usize| best[k].is_none_or(|b| early[k].iter().take(near).any(|&i| i32::from(i) == b));
+    if once && !(covered(0) && covered(1)) {
+        return Err(ctx.err(ErrorCode::NoRoute, format!("{NAME}: {}", super::before_order::LEFT)));
+    }
     let late = [0, 1].map(|k| if covered(k) { Vec::new() } else { best[k].map_or_else(Vec::new, |b| span(k == 1, b, window)) });
     if late.iter().any(|w| !w.is_empty()) {
         let calls = [asks(at, m, false, &late[0]), asks(at, m, true, &late[1])].concat();
@@ -107,9 +122,6 @@ pub(super) async fn load(ctx: &Ctx, f: &Family, m: Address, tokens: [Address; 2]
         for (k, w) in late.iter().enumerate().filter(|(_, w)| !w.is_empty()) {
             got[k] = levels(k == 1, w, &mut rows)?;
         }
-    }
-    if let [Some(a), Some(b)] = best {
-        HINT.lock().unwrap_or_else(PoisonError::into_inner).insert(key, [a, b]);
     }
     let cash = |k: usize| got[k].iter().fold(U256::ZERO, |s, (raw, _)| s + U256::from(*raw) * quote_unit);
     let sold = cash(1);

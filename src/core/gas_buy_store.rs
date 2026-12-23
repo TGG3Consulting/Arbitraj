@@ -3,6 +3,7 @@
 //! (таблица core_state, kind = gas_buy, id = кошелёк): запись — писателем кошелька без ожидания коммита (Р15.1),
 //! чтение — при запуске (core/ledger_load.rs), чтобы после перезапуска «Повторить вывод» видел купленный, но не
 //! выведенный газ, а «исход неизвестен» продолжал запрещать новую покупку и повтор вывода. Метка busy не хранится.
+//! Решение 611: save_now — с ожиданием коммита, до покупки и до вывода; при запуске прерванный шаг — «исход неизвестен».
 //! Ошибка записи — журнал процесса (tracing::error) и запись core.gas_buy_persist (Error) в журнал.
 //! Кто вызывает: core/gas_buy.rs (save), core/ledger_load.rs (load).
 //! От чего зависит: storage/wallet_db.rs, engine.rs.
@@ -63,6 +64,21 @@ pub fn save(core: &Core, wallet: &str, b: Option<&Buy>) {
     );
 }
 
+/// Решение 611: пишет этап и ждёт коммита — до шага с деньгами. Принимает: ядро, кошелёк, покупку. Ошибки: база.
+pub async fn save_now(core: &Core, wallet: &str, b: &Buy) -> Result<(), String> {
+    let (w, at) = (wallet.to_string(), chrono::Utc::now().to_rfc3339());
+    let body = serde_json::to_string(b).map_err(|e| e.to_string())?;
+    let write = core.inner.deps.db.wallet().write(move |conn| {
+        conn.execute(
+            "INSERT INTO core_state(kind,id,body,updated_at) VALUES (?1,?2,?3,?4)
+             ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body, updated_at=excluded.updated_at",
+            params![KIND, w, body, at],
+        )
+        .map(|_| ())
+    });
+    write.await.map_err(|e| e.to_string())
+}
+
 /// Читает этапы покупок при запуске. Принимает: ядро. Возвращает: кошелёк → покупка (busy = false). Ошибки: текст.
 pub async fn load(core: &Core) -> Result<HashMap<String, Buy>, String> {
     core.inner
@@ -85,6 +101,7 @@ pub async fn load(core: &Core) -> Result<HashMap<String, Buy>, String> {
                 .filter_map(|(w, b)| {
                     let mut buy: Buy = serde_json::from_str(&b).ok()?;
                     buy.busy = false;
+                    buy.stage = super::gas_buy::stage::after_restart(buy.stage);
                     Some((w, buy))
                 })
                 .collect()

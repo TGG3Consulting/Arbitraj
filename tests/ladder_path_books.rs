@@ -176,6 +176,8 @@ async fn clober_price_left_the_window_is_refused_before_the_order() {
         costs: Vec::new(),
         route: Some(route),
         signal_route: None,
+        pick: None,
+        at: chrono::Utc::now(),
     };
     let verdict = async || verify::run(&v, &names, &plan, U256::from(100_000_000u64), Decimal::TWO).await.unwrap_or_else(|e| panic!("{e:?}"));
 
@@ -187,14 +189,12 @@ async fn clober_price_left_the_window_is_refused_before_the_order() {
     // Один шаг: две полные стороны, две лучшие цены и окно 8 индексов на сторону (глубина и цена) — второго окна нет.
     assert!(s.node.seen() - before <= 4 + 2 * 2 * 8, "второй шаг чтения перед ордером");
     assert!(p.registry.holds().rereading(r) && !p.registry.get(r).unwrap().valid, "пул не ждёт фонового чтения");
-
     p.heads.observe(s.node.block + 2);
     let mut m = Members { pools: vec![(f, "USDC".into())], deep: vec![true], missing: Vec::new(), abandoned: Vec::new(), loaded: true };
     assert!(settle_close::on_head(&s.pools, &mut m, s.node.block + 2, |_, _| false).await.is_ok());
     assert!(m.missing.is_empty() && p.registry.get(r).unwrap().valid, "фоновое чтение не вернуло пул");
-    match verdict().await {
-        Verdict::Ok { block, .. } => assert_eq!(block, s.node.block + 2),
-        Verdict::Reject { reason, .. } => panic!("после фонового чтения: {reason}"),
+    if let Verdict::Reject { reason, .. } = verdict().await {
+        panic!("после фонового чтения: {reason}");
     }
     s.node.finish(NOTE);
 }

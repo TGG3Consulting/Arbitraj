@@ -4,3 +4,4 @@
 # (536048288). Перезапись — добавить строку, например:
 # ladder_path_books::mangrove_reaches_the_deal https://arb1.arbitrum.io/rpc
 ladder_path_books::clober_price_left_the_window_is_refused_before_the_order https://arb1.arbitrum.io/rpc
+# 2-я попытка: поля котировки.

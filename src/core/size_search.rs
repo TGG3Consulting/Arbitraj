@@ -40,9 +40,9 @@ use super::calc_detail::stage_detail;
 use super::size::{Curve, Fail, Found, Params, SizeChoice};
 use super::size_bounds::{lower, upper};
 use super::size_memo::Memo;
-use super::size_par::refine_all;
+use super::size_peaks::peaks;
 use super::size_points::points;
-use super::size_refine::{refine, tolerance};
+use super::size_refine::tolerance;
 
 /// Решение 265: имена частей замера подбора (calc_detail.rs) — их же ищет текст «Время по шагам» (calc_steps.rs).
 pub const BOUNDS: &str = "границы (бисекция)";
@@ -131,40 +131,7 @@ pub async fn search_in<C: Curve>(m: &mut Memo<'_, C>, p: &Params) -> Result<Foun
     }
     let tol = tolerance(hi, p.tolerance_pct);
     let early = early || Box::pin(super::size_early::check(m, p, &ok, tol)).await?;
-    let mut peaks = 0u32;
-    // Решение 336: параллельные точки — все пики уточняются в ногу (те же точки, что по очереди).
-    let par = m.par() > 1;
-    let mut spans: Vec<(u64, u64)> = Vec::new();
-    for i in 0..ok.len() {
-        let left_ok = i == 0 || ok[i].1 >= ok[i - 1].1;
-        let right_ok = i + 1 == ok.len() || ok[i].1 >= ok[i + 1].1;
-        if !(left_ok && right_ok) || m.capped() || early {
-            continue;
-        }
-        peaks += 1;
-        let a = if i == 0 { ok[i].0 } else { ok[i - 1].0 };
-        let b = if i + 1 == ok.len() {
-            ok[i].0
-        } else {
-            ok[i + 1].0
-        };
-        if par {
-            spans.push((a, b));
-            continue;
-        }
-        Box::pin(stage_detail(
-            || REFINE.into(),
-            refine(m, a, b, p.refine_steps, tol),
-        ))
-        .await?;
-    }
-    if !spans.is_empty() {
-        Box::pin(stage_detail(
-            || REFINE.into(),
-            refine_all(m, &spans, p.refine_steps, tol),
-        ))
-        .await?;
-    }
+    let peaks = if early { 0 } else { peaks(m, p, &ok, tol).await? };
     // Решение 344: изломы пулов DEX маршрута лучшей точки — после уточнения (не вытесняют его).
     if let Some(limit) = p.ext.breaks_max
         && !early

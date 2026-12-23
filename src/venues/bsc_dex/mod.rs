@@ -53,6 +53,7 @@ pub mod errors;
 pub mod exec;
 pub mod fast_hash;
 pub mod frozen;
+mod frozen_paths;
 pub mod gas_ticker;
 pub mod math;
 pub mod node;

@@ -31,7 +31,6 @@
 //! quote/route_cache.rs — dex.route_paths_ttl_ms, dex.route_max_hops, dex.route_max_paths, dex.route_search_max_paths,
 //! dex.route_max_pools_per_edge (ключ набора путей); feed.stale_after_ms [bsc_dex] (свежесть блока).
 
-use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
@@ -48,7 +47,8 @@ use alloy_primitives::Address;
 use super::pools::graph::{PathsKey, Skeleton};
 use super::pools::registry::Registry;
 use super::pools::registry_frozen::{Snap, Want};
-use super::quote::{Quoting, route_best, route_cache, route_paths};
+use super::frozen_paths::graph_paths;
+use super::quote::Quoting;
 
 /// Снимок котировки DEX стороны сделки.
 pub struct FrozenDex {
@@ -129,29 +129,6 @@ pub fn take(q: Quoting, asset: &Asset, side: Side) -> GatewayResult<FrozenDex> {
         head,
         taken_at: Utc::now(),
     })
-}
-
-/// Пути графа монеты, уже найденные живым кэшем (quote/route_cache.rs lookup — только чтение кэша, без графа и
-/// перебора). Принимает: окружение котировки, USDT, монету, промежуточные. Возвращает: ключ и скелеты; None — настройки
-/// графа не заданы (живая котировка графа тоже не работает) или набора в кэше нет. Ошибок нет.
-fn graph_paths(
-    q: &Quoting,
-    usdt: Address,
-    coin: Address,
-    mids: &[Address],
-) -> Option<(PathsKey, Arc<Vec<Skeleton>>)> {
-    let ctx = &q.ctx;
-    let allowed: HashSet<Address> = mids.iter().copied().collect();
-    let (max_hops, max_paths) = route_paths::limits(ctx).ok()?;
-    let search = route_cache::Search {
-        usdt,
-        coin,
-        allowed: &allowed,
-        max_hops,
-        max_paths,
-        cap: route_best::search_cap(ctx).ok()?,
-    };
-    route_cache::lookup(ctx, &q.reg, &search).ok().flatten()
 }
 
 impl FrozenDex {

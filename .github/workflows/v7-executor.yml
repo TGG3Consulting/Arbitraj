@@ -19,6 +19,7 @@ on:
       - 'contracts/evmtest/vendor/wbnb-bsc/**'
       - 'contracts/evmtest/vendor/weth9-ethereum/**'
       - 'tests/data/v4native_codes_2026-12-23/**'
+      - 'tests/data/v4_native_ur_*/**'
       - '.github/workflows/v7-executor.yml'
 permissions:
   contents: read
@@ -40,6 +41,10 @@ jobs:
         working-directory: contracts/evmtest
         shell: bash
         run: node v4native.mjs 2>&1 | tail -n 200; test "${PIPESTATUS[0]}" -eq 0
+      - name: EVM-тест клеток Universal Router на кодах из сети (v4native_ur.mjs)
+        working-directory: contracts/evmtest
+        shell: bash
+        run: node v4native_ur.mjs 2>&1 | tail -n 120; test "${PIPESTATUS[0]}" -eq 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:

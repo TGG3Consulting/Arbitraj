@@ -120,4 +120,32 @@ mod tests {
             assert!(super::super::ur_tip::ROUTERS.iter().any(|(a, h)| *a == router && format!("{h:#x}") == hash), "{dex}");
         }
     }
+
+    /// ЗИ3: планы бота с нативным шагом и платежом (tip_pay_first / tip_recv_first), исполненные на коде роутеров BSC, — ровно
+    /// то, что строит ur_tip.rs with_payment из плана без платежа.
+    #[test]
+    fn recorded_tips_are_with_payment() {
+        use super::ur::IUniversalRouter::executeCall;
+        use alloy::sol_types::SolCall;
+        let mut n = 0;
+        for calls in [
+            include_str!("../../../../tests/data/v4_native_ur_bsc_uniswap_2026-12-23/calls.json"),
+            include_str!("../../../../tests/data/v4_native_ur_bsc_infinity_2026-12-23/calls.json"),
+        ] {
+            let calls: Vec<serde_json::Value> = serde_json::from_str(calls).unwrap();
+            for c in calls.iter().filter(|c| c["case"].as_str().unwrap().starts_with("tip_")) {
+                let sent = alloy_primitives::hex::decode(c["input"].as_str().unwrap()).unwrap();
+                let mut plan = executeCall::abi_decode(&sent).unwrap();
+                let (_, payee, wei) = <(Address, Address, U256)>::abi_decode_params(&plan.inputs.remove(0)).unwrap();
+                plan.commands = Bytes::copy_from_slice(&plan.commands[1..]);
+                let (wallet, _, floor) =
+                    <(Address, Address, U256)>::abi_decode_params(plan.inputs.last().unwrap()).unwrap();
+                let data = Bytes::from(plan.abi_encode());
+                let built = super::super::ur_tip::with_payment(&data, wallet, U256::ZERO, floor, payee, wei);
+                assert_eq!(built.as_deref(), Some(&sent[..]), "{}", c["case"]);
+                n += 1;
+            }
+        }
+        assert!(n >= 12);
+    }
 }

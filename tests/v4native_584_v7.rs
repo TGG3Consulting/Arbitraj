@@ -3,12 +3,12 @@
 //! маршрута routes_2026-10-29 (route_common::parts):
 //! - Version::V7: метка, разбор, код в сети узнаётся (version_of), движок = движок v6, код создания = bin + обёртка,
 //!   заёмщик FlashCycle несёт код создания v7 целиком;
-//! - класс «19 нативный без крючка» в CLASSES; у v7 записи приёмки нет (З7 ждёт сервер) — все классы «не проверен»;
+//! - класс «19 нативный без крючка» в CLASSES; у v7 приняты классы записей З7 / ЗИ7 (Ethereum, BSC), в Base записи нет;
 //! - нативный пул исполнителем (pool_gate.rs native_step): S не задана — прежняя причина («нативная валюта», побайтно); S = да, кошелёк проб с исполнителем
-//!   v5 — «только исполнитель v7»; v7 — класс не принят записью (до З7); обычный пул — как раньше;
+//!   v5 — «только исполнитель v7»; v7 — шаг исполним (запись ЗИ7); обычный пул — как раньше;
 //! - check_tokens_v7: пара нативного ключа (обёртка ↔ currency1), обычный ключ — прежнее правило.
 //!
-//! Что ждёт записи: З7 (приёмка v7 сети, три SHA) — класс 19N «принят»; З8 (flash_sim v7) — заёмщик с v7.
+//! Что ждёт записи: З8 / ЗИ8 (flash_sim v7) — заёмщик с v7.
 //! От чего зависит: exec/executor/{code, code_v7, live_class, live_proof, pool_gate, entry, kind_key, call}.rs.
 
 mod route_common;
@@ -41,9 +41,24 @@ fn version_v7_artifacts() {
     assert!(f.windows(c.len()).any(|x| x == &c[..]), "код создания заёмщика несёт код создания v7 целиком");
     assert_eq!(code::runtime_sha256_of(Version::V7), code_v7::runtime_sha256());
     assert!(CLASSES.contains(&Class { kind: 19, hook: Hook::Native }));
-    for chain in [Some(1u64), Some(56), Some(8453)] {
-        let v = live_proof::verdicts_of(Version::V7, chain).as_ref().unwrap();
-        assert!(v.iter().all(|x| !x.accepted), "у v7 записи приёмки нет — все классы не приняты");
+    let v = live_proof::verdicts_of(Version::V7, Some(8453)).as_ref().unwrap();
+    assert!(v.iter().all(|x| !x.accepted), "у v7 в Base записи приёмки нет — все классы не приняты");
+}
+
+/// Записи приёмки v7 (З7 — Ethereum, ЗИ7 — BSC, 23.12.2026): SHA трёх частей = сборка, приняты ровно эти классы.
+#[test]
+fn v7_records_accepted_classes() {
+    use Hook::{Native, Without};
+    let want: [(u64, &[(u8, Hook)]); 2] = [
+        (1, &[(19, Without), (19, Native)]),
+        (56, &[(19, Without), (19, Native), (20, Without), (20, Native), (21, Without), (21, Native)]),
+    ];
+    for (chain, classes) in want {
+        let v = live_proof::verdicts_of(Version::V7, Some(chain)).as_ref().unwrap();
+        for x in v {
+            let must = classes.contains(&(x.class.kind, x.class.hook));
+            assert_eq!(x.accepted, must, "сеть {chain}, {}: {}", x.class.label(), x.why);
+        }
     }
 }
 
@@ -75,9 +90,10 @@ async fn native_step_only_v7_with_switch() {
     let a = p.ctx.settings.accounts();
     let id = a.wallets().into_iter().find(|w| w.name == "тест").unwrap().id;
     a.set_executor_version_at(q.ctx.place.id, &id, &x, Some("v7".into()), None, "тест").await.unwrap();
-    let why = entry::fits(&q.ctx, &e).unwrap_err();
-    assert!(why.contains("нативный без крючка") && why.contains("не принят"), "{why}");
-    assert!(!entry::fits_ok(&q.ctx, &e));
+    // v7 в сети 56 (dex.evm_chain_id окружения записи): класс 19N принят записью ЗИ7 — шаг исполним, пул шага — менеджер.
+    let (kind, pool) = entry::fits(&q.ctx, &e).expect("класс 19N принят записью ЗИ7");
+    assert_eq!((kind.name(), pool), ("UNI_V4", Address::repeat_byte(0x4e)));
+    assert!(entry::fits_ok(&q.ctx, &e));
     // Обычный пул — прежний итог.
     assert_eq!(entry::fits(&q.ctx, &base).is_ok(), entry::fits_ok(&q.ctx, &base));
 }

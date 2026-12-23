@@ -28,7 +28,7 @@ export const INF_CL = 20, INF_BIN = 21;
 export const INFKEY = 'tuple(address,address,address,address,uint24,bytes32)';
 export const WBNB_AT = '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c';
 const WBNB_HASH = '0xb7d84205eaaf83ce7b3940c6beaad6d22790255e34a9a2b486aa8cdfff118fe6';
-const WBNB_CODE = '0x' + readFileSync(join(L.here, 'vendor', 'wbnb-bsc', 'WBNB.runtime.hex'), 'utf8').trim();
+export const WBNB_CODE = '0x' + readFileSync(join(L.here, 'vendor', 'wbnb-bsc', 'WBNB.runtime.hex'), 'utf8').trim();
 const remap = [['solmate/', 'lib/solmate/'], ['@openzeppelin/', 'lib/openzeppelin-contracts/']];
 const ir = (runs) => ({ optimizer: { enabled: true, runs }, viaIR: true, evmVersion: 'cancun', metadata: { bytecodeHash: 'none' } });
 const infdir = join(L.here, 'vendor', 'infinity-core');
@@ -76,7 +76,7 @@ export async function infPools(c, vault, lp, usdt, coin, value, price = 600n, mg
 /// Критик 584 (В2): Vault, CLPoolManager, BinPoolManager — коды в сети BSC по их адресам (immutable vault менеджеров = этот
 /// Vault). Хранилище пусто (владелец = 0): состояние блока записи — менеджеры зарегистрированы в Vault, maxBinStep — ставится
 /// вызовом владельца от адреса 0 (только в EVM-тесте). Возвращает { vault, clpm, binpm }.
-async function netManagers(c) {
+export async function netManagers(c) {
   const [v, cl, bin] = ['vault_infinity', 'clpoolmanager', 'binpoolmanager'].map((n) => N.netCode('bsc', n));
   for (const n of [v, cl, bin]) await c.sm.putContractCode(L.addr(n.at), hexToBytes(n.code));
   for (const m of [cl, bin]) await must(c, N.ZERO, v.at, VAULT.abi, 'registerApp', [m.at]);

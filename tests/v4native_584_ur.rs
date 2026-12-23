@@ -9,9 +9,7 @@
 //!   (обёртка, ADDRESS_THIS, сумма), UNWRAP / WRAP — по официальным входам Dispatcher.sol / Payments.sol;
 //! - решение 62 (И6): монета сделки нативная и нативный пул на пути — отказ «решение 62».
 //!
-//! Что ждёт записи: З3 / З4 (eth_simulateV1 четырёх клеток и настоящие транзакции UR Ethereum) — сверка calldata клеток с
-//! записанными input и итогом симуляции; без них клетки проверены по официальным исходникам (Commands.sol, Dispatcher.sol,
-//! Actions.sol), не исполнением.
+//! Исполнение клеток и сверка данных с записями З3 / ЗИ3 — tests/v4native_584_ur_record.rs.
 //! От чего зависит: exec/{chain, chain_native, swap_v4_native, ur, plan}.rs, pools/{v4_native, v4_native_gate}.rs.
 
 mod route_common;

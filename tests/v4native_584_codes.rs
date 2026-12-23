@@ -29,7 +29,7 @@ fn hash(v: &Value) -> B256 {
 
 #[test]
 fn net_codes_match_records() {
-    for net in ["bsc", "ethereum"] {
+    for net in ["bsc", "ethereum", "bsc_permit2", "ethereum_permit2"] {
         let rec = json(&format!("{DIR}/{net}/codes.json"));
         let all = rec["коды"].as_object().unwrap();
         assert!(!all.is_empty());
@@ -37,7 +37,7 @@ fn net_codes_match_records() {
             let (k, len) = code(&format!("{DIR}/{net}/{}", c["файл"].as_str().unwrap()));
             assert_eq!(k, hash(&c["keccak256_кода"]), "{net} {name}: keccak файла = запись");
             assert_eq!(len as u64, c["длина_байт"].as_u64().unwrap(), "{net} {name}: длина");
-            if net == "ethereum" {
+            if net.starts_with("ethereum") {
                 assert_eq!(k, hash(&c["codeHash_getProof"]), "{net} {name}: keccak = codeHash eth_getProof");
             }
         }
@@ -58,6 +58,11 @@ fn net_codes_match_records() {
     for (name, dex) in [("ur_uniswap", "uniswap-v4-bsc"), ("ur_pancake_infinity", "pancakeswap-infinity-clmm")] {
         let b = &ur["DEX"][dex]["dex.universal_router"];
         assert_eq!(hash(&bsc["коды"][name]["keccak256_кода"]), hash(&b["codeHash_getProof"]), "{name}: = codeHash своего узла");
+    }
+    let p2 = json(&format!("{DIR}/bsc_permit2/codes.json"));
+    for (name, dex) in [("permit2", "uniswap-v4-bsc"), ("permit2_pancake", "pancakeswap-infinity-clmm")] {
+        let b = &ur["DEX"][dex]["dex.permit2"];
+        assert_eq!(hash(&p2["коды"][name]["keccak256_кода"]), hash(&b["codeHash_getProof"]), "{name}: = codeHash своего узла");
     }
     let eth = json(&format!("{DIR}/ethereum/codes.json"));
     let pm = hash(&eth["коды"]["pm_uniswap_v4"]["keccak256_кода"]);

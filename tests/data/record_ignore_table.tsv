@@ -175,5 +175,5 @@ tests/ladder_path_launch.rs::o1_wrapped_reaches_the_deal	есть	ladder_path/o1
 tests/ladder_path_launch.rs::baseline_base_reaches_the_deal	есть	ladder_path/baseline-base.json.gz
 tests/ladder_path_launch.rs::baseline_ethereum_reaches_the_deal	есть	ladder_path/baseline-ethereum.json.gz
 tests/ladder_path_launch.rs::index_quoter_refuses_every_pool	есть	ladder_path/index.json.gz
-tests/ladder_path_launch.rs::angstrom_is_verified_and_waits_for_attestation	есть	ladder_path/angstrom.json.gz
+tests/ladder_path_launch.rs::angstrom_without_attestation_is_not_traded	есть	ladder_path/angstrom.json.gz
 tests/ladder_path_launch.rs::missing_ladder_settings_are_named	есть	ladder_path/unset.json.gz
